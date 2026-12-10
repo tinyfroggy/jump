@@ -12,6 +12,7 @@ const MOVE = {
   gravity: 900, maxFall: 430,
   jumpV: 290, jumpCut: 0.45, apexBand: 40, apexGravity: 0.6,
   coyote: 0.1, buffer: 0.12,
+  airJumps: 1, airJumpV: 270,
   wallSlide: 70, wallJumpVX: 170, wallJumpVY: 275, wallLock: 0.14,
 };
 
@@ -230,7 +231,7 @@ const player = {
   coyoteT: 0, bufferT: 0, wallLockT: 0, dashT: 0, jumping: false,
   state: 'normal',
   pullT: 0, blockedFrames: 0,
-  airShots: PISTOL.airShots, airBlasts: RPG.airBlasts, facing: 1, animT: 0, aim: { x: 1, y: 0 },
+  airShots: PISTOL.airShots, airBlasts: RPG.airBlasts, airJumps: MOVE.airJumps, facing: 1, animT: 0, aim: { x: 1, y: 0 },
 };
 const SPAWN = { x: 4 * TILE, y: 23 * TILE };
 
@@ -349,13 +350,18 @@ function updatePlayer(dt) {
       audio.tone(380, 0.08, 'square', 0.05, 250);
     } else if (!p.grounded && (p.touchL || p.touchR)) {
       wallJump(p.touchL ? -1 : 1);
+    } else if (!p.grounded && p.airJumps > 0) {
+      p.airJumps--;
+      p.vy = -MOVE.airJumpV; p.jumping = true; p.bufferT = 0;
+      spawnFx('fx_dust', p.x + p.w / 2 - 3, p.y + p.h - 2);
+      audio.tone(480, 0.1, 'square', 0.05, 400);
     }
   }
 
   p.wasGrounded = p.grounded;
   const fallSpeed = p.vy;
   moveBody(p, dt);
-  if (p.grounded) { p.airShots = PISTOL.airShots; p.airBlasts = RPG.airBlasts; }
+  if (p.grounded) { p.airShots = PISTOL.airShots; p.airBlasts = RPG.airBlasts; p.airJumps = MOVE.airJumps; }
   if (p.grounded && !p.wasGrounded && fallSpeed > 200) {
     spawnFx('fx_dust', p.x - 3, p.y + p.h - 4); spawnFx('fx_dust', p.x + p.w - 3, p.y + p.h - 4, true);
     if (fallSpeed > 380) game.shake = Math.max(game.shake, 2);
@@ -769,10 +775,10 @@ function drawHud() {
   }
   if (game.showHelp) {
     const lines = pad.active ? [
-      'L-STICK move · A jump (hold = higher, wall-jump on walls)',
+      'L-STICK move · A jump, again in the air = double jump (hold = higher, wall-jump on walls)',
       'R-STICK aim · RT/X fire · LT/B drop hook · LB/RB/Y swap · START reset · SELECT hide',
     ] : [
-      'A/D move · SPACE jump (hold = higher, wall-jump on walls)',
+      'A/D move · SPACE jump, again in the air = double jump (hold = higher, wall-jump on walls)',
       'MOUSE aim · CLICK fire · 1/2/3, Q/E or wheel swap · R reset · H hide',
     ];
     lines.push(
