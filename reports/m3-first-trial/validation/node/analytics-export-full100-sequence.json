@@ -1,0 +1,1045 @@
+{
+ "exported": "2026-12-10T22:29:14.285Z",
+ "note": "Local JUMP M3 analytics. Never transmitted.",
+ "summary": {
+  "rooms": {
+   "r01": {
+    "entries": 1,
+    "completions": 1,
+    "time": 9.67,
+    "deaths": 0,
+    "damage": {},
+    "hazards": 0,
+    "retries": 0,
+    "use": {
+     "swordHits": 2,
+     "pogos": 5,
+     "spikePogos": 3
+    }
+   },
+   "r02": {
+    "entries": 1,
+    "completions": 1,
+    "time": 7.28,
+    "deaths": 0,
+    "damage": {},
+    "hazards": 0,
+    "retries": 0,
+    "use": {
+     "fired": {
+      "pistol": 2
+     }
+    }
+   },
+   "r03": {
+    "entries": 1,
+    "completions": 1,
+    "time": 9.88,
+    "deaths": 0,
+    "damage": {},
+    "hazards": 0,
+    "retries": 0,
+    "use": {
+     "swordHits": 1,
+     "pogos": 2,
+     "spikePogos": 1,
+     "deflects": 2,
+     "reflectedHits": 2,
+     "fired": {
+      "pistol": 1
+     }
+    }
+   },
+   "s1": {
+    "entries": 1,
+    "completions": 1,
+    "time": 8.06,
+    "deaths": 0,
+    "damage": {},
+    "hazards": 0,
+    "retries": 0,
+    "use": {
+     "fired": {
+      "pistol": 1
+     }
+    }
+   },
+   "r05": {
+    "entries": 1,
+    "completions": 1,
+    "time": 12.92,
+    "deaths": 0,
+    "damage": {},
+    "hazards": 0,
+    "retries": 0,
+    "use": {
+     "swordHits": 1,
+     "deflects": 1,
+     "reflectedHits": 1,
+     "autoSwitches": 5,
+     "fired": {
+      "pistol": 2,
+      "hook": 3
+     }
+    }
+   },
+   "r06": {
+    "entries": 1,
+    "completions": 1,
+    "time": 11.32,
+    "deaths": 0,
+    "damage": {},
+    "hazards": 0,
+    "retries": 0,
+    "use": {
+     "autoSwitches": 9,
+     "fired": {
+      "pistol": 5,
+      "hook": 4
+     }
+    }
+   },
+   "r07": {
+    "entries": 2,
+    "completions": 2,
+    "time": 16.76,
+    "deaths": 0,
+    "damage": {},
+    "hazards": 0,
+    "retries": 0,
+    "use": {
+     "autoSwitches": 8,
+     "fired": {
+      "pistol": 2,
+      "hook": 3,
+      "machinegun": 101
+     }
+    }
+   },
+   "s2": {
+    "entries": 1,
+    "completions": 1,
+    "time": 8.47,
+    "deaths": 0,
+    "damage": {},
+    "hazards": 0,
+    "retries": 0,
+    "use": {
+     "autoSwitches": 1,
+     "fired": {
+      "rpg": 1
+     }
+    }
+   },
+   "r08": {
+    "entries": 1,
+    "completions": 1,
+    "time": 11.58,
+    "deaths": 0,
+    "damage": {},
+    "hazards": 0,
+    "retries": 0,
+    "use": {
+     "swordHits": 3,
+     "pogos": 2,
+     "autoSwitches": 3,
+     "fired": {
+      "pistol": 1,
+      "hook": 1,
+      "rpg": 1
+     }
+    }
+   },
+   "r09": {
+    "entries": 1,
+    "completions": 1,
+    "time": 16.05,
+    "deaths": 0,
+    "damage": {},
+    "hazards": 0,
+    "retries": 0,
+    "use": {
+     "swordHits": 14,
+     "pogos": 14,
+     "deflects": 2,
+     "reflectedHits": 2
+    }
+   },
+   "r10": {
+    "entries": 1,
+    "completions": 1,
+    "time": 7.84,
+    "deaths": 0,
+    "damage": {},
+    "hazards": 0,
+    "retries": 0,
+    "use": {
+     "autoSwitches": 6,
+     "fired": {
+      "pistol": 1,
+      "hook": 1,
+      "machinegun": 2,
+      "rpg": 2
+     }
+    }
+   },
+   "r11": {
+    "entries": 1,
+    "completions": 1,
+    "time": 9.19,
+    "deaths": 0,
+    "damage": {},
+    "hazards": 0,
+    "retries": 0,
+    "use": {
+     "swordHits": 1,
+     "autoSwitches": 16,
+     "fired": {
+      "pistol": 4,
+      "hook": 4,
+      "machinegun": 4,
+      "rpg": 4
+     }
+    }
+   },
+   "r12": {
+    "entries": 1,
+    "completions": 1,
+    "time": 10.88,
+    "deaths": 0,
+    "damage": {},
+    "hazards": 0,
+    "retries": 0,
+    "use": {
+     "swordHits": 1,
+     "pogos": 1,
+     "autoSwitches": 1,
+     "fired": {
+      "hook": 1
+     }
+    }
+   },
+   "r13": {
+    "entries": 1,
+    "completions": 1,
+    "time": 8.19,
+    "deaths": 0,
+    "damage": {},
+    "hazards": 0,
+    "retries": 0,
+    "use": {
+     "swordHits": 1,
+     "deflects": 1,
+     "reflectedHits": 1,
+     "autoSwitches": 6,
+     "fired": {
+      "pistol": 1,
+      "hook": 1,
+      "machinegun": 1,
+      "rpg": 1,
+      "sniper": 2
+     }
+    }
+   },
+   "r14": {
+    "entries": 1,
+    "completions": 1,
+    "time": 1.17,
+    "deaths": 0,
+    "damage": {},
+    "hazards": 0,
+    "retries": 0
+   },
+   "s3": {
+    "entries": 1,
+    "completions": 1,
+    "time": 5.03,
+    "deaths": 0,
+    "damage": {},
+    "hazards": 0,
+    "retries": 0
+   },
+   "r15": {
+    "entries": 1,
+    "completions": 1,
+    "time": 5.78,
+    "deaths": 0,
+    "damage": {},
+    "hazards": 0,
+    "retries": 0
+   },
+   "arena": {
+    "entries": 1,
+    "completions": 1,
+    "time": 79.42,
+    "deaths": 0,
+    "damage": {},
+    "hazards": 0,
+    "retries": 0,
+    "use": {
+     "deflects": 4,
+     "reflectedHits": 4,
+     "autoSwitches": 96,
+     "fired": {
+      "pistol": 19,
+      "hook": 19,
+      "machinegun": 40,
+      "rpg": 19,
+      "sniper": 19
+     }
+    }
+   }
+  },
+  "pickups": [
+   "pistol",
+   "hook",
+   "machinegun",
+   "rpg",
+   "sniper"
+  ],
+  "relics": [
+   "s1:relic",
+   "s2:relic",
+   "s3:relic"
+  ],
+  "secrets": [
+   "s1",
+   "s2",
+   "s3"
+  ],
+  "boss": {
+   "attempts": 1,
+   "defeats": 1,
+   "phases": [
+    {
+     "phase": 2,
+     "t": 8.48
+    },
+    {
+     "phase": 3,
+     "t": 66.85
+    }
+   ],
+   "damage": {}
+  },
+  "completions": [
+   {
+    "time": 239.48,
+    "deaths": 0
+   }
+  ]
+ },
+ "events": [
+  {
+   "type": "chapter_start",
+   "mode": "new",
+   "room": "r01",
+   "owned": [],
+   "at": 1796941753706
+  },
+  {
+   "type": "room_enter",
+   "room": "r01",
+   "from": null,
+   "how": "checkpoint",
+   "hp": 3,
+   "owned": 0,
+   "at": 1796941753708
+  },
+  {
+   "type": "room_exit",
+   "room": "r01",
+   "to": "r02",
+   "dur": 9.67,
+   "use": {
+    "swordHits": 2,
+    "pogos": 5,
+    "spikePogos": 3
+   },
+   "at": 1796941753749
+  },
+  {
+   "type": "room_enter",
+   "room": "r02",
+   "from": "r01",
+   "how": "L0",
+   "hp": 3,
+   "owned": 0,
+   "at": 1796941753750
+  },
+  {
+   "type": "bell",
+   "room": "r02",
+   "id": "r02:4,23",
+   "at": 1796941753752
+  },
+  {
+   "type": "pickup",
+   "room": "r02",
+   "weapon": "pistol",
+   "order": 1,
+   "t": 11.7,
+   "at": 1796941753754
+  },
+  {
+   "type": "room_exit",
+   "room": "r02",
+   "to": "r03",
+   "dur": 7.28,
+   "use": {
+    "fired": {
+     "pistol": 2
+    }
+   },
+   "at": 1796941753764
+  },
+  {
+   "type": "room_enter",
+   "room": "r03",
+   "from": "r02",
+   "how": "L0",
+   "hp": 3,
+   "owned": 1,
+   "at": 1796941753766
+  },
+  {
+   "type": "wall_broken",
+   "room": "r03",
+   "c": 53,
+   "r": 12,
+   "at": 1796941753819
+  },
+  {
+   "type": "room_exit",
+   "room": "r03",
+   "to": "s1",
+   "dur": 9.88,
+   "use": {
+    "swordHits": 1,
+    "pogos": 2,
+    "spikePogos": 1,
+    "deflects": 2,
+    "reflectedHits": 2,
+    "fired": {
+     "pistol": 1
+    }
+   },
+   "at": 1796941753821
+  },
+  {
+   "type": "secret",
+   "room": "s1",
+   "at": 1796941753822
+  },
+  {
+   "type": "room_enter",
+   "room": "s1",
+   "from": "r03",
+   "how": "T0",
+   "hp": 3,
+   "owned": 1,
+   "at": 1796941753822
+  },
+  {
+   "type": "relic",
+   "room": "s1",
+   "id": "s1:relic",
+   "count": 1,
+   "at": 1796941753832
+  },
+  {
+   "type": "room_exit",
+   "room": "s1",
+   "to": "r05",
+   "dur": 8.06,
+   "use": {
+    "fired": {
+     "pistol": 1
+    }
+   },
+   "at": 1796941753849
+  },
+  {
+   "type": "room_enter",
+   "room": "r05",
+   "from": "s1",
+   "how": "L1",
+   "hp": 3,
+   "owned": 1,
+   "at": 1796941753852
+  },
+  {
+   "type": "pickup",
+   "room": "r05",
+   "weapon": "hook",
+   "order": 2,
+   "t": 38.1,
+   "at": 1796941753862
+  },
+  {
+   "type": "room_exit",
+   "room": "r05",
+   "to": "r06",
+   "dur": 12.92,
+   "use": {
+    "swordHits": 1,
+    "deflects": 1,
+    "reflectedHits": 1,
+    "autoSwitches": 5,
+    "fired": {
+     "pistol": 2,
+     "hook": 3
+    }
+   },
+   "at": 1796941753879
+  },
+  {
+   "type": "room_enter",
+   "room": "r06",
+   "from": "r05",
+   "how": "L0",
+   "hp": 3,
+   "owned": 2,
+   "at": 1796941753882
+  },
+  {
+   "type": "room_exit",
+   "room": "r06",
+   "to": "r07",
+   "dur": 11.32,
+   "use": {
+    "autoSwitches": 9,
+    "fired": {
+     "pistol": 5,
+     "hook": 4
+    }
+   },
+   "at": 1796941753901
+  },
+  {
+   "type": "room_enter",
+   "room": "r07",
+   "from": "r06",
+   "how": "L0",
+   "hp": 3,
+   "owned": 2,
+   "at": 1796941753902
+  },
+  {
+   "type": "pickup",
+   "room": "r07",
+   "weapon": "machinegun",
+   "order": 3,
+   "t": 60,
+   "at": 1796941753903
+  },
+  {
+   "type": "wall_broken",
+   "room": "r07",
+   "c": 64,
+   "r": 6,
+   "at": 1796941753925
+  },
+  {
+   "type": "room_exit",
+   "room": "r07",
+   "to": "s2",
+   "dur": 9.81,
+   "use": {
+    "autoSwitches": 5,
+    "fired": {
+     "pistol": 1,
+     "hook": 2,
+     "machinegun": 51
+    }
+   },
+   "at": 1796941753927
+  },
+  {
+   "type": "secret",
+   "room": "s2",
+   "at": 1796941753928
+  },
+  {
+   "type": "room_enter",
+   "room": "s2",
+   "from": "r07",
+   "how": "L0",
+   "hp": 3,
+   "owned": 3,
+   "at": 1796941753928
+  },
+  {
+   "type": "pickup",
+   "room": "s2",
+   "weapon": "rpg",
+   "order": 4,
+   "t": 70.9,
+   "at": 1796941753930
+  },
+  {
+   "type": "relic",
+   "room": "s2",
+   "id": "s2:relic",
+   "count": 2,
+   "at": 1796941753939
+  },
+  {
+   "type": "room_exit",
+   "room": "s2",
+   "to": "r07",
+   "dur": 8.47,
+   "use": {
+    "autoSwitches": 1,
+    "fired": {
+     "rpg": 1
+    }
+   },
+   "at": 1796941753944
+  },
+  {
+   "type": "room_enter",
+   "room": "r07",
+   "from": "s2",
+   "how": "R0",
+   "hp": 3,
+   "owned": 4,
+   "at": 1796941753944
+  },
+  {
+   "type": "room_exit",
+   "room": "r07",
+   "to": "r08",
+   "dur": 6.95,
+   "use": {
+    "autoSwitches": 3,
+    "fired": {
+     "pistol": 1,
+     "hook": 1,
+     "machinegun": 50
+    }
+   },
+   "at": 1796941753955
+  },
+  {
+   "type": "room_enter",
+   "room": "r08",
+   "from": "r07",
+   "how": "L0",
+   "hp": 3,
+   "owned": 4,
+   "at": 1796941753955
+  },
+  {
+   "type": "room_exit",
+   "room": "r08",
+   "to": "r09",
+   "dur": 11.58,
+   "use": {
+    "swordHits": 3,
+    "pogos": 2,
+    "autoSwitches": 3,
+    "fired": {
+     "pistol": 1,
+     "hook": 1,
+     "rpg": 1
+    }
+   },
+   "at": 1796941753979
+  },
+  {
+   "type": "room_enter",
+   "room": "r09",
+   "from": "r08",
+   "how": "L0",
+   "hp": 3,
+   "owned": 4,
+   "at": 1796941753981
+  },
+  {
+   "type": "room_cleared",
+   "room": "r09",
+   "at": 1796941754014
+  },
+  {
+   "type": "room_exit",
+   "room": "r09",
+   "to": "r10",
+   "dur": 16.05,
+   "use": {
+    "swordHits": 14,
+    "pogos": 14,
+    "deflects": 2,
+    "reflectedHits": 2
+   },
+   "at": 1796941754018
+  },
+  {
+   "type": "room_enter",
+   "room": "r10",
+   "from": "r09",
+   "how": "L0",
+   "hp": 3,
+   "owned": 4,
+   "at": 1796941754018
+  },
+  {
+   "type": "wall_broken",
+   "room": "r10",
+   "c": 34,
+   "r": 3,
+   "at": 1796941754029
+  },
+  {
+   "type": "room_exit",
+   "room": "r10",
+   "to": "r11",
+   "dur": 7.84,
+   "use": {
+    "autoSwitches": 6,
+    "fired": {
+     "pistol": 1,
+     "hook": 1,
+     "machinegun": 2,
+     "rpg": 2
+    }
+   },
+   "at": 1796941754032
+  },
+  {
+   "type": "room_enter",
+   "room": "r11",
+   "from": "r10",
+   "how": "L0",
+   "hp": 3,
+   "owned": 4,
+   "at": 1796941754034
+  },
+  {
+   "type": "wall_broken",
+   "room": "r11",
+   "c": 11,
+   "r": 29,
+   "at": 1796941754038
+  },
+  {
+   "type": "room_exit",
+   "room": "r11",
+   "to": "r12",
+   "dur": 9.19,
+   "use": {
+    "swordHits": 1,
+    "autoSwitches": 16,
+    "fired": {
+     "pistol": 4,
+     "hook": 4,
+     "machinegun": 4,
+     "rpg": 4
+    }
+   },
+   "at": 1796941754051
+  },
+  {
+   "type": "room_enter",
+   "room": "r12",
+   "from": "r11",
+   "how": "L0",
+   "hp": 3,
+   "owned": 4,
+   "at": 1796941754051
+  },
+  {
+   "type": "wall_broken",
+   "room": "r12",
+   "c": 46,
+   "r": 13,
+   "at": 1796941754069
+  },
+  {
+   "type": "room_exit",
+   "room": "r12",
+   "to": "r13",
+   "dur": 10.88,
+   "use": {
+    "swordHits": 1,
+    "pogos": 1,
+    "autoSwitches": 1,
+    "fired": {
+     "hook": 1
+    }
+   },
+   "at": 1796941754075
+  },
+  {
+   "type": "room_enter",
+   "room": "r13",
+   "from": "r12",
+   "how": "L0",
+   "hp": 3,
+   "owned": 4,
+   "at": 1796941754075
+  },
+  {
+   "type": "pickup",
+   "room": "r13",
+   "weapon": "sniper",
+   "order": 5,
+   "t": 141.1,
+   "at": 1796941754076
+  },
+  {
+   "type": "room_exit",
+   "room": "r13",
+   "to": "r14",
+   "dur": 8.19,
+   "use": {
+    "swordHits": 1,
+    "deflects": 1,
+    "reflectedHits": 1,
+    "autoSwitches": 6,
+    "fired": {
+     "pistol": 1,
+     "hook": 1,
+     "machinegun": 1,
+     "rpg": 1,
+     "sniper": 2
+    }
+   },
+   "at": 1796941754088
+  },
+  {
+   "type": "room_enter",
+   "room": "r14",
+   "from": "r13",
+   "how": "L0",
+   "hp": 3,
+   "owned": 5,
+   "at": 1796941754089
+  },
+  {
+   "type": "wall_broken",
+   "room": "r14",
+   "c": 5,
+   "r": 28,
+   "at": 1796941754090
+  },
+  {
+   "type": "room_exit",
+   "room": "r14",
+   "to": "s3",
+   "dur": 1.17,
+   "use": {},
+   "at": 1796941754093
+  },
+  {
+   "type": "secret",
+   "room": "s3",
+   "at": 1796941754093
+  },
+  {
+   "type": "room_enter",
+   "room": "s3",
+   "from": "r14",
+   "how": "T0",
+   "hp": 3,
+   "owned": 5,
+   "at": 1796941754093
+  },
+  {
+   "type": "relic",
+   "room": "s3",
+   "id": "s3:relic",
+   "count": 3,
+   "at": 1796941754095
+  },
+  {
+   "type": "room_exit",
+   "room": "s3",
+   "to": "r15",
+   "dur": 5.03,
+   "use": {},
+   "at": 1796941754096
+  },
+  {
+   "type": "room_enter",
+   "room": "r15",
+   "from": "s3",
+   "how": "L1",
+   "hp": 3,
+   "owned": 5,
+   "at": 1796941754097
+  },
+  {
+   "type": "bell",
+   "room": "r15",
+   "id": "r15:14,16",
+   "at": 1796941754099
+  },
+  {
+   "type": "room_exit",
+   "room": "r15",
+   "to": "arena",
+   "dur": 5.78,
+   "use": {},
+   "at": 1796941754103
+  },
+  {
+   "type": "room_enter",
+   "room": "arena",
+   "from": "r15",
+   "how": "L0",
+   "hp": 3,
+   "owned": 5,
+   "at": 1796941754104
+  },
+  {
+   "type": "boss_start",
+   "attempt": 0,
+   "at": 1796941754107
+  },
+  {
+   "type": "boss_hit",
+   "phase": 1,
+   "hp": 5,
+   "dmg": 1,
+   "reflected": false,
+   "at": 1796941754113
+  },
+  {
+   "type": "boss_hit",
+   "phase": 1,
+   "hp": 3,
+   "dmg": 2,
+   "reflected": false,
+   "at": 1796941754115
+  },
+  {
+   "type": "boss_hit",
+   "phase": 1,
+   "hp": 2,
+   "dmg": 1,
+   "reflected": true,
+   "at": 1796941754126
+  },
+  {
+   "type": "boss_hit",
+   "phase": 1,
+   "hp": 0,
+   "dmg": 2,
+   "reflected": true,
+   "at": 1796941754127
+  },
+  {
+   "type": "boss_phase",
+   "phase": 2,
+   "t": 8.48,
+   "at": 1796941754128
+  },
+  {
+   "type": "boss_hit",
+   "phase": 2,
+   "hp": 5,
+   "dmg": 1,
+   "reflected": false,
+   "at": 1796941754159
+  },
+  {
+   "type": "boss_hit",
+   "phase": 2,
+   "hp": 3,
+   "dmg": 2,
+   "reflected": false,
+   "at": 1796941754184
+  },
+  {
+   "type": "boss_hit",
+   "phase": 2,
+   "hp": 1,
+   "dmg": 2,
+   "reflected": false,
+   "at": 1796941754219
+  },
+  {
+   "type": "boss_hit",
+   "phase": 2,
+   "hp": -1,
+   "dmg": 2,
+   "reflected": false,
+   "at": 1796941754241
+  },
+  {
+   "type": "boss_phase",
+   "phase": 3,
+   "t": 66.85,
+   "at": 1796941754241
+  },
+  {
+   "type": "boss_hit",
+   "phase": 3,
+   "hp": 6,
+   "dmg": 2,
+   "reflected": false,
+   "at": 1796941754245
+  },
+  {
+   "type": "boss_hit",
+   "phase": 3,
+   "hp": 5,
+   "dmg": 1,
+   "reflected": false,
+   "at": 1796941754245
+  },
+  {
+   "type": "boss_hit",
+   "phase": 3,
+   "hp": 3,
+   "dmg": 2,
+   "reflected": false,
+   "at": 1796941754248
+  },
+  {
+   "type": "boss_hit",
+   "phase": 3,
+   "hp": 2,
+   "dmg": 1,
+   "reflected": false,
+   "at": 1796941754248
+  },
+  {
+   "type": "boss_hit",
+   "phase": 3,
+   "hp": 0,
+   "dmg": 2,
+   "reflected": false,
+   "at": 1796941754258
+  },
+  {
+   "type": "boss_defeat",
+   "time": 79.03,
+   "damageTaken": 0,
+   "at": 1796941754258
+  },
+  {
+   "type": "complete",
+   "time": 239.48,
+   "deaths": 0,
+   "hits": 0,
+   "relics": 3,
+   "room": "arena",
+   "dur": 79.42,
+   "use": {
+    "deflects": 4,
+    "reflectedHits": 4,
+    "autoSwitches": 96,
+    "fired": {
+     "pistol": 19,
+     "hook": 19,
+     "machinegun": 40,
+     "rpg": 19,
+     "sniper": 19
+    }
+   },
+   "at": 1796941754259
+  }
+ ]
+}

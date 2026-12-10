@@ -1,0 +1,1 @@
+PASS full (assisted): 202.69 s sim, chapter time 200.93 s, deaths 0, hits 0, relics 0, weapons pistol hook machinegun rpg sniper

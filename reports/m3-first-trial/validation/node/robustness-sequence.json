@@ -1,0 +1,482 @@
+{
+ "mode": "sequence",
+ "trials": 10,
+ "kinds": [
+  "delay 0-1.5 s",
+  "aim +-2 deg",
+  "aim +-4 deg"
+ ],
+ "table": [
+  {
+   "room": "r01",
+   "delay 0-1.5 s": {
+    "clean": 6,
+    "completed": 6,
+    "n": 10,
+    "errors": [
+     "died"
+    ]
+   },
+   "aim +-2 deg": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-4 deg": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   }
+  },
+  {
+   "room": "r02",
+   "delay 0-1.5 s": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-2 deg": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-4 deg": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   }
+  },
+  {
+   "room": "r03",
+   "delay 0-1.5 s": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-2 deg": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-4 deg": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   }
+  },
+  {
+   "room": "r04",
+   "delay 0-1.5 s": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-2 deg": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-4 deg": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   }
+  },
+  {
+   "room": "r05",
+   "delay 0-1.5 s": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-2 deg": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-4 deg": {
+    "clean": 4,
+    "completed": 4,
+    "n": 10,
+    "errors": [
+     "timeout waiting for leap landing"
+    ]
+   }
+  },
+  {
+   "room": "r06",
+   "delay 0-1.5 s": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-2 deg": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-4 deg": {
+    "clean": 7,
+    "completed": 7,
+    "n": 10,
+    "errors": [
+     "sequence mode: pistol is up in the air, route wants hook"
+    ]
+   }
+  },
+  {
+   "room": "r07",
+   "delay 0-1.5 s": {
+    "clean": 5,
+    "completed": 8,
+    "n": 10,
+    "errors": [
+     "died"
+    ]
+   },
+   "aim +-2 deg": {
+    "clean": 7,
+    "completed": 7,
+    "n": 10,
+    "errors": [
+     "died"
+    ]
+   },
+   "aim +-4 deg": {
+    "clean": 7,
+    "completed": 7,
+    "n": 10,
+    "errors": [
+     "died"
+    ]
+   }
+  },
+  {
+   "room": "r08",
+   "delay 0-1.5 s": {
+    "clean": 1,
+    "completed": 1,
+    "n": 10,
+    "errors": [
+     "died"
+    ]
+   },
+   "aim +-2 deg": {
+    "clean": 1,
+    "completed": 1,
+    "n": 10,
+    "errors": [
+     "died"
+    ]
+   },
+   "aim +-4 deg": {
+    "clean": 1,
+    "completed": 1,
+    "n": 10,
+    "errors": [
+     "died"
+    ]
+   }
+  },
+  {
+   "room": "r09",
+   "delay 0-1.5 s": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-2 deg": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-4 deg": {
+    "clean": 8,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   }
+  },
+  {
+   "room": "r10",
+   "delay 0-1.5 s": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-2 deg": {
+    "clean": 7,
+    "completed": 7,
+    "n": 10,
+    "errors": [
+     "timeout waiting for leave r10 right"
+    ]
+   },
+   "aim +-4 deg": {
+    "clean": 0,
+    "completed": 0,
+    "n": 10,
+    "errors": [
+     "timeout waiting for leave r10 right"
+    ]
+   }
+  },
+  {
+   "room": "r11",
+   "delay 0-1.5 s": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-2 deg": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-4 deg": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   }
+  },
+  {
+   "room": "r12",
+   "delay 0-1.5 s": {
+    "clean": 3,
+    "completed": 3,
+    "n": 10,
+    "errors": [
+     "died"
+    ]
+   },
+   "aim +-2 deg": {
+    "clean": 4,
+    "completed": 4,
+    "n": 10,
+    "errors": [
+     "died"
+    ]
+   },
+   "aim +-4 deg": {
+    "clean": 1,
+    "completed": 1,
+    "n": 10,
+    "errors": [
+     "died"
+    ]
+   }
+  },
+  {
+   "room": "r13",
+   "delay 0-1.5 s": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-2 deg": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-4 deg": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   }
+  },
+  {
+   "room": "r14",
+   "delay 0-1.5 s": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-2 deg": {
+    "clean": 5,
+    "completed": 5,
+    "n": 10,
+    "errors": [
+     "timeout waiting for leap landing"
+    ]
+   },
+   "aim +-4 deg": {
+    "clean": 2,
+    "completed": 2,
+    "n": 10,
+    "errors": [
+     "timeout waiting for leap landing"
+    ]
+   }
+  },
+  {
+   "room": "r15",
+   "delay 0-1.5 s": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-2 deg": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-4 deg": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   }
+  },
+  {
+   "room": "arena",
+   "delay 0-1.5 s": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-2 deg": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-4 deg": {
+    "clean": 1,
+    "completed": 2,
+    "n": 10,
+    "errors": [
+     "timeout waiting for boss defeated"
+    ]
+   }
+  },
+  {
+   "room": "s1",
+   "delay 0-1.5 s": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-2 deg": {
+    "clean": 4,
+    "completed": 4,
+    "n": 10,
+    "errors": [
+     "timeout waiting for walk 53.5",
+     "timeout waiting for leap landing"
+    ]
+   },
+   "aim +-4 deg": {
+    "clean": 0,
+    "completed": 0,
+    "n": 10,
+    "errors": [
+     "timeout waiting for walk 53.5",
+     "timeout waiting for leap landing"
+    ]
+   }
+  },
+  {
+   "room": "s2",
+   "delay 0-1.5 s": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-2 deg": {
+    "clean": 5,
+    "completed": 5,
+    "n": 10,
+    "errors": [
+     "died",
+     "timeout waiting for walk 63.2"
+    ]
+   },
+   "aim +-4 deg": {
+    "clean": 3,
+    "completed": 3,
+    "n": 10,
+    "errors": [
+     "timeout waiting for walk 63.2",
+     "died"
+    ]
+   }
+  },
+  {
+   "room": "s3",
+   "delay 0-1.5 s": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-2 deg": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-4 deg": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   }
+  },
+  {
+   "room": "k1",
+   "delay 0-1.5 s": {
+    "clean": 10,
+    "completed": 10,
+    "n": 10,
+    "errors": []
+   },
+   "aim +-2 deg": {
+    "clean": 6,
+    "completed": 6,
+    "n": 10,
+    "errors": [
+     "died"
+    ]
+   },
+   "aim +-4 deg": {
+    "clean": 2,
+    "completed": 2,
+    "n": 10,
+    "errors": [
+     "died",
+     "timeout waiting for leave r09 right"
+    ]
+   }
+  }
+ ]
+}

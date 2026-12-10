@@ -1,0 +1,17 @@
+PASS r01 -> r02 in 9.58 s
+PASS r02 -> r03 in 7.15 s
+PASS r03 -> r04 in 12.01 s
+PASS r04 -> r05 in 13.82 s
+PASS r05 -> r06 in 6.02 s
+PASS r06 -> r07 in 6.78 s
+PASS r07 -> r08 in 11.70 s
+PASS r08 -> r09 in 11.50 s
+PASS r09 -> r10 in 16.52 s
+PASS r10 -> r11 in 7.60 s
+PASS r11 -> r12 in 9.75 s
+PASS r12 -> r13 in 10.78 s
+PASS r13 -> r14 in 7.97 s
+PASS r14 -> r15 in 16.55 s
+PASS r15 -> arena in 5.64 s
+PASS arena -> (end) in 45.97 s
+16/16 rooms pass (assisted)

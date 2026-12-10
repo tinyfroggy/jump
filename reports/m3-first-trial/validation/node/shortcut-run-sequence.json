@@ -1,0 +1,68 @@
+{
+  "ok": true,
+  "mode": "sequence",
+  "label": "shortcut",
+  "steps": 36613,
+  "simSeconds": 305.11,
+  "chapterTime": 303.49,
+  "deaths": 0,
+  "hits": 0,
+  "relics": 3,
+  "owned": [
+    "pistol",
+    "hook",
+    "machinegun",
+    "rpg",
+    "sniper"
+  ],
+  "devFlag": false,
+  "bossDone": true,
+  "complete": true,
+  "splits": [
+    {
+      "room": "r01",
+      "s": 9.58
+    },
+    {
+      "room": "r02",
+      "s": 7.28
+    },
+    {
+      "room": "s1",
+      "s": 31.13
+    },
+    {
+      "room": "r06",
+      "s": 11.32
+    },
+    {
+      "room": "s2",
+      "s": 25.23
+    },
+    {
+      "room": "r08",
+      "s": 11.68
+    },
+    {
+      "room": "k1",
+      "s": 27.88
+    },
+    {
+      "room": "r13",
+      "s": 8.28
+    },
+    {
+      "room": "s3",
+      "s": 11.97
+    },
+    {
+      "room": "arena",
+      "s": 160.49
+    }
+  ],
+  "stats": {
+    "autoSwitches": 244,
+    "manualSwitches": 0,
+    "blockedSwitches": 0
+  }
+}

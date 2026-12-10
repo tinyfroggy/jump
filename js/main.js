@@ -7,7 +7,7 @@ import { render } from './render/renderer.js';
 import { createMenu, openMenu, openTitle, updateMenu } from './ui/menu.js';
 import * as TUNING from './tuning.js';
 import { startChapter, chapterRetry, hasSave, saveSummary, devEnterRoom, chapterRoomList } from './chapter/chapter.js';
-import { exportJson } from './chapter/analytics.js';
+import { exportJson, events } from './chapter/analytics.js';
 import { fmtTime } from './chapter/render.js';
 import { LEVELS, DONE_KEY, storageGet, createWorld, loadLevel, respawn, applyAim, setCameraMode, stepGame, stations, goToStation, refillAll, clearTransientInput, toast } from './game.js';
 
@@ -64,6 +64,7 @@ const menuActions = {
   trialRetry: () => chapterRetry(world),
   trialRestart: () => startChapter(world, 'new'),
   trialSaved: () => hasSave(),
+  trialPlayed: () => events().length > 0,
   trialSummary: () => {
     const s = saveSummary();
     if (!s || s.complete) return s && s.complete ? 'Trial passed. Begin again any time.' : null;

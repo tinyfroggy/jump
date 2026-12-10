@@ -15,3 +15,6 @@ reports/m3-first-trial/media/clips/
 reports/m3-first-trial/media/**/.frames-*/
 JUMP-M3-THE-FIRST-TRIAL-FINAL.zip
 dist/
+
+# M3: all chapter video clips stay out of git (cut-media.mjs regenerates them from the recordings).
+reports/m3-first-trial/media/**/*.mp4

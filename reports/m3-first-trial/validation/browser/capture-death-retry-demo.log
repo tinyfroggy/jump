@@ -1,0 +1,4 @@
+recorded assisted deathdemo: 2768 steps, hash eb747d6e, results {"time":21.9,"deaths":1,"hits":3,"relics":0}
+  frame 0/692 (0 s)
+  frame 600/692 (5 s)
+wrote reports/m3-first-trial/media/gameplay/death-retry-demo.mp4 (692 frames, 23.1 s), rooms match: true, checksum match: true, page errors: 0

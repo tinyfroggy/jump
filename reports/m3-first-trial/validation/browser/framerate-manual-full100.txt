@@ -1,0 +1,7 @@
+recorded manual full100: 23932 steps (199.4 s sim), hash ae66d05, rooms 19, results {"time":197.7583,"deaths":0,"hits":0,"relics":3} [0.3 s]
+native RAF         IDENTICAL hash ae66d05 rooms 19 results {"time":197.7583,"deaths":0,"hits":0,"relics":3} wall 200.09 s fps 60 steps/frame 1-10 (mean 2) longest frame 83.4 ms 
+60 Hz              IDENTICAL hash ae66d05 rooms 19 results {"time":197.7583,"deaths":0,"hits":0,"relics":3} wall 201.32 s fps 59.1 steps/frame 1-11 (mean 2.03) longest frame 138.4 ms 
+144 Hz             IDENTICAL hash ae66d05 rooms 19 results {"time":197.7583,"deaths":0,"hits":0,"relics":3} wall 201.64 s fps 146 steps/frame 0-11 (mean 0.82) longest frame 112.4 ms 
+30 Hz              IDENTICAL hash ae66d05 rooms 19 results {"time":197.7583,"deaths":0,"hits":0,"relics":3} wall 201.68 s fps 29.4 steps/frame 4-11 (mean 4.08) longest frame 133.6 ms 
+jittered 4-49 ms   IDENTICAL hash ae66d05 rooms 19 results {"time":197.7583,"deaths":0,"hits":0,"relics":3} wall 201.82 s fps 37 steps/frame 0-11 (mean 3.25) longest frame 121.7 ms 
+PASS: identical to the Node run at every display rate (manual full100, 23932 steps)

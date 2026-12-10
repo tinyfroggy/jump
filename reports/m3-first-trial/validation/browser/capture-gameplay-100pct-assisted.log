@@ -1,0 +1,13 @@
+recorded assisted full100: 24135 steps, hash c677a055, results {"time":197.7,"deaths":0,"hits":0,"relics":3}
+  frame 0/6034 (0 s)
+  frame 600/6034 (5 s)
+  frame 1200/6034 (10 s)
+  frame 1800/6034 (16 s)
+  frame 2400/6034 (21 s)
+  frame 3000/6034 (26 s)
+  frame 3600/6034 (31 s)
+  frame 4200/6034 (37 s)
+  frame 4800/6034 (42 s)
+  frame 5400/6034 (47 s)
+  frame 6000/6034 (53 s)
+wrote reports/m3-first-trial/media/gameplay/gameplay-100pct-assisted.mp4 (6034 frames, 201.1 s), rooms match: true, checksum match: true, page errors: 0

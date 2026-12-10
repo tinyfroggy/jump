@@ -338,3 +338,28 @@ test('pause menu items resolve inside the chapter (no sandbox station lookup on 
   assert.doesNotThrow(() => updateMenu(menu, sim.input, sim.world, actions));
   assert.ok(menu.open);
 });
+
+test('title screen offers the local play-data export only once there is play data, and stays open', async () => {
+  resetStorage();
+  globalThis.devicePixelRatio ??= 1;
+  const { createMenu, openTitle, updateMenu } = await import('../js/ui/menu.js');
+  const { clearAnalytics, track } = await import('../js/chapter/analytics.js');
+  const sim = trial();
+  const world = sim.world;
+  let exported = 0, played = false;
+  const actions = { stationList: () => [], trialSaved: () => false, trialPlayed: () => played, exportAnalytics: () => { exported++; } };
+  const press = names => ({ pressed: a => names.includes(a), mouseMoved: false, mouseX: -1, mouseY: -1 });
+  const menu = createMenu();
+  openTitle(menu);
+  clearAnalytics(); track('chapter_start', {}); played = true;
+  openTitle(menu);
+  updateMenu(menu, press(['up']), world, actions); // wraps to the last item: the export
+  updateMenu(menu, press(['confirm']), world, actions);
+  assert.equal(exported, 1);
+  assert.ok(menu.open && menu.screen === 'title', 'title stays open after the export');
+  played = false;
+  openTitle(menu);
+  updateMenu(menu, press(['up']), world, actions);
+  updateMenu(menu, press(['confirm']), world, actions); // last item is now Weapon switching
+  assert.equal(exported, 1);
+});

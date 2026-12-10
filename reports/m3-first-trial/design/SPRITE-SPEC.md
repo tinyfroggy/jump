@@ -4,7 +4,7 @@ Game: JUMP, a 2D precision platformer (16 px tiles, 480×270 view, integer pixel
 
 ## Output file
 
-Write every sprite into ONE new file: `/home/mrfrog1/dev/jump-m3/js/sprites-chapter.js`.
+Write every sprite into ONE new file: `js/sprites-chapter.js`.
 
 ```js
 // Chapter sprites (M3, The First Trial). Same format as js/sprites.js.
@@ -21,7 +21,7 @@ Object.assign(window.SPRITES, {
 
 ## Style
 
-Match the existing art in `/home/mrfrog1/dev/jump-m3/js/sprites.js`. Read it first and reuse its conventions:
+Match the existing art in `js/sprites.js`. Read it first and reuse its conventions:
 
 - dark outline `#1a1423`;
 - a limited palette per sprite;
@@ -94,10 +94,10 @@ Readability rules (gameplay first):
 
 ## Check your work
 
-1. Write a small Node script at `/home/mrfrog1/dev/jump-m3/tools/sprite-sheet.mjs`. It should:
+1. Write a small Node script at `tools/sprite-sheet.mjs`. It should:
    - load `js/sprites.js` and `js/sprites-chapter.js` into a `vm` context, with `window = {}` and `window.SPRITES` set from the first file;
    - validate every new sprite: the width and height of every frame, and that every character exists in the palette;
-   - render a contact sheet PNG of ALL `ch_*`, `en_*` and `boss_*` sprites (all frames, scaled ×4, with labels optional) to `/home/mrfrog1/dev/jump-m3/reports/m3-first-trial/media/sprites/chapter-sheet.png`.
+   - render a contact sheet PNG of ALL `ch_*`, `en_*` and `boss_*` sprites (all frames, scaled ×4, with labels optional) to `reports/m3-first-trial/media/sprites/chapter-sheet.png`.
 
    Use only Node built-ins: encode the PNG yourself with `zlib`.
 2. Run it and fix any validation errors.

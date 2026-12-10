@@ -38,6 +38,7 @@ const TITLE_ITEMS = [
   { label: 'Tutorial', action: 'tutorial' },
   { label: 'Sandbox (test room)', action: 'test' },
   { label: 'Weapon switching', action: 'switching', choice: world => SWITCH_LABELS[switchMode(world)] },
+  { label: 'Export play data (local)', action: 'exportAnalytics', when: (w, a) => a.trialPlayed() },
 ];
 
 function titleItems(world, actions) {
@@ -89,6 +90,10 @@ function activate(menu, world, actions, item) {
   if (item.action === 'title') {
     actions.title();
     openTitle(menu);
+    return;
+  }
+  if (item.action === 'exportAnalytics' && menu.screen === 'title') { // a download; the title stays open
+    actions.exportAnalytics();
     return;
   }
   if (menu.screen === 'title' && item.action !== 'switching') {

@@ -1,0 +1,7 @@
+recorded assisted full: 24353 steps (202.9 s sim), hash c063411f, rooms 16, results {"time":200.9333,"deaths":0,"hits":0,"relics":0} [0.3 s]
+30 Hz              IDENTICAL hash c063411f rooms 16 results {"time":200.9333,"deaths":0,"hits":0,"relics":0} wall 204.29 s fps 29.4 steps/frame 4-11 (mean 4.08) longest frame 112.7 ms 
+144 Hz             IDENTICAL hash c063411f rooms 16 results {"time":200.9333,"deaths":0,"hits":0,"relics":0} wall 204.84 s fps 146.4 steps/frame 0-11 (mean 0.82) longest frame 117.8 ms 
+native RAF         IDENTICAL hash c063411f rooms 16 results {"time":200.9333,"deaths":0,"hits":0,"relics":0} wall 204.96 s fps 60 steps/frame 1-12 (mean 2) longest frame 100 ms 
+jittered 4-49 ms   IDENTICAL hash c063411f rooms 16 results {"time":200.9333,"deaths":0,"hits":0,"relics":0} wall 205.13 s fps 37 steps/frame 0-11 (mean 3.25) longest frame 128.3 ms 
+60 Hz              IDENTICAL hash c063411f rooms 16 results {"time":200.9333,"deaths":0,"hits":0,"relics":0} wall 205.51 s fps 59.2 steps/frame 1-11 (mean 2.03) longest frame 116 ms 
+PASS: identical to the Node run at every display rate (assisted full, 24353 steps)

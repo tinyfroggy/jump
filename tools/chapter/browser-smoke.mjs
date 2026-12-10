@@ -56,6 +56,12 @@ check('retry puts the player back at the room entry', x0 < 80, `x ${x0.toFixed(1
 await key('Escape'); await key('ArrowUp'); await key('Enter'); await page.waitForTimeout(300);
 s = await st();
 check('Return to title shows the title with a saved run', s.menuOpen && s.screen === 'title' && !s.room && !!s.saved);
+const dl0 = page.waitForEvent('download', { timeout: 5000 }).catch(() => null);
+await key('ArrowUp'); await key('Enter'); // last title item: Export play data (there is play data now)
+const d0 = await dl0;
+s = await st();
+check('the title screen exports play data and stays open', d0 && d0.suggestedFilename() === 'first-trial-analytics.json' && s.menuOpen && s.screen === 'title', d0 ? d0.suggestedFilename() : 'no download');
+await key('ArrowDown'); // wrap back to the first item (Continue)
 await key('Enter'); await page.waitForTimeout(400);
 s = await st();
 check('Continue resumes the saved run', !s.menuOpen && s.room === 'r01');
