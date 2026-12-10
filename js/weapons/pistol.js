@@ -1,6 +1,6 @@
 import { norm, rand } from '../core/math.js';
 import { play } from '../core/audio.js';
-import { endAbility } from '../entities/player.js';
+import { endAbility, spendCharge } from '../entities/player.js';
 import { damageEnemy } from '../entities/enemy.js';
 import { launch, stepProjectiles, renderProjectiles } from './projectile.js';
 
@@ -9,15 +9,14 @@ const ID = 'pistol';
 const TUNING = {
   speed: 720, life: 0.6,
   recoil: 300, perpKeep: 0.25, dashTime: 0.16, dashGravity: 0.12, wallLock: 0.08,
-  airShots: 3,
+  airShots: 1, reload: 0.7,
   knock: 140, lift: 40, damage: 1,
 };
 
 function recoil(world) {
   const p = world.player;
   if (!p.grounded) {
-    if (p.charges[ID] <= 0) return;
-    p.charges[ID]--;
+    if (!spendCharge(p, ID)) return;
   }
   const r = { x: -p.aim.x, y: -p.aim.y };
   let along = p.vx * r.x + p.vy * r.y;
@@ -65,11 +64,12 @@ export default {
   name: 'PISTOL',
   sprite: 'weapon_pistol',
   icon: 'icon_pistol',
-  cooldown: 0.22,
+  cooldown: 0.35,
   kick: true,
   airCharges: TUNING.airShots,
+  recharge: TUNING.reload,
   tuning: TUNING,
-  help: 'PISTOL: recoil pushes you straight away from the shot (3 air shots, refill on landing)',
+  help: 'PISTOL: recoil pushes you straight away from the shot (1 air shot, recharges on the ground)',
   createState: () => ({ bullets: [] }),
   fire,
   update(world, st, dt) {

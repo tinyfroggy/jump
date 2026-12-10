@@ -16,4 +16,6 @@ export const MOVE = {
   wallSlide: 70, wallJumpVX: 170, wallJumpVY: 275, wallLock: 0.14,
 };
 
+export const CHARGE = { time: 0.6, delay: 0.3 };
+
 export const CAMERA = { leadX: 24, leadY: 16, follow: 8, shakeDecay: 20 };

@@ -163,7 +163,7 @@ export default {
   name: 'HOOK',
   sprite: 'weapon_hook',
   icon: 'icon_hook',
-  cooldown: 0.25,
+  cooldown: 0.35,
   kick: true,
   tuning: TUNING,
   help: 'HOOK: wall = pull you, enemy = pull it, jump = let go',

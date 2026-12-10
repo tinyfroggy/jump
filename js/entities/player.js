@@ -1,4 +1,4 @@
-import { MOVE } from '../config.js';
+import { MOVE, CHARGE } from '../config.js';
 import { approach } from '../core/math.js';
 import { ART, frameOf } from '../core/art.js';
 import { play } from '../core/audio.js';
@@ -15,7 +15,8 @@ export function createPlayer() {
     grounded: false, wasGrounded: false, touchL: false, touchR: false,
     coyoteT: 0, bufferT: 0, wallLockT: 0, jumping: false,
     lowGravT: 0, lowGravScale: 1,
-    airJumps: MOVE.airJumps, charges: {}, chargeMax: {},
+    airJumps: MOVE.airJumps, charges: {}, chargeMax: {}, chargeRule: {}, chargeT: {},
+    slowT: 0, slowScale: 1,
     ability: null,
     facing: 1, animT: 0, aim: { x: 1, y: 0 },
   };
@@ -24,7 +25,7 @@ export function createPlayer() {
 
 export function resetPlayer(p, spawn) {
   endAbility(p);
-  Object.assign(p, { x: spawn.x - p.w / 2, y: spawn.bottom - p.h, vx: 0, vy: 0, lowGravT: 0, wallLockT: 0, jumping: false });
+  Object.assign(p, { x: spawn.x - p.w / 2, y: spawn.bottom - p.h, vx: 0, vy: 0, lowGravT: 0, wallLockT: 0, jumping: false, slowT: 0 });
 }
 
 export function startAbility(p, ability) {
@@ -41,6 +42,40 @@ export function endAbility(p) {
 export function refillAirCharges(p) {
   p.airJumps = MOVE.airJumps;
   Object.assign(p.charges, p.chargeMax);
+  for (const id in p.chargeT) p.chargeT[id] = 0;
+}
+
+export function setChargeRule(p, id, max, time = CHARGE.time, delay = CHARGE.delay) {
+  p.chargeMax[id] = max;
+  p.chargeRule[id] = { time, delay };
+  p.charges[id] = max;
+  p.chargeT[id] = 0;
+}
+
+export function spendCharge(p, id) {
+  if (!(p.charges[id] > 0)) return false;
+  p.charges[id]--;
+  p.chargeT[id] = -p.chargeRule[id].delay;
+  return true;
+}
+
+export function chargeProgress(p, id) {
+  const rule = p.chargeRule[id];
+  return rule ? Math.max(0, p.chargeT[id] || 0) / rule.time : 0;
+}
+
+function rechargeAirCharges(p, dt) {
+  if (!p.grounded) return;
+  for (const id in p.chargeMax) {
+    if (p.charges[id] >= p.chargeMax[id]) continue;
+    let t = (p.chargeT[id] || 0) + dt;
+    const step = p.chargeRule[id].time;
+    while (t >= step && p.charges[id] < p.chargeMax[id]) {
+      p.charges[id]++;
+      t -= step;
+    }
+    p.chargeT[id] = p.charges[id] < p.chargeMax[id] ? t : 0;
+  }
 }
 
 export function weaponPivot(p) {
@@ -59,16 +94,17 @@ export function playerSprite(p) {
 
 function runAndBrake(p, ix, dt) {
   const accel = p.grounded ? MOVE.accelGround : MOVE.accelAir;
+  const maxRun = MOVE.maxRun * (p.slowT > 0 && p.grounded ? p.slowScale : 1);
   if (ix !== 0) {
-    if (Math.sign(p.vx) !== ix || Math.abs(p.vx) < MOVE.maxRun) {
+    if (Math.sign(p.vx) !== ix || Math.abs(p.vx) < maxRun) {
       const before = p.vx;
       p.vx += ix * accel * dt;
-      if (Math.abs(before) <= MOVE.maxRun && Math.abs(p.vx) > MOVE.maxRun && Math.sign(p.vx) === ix) p.vx = ix * MOVE.maxRun;
+      if (Math.abs(before) <= maxRun && Math.abs(p.vx) > maxRun && Math.sign(p.vx) === ix) p.vx = ix * maxRun;
     } else {
-      p.vx = approach(p.vx, ix * MOVE.maxRun, (p.grounded ? MOVE.overspeedGround : MOVE.overspeedAir) * dt);
+      p.vx = approach(p.vx, ix * maxRun, (p.grounded ? MOVE.overspeedGround : MOVE.overspeedAir) * dt);
     }
   } else if (p.wallLockT <= 0) {
-    const over = Math.abs(p.vx) > MOVE.maxRun;
+    const over = Math.abs(p.vx) > maxRun;
     const friction = p.grounded
       ? (over ? MOVE.overspeedGround : MOVE.frictionGround)
       : (over ? MOVE.overspeedAir : MOVE.frictionAir);
@@ -123,7 +159,7 @@ function tryJump(world, dt) {
 
 function land(world, fallSpeed) {
   const p = world.player;
-  if (p.grounded) refillAirCharges(p);
+  if (p.grounded) p.airJumps = MOVE.airJumps;
   if (!p.grounded || p.wasGrounded || fallSpeed <= HARD_LANDING) return;
   world.effects.spawn('fx_dust', p.x - 3, p.y + p.h - 4);
   world.effects.spawn('fx_dust', p.x + p.w - 3, p.y + p.h - 4, { flip: true });
@@ -140,6 +176,7 @@ export function updatePlayer(world, input, dt) {
   p.bufferT -= dt;
   p.wallLockT -= dt;
   p.lowGravT -= dt;
+  p.slowT -= dt;
   p.touchL = level.rectHitsSolid(p.x - 1, p.y + 2, p.w, p.h - 4);
   p.touchR = level.rectHitsSolid(p.x + 1, p.y + 2, p.w, p.h - 4);
 
@@ -153,4 +190,5 @@ export function updatePlayer(world, input, dt) {
   const fallSpeed = p.vy;
   moveBody(level, p, dt);
   land(world, fallSpeed);
+  rechargeAirCharges(p, dt);
 }

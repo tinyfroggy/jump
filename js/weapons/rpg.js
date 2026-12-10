@@ -1,6 +1,6 @@
 import { center, norm, rand, pick } from '../core/math.js';
 import { play } from '../core/audio.js';
-import { endAbility } from '../entities/player.js';
+import { endAbility, spendCharge } from '../entities/player.js';
 import { damageEnemy } from '../entities/enemy.js';
 import { launch, stepProjectiles, renderProjectiles } from './projectile.js';
 
@@ -11,7 +11,7 @@ const TUNING = {
   radius: 52, minPush: 230, maxPush: 560, upBias: 110,
   counterKeep: 0.3, wallLock: 0.12,
   enemyRange: 1.2, enemyPush: 420, enemyLift: 120, enemyDamage: 2,
-  airBlasts: 1, airBlastDist: 10, airBlastAimY: 0.3,
+  airBlasts: 1, reload: 0.9, airBlastDist: 10, airBlastAimY: 0.3,
 };
 
 const BLAST_COLORS = ['#ffd25a', '#ff8a3c', '#e0463c', '#6b5f74'];
@@ -77,7 +77,7 @@ function fire(world, st, shot) {
   if (shot.block) {
     explode(world, shot.block.x, shot.block.y);
   } else if (!p.grounded && p.charges[ID] > 0 && shot.aim.y > TUNING.airBlastAimY) {
-    p.charges[ID]--;
+    spendCharge(p, ID);
     const c = center(p);
     explode(world, c.x + shot.aim.x * TUNING.airBlastDist, c.y + shot.aim.y * TUNING.airBlastDist);
   } else {
@@ -90,9 +90,10 @@ export default {
   name: 'RPG',
   sprite: 'weapon_rpg',
   icon: 'icon_rpg',
-  cooldown: 0.45,
+  cooldown: 0.7,
   kick: true,
   airCharges: TUNING.airBlasts,
+  recharge: TUNING.reload,
   tuning: TUNING,
   help: 'RPG: shoot the floor → rocket-jump, shoot down again in the air → double jump',
   createState: () => ({ rockets: [] }),

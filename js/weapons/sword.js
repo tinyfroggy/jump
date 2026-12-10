@@ -2,7 +2,7 @@ import { MOVE } from '../config.js';
 import { center, norm, rand, pick } from '../core/math.js';
 import { frameAt, drawPivoted } from '../core/art.js';
 import { play } from '../core/audio.js';
-import { endAbility, startAbility, weaponPivot, playerSprite } from '../entities/player.js';
+import { endAbility, startAbility, spendCharge, weaponPivot, playerSprite } from '../entities/player.js';
 import { damageEnemy } from '../entities/enemy.js';
 import { moveBody } from '../world/physics.js';
 
@@ -12,7 +12,7 @@ const TUNING = {
   slashTime: 0.18, sweep: 1.1, reach: 22, arcDot: 0.15,
   damage: 1, knock: 220, lift: 80,
   groundLunge: 220, lungeAimX: 0.3,
-  airDashes: 1, airDashSpeed: 420, airDashTime: 0.15, dashKeep: 0.45, ghostChance: 0.5,
+  airDashes: 1, reload: 0.6, airDashSpeed: 420, airDashTime: 0.15, dashKeep: 0.45, ghostChance: 0.5,
   pogoV: 320, pogoAimY: 0.5,
 };
 
@@ -49,8 +49,7 @@ function slash(world, st, shot) {
   st.slash = { t: 0, ang: shot.ang, flip: a.x < 0, hit: new Set() };
   play('slash');
   endAbility(p);
-  if (!p.grounded && p.charges[ID] > 0) {
-    p.charges[ID]--;
+  if (!p.grounded && spendCharge(p, ID)) {
     st.dash = createDash({ x: a.x, y: a.y });
     startAbility(p, st.dash);
     p.jumping = false;
@@ -99,9 +98,10 @@ export default {
   name: 'SWORD',
   sprite: 'weapon_sword',
   icon: 'icon_sword',
-  cooldown: 0.28,
+  cooldown: 0.4,
   kick: false,
   airCharges: TUNING.airDashes,
+  recharge: TUNING.reload,
   tuning: TUNING,
   help: 'SWORD: slash · in the air = dash toward aim · hit an enemy mid-air = dash + double jump back, slash down on it = bounce',
   createState: () => ({ slash: null, dash: null }),

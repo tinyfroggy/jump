@@ -22,7 +22,7 @@ export default {
     [44, 18, 51, 31],
     [52, 8, 57, 31],
     [70, 11, 81, 31],
-    [98, 11, 110, 31],
+    [91, 11, 110, 31],
     [121, 11, 135, 31],
   ],
   spawn: at(3, 30),
@@ -47,7 +47,7 @@ export default {
       pad: 'Swap weapons with LB / RB',
     }),
     sign(75, 11, 'The hook also grabs enemies: hit that imp to yank it over to you'),
-    sign(78, 11, 'PISTOL: the recoil shoves you away from your shot. Jump, aim behind you and fire to dash across. 3 shots per jump'),
+    sign(78, 11, 'PISTOL: the recoil shoves you away from your shot. Jump, aim behind you and fire to dash across. One shot per jump, and it recharges on the ground'),
     sign(104, 11, 'SWORD: slash in the air to dash toward your aim. On the ground it lunges forward'),
     sign(124, 11, 'Hit an imp in mid-air to refill your dash and double jump. Slash down onto it to bounce'),
     sign(127, 11, {
