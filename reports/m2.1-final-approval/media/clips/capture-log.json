@@ -1,0 +1,223 @@
+{
+ "url": "http://127.0.0.1:8080/?level=test",
+ "viewport": "1440x810 (pixel scale 3)",
+ "scenarioModule": "./m21-scenarios.js",
+ "input": "SCRIPTED (generator scripts pressing real game keys and pointing the real mouse); not human gameplay",
+ "method": "manual stepping: 2 fixed steps (1/120 s) per frame, encoded at 60 fps",
+ "realtimeFrameRateSample": {
+  "frames": 181,
+  "seconds": 3.0044000000014903,
+  "fps": 60.2449740380476,
+  "simTime0": 0
+ },
+ "consoleErrors": [],
+ "scenarios": [
+  {
+   "id": "m21-01-defaults-assisted",
+   "title": "SCRIPTED INPUT · Approved defaults: Camera D · HUD C · MG ground · Assisted",
+   "frames": 279,
+   "seconds": 4.65,
+   "captureWallSeconds": 12.532,
+   "events": [
+    {
+     "step": 156,
+     "label": "pistol fired -> sniper",
+     "col": 52.48,
+     "row": 33.95
+    }
+   ],
+   "steps": 558,
+   "stats": {
+    "hits": 0,
+    "deflects": 0,
+    "evades": 0,
+    "reflectedHits": 0,
+    "swordHits": 0,
+    "pogos": 0,
+    "targetHits": 0,
+    "targetDamage": 0,
+    "manualSwitches": 1,
+    "autoSwitches": 3,
+    "blockedSwitches": 0,
+    "unavailable": 0,
+    "waitTime": 0
+   }
+  },
+  {
+   "id": "m21-02-hud-rapid-switching",
+   "title": "SCRIPTED INPUT · HUD C under rapid manual switching (E / Q)",
+   "frames": 286,
+   "seconds": 4.77,
+   "captureWallSeconds": 11.124,
+   "events": [],
+   "steps": 572,
+   "stats": {
+    "hits": 0,
+    "deflects": 0,
+    "evades": 0,
+    "reflectedHits": 0,
+    "swordHits": 0,
+    "pogos": 0,
+    "targetHits": 0,
+    "targetDamage": 0,
+    "manualSwitches": 22,
+    "autoSwitches": 0,
+    "blockedSwitches": 0,
+    "unavailable": 0,
+    "waitTime": 0
+   }
+  },
+  {
+   "id": "m21-03-manual",
+   "title": "SCRIPTED INPUT · Manual: no automatic switch, next is a preview",
+   "frames": 186,
+   "seconds": 3.1,
+   "captureWallSeconds": 8.298,
+   "events": [],
+   "steps": 372,
+   "stats": {
+    "hits": 0,
+    "deflects": 0,
+    "evades": 0,
+    "reflectedHits": 0,
+    "swordHits": 0,
+    "pogos": 0,
+    "targetHits": 0,
+    "targetDamage": 0,
+    "manualSwitches": 1,
+    "autoSwitches": 0,
+    "blockedSwitches": 0,
+    "unavailable": 0,
+    "waitTime": 2.0249999999999955
+   }
+  },
+  {
+   "id": "m21-04-sequence",
+   "title": "SCRIPTED INPUT · Sequence: the loadout order is the order of use",
+   "frames": 311,
+   "seconds": 5.18,
+   "captureWallSeconds": 9.384,
+   "events": [],
+   "steps": 622,
+   "stats": {
+    "hits": 0,
+    "deflects": 0,
+    "evades": 0,
+    "reflectedHits": 0,
+    "swordHits": 0,
+    "pogos": 0,
+    "targetHits": 0,
+    "targetDamage": 0,
+    "manualSwitches": 1,
+    "autoSwitches": 5,
+    "blockedSwitches": 0,
+    "unavailable": 0,
+    "waitTime": 0
+   }
+  },
+  {
+   "id": "m21-05-sequence-mg-release",
+   "title": "SCRIPTED INPUT · Sequence MG rule \"release\" (approved default)",
+   "frames": 176,
+   "seconds": 2.93,
+   "captureWallSeconds": 4.693,
+   "events": [
+    {
+     "step": 142,
+     "label": "released -> rpg, MG rounds 38",
+     "col": 47,
+     "row": 35.59
+    }
+   ],
+   "steps": 352,
+   "stats": {
+    "hits": 0,
+    "deflects": 0,
+    "evades": 0,
+    "reflectedHits": 0,
+    "swordHits": 0,
+    "pogos": 0,
+    "targetHits": 0,
+    "targetDamage": 0,
+    "manualSwitches": 1,
+    "autoSwitches": 1,
+    "blockedSwitches": 0,
+    "unavailable": 0,
+    "waitTime": 0
+   }
+  },
+  {
+   "id": "m21-06-mg-ground-effect",
+   "title": "SCRIPTED INPUT · MG ground effect (default air mode) · station J",
+   "frames": 243,
+   "seconds": 4.05,
+   "captureWallSeconds": 7.123,
+   "events": [],
+   "steps": 486,
+   "stats": {
+    "hits": 0,
+    "deflects": 0,
+    "evades": 0,
+    "reflectedHits": 0,
+    "swordHits": 0,
+    "pogos": 0,
+    "targetHits": 0,
+    "targetDamage": 0,
+    "manualSwitches": 1,
+    "autoSwitches": 1,
+    "blockedSwitches": 0,
+    "unavailable": 0,
+    "waitTime": 0
+   }
+  },
+  {
+   "id": "m21-07-tutorial-defaults",
+   "title": "SCRIPTED INPUT · Tutorial start with the approved defaults (Camera D, HUD C)",
+   "frames": 270,
+   "seconds": 4.5,
+   "captureWallSeconds": 6.734,
+   "events": [],
+   "steps": 540,
+   "stats": {
+    "hits": 0,
+    "deflects": 0,
+    "evades": 0,
+    "reflectedHits": 0,
+    "swordHits": 0,
+    "pogos": 0,
+    "targetHits": 0,
+    "targetDamage": 0,
+    "manualSwitches": 0,
+    "autoSwitches": 0,
+    "blockedSwitches": 0,
+    "unavailable": 0,
+    "waitTime": 0
+   }
+  },
+  {
+   "id": "m21-08-settings-menu",
+   "title": "SCRIPTED INPUT · Settings: Pause > Weapon switching (keyboard)",
+   "frames": 311,
+   "seconds": 5.18,
+   "captureWallSeconds": 9.986,
+   "events": [],
+   "steps": 622,
+   "stats": {
+    "hits": 0,
+    "deflects": 0,
+    "evades": 0,
+    "reflectedHits": 0,
+    "swordHits": 0,
+    "pogos": 0,
+    "targetHits": 0,
+    "targetDamage": 0,
+    "manualSwitches": 0,
+    "autoSwitches": 0,
+    "blockedSwitches": 0,
+    "unavailable": 0,
+    "waitTime": 0
+   }
+  }
+ ],
+ "screenshots": {}
+}

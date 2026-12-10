@@ -3,11 +3,11 @@ import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeSim, TILE, STEP } from './helpers.mjs';
 import { MACHINEGUN } from '../js/tuning.js';
-import { MOVE } from '../js/config.js';
+import { MOVE, DEFAULTS } from '../js/config.js';
 import { clearanceBelow, groundSupport } from '../js/weapons/machinegun.js';
 
 const FLOOR_Y = 36 * TILE;
-afterEach(() => { MACHINEGUN.airMode = 'current'; });
+afterEach(() => { MACHINEGUN.airMode = DEFAULTS.mgAir; });
 
 function sim(mode, rowsUp = 3, x = 10) {
   MACHINEGUN.airMode = mode;
@@ -20,8 +20,11 @@ function sim(mode, rowsUp = 3, x = 10) {
 }
 const feetClear = s => clearanceBelow(s.world.level, s.p.x + s.p.w / 2, s.p.y + s.p.h, 400);
 
-test('default MG air mode is the unchanged M1 behaviour', () => {
-  assert.equal(MACHINEGUN.airMode, 'current');
+// M2.1: 'ground' is the approved default (was 'current', the M1 behaviour, until M2). The
+// magazine, cadence and the M1 slow-fall value are unchanged; 'current' stays as a dev mode.
+test('default MG air mode is the approved ground effect; magazine and cadence unchanged', () => {
+  assert.equal(MACHINEGUN.airMode, 'ground');
+  assert.equal(DEFAULTS.mgAir, 'ground');
   assert.equal(MACHINEGUN.rounds, 50);
   assert.equal(MACHINEGUN.cooldown, 1 / 30);
   assert.equal(MACHINEGUN.slowFall, 110);

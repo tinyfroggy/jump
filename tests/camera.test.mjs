@@ -9,12 +9,16 @@ import { CAMERA, CAMERA_MODES, BASE_VIEW, WIDE_VIEW } from '../js/config.js';
 import { updateCamera, snapCamera, cameraView } from '../js/render/camera.js';
 import { SANDBOX } from '../js/levels/test-room.js';
 
-after(() => setMode('A'));
+after(() => setMode(config.DEFAULTS.camera));
 
-test('default camera mode is the unchanged baseline A at 384x216', () => {
-  assert.equal(CAMERA.mode, 'A');
-  assert.equal(config.VIEW_W, 384);
-  assert.equal(config.VIEW_H, 216);
+// M2.1: the designer approved D (480x270 wide view) as the normal default. This test asserted
+// the M1 baseline A at 384x216 until then; A stays available (and is tested below) as a dev mode.
+test('default camera mode is the approved D at 480x270; A-E all remain available', () => {
+  assert.equal(CAMERA.mode, 'D');
+  assert.equal(config.DEFAULTS.camera, 'D');
+  assert.equal(config.VIEW_W, 480);
+  assert.equal(config.VIEW_H, 270);
+  assert.deepEqual([config.VIEW_W, config.VIEW_H], [WIDE_VIEW.w, WIDE_VIEW.h]);
   assert.deepEqual(CAMERA_MODES, ['A', 'B', 'C', 'D', 'E']);
 });
 

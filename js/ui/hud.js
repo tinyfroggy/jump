@@ -84,78 +84,112 @@ function drawSword(ctx, S, x, y, world, label = true) {
   ctx.fillText('SWORD', x + (size + 2) * S, y);
 }
 
-// --- HUD B / C (M2 phase 6): one weapon box instead of the full row ---------------------------
-const NEXT = 12, NEXT_ICON = 8;
-// Short, literal trigger texts for the next-weapon indicator (they mirror predictNext()).
+// --- HUD B / C: one weapon box instead of the full row ---------------------------------------
+// HUD C (approved default, M2.1) shows the current weapon and, next to it, the next weapon of
+// the active switching mode: [ CURRENT + AMMO ] > [ NEXT ]   [ SWORD ]
+// The next icon is drawn at an INTEGER art scale one step below the current icon (crisp pixel
+// art at every screen scale); the arrow is bright when the mode itself will switch to it
+// (assisted: when the magazine runs dry; sequence: when the rule is met) and dim when it is an
+// order preview (manual, or assisted with a weapon that never auto-swaps).
 const RULE_TEXT = { shot: 'AFTER SHOT', empty: 'WHEN EMPTY', release: 'ON RELEASE', resolved: 'HOOK DONE' };
+const EMPTY_ALPHA = 0.5;
+const nextArtScale = S => (S >= 3 ? S - 1 : S);
 
-// Weapon box: icon, empty/reload or cooldown bar, and the magazine bar for multi-round weapons.
-function drawWeaponBox(ctx, S, x, y, size, icon, w, world, active) {
-  const p = world.player, a = world.arsenal, empty = isEmpty(p, w);
-  ctx.fillStyle = active ? COLORS.active : COLORS.panel;
-  ctx.fillRect(x, y, size * S, size * S);
-  ctx.strokeStyle = active ? COLORS.accent : COLORS.border;
-  ctx.lineWidth = Math.max(1, S / 2);
-  ctx.strokeRect(x, y, size * S, size * S);
-  const inset = (size - icon) / 2 * S;
-  ctx.globalAlpha = empty ? 0.35 : 1;
-  ctx.drawImage(ART[w.icon][0], x + inset, y + inset, icon * S, icon * S);
-  ctx.globalAlpha = 1;
-  const barY = y + (size + 1) * S;
-  if (empty) {
+// Readiness bar under a box: empty (red + reload fill) or the weapon's own cooldown.
+function drawReadyBar(ctx, S, x, barY, width, w, world, color) {
+  const p = world.player;
+  if (isEmpty(p, w)) {
     ctx.fillStyle = COLORS.empty;
-    ctx.fillRect(x, barY, size * S, S);
+    ctx.fillRect(x, barY, width, S);
     ctx.fillStyle = COLORS.reload;
-    ctx.fillRect(x, barY, Math.round(size * S * Math.min(1, chargeProgress(p, w.id))), S);
+    ctx.fillRect(x, barY, Math.round(width * Math.min(1, chargeProgress(p, w.id))), S);
   } else {
-    const k = cooldownFraction(a, w);
+    const k = cooldownFraction(world.arsenal, w);
     if (k > 0) {
-      ctx.fillStyle = active ? COLORS.accent : COLORS.dim;
-      ctx.fillRect(x, barY, Math.round(size * S * k), S);
+      ctx.fillStyle = color;
+      ctx.fillRect(x, barY, Math.round(width * k), S);
     }
   }
-  if (active && w.rounds > MAX_PIPS) {
+}
+
+// Current weapon: icon, readiness bar and the magazine bar for multi-round weapons.
+function drawCurrentBox(ctx, S, x, y, w, world) {
+  const p = world.player, empty = isEmpty(p, w), size = SLOT * S;
+  ctx.fillStyle = COLORS.active;
+  ctx.fillRect(x, y, size, size);
+  ctx.strokeStyle = COLORS.accent;
+  ctx.lineWidth = Math.max(1, S / 2);
+  ctx.strokeRect(x, y, size, size);
+  const inset = (SLOT - ICON) / 2 * S;
+  ctx.globalAlpha = empty ? EMPTY_ALPHA : 1;
+  ctx.drawImage(ART[w.icon][0], x + inset, y + inset, ICON * S, ICON * S);
+  ctx.globalAlpha = 1;
+  const barY = y + size + S;
+  drawReadyBar(ctx, S, x, barY, size, w, world, COLORS.accent);
+  if (w.rounds > MAX_PIPS) {
     const left = p.charges[w.id] || 0;
     ctx.fillStyle = COLORS.border;
-    ctx.fillRect(x, barY + 2 * S, size * S, S);
+    ctx.fillRect(x, barY + 2 * S, size, S);
     ctx.fillStyle = COLORS.accent;
-    ctx.fillRect(x, barY + 2 * S, Math.round(size * S * left / w.rounds), S);
+    ctx.fillRect(x, barY + 2 * S, Math.round(size * left / w.rounds), S);
   }
   return barY + 3 * S;
+}
+
+// Next weapon: smaller box, crisp icon, its own readiness bar (unavailable = dimmed icon + red bar).
+function drawNextBox(ctx, S, x, y, pr, world) {
+  const w = pr.weapon, n = nextArtScale(S), icon = ICON * n, size = icon + 2 * S;
+  ctx.fillStyle = COLORS.panel;
+  ctx.fillRect(x, y, size, size);
+  ctx.strokeStyle = pr.auto ? COLORS.text : COLORS.dim;
+  ctx.lineWidth = Math.max(1, S / 2);
+  ctx.strokeRect(x, y, size, size);
+  ctx.globalAlpha = pr.empty ? EMPTY_ALPHA : 1;
+  ctx.drawImage(ART[w.icon][0], x + S, y + S, icon, icon);
+  ctx.globalAlpha = 1;
+  drawReadyBar(ctx, S, x, y + size + S, size, w, world, COLORS.dim);
+  return size;
+}
+
+// A pixel chevron pointing from the current weapon to the next one.
+function drawArrow(ctx, S, x, cy, color) {
+  ctx.fillStyle = color;
+  for (let i = 0; i < 3; i++) {
+    ctx.fillRect(x + i * S, cy - (3 - i) * S, S, S);
+    ctx.fillRect(x + i * S, cy + (2 - i) * S, S, S);
+  }
+  ctx.fillRect(x + 3 * S, cy - S, S, 2 * S);
 }
 
 function drawCompact(ctx, S, x0, y0, world, size, withNext) {
   const a = world.arsenal, w = a.slots[a.index];
   let x = x0, textY = y0 + (SLOT + 5) * S;
-  if (w) {
-    textY = Math.max(textY, drawWeaponBox(ctx, S, x, y0, SLOT, ICON, w, world, true) + S);
-    x += (SLOT + 3) * S;
-  }
   const notes = [];
-  // Sequence mode cannot switch away from an empty weapon: say how it comes back.
-  const wait = waitState(world);
-  if (w && wait && wait.kind === 'reload' && a.sequence) notes.push({ text: world.player.grounded ? 'RELOADING' : 'LAND TO RELOAD', color: COLORS.empty });
-  if (withNext && w) {
-    const pr = predictNext(world), ny = y0 + (SLOT - NEXT) / 2 * S;
-    if (pr.weapon) {
-      ctx.fillStyle = pr.kind === 'ifEmpty' ? COLORS.dim : COLORS.accent;
-      ctx.fillText('›', x, ny + S);
-      x += 4 * S;
-      ctx.globalAlpha = pr.kind === 'ifEmpty' ? 0.7 : 1;
-      drawWeaponBox(ctx, S, x, ny, NEXT, NEXT_ICON, pr.weapon, world, false);
-      ctx.globalAlpha = 1;
-      x += (NEXT + 3) * S;
-      notes.push({ text: pr.kind === 'ifEmpty' ? 'NEXT IF EMPTY' : `NEXT ${RULE_TEXT[pr.rule] || ''}`.trim(), color: COLORS.dim });
-      if (pr.kind === 'sequence' && pr.nextEmpty) notes.push({ text: 'NEXT RELOADS ON LANDING', color: COLORS.empty });
-    } else if (pr.kind === 'never' || pr.kind === 'none') {
-      ctx.fillStyle = COLORS.dim;
-      ctx.fillText('›×', x, ny + S);
-      x += 9 * S;
-      notes.push({ text: pr.kind === 'never' ? 'NO AUTO-SWAP' : 'NOTHING LOADED', color: COLORS.dim });
-    }
-    // manual: nothing is predicted, nothing is drawn.
+  if (w) {
+    textY = Math.max(textY, drawCurrentBox(ctx, S, x, y0, w, world) + S);
+    x += (SLOT + 2) * S;
+    // Sequence mode cannot switch away from an empty weapon: say how it comes back.
+    const wait = waitState(world);
+    if (wait && wait.kind === 'reload' && a.sequence) notes.push({ text: world.player.grounded ? 'RELOADING' : 'LAND TO RELOAD', color: COLORS.empty });
   }
-  drawSword(ctx, S, x + S, y0 + (SLOT - 12) / 2 * S, world, false);
+  if (withNext && w) {
+    // The space for the next weapon is always reserved, so the sword never jumps sideways.
+    const nextSize = ICON * nextArtScale(S) + 2 * S, reserve = 6 * S + nextSize;
+    const pr = predictNext(world);
+    if (pr.weapon) {
+      const ny = y0 + Math.round((SLOT * S - nextSize) / 2);
+      drawArrow(ctx, S, x + S, y0 + SLOT * S / 2, pr.auto ? COLORS.accent : COLORS.dim);
+      drawNextBox(ctx, S, x + 6 * S, ny, pr, world);
+      if (pr.kind === 'ifEmpty') notes.push({ text: 'NEXT IF EMPTY', color: COLORS.dim });
+      else if (pr.kind === 'sequence') {
+        notes.push({ text: `NEXT ${RULE_TEXT[pr.rule] || ''}`.trim(), color: COLORS.dim });
+        // Sequence cannot skip an empty next weapon: say how it comes back (kept from M2).
+        if (pr.nextEmpty) notes.push({ text: 'NEXT RELOADS ON LANDING', color: COLORS.empty });
+      }
+    }
+    x += reserve + 2 * S;
+  }
+  drawSword(ctx, S, x + (w ? 4 * S : S), y0 + (SLOT - 12) / 2 * S, world, false);
   ctx.save();
   ctx.font = ctx.font.replace(/\d+px/, `${Math.max(9, Math.round(size * 0.8))}px`);
   notes.forEach((n, i) => {

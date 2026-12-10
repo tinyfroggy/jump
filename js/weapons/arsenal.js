@@ -1,4 +1,5 @@
 import { ARSENAL } from '../tuning.js';
+import { DEFAULTS } from '../config.js';
 import { ART, drawPivoted } from '../core/art.js';
 import { play } from '../core/audio.js';
 import { weaponPivot, refillAirCharges, setChargeRule, spendCharge } from '../entities/player.js';
@@ -49,32 +50,50 @@ function saveOrder(order) {
   }
 }
 
-function loadAutoSwap() {
+// --- Switching modes ------------------------------------------------------------
+// manual   : the player selects every weapon.
+// assisted : the M1 auto-swap: an emptied magazine selects the next loaded weapon (default for
+//            new players).
+// sequence : the loadout order is the order of use: each weapon hands over to the next slot by
+//            a per-weapon rule; manual selection is disabled during play.
+// All three are player choices (menu: Weapon switching) and are saved under SWITCH_KEY.
+// Precedence: approved default < saved preference < session override (?switch=, dev key O).
+// A session override is never written to storage.
+export const SWITCH_MODES = ['manual', 'assisted', 'sequence'];
+const SWITCH_KEY = 'jump.switchMode';
+let sessionMode = null;
+
+// The saved switching mode, migrating the legacy boolean auto-swap preference (M1/M2):
+// '0' -> manual, '1' -> assisted. Missing, corrupted or unknown values fall back to the
+// approved default; nobody is ever migrated into sequence.
+export function loadSwitchMode() {
+  let saved = null, legacy = null;
   try {
-    return localStorage.getItem(AUTO_SWAP_KEY) !== '0';
+    saved = localStorage.getItem(SWITCH_KEY);
+    legacy = localStorage.getItem(AUTO_SWAP_KEY);
   } catch {
-    return true;
+    return DEFAULTS.switching;
   }
+  if (SWITCH_MODES.includes(saved)) return saved;
+  const migrated = legacy === '0' ? 'manual' : legacy === '1' ? 'assisted' : null;
+  if (migrated) saveSwitchMode(migrated);
+  return migrated || DEFAULTS.switching;
 }
 
-export function setAutoSwap(world, on) {
-  world.arsenal.autoSwap = on;
+function saveSwitchMode(mode) {
   try {
-    localStorage.setItem(AUTO_SWAP_KEY, on ? '1' : '0');
+    localStorage.setItem(SWITCH_KEY, mode);
+    // Keep the legacy key meaningful for older builds (it cannot express sequence).
+    if (mode !== 'sequence') localStorage.setItem(AUTO_SWAP_KEY, mode === 'assisted' ? '1' : '0');
   } catch {
     return;
   }
 }
 
-// --- Switching modes (M2 phase 7) ----------------------------------------------
-// manual   : the player selects every weapon (auto-swap off).
-// assisted : the existing auto-swap: an emptied magazine selects the next loaded weapon.
-// sequence : EXPERIMENT. The loadout order is a mandatory sequence: each weapon advances to
-//            the next slot by a per-weapon rule, manual selection is disabled during play.
-// Manual/assisted are the saved `jump.autoSwap` preference (unchanged). Sequence is a session-
-// only experiment: entering or leaving it never writes the saved preference.
-export const SWITCH_MODES = ['manual', 'assisted', 'sequence'];
-let sequenceSession = false;
+// Back-compat helper (tests, tools): auto-swap on = assisted, off = manual. Saved.
+export function setAutoSwap(world, on) {
+  setSwitchMode(world, on ? 'assisted' : 'manual');
+}
 
 // When each weapon hands over to the next one in sequence mode.
 //   shot     - after a shot that the weapon actually fired (pistol/sniper: the single round)
@@ -96,14 +115,18 @@ function freshSeq() {
   return { armed: null, fired: false };
 }
 
-export function setSwitchMode(world, mode) {
+// Changes the switching mode, also during play. Ammunition, cooldowns, the sword, the hook and
+// the loadout order are untouched; a pending auto-swap and a half-armed sequence step are
+// dropped so nothing stale happens later. `save: false` = session override (URL / debug key).
+export function setSwitchMode(world, mode, { save = true } = {}) {
+  if (!SWITCH_MODES.includes(mode)) return;
   const a = world.arsenal;
-  if (mode === 'sequence') {
-    a.sequence = sequenceSession = true;
-  } else {
-    a.sequence = sequenceSession = false;
-    if (a.autoSwap !== (mode === 'assisted')) setAutoSwap(world, mode === 'assisted');
-  }
+  a.sequence = mode === 'sequence';
+  a.autoSwap = mode === 'assisted';
+  if (save) {
+    sessionMode = null;
+    saveSwitchMode(mode);
+  } else sessionMode = mode;
   a.pendingSwap = false;
   a.seq = freshSeq();
 }
@@ -124,9 +147,12 @@ export function createArsenal(player, owned) {
   const a = {
     order: loadOrder(), owned: new Set(owned.filter(id => BY_ID[id])), slots: [], index: 0,
     cooldown: 0, cd: freshCooldowns(), kick: {}, states: {},
-    autoSwap: loadAutoSwap(), pendingSwap: false, needRepress: false,
-    sequence: sequenceSession, seq: freshSeq(),
+    autoSwap: false, pendingSwap: false, needRepress: false,
+    sequence: false, seq: freshSeq(),
   };
+  const mode = sessionMode || loadSwitchMode();
+  a.autoSwap = mode === 'assisted';
+  a.sequence = mode === 'sequence';
   for (const w of WEAPONS) a.states[w.id] = w.createState();
   rebuildSlots(a, null);
   return a;
@@ -320,23 +346,31 @@ export function waitState(world) {
   return null;
 }
 
-// What the HUD may promise about the next weapon. It mirrors the switching code above exactly:
-//   manual    - no automatic switch (nothing predicted)
-//   never     - assisted, but the current weapon has no magazine: auto-swap never triggers
-//   none      - assisted, but no other weapon is loaded: auto-swap would not switch
-//   ifEmpty   - assisted: `weapon` is selected if the current magazine runs dry
-//   sequence  - `weapon` follows when the current weapon's rule (`rule`) is met
+// The next weapon for the HUD, and what the active mode actually promises about it. It reuses the
+// switching code above (no second algorithm). `auto` is true only when the mode itself will
+// select `weapon` (assisted when the magazine runs dry, sequence when the rule is met);
+// otherwise `weapon` is an order preview the player reaches with the forward-cycle action.
+//   single   - fewer than two weapons: there is no next weapon
+//   cycle    - manual: the weapon `next` (E / RB / wheel) would select (preview)
+//   ifEmpty  - assisted: auto-swap selects `weapon` if the current magazine runs dry (auto)
+//   order    - assisted, the current weapon has no magazine (RPG, hook) so auto-swap never
+//              triggers: `weapon` is the one it would pick, the next loaded weapon (preview)
+//   none     - assisted, no other weapon is loaded so auto-swap would not switch: `weapon` is
+//              the forward-cycle weapon, currently unavailable (preview)
+//   sequence - `weapon` follows when the current weapon's rule (`rule`) is met (auto)
+// `ready` is false while `weapon` cannot fire (empty, or on its own cooldown).
 export function predictNext(world) {
-  const a = world.arsenal, w = currentWeapon(world);
-  if (!w || a.slots.length < 2) return { kind: a.sequence ? 'sequence' : 'manual', weapon: null };
-  if (a.sequence) {
-    const next = a.slots[(a.index + 1) % a.slots.length];
-    return { kind: 'sequence', weapon: next, rule: sequenceRule(w), nextEmpty: isEmpty(world.player, next), armed: a.seq.armed };
-  }
-  if (!a.autoSwap) return { kind: 'manual', weapon: null };
-  if (!w.rounds) return { kind: 'never', weapon: null };
+  const a = world.arsenal, w = currentWeapon(world), n = a.slots.length;
+  if (!w || n < 2) return { kind: 'single', weapon: null, auto: false };
+  const cycle = a.slots[(a.index + 1) % n];
+  const out = (kind, weapon, auto, extra) => ({
+    kind, weapon, auto, ready: canFire(world, weapon), empty: isEmpty(world.player, weapon), ...extra,
+  });
+  if (a.sequence) return out('sequence', cycle, true, { rule: sequenceRule(w), nextEmpty: isEmpty(world.player, cycle), armed: a.seq.armed });
+  if (!a.autoSwap) return out('cycle', cycle, false);
   const i = autoSwapTarget(world);
-  return i < 0 ? { kind: 'none', weapon: null } : { kind: 'ifEmpty', weapon: a.slots[i] };
+  if (!w.rounds) return out('order', i < 0 ? cycle : a.slots[i], false);
+  return i < 0 ? out('none', cycle, false) : out('ifEmpty', a.slots[i], true);
 }
 
 export function updateArsenal(world, input, dt) {

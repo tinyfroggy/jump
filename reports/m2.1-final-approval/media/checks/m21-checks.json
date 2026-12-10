@@ -1,0 +1,353 @@
+{
+ "input": "SCRIPTED: real browser keyboard events and a MOCKED gamepad; not human play, not a physical controller",
+ "results": [
+  {
+   "name": "normal launch (fresh profile, no URL): tutorial, D 480x270, HUD C, MG ground, Assisted, release",
+   "ok": true,
+   "detail": {
+    "level": "tutorial",
+    "view": [
+     480,
+     270
+    ],
+    "scale": 4,
+    "hud": "C",
+    "mgAir": "ground",
+    "sequenceMg": "release",
+    "switching": "assisted",
+    "saved": null,
+    "legacy": null,
+    "weapon": null,
+    "menu": null
+   }
+  },
+  {
+   "name": "respawn + pause menu round trip keep the approved defaults",
+   "ok": true,
+   "detail": {
+    "level": "tutorial",
+    "view": [
+     480,
+     270
+    ],
+    "scale": 4,
+    "hud": "C",
+    "mgAir": "ground",
+    "sequenceMg": "release",
+    "switching": "assisted",
+    "saved": null,
+    "legacy": null,
+    "weapon": null,
+    "menu": null
+   }
+  },
+  {
+   "name": "returning player, no URL: sandbox with the approved defaults",
+   "ok": true,
+   "detail": {
+    "level": "test",
+    "view": [
+     480,
+     270
+    ],
+    "scale": 4,
+    "hud": "C",
+    "mgAir": "ground",
+    "sequenceMg": "release",
+    "switching": "assisted",
+    "saved": null,
+    "legacy": null,
+    "weapon": "rpg",
+    "menu": null
+   }
+  },
+  {
+   "name": "station I: approved defaults intact",
+   "ok": true,
+   "detail": {
+    "view": [
+     480,
+     270
+    ],
+    "hud": "C"
+   }
+  },
+  {
+   "name": "station J: approved defaults intact",
+   "ok": true,
+   "detail": {
+    "view": [
+     480,
+     270
+    ],
+    "hud": "C"
+   }
+  },
+  {
+   "name": "station K: approved defaults intact",
+   "ok": true,
+   "detail": {
+    "view": [
+     480,
+     270
+    ],
+    "hud": "C"
+   }
+  },
+  {
+   "name": "station L: approved defaults intact",
+   "ok": true,
+   "detail": {
+    "view": [
+     480,
+     270
+    ],
+    "hud": "C"
+   }
+  },
+  {
+   "name": "level changes keep the approved defaults",
+   "ok": true,
+   "detail": {
+    "level": "test",
+    "view": [
+     480,
+     270
+    ],
+    "scale": 4,
+    "hud": "C",
+    "mgAir": "ground",
+    "sequenceMg": "release",
+    "switching": "assisted",
+    "saved": null,
+    "legacy": null,
+    "weapon": "rpg",
+    "menu": null
+   }
+  },
+  {
+   "name": "existing profile, legacy auto-swap OFF (M1/M2 profile) -> manual",
+   "ok": true,
+   "detail": {
+    "switching": "manual",
+    "saved": "manual",
+    "legacy": "0"
+   }
+  },
+  {
+   "name": "  ... after reload: still manual, migrated key written",
+   "ok": true,
+   "detail": {
+    "switching": "manual",
+    "saved": "manual"
+   }
+  },
+  {
+   "name": "existing profile, legacy auto-swap ON -> assisted",
+   "ok": true,
+   "detail": {
+    "switching": "assisted",
+    "saved": "assisted",
+    "legacy": "1"
+   }
+  },
+  {
+   "name": "existing profile, saved sequence -> sequence",
+   "ok": true,
+   "detail": {
+    "switching": "sequence",
+    "saved": "sequence",
+    "legacy": null
+   }
+  },
+  {
+   "name": "existing profile, corrupt saved value -> assisted",
+   "ok": true,
+   "detail": {
+    "switching": "assisted",
+    "saved": "{\"oops\":1}",
+    "legacy": null
+   }
+  },
+  {
+   "name": "existing profile, legacy garbage -> assisted",
+   "ok": true,
+   "detail": {
+    "switching": "assisted",
+    "saved": null,
+    "legacy": "yes"
+   }
+  },
+  {
+   "name": "keyboard: Weapon switching opens the selector",
+   "ok": true,
+   "detail": "switching"
+  },
+  {
+   "name": "keyboard: choosing SEQUENCE applies and saves it",
+   "ok": true,
+   "detail": {
+    "level": "test",
+    "view": [
+     480,
+     270
+    ],
+    "scale": 4,
+    "hud": "C",
+    "mgAir": "ground",
+    "sequenceMg": "release",
+    "switching": "sequence",
+    "saved": "sequence",
+    "legacy": null,
+    "weapon": "rpg",
+    "menu": "main"
+   }
+  },
+  {
+   "name": "reload: SEQUENCE persisted",
+   "ok": true,
+   "detail": {
+    "level": "test",
+    "view": [
+     480,
+     270
+    ],
+    "scale": 4,
+    "hud": "C",
+    "mgAir": "ground",
+    "sequenceMg": "release",
+    "switching": "sequence",
+    "saved": "sequence",
+    "legacy": null,
+    "weapon": "rpg",
+    "menu": null
+   }
+  },
+  {
+   "name": "mocked pad: Start opens the pause menu",
+   "ok": true,
+   "detail": "main"
+  },
+  {
+   "name": "mocked pad: A opens the switching selector on the current mode",
+   "ok": true,
+   "detail": "switching"
+  },
+  {
+   "name": "mocked pad: D-pad + A chooses ASSISTED (saved)",
+   "ok": true,
+   "detail": {
+    "switching": "assisted",
+    "saved": "assisted"
+   }
+  },
+  {
+   "name": "mocked pad: B closes the menu",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "?switch=sequence applies for the session only",
+   "ok": true,
+   "detail": {
+    "switching": "sequence",
+    "saved": "manual"
+   }
+  },
+  {
+   "name": "without the parameter the saved MANUAL is back",
+   "ok": true,
+   "detail": "manual"
+  },
+  {
+   "name": "dev URL overrides (?cam=A&hud=A&mg=current) still work",
+   "ok": true,
+   "detail": {
+    "level": "test",
+    "view": [
+     384,
+     216
+    ],
+    "scale": 5,
+    "hud": "A",
+    "mgAir": "current",
+    "sequenceMg": "release",
+    "switching": "manual",
+    "saved": "manual",
+    "legacy": null,
+    "weapon": "rpg",
+    "menu": null
+   }
+  },
+  {
+   "name": "... and are not remembered (next launch is D / C / ground again)",
+   "ok": true,
+   "detail": {
+    "level": "test",
+    "view": [
+     480,
+     270
+    ],
+    "scale": 4,
+    "hud": "C",
+    "mgAir": "ground",
+    "sequenceMg": "release",
+    "switching": "manual",
+    "saved": "manual",
+    "legacy": null,
+    "weapon": "rpg",
+    "menu": null
+   }
+  },
+  {
+   "name": "resize 1920x1080: integer scale 4, view 480x270",
+   "ok": true,
+   "detail": {
+    "scale": 4
+   }
+  },
+  {
+   "name": "resize 1280x720: integer scale 2, view 480x270",
+   "ok": true,
+   "detail": {
+    "scale": 2
+   }
+  },
+  {
+   "name": "resize 1366x768: integer scale 2, view 480x270",
+   "ok": true,
+   "detail": {
+    "scale": 2
+   }
+  },
+  {
+   "name": "resize 2560x1440: integer scale 5, view 480x270",
+   "ok": true,
+   "detail": {
+    "scale": 5
+   }
+  },
+  {
+   "name": "resize 1440x900: integer scale 3, view 480x270",
+   "ok": true,
+   "detail": {
+    "scale": 3
+   }
+  },
+  {
+   "name": "resize 960x540: integer scale 2, view 480x270",
+   "ok": true,
+   "detail": {
+    "scale": 2
+   }
+  },
+  {
+   "name": "resize 800x600: integer scale 1, view 480x270",
+   "ok": true,
+   "detail": {
+    "scale": 1
+   }
+  }
+ ],
+ "errors": []
+}

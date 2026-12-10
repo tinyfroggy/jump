@@ -1,0 +1,73 @@
+# Switching modes on the standardized course (station L) - scripted player, NOT human play
+Obstacles and the weapons that clear them (search over jump / double jump / sword dash + one weapon use,
+robust to a 4 px shift of the start). Movement alone ("none") clears none of them.
+  1 12-tile step           pistol, sniper, rpg, hook
+  2 22-tile gap, 6 lower   pistol, sniper, rpg, hook
+  3 15-tile pit            pistol, sniper, rpg, machinegun, hook
+  4 16-tile wall           rpg, hook
+
+Loadout orders: all 5 rotations of the default order ["rpg","hook","pistol","sniper","machinegun"]
+Policy (same in every mode): use the held weapon if it clears the obstacle; manual/assisted may press
+a slot key for another one; sequence must spend a weapon that cannot (fire it straight up, standing).
+
+## Clean run
+mode              | order (first)  | done | time s | moving | stops | inputs | switch inp | spent | spent s | waits | wait s | misses | recovery s | options/obstacle | weapons used
+manual            | rpg            | yes  |   10.3 |   0.94 |     1 |     11 |          0 |     0 |    0.00 |     0 |   0.00 |      0 |         -- |             3.75 | 1:rpg 2:rpg 3:rpg 4:rpg
+manual            | hook           | yes  |   12.0 |   0.90 |     1 |     12 |          0 |     0 |    0.00 |     0 |   0.00 |      0 |         -- |             3.75 | 1:hook 2:hook 3:hook 4:hook
+manual            | pistol         | yes  |   13.6 |   0.91 |     1 |     18 |          2 |     0 |    0.00 |     0 |   0.00 |      0 |         -- |             3.75 | 1:pistol 2:sniper 3:sniper 4:rpg
+manual            | sniper         | yes  |   10.5 |   0.94 |     1 |     13 |          1 |     0 |    0.00 |     0 |   0.00 |      0 |         -- |             3.75 | 1:sniper 2:rpg 3:rpg 4:rpg
+manual            | machinegun     | yes  |   10.3 |   0.94 |     1 |     12 |          1 |     0 |    0.00 |     0 |   0.00 |      0 |         -- |             3.75 | 1:rpg 2:rpg 3:rpg 4:rpg
+assisted          | rpg            | yes  |   10.3 |   0.94 |     1 |     11 |          0 |     0 |    0.00 |     0 |   0.00 |      0 |         -- |             3.75 | 1:rpg 2:rpg 3:rpg 4:rpg
+assisted          | hook           | yes  |   12.0 |   0.90 |     1 |     12 |          0 |     0 |    0.00 |     0 |   0.00 |      0 |         -- |             3.75 | 1:hook 2:hook 3:hook 4:hook
+assisted          | pistol         | yes  |   13.8 |   0.93 |     1 |     15 |          0 |     0 |    0.00 |     0 |   0.00 |      0 |         -- |             3.75 | 1:pistol 2:sniper 3:machinegun 4:rpg
+assisted          | sniper         | yes  |   10.5 |   0.94 |     1 |     13 |          1 |     0 |    0.00 |     0 |   0.00 |      0 |         -- |             3.75 | 1:sniper 2:rpg 3:rpg 4:rpg
+assisted          | machinegun     | yes  |   10.3 |   0.94 |     1 |     12 |          1 |     0 |    0.00 |     0 |   0.00 |      0 |         -- |             3.75 | 1:rpg 2:rpg 3:rpg 4:rpg
+sequence/empty    | rpg            | yes  |   14.3 |   0.80 |     2 |     17 |          0 |     2 |    1.67 |     0 |   0.00 |      0 |         -- |             0.67 | 1:rpg 2:hook 3:pistol 4:rpg
+sequence/empty    | hook           | yes  |   15.5 |   0.81 |     2 |     17 |          0 |     1 |    1.66 |     0 |   0.00 |      0 |         -- |             0.80 | 1:hook 2:pistol 3:sniper 4:rpg
+sequence/empty    | pistol         | yes  |   13.8 |   0.93 |     1 |     15 |          0 |     0 |    0.00 |     0 |   0.00 |      0 |         -- |             1.00 | 1:pistol 2:sniper 3:machinegun 4:rpg
+sequence/empty    | sniper         | yes  |   13.8 |   0.69 |     2 |     18 |          0 |     4 |    3.35 |     0 |   0.00 |      0 |         -- |             0.50 | 1:sniper 2:rpg 3:hook 4:rpg
+sequence/empty    | machinegun     | yes  |   16.0 |   0.71 |     3 |     19 |          0 |     3 |    3.33 |     0 |   0.00 |      0 |         -- |             0.57 | 1:rpg 2:hook 3:pistol 4:rpg
+sequence/release  | rpg            | yes  |   12.7 |   0.90 |     2 |     16 |          0 |     2 |    0.03 |     0 |   0.00 |      0 |         -- |             0.67 | 1:rpg 2:hook 3:pistol 4:rpg
+sequence/release  | hook           | yes  |   13.8 |   0.91 |     1 |     16 |          0 |     1 |    0.02 |     0 |   0.00 |      0 |         -- |             0.80 | 1:hook 2:pistol 3:sniper 4:rpg
+sequence/release  | pistol         | yes  |   13.8 |   0.93 |     1 |     15 |          0 |     0 |    0.00 |     0 |   0.00 |      0 |         -- |             1.00 | 1:pistol 2:sniper 3:machinegun 4:rpg
+sequence/release  | sniper         | yes  |   10.6 |   0.90 |     1 |     16 |          0 |     4 |    0.07 |     0 |   0.00 |      0 |         -- |             0.50 | 1:sniper 2:rpg 3:hook 4:rpg
+sequence/release  | machinegun     | yes  |   12.8 |   0.90 |     2 |     17 |          0 |     3 |    0.05 |     0 |   0.00 |      0 |         -- |             0.57 | 1:rpg 2:hook 3:pistol 4:rpg
+
+## With one scripted mistake (first try at gap 2 fired the wrong way, fall, climb back)
+mode              | order (first)  | done | time s | moving | stops | inputs | switch inp | spent | spent s | waits | wait s | misses | recovery s | options/obstacle | weapons used
+manual            | rpg            | yes  |   18.3 |   0.94 |     1 |     23 |          1 |     0 |    0.00 |     0 |   0.00 |      1 |        8.9 |             3.80 | 1:rpg 2:rpg 2:hook 3:hook 4:hook
+manual            | hook           | yes  |   20.8 |   0.93 |     1 |     27 |          2 |     0 |    0.00 |     0 |   0.00 |      1 |        9.9 |             3.80 | 1:hook 2:hook 2:pistol 3:pistol 4:hook
+manual            | pistol         | yes  |   18.0 |   0.93 |     1 |     25 |          3 |     0 |    0.00 |     0 |   0.00 |      1 |        7.5 |             3.80 | 1:pistol 2:sniper 2:pistol 3:pistol 4:rpg
+manual            | sniper         | yes  |   20.1 |   0.94 |     1 |     29 |          3 |     0 |    0.00 |     0 |   0.00 |      1 |        9.7 |             3.80 | 1:sniper 2:rpg 2:sniper 3:sniper 4:rpg
+manual            | machinegun     | yes  |   18.3 |   0.94 |     1 |     24 |          2 |     0 |    0.00 |     0 |   0.00 |      1 |        8.9 |             3.80 | 1:rpg 2:rpg 2:hook 3:hook 4:hook
+assisted          | rpg            | yes  |   18.3 |   0.94 |     1 |     23 |          1 |     0 |    0.00 |     0 |   0.00 |      1 |        8.9 |             3.80 | 1:rpg 2:rpg 2:hook 3:hook 4:hook
+assisted          | hook           | yes  |   20.8 |   0.93 |     1 |     27 |          2 |     0 |    0.00 |     0 |   0.00 |      1 |        9.9 |             3.80 | 1:hook 2:hook 2:pistol 3:sniper 4:hook
+assisted          | pistol         | yes  |   18.0 |   0.93 |     1 |     24 |          2 |     0 |    0.00 |     0 |   0.00 |      1 |        7.5 |             3.80 | 1:pistol 2:sniper 2:pistol 3:sniper 4:rpg
+assisted          | sniper         | yes  |   20.3 |   0.95 |     1 |     27 |          2 |     0 |    0.00 |     0 |   0.00 |      1 |        9.7 |             3.80 | 1:sniper 2:rpg 2:sniper 3:machinegun 4:rpg
+assisted          | machinegun     | yes  |   18.3 |   0.94 |     1 |     24 |          2 |     0 |    0.00 |     0 |   0.00 |      1 |        8.9 |             3.80 | 1:rpg 2:rpg 2:hook 3:hook 4:hook
+sequence/empty    | rpg            | yes  |   21.8 |   0.87 |     2 |     27 |          0 |     1 |    1.66 |     0 |   0.00 |      1 |        9.8 |             0.83 | 1:rpg 2:hook 2:pistol 3:sniper 4:rpg
+sequence/empty    | hook           | yes  |   28.9 |   0.69 |     4 |     31 |          0 |     4 |    3.35 |     0 |   0.00 |      2 |       18.6 |             0.60 | 1:hook 2:pistol 2:sniper 2:rpg 3:hook 4:rpg
+sequence/empty    | pistol         | yes  |   18.2 |   0.75 |     3 |     24 |          0 |     4 |    3.35 |     0 |   0.00 |      1 |        8.0 |             0.56 | 1:pistol 2:sniper 2:rpg 3:hook 4:rpg
+sequence/empty    | sniper         | yes  |   22.8 |   0.79 |     2 |     30 |          0 |     3 |    3.33 |     0 |   0.00 |      1 |        8.9 |             0.63 | 1:sniper 2:rpg 2:hook 3:pistol 4:rpg
+sequence/empty    | machinegun     | yes  |   23.5 |   0.80 |     3 |     29 |          0 |     2 |    3.32 |     0 |   0.00 |      1 |        9.8 |             0.71 | 1:rpg 2:hook 2:pistol 3:sniper 4:rpg
+sequence/release  | rpg            | yes  |   20.1 |   0.94 |     1 |     26 |          0 |     1 |    0.02 |     0 |   0.00 |      1 |        9.8 |             0.83 | 1:rpg 2:hook 2:pistol 3:sniper 4:rpg
+sequence/release  | hook           | yes  |   25.7 |   0.78 |     2 |     29 |          0 |     4 |    0.07 |     0 |   0.00 |      2 |       17.0 |             0.60 | 1:hook 2:pistol 2:sniper 2:rpg 3:hook 4:rpg
+sequence/release  | pistol         | yes  |   15.0 |   0.91 |     1 |     22 |          0 |     4 |    0.07 |     0 |   0.00 |      1 |        6.4 |             0.56 | 1:pistol 2:sniper 2:rpg 3:hook 4:rpg
+sequence/release  | sniper         | yes  |   19.6 |   0.93 |     2 |     28 |          0 |     3 |    0.05 |     0 |   0.00 |      1 |        9.0 |             0.63 | 1:sniper 2:rpg 2:hook 3:pistol 4:rpg
+sequence/release  | machinegun     | yes  |   20.2 |   0.93 |     1 |     27 |          0 |     2 |    0.03 |     0 |   0.00 |      1 |        9.8 |             0.71 | 1:rpg 2:hook 2:pistol 3:sniper 4:rpg
+
+## Means over the 5 orders
+mode              | run      | finished | time s | moving | inputs | switch inp | spent | spent s | wait s | recovery s | options | blocked | unavailable | predicted switches | surprises
+manual            | clean    |      5/5 |   11.3 |   0.93 |   13.2 |        0.8 |   0.0 |    0.00 |   0.00 |         -- |    3.75 |     0.0 |         0.0 |                  0 |         0
+assisted          | clean    |      5/5 |   11.4 |   0.93 |   12.6 |        0.4 |   0.0 |    0.00 |   0.00 |         -- |    3.75 |     0.0 |         0.0 |                  4 |         0
+sequence/empty    | clean    |      5/5 |   14.7 |   0.79 |   17.2 |        0.0 |   2.0 |    2.00 |   0.00 |         -- |    0.71 |     0.0 |         0.0 |                 30 |         0
+sequence/release  | clean    |      5/5 |   12.7 |   0.91 |   16.0 |        0.0 |   2.0 |    0.03 |   0.00 |         -- |    0.71 |     0.0 |         0.0 |                 30 |         0
+manual            | mistake  |      5/5 |   19.1 |   0.93 |   25.6 |        2.2 |   0.0 |    0.00 |   0.00 |        9.0 |    3.80 |     0.0 |         0.0 |                  0 |         0
+assisted          | mistake  |      5/5 |   19.1 |   0.94 |   25.0 |        1.8 |   0.0 |    0.00 |   0.00 |        9.0 |    3.80 |     0.0 |         0.0 |                  9 |         0
+sequence/empty    | mistake  |      5/5 |   23.0 |   0.78 |   28.2 |        0.0 |   2.8 |    3.00 |   0.00 |       11.0 |    0.67 |     0.0 |         0.0 |                 40 |         0
+sequence/release  | mistake  |      5/5 |   20.1 |   0.90 |   26.4 |        0.0 |   2.8 |    0.05 |   0.00 |       10.4 |    0.67 |     0.0 |         0.0 |                 40 |         0
+
+Columns: moving = share of the run airborne or running (>20 px/s); stops = standing still for 0.25 s+;
+inputs = jump/fire/sword/slot presses; spent = weapons fired uselessly to advance a sequence;
+options = weapons the mode lets you choose from at each obstacle that would clear it (sequence: 1 or 0);
+predicted switches / surprises = weapon changes the HUD C next-weapon prediction announced / got wrong.

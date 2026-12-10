@@ -4,3 +4,7 @@ reports/m2-game-feel/media/.cam/
 reports/m2-game-feel/media/.frames/
 reports/*.zip
 reports/m2-game-feel/media/camera-*.png
+
+# M2.1: scripted capture videos stay out of git (regenerate with tools/capture, see reports/m2.1-final-approval/05).
+reports/m2.1-final-approval/media/clips/*.mp4
+reports/m2.1-final-approval/media/clips/.frames/

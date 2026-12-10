@@ -1,10 +1,14 @@
 // In-page driver for tools/capture/capture.mjs. Runs a scenario from scenarios.js against the real
 // game in the browser: inputs go through window.JUMP.input (the same key/mouse path as a player),
 // and the simulation is advanced manually so every captured frame is exactly 2 steps (1/60 s).
-import { SCENARIOS } from './scenarios.js';
+// window.CAP_SCENARIOS selects another scenario module (e.g. './m21-scenarios.js').
+const { SCENARIOS } = await import(window.CAP_SCENARIOS || './scenarios.js');
 
 const J = window.JUMP;
-const CODES = { left: 'KeyA', right: 'KeyD', jump: 'Space', fire: 'Mouse0', sword: 'ShiftLeft', release: 'Mouse2' };
+const CODES = {
+  left: 'KeyA', right: 'KeyD', jump: 'Space', fire: 'Mouse0', sword: 'ShiftLeft', release: 'Mouse2',
+  next: 'KeyE', prev: 'KeyQ', menu: 'Escape', up: 'ArrowUp', down: 'ArrowDown', confirm: 'Enter',
+};
 for (let i = 1; i <= 9; i++) CODES[`slot${i}`] = `Digit${i}`;
 const code = a => {
   if (!CODES[a]) throw new Error(`no key for ${a}`);
@@ -16,7 +20,13 @@ const state = { gen: null, sc: null, taps: [], aim: null, caption: '', events: [
 const api = {
   get world() { return J.world; },
   get p() { return J.world.player; },
-  station(i) { J.goToStation(i); },
+  station(i) {
+    if (J.world.level.def.id !== 'test') J.loadLevel('test');
+    J.goToStation(i);
+  },
+  level(id) { J.loadLevel(id); },
+  // Session-only switching mode (like ?switch=): the saved preference is untouched.
+  mode(m) { J.setSwitchMode(m, { save: false }); },
   place(col, row) {
     const p = J.world.player;
     p.x = col * 16 - p.w / 2;

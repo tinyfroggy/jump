@@ -181,17 +181,27 @@ test('mg: magazine empties in 1.5-2 s of held fire', () => {
   assert.ok(secs >= 1.5 && secs <= 2.0, `${secs} s`);
 });
 
-test('mg: firing down settles the fall into the slow-fall band', () => {
-  for (const vy0 of [0, MOVE.maxFall]) {
-    const s = tallAir();
-    s.p.vy = vy0;
-    s.select('machinegun');
-    s.aimDeg(90);
-    s.input.hold('fire');
-    s.step(Math.round(1 / STEP));
-    assert.ok(s.p.vy >= 90 && s.p.vy <= 140, `vy ${s.p.vy} from ${vy0}`);
-  }
-});
+// M1 baseline, pinned to the 'current' air mode. M2.1 made 'ground' the default: in open air it
+// settles at the 'support' value (80 px/s), asserted separately.
+for (const [mode, lo, hi] of [['current', 90, 140], ['ground', 75, 85]]) {
+  test(`mg: firing down settles the fall into the slow-fall band (air mode ${mode})`, () => {
+    const was = MACHINEGUN.airMode;
+    MACHINEGUN.airMode = mode;
+    try {
+      for (const vy0 of [0, MOVE.maxFall]) {
+        const s = tallAir();
+        s.p.vy = vy0;
+        s.select('machinegun');
+        s.aimDeg(90);
+        s.input.hold('fire');
+        s.step(Math.round(1 / STEP));
+        assert.ok(s.p.vy >= lo && s.p.vy <= hi, `vy ${s.p.vy} from ${vy0}`);
+      }
+    } finally {
+      MACHINEGUN.airMode = was;
+    }
+  });
+}
 
 test('mg: no assistance once empty, no lift, no endless flight', () => {
   const s = tallAir();

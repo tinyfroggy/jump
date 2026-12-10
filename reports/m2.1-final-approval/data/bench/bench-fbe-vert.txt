@@ -1,0 +1,9 @@
+jump                           rise   48 px = 3.0 tiles
+jump+double                    rise   90 px = 5.7 tiles
+jump+pistol down               rise  135 px = 8.4 tiles
+jump+sniper down               rise   66 px = 4.1 tiles
+jump+double+pistol down        rise  179 px = 11.2 tiles
+jump+double+sniper down        rise  111 px = 6.9 tiles
+jump+sword up                  rise  125 px = 7.8 tiles
+jump+double+sword up           rise  170 px = 10.6 tiles
+all: dj+pistol+sword           rise  245 px = 15.3 tiles

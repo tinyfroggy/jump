@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeSim, TILE, game } from './helpers.mjs';
+import { MACHINEGUN } from '../js/tuning.js';
 import { runJump, climb, at, all, fire, sword, dj, feetRow, col, FLOOR, BAYS } from './sandbox-routes.mjs';
 import { tutorialAt, play } from './tutorial-routes.mjs';
 
@@ -76,19 +77,29 @@ test('C: a floor blast reaches the 11-tile platform; firing down from the high l
   assert.ok(a.p.vy > 0, 'still falling after an open-air shot');
 });
 
-test('D: the machine gun turns a 430 px/s fall into a slow glide', () => {
-  const s = makeSim('test');
-  game.goToStation(s.world, 3);
-  s.settle();
-  s.input.hold('right');
-  s.until(t => !t.p.grounded, 300);
-  s.input.release('right');
-  s.select('machinegun');
-  s.aimDeg(90);
-  s.input.hold('fire');
-  s.step(110);
-  assert.ok(s.p.vy < 140 && s.p.vy > 80, `vy ${s.p.vy}`);
-});
+// M2.1: run for both the M1 'current' mode (settles near 110 px/s) and the approved default
+// 'ground' (open-air support settles near 80 px/s; the ground effect only acts near terrain).
+for (const [mode, lo, hi] of [['current', 80, 140], ['ground', 60, 100]]) {
+  test(`D: the machine gun turns a 430 px/s fall into a slow glide (MG ${mode})`, () => {
+    const was = MACHINEGUN.airMode;
+    MACHINEGUN.airMode = mode;
+    try {
+      const s = makeSim('test');
+      game.goToStation(s.world, 3);
+      s.settle();
+      s.input.hold('right');
+      s.until(t => !t.p.grounded, 300);
+      s.input.release('right');
+      s.select('machinegun');
+      s.aimDeg(90);
+      s.input.hold('fire');
+      s.step(110);
+      assert.ok(s.p.vy < hi && s.p.vy > lo, `vy ${s.p.vy}`);
+    } finally {
+      MACHINEGUN.airMode = was;
+    }
+  });
+}
 
 test('E: jump + sword dash crosses the gap; dash up-diagonal reaches the ledge', () => {
   const g = runJump(BAYS.E + 9, at(36, sword(0)));

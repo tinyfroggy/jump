@@ -29,13 +29,23 @@ test.afterEach(() => {
   resetStorage();
 });
 
-test('modes: manual/assisted come from the saved auto-swap preference; sequence is never the default', () => {
+// M2.1: all three modes are saved under jump.switchMode. The legacy boolean jump.autoSwap is
+// migrated once ('0' manual, '1' assisted); after that the new key wins. Until M2.1 this test
+// re-read the legacy key every time and sequence was never saved.
+test('modes: fresh profile is assisted; legacy auto-swap migrates once; sequence is never migrated', () => {
   resetStorage();
   assert.equal(switchMode(makeSim('flat').world), 'assisted');
-  localStorage.setItem('jump.autoSwap', '0');
-  assert.equal(switchMode(makeSim('flat').world), 'manual');
-  localStorage.setItem('jump.autoSwap', '1');
-  assert.equal(switchMode(makeSim('flat').world), 'assisted');
+  for (const [legacy, mode] of [['0', 'manual'], ['1', 'assisted']]) {
+    resetStorage();
+    localStorage.setItem('jump.autoSwap', legacy);
+    assert.equal(switchMode(makeSim('flat').world), mode);
+    assert.equal(localStorage.getItem('jump.switchMode'), mode, 'migrated value saved');
+  }
+  for (const legacy of ['2', 'sequence', 'true', '']) {
+    resetStorage();
+    localStorage.setItem('jump.autoSwap', legacy);
+    assert.equal(switchMode(makeSim('flat').world), 'assisted', `legacy ${JSON.stringify(legacy)}`);
+  }
 });
 
 test('legacy settings: entering and leaving sequence never rewrites the saved preference or the loadout', () => {
@@ -71,7 +81,15 @@ test('sequence: manual selection is disabled during play (keys, Q/E and wheel), 
   assert.equal(s.world.stats.manualSwitches, 0);
 });
 
-test('sequence rules: pistol/sniper/RPG after the shot, MG when empty, hook after it resolves', () => {
+// Pinned to the MG 'empty' variant (the M2 default). M2.1 made 'release' the default; it has its
+// own test below.
+test('sequence rules (MG "empty" variant): pistol/sniper/RPG after the shot, MG when empty, hook after it resolves', () => {
+  const was = ARSENAL.sequenceMg;
+  ARSENAL.sequenceMg = 'empty';
+  try { sequenceRulesEmptyVariant(); } finally { ARSENAL.sequenceMg = was; }
+});
+
+function sequenceRulesEmptyVariant() {
   assert.deepEqual(['rpg', 'hook', 'pistol', 'sniper', 'machinegun'].map(id => sequenceRule(arsenal.WEAPONS.find(w => w.id === id))),
     ['shot', 'resolved', 'shot', 'shot', 'empty']);
   // RPG -> hook
@@ -107,7 +125,7 @@ test('sequence rules: pistol/sniper/RPG after the shot, MG when empty, hook afte
   s.until(t => cur(t) !== 'machinegun', 400);
   assert.equal(s.p.charges.machinegun, 0);
   assert.equal(cur(s), 'rpg', 'wraps around to the first slot');
-});
+}
 
 test('sequence: a held trigger never fires the next weapon (MG -> RPG)', () => {
   const s = seqSim();
@@ -126,7 +144,8 @@ test('sequence: a held trigger never fires the next weapon (MG -> RPG)', () => {
   assert.equal(rockets() + (s.world.lastBlast ? 1 : 0) > 0, true, 'a fresh press fires it');
 });
 
-test('sequence MG variant "release": each burst is one step (trap risk removed)', () => {
+test('sequence MG variant "release" (approved default): each burst is one step (trap risk removed)', () => {
+  assert.equal(ARSENAL.sequenceMg, 'release', 'M2.1 default');
   const was = ARSENAL.sequenceMg;
   ARSENAL.sequenceMg = 'release';
   try {
@@ -260,6 +279,7 @@ test('HUD C prediction always matches the switch that actually happens (assisted
     const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
     for (let i = 0; i < 2400; i++) {
       const pr = predictNext(s.world), before = cur(s), autos = s.world.stats.autoSwitches;
+      if (pr.weapon) assert.notEqual(pr.weapon.id, before, `${mode}: next is the current weapon`);
       const r = rnd();
       if (r < 0.05) s.input.tap('jump');
       if (r > 0.9) { s.aimDeg(Math.floor(rnd() * 360)); s.input.tap('fire'); }
@@ -273,7 +293,9 @@ test('HUD C prediction always matches the switch that actually happens (assisted
         assert.ok(pr.weapon, `${mode}: a switch happened but none was predicted (${pr.kind})`);
         assert.equal(cur(s), pr.weapon.id, `${mode}: predicted ${pr.weapon.id}, got ${cur(s)} (from ${before})`);
       }
-      if (pr.kind === 'manual' || pr.kind === 'never' || pr.kind === 'none') assert.equal(s.world.stats.autoSwitches, autos, `${mode}: ${pr.kind} but switched`);
+      // M2.1: a preview (auto false: manual cycle, assisted RPG/hook order, nothing loaded) never
+      // switches by itself.
+      if (!pr.auto) assert.equal(s.world.stats.autoSwitches, autos, `${mode}: ${pr.kind} (preview) but switched`);
     }
     if (mode !== 'manual') assert.ok(checked > 3, `${mode}: exercised ${checked} automatic switches`);
   }

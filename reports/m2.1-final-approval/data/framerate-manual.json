@@ -1,0 +1,281 @@
+{
+ "steps": 360,
+ "identical": true,
+ "runs": [
+  {
+   "label": "native RAF",
+   "state": {
+    "x": 1000,
+    "y": 642,
+    "vx": 0,
+    "vy": 0,
+    "grounded": true,
+    "airJumps": 1,
+    "swordActivations": 2,
+    "trajectoryHash": "60ac3811",
+    "every60Steps": {
+     "0": [
+      68,
+      594
+     ],
+     "60": [
+      154.71,
+      534.38
+     ],
+     "120": [
+      280.45,
+      505.11
+     ],
+     "180": [
+      421.58,
+      481.2
+     ],
+     "240": [
+      683.82,
+      544.98
+     ],
+     "300": [
+      884.33,
+      601.5
+     ],
+     "360": [
+      1000,
+      642
+     ]
+    }
+   },
+   "simSeconds": 3,
+   "wallSeconds": 2.999,
+   "ratio": 1,
+   "frames": 180,
+   "fps": 60,
+   "stepsPerFrame": {
+    "min": 2,
+    "max": 2,
+    "mean": 2
+   },
+   "longestFrameMs": 16.8,
+   "errors": []
+  },
+  {
+   "label": "30 Hz",
+   "state": {
+    "x": 1000,
+    "y": 642,
+    "vx": 0,
+    "vy": 0,
+    "grounded": true,
+    "airJumps": 1,
+    "swordActivations": 2,
+    "trajectoryHash": "60ac3811",
+    "every60Steps": {
+     "0": [
+      68,
+      594
+     ],
+     "60": [
+      154.71,
+      534.38
+     ],
+     "120": [
+      280.45,
+      505.11
+     ],
+     "180": [
+      421.58,
+      481.2
+     ],
+     "240": [
+      683.82,
+      544.98
+     ],
+     "300": [
+      884.33,
+      601.5
+     ],
+     "360": [
+      1000,
+      642
+     ]
+    }
+   },
+   "simSeconds": 3,
+   "wallSeconds": 2.967,
+   "ratio": 1.011,
+   "frames": 86,
+   "fps": 29,
+   "stepsPerFrame": {
+    "min": 4,
+    "max": 5,
+    "mean": 4.14
+   },
+   "longestFrameMs": 36.6,
+   "errors": []
+  },
+  {
+   "label": "60 Hz",
+   "state": {
+    "x": 1000,
+    "y": 642,
+    "vx": 0,
+    "vy": 0,
+    "grounded": true,
+    "airJumps": 1,
+    "swordActivations": 2,
+    "trajectoryHash": "60ac3811",
+    "every60Steps": {
+     "0": [
+      68,
+      594
+     ],
+     "60": [
+      154.71,
+      534.38
+     ],
+     "120": [
+      280.45,
+      505.11
+     ],
+     "180": [
+      421.58,
+      481.2
+     ],
+     "240": [
+      683.82,
+      544.98
+     ],
+     "300": [
+      884.33,
+      601.5
+     ],
+     "360": [
+      1000,
+      642
+     ]
+    }
+   },
+   "simSeconds": 3,
+   "wallSeconds": 2.993,
+   "ratio": 1.002,
+   "frames": 173,
+   "fps": 57.8,
+   "stepsPerFrame": {
+    "min": 2,
+    "max": 3,
+    "mean": 2.08
+   },
+   "longestFrameMs": 19,
+   "errors": []
+  },
+  {
+   "label": "144 Hz",
+   "state": {
+    "x": 1000,
+    "y": 642,
+    "vx": 0,
+    "vy": 0,
+    "grounded": true,
+    "airJumps": 1,
+    "swordActivations": 2,
+    "trajectoryHash": "60ac3811",
+    "every60Steps": {
+     "0": [
+      68,
+      594
+     ],
+     "60": [
+      154.71,
+      534.38
+     ],
+     "120": [
+      280.45,
+      505.11
+     ],
+     "180": [
+      421.58,
+      481.2
+     ],
+     "240": [
+      683.82,
+      544.98
+     ],
+     "300": [
+      884.33,
+      601.5
+     ],
+     "360": [
+      1000,
+      642
+     ]
+    }
+   },
+   "simSeconds": 3,
+   "wallSeconds": 2.999,
+   "ratio": 1,
+   "frames": 415,
+   "fps": 138.4,
+   "stepsPerFrame": {
+    "min": 0,
+    "max": 1,
+    "mean": 0.87
+   },
+   "longestFrameMs": 9.5,
+   "errors": []
+  },
+  {
+   "label": "jittered 4-49 ms",
+   "state": {
+    "x": 1000,
+    "y": 642,
+    "vx": 0,
+    "vy": 0,
+    "grounded": true,
+    "airJumps": 1,
+    "swordActivations": 2,
+    "trajectoryHash": "60ac3811",
+    "every60Steps": {
+     "0": [
+      68,
+      594
+     ],
+     "60": [
+      154.71,
+      534.38
+     ],
+     "120": [
+      280.45,
+      505.11
+     ],
+     "180": [
+      421.58,
+      481.2
+     ],
+     "240": [
+      683.82,
+      544.98
+     ],
+     "300": [
+      884.33,
+      601.5
+     ],
+     "360": [
+      1000,
+      642
+     ]
+    }
+   },
+   "simSeconds": 3,
+   "wallSeconds": 3.017,
+   "ratio": 0.994,
+   "frames": 106,
+   "fps": 35.1,
+   "stepsPerFrame": {
+    "min": 0,
+    "max": 6,
+    "mean": 3.4
+   },
+   "longestFrameMs": 49.5,
+   "errors": []
+  }
+ ]
+}

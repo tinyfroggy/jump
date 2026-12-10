@@ -1,7 +1,7 @@
 import { STEP, MOVE, CAMERA_MODES, HUD, HUD_MODES } from './config.js';
 import { bakeArt } from './core/art.js';
 import { Input } from './core/input.js';
-import { fireWeapon, switchWeapon, SWITCH_MODES, switchMode, setSwitchMode } from './weapons/arsenal.js';
+import { fireWeapon, switchWeapon, SWITCH_MODES, setSwitchMode } from './weapons/arsenal.js';
 import { Screen } from './render/screen.js';
 import { render } from './render/renderer.js';
 import { createMenu, openMenu, updateMenu } from './ui/menu.js';
@@ -17,7 +17,9 @@ const menu = createMenu();
 const world = createWorld();
 const params = new URLSearchParams(location.search);
 if (params.has('debug')) world.debug.on = true;
-// Experiment selectors for playtests (same as the debug-overlay keys).
+// Developer comparison overrides (same as the debug-overlay keys). They apply to this page load
+// only and never change saved settings; without them the approved defaults (config DEFAULTS)
+// and the player's saved settings apply.
 if (TUNING.MG_AIR_MODES.includes(params.get('mg'))) TUNING.MACHINEGUN.airMode = params.get('mg');
 if (CAMERA_MODES.includes(params.get('cam'))) setCameraMode(world, params.get('cam'));
 if (HUD_MODES.includes(params.get('hud'))) HUD.mode = params.get('hud');
@@ -34,7 +36,8 @@ const menuActions = {
   tutorial: () => loadLevel(world, 'tutorial'),
   test: () => loadLevel(world, 'test'),
   help: () => { world.showHelp = !world.showHelp; },
-  switchMode: () => setSwitchMode(world, SWITCH_MODES[(SWITCH_MODES.indexOf(switchMode(world)) + 1) % SWITCH_MODES.length]),
+  // Player setting (menu): saved.
+  setSwitchMode: m => setSwitchMode(world, m),
   stationList: () => stations(world),
   goToStation: i => goToStation(world, i),
 };
@@ -87,8 +90,8 @@ function step(dt) {
 }
 
 loadLevel(world, startingLevel());
-// ?switch=sequence starts the sequence experiment (session only, the saved preference is untouched).
-if (params.get('switch') === 'sequence') setSwitchMode(world, 'sequence');
+// ?switch=manual|assisted|sequence: session override, the saved preference is untouched.
+if (SWITCH_MODES.includes(params.get('switch'))) setSwitchMode(world, params.get('switch'), { save: false });
 
 let last = performance.now(), acc = 0;
 function frame(now) {
@@ -126,7 +129,7 @@ window.JUMP = {
   stations: () => stations(world),
   goToStation: i => goToStation(world, i),
   setCameraMode: m => setCameraMode(world, m),
-  setSwitchMode: m => setSwitchMode(world, m),
+  setSwitchMode: (m, opts) => setSwitchMode(world, m, opts),
   hud: HUD,
   refill: () => refillAll(world),
   fire: () => fireWeapon(world, { held: false }),

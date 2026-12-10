@@ -19,17 +19,25 @@ const args = process.argv.slice(2);
 const OUT = resolve(args[0] || 'reports/jump-movement-evolution/media');
 const only = args.slice(1);
 const TAIL = 30; // frames after a script finishes
+// CAP_SCENARIOS: alternate scenario module (e.g. ./m21-scenarios.js; UI screenshots are skipped).
+// CAP_VIEWPORT: WxH (default 1152x648). JUMP_QUERY: extra page parameters.
+const ALT = process.env.CAP_SCENARIOS || '';
+const [VW, VH] = (process.env.CAP_VIEWPORT || '1152x648').split('x').map(Number);
+const EXTRA = process.env.JUMP_QUERY ? `&${process.env.JUMP_QUERY}` : '';
 
 mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch({ headless: true });
-const page = await browser.newPage({ viewport: { width: 1152, height: 648 }, deviceScaleFactor: 1 });
+const page = await browser.newPage({ viewport: { width: VW, height: VH }, deviceScaleFactor: 1 });
 const consoleErrors = [];
 page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') consoleErrors.push(`${m.type()}: ${m.text()}`); });
 page.on('pageerror', e => consoleErrors.push(`pageerror: ${e.message}`));
 
-await page.goto(`${BASE}?level=test`);
+await page.goto(`${BASE}?level=test${EXTRA}`);
 await page.waitForFunction(() => window.JUMP && window.JUMP.world);
-await page.evaluate(async () => { await import('/tools/capture/browser-driver.js'); });
+await page.evaluate(async alt => {
+  if (alt) window.CAP_SCENARIOS = alt;
+  await import('/tools/capture/browser-driver.js');
+}, ALT);
 
 // Real-time frame-rate sample (normal RAF loop, nothing scripted).
 const fps = await page.evaluate(() => new Promise(res => {
@@ -70,7 +78,7 @@ for (const sc of list) {
 rmSync(tmp, { recursive: true, force: true });
 
 // Combined reel (all clips in order, same encoding so they concatenate losslessly).
-if (!only.length && results.length > 1) {
+if (!only.length && !ALT && results.length > 1) {
   const listFile = join(OUT, '.concat.txt');
   writeFileSync(listFile, results.map(r => `file '${join(OUT, `${r.id}.mp4`)}'`).join('\n'));
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy', join(OUT, '00-showcase-reel.mp4')]);
@@ -85,7 +93,7 @@ async function shot(name, setup) {
   await page.screenshot({ path: join(OUT, `${name}.png`) });
   shots[name] = `${name}.png`;
 }
-if (!only.length) {
+if (!only.length && !ALT) {
   await shot('ui-hud-cooldowns', () => {
     const J = window.JUMP;
     J.goToStation(1);
@@ -128,8 +136,10 @@ if (!only.length) {
 }
 
 writeFileSync(join(OUT, 'capture-log.json'), JSON.stringify({
-  url: `${BASE}?level=test`,
-  viewport: '1152x648 (pixel scale 3)',
+  url: `${BASE}?level=test${EXTRA}`,
+  viewport: `${VW}x${VH} (pixel scale ${await page.evaluate(() => window.JUMP.screen.scale)})`,
+  scenarioModule: ALT || './scenarios.js',
+  input: 'SCRIPTED (generator scripts pressing real game keys and pointing the real mouse); not human gameplay',
   method: 'manual stepping: 2 fixed steps (1/120 s) per frame, encoded at 60 fps',
   realtimeFrameRateSample: fps,
   consoleErrors,

@@ -177,7 +177,8 @@ floor(BAYS.I - 2, BAYS.I + 1);
 
 // ---- J · Machine-gun ground effect lab ------------------------------------------------------
 // Flat run, uneven steps, a gap and narrow pillars to test hovering near terrain, edges and
-// terrain disappearing below. Toggle the MG air mode with ` then N (current/support/ground).
+// terrain disappearing below. GROUND is the default air mode (M2.1); ` then N compares it with
+// current/support.
 {
   const o = BAYS.J;
   block(o + 1, 26, o + 6, 26); // drop-off ledge (station spawn)
@@ -191,8 +192,8 @@ floor(BAYS.I - 2, BAYS.I + 1);
   block(o + 38, FLOOR - 2, o + 39, FLOOR + 4); // taller pillar
   block(o + 42, FLOOR + 2, o + 43, BOTTOM); // step out on the right
   floor(o + 44, o + 45); // up to the doorway into K
-  sign(o + 3, 26, 'J · MG GROUND EFFECT: debug overlay (`) then N cycles CURRENT / SUPPORT / GROUND. Drop off and hold fire aiming down');
-  sign(o + 9, FLOOR, 'In GROUND mode the gun cushions you ~2 tiles above the floor while the magazine lasts. Drift over the steps and off the edge');
+  sign(o + 3, 26, 'J · MG GROUND EFFECT (default): drop off and hold fire aiming down. Debug overlay (`) then N compares CURRENT / SUPPORT / GROUND');
+  sign(o + 9, FLOOR, 'The gun cushions you ~2 tiles above the floor while the magazine lasts. Drift over the steps and off the edge');
 }
 
 // ---- K · Camera rooms ----------------------------------------------------------------------
@@ -217,7 +218,7 @@ const cameraRooms = [];
   // Room 3: a climb to the top of the shaft
   block(o + 49, 9, o + 72, 9);
   for (const [c0, c1, r] of [[52, 56, 34], [60, 64, 30], [53, 57, 26], [62, 66, 22], [55, 60, 18], [66, 71, 14]]) block(o + c0, r, o + c1, r);
-  sign(o + 3, FLOOR, 'K · CAMERA ROOMS: debug overlay (`) then V cycles camera modes A-E. In E each room is framed whole');
+  sign(o + 3, FLOOR, 'K · CAMERA ROOMS: the default camera is D. Debug overlay (`) then V compares modes A-E; in E each room is framed whole');
   sign(o + 51, FLOOR, 'Tall room: in mode E the camera scrolls inside the room and stops at its edges');
 }
 

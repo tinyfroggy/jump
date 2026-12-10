@@ -2,6 +2,7 @@
 // console through window.JUMP.tuning (e.g. JUMP.tuning.sniper.recoilX = 600).
 // Times are seconds, speeds px/s, accelerations px/s^2, distances px.
 // Values marked "experimental" are starting points from BIT-TASKS.md.
+import { DEFAULTS } from './config.js';
 
 // Cooldown model for firearms. 'independent' (default, experimental): every weapon
 // owns its own firing cooldown. 'shared': the original single global cooldown,
@@ -9,10 +10,11 @@
 export const ARSENAL = {
   cooldownMode: 'independent',
   sharedAutoSwapCooldown: 0.15, // shared mode only: original auto-swap clamp
-  // Sequence-mode experiment (M2 phase 7): when the machine gun hands over to the next weapon.
-  // 'empty' (spec default): only once the magazine is empty. 'release': when the trigger is
-  // released after at least one shot (each burst is one step). See reports/m2-game-feel.
-  sequenceMg: 'empty',
+  // Sequence mode: when the machine gun hands over to the next weapon. 'release' (approved
+  // default, M2.1): when the trigger is released after at least one shot (each burst is one
+  // step; the rest of the magazine is kept). 'empty': only once the magazine is empty (M2
+  // experiment, ?mgseq=empty). See reports/m2-game-feel/09 and reports/m2.1-final-approval.
+  sequenceMg: DEFAULTS.sequenceMg,
   kickTime: 0.06, kickPixels: 2,
 };
 
@@ -83,11 +85,11 @@ export const MACHINEGUN = {
   downThrust: 480, // aiming up pushes you down (fast fall)
   airLock: 0.1, groundSlow: 0.35, slowTime: 0.12,
   knock: 45, lift: 10, damage: 1,
-  // M2 phase 4 experiment (dev key N in the debug overlay, or ?mg=support / ?mg=ground):
-  //   'current' - M1 behaviour, unchanged
-  //   'support' - slightly stronger aerial support when firing down
-  //   'ground'  - support + proximity ground effect near terrain below
-  airMode: 'current',
+  // Aerial mode (M2 phase 4; dev key N in the debug overlay, or ?mg=current|support|ground):
+  //   'ground'  - APPROVED DEFAULT (M2.1): support + proximity ground effect near terrain below
+  //   'current' - M1 behaviour, kept for comparison and baseline tests
+  //   'support' - slightly stronger aerial support when firing down (comparison only)
+  airMode: DEFAULTS.mgAir,
   support: { slowFall: 80, slowFallBrake: 1800 },
   // Ground effect: active only while airborne, firing the MG with ammo, aiming down and with
   // solid terrain straight below within `range` px of the feet (3 rays: left, centre, right).

@@ -1,11 +1,15 @@
 import { VIEW_W, VIEW_H } from '../config.js';
 import { ART } from '../core/art.js';
 import { play } from '../core/audio.js';
-import { swapSlots, switchMode } from '../weapons/arsenal.js';
+import { swapSlots, switchMode, SWITCH_MODES } from '../weapons/arsenal.js';
 
-// Manual / Assisted are the existing auto-swap OFF / ON preference. Sequence is the M2
-// experiment (session only, never saved).
-const SWITCH_LABELS = { manual: 'MANUAL', assisted: 'ASSISTED (auto-swap)', sequence: 'SEQUENCE (experiment)' };
+// Weapon switching: three player choices, saved (js/weapons/arsenal.js setSwitchMode).
+const SWITCH_LABELS = { manual: 'MANUAL', assisted: 'ASSISTED', sequence: 'SEQUENCE' };
+const SWITCH_HELP = {
+  manual: 'You choose when to switch weapons.',
+  assisted: 'Switches automatically when a weapon runs empty. You can still switch at any time.',
+  sequence: 'Weapons advance automatically in your loadout order. Set the order under Loadout.',
+};
 import { COLORS, fontSize, setFont } from './theme.js';
 import { pickText, wrapText } from './text.js';
 
@@ -13,7 +17,7 @@ const MAIN_ITEMS = [
   { label: 'Resume', action: 'resume' },
   { label: 'Loadout', action: 'loadout' },
   { label: 'Go to station', action: 'stations', when: (world, actions) => actions.stationList().length > 0 },
-  { label: 'Weapon switching', action: 'switchMode', choice: world => SWITCH_LABELS[switchMode(world)] },
+  { label: 'Weapon switching', action: 'switching', choice: world => SWITCH_LABELS[switchMode(world)] },
   { label: 'Restart from checkpoint', action: 'restart' },
   { label: 'Play tutorial', action: 'tutorial' },
   { label: 'Test room', action: 'test' },
@@ -56,6 +60,10 @@ function activate(menu, world, actions, item) {
     Object.assign(menu, { screen: 'loadout', slot: world.arsenal.index, holding: false, hits: [] });
     return;
   }
+  if (item.action === 'switching') {
+    Object.assign(menu, { screen: 'switching', cursor: SWITCH_MODES.indexOf(switchMode(world)), hits: [] });
+    return;
+  }
   if (item.action === 'stations') {
     const list = actions.stationList(), at = list.findIndex(s => s.id === world.station);
     Object.assign(menu, { screen: 'stations', cursor: Math.max(0, at), hits: [] });
@@ -95,6 +103,22 @@ function updateStations(menu, input, world, actions) {
   }
 }
 
+// Weapon switching selector: up/down (keys, D-pad, stick) or the mouse to highlight, confirm /
+// click to choose (saved immediately), back to return. Choosing returns to the main menu.
+function updateSwitching(menu, input, world, actions) {
+  const n = SWITCH_MODES.length, hit = hitAt(menu, input);
+  if (input.mouseMoved && hit) menu.cursor = hit.index;
+  if (input.pressed('up')) { menu.cursor = (menu.cursor + n - 1) % n; play('menuMove'); }
+  if (input.pressed('down')) { menu.cursor = (menu.cursor + 1) % n; play('menuMove'); }
+  const pick = input.pressed('click') && hit ? hit.index : input.pressed('confirm') ? menu.cursor : -1;
+  const toMain = () => Object.assign(menu, { screen: 'main', cursor: mainItems(world, actions).findIndex(item => item.action === 'switching'), hits: [] });
+  if (pick >= 0) {
+    play('menuSelect');
+    actions.setSwitchMode(SWITCH_MODES[pick]);
+    toMain();
+  } else if (input.pressed('back') || input.pressed('menu')) toMain();
+}
+
 function moveSlot(menu, world, step) {
   const n = world.arsenal.slots.length, next = Math.max(0, Math.min(n - 1, menu.slot + step));
   if (next === menu.slot) return;
@@ -128,6 +152,7 @@ function updateLoadout(menu, input, world) {
 export function updateMenu(menu, input, world, actions) {
   if (menu.screen === 'loadout') updateLoadout(menu, input, world);
   else if (menu.screen === 'stations') updateStations(menu, input, world, actions);
+  else if (menu.screen === 'switching') updateSwitching(menu, input, world, actions);
   else updateMain(menu, input, world, actions);
 }
 
@@ -142,9 +167,9 @@ function panel(ctx, screen, width, height) {
   return { x, y };
 }
 
-function drawList(ctx, screen, menu, title, items, size, label) {
+function drawList(ctx, screen, menu, title, items, size, label, wide = 190) {
   const S = screen.scale, lh = Math.round(size * 1.9);
-  const width = 190 * S, height = lh * (items.length + 1) + 12 * S;
+  const width = wide * S, height = lh * (items.length + 1) + 12 * S;
   const { x, y } = panel(ctx, screen, width, height);
   ctx.fillStyle = COLORS.dim;
   ctx.fillText(title, x + 8 * S, y + 6 * S);
@@ -168,6 +193,26 @@ function drawMain(ctx, screen, menu, world, size, actions) {
 function drawStations(ctx, screen, menu, world, size, actions) {
   drawList(ctx, screen, menu, 'GO TO STATION · ESC back', actions.stationList(), size,
     s => `${s.id}. ${s.name}${s.id === world.station ? '  (here)' : ''}`);
+}
+
+function drawSwitching(ctx, screen, menu, world, size) {
+  const S = screen.scale, current = switchMode(world);
+  drawList(ctx, screen, menu, 'WEAPON SWITCHING · ESC back', SWITCH_MODES, size,
+    m => `${SWITCH_LABELS[m]}${m === current ? '  (current)' : ''}`, 220);
+  // Description of the highlighted choice: a bordered box joined to the bottom edge of the list
+  // panel (same width, shared border line).
+  const width = 220 * S, x = Math.round(screen.offX + (VIEW_W * S - width) / 2);
+  const listH = Math.round(size * 1.9) * (SWITCH_MODES.length + 1) + 12 * S;
+  const listBottom = Math.round(screen.offY + (VIEW_H * S - listH) / 2) + listH;
+  const lines = wrapText(ctx, SWITCH_HELP[SWITCH_MODES[menu.cursor]], width - 16 * S);
+  const lh = Math.round(size * 1.35), height = lines.length * lh + 10 * S;
+  ctx.fillStyle = COLORS.panelSolid;
+  ctx.fillRect(x, listBottom, width, height);
+  ctx.strokeStyle = COLORS.border;
+  ctx.lineWidth = Math.max(1, S / 2);
+  ctx.strokeRect(x, listBottom, width, height);
+  ctx.fillStyle = COLORS.text;
+  lines.forEach((line, i) => ctx.fillText(line, x + 8 * S, listBottom + 5 * S + i * lh));
 }
 
 function drawLoadout(ctx, screen, menu, world, size, padActive) {
@@ -214,5 +259,6 @@ export function drawMenu(screen, menu, world, padActive) {
   setFont(ctx, size);
   if (menu.screen === 'loadout') drawLoadout(ctx, screen, menu, world, size, padActive);
   else if (menu.screen === 'stations') drawStations(ctx, screen, menu, world, size, actions);
+  else if (menu.screen === 'switching') drawSwitching(ctx, screen, menu, world, size);
   else drawMain(ctx, screen, menu, world, size, actions);
 }

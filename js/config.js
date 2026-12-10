@@ -1,7 +1,19 @@
-// Live bindings: camera mode D switches to a fixed wider framing (480x270 = exactly x4 on a
-// 1080p screen, versus 384x216 = x5) through setViewSize. Never a fractional zoom.
-export let VIEW_W = 384;
-export let VIEW_H = 216;
+// Approved gameplay defaults (M2.1 final designer decisions). Normal launches use exactly these;
+// saved player settings, URL parameters and debug-overlay keys only override them as documented
+// in reports/m2.1-final-approval/03-settings-and-save-migration.md.
+export const DEFAULTS = Object.freeze({
+  camera: 'D', // look-ahead camera with the wide 480x270 framing
+  hud: 'C', // current weapon + next weapon
+  mgAir: 'ground', // machine-gun proximity ground effect
+  switching: 'assisted', // for new players; Manual / Assisted / Sequence are all player choices
+  sequenceMg: 'release', // Sequence: the machine gun hands over when the trigger is released
+});
+
+// Live bindings: camera mode D uses a fixed wider framing (480x270 = exactly x4 on a 1080p
+// screen, versus 384x216 = x5) through setViewSize. Never a fractional zoom. The other camera
+// modes (developer comparison only) restore 384x216.
+export let VIEW_W = 480;
+export let VIEW_H = 270;
 export const BASE_VIEW = Object.freeze({ w: 384, h: 216 });
 export const WIDE_VIEW = Object.freeze({ w: 480, h: 270 });
 export function setViewSize(w, h) {
@@ -28,8 +40,9 @@ export const CHARGE = { time: 0.6, delay: 0.3 };
 
 export const CAMERA = {
   leadX: 24, leadY: 16, follow: 8, shakeDecay: 20, // mode A (M1 baseline)
-  // M2 phase 5 comparison modes (dev key V, or ?cam=A..E). See js/render/camera.js.
-  mode: 'A',
+  // Modes A-E (M2 phase 5). D is the approved default (M2.1); the others stay available for
+  // comparison through the debug overlay (V) or ?cam=A..E. See js/render/camera.js.
+  mode: DEFAULTS.camera,
   deadX: 16, deadY: 12, // B/C/D: deadzone half-size around the view centre (px)
   rate: 10, // B/C/D/E: exponential follow rate (1/s), frame-rate independent
   maxOffX: 120, maxOffY: 72, // B/C/D: the player can never get further than this from centre
@@ -41,7 +54,7 @@ export const CAMERA = {
 };
 export const CAMERA_MODES = ['A', 'B', 'C', 'D', 'E'];
 
-// HUD comparison (M2 phase 6): A existing full weapon row, B current weapon only,
-// C current + next predicted weapon. Dev key U (debug overlay) or ?hud=A|B|C.
-export const HUD = { mode: 'A' };
+// HUD (M2 phase 6): A full weapon row (M1), B current weapon only, C current + next weapon.
+// C is the approved default (M2.1); dev key U (debug overlay) or ?hud=A|B|C for comparison.
+export const HUD = { mode: DEFAULTS.hud };
 export const HUD_MODES = ['A', 'B', 'C'];

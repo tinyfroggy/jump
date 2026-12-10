@@ -185,7 +185,7 @@ export function aimAt(world, x, y) {
 }
 
 export const HUD_NAMES = { A: 'full weapon row', B: 'current weapon only', C: 'current + next weapon' };
-export const SWITCH_NAMES = { manual: 'MANUAL', assisted: 'ASSISTED (auto-swap)', sequence: 'SEQUENCE (experiment)' };
+export const SWITCH_NAMES = { manual: 'MANUAL', assisted: 'ASSISTED', sequence: 'SEQUENCE' };
 
 export const CAMERA_NAMES = {
   A: 'baseline (aim lead)', B: 'deadzone + smooth follow', C: 'travel look-ahead',
@@ -231,9 +231,10 @@ function devTools(world, input) {
     toast(world, `HUD ${HUD.mode}: ${HUD_NAMES[HUD.mode]}`);
   }
   if (input.pressed('devSwitchMode')) {
+    // Developer override: this session only, never written over the player's saved choice.
     const m = SWITCH_MODES[(SWITCH_MODES.indexOf(switchMode(world)) + 1) % SWITCH_MODES.length];
-    setSwitchMode(world, m);
-    toast(world, `Weapon switching: ${SWITCH_NAMES[m]}`);
+    setSwitchMode(world, m, { save: false });
+    toast(world, `Weapon switching: ${SWITCH_NAMES[m]} (this session, not saved)`);
   }
   if (input.pressed('devMgMode')) {
     const i = MG_AIR_MODES.indexOf(MACHINEGUN.airMode);

@@ -1,0 +1,1037 @@
+{
+ "note": "Rendered in headless Chromium from game state set by script (not human gameplay). Debug overlay off.",
+ "url": "http://127.0.0.1:8080/?level=test&cam=D&hud=C&mg=ground",
+ "viewport": "1920x1080",
+ "results": [
+  {
+   "case": "rpg",
+   "description": "RPG selected, ready",
+   "mode": "manual",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "rpg",
+   "predicted": {
+    "kind": "manual",
+    "weapon": null
+   },
+   "hudIcons": [
+    "rpg@48px a1"
+   ],
+   "weaponIconsOnScreen": 1,
+   "files": [
+    "manual-rpg.png",
+    "manual-rpg-hud.png"
+   ]
+  },
+  {
+   "case": "rpg-cooldown",
+   "description": "RPG recovering (cooldown)",
+   "mode": "manual",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "rpg",
+   "predicted": {
+    "kind": "manual",
+    "weapon": null
+   },
+   "hudIcons": [
+    "rpg@48px a1"
+   ],
+   "weaponIconsOnScreen": 1,
+   "files": [
+    "manual-rpg-cooldown.png",
+    "manual-rpg-cooldown-hud.png"
+   ]
+  },
+  {
+   "case": "hook",
+   "description": "Hook selected, idle",
+   "mode": "manual",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "hook",
+   "predicted": {
+    "kind": "manual",
+    "weapon": null
+   },
+   "hudIcons": [
+    "hook@48px a1"
+   ],
+   "weaponIconsOnScreen": 1,
+   "files": [
+    "manual-hook.png",
+    "manual-hook-hud.png"
+   ]
+  },
+  {
+   "case": "pistol",
+   "description": "Pistol loaded",
+   "mode": "manual",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "pistol",
+   "predicted": {
+    "kind": "manual",
+    "weapon": null
+   },
+   "hudIcons": [
+    "pistol@48px a1"
+   ],
+   "weaponIconsOnScreen": 1,
+   "files": [
+    "manual-pistol.png",
+    "manual-pistol-hud.png"
+   ]
+  },
+  {
+   "case": "pistol-empty",
+   "description": "Pistol empty",
+   "mode": "manual",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "pistol",
+   "predicted": {
+    "kind": "manual",
+    "weapon": null
+   },
+   "hudIcons": [
+    "pistol@48px a0.35"
+   ],
+   "weaponIconsOnScreen": 1,
+   "files": [
+    "manual-pistol-empty.png",
+    "manual-pistol-empty-hud.png"
+   ]
+  },
+  {
+   "case": "sniper",
+   "description": "Sniper loaded",
+   "mode": "manual",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "sniper",
+   "predicted": {
+    "kind": "manual",
+    "weapon": null
+   },
+   "hudIcons": [
+    "sniper@48px a1"
+   ],
+   "weaponIconsOnScreen": 1,
+   "files": [
+    "manual-sniper.png",
+    "manual-sniper-hud.png"
+   ]
+  },
+  {
+   "case": "sniper-empty",
+   "description": "Sniper empty",
+   "mode": "manual",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "sniper",
+   "predicted": {
+    "kind": "manual",
+    "weapon": null
+   },
+   "hudIcons": [
+    "sniper@48px a0.35"
+   ],
+   "weaponIconsOnScreen": 1,
+   "files": [
+    "manual-sniper-empty.png",
+    "manual-sniper-empty-hud.png"
+   ]
+  },
+  {
+   "case": "mg-full",
+   "description": "MG full magazine (last slot in the order)",
+   "mode": "manual",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "machinegun",
+   "predicted": {
+    "kind": "manual",
+    "weapon": null
+   },
+   "hudIcons": [
+    "machinegun@48px a1"
+   ],
+   "weaponIconsOnScreen": 1,
+   "files": [
+    "manual-mg-full.png",
+    "manual-mg-full-hud.png"
+   ]
+  },
+  {
+   "case": "mg-partial",
+   "description": "MG partly used (20/50)",
+   "mode": "manual",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "machinegun",
+   "predicted": {
+    "kind": "manual",
+    "weapon": null
+   },
+   "hudIcons": [
+    "machinegun@48px a1"
+   ],
+   "weaponIconsOnScreen": 1,
+   "files": [
+    "manual-mg-partial.png",
+    "manual-mg-partial-hud.png"
+   ]
+  },
+  {
+   "case": "mg-empty",
+   "description": "MG empty",
+   "mode": "manual",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "machinegun",
+   "predicted": {
+    "kind": "manual",
+    "weapon": null
+   },
+   "hudIcons": [
+    "machinegun@48px a0.35"
+   ],
+   "weaponIconsOnScreen": 1,
+   "files": [
+    "manual-mg-empty.png",
+    "manual-mg-empty-hud.png"
+   ]
+  },
+  {
+   "case": "next-empty",
+   "description": "Pistol selected, the next weapons (sniper, MG) are empty",
+   "mode": "manual",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "pistol",
+   "predicted": {
+    "kind": "manual",
+    "weapon": null
+   },
+   "hudIcons": [
+    "pistol@48px a1"
+   ],
+   "weaponIconsOnScreen": 1,
+   "files": [
+    "manual-next-empty.png",
+    "manual-next-empty-hud.png"
+   ]
+  },
+  {
+   "case": "one-loaded",
+   "description": "Sniper selected, every other magazine weapon empty, RPG/hook removed",
+   "mode": "manual",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "sniper",
+   "predicted": {
+    "kind": "manual",
+    "weapon": null
+   },
+   "hudIcons": [
+    "sniper@48px a1"
+   ],
+   "weaponIconsOnScreen": 1,
+   "files": [
+    "manual-one-loaded.png",
+    "manual-one-loaded-hud.png"
+   ]
+  },
+  {
+   "case": "single",
+   "description": "Only one weapon owned",
+   "mode": "manual",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "pistol",
+   "predicted": {
+    "kind": "manual",
+    "weapon": null
+   },
+   "hudIcons": [
+    "pistol@48px a1"
+   ],
+   "weaponIconsOnScreen": 1,
+   "files": [
+    "manual-single.png",
+    "manual-single-hud.png"
+   ]
+  },
+  {
+   "case": "reordered",
+   "description": "Reordered loadout (MG, sniper, RPG, pistol, hook), RPG selected",
+   "mode": "manual",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "rpg",
+   "predicted": {
+    "kind": "manual",
+    "weapon": null
+   },
+   "hudIcons": [
+    "rpg@48px a1"
+   ],
+   "weaponIconsOnScreen": 1,
+   "files": [
+    "manual-reordered.png",
+    "manual-reordered-hud.png"
+   ]
+  },
+  {
+   "case": "rpg",
+   "description": "RPG selected, ready",
+   "mode": "assisted",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "rpg",
+   "predicted": {
+    "kind": "never",
+    "weapon": null
+   },
+   "hudIcons": [
+    "rpg@48px a1"
+   ],
+   "weaponIconsOnScreen": 1,
+   "files": [
+    "assisted-rpg.png",
+    "assisted-rpg-hud.png"
+   ]
+  },
+  {
+   "case": "rpg-cooldown",
+   "description": "RPG recovering (cooldown)",
+   "mode": "assisted",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "rpg",
+   "predicted": {
+    "kind": "never",
+    "weapon": null
+   },
+   "hudIcons": [
+    "rpg@48px a1"
+   ],
+   "weaponIconsOnScreen": 1,
+   "files": [
+    "assisted-rpg-cooldown.png",
+    "assisted-rpg-cooldown-hud.png"
+   ]
+  },
+  {
+   "case": "hook",
+   "description": "Hook selected, idle",
+   "mode": "assisted",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "hook",
+   "predicted": {
+    "kind": "never",
+    "weapon": null
+   },
+   "hudIcons": [
+    "hook@48px a1"
+   ],
+   "weaponIconsOnScreen": 1,
+   "files": [
+    "assisted-hook.png",
+    "assisted-hook-hud.png"
+   ]
+  },
+  {
+   "case": "pistol",
+   "description": "Pistol loaded",
+   "mode": "assisted",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "pistol",
+   "predicted": {
+    "kind": "ifEmpty",
+    "weapon": "sniper"
+   },
+   "hudIcons": [
+    "pistol@48px a1",
+    "sniper@32px a1"
+   ],
+   "weaponIconsOnScreen": 2,
+   "files": [
+    "assisted-pistol.png",
+    "assisted-pistol-hud.png"
+   ]
+  },
+  {
+   "case": "pistol-empty",
+   "description": "Pistol empty",
+   "mode": "assisted",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "pistol",
+   "predicted": {
+    "kind": "ifEmpty",
+    "weapon": "sniper"
+   },
+   "hudIcons": [
+    "pistol@48px a0.35",
+    "sniper@32px a1"
+   ],
+   "weaponIconsOnScreen": 2,
+   "files": [
+    "assisted-pistol-empty.png",
+    "assisted-pistol-empty-hud.png"
+   ]
+  },
+  {
+   "case": "sniper",
+   "description": "Sniper loaded",
+   "mode": "assisted",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "sniper",
+   "predicted": {
+    "kind": "ifEmpty",
+    "weapon": "machinegun"
+   },
+   "hudIcons": [
+    "sniper@48px a1",
+    "machinegun@32px a1"
+   ],
+   "weaponIconsOnScreen": 2,
+   "files": [
+    "assisted-sniper.png",
+    "assisted-sniper-hud.png"
+   ]
+  },
+  {
+   "case": "sniper-empty",
+   "description": "Sniper empty",
+   "mode": "assisted",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "sniper",
+   "predicted": {
+    "kind": "ifEmpty",
+    "weapon": "machinegun"
+   },
+   "hudIcons": [
+    "sniper@48px a0.35",
+    "machinegun@32px a1"
+   ],
+   "weaponIconsOnScreen": 2,
+   "files": [
+    "assisted-sniper-empty.png",
+    "assisted-sniper-empty-hud.png"
+   ]
+  },
+  {
+   "case": "mg-full",
+   "description": "MG full magazine (last slot in the order)",
+   "mode": "assisted",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "machinegun",
+   "predicted": {
+    "kind": "ifEmpty",
+    "weapon": "rpg"
+   },
+   "hudIcons": [
+    "machinegun@48px a1",
+    "rpg@32px a1"
+   ],
+   "weaponIconsOnScreen": 2,
+   "files": [
+    "assisted-mg-full.png",
+    "assisted-mg-full-hud.png"
+   ]
+  },
+  {
+   "case": "mg-partial",
+   "description": "MG partly used (20/50)",
+   "mode": "assisted",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "machinegun",
+   "predicted": {
+    "kind": "ifEmpty",
+    "weapon": "rpg"
+   },
+   "hudIcons": [
+    "machinegun@48px a1",
+    "rpg@32px a1"
+   ],
+   "weaponIconsOnScreen": 2,
+   "files": [
+    "assisted-mg-partial.png",
+    "assisted-mg-partial-hud.png"
+   ]
+  },
+  {
+   "case": "mg-empty",
+   "description": "MG empty",
+   "mode": "assisted",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "machinegun",
+   "predicted": {
+    "kind": "ifEmpty",
+    "weapon": "rpg"
+   },
+   "hudIcons": [
+    "machinegun@48px a0.35",
+    "rpg@32px a1"
+   ],
+   "weaponIconsOnScreen": 2,
+   "files": [
+    "assisted-mg-empty.png",
+    "assisted-mg-empty-hud.png"
+   ]
+  },
+  {
+   "case": "next-empty",
+   "description": "Pistol selected, the next weapons (sniper, MG) are empty",
+   "mode": "assisted",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "pistol",
+   "predicted": {
+    "kind": "ifEmpty",
+    "weapon": "rpg"
+   },
+   "hudIcons": [
+    "pistol@48px a1",
+    "rpg@32px a1"
+   ],
+   "weaponIconsOnScreen": 2,
+   "files": [
+    "assisted-next-empty.png",
+    "assisted-next-empty-hud.png"
+   ]
+  },
+  {
+   "case": "one-loaded",
+   "description": "Sniper selected, every other magazine weapon empty, RPG/hook removed",
+   "mode": "assisted",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "sniper",
+   "predicted": {
+    "kind": "none",
+    "weapon": null
+   },
+   "hudIcons": [
+    "sniper@48px a1"
+   ],
+   "weaponIconsOnScreen": 1,
+   "files": [
+    "assisted-one-loaded.png",
+    "assisted-one-loaded-hud.png"
+   ]
+  },
+  {
+   "case": "single",
+   "description": "Only one weapon owned",
+   "mode": "assisted",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "pistol",
+   "predicted": {
+    "kind": "manual",
+    "weapon": null
+   },
+   "hudIcons": [
+    "pistol@48px a1"
+   ],
+   "weaponIconsOnScreen": 1,
+   "files": [
+    "assisted-single.png",
+    "assisted-single-hud.png"
+   ]
+  },
+  {
+   "case": "reordered",
+   "description": "Reordered loadout (MG, sniper, RPG, pistol, hook), RPG selected",
+   "mode": "assisted",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "rpg",
+   "predicted": {
+    "kind": "never",
+    "weapon": null
+   },
+   "hudIcons": [
+    "rpg@48px a1"
+   ],
+   "weaponIconsOnScreen": 1,
+   "files": [
+    "assisted-reordered.png",
+    "assisted-reordered-hud.png"
+   ]
+  },
+  {
+   "case": "rpg",
+   "description": "RPG selected, ready",
+   "mode": "sequence",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "rpg",
+   "predicted": {
+    "kind": "sequence",
+    "weapon": "hook"
+   },
+   "hudIcons": [
+    "rpg@48px a1",
+    "hook@32px a1"
+   ],
+   "weaponIconsOnScreen": 2,
+   "files": [
+    "sequence-rpg.png",
+    "sequence-rpg-hud.png"
+   ]
+  },
+  {
+   "case": "rpg-cooldown",
+   "description": "RPG recovering (cooldown)",
+   "mode": "sequence",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "rpg",
+   "predicted": {
+    "kind": "sequence",
+    "weapon": "hook"
+   },
+   "hudIcons": [
+    "rpg@48px a1",
+    "hook@32px a1"
+   ],
+   "weaponIconsOnScreen": 2,
+   "files": [
+    "sequence-rpg-cooldown.png",
+    "sequence-rpg-cooldown-hud.png"
+   ]
+  },
+  {
+   "case": "hook",
+   "description": "Hook selected, idle",
+   "mode": "sequence",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "hook",
+   "predicted": {
+    "kind": "sequence",
+    "weapon": "pistol"
+   },
+   "hudIcons": [
+    "hook@48px a1",
+    "pistol@32px a1"
+   ],
+   "weaponIconsOnScreen": 2,
+   "files": [
+    "sequence-hook.png",
+    "sequence-hook-hud.png"
+   ]
+  },
+  {
+   "case": "pistol",
+   "description": "Pistol loaded",
+   "mode": "sequence",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "pistol",
+   "predicted": {
+    "kind": "sequence",
+    "weapon": "sniper"
+   },
+   "hudIcons": [
+    "pistol@48px a1",
+    "sniper@32px a1"
+   ],
+   "weaponIconsOnScreen": 2,
+   "files": [
+    "sequence-pistol.png",
+    "sequence-pistol-hud.png"
+   ]
+  },
+  {
+   "case": "pistol-empty",
+   "description": "Pistol empty",
+   "mode": "sequence",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "pistol",
+   "predicted": {
+    "kind": "sequence",
+    "weapon": "sniper"
+   },
+   "hudIcons": [
+    "pistol@48px a0.35",
+    "sniper@32px a1"
+   ],
+   "weaponIconsOnScreen": 2,
+   "files": [
+    "sequence-pistol-empty.png",
+    "sequence-pistol-empty-hud.png"
+   ]
+  },
+  {
+   "case": "sniper",
+   "description": "Sniper loaded",
+   "mode": "sequence",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "sniper",
+   "predicted": {
+    "kind": "sequence",
+    "weapon": "machinegun"
+   },
+   "hudIcons": [
+    "sniper@48px a1",
+    "machinegun@32px a1"
+   ],
+   "weaponIconsOnScreen": 2,
+   "files": [
+    "sequence-sniper.png",
+    "sequence-sniper-hud.png"
+   ]
+  },
+  {
+   "case": "sniper-empty",
+   "description": "Sniper empty",
+   "mode": "sequence",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "sniper",
+   "predicted": {
+    "kind": "sequence",
+    "weapon": "machinegun"
+   },
+   "hudIcons": [
+    "sniper@48px a0.35",
+    "machinegun@32px a1"
+   ],
+   "weaponIconsOnScreen": 2,
+   "files": [
+    "sequence-sniper-empty.png",
+    "sequence-sniper-empty-hud.png"
+   ]
+  },
+  {
+   "case": "mg-full",
+   "description": "MG full magazine (last slot in the order)",
+   "mode": "sequence",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "machinegun",
+   "predicted": {
+    "kind": "sequence",
+    "weapon": "rpg"
+   },
+   "hudIcons": [
+    "machinegun@48px a1",
+    "rpg@32px a1"
+   ],
+   "weaponIconsOnScreen": 2,
+   "files": [
+    "sequence-mg-full.png",
+    "sequence-mg-full-hud.png"
+   ]
+  },
+  {
+   "case": "mg-partial",
+   "description": "MG partly used (20/50)",
+   "mode": "sequence",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "machinegun",
+   "predicted": {
+    "kind": "sequence",
+    "weapon": "rpg"
+   },
+   "hudIcons": [
+    "machinegun@48px a1",
+    "rpg@32px a1"
+   ],
+   "weaponIconsOnScreen": 2,
+   "files": [
+    "sequence-mg-partial.png",
+    "sequence-mg-partial-hud.png"
+   ]
+  },
+  {
+   "case": "mg-empty",
+   "description": "MG empty",
+   "mode": "sequence",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "machinegun",
+   "predicted": {
+    "kind": "sequence",
+    "weapon": "rpg"
+   },
+   "hudIcons": [
+    "machinegun@48px a0.35",
+    "rpg@32px a1"
+   ],
+   "weaponIconsOnScreen": 2,
+   "files": [
+    "sequence-mg-empty.png",
+    "sequence-mg-empty-hud.png"
+   ]
+  },
+  {
+   "case": "next-empty",
+   "description": "Pistol selected, the next weapons (sniper, MG) are empty",
+   "mode": "sequence",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "pistol",
+   "predicted": {
+    "kind": "sequence",
+    "weapon": "sniper"
+   },
+   "hudIcons": [
+    "pistol@48px a1",
+    "sniper@32px a0.35"
+   ],
+   "weaponIconsOnScreen": 2,
+   "files": [
+    "sequence-next-empty.png",
+    "sequence-next-empty-hud.png"
+   ]
+  },
+  {
+   "case": "one-loaded",
+   "description": "Sniper selected, every other magazine weapon empty, RPG/hook removed",
+   "mode": "sequence",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "sniper",
+   "predicted": {
+    "kind": "sequence",
+    "weapon": "machinegun"
+   },
+   "hudIcons": [
+    "sniper@48px a1",
+    "machinegun@32px a0.35"
+   ],
+   "weaponIconsOnScreen": 2,
+   "files": [
+    "sequence-one-loaded.png",
+    "sequence-one-loaded-hud.png"
+   ]
+  },
+  {
+   "case": "single",
+   "description": "Only one weapon owned",
+   "mode": "sequence",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "pistol",
+   "predicted": {
+    "kind": "sequence",
+    "weapon": null
+   },
+   "hudIcons": [
+    "pistol@48px a1"
+   ],
+   "weaponIconsOnScreen": 1,
+   "files": [
+    "sequence-single.png",
+    "sequence-single-hud.png"
+   ]
+  },
+  {
+   "case": "reordered",
+   "description": "Reordered loadout (MG, sniper, RPG, pistol, hook), RPG selected",
+   "mode": "sequence",
+   "hud": "C",
+   "camera": "D",
+   "view": "480x270",
+   "scale": 4,
+   "mgAir": "ground",
+   "debugOverlay": false,
+   "current": "rpg",
+   "predicted": {
+    "kind": "sequence",
+    "weapon": "pistol"
+   },
+   "hudIcons": [
+    "rpg@48px a1",
+    "pistol@32px a1"
+   ],
+   "weaponIconsOnScreen": 2,
+   "files": [
+    "sequence-reordered.png",
+    "sequence-reordered-hud.png"
+   ]
+  }
+ ],
+ "pageErrors": []
+}
