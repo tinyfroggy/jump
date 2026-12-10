@@ -21,9 +21,11 @@ const only = args.slice(1);
 const TAIL = 30; // frames after a script finishes
 // CAP_SCENARIOS: alternate scenario module (e.g. ./m21-scenarios.js; UI screenshots are skipped).
 // CAP_VIEWPORT: WxH (default 1152x648). JUMP_QUERY: extra page parameters.
+// CAP_REEL: file name of a combined reel to build from an alternate scenario module.
 const ALT = process.env.CAP_SCENARIOS || '';
 const [VW, VH] = (process.env.CAP_VIEWPORT || '1152x648').split('x').map(Number);
 const EXTRA = process.env.JUMP_QUERY ? `&${process.env.JUMP_QUERY}` : '';
+const REEL = process.env.CAP_REEL || (ALT ? '' : '00-showcase-reel.mp4');
 
 mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch({ headless: true });
@@ -60,7 +62,7 @@ for (const sc of list) {
   await page.evaluate(id => window.CAP.start(id), sc.id);
   let n = 0, tail = 0;
   const t0 = Date.now();
-  while (tail < TAIL && n < 60 * 30) {
+  while (tail < TAIL && n < 60 * sc.maxSeconds) {
     const f = await page.evaluate(() => window.CAP.frame());
     writeFileSync(join(tmp, `f${String(n).padStart(5, '0')}.png`), Buffer.from(f.png.split(',')[1], 'base64'));
     if (n === 45) writeFileSync(join(OUT, `${sc.id}.png`), Buffer.from(f.png.split(',')[1], 'base64'));
@@ -78,10 +80,10 @@ for (const sc of list) {
 rmSync(tmp, { recursive: true, force: true });
 
 // Combined reel (all clips in order, same encoding so they concatenate losslessly).
-if (!only.length && !ALT && results.length > 1) {
+if (!only.length && REEL && results.length > 1) {
   const listFile = join(OUT, '.concat.txt');
   writeFileSync(listFile, results.map(r => `file '${join(OUT, `${r.id}.mp4`)}'`).join('\n'));
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy', join(OUT, '00-showcase-reel.mp4')]);
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy', join(OUT, REEL)]);
   rmSync(listFile);
 }
 

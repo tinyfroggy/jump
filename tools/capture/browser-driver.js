@@ -100,7 +100,7 @@ function overlay() {
 }
 
 window.CAP = {
-  list: () => SCENARIOS.map(s => ({ id: s.id, title: s.title })),
+  list: () => SCENARIOS.map(s => ({ id: s.id, title: s.title, maxSeconds: s.maxSeconds || 30 })),
   start(id) {
     const sc = SCENARIOS.find(s => s.id === id);
     J.manual = true;
