@@ -11,10 +11,11 @@ const near = (a, b) => Math.abs(a - b) < 0.05;
 const onRow = (s, row) => assert.ok(near(feetRow(s), row), `feet at row ${feetRow(s).toFixed(3)}, want ${row}`);
 
 // ---- Sandbox --------------------------------------------------------------------------------
-test('sandbox has stations A-H and the station menu moves the player', () => {
+test('sandbox keeps stations A-H, adds the M2 stations, and the station menu moves the player', () => {
   const s = makeSim('test');
   const list = game.stations(s.world);
-  assert.deepEqual(list.map(x => x.id), ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']);
+  assert.deepEqual(list.map(x => x.id).slice(0, 8), ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']);
+  assert.ok(list.some(x => x.id === 'I'), 'training dummy station');
   for (let i = 0; i < list.length; i++) {
     game.goToStation(s.world, i);
     s.settle(600);

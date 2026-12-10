@@ -1,4 +1,5 @@
 // Long randomized sessions with invariants checked on every step (spec 7.4).
+import { SANDBOX } from '../js/levels/test-room.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeSim, STEP, TILE, game } from './helpers.mjs';
@@ -89,5 +90,7 @@ test('moving between levels does not leak state', () => {
   assert.equal(s.world.sword.cooldown, 0);
   assert.equal(s.world.station, null);
   game.loadLevel(s.world, 'test');
-  assert.equal(s.world.enemies.filter(e => e.kind === 'turret').length, 2);
+  // Bay G (deflection) still has exactly its two turrets after a reload.
+  const G = SANDBOX.BAYS.G * 16, H = SANDBOX.BAYS.H * 16;
+  assert.equal(s.world.enemies.filter(e => e.kind === 'turret' && e.x > G && e.x < H).length, 2);
 });

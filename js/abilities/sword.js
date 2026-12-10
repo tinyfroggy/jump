@@ -14,7 +14,7 @@ import { center, norm, rand, pick } from '../core/math.js';
 import { ART, frameAt, drawPivoted } from '../core/art.js';
 import { play } from '../core/audio.js';
 import { endAbility, startAbility, spendCharge, setChargeRule, weaponPivot, playerSprite } from '../entities/player.js';
-import { damageEnemy } from '../entities/enemy.js';
+import { damageEnemy, pushEnemy } from '../entities/enemy.js';
 import { moveBody } from '../world/physics.js';
 import { addHitstop } from '../world/hitstop.js';
 
@@ -182,8 +182,7 @@ function pogo(world, sl) {
 function strike(world, sl, e) {
   const p = world.player, a = sl.dir, ec = center(e);
   sl.hit.add(e);
-  e.vx += a.x * SWORD.knock;
-  e.vy += a.y * SWORD.knock - SWORD.lift;
+  pushEnemy(e, a.x * SWORD.knock, a.y * SWORD.knock - SWORD.lift);
   damageEnemy(world, e, SWORD.damage);
   world.effects.addShake(1);
   play('swordHit');

@@ -2,7 +2,7 @@ import { RPG as TUNING } from '../tuning.js';
 import { center, norm, rand, pick } from '../core/math.js';
 import { play } from '../core/audio.js';
 import { endAbility } from '../entities/player.js';
-import { damageEnemy } from '../entities/enemy.js';
+import { damageEnemy, pushEnemy } from '../entities/enemy.js';
 import { launch, stepProjectiles, renderProjectiles } from './projectile.js';
 
 const ID = 'rpg';
@@ -36,8 +36,7 @@ function blastEnemies(world, x, y) {
     const c = center(e), d = norm(c.x - x, c.y - y);
     if (d.len >= range) continue;
     const t = 1 - d.len / range;
-    e.vx += d.x * TUNING.enemyPush * t;
-    e.vy += d.y * TUNING.enemyPush * t - TUNING.enemyLift * t;
+    pushEnemy(e, d.x * TUNING.enemyPush * t, d.y * TUNING.enemyPush * t - TUNING.enemyLift * t);
     damageEnemy(world, e, TUNING.enemyDamage);
   }
 }

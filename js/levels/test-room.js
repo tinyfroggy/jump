@@ -6,8 +6,8 @@ import { TILE } from '../config.js';
 //   jump + sniper ~19 · sniper + double ~37 · jump + pistol down rises 8.4 tiles · + double 11.2
 //   jump + sniper down 4.1 · jump + double 5.7 · jump + sword up 7.8 · RPG floor blast ~12.5
 const ROWS = 44, FLOOR = 38, BOTTOM = ROWS - 1;
-const BAYS = { A: 0, B: 44, C: 108, D: 156, E: 196, F: 240, G: 284, H: 328 };
-const COLS = 390;
+const BAYS = { A: 0, B: 44, C: 108, D: 156, E: 196, F: 240, G: 284, H: 328, I: 390 };
+const COLS = 440;
 
 const solids = [[0, 0, COLS - 1, 0], [0, 0, 0, BOTTOM], [COLS - 1, 0, COLS - 1, BOTTOM]];
 const enemies = [], signs = [];
@@ -20,8 +20,13 @@ const pit = (c0, c1, depth) => floor(c0, c1, FLOOR + depth);
 const divider = col => block(col, 1, col, FLOOR - 5);
 const sign = (col, row, text) => signs.push({ ...at(col, row), text });
 const dummy = (col, row) => enemies.push({ ...at(col, row), kind: 'dummy' });
+// Straw training dummies: `post` stands on the ground, `hang` hangs on a rope from the solid above it.
+const post = (col, row) => enemies.push({ ...at(col, row), kind: 'training' });
+const hang = (col, row) => enemies.push({ ...at(col, row), kind: 'training_hang' });
 
-for (const [id, col] of Object.entries(BAYS)) if (id !== 'A') divider(col);
+for (const [id, col] of Object.entries(BAYS)) if (id !== 'A' && col < 390) divider(col);
+divider(BAYS.I - 1); // H keeps its full width; I starts behind this doorway
+floor(BAYS.I - 2, BAYS.I + 1);
 
 // ---- A · Pistol precision ------------------------------------------------------------------
 {
@@ -142,11 +147,38 @@ for (const [id, col] of Object.entries(BAYS)) if (id !== 'A') divider(col);
   sign(o + 34, FLOOR, 'Reach the top-right ledge any way you like. A dummy hit mid-air refreshes your dash and double jump');
 }
 
+// ---- I · Training dummies ------------------------------------------------------------------
+// Stationary straw targets: never move, never die, no AI. Every weapon, the sword, pogo and
+// reflected orbs register on them; the hook latches to them like an anchor.
+{
+  const o = BAYS.I;
+  floor(o + 1, o + 30);
+  floor(o + 42, o + 48);
+  post(o + 7, FLOOR);
+  block(o + 12, FLOOR - 13, o + 28, FLOOR - 13); // rigging beam for the suspended dummies
+  hang(o + 14, FLOOR - 2);
+  hang(o + 18, FLOOR - 4);
+  hang(o + 22, FLOOR - 7);
+  hang(o + 26, FLOOR - 10);
+  pit(o + 31, o + 41, 3);
+  block(o + 31, FLOOR - 12, o + 41, FLOOR - 12); // beam over the pogo pit
+  // Rising steps, spacing found by simulation (tests/dummy.test.mjs): a held-right chain hits all three.
+  hang(o + 33, FLOOR);
+  hang(o + 36, FLOOR - 1);
+  hang(o + 40, FLOOR - 2);
+  block(o + 44, FLOOR - 3, o + 48, FLOOR - 1);
+  enemies.push({ ...at(o + 46, FLOOR - 3), kind: 'turret', angle: 180, interval: 1.6, range: 260 });
+  sign(o + 2, FLOOR, 'I · TRAINING DUMMIES: they never move or break. Try every weapon, the sword, the hook (it anchors) and reflected orbs');
+  sign(o + 10, FLOOR, 'Suspended dummies at four heights: hit one in mid-air to refresh your dash and double jump');
+  sign(o + 29, FLOOR, 'Pogo across the pit: aim down and slash each dummy. T toggles the turret, ` then Y resets the counters');
+}
+
 const stationNames = {
   A: 'Pistol precision', B: 'Sniper distance', C: 'RPG surfaces', D: 'Machine gun air control',
   E: 'Sword directions', F: 'Pogo chain', G: 'Deflection', H: 'Combined route',
+  I: 'Training dummies',
 };
-const stationSpawn = { A: [4, FLOOR], B: [BAYS.B + 4, FLOOR], C: [BAYS.C + 2, FLOOR], D: [BAYS.D + 4, 9], E: [BAYS.E + 3, FLOOR], F: [BAYS.F + 3, FLOOR], G: [BAYS.G + 6, FLOOR], H: [BAYS.H + 3, FLOOR] };
+const stationSpawn = { A: [4, FLOOR], B: [BAYS.B + 4, FLOOR], C: [BAYS.C + 2, FLOOR], D: [BAYS.D + 4, 9], E: [BAYS.E + 3, FLOOR], F: [BAYS.F + 3, FLOOR], G: [BAYS.G + 6, FLOOR], H: [BAYS.H + 3, FLOOR], I: [BAYS.I + 3, FLOOR] };
 
 export const SANDBOX = { ROWS, FLOOR, BAYS, COLS };
 

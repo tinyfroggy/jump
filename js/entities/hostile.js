@@ -11,7 +11,7 @@ import { frameOf, drawSprite } from '../core/art.js';
 import { center, norm, rand } from '../core/math.js';
 import { play } from '../core/audio.js';
 import { inSlashArc, deflectWindowOpen, onDeflect } from '../abilities/sword.js';
-import { damageEnemy } from './enemy.js';
+import { damageEnemy, pushEnemy } from './enemy.js';
 
 const SUBSTEP = 2;
 const EPS = 1e-9;
@@ -56,8 +56,7 @@ function hurtPlayer(world, o) {
 function hitEnemy(world, o, e) {
   o.dead = true;
   const d = norm(o.vx, o.vy);
-  e.vx += d.x * 160;
-  e.vy += d.y * 160 - 60;
+  pushEnemy(e, d.x * 160, d.y * 160 - 60);
   damageEnemy(world, e, 2);
   world.stats.reflectedHits++;
   for (let i = 0; i < 6; i++) world.effects.particle(o.x, o.y, rand(-60, 60), rand(-60, 60), 0.25, '#7fe8ff', 0);

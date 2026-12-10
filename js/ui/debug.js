@@ -41,12 +41,32 @@ export function debugLines(world) {
     `slash ${sl ? msOf(sl.t) : '-'}  deflect ${deflectWindowOpen(world) ? msOf(SWORD.deflectWindow - sl.t) : '-'}  invuln ${msOf(p.invulnT)}`,
     `hitstop ${msOf(world.hitstop)}  turrets ${world.turretsOn ? 'on' : 'off'}`,
     `hits ${world.stats.hits}  deflects ${world.stats.deflects}  evades ${world.stats.evades}  pogos ${world.stats.pogos}`,
+    `targets ${world.stats.targetHits || 0} hits  ${world.stats.targetDamage || 0} dmg`,
   );
   return lines;
 }
 
-export function drawDebugPanel(screen, world) {
+// Per-target hit counter / cumulative damage, drawn above each practice target.
+function drawTargetCounters(screen, world, cam) {
   const ctx = screen.ctx, S = screen.scale;
+  setFont(ctx, Math.max(9, Math.round(2.6 * S)), 'normal');
+  ctx.textAlign = 'center';
+  for (const e of world.enemies) {
+    if (!e.target || !e.hits) continue;
+    const x = screen.offX + (e.x + e.w / 2 - cam.x) * S, y = screen.offY + (e.y - 9 - cam.y) * S;
+    ctx.fillStyle = 'rgba(5,3,8,0.75)';
+    const label = `${e.hits}x ${+e.damageTaken.toFixed(1)}`;
+    const w = ctx.measureText(label).width + 6;
+    ctx.fillRect(x - w / 2, y - 2, w, Math.round(3 * S));
+    ctx.fillStyle = '#fff2a0';
+    ctx.fillText(label, x, y);
+  }
+  ctx.textAlign = 'left';
+}
+
+export function drawDebugPanel(screen, world, cam) {
+  const ctx = screen.ctx, S = screen.scale;
+  if (cam) drawTargetCounters(screen, world, cam);
   const size = Math.max(10, Math.round(3 * S));
   setFont(ctx, size, 'normal');
   const lines = [...debugLines(world), KEYS];

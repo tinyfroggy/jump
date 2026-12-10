@@ -62,6 +62,6 @@ export function render(screen, world, input, menu) {
   g.restore();
   screen.present();
   drawHud(screen, world, input.padActive);
-  if (world.debug.on) drawDebugPanel(screen, world);
+  if (world.debug.on) drawDebugPanel(screen, world, cam);
   drawMenu(screen, menu, world, input.padActive);
 }

@@ -48,7 +48,7 @@ export function storageSet(key, value) {
 }
 
 function freshStats() {
-  return { hits: 0, deflects: 0, evades: 0, reflectedHits: 0, swordHits: 0, pogos: 0 };
+  return { hits: 0, deflects: 0, evades: 0, reflectedHits: 0, swordHits: 0, pogos: 0, targetHits: 0, targetDamage: 0 };
 }
 
 export function createWorld() {

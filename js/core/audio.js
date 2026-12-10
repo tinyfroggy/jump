@@ -35,6 +35,7 @@ const SOUNDS = {
   wallJump: () => tone(520, 0.08, 'square', 0.05, 300),
   swap: () => tone(900, 0.04, 'square', 0.03),
   hurt: () => tone(180, 0.08, 'square', 0.06, -100),
+  strawHit: () => { noise(0.07, 0.12, 900); tone(140, 0.07, 'triangle', 0.07, -60); },
   rocketFire: () => noise(0.15, 0.12, 2500),
   explosion: () => { noise(0.5, 0.35, 700); tone(90, 0.35, 'sine', 0.2, -50); },
   hookFire: () => tone(300, 0.1, 'sawtooth', 0.05, 400),

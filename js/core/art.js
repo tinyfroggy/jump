@@ -9,6 +9,7 @@ const ART_DEFAULTS = {
   proj_rocket: [7, 3, 1, '#ffb347'], proj_hook: [5, 5, 1, '#c8d0dc'], proj_bullet: [3, 1, 1, '#fff2a0'],
   proj_sniper: [7, 1, 1, '#ffffff'], proj_orb: [6, 6, 2, '#ff5fa0'], proj_orb_reflected: [6, 6, 2, '#7fe8ff'],
   enemy_turret: [12, 12, 3, '#9a5a8a'], enemy_dummy: [12, 14, 2, '#c8a060'],
+  enemy_training: [12, 20, 2, '#c8a060'], enemy_training_hang: [12, 16, 2, '#c8a060'],
   fx_deflect: [13, 13, 3, '#c8f0ff'], fx_pogo: [14, 6, 3, '#fff2a0'],
   tile_wall: [16, 16, 1, '#5a5068'], tile_bg: [16, 16, 1, '#1c1726'],
   fx_explosion: [24, 24, 5, '#ff8a3c'], fx_dust: [6, 4, 3, '#c8bca8'], fx_muzzle: [5, 5, 2, '#fff2a0'],

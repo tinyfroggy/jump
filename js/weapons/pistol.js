@@ -1,7 +1,7 @@
 import { PISTOL as TUNING } from '../tuning.js';
 import { norm, rand } from '../core/math.js';
 import { play } from '../core/audio.js';
-import { damageEnemy } from '../entities/enemy.js';
+import { damageEnemy, pushEnemy } from '../entities/enemy.js';
 import { launch, stepProjectiles, renderProjectiles } from './projectile.js';
 import { directionalRecoil, recoilPuff } from './recoil.js';
 
@@ -15,8 +15,7 @@ const BULLET = {
   },
   onEnemy(world, b, e) {
     const d = norm(b.vx, b.vy);
-    e.vx += d.x * TUNING.knock;
-    e.vy += d.y * TUNING.knock - TUNING.lift;
+    pushEnemy(e, d.x * TUNING.knock, d.y * TUNING.knock - TUNING.lift);
     damageEnemy(world, e, TUNING.damage);
   },
 };
