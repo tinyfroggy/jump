@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node tools/serve.mjs"
+    "start": "node tools/serve.mjs",
+    "test": "node --test tests/",
+    "measure": "node tests/measure.mjs"
   }
 }

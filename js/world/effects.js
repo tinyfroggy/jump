@@ -1,7 +1,8 @@
 import { CAMERA } from '../config.js';
 import { frameAt, drawSprite, drawPivoted } from '../core/art.js';
 
-const DURATION = { fx_explosion: 0.45, fx_dust: 0.25, fx_muzzle: 0.08, fx_sparkle: 0.4 };
+const DURATION = { fx_explosion: 0.45, fx_dust: 0.25, fx_muzzle: 0.08, fx_sparkle: 0.4, fx_deflect: 0.15, fx_pogo: 0.2 };
+const MAX_PARTICLES = 600;
 const PIVOTED = new Set(['fx_muzzle']);
 const GHOST_LIFE = 0.15;
 const GHOST_ALPHA = 0.4;
@@ -11,7 +12,12 @@ export class Effects {
     this.anims = [];
     this.particles = [];
     this.ghosts = [];
+    this.lines = [];
     this.shake = 0;
+  }
+
+  line(x0, y0, x1, y1, life, color) {
+    this.lines.push({ x0, y0, x1, y1, life, max: life, color });
   }
 
   spawn(sprite, x, y, { flip = false, ang = 0 } = {}) {
@@ -19,6 +25,7 @@ export class Effects {
   }
 
   particle(x, y, vx, vy, life, color, grav = 0) {
+    if (this.particles.length >= MAX_PARTICLES) this.particles.shift();
     this.particles.push({ x, y, vx, vy, life, max: life, color, grav });
   }
 
@@ -40,6 +47,8 @@ export class Effects {
       p.y += p.vy * dt;
     }
     this.particles = this.particles.filter(p => p.life > 0);
+    for (const l of this.lines) l.life -= dt;
+    this.lines = this.lines.filter(l => l.life > 0);
     for (const gh of this.ghosts) gh.life -= dt;
     this.ghosts = this.ghosts.filter(gh => gh.life > 0);
     this.shake = Math.max(0, this.shake - dt * CAMERA.shakeDecay);
@@ -54,6 +63,13 @@ export class Effects {
   }
 
   render(g) {
+    for (const l of this.lines) {
+      g.globalAlpha = Math.max(0, l.life / l.max) * 0.8;
+      g.fillStyle = l.color;
+      const dx = l.x1 - l.x0, dy = l.y1 - l.y0, n = Math.max(1, Math.ceil(Math.hypot(dx, dy)));
+      for (let i = 0; i <= n; i++) g.fillRect(Math.round(l.x0 + dx * i / n), Math.round(l.y0 + dy * i / n), 1, 1);
+    }
+    g.globalAlpha = 1;
     for (const a of this.anims) {
       const img = frameAt(a.sprite, a.t / a.dur);
       if (PIVOTED.has(a.sprite)) drawPivoted(g, img, a.x, a.y, a.ang, false, 0, -img.height / 2);

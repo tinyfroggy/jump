@@ -1,11 +1,12 @@
 import { STEP, MOVE } from './config.js';
 import { bakeArt } from './core/art.js';
 import { Input } from './core/input.js';
-import { WEAPONS, fireWeapon, switchWeapon, setAutoSwap } from './weapons/arsenal.js';
+import { fireWeapon, switchWeapon, setAutoSwap } from './weapons/arsenal.js';
 import { Screen } from './render/screen.js';
 import { render } from './render/renderer.js';
 import { createMenu, openMenu, updateMenu } from './ui/menu.js';
-import { LEVELS, DONE_KEY, storageGet, createWorld, loadLevel, respawn, aimAt, stepGame } from './game.js';
+import * as TUNING from './tuning.js';
+import { LEVELS, DONE_KEY, storageGet, createWorld, loadLevel, respawn, aimAt, stepGame, stations, goToStation, refillAll, clearTransientInput } from './game.js';
 
 const MAX_FRAME = 0.1;
 
@@ -15,9 +16,11 @@ const input = new Input(screen.canvas);
 const menu = createMenu();
 const world = createWorld();
 const player = world.player;
+const params = new URLSearchParams(location.search);
+if (params.has('debug')) world.debug.on = true;
 
 function startingLevel() {
-  const asked = new URLSearchParams(location.search).get('level');
+  const asked = params.get('level');
   if (LEVELS[asked]) return asked;
   return storageGet(DONE_KEY) ? 'test' : 'tutorial';
 }
@@ -28,7 +31,10 @@ const menuActions = {
   test: () => loadLevel(world, 'test'),
   help: () => { world.showHelp = !world.showHelp; },
   autoSwap: () => setAutoSwap(world, !world.arsenal.autoSwap),
+  stationList: () => stations(world),
+  goToStation: i => goToStation(world, i),
 };
+menu.actions = menuActions;
 
 function updateAim() {
   if (input.padAim) {
@@ -41,8 +47,11 @@ function updateAim() {
 }
 
 function stepMenu() {
+  const wasOpen = menu.open;
   if (menu.open) updateMenu(menu, input, world, menuActions);
   else openMenu(menu);
+  // Presses made while paused must not leak into the game (buffered sword / jump, latched presses).
+  if (wasOpen !== menu.open || !menu.open) clearTransientInput(world);
   input.takeWheel();
 }
 
@@ -80,7 +89,10 @@ window.JUMP = {
   loadLevel: id => loadLevel(world, id),
   respawn: () => respawn(world),
   MOVE,
-  tuning: Object.fromEntries(WEAPONS.map(w => [w.id, w.tuning])),
-  fire: () => fireWeapon(world),
+  tuning: TUNING,
+  stations: () => stations(world),
+  goToStation: i => goToStation(world, i),
+  refill: () => refillAll(world),
+  fire: () => fireWeapon(world, { held: false }),
   switchWeapon: i => switchWeapon(world, i),
 };

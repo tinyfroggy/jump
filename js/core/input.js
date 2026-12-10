@@ -13,7 +13,8 @@ const BINDINGS = {
   right: ['KeyD', 'ArrowRight', 'PadRight', 'PadStickRight'],
   jump: ['Space', 'KeyW', 'ArrowUp', 'PadA'],
   fire: ['Mouse0', 'KeyF', 'KeyJ', 'PadRT', 'PadX'],
-  release: ['Mouse2', 'PadLT', 'PadB'],
+  sword: ['ShiftLeft', 'ShiftRight', 'PadLT'],
+  release: ['Mouse2', 'PadB'],
   prev: ['KeyQ', 'PadLB'],
   next: ['KeyE', 'PadRB', 'PadY'],
   reset: ['KeyR'],
@@ -26,6 +27,16 @@ const BINDINGS = {
   confirm: ['Enter', 'Space', 'PadA'],
   back: ['Escape', 'Backspace', 'PadB'],
   click: ['Mouse0'],
+  // Development tools (only active while the debug overlay is open).
+  debug: ['Backquote'],
+  devHitboxes: ['KeyB'],
+  devRefill: ['KeyG'],
+  devTurrets: ['KeyT'],
+  devTargets: ['KeyY'],
+  devCooldownMode: ['KeyC'],
+  devMomentumMode: ['KeyM'],
+  devStationPrev: ['BracketLeft'],
+  devStationNext: ['BracketRight'],
 };
 for (let i = 1; i <= 9; i++) BINDINGS[`slot${i}`] = [`Digit${i}`];
 

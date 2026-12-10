@@ -1,18 +1,12 @@
+import { RPG as TUNING } from '../tuning.js';
 import { center, norm, rand, pick } from '../core/math.js';
 import { play } from '../core/audio.js';
-import { endAbility, spendCharge } from '../entities/player.js';
+import { endAbility } from '../entities/player.js';
 import { damageEnemy } from '../entities/enemy.js';
 import { launch, stepProjectiles, renderProjectiles } from './projectile.js';
 
 const ID = 'rpg';
 
-const TUNING = {
-  speed: 300, life: 2.5,
-  radius: 52, minPush: 230, maxPush: 560, upBias: 110,
-  counterKeep: 0.3, wallLock: 0.12,
-  enemyRange: 1.2, enemyPush: 420, enemyLift: 120, enemyDamage: 2,
-  airBlasts: 1, reload: 0.9, airBlastDist: 10, airBlastAimY: 0.3,
-};
 
 const BLAST_COLORS = ['#ffd25a', '#ff8a3c', '#e0463c', '#6b5f74'];
 const SMOKE_COLORS = ['#6b5f74', '#8a7f94', '#ffb347'];
@@ -20,7 +14,7 @@ const SMOKE_COLORS = ['#6b5f74', '#8a7f94', '#ffb347'];
 function blastPlayer(p, x, y) {
   const c = center(p);
   const d = norm(c.x - x, c.y - y);
-  if (d.len >= TUNING.radius) return;
+  if (d.len >= TUNING.radius) return false;
   const t = 1 - d.len / TUNING.radius;
   const strength = TUNING.minPush + (TUNING.maxPush - TUNING.minPush) * t;
   const dir = d.len < 3 ? { x: 0, y: -1 } : d;
@@ -32,6 +26,7 @@ function blastPlayer(p, x, y) {
   p.vy += iy;
   endAbility(p);
   Object.assign(p, { jumping: false, coyoteT: 0, grounded: false, wallLockT: TUNING.wallLock });
+  return true;
 }
 
 function blastEnemies(world, x, y) {
@@ -47,7 +42,11 @@ function blastEnemies(world, x, y) {
   }
 }
 
-export function explode(world, x, y) {
+// Self-movement eligibility: only an explosion caused by terrain contact (floor,
+// wall, ceiling, platform edge, or a point-blank shot into terrain) can push the
+// player. Explosions from hitting an enemy or from the rocket expiring in the air
+// still damage and push enemies, but never move the player.
+export function explode(world, x, y, cause = 'surface') {
   const fx = world.effects;
   fx.spawn('fx_explosion', x - 12, y - 12, { flip: Math.random() < 0.5 });
   fx.addShake(6);
@@ -56,14 +55,15 @@ export function explode(world, x, y) {
     const a = Math.random() * Math.PI * 2, s = rand(40, 160);
     fx.particle(x, y, Math.cos(a) * s, Math.sin(a) * s, rand(0.3, 0.7), pick(BLAST_COLORS), 300);
   }
-  blastPlayer(world.player, x, y);
+  world.lastBlast = { x, y, cause, moved: false };
+  if (cause === 'surface') world.lastBlast.moved = blastPlayer(world.player, x, y);
   blastEnemies(world, x, y);
 }
 
 const ROCKET = {
-  onExpire: (world, r) => explode(world, r.x, r.y),
-  onSolid: (world, r) => explode(world, r.x, r.y),
-  onEnemy: (world, r) => explode(world, r.x, r.y),
+  onExpire: (world, r) => explode(world, r.x, r.y, 'expire'),
+  onSolid: (world, r) => explode(world, r.x, r.y, 'surface'),
+  onEnemy: (world, r) => explode(world, r.x, r.y, 'enemy'),
   onFly(world, r) {
     if (Math.random() >= 0.6) return;
     world.effects.particle(r.x - r.vx * 0.02, r.y - r.vy * 0.02, rand(-10, 10), rand(-20, 0), 0.4, pick(SMOKE_COLORS), -20);
@@ -71,18 +71,10 @@ const ROCKET = {
 };
 
 function fire(world, st, shot) {
-  const p = world.player;
   world.effects.spawn('fx_muzzle', shot.origin.x, shot.origin.y, { ang: shot.ang });
   play('rocketFire');
-  if (shot.block) {
-    explode(world, shot.block.x, shot.block.y);
-  } else if (!p.grounded && p.charges[ID] > 0 && shot.aim.y > TUNING.airBlastAimY) {
-    spendCharge(p, ID);
-    const c = center(p);
-    explode(world, c.x + shot.aim.x * TUNING.airBlastDist, c.y + shot.aim.y * TUNING.airBlastDist);
-  } else {
-    st.rockets.push(launch(shot, TUNING.speed, TUNING.life));
-  }
+  if (shot.block) explode(world, shot.block.x, shot.block.y, 'surface');
+  else st.rockets.push(launch(shot, TUNING.speed, TUNING.life));
 }
 
 export default {
@@ -90,12 +82,10 @@ export default {
   name: 'RPG',
   sprite: 'weapon_rpg',
   icon: 'icon_rpg',
-  cooldown: 0.7,
+  get cooldown() { return TUNING.cooldown; },
   kick: true,
-  airCharges: TUNING.airBlasts,
-  recharge: TUNING.reload,
   tuning: TUNING,
-  help: 'RPG: shoot the floor → rocket-jump, shoot down again in the air → double jump',
+  help: 'RPG: blast a nearby floor, wall or ceiling to launch yourself · no magazine, only a cooldown',
   createState: () => ({ rockets: [] }),
   fire,
   update(world, st, dt) {

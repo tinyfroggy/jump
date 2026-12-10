@@ -1,17 +1,11 @@
 import { MOVE } from '../config.js';
+import { HOOK as TUNING } from '../tuning.js';
 import { center, norm, rand } from '../core/math.js';
 import { ART, drawSprite } from '../core/art.js';
 import { play } from '../core/audio.js';
 import { startAbility, weaponPivot } from '../entities/player.js';
 import { enemyAt } from '../entities/enemy.js';
 import { moveBody } from '../world/physics.js';
-
-const TUNING = {
-  speed: 700, range: 300, retract: 900, stowDist: 10, substep: 2,
-  pullPlayer: 430, maxPullTime: 1.2, arriveDist: 8, stuckFrames: 2, stuckRatio: 0.3, slingshot: 0.8,
-  snapSteps: 12, hugSteps: 4, lipReach: 16, lipStep: 8,
-  grabPad: 2, grabFlash: 0.15, pullEnemy: 380, dropDist: 18, dropStun: 0.6, dropToss: 60,
-};
 
 function snapToAnchor(level, p, anchor) {
   const c = center(p), d = norm(anchor.x - c.x, anchor.y - c.y);
@@ -46,6 +40,7 @@ function dropHook(st) {
 function createPull(st) {
   let t = 0, stuck = 0;
   const pull = {
+    kind: 'hookPull',
     pose: 'player_jump',
     cancel() { if (st.pull === pull) dropHook(st); },
     update(world, dt) {
@@ -110,6 +105,12 @@ function fly(world, st, dt) {
     h.x = nx;
     h.y = ny;
     const e = enemyAt(world, h.x, h.y, TUNING.grabPad);
+    if (e && e.anchored) {
+      // Anchored targets (training dummies, turrets) cannot be reeled in: they act as anchors.
+      e.hurtT = TUNING.grabFlash;
+      latch(world, st, h.x, h.y);
+      return;
+    }
     if (e) {
       h.state = 'grab';
       h.target = e;
@@ -163,7 +164,7 @@ export default {
   name: 'HOOK',
   sprite: 'weapon_hook',
   icon: 'icon_hook',
-  cooldown: 0.35,
+  get cooldown() { return TUNING.cooldown; },
   kick: true,
   tuning: TUNING,
   help: 'HOOK: wall = pull you, enemy = pull it, jump = let go',

@@ -3,12 +3,15 @@
 // (js/main.js) and in the Node test/measurement harness (tests/harness.mjs).
 import { norm } from './core/math.js';
 import { play } from './core/audio.js';
+import { ARSENAL, SWORD } from './tuning.js';
 import { Level } from './world/level.js';
 import { Effects } from './world/effects.js';
 import { createProps, updateProps } from './world/props.js';
-import { createPlayer, resetPlayer, updatePlayer, weaponPivot } from './entities/player.js';
-import { createEnemy, updateEnemy } from './entities/enemy.js';
+import { createPlayer, resetPlayer, updatePlayer, weaponPivot, refillAirCharges } from './entities/player.js';
+import { createEnemy, updateEnemy, resetEnemy } from './entities/enemy.js';
+import { updateHostiles } from './entities/hostile.js';
 import { WEAPONS, createArsenal, resetArsenal, giveWeapon, updateArsenal, updateWeapons } from './weapons/arsenal.js';
+import { createSword, resetSword, updateSword, updateSwordHits } from './abilities/sword.js';
 import { snapCamera, updateCamera } from './render/camera.js';
 import tutorial from './levels/tutorial.js';
 import testRoom from './levels/test-room.js';
@@ -16,11 +19,16 @@ import testRoom from './levels/test-room.js';
 export const LEVELS = { tutorial, test: testRoom };
 export const DONE_KEY = 'jump.tutorialDone';
 const TOAST_TIME = 3;
+const TRAIL_LENGTH = 90;
+
+// Gameplay presses that are remembered while hitstop freezes the simulation and
+// delivered on the first step after it, so no input is lost to a freeze.
+const LATCHED = ['jump', 'fire', 'sword', 'release', 'prev', 'next', ...Array.from({ length: 9 }, (_, i) => `slot${i + 1}`)];
 
 const AIM_HOW = { keys: 'Aim with the mouse, click to fire', pad: 'Aim with the right stick, RT to fire' };
 const FINISHED = {
-  keys: 'Tutorial complete! Welcome to the test room. TAB opens the menu, H shows every control',
-  pad: 'Tutorial complete! Welcome to the test room. START opens the menu, SELECT shows every control',
+  keys: 'Tutorial complete! Welcome to the sandbox. TAB opens the menu (stations, loadout), H shows every control',
+  pad: 'Tutorial complete! Welcome to the sandbox. START opens the menu (stations, loadout), SELECT shows every control',
 };
 
 export function storageGet(key) {
@@ -39,6 +47,10 @@ export function storageSet(key, value) {
   }
 }
 
+function freshStats() {
+  return { hits: 0, deflects: 0, evades: 0, reflectedHits: 0, swordHits: 0, pogos: 0 };
+}
+
 export function createWorld() {
   return {
     t: 0,
@@ -46,13 +58,20 @@ export function createWorld() {
     level: null,
     player: createPlayer(),
     enemies: [],
+    hostiles: [],
     props: null,
     effects: new Effects(),
     cam: { x: 0, y: 0 },
     arsenal: null,
+    sword: null,
     spawn: null,
     toast: null,
     showHelp: true,
+    hitstop: 0,
+    latched: new Set(),
+    turretsOn: true,
+    stats: freshStats(),
+    debug: { on: false, hitboxes: true, trail: [] },
   };
 }
 
@@ -67,20 +86,62 @@ export function loadLevel(world, id) {
   world.level.bake();
   world.spawn = { ...def.spawn };
   world.enemies = def.enemies.map(spawn => createEnemy(spawn));
+  world.hostiles = [];
   world.props = createProps(def);
   world.effects = new Effects();
   world.arsenal = createArsenal(player, def.weapons === 'all' ? WEAPONS.map(w => w.id) : def.weapons);
+  createSword(world);
   world.showHelp = def.showHelp;
   world.toast = null;
+  world.hitstop = 0;
+  world.latched.clear();
+  world.stats = freshStats();
+  world.debug.trail = [];
+  world.station = null;
   player.facing = 1;
   player.aim = { x: 1, y: 0 };
   resetPlayer(player, world.spawn);
+  refillAirCharges(player);
   snapCamera(world);
 }
 
 export function respawn(world) {
   resetPlayer(world.player, world.spawn);
   resetArsenal(world);
+  resetSword(world);
+  world.hostiles = [];
+  world.hitstop = 0;
+  world.latched.clear();
+  world.debug.trail = [];
+}
+
+// Sandbox helpers (also used by the pause menu's station list).
+export function stations(world) {
+  return LEVELS[world.levelId].stations || [];
+}
+
+export function goToStation(world, index) {
+  const list = stations(world);
+  if (!list.length) return;
+  const s = list[((index % list.length) + list.length) % list.length];
+  world.spawn = { x: s.x, bottom: s.bottom };
+  world.station = s.id;
+  respawn(world);
+  snapCamera(world);
+  toast(world, `Station ${s.id}: ${s.name}`);
+}
+
+export function refillAll(world) {
+  refillAirCharges(world.player);
+  world.arsenal.cd = Object.fromEntries(Object.keys(world.arsenal.cd).map(k => [k, 0]));
+  world.arsenal.cooldown = 0;
+  world.sword.cooldown = 0;
+}
+
+export function resetTargets(world) {
+  for (const e of world.enemies) resetEnemy(e);
+  world.hostiles = [];
+  world.stats = freshStats();
 }
 
 function propHooks(world) {
@@ -107,18 +168,82 @@ export function aimAt(world, x, y) {
   if (a.len > 1) p.aim = { x: a.x, y: a.y };
 }
 
-export function stepGame(world, input, dt) {
+// Development-only keys: work only while the debug overlay is open.
+function devTools(world, input) {
+  if (input.pressed('debug')) world.debug.on = !world.debug.on;
+  if (!world.debug.on) return;
+  if (input.pressed('devHitboxes')) world.debug.hitboxes = !world.debug.hitboxes;
+  if (input.pressed('devRefill')) { refillAll(world); toast(world, 'Ammo, dash and cooldowns refilled'); }
+  if (input.pressed('devTurrets')) {
+    world.turretsOn = !world.turretsOn;
+    if (!world.turretsOn) world.hostiles = [];
+    toast(world, `Turrets ${world.turretsOn ? 'ON' : 'OFF'}`);
+  }
+  if (input.pressed('devTargets')) { resetTargets(world); toast(world, 'Targets and hit counters reset'); }
+  if (input.pressed('devCooldownMode')) {
+    ARSENAL.cooldownMode = ARSENAL.cooldownMode === 'shared' ? 'independent' : 'shared';
+    refillAll(world);
+    toast(world, `Weapon cooldowns: ${ARSENAL.cooldownMode.toUpperCase()}`);
+  }
+  if (input.pressed('devMomentumMode')) {
+    SWORD.momentumMode = SWORD.momentumMode === 'aware' ? 'fixed' : 'aware';
+    toast(world, `Sword dash momentum: ${SWORD.momentumMode.toUpperCase()}`);
+  }
+  const list = stations(world), at = Math.max(0, list.findIndex(s => s.id === world.station));
+  if (input.pressed('devStationPrev')) goToStation(world, at - 1);
+  if (input.pressed('devStationNext')) goToStation(world, world.station ? at + 1 : 0);
+}
+
+// Wraps the raw input so presses captured during hitstop are delivered afterwards.
+function gameInput(world, input) {
+  const latched = world.latched;
+  return {
+    held: a => input.held(a),
+    pressed: a => input.pressed(a) || latched.has(a),
+    takeWheel: () => input.takeWheel(),
+  };
+}
+
+function recordTrail(world) {
+  if (!world.debug.on) return;
+  const p = world.player, trail = world.debug.trail;
+  trail.push({ x: p.x + p.w / 2, y: p.y + p.h / 2, dash: !!(p.ability && p.ability.kind === 'swordDash') });
+  if (trail.length > TRAIL_LENGTH) trail.shift();
+}
+
+export function stepGame(world, rawInput, dt) {
   const player = world.player;
+  devTools(world, rawInput);
+  if (rawInput.pressed('help')) world.showHelp = !world.showHelp;
+  if (world.hitstop > 0) {
+    // Frozen: no simulation, but presses are kept for the first step after the freeze.
+    world.hitstop = Math.max(0, world.hitstop - dt);
+    for (const a of LATCHED) if (rawInput.pressed(a)) world.latched.add(a);
+    if (rawInput.pressed('reset')) respawn(world);
+    return;
+  }
+  const input = gameInput(world, rawInput);
   world.t += dt;
   if (input.pressed('reset')) respawn(world);
-  if (input.pressed('help')) world.showHelp = !world.showHelp;
-  updateArsenal(world, input, dt);
-  updatePlayer(world, input, dt);
+  updateArsenal(world, input, dt); // 1. weapon switching, then firing
+  updateSword(world, input, dt); //   2. sword (after firing: fire + sword on one step = recoil, then dash)
+  updatePlayer(world, input, dt); //  3. movement (abilities own movement while active)
+  world.latched.clear();
   if (world.level.isBelowWorld(player.y)) respawn(world);
   updateProps(world, dt, world.hooks || (world.hooks = propHooks(world)));
   updateWeapons(world, dt);
+  updateSwordHits(world);
+  updateHostiles(world, dt); //       deflection is resolved before player damage
   for (const e of world.enemies) updateEnemy(world, e, dt);
   world.effects.update(dt);
   if (world.toast) world.toast.t -= dt;
   updateCamera(world, dt);
+  recordTrail(world);
+}
+
+// Clears transient input state when the pause menu opens or closes.
+export function clearTransientInput(world) {
+  world.latched.clear();
+  if (world.sword) world.sword.bufferT = 0;
+  world.player.bufferT = 0;
 }

@@ -17,6 +17,7 @@ export function createPlayer() {
     lowGravT: 0, lowGravScale: 1,
     airJumps: MOVE.airJumps, charges: {}, chargeMax: {}, chargeRule: {}, chargeT: {},
     slowT: 0, slowScale: 1,
+    invulnT: 0, hurtT: 0, refreshT: 0,
     ability: null,
     facing: 1, animT: 0, aim: { x: 1, y: 0 },
   };
@@ -25,7 +26,10 @@ export function createPlayer() {
 
 export function resetPlayer(p, spawn) {
   endAbility(p);
-  Object.assign(p, { x: spawn.x - p.w / 2, y: spawn.bottom - p.h, vx: 0, vy: 0, lowGravT: 0, wallLockT: 0, jumping: false, slowT: 0 });
+  Object.assign(p, {
+    x: spawn.x - p.w / 2, y: spawn.bottom - p.h, vx: 0, vy: 0, lowGravT: 0, wallLockT: 0, jumping: false, slowT: 0,
+    bufferT: 0, coyoteT: 0, invulnT: 0, hurtT: 0, refreshT: 0, grounded: false, wasGrounded: false,
+  });
 }
 
 export function startAbility(p, ability) {
@@ -177,6 +181,8 @@ export function updatePlayer(world, input, dt) {
   p.wallLockT -= dt;
   p.lowGravT -= dt;
   p.slowT -= dt;
+  p.hurtT -= dt;
+  p.refreshT -= dt;
   p.touchL = level.rectHitsSolid(p.x - 1, p.y + 2, p.w, p.h - 4);
   p.touchR = level.rectHitsSolid(p.x + 1, p.y + 2, p.w, p.h - 4);
 

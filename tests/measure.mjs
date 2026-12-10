@@ -3,6 +3,7 @@
 // weapon, shared cooldown) and the new build (sword ability, per-weapon cooldowns).
 //   node tests/measure.mjs            -> pretty table
 //   node tests/measure.mjs --json     -> JSON
+import { pathToFileURL } from 'node:url';
 import { makeSim, arsenal, STEP, TILE, defineLevel, config } from './harness.mjs';
 
 const SWORD_IS_WEAPON = arsenal.WEAPONS.some(w => w.id === 'sword');
@@ -64,6 +65,7 @@ function trackPeak(sim, steps) {
 }
 
 const out = {};
+export const results = out;
 
 // --- Base movement ---
 {
@@ -368,8 +370,9 @@ out._meta = {
   generated: new Date().toISOString(),
 };
 
-if (process.argv.includes('--json')) {
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isMain && process.argv.includes('--json')) {
   console.log(JSON.stringify(out, null, 2));
-} else {
+} else if (isMain) {
   for (const [k, v] of Object.entries(out)) console.log(k.padEnd(32), typeof v === 'object' ? JSON.stringify(v) : v);
 }

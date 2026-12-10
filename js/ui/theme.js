@@ -7,6 +7,9 @@ export const COLORS = {
   panelSolid: 'rgba(13,10,18,0.88)',
   active: 'rgba(255,242,160,0.18)',
   shade: 'rgba(5,3,8,0.6)',
+  empty: '#e0463c',
+  reload: '#f6cf75',
+  dash: '#7fe8ff',
 };
 
 export function fontSize(screen) {

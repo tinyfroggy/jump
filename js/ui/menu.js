@@ -8,6 +8,7 @@ import { pickText, wrapText } from './text.js';
 const MAIN_ITEMS = [
   { label: 'Resume', action: 'resume' },
   { label: 'Loadout', action: 'loadout' },
+  { label: 'Go to station', action: 'stations', when: (world, actions) => actions.stationList().length > 0 },
   { label: 'Auto-swap when a weapon runs out', action: 'autoSwap', value: world => world.arsenal.autoSwap },
   { label: 'Restart from checkpoint', action: 'restart' },
   { label: 'Play tutorial', action: 'tutorial' },
@@ -21,6 +22,10 @@ const LOADOUT_HINT = {
 };
 
 const SLOT = 28, SLOT_GAP = 8, LIFT = 5;
+
+function mainItems(world, actions) {
+  return MAIN_ITEMS.filter(item => !item.when || item.when(world, actions));
+}
 
 export function createMenu() {
   return { open: false, screen: 'main', cursor: 0, slot: 0, holding: false, hits: [] };
@@ -47,6 +52,11 @@ function activate(menu, world, actions, item) {
     Object.assign(menu, { screen: 'loadout', slot: world.arsenal.index, holding: false, hits: [] });
     return;
   }
+  if (item.action === 'stations') {
+    const list = actions.stationList(), at = list.findIndex(s => s.id === world.station);
+    Object.assign(menu, { screen: 'stations', cursor: Math.max(0, at), hits: [] });
+    return;
+  }
   if (item.value) {
     actions[item.action]();
     return;
@@ -56,13 +66,29 @@ function activate(menu, world, actions, item) {
 }
 
 function updateMain(menu, input, world, actions) {
-  const n = MAIN_ITEMS.length, hit = hitAt(menu, input);
+  const items = mainItems(world, actions), n = items.length, hit = hitAt(menu, input);
+  menu.cursor = Math.min(menu.cursor, n - 1);
   if (input.mouseMoved && hit) menu.cursor = hit.index;
   if (input.pressed('up')) { menu.cursor = (menu.cursor + n - 1) % n; play('menuMove'); }
   if (input.pressed('down')) { menu.cursor = (menu.cursor + 1) % n; play('menuMove'); }
-  if (input.pressed('click') && hit) activate(menu, world, actions, MAIN_ITEMS[hit.index]);
-  else if (input.pressed('confirm')) activate(menu, world, actions, MAIN_ITEMS[menu.cursor]);
+  if (input.pressed('click') && hit) activate(menu, world, actions, items[hit.index]);
+  else if (input.pressed('confirm')) activate(menu, world, actions, items[menu.cursor]);
   else if (input.pressed('back') || input.pressed('menu')) closeMenu(menu);
+}
+
+function updateStations(menu, input, world, actions) {
+  const list = actions.stationList(), n = list.length, hit = hitAt(menu, input);
+  if (input.mouseMoved && hit) menu.cursor = hit.index;
+  if (input.pressed('up')) { menu.cursor = (menu.cursor + n - 1) % n; play('menuMove'); }
+  if (input.pressed('down')) { menu.cursor = (menu.cursor + 1) % n; play('menuMove'); }
+  const pick = input.pressed('click') && hit ? hit.index : input.pressed('confirm') ? menu.cursor : -1;
+  if (pick >= 0) {
+    play('menuSelect');
+    closeMenu(menu);
+    actions.goToStation(pick);
+  } else if (input.pressed('back') || input.pressed('menu')) {
+    Object.assign(menu, { screen: 'main', cursor: mainItems(world, actions).findIndex(item => item.action === 'stations'), hits: [] });
+  }
 }
 
 function moveSlot(menu, world, step) {
@@ -97,6 +123,7 @@ function updateLoadout(menu, input, world) {
 
 export function updateMenu(menu, input, world, actions) {
   if (menu.screen === 'loadout') updateLoadout(menu, input, world);
+  else if (menu.screen === 'stations') updateStations(menu, input, world, actions);
   else updateMain(menu, input, world, actions);
 }
 
@@ -111,23 +138,32 @@ function panel(ctx, screen, width, height) {
   return { x, y };
 }
 
-function drawMain(ctx, screen, menu, world, size) {
+function drawList(ctx, screen, menu, title, items, size, label) {
   const S = screen.scale, lh = Math.round(size * 1.9);
-  const width = 190 * S, height = lh * (MAIN_ITEMS.length + 1) + 12 * S;
+  const width = 190 * S, height = lh * (items.length + 1) + 12 * S;
   const { x, y } = panel(ctx, screen, width, height);
   ctx.fillStyle = COLORS.dim;
-  ctx.fillText('PAUSED', x + 8 * S, y + 6 * S);
-  menu.hits = MAIN_ITEMS.map((item, i) => {
+  ctx.fillText(title, x + 8 * S, y + 6 * S);
+  menu.hits = items.map((item, i) => {
     const iy = y + 6 * S + lh * (i + 1), selected = i === menu.cursor;
     if (selected) {
       ctx.fillStyle = COLORS.active;
       ctx.fillRect(x + 4 * S, iy - Math.round(size * 0.4), width - 8 * S, lh);
     }
     ctx.fillStyle = selected ? COLORS.accent : COLORS.text;
-    const value = item.value ? (item.value(world) ? ': ON' : ': OFF') : '';
-    ctx.fillText(`${selected ? '›' : ' '} ${item.label}${value}`, x + 8 * S, iy);
+    ctx.fillText(`${selected ? '›' : ' '} ${label(item)}`, x + 8 * S, iy);
     return { index: i, x: x + 4 * S, y: iy - Math.round(size * 0.4), w: width - 8 * S, h: lh };
   });
+}
+
+function drawMain(ctx, screen, menu, world, size, actions) {
+  drawList(ctx, screen, menu, 'PAUSED', mainItems(world, actions), size,
+    item => item.label + (item.value ? (item.value(world) ? ': ON' : ': OFF') : ''));
+}
+
+function drawStations(ctx, screen, menu, world, size, actions) {
+  drawList(ctx, screen, menu, 'GO TO STATION · ESC back', actions.stationList(), size,
+    s => `${s.id}. ${s.name}${s.id === world.station ? '  (here)' : ''}`);
 }
 
 function drawLoadout(ctx, screen, menu, world, size, padActive) {
@@ -167,10 +203,12 @@ function drawLoadout(ctx, screen, menu, world, size, padActive) {
 
 export function drawMenu(screen, menu, world, padActive) {
   if (!menu.open) return;
+  const actions = menu.actions || { stationList: () => [] };
   const ctx = screen.ctx, size = fontSize(screen);
   ctx.fillStyle = COLORS.shade;
   ctx.fillRect(0, 0, screen.canvas.width, screen.canvas.height);
   setFont(ctx, size);
   if (menu.screen === 'loadout') drawLoadout(ctx, screen, menu, world, size, padActive);
-  else drawMain(ctx, screen, menu, world, size);
+  else if (menu.screen === 'stations') drawStations(ctx, screen, menu, world, size, actions);
+  else drawMain(ctx, screen, menu, world, size, actions);
 }
