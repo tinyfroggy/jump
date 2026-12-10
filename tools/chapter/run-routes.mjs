@@ -6,6 +6,7 @@
 //   node tools/chapter/run-routes.mjs --full [--mode manual|assisted|sequence] [--json out.json]
 //        a legitimate run from a fresh save: title -> New run -> every room -> boss -> results,
 //        using only player inputs (no grants, teleports, flags or invulnerability)
+//        add --analytics out.json to save the run's local analytics export
 //   node tools/chapter/run-routes.mjs --full100 [--mode ...]
 //        the same legitimate run with all three secret detours (every relic)
 //   node tools/chapter/run-routes.mjs --shortcut [--mode ...]
@@ -212,6 +213,10 @@ if (opt('secrets')) {
 if (opt('full') || opt('full100') || opt('shortcut')) {
   const res = opt('full100') ? runFull(FULL_ORDER_100, 'full100') : opt('shortcut') ? runFull(FULL_ORDER_SHORTCUT, 'shortcut') : runFull();
   if (typeof opt('json') === 'string') writeFileSync(opt('json'), JSON.stringify(res, null, 2));
+  if (typeof opt('analytics') === 'string') { // the local analytics export the run produced (what "Export play data" saves)
+    const an = await import('../../js/chapter/analytics.js');
+    writeFileSync(opt('analytics'), an.exportJson());
+  }
   process.exit(res.ok ? 0 : 1);
 }
 

@@ -46,9 +46,20 @@ export function clearAnalytics() {
 export function summarize(list = events()) {
   const rooms = {}, room = id => rooms[id] || (rooms[id] = { entries: 0, completions: 0, time: 0, deaths: 0, damage: {}, hazards: 0, retries: 0 });
   const out = { rooms, pickups: [], relics: [], secrets: [], boss: { attempts: 0, defeats: 0, phases: [], damage: {} }, completions: [] };
+  // Time and tool usage per room visit: every room_exit, and the final room's 'complete'.
+  const visit = e => {
+    const r = room(e.room);
+    if (e.to !== e.room) r.completions++; // a respawn in the same room is an attempt, not a completion
+    r.time += e.dur || 0;
+    for (const [k, v] of Object.entries(e.use || {})) {
+      const u = r.use || (r.use = {});
+      if (k === 'fired') { const f = u.fired || (u.fired = {}); for (const [w, n] of Object.entries(v)) f[w] = (f[w] || 0) + n; }
+      else u[k] = (u[k] || 0) + v;
+    }
+  };
   for (const e of list) {
     if (e.type === 'room_enter') room(e.room).entries++;
-    else if (e.type === 'room_exit') { const r = room(e.room); r.completions++; r.time += e.dur || 0; }
+    else if (e.type === 'room_exit') visit(e);
     else if (e.type === 'damage') { const r = room(e.room); r.damage[e.cause] = (r.damage[e.cause] || 0) + 1; if (e.boss) out.boss.damage[e.cause] = (out.boss.damage[e.cause] || 0) + 1; }
     else if (e.type === 'hazard') room(e.room).hazards++;
     else if (e.type === 'death') room(e.room).deaths++;
@@ -57,9 +68,12 @@ export function summarize(list = events()) {
     else if (e.type === 'relic') out.relics.push(e.id);
     else if (e.type === 'secret') out.secrets.push(e.room);
     else if (e.type === 'boss_start') out.boss.attempts++;
-    else if (e.type === 'boss_phase') out.boss.phases.push({ phase: e.phase, dur: e.dur });
+    else if (e.type === 'boss_phase') out.boss.phases.push({ phase: e.phase, t: e.t }); // seconds into the arena
     else if (e.type === 'boss_defeat') out.boss.defeats++;
-    else if (e.type === 'complete') out.completions.push({ time: e.time, deaths: e.deaths });
+    else if (e.type === 'complete') {
+      if (e.room) visit(e);
+      out.completions.push({ time: e.time, deaths: e.deaths });
+    }
   }
   return out;
 }

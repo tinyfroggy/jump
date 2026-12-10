@@ -21,7 +21,7 @@ for m in assisted manual sequence; do
   run "shortcuts-$m" node tools/chapter/run-routes.mjs --shortcuts --mode $m &
   wait
   run "full-$m" node tools/chapter/run-routes.mjs --full --mode $m --json "$OUT/full-$m.json" &
-  run "full100-$m" node tools/chapter/run-routes.mjs --full100 --mode $m --json "$OUT/full100-$m.json" &
+  run "full100-$m" node tools/chapter/run-routes.mjs --full100 --mode $m --json "$OUT/full100-$m.json" --analytics "$OUT/analytics-export-full100-$m.json" &
   run "shortcut-run-$m" node tools/chapter/run-routes.mjs --shortcut --mode $m --json "$OUT/shortcut-run-$m.json" &
   wait
 done

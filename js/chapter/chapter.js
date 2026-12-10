@@ -235,7 +235,8 @@ function clearShots(world) {
 function enterRoom(world, id, how) {
   const run = world.chapter, info = parseRoom(id), def = info.def, p = world.player;
   const prev = run.roomId;
-  if (prev && run.roomT > 0) track('room_exit', { room: prev, to: id, dur: +run.roomT.toFixed(2) });
+  if (prev && run.roomT > 0) track('room_exit', { room: prev, to: id, dur: +run.roomT.toFixed(2), use: usageSince(world, run.usage) });
+  run.usage = usageSnapshot(world);
   const level = new RoomLevel({ ...def, id }, info.edges);
   level.bakeWith = bakeRoom;
   for (const w of level.cracked) if (run.broken.has(`${id}:${w.c},${w.r}`)) level.breakWall(w);
@@ -303,6 +304,22 @@ function enterRoom(world, id, how) {
   track('room_enter', { room: id, from: prev, how: how.spawn ? 'checkpoint' : how.door.key, hp: run.hp, owned: run.owned.size });
   snapCamera(world);
   persist(run);
+}
+
+// Tool usage for analytics (read-only): shots per weapon, sword hits, pogos, deflections and
+// switches, as a difference between two snapshots of world.stats.
+const USAGE_KEYS = ['swordHits', 'pogos', 'spikePogos', 'deflects', 'reflectedHits', 'manualSwitches', 'autoSwitches', 'blockedSwitches'];
+function usageSnapshot(world) {
+  const s = world.stats || {}, out = { fired: { ...(s.fired || {}) } };
+  for (const k of USAGE_KEYS) out[k] = s[k] || 0;
+  return out;
+}
+function usageSince(world, before) {
+  if (!before) return null;
+  const now = usageSnapshot(world), out = {};
+  for (const k of USAGE_KEYS) if (now[k] - before[k]) out[k] = now[k] - before[k];
+  for (const [w, n] of Object.entries(now.fired)) if (n - (before.fired[w] || 0)) (out.fired || (out.fired = {}))[w] = n - (before.fired[w] || 0);
+  return out;
 }
 
 function banner(run, title, sub = '', time = BANNER_TIME) {
@@ -571,7 +588,7 @@ function finish(world) {
     writeRecords(rec);
   }
   run.finished = { t: 0, time: run.time, deaths: run.deaths, hits: run.hits, relics: run.relics.size, owned: run.owned.size };
-  track('complete', { time: +run.time.toFixed(2), deaths: run.deaths, hits: run.hits, relics: run.relics.size });
+  track('complete', { time: +run.time.toFixed(2), deaths: run.deaths, hits: run.hits, relics: run.relics.size, room: run.roomId, dur: +run.roomT.toFixed(2), use: usageSince(world, run.usage) });
   persist(run);
   flushAnalytics();
   play('portal');
