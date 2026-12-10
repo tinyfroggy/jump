@@ -1,7 +1,7 @@
 import { CAMERA } from '../config.js';
 import { frameAt, drawSprite, drawPivoted } from '../core/art.js';
 
-const DURATION = { fx_explosion: 0.45, fx_dust: 0.25, fx_muzzle: 0.08 };
+const DURATION = { fx_explosion: 0.45, fx_dust: 0.25, fx_muzzle: 0.08, fx_sparkle: 0.4 };
 const PIVOTED = new Set(['fx_muzzle']);
 const GHOST_LIFE = 0.15;
 const GHOST_ALPHA = 0.4;

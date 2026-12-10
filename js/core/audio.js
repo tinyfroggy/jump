@@ -43,6 +43,11 @@ const SOUNDS = {
   hookGrab: () => tone(220, 0.1, 'square', 0.08, -80),
   pistol: () => tone(1400, 0.07, 'square', 0.05, -900),
   slash: () => { noise(0.12, 0.1, 4000); tone(700, 0.08, 'triangle', 0.04, -400); },
+  pickup: () => { tone(660, 0.08, 'square', 0.05); tone(990, 0.16, 'square', 0.04, 300); },
+  checkpoint: () => tone(520, 0.18, 'triangle', 0.07, 260),
+  portal: () => { tone(330, 0.4, 'sine', 0.08, 600); noise(0.3, 0.05, 3000); },
+  menuMove: () => tone(700, 0.03, 'square', 0.025),
+  menuSelect: () => tone(880, 0.06, 'square', 0.04, 200),
 };
 
 export function play(name) {

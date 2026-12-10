@@ -11,6 +11,8 @@ const ART_DEFAULTS = {
   fx_slash: [20, 24, 3, 'rgba(220,240,255,0.6)'],
   icon_rpg: [12, 12, 1, '#8a6a3a'], icon_hook: [12, 12, 1, '#9aa4b0'],
   icon_pistol: [12, 12, 1, '#6a6a7a'], icon_sword: [12, 12, 1, '#d8e0ec'],
+  obj_sign: [12, 12, 1, '#8a6a3a'], obj_flag_off: [8, 16, 1, '#6b5f74'], obj_flag_on: [8, 16, 2, '#f6cf75'],
+  obj_portal: [16, 24, 4, '#7a5cff'], fx_sparkle: [5, 5, 3, '#fff2a0'],
 };
 
 export const ART = {};
