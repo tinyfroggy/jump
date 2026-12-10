@@ -208,6 +208,10 @@ export function setCameraMode(world, mode) {
 function devTools(world, input) {
   if (input.pressed('debug')) world.debug.on = !world.debug.on;
   if (!world.debug.on) return;
+  // In The First Trial, any key that changes play (refills, hostiles, tuning, modes, stations)
+  // marks the run as developer-assisted: flagged in analytics and kept out of the records.
+  const PLAY_KEYS = ['devRefill', 'devTurrets', 'devTargets', 'devCooldownMode', 'devMomentumMode', 'devSwitchMode', 'devMgMode', 'devStationPrev', 'devStationNext'];
+  if (world.chapter && PLAY_KEYS.some(k => input.pressed(k))) world.chapter.flags.add('dev');
   if (input.pressed('devHitboxes')) world.debug.hitboxes = !world.debug.hitboxes;
   if (input.pressed('devRefill')) { refillAll(world); toast(world, 'Ammo, dash and cooldowns refilled'); }
   if (input.pressed('devTurrets')) {

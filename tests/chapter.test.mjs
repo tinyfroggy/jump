@@ -93,13 +93,17 @@ test('a corrupt or malformed save never breaks startup, and other settings are u
 
 test('save round trip: continue restores room, weapons and relics; new run wipes them', () => {
   resetStorage();
+  seedRandom(7);
   let sim = trial();
-  ch.devEnterRoom(sim.world, 'r15', 'L0', ['pistol', 'hook']);
-  createBot(sim, { strict: true }).wait(30).leave('right').expectRoom('arena', 300); // a door sets the checkpoint
+  const b = createBot(sim, { strict: true });
+  b.wait(30);
+  ROUTES.r01.run(b);
+  b.expectRoom('r02', 300); // a door sets the checkpoint
+  run(sim).owned.add('pistol').add('hook');
   run(sim).relics.add('s1:relic');
   ch.leaveChapter(sim.world);
   sim = trial('continue');
-  assert.equal(run(sim).roomId, 'arena');
+  assert.equal(run(sim).roomId, 'r02');
   assert.deepEqual([...run(sim).owned].sort(), ['hook', 'pistol']);
   assert.ok(run(sim).relics.has('s1:relic'));
   sim = trial('new');
@@ -153,16 +157,90 @@ test('hazards return to safe ground within the retry budget; voluntary retry is 
   const t2 = stepFade(sim);
   assert.ok(t2 >= 0.3 && t2 <= 0.6, `retry in ${t2.toFixed(2)} s`);
   assert.equal(r.deaths, 0, 'a voluntary retry is not a death');
-  // Knocked into the spikes by a hit (still in that hit's i-frames): back to safe ground, no
-  // second heart lost.
+  assert.equal(r.hp, 2, 'a voluntary retry is not a free heal');
+  // Knocked into the spikes by a hit: back to safe ground, no second heart for the same mistake.
   sim.step(200);
-  const hp = r.hp;
-  sim.world.player.iframeT = 0.9;
+  const w = sim.world;
+  assert.ok(w.damagePlayer(1, w.player.x - 20, w.player.y, 'test'));
+  assert.equal(r.hp, 1);
+  sim.step(20);
   sim.place(spike.x + spike.w / 2, spike.y + 1);
   sim.step(2);
   assert.equal(r.fade && r.fade.kind, 'hazard');
   stepFade(sim);
-  assert.equal(r.hp, hp, 'no extra heart for a hazard during damage i-frames');
+  assert.equal(r.hp, 1, 'no extra heart for a hazard right after a hit');
+});
+
+test('hazard respawn and door i-frames never make hazards free (fast repeats still cost hearts)', () => {
+  resetStorage();
+  const sim = trial();
+  ch.devEnterRoom(sim.world, 'r01', 'L0', []);
+  sim.step(60);
+  const r = run(sim), spike = sim.world.level.spikes.find(s => s.ch === '^');
+  for (const hp of [2, 1]) {
+    sim.place(spike.x + spike.w / 2, spike.y + 1); // straight back in, inside the respawn i-frames
+    sim.step(2);
+    assert.equal(r.fade && r.fade.kind, 'hazard');
+    stepFade(sim);
+    assert.equal(r.hp, hp);
+  }
+  sim.place(spike.x + spike.w / 2, spike.y + 1);
+  sim.step(2);
+  assert.equal(r.fade && r.fade.kind, 'death', 'the third quick hazard kills');
+});
+
+test('leaving the chapter clears its i-frames (never carried into the Tutorial or Sandbox)', () => {
+  resetStorage();
+  const sim = trial();
+  ch.devEnterRoom(sim.world, 'r15', 'L1', []);
+  sim.step(60);
+  const w = sim.world;
+  assert.ok(w.damagePlayer(1, w.player.x - 20, w.player.y, 'test'));
+  assert.ok(w.player.iframeT > 0);
+  ch.leaveChapter(w);
+  assert.equal(w.player.iframeT, 0);
+  assert.equal(w.player.hurtT, 0);
+});
+
+test('developer room entry never overwrites the player save', () => {
+  resetStorage();
+  const sim = trial();
+  const before = localStorage.getItem(SAVE_KEY);
+  assert.ok(before);
+  ch.devEnterRoom(sim.world, 'r13', 'L0', ['pistol']);
+  sim.step(120);
+  ch.leaveChapter(sim.world);
+  assert.equal(localStorage.getItem(SAVE_KEY), before);
+});
+
+test('a cleared arena room stays cleared; a beaten boss stays beaten', () => {
+  resetStorage();
+  const sim = trial();
+  ch.devEnterRoom(sim.world, 'r09', 'L0', ALL);
+  sim.step(10);
+  for (const e of sim.world.enemies) if (e.kind !== 'pod') { e.dead = true; e.respawnT = Infinity; }
+  sim.step(10);
+  assert.ok(run(sim).flags.has('clear:r09'));
+  ch.devEnterRoom(sim.world, 'r09', 'R1', ALL);
+  sim.step(10);
+  assert.equal(sim.world.enemies.filter(e => !e.dead && e.kind !== 'pod').length, 0, 'no enemies come back');
+  assert.equal(sim.world.level.gatesOpen, true, 'gate open');
+  run(sim).bossDone = true;
+  ch.devEnterRoom(sim.world, 'arena', 'L0', ALL);
+  sim.step(10);
+  assert.equal(run(sim).boss, null, 'no second fight after the Examiner falls');
+});
+
+test('a checkpoint inside stone or outside its room falls back to a safe entry', () => {
+  for (const cp of [{ room: 'r05', x: 8, bottom: 16, key: 'x' }, { room: 'r05', x: 99999, bottom: 99999, key: 'x' }]) {
+    resetStorage();
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, checkpoint: cp, owned: [], relics: [], broken: [], bells: [], pedestals: [], visited: ['r01'], flags: [], time: 1, deaths: 0, hits: 0, bossDone: false, complete: false }));
+    const sim = trial('continue');
+    const r = run(sim), p = sim.world.player;
+    assert.equal(r.roomId, 'r05');
+    assert.notDeepEqual([r.checkpoint.x, r.checkpoint.bottom], [cp.x, cp.bottom]);
+    assert.ok(!sim.world.level.isSolidAt(p.x + p.w / 2, p.y + p.h / 2), 'spawned in open space');
+  }
 });
 
 test('dying to the boss restarts only the boss (arena checkpoint, phase 1, weapons kept)', () => {

@@ -38,6 +38,10 @@ export const HEALTH = {
   deathFreeze: 0.28, deathFadeIn: 0.18, // death: respawn at the checkpoint (total ~0.46 s)
   retryFade: 0.16,
   entryIframes: 0.35,
+  // A hazard touched within this long of a damage hit (knocked into spikes by the hit) returns you
+  // to safe ground without a second heart. Only hurt() (and the boss flood) opens this window:
+  // hazard respawn and door i-frames never spare a hazard.
+  knockGrace: 1.0,
 };
 const BANNER_TIME = 3.2;
 const SAFE_CLEAR = 28; // no contact enemy within this many px of a safe-ground point
@@ -151,7 +155,24 @@ export function saveSummary() {
   return { room: ROOMS[s.checkpoint.room].name, owned: s.owned.length, relics: s.relics.length, time: s.time, deaths: s.deaths, complete: s.complete };
 }
 
+// A saved checkpoint that is outside its room or inside stone (a stale or edited save) falls back
+// to that room's own spawn or first linked entry, else the chapter start.
+function openCell(info, c, r) {
+  if (c < 0 || r < 0 || c >= info.cols || r >= info.rows) return false;
+  return !SOLIDS.has(info.def.map[r][c]);
+}
+function sanitizeCheckpoint(cp) {
+  const info = parseRoom(cp.room);
+  const c = Math.floor(cp.x / TILE), r = Math.floor((cp.bottom - 1) / TILE);
+  if (cp.x > 0 && cp.bottom > 0 && openCell(info, c, r) && openCell(info, c, r - 1)) return cp;
+  const sp = info.spawn ? { ...info.spawn, key: `${cp.room}:spawn` }
+    : Object.keys(info.links).map(k => entrySpawn(info, k)).find(Boolean);
+  if (sp) return { room: cp.room, x: sp.x, bottom: sp.bottom, key: sp.key };
+  return freshRun().checkpoint;
+}
+
 function persist(run) {
+  if (run.dev) return; // developer room entry (devEnterRoom) never touches the player's save
   writeSave({
     checkpoint: run.checkpoint, owned: [...run.owned], relics: [...run.relics], broken: [...run.broken],
     bells: [...run.bells], pedestals: [...run.pedestals], visited: [...run.visited], flags: [...run.flags],
@@ -164,6 +185,7 @@ export function startChapter(world, mode = 'continue') {
   let data = mode === 'continue' ? loadSave(ROOM_IDS, WEAPON_IDS) : null;
   if (data && data.complete) data = null;
   if (!data) { clearSave(); data = freshRun(); }
+  data.checkpoint = sanitizeCheckpoint(data.checkpoint);
   const run = {
     hp: HEALTH.max, maxHp: HEALTH.max,
     checkpoint: { ...data.checkpoint },
@@ -193,6 +215,9 @@ export function leaveChapter(world) {
   if (world.chapter) { persist(world.chapter); flushAnalytics(); }
   world.chapter = null;
   world.damagePlayer = null;
+  // Chapter i-frames only tick in chapterAfterMove: clear them so they never leak into the
+  // Tutorial or the Sandbox (the player would blink and ignore orbs forever).
+  if (world.player) { world.player.iframeT = 0; world.player.hurtT = 0; }
 }
 
 // Clear weapon projectiles and the hook (their coordinates belong to the old room), keeping
@@ -224,7 +249,10 @@ function enterRoom(world, id, how) {
   level.bake();
   world.level = level;
   world.levelId = `trial:${id}`;
-  world.enemies = info.ents.filter(e => e.type === 'enemy').map(e => createEnemy(e.spawn));
+  // A 'clear' gate room the player has already cleared stays cleared (backtracking never meets a
+  // closed gate again); its pods (harmless launchers) stay.
+  const cleared = def.gate === 'clear' && run.flags.has(`clear:${id}`);
+  world.enemies = info.ents.filter(e => e.type === 'enemy' && !(cleared && e.spawn.kind !== 'pod')).map(e => createEnemy(e.spawn));
   world.hostiles = [];
   world.podLaunch = null;
   world.props = createProps({ signs: info.ents.filter(e => e.type === 'sign').map(e => ({ x: e.x, bottom: e.bottom, text: e.text })) });
@@ -241,7 +269,7 @@ function enterRoom(world, id, how) {
   run.roomId = id;
   run.info = info;
   run.roomT = 0;
-  run.boss = def.boss ? createBoss(world, run, info) : null;
+  run.boss = def.boss && !run.bossDone ? createBoss(world, run, info) : null; // a beaten boss stays beaten
   level.setGates(gateRule(world) !== 'closed');
   clearShots(world);
   if (how.spawn) {
@@ -251,6 +279,7 @@ function enterRoom(world, id, how) {
     refillAirCharges(p);
     p.facing = how.spawn.facing || 1;
     run.safe = { x: how.spawn.x, bottom: how.spawn.bottom };
+    run.spareT = 0;
   } else {
     // Door: keep momentum. Place the body just inside the matching opening.
     const { side, from, to } = how.door;
@@ -299,6 +328,7 @@ function hurt(world, amount, x, y, cause) {
   world.stats.hits++;
   p.iframeT = HEALTH.iframes;
   p.hurtT = HEALTH.iframes;
+  run.spareT = HEALTH.knockGrace;
   const c = center(p), dir = Math.sign(c.x - x) || -p.facing;
   if (p.ability) endAbility(p);
   p.vx = dir * HEALTH.knockX;
@@ -318,9 +348,10 @@ function hurt(world, amount, x, y, cause) {
 function hazard(world, cause) {
   const run = world.chapter, p = world.player, c = center(p);
   if (run.fade) return;
-  // Knocked into a hazard by a hit (still in that hit's i-frames): back to safe ground, but no
-  // second heart lost for the same mistake.
-  const spared = (p.iframeT || 0) > 0;
+  // Knocked into a hazard by a hit (within that hit's grace window): back to safe ground, but no
+  // second heart lost for the same mistake. One spare per hit.
+  const spared = (run.spareT || 0) > 0;
+  run.spareT = 0;
   if (!spared) {
     run.hp = Math.max(0, run.hp - 1);
     run.hits++;
@@ -357,20 +388,21 @@ function die(world, cause) {
   run.fade = { kind: 'death', t: 0, mid: HEALTH.deathFreeze, end: HEALTH.deathFreeze + HEALTH.deathFadeIn, hide: true, act: () => respawnAtCheckpoint(world) };
 }
 
-function respawnAtCheckpoint(world) {
+function respawnAtCheckpoint(world, keepHp = false) {
   const run = world.chapter;
-  run.hp = run.maxHp;
+  if (!keepHp) run.hp = run.maxHp;
   const cp = run.checkpoint;
   enterRoom(world, cp.room, { spawn: cp });
   world.player.iframeT = HEALTH.entryIframes;
 }
 
-// R / pause menu "Restart from checkpoint": a voluntary retry (no death counted).
+// R / pause menu "Restart from checkpoint": a voluntary retry (no death counted, and no free heal:
+// the hearts you had come with you; only death and bells refill them).
 export function chapterRetry(world) {
   const run = world.chapter;
   if (!run || run.fade || run.finished) return;
   track('retry', { room: run.roomId, hp: run.hp });
-  run.fade = { kind: 'retry', t: 0, mid: HEALTH.retryFade, end: HEALTH.retryFade * 2, hide: true, act: () => respawnAtCheckpoint(world) };
+  run.fade = { kind: 'retry', t: 0, mid: HEALTH.retryFade, end: HEALTH.retryFade * 2, hide: true, act: () => respawnAtCheckpoint(world, true) };
 }
 
 // --- per-step hooks (called from js/game.js) ------------------------------------------------
@@ -416,6 +448,7 @@ export function chapterAfterMove(world, dt) {
   run.time += dt;
   run.roomT += dt;
   p.iframeT = Math.max(0, (p.iframeT || 0) - dt);
+  run.spareT = Math.max(0, (run.spareT || 0) - dt);
   const c = center(p);
   if (c.x < 0 && tryDoor(world, 'L')) return;
   if (c.x > level.width && tryDoor(world, 'R')) return;
@@ -510,7 +543,15 @@ export function chapterAfterStep(world, dt) {
       persist(run);
     }
   }
-  if (run.info.def.gate) world.level.setGates(gateRule(world) !== 'closed', [p, ...world.enemies.filter(e => !e.dead)]);
+  if (run.info.def.gate) {
+    const open = gateRule(world) !== 'closed';
+    world.level.setGates(open, [p, ...world.enemies.filter(e => !e.dead)]);
+    if (open && run.info.def.gate === 'clear' && !run.flags.has(`clear:${run.roomId}`)) {
+      run.flags.add(`clear:${run.roomId}`);
+      track('room_cleared', { room: run.roomId });
+      persist(run);
+    }
+  }
   for (const ex of props.exits) {
     if (!run.bossDone || !touches(p, ex.x, ex.bottom, 14, 26)) continue;
     finish(world);
@@ -522,11 +563,13 @@ function finish(world) {
   const run = world.chapter;
   run.complete = true;
   const rec = run.records;
-  rec.completions++;
-  if (rec.bestTime === null || run.time < rec.bestTime) rec.bestTime = run.time;
-  if (rec.bestDeaths === null || run.deaths < rec.bestDeaths) rec.bestDeaths = run.deaths;
-  if (run.relics.size >= 3) rec.allRelics = true;
-  writeRecords(rec);
+  if (!run.dev && !run.flags.has('dev')) { // developer-assisted runs never set records
+    rec.completions++;
+    if (rec.bestTime === null || run.time < rec.bestTime) rec.bestTime = run.time;
+    if (rec.bestDeaths === null || run.deaths < rec.bestDeaths) rec.bestDeaths = run.deaths;
+    if (run.relics.size >= 3) rec.allRelics = true;
+    writeRecords(rec);
+  }
   run.finished = { t: 0, time: run.time, deaths: run.deaths, hits: run.hits, relics: run.relics.size, owned: run.owned.size };
   track('complete', { time: +run.time.toFixed(2), deaths: run.deaths, hits: run.hits, relics: run.relics.size });
   persist(run);
@@ -544,6 +587,7 @@ export function devEnterRoom(world, id, key = null, owned = null) {
   const run = world.chapter, info = parseRoom(id);
   if (!run || !info) return;
   run.flags.add('dev'); // marks the run as developer-assisted (shown in analytics)
+  run.dev = true; // and from here on it never writes the save or the records
   track('dev_room', { room: id, key, owned });
   if (owned) {
     run.owned = new Set(owned.filter(w => WEAPON_IDS.has(w)));

@@ -1,7 +1,7 @@
 // THE EXAMINER: the chapter boss. Three phases, each a different test, never an HP sponge:
 //   1 UNDERSTANDING  the hands slam where you stand (floor rune telegraph) and send floor waves
 //                    you jump; after a slam the faceplate opens. Pogo off the stuck hand (or climb
-//                    any other way) and strike the core. Reflected orbs chip it at any time.
+//                    any other way) and strike the core. Reflected orbs chip it in this phase only.
 //   2 ADAPTATION     slag floods the floor (shallow: the machine gun skims it). A hand sweeps the
 //                    ledges; pods and the hook keep you up. Light the three runes (any attack) to
 //                    open the core.
@@ -145,7 +145,7 @@ function bossTakeHit(world, B, amount, reflected) {
   if (!B.active || B.defeated || B.state === 'transition' || B.iframe > 0) return false;
   let dmg = 0;
   if (B.open && B.windowDmg < BOSS.windowCap[B.phase - 1]) dmg = Math.min(2, amount, BOSS.windowCap[B.phase - 1] - B.windowDmg);
-  else if (reflected) dmg = BOSS.chip;
+  else if (reflected && B.phase === 1) dmg = BOSS.chip; // phase 1 only: later phases need their own openings
   if (!dmg) {
     play('deflect');
     return false;
@@ -343,6 +343,8 @@ function phase2(world, B, dt) {
     relaxHands(B, dt);
     if (B.t > BOSS.transition) {
       setFloor(world, B, T.SLAG);
+      // Anyone still on the floor as it floods is returned to the entry step without losing a heart.
+      world.chapter.spareT = 0.5;
       // Safe ground under the flood is no longer safe: hazards now return you to the entry step.
       const run = world.chapter, sc = Math.floor(run.safe.x / TILE);
       if (sc >= BOSS.p2.slagFrom && sc <= BOSS.p2.slagTo && Math.abs(run.safe.bottom - B.floorY) < 2) run.safe = { x: 4 * TILE + 8, bottom: B.floorY };
@@ -364,6 +366,7 @@ function phase2(world, B, dt) {
   if (!B.open && lit === 3 && B.state !== 'p2_open') {
     openCore(B);
     play('portal');
+    if (B.sweepHand) B.sweepHand.hot = false;
     B.sweepHand = null;
     setState(B, 'p2_open');
   }
@@ -510,6 +513,15 @@ export function renderBoss(g, world, B) {
   if (B.state === 'p1_tele' || B.state === 'p1_slam') {
     const img = ART.boss_rune[Math.floor(t * 10) % 2];
     drawSprite(g, img, B.slamX, B.floorY - 8);
+  }
+  // Phase 2 flood warning: the floor that will turn to slag glows brighter through the transition.
+  if (B.phase === 2 && B.state === 'transition') {
+    const k = Math.min(1, B.t / BOSS.transition), on = Math.floor(t * (6 + 10 * k)) % 2 === 0;
+    const x0 = BOSS.p2.slagFrom * TILE, x1 = (BOSS.p2.slagTo + 1) * TILE;
+    g.fillStyle = `rgba(255,138,60,${(on ? 0.35 : 0.15) + 0.45 * k})`;
+    g.fillRect(x0, B.floorY, x1 - x0, 5);
+    g.fillStyle = `rgba(255,242,160,${0.25 + 0.5 * k})`;
+    for (let x = x0 + ((t * 40) % 12); x < x1; x += 12) g.fillRect(Math.round(x), B.floorY - 2 - Math.round(4 * k * ((x / 12) % 2)), 2, 2);
   }
   // Phase 2 runes.
   for (const r of B.runes || []) {

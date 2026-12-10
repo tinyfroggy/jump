@@ -39,14 +39,19 @@ export function validateSave(data, rooms, weapons) {
   };
 }
 
+// The title screen asks for the save every step and frame: parse and validate only when the stored
+// text changes. Callers get their own copy of the top level and the checkpoint.
+let memo = { raw: null, rooms: null, weapons: null, value: null };
 export function loadSave(rooms, weapons) {
   const raw = get(SAVE_KEY);
   if (!raw) return null;
-  try {
-    return validateSave(JSON.parse(raw), rooms, weapons);
-  } catch {
-    return null;
+  if (raw !== memo.raw || rooms !== memo.rooms || weapons !== memo.weapons) {
+    let value = null;
+    try { value = validateSave(JSON.parse(raw), rooms, weapons); } catch { value = null; }
+    memo = { raw, rooms, weapons, value };
   }
+  const v = memo.value;
+  return v && { ...v, checkpoint: { ...v.checkpoint } };
 }
 
 export function writeSave(data) {
