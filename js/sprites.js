@@ -317,6 +317,22 @@ window.SPRITES = {
       ],
     ],
   },
+  weapon_machinegun: {
+    palette: {
+      ".": null, k: "#1a1423", h: "#463753", m: "#60506b", l: "#85708c",
+      q: "#b09ab2", a: "#26555a", t: "#357d7a", B: "#975443", g: "#d39953",
+    },
+    frames: [
+      [
+        "....kkkk......",
+        "..kkqllmkkkkk.",
+        "kkgBhmlmlmlmhk",
+        "kBBkkmkkkkmmkk",
+        ".kk..ktaak....",
+        ".....kkkk.....",
+      ],
+    ],
+  },
   weapon_sword: {
     palette: {
       ".": null, k: "#1a1423", B: "#975443", g: "#d39953", y: "#f6cf75",
@@ -983,6 +999,28 @@ window.SPRITES = {
         "..kBkk......",
         "...kk.......",
         "............",
+        "............",
+        "............",
+      ],
+    ],
+  },
+  icon_machinegun: {
+    palette: {
+      ".": null, k: "#1a1423", h: "#463753", m: "#60506b", l: "#85708c",
+      q: "#b09ab2", a: "#26555a", t: "#357d7a", B: "#975443", g: "#d39953",
+    },
+    frames: [
+      [
+        "............",
+        "............",
+        "....kkkk....",
+        "...kqllmkk..",
+        ".kkghmlmlkk.",
+        ".kBBkmkkmkk.",
+        "..kkktaak...",
+        "....ktaak...",
+        "....khak....",
+        "....kkkk....",
         "............",
         "............",
       ],
