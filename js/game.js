@@ -13,6 +13,7 @@ import { updateHostiles } from './entities/hostile.js';
 import { WEAPONS, createArsenal, resetArsenal, giveWeapon, updateArsenal, updateWeapons } from './weapons/arsenal.js';
 import { createSword, resetSword, updateSword, updateSwordHits } from './abilities/sword.js';
 import { snapCamera, updateCamera } from './render/camera.js';
+import { CAMERA, CAMERA_MODES, BASE_VIEW, WIDE_VIEW, setViewSize } from './config.js';
 import tutorial from './levels/tutorial.js';
 import testRoom from './levels/test-room.js';
 
@@ -179,6 +180,20 @@ export function aimAt(world, x, y) {
   if (a.len > 1) p.aim = { x: a.x, y: a.y };
 }
 
+export const CAMERA_NAMES = {
+  A: 'baseline (aim lead)', B: 'deadzone + smooth follow', C: 'travel look-ahead',
+  D: 'look-ahead + wide 480x270', E: 'fixed rooms (station K)',
+};
+
+// Camera comparison modes. D also switches to the fixed wider framing; the browser screen
+// rebuilds its view canvas on the next frame (integer scale only).
+export function setCameraMode(world, mode) {
+  CAMERA.mode = mode;
+  const v = mode === 'D' ? WIDE_VIEW : BASE_VIEW;
+  setViewSize(v.w, v.h);
+  if (world.level) snapCamera(world);
+}
+
 // Development-only keys: work only while the debug overlay is open.
 function devTools(world, input) {
   if (input.pressed('debug')) world.debug.on = !world.debug.on;
@@ -199,6 +214,10 @@ function devTools(world, input) {
   if (input.pressed('devMomentumMode')) {
     SWORD.momentumMode = SWORD.momentumMode === 'aware' ? 'fixed' : 'aware';
     toast(world, `Sword dash momentum: ${SWORD.momentumMode.toUpperCase()}`);
+  }
+  if (input.pressed('devCameraMode')) {
+    setCameraMode(world, CAMERA_MODES[(CAMERA_MODES.indexOf(CAMERA.mode) + 1) % CAMERA_MODES.length]);
+    toast(world, `Camera ${CAMERA.mode}: ${CAMERA_NAMES[CAMERA.mode]}`);
   }
   if (input.pressed('devMgMode')) {
     const i = MG_AIR_MODES.indexOf(MACHINEGUN.airMode);

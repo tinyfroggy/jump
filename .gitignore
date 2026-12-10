@@ -1,0 +1,5 @@
+# M2: large generated recordings and review archives stay out of git history.
+reports/m2-game-feel/media/*.mp4
+reports/m2-game-feel/media/.cam/
+reports/m2-game-feel/media/.frames/
+reports/*.zip

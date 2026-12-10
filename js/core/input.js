@@ -53,6 +53,7 @@ const BINDINGS = {
   devStationPrev: ['BracketLeft'],
   devStationNext: ['BracketRight'],
   devMgMode: ['KeyN'],
+  devCameraMode: ['KeyV'],
   devPadPage: ['KeyP'],
   devPadDeadDown: ['Minus'],
   devPadDeadUp: ['Equal'],

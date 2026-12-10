@@ -14,6 +14,15 @@ export class Screen {
     this.resize();
   }
 
+  // The view size can change at runtime (camera mode D). Rebuild the low-res canvas and the
+  // integer scale when it does.
+  sync() {
+    if (this.view.width === VIEW_W && this.view.height === VIEW_H) return;
+    this.view = makeCanvas(VIEW_W, VIEW_H);
+    this.g = this.view.getContext('2d');
+    this.resize();
+  }
+
   resize() {
     const c = this.canvas;
     c.width = innerWidth * devicePixelRatio;

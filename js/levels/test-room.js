@@ -6,8 +6,8 @@ import { TILE } from '../config.js';
 //   jump + sniper ~19 · sniper + double ~37 · jump + pistol down rises 8.4 tiles · + double 11.2
 //   jump + sniper down 4.1 · jump + double 5.7 · jump + sword up 7.8 · RPG floor blast ~12.5
 const ROWS = 44, FLOOR = 38, BOTTOM = ROWS - 1;
-const BAYS = { A: 0, B: 44, C: 108, D: 156, E: 196, F: 240, G: 284, H: 328, I: 390, J: 440 };
-const COLS = 486;
+const BAYS = { A: 0, B: 44, C: 108, D: 156, E: 196, F: 240, G: 284, H: 328, I: 390, J: 440, K: 486 };
+const COLS = 560;
 
 const solids = [[0, 0, COLS - 1, 0], [0, 0, 0, BOTTOM], [COLS - 1, 0, COLS - 1, BOTTOM]];
 const enemies = [], signs = [];
@@ -186,20 +186,47 @@ floor(BAYS.I - 2, BAYS.I + 1);
   block(o + 18, FLOOR - 2, o + 20, FLOOR - 1); // +2
   block(o + 21, FLOOR - 1, o + 23, FLOOR - 1); // +1
   floor(o + 15, o + 26);
-  pit(o + 27, o + 45, 5); // deep pit: terrain disappears below
+  pit(o + 27, o + 43, 5); // deep pit: terrain disappears below
   block(o + 31, FLOOR, o + 32, FLOOR + 4); // narrow pillar
   block(o + 38, FLOOR - 2, o + 39, FLOOR + 4); // taller pillar
-  block(o + 44, FLOOR + 2, o + 45, BOTTOM); // step out on the right
+  block(o + 42, FLOOR + 2, o + 43, BOTTOM); // step out on the right
+  floor(o + 44, o + 45); // up to the doorway into K
   sign(o + 3, 26, 'J · MG GROUND EFFECT: debug overlay (`) then N cycles CURRENT / SUPPORT / GROUND. Drop off and hold fire aiming down');
   sign(o + 9, FLOOR, 'In GROUND mode the gun cushions you ~2 tiles above the floor while the magazine lasts. Drift over the steps and off the edge');
+}
+
+// ---- K · Camera rooms ----------------------------------------------------------------------
+// Three rooms for the fixed-room camera demo (camera mode E: ` then V). Rooms 1 and 2 are
+// exactly one view wide and are framed whole; room 3 is a tall shaft the camera scrolls inside.
+// In every other camera mode this is just an ordinary stretch of level.
+const cameraRooms = [];
+{
+  const o = BAYS.K;
+  floor(o + 1, o + 72);
+  block(o + 1, 25, o + 47, 25); // low ceiling over rooms 1-2
+  divider(o + 24);
+  divider(o + 48);
+  cameraRooms.push([o + 1, 26, o + 24, 38], [o + 25, 26, o + 48, 38], [o + 49, 10, o + 72, 38]);
+  // Room 1: steps
+  block(o + 8, FLOOR - 2, o + 11, FLOOR - 1);
+  block(o + 14, FLOOR - 5, o + 18, FLOOR - 5);
+  // Room 2: a pit and a dummy
+  pit(o + 29, o + 38, 2);
+  block(o + 32, FLOOR - 4, o + 35, FLOOR - 4);
+  post(o + 44, FLOOR);
+  // Room 3: a climb to the top of the shaft
+  block(o + 49, 9, o + 72, 9);
+  for (const [c0, c1, r] of [[52, 56, 34], [60, 64, 30], [53, 57, 26], [62, 66, 22], [55, 60, 18], [66, 71, 14]]) block(o + c0, r, o + c1, r);
+  sign(o + 3, FLOOR, 'K · CAMERA ROOMS: debug overlay (`) then V cycles camera modes A-E. In E each room is framed whole');
+  sign(o + 51, FLOOR, 'Tall room: in mode E the camera scrolls inside the room and stops at its edges');
 }
 
 const stationNames = {
   A: 'Pistol precision', B: 'Sniper distance', C: 'RPG surfaces', D: 'Machine gun air control',
   E: 'Sword directions', F: 'Pogo chain', G: 'Deflection', H: 'Combined route',
-  I: 'Training dummies', J: 'MG ground effect',
+  I: 'Training dummies', J: 'MG ground effect', K: 'Camera rooms',
 };
-const stationSpawn = { A: [4, FLOOR], B: [BAYS.B + 4, FLOOR], C: [BAYS.C + 2, FLOOR], D: [BAYS.D + 4, 9], E: [BAYS.E + 3, FLOOR], F: [BAYS.F + 3, FLOOR], G: [BAYS.G + 6, FLOOR], H: [BAYS.H + 3, FLOOR], I: [BAYS.I + 3, FLOOR], J: [BAYS.J + 3, 26] };
+const stationSpawn = { A: [4, FLOOR], B: [BAYS.B + 4, FLOOR], C: [BAYS.C + 2, FLOOR], D: [BAYS.D + 4, 9], E: [BAYS.E + 3, FLOOR], F: [BAYS.F + 3, FLOOR], G: [BAYS.G + 6, FLOOR], H: [BAYS.H + 3, FLOOR], I: [BAYS.I + 3, FLOOR], J: [BAYS.J + 3, 26], K: [BAYS.K + 3, FLOOR] };
 
 export const SANDBOX = { ROWS, FLOOR, BAYS, COLS };
 
@@ -213,6 +240,7 @@ export default {
   stations: Object.entries(stationSpawn).map(([id, [c, r]]) => ({ id, name: stationNames[id], ...at(c, r) })),
   enemies,
   signs,
+  cameraRooms,
   weapons: 'all',
   showHelp: false,
 };

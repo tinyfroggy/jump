@@ -166,7 +166,7 @@ test('dev reset clears per-dummy counters', () => {
 
 test('station I: every dummy is a target; a pogo chain across the pit hits all three', () => {
   const s = makeSim('test');
-  const inI = s.world.enemies.filter(e => e.x > BAYS.I * TILE && e.kind !== 'turret');
+  const inI = s.world.enemies.filter(e => e.x > BAYS.I * TILE && e.x < BAYS.J * TILE && e.kind !== 'turret');
   assert.equal(inI.length, 8);
   assert.ok(inI.every(e => e.target));
   assert.equal(inI.filter(e => e.kind === 'training').length, 1);

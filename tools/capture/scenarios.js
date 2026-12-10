@@ -7,8 +7,8 @@
 //      select(id) (presses the weapon's number key), caption(text), mark(label), wait(n), settle()
 
 const F = 38; // sandbox floor row (js/levels/test-room.js)
-const B = { A: 0, B: 44, C: 108, D: 156, E: 196, F: 240, G: 284, H: 328 };
-const ST = { A: 0, B: 1, C: 2, D: 3, E: 4, F: 5, G: 6, H: 7 };
+const B = { A: 0, B: 44, C: 108, D: 156, E: 196, F: 240, G: 284, H: 328, K: 486 };
+const ST = { A: 0, B: 1, C: 2, D: 3, E: 4, F: 5, G: 6, H: 7, K: 10 };
 
 const centerCol = p => (p.x + p.w / 2) / 16;
 
@@ -385,6 +385,37 @@ export const SCENARIOS = [
       api.release('right');
       api.release('jump');
       yield* api.wait(40);
+    },
+  },
+  {
+    id: '12-camera-rooms',
+    title: 'Station K: walk through the three camera rooms',
+    *run(api) {
+      api.station(ST.K);
+      yield* api.settle();
+      api.caption('Room 1 -> room 2 -> tall room 3 (camera mode E frames each room)');
+      yield* api.wait(30);
+      yield* runTo(api, B.K + 6);
+      api.hold('jump');
+      api.mark('step jump');
+      yield* landing(api);
+      api.release('jump');
+      yield* runTo(api, B.K + 27);
+      api.hold('jump');
+      for (let i = 0; i < 28; i++) yield;
+      airJump(api);
+      api.mark('pit double jump');
+      yield* landing(api);
+      api.release('jump');
+      yield* runTo(api, B.K + 58);
+      api.release('right');
+      api.mark('room 3');
+      yield* api.wait(40);
+      api.hold('left');
+      api.caption('...and back into room 2');
+      while (centerCol(api.p) > B.K + 44) yield;
+      api.release('left');
+      yield* api.wait(60);
     },
   },
 ];

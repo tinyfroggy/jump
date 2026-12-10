@@ -58,8 +58,10 @@ function pointMouse(world, input) {
   const p = world.player, s = J.screen, dpr = devicePixelRatio;
   const wx = p.x + p.w / 2 + p.facing + state.aim.x * 60, wy = p.y + 6 + state.aim.y * 60;
   input.padActive = false;
-  input.mouseX = ((wx - world.cam.x) * s.scale + s.offX) / dpr;
-  input.mouseY = ((wy - world.cam.y) * s.scale + s.offY) / dpr;
+  // Map through the view that was last drawn (the game resolves the mouse the same way).
+  const cam = world.viewCam || world.cam;
+  input.mouseX = ((wx - cam.x) * s.scale + s.offX) / dpr;
+  input.mouseY = ((wy - cam.y) * s.scale + s.offY) / dpr;
 }
 
 J.onStep = (world, input) => {
@@ -101,6 +103,11 @@ window.CAP = {
     J.advance(2);
     if (withOverlay) overlay();
     return { done: state.done, png: J.screen.canvas.toDataURL('image/png') };
+  },
+  // Native-resolution world view only (no HUD, no caption): used by the camera comparison.
+  viewFrame() {
+    J.advance(2);
+    return { done: state.done, caption: state.caption, png: J.screen.view.toDataURL('image/png') };
   },
   idle() { J.input.down.clear(); state.gen = null; state.done = true; state.aim = null; },
   result: () => ({ events: state.events, steps: state.steps, stats: { ...J.world.stats } }),

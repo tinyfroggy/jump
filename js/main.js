@@ -1,4 +1,4 @@
-import { STEP, MOVE } from './config.js';
+import { STEP, MOVE, CAMERA_MODES } from './config.js';
 import { bakeArt } from './core/art.js';
 import { Input } from './core/input.js';
 import { fireWeapon, switchWeapon, setAutoSwap } from './weapons/arsenal.js';
@@ -6,7 +6,7 @@ import { Screen } from './render/screen.js';
 import { render } from './render/renderer.js';
 import { createMenu, openMenu, updateMenu } from './ui/menu.js';
 import * as TUNING from './tuning.js';
-import { LEVELS, DONE_KEY, storageGet, createWorld, loadLevel, respawn, applyAim, stepGame, stations, goToStation, refillAll, clearTransientInput, toast } from './game.js';
+import { LEVELS, DONE_KEY, storageGet, createWorld, loadLevel, respawn, applyAim, setCameraMode, stepGame, stations, goToStation, refillAll, clearTransientInput, toast } from './game.js';
 
 const MAX_FRAME = 0.1;
 
@@ -19,6 +19,7 @@ const params = new URLSearchParams(location.search);
 if (params.has('debug')) world.debug.on = true;
 // Experiment selectors for playtests (same as the debug-overlay keys).
 if (TUNING.MG_AIR_MODES.includes(params.get('mg'))) TUNING.MACHINEGUN.airMode = params.get('mg');
+if (CAMERA_MODES.includes(params.get('cam'))) setCameraMode(world, params.get('cam'));
 
 function startingLevel() {
   const asked = params.get('level');
@@ -40,7 +41,7 @@ menu.actions = menuActions;
 // One aim source per sample: the stick's last direction while the pad owns aim (kept at
 // neutral), otherwise the mouse. Sword, weapons and the reticle all read player.aim.
 function updateAim() {
-  applyAim(world, input, (x, y) => screen.toWorld(x, y, world.cam));
+  applyAim(world, input, (x, y) => screen.toWorld(x, y, world.viewCam || world.cam));
 }
 
 // Controller diagnostics page keys (debug overlay open, pad page shown).
@@ -117,6 +118,7 @@ window.JUMP = {
   tuning: TUNING,
   stations: () => stations(world),
   goToStation: i => goToStation(world, i),
+  setCameraMode: m => setCameraMode(world, m),
   refill: () => refillAll(world),
   fire: () => fireWeapon(world, { held: false }),
   switchWeapon: i => switchWeapon(world, i),

@@ -1,5 +1,13 @@
-export const VIEW_W = 384;
-export const VIEW_H = 216;
+// Live bindings: camera mode D switches to a fixed wider framing (480x270 = exactly x4 on a
+// 1080p screen, versus 384x216 = x5) through setViewSize. Never a fractional zoom.
+export let VIEW_W = 384;
+export let VIEW_H = 216;
+export const BASE_VIEW = Object.freeze({ w: 384, h: 216 });
+export const WIDE_VIEW = Object.freeze({ w: 480, h: 270 });
+export function setViewSize(w, h) {
+  VIEW_W = w;
+  VIEW_H = h;
+}
 export const TILE = 16;
 export const STEP = 1 / 120;
 export const MAX_SPEED = 900;
@@ -18,4 +26,17 @@ export const MOVE = {
 
 export const CHARGE = { time: 0.6, delay: 0.3 };
 
-export const CAMERA = { leadX: 24, leadY: 16, follow: 8, shakeDecay: 20 };
+export const CAMERA = {
+  leadX: 24, leadY: 16, follow: 8, shakeDecay: 20, // mode A (M1 baseline)
+  // M2 phase 5 comparison modes (dev key V, or ?cam=A..E). See js/render/camera.js.
+  mode: 'A',
+  deadX: 16, deadY: 12, // B/C/D: deadzone half-size around the view centre (px)
+  rate: 10, // B/C/D/E: exponential follow rate (1/s), frame-rate independent
+  maxOffX: 120, maxOffY: 72, // B/C/D: the player can never get further than this from centre
+  lookTime: 0.35, lookMax: 72, lookRate: 3, // C/D: horizontal look-ahead = vx * lookTime, eased
+  lookMin: 40, // C/D: below this |vx| the look-ahead eases back to 0
+  fallLook: 48, fallFrom: 220, // C/D: look down while falling faster than fallFrom
+  aimLead: 8, aimRate: 6, // C/D: small aim lead (travel has priority over aim)
+  roomRate: 9, roomPan: 0.45, // E: follow rate inside a tall room (1/s); room-to-room pan length (s)
+};
+export const CAMERA_MODES = ['A', 'B', 'C', 'D', 'E'];
