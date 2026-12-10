@@ -226,6 +226,7 @@ function enterRoom(world, id, how) {
   world.levelId = `trial:${id}`;
   world.enemies = info.ents.filter(e => e.type === 'enemy').map(e => createEnemy(e.spawn));
   world.hostiles = [];
+  world.podLaunch = null;
   world.props = createProps({ signs: info.ents.filter(e => e.type === 'sign').map(e => ({ x: e.x, bottom: e.bottom, text: e.text })) });
   world.effects = new Effects();
   world.hitstop = 0;
@@ -448,6 +449,7 @@ export function chapterAfterMove(world, dt) {
 
 // After enemies and projectiles: contact damage, props, gates, boss, completion.
 export function chapterAfterStep(world, dt) {
+  if (world.podLaunch) { world.podLaunch(); world.podLaunch = null; }
   const run = world.chapter, p = world.player;
   if (run.fade || !run.info) return;
   for (const e of world.enemies) {
@@ -530,12 +532,17 @@ export function chapterRoomList() {
 }
 
 // Developer room select (debug overlay only; never part of normal progression and never saved).
-export function devEnterRoom(world, id) {
+// key: an entry opening (e.g. 'L0'); owned: developer weapon grant for per-room validation.
+export function devEnterRoom(world, id, key = null, owned = null) {
   const run = world.chapter, info = parseRoom(id);
-  if (!run) return;
+  if (!run || !info) return;
   run.flags.add('dev'); // marks the run as developer-assisted (shown in analytics)
-  track('dev_room', { room: id });
-  const sp = info.spawn || entrySpawn(info, Object.keys(info.links)[0]);
+  track('dev_room', { room: id, key, owned });
+  if (owned) {
+    run.owned = new Set(owned.filter(w => WEAPON_IDS.has(w)));
+    world.arsenal = createArsenal(world.player, [...run.owned]);
+  }
+  const sp = (key && entrySpawn(info, key)) || info.spawn || entrySpawn(info, Object.keys(info.links)[0]);
   enterRoom(world, id, { spawn: { ...sp, key: `${id}:dev` } });
 }
 

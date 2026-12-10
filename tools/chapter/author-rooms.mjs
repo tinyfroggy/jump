@@ -29,8 +29,8 @@ const room = (id, w, h) => (R[id] = new Grid(w, h));
   g.fill(0, 15, 63, 16, '#');
   g.fill(0, 1, 63, 2, '#');                 // heavy lintel
   g.set(3, 14, 'P').set(6, 14, 'S');
-  g.fill(11, 13, 13, 14, '#');              // knee wall: jump
-  g.fill(17, 15, 20, 15, '^');              // 4-wide spike pit: run jump (5.2)
+  g.fill(9, 13, 11, 14, '#');               // knee wall: jump
+  g.fill(17, 15, 19, 15, '^');              // 3-wide spike pit: run jump (5.2)
   g.set(22, 14, 'S').set(28, 14, 'c');      // sword sign, first crawler
   g.set(31, 14, 'S');                       // double-jump sign
   g.fill(34, 10, 40, 14, '#');              // 5-high plateau: double jump (5.6)
@@ -89,21 +89,23 @@ const room = (id, w, h) => (R[id] = new Grid(w, h));
 
 // ---------------------------------------------------------------------------------------
 // BELLOWS SHAFTS
-// r04 Bellows Shaft: vertical climb on pistol, pods and crumbling stone.
+// r04 Bellows Shaft: a 35-tile climb. Sword up (A), quick hop off crumbling stone (B), pistol
+// boost (C), sword up (D), then pop a bellows pod from above to be thrown up to the exit ledge.
+// Dash charges refill only after ~0.9 s on the ground, so each step needs a different tool.
 {
   const g = room('r04', 34, 44);
   g.fill(0, 41, 33, 42, '#');
   g.door('L', 38, 40);
   g.set(4, 40, 'S');
-  g.fill(20, 34, 25, 34, '#');              // A: 7 up
-  g.set(14, 37, 'o');
-  g.fill(6, 27, 11, 27, '%');               // B: 7 up, crumbles
-  g.fill(18, 20, 23, 20, '#');              // C: 7 up
-  g.set(28, 23, 's');
-  g.set(14, 16, 'd');
-  g.fill(6, 13, 11, 13, '=');               // D: plank, 7 up
-  g.set(19, 9, 'o');                        // pod between D and the exit ledge
-  g.fill(27, 6, 32, 7, '#');                // exit ledge
+  g.set(11, 37, 'o');                       // practice pod near the floor (pop it from above)
+  g.fill(20, 35, 25, 35, '#');              // A: 6 up (needs the sword)
+  g.fill(10, 31, 15, 31, '%');              // B: 4 up, crumbles (jump + double, no time to wait)
+  g.fill(17, 24, 22, 24, '#');              // C: 7 up from B (pistol: the dash is still spent)
+  g.set(29, 27, 's');
+  g.set(12, 20, 'd');
+  g.fill(6, 17, 11, 17, '=');               // D: plank, 7 up (sword again)
+  g.set(16, 14, 'o');                       // pod above-right of D: pop it from above
+  g.fill(27, 6, 32, 7, '#');                // exit ledge, 11 up from D
   g.door('R', 3, 5);
 }
 
@@ -134,7 +136,7 @@ const room = (id, w, h) => (R[id] = new Grid(w, h));
   g.door('L', 38, 40);
   g.fill(1, 12, 1, 36, '>');                // spiked left wall
   g.set(18, 32, 'A').set(10, 24, 'A').set(24, 17, 'A').set(14, 10, 'A');
-  g.set(26, 34, 'o').set(18, 21, 'o');
+  g.set(26, 34, 'o').set(30, 21, 'o');      // pods: the right-hand plank route
   g.set(31, 26, 's').set(5, 8, 's');
   g.fill(26, 30, 30, 30, '=');
   g.fill(29, 6, 34, 7, '#');
@@ -151,12 +153,12 @@ const room = (id, w, h) => (R[id] = new Grid(w, h));
   g.door('L', 17, 19);
   g.set(4, 19, 'S').set(8, 19, 'W');
   g.fill(13, 20, 22, 20, '~');              // 10-wide shallow slag: MG skim (or a big jump)
-  g.fill(13, 14, 22, 15, '#').fill(13, 16, 22, 16, 'v'); // spike ceiling 3 up: no jumping over
+  g.fill(13, 13, 22, 14, '#').fill(13, 15, 22, 15, 'v'); // spike ceiling: a single hop clears, a double jump does not
   g.set(36, 19, 'h').set(47, 19, 'h');
   g.fill(51, 17, 51, 19, 'X');              // cracked barrier: a charger (or you) breaks it
   g.fill(51, 1, 51, 16, '#');
   g.fill(54, 20, 63, 20, '~');              // second skim
-  g.fill(54, 14, 63, 15, '#').fill(54, 16, 63, 16, 'v');
+  g.fill(54, 13, 63, 14, '#').fill(54, 15, 63, 15, 'v');
   g.door('R', 17, 19);
   // secret shelf route (upper)
   g.fill(26, 9, 34, 9, '#');                // shelf: 11 up from the floor
@@ -183,16 +185,16 @@ const room = (id, w, h) => (R[id] = new Grid(w, h));
   g.fill(0, 20, 69, 22, '#');
   g.door('L', 17, 19);
   g.fill(9, 20, 62, 21, '~');               // deep slag basin
-  g.fill(15, 17, 17, 17, '%');
+  g.fill(13, 17, 15, 17, '%');
   g.fill(24, 16, 26, 21, '#');              // stone pillar
-  g.set(33, 13, 'o');
+  g.set(31, 14, 'o');
   g.fill(39, 15, 41, 15, '%');
-  g.set(48, 12, 'o');
+  g.set(47, 13, 'o');
   g.fill(54, 14, 56, 21, '#');
   g.fill(57, 21, 62, 21, '#').fill(57, 20, 62, 20, '~'); // shallow tail: MG skim
   g.fill(60, 12, 68, 12, '#');
   g.set(28, 10, 'd');
-  g.fill(43, 3, 45, 3, '#').set(44, 4, 's');
+  g.fill(35, 2, 37, 2, '#').set(36, 3, 's');     // sentry high over the first pod jump (clear of the jump arcs)
   g.door('R', 9, 11);
 }
 
@@ -203,9 +205,9 @@ const room = (id, w, h) => (R[id] = new Grid(w, h));
   g.fill(0, 18, 51, 20, '#');
   g.door('L', 15, 17);
   g.fill(10, 12, 15, 12, '=').fill(36, 12, 41, 12, '=');
-  g.fill(24, 9, 28, 9, '#');
+  g.fill(24, 11, 28, 11, '#');
   g.set(20, 17, 'w').set(34, 17, 'w').set(40, 17, 'c');
-  g.set(26, 5, 's').fill(25, 4, 27, 4, '#');
+  g.set(26, 12, 's');                       // sentry slung under the central platform: deflect or jump-slash it
   g.fill(49, 15, 49, 17, 'G');
   g.fill(44, 7, 50, 7, '#');
   g.fill(48, 4, 48, 6, 'Y');
@@ -223,7 +225,7 @@ const room = (id, w, h) => (R[id] = new Grid(w, h));
   g.set(5, 27, 'S').set(10, 27, 'W');
   g.fill(18, 14, 25, 27, '#');              // the step: 14 up
   g.set(21, 13, 'S');
-  g.set(31, 10, 's');
+  g.set(35, 13, 's');
   g.fill(30, 6, 38, 7, '#');                // exit ledge, 8 up from the step
   g.fill(30, 1, 38, 2, '#');
   g.fill(34, 3, 34, 5, 'Y');
@@ -264,7 +266,7 @@ const room = (id, w, h) => (R[id] = new Grid(w, h));
   g.fill(52, 17, 60, 17, '~');
   g.fill(52, 12, 60, 13, '#').fill(52, 14, 60, 14, 'v');
   g.set(64, 10, 'o');
-  g.fill(66, 19, 74, 22, '#');
+  g.fill(61, 19, 74, 22, '#');              // exit ledge runs back to the block (no slag pocket)
   g.set(56, 5, 's').fill(55, 4, 57, 4, '#');
   g.door('R', 16, 18);
 }
@@ -280,29 +282,40 @@ const room = (id, w, h) => (R[id] = new Grid(w, h));
   g.fill(14, 19, 76, 19, '^');
   g.fill(1, 1, 82, 2, '#');
   g.fill(36, 14, 40, 19, '#');
-  g.set(38, 13, 's');
+  g.set(38, 9, 's');                        // sentry over the pillar
   g.fill(70, 14, 82, 19, '#');
   g.set(74, 8, 's').fill(73, 7, 75, 7, '#');
   g.door('R', 11, 13);
 }
 
-// r14 The Gauntlet: one long test of every tool. Cracked wall to the Examiner's Notes (S3).
+// r14 The Gauntlet: one long climb over a spike floor that asks for every tool in turn:
+// double jump to the first step, hook and slingshot, a drifter pogo chain, a bulwark on the
+// last ledge, a reinforced wall only a rocket opens, and a long gap to the exit ledge.
+// Secret: the cracked floor just inside the entrance drops into the Examiner's Notes (S3).
 {
   const g = room('r14', 90, 30);
   g.fill(0, 27, 89, 28, '#');
   g.door('L', 24, 26);
   g.fill(10, 27, 80, 27, '^');
   g.fill(1, 1, 88, 2, '#');
-  g.fill(88, 3, 88, 26, '#');
+  g.fill(5, 27, 5, 28, 'X').door('B', 5, 5);   // secret: strike the floor, fall through
+  g.fill(14, 23, 17, 23, '#');              // A: 4 up, 4 across (double jump)
+  g.set(29, 13, 'A');                       // B: hook, slingshot
+  g.fill(36, 20, 40, 20, '#');
+  g.set(46, 17, 'd').set(52, 15, 'd');      // C: drifter pogo chain
+  g.fill(57, 16, 66, 16, '#');              // D: bulwark ledge
+  g.set(60, 15, 'w');
+  g.fill(66, 3, 66, 15, 'Y');               // E: reinforced wall, rocket only
+  g.set(76, 3, 's');                        // sentry under the ceiling, over the last gap
+  g.fill(82, 11, 88, 11, '#');              // F: exit ledge, 15 across and 5 up from D
   g.door('R', 8, 10);
-  g.fill(82, 11, 88, 11, '#');
 }
 
 // S3 The Examiner's Notes: relic and lore. Leads into the Examiner's Door, beside the bell.
 {
   const g = room('s3', 34, 18);
   g.fill(0, 16, 33, 16, '#');
-  g.door('L', 13, 15);
+  g.door('T', 5, 5);                        // dropped in from the Gauntlet's cracked floor
   g.set(10, 15, 'S').set(16, 15, 'S').set(22, 15, 'S').set(27, 11, 'R');
   g.fill(25, 12, 29, 12, '#');
   g.door('R', 13, 15);

@@ -287,12 +287,18 @@ registerEnemyKind('pod', {
     // Launch: straight away from the pod (a burst directly below sends you straight up).
     const dir = d.len < 2 ? { x: 0, y: -1 } : d;
     if (p.ability) endAbility(p);
-    p.vx = dir.x * FOES.pod.launch;
-    p.vy = dir.y * FOES.pod.launch;
-    p.jumping = false;
-    p.lowGravT = 0;
-    p.wallLockT = 0.12;
-    refreshAirResources(world);
+    const launch = () => {
+      p.vx = dir.x * FOES.pod.launch;
+      p.vy = dir.y * FOES.pod.launch;
+      p.jumping = false;
+      p.lowGravT = 0;
+      p.wallLockT = 0.12;
+      refreshAirResources(world);
+    };
+    launch();
+    // A downward sword strike pogoes after the kill in the same step (js/abilities/sword.js
+    // strike): re-apply the launch at the end of the step so the burst wins over the pogo.
+    world.podLaunch = launch;
     world.stats.podLaunches = (world.stats.podLaunches || 0) + 1;
   },
 });
