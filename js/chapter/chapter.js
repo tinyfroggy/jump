@@ -545,7 +545,8 @@ export function devEnterRoom(world, id, key = null, owned = null) {
     world.arsenal = createArsenal(world.player, [...run.owned]);
   }
   const sp = (key && entrySpawn(info, key)) || info.spawn || entrySpawn(info, Object.keys(info.links)[0]);
-  enterRoom(world, id, { spawn: { ...sp, key: `${id}:dev` } });
+  run.checkpoint = { room: id, x: sp.x, bottom: sp.bottom, key: `${id}:dev` }; // dying retries this room
+  enterRoom(world, id, { spawn: run.checkpoint });
 }
 
 export { clearSave };
