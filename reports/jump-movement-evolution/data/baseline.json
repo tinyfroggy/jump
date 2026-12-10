@@ -173,9 +173,12 @@
     "selected": "machinegun",
     "cooldownLeftMs": 150
   },
+  "swordPressToMovementSteps": 1,
+  "swordPressCount": "select sword + fire (2 inputs; 1 if already held)",
   "_meta": {
+    "overrides": {},
     "build": "original",
     "step": "1/120 s",
-    "generated": "2026-12-10T15:52:36.407Z"
+    "generated": "2026-12-10T16:48:30.457Z"
   }
 }

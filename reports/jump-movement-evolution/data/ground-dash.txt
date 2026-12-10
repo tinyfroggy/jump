@@ -1,0 +1,4 @@
+ground dash up -> air jump -> sword up @0.4 s  shared charge     rise 6.4 tiles, dashes that moved 1
+ground dash up -> air jump -> sword up @0.4 s  free ground dash  rise 11.3 tiles, dashes that moved 2
+reference: jump + sword up + double            shared charge     rise 10.5 tiles, dashes that moved 1
+reference: jump + sword up + double            free ground dash  rise 10.5 tiles, dashes that moved 1

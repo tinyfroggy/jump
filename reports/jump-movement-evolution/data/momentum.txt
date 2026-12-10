@@ -1,0 +1,10 @@
+case                                        dir°   v_in | fixed: v_exit  dist | aware: v_exit  dist
+stationary (air, at rest)                      0      0 |          189    122  |          189    122
+running (ground, 110 px/s)                     0    110 |          189    104  |          189    104
+after pistol recoil                            0    300 |          189    122  |          189    122
+after sniper recoil                            0    550 |          189    122  |          550    269
+after RPG floor blast                        -90    582 |          189     71  |          582    235
+during a fast fall (vy 430)                   90    430 |          189    180  |          430    215
+after hook slingshot                         -28    457 |          189     95  |          457    153
+opposite (moving right at pistol speed)      180   -300 |          189    122  |          189    122
+perpendicular (moving right, dash up)        -90     -5 |          189     71  |          189     71
