@@ -10,6 +10,7 @@ import { drawHud } from '../ui/hud.js';
 import { drawMenu } from '../ui/menu.js';
 import { drawDebugWorld, drawDebugPanel } from '../ui/debug.js';
 import { cameraView } from './camera.js';
+import { drawChapterBack, drawChapterWorld, drawChapterHud, hidePlayer } from '../chapter/render.js';
 
 const PAD_RETICLE = 40;
 
@@ -18,6 +19,8 @@ function drawPlayer(g, world) {
   const x = p.x + p.w / 2, y = p.y + p.h - s.img.height / 2;
   // Hurt: blink. Dash invulnerability: faint cyan ghost under the sprite.
   if (p.hurtT > 0 && Math.floor(p.hurtT * 30) % 2 === 0) g.globalAlpha = 0.35;
+  // Chapter damage invulnerability: a slower blink for as long as it lasts.
+  if (p.iframeT > 0 && Math.floor(p.iframeT * 12) % 2 === 0) g.globalAlpha = 0.45;
   drawSprite(g, s.img, x, y, { flip: s.flip });
   g.globalAlpha = 1;
 }
@@ -44,25 +47,30 @@ export function render(screen, world, input, menu) {
   g.imageSmoothingEnabled = false;
   g.fillStyle = '#0d0a12';
   g.fillRect(0, 0, VIEW_W, VIEW_H);
+  const ch = world.chapter;
+  if (ch) drawChapterBack(g, world, cam);
   g.save();
   g.translate(-cam.x, -cam.y);
   g.drawImage(world.level.canvas, 0, 0);
+  if (ch) drawChapterWorld(g, world);
   renderProps(g, world);
   for (const e of world.enemies) renderEnemy(g, e, world);
   renderWeaponsWorld(g, world);
   world.effects.renderGhosts(g);
-  drawPlayer(g, world);
+  const hide = ch && hidePlayer(world);
+  if (!hide) drawPlayer(g, world);
   // While slashing, the blade replaces the held weapon for the slash's duration (visual only).
-  renderHeldWeapon(g, world, !!world.sword.slash);
-  renderSword(g, world);
+  if (!hide) renderHeldWeapon(g, world, !!world.sword.slash);
+  if (!hide) renderSword(g, world);
   renderWeaponsOverlay(g, world);
   renderHostiles(g, world);
   world.effects.render(g);
   if (world.debug.on) drawDebugWorld(g, world);
-  if (!menu.open) drawCrosshair(g, crosshairAt(screen, world, input));
+  if (!menu.open && !(ch && ch.finished)) drawCrosshair(g, crosshairAt(screen, world, input));
   g.restore();
   screen.present();
   drawHud(screen, world, input.padActive);
+  if (ch) drawChapterHud(screen, world);
   if (world.debug.on) drawDebugPanel(screen, world, cam, input);
   drawMenu(screen, menu, world, input.padActive);
 }

@@ -1,0 +1,308 @@
+// The First Trial: chapter enemy archetypes. Registered on the shared enemy system
+// (js/entities/enemy.js registerEnemyKind) so every existing weapon, the sword, blasts,
+// reflected orbs and the hook interact with them without special cases.
+//
+// Each one has a distinct HP value, a distinct threat and a distinct movement use:
+//   crawler  2 HP  ground patrol, contact damage         pogo step, air refresh
+//   drifter  1 HP  slow hover that closes in, respawns   floating pogo / refresh point
+//   sentry   3 HP  anchored, telegraphed aimed orbs      deflect target, 3-pogo anchor
+//   charger  4 HP  telegraphed charge, stuns on walls    lure it into cracked walls; stunned = x2 damage
+//   bulwark  6 HP  frontal shield blocks light hits      go over / behind it, or use heavy hits; shield hit = air bounce
+//   pod      1 HP  harmless, respawns                    pop it with the sword to be launched away from it
+import { MOVE } from '../config.js';
+import { approach, center, norm, rand, pick } from '../core/math.js';
+import { ART, drawSprite } from '../core/art.js';
+import { play } from '../core/audio.js';
+import { moveBody } from '../world/physics.js';
+import { endAbility } from '../entities/player.js';
+import { registerEnemyKind } from '../entities/enemy.js';
+import { fireHostile } from '../entities/hostile.js';
+import { refreshAirResources } from '../abilities/sword.js';
+
+// Chapter-only tuning (never changes the sandbox or the core movement).
+export const FOES = {
+  crawler: { speed: 34, accel: 500 },
+  drifter: { aggro: 120, speed: 30, leash: 90, respawn: 4 },
+  sentry: { range: 230, interval: 1.7, telegraph: 0.5, orbSpeed: 125, sight: true },
+  charger: { notice: 170, band: 26, windup: 0.55, speed: 200, maxCharge: 1.8, stun: 1.5, recover: 0.35, walk: 22, stunnedDamage: 2 },
+  bulwark: { notice: 170, walk: 20, turnDelay: 0.7, blockBelow: 2, clang: 150, yankHold: 1.2 },
+  pod: { respawn: 2.2, launch: 400, reach: 44 },
+  stun: 0.3,
+};
+
+const GORE = ['#d39953', '#7a4a2a', '#f6cf75', '#3b2d37'];
+
+function burst(world, e, colors = GORE, n = 12) {
+  const c = center(e);
+  for (let i = 0; i < n; i++) world.effects.particle(c.x, c.y, rand(-110, 110), rand(-150, 20), rand(0.3, 0.7), pick(colors), 420);
+}
+
+function gravityStep(world, e, dt) {
+  e.vy = Math.min(e.vy + MOVE.gravity * dt, MOVE.maxFall);
+  moveBody(world.level, e, dt);
+  if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = Infinity; }
+}
+
+function ledgeOrWall(world, e) {
+  const aheadX = e.dir > 0 ? e.x + e.w + 1 : e.x - 1;
+  const level = world.level;
+  return !level.isSolidAt(aheadX, e.y + e.h + 2) || level.isSolidAt(aheadX, e.y + e.h / 2)
+    || (level.hazardAt && level.hazardAt(aheadX - 1, e.y + e.h - 2, 2, 4));
+}
+
+function hurtFlash(e) {
+  return e.hurtT > 0;
+}
+
+function drawFacing(g, e, img, dy = 0) {
+  drawSprite(g, img, e.x + e.w / 2, e.y + e.h - img.height / 2 + dy, { flip: e.dir < 0 });
+}
+
+function lineOfSight(world, a, b) {
+  return !world.level.raycast(a.x, a.y, b.x, b.y);
+}
+
+// --- crawler -----------------------------------------------------------------------------
+registerEnemyKind('crawler', {
+  w: 12, h: 9, hp: 2,
+  init(e, s) { e.dir = s && s.dir ? s.dir : -1; },
+  update(world, e, dt) {
+    if (e.grabbed) { moveBody(world.level, e, dt); return; }
+    if (e.stunT > 0 || !e.grounded) e.vx = approach(e.vx, 0, (e.grounded ? 500 : 60) * dt);
+    else {
+      e.vx = approach(e.vx, e.dir * FOES.crawler.speed, FOES.crawler.accel * dt);
+      if (ledgeOrWall(world, e)) e.dir *= -1;
+    }
+    gravityStep(world, e, dt);
+  },
+  render(g, e) {
+    drawFacing(g, e, hurtFlash(e) ? ART.en_crawler[2] : ART.en_crawler[Math.floor(e.animT * 6) % 2], 1);
+  },
+  onDeath(world, e) { burst(world, e); play('hurt'); },
+});
+
+// --- drifter -----------------------------------------------------------------------------
+registerEnemyKind('drifter', {
+  w: 10, h: 10, hp: 1, anchored: false, respawn: FOES.drifter.respawn,
+  init(e) { e.homeX = e.spawnX; e.homeY = e.spawnY; e.vx = 0; e.vy = 0; },
+  update(world, e, dt) {
+    const T = FOES.drifter, c = center(e), pc = center(world.player);
+    const d = norm(pc.x - c.x, pc.y - c.y);
+    const home = norm(e.homeX - e.x, e.homeY - e.y);
+    let tx = 0, ty = Math.sin(e.animT * 2.2) * 8;
+    if (d.len < T.aggro && Math.hypot(e.x - e.homeX, e.y - e.homeY) < T.leash) { tx = d.x * T.speed; ty += d.y * T.speed; }
+    else if (home.len > 2) { tx = home.x * T.speed; ty += home.y * T.speed; }
+    if (e.stunT > 0) { tx = 0; ty = 0; }
+    e.vx = approach(e.vx, tx, 200 * dt);
+    e.vy = approach(e.vy, ty, 200 * dt);
+    if (e.grabbed) { moveBody(world.level, e, dt); return; }
+    moveBody(world.level, e, dt);
+    if (Math.abs(e.vx) > 2) e.dir = Math.sign(e.vx);
+  },
+  render(g, e) {
+    const img = hurtFlash(e) ? ART.en_drifter[2] : ART.en_drifter[Math.floor(e.animT * 4) % 2];
+    drawSprite(g, img, e.x + e.w / 2, e.y + e.h / 2, { flip: e.dir < 0 });
+  },
+  onDeath(world, e) { burst(world, e, ['#f6cf75', '#d39953', '#ffffff'], 10); play('hurt'); },
+});
+
+// --- sentry ------------------------------------------------------------------------------
+registerEnemyKind('sentry', {
+  w: 10, h: 10, hp: 3, anchored: true,
+  init(e, s) {
+    e.interval = (s && s.interval) || FOES.sentry.interval;
+    e.fireT = e.interval * 0.6 + ((s && s.phase) || 0);
+    e.range = (s && s.range) || FOES.sentry.range;
+    e.orbSpeed = (s && s.speed) || FOES.sentry.orbSpeed;
+  },
+  update(world, e, dt) {
+    e.x = e.spawnX;
+    e.y = e.spawnY;
+    e.vx = 0;
+    e.vy = 0;
+    e.grabbed = false;
+    const c = center(e), pc = center(world.player);
+    const dist = Math.hypot(pc.x - c.x, pc.y - c.y);
+    if (e.stunT > 0) { e.fireT = Math.max(e.fireT, FOES.sentry.telegraph + 0.25); return; }
+    if (dist > e.range || !lineOfSight(world, c, pc)) { e.fireT = Math.max(e.fireT, FOES.sentry.telegraph + 0.1); return; }
+    e.fireT -= dt;
+    if (e.fireT > 0) return;
+    e.fireT += e.interval;
+    const d = norm(pc.x - c.x, pc.y - c.y);
+    fireHostile(world, e, c.x + d.x * 7, c.y + d.y * 7, d.x * e.orbSpeed, d.y * e.orbSpeed, 4);
+  },
+  render(g, e, world) {
+    const warn = e.fireT < FOES.sentry.telegraph && e.stunT <= 0;
+    const img = ART.en_sentry[hurtFlash(e) ? 2 : warn ? 1 : 0];
+    drawSprite(g, img, e.x + e.w / 2, e.y + e.h / 2);
+    if (warn && world) {
+      const c = center(e), d = norm(center(world.player).x - c.x, center(world.player).y - c.y);
+      g.fillStyle = '#ff5fa0';
+      for (let i = 8; i < 18; i += 2) g.fillRect(Math.round(c.x + d.x * i), Math.round(c.y + d.y * i), 1, 1);
+    }
+  },
+  onDeath(world, e) { burst(world, e, ['#d39953', '#ff5fa0', '#3b2d37'], 14); play('explosion'); world.effects.addShake(2); },
+});
+
+// --- charger -----------------------------------------------------------------------------
+// patrol -> (player level and close) windup (telegraph) -> charge -> wall: stunned (x2 damage) -> patrol
+registerEnemyKind('charger', {
+  w: 16, h: 12, hp: 4,
+  init(e, s) { e.dir = s && s.dir ? s.dir : -1; e.state = 'patrol'; e.stateT = 0; },
+  update(world, e, dt) {
+    const T = FOES.charger, p = world.player, c = center(e), pc = center(p);
+    e.stateT -= dt;
+    if (e.grabbed) { moveBody(world.level, e, dt); return; }
+    if (e.state === 'patrol') {
+      if (e.stunT > 0 || !e.grounded) e.vx = approach(e.vx, 0, 500 * dt);
+      else {
+        e.vx = approach(e.vx, e.dir * T.walk, 400 * dt);
+        if (ledgeOrWall(world, e)) e.dir *= -1;
+      }
+      const dx = pc.x - c.x;
+      if (e.grounded && e.stunT <= 0 && Math.abs(dx) < T.notice && Math.abs(pc.y - c.y) < T.band && lineOfSight(world, c, pc)) {
+        e.state = 'windup';
+        e.stateT = T.windup;
+        e.dir = Math.sign(dx) || e.dir;
+        play('hookLatch');
+      }
+    } else if (e.state === 'windup') {
+      e.vx = approach(e.vx, 0, 800 * dt);
+      if (e.stateT <= 0) { e.state = 'charge'; e.stateT = T.maxCharge; play('rocketFire'); }
+    } else if (e.state === 'charge') {
+      e.vx = e.dir * T.speed;
+      const aheadX = e.dir > 0 ? e.x + e.w + 1 : e.x - 1;
+      if (!world.level.isSolidAt(aheadX, e.y + e.h + 2)) { e.vx = 0; e.state = 'patrol'; e.stunT = 0.4; }
+      else if (e.stateT <= 0) e.state = 'patrol';
+      if (Math.random() < 0.5) world.effects.particle(e.dir > 0 ? e.x : e.x + e.w, e.y + e.h - 1, -e.dir * rand(20, 60), rand(-30, -5), 0.3, '#c8bca8', 200);
+    } else if (e.state === 'stunned') {
+      e.vx = approach(e.vx, 0, 600 * dt);
+      if (e.stateT <= 0) { e.state = 'patrol'; e.stunT = T.recover; }
+    }
+    const wasCharging = e.state === 'charge';
+    gravityStep(world, e, dt);
+    if (wasCharging && e.hitX) {
+      // A charge into a wall breaks cracked stone and stuns the charger.
+      if (world.level.strike) world.level.strike(e.dir > 0 ? e.x + e.w + 2 : e.x - 2, e.y + e.h / 2, 6);
+      e.state = 'stunned';
+      e.stateT = T.stun;
+      e.vx = -e.dir * 60;
+      e.vy = -90;
+      world.effects.addShake(3);
+      play('explosion');
+    }
+  },
+  block(world, e) {
+    // Stunned: takes double damage (applied here by pre-subtracting the bonus).
+    if (e.state === 'stunned') e.hp -= FOES.charger.stunnedDamage - 1;
+    return false;
+  },
+  render(g, e) {
+    const A = ART.en_charger;
+    let img = A[Math.floor(e.animT * 6) % 2];
+    if (e.state === 'windup') img = Math.floor(e.animT * 16) % 2 ? A[2] : A[0];
+    if (e.state === 'charge') img = A[3];
+    if (e.state === 'stunned') img = A[4];
+    if (hurtFlash(e)) img = A[5];
+    drawFacing(g, e, img, 1);
+  },
+  onDeath(world, e) { burst(world, e, GORE, 16); play('explosion'); },
+});
+
+// --- bulwark -----------------------------------------------------------------------------
+registerEnemyKind('bulwark', {
+  w: 14, h: 17, hp: 6, heavy: true,
+  init(e, s) {
+    e.dir = s && s.dir ? s.dir : -1; e.turnT = 0; e.clangT = 0; e.heavy = true;
+    // The hook cannot reel a bulwark: it yanks it round, exposing its back for a moment.
+    e.onHook = (world, b) => { b.dir = -b.dir; b.turnT = -FOES.bulwark.yankHold; b.stunT = FOES.stun; };
+  },
+  update(world, e, dt) {
+    const T = FOES.bulwark, c = center(e), pc = center(world.player);
+    e.clangT -= dt;
+    e.grabbed = false;
+    const dx = pc.x - c.x, want = Math.sign(dx) || e.dir;
+    const near = Math.abs(dx) < T.notice && Math.abs(pc.y - c.y) < 60;
+    if (near && want !== e.dir) {
+      e.turnT += dt;
+      if (e.turnT >= T.turnDelay) { e.dir = want; e.turnT = 0; }
+    } else e.turnT = 0;
+    let target = 0;
+    if (e.stunT <= 0 && e.grounded && near && Math.abs(dx) > 10) target = e.dir * T.walk;
+    if (target && ledgeOrWall(world, e)) target = 0;
+    e.vx = approach(e.vx, target, 300 * dt);
+    gravityStep(world, e, dt);
+  },
+  // Light frontal hits clang off the shield; heavy hits (2+ damage: rockets, sniper, reflected orbs) go through.
+  block(world, e, amount) {
+    const d = e.pushDir;
+    if (!d || amount >= 2) return false;
+    const fromFront = d.x * e.dir < 0 && Math.abs(d.x) >= Math.abs(d.y) * 0.6;
+    if (!fromFront) return false;
+    e.clangT = 0.12;
+    play('deflect');
+    const sx = e.dir > 0 ? e.x + e.w : e.x;
+    for (let i = 0; i < 6; i++) world.effects.particle(sx, e.y + e.h / 2, e.dir * rand(30, 110), rand(-80, 40), 0.2, pick(['#ffffff', '#fff2a0']), 0);
+    // A sword strike on the shield bounces the player back (the airborne strike already refreshed the air dash).
+    const p = world.player, pc = center(p);
+    if (Math.hypot(pc.x - (e.x + e.w / 2), pc.y - (e.y + e.h / 2)) < 34) {
+      if (p.ability && p.ability.kind === 'swordDash') endAbility(p);
+      p.vx = e.dir * FOES.bulwark.clang;
+      if (!p.grounded) p.vy = Math.min(p.vy, -140);
+    }
+    return true;
+  },
+  render(g, e) {
+    const A = ART.en_bulwark;
+    let img = A[Math.abs(e.vx) > 2 ? Math.floor(e.animT * 4) % 2 : 0];
+    if (e.clangT > 0) img = A[3];
+    if (hurtFlash(e)) img = A[2];
+    drawFacing(g, e, img, 1);
+  },
+  onDeath(world, e) { burst(world, e, GORE, 20); play('explosion'); world.effects.addShake(3); },
+});
+
+// --- pod (bellows pod) --------------------------------------------------------------------
+registerEnemyKind('pod', {
+  w: 12, h: 12, hp: 1, anchored: true, contact: false, respawn: FOES.pod.respawn,
+  init(e) { e.contact = false; },
+  update(world, e) {
+    e.x = e.spawnX;
+    e.y = e.spawnY + Math.round(Math.sin(e.animT * 2.4) * 1.5);
+    e.vx = 0;
+    e.vy = 0;
+    e.grabbed = false;
+  },
+  render(g, e) {
+    drawSprite(g, ART.en_puffer[Math.floor(e.animT * 2.4) % 2], e.x + e.w / 2, e.y + e.h / 2);
+  },
+  onDeath(world, e) {
+    const p = world.player, c = center(e), pc = center(p);
+    world.effects.spawn('fx_explosion', c.x - 12, c.y - 12);
+    for (let i = 0; i < 10; i++) world.effects.particle(c.x, c.y, rand(-120, 120), rand(-120, 120), 0.35, pick(['#e0c890', '#ffffff', '#c8bca8']), 0);
+    play('pogo');
+    e.y = e.spawnY;
+    const d = norm(pc.x - c.x, pc.y - c.y);
+    if (d.len > FOES.pod.reach) return;
+    // Launch: straight away from the pod (a burst directly below sends you straight up).
+    const dir = d.len < 2 ? { x: 0, y: -1 } : d;
+    if (p.ability) endAbility(p);
+    p.vx = dir.x * FOES.pod.launch;
+    p.vy = dir.y * FOES.pod.launch;
+    p.jumping = false;
+    p.lowGravT = 0;
+    p.wallLockT = 0.12;
+    refreshAirResources(world);
+    world.stats.podLaunches = (world.stats.podLaunches || 0) + 1;
+  },
+});
+
+export const CONTACT_KINDS = new Set(['crawler', 'drifter', 'sentry', 'charger', 'bulwark']);
+
+// Is the enemy able to hurt by touch right now?
+export function touchHurts(e) {
+  if (e.dead || e.contact === false || !CONTACT_KINDS.has(e.kind)) return false;
+  if (e.kind === 'charger' && e.state === 'stunned') return false;
+  return true;
+}
+

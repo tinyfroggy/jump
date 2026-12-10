@@ -16,9 +16,12 @@ import { damageEnemy, pushEnemy } from './enemy.js';
 const SUBSTEP = 2;
 const EPS = 1e-9;
 
-export function fireHostile(world, source, x, y, vx, vy, life = 4) {
-  world.hostiles.push({ x, y, vx, vy, life, owner: 'enemy', source, dead: false, ignoredPlayer: false, deflectedBy: null, animT: 0 });
+export function fireHostile(world, source, x, y, vx, vy, life = 4, extra = null) {
+  const o = { x, y, vx, vy, life, owner: 'enemy', source, dead: false, ignoredPlayer: false, deflectedBy: null, animT: 0 };
+  if (extra) Object.assign(o, extra); // chapter: { r, damage, deflectable: false, sprite, grav }
+  world.hostiles.push(o);
   play('turretFire');
+  return o;
 }
 
 function hitsPlayer(p, x, y, r) {
@@ -46,6 +49,7 @@ function deflect(world, o) {
 function hurtPlayer(world, o) {
   const p = world.player;
   o.dead = true;
+  if (world.damagePlayer) { world.damagePlayer(o.damage || 1, o.x, o.y, 'orb'); return; } // chapter HP
   p.hurtT = PLAYER_HIT.flash;
   world.stats.hits++;
   play('playerHit');
@@ -57,7 +61,9 @@ function hitEnemy(world, o, e) {
   o.dead = true;
   const d = norm(o.vx, o.vy);
   pushEnemy(e, d.x * 160, d.y * 160 - 60);
+  e.hitBy = 'reflect'; // chapter boss: reflected orbs can chip its closed core
   damageEnemy(world, e, 2);
+  e.hitBy = null;
   world.stats.reflectedHits++;
   for (let i = 0; i < 6; i++) world.effects.particle(o.x, o.y, rand(-60, 60), rand(-60, 60), 0.25, '#7fe8ff', 0);
 }
@@ -68,15 +74,17 @@ function enemyTouching(world, x, y, r, except) {
 }
 
 export function updateHostiles(world, dt) {
-  const p = world.player, r = DEFLECT.radius;
+  const p = world.player;
   for (const o of world.hostiles) {
+    const r = o.r || DEFLECT.radius;
     o.life -= dt;
     o.animT += dt;
+    if (o.grav) o.vy += o.grav * dt;
     if (o.life <= 0) { o.dead = true; continue; }
     const n = Math.max(1, Math.ceil(Math.hypot(o.vx, o.vy) * dt / SUBSTEP));
     for (let i = 0; i < n && !o.dead; i++) {
       const nx = o.x + o.vx * dt / n, ny = o.y + o.vy * dt / n;
-      if (world.level.isSolidAt(nx, ny)) {
+      if (world.level.isSolidAt(nx, ny) && !o.ghost) {
         o.dead = true;
         for (let k = 0; k < 4; k++) world.effects.particle(o.x, o.y, rand(-40, 40), rand(-40, 40), 0.2, o.owner === 'enemy' ? '#ff5fa0' : '#7fe8ff', 0);
         break;
@@ -84,12 +92,14 @@ export function updateHostiles(world, dt) {
       o.x = nx;
       o.y = ny;
       if (o.owner === 'enemy') {
-        if (deflectWindowOpen(world) && inSlashArc(world, o.x, o.y, r)) {
+        if (o.deflectable !== false && deflectWindowOpen(world) && inSlashArc(world, o.x, o.y, r)) {
           deflect(world, o);
           break; // new velocity applies from the next step
         }
         if (hitsPlayer(p, o.x, o.y, r)) {
-          if (p.invulnT > EPS || o.ignoredPlayer) {
+          if (p.iframeT > EPS && !o.ignoredPlayer) {
+            o.ignoredPlayer = true; // chapter damage i-frames: passes through, not an evasion
+          } else if (p.invulnT > EPS || o.ignoredPlayer) {
             if (!o.ignoredPlayer) world.stats.evades++;
             o.ignoredPlayer = true;
           } else {
@@ -107,6 +117,7 @@ export function updateHostiles(world, dt) {
 
 export function renderHostiles(g, world) {
   for (const o of world.hostiles) {
+    if (o.sprite && o.owner === 'enemy') { drawSprite(g, frameOf(o.sprite, o.animT, 10), o.x, o.y, { flip: o.vx < 0 }); continue; }
     const img = frameOf(o.owner === 'enemy' ? 'proj_orb' : 'proj_orb_reflected', o.animT, 10);
     drawSprite(g, img, o.x, o.y);
   }

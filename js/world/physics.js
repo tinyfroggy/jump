@@ -14,13 +14,18 @@ export function moveBody(level, b, dt) {
     b.vx = 0;
   }
 
-  const dy = b.vy * dt;
+  const dy = b.vy * dt, prevBottom = b.y + b.h;
   b.y += dy;
   if (dy !== 0 && level.rectHitsSolid(b.x, b.y, b.w, b.h)) {
     b.y = dy > 0 ? Math.floor((b.y + b.h) / TILE) * TILE - b.h : (Math.floor(b.y / TILE) + 1) * TILE;
     b.hitY = Math.sign(dy);
     b.vy = 0;
   }
+  // Chapter rooms only (js/chapter/room-level.js): one-way planks catch a falling body.
+  if (level.oneways && dy > 0 && !b.hitY && level.landOneway(b, prevBottom)) {
+    b.hitY = 1;
+    b.vy = 0;
+  }
 
-  b.grounded = b.vy >= 0 && level.rectHitsSolid(b.x, b.y + 0.5, b.w, b.h);
+  b.grounded = b.vy >= 0 && (level.rectHitsSolid(b.x, b.y + 0.5, b.w, b.h) || (level.oneways > 0 && level.standingOnOneway(b)));
 }

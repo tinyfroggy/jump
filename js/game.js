@@ -16,6 +16,7 @@ import { snapCamera, updateCamera } from './render/camera.js';
 import { CAMERA, CAMERA_MODES, BASE_VIEW, WIDE_VIEW, setViewSize, HUD, HUD_MODES } from './config.js';
 import tutorial from './levels/tutorial.js';
 import testRoom from './levels/test-room.js';
+import { chapterHold, chapterAfterMove, chapterAfterStep, chapterRetry, leaveChapter } from './chapter/chapter.js';
 
 export const LEVELS = { tutorial, test: testRoom };
 export const DONE_KEY = 'jump.tutorialDone';
@@ -86,6 +87,7 @@ export function toast(world, text) {
 
 export function loadLevel(world, id) {
   const def = LEVELS[id], player = world.player;
+  if (world.chapter) leaveChapter(world); // Tutorial / Sandbox never run chapter systems
   world.levelId = id;
   world.level = new Level(def);
   world.level.bake();
@@ -264,29 +266,35 @@ function recordTrail(world) {
 }
 
 export function stepGame(world, rawInput, dt) {
-  const player = world.player;
+  const player = world.player, ch = world.chapter;
   devTools(world, rawInput);
   if (rawInput.pressed('help')) world.showHelp = !world.showHelp;
+  // The First Trial: death / hazard / retry fades hold the simulation (js/chapter/chapter.js).
+  if (ch && chapterHold(world, dt)) { world.latched.clear(); return; }
   if (world.hitstop > 0) {
     // Frozen: no simulation, but presses are kept for the first step after the freeze.
     world.hitstop = Math.max(0, world.hitstop - dt);
     for (const a of LATCHED) if (rawInput.pressed(a)) world.latched.add(a);
-    if (rawInput.pressed('reset')) respawn(world);
+    if (rawInput.pressed('reset')) { if (ch) chapterRetry(world); else respawn(world); }
     return;
   }
   const input = gameInput(world, rawInput);
   world.t += dt;
-  if (input.pressed('reset')) respawn(world);
+  if (input.pressed('reset')) { if (ch) { chapterRetry(world); return; } respawn(world); }
   updateArsenal(world, input, dt); // 1. weapon switching, then firing
   updateSword(world, input, dt); //   2. sword (after firing: fire + sword on one step = recoil, then dash)
   updatePlayer(world, input, dt); //  3. movement (abilities own movement while active)
   world.latched.clear();
-  if (world.level.isBelowWorld(player.y)) respawn(world);
+  if (ch) {
+    chapterAfterMove(world, dt); // doors, hazards, pits, crumbles, terrain pogo, cracked walls
+    if (ch.fade) { world.effects.update(dt); return; }
+  } else if (world.level.isBelowWorld(player.y)) respawn(world);
   updateProps(world, dt, world.hooks || (world.hooks = propHooks(world)));
   updateWeapons(world, dt);
   updateSwordHits(world);
   updateHostiles(world, dt); //       deflection is resolved before player damage
   for (const e of world.enemies) updateEnemy(world, e, dt);
+  if (ch) chapterAfterStep(world, dt); // contact damage, bells, pedestals, relics, gates, boss
   world.effects.update(dt);
   if (world.toast) world.toast.t -= dt;
   updateCamera(world, dt);

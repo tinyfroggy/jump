@@ -200,6 +200,18 @@ function strike(world, sl, e) {
   else addHitstop(world, HITSTOP.hit);
 }
 
+// Chapter hazards (js/chapter/): a downward slash that meets spikes bounces like a pogo
+// off an enemy (air refresh + bounce). Returns true if it bounced.
+export function terrainPogo(world) {
+  const sl = world.sword.slash, p = world.player;
+  if (!sl || sl.terrainPogo || p.grounded || sl.dir.y <= SWORD.pogoAimY) return false;
+  sl.terrainPogo = true;
+  refreshAirResources(world);
+  rewardCooldown(world, sl);
+  pogo(world, sl);
+  return true;
+}
+
 // Is a point inside the active slash's reach and arc?
 export function inSlashArc(world, x, y, pad = 0) {
   const sl = world.sword.slash;

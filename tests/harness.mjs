@@ -27,6 +27,7 @@ globalThis.window = globalThis;
 
 const sandbox = { window: {} };
 runInNewContext(readFileSync(`${ROOT}js/sprites.js`, 'utf8'), sandbox);
+runInNewContext(readFileSync(`${ROOT}js/sprites-chapter.js`, 'utf8'), sandbox);
 export const SPRITES = sandbox.window.SPRITES;
 
 const { bakeArt } = await import('../js/core/art.js');

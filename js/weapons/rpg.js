@@ -55,6 +55,7 @@ export function explode(world, x, y, cause = 'surface') {
     fx.particle(x, y, Math.cos(a) * s, Math.sin(a) * s, rand(0.3, 0.7), pick(BLAST_COLORS), 300);
   }
   world.lastBlast = { x, y, cause, moved: false };
+  if (world.level.strike) world.level.strike(x, y, 12, 'blast'); // chapter: cracked walls
   if (cause === 'surface') world.lastBlast.moved = blastPlayer(world.player, x, y);
   blastEnemies(world, x, y);
 }
