@@ -1,4 +1,3 @@
-// One palette key per pixel. A period marks transparency.
 window.SPRITES = {
   player_idle: {
     palette: {

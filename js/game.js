@@ -1,10 +1,5 @@
 'use strict';
-// Jump — weapon-movement platformer prototype.
-// Vanilla canvas, fixed-timestep physics, pixel art from window.SPRITES (js/sprites.js).
 
-// ---------------------------------------------------------------------------
-// Constants & tuning
-// ---------------------------------------------------------------------------
 const VIEW_W = 384, VIEW_H = 216, TILE = 16;
 const COLS = 48, ROWS = 27;
 const STEP = 1 / 120;
@@ -13,7 +8,7 @@ const MOVE = {
   maxRun: 110,
   accelGround: 1400, accelAir: 900,
   frictionGround: 1600, frictionAir: 450,
-  overspeedGround: 700, overspeedAir: 90, // decel when faster than maxRun (keeps weapon momentum)
+  overspeedGround: 700, overspeedAir: 90,
   gravity: 900, maxFall: 430,
   jumpV: 290, jumpCut: 0.45, apexBand: 40, apexGravity: 0.6,
   coyote: 0.1, buffer: 0.12,
@@ -30,10 +25,6 @@ const RPG = { speed: 300, radius: 52, minPush: 230, maxPush: 560, upBias: 110, e
 const HOOK = { speed: 700, range: 300, pullPlayer: 430, pullEnemy: 380, retract: 900, maxPullTime: 1.2 };
 const PISTOL = { speed: 720, recoil: 300, perpKeep: 0.25, dashTime: 0.16, dashGravity: 0.12, airShots: 3 };
 
-// ---------------------------------------------------------------------------
-// Art: bake window.SPRITES into canvases, with placeholder fallbacks
-// ---------------------------------------------------------------------------
-// key: [w, h, frames, fallbackColor]
 const ART_DEFAULTS = {
   player_idle: [12, 16, 2, '#5fb0ff'], player_run: [12, 16, 4, '#5fb0ff'],
   player_jump: [12, 16, 1, '#5fb0ff'], player_fall: [12, 16, 1, '#5fb0ff'],
@@ -101,25 +92,22 @@ function frameOf(key, t, fps) {
   return frames[Math.floor(t * fps) % frames.length];
 }
 
-// ---------------------------------------------------------------------------
-// Level
-// ---------------------------------------------------------------------------
 const solid = new Uint8Array(COLS * ROWS);
 function fillRect(c0, r0, c1, r1) {
   for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) solid[r * COLS + c] = 1;
 }
 function buildLevel() {
-  fillRect(0, 0, COLS - 1, 0);            // ceiling
-  fillRect(0, 0, 0, ROWS - 1);            // left wall
-  fillRect(COLS - 1, 0, COLS - 1, ROWS - 1); // right wall
-  fillRect(0, ROWS - 2, COLS - 1, ROWS - 1); // floor (2 thick)
-  fillRect(6, 20, 11, 20);    // low platform
-  fillRect(14, 16, 18, 16);   // mid platform
-  fillRect(8, 6, 15, 6);      // high ceiling slab (hook target)
-  fillRect(23, 11, 24, 24);   // tall pillar (hook / wall-jump)
-  fillRect(31, 9, COLS - 2, 9); // high ledge on the right
-  fillRect(36, 18, 38, 19);   // floating block
-  fillRect(42, 21, 45, 24);   // step
+  fillRect(0, 0, COLS - 1, 0);
+  fillRect(0, 0, 0, ROWS - 1);
+  fillRect(COLS - 1, 0, COLS - 1, ROWS - 1);
+  fillRect(0, ROWS - 2, COLS - 1, ROWS - 1);
+  fillRect(6, 20, 11, 20);
+  fillRect(14, 16, 18, 16);
+  fillRect(8, 6, 15, 6);
+  fillRect(23, 11, 24, 24);
+  fillRect(31, 9, COLS - 2, 9);
+  fillRect(36, 18, 38, 19);
+  fillRect(42, 21, 45, 24);
 }
 function isSolidTile(c, r) {
   if (c < 0 || r < 0 || c >= COLS || r >= ROWS) return true;
@@ -132,7 +120,6 @@ function rectHitsSolid(x, y, w, h) {
   for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) if (isSolidTile(c, r)) return true;
   return false;
 }
-// First solid point along a segment (1px steps), or null.
 function raycast(x0, y0, x1, y1) {
   const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy), n = Math.max(1, Math.ceil(len));
   for (let i = 0; i <= n; i++) {
@@ -150,7 +137,6 @@ function renderLevel() {
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       g.drawImage(isSolidTile(c, r) ? wall : bg, c * TILE, r * TILE);
-      // soft shadow under solid tiles onto background
       if (!isSolidTile(c, r) && isSolidTile(c, r - 1)) {
         g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(c * TILE, r * TILE, TILE, 3);
       }
@@ -158,9 +144,6 @@ function renderLevel() {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Input
-// ---------------------------------------------------------------------------
 const keys = new Set(), pressed = new Set();
 const mouse = { sx: 0, sy: 0, down: false, clicked: false, rclicked: false };
 const canvas = document.getElementById('screen');
@@ -186,12 +169,9 @@ canvas.addEventListener('wheel', e => { e.preventDefault(); switchWeapon(game.we
 const held = (...codes) => codes.some(c => keys.has(c));
 const tapped = (...codes) => codes.some(c => pressed.has(c));
 
-// ---------------------------------------------------------------------------
-// Tiny synth SFX
-// ---------------------------------------------------------------------------
 const audio = {
   ac: null,
-  unlock() { if (!this.ac) { try { this.ac = new AudioContext(); } catch (e) { /* no audio */ } } },
+  unlock() { if (!this.ac) { try { this.ac = new AudioContext(); } catch (e) { this.ac = null; } } },
   tone(freq, dur, type = 'square', vol = 0.08, slide = 0) {
     const ac = this.ac; if (!ac) return;
     const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
@@ -210,9 +190,6 @@ const audio = {
   },
 };
 
-// ---------------------------------------------------------------------------
-// Entities
-// ---------------------------------------------------------------------------
 const game = {
   t: 0, weapon: 0, cooldown: 0, shake: 0,
   cam: { x: 0, y: 0 },
@@ -224,7 +201,7 @@ const player = {
   x: 0, y: 0, w: 8, h: 14, vx: 0, vy: 0,
   grounded: false, wasGrounded: false, touchL: false, touchR: false,
   coyoteT: 0, bufferT: 0, wallLockT: 0, dashT: 0, jumping: false,
-  state: 'normal', // normal | hookPull | cling
+  state: 'normal',
   pullT: 0, blockedFrames: 0, clingSide: 0,
   airShots: PISTOL.airShots, facing: 1, animT: 0, aim: { x: 1, y: 0 },
 };
@@ -247,7 +224,6 @@ function center(b) { return { x: b.x + b.w / 2, y: b.y + b.h / 2 }; }
 function approach(v, target, amt) { return v < target ? Math.min(v + amt, target) : Math.max(v - amt, target); }
 function norm(x, y) { const l = Math.hypot(x, y) || 1; return { x: x / l, y: y / l, len: Math.hypot(x, y) }; }
 
-// Axis-separated AABB vs tiles.
 function moveBody(b, dt) {
   b.hitX = 0; b.hitY = 0;
   const sp = Math.hypot(b.vx, b.vy);
@@ -269,20 +245,17 @@ function moveBody(b, dt) {
   b.grounded = b.vy >= 0 && rectHitsSolid(b.x, b.y + 0.5, b.w, b.h);
 }
 
-// ---------------------------------------------------------------------------
-// Player
-// ---------------------------------------------------------------------------
 function weaponPivot() { return { x: player.x + player.w / 2, y: player.y + 6 }; }
 function muzzlePos() {
   const p = weaponPivot(), w = ART[WEAPONS[game.weapon].sprite][0].width;
   return { x: p.x + player.aim.x * (w - 1), y: p.y + player.aim.y * (w - 1) };
 }
 
-function wallJump(side) { // side: wall is on -1 (left) or +1 (right)
+function wallJump(side) {
   player.vx = -side * MOVE.wallJumpVX;
   player.vy = -MOVE.wallJumpVY;
   player.wallLockT = MOVE.wallLock;
-  player.jumping = false; player.state = 'normal'; player.bufferT = 0; // fixed-height kick-off
+  player.jumping = false; player.state = 'normal'; player.bufferT = 0;
   spawnFx('fx_dust', player.x + (side > 0 ? player.w : 0), player.y + player.h - 4, side > 0);
   audio.tone(520, 0.08, 'square', 0.05, 300);
 }
@@ -297,12 +270,11 @@ function updatePlayer(dt) {
   p.touchL = rectHitsSolid(p.x - 1, p.y + 2, p.w, p.h - 4);
   p.touchR = rectHitsSolid(p.x + 1, p.y + 2, p.w, p.h - 4);
 
-  // --- grappling pull ---
   if (p.state === 'hookPull') {
     const h = game.hook, c = center(p);
     const d = norm(h.x - c.x, h.y - c.y);
     p.pullT += dt;
-    if (p.bufferT > 0) { // jump out of a pull keeps momentum (slingshot)
+    if (p.bufferT > 0) {
       p.state = 'normal'; game.hook = null; p.vy = Math.min(p.vy, -MOVE.jumpV * 0.8); p.bufferT = 0;
     } else if (d.len < 8 || p.blockedFrames >= 2 || p.pullT > HOOK.maxPullTime) {
       startCling();
@@ -315,7 +287,6 @@ function updatePlayer(dt) {
     }
   }
 
-  // --- clinging to a wall/ceiling after a hook ---
   if (p.state === 'cling') {
     p.vx = 0; p.vy = 0; p.airShots = PISTOL.airShots;
     if (p.bufferT > 0) {
@@ -328,7 +299,6 @@ function updatePlayer(dt) {
     }
   }
 
-  // --- normal platforming ---
   const lockedIx = p.wallLockT > 0 ? 0 : ix;
   const accel = p.grounded ? MOVE.accelGround : MOVE.accelAir;
   if (lockedIx !== 0) {
@@ -345,7 +315,6 @@ function updatePlayer(dt) {
     p.vx = approach(p.vx, 0, f * dt);
   }
 
-  // gravity
   let g = MOVE.gravity;
   if (p.dashT > 0) g *= PISTOL.dashGravity;
   else if (jumpHeld && Math.abs(p.vy) < MOVE.apexBand && p.jumping) g *= MOVE.apexGravity;
@@ -353,11 +322,9 @@ function updatePlayer(dt) {
   const sliding = !p.grounded && p.vy > 0 && ((p.touchL && ix < 0) || (p.touchR && ix > 0));
   p.vy = Math.min(p.vy, sliding ? MOVE.wallSlide : MOVE.maxFall);
 
-  // variable jump height
   if (!jumpHeld && p.jumping && p.vy < 0) { p.vy *= MOVE.jumpCut; p.jumping = false; }
   if (p.vy >= 0) p.jumping = false;
 
-  // jumps
   if (p.grounded) p.coyoteT = MOVE.coyote; else p.coyoteT -= dt;
   if (p.bufferT > 0) {
     if (p.coyoteT > 0) {
@@ -382,7 +349,6 @@ function updatePlayer(dt) {
 
 function startCling() {
   const p = player, h = game.hook;
-  // Slide the last few pixels toward the anchor so we're actually touching the surface.
   if (h) {
     const c = center(p), d = norm(h.x - c.x, h.y - c.y);
     for (let i = 0; i < 12 && !rectHitsSolid(p.x + d.x, p.y + d.y, p.w, p.h); i++) { p.x += d.x; p.y += d.y; }
@@ -392,15 +358,12 @@ function startCling() {
   }
   game.hook = null;
   p.blockedFrames = 0;
-  if (rectHitsSolid(p.x, p.y + 0.5, p.w, p.h)) { p.state = 'normal'; p.vx = 0; p.vy = 0; return; } // pulled onto floor
+  if (rectHitsSolid(p.x, p.y + 0.5, p.w, p.h)) { p.state = 'normal'; p.vx = 0; p.vy = 0; return; }
   p.state = 'cling'; p.vx = 0; p.vy = 0;
   p.clingSide = rectHitsSolid(p.x - 1, p.y, p.w, p.h) ? -1 : rectHitsSolid(p.x + 1, p.y, p.w, p.h) ? 1 : 0;
   audio.tone(200, 0.06, 'triangle', 0.08);
 }
 
-// ---------------------------------------------------------------------------
-// Weapons
-// ---------------------------------------------------------------------------
 function switchWeapon(i) {
   const n = WEAPONS.length;
   const next = ((i % n) + n) % n;
@@ -412,7 +375,6 @@ function fire() {
   if (w.id === 'hook' && game.hook) { releaseHook(); return; }
   if (game.cooldown > 0) return;
   const pv = weaponPivot(), m = muzzlePos(), a = player.aim;
-  // If the muzzle is inside a wall (point-blank shot), the shot happens at the wall surface.
   const block = raycast(pv.x, pv.y, m.x, m.y);
   const ox = block ? block.x - a.x : m.x, oy = block ? block.y - a.y : m.y;
   const ang = Math.atan2(a.y, a.x);
@@ -440,11 +402,10 @@ function fire() {
 function pistolRecoil() {
   const p = player;
   if (!p.grounded && p.state !== 'cling') {
-    if (p.airShots <= 0) return; // out of air recoil — bullet still fires
+    if (p.airShots <= 0) return;
     p.airShots--;
   }
   const r = { x: -p.aim.x, y: -p.aim.y };
-  // Drive velocity along the recoil direction and bleed off the rest => a straight push.
   let along = p.vx * r.x + p.vy * r.y;
   if (along < PISTOL.recoil) { p.vx += r.x * (PISTOL.recoil - along); p.vy += r.y * (PISTOL.recoil - along); }
   along = p.vx * r.x + p.vy * r.y;
@@ -466,7 +427,6 @@ function explode(x, y) {
     particle(x, y, Math.cos(a) * s, Math.sin(a) * s, rand(0.3, 0.7), pick(['#ffd25a', '#ff8a3c', '#e0463c', '#6b5f74']), 300);
   }
 
-  // Rocket jump: push the player away from the blast.
   const p = player, c = center(p);
   const d = norm(c.x - x, c.y - y);
   if (d.len < RPG.radius) {
@@ -474,7 +434,7 @@ function explode(x, y) {
     const s = RPG.minPush + (RPG.maxPush - RPG.minPush) * t;
     const dir = d.len < 3 ? { x: 0, y: -1 } : d;
     let ix = dir.x * s, iy = dir.y * s - RPG.upBias * t;
-    if (iy < 0 && p.vy > 0) p.vy = 0; // cancel falling so the launch is consistent
+    if (iy < 0 && p.vy > 0) p.vy = 0;
     if (Math.sign(ix) !== Math.sign(p.vx)) p.vx *= 0.3;
     p.vx += ix; p.vy += iy;
     p.jumping = false; p.coyoteT = 0; p.grounded = false; p.wallLockT = 0.12;
@@ -531,7 +491,6 @@ function updateHook(dt) {
     h.x += d.x * HOOK.retract * dt; h.y += d.y * HOOK.retract * dt;
     h.ang = Math.atan2(-d.y, -d.x);
   } else if (h.state === 'grab') {
-    // Reel the enemy in toward the player.
     const e = h.target, ec = center(e), c = center(player);
     const d = norm(c.x - ec.x, c.y - ec.y);
     if (d.len < 18 || e.dead) {
@@ -570,9 +529,6 @@ function updateProjectiles(dt) {
   game.projectiles = game.projectiles.filter(p => !p.dead);
 }
 
-// ---------------------------------------------------------------------------
-// Enemies
-// ---------------------------------------------------------------------------
 function damage(e, n) {
   e.hp -= n; e.hurtT = 0.2; e.stunT = Math.max(e.stunT, 0.3);
   audio.tone(180, 0.08, 'square', 0.06, -100);
@@ -604,9 +560,6 @@ function updateEnemy(e, dt) {
   if (e.y > ROWS * TILE + 64) Object.assign(e, { x: e.spawnX, y: e.spawnY, vx: 0, vy: 0 });
 }
 
-// ---------------------------------------------------------------------------
-// FX & particles
-// ---------------------------------------------------------------------------
 const FX_DUR = { fx_explosion: 0.45, fx_dust: 0.25, fx_muzzle: 0.08 };
 function spawnFx(sprite, x, y, flip = false, ang = 0) { game.fx.push({ sprite, x, y, flip, ang, t: 0, dur: FX_DUR[sprite] }); }
 function particle(x, y, vx, vy, life, color, grav = 0) { game.particles.push({ x, y, vx, vy, life, max: life, color, grav }); }
@@ -620,9 +573,6 @@ function updateFx(dt) {
   game.particles = game.particles.filter(p => p.life > 0);
 }
 
-// ---------------------------------------------------------------------------
-// Frame
-// ---------------------------------------------------------------------------
 let scale = 3, offX = 0, offY = 0;
 const view = makeCanvas(VIEW_W, VIEW_H), vctx = view.getContext('2d');
 
@@ -644,13 +594,11 @@ function step(dt) {
   game.t += dt;
   game.cooldown -= dt;
 
-  // aim
   const mw = mouseWorld(), pv = weaponPivot();
   const a = norm(mw.x - pv.x, mw.y - pv.y);
   if (a.len > 1) player.aim = { x: a.x, y: a.y };
   if (player.state !== 'cling') player.facing = player.aim.x < 0 ? -1 : 1;
 
-  // weapon switching
   if (tapped('Digit1')) switchWeapon(0);
   if (tapped('Digit2')) switchWeapon(1);
   if (tapped('Digit3')) switchWeapon(2);
@@ -670,7 +618,6 @@ function step(dt) {
   updateFx(dt);
   player.animT += dt;
 
-  // camera
   const c = center(player);
   const tx = Math.max(0, Math.min(COLS * TILE - VIEW_W, c.x - VIEW_W / 2 + player.aim.x * 24));
   const ty = Math.max(0, Math.min(ROWS * TILE - VIEW_H, c.y - VIEW_H / 2 + player.aim.y * 16));
@@ -719,14 +666,12 @@ function render() {
   g.translate(-cx, -cy);
   g.drawImage(levelCanvas, 0, 0);
 
-  // enemies
   for (const e of game.enemies) {
     if (e.dead) continue;
     const img = e.hurtT > 0 ? ART.enemy_hurt[0] : frameOf('enemy_idle', e.animT, 2);
     drawSprite(g, img, e.x + e.w / 2, e.y + e.h - img.height / 2, e.vx > 1 ? false : e.vx < -1 ? true : e.dir < 0);
   }
 
-  // hook + rope
   const pv = weaponPivot();
   if (game.hook) {
     const h = game.hook;
@@ -735,14 +680,11 @@ function render() {
     drawSprite(g, ART.proj_hook[0], h.x, h.y, false, h.ang);
   }
 
-  // projectiles
   for (const pr of game.projectiles) drawSprite(g, ART[pr.type === 'rocket' ? 'proj_rocket' : 'proj_bullet'][0], pr.x, pr.y, false, pr.ang);
 
-  // player
   const ps = playerSprite();
   drawSprite(g, ps.img, player.x + player.w / 2, player.y + player.h - ps.img.height / 2, ps.flip);
 
-  // held weapon (rotated around a left-middle grip; flipped vertically when aiming left)
   const wimg = ART[WEAPONS[game.weapon].sprite][0];
   g.save();
   g.translate(Math.round(pv.x), Math.round(pv.y));
@@ -752,7 +694,6 @@ function render() {
   g.drawImage(wimg, kick - 1, -Math.floor(wimg.height / 2));
   g.restore();
 
-  // fx
   for (const f of game.fx) {
     const frames = ART[f.sprite], img = frames[Math.min(frames.length - 1, Math.floor(f.t / f.dur * frames.length))];
     if (f.sprite === 'fx_muzzle') drawSprite(g, img, f.x, f.y, false, f.ang, 0, img.height / 2);
@@ -764,14 +705,12 @@ function render() {
   }
   g.globalAlpha = 1;
 
-  // crosshair
   const mw = mouseWorld();
   const mx = Math.round(mw.x), my = Math.round(mw.y);
   g.fillStyle = '#fff2a0';
   g.fillRect(mx - 4, my, 3, 1); g.fillRect(mx + 2, my, 3, 1); g.fillRect(mx, my - 4, 1, 3); g.fillRect(mx, my + 2, 1, 3);
   g.restore();
 
-  // blit
   ctx.imageSmoothingEnabled = false;
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(view, offX, offY, VIEW_W * scale, VIEW_H * scale);
@@ -822,9 +761,6 @@ function drawHud() {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Boot
-// ---------------------------------------------------------------------------
 bakeArt();
 buildLevel();
 renderLevel();
@@ -843,5 +779,4 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-// Exposed for console tweaking / automated checks.
 window.JUMP = { game, player, MOVE, RPG, HOOK, PISTOL, step, fire, switchWeapon };
