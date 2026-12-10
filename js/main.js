@@ -43,7 +43,10 @@ menu.actions = menuActions;
 // One aim source per sample: the stick's last direction while the pad owns aim (kept at
 // neutral), otherwise the mouse. Sword, weapons and the reticle all read player.aim.
 function updateAim() {
-  applyAim(world, input, (x, y) => screen.toWorld(x, y, world.viewCam || world.cam));
+  // Resolved through the simulation camera of this step (as in M1), so aim never depends on when
+  // the last frame was drawn: identical trajectories at every frame rate. The drawn view is this
+  // camera rounded to whole pixels, so the reticle sits within half a pixel of the aim point.
+  applyAim(world, input, (x, y) => screen.toWorld(x, y, world.cam));
 }
 
 // Controller diagnostics page keys (debug overlay open, pad page shown).

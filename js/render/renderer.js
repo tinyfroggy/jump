@@ -24,7 +24,7 @@ function drawPlayer(g, world) {
 
 function crosshairAt(screen, world, input) {
   const p = world.player;
-  if (!input.padActive) return screen.toWorld(input.mouseX, input.mouseY, world.viewCam || world.cam);
+  if (!input.padActive) return screen.toWorld(input.mouseX, input.mouseY, world.cam);
   const pv = weaponPivot(p);
   return { x: pv.x + p.aim.x * PAD_RETICLE, y: pv.y + p.aim.y * PAD_RETICLE };
 }
@@ -41,9 +41,6 @@ function drawCrosshair(g, at) {
 export function render(screen, world, input, menu) {
   screen.sync();
   const g = screen.g, cam = cameraView(world);
-  // The exact (unshaken, integer) view the player sees this frame. Mouse aim is resolved
-  // against it, so the aim always points at the world point under the cursor as displayed.
-  world.viewCam = { x: Math.round(world.cam.x), y: Math.round(world.cam.y) };
   g.imageSmoothingEnabled = false;
   g.fillStyle = '#0d0a12';
   g.fillRect(0, 0, VIEW_W, VIEW_H);

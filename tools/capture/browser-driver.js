@@ -59,7 +59,7 @@ function pointMouse(world, input) {
   const wx = p.x + p.w / 2 + p.facing + state.aim.x * 60, wy = p.y + 6 + state.aim.y * 60;
   input.padActive = false;
   // Map through the view that was last drawn (the game resolves the mouse the same way).
-  const cam = world.viewCam || world.cam;
+  const cam = world.cam;
   input.mouseX = ((wx - cam.x) * s.scale + s.offX) / dpr;
   input.mouseY = ((wy - cam.y) * s.scale + s.offY) / dpr;
 }

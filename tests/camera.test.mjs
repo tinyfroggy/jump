@@ -162,28 +162,28 @@ test('C: aim flips do not jerk the view (aim lead is eased)', () => {
   setMode('A');
 });
 
-test('mouse/reticle consistency: aim is resolved through the same integer view that is drawn', () => {
+test('mouse/reticle consistency: the reticle is drawn within half a pixel of the aim point', () => {
   for (const mode of CAMERA_MODES) {
     setMode(mode);
     const s = makeSim('flat');
     s.settle();
     s.input.hold('right');
+    let worst = 0;
     for (let i = 0; i < 90; i++) {
       s.step(1);
-      // renderer.js: world.viewCam = round(cam); cameraView (no shake) must be that exact view.
+      // renderer.js draws the world through cameraView (no shake) = the camera rounded to pixels.
       s.world.effects.shake = 0;
-      const drawn = cameraView(s.world), viewCam = { x: Math.round(s.world.cam.x), y: Math.round(s.world.cam.y) };
-      assert.deepEqual(drawn, viewCam);
-      // Cursor at screen (300, 60): the world point aimed at, re-projected with the drawn view,
-      // lands exactly on the cursor (zero reticle error).
-      const world = { x: viewCam.x + 300, y: viewCam.y + 60 };
-      game.applyAim(s.world, { padActive: false, mouseX: 300, mouseY: 60 }, (x, y) => ({ x: x + viewCam.x, y: y + viewCam.y }));
-      assert.equal(world.x - drawn.x, 300);
-      assert.equal(world.y - drawn.y, 60);
-      const pv = { x: s.p.x + s.p.w / 2, y: s.p.y };
-      const ang = Math.atan2(s.p.aim.y, s.p.aim.x);
-      assert.ok(Number.isFinite(ang) && Math.hypot(s.p.aim.x, s.p.aim.y) > 0.99 && pv);
+      const cam = s.world.cam, drawn = cameraView(s.world);
+      assert.deepEqual(drawn, { x: Math.round(cam.x), y: Math.round(cam.y) });
+      // Mouse at screen (300, 60): main.js aims at cam + (300, 60) this step; the cursor is drawn
+      // at screen (300, 60) of the drawn view, i.e. over world point drawn + (300, 60).
+      let target = null;
+      game.applyAim(s.world, { padActive: false, mouseX: 300, mouseY: 60 }, (x, y) => ({ x: x + cam.x, y: y + cam.y }));
+      target = { x: cam.x + 300, y: cam.y + 60 };
+      worst = Math.max(worst, Math.abs(target.x - (drawn.x + 300)), Math.abs(target.y - (drawn.y + 60)));
+      assert.ok(Math.hypot(s.p.aim.x, s.p.aim.y) > 0.99);
     }
+    assert.ok(worst <= 0.5, `${mode}: reticle ${worst.toFixed(2)} px from the aim point`);
   }
   setMode('A');
 });

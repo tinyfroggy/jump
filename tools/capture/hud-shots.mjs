@@ -54,7 +54,7 @@ for (const [name, sit] of Object.entries(SITUATIONS)) {
         let aim = null;
         const point = () => {
           if (!aim) return;
-          const p = w.player, s = J.screen, cam = w.viewCam || w.cam;
+          const p = w.player, s = J.screen, cam = w.cam;
           const wx = p.x + p.w / 2 + p.facing + aim.x * 60, wy = p.y + 6 + aim.y * 60;
           J.input.padActive = false;
           J.input.mouseX = ((wx - cam.x) * s.scale + s.offX) / devicePixelRatio;

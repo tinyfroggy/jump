@@ -86,11 +86,12 @@ export function runScenario(mode, sc, { level = 'cam_lab', col = sc.col, row = 5
     s.step(1);
     const p = s.p, c = { x: p.x + p.w / 2, y: p.y + p.h / 2 };
     steps.push({ t: i * STEP, cx: s.world.cam.x, cy: s.world.cam.y, px: c.x, py: c.y, pw: p.w, ph: p.h, vx: p.vx, vy: p.vy, W, H });
-    // 60 Hz display frames: the renderer rounds the camera; the mouse maps through that view.
+    // 60 Hz display frames: the renderer rounds the camera and the cursor stays put on screen;
+    // the game resolves the mouse through the simulation camera of each step (js/main.js).
     if (i % 2 === 1 || pressed) {
       if (i % 2 === 1) viewCam = { x: Math.round(s.world.cam.x), y: Math.round(s.world.cam.y) };
       const pv = weaponPivot(p);
-      const mx = viewCam.x + cursor.x - pv.x, my = viewCam.y + cursor.y - pv.y;
+      const mx = s.world.cam.x + cursor.x - pv.x, my = s.world.cam.y + cursor.y - pv.y;
       const shadow = Math.atan2(my, mx) * 180 / Math.PI;
       let err = Math.abs(shadow - aimDeg) % 360;
       if (err > 180) err = 360 - err;

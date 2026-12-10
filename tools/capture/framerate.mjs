@@ -1,7 +1,7 @@
 // Frame-rate independence check (BIT-TASKS 7.4) in the real browser game.
 //
 //   npm start
-//   PLAYWRIGHT_CORE=/path/to/playwright-core node tools/capture/framerate.mjs [out.json]
+//   PLAYWRIGHT_CORE=/path/to/playwright-core [JUMP_QUERY='cam=C'] node tools/capture/framerate.mjs [out.json]
 //
 // The page's requestAnimationFrame is replaced by a timer at 30, 60 or 144 Hz, or by
 // jittered 4-49 ms frames (plus one run with the browser's own RAF). The game loop
@@ -16,6 +16,8 @@ import { join } from 'node:path';
 const PW = process.env.PLAYWRIGHT_CORE || 'playwright-core';
 const { chromium } = await import(PW.startsWith('/') ? join(PW, 'index.mjs') : PW);
 const BASE = process.env.JUMP_URL || 'http://127.0.0.1:8080/';
+// Extra page parameters for every run, e.g. JUMP_QUERY='cam=C' or 'switch=sequence&hud=C'.
+const EXTRA = process.env.JUMP_QUERY ? `&${process.env.JUMP_QUERY}` : '';
 const OUT = process.argv[2];
 const RUNS = [['native RAF', ''], ['30 Hz', 'hz=30'], ['60 Hz', 'hz=60'], ['144 Hz', 'hz=144'], ['jittered 4-49 ms', 'jitter=1']];
 const N = 360;
@@ -99,7 +101,7 @@ for (const [label, query] of RUNS) {
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.addInitScript(initScript);
-  await page.goto(`${BASE}?level=test${query ? '&' + query : ''}`);
+  await page.goto(`${BASE}?level=test${EXTRA}${query ? '&' + query : ''}`);
   await page.waitForFunction(() => window.JUMP && window.JUMP.world && window.JUMP.world.player.grounded);
   await page.waitForTimeout(500);
   const r = await page.evaluate(pageScript, N);
