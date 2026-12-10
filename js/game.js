@@ -245,7 +245,7 @@ function moveBody(b, dt) {
   b.grounded = b.vy >= 0 && rectHitsSolid(b.x, b.y + 0.5, b.w, b.h);
 }
 
-function weaponPivot() { return { x: player.x + player.w / 2, y: player.y + 6 }; }
+function weaponPivot() { return { x: player.x + player.w / 2 + player.facing, y: player.y + 6 }; }
 function muzzlePos() {
   const p = weaponPivot(), w = ART[WEAPONS[game.weapon].sprite][0].width;
   return { x: p.x + player.aim.x * (w - 1), y: p.y + player.aim.y * (w - 1) };
@@ -263,6 +263,7 @@ function wallJump(side) {
 function updatePlayer(dt) {
   const p = player;
   const ix = (held('KeyD', 'ArrowRight') ? 1 : 0) - (held('KeyA', 'ArrowLeft') ? 1 : 0);
+  if (ix !== 0) p.facing = ix;
   const jumpHeld = held('Space', 'KeyW', 'ArrowUp');
   if (tapped('Space', 'KeyW', 'ArrowUp')) p.bufferT = MOVE.buffer;
   p.bufferT -= dt; p.wallLockT -= dt; p.dashT -= dt;
@@ -583,7 +584,6 @@ function step(dt) {
   const mw = mouseWorld(), pv = weaponPivot();
   const a = norm(mw.x - pv.x, mw.y - pv.y);
   if (a.len > 1) player.aim = { x: a.x, y: a.y };
-  player.facing = player.aim.x < 0 ? -1 : 1;
 
   if (tapped('Digit1')) switchWeapon(0);
   if (tapped('Digit2')) switchWeapon(1);
