@@ -202,7 +202,7 @@ const player = {
   grounded: false, wasGrounded: false, touchL: false, touchR: false,
   coyoteT: 0, bufferT: 0, wallLockT: 0, dashT: 0, jumping: false,
   state: 'normal',
-  pullT: 0, blockedFrames: 0, clingSide: 0,
+  pullT: 0, blockedFrames: 0,
   airShots: PISTOL.airShots, facing: 1, animT: 0, aim: { x: 1, y: 0 },
 };
 const SPAWN = { x: 4 * TILE, y: 23 * TILE };
@@ -277,24 +277,12 @@ function updatePlayer(dt) {
     if (p.bufferT > 0) {
       p.state = 'normal'; game.hook = null; p.vy = Math.min(p.vy, -MOVE.jumpV * 0.8); p.bufferT = 0;
     } else if (d.len < 8 || p.blockedFrames >= 2 || p.pullT > HOOK.maxPullTime) {
-      startCling();
+      endHookPull();
     } else {
       p.vx = d.x * HOOK.pullPlayer; p.vy = d.y * HOOK.pullPlayer;
       const ox = p.x, oy = p.y;
       moveBody(p, dt);
       p.blockedFrames = Math.hypot(p.x - ox, p.y - oy) < HOOK.pullPlayer * dt * 0.3 ? p.blockedFrames + 1 : 0;
-      return;
-    }
-  }
-
-  if (p.state === 'cling') {
-    p.vx = 0; p.vy = 0; p.airShots = PISTOL.airShots;
-    if (p.bufferT > 0) {
-      if (p.touchL || p.touchR) wallJump(p.touchL ? -1 : 1);
-      else { p.state = 'normal'; p.vy = -MOVE.jumpV * 0.5; p.bufferT = 0; }
-    } else if (tapped('KeyS', 'ArrowDown')) {
-      p.state = 'normal';
-    } else {
       return;
     }
   }
@@ -347,7 +335,7 @@ function updatePlayer(dt) {
   if (p.y > ROWS * TILE + 64) resetPlayer();
 }
 
-function startCling() {
+function endHookPull() {
   const p = player, h = game.hook;
   if (h) {
     const c = center(p), d = norm(h.x - c.x, h.y - c.y);
@@ -358,9 +346,7 @@ function startCling() {
   }
   game.hook = null;
   p.blockedFrames = 0;
-  if (rectHitsSolid(p.x, p.y + 0.5, p.w, p.h)) { p.state = 'normal'; p.vx = 0; p.vy = 0; return; }
-  p.state = 'cling'; p.vx = 0; p.vy = 0;
-  p.clingSide = rectHitsSolid(p.x - 1, p.y, p.w, p.h) ? -1 : rectHitsSolid(p.x + 1, p.y, p.w, p.h) ? 1 : 0;
+  p.state = 'normal'; p.vx = 0; p.vy = 0;
   audio.tone(200, 0.06, 'triangle', 0.08);
 }
 
@@ -401,7 +387,7 @@ function fire() {
 
 function pistolRecoil() {
   const p = player;
-  if (!p.grounded && p.state !== 'cling') {
+  if (!p.grounded) {
     if (p.airShots <= 0) return;
     p.airShots--;
   }
@@ -597,7 +583,7 @@ function step(dt) {
   const mw = mouseWorld(), pv = weaponPivot();
   const a = norm(mw.x - pv.x, mw.y - pv.y);
   if (a.len > 1) player.aim = { x: a.x, y: a.y };
-  if (player.state !== 'cling') player.facing = player.aim.x < 0 ? -1 : 1;
+  player.facing = player.aim.x < 0 ? -1 : 1;
 
   if (tapped('Digit1')) switchWeapon(0);
   if (tapped('Digit2')) switchWeapon(1);
@@ -639,7 +625,6 @@ function drawSprite(g, img, x, y, flip = false, ang = 0, ox = img.width / 2, oy 
 
 function playerSprite() {
   const p = player;
-  if (p.state === 'cling') return { img: ART.player_wall[0], flip: p.clingSide < 0 };
   const sliding = !p.grounded && p.vy > 0 && (p.touchL || p.touchR) && Math.abs(p.vx) < 1;
   if (sliding) return { img: ART.player_wall[0], flip: p.touchL };
   if (p.state === 'hookPull') return { img: ART.player_jump[0], flip: p.facing < 0 };
