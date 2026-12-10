@@ -1,12 +1,12 @@
 import { unlockAudio } from './audio.js';
 
-const PAD = { dead: 0.3, aimDead: 0.35 };
+const PAD = { dead: 0.3, menuDead: 0.6, aimDead: 0.35 };
 
 const PAD_BUTTONS = {
   0: 'PadA', 1: 'PadB', 2: 'PadX', 3: 'PadY', 4: 'PadLB', 5: 'PadRB', 6: 'PadLT', 7: 'PadRT',
   8: 'PadBack', 9: 'PadStart', 12: 'PadUp', 13: 'PadDown', 14: 'PadLeft', 15: 'PadRight',
 };
-const PAD_CODES = [...Object.values(PAD_BUTTONS), 'PadStickLeft', 'PadStickRight'];
+const PAD_CODES = [...Object.values(PAD_BUTTONS), 'PadStickLeft', 'PadStickRight', 'PadStickUp', 'PadStickDown'];
 
 const BINDINGS = {
   left: ['KeyA', 'ArrowLeft', 'PadLeft', 'PadStickLeft'],
@@ -16,12 +16,20 @@ const BINDINGS = {
   release: ['Mouse2', 'PadLT', 'PadB'],
   prev: ['KeyQ', 'PadLB'],
   next: ['KeyE', 'PadRB', 'PadY'],
-  reset: ['KeyR', 'PadStart'],
+  reset: ['KeyR'],
   help: ['KeyH', 'PadBack'],
+  menu: ['Escape', 'Tab', 'PadStart'],
+  up: ['KeyW', 'ArrowUp', 'PadUp', 'PadStickUp'],
+  down: ['KeyS', 'ArrowDown', 'PadDown', 'PadStickDown'],
+  menuLeft: ['KeyA', 'ArrowLeft', 'PadLeft', 'PadStickLeft'],
+  menuRight: ['KeyD', 'ArrowRight', 'PadRight', 'PadStickRight'],
+  confirm: ['Enter', 'Space', 'PadA'],
+  back: ['Escape', 'Backspace', 'PadB'],
+  click: ['Mouse0'],
 };
 for (let i = 1; i <= 9; i++) BINDINGS[`slot${i}`] = [`Digit${i}`];
 
-const BLOCKED_KEYS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+const BLOCKED_KEYS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab']);
 
 export class Input {
   constructor(canvas) {
@@ -30,6 +38,7 @@ export class Input {
     this.mouseX = 0;
     this.mouseY = 0;
     this.wheel = 0;
+    this.mouseMoved = false;
     this.padActive = false;
     this.padAim = null;
 
@@ -44,6 +53,7 @@ export class Input {
     canvas.addEventListener('mousemove', e => {
       this.mouseX = e.clientX;
       this.mouseY = e.clientY;
+      this.mouseMoved = true;
       this.padActive = false;
     });
     canvas.addEventListener('mousedown', e => {
@@ -86,9 +96,11 @@ export class Input {
       const b = gp.buttons[i];
       if (b && (b.pressed || b.value > 0.5)) now.add(code);
     }
-    const lx = gp.axes[0] || 0;
+    const lx = gp.axes[0] || 0, ly = gp.axes[1] || 0;
     if (lx < -PAD.dead) now.add('PadStickLeft');
     if (lx > PAD.dead) now.add('PadStickRight');
+    if (ly < -PAD.menuDead) now.add('PadStickUp');
+    if (ly > PAD.menuDead) now.add('PadStickDown');
     for (const code of PAD_CODES) {
       if (now.has(code)) this.press(code);
       else this.down.delete(code);
@@ -100,5 +112,6 @@ export class Input {
 
   endStep() {
     this.justPressed.clear();
+    this.mouseMoved = false;
   }
 }

@@ -1,21 +1,22 @@
 import { VIEW_H, VIEW_W } from '../config.js';
 import { ART } from '../core/art.js';
-import { WEAPONS } from '../weapons/arsenal.js';
+import { nearbySign } from '../world/props.js';
+import { COLORS, fontSize, setFont } from './theme.js';
+import { pickText, drawTextPanel } from './text.js';
 
-const COLORS = { accent: '#fff2a0', dim: '#8a7f94', border: '#3a3046', text: '#c8bca8', panel: 'rgba(13,10,18,0.6)', active: 'rgba(255,242,160,0.18)', help: 'rgba(13,10,18,0.65)' };
-const SLOT = 18, SLOT_GAP = 20, ICON = 12, PIP = 3, PIP_GAP = 4;
+const SLOT = 18, SLOT_GAP = 20, ICON = 12, PIP = 3, PIP_GAP = 4, MESSAGE_TOP = 30, MESSAGE_WIDTH = 280;
 
 const PAD_HELP = [
   'L-STICK move · A jump, again in the air = double jump (hold = higher, wall-jump on walls)',
-  'R-STICK aim · RT/X fire · LT/B drop hook · LB/RB/Y swap · START reset · SELECT hide',
+  'R-STICK aim · RT/X fire · LT/B drop hook · LB/RB/Y swap · START menu · SELECT hide',
 ];
 const KEYBOARD_HELP = [
   'A/D move · SPACE jump, again in the air = double jump (hold = higher, wall-jump on walls)',
-  `MOUSE aim · CLICK fire · 1-${WEAPONS.length}, Q/E or wheel swap · R reset · H hide`,
+  'MOUSE aim · CLICK fire · 1-4, Q/E or wheel swap · R reset · TAB menu · H hide',
 ];
 
 function drawSlots(ctx, S, x0, y0, arsenal) {
-  WEAPONS.forEach((w, i) => {
+  arsenal.slots.forEach((w, i) => {
     const bx = x0 + i * SLOT_GAP * S, active = i === arsenal.index;
     ctx.fillStyle = active ? COLORS.active : COLORS.panel;
     ctx.fillRect(bx, y0, SLOT * S, SLOT * S);
@@ -43,24 +44,36 @@ function drawWeaponInfo(ctx, S, x, y0, weapon, player) {
   }
 }
 
-function drawHelp(ctx, screen, fontSize, padActive) {
+function drawHelp(ctx, screen, size, world, padActive) {
   const S = screen.scale;
-  const lines = [...(padActive ? PAD_HELP : KEYBOARD_HELP), ...WEAPONS.map(w => w.help)];
-  const lh = fontSize * 1.35, by = screen.offY + VIEW_H * S - lines.length * lh - 4 * S;
-  ctx.fillStyle = COLORS.help;
+  const lines = [...(padActive ? PAD_HELP : KEYBOARD_HELP), ...world.arsenal.slots.map(w => w.help)];
+  const lh = size * 1.35, by = screen.offY + VIEW_H * S - lines.length * lh - 4 * S;
+  ctx.fillStyle = 'rgba(13,10,18,0.65)';
   ctx.fillRect(screen.offX, by - 2 * S, VIEW_W * S, lines.length * lh + 6 * S);
   ctx.fillStyle = COLORS.text;
   lines.forEach((line, i) => ctx.fillText(line, screen.offX + 6 * S, by + i * lh));
 }
 
+function drawMessage(ctx, screen, size, world, padActive) {
+  const S = screen.scale, centerX = screen.offX + VIEW_W * S / 2, top = screen.offY + MESSAGE_TOP * S;
+  const maxWidth = Math.min(MESSAGE_WIDTH, VIEW_W - 24) * S;
+  if (world.toast && world.toast.t > 0) {
+    drawTextPanel(ctx, pickText(world.toast.text, padActive), centerX, top, maxWidth, size, { border: COLORS.accent, color: COLORS.accent });
+    return;
+  }
+  const sign = nearbySign(world);
+  if (sign) drawTextPanel(ctx, pickText(sign.text, padActive), centerX, top, maxWidth, size);
+}
+
 export function drawHud(screen, world, padActive) {
-  const ctx = screen.ctx, S = screen.scale;
+  const ctx = screen.ctx, S = screen.scale, arsenal = world.arsenal;
   const x0 = screen.offX + 6 * S, y0 = screen.offY + 6 * S;
-  const fontSize = Math.max(11, Math.round(3.6 * S));
+  const size = fontSize(screen);
   ctx.imageSmoothingEnabled = false;
-  ctx.font = `bold ${fontSize}px ui-monospace, monospace`;
-  ctx.textBaseline = 'top';
-  drawSlots(ctx, S, x0, y0, world.arsenal);
-  drawWeaponInfo(ctx, S, x0 + WEAPONS.length * SLOT_GAP * S + 2 * S, y0, WEAPONS[world.arsenal.index], world.player);
-  if (world.showHelp) drawHelp(ctx, screen, fontSize, padActive);
+  setFont(ctx, size);
+  drawSlots(ctx, S, x0, y0, arsenal);
+  const weapon = arsenal.slots[arsenal.index];
+  if (weapon) drawWeaponInfo(ctx, S, x0 + arsenal.slots.length * SLOT_GAP * S + 2 * S, y0, weapon, world.player);
+  drawMessage(ctx, screen, size, world, padActive);
+  if (world.showHelp) drawHelp(ctx, screen, size, world, padActive);
 }
