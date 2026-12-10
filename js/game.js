@@ -20,10 +20,15 @@ const WEAPONS = [
   { id: 'rpg',    name: 'RPG',    sprite: 'weapon_rpg',    icon: 'icon_rpg',    cooldown: 0.45 },
   { id: 'hook',   name: 'HOOK',   sprite: 'weapon_hook',   icon: 'icon_hook',   cooldown: 0.25 },
   { id: 'pistol', name: 'PISTOL', sprite: 'weapon_pistol', icon: 'icon_pistol', cooldown: 0.22 },
+  { id: 'sword',  name: 'SWORD',  sprite: 'weapon_sword',  icon: 'icon_sword',  cooldown: 0.28 },
 ];
 
 const RPG = { speed: 300, radius: 52, minPush: 230, maxPush: 560, upBias: 110, enemyPush: 420, airBlasts: 1, airBlastDist: 10, airBlastAimY: 0.3 };
 const HOOK = { speed: 700, range: 300, pullPlayer: 430, pullEnemy: 380, retract: 900, maxPullTime: 1.2 };
+const SWORD = {
+  slashTime: 0.18, sweep: 1.1, reach: 22, arcDot: 0.15, damage: 1, knock: 220,
+  groundLunge: 220, airDashSpeed: 420, airDashTime: 0.15, dashKeep: 0.45, airDashes: 1, pogoV: 320, pogoAimY: 0.5,
+};
 const PISTOL = { speed: 720, recoil: 300, perpKeep: 0.25, dashTime: 0.16, dashGravity: 0.12, airShots: 3 };
 
 const ART_DEFAULTS = {
@@ -31,11 +36,12 @@ const ART_DEFAULTS = {
   player_jump: [12, 16, 1, '#5fb0ff'], player_fall: [12, 16, 1, '#5fb0ff'],
   player_wall: [12, 16, 1, '#5fb0ff'],
   enemy_idle: [12, 14, 2, '#d0503c'], enemy_hurt: [12, 14, 1, '#ffffff'],
-  weapon_rpg: [14, 6, 1, '#8a6a3a'], weapon_hook: [12, 6, 1, '#9aa4b0'], weapon_pistol: [9, 5, 1, '#6a6a7a'],
+  weapon_rpg: [14, 6, 1, '#8a6a3a'], weapon_hook: [12, 6, 1, '#9aa4b0'], weapon_pistol: [9, 5, 1, '#6a6a7a'], weapon_sword: [14, 5, 1, '#d8e0ec'],
   proj_rocket: [7, 3, 1, '#ffb347'], proj_hook: [5, 5, 1, '#c8d0dc'], proj_bullet: [3, 1, 1, '#fff2a0'],
   tile_wall: [16, 16, 1, '#5a5068'], tile_bg: [16, 16, 1, '#1c1726'],
   fx_explosion: [24, 24, 5, '#ff8a3c'], fx_dust: [6, 4, 3, '#c8bca8'], fx_muzzle: [5, 5, 2, '#fff2a0'],
-  icon_rpg: [12, 12, 1, '#8a6a3a'], icon_hook: [12, 12, 1, '#9aa4b0'], icon_pistol: [12, 12, 1, '#6a6a7a'],
+  icon_rpg: [12, 12, 1, '#8a6a3a'], icon_hook: [12, 12, 1, '#9aa4b0'], icon_pistol: [12, 12, 1, '#6a6a7a'], icon_sword: [12, 12, 1, '#d8e0ec'],
+  fx_slash: [20, 24, 3, 'rgba(220,240,255,0.6)'],
 };
 const ART = {};
 
@@ -221,7 +227,7 @@ const audio = {
 const game = {
   t: 0, weapon: 0, cooldown: 0, shake: 0,
   cam: { x: 0, y: 0 },
-  projectiles: [], fx: [], particles: [], enemies: [],
+  projectiles: [], fx: [], particles: [], enemies: [], slash: null, ghosts: [],
   hook: null, showHelp: true,
 };
 
@@ -231,7 +237,7 @@ const player = {
   coyoteT: 0, bufferT: 0, wallLockT: 0, dashT: 0, jumping: false,
   state: 'normal',
   pullT: 0, blockedFrames: 0,
-  airShots: PISTOL.airShots, airBlasts: RPG.airBlasts, airJumps: MOVE.airJumps, facing: 1, animT: 0, aim: { x: 1, y: 0 },
+  airShots: PISTOL.airShots, airBlasts: RPG.airBlasts, airJumps: MOVE.airJumps, airDashes: SWORD.airDashes, swordDashT: 0, dashDir: { x: 1, y: 0 }, facing: 1, animT: 0, aim: { x: 1, y: 0 },
 };
 const SPAWN = { x: 4 * TILE, y: 23 * TILE };
 
@@ -299,6 +305,20 @@ function updatePlayer(dt) {
   p.touchL = rectHitsSolid(p.x - 1, p.y + 2, p.w, p.h - 4);
   p.touchR = rectHitsSolid(p.x + 1, p.y + 2, p.w, p.h - 4);
 
+  if (p.swordDashT > 0) {
+    if (p.bufferT > 0) {
+      p.swordDashT = 0; p.vx *= SWORD.dashKeep; p.vy *= SWORD.dashKeep;
+    } else {
+      p.swordDashT -= dt;
+      p.vx = p.dashDir.x * SWORD.airDashSpeed; p.vy = p.dashDir.y * SWORD.airDashSpeed;
+      if (p.swordDashT <= 0) { p.vx *= SWORD.dashKeep; p.vy *= SWORD.dashKeep; }
+      moveBody(p, dt);
+      if (p.hitX || p.hitY) p.swordDashT = 0;
+      if (Math.random() < 0.5) game.ghosts.push({ x: p.x, y: p.y, life: 0.15 });
+      return;
+    }
+  }
+
   if (p.state === 'hookPull') {
     const h = game.hook, c = center(p);
     const d = norm(h.x - c.x, h.y - c.y);
@@ -361,7 +381,7 @@ function updatePlayer(dt) {
   p.wasGrounded = p.grounded;
   const fallSpeed = p.vy;
   moveBody(p, dt);
-  if (p.grounded) { p.airShots = PISTOL.airShots; p.airBlasts = RPG.airBlasts; p.airJumps = MOVE.airJumps; }
+  if (p.grounded) { p.airShots = PISTOL.airShots; p.airBlasts = RPG.airBlasts; p.airJumps = MOVE.airJumps; p.airDashes = SWORD.airDashes; }
   if (p.grounded && !p.wasGrounded && fallSpeed > 200) {
     spawnFx('fx_dust', p.x - 3, p.y + p.h - 4); spawnFx('fx_dust', p.x + p.w - 3, p.y + p.h - 4, true);
     if (fallSpeed > 380) game.shake = Math.max(game.shake, 2);
@@ -415,6 +435,9 @@ function fire() {
     audio.tone(300, 0.1, 'sawtooth', 0.05, 400);
     game.hook = { state: 'fly', x: ox, y: oy, vx: a.x * HOOK.speed, vy: a.y * HOOK.speed, ang, target: null };
     if (block) latchHook(block.x - a.x, block.y - a.y);
+  } else if (w.id === 'sword') {
+    game.cooldown = w.cooldown;
+    swordSlash();
   } else if (w.id === 'pistol') {
     game.cooldown = w.cooldown;
     spawnFx('fx_muzzle', ox, oy, false, ang);
@@ -437,7 +460,7 @@ function pistolRecoil() {
   const px = p.vx - r.x * along, py = p.vy - r.y * along;
   p.vx = r.x * along + px * PISTOL.perpKeep;
   p.vy = r.y * along + py * PISTOL.perpKeep;
-  p.dashT = PISTOL.dashTime;
+  p.dashT = PISTOL.dashTime; p.swordDashT = 0;
   p.jumping = false; p.wallLockT = 0.08;
   if (p.state !== 'normal') { p.state = 'normal'; game.hook = null; }
   for (let i = 0; i < 5; i++) particle(p.x + p.w / 2, p.y + p.h / 2, r.x * -40 + rand(-30, 30), r.y * -40 + rand(-30, 30), 0.25, '#c8bca8', 0);
@@ -462,7 +485,7 @@ function explode(x, y) {
     if (iy < 0 && p.vy > 0) p.vy = 0;
     if (Math.sign(ix) !== Math.sign(p.vx)) p.vx *= 0.3;
     p.vx += ix; p.vy += iy;
-    p.jumping = false; p.coyoteT = 0; p.grounded = false; p.wallLockT = 0.12;
+    p.jumping = false; p.coyoteT = 0; p.grounded = false; p.wallLockT = 0.12; p.swordDashT = 0;
     if (p.state !== 'normal') { p.state = 'normal'; game.hook = null; }
   }
   for (const e of game.enemies) {
@@ -480,7 +503,7 @@ function latchHook(x, y) {
   const h = game.hook;
   h.state = 'latched'; h.x = x; h.y = y;
   player.state = 'hookPull'; player.pullT = 0; player.blockedFrames = 0;
-  player.jumping = false; player.dashT = 0;
+  player.jumping = false; player.dashT = 0; player.swordDashT = 0;
   audio.tone(160, 0.08, 'square', 0.08);
   for (let i = 0; i < 6; i++) particle(x, y, rand(-50, 50), rand(-50, 50), 0.25, '#c8d0dc', 200);
 }
@@ -552,6 +575,42 @@ function updateProjectiles(dt) {
     if (pr.type === 'rocket' && Math.random() < 0.6) particle(pr.x - pr.vx * 0.02, pr.y - pr.vy * 0.02, rand(-10, 10), rand(-20, 0), 0.4, pick(['#6b5f74', '#8a7f94', '#ffb347']), -20);
   }
   game.projectiles = game.projectiles.filter(p => !p.dead);
+}
+
+function swordSlash() {
+  const p = player, a = p.aim;
+  game.slash = { t: 0, ang: Math.atan2(a.y, a.x), flip: a.x < 0, hit: new Set() };
+  audio.noise(0.12, 0.1, 4000); audio.tone(700, 0.08, 'triangle', 0.04, -400);
+  if (p.state === 'hookPull') { p.state = 'normal'; game.hook = null; }
+  if (!p.grounded && p.airDashes > 0) {
+    p.airDashes--;
+    p.swordDashT = SWORD.airDashTime;
+    p.dashDir = { x: a.x, y: a.y };
+    p.jumping = false; p.dashT = 0;
+  } else if (p.grounded && Math.abs(a.x) > 0.3) {
+    p.vx = Math.sign(a.x) * Math.max(Math.abs(p.vx), SWORD.groundLunge);
+  }
+}
+
+function updateSlash(dt) {
+  const sl = game.slash; if (!sl) return;
+  sl.t += dt;
+  if (sl.t >= SWORD.slashTime) { game.slash = null; return; }
+  const p = player, pv = weaponPivot(), a = { x: Math.cos(sl.ang), y: Math.sin(sl.ang) };
+  for (const e of game.enemies) {
+    if (e.dead || sl.hit.has(e)) continue;
+    const ec = center(e), d = norm(ec.x - pv.x, ec.y - pv.y);
+    if (d.len > SWORD.reach + e.w / 2 || d.x * a.x + d.y * a.y < SWORD.arcDot) continue;
+    sl.hit.add(e);
+    e.vx += a.x * SWORD.knock; e.vy += a.y * SWORD.knock - 80;
+    damage(e, SWORD.damage);
+    game.shake = Math.max(game.shake, 2);
+    for (let i = 0; i < 6; i++) particle(ec.x, ec.y, a.x * 80 + rand(-60, 60), a.y * 80 + rand(-60, 60), 0.25, pick(['#ffffff', '#c8f0ff']), 100);
+    if (!p.grounded) {
+      p.airDashes = SWORD.airDashes; p.airJumps = MOVE.airJumps;
+      if (a.y > SWORD.pogoAimY) { p.swordDashT = 0; p.vy = -SWORD.pogoV; p.jumping = false; }
+    }
+  }
 }
 
 function damage(e, n) {
@@ -629,6 +688,7 @@ function step(dt) {
   if (tapped('Digit1')) switchWeapon(0);
   if (tapped('Digit2')) switchWeapon(1);
   if (tapped('Digit3')) switchWeapon(2);
+  if (tapped('Digit4')) switchWeapon(3);
   if (tapped('KeyQ', 'PadLB')) switchWeapon(game.weapon - 1);
   if (tapped('KeyE', 'PadRB', 'PadY')) switchWeapon(game.weapon + 1);
   if (tapped('KeyR', 'PadStart')) resetPlayer();
@@ -640,7 +700,10 @@ function step(dt) {
 
   updatePlayer(dt);
   updateHook(dt);
+  updateSlash(dt);
   updateProjectiles(dt);
+  for (const gh of game.ghosts) gh.life -= dt;
+  game.ghosts = game.ghosts.filter(gh => gh.life > 0);
   for (const e of game.enemies) updateEnemy(e, dt);
   updateFx(dt);
   player.animT += dt;
@@ -709,16 +772,35 @@ function render() {
   for (const pr of game.projectiles) drawSprite(g, ART[pr.type === 'rocket' ? 'proj_rocket' : 'proj_bullet'][0], pr.x, pr.y, false, pr.ang);
 
   const ps = playerSprite();
+  for (const gh of game.ghosts) {
+    g.globalAlpha = gh.life / 0.15 * 0.4;
+    drawSprite(g, ps.img, gh.x + player.w / 2, gh.y + player.h - ps.img.height / 2, ps.flip);
+  }
+  g.globalAlpha = 1;
   drawSprite(g, ps.img, player.x + player.w / 2, player.y + player.h - ps.img.height / 2, ps.flip);
 
-  const wimg = ART[WEAPONS[game.weapon].sprite][0];
+  const w = WEAPONS[game.weapon], wimg = ART[w.sprite][0], sl = game.slash;
+  let wang = Math.atan2(player.aim.y, player.aim.x), wflip = player.aim.x < 0, kick = 0;
+  if (w.id === 'sword' && sl) {
+    const k = sl.t / SWORD.slashTime, dir = sl.flip ? -1 : 1;
+    wang = sl.ang + dir * SWORD.sweep * (2 * k - 1); wflip = sl.flip;
+  } else if (w.id !== 'sword' && game.cooldown > w.cooldown - 0.06) kick = -2;
   g.save();
   g.translate(Math.round(pv.x), Math.round(pv.y));
-  g.rotate(Math.atan2(player.aim.y, player.aim.x));
-  if (player.aim.x < 0) g.scale(1, -1);
-  const kick = game.cooldown > WEAPONS[game.weapon].cooldown - 0.06 ? -2 : 0;
+  g.rotate(wang);
+  if (wflip) g.scale(1, -1);
   g.drawImage(wimg, kick - 1, -Math.floor(wimg.height / 2));
   g.restore();
+
+  if (sl) {
+    const frames = ART.fx_slash, img = frames[Math.min(frames.length - 1, Math.floor(sl.t / SWORD.slashTime * frames.length))];
+    g.save();
+    g.translate(Math.round(pv.x), Math.round(pv.y));
+    g.rotate(sl.ang);
+    if (sl.flip) g.scale(1, -1);
+    g.drawImage(img, 0, -img.height / 2);
+    g.restore();
+  }
 
   for (const f of game.fx) {
     const frames = ART[f.sprite], img = frames[Math.min(frames.length - 1, Math.floor(f.t / f.dur * frames.length))];
@@ -765,12 +847,12 @@ function drawHud() {
   });
   const w = WEAPONS[game.weapon];
   ctx.fillStyle = '#fff2a0';
-  ctx.fillText(w.name, x0 + 62 * S, y0 + S);
-  const pips = w.id === 'pistol' ? [PISTOL.airShots, player.airShots] : w.id === 'rpg' ? [RPG.airBlasts, player.airBlasts] : null;
+  ctx.fillText(w.name, x0 + WEAPONS.length * 20 * S + 2 * S, y0 + S);
+  const pips = w.id === 'pistol' ? [PISTOL.airShots, player.airShots] : w.id === 'rpg' ? [RPG.airBlasts, player.airBlasts] : w.id === 'sword' ? [SWORD.airDashes, player.airDashes] : null;
   if (pips) {
     for (let i = 0; i < pips[0]; i++) {
       ctx.fillStyle = i < pips[1] ? '#fff2a0' : '#3a3046';
-      ctx.fillRect(x0 + 62 * S + i * 4 * S, y0 + 9 * S, 3 * S, 3 * S);
+      ctx.fillRect(x0 + WEAPONS.length * 20 * S + 2 * S + i * 4 * S, y0 + 9 * S, 3 * S, 3 * S);
     }
   }
   if (game.showHelp) {
@@ -779,12 +861,13 @@ function drawHud() {
       'R-STICK aim · RT/X fire · LT/B drop hook · LB/RB/Y swap · START reset · SELECT hide',
     ] : [
       'A/D move · SPACE jump, again in the air = double jump (hold = higher, wall-jump on walls)',
-      'MOUSE aim · CLICK fire · 1/2/3, Q/E or wheel swap · R reset · H hide',
+      'MOUSE aim · CLICK fire · 1-4, Q/E or wheel swap · R reset · H hide',
     ];
     lines.push(
       'RPG: shoot the floor → rocket-jump, shoot down again in the air → double jump',
       'HOOK: wall = pull you, enemy = pull it, jump = let go',
       'PISTOL: recoil pushes you straight away from the shot (3 air shots, refill on landing)',
+      'SWORD: slash · in the air = dash toward aim · hit an enemy mid-air = dash + double jump back, slash down on it = bounce',
     );
     const lh = fs * 1.35, by = offY + VIEW_H * S - lines.length * lh - 4 * S;
     ctx.fillStyle = 'rgba(13,10,18,0.65)';
