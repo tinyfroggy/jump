@@ -16,12 +16,12 @@ const MOVE = {
 };
 
 const WEAPONS = [
-  { id: 'rpg',    name: 'RPG',    sprite: 'weapon_rpg',    icon: 'icon_rpg',    cooldown: 0.7 },
+  { id: 'rpg',    name: 'RPG',    sprite: 'weapon_rpg',    icon: 'icon_rpg',    cooldown: 0.45 },
   { id: 'hook',   name: 'HOOK',   sprite: 'weapon_hook',   icon: 'icon_hook',   cooldown: 0.25 },
   { id: 'pistol', name: 'PISTOL', sprite: 'weapon_pistol', icon: 'icon_pistol', cooldown: 0.22 },
 ];
 
-const RPG = { speed: 300, radius: 52, minPush: 230, maxPush: 560, upBias: 110, enemyPush: 420 };
+const RPG = { speed: 300, radius: 52, minPush: 230, maxPush: 560, upBias: 110, enemyPush: 420, airBlasts: 1, airBlastDist: 10, airBlastAimY: 0.3 };
 const HOOK = { speed: 700, range: 300, pullPlayer: 430, pullEnemy: 380, retract: 900, maxPullTime: 1.2 };
 const PISTOL = { speed: 720, recoil: 300, perpKeep: 0.25, dashTime: 0.16, dashGravity: 0.12, airShots: 3 };
 
@@ -230,7 +230,7 @@ const player = {
   coyoteT: 0, bufferT: 0, wallLockT: 0, dashT: 0, jumping: false,
   state: 'normal',
   pullT: 0, blockedFrames: 0,
-  airShots: PISTOL.airShots, facing: 1, animT: 0, aim: { x: 1, y: 0 },
+  airShots: PISTOL.airShots, airBlasts: RPG.airBlasts, facing: 1, animT: 0, aim: { x: 1, y: 0 },
 };
 const SPAWN = { x: 4 * TILE, y: 23 * TILE };
 
@@ -355,7 +355,7 @@ function updatePlayer(dt) {
   p.wasGrounded = p.grounded;
   const fallSpeed = p.vy;
   moveBody(p, dt);
-  if (p.grounded) p.airShots = PISTOL.airShots;
+  if (p.grounded) { p.airShots = PISTOL.airShots; p.airBlasts = RPG.airBlasts; }
   if (p.grounded && !p.wasGrounded && fallSpeed > 200) {
     spawnFx('fx_dust', p.x - 3, p.y + p.h - 4); spawnFx('fx_dust', p.x + p.w - 3, p.y + p.h - 4, true);
     if (fallSpeed > 380) game.shake = Math.max(game.shake, 2);
@@ -397,7 +397,12 @@ function fire() {
     game.cooldown = w.cooldown;
     spawnFx('fx_muzzle', ox, oy, false, ang);
     audio.noise(0.15, 0.12, 2500);
+    const c = center(player);
     if (block) explode(block.x, block.y);
+    else if (!player.grounded && player.airBlasts > 0 && a.y > RPG.airBlastAimY) {
+      player.airBlasts--;
+      explode(c.x + a.x * RPG.airBlastDist, c.y + a.y * RPG.airBlastDist);
+    }
     else game.projectiles.push({ type: 'rocket', x: ox, y: oy, vx: a.x * RPG.speed, vy: a.y * RPG.speed, life: 2.5, ang });
   } else if (w.id === 'hook') {
     game.cooldown = w.cooldown;
@@ -755,9 +760,10 @@ function drawHud() {
   const w = WEAPONS[game.weapon];
   ctx.fillStyle = '#fff2a0';
   ctx.fillText(w.name, x0 + 62 * S, y0 + S);
-  if (w.id === 'pistol') {
-    for (let i = 0; i < PISTOL.airShots; i++) {
-      ctx.fillStyle = i < player.airShots ? '#fff2a0' : '#3a3046';
+  const pips = w.id === 'pistol' ? [PISTOL.airShots, player.airShots] : w.id === 'rpg' ? [RPG.airBlasts, player.airBlasts] : null;
+  if (pips) {
+    for (let i = 0; i < pips[0]; i++) {
+      ctx.fillStyle = i < pips[1] ? '#fff2a0' : '#3a3046';
       ctx.fillRect(x0 + 62 * S + i * 4 * S, y0 + 9 * S, 3 * S, 3 * S);
     }
   }
@@ -770,7 +776,8 @@ function drawHud() {
       'MOUSE aim · CLICK fire · 1/2/3, Q/E or wheel swap · R reset · H hide',
     ];
     lines.push(
-      'RPG: shoot the floor → rocket-jump   HOOK: wall = pull you, enemy = pull it, jump = let go',
+      'RPG: shoot the floor → rocket-jump, shoot down again in the air → double jump',
+      'HOOK: wall = pull you, enemy = pull it, jump = let go',
       'PISTOL: recoil pushes you straight away from the shot (3 air shots, refill on landing)',
     );
     const lh = fs * 1.35, by = offY + VIEW_H * S - lines.length * lh - 4 * S;
