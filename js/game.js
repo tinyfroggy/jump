@@ -156,7 +156,7 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => { keys.clear(); mouse.down = false; });
-canvas.addEventListener('mousemove', e => { mouse.sx = e.clientX; mouse.sy = e.clientY; });
+canvas.addEventListener('mousemove', e => { mouse.sx = e.clientX; mouse.sy = e.clientY; pad.active = false; });
 canvas.addEventListener('mousedown', e => {
   audio.unlock();
   if (e.button === 0) { mouse.down = true; mouse.clicked = true; }
@@ -165,6 +165,33 @@ canvas.addEventListener('mousedown', e => {
 addEventListener('mouseup', e => { if (e.button === 0) mouse.down = false; });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('wheel', e => { e.preventDefault(); switchWeapon(game.weapon + (e.deltaY > 0 ? 1 : -1)); }, { passive: false });
+
+const PAD = { dead: 0.3, aimDead: 0.35, reticle: 40 };
+const PAD_BUTTONS = { 0: 'PadA', 1: 'PadB', 2: 'PadX', 3: 'PadY', 4: 'PadLB', 5: 'PadRB', 6: 'PadLT', 7: 'PadRT', 8: 'PadBack', 9: 'PadStart', 12: 'PadUp', 13: 'PadDown', 14: 'PadLeft', 15: 'PadRight' };
+const PAD_CODES = [...Object.values(PAD_BUTTONS), 'PadStickLeft', 'PadStickRight'];
+const pad = { active: false };
+addEventListener('gamepadconnected', () => { pad.active = true; });
+
+function pollGamepad() {
+  const list = navigator.getGamepads ? [...navigator.getGamepads()] : [];
+  const gp = list.find(g => g && g.connected);
+  if (!gp) return;
+  const now = new Set();
+  for (const [i, code] of Object.entries(PAD_BUTTONS)) {
+    const b = gp.buttons[i];
+    if (b && (b.pressed || b.value > 0.5)) now.add(code);
+  }
+  const lx = gp.axes[0] || 0;
+  if (lx < -PAD.dead) now.add('PadStickLeft');
+  if (lx > PAD.dead) now.add('PadStickRight');
+  for (const code of PAD_CODES) {
+    if (now.has(code)) { if (!keys.has(code)) pressed.add(code); keys.add(code); }
+    else keys.delete(code);
+  }
+  const r = norm(gp.axes[2] || 0, gp.axes[3] || 0);
+  if (now.size || r.len > PAD.aimDead) pad.active = true;
+  if (r.len > PAD.aimDead) player.aim = { x: r.x, y: r.y };
+}
 
 const held = (...codes) => codes.some(c => keys.has(c));
 const tapped = (...codes) => codes.some(c => pressed.has(c));
@@ -262,10 +289,10 @@ function wallJump(side) {
 
 function updatePlayer(dt) {
   const p = player;
-  const ix = (held('KeyD', 'ArrowRight') ? 1 : 0) - (held('KeyA', 'ArrowLeft') ? 1 : 0);
+  const ix = (held('KeyD', 'ArrowRight', 'PadRight', 'PadStickRight') ? 1 : 0) - (held('KeyA', 'ArrowLeft', 'PadLeft', 'PadStickLeft') ? 1 : 0);
   if (ix !== 0) p.facing = ix;
-  const jumpHeld = held('Space', 'KeyW', 'ArrowUp');
-  if (tapped('Space', 'KeyW', 'ArrowUp')) p.bufferT = MOVE.buffer;
+  const jumpHeld = held('Space', 'KeyW', 'ArrowUp', 'PadA');
+  if (tapped('Space', 'KeyW', 'ArrowUp', 'PadA')) p.bufferT = MOVE.buffer;
   p.bufferT -= dt; p.wallLockT -= dt; p.dashT -= dt;
 
   p.touchL = rectHitsSolid(p.x - 1, p.y + 2, p.w, p.h - 4);
@@ -581,20 +608,23 @@ function step(dt) {
   game.t += dt;
   game.cooldown -= dt;
 
-  const mw = mouseWorld(), pv = weaponPivot();
-  const a = norm(mw.x - pv.x, mw.y - pv.y);
-  if (a.len > 1) player.aim = { x: a.x, y: a.y };
+  pollGamepad();
+  if (!pad.active) {
+    const mw = mouseWorld(), pv = weaponPivot();
+    const a = norm(mw.x - pv.x, mw.y - pv.y);
+    if (a.len > 1) player.aim = { x: a.x, y: a.y };
+  }
 
   if (tapped('Digit1')) switchWeapon(0);
   if (tapped('Digit2')) switchWeapon(1);
   if (tapped('Digit3')) switchWeapon(2);
-  if (tapped('KeyQ')) switchWeapon(game.weapon - 1);
-  if (tapped('KeyE')) switchWeapon(game.weapon + 1);
-  if (tapped('KeyR')) resetPlayer();
-  if (tapped('KeyH')) game.showHelp = !game.showHelp;
+  if (tapped('KeyQ', 'PadLB')) switchWeapon(game.weapon - 1);
+  if (tapped('KeyE', 'PadRB', 'PadY')) switchWeapon(game.weapon + 1);
+  if (tapped('KeyR', 'PadStart')) resetPlayer();
+  if (tapped('KeyH', 'PadBack')) game.showHelp = !game.showHelp;
 
-  if (mouse.clicked || tapped('KeyF', 'KeyJ')) fire();
-  if (mouse.rclicked) releaseHook();
+  if (mouse.clicked || tapped('KeyF', 'KeyJ', 'PadRT', 'PadX')) fire();
+  if (mouse.rclicked || tapped('PadLT', 'PadB')) releaseHook();
   mouse.clicked = false; mouse.rclicked = false;
 
   updatePlayer(dt);
@@ -690,7 +720,7 @@ function render() {
   }
   g.globalAlpha = 1;
 
-  const mw = mouseWorld();
+  const mw = pad.active ? { x: pv.x + player.aim.x * PAD.reticle, y: pv.y + player.aim.y * PAD.reticle } : mouseWorld();
   const mx = Math.round(mw.x), my = Math.round(mw.y);
   g.fillStyle = '#fff2a0';
   g.fillRect(mx - 4, my, 3, 1); g.fillRect(mx + 2, my, 3, 1); g.fillRect(mx, my - 4, 1, 3); g.fillRect(mx, my + 2, 1, 3);
@@ -732,12 +762,17 @@ function drawHud() {
     }
   }
   if (game.showHelp) {
-    const lines = [
+    const lines = pad.active ? [
+      'L-STICK move · A jump (hold = higher, wall-jump on walls)',
+      'R-STICK aim · RT/X fire · LT/B drop hook · LB/RB/Y swap · START reset · SELECT hide',
+    ] : [
       'A/D move · SPACE jump (hold = higher, wall-jump on walls)',
       'MOUSE aim · CLICK fire · 1/2/3, Q/E or wheel swap · R reset · H hide',
+    ];
+    lines.push(
       'RPG: shoot the floor → rocket-jump   HOOK: wall = pull you, enemy = pull it, jump = let go',
       'PISTOL: recoil pushes you straight away from the shot (3 air shots, refill on landing)',
-    ];
+    );
     const lh = fs * 1.35, by = offY + VIEW_H * S - lines.length * lh - 4 * S;
     ctx.fillStyle = 'rgba(13,10,18,0.65)';
     ctx.fillRect(offX, by - 2 * S, VIEW_W * S, lines.length * lh + 6 * S);
