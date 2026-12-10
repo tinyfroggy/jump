@@ -9,7 +9,7 @@ import { moveBody } from '../world/physics.js';
 const TUNING = {
   speed: 700, range: 300, retract: 900, stowDist: 10, substep: 2,
   pullPlayer: 430, maxPullTime: 1.2, arriveDist: 8, stuckFrames: 2, stuckRatio: 0.3, slingshot: 0.8,
-  snapSteps: 12, hugSteps: 4,
+  snapSteps: 12, hugSteps: 4, lipReach: 16, lipStep: 8,
   grabPad: 2, grabFlash: 0.15, pullEnemy: 380, dropDist: 18, dropStun: 0.6, dropToss: 60,
 };
 
@@ -20,8 +20,22 @@ function snapToAnchor(level, p, anchor) {
     p.y += d.y;
   }
   const side = Math.sign(d.x);
-  if (Math.abs(d.x) <= 0.3) return;
+  if (Math.abs(d.x) <= 0.3) return 0;
   for (let i = 0; i < TUNING.hugSteps && !level.rectHitsSolid(p.x + side, p.y, p.w, p.h); i++) p.x += side;
+  return side;
+}
+
+function climbLip(level, p, side) {
+  if (!side || !level.rectHitsSolid(p.x + side, p.y, p.w, p.h)) return;
+  for (let k = 1; k <= TUNING.lipReach; k++) {
+    if (level.rectHitsSolid(p.x, p.y - k, p.w, p.h)) return;
+    const x = p.x + side * TUNING.lipStep;
+    if (!level.rectHitsSolid(x, p.y - k, p.w, p.h)) {
+      p.y -= k;
+      p.x = x;
+      return;
+    }
+  }
 }
 
 function dropHook(st) {
@@ -46,11 +60,12 @@ function createPull(st) {
         return false;
       }
       if (d.len < TUNING.arriveDist || stuck >= TUNING.stuckFrames || t > TUNING.maxPullTime) {
-        snapToAnchor(world.level, p, h);
+        const side = snapToAnchor(world.level, p, h);
         p.ability = null;
         dropHook(st);
         p.vx = 0;
         p.vy = 0;
+        climbLip(world.level, p, side);
         play('hookArrive');
         return false;
       }
