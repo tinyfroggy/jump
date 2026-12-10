@@ -189,7 +189,7 @@ def main():
     email = re.compile(rb'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}')
     allowed = {b'noreply@anthropic.com'}
     patterns = [rb'-----BEGIN [A-Z ]*PRIVATE KEY', rb'gh[pousr]_[A-Za-z0-9]{20,}', rb'sk-[A-Za-z0-9-]{20,}', rb'AKIA[0-9A-Z]{16}',
-                rb'/home/[a-z]', rb'/Users/[A-Za-z]', rb'/tmp/claude']
+                rb'/home/[a-z]', rb'/Users/[A-Za-z]', rb'/tmp/' + rb'claude']  # split so this file does not match itself
     hits = []
     for p in on_disk:
         if p.endswith(('.mp4', '.png')):
@@ -203,7 +203,7 @@ def main():
         for pat in patterns:
             if re.search(pat, b):
                 hits.append(f'{p}: {pat.decode()}')
-    forbidden = [p for p in on_disk if re.search(r'(^|/)(\.git|\.env|MASTER-PLAN\.md|BIT-TASKS\.md|JUMP-CURRENT-STATE\.md|node_modules|\.frames)', p)]
+    forbidden = [p for p in on_disk if re.search(r'(^|/)(\.git(/|$)|\.env|MASTER-PLAN\.md|BIT-TASKS\.md|JUMP-CURRENT-STATE\.md|node_modules|\.frames)', p)]
     check('no private data, secrets, user files or Git history', not hits and not forbidden, '; '.join((hits + forbidden)[:8]))
 
     # 10. Size and checksum
