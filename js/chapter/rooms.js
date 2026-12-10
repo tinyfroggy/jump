@@ -115,6 +115,7 @@ export const ROOMS = {
   },
   s3: {
     name: "The Examiner's Notes", zone: 'Secret', secret: true, subtitle: 'Marginalia', map: MAPS.s3,
+    entries: { T0: [5, 15] },
     params: {
       S: [
         'Notes, page 1: "They all try to climb it. Few think to fall through it."',

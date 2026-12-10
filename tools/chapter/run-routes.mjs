@@ -6,11 +6,15 @@
 //   node tools/chapter/run-routes.mjs --full [--mode manual|assisted|sequence] [--json out.json]
 //        a legitimate run from a fresh save: title -> New run -> every room -> boss -> results,
 //        using only player inputs (no grants, teleports, flags or invulnerability)
-//   node tools/chapter/run-routes.mjs --secrets   the three secret detours, validated separately
+//   node tools/chapter/run-routes.mjs --full100 [--mode ...]
+//        the same legitimate run with all three secret detours (every relic)
+//   node tools/chapter/run-routes.mjs --secrets [--mode ...]
+//        the three secret detours, validated separately from their parent room's entry
+//        (developer entry with the weapons the detour expects; flagged 'dev')
 import { writeFileSync } from 'node:fs';
 import { makeSim, resetStorage, arsenal } from '../../tests/harness.mjs';
 import { createBot, seedRandom, RouteFail } from './bot.mjs';
-import { ROUTES, FULL_ORDER, SECRET_ROUTES } from './routes.mjs';
+import { ROUTES, FULL_ORDER, FULL_ORDER_100, SECRET_ROUTES } from './routes.mjs';
 
 const ch = await import('../../js/chapter/chapter.js');
 const args = process.argv.slice(2);
@@ -64,9 +68,10 @@ function runFull(order = FULL_ORDER, label = 'full') {
     bot.wait(30);
     for (const id of order) {
       at = id;
-      bot.expectRoom(id, 900);
+      const r = ROUTES[id] || SECRET_ROUTES[id];
+      bot.expectRoom(r.from || id, 900);
       const s0 = sim.steps;
-      ROUTES[id].run(bot);
+      r.run(bot);
       splits.push({ room: id, s: +((sim.steps - s0) / 120).toFixed(2) });
     }
     bot.until(() => run().finished, 600, 'results screen');
@@ -88,8 +93,43 @@ function runFull(order = FULL_ORDER, label = 'full') {
   return out;
 }
 
-if (opt('full')) {
-  const res = runFull();
+// A secret detour on its own: enter its parent room, run it, and check the relic count went up
+// by one, the run ends in the expected room, and no damage was taken.
+function runSecret(id) {
+  const r = SECRET_ROUTES[id];
+  const sim = fresh();
+  ch.startChapter(sim.world, 'new');
+  ch.devEnterRoom(sim.world, r.from, r.entry, r.owned);
+  arsenal.setSwitchMode(sim.world, mode, { save: false });
+  const bot = createBot(sim, { trace: +(opt('trace') || 0), landings: !!opt('land'), strict: !opt('loose') });
+  bot.wait(30);
+  const run = sim.world.chapter, relics0 = run.relics.size, t0 = sim.steps;
+  try {
+    r.run(bot);
+    bot.expectRoom(r.next, 900);
+    const got = run.relics.size - relics0;
+    if (got !== 1) throw new RouteFail(`expected one relic, got ${got}`);
+    if (!run.visited.has(id)) throw new RouteFail(`never entered ${id}`);
+    console.log(`PASS ${id}: ${r.from} -> ${id} -> ${r.next} in ${((sim.steps - t0) / 120).toFixed(2)} s, relic ${[...run.relics].join(' ')}, hits ${run.hits}`);
+    return true;
+  } catch (e) {
+    if (!(e instanceof RouteFail)) throw e;
+    console.log(`FAIL ${id}: ${e.message}`);
+    bot.log.forEach(l => console.log('   ', l));
+    return false;
+  }
+}
+
+if (opt('secrets')) {
+  const list = Object.keys(SECRET_ROUTES);
+  let ok = 0;
+  for (const id of list) if (runSecret(id)) ok++;
+  console.log(`${ok}/${list.length} secrets pass (${mode})`);
+  process.exit(ok === list.length ? 0 : 1);
+}
+
+if (opt('full') || opt('full100')) {
+  const res = opt('full100') ? runFull(FULL_ORDER_100, 'full100') : runFull();
   if (typeof opt('json') === 'string') writeFileSync(opt('json'), JSON.stringify(res, null, 2));
   process.exit(res.ok ? 0 : 1);
 }

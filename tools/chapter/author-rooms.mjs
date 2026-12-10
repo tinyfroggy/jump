@@ -156,7 +156,7 @@ const room = (id, w, h) => (R[id] = new Grid(w, h));
   g.fill(13, 13, 22, 14, '#').fill(13, 15, 22, 15, 'v'); // spike ceiling: a single hop clears, a double jump does not
   g.set(36, 19, 'h').set(47, 19, 'h');
   g.fill(51, 17, 51, 19, 'X');              // cracked barrier: a charger (or you) breaks it
-  g.fill(51, 1, 51, 16, '#');
+  g.fill(51, 10, 51, 16, '#');             // wall below the far ledge only: the secret gap stays open above it
   g.fill(54, 20, 63, 20, '~');              // second skim
   g.fill(54, 13, 63, 14, '#').fill(54, 15, 63, 15, 'v');
   g.door('R', 17, 19);

@@ -260,7 +260,9 @@ function enterRoom(world, id, how) {
     else if (side === 'T') { p.y = level.height - p.h - 1; p.x += (to.a - from.a) * k; p.vy = Math.min(p.vy, -320); }
     else if (side === 'B') { p.y = 1; p.x += (to.a - from.a) * k; }
     p.iframeT = Math.max(p.iframeT || 0, HEALTH.entryIframes);
-    const sp = entrySpawn(info, how.door.key) || (info.spawn && { ...info.spawn, key: `${id}:spawn` });
+    // Respawn cell for this door; rooms without one keep the landing point (never crash on a door).
+    const sp = entrySpawn(info, how.door.key) || (info.spawn && { ...info.spawn, key: `${id}:spawn` })
+      || { x: p.x + p.w / 2, bottom: level.height - TILE, key: `${id}:${how.door.key}` };
     run.checkpoint = { room: id, x: sp.x, bottom: sp.bottom, key: sp.key };
     run.safe = { x: sp.x, bottom: sp.bottom };
   }

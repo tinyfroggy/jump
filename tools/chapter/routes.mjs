@@ -291,4 +291,101 @@ route('arena', {
 });
 
 export const FULL_ORDER = Object.keys(ROUTES);
+
+// Secret detours. Each starts at the entry of its parent room (`from`) and ends where the main
+// path resumes; `replaces` lists the main-path routes it stands in for in a 100% run.
 export const SECRET_ROUTES = {};
+const secret = (id, def) => (SECRET_ROUTES[id] = { id, ...def });
+
+// S1 The Undercroft: the cracked cap on r03's last pillar drops into s1. Climb to the relic shelf
+// (jump, double jump, pistol down, sword dash across under the spikes), drop past the charger
+// and come out in r05's lower passage, below the hook pedestal: r04 is skipped entirely.
+secret('s1', {
+  from: 'r03', entry: 'L0', owned: ['pistol'], next: 'r06', replaces: ['r03', 'r04', 'r05'],
+  run(b) {
+    const dj = [{ at: 'apex', do: 'jump' }];
+    b.go(6.4, { release: false }).leap('right', dj);
+    b.go(15.5, { release: false }).leap('right', [{ at: 'apex', do: 'jump' }, { at: 'apex', do: 'fire:pistol:160' }, { at: 30, do: 'slash:-10' }]);
+    b.go(33.4, { release: false }).leap('right', dj);
+    b.go(42.4, { release: false }).leap('right', [...dj, { at: 'apex', do: 'fire:pistol:160' }]);
+    b.walk(53.5, 0.1).slash(90).wait(5);
+    b.expectRoom('s1', 600).land();
+    b.walk(8.4, 0.1).leap('right', [], { release: true });          // onto the crumble step
+    b.walk(12.0, 0.1);
+    b.jumpHold().apex().jumpHold().apex().release('jump');
+    b.fire('pistol', 90).apex().slash(-25).hold('right').land().release('right');
+    b.dashReady().hold('right').until(bb => bb.feet > 11, 600, 'off the shelf');
+    b.jumpHold().apex().release('jump');
+    b.slash(-5).land();                                              // over the charger
+    b.until(() => { b.dodgeCharge(); return b.room !== 's1'; }, 900, 'leave s1');
+    b.stop().expectRoom('r05', 300);
+    // Lower passage -> upper floor (the hook pedestal), then the normal r05 route.
+    b.walk(14.6, 0.1).dashReady();
+    b.leap(null, [{ at: 'apex', do: 'jump' }, { at: bb => bb.feet < 23.7, do: 'go:left' }], { release: true });
+    ROUTES.r05.run(b);
+  },
+});
+
+// S2 The Forgotten Mortar: climb to r07's high shelf, hook across the gap to the far ledge,
+// break the cracked wall, take the early rocket launcher and rocket-jump to the relic. Back
+// through the same door, down to the barrier, through it and over the second skim.
+secret('s2', {
+  from: 'r07', entry: 'L0', owned: ['pistol', 'hook'], next: 'r08', replaces: ['r07'],
+  run(b) {
+    const skim = [{ at: 1, do: 'hold:machinegun:125' }, { at: 4, do: 'release' }];
+    b.walk(8.5, 0.3).walk(12.3, 0.1);
+    b.leap('right', skim, { release: true });
+    b.walk(25.2, 0.1);
+    if (b.seq) b.cycleTo('pistol');
+    b.reload('pistol').dashReady();
+    b.jumpHold().apex().jumpHold().apex().release('jump');
+    b.fire('pistol', 90).apex().slash(-25).hold('right').land().release('right');
+    b.walk(34.4, 0.1);
+    if (b.seq) b.cycleTo('hook');
+    b.perch(52, 9);
+    b.walk(63.2, 0.1).dashReady().slash(0).wait(20);
+    b.leave('right').expectRoom('s2', 300);
+    b.walk(14.5, 0.1);                                               // rocket launcher pedestal
+    b.walk(20.3, 0.1);
+    if (b.seq) b.cycleTo('rpg');
+    b.reload('rpg').dashReady();
+    b.leap(null, [{ at: 2, do: 'fire:rpg:90' }, { at: bb => bb.feet < 3.9, do: 'go:right' }], { release: true });
+    b.leap('right', [{ at: bb => bb.x > 24.6, do: 'stop' }], { release: true });
+    b.walk(26.5, 0.1).dashReady().hold('left').until(bb => bb.feet > 4.5, 300, 'off the shelf');
+    b.land().stop();
+    b.leave('left').expectRoom('r07', 300);
+    b.walk(53.0, 0.1).hold('left').until(bb => bb.feet > 10, 300, 'off the ledge');
+    b.land().stop();
+    b.walk(47.0, 0.1).dashReady().slash(0).wait(30);                 // sword dash through the barrier
+    b.walk(51.8, 0.1);
+    if (b.seq) b.cycleTo('machinegun');
+    b.go(53.1, { release: false });
+    b.leap('right', skim, { release: true });
+    b.leave('right');
+  },
+});
+
+// S3 The Examiner's Notes: strike the cracked floor just inside r14 and fall through. Relic on
+// the block, out the right door into r15's lower hall.
+secret('s3', {
+  from: 'r14', entry: 'L0', owned: ['pistol', 'hook', 'machinegun', 'rpg', 'sniper'], next: 'arena', replaces: ['r14', 'r15'],
+  run(b) {
+    b.walk(5.5, 0.1).slash(90).wait(5);
+    b.expectRoom('s3', 600).land();
+    b.walk(22.0, 0.1).leap('right', [{ at: 'apex', do: 'jump' }, { at: bb => bb.x > 27.5, do: 'stop' }], { release: true });
+    b.walk(27.6, 0.1);
+    b.leave('right').expectRoom('r15', 300);
+    ROUTES.r15.run(b);
+  },
+});
+
+// A 100% run: the main path with every secret detour in place of the rooms it replaces.
+export const FULL_ORDER_100 = (() => {
+  const out = [];
+  for (const id of FULL_ORDER) {
+    const s = Object.values(SECRET_ROUTES).find(r => r.replaces[0] === id);
+    if (s) out.push(s.id);
+    else if (!Object.values(SECRET_ROUTES).some(r => r.replaces.includes(id))) out.push(id);
+  }
+  return out;
+})();
