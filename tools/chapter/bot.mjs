@@ -102,8 +102,13 @@ export function createBot(sim, opts = {}) {
     hold(a) { input.hold(a); return b; },
     release(...as) { for (const a of as) input.release(a); return b; },
     tap(a, n = 1) { input.release(a); input.hold(a); b.step(n); input.release(a); return b; },
+    // Robustness runs: every aim is off by up to +-aimNoise degrees (own generator, so the
+    // game's random stream is untouched).
+    aimNoise: opts.aimNoise || 0,
+    noiseRand: (() => { let a = (opts.noiseSeed || 1) >>> 0; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 2 ** 32; }; })(),
     aim(deg) {
       // 0 = right, 90 = down, -90 = up (screen space), as the mouse produces.
+      if (b.aimNoise) deg += (b.noiseRand() * 2 - 1) * b.aimNoise;
       const r = deg * Math.PI / 180;
       world.player.aim = { x: Math.cos(r), y: Math.sin(r) };
       return b;

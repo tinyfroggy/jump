@@ -215,8 +215,20 @@ route('r12', {
       { at: bb => bb.pulling() && bb.distTo(30, 8) < 3, do: 'jump' },
       { at: bb => bb.x > 37, do: 'stop' },
     ], { release: true, end: bb => bb.ground });
+    r12Tail(b);
+  },
+});
+
+// r12 from the anchor perch (or the platform) to the exit: shared by the upper entry and the
+// Anvil Hall shortcut's lower entry.
+function r12Tail(b) {
     // From the anchor perch down to the platform; stand by the cracked wall and hop the charge.
     b.leap('right', [{ at: bb => bb.x > 44.6, do: 'stop' }], { release: true });
+    r12Platform(b);
+}
+
+// r12 from the charger's platform: stand by the cracked wall, hop the charge, climb out.
+function r12Platform(b) {
     const solid = (c, r) => b.world.level.isSolidAt((c + 0.5) * 16, (r + 0.5) * 16);
     b.walk(45.4, 0.1);
     b.until(() => { b.dodgeCharge(); return !solid(46, 14) && b.ground; }, 1500, 'charger breaks the wall');
@@ -224,8 +236,7 @@ route('r12', {
     b.leap('right', [{ at: 'apex', do: 'jump' }, { at: bb => bb.x > 53, do: 'stop' }], { release: true });
     b.walk(60.4, 0.1).leap('right', [{ at: bb => bb.x > 67.5, do: 'stop' }], { release: true, pogo: false });
     b.leave('right');
-  },
-});
+}
 
 // r13 Sight Line: take the sniper. Snipe the pillar sentry, then ride the flat recoil across the
 // r13 Sight Line: take the sniper and ride its flat recoil across the spike field to the pillar,
@@ -379,6 +390,41 @@ secret('s3', {
   },
 });
 
+// Shortcuts: sequence breaks the layout allows on purpose. Each one needs a tool the main path
+// only hands out later (the rocket launcher), so it can only be taken by someone who already
+// owns it (from the Forgotten Mortar secret) and never strands a player who does not.
+export const SHORTCUT_ROUTES = {};
+
+// Anvil Hall shortcut: clear the hall, rocket-jump onto the high right ledge, rocket the
+// reinforced wall from the ledge (the blast throws you back; double jump and dash back in), and
+// drop into the Slag Sluice's lower entry. Skips the Ash Vault and the Kiln Chimney.
+SHORTCUT_ROUTES.k1 = {
+  id: 'k1', from: 'r09', entry: 'L0', owned: ['pistol', 'hook', 'machinegun', 'rpg'], next: 'r13',
+  replaces: ['r09', 'r10', 'r11', 'r12'], via: ['r09', 'r12'],
+  run(b) {
+    b.walk(8, 0.3);
+    b.brawl();
+    b.walk(43.0, 0.1);
+    if (b.seq) b.cycleTo('rpg');
+    b.reload('rpg');
+    b.leap(null, [{ at: 2, do: 'fire:rpg:90' }, { at: bb => bb.feet < 6.6, do: 'go:right' }, { at: bb => bb.x > 45.5, do: 'stop' }], { release: true });
+    b.walk(46.5, 0.1).reload('rpg').dashReady();
+    b.hold('right').fire('rpg', 30).wait(12);                        // breaks the wall, throws you back
+    b.jumpHold().slash(0).land().stop();
+    b.leave('right').expectRoom('r12', 300);
+    b.walk(7.5, 0.1);
+    if (b.seq) b.cycleTo('hook');
+    b.perch(18, 12);
+    b.leap('right', [
+      { at: 'apex', do: 'hook:30,8' }, { at: 4, do: 'release' },
+      { at: bb => bb.pulling() && bb.distTo(30, 8) < 3, do: 'jump' },
+      { at: bb => bb.x > 37, do: 'stop' },
+    ], { release: true, end: bb => bb.ground });
+    b.leap('right', [{ at: 'apex', do: 'jump' }, { at: bb => bb.x > 44.6, do: 'stop' }], { release: true });
+    r12Platform(b);
+  },
+};
+
 // A 100% run: the main path with every secret detour in place of the rooms it replaces.
 export const FULL_ORDER_100 = (() => {
   const out = [];
@@ -386,6 +432,18 @@ export const FULL_ORDER_100 = (() => {
     const s = Object.values(SECRET_ROUTES).find(r => r.replaces[0] === id);
     if (s) out.push(s.id);
     else if (!Object.values(SECRET_ROUTES).some(r => r.replaces.includes(id))) out.push(id);
+  }
+  return out;
+})();
+
+// The fastest full run the bot knows: every relic, with the Anvil Hall shortcut (the early rocket
+// from the Forgotten Mortar opens it) in place of the Ash Vault, Kiln Chimney and Slag Sluice
+// upper route.
+export const FULL_ORDER_SHORTCUT = (() => {
+  const out = [];
+  for (const id of FULL_ORDER_100) {
+    if (id === 'r09') out.push('k1');
+    else if (!SHORTCUT_ROUTES.k1.replaces.includes(id)) out.push(id);
   }
   return out;
 })();

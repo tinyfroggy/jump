@@ -5,7 +5,7 @@
 // FNV checksum over the player's position and velocity after every step.
 import { makeSim, resetStorage, arsenal } from '../../tests/harness.mjs';
 import { createBot, seedRandom } from './bot.mjs';
-import { ROUTES, SECRET_ROUTES, FULL_ORDER, FULL_ORDER_100 } from './routes.mjs';
+import { ROUTES, SECRET_ROUTES, SHORTCUT_ROUTES, FULL_ORDER, FULL_ORDER_100, FULL_ORDER_SHORTCUT } from './routes.mjs';
 
 const ch = await import('../../js/chapter/chapter.js');
 export const SEED = 7;
@@ -17,7 +17,7 @@ export function fnv(hash, p) {
 }
 
 export function recordRun({ mode = 'assisted', order = 'full', tail = 30 } = {}) {
-  const ORDER = order === 'full100' ? FULL_ORDER_100 : FULL_ORDER;
+  const ORDER = order === 'full100' ? FULL_ORDER_100 : order === 'shortcut' ? FULL_ORDER_SHORTCUT : FULL_ORDER;
   resetStorage();
   const sim = makeSim('flat');
   arsenal.setSwitchMode(sim.world, mode, { save: false });
@@ -53,7 +53,7 @@ export function recordRun({ mode = 'assisted', order = 'full', tail = 30 } = {})
   const bot = createBot(sim, { strict: true });
   bot.wait(30);
   for (const id of ORDER) {
-    const r = ROUTES[id] || SECRET_ROUTES[id];
+    const r = ROUTES[id] || SECRET_ROUTES[id] || SHORTCUT_ROUTES[id];
     bot.expectRoom(r.from || id, 900);
     r.run(bot);
   }
@@ -74,9 +74,9 @@ export function recordRun({ mode = 'assisted', order = 'full', tail = 30 } = {})
 export function installReplay({ rec, actions, mode, seed }) {
   const J = window.JUMP, input = J.input;
   let i = -1, cur = null;
-  const seedRandom = s => {
+  const makeRandom = s => {
     let a = s >>> 0;
-    Math.random = () => {
+    return () => {
       a = (a + 0x6D2B79F5) >>> 0;
       let t = a;
       t = Math.imul(t ^ (t >>> 15), t | 1);
@@ -84,6 +84,14 @@ export function installReplay({ rec, actions, mode, seed }) {
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
   };
+  // Gameplay (machine-gun spread, enemy phases, effects) draws from Math.random, and so does the
+  // renderer, a display-rate-dependent number of times between steps. The simulation gets the
+  // seeded stream the Node recording used, restored at the start of every step; between steps
+  // (rendering) Math.random is a separate generator, so drawing frames never shifts gameplay.
+  let simRandom = null;
+  const drawRandom = makeRandom(12345);
+  const endStep = input.endStep.bind(input);
+  input.endStep = () => { endStep(); if (simRandom) Math.random = drawRandom; };
   const has = (mask, a) => { const k = actions.indexOf(a); return k >= 0 && (mask & (1 << k)) !== 0; };
   input.held = a => !!cur && has(cur[0], a);
   input.pressed = a => !!cur && has(cur[1], a);
@@ -98,11 +106,12 @@ export function installReplay({ rec, actions, mode, seed }) {
     if (i === 0) {
       localStorage.removeItem('jump.trial.v1');
       J.setSwitchMode(mode, { save: false });
-      seedRandom(seed);
+      Math.random = simRandom = makeRandom(seed);
       J.startChapter('new');
       ctl.lastRoom = world.chapter.roomId;
       ctl.rooms.push(ctl.lastRoom);
     } else {
+      Math.random = simRandom;
       const p = world.player;
       for (const v of [p.x, p.y, p.vx, p.vy]) ctl.hash = Math.imul(ctl.hash ^ Math.round(v * 1000), 16777619) >>> 0;
       const r = world.chapter && world.chapter.roomId;

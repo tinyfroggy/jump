@@ -8,13 +8,21 @@
 //        using only player inputs (no grants, teleports, flags or invulnerability)
 //   node tools/chapter/run-routes.mjs --full100 [--mode ...]
 //        the same legitimate run with all three secret detours (every relic)
+//   node tools/chapter/run-routes.mjs --shortcut [--mode ...]
+//        the 100% run that also takes the Anvil Hall rocket shortcut (k1)
+//   node tools/chapter/run-routes.mjs --shortcuts [--mode ...]
+//        the shortcut on its own from the Anvil Hall entry (developer entry; flagged 'dev')
+//   node tools/chapter/run-routes.mjs --robust [--trials 10] [--mode ...] [--json out.json]
+//        tolerance: every room route (and secret / shortcut) again with a random start delay
+//        (0-1.5 s, shifts every enemy's phase) and with aim errors of +-2 and +-4 degrees on
+//        every aimed action; reports the success rate per room (developer entry; damage = fail)
 //   node tools/chapter/run-routes.mjs --secrets [--mode ...]
 //        the three secret detours, validated separately from their parent room's entry
 //        (developer entry with the weapons the detour expects; flagged 'dev')
 import { writeFileSync } from 'node:fs';
 import { makeSim, resetStorage, arsenal } from '../../tests/harness.mjs';
 import { createBot, seedRandom, RouteFail } from './bot.mjs';
-import { ROUTES, FULL_ORDER, FULL_ORDER_100, SECRET_ROUTES } from './routes.mjs';
+import { ROUTES, FULL_ORDER, FULL_ORDER_100, FULL_ORDER_SHORTCUT, SECRET_ROUTES, SHORTCUT_ROUTES } from './routes.mjs';
 
 const ch = await import('../../js/chapter/chapter.js');
 const args = process.argv.slice(2);
@@ -29,15 +37,26 @@ function fresh() {
   return sim;
 }
 
-function runRoom(id) {
-  const r = ROUTES[id];
+function runRoom(id, perturb = null) {
+  const r = ROUTES[id] || SECRET_ROUTES[id] || SHORTCUT_ROUTES[id];
   if (!r) throw new Error(`no route for ${id}`);
   const sim = fresh();
   ch.startChapter(sim.world, 'new');
-  ch.devEnterRoom(sim.world, id, r.entry || null, r.owned || []);
+  ch.devEnterRoom(sim.world, r.from || id, r.entry || null, r.owned || []);
   arsenal.setSwitchMode(sim.world, mode, { save: false });
-  const bot = createBot(sim, { trace: +(opt('trace') || 0), landings: !!opt('land'), strict: !opt('loose') });
-  bot.wait(30);
+  const bot = createBot(sim, { trace: +(opt('trace') || 0), landings: !!opt('land'), strict: perturb ? false : !opt('loose'), ...(perturb || {}) });
+  bot.wait(30 + ((perturb && perturb.delay) || 0));
+  if (perturb) {
+    // Damage allowed (deaths too: the player respawns at the room entry and the script carries
+    // on from wherever that leaves it). Clean = completed without a single hit.
+    try {
+      r.run(bot);
+      if (r.next) bot.expectRoom(r.next, 900); else bot.until(() => sim.world.chapter.finished, 900, 'results');
+      perturb.hits = sim.world.chapter.hits;
+      perturb.deaths = sim.world.chapter.deaths;
+      return true;
+    } catch (e) { if (!(e instanceof RouteFail)) throw e; perturb.error = e.message; return false; }
+  }
   const t0 = sim.steps;
   try {
     r.run(bot);
@@ -68,7 +87,7 @@ function runFull(order = FULL_ORDER, label = 'full') {
     bot.wait(30);
     for (const id of order) {
       at = id;
-      const r = ROUTES[id] || SECRET_ROUTES[id];
+      const r = ROUTES[id] || SECRET_ROUTES[id] || SHORTCUT_ROUTES[id];
       bot.expectRoom(r.from || id, 900);
       const s0 = sim.steps;
       r.run(bot);
@@ -120,6 +139,68 @@ function runSecret(id) {
   }
 }
 
+// A shortcut on its own: enter its parent room, run it, end in the expected room, no damage,
+// and the rooms it skips are never entered.
+function runShortcut(id) {
+  const r = SHORTCUT_ROUTES[id];
+  const sim = fresh();
+  ch.startChapter(sim.world, 'new');
+  ch.devEnterRoom(sim.world, r.from, r.entry, r.owned);
+  arsenal.setSwitchMode(sim.world, mode, { save: false });
+  const bot = createBot(sim, { trace: +(opt('trace') || 0), landings: !!opt('land'), strict: !opt('loose') });
+  bot.wait(30);
+  const run = sim.world.chapter, t0 = sim.steps;
+  try {
+    r.run(bot);
+    bot.expectRoom(r.next, 900);
+    const skipped = r.replaces.filter(x => !r.via.includes(x));
+    const entered = skipped.filter(x => run.visited.has(x));
+    if (entered.length) throw new RouteFail(`entered skipped rooms ${entered.join(' ')}`);
+    console.log(`PASS ${id}: ${r.via.join(' -> ')} -> ${r.next} in ${((sim.steps - t0) / 120).toFixed(2)} s, skipping ${skipped.join(' ')}, hits ${run.hits}`);
+    return true;
+  } catch (e) {
+    if (!(e instanceof RouteFail)) throw e;
+    console.log(`FAIL ${id}: ${e.message}`);
+    bot.log.forEach(l => console.log('   ', l));
+    return false;
+  }
+}
+
+// Tolerance of every route to timing (start delay shifts enemy phases) and aim error.
+if (opt('robust')) {
+  const N = +(opt('trials') || 10);
+  const ids = [...Object.keys(ROUTES), ...Object.keys(SECRET_ROUTES), ...Object.keys(SHORTCUT_ROUTES)];
+  const kinds = [['delay 0-1.5 s', k => ({ delay: Math.floor(((k * 37) % N) / N * 180) })],
+    ['aim +-2 deg', k => ({ aimNoise: 2, noiseSeed: 101 + k, delay: k * 7 })],
+    ['aim +-4 deg', k => ({ aimNoise: 4, noiseSeed: 201 + k, delay: k * 7 })]];
+  const table = [];
+  console.log(`clean/completed out of ${N} trials each (${mode}); completed = reached the exit, damage allowed`);
+  console.log(`room   ${kinds.map(k => k[0].padEnd(14)).join(' ')}`);
+  for (const id of ids) {
+    const row = { room: id };
+    for (const [label, mk] of kinds) {
+      let ok = 0, clean = 0; const errs = [];
+      for (let k = 0; k < N; k++) {
+        const p = mk(k);
+        if (runRoom(id, p)) { ok++; if (!p.hits) clean++; } else errs.push(p.error.split(' | ')[0]);
+      }
+      row[label] = { clean, completed: ok, n: N, errors: [...new Set(errs)] };
+    }
+    table.push(row);
+    console.log(`${id.padEnd(6)} ${kinds.map(([l]) => `${row[l].clean}/${row[l].completed}`.padEnd(14)).join(' ')}  ${[...new Set(kinds.flatMap(([l]) => row[l].errors))].slice(0, 2).join('; ')}`);
+  }
+  if (typeof opt('json') === 'string') writeFileSync(opt('json'), JSON.stringify({ mode, trials: N, kinds: kinds.map(k => k[0]), table }, null, 1));
+  process.exit(0);
+}
+
+if (opt('shortcuts')) {
+  const list = Object.keys(SHORTCUT_ROUTES);
+  let ok = 0;
+  for (const id of list) if (runShortcut(id)) ok++;
+  console.log(`${ok}/${list.length} shortcuts pass (${mode})`);
+  process.exit(ok === list.length ? 0 : 1);
+}
+
 if (opt('secrets')) {
   const list = Object.keys(SECRET_ROUTES);
   let ok = 0;
@@ -128,8 +209,8 @@ if (opt('secrets')) {
   process.exit(ok === list.length ? 0 : 1);
 }
 
-if (opt('full') || opt('full100')) {
-  const res = opt('full100') ? runFull(FULL_ORDER_100, 'full100') : runFull();
+if (opt('full') || opt('full100') || opt('shortcut')) {
+  const res = opt('full100') ? runFull(FULL_ORDER_100, 'full100') : opt('shortcut') ? runFull(FULL_ORDER_SHORTCUT, 'shortcut') : runFull();
   if (typeof opt('json') === 'string') writeFileSync(opt('json'), JSON.stringify(res, null, 2));
   process.exit(res.ok ? 0 : 1);
 }

@@ -318,14 +318,19 @@ function hurt(world, amount, x, y, cause) {
 function hazard(world, cause) {
   const run = world.chapter, p = world.player, c = center(p);
   if (run.fade) return;
-  run.hp = Math.max(0, run.hp - 1);
-  run.hits++;
-  world.stats.hits++;
+  // Knocked into a hazard by a hit (still in that hit's i-frames): back to safe ground, but no
+  // second heart lost for the same mistake.
+  const spared = (p.iframeT || 0) > 0;
+  if (!spared) {
+    run.hp = Math.max(0, run.hp - 1);
+    run.hits++;
+    world.stats.hits++;
+  }
   play('playerHit');
   world.effects.addShake(4);
   for (let i = 0; i < 14; i++) world.effects.particle(c.x, c.y, rand(-120, 120), rand(-140, 20), 0.4, pick(['#ff5fa0', '#ffffff', cause === 'slag' ? '#ff8a3c' : '#c8c8d0']), 300);
-  track('hazard', { room: run.roomId, cause, hp: run.hp, x: Math.round(c.x), y: Math.round(c.y) });
-  track('damage', { room: run.roomId, cause, hp: run.hp, x: Math.round(c.x), y: Math.round(c.y), boss: !!run.boss });
+  track('hazard', { room: run.roomId, cause, hp: run.hp, x: Math.round(c.x), y: Math.round(c.y), spared });
+  if (!spared) track('damage', { room: run.roomId, cause, hp: run.hp, x: Math.round(c.x), y: Math.round(c.y), boss: !!run.boss });
   if (run.hp <= 0) { die(world, cause); return; }
   run.fade = {
     kind: 'hazard', t: 0, mid: HEALTH.hazardFreeze, end: HEALTH.hazardFreeze + 0.14,

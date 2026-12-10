@@ -153,6 +153,16 @@ test('hazards return to safe ground within the retry budget; voluntary retry is 
   const t2 = stepFade(sim);
   assert.ok(t2 >= 0.3 && t2 <= 0.6, `retry in ${t2.toFixed(2)} s`);
   assert.equal(r.deaths, 0, 'a voluntary retry is not a death');
+  // Knocked into the spikes by a hit (still in that hit's i-frames): back to safe ground, no
+  // second heart lost.
+  sim.step(200);
+  const hp = r.hp;
+  sim.world.player.iframeT = 0.9;
+  sim.place(spike.x + spike.w / 2, spike.y + 1);
+  sim.step(2);
+  assert.equal(r.fade && r.fade.kind, 'hazard');
+  stepFade(sim);
+  assert.equal(r.hp, hp, 'no extra heart for a hazard during damage i-frames');
 });
 
 test('dying to the boss restarts only the boss (arena checkpoint, phase 1, weapons kept)', () => {
@@ -212,4 +222,26 @@ test('room 1 is completable from a fresh New run with scripted input', () => {
   ROUTES.r01.run(b);
   b.expectRoom('r02', 300);
   assert.equal(run(sim).hits, 0);
+});
+
+test('backtracking: every entry point is safe to stand on and every side door can be walked back through', () => {
+  // Each linked opening, entered with every weapon: idling 2 s at the entry point never takes a
+  // hit, and holding back toward a side door returns to the room it links to within 4 s.
+  // (Top / bottom openings are one-way drops into secrets; those rooms have a side exit.)
+  const ends = DOORS.flatMap(([a, b]) => [[a, b], [b, a]]);
+  for (const [a, b] of ends) {
+    const [room, key] = a.split(':'), [to] = b.split(':');
+    resetStorage();
+    const sim = trial();
+    ch.devEnterRoom(sim.world, room, key, ALL);
+    sim.step(240);
+    assert.equal(run(sim).hits, 0, `${a}: hit while idling at the entry point`);
+    if (key[0] !== 'L' && key[0] !== 'R') continue;
+    const dir = key[0] === 'L' ? 'left' : 'right';
+    sim.input.hold(dir);
+    for (let k = 0; k < 480 && run(sim).roomId === room; k++) sim.step(1);
+    sim.input.release(dir);
+    assert.equal(run(sim).roomId, to, `${a}: walking back ${dir} does not return to ${b}`);
+    assert.equal(run(sim).hits, 0, `${a}: hit while walking back`);
+  }
 });

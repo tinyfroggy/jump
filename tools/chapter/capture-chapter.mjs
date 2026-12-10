@@ -59,12 +59,13 @@ for (let f = 0; f <= frames; f++) {
   if (roomStill.has(f) && !existsSync(join(stills, `${roomStill.get(f)}.png`))) writeFileSync(join(stills, `${roomStill.get(f)}.png`), buf);
   if (f % 600 === 0) console.log(`  frame ${f}/${frames} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
 }
-const check = await page.evaluate(() => ({ hash: window.__replay.hash.toString(16), rooms: window.__replay.rooms }));
+const check = await page.evaluate(() => ({ hash: window.__replay.finalHash, rooms: window.__replay.rooms }));
 await browser.close();
-// The replay started one step late (frame 0 ran 1 step), so it ran steps+1 steps; compare the
-// room sequence and require the checksum of the recorded steps via a second pass when needed.
+// The browser checksum is taken after exactly the recorded number of steps.
 const sameRooms = JSON.stringify(check.rooms) === JSON.stringify(R.rooms);
+const sameHash = check.hash === R.hash;
 if (!sameRooms) console.log('WARNING: browser room sequence differs from the recording', check.rooms.join(','));
+if (!sameHash) console.log(`WARNING: browser checksum ${check.hash} differs from the recording ${R.hash}`);
 
 const font = '/usr/share/fonts/noto/NotoSansMono-Regular.ttf';
 const fontArg = existsSync(font) ? `fontfile=${font}:` : '';
@@ -76,6 +77,6 @@ rmSync(tmp, { recursive: true, force: true });
 const marks = R.marks.map(m => ({ ...m, t: +(m.step / 120).toFixed(2) }));
 writeFileSync(join(OUT, `${NAME}.json`), JSON.stringify({
   label: LABEL, mode: MODE, order: ORDER, steps: R.steps, stepsPerFrame: SPF, fps: FPS, results: R.finished,
-  recordingHash: R.hash, browserRooms: check.rooms, roomsMatch: sameRooms, pageErrors: errors, marks,
+  recordingHash: R.hash, browserHash: check.hash, hashMatch: sameHash, browserRooms: check.rooms, roomsMatch: sameRooms, pageErrors: errors, marks,
 }, null, 1));
-console.log(`wrote ${join(OUT, NAME + '.mp4')} (${frames} frames, ${(frames / FPS).toFixed(1)} s), rooms match: ${sameRooms}, page errors: ${errors.length}`);
+console.log(`wrote ${join(OUT, NAME + '.mp4')} (${frames} frames, ${(frames / FPS).toFixed(1)} s), rooms match: ${sameRooms}, checksum match: ${sameHash}, page errors: ${errors.length}`);
