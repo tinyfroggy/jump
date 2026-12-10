@@ -44,4 +44,4 @@ deflectWindowOrb150              {"stepsBeforeContact":"1..27","windowMs":225}
 deflectWindowOrb260              {"stepsBeforeContact":"1..21","windowMs":175}
 swordPressToMovementSteps        1
 swordPressCount                  sword button (1 input)
-_meta                            {"overrides":{},"build":"evolved","step":"1/120 s","generated":"2026-12-10T22:29:11.071Z"}
+_meta                            {"overrides":{},"build":"evolved","step":"1/120 s","generated":"2026-12-10T22:30:43.807Z"}

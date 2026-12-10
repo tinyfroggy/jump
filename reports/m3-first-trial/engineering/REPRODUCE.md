@@ -25,7 +25,7 @@ URL options:
 - `?debug`: open the developer overlay.
 - `?trial=continue&room=r07`: developer room entry. It is flagged `dev`, never saved, and never sets records.
 
-## Node validation (about 3–5 minutes)
+## Node validation (about 25 s on a multi-core machine)
 
 ```sh
 npm test                                   # 223 unit, regression and chapter tests
