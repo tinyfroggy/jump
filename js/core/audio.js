@@ -42,6 +42,7 @@ const SOUNDS = {
   hookArrive: () => tone(200, 0.06, 'triangle', 0.08),
   hookGrab: () => tone(220, 0.1, 'square', 0.08, -80),
   pistol: () => tone(1400, 0.07, 'square', 0.05, -900),
+  machinegun: () => { noise(0.05, 0.08, 2600); tone(260, 0.04, 'square', 0.03, -120); },
   slash: () => { noise(0.12, 0.1, 4000); tone(700, 0.08, 'triangle', 0.04, -400); },
   pickup: () => { tone(660, 0.08, 'square', 0.05); tone(990, 0.16, 'square', 0.04, 300); },
   checkpoint: () => tone(520, 0.18, 'triangle', 0.07, 260),

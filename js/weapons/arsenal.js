@@ -1,15 +1,18 @@
 import { ART, drawPivoted } from '../core/art.js';
 import { play } from '../core/audio.js';
-import { weaponPivot, refillAirCharges } from '../entities/player.js';
+import { weaponPivot, refillAirCharges, setChargeRule } from '../entities/player.js';
 import rpg from './rpg.js';
 import hook from './hook.js';
 import pistol from './pistol.js';
+import machinegun from './machinegun.js';
 import sword from './sword.js';
 
-export const WEAPONS = [rpg, hook, pistol, sword];
+export const WEAPONS = [rpg, hook, pistol, machinegun, sword];
 
 const BY_ID = Object.fromEntries(WEAPONS.map(w => [w.id, w]));
 const ORDER_KEY = 'jump.loadout';
+const AUTO_SWAP_KEY = 'jump.autoSwap';
+const AUTO_SWAP_COOLDOWN = 0.15;
 const KICK_TIME = 0.06;
 const KICK_PIXELS = 2;
 
@@ -33,6 +36,23 @@ function saveOrder(order) {
   }
 }
 
+function loadAutoSwap() {
+  try {
+    return localStorage.getItem(AUTO_SWAP_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+export function setAutoSwap(world, on) {
+  world.arsenal.autoSwap = on;
+  try {
+    localStorage.setItem(AUTO_SWAP_KEY, on ? '1' : '0');
+  } catch {
+    return;
+  }
+}
+
 function rebuildSlots(a, keepId) {
   a.slots = a.order.filter(id => a.owned.has(id)).map(id => BY_ID[id]);
   const kept = a.slots.findIndex(w => w.id === keepId);
@@ -40,9 +60,12 @@ function rebuildSlots(a, keepId) {
 }
 
 export function createArsenal(player, owned) {
-  for (const w of WEAPONS) if (w.airCharges) player.chargeMax[w.id] = w.airCharges;
+  for (const w of WEAPONS) if (w.airCharges) setChargeRule(player, w.id, w.airCharges, w.recharge, w.rechargeDelay);
   refillAirCharges(player);
-  const a = { order: loadOrder(), owned: new Set(owned), slots: [], index: 0, cooldown: 0, states: {} };
+  const a = {
+    order: loadOrder(), owned: new Set(owned), slots: [], index: 0, cooldown: 0, states: {},
+    autoSwap: loadAutoSwap(), pendingSwap: false,
+  };
   for (const w of WEAPONS) a.states[w.id] = w.createState();
   rebuildSlots(a, null);
   return a;
@@ -76,6 +99,8 @@ export function resetArsenal(world) {
     a.states[w.id] = w.createState();
   }
   a.cooldown = 0;
+  a.pendingSwap = false;
+  refillAirCharges(world.player);
 }
 
 export function switchWeapon(world, i) {
@@ -84,7 +109,26 @@ export function switchWeapon(world, i) {
   const next = ((i % n) + n) % n;
   if (next === a.index) return;
   a.index = next;
+  a.pendingSwap = false;
   play('swap');
+}
+
+function isEmpty(p, w) {
+  return !!w.airCharges && !(p.charges[w.id] > 0);
+}
+
+function autoSwap(world) {
+  const a = world.arsenal, p = world.player, w = currentWeapon(world);
+  if (!a.pendingSwap || p.ability) return;
+  a.pendingSwap = false;
+  if (!a.autoSwap || !w || !isEmpty(p, w)) return;
+  for (let k = 1; k < a.slots.length; k++) {
+    const i = (a.index + k) % a.slots.length;
+    if (isEmpty(p, a.slots[i])) continue;
+    switchWeapon(world, i);
+    a.cooldown = Math.min(a.cooldown, AUTO_SWAP_COOLDOWN);
+    return;
+  }
 }
 
 function muzzleOf(world) {
@@ -111,7 +155,9 @@ export function fireWeapon(world) {
   if (w.trigger && w.trigger(world, st)) return;
   if (a.cooldown > 0) return;
   a.cooldown = w.cooldown;
+  const p = world.player, had = !isEmpty(p, w);
   w.fire(world, st, aimShot(world));
+  if (had && isEmpty(p, w)) a.pendingSwap = true;
 }
 
 export function releaseWeapons(world) {
@@ -126,8 +172,10 @@ export function updateArsenal(world, input, dt) {
   if (input.pressed('next')) switchWeapon(world, a.index + 1);
   const wheel = input.takeWheel();
   if (wheel) switchWeapon(world, a.index + wheel);
-  if (input.pressed('fire')) fireWeapon(world);
+  const w = currentWeapon(world);
+  if (input.pressed('fire') || (w && w.auto && input.held('fire'))) fireWeapon(world);
   if (input.pressed('release')) releaseWeapons(world);
+  autoSwap(world);
 }
 
 export function updateWeapons(world, dt) {

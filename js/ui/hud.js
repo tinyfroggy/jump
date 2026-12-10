@@ -1,10 +1,11 @@
 import { VIEW_H, VIEW_W } from '../config.js';
 import { ART } from '../core/art.js';
+import { chargeProgress } from '../entities/player.js';
 import { nearbySign } from '../world/props.js';
 import { COLORS, fontSize, setFont } from './theme.js';
 import { pickText, drawTextPanel } from './text.js';
 
-const SLOT = 18, SLOT_GAP = 20, ICON = 12, PIP = 3, PIP_GAP = 4, MESSAGE_TOP = 30, MESSAGE_WIDTH = 280;
+const SLOT = 18, SLOT_GAP = 20, ICON = 12, PIP = 3, PIP_GAP = 4, MAX_PIPS = 6, AMMO_BAR = 40, MESSAGE_TOP = 30, MESSAGE_WIDTH = 280;
 
 const PAD_HELP = [
   'L-STICK move · A jump, again in the air = double jump (hold = higher, wall-jump on walls)',
@@ -12,7 +13,7 @@ const PAD_HELP = [
 ];
 const KEYBOARD_HELP = [
   'A/D move · SPACE jump, again in the air = double jump (hold = higher, wall-jump on walls)',
-  'MOUSE aim · CLICK fire · 1-4, Q/E or wheel swap · R reset · TAB menu · H hide',
+  'MOUSE aim · CLICK fire · 1-5, Q/E or wheel swap · R reset · TAB menu · H hide',
 ];
 
 function drawSlots(ctx, S, x0, y0, arsenal) {
@@ -38,9 +39,23 @@ function drawWeaponInfo(ctx, S, x, y0, weapon, player) {
   ctx.fillStyle = COLORS.accent;
   ctx.fillText(weapon.name, x, y0 + S);
   const max = weapon.airCharges || 0, left = player.charges[weapon.id] || 0;
+  if (max > MAX_PIPS) {
+    ctx.fillStyle = COLORS.border;
+    ctx.fillRect(x, y0 + 9 * S, AMMO_BAR * S, PIP * S);
+    ctx.fillStyle = COLORS.accent;
+    ctx.fillRect(x, y0 + 9 * S, Math.round(AMMO_BAR * S * left / max), PIP * S);
+    ctx.fillText(`${left}/${max}`, x + (AMMO_BAR + 3) * S, y0 + 7 * S);
+    return;
+  }
+  const progress = chargeProgress(player, weapon.id);
   for (let i = 0; i < max; i++) {
+    const px = x + i * PIP_GAP * S, py = y0 + 9 * S;
     ctx.fillStyle = i < left ? COLORS.accent : COLORS.border;
-    ctx.fillRect(x + i * PIP_GAP * S, y0 + 9 * S, PIP * S, PIP * S);
+    ctx.fillRect(px, py, PIP * S, PIP * S);
+    if (i === left && progress > 0) {
+      ctx.fillStyle = COLORS.accent;
+      ctx.fillRect(px, py + PIP * S, PIP * S, -Math.round(PIP * S * progress));
+    }
   }
 }
 
