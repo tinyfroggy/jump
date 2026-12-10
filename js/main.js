@@ -8,7 +8,7 @@ import { Effects } from './world/effects.js';
 import { createProps, updateProps } from './world/props.js';
 import { createPlayer, resetPlayer, updatePlayer, weaponPivot } from './entities/player.js';
 import { createEnemy, updateEnemy } from './entities/enemy.js';
-import { WEAPONS, createArsenal, resetArsenal, giveWeapon, updateArsenal, updateWeapons, fireWeapon, switchWeapon } from './weapons/arsenal.js';
+import { WEAPONS, createArsenal, resetArsenal, giveWeapon, updateArsenal, updateWeapons, fireWeapon, switchWeapon, setAutoSwap } from './weapons/arsenal.js';
 import { Screen } from './render/screen.js';
 import { snapCamera, updateCamera } from './render/camera.js';
 import { render } from './render/renderer.js';
@@ -117,6 +117,7 @@ const menuActions = {
   tutorial: () => loadLevel('tutorial'),
   test: () => loadLevel('test'),
   help: () => { world.showHelp = !world.showHelp; },
+  autoSwap: () => setAutoSwap(world, !world.arsenal.autoSwap),
 };
 
 function updateAim() {

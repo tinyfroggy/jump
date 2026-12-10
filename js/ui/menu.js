@@ -8,6 +8,7 @@ import { pickText, wrapText } from './text.js';
 const MAIN_ITEMS = [
   { label: 'Resume', action: 'resume' },
   { label: 'Loadout', action: 'loadout' },
+  { label: 'Auto-swap when a weapon runs out', action: 'autoSwap', value: world => world.arsenal.autoSwap },
   { label: 'Restart from checkpoint', action: 'restart' },
   { label: 'Play tutorial', action: 'tutorial' },
   { label: 'Test room', action: 'test' },
@@ -46,6 +47,10 @@ function activate(menu, world, actions, item) {
     Object.assign(menu, { screen: 'loadout', slot: world.arsenal.index, holding: false, hits: [] });
     return;
   }
+  if (item.value) {
+    actions[item.action]();
+    return;
+  }
   closeMenu(menu);
   if (item.action !== 'resume') actions[item.action]();
 }
@@ -72,7 +77,7 @@ function updateLoadout(menu, input, world) {
   const hit = hitAt(menu, input);
   if (input.pressed('back') || input.pressed('menu')) {
     if (menu.holding) menu.holding = false;
-    else Object.assign(menu, { screen: 'main', cursor: 1, hits: [] });
+    else Object.assign(menu, { screen: 'main', cursor: MAIN_ITEMS.findIndex(item => item.action === 'loadout'), hits: [] });
     return;
   }
   if (world.arsenal.slots.length === 0) return;
@@ -106,9 +111,9 @@ function panel(ctx, screen, width, height) {
   return { x, y };
 }
 
-function drawMain(ctx, screen, menu, size) {
+function drawMain(ctx, screen, menu, world, size) {
   const S = screen.scale, lh = Math.round(size * 1.9);
-  const width = 150 * S, height = lh * (MAIN_ITEMS.length + 1) + 12 * S;
+  const width = 190 * S, height = lh * (MAIN_ITEMS.length + 1) + 12 * S;
   const { x, y } = panel(ctx, screen, width, height);
   ctx.fillStyle = COLORS.dim;
   ctx.fillText('PAUSED', x + 8 * S, y + 6 * S);
@@ -119,7 +124,8 @@ function drawMain(ctx, screen, menu, size) {
       ctx.fillRect(x + 4 * S, iy - Math.round(size * 0.4), width - 8 * S, lh);
     }
     ctx.fillStyle = selected ? COLORS.accent : COLORS.text;
-    ctx.fillText(`${selected ? '›' : ' '} ${item.label}`, x + 8 * S, iy);
+    const value = item.value ? (item.value(world) ? ': ON' : ': OFF') : '';
+    ctx.fillText(`${selected ? '›' : ' '} ${item.label}${value}`, x + 8 * S, iy);
     return { index: i, x: x + 4 * S, y: iy - Math.round(size * 0.4), w: width - 8 * S, h: lh };
   });
 }
@@ -166,5 +172,5 @@ export function drawMenu(screen, menu, world, padActive) {
   ctx.fillRect(0, 0, screen.canvas.width, screen.canvas.height);
   setFont(ctx, size);
   if (menu.screen === 'loadout') drawLoadout(ctx, screen, menu, world, size, padActive);
-  else drawMain(ctx, screen, menu, size);
+  else drawMain(ctx, screen, menu, world, size);
 }
