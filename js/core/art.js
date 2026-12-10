@@ -1,0 +1,98 @@
+const ART_DEFAULTS = {
+  player_idle: [12, 16, 2, '#5fb0ff'], player_run: [12, 16, 4, '#5fb0ff'],
+  player_jump: [12, 16, 1, '#5fb0ff'], player_fall: [12, 16, 1, '#5fb0ff'],
+  player_wall: [12, 16, 1, '#5fb0ff'],
+  enemy_idle: [12, 14, 2, '#d0503c'], enemy_hurt: [12, 14, 1, '#ffffff'],
+  weapon_rpg: [14, 6, 1, '#8a6a3a'], weapon_hook: [12, 6, 1, '#9aa4b0'],
+  weapon_pistol: [9, 5, 1, '#6a6a7a'], weapon_sword: [14, 5, 1, '#d8e0ec'],
+  proj_rocket: [7, 3, 1, '#ffb347'], proj_hook: [5, 5, 1, '#c8d0dc'], proj_bullet: [3, 1, 1, '#fff2a0'],
+  tile_wall: [16, 16, 1, '#5a5068'], tile_bg: [16, 16, 1, '#1c1726'],
+  fx_explosion: [24, 24, 5, '#ff8a3c'], fx_dust: [6, 4, 3, '#c8bca8'], fx_muzzle: [5, 5, 2, '#fff2a0'],
+  fx_slash: [20, 24, 3, 'rgba(220,240,255,0.6)'],
+  icon_rpg: [12, 12, 1, '#8a6a3a'], icon_hook: [12, 12, 1, '#9aa4b0'],
+  icon_pistol: [12, 12, 1, '#6a6a7a'], icon_sword: [12, 12, 1, '#d8e0ec'],
+};
+
+export const ART = {};
+
+export function makeCanvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c;
+}
+
+function rowsToCanvas(rows, palette) {
+  const h = rows.length, w = rows[0].length;
+  const c = makeCanvas(w, h), g = c.getContext('2d');
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const color = palette[rows[y][x]];
+      if (color) { g.fillStyle = color; g.fillRect(x, y, 1, 1); }
+    }
+  }
+  return c;
+}
+
+function placeholder(key, w, h, color) {
+  const c = makeCanvas(w, h), g = c.getContext('2d');
+  if (key.startsWith('tile_')) {
+    g.fillStyle = color; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    g.fillRect(0, 7, w, 1); g.fillRect(0, 15, w, 1); g.fillRect(7, 0, 1, 7); g.fillRect(15, 8, 1, 7);
+    if (key === 'tile_wall') { g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(0, 0, w, 1); }
+  } else if (key.startsWith('fx_') || key.startsWith('proj_')) {
+    g.fillStyle = color; g.beginPath(); g.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, Math.PI * 2); g.fill();
+  } else {
+    g.fillStyle = '#1a1423'; g.fillRect(0, 0, w, h);
+    g.fillStyle = color; g.fillRect(1, 1, w - 2, h - 2);
+  }
+  return c;
+}
+
+export function bakeArt(source = window.SPRITES || {}) {
+  const missing = [];
+  for (const [key, [w, h, count, color]] of Object.entries(ART_DEFAULTS)) {
+    const def = source[key];
+    let frames = null;
+    try {
+      if (def && def.frames && def.frames.length) frames = def.frames.map(rows => rowsToCanvas(rows, def.palette));
+    } catch (e) {
+      console.warn('bad sprite', key, e);
+    }
+    if (!frames) {
+      missing.push(key);
+      frames = Array.from({ length: count }, () => placeholder(key, w, h, color));
+    }
+    ART[key] = frames;
+  }
+  if (missing.length) console.info('Using placeholders for:', missing.join(', '));
+}
+
+export function frameOf(key, t, fps) {
+  const frames = ART[key];
+  return frames[Math.floor(t * fps) % frames.length];
+}
+
+export function frameAt(key, progress) {
+  const frames = ART[key];
+  return frames[Math.min(frames.length - 1, Math.floor(progress * frames.length))];
+}
+
+export function drawSprite(g, img, x, y, { flip = false, ang = 0 } = {}) {
+  g.save();
+  g.translate(Math.round(x), Math.round(y));
+  if (ang) g.rotate(ang);
+  if (flip) g.scale(-1, 1);
+  g.drawImage(img, -img.width / 2, -img.height / 2);
+  g.restore();
+}
+
+export function drawPivoted(g, img, x, y, ang, flipY, dx, dy) {
+  g.save();
+  g.translate(Math.round(x), Math.round(y));
+  g.rotate(ang);
+  if (flipY) g.scale(1, -1);
+  g.drawImage(img, dx, dy);
+  g.restore();
+}

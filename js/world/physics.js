@@ -1,0 +1,26 @@
+import { TILE, MAX_SPEED } from '../config.js';
+
+export function moveBody(level, b, dt) {
+  b.hitX = 0;
+  b.hitY = 0;
+  const speed = Math.hypot(b.vx, b.vy);
+  if (speed > MAX_SPEED) { b.vx *= MAX_SPEED / speed; b.vy *= MAX_SPEED / speed; }
+
+  const dx = b.vx * dt;
+  b.x += dx;
+  if (dx !== 0 && level.rectHitsSolid(b.x, b.y, b.w, b.h)) {
+    b.x = dx > 0 ? Math.floor((b.x + b.w) / TILE) * TILE - b.w : (Math.floor(b.x / TILE) + 1) * TILE;
+    b.hitX = Math.sign(dx);
+    b.vx = 0;
+  }
+
+  const dy = b.vy * dt;
+  b.y += dy;
+  if (dy !== 0 && level.rectHitsSolid(b.x, b.y, b.w, b.h)) {
+    b.y = dy > 0 ? Math.floor((b.y + b.h) / TILE) * TILE - b.h : (Math.floor(b.y / TILE) + 1) * TILE;
+    b.hitY = Math.sign(dy);
+    b.vy = 0;
+  }
+
+  b.grounded = b.vy >= 0 && level.rectHitsSolid(b.x, b.y + 0.5, b.w, b.h);
+}

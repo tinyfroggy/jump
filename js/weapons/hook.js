@@ -1,0 +1,181 @@
+import { MOVE } from '../config.js';
+import { center, norm, rand } from '../core/math.js';
+import { ART, drawSprite } from '../core/art.js';
+import { play } from '../core/audio.js';
+import { startAbility, weaponPivot } from '../entities/player.js';
+import { enemyAt } from '../entities/enemy.js';
+import { moveBody } from '../world/physics.js';
+
+const TUNING = {
+  speed: 700, range: 300, retract: 900, stowDist: 10, substep: 2,
+  pullPlayer: 430, maxPullTime: 1.2, arriveDist: 8, stuckFrames: 2, stuckRatio: 0.3, slingshot: 0.8,
+  snapSteps: 12, hugSteps: 4,
+  grabPad: 2, grabFlash: 0.15, pullEnemy: 380, dropDist: 18, dropStun: 0.6, dropToss: 60,
+};
+
+function snapToAnchor(level, p, anchor) {
+  const c = center(p), d = norm(anchor.x - c.x, anchor.y - c.y);
+  for (let i = 0; i < TUNING.snapSteps && !level.rectHitsSolid(p.x + d.x, p.y + d.y, p.w, p.h); i++) {
+    p.x += d.x;
+    p.y += d.y;
+  }
+  const side = Math.sign(d.x);
+  if (Math.abs(d.x) <= 0.3) return;
+  for (let i = 0; i < TUNING.hugSteps && !level.rectHitsSolid(p.x + side, p.y, p.w, p.h); i++) p.x += side;
+}
+
+function dropHook(st) {
+  st.hook = null;
+  st.pull = null;
+}
+
+function createPull(st) {
+  let t = 0, stuck = 0;
+  const pull = {
+    pose: 'player_jump',
+    cancel() { if (st.pull === pull) dropHook(st); },
+    update(world, dt) {
+      const p = world.player, h = st.hook, c = center(p);
+      const d = norm(h.x - c.x, h.y - c.y);
+      t += dt;
+      if (p.bufferT > 0) {
+        p.ability = null;
+        dropHook(st);
+        p.vy = Math.min(p.vy, -MOVE.jumpV * TUNING.slingshot);
+        p.bufferT = 0;
+        return false;
+      }
+      if (d.len < TUNING.arriveDist || stuck >= TUNING.stuckFrames || t > TUNING.maxPullTime) {
+        snapToAnchor(world.level, p, h);
+        p.ability = null;
+        dropHook(st);
+        p.vx = 0;
+        p.vy = 0;
+        play('hookArrive');
+        return false;
+      }
+      p.vx = d.x * TUNING.pullPlayer;
+      p.vy = d.y * TUNING.pullPlayer;
+      const ox = p.x, oy = p.y;
+      moveBody(world.level, p, dt);
+      stuck = Math.hypot(p.x - ox, p.y - oy) < TUNING.pullPlayer * dt * TUNING.stuckRatio ? stuck + 1 : 0;
+      return true;
+    },
+  };
+  return pull;
+}
+
+function latch(world, st, x, y) {
+  const p = world.player, h = st.hook;
+  h.state = 'latched';
+  h.x = x;
+  h.y = y;
+  st.pull = createPull(st);
+  startAbility(p, st.pull);
+  p.jumping = false;
+  p.lowGravT = 0;
+  play('hookLatch');
+  for (let i = 0; i < 6; i++) world.effects.particle(x, y, rand(-50, 50), rand(-50, 50), 0.25, '#c8d0dc', 200);
+}
+
+function release(world, st) {
+  if (!st.hook) return;
+  if (world.player.ability && world.player.ability === st.pull) world.player.ability = null;
+  st.pull = null;
+  if (st.hook.target) st.hook.target.grabbed = false;
+  st.hook.state = 'retract';
+  st.hook.target = null;
+}
+
+function fly(world, st, dt) {
+  const h = st.hook, n = Math.ceil(Math.hypot(h.vx, h.vy) * dt / TUNING.substep);
+  for (let i = 0; i < n; i++) {
+    const nx = h.x + h.vx * dt / n, ny = h.y + h.vy * dt / n;
+    if (world.level.isSolidAt(nx, ny)) { latch(world, st, h.x, h.y); return; }
+    h.x = nx;
+    h.y = ny;
+    const e = enemyAt(world, h.x, h.y, TUNING.grabPad);
+    if (e) {
+      h.state = 'grab';
+      h.target = e;
+      e.grabbed = true;
+      e.hurtT = TUNING.grabFlash;
+      play('hookGrab');
+      return;
+    }
+  }
+  const pv = weaponPivot(world.player);
+  if (Math.hypot(h.x - pv.x, h.y - pv.y) > TUNING.range) h.state = 'retract';
+}
+
+function retract(world, st, dt) {
+  const h = st.hook, pv = weaponPivot(world.player);
+  const d = norm(pv.x - h.x, pv.y - h.y);
+  if (d.len < TUNING.stowDist) { st.hook = null; return; }
+  h.x += d.x * TUNING.retract * dt;
+  h.y += d.y * TUNING.retract * dt;
+  h.ang = Math.atan2(-d.y, -d.x);
+}
+
+function reelEnemy(world, st) {
+  const h = st.hook, e = h.target, ec = center(e), c = center(world.player);
+  const d = norm(c.x - ec.x, c.y - ec.y);
+  if (d.len < TUNING.dropDist || e.dead) {
+    e.grabbed = false;
+    e.stunT = TUNING.dropStun;
+    e.vx = d.x * TUNING.dropToss;
+    e.vy = -TUNING.dropToss;
+    st.hook = null;
+    return;
+  }
+  e.vx = d.x * TUNING.pullEnemy;
+  e.vy = d.y * TUNING.pullEnemy;
+  h.x = ec.x;
+  h.y = ec.y;
+  h.ang = Math.atan2(-d.y, -d.x);
+}
+
+function drawRope(g, x0, y0, x1, y1) {
+  const d = norm(x1 - x0, y1 - y0);
+  for (let i = 0; i < d.len; i += 2) {
+    g.fillStyle = i % 4 === 0 ? '#c8d0dc' : '#7a8496';
+    g.fillRect(Math.round(x0 + d.x * i), Math.round(y0 + d.y * i), 1, 1);
+  }
+}
+
+export default {
+  id: 'hook',
+  name: 'HOOK',
+  sprite: 'weapon_hook',
+  icon: 'icon_hook',
+  cooldown: 0.25,
+  kick: true,
+  tuning: TUNING,
+  help: 'HOOK: wall = pull you, enemy = pull it, jump = let go',
+  createState: () => ({ hook: null, pull: null }),
+  trigger(world, st) {
+    if (!st.hook) return false;
+    release(world, st);
+    return true;
+  },
+  fire(world, st, shot) {
+    play('hookFire');
+    st.hook = {
+      state: 'fly', x: shot.origin.x, y: shot.origin.y,
+      vx: shot.aim.x * TUNING.speed, vy: shot.aim.y * TUNING.speed, ang: shot.ang, target: null,
+    };
+    if (shot.block) latch(world, st, shot.origin.x, shot.origin.y);
+  },
+  release,
+  update(world, st, dt) {
+    if (!st.hook) return;
+    if (st.hook.state === 'fly') fly(world, st, dt);
+    else if (st.hook.state === 'retract') retract(world, st, dt);
+    else if (st.hook.state === 'grab') reelEnemy(world, st);
+  },
+  renderWorld(g, world, st, view) {
+    if (!st.hook) return;
+    drawRope(g, view.muzzle.x, view.muzzle.y, st.hook.x, st.hook.y);
+    drawSprite(g, ART.proj_hook[0], st.hook.x, st.hook.y, { ang: st.hook.ang });
+  },
+};
