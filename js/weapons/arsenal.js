@@ -66,6 +66,48 @@ export function setAutoSwap(world, on) {
   }
 }
 
+// --- Switching modes (M2 phase 7) ----------------------------------------------
+// manual   : the player selects every weapon (auto-swap off).
+// assisted : the existing auto-swap: an emptied magazine selects the next loaded weapon.
+// sequence : EXPERIMENT. The loadout order is a mandatory sequence: each weapon advances to
+//            the next slot by a per-weapon rule, manual selection is disabled during play.
+// Manual/assisted are the saved `jump.autoSwap` preference (unchanged). Sequence is a session-
+// only experiment: entering or leaving it never writes the saved preference.
+export const SWITCH_MODES = ['manual', 'assisted', 'sequence'];
+let sequenceSession = false;
+
+// When each weapon hands over to the next one in sequence mode.
+//   shot     - after a shot that the weapon actually fired (pistol/sniper: the single round)
+//   empty    - when a shot leaves the magazine empty (machine gun; see ARSENAL.sequenceMg)
+//   resolved - after the hook interaction ends (latched pull done, released, retracted, dropped)
+export const SEQUENCE_RULES = { pistol: 'shot', sniper: 'shot', rpg: 'shot', machinegun: 'empty', hook: 'resolved' };
+
+export function sequenceRule(w) {
+  const r = SEQUENCE_RULES[w.id] || (w.rounds ? 'empty' : 'shot');
+  return r === 'empty' && ARSENAL.sequenceMg === 'release' && w.auto ? 'release' : r;
+}
+
+export function switchMode(world) {
+  const a = world.arsenal;
+  return a.sequence ? 'sequence' : a.autoSwap ? 'assisted' : 'manual';
+}
+
+function freshSeq() {
+  return { armed: null, fired: false };
+}
+
+export function setSwitchMode(world, mode) {
+  const a = world.arsenal;
+  if (mode === 'sequence') {
+    a.sequence = sequenceSession = true;
+  } else {
+    a.sequence = sequenceSession = false;
+    if (a.autoSwap !== (mode === 'assisted')) setAutoSwap(world, mode === 'assisted');
+  }
+  a.pendingSwap = false;
+  a.seq = freshSeq();
+}
+
 function rebuildSlots(a, keepId) {
   a.slots = a.order.filter(id => a.owned.has(id)).map(id => BY_ID[id]);
   const kept = a.slots.findIndex(w => w.id === keepId);
@@ -83,6 +125,7 @@ export function createArsenal(player, owned) {
     order: loadOrder(), owned: new Set(owned.filter(id => BY_ID[id])), slots: [], index: 0,
     cooldown: 0, cd: freshCooldowns(), kick: {}, states: {},
     autoSwap: loadAutoSwap(), pendingSwap: false, needRepress: false,
+    sequence: sequenceSession, seq: freshSeq(),
   };
   for (const w of WEAPONS) a.states[w.id] = w.createState();
   rebuildSlots(a, null);
@@ -122,6 +165,9 @@ export function resetArsenal(world) {
   a.kick = {};
   a.pendingSwap = false;
   a.needRepress = false;
+  // Sequence mode restarts from the first slot: a deterministic recovery after a reset.
+  if (a.sequence) a.index = 0;
+  a.seq = freshSeq();
   refillAirCharges(world.player);
 }
 
@@ -202,6 +248,7 @@ export function fireWeapon(world, { held = false } = {}) {
   startCooldown(a, w);
   w.fire(world, st, aimShot(world));
   if (isEmpty(p, w)) a.pendingSwap = true;
+  if (a.seq) a.seq.fired = true;
   return true;
 }
 
@@ -209,23 +256,87 @@ export function releaseWeapons(world) {
   for (const w of WEAPONS) if (w.release) w.release(world, world.arsenal.states[w.id]);
 }
 
-// Auto-swap: when the selected weapon has just run dry, select the next weapon in
-// the player's order that still has ammunition (weapons without a magazine, like
-// the hook and the RPG, always count as loaded). Runs once per emptying, so it can
-// never loop. Cooldowns are not touched in the independent model.
+// The slot auto-swap would select if the current weapon ran dry now: the next weapon in the
+// player's order that still has ammunition (weapons without a magazine, like the hook and the
+// RPG, always count as loaded). -1 when none. Shared by autoSwap and the HUD prediction.
+export function autoSwapTarget(world) {
+  const a = world.arsenal, p = world.player;
+  for (let k = 1; k < a.slots.length; k++) {
+    const i = (a.index + k) % a.slots.length;
+    if (!isEmpty(p, a.slots[i])) return i;
+  }
+  return -1;
+}
+
+// Auto-swap: when the selected weapon has just run dry, select autoSwapTarget. Runs once per
+// emptying, so it can never loop. Cooldowns are not touched in the independent model.
 function autoSwap(world) {
   const a = world.arsenal, p = world.player, w = currentWeapon(world);
   if (!a.pendingSwap) return;
   a.pendingSwap = false;
-  if (!a.autoSwap || !w || !isEmpty(p, w)) return;
-  for (let k = 1; k < a.slots.length; k++) {
-    const i = (a.index + k) % a.slots.length;
-    if (isEmpty(p, a.slots[i])) continue;
-    switchWeapon(world, i);
-    if (shared()) a.cooldown = Math.min(a.cooldown, ARSENAL.sharedAutoSwapCooldown);
-    a.needRepress = true; // the old trigger press never fires the new weapon
-    return;
+  if (a.sequence || !a.autoSwap || !w || !isEmpty(p, w)) return;
+  const i = autoSwapTarget(world);
+  if (i < 0) return;
+  switchWeapon(world, i);
+  world.stats.autoSwitches = (world.stats.autoSwitches || 0) + 1;
+  if (shared()) a.cooldown = Math.min(a.cooldown, ARSENAL.sharedAutoSwapCooldown);
+  a.needRepress = true; // the old trigger press never fires the new weapon
+}
+
+// Sequence mode: hand over to the next slot when the current weapon's rule is met. Advances at
+// most once per triggering event and never skips a slot (an empty next weapon is waited for:
+// landing reloads it). Unresolved hook state is never cut off: the hook advances only once it
+// has fully resolved, so switching cannot leak or destroy it.
+function sequenceStep(world, input) {
+  const a = world.arsenal, p = world.player, w = currentWeapon(world), sq = a.seq;
+  const fired = sq.fired;
+  sq.fired = false;
+  if (!w || a.slots.length < 2) return;
+  const rule = sequenceRule(w);
+  let advance = false;
+  if (rule === 'shot') advance = fired;
+  else if (rule === 'empty') advance = fired && isEmpty(p, w);
+  else if (rule === 'release') {
+    if (fired) sq.armed = 'release';
+    advance = sq.armed === 'release' && (!input.held('fire') || isEmpty(p, w));
+  } else if (rule === 'resolved') {
+    if (fired) sq.armed = 'hook';
+    advance = sq.armed === 'hook' && !a.states[w.id].hook;
   }
+  if (!advance) return;
+  sq.armed = null;
+  switchWeapon(world, (a.index + 1) % a.slots.length);
+  world.stats.autoSwitches = (world.stats.autoSwitches || 0) + 1;
+  a.needRepress = true; // a held trigger never fires the next weapon
+}
+
+// Waiting feedback: the selected weapon cannot fire yet (empty until the next landing, or on its
+// own cooldown). In sequence mode this is the only way forward, so the HUD shows it.
+export function waitState(world) {
+  const a = world.arsenal, w = currentWeapon(world);
+  if (!w) return null;
+  if (isEmpty(world.player, w)) return { kind: 'reload', weapon: w };
+  if (cooldownLeft(a, w) > EPS) return { kind: 'cooldown', weapon: w, left: cooldownLeft(a, w) };
+  return null;
+}
+
+// What the HUD may promise about the next weapon. It mirrors the switching code above exactly:
+//   manual    - no automatic switch (nothing predicted)
+//   never     - assisted, but the current weapon has no magazine: auto-swap never triggers
+//   none      - assisted, but no other weapon is loaded: auto-swap would not switch
+//   ifEmpty   - assisted: `weapon` is selected if the current magazine runs dry
+//   sequence  - `weapon` follows when the current weapon's rule (`rule`) is met
+export function predictNext(world) {
+  const a = world.arsenal, w = currentWeapon(world);
+  if (!w || a.slots.length < 2) return { kind: a.sequence ? 'sequence' : 'manual', weapon: null };
+  if (a.sequence) {
+    const next = a.slots[(a.index + 1) % a.slots.length];
+    return { kind: 'sequence', weapon: next, rule: sequenceRule(w), nextEmpty: isEmpty(world.player, next), armed: a.seq.armed };
+  }
+  if (!a.autoSwap) return { kind: 'manual', weapon: null };
+  if (!w.rounds) return { kind: 'never', weapon: null };
+  const i = autoSwapTarget(world);
+  return i < 0 ? { kind: 'none', weapon: null } : { kind: 'ifEmpty', weapon: a.slots[i] };
 }
 
 export function updateArsenal(world, input, dt) {
@@ -233,19 +344,28 @@ export function updateArsenal(world, input, dt) {
   a.cooldown -= dt;
   for (const id in a.cd) a.cd[id] = Math.max(-dt, a.cd[id] - dt);
   for (const id in a.kick) a.kick[id] -= dt;
-  for (let i = 0; i < a.slots.length; i++) if (input.pressed(`slot${i + 1}`)) switchWeapon(world, i);
-  if (input.pressed('prev')) switchWeapon(world, a.index - 1);
-  if (input.pressed('next')) switchWeapon(world, a.index + 1);
+  const before = a.index;
+  let asked = false;
+  for (let i = 0; i < a.slots.length; i++) if (input.pressed(`slot${i + 1}`)) { asked = true; if (!a.sequence) switchWeapon(world, i); }
+  if (input.pressed('prev')) { asked = true; if (!a.sequence) switchWeapon(world, a.index - 1); }
+  if (input.pressed('next')) { asked = true; if (!a.sequence) switchWeapon(world, a.index + 1); }
   const wheel = input.takeWheel();
-  if (wheel) switchWeapon(world, a.index + wheel);
+  if (wheel) { asked = true; if (!a.sequence) switchWeapon(world, a.index + wheel); }
+  // Sequence mode: manual selection is disabled during play (the order is set in the menu).
+  if (asked && a.sequence) world.stats.blockedSwitches = (world.stats.blockedSwitches || 0) + 1;
+  if (a.index !== before) world.stats.manualSwitches = (world.stats.manualSwitches || 0) + 1;
   const w = currentWeapon(world);
   const press = input.pressed('fire');
   if (press) a.needRepress = false;
   else if (a.needRepress && !input.held('fire')) a.needRepress = false;
-  if (press) fireWeapon(world);
-  else if (w && w.auto && input.held('fire') && !a.needRepress) fireWeapon(world, { held: true });
+  if (press) {
+    if (!fireWeapon(world) && w && !(w.trigger && a.states[w.id].hook)) world.stats.unavailable = (world.stats.unavailable || 0) + 1;
+  } else if (w && w.auto && input.held('fire') && !a.needRepress) fireWeapon(world, { held: true });
   if (input.pressed('release')) releaseWeapons(world);
-  autoSwap(world);
+  if (a.sequence) sequenceStep(world, input);
+  else autoSwap(world);
+  // Waiting = the selected weapon is empty (it can only come back by landing or by switching).
+  if (waitState(world)?.kind === 'reload') world.stats.waitTime = (world.stats.waitTime || 0) + dt;
   // Sustained-fire movement (machine gun) stops the moment the trigger is released
   // or the gun is no longer selected.
   const firing = currentWeapon(world);

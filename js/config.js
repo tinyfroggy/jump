@@ -40,3 +40,8 @@ export const CAMERA = {
   roomRate: 9, roomPan: 0.45, // E: follow rate inside a tall room (1/s); room-to-room pan length (s)
 };
 export const CAMERA_MODES = ['A', 'B', 'C', 'D', 'E'];
+
+// HUD comparison (M2 phase 6): A existing full weapon row, B current weapon only,
+// C current + next predicted weapon. Dev key U (debug overlay) or ?hud=A|B|C.
+export const HUD = { mode: 'A' };
+export const HUD_MODES = ['A', 'B', 'C'];

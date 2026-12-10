@@ -8,7 +8,7 @@ import { WEAPONS, currentWeapon, cooldownLeft } from '../weapons/arsenal.js';
 import { SWORD_ID, deflectWindowOpen } from '../abilities/sword.js';
 import { setFont } from './theme.js';
 
-const KEYS = '` close · B boxes · G refill · T turrets · Y reset targets · C cooldown mode · M dash momentum · N MG air · V camera · [ ] stations · P pad';
+const KEYS = '` close · B boxes · G refill · T turrets · Y reset targets · C cooldown mode · M dash momentum · N MG air · V camera · U HUD · O switching · [ ] stations · P pad';
 
 export function movementState(world) {
   const p = world.player;

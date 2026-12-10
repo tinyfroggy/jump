@@ -1,0 +1,218 @@
+{
+ "note": "SCRIPTED INPUT recordings (not human gameplay). Identical inputs per mode; 2 fixed steps per frame, 60 fps.",
+ "url": "http://127.0.0.1:8080/?level=test",
+ "modes": {
+  "A": "A baseline (M1)",
+  "B": "B deadzone + smooth",
+  "C": "C travel look-ahead",
+  "D": "D look-ahead + wide 480x270",
+  "E": "E fixed rooms (K only)"
+ },
+ "scenarios": [
+  {
+   "id": "02-ground-to-air-dash",
+   "frames": {
+    "A": 194,
+    "B": 194,
+    "C": 194,
+    "D": 194,
+    "E": 194
+   },
+   "events": [
+    {
+     "step": 31,
+     "label": "dash from ground",
+     "col": 215,
+     "row": 38
+    },
+    {
+     "step": 56,
+     "label": "jump at the top of the dash",
+     "col": 217.53,
+     "row": 34.42
+    },
+    {
+     "step": 116,
+     "label": "landed",
+     "col": 219.54,
+     "row": 32
+    },
+    {
+     "step": 266,
+     "label": "jump + up dash",
+     "col": 198.5,
+     "row": 35.17
+    },
+    {
+     "step": 328,
+     "label": "landed",
+     "col": 201.5,
+     "row": 31
+    }
+   ]
+  },
+  {
+   "id": "06-pistol-vs-sniper",
+   "frames": {
+    "A": 383,
+    "B": 383,
+    "C": 383,
+    "D": 383,
+    "E": 383
+   },
+   "events": [
+    {
+     "step": 135,
+     "label": "pistol fire",
+     "col": 54.43,
+     "row": 35.17
+    },
+    {
+     "step": 292,
+     "label": "landed",
+     "col": 73.6,
+     "row": 41
+    },
+    {
+     "step": 477,
+     "label": "sniper fire",
+     "col": 54.43,
+     "row": 35.17
+    },
+    {
+     "step": 656,
+     "label": "landed",
+     "col": 87.75,
+     "row": 37.99
+    }
+   ]
+  },
+  {
+   "id": "08-mg-controlled-fall",
+   "frames": {
+    "A": 241,
+    "B": 241,
+    "C": 241,
+    "D": 241,
+    "E": 241
+   },
+   "events": [
+    {
+     "step": 91,
+     "label": "fire held",
+     "col": 164.27,
+     "row": 9
+    },
+    {
+     "step": 393,
+     "label": "landed",
+     "col": 181.09,
+     "row": 38
+    }
+   ]
+  },
+  {
+   "id": "11-combined",
+   "frames": {
+    "A": 278,
+    "B": 278,
+    "C": 278,
+    "D": 278,
+    "E": 278
+   },
+   "events": [
+    {
+     "step": 98,
+     "label": "pistol",
+     "col": 335.32,
+     "row": 36.67
+    },
+    {
+     "step": 149,
+     "label": "mid-air hit",
+     "col": 342.06,
+     "row": 35.31
+    },
+    {
+     "step": 175,
+     "label": "double jump",
+     "col": 346.23,
+     "row": 34.79
+    },
+    {
+     "step": 270,
+     "label": "landed",
+     "col": 353.57,
+     "row": 38
+    },
+    {
+     "step": 380,
+     "label": "double jump",
+     "col": 357.75,
+     "row": 35.17
+    },
+    {
+     "step": 405,
+     "label": "up dash",
+     "col": 355.55,
+     "row": 32.76
+    },
+    {
+     "step": 456,
+     "label": "landed",
+     "col": 357.92,
+     "row": 27.99
+    },
+    {
+     "step": 456,
+     "label": "col 357.9",
+     "col": 357.92,
+     "row": 27.99
+    }
+   ]
+  },
+  {
+   "id": "12-camera-rooms",
+   "frames": {
+    "A": 695,
+    "B": 695,
+    "C": 695,
+    "D": 695,
+    "E": 695
+   },
+   "events": [
+    {
+     "step": 74,
+     "label": "step jump",
+     "col": 491.72,
+     "row": 38
+    },
+    {
+     "step": 139,
+     "label": "landed",
+     "col": 495.45,
+     "row": 35.98
+    },
+    {
+     "step": 468,
+     "label": "pit double jump",
+     "col": 514.29,
+     "row": 35.25
+    },
+    {
+     "step": 535,
+     "label": "landed",
+     "col": 518.13,
+     "row": 34
+    },
+    {
+     "step": 982,
+     "label": "room 3",
+     "col": 543.74,
+     "row": 38
+    }
+   ]
+  }
+ ],
+ "pageErrors": []
+}

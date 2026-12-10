@@ -9,6 +9,10 @@
 export const ARSENAL = {
   cooldownMode: 'independent',
   sharedAutoSwapCooldown: 0.15, // shared mode only: original auto-swap clamp
+  // Sequence-mode experiment (M2 phase 7): when the machine gun hands over to the next weapon.
+  // 'empty' (spec default): only once the magazine is empty. 'release': when the trigger is
+  // released after at least one shot (each burst is one step). See reports/m2-game-feel.
+  sequenceMg: 'empty',
   kickTime: 0.06, kickPixels: 2,
 };
 

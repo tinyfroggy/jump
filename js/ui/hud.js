@@ -1,7 +1,7 @@
-import { VIEW_H, VIEW_W } from '../config.js';
+import { VIEW_H, VIEW_W, HUD } from '../config.js';
 import { ART } from '../core/art.js';
 import { chargeProgress } from '../entities/player.js';
-import { cooldownFraction, isEmpty } from '../weapons/arsenal.js';
+import { cooldownFraction, isEmpty, predictNext, waitState } from '../weapons/arsenal.js';
 import { SWORD_ID } from '../abilities/sword.js';
 import { SWORD } from '../tuning.js';
 import { nearbySign } from '../world/props.js';
@@ -52,7 +52,8 @@ function drawSlots(ctx, S, x0, y0, arsenal, player) {
 }
 
 // The sword's own indicator, separate from the weapon slots: icon, cooldown bar and dash pip.
-function drawSword(ctx, S, x, y, world) {
+// `label` false = compact (HUD B/C): no text.
+function drawSword(ctx, S, x, y, world, label = true) {
   const p = world.player, sw = world.sword, size = 12;
   const ready = sw.cooldown <= 0, flash = p.refreshT > 0;
   ctx.fillStyle = flash ? 'rgba(127,232,255,0.35)' : COLORS.panel;
@@ -78,8 +79,90 @@ function drawSword(ctx, S, x, y, world) {
       ctx.fillRect(px, py + PIP * S, PIP * S, -Math.round(PIP * S * Math.min(1, prog)));
     }
   }
+  if (!label) return;
   ctx.fillStyle = COLORS.dim;
   ctx.fillText('SWORD', x + (size + 2) * S, y);
+}
+
+// --- HUD B / C (M2 phase 6): one weapon box instead of the full row ---------------------------
+const NEXT = 12, NEXT_ICON = 8;
+// Short, literal trigger texts for the next-weapon indicator (they mirror predictNext()).
+const RULE_TEXT = { shot: 'AFTER SHOT', empty: 'WHEN EMPTY', release: 'ON RELEASE', resolved: 'HOOK DONE' };
+
+// Weapon box: icon, empty/reload or cooldown bar, and the magazine bar for multi-round weapons.
+function drawWeaponBox(ctx, S, x, y, size, icon, w, world, active) {
+  const p = world.player, a = world.arsenal, empty = isEmpty(p, w);
+  ctx.fillStyle = active ? COLORS.active : COLORS.panel;
+  ctx.fillRect(x, y, size * S, size * S);
+  ctx.strokeStyle = active ? COLORS.accent : COLORS.border;
+  ctx.lineWidth = Math.max(1, S / 2);
+  ctx.strokeRect(x, y, size * S, size * S);
+  const inset = (size - icon) / 2 * S;
+  ctx.globalAlpha = empty ? 0.35 : 1;
+  ctx.drawImage(ART[w.icon][0], x + inset, y + inset, icon * S, icon * S);
+  ctx.globalAlpha = 1;
+  const barY = y + (size + 1) * S;
+  if (empty) {
+    ctx.fillStyle = COLORS.empty;
+    ctx.fillRect(x, barY, size * S, S);
+    ctx.fillStyle = COLORS.reload;
+    ctx.fillRect(x, barY, Math.round(size * S * Math.min(1, chargeProgress(p, w.id))), S);
+  } else {
+    const k = cooldownFraction(a, w);
+    if (k > 0) {
+      ctx.fillStyle = active ? COLORS.accent : COLORS.dim;
+      ctx.fillRect(x, barY, Math.round(size * S * k), S);
+    }
+  }
+  if (active && w.rounds > MAX_PIPS) {
+    const left = p.charges[w.id] || 0;
+    ctx.fillStyle = COLORS.border;
+    ctx.fillRect(x, barY + 2 * S, size * S, S);
+    ctx.fillStyle = COLORS.accent;
+    ctx.fillRect(x, barY + 2 * S, Math.round(size * S * left / w.rounds), S);
+  }
+  return barY + 3 * S;
+}
+
+function drawCompact(ctx, S, x0, y0, world, size, withNext) {
+  const a = world.arsenal, w = a.slots[a.index];
+  let x = x0, textY = y0 + (SLOT + 5) * S;
+  if (w) {
+    textY = Math.max(textY, drawWeaponBox(ctx, S, x, y0, SLOT, ICON, w, world, true) + S);
+    x += (SLOT + 3) * S;
+  }
+  const notes = [];
+  // Sequence mode cannot switch away from an empty weapon: say how it comes back.
+  const wait = waitState(world);
+  if (w && wait && wait.kind === 'reload' && a.sequence) notes.push({ text: world.player.grounded ? 'RELOADING' : 'LAND TO RELOAD', color: COLORS.empty });
+  if (withNext && w) {
+    const pr = predictNext(world), ny = y0 + (SLOT - NEXT) / 2 * S;
+    if (pr.weapon) {
+      ctx.fillStyle = pr.kind === 'ifEmpty' ? COLORS.dim : COLORS.accent;
+      ctx.fillText('›', x, ny + S);
+      x += 4 * S;
+      ctx.globalAlpha = pr.kind === 'ifEmpty' ? 0.7 : 1;
+      drawWeaponBox(ctx, S, x, ny, NEXT, NEXT_ICON, pr.weapon, world, false);
+      ctx.globalAlpha = 1;
+      x += (NEXT + 3) * S;
+      notes.push({ text: pr.kind === 'ifEmpty' ? 'NEXT IF EMPTY' : `NEXT ${RULE_TEXT[pr.rule] || ''}`.trim(), color: COLORS.dim });
+      if (pr.kind === 'sequence' && pr.nextEmpty) notes.push({ text: 'NEXT RELOADS ON LANDING', color: COLORS.empty });
+    } else if (pr.kind === 'never' || pr.kind === 'none') {
+      ctx.fillStyle = COLORS.dim;
+      ctx.fillText('›×', x, ny + S);
+      x += 9 * S;
+      notes.push({ text: pr.kind === 'never' ? 'NO AUTO-SWAP' : 'NOTHING LOADED', color: COLORS.dim });
+    }
+    // manual: nothing is predicted, nothing is drawn.
+  }
+  drawSword(ctx, S, x + S, y0 + (SLOT - 12) / 2 * S, world, false);
+  ctx.save();
+  ctx.font = ctx.font.replace(/\d+px/, `${Math.max(9, Math.round(size * 0.8))}px`);
+  notes.forEach((n, i) => {
+    ctx.fillStyle = n.color;
+    ctx.fillText(n.text, x0, textY + i * size * 0.95);
+  });
+  ctx.restore();
 }
 
 function drawCounters(ctx, screen, size, world) {
@@ -147,10 +230,13 @@ export function drawHud(screen, world, padActive) {
   const size = fontSize(screen);
   ctx.imageSmoothingEnabled = false;
   setFont(ctx, size);
-  drawSlots(ctx, S, x0, y0, arsenal, world.player);
-  const weapon = arsenal.slots[arsenal.index];
-  if (weapon) drawWeaponInfo(ctx, S, x0 + arsenal.slots.length * SLOT_GAP * S + 2 * S, y0, weapon, world.player);
-  drawSword(ctx, S, x0, y0 + (arsenal.slots.length ? SLOT + 4 : 0) * S, world);
+  if (HUD.mode === 'B' || HUD.mode === 'C') drawCompact(ctx, S, x0, y0, world, size, HUD.mode === 'C');
+  else {
+    drawSlots(ctx, S, x0, y0, arsenal, world.player);
+    const weapon = arsenal.slots[arsenal.index];
+    if (weapon) drawWeaponInfo(ctx, S, x0 + arsenal.slots.length * SLOT_GAP * S + 2 * S, y0, weapon, world.player);
+    drawSword(ctx, S, x0, y0 + (arsenal.slots.length ? SLOT + 4 : 0) * S, world);
+  }
   drawCounters(ctx, screen, size, world);
   drawMessage(ctx, screen, size, world, padActive);
   if (world.showHelp) drawHelp(ctx, screen, size, world, padActive);

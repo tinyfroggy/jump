@@ -1,7 +1,7 @@
-import { STEP, MOVE, CAMERA_MODES } from './config.js';
+import { STEP, MOVE, CAMERA_MODES, HUD, HUD_MODES } from './config.js';
 import { bakeArt } from './core/art.js';
 import { Input } from './core/input.js';
-import { fireWeapon, switchWeapon, setAutoSwap } from './weapons/arsenal.js';
+import { fireWeapon, switchWeapon, SWITCH_MODES, switchMode, setSwitchMode } from './weapons/arsenal.js';
 import { Screen } from './render/screen.js';
 import { render } from './render/renderer.js';
 import { createMenu, openMenu, updateMenu } from './ui/menu.js';
@@ -20,6 +20,8 @@ if (params.has('debug')) world.debug.on = true;
 // Experiment selectors for playtests (same as the debug-overlay keys).
 if (TUNING.MG_AIR_MODES.includes(params.get('mg'))) TUNING.MACHINEGUN.airMode = params.get('mg');
 if (CAMERA_MODES.includes(params.get('cam'))) setCameraMode(world, params.get('cam'));
+if (HUD_MODES.includes(params.get('hud'))) HUD.mode = params.get('hud');
+if (['release', 'empty'].includes(params.get('mgseq'))) TUNING.ARSENAL.sequenceMg = params.get('mgseq');
 
 function startingLevel() {
   const asked = params.get('level');
@@ -32,7 +34,7 @@ const menuActions = {
   tutorial: () => loadLevel(world, 'tutorial'),
   test: () => loadLevel(world, 'test'),
   help: () => { world.showHelp = !world.showHelp; },
-  autoSwap: () => setAutoSwap(world, !world.arsenal.autoSwap),
+  switchMode: () => setSwitchMode(world, SWITCH_MODES[(SWITCH_MODES.indexOf(switchMode(world)) + 1) % SWITCH_MODES.length]),
   stationList: () => stations(world),
   goToStation: i => goToStation(world, i),
 };
@@ -82,6 +84,8 @@ function step(dt) {
 }
 
 loadLevel(world, startingLevel());
+// ?switch=sequence starts the sequence experiment (session only, the saved preference is untouched).
+if (params.get('switch') === 'sequence') setSwitchMode(world, 'sequence');
 
 let last = performance.now(), acc = 0;
 function frame(now) {
@@ -119,6 +123,8 @@ window.JUMP = {
   stations: () => stations(world),
   goToStation: i => goToStation(world, i),
   setCameraMode: m => setCameraMode(world, m),
+  setSwitchMode: m => setSwitchMode(world, m),
+  hud: HUD,
   refill: () => refillAll(world),
   fire: () => fireWeapon(world, { held: false }),
   switchWeapon: i => switchWeapon(world, i),

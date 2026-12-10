@@ -1,0 +1,222 @@
+{
+ "note": "SCRIPTED INPUT screenshots (not human gameplay)",
+ "shots": [
+  {
+   "file": "hud-pistol-air-assisted-A.png",
+   "situation": "pistol-air",
+   "switching": "assisted",
+   "hud": "A",
+   "current": "sniper",
+   "grounded": false
+  },
+  {
+   "file": "hud-pistol-air-assisted-B.png",
+   "situation": "pistol-air",
+   "switching": "assisted",
+   "hud": "B",
+   "current": "sniper",
+   "grounded": false
+  },
+  {
+   "file": "hud-pistol-air-assisted-C.png",
+   "situation": "pistol-air",
+   "switching": "assisted",
+   "hud": "C",
+   "current": "sniper",
+   "grounded": false
+  },
+  {
+   "file": "hud-pistol-air-sequence-A.png",
+   "situation": "pistol-air",
+   "switching": "sequence",
+   "hud": "A",
+   "current": "sniper",
+   "grounded": false
+  },
+  {
+   "file": "hud-pistol-air-sequence-B.png",
+   "situation": "pistol-air",
+   "switching": "sequence",
+   "hud": "B",
+   "current": "sniper",
+   "grounded": false
+  },
+  {
+   "file": "hud-pistol-air-sequence-C.png",
+   "situation": "pistol-air",
+   "switching": "sequence",
+   "hud": "C",
+   "current": "sniper",
+   "grounded": false
+  },
+  {
+   "file": "hud-pistol-air-manual-A.png",
+   "situation": "pistol-air",
+   "switching": "manual",
+   "hud": "A",
+   "current": "pistol",
+   "grounded": false
+  },
+  {
+   "file": "hud-pistol-air-manual-B.png",
+   "situation": "pistol-air",
+   "switching": "manual",
+   "hud": "B",
+   "current": "pistol",
+   "grounded": false
+  },
+  {
+   "file": "hud-pistol-air-manual-C.png",
+   "situation": "pistol-air",
+   "switching": "manual",
+   "hud": "C",
+   "current": "pistol",
+   "grounded": false
+  },
+  {
+   "file": "hud-mg-mid-assisted-A.png",
+   "situation": "mg-mid",
+   "switching": "assisted",
+   "hud": "A",
+   "current": "machinegun",
+   "grounded": false
+  },
+  {
+   "file": "hud-mg-mid-assisted-B.png",
+   "situation": "mg-mid",
+   "switching": "assisted",
+   "hud": "B",
+   "current": "machinegun",
+   "grounded": false
+  },
+  {
+   "file": "hud-mg-mid-assisted-C.png",
+   "situation": "mg-mid",
+   "switching": "assisted",
+   "hud": "C",
+   "current": "machinegun",
+   "grounded": false
+  },
+  {
+   "file": "hud-mg-mid-sequence-A.png",
+   "situation": "mg-mid",
+   "switching": "sequence",
+   "hud": "A",
+   "current": "machinegun",
+   "grounded": false
+  },
+  {
+   "file": "hud-mg-mid-sequence-B.png",
+   "situation": "mg-mid",
+   "switching": "sequence",
+   "hud": "B",
+   "current": "machinegun",
+   "grounded": false
+  },
+  {
+   "file": "hud-mg-mid-sequence-C.png",
+   "situation": "mg-mid",
+   "switching": "sequence",
+   "hud": "C",
+   "current": "machinegun",
+   "grounded": false
+  },
+  {
+   "file": "hud-mg-mid-manual-A.png",
+   "situation": "mg-mid",
+   "switching": "manual",
+   "hud": "A",
+   "current": "machinegun",
+   "grounded": false
+  },
+  {
+   "file": "hud-mg-mid-manual-B.png",
+   "situation": "mg-mid",
+   "switching": "manual",
+   "hud": "B",
+   "current": "machinegun",
+   "grounded": false
+  },
+  {
+   "file": "hud-mg-mid-manual-C.png",
+   "situation": "mg-mid",
+   "switching": "manual",
+   "hud": "C",
+   "current": "machinegun",
+   "grounded": false
+  },
+  {
+   "file": "hud-rpg-ground-assisted-A.png",
+   "situation": "rpg-ground",
+   "switching": "assisted",
+   "hud": "A",
+   "current": "rpg",
+   "grounded": false
+  },
+  {
+   "file": "hud-rpg-ground-assisted-B.png",
+   "situation": "rpg-ground",
+   "switching": "assisted",
+   "hud": "B",
+   "current": "rpg",
+   "grounded": false
+  },
+  {
+   "file": "hud-rpg-ground-assisted-C.png",
+   "situation": "rpg-ground",
+   "switching": "assisted",
+   "hud": "C",
+   "current": "rpg",
+   "grounded": false
+  },
+  {
+   "file": "hud-rpg-ground-sequence-A.png",
+   "situation": "rpg-ground",
+   "switching": "sequence",
+   "hud": "A",
+   "current": "rpg",
+   "grounded": false
+  },
+  {
+   "file": "hud-rpg-ground-sequence-B.png",
+   "situation": "rpg-ground",
+   "switching": "sequence",
+   "hud": "B",
+   "current": "rpg",
+   "grounded": false
+  },
+  {
+   "file": "hud-rpg-ground-sequence-C.png",
+   "situation": "rpg-ground",
+   "switching": "sequence",
+   "hud": "C",
+   "current": "rpg",
+   "grounded": false
+  },
+  {
+   "file": "hud-rpg-ground-manual-A.png",
+   "situation": "rpg-ground",
+   "switching": "manual",
+   "hud": "A",
+   "current": "rpg",
+   "grounded": false
+  },
+  {
+   "file": "hud-rpg-ground-manual-B.png",
+   "situation": "rpg-ground",
+   "switching": "manual",
+   "hud": "B",
+   "current": "rpg",
+   "grounded": false
+  },
+  {
+   "file": "hud-rpg-ground-manual-C.png",
+   "situation": "rpg-ground",
+   "switching": "manual",
+   "hud": "C",
+   "current": "rpg",
+   "grounded": false
+  }
+ ],
+ "pageErrors": []
+}

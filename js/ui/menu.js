@@ -1,7 +1,11 @@
 import { VIEW_W, VIEW_H } from '../config.js';
 import { ART } from '../core/art.js';
 import { play } from '../core/audio.js';
-import { swapSlots } from '../weapons/arsenal.js';
+import { swapSlots, switchMode } from '../weapons/arsenal.js';
+
+// Manual / Assisted are the existing auto-swap OFF / ON preference. Sequence is the M2
+// experiment (session only, never saved).
+const SWITCH_LABELS = { manual: 'MANUAL', assisted: 'ASSISTED (auto-swap)', sequence: 'SEQUENCE (experiment)' };
 import { COLORS, fontSize, setFont } from './theme.js';
 import { pickText, wrapText } from './text.js';
 
@@ -9,7 +13,7 @@ const MAIN_ITEMS = [
   { label: 'Resume', action: 'resume' },
   { label: 'Loadout', action: 'loadout' },
   { label: 'Go to station', action: 'stations', when: (world, actions) => actions.stationList().length > 0 },
-  { label: 'Auto-swap when a weapon runs out', action: 'autoSwap', value: world => world.arsenal.autoSwap },
+  { label: 'Weapon switching', action: 'switchMode', choice: world => SWITCH_LABELS[switchMode(world)] },
   { label: 'Restart from checkpoint', action: 'restart' },
   { label: 'Play tutorial', action: 'tutorial' },
   { label: 'Test room', action: 'test' },
@@ -57,7 +61,7 @@ function activate(menu, world, actions, item) {
     Object.assign(menu, { screen: 'stations', cursor: Math.max(0, at), hits: [] });
     return;
   }
-  if (item.value) {
+  if (item.value || item.choice) {
     actions[item.action]();
     return;
   }
@@ -158,7 +162,7 @@ function drawList(ctx, screen, menu, title, items, size, label) {
 
 function drawMain(ctx, screen, menu, world, size, actions) {
   drawList(ctx, screen, menu, 'PAUSED', mainItems(world, actions), size,
-    item => item.label + (item.value ? (item.value(world) ? ': ON' : ': OFF') : ''));
+    item => item.label + (item.value ? (item.value(world) ? ': ON' : ': OFF') : item.choice ? `: ${item.choice(world)}` : ''));
 }
 
 function drawStations(ctx, screen, menu, world, size, actions) {

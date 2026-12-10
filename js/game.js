@@ -10,10 +10,10 @@ import { createProps, updateProps } from './world/props.js';
 import { createPlayer, resetPlayer, updatePlayer, weaponPivot, refillAirCharges } from './entities/player.js';
 import { createEnemy, updateEnemy, resetEnemy } from './entities/enemy.js';
 import { updateHostiles } from './entities/hostile.js';
-import { WEAPONS, createArsenal, resetArsenal, giveWeapon, updateArsenal, updateWeapons } from './weapons/arsenal.js';
+import { WEAPONS, SWITCH_MODES, createArsenal, resetArsenal, giveWeapon, updateArsenal, updateWeapons, switchMode, setSwitchMode } from './weapons/arsenal.js';
 import { createSword, resetSword, updateSword, updateSwordHits } from './abilities/sword.js';
 import { snapCamera, updateCamera } from './render/camera.js';
-import { CAMERA, CAMERA_MODES, BASE_VIEW, WIDE_VIEW, setViewSize } from './config.js';
+import { CAMERA, CAMERA_MODES, BASE_VIEW, WIDE_VIEW, setViewSize, HUD, HUD_MODES } from './config.js';
 import tutorial from './levels/tutorial.js';
 import testRoom from './levels/test-room.js';
 
@@ -49,7 +49,11 @@ export function storageSet(key, value) {
 }
 
 function freshStats() {
-  return { hits: 0, deflects: 0, evades: 0, reflectedHits: 0, swordHits: 0, pogos: 0, targetHits: 0, targetDamage: 0 };
+  return {
+    hits: 0, deflects: 0, evades: 0, reflectedHits: 0, swordHits: 0, pogos: 0, targetHits: 0, targetDamage: 0,
+    // weapon switching (M2 phase 7 comparison)
+    manualSwitches: 0, autoSwitches: 0, blockedSwitches: 0, unavailable: 0, waitTime: 0,
+  };
 }
 
 export function createWorld() {
@@ -180,6 +184,9 @@ export function aimAt(world, x, y) {
   if (a.len > 1) p.aim = { x: a.x, y: a.y };
 }
 
+export const HUD_NAMES = { A: 'full weapon row', B: 'current weapon only', C: 'current + next weapon' };
+export const SWITCH_NAMES = { manual: 'MANUAL', assisted: 'ASSISTED (auto-swap)', sequence: 'SEQUENCE (experiment)' };
+
 export const CAMERA_NAMES = {
   A: 'baseline (aim lead)', B: 'deadzone + smooth follow', C: 'travel look-ahead',
   D: 'look-ahead + wide 480x270', E: 'fixed rooms (station K)',
@@ -218,6 +225,15 @@ function devTools(world, input) {
   if (input.pressed('devCameraMode')) {
     setCameraMode(world, CAMERA_MODES[(CAMERA_MODES.indexOf(CAMERA.mode) + 1) % CAMERA_MODES.length]);
     toast(world, `Camera ${CAMERA.mode}: ${CAMERA_NAMES[CAMERA.mode]}`);
+  }
+  if (input.pressed('devHudMode')) {
+    HUD.mode = HUD_MODES[(HUD_MODES.indexOf(HUD.mode) + 1) % HUD_MODES.length];
+    toast(world, `HUD ${HUD.mode}: ${HUD_NAMES[HUD.mode]}`);
+  }
+  if (input.pressed('devSwitchMode')) {
+    const m = SWITCH_MODES[(SWITCH_MODES.indexOf(switchMode(world)) + 1) % SWITCH_MODES.length];
+    setSwitchMode(world, m);
+    toast(world, `Weapon switching: ${SWITCH_NAMES[m]}`);
   }
   if (input.pressed('devMgMode')) {
     const i = MG_AIR_MODES.indexOf(MACHINEGUN.airMode);

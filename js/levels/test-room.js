@@ -6,8 +6,8 @@ import { TILE } from '../config.js';
 //   jump + sniper ~19 · sniper + double ~37 · jump + pistol down rises 8.4 tiles · + double 11.2
 //   jump + sniper down 4.1 · jump + double 5.7 · jump + sword up 7.8 · RPG floor blast ~12.5
 const ROWS = 44, FLOOR = 38, BOTTOM = ROWS - 1;
-const BAYS = { A: 0, B: 44, C: 108, D: 156, E: 196, F: 240, G: 284, H: 328, I: 390, J: 440, K: 486 };
-const COLS = 560;
+const BAYS = { A: 0, B: 44, C: 108, D: 156, E: 196, F: 240, G: 284, H: 328, I: 390, J: 440, K: 486, L: 559 };
+const COLS = 651;
 
 const solids = [[0, 0, COLS - 1, 0], [0, 0, 0, BOTTOM], [COLS - 1, 0, COLS - 1, BOTTOM]];
 const enemies = [], signs = [];
@@ -221,12 +221,36 @@ const cameraRooms = [];
   sign(o + 51, FLOOR, 'Tall room: in mode E the camera scrolls inside the room and stops at its edges');
 }
 
+// ---- L · Switching course -------------------------------------------------------------------
+// M2 phase 7.5: one short standardized course for comparing the weapon switching modes
+// (Weapon switching in the menu, or ` then O). Four obstacles, each one solvable by several
+// weapons and by none of the movement-only moves (jump, double jump, sword dash):
+//   1 a 12-tile step · 2 a 22-tile gap down to a lower landing · 3 a 15-tile pit · 4 a 16-tile wall.
+// A miss always leaves a way back: the start floor, a ladder of steps out of gap 2, a shallow pit.
+{
+  const o = BAYS.L;
+  floor(o + 1, o + 12); // start
+  block(o + 13, 26, o + 22, BOTTOM); // 1: 12-tile step
+  floor(o + 23, o + 44); // floor of gap 2 (12 tiles below the step)
+  block(o + 23, 35, o + 24, 35); // ladder back up to the step after a miss
+  block(o + 26, 32, o + 27, 32);
+  block(o + 23, 29, o + 24, 29);
+  block(o + 45, 32, o + 52, BOTTOM); // 2: landing, 6 tiles lower than the step
+  floor(o + 53, o + 60);
+  pit(o + 61, o + 75, 2); // 3: 15-tile pit
+  floor(o + 76, o + 80);
+  block(o + 81, 22, o + 90, BOTTOM); // 4: 16-tile wall, the finish on top
+  post(o + 87, 22);
+  sign(o + 2, FLOOR, 'L · SWITCHING COURSE: compare MANUAL / ASSISTED / SEQUENCE (menu: Weapon switching, or ` then O)');
+  sign(o + 6, FLOOR, 'Four obstacles, each needs a weapon and each has several answers. Reach the dummy on top');
+}
+
 const stationNames = {
   A: 'Pistol precision', B: 'Sniper distance', C: 'RPG surfaces', D: 'Machine gun air control',
   E: 'Sword directions', F: 'Pogo chain', G: 'Deflection', H: 'Combined route',
-  I: 'Training dummies', J: 'MG ground effect', K: 'Camera rooms',
+  I: 'Training dummies', J: 'MG ground effect', K: 'Camera rooms', L: 'Switching course',
 };
-const stationSpawn = { A: [4, FLOOR], B: [BAYS.B + 4, FLOOR], C: [BAYS.C + 2, FLOOR], D: [BAYS.D + 4, 9], E: [BAYS.E + 3, FLOOR], F: [BAYS.F + 3, FLOOR], G: [BAYS.G + 6, FLOOR], H: [BAYS.H + 3, FLOOR], I: [BAYS.I + 3, FLOOR], J: [BAYS.J + 3, 26], K: [BAYS.K + 3, FLOOR] };
+const stationSpawn = { A: [4, FLOOR], B: [BAYS.B + 4, FLOOR], C: [BAYS.C + 2, FLOOR], D: [BAYS.D + 4, 9], E: [BAYS.E + 3, FLOOR], F: [BAYS.F + 3, FLOOR], G: [BAYS.G + 6, FLOOR], H: [BAYS.H + 3, FLOOR], I: [BAYS.I + 3, FLOOR], J: [BAYS.J + 3, 26], K: [BAYS.K + 3, FLOOR], L: [BAYS.L + 3, FLOOR] };
 
 export const SANDBOX = { ROWS, FLOOR, BAYS, COLS };
 
