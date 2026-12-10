@@ -5,7 +5,7 @@
 // FNV checksum over the player's position and velocity after every step.
 import { makeSim, resetStorage, arsenal } from '../../tests/harness.mjs';
 import { createBot, seedRandom } from './bot.mjs';
-import { ROUTES, SECRET_ROUTES, SHORTCUT_ROUTES, FULL_ORDER, FULL_ORDER_100, FULL_ORDER_SHORTCUT } from './routes.mjs';
+import { ROUTES, SECRET_ROUTES, SHORTCUT_ROUTES, DEMO_ROUTES, FULL_ORDER, FULL_ORDER_100, FULL_ORDER_SHORTCUT } from './routes.mjs';
 
 const ch = await import('../../js/chapter/chapter.js');
 export const SEED = 7;
@@ -17,7 +17,8 @@ export function fnv(hash, p) {
 }
 
 export function recordRun({ mode = 'assisted', order = 'full', tail = 30 } = {}) {
-  const ORDER = order === 'full100' ? FULL_ORDER_100 : order === 'shortcut' ? FULL_ORDER_SHORTCUT : FULL_ORDER;
+  const demo = order === 'deathdemo';
+  const ORDER = demo ? ['d1'] : order === 'full100' ? FULL_ORDER_100 : order === 'shortcut' ? FULL_ORDER_SHORTCUT : FULL_ORDER;
   resetStorage();
   const sim = makeSim('flat');
   arsenal.setSwitchMode(sim.world, mode, { save: false });
@@ -25,7 +26,7 @@ export function recordRun({ mode = 'assisted', order = 'full', tail = 30 } = {})
   ch.startChapter(sim.world, 'new');
   const input = sim.input, world = sim.world, rec = [], rooms = [], marks = [], samples = [];
   const unknown = new Set();
-  let hash = 0, lastRoom = world.chapter.roomId, owned = 0, relics = 0, phase = 0, bossOn = false;
+  let hash = 0, lastRoom = world.chapter.roomId, owned = 0, relics = 0, phase = 0, bossOn = false, hits = 0, deaths = 0;
   marks.push({ step: 0, type: 'room', room: lastRoom });
   rooms.push(lastRoom);
   const step1 = sim.step.bind(sim);
@@ -42,6 +43,8 @@ export function recordRun({ mode = 'assisted', order = 'full', tail = 30 } = {})
       const run = world.chapter, s = rec.length;
       if (run.roomId !== lastRoom) { lastRoom = run.roomId; rooms.push(lastRoom); marks.push({ step: s, type: 'room', room: lastRoom }); }
       if (run.owned.size !== owned) { const w = [...run.owned][run.owned.size - 1]; owned = run.owned.size; marks.push({ step: s, type: 'pickup', weapon: w, room: lastRoom }); }
+      if (run.hits !== hits) { hits = run.hits; marks.push({ step: s, type: 'hit', room: lastRoom, hp: run.hp }); }
+      if (run.deaths !== deaths) { deaths = run.deaths; marks.push({ step: s, type: 'death', room: lastRoom }); }
       if (run.relics.size !== relics) { relics = run.relics.size; marks.push({ step: s, type: 'relic', room: lastRoom }); }
       const B = run.boss;
       if (B && B.active && !bossOn) { bossOn = true; marks.push({ step: s, type: 'boss_start' }); }
@@ -50,18 +53,21 @@ export function recordRun({ mode = 'assisted', order = 'full', tail = 30 } = {})
     }
     return sim;
   };
-  const bot = createBot(sim, { strict: true });
+  const bot = createBot(sim, demo ? { strict: false, allowDeath: true } : { strict: true });
   bot.wait(30);
   for (const id of ORDER) {
-    const r = ROUTES[id] || SECRET_ROUTES[id] || SHORTCUT_ROUTES[id];
+    const r = ROUTES[id] || SECRET_ROUTES[id] || SHORTCUT_ROUTES[id] || DEMO_ROUTES[id];
     bot.expectRoom(r.from || id, 900);
     r.run(bot);
   }
-  bot.until(() => world.chapter.finished, 600, 'results screen');
-  marks.push({ step: rec.length, type: 'results' });
+  if (demo) bot.expectRoom('r02', 600);
+  else {
+    bot.until(() => world.chapter.finished, 600, 'results screen');
+    marks.push({ step: rec.length, type: 'results' });
+  }
   bot.wait(tail);
   if (unknown.size) throw new Error(`unrecorded actions: ${[...unknown]}`);
-  const f = world.chapter.finished;
+  const f = world.chapter.finished || { time: world.chapter.time, deaths: world.chapter.deaths, hits: world.chapter.hits, relics: world.chapter.relics.size };
   return {
     mode, order, rec, rooms, marks, samples, hash: hash.toString(16), steps: rec.length,
     finished: { time: +f.time.toFixed(4), deaths: f.deaths, hits: f.hits, relics: f.relics },

@@ -89,7 +89,7 @@ export function createBot(sim, opts = {}) {
           b.note(`HIT hp ${hp}->${r.hp} at x=${b.x.toFixed(2)} feet=${b.feet.toFixed(2)}`);
           if (b.strict) b.fail(`took damage (${hp}->${r.hp})`);
         }
-        if (r && r.fade && r.fade.kind === 'death') b.fail('died');
+        if (r && r.fade && r.fade.kind === 'death' && !opts.allowDeath) b.fail('died');
       }
       return b;
     },

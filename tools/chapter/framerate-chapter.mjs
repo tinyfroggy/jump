@@ -30,7 +30,7 @@ function initScript() {
   let seed = 11;
   const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32;
   window.requestAnimationFrame = cb => {
-    const run = now => { window.__frames.push({ t: now, steps: window.__replay ? window.__replay.i() : 0 }); cb(now); };
+    const run = now => { window.__frames.push({ t: now, steps: window.__replay ? Math.max(0, window.__replay.i()) : 0 }); cb(now); };
     if (!hz && !jitter) return native(run);
     return setTimeout(() => run(performance.now()), jitter ? 4 + rnd() * 45 : 1000 / hz);
   };
@@ -60,7 +60,8 @@ const results = await Promise.all(RATES.map(async ([label, query]) => {
     const J = window.JUMP, ctl = window.__replay, wall = (performance.now() - t0) / 1000;
     J.onStep = null;
     const fr = window.__frames.filter(f => f.t >= t0);
-    const per = fr.slice(1).map((f, k) => f.steps - fr[k].steps);
+    // Frames before the replay's first step and after its last are left out of the per-frame stats.
+    const per = fr.slice(1).map((f, k) => [f.steps, f.steps - fr[k].steps]).filter(([s]) => s > 0 && s < ctl.i()).map(([, d]) => d);
     const gaps = fr.slice(1).map((f, k) => f.t - fr[k].t);
     const f = J.world.chapter && J.world.chapter.finished;
     return {

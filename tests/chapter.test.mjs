@@ -245,3 +245,18 @@ test('backtracking: every entry point is safe to stand on and every side door ca
     assert.equal(run(sim).hits, 0, `${a}: hit while walking back`);
   }
 });
+
+test('pause menu items resolve inside the chapter (no sandbox station lookup on a room)', async () => {
+  const { stations } = await import('../js/game.js');
+  resetStorage();
+  const sim = trial();
+  assert.deepEqual(stations(sim.world), []);
+  // Open the pause menu during a run and step it once, as the browser does on Escape.
+  globalThis.devicePixelRatio ??= 1; // menu hit-testing reads it (browser global)
+  const { createMenu, openMenu, updateMenu } = await import('../js/ui/menu.js');
+  const menu = createMenu();
+  openMenu(menu);
+  const actions = { stationList: () => stations(sim.world), trialSaved: () => true };
+  assert.doesNotThrow(() => updateMenu(menu, sim.input, sim.world, actions));
+  assert.ok(menu.open);
+});

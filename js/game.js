@@ -124,7 +124,8 @@ export function respawn(world) {
 
 // Sandbox helpers (also used by the pause menu's station list).
 export function stations(world) {
-  return LEVELS[world.levelId].stations || [];
+  const lv = LEVELS[world.levelId]; // chapter rooms ('trial:<id>') are not in LEVELS and have none
+  return (lv && lv.stations) || [];
 }
 
 export function goToStation(world, index) {

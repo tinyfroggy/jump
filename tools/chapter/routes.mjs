@@ -447,3 +447,23 @@ export const FULL_ORDER_SHORTCUT = (() => {
   }
   return out;
 })();
+
+// Media only (not part of any run): the failure loop in the first room. Fall into the spike pit
+// (one heart, back to safe ground), walk into the crawler twice (a heart each, knockback and
+// i-frames in between), die, respawn at the room entry with full hearts, then play the room.
+export const DEMO_ROUTES = {
+  d1: {
+    id: 'd1', from: 'r01', next: 'r02',
+    run(b) {
+      b.go(7.6, { release: false }).jump(14);
+      b.land().hold('right').until(() => b.run.fade, 240, 'spikes');
+      b.stop();
+      b.until(() => !b.run.fade && b.ground, 240, 'back on safe ground'); b.wait(60);
+      b.leap('right', [], { pogo: false, spikes: false }); b.hold('right'); b.until(() => b.run.hp < 2, 600, 'crawler hit'); b.stop();
+      b.until(() => !b.run.fade && b.ground, 240, 'land'); b.wait(150);
+      b.hold('right'); b.until(() => b.run.fade && b.run.fade.kind === 'death', 900, 'death'); b.stop();
+      b.until(() => !b.run.fade, 240, 'respawn'); b.wait(60);
+      ROUTES.r01.run(b);
+    },
+  },
+};
