@@ -57,6 +57,8 @@ function stepMenu() {
 
 function step(dt) {
   input.poll();
+  // Dev/capture hook: lets an external driver (tools/capture) script input step by step.
+  if (window.JUMP && window.JUMP.onStep) window.JUMP.onStep(world, input);
   if (menu.open || input.pressed('menu')) stepMenu();
   else {
     updateAim();
@@ -71,6 +73,8 @@ let last = performance.now(), acc = 0;
 function frame(now) {
   acc += Math.min(MAX_FRAME, (now - last) / 1000);
   last = now;
+  // Manual mode (capture tooling): the driver advances the simulation itself via JUMP.advance.
+  if (window.JUMP && window.JUMP.manual) acc = 0;
   while (acc >= STEP) {
     step(STEP);
     acc -= STEP;
@@ -95,4 +99,10 @@ window.JUMP = {
   refill: () => refillAll(world),
   fire: () => fireWeapon(world, { held: false }),
   switchWeapon: i => switchWeapon(world, i),
+  screen,
+  // Capture tooling: run n fixed steps and redraw, independent of the display's frame rate.
+  advance(n = 1) {
+    for (let i = 0; i < n; i++) step(STEP);
+    render(screen, world, input, menu);
+  },
 };

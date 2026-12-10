@@ -52,8 +52,9 @@ export function drawDebugPanel(screen, world) {
   const lines = [...debugLines(world), KEYS];
   const lh = Math.round(size * 1.25);
   const width = Math.min(VIEW_W * S * 0.62, Math.max(...lines.map(l => ctx.measureText(l).width)) + 10);
-  const x = screen.offX + VIEW_W * S - width - 4 * S, y = screen.offY + 30 * S;
-  ctx.fillStyle = 'rgba(5,3,8,0.78)';
+  // Below the centred toast panel so station / dev-key toasts stay readable.
+  const x = screen.offX + VIEW_W * S - width - 4 * S, y = screen.offY + 46 * S;
+  ctx.fillStyle = 'rgba(5,3,8,0.88)';
   ctx.fillRect(x, y, width, lines.length * lh + 8);
   lines.forEach((l, i) => {
     ctx.fillStyle = i === lines.length - 1 ? '#8a7f94' : '#c8f0ff';

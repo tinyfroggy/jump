@@ -5,6 +5,21 @@
 //   node tests/measure.mjs --json     -> JSON
 import { pathToFileURL } from 'node:url';
 import { makeSim, arsenal, STEP, TILE, defineLevel, config } from './harness.mjs';
+// The original build has no tuning module; overrides then are not available.
+const TUNING = await import('../js/tuning.js').catch(() => ({}));
+
+// --set GROUP.key=value overrides one tuning value before measuring, e.g.
+//   node tests/measure.mjs --json --set SWORD.momentumMode=fixed --set ARSENAL.cooldownMode=shared
+const overrides = {};
+process.argv.forEach((a, i) => {
+  if (a !== '--set') return;
+  const [path, raw] = process.argv[i + 1].split('=');
+  const [group, key] = path.split('.');
+  if (!TUNING[group] || !(key in TUNING[group])) throw new Error(`unknown tuning value ${path}`);
+  const v = raw === 'true' ? true : raw === 'false' ? false : Number.isNaN(Number(raw)) ? raw : Number(raw);
+  TUNING[group][key] = v;
+  overrides[path] = v;
+});
 
 const SWORD_IS_WEAPON = arsenal.WEAPONS.some(w => w.id === 'sword');
 const HAS = id => arsenal.WEAPONS.some(w => w.id === id);
@@ -360,11 +375,80 @@ out.mgFallFiringHorizontal = mgFall(true, 0, 120, 180);
   s.aimDeg(90);
   s.input.tap('fire'); s.step(1);
   const after = s.world.arsenal.slots[s.world.arsenal.index].id;
-  const cd = SWORD_IS_WEAPON ? s.world.arsenal.cooldown : (s.world.arsenal.cd[after] || 0);
+  const shared = SWORD_IS_WEAPON || TUNING.ARSENAL?.cooldownMode === 'shared';
+  const cd = shared ? s.world.arsenal.cooldown : (s.world.arsenal.cd[after] || 0);
   out.autoSwapAfterPistolAirShot = { selected: after, cooldownLeftMs: r1(Math.max(0, cd) * 1000) };
 }
 
+if (!SWORD_IS_WEAPON) {
+  // Momentum interaction: a horizontal sniper shot in the air, then a forward dash 5 steps later.
+  const s = airborne(makeSim('tall'));
+  s.select('sniper');
+  s.aimDeg(180);
+  s.input.tap('fire');
+  s.step(5);
+  const before = s.p.vx;
+  s.aimDeg(0);
+  useSword(s);
+  s.step(1);
+  const during = s.p.vx;
+  const x0 = s.center().x;
+  s.step(59);
+  out.sniperThenForwardDash = { vxBefore: r1(before), vxDuringDash: r1(during), dx500msAfterDash: r1(s.center().x - x0) };
+}
+if (HAS('sniper')) {
+  // Pistol shot, then 8 steps later the sniper (manual switch): how long until it fires?
+  const s = airborne(makeSim('tall'));
+  s.world.arsenal.autoSwap = false;
+  s.select('pistol'); s.aimDeg(90); s.input.tap('fire'); s.step(8);
+  s.select('sniper');
+  const st = s.p;
+  let n = 0;
+  while (n < 200) { const c = st.charges.sniper; s.input.tap('fire'); s.step(1); n++; if (st.charges.sniper < c) break; }
+  out.pistolToSniperUsableDelayAfter8Steps = ms(n - 1);
+}
+
+if (!SWORD_IS_WEAPON) {
+  // Deflection window, measured: an orb flies at a standing player (no dash charge, aim right).
+  // Find the step it would hit, then press the sword k steps earlier for k = 0..30.
+  const { orbFromRight } = await import('./helpers.mjs');
+  for (const speed of [150, 260]) {
+    const setup = () => {
+      const s = makeSim('flat'); s.settle();
+      s.p.charges.sword = 0; s.p.chargeT.sword = -100; s.aimDeg(0);
+      const { orb } = orbFromRight(s, 80, speed);
+      return { s, orb };
+    };
+    const c = setup();
+    let hitStep = 0;
+    while (c.s.world.stats.hits === 0 && hitStep < 400) { c.s.step(1); hitStep++; }
+    const ok = [];
+    for (let k = 0; k <= 30; k++) {
+      const { s } = setup();
+      s.step(hitStep - k);
+      s.input.tap('sword');
+      s.step(60);
+      if (s.world.stats.deflects) ok.push(k);
+    }
+    out[`deflectWindowOrb${speed}`] = ok.length
+      ? { stepsBeforeContact: `${Math.min(...ok)}..${Math.max(...ok)}`, windowMs: ms(Math.max(...ok) - Math.min(...ok) + 1) }
+      : { windowMs: 0 };
+  }
+}
+{
+  // Sword input-to-action latency: steps from the press to the first dash displacement.
+  const s = airborne(makeSim('tall'));
+  s.aimDeg(0);
+  const x0 = s.p.x;
+  useSword(s);
+  let n = 0;
+  while (n < 60) { s.step(1); n++; if (Math.abs(s.p.x - x0) > 0.5) break; }
+  out.swordPressToMovementSteps = n;
+  out.swordPressCount = SWORD_IS_WEAPON ? 'select sword + fire (2 inputs; 1 if already held)' : 'sword button (1 input)';
+}
+
 out._meta = {
+  overrides,
   build: SWORD_IS_WEAPON ? 'original' : 'evolved',
   step: '1/120 s',
   generated: new Date().toISOString(),

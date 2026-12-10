@@ -6,7 +6,7 @@ import { SWORD_ID } from '../abilities/sword.js';
 import { SWORD } from '../tuning.js';
 import { nearbySign } from '../world/props.js';
 import { COLORS, fontSize, setFont } from './theme.js';
-import { pickText, drawTextPanel } from './text.js';
+import { pickText, drawTextPanel, wrapText } from './text.js';
 
 const SLOT = 18, SLOT_GAP = 20, ICON = 12, PIP = 3, PIP_GAP = 4, MAX_PIPS = 6, AMMO_BAR = 40, MESSAGE_TOP = 30, MESSAGE_WIDTH = 280;
 
@@ -120,7 +120,9 @@ function drawWeaponInfo(ctx, S, x, y0, weapon, player) {
 
 function drawHelp(ctx, screen, size, world, padActive) {
   const S = screen.scale;
-  const lines = [...(padActive ? PAD_HELP : KEYBOARD_HELP), SWORD_HELP, ...world.arsenal.slots.map(w => w.help)];
+  const raw = [...(padActive ? PAD_HELP : KEYBOARD_HELP), SWORD_HELP, ...world.arsenal.slots.map(w => w.help)];
+  // Wrap to the view so long lines never run off the right edge at small pixel scales.
+  const lines = raw.flatMap(l => wrapText(ctx, l, (VIEW_W - 12) * S));
   const lh = size * 1.35, by = screen.offY + VIEW_H * S - lines.length * lh - 4 * S;
   ctx.fillStyle = 'rgba(13,10,18,0.65)';
   ctx.fillRect(screen.offX, by - 2 * S, VIEW_W * S, lines.length * lh + 6 * S);
