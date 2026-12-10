@@ -2,9 +2,11 @@ import { VIEW_W, VIEW_H } from '../config.js';
 import { drawSprite } from '../core/art.js';
 import { playerSprite, weaponPivot } from '../entities/player.js';
 import { renderEnemy } from '../entities/enemy.js';
-import { renderWeaponsWorld, renderHeldWeapon, renderWeaponsOverlay } from '../weapons/arsenal.js';
+import { renderProps } from '../world/props.js';
+import { currentWeapon, renderWeaponsWorld, renderHeldWeapon, renderWeaponsOverlay } from '../weapons/arsenal.js';
+import { drawHud } from '../ui/hud.js';
+import { drawMenu } from '../ui/menu.js';
 import { cameraView } from './camera.js';
-import { drawHud } from './hud.js';
 
 const PAD_RETICLE = 40;
 
@@ -29,7 +31,7 @@ function drawCrosshair(g, at) {
   g.fillRect(x, y + 2, 1, 3);
 }
 
-export function render(screen, world, input) {
+export function render(screen, world, input, menu) {
   const g = screen.g, cam = cameraView(world);
   g.imageSmoothingEnabled = false;
   g.fillStyle = '#0d0a12';
@@ -37,6 +39,7 @@ export function render(screen, world, input) {
   g.save();
   g.translate(-cam.x, -cam.y);
   g.drawImage(world.level.canvas, 0, 0);
+  renderProps(g, world);
   for (const e of world.enemies) renderEnemy(g, e);
   renderWeaponsWorld(g, world);
   world.effects.renderGhosts(g);
@@ -44,8 +47,9 @@ export function render(screen, world, input) {
   renderHeldWeapon(g, world);
   renderWeaponsOverlay(g, world);
   world.effects.render(g);
-  drawCrosshair(g, crosshairAt(screen, world, input));
+  if (currentWeapon(world) && !menu.open) drawCrosshair(g, crosshairAt(screen, world, input));
   g.restore();
   screen.present();
   drawHud(screen, world, input.padActive);
+  drawMenu(screen, menu, world, input.padActive);
 }
