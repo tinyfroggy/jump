@@ -1,50 +1,28 @@
 import { TILE } from '../config.js';
 import { ART, makeCanvas } from '../core/art.js';
 
-const COLS = 48, ROWS = 27;
-
-const BLOCKS = [
-  [0, 0, COLS - 1, 0],
-  [0, 0, 0, ROWS - 1],
-  [COLS - 1, 0, COLS - 1, ROWS - 1],
-  [0, ROWS - 2, COLS - 1, ROWS - 1],
-  [6, 20, 11, 20],
-  [14, 16, 18, 16],
-  [8, 6, 15, 6],
-  [23, 11, 24, 24],
-  [31, 9, COLS - 2, 9],
-  [36, 18, 38, 19],
-  [42, 21, 45, 24],
-];
-
-export const PLAYER_SPAWN = { x: 4 * TILE, bottom: 24 * TILE };
-
-export const ENEMY_SPAWNS = [
-  { cx: 34 * TILE, bottom: 25 * TILE },
-  { cx: 19 * TILE, bottom: 25 * TILE },
-  { cx: 40 * TILE, bottom: 9 * TILE },
-];
-
 const FALL_MARGIN = 64;
 
 export class Level {
-  constructor() {
-    this.cols = COLS;
-    this.rows = ROWS;
-    this.width = COLS * TILE;
-    this.height = ROWS * TILE;
-    this.solid = new Uint8Array(COLS * ROWS);
-    for (const block of BLOCKS) this.fill(...block);
+  constructor(def) {
+    this.def = def;
+    this.cols = def.cols;
+    this.rows = def.rows;
+    this.width = def.cols * TILE;
+    this.height = def.rows * TILE;
+    this.solid = new Uint8Array(def.cols * def.rows);
+    for (const block of def.solids) this.fill(...block);
     this.canvas = null;
   }
 
   fill(c0, r0, c1, r1) {
-    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) this.solid[r * COLS + c] = 1;
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) this.solid[r * this.cols + c] = 1;
   }
 
   isSolidTile(c, r) {
-    if (c < 0 || r < 0 || c >= COLS || r >= ROWS) return true;
-    return this.solid[r * COLS + c] === 1;
+    if (c < 0 || r < 0 || c >= this.cols) return true;
+    if (r >= this.rows) return false;
+    return this.solid[r * this.cols + c] === 1;
   }
 
   isSolidAt(x, y) {
@@ -75,8 +53,8 @@ export class Level {
     this.canvas = makeCanvas(this.width, this.height);
     const g = this.canvas.getContext('2d');
     const wall = ART.tile_wall[0], bg = ART.tile_bg[0];
-    for (let r = 0; r < ROWS; r++) {
-      for (let c = 0; c < COLS; c++) {
+    for (let r = 0; r < this.rows; r++) {
+      for (let c = 0; c < this.cols; c++) {
         const solid = this.isSolidTile(c, r);
         g.drawImage(solid ? wall : bg, c * TILE, r * TILE);
         if (!solid && this.isSolidTile(c, r - 1)) {

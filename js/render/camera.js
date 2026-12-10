@@ -9,7 +9,8 @@ function clampTo(level, x, y) {
 }
 
 export function snapCamera(world) {
-  const target = clampTo(world.level, world.player.x - VIEW_W / 2, world.level.height - VIEW_H);
+  const c = center(world.player);
+  const target = clampTo(world.level, c.x - VIEW_W / 2, c.y - VIEW_H / 2);
   world.cam.x = target.x;
   world.cam.y = target.y;
 }

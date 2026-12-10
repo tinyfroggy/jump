@@ -3,7 +3,6 @@ import { approach } from '../core/math.js';
 import { ART, frameOf } from '../core/art.js';
 import { play } from '../core/audio.js';
 import { moveBody } from '../world/physics.js';
-import { PLAYER_SPAWN } from '../world/level.js';
 
 const HARD_LANDING = 200;
 const SHAKE_LANDING = 380;
@@ -20,13 +19,12 @@ export function createPlayer() {
     ability: null,
     facing: 1, animT: 0, aim: { x: 1, y: 0 },
   };
-  resetPlayer(p);
   return p;
 }
 
-export function resetPlayer(p) {
+export function resetPlayer(p, spawn) {
   endAbility(p);
-  Object.assign(p, { x: PLAYER_SPAWN.x, y: PLAYER_SPAWN.bottom - p.h, vx: 0, vy: 0, lowGravT: 0 });
+  Object.assign(p, { x: spawn.x - p.w / 2, y: spawn.bottom - p.h, vx: 0, vy: 0, lowGravT: 0, wallLockT: 0, jumping: false });
 }
 
 export function startAbility(p, ability) {

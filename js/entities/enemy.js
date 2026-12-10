@@ -10,7 +10,7 @@ const ENEMY = {
   hurtTime: 0.2, hitStun: 0.3, respawnTime: 2.5,
 };
 
-export function createEnemy({ cx, bottom }) {
+export function createEnemy({ x: cx, bottom }) {
   const e = {
     w: ENEMY.w, h: ENEMY.h, vx: 0, vy: 0, hitX: 0, hitY: 0, grounded: false,
     dir: -1, hp: ENEMY.hp, hurtT: 0, stunT: 0, grabbed: false,
