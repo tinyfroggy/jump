@@ -1,0 +1,35 @@
+
+## Directional error (stick held at angle, 5° steps; max error in degrees)
+profile          | mag 1.0 max err | mag 0.5 | mag 0.30 | mag 0.20 | mag 0.15 (dz) | inputs ignored
+legacy           | 0.0° | 0.0° | 180.0° | 180.0° | 180.0° | 213/360
+new              | 0.0° | 0.0° | 0.0° | 0.0° | 0.0° | 0/360
+new, no guard    | 0.0° | 0.0° | 0.0° | 0.0° | 0.0° | 0/360
+
+## Flick response: ms from flick start until aim within 2° of the target (lower = more responsive; the stick itself needs the travel time)
+profile          | 90° flick (24ms travel) | 180° flick through centre (24ms) | 180° slow (60ms)
+legacy           | 24.0 ms (max 24) | 20.0 ms (max 20) | 44.0 ms (max 44)
+new              | 24.0 ms (max 24) | 16.0 ms (max 16) | 40.0 ms (max 40)
+new, no guard    | 24.0 ms (max 24) | 16.0 ms (max 16) | 36.0 ms (max 36)
+
+## Release spring-back (overshoot 0.08-0.30 opposite the held direction)
+profile          | releases | aim flipped >90° on release | final aim error
+legacy           | 500 | 0 (0.0%) | mean 0.0°
+new              | 500 | 0 (0.0%) | mean 0.0°
+new, no guard    | 500 | 344 (68.8%) | mean 123.8°
+
+## Aim-device arbitration over 60 s (count of times the wrong device took aim)
+profile          | pad play + mouse jitter: aim stolen | mouse play + held left stick: aim stolen
+legacy           | 60 | 7200
+new              | 0 | 0
+new, no guard    | 0 | 0
+
+## Display-rate staleness of the aim (model of the main.js frame loop; the gamepad API sample itself is taken at frame start)
+display     | profile | frames with stale aim | mean age of rendered aim sample
+ 30 Hz      | legacy  | 0/2000 (0.0%) | 0.00 ms
+ 30 Hz      | new     | 0/2000 (0.0%) | 0.00 ms
+ 60 Hz      | legacy  | 0/2000 (0.0%) | 0.00 ms
+ 60 Hz      | new     | 0/2000 (0.0%) | 0.00 ms
+144 Hz      | legacy  | 333/2000 (16.6%) | 1.16 ms
+144 Hz      | new     | 0/2000 (0.0%) | 0.00 ms
+240 Hz      | legacy  | 999/2000 (50.0%) | 2.08 ms
+240 Hz      | new     | 0/2000 (0.0%) | 0.00 ms

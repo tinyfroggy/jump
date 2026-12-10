@@ -6,7 +6,7 @@ import { Screen } from './render/screen.js';
 import { render } from './render/renderer.js';
 import { createMenu, openMenu, updateMenu } from './ui/menu.js';
 import * as TUNING from './tuning.js';
-import { LEVELS, DONE_KEY, storageGet, createWorld, loadLevel, respawn, aimAt, stepGame, stations, goToStation, refillAll, clearTransientInput } from './game.js';
+import { LEVELS, DONE_KEY, storageGet, createWorld, loadLevel, respawn, applyAim, stepGame, stations, goToStation, refillAll, clearTransientInput, toast } from './game.js';
 
 const MAX_FRAME = 0.1;
 
@@ -15,7 +15,6 @@ const screen = new Screen(document.getElementById('screen'));
 const input = new Input(screen.canvas);
 const menu = createMenu();
 const world = createWorld();
-const player = world.player;
 const params = new URLSearchParams(location.search);
 if (params.has('debug')) world.debug.on = true;
 
@@ -36,14 +35,25 @@ const menuActions = {
 };
 menu.actions = menuActions;
 
+// One aim source per sample: the stick's last direction while the pad owns aim (kept at
+// neutral), otherwise the mouse. Sword, weapons and the reticle all read player.aim.
 function updateAim() {
-  if (input.padAim) {
-    player.aim = input.padAim;
-    return;
-  }
-  if (input.padActive) return;
-  const m = screen.toWorld(input.mouseX, input.mouseY, world.cam);
-  aimAt(world, m.x, m.y);
+  applyAim(world, input, (x, y) => screen.toWorld(x, y, world.cam));
+}
+
+// Controller diagnostics page keys (debug overlay open, pad page shown).
+function padPageKeys() {
+  if (!world.debug.on) return;
+  if (input.pressed('devPadPage')) world.debug.page = world.debug.page === 'pad' ? 'main' : 'pad';
+  if (world.debug.page !== 'pad') return;
+  const c = input.stick.cfg;
+  const set = (patch, msg) => { input.setStickCfg({ ...c, ...patch }); toast(world, msg); };
+  if (input.pressed('devPadDeadDown')) set({ deadzone: Math.max(0.02, +(c.deadzone - 0.01).toFixed(2)) }, 'Stick deadzone -');
+  if (input.pressed('devPadDeadUp')) set({ deadzone: Math.min(0.6, +(c.deadzone + 0.01).toFixed(2)) }, 'Stick deadzone +');
+  if (input.pressed('devPadHyst')) set({ hysteresis: c.hysteresis ? 0 : 0.03 }, `Hysteresis ${c.hysteresis ? 'OFF' : 'ON'}`);
+  if (input.pressed('devPadLayout')) input.layoutOverride = (input.layoutOverride + 1) % 4;
+  if (input.pressed('devPadLegacy')) input.toggleLegacy();
+  if (input.pressed('devPadReset')) { input.resetStickCfg(); toast(world, 'Stick settings reset to defaults'); }
 }
 
 function stepMenu() {
@@ -61,6 +71,7 @@ function step(dt) {
   if (window.JUMP && window.JUMP.onStep) window.JUMP.onStep(world, input);
   if (menu.open || input.pressed('menu')) stepMenu();
   else {
+    padPageKeys();
     updateAim();
     stepGame(world, input, dt);
   }
@@ -75,9 +86,17 @@ function frame(now) {
   last = now;
   // Manual mode (capture tooling): the driver advances the simulation itself via JUMP.advance.
   if (window.JUMP && window.JUMP.manual) acc = 0;
+  let steps = 0;
   while (acc >= STEP) {
     step(STEP);
     acc -= STEP;
+    steps++;
+  }
+  // Above 120 Hz some frames run no simulation step. Still sample the pad and refresh the
+  // aim so the reticle and held weapon show the newest stick direction every frame.
+  if (!steps && !menu.open && !(window.JUMP && window.JUMP.manual) && !input.stick.cfg.legacy) {
+    input.poll();
+    updateAim();
   }
   screen.canvas.style.cursor = menu.open ? 'default' : 'none';
   render(screen, world, input, menu);

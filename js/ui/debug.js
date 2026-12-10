@@ -8,7 +8,7 @@ import { WEAPONS, currentWeapon, cooldownLeft } from '../weapons/arsenal.js';
 import { SWORD_ID, deflectWindowOpen } from '../abilities/sword.js';
 import { setFont } from './theme.js';
 
-const KEYS = '` close · B boxes · G refill · T turrets · Y reset targets · C cooldown mode · M dash momentum · [ ] stations';
+const KEYS = '` close · B boxes · G refill · T turrets · Y reset targets · C cooldown mode · M dash momentum · [ ] stations · P pad';
 
 export function movementState(world) {
   const p = world.player;
@@ -64,9 +64,81 @@ function drawTargetCounters(screen, world, cam) {
   ctx.textAlign = 'left';
 }
 
-export function drawDebugPanel(screen, world, cam) {
+const PAD_KEYS = 'P back · - = deadzone · K hysteresis · X axes · L legacy A/B · 0 reset';
+const deg = v => (Number.isFinite(v) ? `${Math.round(v)}°` : '--');
+const f2 = v => (v < 0 ? '' : ' ') + v.toFixed(2);
+const padTrail = [];
+
+export function padLines(input, world) {
+  const st = input.stick, c = st.cfg, pad = input.pad, p = world.player;
+  const aimAng = Math.atan2(p.aim.y, p.aim.x) * 180 / Math.PI;
+  const procAng = st.dir ? Math.atan2(st.dir.y, st.dir.x) * 180 / Math.PI : NaN;
+  const lines = [];
+  if (!pad) {
+    lines.push('No gamepad detected. Press a button on the pad (browsers hide pads until then).');
+  } else {
+    lines.push(`pad #${pad.index} ${pad.id.slice(0, 46)}`);
+    lines.push(`mapping ${pad.mapping}  axes ${pad.axes.length}  layout ${pad.layout.name}${input.layoutOverride ? ' (override)' : ' (auto)'}  RX=a${pad.layout.rx} RY=a${pad.layout.ry}`);
+    lines.push(`axes ${pad.axes.map(f2).join(' ')}`);
+    lines.push(`buttons ${pad.buttons.join(' ') || '-'}`);
+  }
+  lines.push(`raw   x${f2(st.raw.x)} y${f2(st.raw.y)}  mag ${st.raw.mag.toFixed(3)}  ang ${deg(st.raw.ang * 180 / Math.PI)}`);
+  lines.push(`proc  ${st.active ? 'AIMING' : 'neutral'}  mag ${st.mag.toFixed(2)}  ang ${deg(procAng)}  snap-back rejected ${st.rejected}`);
+  lines.push(`dead ${c.deadzone.toFixed(2)}  hyst ${c.hysteresis.toFixed(2)}  guard ${c.guard.toFixed(2)}/${c.guardMs}ms${c.legacy ? '  LEGACY (pre-M2)' : ''}`);
+  lines.push(`aim device ${input.aimDevice.toUpperCase()}  switches ${input.switches}  gameplay aim ${deg(aimAng)}`);
+  if (pad) lines.push(`sample age ${(input.now() - pad.t).toFixed(1)}ms  pad timestamp age ${(performance.now() - pad.timestamp).toFixed(1)}ms`);
+  return lines;
+}
+
+// Stick diagram: unit circle, deadzone (+ hysteresis) rings, raw trail, processed direction
+// and the gameplay aim actually used by sword/weapons/reticle.
+function drawStickDiagram(ctx, x, y, r, input, world) {
+  const st = input.stick, c = st.cfg, p = world.player;
+  padTrail.push({ x: st.raw.x, y: st.raw.y });
+  if (padTrail.length > 40) padTrail.shift();
+  ctx.fillStyle = 'rgba(5,3,8,0.88)';
+  ctx.fillRect(x - r - 6, y - r - 6, 2 * r + 12, 2 * r + 12);
+  const ring = (rad, color) => { ctx.strokeStyle = color; ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.stroke(); };
+  ctx.lineWidth = 1;
+  ring(r, '#6b5f74');
+  ring(r * c.deadzone, '#ff8a3c');
+  if (c.hysteresis) ring(r * (c.deadzone - c.hysteresis), 'rgba(255,138,60,0.45)');
+  ctx.fillStyle = 'rgba(127,232,255,0.35)';
+  for (const t of padTrail) ctx.fillRect(x + t.x * r - 1, y + t.y * r - 1, 2, 2);
+  const line = (d, len, color, w) => {
+    if (!d) return;
+    ctx.strokeStyle = color; ctx.lineWidth = w;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + d.x * len, y + d.y * len); ctx.stroke();
+  };
+  line(p.aim, r, '#fff2a0', 3); // gameplay aim
+  line(st.dir, r, st.active ? '#5fff8a' : '#2f8a4a', 1); // processed (dim at neutral = held)
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(x + st.raw.x * r - 2, y + st.raw.y * r - 2, 4, 4);
+  ctx.lineWidth = 1;
+}
+
+function drawPadPage(screen, world, input) {
+  const ctx = screen.ctx, S = screen.scale;
+  const size = Math.max(10, Math.round(3 * S));
+  setFont(ctx, size, 'normal');
+  const lines = [...padLines(input, world), PAD_KEYS];
+  const lh = Math.round(size * 1.25);
+  const width = Math.min(VIEW_W * S * 0.66, Math.max(...lines.map(l => ctx.measureText(l).width)) + 10);
+  const x = screen.offX + VIEW_W * S - width - 4 * S, y = screen.offY + 46 * S;
+  ctx.fillStyle = 'rgba(5,3,8,0.88)';
+  ctx.fillRect(x, y, width, lines.length * lh + 8);
+  lines.forEach((l, i) => {
+    ctx.fillStyle = i === lines.length - 1 ? '#8a7f94' : '#c8f0ff';
+    ctx.fillText(l, x + 5, y + 4 + i * lh, width - 10);
+  });
+  const r = Math.round(14 * S);
+  drawStickDiagram(ctx, x - r - 12, y + r + 6, r, input, world);
+}
+
+export function drawDebugPanel(screen, world, cam, input) {
   const ctx = screen.ctx, S = screen.scale;
   if (cam) drawTargetCounters(screen, world, cam);
+  if (input && world.debug.page === 'pad') { drawPadPage(screen, world, input); return; }
   const size = Math.max(10, Math.round(3 * S));
   setFont(ctx, size, 'normal');
   const lines = [...debugLines(world), KEYS];

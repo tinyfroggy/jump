@@ -71,7 +71,7 @@ export function createWorld() {
     latched: new Set(),
     turretsOn: true,
     stats: freshStats(),
-    debug: { on: false, hitboxes: true, trail: [] },
+    debug: { on: false, hitboxes: true, trail: [], page: 'main' },
   };
 }
 
@@ -162,6 +162,17 @@ function propHooks(world) {
 }
 
 // Aim from a world-space target point (mouse) or a direct unit vector (pad / tests).
+// Single aim source for sword, weapons and reticle: the stick's last direction while the
+// pad owns aim (kept at neutral), otherwise the mouse position in world space.
+export function applyAim(world, input, mouseToWorld) {
+  if (input.padActive) {
+    if (input.padAim) world.player.aim = { x: input.padAim.x, y: input.padAim.y };
+    return;
+  }
+  const m = mouseToWorld(input.mouseX, input.mouseY);
+  aimAt(world, m.x, m.y);
+}
+
 export function aimAt(world, x, y) {
   const p = world.player, pv = weaponPivot(p);
   const a = norm(x - pv.x, y - pv.y);
