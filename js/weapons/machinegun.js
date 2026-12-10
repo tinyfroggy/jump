@@ -6,6 +6,8 @@ import { damageEnemy, pushEnemy } from '../entities/enemy.js';
 import { launch, stepProjectiles, renderProjectiles } from './projectile.js';
 
 const ID = 'machinegun';
+// The experimental modes also stop the moment the player switches away from the gun.
+const isCurrent = world => world.arsenal.slots[world.arsenal.index]?.id === ID;
 const SOUND_EVERY = 2; // the shot sound plays every other round so 30 rps stays readable
 
 function smooth01(x) {
@@ -23,9 +25,47 @@ export function downness(aimY) {
 // rate does not change the total push. It never runs during a movement ability
 // (sword dash, hook pull), never adds upward speed, and stops the moment firing
 // stops or the magazine runs dry.
+// Clearance (px) from the feet straight down to the first solid, or Infinity beyond `range`.
+// A ray starting inside a solid is ignored, and each ray stops at the first solid, so the
+// effect never sees terrain through a floor or a wall.
+export function clearanceBelow(level, x, feet, range) {
+  if (level.isSolidAt(x, feet - 1)) return Infinity;
+  const hit = level.raycast(x, feet, x, feet + range);
+  return hit ? hit.y - feet : Infinity;
+}
+
+// 0..1 proximity strength of the ground under the player: average of three rays so that
+// walking off an edge fades the effect instead of cutting it.
+export function groundSupport(world) {
+  const p = world.player, G = TUNING.ground, feet = p.y + p.h;
+  let sum = 0, min = Infinity;
+  for (const x of [p.x + 1, p.x + p.w / 2, p.x + p.w - 1]) {
+    const d = clearanceBelow(world.level, x, feet, G.range);
+    min = Math.min(min, d);
+    sum += d === Infinity ? 0 : smooth01((G.range - d) / (G.range - G.full));
+  }
+  return { s: sum / 3, clearance: min };
+}
+
+function groundEffect(world, st, dt) {
+  const p = world.player, G = TUNING.ground;
+  const aimK = smooth01((p.aim.y - G.aimMin) / (G.aimFull - G.aimMin));
+  const target = aimK > 0 ? groundSupport(world).s * aimK : 0;
+  // Short low-pass on the strength so rays crossing a tile edge never jerk the player.
+  st.geS += (target - st.geS) * Math.min(1, G.smooth * dt);
+  const s = st.geS;
+  if (s <= 1e-4) return;
+  let a = MOVE.gravity * G.lift * s + G.damp * p.vy * s; // upward acceleration
+  // Limited upward response: never push the player up faster than riseMax.
+  if (p.vy - a * dt < -G.riseMax) a = Math.max(0, (p.vy + G.riseMax) / dt);
+  p.vy -= a * dt;
+  st.geT += dt;
+}
+
 function airControl(world, st, dt) {
   const p = world.player;
-  if (st.firingT <= 0 || p.grounded || p.ability) return;
+  const holding = TUNING.airMode === 'current' || isCurrent(world);
+  if (st.firingT <= 0 || p.grounded || p.ability || !holding) { st.geS = 0; return; }
   const aim = p.aim, rx = -aim.x;
   // Sideways: push away from the aim up to a speed cap (never above earned speed).
   if (Math.abs(rx) > 0.001) {
@@ -35,10 +75,12 @@ function airControl(world, st, dt) {
   }
   // Downward aim: ease the fall toward the slow-fall speed. No upward thrust exists.
   const k = downness(aim.y);
+  const fall = TUNING.airMode === 'current' ? TUNING : TUNING.support;
   if (k > 0) {
-    const target = TUNING.slowFall + (MOVE.maxFall - TUNING.slowFall) * (1 - k);
-    if (p.vy > target) p.vy = approach(p.vy, target, TUNING.slowFallBrake * k * dt);
+    const target = fall.slowFall + (MOVE.maxFall - fall.slowFall) * (1 - k);
+    if (p.vy > target) p.vy = approach(p.vy, target, fall.slowFallBrake * k * dt);
   }
+  if (TUNING.airMode === 'ground') groundEffect(world, st, dt);
   // Upward aim: push down (fast fall).
   if (aim.y < 0) p.vy += -aim.y * TUNING.downThrust * dt;
   p.jumping = false;
@@ -85,7 +127,7 @@ export default {
   get reloadDelay() { return TUNING.reloadDelay; },
   tuning: TUNING,
   help: 'MACHINE GUN: hold fire · aim down in the air to slow your fall, sideways to drift · 50 rounds, reloads on the ground',
-  createState: () => ({ bullets: [], firingT: 0, shots: 0 }),
+  createState: () => ({ bullets: [], firingT: 0, shots: 0, geS: 0, geT: 0 }),
   fire,
   update(world, st, dt) {
     airControl(world, st, dt);

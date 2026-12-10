@@ -60,10 +60,14 @@ test('C: a floor blast reaches the 11-tile platform; firing down from the high l
   onRow(s, FLOOR - 11);
 
   const a = makeSim('test');
-  a.place((BAYS.C + 41) * TILE + 8, (FLOOR - 16) * TILE);
+  // Stand on the high ledge (cols C+25..C+40, row FLOOR-16) and walk off its right end.
+  // (Before M2 this started past the ledge and walked into the 1-tile hole at the C/D
+  // doorway, which the doorway floor now closes.)
+  a.place((BAYS.C + 38) * TILE + 8, (FLOOR - 16) * TILE);
   a.settle();
   a.input.hold('right');
   a.until(t => !t.p.grounded, 200);
+  assert.ok(a.p.y + a.p.h < (FLOOR - 10) * TILE, 'left the high ledge, far above the floor');
   a.input.release('right');
   a.select('rpg');
   a.aimDeg(90);
@@ -250,4 +254,18 @@ test('tutorial: the sniper pit needs the sniper and leads to the exit', () => {
   }
   const exit = game.LEVELS.tutorial.exit;
   assert.ok(exit.x > 200 * TILE && exit.bottom === 24 * TILE);
+});
+
+test('every bay doorway has a floor: walking between neighbouring bays never drops the player', () => {
+  for (const col of Object.values(BAYS).filter(c => c > 0)) {
+    const s = makeSim('test');
+    const L = s.world.level;
+    for (let c = col - 2; c <= col + 1; c++) assert.ok(L.isSolidTile(c, FLOOR), `floor at col ${c}`);
+    s.place((col - 2) * TILE + 8, FLOOR * TILE);
+    s.settle();
+    s.input.hold('right');
+    let deepest = 0;
+    for (let t = 0; t < 80; t++) { s.step(1); deepest = Math.max(deepest, s.p.y + s.p.h); }
+    assert.ok(deepest <= FLOOR * TILE + 0.01, `seam at ${col}: feet reached ${deepest}`);
+  }
 });

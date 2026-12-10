@@ -17,6 +17,8 @@ const menu = createMenu();
 const world = createWorld();
 const params = new URLSearchParams(location.search);
 if (params.has('debug')) world.debug.on = true;
+// Experiment selectors for playtests (same as the debug-overlay keys).
+if (TUNING.MG_AIR_MODES.includes(params.get('mg'))) TUNING.MACHINEGUN.airMode = params.get('mg');
 
 function startingLevel() {
   const asked = params.get('level');

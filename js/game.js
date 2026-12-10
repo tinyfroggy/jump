@@ -3,7 +3,7 @@
 // (js/main.js) and in the Node test/measurement harness (tests/harness.mjs).
 import { norm } from './core/math.js';
 import { play } from './core/audio.js';
-import { ARSENAL, SWORD } from './tuning.js';
+import { ARSENAL, SWORD, MACHINEGUN, MG_AIR_MODES } from './tuning.js';
 import { Level } from './world/level.js';
 import { Effects } from './world/effects.js';
 import { createProps, updateProps } from './world/props.js';
@@ -199,6 +199,11 @@ function devTools(world, input) {
   if (input.pressed('devMomentumMode')) {
     SWORD.momentumMode = SWORD.momentumMode === 'aware' ? 'fixed' : 'aware';
     toast(world, `Sword dash momentum: ${SWORD.momentumMode.toUpperCase()}`);
+  }
+  if (input.pressed('devMgMode')) {
+    const i = MG_AIR_MODES.indexOf(MACHINEGUN.airMode);
+    MACHINEGUN.airMode = MG_AIR_MODES[(i + 1) % MG_AIR_MODES.length];
+    toast(world, `MG air: ${MACHINEGUN.airMode.toUpperCase()}`);
   }
   const list = stations(world), at = Math.max(0, list.findIndex(s => s.id === world.station));
   if (input.pressed('devStationPrev')) goToStation(world, at - 1);

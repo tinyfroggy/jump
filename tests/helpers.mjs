@@ -26,6 +26,18 @@ defineLevel('t_ledge', {
   spawn: { x: 26 * TILE, bottom: 36 * TILE },
 });
 
+// MG ground-effect lab. Floor at row 36. Left: high ledge. Middle: steps of different heights. Right: pit.
+defineLevel('mg_lab', {
+  cols: 120, rows: 44,
+  solids: [
+    [0, 0, 119, 0], [0, 0, 0, 43], [119, 0, 119, 43],
+    [0, 36, 59, 43], // floor
+    [30, 35, 33, 35], [34, 34, 37, 35], [38, 35, 41, 35], // uneven: +1, +2, +1 tiles
+    [60, 42, 119, 43], // pit floor 6 tiles below
+    [70, 36, 72, 43], // a pillar in the pit
+  ],
+  spawn: { x: 10 * TILE, bottom: 36 * TILE },
+});
 // Puts the player in mid-air at rest.
 export function hover(s, x = s.p.x + s.p.w / 2, bottom = 20 * TILE) {
   s.place(x, bottom);

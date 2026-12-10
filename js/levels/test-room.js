@@ -6,8 +6,8 @@ import { TILE } from '../config.js';
 //   jump + sniper ~19 · sniper + double ~37 · jump + pistol down rises 8.4 tiles · + double 11.2
 //   jump + sniper down 4.1 · jump + double 5.7 · jump + sword up 7.8 · RPG floor blast ~12.5
 const ROWS = 44, FLOOR = 38, BOTTOM = ROWS - 1;
-const BAYS = { A: 0, B: 44, C: 108, D: 156, E: 196, F: 240, G: 284, H: 328, I: 390 };
-const COLS = 440;
+const BAYS = { A: 0, B: 44, C: 108, D: 156, E: 196, F: 240, G: 284, H: 328, I: 390, J: 440 };
+const COLS = 486;
 
 const solids = [[0, 0, COLS - 1, 0], [0, 0, 0, BOTTOM], [COLS - 1, 0, COLS - 1, BOTTOM]];
 const enemies = [], signs = [];
@@ -16,15 +16,17 @@ const block = (c0, r0, c1, r1) => solids.push([c0, r0, c1, r1]);
 const floor = (c0, c1, top = FLOOR) => block(c0, top, c1, BOTTOM);
 // A pit whose bottom is `depth` tiles below the floor (shallow, so a miss is a quick walk back).
 const pit = (c0, c1, depth) => floor(c0, c1, FLOOR + depth);
-// Divider between bays with a 4-tile doorway at floor level.
-const divider = col => block(col, 1, col, FLOOR - 5);
+// Divider between bays with a 4-tile doorway at floor level. The doorway has a floor tile:
+// before M2 the divider column had none, leaving a 1-tile hole that dropped the player out
+// of the world when walking from one bay to the next.
+const divider = col => { block(col, 1, col, FLOOR - 5); block(col, FLOOR, col, BOTTOM); };
 const sign = (col, row, text) => signs.push({ ...at(col, row), text });
 const dummy = (col, row) => enemies.push({ ...at(col, row), kind: 'dummy' });
 // Straw training dummies: `post` stands on the ground, `hang` hangs on a rope from the solid above it.
 const post = (col, row) => enemies.push({ ...at(col, row), kind: 'training' });
 const hang = (col, row) => enemies.push({ ...at(col, row), kind: 'training_hang' });
 
-for (const [id, col] of Object.entries(BAYS)) if (id !== 'A' && col < 390) divider(col);
+for (const [id, col] of Object.entries(BAYS)) if (id !== 'A' && id !== 'I') divider(col);
 divider(BAYS.I - 1); // H keeps its full width; I starts behind this doorway
 floor(BAYS.I - 2, BAYS.I + 1);
 
@@ -153,7 +155,7 @@ floor(BAYS.I - 2, BAYS.I + 1);
 {
   const o = BAYS.I;
   floor(o + 1, o + 30);
-  floor(o + 42, o + 48);
+  floor(o + 42, o + 49);
   post(o + 7, FLOOR);
   block(o + 12, FLOOR - 13, o + 28, FLOOR - 13); // rigging beam for the suspended dummies
   hang(o + 14, FLOOR - 2);
@@ -173,12 +175,31 @@ floor(BAYS.I - 2, BAYS.I + 1);
   sign(o + 29, FLOOR, 'Pogo across the pit: aim down and slash each dummy. T toggles the turret, ` then Y resets the counters');
 }
 
+// ---- J · Machine-gun ground effect lab ------------------------------------------------------
+// Flat run, uneven steps, a gap and narrow pillars to test hovering near terrain, edges and
+// terrain disappearing below. Toggle the MG air mode with ` then N (current/support/ground).
+{
+  const o = BAYS.J;
+  block(o + 1, 26, o + 6, 26); // drop-off ledge (station spawn)
+  floor(o + 1, o + 14);
+  block(o + 15, FLOOR - 1, o + 17, FLOOR - 1); // +1
+  block(o + 18, FLOOR - 2, o + 20, FLOOR - 1); // +2
+  block(o + 21, FLOOR - 1, o + 23, FLOOR - 1); // +1
+  floor(o + 15, o + 26);
+  pit(o + 27, o + 45, 5); // deep pit: terrain disappears below
+  block(o + 31, FLOOR, o + 32, FLOOR + 4); // narrow pillar
+  block(o + 38, FLOOR - 2, o + 39, FLOOR + 4); // taller pillar
+  block(o + 44, FLOOR + 2, o + 45, BOTTOM); // step out on the right
+  sign(o + 3, 26, 'J · MG GROUND EFFECT: debug overlay (`) then N cycles CURRENT / SUPPORT / GROUND. Drop off and hold fire aiming down');
+  sign(o + 9, FLOOR, 'In GROUND mode the gun cushions you ~2 tiles above the floor while the magazine lasts. Drift over the steps and off the edge');
+}
+
 const stationNames = {
   A: 'Pistol precision', B: 'Sniper distance', C: 'RPG surfaces', D: 'Machine gun air control',
   E: 'Sword directions', F: 'Pogo chain', G: 'Deflection', H: 'Combined route',
-  I: 'Training dummies',
+  I: 'Training dummies', J: 'MG ground effect',
 };
-const stationSpawn = { A: [4, FLOOR], B: [BAYS.B + 4, FLOOR], C: [BAYS.C + 2, FLOOR], D: [BAYS.D + 4, 9], E: [BAYS.E + 3, FLOOR], F: [BAYS.F + 3, FLOOR], G: [BAYS.G + 6, FLOOR], H: [BAYS.H + 3, FLOOR], I: [BAYS.I + 3, FLOOR] };
+const stationSpawn = { A: [4, FLOOR], B: [BAYS.B + 4, FLOOR], C: [BAYS.C + 2, FLOOR], D: [BAYS.D + 4, 9], E: [BAYS.E + 3, FLOOR], F: [BAYS.F + 3, FLOOR], G: [BAYS.G + 6, FLOOR], H: [BAYS.H + 3, FLOOR], I: [BAYS.I + 3, FLOOR], J: [BAYS.J + 3, 26] };
 
 export const SANDBOX = { ROWS, FLOOR, BAYS, COLS };
 

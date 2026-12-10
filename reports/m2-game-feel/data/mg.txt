@@ -1,0 +1,62 @@
+# MG aerial support: current vs support vs ground effect (scripted, deterministic)
+magazine 50 rounds @ 30/s; support slowFall 80 (current 110); ground {"range":60,"full":26,"aimMin":0.6,"aimFull":0.95,"lift":1.25,"damp":18,"riseMax":45,"smooth":30}
+
+## Drop from 8 tiles, aim straight down, hold fire
+mode    | airtime s | mean vy firing | max vy | min vy (up) | effect s | hover clearance px | min clearance (effect) | rebound px | max dvy/step | dx px | mag empty at s
+current | 1.1 | 104.5 | 110.0 | 7.5 | 0.0 | -- | -- | 0.0 | 7.5 | 0.0 | --
+support | 1.5 | 77.8 | 80.0 | 7.5 | 0.0 | -- | -- | 0.0 | 7.5 | 0.0 | --
+ground  | 1.9 | 49.7 | 237.8 | -11.3 | 0.7 | 35.2 | 34.0 | 0.9 | 7.5 | 0.0 | 1.633
+
+## Drop from 3 tiles (inside 64 px of the floor at the end), aim straight down
+mode    | airtime s | mean vy firing | max vy | min vy (up) | effect s | hover clearance px | min clearance (effect) | rebound px | max dvy/step | dx px | mag empty at s
+current | 0.5 | 96.3 | 110.0 | 7.5 | 0.0 | -- | -- | 0.0 | 7.5 | 0.0 | --
+support | 0.6 | 74.5 | 80.0 | 7.5 | 0.0 | -- | -- | 0.0 | 7.5 | 0.0 | --
+ground  | 1.9 | 0.4 | 240.2 | -9.5 | 1.6 | 35.9 | 35.0 | 0.4 | 7.5 | 0.0 | 1.633
+
+## Jump from the floor, fire straight down from takeoff
+mode    | airtime s | mean vy firing | max vy | min vy (up) | effect s | hover clearance px | min clearance (effect) | rebound px | max dvy/step | dx px | mag empty at s
+current | 0.3 | 2.6 | 110.0 | -127.1 | 0.0 | -- | -- | 0.0 | 7.5 | 0.0 | --
+support | 0.3 | 2.0 | 80.0 | -127.1 | 0.0 | -- | -- | 0.0 | 7.5 | 0.0 | --
+ground  | 1.9 | -24.5 | 230.4 | -127.1 | 1.6 | 21.7 | 4.0 | 0.0 | 7.5 | 0.0 | 1.633
+
+## High fall speed: falling at max speed, start firing 5 tiles up
+mode    | airtime s | mean vy firing | max vy | min vy (up) | effect s | hover clearance px | min clearance (effect) | rebound px | max dvy/step | dx px | mag empty at s
+current | 0.2 | 368.3 | 418.3 | 318.3 | 0.0 | -- | -- | 0.0 | 4.2 | 0.0 | --
+support | 0.2 | 310.0 | 415.0 | 205.0 | 0.0 | -- | -- | 0.0 | 7.5 | 0.0 | --
+ground  | 1.9 | 17.8 | 415.0 | -19.5 | 1.6 | 31.6 | 26.0 | 9.5 | 32.4 | 0.0 | 1.633
+
+## Diagonal aim 60° (down-left), drop from 6 tiles: drift right
+mode    | airtime s | mean vy firing | max vy | min vy (up) | effect s | hover clearance px | min clearance (effect) | rebound px | max dvy/step | dx px | mag empty at s
+current | 0.9 | 102.8 | 110.0 | 7.5 | 0.0 | -- | -- | 0.0 | 7.5 | 68.5 | --
+support | 1.1 | 77.2 | 80.0 | 7.5 | 0.0 | -- | -- | 0.0 | 7.5 | 96.5 | --
+ground  | 1.9 | 32.4 | 224.6 | -7.9 | 1.1 | 31.8 | 31.0 | 0.2 | 7.5 | 164.3 | 1.633
+
+## Shallow aim 30° below horizontal: ground effect must not engage
+mode    | airtime s | mean vy firing | max vy | min vy (up) | effect s | hover clearance px | min clearance (effect) | rebound px | max dvy/step | dx px | mag empty at s
+current | 0.4 | 168.8 | 330.0 | 7.5 | 0.0 | -- | -- | 0.0 | 7.5 | 28.6 | --
+support | 0.4 | 168.6 | 325.5 | 7.5 | 0.0 | -- | -- | 0.0 | 7.5 | 28.6 | --
+ground  | 0.4 | 168.6 | 325.5 | 7.5 | 0.0 | -- | -- | 0.0 | 7.5 | 28.6 | --
+
+## Edge: hover then drift right off the floor edge into the pit (terrain gone)
+mode    | airtime s | mean vy firing | max vy | min vy (up) | effect s | hover clearance px | min clearance (effect) | rebound px | max dvy/step | dx px | mag empty at s
+current | 0.3 | 90.7 | 110.0 | 7.5 | 0.0 | -- | -- | 0.0 | 7.5 | 7.0 | --
+support | 0.4 | 71.9 | 80.0 | 7.5 | 0.0 | -- | -- | 0.0 | 7.5 | 9.7 | --
+ground  | 2.2 | -9.4 | 430.0 | -15.5 | 1.6 | 34.4 | 31.0 | 4.4 | 7.5 | 111.0 | 1.633
+
+## Uneven steps: drift right across +1/+2/+1 tile steps
+mode    | airtime s | mean vy firing | max vy | min vy (up) | effect s | hover clearance px | min clearance (effect) | rebound px | max dvy/step | dx px | mag empty at s
+current | 0.5 | 96.3 | 110.0 | 7.5 | 0.0 | -- | -- | 0.0 | 7.5 | 11.9 | --
+support | 0.6 | 74.5 | 80.0 | 7.5 | 0.0 | -- | -- | 0.0 | 7.5 | 16.4 | --
+ground  | 1.9 | -0.5 | 183.8 | -18.7 | 1.6 | 34.0 | 20.0 | 1.8 | 7.5 | 76.1 | 1.633
+
+## Pillar in the pit: hover over the pillar top, drift off it (terrain gone, 6-tile drop)
+mode    | airtime s | mean vy firing | max vy | min vy (up) | effect s | hover clearance px | min clearance (effect) | rebound px | max dvy/step | dx px | mag empty at s
+current | 0.5 | 96.3 | 110.0 | 7.5 | 0.0 | -- | -- | 0.0 | 7.5 | 11.9 | --
+support | 0.6 | 74.5 | 80.0 | 7.5 | 0.0 | -- | -- | 0.0 | 7.5 | 16.4 | --
+ground  | 2.0 | 18.1 | 430.0 | -9.5 | 1.4 | 35.9 | 35.0 | 0.4 | 7.5 | 94.5 | 1.633
+
+## Safety: resources after a full magazine in the air (drop from 8 tiles)
+mode    | air jump before/after (last airborne step) | dash before/after | ammo at landing | landed s after empty
+current | 0/0 | 0/0 | 15 | landed before empty
+support | 0/0 | 0/0 | 4 | landed before empty
+ground  | 0/0 | 0/0 | 0 | 0.27

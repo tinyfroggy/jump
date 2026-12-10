@@ -79,7 +79,21 @@ export const MACHINEGUN = {
   downThrust: 480, // aiming up pushes you down (fast fall)
   airLock: 0.1, groundSlow: 0.35, slowTime: 0.12,
   knock: 45, lift: 10, damage: 1,
+  // M2 phase 4 experiment (dev key N in the debug overlay, or ?mg=support / ?mg=ground):
+  //   'current' - M1 behaviour, unchanged
+  //   'support' - slightly stronger aerial support when firing down
+  //   'ground'  - support + proximity ground effect near terrain below
+  airMode: 'current',
+  support: { slowFall: 80, slowFallBrake: 1800 },
+  // Ground effect: active only while airborne, firing the MG with ammo, aiming down and with
+  // solid terrain straight below within `range` px of the feet (3 rays: left, centre, right).
+  // Strength rises smoothly from 0 at `range` to 1 at `full`; aim scales it from 0 at
+  // aim.y = aimMin to 1 at aimFull. Lift cancels gravity x `lift` x strength (hovers where
+  // strength = 1/lift, ~37 px), damping (per second) removes bounce, and the effect can never
+  // push the player up faster than `riseMax`.
+  ground: { range: 60, full: 26, aimMin: 0.6, aimFull: 0.95, lift: 1.25, damp: 18, riseMax: 45, smooth: 30 },
 };
+export const MG_AIR_MODES = ['current', 'support', 'ground'];
 
 export const HOOK = {
   cooldown: 0.35,

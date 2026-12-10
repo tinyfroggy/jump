@@ -1,14 +1,14 @@
 // Development-only diagnostics overlay. Toggle with ` (Backquote). Off by default
 // and never drawn during normal play.
 import { VIEW_W } from '../config.js';
-import { ARSENAL, SWORD, DEFLECT } from '../tuning.js';
+import { ARSENAL, SWORD, DEFLECT, MACHINEGUN } from '../tuning.js';
 import { MOVE } from '../config.js';
 import { weaponPivot } from '../entities/player.js';
 import { WEAPONS, currentWeapon, cooldownLeft } from '../weapons/arsenal.js';
 import { SWORD_ID, deflectWindowOpen } from '../abilities/sword.js';
 import { setFont } from './theme.js';
 
-const KEYS = '` close · B boxes · G refill · T turrets · Y reset targets · C cooldown mode · M dash momentum · [ ] stations · P pad';
+const KEYS = '` close · B boxes · G refill · T turrets · Y reset targets · C cooldown mode · M dash momentum · N MG air · [ ] stations · P pad';
 
 export function movementState(world) {
   const p = world.player;
@@ -39,7 +39,7 @@ export function debugLines(world) {
   lines.push(
     `sword cd ${msOf(sw.cooldown)}  dash ${p.charges[SWORD_ID]}/${p.chargeMax[SWORD_ID]}  buf ${msOf(sw.bufferT)}  mom ${SWORD.momentumMode}`,
     `slash ${sl ? msOf(sl.t) : '-'}  deflect ${deflectWindowOpen(world) ? msOf(SWORD.deflectWindow - sl.t) : '-'}  invuln ${msOf(p.invulnT)}`,
-    `hitstop ${msOf(world.hitstop)}  turrets ${world.turretsOn ? 'on' : 'off'}`,
+    `hitstop ${msOf(world.hitstop)}  turrets ${world.turretsOn ? 'on' : 'off'}  MG air ${MACHINEGUN.airMode}  ground fx ${(world.arsenal.states.machinegun.geS || 0).toFixed(2)}`,
     `hits ${world.stats.hits}  deflects ${world.stats.deflects}  evades ${world.stats.evades}  pogos ${world.stats.pogos}`,
     `targets ${world.stats.targetHits || 0} hits  ${world.stats.targetDamage || 0} dmg`,
   );
