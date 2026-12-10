@@ -298,7 +298,7 @@ export const SECRET_ROUTES = {};
 const secret = (id, def) => (SECRET_ROUTES[id] = { id, ...def });
 
 // S1 The Undercroft: the cracked cap on r03's last pillar drops into s1. Climb to the relic shelf
-// (jump, double jump, pistol down, sword dash across under the spikes), drop past the charger
+// (jump, double jump, pistol down, sword dash across under the spikes), drop past the crawler
 // and come out in r05's lower passage, below the hook pedestal: r04 is skipped entirely.
 secret('s1', {
   from: 'r03', entry: 'L0', owned: ['pistol'], next: 'r06', replaces: ['r03', 'r04', 'r05'],
@@ -316,7 +316,7 @@ secret('s1', {
     b.fire('pistol', 90).apex().slash(-25).hold('right').land().release('right');
     b.dashReady().hold('right').until(bb => bb.feet > 11, 600, 'off the shelf');
     b.jumpHold().apex().release('jump');
-    b.slash(-5).land();                                              // over the charger
+    b.slash(-5).land();                                              // over the crawler
     b.until(() => { b.dodgeCharge(); return b.room !== 's1'; }, 900, 'leave s1');
     b.stop().expectRoom('r05', 300);
     // Lower passage -> upper floor (the hook pedestal), then the normal r05 route.
