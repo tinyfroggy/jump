@@ -135,9 +135,7 @@ def main():
     add_tree(files, art, 'art-direction/asset-library', keep=lambda rel: rel.startswith(('asset-library-', 'ui-library')) or rel == 'sprites.json')
     concepts = os.path.join(DIST, 'm4-evidence', 'concepts')
     add_tree(files, concepts, 'art-direction/concept-exploration/renders')
-    for d in ('B', 'C'):
-        add_tree(files, concepts, f'art-direction/rejected-directions/{d}', keep=lambda rel, d=d: rel.endswith(f'-{d}.png'))
-    add_tree(files, concepts, 'art-direction/rejected-directions', keep=lambda rel: rel.startswith('cmp-'))
+    # rejected-directions/ links to these renders instead of keeping a second copy.
     for zone, still in ZONE_STILLS.items():
         files[f'art-direction/zone-identities/zone-{zone}.png'] = read(os.path.join(DIST, 'm4-evidence', 'after', still))
 
