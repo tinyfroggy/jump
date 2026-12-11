@@ -1,0 +1,202 @@
+{
+ "start": {
+  "r02": [
+   {
+    "at": 4,
+    "do": [
+     "sky",
+     "swing:1"
+    ]
+   }
+  ],
+  "r08": [
+   {
+    "at": 4,
+    "do": [
+     "rocket",
+     "arc:1"
+    ]
+   }
+  ],
+  "r09": [
+   {
+    "at": 4,
+    "do": [
+     "rocket",
+     "sky"
+    ]
+   }
+  ],
+  "r10": [
+   {
+    "at": 4,
+    "do": [
+     "hover",
+     "plunge"
+    ]
+   }
+  ],
+  "r11": [
+   {
+    "at": 4,
+    "do": [
+     "sky",
+     "arc:1"
+    ]
+   }
+  ],
+  "r13": [
+   {
+    "at": 4,
+    "do": [
+     "pistol",
+     "arc:1"
+    ]
+   }
+  ],
+  "r14": [
+   {
+    "at": 3,
+    "do": [
+     "plunge"
+    ]
+   }
+  ],
+  "arena": [
+   {
+    "at": 4,
+    "do": [
+     "sky",
+     "plunge"
+    ]
+   }
+  ]
+ },
+ "end": {
+  "r01": [
+   {
+    "at": null,
+    "do": [
+     "sky"
+    ]
+   }
+  ],
+  "r02": [
+   {
+    "at": null,
+    "do": [
+     "pause:11",
+     "pistol"
+    ]
+   }
+  ],
+  "r05": [
+   {
+    "at": null,
+    "do": [
+     "pause:11",
+     "sky",
+     "pistol"
+    ]
+   }
+  ],
+  "r06": [
+   {
+    "at": null,
+    "do": [
+     "pause:11",
+     "sky"
+    ]
+   }
+  ],
+  "r07": [
+   {
+    "at": null,
+    "do": [
+     "pistol",
+     "arc:1"
+    ]
+   }
+  ],
+  "s2": [
+   {
+    "at": null,
+    "do": [
+     "rocket"
+    ]
+   }
+  ],
+  "r08": [
+   {
+    "at": null,
+    "do": [
+     "pause:11",
+     "hover",
+     "sky"
+    ]
+   }
+  ],
+  "r09": [
+   {
+    "at": null,
+    "do": [
+     "rocket",
+     "arc:-1",
+     "pistol",
+     "sky"
+    ]
+   }
+  ],
+  "r10": [
+   {
+    "at": null,
+    "do": [
+     "rocket",
+     "sky"
+    ]
+   }
+  ],
+  "r12": [
+   {
+    "at": null,
+    "do": [
+     "sky",
+     "plunge"
+    ]
+   }
+  ],
+  "r13": [
+   {
+    "at": null,
+    "do": [
+     "snipe",
+     "sky"
+    ]
+   }
+  ],
+  "s3": [
+   {
+    "at": null,
+    "do": [
+     "rocket",
+     "arc:-1",
+     "snipe"
+    ]
+   }
+  ],
+  "r15": [
+   {
+    "at": 15,
+    "do": [
+     "sky",
+     "rocket",
+     "hover",
+     "arc:-1",
+     "snipe",
+     "pistol",
+     "plunge"
+    ]
+   }
+  ]
+ }
+}
