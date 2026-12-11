@@ -28,6 +28,11 @@ globalThis.window = globalThis;
 const sandbox = { window: {} };
 runInNewContext(readFileSync(`${ROOT}js/sprites.js`, 'utf8'), sandbox);
 runInNewContext(readFileSync(`${ROOT}js/sprites-chapter.js`, 'utf8'), sandbox);
+// M4.1 hero sets, loaded like index.html does (art.js reads them from window).
+runInNewContext(readFileSync(`${ROOT}js/sprites-hero.js`, 'utf8'), sandbox);
+runInNewContext(readFileSync(`${ROOT}js/sprites-hero-title.js`, 'utf8'), sandbox);
+globalThis.SPRITES_HERO = sandbox.window.SPRITES_HERO;
+globalThis.SPRITES_HERO_TITLE = sandbox.window.SPRITES_HERO_TITLE;
 export const SPRITES = sandbox.window.SPRITES;
 
 const { bakeArt } = await import('../js/core/art.js');
