@@ -112,10 +112,12 @@ function lightAt(Ls, occ, x, y) {
       v = L.k * f * f;
     } else if (L.shape === 'cone') {
       // A lamp: light falls in a cone below the source (no circular halo above it).
-      const dy = y - L.y, half = 6 + Math.max(0, dy) * (L.spread ?? 0.7);
-      if (dy < -6 || dy > L.r || Math.abs(x - L.x) > half) continue;
-      const f = 1 - Math.max(0, dy) / L.r, e = Math.min(1, (half - Math.abs(x - L.x)) / 14);
-      v = L.k * f * e;
+      // Falls to zero both with distance and toward the cone's sides (a hard-sided cone read as a
+      // lit pyramid / tent), so after banding it is a soft teardrop spill of clusters.
+      const dy = y - L.y, half = 8 + Math.max(0, dy) * (L.spread ?? 0.7), ax = Math.abs(x - L.x);
+      if (dy < -4 || dy > L.r || ax > half) continue;
+      const f = 1 - Math.max(0, dy) / L.r, e = 1 - ax / half;
+      v = L.k * f * f * e * (2 - e);
     } else if (L.shape === 'rise') {
       // Light rising off a glowing floor (a slag lake): horizontal strata, soft at the ends.
       const up = L.y - y;
@@ -160,7 +162,9 @@ function lightPass(pix, Ls, occ) {
 function toCanvas(pix, table, lit) {
   const c = makeCanvas(pix.w, pix.h), g = c.getContext('2d');
   if (typeof g.createImageData !== 'function') return c;
-  const img = g.createImageData(pix.w, pix.h), out = img.data;
+  const img = g.createImageData(pix.w, pix.h);
+  if (!img || !img.data) return c; // headless stubs
+  const out = img.data;
   const rgb = new Map();
   const get = h => { let v = rgb.get(h); if (!v) { v = hexToRgb(h); rgb.set(h, v); } return v; };
   for (let i = 0; i < pix.d.length; i++) {
@@ -228,7 +232,9 @@ export function buildScene(scene, grid, zone, dir, opts) {
   for (const [key, fn] of Object.entries(scene.overlays || {})) {
     const ov = new Pix(W, Hh), extra = [];
     fn({ ...S, wall: ov, light: L => extra.push(L) });
-    overlays[key] = toCanvas(ov, t0, lightPass(ov, lights.concat(extra), occluders));
+    const ovLit = lightPass(ov, lights.concat(extra), occluders);
+    overlays[key] = toCanvas(ov, t0, ovLit);
+    if (opts.keepPix) (opts.keepPix.overlays ||= {})[key] = { pix: ov, lit: ovLit };
   }
   const out = {
     overlays, overlayKey: scene.overlayKey || null,
@@ -237,6 +243,8 @@ export function buildScene(scene, grid, zone, dir, opts) {
     kf, km, kfg, lights: lights.concat(rim), wallFog: scene.wallFog ?? 0,
     glows: scene.glows || [],
   };
+  // Tests (Node, no canvas): the indexed buffers, their light bands and colour tables.
+  if (opts.keepPix) Object.assign(opts.keepPix, { far, mid, wall, fg, wallLit, midLit, t0, tMid, tFar });
   return out;
 }
 

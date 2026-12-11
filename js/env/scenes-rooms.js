@@ -25,7 +25,8 @@ const r01 = {
     A.battlement(m, m.x0, m.x1, m.ly(ty(11)), m.y1 - m.ly(ty(11)), { v: 1, seed: 5 });
     for (const c of [6, 24]) { const x = m.lx(tx(c)); A.surface(m, x, m.ly(ty(5)), 44, m.y1 - m.ly(ty(5)), { v: 1, style: 'ashlar', bw: 22, bh: 8, quiet: true, seed: c }); A.battlement(m, x - 4, x + 48, m.ly(ty(5)), 6, { v: 1, seed: c }); }
     const p = S.wall;
-    A.battlement(p, 0, tx(42), ty(12), S.H - ty(12), { v: 1, seed: 3 });
+    // (a wall-plane curtain wall here put a lit crenel line two tiles above the floor: it read as a
+    // ledge. The curtain wall now lives only in the mid plane, behind haze.)
     // Gatehouse block with two towers and the shut gate between them.
     wallMass(S, { x: tx(42), w: S.W - tx(42), seed: 12, style: 'ashlar' });
     for (const [c, ls] of [[42, -1], [58, 1]]) {
@@ -86,7 +87,7 @@ const s1 = {
     interiorFar(S);
     const p = S.wall;
     wallMass(S, { seed: 41, style: 'ashlar', v: 1 });
-    A.arcade(p, 0, S.W, ty(8), S.H - ty(8), { v: 1, span: 96, pier: 20, deck: 14, ring: 4, fill: I.K, seed: 41 });
+    A.arcade(p, 0, S.W, ty(8), S.H - ty(8), { v: 1, span: 96, pier: 20, deck: 14, ring: 4, fill: I.K, seed: 41, course: false });
     for (let x = 20; x + 76 <= S.W; x += 96) { p.rect(x + 8, ty(19) - 10, 60, 10, R[2]); p.rect(x + 8, ty(19) - 10, 60, 1, R[4]); p.rect(x + 6, ty(19) - 14, 64, 4, R[2]); }
     for (let x = 0; x < S.W; x += 48) p.line(x, 0, x + 24, ty(3), R[2], 2); // vault ribs
     A.lantern(p, tx(18) + 8, ty(1), ty(4) - 2);
@@ -102,14 +103,14 @@ const r04 = {
   paint(S) {
     interiorFar(S, [H[0], H[1], H[1], H[2], H[2]]);
     const m = S.mid;
-    A.bellows(m, m.lx(tx(11)), m.ly(ty(12)), 150, 300, { v: 2, folds: 7, vertical: true });
+    A.bellows(m, m.lx(tx(11)), m.ly(ty(12)), 150, 300, { v: 2, folds: 7, vertical: true, dark: true });
     A.pipe(m, m.lx(tx(9)) + 270, m.y0, m.y1 - m.y0, { axis: 'v', v: 1, t: 14, flange: 60 });
     const p = S.wall;
     wallMass(S, { seed: 42, style: 'brick' });
     // The shaft's back wall is open between two iron frames: the bellows works in the depth behind.
-    A.opening(p, tx(7), ty(9), tx(20), ty(26), { shape: 'rect', v: 2, ring: 6, sill: false });
+    A.opening(p, tx(7), ty(1), tx(20), ty(40), { shape: 'rect', v: 2, ring: 6, sill: false }); // full height, ceiling to floor: no lintel or sill at ledge height
     for (const c of [6, 27]) A.column(p, tx(c), 0, 12, S.H, { v: 2, band: 48 });
-    for (const r of [8, 35]) A.beam(p, tx(6), tx(28), ty(r) + 8, { v: 2, depth: 8 });
+    // (beams across the opening read as ledges in mid-air: removed; the columns and the ring frame it)
     A.tank(p, tx(28), ty(30), 36, 120, { v: 2, gauge: 30 });
     S.light({ shape: 'grad', x: 0, y: 0, dir: [0, 1], len: ty(30), k: 0.9, kind: 'cool' });
     S.light({ shape: 'rise', x: 0, w: S.W, y: ty(41), len: ty(16), k: 0.9, kind: 'warm' });
@@ -126,7 +127,7 @@ const r05 = {
     midHall(S, { top: ty(1) });
     const p = S.wall;
     wallMass(S, { seed: 51 });
-    const hx = tx(35), hy = ty(3);
+    const hx = tx(35), hy = ty(8); // low enough that typical cameras see the hub
     for (const fx of [tx(16), tx(54)]) { const ex = hx + (fx < hx ? -14 : 14); p.line(fx, ty(28), ex, hy, R[2], 10); p.line(fx, ty(28), ex, hy, R[1], 3); }
     A.wheel(p, hx, hy, 96, { v: 3, spokes: 12, rot: 0.1 });
     A.wheel(p, hx, hy, 34, { v: 4, spokes: 6, rot: 0.3 });
@@ -438,7 +439,7 @@ const arena = {
       heartRing(S.wall, (x, y) => (bayer(x, y) < (y > HY ? 12 : 6) ? I.L[0] : R[1]));
       for (let i = 0; i < 9; i++) {
         const a0 = i * 0.7 + 0.3; let r = HR - 1;
-        for (let k = 0; k < 12; k++, r--) { const a = a0 + Math.sin(k * 1.3 + i) * 0.015; S.wall.set(Math.round(HX + Math.cos(a) * r), Math.round(HY + Math.sin(a) * r), k < 9 ? I.E : I.L[2]); }
+        for (let k = 0; k < 12; k++, r--) { const a = a0 + Math.sin(k * 1.3 + i) * 0.015; S.wall.set(Math.round(HX + Math.cos(a) * r), Math.round(HY + Math.sin(a) * r), k < 9 ? I.L[3] : I.L[1]); } // not E or L2: in this zone they sit too close to the slag-hazard orange
       }
       S.light({ shape: 'grad', x: 0, y: HY - HR, dir: [0, 1], len: HR * 2, k: 0.45, kind: 'warm' });
     },

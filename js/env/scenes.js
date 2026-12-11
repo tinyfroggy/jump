@@ -92,7 +92,8 @@ const r08Bays = {
 // taller than the screen; cool window bay on the left as the counter-light; the right bay is a
 // low dark arch (the way on), so the room has one landmark and one direction.
 const r08Hall = {
-  name: 'Furnace hall', pitch: 'One huge working furnace rising out of the slag lake between the stone pillars, taller than the screen.',
+  name: 'Furnace hall', landmark: 'One huge working furnace rising out of the slag lake between the stone pillars, taller than the screen.',
+  pitch: 'One huge working furnace rising out of the slag lake between the stone pillars, taller than the screen.',
   k: { far: [0.1, 0.08], mid: [0.4, 0.32] },
   farDepth: 0.35,
   paint(S) {
@@ -105,8 +106,7 @@ const r08Hall = {
     for (const c of [14, 62]) A.chain(m, m.lx(tx(c)), m.ly(ty(2)), m.ly(ty(9)), { v: 2 });
     const p = S.wall;
     wallMass(S, { seed: 21 });
-    A.course(p, 0, tx(27), ty(9), { v: 3, dentils: true });
-    A.course(p, tx(57), S.W, ty(9), { v: 3, dentils: true });
+    // (string courses at row 9 read as a walkable ledge in the review pass: removed)
     // Bay A: tall windows, cool counter-light.
     for (const c of [5, 12, 19]) {
       A.window_(p, tx(c), ty(2) + 8, 26, ty(6), { v: 3, glaze: 'sky', shape: 'gothic', transom: 0.55 });
@@ -114,7 +114,9 @@ const r08Hall = {
     }
     // Bay B: the furnace. A deep recess (darker brick) with the stack rising out of frame.
     A.surface(p, tx(28), 0, tx(26), ty(20), { v: 0, style: 'brick', seed: 9, bw: 16, bh: 8, quiet: true });
-    A.furnace(p, tx(41), ty(20), tx(13), ty(20) + 12, { v: 2, hoop: 34, dim: true });
+    // Its base sinks 24 px into the slag lake: a lit hearth step above the lake read as a walkway
+    // over the hazard. Mouth at the dimmer cap (dim 2): peak contrast stays with gameplay.
+    A.furnace(p, tx(41), ty(20) + 24, tx(13), ty(20) + 36, { v: 2, hoop: 34, dim: 2 });
     // Bay C: a low arch into the dark (the exit side).
     A.opening(p, tx(60), ty(4), tx(6), ty(5), { shape: 'round', v: 2, ring: 5, fill: I.K });
     for (const c of [24, 54]) {

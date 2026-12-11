@@ -308,7 +308,7 @@ export function furnace(p, cx, base, w, h, o = {}) {
   for (let yy = 0; yy < mh; yy++) for (let xx = 0; xx < mw; xx++) {
     const nx = (xx - mw / 2) / (mw / 2), ny = yy / mh;
     const heat = (1 - Math.abs(nx) * 0.7) * (0.4 + ny * 0.8) * 2 + bayer(mx + xx, my + yy) / 16 * 0.7;
-    const c = heat > 1.85 && !o.dim ? I.F : heat > 1.15 ? (o.dim ? I.L[2] : I.E) : heat > 0.6 ? I.L[1] : I.K;
+    const c = heat > 1.85 && !o.dim ? I.F : heat > 1.15 ? (o.dim === 2 ? I.L[1] : o.dim ? I.L[2] : I.E) : heat > 0.6 ? (o.dim === 2 ? I.L[0] : I.L[1]) : I.K;
     p.set(mx + xx, my + yy, c);
   }
   p.arch(mx, my, mw, mh, 0); // keep the arch silhouette
@@ -316,7 +316,7 @@ export function furnace(p, cx, base, w, h, o = {}) {
     if (p.at(mx + xx, my + yy) !== 0) continue;
     const nx = (xx - mw / 2) / (mw / 2), ny = yy / mh;
     const heat = (1 - Math.abs(nx) * 0.7) * (0.4 + ny * 0.8) * 2 + bayer(mx + xx, my + yy) / 16 * 0.7;
-    p.set(mx + xx, my + yy, heat > 1.85 && !o.dim ? I.F : heat > 1.15 ? (o.dim ? I.L[2] : I.E) : heat > 0.6 ? I.L[1] : I.K);
+    p.set(mx + xx, my + yy, heat > 1.85 && !o.dim ? I.F : heat > 1.15 ? (o.dim === 2 ? I.L[1] : o.dim ? I.L[2] : I.E) : heat > 0.6 ? (o.dim === 2 ? I.L[0] : I.L[1]) : I.K);
   }
   // Grate bars across the mouth.
   for (let x = mx + 4; x < mx + mw - 2; x += 6) p.rect(x, my + 4, 1, mh - 4, I.K);

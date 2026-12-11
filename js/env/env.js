@@ -33,7 +33,7 @@ export function levelId(level) {
   return (level && level.def && level.def.id) || 'test';
 }
 
-function gridOf(level) {
+export function gridOf(level) {
   const id = levelId(level), map = level.glyph;
   if (map) {
     return {
@@ -85,7 +85,9 @@ function sceneOf(st, level) {
 
 // Terrain for foreground masking and rim light: plain solid cells only ('#'). Cracked walls,
 // crumbles and gates can open during play, so they never carry a foreground silhouette or a rim.
-function plainSolid(level) {
+// Foreground mask predicate: only plain '#' terrain hosts foreground silhouettes (never cracked
+// secret walls, crumble blocks, anchors or gates). Exported for tests.
+export function plainSolid(level) {
   const map = level.glyph;
   if (map) return (c, r) => c >= 0 && r >= 0 && c < level.cols && r < level.rows && map[r][c] === '#';
   return (c, r) => c >= 0 && r >= 0 && c < level.cols && r < level.rows && level.solid[r * level.cols + c] === 1;
