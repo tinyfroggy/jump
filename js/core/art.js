@@ -1,7 +1,8 @@
 const ART_DEFAULTS = {
-  player_idle: [12, 16, 2, '#5fb0ff'], player_run: [12, 16, 4, '#5fb0ff'],
-  player_jump: [12, 16, 1, '#5fb0ff'], player_fall: [12, 16, 1, '#5fb0ff'],
-  player_wall: [12, 16, 1, '#5fb0ff'],
+  // M4.1 hero (js/sprites-hero.js): 16x18, hitbox columns 4-11 / rows 4-17, bottom-centre anchor.
+  player_idle: [16, 18, 4, '#5fb0ff'], player_run: [16, 18, 6, '#5fb0ff'],
+  player_jump: [16, 18, 1, '#5fb0ff'], player_fall: [16, 18, 1, '#5fb0ff'],
+  player_wall: [16, 18, 1, '#5fb0ff'], player_dash: [16, 18, 1, '#5fb0ff'], hero_title: [40, 56, 4, '#5fb0ff'],
   enemy_idle: [12, 14, 2, '#d0503c'], enemy_hurt: [12, 14, 1, '#ffffff'],
   weapon_rpg: [14, 6, 1, '#8a6a3a'], weapon_hook: [12, 6, 1, '#9aa4b0'],
   weapon_pistol: [9, 5, 1, '#6a6a7a'], weapon_sword: [14, 5, 1, '#d8e0ec'],
@@ -69,7 +70,21 @@ function placeholder(key, w, h, color) {
   return c;
 }
 
+// M4.1: the hero set overrides the M4 player sprites; ?hero=m4 shows the M4 hero (comparison only).
+function heroSource(source) {
+  if (typeof window === 'undefined') return source;
+  if (window.SPRITES_HERO_TITLE) source = { ...source, ...window.SPRITES_HERO_TITLE }; // title-screen portrait (M4.1)
+  if (!window.SPRITES_HERO) return source;
+  if (typeof location !== 'undefined' && /[?&]hero=m4\b/.test(location.search)) {
+    const m4 = { ...source };
+    m4.player_dash = source.player_jump; // M4 had no dash pose
+    return m4;
+  }
+  return { ...source, ...window.SPRITES_HERO };
+}
+
 export function bakeArt(source = window.SPRITES || {}) {
+  source = heroSource(source);
   const missing = [];
   for (const [key, [w, h, count, color]] of Object.entries(ART_DEFAULTS)) {
     const def = source[key];

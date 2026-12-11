@@ -6,6 +6,8 @@
 import { makeSim, resetStorage, arsenal } from '../../tests/harness.mjs';
 import { createBot, seedRandom } from './bot.mjs';
 import { ROUTES, SECRET_ROUTES, SHORTCUT_ROUTES, DEMO_ROUTES, FULL_ORDER, FULL_ORDER_100, FULL_ORDER_SHORTCUT } from './routes.mjs';
+// Media only: the 100% route played for show (tools/m41/style-routes.mjs), order 'style'.
+import { STYLE_ROUTES, STYLE_ORDER } from '../m41/style-routes.mjs';
 
 const ch = await import('../../js/chapter/chapter.js');
 export const SEED = 7;
@@ -18,7 +20,7 @@ export function fnv(hash, p) {
 
 export function recordRun({ mode = 'assisted', order = 'full', tail = 30 } = {}) {
   const demo = order === 'deathdemo';
-  const ORDER = demo ? ['d1'] : order === 'full100' ? FULL_ORDER_100 : order === 'shortcut' ? FULL_ORDER_SHORTCUT : FULL_ORDER;
+  const ORDER = demo ? ['d1'] : order === 'style' ? STYLE_ORDER : order === 'full100' ? FULL_ORDER_100 : order === 'shortcut' ? FULL_ORDER_SHORTCUT : FULL_ORDER;
   resetStorage();
   const sim = makeSim('flat');
   arsenal.setSwitchMode(sim.world, mode, { save: false });
@@ -56,7 +58,7 @@ export function recordRun({ mode = 'assisted', order = 'full', tail = 30 } = {})
   const bot = createBot(sim, demo ? { strict: false, allowDeath: true } : { strict: true });
   bot.wait(30);
   for (const id of ORDER) {
-    const r = ROUTES[id] || SECRET_ROUTES[id] || SHORTCUT_ROUTES[id] || DEMO_ROUTES[id];
+    const r = ROUTES[id] || SECRET_ROUTES[id] || SHORTCUT_ROUTES[id] || DEMO_ROUTES[id] || STYLE_ROUTES[id];
     bot.expectRoom(r.from || id, 900);
     r.run(bot);
   }

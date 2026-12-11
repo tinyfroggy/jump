@@ -27,3 +27,7 @@ reports/gameplay-showcase/media/.card/
 # M4: scripted recordings, frame dumps, evidence renders and the final ZIP stay out of git (regenerate with tools/m4).
 JUMP-M4-VISUAL-IDENTITY-FINAL.zip
 reports/m4-visual-identity/media/
+
+# M4.1: review media, recordings, gallery builds and the final ZIP stay out of git (regenerate with tools/m41).
+JUMP-M4.1-ARTISTIC-EXCELLENCE-FINAL.zip
+reports/m4.1-artistic-excellence/media/

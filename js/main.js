@@ -14,8 +14,10 @@ import { startChapter, chapterRetry, hasSave, saveSummary, devEnterRoom, chapter
 import { exportJson, events } from './chapter/analytics.js';
 import { fmtTime } from './chapter/render.js';
 import { setDirection, DIRECTIONS } from './env/direction.js';
-import { ENV_OPTS, clearEnvCache } from './env/env.js';
+import { ENV_OPTS, clearEnvCache, sceneStats } from './env/env.js';
 import { clearKitCache } from './env/kit.js';
+import { SCENE_OPTS } from './env/scene.js';
+import { HOME_OPTS } from './ui/home-scene.js';
 import { LEVELS, DONE_KEY, storageGet, createWorld, loadLevel, respawn, applyAim, setCameraMode, stepGame, stations, goToStation, refillAll, resetTargets, clearTransientInput, toast, HUD_NAMES, CAMERA_NAMES, SWITCH_NAMES } from './game.js';
 
 const MAX_FRAME = 0.1;
@@ -43,6 +45,10 @@ if (HUD_MODES.includes(params.get('hud'))) HUD.mode = params.get('hud');
 if (['release', 'empty'].includes(params.get('mgseq'))) TUNING.ARSENAL.sequenceMg = params.get('mgseq');
 // ?artdir=A|B|C: M4 art-direction comparison (presentation only, never saved).
 if (DIRECTIONS[params.get('artdir')]) setDirection(params.get('artdir'));
+// ?scene=<variant>: M4.1 scene-treatment comparison (presentation only, never saved).
+if (/^[a-z0-9_-]{1,24}$/.test(params.get('scene') || '')) SCENE_OPTS.variant = params.get('scene');
+// ?home=<variant>: M4.1 title hero-scene comparison (presentation only, never saved).
+if (/^[a-z0-9_-]{1,24}$/.test(params.get('home') || '')) HOME_OPTS.variant = params.get('home');
 
 function startingLevel() {
   const asked = params.get('level');
@@ -286,9 +292,15 @@ window.JUMP = {
   // M4 presentation tooling: art direction and environment options (presentation only).
   env: {
     opts: ENV_OPTS,
+    sceneStats, // M4.1 scene prefetch counters (worker hits vs synchronous bakes)
     setDirection(id) {
       setDirection(id);
       clearKitCache();
+      clearEnvCache();
+      if (world.level) world.level.bake();
+    },
+    setScene(v) {
+      SCENE_OPTS.variant = v || null;
       clearEnvCache();
       if (world.level) world.level.bake();
     },

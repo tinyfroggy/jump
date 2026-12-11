@@ -141,8 +141,11 @@ export function composeRoom(grid, zone, dir = { id: 'A', density: 1 }) {
     return runs;
   };
 
+  // M4.1: in a room with an authored scene the scene paints the structure, the ceiling work, the
+  // wall features and the machines; the composer only adds small props, hangings and lights.
+  const scene = !!dir.scene;
   // Structures: pillars / vertical pipes / smokestacks at an irregular rhythm.
-  {
+  if (!scene) {
     let c = 3 + rng.int(0, 4);
     while (c < cols - 2) {
       for (const run of runAt(c)) {
@@ -168,7 +171,7 @@ export function composeRoom(grid, zone, dir = { id: 'A', density: 1 }) {
   }
 
   // 3. Ceiling lines: pipes, trusses, cables under long ceilings.
-  for (let r = 1; r < rows - 3; r++) {
+  for (let r = 1; r < rows - 3 && !scene; r++) {
     let c = 0;
     while (c < cols) {
       // Only under thick ceilings: a pipe under a thin platform would read as a second ledge.
@@ -221,7 +224,7 @@ export function composeRoom(grid, zone, dir = { id: 'A', density: 1 }) {
         }
         break;
       }
-      c += Math.max(4, Math.round((5 + rng.int(0, 7)) / Math.max(0.5, dens)));
+      c += Math.max(4, Math.round((5 + rng.int(0, 7)) / Math.max(0.5, dens))) * (scene ? 3 : 1);
     }
   }
 
@@ -230,7 +233,7 @@ export function composeRoom(grid, zone, dir = { id: 'A', density: 1 }) {
   for (let r = 2; r < rows - 3; r++) for (let c = 1; c < cols - 2; c++) {
     if (clear(A, c, r, 2, 3) && free(c, r, 2, 3) && A.S(c, r + 3) === false && hash01(c, r, 3) < 0.5) wallSpots.push([c, r]);
   }
-  const wallBudget = Math.round(Math.min(14, 2 + cols * rows / 140) * dens);
+  const wallBudget = scene ? 0 : Math.round(Math.min(14, 2 + cols * rows / 140) * dens);
   for (let i = 0; i < wallBudget && wallSpots.length; i++) {
     const [c, r] = wallSpots.splice(rng.int(0, wallSpots.length - 1), 1)[0];
     if (!free(c, r, 2, 3)) { i--; continue; }
@@ -266,7 +269,7 @@ export function composeRoom(grid, zone, dir = { id: 'A', density: 1 }) {
     // Machines (back plane) on long floors.
     // Only on ground floors (a lit furnace or a bellows wedge on a platform reads as a hazard or a
     // ramp), in the deep plane, and never near slag or a gameplay object.
-    if (kit.machine && len >= 6 && run.r >= rows - 3 && machines < 2 && rng.chance(0.5 * dens)) {
+    if (kit.machine && !scene && len >= 6 && run.r >= rows - 3 && machines < 2 && rng.chance(0.5 * dens)) {
       const [w, h] = SIZES[kit.machine], cw = Math.ceil(w / TILE), ch = Math.ceil(h / TILE);
       const c = run.c0 + 1 + rng.int(0, Math.max(0, len - cw - 2));
       if (clear(A, c, run.r - ch, cw, ch, false) && free(c, run.r - ch, cw, ch) && !nearAny(grid, c - 4, run.r - ch - 1, cw + 8, ch + 3)) {
@@ -307,6 +310,9 @@ export function composeRoom(grid, zone, dir = { id: 'A', density: 1 }) {
 
   // 8. Landmarks for this room (js/env/room-art.js), on the best free spot of their kind.
   for (const lm of (ROOM_ART[grid.id] && ROOM_ART[grid.id].landmarks) || []) {
+    // Scene rooms keep the small story props (helms, banners, candles); the scene owns the wall and
+    // the deep plane, so M4's wall/deep landmarks would compete with its one landmark.
+    if (scene && (lm.on === 'wall' || lm.plane === 'deep')) continue;
     const [w, h] = SIZES[lm.key], cw = Math.ceil(w / TILE), ch = Math.ceil(h / TILE);
     let best = null;
     if (lm.on === 'floor') {

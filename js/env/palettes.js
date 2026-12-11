@@ -30,7 +30,8 @@ export const ZONE_PALETTES = {
     '#2a2a30', '#4a4a54', '#5a3a1a', '#8a6a3a', '#a03a14', '#f08a30', '#080404'),
   // Reactor / waste: ash and clinker, dull sulphur ochre, smouldering vents.
   // Warm basalt clinker (not grey ash): the zone glows from below, a cooled crust over melt.
-  slag: P(['#0e0a09', '#19120f', '#251a15', '#34241b', '#463023', '#5c3f2c', '#77533a', '#9a6e4e'],
+  // M4.1: desaturated toward cooled slag (charcoal-brown glassy crust); M4's ramp read as dirt.
+  slag: P(['#0d0b0b', '#171414', '#221d1c', '#2f2826', '#3e3531', '#52463f', '#6b5c52', '#8c796b'],
     '#3a3020', '#6a5a34', '#2a2a2e', '#4a4a52', '#7a2a10', '#c8501c', '#070504'),
   // Core: carved violet stone, gilded inlay, stained glass, arcane light.
   spire: P(['#0c0814', '#150f22', '#201833', '#2c2246', '#3c305c', '#504276', '#6a5a92', '#9688b8'],

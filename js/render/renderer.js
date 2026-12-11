@@ -51,7 +51,9 @@ export function render(screen, world, input, menu) {
   // Title / home menus: the animated home scene replaces the world (the world is neither stepped
   // nor drawn while the title is open).
   if (homeVisible(menu) && envActive()) {
-    drawHome(g, performance.now() / 1000);
+    // Capture tooling may pin the clock (JUMP.homeT); otherwise wall-clock time.
+    const J = typeof window !== 'undefined' && window.JUMP;
+    drawHome(g, J && J.homeT != null ? J.homeT : performance.now() / 1000);
     screen.present();
     drawMenu(screen, menu, world, input.padActive);
     drawFps(screen);
@@ -95,8 +97,10 @@ export function render(screen, world, input, menu) {
   if (!menu.open && !(ch && ch.finished)) drawCrosshair(g, crosshairAt(screen, world, input));
   g.restore();
   screen.present();
-  drawHud(screen, world, input.padActive, menu.open || (ch && zoneCardShowing(world)));
-  if (ch) drawChapterHud(screen, world);
+  // Capture tooling only (room recognition without labels): JUMP.noHud hides HUD and banners.
+  const noHud = typeof window !== 'undefined' && window.JUMP && window.JUMP.noHud;
+  if (!noHud) drawHud(screen, world, input.padActive, menu.open || (ch && zoneCardShowing(world)));
+  if (ch && !noHud) drawChapterHud(screen, world);
   if (world.debug.on) drawDebugPanel(screen, world, cam, input);
   drawMenu(screen, menu, world, input.padActive);
   drawFps(screen);
