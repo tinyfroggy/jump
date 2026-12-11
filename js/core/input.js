@@ -66,6 +66,110 @@ const BINDINGS = {
 };
 for (let i = 1; i <= 9; i++) BINDINGS[`slot${i}`] = [`Digit${i}`];
 
+// --- Remapping (M4 Settings > Controls) -----------------------------------------------------------
+// Gameplay actions the player can rebind: three keyboard slots and two controller-button slots each.
+// Mouse buttons and the left stick stay as they are (mouse aim / fire, stick movement). Menu
+// navigation (arrows, Enter, Escape, D-pad, A/B, Start) is never remapped, so a bad binding can
+// always be undone from the menu.
+export const REMAPPABLE = ['left', 'right', 'jump', 'fire', 'sword', 'release', 'prev', 'next', 'reset'];
+export const ACTION_LABELS = {
+  left: 'Move left', right: 'Move right', jump: 'Jump', fire: 'Fire weapon', sword: 'Sword dash',
+  release: 'Release hook', prev: 'Previous weapon', next: 'Next weapon', reset: 'Restart (sandbox)',
+};
+// Keys that can never be bound to gameplay: menu / debug keys and the weapon-slot digits.
+export const RESERVED_KEYS = new Set(['Escape', 'Tab', 'Backquote', 'Enter', ...Array.from({ length: 9 }, (_, i) => `Digit${i + 1}`)]);
+export const RESERVED_PAD = new Set(['PadStart', 'PadBack']);
+const isPadCode = c => c.startsWith('Pad');
+const isMouseCode = c => c.startsWith('Mouse');
+const isStickCode = c => c.startsWith('PadStick');
+export const DEFAULT_BINDINGS = Object.freeze(Object.fromEntries(REMAPPABLE.map(a => [a, Object.freeze([...BINDINGS[a]])])));
+
+// { keys: [k0, k1|null], pad: [p0|null, p1|null] } for an action (current bindings).
+export function bindingOf(action) {
+  const list = BINDINGS[action];
+  const keys = list.filter(c => !isPadCode(c) && !isMouseCode(c)), pad = list.filter(c => isPadCode(c) && !isStickCode(c));
+  return { keys: [keys[0] || null, keys[1] || null, keys[2] || null], pad: [pad[0] || null, pad[1] || null], mouse: list.filter(isMouseCode), stick: list.filter(isStickCode) };
+}
+
+function setAction(action, b) {
+  BINDINGS[action] = [...b.keys.filter(Boolean), ...b.mouse, ...b.pad.filter(Boolean), ...b.stick];
+}
+
+// Binds code to (action, device 'keys'|'pad', slot 0|1). A code already used by another
+// remappable action is swapped onto that action's slot (conflict resolution), so no key ever
+// does two gameplay things. Returns { ok, swappedWith?, reason? }.
+export function rebind(action, device, slot, code) {
+  if (!REMAPPABLE.includes(action) || !code) return { ok: false, reason: 'unknown' };
+  if (device === 'keys' && (isPadCode(code) || isMouseCode(code) || RESERVED_KEYS.has(code))) return { ok: false, reason: 'reserved' };
+  if (device === 'pad' && (!isPadCode(code) || isStickCode(code) || RESERVED_PAD.has(code))) return { ok: false, reason: 'reserved' };
+  const mine = bindingOf(action), old = mine[device][slot];
+  if (old === code) return { ok: true };
+  let swappedWith = null;
+  for (const other of REMAPPABLE) {
+    const b = bindingOf(other);
+    const i = b[device].indexOf(code);
+    if (i < 0) continue;
+    if (other === action) { b[device][i] = old; mine[device][i] = old; continue; }
+    b[device][i] = old;
+    setAction(other, b);
+    swappedWith = other;
+  }
+  mine[device][slot] = code;
+  setAction(action, mine);
+  return { ok: true, swappedWith };
+}
+
+// Saved form: { action: { keys:[..], pad:[..] } } for actions that differ from the defaults.
+export function exportBindings() {
+  const out = {};
+  for (const a of REMAPPABLE) {
+    const now = [...BINDINGS[a]].sort().join(','), def = [...DEFAULT_BINDINGS[a]].sort().join(',');
+    if (now !== def) { const b = bindingOf(a); out[a] = { keys: b.keys, pad: b.pad }; }
+  }
+  return out;
+}
+
+// Applies a saved form, ignoring anything invalid (unknown actions, reserved or duplicate codes).
+export function applyBindings(saved) {
+  resetBindings();
+  if (!saved || typeof saved !== 'object') return;
+  for (const a of REMAPPABLE) {
+    const s = saved[a];
+    if (!s || !Array.isArray(s.keys) || !Array.isArray(s.pad)) continue;
+    const b = bindingOf(a);
+    const okKey = c => typeof c === 'string' && !isPadCode(c) && !isMouseCode(c) && !RESERVED_KEYS.has(c) && c.length < 32;
+    const okPad = c => typeof c === 'string' && PAD_CODES.includes(c) && !isStickCode(c) && !RESERVED_PAD.has(c);
+    b.keys = [0, 1, 2].map(i => (s.keys[i] === null || okKey(s.keys[i]) ? s.keys[i] ?? null : b.keys[i]));
+    b.pad = [0, 1].map(i => (s.pad[i] === null || okPad(s.pad[i]) ? s.pad[i] ?? null : b.pad[i]));
+    setAction(a, b);
+  }
+  // Duplicates across actions (a hand-edited save): drop the later ones.
+  const seen = new Set();
+  for (const a of REMAPPABLE) {
+    const b = bindingOf(a);
+    let dup = false;
+    for (const dev of ['keys', 'pad']) b[dev] = b[dev].map(c => (c && seen.has(c) ? ((dup = true), null) : (c && seen.add(c), c)));
+    if (dup) setAction(a, b);
+  }
+}
+
+export function resetBindings() {
+  for (const a of REMAPPABLE) BINDINGS[a] = [...DEFAULT_BINDINGS[a]];
+}
+
+// Display names for codes.
+const PAD_NAMES = { PadA: 'A', PadB: 'B', PadX: 'X', PadY: 'Y', PadLB: 'LB', PadRB: 'RB', PadLT: 'LT', PadRT: 'RT', PadBack: 'View', PadStart: 'Menu', PadUp: 'D-pad up', PadDown: 'D-pad down', PadLeft: 'D-pad left', PadRight: 'D-pad right' };
+export function codeName(code) {
+  if (!code) return '—';
+  if (PAD_NAMES[code]) return PAD_NAMES[code];
+  if (code.startsWith('Key')) return code.slice(3);
+  if (code.startsWith('Digit')) return code.slice(5);
+  if (code.startsWith('Arrow')) return { ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right' }[code];
+  if (code === 'Mouse0') return 'Left click';
+  if (code === 'Mouse2') return 'Right click';
+  return code.replace(/Left$/, ' L').replace(/Right$/, ' R');
+}
+
 const BLOCKED_KEYS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab']);
 
 export class Input {
@@ -88,6 +192,7 @@ export class Input {
     this.now = opts.now || (() => performance.now());
 
     addEventListener('keydown', e => {
+      unlockAudio(); // M4: a key press is a user gesture too (keyboard / pad players get sound)
       this.press(e.code);
       if (BLOCKED_KEYS.has(e.code)) e.preventDefault();
     });
@@ -136,7 +241,7 @@ export class Input {
   }
 
   press(code) {
-    if (!this.down.has(code)) this.justPressed.add(code);
+    if (!this.down.has(code)) { this.justPressed.add(code); this.lastPress = code; }
     this.down.add(code);
   }
 

@@ -50,6 +50,8 @@ export class Level {
   }
 
   bake() {
+    // M4: an optional presentation hook (js/env/env.js bakeBase) draws the zone terrain kit.
+    if (this.bakeWith && this.bakeWith(this)) return;
     this.canvas = makeCanvas(this.width, this.height);
     const g = this.canvas.getContext('2d');
     const wall = ART.tile_wall[0], bg = ART.tile_bg[0];

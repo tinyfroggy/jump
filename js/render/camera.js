@@ -1,5 +1,6 @@
 import { VIEW_W, VIEW_H, CAMERA, TILE } from '../config.js';
 import { center, rand } from '../core/math.js';
+import { FX } from '../core/fx.js';
 
 // Camera modes (M2 phase 5). All run inside the fixed 1/120 s simulation step and use
 // exponential smoothing (1 - e^(-rate*dt)), so they are frame-rate independent.
@@ -140,7 +141,7 @@ export function updateCamera(world, dt) {
 export function cameraView(world) {
   const s = world.effects.shake;
   return {
-    x: Math.round(world.cam.x + (s ? rand(-s, s) : 0)),
-    y: Math.round(world.cam.y + (s ? rand(-s, s) : 0)),
+    x: Math.round(world.cam.x + (s ? rand(-s, s) * FX.shake : 0)), // the rand() draw always happens
+    y: Math.round(world.cam.y + (s ? rand(-s, s) * FX.shake : 0)),
   };
 }

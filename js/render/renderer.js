@@ -10,7 +10,10 @@ import { drawHud } from '../ui/hud.js';
 import { drawMenu } from '../ui/menu.js';
 import { drawDebugWorld, drawDebugPanel } from '../ui/debug.js';
 import { cameraView } from './camera.js';
-import { drawChapterBack, drawChapterWorld, drawChapterHud, hidePlayer } from '../chapter/render.js';
+import { drawChapterBack, drawChapterWorld, drawChapterHud, hidePlayer, zoneCardShowing } from '../chapter/render.js';
+import { envActive, drawEnvBack, drawEnvWorldBack, drawEnvWorldFront, drawVignette } from '../env/env.js';
+import { drawHome, homeVisible } from '../ui/home.js';
+import { drawFps } from '../ui/fps.js';
 
 const PAD_RETICLE = 40;
 
@@ -43,15 +46,38 @@ function drawCrosshair(g, at) {
 
 export function render(screen, world, input, menu) {
   screen.sync();
-  const g = screen.g, cam = cameraView(world);
+  const g = screen.g;
   g.imageSmoothingEnabled = false;
-  g.fillStyle = '#0d0a12';
-  g.fillRect(0, 0, VIEW_W, VIEW_H);
-  const ch = world.chapter;
-  if (ch) drawChapterBack(g, world, cam);
+  // Title / home menus: the animated home scene replaces the world (the world is neither stepped
+  // nor drawn while the title is open).
+  if (homeVisible(menu) && envActive()) {
+    drawHome(g, performance.now() / 1000);
+    screen.present();
+    drawMenu(screen, menu, world, input.padActive);
+    drawFps(screen);
+    return;
+  }
+  const cam = cameraView(world);
+  const ch = world.chapter, env = envActive();
+  // M4 environment (presentation only): parallax, composed back wall, machinery, light, ambience.
+  if (env) drawEnvBack(g, world, cam);
+  else {
+    g.fillStyle = '#0d0a12';
+    g.fillRect(0, 0, VIEW_W, VIEW_H);
+    if (ch) drawChapterBack(g, world, cam);
+  }
   g.save();
   g.translate(-cam.x, -cam.y);
+  if (env) drawEnvWorldBack(g, world, cam);
   g.drawImage(world.level.canvas, 0, 0);
+  if (env) {
+    drawEnvWorldFront(g, world, cam);
+    // Vignette over the environment only: gameplay sprites drawn after it are never darkened.
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    drawVignette(g);
+    g.restore();
+  }
   if (ch) drawChapterWorld(g, world);
   renderProps(g, world);
   for (const e of world.enemies) renderEnemy(g, e, world);
@@ -69,8 +95,9 @@ export function render(screen, world, input, menu) {
   if (!menu.open && !(ch && ch.finished)) drawCrosshair(g, crosshairAt(screen, world, input));
   g.restore();
   screen.present();
-  drawHud(screen, world, input.padActive);
+  drawHud(screen, world, input.padActive, menu.open || (ch && zoneCardShowing(world)));
   if (ch) drawChapterHud(screen, world);
   if (world.debug.on) drawDebugPanel(screen, world, cam, input);
   drawMenu(screen, menu, world, input.padActive);
+  drawFps(screen);
 }

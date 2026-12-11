@@ -1,19 +1,33 @@
-import { STEP, MOVE, CAMERA_MODES, HUD, HUD_MODES } from './config.js';
+import { STEP, MOVE, CAMERA, CAMERA_MODES, HUD, HUD_MODES } from './config.js';
 import { bakeArt } from './core/art.js';
-import { Input } from './core/input.js';
-import { fireWeapon, switchWeapon, SWITCH_MODES, setSwitchMode } from './weapons/arsenal.js';
+import { Input, rebind as rebindInput, ACTION_LABELS } from './core/input.js';
+import { loadSettings, controlsChanged } from './core/settings.js';
+import { setMusicScene } from './core/music.js';
+import { zoneOf } from './env/zones.js';
+import { levelId } from './env/env.js';
+import { fireWeapon, switchWeapon, SWITCH_MODES, setSwitchMode, switchMode } from './weapons/arsenal.js';
 import { Screen } from './render/screen.js';
 import { render } from './render/renderer.js';
-import { createMenu, openMenu, openTitle, updateMenu } from './ui/menu.js';
+import { createMenu, openMenu, openTitle, updateMenu, menuLabels } from './ui/menu.js';
 import * as TUNING from './tuning.js';
 import { startChapter, chapterRetry, hasSave, saveSummary, devEnterRoom, chapterRoomList } from './chapter/chapter.js';
 import { exportJson, events } from './chapter/analytics.js';
 import { fmtTime } from './chapter/render.js';
-import { LEVELS, DONE_KEY, storageGet, createWorld, loadLevel, respawn, applyAim, setCameraMode, stepGame, stations, goToStation, refillAll, clearTransientInput, toast } from './game.js';
+import { setDirection, DIRECTIONS } from './env/direction.js';
+import { ENV_OPTS, clearEnvCache } from './env/env.js';
+import { clearKitCache } from './env/kit.js';
+import { LEVELS, DONE_KEY, storageGet, createWorld, loadLevel, respawn, applyAim, setCameraMode, stepGame, stations, goToStation, refillAll, resetTargets, clearTransientInput, toast, HUD_NAMES, CAMERA_NAMES, SWITCH_NAMES } from './game.js';
 
 const MAX_FRAME = 0.1;
 
+// Approved tuning, captured before any URL override (Developer tools > Restore tuning defaults).
+const TUNING_DEFAULTS = {
+  camera: CAMERA.mode, hud: HUD.mode, cooldown: TUNING.ARSENAL.cooldownMode,
+  momentum: TUNING.SWORD.momentumMode, mg: TUNING.MACHINEGUN.airMode,
+};
+
 bakeArt();
+loadSettings(); // M4 player settings (presentation, audio, controls); invalid values -> defaults
 const screen = new Screen(document.getElementById('screen'));
 const input = new Input(screen.canvas);
 const menu = createMenu();
@@ -27,6 +41,8 @@ if (TUNING.MG_AIR_MODES.includes(params.get('mg'))) TUNING.MACHINEGUN.airMode = 
 if (CAMERA_MODES.includes(params.get('cam'))) setCameraMode(world, params.get('cam'));
 if (HUD_MODES.includes(params.get('hud'))) HUD.mode = params.get('hud');
 if (['release', 'empty'].includes(params.get('mgseq'))) TUNING.ARSENAL.sequenceMg = params.get('mgseq');
+// ?artdir=A|B|C: M4 art-direction comparison (presentation only, never saved).
+if (DIRECTIONS[params.get('artdir')]) setDirection(params.get('artdir'));
 
 function startingLevel() {
   const asked = params.get('level');
@@ -57,10 +73,10 @@ function toTitle() {
 
 const menuActions = {
   restart: () => respawn(world),
-  tutorial: () => loadLevel(world, 'tutorial'),
+  tutorial: () => { leaveTraining(); loadLevel(world, 'tutorial'); },
   test: () => loadLevel(world, 'test'),
-  trialNew: () => startChapter(world, 'new'),
-  trialContinue: () => startChapter(world, 'continue'),
+  trialNew: () => { leaveTraining(); startChapter(world, 'new'); },
+  trialContinue: () => { leaveTraining(); startChapter(world, 'continue'); },
   trialRetry: () => chapterRetry(world),
   trialRestart: () => startChapter(world, 'new'),
   trialSaved: () => hasSave(),
@@ -77,7 +93,80 @@ const menuActions = {
   setSwitchMode: m => setSwitchMode(world, m),
   stationList: () => stations(world),
   goToStation: i => goToStation(world, i),
+  // M4: title save preview, settings and the Training Room's developer tools.
+  trialInfo: () => saveSummary(),
+  switchLabel: () => SWITCH_NAMES[switchMode(world)],
+  resetGameplay: () => setSwitchMode(world, 'assisted'),
+  isFullscreen: () => !!document.fullscreenElement,
+  fullscreen: () => {
+    try {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else document.documentElement.requestFullscreen();
+    } catch { toast(world, 'Fullscreen is not available here'); }
+  },
+  rebind: (action, device, slot, code) => {
+    const res = rebindInput(action, device, slot, code);
+    if (res.ok) controlsChanged();
+    if (res.swappedWith) res.swappedWithLabel = ACTION_LABELS[res.swappedWith];
+    return res;
+  },
+  deadzone: () => input.stick.cfg.deadzone,
+  setDeadzone: dir => {
+    const c = input.stick.cfg;
+    input.setStickCfg({ ...c, deadzone: Math.max(0.05, Math.min(0.6, +(c.deadzone + dir * 0.01).toFixed(2))) });
+  },
+  resetStick: () => input.resetStickCfg(),
+  // Developer tools: Training Room only (the pause menu shows them there). Session-only: nothing
+  // here is saved, and none of it can reach a chapter run (no checkpoint, ownership or analytics).
+  dev: {
+    refill: () => { refillAll(world); toast(world, 'Ammo, dash and cooldowns refilled'); },
+    resetTargets: () => { resetTargets(world); toast(world, 'Targets and hit counters reset'); },
+    turrets: () => { world.turretsOn = !world.turretsOn; if (!world.turretsOn) world.hostiles = []; },
+    hitboxes: () => {
+      if (world.debug.on && world.debug.hitboxes) world.debug.hitboxes = false;
+      else { world.debug.on = true; world.debug.hitboxes = true; }
+    },
+    page: pg => {
+      if (world.debug.on && world.debug.page === pg) world.debug.on = false;
+      else { world.debug.on = true; world.debug.page = pg; }
+    },
+    cameraLabel: () => `${CAMERA.mode}: ${CAMERA_NAMES[CAMERA.mode]}`,
+    camera: dir => setCameraMode(world, CAMERA_MODES[(CAMERA_MODES.indexOf(CAMERA.mode) + dir + CAMERA_MODES.length) % CAMERA_MODES.length]),
+    hudLabel: () => `${HUD.mode}: ${HUD_NAMES[HUD.mode]}`,
+    hud: dir => { HUD.mode = HUD_MODES[(HUD_MODES.indexOf(HUD.mode) + dir + HUD_MODES.length) % HUD_MODES.length]; },
+    cooldownLabel: () => TUNING.ARSENAL.cooldownMode.toUpperCase(),
+    cooldown: () => { TUNING.ARSENAL.cooldownMode = TUNING.ARSENAL.cooldownMode === 'shared' ? 'independent' : 'shared'; refillAll(world); },
+    momentumLabel: () => TUNING.SWORD.momentumMode.toUpperCase(),
+    momentum: () => { TUNING.SWORD.momentumMode = TUNING.SWORD.momentumMode === 'aware' ? 'fixed' : 'aware'; },
+    mgLabel: () => TUNING.MACHINEGUN.airMode.toUpperCase(),
+    mg: () => {
+      const m = TUNING.MG_AIR_MODES, i = m.indexOf(TUNING.MACHINEGUN.airMode);
+      TUNING.MACHINEGUN.airMode = m[(i + 1) % m.length];
+    },
+    resetTuning: () => {
+      restoreTuning();
+      toast(world, 'Approved tuning restored');
+    },
+  },
 };
+// Developer tools change tuning for this Training Room session only: leaving it for the chapter
+// or the tutorial puts the approved tuning back (nothing is ever saved).
+let devTouched = false;
+function restoreTuning() {
+  devTouched = false;
+  setCameraMode(world, TUNING_DEFAULTS.camera);
+  HUD.mode = TUNING_DEFAULTS.hud;
+  TUNING.ARSENAL.cooldownMode = TUNING_DEFAULTS.cooldown;
+  TUNING.SWORD.momentumMode = TUNING_DEFAULTS.momentum;
+  TUNING.MACHINEGUN.airMode = TUNING_DEFAULTS.mg;
+}
+function leaveTraining() {
+  if (devTouched) restoreTuning();
+}
+for (const k of ['camera', 'hud', 'cooldown', 'momentum', 'mg']) {
+  const fn = menuActions.dev[k];
+  menuActions.dev[k] = (...a) => { devTouched = true; return fn(...a); };
+}
 menu.actions = menuActions;
 
 // One aim source per sample: the stick's last direction while the pad owns aim (kept at
@@ -166,6 +255,9 @@ function frame(now) {
     updateAim();
   }
   screen.canvas.style.cursor = menu.open ? 'default' : 'none';
+  // Music follows what is on screen (presentation only).
+  if (menu.open && menu.home) setMusicScene('title');
+  else setMusicScene('zone', zoneOf(levelId(world.level)), menu.open);
   render(screen, world, input, menu);
   requestAnimationFrame(frame);
 }
@@ -191,6 +283,32 @@ window.JUMP = {
   fire: () => fireWeapon(world, { held: false }),
   switchWeapon: i => switchWeapon(world, i),
   screen,
+  // M4 presentation tooling: art direction and environment options (presentation only).
+  env: {
+    opts: ENV_OPTS,
+    setDirection(id) {
+      setDirection(id);
+      clearKitCache();
+      clearEnvCache();
+      if (world.level) world.level.bake();
+    },
+    refresh() {
+      clearKitCache();
+      clearEnvCache();
+      if (world.level) world.level.bake();
+    },
+  },
+  menuLabels: () => menuLabels(menu, world),
+  // Evidence tooling: open an M4 menu screen directly (title context, nothing else changes).
+  m4: {
+    scenes: () => ['settings', 'video', 'audio', 'gameplay', 'controls', 'access', 'credits'],
+    scene(id) {
+      openTitle(menu);
+      Object.assign(menu, { screen: 'opts', page: id, cursor: 0, stack: id === 'settings' ? [] : [{ page: 'settings', cursor: 0 }], rootAction: id === 'credits' ? 'credits' : 'settings', hits: [] });
+    },
+  },
+  // Redraw the current state without stepping the simulation.
+  renderView() { render(screen, world, input, menu); },
   // Capture tooling: run n fixed steps and redraw, independent of the display's frame rate.
   advance(n = 1) {
     for (let i = 0; i < n; i++) step(STEP);
