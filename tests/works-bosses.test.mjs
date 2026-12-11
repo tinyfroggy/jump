@@ -1,0 +1,277 @@
+// B6 COUNTERWEIGHT and C8 REGISTRAR: activation, telegraphs, fairness, scripted wins, death reset, victory.
+// Every win here is played through ScriptInput (holds/taps + aim) at 120 Hz; no boss HP is ever written.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { makeSim, resetStorage, STEP } from './harness.mjs';
+import { startWorks, devEnterRoom } from '../js/works/run.js';
+import { CW } from '../js/works/boss-counterweight.js';
+import { REG, levelIndexAt, curtainBeams } from '../js/works/boss-registrar.js';
+
+const HZ = Math.round(1 / STEP);
+const secs = (n) => (n / HZ).toFixed(1);
+
+export function bossSim(room) {
+  resetStorage();
+  const sim = makeSim('flat');
+  startWorks(sim.world, 'new', { skipScene: true, dev: true });
+  devEnterRoom(sim.world, room);
+  return sim;
+}
+
+const boss = (sim) => sim.world.works.boss && sim.world.works.boss.st;
+
+function controls(sim) {
+  const inp = sim.input, B = { taps: 0, jumps: 0 };
+  B.move = (d) => {
+    if (d < 0) { inp.release('right'); inp.hold('left'); }
+    else if (d > 0) { inp.release('left'); inp.hold('right'); }
+    else { inp.release('left'); inp.release('right'); }
+  };
+  B.pivot = () => { const p = sim.p; return { x: p.x + p.w / 2 + p.facing, y: p.y + 6 }; };
+  B.strikeAt = (x, y) => { const pv = B.pivot(); sim.aim(x - pv.x, y - pv.y); inp.tap('sword'); B.taps++; };
+  return B;
+}
+
+// Walk in past the gates and stand still: the boss wakes and does its thing to a passive player.
+export function passiveBot(sim) {
+  const B = controls(sim);
+  return () => {
+    const st = boss(sim), cx = sim.p.x + sim.p.w / 2;
+    if (!st || st.active || st.defeated) return B.move(0);
+    const goal = st.A.kx - 60;
+    B.move(Math.abs(goal - cx) > 3 ? Math.sign(goal - cx) : 0);
+  };
+}
+
+// COUNTERWEIGHT: jump the sweep, bat the rivets back, step off the crush mark, then strike the opened core.
+export function counterweightBot(sim) {
+  const w = sim.world, inp = sim.input, B = controls(sim);
+  let jumpT = 0;
+  const step = () => {
+    const p = sim.p, st = boss(sim);
+    const cx = p.x + p.w / 2, pv = B.pivot();
+    if (jumpT > 0 && --jumpT === 0) inp.release('jump');
+    if (!st) return B.move(0);
+    const A = st.A;
+    let dir = 0;
+    if (!st.active && !st.defeated) dir = Math.sign((A.kx - 60) - cx);
+    else if (st.active) {
+      let goal = A.kx - 90;
+      if ((st.state === 'crush_tele' && st.locked) || st.state === 'crush_fall') {
+        const t = st.target;
+        goal = Math.abs(t - cx) < 48 ? t + (t > (A.left + A.right) / 2 ? -64 : 64) : cx;
+      } else if (st.state === 'stuck' && st.open) {
+        if (Math.abs(st.bx - cx) < 30 && w.sword.cooldown <= 0 && st.windowDmg < CW.windowCap[st.phase - 1]) B.strikeAt(st.bx, st.by);
+        goal = st.bx + st.side * 14;
+      } else if (st.state === 'crush_tele') goal = cx;
+      dir = Math.abs(goal - cx) > 4 ? Math.sign(goal - cx) : 0;
+      if (st.state === 'sweep' && p.grounded && jumpT === 0) {
+        const ahead = (cx - st.wx) * st.sweepDir;
+        if (ahead > 0 && ahead < 52) { inp.hold('jump'); jumpT = 30; B.jumps++; }
+      }
+      for (const o of w.hostiles) {
+        if (o.owner !== 'enemy' || !o.rivet) continue;
+        if (Math.hypot(o.x - pv.x, o.y - pv.y) < 22 && w.sword.cooldown <= 0) { B.strikeAt(o.x, o.y); break; }
+      }
+    }
+    B.move(dir);
+  };
+  step.stats = B;
+  return step;
+}
+
+// REGISTRAR: stand in curtain gaps, climb to the safe tier for scans, leave a marked tier, return the
+// faces with the sword, and strike the core when it comes down open.
+export function registrarBot(sim) {
+  const w = sim.world, inp = sim.input, B = controls(sim);
+  let jm = null, jt = 0;
+  const spanUnder = (L, x) => L.spans.find(s => x >= s.x0 - 2 && x <= s.x1 + 2);
+  const deflect = () => {
+    const pv = B.pivot();
+    for (const o of w.hostiles) {
+      if (o.owner !== 'enemy' || !o.face) continue;
+      if (Math.hypot(o.x - pv.x, o.y - pv.y) < 24 && w.sword.cooldown <= 0) { B.strikeAt(o.x, o.y); break; }
+    }
+  };
+  const step = () => {
+    const p = sim.p, st = boss(sim);
+    const cx = p.x + p.w / 2, feet = p.y + p.h, pv = B.pivot();
+    if (!st) return B.move(0);
+    const A = st.A, Ls = st.levels;
+    let cur = levelIndexAt(Ls, cx, feet);
+    if (p.grounded && !Ls[cur].spans.some(s => cx >= s.x0 - 4 && cx <= s.x1 + 4 && Math.abs(s.y - feet) < 3)) cur = -1;
+    if (jm) { // double jump up onto span jm.S
+      jt++;
+      if (jt === 1) inp.hold('jump');
+      if (!jm.dbl && jt > 4 && p.vy > -60) { inp.release('jump'); jm.dbl = 1; }
+      else if (jm.dbl === 1) { inp.hold('jump'); jm.dbl = 2; }
+      const S = jm.S, clampX = (x) => Math.max(S.x0 + 6, Math.min(S.x1 - 6, x));
+      if (feet < S.y - 2) B.move(Math.abs(jm.tx - cx) > 3 ? Math.sign(clampX(jm.tx) - cx) : 0);
+      else B.move(Math.abs(clampX(cx) - cx) > 2 ? Math.sign(clampX(cx) - cx) : 0);
+      if ((p.grounded && jt > 6) || jt > 150) { jm = null; inp.release('jump'); }
+      return deflect();
+    }
+    let goalL = cur, goalX = cx;
+    if (!st.active && !st.defeated) { goalL = 0; goalX = A.kx - 80; }
+    else if (st.active) {
+      const s = st.state;
+      if (s === 'curtain_tele' || s === 'curtain_on') {
+        const beams = curtainBeams(st), half = REG.curtain.beamW / 2 + 7;
+        const sp = (cur >= 0 && spanUnder(Ls[cur], cx)) || { x0: A.left, x1: A.right };
+        let best = null;
+        for (let x = Math.max(sp.x0 + 4, A.left + 6); x <= Math.min(sp.x1 - 4, A.right - 6); x += 2) {
+          if (beams.some(b => Math.abs(b - x) < half)) continue;
+          if (best === null || Math.abs(x - cx) < Math.abs(best - cx)) best = x;
+        }
+        if (best === null) goalL = 0; else goalX = best;
+      } else if ((s === 'scan_tele' || s === 'scan_go') && st.safe !== null) goalL = st.safe;
+      else if (s === 'tier_tele' && st.mark) {
+        const mi = Ls.indexOf(st.mark);
+        goalL = mi < 0 || cur !== mi ? cur : mi === 0 ? 1 : mi - 1;
+      } else if (s === 'open_drop' || s === 'open') {
+        goalX = st.cx + (cx < st.cx ? -6 : 6);
+        if (st.open && Math.hypot(st.cx - pv.x, st.cy - pv.y) < 36 && w.sword.cooldown <= 0 && st.windowDmg < REG.windowCap) B.strikeAt(st.cx, st.cy);
+      } else if (['faces_tele', 'faces_fire', 'faces_wait', 'rest', 'intro', 'transition', 'open_rise'].includes(s)) {
+        goalL = 0; // between attacks: back to the floor, near the middle
+        goalX = Math.abs(cx - A.kx) < 70 ? cx : A.kx + Math.sign(cx - A.kx) * 50;
+      }
+    }
+    if (cur < 0) B.move(Math.abs(goalX - cx) > 3 ? Math.sign(goalX - cx) : 1);
+    else if (goalL > cur && p.grounded) {
+      const here = spanUnder(Ls[cur], cx) || { x0: A.left, x1: A.right };
+      let S = null, sx = 0;
+      for (const sp of Ls[cur + 1].spans) {
+        const lx = Math.max(here.x0 + 5, Math.min(here.x1 - 5, Math.max(sp.x0 + 4, Math.min(sp.x1 - 4, cx))));
+        if (!S || Math.abs(lx - cx) < Math.abs(sx - cx)) { S = sp; sx = lx; }
+      }
+      if (Math.abs(sx - cx) > 3) B.move(Math.sign(sx - cx));
+      else { B.move(0); jm = { S, tx: (S.x0 + S.x1) / 2, dbl: 0 }; jt = 0; B.jumps++; }
+    } else if (goalL < cur && p.grounded) { // walk off the edge that has the goal level under it
+      const sp = spanUnder(Ls[cur], cx), below = Ls[goalL];
+      const okL = goalL === 0 || below.spans.some(s => sp && sp.x0 - 8 >= s.x0 && sp.x0 - 8 <= s.x1);
+      const okR = goalL === 0 || below.spans.some(s => sp && sp.x1 + 8 >= s.x0 && sp.x1 + 8 <= s.x1);
+      let d = sp ? (cx - sp.x0 < sp.x1 - cx ? -1 : 1) : Math.sign(goalX - cx) || 1;
+      if (sp && okL && !okR) d = -1; else if (sp && okR && !okL) d = 1;
+      B.move(d);
+    } else if (!p.grounded && goalL < cur + 1) B.move(0);
+    else B.move(Math.abs(goalX - cx) > 3 ? Math.sign(goalX - cx) : 0);
+    deflect();
+  };
+  step.stats = B;
+  return step;
+}
+
+// Drive a bot until the boss flag is set. Returns step evidence.
+export function playToWin(sim, name, bot, maxSec = 400) {
+  const run = sim.world.works, d0 = run.deaths, h0 = run.hits;
+  let start = null;
+  for (let i = 0; i < maxSec * HZ; i++) {
+    bot();
+    sim.step(1);
+    const st = boss(sim);
+    if (start === null && st && st.active) start = sim.steps;
+    if (run.flags.has(`boss:${name}`)) break;
+  }
+  const st = boss(sim);
+  return {
+    won: run.flags.has(`boss:${name}`), total: sim.steps, fight: start === null ? null : sim.steps - start,
+    deaths: run.deaths - d0, hits: run.hits - h0, taps: bot.stats.taps, jumps: bot.stats.jumps,
+    hitsBy: st && { ...st.hitsBy }, log: st ? st.log.slice() : [],
+  };
+}
+
+const summary = (name, r) => `${name}: won=${r.won} fight=${r.fight} steps (${secs(r.fight)} s @${HZ} Hz), total=${r.total}, ` +
+  `deaths=${r.deaths}, hits taken=${r.hits}, sword taps=${r.taps}, jumps=${r.jumps}, boss hits by ${JSON.stringify(r.hitsBy)}`;
+
+for (const [room, name, phases] of [['B6', 'counterweight', 2], ['C8', 'registrar', 3]]) {
+  test(`${room} ${name}: wakes inside the arena, shuts the gates, telegraphs >= 0.5 s, hurts a passive player`, () => {
+    const sim = bossSim(room), run = sim.world.works, st = boss(sim);
+    assert.ok(st, 'boss state created on entry');
+    assert.equal(run.boss.name, name);
+    assert.equal(st.active, false);
+    assert.equal(st.phase, 1);
+    const bot = passiveBot(sim);
+    const wake = sim.until(() => (bot(), boss(sim).active), 20 * HZ);
+    assert.ok(wake >= 0, 'boss activated once the player walked in');
+    assert.equal(sim.world.level.gatesOpen, false, 'gates shut during the fight');
+    const h0 = run.hits;
+    const hurt = sim.until(() => (bot(), run.hits > h0 || run.deaths > 0), 30 * HZ);
+    assert.ok(hurt >= 0, 'a passive player gets hit');
+    const log = boss(sim).log;
+    assert.ok(log.length > 0, 'at least one attack was telegraphed before the hit');
+    for (const e of log) assert.ok(e.tele >= 0.5, `${e.kind} telegraph ${e.tele}s >= 0.5s`);
+    assert.ok(phases >= 2);
+  });
+
+  test(`${room} ${name}: death mid-fight resets the boss to a fresh, dormant phase 1`, () => {
+    const sim = bossSim(room), run = sim.world.works, bot = passiveBot(sim);
+    assert.ok(sim.until(() => (bot(), boss(sim).active), 20 * HZ) >= 0);
+    const st0 = boss(sim);
+    assert.ok(sim.until(() => (bot(), run.deaths > 0), 180 * HZ) >= 0, 'a passive player eventually dies');
+    assert.ok(sim.until(() => !run.fade, 10 * HZ) >= 0, 'respawn fade finished');
+    const st = boss(sim);
+    assert.equal(run.roomId, room, 'respawned in the boss room (rest point)');
+    assert.notEqual(st, st0, 'fresh boss state');
+    assert.equal(st.active, false);
+    assert.equal(st.defeated, false);
+    assert.equal(st.phase, 1);
+    assert.equal(st.hp, st.max);
+    assert.equal(run.flags.has(`boss:${name}`), false);
+    assert.equal(sim.world.level.gatesOpen, true, 'gates open again until the next attempt');
+  });
+}
+
+test('B6 counterweight: beaten by scripted input; flag set, gates open, RPG becomes collectible', (t) => {
+  const sim = bossSim('B6'), run = sim.world.works;
+  const rpg = run.props.pickups.find(pk => pk.gun === 'rpg');
+  assert.ok(rpg, 'B6 holds the RPG pickup');
+  const r = playToWin(sim, 'counterweight', counterweightBot(sim));
+  t.diagnostic(summary('COUNTERWEIGHT', r));
+  console.log(summary('COUNTERWEIGHT', r));
+  assert.ok(r.won, 'counterweight defeated');
+  assert.ok(r.fight / HZ >= 45 && r.fight / HZ <= 150, `fight length ${secs(r.fight)} s in a sane band`);
+  assert.ok((r.hitsBy.sword || 0) > 0 && (r.hitsBy.reflect || 0) > 0, 'won with both sword strikes and returned rivets');
+  for (const e of r.log) assert.ok(e.tele >= 0.5, `${e.kind} telegraph ${e.tele}s`);
+  assert.ok(r.log.some(e => e.phase === 2), 'phase 2 reached');
+  const st = boss(sim);
+  assert.equal(st.active, false);
+  assert.equal(sim.world.level.gatesOpen, true);
+  // after the death effect the room is safe: no enemy shots, no more damage
+  sim.step(3 * HZ);
+  assert.equal(sim.world.hostiles.filter(o => o.owner === 'enemy').length, 0, 'no hostile shots after victory');
+  const h = run.hits;
+  // walk to the reward
+  const B = controls(sim);
+  const got = sim.until(() => {
+    const cx = sim.p.x + sim.p.w / 2;
+    B.move(Math.abs(rpg.x - cx) > 2 ? Math.sign(rpg.x - cx) : 0);
+    return run.guns.has('rpg');
+  }, 20 * HZ);
+  B.move(0);
+  assert.ok(got >= 0, 'RPG collected after victory');
+  assert.equal(run.hits, h, 'no damage while walking the cleared arena');
+});
+
+test('B6 counterweight: the RPG cannot be taken before the boss falls', () => {
+  const sim = bossSim('B6'), run = sim.world.works;
+  const rpg = run.props.pickups.find(pk => pk.gun === 'rpg');
+  sim.place(rpg.x - sim.p.w / 2, rpg.bottom);
+  sim.step(30);
+  assert.equal(run.guns.has('rpg'), false);
+});
+
+test('C8 registrar: beaten by scripted input through all three phases; run completes, gates open', (t) => {
+  const sim = bossSim('C8'), run = sim.world.works;
+  const r = playToWin(sim, 'registrar', registrarBot(sim));
+  t.diagnostic(summary('REGISTRAR', r));
+  console.log(summary('REGISTRAR', r));
+  assert.ok(r.won, 'registrar defeated');
+  assert.ok((r.hitsBy.sword || 0) > 0 && (r.hitsBy.reflect || 0) > 0, 'won with core strikes and returned faces');
+  for (const e of r.log) assert.ok(e.tele >= 0.5, `${e.kind} telegraph ${e.tele}s`);
+  assert.deepEqual([...new Set(r.log.map(e => e.phase))].sort(), [1, 2, 3], 'all three phases attacked');
+  assert.equal(run.complete, true);
+  assert.equal(run.ui && run.ui.id, 'registrar', 'ending scene opened');
+  assert.equal(boss(sim).active, false);
+  assert.equal(sim.world.level.gatesOpen, true);
+  assert.equal(sim.world.hostiles.filter(o => o.owner === 'enemy').length, 0, 'all shots cleared on defeat');
+});

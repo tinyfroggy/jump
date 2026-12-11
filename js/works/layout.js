@@ -7,13 +7,14 @@
 // and the geography agree. Exceptions (recorded in docs/works/DEVIATIONS.md):
 //   - A7 <-> C7 is a lift through a shaft (cells SHAFT), not a door.
 //   - B3 <-> C3 is the maintenance arch: a crawl duct behind C5's machinery, drawn dashed on the map.
+import { WORKS_ZONES, ZONES } from '../env/zones.js';
+
 export const CW = 30, CH = 17;
 
-export const DISTRICTS = {
-  A: { name: 'The Intake', motto: 'Where material is received', zone: 'wk_intake' },
-  B: { name: 'The Vertebrae', motto: 'The spine that carries the load', zone: 'wk_spine' },
-  C: { name: 'The Registry', motto: 'Every body is written down', zone: 'wk_registry' },
-};
+export const DISTRICTS = Object.fromEntries(Object.entries(WORKS_ZONES).map(([id, zone]) => {
+  const { name, motto } = ZONES[zone];
+  return [id, { name, motto, zone }];
+}));
 
 export const RECTS = {
   A1: [[1, 10, 1, 1]],

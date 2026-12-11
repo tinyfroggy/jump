@@ -71,6 +71,7 @@ export function emblem(ctx, S, key, x, y, k = 1) {
 
 // Zone emblem key for a chapter zone name (rooms.js 'zone' field) or an env zone id.
 const ZONE_EMBLEM = {
+  'The Intake': 'ui_zone_intake', 'The Vertebrae': 'ui_zone_vertebrae', 'The Registry': 'ui_zone_registry',
   'The Gatehouse': 'ui_zone_gate', 'The Bellows Shafts': 'ui_zone_bellows', 'The Forge Halls': 'ui_zone_forge',
   'The Slag Works': 'ui_zone_slag', 'The Crucible Spire': 'ui_zone_spire', 'The Examiner': 'ui_zone_heart', Secret: 'ui_zone_secret',
 };

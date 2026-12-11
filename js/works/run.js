@@ -38,6 +38,7 @@ import { createHookAbility, resetHook, updateHookInput, updateHookWorld, hookPul
 import { loadSave, writeSave, clearSave } from './save.js';
 import { track, flushAnalytics } from './analytics.js';
 import { BOSSES } from './bosses.js';
+import './boss-counterweight.js'; import './boss-registrar.js'; // register B6 / C8
 
 export const HEALTH = {
   max: 3,
@@ -50,6 +51,7 @@ export const HEALTH = {
 export const GUN_IDS = ['pistol', 'machinegun', 'rpg', 'sniper'];
 const BANNER_TIME = 3.2;
 const SAFE_CLEAR = 30;       // px: no contact enemy this close to a foothold
+const FOOT_MARGIN = 6;       // px of stone required beyond each foot for a foothold
 const TOUCH = 16, INTERACT_R = 18;
 
 const WEAPON_IDS = new Set(GUN_IDS);
@@ -226,10 +228,10 @@ export function leaveWorks(world) {
   if (world.player) { world.player.iframeT = 0; world.player.hurtT = 0; }
 }
 
-function clearShots(world) {
+function clearShots(world, refund = false) {
   const a = world.arsenal;
   for (const w of WEAPONS) { if (w.release) w.release(world, a.states[w.id]); a.states[w.id] = w.createState(); }
-  resetHook(world, world.works.hook);
+  resetHook(world, world.works.hook, { refund });
   if (world.player.ability && world.player.ability.kind === 'hookPull') endAbility(world.player);
 }
 
@@ -264,7 +266,7 @@ function enterRoom(world, id, how) {
   const B = def.boss && BOSSES[def.boss];
   run.boss = B && !run.flags.has(`boss:${def.boss}`) ? { impl: B, name: def.boss, st: B.create(world, run, info) } : null;
   level.setGates(true);
-  clearShots(world);
+  clearShots(world, !!how.spawn); // a spawn (respawn, continue) refreshes the Hook; a door never does
   if (how.spawn || how.at) {
     const s = how.spawn || how.at;
     resetPlayer(p, s);
@@ -395,7 +397,7 @@ function hazard(world, cause) {
       endAbility(p);
       resetPlayer(p, s);
       resetSword(world);
-      resetHook(world, run.hook);
+      resetHook(world, run.hook, { refund: true }); // a hazard return is a respawn: the Hook is ready
       refillAirCharges(p);
       p.iframeT = HEALTH.hazardIframes;
       p.hurtT = 0;
@@ -598,7 +600,8 @@ const GUN_TEXT = {
 // --- per-step hooks ----------------------------------------------------------------------
 function hold(world, input, dt) {
   const run = world.works;
-  if (run.banner) { run.banner.t -= dt; if (run.banner.t <= 0) run.banner = null; }
+  // A banner waits behind a scene (the first room's card follows the awakening scene).
+  if (run.banner && !(run.ui && run.ui.kind === 'scene')) { run.banner.t -= dt; if (run.banner.t <= 0) run.banner = null; }
   if (run.ui) {
     run.ui.t += dt;
     uiInput(world, input);
@@ -736,8 +739,9 @@ function afterMove(world, dt) {
   if (p.grounded || p.touchL || p.touchR) level.touchCrumbles(p);
   level.updateCrumbles(dt, [p, ...world.enemies.filter(e => !e.dead)]);
   if (level.dirty) level.bake();
-  // Stable foothold: plain stone under both feet, no hazard around, no contact foe close.
-  if (p.grounded && level.firmUnder(p) && !level.hazardAt(p.x - 8, p.y - 4, p.w + 16, p.h + 10)) {
+  // Stable foothold: plain stone under both feet and FOOT_MARGIN beyond them (never the very lip of
+  // a pit), no hazard around, no contact foe close.
+  if (p.grounded && level.firmUnder({ x: p.x - FOOT_MARGIN, y: p.y, w: p.w + 2 * FOOT_MARGIN, h: p.h }) && !level.hazardAt(p.x - 8, p.y - 4, p.w + 16, p.h + 10)) {
     const close = world.enemies.some(e => foeHurts(e) && Math.hypot(center(e).x - c.x, center(e).y - c.y) < SAFE_CLEAR);
     if (!close) run.safe = { x: c.x, bottom: p.y + p.h };
   }
@@ -780,6 +784,8 @@ function afterStep(world, dt) {
     B.impl.update(world, st, dt);
     if (st.active && !wasActive) { run.attempt++; track('boss_start', { boss: B.name, attempt: run.attempt }); }
     world.level.setGates(!(st.active && !B.impl.defeated(st)), [p]);
+    // Once the gates are shut for this attempt, the hazard foothold must be inside the arena.
+    if (st.active && !world.level.gatesOpen && run.arenaChecked !== run.attempt) { run.arenaChecked = run.attempt; arenaFoothold(world); }
     if (B.impl.defeated(st) && !run.flags.has(`boss:${B.name}`)) {
       run.flags.add(`boss:${B.name}`);
       track('boss_defeat', { boss: B.name, attempt: run.attempt, hp: run.hp });
@@ -793,6 +799,37 @@ function afterStep(world, dt) {
       }
     }
   }
+}
+
+// A boss attempt that began mid-air (no landing inside yet) would leave the last foothold outside
+// the closed gates: a hazard return there is a softlock (doors stay locked while the fight runs).
+// Keep the foothold if the player's open region (gates closed) still reaches it, else take the
+// nearest stone floor in that region that is clear of hazards.
+function arenaFoothold(world) {
+  const run = world.works, level = world.level, p = world.player, c = center(p);
+  const cols = level.cols, rows = level.rows, open = (cc, rr) => cc >= 0 && rr >= 0 && cc < cols && rr < rows && !level.solid[rr * cols + cc];
+  const c0 = Math.floor(c.x / TILE), r0 = Math.floor(c.y / TILE);
+  if (!open(c0, r0)) return;
+  const seen = new Uint8Array(cols * rows), stack = [r0 * cols + c0];
+  seen[stack[0]] = 1;
+  while (stack.length) {
+    const i = stack.pop(), cc = i % cols, rr = (i - cc) / cols;
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nc = cc + dc, nr = rr + dr, j = nr * cols + nc;
+      if (open(nc, nr) && !seen[j]) { seen[j] = 1; stack.push(j); }
+    }
+  }
+  const s = run.safe, sc = s && Math.floor(s.x / TILE), sr = s && Math.floor((s.bottom - 1) / TILE);
+  if (s && open(sc, sr) && seen[sr * cols + sc]) return;
+  let best = null, bestD = Infinity;
+  for (let r = 1; r < rows - 1; r++) for (let cc = 0; cc < cols; cc++) {
+    if (!seen[r * cols + cc] || !open(cc, r - 1) || level.kindAt(cc, r + 1) !== T.SOLID) continue;
+    const x = cc * TILE + TILE / 2, bottom = (r + 1) * TILE;
+    if (level.hazardAt(x - p.w / 2 - 8, bottom - p.h - 4, p.w + 16, p.h + 4)) continue;
+    const d = Math.hypot(x - c.x, bottom - (p.y + p.h));
+    if (d < bestD) { bestD = d; best = { x, bottom }; }
+  }
+  if (best) run.safe = best;
 }
 
 // Developer room select (debug overlay only; never saved). owned: { guns, hook, modules } grant.

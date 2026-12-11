@@ -40,7 +40,7 @@ globalThis.SPRITES_HERO_TITLE = sandbox.window.SPRITES_HERO_TITLE;
 export const SPRITES = sandbox.window.SPRITES;
 
 const { bakeArt } = await import('../js/core/art.js');
-bakeArt(SPRITES);
+bakeArt({ ...SPRITES, ...sandbox.window.SPRITES_ENV });
 
 export const game = await import('../js/game.js');
 export const config = await import('../js/config.js');

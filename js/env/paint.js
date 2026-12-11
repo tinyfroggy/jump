@@ -162,7 +162,9 @@ export class Pix {
   toCanvas(colors, makeCanvas) {
     const c = makeCanvas(this.w, this.h), g = c.getContext('2d');
     if (typeof g.createImageData !== 'function') return c; // Node stub: geometry only
-    const img = g.createImageData(this.w, this.h), out = img.data;
+    const img = g.createImageData(this.w, this.h);
+    if (!img?.data) return c; // The headless canvas proxy returns undefined for unimplemented methods.
+    const out = img.data;
     const rgb = colors.map(h => h ? [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)] : null);
     for (let i = 0; i < this.d.length; i++) {
       const v = this.d[i];

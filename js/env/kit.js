@@ -6,7 +6,11 @@
 // Fixed-palette UI sprites are baked once with their own colours.
 import { makeCanvas } from '../core/art.js';
 import { direction, zonePalette, hexToRgb, rgbToHex } from './direction.js';
+import { worksLayer, worksPlates } from './works.js';
 import { ZONES } from './zones.js';
+
+// Reuse indexed plate, masonry and carved tile silhouettes with each district's own ramp.
+const WORKS_TILES = { intake: 'bellows', vertebrae: 'gate', registry: 'spire' };
 
 const PLANE_MIX = { front: 0, mid: 0.22, back: 0.42, deep: 0.62 };
 const cache = new Map();
@@ -76,9 +80,14 @@ function bake(def, colors) {
 export function envArt(key, zone, plane = 'front', dir = direction()) {
   const id = `${dir.id}|${zone}|${plane}|${key}`;
   if (cache.has(id)) return cache.get(id);
-  const def = src()[key];
+  const tiles = WORKS_TILES[zone];
+  const def = src()[tiles ? key.replace(`t_${zone}_`, `t_${tiles}_`) : key];
   let frames = null;
-  if (def && !def.palette) frames = bake(def, colorsFor(zone, plane, dir));
+  if (tiles && (key === `p_${zone}_far` || key === `p_${zone}_mid`)) {
+    frames = [worksLayer(zone, key.endsWith('_far') ? 'far' : 'mid', zonePalette(zone, dir), makeCanvas)];
+  } else if ((zone === 'intake' || zone === 'registry') && key === `t_${zone}_wall`) {
+    frames = worksPlates(zone, zonePalette(zone, dir), makeCanvas);
+  } else if (def && !def.palette) frames = bake(def, colorsFor(zone, plane, dir));
   cache.set(id, frames);
   return frames;
 }

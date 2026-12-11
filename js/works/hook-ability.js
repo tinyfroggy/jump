@@ -28,10 +28,12 @@ export function createHookAbility() {
   return { owned: false, st: HOOK_WEAPON.createState(), spent: 0, cd: 0, landSeq: 0, spentSeq: -1, wasGrounded: false, wasLatched: false, stats: { fired: 0, latched: 0, missed: 0, cancelled: 0, refreshed: 0 } };
 }
 
-export function resetHook(world, H) {
+// Drops any flying / latched hook. The spent charge is kept unless `refund` (a rest, a respawn or
+// a hazard return): a hit or a door never refunds a latch already made.
+export function resetHook(world, H, { refund = false } = {}) {
   if (H.st.hook) HOOK_WEAPON.release(world, H.st);
   H.st = HOOK_WEAPON.createState();
-  H.spent = 0;
+  if (refund) H.spent = 0;
   H.cd = 0;
   H.wasLatched = false;
 }
@@ -70,7 +72,11 @@ export function updateHookInput(world, H, input, dt, track) {
   if (!hookReady(H)) { play('dry'); if (track) track('hook_spent', {}); return; }
   H.cd = WORKS_HOOK.cooldown;
   H.stats.fired++;
+  if (track) track('hook_fire', {});
   HOOK_WEAPON.fire(world, H.st, shot(world));
+  // A point-blank latch happens inside fire(); count it now, before the pull can arrive and drop
+  // the hook within this same step (it would otherwise be a free, repeatable latch).
+  if (H.st.hook && H.st.hook.state === 'latched') noteLatchNow(world, H, track);
 }
 
 // After weapons update: flight, latch detection, pull bookkeeping.

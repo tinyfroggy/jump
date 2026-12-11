@@ -18,6 +18,9 @@ export const GAMEPLAY = new Set(['%', 'X', 'Y', '=', '^', 'v', '>', '<', '~', 'A
 
 // Per-zone kit: what grows where, and how much.
 const KITS = {
+  intake: { struct: 'pipe_v', wall: ['pr_vent', 'pr_tally'], hang: ['pr_chain', 'pr_crucible', 'pr_lamp'], light: 'pr_lamp', floor: ['pr_ingots', 'pr_rubble_a'], machine: null, pipes: true, gears: false, truss: true, openHall: true },
+  vertebrae: { struct: 'pipe_v', wall: ['pr_gauge'], hang: ['pr_chain', 'pr_cage', 'pr_lamp'], light: 'pr_lamp', floor: ['pr_rubble_b', 'pr_helm'], machine: null, pipes: false, gears: true, truss: true, openHall: true },
+  registry: { struct: 'pillar', wall: ['pr_tally', 'pr_vent'], hang: ['pr_cables', 'pr_lamp'], light: 'pr_lamp', floor: ['pr_notes', 'pr_rubble_a'], machine: null, pipes: false, gears: false, truss: false, openHall: true },
   gate: { struct: 'pillar', wall: ['pr_window', 'pr_tally'], hang: ['pr_banner', 'pr_chain'], light: 'pr_torch', floor: ['pr_rubble_a', 'pr_rubble_b', 'pr_helm'], machine: null, pipes: false, gears: false, truss: false },
   bellows: { struct: 'pipe_v', wall: ['pr_vent', 'pr_pipe_valve'], hang: ['pr_chain', 'pr_cage', 'pr_lamp'], light: 'pr_lamp', floor: ['pr_ingots', 'pr_rubble_a', 'pr_rubble_b'], machine: 'pr_bellows', pipes: true, gears: true, truss: true },
   forge: { struct: 'pillar', wall: ['pr_rack', 'pr_vent'], hang: ['pr_chain', 'pr_crucible', 'pr_lamp'], light: 'pr_lamp', floor: ['pr_ingots', 'pr_rubble_a'], machine: 'pr_furnace', pipes: true, gears: false, truss: false },
@@ -50,14 +53,16 @@ export const ANIMATED = ANIM;
 const FLOOR_PLANE = { pr_anvil: 'back' };
 
 // --- analysis ---------------------------------------------------------------------------------
-function analyse(grid) {
+const WORKS_GAMEPLAY = new Set([...GAMEPLAY, ...'eaptqrngmkljui']);
+
+function analyse(grid, gameplay) {
   const { cols, rows } = grid, n = cols * rows;
   const solid = new Uint8Array(n), busy = new Uint8Array(n), dist = new Uint8Array(n).fill(255);
   const queue = [];
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     const i = r * cols + c;
     if (grid.solid(c, r)) { solid[i] = 1; dist[i] = 0; queue.push(i); }
-    if (GAMEPLAY.has(grid.glyph(c, r))) {
+    if (gameplay.has(grid.glyph(c, r))) {
       for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
         const cc = c + dc, rr = r + dr;
         if (cc >= 0 && rr >= 0 && cc < cols && rr < rows) busy[rr * cols + cc] = 1;
@@ -95,10 +100,11 @@ function clear(A, c0, r0, w, h, allowBusy = true) {
 
 // --- composition --------------------------------------------------------------------------------
 export function composeRoom(grid, zone, dir = { id: 'A', density: 1 }) {
-  const A = analyse(grid), { cols, rows } = A;
   const rng = makeRng(strSeed(`${grid.id}|${zone}|${dir.id}`));
   const kit = KITS[zone] || KITS.gate, dens = dir.density;
+  const A = analyse(grid, kit.openHall ? WORKS_GAMEPLAY : GAMEPLAY), { cols, rows } = A;
   const out = { zone, cols, rows, backReach: new Uint8Array(cols * rows), items: [], anim: [], lights: [], emitters: [], counts: {} };
+  if (kit.openHall) out.hallOffset = strSeed(grid.id.replace(/^works:/, ''));
   const taken = new Uint8Array(cols * rows); // cells already decorated (back plane)
   const take = (c0, r0, w, h) => { for (let r = r0; r < r0 + h; r++) for (let c = c0; c < c0 + w; c++) if (c >= 0 && r >= 0 && c < cols && r < rows) taken[r * cols + c] = 1; };
   const free = (c0, r0, w, h) => { for (let r = r0; r < r0 + h; r++) for (let c = c0; c < c0 + w; c++) if (c < 0 || r < 0 || c >= cols || r >= rows || taken[r * cols + c]) return false; return true; };
@@ -123,7 +129,7 @@ export function composeRoom(grid, zone, dir = { id: 'A', density: 1 }) {
     const i = r * cols + c;
     // Behind terrain the wall always stands (it shows where a cracked wall is broken open).
     if (A.solid[i]) { out.backReach[i] = 1; continue; }
-    const reach = 2 + Math.floor(hash01(c >> 1, r >> 1, 7) * 2.4) + (r > rows * 0.55 ? 1 : 0);
+    const reach = kit.openHall ? Math.floor(hash01(c, r, 7) * 1.5) : 2 + Math.floor(hash01(c >> 1, r >> 1, 7) * 2.4) + (r > rows * 0.55 ? 1 : 0);
     out.backReach[i] = A.dist[i] <= reach ? 1 : 0;
   }
 
@@ -233,7 +239,7 @@ export function composeRoom(grid, zone, dir = { id: 'A', density: 1 }) {
   for (let r = 2; r < rows - 3; r++) for (let c = 1; c < cols - 2; c++) {
     if (clear(A, c, r, 2, 3) && free(c, r, 2, 3) && A.S(c, r + 3) === false && hash01(c, r, 3) < 0.5) wallSpots.push([c, r]);
   }
-  const wallBudget = scene ? 0 : Math.round(Math.min(14, 2 + cols * rows / 140) * dens);
+  const wallBudget = scene ? 0 : kit.openHall ? Math.round(2 * dens) : Math.round(Math.min(14, 2 + cols * rows / 140) * dens);
   for (let i = 0; i < wallBudget && wallSpots.length; i++) {
     const [c, r] = wallSpots.splice(rng.int(0, wallSpots.length - 1), 1)[0];
     if (!free(c, r, 2, 3)) { i--; continue; }

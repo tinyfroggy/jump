@@ -36,3 +36,10 @@ export function canEquip(equipped, id, owned) {
   if (need > CAPACITY) return { ok: false, reason: `Needs ${MODULES[id].cost} capacity, ${CAPACITY - loadoutCost(equipped)} free` };
   return { ok: true, reason: '' };
 }
+
+// Survey Lens ('sense'): the exits the player has seen ('ROOM>TO', run.seenExits) that lead to a
+// room never entered. Empty unless the module is fitted. The map screen draws these marks.
+export function unexploredExits(run) {
+  if (!run || !run.equipped.includes('sense')) return [];
+  return [...run.seenExits].filter(k => !run.visited.has(k.slice(k.indexOf('>') + 1)));
+}

@@ -36,6 +36,13 @@ export const ZONE_PALETTES = {
   // Core: carved violet stone, gilded inlay, stained glass, arcane light.
   spire: P(['#0c0814', '#150f22', '#201833', '#2c2246', '#3c305c', '#504276', '#6a5a92', '#9688b8'],
     '#6a5424', '#b09048', '#3a1838', '#6a2a5a', '#4a2a6a', '#9a70c8', '#060410'),
+  // The Works: oxidised plate, cold bone, and patinated archive brass.
+  intake: P(['#100d0d', '#1d1615', '#2e211d', '#463029', '#624134', '#855a40', '#ad8058', '#cdab80'],
+    '#572b1d', '#a24e28', '#3c3833', '#756955', '#99491f', '#df9953', '#090606'),
+  vertebrae: P(['#080e13', '#101920', '#19262e', '#283942', '#405259', '#617375', '#8c9992', '#c6c5aa'],
+    '#534337', '#917052', '#505455', '#a3987a', '#88562d', '#d9ad71', '#05090c'),
+  registry: P(['#090f0e', '#121b18', '#1d2923', '#2d3b30', '#445441', '#617356', '#909875', '#c4bd8e'],
+    '#604127', '#a37c45', '#452b24', '#7d4731', '#91622e', '#d7b15d', '#050807'),
   // The Crucible Heart (boss arena): crimson stone, gold, molten light.
   heart: P(['#100608', '#1c0a0e', '#2a0f14', '#3a161a', '#4e1e20', '#682a26', '#8a3c30', '#b45a40'],
     '#6a5424', '#b09048', '#2a1838', '#4a2a5a', '#a03010', '#f07a28', '#080304'),

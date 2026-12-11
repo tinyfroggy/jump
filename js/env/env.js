@@ -348,9 +348,9 @@ function layer(zone, which, dir) {
 
 const PARALLAX = { full: [0.18, 0.42], reduced: [0.08, 0.2], off: [0, 0] };
 
-function tileLayer(g, img, cam, k, yBias) {
+function tileLayer(g, img, cam, k, yBias, xBias = 0) {
   const w = img.width, h = img.height;
-  const ox = ((-Math.floor(cam.x * k)) % w + w) % w, oy = ((-Math.floor(cam.y * k) + yBias) % h + h) % h;
+  const ox = ((xBias - Math.floor(cam.x * k)) % w + w) % w, oy = ((-Math.floor(cam.y * k) + yBias) % h + h) % h;
   for (let y = oy - h; y < VIEW_H; y += h) for (let x = ox - w; x < VIEW_W; x += w) g.drawImage(img, x, y);
 }
 
@@ -365,7 +365,7 @@ export function drawEnvBack(g, world, cam) {
   const far = layer(zone, 'far', dir), mid = layer(zone, 'mid', dir);
   // Parallax off: the layers hold still on screen (no motion against the play space).
   if (far) tileLayer(g, far, cam, kf, 0);
-  if (mid) tileLayer(g, mid, cam, km, 40);
+  if (mid) tileLayer(g, mid, cam, km, 40, st.comp.hallOffset);
 }
 
 // --- lights -------------------------------------------------------------------------------------

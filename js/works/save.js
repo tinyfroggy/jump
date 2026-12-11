@@ -2,6 +2,7 @@
 // written atomically (ssetJson: staged copy first). Anything malformed is dropped field by field,
 // so a corrupt or edited save can never break startup or grant duplicate rewards.
 import { sgetJson, ssetJson, sremove } from '../core/storage.js';
+import { MODULES, CAPACITY } from './modules.js';
 export const SAVE_KEY = 'jump.works.v1';
 const VERSION = 1;
 
@@ -14,7 +15,13 @@ export function validateSave(d, { rooms, weapons, modules }) {
   const rest = d.rest && typeof d.rest === 'object' && rooms.has(d.rest.room) && num(d.rest.x) && num(d.rest.bottom)
     ? { room: d.rest.room, x: d.rest.x, bottom: d.rest.bottom, id: typeof d.rest.id === 'string' ? d.rest.id : null } : null;
   const modulesOwned = strList(d.modules).filter(m => modules.has(m));
-  const equipped = strList(d.equipped).filter(m => modulesOwned.includes(m));
+  // Owned, unique and within capacity (a hand-edited save never fits more than the capacity).
+  let used = 0;
+  const equipped = strList(d.equipped).filter(m => {
+    if (!modulesOwned.includes(m) || !MODULES[m] || used + MODULES[m].cost > CAPACITY) return false;
+    used += MODULES[m].cost;
+    return true;
+  });
   return {
     v: VERSION,
     rest,
