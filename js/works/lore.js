@@ -58,6 +58,7 @@ export const NPCS = {
 
 // Lore plates ('i' in a map).
 export const LORE = {
+  gate: 'GATE 3 READS YOU.  UNIT 0417 — CLASS: EQUIPMENT (CUTTING).  CONDITION: SERVICEABLE.  ROUTE TO: SORTING.',
   intake: 'INTAKE NOTICE. All arrivals are material until assessed. Material does not require names.',
   sorting: 'SORTING. Bodies with voices to Line Two. Bodies without, to Line One. Voices are removable.',
   spine: 'The Vertebral Lift carries ore, tools and workers. These categories are interchangeable.',

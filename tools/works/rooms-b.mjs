@@ -1,5 +1,5 @@
 // The Vertebrae. Coordinates are local tiles, including the perimeter.
-import { room } from './world.mjs';
+import { room, R } from './world.mjs';
 
 const doors = globalThis.__WORKS_DOOR_OPTS ??= {};
 doors['B7-B8'] = { off: 23 };
@@ -183,3 +183,6 @@ function weight(g, x, top, bottom, radius = 2) {
   g.rock(104, 14, 116, 15).set(110, 13, 'p')
     .rock(123, 13, 137, 15).rock(127, 11, 133, 12).set(130, 10, 'l');
 }
+
+// Lore plates (lead, after authoring).
+R.B4.set(23, 30, 'i');

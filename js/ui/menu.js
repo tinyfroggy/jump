@@ -534,6 +534,7 @@ function drawTraining(ctx, screen, menu, world, size, actions) {
 }
 
 // The Works save card (js/works/run.js saveSummary): room and district, time, rooms, deaths, tools.
+const worksTime = s => { s = Math.floor(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`; };
 function drawWorksPreview(ctx, screen, info, size) {
   const S = screen.scale, lh = Math.round(size * 1.6), width = 164 * S, height = 44 * S + lh * 5;
   const x = Math.round(screen.offX + VIEW_W * S - width - 22 * S), y = Math.round(screen.offY + 66 * S);
@@ -546,7 +547,7 @@ function drawWorksPreview(ctx, screen, info, size) {
   ctx.fillText(info.complete ? `${info.zone} · complete` : info.zone || '', x + 32 * S, y + 9 * S + Math.round(size * 1.2));
   let ly = y + 30 * S;
   const row = (k, v) => { ctx.fillStyle = UI.dim; ctx.fillText(k, x + 10 * S, ly); ctx.fillStyle = UI.ink; ctx.fillText(v, x + 70 * S, ly); ly += lh; };
-  row('Time', fmtTime(info.time || 0));
+  row('Time', worksTime(info.time));
   row('Rooms', String(info.visited || 0));
   row('Deaths', String(info.deaths || 0));
   row('Modules', String(info.modules || 0));

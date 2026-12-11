@@ -1,4 +1,4 @@
-import { room } from './world.mjs';
+import { room, R } from './world.mjs';
 
 globalThis.__WORKS_DOOR_OPTS ||= {};
 globalThis.__WORKS_DOOR_OPTS['C1-C4'] = { off: 1 };
@@ -168,3 +168,6 @@ function shelf(g, c, r, width) {
   for (const c of [5, 18, 34, 49]) shelf(g, c, 25, 7);
   for (const c of [10, 25, 42]) shelf(g, c, 29, 9);
 }
+
+// Lore plates (lead, after authoring).
+R.C5.set(20, 15, 'i');

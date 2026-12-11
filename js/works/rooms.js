@@ -12,11 +12,11 @@ import { DISTRICTS } from './layout.js';
 const k = (keys, pad) => ({ keys, pad });
 
 const META = {
-  A1: { name: 'Wake Cradle', params: { S: [
+  A1: { name: 'Wake Cradle', params: { i: ['gate'], S: [
     k('A / D to move, SPACE to jump, SPACE again in the air to jump twice', 'Left stick to move, A to jump, A again in the air to jump twice'),
     k('SHIFT: sword dash toward the mouse. Strike down onto a foe or spikes to bounce', 'LT: sword dash toward the right stick. Strike down onto a foe or spikes to bounce'),
   ] } },
-  A2: { name: 'Sorting Floor', cond: { ':': 'ladder:A2' } },
+  A2: { name: 'Sorting Floor', cond: { ':': 'ladder:A2' }, params: { i: ['sorting'] } },
   A3: { name: 'Split Shaft' },
   A4: { name: "Keeper's Alcove", params: { n: ['keeper'] } },
   A5: { name: 'Proving Lane', params: { g: ['pistol'], S: [
@@ -28,7 +28,7 @@ const META = {
   B1: { name: 'Overlook Spine', cond: { H: 'shutter:B1' } },
   B2: { name: 'Long Gallery' },
   B3: { name: 'Repair Bay', params: { g: ['machinegun'], m: ['gunjam'], u: [{ to: 'C3' }] } },
-  B4: { name: 'Vertebral Lift', params: { n: ['attendant'] } },
+  B4: { name: 'Vertebral Lift', params: { n: ['attendant'], i: ['spine'] } },
   B5: { name: 'Chute Sluice', params: { l: ['ladder:A2'] } },
   B6: { name: 'Counterweight Pit', boss: 'counterweight', params: { g: ['rpg'] } },
   B7: { name: 'Gear Teeth', params: { m: ['edge'] } },
@@ -37,7 +37,7 @@ const META = {
   C2: { name: "Technician's Post", cond: { H: 'shutter:C2' }, params: { n: ['technician'] } },
   C3: { name: 'Hook Cradle', params: { u: [{ to: 'B3' }] } },
   C4: { name: 'Hanging Rail', params: { m: ['plate'], l: ['ladder:C1'] } },
-  C5: { name: 'Ledger Stacks', entries: { C4: [13, 14] } },
+  C5: { name: 'Ledger Stacks', entries: { C4: [13, 14] }, params: { i: ['registry'] } },
   C6: { name: 'Conduit Throat', params: { n: ['conduit'], m: ['haste'] } },
   C7: { name: 'Archive Gate', cond: { H: 'shutter:C2' }, params: { l: ['lift:C7', 'shutter:C2'], j: [{ to: 'A7' }] } },
   C8: { name: 'Registrar Hall', boss: 'registrar', entries: { C7: [4, 15] } },

@@ -1,5 +1,5 @@
 // The Intake
-import { room } from './world.mjs';
+import { room, R } from './world.mjs';
 
 const doors = globalThis.__WORKS_DOOR_OPTS ??= {};
 doors['A2-A6'] = { off: 24 };
@@ -117,3 +117,7 @@ doors['A6-A8'] = { cell: 1, off: 17 };
   g.text(46, 8, '=====').text(47, 4, '====');
   g.rock(43, 1, 44, 8).fill(44, 9, 44, 11, 'X');
 }
+
+// Lore plates (lead, after authoring).
+R.A1.set(21, 15, 'i');
+R.A2.set(5, 15, 'i');
