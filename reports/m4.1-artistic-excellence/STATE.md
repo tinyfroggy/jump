@@ -36,8 +36,11 @@ Generated media lives in `dist/m41/` (gitignored).
   stills dist/m41/gal-src (pairs with HUD on both builds); gallery dist/m41/gallery.
 - Docs complete: START-HERE, EXECUTIVE-SUMMARY, REGRESSIONS, PERFORMANCE, LIMITATIONS (+ earlier docs).
 
-## Next (in order)
-1. `python3 tools/m41/package.py` -> dist/JUMP-M4.1-ARTISTIC-EXCELLENCE-FINAL.zip.
-2. `PLAYWRIGHT_CORE=... python3 tools/m41/verify-package.py` (clean extract, launch, gallery, video).
-3. Record size + SHA-256; stop servers (`pkill -f "[n]ode tools/serve"`).
+## Status: delivered (not merged, not pushed)
+Packaged with `python3 tools/m41/package.py` and verified with `verify-package.py` (clean extract, launch,
+smoke 19/19, M4 checks 10/10, offline gallery with spoiler-free entry, video playback, npm test 255/255,
+privacy). Size and SHA-256 are in `dist/JUMP-M4.1-ARTISTIC-EXCELLENCE-FINAL.zip.verify.txt`, written outside the
+archive because the archive cannot contain its own hash.
+To rebuild: rerun those two commands. Pending items are listed in LIMITATIONS.md: human validation, physical
+hardware, physical controller. Next is the user's merge decision; M5 is not started.
 Never commit M4.md / MASTER-PLAN.md / BIT-TASKS.md / JUMP-CURRENT-STATE.md / the brief / media / ZIP.

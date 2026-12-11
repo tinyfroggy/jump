@@ -36,7 +36,10 @@ const { chromium } = require(process.env.PLAYWRIGHT_CORE);
   const p = await b.newPage({ viewport: { width: 1600, height: 1000 } });
   const errors = [];
   p.on('pageerror', e => errors.push(String(e)));
-  p.on('requestfailed', r => errors.push('failed ' + r.url()));
+  // preload="metadata" videos: Chromium reads the header, then cancels the rest of the request
+  // (net::ERR_ABORTED). That is not a failure; a broken video shows up as video.error below.
+  p.on('requestfailed', r => { const t = (r.failure() || {}).errorText || '';
+    if (!(r.resourceType() === 'media' && t === 'net::ERR_ABORTED')) errors.push('failed ' + r.url() + ' ' + t); });
   await p.goto('file://' + process.argv[1], { waitUntil: 'load' });
   // Spoiler-free entry: the secret and boss sections are closed and none of their images has a source.
   const r = await p.evaluate(() => ({
@@ -75,6 +78,8 @@ const { chromium } = require(process.env.PLAYWRIGHT_CORE);
   const z1 = await p.textContent('#zt');
   r.zoom = (await p.getAttribute('#zoom', 'class') || '').includes('on') && z0 !== z1;
   await p.keyboard.press('Escape');
+  const vErr = await p.evaluate(() => [...document.querySelectorAll('video')].filter(v => v.error).map(v => v.getAttribute('src') + ' code ' + v.error.code));
+  errors.push(...vErr.map(e => 'video error ' + e));
   r.errors = errors.slice(0, 5);
   console.log(JSON.stringify(r));
   await b.close();
