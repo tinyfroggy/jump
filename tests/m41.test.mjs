@@ -152,3 +152,37 @@ test('M4.1 hero: sprite sets keep their frame sizes (render-only: hitbox and anc
   assert.equal(T.hero_title.frames.length, 4);
   for (const f of T.hero_title.frames) { assert.equal(f.length, 56); for (const row of f) assert.equal(row.length, 40); }
 });
+
+// Scene prefetch worker (js/env/scene-worker.js): what it posts back must be plain cloneable data,
+// and its pixels must equal the main thread's own build of the same room (same grid, same bytes).
+test('M4.1 scene worker: cloneable output, same pixels as a main-thread build', async () => {
+  const { buildSceneData } = await import('../js/env/scene.js');
+  const { isSolidChar } = await import('../js/chapter/room-level.js');
+  const posted = [];
+  const prevSelf = globalThis.self;
+  globalThis.self = { postMessage: (m) => posted.push(m) };
+  try {
+    await import('../js/env/scene-worker.js');
+    const onmessage = globalThis.self.onmessage;
+    for (const id of Object.keys(ROOMS)) {
+      if (!sceneFor(id)) continue;
+      const map = ROOMS[id].map, rows = map.length, cols = map[0].length, solid = new Uint8Array(cols * rows);
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) solid[r * cols + c] = isSolidChar(map[r][c]) ? 1 : 0;
+      for (const opts of [{ parallax: 'full', highContrast: false }, { parallax: 'off', highContrast: true }]) {
+        posted.length = 0;
+        onmessage({ data: { key: id, gen: 0, id, variant: null, map, cols, rows, solid, dirId: 'A', opts } });
+        const m = posted[0];
+        assert.ok(m && m.data, `${id}: worker answered (${m && m.error})`);
+        assert.doesNotThrow(() => structuredClone(m.data), `${id}: cloneable`);
+        const main = buildSceneData(sceneFor(id), gridOf(levelOf(id)), zone(id), DIRECTIONS.A, { ...opts, rgba: true });
+        for (const k of ['far', 'mid', 'wall', 'fg']) {
+          if (!main[k]) { assert.equal(m.data[k], null, `${id} ${k}`); continue; }
+          assert.ok(Buffer.from(main[k].rgba.buffer).equals(Buffer.from(m.data[k].rgba.buffer)), `${id} ${k} ${opts.parallax}: same bytes`);
+        }
+        assert.deepEqual(Object.keys(m.data.overlays), Object.keys(main.overlays), `${id} overlays`);
+        for (const k of Object.keys(main.overlays)) assert.ok(Buffer.from(main.overlays[k].rgba.buffer).equals(Buffer.from(m.data.overlays[k].rgba.buffer)), `${id} overlay ${k}`);
+        assert.deepEqual(m.data.lights, main.lights, `${id} lights`);
+      }
+    }
+  } finally { globalThis.self = prevSelf; }
+});

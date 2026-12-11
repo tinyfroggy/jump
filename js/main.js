@@ -14,7 +14,7 @@ import { startChapter, chapterRetry, hasSave, saveSummary, devEnterRoom, chapter
 import { exportJson, events } from './chapter/analytics.js';
 import { fmtTime } from './chapter/render.js';
 import { setDirection, DIRECTIONS } from './env/direction.js';
-import { ENV_OPTS, clearEnvCache } from './env/env.js';
+import { ENV_OPTS, clearEnvCache, sceneStats } from './env/env.js';
 import { clearKitCache } from './env/kit.js';
 import { SCENE_OPTS } from './env/scene.js';
 import { HOME_OPTS } from './ui/home-scene.js';
@@ -292,6 +292,7 @@ window.JUMP = {
   // M4 presentation tooling: art direction and environment options (presentation only).
   env: {
     opts: ENV_OPTS,
+    sceneStats, // M4.1 scene prefetch counters (worker hits vs synchronous bakes)
     setDirection(id) {
       setDirection(id);
       clearKitCache();

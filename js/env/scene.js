@@ -84,55 +84,82 @@ function tableFor(zone, dir, depth, hc) {
 //   pool   radial falloff (flat < 1 squashes it vertically, e.g. a floor spill)
 //   shaft  a band from the segment (x, y)-(x + w, y) along dir for len px; occluders (rects) in
 //          its way cut shadows into it (supports interrupt window light)
+// One light's contribution at (x, y) in the buffer's own coordinates (0 when out of reach).
+function lightOne(L, occ, x, y) {
+  let v = 0;
+  if (L.shape === 'shaft') {
+    const [dx, dy] = L.dir, t = (y - L.y) / dy;
+    if (t < 0 || t > L.len) return 0;
+    const sx = x - dx * t;
+    if (sx < L.x || sx > L.x + L.w) return 0;
+    const edge = Math.min(sx - L.x, L.x + L.w - sx) / Math.max(1, L.w * 0.25);
+    v = L.k * (1 - t / L.len) * Math.min(1, edge);
+    // Occluders between the window and the point.
+    for (const o of occ) {
+      for (let s = 0.15; s < 1; s += 0.17) {
+        const px = sx + dx * t * s, py = L.y + dy * t * s;
+        if (px >= o.x && px < o.x + o.w && py >= o.y && py < o.y + o.h) { v = 0; break; }
+      }
+      if (!v) break;
+    }
+  } else if (L.shape === 'grad') {
+    // Directional light (sun, sky through a roof): strata perpendicular to dir, optional box.
+    if (L.box && (x < L.box[0] || y < L.box[1] || x >= L.box[2] || y >= L.box[3])) return 0;
+    const t = (x - L.x) * L.dir[0] + (y - L.y) * L.dir[1];
+    if (t < 0 || t > L.len) return 0;
+    const f = 1 - t / L.len;
+    v = L.k * f * f;
+  } else if (L.shape === 'cone') {
+    // A lamp: light falls in a cone below the source (no circular halo above it).
+    // Falls to zero both with distance and toward the cone's sides (a hard-sided cone read as a
+    // lit pyramid / tent), so after banding it is a soft teardrop spill of clusters.
+    const dy = y - L.y, half = 8 + Math.max(0, dy) * (L.spread ?? 0.7), ax = Math.abs(x - L.x);
+    if (dy < -4 || dy > L.r || ax > half) return 0;
+    const f = 1 - Math.max(0, dy) / L.r, e = 1 - ax / half;
+    v = L.k * f * f * e * (2 - e);
+  } else if (L.shape === 'rise') {
+    // Light rising off a glowing floor (a slag lake): horizontal strata, soft at the ends.
+    const up = L.y - y;
+    if (up < -8 || up > L.len || x < L.x || x > L.x + L.w) return 0; // hard ends: walls stop it
+    const f = 1 - Math.max(0, up) / L.len;
+    v = L.k * f * f;
+  } else {
+    const ddx = x - L.x, ddy = (y - L.y) / (L.flat || 1), d = Math.sqrt(ddx * ddx + ddy * ddy);
+    if (d >= L.r) return 0;
+    const f = 1 - d / L.r;
+    v = L.k * f * f * (L.hard ? 1.6 : 1);
+  }
+  return v;
+}
+
+// Warm and cool light at (x, y): every light, summed in list order (rim light uses it per pixel).
 function lightAt(Ls, occ, x, y) {
   let warm = 0, cool = 0;
-  for (const L of Ls) {
-    let v = 0;
-    if (L.shape === 'shaft') {
-      const [dx, dy] = L.dir, t = (y - L.y) / dy;
-      if (t < 0 || t > L.len) continue;
-      const sx = x - dx * t;
-      if (sx < L.x || sx > L.x + L.w) continue;
-      const edge = Math.min(sx - L.x, L.x + L.w - sx) / Math.max(1, L.w * 0.25);
-      v = L.k * (1 - t / L.len) * Math.min(1, edge);
-      // Occluders between the window and the point.
-      for (const o of occ) {
-        for (let s = 0.15; s < 1; s += 0.17) {
-          const px = sx + dx * t * s, py = L.y + dy * t * s;
-          if (px >= o.x && px < o.x + o.w && py >= o.y && py < o.y + o.h) { v = 0; break; }
-        }
-        if (!v) break;
-      }
-    } else if (L.shape === 'grad') {
-      // Directional light (sun, sky through a roof): strata perpendicular to dir, optional box.
-      if (L.box && (x < L.box[0] || y < L.box[1] || x >= L.box[2] || y >= L.box[3])) continue;
-      const t = (x - L.x) * L.dir[0] + (y - L.y) * L.dir[1];
-      if (t < 0 || t > L.len) continue;
-      const f = 1 - t / L.len;
-      v = L.k * f * f;
-    } else if (L.shape === 'cone') {
-      // A lamp: light falls in a cone below the source (no circular halo above it).
-      // Falls to zero both with distance and toward the cone's sides (a hard-sided cone read as a
-      // lit pyramid / tent), so after banding it is a soft teardrop spill of clusters.
-      const dy = y - L.y, half = 8 + Math.max(0, dy) * (L.spread ?? 0.7), ax = Math.abs(x - L.x);
-      if (dy < -4 || dy > L.r || ax > half) continue;
-      const f = 1 - Math.max(0, dy) / L.r, e = 1 - ax / half;
-      v = L.k * f * f * e * (2 - e);
-    } else if (L.shape === 'rise') {
-      // Light rising off a glowing floor (a slag lake): horizontal strata, soft at the ends.
-      const up = L.y - y;
-      if (up < -8 || up > L.len || x < L.x || x > L.x + L.w) continue; // hard ends: walls stop it
-      const f = 1 - Math.max(0, up) / L.len;
-      v = L.k * f * f;
-    } else {
-      const ddx = x - L.x, ddy = (y - L.y) / (L.flat || 1), d = Math.sqrt(ddx * ddx + ddy * ddy);
-      if (d >= L.r) continue;
-      const f = 1 - d / L.r;
-      v = L.k * f * f * (L.hard ? 1.6 : 1);
-    }
-    if (L.kind === 'cool') cool += v; else warm += v;
-  }
+  for (const L of Ls) { const v = lightOne(L, occ, x, y); if (L.kind === 'cool') cool += v; else warm += v; }
   return [warm, cool];
+}
+
+// Where a light can reach, [x0, y0, x1, y1] in light coordinates, or null (no bound: whole buffer).
+// Generous: lightOne still decides every pixel, the box only skips pixels it would return 0 for.
+function lightBox(L) {
+  let b = null;
+  if (L.shape === 'shaft') {
+    const [dx, dy] = L.dir;
+    if (!dy) return null;
+    const ya = L.y, yb = L.y + dy * L.len;
+    b = [L.x + Math.min(0, dx * L.len), Math.min(ya, yb), L.x + L.w + Math.max(0, dx * L.len), Math.max(ya, yb)];
+  } else if (L.shape === 'grad') {
+    b = L.box ? [L.box[0], L.box[1], L.box[2], L.box[3]] : null;
+  } else if (L.shape === 'cone') {
+    const half = Math.max(8, 8 + L.r * (L.spread ?? 0.7));
+    b = [L.x - half, L.y - 4, L.x + half, L.y + L.r];
+  } else if (L.shape === 'rise') {
+    b = [L.x, L.y - L.len, L.x + L.w, L.y + 8];
+  } else {
+    const ry = L.r * Math.abs(L.flat || 1);
+    b = [L.x - L.r, L.y - ry, L.x + L.r, L.y + ry];
+  }
+  return b && b.every(Number.isFinite) ? b : null;
 }
 
 // Quantise light to bands: solid clusters with a narrow ordered-dither seam between steps (a
@@ -146,37 +173,74 @@ const band = (v, x, y, max) => {
 };
 
 // Light pass over a painted buffer: returns per-pixel warm and cool bands.
+// Light-major: each light visits only its bounding box (lightBox). Each pixel still sums its lights
+// in list order, so the result is bit-identical to a per-pixel loop over every light.
 function lightPass(pix, Ls, occ) {
   const n = pix.w * pix.h, wb = new Uint8Array(n), cb = new Uint8Array(n);
   if (!Ls.length) return { wb, cb };
-  for (let y = 0; y < pix.h; y++) for (let x = 0; x < pix.w; x++) {
-    const i = y * pix.w + x, c = pix.d[i];
-    if (!c || (c >= 14 && c <= 23)) continue;
-    const [w, k] = lightAt(Ls, occ, x - pix.ox, y - pix.oy);
-    if (w > 0.02) wb[i] = band(w, x, y, 3);
-    if (k > 0.02) cb[i] = band(k, x, y, 2);
+  const takes = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { const c = pix.d[i]; takes[i] = c && !(c >= 14 && c <= 23) ? 1 : 0; }
+  const W = new Float64Array(n), C = new Float64Array(n);
+  for (const L of Ls) {
+    const acc = L.kind === 'cool' ? C : W, bb = lightBox(L);
+    let x0 = 0, y0 = 0, x1 = pix.w - 1, y1 = pix.h - 1;
+    if (bb) {
+      x0 = Math.max(x0, Math.floor(bb[0]) + pix.ox - 2); y0 = Math.max(y0, Math.floor(bb[1]) + pix.oy - 2);
+      x1 = Math.min(x1, Math.ceil(bb[2]) + pix.ox + 2); y1 = Math.min(y1, Math.ceil(bb[3]) + pix.oy + 2);
+    }
+    for (let y = y0; y <= y1; y++) for (let x = x0, i = y * pix.w + x0; x <= x1; x++, i++) {
+      if (takes[i]) acc[i] += lightOne(L, occ, x - pix.ox, y - pix.oy);
+    }
+  }
+  for (let y = 0, i = 0; y < pix.h; y++) for (let x = 0; x < pix.w; x++, i++) {
+    if (!takes[i]) continue;
+    if (W[i] > 0.02) wb[i] = band(W[i], x, y, 3);
+    if (C[i] > 0.02) cb[i] = band(C[i], x, y, 2);
   }
   return { wb, cb };
 }
 
-function toCanvas(pix, table, lit) {
-  const c = makeCanvas(pix.w, pix.h), g = c.getContext('2d');
-  if (typeof g.createImageData !== 'function') return c;
-  const img = g.createImageData(pix.w, pix.h);
-  if (!img || !img.data) return c; // headless stubs
-  const out = img.data;
-  const rgb = new Map();
-  const get = h => { let v = rgb.get(h); if (!v) { v = hexToRgb(h); rgb.set(h, v); } return v; };
-  for (let i = 0; i < pix.d.length; i++) {
-    const idx = pix.d[i];
-    if (!idx) continue;
-    const h = table[idx][lit ? lit.wb[i] : 0][lit ? lit.cb[i] : 0];
+// Colour lookup: table[idx][warm band][cool band] (hex) packed once into bytes; -1 = not drawn.
+function packTable(table) {
+  const lut = new Int16Array(32 * 12 * 3).fill(-1);
+  for (let idx = 0; idx < 32; idx++) for (let w = 0; w < 4; w++) for (let k = 0; k < 3; k++) {
+    const h = table[idx] && table[idx][w] && table[idx][w][k];
     if (!h) continue;
-    const [r, gg, b] = get(h), o = i * 4;
-    out[o] = r; out[o + 1] = gg; out[o + 2] = b; out[o + 3] = 255;
+    const [r, g, b] = hexToRgb(h), o = (idx * 12 + w * 3 + k) * 3;
+    lut[o] = r; lut[o + 1] = g; lut[o + 2] = b;
   }
+  return lut;
+}
+
+// Plane pixels as RGBA bytes: { w, h, rgba } (plain data, so a worker can build it).
+function toRGBA(pix, table, lit) {
+  const out = new Uint8ClampedArray(pix.w * pix.h * 4), lut = packTable(table), d = pix.d;
+  for (let i = 0; i < d.length; i++) {
+    const idx = d[i];
+    if (!idx) continue;
+    const o = (idx * 12 + (lit ? lit.wb[i] * 3 + lit.cb[i] : 0)) * 3;
+    if (lut[o] < 0) continue;
+    const q = i * 4;
+    out[q] = lut[o]; out[q + 1] = lut[o + 1]; out[q + 2] = lut[o + 2]; out[q + 3] = 255;
+  }
+  return { w: pix.w, h: pix.h, rgba: out };
+}
+
+function canvasOf(plane) {
+  const c = makeCanvas(plane.w, plane.h), g = c.getContext('2d');
+  if (!plane.rgba || typeof g.createImageData !== 'function') return c;
+  const img = g.createImageData(plane.w, plane.h);
+  if (!img || !img.data) return c; // headless stubs
+  img.data.set(plane.rgba);
   g.putImageData(img, 0, 0);
   return c;
+}
+
+// Can this environment hold pixels? (Node tests run with canvas stubs: no pixel work needed.)
+let pixelsOk = null;
+function canHoldPixels() {
+  if (pixelsOk === null) { try { const g = makeCanvas(1, 1).getContext('2d'); pixelsOk = typeof g.createImageData === 'function' && !!(g.createImageData(1, 1) || {}).data; } catch { pixelsOk = false; } }
+  return pixelsOk;
 }
 
 // --- parallax geometry --------------------------------------------------------------------------
@@ -201,8 +265,10 @@ function parallaxPix(roomW, roomH, kx, ky) {
 }
 
 // --- build ------------------------------------------------------------------------------------------
-// grid: { cols, rows, solid(c, r), glyph(c, r) }. Returns canvases and draw parameters.
-export function buildScene(scene, grid, zone, dir, opts) {
+// grid: { cols, rows, solid(c, r), glyph(c, r) }. Returns plain data: plane pixels (RGBA, when
+// opts.rgba) and draw parameters. Pure: the same inputs give the same bytes, here or in a worker
+// (js/env/scene-worker.js).
+export function buildSceneData(scene, grid, zone, dir, opts) {
   const W = grid.cols * TILE, Hh = grid.rows * TILE, pmode = PARALLAX_K[opts.parallax] || PARALLAX_K.full;
   const k = scene.k || {};
   const kf = [pmode(k.far?.[0] ?? 0.14), pmode(k.far?.[1] ?? 0.1)], km = [pmode(k.mid?.[0] ?? 0.42), pmode(k.mid?.[1] ?? 0.34)];
@@ -233,19 +299,34 @@ export function buildScene(scene, grid, zone, dir, opts) {
     const ov = new Pix(W, Hh), extra = [];
     fn({ ...S, wall: ov, light: L => extra.push(L) });
     const ovLit = lightPass(ov, lights.concat(extra), occluders);
-    overlays[key] = toCanvas(ov, t0, ovLit);
+    overlays[key] = opts.rgba ? toRGBA(ov, t0, ovLit) : { w: ov.w, h: ov.h, rgba: null };
     if (opts.keepPix) (opts.keepPix.overlays ||= {})[key] = { pix: ov, lit: ovLit };
   }
+  const px = (pix, t, lit) => (opts.rgba ? toRGBA(pix, t, lit) : { w: pix.w, h: pix.h, rgba: null });
   const out = {
-    overlays, overlayKey: scene.overlayKey || null,
-    far: toCanvas(far, tFar, null), mid: toCanvas(mid, tMid, midLit), wall: toCanvas(wall, t0, wallLit),
-    fg: fg.d.some(v => v) ? toCanvas(fg, tFg, null) : null,
+    overlays,
+    far: px(far, tFar, null), mid: px(mid, tMid, midLit), wall: px(wall, t0, wallLit),
+    fg: fg.d.some(v => v) ? px(fg, tFg, null) : null,
     kf, km, kfg, lights: lights.concat(rim), wallFog: scene.wallFog ?? 0,
     glows: scene.glows || [],
   };
   // Tests (Node, no canvas): the indexed buffers, their light bands and colour tables.
   if (opts.keepPix) Object.assign(opts.keepPix, { far, mid, wall, fg, wallLit, midLit, t0, tMid, tFar });
   return out;
+}
+
+// Canvases from built data (main thread). overlayKey is the scene's own function, never sent.
+export function sceneFromData(scene, d) {
+  return {
+    ...d, overlayKey: scene.overlayKey || null,
+    overlays: Object.fromEntries(Object.entries(d.overlays).map(([k, p]) => [k, canvasOf(p)])),
+    far: canvasOf(d.far), mid: canvasOf(d.mid), wall: canvasOf(d.wall), fg: d.fg ? canvasOf(d.fg) : null,
+  };
+}
+
+// Synchronous build on the main thread (a room entered before its worker build arrived).
+export function buildScene(scene, grid, zone, dir, opts) {
+  return sceneFromData(scene, buildSceneData(scene, grid, zone, dir, { ...opts, rgba: canHoldPixels() }));
 }
 
 // Draw the far and mid planes (screen space, before the world transform).

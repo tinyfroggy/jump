@@ -13,7 +13,8 @@ import { composeRoom, ANIMATED } from './compose.js';
 import { hash01, hash32 } from './rng.js';
 import { zonePalette, hexToRgb } from './direction.js';
 import { isSolidChar } from '../chapter/room-level.js';
-import { sceneFor, buildScene, drawSceneBack, buildRim, buildInteriorMask, drawSceneFg } from './scene.js';
+import { sceneFor, buildScene, sceneFromData, SCENE_OPTS, drawSceneBack, buildRim, buildInteriorMask, drawSceneFg } from './scene.js';
+import { ROOMS, DOORS } from '../chapter/rooms.js';
 
 // Presentation options (js/core/settings.js writes these; defaults = full presentation).
 export const ENV_OPTS = {
@@ -76,11 +77,77 @@ export function roomEnv(level) {
   return st;
 }
 
-// Scene planes are built on the first frame a room is drawn (never in the simulation step).
+// Scene planes are built on the first frame a room is drawn (never in the simulation step), unless
+// the worker already built them while the player was in a neighbouring room.
 function sceneOf(st, level) {
   if (!st.scene) return null;
-  if (!st.built) st.built = buildScene(st.scene, gridOf(level), st.zone, st.dir, ENV_OPTS);
+  if (!st.built) {
+    const pre = prebuilt.get(st.key);
+    if (pre) { prebuilt.delete(st.key); sceneStats.hits++; }
+    else sceneStats.sync++;
+    st.built = pre || buildScene(st.scene, gridOf(level), st.zone, st.dir, ENV_OPTS);
+    prefetchAround(levelId(level));
+  }
   return st.built;
+}
+
+// --- neighbour prefetch (M4.1) ------------------------------------------------------------------
+// A room's scene bake costs tens of ms; doing it on entry hitches the first frame. A module worker
+// (js/env/scene-worker.js) bakes the rooms beside the current one; their canvases wait here until
+// the player walks in. Same bytes as a synchronous build; presentation only.
+const prebuilt = new Map(), pending = new Set();
+const PREBUILT_MAX = 6;
+let worker = null, workerOff = false, gen = 0;
+export const sceneStats = { hits: 0, sync: 0, built: 0, errors: 0 };
+const sceneKey = (id, dir) => `${id}|${dir.id}|${ENV_OPTS.detail}|${ENV_OPTS.highContrast ? 1 : 0}|${ENV_OPTS.parallax}`;
+
+function sceneWorker() {
+  if (worker || workerOff) return worker;
+  try {
+    const proto = typeof location !== 'undefined' ? location.protocol : '';
+    if (typeof Worker === 'undefined' || !/^https?:$/.test(proto) || /[?&]prefetch=0\b/.test(location.search)) { workerOff = true; return null; }
+    worker = new Worker(new URL('./scene-worker.js', import.meta.url), { type: 'module' });
+    worker.onmessage = (e) => {
+      const m = e.data;
+      pending.delete(m.key);
+      if (m.gen !== gen) return;
+      if (m.error) { sceneStats.errors++; return; }
+      if (m.none || rooms.get(m.key)?.built) return;
+      const scene = sceneFor(m.key.split('|')[0]);
+      if (!scene) return;
+      prebuilt.set(m.key, sceneFromData(scene, m.data));
+      sceneStats.built++;
+      while (prebuilt.size > PREBUILT_MAX) prebuilt.delete(prebuilt.keys().next().value);
+    };
+    worker.onerror = () => { workerOff = true; worker = null; pending.clear(); };
+  } catch { workerOff = true; worker = null; }
+  return worker;
+}
+
+function neighbours(id) {
+  const out = [];
+  for (const [a, b] of DOORS) {
+    const ia = a.split(':')[0], ib = b.split(':')[0];
+    if (ia === id && !out.includes(ib)) out.push(ib);
+    if (ib === id && !out.includes(ia)) out.push(ia);
+  }
+  return out;
+}
+
+function prefetchAround(id) {
+  if (!ROOMS[id]) return;
+  const w = sceneWorker();
+  if (!w) return;
+  const dir = direction();
+  for (const n of neighbours(id)) {
+    const def = ROOMS[n], key = sceneKey(n, dir);
+    if (!def || !def.map || !sceneFor(n) || pending.has(key) || prebuilt.has(key) || rooms.get(key)?.built) continue;
+    const map = def.map, rows = map.length, cols = map[0].length, solid = new Uint8Array(cols * rows);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) solid[r * cols + c] = isSolidChar(map[r][c]) ? 1 : 0;
+    pending.add(key);
+    w.postMessage({ key, gen, id: n, variant: SCENE_OPTS.variant, map, cols, rows, solid, dirId: dir.id,
+      opts: { parallax: ENV_OPTS.parallax, highContrast: ENV_OPTS.highContrast, detail: ENV_OPTS.detail } }, [solid.buffer]);
+  }
 }
 
 // Terrain for foreground masking and rim light: plain solid cells only ('#'). Cracked walls,
@@ -95,6 +162,9 @@ export function plainSolid(level) {
 
 export function clearEnvCache() {
   rooms.clear();
+  prebuilt.clear();
+  pending.clear();
+  gen++;
   layerCache.clear();
   lightCache.clear();
   vignetteCache = null;
