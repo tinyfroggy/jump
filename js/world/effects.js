@@ -1,5 +1,6 @@
 import { CAMERA } from '../config.js';
 import { frameAt, drawSprite, drawPivoted } from '../core/art.js';
+import { FX } from '../core/fx.js';
 
 const DURATION = { fx_explosion: 0.45, fx_dust: 0.25, fx_muzzle: 0.08, fx_sparkle: 0.4, fx_deflect: 0.15, fx_pogo: 0.2 };
 const MAX_PARTICLES = 600;
@@ -75,7 +76,11 @@ export class Effects {
       if (PIVOTED.has(a.sprite)) drawPivoted(g, img, a.x, a.y, a.ang, false, 0, -img.height / 2);
       else drawSprite(g, img, a.x + img.width / 2, a.y + img.height / 2, { flip: a.flip });
     }
+    // Particle setting: a fixed subset is drawn (by index); all particles still simulate.
+    const keep = FX.particles >= 1 ? 1 : FX.particles <= 0 ? 0 : Math.round(FX.particles * 5);
+    let i = 0;
     for (const p of this.particles) {
+      if (keep < 1 && (keep === 0 || (i++ % 5) >= keep)) continue;
       g.globalAlpha = Math.min(1, p.life / p.max * 1.5);
       g.fillStyle = p.color;
       g.fillRect(Math.round(p.x), Math.round(p.y), 1, 1);

@@ -14,6 +14,7 @@ import { WEAPONS, SWITCH_MODES, createArsenal, resetArsenal, giveWeapon, updateA
 import { createSword, resetSword, updateSword, updateSwordHits } from './abilities/sword.js';
 import { snapCamera, updateCamera } from './render/camera.js';
 import { CAMERA, CAMERA_MODES, BASE_VIEW, WIDE_VIEW, setViewSize, HUD, HUD_MODES } from './config.js';
+import { bakeBase } from './env/env.js';
 import tutorial from './levels/tutorial.js';
 import testRoom from './levels/test-room.js';
 import { chapterHold, chapterAfterMove, chapterAfterStep, chapterRetry, leaveChapter } from './chapter/chapter.js';
@@ -90,6 +91,7 @@ export function loadLevel(world, id) {
   if (world.chapter) leaveChapter(world); // Tutorial / Sandbox never run chapter systems
   world.levelId = id;
   world.level = new Level(def);
+  world.level.bakeWith = bakeBase; // M4 presentation only (zone terrain kit when loaded)
   world.level.bake();
   world.spawn = { ...def.spawn };
   world.enemies = def.enemies.map(spawn => createEnemy(spawn));

@@ -152,7 +152,7 @@ export function hasSave() {
 export function saveSummary() {
   const s = loadSave(ROOM_IDS, WEAPON_IDS);
   if (!s) return null;
-  return { room: ROOMS[s.checkpoint.room].name, owned: s.owned.length, relics: s.relics.length, time: s.time, deaths: s.deaths, complete: s.complete };
+  return { room: ROOMS[s.checkpoint.room].name, roomId: s.checkpoint.room, zone: ROOMS[s.checkpoint.room].zone, weapons: [...s.owned], owned: s.owned.length, relics: s.relics.length, time: s.time, deaths: s.deaths, complete: s.complete };
 }
 
 // A saved checkpoint that is outside its room or inside stone (a stale or edited save) falls back

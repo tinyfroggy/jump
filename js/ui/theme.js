@@ -1,3 +1,5 @@
+import { FX } from '../core/fx.js';
+
 export const COLORS = {
   accent: '#fff2a0',
   dim: '#8a7f94',
@@ -13,7 +15,7 @@ export const COLORS = {
 };
 
 export function fontSize(screen) {
-  return Math.max(11, Math.round(3.6 * screen.scale));
+  return Math.max(11, Math.round(3.6 * screen.scale * FX.textScale));
 }
 
 export function setFont(ctx, size, weight = 'bold') {

@@ -360,6 +360,6 @@ test('title screen offers the local play-data export only once there is play dat
   played = false;
   openTitle(menu);
   updateMenu(menu, press(['up']), world, actions);
-  updateMenu(menu, press(['confirm']), world, actions); // last item is now Weapon switching
+  updateMenu(menu, press(['confirm']), world, actions); // last item is now Credits (no export without play data)
   assert.equal(exported, 1);
 });

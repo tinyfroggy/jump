@@ -247,18 +247,23 @@ function drawHelp(ctx, screen, size, world, padActive) {
   lines.forEach((line, i) => ctx.fillText(line, screen.offX + 6 * S, by + i * lh));
 }
 
-function drawMessage(ctx, screen, size, world, padActive) {
+// Bottom edge (canvas px) of the message or sign panel drawn this frame, 0 if none. The chapter
+// banner reads it so the two never overlap (M4 visual review).
+export let messageBottom = 0;
+function drawMessage(ctx, screen, size, world, padActive, menuOpen) {
   const S = screen.scale, centerX = screen.offX + VIEW_W * S / 2, top = screen.offY + MESSAGE_TOP * S;
   const maxWidth = Math.min(MESSAGE_WIDTH, VIEW_W - 24) * S;
+  messageBottom = 0;
   if (world.toast && world.toast.t > 0) {
-    drawTextPanel(ctx, pickText(world.toast.text, padActive), centerX, top, maxWidth, size, { border: COLORS.accent, color: COLORS.accent });
+    messageBottom = top + drawTextPanel(ctx, pickText(world.toast.text, padActive), centerX, top, maxWidth, size, { border: COLORS.accent, color: COLORS.accent });
     return;
   }
-  const sign = nearbySign(world);
-  if (sign) drawTextPanel(ctx, pickText(sign.text, padActive), centerX, top, maxWidth, size);
+  // World signs stay hidden under menus (they would be cut by the panels).
+  const sign = !menuOpen && nearbySign(world);
+  if (sign) messageBottom = top + drawTextPanel(ctx, pickText(sign.text, padActive), centerX, top, maxWidth, size);
 }
 
-export function drawHud(screen, world, padActive) {
+export function drawHud(screen, world, padActive, menuOpen = false) {
   const ctx = screen.ctx, S = screen.scale, arsenal = world.arsenal;
   const x0 = screen.offX + 6 * S, y0 = screen.offY + 6 * S;
   const size = fontSize(screen);
@@ -272,6 +277,6 @@ export function drawHud(screen, world, padActive) {
     drawSword(ctx, S, x0, y0 + (arsenal.slots.length ? SLOT + 4 : 0) * S, world);
   }
   drawCounters(ctx, screen, size, world);
-  drawMessage(ctx, screen, size, world, padActive);
+  drawMessage(ctx, screen, size, world, padActive, menuOpen);
   if (world.showHelp) drawHelp(ctx, screen, size, world, padActive);
 }

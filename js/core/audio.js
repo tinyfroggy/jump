@@ -1,8 +1,44 @@
 let ac = null;
+// M4 mixer: every sound goes through a bus (sfx / music / ambient) into the master gain.
+// Levels 0..1 come from the player's settings (js/core/settings.js).
+export const VOLUME = { master: 0.8, sfx: 1, music: 0.55, ambient: 0.7, mute: false };
+const buses = {};
+const listeners = [];
 
 export function unlockAudio() {
   if (ac) return;
   try { ac = new AudioContext(); } catch (e) { ac = null; }
+  if (!ac) return;
+  buses.master = ac.createGain();
+  buses.master.connect(ac.destination);
+  for (const b of ['sfx', 'music', 'ambient']) {
+    buses[b] = ac.createGain();
+    buses[b].connect(buses.master);
+  }
+  applyVolumes();
+  for (const fn of listeners) fn(ac);
+}
+
+// Called with the AudioContext once audio is unlocked (music / ambience start then).
+export function onAudio(fn) {
+  listeners.push(fn);
+  if (ac) fn(ac);
+}
+
+export function audioBus(name) {
+  return buses[name] || null;
+}
+
+export function setVolumes(v) {
+  Object.assign(VOLUME, v);
+  applyVolumes();
+}
+
+function applyVolumes() {
+  if (!ac || !buses.master) return;
+  const t = ac.currentTime;
+  buses.master.gain.setTargetAtTime(VOLUME.mute ? 0 : VOLUME.master, t, 0.02);
+  for (const b of ['sfx', 'music', 'ambient']) buses[b].gain.setTargetAtTime(VOLUME[b], t, 0.02);
 }
 
 function tone(freq, dur, type = 'square', vol = 0.08, slide = 0) {
@@ -12,7 +48,7 @@ function tone(freq, dur, type = 'square', vol = 0.08, slide = 0) {
   if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, freq + slide), t + dur);
   g.gain.setValueAtTime(vol, t);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g).connect(ac.destination);
+  o.connect(g).connect(buses.sfx || ac.destination);
   o.start(t);
   o.stop(t + dur);
 }
@@ -25,7 +61,7 @@ function noise(dur, vol = 0.2, lowpass = 1200) {
   f.type = 'lowpass';
   f.frequency.value = lowpass;
   g.gain.value = vol;
-  s.connect(f).connect(g).connect(ac.destination);
+  s.connect(f).connect(g).connect(buses.sfx || ac.destination);
   s.start();
 }
 
