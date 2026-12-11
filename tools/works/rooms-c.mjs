@@ -26,7 +26,7 @@ function shelf(g, c, r, width) {
 // Technician's Post. A recessed desk below the shutter's long inspection counter.
 {
   const g = room('C2').hollow();
-  g.rock(1, 1, 5, 6).rock(1, 7, 2, 10).rock(21, 1, 23, 5);
+  g.rock(1, 1, 5, 6).rock(1, 7, 2, 10).rock(20, 1, 21, 2);
   g.rock(1, 16, 4, 22).rock(1, 23, 2, 25);
   g.rock(19, 16, 28, 17).rock(23, 18, 28, 20).rock(26, 21, 28, 23);
   g.rock(1, 28, 13, 32).rock(14, 30, 17, 32);
@@ -39,7 +39,7 @@ function shelf(g, c, r, width) {
   shelf(g, 14, 16, 5);
   shelf(g, 10, 12, 5);
   shelf(g, 15, 9, 6);
-  shelf(g, 20, 6, 5);
+  shelf(g, 18, 6, 9);
   shelf(g, 25, 3, 3);
 }
 

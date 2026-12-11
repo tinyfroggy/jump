@@ -26,34 +26,56 @@ function weight(g, x, top, bottom, radius = 2) {
   deck(g, 57, 64, 162);
   deck(g, 64, 70, 159);
 
-  // Opposing ribs frame the climbing line. The outer gaps let a returning
-  // player fall past several rungs at once.
-  for (let r = 156, i = 0; r >= 20; r -= 4, i++) {
-    const x = [69, 73, 76, 73, 69, 67][i % 6];
-    deck(g, x, x + 4, r);
-    if (i % 3 !== 1) continue;
-    if (i % 6 === 1) {
-      g.rock(80, r, 88, r + 1).rock(84, r + 2, 88, r + 3).set(80, r + 1, 'A');
-    } else {
-      g.rock(61, r, 66, r + 1).rock(61, r + 2, 63, r + 3).set(66, r + 1, 'A');
-    }
+  // The broken span leads out of the Intake and up past its high window.
+  g.rock(61, 152, 68, 153).rock(61, 154, 64, 155)
+    .rock(79, 152, 88, 153).rock(82, 154, 88, 156)
+    .rock(85, 157, 88, 168).fill(76, 152, 78, 152, '%')
+    .rock(61, 136, 69, 137).rock(61, 138, 65, 140)
+    .rock(61, 141, 62, 149).rock(61, 150, 64, 151);
+  deck(g, 67, 74, 156);
+  deck(g, 69, 73, 152);
+  deck(g, 70, 76, 148);
+  deck(g, 68, 74, 144);
+  deck(g, 69, 76, 140);
+  deck(g, 70, 79, 136);
+
+  // Cross to the outside of the hoist, then cut back above its shoe.
+  g.rock(61, 108, 73, 109).rock(61, 110, 65, 112);
+  weight(g, 69, 110, 128, 4);
+  weight(g, 64, 113, 121);
+  g.rock(82, 124, 88, 125).rock(85, 126, 88, 132)
+    .rock(81, 104, 88, 105).rock(85, 106, 88, 109).set(83, 102, 't');
+  for (const [row, x] of [[132, 73], [128, 75], [124, 76], [120, 76],
+    [116, 73], [112, 74], [108, 74], [104, 72], [100, 70], [96, 69]]) {
+    deck(g, x, x + 5, row);
   }
-  // Two passing bays break the long ascent. The first skirts a suspended
-  // shoe on the right, the second takes the climber over a solid west rib.
-  g.air(67, 117, 80, 135);
-  weight(g, 69, 116, 127);
-  deck(g, 74, 80, 132);
-  deck(g, 80, 85, 128);
-  deck(g, 77, 82, 124);
-  deck(g, 73, 78, 120);
-  g.set(83, 102, 't');
-  g.air(67, 35, 79, 51).rock(61, 40, 71, 41).rock(61, 42, 65, 43);
-  deck(g, 72, 77, 48);
-  deck(g, 69, 74, 44);
-  deck(g, 72, 76, 40);
-  deck(g, 75, 80, 36);
-  g.rock(61, 67, 70, 68).rock(61, 69, 65, 70).air(61, 61, 67, 66);
-  deck(g, 68, 72, 64);
+
+  // Broad halfway landing, with a recessed bench under the canopy.
+  g.rock(61, 92, 69, 93).rock(61, 94, 66, 96).rock(61, 97, 63, 100)
+    .rock(61, 90, 64, 91).rock(61, 84, 67, 85).set(67, 85, 'A');
+  deck(g, 70, 82, 92);
+  deck(g, 69, 78, 88);
+  deck(g, 70, 77, 84);
+  deck(g, 69, 77, 80);
+
+  // The balcony opposite the shutter leaves the whole return bay in view.
+  g.rock(78, 72, 88, 73).rock(81, 74, 88, 76).rock(85, 77, 88, 83)
+    .rock(61, 67, 70, 68).rock(61, 69, 65, 70);
+  deck(g, 71, 79, 76);
+  deck(g, 71, 77, 72);
+  deck(g, 71, 75, 68);
+  deck(g, 68, 73, 64);
+  deck(g, 67, 72, 60);
+
+  // The crown splits around two unequal teeth, then opens onto the gallery.
+  g.rock(61, 48, 66, 57).rock(67, 51, 68, 55)
+    .rock(79, 40, 88, 42).rock(82, 43, 87, 53).rock(84, 54, 85, 57)
+    .rock(61, 32, 68, 33).rock(61, 34, 64, 35);
+  weight(g, 65, 36, 42);
+  for (const [row, x] of [[56, 69], [52, 69], [48, 71], [44, 72], [40, 73],
+    [36, 71], [32, 69], [28, 68], [24, 66], [20, 67]]) {
+    deck(g, x, x + 5, row);
+  }
   g.rock(61, 16, 69, 17).rock(61, 18, 65, 19);
   deck(g, 70, 75, 16);
   weight(g, 78, 1, 9, 3);
@@ -61,22 +83,37 @@ function weight(g, x, top, bottom, radius = 2) {
 
 {
   const g = room('B2').hollow();
-  // Wide charge lanes, with raised stops and a broken overhead service rail.
-  for (const x of [19, 51, 91, 128, 164, 196]) {
-    g.rock(x - 6, 1, x + 6, 2).rock(x - 4, 3, x + 4, 3);
-    weight(g, x, 4, x === 128 || x === 51 ? 9 : 7, 3);
-  }
-  for (const x of [32, 105, 149, 182]) {
-    g.rock(x - 4, 14, x + 4, 15).rock(x - 2, 12, x + 2, 13);
-    deck(g, x + 4, x + 10, 10);
-    deck(g, x - 10, x - 4, 10);
-  }
+  // From B1 the first worker has a clear charge lane between two loading bays.
+  g.rock(176, 1, 188, 4).rock(179, 5, 185, 7)
+    .rock(176, 14, 188, 15).rock(180, 12, 184, 13);
+  deck(g, 170, 178, 11);
+  deck(g, 186, 193, 11);
+  g.set(193, 15, 'p').set(166, 15, 'p');
+
+  // Sheared walkway. The low side is a permanent takeoff in either direction.
+  g.rock(148, 14, 157, 15).rock(148, 12, 153, 13)
+    .fill(139, 15, 145, 15, '^').fill(140, 12, 144, 12, '%')
+    .rock(130, 14, 136, 15).rock(133, 12, 136, 13);
+  weight(g, 161, 1, 6);
+  weight(g, 125, 1, 7, 3);
+
+  // Quiet central vault with paired alcoves and an uninterrupted seating step.
+  g.rock(83, 1, 94, 5).rock(86, 6, 91, 8)
+    .rock(114, 1, 121, 5).rock(116, 6, 119, 8)
+    .rock(92, 14, 116, 15).rock(99, 13, 109, 13);
+  deck(g, 84, 92, 11);
+  deck(g, 115, 122, 11);
+
+  // Split the upper walk at the hatch so either lip leads down to B3.
   g.rock(60, 14, 67, 15).rock(79, 14, 86, 15);
-  deck(g, 68, 72, 12);
+  deck(g, 54, 72, 12);
   deck(g, 77, 81, 12);
-  g.fill(115, 15, 121, 15, '^').fill(116, 12, 120, 12, '%');
-  deck(g, 131, 138, 12);
-  g.set(48, 15, 'p').set(97, 8, 'e').set(166, 15, 'p').set(193, 15, 'p');
+  g.rock(25, 14, 39, 15).rock(30, 12, 34, 13);
+  deck(g, 34, 43, 10);
+  deck(g, 21, 29, 10);
+  weight(g, 19, 1, 7, 3);
+  weight(g, 51, 1, 8, 3);
+  g.set(39, 6, 'e');
 }
 
 {
@@ -117,24 +154,33 @@ function weight(g, x, top, bottom, radius = 2) {
 
 {
   const g = room('B5').hollow();
-  // A straight drop beside three staggered baffles. The ascent hugs the
-  // west wall so a missed jump needn't send the player back down the sluice.
+  // Step off the east lip at 17..19 for a clear drop to the foot of the sluice.
   deck(g, 12, 18, 4);
   deck(g, 9, 14, 8);
   deck(g, 6, 11, 12);
   g.rock(20, 16, 28, 17).rock(24, 18, 28, 20);
-  deck(g, 10, 19, 16);
-  for (let r = 20; r <= 112; r += 4) {
-    const x = [6, 9, 11, 8][(r / 4) % 4];
-    deck(g, x, x + 4, r);
+  deck(g, 10, 16, 16);
+
+  // Ore breaks away from the right-hand hoppers. Each pocket has a solid lip.
+  for (const [row, nose] of [[32, 21], [57, 20], [77, 23], [103, 20]]) {
+    g.rock(nose, row, 28, row + 1).rock(nose + 2, row + 2, 28, row + 3)
+      .rock(27, row + 4, 28, row + 6).set(nose, row + 1, 'A')
+      .fill(nose + 3, row - 2, 28, row - 1, 'X')
+      .fill(20, row - 4, 23, row - 4, '%');
   }
-  for (const r of [30, 62, 94]) {
-    g.rock(1, r, 6, r + 1).rock(1, r + 2, 3, r + 4)
-      .rock(21, r + 8, 28, r + 9).rock(25, r + 10, 28, r + 12)
-      .set(21, r + 9, 'A');
-    weight(g, 25, r + 13, r + 20);
+
+  // West service stairs curl around the baffles. The long landings catch
+  // players steering out of the drop without blocking the chute itself.
+  for (const [row, tip] of [[28, 8], [48, 10], [64, 6], [88, 10], [108, 7]]) {
+    g.rock(1, row, tip, row + 1).rock(1, row + 2, tip - 3, row + 4);
+    deck(g, tip + 1, 16, row);
   }
-  g.rock(1, 115, 9, 117).set(6, 114, 'l');
+  for (const [row, x] of [[20, 7], [24, 8], [32, 10], [36, 7], [40, 4], [44, 8],
+    [52, 11], [56, 8], [60, 5], [68, 8], [72, 6], [76, 3], [80, 6], [84, 9],
+    [92, 11], [96, 8], [100, 5], [104, 7], [112, 11]]) {
+    deck(g, x, x + 5, row);
+  }
+  g.rock(1, 115, 11, 117).set(6, 114, 'l');
   deck(g, 17, 22, 115);
 }
 
