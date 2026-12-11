@@ -1,0 +1,15 @@
+recorded full100: 24135 steps, hash c677a055; mid-run save taken at step 9136 (R08)
+PASS both builds replay the route identically (M3 c677a055, M4 c677a055, recording c677a055)
+PASS M3 wrote a mid-run save and completion records (records {"completions":1,"bestTime":197.69999999998453,"bestDeaths":0,"allRelics":true})
+PASS M4 writes a byte-identical mid-run save for the same input
+PASS M4 writes byte-identical completion records
+PASS M4 writes a byte-identical end-of-run save
+PASS M4 title offers Continue for an M3 save (first row) (Continue | New Run | Training Room | Tutorial | Settings | Credits)
+PASS Continue resumes the saved room (r08 vs r08)
+PASS Continue restores the arsenal, relics and deaths (owned hook,machinegun,pistol,rpg; relics 2)
+PASS Continue restores the run time (75.34 vs 75.28)
+PASS M4 keeps the M3 records untouched on load
+PASS M3 resumes an M4-written save (rollback) (r08; owned hook,machinegun,pistol,rpg)
+PASS M3 ignores the M4 settings record without errors
+PASS no page errors
+PASS: 13/13 save-compatibility checks

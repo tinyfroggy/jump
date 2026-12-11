@@ -1,0 +1,11 @@
+PASS video and accessibility settings persist across a reload ({"p":"reduced","s":7})
+PASS a corrupt settings record falls back to defaults without errors ({"screen":"title","parallax":"full"})
+PASS Training Room opens the training level without chapter state ({"level":"test","chapter":false})
+PASS developer tools change tuning inside the Training Room ({"cd":"shared","mg":"current","mom":"fixed"})
+PASS training and developer tools write no save, records, analytics or settings (no keys changed)
+PASS leaving training restores the approved tuning (nothing carried into play) ({"cd":"independent","mg":"ground","mom":"aware"})
+PASS developer tuning is never persisted
+PASS the pause menu freezes the simulation and never fires or dashes ({"dt":0,"dx":0})
+PASS reduced effects, high contrast and large text render the chapter and title without errors
+PASS no page errors
+PASS: 10/10 M4 browser checks

@@ -1,0 +1,7 @@
+recorded sequence full: 39191 steps (326.6 s sim), hash afb41e0f, rooms 16, results {"time":324.3833,"deaths":0,"hits":0,"relics":0} [0.6 s]
+30 Hz              IDENTICAL hash afb41e0f rooms 16 results {"time":324.3833,"deaths":0,"hits":0,"relics":0} wall 327.97 s fps 28.8 steps/frame 4-11 (mean 4.17) longest frame 241.5 ms 
+144 Hz             IDENTICAL hash afb41e0f rooms 16 results {"time":324.3833,"deaths":0,"hits":0,"relics":0} wall 330.15 s fps 133.2 steps/frame 0-11 (mean 0.9) longest frame 206.4 ms 
+native RAF         IDENTICAL hash afb41e0f rooms 16 results {"time":324.3833,"deaths":0,"hits":0,"relics":0} wall 330.34 s fps 60 steps/frame 1-12 (mean 2) longest frame 183.3 ms 
+60 Hz              IDENTICAL hash afb41e0f rooms 16 results {"time":324.3833,"deaths":0,"hits":0,"relics":0} wall 330.46 s fps 56.8 steps/frame 2-11 (mean 2.11) longest frame 185.2 ms 
+jittered 4-49 ms   IDENTICAL hash afb41e0f rooms 16 results {"time":324.3833,"deaths":0,"hits":0,"relics":0} wall 330.57 s fps 35.9 steps/frame 0-11 (mean 3.34) longest frame 187.7 ms 
+PASS: identical to the Node run at every display rate (sequence full, 39191 steps)
