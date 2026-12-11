@@ -13,6 +13,7 @@ import { composeRoom, ANIMATED } from './compose.js';
 import { hash01, hash32 } from './rng.js';
 import { zonePalette, hexToRgb } from './direction.js';
 import { isSolidChar } from '../chapter/room-level.js';
+import { sceneFor, buildScene, drawSceneBack, buildRim, buildInteriorMask, drawSceneFg } from './scene.js';
 
 // Presentation options (js/core/settings.js writes these; defaults = full presentation).
 export const ENV_OPTS = {
@@ -55,20 +56,39 @@ const rooms = new Map();
 const LRU = 3;
 
 export function roomEnv(level) {
-  const dir = direction(), key = `${levelId(level)}|${dir.id}|${ENV_OPTS.detail}|${ENV_OPTS.highContrast ? 1 : 0}`;
+  const dir = direction(), key = `${levelId(level)}|${dir.id}|${ENV_OPTS.detail}|${ENV_OPTS.highContrast ? 1 : 0}|${ENV_OPTS.parallax}`;
   let st = level.__env;
   if (st && st.key === key) return st;
   st = rooms.get(key);
   if (!st || st.cols !== level.cols || st.rows !== level.rows) {
     const zone = zoneOf(levelId(level));
-    const d = ENV_OPTS.detail === 'low' ? { ...dir, density: dir.density * 0.55 } : dir;
+    // M4.1: a room with an authored scene (js/env/scenes.js) keeps only the composer's small props,
+    // lights and landmarks; the scene paints the architecture, depth and key light.
+    const scene = sceneFor(levelId(level));
+    const d0 = ENV_OPTS.detail === 'low' ? { ...dir, density: dir.density * 0.55 } : dir;
+    const d = scene ? { ...d0, scene: true } : d0;
     const comp = composeRoom(gridOf(level), zone, d);
-    st = { key, zone, dir, comp, cols: level.cols, rows: level.rows, back: null, front: null };
+    st = { key, zone, dir, comp, scene, built: null, cols: level.cols, rows: level.rows, back: null, front: null, rim: null, mask: null };
     rooms.set(key, st);
     while (rooms.size > LRU) rooms.delete(rooms.keys().next().value);
   }
   Object.defineProperty(level, '__env', { value: st, writable: true, configurable: true, enumerable: false });
   return st;
+}
+
+// Scene planes are built on the first frame a room is drawn (never in the simulation step).
+function sceneOf(st, level) {
+  if (!st.scene) return null;
+  if (!st.built) st.built = buildScene(st.scene, gridOf(level), st.zone, st.dir, ENV_OPTS);
+  return st.built;
+}
+
+// Terrain for foreground masking and rim light: plain solid cells only ('#'). Cracked walls,
+// crumbles and gates can open during play, so they never carry a foreground silhouette or a rim.
+function plainSolid(level) {
+  const map = level.glyph;
+  if (map) return (c, r) => c >= 0 && r >= 0 && c < level.cols && r < level.rows && map[r][c] === '#';
+  return (c, r) => c >= 0 && r >= 0 && c < level.cols && r < level.rows && level.solid[r * level.cols + c] === 1;
 }
 
 export function clearEnvCache() {
@@ -121,7 +141,9 @@ function buildBack(st) {
   g.imageSmoothingEnabled = false;
   for (const it of comp.items) if (it.plane === 'deep') drawItem(g, it, zone);
   for (const a of comp.anim) if (a.plane === 'deep') drawItem(g, a, zone);
-  const back = envArt(`t_${zone}_back`, zone, 'front');
+  const built = st.built;
+  if (built) g.drawImage(built.wall, 0, 0);
+  const back = built ? null : envArt(`t_${zone}_back`, zone, 'front');
   if (back) {
     for (let r = 0; r < comp.rows; r++) for (let cc = 0; cc < comp.cols; cc++) {
       if (!comp.backReach[r * comp.cols + cc]) continue;
@@ -194,7 +216,7 @@ function buildBack(st) {
   }
   for (const it of comp.items) if (it.plane === 'back') drawItem(g, it, zone);
   // Light shafts from windows and glass (direction C leans on these; B has none).
-  if (dir.shafts > 0) {
+  if (dir.shafts > 0 && !built) {
     const [lr, lg, lb] = hexToRgb(zonePalette(zone, dir).f);
     g.save();
     g.globalCompositeOperation = 'lighter';
@@ -218,7 +240,7 @@ function buildBack(st) {
   // Fog pushes the whole back plane toward the zone tint; high contrast pushes it further down.
   g.save();
   g.globalCompositeOperation = 'source-atop';
-  g.globalAlpha = Math.min(0.8, dir.fog * 0.45 + (ZONES[zone].wallFog || 0) + (ENV_OPTS.highContrast ? 0.3 : 0));
+  g.globalAlpha = built ? Math.min(0.8, built.wallFog + (ENV_OPTS.highContrast ? 0.3 : 0)) : Math.min(0.8, dir.fog * 0.45 + (ZONES[zone].wallFog || 0) + (ENV_OPTS.highContrast ? 0.3 : 0));
   g.fillStyle = ENV_OPTS.highContrast ? '#000000' : ZONES[zone].fogTint;
   g.fillRect(0, 0, W, H);
   g.restore();
@@ -266,6 +288,8 @@ export function drawEnvBack(g, world, cam) {
   const [kf, km] = PARALLAX[ENV_OPTS.parallax] || PARALLAX.full;
   g.fillStyle = ZONES[zone].fogTint;
   g.fillRect(0, 0, VIEW_W, VIEW_H);
+  const built = sceneOf(st, world.level);
+  if (built) { drawSceneBack(g, built, cam); return; }
   const far = layer(zone, 'far', dir), mid = layer(zone, 'mid', dir);
   // Parallax off: the layers hold still on screen (no motion against the play space).
   if (far) tileLayer(g, far, cam, kf, 0);
@@ -308,11 +332,15 @@ function inView(x, y, w, h, cam, pad = 8) {
 // World space, before the terrain: back cache, animated machinery, lights, ambience.
 export function drawEnvWorldBack(g, world, cam) {
   const level = world.level, st = roomEnv(level), { comp, zone, dir } = st;
+  sceneOf(st, level);
   if (!st.back) st.back = buildBack(st);
   // Only the visible part of the back cache.
   const sx = Math.max(0, Math.floor(cam.x)), sy = Math.max(0, Math.floor(cam.y));
   const sw = Math.min(st.back.width - sx, VIEW_W + 1), sh = Math.min(st.back.height - sy, VIEW_H + 1);
   if (sw > 0 && sh > 0) g.drawImage(st.back, sx, sy, sw, sh, sx, sy, sw, sh);
+  // Scene state overlay (render-only reading of world state, e.g. the arena's boss phase).
+  const ov = st.built && st.built.overlayKey && st.built.overlays[st.built.overlayKey(world)];
+  if (ov && sw > 0 && sh > 0) g.drawImage(ov, sx, sy, sw, sh, sx, sy, sw, sh);
   const t = world.t || 0, still = ENV_OPTS.detail === 'low';
   for (const a of comp.anim) {
     if (a.plane === 'deep') continue; // baked into the back cache
@@ -328,10 +356,13 @@ export function drawEnvWorldBack(g, world, cam) {
   const pal = zonePalette(zone, dir), rgb = hexToRgb(pal.f).join(','), gain = dir.lightGain * (still ? 0.8 : 1);
   g.save();
   g.globalCompositeOperation = 'lighter';
-  for (const L of comp.lights) {
-    if (!inView(L.x - L.r, L.y - L.r, L.r * 2, L.r * 2, cam, 0)) continue;
-    g.globalAlpha = Math.min(1, L.k * gain * flicker(L.seed, t));
-    g.drawImage(lightSprite(L.r, rgb), L.x - L.r, L.y - L.r);
+  // Scene rooms: light is baked into the architecture as banded clusters and rim light, so the
+  // M4 additive circular glows (repeated along slag and props) are not drawn at all.
+  for (const L of st.scene ? [] : comp.lights) {
+    const r = L.r, k = L.k;
+    if (!inView(L.x - r, L.y - r, r * 2, r * 2, cam, 0)) continue;
+    g.globalAlpha = Math.min(1, k * gain * flicker(L.seed, t));
+    g.drawImage(lightSprite(r, rgb), L.x - r, L.y - r);
   }
   g.restore();
   drawAmbient(g, st, t, cam);
@@ -344,6 +375,16 @@ export function drawEnvWorldFront(g, world, cam) {
   const sx = Math.max(0, Math.floor(cam.x)), sy = Math.max(0, Math.floor(cam.y));
   const sw = Math.min(st.front.width - sx, VIEW_W + 1), sh = Math.min(st.front.height - sy, VIEW_H + 1);
   if (sw > 0 && sh > 0) g.drawImage(st.front, sx, sy, sw, sh, sx, sy, sw, sh);
+  const built = st.built;
+  if (built) {
+    const solidAt = plainSolid(world.level);
+    if (!st.rim) st.rim = buildRim(world.level, st.zone, st.dir, built.lights, solidAt, ENV_OPTS);
+    if (sw > 0 && sh > 0) g.drawImage(st.rim, sx, sy, sw, sh, sx, sy, sw, sh);
+    if (built.fg) {
+      if (!st.mask) st.mask = buildInteriorMask(world.level, solidAt);
+      drawSceneFg(g, built, st.mask, cam);
+    }
+  }
 }
 
 // --- ambience: stateless particles (a pure function of time; nothing to update or reset) ---------
