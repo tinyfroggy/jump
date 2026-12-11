@@ -18,3 +18,8 @@ dist/
 
 # M3: all chapter video clips stay out of git (cut-media.mjs regenerates them from the recordings).
 reports/m3-first-trial/media/**/*.mp4
+
+# Gameplay showcase: scripted capture videos stay out of git (regenerate with tools/capture, see reports/gameplay-showcase/README.md).
+reports/gameplay-showcase/media/*.mp4
+reports/gameplay-showcase/media/.frames/
+reports/gameplay-showcase/media/.card/
