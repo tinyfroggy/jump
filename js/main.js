@@ -12,6 +12,7 @@ import { createMenu, openMenu, openTitle, updateMenu, menuLabels } from './ui/me
 import * as TUNING from './tuning.js';
 import { startChapter, chapterRetry, hasSave, saveSummary, devEnterRoom, chapterRoomList } from './chapter/chapter.js';
 import { exportJson, events } from './chapter/analytics.js';
+import { exportJson as worksExportJson, events as worksEvents, flushAnalytics as worksFlush } from './works/analytics.js';
 import { fmtTime } from './chapter/render.js';
 import { startWorks, hasSave as worksHasSave, saveSummary as worksSaveSummary, devEnterRoom as worksEnterRoom, openUi as worksOpenUi, MODE as WORKS_MODE, WORKS_ROOMS } from './works/run.js';
 import './works/ui.js'; // The Unending Works: keyboard / mouse / controller input for its screens
@@ -60,15 +61,15 @@ function startingLevel() {
 }
 
 // Local-only analytics export: a JSON file the player saves. Nothing is sent anywhere.
-function exportAnalytics() {
+function exportAnalytics(json = exportJson(), name = 'first-trial-analytics.json') {
   try {
-    const url = URL.createObjectURL(new Blob([exportJson()], { type: 'application/json' }));
-    const a = Object.assign(document.createElement('a'), { href: url, download: 'first-trial-analytics.json' });
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: name });
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast(world, 'Play data saved as first-trial-analytics.json');
+    toast(world, `Play data saved as ${name}`);
   } catch {
     toast(world, 'Export failed in this browser');
   }
@@ -95,7 +96,9 @@ const menuActions = {
     if (!s || s.complete) return s && s.complete ? 'Trial passed. Begin again any time.' : null;
     return `Saved: ${s.room} · ${fmtTime(s.time)} · ${s.owned} weapons · ${s.relics} relics`;
   },
-  exportAnalytics,
+  exportAnalytics: () => exportAnalytics(),
+  worksPlayed: () => worksEvents().length > 0,
+  worksExport: () => { worksFlush(); exportAnalytics(worksExportJson(), 'unending-works-analytics.json'); },
   // The Unending Works (js/works/run.js). New Game asks first when a save exists (js/ui/menu.js).
   worksSaved: () => worksHasSave(),
   worksInfo: () => worksSaveSummary(),

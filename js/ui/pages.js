@@ -117,7 +117,7 @@ const PAGES = {
     wide: 280,
     help: false,
     rows: [
-      { label: 'JUMP · Chapter 1: The First Trial', header: true },
+      { label: 'JUMP · The Unending Works', header: true },
       { label: 'Game design, code and levels', value: 'the JUMP project', dim: true },
       { label: 'Pixel art', value: 'made for this project', dim: true },
       { label: 'Music and sound', value: 'synthesised live', dim: true },

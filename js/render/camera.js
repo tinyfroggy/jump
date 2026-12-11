@@ -135,6 +135,22 @@ export function updateCamera(world, dt) {
     case 'E': updateE(world, dt); break;
     default: updateA(world, dt);
   }
+  if (world.camFocus) applyFocus(world, dt);
+}
+
+// A second point of interest (The Unending Works: a boss far above the fight). The view moves
+// toward the midpoint of the player and the focus, but never so far that the player leaves a
+// 56 px margin; eased, so it is frame-rate independent. Unset world.camFocus = camera unchanged.
+const FOCUS = { margin: 56, rate: 5 };
+function applyFocus(world, dt) {
+  const f = world.camFocus, c = center(world.player), cam = world.cam, lv = world.level;
+  const fit = (mid, pc, view, size) => {
+    const lo = pc - view + FOCUS.margin, hi = pc - FOCUS.margin;
+    return Math.max(0, Math.min(size - view, Math.max(lo, Math.min(hi, mid - view / 2))));
+  };
+  const k = ease(FOCUS.rate, dt);
+  cam.x += (fit((c.x + f.x) / 2, c.x, VIEW_W, lv.width) - cam.x) * k;
+  cam.y += (fit((c.y + f.y) / 2, c.y, VIEW_H, lv.height) - cam.y) * k;
 }
 
 // Integer-pixel view used for drawing (and the reticle): rounding plus screen shake.

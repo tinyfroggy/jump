@@ -64,6 +64,7 @@ const WORKS_TITLE_ITEMS = [
   { label: 'Training', action: 'training' },
   { label: 'Settings', action: 'settings' },
   { label: 'Credits', action: 'credits' },
+  { label: 'Export play data (local)', action: 'worksExport', when: (w, a) => !!(a.worksPlayed && a.worksPlayed()), help: 'Download the Works\' local play data (no personal data) as a file.' },
 ];
 const TRAINING_ITEMS = [
   { label: 'Tutorial', action: 'tutorial', help: 'Movement, weapons and the sword, one lesson at a time.' },
@@ -159,6 +160,7 @@ function activate(menu, world, actions, item) {
     actions.exportAnalytics();
     return;
   }
+  if (item.action === 'worksExport') { actions.worksExport(); return; }
   if (item.action === 'training') {
     Object.assign(menu, { screen: 'training', cursor: 0, hits: [] });
     return;

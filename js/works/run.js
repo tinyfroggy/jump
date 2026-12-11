@@ -223,6 +223,7 @@ export function leaveWorks(world) {
   if (run) { persist(run); flushAnalytics(); }
   world.works = null;
   world.mode = null;
+  world.camFocus = null;
   world.damagePlayer = null;
   world.onEnemyHit = null;
   if (world.player) { world.player.iframeT = 0; world.player.hurtT = 0; }
@@ -243,6 +244,7 @@ function enterRoom(world, id, how) {
   const level = buildLevel(world, info);
   world.level = level;
   world.levelId = `works:${id}`;
+  world.camFocus = null;
   world.enemies = info.ents.filter(e => e.type === 'enemy').map(e => createEnemy(e.spawn));
   world.hostiles = [];
   world.podLaunch = null;
@@ -778,6 +780,9 @@ function afterStep(world, dt) {
     if (pk.taken || (bossLocked && pk.gun)) continue; // a boss room's reward appears after victory
     if (touches(p, pk.x, pk.bottom - 4, TOUCH, TOUCH + 8)) collect(world, pk);
   }
+  // Keep a hovering boss in frame while its attempt runs (js/render/camera.js applyFocus).
+  world.camFocus = run.boss && run.boss.st.active && !run.boss.impl.defeated(run.boss.st) && Number.isFinite(run.boss.st.cy)
+    ? { x: run.boss.st.cx, y: run.boss.st.cy } : null;
   if (run.boss) {
     const B = run.boss, st = B.st;
     const wasActive = !!st.active;
