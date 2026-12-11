@@ -37,10 +37,10 @@ const META = {
   C2: { name: "Technician's Post", cond: { H: 'shutter:C2' }, params: { n: ['technician'] } },
   C3: { name: 'Hook Cradle', params: { u: [{ to: 'B3' }] } },
   C4: { name: 'Hanging Rail', params: { m: ['plate'], l: ['ladder:C1'] } },
-  C5: { name: 'Ledger Stacks' },
+  C5: { name: 'Ledger Stacks', entries: { C4: [13, 14] } },
   C6: { name: 'Conduit Throat', params: { n: ['conduit'], m: ['haste'] } },
   C7: { name: 'Archive Gate', cond: { H: 'shutter:C2' }, params: { l: ['lift:C7', 'shutter:C2'], j: [{ to: 'A7' }] } },
-  C8: { name: 'Registrar Hall', boss: 'registrar' },
+  C8: { name: 'Registrar Hall', boss: 'registrar', entries: { C7: [4, 15] } },
 };
 
 export const ROOMS = {};
