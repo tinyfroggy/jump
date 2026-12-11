@@ -14,6 +14,8 @@ import { drawChapterBack, drawChapterWorld, drawChapterHud, hidePlayer, zoneCard
 import { envActive, drawEnvBack, drawEnvWorldBack, drawEnvWorldFront, drawVignette } from '../env/env.js';
 import { drawHome, homeVisible } from '../ui/home.js';
 import { drawFps } from '../ui/fps.js';
+import { drawWorksWorld, drawWorksFront, drawWorksHud, worksHidePlayer } from '../works/render.js';
+import { drawWorksTitle } from '../works/title.js';
 
 const PAD_RETICLE = 40;
 
@@ -53,7 +55,10 @@ export function render(screen, world, input, menu) {
   if (homeVisible(menu) && envActive()) {
     // Capture tooling may pin the clock (JUMP.homeT); otherwise wall-clock time.
     const J = typeof window !== 'undefined' && window.JUMP;
-    drawHome(g, J && J.homeT != null ? J.homeT : performance.now() / 1000);
+    const homeT = J && J.homeT != null ? J.homeT : performance.now() / 1000;
+    // The whole game's title (The Unending Works) has its own scene; the M4 home stays for the chapter.
+    if (menu.root === 'works') drawWorksTitle(g, homeT);
+    else drawHome(g, homeT);
     screen.present();
     drawMenu(screen, menu, world, input.padActive);
     drawFps(screen);
@@ -80,27 +85,33 @@ export function render(screen, world, input, menu) {
     drawVignette(g);
     g.restore();
   }
-  if (ch) drawChapterWorld(g, world);
+  const wk = world.works;
+  if (ch || wk) drawChapterWorld(g, world); // animated tiles and gates (rooms of both modes)
+  if (wk) drawWorksWorld(g, world);
   renderProps(g, world);
   for (const e of world.enemies) renderEnemy(g, e, world);
   renderWeaponsWorld(g, world);
   world.effects.renderGhosts(g);
-  const hide = ch && hidePlayer(world);
+  const hide = (ch && hidePlayer(world)) || (wk && worksHidePlayer(world));
   if (!hide) drawPlayer(g, world);
   // While slashing, the blade replaces the held weapon for the slash's duration (visual only).
   if (!hide) renderHeldWeapon(g, world, !!world.sword.slash);
   if (!hide) renderSword(g, world);
   renderWeaponsOverlay(g, world);
   renderHostiles(g, world);
+  if (wk) drawWorksFront(g, world);
   world.effects.render(g);
   if (world.debug.on) drawDebugWorld(g, world);
-  if (!menu.open && !(ch && ch.finished)) drawCrosshair(g, crosshairAt(screen, world, input));
+  // No crosshair while a menu, a finished chapter or a Works screen (dialog, rest, map, scene, fade) is up.
+  const wkBusy = wk && (wk.ui || wk.fade);
+  if (!menu.open && !(ch && ch.finished) && !wkBusy) drawCrosshair(g, crosshairAt(screen, world, input));
   g.restore();
   screen.present();
   // Capture tooling only (room recognition without labels): JUMP.noHud hides HUD and banners.
   const noHud = typeof window !== 'undefined' && window.JUMP && window.JUMP.noHud;
-  if (!noHud) drawHud(screen, world, input.padActive, menu.open || (ch && zoneCardShowing(world)));
+  if (!noHud) drawHud(screen, world, input.padActive, menu.open || (ch && zoneCardShowing(world)) || !!(wk && wk.ui), { weapons: !wk });
   if (ch && !noHud) drawChapterHud(screen, world);
+  if (wk) drawWorksHud(screen, world, cam, input.padActive, { menuOpen: menu.open, noHud });
   if (world.debug.on) drawDebugPanel(screen, world, cam, input);
   drawMenu(screen, menu, world, input.padActive);
   drawFps(screen);

@@ -18,20 +18,24 @@ const SWITCH_HELP = {
 
 const inTrial = world => !!world.chapter;
 const notTrial = world => !world.chapter;
+const inWorks = world => !!world.works;
+const inSandbox = world => !world.chapter && !world.works; // tutorial and training rooms
 const inTraining = world => !world.chapter && world.levelId === 'test';
 const MAIN_ITEMS = [
   { label: 'Resume', action: 'resume' },
-  { label: 'Loadout', action: 'loadout' },
+  { label: 'Map', action: 'worksMap', when: inWorks },
+  { label: 'Loadout', action: 'loadout', when: world => !world.works || world.arsenal.slots.length > 1 },
   { label: 'Go to station', action: 'stations', when: (world, actions) => actions.stationList().length > 0 },
-  { label: 'Weapon switching', action: 'switching', choice: world => SWITCH_LABELS[switchMode(world)] },
+  { label: 'Weapon switching', action: 'switching', choice: world => SWITCH_LABELS[switchMode(world)], when: world => !world.works || world.arsenal.slots.length > 1 },
   { label: 'Settings', action: 'settings' },
   { label: 'Developer tools', action: 'devtools', when: inTraining },
-  { label: 'Restart from checkpoint', action: 'restart', when: notTrial },
+  { label: 'Restart from checkpoint', action: 'restart', when: inSandbox },
+  { label: 'Return to last rest', action: 'worksRetry', when: inWorks },
   { label: 'Restart from checkpoint', action: 'trialRetry', when: inTrial },
   { label: 'Restart chapter', action: 'trialRestart', when: inTrial, confirm: 'Restart The First Trial from the beginning? Your run (weapons, relics, time) is lost. Records are kept.' },
-  { label: 'Play tutorial', action: 'tutorial', when: notTrial },
-  { label: 'Training room', action: 'test', when: world => notTrial(world) && !inTraining(world) },
-  { label: 'Toggle controls help', action: 'help' },
+  { label: 'Play tutorial', action: 'tutorial', when: inSandbox },
+  { label: 'Training room', action: 'test', when: world => inSandbox(world) && !inTraining(world) },
+  { label: 'Toggle controls help', action: 'help', when: world => !world.works },
   { label: 'Export play data (local)', action: 'exportAnalytics', when: inTrial },
   { label: 'Return to title', action: 'title' },
 ];
@@ -50,8 +54,32 @@ const TITLE_ITEMS = [
   { label: 'Export play data (local)', action: 'exportAnalytics', when: (w, a) => a.trialPlayed && a.trialPlayed() },
 ];
 
-function titleItems(world, actions) {
-  return TITLE_ITEMS.filter(item => !item.when || item.when(world, actions));
+// The whole game's title (menu.root === 'works', set by js/main.js): The Unending Works first; the
+// Tutorial, the Sandbox and The First Trial live under Training, unchanged. Without a root the menu
+// is the M4 chapter title above (tests and the legacy flow rely on it).
+const WORKS_TITLE_ITEMS = [
+  { label: 'Continue', action: 'worksContinue', when: (w, a) => !!(a.worksSaved && a.worksSaved()) },
+  { label: 'New Game', action: 'worksNew', when: (w, a) => !(a.worksSaved && a.worksSaved()) },
+  { label: 'New Game', action: 'worksNew', when: (w, a) => !!(a.worksSaved && a.worksSaved()), confirm: 'Start a new game? The saved journey through the Works (map, tools, modules, shortcuts) is erased. Settings, Training and The First Trial are kept.' },
+  { label: 'Training', action: 'training' },
+  { label: 'Settings', action: 'settings' },
+  { label: 'Credits', action: 'credits' },
+];
+const TRAINING_ITEMS = [
+  { label: 'Tutorial', action: 'tutorial', help: 'Movement, weapons and the sword, one lesson at a time.' },
+  { label: 'Sandbox', action: 'test', help: 'The training room: every weapon, targets and turrets. Nothing is saved.' },
+  { label: 'The First Trial · Continue', action: 'trialContinue', when: (w, a) => a.trialSaved(), help: 'Resume the saved run of the original chapter.' },
+  { label: 'The First Trial', action: 'trialNew', when: (w, a) => !a.trialSaved(), help: 'The original chapter: three zones, relics, a clock.' },
+  { label: 'The First Trial · New Run', action: 'trialNew', when: (w, a) => a.trialSaved(), confirm: 'Start a new run of The First Trial? Its saved run (weapons, relics, time) is replaced. Records are kept.', help: 'The original chapter from the start.' },
+  { label: 'Export play data (local)', action: 'exportAnalytics', when: (w, a) => a.trialPlayed && a.trialPlayed(), help: 'Download The First Trial\'s local play data as a file.' },
+];
+
+function titleItems(world, actions, menu) {
+  const list = menu && menu.root === 'works' ? WORKS_TITLE_ITEMS : TITLE_ITEMS;
+  return list.filter(item => !item.when || item.when(world, actions));
+}
+function trainingItems(world, actions) {
+  return TRAINING_ITEMS.filter(item => !item.when || item.when(world, actions));
 }
 
 const LOADOUT_HINT = {
@@ -92,7 +120,7 @@ function hitAt(menu, input) {
 
 // Where "back" from a sub-screen lands: the title or the pause menu, cursor on the item used.
 function toRoot(menu, world, actions, action) {
-  if (menu.home) Object.assign(menu, { screen: 'title', cursor: Math.max(0, titleItems(world, actions).findIndex(i => i.action === action)), hits: [], stack: [] });
+  if (menu.home) Object.assign(menu, { screen: 'title', cursor: Math.max(0, titleItems(world, actions, menu).findIndex(i => i.action === action)), hits: [], stack: [] });
   else Object.assign(menu, { screen: 'main', cursor: Math.max(0, mainItems(world, actions).findIndex(i => i.action === action)), hits: [], stack: [] });
 }
 
@@ -127,8 +155,12 @@ function activate(menu, world, actions, item) {
     openPage(menu, item.action);
     return;
   }
-  if (item.action === 'exportAnalytics' && menu.screen === 'title') { // a download; the title stays open
+  if (item.action === 'exportAnalytics' && (menu.screen === 'title' || menu.screen === 'training')) { // a download; the title stays open
     actions.exportAnalytics();
+    return;
+  }
+  if (item.action === 'training') {
+    Object.assign(menu, { screen: 'training', cursor: 0, hits: [] });
     return;
   }
   if (item.action === 'loadout') {
@@ -139,7 +171,7 @@ function activate(menu, world, actions, item) {
     Object.assign(menu, { back: menu.screen === 'opts' ? { page: menu.page, cursor: menu.cursor } : menu.screen, screen: 'switching', cursor: SWITCH_MODES.indexOf(switchMode(world)), hits: [] });
     return;
   }
-  if (menu.screen === 'title') {
+  if (menu.screen === 'title' || menu.screen === 'training') {
     closeMenu(menu);
     menu.home = false;
     actions[item.action]();
@@ -198,7 +230,7 @@ function updateSwitching(menu, input, world, actions) {
   const pick = input.pressed('click') && hit ? hit.index : input.pressed('confirm') ? menu.cursor : -1;
   const toMain = () => {
     if (menu.back && typeof menu.back === 'object') backTo(menu, menu.back);
-    else if (menu.back === 'title') Object.assign(menu, { screen: 'title', cursor: Math.max(0, titleItems(world, actions).findIndex(item => item.action === 'switching')), hits: [] });
+    else if (menu.back === 'title') Object.assign(menu, { screen: 'title', cursor: Math.max(0, titleItems(world, actions, menu).findIndex(item => item.action === 'switching')), hits: [] });
     else Object.assign(menu, { screen: 'main', cursor: mainItems(world, actions).findIndex(item => item.action === 'switching'), hits: [] });
   };
   if (pick >= 0) {
@@ -240,9 +272,20 @@ function updateLoadout(menu, input, world) {
 }
 
 function updateTitle(menu, input, world, actions) {
-  const items = titleItems(world, actions), hit = navList(menu, input, items.length);
+  const items = titleItems(world, actions, menu), hit = navList(menu, input, items.length);
   if (input.pressed('click') && hit) activate(menu, world, actions, items[hit.index]);
   else if (input.pressed('confirm')) activate(menu, world, actions, items[menu.cursor]);
+}
+
+// Training (from the Works title): the original modes. Back returns to the title on 'Training'.
+function updateTraining(menu, input, world, actions) {
+  const items = trainingItems(world, actions), hit = navList(menu, input, items.length);
+  if (input.pressed('click') && hit) activate(menu, world, actions, items[hit.index]);
+  else if (input.pressed('confirm')) activate(menu, world, actions, items[menu.cursor]);
+  else if (input.pressed('back') || input.pressed('menu')) {
+    play('menuMove');
+    toRoot(menu, world, actions, 'training');
+  }
 }
 
 // Options pages (settings, credits, developer tools): up/down choose a row, left/right change its
@@ -312,7 +355,7 @@ function updateConfirm(menu, input, world, actions) {
     menu.screen = c.from;
     menu.cursor = c.cursor;
     activate(menu, world, actions, c.item);
-  } else if (pick === 1 || input.pressed('back') || (input.pressed('menu') && c.from !== 'title')) {
+  } else if (pick === 1 || input.pressed('back') || (input.pressed('menu') && c.from !== 'title' && c.from !== 'training')) {
     play('menuMove');
     back();
   }
@@ -321,6 +364,7 @@ function updateConfirm(menu, input, world, actions) {
 export function updateMenu(menu, input, world, actions) {
   menu.actions = menu.actions || actions;
   if (menu.screen === 'title') updateTitle(menu, input, world, actions);
+  else if (menu.screen === 'training') updateTraining(menu, input, world, actions);
   else if (menu.screen === 'confirm') updateConfirm(menu, input, world, actions);
   else if (menu.screen === 'loadout') updateLoadout(menu, input, world);
   else if (menu.screen === 'stations') updateStations(menu, input, world, actions);
@@ -332,7 +376,8 @@ export function updateMenu(menu, input, world, actions) {
 
 // Labels of the rows on the current screen (tests and capture tooling navigate by label).
 export function menuLabels(menu, world, actions = menu.actions) {
-  if (menu.screen === 'title') return titleItems(world, actions).map(i => i.label);
+  if (menu.screen === 'title') return titleItems(world, actions, menu).map(i => i.label);
+  if (menu.screen === 'training') return trainingItems(world, actions).map(i => i.label);
   if (menu.screen === 'main') return mainItems(world, actions).map(i => i.label);
   if (menu.screen === 'opts' || menu.screen === 'rebind') return optionsPage(menu.page, { world, actions, menu }).rows.map(r => r.label);
   if (menu.screen === 'switching') return SWITCH_MODES.map(m => SWITCH_LABELS[m]);
@@ -452,7 +497,8 @@ function drawLoadout(ctx, screen, menu, world, size, padActive) {
 // Title: the home scene is already in the view (js/ui/home.js); the menu sits left, under the logo;
 // a save preview card appears on the right while Continue is highlighted.
 function drawTitle(ctx, screen, menu, world, size, actions) {
-  const S = screen.scale, items = titleItems(world, actions);
+  if (menu.root === 'works') { drawWorksTitleMenu(ctx, screen, menu, world, size, actions); return; }
+  const S = screen.scale, items = titleItems(world, actions, menu);
   const at = { x: Math.round(screen.offX + 22 * S), y: Math.round(screen.offY + 66 * S) };
   const box = drawRows(ctx, screen, menu, 'CHAPTER 1 · THE FIRST TRIAL', items.map(i => ({ text: i.label })), size, { wide: 168, at });
   const sel = items[menu.cursor];
@@ -462,6 +508,58 @@ function drawTitle(ctx, screen, menu, world, size, actions) {
     ctx.fillStyle = UI.dim;
     ctx.fillText('Trial passed. Begin again any time.', box.x + 12 * S, box.y + box.height + 6 * S);
   }
+}
+
+// The whole game's title: the menu under the logo, a save card on the right while Continue is lit.
+function drawWorksTitleMenu(ctx, screen, menu, world, size, actions) {
+  const S = screen.scale, items = titleItems(world, actions, menu);
+  const at = { x: Math.round(screen.offX + 22 * S), y: Math.round(screen.offY + 66 * S) };
+  const box = drawRows(ctx, screen, menu, 'THE UNENDING WORKS', items.map(i => ({ text: i.label })), size, { wide: 168, at });
+  const sel = items[menu.cursor], info = actions.worksInfo && actions.worksInfo();
+  if (sel && sel.action === 'worksContinue' && info) drawWorksPreview(ctx, screen, info, size);
+  else if (info && info.complete && menu.screen === 'title') {
+    ctx.fillStyle = UI.dim;
+    ctx.fillText('The Registrar is unwritten. The Works stay open.', box.x + 12 * S, box.y + box.height + 6 * S);
+  }
+}
+
+function drawTraining(ctx, screen, menu, world, size, actions) {
+  const S = screen.scale, items = trainingItems(world, actions);
+  const at = homeColumn(screen, items.length, size);
+  const box = drawRows(ctx, screen, menu, 'TRAINING', items.map(i => ({ text: i.label })), size, { wide: 200, at });
+  const sel = items[menu.cursor];
+  const info = actions.trialInfo && actions.trialInfo();
+  if (sel && sel.action === 'trialContinue' && info && !info.complete) drawSavePreview(ctx, screen, info, size);
+  if (sel && sel.help && menu.screen === 'training') helpBox(ctx, screen, box.x, box.y + box.height - 2 * S, box.width, sel.help, size);
+}
+
+// The Works save card (js/works/run.js saveSummary): room and district, time, rooms, deaths, tools.
+function drawWorksPreview(ctx, screen, info, size) {
+  const S = screen.scale, lh = Math.round(size * 1.6), width = 164 * S, height = 44 * S + lh * 5;
+  const x = Math.round(screen.offX + VIEW_W * S - width - 22 * S), y = Math.round(screen.offY + 66 * S);
+  frame(ctx, S, x, y, width, height);
+  emblem(ctx, S, emblemFor(info.zone), x + 10 * S, y + 9 * S);
+  ctx.fillStyle = UI.gold;
+  const name = wrapText(ctx, info.room || '', width - 42 * S)[0] || '';
+  ctx.fillText(name, x + 32 * S, y + 9 * S);
+  ctx.fillStyle = UI.dim;
+  ctx.fillText(info.complete ? `${info.zone} · complete` : info.zone || '', x + 32 * S, y + 9 * S + Math.round(size * 1.2));
+  let ly = y + 30 * S;
+  const row = (k, v) => { ctx.fillStyle = UI.dim; ctx.fillText(k, x + 10 * S, ly); ctx.fillStyle = UI.ink; ctx.fillText(v, x + 70 * S, ly); ly += lh; };
+  row('Time', fmtTime(info.time || 0));
+  row('Rooms', String(info.visited || 0));
+  row('Deaths', String(info.deaths || 0));
+  row('Modules', String(info.modules || 0));
+  ctx.fillStyle = UI.dim;
+  ctx.fillText('Tools', x + 10 * S, ly);
+  let ix = x + 70 * S;
+  for (const g of info.guns || []) {
+    const icon = ART[`icon_${g}`];
+    if (icon) { ctx.drawImage(icon[0], ix, ly - 2 * S, 13 * S, 13 * S); ix += 15 * S; }
+  }
+  const hook = ART.wk_icon_hook;
+  if (info.hook && hook) ctx.drawImage(hook[0], ix, ly - S, 10 * S, 10 * S);
+  if (!(info.guns || []).length && !info.hook) { ctx.fillStyle = UI.ink; ctx.fillText('None yet', x + 70 * S, ly); }
 }
 
 // Title-context pages (settings, credits) sit in the title menu's column, under the logo, so the
@@ -571,9 +669,10 @@ export function drawMenu(screen, menu, world, padActive) {
   setFont(ctx, size);
   const under = menu.screen === 'confirm' ? menu.confirm.from : null;
   if (menu.screen === 'title' || under === 'title') drawTitle(ctx, screen, menu, world, size, actions);
+  if (menu.screen === 'training' || under === 'training') drawTraining(ctx, screen, menu, world, size, actions);
   if (menu.screen === 'confirm') {
     if (under === 'opts') drawOptions(ctx, screen, menu, world, size, actions);
-    if (under === 'opts' || under === 'title' || under === 'main') {
+    if (under === 'opts' || under === 'title' || under === 'main' || under === 'training') {
       ctx.fillStyle = 'rgba(5,3,8,0.55)';
       ctx.fillRect(0, 0, screen.canvas.width, screen.canvas.height);
     }
@@ -583,6 +682,6 @@ export function drawMenu(screen, menu, world, padActive) {
   else if (menu.screen === 'switching') drawSwitching(ctx, screen, menu, world, size);
   else if (menu.screen === 'opts') drawOptions(ctx, screen, menu, world, size, actions);
   else if (menu.screen === 'rebind') drawRebind(ctx, screen, menu, world, size, actions);
-  else if (menu.screen !== 'title') drawMain(ctx, screen, menu, world, size, actions);
+  else if (menu.screen !== 'title' && menu.screen !== 'training') drawMain(ctx, screen, menu, world, size, actions);
   drawFooter(ctx, screen, menu, size, padActive, world, actions);
 }

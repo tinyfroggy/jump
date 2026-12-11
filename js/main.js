@@ -13,6 +13,8 @@ import * as TUNING from './tuning.js';
 import { startChapter, chapterRetry, hasSave, saveSummary, devEnterRoom, chapterRoomList } from './chapter/chapter.js';
 import { exportJson, events } from './chapter/analytics.js';
 import { fmtTime } from './chapter/render.js';
+import { startWorks, hasSave as worksHasSave, saveSummary as worksSaveSummary, devEnterRoom as worksEnterRoom, openUi as worksOpenUi, MODE as WORKS_MODE, WORKS_ROOMS } from './works/run.js';
+import './works/ui.js'; // The Unending Works: keyboard / mouse / controller input for its screens
 import { setDirection, DIRECTIONS } from './env/direction.js';
 import { ENV_OPTS, clearEnvCache, sceneStats } from './env/env.js';
 import { clearKitCache } from './env/kit.js';
@@ -33,6 +35,7 @@ loadSettings(); // M4 player settings (presentation, audio, controls); invalid v
 const screen = new Screen(document.getElementById('screen'));
 const input = new Input(screen.canvas);
 const menu = createMenu();
+menu.root = 'works'; // the whole game's title: The Unending Works (js/ui/menu.js WORKS_TITLE_ITEMS)
 const world = createWorld();
 const params = new URLSearchParams(location.search);
 if (params.has('debug')) world.debug.on = true;
@@ -73,7 +76,7 @@ function exportAnalytics() {
 
 // Behind the opaque title screen a level must exist; the sandbox room is used (never the chapter).
 function toTitle() {
-  if (world.chapter || !world.level) loadLevel(world, 'test');
+  if (world.chapter || world.works || !world.level) loadLevel(world, 'test');
   openTitle(menu);
 }
 
@@ -93,7 +96,15 @@ const menuActions = {
     return `Saved: ${s.room} · ${fmtTime(s.time)} · ${s.owned} weapons · ${s.relics} relics`;
   },
   exportAnalytics,
-  title: () => { if (world.chapter) loadLevel(world, 'test'); },
+  // The Unending Works (js/works/run.js). New Game asks first when a save exists (js/ui/menu.js).
+  worksSaved: () => worksHasSave(),
+  worksInfo: () => worksSaveSummary(),
+  worksContinue: () => { leaveTraining(); startWorks(world, 'continue'); },
+  worksNew: () => { leaveTraining(); startWorks(world, 'new'); },
+  worksMap: () => { if (world.works && !world.works.ui) worksOpenUi(world, { kind: 'map' }); },
+  worksRetry: () => { if (world.works && !world.works.fade) WORKS_MODE.retry(world); },
+  // Return to title: the Works and the chapter save and leave; the sandbox stands behind the title.
+  title: () => { if (world.chapter || world.works) loadLevel(world, 'test'); },
   help: () => { world.showHelp = !world.showHelp; },
   // Player setting (menu): saved.
   setSwitchMode: m => setSwitchMode(world, m),
@@ -220,7 +231,7 @@ function step(dt) {
       openTitle(menu);
       clearTransientInput(world);
     } else stepGame(world, input, dt);
-  } else if (menu.open || input.pressed('menu')) stepMenu();
+  } else if (menu.open || (input.pressed('menu') && !(world.works && world.works.ui))) stepMenu(); // an open Works screen takes Esc / Start itself (close)
   else {
     padPageKeys();
     updateAim();
@@ -238,6 +249,13 @@ else if (['new', 'continue'].includes(params.get('trial'))) {
   startChapter(world, params.get('trial'));
   const room = params.get('room');
   if (room && chapterRoomList().some(r => r.id === room)) devEnterRoom(world, room);
+} else if (['new', 'continue'].includes(params.get('works'))) {
+  // Developer / capture: straight into The Unending Works (&room=<id> enters a room as a dev run,
+  // which never touches the player's save).
+  loadLevel(world, 'test');
+  startWorks(world, params.get('works'), { skipScene: params.has('noscene') });
+  const room = params.get('room');
+  if (room && WORKS_ROOMS[room]) worksEnterRoom(world, room);
 } else toTitle();
 // ?switch=manual|assisted|sequence: session override, the saved preference is untouched.
 if (SWITCH_MODES.includes(params.get('switch'))) setSwitchMode(world, params.get('switch'), { save: false });
@@ -260,7 +278,7 @@ function frame(now) {
     input.poll();
     updateAim();
   }
-  screen.canvas.style.cursor = menu.open ? 'default' : 'none';
+  screen.canvas.style.cursor = menu.open || (world.works && world.works.ui) ? 'default' : 'none';
   // Music follows what is on screen (presentation only).
   if (menu.open && menu.home) setMusicScene('title');
   else setMusicScene('zone', zoneOf(levelId(world.level)), menu.open);
@@ -276,6 +294,14 @@ window.JUMP = {
   step,
   loadLevel: id => loadLevel(world, id),
   startChapter: mode => startChapter(world, mode),
+  // The Unending Works tooling: start (mode 'new' | 'continue', opts { dev, skipScene }), enter a
+  // room as a dev run (key: the neighbour to arrive from; grant: { guns, hook, flags }).
+  works: {
+    start: (mode = 'new', opts = {}) => { menu.open = false; menu.home = false; return startWorks(world, mode, opts); },
+    enter: (id, key = null, grant = null) => worksEnterRoom(world, id, key, grant),
+    openUi: ui => worksOpenUi(world, ui),
+    run: () => world.works,
+  },
   enterRoom: id => devEnterRoom(world, id),
   respawn: () => respawn(world),
   MOVE,
