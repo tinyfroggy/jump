@@ -1,0 +1,161 @@
+{
+ "meta": {
+  "generated": "2026-12-10T21:41:25.161Z",
+  "tile": 16,
+  "step": "1/120 s",
+  "move": {
+   "maxRun": 110,
+   "gravity": 900,
+   "jumpV": 290
+  },
+  "sword": {
+   "dashSpeed": 420,
+   "dashTime": 0.15,
+   "dashKeep": 0.45,
+   "momentumMode": "aware",
+   "dashCharges": 1,
+   "rechargeDelay": 0.3,
+   "recharge": 0.6,
+   "groundDashUsesCharge": true,
+   "groundDownProject": true,
+   "ghostChance": 0.5,
+   "cooldown": 0.4,
+   "slashTime": 0.18,
+   "reach": 22,
+   "arcDot": 0.15,
+   "sweep": 1.1,
+   "damage": 1,
+   "knock": 220,
+   "lift": 80,
+   "deflectWindow": 0.1,
+   "invulnTime": 0.125,
+   "rewardCooldown": 0.1,
+   "pogoV": 320,
+   "pogoAimY": 0.5,
+   "pogoKeepX": 0.7,
+   "buffer": 0.067
+  },
+  "hookRange": 300
+ },
+ "rows": [
+  {
+   "kind": "horizontal",
+   "name": "run jump",
+   "across": 4.7,
+   "up": 3.02,
+   "weapons": "sword only"
+  },
+  {
+   "kind": "horizontal",
+   "name": "run jump + double jump",
+   "across": 7.85,
+   "up": 5.66,
+   "weapons": "sword only"
+  },
+  {
+   "kind": "horizontal",
+   "name": "run jump + double jump + sword dash",
+   "across": 13.75,
+   "up": 6.35,
+   "weapons": "sword only"
+  },
+  {
+   "kind": "horizontal",
+   "name": "run jump + sword dash + double jump",
+   "across": 14.06,
+   "up": 6.35,
+   "weapons": "sword only"
+  },
+  {
+   "kind": "horizontal",
+   "name": "run jump + pistol (down-back) + double jump + sword dash",
+   "across": 21.75,
+   "up": 8.1,
+   "weapons": "pistol"
+  },
+  {
+   "kind": "horizontal",
+   "name": "run jump + double jump + sniper (backwards)",
+   "across": 25.34,
+   "up": 5.66,
+   "weapons": "sniper"
+  },
+  {
+   "kind": "horizontal",
+   "name": "run jump + double jump + machine gun float (down-back)",
+   "across": 18.22,
+   "up": 5.66,
+   "weapons": "machinegun"
+  },
+  {
+   "kind": "horizontal",
+   "name": "run jump + rocket (down-back) + double jump + sword dash",
+   "across": 34.15,
+   "up": 18.27,
+   "weapons": "rpg"
+  },
+  {
+   "kind": "vertical",
+   "name": "jump",
+   "across": 0,
+   "up": 3.02,
+   "weapons": "sword only"
+  },
+  {
+   "kind": "vertical",
+   "name": "jump + double jump",
+   "across": 0,
+   "up": 5.66,
+   "weapons": "sword only"
+  },
+  {
+   "kind": "vertical",
+   "name": "jump + double jump + sword up",
+   "across": 0,
+   "up": 10.67,
+   "weapons": "sword only"
+  },
+  {
+   "kind": "vertical",
+   "name": "jump + double jump + pistol down",
+   "across": 0,
+   "up": 11.24,
+   "weapons": "pistol"
+  },
+  {
+   "kind": "vertical",
+   "name": "jump + double jump + pistol down + sword up",
+   "across": 0,
+   "up": 16.25,
+   "weapons": "pistol"
+  },
+  {
+   "kind": "vertical",
+   "name": "rocket jump (floor)",
+   "across": -0.39,
+   "up": 25.1,
+   "weapons": "rpg"
+  },
+  {
+   "kind": "vertical",
+   "name": "rocket jump + double jump",
+   "across": -0.39,
+   "up": 27.73,
+   "weapons": "rpg"
+  },
+  {
+   "kind": "vertical",
+   "name": "rocket jump + double jump + sword up",
+   "across": -0.39,
+   "up": 32.74,
+   "weapons": "rpg"
+  },
+  {
+   "kind": "vertical",
+   "name": "rocket jump + double jump + pistol down + sword up",
+   "across": -0.39,
+   "up": 38.32,
+   "weapons": "rpg pistol"
+  }
+ ]
+}

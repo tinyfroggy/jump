@@ -55,6 +55,9 @@ const SOUNDS = {
   pickup: () => { tone(660, 0.08, 'square', 0.05); tone(990, 0.16, 'square', 0.04, 300); },
   checkpoint: () => tone(520, 0.18, 'triangle', 0.07, 260),
   portal: () => { tone(330, 0.4, 'sine', 0.08, 600); noise(0.3, 0.05, 3000); },
+  // The First Trial (chapter enemies and boss)
+  enemyCharge: () => tone(240, 0.22, 'sawtooth', 0.04, 420),
+  enemyShot: () => tone(300, 0.1, 'sine', 0.05, -180),
   menuMove: () => tone(700, 0.03, 'square', 0.025),
   menuSelect: () => tone(880, 0.06, 'square', 0.04, 200),
 };

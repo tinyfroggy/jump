@@ -13,16 +13,37 @@ const SWITCH_HELP = {
 import { COLORS, fontSize, setFont } from './theme.js';
 import { pickText, wrapText } from './text.js';
 
+const inTrial = world => !!world.chapter;
+const notTrial = world => !world.chapter;
 const MAIN_ITEMS = [
   { label: 'Resume', action: 'resume' },
   { label: 'Loadout', action: 'loadout' },
   { label: 'Go to station', action: 'stations', when: (world, actions) => actions.stationList().length > 0 },
   { label: 'Weapon switching', action: 'switching', choice: world => SWITCH_LABELS[switchMode(world)] },
-  { label: 'Restart from checkpoint', action: 'restart' },
-  { label: 'Play tutorial', action: 'tutorial' },
-  { label: 'Test room', action: 'test' },
+  { label: 'Restart from checkpoint', action: 'restart', when: notTrial },
+  { label: 'Restart from checkpoint', action: 'trialRetry', when: inTrial },
+  { label: 'Restart chapter', action: 'trialRestart', when: inTrial, confirm: 'Restart The First Trial from the beginning? Your run (weapons, relics, time) is lost. Records are kept.' },
+  { label: 'Play tutorial', action: 'tutorial', when: notTrial },
+  { label: 'Test room', action: 'test', when: notTrial },
   { label: 'Toggle controls help', action: 'help' },
+  { label: 'Export play data (local)', action: 'exportAnalytics', when: inTrial },
+  { label: 'Return to title', action: 'title' },
 ];
+
+// Title screen (startup). Items depend on whether a chapter run is saved.
+const TITLE_ITEMS = [
+  { label: 'The First Trial: Continue', action: 'trialContinue', when: (w, a) => a.trialSaved() },
+  { label: 'The First Trial: Begin', action: 'trialNew', when: (w, a) => !a.trialSaved() },
+  { label: 'The First Trial: New run', action: 'trialNew', when: (w, a) => a.trialSaved(), confirm: 'Start a new run? The saved run (weapons, relics, time) is replaced. Records are kept.' },
+  { label: 'Tutorial', action: 'tutorial' },
+  { label: 'Sandbox (test room)', action: 'test' },
+  { label: 'Weapon switching', action: 'switching', choice: world => SWITCH_LABELS[switchMode(world)] },
+  { label: 'Export play data (local)', action: 'exportAnalytics', when: (w, a) => a.trialPlayed() },
+];
+
+function titleItems(world, actions) {
+  return TITLE_ITEMS.filter(item => !item.when || item.when(world, actions));
+}
 
 const LOADOUT_HINT = {
   keys: 'A/D or ←/→ move · SPACE pick up / put down · ESC back · or click two slots to swap them',
@@ -40,8 +61,13 @@ export function createMenu() {
 }
 
 export function openMenu(menu) {
-  Object.assign(menu, { open: true, screen: 'main', cursor: 0, holding: false, hits: [] });
+  Object.assign(menu, { open: true, screen: 'main', cursor: 0, holding: false, hits: [], confirm: null });
   play('menuSelect');
+}
+
+// The title screen is a menu screen that cannot be closed with back / menu.
+export function openTitle(menu) {
+  Object.assign(menu, { open: true, screen: 'title', cursor: 0, holding: false, hits: [], confirm: null });
 }
 
 function closeMenu(menu) {
@@ -56,12 +82,31 @@ function hitAt(menu, input) {
 
 function activate(menu, world, actions, item) {
   play('menuSelect');
+  if (item.confirm && !menu.confirm) {
+    Object.assign(menu, { confirm: { item, from: menu.screen, cursor: menu.cursor }, screen: 'confirm', cursor: 1, hits: [] });
+    return;
+  }
+  menu.confirm = null;
+  if (item.action === 'title') {
+    actions.title();
+    openTitle(menu);
+    return;
+  }
+  if (item.action === 'exportAnalytics' && menu.screen === 'title') { // a download; the title stays open
+    actions.exportAnalytics();
+    return;
+  }
+  if (menu.screen === 'title' && item.action !== 'switching') {
+    closeMenu(menu);
+    actions[item.action]();
+    return;
+  }
   if (item.action === 'loadout') {
     Object.assign(menu, { screen: 'loadout', slot: world.arsenal.index, holding: false, hits: [] });
     return;
   }
   if (item.action === 'switching') {
-    Object.assign(menu, { screen: 'switching', cursor: SWITCH_MODES.indexOf(switchMode(world)), hits: [] });
+    Object.assign(menu, { back: menu.screen, screen: 'switching', cursor: SWITCH_MODES.indexOf(switchMode(world)), hits: [] });
     return;
   }
   if (item.action === 'stations') {
@@ -111,7 +156,9 @@ function updateSwitching(menu, input, world, actions) {
   if (input.pressed('up')) { menu.cursor = (menu.cursor + n - 1) % n; play('menuMove'); }
   if (input.pressed('down')) { menu.cursor = (menu.cursor + 1) % n; play('menuMove'); }
   const pick = input.pressed('click') && hit ? hit.index : input.pressed('confirm') ? menu.cursor : -1;
-  const toMain = () => Object.assign(menu, { screen: 'main', cursor: mainItems(world, actions).findIndex(item => item.action === 'switching'), hits: [] });
+  const toMain = () => (menu.back === 'title'
+    ? Object.assign(menu, { screen: 'title', cursor: titleItems(world, actions).findIndex(item => item.action === 'switching'), hits: [] })
+    : Object.assign(menu, { screen: 'main', cursor: mainItems(world, actions).findIndex(item => item.action === 'switching'), hits: [] }));
   if (pick >= 0) {
     play('menuSelect');
     actions.setSwitchMode(SWITCH_MODES[pick]);
@@ -149,16 +196,44 @@ function updateLoadout(menu, input, world) {
   }
 }
 
+function updateTitle(menu, input, world, actions) {
+  const items = titleItems(world, actions), n = items.length, hit = hitAt(menu, input);
+  menu.cursor = Math.min(menu.cursor, n - 1);
+  if (input.mouseMoved && hit) menu.cursor = hit.index;
+  if (input.pressed('up')) { menu.cursor = (menu.cursor + n - 1) % n; play('menuMove'); }
+  if (input.pressed('down')) { menu.cursor = (menu.cursor + 1) % n; play('menuMove'); }
+  if (input.pressed('click') && hit) activate(menu, world, actions, items[hit.index]);
+  else if (input.pressed('confirm')) activate(menu, world, actions, items[menu.cursor]);
+}
+
+// Yes / No for destructive choices (new run, restart chapter). Defaults to No.
+function updateConfirm(menu, input, world, actions) {
+  const hit = hitAt(menu, input), c = menu.confirm;
+  if (input.mouseMoved && hit) menu.cursor = hit.index;
+  if (input.pressed('up') || input.pressed('down') || input.pressed('menuLeft') || input.pressed('menuRight')) { menu.cursor = 1 - menu.cursor; play('menuMove'); }
+  const pick = input.pressed('click') && hit ? hit.index : input.pressed('confirm') ? menu.cursor : -1;
+  const back = () => Object.assign(menu, { screen: c.from, cursor: c.cursor, confirm: null, hits: [] });
+  if (pick === 0) {
+    menu.screen = c.from;
+    activate(menu, world, actions, c.item);
+  } else if (pick === 1 || input.pressed('back') || (input.pressed('menu') && c.from !== 'title')) {
+    play('menuMove');
+    back();
+  }
+}
+
 export function updateMenu(menu, input, world, actions) {
-  if (menu.screen === 'loadout') updateLoadout(menu, input, world);
+  if (menu.screen === 'title') updateTitle(menu, input, world, actions);
+  else if (menu.screen === 'confirm') updateConfirm(menu, input, world, actions);
+  else if (menu.screen === 'loadout') updateLoadout(menu, input, world);
   else if (menu.screen === 'stations') updateStations(menu, input, world, actions);
   else if (menu.screen === 'switching') updateSwitching(menu, input, world, actions);
   else updateMain(menu, input, world, actions);
 }
 
-function panel(ctx, screen, width, height) {
+function panel(ctx, screen, width, height, shift = 0) {
   const S = screen.scale;
-  const x = Math.round(screen.offX + (VIEW_W * S - width) / 2), y = Math.round(screen.offY + (VIEW_H * S - height) / 2);
+  const x = Math.round(screen.offX + (VIEW_W * S - width) / 2), y = Math.round(screen.offY + (VIEW_H * S - height) / 2 + shift * S);
   ctx.fillStyle = COLORS.panelSolid;
   ctx.fillRect(x, y, width, height);
   ctx.strokeStyle = COLORS.border;
@@ -167,10 +242,10 @@ function panel(ctx, screen, width, height) {
   return { x, y };
 }
 
-function drawList(ctx, screen, menu, title, items, size, label, wide = 190) {
+function drawList(ctx, screen, menu, title, items, size, label, wide = 190, shift = 0) {
   const S = screen.scale, lh = Math.round(size * 1.9);
   const width = wide * S, height = lh * (items.length + 1) + 12 * S;
-  const { x, y } = panel(ctx, screen, width, height);
+  const at = panel(ctx, screen, width, height, shift), x = at.x, y = at.y;
   ctx.fillStyle = COLORS.dim;
   ctx.fillText(title, x + 8 * S, y + 6 * S);
   menu.hits = items.map((item, i) => {
@@ -250,6 +325,60 @@ function drawLoadout(ctx, screen, menu, world, size, padActive) {
   hint.forEach((line, i) => ctx.fillText(line, x + 8 * S, top + (SLOT + 4) * S + lh * (i + 1.5)));
 }
 
+function drawTitle(ctx, screen, menu, world, size, actions) {
+  const S = screen.scale;
+  ctx.fillStyle = '#0d0a12';
+  ctx.fillRect(0, 0, screen.canvas.width, screen.canvas.height);
+  const bg = ART.ch_bg_far && ART.ch_bg_far[0];
+  if (bg) {
+    ctx.globalAlpha = 0.8;
+    const t = (performance.now() / 1000) * 6;
+    for (let y = -64; y < VIEW_H + 64; y += 64) for (let x = -64; x < VIEW_W + 64; x += 64) {
+      ctx.drawImage(bg, screen.offX + (x - (t % 64)) * S, screen.offY + y * S, 64 * S, 64 * S);
+    }
+    ctx.globalAlpha = 1;
+  }
+  const cx = screen.offX + VIEW_W * S / 2, top = screen.offY + 26 * S;
+  ctx.save();
+  ctx.font = ctx.font.replace(/\d+px/, `${Math.round(size * 2.6)}px`);
+  ctx.fillStyle = COLORS.accent;
+  const title = 'JUMP';
+  ctx.fillText(title, cx - ctx.measureText(title).width / 2, top);
+  ctx.font = ctx.font.replace(/\d+px/, `${Math.round(size * 1.1)}px`);
+  ctx.fillStyle = COLORS.text;
+  const sub = 'Chapter 1 · THE FIRST TRIAL  (experimental)';
+  ctx.fillText(sub, cx - ctx.measureText(sub).width / 2, top + size * 3.2);
+  const info = actions.trialSummary && actions.trialSummary();
+  if (info) {
+    ctx.fillStyle = COLORS.dim;
+    ctx.fillText(info, cx - ctx.measureText(info).width / 2, top + size * 4.7);
+  }
+  ctx.restore();
+  drawList(ctx, screen, menu, 'ENTER / A to choose', titleItems(world, actions), size,
+    item => item.label + (item.choice ? `: ${item.choice(world)}` : ''), 230, 24);
+}
+
+function drawConfirm(ctx, screen, menu, world, size) {
+  const S = screen.scale, width = 230 * S, c = menu.confirm;
+  const lines = wrapText(ctx, c.item.confirm, width - 16 * S);
+  const lh = Math.round(size * 1.35), optH = Math.round(size * 1.9);
+  const height = lines.length * lh + optH * 2 + 22 * S;
+  const { x, y } = panel(ctx, screen, width, height);
+  ctx.fillStyle = COLORS.text;
+  lines.forEach((l, i) => ctx.fillText(l, x + 8 * S, y + 6 * S + i * lh));
+  const oy = y + 12 * S + lines.length * lh;
+  menu.hits = ['Yes', 'No'].map((label, i) => {
+    const iy = oy + i * optH, selected = i === menu.cursor;
+    if (selected) {
+      ctx.fillStyle = COLORS.active;
+      ctx.fillRect(x + 4 * S, iy - Math.round(size * 0.4), width - 8 * S, optH);
+    }
+    ctx.fillStyle = selected ? COLORS.accent : COLORS.text;
+    ctx.fillText(`${selected ? '›' : ' '} ${label}`, x + 8 * S, iy);
+    return { index: i, x: x + 4 * S, y: iy - Math.round(size * 0.4), w: width - 8 * S, h: optH };
+  });
+}
+
 export function drawMenu(screen, menu, world, padActive) {
   if (!menu.open) return;
   const actions = menu.actions || { stationList: () => [] };
@@ -257,7 +386,11 @@ export function drawMenu(screen, menu, world, padActive) {
   ctx.fillStyle = COLORS.shade;
   ctx.fillRect(0, 0, screen.canvas.width, screen.canvas.height);
   setFont(ctx, size);
-  if (menu.screen === 'loadout') drawLoadout(ctx, screen, menu, world, size, padActive);
+  if (menu.screen === 'title') drawTitle(ctx, screen, menu, world, size, actions);
+  else if (menu.screen === 'confirm') {
+    if (menu.confirm.from === 'title') drawTitle(ctx, screen, menu, world, size, actions);
+    drawConfirm(ctx, screen, menu, world, size);
+  } else if (menu.screen === 'loadout') drawLoadout(ctx, screen, menu, world, size, padActive);
   else if (menu.screen === 'stations') drawStations(ctx, screen, menu, world, size, actions);
   else if (menu.screen === 'switching') drawSwitching(ctx, screen, menu, world, size);
   else drawMain(ctx, screen, menu, world, size, actions);

@@ -1,0 +1,12 @@
+recorded manual shortcut: 22128 steps, hash 1d3d2d18, results {"time":181.0417,"deaths":0,"hits":0,"relics":3}
+  frame 0/5532 (0 s)
+  frame 600/5532 (5 s)
+  frame 1200/5532 (11 s)
+  frame 1800/5532 (16 s)
+  frame 2400/5532 (21 s)
+  frame 3000/5532 (26 s)
+  frame 3600/5532 (32 s)
+  frame 4200/5532 (37 s)
+  frame 4800/5532 (43 s)
+  frame 5400/5532 (48 s)
+wrote reports/m3-first-trial/media/gameplay/gameplay-shortcut-manual.mp4 (5532 frames, 184.4 s), rooms match: true, checksum match: true, page errors: 0

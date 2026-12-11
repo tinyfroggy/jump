@@ -40,6 +40,19 @@ const KINDS = {
 
 export const isTarget = e => !!KINDS[e.kind].target;
 
+// Extra kinds registered by a mode (The First Trial: js/chapter/enemies.js). A registered kind
+// owns its behaviour through optional hooks; the hit tests (enemyAt, sword, projectiles, blasts,
+// reflected orbs) treat it like any other enemy:
+//   init(e, spawn)            extra fields at creation and on reset
+//   update(world, e, dt)      AI and movement while alive (replaces patrol)
+//   render(g, e, world)       drawing
+//   block(world, e, amount)   return true to ignore a hit (shields); e.pushDir = last hit direction
+//   onDeath(world, e)         after it dies
+//   respawn                   seconds until it returns (default: never; the room reload revives it)
+export function registerEnemyKind(kind, def) {
+  KINDS[kind] = { anchored: false, ...def, custom: true };
+}
+
 export function createEnemy(spawn) {
   const kind = spawn.kind || 'imp', k = KINDS[kind];
   const cx = spawn.x, bottom = spawn.bottom - (k.artBelow || 0);
@@ -48,8 +61,9 @@ export function createEnemy(spawn) {
     target: !!k.target, hits: 0, damageTaken: 0,
     dir: -1, hp: k.hp, hurtT: 0, stunT: 0, grabbed: false,
     dead: false, respawnT: 0, animT: Math.random(),
-    spawnX: cx - k.w / 2, spawnY: bottom - k.h,
+    spawnX: cx - k.w / 2, spawnY: bottom - k.h, spawn,
   };
+  if (k.init) k.init(e, spawn);
   if (kind === 'turret') {
     const ang = (spawn.angle || 0) * Math.PI / 180;
     Object.assign(e, {
@@ -67,6 +81,7 @@ export function createEnemy(spawn) {
 export function resetEnemy(e) {
   Object.assign(e, { dead: false, x: e.spawnX, y: e.spawnY, vx: 0, vy: 0, stunT: 0, hurtT: 0, grabbed: false, hits: 0, damageTaken: 0 });
   e.hp = KINDS[e.kind].hp;
+  if (KINDS[e.kind].init) KINDS[e.kind].init(e, e.spawn);
   if (e.kind === 'turret') e.fireT = e.interval - (e.phase || 0);
 }
 
@@ -83,7 +98,8 @@ export function enemyAt(world, x, y, pad = 0) {
 // Knockback entry point for every weapon: anchored entities (targets, turrets) are
 // never moved, whatever hit them.
 export function pushEnemy(e, vx, vy) {
-  if (e.anchored) return;
+  e.pushDir = { x: vx, y: vy };
+  if (e.anchored || e.heavy) return;
   e.vx += vx;
   e.vy += vy;
 }
@@ -100,6 +116,10 @@ function targetHit(world, e, amount) {
 }
 
 export function damageEnemy(world, e, amount) {
+  const k = KINDS[e.kind];
+  if (e.dead) return;
+  if (k.block && k.block(world, e, amount)) { e.pushDir = null; return; }
+  e.pushDir = null;
   if (e.target) targetHit(world, e, amount);
   e.hp -= amount;
   e.hurtT = ENEMY.hurtTime;
@@ -107,8 +127,9 @@ export function damageEnemy(world, e, amount) {
   play(e.target ? 'strawHit' : 'hurt');
   if (e.hp > 0) return;
   e.dead = true;
-  e.respawnT = ENEMY.respawnTime;
+  e.respawnT = k.custom ? (k.respawn || Infinity) : ENEMY.respawnTime;
   e.grabbed = false;
+  if (k.onDeath) { k.onDeath(world, e); return; }
   const c = center(e);
   for (let i = 0; i < 14; i++) {
     world.effects.particle(c.x, c.y, rand(-120, 120), rand(-160, 20), rand(0.4, 0.8), pick(['#d0503c', '#7a2e3a', '#f2c49b']), 500);
@@ -148,6 +169,16 @@ export function updateEnemy(world, e, dt) {
   e.animT += dt;
   e.hurtT -= dt;
   e.stunT -= dt;
+  const k = KINDS[e.kind];
+  if (k.update) {
+    if (e.dead) {
+      e.respawnT -= dt;
+      if (e.respawnT <= 0) respawn(e);
+      return;
+    }
+    k.update(world, e, dt);
+    return;
+  }
   if (e.anchored) {
     // Anchored training targets ignore knockback and gravity.
     e.x = e.spawnX;
@@ -182,6 +213,7 @@ function drawTurretAim(g, world, e) {
 export function renderEnemy(g, e, world) {
   if (e.dead) return;
   const k = KINDS[e.kind];
+  if (k.render) { k.render(g, e, world); return; }
   if (k.art) {
     const img = ART[k.art][e.hurtT > 0 ? 1 : 0];
     const bob = k.bob ? Math.round(Math.sin(e.animT * 2.5) * 1) : 0;

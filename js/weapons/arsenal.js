@@ -273,6 +273,8 @@ export function fireWeapon(world, { held = false } = {}) {
   if (w.rounds && !spendCharge(p, w.id)) return false;
   startCooldown(a, w);
   w.fire(world, st, aimShot(world));
+  const fired = world.stats.fired || (world.stats.fired = {});
+  fired[w.id] = (fired[w.id] || 0) + 1; // usage counter (dev overlay / chapter analytics)
   if (isEmpty(p, w)) a.pendingSwap = true;
   if (a.seq) a.seq.fired = true;
   return true;

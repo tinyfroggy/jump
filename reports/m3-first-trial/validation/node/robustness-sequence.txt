@@ -1,0 +1,22 @@
+clean/completed out of 10 trials each (sequence); completed = reached the exit, damage allowed
+room   delay 0-1.5 s  aim +-2 deg    aim +-4 deg   
+r01    6/6            10/10          10/10           died
+r02    10/10          10/10          10/10           
+r03    10/10          10/10          10/10           
+r04    10/10          10/10          10/10           
+r05    10/10          10/10          4/4             timeout waiting for leap landing
+r06    10/10          10/10          7/7             sequence mode: pistol is up in the air, route wants hook
+r07    5/8            7/7            7/7             died
+r08    1/1            1/1            1/1             died
+r09    10/10          10/10          8/10            
+r10    10/10          7/7            0/0             timeout waiting for leave r10 right
+r11    10/10          10/10          10/10           
+r12    3/3            4/4            1/1             died
+r13    10/10          10/10          10/10           
+r14    10/10          5/5            2/2             timeout waiting for leap landing
+r15    10/10          10/10          10/10           
+arena  10/10          10/10          1/2             timeout waiting for boss defeated
+s1     10/10          4/4            0/0             timeout waiting for walk 53.5; timeout waiting for leap landing
+s2     10/10          5/5            3/3             died; timeout waiting for walk 63.2
+s3     10/10          10/10          10/10           
+k1     10/10          6/6            2/2             died; timeout waiting for leave r09 right

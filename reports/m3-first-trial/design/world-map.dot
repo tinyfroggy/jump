@@ -1,0 +1,58 @@
+digraph trial {
+  graph [rankdir=LR, bgcolor="white", fontname="Helvetica", nodesep=0.35, ranksep=0.45, label="The First Trial: room connectivity (generated from js/chapter/rooms.js)\nsolid = main path   dashed green = secret (one-way drop in, side exit)   bold red = rocket shortcut (needs the early rocket from S2)", labelloc=t, fontsize=12];
+  node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10];
+  subgraph "cluster_The Gatehouse" { label="The Gatehouse"; fontsize=11; style="rounded"; color="#999999";
+    r01 [label="R01  Outer Gate", fillcolor="#e8d9b0"];
+    r02 [label="R02  Bell Court\n+ PISTOL", fillcolor="#e8d9b0"];
+    r03 [label="R03  Rampart Walk", fillcolor="#e8d9b0"];
+  }
+  subgraph "cluster_The Bellows Shafts" { label="The Bellows Shafts"; fontsize=11; style="rounded"; color="#999999";
+    r04 [label="R04  Bellows Shaft", fillcolor="#cfe0e8"];
+    r05 [label="R05  Chain Gallery\n+ HOOK", fillcolor="#cfe0e8"];
+    r06 [label="R06  Pressure Lift", fillcolor="#cfe0e8"];
+  }
+  subgraph "cluster_The Forge Halls" { label="The Forge Halls"; fontsize=11; style="rounded"; color="#999999";
+    r07 [label="R07  Forge Floor\n+ MACHINE GUN", fillcolor="#f0c9a8"];
+    r08 [label="R08  Quench Pools", fillcolor="#f0c9a8"];
+    r09 [label="R09  Anvil Hall", fillcolor="#f0c9a8"];
+  }
+  subgraph "cluster_The Slag Works" { label="The Slag Works"; fontsize=11; style="rounded"; color="#999999";
+    r10 [label="R10  Ash Vault\n+ ROCKET", fillcolor="#e8b8a8"];
+    r11 [label="R11  Kiln Chimney", fillcolor="#e8b8a8"];
+    r12 [label="R12  Slag Sluice", fillcolor="#e8b8a8"];
+  }
+  subgraph "cluster_The Crucible Spire" { label="The Crucible Spire"; fontsize=11; style="rounded"; color="#999999";
+    r13 [label="R13  Sight Line\n+ SNIPER", fillcolor="#d8c8e8"];
+    r14 [label="R14  The Gauntlet", fillcolor="#d8c8e8"];
+    r15 [label="R15  The Examiner's Door", fillcolor="#d8c8e8"];
+  }
+  subgraph "cluster_The Examiner" { label="The Examiner"; fontsize=11; style="rounded"; color="#999999";
+    arena [label="ARENA  The Crucible Heart\nboss: THE EXAMINER", fillcolor="#ffb070", penwidth=2];
+  }
+  s1 [label="S1  The Undercroft\n+ relic", fillcolor="#c8e8c0", style="rounded,filled,dashed"];
+  s2 [label="S2  The Forgotten Mortar\n+ ROCKET\n+ relic", fillcolor="#c8e8c0", style="rounded,filled,dashed"];
+  s3 [label="S3  The Examiner's Notes\n+ relic", fillcolor="#c8e8c0", style="rounded,filled,dashed"];
+  finish [label="EXIT\n(chapter complete)", shape=oval, fillcolor="#ffffff"];
+  arena -> finish;
+  r01 -> r02 [penwidth=1.4, fontsize=9, tooltip="r01:R0 <-> r02:L0"];
+  r02 -> r03 [penwidth=1.4, fontsize=9, tooltip="r02:R0 <-> r03:L0"];
+  r03 -> r04 [penwidth=1.4, fontsize=9, tooltip="r03:R0 <-> r04:L0"];
+  r03 -> s1 [color="#3a9a3a", style=dashed, label="drop", fontsize=9, tooltip="r03:B0 <-> s1:T0"];
+  r04 -> r05 [penwidth=1.4, fontsize=9, tooltip="r04:R0 <-> r05:L0"];
+  s1 -> r05 [color="#3a9a3a", style=dashed, fontsize=9, tooltip="s1:R0 <-> r05:L1"];
+  r05 -> r06 [penwidth=1.4, fontsize=9, tooltip="r05:R0 <-> r06:L0"];
+  r06 -> r07 [penwidth=1.4, fontsize=9, tooltip="r06:R0 <-> r07:L0"];
+  r07 -> s2 [color="#3a9a3a", style=dashed, fontsize=9, tooltip="r07:R0 <-> s2:L0"];
+  r07 -> r08 [penwidth=1.4, fontsize=9, tooltip="r07:R1 <-> r08:L0"];
+  r08 -> r09 [penwidth=1.4, fontsize=9, tooltip="r08:R0 <-> r09:L0"];
+  r09 -> r12 [color="#c03030", penwidth=2.2, style=bold, label="rocket wall", fontsize=9, tooltip="r09:R0 <-> r12:L1"];
+  r09 -> r10 [penwidth=1.4, fontsize=9, tooltip="r09:R1 <-> r10:L0"];
+  r10 -> r11 [penwidth=1.4, fontsize=9, tooltip="r10:R0 <-> r11:L0"];
+  r11 -> r12 [penwidth=1.4, fontsize=9, tooltip="r11:R0 <-> r12:L0"];
+  r12 -> r13 [penwidth=1.4, fontsize=9, tooltip="r12:R0 <-> r13:L0"];
+  r13 -> r14 [penwidth=1.4, fontsize=9, tooltip="r13:R0 <-> r14:L0"];
+  r14 -> r15 [penwidth=1.4, fontsize=9, tooltip="r14:R0 <-> r15:L0"];
+  r14 -> s3 [color="#3a9a3a", style=dashed, label="drop", fontsize=9, tooltip="r14:B0 <-> s3:T0"];
+  s3 -> r15 [color="#3a9a3a", style=dashed, fontsize=9, tooltip="s3:R0 <-> r15:L1"];
+  r15 -> arena [penwidth=1.4, fontsize=9, tooltip="r15:R0 <-> arena:L0"];
+}

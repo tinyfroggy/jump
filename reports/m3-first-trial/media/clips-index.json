@@ -1,0 +1,283 @@
+[
+ {
+  "file": "gameplay/clip-01-early-gameplay.mp4",
+  "what": "Rooms 1-3: first steps, sword pogo, the pistol, the rampart pillars",
+  "source": "gameplay/gameplay-100pct-assisted.mp4",
+  "from": 0,
+  "to": 28.18,
+  "mode": "assisted"
+ },
+ {
+  "file": "gameplay/clip-02-bellows-shaft-climb.mp4",
+  "what": "Room 4: a 35-tile climb chaining sword, crumble hop, pistol and a bellows pod",
+  "source": "gameplay/gameplay-main-sequence.mp4",
+  "from": 29.27,
+  "to": 43.24,
+  "mode": "sequence"
+ },
+ {
+  "file": "gameplay/clip-03-gauntlet.mp4",
+  "what": "Room 14: the Gauntlet, every tool in turn",
+  "source": "gameplay/gameplay-main-sequence.mp4",
+  "from": 141.88,
+  "to": 160.07,
+  "mode": "sequence"
+ },
+ {
+  "file": "gameplay/clip-04-kiln-chimney-rockets.mp4",
+  "what": "Room 11: rocket climb through reinforced floors",
+  "source": "gameplay/gameplay-100pct-assisted.mp4",
+  "from": 111.68,
+  "to": 121.61,
+  "mode": "assisted"
+ },
+ {
+  "file": "gameplay/clip-05-death-and-retry.mp4",
+  "what": "Failure loop: spikes (one heart, back to safe ground), two crawler hits with i-frames, death, respawn at the room entry with full hearts",
+  "source": "gameplay/death-retry-demo.mp4",
+  "from": 0,
+  "to": 23.07,
+  "mode": "assisted"
+ },
+ {
+  "file": "weapons/1-pistol-r02.mp4",
+  "what": "pistol acquired in r02, and its first use",
+  "source": "gameplay/gameplay-main-sequence.mp4",
+  "from": 8.88,
+  "to": 16.88,
+  "mode": "sequence"
+ },
+ {
+  "file": "weapons/1-pistol-r02.png",
+  "what": "pistol pickup banner",
+  "source": "gameplay/gameplay-main-sequence.mp4",
+  "at": 12.28,
+  "mode": "sequence"
+ },
+ {
+  "file": "weapons/2-hook-r05.mp4",
+  "what": "hook acquired in r05, and its first use",
+  "source": "gameplay/gameplay-main-sequence.mp4",
+  "from": 41.48,
+  "to": 49.48,
+  "mode": "sequence"
+ },
+ {
+  "file": "weapons/2-hook-r05.png",
+  "what": "hook pickup banner",
+  "source": "gameplay/gameplay-main-sequence.mp4",
+  "at": 44.88,
+  "mode": "sequence"
+ },
+ {
+  "file": "weapons/3-machinegun-r07.mp4",
+  "what": "machinegun acquired in r07, and its first use",
+  "source": "gameplay/gameplay-main-sequence.mp4",
+  "from": 63.46,
+  "to": 71.46,
+  "mode": "sequence"
+ },
+ {
+  "file": "weapons/3-machinegun-r07.png",
+  "what": "machinegun pickup banner",
+  "source": "gameplay/gameplay-main-sequence.mp4",
+  "at": 66.86,
+  "mode": "sequence"
+ },
+ {
+  "file": "weapons/4-rpg-r10.mp4",
+  "what": "rpg acquired in r10, and its first use",
+  "source": "gameplay/gameplay-main-sequence.mp4",
+  "from": 104.02,
+  "to": 112.02,
+  "mode": "sequence"
+ },
+ {
+  "file": "weapons/4-rpg-r10.png",
+  "what": "rpg pickup banner",
+  "source": "gameplay/gameplay-main-sequence.mp4",
+  "at": 107.42,
+  "mode": "sequence"
+ },
+ {
+  "file": "weapons/5-sniper-r13.mp4",
+  "what": "sniper acquired in r13, and its first use",
+  "source": "gameplay/gameplay-main-sequence.mp4",
+  "from": 131.82,
+  "to": 139.82,
+  "mode": "sequence"
+ },
+ {
+  "file": "weapons/5-sniper-r13.png",
+  "what": "sniper pickup banner",
+  "source": "gameplay/gameplay-main-sequence.mp4",
+  "at": 135.22,
+  "mode": "sequence"
+ },
+ {
+  "file": "weapons/6-rpg-early-secret-s2.mp4",
+  "what": "the rocket launcher found early in the Forgotten Mortar secret, rocket-jumped at once",
+  "source": "gameplay/gameplay-100pct-assisted.mp4",
+  "from": 60.27,
+  "to": 68.27,
+  "mode": "assisted"
+ },
+ {
+  "file": "enemies/crawler-pogo-r01.mp4",
+  "what": "crawler: pogo off it to refresh air moves",
+  "source": "gameplay/gameplay-main-sequence.mp4",
+  "from": 0,
+  "to": 9.83,
+  "mode": "sequence"
+ },
+ {
+  "file": "enemies/drifter-chain-sentry-r03.mp4",
+  "what": "drifters as a pogo chain over spikes; sentry orbs deflected",
+  "source": "gameplay/gameplay-main-sequence.mp4",
+  "from": 17.12,
+  "to": 29.27,
+  "mode": "sequence"
+ },
+ {
+  "file": "enemies/bellows-pod-r04.mp4",
+  "what": "bellows pod: harmless, popping it throws you to the exit ledge",
+  "source": "gameplay/gameplay-main-sequence.mp4",
+  "from": 29.27,
+  "to": 43.24,
+  "mode": "sequence"
+ },
+ {
+  "file": "enemies/pods-sentries-r06.mp4",
+  "what": "pods and sentries on a vertical hook climb",
+  "source": "gameplay/gameplay-100pct-assisted.mp4",
+  "from": 43.38,
+  "to": 50.33,
+  "mode": "assisted"
+ },
+ {
+  "file": "enemies/bulwarks-anvil-hall-r09.mp4",
+  "what": "bulwarks (front shield) and a crawler: the gate opens when the hall is clear",
+  "source": "gameplay/gameplay-100pct-assisted.mp4",
+  "from": 87.29,
+  "to": 103.92,
+  "mode": "assisted"
+ },
+ {
+  "file": "enemies/charger-wall-r12.mp4",
+  "what": "charger: dodge the charge so it smashes the cracked wall for you",
+  "source": "gameplay/gameplay-100pct-assisted.mp4",
+  "from": 121.61,
+  "to": 132.53,
+  "mode": "assisted"
+ },
+ {
+  "file": "secrets/s1-undercroft.mp4",
+  "what": "S1 The Undercroft: break the pillar cap, relic shelf, out into the Chain Gallery (skips the Bellows Shaft)",
+  "source": "gameplay/gameplay-100pct-assisted.mp4",
+  "from": 21.12,
+  "to": 43.38,
+  "mode": "assisted"
+ },
+ {
+  "file": "secrets/s2-forgotten-mortar.mp4",
+  "what": "S2 The Forgotten Mortar: high shelf, hook, cracked wall, the early rocket launcher and a relic",
+  "source": "gameplay/gameplay-100pct-assisted.mp4",
+  "from": 50.33,
+  "to": 75.63,
+  "mode": "assisted"
+ },
+ {
+  "file": "secrets/s3-examiners-notes.mp4",
+  "what": "S3 The Examiner's Notes: strike the cracked floor and fall through",
+  "source": "gameplay/gameplay-100pct-assisted.mp4",
+  "from": 140.63,
+  "to": 148.82,
+  "mode": "assisted"
+ },
+ {
+  "file": "shortcuts/k1-anvil-hall-rocket-shortcut.mp4",
+  "what": "Anvil Hall shortcut: rocket onto the high ledge, rocket the reinforced wall, drop into the Slag Sluice (skips two rooms; needs the early rocket)",
+  "source": "gameplay/gameplay-shortcut-manual.mp4",
+  "from": 87.28,
+  "to": 115.71,
+  "mode": "manual"
+ },
+ {
+  "file": "boss/phase-1-understanding.mp4",
+  "what": "Phase 1: hand slams with floor runes and waves; pogo the stuck hand, strike the open core",
+  "source": "gameplay/gameplay-100pct-assisted.mp4",
+  "from": 152.1,
+  "to": 162.26,
+  "mode": "assisted"
+ },
+ {
+  "file": "boss/phase-2-adaptation.mp4",
+  "what": "Phase 2: slag floods the floor; skim it, dodge the sweeping hand, light three runes",
+  "source": "gameplay/gameplay-100pct-assisted.mp4",
+  "from": 160.76,
+  "to": 185.18,
+  "mode": "assisted"
+ },
+ {
+  "file": "boss/phase-3-mastery.mp4",
+  "what": "Phase 3: the core breaks free, orb rings and dives",
+  "source": "gameplay/gameplay-100pct-assisted.mp4",
+  "from": 183.68,
+  "to": 197.49,
+  "mode": "assisted"
+ },
+ {
+  "file": "boss/defeat-and-results.mp4",
+  "what": "The last hit, the Examiner falls, chapter results",
+  "source": "gameplay/gameplay-100pct-assisted.mp4",
+  "from": 193.49,
+  "to": 201.13,
+  "mode": "assisted"
+ },
+ {
+  "file": "boss/arena.png",
+  "what": "the Crucible Heart before the fight",
+  "source": "gameplay/gameplay-100pct-assisted.mp4",
+  "at": 153.6,
+  "mode": "assisted"
+ },
+ {
+  "file": "boss/phase-1.png",
+  "what": "phase 1",
+  "source": "gameplay/gameplay-100pct-assisted.mp4",
+  "at": 157.07,
+  "mode": "assisted"
+ },
+ {
+  "file": "boss/phase-2.png",
+  "what": "phase 2",
+  "source": "gameplay/gameplay-100pct-assisted.mp4",
+  "at": 167.26,
+  "mode": "assisted"
+ },
+ {
+  "file": "boss/phase-3.png",
+  "what": "phase 3",
+  "source": "gameplay/gameplay-100pct-assisted.mp4",
+  "at": 188.18,
+  "mode": "assisted"
+ },
+ {
+  "file": "boss/defeat.png",
+  "what": "defeat",
+  "source": "gameplay/gameplay-100pct-assisted.mp4",
+  "at": 197.09,
+  "mode": "assisted"
+ },
+ {
+  "file": "overview/chapter-complete-results.png",
+  "what": "chapter results screen",
+  "source": "gameplay/gameplay-100pct-assisted.mp4",
+  "at": 200.93,
+  "mode": "assisted"
+ },
+ {
+  "file": "overview/all-rooms-contact-sheet.png",
+  "what": "every room, one still each (r01-r15, arena, s1-s3)"
+ }
+]

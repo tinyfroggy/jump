@@ -1,0 +1,19 @@
+PASS fresh start opens the title screen ({"screen":"title"})
+PASS Begin starts the chapter in the first room (r01 hp 3)
+PASS Escape pauses (pause menu open)
+PASS Restart from checkpoint closes the menu and runs the retry fade (fade retry)
+PASS retry puts the player back at the room entry (x 52.0)
+PASS Return to title shows the title with a saved run
+PASS the title screen exports play data and stays open (first-trial-analytics.json)
+PASS Continue resumes the saved run
+PASS Export play data downloads a local JSON file (first-trial-analytics.json)
+PASS New run asks for confirmation
+PASS confirming New run starts a fresh run in the first room
+PASS loadout order and switching preference are untouched ({"loadout":"[\"rpg\",\"pistol\",\"sniper\",\"hook\",\"machinegun\"]","mode":"manual"})
+PASS a corrupt save does not break startup
+PASS after a corrupt save, the first title item starts a fresh run
+PASS Tutorial loads from the title without chapter state (tutorial)
+PASS Sandbox loads from the title without chapter state (test)
+PASS developer room entry (?room=) is flagged dev
+PASS no page errors
+PASS: 18/18 browser checks

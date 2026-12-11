@@ -8,3 +8,13 @@ reports/m2-game-feel/media/camera-*.png
 # M2.1: scripted capture videos stay out of git (regenerate with tools/capture, see reports/m2.1-final-approval/05).
 reports/m2.1-final-approval/media/clips/*.mp4
 reports/m2.1-final-approval/media/clips/.frames/
+
+# M3: scripted gameplay recordings, frame dumps and the final ZIP stay out of git (regenerate with tools/chapter).
+reports/m3-first-trial/media/gameplay/
+reports/m3-first-trial/media/clips/
+reports/m3-first-trial/media/**/.frames-*/
+JUMP-M3-THE-FIRST-TRIAL-FINAL.zip
+dist/
+
+# M3: all chapter video clips stay out of git (cut-media.mjs regenerates them from the recordings).
+reports/m3-first-trial/media/**/*.mp4

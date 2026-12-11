@@ -24,6 +24,7 @@ export function stepProjectiles(world, list, dt, { onSolid, onEnemy, onExpire, o
       const nx = pr.x + pr.vx * dt / n, ny = pr.y + pr.vy * dt / n;
       if (world.level.isSolidAt(nx, ny)) {
         pr.dead = true;
+        if (world.level.strike) world.level.strike(nx, ny, 1); // chapter: cracked walls
         onSolid(world, pr);
         break;
       }

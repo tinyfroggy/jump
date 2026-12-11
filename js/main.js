@@ -4,8 +4,11 @@ import { Input } from './core/input.js';
 import { fireWeapon, switchWeapon, SWITCH_MODES, setSwitchMode } from './weapons/arsenal.js';
 import { Screen } from './render/screen.js';
 import { render } from './render/renderer.js';
-import { createMenu, openMenu, updateMenu } from './ui/menu.js';
+import { createMenu, openMenu, openTitle, updateMenu } from './ui/menu.js';
 import * as TUNING from './tuning.js';
+import { startChapter, chapterRetry, hasSave, saveSummary, devEnterRoom, chapterRoomList } from './chapter/chapter.js';
+import { exportJson, events } from './chapter/analytics.js';
+import { fmtTime } from './chapter/render.js';
 import { LEVELS, DONE_KEY, storageGet, createWorld, loadLevel, respawn, applyAim, setCameraMode, stepGame, stations, goToStation, refillAll, clearTransientInput, toast } from './game.js';
 
 const MAX_FRAME = 0.1;
@@ -31,10 +34,44 @@ function startingLevel() {
   return storageGet(DONE_KEY) ? 'test' : 'tutorial';
 }
 
+// Local-only analytics export: a JSON file the player saves. Nothing is sent anywhere.
+function exportAnalytics() {
+  try {
+    const url = URL.createObjectURL(new Blob([exportJson()], { type: 'application/json' }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: 'first-trial-analytics.json' });
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast(world, 'Play data saved as first-trial-analytics.json');
+  } catch {
+    toast(world, 'Export failed in this browser');
+  }
+}
+
+// Behind the opaque title screen a level must exist; the sandbox room is used (never the chapter).
+function toTitle() {
+  if (world.chapter || !world.level) loadLevel(world, 'test');
+  openTitle(menu);
+}
+
 const menuActions = {
   restart: () => respawn(world),
   tutorial: () => loadLevel(world, 'tutorial'),
   test: () => loadLevel(world, 'test'),
+  trialNew: () => startChapter(world, 'new'),
+  trialContinue: () => startChapter(world, 'continue'),
+  trialRetry: () => chapterRetry(world),
+  trialRestart: () => startChapter(world, 'new'),
+  trialSaved: () => hasSave(),
+  trialPlayed: () => events().length > 0,
+  trialSummary: () => {
+    const s = saveSummary();
+    if (!s || s.complete) return s && s.complete ? 'Trial passed. Begin again any time.' : null;
+    return `Saved: ${s.room} · ${fmtTime(s.time)} · ${s.owned} weapons · ${s.relics} relics`;
+  },
+  exportAnalytics,
+  title: () => { if (world.chapter) loadLevel(world, 'test'); },
   help: () => { world.showHelp = !world.showHelp; },
   // Player setting (menu): saved.
   setSwitchMode: m => setSwitchMode(world, m),
@@ -80,7 +117,15 @@ function step(dt) {
   input.poll();
   // Dev/capture hook: lets an external driver (tools/capture) script input step by step.
   if (window.JUMP && window.JUMP.onStep) window.JUMP.onStep(world, input);
-  if (menu.open || input.pressed('menu')) stepMenu();
+  const run = world.chapter;
+  // Results screen: confirm returns to the title (the run is saved as complete).
+  if (run && run.finished && !menu.open) {
+    if (run.finished.t > 1.2 && (input.pressed('confirm') || input.pressed('click'))) {
+      loadLevel(world, 'test');
+      openTitle(menu);
+      clearTransientInput(world);
+    } else stepGame(world, input, dt);
+  } else if (menu.open || input.pressed('menu')) stepMenu();
   else {
     padPageKeys();
     updateAim();
@@ -89,7 +134,16 @@ function step(dt) {
   input.endStep();
 }
 
-loadLevel(world, startingLevel());
+// Startup: the title screen (The First Trial / Tutorial / Sandbox), unless a URL asks for a
+// level (?level=tutorial|test, developer and capture tooling) or the chapter
+// (?trial=new|continue, optional &room=<id> developer room select, flagged 'dev' in analytics).
+if (params.has('level') && LEVELS[params.get('level')]) loadLevel(world, startingLevel());
+else if (['new', 'continue'].includes(params.get('trial'))) {
+  loadLevel(world, 'test');
+  startChapter(world, params.get('trial'));
+  const room = params.get('room');
+  if (room && chapterRoomList().some(r => r.id === room)) devEnterRoom(world, room);
+} else toTitle();
 // ?switch=manual|assisted|sequence: session override, the saved preference is untouched.
 if (SWITCH_MODES.includes(params.get('switch'))) setSwitchMode(world, params.get('switch'), { save: false });
 
@@ -123,6 +177,8 @@ window.JUMP = {
   menu,
   step,
   loadLevel: id => loadLevel(world, id),
+  startChapter: mode => startChapter(world, mode),
+  enterRoom: id => devEnterRoom(world, id),
   respawn: () => respawn(world),
   MOVE,
   tuning: TUNING,

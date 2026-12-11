@@ -19,6 +19,17 @@ const ART_DEFAULTS = {
   icon_machinegun: [12, 12, 1, '#6a6a7a'], icon_sniper: [12, 12, 1, '#6a6a7a'],
   obj_sign: [12, 12, 1, '#8a6a3a'], obj_flag_off: [8, 16, 1, '#6b5f74'], obj_flag_on: [8, 16, 2, '#f6cf75'],
   obj_portal: [16, 24, 4, '#7a5cff'], fx_sparkle: [5, 5, 3, '#fff2a0'],
+  // M3 chapter (The First Trial): js/sprites-chapter.js
+  ch_tile_wall: [16, 16, 4, '#4a3a44'], ch_tile_top: [16, 16, 1, '#57444e'], ch_tile_bg: [16, 16, 2, '#1c1726'],
+  ch_bg_far: [64, 64, 1, '#15101c'], ch_spikes: [16, 16, 1, '#c8c8d0'], ch_slag: [16, 16, 2, '#ff6a20'],
+  ch_crumble: [16, 16, 3, '#8a6a5a'], ch_cracked: [16, 16, 1, '#5a4a54'], ch_oneway: [16, 6, 1, '#8a6a3a'],
+  ch_anchor: [12, 12, 2, '#d39953'], ch_pedestal: [16, 10, 1, '#6b5f74'], ch_relic: [12, 12, 2, '#f6cf75'],
+  ch_gate: [16, 48, 2, '#d39953'], ch_bell: [12, 16, 2, '#d39953'],
+  ch_heart_full: [9, 8, 1, '#f6cf75'], ch_heart_empty: [9, 8, 1, '#3a3046'],
+  en_crawler: [14, 10, 3, '#c8a060'], en_drifter: [12, 12, 3, '#d39953'], en_sentry: [12, 12, 3, '#d39953'],
+  en_charger: [18, 14, 6, '#c8a060'], en_bulwark: [16, 18, 4, '#c8a060'], en_puffer: [14, 14, 3, '#e0c890'],
+  boss_head: [48, 40, 4, '#d39953'], boss_hand: [32, 24, 3, '#d39953'], boss_core: [16, 16, 3, '#ffb347'],
+  boss_wave: [16, 12, 3, '#ff6a20'], boss_rune: [16, 16, 2, '#ff5fa0'],
 };
 
 export const ART = {};

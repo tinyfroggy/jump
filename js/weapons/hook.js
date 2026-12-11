@@ -105,7 +105,15 @@ function fly(world, st, dt) {
     h.x = nx;
     h.y = ny;
     const e = enemyAt(world, h.x, h.y, TUNING.grabPad);
-    if (e && e.anchored) {
+    if (e && e.onHook) {
+      // Chapter heavies (bulwark) are too heavy to reel: the hook yanks them round instead.
+      e.onHook(world, e);
+      e.hurtT = TUNING.grabFlash;
+      h.state = 'retract';
+      play('hookGrab');
+      return;
+    }
+    if (e && (e.anchored || e.hookAnchor)) {
       // Anchored targets (training dummies, turrets) cannot be reeled in: they act as anchors.
       e.hurtT = TUNING.grabFlash;
       latch(world, st, h.x, h.y);
