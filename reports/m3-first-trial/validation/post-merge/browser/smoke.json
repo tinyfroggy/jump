@@ -1,0 +1,96 @@
+{
+ "ok": true,
+ "checks": [
+  {
+   "name": "fresh start opens the title screen",
+   "ok": true,
+   "detail": "{\"screen\":\"title\"}"
+  },
+  {
+   "name": "Begin starts the chapter in the first room",
+   "ok": true,
+   "detail": "r01 hp 3"
+  },
+  {
+   "name": "Escape pauses (pause menu open)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "Restart from checkpoint closes the menu and runs the retry fade",
+   "ok": true,
+   "detail": "fade retry"
+  },
+  {
+   "name": "retry puts the player back at the room entry",
+   "ok": true,
+   "detail": "x 52.0"
+  },
+  {
+   "name": "Return to title shows the title with a saved run",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "the title screen exports play data and stays open",
+   "ok": true,
+   "detail": "first-trial-analytics.json"
+  },
+  {
+   "name": "Continue resumes the saved run",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "Export play data downloads a local JSON file",
+   "ok": true,
+   "detail": "first-trial-analytics.json"
+  },
+  {
+   "name": "New run asks for confirmation",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "confirming New run starts a fresh run in the first room",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "loadout order and switching preference are untouched",
+   "ok": true,
+   "detail": "{\"loadout\":\"[\\\"rpg\\\",\\\"pistol\\\",\\\"sniper\\\",\\\"hook\\\",\\\"machinegun\\\"]\",\"mode\":\"manual\"}"
+  },
+  {
+   "name": "a corrupt save does not break startup",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "after a corrupt save, the first title item starts a fresh run",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "Tutorial loads from the title without chapter state",
+   "ok": true,
+   "detail": "tutorial"
+  },
+  {
+   "name": "Sandbox loads from the title without chapter state",
+   "ok": true,
+   "detail": "test"
+  },
+  {
+   "name": "developer room entry (?room=) is flagged dev",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "no page errors",
+   "ok": true,
+   "detail": ""
+  }
+ ],
+ "errors": []
+}

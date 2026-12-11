@@ -1,0 +1,7 @@
+recorded manual full: 24324 steps (202.7 s sim), hash bd2c741c, rooms 16, results {"time":200.6917,"deaths":0,"hits":0,"relics":0} [0.2 s]
+30 Hz              IDENTICAL hash bd2c741c rooms 16 results {"time":200.6917,"deaths":0,"hits":0,"relics":0} wall 204 s fps 29.4 steps/frame 4-11 (mean 4.08) longest frame 125.5 ms 
+144 Hz             IDENTICAL hash bd2c741c rooms 16 results {"time":200.6917,"deaths":0,"hits":0,"relics":0} wall 204.56 s fps 146.8 steps/frame 0-11 (mean 0.82) longest frame 116.6 ms 
+native RAF         IDENTICAL hash bd2c741c rooms 16 results {"time":200.6917,"deaths":0,"hits":0,"relics":0} wall 204.68 s fps 60 steps/frame 1-12 (mean 2) longest frame 116.7 ms 
+jittered 4-49 ms   IDENTICAL hash bd2c741c rooms 16 results {"time":200.6917,"deaths":0,"hits":0,"relics":0} wall 204.88 s fps 37 steps/frame 0-11 (mean 3.25) longest frame 163.2 ms 
+60 Hz              IDENTICAL hash bd2c741c rooms 16 results {"time":200.6917,"deaths":0,"hits":0,"relics":0} wall 205.21 s fps 59.2 steps/frame 1-11 (mean 2.03) longest frame 140.5 ms 
+PASS: identical to the Node run at every display rate (manual full, 24324 steps)

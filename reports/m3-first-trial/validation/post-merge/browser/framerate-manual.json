@@ -1,0 +1,229 @@
+{
+ "mode": "manual",
+ "order": "full",
+ "node": {
+  "steps": 24324,
+  "hash": "bd2c741c",
+  "rooms": [
+   "r01",
+   "r02",
+   "r03",
+   "r04",
+   "r05",
+   "r06",
+   "r07",
+   "r08",
+   "r09",
+   "r10",
+   "r11",
+   "r12",
+   "r13",
+   "r14",
+   "r15",
+   "arena"
+  ],
+  "finished": {
+   "time": 200.6917,
+   "deaths": 0,
+   "hits": 0,
+   "relics": 0
+  }
+ },
+ "runs": [
+  {
+   "label": "native RAF",
+   "identicalToNode": true,
+   "hash": "bd2c741c",
+   "rooms": [
+    "r01",
+    "r02",
+    "r03",
+    "r04",
+    "r05",
+    "r06",
+    "r07",
+    "r08",
+    "r09",
+    "r10",
+    "r11",
+    "r12",
+    "r13",
+    "r14",
+    "r15",
+    "arena"
+   ],
+   "finished": {
+    "time": 200.6917,
+    "deaths": 0,
+    "hits": 0,
+    "relics": 0
+   },
+   "wallSeconds": 204.68,
+   "frames": 12275,
+   "fps": 60,
+   "stepsPerFrame": {
+    "min": 1,
+    "max": 12,
+    "mean": 2
+   },
+   "longestFrameMs": 116.7,
+   "errors": []
+  },
+  {
+   "label": "30 Hz",
+   "identicalToNode": true,
+   "hash": "bd2c741c",
+   "rooms": [
+    "r01",
+    "r02",
+    "r03",
+    "r04",
+    "r05",
+    "r06",
+    "r07",
+    "r08",
+    "r09",
+    "r10",
+    "r11",
+    "r12",
+    "r13",
+    "r14",
+    "r15",
+    "arena"
+   ],
+   "finished": {
+    "time": 200.6917,
+    "deaths": 0,
+    "hits": 0,
+    "relics": 0
+   },
+   "wallSeconds": 204,
+   "frames": 6005,
+   "fps": 29.4,
+   "stepsPerFrame": {
+    "min": 4,
+    "max": 11,
+    "mean": 4.08
+   },
+   "longestFrameMs": 125.5,
+   "errors": []
+  },
+  {
+   "label": "60 Hz",
+   "identicalToNode": true,
+   "hash": "bd2c741c",
+   "rooms": [
+    "r01",
+    "r02",
+    "r03",
+    "r04",
+    "r05",
+    "r06",
+    "r07",
+    "r08",
+    "r09",
+    "r10",
+    "r11",
+    "r12",
+    "r13",
+    "r14",
+    "r15",
+    "arena"
+   ],
+   "finished": {
+    "time": 200.6917,
+    "deaths": 0,
+    "hits": 0,
+    "relics": 0
+   },
+   "wallSeconds": 205.21,
+   "frames": 12142,
+   "fps": 59.2,
+   "stepsPerFrame": {
+    "min": 1,
+    "max": 11,
+    "mean": 2.03
+   },
+   "longestFrameMs": 140.5,
+   "errors": []
+  },
+  {
+   "label": "144 Hz",
+   "identicalToNode": true,
+   "hash": "bd2c741c",
+   "rooms": [
+    "r01",
+    "r02",
+    "r03",
+    "r04",
+    "r05",
+    "r06",
+    "r07",
+    "r08",
+    "r09",
+    "r10",
+    "r11",
+    "r12",
+    "r13",
+    "r14",
+    "r15",
+    "arena"
+   ],
+   "finished": {
+    "time": 200.6917,
+    "deaths": 0,
+    "hits": 0,
+    "relics": 0
+   },
+   "wallSeconds": 204.56,
+   "frames": 30027,
+   "fps": 146.8,
+   "stepsPerFrame": {
+    "min": 0,
+    "max": 11,
+    "mean": 0.82
+   },
+   "longestFrameMs": 116.6,
+   "errors": []
+  },
+  {
+   "label": "jittered 4-49 ms",
+   "identicalToNode": true,
+   "hash": "bd2c741c",
+   "rooms": [
+    "r01",
+    "r02",
+    "r03",
+    "r04",
+    "r05",
+    "r06",
+    "r07",
+    "r08",
+    "r09",
+    "r10",
+    "r11",
+    "r12",
+    "r13",
+    "r14",
+    "r15",
+    "arena"
+   ],
+   "finished": {
+    "time": 200.6917,
+    "deaths": 0,
+    "hits": 0,
+    "relics": 0
+   },
+   "wallSeconds": 204.88,
+   "frames": 7578,
+   "fps": 37,
+   "stepsPerFrame": {
+    "min": 0,
+    "max": 11,
+    "mean": 3.25
+   },
+   "longestFrameMs": 163.2,
+   "errors": []
+  }
+ ]
+}

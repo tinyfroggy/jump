@@ -6,7 +6,8 @@ These are stated plainly so nobody over-reads the validation.
 
 | Area | Status |
 |---|---|
-| **Human playtesting** | **Pending.** No human has played this build. Every time, completion rate and robustness number here comes from scripted input. Nothing is a human time, score or rating. The §13.3 duration targets are untested hypotheses. |
+| **Human playtesting** | **Ongoing.** The designer has playtested the chapter up to the final boss (found it difficult; balance is preserved pending further playtesting). Analytics evaluation is ongoing. Every time, completion rate and robustness number here still comes from scripted input. Nothing is a human time, score or rating. The §13.3 duration targets are untested hypotheses. |
+| **Worn controller with a stuck stick** | In the approved build, a right stick resting outside its deadzone (a real pad was seen resting at 0.52) keeps taking aim back from the mouse. Workaround: unplug the pad. A fix exists on `m3-first-trial` (`4e9c0ef`) but is not merged, because the gameplay freeze excludes controller-aim changes. |
 | **Physical controller** | **Pending.** Gamepad support was tested with a mocked Gamepad API (Node tests, browser smoke). No physical controller was used. |
 | **Real high-refresh display** | Frame-rate checks ran in headless Chromium with emulated rates: 30, 60 and 144 Hz, native RAF, and jittered 4–49 ms frames. All matched the Node run bit for bit. No physical 144 Hz monitor was used. |
 | **Audio review** | Sound effects come from the existing synthesised set. No audio pass was done for the chapter, and the recordings have no audio track. |

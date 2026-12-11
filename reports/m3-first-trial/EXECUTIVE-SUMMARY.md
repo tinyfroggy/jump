@@ -118,7 +118,7 @@ There were 20 defects: 7 found internally and 13 from an independent review. All
 
 ## Remaining limitations
 
-- **No human has played it.** The §13.3 duration targets (first-time 30–60 min, experienced 15–25, mastered 5–10, optimized under 5) are **untested hypotheses**. The bot's ~3.4 min is a frame-perfect floor.
+- **Human playtesting is ongoing.** The designer has played up to the final boss and found it difficult but judged that it calls for practice and mastery, not a nerf; the boss balance is preserved pending further playtesting. No human times are recorded, so the §13.3 duration targets (first-time 30–60 min, experienced 15–25, mastered 5–10, optimized under 5) are **untested hypotheses**. The bot's ~3.4 min is a frame-perfect floor.
 - **Physical controller validation is pending.** Gamepad input was mocked.
 - **Design rules only partly met:**
   - The phase 1 orb telegraph is 0.55 s (the rule asked for 0.6).

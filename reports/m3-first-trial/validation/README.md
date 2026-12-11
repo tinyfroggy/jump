@@ -1,6 +1,6 @@
 # Validation results
 
-All results here are **automated**: Node simulation, scripted-input bot, and headless Chromium. **Human playtesting and physical-controller testing are pending**; see [KNOWN-LIMITATIONS.md](KNOWN-LIMITATIONS.md). Raw logs are in [node/](node/) and [browser/](browser/).
+All results here are **automated**: Node simulation, scripted-input bot, and headless Chromium. **Human playtesting is ongoing (the designer has played up to the final boss) and physical-controller testing is pending**; see [KNOWN-LIMITATIONS.md](KNOWN-LIMITATIONS.md). Raw logs are in [node/](node/) and [browser/](browser/).
 
 The final build was validated end to end after every fix: the independent-review fixes, the analytics usage counters and the title-screen export.
 

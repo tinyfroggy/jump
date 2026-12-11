@@ -1,0 +1,156 @@
+{
+  "old": "d67ec75 (M2.1)",
+  "new": "main (merged)",
+  "checks": [
+    {
+      "name": "[assisted] M2.1 build saved its settings",
+      "ok": true,
+      "detail": "jump.tutorialDone,jump.stick,jump.switchMode,jump.loadout,jump.autoSwap"
+    },
+    {
+      "name": "[assisted] merged build reads the M2.1 switching mode",
+      "ok": true,
+      "detail": "assisted"
+    },
+    {
+      "name": "[assisted] merged build reads the M2.1 loadout order",
+      "ok": true,
+      "detail": "[\"pistol\",\"hook\",\"rpg\",\"sniper\",\"machinegun\"]"
+    },
+    {
+      "name": "[assisted] merged build reads the M2.1 pad deadzone",
+      "ok": true,
+      "detail": "0.2"
+    },
+    {
+      "name": "[assisted] tutorial-done profile opens the title over the Sandbox",
+      "ok": true,
+      "detail": "title / test"
+    },
+    {
+      "name": "[assisted] The First Trial starts and keeps the switching mode",
+      "ok": true,
+      "detail": "r01 assisted"
+    },
+    {
+      "name": "[assisted] chapter save written and the title offers it after reload",
+      "ok": true,
+      "detail": "save present"
+    },
+    {
+      "name": "[assisted] Continue resumes the saved run",
+      "ok": true,
+      "detail": "r01"
+    },
+    {
+      "name": "[assisted] M2.1 settings left untouched by the chapter",
+      "ok": true,
+      "detail": "jump.switchMode,jump.loadout,jump.stick,jump.tutorialDone,jump.autoSwap"
+    },
+    {
+      "name": "[assisted] no page errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "[manual] M2.1 build saved its settings",
+      "ok": true,
+      "detail": "jump.tutorialDone,jump.stick,jump.switchMode,jump.loadout,jump.autoSwap"
+    },
+    {
+      "name": "[manual] merged build reads the M2.1 switching mode",
+      "ok": true,
+      "detail": "manual"
+    },
+    {
+      "name": "[manual] merged build reads the M2.1 loadout order",
+      "ok": true,
+      "detail": "[\"pistol\",\"hook\",\"rpg\",\"sniper\",\"machinegun\"]"
+    },
+    {
+      "name": "[manual] merged build reads the M2.1 pad deadzone",
+      "ok": true,
+      "detail": "0.2"
+    },
+    {
+      "name": "[manual] tutorial-done profile opens the title over the Sandbox",
+      "ok": true,
+      "detail": "title / test"
+    },
+    {
+      "name": "[manual] The First Trial starts and keeps the switching mode",
+      "ok": true,
+      "detail": "r01 manual"
+    },
+    {
+      "name": "[manual] chapter save written and the title offers it after reload",
+      "ok": true,
+      "detail": "save present"
+    },
+    {
+      "name": "[manual] Continue resumes the saved run",
+      "ok": true,
+      "detail": "r01"
+    },
+    {
+      "name": "[manual] M2.1 settings left untouched by the chapter",
+      "ok": true,
+      "detail": "jump.switchMode,jump.loadout,jump.stick,jump.tutorialDone,jump.autoSwap"
+    },
+    {
+      "name": "[manual] no page errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "[sequence] M2.1 build saved its settings",
+      "ok": true,
+      "detail": "jump.tutorialDone,jump.stick,jump.switchMode,jump.loadout"
+    },
+    {
+      "name": "[sequence] merged build reads the M2.1 switching mode",
+      "ok": true,
+      "detail": "sequence"
+    },
+    {
+      "name": "[sequence] merged build reads the M2.1 loadout order",
+      "ok": true,
+      "detail": "[\"pistol\",\"hook\",\"rpg\",\"sniper\",\"machinegun\"]"
+    },
+    {
+      "name": "[sequence] merged build reads the M2.1 pad deadzone",
+      "ok": true,
+      "detail": "0.2"
+    },
+    {
+      "name": "[sequence] tutorial-done profile opens the title over the Sandbox",
+      "ok": true,
+      "detail": "title / test"
+    },
+    {
+      "name": "[sequence] The First Trial starts and keeps the switching mode",
+      "ok": true,
+      "detail": "r01 sequence"
+    },
+    {
+      "name": "[sequence] chapter save written and the title offers it after reload",
+      "ok": true,
+      "detail": "save present"
+    },
+    {
+      "name": "[sequence] Continue resumes the saved run",
+      "ok": true,
+      "detail": "r01"
+    },
+    {
+      "name": "[sequence] M2.1 settings left untouched by the chapter",
+      "ok": true,
+      "detail": "jump.switchMode,jump.loadout,jump.stick,jump.tutorialDone"
+    },
+    {
+      "name": "[sequence] no page errors",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+PASS shortcut (assisted): 182.35 s sim, chapter time 180.99 s, deaths 0, hits 0, relics 3, weapons pistol hook machinegun rpg sniper
