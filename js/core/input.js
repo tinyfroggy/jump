@@ -5,6 +5,10 @@ const PAD = { dead: 0.3, menuDead: 0.6, triggerPress: 0.3 };
 // Mouse must travel this many CSS px within MOUSE_WINDOW ms to take aim back from the
 // pad, so a nudged desk or sensor jitter never steals aim from the stick.
 export const MOUSE_INTENT = { px: 8, windowMs: 250 };
+// If the right stick was resting OUTSIDE its deadzone when the mouse took aim, it must move
+// this far (raw axis units) from that point before it takes aim back. A worn pad stuck at
+// e.g. 0.5 then can't pin aim away from the mouse. A centred stick behaves as before.
+export const STICK_INTENT = 0.25;
 const STICK_KEY = 'jump.stick';
 
 function loadStickCfg() {
@@ -189,6 +193,7 @@ export class Input {
     this.mouseTravelT = 0;
     this.lastMouse = null;
     this.switches = 0; // aim-device switches (diagnostics)
+    this.stickRef = { x: 0, y: 0 }; // stick position when the mouse last took aim
     this.now = opts.now || (() => performance.now());
 
     addEventListener('keydown', e => {
@@ -221,6 +226,7 @@ export class Input {
 
   setAimDevice(d) {
     if (this.aimDevice !== d) this.switches++;
+    if (d === 'mouse' && this.aimDevice !== 'mouse') this.stickRef = { x: this.stick.raw.x, y: this.stick.raw.y };
     this.aimDevice = d;
     this.mouseTravel = 0;
   }
@@ -310,9 +316,13 @@ export class Input {
     }
     const rx = gp.axes[layout.rx] || 0, ry = gp.axes[layout.ry] || 0;
     const aiming = feedStick(this.stick, rx, ry, t);
-    // Only deliberate pad input takes aim: a new press or the stick leaving its deadzone.
-    // Held buttons and drift inside the deadzone never do.
-    if (legacy ? (now.size || aiming) : (fresh || aiming)) this.setAimDevice('pad');
+    // Only deliberate pad input takes aim: a new press, or the stick leaving its deadzone
+    // (if it was stuck outside it when the mouse took over: moving STICK_INTENT away).
+    // Held buttons, drift inside the deadzone and a stick stuck outside it never do.
+    const ref = this.stickRef;
+    const moved = Math.hypot(ref.x, ref.y) <= this.stick.cfg.deadzone
+      || Math.hypot(rx - ref.x, ry - ref.y) >= STICK_INTENT;
+    if (legacy ? (now.size || aiming) : (fresh || (aiming && moved))) this.setAimDevice('pad');
     this.pad = {
       t, id: gp.id, mapping: gp.mapping || '(none)', index: gp.index, timestamp: gp.timestamp,
       axes: [...gp.axes], layout, buttons: [...now],

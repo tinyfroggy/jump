@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { padInput, angOf, angDiff } from './padenv.mjs';
 import { createStick, feedStick, padLayout, STICK_DEFAULTS, STICK_LEGACY } from '../js/core/stick.js';
-import { MOUSE_INTENT } from '../js/core/input.js';
+import { MOUSE_INTENT, STICK_INTENT } from '../js/core/input.js';
 import { game, STEP } from './harness.mjs';
 
 const MOUSE_AT = () => ({ x: 0, y: 0 }); // mouse world point far up-left of the player
@@ -163,6 +163,22 @@ test('device switching: deliberate mouse motion or a click takes aim; the stick 
   assert.equal(env.input.aimDevice, 'pad');
   env.click();
   assert.equal(env.input.aimDevice, 'mouse');
+});
+
+test('stuck stick: a right stick resting far outside the deadzone cannot pin aim (mocked pad)', () => {
+  // Reproduces a real report: a worn Xbox 360 pad resting at RY = +0.52 kept aim pointing
+  // straight down and every poll took it back from the mouse.
+  const env = padInput();
+  env.stick(0, 0.52); env.poll();
+  assert.equal(env.input.aimDevice, 'pad', 'first contact still counts as the pad');
+  env.mouse(200, 200); env.mouse(200 + MOUSE_INTENT.px, 200);
+  assert.equal(env.input.aimDevice, 'mouse');
+  for (let i = 0; i < 600; i++) { env.stick(0.01 * Math.sin(i), 0.52 + 0.02 * Math.cos(i / 3)); env.poll(); }
+  assert.equal(env.input.aimDevice, 'mouse', 'the resting stick never took aim back');
+  assert.ok(angDiff(angOf(aimFrom(env)), 90) > 10, 'aim follows the mouse, not straight down');
+  // A deliberate move away from the resting point still hands aim to the pad at once.
+  env.stick(STICK_INTENT + 0.05, 0.52); env.poll();
+  assert.equal(env.input.aimDevice, 'pad');
 });
 
 test('layout: non-standard 6+ axis pads read the right stick from axes 3/4 and triggers from 2/5', () => {
