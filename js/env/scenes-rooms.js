@@ -52,11 +52,15 @@ const r02 = {
     const p = S.wall;
     wallMass(S, { seed: 22, style: 'ashlar' });
     // Belfry openings (to the sky), the cool key light comes through them.
-    for (const r of [4, 15]) A.opening(p, tx(31), ty(r), tx(5), ty(6), { shape: 'round', v: 2, ring: 5 });
+    for (const r of [4, 15]) A.opening(p, tx(31), ty(r), tx(5), ty(6), { shape: 'round', v: 2, ring: 5, sill: false });
     // The bell: frame beam across the shaft, the bell in the quiet left half.
     A.beam(p, tx(1), tx(25), ty(1) + 8, { v: 2, depth: 10, kind: 'timber', braces: [tx(3), tx(23)], brace: 18 });
-    A.bell(p, tx(12), ty(1) + 12, 64, { v: 3 });
-    A.chain(p, tx(12), ty(7) + 6, ty(11), { v: 3 });
+    // Review pass 2: the bell was too small to identify the room from the lower cameras. It now
+    // fills the upper left quarter; its lip stays dark (no lit horizontal in the air) and the bell
+    // rope runs down to the floor, so every camera height crosses the landmark.
+    A.bell(p, tx(12), ty(1) + 12, 118, { v: 3, lip: 'dark' });
+    p.rect(tx(12) - 2, ty(1) + 23 + 130, 4, 8, R[3]); // clapper
+    for (let y = ty(1) + 23 + 138; y < ty(24); y++) p.set(tx(12) + 30 + ((y >> 3) & 1), y, R[(y >> 1) & 1 ? 2 : 3]); // rope
     for (const r of [4, 15]) S.light({ shape: 'shaft', x: tx(31), y: ty(r) + 8, w: tx(5), dir: [-0.6, 1], len: 260, k: 0.7, kind: 'cool' });
     S.rimLight({ shape: 'grad', x: S.W, y: 0, dir: [-0.6, 0.8], len: S.W * 1.2, k: 0.55, kind: 'cool' });
     falloff(S, { top: 0.1, bottom: 0.25 });
@@ -73,7 +77,7 @@ const r03 = {
     for (const c of [22, 48]) m.rect(m.lx(tx(c)), m.ly(ty(9)) - 8, 50, 40, 0); // collapsed spans
     const p = S.wall;
     wallMass(S, { y: ty(14), h: S.H - ty(14), seed: 32, style: 'ashlar' });
-    for (const c of [1, 18, 36, 46, 66]) A.pier(p, tx(c), ty(12), 18, ty(8), { v: 2, ls: 1, style: 'ashlar', bw: 18, bh: 8, seed: c });
+    // (review pass 2: capped rampart posts stood in the spike pits like safe footholds: removed)
     S.light({ shape: 'grad', x: 0, y: S.H, dir: [0.35, -0.94], len: ty(16), k: 0.8, kind: 'warm' });
     S.rimLight({ shape: 'grad', x: 0, y: S.H, dir: [0.35, -0.94], len: ty(20), k: 0.7, kind: 'warm' });
   },
@@ -88,7 +92,7 @@ const s1 = {
     const p = S.wall;
     wallMass(S, { seed: 41, style: 'ashlar', v: 1 });
     A.arcade(p, 0, S.W, ty(8), S.H - ty(8), { v: 1, span: 96, pier: 20, deck: 14, ring: 4, fill: I.K, seed: 41, course: false });
-    for (let x = 20; x + 76 <= S.W; x += 96) { p.rect(x + 8, ty(19) - 10, 60, 10, R[2]); p.rect(x + 8, ty(19) - 10, 60, 1, R[4]); p.rect(x + 6, ty(19) - 14, 64, 4, R[2]); }
+    for (let x = 20; x + 76 <= S.W; x += 96) { p.rect(x + 8, ty(19) - 10, 60, 10, R[1]); p.rect(x + 6, ty(19) - 14, 64, 4, R[1]); p.rect(x + 6, ty(19) - 14, 64, 1, I.K); } // slabs sunk in shadow: no lit top (review pass 2)
     for (let x = 0; x < S.W; x += 48) p.line(x, 0, x + 24, ty(3), R[2], 2); // vault ribs
     A.lantern(p, tx(18) + 8, ty(1), ty(4) - 2);
     S.light({ shape: 'cone', x: tx(18) + 8, y: ty(4) - 2, r: ty(10), k: 1.0, kind: 'warm', spread: 0.9 });
@@ -152,10 +156,14 @@ const r06Trunks = {
     for (let y = m.y0 + 40; y < m.y1; y += 160) A.truss(m, m.x0, m.x1, y, 14, { v: 1, step: 14 });
     const p = S.wall;
     wallMass(S, { seed: 61, style: 'brick' });
-    for (const c of [5, 28]) {
-      A.pipe(p, tx(c), 0, S.H, { axis: 'v', v: 2, t: 22, flange: 96 });
-      for (const r of [10, 22, 38]) { A.wheel(p, tx(c) + 11, ty(r), 9, { v: 4, spokes: 4 }); }
+    // Review pass 2: the trunks read as ordinary pipes. They are now as wide as two tiles, with
+    // valve wheels to match, and a big cool pressure gauge between them (grey, never orange, so it
+    // cannot be read as a pickup ring).
+    for (const c of [4, 28]) {
+      A.pipe(p, tx(c) - 4, 0, S.H, { axis: 'v', v: 2, t: 36, flange: 112 });
+      for (const r of [10, 24, 38]) { A.wheel(p, tx(c) + 14, ty(r), 15, { v: 4, spokes: 4 }); }
     }
+    A.gauge(p, tx(17), ty(20), 26, { v: 3 });
     A.pipe(p, tx(5), ty(1) + 2, tx(23) + 22, { v: 2, t: 10, flange: 64 }); // manifold hugs the ceiling: no pipe near any ledge height
     S.light({ shape: 'grad', x: 0, y: 0, dir: [0.2, 0.98], len: ty(44), k: 1.0, kind: 'cool' });
     S.rimLight({ shape: 'grad', x: 0, y: 0, dir: [0.2, 0.98], len: ty(40), k: 0.55, kind: 'cool' });
@@ -212,17 +220,26 @@ const r07 = {
 };
 
 const s2 = {
-  name: 'Storeroom', landmark: 'A cramped storeroom: racks of ingots floor to ceiling, one lantern.',
+  name: 'Storeroom', landmark: 'A cramped storeroom: tall cross-braced ingot racks, one lantern.',
   k: { far: [0.1, 0.1], mid: [0.4, 0.34] },
   farDepth: 0.4,
   paint(S) {
     interiorFar(S);
     const p = S.wall;
     wallMass(S, { seed: 72, style: 'plate', bw: 32, bh: 24 });
-    for (const x of [tx(1), tx(9), tx(26)]) A.shelves(p, x, ty(6), tx(6), ty(13), { v: 2, items: 'ingots', seed: x, shelf: 22 });
+    // Review pass 2: shelf boards with ingot rows read as a ladder of ledges, and a bonded ingot
+    // stack read as terrain brick (both rejected). The bays are tall cross-braced iron racks: only
+    // verticals and diagonals, dark, with a few ingot ends showing between the braces.
+    for (const x of [tx(1), tx(9), tx(26)]) {
+      const w = tx(6), y0 = ty(5), y1 = ty(20);
+      p.rect(x, y0, w, y1 - y0, R[0]); // the rack bay is a dark recess
+      for (let y = y0 + 10, k = 0; y < y1 - 6; y += 16, k++) for (let xx = x + 8 + (k & 1) * 10; xx < x + w - 12; xx += 22) p.rect(xx, y, 6, 4, k % 3 ? R[3] : R[4]); // ingot ends
+      for (let y = y0; y + 48 <= y1; y += 48) { p.line(x + 2, y, x + w - 3, y + 48, R[2], 2); p.line(x + w - 3, y, x + 2, y + 48, R[2], 2); }
+      for (const ux of [x, x + w / 2 - 1, x + w - 3]) { p.rect(ux, y0, 3, y1 - y0, R[3]); p.rect(ux, y0, 1, y1 - y0, R[4]); }
+    }
     for (let x = 0; x < S.W; x += 64) A.beam(p, x, x + 48, ty(1), { v: 2, depth: 6, kind: 'timber' });
     A.lantern(p, tx(17), ty(1), ty(5));
-    S.light({ shape: 'cone', x: tx(17), y: ty(5), r: ty(15), k: 1.0, kind: 'warm', spread: 0.8 });
+    S.light({ shape: 'cone', x: tx(17), y: ty(5), r: ty(15), k: 0.6, kind: 'warm', spread: 0.8 }); // dimmer than the shrine (review pass 2)
     S.rimLight({ x: tx(17), y: ty(6), r: 260, k: 0.75, kind: 'warm' });
   },
 };
@@ -278,6 +295,11 @@ const r11 = {
       const t = Math.abs((x - x0) / (x1 - x0) - 0.5) * 2, d = t > 0.85 ? 2 : t > 0.6 ? 1 : 0;
       if (d) for (let y = 0; y < S.H; y++) { const c = p.at(x, y); if (c >= 3) p.set(x, y, Math.max(2, c - d)); }
     }
+    // Review pass 2: riveted iron hoops around the drum, sagging arcs seen from below, dark only.
+    for (let yb = ty(3); yb < ty(42); yb += 104) for (let x = x0; x < x1; x++) {
+      const y = yb + Math.round(7 * Math.sin(Math.PI * (x - x0) / (x1 - x0)));
+      p.rect(x, y, 1, 4, I.K); p.set(x, y + 4, R[1]); if ((x - x0) % 9 === 4) p.set(x, y + 1, R[2]);
+    }
     for (let i = 0; i < 9; i++) { const x = x0 + 10 + Math.floor((i * 37) % (x1 - x0 - 20)); for (let y = ty(4 + (i * 5) % 30); y < S.H; y += 1) if ((y + i) % 5) p.set(x, y, R[1]); } // soot runs
     S.light({ shape: 'grad', x: 0, y: 0, dir: [0, 1], len: ty(30), k: 0.75, kind: 'cool', box: [x0, 0, x1, S.H] });
     S.light({ shape: 'rise', x: 0, w: S.W, y: ty(43), len: ty(10), k: 0.8, kind: 'warm' });
@@ -295,7 +317,7 @@ const r12 = {
     A.arcade(m, m.lx(tx(-6)), m.lx(tx(82)), m.ly(ty(5)), m.y1 - m.ly(ty(5)), { v: 1, span: 110, pier: 22, deck: 22, channel: true, seed: 12 });
     const p = S.wall;
     wallMass(S, { y: ty(17), h: S.H - ty(17), seed: 122, style: 'crust', quiet: true });
-    for (const c of [1, 24, 46, 68]) A.pier(p, tx(c), ty(15), 22, ty(10), { v: 2, ls: 0, style: 'crust', seed: c, cap: 4 });
+    // (review pass 2: pier capitals at platform height read as ledges: removed; the aqueduct carries the room)
     S.light({ shape: 'rise', x: 0, w: S.W, y: ty(22), len: ty(16), k: 0.85, kind: 'warm' });
     S.rimLight({ shape: 'rise', x: tx(10), w: tx(50), y: ty(22), len: ty(18), k: 0.75, kind: 'warm' });
   },
@@ -313,7 +335,7 @@ const r13 = {
     const p = S.wall;
     wallMass(S, { seed: 131, style: 'ashlar', bw: 16, bh: 8 });
     const axis = tx(38) + 8;
-    for (const px of [-112, -48, 48, 112, 176, 240, 304, -176, -240, -304, -368]) A.pier(p, axis + px - 7, ty(3), 14, ty(16), { v: 2, ls: px < 0 ? 1 : -1, style: 'ashlar', bw: 14, bh: 8, seed: px + 400, cap: 4 });
+    for (const px of [-112, -48, 48, 112, 176, 240, 304, -176, -240, -304, -368]) A.pier(p, axis + px - 7, ty(3), 14, S.H - ty(3), { v: 2, ls: px < 0 ? 1 : -1, style: 'ashlar', bw: 14, bh: 8, seed: px + 400, cap: 0, base: 0 }); // run into the floor: no plinth over the spikes (review pass 2)
     for (const bx of [-208, -144, -80, 80, 144, 208, 272, 336, -272, -336]) {
       const x = axis + bx - 11;
       if (x < 8 || x + 22 > S.W - 8) continue;
@@ -358,7 +380,7 @@ const s3 = {
     for (const x of [tx(1), tx(25)]) A.shelves(p, x, ty(2), tx(8), ty(14), { v: 2, seed: x });
     A.window_(p, tx(15), ty(2), tx(4), ty(5), { v: 2, glaze: 'cut', shape: 'gothic' });
     A.lantern(p, tx(16) + 8, ty(1), ty(8));
-    S.light({ shape: 'cone', x: tx(16) + 8, y: ty(8), r: ty(8), k: 1.0, kind: 'warm', spread: 1.1 });
+    S.light({ shape: 'cone', x: tx(16) + 8, y: ty(8), r: ty(8), k: 0.6, kind: 'warm', spread: 1.1 });
     S.light({ shape: 'shaft', x: tx(15), y: ty(4), w: tx(4), dir: [0.2, 1], len: ty(10), k: 0.4, kind: 'cool' });
     S.rimLight({ x: tx(16) + 8, y: ty(8), r: 240, k: 0.8, kind: 'warm' });
   },
@@ -398,7 +420,7 @@ function heartRing(p, fill) {
     if (d > HR) continue;
     const ang = Math.atan2(dy, dx), a = ((ang % step) + step) % step, bar = Math.min(a, step - a) * d;
     let c;
-    if (d > HR - 12) c = d > HR - 2 ? R[1] : d > HR - 4 ? R[4] : (Math.round((ang + Math.PI) / (Math.PI * 2) * 64) % 2 === 0 && Math.abs(d - (HR - 8)) < 1.2) ? R[5] : R[3];
+    if (d > HR - 12) c = d > HR - 2 ? R[1] : d > HR - 4 ? (dy > 0 ? R[2] : R[4]) : (Math.round((ang + Math.PI) / (Math.PI * 2) * 64) % 2 === 0 && Math.abs(d - (HR - 8)) < 1.2) ? R[5] : R[3];
     else if (d > HR * 0.56 - 3 && d < HR * 0.56 + 3) c = d < HR * 0.56 - 1 ? R[4] : R[2];
     else if (d < 30) c = d > 27 ? R[4] : d > 24 ? R[1] : R[2];
     else if (bar < 3) c = bar < 1 ? R[3] : R[2];
@@ -457,7 +479,7 @@ const tutorial = {
   paint(S) {
     farPlane(S, { horizon: S.H * 0.7, tone: 2, seed: 201, spireX: tx(190), spireH: 150 });
     const m = S.mid;
-    for (let c = 0; c < S.cols; c += 26) { const x = m.lx(tx(c)), y = m.ly(ty(14)); m.rect(x, y, 120, m.y1 - y, R[1]); m.poly([[x - 6, y], [x + 60, y - 30], [x + 126, y]], R[1]); m.rect(x + 20, y + 20, 14, 18, H[5]); }
+    for (let c = 0; c < S.cols; c += 26) { const x = m.lx(tx(c)), y = m.ly(ty(14)); m.rect(x, y, 120, m.y1 - y, R[1]); m.poly([[x - 6, y], [x + 60, y - 30], [x + 126, y]], R[1]); m.rect(x + 22, y + 22, 4, 8, H[3]); m.rect(x + 28, y + 22, 4, 8, H[3]); } // small dim panes (a flat pale square read as a placeholder)
     const p = S.wall;
     for (let c = 0; c < S.cols; c += 40) A.battlement(p, tx(c), tx(c) + tx(28), ty(22), S.H - ty(22), { v: 1, seed: c });
     S.light({ shape: 'grad', x: 0, y: S.H, dir: [0.3, -0.95], len: ty(30), k: 0.6, kind: 'warm' });
@@ -474,6 +496,9 @@ const test = {
     const p = S.wall;
     wallMass(S, { seed: 301, style: 'plate', bw: 32, bh: 24 });
     for (let c = 0; c < S.cols; c += 24) A.column(p, tx(c) + 4, 0, 8, S.H, { v: 2 });
+    // Review pass 2: the bays were not actually numbered. Big stencilled bay numbers (dim) give the
+    // long hall a readable distance scale without touching gameplay.
+    for (let c = 12, n = 1; c < S.cols; c += 24, n++) for (const r of [16, 32]) A.stencil(p, tx(c), ty(r), String(n), { v: 3, scale: 4 });
     S.light({ shape: 'grad', x: 0, y: 0, dir: [0, 1], len: ty(40), k: 0.5, kind: 'cool' });
     S.rimLight({ shape: 'grad', x: 0, y: 0, dir: [0, 1], len: ty(44), k: 0.45, kind: 'cool' });
   },

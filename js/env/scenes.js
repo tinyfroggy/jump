@@ -109,7 +109,9 @@ const r08Hall = {
     // (string courses at row 9 read as a walkable ledge in the review pass: removed)
     // Bay A: tall windows, cool counter-light.
     for (const c of [5, 12, 19]) {
-      A.window_(p, tx(c), ty(2) + 8, 26, ty(6), { v: 3, glaze: 'sky', shape: 'gothic', transom: 0.55 });
+      // Review pass 2: taller lancets (ty 2..12) so the cool bay is in the walk-in camera. Taking
+      // them to the floor was tried and rejected: the pale strips read as columns.
+      A.window_(p, tx(c), ty(2) + 8, 26, ty(10) - 8, { v: 3, glaze: 'sky', shape: 'gothic', transom: 0.45, peak: 1 }); // panes capped below the pickups
       S.light({ shape: 'shaft', x: tx(c), y: ty(3), w: 26, dir: [0.5, 1], len: 230, k: 0.6, kind: 'cool' });
     }
     // Bay B: the furnace. A deep recess (darker brick) with the stack rising out of frame.
@@ -118,9 +120,11 @@ const r08Hall = {
     // over the hazard. Mouth at the dimmer cap (dim 2): peak contrast stays with gameplay.
     A.furnace(p, tx(41), ty(20) + 24, tx(13), ty(20) + 36, { v: 2, hoop: 34, dim: 2 });
     // Bay C: a low arch into the dark (the exit side).
-    A.opening(p, tx(60), ty(4), tx(6), ty(5), { shape: 'round', v: 2, ring: 5, fill: I.K });
+    A.opening(p, tx(60), ty(4), tx(6), ty(5), { shape: 'round', v: 2, ring: 5, fill: I.K, sill: false });
     for (const c of [24, 54]) {
-      A.pier(p, tx(c) + 4, ty(0), 40, ty(20), { v: 3, ls: c < 40 ? 1 : -1, style: 'ashlar', bw: 40, bh: 12, seed: c });
+      // Recessed and dark (review pass 2: at full value the pier continued the real pillar to the
+      // ceiling and the way over it looked walled off).
+      A.pier(p, tx(c) + 4, ty(0), 40, ty(20), { v: 1, ls: 0, style: 'ashlar', bw: 40, bh: 12, seed: c, base: 0 });
       A.castShadow(p, tx(c) + (c < 40 ? -2 : 44), ty(0), 6, ty(20), 0, 0);
       S.occlude({ x: tx(c) + 4, y: 0, w: 40, h: ty(20) });
     }

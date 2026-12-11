@@ -232,13 +232,13 @@ function breach(p, x, y, w, h, o) {
 // mullions and a transom, sill below.
 export function window_(p, x, y, w, h, o = {}) {
   const v = o.v ?? 3, glaze = o.glaze || 'cut', shape = o.shape || 'gothic';
-  opening(p, x, y, w, h, { v, shape, ring: o.ring ?? 3, fill: glaze === 'cut' ? 0 : I.W[0] });
+  opening(p, x, y, w, h, { v, shape, ring: o.ring ?? 3, fill: glaze === 'cut' ? 0 : I.W[0], sill: o.sill ?? false }); // no lit sill in the air by default (review pass 2)
   if (glaze !== 'cut') {
     // Glass: cool ramp, brighter toward the top (sky), leaded cames.
     for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) {
       if (p.at(x + xx, y + yy) !== I.W[0]) continue;
       const t = 1 - yy / h, lvl = t * 2.4 + (bayer(x + xx, y + yy) / 16) * 0.9;
-      let c = I.W[Math.max(0, Math.min(2, Math.floor(lvl)))];
+      let c = I.W[Math.max(0, Math.min(o.peak ?? 2, Math.floor(lvl)))];
       if (glaze === 'stained' && h01((x + xx) >> 2, (y + yy) / 5 | 0, 3) < 0.25) c = I.C;
       if (glaze === 'stained' && h01((x + xx) >> 2, (y + yy) / 5 | 0, 4) < 0.12) c = I.D;
       if (glaze === 'dark') c = yy < h * 0.3 && ((xx + (yy >> 2)) & 3) === 0 ? I.W[1] : I.W[0]; // dim sky glint, upper panes only
@@ -326,8 +326,9 @@ export function furnace(p, cx, base, w, h, o = {}) {
   // Tuyeres: pipes feeding the hearth from both sides.
   for (const s of [-1, 1]) {
     const px = s < 0 ? cx - w / 2 - 40 : cx + w / 2;
-    pipe(p, px, base - 46, 40, { v: v + 1, t: 6, flange: 20 });
-    pipe(p, s < 0 ? px : px + 34, base - 46, 46, { v: v + 1, t: 6, axis: 'v', flange: 22 });
+    const tv = o.dim === 2 ? v - 1 : v + 1; // dim furnace: tuyeres recede (a lit pipe over the lake read as a rail)
+    pipe(p, px, base - 46, 40, { v: tv, t: 6, flange: 20 });
+    pipe(p, s < 0 ? px : px + 34, base - 46, 46, { v: tv, t: 6, axis: 'v', flange: 22 });
   }
 }
 
@@ -383,7 +384,31 @@ export function bell(p, cx, top, s, o = {}) {
     p.set(Math.round(cx - hw) + 1, by + y, rv(v + 1));
     p.set(Math.round(cx + hw) - 1, by + y, rv(v - 2));
   }
-  p.rect(Math.round(cx - s * 0.62), Math.round(by + s * 1.1) - 2, Math.round(s * 1.24), 2, rv(v + 1));
+  p.rect(Math.round(cx - s * 0.62), Math.round(by + s * 1.1) - 2, Math.round(s * 1.24), 2, rv(o.lip === 'dark' ? v - 2 : v + 1));
+}
+
+// Pressure gauge: bezel, pale face with tick marks, a dark needle. Cool values only.
+export function gauge(p, cx, cy, r, o = {}) {
+  const v = o.v ?? 3;
+  p.disc(cx, cy, r + 3, rv(v + 1)); p.ring(cx, cy, r + 3, I.K, 1);
+  p.disc(cx, cy, r, I.W[0]);
+  for (let y = -r; y <= 0; y++) for (let x = -r; x <= r; x++) if (x * x + y * y < r * r && bayer(cx + x, cy + y) < 6) p.set(cx + x, cy + y, I.W[1]);
+  for (let i = 0; i <= 8; i++) { const a = Math.PI * (0.8 + i * 1.4 / 8); p.line(cx + Math.cos(a) * r * 0.75, cy + Math.sin(a) * r * 0.75, cx + Math.cos(a) * (r - 2), cy + Math.sin(a) * (r - 2), I.K); }
+  p.line(cx, cy, cx + Math.cos(1.95 * Math.PI) * r * 0.8, cy + Math.sin(1.95 * Math.PI) * r * 0.8, I.K, 2);
+  p.disc(cx, cy, 3, rv(v + 1));
+  p.rect(cx - 4, cy + r + 3, 8, 10, rv(v)); // stem into the manifold below
+}
+
+// Stencilled numerals (3x5 font scaled), painted on a wall at value v.
+const DIG = ['111101101101111', '010110010010111', '111001111100111', '111001111001111', '101101111001001', '111100111001111', '111100111101111', '111001001001001', '111101111101111', '111101111001111'];
+export function stencil(p, x, y, text, o = {}) {
+  const sc = o.scale || 3, c = rv(o.v ?? 3);
+  let cx = x - Math.round(text.length * 4 * sc / 2);
+  for (const ch of text) {
+    const g = DIG[+ch]; if (!g) { cx += 4 * sc; continue; }
+    for (let i = 0; i < 15; i++) if (g[i] === '1' && ((i * 7 + cx) % 5)) p.rect(cx + (i % 3) * sc, y + Math.floor(i / 3) * sc, sc, sc, c);
+    cx += 4 * sc;
+  }
 }
 
 // Robed colossus (the Examiner's statues): hooded head, folded hands, long robe.
@@ -399,9 +424,11 @@ export function colossus(p, cx, base, h, o = {}) {
   for (const f of [-0.55, -0.2, 0.2, 0.55]) p.line(cx + f * 16 * s, base - 66 * s, cx + f * 26 * s, base - 2, rv(v - 1));
   p.line(cx + (ls >= 0 ? 20 : -20) * s, base - 70 * s, cx + (ls >= 0 ? 28 : -28) * s, base - 1, rv(v + 2));
   // Folded hands holding a sword (point down).
-  p.rect(Math.round(cx - 6 * s), Math.round(base - 58 * s), Math.round(12 * s), Math.round(6 * s), rv(v + 1));
+  // Clasped hands as a peaked shape and a dark crossguard (review pass 2: a flat lit block here sat
+  // level with the start ledge and read as a step).
+  p.poly([[cx - 6 * s, base - 52 * s], [cx, base - 62 * s], [cx + 6 * s, base - 52 * s]], rv(v + 1));
   p.rect(Math.round(cx - 1), Math.round(base - 52 * s), 2, Math.round(40 * s), rv(v + 2));
-  p.rect(Math.round(cx - 5 * s), Math.round(base - 54 * s), Math.round(10 * s), 2, rv(v + 2));
+  p.rect(Math.round(cx - 5 * s), Math.round(base - 52 * s), Math.round(10 * s), 2, rv(v - 1));
 }
 
 // --- far distance ---------------------------------------------------------------------------------
@@ -557,10 +584,12 @@ export function tripHammer(p, px, py, len, floor, o = {}) {
   p.line(px + 30, py - 8, hx, hy - 2, rv(v + 3));
   p.disc(px, py - 2, 4, rv(v + 2)); p.set(px, py - 2, I.K);
   p.rect(hx - 10, hy - 6, 20, 26, rv(v));
+  // (review pass 2: the anvil's lit top read as a standable step at the pit edge: it is drawn dark,
+  // its top edge darker than its body, below the terrain's value)
   p.rect(hx - 10, hy - 6, 20, 2, rv(v + 2)); p.rect(hx - 10, hy - 6, 2, 26, rv(v + 1)); p.rect(hx + 8, hy - 6, 2, 26, rv(v - 1));
   const ay = floor;
-  p.poly([[hx - 18, ay - 16], [hx + 18, ay - 16], [hx + 10, ay - 9], [hx + 10, ay], [hx - 10, ay], [hx - 10, ay - 9]], rv(v + 1));
-  p.rect(hx - 18, ay - 16, 36, 1, rv(v + 3));
+  p.poly([[hx - 18, ay - 16], [hx + 18, ay - 16], [hx + 10, ay - 9], [hx + 10, ay], [hx - 10, ay], [hx - 10, ay - 9]], rv(v - 1));
+  p.rect(hx - 18, ay - 16, 36, 1, I.K);
   wheel(p, px + 40, py + 4, 14, { v, spokes: 4, rot: 0.4 });
 }
 
@@ -631,14 +660,17 @@ export function shelves(p, x, y, w, h, o = {}) {
   p.rect(x, y, w, h, rv(v - 1));
   p.rect(x, y, 3, h, rv(v + 1)); p.rect(x + w - 3, y, 3, h, rv(v));
   for (let yy = y + sh; yy <= y + h; yy += sh) {
-    p.rect(x, yy - 3, w, 3, rv(v + 1)); p.rect(x, yy - 3, w, 1, rv(v + 2));
+    // Review pass 2 (no fake ledges): boards are a dark band with no lit top edge, so a rack never
+    // reads as a ladder of platforms; items stay inside the background value range.
+    p.rect(x, yy - 3, w, 3, rv(v)); p.rect(x, yy - 3, w, 1, rv(v - 1));
     let xx = x + 4;
     while (xx < x + w - 6) {
       const k = h01(xx, yy, o.seed || 1), bw = 2 + Math.floor(k * 3), bh = sh - 6 - Math.floor(h01(yy, xx, 3) * 5);
       if (k < 0.12) { xx += 4; continue; }
-      const c = o.items === 'ingots' ? rv(v + 2) : [I.A, I.B, I.C, rv(v + 1), I.D][Math.floor(h01(xx, 7, yy) * 5)];
-      if (o.items === 'ingots') { p.rect(xx, yy - 3 - 4, 8, 4, c); p.rect(xx, yy - 7, 8, 1, rv(v + 3)); xx += 10; continue; }
-      p.rect(xx, yy - 3 - bh, bw, bh, c); p.set(xx, yy - 3 - bh, rv(v + 3));
+      // (bright zone accents on book spines echoed the pickup / hostile colours: muted ramp only)
+      const c = o.items === 'ingots' ? rv(v + 1) : [rv(v), rv(v + 1), I.W[0], rv(v + 1), rv(v - 1)][Math.floor(h01(xx, 7, yy) * 5)];
+      if (o.items === 'ingots') { p.rect(xx, yy - 3 - 4, 8, 4, c); p.rect(xx, yy - 3, 8, 1, rv(v + 2)); xx += 10; continue; }
+      p.rect(xx, yy - 3 - bh, bw, bh, c);
       xx += bw + (k > 0.85 ? 3 : 0);
     }
   }
