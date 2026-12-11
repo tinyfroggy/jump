@@ -1,0 +1,79 @@
+// The Unending Works: the six enemy roles. Each is built on a proven chapter behaviour (same AI,
+// hit rules and tuning; js/chapter/enemies.js) with its own size, art and identity, so every weapon,
+// the sword, pogo, deflection, blasts and the hook interact with it without special cases.
+//   salvager (c)  salvage crawler       ground patrol, contact          <- crawler
+//   eye      (e)  stationary eye        telegraphed, deflectable shots  <- sentry
+//   carrier  (a)  suspended carrier     harmless swaying pogo launcher  <- pod
+//   piston   (p)  charging worker       telegraphed charge, stuns       <- charger
+//   tracker  (t)  hovering tracker      slow pursuit, respawns          <- drifter
+//   choir    (q)  guarded choir unit    frontal guard, go over/behind   <- bulwark
+import '../chapter/enemies.js';
+import { registerEnemyKind, enemyKindDef } from '../entities/enemy.js';
+import { ART, drawSprite } from '../core/art.js';
+
+export const FOE_OF = { c: 'wk_salvager', e: 'wk_eye', a: 'wk_carrier', p: 'wk_piston', t: 'wk_tracker', q: 'wk_choir' };
+export const AIR_FOES = new Set(['e', 'a', 't']);
+const BASE = { wk_salvager: 'crawler', wk_eye: 'sentry', wk_carrier: 'pod', wk_piston: 'charger', wk_tracker: 'drifter', wk_choir: 'bulwark' };
+export const BASE_OF = BASE;
+
+const hurt = e => e.hurtT > 0;
+const art = (key, i) => { const a = ART[key]; return a && (a[i] || a[0]); };
+function feet(g, e, img, flip) {
+  if (!img) return false;
+  drawSprite(g, img, e.x + e.w / 2, e.y + e.h - img.height / 2 + 1, { flip });
+  return true;
+}
+function mid(g, e, img, dy = 0) {
+  if (!img) return false;
+  drawSprite(g, img, e.x + e.w / 2, e.y + e.h / 2 + dy);
+  return true;
+}
+
+const RENDER = {
+  wk_salvager(g, e) { return feet(g, e, art('wk_salvager', hurt(e) ? 2 : Math.floor(e.animT * 6) % 2), e.dir < 0); },
+  wk_eye(g, e, world) {
+    const warn = e.fireT !== undefined && e.fireT < 0.5;
+    return mid(g, e, art('wk_eye', hurt(e) ? 2 : warn ? 1 : 0));
+  },
+  wk_carrier(g, e) { return mid(g, e, art('wk_carrier', hurt(e) ? 2 : Math.floor(e.animT * 2.4) % 2)); },
+  wk_piston(g, e) {
+    let i = Math.floor(e.animT * 5) % 2;
+    if (e.state === 'windup') i = 2;
+    if (e.state === 'charge') i = 3;
+    if (e.state === 'stunned') i = 4;
+    if (hurt(e)) i = 5;
+    return feet(g, e, art('wk_piston', i), e.dir < 0);
+  },
+  wk_tracker(g, e) { return mid(g, e, art('wk_tracker', hurt(e) ? 2 : Math.floor(e.animT * 4) % 2)); },
+  wk_choir(g, e) {
+    const i = hurt(e) ? 3 : e.guardT > 0 || e.clangT > 0 ? 2 : Math.floor(e.animT * 4) % 2;
+    return feet(g, e, art('wk_choir', i), e.dir < 0);
+  },
+};
+
+let done = false;
+export function registerFoes() {
+  if (done) return;
+  done = true;
+  for (const [kind, base] of Object.entries(BASE)) {
+    const def = enemyKindDef(base);
+    registerEnemyKind(kind, {
+      ...def,
+      base,
+      render(g, e, world) {
+        // Our art when it is loaded, the base look otherwise (Node tests, missing sprites).
+        if (!RENDER[kind](g, e, world) && def.render) def.render(g, e, world);
+      },
+    });
+  }
+}
+registerFoes();
+
+// Contact damage rule (same as the chapter's, on the Works kinds).
+export function foeHurts(e) {
+  if (e.dead || e.contact === false) return false;
+  const base = BASE[e.kind];
+  if (!base || base === 'pod') return false;
+  if (base === 'charger' && e.state === 'stunned') return false;
+  return true;
+}

@@ -1,3 +1,4 @@
+import { sget, sset, sremove } from './storage.js';
 import { unlockAudio } from './audio.js';
 import { STICK_DEFAULTS, STICK_LEGACY, createStick, feedStick, padLayout, LAYOUT_OVERRIDES } from './stick.js';
 
@@ -9,7 +10,7 @@ const STICK_KEY = 'jump.stick';
 
 function loadStickCfg() {
   try {
-    const saved = JSON.parse(localStorage.getItem(STICK_KEY) || 'null');
+    const saved = JSON.parse(sget(STICK_KEY) || 'null');
     if (saved && typeof saved.deadzone === 'number') return { ...STICK_DEFAULTS, ...saved };
   } catch {
     // storage unavailable or corrupt: defaults
@@ -29,7 +30,9 @@ const BINDINGS = {
   jump: ['Space', 'KeyW', 'ArrowUp', 'PadA'],
   fire: ['Mouse0', 'KeyF', 'KeyJ', 'PadRT', 'PadX'],
   sword: ['ShiftLeft', 'ShiftRight', 'PadLT'],
-  release: ['Mouse2', 'PadB'],
+  release: ['Mouse2', 'PadB'], // hook weapon release; The Unending Works: the Hook ability
+  interact: ['KeyS', 'ArrowDown', 'PadDown'], // The Unending Works only: rest, talk, levers, lifts
+  map: ['KeyM', 'PadUp'], // The Unending Works only: the explored map (dev KeyM is off in the Works)
   prev: ['KeyQ', 'PadLB'],
   next: ['KeyE', 'PadRB', 'PadY'],
   reset: ['KeyR'],
@@ -71,10 +74,10 @@ for (let i = 1; i <= 9; i++) BINDINGS[`slot${i}`] = [`Digit${i}`];
 // Mouse buttons and the left stick stay as they are (mouse aim / fire, stick movement). Menu
 // navigation (arrows, Enter, Escape, D-pad, A/B, Start) is never remapped, so a bad binding can
 // always be undone from the menu.
-export const REMAPPABLE = ['left', 'right', 'jump', 'fire', 'sword', 'release', 'prev', 'next', 'reset'];
+export const REMAPPABLE = ['left', 'right', 'jump', 'fire', 'sword', 'release', 'prev', 'next', 'reset', 'interact', 'map'];
 export const ACTION_LABELS = {
   left: 'Move left', right: 'Move right', jump: 'Jump', fire: 'Fire weapon', sword: 'Sword dash',
-  release: 'Release hook', prev: 'Previous weapon', next: 'Next weapon', reset: 'Restart (sandbox)',
+  release: 'Hook / release hook', interact: 'Interact (Works)', map: 'Map (Works)', prev: 'Previous weapon', next: 'Next weapon', reset: 'Restart (sandbox)',
 };
 // Keys that can never be bound to gameplay: menu / debug keys and the weapon-slot digits.
 export const RESERVED_KEYS = new Set(['Escape', 'Tab', 'Backquote', 'Enter', ...Array.from({ length: 9 }, (_, i) => `Digit${i + 1}`)]);
@@ -263,7 +266,7 @@ export class Input {
     this.stick.cfg = { ...cfg };
     try {
       if (cfg.legacy) return;
-      localStorage.setItem(STICK_KEY, JSON.stringify(cfg));
+      sset(STICK_KEY, JSON.stringify(cfg));
     } catch {
       // not persisted
     }
@@ -272,7 +275,7 @@ export class Input {
   resetStickCfg() {
     this.layoutOverride = 0;
     this.stick.cfg = { ...STICK_DEFAULTS };
-    try { localStorage.removeItem(STICK_KEY); } catch { /* ignore */ }
+    sremove(STICK_KEY);
   }
 
   toggleLegacy() {

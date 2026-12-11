@@ -37,7 +37,7 @@ function blastEnemies(world, x, y) {
     if (d.len >= range) continue;
     const t = 1 - d.len / range;
     pushEnemy(e, d.x * TUNING.enemyPush * t, d.y * TUNING.enemyPush * t - TUNING.enemyLift * t);
-    damageEnemy(world, e, TUNING.enemyDamage);
+    damageEnemy(world, e, TUNING.enemyDamage, 'rpg');
   }
 }
 

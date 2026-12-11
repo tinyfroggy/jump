@@ -3,6 +3,7 @@
 // ('jump.switchMode'), the loadout order ('jump.loadout') and the stick tuning ('jump.stick') are
 // still owned by their modules; this record holds everything new. A missing, corrupt or partly
 // invalid record falls back to defaults field by field, never failing startup.
+import { sget, sset } from './storage.js';
 import { FX } from './fx.js';
 import { setVolumes } from './audio.js';
 import { ENV_OPTS } from '../env/env.js';
@@ -43,13 +44,9 @@ function valid(key, v) {
   return d.values.includes(v);
 }
 
-function storage() {
-  try { return globalThis.localStorage || null; } catch { return null; }
-}
-
 export function loadSettings() {
   let saved = null;
-  try { saved = JSON.parse((storage() && storage().getItem(SETTINGS_KEY)) || 'null'); } catch { saved = null; }
+  try { saved = JSON.parse(sget(SETTINGS_KEY) || 'null'); } catch { saved = null; }
   for (const k of Object.keys(SCHEMA)) SETTINGS[k] = saved && saved.values && valid(k, saved.values[k]) ? saved.values[k] : SCHEMA[k].def;
   controls = saved && saved.controls && typeof saved.controls === 'object' ? saved.controls : {};
   applyBindings(controls);
@@ -59,7 +56,7 @@ export function loadSettings() {
 }
 
 export function saveSettings() {
-  try { storage() && storage().setItem(SETTINGS_KEY, JSON.stringify({ v: 1, values: SETTINGS, controls })); } catch { /* not persisted */ }
+  sset(SETTINGS_KEY, JSON.stringify({ v: 1, values: SETTINGS, controls })); // not persisted if blocked
 }
 
 export function setSetting(key, value) {

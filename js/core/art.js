@@ -31,6 +31,12 @@ const ART_DEFAULTS = {
   en_charger: [18, 14, 6, '#c8a060'], en_bulwark: [16, 18, 4, '#c8a060'], en_puffer: [14, 14, 3, '#e0c890'],
   boss_head: [48, 40, 4, '#d39953'], boss_hand: [32, 24, 3, '#d39953'], boss_core: [16, 16, 3, '#ffb347'],
   boss_wave: [16, 12, 3, '#ff6a20'], boss_rune: [16, 16, 2, '#ff5fa0'],
+  // The Unending Works (js/sprites-works.js)
+  wk_salvager: [14, 10, 3, '#8a7f94'], wk_eye: [12, 12, 3, '#8a7f94'], wk_carrier: [16, 14, 3, '#8a7f94'], wk_piston: [18, 14, 6, '#8a7f94'], wk_tracker: [12, 12, 3, '#8a7f94'], wk_choir: [16, 18, 4, '#8a7f94'],
+  wk_keeper: [18, 22, 2, '#8a7f94'], wk_attendant: [16, 24, 2, '#8a7f94'], wk_technician: [16, 20, 2, '#8a7f94'], wk_conduit: [20, 20, 2, '#8a7f94'],
+  wk_rest: [16, 24, 2, '#e0a050'], wk_pickup: [16, 16, 2, '#f6cf75'], wk_module: [12, 12, 2, '#9fd0c0'], wk_hook_pickup: [16, 16, 2, '#d39953'], wk_lift: [32, 12, 2, '#6b5f74'], wk_shutter: [16, 48, 2, '#6b5f74'], wk_ladder: [16, 16, 1, '#8a6a3a'], wk_lever: [12, 16, 2, '#d39953'],
+  wk_icon_hook: [10, 10, 2, '#d39953'], wk_icon_module: [10, 10, 2, '#9fd0c0'], wk_mod_icons: [12, 12, 6, '#9fd0c0'], wk_map_icons: [7, 7, 7, '#e8dcc0'],
+  wk_cw_body: [32, 36, 5, '#8a6a5a'], wk_cw_weight: [40, 28, 2, '#5a4a54'], wk_rivet: [6, 6, 2, '#d39953'], wk_reg_core: [48, 44, 5, '#8a7f94'], wk_reg_face: [16, 16, 2, '#e8dcc0'], wk_scan: [8, 8, 2, '#ff8a3c'], wk_title_mark: [96, 24, 1, '#e8dcc0'],
 };
 
 export const ART = {};

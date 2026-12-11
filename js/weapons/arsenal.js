@@ -1,3 +1,4 @@
+import { sget, sset } from '../core/storage.js';
 import { ARSENAL } from '../tuning.js';
 import { DEFAULTS } from '../config.js';
 import { ART, drawPivoted } from '../core/art.js';
@@ -33,7 +34,7 @@ export function migrateOrder(saved) {
 function loadOrder() {
   let saved = [];
   try {
-    saved = JSON.parse(localStorage.getItem(ORDER_KEY)) || [];
+    saved = JSON.parse(sget(ORDER_KEY)) || [];
   } catch {
     saved = [];
   }
@@ -44,7 +45,7 @@ function loadOrder() {
 
 function saveOrder(order) {
   try {
-    localStorage.setItem(ORDER_KEY, JSON.stringify(order));
+    sset(ORDER_KEY, JSON.stringify(order));
   } catch {
     return;
   }
@@ -69,8 +70,8 @@ let sessionMode = null;
 export function loadSwitchMode() {
   let saved = null, legacy = null;
   try {
-    saved = localStorage.getItem(SWITCH_KEY);
-    legacy = localStorage.getItem(AUTO_SWAP_KEY);
+    saved = sget(SWITCH_KEY);
+    legacy = sget(AUTO_SWAP_KEY);
   } catch {
     return DEFAULTS.switching;
   }
@@ -82,9 +83,9 @@ export function loadSwitchMode() {
 
 function saveSwitchMode(mode) {
   try {
-    localStorage.setItem(SWITCH_KEY, mode);
+    sset(SWITCH_KEY, mode);
     // Keep the legacy key meaningful for older builds (it cannot express sequence).
-    if (mode !== 'sequence') localStorage.setItem(AUTO_SWAP_KEY, mode === 'assisted' ? '1' : '0');
+    if (mode !== 'sequence') sset(AUTO_SWAP_KEY, mode === 'assisted' ? '1' : '0');
   } catch {
     return;
   }

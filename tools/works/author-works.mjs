@@ -1,0 +1,131 @@
+// Builds The Unending Works' room maps: runs the district authoring files, carves every door at
+// the shared wall of its two rooms (same world rows/cols on both sides), validates the geometry
+// and writes js/works/room-maps.js (generated; do not edit by hand).
+//
+//   node tools/works/author-works.mjs            write the module
+//   node tools/works/author-works.mjs A3 B5      also print those rooms with row/column numbers
+import { writeFileSync } from 'node:fs';
+import { R, CW, CH } from './world.mjs';
+import { RECTS, roomBox } from '../../js/works/layout.js';
+import './rooms-a.mjs';
+import './rooms-b.mjs';
+import './rooms-c.mjs';
+
+// [roomA, roomB, opts]. opts.cell: which overlapping cell along the shared wall (default: L/R the
+// lowest, T/B the first); opts.off: tile offset of the opening inside that cell (L/R: top row of
+// the opening, default CH - 5; T/B: first column, default 13); opts.size (default 4);
+// opts.shutter: put shutter tiles 'H' in the opening on both sides (flag named in the room defs).
+export const DOOR_SPECS = [
+  ['A1', 'A2'], ['A2', 'A3'], ['A3', 'A4'], ['A4', 'A7'], ['A3', 'A5'], ['A5', 'A7'],
+  ['A2', 'A6'], ['A6', 'A5'], ['A6', 'A8'], ['A4', 'C1'], ['A7', 'B1'], ['A2', 'B5'],
+  ['B1', 'B2'], ['B2', 'B4'], ['B2', 'B3'], ['B3', 'B4'], ['B4', 'B6'], ['B4', 'B7'], ['B4', 'B5'],
+  ['B7', 'B8'], ['B5', 'B8'], ['B8', 'B1', { shutter: true }], ['B8', 'C5'],
+  ['C1', 'C2'], ['C2', 'C3'], ['C3', 'C4'], ['C4', 'C5'], ['C5', 'C7'], ['C7', 'C8'], ['C5', 'C6'],
+  ['C6', 'C7'], ['C1', 'C4'], ['C2', 'C7', { shutter: true }],
+];
+// Per-door overrides authored by the district files (key 'A1-A2'), merged into the specs.
+export const DOOR_OPTS = globalThis.__WORKS_DOOR_OPTS || (globalThis.__WORKS_DOOR_OPTS = {});
+
+function sharedWall(a, b) {
+  // Returns { orient: 'V' (a left|right of b) | 'H' (a above|below b), cells: [...world cell index along the wall], line }
+  for (const ra of RECTS[a]) for (const rb of RECTS[b]) {
+    const [ax, ay, aw, ah] = ra, [bx, by, bw, bh] = rb;
+    if (ax + aw === bx || bx + bw === ax) {
+      const y0 = Math.max(ay, by), y1 = Math.min(ay + ah, by + bh);
+      if (y1 > y0) return { orient: 'V', line: ax + aw === bx ? bx : ax, aLeft: ax + aw === bx, cells: range(y0, y1) };
+    }
+    if (ay + ah === by || by + bh === ay) {
+      const x0 = Math.max(ax, bx), x1 = Math.min(ax + aw, bx + bw);
+      if (x1 > x0) return { orient: 'H', line: ay + ah === by ? by : ay, aTop: ay + ah === by, cells: range(x0, x1) };
+    }
+  }
+  return null;
+}
+const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i);
+
+const doors = []; // { a, b, sideA, sideB, from (world tile), to (world tile, inclusive) }
+for (const [a, b, o0] of DOOR_SPECS) {
+  const o = { ...(o0 || {}), ...(DOOR_OPTS[`${a}-${b}`] || {}) };
+  const w = sharedWall(a, b);
+  if (!w) throw new Error(`door ${a}-${b}: rooms do not share a wall`);
+  const size = o.size || 4;
+  if (w.orient === 'V') {
+    const cell = w.cells[o.cell ?? w.cells.length - 1];
+    const top = cell * CH + (o.off ?? CH - 5);
+    doors.push({ a, b, sideA: w.aLeft ? 'R' : 'L', sideB: w.aLeft ? 'L' : 'R', from: top, to: top + size - 1, line: w.line * CW, shutter: !!o.shutter, orient: 'V' });
+  } else {
+    const cell = w.cells[o.cell ?? 0];
+    const left = cell * CW + (o.off ?? 13);
+    doors.push({ a, b, sideA: w.aTop ? 'B' : 'T', sideB: w.aTop ? 'T' : 'B', from: left, to: left + size - 1, line: w.line * CH, shutter: !!o.shutter, orient: 'H' });
+  }
+}
+
+// Carve each opening in the wall tiles of both rooms (the wall may be inside an L-shaped room's
+// bounding box). Door records per room: { to, side, wall (local col for L/R, row for T/B), a, b }.
+const missing = Object.keys(RECTS).filter(id => !R[id]);
+if (missing.length) throw new Error(`rooms not authored: ${missing.join(' ')}`);
+const TABLE = {};
+const ROCKY = new Set(['#', '%', 'X', 'A', 'G']);
+const errors = [];
+function wallOf(id, side, line) {
+  const bx = R[id].box;
+  if (side === 'R') return line - bx.ox - 1;
+  if (side === 'L') return line - bx.ox;
+  if (side === 'B') return line - bx.oy - 1;
+  return line - bx.oy;
+}
+for (const d of doors) {
+  for (const [id, side, other] of [[d.a, d.sideA, d.b], [d.b, d.sideB, d.a]]) {
+    const g = R[id], bx = g.box, wall = wallOf(id, side, d.line);
+    const vert = side === 'L' || side === 'R';
+    const a = d.from - (vert ? bx.oy : bx.ox), b = d.to - (vert ? bx.oy : bx.ox);
+    for (let k = a; k <= b; k++) {
+      const c = vert ? wall : k, r = vert ? k : wall;
+      g.set(c, r, d.shutter ? 'H' : '.');
+      const ic = side === 'L' ? c + 1 : side === 'R' ? c - 1 : c, ir = side === 'T' ? r + 1 : side === 'B' ? r - 1 : r;
+      if (ROCKY.has(g.at(ic, ir))) errors.push(`${id}: rock behind door ${side}->${other} at ${ic},${ir}`);
+    }
+    (TABLE[id] || (TABLE[id] = [])).push({ to: other, side, wall, a, b, shutter: d.shutter });
+  }
+}
+// Every non-rock tile on a cell rectangle's outer ring (not shared with another of the room's own
+// cells) must be part of a door: no accidental openings into rock or another room.
+for (const [id, g] of Object.entries(R)) {
+  const own = (c, r) => g.cells.some(k => c >= k.c0 && c <= k.c1 && r >= k.r0 && r <= k.r1);
+  const inDoor = (c, r) => (TABLE[id] || []).some(t => (t.side === 'L' || t.side === 'R') ? c === t.wall && r >= t.a && r <= t.b : r === t.wall && c >= t.a && c <= t.b);
+  for (const k of g.cells) {
+    for (let r = k.r0; r <= k.r1; r++) for (let c = k.c0; c <= k.c1; c++) {
+      const ring = r === k.r0 || r === k.r1 || c === k.c0 || c === k.c1;
+      if (!ring || ROCKY.has(g.at(c, r)) || inDoor(c, r)) continue;
+      const dirs = [[c - 1, r], [c + 1, r], [c, r - 1], [c, r + 1]];
+      const leaks = dirs.some(([cc, rr]) => !own(cc, rr));
+      if (leaks) { errors.push(`${id}: opening at ${c},${r} is not a door`); }
+    }
+  }
+}
+// Spawn sanity: exactly one P (in A1).
+const P = Object.entries(R).filter(([, g]) => g.lines().some(l => l.includes('P'))).map(([id]) => id);
+if (P.join() !== 'A1') errors.push(`spawn P must be only in A1 (found in ${P.join(',') || 'none'})`);
+for (const [id, g] of Object.entries(R)) {
+  const L = g.lines();
+  for (let r = 0; r < g.h; r++) for (let c = 0; c < g.w; c++) {
+    const inside = g.cells.some(k => c >= k.c0 && c <= k.c1 && r >= k.r0 && r <= k.r1);
+    if (!inside && L[r][c] !== '#') { errors.push(`${id}: non-rock outside its cells at ${c},${r}`); r = g.h; break; }
+  }
+}
+if (errors.length) { console.error(errors.slice(0, 60).join('\n')); console.error(`${errors.length} errors`); process.exit(1); }
+const DOORS = doors.map(d => [d.a, d.b]);
+
+const out = ['// GENERATED by tools/works/author-works.mjs. Do not edit by hand.', 'export const MAPS = {'];
+for (const id of Object.keys(RECTS)) {
+  out.push(`  ${id}: [`);
+  for (const l of R[id].lines()) out.push(`    '${l}',`);
+  out.push('  ],');
+}
+out.push('};');
+out.push(`export const DOORS = ${JSON.stringify(DOORS)};`);
+out.push(`export const DOOR_TABLE = ${JSON.stringify(TABLE)};`);
+out.push(`export const DOOR_GEOM = ${JSON.stringify(doors.map(d => ({ a: d.a, b: d.b, orient: d.orient, line: d.line, from: d.from, to: d.to, shutter: d.shutter })))};`, '');
+writeFileSync(new URL('../../js/works/room-maps.js', import.meta.url), out.join('\n'));
+for (const id of process.argv.slice(2)) if (R[id]) console.log(`${id} (origin ${R[id].box.ox},${R[id].box.oy})\n${R[id].print()}\n`);
+console.log(`wrote ${Object.keys(R).length} rooms, ${DOORS.length} doors`);

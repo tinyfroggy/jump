@@ -3,18 +3,19 @@
 //                          so a corrupt or outdated save can never break startup)
 //   jump.trial.records.v1  completions and best results (kept across "New run")
 // Weapon order (jump.loadout) and the switching mode (jump.switchMode) are never touched here.
+import { sget, sset, sremove } from '../core/storage.js';
 export const SAVE_KEY = 'jump.trial.v1';
 export const RECORDS_KEY = 'jump.trial.records.v1';
 const VERSION = 1;
 
 function get(key) {
-  try { return localStorage.getItem(key); } catch { return null; }
+  return sget(key);
 }
 function set(key, value) {
-  try { localStorage.setItem(key, value); return true; } catch { return false; }
+  return sset(key, value);
 }
 function del(key) {
-  try { localStorage.removeItem(key); } catch { /* storage unavailable */ }
+  sremove(key);
 }
 
 const strList = (v, ok) => Array.isArray(v) && v.every(x => typeof x === 'string' && (!ok || ok(x)));

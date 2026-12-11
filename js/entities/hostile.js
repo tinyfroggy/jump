@@ -62,7 +62,7 @@ function hitEnemy(world, o, e) {
   const d = norm(o.vx, o.vy);
   pushEnemy(e, d.x * 160, d.y * 160 - 60);
   e.hitBy = 'reflect'; // chapter boss: reflected orbs can chip its closed core
-  damageEnemy(world, e, 2);
+  damageEnemy(world, e, 2, 'reflect');
   e.hitBy = null;
   world.stats.reflectedHits++;
   for (let i = 0; i < 6; i++) world.effects.particle(o.x, o.y, rand(-60, 60), rand(-60, 60), 0.25, '#7fe8ff', 0);

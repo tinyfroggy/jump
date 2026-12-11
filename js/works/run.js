@@ -1,0 +1,823 @@
+// JUMP — The Unending Works: the metroidvania mode.
+//
+// 24 rooms (js/works/rooms.js) joined by edge doors, a lift and an arch hatch. Each room is its own
+// WorksLevel; walking through an opening loads the neighbour and keeps momentum. Everything here
+// runs only while world.mode is this mode (js/game.js calls hold / beforeMove / afterMove / busy /
+// afterStep / retry / leave / flagDev); the Tutorial, the Sandbox and The First Trial never see it.
+//
+// Rules (from the design contract):
+//   - start with the sword only and 3 HP; guns are found in the world and kept forever
+//   - the Hook is an independent ability (js/works/hook-ability.js), never a weapon slot
+//   - combat death: back to the last activated rest (fallback: the wake cradle in A1), HP and
+//     resources restored, the room's encounter reset, all permanent progress kept
+//   - environmental failure (spikes, slag, pits): back to the last stable foothold, no HP lost,
+//     no room reset; during a boss attempt the foothold is always inside the arena
+//   - progress is saved atomically at every meaningful change; pickups are keyed by id so a retry
+//     or reload can never duplicate a reward; there is no currency and no corpse run
+//   - modules (capacity 3) are changed only at a rest
+import { TILE } from '../config.js';
+import { center, rand, pick } from '../core/math.js';
+import { play } from '../core/audio.js';
+import { Effects } from '../world/effects.js';
+import { createProps } from '../world/props.js';
+import { resetPlayer, refillAirCharges, endAbility } from '../entities/player.js';
+import { createEnemy } from '../entities/enemy.js';
+import { WEAPONS, createArsenal, giveWeapon, resetArsenal } from '../weapons/arsenal.js';
+import { createSword, resetSword, terrainPogo, inSlashArc } from '../abilities/sword.js';
+import { SWORD } from '../tuning.js';
+import { snapCamera } from '../render/camera.js';
+import { addHitstop } from '../world/hitstop.js';
+import { RoomLevel, T } from '../chapter/room-level.js';
+import { bakeRoom } from '../chapter/render.js';
+import { ROOMS, DOOR_TABLE, START_ROOM, ROOM_ORDER } from './rooms.js';
+import { roomBox } from './layout.js';
+import { FOE_OF, AIR_FOES, foeHurts } from './foes.js';
+import { MODULES, MODULE_IDS, MODULE_TUNING, CAPACITY, canEquip, loadoutCost } from './modules.js';
+import { NPCS, BANNERS, SCENES } from './lore.js';
+import { createHookAbility, resetHook, updateHookInput, updateHookWorld, hookPulling } from './hook-ability.js';
+import { loadSave, writeSave, clearSave } from './save.js';
+import { track, flushAnalytics } from './analytics.js';
+import { BOSSES } from './bosses.js';
+
+export const HEALTH = {
+  max: 3,
+  iframes: 1.0, knockX: 150, knockY: 170, hitstop: 0.06,
+  hazardFreeze: 0.3, hazardIframes: 1.0, // environmental return: no HP lost
+  deathFreeze: 0.3, deathFadeIn: 0.2,
+  travelFade: 0.25, // lift / hatch
+  entryIframes: 0.35,
+};
+export const GUN_IDS = ['pistol', 'machinegun', 'rpg', 'sniper'];
+const BANNER_TIME = 3.2;
+const SAFE_CLEAR = 30;       // px: no contact enemy this close to a foothold
+const TOUCH = 16, INTERACT_R = 18;
+
+const WEAPON_IDS = new Set(GUN_IDS);
+const ROOM_IDS = new Set(ROOM_ORDER);
+const MODULE_SET = new Set(MODULE_IDS);
+const BY_ID = Object.fromEntries(WEAPONS.map(w => [w.id, w]));
+const IDS = { rooms: ROOM_IDS, weapons: WEAPON_IDS, modules: MODULE_SET };
+
+// --- room parsing ------------------------------------------------------------------------
+// Doors come from the author tool (DOOR_TABLE): per room { to, side, wall, a, b }. `wall` is the
+// local column (L/R) or row (T/B) of the opening tiles; a..b the span along it. Walls can be inside
+// an L-shaped room's bounding box, so doors are crossed by position, not by leaving the bounds.
+const SOLIDS = new Set(['#', '%', 'X', 'Y', 'A', 'G', 'H']);
+
+const parsed = new Map();
+export function parseRoom(id) {
+  if (parsed.has(id)) return parsed.get(id);
+  const def = ROOMS[id];
+  if (!def || !def.map) throw new Error(`unknown room ${id}`);
+  const map = def.map, rows = map.length, cols = map[0].length;
+  const ents = [], counters = {};
+  const nth = ch => { counters[ch] = (counters[ch] || 0) + 1; return counters[ch] - 1; };
+  const param = ch => { const list = def.params && def.params[ch]; return list ? list[nth(ch)] : undefined; };
+  let spawn = null;
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const ch = map[r][c], x = c * TILE + TILE / 2, bottom = (r + 1) * TILE, cy = r * TILE + TILE / 2, at = `${id}:${c},${r}`;
+    if (ch === 'P') spawn = { x, bottom };
+    else if (FOE_OF[ch]) ents.push({ type: 'enemy', spawn: { kind: FOE_OF[ch], x, bottom: AIR_FOES.has(ch) ? cy + 5 : bottom } });
+    else if (ch === 'r') ents.push({ type: 'rest', id: `rest:${id}`, x, bottom });
+    else if (ch === 'n') ents.push({ type: 'npc', npc: param('n'), x, bottom });
+    else if (ch === 'g') { const w = param('g'); ents.push({ type: 'pickup', item: `gun:${w}`, gun: w, id: `gun:${w}`, x, bottom }); }
+    else if (ch === 'm') { const m = param('m'); ents.push({ type: 'pickup', item: `module:${m}`, module: m, id: `module:${m}`, x, bottom }); }
+    else if (ch === 'k') ents.push({ type: 'pickup', item: 'hook', id: 'hook', x, bottom });
+    else if (ch === 'l') ents.push({ type: 'lever', flag: param('l'), id: at, x, bottom });
+    else if (ch === 'j') ents.push({ type: 'lift', to: (param('j') || {}).to, x, bottom });
+    else if (ch === 'u') ents.push({ type: 'hatch', to: (param('u') || {}).to, x, bottom });
+    else if (ch === 'i') ents.push({ type: 'lore', lore: param('i'), x, bottom });
+    else if (ch === 'S') { const s = param('S'); ents.push({ type: 'sign', text: s && (s.text || s), x, bottom }); }
+    else if (ch === 'K') ents.push({ type: 'boss', x, y: cy });
+  }
+  const doors = (DOOR_TABLE[id] || []).map(d => ({ ...d }));
+  const links = Object.fromEntries(doors.map(d => [d.to, d]));
+  const box = roomBox(id);
+  const info = { id, def, rows, cols, ents, spawn, doors, links, box };
+  parsed.set(id, info);
+  return info;
+}
+
+// The map as the player meets it now: shutters 'H' are rock until their flag, rungs ':' are planks
+// after theirs. Entity glyphs stay (they are air to collision).
+export function liveMap(info, flags) {
+  const cond = info.def.cond || {};
+  const hOpen = cond.H && flags.has(cond.H), rungs = cond[':'] && flags.has(cond[':']);
+  return info.def.map.map(l => l.replace(/H/g, hOpen ? '.' : '#').replace(/:/g, rungs ? '=' : '.'));
+}
+
+export class WorksLevel extends RoomLevel {
+  // A stable walkable landing (the Hook refresh and safe footholds): stone or plank under the feet.
+  standingFirm(p) {
+    return !!p.grounded && (this.firmUnder(p) || this.standingOnOneway(p));
+  }
+}
+
+// Where a player who came through the door from room `from` stands safely: explicit
+// def.entries[from] = [col, row] (the feet cell), else the first floor just inside the opening.
+export function entrySpawn(info, from) {
+  const ex = info.def.entries && info.def.entries[from];
+  if (ex) return { x: ex[0] * TILE + TILE / 2, bottom: (ex[1] + 1) * TILE };
+  const d = info.links[from], map = info.def.map;
+  if (!d) return null;
+  const solid = (c, r) => r < 0 || c < 0 || r >= info.rows || c >= info.cols || SOLIDS.has(map[r][c]) || '^v<>~'.includes(map[r][c]);
+  const floorBelow = (c, r0) => {
+    for (let r = Math.max(0, r0); r < info.rows - 1; r++) {
+      if (solid(c, r)) return null;
+      if ((solid(c, r + 1) && !'^v<>~'.includes(map[r + 1][c])) || map[r + 1][c] === '=') return r;
+    }
+    return null;
+  };
+  if (d.side === 'L' || d.side === 'R') {
+    const dir = d.side === 'L' ? 1 : -1;
+    for (let k = 1; k <= 5; k++) {
+      const r = floorBelow(d.wall + dir * k, d.a);
+      if (r !== null) return { x: (d.wall + dir * k) * TILE + TILE / 2, bottom: (r + 1) * TILE };
+    }
+    return null;
+  }
+  for (let k = 0; k < 10; k++) for (const c of [d.a - k, d.b + k]) {
+    if (c < 1 || c >= info.cols - 1) continue;
+    const r = floorBelow(c, d.side === 'T' ? d.wall + 1 : Math.max(0, d.wall - 8));
+    if (r !== null && (d.side === 'T' || r < d.wall)) return { x: c * TILE + TILE / 2, bottom: (r + 1) * TILE };
+  }
+  return null;
+}
+
+// --- run state ---------------------------------------------------------------------------
+function wakePoint() {
+  const info = parseRoom(START_ROOM);
+  return { room: START_ROOM, x: info.spawn.x, bottom: info.spawn.bottom, id: null };
+}
+
+function freshData() {
+  return { rest: null, guns: [], hook: false, modules: [], equipped: [], taken: [], flags: [], visited: [], rests: [], seenExits: [], time: 0, deaths: 0, hits: 0, shieldUsed: false, complete: false };
+}
+
+export function hasSave() { return !!loadSave(IDS); }
+
+export function saveSummary() {
+  const s = loadSave(IDS);
+  if (!s) return null;
+  const at = s.rest || wakePoint();
+  return { room: ROOMS[at.room].name, roomId: at.room, zone: ROOMS[at.room].zone, guns: [...s.guns], hook: s.hook, modules: s.modules.length, time: s.time, deaths: s.deaths, visited: s.visited.length, complete: s.complete };
+}
+
+function persist(run) {
+  if (run.dev) return; // developer-assisted runs never touch the player's save
+  writeSave({
+    rest: run.rest, guns: [...run.guns], hook: run.hook.owned, modules: [...run.modules], equipped: [...run.equipped],
+    taken: [...run.taken], flags: [...run.flags], visited: [...run.visited], rests: [...run.rests], seenExits: [...run.seenExits],
+    time: run.time, deaths: run.deaths, hits: run.hits, shieldUsed: run.shieldUsed, complete: run.complete,
+  });
+}
+
+// mode: 'continue' (the save, or a new run if none) | 'new' (wipe the run)
+export function startWorks(world, mode = 'continue', opts = {}) {
+  let data = mode === 'continue' ? loadSave(IDS) : null;
+  const fresh = !data;
+  if (!data) { clearSave(); data = freshData(); }
+  const run = {
+    hp: HEALTH.max, maxHp: HEALTH.max,
+    rest: data.rest, guns: new Set(data.guns), modules: new Set(data.modules), equipped: [...data.equipped],
+    taken: new Set(data.taken), flags: new Set(data.flags), visited: new Set(data.visited), rests: new Set(data.rests),
+    seenExits: new Set(data.seenExits), time: data.time, deaths: data.deaths, hits: data.hits, shieldUsed: data.shieldUsed, complete: data.complete,
+    hook: createHookAbility(),
+    roomId: null, info: null, roomT: 0, safe: null, fade: null, banner: null, ui: null, boss: null, props: null,
+    prompt: null, toastT: 0, dev: !!opts.dev, attempt: 0,
+  };
+  run.hook.owned = data.hook;
+  world.works = run;
+  world.mode = MODE;
+  world.chapter = null;
+  world.damagePlayer = (amount, x, y, cause) => hurt(world, amount, x, y, cause);
+  world.onEnemyHit = (e, amount, source) => onEnemyHit(world, e, amount, source);
+  world.arsenal = createArsenal(world.player, [...run.guns]);
+  createSword(world);
+  world.showHelp = false;
+  world.station = null;
+  world.toast = null;
+  world.hitstop = 0;
+  world.player.aim = { x: 1, y: 0 };
+  track('start', { mode: fresh ? 'new' : 'continue', guns: [...run.guns], hook: run.hook.owned });
+  const at = run.rest ? sanitize(run.rest) : wakePoint();
+  enterRoom(world, at.room, { spawn: at });
+  if (fresh && !run.flags.has('scene:awakening') && !opts.skipScene) openScene(world, 'awakening');
+  persist(run);
+  return run;
+}
+
+function sanitize(cp) {
+  try {
+    const info = parseRoom(cp.room), c = Math.floor(cp.x / TILE), r = Math.floor((cp.bottom - 1) / TILE), map = info.def.map;
+    const ok = (cc, rr) => cc >= 0 && rr >= 0 && cc < info.cols && rr < info.rows && !SOLIDS.has(map[rr][cc]);
+    if (ok(c, r) && ok(c, r - 1)) return cp;
+  } catch { /* fall through */ }
+  return wakePoint();
+}
+
+export function leaveWorks(world) {
+  const run = world.works;
+  if (run) { persist(run); flushAnalytics(); }
+  world.works = null;
+  world.mode = null;
+  world.damagePlayer = null;
+  world.onEnemyHit = null;
+  if (world.player) { world.player.iframeT = 0; world.player.hurtT = 0; }
+}
+
+function clearShots(world) {
+  const a = world.arsenal;
+  for (const w of WEAPONS) { if (w.release) w.release(world, a.states[w.id]); a.states[w.id] = w.createState(); }
+  resetHook(world, world.works.hook);
+  if (world.player.ability && world.player.ability.kind === 'hookPull') endAbility(world.player);
+}
+
+// Builds the room and its contents. how: { spawn } | { door: { side, from, to, key } } | { at: {x,bottom} } (travel)
+function enterRoom(world, id, how) {
+  const run = world.works, info = parseRoom(id), def = info.def, p = world.player;
+  const prev = run.roomId;
+  if (prev && prev !== id) track('room_exit', { room: prev, to: id, dur: +run.roomT.toFixed(2) });
+  const level = buildLevel(world, info);
+  world.level = level;
+  world.levelId = `works:${id}`;
+  world.enemies = info.ents.filter(e => e.type === 'enemy').map(e => createEnemy(e.spawn));
+  world.hostiles = [];
+  world.podLaunch = null;
+  world.props = createProps({ signs: info.ents.filter(e => e.type === 'sign').map(e => ({ x: e.x, bottom: e.bottom, text: e.text })) });
+  world.effects = new Effects();
+  world.hitstop = 0;
+  world.latched.clear();
+  world.debug.trail = [];
+  run.props = {
+    rests: info.ents.filter(e => e.type === 'rest').map(e => ({ ...e })),
+    npcs: info.ents.filter(e => e.type === 'npc').map(e => ({ ...e })),
+    pickups: info.ents.filter(e => e.type === 'pickup').map(e => ({ ...e, taken: run.taken.has(e.id) || (e.gun && run.guns.has(e.gun)) || (e.item === 'hook' && run.hook.owned) })),
+    levers: info.ents.filter(e => e.type === 'lever').map(e => ({ ...e, on: run.flags.has(e.flag) })),
+    lifts: info.ents.filter(e => e.type === 'lift').map(e => ({ ...e })),
+    hatches: info.ents.filter(e => e.type === 'hatch').map(e => ({ ...e })),
+    lore: info.ents.filter(e => e.type === 'lore').map(e => ({ ...e })),
+  };
+  run.roomId = id;
+  run.info = info;
+  run.roomT = 0;
+  const B = def.boss && BOSSES[def.boss];
+  run.boss = B && !run.flags.has(`boss:${def.boss}`) ? { impl: B, name: def.boss, st: B.create(world, run, info) } : null;
+  level.setGates(true);
+  clearShots(world);
+  if (how.spawn || how.at) {
+    const s = how.spawn || how.at;
+    resetPlayer(p, s);
+    if (how.spawn) { resetArsenal(world); resetSword(world); refillAirCharges(p); }
+    p.facing = s.facing || 1;
+    run.safe = { x: s.x, bottom: s.bottom };
+  } else {
+    // World-aligned: keep the world position, then step just inside the destination's opening.
+    const { from: src, door: d } = how.door;
+    p.x += (src.box.ox - info.box.ox) * TILE;
+    p.y += (src.box.oy - info.box.oy) * TILE;
+    if (d.side === 'L') p.x = (d.wall + 1) * TILE + 2 - p.w / 2;
+    else if (d.side === 'R') p.x = d.wall * TILE - 2 - p.w / 2;
+    else if (d.side === 'B') { p.y = d.wall * TILE + 4 - p.h / 2; p.vy = Math.min(p.vy, -320); }
+    else if (d.side === 'T') p.y = (d.wall + 1) * TILE + 2 - p.h / 2;
+    p.iframeT = Math.max(p.iframeT || 0, HEALTH.entryIframes);
+    const sp = entrySpawn(info, src.id) || { x: p.x + p.w / 2, bottom: Math.min(level.height - TILE, p.y + p.h) };
+    run.safe = { x: sp.x, bottom: sp.bottom };
+    run.entry = { x: sp.x, bottom: sp.bottom };
+  }
+  run.entry = run.entry && how.door ? run.entry : { ...run.safe };
+  if (!run.visited.has(id)) {
+    run.visited.add(id);
+    banner(run, def.name.toUpperCase(), def.zone);
+  }
+  noteExits(run, info);
+  track('room_enter', { room: id, from: prev, how: how.spawn ? 'spawn' : how.at ? 'travel' : `door:${how.door.from.id}`, hp: run.hp });
+  snapCamera(world);
+  persist(run);
+}
+
+function buildLevel(world, info) {
+  const run = world.works;
+  const level = new WorksLevel({ ...info.def, id: info.id, map: liveMap(info, run.flags) });
+  level.bakeWith = bakeRoom;
+  level.onBreak = w => {
+    play('explosion');
+    world.effects.addShake(3);
+    for (let i = 0; i < 10; i++) world.effects.particle(w.c * TILE + 8, w.r * TILE + 8, rand(-90, 90), rand(-120, 20), rand(0.3, 0.6), pick(['#5a4a54', '#3b2d37', '#8a7f94']), 400);
+    run.flags.add(`wall:${info.id}:${w.c},${w.r}`);
+    persist(run);
+  };
+  for (const w of level.cracked) if (run.flags.has(`wall:${info.id}:${w.c},${w.r}`)) { w.broken = true; level.solid[w.r * level.cols + w.c] = 0; level.kind[w.r * level.cols + w.c] = T.EMPTY; }
+  level.dirty = true;
+  level.bake();
+  return level;
+}
+
+// Rebuild the current room's tiles in place (a lever changed a shutter or a ladder here).
+function refreshLevel(world) {
+  const run = world.works, old = world.level;
+  const level = buildLevel(world, run.info);
+  level.gatesOpen = old.gatesOpen;
+  world.level = level;
+}
+
+// Exits the player has seen (for the map: blocked exits, and the A8 module's unexplored marks).
+function noteExits(run, info) {
+  for (const d of info.doors) run.seenExits.add(`${info.id}>${d.to}`);
+}
+
+function banner(run, title, sub = '', time = BANNER_TIME) { run.banner = { title, sub, t: time, max: time }; }
+
+function setFlag(world, flag, opts = {}) {
+  const run = world.works;
+  if (run.flags.has(flag)) return false;
+  run.flags.add(flag);
+  const b = BANNERS[flag];
+  if (b && !opts.quiet) { banner(run, b[0], b[1], 3.5); play('portal'); }
+  if (flag.startsWith('shutter:') || flag.startsWith('ladder:') || flag.startsWith('lift:')) track('shortcut', { flag, room: run.roomId });
+  const cond = run.info && run.info.def.cond;
+  if (cond && (cond.H === flag || cond[':'] === flag)) refreshLevel(world);
+  persist(run);
+  return true;
+}
+
+// --- damage, hazards, death ---------------------------------------------------------------
+function hurt(world, amount, x, y, cause) {
+  const run = world.works, p = world.player;
+  if (!run || run.fade || run.ui) return false;
+  if ((p.iframeT || 0) > 0 || p.invulnT > 0) return false;
+  const c = center(p), dir = Math.sign(c.x - x) || -p.facing;
+  // Ledger Plate: the first combat hit after a rest is absorbed (never a hazard).
+  if (run.equipped.includes('plate') && !run.shieldUsed) {
+    run.shieldUsed = true;
+    p.iframeT = HEALTH.iframes;
+    p.hurtT = 0.3;
+    play('deflect');
+    world.effects.addShake(2);
+    for (let i = 0; i < 12; i++) world.effects.particle(c.x, c.y, rand(-90, 90), rand(-110, 30), 0.35, pick(['#e8d8a0', '#ffffff', '#b89a5a']), 200);
+    track('shield', { room: run.roomId, cause });
+    banner(run, 'LEDGER PLATE', 'The plate took the hit. It returns at a rest', 1.8);
+    persist(run);
+    return true;
+  }
+  run.hp = Math.max(0, run.hp - amount);
+  run.hits++;
+  world.stats.hits++;
+  p.iframeT = HEALTH.iframes;
+  p.hurtT = HEALTH.iframes;
+  if (p.ability) endAbility(p);
+  resetHook(world, run.hook); // a hit interrupts the hook (the charge is not refunded once latched)
+  p.vx = dir * HEALTH.knockX;
+  p.vy = -HEALTH.knockY;
+  p.jumping = false;
+  p.wallLockT = 0.1;
+  addHitstop(world, HEALTH.hitstop);
+  world.effects.addShake(3);
+  play('playerHit');
+  for (let i = 0; i < 10; i++) world.effects.particle(c.x, c.y, rand(-90, 90), rand(-110, 30), 0.35, pick(['#ff5fa0', '#ffffff', '#e0463c']), 200);
+  track('damage', { room: run.roomId, cause, hp: run.hp, x: Math.round(c.x / TILE), y: Math.round(c.y / TILE), boss: !!(run.boss && run.boss.st.active) });
+  if (run.hp <= 0) die(world, cause);
+  return true;
+}
+
+// Environmental failure: no HP lost, back to the last stable foothold, the room is not reset.
+function hazard(world, cause) {
+  const run = world.works, p = world.player, c = center(p);
+  if (run.fade) return;
+  play('playerHit');
+  world.effects.addShake(3);
+  for (let i = 0; i < 12; i++) world.effects.particle(c.x, c.y, rand(-120, 120), rand(-140, 20), 0.4, pick(['#ffffff', cause === 'slag' ? '#ff8a3c' : '#c8c8d0']), 300);
+  track('hazard', { room: run.roomId, cause, x: Math.round(c.x / TILE), y: Math.round(c.y / TILE), boss: !!(run.boss && run.boss.st.active) });
+  run.fade = {
+    kind: 'hazard', t: 0, mid: HEALTH.hazardFreeze, end: HEALTH.hazardFreeze + 0.14,
+    act() {
+      const s = run.safe || run.entry;
+      endAbility(p);
+      resetPlayer(p, s);
+      resetSword(world);
+      resetHook(world, run.hook);
+      refillAirCharges(p);
+      p.iframeT = HEALTH.hazardIframes;
+      p.hurtT = 0;
+      world.hostiles = [];
+      snapCamera(world);
+    },
+  };
+}
+
+function die(world, cause) {
+  const run = world.works, p = world.player, c = center(p);
+  run.deaths++;
+  track('death', { room: run.roomId, cause, x: Math.round(c.x / TILE), y: Math.round(c.y / TILE), boss: run.boss ? run.boss.name : null });
+  for (let i = 0; i < 24; i++) world.effects.particle(c.x, c.y, rand(-160, 160), rand(-200, 40), rand(0.3, 0.6), pick(['#5fb0ff', '#ffffff', '#ff5fa0']), 300);
+  play('explosion');
+  run.fade = { kind: 'death', t: 0, mid: HEALTH.deathFreeze, end: HEALTH.deathFreeze + HEALTH.deathFadeIn, hide: true, act: () => respawnAtRest(world) };
+  persist(run);
+}
+
+function respawnAtRest(world, keepHp = false) {
+  const run = world.works;
+  if (!keepHp) { run.hp = run.maxHp; run.shieldUsed = false; }
+  const at = run.rest ? sanitize(run.rest) : wakePoint();
+  enterRoom(world, at.room, { spawn: at });
+  run.hook.spent = 0;
+  world.player.iframeT = HEALTH.entryIframes;
+}
+
+// R: return to the last rest (no heal, no death counted).
+function retry(world) {
+  const run = world.works;
+  if (!run || run.fade || run.ui) return;
+  track('retry', { room: run.roomId, hp: run.hp });
+  run.fade = { kind: 'retry', t: 0, mid: 0.16, end: 0.32, hide: true, act: () => respawnAtRest(world, true) };
+}
+
+// --- modules ----------------------------------------------------------------------------
+function onEnemyHit(world, e, amount, source) {
+  const run = world.works;
+  if (!run) return;
+  if (source === 'sword' && run.equipped.includes('edge')) e.stunT = Math.max(e.stunT, MODULE_TUNING.swordStagger);
+  else if (GUN_IDS.includes(source) && run.equipped.includes('gunjam')) e.stunT = Math.max(e.stunT, MODULE_TUNING.gunStagger);
+  if (run.boss && run.boss.impl.onHit) run.boss.impl.onHit(world, run.boss.st, e, amount, source);
+}
+
+export function equipModule(world, id) {
+  const run = world.works;
+  if (!run || !atRest(world)) return { ok: false, reason: 'Modules change only at a rest' };
+  const v = canEquip(run.equipped, id, [...run.modules]);
+  if (!v.ok) { play('dry'); return v; }
+  run.equipped.push(id);
+  play('swap');
+  track('equip', { id, loadout: [...run.equipped] });
+  persist(run);
+  return v;
+}
+export function unequipModule(world, id) {
+  const run = world.works;
+  if (!run || !atRest(world)) return { ok: false, reason: 'Modules change only at a rest' };
+  const i = run.equipped.indexOf(id);
+  if (i < 0) return { ok: false, reason: 'Not fitted' };
+  run.equipped.splice(i, 1);
+  play('swap');
+  track('unequip', { id, loadout: [...run.equipped] });
+  persist(run);
+  return { ok: true, reason: '' };
+}
+export const moduleState = world => {
+  const run = world.works;
+  return { capacity: CAPACITY, used: loadoutCost(run.equipped), owned: MODULE_IDS.filter(m => run.modules.has(m)), equipped: [...run.equipped] };
+};
+const atRest = world => !!(world.works.ui && world.works.ui.kind === 'rest');
+
+// --- UI states (dialogue, rest, map, scene) ----------------------------------------------
+export function openUi(world, ui) { world.works.ui = { t: 0, ...ui }; world.latched.clear(); }
+export function closeUi(world) {
+  const run = world.works;
+  const ui = run.ui;
+  run.ui = null;
+  if (ui && ui.kind === 'scene') { run.flags.add(`scene:${ui.id}`); if (ui.onDone) ui.onDone(); persist(run); }
+}
+function openScene(world, id) { openUi(world, { kind: 'scene', id, page: 0, pages: SCENES[id] }); }
+
+function talk(world, npc) {
+  const run = world.works, def = NPCS[npc.npc];
+  if (!def) return;
+  let lines = null;
+  for (const r of def.react || []) {
+    const key = `react:${npc.npc}:${r.flag}`;
+    if (run.flags.has(r.flag) && !run.flags.has(key)) { run.flags.add(key); lines = r.lines; track('npc_react', { npc: npc.npc, flag: r.flag }); break; }
+  }
+  if (!lines) {
+    const k = `met:${npc.npc}`, n = run.metCount || (run.metCount = {});
+    const i = run.flags.has(k) ? 1 + ((n[npc.npc] = (n[npc.npc] || 0) + 1) - 1) % Math.max(1, def.talk.length - 1) : 0;
+    run.flags.add(k);
+    lines = def.talk[Math.min(i, def.talk.length - 1)];
+  }
+  play('swap');
+  openUi(world, { kind: 'dialog', npc: npc.npc, name: def.name, lines, line: 0 });
+  persist(run);
+}
+
+function rest(world, r) {
+  const run = world.works, p = world.player;
+  const fresh = !run.rests.has(r.id);
+  run.rests.add(r.id);
+  run.rest = { room: run.roomId, x: r.x, bottom: r.bottom, id: r.id };
+  run.hp = run.maxHp;
+  run.shieldUsed = false;
+  resetHook(world, run.hook);
+  run.hook.spent = 0;
+  refillAirCharges(p);
+  resetArsenal(world);
+  play('checkpoint');
+  track('rest', { room: run.roomId, fresh });
+  persist(run);
+  openUi(world, { kind: 'rest', room: run.roomId, fresh, sel: 0 });
+}
+
+function travel(world, to, kind) {
+  const run = world.works;
+  const dst = parseRoom(to), spot = dst.ents.find(e => e.type === kind);
+  if (!spot) return;
+  play('portal');
+  track('travel', { from: run.roomId, to, kind });
+  run.fade = { kind: 'travel', t: 0, mid: HEALTH.travelFade, end: HEALTH.travelFade * 2, hide: true, act: () => enterRoom(world, to, { at: { x: spot.x, bottom: spot.bottom } }) };
+}
+
+const near = (p, e, r = INTERACT_R) => Math.abs(p.x + p.w / 2 - e.x) <= r && p.y + p.h > e.bottom - 30 && p.y < e.bottom + 2;
+
+// The interactable the player would use now (for the prompt and the 'interact' press).
+function interactable(world) {
+  const run = world.works, p = world.player, P = run.props;
+  if (!P || !p.grounded) return null;
+  for (const r of P.rests) if (near(p, r)) return { kind: 'rest', ent: r, label: 'Rest' };
+  for (const n of P.npcs) if (near(p, n, 24)) return { kind: 'npc', ent: n, label: 'Talk' };
+  for (const l of P.levers) if (near(p, l)) return { kind: 'lever', ent: l, label: l.on ? 'Lever (pulled)' : 'Pull lever' };
+  for (const j of P.lifts) if (near(p, j, 22)) return { kind: 'lift', ent: j, label: run.flags.has('lift:C7') ? 'Ride lift' : 'Lift (locked)' };
+  for (const u of P.hatches) if (near(p, u)) return { kind: 'hatch', ent: u, label: 'Crawl through the arch' };
+  for (const i of P.lore) if (near(p, i)) return { kind: 'lore', ent: i, label: 'Read' };
+  return null;
+}
+
+function interact(world, it) {
+  const run = world.works;
+  if (it.kind === 'rest') rest(world, it.ent);
+  else if (it.kind === 'npc') talk(world, it.ent);
+  else if (it.kind === 'lever') {
+    if (it.ent.on) { play('dry'); return; }
+    it.ent.on = true;
+    play('explosion');
+    world.effects.addShake(2);
+    // A lever may carry several flags (C7: the lift key and the C2 shutter): all levers in the
+    // room with unset flags are pulled together only if they share the spot; each flag is its own.
+    setFlag(world, it.ent.flag);
+    for (const o of run.props.levers) if (!o.on && Math.abs(o.x - it.ent.x) < 24 && Math.abs(o.bottom - it.ent.bottom) < 4) { o.on = true; setFlag(world, o.flag); }
+  } else if (it.kind === 'lift') {
+    if (!run.flags.has('lift:C7')) { play('dry'); banner(run, 'LIFT LOCKED', 'It answers only to a key at the Archive Gate', 2.4); track('blocked', { room: run.roomId, what: 'lift' }); return; }
+    travel(world, it.ent.to, 'lift');
+  } else if (it.kind === 'hatch') travel(world, it.ent.to, 'hatch');
+  else if (it.kind === 'lore') openUi(world, { kind: 'dialog', name: 'Plate', lines: [it.ent.lore], line: 0, lore: true });
+}
+
+function collect(world, pk) {
+  const run = world.works;
+  pk.taken = true;
+  run.taken.add(pk.id);
+  play('pickup');
+  world.effects.addShake(2);
+  if (pk.gun) {
+    if (!run.guns.has(pk.gun)) {
+      run.guns.add(pk.gun);
+      giveWeapon(world, pk.gun);
+      run.flags.add(`gun:${pk.gun}`);
+      banner(run, `${BY_ID[pk.gun].name.toUpperCase()} FOUND`, GUN_TEXT[pk.gun], 5);
+    }
+  } else if (pk.module) {
+    run.modules.add(pk.module);
+    run.flags.add(`module:${pk.module}`);
+    const m = MODULES[pk.module];
+    banner(run, `MODULE: ${m.name.toUpperCase()}`, `Cost ${m.cost}. Fit it at a rest. ${m.text}`, 5);
+  } else if (pk.item === 'hook') {
+    run.hook.owned = true;
+    run.hook.spent = 0;
+    run.flags.add('hook');
+    banner(run, 'THE HOOK', 'Right click / B: latch to stone and be pulled. One latch per jump; land to recover', 6);
+  }
+  track('pickup', { room: run.roomId, item: pk.item, t: +run.time.toFixed(1) });
+  if (pk.module) track('module', { id: pk.module });
+  persist(run);
+}
+
+const GUN_TEXT = {
+  pistol: 'Kicks you away from your aim. Shoot the floor mid-jump to climb',
+  machinegun: 'Hold to fire. The stream holds you up and pushes you along',
+  rpg: 'A blast below you throws you high. Heavy, slow to ready',
+  sniper: 'One shot, a long hard shove the other way',
+};
+
+// --- per-step hooks ----------------------------------------------------------------------
+function hold(world, input, dt) {
+  const run = world.works;
+  if (run.banner) { run.banner.t -= dt; if (run.banner.t <= 0) run.banner = null; }
+  if (run.ui) {
+    run.ui.t += dt;
+    uiInput(world, input);
+    return true;
+  }
+  const f = run.fade;
+  if (!f) {
+    if (input.pressed('map')) { openUi(world, { kind: 'map' }); return true; }
+    return false;
+  }
+  f.t += dt;
+  world.effects.update(dt);
+  if (!f.done && f.t >= f.mid) { f.done = true; f.act(); }
+  if (f.t >= f.end) run.fade = null;
+  return true;
+}
+
+// Default UI input (js/works/ui.js may replace a kind's handler through UI_INPUT).
+export const UI_INPUT = {
+  dialog(world, ui, input) {
+    if (input.pressed('interact') || input.pressed('jump') || input.pressed('confirm') || input.pressed('back')) {
+      ui.line++;
+      if (ui.line >= ui.lines.length || input.pressed('back')) closeUi(world);
+    }
+  },
+  scene(world, ui, input) {
+    if (input.pressed('back') || input.pressed('menu')) { closeUi(world); return; } // skip
+    const page = ui.pages[ui.page];
+    if (page && page.choice) {
+      if (input.pressed('up') || input.pressed('left')) ui.choice = 0;
+      if (input.pressed('down') || input.pressed('right')) ui.choice = 1;
+    }
+    if (input.pressed('interact') || input.pressed('jump') || input.pressed('confirm')) {
+      if (page && page.choice) { world.works.flags.add(`ending:${ui.choice || 0}`); track('ending_choice', { choice: ui.choice || 0 }); }
+      ui.page++;
+      if (ui.page >= ui.pages.length) closeUi(world);
+    }
+  },
+  map(world, ui, input) {
+    if (input.pressed('map') || input.pressed('back') || input.pressed('interact')) closeUi(world);
+  },
+  rest(world, ui, input) {
+    const opts = restOptions(world);
+    if (input.pressed('up')) ui.sel = (ui.sel + opts.length - 1) % opts.length;
+    if (input.pressed('down')) ui.sel = (ui.sel + 1) % opts.length;
+    if (input.pressed('back')) { closeUi(world); return; }
+    if (input.pressed('jump') || input.pressed('confirm')) {
+      const o = opts[ui.sel];
+      if (o.kind === 'leave') closeUi(world);
+      else if (o.kind === 'map') openUi(world, { kind: 'map', back: { ...ui } });
+      else if (o.kind === 'module') {
+        const r = run(world).equipped.includes(o.id) ? unequipModule(world, o.id) : equipModule(world, o.id);
+        ui.msg = r.ok ? '' : r.reason;
+        ui.msgT = 2;
+      }
+    }
+  },
+};
+const run = world => world.works;
+export function restOptions(world) {
+  const r = world.works;
+  return [
+    ...MODULE_IDS.filter(m => r.modules.has(m)).map(id => ({ kind: 'module', id, on: r.equipped.includes(id), ...MODULES[id] })),
+    { kind: 'map', name: 'Map' },
+    { kind: 'leave', name: 'Rise' },
+  ];
+}
+
+function uiInput(world, input) {
+  const run = world.works, ui = run.ui;
+  if (ui.t < 0.12) return; // the press that opened it never closes it
+  const h = UI_INPUT[ui.kind];
+  if (h) h(world, ui, input);
+  if (ui.msgT) ui.msgT = Math.max(0, ui.msgT - 1 / 120);
+  // A map opened from the rest menu returns to it.
+  if (!run.ui && ui.kind === 'map' && ui.back) run.ui = ui.back;
+}
+
+function beforeMove(world, input, dt) {
+  const run = world.works;
+  updateHookInput(world, run.hook, input, dt, track);
+  run.prompt = interactable(world);
+  if (run.prompt && input.pressed('interact')) interact(world, run.prompt);
+}
+
+function touches(p, x, bottom, w, h) {
+  return p.x < x + w / 2 && p.x + p.w > x - w / 2 && p.y < bottom && p.y + p.h > bottom - h;
+}
+// Crossing an opening's wall tile (past its middle) moves to the neighbour.
+function crossedDoor(world) {
+  const run = world.works, info = run.info, p = world.player, c = center(p);
+  if (run.boss && run.boss.st.active && !run.boss.impl.defeated(run.boss.st)) return false;
+  for (const d of info.doors) {
+    const vert = d.side === 'L' || d.side === 'R';
+    const along = vert ? (p.y + p.h - 1) / TILE : c.x / TILE;
+    if (along < d.a - 0.5 || along > d.b + 1.5) continue;
+    const mid = (d.wall + 0.5) * TILE;
+    const crossed = d.side === 'L' ? c.x < mid : d.side === 'R' ? c.x > mid : d.side === 'T' ? c.y < mid : c.y > mid;
+    if (!crossed) continue;
+    const dst = parseRoom(d.to);
+    enterRoom(world, d.to, { door: { from: info, door: dst.links[info.id] } });
+    return true;
+  }
+  return false;
+}
+
+function afterMove(world, dt) {
+  const run = world.works, p = world.player, level = world.level;
+  run.time += dt;
+  run.roomT += dt;
+  p.iframeT = Math.max(0, (p.iframeT || 0) - dt);
+  const c = center(p);
+  if (crossedDoor(world)) return;
+  if (p.y > level.height + 8) { hazard(world, 'pit'); return; }
+  const sl = world.sword.slash;
+  if (sl) {
+    if (!sl.terrainPogo && sl.dir.y > SWORD.pogoAimY && !p.grounded) {
+      const pv = { x: c.x, y: p.y + 6 };
+      for (const s of level.spikes) {
+        if (s.ch !== '^') continue;
+        const qx = Math.max(s.x, Math.min(pv.x, s.x + s.w)), qy = Math.max(s.y, Math.min(pv.y, s.y + s.h));
+        if (inSlashArc(world, qx, qy, 2)) { terrainPogo(world); world.stats.spikePogos = (world.stats.spikePogos || 0) + 1; break; }
+      }
+    }
+    if (level.cracked.length && sl.t < 0.1) {
+      for (const w of level.cracked) {
+        if (w.broken || w.reinforced) continue;
+        const qx = Math.max(w.c * TILE, Math.min(c.x, w.c * TILE + TILE)), qy = Math.max(w.r * TILE, Math.min(p.y + 6, w.r * TILE + TILE));
+        if (inSlashArc(world, qx, qy, 1)) level.breakWall(w);
+      }
+    }
+  }
+  const hz = level.hazardAt(p.x + 1, p.y + 2, p.w - 2, p.h - 2);
+  if (hz) { hazard(world, hz); return; }
+  if (p.grounded || p.touchL || p.touchR) level.touchCrumbles(p);
+  level.updateCrumbles(dt, [p, ...world.enemies.filter(e => !e.dead)]);
+  if (level.dirty) level.bake();
+  // Stable foothold: plain stone under both feet, no hazard around, no contact foe close.
+  if (p.grounded && level.firmUnder(p) && !level.hazardAt(p.x - 8, p.y - 4, p.w + 16, p.h + 10)) {
+    const close = world.enemies.some(e => foeHurts(e) && Math.hypot(center(e).x - c.x, center(e).y - c.y) < SAFE_CLEAR);
+    if (!close) run.safe = { x: c.x, bottom: p.y + p.h };
+  }
+}
+
+const busy = world => !!world.works.fade || !!world.works.ui;
+
+function afterStep(world, dt) {
+  if (world.podLaunch) { world.podLaunch(); world.podLaunch = null; }
+  const run = world.works, p = world.player;
+  updateHookWorld(world, run.hook, dt, track);
+  if (run.fade || run.ui || !run.info) return;
+  // Deflection modules (read the shared stats counter: no change to the sword).
+  const d = world.stats.deflects || 0;
+  if (run.lastDeflects !== undefined && d > run.lastDeflects) {
+    if (run.equipped.includes('haste')) {
+      const a = world.arsenal;
+      for (const id of Object.keys(a.cd)) a.cd[id] = Math.max(0, a.cd[id] - MODULE_TUNING.hasteCut);
+      a.cooldown = Math.max(0, a.cooldown - MODULE_TUNING.hasteCut);
+    }
+    if (run.equipped.includes('ring')) { run.ringFlash = 0.25; world.effects.addShake(1.5); }
+  }
+  run.lastDeflects = d;
+  if (run.ringFlash) run.ringFlash = Math.max(0, run.ringFlash - dt);
+  for (const e of world.enemies) {
+    if (!foeHurts(e)) continue;
+    if (p.x < e.x + e.w - 1 && p.x + p.w > e.x + 1 && p.y < e.y + e.h - 1 && p.y + p.h > e.y + 1) {
+      if (hurt(world, 1, center(e).x, center(e).y, e.kind)) break;
+    }
+  }
+  if (run.fade) return;
+  const bossLocked = run.boss && !run.flags.has(`boss:${run.boss.name}`);
+  for (const pk of run.props.pickups) {
+    if (pk.taken || (bossLocked && pk.gun)) continue; // a boss room's reward appears after victory
+    if (touches(p, pk.x, pk.bottom - 4, TOUCH, TOUCH + 8)) collect(world, pk);
+  }
+  if (run.boss) {
+    const B = run.boss, st = B.st;
+    const wasActive = !!st.active;
+    B.impl.update(world, st, dt);
+    if (st.active && !wasActive) { run.attempt++; track('boss_start', { boss: B.name, attempt: run.attempt }); }
+    world.level.setGates(!(st.active && !B.impl.defeated(st)), [p]);
+    if (B.impl.defeated(st) && !run.flags.has(`boss:${B.name}`)) {
+      run.flags.add(`boss:${B.name}`);
+      track('boss_defeat', { boss: B.name, attempt: run.attempt, hp: run.hp });
+      banner(run, B.impl.title || 'DEFEATED', B.impl.subtitle || '', 4);
+      world.level.setGates(true);
+      persist(run);
+      if (B.name === 'registrar') {
+        run.complete = true;
+        persist(run);
+        openScene(world, 'registrar');
+      }
+    }
+  }
+}
+
+// Developer room select (debug overlay only; never saved). owned: { guns, hook, modules } grant.
+export function devEnterRoom(world, id, key = null, grant = null) {
+  const run = world.works, info = parseRoom(id);
+  if (!run || !info) return;
+  run.dev = true;
+  run.flags.add('dev');
+  track('dev_room', { room: id, key });
+  if (grant) {
+    if (grant.guns) { run.guns = new Set(grant.guns.filter(w => WEAPON_IDS.has(w))); world.arsenal = createArsenal(world.player, [...run.guns]); }
+    if (grant.hook !== undefined) run.hook.owned = !!grant.hook;
+    if (grant.flags) for (const f of grant.flags) run.flags.add(f);
+  }
+  const sp = (key && entrySpawn(info, key)) || info.spawn || info.doors.map(d => entrySpawn(info, d.to)).find(Boolean) || { x: info.cols * TILE / 2, bottom: (info.rows - 1) * TILE };
+  run.rest = { room: id, x: sp.x, bottom: sp.bottom, id: null };
+  enterRoom(world, id, { spawn: sp });
+}
+
+export const MODE = {
+  id: 'works',
+  hold, beforeMove, afterMove, busy, afterStep,
+  retry,
+  leave: leaveWorks,
+  flagDev(world) { if (world.works) { world.works.flags.add('dev'); } },
+};
+
+export { clearSave as clearWorksSave, ROOMS as WORKS_ROOMS };
