@@ -42,3 +42,5 @@ Status: **fixed** (with the commit), **open**, **won't fix** (with the reason).
 | D-29 | R02 | Belfry arch sill under the top-right platform read as a ledge | AB | M | fixed 79f6586: no sill. Window sills are now off by default everywhere |
 | D-30 | R08 | Furnace hoops and tuyere pipes are horizontal lit runs of 32–65 px over the lake | TEST (diagnostic) | L | **accepted**: inside the furnace's silhouette, read as part of the object; the tuyeres were dimmed |
 | D-31 | r01, r08, r13 | Earlier: lit parapet (r01), hearth step (r08), arena orange too close to slag (L2/E) | TEST | H | fixed 934a989 (the tests found them) |
+| D-32 | All rooms | Room entry hitched 70–260 ms: the authored scene was baked on the first draw (M4: ~15 ms) | TEST (perf) | H | fixed 5189156: bounded light pass (identical bytes) + neighbour prefetch worker; cold entry 9.7 ms mean (PERFORMANCE.md) |
+| D-33 | Gallery | Room pairs showed M4's HUD but not M4.1's (M4 has no HUD-off switch), an unequal comparison | SELF | L | fixed: pairs captured with HUD C on in both builds. The blind recognition set had the HUD strip cropped from both, so it was not affected |

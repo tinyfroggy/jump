@@ -39,11 +39,11 @@ const ff = a => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...a]);
 const index = [];
 
 function single(t0, t1, cap, out) {
-  ff(['-ss', t0.toFixed(2), '-to', t1.toFixed(2), '-i', m41Mp4, '-vf', [CROP, 'scale=1440:810:flags=neighbor', cap && draw(cap, 'x=18:y=16', 24), draw(LABEL, 'x=w-tw-16:y=h-th-14', 18)].filter(Boolean).join(','), ...ENC, out]);
+  ff(['-ss', t0.toFixed(2), '-to', t1.toFixed(2), '-i', m41Mp4, '-vf', [CROP, 'scale=1440:810:flags=neighbor', cap && draw(cap, 'x=18:y=h-th-14', 24), draw(LABEL, 'x=w-tw-16:y=h-th-14', 18)].filter(Boolean).join(','), ...ENC, out]);
   return out;
 }
 function pair(t0, t1, cap, out) {
-  const side = (i, name) => `[${i}:v]${CROP},${draw(name, 'x=14:y=12', 22)}[${'lr'[i]}]`;
+  const side = (i, name) => `[${i}:v]${CROP},${draw(name, 'x=(w-tw)/2:y=12', 22)}[${'lr'[i]}]`;
   ff(['-ss', t0.toFixed(2), '-to', t1.toFixed(2), '-i', m4Mp4, '-ss', t0.toFixed(2), '-to', t1.toFixed(2), '-i', m41Mp4, '-filter_complex',
     `${side(0, 'M4')};${side(1, 'M4.1')};[l][r]hstack=inputs=2,pad=iw+8:ih+44:4:0:color=black${cap ? ',' + draw(cap, 'x=18:y=h-th-12', 20) : ''},${draw(LABEL, 'x=w-tw-16:y=h-th-12', 18)}`,
     ...ENC, out]);

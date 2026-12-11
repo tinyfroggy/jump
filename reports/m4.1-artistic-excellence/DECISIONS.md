@@ -86,8 +86,10 @@ palettes were imported. No new dependencies were added. No engine was replaced.
 - Simulation randomness is untouched. Route hashes are identical at 30/60/144 Hz and under jittered frame timing (REGRESSIONS.md).
 
 ## 9. Rendering cost
-- Scenes are baked once per room on first entry and then cached; repeat entry is cheap.
-- The bake for very large rooms (the Training Room is 651×44 tiles, a 10416×704 wall plane) is the most expensive first entry. See PERFORMANCE.md.
+- Scenes are baked once per room and cached (the last 3 rooms).
+- The bake is pure data (`buildSceneData`). A module worker (`js/env/scene-worker.js`) bakes the rooms behind the current room's doors while the player is still in it. On entry, the main thread only uploads finished pixels.
+- The first build baked on entry and hitched 70–260 ms. With a bounded light pass and the prefetch, cold entry is now faster than M4's (PERFORMANCE.md).
+- Rooms reached without passing a neighbour still bake synchronously: a Continue, the Training Room (651×44 tiles, a 10416×704 wall plane) or `?room=`. That happens behind the transition.
 
 ## 10. Accessibility behaviour (unchanged contracts)
 - **Reduce Motion:** calmer ambience (slower embers, no spinning machinery, parallax at least reduced, title scene frozen). Embers are still drawn under Reduce Motion, slower and fewer; that is M4's documented contract ("calmer", not "none"), not a regression.

@@ -10,9 +10,10 @@
   recognition improved is unmeasured.
 - **Physical hardware: pending.** Every measurement ran in headless Chromium with SwiftShader software GL
   (PERFORMANCE.md). No GPU-backed browser, phone, handheld or high-refresh physical display was used.
-- **Framerate identity runs at 30, 60 and 144 Hz and under irregular timing are simulated.** A virtual
-  clock drives `requestAnimationFrame` (validation/browser/framerate-*.txt). They prove that the
-  simulation is identical across those timings; they are not a test of real displays.
+- **The 30, 60 and 144 Hz and irregular-timing runs are emulated display rates.** Headless Chromium
+  replaces `requestAnimationFrame` with 30, 60 and 144 Hz timers, jittered 4–49 ms timers, and the
+  browser's own RAF (validation/browser/framerate-*.txt). The runs show that the simulation is
+  identical across those timings. They are not a test of real displays.
 - **Physical controller validation: pending.** No gamepad was attached. Gamepad paths are covered only by
   mocked-input tests, which are not physical gamepad testing.
 

@@ -32,7 +32,14 @@ The browser chain runs these scripts:
 
 ## Performance
 ```sh
-node tools/m41/perf.mjs --before http://127.0.0.1:8081/ --after http://127.0.0.1:8082/ --runs 3 --json dist/m41/perf/perf.json
+node tools/m41/perf.mjs --before http://127.0.0.1:8081/ --after http://127.0.0.1:8082/ --runs 3 --dwell 3 --json dist/m41/perf/perf.json
+node tools/m41/perf.mjs --before http://127.0.0.1:8081/ --after http://127.0.0.1:8082/ --runs 3 --dwell 60 --json dist/m41/perf/perf-dwell60.json
+```
+
+Identity of the entry-hitch fix (same bytes before and after; prefetched = synchronous):
+```sh
+node tools/m41/plane-hash.mjs dist/m41/hash-a.json   # run on two builds or commits, then: cmp hash-a.json hash-b.json
+node tools/m41/prefetch-check.mjs dist/m41/hash-a.json   # 76 room/setting checks: worker hit, same bytes
 ```
 
 ## Stills, gallery, videos

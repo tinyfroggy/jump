@@ -29,10 +29,15 @@ Generated media lives in `dist/m41/` (gitignored).
 - Media/packaging tools: `tools/m41/{capture,cut-media,gallery,package,verify-package,perf}.mjs|py`,
   `gallery-sources.sh`.
 
+- Final validation on 6ed4a73: npm test 255/255; validate-all 23/23 identical to M4 (dist/m41/validate-m41b);
+  browser smoke 19/19, browser-m4 10/10, save-compat 13/13, framerate 15/15 identical (dist/m41/browser2).
+- Perf: dist/m41/perf/{perf.json (dwell 3), perf-dwell60.json, perf-pre-optimisation.json}.
+- Media: gameplay recording hash c677a055 = M4; clips in reports/m4.1-artistic-excellence/media/clips (9);
+  stills dist/m41/gal-src (pairs with HUD on both builds); gallery dist/m41/gallery.
+- Docs complete: START-HERE, EXECUTIVE-SUMMARY, REGRESSIONS, PERFORMANCE, LIMITATIONS (+ earlier docs).
+
 ## Next (in order)
-1. perf M4 vs M4.1 (`--dwell 3` -> dist/m41/perf/perf.json, `--dwell 60` -> perf-dwell60.json); PERFORMANCE.md.
-2. validate-all (`tools/chapter/validate-all.sh dist/m41/validate-m41b`), `dist/m41/browser2/run.sh`, npm test.
-3. Media: gallery-sources.sh, capture.mjs, capture-chapter (hash must equal M4 c677a055), cut-media, gallery.mjs.
-4. Docs: REGRESSIONS, PERFORMANCE, LIMITATIONS, EXECUTIVE-SUMMARY, START-HERE.
-5. Commit (pathspec only), package.py, verify-package.py, record size + SHA-256.
+1. `python3 tools/m41/package.py` -> dist/JUMP-M4.1-ARTISTIC-EXCELLENCE-FINAL.zip.
+2. `PLAYWRIGHT_CORE=... python3 tools/m41/verify-package.py` (clean extract, launch, gallery, video).
+3. Record size + SHA-256; stop servers (`pkill -f "[n]ode tools/serve"`).
 Never commit M4.md / MASTER-PLAN.md / BIT-TASKS.md / JUMP-CURRENT-STATE.md / the brief / media / ZIP.

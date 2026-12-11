@@ -136,13 +136,13 @@ video{width:100%;background:#000;display:block}
 table{border-collapse:collapse}td,th{border:1px solid #2a2030;padding:3px 8px;text-align:left}
 </style></head><body>
 <header><h1>JUMP M4.1 "Artistic Excellence": M4 / M4.1 gallery</h1>
-<p>Each pair shows the <b>same room, camera and game state</b> in M4 (left, before) and M4.1 (right, after). The captures come from fresh browser profiles, with the HUD off unless stated, at 2x the 480x270 view. Gameplay, collision, timing and layout are identical in the two builds; only the art differs.</p>
+<p>Each pair shows the <b>same room, camera and game state</b> in M4 (left, before) and M4.1 (right, after). The captures come from fresh browser profiles, at 2x the 480x270 view. Room pairs keep HUD C on in both builds (M4 has no switch to hide it; the HUD itself is unchanged); the accessibility and competition shots hide it. Gameplay, collision, timing and layout are identical in the two builds; only the art differs.</p>
 <p><b>Use:</b> drag across an image to move the divider, or focus it and use the arrow keys. <b>Toggle</b> (or <kbd>T</kbd> on a focused image) flips between M4 and M4.1 in place. <b>Zoom</b> (or double-click) opens a pixel view: wheel or buttons to zoom, drag to pan, "1:1" for true pixels. <kbd>J</kbd> / <kbd>K</kbd> jump to the next or previous room.</p>
 <p>This page is spoiler-free down to the two marked sections at the end. <b>Secret rooms</b> and the <b>boss arena</b> are collapsed there and load only when opened. All video is <b>scripted input</b> (a route bot or scripted keys) or a scripted camera pan. None of it is human play. Captured under SwiftShader (software GPU) in headless Chromium.</p>
 </header>
 <nav class="top"><a href="#title">Title</a><a href="#hero">Hero</a>${nav}<a href="#videos">Videos</a><a href="#hud">HUD</a><a href="#a11y">Accessibility</a><a href="#res">720p/1080p</a><a href="#competition">Competitions</a><a class="sp" href="#spoil-secrets">Secrets ⚠</a><a class="sp" href="#spoil-boss">Boss ⚠</a></nav>
 
-<h2 id="title">Title screen</h2><section><div class="grid">${t41.filter(f => t4.includes(f)).map(f => pairFig(f, `title, fresh profile (${f.match(/t[\d.]+/)[0].replace('t', 't = ')} s)`, false, ['img/title-m4', 'img/title-m41'])).join('\n')}</div></section>
+<h2 id="title">Title screen</h2><section><div class="grid">${t41.filter(f => t4.includes(f)).map(f => pairFig(f, `title, fresh profile (${f.match(/-t(\d+(?:\.\d+)?)\./)[1].replace(/^/, 't = ')} s)`, false, ['img/title-m4', 'img/title-m41'])).join('\n')}</div></section>
 
 <h2 id="hero">Hero</h2><section><p class="lm">Rows per hero: colour on the darkest forge shadow, colour on bright spire glass, silhouette, grayscale. Each frame is shown enlarged and at 1x. The M4 hero is the first block. The signature feature is the swept-back pointed hood with the scarf. Hitbox (8x14) and anchors are unchanged.</p>
 <div class="grid">${hero.map(f => one(`img/hero/${f}`, esc(f))).join('\n')}</div></section>

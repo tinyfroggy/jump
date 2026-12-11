@@ -12,7 +12,7 @@ The scoring key that maps image numbers to rooms and builds is `review/key.json`
 
 **Material.** 22 side-by-side pairs:
 - 20 gameplay rooms, plus the boss arena and the title;
-- each pair shows one M4 and one M4.1 capture at 960×540 (×2 of native) with the HUD off;
+- each pair shows one M4 and one M4.1 capture at 960×540 (×2 of native), with HUD C visible on both sides (M4 has no HUD-off switch, and the HUD is identical in both builds);
 - the left/right order was randomised per pair, and the labels and room titles were stripped.
 
 The reviewer also got:
@@ -30,7 +30,7 @@ The reviewer also got:
 
 **Material.** 42 unlabelled screenshots:
 - 21 rooms × {M4, M4.1};
-- HUD off, room titles hidden, order shuffled.
+- the HUD strip (top 40 px) cropped from both builds, room titles hidden, order shuffled.
 
 The task:
 - name each place and its most memorable landmark;
@@ -76,7 +76,7 @@ I applied the rule to every set piece and checked it with a ledge diagnostic: a 
 
 ## 4. Re-check after pass 2
 
-- I re-captured 84 shots (2 camera spans per room, no HUD) and checked them on contact sheets myself. The ledge diagnostic was re-run.
+- I re-captured 84 shots (2 camera spans per room, HUD hidden with the M4.1 capture switch) and checked them on contact sheets myself. The ledge diagnostic was re-run.
 - **The blind recognition test was not repeated after pass 2.** The numbers above are from the pre-pass-2 build. Pass 2 only added landmarks or darkened shapes, so it should not lower them, but that is my inference, not a measurement.
 
 ## 5. Accessibility views
