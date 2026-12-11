@@ -140,8 +140,8 @@ export function updateCamera(world, dt) {
 
 // A second point of interest (The Unending Works: a boss far above the fight). The view moves
 // toward the midpoint of the player and the focus, but never so far that the player leaves a
-// 56 px margin; eased, so it is frame-rate independent. Unset world.camFocus = camera unchanged.
-const FOCUS = { margin: 56, rate: 5 };
+// 44 px margin; eased, so it is frame-rate independent. Unset world.camFocus = camera unchanged.
+const FOCUS = { margin: 44, rate: 5 };
 function applyFocus(world, dt) {
   const f = world.camFocus, c = center(world.player), cam = world.cam, lv = world.level;
   const fit = (mid, pc, view, size) => {

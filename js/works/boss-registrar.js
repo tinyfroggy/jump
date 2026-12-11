@@ -27,6 +27,7 @@ import { arenaOf, wellInside, addPart, place, overlaps, burst, clang, clearEnemy
 
 export const REG = {
   hp: [10, 12, 14], faceDmg: 2, hitIframe: 0.12, windowCap: 3, maxHit: 2,
+  hoverAbove: 196, // px above the floor at most (the K anchor may sit higher)
   wake: 6, intro: 1.3, transition: 1.6, death: 2.2,
   rest: [0.8, 0.6, 0.45],
   curtain: { tele: [1.0, 0.9, 0.75], on: 0.5, fade: 0.25, beamW: 24, pitch: 88 },
@@ -101,10 +102,13 @@ export function curtainBeams(st) {
 // --- lifecycle --------------------------------------------------------------------------------
 function create(world, run, info) {
   const A = arenaOf(world, info);
+  // Hover low enough that the camera can frame the core and a hero on the floor together
+  // (view 270 px; js/render/camera.js applyFocus). The core has no contact damage.
+  const hy = Math.max(A.ky, A.floorY - REG.hoverAbove);
   const st = {
     name: 'registrar', info, A, levels: levelsOf(world, A), active: false, defeated: false,
     phase: 1, hp: REG.hp[0], max: REG.hp[0], state: 'dormant', t: 0, time: 0, step: 0,
-    iframe: 0, flash: 0, open: false, windowDmg: 0, home: { x: A.kx, y: A.ky }, cx: A.kx, cy: A.ky,
+    iframe: 0, flash: 0, open: false, windowDmg: 0, home: { x: A.kx, y: hy }, cx: A.kx, cy: hy,
     ceilY: ceilingAbove(world.level, A), log: [], hitsBy: {}, damage: 0, shots: 0, deathT: 0,
     curtainShift: false, mark: null, safe: null, beamX: 0, beamDir: 1, tierKind: null, openAt: null, facesWithCurtain: false,
   };
