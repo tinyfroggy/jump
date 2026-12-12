@@ -317,6 +317,7 @@ export class Input {
         this.press(code);
       } else this.down.delete(code);
     }
+    if (fresh) unlockAudio(); // MV-04: a pad press wakes audio too (where the browser allows it)
     const rx = gp.axes[layout.rx] || 0, ry = gp.axes[layout.ry] || 0;
     const aiming = feedStick(this.stick, rx, ry, t);
     // Only deliberate pad input takes aim: a new press, or the stick leaving its deadzone

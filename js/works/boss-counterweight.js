@@ -98,7 +98,7 @@ export function burst(world, x, y, n, colors, speed = 120, life = 0.5) {
 }
 
 export function clang(world, e) {
-  play('deflect');
+  play('deflect', { e });
   const c = center(e);
   for (let i = 0; i < 4; i++) world.effects.particle(c.x, e.y, rand(-60, 60), rand(-90, -20), 0.2, '#fff2a0', 0);
 }
@@ -184,7 +184,7 @@ function setState(st, s) { st.state = s; st.t = 0; }
 function tele(st, kind, secs) { st.log.push({ kind, tele: +secs.toFixed(3), at: +st.time.toFixed(2), phase: st.phase }); }
 
 function takeHit(world, st, amount, reflected) {
-  if (!st.active || st.defeated || st.state === 'transition' || st.iframe > 0) { if (st.active) play('deflect'); return false; }
+  if (!st.active || st.defeated || st.state === 'transition' || st.iframe > 0) { if (st.active) play('deflect', { boss: 'cw' }); return false; }
   const cap = CW.windowCap[st.phase - 1];
   let dmg = 0;
   if (reflected) dmg = CW.reflectDmg;
@@ -195,7 +195,7 @@ function takeHit(world, st, amount, reflected) {
   st.damage += dmg;
   st.iframe = CW.hitIframe;
   st.flash = 0.14;
-  play('hurt');
+  play('hurt', { boss: 'cw' });
   world.effects.addShake(2);
   burst(world, st.bx, st.by, 10, ['#ff8a3c', '#fff2a0', '#ffffff'], 110, 0.4);
   if (st.hp <= 0) die(world, st);
@@ -210,7 +210,7 @@ function toPhase2(world, st) {
   st.step = 0;
   clearEnemyShots(world);
   setState(st, 'transition');
-  play('portal');
+  play('portal', { boss: 'cw', ev: 'phase' });
   world.effects.addShake(5);
   banner(world, 'THE COUNTERWEIGHT', 'Phase 2: it swings faster and fires as it swings', 2.4);
 }
@@ -228,7 +228,7 @@ function die(world, st) {
   st.weight.respawnT = Infinity;
   st.vy = 0;
   setState(st, 'dying');
-  play('explosion');
+  play('explosion', { boss: 'cw', ev: 'die' });
   world.effects.addShake(7);
   burst(world, st.bx, st.by, 40, ['#ff8a3c', '#fff2a0', '#ffffff', '#ff5fa0'], 200, 0.8);
 }
@@ -246,7 +246,7 @@ function update(world, st, dt) {
     if (wellInside(world, st.info, A, CW.wake)) {
       st.active = true;
       setState(st, 'intro');
-      play('portal');
+      play('portal', { boss: 'cw', ev: 'wake' });
       world.effects.addShake(3);
       banner(world, 'THE COUNTERWEIGHT', 'Jump the swing. Return the rivets. Strike when it is stuck', 2.6);
     }
@@ -315,7 +315,7 @@ function update(world, st, dt) {
       homeBody(st, dt);
       const hy = A.floorY - CW.crush.hover * TILE;
       if (st.t <= CW.crush.track[ph]) st.target = clampX(A, pc.x, CW.weight.w / 2 + 4);
-      else if (!st.locked) { st.locked = true; play('enemyCharge'); }
+      else if (!st.locked) { st.locked = true; play('enemyCharge', { boss: 'cw', ev: 'lock' }); }
       approachPt(st, st.target, hy, dt * 9);
       if (st.t > CW.crush.tele[ph]) { st.wx = st.target; st.wy = Math.min(st.wy, hy); st.fallV = CW.crush.fall0; setState(st, 'crush_fall'); }
       break;
@@ -328,7 +328,7 @@ function update(world, st, dt) {
       st.wy = Math.min(bottom, st.wy + st.fallV * dt);
       if (st.wy >= bottom - 0.01) {
         st.hot = false;
-        play('explosion');
+        play('explosion', { boss: 'cw', ev: 'crush' });
         world.effects.addShake(6);
         burst(world, st.wx, A.floorY - 2, 16, ['#8a7f94', '#c8c8d0', '#fff2a0'], 140, 0.5);
         // The worker is dragged down beside the weight, on the player's side (inside the walls).
@@ -380,16 +380,16 @@ function nextAttack(world, st) {
     st.sweepTo = fromLeft ? A.right - CW.weight.w / 2 - 2 : A.left + CW.weight.w / 2 + 2;
     st.sweepDir = fromLeft ? 1 : -1;
     st.rivetsInSweep = kind === 'sweepRivets';
-    play('enemyCharge');
+    play('enemyCharge', { boss: 'cw', kind, dur: CW.sweep.tele[ph] });
     tele(st, kind, CW.sweep.tele[ph]);
     setState(st, 'sweep_tele');
   } else if (kind === 'rivets') {
-    play('enemyCharge');
+    play('enemyCharge', { boss: 'cw', kind: 'rivets', dur: CW.rivet.tele[ph] });
     tele(st, 'rivets', CW.rivet.tele[ph]);
     setState(st, 'rivet_tele');
   } else {
     st.target = clampX(A, pc.x, CW.weight.w / 2 + 4);
-    play('enemyCharge');
+    play('enemyCharge', { boss: 'cw', kind: 'crush', dur: CW.crush.tele[ph] });
     tele(st, 'crush', CW.crush.tele[ph] - CW.crush.track[ph]); // the locked part of the telegraph
     setState(st, 'crush_tele');
   }
@@ -398,7 +398,7 @@ function nextAttack(world, st) {
 function fireRivet(world, st, speed) {
   const pc = center(world.player), d = norm(pc.x - st.bx, pc.y - st.by);
   fireHostile(world, st.body, st.bx + d.x * 10, st.by + d.y * 10, d.x * speed, d.y * speed, 5, { sprite: 'wk_rivet', r: 4, rivet: true });
-  play('enemyShot');
+  play('enemyShot', { boss: 'cw' });
 }
 
 function updateDeath(world, st, dt) {
@@ -408,7 +408,7 @@ function updateDeath(world, st, dt) {
     // The worker shudders, bursts in a chain of small blasts, then drops; the weight falls and stays.
     if (Math.floor(st.deathT / 0.14) !== Math.floor((st.deathT - dt) / 0.14)) {
       burst(world, st.bx + rand(-12, 12), st.by + rand(-12, 12), 10, ['#ff8a3c', '#fff2a0', '#ffffff'], 140, 0.45);
-      play('explosion');
+      play('explosion', { boss: 'cw', ev: 'burst' });
       world.effects.addShake(2);
     }
     if (st.deathT > CW.death) { setState(st, 'dead'); burst(world, st.bx, st.by, 36, ['#ff8a3c', '#fff2a0', '#ffffff', '#5a4a54'], 220, 0.9); world.effects.addShake(6); }

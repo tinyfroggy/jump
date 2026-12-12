@@ -49,7 +49,7 @@ export function explode(world, x, y, cause = 'surface') {
   const fx = world.effects;
   fx.spawn('fx_explosion', x - 12, y - 12, { flip: Math.random() < 0.5 });
   fx.addShake(6);
-  play('explosion');
+  play('explosion', { x, y });
   for (let i = 0; i < 18; i++) {
     const a = Math.random() * Math.PI * 2, s = rand(40, 160);
     fx.particle(x, y, Math.cos(a) * s, Math.sin(a) * s, rand(0.3, 0.7), pick(BLAST_COLORS), 300);

@@ -127,7 +127,7 @@ function setState(st, s) { st.state = s; st.t = 0; }
 function tele(st, kind, secs) { st.log.push({ kind, tele: +secs.toFixed(3), at: +st.time.toFixed(2), phase: st.phase }); }
 
 function takeHit(world, st, amount, reflected) {
-  if (!st.active || st.defeated || st.state === 'transition' || st.iframe > 0) { if (st.active) play('deflect'); return false; }
+  if (!st.active || st.defeated || st.state === 'transition' || st.iframe > 0) { if (st.active) play('deflect', { boss: 'reg' }); return false; }
   let dmg = 0;
   if (reflected) dmg = REG.faceDmg;
   else if (st.open && st.windowDmg < REG.windowCap) dmg = Math.min(REG.maxHit, amount, REG.windowCap - st.windowDmg);
@@ -137,7 +137,7 @@ function takeHit(world, st, amount, reflected) {
   st.damage += dmg;
   st.iframe = REG.hitIframe;
   st.flash = 0.14;
-  play('hurt');
+  play('hurt', { boss: 'reg' });
   world.effects.addShake(2);
   burst(world, st.cx, st.cy, 10, ['#e8eef2', '#ff5fa0', '#ffffff'], 110, 0.4);
   if (st.hp <= 0) {
@@ -156,7 +156,7 @@ function nextPhase(world, st) {
   st.safe = null;
   clearEnemyShots(world);
   setState(st, 'transition');
-  play('portal');
+  play('portal', { boss: 'reg', ev: 'phase' });
   world.effects.addShake(5);
   banner(world, `PHASE ${st.phase}: ${REG.phaseName[st.phase - 1]}`, st.phase === 2 ? 'It audits the tier you stand on' : 'Everything at once. Its chest stays open longer', 2.4);
 }
@@ -173,7 +173,7 @@ function die(world, st) {
   st.core.respawnT = Infinity;
   st.vy = 0;
   setState(st, 'dying');
-  play('explosion');
+  play('explosion', { boss: 'reg', ev: 'die' });
   world.effects.addShake(8);
   burst(world, st.cx, st.cy, 50, ['#e8eef2', '#ff5fa0', '#ffffff', '#8a7f94'], 220, 0.9);
 }
@@ -190,7 +190,7 @@ function update(world, st, dt) {
     if (wellInside(world, st.info, A, REG.wake)) {
       st.active = true;
       setState(st, 'intro');
-      play('portal');
+      play('portal', { boss: 'reg', ev: 'wake' });
       world.effects.addShake(4);
       banner(world, 'THE REGISTRAR', 'Phase 1: RECORD. Stand in the gaps. Return its faces', 2.8);
     }
@@ -216,7 +216,7 @@ function update(world, st, dt) {
     case 'curtain_tele':
       hover(st, dt);
       if (st.facesWithCurtain && st.shots < 1 && st.t > REG.faces.tele[ph]) { releaseFace(world, st); st.shots++; }
-      if (st.t > REG.curtain.tele[ph]) { play('sniper'); world.effects.addShake(2); setState(st, 'curtain_on'); }
+      if (st.t > REG.curtain.tele[ph]) { play('sniper', { boss: 'reg', ev: 'curtain' }); world.effects.addShake(2); setState(st, 'curtain_on'); }
       break;
     case 'curtain_on':
       hover(st, dt);
@@ -233,7 +233,7 @@ function update(world, st, dt) {
     // SCAN SWEEP (one beam, one safe tier)
     case 'scan_tele':
       hover(st, dt);
-      if (st.t > REG.scan.tele[ph]) { play('sniper'); setState(st, 'scan_go'); }
+      if (st.t > REG.scan.tele[ph]) { play('sniper', { boss: 'reg', ev: 'scan' }); setState(st, 'scan_go'); }
       break;
     case 'scan_go': {
       hover(st, dt);
@@ -261,7 +261,7 @@ function update(world, st, dt) {
     case 'tier_tele':
       hover(st, dt);
       if (st.t > REG.tier.tele[ph]) {
-        play('explosion');
+        play('explosion', { boss: 'reg', ev: 'tier' });
         world.effects.addShake(st.tierKind === 'crush' ? 5 : 2);
         st.beamX = st.beamDir > 0 ? A.left : A.right;
         setState(st, st.tierKind === 'crush' ? 'tier_crush' : 'tier_sweep');
@@ -286,7 +286,7 @@ function update(world, st, dt) {
     case 'open_drop': {
       if (st.t < 0.05) st.openAt = { x: clampX(A, pc.x + (pc.x < st.home.x ? 34 : -34), 40), y: standingLevel(st, p).top - REG.open.above };
       approachCore(st, st.openAt.x, st.openAt.y, dt * 9);
-      if (st.t > REG.open.drop) { st.open = true; st.windowDmg = 0; play('portal'); setState(st, 'open'); }
+      if (st.t > REG.open.drop) { st.open = true; st.windowDmg = 0; play('portal', { boss: 'reg', ev: 'open' }); setState(st, 'open'); }
       break;
     }
     case 'open':
@@ -319,7 +319,7 @@ function nextAttack(world, st) {
   if (kind === 'curtain' || kind === 'curtainFaces') {
     st.facesWithCurtain = kind === 'curtainFaces';
     st.shots = 0;
-    play('enemyCharge');
+    play('enemyCharge', { boss: 'reg', kind, dur: REG.curtain.tele[ph] });
     tele(st, kind, REG.curtain.tele[ph]);
     setState(st, 'curtain_tele');
   } else if (kind === 'scan') {
@@ -329,18 +329,18 @@ function nextAttack(world, st) {
     const fromLeft = pc.x > (A.left + A.right) / 2;
     st.beamDir = fromLeft ? 1 : -1;
     st.beamX = fromLeft ? A.left : A.right;
-    play('enemyCharge');
+    play('enemyCharge', { boss: 'reg', kind: 'scan', dur: REG.scan.tele[ph] });
     tele(st, 'scan', REG.scan.tele[ph]);
     setState(st, 'scan_tele');
   } else if (kind === 'faces') {
-    play('enemyCharge');
+    play('enemyCharge', { boss: 'reg', kind: 'faces', dur: REG.faces.tele[ph] });
     tele(st, 'faces', REG.faces.tele[ph]);
     setState(st, 'faces_tele');
   } else if (kind === 'tierCrush' || kind === 'tierSweep') {
     st.mark = standingLevel(st, p);
     st.tierKind = kind === 'tierCrush' ? 'crush' : 'sweep';
     st.beamDir = pc.x > (A.left + A.right) / 2 ? 1 : -1;
-    play('enemyCharge');
+    play('enemyCharge', { boss: 'reg', kind, dur: REG.tier.tele[ph] });
     tele(st, kind, REG.tier.tele[ph]);
     setState(st, 'tier_tele');
   } else {
@@ -352,7 +352,7 @@ function nextAttack(world, st) {
 function releaseFace(world, st) {
   const pc = center(world.player), d = norm(pc.x - st.cx, pc.y - st.cy), s = REG.faces.speed;
   fireHostile(world, st.core, st.cx + d.x * 14, st.cy + d.y * 14 + 6, d.x * s, d.y * s, REG.faces.life, { sprite: 'wk_reg_face', r: 6, face: true, age: 0, ghost: true });
-  play('enemyShot');
+  play('enemyShot', { boss: 'reg' });
 }
 
 // Faces drift after the player for a while, then fly straight and fade; a returned face homes in on
@@ -390,7 +390,7 @@ function updateDeath(world, st, dt) {
   if (st.state === 'dying') {
     if (Math.floor(st.deathT / 0.12) !== Math.floor((st.deathT - dt) / 0.12)) {
       burst(world, st.cx + rand(-18, 18), st.cy + rand(-16, 16), 10, ['#e8eef2', '#ff5fa0', '#ffffff'], 150, 0.45);
-      play('explosion');
+      play('explosion', { boss: 'reg', ev: 'burst' });
       world.effects.addShake(2);
     }
     st.cx = st.home.x + Math.sin(st.deathT * 50) * 2 * (1 - st.deathT / REG.death) + (st.cx - st.home.x) * 0.98;

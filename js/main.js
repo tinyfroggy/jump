@@ -3,6 +3,7 @@ import { bakeArt } from './core/art.js';
 import { Input, rebind as rebindInput, ACTION_LABELS } from './core/input.js';
 import { loadSettings, controlsChanged } from './core/settings.js';
 import { setMusicScene } from './core/music.js';
+import { installWorksAudio } from './works/audio/index.js';
 import { zoneOf } from './env/zones.js';
 import { levelId } from './env/env.js';
 import { fireWeapon, switchWeapon, SWITCH_MODES, setSwitchMode, switchMode } from './weapons/arsenal.js';
@@ -38,6 +39,8 @@ const input = new Input(screen.canvas);
 const menu = createMenu();
 menu.root = 'works'; // the whole game's title: The Unending Works (js/ui/menu.js WORKS_TITLE_ITEMS)
 const world = createWorld();
+// MV-04: The Unending Works (and its title) play through their own audio engine; read-only.
+const worksAudio = installWorksAudio({ world, menu });
 const params = new URLSearchParams(location.search);
 if (params.has('debug')) world.debug.on = true;
 // Developer comparison overrides (same as the debug-overlay keys). They apply to this page load
@@ -240,6 +243,7 @@ function step(dt) {
     updateAim();
     stepGame(world, input, dt);
   }
+  worksAudio.step(); // audio observes the finished step (never writes the world)
   input.endStep();
 }
 
@@ -283,7 +287,8 @@ function frame(now) {
   }
   screen.canvas.style.cursor = menu.open || (world.works && world.works.ui) ? 'default' : 'none';
   // Music follows what is on screen (presentation only).
-  if (menu.open && menu.home) setMusicScene('title');
+  if (worksAudio.frame()) setMusicScene('silent'); // the Works engine owns music here
+  else if (menu.open && menu.home) setMusicScene('title');
   else setMusicScene('zone', zoneOf(levelId(world.level)), menu.open);
   render(screen, world, input, menu);
   requestAnimationFrame(frame);
@@ -294,6 +299,7 @@ window.JUMP = {
   world,
   input,
   menu,
+  audio: worksAudio, // MV-04 Works audio (tooling: engine stats, loaded buffers)
   step,
   loadLevel: id => loadLevel(world, id),
   startChapter: mode => startChapter(world, mode),

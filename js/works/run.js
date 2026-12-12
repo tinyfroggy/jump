@@ -305,7 +305,7 @@ function buildLevel(world, info) {
   const level = new WorksLevel({ ...info.def, id: info.id, map: liveMap(info, run.flags) });
   level.bakeWith = bakeRoom;
   level.onBreak = w => {
-    play('explosion');
+    play('explosion', { ev: 'wall', x: w.c * TILE + 8, y: w.r * TILE + 8, reinforced: !!w.reinforced });
     world.effects.addShake(3);
     for (let i = 0; i < 10; i++) world.effects.particle(w.c * TILE + 8, w.r * TILE + 8, rand(-90, 90), rand(-120, 20), rand(0.3, 0.6), pick(['#5a4a54', '#3b2d37', '#8a7f94']), 400);
     run.flags.add(`wall:${info.id}:${w.c},${w.r}`);
@@ -337,7 +337,7 @@ function setFlag(world, flag, opts = {}) {
   if (run.flags.has(flag)) return false;
   run.flags.add(flag);
   const b = BANNERS[flag];
-  if (b && !opts.quiet) { banner(run, b[0], b[1], 3.5); play('portal'); }
+  if (b && !opts.quiet) { banner(run, b[0], b[1], 3.5); play('portal', { ev: 'banner', flag }); }
   if (flag.startsWith('shutter:') || flag.startsWith('ladder:') || flag.startsWith('lift:')) track('shortcut', { flag, room: run.roomId });
   const cond = run.info && run.info.def.cond;
   if (cond && (cond.H === flag || cond[':'] === flag)) refreshLevel(world);
@@ -356,7 +356,7 @@ function hurt(world, amount, x, y, cause) {
     run.shieldUsed = true;
     p.iframeT = HEALTH.iframes;
     p.hurtT = 0.3;
-    play('deflect');
+    play('deflect', { src: 'plate' });
     world.effects.addShake(2);
     for (let i = 0; i < 12; i++) world.effects.particle(c.x, c.y, rand(-90, 90), rand(-110, 30), 0.35, pick(['#e8d8a0', '#ffffff', '#b89a5a']), 200);
     track('shield', { room: run.roomId, cause });
@@ -377,7 +377,7 @@ function hurt(world, amount, x, y, cause) {
   p.wallLockT = 0.1;
   addHitstop(world, HEALTH.hitstop);
   world.effects.addShake(3);
-  play('playerHit');
+  play('playerHit', { ev: 'hurt' });
   for (let i = 0; i < 10; i++) world.effects.particle(c.x, c.y, rand(-90, 90), rand(-110, 30), 0.35, pick(['#ff5fa0', '#ffffff', '#e0463c']), 200);
   track('damage', { room: run.roomId, cause, hp: run.hp, x: Math.round(c.x / TILE), y: Math.round(c.y / TILE), boss: !!(run.boss && run.boss.st.active) });
   if (run.hp <= 0) die(world, cause);
@@ -388,7 +388,7 @@ function hurt(world, amount, x, y, cause) {
 function hazard(world, cause) {
   const run = world.works, p = world.player, c = center(p);
   if (run.fade) return;
-  play('playerHit');
+  play('playerHit', { ev: 'hazard' });
   world.effects.addShake(3);
   for (let i = 0; i < 12; i++) world.effects.particle(c.x, c.y, rand(-120, 120), rand(-140, 20), 0.4, pick(['#ffffff', cause === 'slag' ? '#ff8a3c' : '#c8c8d0']), 300);
   track('hazard', { room: run.roomId, cause, x: Math.round(c.x / TILE), y: Math.round(c.y / TILE), boss: !!(run.boss && run.boss.st.active) });
@@ -414,7 +414,7 @@ function die(world, cause) {
   run.deaths++;
   track('death', { room: run.roomId, cause, x: Math.round(c.x / TILE), y: Math.round(c.y / TILE), boss: run.boss ? run.boss.name : null });
   for (let i = 0; i < 24; i++) world.effects.particle(c.x, c.y, rand(-160, 160), rand(-200, 40), rand(0.3, 0.6), pick(['#5fb0ff', '#ffffff', '#ff5fa0']), 300);
-  play('explosion');
+  play('explosion', { ev: 'death' });
   run.fade = { kind: 'death', t: 0, mid: HEALTH.deathFreeze, end: HEALTH.deathFreeze + HEALTH.deathFadeIn, hide: true, act: () => respawnAtRest(world) };
   persist(run);
 }
@@ -449,7 +449,7 @@ export function equipModule(world, id) {
   const run = world.works;
   if (!run || !atRest(world)) return { ok: false, reason: 'Modules change only at a rest' };
   const v = canEquip(run.equipped, id, [...run.modules]);
-  if (!v.ok) { play('dry'); return v; }
+  if (!v.ok) { play('dry', { ev: 'equip' }); return v; }
   run.equipped.push(id);
   play('swap');
   track('equip', { id, loadout: [...run.equipped] });
@@ -497,7 +497,7 @@ function talk(world, npc) {
     run.flags.add(k);
     lines = def.talk[Math.min(i, def.talk.length - 1)];
   }
-  play('swap');
+  play('swap', { ev: 'talk', npc: npc.npc });
   openUi(world, { kind: 'dialog', npc: npc.npc, name: def.name, lines, line: 0 });
   persist(run);
 }
@@ -523,7 +523,7 @@ function travel(world, to, kind) {
   const run = world.works;
   const dst = parseRoom(to), spot = dst.ents.find(e => e.type === kind);
   if (!spot) return;
-  play('portal');
+  play('portal', { ev: 'travel', kind });
   track('travel', { from: run.roomId, to, kind });
   run.fade = { kind: 'travel', t: 0, mid: HEALTH.travelFade, end: HEALTH.travelFade * 2, hide: true, act: () => enterRoom(world, to, { at: { x: spot.x, bottom: spot.bottom } }) };
 }
@@ -548,16 +548,16 @@ function interact(world, it) {
   if (it.kind === 'rest') rest(world, it.ent);
   else if (it.kind === 'npc') talk(world, it.ent);
   else if (it.kind === 'lever') {
-    if (it.ent.on) { play('dry'); return; }
+    if (it.ent.on) { play('dry', { ev: 'lever' }); return; }
     it.ent.on = true;
-    play('explosion');
+    play('explosion', { ev: 'lever' });
     world.effects.addShake(2);
     // A lever may carry several flags (C7: the lift key and the C2 shutter): all levers in the
     // room with unset flags are pulled together only if they share the spot; each flag is its own.
     setFlag(world, it.ent.flag);
     for (const o of run.props.levers) if (!o.on && Math.abs(o.x - it.ent.x) < 24 && Math.abs(o.bottom - it.ent.bottom) < 4) { o.on = true; setFlag(world, o.flag); }
   } else if (it.kind === 'lift') {
-    if (!run.flags.has('lift:C7')) { play('dry'); banner(run, 'LIFT LOCKED', 'It answers only to a key at the Archive Gate', 2.4); track('blocked', { room: run.roomId, what: 'lift' }); return; }
+    if (!run.flags.has('lift:C7')) { play('dry', { ev: 'lift' }); banner(run, 'LIFT LOCKED', 'It answers only to a key at the Archive Gate', 2.4); track('blocked', { room: run.roomId, what: 'lift' }); return; }
     travel(world, it.ent.to, 'lift');
   } else if (it.kind === 'hatch') travel(world, it.ent.to, 'hatch');
   else if (it.kind === 'lore') openUi(world, { kind: 'dialog', name: 'Plate', lines: [it.ent.lore], line: 0, lore: true });
@@ -567,7 +567,7 @@ function collect(world, pk) {
   const run = world.works;
   pk.taken = true;
   run.taken.add(pk.id);
-  play('pickup');
+  play('pickup', { gun: pk.gun, module: pk.module, item: pk.item });
   world.effects.addShake(2);
   if (pk.gun) {
     if (!run.guns.has(pk.gun)) {

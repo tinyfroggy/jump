@@ -69,7 +69,7 @@ export function updateHookInput(world, H, input, dt, track) {
     return;
   }
   if (H.cd > 0) return;
-  if (!hookReady(H)) { play('dry'); if (track) track('hook_spent', {}); return; }
+  if (!hookReady(H)) { play('dry', { ev: 'hook' }); if (track) track('hook_spent', {}); return; }
   H.cd = WORKS_HOOK.cooldown;
   H.stats.fired++;
   if (track) track('hook_fire', {});

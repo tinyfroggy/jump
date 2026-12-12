@@ -100,7 +100,7 @@ export function createMenu() {
 
 export function openMenu(menu) {
   Object.assign(menu, { open: true, screen: 'main', cursor: 0, holding: false, hits: [], confirm: null, home: false, stack: [], note: null });
-  play('menuSelect');
+  play('menuSelect', { ev: 'pause' });
 }
 
 // The title screen is a menu screen that cannot be closed with back / menu.

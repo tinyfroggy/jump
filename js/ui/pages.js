@@ -5,6 +5,7 @@
 // (developer tools). Only options that really do something are listed.
 import { SETTINGS, SCHEMA, stepSetting, resetSettings, resetControls } from '../core/settings.js';
 import { REMAPPABLE, ACTION_LABELS, bindingOf, codeName } from '../core/input.js';
+import { worksOwnsAudio, worksAudioRows } from '../works/audio/settings.js';
 
 const ON = v => (v ? 'ON' : 'OFF');
 const UP = v => String(v).toUpperCase();
@@ -65,7 +66,9 @@ const PAGES = {
       restore('Restore video defaults', GROUPS.video),
     ],
   }),
-  audio: () => ({
+  // The Unending Works (its runs and its title) has its own mix and levels (saved separately);
+  // everywhere else the original audio settings below apply.
+  audio: () => (worksOwnsAudio() ? { title: 'SETTINGS · AUDIO', rows: worksAudioRows() } : {
     title: 'SETTINGS · AUDIO',
     rows: [
       setting('master', 'Master volume', 'All sound. Left / right to change.'),

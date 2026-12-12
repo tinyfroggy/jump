@@ -4,9 +4,15 @@ let ac = null;
 export const VOLUME = { master: 0.8, sfx: 1, music: 0.55, ambient: 0.7, mute: false };
 const buses = {};
 const listeners = [];
+// The Unending Works routes its own sounds (js/works/audio/index.js): a router returning true has
+// taken the call; otherwise the legacy sounds below play exactly as before.
+let router = null;
+export function setPlayRouter(fn) { router = fn; }
 
 export function unlockAudio() {
-  if (ac) return;
+  // A context made before any gesture (a controller press) starts suspended: the next key or click
+  // wakes it.
+  if (ac) { if (ac.state === 'suspended') ac.resume().catch(() => {}); return; }
   try { ac = new AudioContext(); } catch (e) { ac = null; }
   if (!ac) return;
   buses.master = ac.createGain();
@@ -53,9 +59,18 @@ function tone(freq, dur, type = 'square', vol = 0.08, slide = 0) {
   o.stop(t + dur);
 }
 
+// Noise from a private generator: sound never draws from Math.random (the simulation's stream).
+let nseed = 0x6a09e667;
+function nrand() {
+  nseed = (nseed + 0x6D2B79F5) >>> 0;
+  let t = nseed;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
 function noise(dur, vol = 0.2, lowpass = 1200) {
   const buf = ac.createBuffer(1, Math.floor(ac.sampleRate * dur), ac.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2;
+  for (let i = 0; i < d.length; i++) d[i] = (nrand() * 2 - 1) * (1 - i / d.length) ** 2;
   const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
   s.buffer = buf;
   f.type = 'lowpass';
@@ -98,6 +113,9 @@ const SOUNDS = {
   menuSelect: () => tone(880, 0.06, 'square', 0.04, 200),
 };
 
-export function play(name) {
-  if (ac) SOUNDS[name]();
+// opts: annotations from the call site ({ e, ev, boss, kind, dur, x, y, ... }); only the Works
+// router reads them.
+export function play(name, opts) {
+  if (router && router(name, opts)) return;
+  if (ac && SOUNDS[name]) SOUNDS[name]();
 }
