@@ -1,15 +1,4 @@
-// HERO.draw: only the states the protected B3 surveyor has no frames for. Every B3 pose stays B3's
-// (this returns false for all of them). Drawn with B3's own primitives (js/works/b3/masonry.js, read
-// only) and a copy of the surveyor's head-and-torso stamp and palette (js/works/b3/figures.js), so
-// the new poses are the same figure, line for line.
-//
-//   rest     kneeling at the lamp while the rest menu is open: one knee down, the ice glove held out
-//            to the warmth, the scarf hanging still; breathing (steady under reduceFlashes).
-//   struck   the hazard freeze (a fall onto spikes or into slag, before the return to the foothold):
-//            thrown back, arms up, legs buckled; flickers milk like B3's hit (steady under
-//            reduceFlashes).
-// Not drawn (by contract): the death and travel fades hide the player (worksHidePlayer), so a death
-// collapse cannot show; see dist/mv04/notes/actors.md.
+// Extend only poses absent from B3. Keep its helmet and scarf stamp.
 import { HERO, onInit } from '../actors.js';
 import { drawSprite } from '../../../core/art.js';
 import { ENV_OPTS } from '../../../env/env.js';
@@ -34,68 +23,66 @@ const TORSO = [
   '..xxxxxx..',
 ];
 
-// one knee down at the lamp; i: 0|1 breath (the glove and scarf move, the body stays planted)
-function kneel(i) {
-  return plate(26, 24, (g) => {
-    const p = skin, x = 12, y = 9;
-    // the back leg: knee on the floor, the shin laid behind, the sole up
-    cord(g, ink, x - 1, y + 10, x - 2, 21, 3);
-    cord(g, ink, x - 2, 21, x - 8, 21, 3);
-    box(g, ink, x - 10, 19, 3, 3); box(g, p.a, x - 9, 20, 1, 2);
-    // the front leg: thigh level, shin straight down, the foot flat
-    cord(g, ink, x, y + 10, x + 5, y + 10, 3);
-    cord(g, ink, x + 5, y + 10, x + 5, 21, 3);
-    box(g, ink, x + 5, 21, 4, 2); box(g, p.a, x + 6, 21, 2);
-    box(g, p.i, x + 1, y + 10, 4); // the knee catches the light
-    // the scarf hangs straight down
-    cord(g, ink, x - 3, y + 6, x - 5, y + 12 + i, 3);
-    cord(g, p.i, x - 3, y + 7, x - 5, y + 12 + i);
-    stamp(g, x - 5, y, TORSO, p);
-    // the ice glove held out to the warmth, resting over the knee
-    cord(g, ink, x + 2, y + 7, x + 8, y + 7 - i, 3);
-    box(g, ice, x + 8, y + 7 - i, 2, 2);
+function pose(kind, i) {
+  return plate(32, 26, g => {
+    const p = kind === 'impact' && !i ? flash : skin;
+    if (kind === 'rest') {
+      // Sit back on the heels, gloved hands together around a wick.
+      stamp(g, 10, 10 + i, TORSO, p);
+      stamp(g, 6, 19, ['.xxxxx...xxxxx', 'xbbiixxxxggggx', 'xxbbxxxxxbggxx', '..xxxxxxxxxxxx', '..xaax....xxax', '..xxxx....xxxx'], p);
+      cord(g, ink, 12, 18 + i, 21, 21, 3);
+      box(g, gold, 11, 20, 5, 2);
+      box(g, ice, 20, 20, 3, 2);
+      box(g, gold, 21, 17 - i, 1, 3);
+      box(g, milk, 21, 16 - i);
+      cord(g, ink, 11, 17, 5, 22, 3);
+      cord(g, ice, 11, 17, 5, 22);
+    } else if (kind === 'impact') {
+      // Spine arched away from the landing. Scarf snaps down after the first hit.
+      const y = i ? 5 : 3;
+      stamp(g, 9, y, TORSO.slice(0, 7), p);
+      stamp(g, 11, y + 7, TORSO.slice(7), p);
+      cord(g, ink, 13, y + 8, 5, y + 10, 3);
+      cord(g, ink, 18, y + 8, 22, y + 11, 3);
+      box(g, p.i, 22, y + 11, 2, 2);
+      box(g, p.a, 5, y + 10, 2, 2);
+      cord(g, ink, 17, y + 12, 14, y + 17, 3);
+      box(g, p.a, 17, y + 13, 2, 2);
+      cord(g, ink, 18, y + 12, 23, y + 15, 3);
+      box(g, p.a, 13, y + 17, 2, 1);
+      box(g, p.a, 23, y + 15, 2, 1);
+      cord(g, p.i, 11, y + 7, 3, i ? 10 : 3);
+    } else {
+      // Knees give first. The empty helmet rolls clear of the coat.
+      const fall = [0, 3, 6, 8][i];
+      stamp(g, 8, 18, ['..xxxxxxx....', '.xbbggggxxx..', 'xxxbgggbxaxxx', 'xaxxxggxxxxax', 'xxxxxxxxxxxxx'], p);
+      stamp(g, 9 - i, 11 + fall, TORSO.slice(6, 11), p);
+      cord(g, ink, 11, 15 + fall, 3, 23, 3);
+      cord(g, ice, 11, 15 + fall, 3, 23);
+      stamp(g, 10 + i * 3, [6, 9, 15, 21][i], TORSO.slice(0, i < 2 ? 6 : 4), p);
+      if (i > 1) {
+        box(g, ice, 17, 22, 2, 1);
+        box(g, ink, 17, 24, 13, 1);
+      }
+    }
   });
 }
-
-// thrown back by a hazard, off the ground; pal: skin | flash
-function struck(pal) {
-  return plate(26, 24, (g) => {
-    const p = pal, x = 11, y = 5;
-    // the legs kicked out forward
-    cord(g, ink, x - 1, y + 10, x + 4, y + 14, 3); box(g, ink, x + 4, y + 13, 3, 3); box(g, p.a, x + 5, y + 14, 2);
-    cord(g, ink, x, y + 10, x + 6, y + 12, 3); box(g, ink, x + 6, y + 10, 3, 3); box(g, p.a, x + 7, y + 11, 1, 2);
-    // the scarf whipped forward over the head
-    cord(g, ink, x - 3, y + 6, x + 1, y - 2, 3);
-    cord(g, p.i, x - 3, y + 7, x + 1, y - 1);
-    stamp(g, x - 5, y, TORSO, p);
-    // the arms flung back
-    cord(g, ink, x - 2, y + 7, x - 9, y + 3, 3); box(g, p.a, x - 10, y + 2, 2, 2);
-    cord(g, ink, x + 1, y + 8, x - 6, y + 11, 3); box(g, pal === flash ? milk : ice, x - 8, y + 11, 2, 2);
-  });
-}
-
-const F = {};
+const frames = {};
 onInit(() => {
-  F.kneel = [kneel(0), kneel(1)];
-  F.struck = [struck(skin), struck(flash)];
+  for (const id of ['rest', 'impact', 'death']) frames[id] = Array.from({ length: id === 'death' ? 4 : 2 }, (_, i) => pose(id, i));
 });
-
 HERO.draw = (g, world, h) => {
-  const run = world.works;
-  if (!run || !F.kneel) return false;
-  const steady = !!ENV_OPTS.reduceFlashes;
-  const ui = run.ui, f = run.fade;
-  if (f && f.kind === 'hazard' && f.t < f.mid) {
-    const i = !steady && Math.floor(f.t * 30) % 2 === 0 ? 1 : 0;
-    drawSprite(g, F.struck[i], h.x, h.bottom - 12, { flip: h.flip });
-    return true;
-  }
-  if (ui && ui.kind === 'rest' && h.grounded && !f) {
-    const i = steady ? 0 : Math.floor((world.t || 0) * 0.8) % 2;
-    const lamp = run.rest && run.rest.room === run.roomId ? run.rest.x : null;
-    const flip = lamp != null ? lamp < h.x : h.flip; // face the lamp
-    drawSprite(g, F.kneel[i], h.x, h.bottom - 12, { flip });
-    return true;
-  }
-  return false;
+  const run = world.works, f = run?.fade;
+  if (f?.kind === 'hazard' && f.t < f.mid) {
+    drawSprite(g, frames.impact[Number(ENV_OPTS.reduceFlashes || f.t > .055)], h.x, h.bottom - 13, { flip: h.flip });
+  } else if (run?.ui?.kind === 'rest' && h.grounded && !f) {
+    const i = ENV_OPTS.reduceMotion ? 0 : Math.floor((world.t || 0) * 1.5) % 2;
+    drawSprite(g, frames.rest[i], h.x, h.bottom - 13, { flip: run.rest ? run.rest.x < h.x : h.flip });
+  } else return false;
+  return true;
+};
+HERO.death = (g, world, h, t, freeze) => {
+  const i = ENV_OPTS.reduceMotion ? 2 : Math.min(3, Math.floor(t / freeze * 5));
+  drawSprite(g, frames.death[i], h.x, h.bottom - 13, { flip: h.flip });
+  return true;
 };
