@@ -65,6 +65,15 @@ export default {
 Shutter (`H`) and ladder (`:`) cells are drawn live by the prop layer. `grid.authored` shows where
 they are, so the terrain can frame them.
 
+## District painters (the usual way to write a room)
+
+Most rooms are written with their district painter: `export default D.room({ far, mid, wall, near,
+terrain, k, tiles, live })`, from `districts/intake.js`, `vertebrae.js` or `registry.js`. `D.room`
+returns a complete module honouring `opts`. The bible (`BIBLE.md` §9) documents the planes, the `P`
+plane helper, `terrain(g, T)` (drawn over the cached terrain), `k` (parallax factors), `tiles`
+(per-room terrain overrides) and `live.{back, world, front, light}` (per-frame motion). Each painter
+file documents its full API at the top.
+
 ## Rules
 
 - **Deterministic, presentation only.**
