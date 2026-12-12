@@ -85,6 +85,7 @@ export function parseRoom(id) {
     else if (ch === 'g') { const w = param('g'); ents.push({ type: 'pickup', item: `gun:${w}`, gun: w, id: `gun:${w}`, x, bottom }); }
     else if (ch === 'm') { const m = param('m'); ents.push({ type: 'pickup', item: `module:${m}`, module: m, id: `module:${m}`, x, bottom }); }
     else if (ch === 'k') ents.push({ type: 'pickup', item: 'hook', id: 'hook', x, bottom });
+    else if (ch === 'o') ents.push({ type: 'pickup', item: 'vessel', id: `vessel:${id}:${c},${r}`, x, bottom });
     else if (ch === 'l') ents.push({ type: 'lever', flag: param('l'), id: at, x, bottom });
     else if (ch === 'j') ents.push({ type: 'lift', to: (param('j') || {}).to, x, bottom });
     else if (ch === 'u') ents.push({ type: 'hatch', to: (param('u') || {}).to, x, bottom });
@@ -192,8 +193,9 @@ export function startWorks(world, mode = 'continue', opts = {}) {
   let data = mode === 'continue' ? loadSave(IDS) : null;
   const fresh = !data;
   if (!data) { clearSave(); data = freshData(); }
+  const maxHp = HEALTH.max + data.taken.filter(t => t.startsWith('vessel:')).length;
   const run = {
-    hp: HEALTH.max, maxHp: HEALTH.max,
+    hp: maxHp, maxHp,
     rest: data.rest, guns: new Set(data.guns), modules: new Set(data.modules), equipped: [...data.equipped],
     taken: new Set(data.taken), flags: new Set(data.flags), visited: new Set(data.visited), rests: new Set(data.rests),
     seenExits: new Set(data.seenExits), time: data.time, deaths: data.deaths, hits: data.hits, shieldUsed: data.shieldUsed, complete: data.complete,
@@ -660,6 +662,10 @@ function collect(world, pk) {
     run.flags.add(`module:${pk.module}`);
     const m = MODULES[pk.module];
     banner(run, `MODULE: ${m.name.toUpperCase()}`, `Cost ${m.cost}. Fit it at a rest. ${m.text}`, 5);
+  } else if (pk.item === 'vessel') {
+    run.maxHp += 1;
+    run.hp = run.maxHp;
+    banner(run, 'VESSEL', `The frame holds one more blow. Health ${run.maxHp}`, 4);
   } else if (pk.item === 'hook') {
     run.hook.owned = true;
     run.hook.spent = 0;

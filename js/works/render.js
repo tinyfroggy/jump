@@ -24,6 +24,8 @@ import { NPCS } from './lore.js';
 import { MODULES, CAPACITY, loadoutCost, MODULE_TUNING } from './modules.js';
 import { RECTS, CW, CH, SHAFT, DISTRICTS } from './layout.js';
 import { ROOMS, ROOM_ORDER } from './rooms.js';
+import { MAPS } from './room-maps.js';
+const VESSEL_COUNT = Object.values(MAPS).reduce((n, m) => n + m.join('').split('o').length - 1, 0);
 import { parseRoom, restOptions, typeDone, typeShown, objectives } from './run.js';
 import { drawLookBoss, drawLookProp } from './look.js';
 
@@ -138,6 +140,7 @@ function drawNpc(g, world, n, t) {
 }
 
 function drawPickup(g, world, pk, t) {
+  if (pk.item === 'vessel') return drawVessel(g, pk, t);
   if (drawLookProp('pickup', g, world, pk, t)) return;
   const key = pk.item === 'hook' ? 'wk_hook_pickup' : pk.module ? 'wk_module' : 'wk_pickup';
   const frames = art(key);
@@ -152,6 +155,23 @@ function drawPickup(g, world, pk, t) {
     g.globalAlpha = 1;
   }
   if (flash) { g.fillStyle = GLINT; g.fillRect(Math.round(pk.x + 4), Math.round(y - 7), 1, 3); g.fillRect(Math.round(pk.x + 3), Math.round(y - 6), 3, 1); }
+}
+
+// A Vessel (+1 health): the HUD's own full heart, larger, in a slow red glow with a pale ring, so it
+// reads as "more of that" at a glance.
+function drawVessel(g, pk, t) {
+  const bob = Math.round(Math.sin(t * 2.2 + pk.x * 0.05) * 2), y = pk.bottom - 11 + bob;
+  const pulse = 0.5 + 0.5 * Math.sin(t * 3);
+  glow(g, pk.x, y, 18, '#ff5a6e', 0.12 + 0.1 * pulse);
+  const h = heartFor('full');
+  const w = h.width * 2, hh = h.height * 2;
+  g.imageSmoothingEnabled = false;
+  g.drawImage(h, Math.round(pk.x - w / 2), Math.round(y - hh / 2), w, hh);
+  g.fillStyle = GLINT;
+  g.globalAlpha = 0.35 + 0.4 * pulse;
+  const r = 10;
+  for (let a = 0; a < 16; a++) { const k = a / 16 * Math.PI * 2 + t * 0.8; g.fillRect(Math.round(pk.x + Math.cos(k) * r), Math.round(y + Math.sin(k) * r), 1, 1); }
+  g.globalAlpha = 1;
 }
 
 function drawLift(g, world, run, j, t) {
@@ -1377,6 +1397,7 @@ function completionCard(screen, world, size) {
     ['Time', fmt(run.time)],
     ['Rooms walked', String(run.visited.size)],
     ['Rests lit', String(run.rests.size)],
+    ['Vessels', `${[...run.taken].filter(t => t.startsWith('vessel:')).length} of ${VESSEL_COUNT}`],
     ['Tools', `${run.guns.size} gun${run.guns.size === 1 ? '' : 's'}${run.hook.owned ? ' · the Hook' : ''}`],
     ['Modules', String(run.modules.size)],
     ['Deaths', String(run.deaths)],
