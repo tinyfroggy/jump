@@ -1,96 +1,135 @@
-// Room C9, Clerk's Office (MV-04, optional mini boss). Drawn by Claude (Opus 5.5) in Astra 6.3's
-// world vocabulary (js/works/art/astra/: tendons, wheels, posts, the reed / wax palettes), because
-// Astra's run on this plate hit its usage limit before drawing anything. A sibling of C8's appeals
-// chamber, but cramped and clerical: the copying clock hangs over the Clerk's chains, pigeonholes
-// line both walls (half of them still empty), and two wax hands copy into an open ledger whose
-// right page stops mid-line. Everything behind the plank tiers stays dark and vertical-led, so no
-// background edge reads as a platform.
 import { room } from '../astra/world.js';
-import { reed, wax, vein } from '../astra/engraving.js';
 
 const dusk = ['#10182a', '#172638', '#233749', '#39505c'];
-const ink = ['#0c1322', '#141f31', '#1d2b3e'];
+const leaf = ['#172336', '#293e4b', '#3b555b', '#607873'];
+const seal = ['#241c33', '#482b42', '#734156', '#a06469'];
 
-// Pigeonholes: a cabinet of small cells; `fill` decides which hold a rolled copy.
-function cabinet({ box, line }, x, y, cols, rows, seed) {
-  const cw = 22, ch = 18;
-  box(reed[0], x - 4, y - 6, cols * cw + 8, rows * ch + 10);
-  box(dusk[1], x - 2, y - 4, cols * cw + 4, 3);
-  for (let j = 0; j < rows; j++)
-    for (let i = 0; i < cols; i++) {
-      const cx = x + i * cw, cy = y + j * ch;
-      box(ink[1], cx, cy, cw - 3, ch - 3);
-      box(ink[0], cx, cy, cw - 3, 3);
-      if ((i * 7 + j * 5 + seed) % 5 < 2) continue; // empty: nothing copied here yet
-      // a rolled copy, seen end on, with its tag
-      box(wax[0], cx + 3, cy + 6, cw - 9, ch - 10);
-      box(wax[1], cx + 3, cy + 6, cw - 9, 2);
-      line(wax[1], 1, cx + 5, cy + 9, cx + 5, cy + ch - 6);
-      if ((i + j + seed) % 3 === 0) box(dusk[3], cx + cw - 7, cy + 4, 2, 5);
+// One roll keeps the original. The other breaks off halfway through an entry.
+function roll({ shape, line, oval, box, wheel, tendon }, d) {
+  const x = 264 + d * 119;
+  const end = d < 0 ? 480 : 367;
+  const drift = y => Math.round(10 * Math.sin((y - 120) / 43) + (y - 120) / 24);
+  const edge = y => x + d * drift(y);
+  for (let y = 113; y < end; y++) {
+    const a = edge(y) - 30;
+
+    box(dusk[0], a - 3, y, 67, 1);
+    box(y < 152 || y > 313 ? leaf[1] : leaf[2], a, y, 60, 1);
+    box(leaf[0], a + 7, y, 1, 1);
+    box(leaf[2], a + 2, y, 1, 1);
+    if (y % 8 < 3) box(leaf[0], a + 2, y, 3, 1);
+  }
+  if (d > 0) {
+    const a = edge(end) - 30;
+    for (let i = 0; i < 60; i++) {
+      const length = 25 - Math.floor(i / 4) + Math.round(4 * Math.cos(i * 0.3)) + (i * 7) % 5;
+      box(leaf[1], a + i, end, 1, length);
     }
-  for (let i = 0; i <= cols; i++) box(reed[0], x - 3 + i * cw, y - 4, 3, rows * ch + 6);
+    line(leaf[0], 1, a + 7, end, a + 7, end + 20);
+    line(leaf[2], 1, a + 2, end, a + 2, end + 27, a - 1, end + 37);
+    shape(leaf[2], a + 39, 384, a + 47, 368, a + 53, 375);
+  }
+  for (let i = 0; i < 6; i++) {
+    const y = 159 + i * 55;
+    if (y >= end) break;
+    const a = edge(y);
+    oval(seal[1], a + 15, y + 4, 7, 8);
+    oval(seal[2], a + 14, y + 3, 5, 6);
+    line(seal[1], 1, a + 11, y + 5, a + 14, y, a + 16, y + 3, a + 15, y + 6);
+    for (let j = 0; j < 7; j++) {
+      const b = y + j * 6;
+      if (b >= end) break;
+      const left = edge(b) - 17;
+      const width = j < 3 ? 13 + (i + j) % 7 : 20 + ((j * 7 + i * 11) % 20);
+      for (let k = 0; k < width; k += 7) {
+        const n = (j * 11 + k + i) % 5;
+        if (n === 0 && k > 0) continue;
+        if (n === 3) box(leaf[0], left + k + 1, b - 3, 1, 5);
+        line(leaf[0], 1, left + k, b, left + k + 2, b - (n % 3), left + k + 3 + n, b);
+      }
+    }
+  }
+  tendon(dusk, x - 35, 119, 16, x + 35, 119, 16);
+  for (const s of [-1, 1]) wheel(leaf, x + s * 35, 119, 14);
+  // The conduit branches into fingers that keep the copies in register.
+  tendon(seal, x + d * 120, 165, 24, x + d * 67, 189, 16, x + d * 43, 220, 15);
+  wheel(dusk, x + d * 66, 189, 15);
+  for (let i = 0; i < 3; i++) {
+    const y = 209 + i * 11;
+    const tip = x + d * (16 + i * 3);
+    tendon(seal, x + d * 48, y + 3, 7, x + d * 32, y - 2, 6, tip, y + 2, 5);
+    line(seal[3], 2, tip, y + 1, tip + d * 5, y);
+  }
 }
 
 export default room(
   (p) => {
-    const { box, line, oval, tendon, shape, wheel, post } = p;
-    // The binding folds, two pairs only (C8 has nine): the hall's tissue reaching into a side room.
+    const { line, oval, tendon, wheel, post, box } = p;
     for (const d of [-1, 1]) {
-      for (let i = 0; i < 4; i++) {
-        const x = 240 + d * (150 + i * 30), y = 40 + i * 30;
-        tendon(dusk, 240 + d * 40, 64, 8, x, y, 11, x + d * 40, y - 60, 7, x + d * 64, 0, 4);
+      post(dusk, 254 + d * 173, 0, 21, 490);
+      for (let i = 0; i < 6; i++) {
+        const x = 264 + d * (76 + i * 22);
+        tendon(dusk, 264 + d * 33, 150, 9, x, 52 + i * 35, 13, x + d * 56, i * 24, 8);
+        line(dusk[2], 2, x, 52 + i * 35, x - d * 14, 155 + i * 37, x, 491);
       }
-      for (let i = 0; i < 3; i++) {
-        const x = 240 + d * (190 - i * 34);
-        tendon(dusk, x, 544, 14, x + d * 22, 488, 11, x + d * 70, 450, 7);
+      tendon(dusk, 264 + d * 39, 114, 10, 264 + d * 93, 64, 14, 264 + d * 98, 0, 12);
+      for (let j = 0; j < 5; j++) {
+        const x = 264 + d * (74 + j * 11);
+        tendon(dusk, x, 493, 10, x + d * 19, 445, 9, x + d * 77, 404 - j * 13, 6);
+      }
+      roll(p, d);
+    }
+
+    wheel(dusk, 264, 144, 75);
+    oval(leaf[1], 264, 144, 60);
+    oval(dusk[1], 264, 144, 49);
+    for (let i = 0; i < 60; i++) {
+      const angle = i * Math.PI / 30;
+      const c = Math.cos(angle), s = Math.sin(angle);
+      const r = i % 5 ? 55 : 48;
+      line(i % 5 ? dusk[0] : leaf[3], i % 5 ? 1 : 3, 264 + r * c, 144 + r * s, 264 + 58 * c, 144 + 58 * s);
+    }
+    for (const [x, y, r] of [[291, 174, 21], [265, 188, 10], [299, 145, 11]]) wheel(dusk, x, y, r);
+    for (const d of [-1, 1]) {
+      for (let i = 0; i < 5; i++) {
+        const x = 264 + d * (71 + i * 6);
+        line(leaf[2], 2, x, 82 - i * 7, x + d * 10, 89 - i * 7);
       }
     }
-    // Two posts frame the copying bay (dark; they stand behind the planks, never on them).
-    for (const x of [120, 340]) post(dusk, x, 0, 20, 544);
-    // The cabinets: tall and narrow, between the posts and the walls, and two short ones inside.
-    cabinet(p, 72, 96, 2, 17, 1);
-    cabinet(p, 376, 108, 3, 16, 3);
-    cabinet(p, 150, 190, 2, 4, 2);
-    cabinet(p, 290, 190, 2, 4, 4);
-    // The copying clock, over the Clerk's chains: one hand, and a second scale that is only drawn
-    // halfway round (the clerk's copy of the Registrar's clock was never finished).
-    wheel(reed, 240, 112, 44);
-    oval(ink[1], 240, 112, 30);
-    for (let i = 0; i < 12; i++) {
-      const a = (i * Math.PI) / 6;
-      line(reed[3], i % 3 ? 1 : 2, 240 + Math.sin(a) * 25, 112 - Math.cos(a) * 25, 240 + Math.sin(a) * 29, 112 - Math.cos(a) * 29);
+    line(leaf[3], 5, 264, 144, 234, 125);
+    line(leaf[2], 2, 264, 144, 281, 102);
+
+    // The appellant's chair has been put to work holding the files.
+    box(dusk[0], 207, 425, 10, 62);
+    box(leaf[2], 209, 427, 3, 52);
+    line(leaf[1], 3, 214, 438, 222, 453, 248, 458, 248, 478);
+    box(dusk[0], 214, 462, 38, 6);
+    box(dusk[0], 245, 464, 6, 18);
+    box(leaf[2], 246, 467, 2, 13);
+    box(leaf[1], 212, 463, 38, 2);
+    for (let i = 0; i < 4; i++) {
+      const x = 217 + ((i * 7) % 5), y = 456 - i * 6;
+      box(dusk[0], x, y, 32, 6);
+      box(leaf[2], x + 1, y + 1, 27, 3);
+      box(seal[2], x + 21, y, 4, 6);
     }
-    for (let i = 0; i < 7; i++) {
-      const a = Math.PI + (i * Math.PI) / 6;
-      box(wax[2], 240 + Math.sin(a) * 52 - 1, 112 - Math.cos(a) * 52 - 1, 2, 2);
-    }
-    tendon(wax, 240 - 56, 100, 5, 240 - 74, 76, 4, 240 - 66, 52, 3);
-    tendon(wax, 240 + 56, 100, 5, 240 + 74, 76, 4, 240 + 66, 52, 3);
-    // The ledger at the foot of the bay: two pages, the left one copied full, the right one stopped.
-    const L = 470, T = 432;
-    shape(wax[0], 152, L, 240, L + 10, 328, L, 324, T, 240, T + 8, 156, T);
-    shape(wax[1], 160, L - 4, 236, L + 4, 236, T + 10, 162, T + 3);
-    shape(wax[1], 244, L + 4, 320, L - 4, 318, T + 3, 244, T + 10);
-    box(vein[0], 237, T + 7, 6, L - T + 5);
-    for (let k = 0; k < 7; k++) {
-      const y = T + 9 + k * 5;
-      line(reed[1], 1, 168, y, 200 + ((k * 13) % 28), y + 1);
-      line(reed[1], 1, 206 + ((k * 7) % 9), y + 1, 230, y + 2);
-      if (k < 4) line(reed[1], 1, 250, y + 2, k === 3 ? 268 : 306, y + 1);
-    }
-    // The hands that copy: wax tendons out of the cabinets, the right one holds its quill over the
-    // place where the copy stopped.
-    tendon(wax, 60, 400, 9, 104, 418, 8, 150, 436, 6, 176, 446, 4);
-    tendon(wax, 420, 392, 9, 376, 410, 8, 316, 430, 6, 284, 444, 4);
-    line(reed[3], 1, 283, 444, 272, 452);
-    line(dusk[3], 2, 276, 430, 283, 444);
   },
-  ({ line, box }, t) => {
-    // The clock's one hand walks; the quill trembles over the unfinished line.
-    const a = t * 0.35;
-    line(reed[3], 2, 240, 112, 240 + Math.sin(a) * 22, 112 - Math.cos(a) * 22);
-    box(reed[0], 238, 110, 4, 4);
-    const q = Math.round(Math.sin(t * 7) * 1.5);
-    line(wax[3], 1, 270 + q, 449, 272 + q, 452);
+  ({ line, oval }, t) => {
+    const a = (Math.floor(t * 2) - 11) * Math.PI / 30;
+    line(seal[3], 1, 264, 144, 264 + 54 * Math.cos(a), 144 + 54 * Math.sin(a));
+    oval(dusk[0], 264, 144, 8);
+    oval(leaf[2], 264, 144, 5);
+    oval(leaf[3], 263, 143, 2);
+  },
+  ({ box, oval }, w, h) => {
+    box(dusk[0], 0, 0, w, h);
+    for (let x = 73; x < w; x += 13) {
+      for (let y = 0; y < h; y += 55) {
+        const top = y + (x * 7 + y) % 11;
+        box(dusk[1], x, top, 10, y + 51 - top);
+        box(dusk[2], x + 2, top + 6, 6, 3);
+      }
+    }
+    for (let i = 0; i < 4; i++) oval(dusk[i % 2 + 1], 264, h / 2, 98 - i * 19, 199 - i * 31);
   },
 );
