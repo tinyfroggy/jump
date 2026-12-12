@@ -25,7 +25,8 @@ const valued = new Set(['out', 'steps', 't']);
 const pos = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && valued.has(args[i - 1].slice(2))));
 const rooms = pos.length ? pos.join(',').split(',').filter(Boolean) : ROOM_ORDER;
 const OUT = resolve(opt('out') || join(ROOT, 'dist/mv04/shots'));
-const HUD = !!opt('hud'), STEPS = +opt('steps') || 60, AT = opt('t') ? +opt('t') : null;
+// Simulation time at the shot: --t, else the steps advanced (never the page's load time, which varies).
+const HUD = !!opt('hud'), STEPS = +opt('steps') || 60, AT = opt('t') ? +opt('t') : STEPS / 120;
 
 function cellsOf(id) {
   const box = roomBox(id), cells = [];
@@ -35,8 +36,9 @@ function cellsOf(id) {
 
 const browser = await (await chromium()).launch();
 // Seeded Math.random (the game's particles and some foes draw from it): identical runs give
-// identical pixels, so before/after comparisons show only real changes.
-function seedInit() { let s = 0x9e3779b9; Math.random = () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+// identical pixels, so before/after comparisons show only real changes. It is reseeded as each room
+// is entered, so a shot never depends on how many real-time frames ran while the page loaded.
+function seedInit() { window.__reseed = () => { let s = 0x9e3779b9; Math.random = () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }; window.__reseed(); }
 const P = await openPage(browser, { viewport: { width: 1440, height: 810 }, legacy: {}, init: [seedInit] });
 const { page } = P;
 await page.goto(`${BASE}?works=new&noscene&room=${rooms[0]}`);
@@ -68,6 +70,7 @@ async function shoot(id) {
   await page.evaluate(({ id, steps, at, hud }) => {
     const J = window.JUMP;
     J.noHud = !hud;
+    window.__reseed();
     J.works.enter(id);
     J.advance(steps);
     if (at != null) J.world.t = at;
