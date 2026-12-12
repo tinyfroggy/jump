@@ -7,13 +7,16 @@
 //   piston   (p)  charging worker       telegraphed charge, stuns       <- charger
 //   tracker  (t)  hovering tracker      slow pursuit, respawns          <- drifter
 //   choir    (q)  guarded choir unit    frontal guard, go over/behind   <- bulwark
+// Extras (./foes-extra.js, own behaviours on the same parts): hanged (h), flayer (f), crier (w).
 import '../chapter/enemies.js';
 import { registerEnemyKind, enemyKindDef } from '../entities/enemy.js';
 import { ART, drawSprite } from '../core/art.js';
 import { drawLookFoe, drawLookFoeDead } from './look.js';
+import { extraHurts } from './foes-extra.js';
 
-export const FOE_OF = { c: 'wk_salvager', e: 'wk_eye', a: 'wk_carrier', p: 'wk_piston', t: 'wk_tracker', q: 'wk_choir' };
-export const AIR_FOES = new Set(['e', 'a', 't']);
+export const FOE_OF = { c: 'wk_salvager', e: 'wk_eye', a: 'wk_carrier', p: 'wk_piston', t: 'wk_tracker', q: 'wk_choir', h: 'wk_hanged', f: 'wk_flayer', w: 'wk_crier' };
+export const AIR_FOES = new Set(['e', 'a', 't', 'h', 'f']);
+const EXTRA_KINDS = new Set(['wk_hanged', 'wk_flayer', 'wk_crier']);
 const BASE = { wk_salvager: 'crawler', wk_eye: 'sentry', wk_carrier: 'pod', wk_piston: 'charger', wk_tracker: 'drifter', wk_choir: 'bulwark' };
 export const BASE_OF = BASE;
 
@@ -77,6 +80,7 @@ registerFoes();
 // Contact damage rule (same as the chapter's, on the Works kinds).
 export function foeHurts(e) {
   if (e.dead || e.contact === false) return false;
+  if (EXTRA_KINDS.has(e.kind)) return extraHurts(e);
   const base = BASE[e.kind];
   if (!base || base === 'pod') return false;
   if (base === 'charger' && e.state === 'stunned') return false;

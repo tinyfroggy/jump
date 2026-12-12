@@ -1,4 +1,4 @@
-// The Unending Works: C8 THE REGISTRAR (final boss).
+// The Unending Works: C8 THE REGISTRAR (final boss), and C9 THE CLERK (optional mini boss, same machine).
 //
 // A machine assembled from former operators hangs at the arena's `K` anchor over a floor and three
 // tiers of staggered one-way planks. Every attack is telegraphed for at least 0.5 s:
@@ -42,13 +42,30 @@ export const REG = {
   ],
   core: { w: 34, h: 32 },
   phaseName: ['RECORD', 'AUDIT', 'FINAL ENTRY'],
+  name: 'registrar', title: 'THE REGISTRAR', face: 'wk_reg_face',
+  wakeText: 'Phase 1: RECORD. Stand in the gaps. Return its faces',
 };
 
+// THE CLERK (MV-04 optional mini boss, C9): the same machine, smaller and unfinished. Two phases
+// (RECORD, AUDIT) with the Registrar's own telegraphs and timings, less HP; its faces are its own
+// sprite. Drawn with the Claude cast's Registrar art (js/works/art/actors/claude/clerk.js).
+export const CLERK = {
+  ...REG,
+  hp: [5, 7], order: [REG.order[0], REG.order[1]], phaseName: ['RECORD', 'AUDIT'],
+  name: 'clerk', title: 'THE CLERK', face: 'wk_clerk_face', wake: 5,
+  wakeText: 'A smaller ledger. Stand in the gaps. Return its faces',
+};
+
+// The configuration of the boss being run. Every entry point (create, update, render, drawBar and
+// the core's hit block) sets it from its state first, so two bosses never share numbers.
+let R = REG;
+const use = st => { R = (st && st.cfg) || REG; };
+
 registerEnemyKind('reg_core', {
-  w: REG.core.w, h: REG.core.h, hp: Infinity, anchored: true, hookAnchor: true,
+  w: R.core.w, h: R.core.h, hp: Infinity, anchored: true, hookAnchor: true,
   init(e) { e.hookAnchor = true; e.contact = false; },
   update() {},
-  block(world, e, amount) { return !(e.boss && takeHit(world, e.boss, amount, e.hitBy === 'reflect')); },
+  block(world, e, amount) { if (e.boss) use(e.boss); return !(e.boss && takeHit(world, e.boss, amount, e.hitBy === 'reflect')); },
   render() {},
 });
 
@@ -94,20 +111,21 @@ export function levelIndexAt(levels, x, feet) {
 export function bandOf(L) { return { y0: L.top - REG.tier.band, y1: L.low + 2 }; }
 export function scanGap(L) { return { y0: L.top - REG.scan.gapAbove, y1: L.low + REG.scan.gapBelow }; }
 export function curtainBeams(st) {
-  const A = st.A, C = REG.curtain, off = st.curtainShift ? C.pitch * 0.75 : C.pitch * 0.25, xs = [];
+  const A = st.A, C = ((st && st.cfg) || REG).curtain, off = st.curtainShift ? C.pitch * 0.75 : C.pitch * 0.25, xs = [];
   for (let x = A.left + off; x < A.right - C.beamW / 2; x += C.pitch) xs.push(x);
   return xs; // beam centres; each beam is C.beamW wide, full height
 }
 
 // --- lifecycle --------------------------------------------------------------------------------
-function create(world, run, info) {
+function create(world, run, info, cfg = REG) {
+  R = cfg;
   const A = arenaOf(world, info);
   // Hover low enough that the camera can frame the core and a hero on the floor together
   // (view 270 px; js/render/camera.js applyFocus). The core has no contact damage.
-  const hy = Math.max(A.ky, A.floorY - REG.hoverAbove);
+  const hy = Math.max(A.ky, A.floorY - R.hoverAbove);
   const st = {
-    name: 'registrar', info, A, levels: levelsOf(world, A), active: false, defeated: false,
-    phase: 1, hp: REG.hp[0], max: REG.hp[0], state: 'dormant', t: 0, time: 0, step: 0,
+    name: R.name, cfg: R, info, A, levels: levelsOf(world, A), active: false, defeated: false,
+    phase: 1, hp: R.hp[0], max: R.hp[0], state: 'dormant', t: 0, time: 0, step: 0,
     iframe: 0, flash: 0, open: false, windowDmg: 0, home: { x: A.kx, y: hy }, cx: A.kx, cy: hy,
     ceilY: ceilingAbove(world.level, A), log: [], hitsBy: {}, damage: 0, shots: 0, deathT: 0,
     curtainShift: false, mark: null, safe: null, beamX: 0, beamDir: 1, tierKind: null, openAt: null, facesWithCurtain: false,
@@ -129,19 +147,19 @@ function tele(st, kind, secs) { st.log.push({ kind, tele: +secs.toFixed(3), at: 
 function takeHit(world, st, amount, reflected) {
   if (!st.active || st.defeated || st.state === 'transition' || st.iframe > 0) { if (st.active) play('deflect', { boss: 'reg' }); return false; }
   let dmg = 0;
-  if (reflected) dmg = REG.faceDmg;
-  else if (st.open && st.windowDmg < REG.windowCap) dmg = Math.min(REG.maxHit, amount, REG.windowCap - st.windowDmg);
+  if (reflected) dmg = R.faceDmg;
+  else if (st.open && st.windowDmg < R.windowCap) dmg = Math.min(R.maxHit, amount, R.windowCap - st.windowDmg);
   if (!dmg) { clang(world, st.core); return false; }
   if (!reflected) st.windowDmg += dmg;
   st.hp -= dmg;
   st.damage += dmg;
-  st.iframe = REG.hitIframe;
+  st.iframe = R.hitIframe;
   st.flash = 0.14;
   play('hurt', { boss: 'reg' });
   world.effects.addShake(2);
   burst(world, st.cx, st.cy, 10, ['#e8eef2', '#ff5fa0', '#ffffff'], 110, 0.4);
   if (st.hp <= 0) {
-    if (st.phase === 3) die(world, st);
+    if (st.phase === R.hp.length) die(world, st);
     else nextPhase(world, st);
   }
   return true;
@@ -149,7 +167,7 @@ function takeHit(world, st, amount, reflected) {
 
 function nextPhase(world, st) {
   st.phase++;
-  st.hp = st.max = REG.hp[st.phase - 1];
+  st.hp = st.max = R.hp[st.phase - 1];
   st.open = false;
   st.step = 0;
   st.mark = null;
@@ -158,7 +176,7 @@ function nextPhase(world, st) {
   setState(st, 'transition');
   play('portal', { boss: 'reg', ev: 'phase' });
   world.effects.addShake(5);
-  banner(world, `PHASE ${st.phase}: ${REG.phaseName[st.phase - 1]}`, st.phase === 2 ? 'It audits the tier you stand on' : 'Everything at once. Its chest stays open longer', 2.4);
+  banner(world, `PHASE ${st.phase}: ${R.phaseName[st.phase - 1]}`, st.phase === 2 ? 'It audits the tier you stand on' : 'Everything at once. Its chest stays open longer', 2.4);
 }
 
 function die(world, st) {
@@ -187,12 +205,12 @@ function update(world, st, dt) {
   if (st.state === 'dying' || st.state === 'dead') { updateDeath(world, st, dt); return; }
   if (!st.active) {
     st.cy = st.home.y + Math.sin(st.t * 1.2) * 2;
-    if (wellInside(world, st.info, A, REG.wake)) {
+    if (wellInside(world, st.info, A, R.wake)) {
       st.active = true;
       setState(st, 'intro');
       play('portal', { boss: 'reg', ev: 'wake' });
       world.effects.addShake(4);
-      banner(world, 'THE REGISTRAR', 'Phase 1: RECORD. Stand in the gaps. Return its faces', 2.8);
+      banner(world, R.title, R.wakeText, 2.8);
     }
     place(st.core, st.cx, st.cy);
     return;
@@ -202,43 +220,43 @@ function update(world, st, dt) {
   switch (st.state) {
     case 'intro':
       hover(st, dt);
-      if (st.t > REG.intro) setState(st, 'rest');
+      if (st.t > R.intro) setState(st, 'rest');
       break;
     case 'transition':
       hover(st, dt, 4);
-      if (st.t > REG.transition) setState(st, 'rest');
+      if (st.t > R.transition) setState(st, 'rest');
       break;
     case 'rest':
       hover(st, dt);
-      if (st.t > REG.rest[ph]) nextAttack(world, st);
+      if (st.t > R.rest[ph]) nextAttack(world, st);
       break;
     // CURTAIN
     case 'curtain_tele':
       hover(st, dt);
-      if (st.facesWithCurtain && st.shots < 1 && st.t > REG.faces.tele[ph]) { releaseFace(world, st); st.shots++; }
-      if (st.t > REG.curtain.tele[ph]) { play('sniper', { boss: 'reg', ev: 'curtain' }); world.effects.addShake(2); setState(st, 'curtain_on'); }
+      if (st.facesWithCurtain && st.shots < 1 && st.t > R.faces.tele[ph]) { releaseFace(world, st); st.shots++; }
+      if (st.t > R.curtain.tele[ph]) { play('sniper', { boss: 'reg', ev: 'curtain' }); world.effects.addShake(2); setState(st, 'curtain_on'); }
       break;
     case 'curtain_on':
       hover(st, dt);
       for (const x of curtainBeams(st)) {
-        if (overlaps(p, x - REG.curtain.beamW / 2, st.ceilY, REG.curtain.beamW, A.floorY - st.ceilY, 1)) { hurt(world, x, pc.y, 'scan'); break; }
+        if (overlaps(p, x - R.curtain.beamW / 2, st.ceilY, R.curtain.beamW, A.floorY - st.ceilY, 1)) { hurt(world, x, pc.y, 'scan'); break; }
       }
-      if (st.facesWithCurtain && st.shots < REG.faces.n[ph] && st.t > 0.1 * st.shots) { releaseFace(world, st); st.shots++; }
-      if (st.t > REG.curtain.on) setState(st, 'curtain_fade');
+      if (st.facesWithCurtain && st.shots < R.faces.n[ph] && st.t > 0.1 * st.shots) { releaseFace(world, st); st.shots++; }
+      if (st.t > R.curtain.on) setState(st, 'curtain_fade');
       break;
     case 'curtain_fade':
       hover(st, dt);
-      if (st.t > REG.curtain.fade) { st.curtainShift = !st.curtainShift; setState(st, st.facesWithCurtain ? 'faces_wait' : 'rest'); }
+      if (st.t > R.curtain.fade) { st.curtainShift = !st.curtainShift; setState(st, st.facesWithCurtain ? 'faces_wait' : 'rest'); }
       break;
     // SCAN SWEEP (one beam, one safe tier)
     case 'scan_tele':
       hover(st, dt);
-      if (st.t > REG.scan.tele[ph]) { play('sniper', { boss: 'reg', ev: 'scan' }); setState(st, 'scan_go'); }
+      if (st.t > R.scan.tele[ph]) { play('sniper', { boss: 'reg', ev: 'scan' }); setState(st, 'scan_go'); }
       break;
     case 'scan_go': {
       hover(st, dt);
-      st.beamX += st.beamDir * REG.scan.speed[ph] * dt;
-      const gap = scanGap(st.levels[st.safe]), w = REG.scan.w, x = st.beamX - w / 2;
+      st.beamX += st.beamDir * R.scan.speed[ph] * dt;
+      const gap = scanGap(st.levels[st.safe]), w = R.scan.w, x = st.beamX - w / 2;
       if (overlaps(p, x, st.ceilY, w, gap.y0 - st.ceilY, 1) || overlaps(p, x, gap.y1, w, A.floorY - gap.y1, 1)) hurt(world, st.beamX, pc.y, 'scan');
       if ((st.beamDir > 0 && st.beamX > A.right) || (st.beamDir < 0 && st.beamX < A.left)) { st.safe = null; setState(st, 'rest'); }
       break;
@@ -246,21 +264,21 @@ function update(world, st, dt) {
     // FACES
     case 'faces_tele':
       hover(st, dt);
-      if (st.t > REG.faces.tele[ph]) { st.shots = 0; setState(st, 'faces_fire'); st.t = REG.faces.gap; }
+      if (st.t > R.faces.tele[ph]) { st.shots = 0; setState(st, 'faces_fire'); st.t = R.faces.gap; }
       break;
     case 'faces_fire':
       hover(st, dt);
-      if (st.shots < REG.faces.n[ph] && st.t >= REG.faces.gap) { st.t = 0; releaseFace(world, st); st.shots++; }
-      if (st.shots >= REG.faces.n[ph]) setState(st, 'faces_wait');
+      if (st.shots < R.faces.n[ph] && st.t >= R.faces.gap) { st.t = 0; releaseFace(world, st); st.shots++; }
+      if (st.shots >= R.faces.n[ph]) setState(st, 'faces_wait');
       break;
     case 'faces_wait':
       hover(st, dt);
-      if (st.t > REG.faces.wait || !world.hostiles.some(o => o.face && !o.dead)) setState(st, 'rest');
+      if (st.t > R.faces.wait || !world.hostiles.some(o => o.face && !o.dead)) setState(st, 'rest');
       break;
     // TIER PRESSURE
     case 'tier_tele':
       hover(st, dt);
-      if (st.t > REG.tier.tele[ph]) {
+      if (st.t > R.tier.tele[ph]) {
         play('explosion', { boss: 'reg', ev: 'tier' });
         world.effects.addShake(st.tierKind === 'crush' ? 5 : 2);
         st.beamX = st.beamDir > 0 ? A.left : A.right;
@@ -271,31 +289,31 @@ function update(world, st, dt) {
       hover(st, dt);
       const b = bandOf(st.mark);
       if (overlaps(p, A.left, b.y0, A.width, b.y1 - b.y0, 1)) hurt(world, pc.x, b.y0, 'audit');
-      if (st.t > REG.tier.crushOn) { st.mark = null; setState(st, 'rest'); }
+      if (st.t > R.tier.crushOn) { st.mark = null; setState(st, 'rest'); }
       break;
     }
     case 'tier_sweep': {
       hover(st, dt);
       const b = bandOf(st.mark);
-      st.beamX += st.beamDir * REG.tier.sweepSpeed * dt;
-      if (overlaps(p, st.beamX - REG.tier.sweepW / 2, b.y0, REG.tier.sweepW, b.y1 - b.y0, 1)) hurt(world, st.beamX, b.y0, 'audit');
+      st.beamX += st.beamDir * R.tier.sweepSpeed * dt;
+      if (overlaps(p, st.beamX - R.tier.sweepW / 2, b.y0, R.tier.sweepW, b.y1 - b.y0, 1)) hurt(world, st.beamX, b.y0, 'audit');
       if ((st.beamDir > 0 && st.beamX > A.right) || (st.beamDir < 0 && st.beamX < A.left)) { st.mark = null; setState(st, 'rest'); }
       break;
     }
     // OPENING: the core comes down over the player's tier.
     case 'open_drop': {
-      if (st.t < 0.05) st.openAt = { x: clampX(A, pc.x + (pc.x < st.home.x ? 34 : -34), 40), y: standingLevel(st, p).top - REG.open.above };
+      if (st.t < 0.05) st.openAt = { x: clampX(A, pc.x + (pc.x < st.home.x ? 34 : -34), 40), y: standingLevel(st, p).top - R.open.above };
       approachCore(st, st.openAt.x, st.openAt.y, dt * 9);
-      if (st.t > REG.open.drop) { st.open = true; st.windowDmg = 0; play('portal', { boss: 'reg', ev: 'open' }); setState(st, 'open'); }
+      if (st.t > R.open.drop) { st.open = true; st.windowDmg = 0; play('portal', { boss: 'reg', ev: 'open' }); setState(st, 'open'); }
       break;
     }
     case 'open':
       approachCore(st, st.openAt.x, st.openAt.y + Math.sin(st.t * 3) * 1.5, dt * 9);
-      if (st.t > REG.open.time[ph]) { st.open = false; setState(st, 'open_rise'); }
+      if (st.t > R.open.time[ph]) { st.open = false; setState(st, 'open_rise'); }
       break;
     case 'open_rise':
       hover(st, dt, 5);
-      if (st.t > REG.open.rise) setState(st, 'rest');
+      if (st.t > R.open.rise) setState(st, 'rest');
       break;
   }
   steerFaces(world, st, dt);
@@ -312,15 +330,15 @@ export function standingLevel(st, p) {
 function hurt(world, x, y, cause) { if (world.damagePlayer) world.damagePlayer(1, x, y, cause); }
 
 function nextAttack(world, st) {
-  const ph = st.phase - 1, order = REG.order[ph], kind = order[st.step % order.length], A = st.A;
+  const ph = st.phase - 1, order = R.order[ph], kind = order[st.step % order.length], A = st.A;
   const p = world.player, pc = center(p), cur = levelIndexAt(st.levels, pc.x, p.y + p.h);
   st.step++;
   st.facesWithCurtain = false;
   if (kind === 'curtain' || kind === 'curtainFaces') {
     st.facesWithCurtain = kind === 'curtainFaces';
     st.shots = 0;
-    play('enemyCharge', { boss: 'reg', kind, dur: REG.curtain.tele[ph] });
-    tele(st, kind, REG.curtain.tele[ph]);
+    play('enemyCharge', { boss: 'reg', kind, dur: R.curtain.tele[ph] });
+    tele(st, kind, R.curtain.tele[ph]);
     setState(st, 'curtain_tele');
   } else if (kind === 'scan') {
     // The gap: an adjacent tier (above if there is one, else below), alternating with the current one.
@@ -329,36 +347,36 @@ function nextAttack(world, st) {
     const fromLeft = pc.x > (A.left + A.right) / 2;
     st.beamDir = fromLeft ? 1 : -1;
     st.beamX = fromLeft ? A.left : A.right;
-    play('enemyCharge', { boss: 'reg', kind: 'scan', dur: REG.scan.tele[ph] });
-    tele(st, 'scan', REG.scan.tele[ph]);
+    play('enemyCharge', { boss: 'reg', kind: 'scan', dur: R.scan.tele[ph] });
+    tele(st, 'scan', R.scan.tele[ph]);
     setState(st, 'scan_tele');
   } else if (kind === 'faces') {
-    play('enemyCharge', { boss: 'reg', kind: 'faces', dur: REG.faces.tele[ph] });
-    tele(st, 'faces', REG.faces.tele[ph]);
+    play('enemyCharge', { boss: 'reg', kind: 'faces', dur: R.faces.tele[ph] });
+    tele(st, 'faces', R.faces.tele[ph]);
     setState(st, 'faces_tele');
   } else if (kind === 'tierCrush' || kind === 'tierSweep') {
     st.mark = standingLevel(st, p);
     st.tierKind = kind === 'tierCrush' ? 'crush' : 'sweep';
     st.beamDir = pc.x > (A.left + A.right) / 2 ? 1 : -1;
-    play('enemyCharge', { boss: 'reg', kind, dur: REG.tier.tele[ph] });
-    tele(st, kind, REG.tier.tele[ph]);
+    play('enemyCharge', { boss: 'reg', kind, dur: R.tier.tele[ph] });
+    tele(st, kind, R.tier.tele[ph]);
     setState(st, 'tier_tele');
   } else {
-    tele(st, 'open', REG.open.drop);
+    tele(st, 'open', R.open.drop);
     setState(st, 'open_drop');
   }
 }
 
 function releaseFace(world, st) {
-  const pc = center(world.player), d = norm(pc.x - st.cx, pc.y - st.cy), s = REG.faces.speed;
-  fireHostile(world, st.core, st.cx + d.x * 14, st.cy + d.y * 14 + 6, d.x * s, d.y * s, REG.faces.life, { sprite: 'wk_reg_face', r: 6, face: true, age: 0, ghost: true });
+  const pc = center(world.player), d = norm(pc.x - st.cx, pc.y - st.cy), s = R.faces.speed;
+  fireHostile(world, st.core, st.cx + d.x * 14, st.cy + d.y * 14 + 6, d.x * s, d.y * s, R.faces.life, { sprite: R.face, r: 6, face: true, age: 0, ghost: true });
   play('enemyShot', { boss: 'reg' });
 }
 
 // Faces drift after the player for a while, then fly straight and fade; a returned face homes in on
 // the core (it always connects).
 function steerFaces(world, st, dt) {
-  const pc = center(world.player), F = REG.faces;
+  const pc = center(world.player), F = R.faces;
   for (const o of world.hostiles) {
     if (!o.face || o.dead) continue;
     o.age += dt;
@@ -393,8 +411,8 @@ function updateDeath(world, st, dt) {
       play('explosion', { boss: 'reg', ev: 'burst' });
       world.effects.addShake(2);
     }
-    st.cx = st.home.x + Math.sin(st.deathT * 50) * 2 * (1 - st.deathT / REG.death) + (st.cx - st.home.x) * 0.98;
-    if (st.deathT > REG.death) { setState(st, 'dead'); burst(world, st.cx, st.cy, 60, ['#e8eef2', '#ff5fa0', '#ffffff', '#8a7f94'], 240, 1); world.effects.addShake(8); }
+    st.cx = st.home.x + Math.sin(st.deathT * 50) * 2 * (1 - st.deathT / R.death) + (st.cx - st.home.x) * 0.98;
+    if (st.deathT > R.death) { setState(st, 'dead'); burst(world, st.cx, st.cy, 60, ['#e8eef2', '#ff5fa0', '#ffffff', '#8a7f94'], 240, 1); world.effects.addShake(8); }
   }
   if (st.deathT > 0.8) {
     st.vy = (st.vy || 0) + 700 * dt;
@@ -413,15 +431,15 @@ function render(g, world, st) {
   // Curtain: warning lines, then burning beams.
   if (st.state === 'curtain_tele' || st.state === 'curtain_on' || st.state === 'curtain_fade') {
     for (const x of curtainBeams(st)) {
-      const x0 = Math.round(x - REG.curtain.beamW / 2);
+      const x0 = Math.round(x - R.curtain.beamW / 2);
       if (st.state === 'curtain_tele') {
-        const k = Math.min(1, st.t / REG.curtain.tele[ph]);
+        const k = Math.min(1, st.t / R.curtain.tele[ph]);
         g.fillStyle = blink(10 + 10 * k) ? `rgba(255,95,160,${0.35 + 0.5 * k})` : `rgba(232,238,242,${0.25 + 0.4 * k})`;
-        for (let y = st.ceilY; y < A.floorY; y += 6) { g.fillRect(x0, y, 1, 3); g.fillRect(x0 + REG.curtain.beamW - 1, y, 1, 3); }
-        g.fillRect(x0, A.floorY - 2, REG.curtain.beamW, 2);
+        for (let y = st.ceilY; y < A.floorY; y += 6) { g.fillRect(x0, y, 1, 3); g.fillRect(x0 + R.curtain.beamW - 1, y, 1, 3); }
+        g.fillRect(x0, A.floorY - 2, R.curtain.beamW, 2);
       } else {
-        g.globalAlpha = st.state === 'curtain_fade' ? Math.max(0, 1 - st.t / REG.curtain.fade) : 1;
-        beam(g, x0, st.ceilY, REG.curtain.beamW, A.floorY - st.ceilY, t);
+        g.globalAlpha = st.state === 'curtain_fade' ? Math.max(0, 1 - st.t / R.curtain.fade) : 1;
+        beam(g, x0, st.ceilY, R.curtain.beamW, A.floorY - st.ceilY, t);
         g.globalAlpha = 1;
       }
     }
@@ -433,16 +451,16 @@ function render(g, world, st) {
     for (const s of L.spans) g.fillRect(s.x0, s.y - 2, s.x1 - s.x0, 2);
     g.fillStyle = 'rgba(232,238,242,0.12)';
     g.fillRect(A.left, gap.y0, A.width, gap.y1 - gap.y0);
-    const x0 = Math.round(st.beamX - REG.scan.w / 2);
+    const x0 = Math.round(st.beamX - R.scan.w / 2);
     g.globalAlpha = st.state === 'scan_tele' ? (blink(8) ? 0.55 : 0.3) : 1;
-    beam(g, x0, st.ceilY, REG.scan.w, gap.y0 - st.ceilY, t);
-    beam(g, x0, gap.y1, REG.scan.w, A.floorY - gap.y1, t);
+    beam(g, x0, st.ceilY, R.scan.w, gap.y0 - st.ceilY, t);
+    beam(g, x0, gap.y1, R.scan.w, A.floorY - gap.y1, t);
     g.globalAlpha = 1;
   }
   // Tier pressure: the marked tier flashes red; the press / bar.
   if (st.mark !== null && (st.state === 'tier_tele' || st.state === 'tier_crush' || st.state === 'tier_sweep')) {
     const L = st.mark, b = bandOf(L);
-    const k = st.state === 'tier_tele' ? Math.min(1, st.t / REG.tier.tele[ph]) : 1;
+    const k = st.state === 'tier_tele' ? Math.min(1, st.t / R.tier.tele[ph]) : 1;
     g.fillStyle = `rgba(255,95,160,${blink(10) ? 0.18 + 0.2 * k : 0.1 + 0.1 * k})`;
     g.fillRect(A.left, b.y0, A.width, b.y1 - b.y0);
     g.fillStyle = blink(12) ? 'rgba(255,95,160,0.95)' : 'rgba(255,242,160,0.8)';
@@ -457,7 +475,7 @@ function render(g, world, st) {
       g.fillStyle = '#ff5fa0';
       g.fillRect(A.left, b.y1 - 2, A.width, 2);
     }
-    if (st.state === 'tier_sweep') beam(g, Math.round(st.beamX - REG.tier.sweepW / 2), b.y0, REG.tier.sweepW, b.y1 - b.y0, t);
+    if (st.state === 'tier_sweep') beam(g, Math.round(st.beamX - R.tier.sweepW / 2), b.y0, R.tier.sweepW, b.y1 - b.y0, t);
   }
   // The core: 0 idle, 1 scan, 2 open, 3 stunned, 4 hurt.
   let f = 0;
@@ -469,12 +487,12 @@ function render(g, world, st) {
   sprite(g, 'wk_reg_core', f, st.cx, st.cy - 4);
   g.globalAlpha = 1;
   if (st.state === 'faces_tele') {
-    const r = 18 + 8 * (1 - Math.min(1, st.t / REG.faces.tele[ph]));
+    const r = 18 + 8 * (1 - Math.min(1, st.t / R.faces.tele[ph]));
     g.strokeStyle = blink(10) ? 'rgba(255,95,160,0.9)' : 'rgba(232,238,242,0.7)';
     g.strokeRect(Math.round(st.cx - r) + 0.5, Math.round(st.cy - r) + 0.5, Math.round(r * 2), Math.round(r * 2));
   }
   if (st.open) {
-    const pad = 3 + (blink(6) ? 1 : 0), k = 1 - st.t / Math.max(0.01, REG.open.time[ph]);
+    const pad = 3 + (blink(6) ? 1 : 0), k = 1 - st.t / Math.max(0.01, R.open.time[ph]);
     g.strokeStyle = `rgba(255,242,160,${0.5 + 0.5 * k})`;
     g.strokeRect(Math.round(st.core.x - pad) + 0.5, Math.round(st.core.y - pad) + 0.5, st.core.w + pad * 2, st.core.h + pad * 2);
   }
@@ -489,7 +507,7 @@ function beam(g, x, y, w, h, t) {
 
 function drawBar(ctx, world, st, view) {
   if (!st.active || st.defeated) return;
-  drawBossBar(ctx, view, `THE REGISTRAR · ${REG.phaseName[st.phase - 1]}`, st.hp / st.max, st.phase, 3, st.open);
+  drawBossBar(ctx, view, `${R.title} · ${R.phaseName[st.phase - 1]}`, st.hp / st.max, st.phase, R.hp.length, st.open);
 }
 
 function onHit(world, st, e, amount, source) {
@@ -498,8 +516,18 @@ function onHit(world, st, e, amount, source) {
   st.hitsBy[k] = (st.hitsBy[k] || 0) + 1;
 }
 
-export const REGISTRAR = {
-  create, update, defeated, render, drawBar, onHit,
-  title: 'THE REGISTRAR IS UNWRITTEN', subtitle: 'No ledger holds you now',
-};
+// One boss implementation per configuration: each entry point selects its numbers first.
+function makeBoss(cfg, title, subtitle) {
+  return {
+    create: (world, run, info) => create(world, run, info, cfg),
+    update(world, st, dt) { use(st); update(world, st, dt); },
+    defeated,
+    render(g, world, st) { use(st); render(g, world, st); },
+    drawBar(ctx, world, st, view) { use(st); drawBar(ctx, world, st, view); },
+    onHit, title, subtitle,
+  };
+}
+export const REGISTRAR = makeBoss(REG, 'THE REGISTRAR IS UNWRITTEN', 'No ledger holds you now');
+export const CLERK_BOSS = makeBoss(CLERK, 'THE CLERK IS STRUCK OFF', 'One hand fewer on the ledger');
 registerBoss('registrar', REGISTRAR);
+registerBoss('clerk', CLERK_BOSS);

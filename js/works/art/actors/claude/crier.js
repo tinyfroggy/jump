@@ -1,0 +1,77 @@
+// THE CRIER (w, wk_crier; js/works/foes-extra.js: 16x26, anchored, shouts a fan of three slow
+// deflectable shots). Drawn by Claude (MV-04) as the Voice in the Conduit (an NPC); the user kept the
+// drawing as a new enemy when the Astra cast became the default. The face behind the glass, the
+// hands pressed flat. Its mouth works faster and the pipe shakes during the 0.6 s telegraph; a hurt
+// flash whitens it.
+import { FOES, onInit } from '../../actors.js';
+import { P, paint, put, flashed, ink } from '../kit.js';
+
+// --- the Voice in the Conduit ---------------------------------------------------------------------
+// The glass is translucent (the niche shows through it); what is inside is not, and it is cold: a
+// drowned pallor, no warm accent anywhere.
+const GLASS = 'rgba(132,146,161,0.30)', MURK = 'rgba(38,42,63,0.78)', SHEEN = 'rgba(185,194,196,0.6)';
+const COLD = { a: '#c9b9ae', w: '#e6ddcc', p: '#9c8a8c', v: '#5c4a5a', d: '#34203a' }; // drowned flesh
+// o: { m: 0..3 the mouth, h: 0..1 hands slid, bub: 0..5 bubble height }
+function conduit(o) {
+  return paint(26, 34, b => {
+    b.rect(4, 4, 18, 26, MURK);
+    // hands pressed flat against the glass, palms out, the pads whitened where they touch;
+    // deeper ones dimmer behind
+    // spread fingers with the dark between them, so they read as hands and not mittens
+    const hand = (x, y, c0, c1, c2, flip) => {
+      const X = i => flip ? x + 6 - i : x + i;
+      for (let i = 0; i < 5; i++) for (let j = 4; j < 8; j++) b.set(X(i + 1), y + j, i === 0 || i === 4 || j === 7 ? c0 : c1);
+      [[0, 1], [2, 0], [4, 0], [6, 2]].forEach(([i, top]) => { b.rect(X(i), y + top, 1, 4 - top + 1, c0).set(X(i), y + top, c1); });
+      b.set(X(0), y + 6, c0).set(X(-1), y + 5, c0); // the thumb
+      b.rect(Math.min(X(2), X(4)), y + 8, 3, 2, c2); // the wrist going back into the dark
+    };
+    const hs = o.h;
+    hand(6, 20, COLD.v, COLD.p, COLD.d, false); // deep
+    hand(14, 4, COLD.v, COLD.p, COLD.d, true);
+    hand(5, 6 + hs, COLD.p, COLD.a, COLD.v, false);
+    hand(14, 18 - hs, COLD.a, COLD.w, COLD.p, true);
+    // the face, close to the glass, eyes shut, the mouth still going
+    const fx = 12, fy = 15;
+    b.oval(fx, fy, 3.5, 4.5, COLD.p);
+    b.oval(fx, fy - 1, 2.5, 3, COLD.a, true);
+    b.rect(fx, fy - 3, 1, 4, COLD.w); // the nose flattened on the glass
+    b.rect(fx - 2, fy - 1, 2, 1, COLD.v).rect(fx + 1, fy - 1, 2, 1, COLD.v);
+    const mo = [1, 2, 3, 2][o.m];
+    b.rect(fx - 1, fy + 2, 3, mo, ink).set(fx, fy + 2, COLD.d);
+    // a bubble rising
+    if (o.bub < 5) b.set(9 + (o.bub & 1), 27 - o.bub * 4, SHEEN).set(10 + (o.bub & 1), 26 - o.bub * 4, GLASS);
+    // the glass over everything: a tint, a sheen down one side, the dark edges of the tube
+    for (let y = 4; y < 30; y++) for (let x = 4; x < 22; x++) if (b.get(x, y) === MURK) b.set(x, y, MURK);
+    b.rect(5, 5, 1, 24, SHEEN).rect(6, 5, 1, 24, GLASS).rect(20, 6, 1, 8, SHEEN);
+    b.rect(3, 4, 1, 26, ink).rect(22, 4, 1, 26, ink).rect(4, 4, 1, 26, P.s).rect(21, 4, 1, 26, P.k);
+    // iron flanges, bolted
+    for (const y of [0, 30]) {
+      b.rect(1, y, 24, 4, P.s).rect(1, y, 24, 1, P.b).rect(1, y + 3, 24, 1, P.k);
+      for (let x = 3; x < 24; x += 5) b.set(x, y + 1, P.c).set(x, y + 2, P.k);
+    }
+    b.rect(0, 0, 1, 4, ink).rect(25, 0, 1, 4, ink).rect(0, 30, 1, 4, ink).rect(25, 30, 1, 4, ink);
+    b.rect(1, 0, 24, 1, ink).rect(1, 33, 24, 1, ink);
+  });
+}
+
+let C = null;
+onInit(() => {
+  C = { f: [], hurt: null };
+  for (let m = 0; m < 4; m++) for (const h of [0, 1]) for (let bub = 0; bub < 6; bub++) C.f[m * 12 + h * 6 + bub] = conduit({ m, h, bub }).canvas();
+  C.hurt = flashed(conduit({ m: 2, h: 1, bub: 5 })).canvas();
+});
+
+const TELE = 0.6; // EXTRA.crier.telegraph (js/works/foes-extra.js)
+
+FOES.wk_crier = (g, e, world, t) => {
+  if (!C) return false;
+  const x = Math.round(e.x + e.w / 2), y = Math.round(e.y + e.h);
+  if (e.hurtT > 0) { put(g, C.hurt, x, y, false, 13, 34); return true; }
+  const warn = Number.isFinite(e.fireT) && e.fireT < TELE && !(e.stunT > 0);
+  const ph = e.spawnX * 0.013, at = e.animT;
+  const m = warn ? Math.floor(at * 14) % 4 : Math.floor(at * 2.5 + ph) % 4;
+  const h = warn ? 1 : Math.floor(at * 0.5 + ph) % 2, bub = Math.floor(at * 3 + ph) % 6;
+  const dx = warn ? (Math.floor(at * 30) % 2 ? 1 : -1) : 0;
+  put(g, C.f[m * 12 + h * 6 + bub], x + dx, y, false, 13, 34);
+  return true;
+};

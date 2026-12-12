@@ -18,7 +18,7 @@
 //   on the next phrase of the playing cue (or the next bar when the phrase is more than 6 s away);
 //   intensity rises at once and falls only after FALL seconds of calm.
 const DISTRICT_CUE = { A: 'intake', B: 'vertebrae', C: 'registry' };
-const BOSS_CUES = { counterweight: ['cw1', 'cw2'], registrar: ['reg1', 'reg2', 'reg3'] };
+const BOSS_CUES = { counterweight: ['cw1', 'cw2'], registrar: ['reg1', 'reg2', 'reg3'], clerk: ['reg1', 'reg2'] };
 export const HYST = 2.5;
 export const FALL = 4;
 const STING_GAP = 8;        // s between discovery stings

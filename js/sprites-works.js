@@ -1852,3 +1852,8 @@ Object.assign(window.SPRITES_ENV = window.SPRITES_ENV || {}, {
     ]],
   },
 });
+// MV-04 extras: base looks for the new foes and the Clerk's drones (the Works art replaces them).
+window.SPRITES.wk_hanged = window.SPRITES.wk_carrier;
+window.SPRITES.wk_flayer = window.SPRITES.wk_tracker;
+window.SPRITES.wk_crier = window.SPRITES.wk_eye;
+window.SPRITES.wk_clerk_face = window.SPRITES.wk_reg_face;

@@ -8,3 +8,8 @@ import './registrar.js';
 import './npcs.js';
 import './props.js';
 import './hero.js';
+// The Claude cast kept as extras (the user's choice, MV-04): three new foes and the Clerk mini boss.
+import './claude/hanged.js';
+import './claude/flayer.js';
+import './claude/crier.js';
+import './claude/clerk.js';

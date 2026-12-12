@@ -9,7 +9,7 @@
 //   music    a score event for the director: 'discovery' | 'death' | 'return' | 'rest'
 import { SFX } from './sfx.js';
 
-export const FOE = { wk_salvager: 'salvager', wk_eye: 'eye', wk_carrier: 'carrier', wk_piston: 'piston', wk_tracker: 'tracker', wk_choir: 'choir' };
+export const FOE = { wk_salvager: 'salvager', wk_eye: 'eye', wk_carrier: 'carrier', wk_piston: 'piston', wk_tracker: 'tracker', wk_choir: 'choir', wk_hanged: 'carrier', wk_flayer: 'tracker', wk_crier: 'eye' };
 const foeOf = e => (e && FOE[e.kind]) || null;
 const at = (o, extra = {}) => {
   const e = o && o.e;
@@ -34,7 +34,7 @@ export function route(name, o) {
     case 'wallJump': return one('walljump');
     case 'slash': return one('sword_swing');
     case 'swordHit': case 'strawHit': return one('sword_hit');
-    case 'pogo': return foe === 'carrier' ? one('carrier_launch', at(o)) : one('pogo');
+    case 'pogo': return kind === 'wk_carrier' ? one('carrier_launch', at(o)) : one('pogo');
     case 'deflect':
       if (boss === 'cw') return one('cw_clang');
       if (boss === 'reg') return one('reg_clang');
