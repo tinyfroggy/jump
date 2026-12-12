@@ -165,3 +165,5 @@
   door audit A8 gate flush; browser smoke 41/41 (at e28ed21+trial); trial screenshot checked.
 - Open: SFX remake (all gameplay sounds; menu sounds and music kept) delegated to Astra at its
   usage reset (23:46). Not pushed.
+- C9 Clerk's Office: Astra's painting (finished after its limit lifted) replaces Claude's stand-in
+  plate; room map unchanged; 376/376 tests.
