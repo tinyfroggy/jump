@@ -147,6 +147,19 @@ export function entrySpawn(info, from) {
 }
 
 // --- run state ---------------------------------------------------------------------------
+const REVIVES = new Set(['wk_carrier']);
+export const killKey = (room, spawn) => `kill:${room}:${Math.floor(spawn.x / TILE)},${Math.floor((spawn.bottom - 1) / TILE)}`;
+// A foe that has just died is recorded and never respawns (in the room or on re-entry).
+function noteKills(world) {
+  const run = world.works;
+  let any = false;
+  for (const e of world.enemies) {
+    if (!e.dead || !e.worksKey) continue;
+    e.respawnT = Infinity;
+    if (!run.flags.has(e.worksKey)) { run.flags.add(e.worksKey); any = true; }
+  }
+  if (any) persist(run);
+}
 function wakePoint() {
   const info = parseRoom(START_ROOM);
   return { room: START_ROOM, x: info.spawn.x, bottom: info.spawn.bottom, id: null };
@@ -245,7 +258,18 @@ function enterRoom(world, id, how) {
   world.level = level;
   world.levelId = `works:${id}`;
   world.camFocus = null;
-  world.enemies = info.ents.filter(e => e.type === 'enemy').map(e => createEnemy(e.spawn));
+  // Foes killed stay dead for the rest of the run (play-test: rooms refilling on re-entry was
+  // annoying). Carriers are harmless pogo launchers, a tool rather than a fight: they keep
+  // coming back. A kill is keyed by room and spawn tile, so adding foes later never revives others.
+  world.enemies = [];
+  for (const e of info.ents) {
+    if (e.type !== 'enemy') continue;
+    const key = REVIVES.has(e.spawn.kind) ? null : killKey(id, e.spawn);
+    if (key && run.flags.has(key)) continue;
+    const foe = createEnemy(e.spawn);
+    foe.worksKey = key;
+    world.enemies.push(foe);
+  }
   world.hostiles = [];
   world.podLaunch = null;
   world.props = createProps({ signs: info.ents.filter(e => e.type === 'sign').map(e => ({ x: e.x, bottom: e.bottom, text: e.text })) });
@@ -790,6 +814,7 @@ const busy = world => !!world.works.fade || !!world.works.ui;
 function afterStep(world, dt) {
   if (world.podLaunch) { world.podLaunch(); world.podLaunch = null; }
   const run = world.works, p = world.player;
+  noteKills(world);
   updateHookWorld(world, run.hook, dt, track);
   if (run.fade || run.ui || !run.info) return;
   // Deflection modules (read the shared stats counter: no change to the sword).
