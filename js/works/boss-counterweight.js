@@ -36,6 +36,7 @@ export const CW = {
   crush: { tele: [0.82, 0.72], track: [0.3, 0.2], hover: 9, fall0: 200, fallAcc: 2400, stuck: [2.1, 1.7], rise: 0.7 },
   // Attack order per phase (cycles forever). 'sweepRivets' = phase 2 sweep that fires rivets.
   order: [['sweep', 'rivets', 'crush'], ['sweepRivets', 'rivets', 'crush']],
+  adds: [null, ['wk_flayer', 1]], // called in when the phase starts
   weight: { w: 36, h: 24 }, body: { w: 22, h: 30 },
 };
 
@@ -101,6 +102,29 @@ export function clang(world, e) {
   play('deflect', { e });
   const c = center(e);
   for (let i = 0; i < 4; i++) world.effects.particle(c.x, e.y, rand(-60, 60), rand(-90, -20), 0.2, '#fff2a0', 0);
+}
+
+// Reinforcements (MV-04 play-test: the bosses were too easy): plain Works foes called in at a phase
+// change, high in the arena at both sides. They never come back once killed, are not saved, and
+// fall with the boss; a death rebuilds the room without them.
+export function spawnAdds(world, st, kind, n) {
+  const A = st.A;
+  for (let i = 0; i < n; i++) {
+    const x = Math.max(A.left + 24, Math.min(A.right - 24, A.kx + (i % 2 ? 1 : -1) * (130 + (i >> 1) * 40)));
+    const e = addPart(world, kind, x, A.floorY - 150);
+    e.bossAdd = st;
+    burst(world, x, A.floorY - 150, 12, ['#ff5fa0', '#ffffff'], 90, 0.4);
+  }
+}
+export function tendAdds(world, st) {
+  for (const e of world.enemies) if (e.bossAdd === st && e.dead) e.respawnT = Infinity;
+}
+export function dropAdds(world, st) {
+  for (const e of world.enemies) if (e.bossAdd === st && !e.dead) {
+    burst(world, e.x + e.w / 2, e.y + e.h / 2, 10, ['#ffffff', '#92a4ac'], 90, 0.4);
+    e.dead = true;
+    e.respawnT = Infinity;
+  }
 }
 
 // Drops every enemy projectile (victory, phase change). Player shots stay.
@@ -245,6 +269,7 @@ function toPhase2(world, st) {
   play('portal', { boss: 'cw', ev: 'phase' });
   world.effects.addShake(5);
   banner(world, 'THE COUNTERWEIGHT', 'Phase 2: it swings faster and fires as it swings', 2.4);
+  if (CW.adds[1]) spawnAdds(world, st, ...CW.adds[1]);
 }
 
 function die(world, st) {
@@ -254,6 +279,7 @@ function die(world, st) {
   st.open = false;
   st.hot = false;
   clearEnemyShots(world);
+  dropAdds(world, st);
   st.body.dead = true;
   st.body.respawnT = Infinity;
   st.weight.dead = true;
@@ -268,6 +294,7 @@ function die(world, st) {
 // --- per step ---------------------------------------------------------------------------------
 function update(world, st, dt) {
   const A = st.A, p = world.player, pc = center(p);
+  tendAdds(world, st);
   st.t += dt;
   st.iframe = Math.max(0, st.iframe - dt);
   st.flash = Math.max(0, st.flash - dt);

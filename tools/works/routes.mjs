@@ -457,6 +457,8 @@ function* botMain(ctx) {
     ctx.nudged = false;
     const t0 = now();
     let moves = 0, noplan = 0;
+    const deaths0 = run().deaths;
+    let deathsSeen = deaths0;
     yield* calm();
     while (!ctx.goalDone()) {
       yield* calm();
@@ -495,6 +497,10 @@ function* botMain(ctx) {
       const res = yield* move(goal);
       moves++;
       if (res === 'noplan') { noplan++; if (noplan > 3) { tr.result = `no plan in ${run().roomId} at ${cellOf(p, w.level)} for ${gs}`; return; } for (let i = 0; i < 30; i++) yield; } else noplan = 0;
+      // A death sends the bot back to its last rest: the walk back is not a failed attempt, so the
+      // move budget starts again (at most 4 deaths per goal).
+      if (run().deaths !== deathsSeen) { deathsSeen = run().deaths; moves = 0; }
+      if (run().deaths - deaths0 > 4) { tr.result = `died ${run().deaths - deaths0} times on ${gs}`; return; }
       if (moves > ctx.maxMoves) { tr.result = `gave up on ${gs} in ${run().roomId} at ${cellOf(p, w.level)} after ${moves} moves`; return; }
       if (now() - t0 > ctx.maxGoalSteps) { tr.result = `timeout on ${gs}`; return; }
       void stuck;

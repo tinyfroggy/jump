@@ -23,7 +23,7 @@ import { registerEnemyKind } from '../entities/enemy.js';
 import { fireHostile } from '../entities/hostile.js';
 import { T } from '../chapter/room-level.js';
 import { registerBoss } from './bosses.js';
-import { arenaOf, wellInside, addPart, place, overlaps, burst, clang, clearEnemyShots, banner, drawBossBar, sprite } from './boss-counterweight.js';
+import { arenaOf, wellInside, addPart, place, overlaps, burst, clang, clearEnemyShots, banner, drawBossBar, sprite, spawnAdds, tendAdds, dropAdds } from './boss-counterweight.js';
 
 export const REG = {
   hp: [14, 16, 18], faceDmg: 2, hitIframe: 0.12, windowCap: 3, maxHit: 2,
@@ -41,6 +41,7 @@ export const REG = {
     ['curtainFaces', 'tierCrush', 'open', 'scan', 'tierSweep', 'open', 'faces'],
   ],
   core: { w: 34, h: 32 },
+  adds: [null, ['wk_tracker', 2], ['wk_flayer', 2]], // called in when each phase starts
   phaseName: ['RECORD', 'AUDIT', 'FINAL ENTRY'],
   name: 'registrar', title: 'THE REGISTRAR', face: 'wk_reg_face',
   wakeText: 'Phase 1: RECORD. Stand in the gaps. Return its faces',
@@ -51,7 +52,7 @@ export const REG = {
 // sprite. Drawn with the Claude cast's Registrar art (js/works/art/actors/claude/clerk.js).
 export const CLERK = {
   ...REG,
-  hp: [8, 10], order: [REG.order[0], REG.order[1]], phaseName: ['RECORD', 'AUDIT'],
+  hp: [8, 10], order: [REG.order[0], REG.order[1]], adds: [null, ['wk_tracker', 2]], phaseName: ['RECORD', 'AUDIT'],
   name: 'clerk', title: 'THE CLERK', face: 'wk_clerk_face', wake: 5,
   wakeText: 'A smaller ledger. Stand in the gaps. Return its faces',
 };
@@ -177,6 +178,8 @@ function nextPhase(world, st) {
   play('portal', { boss: 'reg', ev: 'phase' });
   world.effects.addShake(5);
   banner(world, `PHASE ${st.phase}: ${R.phaseName[st.phase - 1]}`, st.phase === 2 ? 'It audits the tier you stand on' : 'Everything at once. Its chest stays open longer', 2.4);
+  const add = R.adds && R.adds[st.phase - 1];
+  if (add) spawnAdds(world, st, ...add);
 }
 
 function die(world, st) {
@@ -187,6 +190,7 @@ function die(world, st) {
   st.mark = null;
   st.safe = null;
   clearEnemyShots(world);
+  dropAdds(world, st);
   st.core.dead = true;
   st.core.respawnT = Infinity;
   st.vy = 0;
@@ -199,6 +203,7 @@ function die(world, st) {
 // --- per step ---------------------------------------------------------------------------------
 function update(world, st, dt) {
   const A = st.A, p = world.player, pc = center(p);
+  tendAdds(world, st);
   st.t += dt;
   st.iframe = Math.max(0, st.iframe - dt);
   st.flash = Math.max(0, st.flash - dt);

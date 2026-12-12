@@ -44,6 +44,14 @@ export function passiveBot(sim) {
 }
 
 // COUNTERWEIGHT: jump the sweep, bat the rivets back, step off the crush mark, then strike the opened core.
+// The reinforcements a boss calls in at a phase change: strike one when it comes close.
+function slashAdds(sim, B) {
+  const w = sim.world, pv = B.pivot();
+  if (w.sword.cooldown > 0) return;
+  const e = w.enemies.find(e => e.bossAdd && !e.dead && Math.hypot(e.x + e.w / 2 - pv.x, e.y + e.h / 2 - pv.y) < 30);
+  if (e) B.strikeAt(e.x + e.w / 2, e.y + e.h / 2);
+}
+
 export function counterweightBot(sim) {
   const w = sim.world, inp = sim.input, B = controls(sim);
   let jumpT = 0;
@@ -73,6 +81,7 @@ export function counterweightBot(sim) {
         if (o.owner !== 'enemy' || !o.rivet) continue;
         if (Math.hypot(o.x - pv.x, o.y - pv.y) < 22 && w.sword.cooldown <= 0) { B.strikeAt(o.x, o.y); break; }
       }
+      slashAdds(sim, B);
     }
     B.move(dir);
   };
@@ -92,6 +101,7 @@ export function registrarBot(sim) {
       if (o.owner !== 'enemy' || !o.face) continue;
       if (Math.hypot(o.x - pv.x, o.y - pv.y) < 24 && w.sword.cooldown <= 0) { B.strikeAt(o.x, o.y); break; }
     }
+    slashAdds(sim, B);
   };
   const step = () => {
     const p = sim.p, st = boss(sim);
