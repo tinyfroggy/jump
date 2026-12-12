@@ -167,3 +167,10 @@
   usage reset (23:46). Not pushed.
 - C9 Clerk's Office: Astra's painting (finished after its limit lifted) replaces Claude's stand-in
   plate; room map unchanged; 376/376 tests.
+- 6668ba5 SFX remake by Astra 6.3 (Codex gpt-6.3-astra; cherry-picked from t3/remake-gameplay-sfx
+  c5826c8, based on 9ec8eab): 108 gameplay effects rebuilt, 14 new foe cues (Hanged, Flayer, Crier
+  have their own warnings, hurts, deaths; the Crier warns once per volley), quieter idle chatter,
+  ambience refined in all 25 rooms. Music and the five menu sounds byte-identical. Astra's renders
+  and NOTES.md copied to dist/mv04/audio/sfx-v2/ (untracked). Nobody has listened to them yet.
+- Checks at 6668ba5: 377/377 tests; routes all 3 reached (bosses won); browser smoke 41/41; perf
+  display rates PASS. Not pushed. Next: user play-test 3.
