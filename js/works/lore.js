@@ -12,12 +12,12 @@ export const NPCS = {
     name: 'The Keeper', sprite: 'wk_keeper',
     talk: [
       ['You came out of a cradle. Cradles are for parts.', 'Sit by the lamp when you are hurt. It remembers where you stopped.'],
-      ['The lift east of here wants a key from the top of the Works. It always has.'],
+      ['The lift east of here wants a key from the top of the Works. It always has.', 'Up through the Technician\'s Post is the Hook Cradle. Past its pit is the top.'],
       ['I keep the lamp. Nobody told me to stop.'],
     ],
     react: [
       { flag: 'gun:pistol', lines: ['A sidearm. The Works issued those to inspectors.', 'Inspectors were people, once. Then they were listed.'] },
-      { flag: 'boss:counterweight', lines: ['The pit went quiet. I felt it in the floor.', 'Something that heavy was never meant to stop.'] },
+      { flag: 'boss:counterweight', lines: ['The pit went quiet. I felt it in the floor.', 'Something that heavy was never meant to stop.', 'The one that counts us sits at the top: the Registrar. The way up is the Hook Cradle, over its pit.'] },
     ],
   },
   attendant: {
@@ -39,7 +39,7 @@ export const NPCS = {
       ['If the Registrar asks you a question, take your time. It has plenty.'],
     ],
     react: [
-      { flag: 'hook', lines: ['You found the hook. Good.', 'It was yours before it was theirs.'] },
+      { flag: 'hook', lines: ['You found the hook. Good.', 'It was yours before it was theirs.', 'Swing it over the Cradle\'s pit. The Ledger Stacks are past it, and the Registrar past those.'] },
       { flag: 'shutter:C2', lines: ['The shutter is open. I can see the archive light from here.'] },
     ],
   },

@@ -35,7 +35,10 @@ const META = {
   B8: { name: 'Shutter Works', cond: { H: 'shutter:B1' }, params: { l: ['shutter:B1'] } },
   C1: { name: 'Rail Window', cond: { ':': 'ladder:C1' } },
   C2: { name: "Technician's Post", cond: { H: 'shutter:C2' }, params: { n: ['technician'] } },
-  C3: { name: 'Hook Cradle', params: { u: [{ to: 'B3' }] } },
+  C3: { name: 'Hook Cradle', params: { u: [{ to: 'B3' }], S: [
+    k('The way on is over the pit, to the left. Jump toward a stone ring, RIGHT CLICK to latch, let go at the top of the swing',
+      'The way on is over the pit, to the left. Jump toward a stone ring, B to latch, let go at the top of the swing'),
+  ] } },
   C4: { name: 'Hanging Rail', params: { m: ['plate'], l: ['ladder:C1'] } },
   C5: { name: 'Ledger Stacks', entries: { C4: [13, 14] }, params: { i: ['registry'] } },
   C6: { name: 'Conduit Throat', params: { n: ['conduit'], m: ['haste'] } },

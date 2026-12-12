@@ -23,8 +23,8 @@ import { renderHook, hookReady } from './hook-ability.js';
 import { NPCS } from './lore.js';
 import { MODULES, CAPACITY, loadoutCost, MODULE_TUNING } from './modules.js';
 import { RECTS, CW, CH, SHAFT, DISTRICTS } from './layout.js';
-import { ROOMS } from './rooms.js';
-import { parseRoom, restOptions, typeDone, typeShown } from './run.js';
+import { ROOMS, ROOM_ORDER } from './rooms.js';
+import { parseRoom, restOptions, typeDone, typeShown, objectives } from './run.js';
 import { drawLookBoss, drawLookProp } from './look.js';
 
 // Colours: the game's warm bone-and-ember UI, with one cold tint per district for the map.
@@ -1265,6 +1265,16 @@ function drawMap(screen, world, ui, size, padActive) {
       ctx.fillRect(Math.round(px0 + (e.x - 1) * S), Math.round(py0 + (e.y - 1) * S), 2 * S, 2 * S);
     }
   }
+  // Where to go next: the objective's room pulses gold (only rooms already walked).
+  const goals = objectives(run);
+  for (const o of goals) {
+    const r = o.room && m.rooms.find(q => q.id === o.room);
+    if (!r) continue;
+    const a = calm() ? 0.75 : 0.5 + 0.5 * Math.sin(t * 4);
+    ctx.globalAlpha = o.optional ? a * 0.6 : a;
+    rectEdges(ctx, S, px0, py0, r.rects, gold, 2);
+    ctx.globalAlpha = 1;
+  }
   for (const b of m.bosses) mapIcon(ctx, S, px0, py0, MAP_ICON.boss, b.x, b.y, 0.85);
   for (const n of m.npcs) mapIcon(ctx, S, px0, py0, MAP_ICON.npc, n.x, n.y);
   for (const r of m.rests) {
@@ -1281,7 +1291,7 @@ function drawMap(screen, world, ui, size, padActive) {
   const room = run.roomId && ROOMS[run.roomId];
   setFont(ctx, Math.round(size * 1.2));
   shadowText(ctx, S, 'MAP', sx, screen.offY + 10 * S, gold);
-  const count = String(m.rooms.length).padStart(2,'0');
+  const count = `${String(m.rooms.length).padStart(2,'0')}/${ROOM_ORDER.length}`;
   ctx.fillStyle = UI.dim;
   ctx.fillText(count,sx+sw-ctx.measureText(count).width,screen.offY+10*S);
   const keyX = Math.round(sx+sw-ctx.measureText(count).width-10*S);
@@ -1330,6 +1340,16 @@ function drawMap(screen, world, ui, size, padActive) {
     ctx.fillStyle = MAP_TINT[k].name;
     ctx.fillText(DISTRICTS[k].name, sx + 12 * S, cy);
     sy += llh;
+  }
+  // The objective lines under the key.
+  sy += Math.round(size * 0.6);
+  for (const o of goals) {
+    setFont(ctx, size);
+    shadowText(ctx, S, o.optional ? 'OPTIONAL' : 'NEXT', sx, sy, gold);
+    sy += Math.round(size * 1.25);
+    setFont(ctx, Math.max(6 * S, Math.round(size * 0.85)), 'normal');
+    for (const l of wrapText(ctx, o.text, sw)) { ctx.fillStyle = UI.ink; ctx.fillText(l, sx, sy); sy += Math.round(size * 1.05); }
+    sy += Math.round(size * 0.5);
   }
   setFont(ctx, size);
   UI_HITS.kind = 'map';

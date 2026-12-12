@@ -356,6 +356,28 @@ function noteExits(run, info) {
 
 function banner(run, title, sub = '', time = BANNER_TIME) { run.banner = { title, sub, t: time, max: time }; }
 
+// --- where to go next (MV-04 play-test: the C district and the final boss were never found) -----
+// The main goal first, then at most one optional one. `room` is where the map marks it (only
+// drawn once that room has been visited: no spoilers by outline).
+export function objectives(run) {
+  const f = run.flags, v = run.visited, out = [];
+  const inC = ['C4', 'C5', 'C6', 'C7', 'C8'].some(id => v.has(id));
+  if (!f.has('boss:registrar')) {
+    if (!run.hook.owned) out.push({ room: 'C3', text: "Find the Hook. It hangs in the Hook Cradle, up past the Keeper's Alcove (A4) and the Technician's Post." });
+    else if (!inC) out.push({ room: 'C3', text: 'Cross the spike pit in the Hook Cradle: jump toward the ring over the pit, latch it, let go at the top of the swing.' });
+    else if (!v.has('C7')) out.push({ room: 'C5', text: 'Climb through the Ledger Stacks to the Archive Gate. The Registrar waits beyond it.' });
+    else out.push({ room: 'C8', text: 'The Registrar waits in Registrar Hall, through the Archive Gate. Rest first.' });
+  }
+  if (!f.has('boss:clerk') && (v.has('C5') || v.has('C6'))) out.push({ room: 'C6', optional: true, text: "A lesser machine, the Clerk, keeps an office past the Conduit Throat (C6)." });
+  else if (!f.has('boss:counterweight') && v.has('B4')) out.push({ room: 'B4', optional: true, text: 'Something heavy swings in the pit west of the Vertebral Lift. It guards a launcher.' });
+  if (!out.length) out.push({ room: null, text: `Nothing is asked of you now. Rooms walked: ${v.size} of ${ROOM_IDS.size}.` });
+  return out;
+}
+function nextBanner(run, delay = 0) {
+  const o = objectives(run)[0];
+  if (o) run.nextUp = { title: o.optional ? 'OPTIONAL' : 'NEXT', sub: o.text, wait: delay };
+}
+
 function setFlag(world, flag, opts = {}) {
   const run = world.works;
   if (run.flags.has(flag)) return false;
@@ -535,6 +557,7 @@ export function closeUi(world) {
   const run = world.works;
   const ui = run.ui;
   run.ui = null;
+  if (ui && ui.kind === 'rest') nextBanner(run, 0.3);
   if (ui && ui.kind === 'scene') { run.flags.add(`scene:${ui.id}`); if (ui.onDone) ui.onDone(); persist(run); }
 }
 function openScene(world, id) { openUi(world, { kind: 'scene', id, page: 0, pages: SCENES[id] }); }
@@ -613,7 +636,7 @@ function interact(world, it) {
     setFlag(world, it.ent.flag);
     for (const o of run.props.levers) if (!o.on && Math.abs(o.x - it.ent.x) < 24 && Math.abs(o.bottom - it.ent.bottom) < 4) { o.on = true; setFlag(world, o.flag); }
   } else if (it.kind === 'lift') {
-    if (!run.flags.has('lift:C7')) { play('dry', { ev: 'lift' }); banner(run, 'LIFT LOCKED', 'It answers only to a key at the Archive Gate', 2.4); track('blocked', { room: run.roomId, what: 'lift' }); return; }
+    if (!run.flags.has('lift:C7')) { play('dry', { ev: 'lift' }); banner(run, 'LIFT LOCKED', 'Its key is a lever at the Archive Gate, top of the C district. Pull it there and the lift runs', 4); track('blocked', { room: run.roomId, what: 'lift' }); return; }
     travel(world, it.ent.to, 'lift');
   } else if (it.kind === 'hatch') travel(world, it.ent.to, 'hatch');
   else if (it.kind === 'lore') openUi(world, { kind: 'dialog', name: 'Plate', lines: [LORE[it.ent.lore] || it.ent.lore], line: 0, lore: true });
@@ -642,6 +665,7 @@ function collect(world, pk) {
     run.hook.spent = 0;
     run.flags.add('hook');
     banner(run, 'THE HOOK', 'Right click / B: latch to stone and be pulled. One latch per jump; land to recover', 6);
+    nextBanner(run, 0.5);
   }
   track('pickup', { room: run.roomId, item: pk.item, t: +run.time.toFixed(1) });
   if (pk.module) track('module', { id: pk.module });
@@ -660,6 +684,7 @@ function hold(world, input, dt) {
   const run = world.works;
   // A banner waits behind a scene (the first room's card follows the awakening scene).
   if (run.banner && !(run.ui && run.ui.kind === 'scene')) { run.banner.t -= dt; if (run.banner.t <= 0) run.banner = null; }
+  if (run.nextUp && !run.banner && !run.ui && !run.fade && (run.nextUp.wait -= dt) <= 0) { banner(run, run.nextUp.title, run.nextUp.sub, 5); run.nextUp = null; }
   if (run.ui) {
     run.ui.t += dt;
     typeStep(run.ui, dt);
@@ -858,6 +883,7 @@ function afterStep(world, dt) {
       banner(run, B.impl.title || 'DEFEATED', B.impl.subtitle || '', 4);
       world.level.setGates(true);
       persist(run);
+      if (B.name !== 'registrar') nextBanner(run, 0.5);
       if (B.name === 'registrar') {
         run.complete = true;
         persist(run);

@@ -55,7 +55,7 @@ function shelf(g, c, r, width) {
   g.fill(7, 15, 18, 15, '^');
   g.rock(5, 14, 6, 15).rock(19, 14, 20, 15);
   shelf(g, 23, 15, 4);
-  g.set(25, 14, 'k').set(22, 15, 'u');
+  g.set(25, 14, 'k').set(22, 15, 'u').set(20, 13, 'S');
 }
 
 // Hanging Rail. Staggered sorting trays surround a clear vertical pull line.
