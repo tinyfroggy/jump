@@ -1,7 +1,7 @@
 import { STEP, MOVE, CAMERA, CAMERA_MODES, HUD, HUD_MODES } from './config.js';
 import { bakeArt } from './core/art.js';
 import { Input, rebind as rebindInput, ACTION_LABELS } from './core/input.js';
-import { loadSettings, controlsChanged } from './core/settings.js';
+import { loadSettings, controlsChanged, SETTINGS } from './core/settings.js';
 import { setMusicScene } from './core/music.js';
 import { installWorksAudio } from './works/audio/index.js';
 import { zoneOf } from './env/zones.js';
@@ -43,6 +43,19 @@ const world = createWorld();
 // MV-04: The Unending Works (and its title) play through their own audio engine; read-only.
 const worksAudio = installWorksAudio({ world, menu });
 const params = new URLSearchParams(location.search);
+// Start in fullscreen (Video setting, on by default). Browsers allow it only from a click or a key
+// press, so the first one enters it, once per page load. Not in the editors' play-test tab or under
+// automation.
+if (SETTINGS.autoFullscreen && !params.has('playtest') && !navigator.webdriver && document.documentElement.requestFullscreen) {
+  const enter = e => {
+    if (e.type === 'keydown' && (e.key === 'Escape' || e.key === 'F11')) return;
+    removeEventListener('keydown', enter, true);
+    removeEventListener('pointerdown', enter, true);
+    if (SETTINGS.autoFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+  };
+  addEventListener('keydown', enter, true);
+  addEventListener('pointerdown', enter, true);
+}
 if (params.has('debug')) world.debug.on = true;
 // Developer comparison overrides (same as the debug-overlay keys). They apply to this page load
 // only and never change saved settings; without them the approved defaults (config DEFAULTS)

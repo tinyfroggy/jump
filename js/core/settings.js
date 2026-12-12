@@ -18,6 +18,11 @@ export const SCHEMA = {
   detail: { type: 'choice', values: ['high', 'low'], def: 'high' },
   vignette: { type: 'bool', def: true },
   fpsCounter: { type: 'bool', def: false },
+  // fill: the picture fills the window (sharp scaling); pixel: whole-pixel scaling only (may leave borders).
+  scaling: { type: 'choice', values: ['fill', 'pixel'], def: 'fill' },
+  // Enter browser fullscreen on the first click or key press (browsers need a gesture; a controller
+  // button does not count).
+  autoFullscreen: { type: 'bool', def: true },
   // Audio
   master: { type: 'level', def: 8 },
   music: { type: 'level', def: 6 },
