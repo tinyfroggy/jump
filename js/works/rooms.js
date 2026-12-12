@@ -29,7 +29,7 @@ const META = {
   B2: { name: 'Long Gallery' },
   B3: { name: 'Repair Bay', params: { g: ['machinegun'], m: ['gunjam'], u: [{ to: 'C3' }] } },
   B4: { name: 'Vertebral Lift', params: { n: ['attendant'], i: ['spine'] } },
-  B5: { name: 'Chute Sluice', params: { l: ['ladder:A2'] } },
+  B5: { name: 'Chute Sluice', entries: { A2: [18, 114] }, params: { l: ['ladder:A2'] } },
   B6: { name: 'Counterweight Pit', boss: 'counterweight', params: { g: ['rpg'] } },
   B7: { name: 'Gear Teeth', params: { m: ['edge'] } },
   B8: { name: 'Shutter Works', cond: { H: 'shutter:B1' }, params: { l: ['shutter:B1'] } },

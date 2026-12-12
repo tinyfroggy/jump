@@ -427,6 +427,7 @@ function* botMain(ctx) {
       if (k >= steps.length || steps[k].edge.tid < 0) break;
       if (ctx.verbose) log(`      chain ${R.TRAJS[steps[k].edge.traj].name}`);
     }
+    if (run().roomId !== room) { ctx.exitKey = key; ctx.exitRoom = room; }
     if (res === 'left') { for (const a of ['fire', 'sword', 'release', 'left', 'right']) drv.release(a); return res; }
     drv.releaseAll();
     if (res === 'touch') return res;
@@ -464,6 +465,13 @@ function* botMain(ctx) {
       yield* calm();
       if (ctx.goalDone()) break;
       if (!p.grounded) { if (p.vy < 0 && run().roomT < 0.5) yield* steerLanding(); else yield* waitLand(); continue; }
+      // Thrown back through the door it just took without landing on the far side (a floor
+      // opening reached with the double jump already spent): that exit move counts as failed, so
+      // the planner prefers another way to the same door next time.
+      if (ctx.exitRoom) {
+        if (run().roomId === ctx.exitRoom) banned.set(ctx.exitKey, (banned.get(ctx.exitKey) || 0) + 3);
+        ctx.exitRoom = null;
+      }
       if (run().roomId !== goal.room) {
         // off the route (fell through a floor, a death sent us to the last rest): take the door
         // graph's shortest way back to the goal's room, one room at a time

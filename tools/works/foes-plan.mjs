@@ -28,7 +28,7 @@ const DISTRICT = {
 };
 // A few rooms tuned by hand: the first room stays gentle, the hub rooms a bit lighter.
 const COUNT = { A1: 1, A4: 1, C1: 3, C2: 3, C3: 1 };
-const POOL = { A1: { c: 1 }, C3: { c: 1 } }; // C3: the Hook's practice room stays calm
+const POOL = { A1: { c: 1 }, C3: { c: 1 }, C2: { c: 2, t: 1 } }; // C3: the Hook's practice room stays calm; C2 holds the Technician's rest
 // Companions: what joins a group's first foe.
 const PARTNER = { c: ['e', 't', 'c'], p: ['t', 'e'], q: ['w', 'e', 'f'], w: ['q', 'c', 'f'], h: ['h', 'c', 'f'], f: ['f', 't'], t: ['c', 'p'], e: ['c', 'p', 'q'] };
 
@@ -56,6 +56,10 @@ for (const id of Object.keys(MAPS)) {
   }
   for (const d of DOOR_TABLE[id] || []) for (let k = d.a; k <= d.b; k++) keep.push(d.side === 'L' || d.side === 'R' ? [d.wall, k, 8] : [k, d.wall, 8]);
   const clear = (c, r, extra = 0) => keep.every(([kc, kr, rad]) => Math.max(Math.abs(kc - c), Math.abs(kr - r)) > rad + extra);
+  // Everything but the slow salvager patrol (it comes to you, charges or shoots) stays further
+  // from the doors, so a room never opens with a swarm or a volley on the threshold.
+  const doors = (DOOR_TABLE[id] || []).flatMap(d => Array.from({ length: d.b - d.a + 1 }, (_, i) => d.side === 'L' || d.side === 'R' ? [d.wall, d.a + i] : [d.a + i, d.wall]));
+  const farFromDoors = (c, r) => doors.every(([dc, dr]) => Math.max(Math.abs(dc - c), Math.abs(dr - r)) > 13);
 
   // candidate spots per role
   const cand = { c: [], p: [], q: [], w: [], e: [], t: [], f: [], h: [] };
@@ -107,7 +111,7 @@ for (const id of Object.keys(MAPS)) {
     for (const [k, w] of entries) if ((x -= w) < 0) return k;
     return entries.length ? entries[0][0] : null;
   };
-  const free = (role, near) => cand[role].filter(([c, r]) => clear(c, r) && (!near || (Math.abs(c - near[0]) <= 12 && Math.abs(r - near[1]) <= 8)));
+  const free = (role, near) => cand[role].filter(([c, r]) => clear(c, r) && (role === 'c' || farFromDoors(c, r)) && (!near || (Math.abs(c - near[0]) <= 12 && Math.abs(r - near[1]) <= 8)));
   const put = (role, c, r) => { g[r][c] = role; keep.push([c, r, 5]); (plan[id] || (plan[id] = [])).push([c, r, role]); };
   let placed = 0, tries = 0;
   while (placed < want && tries++ < 200) {
