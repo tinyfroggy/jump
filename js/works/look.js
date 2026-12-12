@@ -2,23 +2,24 @@
 // only: the simulation never reads anything here, and ART frames are swapped only while drawing
 // a Works frame (the chapter and the title keep their own art).
 //
-// B3 is applied wherever finished B3 artwork exists, and nowhere else:
-//   - everywhere in the Works: the hero, the Runner (wk_piston), the Palm/Lookout (wk_eye), enemy
-//     and reflected orbs, the Counterweight's rivets, levers
-//   - scene rooms (SCENES): the B3 backdrop, terrain, gate/spike art and dust replace the M4
-//     environment layers
-//   - the Counterweight (B6) in its B3 body
-// Every other backdrop, enemy kind and the Registrar keep their Works art.
+// B3 (protected, approved) draws the hero, the Runner (wk_piston), the Palm/Lookout (wk_eye),
+// enemy and reflected orbs, the Counterweight's rivets, levers and the whole of B6. Promoted from
+// the Art Lab hook layer (js/lab/lab.js at 5b6c381) without the lab's variant registry.
 //
-// Promoted from the Art Lab hook layer (js/lab/lab.js at 5b6c381: setVariant's ART swap, gridOf,
-// heroState) without the lab's variant registry and lab-only rooms.
+// MV-04: every room with an art module (js/works/art/rooms/) is a scene room; its module draws
+// the backdrop, terrain, light and foreground. B6 routes to B3 unchanged. Actor and prop hooks
+// (js/works/art/actors.js) draw everything B3 does not.
 import { ART } from '../core/art.js';
+import { ENV_OPTS } from '../env/env.js';
 import * as B3 from './b3/b3.js';
+import { ROOM_ART } from './art/rooms/index.js';
+import { richGrid } from './art/grid.js';
+import { HERO, FOES, BOSSES, PROPS, FRAMES, initActors } from './art/actors.js';
 
-// B6 is the lab's B3 boss chamber (LB) mirrored left to right.
-export const SCENES = { B6: { mirror: true } };
+// Rooms drawn by an art module (B6 is the lab's B3 boss chamber, mirrored).
+export const SCENES = Object.fromEntries(Object.entries(ROOM_ART).filter(([, m]) => m));
 
-const LOOK = { on: false, saved: null, terrain: new WeakMap(), hero: null };
+const LOOK = { on: false, saved: null, terrain: new WeakMap(), hero: null, state: new Map() };
 
 function swapIn(frames) {
   const saved = {};
@@ -27,11 +28,11 @@ function swapIn(frames) {
 }
 function restore(saved) { for (const [k, v] of Object.entries(saved)) ART[k] = v; }
 
-// Called at the top of every rendered frame: B3's ART frames are in place exactly while the
+// Called at the top of every rendered frame: the Works' ART frames are in place exactly while the
 // frame being drawn is a Works frame. Returns the look for this frame, or null outside the Works.
 export function worksLook(world, cam) {
   const on = !!(world && world.works);
-  if (on && !LOOK.on) { B3.init(); LOOK.saved = swapIn(B3.art); LOOK.on = true; }
+  if (on && !LOOK.on) { B3.init(); initActors(); LOOK.saved = swapIn({ ...FRAMES, ...B3.art }); LOOK.on = true; }
   else if (!on && LOOK.on) { restore(LOOK.saved); LOOK.saved = null; LOOK.on = false; LOOK.hero = null; }
   if (!on) return null;
   if (cam) B3.frame(cam);
@@ -40,27 +41,91 @@ export function worksLook(world, cam) {
 }
 export const lookActive = () => LOOK.on;
 
-// Scene rooms: backdrop (screen space), terrain (world space), dust (screen space).
-export function drawSceneBack(g, world, cam, scene) { B3.drawBack(g, cam, world.level, scene.mirror); }
-export function sceneTerrain(level) {
-  let c = LOOK.terrain.get(level);
-  if (!c) { c = B3.terrain(level, gridOf(level)); LOOK.terrain.set(level, c); }
-  return c;
+// The frame context every room hook receives.
+//   f = { id, world, level, cam, t, grid, opts, view: { w, h }, noHud }
+//   opts: the player's presentation settings (js/env/env.js ENV_OPTS: parallax 'full'|'reduced'|
+//   'off', reduceMotion, reduceFlashes, highContrast, particles, detail)
+function frameOf(world, cam) {
+  const level = world.level;
+  return {
+    id: world.works.roomId, world, level, cam, t: world.t || 0, grid: richGrid(level), opts: ENV_OPTS,
+    view: { w: 480, h: 270 }, noHud: !!(typeof window !== 'undefined' && window.JUMP && window.JUMP.noHud),
+  };
 }
-export function drawSceneLight(g, world, cam) { B3.drawLight(g, world, cam); }
-// Gates and spikes in a scene room are drawn with B3's frames.
-export function withSceneArt(fn) {
-  const saved = swapIn(B3.sceneArt);
+// A room's baked state (scene.bake), kept for the last 4 rooms and rebuilt if the options change.
+function stateOf(scene, f) {
+  if (!scene.bake) return null;
+  const key = `${f.id}|${f.opts.detail}|${f.opts.highContrast ? 1 : 0}|${f.opts.parallax}|${f.opts.reduceMotion ? 1 : 0}`;
+  let st = LOOK.state.get(key);
+  if (!st) {
+    st = scene.bake(f);
+    LOOK.state.set(key, st);
+    while (LOOK.state.size > 4) LOOK.state.delete(LOOK.state.keys().next().value);
+  }
+  return st;
+}
+
+// Scene rooms: backdrop (screen space), terrain (world space), light (screen space), the world-
+// space back layer after the terrain, and the foreground after every actor.
+export function drawSceneBack(g, world, cam, scene) {
+  const f = frameOf(world, cam);
+  scene.back(g, f, stateOf(scene, f));
+}
+export function sceneTerrain(level, world, cam, scene) {
+  scene = scene || SCENES[level.def && level.def.id];
+  const f = world ? frameOf(world, cam) : { id: level.def.id, level, grid: richGrid(level), opts: ENV_OPTS, view: { w: 480, h: 270 } };
+  const key = `${f.grid.version}|${f.opts.highContrast ? 1 : 0}|${f.opts.detail}`;
+  let c = LOOK.terrain.get(level);
+  if (!c || c.key !== key) {
+    c = { key, canvas: scene.terrain(f, stateOf(scene, f)) };
+    LOOK.terrain.set(level, c);
+  }
+  return c.canvas;
+}
+export function drawSceneLight(g, world, cam, scene) {
+  scene = scene || SCENES[world.works.roomId];
+  if (!scene || !scene.light) return;
+  const f = frameOf(world, cam);
+  scene.light(g, f, stateOf(scene, f));
+}
+export function drawSceneWorld(g, world, cam, scene) {
+  if (!scene || !scene.world) return;
+  const f = frameOf(world, cam);
+  scene.world(g, f, stateOf(scene, f));
+}
+export function drawSceneFront(g, world, cam, scene) {
+  if (!scene || !scene.front) return;
+  const f = frameOf(world, cam);
+  scene.front(g, f, stateOf(scene, f));
+}
+// Gates and spikes in a scene room are drawn with the room's frames (B3's in B6).
+export function withSceneArt(fn, scene) {
+  const frames = scene && scene.sceneArt ? scene.sceneArt() : B3.sceneArt;
+  const saved = swapIn(frames || {});
   try { fn(); } finally { restore(saved); }
 }
 
-export function drawLookHero(g, world) { return B3.drawHero(g, world, heroState(world)); }
+export function drawLookHero(g, world) {
+  const h = heroState(world);
+  if (HERO.draw && HERO.draw(g, world, h)) return true;
+  return B3.drawHero(g, world, h);
+}
 export function drawLookFoe(g, e, world, kind) {
-  const f = LOOK.on && B3.foes[kind];
+  if (!LOOK.on) return false;
+  const f = B3.foes[kind] || FOES[kind];
   return !!(f && f(g, e, world, world.t || 0));
 }
 export function drawLookBoss(g, world, boss) {
-  return !!(LOOK.on && boss.name === 'counterweight' && B3.drawBoss(g, world, boss.st, world.t || 0));
+  if (!LOOK.on) return false;
+  if (boss.name === 'counterweight') return !!B3.drawBoss(g, world, boss.st, world.t || 0);
+  const f = BOSSES[boss.name];
+  return !!(f && f(g, world, boss.st, world.t || 0));
+}
+// Props (rests, NPCs, pickups, shortcuts, gates ...): js/works/art/actors.js PROPS.
+export function drawLookProp(name, g, world, ...args) {
+  if (!LOOK.on) return false;
+  const f = PROPS[name];
+  return !!(f && f(g, world, ...args));
 }
 
 // Glyph access for the terrain painter: solid(c, r), kind(c, r) -> 'solid'|'oneway'|'spike'|'gate'|'air'

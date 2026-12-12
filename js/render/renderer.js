@@ -16,7 +16,7 @@ import { drawHome, homeVisible } from '../ui/home.js';
 import { drawFps } from '../ui/fps.js';
 import { drawWorksWorld, drawWorksFront, drawWorksHud, worksHidePlayer } from '../works/render.js';
 import { drawWorksTitle } from '../works/title.js';
-import { worksLook, drawSceneBack, sceneTerrain, drawSceneLight, withSceneArt, drawLookHero } from '../works/look.js';
+import { worksLook, drawSceneBack, sceneTerrain, drawSceneLight, drawSceneWorld, drawSceneFront, withSceneArt, drawLookHero } from '../works/look.js';
 
 const PAD_RETICLE = 40;
 
@@ -81,11 +81,12 @@ export function render(screen, world, input, menu) {
   g.save();
   g.translate(-cam.x, -cam.y);
   if (scene) {
-    g.drawImage(sceneTerrain(world.level), 0, 0);
+    g.drawImage(sceneTerrain(world.level, world, cam, scene), 0, 0);
     g.save();
     g.setTransform(1, 0, 0, 1, 0, 0);
-    drawSceneLight(g, world, cam);
+    drawSceneLight(g, world, cam, scene);
     g.restore();
+    drawSceneWorld(g, world, cam, scene);
   } else {
     if (env) drawEnvWorldBack(g, world, cam);
     g.drawImage(world.level.canvas, 0, 0);
@@ -100,7 +101,7 @@ export function render(screen, world, input, menu) {
   }
   const wk = world.works;
   // animated tiles and gates (rooms of both modes)
-  if (scene) withSceneArt(() => drawChapterWorld(g, world));
+  if (scene) withSceneArt(() => drawChapterWorld(g, world), scene);
   else if (ch || wk) drawChapterWorld(g, world);
   if (wk) drawWorksWorld(g, world);
   renderProps(g, world);
@@ -116,6 +117,8 @@ export function render(screen, world, input, menu) {
   renderHostiles(g, world);
   if (wk) drawWorksFront(g, world);
   world.effects.render(g);
+  // MV-04 scene foreground (occluders in front of the play space; kept sparse and see-through).
+  if (scene) drawSceneFront(g, world, cam, scene);
   if (world.debug.on) drawDebugWorld(g, world);
   // No crosshair while a menu, a finished chapter or a Works screen (dialog, rest, map, scene, fade) is up.
   const wkBusy = wk && (wk.ui || wk.fade);

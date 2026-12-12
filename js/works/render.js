@@ -22,7 +22,7 @@ import { MODULES, CAPACITY, loadoutCost, MODULE_TUNING } from './modules.js';
 import { RECTS, CW, CH, SHAFT, DISTRICTS } from './layout.js';
 import { ROOMS } from './rooms.js';
 import { parseRoom, restOptions } from './run.js';
-import { drawLookBoss } from './look.js';
+import { drawLookBoss, drawLookProp } from './look.js';
 
 // Colours: the game's warm bone-and-ember UI, with one cold tint per district for the map.
 const INK = UI.ink, DIM = UI.dim, GOLD = UI.gold, EMBER = UI.ember, DANGER = UI.danger;
@@ -75,12 +75,15 @@ function cellRuns(info) {
   return out;
 }
 
-function drawShortcuts(g, run, t) {
+function drawShortcuts(g, world, run, t) {
   const info = run.info, cond = info.def.cond || {}, runs = cellRuns(info);
+  // MV-04 prop hooks draw a run themselves (true) or leave it to the art below.
+  const H = cond.H ? runs.H.filter(s => !drawLookProp('shutter', g, world, s, t, { open: run.flags.has(cond.H) })) : [];
+  const L = cond[':'] ? runs[':'].filter(s => !drawLookProp('ladder', g, world, s, t, { down: run.flags.has(cond[':']) })) : [];
   const shutter = art('wk_shutter'), ladder = art('wk_ladder');
   if (shutter && cond.H) {
     const open = run.flags.has(cond.H), img = shutter[open ? 1 : 0];
-    for (const s of runs.H) {
+    for (const s of H) {
       const x = s.c * TILE, y = s.r0 * TILE, h = (s.r1 - s.r0 + 1) * TILE;
       if (open) { g.drawImage(img, 0, 0, img.width, Math.min(img.height, 16), x, y, TILE, 16); continue; }
       // Closed: the door art tiled down the opening (top frame first, then the body).
@@ -89,7 +92,7 @@ function drawShortcuts(g, run, t) {
   }
   if (ladder && cond[':']) {
     const down = run.flags.has(cond[':']);
-    for (const s of runs[':']) {
+    for (const s of L) {
       if (down) { for (let r = s.r0; r <= s.r1; r++) g.drawImage(ladder[0], s.c * TILE, r * TILE); continue; }
       // Not lowered yet: the rolled ladder hangs at the top of its run, faint.
       g.globalAlpha = 0.45;
@@ -109,8 +112,9 @@ function glow(g, x, y, r, color, a) {
   g.globalAlpha = 1;
 }
 
-function drawRestLamp(g, run, r, t) {
+function drawRestLamp(g, world, run, r, t) {
   const frames = art('wk_rest'), lit = run.rests.has(r.id), here = run.rest && run.rest.id === r.id;
+  if (drawLookProp('rest', g, world, r, t, { lit, here })) return;
   if (lit) glow(g, r.x, r.bottom - 20, here ? 34 : 26, WARM, (here ? 0.22 : 0.14) * (FX.flashes < 1 ? 1 : 0.92 + 0.08 * Math.sin(t * 5.3)));
   else glow(g, r.x, r.bottom - 20, 18, COLD, 0.06);
   if (frames) {
@@ -120,6 +124,7 @@ function drawRestLamp(g, run, r, t) {
 }
 
 function drawNpc(g, world, n, t) {
+  if (drawLookProp('npc', g, world, n, t)) return;
   const def = NPCS[n.npc], frames = def && art(def.sprite);
   if (!frames) return;
   const img = frames[Math.floor(t * 1.3 + n.x * 0.01) % frames.length];
@@ -129,7 +134,8 @@ function drawNpc(g, world, n, t) {
   drawSprite(g, img, n.x, n.bottom - img.height / 2, { flip });
 }
 
-function drawPickup(g, pk, t) {
+function drawPickup(g, world, pk, t) {
+  if (drawLookProp('pickup', g, world, pk, t)) return;
   const key = pk.item === 'hook' ? 'wk_hook_pickup' : pk.module ? 'wk_module' : 'wk_pickup';
   const frames = art(key);
   const bob = Math.round(Math.sin(t * 2.6 + pk.x * 0.05) * 2), y = pk.bottom - 10 + bob;
@@ -145,8 +151,9 @@ function drawPickup(g, pk, t) {
   if (flash) { g.fillStyle = GLINT; g.fillRect(Math.round(pk.x + 4), Math.round(y - 7), 1, 3); g.fillRect(Math.round(pk.x + 3), Math.round(y - 6), 3, 1); }
 }
 
-function drawLift(g, run, j, t) {
+function drawLift(g, world, run, j, t) {
   const frames = art('wk_lift'), open = run.flags.has('lift:C7');
+  if (drawLookProp('lift', g, world, j, t, { open })) return;
   // Cables rise out of view: the lift is a long way from anywhere.
   g.fillStyle = '#3a3a44';
   g.fillRect(Math.round(j.x - 12), Math.round(j.bottom - 260), 1, 254);
@@ -155,7 +162,8 @@ function drawLift(g, run, j, t) {
   if (!open && blink(t, 0.5)) { g.fillStyle = '#c84a32'; g.fillRect(Math.round(j.x) - 1, Math.round(j.bottom - 10), 2, 2); }
 }
 
-function drawHatch(g, u) {
+function drawHatch(g, world, u, t) {
+  if (drawLookProp('hatch', g, world, u, t)) return;
   const x = Math.round(u.x), b = Math.round(u.bottom);
   g.fillStyle = '#07060a';
   g.fillRect(x - 9, b - 13, 18, 13);
@@ -171,7 +179,8 @@ function drawHatch(g, u) {
   for (let i = -6; i <= 6; i += 3) g.fillRect(x + i, b - 12, 1, 12);
 }
 
-function drawLorePlate(g, l, near) {
+function drawLorePlate(g, world, l, near, t) {
+  if (drawLookProp('lore', g, world, l, t, { near })) return;
   const x = Math.round(l.x), b = Math.round(l.bottom);
   g.fillStyle = '#2a2228';
   g.fillRect(x, b - 8, 1, 8);
@@ -188,15 +197,15 @@ export function drawWorksWorld(g, world) {
   const run = world.works;
   if (!run || !run.props || !run.info) return;
   const t = world.t, P = run.props;
-  drawShortcuts(g, run, t);
-  for (const u of P.hatches) drawHatch(g, u);
-  for (const l of P.lore) drawLorePlate(g, l, run.prompt && run.prompt.ent === l);
-  for (const r of P.rests) drawRestLamp(g, run, r, t);
+  drawShortcuts(g, world, run, t);
+  for (const u of P.hatches) drawHatch(g, world, u, t);
+  for (const l of P.lore) drawLorePlate(g, world, l, run.prompt && run.prompt.ent === l, t);
+  for (const r of P.rests) drawRestLamp(g, world, run, r, t);
   for (const l of P.levers) { const f = art('wk_lever'); if (f) drawSprite(g, f[l.on ? 1 : 0], l.x, l.bottom - f[0].height / 2); }
-  for (const j of P.lifts) drawLift(g, run, j, t);
+  for (const j of P.lifts) drawLift(g, world, run, j, t);
   for (const n of P.npcs) drawNpc(g, world, n, t);
   const bossLocked = run.boss && !run.flags.has(`boss:${run.boss.name}`);
-  for (const pk of P.pickups) if (!pk.taken && !(bossLocked && pk.gun)) drawPickup(g, pk, t);
+  for (const pk of P.pickups) if (!pk.taken && !(bossLocked && pk.gun)) drawPickup(g, world, pk, t);
   if (run.boss && run.boss.impl.render && !drawLookBoss(g, world, run.boss)) run.boss.impl.render(g, world, run.boss.st);
 }
 
