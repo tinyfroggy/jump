@@ -201,7 +201,7 @@ export function drawWorksWorld(g, world) {
   for (const u of P.hatches) drawHatch(g, world, u, t);
   for (const l of P.lore) drawLorePlate(g, world, l, run.prompt && run.prompt.ent === l, t);
   for (const r of P.rests) drawRestLamp(g, world, run, r, t);
-  for (const l of P.levers) { const f = art('wk_lever'); if (f) drawSprite(g, f[l.on ? 1 : 0], l.x, l.bottom - f[0].height / 2); }
+  for (const l of P.levers) { if (drawLookProp('lever', g, world, l, t)) continue; const f = art('wk_lever'); if (f) drawSprite(g, f[l.on ? 1 : 0], l.x, l.bottom - f[0].height / 2); }
   for (const j of P.lifts) drawLift(g, world, run, j, t);
   for (const n of P.npcs) drawNpc(g, world, n, t);
   const bossLocked = run.boss && !run.flags.has(`boss:${run.boss.name}`);

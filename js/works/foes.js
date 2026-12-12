@@ -10,7 +10,7 @@
 import '../chapter/enemies.js';
 import { registerEnemyKind, enemyKindDef } from '../entities/enemy.js';
 import { ART, drawSprite } from '../core/art.js';
-import { drawLookFoe } from './look.js';
+import { drawLookFoe, drawLookFoeDead } from './look.js';
 
 export const FOE_OF = { c: 'wk_salvager', e: 'wk_eye', a: 'wk_carrier', p: 'wk_piston', t: 'wk_tracker', q: 'wk_choir' };
 export const AIR_FOES = new Set(['e', 'a', 't']);
@@ -67,6 +67,8 @@ export function registerFoes() {
         if (drawLookFoe(g, e, world, kind)) return;
         if (!RENDER[kind](g, e, world) && def.render) def.render(g, e, world);
       },
+      // Dead foes draw only through an MV-04 hook (FOES[kind].dead); nothing otherwise.
+      renderDead(g, e, world) { drawLookFoeDead(g, e, world, kind); },
     });
   }
 }

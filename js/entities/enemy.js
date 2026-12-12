@@ -130,7 +130,7 @@ export function damageEnemy(world, e, amount, source = null) {
   e.hurtT = ENEMY.hurtTime;
   e.stunT = Math.max(e.stunT, e.kind === 'turret' ? TURRET.stun : ENEMY.hitStun);
   if (world.onEnemyHit) world.onEnemyHit(e, amount, source);
-  play(e.target ? 'strawHit' : 'hurt');
+  play(e.target ? 'strawHit' : 'hurt', { e, ev: 'hit' });
   if (e.hp > 0) return;
   e.dead = true;
   e.respawnT = k.custom ? (k.respawn || Infinity) : ENEMY.respawnTime;
@@ -217,8 +217,9 @@ function drawTurretAim(g, world, e) {
 }
 
 export function renderEnemy(g, e, world) {
-  if (e.dead) return;
   const k = KINDS[e.kind];
+  // A kind may draw its dead (a death, a regrow); presentation only, nothing else sees it.
+  if (e.dead) { if (k.renderDead) k.renderDead(g, e, world); return; }
   if (k.render) { k.render(g, e, world); return; }
   if (k.art) {
     const img = ART[k.art][e.hurtT > 0 ? 1 : 0];

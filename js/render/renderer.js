@@ -16,7 +16,7 @@ import { drawHome, homeVisible } from '../ui/home.js';
 import { drawFps } from '../ui/fps.js';
 import { drawWorksWorld, drawWorksFront, drawWorksHud, worksHidePlayer } from '../works/render.js';
 import { drawWorksTitle } from '../works/title.js';
-import { worksLook, drawSceneBack, sceneTerrain, drawSceneLight, drawSceneWorld, drawSceneFront, withSceneArt, drawLookHero } from '../works/look.js';
+import { worksLook, drawSceneBack, sceneTerrain, drawSceneLight, drawSceneWorld, drawSceneFront, withSceneArt, drawLookHero, drawLookHeroDeath } from '../works/look.js';
 
 const PAD_RETICLE = 40;
 
@@ -109,7 +109,8 @@ export function render(screen, world, input, menu) {
   renderWeaponsWorld(g, world);
   world.effects.renderGhosts(g);
   const hide = (ch && hidePlayer(world)) || (wk && worksHidePlayer(world));
-  if (!hide && !(look && drawLookHero(g, world))) drawPlayer(g, world);
+  if (hide) { if (look && wk) drawLookHeroDeath(g, world); }
+  else if (!(look && drawLookHero(g, world))) drawPlayer(g, world);
   // While slashing, the blade replaces the held weapon for the slash's duration (visual only).
   if (!hide) renderHeldWeapon(g, world, !!world.sword.slash);
   if (!hide) renderSword(g, world);

@@ -111,10 +111,36 @@ export function drawLookHero(g, world) {
   if (HERO.draw && HERO.draw(g, world, h)) return true;
   return B3.drawHero(g, world, h);
 }
+// life: { deadT, bornT } seconds since this foe was last seen dying / coming back (Infinity when
+// not seen), remembered here per foe object, never on the foe. Hooks may ignore it.
+const LIFE = new WeakMap();
+function lifeOf(e, now) {
+  let L = LIFE.get(e);
+  if (!L || now < L.seen) L = { dead: e.dead, diedAt: -Infinity, bornAt: -Infinity, seen: now };
+  if (e.dead && !L.dead) L.diedAt = now;
+  if (!e.dead && L.dead) L.bornAt = now;
+  L.dead = e.dead; L.seen = now;
+  LIFE.set(e, L);
+  return { deadT: now - L.diedAt, bornT: now - L.bornAt };
+}
 export function drawLookFoe(g, e, world, kind) {
   if (!LOOK.on) return false;
-  const f = B3.foes[kind] || FOES[kind];
-  return !!(f && f(g, e, world, world.t || 0));
+  const f = B3.foes[kind] || FOES[kind], now = world.t || 0;
+  return !!(f && f(g, e, world, now, lifeOf(e, now)));
+}
+// Dead foes: FOES[kind].dead(g, e, world, t, life), when an MV-04 foe defines one (B3 kinds never).
+export function drawLookFoeDead(g, e, world, kind) {
+  if (!LOOK.on || B3.foes[kind]) return false;
+  const f = FOES[kind], now = world.t || 0;
+  return !!(f && f.dead && f.dead(g, e, world, now, lifeOf(e, now)));
+}
+// The death freeze (the player is hidden from 0.04 s): HERO.death(g, world, h, t, freeze) may draw
+// a collapse until the fade's midpoint. Nothing is drawn without the hook.
+export function drawLookHeroDeath(g, world) {
+  if (!LOOK.on || !HERO.death) return false;
+  const f = world.works && world.works.fade;
+  if (!f || f.kind !== 'death' || f.t >= f.mid) return false;
+  return !!HERO.death(g, world, heroState(world), f.t, f.mid);
 }
 export function drawLookBoss(g, world, boss) {
   if (!LOOK.on) return false;

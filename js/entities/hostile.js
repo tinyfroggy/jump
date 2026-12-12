@@ -7,7 +7,7 @@
 // so a valid deflection always wins over damage in the same step, and fast
 // projectiles cannot skip through the sword region or the player.
 import { DEFLECT, PLAYER_HIT } from '../tuning.js';
-import { frameOf, drawSprite } from '../core/art.js';
+import { ART, frameOf, drawSprite } from '../core/art.js';
 import { center, norm, rand } from '../core/math.js';
 import { play } from '../core/audio.js';
 import { inSlashArc, deflectWindowOpen, onDeflect } from '../abilities/sword.js';
@@ -20,7 +20,7 @@ export function fireHostile(world, source, x, y, vx, vy, life = 4, extra = null)
   const o = { x, y, vx, vy, life, owner: 'enemy', source, dead: false, ignoredPlayer: false, deflectedBy: null, animT: 0 };
   if (extra) Object.assign(o, extra); // chapter: { r, damage, deflectable: false, sprite, grav }
   world.hostiles.push(o);
-  play('turretFire');
+  play('turretFire', o);
   return o;
 }
 
@@ -118,6 +118,8 @@ export function updateHostiles(world, dt) {
 export function renderHostiles(g, world) {
   for (const o of world.hostiles) {
     if (o.sprite && o.owner === 'enemy') { drawSprite(g, frameOf(o.sprite, o.animT, 10), o.x, o.y, { flip: o.vx < 0 }); continue; }
+    // A returned sprite projectile keeps its own art when it has a '<sprite>_returned' set.
+    if (o.sprite && ART[o.sprite + '_returned']) { drawSprite(g, frameOf(o.sprite + '_returned', o.animT, 10), o.x, o.y, { flip: o.vx < 0 }); continue; }
     const img = frameOf(o.owner === 'enemy' ? 'proj_orb' : 'proj_orb_reflected', o.animT, 10);
     drawSprite(g, img, o.x, o.y);
   }
