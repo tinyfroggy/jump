@@ -25,6 +25,7 @@
 // P, the plane helper passed to every painter:
 //   P.g (its 2d context, same as g)   P.w, P.h (canvas size)   P.kx, P.ky (parallax factors)
 //   P.x(wx), P.y(wy): where a world point lands in this plane when the camera is centred on it
+//   P.xAt(wx), P.yAt(wy): the same with the camera clamped to the room (use near a room's edges)
 //   P.s: the plane's scale relative to the world (k; 1 for wall/near), for sizing far copies
 //   P.W, P.H: the room's size in world pixels   P.grid   P.f (frame context)   P.pal (district)
 //   P.id (room id)   P.open(x, y, w, h): true if that world rect holds no solid tile
@@ -150,6 +151,7 @@ export function plate(w, h, paint) {
 const PK = { full: k => k, reduced: k => 1 - (1 - k) * 0.5, off: () => 1 };
 export function kOf(opts, k) { return (PK[opts && opts.parallax] || PK.full)(k); }
 
+const camAt = (w, view, size) => Math.max(0, Math.min(w - view / 2, size - view));
 function planeHelper(D, f, W, H, kx, ky, margin) {
   const w = Math.ceil(Math.max(VW, (W - VW) * kx + VW)) + margin * 2;
   const h = Math.ceil(Math.max(VH, (H - VH) * ky + VH)) + margin * 2;
@@ -159,6 +161,10 @@ function planeHelper(D, f, W, H, kx, ky, margin) {
     g, canvas, w, h, kx, ky, s: Math.min(kx, ky), W, H, f, grid: f.grid, pal: D.pal, id: f.id, margin,
     x: wx => Math.round(wx * kx + (VW / 2) * (1 - kx) + margin),
     y: wy => Math.round(wy * ky + (VH / 2) * (1 - ky) + margin),
+    // The same, with the camera as close to centred as the room's edges allow (a floor near the
+    // bottom of a room is seen with the camera clamped, not centred on it).
+    xAt: wx => Math.round(wx - camAt(wx, VW, W) * (1 - kx) + margin),
+    yAt: wy => Math.round(wy - camAt(wy, VH, H) * (1 - ky) + margin),
     open: (x, y, ww, hh) => openRect(f.grid, x, y, ww, hh),
   };
   return P;
