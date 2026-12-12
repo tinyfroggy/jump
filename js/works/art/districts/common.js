@@ -189,7 +189,7 @@ export function room(D, spec = {}) {
         far(P.g, P);
         S.planes.push(P);
       }
-      const mid = spec.mid || D.mid;
+      const mid = spec.mid === null ? null : (spec.mid || D.mid);
       if (mid && !S.low) {
         const P = planeHelper(D, f, W, H, kOf(opts, km[0]), kOf(opts, km[1]), M);
         mid(P.g, P);
