@@ -1,0 +1,107 @@
+// Door audit (B3 door fix, promoted from the Art Lab, 5b6c381): every closable door in the Works,
+// checked on the tile grid with its closers shut (boss gates 'G' shut, shutters 'H' rock).
+//   node tools/works/door-audit.mjs [--json]
+// A closer is sound when, while shut, the room's main space cannot reach the door opening or any
+// pocket behind it (no walking, dashing, grappling or hiding behind a closed door), the closer is
+// flush under solid wall (no perch on top of a closed door), and, opened, the door is traversable.
+import { MAPS, DOOR_TABLE } from '../../js/works/room-maps.js';
+import { ROOMS } from '../../js/works/rooms.js';
+
+const SOLID = new Set(['#', '%', 'X', 'Y', 'A', 'H']);
+
+// Connected air (4-neighbour, tile cells) of a map; `shut` makes 'G' solid. Over-approximates the
+// player's reach (one-tile gaps, planks and spikes count as passable), which is the safe direction.
+function components(map, shut) {
+  const rows = map.length, cols = map[0].length, comp = new Int32Array(rows * cols).fill(-1);
+  const solid = (c, r) => SOLID.has(map[r][c]) || (shut && map[r][c] === 'G');
+  let n = 0;
+  const sizes = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    if (solid(c, r) || comp[r * cols + c] >= 0) continue;
+    const stack = [r * cols + c]; comp[stack[0]] = n; let size = 0;
+    while (stack.length) {
+      const i = stack.pop(), cc = i % cols, rr = (i - cc) / cols; size++;
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nc = cc + dc, nr = rr + dr;
+        if (nc < 0 || nr < 0 || nc >= cols || nr >= rows || solid(nc, nr)) continue;
+        const j = nr * cols + nc; if (comp[j] < 0) { comp[j] = n; stack.push(j); }
+      }
+    }
+    sizes.push(size); n++;
+  }
+  return { comp, sizes, cols, rows, at: (c, r) => comp[r * cols + c] };
+}
+const openingCells = (d, rows, cols) => {
+  const out = [];
+  for (let k = d.a; k <= d.b; k++) {
+    if (d.side === 'L' || d.side === 'R') out.push([d.wall, k]);
+    else out.push([k, d.wall]);
+  }
+  return out;
+};
+// Vertical closer runs (boss gates G, shutters H): { ch, c, r0, r1 }.
+function closerRuns(map) {
+  const runs = [];
+  for (const ch of 'GH') for (let c = 0; c < map[0].length; c++) for (let r = 0; r < map.length; r++) {
+    if (map[r][c] !== ch || (r > 0 && map[r - 1][c] === ch)) continue;
+    let r1 = r; while (r1 + 1 < map.length && map[r1 + 1][c] === ch) r1++;
+    runs.push({ ch, c, r0: r, r1 });
+  }
+  return runs;
+}
+// The closer that guards a side door: a run within 4 tiles inward of the opening, covering its rows.
+const guardOf = (d, runs, cols) => (d.side === 'L' || d.side === 'R')
+  ? runs.find(g => Math.abs(g.c - d.wall) <= 4 && g.r0 <= d.a && g.r1 >= d.b && (d.side === 'L' ? g.c >= d.wall : g.c <= d.wall)) || null
+  : null;
+
+export function auditRoom(id, rawMap, doors) {
+  const map = rawMap.map(l => l.replace(/:/g, '.')); // ladders: rungs are planks at most
+  const issues = [], checks = [];
+  const hasGate = map.some(l => l.includes('G')), hasShutter = map.some(l => l.includes('H'));
+  if (!hasGate && !hasShutter) return null;
+  const shut = components(map, true), open = components(map.map(l => l.replace(/H/g, '.')), false);
+  // The room's main space while shut: the component holding the boss anchor K, else the largest.
+  let main = -1;
+  for (let r = 0; r < map.length && main < 0; r++) { const c = map[r].indexOf('K'); if (c >= 0) main = shut.at(c, r); }
+  if (main < 0) main = shut.sizes.indexOf(Math.max(...shut.sizes));
+  const runs = closerRuns(map);
+  for (const d of doors) {
+    const cells = openingCells(d, map.length, map[0].length);
+    // Which closer guards this opening: a closed door (G/H) must separate it from the main space.
+    const guard = guardOf(d, runs, map[0].length), guarded = !!guard;
+    const reach = cells.filter(([c, r]) => shut.at(c, r) === main);
+    if (guarded && reach.length) issues.push({ door: `${id}->${d.to}`, what: 'closed door can be bypassed: the opening is reachable from the room with the closer shut', cells: reach });
+    if (guarded) checks.push(`${id}->${d.to} (${guard.ch === 'G' ? 'boss gate' : 'shutter'} col ${guard.c}): ${reach.length ? 'BYPASS while shut' : 'sealed while shut'}`);
+    else if (d.shutter) issues.push({ door: `${id}->${d.to}`, what: 'a shutter door with no closer in its opening' });
+    // Opened, the door is traversable: the opening joins the space just inside the closer.
+    if (guarded) {
+      const inC = guard.c + (d.side === 'L' ? 1 : -1);
+      if (!cells.some(([c, r]) => open.at(c, r) === open.at(inC, d.b))) issues.push({ door: `${id}->${d.to}`, what: 'opened door is not traversable' });
+    }
+  }
+  // A closed door fills its opening wall to wall: solid directly above and below the run.
+  for (const g of runs) {
+    const above = g.r0 > 0 ? map[g.r0 - 1][g.c] : '#', below = g.r1 + 1 < map.length ? map[g.r1 + 1][g.c] : '#';
+    const flush = SOLID.has(above) && SOLID.has(below);
+    checks.push(`${id} ${g.ch === 'G' ? 'gate' : 'shutter'} col ${g.c} rows ${g.r0}-${g.r1}: ${flush ? 'flush wall to wall' : `open ${SOLID.has(above) ? 'below' : 'above'}`}`);
+    if (!flush) issues.push({ door: `${id} ${g.ch === 'G' ? 'gate' : 'shutter'} col ${g.c}`, what: 'a closed door with air above or below: a fence to jump over or stand on, not a door', cell: [g.c, SOLID.has(above) ? g.r1 + 1 : g.r0 - 1] });
+  }
+  return { id, checks, issues };
+}
+
+export function auditAll() {
+  const rooms = [];
+  for (const id of Object.keys(MAPS)) {
+    const def = ROOMS[id] || {};
+    const r = auditRoom(id, MAPS[id], DOOR_TABLE[id] || []);
+    if (r) rooms.push({ ...r, cond: def.cond || null });
+  }
+  return rooms;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const rooms = auditAll();
+  if (process.argv.includes('--json')) console.log(JSON.stringify(rooms, null, 2));
+  else for (const r of rooms) { console.log(`${r.id}:`); for (const c of r.checks) console.log(`  ${c}`); for (const i of r.issues) console.log(`  ISSUE ${i.door}: ${i.what}${i.cells ? ' ' + JSON.stringify(i.cells) : ''}`); }
+  process.exitCode = rooms.some(r => r.issues.length) ? 1 : 0;
+}
