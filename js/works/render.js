@@ -24,7 +24,7 @@ import { NPCS } from './lore.js';
 import { MODULES, CAPACITY, loadoutCost, MODULE_TUNING } from './modules.js';
 import { RECTS, CW, CH, SHAFT, DISTRICTS } from './layout.js';
 import { ROOMS } from './rooms.js';
-import { parseRoom, restOptions } from './run.js';
+import { parseRoom, restOptions, typeDone, typeShown } from './run.js';
 import { drawLookBoss, drawLookProp } from './look.js';
 
 // Colours: the game's warm bone-and-ember UI, with one cold tint per district for the map.
@@ -686,6 +686,20 @@ function well(ctx, S, x, y, w, h) {
 
 // --- dialog -----------------------------------------------------------------------------------------
 // Pages of an NPC (or a lore plate): name, portrait, text, page counter and a continue mark.
+// Typewriter: the wrapped lines cut to the letters shown so far (wrapText joins words with one
+// space, so a line break costs one letter of the budget).
+export function typed(lines, shown) {
+  if (shown === Infinity) return lines;
+  const out = [];
+  let left = shown;
+  for (const l of lines) {
+    if (left <= 0) break;
+    out.push(l.slice(0, left));
+    left -= l.length + 1;
+  }
+  return out;
+}
+
 export function dialogPage(ui) {
   const n = ui.lines.length, i = Math.min(ui.line, n - 1);
   return { text: ui.lines[i], index: i, count: n, last: i >= n - 1 };
@@ -732,11 +746,12 @@ function drawDialog(screen, world, ui, size, padActive) {
   shadowText(ctx, S, (ui.name || '').toUpperCase(), tx, y + pad - S, ui.lore ? UI.ember : gold);
   rule(ctx, S, tx, y + pad + Math.round(size * 1.15), x + W - pad - tx);
   setFont(ctx, size, 'normal');
-  lines.forEach((l, i) => shadowText(ctx, S, l, tx, y + pad + size * 1.6 + i * lh, UI.ink));
+  const done = typeDone(ui);
+  typed(lines, done ? Infinity : typeShown(ui)).forEach((l, i) => shadowText(ctx, S, l, tx, y + pad + size * 1.6 + i * lh, UI.ink));
   // Page counter and continue mark (a down chevron: more; a square: the end). Steady when calm.
   const right = x + W - pad;
   if (pg.count > 1) { const s = `${pg.index + 1}/${pg.count}`; ctx.fillStyle = UI.dim; ctx.fillText(s, right - ctx.measureText(s).width, y + pad - S); }
-  if (cue(t, 1.2)) {
+  if (done && cue(t, 1.2)) {
     const mx = right - 5 * S, my = y + H - pad - 2 * S;
     ctx.fillStyle = ink;
     if (pg.last) ctx.fillRect(mx - 3 * S, my - 3 * S, 7 * S, 7 * S);
@@ -747,7 +762,8 @@ function drawDialog(screen, world, ui, size, padActive) {
   }
   UI_HITS.kind = 'dialog';
   UI_HITS.list = [{ index: 0, x, y, w: W, h: H }];
-  footerHint(ctx, screen, hint(padActive, `${keyName('interact', false)} / Space: ${pg.last ? 'close' : 'next'} · Esc: close`, `A: ${pg.last ? 'close' : 'next'} · B: close`), size, padActive);
+  const act = !done ? 'show all' : pg.last ? 'close' : 'next';
+  footerHint(ctx, screen, hint(padActive, `${keyName('interact', false)} / Space: ${act} · Esc: close`, `A: ${act} · B: close`), size, padActive);
 }
 
 // --- scenes -------------------------------------------------------------------------------------------
@@ -837,10 +853,12 @@ function drawScene(screen, world, ui, size, padActive) {
   ctx.globalAlpha = k * open;
   const maxW = 330 * S, lh = Math.round(size * 1.6);
   setFont(ctx, Math.round(size * 1.1), 'normal');
-  const lines = wrapText(ctx, page.text || '', maxW);
+  const lines = wrapText(ctx, page.text || '', maxW), done = typeDone(ui);
   let y = Math.round(y0 + H * 0.42 - (lines.length * lh) / 2);
-  for (const l of lines) { shadowText(ctx, S, l, x0 + (W - ctx.measureText(l).width) / 2, y, UI.ink); y += lh; }
-  if (page.mark) {
+  // Typewriter: each line keeps its full-width centring, so the letters grow in place.
+  const cut = typed(lines, done ? Infinity : typeShown(ui));
+  lines.forEach((l, i) => { if (cut[i]) shadowText(ctx, S, cut[i], x0 + (W - ctx.measureText(l).width) / 2, y, UI.ink); y += lh; });
+  if (page.mark && done) {
     // A stamp: hard capitals in a double ruled box, in the clay of a registry seal.
     y += 8 * S;
     setFont(ctx, size);
@@ -855,7 +873,7 @@ function drawScene(screen, world, ui, size, padActive) {
   }
   UI_HITS.kind = 'scene';
   UI_HITS.list = [];
-  if (page.choice) {
+  if (page.choice && done) {
     y += 12 * S;
     setFont(ctx, size);
     const optH = Math.round(size * 1.9), ow = 220 * S, ox = Math.round(x0 + (W - ow) / 2), sel = ui.choice || 0;
@@ -879,7 +897,9 @@ function drawScene(screen, world, ui, size, padActive) {
     if (i === ui.page) ctx.fillRect(dx-S,dy+4*S,5*S,S);
     if (i !== ui.page) { ctx.fillStyle = 'rgba(12,13,26,1)'; ctx.fillRect(dx + S, dy + S, S, S); }
   }
-  footerHint(ctx, screen, page.choice
+  footerHint(ctx, screen, !done
+    ? hint(padActive, 'Space / Enter: show all · Esc: skip', 'A: show all · B: skip')
+    : page.choice
     ? hint(padActive, 'Up / Down: choose · Enter: answer · Esc: skip', 'D-pad: choose · A: answer · B: skip')
     : hint(padActive, 'Space / Enter: continue · Esc: skip', 'A: continue · B: skip'), size, padActive);
 }

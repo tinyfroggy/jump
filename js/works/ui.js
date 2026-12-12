@@ -6,11 +6,12 @@
 // actions and menu navigation (W / Up = jump and up, S / Down = interact and down, D-pad up = map
 // and up), so each screen reads only one action per key:
 //   dialog  next: interact, jump, confirm, click        close: back, menu
+//           (while a line is still typing, next shows the whole line first; scenes the same)
 //   scene   next: interact, jump, confirm, click        skip: back, menu
 //           choice pages: up / down / left / right / hover pick, confirm / click answer
 //   rest    move: up / down / hover                     choose: confirm / click   rise: back, menu
 //   map     close: map, back, menu, interact, confirm, click
-import { UI_INPUT, closeUi, openUi, restOptions, equipModule, unequipModule } from './run.js';
+import { UI_INPUT, closeUi, openUi, restOptions, equipModule, unequipModule, typeDone, typeFinish } from './run.js';
 import { track } from './analytics.js';
 import { UI_HITS } from './render.js';
 
@@ -31,6 +32,8 @@ export const WORKS_UI_INPUT = {
   dialog(world, ui, input) {
     if (any(input, 'back', 'menu')) { closeUi(world); return; }
     if (any(input, 'interact', 'jump', 'confirm', 'click')) {
+      // Typewriter: the first press shows the whole line, the next one goes on.
+      if (!typeDone(ui)) { typeFinish(ui); return; }
       ui.line++;
       if (ui.line >= ui.lines.length) closeUi(world);
     }
@@ -39,6 +42,7 @@ export const WORKS_UI_INPUT = {
   scene(world, ui, input) {
     if (any(input, 'back', 'menu')) { track('scene_skip', { id: ui.id, page: ui.page }); closeUi(world); return; }
     const page = ui.pages[ui.page];
+    if (!typeDone(ui)) { if (any(input, 'interact', 'jump', 'confirm', 'click')) typeFinish(ui); return; }
     if (page && page.choice) {
       const n = page.choice.length;
       ui.choice = ui.choice || 0;

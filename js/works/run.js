@@ -475,6 +475,38 @@ const atRest = world => !!(world.works.ui && world.works.ui.kind === 'rest');
 
 // --- UI states (dialogue, rest, map, scene) ----------------------------------------------
 export function openUi(world, ui) { world.works.ui = { t: 0, ...ui }; world.latched.clear(); }
+
+// Typewriter (MV-04 play-test): a dialog line or a scene page appears letter by letter, with a soft
+// tick. The first next-press shows the whole text at once; the press after that goes on.
+export const TYPE_CPS = 42;                                 // letters per second
+const TYPE_PAUSE = { '.': 0.2, '!': 0.2, '?': 0.2, ',': 0.07, ';': 0.1, ':': 0.1, '—': 0.1 };
+export function typeText(ui) {
+  if (!ui) return null;
+  if (ui.kind === 'dialog') return String(ui.lines[Math.min(ui.line, ui.lines.length - 1)] || '');
+  if (ui.kind === 'scene') { const p = ui.pages[Math.min(ui.page, ui.pages.length - 1)]; return String((p && p.text) || ''); }
+  return null;
+}
+const typeKey = ui => (ui.kind === 'dialog' ? ui.line : ui.page);
+// Letters of typeText(ui) on screen now (Infinity: everything, e.g. a UI state built without steps).
+export function typeShown(ui) {
+  const text = typeText(ui);
+  if (text === null || ui.shown === undefined) return Infinity;
+  return ui.typeAt === typeKey(ui) ? ui.shown : 0;
+}
+export function typeDone(ui) { const text = typeText(ui); return text === null || typeShown(ui) >= text.length; }
+export function typeFinish(ui) { const text = typeText(ui); if (text === null) return; ui.typeAt = typeKey(ui); ui.shown = text.length; ui.typeWait = 0; }
+export function typeStep(ui, dt) {
+  const text = typeText(ui);
+  if (text === null) return;
+  if (ui.typeAt !== typeKey(ui) || ui.shown === undefined) { ui.typeAt = typeKey(ui); ui.shown = 0; ui.typeWait = 0; }
+  let ticked = false;
+  ui.typeWait -= dt;
+  while (ui.typeWait <= 0 && ui.shown < text.length) {
+    const ch = text[ui.shown++], nx = text[ui.shown];
+    ui.typeWait += 1 / TYPE_CPS + (nx === undefined || nx === ' ' ? TYPE_PAUSE[ch] || 0 : 0);
+    if (ch !== ' ' && !ticked && ui.shown % 3 === 1) { ticked = true; play('type'); }
+  }
+}
 export function closeUi(world) {
   const run = world.works;
   const ui = run.ui;
@@ -606,6 +638,7 @@ function hold(world, input, dt) {
   if (run.banner && !(run.ui && run.ui.kind === 'scene')) { run.banner.t -= dt; if (run.banner.t <= 0) run.banner = null; }
   if (run.ui) {
     run.ui.t += dt;
+    typeStep(run.ui, dt);
     uiInput(world, input);
     return true;
   }
@@ -624,7 +657,9 @@ function hold(world, input, dt) {
 // Default UI input (js/works/ui.js may replace a kind's handler through UI_INPUT).
 export const UI_INPUT = {
   dialog(world, ui, input) {
-    if (input.pressed('interact') || input.pressed('jump') || input.pressed('confirm') || input.pressed('back')) {
+    if (input.pressed('back')) { closeUi(world); return; }
+    if (input.pressed('interact') || input.pressed('jump') || input.pressed('confirm')) {
+      if (!typeDone(ui)) { typeFinish(ui); return; }
       ui.line++;
       if (ui.line >= ui.lines.length || input.pressed('back')) closeUi(world);
     }
@@ -637,6 +672,7 @@ export const UI_INPUT = {
       if (input.pressed('down') || input.pressed('right')) ui.choice = 1;
     }
     if (input.pressed('interact') || input.pressed('jump') || input.pressed('confirm')) {
+      if (!typeDone(ui)) { typeFinish(ui); return; }
       if (page && page.choice) { world.works.flags.add(`ending:${ui.choice || 0}`); track('ending_choice', { choice: ui.choice || 0 }); }
       ui.page++;
       if (ui.page >= ui.pages.length) closeUi(world);

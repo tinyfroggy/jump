@@ -145,6 +145,8 @@ export const SFX = {
   sniper: { r: (r) => sniperShot(r), g: -9, n: 2, pitch: 0.3, lim: 2, gap: 0.1 },
   dry: { r: (r) => cat(0.18, [plate(r, 2600, 0.03, 0.08, { hard: 1 }), 0.8], [plate(r, 1800, 0.03, 0.08, { hard: 1 }), 0.6, 0.06]), g: -18, n: 3, pitch: 0.6, lim: 1, gap: 0.08, bus: 'ui' },
   swap: { r: (r) => cat(0.35, [crackle(r, 900, 0.18, 3000, 2, env(0.18, [[0, 1], [1, 0]])), 0.7], [plate(r, 1200, 0.06, 0.15, { hard: 0.9 }), 0.5, 0.12], [plate(r, 900, 0.08, 0.2, { hard: 0.9 }), 0.6, 0.2]), g: -16, n: 3, pitch: 0.5, lim: 1, gap: 0.06 },
+  // Typewriter tick (dialog / plates / scenes): a dry quill-and-type click, quiet, on the interface bus.
+  type: { r: (r) => cat(0.07, [plate(r, 1700 + r() * 500, 0.02, 0.05, { hard: 1 }), 0.45], [crackle(r, 6000, 0.03, 3200, 1, D.perc(0.03, 0.001, 0.008)), 0.5]), g: -27, n: 4, pitch: 0.5, lim: 2, gap: 0.04, bus: 'ui' },
   equip_fail: { r: (r) => cat(0.4, [plate(r, 300, 0.2, 0.4, { hard: 0.3, ratios: [1, 1.06, 2.2] }), 0.8], [thump(140, 90, 0.05, 0.2), 0.6]), g: -16, n: 2, pitch: 0.3, lim: 1, gap: 0.1, bus: 'ui' },
 
   // the hook: chain, latch, reel, release

@@ -131,8 +131,9 @@ test('ui: dialog advances on interact / jump / confirm and closes on back', () =
   works.openUi(s.world, { kind: 'dialog', name: 'X', lines: ['one', 'two', 'three'], line: 0 });
   s.step(20);
   assert.deepEqual(render.dialogPage(s.run.ui), { text: 'one', index: 0, count: 3, last: false });
-  s.input.tap('interact'); s.step(1);
-  s.input.tap('confirm'); s.step(1);
+  // (each short line has finished typing within the 20 steps between presses)
+  s.input.tap('interact'); s.step(20);
+  s.input.tap('confirm'); s.step(20);
   assert.equal(render.dialogPage(s.run.ui).last, true);
   s.input.tap('jump'); s.step(1);
   assert.equal(s.run.ui, null);
@@ -142,6 +143,54 @@ test('ui: dialog advances on interact / jump / confirm and closes on back', () =
   s.step(20);
   s.input.tap('back'); s.step(1);
   assert.equal(s.run.ui, null);
+});
+
+test('ui: typewriter: a line appears letter by letter; the first press shows it all, the next goes on', () => {
+  const s = worksSim('ZF');
+  const long = 'The lift east of here wants a key from the top of the Works. It always has.';
+  works.openUi(s.world, { kind: 'dialog', name: 'X', lines: [long, 'two'], line: 0 });
+  s.step(20);
+  const part = works.typeShown(s.run.ui);
+  assert.ok(part > 0 && part < long.length, `typing (${part} of ${long.length})`);
+  assert.equal(works.typeDone(s.run.ui), false);
+  const cut = render.typed(['The lift east of here', 'wants a key'], 24);
+  assert.deepEqual(cut, ['The lift east of here', 'wa'], 'a wrapped line break costs one letter');
+  s.input.tap('interact'); s.step(1);
+  assert.equal(s.run.ui.line, 0, 'the first press does not skip the line');
+  assert.equal(works.typeDone(s.run.ui), true, 'it shows the whole line');
+  s.input.tap('jump'); s.step(1);
+  assert.equal(s.run.ui.line, 1, 'the next press goes on');
+  assert.equal(works.typeDone(s.run.ui), false, 'the new line types from its start');
+  assert.ok(works.typeShown(s.run.ui) <= 1);
+  // Left alone, a line finishes by itself (about 42 letters a second, short pauses at stops).
+  works.openUi(s.world, { kind: 'dialog', name: 'X', lines: [long], line: 0 });
+  s.step(Math.ceil(120 * (long.length / works.TYPE_CPS + 1)));
+  assert.equal(works.typeDone(s.run.ui), true);
+  // Back closes at once, even mid-line.
+  works.openUi(s.world, { kind: 'dialog', name: 'X', lines: [long], line: 0 });
+  s.step(20);
+  s.input.tap('back'); s.step(1);
+  assert.equal(s.run.ui, null);
+});
+
+test('ui: typewriter: a scene page types too, and its choices wait for the whole text', () => {
+  const s = worksSim('ZF');
+  const pages = [{ text: 'A long first page of the scene, still being written out.' }, { text: 'Which body do you want back?', choice: ['Stay', 'Go'] }];
+  works.openUi(s.world, { kind: 'scene', id: 'zt2', page: 0, pages });
+  s.step(20);
+  assert.equal(works.typeDone(s.run.ui), false);
+  s.input.tap('confirm'); s.step(1);
+  assert.equal(s.run.ui.page, 0);
+  assert.equal(works.typeDone(s.run.ui), true);
+  s.input.tap('confirm'); s.step(1);
+  assert.equal(s.run.ui.page, 1);
+  s.input.tap('down'); s.input.tap('confirm'); s.step(1);
+  assert.equal(s.run.ui.page, 1, 'no answer before the page has been shown');
+  assert.equal(s.run.ui.choice || 0, 0, 'no choice move either');
+  s.step(120);
+  s.input.tap('down'); s.step(1);
+  s.input.tap('confirm'); s.step(1);
+  assert.ok(s.run.flags.has('ending:1'));
 });
 
 test('ui: a scene choice moves with up / down and records the answer', () => {
