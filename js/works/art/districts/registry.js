@@ -158,3 +158,119 @@ export const D = {
   light(g, f) { motes(g, f, '#c7c79255', 12, 1, 2, 0.5, 0.6, [1, 1]); },
 };
 export const room = spec => makeRoom(D, spec);
+
+// --- MV-04 district additions (C1–C4, C6–C8). Everything above keeps its API for C5. -------------
+//   SKIN                          grey-violet skin lit from behind (C5's clerk): [deep, dark, mid, lit, rim]
+//   WALL                          the back-wall ramp: [deep, base, panel, seam light, leaf]
+//   backWall(g, x, y, w, h, seed) dark folio panels behind the play plane: broad vertical bindings,
+//                                 paired leaf lines, a few index-tab scars. Always lighter than the
+//                                 terrain core so masses read in front of it, never busy.
+//   folder(g, x, y, L, seed, C)   a body filed in a suspension folder hanging from its bar at (x, y),
+//                                 L px long: the bar's hooks, an index tab, the sheet draped over the
+//                                 head and shoulders, the feet out of the fold. C: [outline, sheet, lit,
+//                                 shadow, tab, hand?]. Pass C with one colour for a silhouette.
+//   rail(g, x0, x1, y, C)         an overhead filing rail: a channel with its hanger clips
+//   taper(g, x, y, u, v, r0, r1, ramp, lit)  a limb or tube from radius r0 to r1, ink outline, lit on
+//                                 one side (lit = +1/-1 picks the side of the normal)
+//   finger(g, pts, r, ramp)       a jointed finger through points [x0,y0,x1,y1,...] with knuckles and
+//                                 a nail plate one pixel inside a dark cuticle (BIBLE §5)
+export const SKIN = ['#221a28', '#3c2f3e', '#5c4a52', '#87706a', '#b49e88'];
+export const WALL = ['#141822', '#1c2330', '#212a38', '#2c3747', '#252f3e'];
+
+export function backWall(g, x, y, w, h, seed = 1) {
+  box(g, WALL[1], x, y, w, h);
+  let u = x;
+  for (let i = 0; u < x + w; i++) {
+    const pw = 40 + Math.floor(hash(seed, i) * 5) * 8;
+    box(g, WALL[2], u + 4, y, pw - 8, h);
+    for (let v = y + 3 + (i % 2) * 2; v < y + h; v += 7) { box(g, WALL[4], u + 6, v, pw - 12, 1); }
+    box(g, WALL[0], u, y, 3, h);                              // the binding between folio panels
+    box(g, WALL[3], u + 3, y, 1, h);
+    if (hash(seed, i, 3) < 0.35) {                            // the scar of a torn-off index tab
+      const v = y + 20 + Math.floor(hash(seed, i, 4) * (h - 40));
+      box(g, WALL[0], u + pw - 9, v, 6, 9); box(g, WALL[3], u + pw - 9, v, 6, 1);
+    }
+    u += pw;
+  }
+}
+
+export function rail(g, x0, x1, y, C = [ink, m1, m2]) {
+  const [o, b, a] = C;
+  box(g, o, x0, y - 1, x1 - x0, 6);
+  box(g, b, x0, y, x1 - x0, 4);
+  box(g, a, x0, y, x1 - x0, 1);
+  box(g, o, x0, y + 2, x1 - x0, 1);
+  for (let x = x0 + 6; x < x1 - 4; x += 22) { box(g, o, x, y - 3, 3, 10); box(g, a, x + 1, y - 2, 1, 2); }
+}
+
+export function folder(g, x, y, L, seed = 1, C = [ink, '#6f6a62', '#948b78', '#4a4650', '#a0475b', '#87706a']) {
+  const [o, sheet, lit = sheet, shade = sheet, tab = sheet, hand = null] = C, full = C.length > 1;
+  const hw = Math.max(3, Math.round(L * 0.13));            // half the shoulders
+  const hr = Math.max(2, Math.round(L * 0.075));           // the head
+  const yb = y, yH = y + Math.round(L * 0.05) + hr, yS = y + Math.round(L * 0.24), yK = y + Math.round(L * 0.74), yF = y + L;
+  const kn = Math.max(2, Math.round(hw * 0.5)), an = Math.max(1, Math.round(hw * 0.32));
+  // the hanger bar riding the rail, two cords down to the shoulders, the index tab standing up
+  const bw = hw * 2 + 4;
+  box(g, o, x - bw / 2, yb, bw, 2);
+  box(g, o, x - bw / 2, yb - 3, 2, 4); box(g, o, x + bw / 2 - 2, yb - 3, 2, 4);
+  line(g, o, x - bw / 2 + 1, yb + 1, x - hw + 1, yS);
+  line(g, o, x + bw / 2 - 2, yb + 1, x + hw - 2, yS);
+  const tx = x + (hash(seed, 1) < 0.5 ? -hw - 1 : hw - 3), th = Math.max(3, Math.round(L * 0.07));
+  box(g, o, tx, yb - th - 1, Math.max(4, hw), th + 1);
+  if (full) box(g, tab, tx + 1, yb - th, Math.max(2, hw - 2), th - 1);
+  // the wrapped body: head, the pinch of the neck, shoulders, drawn in at the knees, bound ankles
+  oval(g, o, x, yH, hr + 1, hr + 2);
+  box(g, o, x - Math.max(1, hr - 2), yH + hr, Math.max(2, (hr - 2) * 2 + 1), yS - yH - hr + 1);
+  poly(g, o, [x - hw - 1, yS + 2, x - hw + 2, yS - 1, x + hw - 2, yS - 1, x + hw + 1, yS + 2, x + kn + 1, yK, x + an + 1, yF, x - an - 1, yF, x - kn - 1, yK]);
+  box(g, o, x - an - 1, yF, an * 2 + 3, Math.max(2, Math.round(L * 0.04)));          // the feet
+  if (!full) return;
+  oval(g, sheet, x, yH, hr, hr + 1);
+  box(g, sheet, x - Math.max(0, hr - 3), yH + hr, Math.max(1, (hr - 3) * 2 + 1), yS - yH - hr);
+  poly(g, sheet, [x - hw, yS + 2, x - hw + 2, yS, x + hw - 2, yS, x + hw, yS + 2, x + kn, yK, x + an, yF - 1, x - an, yF - 1, x - kn, yK]);
+  // lit from one side, the face pressed through the sheet as a hollow
+  poly(g, lit, [x - hw, yS + 2, x - hw + 2, yS, x - 1, yS, x - 1, yK, x - kn, yK]);
+  oval(g, lit, x - 1, yH - 1, Math.max(1, hr - 1), Math.max(1, hr - 1));
+  if (hr < 6) box(g, shade, x - Math.floor(hr / 2), yH, Math.max(1, hr - 1), Math.max(1, Math.round(hr / 2)));
+  else {
+    // large enough to show the face pressed into the sheet: sockets, the ridge of the nose, the mouth
+    box(g, shade, x - 4, yH - 1, 3, 2); box(g, shade, x + 1, yH - 1, 3, 2);
+    box(g, shade, x, yH + 1, 1, 3); box(g, shade, x - 2, yH + 5, 5, 1);
+  }
+  box(g, shade, x + 1, yS + 2, Math.max(1, hw - 2), yK - yS - 2);
+  // the binding, wound round and round, pulled tight across the chest, the hips and the shins
+  for (const k of [0.3, 0.44, 0.58, 0.86]) {
+    const v = y + Math.round(L * k), half = Math.round(hw - (hw - kn) * Math.max(0, (k - 0.24) / 0.5));
+    line(g, o, x - half, v + 1, x + half, v - 1);
+  }
+  box(g, o, x - an, yF - 3, an * 2 + 1, 1);
+  // sometimes a hand has worked out of the binding and hangs open at the side
+  if (hand && hash(seed, 7) < 0.4) {
+    const hx = x + hw, hy2 = y + Math.round(L * 0.42), hl = Math.round(L * 0.2);
+    box(g, o, hx - 1, hy2 - 1, 4, hl + 2); box(g, hand, hx, hy2, 2, hl);
+    box(g, '#cdbfa6', hx, hy2 + hl - 1, 2, 1);
+  }
+}
+
+export function taper(g, x, y, u, v, r0, r1, ramp = SKIN, lit = 1) {
+  const dx = u - x, dy = v - y, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
+  const quad = (a, b, s0 = 1, s1 = -1) => [x + nx * a * s0, y + ny * a * s0, u + nx * b * s0, v + ny * b * s0, u + nx * b * s1, v + ny * b * s1, x + nx * a * s1, y + ny * a * s1];
+  poly(g, ink, quad(r0 + 1, r1 + 1));
+  poly(g, ramp[1], quad(r0, r1));
+  poly(g, ramp[2], quad(r0 * 0.9, r1 * 0.9, lit, lit * 0.1));
+  line(g, ramp[3], x + nx * lit * (r0 - 1), y + ny * lit * (r0 - 1), u + nx * lit * (r1 - 1), v + ny * lit * (r1 - 1), 1);
+  poly(g, ramp[0], quad(r0 * 0.95, r1 * 0.95, -lit, -lit * 0.55));
+}
+
+export function finger(g, pts, r, ramp = SKIN) {
+  for (let i = 0; i + 3 < pts.length; i += 2) {
+    const k = i / 2, rr = Math.max(1, r - k * 0.6);
+    taper(g, pts[i], pts[i + 1], pts[i + 2], pts[i + 3], rr, Math.max(1, rr - 0.5), ramp, 1);
+  }
+  for (let i = 2; i + 1 < pts.length - 2; i += 2) {                // knuckles
+    oval(g, ink, pts[i], pts[i + 1], Math.ceil(r), Math.ceil(r));
+    oval(g, ramp[2], pts[i], pts[i + 1], Math.max(1, Math.ceil(r) - 1), Math.max(1, Math.ceil(r) - 1));
+    box(g, ramp[3], pts[i] - 1, pts[i + 1] - Math.ceil(r) + 1, 2, 1);
+  }
+  const n = pts.length, tx = pts[n - 2], ty = pts[n - 1];       // the nail: a light plate inside a dark cuticle
+  box(g, ramp[0], tx - 2, ty - 2, 4, 4); box(g, '#cdbfa6', tx - 1, ty - 1, 2, 2);
+}
