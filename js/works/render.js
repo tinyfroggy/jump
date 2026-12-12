@@ -248,6 +248,7 @@ export function worksHidePlayer(world) {
 // side is ice. HUD pieces carry a one-pixel ink edge so they read over the darkest and the
 // brightest rooms without a backing plate (the HUD covers no more of the play field than before).
 // Every blink and pulse is steady under reduced motion and scaled by the reduce-flashes setting.
+import { dies, mapDies, docket } from './art/astra/ui/records.js';
 const toScreen = (screen, cam, x, y) => ({ x: screen.offX + Math.round((x - cam.x) * screen.scale), y: screen.offY + Math.round((y - cam.y) * screen.scale) });
 
 function px(ctx, S, img, x, y, k = 1) { ctx.drawImage(img, x, y, img.width * S * k, img.height * S * k); }
@@ -259,9 +260,9 @@ const cue = (t, hz) => calm() || blink(t, hz);
 
 // The map's district colours (MV-04 palettes): solid rock, open air, the room edge and the name.
 const MAP_TINT = {
-  A: { room: intake.core, air: intake.metal[1], edge: intake.far[2], name: intake.far[3] },
-  B: { room: vertebrae.core, air: vertebrae.metal[1], edge: vertebrae.far[2], name: vertebrae.far[3] },
-  C: { room: registry.core, air: registry.metal[1], edge: registry.far[2], name: registry.far[3] },
+  A: { room: '#121927', air: '#415c72', edge: '#9abdd0', name: '#c7dfec' },
+  B: { room: '#211b24', air: '#705444', edge: '#d59766', name: '#efbd8d' },
+  C: { room: '#101c25', air: '#38605d', edge: '#81b39c', name: '#b9dec4' },
 };
 
 // A sprite with a one-pixel ink silhouette around it (cached per frame). Drawn one pixel up and left.
@@ -293,6 +294,12 @@ function maskArt(key, rows, colors) {
   return c;
 }
 
+const enamel = { k: '#101321', w: milk, g: '#e8b97c', b: '#945852', i: ice, s: '#5099a0', f: fire };
+let modules;
+function moduleDies() {
+  return modules ??= dies.map((rows, i) => maskArt('die'+i, rows, enamel));
+}
+
 // --- HUD ----------------------------------------------------------------------------------------
 const hudMemo = new WeakMap();
 
@@ -307,7 +314,7 @@ export function hudLayout(run, gunCount) {
   return { hearts, mods: { x: modsX, y: 4, n: run.equipped.length }, guns, sword: { x: swordX, y: row2 + (guns ? 3 : 0) }, hook };
 }
 
-// Hearts: small hearts of living tissue in an ink edge (9 x 8 with the edge, the same footprint as
+// Hearts: small enamel hearts in an ink edge (9 x 8 with the edge, the same footprint as
 // the old heart sprites). A lost heart is an empty socket in the plate metal. The last heart, when it
 // is the only one left, is ringed in fire and beats (4 Hz) unless motion or flashes are reduced; then
 // it stays ringed (shape and size say "last heart" without the colour).
@@ -340,8 +347,8 @@ function heartArt(kind) {
   }).join(''));
   return maskArt(`heart:${kind}`, rows, {
     k: kind === 'low' ? fire : ink,
-    m: '#c4383f', h: '#ee6e58', s: '#6a253f', w: milk, // tissue red, lit from above, a milk glint
-    e: '#2b3149', d: '#151829', l: '#4a5470',             // an empty socket: recessed metal
+    m: '#60d2d0', h: '#caffe6', s: '#297082', w: milk,
+    e: '#111627', d: '#728397', l: '#435268',             // an empty socket: recessed metal
   });
 }
 const heartFor = (kind) => (kind === 'low' ? lowHeart() : heartArt(kind));
@@ -366,7 +373,7 @@ function drawHearts(ctx, S, ox, oy, run, t) {
     const x = ox + (6 + i * 11) * S, y = oy + 6 * S, have = i < run.hp;
     const low = run.hp === 1 && i === 0;
     if (low) {
-      ctx.globalAlpha = !calm() && Math.floor(t * 4) % 2 === 0 ? 0.55 : 1;
+      ctx.globalAlpha = !calm() && Math.floor(t * 4) % 2 === 0 ? 0.75 : 1;
       px(ctx, S, heartFor('low'), x - S, y - S);
       ctx.globalAlpha = 1;
     } else px(ctx, S, heartFor(have ? 'full' : 'empty'), x, y);
@@ -378,15 +385,15 @@ function drawHearts(ctx, S, ox, oy, run, t) {
 // spent (it returns at a rest).
 function socket(ctx, S, x, y, on) {
   ctx.fillStyle = ink;
-  ctx.fillRect(x, y, 5 * S, 5 * S);
-  ctx.fillStyle = on ? ice : '#2b3149';
+  ctx.fillRect(x+S, y, 3*S, 5*S); ctx.fillRect(x, y+S, 5*S, 3*S);
+  ctx.fillStyle = on ? ice : '#607183';
   ctx.fillRect(x + S, y + S, 3 * S, 3 * S);
   ctx.fillStyle = on ? milk : '#151829';
-  ctx.fillRect(x + S, y + S, S, S);
+  ctx.fillRect(x + 2*S, y + 2*S, S, S);
 }
 
 function drawModulePips(ctx, S, x0, y0, run, t) {
-  const icons = art('wk_mod_icons');
+  const icons = moduleDies();
   if (!icons || !run.equipped.length) return;
   let x = x0;
   const used = loadoutCost(run.equipped);
@@ -415,12 +422,15 @@ function drawModulePips(ctx, S, x0, y0, run, t) {
 // machine gun's magazine (milk).
 function drawGunBox(ctx, S, x, y, w, world, current) {
   const p = world.player, n = current ? 16 : 12, size = n * S, empty = isEmpty(p, w), k = skin();
-  // A one-pixel ring (gold: in hand; the district's metal: carried) around a see-through ink well,
-  // so the box hides no more of the room than the old outlined box did.
+  // Open brackets keep the carried tools distinct from the one in hand.
   ctx.fillStyle = current ? gold : k.metal[3];
-  ctx.fillRect(x, y, size, S); ctx.fillRect(x, y + size - S, size, S);
-  ctx.fillRect(x, y + S, S, size - 2 * S); ctx.fillRect(x + size - S, y + S, S, size - 2 * S);
-  ctx.fillStyle = FX.contrast ? '#000000' : current ? 'rgba(23,25,49,0.4)' : 'rgba(23,25,49,0.55)';
+  const arm = current ? 6*S : 3*S;
+  for (const dx of [-1,1]) for (const dy of [-1,1]) {
+    const cx = x+(dx<0 ? size : 0), cy = y+(dy<0 ? size : 0);
+    ctx.fillRect(cx+dx*S,cy,dx*arm,dy*S);
+    ctx.fillRect(cx,cy+dy*S,dx*S,dy*arm);
+  }
+  ctx.fillStyle = FX.contrast ? '#000000' : 'rgba(13,17,32,0.4)';
   ctx.fillRect(x + S, y + S, size - 2 * S, size - 2 * S);
   const icon = ART[w.icon] && ART[w.icon][0];
   ctx.globalAlpha = empty ? 0.4 : current ? 1 : 0.8;
@@ -460,17 +470,24 @@ function drawGuns(ctx, S, x0, y0, world) {
 }
 
 function drawHookIcon(ctx, S, x, y, run, t) {
-  const f = art('wk_icon_hook');
-  if (!f || !run.hook.owned) return;
+  if (!run.hook.owned) return;
   const ready = hookReady(run.hook);
   let m = hudMemo.get(run);
   if (!m) hudMemo.set(run, m = { ready, flashT: -1 });
   if (ready && !m.ready) m.flashT = t; // just recovered: a short pulse
   m.ready = ready;
-  const pulse = m.flashT >= 0 && t - m.flashT < 0.35 && !still();
+  const pulse = m.flashT >= 0 && t - m.flashT < 0.35 && !calm();
   if (pulse) { ctx.fillStyle = `rgba(136,255,250,${(0.3 * FX.flashes).toFixed(3)})`; ctx.fillRect(x - S, y - S, 12 * S, 12 * S); }
   ctx.globalAlpha = ready ? 1 : 0.75;
-  px(ctx, S, f[ready ? 0 : 1], x, y); // the hook art carries its own dark line: no extra edge
+  const hook = maskArt('hook:'+ready, [
+    '...kkk....','..kiwik...','..kikik...','...kik....','...kik.kk.',
+    '...kik.kik','..kiikkwik','..kiwwwik.','...kiisk..','....kkk...',
+  ], ready ? enamel : { k: ink, i: '#69778d', s: ink, w: '#adbbc2' });
+  px(ctx,S,hook,x,y);
+  if (!ready) {
+    ctx.fillStyle = milk;
+    for (let i=1; i<9; i++) ctx.fillRect(x+i*S,y+(9-i)*S,S,S);
+  }
   ctx.globalAlpha = 1;
 }
 
@@ -484,19 +501,20 @@ function drawPrompt(ctx, screen, cam, run, padActive, size) {
   const fs = Math.max(10, Math.round(size * 0.9)), g = gu(fs), ch = fs + 2 * g, pd = S + 1;
   setFont(ctx, fs);
   const kw = glyph(ctx, S, key, 0, 0, fs, { pad: padActive, draw: false, h: ch }), lw = ctx.measureText(pr.label).width, gap = Math.round(fs * 0.35);
-  const w = Math.round(pd + kw + gap + lw + pd + S), h = ch + 2 * pd, x = Math.round(at.x - w / 2), y = Math.round(at.y - h);
+  const w = Math.round(pd + kw + gap + lw + pd + S), h = ch + 2 * pd, x = Math.max(screen.offX, Math.min(screen.offX + VIEW_W*S-w, Math.round(at.x-w/2))), y = Math.max(screen.offY, Math.round(at.y-h));
   ctx.fillStyle = ink;
   ctx.fillRect(x, y, w, h);
   ctx.fillStyle = FX.contrast ? '#000000' : skin().core;
   ctx.fillRect(x + S, y + S, w - 2 * S, h - 2 * S);
   ctx.fillStyle = gold;
-  ctx.fillRect(x + S, y, w - 2 * S, S);
+  ctx.fillRect(x, y+S, S, h-2*S);
   // The tab: a small ink-edged gold notch under the chip's centre.
   const cx = Math.round(at.x);
   ctx.fillStyle = ink;
   ctx.fillRect(cx - 2 * S, y + h, 4 * S, S);
   ctx.fillRect(cx - S, y + h + S, 2 * S, S);
-  glyph(ctx, S, key, x + pd, y + pd, fs, { pad: padActive, h: ch });
+  ctx.fillStyle = gold; ctx.fillRect(cx-S,y+h,2*S,S);
+  glyph(ctx, S, key, x + pd, y + pd, fs, { pad: padActive, lit: true, h: ch });
   ctx.fillStyle = UI.ink;
   ctx.fillText(pr.label, x + pd + kw + gap, y + pd + Math.round((ch - fs) / 2));
   setFont(ctx, size);
@@ -534,6 +552,11 @@ function drawBanner(screen, b, k, size) {
   const w = Math.max(tw, sw) + ew + 20 * S, h = big + sub.length * size * 1.3 + 12 * S;
   const x = Math.round(cx - w / 2), top = Math.round(y - 6 * S);
   plate(ctx, S, x, top, w, h, { skin: d ? SKINS[d] : skin() });
+  ctx.fillStyle = skin().metal[2];
+  for (let i=0;i<3;i++) for (const side of [-1,1]) {
+    const ex = side<0 ? x : x+Math.round(w);
+    ctx.fillRect(ex-side*3*S,top+Math.round(h/2)+(i-1)*4*S,-side*2*S,2*S);
+  }
   if (d) emblem(ctx, S, emblemFor(b.sub), x + 9 * S, top + Math.round((h - 16 * S) / 2));
   const tx = x + 10 * S + ew, inner = w - 20 * S - ew;
   setFont(ctx, big);
@@ -560,8 +583,15 @@ function drawDistrictCard(screen, b, k, size) {
   const w = Math.max(zw, mw, rw) + 28 * S, h = 44 * S + big + size * 2.6 + 20 * S;
   const x = Math.round(cx - w / 2);
   plate(ctx, S, x, top, w, h, { skin: sk });
-  // The emblem sits in a darker band ruled in the district's edge colour.
+  // Twin foil impressions taper toward the district die.
   headerBand(ctx, S, x, top, w, 34 * S, sk);
+  for (const side of [-1,1]) for (let i=0; i<7; i++) {
+    const h = 13-2*i;
+    ctx.fillStyle = sk.metal[2];
+    ctx.fillRect(Math.round(cx+side*(20+i*5)*S),top+(21-h)*S,side*3*S,h*2*S);
+    ctx.fillStyle = sk.lip;
+    ctx.fillRect(Math.round(cx+side*(20+i*5)*S),top+(21-h)*S,side*2*S,S);
+  }
   emblem(ctx, S, emblemFor(d.name), Math.round(cx - 16 * S), top + 6 * S, 2);
   let y = top + 44 * S;
   setFont(ctx, big);
@@ -588,18 +618,28 @@ export function fadeAlpha(f) {
 function drawFade(screen, f) {
   const ctx = screen.ctx, S = screen.scale, W = VIEW_W * S, H = VIEW_H * S, x0 = screen.offX, y0 = screen.offY;
   const a = fadeAlpha(f);
-  if (f.kind === 'hazard') ctx.fillStyle = `rgba(74,14,30,${(0.55 * a * FX.flashes).toFixed(3)})`;
+  if (f.kind === 'hazard') ctx.fillStyle = `rgba(75,21,37,${(0.55 * a * FX.flashes).toFixed(3)})`;
   else if (f.kind === 'travel') ctx.fillStyle = `rgba(14,15,30,${Math.min(1, a * 1.1).toFixed(3)})`;
   else ctx.fillStyle = `rgba(12,10,22,${Math.min(1, a * 1.1).toFixed(3)})`;
   ctx.fillRect(x0, y0, W, H);
-  if (f.kind === 'death' && f.t < f.mid) {
-    const p = f.t / f.mid;
-    const g = ctx.createRadialGradient(x0 + W / 2, y0 + H / 2, Math.min(W, H) * (0.6 - 0.3 * p), x0 + W / 2, y0 + H / 2, Math.max(W, H) * 0.7);
-    g.addColorStop(0, 'rgba(106,37,63,0)');
-    g.addColorStop(1, `rgba(140,34,48,${(0.5 * (1 - p * 0.5) * FX.flashes).toFixed(3)})`);
-    ctx.fillStyle = g;
-    ctx.fillRect(x0, y0, W, H);
+  if (f.kind === 'hazard' || calm()) return;
+  // Inward rows of punch teeth. A reversed impression opens over the
+  // destination; darkness at the midpoint stays complete.
+  const death = f.kind === 'death';
+  ctx.globalAlpha = a*(1-a)*3.5;
+  for (let i=0; i<30; i++) {
+    const d = Math.round((death ? 30 : 16)*a*(1+Math.abs(i-14.5)/8));
+    for (const sign of [-1,1]) {
+      const x = x0+i*16*S, y = sign>0 ? y0 : y0+H;
+      ctx.fillStyle='#080a13';
+      ctx.fillRect(x,y,16*S,sign*d*S);
+      ctx.fillStyle=death ? '#764054' : '#45576a';
+      ctx.fillRect(x+S,y+sign*(d-1)*S,14*S,sign*S);
+      ctx.fillStyle='#080a13';
+      ctx.fillRect(x+4*S,y+sign*d*S,8*S,sign*3*S);
+    }
   }
+  ctx.globalAlpha = 1;
 }
 
 // --- boss bar (default when a boss module brings none): the same hostile plate as B6 and C8 ------
@@ -638,6 +678,10 @@ function well(ctx, S, x, y, w, h) {
   ctx.fillRect(x + S, y + S, w - 2 * S, h - 2 * S);
   ctx.fillStyle = k.metal[2];
   ctx.fillRect(x + S, y + h - S, w - 2 * S, S);
+  for (const end of [x+S,x+w-3*S]) {
+    ctx.fillStyle = '#c59569';
+    ctx.fillRect(end,y+S,2*S,2*S);
+  }
 }
 
 // --- dialog -----------------------------------------------------------------------------------------
@@ -655,11 +699,16 @@ function drawDialog(screen, world, ui, size, padActive) {
   const lines = wrapText(ctx, pg.text, W - portrait - pad * 3);
   const lh = Math.round(size * 1.4);
   const H = Math.max(portrait + pad * 2 - 4 * S, size * 1.6 + lines.length * lh + pad * 2 + 6 * S);
-  const x = Math.round(screen.offX + (VIEW_W * S - W) / 2), y = Math.round(screen.offY + VIEW_H * S - H - 14 * S);
+  const x = Math.round(screen.offX + (VIEW_W * S - W) / 2), y = Math.round(screen.offY + VIEW_H * S - H - size - 18 * S);
   plate(ctx, S, x, y, W, H);
   // Portrait: the speaker's own sprite in a recessed well, a pool of the district's lip light at its feet.
   const px0 = x + pad, py0 = y + pad - 2 * S, ph = H - pad * 2 + 4 * S;
   well(ctx, S, px0, py0, portrait, ph);
+  ctx.fillStyle = skin().metal[1];
+  for (let i=0; i<7; i++) {
+    const inset = (i-3)**2;
+    ctx.fillRect(px0+(4+6*i)*S,py0+(4+inset)*S,3*S,ph-(10+inset)*S);
+  }
   const def = ui.npc && NPCS[ui.npc], frames = def && art(def.sprite);
   if (frames) {
     ctx.fillStyle = FX.contrast ? '#000000' : skin().metal[0];
@@ -709,20 +758,82 @@ function pageAge(ui) {
   return ui.t - m.t0;
 }
 
+// The record is hung by its neck between the two halves of a punch.
+// The last page leaves a human-shaped hole, then the empty dies recur
+// over the completed run.
+function registration(ctx,S,cx,cy,released,small=false,impression='unit') {
+  const put = (c,x,y,w=1,h=1) => {
+    ctx.fillStyle = c;
+    ctx.fillRect(Math.round(cx+x*S),Math.round(cy+y*S),w*S,h*S);
+  };
+  const brass = '#b68c65', bone = '#ebcb97', deep = '#0c1020', shade = '#495269';
+  const gap = released ? 9 : 0;
+  for (const d of [-1,1]) {
+    const l = (c,x,y,w,h=1) => put(c,d*(x+gap),y,d*w,h);
+    l(shade,12,0,small ? 50 : 115);
+    l(shade,14,-3,small ? 31 : 82);
+    l(brass,14,3,small ? 24 : 51);
+    for (let i=0;i<6;i++) {
+      const h = 2 + (5-i)*(small ? 1 : 2);
+      l(shade,18+i*4,-h,2,h*2);
+      l(brass,18+i*4,-h,2);
+    }
+    for (let i=0;i<=10;i++) {
+      const dx = Math.round(Math.sqrt(121-i*i));
+      l(bone,dx,-i,2); l(brass,dx,i,2);
+    }
+    if (!small) {
+      for (let j=0;j<4;j++) {
+        l(shade,8+j*3,-44,1,29-j*3);
+        l(brass,7+j*3,-16-j*3,3,3);
+      }
+      for (let j=0;j<5;j++) l(brass,48+j*6,-7,2,2+j%2);
+      l(shade,1,13,1,10); l(brass,1,22,2,2);
+    }
+  }
+  if (impression === 'clock') {
+    for (let i=0;i<12;i++) {
+      const a = Math.PI*i/6;
+      put(bone,Math.round(Math.cos(a)*7),Math.round(Math.sin(a)*7));
+    }
+    put(brass,-1,-1,3,3);
+    for (let i=1;i<=5;i++) {
+      put(bone,-i,-i); put(brass,i,Math.round(i*0.5));
+    }
+    return;
+  }
+  const figure = (dx,cast) => {
+    put(cast,dx-2,-8,4,4); put(cast,dx-1,-4,2,3);
+    put(cast,dx-4,-1,8,2); put(cast,dx-3,1,6,4); put(cast,dx-2,5,4,4);
+    put(deep,dx,5,1,4); put(deep,dx-1,-6,3);
+  };
+  if (impression === 'ledger') {
+    for (const d of [-1,1]) {
+      put(brass,2*d,-8,6*d); put(brass,8*d,-8,d,15);
+      for (let j=0;j<4;j++) put(bone,3*d,-5+j*3,(j===3 ? 2 : 4)*d);
+      put(brass,d,7,8*d);
+    }
+    put(bone,0,-6,1,16);
+  } else if (impression === 'pair') {
+    figure(-5,bone); figure(5,'#8babab');
+  } else {
+    figure(0,released ? '#768394' : bone);
+    if (released) { put(deep,-5,-1,10,2); put(brass,-7,-1,2); put(brass,5,-1,2); }
+  }
+}
+
 function drawScene(screen, world, ui, size, padActive) {
   const ctx = screen.ctx, S = screen.scale, x0 = screen.offX, y0 = screen.offY, W = VIEW_W * S, H = VIEW_H * S;
   const page = ui.pages[Math.min(ui.page, ui.pages.length - 1)] || {};
   const open = Math.min(1, ui.t / 0.5), age = pageAge(ui), k = Math.min(1, age / 0.6);
   ctx.fillStyle = `rgba(12,13,26,${(0.93 * open).toFixed(3)})`;
   ctx.fillRect(x0, y0, W, H);
-  // A pool of cold daylight from far above: the only light in the scene.
-  const g = ctx.createRadialGradient(x0 + W / 2, y0 - H * 0.2, 0, x0 + W / 2, y0 - H * 0.2, H * 1.1);
-  g.addColorStop(0, `rgba(145,168,167,${(0.13 * open).toFixed(3)})`);
-  g.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(x0, y0, W, H);
-  const mark = art('wk_title_mark');
-  if (mark) { ctx.globalAlpha = 0.35 * open; px(ctx, S, mark[0], Math.round(x0 + (W - mark[0].width * S) / 2), y0 + 34 * S); ctx.globalAlpha = 1; }
+  ctx.globalAlpha = open;
+  const released = ui.id === 'registrar' && ui.page === ui.pages.length-1;
+  const impression = ui.id === 'registrar'
+    ? ['ledger','pair','pair','unit'][ui.page]
+    : ui.page === 1 ? 'clock' : 'unit';
+  registration(ctx,S,x0+W/2,y0+44*S,released,false,impression);
   ctx.globalAlpha = k * open;
   const maxW = 330 * S, lh = Math.round(size * 1.6);
   setFont(ctx, Math.round(size * 1.1), 'normal');
@@ -730,15 +841,15 @@ function drawScene(screen, world, ui, size, padActive) {
   let y = Math.round(y0 + H * 0.42 - (lines.length * lh) / 2);
   for (const l of lines) { shadowText(ctx, S, l, x0 + (W - ctx.measureText(l).width) / 2, y, UI.ink); y += lh; }
   if (page.mark) {
-    // A stamp: hard capitals in a double ruled box, in the fire of a registry seal.
+    // A stamp: hard capitals in a double ruled box, in the clay of a registry seal.
     y += 8 * S;
     setFont(ctx, size);
     const mw = ctx.measureText(page.mark).width + 16 * S, mh = size + 10 * S, mx = Math.round(x0 + (W - mw) / 2);
-    ctx.fillStyle = '#c8402c';
+    ctx.fillStyle = '#b0755c';
     ctx.fillRect(mx, y, mw, S); ctx.fillRect(mx, y + mh - S, mw, S); ctx.fillRect(mx, y, S, mh); ctx.fillRect(mx + mw - S, y, S, mh);
     ctx.fillRect(mx + 2 * S, y + 2 * S, mw - 4 * S, S); ctx.fillRect(mx + 2 * S, y + mh - 3 * S, mw - 4 * S, S);
     ctx.fillRect(mx + 2 * S, y + 2 * S, S, mh - 4 * S); ctx.fillRect(mx + mw - 3 * S, y + 2 * S, S, mh - 4 * S);
-    ctx.fillStyle = '#ee5a3e';
+    ctx.fillStyle = '#ffd293';
     ctx.fillText(page.mark, mx + 8 * S, y + 5 * S);
     y += mh;
   }
@@ -759,12 +870,13 @@ function drawScene(screen, world, ui, size, padActive) {
     });
   }
   ctx.globalAlpha = 1;
-  // Page marks: the current page a filled gold square, the others hollow.
+  // Index punched at the foot of the record.
   const n = ui.pages.length;
   for (let i = 0; i < n; i++) {
     const dx = Math.round(x0 + W / 2 + (i - (n - 1) / 2) * 8 * S - S), dy = y0 + H - 30 * S;
     ctx.fillStyle = i === ui.page ? gold : 'rgba(236,234,210,0.45)';
     ctx.fillRect(dx, dy, 3 * S, 3 * S);
+    if (i === ui.page) ctx.fillRect(dx-S,dy+4*S,5*S,S);
     if (i !== ui.page) { ctx.fillStyle = 'rgba(12,13,26,1)'; ctx.fillRect(dx + S, dy + S, S, S); }
   }
   footerHint(ctx, screen, page.choice
@@ -806,22 +918,22 @@ function drawRestMenu(screen, world, ui, size, padActive) {
   ctx.fillStyle = 'rgba(12,13,26,0.6)';
   ctx.fillRect(screen.offX, screen.offY, VIEW_W * S, VIEW_H * S);
   const rows = restRows(world), mods = rows.filter(r => r.kind === 'module');
-  const icons = art('wk_mod_icons');
+  const icons = moduleDies();
   // Text is large against the view at small window sizes: the plate widens to keep the detail
   // column readable, and grows to hold the longest explanation, so it never spills.
   const tv = size / S, grow = Math.max(0, Math.min(1, (tv - 4) / 7));
-  const lh = Math.round(size * 1.9), rowH = Math.max(lh, 15 * S), W = Math.round((340 + 86 * grow) * S), listW = Math.round((196 + 14 * grow) * S);
+  const lh = Math.min(Math.round(size * 1.9), Math.floor((VIEW_H*S-132*S)/Math.max(1,mods.length+2))), rowH = Math.max(lh, 15 * S), W = Math.round((340 + 86 * grow) * S), listW = Math.round((196 + 14 * grow) * S);
   const used = loadoutCost(run.equipped);
   const headH = 9 * S + Math.max(Math.round(size * 2.6), Math.round(size * 1.35) + 7 * S) + 9 * S;
   const listH = Math.round(size * 1.6) + rowH * Math.max(1, mods.length) + 4 * S + lh * 2 + 10 * S;
-  const dx0 = listW + 14 * S, dw = W - listW - 26 * S, tl = Math.round(size * 1.3);
+  const dx0 = listW + 14 * S, dw = W - listW - 26 * S, tl = Math.round(size * (tv > 12 ? 1.1 : 1.3));
   setFont(ctx, size, 'normal');
   const detailH = Math.max(0, ...rows.map(r => {
     const d = restDetail(ctx, r, dw, used);
     return (r.kind === 'module' ? Math.round(size * 1.5) + Math.round(size * 1.6) + 4 * S : 0) + (d.text.length + d.act.length) * tl + 12 * S;
   }));
   const H = headH + Math.max(listH, detailH) + 6 * S;
-  const { x, y } = panelBox(screen, W, H, -6);
+  const { x, y } = panelBox(screen, W, H, -13);
   plate(ctx, S, x, y, W, H);
   // Header: the rest's room and what resting did, on a band ruled in the district colour.
   headerBand(ctx, S, x, y, W, headH - 8 * S);
@@ -829,8 +941,12 @@ function drawRestMenu(screen, world, ui, size, padActive) {
   setFont(ctx, Math.round(size * 1.2));
   shadowText(ctx, S, `REST · ${(room ? room.name : '').toUpperCase()}`, x + 12 * S, y + 9 * S, gold);
   setFont(ctx, size, 'normal');
-  ctx.fillStyle = UI.dim;
-  ctx.fillText(ui.fresh ? 'A new rest. You will wake here.' : 'Health restored. The lamp remembers you.', x + 12 * S, y + 9 * S + Math.round(size * 1.5));
+  ctx.fillStyle = ui.fresh ? ice : UI.ink;
+  // A checked registration box acknowledges the rest without an audio cue.
+  const ack = y + 9*S + Math.round(size*1.5);
+  const unit = gu(size);
+  for (let i=0; i<7; i++) ctx.fillRect(x+12*S+i*unit,ack+Math.round(size/2)+(2-Math.abs(i-2))*unit,unit,2*unit);
+  ctx.fillText(ui.fresh ? 'A new rest. You will wake here.' : 'Health restored. The lamp remembers you.', x + 12 * S + 10*unit, y + 9 * S + Math.round(size * 1.5));
   // Capacity, top right: the number and a socket per point (ice: in use).
   setFont(ctx, size);
   const capLabel = `CAPACITY ${used}/${CAPACITY}`, cw = ctx.measureText(capLabel).width;
@@ -866,7 +982,7 @@ function drawRestMenu(screen, world, ui, size, padActive) {
     let tx = x + 16 * S;
     if (r.kind === 'module') {
       const ix = tx, iyy = top + Math.round((h - 12 * S) / 2);
-      if (r.fitted) { // a lit socket behind a fitted module: gold frame, warm well
+      if (r.fitted) { // a lit socket behind a fitted module
         ctx.fillStyle = gold;
         ctx.fillRect(ix - 2 * S, iyy - 2 * S, 16 * S, 16 * S);
         ctx.fillStyle = ink;
@@ -910,7 +1026,7 @@ function drawRestMenu(screen, world, ui, size, padActive) {
     }
     setFont(ctx, size, 'normal');
     for (const l of d.text) { ctx.fillStyle = UI.ink; ctx.fillText(l, dx, dy); dy += tl; }
-    if (d.act.length) {
+    if (d.act.length && !(ui.msg && ui.msgT > 0)) {
       dy += 4 * S;
       ctx.fillStyle = UI.dim;
       for (const l of d.act) { ctx.fillText(l, dx, dy); dy += tl; }
@@ -1077,10 +1193,9 @@ function dashed(ctx, S, ox, oy, a, b, color) {
 }
 
 function mapIcon(ctx, S, ox, oy, i, x, y, alpha = 1) {
-  const f = art('wk_map_icons');
-  if (!f) return;
+  const die = maskArt('map:'+i,mapDies[i],enamel);
   ctx.globalAlpha = alpha;
-  ctx.drawImage(f[i], Math.round(ox + (x - 3.5) * S), Math.round(oy + (y - 3.5) * S), 7 * S, 7 * S);
+  ctx.drawImage(die, Math.round(ox + (x - 3.5) * S), Math.round(oy + (y - 3.5) * S), 7 * S, 7 * S);
   ctx.globalAlpha = 1;
 }
 
@@ -1096,6 +1211,13 @@ function drawMap(screen, world, ui, size, padActive) {
   plate(ctx, S, px0 - 8 * S, py0 - 6 * S, fw * S, fh * S);
   ctx.fillStyle = '#0d0e1c';
   ctx.fillRect(px0, py0, W * S, H * S);
+  // Survey registration crosses on uncharted paper. They say nothing
+  // about whether a cell is occupied.
+  ctx.fillStyle = '#232b3c';
+  for (let x=1;x<GRID_W;x++) for (let y=1;y<GRID_H;y++) {
+    const u = px0+x*CW*S, v = py0+y*CH*S;
+    ctx.fillRect(u-S,v,3*S,S); ctx.fillRect(u,v-S,S,3*S);
+  }
   // Faint cell grid.
   ctx.fillStyle = 'rgba(236,234,210,0.04)';
   for (let x = 0; x <= GRID_W; x++) ctx.fillRect(px0 + x * CW * S, py0, S, H * S);
@@ -1113,7 +1235,7 @@ function drawMap(screen, world, ui, size, padActive) {
     if (e.locked) { mapIcon(ctx, S, px0, py0, MAP_ICON.blocked, e.x, e.y); continue; }
     if (e.sensed) {
       // Survey Lens: unexplored exits glow ice (pulsing unless motion is reduced) with a ring.
-      const a = still() ? 0.8 : 0.55 + 0.45 * Math.sin(t * 5);
+      const a = calm() ? 0.8 : 0.55 + 0.45 * Math.sin(t * 5);
       ctx.fillStyle = `rgba(136,255,250,${(0.25 * a).toFixed(3)})`;
       ctx.fillRect(Math.round(px0 + (e.x - 5) * S), Math.round(py0 + (e.y - 5) * S), 10 * S, 10 * S);
       ctx.fillStyle = ice;
@@ -1131,14 +1253,21 @@ function drawMap(screen, world, ui, size, padActive) {
   }
   if (run.info) {
     const p = world.player, at = worldPos(run.roomId, p.x + p.w / 2, p.y + p.h / 2);
-    if (cue(t, 1.5) || run.ui !== ui) mapIcon(ctx, S, px0, py0, MAP_ICON.player, at.x, at.y);
+    mapIcon(ctx, S, px0, py0, MAP_ICON.player, at.x, at.y, cue(t,1.5) ? 1 : 0.8);
   }
   // Side column: where you are, the key, the districts you have walked.
   const sx = px0 + (W + 18) * S, sw = Math.round(screen.offX + VIEW_W * S - 10 * S - sx);
-  let sy = py0;
+  let sy = py0+Math.max(0,Math.round(size*1.35)-15*S);
   const room = run.roomId && ROOMS[run.roomId];
   setFont(ctx, Math.round(size * 1.2));
   shadowText(ctx, S, 'MAP', sx, screen.offY + 10 * S, gold);
+  const count = String(m.rooms.length).padStart(2,'0');
+  ctx.fillStyle = UI.dim;
+  ctx.fillText(count,sx+sw-ctx.measureText(count).width,screen.offY+10*S);
+  const keyX = Math.round(sx+sw-ctx.measureText(count).width-10*S);
+  ctx.fillRect(keyX,screen.offY+13*S,7*S,6*S);
+  ctx.fillStyle = ink;
+  ctx.fillRect(keyX+S,screen.offY+14*S,5*S,4*S);
   rule(ctx, S, sx, screen.offY + 10 * S + Math.round(size * 1.35), sw);
   setFont(ctx, size);
   if (room) {
@@ -1153,7 +1282,7 @@ function drawMap(screen, world, ui, size, padActive) {
   const legend = [[MAP_ICON.player, 'You'], [MAP_ICON.rest, 'Rest'], [MAP_ICON.npc, 'Someone met'], [MAP_ICON.shortcut, 'Opened way'], [MAP_ICON.blocked, 'Shut']];
   if (m.bosses.length) legend.push([MAP_ICON.boss, 'Danger']);
   // A legend line is at least as tall as its icon (7 view px), so the icons never overlap.
-  const llh = Math.max(Math.round(size * 1.35), 8 * S), mid = l => l + Math.round(size / 2);
+  const llh = Math.max(Math.min(size>12*S ? 14*S : 15*S, Math.round(size * 1.35)), 9 * S), mid = l => l + Math.round(size / 2);
   for (const [i, label] of legend) {
     const cy = Math.round(sy + llh / 2) - Math.round(size / 2);
     mapIcon(ctx, S, sx + 4 * S, screen.offY, i, 0, (mid(cy) - screen.offY) / S);
@@ -1212,13 +1341,12 @@ function completionCard(screen, world, size) {
     ['Modules', String(run.modules.size)],
     ['Deaths', String(run.deaths)],
   ];
-  const lh = Math.round(size * 1.45), big = Math.round(size * 1.6), W = 230 * S, H = 66 * S + big + rows.length * lh + Math.round(size * 1.6);
+  const lh = Math.round(size * 1.45), big = Math.round(size * 1.6), W = Math.max(250*S,33*size), H = 66 * S + big + rows.length * lh + Math.round(size * 1.6);
   const { x, y } = panelBox(screen, W, H);
   ctx.globalAlpha = k;
   plate(ctx, S, x, y, W, H);
   headerBand(ctx, S, x, y, W, 28 * S);
-  const mark = art('wk_title_mark');
-  if (mark) px(ctx, S, mark[0], Math.round(x + (W - mark[0].width * S) / 2), y + 8 * S);
+  registration(ctx,S,x+W/2,y+18*S,true,true);
   let yy = y + 38 * S;
   setFont(ctx, big);
   const title = 'IT NO LONGER COUNTS YOU', tw = ctx.measureText(title).width;
@@ -1230,7 +1358,10 @@ function completionCard(screen, world, size) {
     setFont(ctx, size, 'normal');
     shadowText(ctx, S, label, x + 20 * S, yy, UI.dim);
     setFont(ctx, size);
-    shadowText(ctx, S, value, x + W - 20 * S - ctx.measureText(value).width, yy, UI.ink);
+    const valueX = x+W-20*S-ctx.measureText(value).width;
+    ctx.fillStyle = skin().metal[1];
+    for (let sx=x+24*S+Math.ceil(ctx.measureText(label).width);sx<valueX-5*S;sx+=5*S) ctx.fillRect(sx,yy+size-S,S,S);
+    shadowText(ctx, S, value, valueX, yy, UI.ink);
     yy += lh;
   }
   setFont(ctx, size, 'normal');
@@ -1262,7 +1393,13 @@ export function drawWorksHud(screen, world, cam, padActive, { menuOpen = false, 
     if (L.hook) drawHookIcon(ctx, S, ox + L.hook.x * S, oy + L.hook.y * S, run, t);
     if (!menuOpen) drawPrompt(ctx, screen, cam, run, padActive, size);
     if (run.boss) {
-      if (run.boss.impl.drawBar) run.boss.impl.drawBar(screen, world, run.boss.st, screen);
+      if (run.boss.impl.drawBar) {
+        const st = run.boss.st;
+        const view = run.roomId === 'B6'
+          ? { ...screen, barSlot: (x,w,h) => docket(x,w,h,st,cam) }
+          : screen;
+        run.boss.impl.drawBar(screen,world,st,view);
+      }
       else drawDefaultBossBar(screen, world, run.boss);
     }
     const b = run.banner;

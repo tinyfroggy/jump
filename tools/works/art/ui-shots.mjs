@@ -26,6 +26,7 @@ import { join } from 'node:path';
 import { chromium, openPage, ready, BASE, DIST, ROOT } from '../browser-kit.mjs';
 import { recordWorks, installWorksReplay, ACTIONS } from '../replay.mjs';
 import { CLIPS } from '../clip-scripts.mjs';
+import { docket } from '../../../js/works/art/astra/ui/records.js';
 import { ROOMS } from '../../../js/works/rooms.js';
 
 const args = process.argv.slice(2);
@@ -66,11 +67,16 @@ async function shoot(page, name, caption, { before = null, variants = VARIANTS }
     const png = await page.evaluate(({ dev, before }) => {
       const J = window.JUMP, inp = J.input, was = inp.aimDevice;
       J.screen.resize();
+      // The replay pins padActive with an own getter. Only replace it for
+      // the unstepped render so the keyboard capture really uses keys.
+      const pinned = Object.getOwnPropertyDescriptor(inp,'padActive');
+      if (pinned?.configurable) Object.defineProperty(inp,'padActive',{configurable:true,value:dev==='pad'});
       inp.aimDevice = dev === 'pad' ? 'pad' : 'mouse';
       if (before) (0, eval)(before)();
       J.renderView();
       const url = document.querySelector('canvas').toDataURL('image/png');
       inp.aimDevice = was;
+      if (pinned?.configurable) Object.defineProperty(inp,'padActive',pinned);
       return url;
     }, { dev: v.dev, before: before ? String(before) : null });
     const file = `${name}@${v.s}x-${v.dev}.png`;
@@ -140,6 +146,11 @@ async function menus() {
   await page.evaluate(() => { window.JUMP.manual = true; });
   await step(page, 2);
   await shoot(page, 'title-continue', 'Title with a save: Continue and the save card', { before: pinTitle });
+  if (opt('extra')) {
+    await page.evaluate(async () => { (await import('/js/core/fx.js')).FX.textScale=1.25; });
+    await shoot(page,'large-continue','Continue at large text',{before:pinTitle});
+    await page.evaluate(async () => { (await import('/js/core/fx.js')).FX.textScale=1; });
+  }
   await pick(page, 'New Game'); await press(page, 'Enter', 4);
   await shoot(page, 'confirm-new-game', 'New Game confirmation (cursor on No)', { before: pinTitle });
   await press(page, 'Escape', 4);
@@ -199,6 +210,12 @@ async function rest() {
   await press(page, 'Escape', 6);
   await step(page, 30);
   await shoot(page, 'hud-modules', 'Play HUD with a fitted module');
+  if (opt('extra')) {
+    await page.evaluate(()=>{ const r=window.JUMP.world.works; r.modules.add('plate'); r.equipped=['plate']; });
+    await shoot(page,'plate-ready','Ledger Plate ready');
+    await page.evaluate(()=>{ window.JUMP.world.works.shieldUsed=true; });
+    await shoot(page,'plate-spent','Ledger Plate spent');
+  }
   await done(P, 'rest');
 }
 
@@ -320,6 +337,11 @@ async function play() {
   await r.to(d + 12); await shoot(r.page, 'fade-death-early', 'Death fade, first half');
   await r.to(d + 30); await shoot(r.page, 'fade-death', 'Death fade');
   const w = mark('a4-death-rest', 'woke');
+  if (opt('extra')) {
+    await r.to(w-12);
+    if (!await r.page.evaluate(()=>window.JUMP.world.works.fade?.kind==='death')) throw Error('missed respawn fade');
+    await shoot(r.page,'respawn-mid','Death return halfway through fade-in');
+  }
   await r.to(w + 4); await shoot(r.page, 'fade-respawn', 'Waking at the rest (respawn fade-in)');
   await r.to(w + 20); await shoot(r.page, 'hud-woke', 'Back at the rest');
   await done(r.P, 'death');
@@ -331,7 +353,19 @@ async function play() {
   await r.to(mark('c3-hook', 'pickup') + 60); await shoot(r.page, 'pickup-hook', 'The Hook found');
   await r.to(mark('c3-hook', 'hook_latch', 2) + 8); await shoot(r.page, 'hud-hook-latch', 'Hook latched (charge spent)');
   await done(r.P, 'hook');
-  // Travel fade: the first room change of the hook clip.
+  // The original comparison frame is an edge crossing. Only the lift
+  // and the hatch have a travel fade, so include a real ride as well.
+  if (opt('extra')) {
+    const P = await open(URL0+'?works=new&noscene&room=A7',{pred:'window.JUMP?.world?.works'});
+    await P.page.evaluate(()=>window.JUMP.world.works.flags.add('lift:C7'));
+    await standBy(P.page,'lift',1);
+    await press(P.page,'s',13);
+    if (!await P.page.evaluate(()=>window.JUMP.world.works.fade?.kind==='travel')) throw Error('missed lift fade');
+    await shoot(P.page,'lift-out','Lift closing');
+    await step(P.page,30);
+    await shoot(P.page,'lift-in','Lift arriving');
+    await done(P,'lift');
+  }
   const rooms = marks('c3-hook').filter(m => m.type === 'fade:travel' || m.type === 'room');
   if (rooms.length) {
     r = await replay('c3-hook');
@@ -392,6 +426,12 @@ async function access() {
   await shoot(P.page, 'access-title', 'Title with large text, high contrast, reduced motion', { before: pinTitle });
   await P.page.evaluate(() => window.JUMP.m4.scene('access')); await step(P.page, 2);
   await shoot(P.page, 'access-opts', 'Accessibility page with those settings on', { before: pinTitle });
+  if (opt('extra')) {
+    for (const id of ['controls','audio','credits']) {
+      await P.page.evaluate(id=>window.JUMP.m4.scene(id),id); await step(P.page,2);
+      await shoot(P.page,'large-'+id,'Large text '+id,{before:pinTitle});
+    }
+  }
   await done(P, 'access title');
   P = await open(`${URL0}?works=new&noscene&room=A4`, { legacy, pred: 'window.JUMP && window.JUMP.world && window.JUMP.world.works' });
   const { page } = P;
@@ -400,6 +440,20 @@ async function access() {
   await shoot(page, 'access-hud', 'HUD and prompt with large text and high contrast');
   await press(page, 's', 30);
   await shoot(page, 'access-rest', 'Rest menu with large text');
+  if (opt('extra')) {
+    await page.evaluate(async () => {
+      const { MODULE_IDS } = await import('/js/works/modules.js');
+      const r = window.JUMP.world.works;
+      for (const id of MODULE_IDS) r.modules.add(id);
+      r.equipped = ['plate'];
+    });
+    await step(page,2);
+    await shoot(page,'large-full-rest','All six modules, full capacity');
+    await press(page,'Enter',3);
+    await shoot(page,'large-rejection','Rejection at full capacity');
+    await page.evaluate(() => { const r=window.JUMP.world.works; r.ui.sel=4; r.ui.msg=''; });
+    await shoot(page,'large-plate','Fitted plate');
+  }
   await press(page, 'Escape', 6);
   await page.evaluate(() => window.JUMP.works.openUi({ kind: 'map' })); await step(page, 4);
   await shoot(page, 'access-map', 'Map with large text and high contrast');
@@ -514,6 +568,65 @@ async function b6() {
     }
     proof.moving[scale] = per;
     console.log(`  bar @${scale}x ${JSON.stringify(b)}: static faces under it at ${n}/${cams} cameras ${[...what].join(', ')}; fight steps with the weight / worker under it: ${JSON.stringify(per)}`);
+  }
+  // Keep the original fixed-slot proof above as a counterfactual. The
+  // actual strip can dock below a moving face. Measure its rendered alpha
+  // bounds on a transparent canvas using the real callback, including
+  // large text. Then check the boxes independently against every replay row.
+  proof.docked = {};
+  const profiles = await r.page.evaluate(async () => {
+    const { FX } = await import('/js/core/fx.js');
+    const old = FX.textScale, out = [];
+    const { impl, st } = window.JUMP.world.works.boss;
+    try {
+      for (const scale of [1, 2, 3]) for (const textScale of [1, 1.25]) for (const phase of [1, 2]) {
+        FX.textScale = textScale;
+        const canvas = document.createElement('canvas');
+        canvas.width = 480*scale; canvas.height = 100*scale;
+        const ctx = canvas.getContext('2d'), screen = { ctx, scale, offX:0, offY:0 };
+        let dims;
+        for (const open of [false,true]) {
+          impl.drawBar(screen,null,{ ...st, phase, active:true, defeated:false, open }, {
+            barSlot(x,w,h) { dims = { x, w, h }; return { x,w,y:2 }; },
+          });
+        }
+        if (!dims) continue;
+        const img = ctx.getImageData(0,0,canvas.width,canvas.height).data;
+        let pixels = 0;
+        for (let i=3;i<img.length;i+=4) if (img[i]) {
+          const x = (i>>2)%canvas.width/scale, y = Math.floor((i>>2)/canvas.width)/scale;
+          if (x<dims.x || x>=dims.x+dims.w || y<2 || y>=2+dims.h) throw Error('bar drew outside its box');
+          pixels++;
+        }
+        if (!pixels) throw Error('no boss bar');
+        out.push({ scale,textScale,phase,...dims });
+      }
+    } finally { FX.textScale = old; }
+    return out;
+  });
+  for (const p of profiles) {
+    const key = p.scale+'x-'+p.textScale+'-p'+p.phase;
+    const stats = proof.docked[key] = { ...p, steps:0, displaced:0, maxTop:0, overlaps:0, gridOverlaps:0 };
+    function check(st,cx,cy) {
+      const {x,w,y:top} = docket(p.x,p.w,p.h,st,{x:cx,y:cy});
+      const b = { x0:x,x1:x+w,y0:top,y1:top+p.h };
+      const faces = [...staticFaces(cx,cy),
+        {x0:st.wx-18-cx,x1:st.wx+18-cx,y0:st.wy-12-cy,y1:st.wy+12-cy},
+        {x0:st.bx-11-cx,x1:st.bx+11-cx,y0:st.by-15-cy,y1:st.by+15-cy}];
+      return { top, overlap:faces.some(f=>hit(f,b)) };
+    }
+    for (const q of rows) if (q.ph===p.phase) {
+      const { top, overlap } = check(q,q.cx,q.cy);
+      stats.steps++;
+      if (top!==2) stats.displaced++;
+      stats.maxTop = Math.max(stats.maxTop,top);
+      if (overlap) stats.overlaps++;
+    }
+    for (const stop of proof.phases) if (stop.phase===p.phase && stop.scale===1) {
+      for (const [cx,cy] of grid) if (check(stop.boss,cx,cy).overlap) stats.gridOverlaps++;
+    }
+    console.log('  actual placement',key,JSON.stringify(stats));
+    if (stats.gridOverlaps || stats.overlaps) problems.push('protected face overlap '+key);
   }
   await r.page.setViewportSize(SIZE[3]);
   await done(r.P, 'b6 proof');

@@ -6,11 +6,11 @@ import { FX } from '../core/fx.js';
 
 export const COLORS = {
   accent: '#ffca42',   // gold: titles, selection, interactables
-  dim: '#8d99a0',      // secondary text (cool iron grey)
-  border: '#536479',   // light rim metal
+  dim: '#acb9bd',      // secondary text (cool iron grey)
+  border: '#b98b60',   // light rim metal
   text: '#ecead2',     // cream type (the Intake's lip colour)
-  panel: 'rgba(23,25,49,0.62)',
-  panelSolid: 'rgba(23,25,49,0.92)',
+  panel: 'rgba(14,19,32,0.62)',
+  panelSolid: 'rgba(14,19,32,0.92)',
   active: 'rgba(255,202,66,0.16)',
   shade: 'rgba(12,13,26,0.62)',
   empty: '#ff4c26',    // fire: out of something, danger
@@ -19,7 +19,7 @@ export const COLORS = {
 };
 
 export function fontSize(screen) {
-  return Math.max(11, Math.round(3.6 * screen.scale * FX.textScale));
+  return Math.round(Math.max(11, 6.5 * screen.scale) * FX.textScale);
 }
 
 export function setFont(ctx, size, weight = 'bold') {

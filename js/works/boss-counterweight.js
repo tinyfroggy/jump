@@ -126,69 +126,45 @@ export function drawBossBar(ctxOrScreen, view, label, frac, phase, phases, open)
   const ctx = screen.ctx, S = screen.scale || 1, offX = screen.offX || 0, offY = screen.offY || 0;
   const vw = screen.w || VIEW_W;
   const size = fontSize({ scale: S }), q = Math.max(1, Math.round(size / 11));
-  const INK = '#171931', RIM = '#343e54', RIM_HI = '#536479', RIM_LO = '#242a40', CORE = '#1c2035';
-  const FIRE = '#ff4c26', FIRE_HI = '#ff9a6a', GOLD = '#ffca42', GOLD_LO = '#b98a1e', CREAM = '#ecead2', DIM = '#8d99a0', MILK = '#fffbd5';
-  setFont(ctx, size);
-  const big = 7 * q, small = 5 * q, gap = 3 * q, pipsW = phases * (big + gap) - gap;
-  const lw = Math.ceil(ctx.measureText(label).width);
-  const W = Math.round(Math.max(180 * S, lw + pipsW + 12 * q + 12 * S));
-  const barH = 2 * S + 2, x0 = Math.round(offX + (vw * S - W) / 2), y0 = Math.round(offY + 3 * S);
-  const ly = y0 + 4 * S, by = ly + size + 2 * S, H = by + barH + 4 * S - y0;
-  // The plate: ink edge, rim, a fire lip (a hostile plate), a recessed well.
-  ctx.fillStyle = INK; ctx.fillRect(x0, y0, W, H);
-  ctx.fillStyle = RIM; ctx.fillRect(x0 + S, y0 + S, W - 2 * S, H - 2 * S);
-  ctx.fillStyle = RIM_HI; ctx.fillRect(x0 + S, y0 + S, S, H - 2 * S);
-  ctx.fillStyle = RIM_LO; ctx.fillRect(x0 + W - 2 * S, y0 + S, S, H - 2 * S); ctx.fillRect(x0 + S, y0 + H - 2 * S, W - 2 * S, S);
-  ctx.fillStyle = FIRE; ctx.fillRect(x0 + S, y0 + S, W - 2 * S, S);
-  ctx.fillStyle = CORE; ctx.fillRect(x0 + 2 * S, y0 + 2 * S, W - 4 * S, H - 4 * S);
-  // Label with an ink shadow.
-  const tx = x0 + 6 * S;
-  ctx.fillStyle = INK; ctx.fillText(label, tx + q, ly + q);
-  ctx.fillStyle = CREAM; ctx.fillText(label, tx, ly);
-  // Phase marks (diamonds), right-aligned on the label line.
-  const diamond = (cx, cy, n, fill, hollow) => {
-    const r = (n / q - 1) / 2;
-    for (let i = -r; i <= r; i++) {
-      const span = r - Math.abs(i);
-      ctx.fillStyle = INK; ctx.fillRect(cx - (span + 1) * q, cy + i * q, (2 * span + 3) * q, q);
-    }
-    for (let i = -r; i <= r; i++) {
-      const span = r - Math.abs(i);
-      ctx.fillStyle = fill;
-      if (hollow && span > 0 && Math.abs(i) < r) { ctx.fillRect(cx - span * q, cy + i * q, q, q); ctx.fillRect(cx + span * q, cy + i * q, q, q); }
-      else ctx.fillRect(cx - span * q, cy + i * q, (2 * span + 1) * q, q);
-    }
-  };
-  const pcy = ly + Math.floor(size / 2 / q) * q;
-  let px = x0 + W - 6 * S - pipsW;
-  for (let i = 0; i < phases; i++) {
-    const cx = px + Math.floor(big / 2 / q) * q;
-    if (i === phase - 1) { diamond(cx, pcy, big, GOLD, false); ctx.fillStyle = MILK; ctx.fillRect(cx, pcy - 2 * q, q, q); }
-    else if (i < phase - 1) diamond(cx, pcy, big, DIM, true);
-    else diamond(cx, pcy, small, RIM_HI, false);
-    px += big + gap;
+  const black = '#0d1120', ember = '#ff4c26', cream = '#fff0cc', ice = '#88fffa';
+  setFont(ctx,size);
+  const name = Math.ceil(ctx.measureText(label).width), stamp = Math.ceil(ctx.measureText('OPEN').width)+6*q;
+  const pips = 8*q*phases;
+  const width = Math.min(264*S,Math.max(180*S, name+pips+stamp+14*q));
+  const H = size+7*S, X = Math.max(140*S,Math.round((vw*S-width)/2));
+  const slot = view?.barSlot?.(X/S,width/S,H/S);
+  const x = offX+(slot ? Math.round(slot.x*S) : X), y = offY+(slot?.y ?? 2)*S;
+  const W = slot ? Math.round(slot.w*S) : width;
+  const rect = (color,l,t,w,h) => { ctx.fillStyle=color; ctx.fillRect(x+l,y+t,w,h); };
+  // A strip of carbon paper. Keep the space for OPEN even with the
+  // jaws shut so the name and phase register never shift on a hit.
+  rect(black,2*S,0,W-4*S,H);
+  rect(black,0,2*S,W,H-4*S);
+  const by = size+3*S, bw = W-8*S, fw = Math.round(bw*Math.max(0,Math.min(1,frac)));
+  rect('#49303e',4*S,by,bw,3*S);
+  rect(open ? ice : ember,4*S,by,fw,3*S);
+  rect(open ? cream : '#ffa075',4*S,by,fw,S);
+  for (let i=1;i<10;i++) rect(black,4*S+Math.round(i*bw/10),by+S,S,2*S);
+  ctx.fillStyle = cream;
+  ctx.fillText(label,x+4*q,y+q,W-pips-stamp-12*q);
+  const ry = Math.round((size-5*q)/2)+q;
+  rect(open ? ice : ember,0,3*S,S,H-6*S);
+  rect(open ? ice : ember,W-S,3*S,S,H-6*S);
+  for (let i=0;i<phases;i++) {
+    const l = W-pips-3*q+8*q*i;
+    const c = i+1 === phase ? '#ffca42' : '#92a4ac';
+    rect(c,l,ry,5*q,5*q);
+    if (i+1 !== phase) rect(black,l+q,ry+q,3*q,3*q);
+    if (i+1 < phase) rect(black,l,ry+2*q,5*q,q);
+    if (i+1 === phase) rect(cream,l+q,ry+q,2*q,q);
   }
-  // The health slot.
-  const bx = tx, bw = x0 + W - 6 * S - bx, k = Math.max(0, Math.min(1, frac)), fw = Math.round(bw * k);
-  ctx.fillStyle = INK; ctx.fillRect(bx - S, by - S, bw + 2 * S, barH + 2 * S);
-  ctx.fillStyle = RIM_LO; ctx.fillRect(bx, by, bw, barH);
-  if (fw > 0) {
-    ctx.fillStyle = open ? GOLD : FIRE; ctx.fillRect(bx, by, fw, barH);
-    ctx.fillStyle = open ? MILK : FIRE_HI; ctx.fillRect(bx, by, fw, Math.max(1, Math.floor(barH / 3)));
-    if (open) { // hatching: diagonal stripes, fixed in place
-      ctx.fillStyle = GOLD_LO;
-      for (let yy = 0; yy < barH; yy++) for (let xx = (yy * 1) % 6; xx < fw; xx += 6) ctx.fillRect(bx + xx, by + yy, Math.min(2, fw - xx), 1);
-    }
-  }
-  ctx.fillStyle = INK; // ticks every tenth
-  for (let i = 1; i < 10; i++) ctx.fillRect(bx + Math.round((bw * i) / 10), by + Math.floor(barH / 2), Math.max(1, Math.floor(S / 2)), barH - Math.floor(barH / 2));
+  const sx = W-pips-6*q-stamp;
   if (open) {
-    // The OPEN tab, hanging under the plate's centre.
-    const ow = Math.ceil(ctx.measureText('OPEN').width) + 8 * q + 4 * S, oh = size + 4 * q, ox = Math.round(offX + (vw * S - ow) / 2), oy = y0 + H - S;
-    ctx.fillStyle = INK; ctx.fillRect(ox, oy, ow, oh + S);
-    ctx.fillStyle = GOLD; ctx.fillRect(ox + S, oy, ow - 2 * S, oh);
-    ctx.fillStyle = GOLD_LO; ctx.fillRect(ox + S, oy + oh - q, ow - 2 * S, q);
-    ctx.fillStyle = INK; ctx.fillText('OPEN', ox + Math.round((ow - ctx.measureText('OPEN').width) / 2), oy + 2 * q);
+    rect(ice,sx,q,stamp,size+q);
+    ctx.fillStyle=black;
+    ctx.fillText('OPEN',x+sx+3*q,y+q);
+  } else {
+    for (let i=0;i<5;i++) rect('#73505a',sx+Math.round(stamp*i/5),ry+q,2*q,3*q);
   }
 }
 

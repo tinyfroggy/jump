@@ -96,7 +96,7 @@ const PAGES = {
         return {
           label: ACTION_LABELS[a], value: `${keys.padStart(kw)}   |   ${pad.padEnd(pw)}`,
           run: () => Object.assign(menu, { screen: 'rebind', rebind: { action: a, label: ACTION_LABELS[a], t: 0 } }),
-          help: 'Enter / A, then press the new key (sets the first key) or controller button (sets the first button). A key used elsewhere is swapped.',
+          help: 'Enter / A, then press a key or button to replace the first binding. Used bindings swap.',
         };
       }),
       { label: 'Stick deadzone', value: actions.deadzone().toFixed(2), adjust: dir => actions.setDeadzone(dir), help: 'Right-stick aim deadzone. Raise it if aim drifts when you let go.' },

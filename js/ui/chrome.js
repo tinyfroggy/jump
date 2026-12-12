@@ -1,12 +1,5 @@
-// Menu chrome (MV-04 "Works plates"): every panel of the game is a plate cut from the district it is
-// shown in. One pixel of ink, a cast metal rim with a bright lip along its top edge (the same lip
-// that marks every safe floor in the world), and a recessed well; titles sit in a header band ruled
-// in the district's edge colour. Selection is gold (interactables), danger fire, the player's own
-// side ice (BIBLE §2 and §10). Drawn on the full-resolution canvas at the screen's integer scale S,
-// so every "pixel" here is an S x S block and stays square at any size.
-//
-// Pure presentation, deterministic: no random numbers, no animation unless a time is passed in, and
-// none at all under reduced motion.
+// Shift records. Clipped corners, binding holes and short groups of index
+// marks belong to the paper. The moving brass reader picks out a single line.
 import { uiArt } from '../env/kit.js';
 import { FX } from '../core/fx.js';
 import { ENV_OPTS } from '../env/env.js';
@@ -16,9 +9,9 @@ export const PAL = { ink, gold, milk, fire, ice };
 
 // District skins: rim metal (shadow to light), the well's core, the lip and the edge colour.
 export const SKINS = {
-  A: { id: 'A', metal: intake.metal, core: intake.core, lip: intake.lip, edge: intake.far[2], text: intake.lip, dim: '#8d99a0' },
-  B: { id: 'B', metal: vertebrae.metal, core: vertebrae.core, lip: vertebrae.lip, edge: vertebrae.far[3], text: '#f3dcc0', dim: '#b48a80' },
-  C: { id: 'C', metal: registry.metal, core: registry.core, lip: registry.lip, edge: registry.far[2], text: registry.lip, dim: '#8fa293' },
+  A: { id: 'A', metal: intake.metal, core: '#101625', lip: intake.lip, edge: intake.far[2], text: intake.lip, dim: '#acb9bd' },
+  B: { id: 'B', metal: vertebrae.metal, core: '#1d1321', lip: vertebrae.lip, edge: vertebrae.far[3], text: '#f3dcc0', dim: '#d6aaa1' },
+  C: { id: 'C', metal: registry.metal, core: '#0e1922', lip: registry.lip, edge: registry.far[2], text: registry.lip, dim: '#abc3b6' },
 };
 let current = SKINS.A;
 // The skin of a world: the district of the Works room it is in (room ids start with the district
@@ -46,77 +39,77 @@ export const UI = {
 
 const still = () => !!ENV_OPTS.reduceMotion;
 
-// A plate. opts: fill (well), skin, lip (false: no bright lip, for small chips).
+const paper = '#e8cd9b', brass = '#b98b60', carbon = '#11111f';
+
+// The corner cuts are drawn inside the hit bounds. Keep the ink line on
+// miniature slips too, since these often sit over the lightest sky.
 export function plate(ctx, S, x, y, w, h, { fill = true, skin: k = current, lip = true } = {}) {
   x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h);
-  const u = S;
-  ctx.fillStyle = ink;
-  ctx.fillRect(x, y, w, h);
-  if (w < 4 * u || h < 4 * u) return;
-  ctx.fillStyle = FX.contrast ? '#3a3f4a' : k.metal[1];
-  ctx.fillRect(x + u, y + u, w - 2 * u, h - 2 * u);
-  ctx.fillStyle = FX.contrast ? '#5a606c' : k.metal[2];
-  ctx.fillRect(x + u, y + u, u, h - 2 * u);
-  ctx.fillStyle = k.metal[0];
-  ctx.fillRect(x + u, y + h - 2 * u, w - 2 * u, u);
-  ctx.fillRect(x + w - 2 * u, y + u, u, h - 2 * u);
-  if (lip) {
-    ctx.fillStyle = FX.contrast ? milk : k.lip;
-    ctx.fillRect(x + u, y + u, w - 2 * u, u);
+  const large = h >= 40*S && w >= 76*S, n = large ? 4 : 2;
+  const cut = (c, d) => {
+    ctx.fillStyle = c;
+    const l = x+d*S, t = y+d*S, width = w-2*d*S, height = h-2*d*S;
+    ctx.fillRect(l,t+n*S,width,height-2*n*S);
+    for (let i = 0; i < n; i++) {
+      const m = (n-i)*S;
+      ctx.fillRect(l+m,t+i*S,width-2*m,S);
+      ctx.fillRect(l+m,t+height-(i+1)*S,width-2*m,S);
+    }
+  };
+  if (w < 10*S || h < 10*S) {
+    ctx.fillStyle = carbon; ctx.fillRect(x,y,w,h); return;
   }
-  if (fill && w > 6 * u && h > 6 * u) {
-    ctx.fillStyle = FX.contrast ? '#000000' : k.core;
-    ctx.fillRect(x + 3 * u, y + 3 * u, w - 6 * u, h - 6 * u);
-    ctx.fillStyle = ink;
-    ctx.fillRect(x + 3 * u, y + 3 * u, w - 6 * u, u);
-    ctx.fillRect(x + 3 * u, y + 3 * u, u, h - 6 * u);
+  cut(carbon,0);
+  cut(FX.contrast ? milk : lip ? brass : k.metal[2],1);
+  if (fill) cut(FX.contrast ? '#000000' : k.core,2);
+  if (!large) return;
+  for (const sign of [-1,1]) {
+    const edge = sign < 0 ? x : x+w;
+    for (const top of [y+6*S,y+h-8*S]) {
+      ctx.fillStyle = k.metal[1];
+      ctx.fillRect(edge-sign*2*S,top,-sign*3*S,3*S);
+      ctx.fillStyle = paper;
+      ctx.fillRect(edge-sign*2*S,top,-sign*2*S,S);
+    }
   }
-  // Two rivets on the rim's lower corners.
-  if (w > 24 * u && h > 12 * u) {
-    ctx.fillStyle = k.metal[3];
-    ctx.fillRect(x + 2 * u, y + h - 3 * u, u, u);
-    ctx.fillRect(x + w - 3 * u, y + h - 3 * u, u, u);
-  }
+  ctx.fillStyle = k.metal[1];
+  for (let i = -3; i <= 3; i++) ctx.fillRect(Math.round(x+w/2)+i*4*S,y+h-4*S,2*S,2*S);
 }
 
-// The M4 name, kept for every caller (chapter cards, toasts): a plate.
 export function frame(ctx, S, x, y, w, h, opts = {}) { plate(ctx, S, x, y, w, h, opts); }
 
-// A header band inside a plate's well: darker metal, ruled underneath in the district's edge colour
-// with a short gold gauge mark at the left. Returns the y under the rule.
 export function headerBand(ctx, S, x, y, w, h, k = current) {
-  const u = S;
-  ctx.fillStyle = FX.contrast ? '#111111' : k.metal[0];
-  ctx.fillRect(x + 4 * u, y + 4 * u, w - 8 * u, h);
-  ctx.fillStyle = FX.contrast ? milk : k.edge;
-  ctx.fillRect(x + 4 * u, y + 4 * u + h, w - 8 * u, u);
-  ctx.fillStyle = gold;
-  ctx.fillRect(x + 4 * u, y + 4 * u + h - u, 6 * u, 2 * u);
-  return y + 5 * u + h;
-}
-
-// A ruled line across a plate (between sections): edge colour, fading out at both ends in steps.
-export function rule(ctx, S, x, y, w, k = current) {
-  const u = S, steps = 4;
-  ctx.fillStyle = FX.contrast ? milk : k.edge;
-  for (let i = 0; i < steps; i++) {
-    ctx.globalAlpha = (i + 1) / (steps + 1);
-    ctx.fillRect(x + i * 2 * u, y, 2 * u, u);
-    ctx.fillRect(x + w - (i + 1) * 2 * u, y, 2 * u, u);
+  ctx.fillStyle = FX.contrast ? '#000000' : k.metal[0];
+  ctx.fillRect(x+6*S,y+4*S,w-12*S,h);
+  ctx.fillStyle = FX.contrast ? milk : brass;
+  ctx.fillRect(x+5*S,y+4*S+h,w-10*S,S);
+  for (const dir of [-1,1]) {
+    const end = dir === 1 ? x : x+w;
+    ctx.fillStyle = paper;
+    ctx.fillRect(end+dir*5*S,y+4*S+h,dir*10*S,S);
+    ctx.fillRect(end+dir*5*S,y+2*S+h,dir*3*S,3*S);
   }
-  ctx.globalAlpha = 1;
-  ctx.fillRect(x + steps * 2 * u, y, w - steps * 4 * u, u);
+  return y+5*S+h;
 }
 
-// Selected row: a faint gold wash, a solid gold bar at the left, the chevron, and a gold tick at the
-// right end, so the row reads as chosen by shape as well as by colour.
+export function rule(ctx, S, x, y, w, k = current) {
+  ctx.fillStyle = FX.contrast ? milk : k.metal[2];
+  ctx.fillRect(x+4*S,y,w-8*S,S);
+  ctx.fillStyle = FX.contrast ? milk : brass;
+  ctx.fillRect(x,y-S,2*S,3*S);
+  ctx.fillRect(x+w-2*S,y-S,2*S,3*S);
+}
+
 export function selection(ctx, S, x, y, w, h, color = gold) {
-  const u = S;
-  ctx.fillStyle = color === gold ? UI.sel : 'rgba(255,76,38,0.16)';
-  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = color === gold ? '#4a352c' : '#561f2b';
+  ctx.fillRect(x+2*S,y,w-4*S,h);
   ctx.fillStyle = color;
-  ctx.fillRect(x, y, 2 * u, h);
-  ctx.fillRect(x + w - u, y + u, u, h - 2 * u);
+  ctx.fillRect(x,y,2*S,h);
+  for (let i = 0; i < 4; i++) {
+    const d = (4-i)*S;
+    ctx.fillRect(x+w-d,y+i*S,d,S);
+    ctx.fillRect(x+w-d,y+h-(i+1)*S,d,S);
+  }
 }
 
 // The chevron cursor: a 4 x 7 pixel arrow with an ink edge. t (seconds) nudges it one pixel at
@@ -186,8 +179,8 @@ export function inkText(ctx, S, text, x, y, color = UI.ink) {
 export const gu = size => Math.max(1, Math.round(size / 11));
 const FACE = new Set(['A', 'B', 'X', 'Y']);
 const ARROWS = { Up: 'up', Down: 'down', Left: 'left', Right: 'right' };
-const CAP = () => (FX.contrast ? '#2a2e38' : '#3d465c');
-const CAP_DARK = '#22283a';
+const CAP = () => (FX.contrast ? '#303746' : '#435468');
+const CAP_DARK = '#1f293c';
 
 function arrow(ctx, u, cx, cy, dir, color) {
   // An arrow five pixels long: a three-step head and a two-pixel shaft, centred on (cx, cy).
@@ -266,10 +259,10 @@ export function glyph(ctx, S, name, x, y, size, { pad = false, draw = true, lit 
     ctx.fillRect(x + c, y, w - 2 * c, h);
     ctx.fillRect(x, y + c, w, h - 2 * c);
     ctx.fillRect(x + u, y + u, w - 2 * u, h - 2 * u);
-    ctx.fillStyle = lit ? gold : CAP();
+    ctx.fillStyle = lit ? gold : '#98d1ce';
     ctx.fillRect(x + c, y + u, w - 2 * c, h - 2 * u);
     ctx.fillRect(x + u, y + c, w - 2 * u, h - 2 * c);
-    ctx.fillStyle = lit ? ink : milk;
+    ctx.fillStyle = carbon;
     ctx.fillText(name, Math.round(x + (w - tw) / 2), ty);
     return w;
   }
@@ -282,12 +275,12 @@ export function glyph(ctx, S, name, x, y, size, { pad = false, draw = true, lit 
   if (pad) { ctx.fillRect(x + u, y, w - 2 * u, h); ctx.fillRect(x, y + u, w, h - 2 * u); } else ctx.fillRect(x, y, w, h);
   ctx.fillStyle = lit ? '#b98a1e' : CAP_DARK;
   ctx.fillRect(x + u, y + u, w - 2 * u, h - 2 * u);
-  ctx.fillStyle = lit ? gold : CAP();
+  ctx.fillStyle = lit ? gold : pad ? '#98d1ce' : paper;
   ctx.fillRect(x + u, y + u, w - 2 * u, h - 3 * u);
-  if (!pad) { ctx.fillStyle = lit ? milk : '#5a6580'; ctx.fillRect(x + u, y + u, w - 2 * u, u); }
-  const fg = lit ? ink : milk;
+  if (!pad) { ctx.fillStyle = lit ? milk : '#fff1bf'; ctx.fillRect(x + u, y + u, w - 2 * u, u); }
+  const fg = carbon;
   if (arrowKey) arrow(ctx, u, x + w / 2, y + (h - u) / 2, arrowKey, fg);
-  else { ctx.fillStyle = fg; ctx.fillText(label, x + 3 * u, ty - Math.round(u / 2)); }
+  else { ctx.fillStyle = fg; ctx.fillText(label, x + 3 * u, ty - (h>size ? Math.round(u/2) : 0)); }
   return w;
 }
 
