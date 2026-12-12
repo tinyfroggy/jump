@@ -15,6 +15,7 @@ import * as B3 from './b3/b3.js';
 import { ROOM_ART } from './art/rooms/index.js';
 import { richGrid } from './art/grid.js';
 import { HERO, FOES, BOSSES, PROPS, FRAMES, initActors } from './art/actors.js';
+import './art/actors/index.js';
 
 // Rooms drawn by an art module (B6 is the lab's B3 boss chamber, mirrored).
 export const SCENES = Object.fromEntries(Object.entries(ROOM_ART).filter(([, m]) => m));
