@@ -174,3 +174,11 @@
   and NOTES.md copied to dist/mv04/audio/sfx-v2/ (untracked). Nobody has listened to them yet.
 - Checks at 6668ba5: 377/377 tests; routes all 3 reached (bosses won); browser smoke 41/41; perf
   display rates PASS. Not pushed. Next: user play-test 3.
+- Trial fix: A8 trial foes hunt (the leash home of trackers and flayers follows the player), so
+  none idles out of reach over the pits and stalls a wave. Showcase clips (bot input, seeded):
+  fun-kills-stay, fun-vessel-map, fun-trial, fun-brawl-b2, c9-clerk; the brawl helper fires only
+  when the gun can fire (no dry clicks). Replay accepts the 'map' action.
+- Review media (untracked): dist/mv04/showcase/sound-tour.mp4 (every new sound, labelled,
+  peak-normalised) and fixes-reel.mp4 (7 clips with title cards, game mix, browser replays with
+  matching checksums, audio rendered offline). Nobody has listened to them yet.
+- Checks: 377/377 tests; routes all 3 reached (C-first boss won, deaths 0; skip-guns boss won).

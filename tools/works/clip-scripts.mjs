@@ -4,6 +4,7 @@
 // feedback like a player would (positions, cooldowns, the boss's tells). Nothing is teleported and
 // no game state is written. Every script checks its own outcome and throws if it was not reached.
 import { counterweightBot, registrarBot } from './boss-bots.mjs';
+import { canFire, currentWeapon } from '../../js/weapons/arsenal.js';
 
 const T = 16;
 
@@ -247,3 +248,133 @@ function bossClip(room, name, mk, title) {
 }
 CLIPS['b6-counterweight'] = bossClip('B6', 'counterweight', counterweightBot, 'B6 Counterweight Pit: the Counterweight beaten (jump the sweep, bat the rivets back, strike the opened core)');
 CLIPS['c8-registrar'] = bossClip('C8', 'registrar', registrarBot, 'C8 Registrar Hall: the Registrar beaten through all three phases (curtain gaps, safe tiers, returned faces, the core)');
+
+// --- MV-04 "make it fun" showcase (play-test 3 review) -------------------------------------------
+// Fights like a plain player: the nearest live foe in sword reach is struck (aimed at it); one in
+// gun range is shot when the gun is ready. Returns true when it acted this step.
+function brawl(D, { reach = 44, range = 0, still = false } = {}) {
+  const p = D.p, w = D.w, sim = D.sim, I = sim.input;
+  const pc = { x: p.x + p.w / 2, y: p.y + p.h / 2 };
+  let best = null, bd = Infinity;
+  for (const e of w.enemies) {
+    if (e.dead) continue;
+    const d = Math.hypot(e.x + e.w / 2 - pc.x, e.y + e.h / 2 - pc.y);
+    if (d < bd) { bd = d; best = e; }
+  }
+  if (!best) return false;
+  const dx = best.x + best.w / 2 - pc.x, dy = best.y + best.h / 2 - pc.y;
+  // still: no sideways sword lunges (on a narrow pillar over spikes), only cuts at foes overhead
+  if (bd < reach && w.sword.cooldown <= 0 && (!still || (dy < -6 && Math.abs(dx) < 22))) { sim.aim(dx, dy); I.tap('sword'); return true; }
+  const gun = currentWeapon(w);
+  if (range && bd < range && gun && canFire(w, gun)) { sim.aim(dx, dy); I.tap('fire'); return true; }
+  return false;
+}
+const live = (w, pred = () => true) => w.enemies.filter(e => !e.dead && pred(e)).length;
+
+// Kills stay dead: the salvager in A2 is cut down, the hero goes back to A1 and returns: the floor
+// stays empty (before play-test 3 every room refilled on re-entry).
+CLIPS['fun-kills-stay'] = {
+  title: 'A2 Sorting Floor: a foe cut down stays dead after leaving the room and coming back',
+  start: {},
+  script(sim, api) {
+    const D = driver(sim, api), w = D.w, run = D.run();
+    D.wait(60);
+    D.walk(99, {
+      until: () => run.roomId !== 'A1', label: 'A1 -> A2',
+      each: () => {
+        if (D.col() > 20.5 && w.level.cracked.some(x => !x.broken) && w.sword.cooldown <= 0) { sim.aim(1, 0.15); sim.input.tap('sword'); return true; }
+        return false;
+      },
+    });
+    api.mark('a2');
+    D.walk(20, { label: 'to the salvager', until: () => live(w) === 0, each: () => brawl(D) });
+    D.until(() => live(w) === 0, 120 * 12, 'salvager down', () => brawl(D));
+    api.mark('killed');
+    D.wait(60);
+    D.walk(-5, { until: () => run.roomId === 'A1', label: 'back to A1' });
+    D.wait(90);
+    D.walk(99, { until: () => run.roomId === 'A2', label: 'into A2 again' });
+    api.mark('back');
+    D.walk(18, { label: 'where it stood' });
+    expect(live(w) === 0, 'A2 stays empty');
+    D.wait(150);
+  },
+};
+
+// A Vessel: in A8 the east wall's cracked face hides one (+1 max health); then the map: NEXT and
+// OPTIONAL goals, the goal rooms pulsing gold, rooms walked N/25.
+CLIPS['fun-vessel-map'] = {
+  title: 'A8 Sealed Bin: a Vessel behind a cracked face (+1 max health), then the map with its NEXT goal',
+  start: { room: 'A8', key: 'A6', grant: { guns: ['pistol'] } },
+  script(sim, api) {
+    const D = driver(sim, api), w = D.w, run = D.run(), I = sim.input;
+    D.wait(40);
+    D.walk(52.5, { label: 'to the east wall', each: () => brawl(D) });
+    D.until(() => live(w, e => e.x > 44 * T) === 0, 120 * 10, 'salvager down', () => brawl(D));
+    const max0 = run.maxHp;
+    D.walk(53.4, { label: 'at the face' });
+    D.until(() => !w.level.cracked.some(x => !x.broken && x.c > 50), 240, 'face cut', () => { if (w.sword.cooldown <= 0) { sim.aim(1, 0); I.tap('sword'); } });
+    api.mark('face');
+    D.walk(56, { until: () => run.maxHp > max0, label: 'the Vessel' });
+    expect(run.maxHp === max0 + 1, 'max health +1');
+    api.mark('vessel');
+    D.wait(240);
+    I.tap('map'); sim.step(1);
+    expect(run.ui && run.ui.kind === 'map', 'map open');
+    api.mark('map');
+    D.wait(480);
+    I.tap('map'); sim.step(1);
+    D.wait(60);
+  },
+};
+
+// The trial: past the cracked wall the gate shuts; three waves of trackers and flayers; the sniper
+// appears when the last falls.
+CLIPS['fun-trial'] = {
+  title: 'A8 Sealed Bin trial: the gate shuts, three waves, the sniper appears when the last foe falls',
+  start: { room: 'A8', key: 'A6', grant: { guns: ['pistol'] } },
+  script(sim, api) {
+    const D = driver(sim, api), w = D.w, run = D.run();
+    D.wait(40);
+    D.walk(46, {
+      label: 'to the cracked wall', until: () => !w.level.cracked.some(x => !x.broken && x.c === 44) && D.col() < 46.5,
+      each: () => {
+        if (brawl(D)) return true;
+        if (D.col() < 47.5 && w.level.cracked.some(x => !x.broken && x.c === 44) && w.sword.cooldown <= 0) { sim.aim(-1, 0.1); sim.input.tap('sword'); return true; }
+        return false;
+      },
+    });
+    D.wait(20);
+    D.walk(38, { until: () => run.trial && run.trial.active, label: 'into the hall' });
+    api.mark('trial');
+    // Hold the pillar (cols 19-23) and fight whatever comes.
+    D.until(() => run.flags.has('trial:A8'), 120 * 150, 'trial cleared', () => {
+      if (run.fade) return;
+      if (brawl(D, { reach: 46, still: true })) return; // no gun here: its recoil throws the hero off the pillar
+      const c = D.col(), I = sim.input;
+      I.release('left'); I.release('right');
+      if (Math.abs(c - 21) > 0.8) I.hold(c > 21 ? 'left' : 'right');
+    });
+    sim.input.release('left'); sim.input.release('right');
+    api.mark('cleared');
+    D.wait(240);
+  },
+};
+
+// A crowded room: the Long Gallery (B2) from B1 (east end, heading west), fought through with the sword and the pistol:
+// hanged, flayers, eyes, pistons, trackers, salvagers (their new sounds).
+CLIPS['fun-brawl-b2'] = {
+  title: 'B2 Long Gallery: a crowded room fought through with the sword and the pistol (the new foe sounds)',
+  start: { room: 'B2', key: 'B1', grant: { guns: ['pistol'] } },
+  tail: 90,
+  script(sim, api) {
+    const D = driver(sim, api), run = D.run();
+    D.wait(40);
+    D.walk(151, { max: 120 * 80, label: 'through the gallery', until: () => run.deaths > 0 || D.col() < 154, each: () => brawl(D, { range: 150 }) });
+    // stand at the spike pit's edge and clear whatever is still coming
+    for (let i = 0; i < 120 * 5 && run.deaths === 0; i++) { brawl(D, { range: 150 }); sim.step(1); }
+    api.mark('end');
+    D.wait(60);
+  },
+};
+CLIPS['c9-clerk'] = bossClip('C9', 'clerk', registrarBot, "C9 Clerk's Office: the Clerk (optional mini boss) beaten, its two trackers called in at the phase change");

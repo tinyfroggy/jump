@@ -16,7 +16,7 @@ import { makeSim, resetStorage, arsenal } from '../../tests/harness.mjs';
 
 const works = await import('../../js/works/run.js');
 export const SEED = 7;
-export const ACTIONS = ['left', 'right', 'up', 'down', 'jump', 'sword', 'fire', 'next', 'prev', 'release', 'interact', 'confirm', 'back', 'slot1', 'slot2', 'slot3', 'slot4', 'slot5'];
+export const ACTIONS = ['left', 'right', 'up', 'down', 'jump', 'sword', 'fire', 'next', 'prev', 'release', 'interact', 'confirm', 'back', 'slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'map'];
 export const SWITCH = 'assisted';
 
 export function makeRandom(s) {

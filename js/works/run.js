@@ -945,7 +945,14 @@ function updateTrial(world, st, dt) {
     banner(run, 'TRIAL', `The way out is shut. ${st.def.waves.length} waves`, 2.2);
     return;
   }
-  for (const e of world.enemies) if (e.trialAdd === st && e.dead) e.respawnT = Infinity;
+  // Trial foes hunt: their home (the leash anchor of trackers and flayers) follows the player, so
+  // none idles out of reach over the pits and stalls the wave.
+  const pc = center(p);
+  for (const e of world.enemies) {
+    if (e.trialAdd !== st) continue;
+    if (e.dead) e.respawnT = Infinity;
+    else if ('homeX' in e) { e.homeX = pc.x - e.w / 2; e.homeY = pc.y - 40; }
+  }
   if (world.enemies.some(e => e.trialAdd === st && !e.dead)) return;
   st.t -= dt;
   if (st.t > 0) return;
