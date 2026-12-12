@@ -8,6 +8,7 @@
 // entries: explicit respawn cell [col, row] for a door key (feet stand in that cell)
 import { MAPS, DOORS, DOOR_GEOM, DOOR_TABLE } from './room-maps.js';
 import { DISTRICTS } from './layout.js';
+import { CUSTOM, customRoomIds } from './custom.js';
 
 const k = (keys, pad) => ({ keys, pad });
 
@@ -46,6 +47,13 @@ const META = {
   C8: { name: 'Registrar Hall', boss: 'registrar', entries: { C7: [4, 15] } },
   C9: { name: "Clerk's Office", boss: 'clerk', entries: { C6: [2, 23] }, params: { i: ['clerk'] } },
 };
+
+// The room editor's additions (./custom.js): new rooms, and new params for repainted shipped rooms.
+for (const id of customRoomIds()) if (!META[id]) {
+  const c = CUSTOM.rooms[id];
+  META[id] = { name: c.name || id, custom: true, ...(c.params ? { params: c.params } : {}), ...(c.entries ? { entries: c.entries } : {}), ...(c.cond ? { cond: c.cond } : {}) };
+}
+for (const [id, o] of Object.entries(CUSTOM.overrides)) if (META[id] && o && o.params) META[id] = { ...META[id], params: o.params };
 
 export const ROOMS = {};
 for (const [id, m] of Object.entries(META)) {

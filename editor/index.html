@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>JUMP · Developer tools</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="editor.css">
+  <style>
+    body { display: block; overflow: auto; height: auto; min-height: 100vh; }
+    .wrap { max-width: 860px; margin: 0 auto; padding: 28px 20px 60px; }
+    h1 { color: var(--gold); font-size: 20px; letter-spacing: .06em; margin: 0 0 4px; }
+    .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 22px 0; }
+    .card { display: block; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); text-decoration: none; color: var(--text); }
+    .card:hover { border-color: var(--gold); }
+    .card b { color: var(--gold); font-size: 15px; }
+    h2 { font-size: 13px; color: var(--gold); margin: 26px 0 8px; letter-spacing: .08em; text-transform: uppercase; }
+    li { margin: 4px 0; line-height: 1.5; }
+    code { background: var(--panel2); padding: 1px 5px; border-radius: 3px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>JUMP · DEVELOPER TOOLS</h1>
+    <div class="hint" id="server">checking the dev server…</div>
+    <div class="cards">
+      <a class="card" href="rooms.html"><b>Room editor →</b><p>Paint rooms tile by tile: rock, planks, spikes, slag, anchors, enemies and items. Add new rooms to the world map with their doors, check them with the game's own rules, save and play-test.</p></a>
+      <a class="card" href="sprites.html"><b>Character editor →</b><p>Draw pixel-art characters with palettes and animation frames, or start from one of the game's sprites. Turn a character into a new enemy type and place it in rooms.</p></a>
+    </div>
+    <h2>How it works</h2>
+    <ol>
+      <li>Start the game's dev server as usual: <code>PORT=8081 node tools/serve.mjs</code>, then open <code>http://127.0.0.1:8081/editor/</code>.</li>
+      <li>Edit, then <b>Save</b>. Saving writes <code>js/works/custom-data.js</code> and rebuilds the room maps (<code>js/works/room-maps.js</code>) with the same checks as the game build. If a check fails, nothing changes and the problem is listed.</li>
+      <li><b>▶ Play-test</b> opens the room in the real game in a new tab, with all guns and the hook (a test run: your save game is never touched).</li>
+      <li>Everything you make lives in that one file, so it goes into git like any other change. <b>Export JSON</b> / <b>Import JSON</b> move the same data between machines or back it up; the character editor also exports PNG sheets and <code>js/sprites*.js</code> files.</li>
+      <li>With the file empty the game is exactly as shipped.</li>
+    </ol>
+    <h2>Good to know</h2>
+    <ul>
+      <li>A room is made of screens of 30 x 17 tiles (one camera view each). The hero is about one tile big (8 x 14 pixels), so a one-tile gap fits them; a jump rises about 3 tiles and a double jump about 5; a running jump clears a gap of about 4.</li>
+      <li>Rooms need a closed rock border; only doors open it. A new door also tunnels through rock behind it, up to 6 tiles.</li>
+      <li>New rooms take their district's sky and terrain look; their back wall art is bare until an artist paints <code>js/works/art/rooms/&lt;id&gt;.js</code>.</li>
+      <li>Repainting a shipped room keeps its painted background, so keep big changes in line with the art.</li>
+      <li>New enemies borrow a proven behaviour (crawler, charger, shield, floater, shooter, pogo pod) and its sounds; you choose the name, health and look.</li>
+    </ul>
+  </div>
+  <script type="module">
+    import { serverUp } from './common.js';
+    serverUp().then(up => {
+      document.getElementById('server').innerHTML = up ? '<span style="color:var(--green)">Dev server found: saving is on.</span>'
+        : '<span style="color:var(--red)">No dev server: the editors can only export. Start it with PORT=8081 node tools/serve.mjs</span>';
+    });
+  </script>
+</body>
+</html>

@@ -1,30 +1,44 @@
 # JUMP — development guide
 
-This file is the same on both production branches.
+This copy is the `codex` branch's. `main` is kept untouched, so its copy still describes the older two-worktree layout.
 
-## Two games, one repository
+## Two games, one repository, one worktree
 
-| Game | Branch | Worktree | Port |
-|---|---|---|---|
-| **JUMP**, the original game: title, The First Trial, Training, Tutorial, Camera D, HUD C | `main` | `~/dev/jump` | 8080 |
-| **JUMP · The Unending Works**, the Metroidvania: 24 rooms, the Works HUD and the B3 look | `jump-metroidvania` | `~/dev/jump-metroidvania` | 8081 |
+Since 2026-12-13 there is a single worktree, `~/dev/jump`. Switch games with `git checkout`.
+
+| Game | Branch | Port |
+|---|---|---|
+| **JUMP**, the original game: title, The First Trial, Training, Tutorial, Camera D, HUD C | `main` (untouched) | 8080 |
+| **JUMP · The Unending Works**, the Metroidvania: 25 rooms, the Works HUD, Astra's art | `codex` | 8081 |
+| The Works with Claude's art (kept for comparison and reuse) | `claude` | 8081 |
+
+`codex` was called `jump-metroidvania` until 2026-12-13; the remote branch of that name is the older MV-03 state.
 
 - Both branches are authoritative, permanent and independently maintained.
 - **Never merge one into the other**, in either direction, and never rebase one onto the other.
 - A fix that both games need is committed on one branch and cherry-picked with `git cherry-pick -x` onto the other. One example is the stuck right-stick fix, `STICK_INTENT` in `js/core/input.js`. Check first that the other branch does not already have it.
-- `jump-metroidvania` started from `main` and still shares its engine: `js/core`, `js/entities`, `js/weapons`, `js/abilities`. A change to shared engine code on one branch is not on the other until it is cherry-picked deliberately.
-- Remote: `origin` is the private GitHub repository. Only `main` and `jump-metroidvania` are pushed, with plain pushes and no force. Tags, experiment branches, delivery ZIPs and review media stay local.
+- `codex` started from `main` and still shares its engine: `js/core`, `js/entities`, `js/weapons`, `js/abilities`. A change to shared engine code on one branch is not on the other until it is cherry-picked deliberately.
+- Remote: `origin` is the private GitHub repository. `main`, `codex` and `claude` are pushed, with plain pushes and no force, and only when asked. Tags, experiment branches, delivery ZIPs and review media stay local.
 
 ## Run
 
 Use Node 18 or newer. There is nothing to install and no dependencies.
 
 ```
-cd ~/dev/jump && PORT=8080 node tools/serve.mjs                  # the original game
-cd ~/dev/jump-metroidvania && PORT=8081 node tools/serve.mjs     # The Unending Works
+cd ~/dev/jump && git checkout main  && PORT=8080 node tools/serve.mjs    # the original game
+cd ~/dev/jump && git checkout codex && PORT=8081 node tools/serve.mjs    # The Unending Works
 ```
 
 Each game has its own origin, so saves and settings never mix. In the Works, all storage keys are prefixed with `jump-mv:` (`js/core/storage.js`).
+
+## Developer tools (codex)
+
+With the Works server running, open http://127.0.0.1:8081/editor/ :
+
+- **Room editor** (`editor/rooms.html`): paint room tiles, enemies and items, add new rooms and doors, validate, save and play-test.
+- **Character editor** (`editor/sprites.html`): pixel art with palettes and frames; turn a character into a new enemy type.
+
+Both save into `js/works/custom-data.js` through the dev server (`POST /__dev/custom`, loopback and same origin only), which then runs `tools/works/author-works.mjs` to validate the data and regenerate `js/works/room-maps.js`. A failed check changes nothing. With the file empty, the game is exactly as authored (`tests/editor-custom.test.mjs`). The play-test is `/?playtest=<room>[&from=<room>][&grant=none]`. It is a developer run, so it never reads or writes the save. Commit `custom-data.js` and `room-maps.js` together.
 
 ## Test
 
@@ -49,9 +63,9 @@ Generated output goes to `dist/`, which is ignored by git. Do not commit generat
 Do task work in a temporary worktree created from the game's branch, never on the other game's branch:
 
 ```
-git worktree add ../jump-<task> -b <task> jump-metroidvania     # or: main
+git worktree add ../jump-<task> -b <task> codex     # or: main
 # ... work, test, commit ...
-cd ~/dev/jump-metroidvania && git merge --ff-only <task>        # or in ~/dev/jump for main
+cd ~/dev/jump && git checkout codex && git merge --ff-only <task>
 git worktree remove ../jump-<task> && git branch -d <task>
 ```
 
@@ -64,7 +78,7 @@ Retired branches are kept as local annotated tags, `archive/*`:
 - `archive/m4-visual-identity`, `archive/m4.1-artistic-excellence`, `archive/m3-first-trial`;
 - `archive/stash-2026-12-11`.
 
-They also live in full Git bundles in `~/dev/jump-archive/`, which has `RECOVERY.md`. To look at one:
+`archive/t3-remake-gameplay-sfx` keeps Astra's SFX branch. The old `~/dev/jump-archive/` backup folder (bundles, delivery ZIPs) was moved to the system Trash on 2026-12-13. To look at one:
 
 ```
 git worktree add ../jump-restore-b3 archive/art-lab-b3     # detached, read-only by habit
@@ -75,6 +89,6 @@ Art Lab code is never merged into a production branch. Production-relevant parts
 ## Art direction
 
 - **The original game (`main`)** keeps its M4 / M4.1 visual identity and HUD C.
-- **The Unending Works** uses **B3 · The Lower Jaw** wherever finished B3 art exists: the hero, the Runner, the Palm/Lookout, orbs, rivets, levers, and the Counterweight chamber (B6) with its boss. Everything else keeps the Works art. See `js/works/b3/README.md` on `jump-metroidvania`.
+- **The Unending Works** uses **B3 · The Lower Jaw** wherever finished B3 art exists: the hero, the Runner, the Palm/Lookout, orbs, rivets, levers, and the Counterweight chamber (B6) with its boss. Everything else keeps the Works art. See `js/works/b3/README.md` on `codex`.
 - **All new drawing is done by Astra 6.3** (Codex `gpt-6.3-astra`, medium effort), never Sol 6.2. Rolling B3 out to more rooms or enemies is new art and needs its own brief.
 - B3 is never added to `main`, and nothing from the Works (rooms, systems, HUD, title) is added to the original game.

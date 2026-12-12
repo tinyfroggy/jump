@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>JUMP · Character Editor</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="editor.css">
+  <style>
+    .sprites .item { cursor: pointer; display: flex; align-items: center; gap: 8px; }
+    .sprites .item.on { border-color: var(--gold); background: var(--sel); }
+    .sprites canvas, .frames canvas { image-rendering: pixelated; background: #08070c; }
+    .pal { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
+    .sw { height: 26px; border: 1px solid var(--line); border-radius: 3px; cursor: pointer; position: relative; font-size: 9px; color: #fff; text-shadow: 0 0 2px #000; display: flex; align-items: end; justify-content: end; padding: 1px 2px; }
+    .sw.on { outline: 2px solid var(--gold); outline-offset: 1px; }
+    .sw.clear { background: repeating-conic-gradient(#2a2633 0 25%, #1a1720 0 50%) 0 0 / 8px 8px; }
+    .frames { display: flex; flex-wrap: wrap; gap: 4px; }
+    .frames .fr { border: 1px solid var(--line); border-radius: 3px; padding: 2px; cursor: pointer; text-align: center; font-size: 10px; color: var(--dim); }
+    .frames .fr.on { border-color: var(--gold); color: var(--gold); }
+    #anim { image-rendering: pixelated; background: #08070c; border: 1px solid var(--line); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>CHARACTER EDITOR</h1>
+    <button id="new">+ New</button>
+    <button id="dup">Duplicate</button>
+    <button id="rename">Rename</button>
+    <button id="del" class="danger">Delete</button>
+    <select id="fromgame" title="Copy one of the game's sprites as a starting point"></select>
+    <span class="sep"></span>
+    <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+    <button id="redo" title="Redo (Ctrl+Y)">Redo</button>
+    <span class="sep"></span>
+    <button id="save" class="primary" title="Save into the game (Ctrl+S)">Save</button>
+    <span class="grow"></span>
+    <button id="export">Export…</button>
+    <button id="import">Import…</button>
+    <a href="rooms.html">← Rooms</a>
+    <button id="help">Help</button>
+  </header>
+  <main>
+    <aside>
+      <h2>Your characters</h2>
+      <div class="list sprites" id="list"></div>
+      <h2>Tools</h2>
+      <div class="tools" id="tools"></div>
+      <div class="row" style="margin-top:6px">
+        <label style="min-width:0"><input type="checkbox" id="mirror"> mirror</label>
+        <label style="min-width:0"><input type="checkbox" id="onion" checked> onion skin</label>
+        <label style="min-width:0"><input type="checkbox" id="grid" checked> grid</label>
+      </div>
+      <div class="row"><button id="flipH" title="Flip this frame left-right">Flip ↔</button><button id="flipV" title="Flip this frame up-down">Flip ↕</button><button id="clear" class="danger">Clear frame</button></div>
+      <h2>Size</h2>
+      <div class="row"><label>Width</label><input type="number" id="w" min="1" max="64"></div>
+      <div class="row"><label>Height</label><input type="number" id="h" min="1" max="64"></div>
+      <div class="row"><select id="anchor"><option value="bottom">keep the feet (bottom)</option><option value="center">keep the centre</option><option value="topleft">keep the top left</option></select><button id="resize">Resize</button></div>
+      <div class="hint">For scale: the hero is 12 x 16, a Salvager 14 x 10, a Choir 16 x 18. A game tile is 16 x 16.</div>
+    </aside>
+    <div class="stage" id="stage"><canvas id="view"></canvas></div>
+    <aside class="right">
+      <h2>Colours</h2>
+      <div class="pal" id="pal"></div>
+      <div class="row"><input type="color" id="col"><button id="addcol">+ Add colour</button><button id="prune" title="Remove colours no frame uses">Tidy</button></div>
+      <div class="hint">Click a colour to paint with it; change it with the colour box (it changes every pixel that uses it). Right-click paints transparent.</div>
+      <h2>Frames</h2>
+      <div class="frames" id="frames"></div>
+      <div class="row"><button id="fadd">+ Blank</button><button id="fdup">Duplicate</button><button id="fleft">◀</button><button id="fright">▶</button><button id="fdel" class="danger">Delete</button></div>
+      <h2>Animation</h2>
+      <div class="row"><canvas id="anim" width="128" height="96"></canvas>
+        <div><div class="row"><label style="min-width:0">fps</label><input type="number" id="fps" min="1" max="30"></div>
+          <div class="row"><label style="min-width:0"><input type="checkbox" id="faces"> drawn facing left</label></div></div></div>
+      <h2>Use as an enemy</h2>
+      <div id="foe"></div>
+      <h2>Checks</h2>
+      <div class="msg" id="msg"><span class="hint">Save puts your characters and enemies into the game.</span></div>
+    </aside>
+  </main>
+  <footer>
+    <span>pixel <b id="at">-</b></span><span>colour <b id="what">-</b></span><span>zoom <b id="zoomv">-</b></span>
+    <span id="state"></span><span class="grow"></span><span id="server"></span>
+  </footer>
+  <dialog id="dlg"></dialog>
+  <script type="module" src="sprites.js"></script>
+</body>
+</html>

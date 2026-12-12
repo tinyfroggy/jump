@@ -52,6 +52,6 @@ export const ZONES = {
 // WorksLevel.def.id is local (A1), while world.levelId is namespaced (works:A1).
 export const WORKS_ZONES = { A: 'intake', B: 'vertebrae', C: 'registry' };
 export function zoneOf(id) {
-  const room = /^(?:works:)?([ABC])[1-9]$/.exec(id);
+  const room = /^(?:works:)?([ABC])[1-9][0-9]?$/.exec(id);
   return room ? WORKS_ZONES[room[1]] : ROOM_ZONE[id] || 'gate';
 }

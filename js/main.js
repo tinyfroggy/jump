@@ -15,7 +15,7 @@ import { startChapter, chapterRetry, hasSave, saveSummary, devEnterRoom, chapter
 import { exportJson, events } from './chapter/analytics.js';
 import { exportJson as worksExportJson, events as worksEvents, flushAnalytics as worksFlush } from './works/analytics.js';
 import { fmtTime } from './chapter/render.js';
-import { startWorks, hasSave as worksHasSave, saveSummary as worksSaveSummary, devEnterRoom as worksEnterRoom, openUi as worksOpenUi, MODE as WORKS_MODE, WORKS_ROOMS } from './works/run.js';
+import { startWorks, hasSave as worksHasSave, saveSummary as worksSaveSummary, devEnterRoom as worksEnterRoom, openUi as worksOpenUi, MODE as WORKS_MODE, WORKS_ROOMS, GUN_IDS } from './works/run.js';
 import './works/ui.js'; // The Unending Works: keyboard / mouse / controller input for its screens
 import { setDirection, DIRECTIONS } from './env/direction.js';
 import { ENV_OPTS, clearEnvCache, sceneStats } from './env/env.js';
@@ -261,9 +261,17 @@ else if (['new', 'continue'].includes(params.get('trial'))) {
   // Developer / capture: straight into The Unending Works (&room=<id> enters a room as a dev run,
   // which never touches the player's save).
   loadLevel(world, 'test');
-  startWorks(world, params.get('works'), { skipScene: params.has('noscene') });
+  startWorks(world, params.get('works'), { skipScene: params.has('noscene'), dev: params.has('room') });
   const room = params.get('room');
   if (room && WORKS_ROOMS[room]) worksEnterRoom(world, room);
+} else if (params.has('playtest')) {
+  // The editors' play-test (editor/): ?playtest=<room>[&from=<neighbour>][&grant=none]. A dev run:
+  // never saved, and it never clears the player's save. By default every gun and the Hook.
+  loadLevel(world, 'test');
+  startWorks(world, 'new', { skipScene: true, dev: true });
+  const room = params.get('playtest'), from = params.get('from');
+  const grant = params.get('grant') === 'none' ? null : { guns: [...GUN_IDS], hook: true };
+  worksEnterRoom(world, WORKS_ROOMS[room] ? room : 'A1', WORKS_ROOMS[from] ? from : null, grant);
 } else toTitle();
 // ?switch=manual|assisted|sequence: session override, the saved preference is untouched.
 if (SWITCH_MODES.includes(params.get('switch'))) setSwitchMode(world, params.get('switch'), { save: false });

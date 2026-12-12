@@ -4,6 +4,7 @@
 //
 //   node tools/works/author-works.mjs            write the module
 //   node tools/works/author-works.mjs A3 B5      also print those rooms with row/column numbers
+//   node tools/works/author-works.mjs --check    validate only (the editors' Validate button)
 import { writeFileSync } from 'node:fs';
 import { R, CW, CH } from './world.mjs';
 import { RECTS, roomBox } from '../../js/works/layout.js';
@@ -12,6 +13,9 @@ import './rooms-b.mjs';
 import './rooms-c.mjs';
 import { ADDED } from './foes-added.mjs';
 import { stampVessels } from './secrets.mjs';
+import { buildCustomRooms, customDoors, applyOverrides } from './custom-apply.mjs';
+
+const CHECK = process.argv.includes('--check'); // validate only: do not write the module
 
 // [roomA, roomB, opts]. opts.cell: which overlapping cell along the shared wall (default: L/R the
 // lowest, T/B the first); opts.off: tile offset of the opening inside that cell (L/R: top row of
@@ -27,6 +31,12 @@ export const DOOR_SPECS = [
 ];
 // Per-door overrides authored by the district files (key 'A1-A2'), merged into the specs.
 export const DOOR_OPTS = globalThis.__WORKS_DOOR_OPTS || (globalThis.__WORKS_DOOR_OPTS = {});
+
+// The room editor's new rooms and their doors (js/works/custom.js).
+const customErrors = [];
+buildCustomRooms(R, customErrors);
+DOOR_SPECS.push(...customDoors(R, customErrors));
+if (customErrors.length) { console.error(customErrors.join('\n')); console.error(`${customErrors.length} errors`); process.exit(1); }
 
 function sharedWall(a, b) {
   // Returns { orient: 'V' (a left|right of b) | 'H' (a above|below b), cells: [...world cell index along the wall], line }
@@ -54,11 +64,11 @@ for (const [a, b, o0] of DOOR_SPECS) {
   if (w.orient === 'V') {
     const cell = w.cells[o.cell ?? w.cells.length - 1];
     const top = cell * CH + (o.off ?? CH - 5);
-    doors.push({ a, b, sideA: w.aLeft ? 'R' : 'L', sideB: w.aLeft ? 'L' : 'R', from: top, to: top + size - 1, line: w.line * CW, shutter: !!o.shutter, orient: 'V' });
+    doors.push({ a, b, sideA: w.aLeft ? 'R' : 'L', sideB: w.aLeft ? 'L' : 'R', from: top, to: top + size - 1, line: w.line * CW, shutter: !!o.shutter, orient: 'V', deep: !!o.deep });
   } else {
     const cell = w.cells[o.cell ?? 0];
     const left = cell * CW + (o.off ?? 13);
-    doors.push({ a, b, sideA: w.aTop ? 'B' : 'T', sideB: w.aTop ? 'T' : 'B', from: left, to: left + size - 1, line: w.line * CH, shutter: !!o.shutter, orient: 'H' });
+    doors.push({ a, b, sideA: w.aTop ? 'B' : 'T', sideB: w.aTop ? 'T' : 'B', from: left, to: left + size - 1, line: w.line * CH, shutter: !!o.shutter, orient: 'H', deep: !!o.deep });
   }
 }
 
@@ -84,7 +94,10 @@ for (const d of doors) {
     for (let k = a; k <= b; k++) {
       const c = vert ? wall : k, r = vert ? k : wall;
       g.set(c, r, d.shutter ? 'H' : '.');
-      const ic = side === 'L' ? c + 1 : side === 'R' ? c - 1 : c, ir = side === 'T' ? r + 1 : side === 'B' ? r - 1 : r;
+      const dc = side === 'L' ? 1 : side === 'R' ? -1 : 0, dr = side === 'T' ? 1 : side === 'B' ? -1 : 0;
+      const ic = c + dc, ir = r + dr;
+      // An editor door (deep) tunnels in up to 6 tiles until it meets air; a shipped one must not need to.
+      if (d.deep) for (let s = 1; s <= 6 && ROCKY.has(g.at(c + dc * s, r + dr * s)); s++) g.set(c + dc * s, r + dr * s, '.');
       if (ROCKY.has(g.at(ic, ir))) errors.push(`${id}: rock behind door ${side}->${other} at ${ic},${ir}`);
     }
     (TABLE[id] || (TABLE[id] = [])).push({ to: other, side, wall, a, b, shutter: d.shutter });
@@ -97,6 +110,8 @@ for (const [id, list] of Object.entries(ADDED)) for (const [c, r, ch] of list) {
 }
 // Secrets: the Vessels' pockets and cracked closets (tools/works/secrets.mjs).
 stampVessels(R, errors);
+// Shipped rooms repainted in the room editor replace the generated grid (doors carved again).
+applyOverrides(R, TABLE, errors);
 // Every non-rock tile on a cell rectangle's outer ring (not shared with another of the room's own
 // cells) must be part of a door: no accidental openings into rock or another room.
 for (const [id, g] of Object.entries(R)) {
@@ -135,6 +150,7 @@ out.push('};');
 out.push(`export const DOORS = ${JSON.stringify(DOORS)};`);
 out.push(`export const DOOR_TABLE = ${JSON.stringify(TABLE)};`);
 out.push(`export const DOOR_GEOM = ${JSON.stringify(doors.map(d => ({ a: d.a, b: d.b, orient: d.orient, line: d.line, from: d.from, to: d.to, shutter: d.shutter })))};`, '');
+if (CHECK) { console.log(`check ok: ${Object.keys(R).length} rooms, ${DOORS.length} doors`); process.exit(0); }
 writeFileSync(new URL('../../js/works/room-maps.js', import.meta.url), out.join('\n'));
 for (const id of process.argv.slice(2)) if (R[id]) console.log(`${id} (origin ${R[id].box.ox},${R[id].box.oy})\n${R[id].print()}\n`);
 console.log(`wrote ${Object.keys(R).length} rooms, ${DOORS.length} doors`);

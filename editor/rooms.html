@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>JUMP · Room Editor</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="editor.css">
+</head>
+<body>
+  <header>
+    <h1>ROOM EDITOR</h1>
+    <select id="room" title="Room (Ctrl+O)"></select>
+    <button id="new" title="Add a new room to the world">+ New room</button>
+    <span class="sep"></span>
+    <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+    <button id="redo" title="Redo (Ctrl+Y)">Redo</button>
+    <span class="sep"></span>
+    <button id="validate" title="Run the game's map checks without saving">Validate</button>
+    <button id="save" class="primary" title="Save into the game (Ctrl+S)">Save</button>
+    <select id="from" title="Play-test: arrive through this door"></select>
+    <button id="play" title="Save, then play this room in a new tab (P)">▶ Play-test</button>
+    <span class="grow"></span>
+    <button id="export" title="Download all editor data as JSON">Export JSON</button>
+    <button id="import" title="Load editor data from a JSON file">Import JSON</button>
+    <a href="sprites.html">Characters →</a>
+    <button id="help">Help</button>
+  </header>
+  <main>
+    <aside>
+      <h2>Tools</h2>
+      <div class="tools" id="tools"></div>
+      <div class="row" style="margin-top:6px"><label>Brush</label><select id="size"><option>1</option><option>2</option><option>3</option></select>
+        <label style="min-width:0"><input type="checkbox" id="grid" checked> grid</label></div>
+      <div id="brushes"></div>
+    </aside>
+    <div class="stage" id="stage"><canvas id="view"></canvas></div>
+    <aside class="right">
+      <h2>World map</h2>
+      <canvas id="map" width="270" height="300" style="width:270px;height:300px;image-rendering:pixelated;cursor:pointer;background:#08070c;border:1px solid var(--line)"></canvas>
+      <div class="hint" id="maphint">Click a room to open it.</div>
+      <h2>Room</h2>
+      <div id="props"></div>
+      <h2>Doors</h2>
+      <div id="doors"></div>
+      <h2>Texts and parameters</h2>
+      <div id="params"></div>
+      <h2>Checks</h2>
+      <div class="msg" id="msg"><span class="hint">Validate runs the same checks as the game build.</span></div>
+    </aside>
+  </main>
+  <footer>
+    <span>tile <b id="at">-</b></span><span><b id="what">-</b></span><span>zoom <b id="zoomv">-</b></span>
+    <span id="state"></span><span class="grow"></span><span id="server"></span>
+  </footer>
+  <dialog id="dlg"></dialog>
+  <script type="module" src="rooms.js"></script>
+</body>
+</html>

@@ -193,7 +193,9 @@ function persist(run) {
 export function startWorks(world, mode = 'continue', opts = {}) {
   let data = mode === 'continue' ? loadSave(IDS) : null;
   const fresh = !data;
-  if (!data) { clearSave(); data = freshData(); }
+  // A developer run (the debug overlay, the editors' play-test) starts fresh in memory and never
+  // clears the player's save.
+  if (!data) { if (!opts.dev) clearSave(); data = freshData(); }
   const maxHp = HEALTH.max + data.taken.filter(t => t.startsWith('vessel:')).length;
   const run = {
     hp: maxHp, maxHp,

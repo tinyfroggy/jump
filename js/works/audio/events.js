@@ -8,8 +8,11 @@
 //   name     an SFX key (./sfx.js), or a control ('loop' / 'stopLoop' with key)
 //   music    a score event for the director: 'discovery' | 'death' | 'return' | 'rest'
 import { SFX } from './sfx.js';
+import { customFoes, BASE_SOUND } from '../custom.js';
 
 export const FOE = { wk_salvager: 'salvager', wk_eye: 'eye', wk_carrier: 'carrier', wk_piston: 'piston', wk_tracker: 'tracker', wk_choir: 'choir', wk_hanged: 'hanged', wk_flayer: 'flayer', wk_crier: 'crier' };
+// New enemy types from the editors sound like the shipped foe whose behaviour they borrow.
+for (const f of customFoes()) FOE[f.kind] = BASE_SOUND[f.base];
 const foeOf = e => (e && FOE[e.kind]) || null;
 const at = (o, extra = {}) => {
   const e = o && o.e;

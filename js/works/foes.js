@@ -13,10 +13,13 @@ import { registerEnemyKind, enemyKindDef } from '../entities/enemy.js';
 import { ART, drawSprite } from '../core/art.js';
 import { drawLookFoe, drawLookFoeDead } from './look.js';
 import { extraHurts } from './foes-extra.js';
+import { CUSTOM, customFoes, spriteCanvas } from './custom.js';
 
 export const FOE_OF = { c: 'wk_salvager', e: 'wk_eye', a: 'wk_carrier', p: 'wk_piston', t: 'wk_tracker', q: 'wk_choir', h: 'wk_hanged', f: 'wk_flayer', w: 'wk_crier' };
 export const AIR_FOES = new Set(['e', 'a', 't', 'h', 'f']);
 const EXTRA_KINDS = new Set(['wk_hanged', 'wk_flayer', 'wk_crier']);
+// New enemy types from the editors (./custom.js): a digit glyph, a proven behaviour, own hp and sprite.
+for (const f of customFoes()) { FOE_OF[f.glyph] = f.kind; if (f.air) AIR_FOES.add(f.glyph); }
 const BASE = { wk_salvager: 'crawler', wk_eye: 'sentry', wk_carrier: 'pod', wk_piston: 'charger', wk_tracker: 'drifter', wk_choir: 'bulwark' };
 export const BASE_OF = BASE;
 // The Works' foes are tougher than the chapter's (MV-04 play-test: "no challenge"): one more hit each (the salvager stays the 2-hit fodder).
@@ -75,6 +78,23 @@ export function registerFoes() {
       },
       // Dead foes draw only through an MV-04 hook (FOES[kind].dead); nothing otherwise.
       renderDead(g, e, world) { drawLookFoeDead(g, e, world, kind); },
+    });
+  }
+  for (const f of customFoes()) {
+    const def = enemyKindDef(f.base), sprite = CUSTOM.sprites[f.sprite];
+    let frames = null;
+    registerEnemyKind(f.kind, {
+      ...def,
+      base: f.base,
+      hp: Math.max(1, Math.min(99, Math.round(f.hp) || def.hp)),
+      render(g, e, world) {
+        if (!frames && sprite) frames = sprite.frames.map((_, i) => spriteCanvas(sprite, i)).filter(Boolean);
+        if (!frames || !frames.length) { if (def.render) def.render(g, e, world); return; }
+        const img = frames[Math.floor(e.animT * (sprite.fps || 6)) % frames.length];
+        if (e.hurtT > 0 && Math.floor(e.hurtT * 30) % 2) return; // hurt blink
+        if (f.air) mid(g, e, img); else feet(g, e, img, e.dir > 0 === !!sprite.facesLeft);
+      },
+      renderDead() {},
     });
   }
 }

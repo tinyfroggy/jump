@@ -182,3 +182,24 @@
   peak-normalised) and fixes-reel.mp4 (7 clips with title cards, game mix, browser replays with
   matching checksums, audio rendered offline). Nobody has listened to them yet.
 - Checks: 377/377 tests; routes all 3 reached (C-first boss won, deaths 0; skip-guns boss won).
+
+## 2026-12-13: one worktree, developer editors
+
+- Pushed codex (MV-04 state, was jump-metroidvania) and claude (was mv04-claude) to origin before
+  the move. One worktree now: ~/dev/jump with main (untouched), codex, claude. The four t3 worktrees
+  were removed (untracked files saved to dist/old-worktrees/*.tar; Astra's SFX branch kept as the tag
+  archive/t3-remake-gameplay-sfx). The ~/dev/jump-archive backup folder went to the system Trash.
+  Review media moved to ~/dev/jump/dist/.
+- Developer editors (http://127.0.0.1:8081/editor/): a room editor (paint tiles, foes, items; new
+  rooms on the world map with doors; validate, save, play-test) and a character editor (pixel art,
+  palettes, frames, onion skin, mirror; PNG/JSON import, PNG sheet / JSON / js/sprites*.js export;
+  a character can become a new enemy type, glyph 1-9, with a proven behaviour, own name, health and
+  look). Data: js/works/custom-data.js, saved by the dev server (POST /__dev/custom, loopback and
+  same origin only) which runs author-works.mjs (--check to validate only); a failed check restores
+  the file. New rooms take their district's sky, terrain and ambience; their back wall is bare until
+  painted. Empty data = the shipped game, byte for byte (tests/editor-custom.test.mjs).
+- Fix: a developer run (debug overlay `?works=new&room=`, the editors' play-test) no longer clears the
+  player's save when it starts.
+- Checks: 383/383 tests; browser smoke 41/41; route bots 12/12 reach their goals, but the fixed-step
+  determinism check fails (C-first at 30/144 Hz and jitter differ from 120 Hz). It fails the same way
+  at 9f1793d without the editors (4 of 4 differ there), so it predates this work; open.

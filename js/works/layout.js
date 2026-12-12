@@ -8,6 +8,7 @@
 //   - A7 <-> C7 is a lift through a shaft (cells SHAFT), not a door.
 //   - B3 <-> C3 is the maintenance arch: a crawl duct behind C5's machinery, drawn dashed on the map.
 import { WORKS_ZONES, ZONES } from '../env/zones.js';
+import { CUSTOM, customRoomIds } from './custom.js';
 
 export const CW = 30, CH = 17;
 
@@ -43,6 +44,8 @@ export const RECTS = {
   C8: [[7, 6, 2, 2]],
   C9: [[8, 4, 1, 2]], // MV-04: the Clerk's Office, an optional mini-boss arena behind C6
 };
+// New rooms drawn in the room editor (./custom.js): their cell rectangles join the world grid.
+for (const id of customRoomIds()) if (!RECTS[id]) RECTS[id] = CUSTOM.rooms[id].rects;
 export const SHAFT = [[6, 7, 1, 2]]; // the A7-C7 lift shaft (no room; drawn on the map)
 
 // Bounding box of a room in cells and its tile origin in world tiles.
