@@ -13,7 +13,7 @@ import { works, saveMod } from './works-kit.mjs';
 import { CUSTOM } from '../js/works/custom.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const EMPTY = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {} };
+const EMPTY = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
 const CW = 30, CH = 17;
 
 // A copy of the game code with `data` as the editors' data; author(args) runs the author tool there.
@@ -36,10 +36,11 @@ function oneCell(extra = []) {
   for (const { c, r, ch } of extra) g[r][c] = ch;
   return g.map(l => l.join(''));
 }
+const ART = { pic: { palette: { '.': null, a: '#ff0000' }, frames: [['aa', 'a.']] } };
 const A9 = (extra) => ({ name: 'Test Annex', rects: [[1, 11, 1, 1]], map: oneCell(extra), params: {} });
 
 test('editors: the repository ships empty editor data (the game is exactly as authored)', () => {
-  for (const k of ['rooms', 'overrides', 'foes', 'sprites']) assert.deepEqual(Object.keys(CUSTOM[k]), [], k);
+  for (const k of ['rooms', 'overrides', 'foes', 'sprites', 'scenery', 'blocks', 'reskins']) assert.deepEqual(Object.keys(CUSTOM[k]), [], k);
   assert.deepEqual(CUSTOM.doors, []);
 });
 
@@ -90,6 +91,14 @@ test('editors: bad data is refused with a message that names the room and tile, 
     [{ ...EMPTY, rooms: { A9: { ...A9(), map: oneCell().slice(1) } } }, /A9: the map must be 30 x 17/],
     [{ ...EMPTY, doors: [['A9', 'A6', {}]] }, /door A9-A6: unknown room/],
     [{ ...EMPTY, overrides: { A2: { map: oneCell() } } }, /A2: the map must be 60 x 17/],
+    [{ ...EMPTY, blocks: { brick: { art: 'nope', base: '#' } } }, /block brick: no drawing called 'nope'/],
+    [{ ...EMPTY, sprites: ART, blocks: { brick: { art: 'pic', base: '%' } } }, /block brick: unknown behaviour '%'/],
+    [{ ...EMPTY, sprites: ART, scenery: { Q4: { items: [] } } }, /scenery Q4: unknown room/],
+    [{ ...EMPTY, sprites: ART, scenery: { A2: { items: [{ art: 'pic', layer: 'middle', x: 0, y: 0 }] } } }, /layer must be sky, back or front/],
+    [{ ...EMPTY, sprites: ART, scenery: { A2: { items: [{ art: 'moon', layer: 'sky', x: 0, y: 0 }] } } }, /no drawing called 'moon'/],
+    [{ ...EMPTY, sprites: ART, scenery: { A2: { items: [], tiles: { '5,5': 'brick' } } } }, /no block called 'brick' at 5,5/],
+    [{ ...EMPTY, sprites: ART, reskins: { weapon_pistol: 'gun' } }, /reskin weapon_pistol: no drawing called 'gun'/],
+    [{ ...EMPTY, sprites: ART, foes: { 1: { name: 'Big', base: 'crawler', hp: 2000, sprite: 'pic', boss: true } } }, /enemy 1: health must be 1 to 999/],
   ];
   for (const [data, want] of cases) {
     const s = sandbox(data);
@@ -100,6 +109,29 @@ test('editors: bad data is refused with a message that names the room and tile, 
       assert.equal(readFileSync(join(s.dir, 'js/works/room-maps.js'), 'utf8'), readFileSync(join(ROOT, 'js/works/room-maps.js'), 'utf8'));
     } finally { s.done(); }
   }
+});
+
+test('editors: art layers, drawn blocks, reskins and a big boss pass and leave the maps untouched', () => {
+  const s = sandbox({
+    ...EMPTY, sprites: ART,
+    scenery: { A2: { hideSky: true, sky: ['#000000', '#223344'], items: [{ art: 'pic', layer: 'sky', x: 40, y: 20, depth: 0 }, { art: 'pic', layer: 'front', x: 0, y: 200, repeat: 32 }], tiles: { '3,15': 'brick' } } },
+    blocks: { brick: { art: 'pic', base: '#' } },
+    reskins: { weapon_pistol: 'pic', wk_salvager: 'pic' },
+    foes: { 1: { name: 'Big One', base: 'charger', hp: 300, sprite: 'pic', size: 3, boss: true } },
+  });
+  try {
+    const r = s.author();
+    assert.ok(r.ok, r.out);
+    assert.equal(readFileSync(join(s.dir, 'js/works/room-maps.js'), 'utf8'), readFileSync(join(ROOT, 'js/works/room-maps.js'), 'utf8'));
+  } finally { s.done(); }
+});
+
+test('editors: an art layer item lands where the editor shows it with the camera in the room middle', async () => {
+  const { roomMid } = await import('../js/works/custom-art.js');
+  const mid = roomMid(960, 272), at = (x, cam, d) => Math.round(x - cam * d - mid.x * (1 - d));
+  for (const d of [0, 0.2, 0.5, 1, 1.4]) assert.equal(at(700, mid.x, d), 700 - mid.x, `depth ${d}`);
+  assert.equal(at(100, 0, 0), at(100, 480, 0), 'depth 0 stays put on the screen');
+  assert.equal(at(100, 0, 1) - at(100, 480, 1), 480, 'depth 1 moves with the room');
 });
 
 test('editors: a repainted shipped room keeps its doors open even if painted shut', async () => {

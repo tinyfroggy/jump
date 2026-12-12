@@ -12,6 +12,9 @@
     <select id="room" title="Room (Ctrl+O)"></select>
     <button id="new" title="Add a new room to the world">+ New room</button>
     <span class="sep"></span>
+    <button id="mTiles" class="on" title="Paint the map: rock, planks, enemies, items, your blocks (Tab)">Tiles</button>
+    <button id="mArt" title="Place your drawings on the room's sky, back and front layers (Tab)">Art layers</button>
+    <span class="sep"></span>
     <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
     <button id="redo" title="Redo (Ctrl+Y)">Redo</button>
     <span class="sep"></span>
@@ -22,16 +25,31 @@
     <span class="grow"></span>
     <button id="export" title="Download all editor data as JSON">Export JSON</button>
     <button id="import" title="Load editor data from a JSON file">Import JSON</button>
-    <a href="sprites.html">Characters →</a>
+    <a href="sprites.html">Art editor →</a>
     <button id="help">Help</button>
   </header>
   <main>
     <aside>
-      <h2>Tools</h2>
-      <div class="tools" id="tools"></div>
-      <div class="row" style="margin-top:6px"><label>Brush</label><select id="size"><option>1</option><option>2</option><option>3</option></select>
-        <label style="min-width:0"><input type="checkbox" id="grid" checked> grid</label></div>
-      <div id="brushes"></div>
+      <div id="tileSide">
+        <h2>Tools</h2>
+        <div class="tools" id="tools"></div>
+        <div class="row" style="margin-top:6px"><label>Brush</label><select id="size"><option>1</option><option>2</option><option>3</option></select>
+          <label style="min-width:0"><input type="checkbox" id="grid" checked> grid</label></div>
+        <div id="brushes"></div>
+      </div>
+      <div id="artSide" hidden>
+        <h2>Show</h2>
+        <div class="row"><label style="min-width:0"><input type="checkbox" id="vGame" checked> game art</label>
+          <label style="min-width:0"><input type="checkbox" id="vTiles"> tile map</label></div>
+        <div class="row"><label style="min-width:0"><input type="checkbox" id="vSky" checked> sky</label>
+          <label style="min-width:0"><input type="checkbox" id="vBack" checked> back</label>
+          <label style="min-width:0"><input type="checkbox" id="vFront" checked> front</label></div>
+        <h2>Place a drawing</h2>
+        <div class="row"><label>on layer</label><select id="newLayer"><option value="sky">Sky (behind the walls)</option><option value="back" selected>Back (in front of the walls)</option><option value="front">Front (over the player)</option></select></div>
+        <div class="hint">Pick a drawing, then click in the room. Drag to move, Delete to remove.</div>
+        <div class="brushes" id="artList"></div>
+        <div class="row"><button id="reloadArt" title="Get the newest drawings saved by the Art editor (your room work is kept)">↻ Newest drawings</button><a href="sprites.html" target="jump-art">Art editor</a></div>
+      </div>
     </aside>
     <div class="stage" id="stage"><canvas id="view"></canvas></div>
     <aside class="right">
@@ -40,10 +58,20 @@
       <div class="hint" id="maphint">Click a room to open it.</div>
       <h2>Room</h2>
       <div id="props"></div>
-      <h2>Doors</h2>
-      <div id="doors"></div>
-      <h2>Texts and parameters</h2>
-      <div id="params"></div>
+      <div id="tileRight">
+        <h2>Doors</h2>
+        <div id="doors"></div>
+        <h2>Texts and parameters</h2>
+        <div id="params"></div>
+      </div>
+      <div id="artRight" hidden>
+        <h2>Room look</h2>
+        <div id="look"></div>
+        <h2>Selected</h2>
+        <div id="itemProps"></div>
+        <h2>Pictures in this room</h2>
+        <div class="list" id="items"></div>
+      </div>
       <h2>Checks</h2>
       <div class="msg" id="msg"><span class="hint">Validate runs the same checks as the game build.</span></div>
     </aside>

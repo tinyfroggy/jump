@@ -1,10 +1,12 @@
 // JUMP developer tool: the room editor. Paint the tile maps of The Unending Works, place foes and
 // items, add new rooms to the world grid with their doors, validate with the game's own map checks,
-// save into the game and play-test. See editor/README.md.
+// save into the game and play-test. Art layers mode places the art editor's drawings on a room's
+// sky, back and front layers (js/works/custom-art.js draws them in the game). See editor/README.md.
 import { MAPS, DOOR_TABLE } from '../js/works/room-maps.js';
 import { RECTS, CW, CH } from '../js/works/layout.js';
 import { ROOMS } from '../js/works/rooms.js';
-import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY } from './common.js';
+import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY, BLOCK_BASES } from './common.js';
+import { roomMid } from '../js/works/custom-art.js';
 
 const T = 16; // layer pixels per tile
 let data = EMPTY();
@@ -13,7 +15,8 @@ const savedNew = new Set(); // new rooms already in the generated maps (saved)
 let cur = null;             // { id, isNew, grid: [[ch]], w, h, cells, hist, redo }
 const open = {};            // per-room editing state, kept while switching rooms
 let dirty = false;
-let brush = '#', tool = 'pencil', brushSize = 1, showGrid = true;
+let brush = '#', brushBlock = null, tool = 'pencil', brushSize = 1, showGrid = true;
+let mode = 'tiles';         // 'tiles' | 'art'
 const view = { zoom: 2, x: 0, y: 0 };
 let hover = null, drag = null, spaceDown = false, placing = null, flash = null;
 
@@ -74,6 +77,29 @@ const shippedDoors = id => (DOOR_TABLE[id] || []).filter(d => !(data.doors || []
 const doorsOf = id => [...shippedDoors(id).map(d => ({ ...d, shipped: true })), ...editorDoors(id)];
 const isDoorTile = (c, r) => doorsOf(cur.id).some(d => (d.side === 'L' || d.side === 'R') ? c === d.wall && r >= d.a && r <= d.b : r === d.wall && c >= d.a && c <= d.b);
 
+// --- art: drawings, scenery, blocks ------------------------------------------------------------
+const artCache = new Map();
+function artCanvas(name, i = 0) {
+  const key = `${name}|${i}`;
+  if (!artCache.has(key)) artCache.set(key, data.sprites[name] ? frameCanvas(data.sprites[name], i) : null);
+  return artCache.get(key);
+}
+// The room's art layer data; with create, made when missing.
+function scOf(id, create = false) {
+  if (!data.scenery[id] && create) data.scenery[id] = { items: [], tiles: {} };
+  const sc = data.scenery[id];
+  if (sc) { sc.items = sc.items || []; sc.tiles = sc.tiles || {}; }
+  return sc || null;
+}
+const skinAt = (c, r) => { const sc = data.scenery[cur.id]; return (sc && sc.tiles && sc.tiles[`${c},${r}`]) || null; };
+// Empty room settings are dropped before saving.
+function tidyScenery() {
+  for (const [id, sc] of Object.entries(data.scenery)) {
+    if (sc.tiles) for (const [k, n] of Object.entries(sc.tiles)) if (!data.blocks[n]) delete sc.tiles[k];
+    if (!(sc.items || []).length && !Object.keys(sc.tiles || {}).length && !sc.hideSky && !sc.hideWall) delete data.scenery[id];
+  }
+}
+
 // --- tiles -----------------------------------------------------------------------------------
 const ROCK = new Set(['#', '%', 'X', 'Y', 'A', 'G', 'H']);
 const solidAt = (c, r) => { const ch = cur.grid[r] && cur.grid[r][c]; return ch === undefined || ROCK.has(ch); };
@@ -108,6 +134,11 @@ function paintTile(g, ch, x, y, c, r) {
     if (edge(1, 0)) g.fillRect(x + T - 1, y, 1, T);
     if (edge(0, 1)) g.fillRect(x, y + T - 1, T, 1);
   };
+  const skin = c !== undefined && cur.id && skinAt(c, r), blk = skin && data.blocks[skin];
+  if (blk && blk.base === ch) {
+    const img = artCanvas(blk.art);
+    if (img) { g.imageSmoothingEnabled = false; g.drawImage(img, x, y, T, T); return; }
+  }
   switch (ch) {
     case '.': return;
     case '#': rockish('#2c2840', '#6d6488'); return;
@@ -130,6 +161,7 @@ function paintTile(g, ch, x, y, c, r) {
 function brushSwatch(ch) {
   const c = h('canvas', { width: T, height: T });
   const g = c.getContext('2d');
+  if (ch.startsWith('blk:')) { const b = data.blocks[ch.slice(4)], img = b && artCanvas(b.art); if (img) { g.imageSmoothingEnabled = false; g.drawImage(img, 0, 0, T, T); } return c; }
   const saved = cur; cur = { grid: [[ch]] };
   paintTile(g, ch, 0, 0, 0, 0);
   cur = saved;
@@ -151,7 +183,8 @@ function openRoom(id) {
   lg = layer.getContext('2d');
   for (let r = 0; r < cur.h; r++) for (let c = 0; c < cur.w; c++) paintTile(lg, cur.grid[r][c], c * T, r * T, c, r);
   if (cur.view) Object.assign(view, cur.view); else fit();
-  location.hash = `room=${id}`;
+  location.hash = `room=${id}${mode === 'art' ? '&mode=art' : ''}`;
+  sel = -1; gameArt = null;
   refreshUi();
 }
 let layer = null, lg = null;
@@ -170,24 +203,34 @@ function commit() {
   renderParams();
 }
 function setDirty(v) { dirty = v; $('#state').innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>'; }
-function snapshot() { cur.hist.push(cur.grid.map(l => l.join(''))); if (cur.hist.length > 200) cur.hist.shift(); cur.redo.length = 0; }
+// Undo steps hold the map and the room's art layers together.
+const state = () => ({ map: cur.grid.map(l => l.join('')), sc: JSON.stringify(data.scenery[cur.id] || null) });
+function snapshot() { cur.hist.push(state()); if (cur.hist.length > 200) cur.hist.shift(); cur.redo.length = 0; }
 function restore(from, to) {
   if (!from.length) return;
-  to.push(cur.grid.map(l => l.join('')));
+  to.push(state());
   const s = from.pop();
-  cur.grid = s.map(l => [...l]);
+  cur.grid = s.map.map(l => [...l]);
+  const sc = JSON.parse(s.sc);
+  if (sc) data.scenery[cur.id] = sc; else delete data.scenery[cur.id];
+  if (sel >= ((sc && sc.items) || []).length) sel = -1;
   for (let r = 0; r < cur.h; r++) for (let c = 0; c < cur.w; c++) paintTile(lg, cur.grid[r][c], c * T, r * T, c, r);
-  commit(); draw();
+  setDirty(true); commit(); renderArt(); draw();
 }
-function setTile(c, r, ch) {
+function setTile(c, r, ch, block = null) {
   if (c < 0 || r < 0 || c >= cur.w || r >= cur.h || !inCells(c, r)) return;
-  if (cur.grid[r][c] === ch) return;
+  const had = skinAt(c, r);
+  if (cur.grid[r][c] === ch && had === block) return;
   cur.grid[r][c] = ch;
+  if (had !== block) {
+    if (block) scOf(cur.id, true).tiles[`${c},${r}`] = block; else delete data.scenery[cur.id].tiles[`${c},${r}`];
+    setDirty(true);
+  }
   repaint(c, r);
 }
-function stamp(c, r, ch) {
+function stamp(c, r, ch, block) {
   const n = GLYPHS[ch] && GLYPHS[ch].group !== 'terrain' && GLYPHS[ch].group !== 'hazard' || data.foes[ch] ? 1 : brushSize;
-  for (let dr = 0; dr < n; dr++) for (let dc = 0; dc < n; dc++) setTile(c + dc, r + dr, ch);
+  for (let dr = 0; dr < n; dr++) for (let dc = 0; dc < n; dc++) setTile(c + dc, r + dr, ch, block);
 }
 function lineCells(c0, r0, c1, r1) {
   const out = [], n = Math.max(Math.abs(c1 - c0), Math.abs(r1 - r0));
@@ -200,15 +243,17 @@ function rectCells(c0, r0, c1, r1, hollow) {
     if (!hollow || r === r0 || r === r1 || c === c0 || c === c1) out.push([c, r]);
   return out;
 }
-function flood(c, r, ch) {
-  const from = cur.grid[r] && cur.grid[r][c];
-  if (from === undefined || from === ch) return;
+function flood(c, r, ch, block = null) {
+  const keyAt = (x, y) => `${cur.grid[y][x]}|${skinAt(x, y) || ''}`;
+  if (!(cur.grid[r] && cur.grid[r][c] !== undefined)) return;
+  const from = keyAt(c, r);
+  if (from === `${ch}|${block || ''}`) return;
   const st = [[c, r]];
   let n = 0;
   while (st.length && n < 40000) {
     const [x, y] = st.pop();
-    if (x < 0 || y < 0 || x >= cur.w || y >= cur.h || cur.grid[y][x] !== from || !inCells(x, y)) continue;
-    setTile(x, y, ch); n++;
+    if (x < 0 || y < 0 || x >= cur.w || y >= cur.h || keyAt(x, y) !== from || !inCells(x, y)) continue;
+    setTile(x, y, ch, block); n++;
     st.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
   }
 }
@@ -231,6 +276,7 @@ function drawNow() {
   g.fillStyle = '#08070c'; g.fillRect(0, 0, cv.width, cv.height);
   g.imageSmoothingEnabled = false;
   g.setTransform(z, 0, 0, z, view.x * d, view.y * d);
+  if (mode === 'art') { drawArt(g); g.setTransform(1, 0, 0, 1, 0, 0); $('#zoomv').textContent = `${Math.round(view.zoom * 100)}%`; return; }
   g.drawImage(layer, 0, 0);
   // outside the room's cells: locked rock
   g.fillStyle = '#000000a0';
@@ -283,31 +329,34 @@ cv.addEventListener('contextmenu', e => e.preventDefault());
 cv.addEventListener('pointerdown', e => {
   cv.setPointerCapture(e.pointerId);
   const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
-  if (e.button === 1 || spaceDown || (e.button === 0 && tool === 'pan')) { drag = { pan: true, mx, my, vx: view.x, vy: view.y }; return; }
+  if (e.button === 1 || spaceDown || (e.button === 0 && tool === 'pan' && mode === 'tiles')) { drag = { pan: true, mx, my, vx: view.x, vy: view.y }; return; }
+  if (mode === 'art') return artDown(e, mx, my);
   const [c, rr] = toTile(mx, my);
-  if (e.altKey || tool === 'pick') { const ch = cur.grid[rr] && cur.grid[rr][c]; if (ch !== undefined) setBrush(ch); return; }
-  const ch = e.button === 2 ? '.' : brush;
+  if (e.altKey || tool === 'pick') { const ch = cur.grid[rr] && cur.grid[rr][c]; if (ch === undefined) return; const sk = skinAt(c, rr); setBrush(sk && data.blocks[sk] && data.blocks[sk].base === ch ? `blk:${sk}` : ch); return; }
+  const ch = e.button === 2 ? '.' : brush, block = e.button === 2 ? null : brushBlock;
   snapshot();
-  drag = { tool, ch, start: [c, rr], last: [c, rr] };
-  if (tool === 'pencil') stamp(c, rr, ch);
-  else if (tool === 'fill') { flood(c, rr, ch); drag = null; commit(); }
+  drag = { tool, ch, block, start: [c, rr], last: [c, rr] };
+  if (tool === 'pencil') stamp(c, rr, ch, block);
+  else if (tool === 'fill') { flood(c, rr, ch, block); drag = null; commit(); }
   draw();
 });
 cv.addEventListener('pointermove', e => {
   const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
   hover = toTile(mx, my);
+  if (mode === 'art') { artMove(e, mx, my); return; }
   const [c, rr] = hover;
   const ch = cur.grid[rr] && cur.grid[rr][c];
   $('#at').textContent = ch === undefined ? '-' : `${c}, ${rr}`;
-  $('#what').textContent = ch === undefined ? '-' : `${ch === '.' ? 'Air' : (data.foes[ch] ? `${data.foes[ch].name} (new enemy)` : (GLYPHS[ch] || {}).name || ch)}${isDoorTile(c, rr) ? ' · door' : ''}${inCells(c, rr) ? '' : ' · locked (outside the room)'}`;
+  $('#what').textContent = ch === undefined ? '-' : `${ch === '.' ? 'Air' : (data.foes[ch] ? `${data.foes[ch].name} (new enemy)` : (GLYPHS[ch] || {}).name || ch)}${skinAt(c, rr) ? ` · block ${skinAt(c, rr)}` : ''}${isDoorTile(c, rr) ? ' · door' : ''}${inCells(c, rr) ? '' : ' · locked (outside the room)'}`;
   if (drag && drag.pan) { view.x = drag.vx + mx - drag.mx; view.y = drag.vy + my - drag.my; }
-  else if (drag && drag.tool === 'pencil') { for (const [x, y] of lineCells(...drag.last, c, rr)) stamp(x, y, drag.ch); drag.last = [c, rr]; }
+  else if (drag && drag.tool === 'pencil') { for (const [x, y] of lineCells(...drag.last, c, rr)) stamp(x, y, drag.ch, drag.block); drag.last = [c, rr]; }
   draw();
 });
 cv.addEventListener('pointerup', () => {
+  if (mode === 'art' && drag && !drag.pan) { drag = null; renderArt(); draw(); return; }
   if (drag && !drag.pan) {
     const pv = preview();
-    if (pv) for (const [c, r] of pv) setTile(c, r, drag.ch);
+    if (pv) for (const [c, r] of pv) setTile(c, r, drag.ch, drag.block);
     commit();
   }
   if (drag && !drag.pan) cur.view = { ...view };
@@ -324,15 +373,22 @@ cv.addEventListener('wheel', e => {
 
 const TOOLS = [['pencil', 'Pencil', 'B'], ['rect', 'Fill rect', 'R'], ['box', 'Box', 'O'], ['line', 'Line', 'L'], ['fill', 'Bucket', 'F'], ['pick', 'Pick', 'I'], ['pan', 'Pan', 'H']];
 function setTool(t) { tool = t; for (const b of document.querySelectorAll('.tool')) b.classList.toggle('on', b.dataset.t === t); }
-function setBrush(ch) { brush = ch; for (const b of document.querySelectorAll('.brush')) b.classList.toggle('on', b.dataset.ch === ch); if (tool === 'pick' || tool === 'pan') setTool('pencil'); }
+function setBrush(ch) {
+  const blk = ch.startsWith('blk:') && data.blocks[ch.slice(4)];
+  brush = blk ? blk.base : ch; brushBlock = blk ? ch.slice(4) : null;
+  for (const b of document.querySelectorAll('#brushes .brush')) b.classList.toggle('on', b.dataset.ch === ch);
+  if (tool === 'pick' || tool === 'pan') setTool('pencil');
+}
 addEventListener('keydown', e => {
   if (e.target.closest('input, textarea, select, dialog')) return;
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); e.shiftKey ? restore(cur.redo, cur.hist) : restore(cur.hist, cur.redo); return; }
   if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); restore(cur.redo, cur.hist); return; }
   if ((e.ctrlKey || e.metaKey) && k === 's') { e.preventDefault(); save(); return; }
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'Tab') { e.preventDefault(); setMode(mode === 'art' ? 'tiles' : 'art'); return; }
   if (k === ' ') { spaceDown = true; e.preventDefault(); return; }
+  if (mode === 'art') { artKey(e, k); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
   const t = TOOLS.find(x => x[2].toLowerCase() === k);
   if (t) return setTool(t[0]);
   if (k === 'e') return setBrush('.');
@@ -356,16 +412,24 @@ function buildTools() {
   $('#grid').onchange = e => { showGrid = e.target.checked; draw(); };
 }
 function buildBrushes() {
-  const groups = [['terrain', 'Terrain'], ['hazard', 'Hazards'], ['foe', 'Enemies'], ['custom', 'Your enemies'], ['item', 'Items'], ['special', 'Shipped-room pieces']];
+  const groups = [['terrain', 'Terrain'], ['blocks', 'Your blocks'], ['hazard', 'Hazards'], ['foe', 'Enemies'], ['custom', 'Your enemies'], ['item', 'Items'], ['special', 'Shipped-room pieces']];
   const out = [];
   for (const [grp, title] of groups) {
+    if (grp === 'blocks') {
+      const names = Object.keys(data.blocks).filter(n => data.sprites[data.blocks[n].art]).sort();
+      out.push(h('h2', {}, title));
+      if (!names.length) { out.push(h('div', { class: 'hint' }, 'None yet. Draw a 16 x 16 block in the ', h('a', { href: 'sprites.html' }, 'Art editor'), ' and choose "Make it a block".')); continue; }
+      out.push(h('div', { class: 'brushes' }, names.map(n => { const key = `blk:${n}`, b = data.blocks[n];
+        return h('div', { class: 'brush' + (n === brushBlock ? ' on' : ''), 'data-ch': key, title: `${n}: ${BLOCK_BASES[b.base] || b.base}`, onclick: () => setBrush(key) }, brushSwatch(key), h('span', {}, n), h('span', { class: 'k' }, b.base === '.' ? 'deco' : b.base)); })));
+      continue;
+    }
     let list = grp === 'custom' ? Object.keys(data.foes).sort() : Object.keys(GLYPHS).filter(ch => GLYPHS[ch].group === grp);
     if (grp === 'special' && cur && cur.isNew) continue;
-    if (grp === 'custom' && !list.length) { out.push(h('h2', {}, title), h('div', { class: 'hint' }, 'None yet. Draw a character in the ', h('a', { href: 'sprites.html' }, 'Character editor'), ' and use it as an enemy.')); continue; }
+    if (grp === 'custom' && !list.length) { out.push(h('h2', {}, title), h('div', { class: 'hint' }, 'None yet. Draw one in the ', h('a', { href: 'sprites.html' }, 'Art editor'), ' and make it an enemy or boss.')); continue; }
     out.push(h('h2', {}, title));
     out.push(h('div', { class: 'brushes' }, list.map(ch => {
       const G = GLYPHS[ch] || {}, f = data.foes[ch];
-      return h('div', { class: 'brush' + (ch === brush ? ' on' : ''), 'data-ch': ch, title: f ? `${f.name}: ${f.base}, ${f.hp} hp (glyph ${ch})` : `${G.name} (glyph ${ch})`, onclick: () => setBrush(ch) },
+      return h('div', { class: 'brush' + (ch === brush && !brushBlock ? ' on' : ''), 'data-ch': ch, title: f ? `${f.name}: ${f.base}, ${f.hp} hp (glyph ${ch})` : `${G.name} (glyph ${ch})`, onclick: () => setBrush(ch) },
         brushSwatch(ch), h('span', {}, f ? f.name : G.name), h('span', { class: 'k' }, G.key || ch));
     })));
   }
@@ -383,7 +447,7 @@ function refreshUi() {
   sel.value = cur.id;
   const from = $('#from');
   from.replaceChildren(h('option', { value: '' }, 'arrive: default'), ...doorsOf(cur.id).map(d => h('option', { value: d.to }, `from ${d.to}`)));
-  buildBrushes(); renderProps(); renderDoors(); renderParams(); drawMap(); draw();
+  buildBrushes(); renderProps(); renderDoors(); renderParams(); renderArt(); drawMap(); draw();
 }
 function renderProps() {
   const id = cur.id, out = [];
@@ -396,13 +460,13 @@ function renderProps() {
       h('option', { value: '' }, 'district default'), ...shippedIds().map(s => h('option', { value: s, selected: r.like === s }, `like ${s} ${ROOMS[s] ? ROOMS[s].name : ''}`)))));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Size'), `${b.w} x ${b.h} screens (${b.cols} x ${b.rows} tiles)`));
     out.push(h('div', { class: 'row' }, h('button', { class: 'danger', onclick: () => deleteRoom(id) }, 'Delete room')));
-    out.push(h('div', { class: 'hint' }, 'A new room uses its district\'s sky and terrain look. Its back wall is bare until an artist paints it (js/works/art/rooms/).'));
+    out.push(h('div', { class: 'hint' }, 'A new room uses its district\'s sky and terrain look with a bare back wall: dress it up in Art layers (Tab).'));
   } else {
     out.push(h('div', { class: 'row' }, h('label', {}, 'Id'), h('b', {}, id), data.overrides[id] ? h('span', { class: 'badge' }, 'edited') : ''));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Name'), ROOMS[id] ? ROOMS[id].name : id));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Size'), `${b.w} x ${b.h} screens (${b.cols} x ${b.rows} tiles)`));
     if (data.overrides[id]) out.push(h('div', { class: 'row' }, h('button', { class: 'danger', onclick: () => revert(id) }, 'Revert to the shipped map')));
-    out.push(h('div', { class: 'hint' }, 'A shipped room keeps its painted background, so big changes may not match the art. Doors are kept open by the build.'));
+    out.push(h('div', { class: 'hint' }, 'A shipped room keeps its painted background, so big changes may not match the art (Art layers can hide or add to it). Doors are kept open by the build.'));
   }
   $('#props').replaceChildren(...out);
 }
@@ -558,7 +622,7 @@ function revert(id) {
 }
 
 // --- save, validate, play-test, files ------------------------------------------------------------
-const mine = () => ({ rooms: data.rooms, overrides: data.overrides, doors: data.doors });
+const mine = () => { tidyScenery(); return { rooms: data.rooms, overrides: data.overrides, doors: data.doors, scenery: data.scenery }; };
 function showResult(r, okText) {
   const box = $('#msg');
   if (r.ok) { box.replaceChildren(h('span', { class: 'ok' }, okText)); return; }
@@ -600,8 +664,8 @@ async function importJson() {
   let d;
   try { d = JSON.parse(text); } catch (e) { return toast(`Not JSON: ${e.message}`); }
   if (!d || typeof d !== 'object') return toast('Not editor data.');
-  if (!confirm('Replace the rooms, room edits and doors with the file\'s? (Characters and enemies are imported in the Character editor.)')) return;
-  data.rooms = d.rooms || {}; data.overrides = d.overrides || {}; data.doors = d.doors || [];
+  if (!confirm('Replace the rooms, room edits, doors and art layers with the file\'s? (Drawings, enemies and blocks are imported in the Art editor.)')) return;
+  data.rooms = d.rooms || {}; data.overrides = d.overrides || {}; data.doors = d.doors || []; data.scenery = d.scenery || {};
   for (const k of Object.keys(open)) delete open[k];
   setDirty(true);
   openRoom(cur.id in RECTS || data.rooms[cur.id] ? cur.id : shippedIds()[0]);
@@ -610,13 +674,243 @@ async function importJson() {
 function help() {
   const rows = [['Left drag', 'paint with the brush'], ['Right drag', 'erase (air)'], ['Alt + click', 'pick the tile under the cursor'], ['Wheel', 'zoom'], ['Space + drag, middle drag', 'pan'],
     ['B R O L F I H', 'pencil, filled rect, box, line, bucket, pick, pan'], ['1-7, E', 'rock, plank, crumble, cracked, anchor, spikes, slag; E = air'], ['G, 0, + -', 'grid, fit, zoom'],
-    ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['P', 'play-test']];
+    ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['P', 'play-test'], ['Tab', 'Tiles / Art layers'],
+    ['Art: click', 'select a picture, or place the picked drawing'], ['Art: drag', 'move (Shift: in steps of 8)'], ['Art: arrows', 'nudge 1 pixel (Shift: 8)'], ['Art: Delete, Ctrl+D', 'remove, duplicate'], ['Art: [ ]', 'send back / bring forward']];
   const dlg = $('#dlg');
   dlg.replaceChildren(h('h3', {}, 'Room editor'),
     h('table', { class: 'help' }, rows.map(([a, b]) => h('tr', {}, h('td', {}, h('span', { class: 'kbd' }, a)), h('td', {}, b)))),
-    h('p', { class: 'hint', style: 'max-width:520px' }, 'Rooms are made of screens of 30 x 17 tiles. The hero is about one tile big (8 x 14 pixels); a jump rises about 3 tiles and a double jump about 5; a running jump clears a gap of about 4. Keep a rock border round the room: only doors may open it. Save runs the game\'s own map checks; if one fails nothing is changed and the problem is listed under Checks (click it to see it). Everything you make is stored in js/works/custom-data.js; Export JSON gives you the same data as a file.'),
+    h('p', { class: 'hint', style: 'max-width:520px' }, 'Rooms are made of screens of 30 x 17 tiles. The hero is about one tile big (8 x 14 pixels); a jump rises about 3 tiles and a double jump about 5; a running jump clears a gap of about 4. Keep a rock border round the room: only doors may open it. Save runs the game\'s own map checks; if one fails nothing is changed and the problem is listed under Checks (click it to see it). Art layers: pictures on the Sky layer sit behind the room\'s walls, Back in front of the walls but behind the player, Front over everything. Depth sets how far away a picture is: 0 never moves on the screen (a moon), 0.2 is far away, 1 moves with the room, more than 1 is close to the camera. The dashed box is the screen with the camera in the middle of the room: the editor shows every picture as it looks from there. Everything you make is stored in js/works/custom-data.js; Export JSON gives you the same data as a file.'),
     h('div', { class: 'row' }, h('button', { onclick: () => dlg.close() }, 'Close')));
   dlg.showModal();
+}
+
+// --- art layers mode -------------------------------------------------------------------------
+// Pictures are stored in room pixels: the position each one has on screen with the camera in the
+// middle of the room (js/works/custom-art.js). The editor draws them all at those positions.
+let sel = -1, artPick = null, gameArt = null;
+const LAYERS = ['sky', 'back', 'front'];
+const LAYER_NAME = { sky: 'Sky', back: 'Back', front: 'Front' };
+const DEPTHS = [[0, 'stays on the screen (moon, stars)'], [0.1, 'very far'], [0.2, 'far (city, mountains)'], [0.5, 'middle distance'], [1, 'moves with the room'], [1.3, 'close to the camera']];
+const defaultDepth = layer => layer === 'sky' ? 0.2 : 1;
+const items = () => (data.scenery[cur.id] && data.scenery[cur.id].items) || [];
+const roomPx = () => ({ w: cur.w * T, h: cur.h * T });
+
+function setMode(m) {
+  mode = m;
+  $('#mTiles').classList.toggle('on', m === 'tiles'); $('#mArt').classList.toggle('on', m === 'art');
+  $('#tileSide').hidden = m === 'art'; $('#artSide').hidden = m !== 'art';
+  $('#tileRight').hidden = m === 'art'; $('#artRight').hidden = m !== 'art';
+  location.hash = `room=${cur.id}${m === 'art' ? '&mode=art' : ''}`;
+  drag = null; renderArt(); draw();
+}
+
+// The room as the game paints it (its baked sky, back wall and terrain), for placing pictures
+// around the shipped art. Built on demand; null when the room has no art module.
+let ART_MODS = null;
+async function bakeGameArt() {
+  if (!ART_MODS) {
+    try {
+      const [rooms, world, grid, env, custom] = await Promise.all([import('../js/works/art/rooms/index.js'), import('../js/works/art/astra/world.js'), import('../js/works/art/grid.js'), import('../js/env/env.js'), import('../js/works/custom.js')]);
+      custom.CUSTOM.scenery = {}; // the game's copy of the art layers stays out of the preview
+      ART_MODS = { ROOM_ART: rooms.ROOM_ART, room: world.room, richGrid: grid.richGrid, opts: { ...env.ENV_OPTS } };
+    } catch (e) { console.warn('room art preview', e); ART_MODS = { failed: e }; }
+  }
+  if (ART_MODS.failed) return null;
+  const id = cur.id, { w, h: hh } = roomPx();
+  const scene = ART_MODS.ROOM_ART[id] || ART_MODS.room(() => {});
+  const level = { glyph: cur.grid, cols: cur.w, rows: cur.h, width: w, height: hh, def: { id }, kind: null };
+  const mid = roomMid(w, hh);
+  const f = { id, level, grid: ART_MODS.richGrid(level), opts: ART_MODS.opts, view: { w: 480, h: 270 }, cam: { x: mid.x, y: mid.y }, t: 0, world: { t: 0 }, noHud: true };
+  try {
+    const st = scene.bake ? scene.bake(f) : null;
+    const out = { id, version: cur.grid.map(l => l.join('')).join(''), far: null, wall: null, terrain: null, mid };
+    if (st && st.far && st.wall) {
+      out.far = { img: st.far, x: Math.round(mid.x * (1 - st.k)), y: Math.round(mid.y * (1 - st.k)) };
+      const wall = document.createElement('canvas'); wall.width = w; wall.height = hh;
+      const wg = wall.getContext('2d'); wg.drawImage(st.wall, st.span ? 960 : 0, 0); if (st.span) wg.drawImage(st.span, 0, 2448);
+      out.wall = wall;
+    } else {
+      // Not a plain room scene (B6): its whole backdrop, one screen at a time.
+      const all = document.createElement('canvas'); all.width = w; all.height = hh;
+      const ag = all.getContext('2d'), scr = document.createElement('canvas'); scr.width = 480; scr.height = 270;
+      const sg = scr.getContext('2d');
+      for (let y = 0; y < hh; y += 270) for (let x = 0; x < w; x += 480) {
+        sg.clearRect(0, 0, 480, 270); f.cam = { x: Math.min(x, Math.max(0, w - 480)), y: Math.min(y, Math.max(0, hh - 270)) };
+        scene.back(sg, f, st); ag.drawImage(scr, f.cam.x, f.cam.y);
+      }
+      out.wall = all;
+    }
+    out.terrain = scene.terrain(f, st);
+    return out;
+  } catch (e) { console.warn('room art preview', e); return null; }
+}
+let baking = false;
+function ensureGameArt() {
+  const v = cur.grid.map(l => l.join('')).join('');
+  if (baking || (gameArt && gameArt.id === cur.id && gameArt.version === v)) return;
+  baking = true;
+  bakeGameArt().then(a => { baking = false; gameArt = a || { id: cur.id, version: v, none: true }; draw(); });
+}
+
+function drawItemAt(g, it, ghost) {
+  const img = artCanvas(it.art);
+  if (!img) return;
+  const k = +it.scale || 1, w = img.width * k, hh = img.height * k, { w: RW } = roomPx();
+  g.save();
+  g.globalAlpha = (Number.isFinite(it.alpha) ? it.alpha : 1) * (ghost ? .35 : 1);
+  const one = x => { if (it.flip) { g.save(); g.translate(x + w, it.y); g.scale(-1, 1); g.drawImage(img, 0, 0, w, hh); g.restore(); } else g.drawImage(img, x, it.y, w, hh); };
+  const rep = +it.repeat > 0 ? +it.repeat : 0;
+  if (rep) { for (let x = it.x; x > -w; x -= rep) one(x); for (let x = it.x + rep; x < RW; x += rep) one(x); } else one(it.x);
+  g.restore();
+}
+function drawArt(g) {
+  const { w, h: hh } = roomPx(), sc = data.scenery[cur.id] || {}, show = id => $(`#${id}`).checked;
+  if (show('vGame')) ensureGameArt();
+  const ga = show('vGame') && gameArt && gameArt.id === cur.id && !gameArt.none ? gameArt : null;
+  g.save(); g.beginPath(); g.rect(0, 0, w, hh); g.clip();
+  // sky
+  if (sc.hideSky) {
+    const [top, bottom] = sc.sky || ['#0b0d1e', '#2a2140'];
+    const grad = g.createLinearGradient(0, 0, 0, hh); grad.addColorStop(0, top); grad.addColorStop(1, bottom || top);
+    g.fillStyle = grad; g.fillRect(0, 0, w, hh);
+  } else if (ga && ga.far) { g.fillStyle = '#0b0d1e'; g.fillRect(0, 0, w, hh); g.drawImage(ga.far.img, ga.far.x, ga.far.y); }
+  else { g.fillStyle = '#14121f'; g.fillRect(0, 0, w, hh); }
+  const list = items();
+  if (show('vSky')) list.forEach(it => it.layer === 'sky' && drawItemAt(g, it));
+  if (ga && ga.wall && !sc.hideWall) g.drawImage(ga.wall, 0, 0);
+  if (show('vBack')) list.forEach(it => it.layer === 'back' && drawItemAt(g, it));
+  if (ga && ga.terrain) g.drawImage(ga.terrain, 0, 0);
+  // drawn blocks (the game paints them over its terrain)
+  if (ga) for (const [k, n] of Object.entries(sc.tiles || {})) { const b = data.blocks[n], img = b && artCanvas(b.art), [c, r] = k.split(',').map(Number); if (img && cur.grid[r] && cur.grid[r][c] === b.base) g.drawImage(img, c * T, r * T, T, T); }
+  if (!ga || show('vTiles')) { g.globalAlpha = ga ? .5 : .55; g.drawImage(layer, 0, 0); g.globalAlpha = 1; }
+  if (show('vFront')) list.forEach(it => it.layer === 'front' && drawItemAt(g, it));
+  g.restore();
+  // locked cells, screens, the middle view, the selection
+  g.fillStyle = '#000000a0';
+  for (let r = 0; r < cur.h; r += CH) for (let c = 0; c < cur.w; c += CW) if (!inCells(c, r)) g.fillRect(c * T, r * T, CW * T, CH * T);
+  const z = view.zoom * devicePixelRatio, px = 1 / z;
+  g.lineWidth = px;
+  g.strokeStyle = '#f2c46d30'; g.setLineDash([6 * px, 4 * px]); g.beginPath();
+  for (let c = 0; c <= cur.w; c += CW) { g.moveTo(c * T, 0); g.lineTo(c * T, hh); }
+  for (let r = 0; r <= cur.h; r += CH) { g.moveTo(0, r * T); g.lineTo(w, r * T); }
+  g.stroke();
+  if (w > 480 || hh > 272) { const m = roomMid(w, hh); g.strokeStyle = '#7fb8e8a0'; g.lineWidth = 2 * px; g.strokeRect(m.x, m.y, 480, 270); g.fillStyle = '#7fb8e8'; g.font = `${12 * px}px monospace`; g.fillText('the screen, camera in the middle', m.x + 4 * px, m.y + 14 * px); }
+  g.setLineDash([]);
+  const it = list[sel], img = it && artCanvas(it.art);
+  if (img) { const k = +it.scale || 1; g.strokeStyle = '#f2c46d'; g.lineWidth = 2 * px; g.strokeRect(it.x, it.y, img.width * k, img.height * k); }
+  if (!ga && show('vGame') && baking) { g.fillStyle = '#f2c46d'; g.font = `${14 * px}px monospace`; g.fillText('painting the room art…', 8 * px, 20 * px); }
+}
+
+const roomXY = (mx, my) => [(mx - view.x) / view.zoom, (my - view.y) / view.zoom];
+function hitItem(x, y) {
+  const list = items();
+  for (const layer of ['front', 'back', 'sky']) {
+    if (!$(`#v${layer[0].toUpperCase()}${layer.slice(1)}`).checked) continue;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const it = list[i], img = it.layer === layer && artCanvas(it.art);
+      if (!img) continue;
+      const k = +it.scale || 1;
+      if (x >= it.x && y >= it.y && x < it.x + img.width * k && y < it.y + img.height * k) return i;
+    }
+  }
+  return -1;
+}
+function artDown(e, mx, my) {
+  const [x, y] = roomXY(mx, my);
+  const i = e.button === 2 ? -1 : hitItem(x, y);
+  if (i >= 0) { sel = i; snapshot(); const it = items()[i]; drag = { art: true, dx: x - it.x, dy: y - it.y, moved: false }; renderArt(); draw(); return; }
+  if (e.button === 0 && artPick && data.sprites[artPick]) {
+    const img = artCanvas(artPick), layerName = $('#newLayer').value;
+    snapshot();
+    const it = { art: artPick, layer: layerName, x: Math.round(x - img.width / 2), y: Math.round(y - img.height / 2), depth: defaultDepth(layerName) };
+    scOf(cur.id, true).items.push(it);
+    sel = items().length - 1; setDirty(true);
+    drag = { art: true, dx: x - it.x, dy: y - it.y, moved: false };
+    renderArt(); draw(); return;
+  }
+  sel = -1; renderArt(); draw();
+}
+function artMove(e, mx, my) {
+  const [x, y] = roomXY(mx, my);
+  $('#at').textContent = `${Math.floor(x)}, ${Math.floor(y)} px`;
+  const hit = hitItem(x, y);
+  $('#what').textContent = hit >= 0 ? `${items()[hit].art} · ${LAYER_NAME[items()[hit].layer]}` : artPick ? `click to place ${artPick}` : '-';
+  if (drag && drag.pan) { view.x = drag.vx + mx - drag.mx; view.y = drag.vy + my - drag.my; draw(); return; }
+  if (drag && drag.art && items()[sel]) {
+    const it = items()[sel], snap = e.shiftKey ? 8 : 1;
+    it.x = Math.round((x - drag.dx) / snap) * snap; it.y = Math.round((y - drag.dy) / snap) * snap;
+    drag.moved = true; setDirty(true); renderItemProps(); draw();
+  }
+}
+function artKey(e, k) {
+  const list = items(), it = list[sel];
+  if ((e.ctrlKey || e.metaKey) && k === 'd') { e.preventDefault(); if (it) dupItem(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (k === 'p') return playtest();
+  if (k === '0') { fit(); draw(); return; }
+  if (k === 'escape') { sel = -1; artPick = null; renderArt(); draw(); return; }
+  if (!it) return;
+  const arrows = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
+  if (arrows[k]) { e.preventDefault(); snapshot(); const n = e.shiftKey ? 8 : 1; it.x += arrows[k][0] * n; it.y += arrows[k][1] * n; setDirty(true); renderItemProps(); draw(); return; }
+  if (k === 'delete' || k === 'backspace') { e.preventDefault(); delItem(); return; }
+  if (k === '[' || k === ']') { order(k === ']' ? 1 : -1); }
+}
+function dupItem() { const list = items(), it = list[sel]; snapshot(); list.splice(sel + 1, 0, { ...it, x: it.x + 8, y: it.y + 8 }); sel++; setDirty(true); renderArt(); draw(); }
+function delItem() { snapshot(); items().splice(sel, 1); sel = -1; setDirty(true); renderArt(); draw(); }
+function order(d) { const list = items(), j = sel + d; if (j < 0 || j >= list.length) return; snapshot(); [list[sel], list[j]] = [list[j], list[sel]]; sel = j; setDirty(true); renderArt(); draw(); }
+
+function renderArt() {
+  if (!cur) return;
+  // the drawings to place
+  const names = Object.keys(data.sprites).sort();
+  $('#artList').replaceChildren(...(names.length ? names.map(n => {
+    const c = h('canvas', { width: 24, height: 24 }), img = artCanvas(n), cg = c.getContext('2d');
+    if (img) { const k = Math.min(24 / img.width, 24 / img.height, 3); cg.imageSmoothingEnabled = false; cg.drawImage(img, (24 - img.width * k) / 2, (24 - img.height * k) / 2, img.width * k, img.height * k); }
+    return h('div', { class: 'brush' + (n === artPick ? ' on' : ''), title: `${n} (${img ? `${img.width} x ${img.height}` : '?'})`, onclick: () => { artPick = artPick === n ? null : n; renderArt(); } }, c, h('span', {}, n));
+  }) : [h('div', { class: 'hint' }, 'No drawings yet: make some in the ', h('a', { href: 'sprites.html' }, 'Art editor'), ', Save there, then ↻.')]));
+  // room look
+  const sc = data.scenery[cur.id] || {};
+  const setLook = (k, v) => { snapshot(); const s2 = scOf(cur.id, true); if (v === undefined || v === false) delete s2[k]; else s2[k] = v; setDirty(true); renderArt(); draw(); };
+  const sky = sc.sky || ['#0b0d1e', '#2a2140'];
+  const col = i => h('input', { type: 'color', value: sky[i], onchange: e => { const v = sky.slice(); v[i] = e.target.value; setLook('sky', v); } });
+  $('#look').replaceChildren(
+    h('div', { class: 'row' }, h('label', { style: 'min-width:0' }, h('input', { type: 'checkbox', checked: !!sc.hideSky, onchange: e => setLook('hideSky', e.target.checked || undefined) }), ' my own sky colours')),
+    sc.hideSky ? h('div', { class: 'row' }, h('label', {}, 'top'), col(0), h('label', { style: 'min-width:0' }, 'bottom'), col(1)) : '',
+    h('div', { class: 'row' }, h('label', { style: 'min-width:0' }, h('input', { type: 'checkbox', checked: !!sc.hideWall, onchange: e => setLook('hideWall', e.target.checked || undefined) }), ' hide the painted back wall')),
+    h('div', { class: 'hint' }, 'The tiles (rock, planks) always stay; this only changes the pictures behind them.'));
+  // the list of pictures
+  $('#items').replaceChildren(...(items().length ? items().map((it, i) => h('div', { class: 'brush' + (i === sel ? ' on' : ''), onclick: () => { sel = i; renderArt(); draw(); } },
+    h('span', {}, `${i + 1}. ${it.art}`), h('span', { class: 'k' }, `${LAYER_NAME[it.layer] || it.layer}${it.depth !== undefined && it.depth !== 1 ? ` · depth ${it.depth}` : ''}`))) : [h('div', { class: 'hint' }, 'None yet.')]));
+  renderItemProps();
+}
+function renderItemProps() {
+  const it = items()[sel], box = $('#itemProps');
+  if (!it) { box.replaceChildren(h('div', { class: 'hint' }, 'Click a picture to change it.')); return; }
+  const num = (key, label, step, def, min, max, hint) => h('div', { class: 'row' }, h('label', {}, label),
+    h('input', { type: 'number', step, min, max, value: it[key] ?? def, onchange: e => { snapshot(); const v = +e.target.value; if (Number.isFinite(v)) it[key] = Math.max(min ?? -1e6, Math.min(max ?? 1e6, v)); setDirty(true); renderArt(); draw(); } }), hint ? h('span', { class: 'hint' }, hint) : '');
+  const change = (k, v) => { snapshot(); if (v === undefined) delete it[k]; else it[k] = v; setDirty(true); renderArt(); draw(); };
+  const depth = it.depth ?? defaultDepth(it.layer);
+  box.replaceChildren(
+    h('div', { class: 'row' }, h('label', {}, 'Drawing'), h('select', { onchange: e => change('art', e.target.value) }, Object.keys(data.sprites).sort().map(n => h('option', { value: n, selected: n === it.art }, n)))),
+    h('div', { class: 'row' }, h('label', {}, 'Layer'), h('select', { onchange: e => change('layer', e.target.value) }, LAYERS.map(l => h('option', { value: l, selected: l === it.layer }, LAYER_NAME[l])))),
+    num('x', 'x', 1, 0), num('y', 'y', 1, 0),
+    num('scale', 'Size', 0.5, 1, 0.25, 16, 'x times (1 = as drawn)'),
+    h('div', { class: 'row' }, h('label', {}, 'Depth'), h('select', { onchange: e => change('depth', +e.target.value) },
+      ...(DEPTHS.some(([d]) => d === depth) ? [] : [h('option', { value: depth, selected: true }, `${depth}`)]),
+      DEPTHS.map(([d, label]) => h('option', { value: d, selected: d === depth }, `${d}: ${label}`)))),
+    num('alpha', 'See-through', 0.1, 1, 0, 1, '1 = solid, 0.5 = half'),
+    num('repeat', 'Repeat every', 8, 0, 0, 4096, 'px sideways (0 = once)'),
+    num('fps', 'Animation', 1, data.sprites[it.art] && data.sprites[it.art].fps || 6, 1, 30, 'frames a second'),
+    h('div', { class: 'row' }, h('label', { style: 'min-width:0' }, h('input', { type: 'checkbox', checked: !!it.flip, onchange: e => change('flip', e.target.checked || undefined) }), ' mirrored')),
+    h('div', { class: 'row' }, h('button', { onclick: dupItem, title: 'Ctrl+D' }, 'Duplicate'), h('button', { onclick: () => order(-1), title: '[' }, 'Send back'), h('button', { onclick: () => order(1), title: ']' }, 'Bring forward'), h('button', { class: 'danger', onclick: delItem, title: 'Delete' }, 'Delete')));
+}
+async function reloadArt() {
+  const fresh = await loadData();
+  for (const k of ['sprites', 'blocks', 'foes', 'reskins']) data[k] = fresh[k];
+  artCache.clear();
+  for (let r = 0; r < cur.h; r++) for (let c = 0; c < cur.w; c++) paintTile(lg, cur.grid[r][c], c * T, r * T, c, r);
+  buildBrushes(); renderArt(); draw();
+  toast('Newest drawings, blocks and enemies loaded.');
 }
 
 // --- boot -----------------------------------------------------------------------------------
@@ -634,13 +928,19 @@ async function boot() {
   $('#export').onclick = exportJson;
   $('#import').onclick = importJson;
   $('#help').onclick = help;
+  $('#mTiles').onclick = () => setMode('tiles');
+  $('#mArt').onclick = () => setMode('art');
+  for (const id of ['vGame', 'vTiles', 'vSky', 'vBack', 'vFront']) $(`#${id}`).onchange = () => draw();
+  $('#reloadArt').onclick = reloadArt;
   const up = await serverUp();
   $('#server').innerHTML = up ? '<span style="color:var(--green)">dev server: saving on</span>' : '<span style="color:var(--red)">dev server not found: Export JSON only</span>';
   for (const b of ['#validate', '#save', '#play']) $(b).disabled = !up;
   const want = /room=([ABC]\d{1,2})/.exec(location.hash);
+  const wantArt = /mode=art/.test(location.hash);
   setDirty(false);
   resize();
   openRoom(want && (RECTS[want[1]] || data.rooms[want[1]]) ? want[1] : 'A1');
   setBrush('#');
+  if (wantArt) setMode('art');
 }
 boot();

@@ -14,6 +14,7 @@ import { ART, drawSprite } from '../core/art.js';
 import { drawLookFoe, drawLookFoeDead } from './look.js';
 import { extraHurts } from './foes-extra.js';
 import { CUSTOM, customFoes, spriteCanvas } from './custom.js';
+import { drawCustomFoe } from './custom-art.js';
 
 export const FOE_OF = { c: 'wk_salvager', e: 'wk_eye', a: 'wk_carrier', p: 'wk_piston', t: 'wk_tracker', q: 'wk_choir', h: 'wk_hanged', f: 'wk_flayer', w: 'wk_crier' };
 export const AIR_FOES = new Set(['e', 'a', 't', 'h', 'f']);
@@ -60,6 +61,8 @@ const RENDER = {
   },
 };
 
+const AIR_KINDS = new Set(['wk_eye', 'wk_carrier', 'wk_tracker']);
+
 let done = false;
 export function registerFoes() {
   if (done) return;
@@ -73,6 +76,7 @@ export function registerFoes() {
       render(g, e, world) {
         // B3 where it has this kind (js/works/look.js), then our art when it is loaded, the base
         // look otherwise (Node tests, missing sprites).
+        if (drawCustomFoe(g, e, kind, AIR_KINDS.has(kind))) return;
         if (drawLookFoe(g, e, world, kind)) return;
         if (!RENDER[kind](g, e, world) && def.render) def.render(g, e, world);
       },
@@ -82,13 +86,17 @@ export function registerFoes() {
   }
   for (const f of customFoes()) {
     const def = enemyKindDef(f.base), sprite = CUSTOM.sprites[f.sprite];
+    const size = Math.max(1, Math.min(4, Math.round(f.size) || 1));
     let frames = null;
     registerEnemyKind(f.kind, {
       ...def,
       base: f.base,
-      hp: Math.max(1, Math.min(99, Math.round(f.hp) || def.hp)),
+      // A bigger foe has a bigger body (hit box), standing on the same floor.
+      w: def.w * size, h: def.h * size,
+      hp: Math.max(1, Math.min(f.boss ? 999 : 99, Math.round(f.hp) || def.hp)),
+      boss: !!f.boss, label: f.name || 'Enemy',
       render(g, e, world) {
-        if (!frames && sprite) frames = sprite.frames.map((_, i) => spriteCanvas(sprite, i)).filter(Boolean);
+        if (!frames && sprite) frames = sprite.frames.map((_, i) => spriteCanvas(sprite, i, size)).filter(Boolean);
         if (!frames || !frames.length) { if (def.render) def.render(g, e, world); return; }
         const img = frames[Math.floor(e.animT * (sprite.fps || 6)) % frames.length];
         if (e.hurtT > 0 && Math.floor(e.hurtT * 30) % 2) return; // hurt blink

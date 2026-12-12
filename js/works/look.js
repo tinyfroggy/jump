@@ -16,6 +16,7 @@ import { ROOM_ART } from './art/rooms/index.js';
 import { richGrid } from './art/grid.js';
 import { HERO, FOES, BOSSES, PROPS, FRAMES, initActors } from './art/actors.js';
 import './art/actors/index.js';
+import { drawLayer, paintBlocks, reskinFrames, sceneryOf, heroRedrawn } from './custom-art.js';
 
 // Rooms drawn by an art module (B6 is the lab's B3 boss chamber, mirrored).
 export const SCENES = Object.fromEntries(Object.entries(ROOM_ART).filter(([, m]) => m));
@@ -33,7 +34,7 @@ function restore(saved) { for (const [k, v] of Object.entries(saved)) ART[k] = v
 // frame being drawn is a Works frame. Returns the look for this frame, or null outside the Works.
 export function worksLook(world, cam) {
   const on = !!(world && world.works);
-  if (on && !LOOK.on) { B3.init(); initActors(); LOOK.saved = swapIn({ ...FRAMES, ...B3.art }); LOOK.on = true; }
+  if (on && !LOOK.on) { B3.init(); initActors(); LOOK.saved = swapIn({ ...FRAMES, ...B3.art, ...reskinFrames() }); LOOK.on = true; }
   else if (!on && LOOK.on) { restore(LOOK.saved); LOOK.saved = null; LOOK.on = false; LOOK.hero = null; }
   if (!on) return null;
   if (cam) B3.frame(cam);
@@ -68,9 +69,15 @@ function stateOf(scene, f) {
 
 // Scene rooms: backdrop (screen space), terrain (world space), light (screen space), the world-
 // space back layer after the terrain, and the foreground after every actor.
+// The art editor's layers (./custom-art.js): 'sky' after the sky (room() scenes draw it themselves,
+// between their sky and back wall), 'back' over the back wall, 'front' over everything.
 export function drawSceneBack(g, world, cam, scene) {
   const f = frameOf(world, cam);
   scene.back(g, f, stateOf(scene, f));
+  if (!sceneryOf(f.id)) return;
+  const t = f.opts.reduceMotion ? 0 : f.t;
+  if (!scene.customSky) drawLayer(g, f.id, 'sky', cam, f.level, t, f.opts.parallax);
+  drawLayer(g, f.id, 'back', cam, f.level, t, f.opts.parallax);
 }
 export function sceneTerrain(level, world, cam, scene) {
   scene = scene || SCENES[level.def && level.def.id];
@@ -78,7 +85,7 @@ export function sceneTerrain(level, world, cam, scene) {
   const key = `${f.grid.version}|${f.opts.highContrast ? 1 : 0}|${f.opts.detail}`;
   let c = LOOK.terrain.get(level);
   if (!c || c.key !== key) {
-    c = { key, canvas: scene.terrain(f, stateOf(scene, f)) };
+    c = { key, canvas: paintBlocks(scene.terrain(f, stateOf(scene, f)), f.id, f.grid) };
     LOOK.terrain.set(level, c);
   }
   return c.canvas;
@@ -95,9 +102,10 @@ export function drawSceneWorld(g, world, cam, scene) {
   scene.world(g, f, stateOf(scene, f));
 }
 export function drawSceneFront(g, world, cam, scene) {
-  if (!scene || !scene.front) return;
+  if (!scene) return;
   const f = frameOf(world, cam);
-  scene.front(g, f, stateOf(scene, f));
+  if (scene.front) scene.front(g, f, stateOf(scene, f));
+  if (sceneryOf(f.id)) drawLayer(g, f.id, 'front', cam, f.level, f.opts.reduceMotion ? 0 : f.t, f.opts.parallax);
 }
 // Gates and spikes in a scene room are drawn with the room's frames (B3's in B6).
 export function withSceneArt(fn, scene) {
@@ -107,6 +115,7 @@ export function withSceneArt(fn, scene) {
 }
 
 export function drawLookHero(g, world) {
+  if (heroRedrawn()) return false; // the art editor redrew the hero: the player_* sprites draw it
   const h = heroState(world);
   if (HERO.draw && HERO.draw(g, world, h)) return true;
   return B3.drawHero(g, world, h);

@@ -1,5 +1,6 @@
 import { makeCanvas } from '../../../core/art.js';
 import { pen, salt, iron, reed } from './engraving.js';
+import { sceneryOf, drawSky, drawLayer } from '../../custom-art.js';
 
 const districts = {
   A: [salt, ['#252642', '#41425d', '#5f647b', '#84939a', '#b0bbb0', '#e1ceab'], '#e6eaca'],
@@ -305,6 +306,7 @@ function ground(f, r, lip) {
 
 export function room(draw, animate, sky, bridge) {
   return {
+    customSky: true,
     bake(f) {
       const { width: w, height: h } = f.level,
         [, r] = districts[f.id[0]];
@@ -336,13 +338,19 @@ export function room(draw, animate, sky, bridge) {
       const x = Math.round(f.cam.x),
         y = Math.round(f.cam.y),
         t = f.opts.reduceMotion ? 0 : f.t;
-      g.drawImage(far, -Math.round(x * k), -Math.round(y * k));
+      // The art editor's room settings and sky layer (js/works/custom-art.js).
+      const own = sceneryOf(f.id);
+      if (own && own.hideSky) drawSky(g, own);
+      else g.drawImage(far, -Math.round(x * k), -Math.round(y * k));
+      if (own) drawLayer(g, f.id, 'sky', f.cam, f.level, t, f.opts.parallax);
       g.save();
       g.translate(-x, -y);
       g.fillStyle = '#13132838';
       g.fillRect(x, y, 480, 270);
-      g.drawImage(wall, span ? 960 : 0, 0);
-      if (span && y + 270 >= 2448) g.drawImage(span, 0, 2448);
+      if (!(own && own.hideWall)) {
+        g.drawImage(wall, span ? 960 : 0, 0);
+        if (span && y + 270 >= 2448) g.drawImage(span, 0, 2448);
+      }
       if (animate) animate(pen(g), t, f);
       if (f.opts.detail !== 'low' && f.opts.particles !== false && f.id !== 'C8') {
         const lift = f.id[0] === 'B';

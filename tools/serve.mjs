@@ -32,7 +32,7 @@ function resolvePath(url) {
 // `check`, or when the author tool fails, the previous data is put back. Loopback only, same origin
 // only (a web page elsewhere cannot write here), one request at a time.
 const CUSTOM_FILE = join(ROOT, 'js/works/custom-data.js');
-const CUSTOM_KEYS = ['version', 'rooms', 'overrides', 'doors', 'foes', 'sprites'];
+const CUSTOM_KEYS = ['version', 'rooms', 'overrides', 'doors', 'foes', 'sprites', 'scenery', 'blocks', 'reskins'];
 const HEAD = '// The developer editors\' data (editor/). Written by the dev server (tools/serve.mjs, POST /__dev/custom)\n' +
   '// as plain JSON after `export default`; edit with the editors, not by hand. Empty = the shipped game.\n';
 let busy = Promise.resolve();
@@ -64,7 +64,7 @@ async function devApi(req, res) {
     return json(res, 400, { ok: false, errors: [`data must be an object with only: ${CUSTOM_KEYS.join(', ')}`] });
   const run = busy.then(async () => {
     const before = await readFile(CUSTOM_FILE, 'utf8');
-    await writeFile(CUSTOM_FILE, `${HEAD}export default ${JSON.stringify({ version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, ...data }, null, 1)};\n`);
+    await writeFile(CUSTOM_FILE, `${HEAD}export default ${JSON.stringify({ version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {}, ...data }, null, 1)};\n`);
     const r = await author(body.check ? ['--check'] : []);
     if (body.check || !r.ok) await writeFile(CUSTOM_FILE, before);
     return r;

@@ -36,7 +36,10 @@ Each game has its own origin, so saves and settings never mix. In the Works, all
 With the Works server running, open http://127.0.0.1:8081/editor/ :
 
 - **Room editor** (`editor/rooms.html`): paint room tiles, enemies and items, add new rooms and doors, validate, save and play-test.
-- **Character editor** (`editor/sprites.html`): pixel art with palettes and frames; turn a character into a new enemy type.
+- **Room editor › Art layers** (Tab): place drawings on a room's sky, back and front layers (position, size, depth/parallax, see-through, repeat, animation), set the room's sky colours or hide its back wall.
+- **Art editor** (`editor/sprites.html`): pixel art up to 512 x 512 with palettes, brushes, shapes and frames. A drawing can become an enemy or boss (size 1-4, health up to 999, boss bar), a block (drawn over a game tile and behaving like it), or a reskin of any game sprite or enemy kind (`reskins`, including `player_*` and `weapon_*`).
+
+The runtime for drawings, layers, blocks and reskins is `js/works/custom-art.js`; `tools/works/custom-apply.mjs` (`checkArt`) validates them.
 
 Both save into `js/works/custom-data.js` through the dev server (`POST /__dev/custom`, loopback and same origin only), which then runs `tools/works/author-works.mjs` to validate the data and regenerate `js/works/room-maps.js`. A failed check changes nothing. With the file empty, the game is exactly as authored (`tests/editor-custom.test.mjs`). The play-test is `/?playtest=<room>[&from=<room>][&grant=none]`. It is a developer run, so it never reads or writes the save. Commit `custom-data.js` and `room-maps.js` together.
 

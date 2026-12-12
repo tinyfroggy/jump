@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>JUMP · Character Editor</title>
+  <title>JUMP · Art Editor</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="editor.css">
   <style>
@@ -16,12 +16,14 @@
     .frames { display: flex; flex-wrap: wrap; gap: 4px; }
     .frames .fr { border: 1px solid var(--line); border-radius: 3px; padding: 2px; cursor: pointer; text-align: center; font-size: 10px; color: var(--dim); }
     .frames .fr.on { border-color: var(--gold); color: var(--gold); }
+    .use { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+    .use select { max-width: 190px; }
     #anim { image-rendering: pixelated; background: #08070c; border: 1px solid var(--line); }
   </style>
 </head>
 <body>
   <header>
-    <h1>CHARACTER EDITOR</h1>
+    <h1>ART EDITOR</h1>
     <button id="new">+ New</button>
     <button id="dup">Duplicate</button>
     <button id="rename">Rename</button>
@@ -40,7 +42,7 @@
   </header>
   <main>
     <aside>
-      <h2>Your characters</h2>
+      <h2>Your drawings</h2>
       <div class="list sprites" id="list"></div>
       <h2>Tools</h2>
       <div class="tools" id="tools"></div>
@@ -49,12 +51,13 @@
         <label style="min-width:0"><input type="checkbox" id="onion" checked> onion skin</label>
         <label style="min-width:0"><input type="checkbox" id="grid" checked> grid</label>
       </div>
+      <div class="row"><label style="min-width:0">brush</label><input type="number" id="brush" min="1" max="16" value="1" title="Pencil and eraser size ([ and ])"><span class="hint">px ([ ])</span></div>
       <div class="row"><button id="flipH" title="Flip this frame left-right">Flip ↔</button><button id="flipV" title="Flip this frame up-down">Flip ↕</button><button id="clear" class="danger">Clear frame</button></div>
       <h2>Size</h2>
-      <div class="row"><label>Width</label><input type="number" id="w" min="1" max="64"></div>
-      <div class="row"><label>Height</label><input type="number" id="h" min="1" max="64"></div>
+      <div class="row"><label>Width</label><input type="number" id="w" min="1" max="512"></div>
+      <div class="row"><label>Height</label><input type="number" id="h" min="1" max="512"></div>
       <div class="row"><select id="anchor"><option value="bottom">keep the feet (bottom)</option><option value="center">keep the centre</option><option value="topleft">keep the top left</option></select><button id="resize">Resize</button></div>
-      <div class="hint">For scale: the hero is 12 x 16, a Salvager 14 x 10, a Choir 16 x 18. A game tile is 16 x 16.</div>
+      <div class="hint">For scale: the hero is 12 x 16, a Salvager 14 x 10, a Choir 16 x 18. A tile is 16 x 16 and the screen 480 x 270. Up to 512 x 512.</div>
     </aside>
     <div class="stage" id="stage"><canvas id="view"></canvas></div>
     <aside class="right">
@@ -69,10 +72,10 @@
       <div class="row"><canvas id="anim" width="128" height="96"></canvas>
         <div><div class="row"><label style="min-width:0">fps</label><input type="number" id="fps" min="1" max="30"></div>
           <div class="row"><label style="min-width:0"><input type="checkbox" id="faces"> drawn facing left</label></div></div></div>
-      <h2>Use as an enemy</h2>
+      <h2>Use it in the game</h2>
       <div id="foe"></div>
       <h2>Checks</h2>
-      <div class="msg" id="msg"><span class="hint">Save puts your characters and enemies into the game.</span></div>
+      <div class="msg" id="msg"><span class="hint">Save puts your drawings, enemies, blocks and redrawn game art into the game.</span></div>
     </aside>
   </main>
   <footer>

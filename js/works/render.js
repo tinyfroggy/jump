@@ -15,6 +15,7 @@ import { frame, plate, headerBand, rule, selection, chevron, glyph, gu, footer, 
 import { ink, gold, milk, fire, ice, intake, vertebrae, registry } from './art/palette.js';
 import { ENV_OPTS } from '../env/env.js';
 import { drawBossBar } from './boss-counterweight.js';
+import { enemyKindDef } from '../entities/enemy.js';
 import { drawSword } from '../ui/hud.js';
 import { chargeProgress } from '../entities/player.js';
 import { cooldownFraction, isEmpty } from '../weapons/arsenal.js';
@@ -1463,6 +1464,11 @@ export function drawWorksHud(screen, world, cam, padActive, { menuOpen = false, 
         run.boss.impl.drawBar(screen,world,st,view);
       }
       else drawDefaultBossBar(screen, world, run.boss);
+    } else {
+      // An editor-made boss (js/works/custom.js foes with boss) in or near the view.
+      const b = world.enemies.find(e => !e.dead && enemyKindDef(e.kind)?.boss &&
+        e.x + e.w > cam.x - 64 && e.x < cam.x + VIEW_W + 64 && e.y + e.h > cam.y - 64 && e.y < cam.y + VIEW_H + 64);
+      if (b) { const k = enemyKindDef(b.kind); drawBossBar(screen, null, k.label, Math.max(0, b.hp) / k.hp, 1, 1, false); }
     }
     const b = run.banner;
     if (b && !ui) {

@@ -9,12 +9,23 @@
 //               tool carves them like the shipped ones (tools/works/author-works.mjs).
 //   foes      { [glyph]: { name, base, hp, sprite, air } }   new enemy types; glyph is a digit 1-9;
 //               base is a proven behaviour (crawler, sentry, pod, charger, drifter, bulwark).
-//   sprites   { [name]: { palette: { ch: '#rrggbb' | null }, frames: [[rows]], fps? } }   pixel art in
-//               the js/sprites*.js format.
+//   foes also: size (1-4: drawn and hit box scale), boss (a name plate and health bar while it is near;
+//               never returns once beaten).
+//   sprites   { [name]: { palette: { ch: '#rrggbb' | null }, frames: [[rows]], fps?, facesLeft?, kind? } }
+//               pixel art in the js/sprites*.js format (any size up to 512 x 512). kind is only a label.
+//   scenery   { [roomId]: { hideSky?, hideWall?, sky?: [top, bottom], items: [item], tiles: { 'c,r': block } } }
+//               presentation only. item: { art, layer: 'sky' | 'back' | 'front', x, y, scale?, flip?, depth?,
+//               alpha?, repeat?, fps? }. On screen an item sits at (x - cam.x * depth, y - cam.y * depth):
+//               depth 0 stays put on the screen (a moon), 0.2 is far away, 1 moves with the room, above 1
+//               is close foreground. repeat: tile it sideways every `repeat` pixels.
+//   blocks    { [name]: { art, base } }   a drawn 16 x 16 block painted over tiles whose live glyph is
+//               `base` (# solid, = plank, X cracked, Y reinforced, ^ v < > spikes, ~ slag, . decoration).
+//   reskins   { [target]: art }   your drawing in place of a game sprite (an ART key such as
+//               weapon_pistol or wk_pickup) or of an enemy kind (wk_salvager ... wk_crier).
 import DATA from './custom-data.js';
 
 export const CUSTOM = {
-  version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {},
+  version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {},
   ...(DATA || {}),
 };
 export const FOE_BASES = ['crawler', 'sentry', 'pod', 'charger', 'drifter', 'bulwark'];
@@ -30,17 +41,37 @@ export const customFoes = () => Object.entries(CUSTOM.foes)
 export const customRoomIds = () => Object.keys(CUSTOM.rooms).filter(id => /^[ABC][0-9]{1,2}$/.test(id));
 export const likeOf = id => (CUSTOM.rooms[id] && CUSTOM.rooms[id].like) || LIKE[id[0]] || 'A2';
 
-// A sprite frame (rows of palette characters) as a canvas; null outside a browser.
-export function spriteCanvas(sprite, frame = 0) {
+// '#rgb', '#rrggbb' or '#rrggbbaa' as [r, g, b, a]; null for transparent.
+function rgba(col) {
+  if (!col || typeof col !== 'string' || col[0] !== '#') return null;
+  let x = col.slice(1);
+  if (x.length === 3 || x.length === 4) x = [...x].map(c => c + c).join('');
+  const n = x.length >= 6 ? [0, 2, 4, 6].map(i => parseInt(x.slice(i, i + 2) || 'ff', 16)) : null;
+  return n && n.every(v => v >= 0) ? n : null;
+}
+
+export const BLOCK_BASES = ['#', '=', 'X', 'Y', '^', 'v', '<', '>', '~', '.'];
+
+// A sprite frame (rows of palette characters) as a canvas, `scale` times bigger (whole pixels); null
+// outside a browser.
+export function spriteCanvas(sprite, frame = 0, scale = 1) {
   if (!sprite || typeof document === 'undefined') return null;
   const rows = sprite.frames[frame] || sprite.frames[0];
   if (!rows || !rows.length) return null;
   const c = document.createElement('canvas');
-  c.width = rows[0].length; c.height = rows.length;
-  const g = c.getContext('2d');
-  rows.forEach((row, y) => [...row].forEach((ch, x) => {
-    const col = sprite.palette[ch];
-    if (col) { g.fillStyle = col; g.fillRect(x, y, 1, 1); }
-  }));
-  return c;
+  const w = c.width = rows[0].length, h = c.height = rows.length;
+  const g = c.getContext('2d'), img = g.createImageData(w, h), px = img.data, lut = {};
+  for (const [ch, col] of Object.entries(sprite.palette || {})) lut[ch] = rgba(col);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const v = lut[rows[y][x]];
+    if (v) px.set(v, (y * w + x) * 4);
+  }
+  g.putImageData(img, 0, 0);
+  if (scale === 1) return c;
+  const big = document.createElement('canvas');
+  big.width = c.width * scale; big.height = c.height * scale;
+  const bg = big.getContext('2d');
+  bg.imageSmoothingEnabled = false;
+  bg.drawImage(c, 0, 0, big.width, big.height);
+  return big;
 }

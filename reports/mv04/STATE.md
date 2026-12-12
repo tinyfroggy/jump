@@ -203,3 +203,21 @@
 - Checks: 383/383 tests; browser smoke 41/41; route bots 12/12 reach their goals, but the fixed-step
   determinism check fails (C-first at 30/144 Hz and jitter differ from 120 Hz). It fails the same way
   at 9f1793d without the editors (4 of 4 differ there), so it predates this work; open.
+
+## 2026-12-13: full art freedom in the editors, fullscreen by default
+
+- The game fills the window (integer scale when it fits) and enters fullscreen on the first click or
+  key (a browser rule: a gamepad button cannot start it). Settings › Video keeps the options.
+- Art editor (was the character editor): drawings up to 512 x 512, brush size, circles, kinds
+  (character, boss, block, scenery, backdrop, weapon). "Use it in the game": enemy or boss (size 1-4,
+  health up to 999, boss bar while near, stays beaten for the run), block (a drawing over a game
+  tile that behaves like it), or a redraw of any game sprite or enemy kind (hero poses, weapons,
+  shots, pickups...).
+- Room editor › Art layers (Tab): drawings on a room's sky, back and front layers with position,
+  size, depth (parallax), see-through, repeat, mirror and animation; own sky colours; hide the back
+  wall. The editor shows the game's baked art under them.
+- Runtime: js/works/custom-art.js; checks: checkArt in tools/works/custom-apply.mjs. Empty data is
+  still the shipped game (tests/editor-custom.test.mjs, now 8 tests).
+- Checks: 385/385 tests; browser smoke 41/41; in-game check of a test room with a sky, moon,
+  repeating towers, brick blocks, a 3x boss with its bar, a redrawn enemy, hero and pistol: no errors.
+

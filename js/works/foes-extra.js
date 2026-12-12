@@ -21,6 +21,7 @@ import { moveBody } from '../world/physics.js';
 import { registerEnemyKind } from '../entities/enemy.js';
 import { fireHostile } from '../entities/hostile.js';
 import { drawLookFoe, drawLookFoeDead } from './look.js';
+import { drawCustomFoe } from './custom-art.js';
 
 export const EXTRA = {
   hanged: { w: 14, h: 16, hp: 3, respawn: 4.5, band: 20, below: 150, shiver: 0.4, fall: 900, maxFall: 320, maxDrop: 112, low: 0.9, winch: 46 },
@@ -49,7 +50,7 @@ function fallback(g, e, key, i) {
   if (img) drawSprite(g, img, e.x + e.w / 2, e.y + e.h / 2, { flip: e.dir < 0 });
 }
 const look = (kind, key, frame) => ({
-  render(g, e, world) { if (!drawLookFoe(g, e, world, kind)) fallback(g, e, key, frame(e)); },
+  render(g, e, world) { if (!drawCustomFoe(g, e, kind, kind !== 'wk_crier') && !drawLookFoe(g, e, world, kind)) fallback(g, e, key, frame(e)); },
   renderDead(g, e, world) { drawLookFoeDead(g, e, world, kind); },
 });
 

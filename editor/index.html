@@ -23,24 +23,28 @@
     <h1>JUMP · DEVELOPER TOOLS</h1>
     <div class="hint" id="server">checking the dev server…</div>
     <div class="cards">
-      <a class="card" href="rooms.html"><b>Room editor →</b><p>Paint rooms tile by tile: rock, planks, spikes, slag, anchors, enemies and items. Add new rooms to the world map with their doors, check them with the game's own rules, save and play-test.</p></a>
-      <a class="card" href="sprites.html"><b>Character editor →</b><p>Draw pixel-art characters with palettes and animation frames, or start from one of the game's sprites. Turn a character into a new enemy type and place it in rooms.</p></a>
+      <a class="card" href="rooms.html"><b>Room editor →</b><p>Paint rooms tile by tile: rock, planks, spikes, slag, anchors, enemies, bosses, items and your own blocks. Switch to <b>Art layers</b> (Tab) to place your drawings as the sky, background or foreground: moons, buildings, signs, anything. Add new rooms to the world map with their doors, check them with the game's own rules, save and play-test.</p></a>
+      <a class="card" href="sprites.html"><b>Art editor →</b><p>Draw anything up to 512 x 512 with palettes, brushes, shapes and animation frames, or start from one of the game's sprites. <b>Use it in the game</b> turns a drawing into a new enemy or boss, a block, or the new look of the hero, a weapon, an enemy or any other game sprite.</p></a>
     </div>
     <h2>How it works</h2>
     <ol>
       <li>Start the game's dev server as usual: <code>PORT=8081 node tools/serve.mjs</code>, then open <code>http://127.0.0.1:8081/editor/</code>.</li>
       <li>Edit, then <b>Save</b>. Saving writes <code>js/works/custom-data.js</code> and rebuilds the room maps (<code>js/works/room-maps.js</code>) with the same checks as the game build. If a check fails, nothing changes and the problem is listed.</li>
       <li><b>▶ Play-test</b> opens the room in the real game in a new tab, with all guns and the hook (a test run: your save game is never touched).</li>
-      <li>Everything you make lives in that one file, so it goes into git like any other change. <b>Export JSON</b> / <b>Import JSON</b> move the same data between machines or back it up; the character editor also exports PNG sheets and <code>js/sprites*.js</code> files.</li>
+      <li>Everything you make lives in that one file, so it goes into git like any other change. <b>Export JSON</b> / <b>Import JSON</b> move the same data between machines or back it up; the art editor also exports PNG sheets and <code>js/sprites*.js</code> files.</li>
       <li>With the file empty the game is exactly as shipped.</li>
     </ol>
     <h2>Good to know</h2>
     <ul>
       <li>A room is made of screens of 30 x 17 tiles (one camera view each). The hero is about one tile big (8 x 14 pixels), so a one-tile gap fits them; a jump rises about 3 tiles and a double jump about 5; a running jump clears a gap of about 4.</li>
       <li>Rooms need a closed rock border; only doors open it. A new door also tunnels through rock behind it, up to 6 tiles.</li>
-      <li>New rooms take their district's sky and terrain look; their back wall art is bare until an artist paints <code>js/works/art/rooms/&lt;id&gt;.js</code>.</li>
+      <li>New rooms take their district's sky and terrain look. Give any room its own look in the Room editor › Art layers: your own sky colours, no back wall, and drawings on three layers (sky, back, front).</li>
+      <li><b>Depth</b> says how a picture moves with the camera: 0 stays on the screen (a moon far away), 0.2-0.5 drifts slowly (far buildings), 1 moves with the room, above 1 passes faster (foreground). The editor shows each picture where it is when the camera is in the middle of the room.</li>
+      <li>Blocks are drawings painted over a game tile (rock, planks, spikes…): they look like your drawing and behave like that tile.</li>
+      <li>Bosses are enemies with "Boss" ticked: up to 4x size and 999 health, with a health bar at the top of the screen while they are near. A beaten boss stays beaten for the run.</li>
+      <li>Redrawing game art (Art editor › Replace game art) changes it everywhere in the game. Keep the same size as the original for weapons and the hero (the "Match its size" button does it).</li>
       <li>Repainting a shipped room keeps its painted background, so keep big changes in line with the art.</li>
-      <li>New enemies borrow a proven behaviour (crawler, charger, shield, floater, shooter, pogo pod) and its sounds; you choose the name, health and look.</li>
+      <li>New enemies and bosses borrow a proven behaviour (crawler, charger, shield, floater, shooter, pogo pod) and its sounds; you choose the name, health, size and look.</li>
     </ul>
   </div>
   <script type="module">

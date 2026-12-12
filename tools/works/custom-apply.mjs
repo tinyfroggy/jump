@@ -3,7 +3,7 @@
 // generated grid after the density pass and the Vessels (their doors are carved again on top, so an
 // editor can never block a door). Every problem is pushed to `errors` in the author tool's words.
 import { room } from './world.mjs';
-import { CUSTOM, customRoomIds, customFoes } from '../../js/works/custom.js';
+import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES } from '../../js/works/custom.js';
 
 // Glyphs an editor may place: collision tiles, entities and the editors' own foes (digits).
 const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwKP';
@@ -57,5 +57,41 @@ export function applyOverrides(R, table, errors) {
       const ic = c + (t.side === 'L' ? 1 : t.side === 'R' ? -1 : 0), ir = r + (t.side === 'T' ? 1 : t.side === 'B' ? -1 : 0);
       if ('#%XAG'.includes(g.at(ic, ir))) errors.push(`${id}: rock behind door ${t.side}->${t.to} at ${ic},${ir}`);
     }
+  }
+}
+
+// The art side: scenery, blocks and reskins only change pictures, so these checks only make sure
+// every name they use exists (a missing drawing would be silently invisible in the game).
+const LAYERS = ['sky', 'back', 'front'];
+export function checkArt(R, errors) {
+  const art = CUSTOM.sprites || {};
+  const sprite = (where, name) => { if (!art[name]) errors.push(`${where}: no drawing called '${name}'`); };
+  for (const [name, b] of Object.entries(CUSTOM.blocks || {})) {
+    if (!b || typeof b !== 'object') { errors.push(`block ${name}: not a block`); continue; }
+    sprite(`block ${name}`, b.art);
+    if (!BLOCK_BASES.includes(b.base)) errors.push(`block ${name}: unknown behaviour '${b.base}'`);
+  }
+  for (const [id, s] of Object.entries(CUSTOM.scenery || {})) {
+    if (!R[id]) { errors.push(`scenery ${id}: unknown room`); continue; }
+    if (!s || typeof s !== 'object') { errors.push(`scenery ${id}: not an object`); continue; }
+    (Array.isArray(s.items) ? s.items : []).forEach((it, i) => {
+      if (!it || typeof it !== 'object') { errors.push(`scenery ${id} #${i + 1}: not an item`); return; }
+      sprite(`scenery ${id} #${i + 1}`, it.art);
+      if (!LAYERS.includes(it.layer)) errors.push(`scenery ${id} #${i + 1}: layer must be sky, back or front`);
+      if (!Number.isFinite(it.x) || !Number.isFinite(it.y)) errors.push(`scenery ${id} #${i + 1}: needs a position`);
+    });
+    for (const [at, name] of Object.entries(s.tiles || {})) {
+      const m = /^(\d+),(\d+)$/.exec(at);
+      if (!m || +m[1] >= R[id].w || +m[2] >= R[id].h) errors.push(`scenery ${id}: block '${name}' outside the room at ${at}`);
+      if (!(CUSTOM.blocks || {})[name]) errors.push(`scenery ${id}: no block called '${name}' at ${at}`);
+    }
+  }
+  for (const [target, name] of Object.entries(CUSTOM.reskins || {})) {
+    if (!/^[a-z][a-z0-9_]*$/i.test(target)) errors.push(`reskin ${target}: not a sprite or enemy name`);
+    sprite(`reskin ${target}`, name);
+  }
+  for (const f of customFoes()) {
+    if (f.size != null && !(Number.isInteger(f.size) && f.size >= 1 && f.size <= 4)) errors.push(`enemy ${f.glyph}: size must be 1 to 4`);
+    if (f.hp != null && !(Number.isFinite(f.hp) && f.hp >= 1 && f.hp <= 999)) errors.push(`enemy ${f.glyph}: health must be 1 to 999`);
   }
 }

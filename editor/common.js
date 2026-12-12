@@ -5,7 +5,7 @@
 // it and regenerates js/works/room-maps.js. Without the dev server the editors still work and can
 // export / import the same data as JSON.
 
-export const EMPTY = () => ({ version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {} });
+export const EMPTY = () => ({ version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} });
 const clone = o => JSON.parse(JSON.stringify(o));
 
 // The newest saved data, never a cached copy.
@@ -91,16 +91,58 @@ export function loadGameSprites() {
   }))).then(() => window.SPRITES);
 }
 
-// A sprite frame ({ palette, frames }) drawn into a new canvas.
-export function frameCanvas(sprite, i = 0) {
-  const rows = sprite && (sprite.frames[i] || sprite.frames[0]);
-  const c = document.createElement('canvas');
-  if (!rows || !rows.length) { c.width = c.height = 1; return c; }
-  c.width = rows[0].length; c.height = rows.length;
-  const g = c.getContext('2d');
-  rows.forEach((row, y) => [...row].forEach((ch, x) => { const col = sprite.palette[ch]; if (col) { g.fillStyle = col; g.fillRect(x, y, 1, 1); } }));
+// '#rgb', '#rrggbb' or '#rrggbbaa' as [r, g, b, a] (0-255); null for transparent.
+export function rgba(col) {
+  if (!col || typeof col !== 'string' || col[0] !== '#') return null;
+  let x = col.slice(1);
+  if (x.length === 3 || x.length === 4) x = [...x].map(c => c + c).join('');
+  const n = x.length >= 6 ? [0, 2, 4, 6].map(i => parseInt(x.slice(i, i + 2) || 'ff', 16)) : null;
+  return n && n.every(v => v >= 0) ? n : null;
+}
+// Rows of palette characters painted into `into` (a canvas of the same size) or a new canvas, fast
+// enough for big drawings (one ImageData write instead of a fillRect per pixel).
+export function rowsCanvas(rows, palette, into = null) {
+  const c = into || document.createElement('canvas');
+  if (!rows || !rows.length) { if (!into) c.width = c.height = 1; return c; }
+  const w = rows[0].length, hh = rows.length;
+  if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; }
+  const g = c.getContext('2d'), img = g.createImageData(w, hh), px = img.data;
+  const lut = {};
+  for (const [ch, col] of Object.entries(palette || {})) lut[ch] = rgba(col);
+  for (let y = 0; y < hh; y++) {
+    const row = rows[y];
+    for (let x = 0; x < w; x++) {
+      const v = lut[row[x]];
+      if (!v) continue;
+      const i = (y * w + x) * 4;
+      px[i] = v[0]; px[i + 1] = v[1]; px[i + 2] = v[2]; px[i + 3] = v[3];
+    }
+  }
+  g.putImageData(img, 0, 0);
   return c;
 }
+// A sprite frame ({ palette, frames }) drawn into a new canvas.
+export function frameCanvas(sprite, i = 0) {
+  return rowsCanvas(sprite && (sprite.frames[i] || sprite.frames[0]), sprite && sprite.palette);
+}
+
+// What a drawing is for (only a label and a starting size; any drawing can be used for anything).
+export const KINDS = {
+  character: { label: 'Character / enemy', w: 16, h: 16, hint: 'the hero is 12 x 16, a Salvager 14 x 10' },
+  boss: { label: 'Boss', w: 48, h: 48, hint: 'big: use it as an enemy with size 2-4 too' },
+  block: { label: 'Block (16 x 16 tile)', w: 16, h: 16, hint: 'one tile; painted in rooms like rock or planks' },
+  scenery: { label: 'Background / scenery', w: 64, h: 64, hint: 'buildings, moons, pipes, signs: placed on a room\'s art layers' },
+  backdrop: { label: 'Big backdrop', w: 240, h: 135, hint: 'half a screen (the screen is 480 x 270)' },
+  weapon: { label: 'Weapon / item', w: 16, h: 8, hint: 'to redraw a game sprite keep its size' },
+  other: { label: 'Other', w: 32, h: 32, hint: '' },
+};
+// What a drawn block behaves like (js/works/custom.js BLOCK_BASES): the tile it is painted as.
+export const BLOCK_BASES = {
+  '#': 'Solid (like rock)', '=': 'Plank (jump through from below)', X: 'Cracked wall (breaks, a secret)', Y: 'Reinforced wall',
+  '^': 'Spikes pointing up', v: 'Spikes pointing down', '<': 'Spikes pointing left', '>': 'Spikes pointing right', '~': 'Molten slag (hurts)', '.': 'Decoration (no collision)',
+};
+// Enemy kinds whose look a drawing can replace (js/works/custom-art.js drawCustomFoe).
+export const FOE_KINDS = { wk_salvager: 'Salvager', wk_eye: 'Eye', wk_carrier: 'Carrier', wk_piston: 'Piston', wk_tracker: 'Tracker', wk_choir: 'Choir', wk_hanged: 'Hanged', wk_flayer: 'Flayer', wk_crier: 'Crier' };
 
 // The tile legend: every glyph a room map may hold (tools/works/world.mjs has the authoritative list).
 // group: terrain | hazard | foe | item | special (shipped rooms only: they need room parameters).

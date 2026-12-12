@@ -1,15 +1,17 @@
-// JUMP developer tool: the character editor. Pixel art with palettes and animation frames in the
-// game's sprite format (js/sprites*.js), saved into js/works/custom-data.js; any character can become a
-// new enemy type (a digit glyph 1-9 placed with the room editor) that borrows a proven behaviour.
-import { $, h, toast, download, downloadUrl, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, BEHAVIOURS, EMPTY } from './common.js';
+// JUMP developer tool: the art editor. Pixel art with palettes and animation frames in the game's
+// sprite format (js/sprites*.js), saved into js/works/custom-data.js. Any drawing can become a new
+// enemy or boss (a digit glyph 1-9 placed with the room editor), a block painted in rooms, a picture
+// on a room's art layers (placed with the room editor), or the new look of a game sprite or enemy.
+import { $, h, toast, download, downloadUrl, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, rowsCanvas, BEHAVIOURS, EMPTY, KINDS, BLOCK_BASES, FOE_KINDS } from './common.js';
 
 const CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-const MAXPX = 64;
+const MAXPX = 512;
 const NAME_RE = /^[a-z][a-z0-9_]{0,31}$/;
 const AIR = new Set(['sentry', 'pod', 'drifter']);
 let data = EMPTY(), GAME = {};
 let name = null, frame = 0, colour = 'a', tool = 'pencil', mirror = false, onion = true, showGrid = true, dirty = false;
 const hist = {}; // per sprite: { undo: [json], redo: [json] }
+const renamed = {}; // old name -> new name since the last save (room art layers follow on save)
 const view = { zoom: 16, x: 0, y: 0 };
 let hover = null, drag = null, spaceDown = false;
 
@@ -26,7 +28,29 @@ function setPx(x, y, ch) {
 function put(x, y, ch) { setPx(x, y, ch); if (mirror) setPx(W() - 1 - x, y, ch); }
 
 function blank(w, hh) { return Array.from({ length: hh }, () => '.'.repeat(w)); }
-function newSprite() { return { palette: { '.': null, a: '#1b1724', b: '#e8dcc0', c: '#d39953', d: '#e0614b' }, frames: [blank(14, 12)], fps: 6 }; }
+function newSprite(w = 14, hh = 12, kind) { return { palette: { '.': null, a: '#1b1724', b: '#e8dcc0', c: '#d39953', d: '#e0614b' }, frames: [blank(w, hh)], fps: 6, kind }; }
+function newDialog() {
+  const dlg = $('#dlg');
+  const kind = h('select', {}, Object.entries(KINDS).map(([k, v]) => h('option', { value: k }, v.label)));
+  const nm = h('input', { value: uniqueName('drawing'), style: 'width:200px' });
+  const w = h('input', { type: 'number', min: 1, max: MAXPX, value: 16 }), hh = h('input', { type: 'number', min: 1, max: MAXPX, value: 16 });
+  const hint = h('div', { class: 'hint', style: 'max-width:420px' });
+  kind.onchange = () => { const k = KINDS[kind.value]; w.value = k.w; hh.value = k.h; hint.textContent = k.hint; if (/^drawing/.test(nm.value) || Object.keys(KINDS).some(x => nm.value.startsWith(x))) nm.value = uniqueName(kind.value); };
+  kind.onchange();
+  dlg.replaceChildren(h('h3', {}, 'New drawing'),
+    h('div', { class: 'row' }, h('label', {}, 'What is it'), kind), hint,
+    h('div', { class: 'row' }, h('label', {}, 'Name'), nm, h('span', { class: 'hint' }, 'lower case, digits, _')),
+    h('div', { class: 'row' }, h('label', {}, 'Size'), w, h('span', {}, 'x'), hh, h('span', { class: 'hint' }, `pixels, up to ${MAXPX}; a tile is 16, the screen 480 x 270`)),
+    h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => {
+      const n = nm.value.trim().toLowerCase();
+      if (!NAME_RE.test(n)) return toast('Name: lower case letters, digits and _, starting with a letter.');
+      if (data.sprites[n]) return toast(`"${n}" already exists.`);
+      const ww = Math.max(1, Math.min(MAXPX, +w.value | 0)), h2 = Math.max(1, Math.min(MAXPX, +hh.value | 0));
+      dlg.close(); addSprite(n, newSprite(ww, h2, kind.value));
+      if (kind.value === 'block') { data.blocks[n] = { art: n, base: '#' }; renderUse(); renderList(); }
+    } }, 'Create'), h('button', { onclick: () => dlg.close() }, 'Cancel')));
+  dlg.showModal();
+}
 function setDirty(v) { dirty = v; $('#state').innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>'; }
 function snapshot() {
   const hh = hist[name] || (hist[name] = { undo: [], redo: [] });
@@ -49,38 +73,57 @@ function resize() { const r = $('#stage').getBoundingClientRect(); cv.width = r.
 function fit() {
   if (!name) return;
   const r = $('#stage').getBoundingClientRect();
-  view.zoom = Math.max(2, Math.floor(Math.min((r.width - 60) / W(), (r.height - 60) / H())));
+  view.zoom = Math.max(1, Math.min(48, Math.floor(Math.min((r.width - 60) / W(), (r.height - 60) / H()))));
   view.x = Math.round((r.width - W() * view.zoom) / 2); view.y = Math.round((r.height - H() * view.zoom) / 2);
 }
 const toPx = (mx, my) => [Math.floor((mx - view.x) / view.zoom), Math.floor((my - view.y) / view.zoom)];
 let raf = 0;
 function draw() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; drawNow(); }); }
+const layer = document.createElement('canvas'), ghost = document.createElement('canvas');
+let checker = null;
+function checkerFor(w, hh) {
+  if (checker && checker.width === w && checker.height === hh) return checker;
+  checker = document.createElement('canvas'); checker.width = w; checker.height = hh;
+  const cg = checker.getContext('2d'), img = cg.createImageData(w, hh);
+  for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4, v = (x + y) % 2; img.data.set(v ? [0x4a, 0x46, 0x56, 255] : [0x3f, 0x3b, 0x4b, 255], i); }
+  cg.putImageData(img, 0, 0);
+  return checker;
+}
 function drawNow() {
   const d = devicePixelRatio;
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.fillStyle = '#08070c'; g.fillRect(0, 0, cv.width, cv.height);
   if (!name) return;
   const z = view.zoom * d, ox = view.x * d, oy = view.y * d, w = W(), hh = H();
-  for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) { g.fillStyle = (x + y) % 2 ? '#4a4656' : '#3f3b4b'; g.fillRect(ox + x * z, oy + y * z, z, z); }
+  g.imageSmoothingEnabled = false;
+  g.drawImage(checkerFor(w, hh), ox, oy, w * z, hh * z);
   const pal = spr().palette;
   if (onion && spr().frames.length > 1) {
     const prev = (frame - 1 + spr().frames.length) % spr().frames.length;
-    g.globalAlpha = .25;
-    for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) { const c = pal[getPx(x, y, prev)]; if (c) { g.fillStyle = c; g.fillRect(ox + x * z, oy + y * z, z, z); } }
-    g.globalAlpha = 1;
+    g.globalAlpha = .25; g.drawImage(rowsCanvas(rows(prev), pal, ghost), ox, oy, w * z, hh * z); g.globalAlpha = 1;
   }
-  for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) { const c = pal[getPx(x, y)]; if (c) { g.fillStyle = c; g.fillRect(ox + x * z, oy + y * z, z, z); } }
+  g.drawImage(rowsCanvas(rows(), pal, layer), ox, oy, w * z, hh * z);
   const pv = preview();
-  if (pv) { g.fillStyle = pal[drag.ch] || '#00000000'; g.globalAlpha = drag.ch === '.' ? 1 : .8; for (const [x, y] of pv) { if (drag.ch === '.') { g.fillStyle = '#e0614b80'; } g.fillRect(ox + x * z, oy + y * z, z, z); } g.globalAlpha = 1; }
+  if (pv) { g.fillStyle = drag.ch === '.' ? '#e0614b80' : pal[drag.ch] || '#00000000'; g.globalAlpha = drag.ch === '.' ? 1 : .8; for (const [x, y] of pv) g.fillRect(ox + x * z, oy + y * z, z, z); g.globalAlpha = 1; }
   if (showGrid && z >= 8) {
     g.strokeStyle = '#ffffff14'; g.lineWidth = 1; g.beginPath();
     for (let x = 0; x <= w; x++) { g.moveTo(ox + x * z + .5, oy); g.lineTo(ox + x * z + .5, oy + hh * z); }
     for (let y = 0; y <= hh; y++) { g.moveTo(ox, oy + y * z + .5); g.lineTo(ox + w * z, oy + y * z + .5); }
     g.stroke();
   }
-  g.strokeStyle = '#f2c46d60'; g.strokeRect(ox - .5, oy - .5, w * z + 1, hh * z + 1);
+  if (showGrid && w >= 32 && z >= 2) {
+    // A faint 16 px guide: one game tile.
+    g.strokeStyle = '#f2c46d22'; g.beginPath();
+    for (let x = 16; x < w; x += 16) { g.moveTo(ox + x * z + .5, oy); g.lineTo(ox + x * z + .5, oy + hh * z); }
+    for (let y = hh - 16; y > 0; y -= 16) { g.moveTo(ox, oy + y * z + .5); g.lineTo(ox + w * z, oy + y * z + .5); }
+    g.stroke();
+  }
+  g.strokeStyle = '#f2c46d60'; g.lineWidth = 1; g.strokeRect(ox - .5, oy - .5, w * z + 1, hh * z + 1);
   if (mirror) { g.strokeStyle = '#7fb8e880'; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(ox + w * z / 2, oy - 8); g.lineTo(ox + w * z / 2, oy + hh * z + 8); g.stroke(); g.setLineDash([]); }
-  if (hover && hover[0] >= 0 && hover[1] >= 0 && hover[0] < w && hover[1] < hh) { g.strokeStyle = '#f2c46d'; g.lineWidth = 2; g.strokeRect(ox + hover[0] * z + 1, oy + hover[1] * z + 1, z - 2, z - 2); }
+  if (hover && hover[0] >= 0 && hover[1] >= 0 && hover[0] < w && hover[1] < hh) {
+    g.strokeStyle = '#f2c46d'; g.lineWidth = Math.min(2, z / 4);
+    for (const [x, y] of brushCells(...hover)) g.strokeRect(ox + x * z + 1, oy + y * z + 1, z - 2, z - 2);
+  }
   $('#zoomv').textContent = `${view.zoom}x`;
 }
 function lineCells(x0, y0, x1, y1) {
@@ -94,9 +137,28 @@ function rectCells(x0, y0, x1, y1, filled) {
     if (filled || y === y0 || y === y1 || x === x0 || x === x1) out.push([x, y]);
   return out;
 }
+function ellipseCells(x0, y0, x1, y1, filled) {
+  const l = Math.min(x0, x1), r = Math.max(x0, x1), t = Math.min(y0, y1), b = Math.max(y0, y1);
+  const cx = (l + r) / 2, cy = (t + b) / 2, rx = (r - l) / 2 + .5, ry = (b - t) / 2 + .5;
+  const inside = (x, y) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1;
+  const out = [];
+  for (let y = t; y <= b; y++) for (let x = l; x <= r; x++)
+    if (inside(x, y) && (filled || !inside(x + 1, y) || !inside(x - 1, y) || !inside(x, y + 1) || !inside(x, y - 1))) out.push([x, y]);
+  return out;
+}
+// The pencil and eraser paint a square of brush x brush pixels.
+let brush = 1;
+function brushCells(x, y) {
+  if (brush === 1) return [[x, y]];
+  const out = [], o = Math.floor((brush - 1) / 2);
+  for (let j = 0; j < brush; j++) for (let i = 0; i < brush; i++) out.push([x - o + i, y - o + j]);
+  return out;
+}
 function preview() {
   if (!drag || !drag.start || !hover) return null;
-  if (drag.tool === 'line') return lineCells(...drag.start, ...hover);
+  if (drag.tool === 'line') return lineCells(...drag.start, ...hover).flatMap(([x, y]) => brushCells(x, y));
+  if (drag.tool === 'circle') return ellipseCells(...drag.start, ...hover, false);
+  if (drag.tool === 'fcircle') return ellipseCells(...drag.start, ...hover, true);
   if (drag.tool === 'rect') return rectCells(...drag.start, ...hover, false);
   if (drag.tool === 'frect') return rectCells(...drag.start, ...hover, true);
   return null;
@@ -104,13 +166,14 @@ function preview() {
 function flood(x, y, ch) {
   const from = getPx(x, y);
   if (from === undefined || from === ch) return;
-  const st = [[x, y]];
+  const w = W(), hh = H(), grid = rows().map(r => [...r]), st = [x, y];
   while (st.length) {
-    const [a, b] = st.pop();
-    if (getPx(a, b) !== from) continue;
-    setPx(a, b, ch);
-    st.push([a + 1, b], [a - 1, b], [a, b + 1], [a, b - 1]);
+    const b = st.pop(), a = st.pop();
+    if (a < 0 || b < 0 || a >= w || b >= hh || grid[b][a] !== from) continue;
+    grid[b][a] = ch;
+    st.push(a + 1, b, a - 1, b, a, b + 1, a, b - 1);
   }
+  spr().frames[frame] = grid.map(r => r.join(''));
 }
 
 cv.addEventListener('contextmenu', e => e.preventDefault());
@@ -124,7 +187,7 @@ cv.addEventListener('pointerdown', e => {
   const ch = e.button === 2 || tool === 'erase' ? '.' : colour;
   snapshot();
   drag = { tool, ch, start: [x, y], last: [x, y] };
-  if (tool === 'pencil' || tool === 'erase') put(x, y, ch);
+  if (tool === 'pencil' || tool === 'erase') for (const [a, b] of brushCells(x, y)) put(a, b, ch);
   else if (tool === 'fill') { flood(x, y, ch); if (mirror) flood(W() - 1 - x, y, ch); drag = null; changed(); return; }
   draw();
 });
@@ -136,7 +199,7 @@ cv.addEventListener('pointermove', e => {
   $('#at').textContent = ch === undefined ? '-' : `${hover[0]}, ${hover[1]}`;
   $('#what').textContent = ch === undefined ? '-' : ch === '.' ? 'transparent' : `${ch} ${spr().palette[ch] || '?'}`;
   if (drag && drag.pan) { view.x = drag.vx + mx - drag.mx; view.y = drag.vy + my - drag.my; }
-  else if (drag && (drag.tool === 'pencil' || drag.tool === 'erase')) { for (const [x, y] of lineCells(...drag.last, ...hover)) put(x, y, drag.ch); drag.last = hover; }
+  else if (drag && (drag.tool === 'pencil' || drag.tool === 'erase')) { for (const [x, y] of lineCells(...drag.last, ...hover)) for (const [a, b] of brushCells(x, y)) put(a, b, drag.ch); drag.last = hover; }
   draw();
 });
 cv.addEventListener('pointerup', () => {
@@ -152,7 +215,7 @@ cv.addEventListener('wheel', e => {
   draw();
 }, { passive: false });
 
-const TOOLS = [['pencil', 'Pencil', 'B'], ['erase', 'Eraser', 'E'], ['fill', 'Bucket', 'F'], ['line', 'Line', 'L'], ['rect', 'Box', 'O'], ['frect', 'Fill rect', 'R'], ['pick', 'Pick', 'I']];
+const TOOLS = [['pencil', 'Pencil', 'B'], ['erase', 'Eraser', 'E'], ['fill', 'Bucket', 'F'], ['line', 'Line', 'L'], ['rect', 'Box', 'O'], ['frect', 'Fill rect', 'R'], ['circle', 'Circle', 'C'], ['fcircle', 'Fill circle', 'V'], ['pick', 'Pick', 'I']];
 function setTool(t) { tool = t; for (const b of document.querySelectorAll('.tool')) b.classList.toggle('on', b.dataset.t === t); }
 function setColour(ch) {
   colour = ch;
@@ -178,6 +241,7 @@ addEventListener('keydown', e => {
   if (t) return setTool(t[0]);
   const arrows = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
   if (arrows[k]) { e.preventDefault(); return shift(...arrows[k]); }
+  if (k === '[' || k === ']') { brush = Math.max(1, Math.min(16, brush + (k === ']' ? 1 : -1))); $('#brush').value = brush; draw(); return; }
   if (k === 'm') { mirror = !mirror; $('#mirror').checked = mirror; draw(); }
   if (k === 'g') { showGrid = !showGrid; $('#grid').checked = showGrid; draw(); }
   if (k === '0') { fit(); draw(); }
@@ -193,11 +257,23 @@ addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.retur
 function renderList() {
   const names = Object.keys(data.sprites).sort();
   $('#list').replaceChildren(...(names.length ? names.map(n => {
-    const s = data.sprites[n], c = frameCanvas(s, 0), k = Math.max(1, Math.floor(28 / Math.max(c.width, c.height)));
+    const s = data.sprites[n], c = frameCanvas(s, 0), k = thumbScale(c, 28);
     c.style.width = `${c.width * k}px`; c.style.height = `${c.height * k}px`;
-    const foe = Object.entries(data.foes).find(([, f]) => f.sprite === n);
-    return h('div', { class: 'item' + (n === name ? ' on' : ''), onclick: () => select(n) }, c, h('span', {}, n), foe ? h('span', { class: 'badge' }, `enemy ${foe[0]}`) : '');
-  }) : [h('div', { class: 'hint' }, 'No characters yet: + New, or copy one of the game\'s.')]));
+    const badges = uses(n).map(u => h('span', { class: 'badge' }, u));
+    return h('div', { class: 'item' + (n === name ? ' on' : ''), onclick: () => select(n), title: `${s.frames[0][0].length} x ${s.frames[0].length}` }, c, h('span', {}, n), ...badges);
+  }) : [h('div', { class: 'hint' }, 'No drawings yet: + New, or copy one of the game\'s.')]));
+}
+// Whole pixels for small drawings, shrunk to fit for big ones.
+const thumbScale = (c, px) => { const m = Math.max(c.width, c.height); return m <= px ? Math.max(1, Math.floor(px / m)) : px / m; };
+// Where a drawing is used: short labels for the list.
+function uses(n) {
+  const out = [];
+  for (const [gl, f] of Object.entries(data.foes)) if (f.sprite === n) out.push(f.boss ? `boss ${gl}` : `enemy ${gl}`);
+  if (data.blocks[n]) out.push('block');
+  if (Object.values(data.reskins).includes(n)) out.push('redraw');
+  const rooms = Object.entries(data.scenery || {}).filter(([, sc]) => (sc.items || []).some(it => it.art === n)).map(([id]) => id);
+  if (rooms.length) out.push(`in ${rooms.slice(0, 2).join(' ')}${rooms.length > 2 ? '…' : ''}`);
+  return out;
 }
 function renderPalette() {
   if (!name) { $('#pal').replaceChildren(); return; }
@@ -210,7 +286,7 @@ function renderFrames() {
   if (!name) { $('#frames').replaceChildren(); return; }
   const s = spr();
   $('#frames').replaceChildren(...s.frames.map((_, i) => {
-    const c = frameCanvas(s, i), k = Math.max(1, Math.floor(40 / Math.max(c.width, c.height)));
+    const c = frameCanvas(s, i), k = thumbScale(c, 40);
     c.style.width = `${c.width * k}px`; c.style.height = `${c.height * k}px`;
     return h('div', { class: 'fr' + (i === frame ? ' on' : ''), onclick: () => { frame = i; renderFrames(); draw(); } }, c, h('div', {}, String(i + 1)));
   }));
@@ -218,46 +294,83 @@ function renderFrames() {
   $('#faces').checked = !!s.facesLeft;
 }
 function renderSize() { if (!name) return; $('#w').value = W(); $('#h').value = H(); }
-function renderFoe() {
-  const out = [];
-  const glyphs = '123456789';
+function renderUse() {
+  const box = $('#foe'), out = [];
+  if (!name) { box.replaceChildren(h('div', { class: 'hint' }, 'Pick or make a drawing first.')); return; }
+  const sec = (title, ...kids) => out.push(h('div', { class: 'item use' }, h('b', {}, title), ...kids));
+  // Enemy or boss
   const mine = Object.entries(data.foes).filter(([, f]) => f.sprite === name);
-  for (const [gl, f] of Object.entries(data.foes).sort()) {
-    out.push(h('div', { class: 'item' },
-      h('div', { class: 'row' }, h('b', {}, `${gl} · ${f.name}`), h('span', { class: 'hint' }, `${f.base}, ${f.hp} hp, looks like ${f.sprite}`), h('span', { class: 'grow' }),
-        h('button', { onclick: () => editFoe(gl) }, 'Edit'),
-        h('button', { class: 'danger', onclick: () => { if (confirm(`Remove enemy ${gl} (${f.name})? Rooms that still place it will fail the checks until you erase it there.`)) { delete data.foes[gl]; setDirty(true); renderFoe(); renderList(); } } }, 'Remove'))));
-  }
-  if (name && !mine.length) {
-    const free = [...glyphs].filter(gl => !data.foes[gl]);
-    if (free.length) out.push(h('button', { class: 'primary', onclick: () => editFoe(free[0], true) }, `Make "${name}" an enemy`));
-    else out.push(h('div', { class: 'hint' }, 'All nine enemy slots (1-9) are in use.'));
-  }
-  out.push(h('div', { class: 'hint' }, 'An enemy is placed in rooms with its number (the Room editor lists it under "Your enemies"). It borrows the movement and attacks of one of the game\'s enemies.'));
-  $('#foe').replaceChildren(...out);
+  const free = [...'123456789'].filter(gl => !data.foes[gl]);
+  sec('Enemy or boss',
+    ...mine.map(([gl, f]) => h('div', { class: 'row' }, h('span', {}, `${gl} · ${f.name}`), h('span', { class: 'hint' }, `${f.base}, ${f.hp} hp${f.size > 1 ? `, ${f.size}x big` : ''}${f.boss ? ', boss' : ''}`), h('span', { class: 'grow' }),
+      h('button', { onclick: () => editFoe(gl) }, 'Edit'),
+      h('button', { class: 'danger', onclick: () => { if (confirm(`Remove enemy ${gl} (${f.name})? Rooms that still place it will fail the checks until you erase it there.`)) { delete data.foes[gl]; setDirty(true); renderUse(); renderList(); } } }, 'Remove'))),
+    mine.length ? '' : free.length ? h('button', { class: 'primary', onclick: () => editFoe(free[0], true) }, `Make "${name}" an enemy or boss`) : h('div', { class: 'hint' }, 'All nine enemy slots (1-9) are in use.'),
+    h('div', { class: 'hint' }, 'Placed in rooms with its number (Room editor › Your enemies). It moves and attacks like one of the game\'s enemies.'));
+  // Block
+  const blk = data.blocks[name];
+  const baseSel = h('select', { onchange: e => { data.blocks[name].base = e.target.value; setDirty(true); } }, Object.entries(BLOCK_BASES).map(([b, label]) => h('option', { value: b, selected: blk && blk.base === b }, label)));
+  sec('Block',
+    blk ? h('div', { class: 'row' }, h('label', {}, 'Acts like'), baseSel) : h('button', { onclick: () => { data.blocks[name] = { art: name, base: '#' }; setDirty(true); renderUse(); renderList(); } }, 'Make it a block'),
+    blk ? h('div', { class: 'row' }, h('span', { class: 'grow' }), h('button', { class: 'danger', onclick: () => { if (blockUsed(name) && !confirm('Rooms use this block: they go back to plain tiles. Remove?')) return; delete data.blocks[name]; setDirty(true); renderUse(); renderList(); } }, 'Not a block')) : '',
+    h('div', { class: 'hint' }, `Painted in rooms with the Room editor (Your blocks).${W() !== 16 || H() !== 16 ? ' A block is 16 x 16: this drawing will be squeezed to fit.' : ''}`));
+  // Redraw a game sprite or enemy
+  const targets = Object.entries(data.reskins).filter(([, v]) => v === name);
+  const pick = h('select', {}, h('option', { value: '' }, 'Pick what to replace…'),
+    h('optgroup', { label: 'Enemies (their whole look)' }, Object.entries(FOE_KINDS).map(([k, label]) => h('option', { value: k }, `${label} (${k})`))),
+    ...Object.entries(GAME_GROUPS).map(([label, keys]) => h('optgroup', { label }, keys.filter(k => !FOE_KINDS[k]).map(k => h('option', { value: k }, `${k} (${sizeOf(k)})`)))));
+  const info = h('div', { class: 'hint' });
+  pick.onchange = () => {
+    const k = pick.value, gs = GAME[k];
+    if (!k) { info.textContent = ''; return; }
+    const ow = gs && gs.frames[0][0].length, oh = gs && gs.frames[0].length;
+    info.replaceChildren(gs ? (ow === W() && oh === H() ? `Same size (${ow} x ${oh}).` : `The game's is ${ow} x ${oh}, yours ${W()} x ${H()}. Weapons, bullets and icons should keep their size.`) : 'The enemy keeps its body (hit box); your drawing stands on its feet.',
+      gs && (ow !== W() || oh !== H()) ? h('button', { onclick: () => { $('#w').value = ow; $('#h').value = oh; $('#anchor').value = 'center'; resizeSprite(); pick.onchange(); } }, 'Match its size') : '');
+  };
+  sec('Replace game art',
+    ...targets.map(([k]) => h('div', { class: 'row' }, h('span', {}, `replaces ${FOE_KINDS[k] || k}`), h('span', { class: 'grow' }), h('button', { class: 'danger', onclick: () => { delete data.reskins[k]; setDirty(true); renderUse(); renderList(); } }, 'Undo'))),
+    h('div', { class: 'row' }, pick, h('button', { onclick: () => {
+      const k = pick.value; if (!k) return toast('Pick what to replace first.');
+      if (data.reskins[k] && data.reskins[k] !== name && !confirm(`${k} is already replaced by "${data.reskins[k]}". Use "${name}" instead?`)) return;
+      data.reskins[k] = name; setDirty(true); renderUse(); renderList();
+      toast(`Saved, the game shows "${name}" in place of ${k} (in the Works).`, 4000);
+    } }, 'Replace')), info,
+    h('div', { class: 'hint' }, 'Your drawing shows in the game in place of the original. Redraw every player_ pose for a whole new hero.'));
+  sec('Room art', h('div', { class: 'hint' }, 'Buildings, moons, machines, signs, anything: place it on a room\'s sky, back or front layer with the Room editor › Art layers. No setting needed here.'));
+  box.replaceChildren(...out);
 }
+const blockUsed = n => Object.values(data.scenery || {}).some(sc => Object.values(sc.tiles || {}).includes(n));
+let GAME_GROUPS = {};
+const sizeOf = k => { const s = GAME[k]; return s ? `${s.frames[0][0].length}x${s.frames[0].length}` : '?'; };
 function editFoe(gl, fresh) {
-  const f = fresh ? { name: name[0].toUpperCase() + name.slice(1).replace(/_/g, ' '), base: 'crawler', hp: 3, sprite: name } : { ...data.foes[gl] };
+  const f = fresh ? { name: name[0].toUpperCase() + name.slice(1).replace(/_/g, ' '), base: 'crawler', hp: 3, sprite: name, size: 1, boss: spr().kind === 'boss' } : { size: 1, ...data.foes[gl] };
+  if (fresh && f.boss) f.hp = 60;
   const dlg = $('#dlg');
   const nm = h('input', { value: f.name, style: 'width:220px' });
   const base = h('select', {}, Object.keys(BEHAVIOURS).map(b => h('option', { value: b, selected: b === f.base }, b)));
   const desc = h('div', { class: 'hint', style: 'max-width:420px;min-height:34px' }, BEHAVIOURS[f.base]);
   base.onchange = () => { desc.textContent = BEHAVIOURS[base.value]; air.checked = AIR.has(base.value); };
-  const hp = h('input', { type: 'number', min: 1, max: 99, value: f.hp });
+  const hp = h('input', { type: 'number', min: 1, max: 999, value: f.hp });
   const air = h('input', { type: 'checkbox' }); air.checked = f.air ?? AIR.has(f.base);
+  const boss = h('input', { type: 'checkbox' }); boss.checked = !!f.boss;
+  const size = h('select', {}, [1, 2, 3, 4].map(n => h('option', { value: n, selected: n === (f.size || 1) }, n === 1 ? '1x (as drawn)' : `${n}x bigger`)));
   const look = h('select', {}, Object.keys(data.sprites).sort().map(n => h('option', { value: n, selected: n === f.sprite }, n)));
   const slot = h('select', {}, [...'123456789'].filter(x => x === gl || !data.foes[x]).map(x => h('option', { value: x, selected: x === gl }, x)));
   dlg.replaceChildren(h('h3', {}, fresh ? 'New enemy' : `Enemy ${gl}`),
-    h('div', { class: 'row' }, h('label', {}, 'Name'), nm),
+    h('div', { class: 'row' }, h('label', {}, 'Name'), nm, h('span', { class: 'hint' }, 'a boss shows it on its health bar')),
     h('div', { class: 'row' }, h('label', {}, 'Number'), slot, h('span', { class: 'hint' }, 'the key used to place it in rooms')),
     h('div', { class: 'row' }, h('label', {}, 'Behaves'), base), desc,
-    h('div', { class: 'row' }, h('label', {}, 'Health'), hp, h('span', { class: 'hint' }, 'a sword hit does 1; the Salvager has 2, the Piston 5, the Choir 7')),
+    h('div', { class: 'row' }, h('label', {}, 'Health'), hp, h('span', { class: 'hint' }, 'a sword hit does 1; the Salvager has 2, the Piston 5, the Choir 7; a boss 40-150')),
+    h('div', { class: 'row' }, h('label', {}, 'Size'), size, h('span', { class: 'hint' }, 'scales the drawing and its body; leave room around it')),
+    h('div', { class: 'row' }, h('label', {}, 'Boss'), boss, h('span', { class: 'hint' }, 'a health bar with its name while it is on screen; up to 999 health')),
     h('div', { class: 'row' }, h('label', {}, 'Floats'), air, h('span', { class: 'hint' }, 'drawn centred in its tile, not standing on the floor')),
     h('div', { class: 'row' }, h('label', {}, 'Looks'), look),
     h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => {
       if (!fresh && slot.value !== gl) delete data.foes[gl];
-      data.foes[slot.value] = { name: nm.value.trim() || 'Enemy', base: base.value, hp: Math.max(1, Math.min(99, Math.round(+hp.value) || 3)), sprite: look.value, air: air.checked };
-      setDirty(true); dlg.close(); renderFoe(); renderList();
+      const top = boss.checked ? 999 : 99;
+      data.foes[slot.value] = { name: nm.value.trim() || 'Enemy', base: base.value, hp: Math.max(1, Math.min(top, Math.round(+hp.value) || 3)), sprite: look.value, air: air.checked, size: +size.value, boss: boss.checked || undefined };
+      if (+hp.value > top) toast(`Health capped at ${top} (tick Boss for up to 999).`, 4000);
+      setDirty(true); dlg.close(); renderUse(); renderList();
       toast(`Enemy ${slot.value} ready: Save, then place it in the Room editor.`);
     } }, 'OK'), h('button', { onclick: () => dlg.close() }, 'Cancel')));
   dlg.showModal();
@@ -273,10 +386,10 @@ function animLoop(t) {
   ag.fillStyle = '#6d6488'; ag.fillRect(0, an.height - 16, an.width, 2);
   if (!name) return;
   const s = spr(), i = Math.floor((t - animStart) / 1000 * (s.fps || 6)) % s.frames.length;
-  const img = frameCanvas(s, i), k = Math.max(1, Math.min(4, Math.floor(Math.min((an.width - 8) / img.width, (an.height - 24) / img.height))));
+  const img = frameCanvas(s, i), fitK = Math.min((an.width - 8) / img.width, (an.height - 24) / img.height), k = fitK >= 1 ? Math.min(4, Math.floor(fitK)) : fitK;
   ag.imageSmoothingEnabled = false;
-  ag.drawImage(img, (an.width - img.width * k) >> 1, an.height - 16 - img.height * k, img.width * k, img.height * k);
-  ag.fillStyle = '#8a8296'; ag.font = '10px monospace'; ag.fillText(`${k}x · frame ${i + 1}`, 4, 12);
+  ag.drawImage(img, Math.round((an.width - img.width * k) / 2), Math.round(an.height - 16 - img.height * k), Math.round(img.width * k), Math.round(img.height * k));
+  ag.fillStyle = '#8a8296'; ag.font = '10px monospace'; ag.fillText(`${k >= 1 ? k : k.toFixed(2)}x · frame ${i + 1}`, 4, 12);
 }
 requestAnimationFrame(animLoop);
 
@@ -286,7 +399,7 @@ function select(n) {
   const keys = n ? Object.keys(spr().palette).filter(c => c !== '.') : [];
   colour = keys[0] || '.';
   location.hash = n ? `sprite=${n}` : '';
-  renderList(); renderPalette(); renderFrames(); renderSize(); renderFoe(); fit(); draw();
+  renderList(); renderPalette(); renderFrames(); renderSize(); renderUse(); fit(); draw();
 }
 function askName(def) {
   const n = (prompt('Name (lower case letters, digits, _):', def) || '').trim().toLowerCase();
@@ -311,7 +424,7 @@ function frameOp(op) {
   snapshot();
   if (op === 'add') { fr.splice(frame + 1, 0, blank(W(), H())); frame++; }
   if (op === 'dup') { fr.splice(frame + 1, 0, fr[frame].slice()); frame++; }
-  if (op === 'del') { if (fr.length < 2) return toast('A character needs at least one frame.'); fr.splice(frame, 1); frame = Math.min(frame, fr.length - 1); }
+  if (op === 'del') { if (fr.length < 2) return toast('A drawing needs at least one frame.'); fr.splice(frame, 1); frame = Math.min(frame, fr.length - 1); }
   if (op === 'left' && frame > 0) { [fr[frame - 1], fr[frame]] = [fr[frame], fr[frame - 1]]; frame--; }
   if (op === 'right' && frame < fr.length - 1) { [fr[frame + 1], fr[frame]] = [fr[frame], fr[frame + 1]]; frame++; }
   if (op === 'flipH') fr[frame] = fr[frame].map(r => [...r].reverse().join(''));
@@ -348,7 +461,7 @@ function sheetCanvas(s, k = 1) {
 function snippet(n, s) {
   const pal = Object.entries(s.palette).map(([k, v]) => `${JSON.stringify(k)}: ${v ? JSON.stringify(v) : 'null'}`).join(', ');
   const frames = s.frames.map(f => `      [\n${f.map(r => `        ${JSON.stringify(r)},`).join('\n')}\n      ]`).join(',\n');
-  return `// ${n}: made with the JUMP character editor (editor/sprites.html)\nObject.assign(window.SPRITES, {\n  ${n}: {\n    palette: { ${pal} },\n    frames: [\n${frames}\n    ],\n  },\n});\n`;
+  return `// ${n}: made with the JUMP art editor (editor/sprites.html)\nObject.assign(window.SPRITES, {\n  ${n}: {\n    palette: { ${pal} },\n    frames: [\n${frames}\n    ],\n  },\n});\n`;
 }
 function exportDialog() {
   const dlg = $('#dlg'), close = () => dlg.close();
@@ -357,9 +470,9 @@ function exportDialog() {
     h('div', { class: 'list' },
       name ? h('button', { onclick: () => { downloadUrl(`${name}.png`, sheetCanvas(s, 1).toDataURL()); close(); } }, `${name}.png — frames side by side, 1 pixel = 1 pixel`) : '',
       name ? h('button', { onclick: () => { downloadUrl(`${name}@4x.png`, sheetCanvas(s, 4).toDataURL()); close(); } }, `${name}@4x.png — the same, 4x bigger (to share)`) : '',
-      name ? h('button', { onclick: () => { download(`${name}.json`, JSON.stringify({ [name]: s }, null, 1)); close(); } }, `${name}.json — this character`) : '',
+      name ? h('button', { onclick: () => { download(`${name}.json`, JSON.stringify({ [name]: s }, null, 1)); close(); } }, `${name}.json — this drawing`) : '',
       name ? h('button', { onclick: () => { download(`${name}.sprites.js`, snippet(name, s), 'text/javascript'); close(); } }, `${name}.sprites.js — game sprite file (js/sprites*.js format)`) : '',
-      h('button', { onclick: async () => { download('jump-editor-data.json', JSON.stringify({ ...(await loadData()), sprites: data.sprites, foes: data.foes }, null, 1)); close(); } }, 'jump-editor-data.json — everything (rooms, characters, enemies)')),
+      h('button', { onclick: async () => { download('jump-editor-data.json', JSON.stringify({ ...(await loadData()), sprites: data.sprites, foes: data.foes, blocks: data.blocks, reskins: data.reskins }, null, 1)); close(); } }, 'jump-editor-data.json — everything (rooms, drawings, enemies, blocks)')),
     h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { onclick: close }, 'Close')));
   dlg.showModal();
 }
@@ -367,8 +480,8 @@ function importDialog() {
   const dlg = $('#dlg'), close = () => dlg.close();
   dlg.replaceChildren(h('h3', {}, 'Import'),
     h('div', { class: 'list' },
-      h('button', { onclick: () => { close(); importPng(); } }, 'A PNG image (pixel art; frames side by side) → a new character'),
-      h('button', { onclick: () => { close(); importJson(); } }, 'A .json file (one character, or the editor data) → characters and enemies')),
+      h('button', { onclick: () => { close(); importPng(); } }, 'A PNG image (pixel art; frames side by side) → a new drawing'),
+      h('button', { onclick: () => { close(); importJson(); } }, 'A .json file (one character, or the editor data) → drawings, enemies and blocks')),
     h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { onclick: close }, 'Close')));
   dlg.showModal();
 }
@@ -377,16 +490,17 @@ async function importJson() {
   if (!text) return;
   let d; try { d = JSON.parse(text); } catch (e) { return toast(`Not JSON: ${e.message}`); }
   const sprites = d.sprites || (d.frames ? { imported: d } : d), foes = d.sprites ? d.foes || {} : {};
+  if (d.sprites) { for (const [k, b] of Object.entries(d.blocks || {})) if (!data.blocks[k] && d.sprites[k]) data.blocks[k] = b; for (const [k, v] of Object.entries(d.reskins || {})) if (!data.reskins[k]) data.reskins[k] = v; }
   let n = 0;
   for (const [k, s] of Object.entries(sprites)) {
     if (!s || !Array.isArray(s.frames) || !s.palette || !s.frames.length) continue;
     const nm = uniqueName(NAME_RE.test(k) ? k : 'imported');
-    data.sprites[nm] = { palette: s.palette, frames: s.frames, fps: s.fps, facesLeft: s.facesLeft }; n++;
+    data.sprites[nm] = { palette: s.palette, frames: s.frames, fps: s.fps, facesLeft: s.facesLeft, kind: s.kind }; n++;
   }
   for (const [gl, f] of Object.entries(foes)) if (/^[1-9]$/.test(gl) && !data.foes[gl]) data.foes[gl] = f;
-  if (!n) return toast('No characters found in that file.');
+  if (!n) return toast('No drawings found in that file.');
   setDirty(true); select(Object.keys(data.sprites).sort().pop());
-  toast(`Imported ${n} character${n > 1 ? 's' : ''}.`);
+  toast(`Imported ${n} drawing${n > 1 ? 's' : ''}.`);
 }
 async function importPng() {
   const url = await pickFile('image/png,image/gif,image/webp', 'url');
@@ -394,6 +508,7 @@ async function importPng() {
   const img = new Image();
   await new Promise(r => { img.onload = r; img.src = url; });
   if (img.width > MAXPX * 16 || img.height > MAXPX) return toast(`Too big: at most ${MAXPX} pixels high (use a 1x image, not an upscaled one).`);
+  if (img.width * img.height > 300000 && !confirm(`${img.width} x ${img.height} is a big image: the editor stores every pixel. Go on?`)) return;
   const guess = img.width % img.height === 0 ? img.width / img.height : 1;
   const nf = Math.max(1, Math.min(16, +(prompt('How many frames side by side?', String(guess)) || 1) | 0));
   const fw = Math.floor(img.width / nf);
@@ -431,19 +546,26 @@ function showResult(r, okText) {
 }
 async function save() {
   $('#msg').textContent = 'Saving…';
-  const r = await saveSections({ sprites: data.sprites, foes: data.foes });
-  showResult(r, 'Saved into the game. New enemies appear in the Room editor (reload it).');
-  if (r.ok) { setDirty(false); toast('Saved.'); }
+  const sections = { sprites: data.sprites, foes: data.foes, blocks: data.blocks, reskins: data.reskins };
+  if (Object.keys(renamed).length) {
+    // Renamed drawings: the room art layers (the Room editor's) follow, from the newest saved data.
+    const latest = await loadData();
+    for (const sc of Object.values(latest.scenery || {})) for (const it of sc.items || []) if (renamed[it.art]) it.art = renamed[it.art];
+    sections.scenery = latest.scenery;
+  }
+  const r = await saveSections(sections);
+  showResult(r, 'Saved into the game. Reload the Room editor to use new enemies, blocks and drawings there.');
+  if (r.ok) { setDirty(false); for (const k of Object.keys(renamed)) delete renamed[k]; data.scenery = sections.scenery || data.scenery; renderList(); toast('Saved.'); }
   return r.ok;
 }
 function help() {
   const rows = [['Left drag', 'paint'], ['Right drag', 'erase (transparent)'], ['Alt + click', 'pick a colour'], ['Wheel', 'zoom'], ['Space + drag, middle drag', 'pan'],
-    ['B E F L O R I', 'pencil, eraser, bucket, line, box, filled rect, pick'], ['M', 'mirror (paint both halves)'], ['Arrows', 'shift the frame one pixel'], [', and .', 'previous / next frame'],
+    ['B E F L O R C V I', 'pencil, eraser, bucket, line, box, filled rect, circle, filled circle, pick'], ['[ and ]', 'smaller / bigger brush'], ['M', 'mirror (paint both halves)'], ['Arrows', 'shift the frame one pixel'], [', and .', 'previous / next frame'],
     ['1-9', 'the first nine colours'], ['G, 0', 'grid, fit'], ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save']];
   const dlg = $('#dlg');
-  dlg.replaceChildren(h('h3', {}, 'Character editor'),
+  dlg.replaceChildren(h('h3', {}, 'Art editor'),
     h('table', { class: 'help' }, rows.map(([a, b]) => h('tr', {}, h('td', {}, h('span', { class: 'kbd' }, a)), h('td', {}, b)))),
-    h('p', { class: 'hint', style: 'max-width:540px' }, 'Characters are stored in the game\'s own sprite format: a palette of letters and rows of text per frame. Draw ground enemies standing on the bottom row and facing right (or tick "drawn facing left"). "Use as an enemy" turns a character into a new enemy type with one of the game\'s proven behaviours; place it in rooms with its number. Save writes everything to js/works/custom-data.js; Export gives a PNG sheet, JSON, or a js/sprites*.js file for the real sprite files.'),
+    h('p', { class: 'hint', style: 'max-width:540px' }, 'Draw anything up to 512 x 512: characters, enemies, bosses, blocks, buildings, moons, weapons. "Use it in the game" on the right turns a drawing into an enemy or boss (placed in rooms with its number), a block (painted in rooms), or the new look of a game sprite or enemy. Pictures for the background and foreground are placed with the Room editor › Art layers. Draw ground enemies standing on the bottom row and facing right (or tick "drawn facing left"). Save writes everything into the game (js/works/custom-data.js); Export gives a PNG sheet, JSON, or a js/sprites*.js file.'),
     h('div', { class: 'row' }, h('button', { onclick: () => dlg.close() }, 'Close')));
   dlg.showModal();
 }
@@ -455,8 +577,9 @@ async function boot() {
   $('#tools').replaceChildren(...TOOLS.map(([t, nm, key]) => h('button', { class: 'tool', 'data-t': t, title: `${nm} (${key})`, onclick: () => setTool(t) }, nm)));
   setTool('pencil');
   const pick = $('#fromgame');
-  const groups = { 'Works foes and people': k => k.startsWith('wk_'), 'Chapter': k => k.startsWith('en_') || k.startsWith('ch_') || k.startsWith('boss_'), 'Hero and others': () => true };
+  const groups = { 'Works foes and people': k => k.startsWith('wk_'), 'Hero': k => k.startsWith('player_') || k.startsWith('hero_'), 'Weapons and shots': k => /^(weapon_|proj_|icon_)/.test(k), 'Chapter': k => k.startsWith('en_') || k.startsWith('ch_') || k.startsWith('boss_'), 'Others': () => true };
   const seen = new Set();
+  { const seen2 = new Set(); GAME_GROUPS = Object.fromEntries(Object.entries(groups).map(([label, test]) => [label, Object.keys(GAME).filter(k => !seen2.has(k) && test(k)).sort().map(k => (seen2.add(k), k))])); }
   pick.replaceChildren(h('option', { value: '' }, 'Copy a game sprite…'), ...Object.entries(groups).map(([label, test]) => h('optgroup', { label }, Object.keys(GAME).filter(k => !seen.has(k) && test(k)).sort().map(k => { seen.add(k); return h('option', { value: k }, k); }))));
   pick.onchange = () => {
     const k = pick.value; pick.value = '';
@@ -471,13 +594,17 @@ async function boot() {
     addSprite(uniqueName(k.replace(/^wk_|^en_|^ch_/, 'my_')), copy);
     if (flash) toast('Copied without its last frame (the white hit flash): the game blinks a hit enemy instead.', 5000);
   };
-  $('#new').onclick = () => { const n = askName(uniqueName('critter')); if (n) addSprite(n, newSprite()); };
+  $('#new').onclick = newDialog;
   $('#dup').onclick = () => { if (!name) return; const n = askName(uniqueName(name)); if (n) addSprite(n, JSON.parse(JSON.stringify(spr()))); };
   $('#rename').onclick = () => {
     if (!name) return;
     const n = askName(name); if (!n) return;
     data.sprites[n] = spr(); delete data.sprites[name];
     for (const f of Object.values(data.foes)) if (f.sprite === name) f.sprite = n;
+    if (data.blocks[name]) { data.blocks[n] = { ...data.blocks[name], art: n }; delete data.blocks[name]; }
+    for (const k of Object.keys(data.reskins)) if (data.reskins[k] === name) data.reskins[k] = n;
+    for (const [from, to] of Object.entries(renamed)) if (to === name) renamed[from] = n;
+    renamed[name] = n;
     hist[n] = hist[name]; delete hist[name];
     setDirty(true); select(n);
   };
@@ -485,7 +612,12 @@ async function boot() {
     if (!name) return;
     const used = Object.entries(data.foes).filter(([, f]) => f.sprite === name);
     if (used.length) return toast(`Enemy ${used.map(u => u[0]).join(', ')} uses it: remove the enemy first.`);
+    const where = uses(name).filter(u => u.startsWith('in '));
+    if (where.length) return toast(`Rooms show it (${where.join(', ')}): remove it there with the Room editor › Art layers first.`, 5000);
+    if (blockUsed(name)) return toast('Rooms are painted with this block: paint them over first, or untick "block" to keep the rooms plain.', 5000);
     if (!confirm(`Delete "${name}"?`)) return;
+    delete data.blocks[name];
+    for (const k of Object.keys(data.reskins)) if (data.reskins[k] === name) delete data.reskins[k];
     delete data.sprites[name]; setDirty(true); select(Object.keys(data.sprites).sort()[0] || null);
   };
   $('#undo').onclick = () => undoRedo(false);
@@ -510,6 +642,7 @@ async function boot() {
   $('#save').disabled = !up;
   setDirty(false);
   resize();
+  $('#brush').onchange = e => { brush = Math.max(1, Math.min(16, +e.target.value | 0)); draw(); };
   const want = /sprite=([a-z0-9_]+)/.exec(location.hash);
   select(want && data.sprites[want[1]] ? want[1] : Object.keys(data.sprites).sort()[0] || null);
 }
