@@ -22,6 +22,7 @@ import { ENV_OPTS, clearEnvCache, sceneStats } from './env/env.js';
 import { clearKitCache } from './env/kit.js';
 import { SCENE_OPTS } from './env/scene.js';
 import { HOME_OPTS } from './ui/home-scene.js';
+import { sset } from './core/storage.js';
 import { LEVELS, DONE_KEY, storageGet, createWorld, loadLevel, respawn, applyAim, setCameraMode, stepGame, stations, goToStation, refillAll, resetTargets, clearTransientInput, toast, HUD_NAMES, CAMERA_NAMES, SWITCH_NAMES } from './game.js';
 
 const MAX_FRAME = 0.1;
@@ -267,8 +268,24 @@ else if (['new', 'continue'].includes(params.get('trial'))) {
 // ?switch=manual|assisted|sequence: session override, the saved preference is untouched.
 if (SWITCH_MODES.includes(params.get('switch'))) setSwitchMode(world, params.get('switch'), { save: false });
 
-let last = performance.now(), acc = 0;
+let last = performance.now(), acc = 0, frameErrors = 0;
+// MV-04 safety: the next frame is asked for first, and an error in one frame is logged (console and
+// localStorage 'jump-mv:lastError') instead of stopping the loop for good. The Works audio fades to
+// silence by itself when its frame() is not reached (engine.js watchdog).
 function frame(now) {
+  requestAnimationFrame(frame);
+  try { frameBody(now); } catch (err) {
+    frameErrors++;
+    acc = 0; // no catch-up burst after a failing frame
+    if (frameErrors > 3 && frameErrors % 600) return;
+    console.error('frame error', frameErrors, err);
+    try {
+      const at = world.works && world.works.roomId;
+      sset('lastError', JSON.stringify({ at, n: frameErrors, when: new Date().toISOString(), msg: String(err && err.message), stack: String(err && err.stack).slice(0, 2000) }));
+    } catch { /* storage off */ }
+  }
+}
+function frameBody(now) {
   acc += Math.min(MAX_FRAME, (now - last) / 1000);
   last = now;
   // Manual mode (capture tooling): the driver advances the simulation itself via JUMP.advance.
@@ -291,7 +308,6 @@ function frame(now) {
   else if (menu.open && menu.home) setMusicScene('title');
   else setMusicScene('zone', zoneOf(levelId(world.level)), menu.open);
   render(screen, world, input, menu);
-  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 

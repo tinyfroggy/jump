@@ -20,6 +20,12 @@ const MAX_NOTES = 72;                 // score notes sounding at once
 const CUE_WAIT = 5;                   // s a cue may wait for its samples before starting anyway
 const STING_WAIT = 1.2;
 const STINGS = ['death', 'return', 'discovery', 'rest'];
+// Safety (MV-04 play-test): every frame keeps the output open for WATCH_HOLD s. If the page stops
+// calling frame() (a crash, a hang, a long stall), everything fades to silence over WATCH_FADE s
+// instead of a loop (the wall slide, a bed, a held note) sounding on forever.
+const WATCH_HOLD = 0.5, WATCH_FADE = 0.3, WATCH_BACK = 0.08;
+const LATE_NOTE = 0.08;               // s: a score note this late (after a stall) is skipped, not crammed in
+const LATE_SPOT = 0.25;
 const NEIGHBOURS = {};
 for (const [a, b] of DOORS) { (NEIGHBOURS[a] ||= []).push(b); (NEIGHBOURS[b] ||= []).push(a); }
 
@@ -113,7 +119,8 @@ export function createEngine({ workerUrl = null } = {}) {
   const evictable = k => k.startsWith('bed:') || k.startsWith('zone:') || k.startsWith('spot:');
   const busCurve = {}, levels = { master: 1, music: 1, ambience: 1, effects: 1, ui: 1 };
   const ambCurve = new Curve(1);
-  const stats = { notesDropped: 0, voicesMissing: 0, lateMs: 0 };
+  const stats = { notesDropped: 0, notesLate: 0, spotsLate: 0, voicesMissing: 0, lateMs: 0, watchTrips: 0 };
+  let lastFrame = -1;
 
   const loader = createLoader({ workerUrl, onReady: key => adopt(key) });
   const has = k => buffers.has(k);
@@ -144,6 +151,14 @@ export function createEngine({ workerUrl = null } = {}) {
     for (const [k, e] of list) { if (total <= BUDGET) break; buffers.delete(k); total -= e.bytes; }
   }
   const now = () => (ac ? ac.currentTime : 0);
+  // The watchdog (see WATCH_HOLD): open now, still open WATCH_HOLD s from now, then fade shut.
+  function keepAlive(t) {
+    const g = nodes.watch.gain;
+    if (g.cancelAndHoldAtTime) g.cancelAndHoldAtTime(t); else { g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); }
+    g.linearRampToValueAtTime(1, t + WATCH_BACK);
+    g.setValueAtTime(1, t + WATCH_HOLD);
+    g.linearRampToValueAtTime(0, t + WATCH_HOLD + WATCH_FADE);
+  }
 
   // --- graph -------------------------------------------------------------------------------------
   function attach(ctx) {
@@ -152,7 +167,8 @@ export function createEngine({ workerUrl = null } = {}) {
     const master = ac.createGain();
     const lim = ac.createDynamicsCompressor();
     lim.threshold.value = CEILING_DB - 1.8; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
-    master.connect(lim).connect(ac.destination);
+    const watch = ac.createGain();
+    master.connect(lim).connect(watch).connect(ac.destination);
     const bus = {}, hold = {};
     for (const b of BUSES) {
       bus[b] = ac.createGain();
@@ -162,7 +178,8 @@ export function createEngine({ workerUrl = null } = {}) {
     }
     const ambLevel = ac.createGain();
     ambLevel.connect(bus.ambience);
-    nodes = { master, lim, bus, hold, ambLevel };
+    nodes = { master, lim, watch, bus, hold, ambLevel };
+    keepAlive(ac.currentTime);
     for (const e of buffers.values()) realise(e);
     onWorksAudio(g => { Object.assign(levels, g); applyLevels(); });
     applyLevels();
@@ -262,6 +279,7 @@ export function createEngine({ workerUrl = null } = {}) {
     const e = buffers.get(n.key);
     if (!e || !e.buf) { stats.notesDropped++; loader.want([n.key], 1, has); return; }
     if (notes >= MAX_NOTES) { stats.notesDropped++; return; }
+    if (n.t < ac.currentTime - LATE_NOTE) { stats.notesLate++; return; }
     if (!s.h) { const h = hallNode(s.hall); if (h) { s.send.connect(h); s.h = h; } }
     e.used = now();
     const t = Math.max(n.t, ac.currentTime);
@@ -316,6 +334,7 @@ export function createEngine({ workerUrl = null } = {}) {
   function startSpot(s) {
     const e = buffers.get(s.key);
     if (!e || !e.buf) return;
+    if (s.t < ac.currentTime - LATE_SPOT) { stats.spotsLate++; return; }
     const src = ac.createBufferSource(), p = panner(s.pan), g = ac.createGain();
     src.buffer = e.buf;
     g.gain.value = s.gain;
@@ -391,8 +410,11 @@ export function createEngine({ workerUrl = null } = {}) {
       for (const v of p.start) startVoice(v);
     },
     frame(snap) {
-      if (!ac) return;
+      if (!ac || !nodes) return;
       const t = ac.currentTime;
+      if (lastFrame >= 0 && t - lastFrame > WATCH_HOLD) stats.watchTrips++;
+      lastFrame = t;
+      keepAlive(t);
       if (snap.room && snap.room !== lastRoom) { lastRoom = snap.room; if (snap.boss || snap.room === 'B6' || snap.room === 'C8' || snap.room === 'C9') loader.want(cueKeys(snap.room === 'B6' ? 'cw1' : 'reg1'), 2, has); }
       apply(director.update(snap, t), t);
       pump(t);
@@ -410,6 +432,8 @@ export function createEngine({ workerUrl = null } = {}) {
       const t = ac.currentTime;
       for (const s of voices.stopAll(t, 0.1).stop) stopVoice(s);
     },
+    // Tooling: the watchdog's current level (1 open, 0 shut).
+    watchLevel: () => (nodes ? nodes.watch.gain.value : null),
     stats() {
       let bytes = 0;
       for (const e of buffers.values()) bytes += e.bytes;

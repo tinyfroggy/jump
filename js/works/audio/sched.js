@@ -21,6 +21,7 @@ export const zoneKey = (inst, root) => `zone:${sampleKey(inst, root)}`;
 export const hallKey = name => `hall:${name}`;
 
 const db = x => Math.pow(10, x / 20);
+const LATE = 0.08;  // s: transport notes older than this at advance() are skipped (stall recovery)
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 // --- effects: voices ------------------------------------------------------------------------------
@@ -247,6 +248,9 @@ export function createTransport({ compile = compileCue } = {}) {
         const u1 = (stopT - s.start) / spu;
         if (u1 <= s.sched) continue;
         for (const e of eventsBetween(s.c, s.sched, u1)) {
+          // After a stall (the page froze, then caught up): the missed notes are dropped, not
+          // played all at once.
+          if (s.start + e.u * spu < now - LATE) continue;
           const z = zoneOf(e.inst, e.midi);
           const I = INSTRUMENTS[e.inst];
           notes.push({ t: s.start + e.u * spu, dur: e.dur * spu, rel: e.rel === undefined ? I.rel : e.rel, midi: e.midi, vel: e.vel, inst: e.inst, key: zoneKey(e.inst, z.root), rate: z.rate, seg: s.id, stem: e.stem, one: I.kind === 'one' });
