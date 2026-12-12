@@ -19,7 +19,7 @@ test('kills: a dead foe stays dead in the room, on re-entry and in the save', ()
   works.devEnterRoom(s.world, 'B7', null, { hook: true });
   works.devEnterRoom(s.world, 'B8', null, { hook: true });
   assert.equal(s.world.enemies.length, before - 1, 'one foe fewer on re-entry');
-  assert.ok(!s.world.enemies.some(e => e.kind === 'wk_flayer'), 'the flayer is gone');
+  assert.ok(!s.world.enemies.some(e => e.worksKey === foe.worksKey), 'the flayer is gone');
   assert.ok([...s.run.flags].some(f => f.startsWith('kill:B8:')), 'recorded in the run flags (saved)');
 });
 

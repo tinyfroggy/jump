@@ -23,9 +23,9 @@ import { fireHostile } from '../entities/hostile.js';
 import { drawLookFoe, drawLookFoeDead } from './look.js';
 
 export const EXTRA = {
-  hanged: { w: 14, h: 16, hp: 2, respawn: 4.5, band: 20, below: 150, shiver: 0.4, fall: 900, maxFall: 320, maxDrop: 112, low: 0.9, winch: 46 },
-  flayer: { w: 10, h: 10, hp: 2, respawn: 5, aggro: 140, leash: 130, speed: 34, near: 104, stare: 0.5, lunge: 0.42, lungeSpeed: 175, spent: 0.8, cool: 1.3 },
-  crier: { w: 16, h: 26, hp: 4, range: 210, interval: 2.6, telegraph: 0.6, speed: 92, spread: 0.3, n: 3 },
+  hanged: { w: 14, h: 16, hp: 3, respawn: 4.5, band: 20, below: 150, shiver: 0.4, fall: 900, maxFall: 320, maxDrop: 112, low: 0.9, winch: 46 },
+  flayer: { w: 10, h: 10, hp: 3, respawn: 5, aggro: 140, leash: 130, speed: 34, near: 104, stare: 0.5, lunge: 0.42, lungeSpeed: 175, spent: 0.8, cool: 1.3 },
+  crier: { w: 16, h: 26, hp: 5, range: 210, interval: 2.6, telegraph: 0.6, speed: 92, spread: 0.3, n: 3 },
 };
 
 const GORE = ['#d39953', '#7a4a2a', '#f6cf75', '#3b2d37'];

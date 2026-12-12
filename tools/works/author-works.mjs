@@ -10,6 +10,7 @@ import { RECTS, roomBox } from '../../js/works/layout.js';
 import './rooms-a.mjs';
 import './rooms-b.mjs';
 import './rooms-c.mjs';
+import { ADDED } from './foes-added.mjs';
 
 // [roomA, roomB, opts]. opts.cell: which overlapping cell along the shared wall (default: L/R the
 // lowest, T/B the first); opts.off: tile offset of the opening inside that cell (L/R: top row of
@@ -87,6 +88,11 @@ for (const d of doors) {
     }
     (TABLE[id] || (TABLE[id] = [])).push({ to: other, side, wall, a, b, shutter: d.shutter });
   }
+}
+// The density pass's extra foes (tools/works/foes-plan.mjs): each must land on open air.
+for (const [id, list] of Object.entries(ADDED)) for (const [c, r, ch] of list) {
+  if (!R[id] || R[id].at(c, r) !== '.') errors.push(`${id}: added foe ${ch} at ${c},${r} is not on air`);
+  else R[id].set(c, r, ch);
 }
 // Every non-rock tile on a cell rectangle's outer ring (not shared with another of the room's own
 // cells) must be part of a door: no accidental openings into rock or another room.

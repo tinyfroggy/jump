@@ -218,7 +218,7 @@ CLIPS['a4-death-rest'] = {
     const d0 = run.deaths;
     D.until(() => run.deaths > d0, 120 * 30, 'death', () => {
       // Edge toward the eye whenever no shot is landing; never strike back.
-      const eye = sim.world.enemies.find(e => !e.dead);
+      const eye = sim.world.enemies.filter(e => !e.dead && e.kind === 'wk_eye').sort((a, b) => a.x - b.x)[0];
       const c = D.col();
       const goal = eye ? Math.max(17, eye.x / T + 7) : 17;
       I.release('left'); I.release('right');

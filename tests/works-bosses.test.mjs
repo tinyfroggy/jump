@@ -67,7 +67,7 @@ export function counterweightBot(sim) {
       dir = Math.abs(goal - cx) > 4 ? Math.sign(goal - cx) : 0;
       if (st.state === 'sweep' && p.grounded && jumpT === 0) {
         const ahead = (cx - st.wx) * st.sweepDir;
-        if (ahead > 0 && ahead < 52) { inp.hold('jump'); jumpT = 30; B.jumps++; }
+        if (ahead > 0 && ahead < 52 * CW.sweep.speed[st.phase - 1] / 250) { inp.hold('jump'); jumpT = 30; B.jumps++; }
       }
       for (const o of w.hostiles) {
         if (o.owner !== 'enemy' || !o.rivet) continue;

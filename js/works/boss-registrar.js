@@ -26,14 +26,14 @@ import { registerBoss } from './bosses.js';
 import { arenaOf, wellInside, addPart, place, overlaps, burst, clang, clearEnemyShots, banner, drawBossBar, sprite } from './boss-counterweight.js';
 
 export const REG = {
-  hp: [10, 12, 14], faceDmg: 2, hitIframe: 0.12, windowCap: 3, maxHit: 2,
+  hp: [14, 16, 18], faceDmg: 2, hitIframe: 0.12, windowCap: 3, maxHit: 2,
   hoverAbove: 196, // px above the floor at most (the K anchor may sit higher)
   wake: 6, intro: 1.3, transition: 1.6, death: 2.2,
-  rest: [0.8, 0.6, 0.45],
-  curtain: { tele: [1.0, 0.9, 0.75], on: 0.5, fade: 0.25, beamW: 24, pitch: 88 },
-  scan: { tele: [1.1, 1.0, 0.85], speed: [240, 260, 290], w: 10, gapAbove: 34, gapBelow: 6 },
-  faces: { tele: [0.75, 0.7, 0.6], n: [2, 2, 3], gap: 0.55, speed: 95, turn: 1.4, homing: 3.4, life: 7.5, ret: 240, wait: 2.2 },
-  tier: { tele: [1.0, 1.0, 0.8], band: 30, crushOn: 0.35, sweepSpeed: 380, sweepW: 14 },
+  rest: [0.6, 0.45, 0.32],
+  curtain: { tele: [0.85, 0.75, 0.62], on: 0.5, fade: 0.25, beamW: 24, pitch: 88 },
+  scan: { tele: [0.95, 0.85, 0.72], speed: [265, 290, 320], w: 10, gapAbove: 34, gapBelow: 6 },
+  faces: { tele: [0.65, 0.6, 0.52], n: [2, 3, 4], gap: 0.55, speed: 95, turn: 1.4, homing: 3.4, life: 7.5, ret: 240, wait: 2.2 },
+  tier: { tele: [0.85, 0.85, 0.7], band: 30, crushOn: 0.35, sweepSpeed: 380, sweepW: 14 },
   open: { drop: 0.5, time: [0, 2.4, 1.9], rise: 0.6, above: 34 },
   order: [
     ['curtain', 'faces', 'scan', 'faces'],
@@ -51,7 +51,7 @@ export const REG = {
 // sprite. Drawn with the Claude cast's Registrar art (js/works/art/actors/claude/clerk.js).
 export const CLERK = {
   ...REG,
-  hp: [5, 7], order: [REG.order[0], REG.order[1]], phaseName: ['RECORD', 'AUDIT'],
+  hp: [8, 10], order: [REG.order[0], REG.order[1]], phaseName: ['RECORD', 'AUDIT'],
   name: 'clerk', title: 'THE CLERK', face: 'wk_clerk_face', wake: 5,
   wakeText: 'A smaller ledger. Stand in the gaps. Return its faces',
 };

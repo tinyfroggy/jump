@@ -27,13 +27,13 @@ import { T } from '../chapter/room-level.js';
 import { registerBoss } from './bosses.js';
 
 export const CW = {
-  hp: 30, reflectDmg: 2, hitIframe: 0.12, windowCap: [4, 3], maxHit: 2,
+  hp: 40, reflectDmg: 2, hitIframe: 0.12, windowCap: [4, 3], maxHit: 2,
   wake: 6, // tiles: the fight starts once the player is grounded this far past every door
   intro: 1.1, transition: 1.4, death: 1.8,
-  rest: [0.7, 0.45],
-  sweep: { tele: [0.9, 0.7], speed: [250, 320], lift: 14 }, // lift: weight centre above the floor (px)
-  rivet: { tele: [0.65, 0.5], n: [3, 4], gap: [0.38, 0.3], speed: [140, 165], after: 0.45, during: [0.3, 0.75] },
-  crush: { tele: [0.9, 0.75], track: [0.3, 0.2], hover: 9, fall0: 200, fallAcc: 2400, stuck: [2.6, 2.1], rise: 0.7 },
+  rest: [0.5, 0.3],
+  sweep: { tele: [0.75, 0.55], speed: [285, 360], lift: 14 }, // lift: weight centre above the floor (px)
+  rivet: { tele: [0.6, 0.5], n: [4, 6], gap: [0.32, 0.24], speed: [155, 185], after: 0.45, during: [0.3, 0.75] },
+  crush: { tele: [0.82, 0.72], track: [0.3, 0.2], hover: 9, fall0: 200, fallAcc: 2400, stuck: [2.1, 1.7], rise: 0.7 },
   // Attack order per phase (cycles forever). 'sweepRivets' = phase 2 sweep that fires rivets.
   order: [['sweep', 'rivets', 'crush'], ['sweepRivets', 'rivets', 'crush']],
   weight: { w: 36, h: 24 }, body: { w: 22, h: 30 },

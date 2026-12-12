@@ -19,6 +19,8 @@ export const AIR_FOES = new Set(['e', 'a', 't', 'h', 'f']);
 const EXTRA_KINDS = new Set(['wk_hanged', 'wk_flayer', 'wk_crier']);
 const BASE = { wk_salvager: 'crawler', wk_eye: 'sentry', wk_carrier: 'pod', wk_piston: 'charger', wk_tracker: 'drifter', wk_choir: 'bulwark' };
 export const BASE_OF = BASE;
+// The Works' foes are tougher than the chapter's (MV-04 play-test: "no challenge"): one more hit each (the salvager stays the 2-hit fodder).
+export const WORKS_HP = { wk_eye: 4, wk_piston: 5, wk_tracker: 2, wk_choir: 7 };
 
 const hurt = e => e.hurtT > 0;
 const art = (key, i) => { const a = ART[key]; return a && (a[i] || a[0]); };
@@ -64,6 +66,7 @@ export function registerFoes() {
     registerEnemyKind(kind, {
       ...def,
       base,
+      hp: WORKS_HP[kind] || def.hp,
       render(g, e, world) {
         // B3 where it has this kind (js/works/look.js), then our art when it is loaded, the base
         // look otherwise (Node tests, missing sprites).
