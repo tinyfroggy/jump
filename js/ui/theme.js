@@ -1,17 +1,21 @@
+// Shared UI colours and type (MV-04). Text is the system monospace, bold, at a whole-pixel size
+// that never drops below 11 px; the colours are the world's: cream type, cool grey for secondary
+// text, gold for what can be chosen, fire for danger, ice for the player's own side, on the
+// nearly black core of the Works' masonry.
 import { FX } from '../core/fx.js';
 
 export const COLORS = {
-  accent: '#fff2a0',
-  dim: '#8a7f94',
-  border: '#3a3046',
-  text: '#c8bca8',
-  panel: 'rgba(13,10,18,0.6)',
-  panelSolid: 'rgba(13,10,18,0.88)',
-  active: 'rgba(255,242,160,0.18)',
-  shade: 'rgba(5,3,8,0.6)',
-  empty: '#e0463c',
-  reload: '#f6cf75',
-  dash: '#7fe8ff',
+  accent: '#ffca42',   // gold: titles, selection, interactables
+  dim: '#8d99a0',      // secondary text (cool iron grey)
+  border: '#536479',   // light rim metal
+  text: '#ecead2',     // cream type (the Intake's lip colour)
+  panel: 'rgba(23,25,49,0.62)',
+  panelSolid: 'rgba(23,25,49,0.92)',
+  active: 'rgba(255,202,66,0.16)',
+  shade: 'rgba(12,13,26,0.62)',
+  empty: '#ff4c26',    // fire: out of something, danger
+  reload: '#ffca42',
+  dash: '#88fffa',     // ice: the player's own abilities
 };
 
 export function fontSize(screen) {

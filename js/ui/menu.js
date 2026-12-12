@@ -4,7 +4,8 @@ import { play } from '../core/audio.js';
 import { swapSlots, switchMode, SWITCH_MODES } from '../weapons/arsenal.js';
 import { COLORS, fontSize, setFont } from './theme.js';
 import { pickText, wrapText } from './text.js';
-import { frame, cursor, divider, emblem, emblemFor, UI } from './chrome.js';
+import { frame, plate, headerBand, rule, selection, chevron, glyph, glyphRow, gu, footer, shadowText, emblem, emblemFor, UI, skin, useSkin, skinFor } from './chrome.js';
+import { ink, gold, milk, fire } from '../works/art/palette.js';
 import { page as optionsPage } from './pages.js';
 import { fmtTime } from '../chapter/render.js';
 
@@ -389,7 +390,15 @@ export function menuLabels(menu, world, actions = menu.actions) {
 }
 
 // --- drawing ------------------------------------------------------------------------------------
-const now = () => (typeof performance !== 'undefined' ? performance.now() / 1000 : 0);
+// Every menu is a Works plate (js/ui/chrome.js) in the colours of the district the player stands in.
+// Rows: the chosen row is washed gold with a gold bar, a chevron and a gold end tick, so it reads
+// without colour. Values are drawn as what they are: levels as a ten-cell meter with the number,
+// switches as a lamp with ON / OFF, bindings as key caps and controller buttons. Nothing moves.
+// At small window sizes (one canvas pixel per view pixel) long pages tighten their rows, rise over
+// the logo, and finally move their help and hints into a column beside the list, so every row,
+// the help and the hints stay on screen and readable.
+
+const MARGIN = 6; // view px kept clear at the screen edges
 
 function panelAt(screen, width, height, shift = 0) {
   const S = screen.scale;
@@ -402,74 +411,228 @@ function panel(ctx, screen, width, height, shift = 0) {
   return at;
 }
 
-// A framed list. rows: [{ text, value?, dim?, header? }]; the cursor row is highlighted.
-function drawRows(ctx, screen, menu, title, rows, size, { wide = 200, at = null, shift = 0, selectable = () => true } = {}) {
-  const S = screen.scale, lh = Math.round(size * 1.9), padX = 12 * S;
-  const width = wide * S, height = lh * (rows.length + 1) + 22 * S;
+// The title band of a plate: the title in gold caps on darker metal, ruled in the district colour.
+function titleBand(ctx, S, x, y, width, title, size) {
+  headerBand(ctx, S, x, y, width, size + 7 * S);
+  shadowText(ctx, S, title, x + 12 * S, y + 8 * S, UI.gold);
+}
+const headH = (S, size) => size + 15 * S; // plate top to the first row
+
+// Values -----------------------------------------------------------------------------------------
+const SPLIT = '   |   ';
+const METER = /^([■□]+)\s+(\d+%)$/, MUTED = /^MUTED\s+(\d+%)$/;
+
+// A ten-cell level meter in a recessed slot. Returns its width.
+function meter(ctx, S, x, y, h, filled, cells, { draw = true, selected = false, muted = false } = {}) {
+  const u = S, cw = 3 * u, w = cells * (cw + u) + u;
+  if (!draw) return w;
+  ctx.fillStyle = ink;
+  ctx.fillRect(x, y, w, h);
+  const k = skin();
+  for (let i = 0; i < cells; i++) {
+    ctx.fillStyle = i < filled ? (muted ? UI.dim : selected ? UI.gold : UI.ink) : k.metal[0];
+    ctx.fillRect(x + u + i * (cw + u), y + u, cw, h - 2 * u);
+  }
+  if (muted) { ctx.fillStyle = fire; ctx.fillRect(x - u, y + Math.floor(h / 2 / u) * u, w + 2 * u, u); }
+  return w;
+}
+
+// A lamp: lit (filled gold, a milk glint) for ON, an empty ring for OFF.
+function lamp(ctx, S, x, y, s, on) {
+  const u = S;
+  ctx.fillStyle = ink;
+  ctx.fillRect(x, y, s, s);
+  ctx.fillStyle = on ? gold : skin().metal[1];
+  ctx.fillRect(x + u, y + u, s - 2 * u, s - 2 * u);
+  if (on) { ctx.fillStyle = milk; ctx.fillRect(x + u, y + u, u, u); }
+  else { ctx.fillStyle = ink; ctx.fillRect(x + 2 * u, y + 2 * u, s - 4 * u, s - 4 * u); }
+}
+
+// Draws (or measures) a row's value right-aligned at `right`. Returns the width.
+function drawValue(ctx, S, v, right, top, lh, size, { selected = false, draw = true } = {}) {
+  const u = S, ty = top + Math.round((lh - size) / 2), col = selected ? UI.gold : UI.ink;
+  let m = METER.exec(v), mu = MUTED.exec(v);
+  if (m || mu) {
+    const cells = m ? m[1].length : 10, filled = m ? m[1].split('').filter(c => c === '■').length : 0;
+    const num = m ? m[2] : 'MUTED', nw = ctx.measureText('MUTED').width, mh = Math.max(5 * u, Math.round(size * 0.62 / u) * u);
+    const mw = meter(ctx, S, 0, 0, mh, filled, cells, { draw: false }), w = mw + 5 * u + nw;
+    if (!draw) return w;
+    // Muted keeps its level visible (the meter is grey and struck through in fire) and says MUTED.
+    const level = mu ? Math.round(parseInt(mu[1], 10) / 10) : filled;
+    meter(ctx, S, right - w, top + Math.round((lh - mh) / 2), mh, level, cells, { selected, muted: !!mu });
+    const tw = ctx.measureText(num).width;
+    ctx.fillStyle = mu ? fire : col;
+    ctx.fillText(num, right - tw, ty);
+    return w;
+  }
+  if (v === 'ON' || v === 'OFF') {
+    const s = Math.max(5 * u, Math.round(size * 0.62 / u) * u), tw = ctx.measureText('OFF').width, w = s + 4 * u + tw;
+    if (!draw) return w;
+    lamp(ctx, S, right - w, top + Math.round((lh - s) / 2), s, v === 'ON');
+    ctx.fillStyle = v === 'ON' ? col : UI.dim;
+    ctx.fillText(v, right - ctx.measureText(v).width, ty);
+    return w;
+  }
+  if (v === '›') {
+    if (draw) chevron(ctx, S, right - 4 * u, top + Math.round(lh / 2) - 3 * u - Math.round(u / 2), selected ? gold : UI.dim);
+    return 4 * u;
+  }
+  const w = ctx.measureText(v).width;
+  if (draw) { ctx.fillStyle = selected ? UI.gold : UI.dim; ctx.fillText(v, right - w, ty); }
+  return w;
+}
+
+// Controls rows ("keys | buttons") as two columns of glyphs.
+const splitOf = v => (typeof v === 'string' && v.includes(SPLIT) ? v.split(SPLIT).map(s => s.trim()) : null);
+const names = s => (s === '—' || !s ? ['—'] : s.split(' / '));
+function splitWidths(ctx, S, rows, size, gh) {
+  let kw = 0, pw = 0;
+  for (const r of rows) {
+    const sp = splitOf(r.value);
+    if (!sp) continue;
+    if (r.header) { kw = Math.max(kw, ctx.measureText(sp[0]).width); pw = Math.max(pw, ctx.measureText(sp[1]).width); continue; }
+    kw = Math.max(kw, glyphRow(ctx, S, names(sp[0]), 0, 0, size, { draw: false, h: gh }));
+    pw = Math.max(pw, glyphRow(ctx, S, names(sp[1]), 0, 0, size, { draw: false, pad: true, h: gh }));
+  }
+  return kw ? { kw, pw } : null;
+}
+
+// Layout -----------------------------------------------------------------------------------------
+const FIT = { lh: 1.9, tight: 1.55 };
+
+// A framed list. rows: [{ text, value?, dim?, header?, inert? }]; the cursor row is highlighted.
+// opts.fit: { top, bottom } canvas px the plate must stay within (it tightens its rows to fit).
+function drawRows(ctx, screen, menu, title, rows, size, { wide = 200, at = null, shift = 0, selectable = () => true, lh: lhIn = null } = {}) {
+  const S = screen.scale, u = S, padX = 12 * S, lh = lhIn || Math.round(size * FIT.lh), gh = Math.min(lh - 2 * gu(size), size + 4 * gu(size));
+  const width = rowsWidth(ctx, S, rows, size, wide, lh), height = headH(S, size) + lh * rows.length + 7 * S;
   const p = at || panelAt(screen, width, height, shift), x = p.x, y = p.y;
   frame(ctx, S, x, y, width, height);
-  ctx.fillStyle = UI.gold;
-  ctx.fillText(title, x + padX, y + 9 * S);
-  divider(ctx, S, x + width / 2, y + 9 * S + Math.round(size * 1.25));
-  const t = now();
+  titleBand(ctx, S, x, y, width, title, size);
+  const split = splitWidths(ctx, S, rows, size, gh), right = x + width - padX;
+  const padL = split && right - split.pw, keysR = split && padL - 14 * u;
+  const top0 = y + headH(S, size);
   menu.hits = rows.map((row, i) => {
-    const iy = y + 9 * S + lh * (i + 1) + 6 * S, selected = i === menu.cursor && selectable(row);
+    const top = top0 + lh * i, ty = top + Math.round((lh - size) / 2), selected = i === menu.cursor && selectable(row);
+    const hit = { index: i, x: x + 5 * S, y: top, w: width - 10 * S, h: lh };
     if (selected) {
-      ctx.fillStyle = UI.sel;
-      ctx.fillRect(x + 5 * S, iy - Math.round(size * 0.4), width - 10 * S, lh);
-      cursor(ctx, S, x + 6 * S, iy + Math.round(size * 0.5) - 3.5 * S, t);
+      selection(ctx, S, hit.x, hit.y, hit.w, hit.h);
+      chevron(ctx, S, x + 8 * u, top + Math.round(lh / 2) - 3 * u - Math.round(u / 2));
     }
     ctx.fillStyle = row.header ? UI.ember : row.dim ? UI.dim : selected ? UI.gold : UI.ink;
-    ctx.fillText(row.text, x + padX + 4 * S, iy);
-    if (row.value !== undefined && row.value !== null) {
-      const v = String(row.value), vw = ctx.measureText(v).width;
-      ctx.fillStyle = selected ? UI.gold : UI.dim;
-      ctx.fillText(v, x + width - padX - vw, iy);
-    }
-    return { index: i, x: x + 5 * S, y: iy - Math.round(size * 0.4), w: width - 10 * S, h: lh };
+    ctx.fillText(row.text, x + padX + 4 * S, ty);
+    const sp = split && splitOf(row.value);
+    if (sp) {
+      ctx.fillStyle = UI.dim;
+      ctx.fillRect(padL - 7 * u, top + 2 * u, u, lh - 4 * u);
+      if (row.header) {
+        ctx.fillStyle = UI.ember;
+        ctx.fillText(sp[0], keysR - ctx.measureText(sp[0]).width, ty);
+        ctx.fillText(sp[1], padL, ty);
+      } else {
+        const gy = top + Math.round((lh - gh) / 2), kn = names(sp[0]);
+        const kw = glyphRow(ctx, S, kn, 0, 0, size, { draw: false, h: gh });
+        glyphRow(ctx, S, kn, keysR - kw, gy, size, { h: gh, lit: false });
+        glyphRow(ctx, S, names(sp[1]), padL, gy, size, { pad: true, h: gh });
+      }
+    } else if (row.value !== undefined && row.value !== null) drawValue(ctx, S, String(row.value), right, top, lh, size, { selected });
+    return hit;
   });
   return { x, y, width, height };
 }
 
-// Help / description box joined under a panel.
+// The width a list needs: its labels and values side by side, never less than `wide`, never more
+// than the view.
+function rowsWidth(ctx, S, rows, size, wide, lh) {
+  const gh = Math.min(lh - 2 * gu(size), size + 4 * gu(size)), split = splitWidths(ctx, S, rows, size, gh);
+  let need = 0;
+  for (const r of rows) {
+    const lw = ctx.measureText(r.text).width;
+    const vw = split && splitOf(r.value) ? split.kw + split.pw + 14 * S : r.value === undefined || r.value === null ? 0 : drawValue(ctx, S, String(r.value), 0, 0, lh, size, { draw: false });
+    need = Math.max(need, lw + (vw ? vw + 14 * S : 0));
+  }
+  return Math.round(Math.min(VIEW_W * S - 2 * MARGIN * S, Math.max(wide * S, need + 28 * S)));
+}
+
+// Help / description box joined under a list (or beside it, in a column).
 function helpBox(ctx, screen, x, y, width, text, size) {
   const S = screen.scale, lh = Math.round(size * 1.35);
   const lines = wrapText(ctx, text, width - 24 * S);
   const height = lines.length * lh + 14 * S;
-  frame(ctx, S, x, y, width, height);
+  plate(ctx, S, x, y, width, height, { lip: false });
   ctx.fillStyle = UI.ink;
   lines.forEach((line, i) => ctx.fillText(line, x + 12 * S, y + 7 * S + i * lh));
   return height;
 }
+const helpH = (ctx, S, text, width, size) => wrapText(ctx, text, width - 24 * S).length * Math.round(size * 1.35) + 14 * S;
+
+// Fits a list plate (and its help box) into the view. Returns { lh, at, side } where side, if set,
+// is the column beside the list for the help box and the footer hints.
+function fitList(ctx, screen, rows, size, { wide, at, shift = 0, help = null, home = false }) {
+  const S = screen.scale, H = VIEW_H * S, bottom = H - (size + 16 * S) - MARGIN * S, oy = screen.offY;
+  const hh = help === false ? 0 : Math.round(size * 1.35) * 2 + 14 * S; // two lines kept for help
+  const list = lh => headH(S, size) + lh * rows.length + 7 * S;
+  const placed = (lh, top) => (at ? { x: at.x, y: Math.round(oy + top) } : { x: panelAt(screen, rowsWidth(ctx, S, rows, size, wide, lh), list(lh), shift).x, y: Math.round(oy + top) });
+  const natural = at ? at.y - oy : (H - list(Math.round(size * FIT.lh))) / 2 + shift * S;
+  for (const k of [FIT.lh, 1.75, FIT.tight]) {
+    const lh = Math.round(size * k), need = list(lh) + hh;
+    if (natural + need <= bottom) return { lh, at: placed(lh, natural) };
+    const floor = home ? 54 * S : MARGIN * S; // the home column stays under the logo while it can
+    if (need <= bottom - floor) return { lh, at: placed(lh, Math.max(floor, bottom - need)) };
+  }
+  // Rise over the logo.
+  for (const k of [1.75, FIT.tight]) {
+    const lh = Math.round(size * k);
+    if (list(lh) + hh <= bottom - MARGIN * S) return { lh, at: placed(lh, bottom - list(lh) - hh) };
+  }
+  // Side column: the list on the left at full height, help and hints beside it.
+  const lh = Math.max(size + 4 * S, Math.min(Math.round(size * FIT.tight), Math.floor((H - 2 * MARGIN * S - headH(S, size) - 7 * S) / rows.length)));
+  const x = Math.round(screen.offX + MARGIN * S), w = rowsWidth(ctx, S, rows, size, Math.min(wide, 300), lh);
+  const sx = x + w + 4 * S, sw = Math.round(screen.offX + VIEW_W * S - MARGIN * S) - sx;
+  return { lh, wide: Math.min(wide, 300), at: { x, y: Math.round(oy + MARGIN * S) }, side: { x: sx, y: Math.round(oy + MARGIN * S), w: sw, bottom: Math.round(oy + H - MARGIN * S) } };
+}
+
+let footerCol = null; // the side column of the page being drawn, if any (for the footer hints)
+
+function list(ctx, screen, menu, title, rows, size, opts) {
+  const fit = fitList(ctx, screen, rows, size, opts);
+  const box = drawRows(ctx, screen, menu, title, rows, size, { ...opts, at: fit.at, lh: fit.lh, wide: fit.wide || opts.wide });
+  if (fit.side && fit.side.w > 90 * screen.scale) footerCol = fit.side;
+  return { ...box, side: footerCol && fit.side };
+}
+
+function underOrBeside(ctx, screen, box, text, size) {
+  if (!text) return;
+  const S = screen.scale;
+  if (box.side) { helpBox(ctx, screen, box.side.x, box.side.y, box.side.w, text, size); return; }
+  helpBox(ctx, screen, box.x, box.y + box.height - 2 * S, box.width, text, size);
+}
 
 function drawMain(ctx, screen, menu, world, size, actions) {
   const items = mainItems(world, actions);
-  drawRows(ctx, screen, menu, 'PAUSED', items.map(item => ({
+  list(ctx, screen, menu, 'PAUSED', items.map(item => ({
     text: item.label,
     value: item.value ? (item.value(world) ? 'ON' : 'OFF') : item.choice ? item.choice(world) : null,
-  })), size, { wide: 210 });
+  })), size, { wide: 210, help: false });
 }
 
 function drawStations(ctx, screen, menu, world, size, actions) {
-  drawRows(ctx, screen, menu, 'GO TO STATION', actions.stationList().map(s => ({ text: `${s.id}. ${s.name}`, value: s.id === world.station ? 'here' : null })), size, { wide: 230 });
+  list(ctx, screen, menu, 'GO TO STATION', actions.stationList().map(s => ({ text: `${s.id}. ${s.name}`, value: s.id === world.station ? 'here' : null })), size, { wide: 230, help: false });
 }
 
 function drawSwitching(ctx, screen, menu, world, size) {
-  const S = screen.scale, current = switchMode(world);
-  const box = drawRows(ctx, screen, menu, 'WEAPON SWITCHING', SWITCH_MODES.map(m => ({ text: SWITCH_LABELS[m], value: m === current ? 'current' : null })), size, { wide: 220, shift: -14 });
-  helpBox(ctx, screen, box.x, box.y + box.height - 2 * S, box.width, SWITCH_HELP[SWITCH_MODES[menu.cursor]], size);
+  const current = switchMode(world);
+  const box = list(ctx, screen, menu, 'WEAPON SWITCHING', SWITCH_MODES.map(m => ({ text: SWITCH_LABELS[m], value: m === current ? 'current' : null })), size, { wide: 220, shift: -14 });
+  underOrBeside(ctx, screen, box, SWITCH_HELP[SWITCH_MODES[menu.cursor]], size);
 }
 
 function drawLoadout(ctx, screen, menu, world, size, padActive) {
-  const S = screen.scale, slots = world.arsenal.slots, lh = Math.round(size * 1.35);
+  const S = screen.scale, u = S, slots = world.arsenal.slots, lh = Math.round(size * 1.35);
   const rowWidth = Math.max(1, slots.length) * (SLOT + SLOT_GAP) * S - SLOT_GAP * S;
   const width = Math.max(rowWidth + 24 * S, 230 * S);
   const hint = wrapText(ctx, pickText(LOADOUT_HINT, padActive), width - 24 * S);
   const height = 34 * S + (SLOT + LIFT + 6) * S + lh * 2 + hint.length * lh + 10 * S;
   const { x, y } = panel(ctx, screen, width, height);
-  ctx.fillStyle = UI.gold;
-  ctx.fillText('LOADOUT · slot number = weapon key', x + 12 * S, y + 9 * S);
-  divider(ctx, S, x + width / 2, y + 9 * S + Math.round(size * 1.25));
+  titleBand(ctx, S, x, y, width, 'LOADOUT · slot number = weapon key', size);
   const top = y + 28 * S + LIFT * S, left = x + Math.round((width - rowWidth) / 2);
   if (slots.length === 0) {
     ctx.fillStyle = UI.ink;
@@ -478,22 +641,21 @@ function drawLoadout(ctx, screen, menu, world, size, padActive) {
   menu.hits = slots.map((w, i) => {
     const selected = i === menu.slot, held = selected && menu.holding;
     const bx = left + i * (SLOT + SLOT_GAP) * S, by = top - (held ? LIFT * S : 0);
-    ctx.fillStyle = selected ? COLORS.active : COLORS.panel;
-    ctx.fillRect(bx, by, SLOT * S, SLOT * S);
-    ctx.strokeStyle = held ? COLORS.accent : selected ? COLORS.text : COLORS.border;
-    ctx.lineWidth = Math.max(1, held ? S : S / 2);
-    ctx.strokeRect(bx, by, SLOT * S, SLOT * S);
+    // Each slot a small plate; the chosen one has a gold lip, the held one is lifted and fully gold-rimmed.
+    plate(ctx, S, bx, by, SLOT * S, SLOT * S, { lip: selected });
+    if (held) { ctx.fillStyle = gold; ctx.fillRect(bx, by, SLOT * S, u); ctx.fillRect(bx, by + SLOT * S - u, SLOT * S, u); ctx.fillRect(bx, by, u, SLOT * S); ctx.fillRect(bx + SLOT * S - u, by, u, SLOT * S); }
     ctx.drawImage(ART[w.icon][0], bx + 4 * S, by + 4 * S, 20 * S, 20 * S);
-    ctx.fillStyle = selected ? COLORS.accent : COLORS.dim;
-    ctx.fillText(String(i + 1), bx + S, by + S * 0.5);
+    ctx.fillStyle = selected ? UI.gold : UI.dim;
+    ctx.fillText(String(i + 1), bx + 3 * S, by + 3 * S);
+    if (selected) chevron(ctx, S, bx + (SLOT * S) / 2 - 2 * u, by + SLOT * S + 2 * u);
     return { index: i, x: bx, y: top - LIFT * S, w: SLOT * S, h: (SLOT + LIFT) * S };
   });
   const current = slots[menu.slot];
   const status = !current ? '' : menu.holding ? `Moving ${current.name}…` : current.name;
   ctx.fillStyle = UI.gold;
-  ctx.fillText(status, x + 12 * S, top + (SLOT + 4) * S);
+  ctx.fillText(status, x + 12 * S, top + (SLOT + 10) * S);
   ctx.fillStyle = UI.ink;
-  hint.forEach((line, i) => ctx.fillText(line, x + 12 * S, top + (SLOT + 4) * S + lh * (i + 1.5)));
+  hint.forEach((line, i) => ctx.fillText(line, x + 12 * S, top + (SLOT + 10) * S + lh * (i + 1.5)));
 }
 
 // Title: the home scene is already in the view (js/ui/home.js); the menu sits left, under the logo;
@@ -502,52 +664,52 @@ function drawTitle(ctx, screen, menu, world, size, actions) {
   if (menu.root === 'works') { drawWorksTitleMenu(ctx, screen, menu, world, size, actions); return; }
   const S = screen.scale, items = titleItems(world, actions, menu);
   const at = { x: Math.round(screen.offX + 22 * S), y: Math.round(screen.offY + 66 * S) };
-  const box = drawRows(ctx, screen, menu, 'CHAPTER 1 · THE FIRST TRIAL', items.map(i => ({ text: i.label })), size, { wide: 168, at });
+  const box = list(ctx, screen, menu, 'CHAPTER 1 · THE FIRST TRIAL', items.map(i => ({ text: i.label })), size, { wide: 168, at, help: false, home: true });
   const sel = items[menu.cursor];
   const info = actions.trialInfo && actions.trialInfo();
   if (sel && sel.action === 'trialContinue' && info && !info.complete) drawSavePreview(ctx, screen, info, size);
-  else if (info && info.complete && menu.screen === 'title') {
-    ctx.fillStyle = UI.dim;
-    ctx.fillText('Trial passed. Begin again any time.', box.x + 12 * S, box.y + box.height + 6 * S);
-  }
+  else if (info && info.complete && menu.screen === 'title') shadowText(ctx, S, 'Trial passed. Begin again any time.', box.x + 12 * S, box.y + box.height + 6 * S, UI.dim);
 }
 
 // The whole game's title: the menu under the logo, a save card on the right while Continue is lit.
 function drawWorksTitleMenu(ctx, screen, menu, world, size, actions) {
   const S = screen.scale, items = titleItems(world, actions, menu);
   const at = { x: Math.round(screen.offX + 22 * S), y: Math.round(screen.offY + 66 * S) };
-  const box = drawRows(ctx, screen, menu, 'THE UNENDING WORKS', items.map(i => ({ text: i.label })), size, { wide: 168, at });
+  const box = list(ctx, screen, menu, 'THE UNENDING WORKS', items.map(i => ({ text: i.label })), size, { wide: 168, at, help: false, home: true });
   const sel = items[menu.cursor], info = actions.worksInfo && actions.worksInfo();
   if (sel && sel.action === 'worksContinue' && info) drawWorksPreview(ctx, screen, info, size);
-  else if (info && info.complete && menu.screen === 'title') {
-    ctx.fillStyle = UI.dim;
-    ctx.fillText('The Registrar is unwritten. The Works stay open.', box.x + 12 * S, box.y + box.height + 6 * S);
-  }
+  else if (info && info.complete && menu.screen === 'title') shadowText(ctx, S, 'The Registrar is unwritten. The Works stay open.', box.x + 12 * S, box.y + box.height + 6 * S, UI.dim);
 }
 
 function drawTraining(ctx, screen, menu, world, size, actions) {
-  const S = screen.scale, items = trainingItems(world, actions);
-  const at = homeColumn(screen, items.length, size);
-  const box = drawRows(ctx, screen, menu, 'TRAINING', items.map(i => ({ text: i.label })), size, { wide: 200, at });
+  const items = trainingItems(world, actions);
+  const rows = items.map(i => ({ text: i.label }));
+  const box = list(ctx, screen, menu, 'TRAINING', rows, size, { wide: 200, at: homeColumn(screen, rows.length, size), home: true });
   const sel = items[menu.cursor];
   const info = actions.trialInfo && actions.trialInfo();
   if (sel && sel.action === 'trialContinue' && info && !info.complete) drawSavePreview(ctx, screen, info, size);
-  if (sel && sel.help && menu.screen === 'training') helpBox(ctx, screen, box.x, box.y + box.height - 2 * S, box.width, sel.help, size);
+  if (sel && sel.help && menu.screen === 'training') underOrBeside(ctx, screen, box, sel.help, size);
+}
+
+// A save card: a plate with the place (emblem, name, district) over a ruled list of facts.
+function saveCard(ctx, screen, width, nRows, size) {
+  const S = screen.scale, lh = Math.round(size * 1.6), ry = Math.max(26 * S, 8 * S + Math.round(size * 2.3)), height = ry + 12 * S + lh * nRows;
+  const x = Math.round(screen.offX + VIEW_W * S - width - 22 * S), y = Math.round(screen.offY + 66 * S);
+  frame(ctx, S, x, y, width, height);
+  rule(ctx, S, x + 6 * S, y + ry, width - 12 * S);
+  return { x, y, lh, S, ly: y + ry + 6 * S };
 }
 
 // The Works save card (js/works/run.js saveSummary): room and district, time, rooms, deaths, tools.
 const worksTime = s => { s = Math.floor(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`; };
 function drawWorksPreview(ctx, screen, info, size) {
-  const S = screen.scale, lh = Math.round(size * 1.6), width = 164 * S, height = 44 * S + lh * 5;
-  const x = Math.round(screen.offX + VIEW_W * S - width - 22 * S), y = Math.round(screen.offY + 66 * S);
-  frame(ctx, S, x, y, width, height);
-  emblem(ctx, S, emblemFor(info.zone), x + 10 * S, y + 9 * S);
-  ctx.fillStyle = UI.gold;
+  const width = 164 * screen.scale, { x, y, lh, S, ly: ly0 } = saveCard(ctx, screen, width, 5, size);
+  emblem(ctx, S, emblemFor(info.zone), x + 8 * S, y + 6 * S);
   const name = wrapText(ctx, info.room || '', width - 42 * S)[0] || '';
-  ctx.fillText(name, x + 32 * S, y + 9 * S);
+  shadowText(ctx, S, name, x + 30 * S, y + 6 * S, UI.gold);
   ctx.fillStyle = UI.dim;
-  ctx.fillText(info.complete ? `${info.zone} · complete` : info.zone || '', x + 32 * S, y + 9 * S + Math.round(size * 1.2));
-  let ly = y + 30 * S;
+  ctx.fillText(info.complete ? `${info.zone} · complete` : info.zone || '', x + 30 * S, y + 6 * S + Math.round(size * 1.2));
+  let ly = ly0;
   const row = (k, v) => { ctx.fillStyle = UI.dim; ctx.fillText(k, x + 10 * S, ly); ctx.fillStyle = UI.ink; ctx.fillText(v, x + 70 * S, ly); ly += lh; };
   row('Time', worksTime(info.time));
   row('Rooms', String(info.visited || 0));
@@ -568,7 +730,7 @@ function drawWorksPreview(ctx, screen, info, size) {
 // Title-context pages (settings, credits) sit in the title menu's column, under the logo, so the
 // menu does not jump around as you move between pages. Tall pages rise just enough to fit.
 function homeColumn(screen, nRows, size) {
-  const S = screen.scale, lh = Math.round(size * 1.9), height = lh * (nRows + 1) + 22 * S, help = Math.round(size * 1.35) * 2 + 14 * S;
+  const S = screen.scale, lh = Math.round(size * 1.9), height = headH(S, size) + lh * nRows + 7 * S, help = Math.round(size * 1.35) * 2 + 14 * S;
   const top = Math.min(66 * S, VIEW_H * S - height - help - 18 * S);
   return { x: Math.round(screen.offX + 22 * S), y: Math.round(screen.offY + Math.max(54 * S, top)) };
 }
@@ -585,24 +747,16 @@ function drawFooter(ctx, screen, menu, size, padActive, world, actions) {
   // 'Left / Right: change' only where a row on the page can actually be changed.
   const adjustable = menu.screen === 'opts' && optionsPage(menu.page, { world, actions, menu }).rows.some(r => r.adjust);
   const kind = menu.screen === 'title' ? 'root' : menu.screen === 'main' ? 'pause' : adjustable ? 'page' : 'list';
-  const text = pickText(FOOTER[kind], padActive), S = screen.scale;
-  const w = ctx.measureText(text).width, x = Math.round(screen.offX + VIEW_W * S - w - 12 * S), y = Math.round(screen.offY + VIEW_H * S - size * 1.9);
-  ctx.fillStyle = 'rgba(8,6,10,0.72)';
-  ctx.fillRect(x - 5 * S, y - Math.round(size * 0.35), w + 10 * S, Math.round(size * 1.5));
-  ctx.fillStyle = UI.ink;
-  ctx.fillText(text, x, y);
+  footer(ctx, screen, pickText(FOOTER[kind], padActive), size, padActive, VIEW_W, VIEW_H, footerCol);
 }
 
 function drawSavePreview(ctx, screen, info, size) {
-  const S = screen.scale, lh = Math.round(size * 1.6), width = 150 * S, height = 44 * S + lh * 4;
-  const x = Math.round(screen.offX + VIEW_W * S - width - 22 * S), y = Math.round(screen.offY + 66 * S);
-  frame(ctx, S, x, y, width, height);
-  emblem(ctx, S, emblemFor(info.zone), x + 10 * S, y + 9 * S);
-  ctx.fillStyle = UI.gold;
-  ctx.fillText(info.room, x + 32 * S, y + 9 * S);
+  const width = 150 * screen.scale, { x, y, lh, S, ly: ly0 } = saveCard(ctx, screen, width, 4, size);
+  emblem(ctx, S, emblemFor(info.zone), x + 8 * S, y + 6 * S);
+  shadowText(ctx, S, info.room, x + 30 * S, y + 6 * S, UI.gold);
   ctx.fillStyle = UI.dim;
-  ctx.fillText(info.zone === 'Secret' ? 'A secret place' : info.zone, x + 32 * S, y + 9 * S + Math.round(size * 1.2));
-  let ly = y + 30 * S;
+  ctx.fillText(info.zone === 'Secret' ? 'A secret place' : info.zone, x + 30 * S, y + 6 * S + Math.round(size * 1.2));
+  let ly = ly0;
   const row = (k, v) => { ctx.fillStyle = UI.dim; ctx.fillText(k, x + 10 * S, ly); ctx.fillStyle = UI.ink; ctx.fillText(v, x + 62 * S, ly); ly += lh; };
   row('Time', fmtTime(info.time));
   row('Deaths', String(info.deaths));
@@ -618,23 +772,31 @@ function drawSavePreview(ctx, screen, info, size) {
 
 function drawOptions(ctx, screen, menu, world, size, actions) {
   const pg = optionsPage(menu.page, { world, actions, menu });
-  const S = screen.scale;
   const rows = pg.rows.map(r => ({ text: r.label, value: r.value === undefined ? (r.page ? '›' : null) : r.value, dim: r.dim, header: r.header, inert: inert(r) }));
-  const box = drawRows(ctx, screen, menu, pg.title, rows, size, { wide: pg.wide || 250, shift: pg.help === false ? 0 : -12, selectable: r => !r.inert, at: menu.home ? homeColumn(screen, rows.length, size) : null });
+  const box = list(ctx, screen, menu, pg.title, rows, size, {
+    wide: pg.wide || 250, shift: pg.help === false ? 0 : -12, selectable: r => !r.inert,
+    at: menu.home ? homeColumn(screen, rows.length, size) : null, home: !!menu.home, help: pg.help === false ? false : null,
+  });
   const row = pg.rows[menu.cursor];
-  const text = menu.note ? menu.note : row && row.help;
-  if (text) helpBox(ctx, screen, box.x, box.y + box.height - 2 * S, box.width, text, size);
+  underOrBeside(ctx, screen, box, menu.note ? menu.note : row && row.help, size);
 }
 
 function drawRebind(ctx, screen, menu, world, size, actions) {
   drawOptions(ctx, screen, menu, world, size, actions);
-  const S = screen.scale, width = 220 * S, height = 44 * S;
+  const S = screen.scale, a = `Press a key or button for: ${menu.rebind.label}`;
+  const width = Math.max(220 * S, Math.round(ctx.measureText(a).width + 24 * S)), height = 30 * S + Math.round(size * 2.6);
+  ctx.fillStyle = COLORS.shade;
+  ctx.fillRect(0, 0, screen.canvas.width, screen.canvas.height);
   const { x, y } = panel(ctx, screen, width, height);
-  ctx.fillStyle = UI.gold;
-  const a = `Press a key or button for: ${menu.rebind.label}`;
-  ctx.fillText(a, x + 12 * S, y + 10 * S);
+  shadowText(ctx, S, a, x + 12 * S, y + 10 * S, UI.gold);
+  // A waiting cap: an empty key next to an empty button, to show that either is accepted.
+  const gy = y + 10 * S + Math.round(size * 1.5), h = size + 4 * S;
+  let gx = x + 12 * S;
+  gx += glyph(ctx, S, '?', gx, gy, size, { h }) + 3 * S;
+  gx += glyph(ctx, S, '?', gx, gy, size, { pad: true, h }) + 8 * S;
+  const cancel = menu.rebind && 'Esc / Menu button cancels';
   ctx.fillStyle = UI.dim;
-  ctx.fillText('Esc / Menu button cancels', x + 12 * S, y + 10 * S + Math.round(size * 1.6));
+  ctx.fillText(cancel, gx, gy + Math.round((h - size) / 2));
 }
 
 function drawConfirm(ctx, screen, menu, world, size) {
@@ -643,19 +805,21 @@ function drawConfirm(ctx, screen, menu, world, size) {
   const lh = Math.round(size * 1.35), optH = Math.round(size * 1.9);
   const height = lines.length * lh + optH * 2 + 30 * S;
   const { x, y } = panel(ctx, screen, width, height);
+  // A fire rule down the left edge: this choice cannot be undone.
+  ctx.fillStyle = fire;
+  ctx.fillRect(x + 4 * S, y + 4 * S, S, height - 8 * S);
   ctx.fillStyle = UI.ink;
   lines.forEach((l, i) => ctx.fillText(l, x + 12 * S, y + 10 * S + i * lh));
-  const oy = y + 18 * S + lines.length * lh, t = now();
+  const oy = y + 18 * S + lines.length * lh;
   menu.hits = ['Yes', 'No'].map((label, i) => {
-    const iy = oy + i * optH, selected = i === menu.cursor;
+    const iy = oy + i * optH, selected = i === menu.cursor, top = iy - Math.round(size * 0.4);
     if (selected) {
-      ctx.fillStyle = i === 0 ? 'rgba(224,70,60,0.2)' : UI.sel;
-      ctx.fillRect(x + 5 * S, iy - Math.round(size * 0.4), width - 10 * S, optH);
-      cursor(ctx, S, x + 6 * S, iy + Math.round(size * 0.5) - 3.5 * S, t);
+      selection(ctx, S, x + 5 * S, top, width - 10 * S, optH, i === 0 ? fire : gold);
+      chevron(ctx, S, x + 8 * S, top + Math.round(optH / 2) - 3 * S - Math.round(S / 2), i === 0 ? fire : gold);
     }
     ctx.fillStyle = selected ? (i === 0 ? UI.danger : UI.gold) : UI.ink;
-    ctx.fillText(label, x + 16 * S, iy);
-    return { index: i, x: x + 5 * S, y: iy - Math.round(size * 0.4), w: width - 10 * S, h: optH };
+    ctx.fillText(label, x + 16 * S, top + Math.round((optH - size) / 2));
+    return { index: i, x: x + 5 * S, y: top, w: width - 10 * S, h: optH };
   });
 }
 
@@ -664,6 +828,8 @@ export function drawMenu(screen, menu, world, padActive) {
   const actions = menu.actions || { stationList: () => [] };
   const ctx = screen.ctx, size = fontSize(screen);
   ctx.imageSmoothingEnabled = false;
+  useSkin(skinFor(world));
+  footerCol = null;
   // Over gameplay, shade the frozen world; over the home scene, keep it bright.
   if (!menu.home) {
     ctx.fillStyle = COLORS.shade;
@@ -676,7 +842,7 @@ export function drawMenu(screen, menu, world, padActive) {
   if (menu.screen === 'confirm') {
     if (under === 'opts') drawOptions(ctx, screen, menu, world, size, actions);
     if (under === 'opts' || under === 'title' || under === 'main' || under === 'training') {
-      ctx.fillStyle = 'rgba(5,3,8,0.55)';
+      ctx.fillStyle = COLORS.shade;
       ctx.fillRect(0, 0, screen.canvas.width, screen.canvas.height);
     }
     drawConfirm(ctx, screen, menu, world, size);

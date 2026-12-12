@@ -21,7 +21,9 @@ export const TITLE_SCENE = {
   mark: { x: 372, y: 20 },
 };
 
-const SKY = ['#050507', '#0a0b10', '#10121a'];
+// MV-04: the Intake's cold metal at night, its far haze for the pin lights and the beam, the
+// Vertebrae's tissue warmth far below, the Works' gold in the one lamp.
+const SKY = ['#090a16', '#10122a', '#1c2035'];
 let baked = null;
 
 function bake() {
@@ -35,9 +37,9 @@ function bake() {
   g.fillRect(0, 0, W, H);
   // Three ranks of slab towers, far to near: darker and finer far away, larger and edged near.
   const ranks = [
-    { n: 15, w: [14, 26], top: [10, 90], body: '#0d0f15', edge: '#151821', lights: 0.25, lit: 'rgba(120,140,160,0.45)' },
-    { n: 10, w: [22, 40], top: [30, 120], body: '#0f1118', edge: '#1b1f29', lights: 0.4, lit: 'rgba(140,165,185,0.55)' },
-    { n: 6, w: [34, 58], top: [60, 150], body: '#11131a', edge: '#232733', lights: 0.55, lit: 'rgba(159,184,200,0.7)' },
+    { n: 15, w: [14, 26], top: [10, 90], body: '#11132a', edge: '#1a1e36', lights: 0.25, lit: 'rgba(145,168,167,0.45)' },
+    { n: 10, w: [22, 40], top: [30, 120], body: '#14172e', edge: '#222840', lights: 0.4, lit: 'rgba(145,168,167,0.6)' },
+    { n: 6, w: [34, 58], top: [60, 150], body: '#171a31', edge: '#2c344b', lights: 0.55, lit: 'rgba(201,196,170,0.7)' },
   ];
   for (const r of ranks) {
     for (let i = 0; i < r.n; i++) {
@@ -52,7 +54,7 @@ function bake() {
       g.fillRect(x, top, w, 1);
       // Stepped crown and horizontal bands (poured stone, floor after floor).
       if (rnd() < 0.6) { g.fillStyle = r.body; g.fillRect(x + 3, top - 4, w - 6, 4); g.fillStyle = r.edge; g.fillRect(x + 3, top - 4, w - 6, 1); }
-      g.fillStyle = 'rgba(0,0,0,0.25)';
+      g.fillStyle = 'rgba(9,10,22,0.35)';
       for (let y = top + 9; y < H; y += 9 + Math.floor(rnd() * 4)) g.fillRect(x + 1, y, w - 1, 1);
       // Pin lights: sparse windows, cold.
       g.fillStyle = r.lit;
@@ -61,48 +63,48 @@ function bake() {
   }
   // The far wall's stamp field: a recessed panel the mark is cut into.
   const M = TITLE_SCENE.mark;
-  g.fillStyle = '#0c0d13';
+  g.fillStyle = '#0e1024';
   g.fillRect(M.x - 62, M.y - 10, 124, 42);
-  g.fillStyle = '#1d2029';
+  g.fillStyle = '#343e54';
   g.fillRect(M.x - 62, M.y - 10, 124, 1);
   g.fillRect(M.x - 62, M.y + 31, 124, 1);
   g.fillRect(M.x - 62, M.y - 10, 1, 42);
   g.fillRect(M.x + 61, M.y - 10, 1, 42);
   // Lift shaft: two guide rails and cables, falling out of the frame.
   const S = TITLE_SCENE.shaft;
-  g.fillStyle = '#07080c';
+  g.fillStyle = '#0b0c1c';
   g.fillRect(S.x - 4, 0, S.w + 8, H);
-  g.fillStyle = '#1a1d26';
+  g.fillStyle = '#242a40';
   g.fillRect(S.x - 4, 0, 1, H);
   g.fillRect(S.x + S.w + 3, 0, 1, H);
-  for (let y = 4; y < H; y += 22) { g.fillStyle = '#1a1d26'; g.fillRect(S.x - 4, y, S.w + 8, 1); }
-  g.fillStyle = '#2a2d36';
+  for (let y = 4; y < H; y += 22) { g.fillStyle = '#242a40'; g.fillRect(S.x - 4, y, S.w + 8, 1); }
+  g.fillStyle = '#343e54';
   g.fillRect(S.x + 6, 0, 1, H);
   g.fillRect(S.x + S.w - 7, 0, 1, H);
   // Near ledge: heavy stone, one step down at its lip, a rail.
   const L = TITLE_SCENE.ledge;
-  g.fillStyle = '#0b0b10';
+  g.fillStyle = '#10122a';
   g.fillRect(L.x, L.y, L.w, H - L.y);
-  g.fillStyle = '#2c2a2e';
+  g.fillStyle = '#849096';
   g.fillRect(L.x, L.y, L.w, 1);
-  g.fillStyle = '#1a191e';
+  g.fillStyle = '#242a40';
   g.fillRect(L.x, L.y + 1, L.w, 3);
   g.fillRect(L.x - 6, L.y + 10, 8, H - L.y - 10);
-  g.fillStyle = '#2c2a2e';
+  g.fillStyle = '#536479';
   g.fillRect(L.x - 6, L.y + 10, 8, 1);
-  g.fillStyle = 'rgba(0,0,0,0.35)';
+  g.fillStyle = 'rgba(9,10,22,0.45)';
   for (let y = L.y + 8; y < H; y += 8) g.fillRect(L.x + 2, y, L.w, 1);
-  g.fillStyle = '#24232a';
+  g.fillStyle = '#343e54';
   g.fillRect(L.x + 6, L.y - 10, L.w - 6, 1);
   for (let x = L.x + 6; x < L.x + L.w; x += 14) g.fillRect(x, L.y - 10, 1, 10);
   // Far below, the furnaces: a low warm haze (the game's ember, very faint).
   const warm = g.createLinearGradient(0, H * 0.55, 0, H);
-  warm.addColorStop(0, 'rgba(240,138,48,0)');
-  warm.addColorStop(1, 'rgba(240,138,48,0.07)');
+  warm.addColorStop(0, 'rgba(231,124,78,0)');
+  warm.addColorStop(1, 'rgba(231,124,78,0.09)');
   g.fillStyle = warm;
   g.fillRect(0, 0, W, H);
   // Foreground girder silhouettes framing the left (behind the menu, very dark).
-  g.fillStyle = '#040406';
+  g.fillStyle = '#07081a';
   g.fillRect(0, H - 22, 230, 22);
   g.fillRect(0, 0, 8, H);
   for (let x = 12; x < 230; x += 26) { g.fillRect(x, H - 34, 3, 12); g.fillRect(x + 3, H - 28, 20, 1); }
@@ -111,7 +113,7 @@ function bake() {
 
 function cone(g, x, y0, w0, w1, a) {
   g.globalAlpha = a;
-  g.fillStyle = '#9fb8c8';
+  g.fillStyle = '#c9c4aa';
   g.beginPath();
   g.moveTo(x - w0 / 2, y0);
   g.lineTo(x + w0 / 2, y0);
@@ -149,21 +151,21 @@ export function drawWorksTitle(g, t) {
   }
   // The lift car: down the shaft over ~40 s, a moment's pause, then again from the top.
   const period = 44, p = (tt % period) / period, carY = Math.round(-30 + Math.min(1, p * 1.1) * (H + 60));
-  g.fillStyle = '#16181f';
+  g.fillStyle = '#1c2035';
   g.fillRect(S.x + 2, carY, S.w - 4, 24);
-  g.fillStyle = '#2e313b';
+  g.fillStyle = '#536479';
   g.fillRect(S.x + 2, carY, S.w - 4, 1);
   g.fillRect(S.x + 2, carY + 23, S.w - 4, 1);
-  for (let x = S.x + 5; x < S.x + S.w - 3; x += 4) { g.fillStyle = '#22252e'; g.fillRect(x, carY + 3, 1, 19); }
-  g.fillStyle = 'rgba(159,184,200,0.5)';
+  for (let x = S.x + 5; x < S.x + S.w - 3; x += 4) { g.fillStyle = '#2c344b'; g.fillRect(x, carY + 3, 1, 19); }
+  g.fillStyle = 'rgba(236,234,210,0.6)';
   g.fillRect(S.x + S.w / 2 - 1, carY + 6, 2, 1);
   // Pin lights that blink (a few beacons on the far towers).
   for (let i = 0; i < 7; i++) {
     const x = Math.round(20 + hash01(i, 7) * (W - 40)), y = Math.round(30 + hash01(i, 9) * 120);
-    if ((tt * 0.5 + hash01(i, 3)) % 1 < 0.12) { g.fillStyle = '#c84a32'; g.fillRect(x, y, 1, 1); }
+    if ((tt * 0.5 + hash01(i, 3)) % 1 < 0.12) { g.fillStyle = '#ff4c26'; g.fillRect(x, y, 1, 1); }
   }
   // Mist bands drifting across the depths.
-  g.fillStyle = '#8a96a6';
+  g.fillStyle = '#91a8a7';
   for (let i = 0; i < 4; i++) {
     const y = 150 + i * 22, off = (tt * (3 + i * 1.5) + i * 97) % (W + 200) - 100;
     for (let k = 0; k < 3; k++) {
@@ -183,19 +185,19 @@ export function drawWorksTitle(g, t) {
     const life = 7 + hash01(i, 11) * 6, q = (tt / life + hash01(i, 5)) % 1;
     const x = Math.round(372 + (hash01(i, 13) - 0.5) * (30 + q * 70) + Math.sin(tt * 0.4 + i) * 3), y = Math.round(q * (L.y - 10));
     g.globalAlpha = Math.sin(q * Math.PI) * 0.5;
-    g.fillStyle = '#c8d4dc';
+    g.fillStyle = '#ecead2';
     g.fillRect(x, y, 1, 1);
   }
   g.globalAlpha = 1;
   // The rest lamp, lit: the one warm light in the Works.
   const lamp = ART.wk_rest && ART.wk_rest[1], lx = TITLE_SCENE.lamp.x;
   const flick = still ? 1 : 0.92 + 0.08 * Math.sin(tt * 5.3) * Math.sin(tt * 1.7);
-  glow(g, lx, L.y - 18, 58, '#f0b060', 0.2 * flick);
-  glow(g, lx, L.y - 18, 22, '#f0b060', 0.22 * flick);
+  glow(g, lx, L.y - 18, 58, '#f6b46c', 0.2 * flick);
+  glow(g, lx, L.y - 18, 22, '#ffca42', 0.2 * flick);
   if (lamp) drawSprite(g, lamp, lx, L.y - lamp.height / 2);
   // Warm light along the ledge lip.
   g.globalAlpha = 0.35 * flick;
-  g.fillStyle = '#f0b060';
+  g.fillStyle = '#ffca42';
   g.fillRect(lx - 40, L.y, 80, 1);
   g.globalAlpha = 1;
   // The figure: small against all of it, facing out over the drop. Breathes unless motion is reduced.
@@ -207,7 +209,7 @@ export function drawWorksTitle(g, t) {
   // Logo, top left above the menu (as in the chapter's home scene).
   const logo = uiArt('ui_logo');
   if (logo) {
-    const img = logo[Math.floor(tt * 1.2) % logo.length];
+    const img = logo[still ? 0 : Math.floor(tt * 1.2) % logo.length];
     g.drawImage(img, Math.round(VIEW_W * 0.27 - img.width / 2), 14);
   }
 }

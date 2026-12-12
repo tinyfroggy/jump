@@ -27,11 +27,16 @@ export function drawTextPanel(ctx, text, centerX, top, maxWidth, size, { border 
   const width = Math.min(maxWidth, Math.max(...lines.map(l => ctx.measureText(l).width)) + pad * 2);
   const height = lines.length * lineHeight + pad * 2 - (lineHeight - size);
   const left = Math.round(centerX - width / 2);
-  ctx.fillStyle = COLORS.panelSolid;
+  // A Works plate in miniature (MV-04): ink edge, metal rim, the given colour as the top lip.
+  const u = Math.max(1, Math.round(size / 11));
+  ctx.fillStyle = '#171931';
+  ctx.fillRect(left - u, top - u, width + 2 * u, height + 2 * u);
+  ctx.fillStyle = '#343e54';
   ctx.fillRect(left, top, width, height);
-  ctx.strokeStyle = border;
-  ctx.lineWidth = Math.max(1, Math.round(size / 8));
-  ctx.strokeRect(left, top, width, height);
+  ctx.fillStyle = COLORS.panelSolid;
+  ctx.fillRect(left + u, top + 2 * u, width - 2 * u, height - 3 * u);
+  ctx.fillStyle = border;
+  ctx.fillRect(left, top, width, u);
   ctx.fillStyle = color;
   lines.forEach((l, i) => ctx.fillText(l, left + pad, top + pad + i * lineHeight));
   return height;

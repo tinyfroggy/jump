@@ -115,25 +115,81 @@ export function banner(world, title, sub, t = 2.4) {
 
 // HUD bar (screen pixels). Accepts (screen) like the chapter, or (ctx, view) with view =
 // { scale, offX, offY, w?, h? }.
+// MV-04: a hostile Works plate, top centre of the view, inside the HUD band (the top 40 rows), clear
+// of the player's HUD on the left and of the arena floor, where B6's protected faces live. Line 1:
+// the label in cream with the phase marks at the right (done: hollow, current: large and filled,
+// still to come: small and dark). Line 2: the health slot, fire, ticked every tenth so the fraction
+// reads without colour. While the core is open the fill turns gold and hatched and an OPEN tab
+// hangs under the plate: shape, pattern and word, not colour alone. Nothing here moves.
 export function drawBossBar(ctxOrScreen, view, label, frac, phase, phases, open) {
   const screen = ctxOrScreen && ctxOrScreen.ctx ? ctxOrScreen : { ctx: ctxOrScreen, ...(view || {}) };
   const ctx = screen.ctx, S = screen.scale || 1, offX = screen.offX || 0, offY = screen.offY || 0;
-  const vw = screen.w || VIEW_W, vh = screen.h || VIEW_H;
-  const size = fontSize({ scale: S });
-  const w = 180 * S, h = 4 * S, x = offX + (vw * S - w) / 2, y = offY + (vh - 16) * S;
+  const vw = screen.w || VIEW_W;
+  const size = fontSize({ scale: S }), q = Math.max(1, Math.round(size / 11));
+  const INK = '#171931', RIM = '#343e54', RIM_HI = '#536479', RIM_LO = '#242a40', CORE = '#1c2035';
+  const FIRE = '#ff4c26', FIRE_HI = '#ff9a6a', GOLD = '#ffca42', GOLD_LO = '#b98a1e', CREAM = '#ecead2', DIM = '#8d99a0', MILK = '#fffbd5';
   setFont(ctx, size);
-  ctx.fillStyle = COLORS.panelSolid;
-  ctx.fillRect(x - 3 * S, y - size - 5 * S, w + 6 * S, h + size + 8 * S);
-  ctx.fillStyle = COLORS.accent;
-  ctx.fillText(label, x, y - size - 3 * S);
+  const big = 7 * q, small = 5 * q, gap = 3 * q, pipsW = phases * (big + gap) - gap;
+  const lw = Math.ceil(ctx.measureText(label).width);
+  const W = Math.round(Math.max(180 * S, lw + pipsW + 12 * q + 12 * S));
+  const barH = 2 * S + 2, x0 = Math.round(offX + (vw * S - W) / 2), y0 = Math.round(offY + 3 * S);
+  const ly = y0 + 4 * S, by = ly + size + 2 * S, H = by + barH + 4 * S - y0;
+  // The plate: ink edge, rim, a fire lip (a hostile plate), a recessed well.
+  ctx.fillStyle = INK; ctx.fillRect(x0, y0, W, H);
+  ctx.fillStyle = RIM; ctx.fillRect(x0 + S, y0 + S, W - 2 * S, H - 2 * S);
+  ctx.fillStyle = RIM_HI; ctx.fillRect(x0 + S, y0 + S, S, H - 2 * S);
+  ctx.fillStyle = RIM_LO; ctx.fillRect(x0 + W - 2 * S, y0 + S, S, H - 2 * S); ctx.fillRect(x0 + S, y0 + H - 2 * S, W - 2 * S, S);
+  ctx.fillStyle = FIRE; ctx.fillRect(x0 + S, y0 + S, W - 2 * S, S);
+  ctx.fillStyle = CORE; ctx.fillRect(x0 + 2 * S, y0 + 2 * S, W - 4 * S, H - 4 * S);
+  // Label with an ink shadow.
+  const tx = x0 + 6 * S;
+  ctx.fillStyle = INK; ctx.fillText(label, tx + q, ly + q);
+  ctx.fillStyle = CREAM; ctx.fillText(label, tx, ly);
+  // Phase marks (diamonds), right-aligned on the label line.
+  const diamond = (cx, cy, n, fill, hollow) => {
+    const r = (n / q - 1) / 2;
+    for (let i = -r; i <= r; i++) {
+      const span = r - Math.abs(i);
+      ctx.fillStyle = INK; ctx.fillRect(cx - (span + 1) * q, cy + i * q, (2 * span + 3) * q, q);
+    }
+    for (let i = -r; i <= r; i++) {
+      const span = r - Math.abs(i);
+      ctx.fillStyle = fill;
+      if (hollow && span > 0 && Math.abs(i) < r) { ctx.fillRect(cx - span * q, cy + i * q, q, q); ctx.fillRect(cx + span * q, cy + i * q, q, q); }
+      else ctx.fillRect(cx - span * q, cy + i * q, (2 * span + 1) * q, q);
+    }
+  };
+  const pcy = ly + Math.floor(size / 2 / q) * q;
+  let px = x0 + W - 6 * S - pipsW;
   for (let i = 0; i < phases; i++) {
-    ctx.fillStyle = i < phase - 1 ? COLORS.dim : i === phase - 1 ? '#ff8a3c' : COLORS.border;
-    ctx.fillRect(x + w - (phases - i) * 7 * S, y - size - 2 * S, 5 * S, 5 * S);
+    const cx = px + Math.floor(big / 2 / q) * q;
+    if (i === phase - 1) { diamond(cx, pcy, big, GOLD, false); ctx.fillStyle = MILK; ctx.fillRect(cx, pcy - 2 * q, q, q); }
+    else if (i < phase - 1) diamond(cx, pcy, big, DIM, true);
+    else diamond(cx, pcy, small, RIM_HI, false);
+    px += big + gap;
   }
-  ctx.fillStyle = COLORS.border;
-  ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = open ? '#fff2a0' : '#ff8a3c';
-  ctx.fillRect(x, y, Math.round(w * Math.max(0, Math.min(1, frac))), h);
+  // The health slot.
+  const bx = tx, bw = x0 + W - 6 * S - bx, k = Math.max(0, Math.min(1, frac)), fw = Math.round(bw * k);
+  ctx.fillStyle = INK; ctx.fillRect(bx - S, by - S, bw + 2 * S, barH + 2 * S);
+  ctx.fillStyle = RIM_LO; ctx.fillRect(bx, by, bw, barH);
+  if (fw > 0) {
+    ctx.fillStyle = open ? GOLD : FIRE; ctx.fillRect(bx, by, fw, barH);
+    ctx.fillStyle = open ? MILK : FIRE_HI; ctx.fillRect(bx, by, fw, Math.max(1, Math.floor(barH / 3)));
+    if (open) { // hatching: diagonal stripes, fixed in place
+      ctx.fillStyle = GOLD_LO;
+      for (let yy = 0; yy < barH; yy++) for (let xx = (yy * 1) % 6; xx < fw; xx += 6) ctx.fillRect(bx + xx, by + yy, Math.min(2, fw - xx), 1);
+    }
+  }
+  ctx.fillStyle = INK; // ticks every tenth
+  for (let i = 1; i < 10; i++) ctx.fillRect(bx + Math.round((bw * i) / 10), by + Math.floor(barH / 2), Math.max(1, Math.floor(S / 2)), barH - Math.floor(barH / 2));
+  if (open) {
+    // The OPEN tab, hanging under the plate's centre.
+    const ow = Math.ceil(ctx.measureText('OPEN').width) + 8 * q + 4 * S, oh = size + 4 * q, ox = Math.round(offX + (vw * S - ow) / 2), oy = y0 + H - S;
+    ctx.fillStyle = INK; ctx.fillRect(ox, oy, ow, oh + S);
+    ctx.fillStyle = GOLD; ctx.fillRect(ox + S, oy, ow - 2 * S, oh);
+    ctx.fillStyle = GOLD_LO; ctx.fillRect(ox + S, oy + oh - q, ow - 2 * S, q);
+    ctx.fillStyle = INK; ctx.fillText('OPEN', ox + Math.round((ow - ctx.measureText('OPEN').width) / 2), oy + 2 * q);
+  }
 }
 
 // Sprite frame i of a works key, tolerant of a missing key (Node tests always bake them).

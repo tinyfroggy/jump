@@ -11,7 +11,10 @@ import { FX } from '../core/fx.js';
 import { bindingOf, codeName } from '../core/input.js';
 import { setFont, fontSize, COLORS } from '../ui/theme.js';
 import { wrapText } from '../ui/text.js';
-import { frame, cursor, divider, emblem, emblemFor, shadowText, UI } from '../ui/chrome.js';
+import { frame, plate, headerBand, rule, selection, chevron, glyph, gu, footer, divider, emblem, emblemFor, shadowText, UI, SKINS, skin, useSkin, skinFor } from '../ui/chrome.js';
+import { ink, gold, milk, fire, ice, intake, vertebrae, registry } from './art/palette.js';
+import { ENV_OPTS } from '../env/env.js';
+import { drawBossBar } from './boss-counterweight.js';
 import { drawSword } from '../ui/hud.js';
 import { chargeProgress } from '../entities/player.js';
 import { cooldownFraction, isEmpty } from '../weapons/arsenal.js';
@@ -240,9 +243,55 @@ export function worksHidePlayer(world) {
 // ================================================================================================
 // Screen space (full-resolution canvas, integer scale S)
 // ================================================================================================
+// MV-04 interface: every panel is a Works plate (js/ui/chrome.js) in the metal of the district the
+// player stands in; type is cream, what can be chosen is gold, danger is fire, the player's own
+// side is ice. HUD pieces carry a one-pixel ink edge so they read over the darkest and the
+// brightest rooms without a backing plate (the HUD covers no more of the play field than before).
+// Every blink and pulse is steady under reduced motion and scaled by the reduce-flashes setting.
 const toScreen = (screen, cam, x, y) => ({ x: screen.offX + Math.round((x - cam.x) * screen.scale), y: screen.offY + Math.round((y - cam.y) * screen.scale) });
 
 function px(ctx, S, img, x, y, k = 1) { ctx.drawImage(img, x, y, img.width * S * k, img.height * S * k); }
+
+const still = () => !!ENV_OPTS.reduceMotion;
+const calm = () => still() || FX.flashes < 1; // no blinking cues: show them steady instead
+// A blink that holds steady (on) when motion or flashes are reduced.
+const cue = (t, hz) => calm() || blink(t, hz);
+
+// The map's district colours (MV-04 palettes): solid rock, open air, the room edge and the name.
+const MAP_TINT = {
+  A: { room: intake.core, air: intake.metal[1], edge: intake.far[2], name: intake.far[3] },
+  B: { room: vertebrae.core, air: vertebrae.metal[1], edge: vertebrae.far[2], name: vertebrae.far[3] },
+  C: { room: registry.core, air: registry.metal[1], edge: registry.far[2], name: registry.far[3] },
+};
+
+// A sprite with a one-pixel ink silhouette around it (cached per frame). Drawn one pixel up and left.
+const edgeMemo = new WeakMap();
+function edged(img) {
+  let c = edgeMemo.get(img);
+  if (c) return c;
+  const sil = makeCanvas(img.width, img.height), sg = sil.getContext('2d');
+  sg.drawImage(img, 0, 0);
+  sg.globalCompositeOperation = 'source-in';
+  sg.fillStyle = ink;
+  sg.fillRect(0, 0, img.width, img.height);
+  c = makeCanvas(img.width + 2, img.height + 2);
+  const g = c.getContext('2d');
+  for (const [dx, dy] of [[0, 1], [2, 1], [1, 0], [1, 2], [0, 0], [2, 0], [0, 2], [2, 2]]) g.drawImage(sil, dx, dy);
+  g.drawImage(img, 1, 1);
+  edgeMemo.set(img, c);
+  return c;
+}
+const pxEdged = (ctx, S, img, x, y) => px(ctx, S, edged(img), x - S, y - S);
+
+// Pixel art from a mask: rows of characters, a colour per character ('.' clear).
+const maskMemo = new Map();
+function maskArt(key, rows, colors) {
+  if (maskMemo.has(key)) return maskMemo.get(key);
+  const c = makeCanvas(rows[0].length, rows.length), g = c.getContext('2d');
+  rows.forEach((r, y) => [...r].forEach((ch, x) => { if (colors[ch]) { g.fillStyle = colors[ch]; g.fillRect(x, y, 1, 1); } }));
+  maskMemo.set(key, c);
+  return c;
+}
 
 // --- HUD ----------------------------------------------------------------------------------------
 const hudMemo = new WeakMap();
@@ -258,78 +307,140 @@ export function hudLayout(run, gunCount) {
   return { hearts, mods: { x: modsX, y: 4, n: run.equipped.length }, guns, sword: { x: swordX, y: row2 + (guns ? 3 : 0) }, hook };
 }
 
-function drawHearts(ctx, S, ox, oy, run, t) {
-  const full = art('ch_heart_full'), empty = art('ch_heart_empty');
-  for (let i = 0; i < run.maxHp; i++) {
-    const x = ox + (6 + i * 11) * S, y = oy + 6 * S;
-    const low = run.hp === 1 && i === 0 && Math.floor(t * 4) % 2 === 0;
-    ctx.globalAlpha = low ? 0.55 : 1;
-    if (full && empty) px(ctx, S, (i < run.hp ? full : empty)[0], x, y);
-    else { ctx.fillStyle = i < run.hp ? DANGER : COLORS.border; ctx.fillRect(x, y, 8 * S, 7 * S); }
-  }
-  ctx.globalAlpha = 1;
+// Hearts: small hearts of living tissue in an ink edge (9 x 8 with the edge, the same footprint as
+// the old heart sprites). A lost heart is an empty socket in the plate metal. The last heart, when it
+// is the only one left, is ringed in fire and beats (4 Hz) unless motion or flashes are reduced; then
+// it stays ringed (shape and size say "last heart" without the colour).
+const HEART = [
+  '.........',
+  '..##.##..',
+  '.#######.',
+  '.#######.',
+  '..#####..',
+  '...###...',
+  '....#....',
+  '.........',
+];
+function heartArt(kind) {
+  const inside = (x, y) => HEART[y] && HEART[y][x] === '#';
+  const rows = HEART.map((r, y) => [...r].map((ch, x) => {
+    if (ch === '#') {
+      if (kind === 'full') {
+        if (x === 2 && y === 2) return 'w';
+        if (!inside(x, y - 1) || !inside(x - 1, y)) return 'h';
+        if (!inside(x, y + 1) || !inside(x + 1, y)) return 's';
+        return 'm';
+      }
+      if (!inside(x, y - 1) || !inside(x - 1, y)) return 'd';
+      if (!inside(x, y + 1) || !inside(x + 1, y)) return 'l';
+      return 'e';
+    }
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (inside(x + dx, y + dy)) return 'k';
+    return '.';
+  }).join(''));
+  return maskArt(`heart:${kind}`, rows, {
+    k: kind === 'low' ? fire : ink,
+    m: '#c4383f', h: '#ee6e58', s: '#6a253f', w: milk, // tissue red, lit from above, a milk glint
+    e: '#2b3149', d: '#151829', l: '#4a5470',             // an empty socket: recessed metal
+  });
+}
+const heartFor = (kind) => (kind === 'low' ? lowHeart() : heartArt(kind));
+function lowHeart() {
+  // The full heart ringed in fire outside its ink edge (11 x 10).
+  if (maskMemo.has('heart:lowfull')) return maskMemo.get('heart:lowfull');
+  const full = heartArt('full'), c = makeCanvas(HEART[0].length + 2, HEART.length + 2), g = c.getContext('2d');
+  const ringed = maskArt('heart:ring', HEART.map((r, y) => [...r].map((ch, x) => {
+    if (ch === '#') return '.';
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (HEART[y + dy] && HEART[y + dy][x + dx] === '#') return 'f';
+    return '.';
+  }).join('')), { f: fire });
+  g.drawImage(edged(ringed), 0, 0);
+  g.drawImage(full, 1, 1);
+  g.drawImage(ringed, 1, 1);
+  maskMemo.set('heart:lowfull', c);
+  return c;
 }
 
-// Equipped module icons beside the hearts. The Ledger Plate shows its state: bright while it will
-// take the next hit, a dull cracked plate once spent (it returns at a rest).
+function drawHearts(ctx, S, ox, oy, run, t) {
+  for (let i = 0; i < run.maxHp; i++) {
+    const x = ox + (6 + i * 11) * S, y = oy + 6 * S, have = i < run.hp;
+    const low = run.hp === 1 && i === 0;
+    if (low) {
+      ctx.globalAlpha = !calm() && Math.floor(t * 4) % 2 === 0 ? 0.55 : 1;
+      px(ctx, S, heartFor('low'), x - S, y - S);
+      ctx.globalAlpha = 1;
+    } else px(ctx, S, heartFor(have ? 'full' : 'empty'), x, y);
+  }
+}
+
+// Capacity sockets (filled with ice = used), then the fitted modules, each in an ink edge. The
+// Ledger Plate shows its state: a glint while it will take the next hit, a dull cracked plate once
+// spent (it returns at a rest).
+function socket(ctx, S, x, y, on) {
+  ctx.fillStyle = ink;
+  ctx.fillRect(x, y, 5 * S, 5 * S);
+  ctx.fillStyle = on ? ice : '#2b3149';
+  ctx.fillRect(x + S, y + S, 3 * S, 3 * S);
+  ctx.fillStyle = on ? milk : '#151829';
+  ctx.fillRect(x + S, y + S, S, S);
+}
+
 function drawModulePips(ctx, S, x0, y0, run, t) {
   const icons = art('wk_mod_icons');
   if (!icons || !run.equipped.length) return;
   let x = x0;
-  // Capacity pips (filled = used), then the fitted modules.
-  const pip = art('wk_icon_module');
   const used = loadoutCost(run.equipped);
-  for (let i = 0; i < CAPACITY; i++) {
-    if (pip) { ctx.globalAlpha = 0.9; ctx.drawImage(pip[i < used ? 1 : 0], x, y0 + 3 * S + i * 0, 5 * S, 5 * S); }
-    x += 6 * S;
-  }
-  ctx.globalAlpha = 1;
+  for (let i = 0; i < CAPACITY; i++) { socket(ctx, S, x, y0 + 3 * S, i < used); x += 6 * S; }
   x += 2 * S;
   for (const id of run.equipped) {
     const m = MODULES[id];
     if (!m) continue;
     const spent = id === 'plate' && run.shieldUsed;
-    ctx.globalAlpha = spent ? 0.3 : 0.95;
-    px(ctx, S, icons[m.icon], x, y0);
+    ctx.globalAlpha = spent ? 0.45 : 1;
+    pxEdged(ctx, S, icons[m.icon], x, y0);
     ctx.globalAlpha = 1;
     if (spent) { // a crack across the spent plate
-      ctx.fillStyle = DANGER;
+      ctx.fillStyle = fire;
       for (let i = 0; i < 6; i++) ctx.fillRect(x + (3 + i) * S, y0 + (3 + (i % 2 ? i : i + 1)) * S, S, S);
     } else if (id === 'plate') {
-      ctx.fillStyle = GLINT;
-      if (blink(t, 0.4)) ctx.fillRect(x + 9 * S, y0 + S, S, S);
+      ctx.fillStyle = milk;
+      if (cue(t, 0.4)) ctx.fillRect(x + 9 * S, y0 + S, S, S);
     }
     x += 13 * S;
   }
 }
 
+// A gun in a small recessed plate: the current one larger, rimmed in gold; the others rimmed in
+// metal. Under it: readiness (gold), an empty gun's recharge (fire track, gold progress), and the
+// machine gun's magazine (milk).
 function drawGunBox(ctx, S, x, y, w, world, current) {
-  const p = world.player, size = (current ? 16 : 12) * S, empty = isEmpty(p, w);
-  ctx.fillStyle = current ? COLORS.active : COLORS.panel;
-  ctx.fillRect(x, y, size, size);
-  ctx.strokeStyle = current ? COLORS.accent : COLORS.border;
-  ctx.lineWidth = Math.max(1, S / 2);
-  ctx.strokeRect(x, y, size, size);
+  const p = world.player, n = current ? 16 : 12, size = n * S, empty = isEmpty(p, w), k = skin();
+  // A one-pixel ring (gold: in hand; the district's metal: carried) around a see-through ink well,
+  // so the box hides no more of the room than the old outlined box did.
+  ctx.fillStyle = current ? gold : k.metal[3];
+  ctx.fillRect(x, y, size, S); ctx.fillRect(x, y + size - S, size, S);
+  ctx.fillRect(x, y + S, S, size - 2 * S); ctx.fillRect(x + size - S, y + S, S, size - 2 * S);
+  ctx.fillStyle = FX.contrast ? '#000000' : current ? 'rgba(23,25,49,0.4)' : 'rgba(23,25,49,0.55)';
+  ctx.fillRect(x + S, y + S, size - 2 * S, size - 2 * S);
   const icon = ART[w.icon] && ART[w.icon][0];
-  ctx.globalAlpha = empty ? 0.4 : current ? 1 : 0.75;
+  ctx.globalAlpha = empty ? 0.4 : current ? 1 : 0.8;
   if (icon) ctx.drawImage(icon, x + (current ? 2 : 1) * S, y + (current ? 2 : 1) * S, (current ? 12 : 10) * S, (current ? 12 : 10) * S);
   ctx.globalAlpha = 1;
   const barY = y + size + S;
   if (empty) {
-    ctx.fillStyle = COLORS.empty;
+    ctx.fillStyle = fire;
     ctx.fillRect(x, barY, size, S);
-    ctx.fillStyle = COLORS.reload;
+    ctx.fillStyle = gold;
     ctx.fillRect(x, barY, Math.round(size * Math.min(1, chargeProgress(p, w.id))), S);
   } else {
-    const k = cooldownFraction(world.arsenal, w);
-    if (k > 0) { ctx.fillStyle = current ? COLORS.accent : COLORS.dim; ctx.fillRect(x, barY, Math.round(size * k), S); }
+    const f = cooldownFraction(world.arsenal, w);
+    if (f > 0) { ctx.fillStyle = current ? gold : UI.dim; ctx.fillRect(x, barY, Math.round(size * f), S); }
   }
-  // Multi-round magazine (machine gun): a thin bar under the readiness bar.
   if (current && w.rounds > 6) {
     const left = p.charges[w.id] || 0;
-    ctx.fillStyle = COLORS.border;
+    ctx.fillStyle = ink;
     ctx.fillRect(x, barY + 2 * S, size, S);
-    ctx.fillStyle = COLORS.accent;
+    ctx.fillStyle = milk;
     ctx.fillRect(x, barY + 2 * S, Math.round(size * left / w.rounds), S);
   }
 }
@@ -356,34 +467,38 @@ function drawHookIcon(ctx, S, x, y, run, t) {
   if (!m) hudMemo.set(run, m = { ready, flashT: -1 });
   if (ready && !m.ready) m.flashT = t; // just recovered: a short pulse
   m.ready = ready;
-  const pulse = m.flashT >= 0 && t - m.flashT < 0.35;
-  if (pulse) { ctx.fillStyle = 'rgba(223,244,244,0.25)'; ctx.fillRect(x - S, y - S, 12 * S, 12 * S); }
-  ctx.globalAlpha = ready ? 1 : 0.8;
-  px(ctx, S, f[ready ? 0 : 1], x, y);
+  const pulse = m.flashT >= 0 && t - m.flashT < 0.35 && !still();
+  if (pulse) { ctx.fillStyle = `rgba(136,255,250,${(0.3 * FX.flashes).toFixed(3)})`; ctx.fillRect(x - S, y - S, 12 * S, 12 * S); }
+  ctx.globalAlpha = ready ? 1 : 0.75;
+  px(ctx, S, f[ready ? 0 : 1], x, y); // the hook art carries its own dark line: no extra edge
   ctx.globalAlpha = 1;
 }
 
-// Interaction prompt over the object the player would use: "[S] Rest".
+// Interaction prompt over the object the player would use: a chip with the key (a key cap, or the
+// controller button) and the action, gold-lipped (interactables are gold), with a tab pointing down.
 function drawPrompt(ctx, screen, cam, run, padActive, size) {
   const pr = run.prompt;
   if (!pr || run.ui || run.fade) return;
   const S = screen.scale, e = pr.ent, key = keyName('interact', padActive);
   const at = toScreen(screen, cam, e.x, e.bottom - (pr.kind === 'npc' ? 34 : pr.kind === 'rest' ? 32 : 26));
-  const fs = Math.max(10, Math.round(size * 0.9));
+  const fs = Math.max(10, Math.round(size * 0.9)), g = gu(fs), ch = fs + 2 * g, pd = S + 1;
   setFont(ctx, fs);
-  const kw = ctx.measureText(key).width, lw = ctx.measureText(pr.label).width;
-  const w = kw + lw + 12 * S, h = fs + 5 * S, x = Math.round(at.x - w / 2), y = Math.round(at.y - h);
-  ctx.fillStyle = 'rgba(8,6,10,0.82)';
+  const kw = glyph(ctx, S, key, 0, 0, fs, { pad: padActive, draw: false, h: ch }), lw = ctx.measureText(pr.label).width, gap = Math.round(fs * 0.35);
+  const w = Math.round(pd + kw + gap + lw + pd + S), h = ch + 2 * pd, x = Math.round(at.x - w / 2), y = Math.round(at.y - h);
+  ctx.fillStyle = ink;
   ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = 'rgba(232,220,192,0.35)';
-  ctx.fillRect(x, y + h - S, w, S);
-  // Key cap.
-  ctx.fillStyle = '#2a2228';
-  ctx.fillRect(x + 2 * S, y + 2 * S, kw + 4 * S, h - 4 * S);
-  ctx.fillStyle = GOLD;
-  ctx.fillText(key, x + 4 * S, y + Math.round(2.5 * S));
-  ctx.fillStyle = INK;
-  ctx.fillText(pr.label, x + kw + 9 * S, y + Math.round(2.5 * S));
+  ctx.fillStyle = FX.contrast ? '#000000' : skin().core;
+  ctx.fillRect(x + S, y + S, w - 2 * S, h - 2 * S);
+  ctx.fillStyle = gold;
+  ctx.fillRect(x + S, y, w - 2 * S, S);
+  // The tab: a small ink-edged gold notch under the chip's centre.
+  const cx = Math.round(at.x);
+  ctx.fillStyle = ink;
+  ctx.fillRect(cx - 2 * S, y + h, 4 * S, S);
+  ctx.fillRect(cx - S, y + h + S, 2 * S, S);
+  glyph(ctx, S, key, x + pd, y + pd, fs, { pad: padActive, h: ch });
+  ctx.fillStyle = UI.ink;
+  ctx.fillText(pr.label, x + pd + kw + gap, y + pd + Math.round((ch - fs) / 2));
   setFont(ctx, size);
 }
 
@@ -401,6 +516,8 @@ export function isDistrictCard(run, b) {
   return card;
 }
 
+// A room or boss banner: a plate in the district's metal, the emblem at the left when the subtitle
+// names a district, the title in gold, the subtitle in cream.
 function drawBanner(screen, b, k, size) {
   const ctx = screen.ctx, S = screen.scale;
   const cx = screen.offX + VIEW_W * S / 2, y = screen.offY + 46 * S;
@@ -416,19 +533,21 @@ function drawBanner(screen, b, k, size) {
   const ew = d ? 18 * S : 0;
   const w = Math.max(tw, sw) + ew + 20 * S, h = big + sub.length * size * 1.3 + 12 * S;
   const x = Math.round(cx - w / 2), top = Math.round(y - 6 * S);
-  frame(ctx, S, x, top, w, h);
+  plate(ctx, S, x, top, w, h, { skin: d ? SKINS[d] : skin() });
   if (d) emblem(ctx, S, emblemFor(b.sub), x + 9 * S, top + Math.round((h - 16 * S) / 2));
   const tx = x + 10 * S + ew, inner = w - 20 * S - ew;
   setFont(ctx, big);
-  shadowText(ctx, S, b.title, tx + (inner - tw) / 2, y, GOLD);
+  shadowText(ctx, S, b.title, tx + (inner - tw) / 2, y, gold);
   setFont(ctx, size, 'normal');
-  sub.forEach((l, i) => shadowText(ctx, S, l, tx + (inner - ctx.measureText(l).width) / 2, y + big + 3 * S + i * size * 1.3, INK));
+  sub.forEach((l, i) => shadowText(ctx, S, l, tx + (inner - ctx.measureText(l).width) / 2, y + big + 3 * S + i * size * 1.3, UI.ink));
   ctx.globalAlpha = 1;
   setFont(ctx, size);
 }
 
+// The district card: the first entry into a district. A taller plate in that district's metal with
+// its emblem doubled, the district's name, its motto, a rule and the room's name.
 function drawDistrictCard(screen, b, k, size) {
-  const ctx = screen.ctx, S = screen.scale, d = DISTRICTS[DISTRICT_BY_NAME[b.sub]];
+  const ctx = screen.ctx, S = screen.scale, key = DISTRICT_BY_NAME[b.sub], d = DISTRICTS[key], sk = SKINS[key] || skin();
   const cx = screen.offX + VIEW_W * S / 2, top = screen.offY + 30 * S;
   ctx.globalAlpha = k;
   const big = Math.round(size * 1.8);
@@ -440,19 +559,21 @@ function drawDistrictCard(screen, b, k, size) {
   const rw = ctx.measureText(b.title).width;
   const w = Math.max(zw, mw, rw) + 28 * S, h = 44 * S + big + size * 2.6 + 20 * S;
   const x = Math.round(cx - w / 2);
-  frame(ctx, S, x, top, w, h);
-  emblem(ctx, S, emblemFor(d.name), Math.round(cx - 16 * S), top + 8 * S, 2);
+  plate(ctx, S, x, top, w, h, { skin: sk });
+  // The emblem sits in a darker band ruled in the district's edge colour.
+  headerBand(ctx, S, x, top, w, 34 * S, sk);
+  emblem(ctx, S, emblemFor(d.name), Math.round(cx - 16 * S), top + 6 * S, 2);
   let y = top + 44 * S;
   setFont(ctx, big);
-  shadowText(ctx, S, zt, cx - zw / 2, y, GOLD);
+  shadowText(ctx, S, zt, cx - zw / 2, y, gold);
   y += big + 2 * S;
   setFont(ctx, size, 'normal');
-  shadowText(ctx, S, d.motto, cx - mw / 2, y, INK);
+  shadowText(ctx, S, d.motto, cx - mw / 2, y, FX.contrast ? milk : sk.text);
   y += size * 1.4;
   divider(ctx, S, cx, y);
   y += 8 * S;
   setFont(ctx, size);
-  shadowText(ctx, S, b.title, cx - rw / 2, y, INK);
+  shadowText(ctx, S, b.title, cx - rw / 2, y, FX.contrast ? milk : sk.text);
   ctx.globalAlpha = 1;
 }
 
@@ -462,41 +583,33 @@ export function fadeAlpha(f) {
   return f.t < f.mid ? f.t / f.mid : Math.max(0, 1 - (f.t - f.mid) / Math.max(1e-6, f.end - f.mid));
 }
 
+// Fades go to the world's ink. A hazard tints the dark with deep tissue red (scaled by the flash
+// setting); a death closes in from the edges in the same red, then holds the ink.
 function drawFade(screen, f) {
   const ctx = screen.ctx, S = screen.scale, W = VIEW_W * S, H = VIEW_H * S, x0 = screen.offX, y0 = screen.offY;
   const a = fadeAlpha(f);
-  if (f.kind === 'hazard') ctx.fillStyle = `rgba(40,0,10,${(0.55 * a * FX.flashes).toFixed(3)})`;
-  else if (f.kind === 'travel') ctx.fillStyle = `rgba(4,5,8,${Math.min(1, a * 1.1).toFixed(3)})`;
-  else ctx.fillStyle = `rgba(5,3,8,${Math.min(1, a * 1.1).toFixed(3)})`;
+  if (f.kind === 'hazard') ctx.fillStyle = `rgba(74,14,30,${(0.55 * a * FX.flashes).toFixed(3)})`;
+  else if (f.kind === 'travel') ctx.fillStyle = `rgba(14,15,30,${Math.min(1, a * 1.1).toFixed(3)})`;
+  else ctx.fillStyle = `rgba(12,10,22,${Math.min(1, a * 1.1).toFixed(3)})`;
   ctx.fillRect(x0, y0, W, H);
   if (f.kind === 'death' && f.t < f.mid) {
     const p = f.t / f.mid;
     const g = ctx.createRadialGradient(x0 + W / 2, y0 + H / 2, Math.min(W, H) * (0.6 - 0.3 * p), x0 + W / 2, y0 + H / 2, Math.max(W, H) * 0.7);
-    g.addColorStop(0, 'rgba(120,20,10,0)');
-    g.addColorStop(1, `rgba(150,30,12,${(0.5 * (1 - p * 0.5) * FX.flashes).toFixed(3)})`);
+    g.addColorStop(0, 'rgba(106,37,63,0)');
+    g.addColorStop(1, `rgba(140,34,48,${(0.5 * (1 - p * 0.5) * FX.flashes).toFixed(3)})`);
     ctx.fillStyle = g;
     ctx.fillRect(x0, y0, W, H);
   }
 }
 
-// --- boss bar (default when a boss module brings none) --------------------------------------------
+// --- boss bar (default when a boss module brings none): the same hostile plate as B6 and C8 ------
 function drawDefaultBossBar(screen, world, B) {
   const st = B.st;
   if (!st || !st.active || B.impl.defeated(st)) return;
   const hp = st.hp, max = st.maxHp || st.max;
   if (typeof hp !== 'number' || !max) return;
-  const ctx = screen.ctx, S = screen.scale, size = fontSize(screen);
-  const w = 180 * S, h = 4 * S, x = screen.offX + (VIEW_W * S - w) / 2, y = screen.offY + (VIEW_H - 16) * S;
-  setFont(ctx, size);
   const label = (B.impl.name || B.impl.title || B.name).toUpperCase();
-  ctx.fillStyle = COLORS.panelSolid;
-  ctx.fillRect(x - 3 * S, y - size - 5 * S, w + 6 * S, h + size + 8 * S);
-  ctx.fillStyle = GOLD;
-  ctx.fillText(label, x, y - size - 3 * S);
-  ctx.fillStyle = COLORS.border;
-  ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = '#c8503a';
-  ctx.fillRect(x, y, Math.round(w * Math.max(0, hp) / max), h);
+  drawBossBar(screen, null, label, Math.max(0, hp) / max, st.phase || 1, st.phases || 1, !!st.open);
 }
 
 // ================================================================================================
@@ -507,18 +620,25 @@ function panelBox(screen, w, h, dy = 0) {
   return { x: Math.round(screen.offX + (VIEW_W * S - w) / 2), y: Math.round(screen.offY + (VIEW_H * S - h) / 2 + dy * S) };
 }
 
-function footerHint(ctx, screen, text, size) {
-  const S = screen.scale;
+function footerHint(ctx, screen, text, size, padActive) {
   setFont(ctx, size, 'normal');
-  const w = ctx.measureText(text).width, x = Math.round(screen.offX + VIEW_W * S - w - 12 * S), y = Math.round(screen.offY + VIEW_H * S - size * 1.9);
-  ctx.fillStyle = 'rgba(8,6,10,0.78)';
-  ctx.fillRect(x - 5 * S, y - Math.round(size * 0.35), w + 10 * S, Math.round(size * 1.5));
-  ctx.fillStyle = INK;
-  ctx.fillText(text, x, y);
+  footer(ctx, screen, text, size, padActive, VIEW_W, VIEW_H);
   setFont(ctx, size);
 }
 
 const hint = (padActive, keys, pad) => padActive ? pad : keys;
+
+// A recessed well (portraits, the rest's detail column): ink edge, dark core, shadow at the top and
+// left, the rim's light along the bottom.
+function well(ctx, S, x, y, w, h) {
+  const k = skin();
+  ctx.fillStyle = ink;
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = FX.contrast ? '#000000' : '#101222';
+  ctx.fillRect(x + S, y + S, w - 2 * S, h - 2 * S);
+  ctx.fillStyle = k.metal[2];
+  ctx.fillRect(x + S, y + h - S, w - 2 * S, S);
+}
 
 // --- dialog -----------------------------------------------------------------------------------------
 // Pages of an NPC (or a lore plate): name, portrait, text, page counter and a continue mark.
@@ -536,43 +656,49 @@ function drawDialog(screen, world, ui, size, padActive) {
   const lh = Math.round(size * 1.4);
   const H = Math.max(portrait + pad * 2 - 4 * S, size * 1.6 + lines.length * lh + pad * 2 + 6 * S);
   const x = Math.round(screen.offX + (VIEW_W * S - W) / 2), y = Math.round(screen.offY + VIEW_H * S - H - 14 * S);
-  frame(ctx, S, x, y, W, H);
-  // Portrait well.
+  plate(ctx, S, x, y, W, H);
+  // Portrait: the speaker's own sprite in a recessed well, a pool of the district's lip light at its feet.
   const px0 = x + pad, py0 = y + pad - 2 * S, ph = H - pad * 2 + 4 * S;
-  ctx.fillStyle = '#08060a';
-  ctx.fillRect(px0, py0, portrait, ph);
-  ctx.strokeStyle = 'rgba(232,220,192,0.18)';
-  ctx.lineWidth = Math.max(1, S / 2);
-  ctx.strokeRect(px0, py0, portrait, ph);
+  well(ctx, S, px0, py0, portrait, ph);
   const def = ui.npc && NPCS[ui.npc], frames = def && art(def.sprite);
   if (frames) {
-    const img = frames[Math.floor(t * 1.3) % frames.length], k = img.height * 2 * S > ph - 4 * S ? 1 : 2;
-    ctx.drawImage(img, Math.round(px0 + (portrait - img.width * S * k) / 2), Math.round(py0 + ph - img.height * S * k - 2 * S), img.width * S * k, img.height * S * k);
+    ctx.fillStyle = FX.contrast ? '#000000' : skin().metal[0];
+    ctx.fillRect(px0 + S, py0 + ph - 5 * S, portrait - 2 * S, 4 * S);
+    ctx.fillStyle = skin().lip;
+    ctx.fillRect(px0 + 6 * S, py0 + ph - 5 * S, portrait - 12 * S, S);
+    const img = frames[still() ? 0 : Math.floor(t * 1.3) % frames.length], k = img.height * 2 * S > ph - 4 * S ? 1 : 2;
+    ctx.drawImage(img, Math.round(px0 + (portrait - img.width * S * k) / 2), Math.round(py0 + ph - img.height * S * k - 4 * S), img.width * S * k, img.height * S * k);
   } else {
-    // A lore plate: the plate itself, enlarged.
-    const cx = px0 + portrait / 2, cy = py0 + ph / 2;
-    ctx.fillStyle = '#8a7458'; ctx.fillRect(cx - 14 * S, cy - 10 * S, 28 * S, 20 * S);
-    ctx.fillStyle = '#1a1418'; ctx.fillRect(cx - 12 * S, cy - 8 * S, 24 * S, 16 * S);
-    ctx.fillStyle = '#a89878';
+    // A lore plate: the plate itself, enlarged, in the district's metal.
+    const cx = px0 + portrait / 2, cy = py0 + ph / 2, k = skin();
+    ctx.fillStyle = ink; ctx.fillRect(cx - 15 * S, cy - 11 * S, 30 * S, 22 * S);
+    ctx.fillStyle = k.metal[2]; ctx.fillRect(cx - 14 * S, cy - 10 * S, 28 * S, 20 * S);
+    ctx.fillStyle = k.lip; ctx.fillRect(cx - 14 * S, cy - 10 * S, 28 * S, S);
+    ctx.fillStyle = k.core; ctx.fillRect(cx - 12 * S, cy - 8 * S, 24 * S, 16 * S);
+    ctx.fillStyle = k.metal[3];
     for (let i = 0; i < 4; i++) ctx.fillRect(cx - 9 * S, cy - 5 * S + i * 3 * S, (i === 3 ? 10 : 18) * S, S);
   }
   const tx = px0 + portrait + pad;
   setFont(ctx, size);
-  shadowText(ctx, S, (ui.name || '').toUpperCase(), tx, y + pad - S, ui.lore ? EMBER : GOLD);
+  shadowText(ctx, S, (ui.name || '').toUpperCase(), tx, y + pad - S, ui.lore ? UI.ember : gold);
+  rule(ctx, S, tx, y + pad + Math.round(size * 1.15), x + W - pad - tx);
   setFont(ctx, size, 'normal');
-  lines.forEach((l, i) => shadowText(ctx, S, l, tx, y + pad + size * 1.6 + i * lh, INK));
-  // Page counter and continue mark.
+  lines.forEach((l, i) => shadowText(ctx, S, l, tx, y + pad + size * 1.6 + i * lh, UI.ink));
+  // Page counter and continue mark (a down chevron: more; a square: the end). Steady when calm.
   const right = x + W - pad;
-  if (pg.count > 1) { const s = `${pg.index + 1}/${pg.count}`; ctx.fillStyle = DIM; ctx.fillText(s, right - ctx.measureText(s).width, y + pad - S); }
-  if (blink(t, 1.2)) {
-    ctx.fillStyle = GOLD;
+  if (pg.count > 1) { const s = `${pg.index + 1}/${pg.count}`; ctx.fillStyle = UI.dim; ctx.fillText(s, right - ctx.measureText(s).width, y + pad - S); }
+  if (cue(t, 1.2)) {
     const mx = right - 5 * S, my = y + H - pad - 2 * S;
+    ctx.fillStyle = ink;
+    if (pg.last) ctx.fillRect(mx - 3 * S, my - 3 * S, 7 * S, 7 * S);
+    else for (let i = 0; i < 3; i++) ctx.fillRect(mx - (3 - i) * S, my - 4 * S + i * S, (7 - i * 2) * S, 2 * S);
+    ctx.fillStyle = gold;
     if (pg.last) ctx.fillRect(mx - 2 * S, my - 2 * S, 5 * S, 5 * S);
     else for (let i = 0; i < 3; i++) ctx.fillRect(mx - (2 - i) * S, my - 3 * S + i * S, (5 - i * 2) * S, S);
   }
   UI_HITS.kind = 'dialog';
   UI_HITS.list = [{ index: 0, x, y, w: W, h: H }];
-  footerHint(ctx, screen, hint(padActive, `${keyName('interact', false)} / Space: ${pg.last ? 'close' : 'next'} · Esc: close`, `A: ${pg.last ? 'close' : 'next'} · B: close`), size);
+  footerHint(ctx, screen, hint(padActive, `${keyName('interact', false)} / Space: ${pg.last ? 'close' : 'next'} · Esc: close`, `A: ${pg.last ? 'close' : 'next'} · B: close`), size, padActive);
 }
 
 // --- scenes -------------------------------------------------------------------------------------------
@@ -587,11 +713,11 @@ function drawScene(screen, world, ui, size, padActive) {
   const ctx = screen.ctx, S = screen.scale, x0 = screen.offX, y0 = screen.offY, W = VIEW_W * S, H = VIEW_H * S;
   const page = ui.pages[Math.min(ui.page, ui.pages.length - 1)] || {};
   const open = Math.min(1, ui.t / 0.5), age = pageAge(ui), k = Math.min(1, age / 0.6);
-  ctx.fillStyle = `rgba(4,3,6,${(0.92 * open).toFixed(3)})`;
+  ctx.fillStyle = `rgba(12,13,26,${(0.93 * open).toFixed(3)})`;
   ctx.fillRect(x0, y0, W, H);
-  // A pool of cold light from far above: the only light in the scene.
+  // A pool of cold daylight from far above: the only light in the scene.
   const g = ctx.createRadialGradient(x0 + W / 2, y0 - H * 0.2, 0, x0 + W / 2, y0 - H * 0.2, H * 1.1);
-  g.addColorStop(0, `rgba(159,184,200,${(0.10 * open).toFixed(3)})`);
+  g.addColorStop(0, `rgba(145,168,167,${(0.13 * open).toFixed(3)})`);
   g.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = g;
   ctx.fillRect(x0, y0, W, H);
@@ -602,17 +728,17 @@ function drawScene(screen, world, ui, size, padActive) {
   setFont(ctx, Math.round(size * 1.1), 'normal');
   const lines = wrapText(ctx, page.text || '', maxW);
   let y = Math.round(y0 + H * 0.42 - (lines.length * lh) / 2);
-  for (const l of lines) { shadowText(ctx, S, l, x0 + (W - ctx.measureText(l).width) / 2, y, INK); y += lh; }
+  for (const l of lines) { shadowText(ctx, S, l, x0 + (W - ctx.measureText(l).width) / 2, y, UI.ink); y += lh; }
   if (page.mark) {
-    // A stamp: hard capitals in a ruled box, the colour of old ink.
+    // A stamp: hard capitals in a double ruled box, in the fire of a registry seal.
     y += 8 * S;
     setFont(ctx, size);
     const mw = ctx.measureText(page.mark).width + 16 * S, mh = size + 10 * S, mx = Math.round(x0 + (W - mw) / 2);
-    ctx.strokeStyle = '#a0503c';
-    ctx.lineWidth = S;
-    ctx.strokeRect(mx, y, mw, mh);
-    ctx.strokeRect(mx + 2 * S, y + 2 * S, mw - 4 * S, mh - 4 * S);
-    ctx.fillStyle = '#c06048';
+    ctx.fillStyle = '#c8402c';
+    ctx.fillRect(mx, y, mw, S); ctx.fillRect(mx, y + mh - S, mw, S); ctx.fillRect(mx, y, S, mh); ctx.fillRect(mx + mw - S, y, S, mh);
+    ctx.fillRect(mx + 2 * S, y + 2 * S, mw - 4 * S, S); ctx.fillRect(mx + 2 * S, y + mh - 3 * S, mw - 4 * S, S);
+    ctx.fillRect(mx + 2 * S, y + 2 * S, S, mh - 4 * S); ctx.fillRect(mx + mw - 3 * S, y + 2 * S, S, mh - 4 * S);
+    ctx.fillStyle = '#ee5a3e';
     ctx.fillText(page.mark, mx + 8 * S, y + 5 * S);
     y += mh;
   }
@@ -623,26 +749,27 @@ function drawScene(screen, world, ui, size, padActive) {
     setFont(ctx, size);
     const optH = Math.round(size * 1.9), ow = 220 * S, ox = Math.round(x0 + (W - ow) / 2), sel = ui.choice || 0;
     page.choice.forEach((label, i) => {
-      const iy = y + i * optH, on = i === sel;
+      const iy = y + i * optH, on = i === sel, top = iy - Math.round(size * 0.4);
       if (on) {
-        ctx.fillStyle = UI.sel;
-        ctx.fillRect(ox, iy - Math.round(size * 0.4), ow, optH);
-        cursor(ctx, S, ox + S, iy + Math.round(size * 0.5) - 3.5 * S, world.t);
+        selection(ctx, S, ox, top, ow, optH);
+        chevron(ctx, S, ox + 4 * S, top + Math.round(optH / 2) - 3 * S - Math.round(S / 2));
       }
-      shadowText(ctx, S, label, ox + 14 * S, iy, on ? GOLD : INK);
-      UI_HITS.list.push({ index: i, x: ox, y: iy - Math.round(size * 0.4), w: ow, h: optH });
+      shadowText(ctx, S, label, ox + 14 * S, iy, on ? gold : UI.ink);
+      UI_HITS.list.push({ index: i, x: ox, y: top, w: ow, h: optH });
     });
   }
   ctx.globalAlpha = 1;
-  // Page dots.
+  // Page marks: the current page a filled gold square, the others hollow.
   const n = ui.pages.length;
   for (let i = 0; i < n; i++) {
-    ctx.fillStyle = i === ui.page ? GOLD : 'rgba(232,220,192,0.25)';
-    ctx.fillRect(Math.round(x0 + W / 2 + (i - (n - 1) / 2) * 8 * S - S), y0 + H - 30 * S, 3 * S, 3 * S);
+    const dx = Math.round(x0 + W / 2 + (i - (n - 1) / 2) * 8 * S - S), dy = y0 + H - 30 * S;
+    ctx.fillStyle = i === ui.page ? gold : 'rgba(236,234,210,0.45)';
+    ctx.fillRect(dx, dy, 3 * S, 3 * S);
+    if (i !== ui.page) { ctx.fillStyle = 'rgba(12,13,26,1)'; ctx.fillRect(dx + S, dy + S, S, S); }
   }
   footerHint(ctx, screen, page.choice
     ? hint(padActive, 'Up / Down: choose · Enter: answer · Esc: skip', 'D-pad: choose · A: answer · B: skip')
-    : hint(padActive, 'Space / Enter: continue · Esc: skip', 'A: continue · B: skip'), size);
+    : hint(padActive, 'Space / Enter: continue · Esc: skip', 'A: continue · B: skip'), size, padActive);
 }
 
 // --- rest menu ------------------------------------------------------------------------------------------
@@ -656,128 +783,153 @@ export function restRows(world) {
   });
 }
 
+// A module's cost as sockets, right-aligned at x (filled: the colour given; empty sockets never shown).
 function costPips(ctx, S, x, y, cost, color) {
-  for (let i = 0; i < cost; i++) { ctx.fillStyle = color; ctx.fillRect(x - (cost - 1 - i) * 5 * S, y, 3 * S, 3 * S); }
+  for (let i = 0; i < cost; i++) {
+    const cx = x - (cost - 1 - i) * 5 * S;
+    ctx.fillStyle = ink; ctx.fillRect(cx - S, y - S, 5 * S, 5 * S);
+    ctx.fillStyle = color; ctx.fillRect(cx, y, 3 * S, 3 * S);
+  }
+}
+
+// The wrapped detail text of a rest row (shared by layout and drawing).
+function restDetail(ctx, sel, dw, used) {
+  if (sel.kind === 'module') {
+    const act = sel.fitted ? 'Choose to remove it.' : sel.fits ? 'Choose to fit it.' : `Needs ${sel.cost}, ${CAPACITY - used} free. Remove another first.`;
+    return { text: wrapText(ctx, sel.text, dw), act: wrapText(ctx, act, dw) };
+  }
+  return { text: wrapText(ctx, sel.kind === 'map' ? 'Look over the explored map.' : 'Stand and go on. Modules stay as fitted until the next rest.', dw), act: [] };
 }
 
 function drawRestMenu(screen, world, ui, size, padActive) {
   const ctx = screen.ctx, S = screen.scale, run = world.works, t = world.t;
-  ctx.fillStyle = 'rgba(5,3,8,0.55)';
+  ctx.fillStyle = 'rgba(12,13,26,0.6)';
   ctx.fillRect(screen.offX, screen.offY, VIEW_W * S, VIEW_H * S);
   const rows = restRows(world), mods = rows.filter(r => r.kind === 'module');
-  const icons = art('wk_mod_icons'), pip = art('wk_icon_module');
-  // Rows are tall enough for a module icon (12 px) at any text size.
-  const lh = Math.round(size * 1.9), rowH = Math.max(lh, 15 * S), W = 340 * S, listW = 196 * S;
-  const pipH = pip ? pip[0].height * S : 8 * S;
-  const headH = 9 * S + Math.max(Math.round(size * 2.6), Math.round(size * 1.35) + pipH) + 9 * S;
+  const icons = art('wk_mod_icons');
+  // Text is large against the view at small window sizes: the plate widens to keep the detail
+  // column readable, and grows to hold the longest explanation, so it never spills.
+  const tv = size / S, grow = Math.max(0, Math.min(1, (tv - 4) / 7));
+  const lh = Math.round(size * 1.9), rowH = Math.max(lh, 15 * S), W = Math.round((340 + 86 * grow) * S), listW = Math.round((196 + 14 * grow) * S);
+  const used = loadoutCost(run.equipped);
+  const headH = 9 * S + Math.max(Math.round(size * 2.6), Math.round(size * 1.35) + 7 * S) + 9 * S;
   const listH = Math.round(size * 1.6) + rowH * Math.max(1, mods.length) + 4 * S + lh * 2 + 10 * S;
-  const H = headH + listH + 6 * S;
+  const dx0 = listW + 14 * S, dw = W - listW - 26 * S, tl = Math.round(size * 1.3);
+  setFont(ctx, size, 'normal');
+  const detailH = Math.max(0, ...rows.map(r => {
+    const d = restDetail(ctx, r, dw, used);
+    return (r.kind === 'module' ? Math.round(size * 1.5) + Math.round(size * 1.6) + 4 * S : 0) + (d.text.length + d.act.length) * tl + 12 * S;
+  }));
+  const H = headH + Math.max(listH, detailH) + 6 * S;
   const { x, y } = panelBox(screen, W, H, -6);
-  frame(ctx, S, x, y, W, H);
-  // Header: the rest's room and what resting did.
+  plate(ctx, S, x, y, W, H);
+  // Header: the rest's room and what resting did, on a band ruled in the district colour.
+  headerBand(ctx, S, x, y, W, headH - 8 * S);
   const room = ROOMS[ui.room || run.roomId];
   setFont(ctx, Math.round(size * 1.2));
-  shadowText(ctx, S, `REST · ${(room ? room.name : '').toUpperCase()}`, x + 12 * S, y + 9 * S, GOLD);
+  shadowText(ctx, S, `REST · ${(room ? room.name : '').toUpperCase()}`, x + 12 * S, y + 9 * S, gold);
   setFont(ctx, size, 'normal');
-  ctx.fillStyle = DIM;
+  ctx.fillStyle = UI.dim;
   ctx.fillText(ui.fresh ? 'A new rest. You will wake here.' : 'Health restored. The lamp remembers you.', x + 12 * S, y + 9 * S + Math.round(size * 1.5));
-  // Capacity, top right.
-  const used = loadoutCost(run.equipped);
+  // Capacity, top right: the number and a socket per point (ice: in use).
   setFont(ctx, size);
   const capLabel = `CAPACITY ${used}/${CAPACITY}`, cw = ctx.measureText(capLabel).width;
-  ctx.fillStyle = used >= CAPACITY ? GOLD : INK;
+  ctx.fillStyle = used >= CAPACITY ? gold : UI.ink;
   ctx.fillText(capLabel, x + W - 12 * S - cw, y + 9 * S);
-  for (let i = 0; i < CAPACITY; i++) {
-    const pw = pip ? pip[0].width * S + 2 * S : 10 * S;
-    const ix = x + W - 12 * S - (CAPACITY - i) * pw + 2 * S, iy = y + 9 * S + Math.round(size * 1.35);
-    if (pip) { ctx.globalAlpha = i < used ? 1 : 0.55; px(ctx, S, pip[i < used ? 1 : 0], ix, iy); ctx.globalAlpha = 1; }
-  }
-  ctx.fillStyle = 'rgba(232,220,192,0.14)';
-  ctx.fillRect(x + 10 * S, y + headH - 3 * S, W - 20 * S, S);
+  for (let i = 0; i < CAPACITY; i++) socket(ctx, S, x + W - 12 * S - (CAPACITY - i) * 7 * S + 2 * S, y + 9 * S + Math.round(size * 1.35), i < used);
   // Module list (left column).
   let iy = y + headH + 4 * S;
   setFont(ctx, size);
-  ctx.fillStyle = EMBER;
+  ctx.fillStyle = UI.ember;
   ctx.fillText('MODULES', x + 12 * S, iy);
   iy += Math.round(size * 1.6);
   UI_HITS.kind = 'rest';
   UI_HITS.list = [];
   if (!mods.length) {
     setFont(ctx, size, 'normal');
-    ctx.fillStyle = DIM;
+    ctx.fillStyle = UI.dim;
     ctx.fillText('None found yet.', x + 16 * S, iy + Math.round((rowH - size) / 2));
     setFont(ctx, size);
     iy += rowH;
   }
   rows.forEach((r, i) => {
     const h = r.kind === 'module' ? rowH : lh;
-    if (r.kind !== 'module' && rows[i - 1] && rows[i - 1].kind === 'module') iy += 4 * S;
+    if (r.kind !== 'module' && rows[i - 1] && rows[i - 1].kind === 'module') {
+      rule(ctx, S, x + 10 * S, iy + S, listW - 10 * S);
+      iy += 4 * S;
+    }
     const selected = i === ui.sel, top = iy, ty = top + Math.round((h - size) / 2);
     if (selected) {
-      ctx.fillStyle = UI.sel;
-      ctx.fillRect(x + 5 * S, top, listW, h);
-      cursor(ctx, S, x + 6 * S, top + Math.round(h / 2 - 3.5 * S), t);
+      selection(ctx, S, x + 5 * S, top, listW, h);
+      chevron(ctx, S, x + 7 * S, top + Math.round(h / 2) - 3 * S - Math.round(S / 2));
     }
     let tx = x + 16 * S;
     if (r.kind === 'module') {
       const ix = tx, iyy = top + Math.round((h - 12 * S) / 2);
-      if (r.fitted) { // a lit socket behind a fitted module
-        ctx.fillStyle = 'rgba(240,192,96,0.22)';
+      if (r.fitted) { // a lit socket behind a fitted module: gold frame, warm well
+        ctx.fillStyle = gold;
+        ctx.fillRect(ix - 2 * S, iyy - 2 * S, 16 * S, 16 * S);
+        ctx.fillStyle = ink;
         ctx.fillRect(ix - S, iyy - S, 14 * S, 14 * S);
-        ctx.fillStyle = GOLD;
-        ctx.fillRect(ix - S, iyy + 13 * S, 14 * S, S);
       }
-      if (icons) { ctx.globalAlpha = r.fitted ? 1 : r.fits ? 0.75 : 0.4; px(ctx, S, icons[r.icon], ix, iyy); ctx.globalAlpha = 1; }
+      if (icons) { ctx.globalAlpha = r.fitted ? 1 : r.fits ? 0.8 : 0.4; px(ctx, S, icons[r.icon], ix, iyy); ctx.globalAlpha = 1; }
       tx += 17 * S;
-      ctx.fillStyle = r.fitted ? GOLD : r.fits ? (selected ? GOLD : INK) : DIM;
+      ctx.fillStyle = r.fitted ? gold : r.fits ? (selected ? gold : UI.ink) : UI.dim;
       ctx.fillText(r.label, tx, ty);
-      costPips(ctx, S, x + listW - 18 * S, ty + Math.round(size * 0.3), r.cost, r.fitted ? GOLD : r.fits ? INK : DIM);
+      costPips(ctx, S, x + listW - 18 * S, ty + Math.round(size * 0.3), r.cost, r.fitted ? gold : r.fits ? UI.ink : UI.dim);
     } else {
-      ctx.fillStyle = selected ? GOLD : INK;
+      ctx.fillStyle = selected ? gold : UI.ink;
       ctx.fillText(r.label, tx, ty);
     }
     UI_HITS.list.push({ index: i, x: x + 5 * S, y: top, w: listW, h });
     iy += h;
   });
-  // Detail column (right): the selected row explained; rejection feedback in red.
-  const dx = x + listW + 14 * S, dw = W - listW - 26 * S, sel = rows[ui.sel];
+  // Detail column (right): the selected row explained; rejection feedback in fire.
+  const dx = x + dx0, sel = rows[ui.sel];
   let dy = y + headH + 6 * S;
-  ctx.fillStyle = 'rgba(232,220,192,0.06)';
-  ctx.fillRect(dx - 6 * S, dy - 4 * S, dw + 10 * S, H - headH - 10 * S);
+  well(ctx, S, dx - 6 * S, dy - 4 * S, dw + 10 * S, H - headH - 10 * S);
   if (sel) {
+    setFont(ctx, size, 'normal');
+    const d = restDetail(ctx, sel, dw, used);
     setFont(ctx, size);
     if (sel.kind === 'module') {
-      shadowText(ctx, S, sel.name, dx, dy, GOLD);
+      shadowText(ctx, S, sel.name, dx, dy, gold);
       dy += Math.round(size * 1.5);
-      ctx.fillStyle = DIM;
+      ctx.fillStyle = UI.dim;
       ctx.fillText(`Cost ${sel.cost}`, dx, dy);
-      costPips(ctx, S, dx + ctx.measureText(`Cost ${sel.cost}`).width + 5 * S + (sel.cost - 1) * 5 * S, dy + Math.round(size * 0.3), sel.cost, INK);
-      ctx.fillStyle = sel.fitted ? GOLD : DIM;
+      costPips(ctx, S, dx + ctx.measureText(`Cost ${sel.cost}`).width + 6 * S + (sel.cost - 1) * 5 * S, dy + Math.round(size * 0.3), sel.cost, UI.ink);
+      // State as a word in a small chip: FITTED (gold) or NO ROOM (fire).
       const state = sel.fitted ? 'FITTED' : sel.fits ? '' : 'NO ROOM';
-      if (state) ctx.fillText(state, dx + dw - ctx.measureText(state).width, dy);
+      if (state) {
+        const sw = ctx.measureText(state).width, sx = dx + dw - sw;
+        ctx.fillStyle = ink; ctx.fillRect(sx - 3 * S, dy - 2 * S, sw + 6 * S, size + 3 * S);
+        ctx.fillStyle = sel.fitted ? gold : fire; ctx.fillRect(sx - 2 * S, dy - S, sw + 4 * S, size + S);
+        ctx.fillStyle = ink; ctx.fillText(state, sx, dy);
+      }
       dy += Math.round(size * 1.6);
-      setFont(ctx, size, 'normal');
-      for (const l of wrapText(ctx, sel.text, dw)) { ctx.fillStyle = INK; ctx.fillText(l, dx, dy); dy += Math.round(size * 1.3); }
+    }
+    setFont(ctx, size, 'normal');
+    for (const l of d.text) { ctx.fillStyle = UI.ink; ctx.fillText(l, dx, dy); dy += tl; }
+    if (d.act.length) {
       dy += 4 * S;
-      ctx.fillStyle = DIM;
-      const act = sel.fitted ? 'Choose to remove it.' : sel.fits ? 'Choose to fit it.' : `Needs ${sel.cost}, ${CAPACITY - used} free. Remove another first.`;
-      for (const l of wrapText(ctx, act, dw)) { ctx.fillText(l, dx, dy); dy += Math.round(size * 1.3); }
-    } else {
-      setFont(ctx, size, 'normal');
-      const text = sel.kind === 'map' ? 'Look over the explored map.' : 'Stand and go on. Modules stay as fitted until the next rest.';
-      for (const l of wrapText(ctx, text, dw)) { ctx.fillStyle = INK; ctx.fillText(l, dx, dy); dy += Math.round(size * 1.3); }
+      ctx.fillStyle = UI.dim;
+      for (const l of d.act) { ctx.fillText(l, dx, dy); dy += tl; }
     }
   }
   if (ui.msg && ui.msgT > 0) {
     setFont(ctx, size);
     const lines = wrapText(ctx, ui.msg, dw);
-    let my = y + H - 10 * S - lines.length * Math.round(size * 1.3);
+    let my = y + H - 10 * S - lines.length * tl;
     ctx.globalAlpha = Math.min(1, ui.msgT * 2);
-    for (const l of lines) { shadowText(ctx, S, l, dx, my, DANGER); my += Math.round(size * 1.3); }
+    ctx.fillStyle = ink;
+    ctx.fillRect(dx - 5 * S, my - 3 * S, dw + 8 * S, lines.length * tl + 4 * S);
+    ctx.fillStyle = fire;
+    ctx.fillRect(dx - 5 * S, my - 3 * S, S, lines.length * tl + 4 * S);
+    for (const l of lines) { shadowText(ctx, S, l, dx, my, UI.danger); my += tl; }
     ctx.globalAlpha = 1;
   }
   setFont(ctx, size);
-  footerHint(ctx, screen, hint(padActive, 'Up / Down: move · Enter: fit / remove · Esc: rise', 'D-pad: move · A: fit / remove · B: rise'), size);
+  footerHint(ctx, screen, hint(padActive, 'Up / Down: move · Enter: fit / remove · Esc: rise', 'D-pad: move · A: fit / remove · B: rise'), size, padActive);
 }
 
 // --- map --------------------------------------------------------------------------------------------------
@@ -882,7 +1034,7 @@ function mapCanvas(run) {
   try { img = g.createImageData(MAP_SIZE.w, MAP_SIZE.h); } catch { img = null; }
   for (const id of run.visited) {
     if (!RECTS[id]) continue;
-    const info = parseRoom(id), T = DISTRICT_TINT[districtOf(id)], rock = hex(T.room), air = hex(T.air);
+    const info = parseRoom(id), T = MAP_TINT[districtOf(id)], rock = hex(T.room), air = hex(T.air);
     const cond = info.def.cond || {}, open = cond.H && run.flags.has(cond.H);
     for (const [cx, cy, cw, chh] of RECTS[id]) {
       for (let wr = cy * CH; wr < (cy + chh) * CH; wr++) for (let wc = cx * CW; wc < (cx + cw) * CW; wc++) {
@@ -934,97 +1086,106 @@ function mapIcon(ctx, S, ox, oy, i, x, y, alpha = 1) {
 
 function drawMap(screen, world, ui, size, padActive) {
   const ctx = screen.ctx, S = screen.scale, run = world.works, t = world.t;
-  ctx.fillStyle = 'rgba(4,3,6,0.95)';
+  ctx.fillStyle = 'rgba(12,13,26,0.96)';
   ctx.fillRect(screen.offX, screen.offY, VIEW_W * S, VIEW_H * S);
   const m = mapModel(run);
   // Frame the explored part (the map never shows the full grid's extent: no spoilers by outline).
   const W = MAP_SIZE.w, H = MAP_SIZE.h;
   const px0 = Math.round(screen.offX + 12 * S), py0 = Math.round(screen.offY + 30 * S);
   const fw = W + 16, fh = H + 12;
-  frame(ctx, S, px0 - 8 * S, py0 - 6 * S, fw * S, fh * S);
-  ctx.fillStyle = '#060508';
+  plate(ctx, S, px0 - 8 * S, py0 - 6 * S, fw * S, fh * S);
+  ctx.fillStyle = '#0d0e1c';
   ctx.fillRect(px0, py0, W * S, H * S);
   // Faint cell grid.
-  ctx.fillStyle = 'rgba(232,220,192,0.035)';
+  ctx.fillStyle = 'rgba(236,234,210,0.04)';
   for (let x = 0; x <= GRID_W; x++) ctx.fillRect(px0 + x * CW * S, py0, S, H * S);
   for (let y = 0; y <= GRID_H; y++) ctx.fillRect(px0, py0 + y * CH * S, W * S, S);
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(mapCanvas(run), px0, py0, W * S, H * S);
-  for (const r of m.rooms) rectEdges(ctx, S, px0, py0, r.rects, r.current ? GOLD : DISTRICT_TINT[r.district].edge, 1);
+  for (const r of m.rooms) rectEdges(ctx, S, px0, py0, r.rects, r.current ? gold : MAP_TINT[r.district].edge, 1);
   for (const l of m.links) {
-    if (l.kind === 'shaft') dashed(ctx, S, px0, py0, l.a, l.b, '#c8bca8');
-    else if (l.kind === 'arch') dashed(ctx, S, px0, py0, l.a, l.b, DIM);
+    if (l.kind === 'shaft') dashed(ctx, S, px0, py0, l.a, l.b, UI.ink);
+    else if (l.kind === 'arch') dashed(ctx, S, px0, py0, l.a, l.b, UI.dim);
   }
   for (const l of m.links) if (l.kind === 'lift') mapIcon(ctx, S, px0, py0, l.open ? MAP_ICON.shortcut : MAP_ICON.blocked, l.x, l.y);
   for (const s of m.shortcuts) mapIcon(ctx, S, px0, py0, MAP_ICON.shortcut, s.x, s.y);
   for (const e of m.exits) {
     if (e.locked) { mapIcon(ctx, S, px0, py0, MAP_ICON.blocked, e.x, e.y); continue; }
     if (e.sensed) {
-      // Survey Lens: unexplored exits pulse.
-      const a = 0.55 + 0.45 * Math.sin(t * 5);
-      ctx.fillStyle = `rgba(223,244,244,${(0.25 * a).toFixed(3)})`;
+      // Survey Lens: unexplored exits glow ice (pulsing unless motion is reduced) with a ring.
+      const a = still() ? 0.8 : 0.55 + 0.45 * Math.sin(t * 5);
+      ctx.fillStyle = `rgba(136,255,250,${(0.25 * a).toFixed(3)})`;
       ctx.fillRect(Math.round(px0 + (e.x - 5) * S), Math.round(py0 + (e.y - 5) * S), 10 * S, 10 * S);
-      ctx.fillStyle = GLINT;
+      ctx.fillStyle = ice;
       ctx.fillRect(Math.round(px0 + (e.x - 1.5) * S), Math.round(py0 + (e.y - 1.5) * S), 3 * S, 3 * S);
     } else {
-      ctx.fillStyle = 'rgba(232,220,192,0.55)';
+      ctx.fillStyle = 'rgba(236,234,210,0.7)';
       ctx.fillRect(Math.round(px0 + (e.x - 1) * S), Math.round(py0 + (e.y - 1) * S), 2 * S, 2 * S);
     }
   }
   for (const b of m.bosses) mapIcon(ctx, S, px0, py0, MAP_ICON.boss, b.x, b.y, 0.85);
   for (const n of m.npcs) mapIcon(ctx, S, px0, py0, MAP_ICON.npc, n.x, n.y);
   for (const r of m.rests) {
-    if (r.active) { ctx.fillStyle = 'rgba(240,176,96,0.3)'; ctx.fillRect(Math.round(px0 + (r.x - 5) * S), Math.round(py0 + (r.y - 5) * S), 10 * S, 10 * S); }
+    if (r.active) { ctx.fillStyle = 'rgba(255,202,66,0.3)'; ctx.fillRect(Math.round(px0 + (r.x - 5) * S), Math.round(py0 + (r.y - 5) * S), 10 * S, 10 * S); }
     mapIcon(ctx, S, px0, py0, MAP_ICON.rest, r.x, r.y);
   }
   if (run.info) {
     const p = world.player, at = worldPos(run.roomId, p.x + p.w / 2, p.y + p.h / 2);
-    if (blink(t, 1.5) || run.ui !== ui) mapIcon(ctx, S, px0, py0, MAP_ICON.player, at.x, at.y);
+    if (cue(t, 1.5) || run.ui !== ui) mapIcon(ctx, S, px0, py0, MAP_ICON.player, at.x, at.y);
   }
   // Side column: where you are, the key, the districts you have walked.
   const sx = px0 + (W + 18) * S, sw = Math.round(screen.offX + VIEW_W * S - 10 * S - sx);
   let sy = py0;
   const room = run.roomId && ROOMS[run.roomId];
   setFont(ctx, Math.round(size * 1.2));
-  shadowText(ctx, S, 'MAP', sx, screen.offY + 10 * S, GOLD);
+  shadowText(ctx, S, 'MAP', sx, screen.offY + 10 * S, gold);
+  rule(ctx, S, sx, screen.offY + 10 * S + Math.round(size * 1.35), sw);
   setFont(ctx, size);
   if (room) {
     const d = DISTRICTS[room.district];
-    for (const l of wrapText(ctx, room.name, sw)) { shadowText(ctx, S, l, sx, sy, INK); sy += Math.round(size * 1.25); }
+    for (const l of wrapText(ctx, room.name, sw)) { shadowText(ctx, S, l, sx, sy, UI.ink); sy += Math.round(size * 1.25); }
     setFont(ctx, size, 'normal');
-    ctx.fillStyle = DISTRICT_TINT[room.district].name;
+    ctx.fillStyle = MAP_TINT[room.district].name;
     ctx.fillText(d.name, sx, sy);
     sy += Math.round(size * 1.8);
   }
   setFont(ctx, size, 'normal');
   const legend = [[MAP_ICON.player, 'You'], [MAP_ICON.rest, 'Rest'], [MAP_ICON.npc, 'Someone met'], [MAP_ICON.shortcut, 'Opened way'], [MAP_ICON.blocked, 'Shut']];
   if (m.bosses.length) legend.push([MAP_ICON.boss, 'Danger']);
+  // A legend line is at least as tall as its icon (7 view px), so the icons never overlap.
+  const llh = Math.max(Math.round(size * 1.35), 8 * S), mid = l => l + Math.round(size / 2);
   for (const [i, label] of legend) {
-    mapIcon(ctx, S, sx + 4 * S, screen.offY, i, 0, (sy - screen.offY) / S + Math.round(size * 0.5) / S);
-    ctx.fillStyle = INK;
-    ctx.fillText(label, sx + 12 * S, sy);
-    sy += Math.round(size * 1.35);
+    const cy = Math.round(sy + llh / 2) - Math.round(size / 2);
+    mapIcon(ctx, S, sx + 4 * S, screen.offY, i, 0, (mid(cy) - screen.offY) / S);
+    ctx.fillStyle = UI.ink;
+    ctx.fillText(label, sx + 12 * S, cy);
+    sy += llh;
   }
-  ctx.fillStyle = 'rgba(232,220,192,0.55)';
-  ctx.fillRect(sx + 3 * S, sy + Math.round(size * 0.4), 2 * S, 2 * S);
-  ctx.fillStyle = INK;
-  ctx.fillText(m.sense ? 'Unwalked exit' : 'Exit not taken', sx + 12 * S, sy);
-  if (m.sense) { ctx.fillStyle = GLINT; ctx.fillRect(sx + 2 * S, sy + Math.round(size * 0.25), 3 * S, 3 * S); }
-  sy += Math.round(size * 1.9);
+  {
+    const cy = Math.round(sy + llh / 2) - Math.round(size / 2), my = mid(cy);
+    ctx.fillStyle = 'rgba(236,234,210,0.7)';
+    ctx.fillRect(sx + 3 * S, my - S, 2 * S, 2 * S);
+    if (m.sense) { ctx.fillStyle = ice; ctx.fillRect(sx + 2 * S, my - 2 * S, 3 * S, 3 * S); }
+    ctx.fillStyle = UI.ink;
+    ctx.fillText(m.sense ? 'Unwalked exit' : 'Exit not taken', sx + 12 * S, cy);
+    sy += llh + Math.round(size * 0.6);
+  }
   for (const k of m.districts) {
-    ctx.fillStyle = DISTRICT_TINT[k].air;
-    ctx.fillRect(sx, sy + Math.round(size * 0.1), 7 * S, 7 * S);
-    ctx.strokeStyle = DISTRICT_TINT[k].edge;
-    ctx.lineWidth = Math.max(1, S / 2);
-    ctx.strokeRect(sx, sy + Math.round(size * 0.1), 7 * S, 7 * S);
-    ctx.fillStyle = DISTRICT_TINT[k].name;
-    ctx.fillText(DISTRICTS[k].name, sx + 12 * S, sy);
-    sy += Math.round(size * 1.35);
+    const cy = Math.round(sy + llh / 2) - Math.round(size / 2), top = mid(cy) - Math.round(3.5 * S);
+    ctx.fillStyle = ink;
+    ctx.fillRect(sx, top, 7 * S, 7 * S);
+    ctx.fillStyle = MAP_TINT[k].edge;
+    ctx.fillRect(sx + S, top + S, 5 * S, 5 * S);
+    ctx.fillStyle = MAP_TINT[k].air;
+    ctx.fillRect(sx + 2 * S, top + 2 * S, 3 * S, 3 * S);
+    ctx.fillStyle = MAP_TINT[k].name;
+    ctx.fillText(DISTRICTS[k].name, sx + 12 * S, cy);
+    sy += llh;
   }
   setFont(ctx, size);
   UI_HITS.kind = 'map';
   UI_HITS.list = [];
-  footerHint(ctx, screen, hint(padActive, `${keyName('map', false)} / Esc: close`, `${keyName('map', true)} / B: close`), size);
+  footerHint(ctx, screen, hint(padActive, `${keyName('map', false)} / Esc: close`, `${keyName('map', true)} / B: close`), size, padActive);
 }
 
 // --- completion -----------------------------------------------------------------------------------------
@@ -1054,26 +1215,27 @@ function completionCard(screen, world, size) {
   const lh = Math.round(size * 1.45), big = Math.round(size * 1.6), W = 230 * S, H = 66 * S + big + rows.length * lh + Math.round(size * 1.6);
   const { x, y } = panelBox(screen, W, H);
   ctx.globalAlpha = k;
-  frame(ctx, S, x, y, W, H);
+  plate(ctx, S, x, y, W, H);
+  headerBand(ctx, S, x, y, W, 28 * S);
   const mark = art('wk_title_mark');
   if (mark) px(ctx, S, mark[0], Math.round(x + (W - mark[0].width * S) / 2), y + 8 * S);
-  let yy = y + 36 * S;
+  let yy = y + 38 * S;
   setFont(ctx, big);
   const title = 'IT NO LONGER COUNTS YOU', tw = ctx.measureText(title).width;
-  shadowText(ctx, S, title, x + (W - tw) / 2, yy, GOLD);
+  shadowText(ctx, S, title, x + (W - tw) / 2, yy, gold);
   yy += big + 6 * S;
   divider(ctx, S, x + W / 2, yy);
   yy += 8 * S;
   for (const [label, value] of rows) {
     setFont(ctx, size, 'normal');
-    shadowText(ctx, S, label, x + 20 * S, yy, DIM);
+    shadowText(ctx, S, label, x + 20 * S, yy, UI.dim);
     setFont(ctx, size);
-    shadowText(ctx, S, value, x + W - 20 * S - ctx.measureText(value).width, yy, INK);
+    shadowText(ctx, S, value, x + W - 20 * S - ctx.measureText(value).width, yy, UI.ink);
     yy += lh;
   }
   setFont(ctx, size, 'normal');
   const tail = 'The Works stay open. Walk them as long as you like.';
-  shadowText(ctx, S, tail, x + (W - ctx.measureText(tail).width) / 2, yy + 4 * S, EMBER);
+  shadowText(ctx, S, tail, x + (W - ctx.measureText(tail).width) / 2, yy + 4 * S, UI.ember);
   ctx.globalAlpha = 1;
   setFont(ctx, size);
 }
@@ -1088,6 +1250,7 @@ export function drawWorksHud(screen, world, cam, padActive, { menuOpen = false, 
   const ctx = screen.ctx, S = screen.scale, size = fontSize(screen), t = world.t;
   const ox = screen.offX, oy = screen.offY;
   ctx.imageSmoothingEnabled = false;
+  useSkin(skinFor(world));
   setFont(ctx, size);
   const ui = run.ui, scene = ui && ui.kind === 'scene', mapOpen = ui && ui.kind === 'map';
   if (!noHud && !scene && !mapOpen) {
@@ -1109,9 +1272,9 @@ export function drawWorksHud(screen, world, cam, padActive, { menuOpen = false, 
       else drawBanner(screen, b, k, size);
     }
   }
-  // The Ringing Guard: a parry flashes the room (scaled by the reduce-flashes setting).
+  // The Ringing Guard: a parry flashes the room in ice (scaled by the reduce-flashes setting).
   if (run.ringFlash > 0) {
-    ctx.fillStyle = `rgba(223,244,244,${(0.18 * (run.ringFlash / 0.25) * FX.flashes).toFixed(3)})`;
+    ctx.fillStyle = `rgba(200,255,252,${(0.18 * (run.ringFlash / 0.25) * FX.flashes).toFixed(3)})`;
     ctx.fillRect(ox, oy, VIEW_W * S, VIEW_H * S);
   }
   if (run.fade) drawFade(screen, run.fade);
