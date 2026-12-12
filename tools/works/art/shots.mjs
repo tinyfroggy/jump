@@ -51,7 +51,18 @@ const png = async (js) => {
 const nativePair = () => png(`(() => { const v = window.JUMP.screen.view; return v.toDataURL('image/png'); })()`);
 const x3 = () => png(`(() => { const v = window.JUMP.screen.view, c = document.createElement('canvas'); c.width = v.width * 3; c.height = v.height * 3; const g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(v, 0, 0, c.width, c.height); return c.toDataURL('image/png'); })()`);
 
+// One retry per room (a transient page error reloads the page first).
 for (const id of rooms) {
+  try { await shoot(id); } catch (err) {
+    console.log(`${id}: ${err.message.split('\n')[0]}; reloading and retrying once`);
+    await page.goto(`${BASE}?works=new&noscene&room=${id}`);
+    await ready(page, 'window.JUMP.world.works');
+    await page.evaluate(() => { window.JUMP.manual = true; window.JUMP.noHud = true; });
+    await shoot(id);
+  }
+}
+
+async function shoot(id) {
   const dir = join(OUT, id);
   mkdirSync(dir, { recursive: true });
   await page.evaluate(({ id, steps, at, hud }) => {
