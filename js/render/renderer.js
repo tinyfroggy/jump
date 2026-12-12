@@ -16,6 +16,7 @@ import { drawHome, homeVisible } from '../ui/home.js';
 import { drawFps } from '../ui/fps.js';
 import { drawWorksWorld, drawWorksFront, drawWorksHud, worksHidePlayer } from '../works/render.js';
 import { drawWorksTitle } from '../works/title.js';
+import { worksLook, drawSceneBack, sceneTerrain, drawSceneLight, withSceneArt, drawLookHero } from '../works/look.js';
 
 const PAD_RETICLE = 40;
 
@@ -66,8 +67,12 @@ export function render(screen, world, input, menu) {
   }
   const cam = cameraView(world);
   const ch = world.chapter, env = envActive();
+  // The Works' B3 look (js/works/look.js): its art everywhere in the Works, and in a scene room
+  // (B6) its backdrop, terrain and dust in place of the M4 environment.
+  const look = worksLook(world, cam), scene = look && look.scene;
   // M4 environment (presentation only): parallax, composed back wall, machinery, light, ambience.
-  if (env) drawEnvBack(g, world, cam);
+  if (scene) drawSceneBack(g, world, cam, scene);
+  else if (env) drawEnvBack(g, world, cam);
   else {
     g.fillStyle = '#0d0a12';
     g.fillRect(0, 0, VIEW_W, VIEW_H);
@@ -75,25 +80,35 @@ export function render(screen, world, input, menu) {
   }
   g.save();
   g.translate(-cam.x, -cam.y);
-  if (env) drawEnvWorldBack(g, world, cam);
-  g.drawImage(world.level.canvas, 0, 0);
-  if (env) {
-    drawEnvWorldFront(g, world, cam);
-    // Vignette over the environment only: gameplay sprites drawn after it are never darkened.
+  if (scene) {
+    g.drawImage(sceneTerrain(world.level), 0, 0);
     g.save();
     g.setTransform(1, 0, 0, 1, 0, 0);
-    drawVignette(g);
+    drawSceneLight(g, world, cam);
     g.restore();
+  } else {
+    if (env) drawEnvWorldBack(g, world, cam);
+    g.drawImage(world.level.canvas, 0, 0);
+    if (env) {
+      drawEnvWorldFront(g, world, cam);
+      // Vignette over the environment only: gameplay sprites drawn after it are never darkened.
+      g.save();
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      drawVignette(g);
+      g.restore();
+    }
   }
   const wk = world.works;
-  if (ch || wk) drawChapterWorld(g, world); // animated tiles and gates (rooms of both modes)
+  // animated tiles and gates (rooms of both modes)
+  if (scene) withSceneArt(() => drawChapterWorld(g, world));
+  else if (ch || wk) drawChapterWorld(g, world);
   if (wk) drawWorksWorld(g, world);
   renderProps(g, world);
   for (const e of world.enemies) renderEnemy(g, e, world);
   renderWeaponsWorld(g, world);
   world.effects.renderGhosts(g);
   const hide = (ch && hidePlayer(world)) || (wk && worksHidePlayer(world));
-  if (!hide) drawPlayer(g, world);
+  if (!hide && !(look && drawLookHero(g, world))) drawPlayer(g, world);
   // While slashing, the blade replaces the held weapon for the slash's duration (visual only).
   if (!hide) renderHeldWeapon(g, world, !!world.sword.slash);
   if (!hide) renderSword(g, world);

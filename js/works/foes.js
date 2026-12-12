@@ -10,6 +10,7 @@
 import '../chapter/enemies.js';
 import { registerEnemyKind, enemyKindDef } from '../entities/enemy.js';
 import { ART, drawSprite } from '../core/art.js';
+import { drawLookFoe } from './look.js';
 
 export const FOE_OF = { c: 'wk_salvager', e: 'wk_eye', a: 'wk_carrier', p: 'wk_piston', t: 'wk_tracker', q: 'wk_choir' };
 export const AIR_FOES = new Set(['e', 'a', 't']);
@@ -61,7 +62,9 @@ export function registerFoes() {
       ...def,
       base,
       render(g, e, world) {
-        // Our art when it is loaded, the base look otherwise (Node tests, missing sprites).
+        // B3 where it has this kind (js/works/look.js), then our art when it is loaded, the base
+        // look otherwise (Node tests, missing sprites).
+        if (drawLookFoe(g, e, world, kind)) return;
         if (!RENDER[kind](g, e, world) && def.render) def.render(g, e, world);
       },
     });

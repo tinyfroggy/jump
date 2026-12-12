@@ -22,6 +22,7 @@ import { MODULES, CAPACITY, loadoutCost, MODULE_TUNING } from './modules.js';
 import { RECTS, CW, CH, SHAFT, DISTRICTS } from './layout.js';
 import { ROOMS } from './rooms.js';
 import { parseRoom, restOptions } from './run.js';
+import { drawLookBoss } from './look.js';
 
 // Colours: the game's warm bone-and-ember UI, with one cold tint per district for the map.
 const INK = UI.ink, DIM = UI.dim, GOLD = UI.gold, EMBER = UI.ember, DANGER = UI.danger;
@@ -196,7 +197,7 @@ export function drawWorksWorld(g, world) {
   for (const n of P.npcs) drawNpc(g, world, n, t);
   const bossLocked = run.boss && !run.flags.has(`boss:${run.boss.name}`);
   for (const pk of P.pickups) if (!pk.taken && !(bossLocked && pk.gun)) drawPickup(g, pk, t);
-  if (run.boss && run.boss.impl.render) run.boss.impl.render(g, world, run.boss.st);
+  if (run.boss && run.boss.impl.render && !drawLookBoss(g, world, run.boss)) run.boss.impl.render(g, world, run.boss.st);
 }
 
 // Over the player: the Hook rope and the Ringing Guard's deflect windows.
