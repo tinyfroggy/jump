@@ -26,7 +26,7 @@ import { RECTS, CW, CH, SHAFT, DISTRICTS } from './layout.js';
 import { ROOMS, ROOM_ORDER } from './rooms.js';
 import { MAPS } from './room-maps.js';
 const VESSEL_COUNT = Object.values(MAPS).reduce((n, m) => n + m.join('').split('o').length - 1, 0);
-import { parseRoom, restOptions, typeDone, typeShown, objectives } from './run.js';
+import { parseRoom, restOptions, typeDone, typeShown, objectives, trialLocked } from './run.js';
 import { drawLookBoss, drawLookProp } from './look.js';
 
 // Colours: the game's warm bone-and-ember UI, with one cold tint per district for the map.
@@ -228,7 +228,8 @@ export function drawWorksWorld(g, world) {
   for (const j of P.lifts) drawLift(g, world, run, j, t);
   for (const n of P.npcs) drawNpc(g, world, n, t);
   const bossLocked = run.boss && !run.flags.has(`boss:${run.boss.name}`);
-  for (const pk of P.pickups) if (!pk.taken && !(bossLocked && pk.gun)) drawPickup(g, world, pk, t);
+  const trialShut = trialLocked(run);
+  for (const pk of P.pickups) if (!pk.taken && !(bossLocked && pk.gun) && !(trialShut && (pk.gun || pk.module))) drawPickup(g, world, pk, t);
   if (run.boss && run.boss.impl.render && !drawLookBoss(g, world, run.boss)) run.boss.impl.render(g, world, run.boss.st);
 }
 

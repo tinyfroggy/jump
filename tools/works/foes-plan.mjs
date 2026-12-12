@@ -111,7 +111,10 @@ for (const id of Object.keys(MAPS)) {
     for (const [k, w] of entries) if ((x -= w) < 0) return k;
     return entries.length ? entries[0][0] : null;
   };
-  const free = (role, near) => cand[role].filter(([c, r]) => clear(c, r) && (role === 'c' || farFromDoors(c, r)) && (!near || (Math.abs(c - near[0]) <= 12 && Math.abs(r - near[1]) <= 8)));
+  // at most two of the hardest hitters in one room (flayers dive, criers volley, choirs shield)
+  const CAP = { f: 2, w: 2, q: 2 };
+  const full = (role) => CAP[role] && g.flat().filter(ch => ch === role).length >= CAP[role];
+  const free = (role, near) => full(role) ? [] : cand[role].filter(([c, r]) => clear(c, r) && (role === 'c' || farFromDoors(c, r)) && (!near || (Math.abs(c - near[0]) <= 12 && Math.abs(r - near[1]) <= 8)));
   const put = (role, c, r) => { g[r][c] = role; keep.push([c, r, 5]); (plan[id] || (plan[id] = [])).push([c, r, role]); };
   let placed = 0, tries = 0;
   while (placed < want && tries++ < 200) {

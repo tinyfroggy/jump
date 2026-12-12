@@ -39,6 +39,7 @@ import { loadSave, writeSave, clearSave } from './save.js';
 import { track, flushAnalytics } from './analytics.js';
 import { BOSSES } from './bosses.js';
 import './boss-counterweight.js'; import './boss-registrar.js'; // register B6 / C8 / C9
+import { addPart, burst } from './boss-counterweight.js';
 
 export const HEALTH = {
   max: 3,
@@ -293,6 +294,7 @@ function enterRoom(world, id, how) {
   run.roomT = 0;
   const B = def.boss && BOSSES[def.boss];
   run.boss = B && !run.flags.has(`boss:${def.boss}`) ? { impl: B, name: def.boss, st: B.create(world, run, info) } : null;
+  run.trial = TRIALS[id] && !run.flags.has(`trial:${id}`) ? { id, def: TRIALS[id], active: false, wave: -1, t: 0 } : null;
   level.setGates(true);
   clearShots(world, !!how.spawn); // a spawn (respawn, continue) refreshes the Hook; a door never does
   if (how.spawn || how.at) {
@@ -868,8 +870,9 @@ function afterStep(world, dt) {
   }
   if (run.fade) return;
   const bossLocked = run.boss && !run.flags.has(`boss:${run.boss.name}`);
+  if (run.trial) updateTrial(world, run.trial, dt);
   for (const pk of run.props.pickups) {
-    if (pk.taken || (bossLocked && pk.gun)) continue; // a boss room's reward appears after victory
+    if (pk.taken || (bossLocked && pk.gun) || (trialLocked(run) && (pk.gun || pk.module))) continue; // a boss or trial room's reward appears after victory
     if (touches(p, pk.x, pk.bottom - 4, TOUCH, TOUCH + 8)) collect(world, pk);
   }
   // Keep a hovering boss in frame while its attempt runs (js/render/camera.js applyFocus).
@@ -897,6 +900,68 @@ function afterStep(world, dt) {
       }
     }
   }
+}
+
+// --- trials -------------------------------------------------------------------------------------
+// An optional room that shuts behind the player (its 'G' gate) once they are past `inside` (tile
+// column the body center must be left of) and sends waves of foes; the room's gun and module
+// appear when the last wave falls. A death ends the attempt (the room resets on the next visit).
+// Foes come in at `spots` (tile cells in open air), never on top of the player.
+export const TRIALS = {
+  A8: {
+    inside: 41,
+    spots: [[12, 6], [30, 5], [38, 8], [27, 9], [14, 9], [35, 3], [6, 9], [22, 6]],
+    waves: [[['wk_tracker', 3]], [['wk_flayer', 2], ['wk_tracker', 1]], [['wk_flayer', 2], ['wk_tracker', 2]]],
+  },
+};
+export const trialLocked = (run) => !!(run.trial && !run.flags.has(`trial:${run.trial.id}`));
+
+function spawnWave(world, st) {
+  const p = world.player, pc = center(p), wave = st.def.waves[st.wave];
+  const spots = st.def.spots.map(([c, r]) => ({ x: c * TILE + TILE / 2, y: (r + 1) * TILE }))
+    .filter(s => Math.hypot(s.x - pc.x, s.y - pc.y) > 120);
+  let i = st.wave * 3;
+  for (const [kind, n] of wave) for (let k = 0; k < n; k++) {
+    const s = spots[i++ % spots.length];
+    const e = addPart(world, kind, s.x, s.y);
+    e.trialAdd = st;
+    burst(world, s.x, s.y - 8, 12, ['#ff5fa0', '#ffffff'], 90, 0.4);
+  }
+  play('portal');
+}
+
+function updateTrial(world, st, dt) {
+  const run = world.works, p = world.player, level = world.level;
+  if (run.flags.has(`trial:${st.id}`)) return;
+  if (!st.active) {
+    if (center(p).x >= st.def.inside * TILE) return;
+    if (!level.setGates(false, [p])) return;
+    st.active = true;
+    st.wave = -1;
+    st.t = 0.9;
+    run.attempt++;
+    arenaFoothold(world);
+    track('trial_start', { room: st.id, attempt: run.attempt });
+    banner(run, 'TRIAL', `The way out is shut. ${st.def.waves.length} waves`, 2.2);
+    return;
+  }
+  for (const e of world.enemies) if (e.trialAdd === st && e.dead) e.respawnT = Infinity;
+  if (world.enemies.some(e => e.trialAdd === st && !e.dead)) return;
+  st.t -= dt;
+  if (st.t > 0) return;
+  if (st.wave + 1 < st.def.waves.length) {
+    st.wave++;
+    st.t = 1.2;
+    if (st.wave > 0) banner(run, `WAVE ${st.wave + 1}`, `of ${st.def.waves.length}`, 1.4);
+    spawnWave(world, st);
+    return;
+  }
+  run.flags.add(`trial:${st.id}`);
+  level.setGates(true);
+  track('trial_clear', { room: st.id, attempt: run.attempt, hp: run.hp });
+  banner(run, 'TRIAL CLEARED', 'The bin gives up what it kept', 3);
+  play('checkpoint');
+  persist(run);
 }
 
 // A boss attempt that began mid-air (no landing inside yet) would leave the last foothold outside

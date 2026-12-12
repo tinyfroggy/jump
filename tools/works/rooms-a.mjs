@@ -115,7 +115,7 @@ doors['A6-A8'] = { cell: 1, off: 17 };
   g.rock(43, 12, 58, 15).rock(54, 9, 58, 11);
   g.rock(53, 1, 58, 5).rock(56, 6, 58, 8);
   g.text(46, 8, '=====').text(47, 4, '====');
-  g.rock(43, 1, 44, 8).fill(44, 9, 44, 11, 'X');
+  g.rock(43, 1, 44, 8).fill(44, 9, 44, 11, 'X').fill(43, 9, 43, 11, 'G'); // the trial's gate (js/works/run.js TRIALS)
 }
 
 // Lore plates (lead, after authoring).
