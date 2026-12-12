@@ -58,7 +58,7 @@ test('(b) every entrance x gear x tier: the player can leave, and nothing reacha
     if (!x.ok) fails.push(`NO WAY OUT: ${where}${x.why ? ' - ' + x.why : ''}`);
     else if (x.pockets.length) fails.push(`POCKET: ${where}: stuck cells (col,row) ${x.pockets.slice(0, 10).map(c => c.join(',')).join(' ')}${x.pockets.length > 10 ? ` (+${x.pockets.length - 10})` : ''}`);
   }
-  assert.ok(rows.length >= 24 * 2 * 12, `checked ${rows.length} entrance/gear/tier cases`);
+  assert.ok(rows.length >= 25 * 2 * 12, `checked ${rows.length} entrance/gear/tier cases`);
   assert.deepEqual(fails, [], `softlock report:\n${fails.join('\n')}`);
 });
 

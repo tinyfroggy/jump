@@ -192,6 +192,8 @@ function weight(g, x, top, bottom, radius = 2) {
   }
   g.rock(23, 1, 36, 2).rock(26, 3, 33, 4)
     .set(30, 8, 'K').fill(56, 29, 56, 32, 'G').set(30, 32, 'g');
+  // The wall above the boss gate is solid down to it (0ae9f2e), so the shut gate seals the door.
+  g.rock(56, 12, 58, 28);
 }
 
 {
@@ -232,3 +234,8 @@ function weight(g, x, top, bottom, radius = 2) {
 
 // Lore plates (lead, after authoring).
 R.B4.set(23, 30, 'i');
+
+// MV-04 extra foes (js/works/foes-extra.js), placed after authoring: h THE HANGED (on a chain under
+// the ceiling), f THE FLAYER (drifts, stares, lunges), w THE CRIER (a turret that shouts three shots).
+R.B2.set(104, 5, 'h').set(40, 1, 'h');
+R.B8.set(25, 7, 'f').set(66, 10, 'w');

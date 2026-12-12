@@ -41,6 +41,7 @@ export const RECTS = {
   C6: [[7, 4, 1, 2]],
   C7: [[6, 5, 1, 2]],
   C8: [[7, 6, 2, 2]],
+  C9: [[8, 4, 1, 2]], // MV-04: the Clerk's Office, an optional mini-boss arena behind C6
 };
 export const SHAFT = [[6, 7, 1, 2]]; // the A7-C7 lift shaft (no room; drawn on the map)
 

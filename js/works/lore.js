@@ -63,6 +63,7 @@ export const LORE = {
   sorting: 'SORTING. Bodies with voices to Line Two. Bodies without, to Line One. Voices are removable.',
   spine: 'The Vertebral Lift carries ore, tools and workers. These categories are interchangeable.',
   registry: 'REGISTRY. Each entry is final. Appeals may be submitted to the Registrar in person.',
+  clerk: 'CLERK\'S OFFICE. Entries are copied here before they are final. The Clerk does not hear appeals. It only copies.',
 };
 
 // The two scenes. Each is short and skippable (any confirm / jump / interact).

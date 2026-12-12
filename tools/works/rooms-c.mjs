@@ -4,6 +4,8 @@ globalThis.__WORKS_DOOR_OPTS ||= {};
 globalThis.__WORKS_DOOR_OPTS['C1-C4'] = { off: 1 };
 globalThis.__WORKS_DOOR_OPTS['C1-C2'] = { off: 23 };
 globalThis.__WORKS_DOOR_OPTS['C2-C3'] = { off: 26, size: 3 };
+// C6's right wall, onto the ledge above the Voice (C6 rows 20-23, standing on row 24).
+globalThis.__WORKS_DOOR_OPTS['C6-C9'] = { cell: 1, off: 3 };
 
 function shelf(g, c, r, width) {
   g.fill(c, r, c + width - 1, r, '=');
@@ -169,5 +171,24 @@ function shelf(g, c, r, width) {
   for (const c of [10, 25, 42]) shelf(g, c, 29, 9);
 }
 
+// Clerk's Office (MV-04, optional). A smaller copy of the Registrar Hall: the Clerk hangs over a
+// floor and three staggered plank tiers. The door is a raised step on the west wall; the gate
+// stands flush under solid wall, as C8's does, and the plate waits on the step outside it.
+{
+  const g = room('C9').hollow();
+  g.rock(1, 1, 3, 19).rock(1, 24, 3, 32).rock(4, 30, 28, 32);
+  g.rock(4, 1, 6, 3).rock(26, 1, 28, 5).rock(13, 1, 18, 2).rock(14, 3, 17, 3);
+  g.fill(3, 20, 3, 23, 'G');
+  g.set(16, 9, 'K');
+  for (const c of [6, 20]) shelf(g, c, 26, 5);
+  for (const c of [12, 24]) shelf(g, c, 22, 5);
+  for (const c of [5, 17]) shelf(g, c, 18, 6);
+}
+
 // Lore plates (lead, after authoring).
 R.C5.set(20, 15, 'i');
+R.C9.set(1, 23, 'i');
+
+// MV-04 extra foes (see rooms-b.mjs).
+R.C5.set(75, 9, 'f').set(51, 8, 'w');
+R.C7.set(26, 23, 'h');

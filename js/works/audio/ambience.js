@@ -190,6 +190,8 @@ export const ROOMS = {
   C6: { d: R, note: 'Conduit Throat: wet, pulsing; a low "o" breathes; a heart (vox 0.7).', bed: [['breath', -27, { period: 4, vox: 0.7, vowel: 'o', f: 73 }], ['cycle', -29, { period: 1, kind: 'heart', pan: 0, follow: 0 }], ['rumble', -31, { f: 55 }]], spots: [['wet', [4, 8], -29, 0.3, [-0.8, 0.8]], ['membrane', [7, 12], -30, 0.4, [-1, 1]], ['choir_far', [12, 20], -33, 0.8, [-1, 1]]] },
   C7: { d: R, note: 'Archive Gate: the membrane gate breathes like an organ; voices in it (vox 0.8).', bed: [['breath', -27, { period: 8, vox: 0.8, vowel: 'a', f: 55 }], ['drone', -33, { f: 110, parts: [1, 0.5, 0.33, 0.25], swell: 0.125 }], ['rumble', -32, { f: 50 }]], spots: [['choir_far', [8, 14], -30, 0.7, [-1, 1]], ['membrane', [7, 12], -31, 0.5, [-1, 1]], ['page', [6, 11], -33, 0.6, [-1, 1]]] },
   C8: { d: R, note: 'Registrar Hall: vast and choral; the hall itself breathes "ah"; the registry clock (vox 1).', bed: [['breath', -27, { period: 8, vox: 1, vowel: 'a', f: 49 }], ['cycle', -32, { period: 1, kind: 'clock', pan: 0.2, follow: 0 }], ['rumble', -31, { f: 45 }]], spots: [['choir_far', [9, 15], -31, 0.9, [-1, 1]], ['whisper', [7, 12], -32, 0.6, [-1, 1]], ['stamp', [10, 16], -33, 0.8, [-1, 1]]] },
+  // MV-04: the Clerk's Office, a side room of the hall; smaller and drier, the clock nearer (vox 0.9).
+  C9: { d: R, note: "Clerk's Office: a close copy room off the throat; the copying clock near, a half-voiced \"ah\" (vox 0.9).", bed: [['breath', -29, { period: 8, vox: 0.9, vowel: 'a', f: 55 }], ['cycle', -30, { period: 1, kind: 'clock', pan: -0.2, follow: 0.3 }], ['rumble', -33, { f: 50 }]], spots: [['whisper', [6, 10], -33, 0.6, [-1, 1]], ['stamp', [5, 12], -32, 0.8, [-1, 1]]] },
 };
 export const ROOM_IDS = Object.keys(ROOMS);
 

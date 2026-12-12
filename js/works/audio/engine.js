@@ -393,7 +393,7 @@ export function createEngine({ workerUrl = null } = {}) {
     frame(snap) {
       if (!ac) return;
       const t = ac.currentTime;
-      if (snap.room && snap.room !== lastRoom) { lastRoom = snap.room; if (snap.boss || snap.room === 'B6' || snap.room === 'C8') loader.want(cueKeys(snap.room === 'B6' ? 'cw1' : 'reg1'), 2, has); }
+      if (snap.room && snap.room !== lastRoom) { lastRoom = snap.room; if (snap.boss || snap.room === 'B6' || snap.room === 'C8' || snap.room === 'C9') loader.want(cueKeys(snap.room === 'B6' ? 'cw1' : 'reg1'), 2, has); }
       apply(director.update(snap, t), t);
       pump(t);
     },

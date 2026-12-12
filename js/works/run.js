@@ -1,6 +1,6 @@
 // JUMP — The Unending Works: the metroidvania mode.
 //
-// 24 rooms (js/works/rooms.js) joined by edge doors, a lift and an arch hatch. Each room is its own
+// 25 rooms (js/works/rooms.js) joined by edge doors, a lift and an arch hatch. Each room is its own
 // WorksLevel; walking through an opening loads the neighbour and keeps momentum. Everything here
 // runs only while world.mode is this mode (js/game.js calls hold / beforeMove / afterMove / busy /
 // afterStep / retry / leave / flagDev); the Tutorial, the Sandbox and The First Trial never see it.
@@ -33,12 +33,12 @@ import { ROOMS, DOOR_TABLE, START_ROOM, ROOM_ORDER } from './rooms.js';
 import { roomBox } from './layout.js';
 import { FOE_OF, AIR_FOES, foeHurts } from './foes.js';
 import { MODULES, MODULE_IDS, MODULE_TUNING, CAPACITY, canEquip, loadoutCost } from './modules.js';
-import { NPCS, BANNERS, SCENES } from './lore.js';
+import { NPCS, BANNERS, SCENES, LORE } from './lore.js';
 import { createHookAbility, resetHook, updateHookInput, updateHookWorld, hookPulling } from './hook-ability.js';
 import { loadSave, writeSave, clearSave } from './save.js';
 import { track, flushAnalytics } from './analytics.js';
 import { BOSSES } from './bosses.js';
-import './boss-counterweight.js'; import './boss-registrar.js'; // register B6 / C8
+import './boss-counterweight.js'; import './boss-registrar.js'; // register B6 / C8 / C9
 
 export const HEALTH = {
   max: 3,
@@ -560,7 +560,7 @@ function interact(world, it) {
     if (!run.flags.has('lift:C7')) { play('dry', { ev: 'lift' }); banner(run, 'LIFT LOCKED', 'It answers only to a key at the Archive Gate', 2.4); track('blocked', { room: run.roomId, what: 'lift' }); return; }
     travel(world, it.ent.to, 'lift');
   } else if (it.kind === 'hatch') travel(world, it.ent.to, 'hatch');
-  else if (it.kind === 'lore') openUi(world, { kind: 'dialog', name: 'Plate', lines: [it.ent.lore], line: 0, lore: true });
+  else if (it.kind === 'lore') openUi(world, { kind: 'dialog', name: 'Plate', lines: [LORE[it.ent.lore] || it.ent.lore], line: 0, lore: true });
 }
 
 function collect(world, pk) {

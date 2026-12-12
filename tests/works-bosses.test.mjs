@@ -183,7 +183,7 @@ export function playToWin(sim, name, bot, maxSec = 400) {
 const summary = (name, r) => `${name}: won=${r.won} fight=${r.fight} steps (${secs(r.fight)} s @${HZ} Hz), total=${r.total}, ` +
   `deaths=${r.deaths}, hits taken=${r.hits}, sword taps=${r.taps}, jumps=${r.jumps}, boss hits by ${JSON.stringify(r.hitsBy)}`;
 
-for (const [room, name, phases] of [['B6', 'counterweight', 2], ['C8', 'registrar', 3]]) {
+for (const [room, name, phases] of [['B6', 'counterweight', 2], ['C8', 'registrar', 3], ['C9', 'clerk', 2]]) {
   test(`${room} ${name}: wakes inside the arena, shuts the gates, telegraphs >= 0.5 s, hurts a passive player`, () => {
     const sim = bossSim(room), run = sim.world.works, st = boss(sim);
     assert.ok(st, 'boss state created on entry');
@@ -274,4 +274,19 @@ test('C8 registrar: beaten by scripted input through all three phases; run compl
   assert.equal(boss(sim).active, false);
   assert.equal(sim.world.level.gatesOpen, true);
   assert.equal(sim.world.hostiles.filter(o => o.owner === 'enemy').length, 0, 'all shots cleared on defeat');
+});
+
+test('C9 clerk (MV-04 mini boss): beaten by the registrar bot in two phases; no ending, gates open, run continues', (t) => {
+  const sim = bossSim('C9'), run = sim.world.works;
+  const r = playToWin(sim, 'clerk', registrarBot(sim));
+  t.diagnostic(summary('CLERK', r));
+  console.log(summary('CLERK', r));
+  assert.ok(r.won, 'clerk defeated');
+  for (const e of r.log) assert.ok(e.tele >= 0.5, `${e.kind} telegraph ${e.tele}s`);
+  assert.deepEqual([...new Set(r.log.map(e => e.phase))].sort(), [1, 2], 'both phases attacked');
+  assert.equal(run.flags.has('boss:clerk'), true);
+  assert.equal(run.flags.has('boss:registrar'), false, 'the final boss is untouched');
+  assert.notEqual(run.complete, true, 'the run does not end');
+  assert.ok(!(run.ui && run.ui.id === 'registrar'), 'no ending scene');
+  assert.equal(sim.world.level.gatesOpen, true);
 });
