@@ -74,7 +74,7 @@ const LAYERS = {
     const out = {};
     for (const ch of ['L', 'R']) {
       const n = D.pink(r, sec);
-      const sib = D.hp(D.white(r, sec), 3500, 0.7);
+      const sib = D.bp(D.pink(r, sec), 1150, 0.75);
       const v = D.formant(f ? D.addIn(D.gainIn(n, 0.6), B.voice(r, vowel, null, f, sec, { vibD: 0.004 }), 0, 0.15) : n, vowel);
       const o = D.buf(sec);
       const ph = ch === 'L' ? 0 : 0.08;
@@ -107,7 +107,7 @@ function cycleEvent(r, kind, k) {
     case 'gear': return B.cat(0.2, [B.plate(r, 820 + r() * 40, 0.05, 0.15, { hard: 0.9 }), 0.7]);
     case 'bellows': return B.cat(1.6, [D.mulIn(D.bp(D.pink(r, 1.5), 500, 0.7), B.env(1.5, [[0, 0], [0.45, 1], [1, 0]])), 1]);
     case 'stamp': return B.cat(0.5, [B.thump(110, 60, 0.05, 0.3), 0.9], [B.crackle(r, 4000, 0.15, 2600, 0.8, D.perc(0.15, 0.002, 0.04)), 0.5]);
-    case 'clock': return B.cat(0.15, [B.plate(r, 2300, 0.04, 0.12, { hard: 1 }), 0.7]);
+    case 'clock': return B.catchPin(r, 392 + (k % 2) * 69, 0.064);
     case 'heart': return B.cat(0.7, [B.thump(55, 38, 0.09, 0.35), 1], [B.thump(52, 36, 0.07, 0.3), 0.7, 0.24]);
     case 'roller': return B.cat(0.4, [B.plate(r, 300 + r() * 40, 0.08, 0.3, { hard: 0.4 }), 0.6], [B.thump(90, 60, 0.03, 0.2), 0.5]);
     case 'pendulum': return B.cat(2.0, [B.sweep(r, 120, 500, 1.6, 0.8, [[0, 0], [0.5, 1], [1, 0]], 'pink'), 0.8], [B.creak(r, 1.0, 60), 0.4, 0.4]);
@@ -128,32 +128,32 @@ const SPOTS = {
   far_fall: r => D.lp(B.fallAway(r, 4.0), 1200),
   settle: r => B.cat(1.6, [B.plate(r, 160 + r() * 80, 1.2, 1.6, { hard: 0.2, damp: 0.6 }), 0.7], [B.creak(r, 0.8, 70), 0.4]),
   creak: r => B.creak(r, 1.2 + r() * 0.8, 60 + r() * 80),
-  drip: r => B.cat(0.6, [B.chirp('sine', 1400 + r() * 900, 700 + r() * 300, 0.08, 0.03), 0.5], [B.plate(r, 2400 + r() * 400, 0.15, 0.4, { hard: 0.8, ratios: [1, 1.7] }), 0.2]),
+  drip: r => B.cat(0.34, [B.air(r, 530, 940, 0.09, 0.12, 5)], [B.band(r, 360, 0.28, 3), 0.54, 0.025]),
   pan_clink: r => B.cat(1.4, [B.plate(r, 610 + r() * 120, 1.0, 1.4, { hard: 0.8, ratios: [1, 2.32, 4.25] }), 0.7], [B.plate(r, 610 * 1.19, 0.7, 1.0, { hard: 0.8 }), 0.3, 0.2]),
   sorter: r => D.mulIn(B.voice(r, ['a', 'o', 'e'][Math.floor(r() * 3)], ['u', 'o'][Math.floor(r() * 2)], 110 + r() * 40, 1.6, { jitter: 0.08, vibD: 0.02 }), B.env(1.6, [[0, 0], [0.3, 1], [1, 0]])),
   gust: r => B.sweep(r, 200, 900 + r() * 600, 3.0, 0.6, [[0, 0], [0.4, 1], [1, 0]], 'pink'),
-  pylon: r => D.mulIn(D.additive(220 + r() * 30, [{ r: 1, a: 0.5 }, { r: 2.01, a: 0.3 }, { r: 3.03, a: 0.15 }], 4), B.env(4, [[0, 0], [0.5, 1], [1, 0]])),
-  rail_tick: r => B.cat(0.8, [B.plate(r, 1800, 0.05, 0.12, { hard: 1 }), 0.5], [B.plate(r, 1750, 0.05, 0.12, { hard: 1 }), 0.4, 0.31]),
+  pylon: r => B.cat(2.9, [B.air(r, 165, 246, 2.85, 0.44, 7)], [B.air(r, 412, 280, 2.47, 0.61, 5), 0.44, 0.19]),
+  rail_tick: r => B.cat(0.56, [B.catchPin(r, 475)], [B.catchPin(r, 388), 0.61, 0.25 + r() * 0.1]),
   pour: r => B.cat(3.0, [D.mulIn(B.crackle(r, 6000, 2.6, 1800, 0.6), B.env(2.6, [[0, 0], [0.15, 1], [0.7, 0.7], [1, 0]])), 1], [D.mulIn(D.lp(D.brown(r, 2.6), 300), B.env(2.6, [[0, 0], [0.2, 1], [1, 0]])), 0.6]),
   chain: r => B.chainRun(r, 0.8 + r() * 0.6, -1),
   knock_wall: r => { const o = D.buf(1.6); for (let k = 0, n = 2 + Math.floor(r() * 3); k < n; k++) D.addIn(o, B.cat(0.3, [B.thump(110, 70, 0.03, 0.2), 1], [B.plate(r, 300, 0.06, 0.2, { hard: 0.3 }), 0.4]), Math.round((k * 0.28 + r() * 0.05) * SR), 0.9 - k * 0.15); return o; },
-  lamp: r => B.cat(0.5, [B.crackle(r, 300, 0.4, 5000, 3), 0.5]),
+  lamp: r => B.cat(0.42, [B.band(r, 560, 0.33, 1.3)], [B.catchPin(r, 703), 0.54, 0.09]),
   steam_vent: r => B.steam(r, 1.6 + r(), 2600, 0.8, 0.02),
   hammer_far: r => B.room(B.cat(0.8, [B.plate(r, 300 + r() * 60, 0.4, 0.8, { hard: 0.7 }), 0.7], [B.thump(80, 50, 0.08, 0.3), 0.6]), 0.18, 0.4, 1500, 1.0),
   ratchet: r => { const o = D.buf(0.9); for (let k = 0; k < 8; k++) D.addIn(o, B.plate(r, 1100 + r() * 100, 0.03, 0.08, { hard: 0.9 }), Math.round(k * 0.09 * SR), 0.6); return o; },
-  grind: r => D.mulIn(D.bp(D.white(r, 1.6), t => 2500 + 600 * Math.sin(TAU * 3 * t), 3), B.env(1.6, [[0, 0], [0.1, 1], [0.8, 1], [1, 0]])),
-  spark: r => B.cat(0.5, [B.crackle(r, 9000, 0.3, 5000, 0.8, D.perc(0.3, 0.001, 0.07)), 0.8]),
+  grind: r => B.cat(1.33, [B.air(r, 320, 850, 1.3, 0.59, 1.6)], [B.chainRun(r, 0.64, -1), 0.29, 0.37]),
+  spark: r => B.cat(0.33, [B.band(r, 1540, 0.114)], [B.paper(r, 0.29), 0.63, 0.029]),
   sluice: r => B.cat(2.0, [B.thump(60, 35, 0.2, 0.8), 1], [B.plate(r, 140, 0.9, 1.6, { hard: 0.3 }), 0.4], [B.chainRun(r, 0.7, 1), 0.2, 0.1]),
   groan: r => D.mulIn(D.additive(1, [{ r: 1, a: 0.5 }, { r: 2.05, a: 0.3 }, { r: 3.1, a: 0.12 }], 2.4, { fm: t => 48 * (1 + 0.25 * Math.sin(TAU * 0.3 * t)) }), B.env(2.4, [[0, 0], [0.3, 1], [1, 0]])),
   exhale: r => B.cat(1.6, [B.steam(r, 1.2, 1800, 0.5, 0.01), 0.8], [B.plate(r, 380, 0.1, 0.3, { hard: 0.5 }), 0.4, 1.1]),
-  page: r => D.mulIn(B.crackle(r, 3000 + r() * 2000, 0.5, 3500, 0.7), B.env(0.5, [[0, 0], [0.2, 1], [1, 0]])),
-  stamp: r => B.cat(0.6, [B.thump(120, 60, 0.05, 0.3), 0.8], [B.crackle(r, 4000, 0.15, 2500, 0.8, D.perc(0.15, 0.002, 0.04)), 0.5]),
+  page: r => B.paper(r, 0.43 + r() * 0.23),
+  stamp: r => B.cat(0.42, [B.knock(r, 104, 0.22)], [B.paper(r, 0.3), 0.48, 0.017]),
   whisper: r => D.mulIn(D.formant(D.hp(D.white(r, 1.4), 900), ['i', 'e', 'a', 'o'][Math.floor(r() * 4)]), B.env(1.4, [[0, 0], [0.4, 1], [1, 0]])),
   membrane: r => D.mulIn(D.bp(D.white(r, 2.2), t => 300 + 200 * Math.sin(TAU * 0.5 * t), 5), B.env(2.2, [[0, 0], [0.5, 1], [1, 0]])),
   wet: r => B.cat(0.5, [D.mulIn(D.bp(D.white(r, 0.3), t => 600 + t * 1600, 3), D.perc(0.3, 0.01, 0.08)), 0.8]),
   trolley: r => B.cat(4.0, [D.mulIn(D.lp(D.brown(r, 3.8), 260), B.env(3.8, [[0, 0], [0.5, 1], [1, 0]])), 1], [D.mulIn(B.crackle(r, 300, 3.8, 1800, 2), B.env(3.8, [[0, 0], [0.5, 1], [1, 0]])), 0.5]),
   choir_far: r => D.mulIn(B.voice(r, 'o', 'a', 98 + r() * 50, 3.0, { vibD: 0.008 }), B.env(3.0, [[0, 0], [0.5, 1], [1, 0]])),
-  inkdrip: r => B.cat(0.4, [B.chirp('sine', 900 + r() * 300, 500, 0.06, 0.02), 0.6]),
+  inkdrip: r => B.cat(0.29, [B.band(r, 285, 0.19, 3)], [B.air(r, 690, 340, 0.17, 0.2, 4), 0.74, 0.053]),
   scale_arm: r => B.cat(1.6, [B.creak(r, 1.0, 50 + r() * 30), 0.6], [B.plate(r, 520, 0.6, 1.0, { hard: 0.6 }), 0.4, 0.9]),
 };
 
@@ -206,15 +206,25 @@ export function renderBed(room) {
     const layer = LAYERS[kind](r.fork(kind), kind === 'cycle' ? BED_SEC + 4 : total, params || {});
     const xs = {};
     for (const ch of ['L', 'R']) {
-      let x = layer[ch];
+      // Distance softens the periodic machinery. Let pitched layers dissolve
+      // into air between swells so a sustained cable never dominates a room.
+      let x = D.lp(layer[ch], kind === 'cycle' ? 1350 : 3100);
+      if (kind === 'drone' || kind === 'hum') {
+        const air = D.bp(D.pink(r, total), params.f * 2.4, 1.4);
+        D.normalizeIn(air, D.peak(x) * 0.87);
+        for (let i = 0; i < x.length; i++) {
+          const swell = 0.5 - 0.5 * Math.cos(TAU * i / (SR * 8));
+          x[i] = x[i] * swell + air[i];
+        }
+      }
       D.dcblockIn(x);
       xs[ch] = kind === 'cycle' ? wrapPeriodic(x) : D.loopify(x, BED_SEC, XF);
     }
     // Both channels share one gain, so a layer's pan survives. Sparse periodic events are levelled
     // by peak (their RMS is tiny and would push the hits up), continuous layers by RMS.
     const g = kind === 'cycle'
-      ? D.db(gdb + 12) / (Math.max(D.peak(xs.L), D.peak(xs.R)) || 1)
-      : D.db(gdb) * 0.25 / (Math.sqrt((rms(xs.L) ** 2 + rms(xs.R) ** 2) / 2) || 1);
+      ? D.db(gdb + 6) / (Math.max(D.peak(xs.L), D.peak(xs.R)) || 1)
+      : D.db(gdb) * 0.18 / (Math.sqrt((rms(xs.L) ** 2 + rms(xs.R) ** 2) / 2) || 1);
     for (const ch of ['L', 'R']) D.addIn(out[ch], xs[ch], 0, g);
   }
   return out;
@@ -234,11 +244,11 @@ export function renderSpot(room, index, variant) {
   const r = makeRng(hash32(`spot:${room}:${kind}`, variant));
   let x = SPOTS[kind](r);
   D.dcblockIn(x);
-  if (dist > 0.3) x = D.biquad(x, 'lp', 9000 - dist * 6500, 0.7);
+  x = D.lp(x, 4300 - dist * 2900);
   if (dist > 0.45) x = D.echo(x, 0.09 + dist * 0.12, 0.25 + dist * 0.3, 2500 - dist * 1200, x.length / SR + dist * 1.2);
   x = D.edges(x, 0.003, 0.05);
   const p = D.peak(x);
-  return D.gainIn(x, D.db(gdb + 8) / (p || 1));
+  return D.gainIn(x, D.db(gdb + 3) / (p || 1));
 }
 export const SPOT_VARIANTS = 3;
 

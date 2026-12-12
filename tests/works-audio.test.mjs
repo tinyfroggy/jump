@@ -129,6 +129,32 @@ test('every play() name in the game routes to sounds that exist', () => {
   for (const kind of ['curtain', 'curtainFaces', 'scan', 'faces', 'tierCrush', 'tierSweep']) assert.ok(route('enemyCharge', { boss: 'reg', kind, dur: 1 }).some(e => e.name === 'reg_tele'), `reg ${kind}`);
 });
 
+test('foe material follows the attacker and the Crier warns once per volley', async () => {
+  const { createObserver } = await import('../js/works/audio/observer.js');
+  for (const foe of ['carrier', 'hanged', 'flayer', 'crier']) {
+    const e = { kind: 'wk_' + foe, hp: 2, x: 24, y: 32 };
+    for (const ev of ['hit', 'death']) {
+      const [sound] = route('hurt', { e, ev });
+      assert.equal(sound.name, foe + (ev === 'hit' ? '_hurt' : '_death'));
+      assert.ok(SFX[sound.name]);
+    }
+    if (foe === 'hanged' || foe === 'flayer') assert.equal(route('enemyCharge', { e })[0].name, foe + '_tele');
+  }
+  const source = { kind: 'wk_crier', x: 24, y: 32, fireT: 0.65 };
+  const world = { works: { roomId: 'C2' }, player: { x: 0, y: 0 }, enemies: [source] };
+  const observer = createObserver(), events = [];
+  for (const t of [0.65, 0.61, 0.59, 0.49]) {
+    source.fireT = t;
+    observer.step(world, {}, e => events.push(e.name));
+  }
+  assert.deepEqual(events, ['crier_tele']);
+  const voices = createVoices({ info });
+  const [fire] = route('turretFire', { source, x: 24, y: 32 });
+  assert.equal(fire.name, 'crier_fire');
+  const shots = [0, 1, 2].flatMap(() => voices.plan(fire, 1, { x: 0, y: 0 }).start);
+  assert.equal(shots.length, 1);
+});
+
 const info = key => ({ sec: 0.6 });
 const familyOf = fam => SFX_NAMES.filter(n => SFX[n].fam === fam);
 

@@ -19,10 +19,14 @@ const LAND_HARD = 260, LAND_SOFT = 60; // px/s of fall speed at touchdown
 const HEAR = 200;           // px: idles further than this from the player stay silent
 const SAVE_DELAY = 0.9;     // s after a rest opens, the save chime
 // Idle intervals (s) per foe: [min, max]. Each idle is a chance, not a clock.
-const IDLE = { salvager: [2.6, 5.5], eye: [3.5, 7], carrier: [2.2, 4.5], piston: [3, 6], tracker: [1.8, 3.6], choir: [3, 6] };
+const IDLE = {
+  salvager: [5, 10], eye: [6, 11], carrier: [6, 12], piston: [5, 10], tracker: [5, 9],
+  choir: [7, 13], hanged: [7, 12], flayer: [6, 10], crier: [7, 13],
+};
 // Dialogue voices: blip rate per speaker (the line's pitch), scene cards lowest.
 const VOICE = { keeper: 0.85, attendant: 1.0, technician: 1.15, conduit: 0.7 };
-const EYE_TELE = 0.5;       // FOES.sentry.telegraph (js/chapter/enemies.js): the warn window
+// Match the sprite warning windows in chapter/enemies.js and works/foes-extra.js.
+const WARN = { eye: 0.5, crier: 0.6 };
 
 const district = room => (room && room[0]) || 'A';
 const centre = o => ({ x: o.x + (o.w || 0) / 2, y: o.y + (o.h || 0) / 2 });
@@ -174,15 +178,17 @@ export function createObserver(seed = 0x5eed) {
       if (!m) { m = { fireT: e.fireT, idle: rng.range(0.5, 1) * IDLE[foe][1], dead: e.dead }; foes.set(e, m); }
       if (e.dead) { m.dead = true; m.fireT = e.fireT; continue; }
       const c = centre(e), d = Math.hypot(c.x - pc.x, c.y - pc.y);
-      if (foe === 'eye' && Number.isFinite(e.fireT)) {
-        if (m.fireT >= EYE_TELE && e.fireT < EYE_TELE && !(e.stunT > 0)) emit({ name: 'eye_tele', x: c.x, y: c.y, dur: Math.max(0.05, e.fireT) });
+      if (WARN[foe] && Number.isFinite(e.fireT)) {
+        if (m.fireT >= WARN[foe] && e.fireT < WARN[foe] && !(e.stunT > 0)) emit({ name: `${foe}_tele`, x: c.x, y: c.y, dur: Math.max(0.05, e.fireT) });
         m.fireT = e.fireT;
       }
       m.idle -= STEP;
       if (m.idle <= 0) {
         const [lo, hi] = IDLE[foe];
         m.idle = rng.range(lo, hi);
-        const busy = e.hurtT > 0 || e.stunT > 0 || (foe === 'piston' && e.state && e.state !== 'patrol' && e.state !== 'idle');
+        const busy = e.hurtT > 0 || e.stunT > 0 || e.fireT < WARN[foe] ||
+          (foe === 'hanged' && e.state !== 'high') || (foe === 'flayer' && e.state !== 'drift') ||
+          (foe === 'piston' && e.state && e.state !== 'patrol' && e.state !== 'idle');
         if (d < HEAR && !busy) emit({ name: `${foe}_idle`, x: c.x, y: c.y, variant: rng.int(3), gain: 1 - d / HEAR * 0.6 });
       }
     }

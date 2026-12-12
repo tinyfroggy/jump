@@ -9,7 +9,7 @@
 //   music    a score event for the director: 'discovery' | 'death' | 'return' | 'rest'
 import { SFX } from './sfx.js';
 
-export const FOE = { wk_salvager: 'salvager', wk_eye: 'eye', wk_carrier: 'carrier', wk_piston: 'piston', wk_tracker: 'tracker', wk_choir: 'choir', wk_hanged: 'carrier', wk_flayer: 'tracker', wk_crier: 'eye' };
+export const FOE = { wk_salvager: 'salvager', wk_eye: 'eye', wk_carrier: 'carrier', wk_piston: 'piston', wk_tracker: 'tracker', wk_choir: 'choir', wk_hanged: 'hanged', wk_flayer: 'flayer', wk_crier: 'crier' };
 const foeOf = e => (e && FOE[e.kind]) || null;
 const at = (o, extra = {}) => {
   const e = o && o.e;
@@ -83,6 +83,7 @@ export function route(name, o) {
     case 'enemyCharge':
       if (boss === 'cw') return o.ev === 'lock' ? one('cw_lock') : one('cw_tele', { variant: CW_TELE[o.kind] ?? 0, dur: o.dur });
       if (boss === 'reg') return one('reg_tele', { variant: REG_TELE[o.kind] ?? 0, dur: o.dur });
+      if (foe === 'hanged' || foe === 'flayer') return one(foe + '_tele', at(o));
       return one('eye_tele', at(o, { dur: (o && o.dur) || 0.5 }));
     case 'enemyShot':
       if (boss === 'reg') return one('reg_face');
@@ -95,7 +96,7 @@ export function route(name, o) {
       if (o && (o.rivet || o.face)) return [];
       const src = o && o.source;
       const f = foeOf(src);
-      return one(f === 'eye' || !f ? 'eye_fire' : 'eye_fire', at({ x: o && o.x, y: o && o.y }));
+      return one(f === 'crier' ? 'crier_fire' : 'eye_fire', at({ x: o && o.x, y: o && o.y }));
     }
     case 'hookFire': return one('hook_fire');
     case 'hookLatch': return foe === 'piston' ? one('piston_tele', at(o, { dur: o.dur })) : one('hook_latch');
