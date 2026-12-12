@@ -18,7 +18,15 @@
 //                                 colors: [outline, shadow, body, lit, rim, mouth?]
 //   bundle(g, x, y, w, seed, colors)           a body sewn into a sheet, head left, lying on a belt
 //   ribs(g, x, y0, y1, colors)                 a torn exterior wall stanchion with sheet stubs
-import { room as makeRoom, box, line, poly, oval, band, dither, hash, mix, spikeTeeth, anchorRing, hairline, motes, ink, milk, gold, fire, TILE } from './common.js';
+//   stencil(g, x, y, text, color, scale=1)     3x5 stencil type (A-Z 0-9 and a few marks); returns
+//                                 the width in px. textWidth(text, scale) measures without drawing.
+//   lightBands(g, w, h, paint, ramps, shafts)  paint a plane once per light level (paint(g, R) with
+//                                 R = ramps[i]) and keep each lit copy only inside its shafts: hard
+//                                 bands of light that fall on everything in the plane at once.
+//     shafts: [{ pts: [x0, y0, ...], edge: px of 50% dither band, level: 1.. }]
+//   shaft(x0, x1, y0, y1, slope)              the polygon of a light shaft falling from a slot
+//                                 (x0..x1 at y0) to y1, leaning slope px per px of drop
+import { room as makeRoom, box, line, poly, oval, band, dither, hash, mix, plate, spikeTeeth, anchorRing, hairline, motes, ink, milk, gold, fire, TILE } from './common.js';
 import { intake as pal } from '../palette.js';
 export { pal };
 
@@ -196,6 +204,73 @@ export function ribs(g, x, y0, y1, seed = 0, colors = [ink, m0, m1, m2]) {
     box(g, a, x1, y, len, 1);
     // a torn end: a gap, then a stub
     box(g, o, s < 0 ? x1 - 3 : x1 + len + 2, y + 1, 2, 4);
+  }
+}
+
+// --- stencil type: 3x5 capitals and figures, the Works' painted and stamped markings -------------
+const GLYPHS = {
+  A: '010101111101101', B: '110101110101110', C: '011100100100011', D: '110101101101110', E: '111100110100111',
+  F: '111100110100100', G: '011100101101011', H: '101101111101101', I: '111010010010111', J: '001001001101010',
+  K: '101101110101101', L: '100100100100111', M: '10011111111110011001', N: '10011101101110011001', O: '010101101101010',
+  P: '110101110100100', Q: '010101101110011', R: '110101110110101', S: '011100010001110', T: '111010010010010',
+  U: '101101101101111', V: '101101101010010', W: '10011001111111111001', X: '101101010101101', Y: '101101010010010',
+  Z: '111001010100111', 0: '111101101101111', 1: '010110010010111', 2: '110001010100111', 3: '110001010001110',
+  4: '101101111001001', 5: '111100110001110', 6: '011100111101111', 7: '111001010010010', 8: '111101111101111',
+  9: '111101111001110', '-': '000000111000000', '.': '000000000000010', '/': '001001010100100', '#': '101111101111101',
+  ' ': '000000000000000', "'": '010010000000000', ':': '000010000010000',
+};
+const glyph = ch => GLYPHS[ch.toUpperCase()] || GLYPHS[' '];
+export function textWidth(text, scale = 1) {
+  let w = 0;
+  for (const ch of text) w += glyph(ch).length / 5 + 1;
+  return text.length ? (w - 1) * scale : 0;
+}
+export function stencil(g, x, y, text, color, scale = 1) {
+  g.fillStyle = color;
+  let u = 0;
+  for (const ch of text) {
+    const bits = glyph(ch), gw = bits.length / 5;
+    for (let k = 0; k < bits.length; k++) if (bits[k] === '1') g.fillRect(x + (u + (k % gw)) * scale, y + Math.floor(k / gw) * scale, scale, scale);
+    u += gw + 1;
+  }
+  return textWidth(text, scale);
+}
+
+// --- light: hard bands ---------------------------------------------------------------------------
+export function shaft(x0, x1, y0, y1, slope) {
+  const d = Math.round((y1 - y0) * slope);
+  return [x0, y0, x1, y0, x1 + d, y1, x0 + d, y1];
+}
+let CHECK = null;
+function checker(g) {
+  if (!CHECK) CHECK = plate(2, 2, c => { c.fillStyle = '#000'; c.fillRect(0, 0, 1, 1); c.fillRect(1, 1, 1, 1); });
+  return g.createPattern(CHECK, 'repeat');
+}
+// Grow a convex polygon outward by e px horizontally (light bands spread sideways).
+function widen(pts, e) {
+  let cx = 0; for (let i = 0; i < pts.length; i += 2) cx += pts[i];
+  cx /= pts.length / 2;
+  return pts.map((v, i) => (i % 2 ? v : v + (v < cx ? -e : e)));
+}
+export function lightBands(g, w, h, paint, ramps, shafts) {
+  paint(g, ramps[0]);
+  for (let lv = 1; lv < ramps.length; lv++) {
+    const mine = shafts.filter(s => (s.level || 1) === lv);
+    if (!mine.length) continue;
+    const lit = plate(w, h, gl => paint(gl, ramps[lv]));
+    const mask = plate(w, h, gm => {
+      for (const s of mine) {
+        if (s.edge) { poly(gm, '#000', widen(s.pts, s.edge)); }
+      }
+      gm.globalCompositeOperation = 'destination-in';
+      gm.fillStyle = checker(gm); gm.fillRect(0, 0, w, h);
+      gm.globalCompositeOperation = 'source-over';
+      for (const s of mine) poly(gm, '#000', s.pts);
+    });
+    const gl = lit.getContext('2d');
+    gl.globalCompositeOperation = 'destination-in';
+    gl.drawImage(mask, 0, 0);
+    g.drawImage(lit, 0, 0);
   }
 }
 
