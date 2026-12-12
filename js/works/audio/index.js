@@ -18,7 +18,10 @@ export function installWorksAudio({ world, menu }) {
   const title = () => !!(menu.open && menu.home && menu.root === 'works');
   const owns = () => !!world.works || title();
   const cam = () => (world.cam ? { x: world.cam.x, y: world.cam.y } : null);
-  const emit = ev => engine.event(ev, cam());
+  // Sound is presentation: an audio error is logged (a few times) and never stops the game.
+  let audioErrors = 0;
+  const guard = (what, fn) => { try { return fn(); } catch (err) { if (++audioErrors <= 3) console.error(`works audio ${what}`, err); return undefined; } };
+  const emit = ev => guard('event', () => engine.event(ev, cam()));
 
   setPlayRouter((name, opts) => {
     if (!owns()) return false;
@@ -37,11 +40,11 @@ export function installWorksAudio({ world, menu }) {
   return {
     owns,
     engine,
-    step() { observer.step(world, { paused: !!world.works && menu.open }, emit); },
+    step() { guard('step', () => observer.step(world, { paused: !!world.works && menu.open }, emit)); },
     frame() {
       const own = owns();
       setAudioOwner(own);
-      engine.frame(observer.snapshot(world, { title: title(), paused: !!world.works && menu.open }));
+      guard('frame', () => engine.frame(observer.snapshot(world, { title: title(), paused: !!world.works && menu.open })));
       return own;
     },
   };

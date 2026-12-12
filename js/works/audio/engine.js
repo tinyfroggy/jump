@@ -310,8 +310,10 @@ export function createEngine({ workerUrl = null } = {}) {
       const b = bed;
       bed = null;
       const tt = Math.max(t, ac.currentTime);
-      b.g.gain.cancelScheduledValues(tt);
-      b.g.gain.setValueCurveAtTime(COS.map(v => v * b.g.gain.value), tt, Math.max(0.05, op.fade));
+      // The fade-out runs on its own gain node (b.out, never automated before), so it can start
+      // while the fade-in curve on b.g is still running. Firefox throws "Can't add events during
+      // a curve" if both are on one param (MV-04 play-test crash: crossing a door and back fast).
+      b.out.gain.setValueCurveAtTime(COS, tt, Math.max(0.05, op.fade));
       try { b.src.stop(tt + op.fade + 0.05); } catch { /* gone */ }
     }
     wantBed = op.key ? { key: op.key, fade: op.fade } : null;
@@ -321,15 +323,16 @@ export function createEngine({ workerUrl = null } = {}) {
     const e = wantBed && buffers.get(wantBed.key);
     if (!e || !e.buf || bed) return;
     e.used = now();
-    const src = ac.createBufferSource(), g = ac.createGain();
+    const src = ac.createBufferSource(), g = ac.createGain(), out = ac.createGain();
     src.buffer = e.buf;
     src.loop = true;
     const tt = Math.max(t, ac.currentTime);
-    g.gain.setValueAtTime(0, tt);
+    g.gain.value = 0;
     g.gain.setValueCurveAtTime(SIN, tt, Math.max(0.05, fade));
-    src.connect(g).connect(nodes.ambLevel);
+    src.connect(g).connect(out).connect(nodes.ambLevel);
     src.start(tt);
-    bed = { src, g, key: wantBed.key };
+    src.onended = () => { try { out.disconnect(); } catch { /* gone */ } };
+    bed = { src, g, out, key: wantBed.key };
   }
   function startSpot(s) {
     const e = buffers.get(s.key);
