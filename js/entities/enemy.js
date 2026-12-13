@@ -62,7 +62,7 @@ export function createEnemy(spawn) {
   const e = {
     kind, w: k.w, h: k.h, vx: 0, vy: 0, hitX: 0, hitY: 0, grounded: false, anchored: k.anchored,
     target: !!k.target, hits: 0, damageTaken: 0,
-    dir: -1, hp: k.hp, hurtT: 0, stunT: 0, grabbed: false,
+    dir: -1, hp: k.hp, speedMul: k.speedMul || 1, damage: k.damage || 1, hurtT: 0, stunT: 0, grabbed: false,
     dead: false, respawnT: 0, animT: Math.random(),
     spawnX: cx - k.w / 2, spawnY: bottom - k.h, spawn,
   };

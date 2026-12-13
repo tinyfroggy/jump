@@ -13,7 +13,7 @@ import { registerEnemyKind, enemyKindDef } from '../entities/enemy.js';
 import { ART, drawSprite } from '../core/art.js';
 import { drawLookFoe, drawLookFoeDead } from './look.js';
 import { extraHurts } from './foes-extra.js';
-import { CUSTOM, customFoes, spriteCanvas } from './custom.js';
+import { CUSTOM, customFoes, customKind, foeSpeed, foeDamage, spriteCanvas } from './custom.js';
 import { drawCustomFoe } from './custom-art.js';
 
 export const FOE_OF = { c: 'wk_salvager', e: 'wk_eye', a: 'wk_carrier', p: 'wk_piston', t: 'wk_tracker', q: 'wk_choir', h: 'wk_hanged', f: 'wk_flayer', w: 'wk_crier' };
@@ -84,27 +84,35 @@ export function registerFoes() {
       renderDead(g, e, world) { drawLookFoeDead(g, e, world, kind); },
     });
   }
-  for (const f of customFoes()) {
-    const def = enemyKindDef(f.base), sprite = CUSTOM.sprites[f.sprite];
-    const size = Math.max(1, Math.min(4, Math.round(f.size) || 1));
-    let frames = null;
-    registerEnemyKind(f.kind, {
-      ...def,
-      base: f.base,
-      // A bigger foe has a bigger body (hit box), standing on the same floor.
-      w: def.w * size, h: def.h * size,
-      hp: Math.max(1, Math.min(f.boss ? 999 : 99, Math.round(f.hp) || def.hp)),
-      boss: !!f.boss, label: f.name || 'Enemy',
-      render(g, e, world) {
-        if (!frames && sprite) frames = sprite.frames.map((_, i) => spriteCanvas(sprite, i, size)).filter(Boolean);
-        if (!frames || !frames.length) { if (def.render) def.render(g, e, world); return; }
-        const img = frames[Math.floor(e.animT * (sprite.fps || 6)) % frames.length];
-        if (e.hurtT > 0 && Math.floor(e.hurtT * 30) % 2) return; // hurt blink
-        if (f.air) mid(g, e, img); else feet(g, e, img, e.dir > 0 === !!sprite.facesLeft);
-      },
-      renderDead() {},
-    });
-  }
+  for (const f of customFoes()) registerCustomFoe(f.glyph, f);
+}
+
+// One editor foe as a kind: the base behaviour with its own size, health, speed and damage.
+// Missing speed/damage mean exactly the base behaviour (see foeSpeed/foeDamage in ./custom.js).
+export function registerCustomFoe(glyph, f) {
+  const def = enemyKindDef(f.base);
+  if (!def) return null;
+  const kind = customKind(glyph), sprite = CUSTOM.sprites[f.sprite];
+  const size = Math.max(1, Math.min(4, Math.round(f.size) || 1));
+  let frames = null;
+  registerEnemyKind(kind, {
+    ...def,
+    base: f.base,
+    speedMul: foeSpeed(f), damage: foeDamage(f),
+    // A bigger foe has a bigger body (hit box), standing on the same floor.
+    w: def.w * size, h: def.h * size,
+    hp: Math.max(1, Math.min(f.boss ? 999 : 99, Math.round(f.hp) || def.hp)),
+    boss: !!f.boss, label: f.name || 'Enemy',
+    render(g, e, world) {
+      if (!frames && sprite) frames = sprite.frames.map((_, i) => spriteCanvas(sprite, i, size)).filter(Boolean);
+      if (!frames || !frames.length) { if (def.render) def.render(g, e, world); return; }
+      const img = frames[Math.floor(e.animT * (sprite.fps || 6)) % frames.length];
+      if (e.hurtT > 0 && Math.floor(e.hurtT * 30) % 2) return; // hurt blink
+      if (f.air) mid(g, e, img); else feet(g, e, img, e.dir > 0 === !!sprite.facesLeft);
+    },
+    renderDead() {},
+  });
+  return kind;
 }
 registerFoes();
 
@@ -112,7 +120,7 @@ registerFoes();
 export function foeHurts(e) {
   if (e.dead || e.contact === false) return false;
   if (EXTRA_KINDS.has(e.kind)) return extraHurts(e);
-  const base = BASE[e.kind];
+  const base = BASE[e.kind] || (enemyKindDef(e.kind) || {}).base;
   if (!base || base === 'pod') return false;
   if (base === 'charger' && e.state === 'stunned') return false;
   return true;
