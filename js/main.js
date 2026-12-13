@@ -16,7 +16,7 @@ import { exportJson, events } from './chapter/analytics.js';
 import { exportJson as worksExportJson, events as worksEvents, flushAnalytics as worksFlush } from './works/analytics.js';
 import { startObserving, observe, settleObserver, trackError } from './works/observe.js';
 import { fmtTime } from './chapter/render.js';
-import { startWorks, hasSave as worksHasSave, saveSummary as worksSaveSummary, devEnterRoom as worksEnterRoom, openUi as worksOpenUi, MODE as WORKS_MODE, WORKS_ROOMS, GUN_IDS } from './works/run.js';
+import { startWorks, worksMaps, hasSave as worksHasSave, saveSummary as worksSaveSummary, devEnterRoom as worksEnterRoom, openUi as worksOpenUi, MODE as WORKS_MODE, WORKS_ROOMS, GUN_IDS } from './works/run.js';
 import './works/ui.js'; // The Unending Works: keyboard / mouse / controller input for its screens
 import { setDirection, DIRECTIONS } from './env/direction.js';
 import { ENV_OPTS, clearEnvCache, sceneStats } from './env/env.js';
@@ -193,6 +193,9 @@ const menuActions = {
   worksInfo: () => worksSaveSummary(),
   worksContinue: () => { leaveTraining(); startWorks(world, 'continue'); },
   worksNew: () => { leaveTraining(); startWorks(world, 'new'); },
+  // Your maps: the editors' separate maps, each with its own save (js/works/run.js).
+  worksMaps: () => worksMaps(),
+  mapPlay: (map, mode = 'continue') => { leaveTraining(); startWorks(world, mode, { map }); },
   worksMap: () => { if (world.works && !world.works.ui) worksOpenUi(world, { kind: 'map' }); },
   worksRetry: () => { if (world.works && !world.works.fade) WORKS_MODE.retry(world); },
   // Return to title: the Works and the chapter save and leave; the sandbox stands behind the title.
@@ -346,7 +349,7 @@ else if (['new', 'continue'].includes(params.get('trial'))) {
   // Developer / capture: straight into The Unending Works (&room=<id> enters a room as a dev run,
   // which never touches the player's save).
   loadLevel(world, 'test');
-  startWorks(world, params.get('works'), { skipScene: params.has('noscene'), dev: params.has('room') });
+  startWorks(world, params.get('works'), { skipScene: params.has('noscene'), dev: params.has('room'), map: params.get('map') || undefined });
   const room = params.get('room');
   if (room && WORKS_ROOMS[room]) worksEnterRoom(world, room);
 } else if (params.has('playtest')) {

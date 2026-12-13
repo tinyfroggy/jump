@@ -3,7 +3,8 @@
 // generated grid after the density pass and the Vessels (their doors are carved again on top, so an
 // editor can never block a door). Every problem is pushed to `errors` in the author tool's words.
 import { room } from './world.mjs';
-import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES } from '../../js/works/custom.js';
+import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, worldOf, WORLD_RE, MAIN_WORLD } from '../../js/works/custom.js';
+import { RECTS } from '../../js/works/layout.js';
 
 // Glyphs an editor may place: collision tiles, entities and the editors' own foes (digits).
 const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwKP';
@@ -18,14 +19,44 @@ function copyMap(id, g, map, errors) {
   for (let r = 0; r < g.h; r++) for (let c = 0; c < g.w; c++) {
     const ch = map[r][c];
     if (!ok.has(ch)) { errors.push(`${id}: unknown tile '${ch}' at ${c},${r}`); return false; }
-    if (ch === 'P' && id !== 'A1') { errors.push(`${id}: the wake spawn P belongs to A1 only`); return false; }
+    if (ch === 'P' && id !== 'A1' && !isStart(id)) { errors.push(`${id}: the wake spawn P belongs to A1 only (or to the start room of a separate map)`); return false; }
     g.set(c, r, ch);
   }
   return true;
 }
 
+// The start room of a separate map (js/works/custom.js): the player wakes at its P.
+const isStart = id => !!(CUSTOM.rooms[id] && CUSTOM.rooms[id].start === true && worldOf(id) !== MAIN_WORLD);
+
+// Separate maps: a valid id, exactly one start room each with exactly one P, and no two rooms of
+// one map on the same cells. (Rooms of different maps may share cells: each map has its own grid.)
+function checkWorlds(errors) {
+  const starts = {};
+  for (const id of customRoomIds()) {
+    const r = CUSTOM.rooms[id];
+    if (r.world !== undefined && (typeof r.world !== 'string' || !WORLD_RE.test(r.world))) errors.push(`${id}: map id '${r.world}' must be lower-case letters, digits and dashes`);
+    if (r.start === true && worldOf(id) === MAIN_WORLD) errors.push(`${id}: only a separate map has a start room (The Unending Works starts in A1)`);
+    if (r.start === true && worldOf(id) !== MAIN_WORLD) (starts[worldOf(id)] || (starts[worldOf(id)] = [])).push(id);
+  }
+  const worlds = new Set(customRoomIds().map(worldOf).filter(w => w !== MAIN_WORLD));
+  for (const w of worlds) {
+    const list = starts[w] || [];
+    if (list.length !== 1) { errors.push(`map ${w}: it needs exactly one start room (has ${list.length ? list.join(', ') : 'none'})`); continue; }
+    const map = CUSTOM.rooms[list[0]].map || [];
+    const ps = map.reduce((n, l) => n + (typeof l === 'string' ? l.split('P').length - 1 : 0), 0);
+    if (ps !== 1) errors.push(`${list[0]}: the start room of map ${w} needs exactly one player start P (has ${ps})`);
+  }
+  const ids = Object.keys(RECTS);
+  for (const a of customRoomIds()) for (const b of ids) {
+    if (a === b || worldOf(a) !== worldOf(b) || (customRoomIds().includes(b) && b < a)) continue;
+    const hit = (RECTS[a] || []).some(([x, y, w, h]) => (RECTS[b] || []).some(([X, Y, W, H]) => x < X + W && x + w > X && y < Y + H && y + h > Y));
+    if (hit) errors.push(`${a}: it overlaps ${b} on the map`);
+  }
+}
+
 // New rooms: a grid per room from its painted map. Call before the doors are carved.
 export function buildCustomRooms(R, errors) {
+  checkWorlds(errors);
   for (const id of customRoomIds()) {
     if (R[id]) { errors.push(`${id}: a shipped room already has this id`); continue; }
     copyMap(id, room(id), CUSTOM.rooms[id].map, errors);
@@ -39,6 +70,7 @@ export function customDoors(R, errors) {
   for (const d of CUSTOM.doors || []) {
     const [a, b, o] = d || [];
     if (!R[a] || !R[b]) { errors.push(`door ${a}-${b}: unknown room`); continue; }
+    if (worldOf(a) !== worldOf(b)) { errors.push(`door ${a}-${b}: the rooms are on different maps`); continue; }
     out.push([a, b, { ...(o && typeof o === 'object' ? { cell: o.cell, off: o.off, size: o.size } : {}), deep: true }]);
   }
   return out;

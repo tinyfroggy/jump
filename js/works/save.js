@@ -1,9 +1,11 @@
-// The Unending Works: progress save. One record, 'jump.works.v1' (namespaced by js/core/storage.js),
+// The Unending Works: progress save. One record per map: 'jump.works.v1' for The Unending Works
+// (namespaced by js/core/storage.js), 'jump.works.v1@<map>' for each of the editors' separate maps;
 // written atomically (ssetJson: staged copy first). Anything malformed is dropped field by field,
 // so a corrupt or edited save can never break startup or grant duplicate rewards.
 import { sgetJson, ssetJson, sremove } from '../core/storage.js';
 import { MODULES, CAPACITY } from './modules.js';
 export const SAVE_KEY = 'jump.works.v1';
+export const saveKey = (world = 'main') => (world && world !== 'main' ? `${SAVE_KEY}@${world}` : SAVE_KEY);
 const VERSION = 1;
 
 const strList = v => Array.isArray(v) ? [...new Set(v.filter(x => typeof x === 'string'))] : [];
@@ -42,20 +44,21 @@ export function validateSave(d, { rooms, weapons, modules }) {
   };
 }
 
-let memo = { raw: null, value: null };
-export function loadSave(ids) {
-  const raw = sgetJson(SAVE_KEY);
+const memo = new Map(); // save key -> { raw, value }
+export function loadSave(ids, world = 'main') {
+  const k = saveKey(world), raw = sgetJson(k);
   if (!raw) return null;
-  const key = JSON.stringify(raw);
-  if (key !== memo.raw) memo = { raw: key, value: validateSave(raw, ids) };
-  return memo.value && JSON.parse(JSON.stringify(memo.value));
+  const key = JSON.stringify(raw), m = memo.get(k);
+  if (!m || key !== m.raw) memo.set(k, { raw: key, value: validateSave(raw, ids) });
+  const value = memo.get(k).value;
+  return value && JSON.parse(JSON.stringify(value));
 }
 
-export function writeSave(data) {
-  return ssetJson(SAVE_KEY, { ...data, v: VERSION });
+export function writeSave(data, world = 'main') {
+  return ssetJson(saveKey(world), { ...data, v: VERSION });
 }
 
-export function clearSave() {
-  sremove(SAVE_KEY);
-  memo = { raw: null, value: null };
+export function clearSave(world = 'main') {
+  sremove(saveKey(world));
+  memo.delete(saveKey(world));
 }

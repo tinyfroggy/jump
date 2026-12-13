@@ -63,6 +63,7 @@ const WORKS_TITLE_ITEMS = [
   { label: 'Continue', action: 'worksContinue', when: (w, a) => !!(a.worksSaved && a.worksSaved()) },
   { label: 'New Game', action: 'worksNew', when: (w, a) => !(a.worksSaved && a.worksSaved()) },
   { label: 'New Game', action: 'worksNew', when: (w, a) => !!(a.worksSaved && a.worksSaved()), confirm: 'Start a new game? The saved journey through the Works (map, tools, modules, shortcuts) is erased. Settings, Training and The First Trial are kept.' },
+  { label: 'Your maps', action: 'yourMaps', when: (w, a) => !!(a.worksMaps && a.worksMaps().length) },
   { label: 'Training', action: 'training' },
   { label: 'Settings', action: 'settings' },
   { label: 'Credits', action: 'credits' },
@@ -82,8 +83,19 @@ function titleItems(world, actions, menu) {
   const list = menu && menu.root === 'works' ? WORKS_TITLE_ITEMS : TITLE_ITEMS;
   return list.filter(item => !item.when || item.when(world, actions));
 }
-function trainingItems(world, actions) {
+function trainingItems(world, actions, menu) {
+  if (menu && menu.sub === 'maps') return mapItems(actions);
   return TRAINING_ITEMS.filter(item => !item.when || item.when(world, actions));
+}
+// Your maps (the editors' separate maps): Continue when saved, New Game (asks first over a save).
+function mapItems(actions) {
+  const out = [];
+  for (const m of (actions.worksMaps && actions.worksMaps()) || []) {
+    if (m.saved) out.push({ label: `${m.name} · Continue`, action: 'mapPlay', args: [m.id, 'continue'], help: `Continue your run of ${m.name}.` });
+    out.push({ label: m.saved ? `${m.name} · New Game` : m.name, action: 'mapPlay', args: [m.id, 'new'], help: m.saved ? 'Start this map again from its start room.' : 'A map made in the editors. You start in its start room with the sword.',
+      ...(m.saved ? { confirm: `Start ${m.name} again? Its saved run is erased. The Unending Works and your other maps are kept.` } : {}) });
+  }
+  return out;
 }
 
 const LOADOUT_HINT = {
@@ -165,8 +177,8 @@ function activate(menu, world, actions, item) {
   }
   if (item.action === 'worksExport') { actions.worksExport(); return; }
   if (item.action === 'editor' || item.action === 'editorBack') { actions[item.action](); return; }
-  if (item.action === 'training') {
-    Object.assign(menu, { screen: 'training', cursor: 0, hits: [] });
+  if (item.action === 'training' || item.action === 'yourMaps') {
+    Object.assign(menu, { screen: 'training', sub: item.action === 'yourMaps' ? 'maps' : null, cursor: 0, hits: [] });
     return;
   }
   if (item.action === 'loadout') {
@@ -180,7 +192,7 @@ function activate(menu, world, actions, item) {
   if (menu.screen === 'title' || menu.screen === 'training') {
     closeMenu(menu);
     menu.home = false;
-    actions[item.action]();
+    actions[item.action](...(item.args || []));
     return;
   }
   if (item.action === 'stations') {
@@ -285,12 +297,12 @@ function updateTitle(menu, input, world, actions) {
 
 // Training (from the Works title): the original modes. Back returns to the title on 'Training'.
 function updateTraining(menu, input, world, actions) {
-  const items = trainingItems(world, actions), hit = navList(menu, input, items.length);
+  const items = trainingItems(world, actions, menu), hit = navList(menu, input, items.length);
   if (input.pressed('click') && hit) activate(menu, world, actions, items[hit.index]);
   else if (input.pressed('confirm')) activate(menu, world, actions, items[menu.cursor]);
   else if (input.pressed('back') || input.pressed('menu')) {
     play('menuMove');
-    toRoot(menu, world, actions, 'training');
+    toRoot(menu, world, actions, menu.sub === 'maps' ? 'yourMaps' : 'training');
   }
 }
 
@@ -383,7 +395,7 @@ export function updateMenu(menu, input, world, actions) {
 // Labels of the rows on the current screen (tests and capture tooling navigate by label).
 export function menuLabels(menu, world, actions = menu.actions) {
   if (menu.screen === 'title') return titleItems(world, actions, menu).map(i => i.label);
-  if (menu.screen === 'training') return trainingItems(world, actions).map(i => i.label);
+  if (menu.screen === 'training') return trainingItems(world, actions, menu).map(i => i.label);
   if (menu.screen === 'main') return mainItems(world, actions).map(i => i.label);
   if (menu.screen === 'opts' || menu.screen === 'rebind') return optionsPage(menu.page, { world, actions, menu }).rows.map(r => r.label);
   if (menu.screen === 'switching') return SWITCH_MODES.map(m => SWITCH_LABELS[m]);
@@ -696,9 +708,9 @@ function drawWorksTitleMenu(ctx, screen, menu, world, size, actions) {
 }
 
 function drawTraining(ctx, screen, menu, world, size, actions) {
-  const items = trainingItems(world, actions);
+  const items = trainingItems(world, actions, menu);
   const rows = items.map(i => ({ text: i.label }));
-  const box = list(ctx, screen, menu, 'TRAINING', rows, size, { wide: 200, at: homeColumn(screen, rows.length, size), home: true });
+  const box = list(ctx, screen, menu, menu.sub === 'maps' ? 'YOUR MAPS' : 'TRAINING', rows, size, { wide: 200, at: homeColumn(screen, rows.length, size), home: true });
   const sel = items[menu.cursor];
   const info = actions.trialInfo && actions.trialInfo();
   if (sel && sel.action === 'trialContinue' && info && !info.complete) drawSavePreview(ctx, screen, info, size);

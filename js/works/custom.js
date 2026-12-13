@@ -2,8 +2,12 @@
 // map author tool. Data lives in ./custom-data.js; with it empty, the game is exactly as shipped.
 //
 //   rooms     { [id]: { name, rects: [[x, y, w, h]] (world cells), map: [rows], params?, entries?,
-//               cond?, like? } }   new rooms. id = district letter + number (A9, B12, C10...).
-//               `like`: the shipped room whose ambience the new room borrows (default per district).
+//               cond?, like?, world?, start?, worldName? } }   new rooms. id = district letter + number
+//               (A9, B12, C10...). `like`: the shipped room whose ambience the new room borrows.
+//               `world`: the separate map the room belongs to (the Room editor's "New map"); without
+//               it the room is part of The Unending Works. Each separate map has one room with
+//               `start: true` (the player wakes there, sword only) carrying the map's `worldName`.
+//               Separate maps have their own grid and their own save: they never touch the Works.
 //   overrides { [id]: { map: [rows], params? } }   a shipped room repainted in the editor (same size).
 //   doors     [[a, b, { cell?, off?, size? }]]     extra doors (at least one room is new); the author
 //               tool carves them like the shipped ones (tools/works/author-works.mjs).
@@ -33,6 +37,22 @@ export const AIR_BASES = new Set(['sentry', 'pod', 'drifter']);
 export const FOE_GLYPHS = '123456789';
 export const BASE_SOUND = { crawler: 'salvager', sentry: 'eye', pod: 'carrier', charger: 'piston', drifter: 'tracker', bulwark: 'choir' };
 export const LIKE = { A: 'A2', B: 'B2', C: 'C5' };
+
+// Separate maps. 'main' is The Unending Works; a map id is lower-case letters, digits and dashes.
+export const MAIN_WORLD = 'main';
+export const WORLD_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+const roomWorld = r => (r && typeof r.world === 'string' && WORLD_RE.test(r.world) && r.world !== MAIN_WORLD ? r.world : MAIN_WORLD);
+export const worldOf = id => roomWorld(CUSTOM.rooms[id]);
+// The separate maps: [{ id, name, start }], one per start room, in id order.
+export function customWorlds() {
+  const out = new Map();
+  for (const id of Object.keys(CUSTOM.rooms).filter(i => /^[ABC][0-9]{1,2}$/.test(i)).sort()) {
+    const r = CUSTOM.rooms[id], w = roomWorld(r);
+    if (w === MAIN_WORLD || r.start !== true || out.has(w)) continue;
+    out.set(w, { id: w, name: typeof r.worldName === 'string' && r.worldName.trim() ? r.worldName.trim().slice(0, 40) : w, start: id });
+  }
+  return [...out.values()].sort((a, b) => a.id.localeCompare(b.id));
+}
 
 export const customKind = glyph => `wk_custom${glyph}`;
 export const customFoes = () => Object.entries(CUSTOM.foes)
