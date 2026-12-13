@@ -4,6 +4,7 @@
 // editor can never block a door). Every problem is pushed to `errors` in the author tool's words.
 import { room } from './world.mjs';
 import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES } from '../../js/works/custom.js';
+import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/boss-moves.js';
 
 // Glyphs an editor may place: collision tiles, entities and the editors' own foes (digits).
 const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwKP';
@@ -93,5 +94,50 @@ export function checkArt(R, errors) {
   for (const f of customFoes()) {
     if (f.size != null && !(Number.isInteger(f.size) && f.size >= 1 && f.size <= 4)) errors.push(`enemy ${f.glyph}: size must be 1 to 4`);
     if (f.hp != null && !(Number.isFinite(f.hp) && f.hp >= 1 && f.hp <= 999)) errors.push(`enemy ${f.glyph}: health must be 1 to 999`);
+    if (f.fight != null) checkFight(f, errors);
   }
+}
+
+// A boss's fight plan (editor/bosses.html): 1-3 phases, each starting at a health fraction
+// (1, then falling), each with 1-12 moves from the catalogue in js/works/boss-moves.js, with
+// sane counts and pauses. Only a boss may carry one.
+export function checkFight(f, errors) {
+  const where = `enemy ${f.glyph}: boss fight`;
+  const fight = f.fight;
+  if (!f.boss) { errors.push(`${where}: only a boss can have a fight plan (tick Boss)`); return; }
+  if (!fight || typeof fight !== 'object' || Array.isArray(fight) || !Array.isArray(fight.phases)) {
+    errors.push(`${where}: needs phases, a list of 1 to ${BOSS_FIGHT_LIMITS.maxPhases}`); return;
+  }
+  if (fight.phases.length < 1 || fight.phases.length > BOSS_FIGHT_LIMITS.maxPhases) {
+    errors.push(`${where}: phase count must be 1 to ${BOSS_FIGHT_LIMITS.maxPhases}`); return;
+  }
+  let prev = Infinity;
+  fight.phases.forEach((p, i) => {
+    const at = `${where}, phase ${i + 1}`;
+    if (!p || typeof p !== 'object' || Array.isArray(p)) { errors.push(`${at}: not a phase`); return; }
+    if (!Number.isFinite(p.from)) errors.push(`${at}: needs a start health fraction (from)`);
+    else {
+      if (i === 0 && p.from !== 1) errors.push(`${at}: the first phase starts at full health (from 1)`);
+      if (i > 0 && !(p.from >= BOSS_FIGHT_LIMITS.minFrom && p.from <= BOSS_FIGHT_LIMITS.maxFrom)) errors.push(`${at}: start health must be ${BOSS_FIGHT_LIMITS.minFrom} to ${BOSS_FIGHT_LIMITS.maxFrom}`);
+      if (!(p.from < prev)) errors.push(`${at}: phases must start at lower health each time`);
+      prev = p.from;
+    }
+    if (!Array.isArray(p.moves) || !p.moves.length) { errors.push(`${at}: needs moves`); return; }
+    if (p.moves.length > BOSS_FIGHT_LIMITS.maxMoves) errors.push(`${at}: at most ${BOSS_FIGHT_LIMITS.maxMoves} moves per phase`);
+    p.moves.forEach((mv, j) => {
+      const mat = `${at}, move ${j + 1}`;
+      if (!mv || typeof mv !== 'object' || Array.isArray(mv)) { errors.push(`${mat}: not a move`); return; }
+      const spec = BOSS_MOVES[mv.move];
+      if (!spec) { errors.push(`${mat}: unknown move '${mv.move}'`); return; }
+      if (spec.nLabel) {
+        if (mv.n != null) {
+          const okN = spec.integer ? Number.isInteger(mv.n) : Number.isFinite(mv.n);
+          if (!okN || mv.n < spec.min || mv.n > spec.max) errors.push(`${mat}: ${spec.nLabel.toLowerCase()} must be ${spec.min} to ${spec.max}`);
+        }
+      } else if (mv.n != null) errors.push(`${mat}: '${spec.label}' takes no count`);
+      if (mv.wait != null && !(Number.isFinite(mv.wait) && mv.wait >= 0 && mv.wait <= BOSS_FIGHT_LIMITS.maxPause)) {
+        errors.push(`${mat}: pause after must be 0 to ${BOSS_FIGHT_LIMITS.maxPause} seconds`);
+      }
+    });
+  });
 }

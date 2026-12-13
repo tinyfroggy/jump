@@ -11,6 +11,10 @@
 //               base is a proven behaviour (crawler, sentry, pod, charger, drifter, bulwark).
 //   foes also: size (1-4: drawn and hit box scale), boss (a name plate and health bar while it is near;
 //               never returns once beaten).
+//   foes boss also: fight { phases: [{ from: 0-1 (health fraction the phase starts at), moves:
+//               [{ move, n?, wait? }] }] } — the Boss editor's attack timeline, 1-3 phases of at
+//               most 12 moves each; move ids and numbers are in ./boss-moves.js, run by
+//               ./boss-fight.js. Without it a boss behaves like its base, as before.
 //   sprites   { [name]: { palette: { ch: '#rrggbb' | null }, frames: [[rows]], fps?, facesLeft?, kind? } }
 //               pixel art in the js/sprites*.js format (any size up to 512 x 512). kind is only a label.
 //   scenery   { [roomId]: { hideSky?, hideWall?, sky?: [top, bottom], items: [item], tiles: { 'c,r': block } } }

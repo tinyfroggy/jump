@@ -1468,7 +1468,7 @@ export function drawWorksHud(screen, world, cam, padActive, { menuOpen = false, 
       // An editor-made boss (js/works/custom.js foes with boss) in or near the view.
       const b = world.enemies.find(e => !e.dead && enemyKindDef(e.kind)?.boss &&
         e.x + e.w > cam.x - 64 && e.x < cam.x + VIEW_W + 64 && e.y + e.h > cam.y - 64 && e.y < cam.y + VIEW_H + 64);
-      if (b) { const k = enemyKindDef(b.kind); drawBossBar(screen, null, k.label, Math.max(0, b.hp) / k.hp, 1, 1, false); }
+      if (b) { const k = enemyKindDef(b.kind); drawBossBar(screen, null, k.label, Math.max(0, b.hp) / k.hp, b.fightSt ? b.fightSt.phase + 1 : 1, b.fightPhases ? b.fightPhases.phases.length : 1, false); }
     }
     const b = run.banner;
     if (b && !ui) {
