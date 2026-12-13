@@ -24,6 +24,13 @@ Many contributors here never touch git. They tell their agent what they want in 
 - **Their editor work is theirs to send.** When they made rooms or drawings in the editor and ask you to send them in, commit their `js/works/custom-data.js` and `js/works/room-maps.js` on a topic branch and open a PR. See *Editor data* below.
 - **Before starting anything new,** bring their copy up to date with `main` (see *Workflow*), so they never work on an old version.
 - **Logins are theirs to do.** If GitHub needs a login, run `gh auth login --web` and let them finish it in their browser. Never ask them to paste a password or token into the chat.
+- **"I finished the room, share it"** (or the same for drawings) means: send their editor work as a PR. Follow *Sending editor work* under *Editor data*:
+  1. Remind them to play the changed rooms with the editor's **Play-test** button, if they haven't.
+  2. Run `npm test` and `node tools/works/door-audit.mjs`.
+  3. Commit both data files together on a `rooms/<what-they-made>` branch.
+  4. Open the PR, with the room ids and a screenshot of each room in the template.
+  5. Give them the link and switch their copy back to `main`.
+  - If a check fails, tell them in plain words what is wrong and in which room. Fix it in the editor with them; never by hand-editing the data files.
 
 ## First-time setup on a new computer (the agent does this)
 
@@ -34,7 +41,15 @@ Many contributors here never touch git. They tell their agent what they want in 
 3. **Accept the invitation:** the owner adds each contributor as a collaborator, and the person accepts the invitation in their GitHub email or at https://github.com/tinyfroggy/jump/invitations. Without it, pushing a branch fails with "permission denied". Until it's accepted, work on a fork: `gh repo fork tinyfroggy/jump --clone`, then open the PR from the fork.
 4. **Get the code:** `gh repo clone tinyfroggy/jump`, then `cd jump`.
 5. **Turn on the hooks:** `npm run setup`.
-6. **Play and edit:** `npm start`, then open http://127.0.0.1:8080/. Choose **Editor** on the title screen for the room and art editors. Keep the terminal open while playing; the editors save into the copy.
+   - On Windows, PowerShell may refuse with "npm.ps1 cannot be loaded because running scripts is disabled". Run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once and try again, or call `npm.cmd` instead of `npm`.
+   - Keep the copy out of OneDrive, Dropbox and other synced folders: syncing locks and duplicates files while git and the editors write them. `C:\dev\jump` is a good place.
+6. **Tell git who they are,** once per computer, before the first commit. Use their name and their private GitHub no-reply address, never their personal email (rule 7):
+   ```sh
+   git config --global user.name "<their name>"
+   git config --global user.email "$(gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"')"
+   ```
+   In PowerShell, run the `gh api user ...` part on its own first and paste its output in as the email.
+7. **Play and edit:** `npm start`, then open http://127.0.0.1:8080/. Choose **Editor** on the title screen for the room and art editors. Keep the terminal open while playing; the editors save into the copy.
 
 
 ## The rules (non-negotiable)
