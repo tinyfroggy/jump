@@ -40,6 +40,7 @@ import { track, flushAnalytics } from './analytics.js';
 import { BOSSES } from './bosses.js';
 import './boss-counterweight.js'; import './boss-registrar.js'; // register B6 / C8 / C9
 import { addPart, burst } from './boss-counterweight.js';
+import { crossedSortingJam } from './art/astra/sorting.js';
 
 export const HEALTH = {
   max: 3,
@@ -833,8 +834,10 @@ function crossedDoor(world) {
 function afterMove(world, dt) {
   const run = world.works, p = world.player, level = world.level;
   run.time += dt;
+  const prevRoomT = run.roomT;
   run.roomT += dt;
   advanceCradle(run, dt); // active play only: hold (UI / fade) and hitstop never reach here
+  if (run.roomId === 'A2' && crossedSortingJam(prevRoomT, run.roomT)) play('dry', { ev: 'sorting-jam' });
   p.iframeT = Math.max(0, (p.iframeT || 0) - dt);
   const c = center(p);
   if (crossedDoor(world)) return;
