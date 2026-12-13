@@ -20,30 +20,26 @@ const steps = [
   [4, -5, 0, 2],
   [2, -2, 0, 3],
 ];
+// Left/right boot offsets and their heights above the floor.
+const boots = {
+  push: [-3, 2, 0, 3], jump: [-4, 3, 0, 4], apex: [-6, 4, 3, 5], fall: [-4, 4, 4, 0],
+  hit: [-1, 6, 3, 1], recoil: [-1, 6, 3, 1], dash: [-9, -5, 2, 0], wall: [3, 4, 1, 5],
+  hook: [-3, 2, 3, 0], land: [-4, 3, 0, 0], brace: [-4, 3, 0, 0], idle: [-2, 2, 0, 0],
+};
+const scarfHeight = { fall: 1, push: 21, apex: 8, land: 10 };
+const helmetHeight = { push: 4, recover: 8, land: 10, brace: 10, dash: 9 };
+
 function surveyor(pose, i) {
   return plate(26, 24, (g) => {
     const run = pose === 'run',
-      dash = pose === 'dash',
-      crouch = pose === 'land' || pose === 'brace';
-    const hit = pose === 'hit',
+      dash = pose === 'dash';
+    const hit = pose === 'hit' || pose === 'recoil',
       rise = pose === 'jump',
       wall = pose === 'wall';
     const x = 12 + (dash ? 3 : hit ? -3 : run || pose === 'cut' ? 1 : 0);
-    const y = 7 + (crouch ? 3 : dash ? 2 : run ? (i % 3 === 1 ? -1 : 0) : pose === 'idle' ? i : 0);
-    const p = hit ? flash : skin;
-    const [a, b, c, d] = run
-      ? steps[i]
-      : dash
-        ? [-9, -5, 2, 0]
-        : rise
-          ? [-4, 3, 0, 4]
-          : wall
-            ? [3, 4, 1, 5]
-            : pose === 'fall' || pose === 'hook'
-              ? [-3, 2, 3, 0]
-              : crouch
-                ? [-4, 3, 0, 0]
-                : [-2, 2, 0, 0];
+    const y = helmetHeight[pose] ?? (run && i % 3 === 1 ? 6 : pose === 'idle' ? 7 + i : 7);
+    const p = pose === 'hit' ? flash : skin;
+    const [a, b, c, d] = run ? steps[i] : boots[pose] || boots.idle;
     for (const [dx, h] of [
       [a, c],
       [b, d],
@@ -52,10 +48,19 @@ function surveyor(pose, i) {
       box(g, ink, 11 + dx, 22 - h, 4, 2);
       box(g, p.a, 12 + dx, 22 - h, 2);
     }
-    const tail = dash ? 0 : run || rise ? 2 : 6;
-    cord(g, ink, x - 3, y + 6, x - 6 - (tail % 5), y + tail + 6, 3);
-    cord(g, p.i, x - 3, y + 7, x - 6 - (tail % 5), y + tail + 7);
-    if (dash || run) cord(g, p.i, x - 6, y + 7, 1, y + 5 + (i % 3));
+    const end = scarfHeight[pose];
+    if (end !== undefined) {
+      const bend = Math.round((y + 7 + end) / 2) + (pose === 'land' ? -3 : 1);
+      for (const [color, width, off] of [[ink, 4, -1], [p.b, 2, 0], [p.i, 1, 0]]) {
+        cord(g, color, x - 3 + off, y + 7 + off, 4 + off, bend + off, width);
+        cord(g, color, 4 + off, bend + off, 1 + off, end + off, width);
+      }
+    } else {
+      const tail = dash ? 0 : run || rise ? 2 : 6;
+      cord(g, ink, x - 3, y + 6, x - 6 - (tail % 5), y + tail + 6, 3);
+      cord(g, p.i, x - 3, y + 7, x - 6 - (tail % 5), y + tail + 7);
+      if (dash || run) cord(g, p.i, x - 6, y + 7, 1, y + 5 + (i % 3));
+    }
     stamp(
       g,
       x - 5,
@@ -77,13 +82,19 @@ function surveyor(pose, i) {
       ],
       p,
     );
+    if (pose === 'push' || pose === 'fall' || pose === 'apex' || hit) {
+      const hand = pose === 'push' ? 6 : pose === 'apex' ? 13 : hit ? 17 : 9;
+      cord(g, ink, x + 2, y + 8, x + 7, hand, 3);
+      cord(g, p.b, x + 3, y + 9, x + 8, hand + 1);
+      box(g, p.i, x + 7, hand, 2, 2);
+    }
     if (wall || pose === 'hook' || pose === 'cut') {
       const u = wall ? x + 4 : x + 8,
         v = pose === 'hook' ? y + 1 : wall ? y + 3 : y + 6;
       cord(g, ink, x + 2, y + 7, u, v, 3);
       box(g, ice, u, v, 2, 2);
     }
-    if (hit) box(g, milk, x - 6, y + 6, 13, 2);
+    if (pose === 'hit') box(g, milk, x - 6, y + 6, 13, 2);
   });
 }
 const bone = { ...skin, a: '#f3b290', w: '#ffedc2', b: '#8492a1' };
@@ -346,6 +357,7 @@ export function bake(art) {
   for (const pose of [
     'idle',
     'run',
+    'push', 'apex', 'recover', 'recoil',
     'jump',
     'fall',
     'wall',

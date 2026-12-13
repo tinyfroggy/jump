@@ -2,9 +2,10 @@
 // only: the simulation never reads anything here, and ART frames are swapped only while drawing
 // a Works frame (the chapter and the title keep their own art).
 //
-// B3 (protected, approved) draws the hero, the Runner (wk_piston), the Palm/Lookout (wk_eye),
-// enemy and reflected orbs, the Counterweight's rivets, levers and the whole of B6. Promoted from
-// the Art Lab hook layer (js/lab/lab.js at 5b6c381) without the lab's variant registry.
+// B3 (protected, approved) draws the hero and its dash trail, the Runner (wk_piston), the
+// Palm/Lookout (wk_eye) and their deaths, enemy and reflected orbs, the Counterweight's rivets,
+// levers and the whole of B6. Promoted from the Art Lab hook layer (js/lab/lab.js at 5b6c381)
+// without the lab's variant registry.
 //
 // MV-04: every room with an art module (js/works/art/rooms/) is a scene room; its module draws
 // the backdrop, terrain, light and foreground. B6 routes to B3 unchanged. Actor and prop hooks
@@ -120,6 +121,13 @@ export function drawLookHero(g, world) {
   if (HERO.draw && HERO.draw(g, world, h)) return true;
   return B3.drawHero(g, world, h);
 }
+// The dash trail: B3 draws it in place of the player_* ghosts, unless the art editor redrew the
+// hero (then the ghosts, being player_* frames, already carry the new art).
+export function drawLookTrail(g, world) {
+  if (heroRedrawn()) return false;
+  B3.drawTrail(g, world);
+  return true;
+}
 // life: { deadT, bornT } seconds since this foe was last seen dying / coming back (Infinity when
 // not seen), remembered here per foe object, never on the foe. Hooks may ignore it.
 const LIFE = new WeakMap();
@@ -137,10 +145,12 @@ export function drawLookFoe(g, e, world, kind) {
   const f = B3.foes[kind] || FOES[kind], now = world.t || 0;
   return !!(f && f(g, e, world, now, lifeOf(e, now)));
 }
-// Dead foes: FOES[kind].dead(g, e, world, t, life), when an MV-04 foe defines one (B3 kinds never).
+// Dead foes: the same B3.foes[kind] || FOES[kind] choice as the alive path, via its
+// .dead(g, e, world, t, life) hook when defined — B3 kinds included, so their deaths use the
+// B3 art too.
 export function drawLookFoeDead(g, e, world, kind) {
-  if (!LOOK.on || B3.foes[kind]) return false;
-  const f = FOES[kind], now = world.t || 0;
+  if (!LOOK.on) return false;
+  const f = B3.foes[kind] || FOES[kind], now = world.t || 0;
   return !!(f && f.dead && f.dead(g, e, world, now, lifeOf(e, now)));
 }
 // The death freeze (the player is hidden from 0.04 s): HERO.death(g, world, h, t, freeze) may draw
@@ -177,6 +187,10 @@ export function gridOf(level) {
 //   pose: 'idle'|'run'|'jump'|'fall'|'wall'|'dash'|'hook'
 //   x, bottom: feet centre (world px)   flip: facing left   t: seconds in this pose
 //   landT: seconds since the last landing (Infinity if none)   airT: seconds airborne
+//   launch, landing: { x, y, t } at the feet for 0.15 s after an upward take-off / a landing, else
+//     null; t is seconds since the transition. Launch x, y are the last observed grounded feet
+//     (the first airborne sample may already be well above the floor at low frame rates);
+//     landing x, y are the feet on the first grounded frame.
 //   speed: |vx|   vx, vy   hurt: 0..1 (fresh hit = 1)   slash: the sword slash or null
 //   aim: { x, y } unit   dead: the death fade is running
 export function heroState(world) {
@@ -188,17 +202,37 @@ export function heroState(world) {
   else if (p.ability && p.ability.pose) pose = 'dash';
   else if (!p.grounded) pose = p.vy < 0 ? 'jump' : 'fall';
   else if (Math.abs(p.vx) > 20) pose = 'run';
+  const level = world.level;
+  const roomId = (world.works && world.works.roomId) || (level && level.def && level.def.id) || null;
+  const feetX = p.x + p.w / 2, feetY = p.y + p.h;
   let h = LOOK.hero;
-  if (!h || now < h.since) h = LOOK.hero = { pose, since: now, grounded: p.grounded, landAt: -Infinity, airAt: now };
-  if (p.grounded && !h.grounded) h.landAt = now;
-  if (!p.grounded && h.grounded) h.airAt = now;
+  if (!h || now < h.since || now < h.lastNow || h.level !== level || h.player !== p || h.roomId !== roomId) {
+    h = LOOK.hero = { pose, since: now, grounded: p.grounded, airAt: now,
+      launch: null, landing: null, groundFeet: null,
+      level, player: p, roomId, lastNow: now };
+  }
+  if (p.grounded && !h.grounded) {
+    h.landing = { x: feetX, y: feetY, at: now };
+  }
+  if (!p.grounded && h.grounded) {
+    h.airAt = now;
+    // At low frame rates the first airborne sample may already be far above the floor,
+    // so anchor the launch to the last observed grounded feet; its clock still starts now.
+    if (p.vy < 0 && h.groundFeet) h.launch = { x: h.groundFeet.x, y: h.groundFeet.y, at: now };
+  }
+  if (p.grounded) h.groundFeet = { x: feetX, y: feetY };
   h.grounded = p.grounded;
+  h.lastNow = now;
   if (pose !== h.pose) { h.pose = pose; h.since = now; }
   const f = world.works && world.works.fade;
+  const launchT = h.launch ? now - h.launch.at : Infinity;
+  const landingT = h.landing ? now - h.landing.at : Infinity;
   return {
-    pose, t: now - h.since, x: p.x + p.w / 2, bottom: p.y + p.h, w: p.w, h: p.h,
+    pose, t: now - h.since, x: feetX, bottom: feetY, w: p.w, h: p.h,
     flip: sliding ? !!p.touchL : p.facing < 0, facing: p.facing,
-    landT: now - h.landAt, airT: p.grounded ? 0 : now - h.airAt,
+    landT: landingT, airT: p.grounded ? 0 : now - h.airAt,
+    launch: launchT < 0.15 ? { x: h.launch.x, y: h.launch.y, t: launchT } : null,
+    landing: landingT < 0.15 ? { x: h.landing.x, y: h.landing.y, t: landingT } : null,
     speed: Math.abs(p.vx), vx: p.vx, vy: p.vy, grounded: !!p.grounded,
     hurt: p.iframeT > 0 ? Math.min(1, p.iframeT) : 0, slash: (world.sword && world.sword.slash) || null,
     aim: p.aim || { x: p.facing, y: 0 }, dead: !!(f && f.hide), anim: p.animT || 0, now,

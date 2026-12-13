@@ -4,6 +4,8 @@
 // Drawing only: nothing here reads input or changes the simulation. js/works/look.js decides where
 // each part applies.
 import { drawSprite } from '../../core/art.js';
+import { ENV_OPTS } from '../../env/env.js';
+import { FOES as rules } from '../../chapter/enemies.js';
 import { CW } from '../boss-counterweight.js';
 import { bake } from './figures.js';
 import { box, plate, cord, ink, gold, fire, milk, ice, scenery, terrain } from './masonry.js';
@@ -140,13 +142,54 @@ function drawBoss(g, world, s, t) {
   return true;
 }
 
+// The two scarf hems separate as the cloth catches the air.
+export function drawTrail(g, world) {
+  const samples = world.effects.ghosts;
+  if (!samples.length || ENV_OPTS.reduceMotion || ENV_OPTS.particles === 'off' || ENV_OPTS.particles === false) return;
+  g.save();
+  for (let j = 0; j < samples.length; j++) {
+    const a = samples[j], b = samples[j + 1] || (world.sword.dash && world.player);
+    if (!b) break;
+    const x = a.cx, y = a.bottom - 9;
+    const u = b.cx ?? b.x + b.w / 2, v = (b.bottom ?? b.y + b.h) - 9;
+    if (Math.hypot(u - x, v - y) > 32) continue;
+    g.globalAlpha = Math.min(.8, a.life * 6);
+    cord(g, '#14697d', x, y, u, v, 2);
+    cord(g, ice, x, y, u, v);
+    if (ENV_OPTS.particles !== 'reduced' && j % 2 === 0)
+      cord(g, '#5bd6db', x + 2, y + 3, u + 2, v + 3);
+  }
+  g.restore();
+}
+
+function scuff(g, mark, landing) {
+  if (!mark || ENV_OPTS.reduceMotion || ENV_OPTS.particles === 'off' || ENV_OPTS.particles === false) return;
+  const k = mark.t / .15;
+  g.save();
+  g.globalAlpha = 1 - k * k;
+  for (const side of [-1, 1]) {
+    const x = mark.x + side * (4 + k * (landing ? 11 : 6));
+    const y = mark.y - 1 - 4 * k * (1 - k) * (landing ? 3 : 5);
+    box(g, '#76869e', x, y, 2 * side, 2);
+    box(g, '#d6dbcf', x, y);
+    if (ENV_OPTS.particles !== 'reduced') {
+      box(g, '#b3b9bb', x - 3 * side, y - 2, side, 1);
+      box(g, '#8492a1', x + 2 * side, mark.y - 1, (4 - k * 4) * side);
+    }
+  }
+  g.restore();
+}
+
 function drawHero(g, world, h) {
+  scuff(g, h.launch, false);
+  scuff(g, h.landing, true);
   let pose = h.pose;
-  if (h.hurt > 0.87) pose = 'hit';
-  else if (h.hurt > 0.74 || (h.landT < 0.12 && h.grounded)) pose = 'land';
-  else if (h.slash) pose = h.slash.t < 0.04 ? 'brace' : 'cut';
-  else if (pose === 'dash' && h.t < 0.035) pose = 'brace';
-  else if (pose === 'jump' && h.airT < 0.035) pose = 'land';
+  if (h.hurt > .87) pose = h.hurt > .955 && !ENV_OPTS.reduceFlashes ? 'hit' : 'recoil';
+  else if (pose === 'dash') pose = h.t < .025 ? 'brace' : 'dash';
+  else if (h.slash) pose = h.slash.t < .04 ? 'brace' : 'cut';
+  else if (h.landT < .1 && h.grounded) pose = h.landT < .058 ? 'land' : 'recover';
+  else if (pose === 'jump' && h.airT < .065) pose = 'push';
+  else if ((pose === 'jump' || pose === 'fall') && Math.abs(h.vy) < 48) pose = 'apex';
   const frames = cast.hero[pose];
   const i = Math.floor(h.t * (pose === 'run' ? 14 : 2)) % frames.length;
   drawSprite(g, frames[i], h.x, h.bottom - 12, { flip: h.flip });
@@ -170,7 +213,7 @@ const foes = {
   wk_piston(g, e, world, t) {
     const wind = e.state === 'windup';
     const i =
-      e.hurtT > 0
+      e.hurtT > .15 && !ENV_OPTS.reduceFlashes
         ? 5
         : wind
           ? 2
@@ -181,10 +224,17 @@ const foes = {
               : Math.floor(e.animT * 6) % 2;
     const x = e.x + e.w / 2,
       y = e.y + e.h;
-    drawSprite(g, cast.runner[i], x + (wind ? Math.floor(t * 30) % 2 : 0), y - 11, {
+    drawSprite(g, cast.runner[i], x + (wind && !ENV_OPTS.reduceMotion ? Math.floor(t * 12) % 2 : 0), y - 11, {
       flip: e.dir < 0,
     });
-    if (wind) box(g, fire, x + 10 * e.dir, y - 7, 14 * e.dir, 2);
+    if (wind) {
+      const reach = 12 + Math.round(12 * (1 - e.stateT / rules.charger.windup));
+      const tip = x + reach * e.dir;
+      box(g, ink, x + 9 * e.dir, y - 8, (reach - 8) * e.dir, 4);
+      box(g, fire, x + 10 * e.dir, y - 7, (reach - 9) * e.dir, 2);
+      for (let j = -3; j <= 3; j++) box(g, milk, tip - Math.abs(j) * e.dir, y - 7 + j, 2);
+    }
+    if (e.hurtT > 0) box(g, '#f3b290', x - 4, y - 19, 7);
     return true;
   },
   wk_eye(g, e) {
@@ -192,7 +242,11 @@ const foes = {
       y = e.y + e.h / 2,
       warn = e.fireT < 0.5 && !(e.stunT > 0);
     if (warn) brackets(g, x, y, 9 + e.fireT * 12, 10 + e.fireT * 12, gold);
-    drawSprite(g, cast.palm[e.hurtT > 0 ? 2 : warn ? 1 : 0], x, y);
+    drawSprite(g, cast.palm[e.hurtT > .15 && !ENV_OPTS.reduceFlashes ? 2 : warn ? 1 : 0], x, y);
+    if (e.hurtT > 0) {
+      box(g, ink, x - 4, y, 9, 4);
+      box(g, '#f3b290', x - 3, y + 1, 7);
+    }
     if (e.fireT > e.interval - 0.18 && e.hurtT <= 0 && !(e.stunT > 0)) {
       box(g, ink, x - 3, y - 1, 8, 4);
       box(g, '#9b3943', x, y + 2, 2, 6);
@@ -200,6 +254,50 @@ const foes = {
     return true;
   },
 };
+
+// The carriage drops onto its knees. The Lookout closes each finger over its pupil.
+function collapse(g, e, world, t, { deadT }) {
+  if (deadT >= .32) return true;
+  const k = deadT / .32, fold = ENV_OPTS.reduceMotion ? 1 : Math.min(1, k * 2);
+  const x = Math.round(e.x + e.w / 2), y = Math.round(e.y + e.h);
+  g.save();
+  g.translate(x, y);
+  g.globalAlpha = Math.min(1, (1 - k) * 1.7);
+  if (e.kind === 'wk_eye') {
+    g.translate(0, -Math.round(e.h / 2));
+    g.drawImage(cast.palm[0], 0, 7, 20, 15, -10, -4, 20, 15);
+    box(g, ink, -4, 0, 9, 4);
+    box(g, '#b74542', -3, 1, 7, 2);
+    for (let j = 0; j < 4; j++) {
+      const u = -5 + 4 * j, v = -10 + 12 * fold + (j % 2) * 2;
+      const joint = -10 + Math.round(fold * 4) + j % 2;
+      const tip = Math.round(u * (1 - .45 * fold));
+      box(g, ink, u - 2, joint - 1, 4, 8);
+      box(g, '#d9785a', u - 1, joint, 2, 6);
+      cord(g, ink, u - 2, joint, tip - 2, v, 4);
+      cord(g, '#ba5147', u - 1, joint, tip - 1, v, 2);
+      box(g, '#f3b290', u - 1, joint, 2);
+      box(g, '#f3b290', tip - 1, v, 2, 2);
+      box(g, milk, tip - 1, v);
+    }
+  } else {
+    if (e.dir < 0) g.scale(-1, 1);
+    const top = -20 + Math.round(fold * 11);
+    for (const side of [-1, 1]) {
+      const knee = side * Math.round(8 + 5 * fold);
+      cord(g, ink, -4, top + 5, knee, -5, 4);
+      cord(g, '#bf4939', -3, top + 6, knee + 1, -4, 2);
+      box(g, ink, knee - 2, -3, 7, 3);
+      box(g, '#f3b290', knee - 1, -2, 4);
+    }
+    g.drawImage(cast.runner[0], 0, 2, 30, 8, -15, top, 30, 8);
+    g.drawImage(cast.runner[0], 17, 7, 13, 15, 3, -15 + Math.round(fold * 8), 13, 15 - Math.round(fold * 8));
+  }
+  g.restore();
+  return true;
+}
+foes.wk_eye.dead = collapse;
+foes.wk_piston.dead = collapse;
 
 export { foes, drawBoss, drawHero };
 
