@@ -142,18 +142,25 @@ function backToEditor() {
   if (window.opener && !window.opener.closed) { try { window.opener.focus(); } catch { /* other origin */ } window.close(); }
   setTimeout(() => { location.href = to; }, 150); // when the tab cannot close itself
 }
+const EMBED = params.get('embed') === '1'; // editor/play-inside.js: the play-test runs in a panel inside the Room editor
 if (PLAYTEST !== null) {
   // Play-test: a visible way out (the pause menu has it too).
   const bar = document.createElement('div');
   bar.style.cssText = 'position:fixed;top:8px;right:8px;z-index:10;display:flex;gap:8px;align-items:center;font:12px ui-monospace,monospace;color:#ddd5c4;opacity:.85';
   const tip = document.createElement('span');
-  tip.textContent = 'PLAY-TEST · Esc / Start: menu';
+  tip.textContent = EMBED ? 'PLAY-TEST · Esc Esc: back to editing' : 'PLAY-TEST · Esc / Start: menu';
   tip.style.cssText = 'background:#000a;padding:4px 8px;border-radius:4px';
   const btn = document.createElement('button');
   btn.textContent = '✕ Back to the editor';
   btn.style.cssText = 'font:inherit;cursor:pointer;color:#f2c46d;background:#16131ee6;border:1px solid #7a5e28;border-radius:4px;padding:4px 10px';
   btn.addEventListener('pointerdown', e => e.stopPropagation());
-  btn.addEventListener('click', e => { e.stopPropagation(); backToEditor(); });
+  btn.addEventListener('click', e => {
+    e.stopPropagation();
+    // Embedded in the editor panel: ask the editor to close the panel (navigating this frame
+    // to the editor page would nest the whole editor inside itself).
+    if (EMBED && window.parent !== window) window.parent.postMessage({ jump: 'back-to-editing' }, location.origin);
+    else backToEditor();
+  });
   bar.append(tip, btn);
   document.body.append(bar);
 }

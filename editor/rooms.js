@@ -10,6 +10,7 @@ import { roomMid } from '../js/works/custom-art.js';
 import { startIcons, infoTip } from './icons.js';
 import { mergeWork } from './merge.js';
 import { startTracking, etrack } from './track.js';
+import { createPlayPanel } from './play-inside.js';
 
 const T = 16; // layer pixels per tile
 let data = EMPTY();
@@ -400,7 +401,7 @@ function setBrush(ch) {
   if (tool === 'pick' || tool === 'pan') setTool('pencil');
 }
 addEventListener('keydown', e => {
-  if (isPlayKey(e)) { e.preventDefault(); playtest(); return; }
+  if (isPlayKey(e)) { e.preventDefault(); if (e.shiftKey) playtestTab(); else playHere(); return; }
   if (e.target.closest('input, textarea, select, dialog')) return;
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); e.shiftKey ? restore(cur.redo, cur.hist) : restore(cur.hist, cur.redo); return; }
@@ -675,14 +676,33 @@ async function save(isAuto) {
   showResult(r, isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : 'Saved into the game.');
   if (r.ok) {
     setDirty(edits !== mark);
-    if (!isAuto) { toast('Saved. Reloading the maps…'); setTimeout(() => location.reload(), 500); }
+    // While the play panel is open the editor must stay put (undo history, view, the game):
+    // no page reload, and the game reloads at the same room instead (hot reload, debounced).
+    if (playPanel.isOpen()) playPanel.notifySaved();
+    else if (!isAuto) { toast('Saved. Reloading the maps…'); setTimeout(() => location.reload(), 500); }
   } else $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
   return r.ok;
 }
-async function playtest() {
+// Play here: the game in a panel over the canvas (editor/play-inside.js). It saves first
+// (in place, so this page, its undo history and the view survive); a failed save shows its
+// problems under Checks and nothing opens. P again (or the Play button) refocuses the game.
+const playPanel = createPlayPanel({
+  container: $('#stage'),
+  getRoom: () => cur && cur.id,
+  getFrom: () => $('#from').value,
+  isDirty: () => dirty,
+  saveNow: () => save(true),
+  returnFocus: () => { try { $('#play').focus(); } catch { /* gone */ } },
+});
+async function playHere() {
+  etrack('playtest', { from: $('#from').value, inside: true });
+  await playPanel.open();
+}
+// Shift+P: the old new-tab play-test (the tab opens at once, then waits for the save).
+async function playtestTab() {
   const from = $('#from').value;
-  etrack('playtest', { from });
-  const ok = await openPlay(`../?playtest=${cur.id}${from ? `&from=${from}` : ''}`, dirty ? () => save() : null);
+  etrack('playtest', { from, tab: true });
+  const ok = await openPlay(playPanel.tabUrl(), dirty ? () => save() : null);
   if (!ok) toast('Fix the problems first (see Checks).');
 }
 async function exportJson() {
@@ -735,7 +755,7 @@ function replaceWork(d) {
 function help() {
   const rows = [['Left drag', 'paint with the brush'], ['Right drag', 'erase (air)'], ['Alt + click', 'pick the tile under the cursor'], ['Wheel', 'zoom'], ['Space + drag, middle drag', 'pan'],
     ['B R O L F I H', 'pencil, filled rect, box, line, bucket, pick, pan'], ['1-7, E', 'rock, plank, crumble, cracked, anchor, spikes, slag; E = air'], ['G, 0, + -', 'grid, fit, zoom'],
-    ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['P', 'play-test this room (saves first; also works after using a dropdown)'], ['Tab', 'Tiles / Art layers'],
+    ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['P', 'play this room here in the editor (saves first; also works after using a dropdown)'], ['Shift+P', 'play this room in a new tab'], ['Esc Esc', 'in the game: back to editing (or use the panel button)'], ['Tab', 'Tiles / Art layers'],
     ['Art: click', 'select a picture, or place the picked drawing'], ['Art: drag', 'move (Shift: in steps of 8)'], ['Art: arrows', 'nudge 1 pixel (Shift: 8)'], ['Art: Delete, Ctrl+D', 'remove, duplicate'], ['Art: [ ]', 'send back / bring forward']];
   const dlg = $('#dlg');
   dlg.replaceChildren(h('h3', {}, 'Room editor'),
@@ -1079,7 +1099,7 @@ async function boot() {
   $('#zin').onclick = () => zoomBy(1.25);
   $('#zout').onclick = () => zoomBy(1 / 1.25);
   $('#fitv').onclick = () => { fit(); cur.view = { ...view }; draw(); };
-  $('#play').onclick = playtest;
+  $('#play').onclick = playHere;
   $('#export').onclick = exportJson;
   $('#import').onclick = importJson;
   $('#help').onclick = help;
