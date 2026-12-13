@@ -44,19 +44,41 @@ const world = createWorld();
 // MV-04: The Unending Works (and its title) play through their own audio engine; read-only.
 const worksAudio = installWorksAudio({ world, menu });
 const params = new URLSearchParams(location.search);
-// Start in fullscreen (Video setting, on by default). Browsers allow it only from a click or a key
-// press, so the first one enters it, once per page load. Not in the editors' play-test tab or under
-// automation.
-if (SETTINGS.autoFullscreen && !params.has('playtest') && !navigator.webdriver && document.documentElement.requestFullscreen) {
+// Fullscreen. Browsers allow it only right after a click or a key press (not a controller button,
+// not Escape), so when it is refused the next click or key enters it. In fullscreen, Escape is kept
+// for the game (Chrome / Edge keyboard lock: hold Escape to leave fullscreen), so closing the menu
+// with Escape no longer drops out of fullscreen. Firefox always leaves fullscreen on Escape.
+let fsArmed = false;
+function lockEscape() {
+  try { if (navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock(['Escape']).catch(() => {}); } catch { /* not supported */ }
+}
+function armFullscreen() {
+  if (fsArmed) return;
+  fsArmed = true;
   const enter = e => {
     if (e.type === 'keydown' && (e.key === 'Escape' || e.key === 'F11')) return;
     removeEventListener('keydown', enter, true);
     removeEventListener('pointerdown', enter, true);
-    if (SETTINGS.autoFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+    fsArmed = false;
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen().then(lockEscape, () => {});
   };
   addEventListener('keydown', enter, true);
   addEventListener('pointerdown', enter, true);
 }
+function goFullscreen() {
+  const el = document.documentElement;
+  if (!el.requestFullscreen) { toast(world, 'Fullscreen is not available here'); return; }
+  if (document.fullscreenElement) return;
+  el.requestFullscreen().then(lockEscape, () => {
+    armFullscreen();
+    toast(world, 'Press any key or click to go fullscreen');
+  });
+}
+document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) lockEscape(); });
+// Start in fullscreen (Video setting, on by default): the first click or key press enters it, once
+// per page load. Not in the editors' play-test tab or under automation.
+if (SETTINGS.autoFullscreen && !params.has('playtest') && !navigator.webdriver && document.documentElement.requestFullscreen) armFullscreen();
+let autoFsWas = SETTINGS.autoFullscreen;
 if (params.has('debug')) world.debug.on = true;
 // Developer comparison overrides (same as the debug-overlay keys). They apply to this page load
 // only and never change saved settings; without them the approved defaults (config DEFAULTS)
@@ -187,8 +209,8 @@ const menuActions = {
   isFullscreen: () => !!document.fullscreenElement,
   fullscreen: () => {
     try {
-      if (document.fullscreenElement) document.exitFullscreen();
-      else document.documentElement.requestFullscreen();
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else goFullscreen();
     } catch { toast(world, 'Fullscreen is not available here'); }
   },
   rebind: (action, device, slot, code) => {
@@ -374,6 +396,8 @@ function frameBody(now) {
     input.poll();
     updateAim();
   }
+  // Turning on "Start in fullscreen" in the menu also enters fullscreen now.
+  if (SETTINGS.autoFullscreen !== autoFsWas) { autoFsWas = SETTINGS.autoFullscreen; if (autoFsWas && !navigator.webdriver) goFullscreen(); }
   screen.canvas.style.cursor = menu.open || (world.works && world.works.ui) ? 'default' : 'none';
   // Music follows what is on screen (presentation only).
   if (worksAudio.frame()) setMusicScene('silent'); // the Works engine owns music here

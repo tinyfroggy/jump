@@ -21,7 +21,7 @@ import { play } from '../core/audio.js';
 import { Effects } from '../world/effects.js';
 import { createProps } from '../world/props.js';
 import { resetPlayer, refillAirCharges, endAbility } from '../entities/player.js';
-import { createEnemy } from '../entities/enemy.js';
+import { createEnemy, enemyKindDef } from '../entities/enemy.js';
 import { WEAPONS, createArsenal, giveWeapon, resetArsenal } from '../weapons/arsenal.js';
 import { createSword, resetSword, terrainPogo, inSlashArc } from '../abilities/sword.js';
 import { SWORD } from '../tuning.js';
@@ -54,6 +54,11 @@ const BANNER_TIME = 3.2;
 const SAFE_CLEAR = 30;       // px: no contact enemy this close to a foothold
 const FOOT_MARGIN = 6;       // px of stone required beyond each foot for a foothold
 const TOUCH = 16, INTERACT_R = 18;
+// The sword in the Works (play-test, Dec 2026): a slash kills an ordinary enemy outright (bosses
+// and their parts take normal damage; a shield still blocks), and an enemy the slash reached cannot
+// hurt by contact for SWORD_RULES.grace s, so the sword dash never carries the player into a hit.
+export const SWORD_RULES = { oneShot: true, grace: 0.3 };
+const ordinaryFoe = e => { const k = enemyKindDef(e.kind); return !!k && !k.boss && (e.kind.startsWith('wk_') || !!k.base); };
 
 const WEAPON_IDS = new Set(GUN_IDS);
 const ROOM_IDS = new Set(ROOM_ORDER);
@@ -493,6 +498,7 @@ function onEnemyHit(world, e, amount, source) {
   const run = world.works;
   if (!run) return;
   e.lastHitBy = source; // for the kill record (js/works/observe.js)
+  if (source === 'sword' && SWORD_RULES.oneShot && e.hp > 0 && ordinaryFoe(e)) e.hp = 0;
   if (source === 'sword' && run.equipped.includes('edge')) e.stunT = Math.max(e.stunT, MODULE_TUNING.swordStagger);
   else if (GUN_IDS.includes(source) && run.equipped.includes('gunjam')) e.stunT = Math.max(e.stunT, MODULE_TUNING.gunStagger);
   if (run.boss && run.boss.impl.onHit) run.boss.impl.onHit(world, run.boss.st, e, amount, source);
@@ -865,7 +871,10 @@ function afterStep(world, dt) {
   }
   run.lastDeflects = d;
   if (run.ringFlash) run.ringFlash = Math.max(0, run.ringFlash - dt);
+  const slash = world.sword && world.sword.slash;
   for (const e of world.enemies) {
+    if (slash && slash.hit.has(e)) e.swordSafeT = SWORD_RULES.grace;
+    if (e.swordSafeT > 0) { e.swordSafeT -= dt; continue; }
     if (!foeHurts(e)) continue;
     if (p.x < e.x + e.w - 1 && p.x + p.w > e.x + 1 && p.y < e.y + e.h - 1 && p.y + p.h > e.y + 1) {
       if (hurt(world, 1, center(e).x, center(e).y, e.kind)) break;

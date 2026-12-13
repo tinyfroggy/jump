@@ -58,7 +58,7 @@ const PAGES = {
   video: ({ actions }) => ({
     title: 'SETTINGS · VIDEO',
     rows: [
-      { label: 'Fullscreen', value: ON(actions.isFullscreen()), run: () => actions.fullscreen(), adjust: () => actions.fullscreen(), help: 'Fill the whole screen. F11 also works.' },
+      { label: 'Fullscreen', value: ON(actions.isFullscreen()), run: () => actions.fullscreen(), adjust: () => actions.fullscreen(), help: 'Fill the whole screen (hold Esc, or choose this again, to leave). F11 also works.' },
       setting('autoFullscreen', 'Start in fullscreen', 'Goes fullscreen on your first click or key press (browsers do not allow it from a controller button or before you touch the page).'),
       setting('scaling', 'Picture size', 'FILL: the game fills the window with sharp scaling. PIXEL: whole pixels only, so there may be black borders.'),
       setting('parallax', 'Background parallax', 'How far background layers move against the play space. OFF keeps them still.'),

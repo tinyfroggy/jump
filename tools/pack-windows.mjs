@@ -14,7 +14,7 @@
 // The scene worker is skipped on file:// (js/env/env.js) and the game bakes rooms itself; the Works
 // music renders on the page too (js/works/audio/engine.js). import.meta.url becomes the page's URL.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, statSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -82,14 +82,20 @@ try {
   const html = readFileSync(join(tmp, 'index.html'), 'utf8');
   const classic = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
   const entry = /<script type="module" src="([^"]+)"><\/script>/.exec(html)[1];
-  const bundle = execFileSync(findEsbuild(), [join(tmp, entry), '--bundle', '--format=iife', '--target=es2020', '--minify', '--log-level=error', '--legal-comments=none', '--define:import.meta.url=location.href'], { maxBuffer: 64 << 20 }).toString();
+  const build = file => execFileSync(findEsbuild(), [join(tmp, file), '--bundle', '--format=iife', '--target=es2020', '--minify', '--log-level=error', '--legal-comments=none', '--define:import.meta.url=location.href'], { maxBuffer: 64 << 20 }).toString();
+  const bundle = build(entry);
   const safe = s => s.replace(/<\/script/gi, '<\\/script');
+  // Workers: a page opened from a file cannot load a worker file, so their code goes in as text and
+  // runs from a blob: URL (js/core/inline-worker.js). Without them the music is made on the game's
+  // own thread and stutters.
+  const workers = {};
+  for (const [name, file] of [['audio', 'js/works/audio/worker.js'], ['scene', 'js/env/scene-worker.js']]) if (existsSync(join(tmp, file))) workers[name] = build(file);
   let out = html
     .replace(/<title>[^<]*<\/title>/, '<title>JUMP</title>')
     .replace(/\s*<div id="file-notice">[\s\S]*?<\/div>\n?/, '\n')
     .replace(/\s*<script>\s*if \(location\.protocol === 'file:'\)[\s\S]*?<\/script>/, '');
   for (const src of classic) out = out.replace(`<script src="${src}"></script>`, () => `<script>${safe(readFileSync(join(tmp, src), 'utf8'))}</script>`);
-  out = out.replace(`<script type="module" src="${entry}"></script>`, () => `<script>${safe(bundle)}</script>`);
+  out = out.replace(`<script type="module" src="${entry}"></script>`, () => `<script>globalThis.JUMP_WORKERS = ${safe(JSON.stringify(workers))};</script>\n<script>${safe(bundle)}</script>`);
   if (/<script[^>]+src=/.test(out)) throw new Error('a script was not inlined');
 
   const name = `JUMP-${ref.replace(/[^\w.-]/g, '_')}-${commit}`;

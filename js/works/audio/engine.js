@@ -14,6 +14,7 @@ import { createVoices, createTransport, createAmbience, hallKey } from './sched.
 import { MIX, BUS_OF, BUSES, CEILING_DB, LOOKAHEAD, PAUSE, STEM_PAN, NOTE_ATTACK, Curve } from './mix.js';
 import { onWorksAudio } from './settings.js';
 import { DOORS } from '../room-maps.js';
+import { workerAllowed, workerOptions } from '../../core/inline-worker.js';
 
 const BUDGET = 64 * 1024 * 1024;     // bytes of bed / spot / zone buffers kept (SFX and halls stay)
 const MAX_NOTES = 72;                 // score notes sounding at once
@@ -36,10 +37,10 @@ function createLoader({ workerUrl, onReady }) {
   let workers = [], seq = 0, idleBusy = false;
   const stats = { rendered: 0, renderMs: 0, firstAt: 0, worker: false, errors: 0 };
   try {
-    if (workerUrl && typeof Worker !== 'undefined' && /^https?:/.test(location.protocol)) {
+    if (workerUrl && workerAllowed(workerUrl)) {
       const n = Math.max(1, Math.min(2, (navigator.hardwareConcurrency || 2) - 1));
       for (let i = 0; i < n; i++) {
-        const w = new Worker(workerUrl, { type: 'module' });
+        const w = new Worker(workerUrl, workerOptions(workerUrl));
         w.busy = false;
         w.onmessage = e => { w.busy = false; got(e.data); pump(); };
         w.onerror = () => { w.busy = false; stats.errors++; workers = workers.filter(x => x !== w); pump(); };

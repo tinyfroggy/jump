@@ -15,6 +15,7 @@ import { zonePalette, hexToRgb } from './direction.js';
 import { isSolidChar } from '../chapter/room-level.js';
 import { sceneFor, buildScene, sceneFromData, SCENE_OPTS, drawSceneBack, buildRim, buildInteriorMask, drawSceneFg } from './scene.js';
 import { ROOMS, DOORS } from '../chapter/rooms.js';
+import { inlineWorkerUrl } from '../core/inline-worker.js';
 
 // Presentation options (js/core/settings.js writes these; defaults = full presentation).
 export const ENV_OPTS = {
@@ -105,8 +106,9 @@ function sceneWorker() {
   if (worker || workerOff) return worker;
   try {
     const proto = typeof location !== 'undefined' ? location.protocol : '';
-    if (typeof Worker === 'undefined' || !/^https?:$/.test(proto) || /[?&]prefetch=0\b/.test(location.search)) { workerOff = true; return null; }
-    worker = new Worker(new URL('./scene-worker.js', import.meta.url), { type: 'module' });
+    const url = inlineWorkerUrl('scene');
+    if (typeof Worker === 'undefined' || (!url && !/^https?:$/.test(proto)) || /[?&]prefetch=0\b/.test(location.search)) { workerOff = true; return null; }
+    worker = url ? new Worker(url) : new Worker(new URL('./scene-worker.js', import.meta.url), { type: 'module' });
     worker.onmessage = (e) => {
       const m = e.data;
       pending.delete(m.key);

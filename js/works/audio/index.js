@@ -10,10 +10,11 @@ import { route } from './events.js';
 import { createEngine } from './engine.js';
 import { setPlayRouter, onAudio } from '../../core/audio.js';
 import { setAudioOwner, loadWorksAudio } from './settings.js';
+import { inlineWorkerUrl } from '../../core/inline-worker.js';
 
 export function installWorksAudio({ world, menu }) {
   loadWorksAudio();
-  const engine = createEngine({ workerUrl: new URL('./worker.js', import.meta.url) });
+  const engine = createEngine({ workerUrl: inlineWorkerUrl('audio') || new URL('./worker.js', import.meta.url) });
   const observer = createObserver();
   const title = () => !!(menu.open && menu.home && menu.root === 'works');
   const owns = () => !!world.works || title();
