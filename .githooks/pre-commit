@@ -1,0 +1,10 @@
+#!/bin/sh
+# JUMP: no commits on the protected branches. Work on a topic branch and open a PR (see AGENTS.md).
+branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null)
+case "$branch" in
+  main|original)
+    echo "JUMP: you are on '$branch'. Commits here are not allowed." >&2
+    echo "      Make a topic branch and open a PR:  git switch -c fix/<name>   (see AGENTS.md)" >&2
+    exit 1 ;;
+esac
+exit 0

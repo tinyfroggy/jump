@@ -102,7 +102,7 @@ file documents its full API at the top.
 
 ```
 PORT=8081 node tools/serve.mjs &     # once, from the worktree root
-PLAYWRIGHT_CORE=/home/mrfrog1/dev/afk/node_modules/playwright-core \
+PLAYWRIGHT_CORE=/path/to/node_modules/playwright-core \
   node tools/works/art/shots.mjs A1,A2 --out dist/mv04/shots/<you>
 ```
 

@@ -1,39 +1,37 @@
 # JUMP — development guide
 
-This copy is the `codex` branch's. `main` is kept untouched, so its copy still describes the older two-worktree layout.
+**How work is allowed to happen (branches, PRs, roles) is in `AGENTS.md`. Read it first.** This file is the technical detail.
 
-## Two games, one repository, one worktree
+## Branches
 
-Since 2026-12-13 there is a single worktree, `~/dev/jump`. Switch games with `git checkout`.
+Since 2026-12-13, `main` is **JUMP · The Unending Works**, the Metroidvania: 25 rooms, the Works HUD, Astra's art. It was the `codex` branch until then.
 
-| Game | Branch | Port |
+| Branch | What | Port by habit |
 |---|---|---|
-| **JUMP**, the original game: title, The First Trial, Training, Tutorial, Camera D, HUD C | `main` (untouched) | 8080 |
-| **JUMP · The Unending Works**, the Metroidvania: 25 rooms, the Works HUD, Astra's art | `codex` | 8081 |
-| The Works with Claude's art (kept for comparison and reuse) | `claude` | 8081 |
+| `main` | The game. Protected: PRs only, never a direct commit or push (`AGENTS.md`). | 8081 (owner), 8080 (`npm start`) |
+| `original` | The original JUMP: title, The First Trial, Training, Tutorial, Camera D, HUD C. A read-only archive, as `main` was on 2026-12-13 (c97390f). | 8080 |
+| `claude` | The Works with Claude's art, kept for comparison and reuse. | 8081 |
+| `codex`, `jump-metroidvania` | Retired names of older Works states. | |
 
-`codex` was called `jump-metroidvania` until 2026-12-13; the remote branch of that name is the older MV-03 state.
-
-- Both branches are authoritative, permanent and independently maintained.
-- **Never merge one into the other**, in either direction, and never rebase one onto the other.
-- A fix that both games need is committed on one branch and cherry-picked with `git cherry-pick -x` onto the other. One example is the stuck right-stick fix, `STICK_INTENT` in `js/core/input.js`. Check first that the other branch does not already have it.
-- `codex` started from `main` and still shares its engine: `js/core`, `js/entities`, `js/weapons`, `js/abilities`. A change to shared engine code on one branch is not on the other until it is cherry-picked deliberately.
-- Remote: `origin` is the private GitHub repository. `main`, `codex` and `claude` are pushed, with plain pushes and no force, and only when asked. Tags, experiment branches, delivery ZIPs and review media stay local.
+- `main` keeps the original game's history: the merge 7e1393f has both lines as parents and takes the Works' files.
+- A fix the original game also needs is cherry-picked onto a branch made from `original` (`git cherry-pick -x`), never merged.
+- Remote: `origin` is the private GitHub repository. Tags, experiment branches, delivery ZIPs and review media stay local.
 
 ## Run
 
-Use Node 18 or newer. There is nothing to install and no dependencies.
+Use Node 18 or newer. There is nothing to install and no dependencies. Once per clone, run `npm run setup` to turn on the git hooks.
 
 ```
-cd ~/dev/jump && git checkout main  && PORT=8080 node tools/serve.mjs    # the original game
-cd ~/dev/jump && git checkout codex && PORT=8081 node tools/serve.mjs    # The Unending Works
+npm start                              # http://127.0.0.1:8080/ (editors at /editor/)
+PORT=8081 node tools/serve.mjs         # the owner's usual port, which keeps that browser save
+git worktree add ../jump-original original && cd ../jump-original && PORT=8080 node tools/serve.mjs   # the original game
 ```
 
-Each game has its own origin, so saves and settings never mix. In the Works, all storage keys are prefixed with `jump-mv:` (`js/core/storage.js`).
+Each port is its own origin, so saves and settings never mix. In the Works, all storage keys are prefixed with `jump-mv:` (`js/core/storage.js`).
 
-## Developer tools (codex)
+## Developer tools
 
-With the Works server running, open http://127.0.0.1:8081/editor/ :
+With the dev server running, open http://127.0.0.1:8080/editor/ (or your port) :
 
 - **Room editor** (`editor/rooms.html`): paint room tiles, enemies and items, add new rooms and doors, validate, save and play-test.
 - **Room editor › Art layers** (Tab): place drawings on a room's sky, back and front layers (position, size, depth/parallax, see-through, repeat, animation), set the room's sky colours or hide its back wall.
@@ -53,38 +51,45 @@ New drawings start at the game's own sizes (`KINDS` in `editor/common.js`: hero 
 
 ## Share a build (Windows or any desktop)
 
-`node tools/pack-windows.mjs [ref=main]` bundles a commit's `index.html` and `js/` into one offline `JUMP.html` (local esbuild, `--esbuild <path>` to override) plus a README. It writes `dist/share/JUMP-<ref>-<commit>.zip` (about 150 KB). The player unzips it and double-clicks `JUMP.html`; it runs in Edge, Chrome or Firefox from `file://`, and saves stay in that browser. With `--dev` (codex), the ZIP also holds `JUMP-dev/` and `START-EDITOR.bat`. `JUMP-dev/` has the game, editors, tools and tests (a git archive of the ref, with personal paths removed). The `.bat` checks for Node.js, sets `PORT=8080` and `JUMP_WORK`, opens the browser and runs `tools/serve.mjs`. Port 8080 is fixed so that the editor-hosted game keeps its save across versions.
+`node tools/pack-windows.mjs [ref=main]` bundles a commit's `index.html` and `js/` into one offline `JUMP.html` (local esbuild, `--esbuild <path>` to override) plus a README. It writes `dist/share/JUMP-<ref>-<commit>.zip` (about 150 KB). The player unzips it and double-clicks `JUMP.html`; it runs in Edge, Chrome or Firefox from `file://`, and saves stay in that browser. With `--dev`, the ZIP also holds `JUMP-dev/` and `START-EDITOR.bat`. `JUMP-dev/` has the game, editors, tools and tests (a git archive of the ref, with personal paths removed). The `.bat` checks for Node.js, sets `PORT=8080` and `JUMP_WORK`, opens the browser and runs `tools/serve.mjs`. Port 8080 is fixed so that the editor-hosted game keeps its save across versions.
 
 ## Test
 
 ```
-node --test tests/                       # both branches: the whole suite must pass
+npm test                                 # the whole suite must pass (CI runs it on every PR)
 node tools/works/door-audit.mjs          # Works: every boss gate and shutter sealed while shut (exit 0)
 ```
 
 Browser checks run in headless Chromium. Set `PLAYWRIGHT_CORE=/path/to/node_modules/playwright-core` and start the game's server first:
 
-- **main:** `node tools/chapter/browser-smoke.mjs` uses http://127.0.0.1:8080/. Set `JUMP_URL` to change it.
-- **Works:**
-  - `node tools/works/browser-smoke.mjs` uses http://127.0.0.1:8081/.
+- **Works (`main`):** these use http://127.0.0.1:8081/ (`PORT=8081 node tools/serve.mjs`). Set `JUMP_URL` to use another address.
+  - `node tools/works/browser-smoke.mjs` loads the page as a player gets it.
   - `node tools/works/run-routes.mjs` runs the route bots from a fresh save.
   - `node tools/works/reach.mjs` runs reachability with the real physics.
   - `node tools/works/perf.mjs` measures frame cost per room.
+- **The original game (`original`):** `node tools/chapter/browser-smoke.mjs` uses http://127.0.0.1:8080/.
 
 Generated output goes to `dist/`, which is ignored by git. Do not commit generated media or ZIPs.
 
-## Temporary worktrees
+## Work on a change
 
-Do task work in a temporary worktree created from the game's branch, never on the other game's branch:
+Every change is a topic branch and a PR into `main`, made in its own worktree so nobody's open editor work is touched. The full workflow, the branch names and the roles are in `AGENTS.md`.
 
 ```
-git worktree add ../jump-<task> -b <task> codex     # or: main
-# ... work, test, commit ...
-cd ~/dev/jump && git checkout codex && git merge --ff-only <task>
-git worktree remove ../jump-<task> && git branch -d <task>
+git fetch origin && git worktree add ../jump-<task> -b <topic>/<task> origin/main
+# ... work, npm test, commit explicit paths ...
+git push -u origin <topic>/<task> && gh pr create --base main --fill
+git worktree remove ../jump-<task>          # after the merge
 ```
 
 Never use `git worktree remove --force` on a worktree that may hold unsaved work.
+
+**Guards.** GitHub's branch rules need a paid plan for a private repository, so for now:
+- `.githooks/` (turned on by `npm run setup`) refuses commits on `main` and pushes to `main` or `original`;
+- the `main-guard` workflow turns red and opens an issue if a commit reaches `main` without a merged PR;
+- the `checks` workflow runs the tests on every PR.
+
+`tools/protect-main.sh` turns on the real GitHub rules once the plan allows it (PRs only, one approval, `test` green, no force-push).
 
 ## Restoring past experiments
 
@@ -103,7 +108,7 @@ Art Lab code is never merged into a production branch. Production-relevant parts
 
 ## Art direction
 
-- **The original game (`main`)** keeps its M4 / M4.1 visual identity and HUD C.
-- **The Unending Works** uses **B3 · The Lower Jaw** wherever finished B3 art exists: the hero, the Runner, the Palm/Lookout, orbs, rivets, levers, and the Counterweight chamber (B6) with its boss. Everything else keeps the Works art. See `js/works/b3/README.md` on `codex`.
-- **All new drawing is done by Astra 6.3** (Codex `gpt-6.3-astra`, medium effort), never Sol 6.2. Rolling B3 out to more rooms or enemies is new art and needs its own brief.
-- B3 is never added to `main`, and nothing from the Works (rooms, systems, HUD, title) is added to the original game.
+- **The original game (`original`)** keeps its M4 / M4.1 visual identity and HUD C.
+- **The Unending Works** uses **B3 · The Lower Jaw** wherever finished B3 art exists: the hero, the Runner, the Palm/Lookout, orbs, rivets, levers, and the Counterweight chamber (B6) with its boss. Everything else keeps the Works art. See `js/works/b3/README.md`.
+- **New drawing by agents is done by Astra 6.3** (Codex `gpt-6.3-astra`, medium effort), never Sol 6.2. Contributors may also draw by hand in the Art editor. Rolling B3 out to more rooms or enemies is new art and needs its own brief.
+- Nothing from the Works (B3, rooms, systems, HUD, title) is added to the original game on `original`.

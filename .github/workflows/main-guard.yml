@@ -1,0 +1,49 @@
+# GitHub's own branch protection needs a paid plan for private repositories, so this job
+# raises the alarm instead: every new commit on main must come from a merged pull request.
+# A direct push turns this job red and opens an issue. (tools/protect-main.sh turns on the
+# real protection once the plan allows it.)
+name: main-guard
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  pull-requests: read
+  issues: write
+jobs:
+  only-from-pull-requests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every pushed commit belongs to a merged PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+          PUSHER: ${{ github.event.pusher.name }}
+          FORCED: ${{ github.event.forced }}
+        run: |
+          if [ "$FORCED" = "true" ]; then
+            reason="main was force-pushed by $PUSHER ($BEFORE -> $AFTER)."
+          else
+            # The commits this push added, oldest first (at most 250 via the compare API).
+            shas=$(gh api "repos/$REPO/compare/$BEFORE...$AFTER" --jq '.commits[].sha' 2>/dev/null || echo "$AFTER")
+            stray=""
+            for sha in $shas; do
+              ok=""
+              for try in 1 2 3 4 5 6; do
+                n=$(gh api "repos/$REPO/commits/$sha/pulls" --jq '[.[] | select(.merged_at != null and .base.ref == "main")] | length')
+                if [ "$n" -gt 0 ]; then ok=1; break; fi
+                sleep 10
+              done
+              [ -n "$ok" ] || stray="$stray $sha"
+            done
+            [ -z "$stray" ] && { echo "Every commit came from a merged PR."; exit 0; }
+            reason="$PUSHER pushed commits to main without a pull request:$stray"
+          fi
+          echo "::error::$reason"
+          gh issue create --repo "$REPO" --title "Direct push to main" \
+            --body "$reason
+
+          Every change to main goes through a pull request (see AGENTS.md). Please move the work to a topic branch, open a PR, and talk to the owner before anything else lands on main." || true
+          exit 1

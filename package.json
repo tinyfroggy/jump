@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "setup": "git config core.hooksPath .githooks",
     "start": "node tools/serve.mjs",
     "test": "node --test tests/",
     "measure": "node tests/measure.mjs"
