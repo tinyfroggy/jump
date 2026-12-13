@@ -12,7 +12,8 @@
     .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 22px 0; }
     .card { display: block; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); text-decoration: none; color: var(--text); }
     .card:hover { border-color: var(--gold); }
-    .card b { color: var(--gold); font-size: 15px; }
+    .card b { color: var(--gold); font-size: 15px; display: flex; align-items: center; gap: 8px; }
+    .card b svg.ic { width: 22px; height: 22px; }
     h2 { font-size: 13px; color: var(--gold); margin: 26px 0 8px; letter-spacing: .08em; text-transform: uppercase; }
     li { margin: 4px 0; line-height: 1.5; }
     code { background: var(--panel2); padding: 1px 5px; border-radius: 3px; }
@@ -23,8 +24,8 @@
     <h1>JUMP · DEVELOPER TOOLS</h1>
     <div class="hint" id="server">checking the dev server…</div>
     <div class="cards">
-      <a class="card" href="rooms.html"><b>Room editor →</b><p>Paint rooms tile by tile: rock, planks, spikes, slag, anchors, enemies, bosses, items and your own blocks. Switch to <b>Art layers</b> (Tab) to place your drawings as the sky, background or foreground: moons, buildings, signs, anything. Add new rooms to the world map with their doors, check them with the game's own rules, save and play-test.</p></a>
-      <a class="card" href="sprites.html"><b>Art editor →</b><p>Draw anything up to 512 x 512 with palettes, brushes, shapes and animation frames, or start from one of the game's sprites. <b>Use it in the game</b> turns a drawing into a new enemy or boss, a block, or the new look of the hero, a weapon, an enemy or any other game sprite.</p></a>
+      <a class="card" href="rooms.html"><b data-icon="tiles">Room editor</b><p>Paint rooms tile by tile: rock, planks, spikes, slag, anchors, enemies, bosses, items and your own blocks. Switch to <b>Art layers</b> (Tab) to place your drawings as the sky, background or foreground: moons, buildings, signs, anything. Add new rooms to the world map with their doors, check them with the game's own rules, save and play-test.</p></a>
+      <a class="card" href="sprites.html"><b data-icon="image">Art editor</b><p>Draw anything up to 512 x 512 with palettes, brushes, shapes and animation frames, or start from one of the game's sprites. <b>Use it in the game</b> turns a drawing into a new enemy or boss, a block, or the new look of the hero, a weapon, an enemy or any other game sprite.</p></a>
     </div>
     <h2>How it works</h2>
     <ol>
@@ -49,6 +50,8 @@
   </div>
   <script type="module">
     import { serverUp } from './common.js';
+    import { startIcons } from './icons.js';
+    startIcons();
     serverUp().then(up => {
       document.getElementById('server').innerHTML = up ? '<span style="color:var(--green)">Dev server found: saving is on.</span>'
         : '<span style="color:var(--red)">No dev server: the editors can only export. Start it with PORT=8081 node tools/serve.mjs</span>';

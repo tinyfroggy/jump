@@ -3,6 +3,7 @@
 // enemy or boss (a digit glyph 1-9 placed with the room editor), a block painted in rooms, a picture
 // on a room's art layers (placed with the room editor), or the new look of a game sprite or enemy.
 import { $, h, toast, download, downloadUrl, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, rowsCanvas, BEHAVIOURS, EMPTY, KINDS, BLOCK_BASES, FOE_KINDS } from './common.js';
+import { startIcons, infoTip } from './icons.js';
 
 const CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const MAXPX = 512;
@@ -39,8 +40,8 @@ function newDialog() {
   kind.onchange();
   dlg.replaceChildren(h('h3', {}, 'New drawing'),
     h('div', { class: 'row' }, h('label', {}, 'What is it'), kind), hint,
-    h('div', { class: 'row' }, h('label', {}, 'Name'), nm, h('span', { class: 'hint' }, 'lower case, digits, _')),
-    h('div', { class: 'row' }, h('label', {}, 'Size'), w, h('span', {}, 'x'), hh, h('span', { class: 'hint' }, `pixels, up to ${MAXPX}; a tile is 16, the screen 480 x 270`)),
+    h('div', { class: 'row' }, h('label', {}, 'Name'), nm, infoTip('lower case, digits, _')),
+    h('div', { class: 'row' }, h('label', {}, 'Size'), w, h('span', {}, 'x'), hh, infoTip(`pixels, up to ${MAXPX}; a tile is 16, the screen 480 x 270`)),
     h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => {
       const n = nm.value.trim().toLowerCase();
       if (!NAME_RE.test(n)) return toast('Name: lower case letters, digits and _, starting with a letter.');
@@ -215,7 +216,8 @@ cv.addEventListener('wheel', e => {
   draw();
 }, { passive: false });
 
-const TOOLS = [['pencil', 'Pencil', 'B'], ['erase', 'Eraser', 'E'], ['fill', 'Bucket', 'F'], ['line', 'Line', 'L'], ['rect', 'Box', 'O'], ['frect', 'Fill rect', 'R'], ['circle', 'Circle', 'C'], ['fcircle', 'Fill circle', 'V'], ['pick', 'Pick', 'I']];
+const TOOLS = [['pencil', 'Pencil', 'B'], ['erase', 'Eraser', 'E'], ['fill', 'Bucket', 'F'], ['line', 'Line', 'L'], ['rect', 'Box', 'O'], ['frect', 'Fill rect', 'R'], ['circle', 'Circle', 'C'], ['fcircle', 'Fill circle', 'V'], ['pick', 'Pick a colour', 'I']];
+const TOOL_ICON = { pencil: 'pencil', erase: 'eraser', fill: 'bucket', line: 'line', rect: 'box', frect: 'frect', circle: 'circle', fcircle: 'fcircle', pick: 'pick' };
 function setTool(t) { tool = t; for (const b of document.querySelectorAll('.tool')) b.classList.toggle('on', b.dataset.t === t); }
 function setColour(ch) {
   colour = ch;
@@ -297,23 +299,22 @@ function renderSize() { if (!name) return; $('#w').value = W(); $('#h').value = 
 function renderUse() {
   const box = $('#foe'), out = [];
   if (!name) { box.replaceChildren(h('div', { class: 'hint' }, 'Pick or make a drawing first.')); return; }
-  const sec = (title, ...kids) => out.push(h('div', { class: 'item use' }, h('b', {}, title), ...kids));
+  const sec = (icon, title, tip, ...kids) => out.push(h('div', { class: 'item use' }, h('b', { 'data-icon': icon }, title, tip ? infoTip(tip) : ''), ...kids));
   // Enemy or boss
   const mine = Object.entries(data.foes).filter(([, f]) => f.sprite === name);
   const free = [...'123456789'].filter(gl => !data.foes[gl]);
-  sec('Enemy or boss',
+  sec('skull', 'Enemy or boss', 'Placed in rooms with its number (Room editor › Your enemies). It moves and attacks like one of the game\'s enemies; you pick its name, health and size. Tick Boss for a health bar and up to 999 health.',
     ...mine.map(([gl, f]) => h('div', { class: 'row' }, h('span', {}, `${gl} · ${f.name}`), h('span', { class: 'hint' }, `${f.base}, ${f.hp} hp${f.size > 1 ? `, ${f.size}x big` : ''}${f.boss ? ', boss' : ''}`), h('span', { class: 'grow' }),
       h('button', { onclick: () => editFoe(gl) }, 'Edit'),
       h('button', { class: 'danger', onclick: () => { if (confirm(`Remove enemy ${gl} (${f.name})? Rooms that still place it will fail the checks until you erase it there.`)) { delete data.foes[gl]; setDirty(true); renderUse(); renderList(); } } }, 'Remove'))),
-    mine.length ? '' : free.length ? h('button', { class: 'primary', onclick: () => editFoe(free[0], true) }, `Make "${name}" an enemy or boss`) : h('div', { class: 'hint' }, 'All nine enemy slots (1-9) are in use.'),
-    h('div', { class: 'hint' }, 'Placed in rooms with its number (Room editor › Your enemies). It moves and attacks like one of the game\'s enemies.'));
+    mine.length ? '' : free.length ? h('button', { class: 'primary', onclick: () => editFoe(free[0], true) }, 'Make it an enemy or boss') : h('div', { class: 'hint' }, 'All nine enemy slots (1-9) are in use.'));
   // Block
   const blk = data.blocks[name];
   const baseSel = h('select', { onchange: e => { data.blocks[name].base = e.target.value; setDirty(true); } }, Object.entries(BLOCK_BASES).map(([b, label]) => h('option', { value: b, selected: blk && blk.base === b }, label)));
-  sec('Block',
+  sec('tiles', 'Block', 'A block is painted in rooms with the Room editor (Your blocks). It looks like your drawing and behaves like the tile you pick here.',
     blk ? h('div', { class: 'row' }, h('label', {}, 'Acts like'), baseSel) : h('button', { onclick: () => { data.blocks[name] = { art: name, base: '#' }; setDirty(true); renderUse(); renderList(); } }, 'Make it a block'),
     blk ? h('div', { class: 'row' }, h('span', { class: 'grow' }), h('button', { class: 'danger', onclick: () => { if (blockUsed(name) && !confirm('Rooms use this block: they go back to plain tiles. Remove?')) return; delete data.blocks[name]; setDirty(true); renderUse(); renderList(); } }, 'Not a block')) : '',
-    h('div', { class: 'hint' }, `Painted in rooms with the Room editor (Your blocks).${W() !== 16 || H() !== 16 ? ' A block is 16 x 16: this drawing will be squeezed to fit.' : ''}`));
+    W() !== 16 || H() !== 16 ? h('div', { class: 'hint', style: 'color:var(--gold)' }, 'A block is 16 x 16: this drawing will be squeezed to fit.') : '');
   // Redraw a game sprite or enemy
   const targets = Object.entries(data.reskins).filter(([, v]) => v === name);
   const pick = h('select', {}, h('option', { value: '' }, 'Pick what to replace…'),
@@ -327,16 +328,15 @@ function renderUse() {
     info.replaceChildren(gs ? (ow === W() && oh === H() ? `Same size (${ow} x ${oh}).` : `The game's is ${ow} x ${oh}, yours ${W()} x ${H()}. Weapons, bullets and icons should keep their size.`) : 'The enemy keeps its body (hit box); your drawing stands on its feet.',
       gs && (ow !== W() || oh !== H()) ? h('button', { onclick: () => { $('#w').value = ow; $('#h').value = oh; $('#anchor').value = 'center'; resizeSprite(); pick.onchange(); } }, 'Match its size') : '');
   };
-  sec('Replace game art',
-    ...targets.map(([k]) => h('div', { class: 'row' }, h('span', {}, `replaces ${FOE_KINDS[k] || k}`), h('span', { class: 'grow' }), h('button', { class: 'danger', onclick: () => { delete data.reskins[k]; setDirty(true); renderUse(); renderList(); } }, 'Undo'))),
+  sec('swap', 'Replace game art', 'Your drawing shows in the game in place of the original: the hero, a weapon, a shot, an enemy, anything. Redraw every player_ pose for a whole new hero.',
+    ...targets.map(([k]) => h('div', { class: 'row' }, h('span', {}, `replaces ${FOE_KINDS[k] || k}`), h('span', { class: 'grow' }), h('button', { class: 'danger', title: 'Stop replacing it: the game shows the original again', onclick: () => { delete data.reskins[k]; setDirty(true); renderUse(); renderList(); } }, 'Undo'))),
     h('div', { class: 'row' }, pick, h('button', { onclick: () => {
       const k = pick.value; if (!k) return toast('Pick what to replace first.');
       if (data.reskins[k] && data.reskins[k] !== name && !confirm(`${k} is already replaced by "${data.reskins[k]}". Use "${name}" instead?`)) return;
       data.reskins[k] = name; setDirty(true); renderUse(); renderList();
       toast(`Saved, the game shows "${name}" in place of ${k} (in the Works).`, 4000);
-    } }, 'Replace')), info,
-    h('div', { class: 'hint' }, 'Your drawing shows in the game in place of the original. Redraw every player_ pose for a whole new hero.'));
-  sec('Room art', h('div', { class: 'hint' }, 'Buildings, moons, machines, signs, anything: place it on a room\'s sky, back or front layer with the Room editor › Art layers. No setting needed here.'));
+    } }, 'Replace')), info);
+  sec('building', 'Room art', 'Buildings, moons, machines, signs, anything: place it on a room\'s sky, back or front layer with the Room editor › Art layers. No setting needed here.', h('a', { href: 'rooms.html#mode=art', 'data-icon': 'layers' }, 'Room editor › Art layers'));
   box.replaceChildren(...out);
 }
 const blockUsed = n => Object.values(data.scenery || {}).some(sc => Object.values(sc.tiles || {}).includes(n));
@@ -357,13 +357,13 @@ function editFoe(gl, fresh) {
   const look = h('select', {}, Object.keys(data.sprites).sort().map(n => h('option', { value: n, selected: n === f.sprite }, n)));
   const slot = h('select', {}, [...'123456789'].filter(x => x === gl || !data.foes[x]).map(x => h('option', { value: x, selected: x === gl }, x)));
   dlg.replaceChildren(h('h3', {}, fresh ? 'New enemy' : `Enemy ${gl}`),
-    h('div', { class: 'row' }, h('label', {}, 'Name'), nm, h('span', { class: 'hint' }, 'a boss shows it on its health bar')),
-    h('div', { class: 'row' }, h('label', {}, 'Number'), slot, h('span', { class: 'hint' }, 'the key used to place it in rooms')),
+    h('div', { class: 'row' }, h('label', {}, 'Name'), nm, infoTip('a boss shows it on its health bar')),
+    h('div', { class: 'row' }, h('label', {}, 'Number'), slot, infoTip('the key used to place it in rooms')),
     h('div', { class: 'row' }, h('label', {}, 'Behaves'), base), desc,
-    h('div', { class: 'row' }, h('label', {}, 'Health'), hp, h('span', { class: 'hint' }, 'a sword hit does 1; the Salvager has 2, the Piston 5, the Choir 7; a boss 40-150')),
-    h('div', { class: 'row' }, h('label', {}, 'Size'), size, h('span', { class: 'hint' }, 'scales the drawing and its body; leave room around it')),
-    h('div', { class: 'row' }, h('label', {}, 'Boss'), boss, h('span', { class: 'hint' }, 'a health bar with its name while it is on screen; up to 999 health')),
-    h('div', { class: 'row' }, h('label', {}, 'Floats'), air, h('span', { class: 'hint' }, 'drawn centred in its tile, not standing on the floor')),
+    h('div', { class: 'row' }, h('label', {}, 'Health'), hp, infoTip('a sword hit does 1; the Salvager has 2, the Piston 5, the Choir 7; a boss 40-150')),
+    h('div', { class: 'row' }, h('label', {}, 'Size'), size, infoTip('scales the drawing and its body; leave room around it')),
+    h('div', { class: 'row' }, h('label', {}, 'Boss'), boss, infoTip('a health bar with its name while it is on screen; up to 999 health')),
+    h('div', { class: 'row' }, h('label', {}, 'Floats'), air, infoTip('drawn centred in its tile, not standing on the floor')),
     h('div', { class: 'row' }, h('label', {}, 'Looks'), look),
     h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => {
       if (!fresh && slot.value !== gl) delete data.foes[gl];
@@ -572,9 +572,10 @@ function help() {
 
 // --- boot -----------------------------------------------------------------------------------
 async function boot() {
+  startIcons();
   [data, GAME] = await Promise.all([loadData(), loadGameSprites()]);
   GAME = { ...GAME };
-  $('#tools').replaceChildren(...TOOLS.map(([t, nm, key]) => h('button', { class: 'tool', 'data-t': t, title: `${nm} (${key})`, onclick: () => setTool(t) }, nm)));
+  $('#tools').replaceChildren(...TOOLS.map(([t, nm, key]) => h('button', { class: 'tool ic', 'data-t': t, 'data-icon': TOOL_ICON[t], title: `${nm} (${key})`, onclick: () => setTool(t) }, nm)));
   setTool('pencil');
   const pick = $('#fromgame');
   const groups = { 'Works foes and people': k => k.startsWith('wk_'), 'Hero': k => k.startsWith('player_') || k.startsWith('hero_'), 'Weapons and shots': k => /^(weapon_|proj_|icon_)/.test(k), 'Chapter': k => k.startsWith('en_') || k.startsWith('ch_') || k.startsWith('boss_'), 'Others': () => true };

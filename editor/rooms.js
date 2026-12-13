@@ -7,6 +7,7 @@ import { RECTS, CW, CH } from '../js/works/layout.js';
 import { ROOMS } from '../js/works/rooms.js';
 import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY, BLOCK_BASES } from './common.js';
 import { roomMid } from '../js/works/custom-art.js';
+import { startIcons, infoTip } from './icons.js';
 
 const T = 16; // layer pixels per tile
 let data = EMPTY();
@@ -371,7 +372,8 @@ cv.addEventListener('wheel', e => {
   cur.view = { ...view }; draw();
 }, { passive: false });
 
-const TOOLS = [['pencil', 'Pencil', 'B'], ['rect', 'Fill rect', 'R'], ['box', 'Box', 'O'], ['line', 'Line', 'L'], ['fill', 'Bucket', 'F'], ['pick', 'Pick', 'I'], ['pan', 'Pan', 'H']];
+const TOOLS = [['pencil', 'Pencil', 'B'], ['rect', 'Fill rect', 'R'], ['box', 'Box', 'O'], ['line', 'Line', 'L'], ['fill', 'Bucket', 'F'], ['pick', 'Pick a tile', 'I'], ['pan', 'Move the view', 'H']];
+const TOOL_ICON = { pencil: 'pencil', rect: 'frect', box: 'box', line: 'line', fill: 'bucket', pick: 'pick', pan: 'pan' };
 function setTool(t) { tool = t; for (const b of document.querySelectorAll('.tool')) b.classList.toggle('on', b.dataset.t === t); }
 function setBrush(ch) {
   const blk = ch.startsWith('blk:') && data.blocks[ch.slice(4)];
@@ -406,18 +408,19 @@ addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.retur
 
 // --- panels ----------------------------------------------------------------------------------
 function buildTools() {
-  $('#tools').replaceChildren(...TOOLS.map(([t, name, key]) => h('button', { class: 'tool', 'data-t': t, title: `${name} (${key})`, onclick: () => setTool(t) }, `${name}`)));
+  $('#tools').replaceChildren(...TOOLS.map(([t, name, key]) => h('button', { class: 'tool ic', 'data-t': t, 'data-icon': TOOL_ICON[t], title: `${name} (${key})`, onclick: () => setTool(t) }, `${name}`)));
   setTool(tool);
   $('#size').onchange = e => { brushSize = +e.target.value; };
   $('#grid').onchange = e => { showGrid = e.target.checked; draw(); };
 }
 function buildBrushes() {
   const groups = [['terrain', 'Terrain'], ['blocks', 'Your blocks'], ['hazard', 'Hazards'], ['foe', 'Enemies'], ['custom', 'Your enemies'], ['item', 'Items'], ['special', 'Shipped-room pieces']];
+  const GI = { terrain: 'tiles', blocks: 'star', hazard: 'warn', foe: 'skull', custom: 'crown', item: 'gem', special: 'room' };
   const out = [];
   for (const [grp, title] of groups) {
     if (grp === 'blocks') {
       const names = Object.keys(data.blocks).filter(n => data.sprites[data.blocks[n].art]).sort();
-      out.push(h('h2', {}, title));
+      out.push(h('h2', { 'data-icon': GI[grp] }, title));
       if (!names.length) { out.push(h('div', { class: 'hint' }, 'None yet. Draw a 16 x 16 block in the ', h('a', { href: 'sprites.html' }, 'Art editor'), ' and choose "Make it a block".')); continue; }
       out.push(h('div', { class: 'brushes' }, names.map(n => { const key = `blk:${n}`, b = data.blocks[n];
         return h('div', { class: 'brush' + (n === brushBlock ? ' on' : ''), 'data-ch': key, title: `${n}: ${BLOCK_BASES[b.base] || b.base}`, onclick: () => setBrush(key) }, brushSwatch(key), h('span', {}, n), h('span', { class: 'k' }, b.base === '.' ? 'deco' : b.base)); })));
@@ -425,8 +428,8 @@ function buildBrushes() {
     }
     let list = grp === 'custom' ? Object.keys(data.foes).sort() : Object.keys(GLYPHS).filter(ch => GLYPHS[ch].group === grp);
     if (grp === 'special' && cur && cur.isNew) continue;
-    if (grp === 'custom' && !list.length) { out.push(h('h2', {}, title), h('div', { class: 'hint' }, 'None yet. Draw one in the ', h('a', { href: 'sprites.html' }, 'Art editor'), ' and make it an enemy or boss.')); continue; }
-    out.push(h('h2', {}, title));
+    if (grp === 'custom' && !list.length) { out.push(h('h2', { 'data-icon': GI[grp] }, title), h('div', { class: 'hint' }, 'None yet. Draw one in the ', h('a', { href: 'sprites.html' }, 'Art editor'), ' and make it an enemy or boss.')); continue; }
+    out.push(h('h2', { 'data-icon': GI[grp] }, title));
     out.push(h('div', { class: 'brushes' }, list.map(ch => {
       const G = GLYPHS[ch] || {}, f = data.foes[ch];
       return h('div', { class: 'brush' + (ch === brush && !brushBlock ? ' on' : ''), 'data-ch': ch, title: f ? `${f.name}: ${f.base}, ${f.hp} hp (glyph ${ch})` : `${G.name} (glyph ${ch})`, onclick: () => setBrush(ch) },
@@ -460,13 +463,13 @@ function renderProps() {
       h('option', { value: '' }, 'district default'), ...shippedIds().map(s => h('option', { value: s, selected: r.like === s }, `like ${s} ${ROOMS[s] ? ROOMS[s].name : ''}`)))));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Size'), `${b.w} x ${b.h} screens (${b.cols} x ${b.rows} tiles)`));
     out.push(h('div', { class: 'row' }, h('button', { class: 'danger', onclick: () => deleteRoom(id) }, 'Delete room')));
-    out.push(h('div', { class: 'hint' }, 'A new room uses its district\'s sky and terrain look with a bare back wall: dress it up in Art layers (Tab).'));
+    out.push(h('div', { class: 'hint', 'data-fold': '' }, 'A new room uses its district\'s sky and terrain look with a bare back wall: dress it up in Art layers (Tab).'));
   } else {
     out.push(h('div', { class: 'row' }, h('label', {}, 'Id'), h('b', {}, id), data.overrides[id] ? h('span', { class: 'badge' }, 'edited') : ''));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Name'), ROOMS[id] ? ROOMS[id].name : id));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Size'), `${b.w} x ${b.h} screens (${b.cols} x ${b.rows} tiles)`));
     if (data.overrides[id]) out.push(h('div', { class: 'row' }, h('button', { class: 'danger', onclick: () => revert(id) }, 'Revert to the shipped map')));
-    out.push(h('div', { class: 'hint' }, 'A shipped room keeps its painted background, so big changes may not match the art (Art layers can hide or add to it). Doors are kept open by the build.'));
+    out.push(h('div', { class: 'hint', 'data-fold': '' }, 'A shipped room keeps its painted background, so big changes may not match the art (Art layers can hide or add to it). Doors are kept open by the build.'));
   }
   $('#props').replaceChildren(...out);
 }
@@ -490,7 +493,7 @@ function renderDoors() {
   if (can.length) out.push(h('div', { class: 'row' }, h('select', { id: 'addto' }, can.map(n => h('option', { value: n }, `${n} ${data.rooms[n] ? data.rooms[n].name : ROOMS[n] ? ROOMS[n].name : ''}`))),
     h('button', { onclick: () => { data.doors.push([id, $('#addto').value, {}]); setDirty(true); refreshUi(); } }, '+ Add door')));
   else if (data.rooms[id]) out.push(h('div', { class: 'hint' }, 'No free neighbour. A door needs a room next to this one on the world map.'));
-  out.push(h('div', { class: 'hint' }, 'A new door also tunnels through up to 6 tiles of rock behind it on both sides.'));
+  out.push(h('div', { class: 'hint', 'data-fold': '' }, 'A new door also tunnels through up to 6 tiles of rock behind it on both sides.'));
   $('#doors').replaceChildren(...out);
 }
 function readingOrder(ch) { const out = []; cur.grid.forEach((row, r) => row.forEach((x, c) => { if (x === ch) out.push([c, r]); })); return out; }
@@ -583,8 +586,8 @@ function newRoomDialog() {
   dlg.replaceChildren(h('h3', {}, 'New room'),
     h('div', { class: 'row' }, h('label', {}, 'District'), pick),
     h('div', { class: 'row' }, h('label', {}, 'Name'), name),
-    h('div', { class: 'row' }, h('label', {}, 'Width'), w, h('span', { class: 'hint' }, 'screens (30 tiles each)')),
-    h('div', { class: 'row' }, h('label', {}, 'Height'), hh, h('span', { class: 'hint' }, 'screens (17 tiles each)')),
+    h('div', { class: 'row' }, h('label', {}, 'Width'), w, infoTip('screens (30 tiles each)')),
+    h('div', { class: 'row' }, h('label', {}, 'Height'), hh, infoTip('screens (17 tiles each)')),
     h('p', { class: 'hint' }, 'Next you click a free spot on the world map, next to the room it should connect to.'),
     h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => {
       placing = { district: pick.value, name: name.value.trim() || 'New Room', w: Math.max(1, Math.min(6, +w.value)), h: Math.max(1, Math.min(6, +hh.value)) };
@@ -876,8 +879,8 @@ function renderArt() {
   $('#look').replaceChildren(
     h('div', { class: 'row' }, h('label', { style: 'min-width:0' }, h('input', { type: 'checkbox', checked: !!sc.hideSky, onchange: e => setLook('hideSky', e.target.checked || undefined) }), ' my own sky colours')),
     sc.hideSky ? h('div', { class: 'row' }, h('label', {}, 'top'), col(0), h('label', { style: 'min-width:0' }, 'bottom'), col(1)) : '',
-    h('div', { class: 'row' }, h('label', { style: 'min-width:0' }, h('input', { type: 'checkbox', checked: !!sc.hideWall, onchange: e => setLook('hideWall', e.target.checked || undefined) }), ' hide the painted back wall')),
-    h('div', { class: 'hint' }, 'The tiles (rock, planks) always stay; this only changes the pictures behind them.'));
+    h('div', { class: 'row' }, h('label', { style: 'min-width:0' }, h('input', { type: 'checkbox', checked: !!sc.hideWall, onchange: e => setLook('hideWall', e.target.checked || undefined) }), ' hide the painted back wall'),
+      infoTip('The tiles (rock, planks) always stay; this only changes the pictures behind them.')));
   // the list of pictures
   $('#items').replaceChildren(...(items().length ? items().map((it, i) => h('div', { class: 'brush' + (i === sel ? ' on' : ''), onclick: () => { sel = i; renderArt(); draw(); } },
     h('span', {}, `${i + 1}. ${it.art}`), h('span', { class: 'k' }, `${LAYER_NAME[it.layer] || it.layer}${it.depth !== undefined && it.depth !== 1 ? ` · depth ${it.depth}` : ''}`))) : [h('div', { class: 'hint' }, 'None yet.')]));
@@ -886,23 +889,23 @@ function renderArt() {
 function renderItemProps() {
   const it = items()[sel], box = $('#itemProps');
   if (!it) { box.replaceChildren(h('div', { class: 'hint' }, 'Click a picture to change it.')); return; }
-  const num = (key, label, step, def, min, max, hint) => h('div', { class: 'row' }, h('label', {}, label),
-    h('input', { type: 'number', step, min, max, value: it[key] ?? def, onchange: e => { snapshot(); const v = +e.target.value; if (Number.isFinite(v)) it[key] = Math.max(min ?? -1e6, Math.min(max ?? 1e6, v)); setDirty(true); renderArt(); draw(); } }), hint ? h('span', { class: 'hint' }, hint) : '');
+  const num = (key, label, step, def, min, max, hint) => h('div', { class: 'row', title: hint }, h('label', {}, label),
+    h('input', { type: 'number', step, min, max, value: it[key] ?? def, onchange: e => { snapshot(); const v = +e.target.value; if (Number.isFinite(v)) it[key] = Math.max(min ?? -1e6, Math.min(max ?? 1e6, v)); setDirty(true); renderArt(); draw(); } }));
   const change = (k, v) => { snapshot(); if (v === undefined) delete it[k]; else it[k] = v; setDirty(true); renderArt(); draw(); };
   const depth = it.depth ?? defaultDepth(it.layer);
   box.replaceChildren(
     h('div', { class: 'row' }, h('label', {}, 'Drawing'), h('select', { onchange: e => change('art', e.target.value) }, Object.keys(data.sprites).sort().map(n => h('option', { value: n, selected: n === it.art }, n)))),
     h('div', { class: 'row' }, h('label', {}, 'Layer'), h('select', { onchange: e => change('layer', e.target.value) }, LAYERS.map(l => h('option', { value: l, selected: l === it.layer }, LAYER_NAME[l])))),
     num('x', 'x', 1, 0), num('y', 'y', 1, 0),
-    num('scale', 'Size', 0.5, 1, 0.25, 16, 'x times (1 = as drawn)'),
-    h('div', { class: 'row' }, h('label', {}, 'Depth'), h('select', { onchange: e => change('depth', +e.target.value) },
+    num('scale', 'Size', 0.5, 1, 0.25, 16, 'How many times bigger: 1 = as drawn, 2 = twice as big'),
+    h('div', { class: 'row', title: 'How the picture moves when the camera moves: 0 stays put on the screen, 1 moves with the room' }, h('label', {}, 'Depth'), h('select', { onchange: e => change('depth', +e.target.value) },
       ...(DEPTHS.some(([d]) => d === depth) ? [] : [h('option', { value: depth, selected: true }, `${depth}`)]),
       DEPTHS.map(([d, label]) => h('option', { value: d, selected: d === depth }, `${d}: ${label}`)))),
-    num('alpha', 'See-through', 0.1, 1, 0, 1, '1 = solid, 0.5 = half'),
-    num('repeat', 'Repeat every', 8, 0, 0, 4096, 'px sideways (0 = once)'),
-    num('fps', 'Animation', 1, data.sprites[it.art] && data.sprites[it.art].fps || 6, 1, 30, 'frames a second'),
+    num('alpha', 'See-through', 0.1, 1, 0, 1, '1 = solid, 0.5 = half see-through, 0 = invisible'),
+    num('repeat', 'Repeat every', 8, 0, 0, 4096, 'Repeat the picture sideways every this many pixels (0 = only once). Good for skylines and fences.'),
+    num('fps', 'Animation', 1, data.sprites[it.art] && data.sprites[it.art].fps || 6, 1, 30, 'Animation speed in frames a second'),
     h('div', { class: 'row' }, h('label', { style: 'min-width:0' }, h('input', { type: 'checkbox', checked: !!it.flip, onchange: e => change('flip', e.target.checked || undefined) }), ' mirrored')),
-    h('div', { class: 'row' }, h('button', { onclick: dupItem, title: 'Ctrl+D' }, 'Duplicate'), h('button', { onclick: () => order(-1), title: '[' }, 'Send back'), h('button', { onclick: () => order(1), title: ']' }, 'Bring forward'), h('button', { class: 'danger', onclick: delItem, title: 'Delete' }, 'Delete')));
+    h('div', { class: 'row' }, h('button', { onclick: dupItem, title: 'Ctrl+D' }, 'Duplicate'), h('button', { onclick: () => order(-1), title: 'Send back: behind the other pictures ([)' }, 'Send back'), h('button', { onclick: () => order(1), title: 'Bring forward: in front of the other pictures (])' }, 'Bring forward'), h('button', { class: 'danger', onclick: delItem, title: 'Delete' }, 'Delete')));
 }
 async function reloadArt() {
   const fresh = await loadData();
@@ -915,6 +918,7 @@ async function reloadArt() {
 
 // --- boot -----------------------------------------------------------------------------------
 async function boot() {
+  startIcons();
   [data, SPR] = await Promise.all([loadData(), loadGameSprites()]);
   for (const id of Object.keys(data.rooms)) if (MAPS[id]) savedNew.add(id);
   buildTools();

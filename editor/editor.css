@@ -56,3 +56,32 @@ dialog h3 { margin: 0 0 10px; color: var(--gold); font-size: 14px; }
 .kbd { display: inline-block; padding: 0 5px; border: 1px solid var(--line); border-radius: 3px; background: var(--panel2); font-size: 11px; }
 .help td { padding: 2px 10px 2px 0; vertical-align: top; }
 .badge { font-size: 10px; padding: 0 5px; border-radius: 3px; background: #3a2e14; color: var(--gold); margin-left: 6px; }
+
+/* icons (editor/icons.js) */
+svg.ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; }
+button, a[data-icon], label.tog { display: inline-flex; align-items: center; gap: 5px; }
+button.ic { padding: 4px 6px; }
+.ic > .lbl { display: none; }
+header button, header a[data-icon] { height: 28px; }
+header a[data-icon] { padding: 0 8px; border: 1px solid var(--line); border-radius: 4px; text-decoration: none; background: var(--panel2); }
+header a[data-icon]:hover { border-color: var(--gold); }
+aside h2 { display: flex; align-items: center; gap: 6px; }
+aside h2 svg.ic { width: 13px; height: 13px; vertical-align: 0; color: var(--gold); opacity: .8; }
+.info { display: inline-flex; color: var(--dim); cursor: help; margin-left: auto; }
+.info svg.ic { width: 14px; height: 14px; }
+.info:hover, .info:focus { color: var(--gold); outline: none; }
+.row > .info, .use b .info { margin-left: 4px; }
+.tools .tool { padding: 5px; }
+.tools .tool svg.ic { width: 18px; height: 18px; }
+label.tog { position: relative; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel2); color: var(--dim); cursor: pointer; min-width: 0 !important; user-select: none; }
+label.tog input { position: absolute; opacity: 0; width: 0; height: 0; margin: 0; }
+label.tog:hover { border-color: var(--gold); }
+label.tog:has(input:checked) { background: var(--sel); border-color: var(--gold); color: var(--gold); }
+label.tog:has(input:focus-visible) { outline: 2px solid var(--gold); outline-offset: 1px; }
+label.tog:not(.ic) .lbl { font-size: 12px; }
+.use b { display: flex; align-items: center; gap: 6px; }
+.use b svg.ic { color: var(--gold); }
+#tip { position: fixed; z-index: 100; max-width: 300px; padding: 5px 9px; background: #0b0a10f2; border: 1px solid var(--gold); border-radius: 5px; color: var(--text); font-size: 12px; line-height: 1.45; pointer-events: none; opacity: 0; transition: opacity .12s; box-shadow: 0 4px 14px #0008; }
+#tip.show { opacity: 1; }
+#tip .kbd { color: var(--gold); margin-left: 4px; }
+#tip { white-space: pre-line; }
