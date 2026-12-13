@@ -1092,6 +1092,7 @@ async function boot() {
   $('#server').innerHTML = up ? '<span style="color:var(--green)">dev server: saving on</span>' : '<span style="color:var(--red)">dev server not found: Export JSON only</span>';
   for (const b of ['#validate', '#save', '#play']) $(b).disabled = !up;
   const want = /room=([ABC]\d{1,2})/.exec(location.hash);
+  const wantTile = /tile=(\d+),(\d+)/.exec(location.hash); // e.g. from the Text editor: centre this tile
   const wantArt = /mode=art/.test(location.hash);
   setDirty(false);
   if (up) auto = autoSaver(() => save(true)); else $('#autosave').closest('label').hidden = true;
@@ -1099,5 +1100,6 @@ async function boot() {
   openRoom(want && (RECTS[want[1]] || data.rooms[want[1]]) ? want[1] : 'A1');
   setBrush('#');
   if (wantArt) setMode('art');
+  if (wantTile) focusTile(+wantTile[1], +wantTile[2]);
 }
 boot();
