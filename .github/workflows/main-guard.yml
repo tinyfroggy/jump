@@ -1,7 +1,6 @@
-# GitHub's own branch protection needs a paid plan for private repositories, so this job
-# raises the alarm instead: every new commit on main must come from a merged pull request.
-# A direct push turns this job red and opens an issue. (tools/protect-main.sh turns on the
-# real protection once the plan allows it.)
+# A second line of defence behind the GitHub rulesets (tools/protect-main.sh): every new commit on
+# main must come from a merged pull request. If one ever does not (rules switched off, a bypass),
+# this job turns red and opens an issue.
 name: main-guard
 on:
   push:

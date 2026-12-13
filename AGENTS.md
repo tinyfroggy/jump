@@ -8,15 +8,42 @@ Read this whole file before you change anything. It applies to every AI agent (C
 
 - No framework, no bundler, no npm dependencies. Node 22 or newer runs the dev server, the tools and the tests.
 - `npm start` serves the game at http://127.0.0.1:8080/ (set `PORT` to change it). The editors are at `/editor/`.
-- The owner is **tinyfroggy** on GitHub. Only the owner merges into `main`.
+- The repository is public: https://github.com/tinyfroggy/jump. The owner is **tinyfroggy**, and only the owner merges into `main`.
+- **GitHub enforces the rules.** `main` refuses direct pushes from everyone, the owner included. A change reaches `main` only as a pull request (PR) with green checks. Contributors' PRs also need the owner's approval.
+
+## If the person you work for is not a developer
+
+Many contributors here never touch git. They tell their agent what they want in plain words, like "make the second boss harder", "add a room after C4" or "send my new drawings to the game". **You do all the git and GitHub work for them,** and you follow every rule in this file while you do it.
+
+- **Do the whole loop yourself:** sync with `main`, make a branch, change the files, run the checks, commit, push and open the PR. Never ask them to type git commands.
+- **Speak plainly.** Say what you changed in the game and how to see it ("start the game, go to room C4, the new door is on the right"). Skip hashes and git jargon. If you must name something, explain it in one short sentence. For example: "A pull request is a proposal; the owner looks at it and adds it to the game."
+- **Always end with the PR link** and what happens next: "The owner will review it. When it's merged, it's in the game for everyone."
+- **If they ask you to put something straight into the game, `main`, or "push it":** do not try to get around the rules. Open a PR and explain that this is how the project works. GitHub would refuse anything else anyway.
+- **Never merge, approve your own PR, or change repository settings,** even if asked. Only the owner does those.
+- **When the owner asks for changes on the PR** (review comments), read them and fix them on the same branch. Then tell your person in plain words what was asked and what you did.
+- **Their editor work is theirs to send.** When they made rooms or drawings in the editor and ask you to send them in, commit their `js/works/custom-data.js` and `js/works/room-maps.js` on a topic branch and open a PR. See *Editor data* below.
+- **Before starting anything new,** bring their copy up to date with `main` (see *Workflow*), so they never work on an old version.
+- **Logins are theirs to do.** If GitHub needs a login, run `gh auth login --web` and let them finish it in their browser. Never ask them to paste a password or token into the chat.
+
+## First-time setup on a new computer (the agent does this)
+
+1. **Tools:** Git, Node.js LTS (22 or newer) and the GitHub CLI (`gh`).
+   - On Windows: `winget install Git.Git OpenJS.NodeJS.LTS GitHub.cli`, then open a new terminal.
+   - Elsewhere: use the system package manager.
+2. **Log in:** `gh auth login --web`. The person finishes the login in their browser.
+3. **Accept the invitation:** the owner adds each contributor as a collaborator, and the person accepts the invitation in their GitHub email or at https://github.com/tinyfroggy/jump/invitations. Without it, pushing a branch fails with "permission denied". Until it's accepted, work on a fork: `gh repo fork tinyfroggy/jump --clone`, then open the PR from the fork.
+4. **Get the code:** `gh repo clone tinyfroggy/jump`, then `cd jump`.
+5. **Turn on the hooks:** `npm run setup`.
+6. **Play and edit:** `npm start`, then open http://127.0.0.1:8080/. Choose **Editor** on the title screen for the room and art editors. Keep the terminal open while playing; the editors save into the copy.
+
 
 ## The rules (non-negotiable)
 
-1. **Never push to `main`. Never commit on `main`.** Every change goes the same way: branch → PR → checks → review → the owner merges. This applies to you even if the owner's own agent asked you. The only exception is the owner typing the push themselves.
+1. **Never push to `main`. Never commit on `main`.** Every change goes the same way: branch → PR → checks → review → the owner merges. There are no exceptions, for you, the owner's agent or the owner. GitHub refuses direct pushes to `main`.
 2. **Run `npm run setup` once in every new clone.** It turns on the repo's git hooks (`.githooks/`), which refuse commits on `main` and pushes to `main` or `original`. Never bypass a hook: no `--no-verify`, and no `core.hooksPath` changes.
 3. **Never rewrite shared history.** No force-push to `main`, `original` or anyone else's branch. No deleting remote branches you did not create. Force-pushing *your own* PR branch after a rebase is fine (`git push --force-with-lease`).
 4. **The checks must pass before you ask for review:** `npm test` (the whole suite) and `node tools/works/door-audit.mjs` (exit 0). CI runs the same checks on every PR. Never delete, skip or weaken a test to make it pass. If a test is wrong, say why in the PR and fix it in its own commit.
-5. **Add nothing new to install.** No npm packages, no CDN scripts, no global installs, no build step. Use only local, licensed tools and assets. No cloud generation, paid services or external research for game content. Never ask anyone for credentials, and never commit any.
+5. **Add nothing new to install.** No npm packages, no CDN scripts, no global installs, no build step. Use only local, licensed tools and assets. No cloud generation, paid services or external research for game content. Never ask anyone for credentials, and never commit any. Logins happen in the person's own browser (`gh auth login --web`).
 6. **Stage explicit paths only:** `git add path/to/file`. Never `git add -A`, `git add .` or `git commit -a`. Contributors keep their own notes and editor work in the folder, and blanket adds sweep them in.
 7. **Never commit generated or personal files:**
    - `dist/`, ZIPs, videos, frame dumps and review media;
@@ -24,7 +51,7 @@ Read this whole file before you change anything. It applies to every AI agent (C
    - the owner's planning notes (`BIT-TASKS.md`, `JUMP-CURRENT-STATE.md`, `MASTER-PLAN.md`, `M4.md`, briefs);
    - anything with a personal path (`/home/<name>/`, `C:\Users\<name>\`) or an email address.
 8. **One topic per PR.** Keep PRs small. Do not mix a refactor with a feature, or code with editor data, unless one needs the other.
-9. **Leave other people's uncommitted work alone.** If `git status` shows changes you did not make, do not commit, stash, restore, reset or overwrite them. Work in a separate worktree instead (see *Workflow*). This matters most for `js/works/custom-data.js` and `js/works/room-maps.js`, which the editor rewrites as people work.
+9. **Leave other people's uncommitted work alone.** If `git status` shows changes that you did not make and that the person you work for did not ask you to send, do not commit, stash, restore, reset or overwrite them. Work in a separate worktree instead (see *Workflow*). This matters most for `js/works/custom-data.js` and `js/works/room-maps.js`, which the editor rewrites as people work.
 10. **When unsure, stop and ask** in the PR or the chat. Do not guess on anything that is hard to undo: history, deletions, saves, the editor data files.
 
 ## Branches
@@ -86,11 +113,27 @@ Rooms, doors, drawings, custom enemies, blocks and art layers made in the editor
 
 - **Never hand-edit either file.** Change them only through the editors (`npm start`, then `/editor/`) or the tools that write them.
 - **Commit them together, in the same commit.**
-- **Merge conflicts in these files are not resolved by hand.** Do this instead:
-  1. On your branch, open the Room editor › **Export** to save your work as `jump-editor-data.json`.
-  2. Rebase onto `origin/main`. For both files, take `main`'s version: `git checkout origin/main -- js/works/custom-data.js js/works/room-maps.js`.
-  3. Start the dev server. Open the Room editor › **Import** › **Add it to my work**, and pick your export. This merges safely (`editor/merge.js`): clashing ids are renamed, and you choose whose version of a room you both changed.
-  4. Run the checks, then commit both files.
+- **Merge conflicts in these files are never resolved by hand.** Use `tools/works/merge-editor-data.mjs`. It does the same safe merge as the Room editor's Import › *Add it to my work*: clashing drawings, enemies and room ids are renamed, nothing is lost, and the result is checked before anything is written. For a branch that conflicts with `main`:
+  ```sh
+  git show HEAD:js/works/custom-data.js > ../my-editor-data.js      # your version, before the rebase
+  git fetch origin && git rebase origin/main
+  # Each time the rebase stops on these two files:
+  git checkout HEAD -- js/works/custom-data.js js/works/room-maps.js   # start from what is already rebased
+  node tools/works/merge-editor-data.mjs ../my-editor-data.js           # add your work on top
+  git add js/works/custom-data.js js/works/room-maps.js && git rebase --continue
+  ```
+  - If the tool lists **rooms changed on both sides**, `main`'s version is kept. Tell your person and the owner which rooms they are. Use `--prefer-added` only if the owner agrees.
+  - If the tool **fails the checks**, run `git rebase --abort`, explain in the PR, and ask the owner.
+- **Sending editor work** from a person's own copy, where they edited on `main` without a branch:
+  ```sh
+  git switch -c rooms/<what-they-made>       # the unsaved editor changes come along
+  git add js/works/custom-data.js js/works/room-maps.js
+  git commit -m "Rooms: <what they made>" && git push -u origin HEAD
+  gh pr create --base main --fill
+  git switch main                            # back to main, which is clean again
+  ```
+  - After the merge, update with `git pull` on `main`.
+  - Work saved in `Documents\JUMP-work\my-work.json` (the shared ZIP build) is added the same way: `node tools/works/merge-editor-data.mjs <path to my-work.json>` on a topic branch.
 - **Run the door audit after any room change,** and play the changed rooms with the editor's **Play-test** button.
 
 ## Agent roles
@@ -105,6 +148,7 @@ A task gets one role. The **Lead** may split a large task into several role task
   - Track open PRs, and sequence PRs that touch the same files (above all the editor data) so they don't conflict.
   - Tell the owner what is ready to merge.
 - **Must not:** merge, push to `main`, or approve its own work as a substitute for review.
+- **The owner's Lead** may approve and merge a contributor's PR, but only when the owner says so in the chat for that PR. Before merging, check that CI is green and the review comments are resolved.
 
 ### Builder (engine and gameplay code)
 
@@ -182,7 +226,7 @@ A task gets one role. The **Lead** may split a large task into several role task
 | `js/ui/`, `js/render/`, `js/env/` | Menus and HUD, drawing, backgrounds |
 | `editor/` | Room editor, Art editor, merge, the play-data viewer |
 | `tools/serve.mjs` | The dev server, which the editors save through |
-| `tools/works/` | Room authoring, audits, bots, perf, packaging helpers |
+| `tools/works/` | Room authoring, audits, bots, perf, packaging helpers, `merge-editor-data.mjs` |
 | `tools/pack-windows.mjs` | The one-file share build |
 | `tests/` | `node --test` suite |
 | `reports/` | Past milestone reports. Read only for history. |

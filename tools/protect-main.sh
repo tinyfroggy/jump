@@ -4,8 +4,8 @@
 #             The owner (repository admin) may merge their own PR without an approval,
 #             but cannot push to main directly either.
 #   original  read-only archive: no pushes, no force-push, no deletion.
-# A private repository needs GitHub Pro (or a public repository) for this; until then
-# .githooks/ and .github/workflows/main-guard.yml are the guard. Safe to run again.
+# Rulesets need a public repository (this one is) or GitHub Pro. .githooks/ and
+# .github/workflows/main-guard.yml are the extra guards. Safe to run again.
 set -eu
 repo=${1:-$(gh repo view --json nameWithOwner --jq .nameWithOwner)}
 

@@ -43,7 +43,7 @@ Both save into `js/works/custom-data.js` through the dev server (`POST /__dev/cu
 
 Both editors auto-save a few seconds after a change, and at least once a minute while changes keep coming. There is a footer toggle for this, kept in localStorage `jump-editor-autosave`. Auto-save never runs while a stroke or a dialog is open. The view has −, + and Centre buttons (key `0`) and cannot be dragged or zoomed off the drawing. Art layers › **Cut** (key `C`) turns a dragged box of a room's painted art (wall, ground, sky) into a drawing of up to 512 x 512 and 62 colours, saved straight away; the Art editor takes in drawings saved elsewhere, so its next save keeps them. The title menu shows **Editor** when the dev server answers `/__dev/ping`. A play-test has a "Back to the editor" button and pause-menu item.
 
-New drawings start at the game's own sizes (`KINDS` in `editor/common.js`: hero 12 x 16, enemy 14 x 12, boss 48 x 40, block and item 16 x 16, weapon 14 x 6, backdrop 480 x 270). **Same size as** copies the size of any game sprite. Room editor › Import › **Add it to my work** merges someone else's work into yours (`editor/merge.js`, `tests/editor-merge.test.mjs`). Drawings and enemy digits that clash are renamed or moved, and everything that refers to them follows. A new room whose id is taken gets the next free id. For a room you both changed, you choose whose version to keep. Their removals are ignored. **Replace** is the old import.
+New drawings start at the game's own sizes (`KINDS` in `editor/common.js`: hero 12 x 16, enemy 14 x 12, boss 48 x 40, block and item 16 x 16, weapon 14 x 6, backdrop 480 x 270). **Same size as** copies the size of any game sprite. Room editor › Import › **Add it to my work** merges someone else's work into yours (`editor/merge.js`, `tests/editor-merge.test.mjs`; without a browser: `tools/works/merge-editor-data.mjs`). Drawings and enemy digits that clash are renamed or moved, and everything that refers to them follows. A new room whose id is taken gets the next free id. For a room you both changed, you choose whose version to keep. Their removals are ignored. **Replace** is the old import.
 
 **Work kept outside the copy.** With `JUMP_WORK=<folder>` (`START-EDITOR.bat` sets `Documents\JUMP-work`), the server keeps your editor work in `<folder>/my-work.json`. It is stored as the difference from the data this copy shipped with: `js/works/custom-data.shipped.json`, written by the packer and git-ignored. On start, a newer copy writes that work back over its own data. If the work fails the checks, the copy starts from its own data and the work is kept as `backups/*-did-not-fit.json`. Backups: one every 10 minutes at most, the newest 30.
 
@@ -84,12 +84,14 @@ git worktree remove ../jump-<task>          # after the merge
 
 Never use `git worktree remove --force` on a worktree that may hold unsaved work.
 
-**Guards.** GitHub's branch rules need a paid plan for a private repository, so for now:
-- `.githooks/` (turned on by `npm run setup`) refuses commits on `main` and pushes to `main` or `original`;
-- the `main-guard` workflow turns red and opens an issue if a commit reaches `main` without a merged PR;
-- the `checks` workflow runs the tests on every PR.
+**Guards.**
+- **GitHub rulesets** (the repository is public; `tools/protect-main.sh` sets them up and is safe to run again):
+  - `main` takes changes only from PRs with a green `test` check and one approval. The owner's own PRs may merge without the approval. Nobody can push, force-push or delete.
+  - `original` is read-only.
+- **`.githooks/`** (turned on by `npm run setup`) refuses commits on `main` and pushes to `main` or `original` before they reach GitHub.
+- **The `main-guard` workflow** opens an issue if a commit ever reaches `main` without a merged PR.
 
-`tools/protect-main.sh` turns on the real GitHub rules once the plan allows it (PRs only, one approval, `test` green, no force-push).
+**Editor data conflicts:** `node tools/works/merge-editor-data.mjs <work>` adds a custom-data.js, my-work.json or export to this copy's data with the editor's merge, checked (see `AGENTS.md`).
 
 ## Restoring past experiments
 
