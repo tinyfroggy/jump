@@ -26,6 +26,7 @@
     <button id="export" class="ic" data-icon="download" title="Export: download all editor data as a .json file">Export</button>
     <button id="import" class="ic" data-icon="upload" title="Import: load editor data from a .json file">Import</button>
     <a href="sprites.html" data-icon="image" title="Draw characters, enemies, blocks, backgrounds">Art editor</a>
+    <a href="progress.html" data-icon="target" title="Which rooms can be reached with which items, and can the game be finished?">Progress</a>
     <button id="help" class="ic" data-icon="help" title="Help and keys">Help</button>
   </header>
   <main>
@@ -61,6 +62,7 @@
       <h2 data-icon="map">World map</h2>
       <canvas id="map" width="270" height="300" style="width:270px;height:300px;image-rendering:pixelated;cursor:pointer;background:#08070c;border:1px solid var(--line)"></canvas>
       <div class="hint" id="maphint">Click a room to open it.</div>
+      <div class="hint" style="margin-top:2px"><a href="progress.html" id="progressChip">Progress: checking…</a></div>
       <h2 data-icon="room">Room</h2>
       <div id="props"></div>
       <div id="tileRight">
