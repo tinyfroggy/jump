@@ -85,7 +85,13 @@ const server = createServer(async (req, res) => {
     const body = await readFile(file);
     res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
     res.end(body);
-  } catch {
+  } catch (e) {
+    // A folder without its trailing slash (/editor): send the browser to /editor/ so relative links work.
+    if (e.code === 'EISDIR') {
+      const u = new URL(req.url, 'http://localhost');
+      res.writeHead(301, { Location: `${u.pathname}/${u.search}` }).end();
+      return;
+    }
     res.writeHead(404).end('Not found');
   }
 });
