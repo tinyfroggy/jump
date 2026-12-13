@@ -17,6 +17,7 @@ import { ENV_OPTS } from '../env/env.js';
 import { drawBossBar } from './boss-counterweight.js';
 import { enemyKindDef } from '../entities/enemy.js';
 import { drawSword } from '../ui/hud.js';
+import { nearbySign } from '../world/props.js';
 import { chargeProgress } from '../entities/player.js';
 import { cooldownFraction, isEmpty } from '../weapons/arsenal.js';
 import { isSolidChar } from '../chapter/room-level.js';
@@ -594,6 +595,22 @@ function drawBanner(screen, b, k, size) {
 function drawDistrictCard(screen, b, k, size) {
   const ctx = screen.ctx, S = screen.scale, key = DISTRICT_BY_NAME[b.sub], d = DISTRICTS[key], sk = SKINS[key] || skin();
   const cx = screen.offX + VIEW_W * S / 2, top = screen.offY + 30 * S;
+  // Leave the pressure seals visible during the first release.
+  if (b.title === ROOMS.A1.name.toUpperCase()) {
+    const label = d.name.toUpperCase() + '  /  ' + b.title;
+    setFont(ctx, size);
+    const width = Math.max(ctx.measureText(label).width, ctx.measureText(d.motto).width) + 44 * S;
+    const x = Math.round(cx - width / 2), y = screen.offY + 6 * S;
+    ctx.globalAlpha = k;
+    plate(ctx, S, x, y, width, 14 * S + size * 2, { skin: sk });
+    emblem(ctx, S, emblemFor(d.name), x + 8 * S, y + size - S);
+    shadowText(ctx, S, label, x + 30 * S, y + 5 * S, gold);
+    setFont(ctx, size, 'normal');
+    shadowText(ctx, S, d.motto, x + 30 * S, y + 8 * S + size, FX.contrast ? milk : sk.text);
+    ctx.globalAlpha = 1;
+    setFont(ctx, size);
+    return;
+  }
   ctx.globalAlpha = k;
   const big = Math.round(size * 1.8);
   setFont(ctx, big);
@@ -1471,7 +1488,7 @@ export function drawWorksHud(screen, world, cam, padActive, { menuOpen = false, 
       if (b) { const k = enemyKindDef(b.kind); drawBossBar(screen, null, k.label, Math.max(0, b.hp) / k.hp, 1, 1, false); }
     }
     const b = run.banner;
-    if (b && !ui) {
+    if (b && !ui && !(run.roomId === 'A1' && nearbySign(world))) {
       const k = Math.max(0, Math.min(1, (b.max - b.t) * 4, b.t * 2.5));
       if (isDistrictCard(run, b)) drawDistrictCard(screen, b, k, size);
       else drawBanner(screen, b, k, size);

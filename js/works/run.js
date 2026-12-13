@@ -58,6 +58,9 @@ const TOUCH = 16, INTERACT_R = 18;
 // and their parts take normal damage; a shield still blocks), and an enemy the slash reached cannot
 // hurt by contact for SWORD_RULES.grace s, so the sword dash never carries the player into a hit.
 export const SWORD_RULES = { oneShot: true, grace: 0.3 };
+// A1 wake cradle clock (cradleTime): fresh A1 starts at 0, settles at 4 s. Visual only, never saved.
+export const CRADLE_SETTLE_TIME = 4;
+const CRADLE_CLICK_AT = 0.65;
 const ordinaryFoe = e => { const k = enemyKindDef(e.kind); return !!k && !k.boss && (e.kind.startsWith('wk_') || !!k.base); };
 
 const WEAPON_IDS = new Set(GUN_IDS);
@@ -172,6 +175,17 @@ function wakePoint() {
   return { room: START_ROOM, x: info.spawn.x, bottom: info.spawn.bottom, id: null };
 }
 
+// Runs only in afterMove (active play), so UI, fades and hitstop freeze it. Monotonic, so
+// crossing CRADLE_CLICK_AT plays the click once — no flag needed.
+function advanceCradle(run, dt) {
+  const prev = run.cradleTime;
+  if (prev >= CRADLE_SETTLE_TIME) return;
+  if (!Number.isFinite(prev)) { run.cradleTime = CRADLE_SETTLE_TIME; return; }
+  const next = Math.min(CRADLE_SETTLE_TIME, prev + Math.max(0, dt));
+  run.cradleTime = next;
+  if (prev < CRADLE_CLICK_AT && next >= CRADLE_CLICK_AT) play('dry', { ev: 'cradle' });
+}
+
 function freshData() {
   return { rest: null, guns: [], hook: false, modules: [], equipped: [], taken: [], flags: [], visited: [], rests: [], seenExits: [], time: 0, deaths: 0, hits: 0, shieldUsed: false, complete: false };
 }
@@ -209,6 +223,7 @@ export function startWorks(world, mode = 'continue', opts = {}) {
     seenExits: new Set(data.seenExits), time: data.time, deaths: data.deaths, hits: data.hits, shieldUsed: data.shieldUsed, complete: data.complete,
     hook: createHookAbility(),
     roomId: null, info: null, roomT: 0, safe: null, fade: null, banner: null, ui: null, boss: null, props: null,
+    cradleTime: CRADLE_SETTLE_TIME,
     prompt: null, toastT: 0, dev: !!opts.dev, attempt: 0,
   };
   run.hook.owned = data.hook;
@@ -226,7 +241,7 @@ export function startWorks(world, mode = 'continue', opts = {}) {
   world.player.aim = { x: 1, y: 0 };
   track('start', { mode: fresh ? 'new' : 'continue', guns: [...run.guns], hook: run.hook.owned });
   const at = run.rest ? sanitize(run.rest) : wakePoint();
-  enterRoom(world, at.room, { spawn: at });
+  enterRoom(world, at.room, { spawn: at, freshCradle: fresh && at.room === START_ROOM });
   if (fresh && !run.flags.has('scene:awakening') && !opts.skipScene) openScene(world, 'awakening');
   persist(run);
   return run;
@@ -299,6 +314,8 @@ function enterRoom(world, id, how) {
   run.roomId = id;
   run.info = info;
   run.roomT = 0;
+  // Every entry settles the cradle, except a fresh A1 wake.
+  run.cradleTime = how.freshCradle ? 0 : CRADLE_SETTLE_TIME;
   const B = def.boss && BOSSES[def.boss];
   run.boss = B && !run.flags.has(`boss:${def.boss}`) ? { impl: B, name: def.boss, st: B.create(world, run, info) } : null;
   run.trial = TRIALS[id] && !run.flags.has(`trial:${id}`) ? { id, def: TRIALS[id], active: false, wave: -1, t: 0 } : null;
@@ -453,6 +470,7 @@ function hazard(world, cause) {
     kind: 'hazard', t: 0, mid: HEALTH.hazardFreeze, end: HEALTH.hazardFreeze + 0.14,
     act() {
       const s = run.safe || run.entry;
+      run.cradleTime = CRADLE_SETTLE_TIME; // a hazard return is a respawn
       endAbility(p);
       resetPlayer(p, s);
       resetSword(world);
@@ -816,6 +834,7 @@ function afterMove(world, dt) {
   const run = world.works, p = world.player, level = world.level;
   run.time += dt;
   run.roomT += dt;
+  advanceCradle(run, dt); // active play only: hold (UI / fade) and hitstop never reach here
   p.iframeT = Math.max(0, (p.iframeT || 0) - dt);
   const c = center(p);
   if (crossedDoor(world)) return;
@@ -1028,7 +1047,8 @@ export function devEnterRoom(world, id, key = null, grant = null) {
   }
   const sp = (key && entrySpawn(info, key)) || info.spawn || info.doors.map(d => entrySpawn(info, d.to)).find(Boolean) || { x: info.cols * TILE / 2, bottom: (info.rows - 1) * TILE };
   run.rest = { room: id, x: sp.x, bottom: sp.bottom, id: null };
-  enterRoom(world, id, { spawn: sp });
+  // Only an untouched fresh A1 run keeps cradle 0; any other placement settles it.
+  enterRoom(world, id, { spawn: sp, freshCradle: id === START_ROOM && run.cradleTime === 0 });
 }
 
 export const MODE = {
