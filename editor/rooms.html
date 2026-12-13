@@ -5,6 +5,7 @@
   <title>JUMP · Room Editor</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="editor.css">
+  <link rel="stylesheet" href="world-map.css">
 </head>
 <body>
   <header>
@@ -59,8 +60,9 @@
     </div>
     <aside class="right">
       <h2 data-icon="map">World map</h2>
-      <canvas id="map" width="270" height="300" style="width:270px;height:300px;image-rendering:pixelated;cursor:pointer;background:#08070c;border:1px solid var(--line)"></canvas>
-      <div class="hint" id="maphint">Click a room to open it.</div>
+      <canvas id="map" width="270" height="300" style="width:270px;height:300px;image-rendering:pixelated;cursor:grab;background:#08070c;border:1px solid var(--line)"></canvas>
+      <div class="row"><button id="mapFit" data-icon="fit" title="Fit the whole world map on screen">Fit map</button><span class="hint">Wheel zooms, drag empty space pans.</span></div>
+      <div class="hint" id="maphint">Drag your new rooms to move them. Drag a right or bottom edge to resize. Click a room to open it.</div>
       <h2 data-icon="room">Room</h2>
       <div id="props"></div>
       <div id="tileRight">

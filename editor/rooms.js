@@ -10,6 +10,8 @@ import { roomMid } from '../js/works/custom-art.js';
 import { startIcons, infoTip } from './icons.js';
 import { mergeWork } from './merge.js';
 import { wallBetween, moveRoom, whyNotHere, shiftedRects } from './room-move.js';
+import { resizeRoom, resizeWhy, cutOffContent, outsideScenery } from './room-resize.js';
+import { attachWorldMap } from './world-map.js';
 import { startTracking, etrack } from './track.js';
 
 const T = 16; // layer pixels per tile
@@ -200,19 +202,29 @@ function setDirty(v) {
   $('#state').innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>';
   if (v && auto) auto.poke();
 }
-// Undo steps hold the map and the room's art layers together.
-const state = () => ({ map: cur.grid.map(l => l.join('')), sc: JSON.stringify(data.scenery[cur.id] || null) });
+// Undo steps hold the map and the room's art layers together. For a new room they also hold its
+// place and size on the world map and the doors, so undoing a map drag, resize or move (below)
+// puts all of that back too.
+const state = () => ({ map: cur.grid.map(l => l.join('')), sc: JSON.stringify(data.scenery[cur.id] || null),
+  ...(cur.isNew ? { rects: JSON.parse(JSON.stringify(data.rooms[cur.id].rects)), doors: JSON.parse(JSON.stringify(data.doors || [])) } : {}) });
 function snapshot() { cur.hist.push(state()); if (cur.hist.length > 200) cur.hist.shift(); cur.redo.length = 0; }
 function restore(from, to) {
   if (!from.length) return;
   to.push(state());
   const s = from.pop();
+  if (s.rects && data.rooms[cur.id]) { // undoing a world-map move or resize: place, size and doors come back too
+    data.rooms[cur.id].rects = JSON.parse(JSON.stringify(s.rects));
+    data.doors = JSON.parse(JSON.stringify(s.doors || []));
+  }
   cur.grid = s.map.map(l => [...l]);
+  cur.w = cur.grid[0].length; cur.h = cur.grid.length;
+  cur.cells = cellsOf(cur.id);
+  layer.width = cur.w * T; layer.height = cur.h * T;
   const sc = JSON.parse(s.sc);
   if (sc) data.scenery[cur.id] = sc; else delete data.scenery[cur.id];
   if (sel >= ((sc && sc.items) || []).length) sel = -1;
   for (let r = 0; r < cur.h; r++) for (let c = 0; c < cur.w; c++) paintTile(lg, cur.grid[r][c], c * T, r * T, c, r);
-  setDirty(true); commit(); renderArt(); draw();
+  setDirty(true); commit(); renderArt(); renderProps(); renderDoors(); drawMap(); draw();
 }
 function setTile(c, r, ch, block = null) {
   if (c < 0 || r < 0 || c >= cur.w || r >= cur.h || !inCells(c, r)) return;
@@ -469,7 +481,7 @@ function renderProps() {
     out.push(h('div', { class: 'row' }, h('label', {}, 'Size'), `${b.w} x ${b.h} screens (${b.cols} x ${b.rows} tiles)`));
     out.push(h('div', { class: 'row' }, h('button', { 'data-icon': 'pan', title: 'Pick a new spot for this room on the world map. Its tiles, enemies and art move with it.', onclick: () => startMove(id) }, 'Move on the map'),
       h('button', { class: 'danger', onclick: () => deleteRoom(id) }, 'Delete room')));
-    out.push(h('div', { class: 'hint', 'data-fold': '' }, 'A new room uses its district\'s sky and terrain look with a bare back wall: dress it up in Art layers (Tab).'));
+    out.push(h('div', { class: 'hint', 'data-fold': '' }, 'A new room uses its district\'s sky and terrain look with a bare back wall: dress it up in Art layers (Tab). On the world map, drag this room to move it and drag its right or bottom edge to resize it.'));
   } else {
     out.push(h('div', { class: 'row' }, h('label', {}, 'Id'), h('b', {}, id), data.overrides[id] ? h('span', { class: 'badge' }, 'edited') : ''));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Name'), ROOMS[id] ? ROOMS[id].name : id));
@@ -527,70 +539,83 @@ function renderParams() {
 }
 
 // --- world map -------------------------------------------------------------------------------
-const mapCv = $('#map'), mg = mapCv.getContext('2d');
-let mapScale = 8, mapHover = null;
-function mapBounds() {
-  const rs = allIds().flatMap(id => rectsOf(id));
-  return { w: Math.max(...rs.map(r => r[0] + r[2])) + 3, h: Math.max(...rs.map(r => r[1] + r[3])) + 3 };
-}
-function drawMap() {
-  const B = mapBounds();
-  mapScale = Math.floor(Math.min(270 / B.w, 300 / B.h));
-  const s = mapScale;
-  mg.fillStyle = '#08070c'; mg.fillRect(0, 0, mapCv.width, mapCv.height);
-  mg.strokeStyle = '#ffffff0c';
-  for (let x = 0; x <= B.w; x++) { mg.beginPath(); mg.moveTo(x * s + .5, 0); mg.lineTo(x * s + .5, B.h * s); mg.stroke(); }
-  for (let y = 0; y <= B.h; y++) { mg.beginPath(); mg.moveTo(0, y * s + .5); mg.lineTo(B.w * s, y * s + .5); mg.stroke(); }
-  const DC = { A: '#5a7a9a', B: '#9a6a4a', C: '#7a5a8a' };
-  for (const id of allIds()) {
-    const mine = !!data.rooms[id], sel = cur && id === cur.id;
-    for (const [x, y, w, hh] of rectsOf(id)) {
-      mg.fillStyle = sel ? '#f2c46d' : mine ? '#c8a050' : DC[id[0]] || '#666';
-      mg.globalAlpha = sel ? 1 : .75;
-      mg.fillRect(x * s + 1, y * s + 1, w * s - 1, hh * s - 1);
-    }
-    mg.globalAlpha = 1;
-    const [x, y] = rectsOf(id)[0];
-    mg.fillStyle = sel ? '#0d0b12' : '#fff'; mg.font = `${Math.max(8, s * .45)}px monospace`; mg.textAlign = 'left'; mg.textBaseline = 'top';
-    mg.fillText(id, x * s + 2, y * s + 2);
-  }
-  if (placing && placing.move && mapHover) {
-    const ok = !whyNotHere(data, RECTS, placing.move, mapHover[0], mapHover[1]);
-    mg.fillStyle = ok ? '#7fcf8f88' : '#e0614b88';
-    for (const [x, y, w, hh] of shiftedRects(rectsOf(placing.move), mapHover[0], mapHover[1])) mg.fillRect(x * s, y * s, w * s, hh * s);
-  } else if (placing && mapHover) {
-    const ok = canPlace(mapHover[0], mapHover[1], placing.w, placing.h);
-    mg.fillStyle = ok ? '#7fcf8f88' : '#e0614b88';
-    mg.fillRect(mapHover[0] * s, mapHover[1] * s, placing.w * s, placing.h * s);
-  }
-}
+// The panel itself (draw, drag to move, drag an edge to resize, pan, zoom, hover) is
+// editor/world-map.js; this page supplies the rooms and what each drop does. Undo: one history
+// step per move or resize (see pushMapSnapshot), so Ctrl+Z puts the room back.
+const mapCv = $('#map');
+const MAP_HINT = 'Drag your new rooms to move them. Drag a right or bottom edge to resize. Click a room to open it.';
+let worldMap = null;
+function drawMap() { if (worldMap) worldMap.draw(); }
 function canPlace(x, y, w, hh) {
   if (x < 0 || y < 0) return false;
   for (const id of allIds()) for (const [rx, ry, rw, rh] of rectsOf(id)) if (x < rx + rw && x + w > rx && y < ry + rh && y + hh > ry) return false;
   return true;
 }
-mapCv.addEventListener('pointermove', e => { const r = mapCv.getBoundingClientRect(); mapHover = [Math.floor((e.clientX - r.left) / mapScale), Math.floor((e.clientY - r.top) / mapScale)]; if (placing) drawMap(); });
-mapCv.addEventListener('click', () => {
-  if (!mapHover) return;
-  const [x, y] = mapHover;
-  if (placing && placing.move) {
-    const id = placing.move, r = moveRoom(data, RECTS, id, x, y);
-    if (!r.ok) return toast(r.why);
-    placing = null; $('#maphint').textContent = 'Click a room to open it.';
-    etrack('move_room', { id, x, y, dropped: r.dropped.length, added: !!r.added });
-    setDirty(true); refreshUi();
-    const notes = [r.dropped.length ? `doors to ${r.dropped.join(', ')} removed (no longer next to it)` : '', r.added ? `a door to ${r.added} added` : '', !r.kept.length && !r.added ? 'no neighbour there, so no door yet' : ''].filter(Boolean);
-    return toast(`${id} moved${notes.length ? `: ${notes.join('; ')}` : ''}. Save to keep it.`, 4500);
+// One undo step for room `id` before a world-map move or resize changes it. For the open room
+// that is the usual snapshot; for another room the step waits in its own history, ready when it
+// is opened.
+function pushMapSnapshot(id) {
+  if (!data.rooms[id]) return;
+  if (cur && id === cur.id) { snapshot(); return; }
+  const room = data.rooms[id];
+  const entry = open[id] || (open[id] = { id, grid: (room.map || []).map(l => [...l]), w: (room.map[0] || '').length, h: (room.map || []).length, hist: [], redo: [], view: null });
+  entry.hist.push({ map: (entry.grid && entry.grid.length ? entry.grid : room.map).map(l => Array.isArray(l) ? l.join('') : l),
+    sc: JSON.stringify(data.scenery[id] || null),
+    rects: JSON.parse(JSON.stringify(room.rects)), doors: JSON.parse(JSON.stringify(data.doors || [])) });
+  if (entry.hist.length > 200) entry.hist.shift();
+  entry.redo.length = 0;
+}
+function applyMove(id, x, y) {
+  if (JSON.stringify(shiftedRects(rectsOf(id), x, y)) === JSON.stringify(rectsOf(id))) return { ok: true, unchanged: true };
+  const why = whyNotHere(data, RECTS, id, x, y);
+  if (why) { toast(why); return { ok: false, why }; }
+  pushMapSnapshot(id);
+  const r = moveRoom(data, RECTS, id, x, y);
+  if (!r.ok) return r;
+  if (placing && placing.move === id) { placing = null; $('#maphint').textContent = MAP_HINT; }
+  etrack('move_room', { id, x, y, dropped: r.dropped.length, added: !!r.added });
+  if (open[id]) open[id].cells = cellsOf(id);
+  setDirty(true); refreshUi();
+  const notes = [r.dropped.length ? `doors to ${r.dropped.join(', ')} removed (no longer next to it)` : '', r.added ? `a door to ${r.added} added` : '', !r.kept.length && !r.added ? 'no neighbour there, so no door yet' : ''].filter(Boolean);
+  toast(`${id} moved${notes.length ? `: ${notes.join('; ')}` : ''}. Save to keep it; Ctrl+Z undoes it.`, 4500);
+  return r;
+}
+function applyResize(id, newW, newH) {
+  const room = data.rooms[id];
+  if (!room) { toast('Only your new rooms can be resized.'); return { ok: false }; }
+  newW = Math.max(1, Math.min(6, Math.round(newW) || 1)); newH = Math.max(1, Math.min(6, Math.round(newH) || 1));
+  const b = boxOf(id);
+  if (newW === b.w && newH === b.h) { toast(`${id} is already ${newW} x ${newH} screens.`); return { ok: true, unchanged: true }; }
+  const why = resizeWhy(data, RECTS, id, newW, newH);
+  if (why) { toast(why); return { ok: false, why }; }
+  const cols = newW * CW, rows = newH * CH;
+  const cut = cutOffContent(room.map, cols, rows), scOut = outsideScenery(data.scenery[id], cols, rows);
+  const lost = [cut.length ? `${cut.length} tile${cut.length === 1 ? '' : 's'}` : '', scOut.tiles ? `${scOut.tiles} block tile${scOut.tiles === 1 ? '' : 's'}` : '', scOut.items ? `${scOut.items} picture${scOut.items === 1 ? '' : 's'}` : ''].filter(Boolean);
+  const lostN = cut.length + scOut.tiles + scOut.items;
+  if (lost.length && !confirm(`Make ${id} ${newW} x ${newH} screens?\n\nThis cuts off ${lost.join(', ')}, which ${lostN === 1 ? 'is' : 'are'} not just rock or air. Ctrl+Z brings it back.`)) return { ok: false, cancelled: true };
+  pushMapSnapshot(id);
+  const r = resizeRoom(data, RECTS, id, newW, newH);
+  if (!r.ok) { toast(r.why); return r; }
+  const entry = open[id];
+  if (entry) { entry.grid = room.map.map(l => [...l]); entry.w = cols; entry.h = rows; entry.cells = cellsOf(id); }
+  if (cur && id === cur.id && entry) {
+    layer.width = cur.w * T; layer.height = cur.h * T;
+    for (let rr = 0; rr < cur.h; rr++) for (let cc = 0; cc < cur.w; cc++) paintTile(lg, cur.grid[rr][cc], cc * T, rr * T, cc, rr);
+    sel = -1; fit();
   }
-  if (placing) {
-    if (!canPlace(x, y, placing.w, placing.h)) return toast('That spot overlaps a room.');
-    createRoom({ ...placing, x, y });
-    placing = null; $('#maphint').textContent = 'Click a room to open it.';
-    return;
-  }
-  const id = allIds().find(i => rectsOf(i).some(([rx, ry, rw, rh]) => x >= rx && x < rx + rw && y >= ry && y < ry + rh));
-  if (id) openRoom(id);
-});
+  etrack('resize_room', { id, w: newW, h: newH, dropped: r.dropped.length });
+  setDirty(true); refreshUi();
+  const notes = [r.kept.length ? `doors kept: ${r.kept.join(', ')}` : '', r.dropped.length ? `doors removed: ${r.dropped.join(', ')} (that wall is gone)` : ''].filter(Boolean);
+  toast(`${id} is now ${newW} x ${newH} screens${notes.length ? ` — ${notes.join('; ')}` : ''}. Save to keep it; Ctrl+Z undoes it.`, 4500);
+  return r;
+}
+function placeFromMap(x, y) {
+  if (!placing) return;
+  if (placing.move) { applyMove(placing.move, x, y); return; }
+  if (!canPlace(x, y, placing.w, placing.h)) return toast('That spot overlaps a room.');
+  const p = placing; placing = null; $('#maphint').textContent = MAP_HINT;
+  createRoom({ ...p, x, y });
+}
 
 // --- rooms: new, delete, revert ----------------------------------------------------------------
 function nextId(d) {
@@ -615,11 +640,11 @@ function newRoomDialog() {
     } }, 'Place on the map'), h('button', { onclick: () => dlg.close() }, 'Cancel')));
   dlg.showModal();
 }
-addEventListener('keydown', e => { if (e.key === 'Escape' && placing) { placing = null; $('#maphint').textContent = 'Click a room to open it.'; drawMap(); } });
+addEventListener('keydown', e => { if (e.key === 'Escape' && placing) { placing = null; $('#maphint').textContent = MAP_HINT; drawMap(); } });
 function startMove(id) {
   const b = boxOf(id);
   placing = { move: id, w: b.w, h: b.h };
-  $('#maphint').innerHTML = `<b style="color:var(--gold)">Click the new spot for ${id} on the world map</b> (its top-left corner; Esc to cancel).`;
+  $('#maphint').innerHTML = `<b style="color:var(--gold)">Click the new spot for ${id} on the world map</b> (its top-left corner; Esc to cancel). Or drag ${id} on the map.`;
   drawMap();
 }
 function createRoom({ district, name, w, h: hh, x, y }) {
@@ -743,6 +768,7 @@ function help() {
   const rows = [['Left drag', 'paint with the brush'], ['Right drag', 'erase (air)'], ['Alt + click', 'pick the tile under the cursor'], ['Wheel', 'zoom'], ['Space + drag, middle drag', 'pan'],
     ['B R O L F I H', 'pencil, filled rect, box, line, bucket, pick, pan'], ['1-7, E', 'rock, plank, crumble, cracked, anchor, spikes, slag; E = air'], ['G, 0, + -', 'grid, fit, zoom'],
     ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['P', 'play-test'], ['Tab', 'Tiles / Art layers'],
+    ['World map', 'drag a new room to move it; drag its right or bottom edge to resize (1-6 screens); drag empty space to pan, wheel to zoom, Fit map resets'],
     ['Art: click', 'select a picture, or place the picked drawing'], ['Art: drag', 'move (Shift: in steps of 8)'], ['Art: arrows', 'nudge 1 pixel (Shift: 8)'], ['Art: Delete, Ctrl+D', 'remove, duplicate'], ['Art: [ ]', 'send back / bring forward']];
   const dlg = $('#dlg');
   dlg.replaceChildren(h('h3', {}, 'Room editor'),
@@ -1078,6 +1104,18 @@ async function boot() {
   [data, SPR] = await Promise.all([loadData(), loadGameSprites()]);
   for (const id of Object.keys(data.rooms)) if (MAPS[id]) savedNew.add(id);
   buildTools();
+  worldMap = attachWorldMap(mapCv, {
+    rooms: () => allIds().map(id => ({ id, rects: rectsOf(id), isNew: !!data.rooms[id], name: data.rooms[id] ? data.rooms[id].name : ROOMS[id] ? ROOMS[id].name : id })),
+    selected: () => cur && cur.id,
+    placing: () => placing,
+    canPlace: (x, y, w, h) => canPlace(x, y, w, h),
+    whyNotHere: (id, x, y) => whyNotHere(data, RECTS, id, x, y),
+    shiftedRects: (rects, x, y) => shiftedRects(rects, x, y),
+    onOpen: id => openRoom(id),
+    onPlace: (x, y) => placeFromMap(x, y),
+    onMove: (id, x, y) => applyMove(id, x, y),
+    onResize: (id, w, h) => applyResize(id, w, h),
+  });
   $('#room').onchange = e => openRoom(e.target.value);
   $('#new').onclick = newRoomDialog;
   $('#undo').onclick = () => restore(cur.hist, cur.redo);
