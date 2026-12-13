@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>JUMP · Art Editor</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="editor.css">
+  <style>
+    .sprites .item { cursor: pointer; display: flex; align-items: center; gap: 8px; }
+    .sprites .item.on { border-color: var(--gold); background: var(--sel); }
+    .sprites canvas, .frames canvas { image-rendering: pixelated; background: #08070c; }
+    .pal { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
+    .sw { height: 26px; border: 1px solid var(--line); border-radius: 3px; cursor: pointer; position: relative; font-size: 9px; color: #fff; text-shadow: 0 0 2px #000; display: flex; align-items: end; justify-content: end; padding: 1px 2px; }
+    .sw.on { outline: 2px solid var(--gold); outline-offset: 1px; }
+    .sw.clear { background: repeating-conic-gradient(#2a2633 0 25%, #1a1720 0 50%) 0 0 / 8px 8px; }
+    .frames { display: flex; flex-wrap: wrap; gap: 4px; }
+    .frames .fr { border: 1px solid var(--line); border-radius: 3px; padding: 2px; cursor: pointer; text-align: center; font-size: 10px; color: var(--dim); }
+    .frames .fr.on { border-color: var(--gold); color: var(--gold); }
+    .use { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+    .use select { max-width: 190px; }
+    #anim { image-rendering: pixelated; background: #08070c; border: 1px solid var(--line); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>ART EDITOR</h1>
+    <button id="new" data-icon="plus" title="Start a new drawing">New</button>
+    <button id="dup" class="ic" data-icon="copy" title="Duplicate this drawing">Duplicate</button>
+    <button id="rename" class="ic" data-icon="rename" title="Rename this drawing">Rename</button>
+    <button id="del" class="danger ic" data-icon="trash" title="Delete this drawing">Delete</button>
+    <select id="fromgame" title="Copy one of the game's sprites as a starting point"></select>
+    <span class="sep"></span>
+    <button id="undo" class="ic" data-icon="undo" title="Undo (Ctrl+Z)">Undo</button>
+    <button id="redo" class="ic" data-icon="redo" title="Redo (Ctrl+Y)">Redo</button>
+    <span class="sep"></span>
+    <button id="save" class="primary" data-icon="save" title="Save into the game (Ctrl+S)">Save</button>
+    <span class="grow"></span>
+    <button id="export" class="ic" data-icon="download" title="Export: PNG picture, JSON or game sprite file">Export</button>
+    <button id="import" class="ic" data-icon="upload" title="Import a PNG picture or a JSON file">Import</button>
+    <a href="rooms.html" data-icon="tiles" title="Build rooms and place your art">Room editor</a>
+    <button id="help" class="ic" data-icon="help" title="Help and keys">Help</button>
+  </header>
+  <main>
+    <aside>
+      <h2 data-icon="image">Your drawings</h2>
+      <div class="list sprites" id="list"></div>
+      <h2 data-icon="pencil">Tools</h2>
+      <div class="tools" id="tools"></div>
+      <div class="row" style="margin-top:6px">
+        <label class="tog ic" data-icon="mirror" title="Mirror: paint both halves at once"><input type="checkbox" id="mirror">mirror</label>
+        <label class="tog ic" data-icon="onion" title="Onion skin: see the frame before, faintly"><input type="checkbox" id="onion" checked>onion skin</label>
+        <label class="tog ic" data-icon="grid" title="Show the pixel grid"><input type="checkbox" id="grid" checked>grid</label>
+        <span class="sep" style="width:6px"></span>
+        <label class="ic" data-icon="dot" title="Brush size for pencil and eraser ([ and ])" style="min-width:0;color:var(--dim)">brush</label><input type="number" id="brush" min="1" max="16" value="1" title="Brush size in pixels ([ and ])" style="width:48px">
+      </div>
+      <div class="row"><button id="flipH" class="ic" data-icon="flipH" title="Flip this frame left-right">Flip left-right</button><button id="flipV" class="ic" data-icon="flipV" title="Flip this frame up-down">Flip up-down</button><button id="clear" class="danger ic" data-icon="clear" title="Clear this frame">Clear frame</button></div>
+      <h2 data-icon="resize">Size</h2>
+      <div class="row"><label>Width</label><input type="number" id="w" min="1" max="512"></div>
+      <div class="row"><label>Height</label><input type="number" id="h" min="1" max="512"></div>
+      <div class="row"><select id="anchor"><option value="bottom">keep the feet (bottom)</option><option value="center">keep the centre</option><option value="topleft">keep the top left</option></select><button id="resize" data-icon="resize">Resize</button></div>
+      <div class="hint" data-fold>For scale: the hero is 12 x 16, a Salvager 14 x 10, a Choir 16 x 18. A tile is 16 x 16 and the screen 480 x 270. Up to 512 x 512.</div>
+    </aside>
+    <div class="stage" id="stage"><canvas id="view"></canvas>
+    <div class="viewbar"><button id="zout" class="ic" data-icon="minus" title="Zoom out (-)">Zoom out</button><button id="zin" class="ic" data-icon="plus" title="Zoom in (+)">Zoom in</button><button id="fitv" data-icon="fit" title="Fit and centre (0)">Centre</button></div>
+    </div>
+    <aside class="right">
+      <h2 data-icon="palette">Colours</h2>
+      <div class="pal" id="pal"></div>
+      <div class="row"><input type="color" id="col"><button id="addcol" data-icon="plus" title="Add the colour in the box to the palette">Add</button><button id="prune" class="ic" data-icon="broom" title="Tidy: remove colours no frame uses">Tidy</button></div>
+      <div class="hint" data-fold>Click a colour to paint with it; change it with the colour box (it changes every pixel that uses it). Right-click paints transparent.</div>
+      <h2 data-icon="film">Frames</h2>
+      <div class="frames" id="frames"></div>
+      <div class="row"><button id="fadd" class="ic" data-icon="plus" title="Add a blank frame">New frame</button><button id="fdup" class="ic" data-icon="copy" title="Duplicate this frame">Duplicate frame</button><button id="fleft" class="ic" data-icon="left" title="Move this frame earlier">Move left</button><button id="fright" class="ic" data-icon="right" title="Move this frame later">Move right</button><button id="fdel" class="danger ic" data-icon="trash" title="Delete this frame">Delete frame</button></div>
+      <h2 data-icon="play">Animation</h2>
+      <div class="row"><canvas id="anim" width="128" height="96"></canvas>
+        <div><div class="row"><label style="min-width:0" title="Frames a second">fps</label><input type="number" id="fps" min="1" max="30" title="Frames a second" style="width:52px"></div>
+          <div class="row"><label class="tog" data-icon="faceLeft" title="Tick if you drew it facing left: the game turns it the right way"><input type="checkbox" id="faces">faces left</label></div></div></div>
+      <h2 data-icon="sparkle">Use it in the game</h2>
+      <div id="foe"></div>
+      <h2 data-icon="check">Checks</h2>
+      <div class="msg" id="msg"><span class="hint">Save puts your drawings, enemies, blocks and redrawn game art into the game.</span></div>
+    </aside>
+  </main>
+  <footer>
+    <span>pixel <b id="at">-</b></span><span>colour <b id="what">-</b></span><span>zoom <b id="zoomv">-</b></span>
+    <span id="state"></span><label class="tog" data-icon="save" title="Auto-save: saves into the game a few seconds after each change (and at least once a minute)"><input type="checkbox" id="autosave" checked>auto-save</label><span class="grow"></span><span id="server"></span>
+  </footer>
+  <dialog id="dlg"></dialog>
+  <script type="module" src="sprites.js"></script>
+</body>
+</html>

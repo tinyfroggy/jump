@@ -183,7 +183,7 @@ function strike(world, sl, e) {
   const p = world.player, a = sl.dir, ec = center(e);
   sl.hit.add(e);
   pushEnemy(e, a.x * SWORD.knock, a.y * SWORD.knock - SWORD.lift);
-  damageEnemy(world, e, SWORD.damage);
+  damageEnemy(world, e, SWORD.damage, 'sword');
   world.effects.addShake(1);
   play('swordHit');
   for (let i = 0; i < 6; i++) {

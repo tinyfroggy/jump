@@ -96,7 +96,7 @@ const BULLET = {
   onEnemy(world, b, e) {
     const d = norm(b.vx, b.vy);
     pushEnemy(e, d.x * TUNING.knock, d.y * TUNING.knock - TUNING.lift);
-    damageEnemy(world, e, TUNING.damage);
+    damageEnemy(world, e, TUNING.damage, 'machinegun');
   },
 };
 

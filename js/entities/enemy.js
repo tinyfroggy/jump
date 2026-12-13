@@ -49,6 +49,9 @@ export const isTarget = e => !!KINDS[e.kind].target;
 //   block(world, e, amount)   return true to ignore a hit (shields); e.pushDir = last hit direction
 //   onDeath(world, e)         after it dies
 //   respawn                   seconds until it returns (default: never; the room reload revives it)
+// The definition of a kind (a mode can build a reskin on an existing behaviour).
+export const enemyKindDef = kind => KINDS[kind];
+
 export function registerEnemyKind(kind, def) {
   KINDS[kind] = { anchored: false, ...def, custom: true };
 }
@@ -115,7 +118,9 @@ function targetHit(world, e, amount) {
   for (let i = 0; i < 5; i++) world.effects.particle(c.x + rand(-3, 3), c.y + rand(-4, 4), rand(-50, 50), rand(-70, 10), rand(0.2, 0.4), pick(STRAW), 260);
 }
 
-export function damageEnemy(world, e, amount) {
+// source (optional): 'sword' | weapon id | 'reflect'. world.onEnemyHit (a mode hook, The Unending
+// Works modules) hears every landed hit; nothing else reads it.
+export function damageEnemy(world, e, amount, source = null) {
   const k = KINDS[e.kind];
   if (e.dead) return;
   if (k.block && k.block(world, e, amount)) { e.pushDir = null; return; }
@@ -124,7 +129,8 @@ export function damageEnemy(world, e, amount) {
   e.hp -= amount;
   e.hurtT = ENEMY.hurtTime;
   e.stunT = Math.max(e.stunT, e.kind === 'turret' ? TURRET.stun : ENEMY.hitStun);
-  play(e.target ? 'strawHit' : 'hurt');
+  if (world.onEnemyHit) world.onEnemyHit(e, amount, source);
+  play(e.target ? 'strawHit' : 'hurt', { e, ev: 'hit' });
   if (e.hp > 0) return;
   e.dead = true;
   e.respawnT = k.custom ? (k.respawn || Infinity) : ENEMY.respawnTime;
@@ -211,8 +217,9 @@ function drawTurretAim(g, world, e) {
 }
 
 export function renderEnemy(g, e, world) {
-  if (e.dead) return;
   const k = KINDS[e.kind];
+  // A kind may draw its dead (a death, a regrow); presentation only, nothing else sees it.
+  if (e.dead) { if (k.renderDead) k.renderDead(g, e, world); return; }
   if (k.render) { k.render(g, e, world); return; }
   if (k.art) {
     const img = ART[k.art][e.hurtT > 0 ? 1 : 0];

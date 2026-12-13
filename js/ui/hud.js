@@ -53,7 +53,7 @@ function drawSlots(ctx, S, x0, y0, arsenal, player) {
 
 // The sword's own indicator, separate from the weapon slots: icon, cooldown bar and dash pip.
 // `label` false = compact (HUD B/C): no text.
-function drawSword(ctx, S, x, y, world, label = true) {
+export function drawSword(ctx, S, x, y, world, label = true) {
   const p = world.player, sw = world.sword, size = 12;
   const ready = sw.cooldown <= 0, flash = p.refreshT > 0;
   ctx.fillStyle = flash ? 'rgba(127,232,255,0.35)' : COLORS.panel;
@@ -168,7 +168,7 @@ function drawCompact(ctx, S, x0, y0, world, size, withNext) {
   if (w) {
     textY = Math.max(textY, drawCurrentBox(ctx, S, x, y0, w, world) + S);
     x += (SLOT + 2) * S;
-    // Sequence mode cannot switch away from an empty weapon: say how it comes back.
+    // Sequence mode does not switch away from an empty weapon by itself: say how it comes back.
     const wait = waitState(world);
     if (wait && wait.kind === 'reload' && a.sequence) notes.push({ text: world.player.grounded ? 'RELOADING' : 'LAND TO RELOAD', color: COLORS.empty });
   }
@@ -263,13 +263,15 @@ function drawMessage(ctx, screen, size, world, padActive, menuOpen) {
   if (sign) messageBottom = top + drawTextPanel(ctx, pickText(sign.text, padActive), centerX, top, maxWidth, size);
 }
 
-export function drawHud(screen, world, padActive, menuOpen = false) {
+// weapons: false leaves the weapon / sword panel to a mode with its own HUD (The Unending Works).
+export function drawHud(screen, world, padActive, menuOpen = false, { weapons = true } = {}) {
   const ctx = screen.ctx, S = screen.scale, arsenal = world.arsenal;
   const x0 = screen.offX + 6 * S, y0 = screen.offY + 6 * S;
   const size = fontSize(screen);
   ctx.imageSmoothingEnabled = false;
   setFont(ctx, size);
-  if (HUD.mode === 'B' || HUD.mode === 'C') drawCompact(ctx, S, x0, y0, world, size, HUD.mode === 'C');
+  if (!weapons) { /* drawn by the mode */ }
+  else if (HUD.mode === 'B' || HUD.mode === 'C') drawCompact(ctx, S, x0, y0, world, size, HUD.mode === 'C');
   else {
     drawSlots(ctx, S, x0, y0, arsenal, world.player);
     const weapon = arsenal.slots[arsenal.index];

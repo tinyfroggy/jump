@@ -1,0 +1,68 @@
+// The Unending Works: room metadata. Maps are generated (./room-maps.js, tools/works/author-works.mjs).
+//
+// params (per glyph, in reading order: row by row, left to right):
+//   g: weapon id   m: module id   n: npc id   l: flag set by the lever   j / u: { to: room } for the
+//   lift / arch hatch   i: lore id   S: sign ({ keys, pad } or text)
+// cond: { H: flag that opens the room's shutter tiles, ':': flag that lowers its ladder rungs }
+// boss: 'counterweight' | 'registrar' | 'clerk' (room is an arena: G tiles close while the fight runs)
+// entries: explicit respawn cell [col, row] for a door key (feet stand in that cell)
+import { MAPS, DOORS, DOOR_GEOM, DOOR_TABLE } from './room-maps.js';
+import { DISTRICTS } from './layout.js';
+import { CUSTOM, customRoomIds } from './custom.js';
+
+const k = (keys, pad) => ({ keys, pad });
+
+const META = {
+  A1: { name: 'Wake Cradle', params: { i: ['gate'], S: [
+    k('A / D to move, SPACE to jump, SPACE again in the air to jump twice', 'Left stick to move, A to jump, A again in the air to jump twice'),
+    k('SHIFT: sword dash toward the mouse. Strike down onto a foe or spikes to bounce', 'LT: sword dash toward the right stick. Strike down onto a foe or spikes to bounce'),
+  ] } },
+  A2: { name: 'Sorting Floor', cond: { ':': 'ladder:A2' }, params: { i: ['sorting'] } },
+  A3: { name: 'Split Shaft' },
+  A4: { name: "Keeper's Alcove", params: { n: ['keeper'] } },
+  A5: { name: 'Proving Lane', params: { g: ['pistol'], S: [
+    k('The PISTOL kicks you away from your aim. Aim at the floor and click mid-jump to climb', 'The PISTOL kicks you away from your aim. Aim at the floor and pull RT mid-jump to climb'),
+  ] } },
+  A6: { name: 'Hopper Gallery', params: { m: ['ring'] } },
+  A7: { name: 'Freight Lift', params: { j: [{ to: 'C7' }] } },
+  A8: { name: 'Sealed Bin', params: { g: ['sniper'], m: ['sense'] } },
+  B1: { name: 'Overlook Spine', cond: { H: 'shutter:B1' } },
+  B2: { name: 'Long Gallery' },
+  B3: { name: 'Repair Bay', params: { g: ['machinegun'], m: ['gunjam'], u: [{ to: 'C3' }] } },
+  B4: { name: 'Vertebral Lift', params: { n: ['attendant'], i: ['spine'] } },
+  B5: { name: 'Chute Sluice', entries: { A2: [18, 114] }, params: { l: ['ladder:A2'] } },
+  B6: { name: 'Counterweight Pit', boss: 'counterweight', params: { g: ['rpg'] } },
+  B7: { name: 'Gear Teeth', params: { m: ['edge'] } },
+  B8: { name: 'Shutter Works', cond: { H: 'shutter:B1' }, params: { l: ['shutter:B1'] } },
+  C1: { name: 'Rail Window', cond: { ':': 'ladder:C1' } },
+  C2: { name: "Technician's Post", cond: { H: 'shutter:C2' }, params: { n: ['technician'] } },
+  C3: { name: 'Hook Cradle', params: { u: [{ to: 'B3' }], S: [
+    k('The way on is over the pit, to the left. Jump toward a stone ring, RIGHT CLICK to latch, let go at the top of the swing',
+      'The way on is over the pit, to the left. Jump toward a stone ring, B to latch, let go at the top of the swing'),
+  ] } },
+  C4: { name: 'Hanging Rail', params: { m: ['plate'], l: ['ladder:C1'] } },
+  C5: { name: 'Ledger Stacks', entries: { C4: [13, 14] }, params: { i: ['registry'] } },
+  C6: { name: 'Conduit Throat', params: { n: ['conduit'], m: ['haste'] } },
+  C7: { name: 'Archive Gate', cond: { H: 'shutter:C2' }, params: { l: ['lift:C7', 'shutter:C2'], j: [{ to: 'A7' }] } },
+  C8: { name: 'Registrar Hall', boss: 'registrar', entries: { C7: [4, 15] } },
+  C9: { name: "Clerk's Office", boss: 'clerk', entries: { C6: [2, 23] }, params: { i: ['clerk'] } },
+};
+
+// The room editor's additions (./custom.js): new rooms, and new params for repainted shipped rooms.
+for (const id of customRoomIds()) if (!META[id]) {
+  const c = CUSTOM.rooms[id];
+  META[id] = { name: c.name || id, custom: true, ...(c.params ? { params: c.params } : {}), ...(c.entries ? { entries: c.entries } : {}), ...(c.cond ? { cond: c.cond } : {}) };
+}
+for (const [id, o] of Object.entries(CUSTOM.overrides)) if (META[id] && o && o.params) META[id] = { ...META[id], params: o.params };
+
+export const ROOMS = {};
+for (const [id, m] of Object.entries(META)) {
+  const d = DISTRICTS[id[0]];
+  ROOMS[id] = { ...m, district: id[0], zone: d.name, zoneId: d.zone, map: MAPS[id] };
+}
+export { DOORS, DOOR_GEOM, DOOR_TABLE };
+export const START_ROOM = 'A1';
+export const ROOM_ORDER = Object.keys(META);
+
+// Rooms with a rest (an 'r' in the map). Read from the maps so authoring can never desync.
+export const REST_ROOMS = ROOM_ORDER.filter(id => MAPS[id] && MAPS[id].some(l => l.includes('r')));

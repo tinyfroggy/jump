@@ -1,6 +1,7 @@
 // Pure gameplay simulation: world state, level loading and the fixed-step update.
 // No DOM, canvas or audio setup lives here, so the same code runs in the browser
 // (js/main.js) and in the Node test/measurement harness (tests/harness.mjs).
+import { sget, sset } from './core/storage.js';
 import { norm } from './core/math.js';
 import { play } from './core/audio.js';
 import { ARSENAL, SWORD, MACHINEGUN, MG_AIR_MODES } from './tuning.js';
@@ -26,7 +27,7 @@ const TRAIL_LENGTH = 90;
 
 // Gameplay presses that are remembered while hitstop freezes the simulation and
 // delivered on the first step after it, so no input is lost to a freeze.
-const LATCHED = ['jump', 'fire', 'sword', 'release', 'prev', 'next', ...Array.from({ length: 9 }, (_, i) => `slot${i + 1}`)];
+const LATCHED = ['jump', 'fire', 'sword', 'release', 'interact', 'prev', 'next', ...Array.from({ length: 9 }, (_, i) => `slot${i + 1}`)];
 
 const AIM_HOW = { keys: 'Aim with the mouse, click to fire', pad: 'Aim with the right stick, RT to fire' };
 const FINISHED = {
@@ -36,7 +37,7 @@ const FINISHED = {
 
 export function storageGet(key) {
   try {
-    return localStorage.getItem(key);
+    return sget(key);
   } catch {
     return null;
   }
@@ -44,7 +45,7 @@ export function storageGet(key) {
 
 export function storageSet(key, value) {
   try {
-    localStorage.setItem(key, value);
+    sset(key, value);
   } catch {
     return;
   }
@@ -89,6 +90,7 @@ export function toast(world, text) {
 export function loadLevel(world, id) {
   const def = LEVELS[id], player = world.player;
   if (world.chapter) leaveChapter(world); // Tutorial / Sandbox never run chapter systems
+  if (world.mode) world.mode.leave(world); // nor The Unending Works (js/works/run.js)
   world.levelId = id;
   world.level = new Level(def);
   world.level.bakeWith = bakeBase; // M4 presentation only (zone terrain kit when loaded)
@@ -214,6 +216,7 @@ function devTools(world, input) {
   // marks the run as developer-assisted: flagged in analytics and kept out of the records.
   const PLAY_KEYS = ['devRefill', 'devTurrets', 'devTargets', 'devCooldownMode', 'devMomentumMode', 'devSwitchMode', 'devMgMode', 'devStationPrev', 'devStationNext'];
   if (world.chapter && PLAY_KEYS.some(k => input.pressed(k))) world.chapter.flags.add('dev');
+  if (world.mode && PLAY_KEYS.some(k => input.pressed(k))) world.mode.flagDev(world);
   if (input.pressed('devHitboxes')) world.debug.hitboxes = !world.debug.hitboxes;
   if (input.pressed('devRefill')) { refillAll(world); toast(world, 'Ammo, dash and cooldowns refilled'); }
   if (input.pressed('devTurrets')) {
@@ -227,7 +230,7 @@ function devTools(world, input) {
     refillAll(world);
     toast(world, `Weapon cooldowns: ${ARSENAL.cooldownMode.toUpperCase()}`);
   }
-  if (input.pressed('devMomentumMode')) {
+  if (input.pressed('devMomentumMode') && !world.mode) { // KeyM is the Works map key
     SWORD.momentumMode = SWORD.momentumMode === 'aware' ? 'fixed' : 'aware';
     toast(world, `Sword dash momentum: ${SWORD.momentumMode.toUpperCase()}`);
   }
@@ -273,28 +276,34 @@ function recordTrail(world) {
 }
 
 export function stepGame(world, rawInput, dt) {
-  const player = world.player, ch = world.chapter;
+  const player = world.player, ch = world.chapter, md = world.mode;
   devTools(world, rawInput);
-  if (rawInput.pressed('help')) world.showHelp = !world.showHelp;
+  if (!md && rawInput.pressed('help')) world.showHelp = !world.showHelp; // the Works has no help overlay
   // The First Trial: death / hazard / retry fades hold the simulation (js/chapter/chapter.js).
   if (ch && chapterHold(world, dt)) { world.latched.clear(); return; }
+  // The Unending Works: same contract through world.mode (js/works/run.js).
+  if (md && md.hold(world, rawInput, dt)) { world.latched.clear(); return; }
   if (world.hitstop > 0) {
     // Frozen: no simulation, but presses are kept for the first step after the freeze.
     world.hitstop = Math.max(0, world.hitstop - dt);
     for (const a of LATCHED) if (rawInput.pressed(a)) world.latched.add(a);
-    if (rawInput.pressed('reset')) { if (ch) chapterRetry(world); else respawn(world); }
+    if (rawInput.pressed('reset')) { if (ch) chapterRetry(world); else if (md) md.retry(world); else respawn(world); }
     return;
   }
   const input = gameInput(world, rawInput);
   world.t += dt;
-  if (input.pressed('reset')) { if (ch) { chapterRetry(world); return; } respawn(world); }
+  if (input.pressed('reset')) { if (ch) { chapterRetry(world); return; } if (md) { md.retry(world); return; } respawn(world); }
   updateArsenal(world, input, dt); // 1. weapon switching, then firing
   updateSword(world, input, dt); //   2. sword (after firing: fire + sword on one step = recoil, then dash)
+  if (md) md.beforeMove(world, input, dt); // Works: independent hook ability, interactions
   updatePlayer(world, input, dt); //  3. movement (abilities own movement while active)
   world.latched.clear();
   if (ch) {
     chapterAfterMove(world, dt); // doors, hazards, pits, crumbles, terrain pogo, cracked walls
     if (ch.fade) { world.effects.update(dt); return; }
+  } else if (md) {
+    md.afterMove(world, dt);
+    if (md.busy(world)) { world.effects.update(dt); return; }
   } else if (world.level.isBelowWorld(player.y)) respawn(world);
   updateProps(world, dt, world.hooks || (world.hooks = propHooks(world)));
   updateWeapons(world, dt);
@@ -302,6 +311,7 @@ export function stepGame(world, rawInput, dt) {
   updateHostiles(world, dt); //       deflection is resolved before player damage
   for (const e of world.enemies) updateEnemy(world, e, dt);
   if (ch) chapterAfterStep(world, dt); // contact damage, bells, pedestals, relics, gates, boss
+  if (md) md.afterStep(world, dt);
   world.effects.update(dt);
   if (world.toast) world.toast.t -= dt;
   updateCamera(world, dt);

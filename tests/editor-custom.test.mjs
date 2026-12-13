@@ -1,0 +1,163 @@
+// The developer editors (editor/): their data (js/works/custom-data.js) through the map author tool
+// (tools/works/author-works.mjs + custom-apply.mjs), and the play-test run. The author tool runs in a
+// throwaway copy of js/ and tools/ so the repository's own files are never touched.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { makeSim } from './harness.mjs';
+import { works, saveMod } from './works-kit.mjs';
+import { CUSTOM } from '../js/works/custom.js';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const EMPTY = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
+const CW = 30, CH = 17;
+
+// A copy of the game code with `data` as the editors' data; author(args) runs the author tool there.
+function sandbox(data) {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-editor-'));
+  cpSync(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
+  cpSync(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
+  writeFileSync(join(dir, 'js/works/custom-data.js'), `export default ${JSON.stringify(data)};\n`);
+  const author = (...args) => {
+    try { return { ok: true, out: execFileSync(process.execPath, ['tools/works/author-works.mjs', ...args], { cwd: dir, encoding: 'utf8', stdio: 'pipe' }) }; }
+    catch (e) { return { ok: false, out: `${e.stdout}${e.stderr}` }; }
+  };
+  const maps = () => import(`${pathToFileURL(join(dir, 'js/works/room-maps.js')).href}?t=${Math.random()}`);
+  return { dir, author, maps, done: () => rmSync(dir, { recursive: true, force: true }) };
+}
+// A one-cell room: rock border, a two-row floor, a plank and the given tiles {c,r,ch}.
+function oneCell(extra = []) {
+  const g = Array.from({ length: CH }, (_, r) => Array.from({ length: CW }, (_, c) => (r === 0 || c === 0 || c === CW - 1 || r >= CH - 2 ? '#' : '.')));
+  for (let c = 8; c < 14; c++) g[10][c] = '=';
+  for (const { c, r, ch } of extra) g[r][c] = ch;
+  return g.map(l => l.join(''));
+}
+const ART = { pic: { palette: { '.': null, a: '#ff0000' }, frames: [['aa', 'a.']] } };
+const A9 = (extra) => ({ name: 'Test Annex', rects: [[1, 11, 1, 1]], map: oneCell(extra), params: {} });
+
+test('editors: the repository ships empty editor data (the game is exactly as authored)', () => {
+  for (const k of ['rooms', 'overrides', 'foes', 'sprites', 'scenery', 'blocks', 'reskins']) assert.deepEqual(Object.keys(CUSTOM[k]), [], k);
+  assert.deepEqual(CUSTOM.doors, []);
+});
+
+test('editors: with empty data the author tool reproduces the shipped room maps byte for byte', () => {
+  const s = sandbox(EMPTY);
+  try {
+    const r = s.author();
+    assert.ok(r.ok, r.out);
+    assert.equal(readFileSync(join(s.dir, 'js/works/room-maps.js'), 'utf8'), readFileSync(join(ROOT, 'js/works/room-maps.js'), 'utf8'));
+  } finally { s.done(); }
+});
+
+test('editors: a new room, its door and a new enemy type are built into the maps', async () => {
+  const data = {
+    ...EMPTY,
+    rooms: { A9: A9([{ c: 10, r: 14, ch: '1' }, { c: 20, r: 14, ch: 'c' }, { c: 5, r: 14, ch: 'S' }]) },
+    doors: [['A9', 'A6', {}]],
+    foes: { 1: { name: 'Biter', base: 'crawler', hp: 3, sprite: 'biter' } },
+    sprites: { biter: { palette: { '.': null, a: '#e0614b' }, frames: [['.aa.', 'aaaa']] } },
+  };
+  data.rooms.A9.params = { S: ['hello'] };
+  const s = sandbox(data);
+  try {
+    assert.ok(s.author('--check').ok, 'check mode passes');
+    assert.equal(readFileSync(join(s.dir, 'js/works/room-maps.js'), 'utf8'), readFileSync(join(ROOT, 'js/works/room-maps.js'), 'utf8'), 'check mode writes nothing');
+    const r = s.author();
+    assert.ok(r.ok, r.out);
+    const { MAPS, DOOR_TABLE } = await s.maps();
+    assert.equal(MAPS.A9.length, CH);
+    assert.equal(MAPS.A9[14][10], '1', 'the new enemy glyph is kept');
+    const d = DOOR_TABLE.A9.find(x => x.to === 'A6');
+    assert.ok(d && d.side === 'R', 'A9 opens right into A6');
+    assert.ok(DOOR_TABLE.A6.some(x => x.to === 'A9' && x.side === 'L'), 'and A6 opens left into A9');
+    for (let k = d.a; k <= d.b; k++) assert.equal(MAPS.A9[k][d.wall], '.', `door tile ${d.wall},${k} is open`);
+    // the shipped rooms other than A6 are unchanged
+    const before = await import(`../js/works/room-maps.js?t=${Math.random()}`);
+    for (const id of Object.keys(before.MAPS)) if (id !== 'A6') assert.deepEqual(MAPS[id], before.MAPS[id], id);
+  } finally { s.done(); }
+});
+
+test('editors: bad data is refused with a message that names the room and tile, and writes nothing', () => {
+  const cases = [
+    [{ ...EMPTY, rooms: { A9: A9([{ c: 3, r: 5, ch: 'Q' }]) } }, /A9: unknown tile 'Q' at 3,5/],
+    [{ ...EMPTY, rooms: { A9: A9([{ c: 3, r: 5, ch: '7' }]) } }, /A9: unknown tile '7'/],
+    [{ ...EMPTY, rooms: { A9: A9([{ c: 3, r: 5, ch: 'P' }]) } }, /A1 only/],
+    [{ ...EMPTY, rooms: { A2: A9() } }, /A2: a shipped room already has this id/],
+    [{ ...EMPTY, rooms: { Z9: A9() } }, /Z9: a new room id/],
+    [{ ...EMPTY, rooms: { A9: { ...A9(), map: oneCell().slice(1) } } }, /A9: the map must be 30 x 17/],
+    [{ ...EMPTY, doors: [['A9', 'A6', {}]] }, /door A9-A6: unknown room/],
+    [{ ...EMPTY, overrides: { A2: { map: oneCell() } } }, /A2: the map must be 60 x 17/],
+    [{ ...EMPTY, blocks: { brick: { art: 'nope', base: '#' } } }, /block brick: no drawing called 'nope'/],
+    [{ ...EMPTY, sprites: ART, blocks: { brick: { art: 'pic', base: '%' } } }, /block brick: unknown behaviour '%'/],
+    [{ ...EMPTY, sprites: ART, scenery: { Q4: { items: [] } } }, /scenery Q4: unknown room/],
+    [{ ...EMPTY, sprites: ART, scenery: { A2: { items: [{ art: 'pic', layer: 'middle', x: 0, y: 0 }] } } }, /layer must be sky, back or front/],
+    [{ ...EMPTY, sprites: ART, scenery: { A2: { items: [{ art: 'moon', layer: 'sky', x: 0, y: 0 }] } } }, /no drawing called 'moon'/],
+    [{ ...EMPTY, sprites: ART, scenery: { A2: { items: [], tiles: { '5,5': 'brick' } } } }, /no block called 'brick' at 5,5/],
+    [{ ...EMPTY, sprites: ART, reskins: { weapon_pistol: 'gun' } }, /reskin weapon_pistol: no drawing called 'gun'/],
+    [{ ...EMPTY, sprites: ART, foes: { 1: { name: 'Big', base: 'crawler', hp: 2000, sprite: 'pic', boss: true } } }, /enemy 1: health must be 1 to 999/],
+  ];
+  for (const [data, want] of cases) {
+    const s = sandbox(data);
+    try {
+      const r = s.author('--check');
+      assert.equal(r.ok, false, `refused: ${want}`);
+      assert.match(r.out, want);
+      assert.equal(readFileSync(join(s.dir, 'js/works/room-maps.js'), 'utf8'), readFileSync(join(ROOT, 'js/works/room-maps.js'), 'utf8'));
+    } finally { s.done(); }
+  }
+});
+
+test('editors: art layers, drawn blocks, reskins and a big boss pass and leave the maps untouched', () => {
+  const s = sandbox({
+    ...EMPTY, sprites: ART,
+    scenery: { A2: { hideSky: true, sky: ['#000000', '#223344'], items: [{ art: 'pic', layer: 'sky', x: 40, y: 20, depth: 0 }, { art: 'pic', layer: 'front', x: 0, y: 200, repeat: 32 }], tiles: { '3,15': 'brick' } } },
+    blocks: { brick: { art: 'pic', base: '#' } },
+    reskins: { weapon_pistol: 'pic', wk_salvager: 'pic' },
+    foes: { 1: { name: 'Big One', base: 'charger', hp: 300, sprite: 'pic', size: 3, boss: true } },
+  });
+  try {
+    const r = s.author();
+    assert.ok(r.ok, r.out);
+    assert.equal(readFileSync(join(s.dir, 'js/works/room-maps.js'), 'utf8'), readFileSync(join(ROOT, 'js/works/room-maps.js'), 'utf8'));
+  } finally { s.done(); }
+});
+
+test('editors: an art layer item lands where the editor shows it with the camera in the room middle', async () => {
+  const { roomMid } = await import('../js/works/custom-art.js');
+  const mid = roomMid(960, 272), at = (x, cam, d) => Math.round(x - cam * d - mid.x * (1 - d));
+  for (const d of [0, 0.2, 0.5, 1, 1.4]) assert.equal(at(700, mid.x, d), 700 - mid.x, `depth ${d}`);
+  assert.equal(at(100, 0, 0), at(100, 480, 0), 'depth 0 stays put on the screen');
+  assert.equal(at(100, 0, 1) - at(100, 480, 1), 480, 'depth 1 moves with the room');
+});
+
+test('editors: a repainted shipped room keeps its doors open even if painted shut', async () => {
+  const { MAPS, DOOR_TABLE } = await import('../js/works/room-maps.js');
+  const sealed = MAPS.A1.map(l => [...l]);
+  const d = DOOR_TABLE.A1.find(x => x.to === 'A2');
+  for (let k = d.a; k <= d.b; k++) sealed[k][d.wall] = '#'; // paint the door shut
+  const s = sandbox({ ...EMPTY, overrides: { A1: { map: sealed.map(l => l.join('')) } } });
+  try {
+    const r = s.author();
+    assert.ok(r.ok, r.out);
+    const out = (await s.maps()).MAPS.A1;
+    for (let k = d.a; k <= d.b; k++) assert.equal(out[k][d.wall], '.', 'the door is carved again');
+  } finally { s.done(); }
+});
+
+test('editors: a play-test (developer) run never clears the player\'s save', () => {
+  const s = makeSim('flat');
+  works.startWorks(s.world, 'new', { skipScene: true });
+  saveMod.writeSave({ guns: ['pistol'], rooms: ['A1'] });
+  const before = globalThis.localStorage.getItem(saveMod.SAVE_KEY);
+  assert.ok(before, 'a save exists');
+  const t = makeSim('flat');
+  const run = works.startWorks(t.world, 'new', { skipScene: true, dev: true });
+  assert.ok(run.dev, 'the run is a developer run');
+  assert.equal(globalThis.localStorage.getItem(saveMod.SAVE_KEY), before, 'the save is untouched');
+  works.startWorks(makeSim('flat').world, 'new', { skipScene: true });
+  assert.notEqual(globalThis.localStorage.getItem(saveMod.SAVE_KEY), before, 'a real new game still starts over');
+});

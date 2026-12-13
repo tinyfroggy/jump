@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>JUMP · Play data</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="editor.css">
+  <style>
+    body { display: block; overflow: auto; height: auto; min-height: 100vh; }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 22px 20px 60px; }
+    h1 { color: var(--gold); font-size: 20px; letter-spacing: .06em; margin: 0 0 4px; }
+    h2 { font-size: 13px; color: var(--gold); margin: 28px 0 8px; letter-spacing: .08em; text-transform: uppercase; display: flex; align-items: center; gap: 8px; }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+    .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; }
+    .tile b { display: block; font-size: 22px; color: var(--text); font-weight: 600; }
+    .tile span { color: var(--dim); font-size: 12px; }
+    table { border-collapse: collapse; width: 100%; font-size: 12px; }
+    th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { color: var(--dim); font-weight: normal; cursor: pointer; white-space: nowrap; }
+    td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+    tr.pick { cursor: pointer; } tr.pick:hover td { background: var(--panel2); } tr.on td { background: var(--sel); }
+    .bar { display: inline-block; height: 8px; background: var(--gold); border-radius: 2px; vertical-align: middle; margin-right: 6px; opacity: .7; }
+    .split { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+    .mapbox { background: #08070c; border: 1px solid var(--line); border-radius: 6px; overflow: auto; max-height: 70vh; }
+    .mapbox canvas { display: block; image-rendering: pixelated; }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; margin-right: 14px; font-size: 12px; color: var(--dim); }
+    .legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+    .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+    .chip { padding: 1px 6px; border-radius: 3px; background: var(--panel2); border: 1px solid var(--line); font-size: 12px; }
+    .chip.d { border-color: var(--red); color: var(--red); }
+    .chip.b { border-color: var(--gold); color: var(--gold); }
+    .cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; }
+    .box { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; }
+    .box h3 { margin: 0 0 6px; font-size: 12px; color: var(--dim); font-weight: normal; text-transform: uppercase; letter-spacing: .08em; }
+    .empty { color: var(--dim); font-style: italic; }
+    #drop { border: 1px dashed var(--line); border-radius: 8px; padding: 14px; margin: 14px 0; }
+    #drop.over { border-color: var(--gold); }
+    #files .chip { margin-right: 4px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>JUMP · PLAY DATA</h1>
+    <div class="hint">How a tester plays and edits: open the files they sent you. Nothing here is uploaded anywhere.</div>
+    <div id="drop">
+      <div class="row">
+        <button class="primary" id="open" data-icon="upload">Open files…</button>
+        <button id="mine" data-icon="eye">This browser's own logs</button>
+        <button id="clear" data-icon="clear">Clear</button>
+        <span class="hint">or drop them here: <code>play-data\game.json</code>, <code>play-data\editor.json</code> (and older <code>game-….json</code>) from their <code>JUMP-work</code> folder, or an <code>unending-works-analytics.json</code> export.</span>
+      </div>
+      <div id="files" class="hint" style="margin-top:6px"></div>
+    </div>
+    <div id="out"><p class="empty">No data open yet.</p></div>
+  </div>
+  <div id="toast"></div>
+  <script type="module" src="analytics.js"></script>
+</body>
+</html>

@@ -31,3 +31,6 @@ reports/m4-visual-identity/media/
 # M4.1: review media, recordings, gallery builds and the final ZIP stay out of git (regenerate with tools/m41).
 JUMP-M4.1-ARTISTIC-EXCELLENCE-FINAL.zip
 reports/m4.1-artistic-excellence/media/
+
+# Shared builds: the copy's own editor data, kept next to the live file (tools/serve.mjs, JUMP_WORK).
+js/works/custom-data.shipped.json

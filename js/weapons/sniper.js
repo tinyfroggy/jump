@@ -26,7 +26,7 @@ const BULLET = {
   onEnemy(world, b, e) {
     const d = norm(b.vx, b.vy);
     pushEnemy(e, d.x * TUNING.knock, d.y * TUNING.knock - TUNING.lift);
-    damageEnemy(world, e, TUNING.damage);
+    damageEnemy(world, e, TUNING.damage, 'sniper');
   },
   onFly(world, b) {
     if (b.trail) world.effects.line(b.trail.x, b.trail.y, b.x, b.y, TUNING.tracerLife, '#f6f0d0');

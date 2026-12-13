@@ -1,3 +1,4 @@
+import { plate } from './chrome.js';
 import { COLORS } from './theme.js';
 
 export function pickText(text, padActive) {
@@ -27,11 +28,11 @@ export function drawTextPanel(ctx, text, centerX, top, maxWidth, size, { border 
   const width = Math.min(maxWidth, Math.max(...lines.map(l => ctx.measureText(l).width)) + pad * 2);
   const height = lines.length * lineHeight + pad * 2 - (lineHeight - size);
   const left = Math.round(centerX - width / 2);
-  ctx.fillStyle = COLORS.panelSolid;
-  ctx.fillRect(left, top, width, height);
-  ctx.strokeStyle = border;
-  ctx.lineWidth = Math.max(1, Math.round(size / 8));
-  ctx.strokeRect(left, top, width, height);
+  // A Works plate in miniature (MV-04): ink edge, metal rim, the given colour as the top lip.
+  const u = Math.max(1, Math.round(size / 11));
+  plate(ctx,u,left-u,top-u,width+2*u,height+2*u,{ lip:false });
+  ctx.fillStyle = border;
+  for (const edge of [left+3*u,left+width-5*u]) ctx.fillRect(edge,top+3*u,2*u,height-6*u);
   ctx.fillStyle = color;
   lines.forEach((l, i) => ctx.fillText(l, left + pad, top + pad + i * lineHeight));
   return height;

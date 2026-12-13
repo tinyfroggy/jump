@@ -3,6 +3,7 @@
 // ('jump.switchMode'), the loadout order ('jump.loadout') and the stick tuning ('jump.stick') are
 // still owned by their modules; this record holds everything new. A missing, corrupt or partly
 // invalid record falls back to defaults field by field, never failing startup.
+import { sget, sset } from './storage.js';
 import { FX } from './fx.js';
 import { setVolumes } from './audio.js';
 import { ENV_OPTS } from '../env/env.js';
@@ -17,6 +18,11 @@ export const SCHEMA = {
   detail: { type: 'choice', values: ['high', 'low'], def: 'high' },
   vignette: { type: 'bool', def: true },
   fpsCounter: { type: 'bool', def: false },
+  // fill: the picture fills the window (sharp scaling); pixel: whole-pixel scaling only (may leave borders).
+  scaling: { type: 'choice', values: ['fill', 'pixel'], def: 'fill' },
+  // Enter browser fullscreen on the first click or key press (browsers need a gesture; a controller
+  // button does not count).
+  autoFullscreen: { type: 'bool', def: true },
   // Audio
   master: { type: 'level', def: 8 },
   music: { type: 'level', def: 6 },
@@ -43,13 +49,9 @@ function valid(key, v) {
   return d.values.includes(v);
 }
 
-function storage() {
-  try { return globalThis.localStorage || null; } catch { return null; }
-}
-
 export function loadSettings() {
   let saved = null;
-  try { saved = JSON.parse((storage() && storage().getItem(SETTINGS_KEY)) || 'null'); } catch { saved = null; }
+  try { saved = JSON.parse(sget(SETTINGS_KEY) || 'null'); } catch { saved = null; }
   for (const k of Object.keys(SCHEMA)) SETTINGS[k] = saved && saved.values && valid(k, saved.values[k]) ? saved.values[k] : SCHEMA[k].def;
   controls = saved && saved.controls && typeof saved.controls === 'object' ? saved.controls : {};
   applyBindings(controls);
@@ -59,7 +61,7 @@ export function loadSettings() {
 }
 
 export function saveSettings() {
-  try { storage() && storage().setItem(SETTINGS_KEY, JSON.stringify({ v: 1, values: SETTINGS, controls })); } catch { /* not persisted */ }
+  sset(SETTINGS_KEY, JSON.stringify({ v: 1, values: SETTINGS, controls })); // not persisted if blocked
 }
 
 export function setSetting(key, value) {

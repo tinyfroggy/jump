@@ -5,6 +5,7 @@
 //   title    slow minor-key organ figure over a low drone (music bus)
 //   zone     per-zone ambience bed (ambient bus) + a sparse motif every few bars (music bus)
 //   silent   everything fades out (pause menu keeps the bed but drops the motif)
+import { ZONES } from '../env/zones.js';
 import { onAudio, audioBus } from './audio.js';
 
 let ac = null, scene = null, timer = null, nextBar = 0, bar = 0, bed = null;
@@ -151,6 +152,7 @@ function tick() {
 
 // kind: 'title' | 'zone' | 'silent'. Cheap to call every frame (only acts on changes).
 export function setMusicScene(kind, zone = null, paused = false) {
+  zone = ZONES[zone]?.sound || zone;
   const id = `${kind}|${zone}`;
   if (scene && scene.id === id) { scene.paused = paused; return; }
   scene = kind === 'silent' ? null : { id, kind, zone, paused };

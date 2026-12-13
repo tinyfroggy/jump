@@ -11,6 +11,7 @@ import { FX } from '../core/fx.js';
 import { frame, emblem, emblemFor, divider, shadowText, UI } from '../ui/chrome.js';
 import { ZONES } from '../env/zones.js';
 import { messageBottom } from '../ui/hud.js';
+import { drawLookProp } from '../works/look.js';
 
 const hash = (c, r) => ((c * 73856093) ^ (r * 19349663)) >>> 0;
 const SPIKE_ANG = { '^': 0, v: Math.PI, '>': Math.PI / 2, '<': -Math.PI / 2 };
@@ -101,13 +102,17 @@ export function drawChapterWorld(g, world) {
     const frames = ART.ch_slag;
     for (const s of level.slagTops) g.drawImage(frames[(Math.floor(t * 3) + s.c) % frames.length], s.c * TILE, s.r * TILE);
   }
+  // MV-04: the Works' art draws its own crumbling blocks and arena gates (js/works/art/actors.js).
+  const prop = world.works ? drawLookProp : null;
   for (const cr of level.crumbles.values()) {
+    if (prop && prop('crumble', g, world, cr, t)) continue;
     if (cr.state === 'gone') continue;
     const f = cr.state === 'idle' ? 0 : cr.t > CRUMBLE.delay / 2 ? 1 : 2;
     const shake = cr.state === 'cracking' ? Math.round(Math.sin(t * 60) * 0.8) : 0;
     g.drawImage(ART.ch_crumble[f], cr.c * TILE + shake, cr.r * TILE);
   }
   for (const gt of level.gates) {
+    if (prop && prop('gate', g, world, gt, t, { open: level.gatesOpen })) continue;
     const x = gt.c * TILE, y = gt.r * TILE;
     if (level.gatesOpen) {
       g.fillStyle = '#3b2d37';

@@ -1,0 +1,46 @@
+// Three shift callers bricked into a single riot shield. The bearer is the fourth.
+import { FOES, onInit } from '../actors.js';
+import { FOES as rules } from '../../../chapter/enemies.js';
+import { paint, P, poses, show, remains } from '../astra/cast.js';
+
+function procession(i) {
+  const clang = i === 10, yank = i === 11, look = i === 8 || i === 9;
+  const y = yank ? 4 : i === 9 || clang ? 5 : [3, 2, 2, 3][i % 4];
+  return paint(30, 30, b => {
+    for (const side of [-1, 1]) {
+      const k = (i + (side > 0 ? 4 : 0)) % 8, x = 12 + side * 3;
+      const toe = x + (i < 8 ? [2, 1, 0, -1, -2, -1, 0, 1][k] : side);
+      const h = 27 - (i < 8 && k >= 5 ? 2 : 0);
+      b.line(x, 17, toe, h, P.s, 3).rect(toe - 1, h - 1, 5, 2, P.b).rect(toe, h - 1, 3, 1, P.l);
+    }
+    b.poly([4, 23, 7, y + 6, 13, y + 3, 19, 19, 16, 23], P.d);
+    for (let j = 0; j < 4; j++) b.line(8 - j, y + 7 + j * 3, 14, y + 10 + j * 3, yank ? P.i : P.p, 1);
+    if (yank) b.oval(9, 17, 3, 4, P.u).line(8, 14, 9, 19, P.a);
+    b.stamp(look || yank ? 6 : 10, y, [
+      '..qqqq..', '.qwwaaq.', 'qappprra', 'ppvxxxxa', '.rvxffxa', '..vxxvpa', '..pwaaw.', '..rxxv..', '.arrvp..',
+    ], P, look || yank);
+    const x = clang ? 15 : 17;
+    b.rect(x - 2, 5, 11, 21, P.x);
+    b.rect(x - 1, 6, 9, 20, P.s).rect(x + 7, 6, 2, 19, clang ? P.m : P.l);
+    for (let j = 0; j < 3; j++) {
+      const v = 6 + j * 6;
+      b.stamp(x, v, ['.aawwac', 'apvwwvb', 'pxxxxxb', 'vxfffxb', '.pawaac', '..bkbbb']);
+      if ((i + j) % 3 === 1 || yank) b.rect(x + 2, v + 3, 3, 1, P.x);
+    }
+    b.rect(x + 6, 6, 1, 18, P.s);
+    b.line(9, y + 10, x, 17, P.r, 3).rect(x - 2, 15, 3, 4, P.a);
+    b.rect(x + 7, 5, 2, 2, P.q).rect(x + 7, 23, 2, 2, P.e);
+    if (clang) b.rect(x + 6, 6, 3, 19, P.m);
+  });
+}
+let frames;
+FOES.wk_choir = (g, e, world, t, life) => {
+  const i = e.clangT > 0 ? 10 : e.turnT < 0 ? 11 : e.stunT > 0 ? 9 :
+    e.turnT > rules.bulwark.turnDelay * .55 ? 9 : e.turnT > 0 ? 8 :
+    Math.abs(e.vx) > 1 ? Math.floor(e.animT * 20) % 8 : Math.floor(t * 2) % 2;
+  return show(g, frames, i, e, e.y + e.h, 30, life);
+};
+onInit(() => {
+  frames = poses(12, procession);
+  FOES.wk_choir.dead = remains(frames[0], 21);
+});

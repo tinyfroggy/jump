@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>JUMP · Room Editor</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="editor.css">
+</head>
+<body>
+  <header>
+    <h1>ROOM EDITOR</h1>
+    <select id="room" title="Room (Ctrl+O)"></select>
+    <button id="new" data-icon="plus" title="Add a new room to the world">New room</button>
+    <span class="sep"></span>
+    <button id="mTiles" class="on" data-icon="tiles" title="Paint the map: rock, planks, enemies, items, your blocks (Tab)">Tiles</button>
+    <button id="mArt" data-icon="layers" title="Place your drawings on the room's sky, back and front layers (Tab)">Art layers</button>
+    <span class="sep"></span>
+    <button id="undo" class="ic" data-icon="undo" title="Undo (Ctrl+Z)">Undo</button>
+    <button id="redo" class="ic" data-icon="redo" title="Redo (Ctrl+Y)">Redo</button>
+    <span class="sep"></span>
+    <button id="validate" class="ic" data-icon="check" title="Check the room with the game's own rules, without saving">Validate</button>
+    <button id="save" class="primary" data-icon="save" title="Save into the game (Ctrl+S)">Save</button>
+    <select id="from" title="Play-test: arrive through this door"></select>
+    <button id="play" data-icon="play" title="Save, then play this room in a new tab (P)">Play</button>
+    <span class="grow"></span>
+    <button id="export" class="ic" data-icon="download" title="Export: download all editor data as a .json file">Export</button>
+    <button id="import" class="ic" data-icon="upload" title="Import: load editor data from a .json file">Import</button>
+    <a href="sprites.html" data-icon="image" title="Draw characters, enemies, blocks, backgrounds">Art editor</a>
+    <button id="help" class="ic" data-icon="help" title="Help and keys">Help</button>
+  </header>
+  <main>
+    <aside>
+      <div id="tileSide">
+        <h2 data-icon="pencil">Tools</h2>
+        <div class="tools" id="tools"></div>
+        <div class="row" style="margin-top:6px"><label class="ic" data-icon="dot" title="Brush size in tiles" style="min-width:0;color:var(--dim)">Brush</label><select id="size" title="Brush size in tiles"><option>1</option><option>2</option><option>3</option></select>
+          <label class="tog ic" data-icon="grid" title="Show the tile grid"><input type="checkbox" id="grid" checked>grid</label></div>
+        <div id="brushes"></div>
+      </div>
+      <div id="artSide" hidden>
+        <h2 data-icon="eye">Show</h2>
+        <div class="row"><label class="tog ic" data-icon="eye" title="Show the game's own art (walls, rock)"><input type="checkbox" id="vGame" checked>game art</label>
+          <label class="tog ic" data-icon="tiles" title="Show the tile map on top"><input type="checkbox" id="vTiles">tile map</label>
+          <label class="tog ic" data-icon="moon" title="Show the sky layer"><input type="checkbox" id="vSky" checked>sky</label>
+          <label class="tog ic" data-icon="building" title="Show the back layer"><input type="checkbox" id="vBack" checked>back</label>
+          <label class="tog ic" data-icon="leaf" title="Show the front layer"><input type="checkbox" id="vFront" checked>front</label></div>
+        <h2 data-icon="image">Place a drawing</h2>
+        <div class="hint" data-fold>Pick a drawing, then click in the room. Drag to move it, Shift snaps to 8 pixels, arrows nudge it, Delete removes it.</div>
+        <div class="row" style="flex-wrap:nowrap"><label class="ic" data-icon="layers" title="The layer new pictures go on" style="min-width:0;color:var(--dim)">on layer</label><select id="newLayer" title="The layer new pictures go on" style="flex:1;min-width:0"><option value="sky">Sky (behind the walls)</option><option value="back" selected>Back (in front of the walls)</option><option value="front">Front (over the player)</option></select></div>
+        <div class="brushes" id="artList"></div>
+        <div class="row"><button id="reloadArt" data-icon="refresh" title="Get the newest drawings saved by the Art editor (your room work is kept)">Newest</button><a href="sprites.html" target="jump-art" data-icon="image" title="Open the Art editor in another tab">Art editor</a></div>
+        <h2 data-icon="cut">Reuse the game's art</h2>
+        <div class="hint" data-fold>The room's painted art is one big picture. Cut a piece out of it: press Cut, then drag a box over the room. The piece becomes a drawing (up to 512 x 512) you can place in any room, and edit or clean up in the Art editor.</div>
+        <div class="row" style="flex-wrap:nowrap"><button id="cutArt" data-icon="cut" title="Cut a piece out of the room's art: drag a box over the room (C)">Cut</button><select id="cutFrom" title="What the piece is cut from" style="flex:1;min-width:0"><option value="wall,ground" selected>wall + ground</option><option value="ground">ground only</option><option value="wall">back wall only</option><option value="sky,wall,ground">sky + wall + ground</option><option value="sky">sky only</option></select></div>
+      </div>
+    </aside>
+    <div class="stage" id="stage"><canvas id="view"></canvas>
+    <div class="viewbar"><button id="zout" class="ic" data-icon="minus" title="Zoom out (-)">Zoom out</button><button id="zin" class="ic" data-icon="plus" title="Zoom in (+)">Zoom in</button><button id="fitv" data-icon="fit" title="Fit and centre (0)">Centre</button></div>
+    </div>
+    <aside class="right">
+      <h2 data-icon="map">World map</h2>
+      <canvas id="map" width="270" height="300" style="width:270px;height:300px;image-rendering:pixelated;cursor:pointer;background:#08070c;border:1px solid var(--line)"></canvas>
+      <div class="hint" id="maphint">Click a room to open it.</div>
+      <h2 data-icon="room">Room</h2>
+      <div id="props"></div>
+      <div id="tileRight">
+        <h2 data-icon="door">Doors</h2>
+        <div id="doors"></div>
+        <h2 data-icon="text">Texts and parameters</h2>
+        <div id="params"></div>
+      </div>
+      <div id="artRight" hidden>
+        <h2 data-icon="palette">Room look</h2>
+        <div id="look"></div>
+        <h2 data-icon="target">Selected</h2>
+        <div id="itemProps"></div>
+        <h2 data-icon="layers">Pictures in this room</h2>
+        <div class="list" id="items"></div>
+      </div>
+      <h2 data-icon="check">Checks</h2>
+      <div class="msg" id="msg"><span class="hint">Validate runs the same checks as the game build.</span></div>
+    </aside>
+  </main>
+  <footer>
+    <span>tile <b id="at">-</b></span><span><b id="what">-</b></span><span>zoom <b id="zoomv">-</b></span>
+    <span id="state"></span><label class="tog" data-icon="save" title="Auto-save: saves into the game a few seconds after each change (and at least once a minute)"><input type="checkbox" id="autosave" checked>auto-save</label><span class="grow"></span><span id="server"></span>
+  </footer>
+  <dialog id="dlg"></dialog>
+  <script type="module" src="rooms.js"></script>
+</body>
+</html>

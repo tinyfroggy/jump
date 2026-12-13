@@ -1,0 +1,15 @@
+// MV-04 actor art: each module here registers its hooks into ../actors.js (FOES, BOSSES, PROPS,
+// FRAMES, HERO) and bakes its sprites in an onInit callback. Import every actor module below.
+import './salvager.js';
+import './carrier.js';
+import './tracker.js';
+import './choir.js';
+import './registrar.js';
+import './npcs.js';
+import './props.js';
+import './hero.js';
+// The Claude cast kept as extras (the user's choice, MV-04): three new foes and the Clerk mini boss.
+import './claude/hanged.js';
+import './claude/flayer.js';
+import './claude/crier.js';
+import './claude/clerk.js';

@@ -23,11 +23,15 @@ globalThis.document = {
   createElement: () => ({ width: 0, height: 0, getContext: () => noopCtx }),
 };
 globalThis.localStorage = new FakeStorage();
+// Pre-existing tests read the legacy key names: no storage namespace here (js/core/storage.js).
+// Isolation tests (tests/works-*.test.mjs) switch the namespace on explicitly.
+globalThis.JUMP_STORAGE_NS = '';
 globalThis.window = globalThis;
 
 const sandbox = { window: {} };
 runInNewContext(readFileSync(`${ROOT}js/sprites.js`, 'utf8'), sandbox);
 runInNewContext(readFileSync(`${ROOT}js/sprites-chapter.js`, 'utf8'), sandbox);
+runInNewContext(readFileSync(`${ROOT}js/sprites-works.js`, 'utf8'), sandbox);
 // M4.1 hero sets, loaded like index.html does (art.js reads them from window).
 runInNewContext(readFileSync(`${ROOT}js/sprites-hero.js`, 'utf8'), sandbox);
 runInNewContext(readFileSync(`${ROOT}js/sprites-hero-title.js`, 'utf8'), sandbox);
@@ -36,7 +40,7 @@ globalThis.SPRITES_HERO_TITLE = sandbox.window.SPRITES_HERO_TITLE;
 export const SPRITES = sandbox.window.SPRITES;
 
 const { bakeArt } = await import('../js/core/art.js');
-bakeArt(SPRITES);
+bakeArt({ ...SPRITES, ...sandbox.window.SPRITES_ENV });
 
 export const game = await import('../js/game.js');
 export const config = await import('../js/config.js');

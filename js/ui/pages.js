@@ -5,6 +5,7 @@
 // (developer tools). Only options that really do something are listed.
 import { SETTINGS, SCHEMA, stepSetting, resetSettings, resetControls } from '../core/settings.js';
 import { REMAPPABLE, ACTION_LABELS, bindingOf, codeName } from '../core/input.js';
+import { worksOwnsAudio, worksAudioRows } from '../works/audio/settings.js';
 
 const ON = v => (v ? 'ON' : 'OFF');
 const UP = v => String(v).toUpperCase();
@@ -33,7 +34,7 @@ function controlRows() {
 }
 
 const GROUPS = {
-  video: ['parallax', 'detail', 'vignette', 'fpsCounter'],
+  video: ['scaling', 'autoFullscreen', 'parallax', 'detail', 'vignette', 'fpsCounter'],
   audio: ['master', 'music', 'sfx', 'ambient', 'mute'],
   access: ['reduceMotion', 'reduceFlashes', 'shake', 'particles', 'highContrast', 'largeText'],
 };
@@ -57,7 +58,9 @@ const PAGES = {
   video: ({ actions }) => ({
     title: 'SETTINGS · VIDEO',
     rows: [
-      { label: 'Fullscreen', value: ON(actions.isFullscreen()), run: () => actions.fullscreen(), adjust: () => actions.fullscreen(), help: 'Fill the screen. The picture always uses whole-pixel scaling.' },
+      { label: 'Fullscreen', value: ON(actions.isFullscreen()), run: () => actions.fullscreen(), adjust: () => actions.fullscreen(), help: 'Fill the whole screen (hold Esc, or choose this again, to leave). F11 also works.' },
+      setting('autoFullscreen', 'Start in fullscreen', 'Goes fullscreen on your first click or key press (browsers do not allow it from a controller button or before you touch the page).'),
+      setting('scaling', 'Picture size', 'FILL: the game fills the window with sharp scaling. PIXEL: whole pixels only, so there may be black borders.'),
       setting('parallax', 'Background parallax', 'How far background layers move against the play space. OFF keeps them still.'),
       setting('detail', 'Background detail', 'LOW removes animated machinery, ambience and some decoration (faster on weak machines).'),
       setting('vignette', 'Vignette', 'Darkens the screen corners slightly (never over characters).'),
@@ -65,7 +68,9 @@ const PAGES = {
       restore('Restore video defaults', GROUPS.video),
     ],
   }),
-  audio: () => ({
+  // The Unending Works (its runs and its title) has its own mix and levels (saved separately);
+  // everywhere else the original audio settings below apply.
+  audio: () => (worksOwnsAudio() ? { title: 'SETTINGS · AUDIO', rows: worksAudioRows() } : {
     title: 'SETTINGS · AUDIO',
     rows: [
       setting('master', 'Master volume', 'All sound. Left / right to change.'),
@@ -93,7 +98,7 @@ const PAGES = {
         return {
           label: ACTION_LABELS[a], value: `${keys.padStart(kw)}   |   ${pad.padEnd(pw)}`,
           run: () => Object.assign(menu, { screen: 'rebind', rebind: { action: a, label: ACTION_LABELS[a], t: 0 } }),
-          help: 'Enter / A, then press the new key (sets the first key) or controller button (sets the first button). A key used elsewhere is swapped.',
+          help: 'Enter / A, then press a key or button to replace the first binding. Used bindings swap.',
         };
       }),
       { label: 'Stick deadzone', value: actions.deadzone().toFixed(2), adjust: dir => actions.setDeadzone(dir), help: 'Right-stick aim deadzone. Raise it if aim drifts when you let go.' },
@@ -117,7 +122,7 @@ const PAGES = {
     wide: 280,
     help: false,
     rows: [
-      { label: 'JUMP · Chapter 1: The First Trial', header: true },
+      { label: 'JUMP · The Unending Works', header: true },
       { label: 'Game design, code and levels', value: 'the JUMP project', dim: true },
       { label: 'Pixel art', value: 'made for this project', dim: true },
       { label: 'Music and sound', value: 'synthesised live', dim: true },

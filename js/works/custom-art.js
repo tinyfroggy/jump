@@ -1,0 +1,137 @@
+// The art editor's drawings in the game (./custom.js): room art layers (scenery), drawn blocks and
+// redrawn game sprites / enemies (reskins). Presentation only: nothing here touches collision, AI
+// or the map, so with the data empty the game draws exactly as shipped.
+//
+// Where an art layer item lands on the screen (x, y are room pixels):
+//   sx = x - cam.x * depth - mid.x * (1 - depth)       (the same for y)
+// mid is the camera position with the view in the middle of the room. So every item sits exactly
+// where the room editor shows it while the camera is in the room's middle; depth 1 moves with the
+// room, 0 stays put on the screen (a moon), in between is far away, above 1 is close foreground.
+import { CUSTOM, spriteCanvas } from './custom.js';
+import { drawSprite } from '../core/art.js';
+
+const VW = 480, VH = 270, TILE = 16;
+const cache = new Map();
+
+// A drawing as canvases: { frames, fps, facesLeft, w, h } or null when it does not exist.
+export function artOf(name) {
+  if (cache.has(name)) return cache.get(name);
+  const s = CUSTOM.sprites && CUSTOM.sprites[name];
+  let a = null;
+  if (s && Array.isArray(s.frames) && typeof document !== 'undefined') {
+    const frames = s.frames.map((_, i) => spriteCanvas(s, i)).filter(Boolean);
+    if (frames.length) a = { frames, fps: s.fps || 6, facesLeft: !!s.facesLeft, w: frames[0].width, h: frames[0].height };
+  }
+  cache.set(name, a);
+  return a;
+}
+// The editors change drawings live: forget every cached canvas.
+export function forgetArt() { cache.clear(); }
+const frameAt = (a, t, fps) => a.frames.length > 1 ? a.frames[Math.floor(Math.max(0, t) * (fps || a.fps)) % a.frames.length] : a.frames[0];
+
+export const sceneryOf = id => (CUSTOM.scenery && CUSTOM.scenery[id]) || null;
+export const hasCustomArt = () => Object.keys(CUSTOM.sprites || {}).length > 0;
+
+// The camera position with the view in the middle of a room w x h pixels.
+export const roomMid = (w, h) => ({ x: Math.max(0, (w - VW) / 2), y: Math.max(0, (h - VH) / 2) });
+
+// The player's parallax setting: reduced halves the drift, off pins far layers like the shipped sky.
+function depthOf(it, parallax) {
+  const d = Number.isFinite(it.depth) ? it.depth : it.layer === 'sky' ? 0.2 : 1;
+  if (parallax === 'off') return d < 1 ? 0 : 1;
+  if (parallax === 'reduced') return 1 + (d - 1) * 0.5;
+  return d;
+}
+
+// One item in screen space. g has the identity transform (screen pixels of the 480 x 270 view).
+export function drawItem(g, it, cam, mid, t, parallax = 'full') {
+  const a = artOf(it.art);
+  if (!a) return;
+  const img = frameAt(a, t, it.fps);
+  const s = Math.max(0.05, Math.min(16, +it.scale || 1)), d = depthOf(it, parallax);
+  const w = img.width * s, h = img.height * s;
+  const sx = Math.round(it.x - cam.x * d - mid.x * (1 - d)), sy = Math.round(it.y - cam.y * d - mid.y * (1 - d));
+  const alpha = Number.isFinite(it.alpha) ? Math.max(0, Math.min(1, it.alpha)) : 1;
+  if (alpha <= 0) return;
+  g.save();
+  g.globalAlpha *= alpha;
+  g.imageSmoothingEnabled = false;
+  const one = x => {
+    if (x + w < 0 || x > VW || sy + h < 0 || sy > VH) return;
+    if (it.flip) { g.save(); g.translate(x + w, sy); g.scale(-1, 1); g.drawImage(img, 0, 0, w, h); g.restore(); }
+    else g.drawImage(img, x, sy, w, h);
+  };
+  const rep = +it.repeat > 0 ? Math.max(+it.repeat, 1) : 0;
+  if (rep) { for (let x = ((sx % rep) + rep) % rep - rep * Math.ceil(w / rep); x < VW; x += rep) one(x); }
+  else one(sx);
+  g.restore();
+}
+
+// Every item of one layer of a room, in screen space (the caller's transform is set aside).
+export function drawLayer(g, id, layer, cam, level, t, parallax) {
+  const sc = sceneryOf(id);
+  if (!sc || !Array.isArray(sc.items) || !sc.items.length) return;
+  const mid = roomMid(level ? level.width || level.cols * TILE : VW, level ? level.height || level.rows * TILE : VH);
+  g.save();
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  for (const it of sc.items) if (it && it.layer === layer) drawItem(g, it, cam, mid, t, parallax);
+  g.restore();
+}
+
+// The room's own sky in place of the shipped one: a top to bottom gradient.
+export function drawSky(g, sc) {
+  const [top, bottom] = Array.isArray(sc.sky) ? sc.sky : ['#0b0d1e', '#2a2140'];
+  const grad = g.createLinearGradient(0, 0, 0, VH);
+  grad.addColorStop(0, top || '#0b0d1e');
+  grad.addColorStop(1, bottom || top || '#2a2140');
+  g.save();
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, VW, VH);
+  g.restore();
+}
+
+// Drawn blocks over the baked terrain canvas (world pixels): a block shows only while the tile
+// under it still is the block's base (a broken cracked wall loses its drawing).
+export function paintBlocks(canvas, id, grid) {
+  const sc = sceneryOf(id);
+  if (!sc || !sc.tiles || !canvas || typeof canvas.getContext !== 'function') return canvas;
+  const g = canvas.getContext('2d');
+  g.save();
+  g.imageSmoothingEnabled = false;
+  for (const [at, name] of Object.entries(sc.tiles)) {
+    const b = CUSTOM.blocks && CUSTOM.blocks[name], a = b && artOf(b.art);
+    if (!a) continue;
+    const [c, r] = at.split(',').map(Number);
+    if (grid && grid.glyph(c, r) !== b.base) continue;
+    if (b.base !== '.') g.clearRect(c * TILE, r * TILE, TILE, TILE);
+    g.drawImage(a.frames[0], c * TILE, r * TILE, TILE, TILE);
+  }
+  g.restore();
+  return canvas;
+}
+
+// Game sprites the art editor redrew: { ART key: [canvas] } for the Works' frame swap. Every
+// frame of the drawing; a sprite with more frames than the drawing repeats the drawing's last.
+export function reskinFrames() {
+  const out = {};
+  for (const [key, name] of Object.entries(CUSTOM.reskins || {})) {
+    const a = artOf(name);
+    if (a && !/^wk_(salvager|eye|carrier|piston|tracker|choir|hanged|flayer|crier|custom\d)$/.test(key)) out[key] = a.frames.slice();
+  }
+  return out;
+}
+
+// The hero redrawn (any player_* sprite): the Works draw the hero from the ART sprites then.
+export const heroRedrawn = () => Object.keys(CUSTOM.reskins || {}).some(k => k.startsWith('player_') && artOf(CUSTOM.reskins[k]));
+
+// An enemy kind the art editor redrew, drawn on the foe's body: true when it drew.
+export function drawCustomFoe(g, e, kind, air) {
+  const name = CUSTOM.reskins && CUSTOM.reskins[kind], a = name && artOf(name);
+  if (!a) return false;
+  if (e.hurtT > 0 && Math.floor(e.hurtT * 30) % 2) return true; // hurt blink
+  const img = frameAt(a, e.animT || 0);
+  if (air) drawSprite(g, img, e.x + e.w / 2, e.y + e.h / 2);
+  else drawSprite(g, img, e.x + e.w / 2, e.y + e.h - img.height / 2 + 1, { flip: e.dir > 0 === a.facesLeft });
+  return true;
+}

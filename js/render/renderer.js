@@ -14,6 +14,9 @@ import { drawChapterBack, drawChapterWorld, drawChapterHud, hidePlayer, zoneCard
 import { envActive, drawEnvBack, drawEnvWorldBack, drawEnvWorldFront, drawVignette } from '../env/env.js';
 import { drawHome, homeVisible } from '../ui/home.js';
 import { drawFps } from '../ui/fps.js';
+import { drawWorksWorld, drawWorksFront, drawWorksHud, worksHidePlayer } from '../works/render.js';
+import { drawWorksTitle } from '../works/title.js';
+import { worksLook, drawSceneBack, sceneTerrain, drawSceneLight, drawSceneWorld, drawSceneFront, withSceneArt, drawLookHero, drawLookHeroDeath } from '../works/look.js';
 
 const PAD_RETICLE = 40;
 
@@ -53,7 +56,10 @@ export function render(screen, world, input, menu) {
   if (homeVisible(menu) && envActive()) {
     // Capture tooling may pin the clock (JUMP.homeT); otherwise wall-clock time.
     const J = typeof window !== 'undefined' && window.JUMP;
-    drawHome(g, J && J.homeT != null ? J.homeT : performance.now() / 1000);
+    const homeT = J && J.homeT != null ? J.homeT : performance.now() / 1000;
+    // The whole game's title (The Unending Works) has its own scene; the M4 home stays for the chapter.
+    if (menu.root === 'works') drawWorksTitle(g, homeT);
+    else drawHome(g, homeT);
     screen.present();
     drawMenu(screen, menu, world, input.padActive);
     drawFps(screen);
@@ -61,8 +67,12 @@ export function render(screen, world, input, menu) {
   }
   const cam = cameraView(world);
   const ch = world.chapter, env = envActive();
+  // The Works' B3 look (js/works/look.js): its art everywhere in the Works, and in a scene room
+  // (B6) its backdrop, terrain and dust in place of the M4 environment.
+  const look = worksLook(world, cam), scene = look && look.scene;
   // M4 environment (presentation only): parallax, composed back wall, machinery, light, ambience.
-  if (env) drawEnvBack(g, world, cam);
+  if (scene) drawSceneBack(g, world, cam, scene);
+  else if (env) drawEnvBack(g, world, cam);
   else {
     g.fillStyle = '#0d0a12';
     g.fillRect(0, 0, VIEW_W, VIEW_H);
@@ -70,37 +80,57 @@ export function render(screen, world, input, menu) {
   }
   g.save();
   g.translate(-cam.x, -cam.y);
-  if (env) drawEnvWorldBack(g, world, cam);
-  g.drawImage(world.level.canvas, 0, 0);
-  if (env) {
-    drawEnvWorldFront(g, world, cam);
-    // Vignette over the environment only: gameplay sprites drawn after it are never darkened.
+  if (scene) {
+    g.drawImage(sceneTerrain(world.level, world, cam, scene), 0, 0);
     g.save();
     g.setTransform(1, 0, 0, 1, 0, 0);
-    drawVignette(g);
+    drawSceneLight(g, world, cam, scene);
     g.restore();
+    drawSceneWorld(g, world, cam, scene);
+  } else {
+    if (env) drawEnvWorldBack(g, world, cam);
+    g.drawImage(world.level.canvas, 0, 0);
+    if (env) {
+      drawEnvWorldFront(g, world, cam);
+      // Vignette over the environment only: gameplay sprites drawn after it are never darkened.
+      g.save();
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      drawVignette(g);
+      g.restore();
+    }
   }
-  if (ch) drawChapterWorld(g, world);
+  const wk = world.works;
+  // animated tiles and gates (rooms of both modes)
+  if (scene) withSceneArt(() => drawChapterWorld(g, world), scene);
+  else if (ch || wk) drawChapterWorld(g, world);
+  if (wk) drawWorksWorld(g, world);
   renderProps(g, world);
   for (const e of world.enemies) renderEnemy(g, e, world);
   renderWeaponsWorld(g, world);
   world.effects.renderGhosts(g);
-  const hide = ch && hidePlayer(world);
-  if (!hide) drawPlayer(g, world);
+  const hide = (ch && hidePlayer(world)) || (wk && worksHidePlayer(world));
+  if (hide) { if (look && wk) drawLookHeroDeath(g, world); }
+  else if (!(look && drawLookHero(g, world))) drawPlayer(g, world);
   // While slashing, the blade replaces the held weapon for the slash's duration (visual only).
   if (!hide) renderHeldWeapon(g, world, !!world.sword.slash);
   if (!hide) renderSword(g, world);
   renderWeaponsOverlay(g, world);
   renderHostiles(g, world);
+  if (wk) drawWorksFront(g, world);
   world.effects.render(g);
+  // MV-04 scene foreground (occluders in front of the play space; kept sparse and see-through).
+  if (scene) drawSceneFront(g, world, cam, scene);
   if (world.debug.on) drawDebugWorld(g, world);
-  if (!menu.open && !(ch && ch.finished)) drawCrosshair(g, crosshairAt(screen, world, input));
+  // No crosshair while a menu, a finished chapter or a Works screen (dialog, rest, map, scene, fade) is up.
+  const wkBusy = wk && (wk.ui || wk.fade);
+  if (!menu.open && !(ch && ch.finished) && !wkBusy) drawCrosshair(g, crosshairAt(screen, world, input));
   g.restore();
   screen.present();
   // Capture tooling only (room recognition without labels): JUMP.noHud hides HUD and banners.
   const noHud = typeof window !== 'undefined' && window.JUMP && window.JUMP.noHud;
-  if (!noHud) drawHud(screen, world, input.padActive, menu.open || (ch && zoneCardShowing(world)));
+  if (!noHud) drawHud(screen, world, input.padActive, menu.open || (ch && zoneCardShowing(world)) || !!(wk && wk.ui), { weapons: !wk });
   if (ch && !noHud) drawChapterHud(screen, world);
+  if (wk) drawWorksHud(screen, world, cam, input.padActive, { menuOpen: menu.open, noHud });
   if (world.debug.on) drawDebugPanel(screen, world, cam, input);
   drawMenu(screen, menu, world, input.padActive);
   drawFps(screen);

@@ -78,7 +78,7 @@ registerEnemyKind('crawler', {
   render(g, e) {
     drawFacing(g, e, hurtFlash(e) ? ART.en_crawler[2] : ART.en_crawler[Math.floor(e.animT * 6) % 2], 1);
   },
-  onDeath(world, e) { burst(world, e); play('hurt'); },
+  onDeath(world, e) { burst(world, e); play('hurt', { e, ev: 'death' }); },
 });
 
 // --- drifter -----------------------------------------------------------------------------
@@ -103,7 +103,7 @@ registerEnemyKind('drifter', {
     const img = hurtFlash(e) ? ART.en_drifter[2] : ART.en_drifter[Math.floor(e.animT * 4) % 2];
     drawSprite(g, img, e.x + e.w / 2, e.y + e.h / 2, { flip: e.dir < 0 });
   },
-  onDeath(world, e) { burst(world, e, ['#f6cf75', '#d39953', '#ffffff'], 10); play('hurt'); },
+  onDeath(world, e) { burst(world, e, ['#f6cf75', '#d39953', '#ffffff'], 10); play('hurt', { e, ev: 'death' }); },
 });
 
 // --- sentry ------------------------------------------------------------------------------
@@ -141,7 +141,7 @@ registerEnemyKind('sentry', {
       for (let i = 8; i < 18; i += 2) g.fillRect(Math.round(c.x + d.x * i), Math.round(c.y + d.y * i), 1, 1);
     }
   },
-  onDeath(world, e) { burst(world, e, ['#d39953', '#ff5fa0', '#3b2d37'], 14); play('explosion'); world.effects.addShake(2); },
+  onDeath(world, e) { burst(world, e, ['#d39953', '#ff5fa0', '#3b2d37'], 14); play('explosion', { e, ev: 'death' }); world.effects.addShake(2); },
 });
 
 // --- charger -----------------------------------------------------------------------------
@@ -164,11 +164,11 @@ registerEnemyKind('charger', {
         e.state = 'windup';
         e.stateT = T.windup;
         e.dir = Math.sign(dx) || e.dir;
-        play('hookLatch');
+        play('hookLatch', { e, dur: T.windup });
       }
     } else if (e.state === 'windup') {
       e.vx = approach(e.vx, 0, 800 * dt);
-      if (e.stateT <= 0) { e.state = 'charge'; e.stateT = T.maxCharge; play('rocketFire'); }
+      if (e.stateT <= 0) { e.state = 'charge'; e.stateT = T.maxCharge; play('rocketFire', { e }); }
     } else if (e.state === 'charge') {
       e.vx = e.dir * T.speed;
       const aheadX = e.dir > 0 ? e.x + e.w + 1 : e.x - 1;
@@ -189,7 +189,7 @@ registerEnemyKind('charger', {
       e.vx = -e.dir * 60;
       e.vy = -90;
       world.effects.addShake(3);
-      play('explosion');
+      play('explosion', { e, ev: 'stun' });
     }
   },
   block(world, e) {
@@ -206,7 +206,7 @@ registerEnemyKind('charger', {
     if (hurtFlash(e)) img = A[5];
     drawFacing(g, e, img, 1);
   },
-  onDeath(world, e) { burst(world, e, GORE, 16); play('explosion'); },
+  onDeath(world, e) { burst(world, e, GORE, 16); play('explosion', { e, ev: 'death' }); },
 });
 
 // --- bulwark -----------------------------------------------------------------------------
@@ -240,7 +240,7 @@ registerEnemyKind('bulwark', {
     const fromFront = d.x * e.dir < 0 && Math.abs(d.x) >= Math.abs(d.y) * 0.6;
     if (!fromFront) return false;
     e.clangT = 0.12;
-    play('deflect');
+    play('deflect', { e });
     const sx = e.dir > 0 ? e.x + e.w : e.x;
     for (let i = 0; i < 6; i++) world.effects.particle(sx, e.y + e.h / 2, e.dir * rand(30, 110), rand(-80, 40), 0.2, pick(['#ffffff', '#fff2a0']), 0);
     // A sword strike on the shield bounces the player back (the airborne strike already refreshed the air dash).
@@ -259,7 +259,7 @@ registerEnemyKind('bulwark', {
     if (hurtFlash(e)) img = A[2];
     drawFacing(g, e, img, 1);
   },
-  onDeath(world, e) { burst(world, e, GORE, 20); play('explosion'); world.effects.addShake(3); },
+  onDeath(world, e) { burst(world, e, GORE, 20); play('explosion', { e, ev: 'death' }); world.effects.addShake(3); },
 });
 
 // --- pod (bellows pod) --------------------------------------------------------------------
@@ -280,7 +280,7 @@ registerEnemyKind('pod', {
     const p = world.player, c = center(e), pc = center(p);
     world.effects.spawn('fx_explosion', c.x - 12, c.y - 12);
     for (let i = 0; i < 10; i++) world.effects.particle(c.x, c.y, rand(-120, 120), rand(-120, 120), 0.35, pick(['#e0c890', '#ffffff', '#c8bca8']), 0);
-    play('pogo');
+    play('pogo', { e });
     e.y = e.spawnY;
     const d = norm(pc.x - c.x, pc.y - c.y);
     if (d.len > FOES.pod.reach) return;

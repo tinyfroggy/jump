@@ -1,6 +1,7 @@
 // The First Trial: local development analytics. Events stay in this browser (localStorage) and
 // are only ever exported by the player (pause menu > Export analytics, a JSON download).
 // Nothing is transmitted anywhere. Recording never changes gameplay: it only reads state.
+import { sget, sset } from '../core/storage.js';
 export const ANALYTICS_KEY = 'jump.trial.analytics.v1';
 const MAX_EVENTS = 4000;
 
@@ -8,7 +9,7 @@ let session = null;
 
 function load() {
   try {
-    const a = JSON.parse(localStorage.getItem(ANALYTICS_KEY) || 'null');
+    const a = JSON.parse(sget(ANALYTICS_KEY) || 'null');
     if (a && Array.isArray(a.events)) return a;
   } catch { /* corrupt: start over */ }
   return { v: 1, created: Date.now(), events: [] };
@@ -16,7 +17,7 @@ function load() {
 
 function persist() {
   if (!session) return;
-  try { localStorage.setItem(ANALYTICS_KEY, JSON.stringify(session)); } catch { /* full / blocked: keep in memory */ }
+  sset(ANALYTICS_KEY, JSON.stringify(session)); // full / blocked: kept in memory
 }
 
 const FLUSH_ON = new Set(['room_enter', 'death', 'complete', 'pickup', 'relic', 'secret', 'boss_start', 'boss_defeat', 'chapter_start']);

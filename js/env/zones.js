@@ -31,10 +31,27 @@ export const ZONES = {
     name: 'The Crucible Spire', emblem: 'ui_zone_spire', motto: 'It has watched every step',
     light: '#9a70c8', fogTint: '#160f26', wallFog: 0.16, ambient: 'motes', sound: 'spire',
   },
+  intake: {
+    name: 'The Intake', emblem: 'ui_zone_intake', motto: 'Where material is received',
+    light: '#df9953', fogTint: '#281914', wallFog: 0.06, ambient: 'dust', sound: 'forge',
+  },
+  vertebrae: {
+    name: 'The Vertebrae', emblem: 'ui_zone_vertebrae', motto: 'The spine that carries the load',
+    light: '#d9ad71', fogTint: '#101d24', wallFog: 0.04, ambient: 'steam', sound: 'bellows',
+  },
+  registry: {
+    name: 'The Registry', emblem: 'ui_zone_registry', motto: 'Every body is written down',
+    light: '#d7b15d', fogTint: '#151e19', wallFog: 0.08, ambient: 'motes', sound: 'gate',
+  },
   heart: {
     name: 'The Crucible Heart', emblem: 'ui_zone_heart', motto: 'The Examiner waits',
     light: '#f07a28', fogTint: '#240a0c', wallFog: 0.18, ambient: 'embers', sound: 'heart',
   },
 };
 
-export const zoneOf = id => ROOM_ZONE[id] || 'gate';
+// WorksLevel.def.id is local (A1), while world.levelId is namespaced (works:A1).
+export const WORKS_ZONES = { A: 'intake', B: 'vertebrae', C: 'registry' };
+export function zoneOf(id) {
+  const room = /^(?:works:)?([ABC])[1-9][0-9]?$/.exec(id);
+  return room ? WORKS_ZONES[room[1]] : ROOM_ZONE[id] || 'gate';
+}

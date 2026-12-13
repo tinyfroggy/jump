@@ -1,0 +1,206 @@
+// The Unending Works — where the B3 look ("The Lower Jaw", js/works/b3/) is drawn. Presentation
+// only: the simulation never reads anything here, and ART frames are swapped only while drawing
+// a Works frame (the chapter and the title keep their own art).
+//
+// B3 (protected, approved) draws the hero, the Runner (wk_piston), the Palm/Lookout (wk_eye),
+// enemy and reflected orbs, the Counterweight's rivets, levers and the whole of B6. Promoted from
+// the Art Lab hook layer (js/lab/lab.js at 5b6c381) without the lab's variant registry.
+//
+// MV-04: every room with an art module (js/works/art/rooms/) is a scene room; its module draws
+// the backdrop, terrain, light and foreground. B6 routes to B3 unchanged. Actor and prop hooks
+// (js/works/art/actors.js) draw everything B3 does not.
+import { ART } from '../core/art.js';
+import { ENV_OPTS } from '../env/env.js';
+import * as B3 from './b3/b3.js';
+import { ROOM_ART } from './art/rooms/index.js';
+import { richGrid } from './art/grid.js';
+import { HERO, FOES, BOSSES, PROPS, FRAMES, initActors } from './art/actors.js';
+import './art/actors/index.js';
+import { drawLayer, paintBlocks, reskinFrames, sceneryOf, heroRedrawn } from './custom-art.js';
+
+// Rooms drawn by an art module (B6 is the lab's B3 boss chamber, mirrored).
+export const SCENES = Object.fromEntries(Object.entries(ROOM_ART).filter(([, m]) => m));
+
+const LOOK = { on: false, saved: null, terrain: new WeakMap(), hero: null, state: new Map() };
+
+function swapIn(frames) {
+  const saved = {};
+  for (const [k, v] of Object.entries(frames)) if (v && v.length) { saved[k] = ART[k]; ART[k] = v; }
+  return saved;
+}
+function restore(saved) { for (const [k, v] of Object.entries(saved)) ART[k] = v; }
+
+// Called at the top of every rendered frame: the Works' ART frames are in place exactly while the
+// frame being drawn is a Works frame. Returns the look for this frame, or null outside the Works.
+export function worksLook(world, cam) {
+  const on = !!(world && world.works);
+  if (on && !LOOK.on) { B3.init(); initActors(); LOOK.saved = swapIn({ ...FRAMES, ...B3.art, ...reskinFrames() }); LOOK.on = true; }
+  else if (!on && LOOK.on) { restore(LOOK.saved); LOOK.saved = null; LOOK.on = false; LOOK.hero = null; }
+  if (!on) return null;
+  if (cam) B3.frame(cam);
+  const scene = SCENES[world.works.roomId] || null;
+  return { scene };
+}
+export const lookActive = () => LOOK.on;
+
+// The frame context every room hook receives.
+//   f = { id, world, level, cam, t, grid, opts, view: { w, h }, noHud }
+//   opts: the player's presentation settings (js/env/env.js ENV_OPTS: parallax 'full'|'reduced'|
+//   'off', reduceMotion, reduceFlashes, highContrast, particles, detail)
+function frameOf(world, cam) {
+  const level = world.level;
+  return {
+    id: world.works.roomId, world, level, cam, t: world.t || 0, grid: richGrid(level), opts: ENV_OPTS,
+    view: { w: 480, h: 270 }, noHud: !!(typeof window !== 'undefined' && window.JUMP && window.JUMP.noHud),
+  };
+}
+// A room's baked state (scene.bake), kept for the last 4 rooms and rebuilt if the options change.
+function stateOf(scene, f) {
+  if (!scene.bake) return null;
+  const key = `${f.id}|${f.opts.detail}|${f.opts.highContrast ? 1 : 0}|${f.opts.parallax}|${f.opts.reduceMotion ? 1 : 0}`;
+  let st = LOOK.state.get(key);
+  if (!st) {
+    st = scene.bake(f);
+    LOOK.state.set(key, st);
+    while (LOOK.state.size > 4) LOOK.state.delete(LOOK.state.keys().next().value);
+  }
+  return st;
+}
+
+// Scene rooms: backdrop (screen space), terrain (world space), light (screen space), the world-
+// space back layer after the terrain, and the foreground after every actor.
+// The art editor's layers (./custom-art.js): 'sky' after the sky (room() scenes draw it themselves,
+// between their sky and back wall), 'back' over the back wall, 'front' over everything.
+export function drawSceneBack(g, world, cam, scene) {
+  const f = frameOf(world, cam);
+  scene.back(g, f, stateOf(scene, f));
+  if (!sceneryOf(f.id)) return;
+  const t = f.opts.reduceMotion ? 0 : f.t;
+  if (!scene.customSky) drawLayer(g, f.id, 'sky', cam, f.level, t, f.opts.parallax);
+  drawLayer(g, f.id, 'back', cam, f.level, t, f.opts.parallax);
+}
+export function sceneTerrain(level, world, cam, scene) {
+  scene = scene || SCENES[level.def && level.def.id];
+  const f = world ? frameOf(world, cam) : { id: level.def.id, level, grid: richGrid(level), opts: ENV_OPTS, view: { w: 480, h: 270 } };
+  const key = `${f.grid.version}|${f.opts.highContrast ? 1 : 0}|${f.opts.detail}`;
+  let c = LOOK.terrain.get(level);
+  if (!c || c.key !== key) {
+    c = { key, canvas: paintBlocks(scene.terrain(f, stateOf(scene, f)), f.id, f.grid) };
+    LOOK.terrain.set(level, c);
+  }
+  return c.canvas;
+}
+export function drawSceneLight(g, world, cam, scene) {
+  scene = scene || SCENES[world.works.roomId];
+  if (!scene || !scene.light) return;
+  const f = frameOf(world, cam);
+  scene.light(g, f, stateOf(scene, f));
+}
+export function drawSceneWorld(g, world, cam, scene) {
+  if (!scene || !scene.world) return;
+  const f = frameOf(world, cam);
+  scene.world(g, f, stateOf(scene, f));
+}
+export function drawSceneFront(g, world, cam, scene) {
+  if (!scene) return;
+  const f = frameOf(world, cam);
+  if (scene.front) scene.front(g, f, stateOf(scene, f));
+  if (sceneryOf(f.id)) drawLayer(g, f.id, 'front', cam, f.level, f.opts.reduceMotion ? 0 : f.t, f.opts.parallax);
+}
+// Gates and spikes in a scene room are drawn with the room's frames (B3's in B6).
+export function withSceneArt(fn, scene) {
+  const frames = scene && scene.sceneArt ? scene.sceneArt() : B3.sceneArt;
+  const saved = swapIn(frames || {});
+  try { fn(); } finally { restore(saved); }
+}
+
+export function drawLookHero(g, world) {
+  if (heroRedrawn()) return false; // the art editor redrew the hero: the player_* sprites draw it
+  const h = heroState(world);
+  if (HERO.draw && HERO.draw(g, world, h)) return true;
+  return B3.drawHero(g, world, h);
+}
+// life: { deadT, bornT } seconds since this foe was last seen dying / coming back (Infinity when
+// not seen), remembered here per foe object, never on the foe. Hooks may ignore it.
+const LIFE = new WeakMap();
+function lifeOf(e, now) {
+  let L = LIFE.get(e);
+  if (!L || now < L.seen) L = { dead: e.dead, diedAt: -Infinity, bornAt: -Infinity, seen: now };
+  if (e.dead && !L.dead) L.diedAt = now;
+  if (!e.dead && L.dead) L.bornAt = now;
+  L.dead = e.dead; L.seen = now;
+  LIFE.set(e, L);
+  return { deadT: now - L.diedAt, bornT: now - L.bornAt };
+}
+export function drawLookFoe(g, e, world, kind) {
+  if (!LOOK.on) return false;
+  const f = B3.foes[kind] || FOES[kind], now = world.t || 0;
+  return !!(f && f(g, e, world, now, lifeOf(e, now)));
+}
+// Dead foes: FOES[kind].dead(g, e, world, t, life), when an MV-04 foe defines one (B3 kinds never).
+export function drawLookFoeDead(g, e, world, kind) {
+  if (!LOOK.on || B3.foes[kind]) return false;
+  const f = FOES[kind], now = world.t || 0;
+  return !!(f && f.dead && f.dead(g, e, world, now, lifeOf(e, now)));
+}
+// The death freeze (the player is hidden from 0.04 s): HERO.death(g, world, h, t, freeze) may draw
+// a collapse until the fade's midpoint. Nothing is drawn without the hook.
+export function drawLookHeroDeath(g, world) {
+  if (!LOOK.on || !HERO.death) return false;
+  const f = world.works && world.works.fade;
+  if (!f || f.kind !== 'death' || f.t >= f.mid) return false;
+  return !!HERO.death(g, world, heroState(world), f.t, f.mid);
+}
+export function drawLookBoss(g, world, boss) {
+  if (!LOOK.on) return false;
+  if (boss.name === 'counterweight') return !!B3.drawBoss(g, world, boss.st, world.t || 0);
+  const f = BOSSES[boss.name];
+  return !!(f && f(g, world, boss.st, world.t || 0));
+}
+// Props (rests, NPCs, pickups, shortcuts, gates ...): js/works/art/actors.js PROPS.
+export function drawLookProp(name, g, world, ...args) {
+  if (!LOOK.on) return false;
+  const f = PROPS[name];
+  return !!(f && f(g, world, ...args));
+}
+
+// Glyph access for the terrain painter: solid(c, r), kind(c, r) -> 'solid'|'oneway'|'spike'|'gate'|'air'
+const KIND = { '#': 'solid', '=': 'oneway', '^': 'spike', v: 'spike', '<': 'spike', '>': 'spike', G: 'gate', A: 'solid', '%': 'solid', X: 'solid', Y: 'solid', H: 'solid' };
+export function gridOf(level) {
+  const map = level.glyph, cols = level.cols, rows = level.rows;
+  const kind = (c, r) => (c < 0 || r < 0 || c >= cols || r >= rows) ? 'solid' : KIND[map[r][c]] || 'air';
+  return { cols, rows, kind, solid: (c, r) => kind(c, r) === 'solid', id: level.def && level.def.id };
+}
+
+// The player's drawing state for the B3 hero: pose and how long it has lasted, plus the moments an
+// animator needs (take-off, landing, hurt, sword strike, hook pull). Kept here, not on the player.
+//   pose: 'idle'|'run'|'jump'|'fall'|'wall'|'dash'|'hook'
+//   x, bottom: feet centre (world px)   flip: facing left   t: seconds in this pose
+//   landT: seconds since the last landing (Infinity if none)   airT: seconds airborne
+//   speed: |vx|   vx, vy   hurt: 0..1 (fresh hit = 1)   slash: the sword slash or null
+//   aim: { x, y } unit   dead: the death fade is running
+export function heroState(world) {
+  const p = world.player, now = world.t || 0;
+  const sliding = !p.grounded && p.vy > 0 && (p.touchL || p.touchR) && Math.abs(p.vx) < 1;
+  let pose = 'idle';
+  if (sliding) pose = 'wall';
+  else if (p.ability && p.ability.kind === 'hookPull') pose = 'hook';
+  else if (p.ability && p.ability.pose) pose = 'dash';
+  else if (!p.grounded) pose = p.vy < 0 ? 'jump' : 'fall';
+  else if (Math.abs(p.vx) > 20) pose = 'run';
+  let h = LOOK.hero;
+  if (!h || now < h.since) h = LOOK.hero = { pose, since: now, grounded: p.grounded, landAt: -Infinity, airAt: now };
+  if (p.grounded && !h.grounded) h.landAt = now;
+  if (!p.grounded && h.grounded) h.airAt = now;
+  h.grounded = p.grounded;
+  if (pose !== h.pose) { h.pose = pose; h.since = now; }
+  const f = world.works && world.works.fade;
+  return {
+    pose, t: now - h.since, x: p.x + p.w / 2, bottom: p.y + p.h, w: p.w, h: p.h,
+    flip: sliding ? !!p.touchL : p.facing < 0, facing: p.facing,
+    landT: now - h.landAt, airT: p.grounded ? 0 : now - h.airAt,
+    speed: Math.abs(p.vx), vx: p.vx, vy: p.vy, grounded: !!p.grounded,
+    hurt: p.iframeT > 0 ? Math.min(1, p.iframeT) : 0, slash: (world.sword && world.sword.slash) || null,
+    aim: p.aim || { x: p.facing, y: 0 }, dead: !!(f && f.hide), anim: p.animT || 0, now,
+  };
+}

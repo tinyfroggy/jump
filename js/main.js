@@ -1,8 +1,9 @@
 import { STEP, MOVE, CAMERA, CAMERA_MODES, HUD, HUD_MODES } from './config.js';
 import { bakeArt } from './core/art.js';
 import { Input, rebind as rebindInput, ACTION_LABELS } from './core/input.js';
-import { loadSettings, controlsChanged } from './core/settings.js';
+import { loadSettings, controlsChanged, SETTINGS } from './core/settings.js';
 import { setMusicScene } from './core/music.js';
+import { installWorksAudio } from './works/audio/index.js';
 import { zoneOf } from './env/zones.js';
 import { levelId } from './env/env.js';
 import { fireWeapon, switchWeapon, SWITCH_MODES, setSwitchMode, switchMode } from './weapons/arsenal.js';
@@ -12,12 +13,17 @@ import { createMenu, openMenu, openTitle, updateMenu, menuLabels } from './ui/me
 import * as TUNING from './tuning.js';
 import { startChapter, chapterRetry, hasSave, saveSummary, devEnterRoom, chapterRoomList } from './chapter/chapter.js';
 import { exportJson, events } from './chapter/analytics.js';
+import { exportJson as worksExportJson, events as worksEvents, flushAnalytics as worksFlush } from './works/analytics.js';
+import { startObserving, observe, settleObserver, trackError } from './works/observe.js';
 import { fmtTime } from './chapter/render.js';
+import { startWorks, hasSave as worksHasSave, saveSummary as worksSaveSummary, devEnterRoom as worksEnterRoom, openUi as worksOpenUi, MODE as WORKS_MODE, WORKS_ROOMS, GUN_IDS } from './works/run.js';
+import './works/ui.js'; // The Unending Works: keyboard / mouse / controller input for its screens
 import { setDirection, DIRECTIONS } from './env/direction.js';
 import { ENV_OPTS, clearEnvCache, sceneStats } from './env/env.js';
 import { clearKitCache } from './env/kit.js';
 import { SCENE_OPTS } from './env/scene.js';
 import { HOME_OPTS } from './ui/home-scene.js';
+import { sset } from './core/storage.js';
 import { LEVELS, DONE_KEY, storageGet, createWorld, loadLevel, respawn, applyAim, setCameraMode, stepGame, stations, goToStation, refillAll, resetTargets, clearTransientInput, toast, HUD_NAMES, CAMERA_NAMES, SWITCH_NAMES } from './game.js';
 
 const MAX_FRAME = 0.1;
@@ -33,8 +39,46 @@ loadSettings(); // M4 player settings (presentation, audio, controls); invalid v
 const screen = new Screen(document.getElementById('screen'));
 const input = new Input(screen.canvas);
 const menu = createMenu();
+menu.root = 'works'; // the whole game's title: The Unending Works (js/ui/menu.js WORKS_TITLE_ITEMS)
 const world = createWorld();
+// MV-04: The Unending Works (and its title) play through their own audio engine; read-only.
+const worksAudio = installWorksAudio({ world, menu });
 const params = new URLSearchParams(location.search);
+// Fullscreen. Browsers allow it only right after a click or a key press (not a controller button,
+// not Escape), so when it is refused the next click or key enters it. In fullscreen, Escape is kept
+// for the game (Chrome / Edge keyboard lock: hold Escape to leave fullscreen), so closing the menu
+// with Escape no longer drops out of fullscreen. Firefox always leaves fullscreen on Escape.
+let fsArmed = false;
+function lockEscape() {
+  try { if (navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock(['Escape']).catch(() => {}); } catch { /* not supported */ }
+}
+function armFullscreen() {
+  if (fsArmed) return;
+  fsArmed = true;
+  const enter = e => {
+    if (e.type === 'keydown' && (e.key === 'Escape' || e.key === 'F11')) return;
+    removeEventListener('keydown', enter, true);
+    removeEventListener('pointerdown', enter, true);
+    fsArmed = false;
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen().then(lockEscape, () => {});
+  };
+  addEventListener('keydown', enter, true);
+  addEventListener('pointerdown', enter, true);
+}
+function goFullscreen() {
+  const el = document.documentElement;
+  if (!el.requestFullscreen) { toast(world, 'Fullscreen is not available here'); return; }
+  if (document.fullscreenElement) return;
+  el.requestFullscreen().then(lockEscape, () => {
+    armFullscreen();
+    toast(world, 'Press any key or click to go fullscreen');
+  });
+}
+document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) lockEscape(); });
+// Start in fullscreen (Video setting, on by default): the first click or key press enters it, once
+// per page load. Not in the editors' play-test tab or under automation.
+if (SETTINGS.autoFullscreen && !params.has('playtest') && !navigator.webdriver && document.documentElement.requestFullscreen) armFullscreen();
+let autoFsWas = SETTINGS.autoFullscreen;
 if (params.has('debug')) world.debug.on = true;
 // Developer comparison overrides (same as the debug-overlay keys). They apply to this page load
 // only and never change saved settings; without them the approved defaults (config DEFAULTS)
@@ -57,23 +101,66 @@ function startingLevel() {
 }
 
 // Local-only analytics export: a JSON file the player saves. Nothing is sent anywhere.
-function exportAnalytics() {
+function exportAnalytics(json = exportJson(), name = 'first-trial-analytics.json') {
   try {
-    const url = URL.createObjectURL(new Blob([exportJson()], { type: 'application/json' }));
-    const a = Object.assign(document.createElement('a'), { href: url, download: 'first-trial-analytics.json' });
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: name });
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast(world, 'Play data saved as first-trial-analytics.json');
+    toast(world, `Play data saved as ${name}`);
   } catch {
     toast(world, 'Export failed in this browser');
   }
 }
 
+const PLAYTEST = params.has('playtest') ? params.get('playtest') : null;
+let devServerUp = false;
+if (/^https?:$/.test(location.protocol) && /^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname)) {
+  fetch('/__dev/ping', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => {
+    devServerUp = !!(j && j.ok);
+    if (devServerUp) { sendPlayData(); setInterval(sendPlayData, 60000); }
+  }).catch(() => {});
+}
+// Play data (js/works/analytics.js, js/works/observe.js) stays in this browser. With the dev server
+// (START-EDITOR.bat) it is also copied every minute and on leaving the page into the work folder
+// (JUMP_WORK/play-data/game.json), so a tester can send the whole folder at once.
+function sendPlayData() {
+  if (!devServerUp) return;
+  try {
+    settleObserver(world);
+    worksFlush();
+    const body = JSON.stringify({ kind: 'game', data: JSON.parse(worksExportJson()) });
+    // keepalive (survives closing the tab) only takes small bodies; the minute copy covers the rest.
+    fetch('/__dev/analytics', { method: 'POST', keepalive: body.length < 60000, headers: { 'content-type': 'application/json' }, body }).catch(() => {});
+  } catch { /* nothing to send */ }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) sendPlayData(); });
+function backToEditor() {
+  const to = `editor/rooms.html#room=${encodeURIComponent(PLAYTEST || 'A1')}`;
+  if (window.opener && !window.opener.closed) { try { window.opener.focus(); } catch { /* other origin */ } window.close(); }
+  setTimeout(() => { location.href = to; }, 150); // when the tab cannot close itself
+}
+if (PLAYTEST !== null) {
+  // Play-test: a visible way out (the pause menu has it too).
+  const bar = document.createElement('div');
+  bar.style.cssText = 'position:fixed;top:8px;right:8px;z-index:10;display:flex;gap:8px;align-items:center;font:12px ui-monospace,monospace;color:#ddd5c4;opacity:.85';
+  const tip = document.createElement('span');
+  tip.textContent = 'PLAY-TEST · Esc / Start: menu';
+  tip.style.cssText = 'background:#000a;padding:4px 8px;border-radius:4px';
+  const btn = document.createElement('button');
+  btn.textContent = '✕ Back to the editor';
+  btn.style.cssText = 'font:inherit;cursor:pointer;color:#f2c46d;background:#16131ee6;border:1px solid #7a5e28;border-radius:4px;padding:4px 10px';
+  btn.addEventListener('pointerdown', e => e.stopPropagation());
+  btn.addEventListener('click', e => { e.stopPropagation(); backToEditor(); });
+  bar.append(tip, btn);
+  document.body.append(bar);
+}
+
 // Behind the opaque title screen a level must exist; the sandbox room is used (never the chapter).
 function toTitle() {
-  if (world.chapter || !world.level) loadLevel(world, 'test');
+  if (world.chapter || world.works || !world.level) loadLevel(world, 'test');
   openTitle(menu);
 }
 
@@ -92,8 +179,24 @@ const menuActions = {
     if (!s || s.complete) return s && s.complete ? 'Trial passed. Begin again any time.' : null;
     return `Saved: ${s.room} · ${fmtTime(s.time)} · ${s.owned} weapons · ${s.relics} relics`;
   },
-  exportAnalytics,
-  title: () => { if (world.chapter) loadLevel(world, 'test'); },
+  exportAnalytics: () => exportAnalytics(),
+  worksPlayed: () => worksEvents().length > 0,
+  // The developer editors (editor/): on the title only when the dev server answers; a play-test
+  // started from the Room editor can go back to it (closing its tab when the editor opened it).
+  devServer: () => devServerUp,
+  editor: () => { location.href = 'editor/'; },
+  playtest: () => PLAYTEST !== null,
+  editorBack: () => backToEditor(),
+  worksExport: () => { settleObserver(world); worksFlush(); exportAnalytics(worksExportJson(), 'unending-works-analytics.json'); },
+  // The Unending Works (js/works/run.js). New Game asks first when a save exists (js/ui/menu.js).
+  worksSaved: () => worksHasSave(),
+  worksInfo: () => worksSaveSummary(),
+  worksContinue: () => { leaveTraining(); startWorks(world, 'continue'); },
+  worksNew: () => { leaveTraining(); startWorks(world, 'new'); },
+  worksMap: () => { if (world.works && !world.works.ui) worksOpenUi(world, { kind: 'map' }); },
+  worksRetry: () => { if (world.works && !world.works.fade) WORKS_MODE.retry(world); },
+  // Return to title: the Works and the chapter save and leave; the sandbox stands behind the title.
+  title: () => { if (world.chapter || world.works) loadLevel(world, 'test'); },
   help: () => { world.showHelp = !world.showHelp; },
   // Player setting (menu): saved.
   setSwitchMode: m => setSwitchMode(world, m),
@@ -106,8 +209,8 @@ const menuActions = {
   isFullscreen: () => !!document.fullscreenElement,
   fullscreen: () => {
     try {
-      if (document.fullscreenElement) document.exitFullscreen();
-      else document.documentElement.requestFullscreen();
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else goFullscreen();
     } catch { toast(world, 'Fullscreen is not available here'); }
   },
   rebind: (action, device, slot, code) => {
@@ -220,12 +323,13 @@ function step(dt) {
       openTitle(menu);
       clearTransientInput(world);
     } else stepGame(world, input, dt);
-  } else if (menu.open || input.pressed('menu')) stepMenu();
+  } else if (menu.open || (input.pressed('menu') && !(world.works && world.works.ui))) stepMenu(); // an open Works screen takes Esc / Start itself (close)
   else {
     padPageKeys();
     updateAim();
     stepGame(world, input, dt);
   }
+  worksAudio.step(); // audio observes the finished step (never writes the world)
   input.endStep();
 }
 
@@ -238,12 +342,44 @@ else if (['new', 'continue'].includes(params.get('trial'))) {
   startChapter(world, params.get('trial'));
   const room = params.get('room');
   if (room && chapterRoomList().some(r => r.id === room)) devEnterRoom(world, room);
+} else if (['new', 'continue'].includes(params.get('works'))) {
+  // Developer / capture: straight into The Unending Works (&room=<id> enters a room as a dev run,
+  // which never touches the player's save).
+  loadLevel(world, 'test');
+  startWorks(world, params.get('works'), { skipScene: params.has('noscene'), dev: params.has('room') });
+  const room = params.get('room');
+  if (room && WORKS_ROOMS[room]) worksEnterRoom(world, room);
+} else if (params.has('playtest')) {
+  // The editors' play-test (editor/): ?playtest=<room>[&from=<neighbour>][&grant=none]. A dev run:
+  // never saved, and it never clears the player's save. By default every gun and the Hook.
+  loadLevel(world, 'test');
+  startWorks(world, 'new', { skipScene: true, dev: true });
+  const room = params.get('playtest'), from = params.get('from');
+  const grant = params.get('grant') === 'none' ? null : { guns: [...GUN_IDS], hook: true };
+  worksEnterRoom(world, WORKS_ROOMS[room] ? room : 'A1', WORKS_ROOMS[from] ? from : null, grant);
 } else toTitle();
 // ?switch=manual|assisted|sequence: session override, the saved preference is untouched.
 if (SWITCH_MODES.includes(params.get('switch'))) setSwitchMode(world, params.get('switch'), { save: false });
 
-let last = performance.now(), acc = 0;
+let last = performance.now(), acc = 0, frameErrors = 0;
+// MV-04 safety: the next frame is asked for first, and an error in one frame is logged (console and
+// localStorage 'jump-mv:lastError') instead of stopping the loop for good. The Works audio fades to
+// silence by itself when its frame() is not reached (engine.js watchdog).
 function frame(now) {
+  requestAnimationFrame(frame);
+  try { frameBody(now); } catch (err) {
+    frameErrors++;
+    acc = 0; // no catch-up burst after a failing frame
+    if (frameErrors > 3 && frameErrors % 600) return;
+    console.error('frame error', frameErrors, err);
+    try { trackError(err && err.message, world.works && world.works.roomId); } catch { /* storage off */ }
+    try {
+      const at = world.works && world.works.roomId;
+      sset('lastError', JSON.stringify({ at, n: frameErrors, when: new Date().toISOString(), msg: String(err && err.message), stack: String(err && err.stack).slice(0, 2000) }));
+    } catch { /* storage off */ }
+  }
+}
+function frameBody(now) {
   acc += Math.min(MAX_FRAME, (now - last) / 1000);
   last = now;
   // Manual mode (capture tooling): the driver advances the simulation itself via JUMP.advance.
@@ -260,22 +396,35 @@ function frame(now) {
     input.poll();
     updateAim();
   }
-  screen.canvas.style.cursor = menu.open ? 'default' : 'none';
+  // Turning on "Start in fullscreen" in the menu also enters fullscreen now.
+  if (SETTINGS.autoFullscreen !== autoFsWas) { autoFsWas = SETTINGS.autoFullscreen; if (autoFsWas && !navigator.webdriver) goFullscreen(); }
+  screen.canvas.style.cursor = menu.open || (world.works && world.works.ui) ? 'default' : 'none';
   // Music follows what is on screen (presentation only).
-  if (menu.open && menu.home) setMusicScene('title');
+  if (worksAudio.frame()) setMusicScene('silent'); // the Works engine owns music here
+  else if (menu.open && menu.home) setMusicScene('title');
   else setMusicScene('zone', zoneOf(levelId(world.level)), menu.open);
+  observe(world, input, menu);
   render(screen, world, input, menu);
-  requestAnimationFrame(frame);
 }
+startObserving({ playtest: PLAYTEST, devServer: /^https?:$/.test(location.protocol) });
 requestAnimationFrame(frame);
 
 window.JUMP = {
   world,
   input,
   menu,
+  audio: worksAudio, // MV-04 Works audio (tooling: engine stats, loaded buffers)
   step,
   loadLevel: id => loadLevel(world, id),
   startChapter: mode => startChapter(world, mode),
+  // The Unending Works tooling: start (mode 'new' | 'continue', opts { dev, skipScene }), enter a
+  // room as a dev run (key: the neighbour to arrive from; grant: { guns, hook, flags }).
+  works: {
+    start: (mode = 'new', opts = {}) => { menu.open = false; menu.home = false; return startWorks(world, mode, opts); },
+    enter: (id, key = null, grant = null) => worksEnterRoom(world, id, key, grant),
+    openUi: ui => worksOpenUi(world, ui),
+    run: () => world.works,
+  },
   enterRoom: id => devEnterRoom(world, id),
   respawn: () => respawn(world),
   MOVE,
