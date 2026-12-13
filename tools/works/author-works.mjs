@@ -114,17 +114,21 @@ stampVessels(R, errors);
 applyOverrides(R, TABLE, errors);
 checkArt(R, errors);
 // Every non-rock tile on a cell rectangle's outer ring (not shared with another of the room's own
-// cells) must be part of a door: no accidental openings into rock or another room.
+// cells) must be part of a door: no accidental openings into rock or another room. Hazards seal the
+// edge like rock: slag and spikes fail the player on touch (back to the last foothold), and beyond
+// the room's edge the game has solid rock on the sides and top and a pit below. So lava or spikes
+// can replace a room's floor, walls or ceiling right to the edge.
+const SEALS = new Set([...ROCKY, '~', '^', 'v', '<', '>']);
 for (const [id, g] of Object.entries(R)) {
   const own = (c, r) => g.cells.some(k => c >= k.c0 && c <= k.c1 && r >= k.r0 && r <= k.r1);
   const inDoor = (c, r) => (TABLE[id] || []).some(t => (t.side === 'L' || t.side === 'R') ? c === t.wall && r >= t.a && r <= t.b : r === t.wall && c >= t.a && c <= t.b);
   for (const k of g.cells) {
     for (let r = k.r0; r <= k.r1; r++) for (let c = k.c0; c <= k.c1; c++) {
       const ring = r === k.r0 || r === k.r1 || c === k.c0 || c === k.c1;
-      if (!ring || ROCKY.has(g.at(c, r)) || inDoor(c, r)) continue;
+      if (!ring || SEALS.has(g.at(c, r)) || inDoor(c, r)) continue;
       const dirs = [[c - 1, r], [c + 1, r], [c, r - 1], [c, r + 1]];
       const leaks = dirs.some(([cc, rr]) => !own(cc, rr));
-      if (leaks) { errors.push(`${id}: opening at ${c},${r} is not a door`); }
+      if (leaks) { errors.push(`${id}: opening at ${c},${r} is not a door (fill the room's edge with rock, lava or spikes, or add a door there)`); }
     }
   }
 }

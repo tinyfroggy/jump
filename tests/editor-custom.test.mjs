@@ -111,6 +111,31 @@ test('editors: bad data is refused with a message that names the room and tile, 
   }
 });
 
+test('editors: lava or spikes can replace a new room\'s default ground right to the edge (air there is still refused)', async () => {
+  // The Room editor's new room has a two-row rock floor (rows 15 and 16). Painting lava over all of
+  // it, spikes into the walls and ceiling, is a sealed room: the edge tiles are hazards, not holes.
+  const extra = [];
+  for (let c = 1; c < CW - 1; c++) { extra.push({ c, r: CH - 2, ch: '~' }, { c, r: CH - 1, ch: '~' }); }
+  for (let r = 3; r <= 5; r++) extra.push({ c: 0, r, ch: '>' }, { c: CW - 1, r, ch: '<' });
+  for (let c = 12; c <= 15; c++) extra.push({ c, r: 0, ch: 'v' });
+  extra.push({ c: 5, r: 9, ch: 'S' });
+  const s = sandbox({ ...EMPTY, rooms: { A9: A9(extra) }, doors: [['A9', 'A6', {}]] });
+  try {
+    const r = s.author();
+    assert.ok(r.ok, r.out);
+    const { MAPS } = await s.maps();
+    assert.equal(MAPS.A9[CH - 1].slice(1, CW - 1), '~'.repeat(CW - 2), 'the bottom edge row is lava');
+    assert.equal(MAPS.A9[0].slice(12, 16), 'vvvv', 'spikes in the ceiling edge');
+  } finally { s.done(); }
+  // A plain gap in the edge is still an accidental opening, and the message says how to fix it.
+  const holes = sandbox({ ...EMPTY, rooms: { A9: A9([{ c: 8, r: CH - 1, ch: '.' }]) } });
+  try {
+    const r = holes.author('--check');
+    assert.equal(r.ok, false);
+    assert.match(r.out, /A9: opening at 8,16 is not a door \(fill the room's edge with rock, lava or spikes/);
+  } finally { holes.done(); }
+});
+
 test('editors: art layers, drawn blocks, reskins and a big boss pass and leave the maps untouched', () => {
   const s = sandbox({
     ...EMPTY, sprites: ART,
