@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 22   # the oldest Node we support (AGENTS.md)
       - name: Test suite
         run: npm test
       - name: Door audit (every boss gate and shutter sealed while shut)

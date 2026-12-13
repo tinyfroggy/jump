@@ -6,7 +6,7 @@ Read this whole file before you change anything. It applies to every AI agent (C
 
 **JUMP · The Unending Works** is a 2D pixel-art Metroidvania in plain JavaScript on a `<canvas>`. It has 25 rooms, bosses, a weapon arsenal, a grappling hook, a save system, and in-browser editors for rooms and art.
 
-- No framework, no bundler, no npm dependencies. Node 18 or newer runs the dev server, the tools and the tests.
+- No framework, no bundler, no npm dependencies. Node 22 or newer runs the dev server, the tools and the tests.
 - `npm start` serves the game at http://127.0.0.1:8080/ (set `PORT` to change it). The editors are at `/editor/`.
 - The owner is **tinyfroggy** on GitHub. Only the owner merges into `main`.
 

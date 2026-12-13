@@ -19,7 +19,7 @@ Since 2026-12-13, `main` is **JUMP · The Unending Works**, the Metroidvania: 25
 
 ## Run
 
-Use Node 18 or newer. There is nothing to install and no dependencies. Once per clone, run `npm run setup` to turn on the git hooks.
+Use Node 22 or newer (the current LTS is fine). There is nothing to install and no dependencies. Once per clone, run `npm run setup` to turn on the git hooks.
 
 ```
 npm start                              # http://127.0.0.1:8080/ (editors at /editor/)
