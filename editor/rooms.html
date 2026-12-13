@@ -5,6 +5,7 @@
   <title>JUMP · Room Editor</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="editor.css">
+  <link rel="stylesheet" href="copy-paste.css">
 </head>
 <body>
   <header>
@@ -35,6 +36,8 @@
         <div class="tools" id="tools"></div>
         <div class="row" style="margin-top:6px"><label class="ic" data-icon="dot" title="Brush size in tiles" style="min-width:0;color:var(--dim)">Brush</label><select id="size" title="Brush size in tiles"><option>1</option><option>2</option><option>3</option></select>
           <label class="tog ic" data-icon="grid" title="Show the tile grid"><input type="checkbox" id="grid" checked>grid</label></div>
+        <h2 data-icon="copy">Pieces</h2>
+        <div id="pieces"></div>
         <div id="brushes"></div>
       </div>
       <div id="artSide" hidden>
