@@ -492,6 +492,7 @@ function retry(world) {
 function onEnemyHit(world, e, amount, source) {
   const run = world.works;
   if (!run) return;
+  e.lastHitBy = source; // for the kill record (js/works/observe.js)
   if (source === 'sword' && run.equipped.includes('edge')) e.stunT = Math.max(e.stunT, MODULE_TUNING.swordStagger);
   else if (GUN_IDS.includes(source) && run.equipped.includes('gunjam')) e.stunT = Math.max(e.stunT, MODULE_TUNING.gunStagger);
   if (run.boss && run.boss.impl.onHit) run.boss.impl.onHit(world, run.boss.st, e, amount, source);

@@ -4,6 +4,7 @@
 // on a room's art layers (placed with the room editor), or the new look of a game sprite or enemy.
 import { $, h, toast, download, downloadUrl, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, rowsCanvas, BEHAVIOURS, EMPTY, KINDS, BLOCK_BASES, FOE_KINDS, keepInView, autoSaver } from './common.js';
 import { startIcons, infoTip } from './icons.js';
+import { startTracking, etrack } from './track.js';
 
 const CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const MAXPX = 512;
@@ -44,18 +45,25 @@ function newDialog() {
   const nm = h('input', { value: uniqueName('drawing'), style: 'width:200px' });
   const w = h('input', { type: 'number', min: 1, max: MAXPX, value: 16 }), hh = h('input', { type: 'number', min: 1, max: MAXPX, value: 16 });
   const hint = h('div', { class: 'hint', style: 'max-width:420px' });
-  kind.onchange = () => { const k = KINDS[kind.value]; w.value = k.w; hh.value = k.h; hint.textContent = k.hint; if (/^drawing/.test(nm.value) || Object.keys(KINDS).some(x => nm.value.startsWith(x))) nm.value = uniqueName(kind.value); };
+  // Or exactly the size of one of the game's sprites.
+  const dims = k => { const s = GAME[k]; return s && s.frames && s.frames[0] ? [s.frames[0][0].length, s.frames[0].length] : null; };
+  const like = h('select', { onchange: () => { const d = dims(like.value); if (d) { w.value = d[0]; hh.value = d[1]; } } },
+    h('option', { value: '' }, '(the size above)'),
+    Object.keys(GAME).filter(k => dims(k)).sort().map(k => h('option', { value: k }, `${k} · ${dims(k).join(' x ')}`)));
+  kind.onchange = () => { const k = KINDS[kind.value]; w.value = k.w; hh.value = k.h; like.value = ''; hint.textContent = k.hint; if (/^drawing/.test(nm.value) || Object.keys(KINDS).some(x => nm.value.startsWith(x))) nm.value = uniqueName(kind.value); };
   kind.onchange();
   dlg.replaceChildren(h('h3', {}, 'New drawing'),
     h('div', { class: 'row' }, h('label', {}, 'What is it'), kind), hint,
     h('div', { class: 'row' }, h('label', {}, 'Name'), nm, infoTip('lower case, digits, _')),
-    h('div', { class: 'row' }, h('label', {}, 'Size'), w, h('span', {}, 'x'), hh, infoTip(`pixels, up to ${MAXPX}; a tile is 16, the screen 480 x 270`)),
+    h('div', { class: 'row' }, h('label', {}, 'Size'), w, h('span', {}, 'x'), hh, infoTip(`pixels, up to ${MAXPX}; a tile is 16, the hero 12 x 16, the screen 480 x 270`)),
+    h('div', { class: 'row' }, h('label', {}, 'Same size as'), like, infoTip('a sprite of the game: its exact width and height')),
     h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => {
       const n = nm.value.trim().toLowerCase();
       if (!NAME_RE.test(n)) return toast('Name: lower case letters, digits and _, starting with a letter.');
       if (data.sprites[n]) return toast(`"${n}" already exists.`);
       const ww = Math.max(1, Math.min(MAXPX, +w.value | 0)), h2 = Math.max(1, Math.min(MAXPX, +hh.value | 0));
       dlg.close(); addSprite(n, newSprite(ww, h2, kind.value));
+      etrack('new_drawing', { kind: kind.value, w: ww, h: h2, like: like.value || undefined });
       if (kind.value === 'block') { data.blocks[n] = { art: n, base: '#' }; renderUse(); renderList(); }
     } }, 'Create'), h('button', { onclick: () => dlg.close() }, 'Cancel')));
   dlg.showModal();
@@ -582,6 +590,7 @@ async function save(isAuto) {
     sections.scenery = latest.scenery;
   }
   const r = await saveSections(sections);
+  etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
   showResult(r, isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. In the Room editor, ↻ Newest gets new drawings.` : 'Saved into the game. Reload the Room editor to use new enemies, blocks and drawings there.');
   if (got) renderList();
   if (r.ok) { setDirty(edits !== mark); gone.clear(); for (const k of Object.keys(renamed)) delete renamed[k]; data.scenery = sections.scenery || data.scenery; renderList(); if (!isAuto) toast('Saved.'); }
@@ -603,6 +612,7 @@ function help() {
 // --- boot -----------------------------------------------------------------------------------
 async function boot() {
   startIcons();
+  startTracking('sprites', () => ({ art: name, tool }));
   [data, GAME] = await Promise.all([loadData(), loadGameSprites()]);
   GAME = { ...GAME };
   $('#tools').replaceChildren(...TOOLS.map(([t, nm, key]) => h('button', { class: 'tool ic', 'data-t': t, 'data-icon': TOOL_ICON[t], title: `${nm} (${key})`, onclick: () => setTool(t) }, nm)));

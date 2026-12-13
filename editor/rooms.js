@@ -8,6 +8,8 @@ import { ROOMS } from '../js/works/rooms.js';
 import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY, BLOCK_BASES, keepInView, autoSaver } from './common.js';
 import { roomMid } from '../js/works/custom-art.js';
 import { startIcons, infoTip } from './icons.js';
+import { mergeWork } from './merge.js';
+import { startTracking, etrack } from './track.js';
 
 const T = 16; // layer pixels per tile
 let data = EMPTY();
@@ -618,6 +620,7 @@ function createRoom({ district, name, w, h: hh, x, y }) {
   const cols = w * CW, rows = hh * CH;
   const map = Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => r === 0 || c === 0 || c === cols - 1 || r >= rows - 2 ? '#' : '.').join(''));
   data.rooms[id] = { name, rects: [[x, y, w, hh]], map, params: {} };
+  etrack('new_room', { id, district, w, h: hh });
   const n = neighbours(id)[0];
   if (n) data.doors.push([id, n, {}]);
   setDirty(true);
@@ -667,6 +670,7 @@ async function save(isAuto) {
   const mark = edits;
   $('#msg').textContent = isAuto ? 'Auto-saving…' : 'Saving…';
   const r = await saveSections(mine());
+  etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
   showResult(r, isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : 'Saved into the game.');
   if (r.ok) {
     setDirty(edits !== mark);
@@ -677,6 +681,7 @@ async function save(isAuto) {
 async function playtest() {
   if (dirty && !(await save())) return toast('Fix the problems first (see Checks).');
   const from = $('#from').value;
+  etrack('playtest', { from });
   window.open(`../?playtest=${cur.id}${from ? `&from=${from}` : ''}`, 'jump-playtest');
 }
 async function exportJson() {
@@ -688,7 +693,38 @@ async function importJson() {
   let d;
   try { d = JSON.parse(text); } catch (e) { return toast(`Not JSON: ${e.message}`); }
   if (!d || typeof d !== 'object') return toast('Not editor data.');
+  const dlg = $('#dlg'), close = () => dlg.close();
+  const n = k => Object.keys(d[k] || {}).length;
+  dlg.replaceChildren(h('h3', { 'data-icon': 'upload' }, 'Import editor work'),
+    h('p', { class: 'hint', style: 'max-width:520px' }, `In the file: ${n('rooms')} new rooms, ${n('overrides')} changed rooms, ${(d.doors || []).length} doors, ${n('sprites')} drawings, ${n('foes')} enemies, ${n('blocks')} blocks, art layers in ${n('scenery')} rooms.`),
+    h('div', { class: 'list' },
+      h('button', { class: 'primary', 'data-icon': 'plus', onclick: () => { close(); addWork(d); } }, 'Add it to my work (a friend\'s my-work.json or export): nothing of mine is lost'),
+      h('button', { 'data-icon': 'swap', onclick: () => { close(); replaceWork(d); } }, 'Replace my rooms, doors and art layers with the file\'s')),
+    h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { onclick: close }, 'Cancel')));
+  dlg.showModal();
+}
+// Someone else's work on top of yours (editor/merge.js), saved at once: everything or nothing.
+async function addWork(d) {
+  if (!(await serverUp())) return toast('Adding work saves it, so it needs the dev server (node tools/serve.mjs).', 3500);
+  if (dirty && !(await save(true))) return toast('Your own changes do not pass the checks yet: fix them (see Checks), then import.', 4000);
+  const shipped = Object.keys(RECTS).filter(id => !data.rooms[id]);
+  let m = mergeWork(await loadData(), d, { shipped });
+  if (m.conflicts.length) {
+    const take = confirm(`You both changed these rooms: ${m.conflicts.join(', ')}.\n\nOK = use your friend's version of them\nCancel = keep yours (the rest of their work is still added)`);
+    if (take) m = mergeWork(await loadData(), d, { shipped, takeTheirs: true });
+  }
+  $('#msg').textContent = 'Adding the work…';
+  const r = await saveSections(m.data);
+  etrack('import', { how: 'add', ok: !!r.ok, conflicts: m.conflicts.length, notes: m.notes.length });
+  const kept = m.conflicts.length ? `Rooms you both changed: ${m.conflicts.join(', ')}.` : '';
+  showResult(r, ['Added and saved.', kept, ...m.notes].filter(Boolean).join('\n'));
+  if (!r.ok) return toast('Nothing was added: the combined work does not pass the checks (see Checks).', 5000);
+  toast('Added. Reloading…');
+  setTimeout(() => location.reload(), 1800);
+}
+function replaceWork(d) {
   if (!confirm('Replace the rooms, room edits, doors and art layers with the file\'s? (Drawings, enemies and blocks are imported in the Art editor.)')) return;
+  etrack('import', { how: 'replace' });
   data.rooms = d.rooms || {}; data.overrides = d.overrides || {}; data.doors = d.doors || []; data.scenery = d.scenery || {};
   for (const k of Object.keys(open)) delete open[k];
   setDirty(true);
@@ -720,6 +756,7 @@ const items = () => (data.scenery[cur.id] && data.scenery[cur.id].items) || [];
 const roomPx = () => ({ w: cur.w * T, h: cur.h * T });
 
 function setMode(m) {
+  if (m !== mode) etrack('mode', { to: m });
   mode = m;
   $('#mTiles').classList.toggle('on', m === 'tiles'); $('#mArt').classList.toggle('on', m === 'art');
   $('#tileSide').hidden = m === 'art'; $('#artSide').hidden = m !== 'art';
@@ -965,6 +1002,7 @@ async function cutPiece(d) {
   const sprites = { ...fresh.sprites, [nm]: sprite };
   const r = await saveSections({ sprites });
   if (!r.ok) return showResult(r, '');
+  etrack('cut', { w: b.w, h: b.h, from: $('#cutFrom').value });
   data.sprites = sprites; artCache.clear();
   setCutting(false); artPick = nm; renderArt(); draw();
   $('#msg').textContent = `Cut out "${nm}" (${b.w} x ${b.h}${colours > 62 ? `, ${colours} colours brought down to 62` : ''}). Click in the room to place it; it is also in the Art editor.`;
@@ -1028,6 +1066,7 @@ async function reloadArt() {
 // --- boot -----------------------------------------------------------------------------------
 async function boot() {
   startIcons();
+  startTracking('rooms', () => ({ room: cur && cur.id, mode }));
   [data, SPR] = await Promise.all([loadData(), loadGameSprites()]);
   for (const id of Object.keys(data.rooms)) if (MAPS[id]) savedNew.add(id);
   buildTools();

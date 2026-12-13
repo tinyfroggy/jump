@@ -26,6 +26,7 @@
     <div class="cards">
       <a class="card" href="rooms.html"><b data-icon="tiles">Room editor</b><p>Paint rooms tile by tile: rock, planks, spikes, slag, anchors, enemies, bosses, items and your own blocks. Switch to <b>Art layers</b> (Tab) to place your drawings as the sky, background or foreground: moons, buildings, signs, anything. Add new rooms to the world map with their doors, check them with the game's own rules, save and play-test.</p></a>
       <a class="card" href="sprites.html"><b data-icon="image">Art editor</b><p>Draw anything up to 512 x 512 with palettes, brushes, shapes and animation frames, or start from one of the game's sprites. <b>Use it in the game</b> turns a drawing into a new enemy or boss, a block, or the new look of the hero, a weapon, an enemy or any other game sprite.</p></a>
+      <a class="card" href="analytics.html"><b data-icon="eye">Play data</b><p>How a tester plays and edits: open the <code>play-data</code> files from their <code>JUMP-work</code> folder (or a title-menu export) to see their sessions and route, time and deaths per room, heatmaps of where they went, what hurt them, bosses, settings, and what they did in the editors.</p></a>
     </div>
     <h2>How it works</h2>
     <ol>
@@ -51,7 +52,9 @@
   <script type="module">
     import { serverUp } from './common.js';
     import { startIcons } from './icons.js';
+    import { startTracking } from './track.js';
     startIcons();
+    startTracking('index');
     serverUp().then(up => {
       document.getElementById('server').innerHTML = up ? '<span style="color:var(--green)">Dev server found: saving is on.</span>'
         : '<span style="color:var(--red)">No dev server: the editors can only export. Start it with PORT=8081 node tools/serve.mjs</span>';

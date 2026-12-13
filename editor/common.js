@@ -127,13 +127,16 @@ export function frameCanvas(sprite, i = 0) {
 }
 
 // What a drawing is for (only a label and a starting size; any drawing can be used for anything).
+// What a new drawing is, with the game's own size for it (the hero 12 x 16, the screen 480 x 270).
 export const KINDS = {
-  character: { label: 'Character / enemy', w: 16, h: 16, hint: 'the hero is 12 x 16, a Salvager 14 x 10' },
-  boss: { label: 'Boss', w: 48, h: 48, hint: 'big: use it as an enemy with size 2-4 too' },
+  character: { label: 'Character (hero size)', w: 12, h: 16, hint: 'the hero is 12 x 16' },
+  enemy: { label: 'Enemy', w: 14, h: 12, hint: 'the game\'s enemies: Salvager 14 x 10, Eye 12 x 12, Carrier 16 x 14, Choir 16 x 18' },
+  boss: { label: 'Boss', w: 48, h: 40, hint: 'the game\'s bosses are about 48 x 40; as an enemy, size 2-4 makes it bigger still' },
   block: { label: 'Block (16 x 16 tile)', w: 16, h: 16, hint: 'one tile; painted in rooms like rock or planks' },
+  item: { label: 'Pickup / item', w: 16, h: 16, hint: 'the game\'s pickups are 16 x 16, module icons 12 x 12' },
+  weapon: { label: 'Weapon', w: 14, h: 6, hint: 'the game\'s guns are 9-18 x 5-6 (pistol 9 x 5, rifle 18 x 5)' },
   scenery: { label: 'Background / scenery', w: 64, h: 64, hint: 'buildings, moons, pipes, signs: placed on a room\'s art layers' },
-  backdrop: { label: 'Big backdrop', w: 240, h: 135, hint: 'half a screen (the screen is 480 x 270)' },
-  weapon: { label: 'Weapon / item', w: 16, h: 8, hint: 'to redraw a game sprite keep its size' },
+  backdrop: { label: 'Whole-screen backdrop', w: 480, h: 270, hint: 'one screen of the game (480 x 270)' },
   other: { label: 'Other', w: 32, h: 32, hint: '' },
 };
 // What a drawn block behaves like (js/works/custom.js BLOCK_BASES): the tile it is painted as.

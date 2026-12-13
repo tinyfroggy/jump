@@ -14,6 +14,7 @@ import * as TUNING from './tuning.js';
 import { startChapter, chapterRetry, hasSave, saveSummary, devEnterRoom, chapterRoomList } from './chapter/chapter.js';
 import { exportJson, events } from './chapter/analytics.js';
 import { exportJson as worksExportJson, events as worksEvents, flushAnalytics as worksFlush } from './works/analytics.js';
+import { startObserving, observe, settleObserver, trackError } from './works/observe.js';
 import { fmtTime } from './chapter/render.js';
 import { startWorks, hasSave as worksHasSave, saveSummary as worksSaveSummary, devEnterRoom as worksEnterRoom, openUi as worksOpenUi, MODE as WORKS_MODE, WORKS_ROOMS, GUN_IDS } from './works/run.js';
 import './works/ui.js'; // The Unending Works: keyboard / mouse / controller input for its screens
@@ -95,8 +96,25 @@ function exportAnalytics(json = exportJson(), name = 'first-trial-analytics.json
 const PLAYTEST = params.has('playtest') ? params.get('playtest') : null;
 let devServerUp = false;
 if (/^https?:$/.test(location.protocol) && /^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname)) {
-  fetch('/__dev/ping', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => { devServerUp = !!(j && j.ok); }).catch(() => {});
+  fetch('/__dev/ping', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => {
+    devServerUp = !!(j && j.ok);
+    if (devServerUp) { sendPlayData(); setInterval(sendPlayData, 60000); }
+  }).catch(() => {});
 }
+// Play data (js/works/analytics.js, js/works/observe.js) stays in this browser. With the dev server
+// (START-EDITOR.bat) it is also copied every minute and on leaving the page into the work folder
+// (JUMP_WORK/play-data/game.json), so a tester can send the whole folder at once.
+function sendPlayData() {
+  if (!devServerUp) return;
+  try {
+    settleObserver(world);
+    worksFlush();
+    const body = JSON.stringify({ kind: 'game', data: JSON.parse(worksExportJson()) });
+    // keepalive (survives closing the tab) only takes small bodies; the minute copy covers the rest.
+    fetch('/__dev/analytics', { method: 'POST', keepalive: body.length < 60000, headers: { 'content-type': 'application/json' }, body }).catch(() => {});
+  } catch { /* nothing to send */ }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) sendPlayData(); });
 function backToEditor() {
   const to = `editor/rooms.html#room=${encodeURIComponent(PLAYTEST || 'A1')}`;
   if (window.opener && !window.opener.closed) { try { window.opener.focus(); } catch { /* other origin */ } window.close(); }
@@ -147,7 +165,7 @@ const menuActions = {
   editor: () => { location.href = 'editor/'; },
   playtest: () => PLAYTEST !== null,
   editorBack: () => backToEditor(),
-  worksExport: () => { worksFlush(); exportAnalytics(worksExportJson(), 'unending-works-analytics.json'); },
+  worksExport: () => { settleObserver(world); worksFlush(); exportAnalytics(worksExportJson(), 'unending-works-analytics.json'); },
   // The Unending Works (js/works/run.js). New Game asks first when a save exists (js/ui/menu.js).
   worksSaved: () => worksHasSave(),
   worksInfo: () => worksSaveSummary(),
@@ -332,6 +350,7 @@ function frame(now) {
     acc = 0; // no catch-up burst after a failing frame
     if (frameErrors > 3 && frameErrors % 600) return;
     console.error('frame error', frameErrors, err);
+    try { trackError(err && err.message, world.works && world.works.roomId); } catch { /* storage off */ }
     try {
       const at = world.works && world.works.roomId;
       sset('lastError', JSON.stringify({ at, n: frameErrors, when: new Date().toISOString(), msg: String(err && err.message), stack: String(err && err.stack).slice(0, 2000) }));
@@ -360,8 +379,10 @@ function frameBody(now) {
   if (worksAudio.frame()) setMusicScene('silent'); // the Works engine owns music here
   else if (menu.open && menu.home) setMusicScene('title');
   else setMusicScene('zone', zoneOf(levelId(world.level)), menu.open);
+  observe(world, input, menu);
   render(screen, world, input, menu);
 }
+startObserving({ playtest: PLAYTEST, devServer: /^https?:$/.test(location.protocol) });
 requestAnimationFrame(frame);
 
 window.JUMP = {
