@@ -13,6 +13,14 @@ let data = EMPTY(), GAME = {};
 let name = null, frame = 0, colour = 'a', tool = 'pencil', mirror = false, onion = true, showGrid = true, dirty = false;
 const hist = {}; // per sprite: { undo: [json], redo: [json] }
 const renamed = {}; // old name -> new name since the last save (room art layers follow on save)
+const gone = new Set(); // drawings deleted or renamed here since the last save
+// Drawings saved by someone else meanwhile (the Room editor cuts pieces of game art into drawings):
+// take them in, so this editor's next save keeps them. Returns how many came in.
+function adoptNew(latest) {
+  let n = 0;
+  for (const [k, v] of Object.entries(latest.sprites || {})) if (!data.sprites[k] && !gone.has(k)) { data.sprites[k] = v; n++; }
+  return n;
+}
 const view = { zoom: 16, x: 0, y: 0 };
 let hover = null, drag = null, spaceDown = false;
 
@@ -566,16 +574,17 @@ function showResult(r, okText) {
 async function save(isAuto) {
   const mark = edits;
   $('#msg').textContent = isAuto ? 'Auto-saving…' : 'Saving…';
+  const latest = await loadData(), got = adoptNew(latest);
   const sections = { sprites: data.sprites, foes: data.foes, blocks: data.blocks, reskins: data.reskins };
   if (Object.keys(renamed).length) {
     // Renamed drawings: the room art layers (the Room editor's) follow, from the newest saved data.
-    const latest = await loadData();
     for (const sc of Object.values(latest.scenery || {})) for (const it of sc.items || []) if (renamed[it.art]) it.art = renamed[it.art];
     sections.scenery = latest.scenery;
   }
   const r = await saveSections(sections);
   showResult(r, isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. In the Room editor, ↻ Newest gets new drawings.` : 'Saved into the game. Reload the Room editor to use new enemies, blocks and drawings there.');
-  if (r.ok) { setDirty(edits !== mark); for (const k of Object.keys(renamed)) delete renamed[k]; data.scenery = sections.scenery || data.scenery; renderList(); if (!isAuto) toast('Saved.'); }
+  if (got) renderList();
+  if (r.ok) { setDirty(edits !== mark); gone.clear(); for (const k of Object.keys(renamed)) delete renamed[k]; data.scenery = sections.scenery || data.scenery; renderList(); if (!isAuto) toast('Saved.'); }
   else $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
   return r.ok;
 }
@@ -626,7 +635,7 @@ async function boot() {
     if (data.blocks[name]) { data.blocks[n] = { ...data.blocks[name], art: n }; delete data.blocks[name]; }
     for (const k of Object.keys(data.reskins)) if (data.reskins[k] === name) data.reskins[k] = n;
     for (const [from, to] of Object.entries(renamed)) if (to === name) renamed[from] = n;
-    renamed[name] = n;
+    renamed[name] = n; gone.add(name); gone.delete(n);
     hist[n] = hist[name]; delete hist[name];
     setDirty(true); select(n);
   };
@@ -640,7 +649,7 @@ async function boot() {
     if (!confirm(`Delete "${name}"?`)) return;
     delete data.blocks[name];
     for (const k of Object.keys(data.reskins)) if (data.reskins[k] === name) delete data.reskins[k];
-    delete data.sprites[name]; setDirty(true); select(Object.keys(data.sprites).sort()[0] || null);
+    gone.add(name); delete data.sprites[name]; setDirty(true); select(Object.keys(data.sprites).sort()[0] || null);
   };
   $('#undo').onclick = () => undoRedo(false);
   $('#redo').onclick = () => undoRedo(true);
@@ -667,6 +676,13 @@ async function boot() {
   $('#save').disabled = !up;
   setDirty(false);
   if (up) auto = autoSaver(() => save(true)); else $('#autosave').closest('label').hidden = true;
+  // Back from the Room editor: show the pieces of game art cut there.
+  if (up) window.addEventListener('focus', async () => {
+    const n = adoptNew(await loadData());
+    if (!n) return;
+    if (!name) select(Object.keys(data.sprites).sort()[0]); else renderList();
+    toast(`${n} new drawing${n > 1 ? 's' : ''} from the Room editor.`);
+  });
   resize();
   $('#brush').onchange = e => { brush = Math.max(1, Math.min(16, +e.target.value | 0)); draw(); };
   const want = /sprite=([a-z0-9_]+)/.exec(location.hash);

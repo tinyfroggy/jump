@@ -20,6 +20,7 @@ let brush = '#', brushBlock = null, tool = 'pencil', brushSize = 1, showGrid = t
 let mode = 'tiles';         // 'tiles' | 'art'
 const view = { zoom: 2, x: 0, y: 0 };
 let hover = null, drag = null, spaceDown = false, placing = null, flash = null;
+let cutting = false;         // Art layers: cutting a piece out of the room's painted art
 
 const isNewId = id => !!data.rooms[id];
 const shippedIds = () => Object.keys(RECTS).filter(id => !data.rooms[id] && !savedNew.has(id));
@@ -360,6 +361,7 @@ cv.addEventListener('pointermove', e => {
   draw();
 });
 cv.addEventListener('pointerup', () => {
+  if (mode === 'art' && drag && drag.cut) { const d = drag; drag = null; cutPiece(d); draw(); return; }
   if (mode === 'art' && drag && !drag.pan) { drag = null; renderArt(); draw(); return; }
   if (drag && !drag.pan) {
     const pv = preview();
@@ -723,7 +725,7 @@ function setMode(m) {
   $('#tileSide').hidden = m === 'art'; $('#artSide').hidden = m !== 'art';
   $('#tileRight').hidden = m === 'art'; $('#artRight').hidden = m !== 'art';
   location.hash = `room=${cur.id}${m === 'art' ? '&mode=art' : ''}`;
-  drag = null; renderArt(); draw();
+  drag = null; if (m !== 'art' && cutting) setCutting(false); renderArt(); draw();
 }
 
 // The room as the game paints it (its baked sky, back wall and terrain), for placing pictures
@@ -820,6 +822,12 @@ function drawArt(g) {
   g.setLineDash([]);
   const it = list[sel], img = it && artCanvas(it.art);
   if (img) { const k = +it.scale || 1; g.strokeStyle = '#f2c46d'; g.lineWidth = 2 * px; g.strokeRect(it.x, it.y, img.width * k, img.height * k); }
+  if (drag && drag.cut) {
+    const b = cutBox(drag);
+    g.fillStyle = '#7fe8a420'; g.fillRect(b.x, b.y, b.w, b.h);
+    g.strokeStyle = '#7fe8a4'; g.lineWidth = 2 * px; g.setLineDash([5 * px, 3 * px]); g.strokeRect(b.x, b.y, b.w, b.h); g.setLineDash([]);
+    g.fillStyle = '#7fe8a4'; g.font = `${12 * px}px monospace`; g.fillText(`${b.w} x ${b.h}`, b.x + 3 * px, b.y - 4 * px);
+  }
   if (!ga && show('vGame') && baking) { g.fillStyle = '#f2c46d'; g.font = `${14 * px}px monospace`; g.fillText('painting the room art…', 8 * px, 20 * px); }
 }
 
@@ -839,6 +847,7 @@ function hitItem(x, y) {
 }
 function artDown(e, mx, my) {
   const [x, y] = roomXY(mx, my);
+  if (cutting) { if (e.button === 0) drag = { cut: true, x0: x, y0: y, x1: x, y1: y }; else setCutting(false); draw(); return; }
   const i = e.button === 2 ? -1 : hitItem(x, y);
   if (i >= 0) { sel = i; snapshot(); const it = items()[i]; drag = { art: true, dx: x - it.x, dy: y - it.y, moved: false }; renderArt(); draw(); return; }
   if (e.button === 0 && artPick && data.sprites[artPick]) {
@@ -858,6 +867,8 @@ function artMove(e, mx, my) {
   const hit = hitItem(x, y);
   $('#what').textContent = hit >= 0 ? `${items()[hit].art} · ${LAYER_NAME[items()[hit].layer]}` : artPick ? `click to place ${artPick}` : '-';
   if (drag && drag.pan) { view.x = drag.vx + mx - drag.mx; view.y = drag.vy + my - drag.my; draw(); return; }
+  if (drag && drag.cut) { drag.x1 = x; drag.y1 = y; const b = cutBox(drag); $('#what').textContent = `cut ${b.w} x ${b.h}${b.big ? ' (512 at most)' : ''}`; draw(); return; }
+  if (cutting) $('#what').textContent = 'drag a box to cut out';
   if (drag && drag.art && items()[sel]) {
     const it = items()[sel], snap = e.shiftKey ? 8 : 1;
     it.x = Math.round((x - drag.dx) / snap) * snap; it.y = Math.round((y - drag.dy) / snap) * snap;
@@ -870,7 +881,8 @@ function artKey(e, k) {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (k === 'p') return playtest();
   if (k === '0') { fit(); draw(); return; }
-  if (k === 'escape') { sel = -1; artPick = null; renderArt(); draw(); return; }
+  if (k === 'c') { setCutting(!cutting); return; }
+  if (k === 'escape') { sel = -1; artPick = null; setCutting(false); renderArt(); draw(); return; }
   if (!it) return;
   const arrows = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
   if (arrows[k]) { e.preventDefault(); snapshot(); const n = e.shiftKey ? 8 : 1; it.x += arrows[k][0] * n; it.y += arrows[k][1] * n; setDirty(true); renderItemProps(); draw(); return; }
@@ -880,6 +892,84 @@ function artKey(e, k) {
 function dupItem() { const list = items(), it = list[sel]; snapshot(); list.splice(sel + 1, 0, { ...it, x: it.x + 8, y: it.y + 8 }); sel++; setDirty(true); renderArt(); draw(); }
 function delItem() { snapshot(); items().splice(sel, 1); sel = -1; setDirty(true); renderArt(); draw(); }
 function order(d) { const list = items(), j = sel + d; if (j < 0 || j >= list.length) return; snapshot(); [list[sel], list[j]] = [list[j], list[sel]]; sel = j; setDirty(true); renderArt(); draw(); }
+
+// --- reuse the game's art: cut a piece of the painted room into a drawing ---------------------
+function setCutting(on) {
+  cutting = on; if (on) { artPick = null; sel = -1; if ($('#vGame').checked) ensureGameArt(); }
+  $('#cutArt').classList.toggle('on', on); cv.style.cursor = on ? 'crosshair' : '';
+  if (on) toast('Drag a box over the room to cut that piece out (Esc to stop).');
+  renderArt(); draw();
+}
+function cutBox(d) {
+  const { w: RW, h: RH } = roomPx();
+  let x0 = Math.max(0, Math.floor(Math.min(d.x0, d.x1))), y0 = Math.max(0, Math.floor(Math.min(d.y0, d.y1)));
+  let x1 = Math.min(RW, Math.ceil(Math.max(d.x0, d.x1))), y1 = Math.min(RH, Math.ceil(Math.max(d.y0, d.y1)));
+  const big = x1 - x0 > 512 || y1 - y0 > 512;
+  x1 = Math.min(x1, x0 + 512); y1 = Math.min(y1, y0 + 512);
+  return { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0), big };
+}
+// Up to 62 colours (the drawing format's palette): exact when the piece has that few, otherwise a
+// median cut weighted by how often each colour is used.
+function toDrawing(px, w, hh) {
+  const CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  const count = new Map();
+  for (let i = 0; i < px.length; i += 4) if (px[i + 3] >= 128) { const k = (px[i] << 16) | (px[i + 1] << 8) | px[i + 2]; count.set(k, (count.get(k) || 0) + 1); }
+  const boxes = [[...count].map(([k, n]) => ({ k, c: [(k >> 16) & 255, (k >> 8) & 255, k & 255], n }))];
+  const spread = bx => { let best = [-1, 0]; for (let ch = 0; ch < 3; ch++) { let lo = 255, hi = 0; for (const o of bx) { if (o.c[ch] < lo) lo = o.c[ch]; if (o.c[ch] > hi) hi = o.c[ch]; } if (hi - lo > best[0]) best = [hi - lo, ch]; } return best; };
+  while (boxes.length < CHARS.length) {
+    let bi = -1, score = 0, chan = 0;
+    boxes.forEach((bx, i) => { if (bx.length < 2) return; const [r, ch] = spread(bx); const s2 = r * Math.sqrt(bx.reduce((a, o) => a + o.n, 0)); if (s2 > score) { score = s2; bi = i; chan = ch; } });
+    if (bi < 0) break;
+    const bx = boxes[bi].sort((a, b) => a.c[chan] - b.c[chan]), total = bx.reduce((a, o) => a + o.n, 0);
+    let acc = 0, cut = 1;
+    for (let i = 0; i < bx.length - 1; i++) { acc += bx[i].n; if (acc >= total / 2) { cut = i + 1; break; } }
+    boxes.splice(bi, 1, bx.slice(0, cut), bx.slice(cut));
+  }
+  const palette = { '.': null }, of = new Map();
+  boxes.forEach((bx, i) => {
+    if (!bx.length) return;
+    const n = bx.reduce((a, o) => a + o.n, 0), avg = [0, 1, 2].map(ch => Math.round(bx.reduce((a, o) => a + o.c[ch] * o.n, 0) / n));
+    palette[CHARS[i]] = '#' + avg.map(v => v.toString(16).padStart(2, '0')).join('');
+    for (const o of bx) of.set(o.k, CHARS[i]);
+  });
+  const rows = [];
+  for (let y = 0; y < hh; y++) {
+    let row = '';
+    for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; row += px[i + 3] < 128 ? '.' : of.get((px[i] << 16) | (px[i + 1] << 8) | px[i + 2]); }
+    rows.push(row);
+  }
+  return { palette, frames: [rows], fps: 6, colours: count.size };
+}
+async function cutPiece(d) {
+  const b = cutBox(d);
+  if (b.w < 2 || b.h < 2) return;
+  const ga = gameArt && gameArt.id === cur.id && !gameArt.none ? gameArt : null;
+  if (!ga) { ensureGameArt(); return toast('The room art is not painted yet: tick "game art" under Show, wait a moment, then cut again.', 3500); }
+  if (!(await serverUp())) return toast('Cutting saves a new drawing, so it needs the dev server (node tools/serve.mjs).', 3500);
+  const parts = $('#cutFrom').value.split(','), sc = data.scenery[cur.id] || {};
+  const c = h('canvas', { width: b.w, height: b.h }), g = c.getContext('2d');
+  g.translate(-b.x, -b.y);
+  if (parts.includes('sky') && ga.far) g.drawImage(ga.far.img, ga.far.x, ga.far.y);
+  if (parts.includes('wall') && ga.wall && !sc.hideWall) g.drawImage(ga.wall, 0, 0);
+  if (parts.includes('ground') && ga.terrain) g.drawImage(ga.terrain, 0, 0);
+  const sprite = toDrawing(g.getImageData(0, 0, b.w, b.h).data, b.w, b.h);
+  if (!sprite.frames[0].some(r => /[^.]/.test(r))) return toast('Nothing there to cut: that part of the room is empty for this choice.', 3000);
+  const fresh = await loadData();
+  const base = `${cur.id.toLowerCase()}_piece`;
+  let def = base, n = 1; while (fresh.sprites[def]) def = `${base}${++n}`;
+  let nm = prompt(`Name for the new drawing (${b.w} x ${b.h})`, def);
+  if (nm === null) return;
+  nm = nm.trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^[^a-z]+/, '').slice(0, 32) || def;
+  if (fresh.sprites[nm] && !confirm(`There is already a drawing called ${nm}. Replace it?`)) return;
+  const colours = sprite.colours; delete sprite.colours;
+  const sprites = { ...fresh.sprites, [nm]: sprite };
+  const r = await saveSections({ sprites });
+  if (!r.ok) return showResult(r, '');
+  data.sprites = sprites; artCache.clear();
+  setCutting(false); artPick = nm; renderArt(); draw();
+  $('#msg').textContent = `Cut out "${nm}" (${b.w} x ${b.h}${colours > 62 ? `, ${colours} colours brought down to 62` : ''}). Click in the room to place it; it is also in the Art editor.`;
+  toast(`"${nm}" is ready: click to place it.`, 3000);
+}
 
 function renderArt() {
   if (!cur) return;
@@ -958,6 +1048,7 @@ async function boot() {
   $('#mArt').onclick = () => setMode('art');
   for (const id of ['vGame', 'vTiles', 'vSky', 'vBack', 'vFront']) $(`#${id}`).onchange = () => draw();
   $('#reloadArt').onclick = reloadArt;
+  $('#cutArt').onclick = () => setCutting(!cutting);
   const up = await serverUp();
   $('#server').innerHTML = up ? '<span style="color:var(--green)">dev server: saving on</span>' : '<span style="color:var(--red)">dev server not found: Export JSON only</span>';
   for (const b of ['#validate', '#save', '#play']) $(b).disabled = !up;

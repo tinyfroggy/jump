@@ -71,6 +71,7 @@ const P = {
   gem: '<path d="M4.5 2.5h7L14 6l-6 7.5L2 6z"/><path d="M2 6h12M6.5 2.5L5.5 6 8 13.5 10.5 6l-1-3.5"/>',
   star: '<path d="M8 2l1.8 3.8 4.2.5-3.1 2.9.8 4.1L8 11.3l-3.7 2 .8-4.1L2 6.3l4.2-.5z"/>',
   minus: '<path d="M3 8h10"/>',
+  cut: '<circle cx="4.5" cy="11.5" r="2"/><circle cx="11.5" cy="11.5" r="2"/><path d="M6 10 12.5 2.5M10 10 3.5 2.5"/>',
   fit: '<path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/><rect x="5.5" y="5.5" width="5" height="5" rx=".5"/>',
   anchor: '<path d="M8 4v10M4.5 7h7M2.5 9.5a5.5 5 0 0011 0"/><circle cx="8" cy="3" r="1.3"/>',
 };

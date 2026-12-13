@@ -46,9 +46,12 @@
           <label class="tog ic" data-icon="leaf" title="Show the front layer"><input type="checkbox" id="vFront" checked>front</label></div>
         <h2 data-icon="image">Place a drawing</h2>
         <div class="hint" data-fold>Pick a drawing, then click in the room. Drag to move it, Shift snaps to 8 pixels, arrows nudge it, Delete removes it.</div>
-        <div class="row"><label class="ic" data-icon="layers" title="The layer new pictures go on" style="min-width:0;color:var(--dim)">on layer</label><select id="newLayer" title="The layer new pictures go on"><option value="sky">Sky (behind the walls)</option><option value="back" selected>Back (in front of the walls)</option><option value="front">Front (over the player)</option></select></div>
+        <div class="row" style="flex-wrap:nowrap"><label class="ic" data-icon="layers" title="The layer new pictures go on" style="min-width:0;color:var(--dim)">on layer</label><select id="newLayer" title="The layer new pictures go on" style="flex:1;min-width:0"><option value="sky">Sky (behind the walls)</option><option value="back" selected>Back (in front of the walls)</option><option value="front">Front (over the player)</option></select></div>
         <div class="brushes" id="artList"></div>
         <div class="row"><button id="reloadArt" data-icon="refresh" title="Get the newest drawings saved by the Art editor (your room work is kept)">Newest</button><a href="sprites.html" target="jump-art" data-icon="image" title="Open the Art editor in another tab">Art editor</a></div>
+        <h2 data-icon="cut">Reuse the game's art</h2>
+        <div class="hint" data-fold>The room's painted art is one big picture. Cut a piece out of it: press Cut, then drag a box over the room. The piece becomes a drawing (up to 512 x 512) you can place in any room, and edit or clean up in the Art editor.</div>
+        <div class="row" style="flex-wrap:nowrap"><button id="cutArt" data-icon="cut" title="Cut a piece out of the room's art: drag a box over the room (C)">Cut</button><select id="cutFrom" title="What the piece is cut from" style="flex:1;min-width:0"><option value="wall,ground" selected>wall + ground</option><option value="ground">ground only</option><option value="wall">back wall only</option><option value="sky,wall,ground">sky + wall + ground</option><option value="sky">sky only</option></select></div>
       </div>
     </aside>
     <div class="stage" id="stage"><canvas id="view"></canvas>
