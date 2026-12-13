@@ -9,6 +9,7 @@ import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, load
 import { roomMid } from '../js/works/custom-art.js';
 import { startIcons, infoTip } from './icons.js';
 import { mergeWork } from './merge.js';
+import { wallBetween, moveRoom, whyNotHere, shiftedRects } from './room-move.js';
 import { startTracking, etrack } from './track.js';
 
 const T = 16; // layer pixels per tile
@@ -39,20 +40,7 @@ const inCells = (c, r) => cur.cells.some(k => c >= k.c0 && c <= k.c1 && r >= k.r
 
 // --- doors -----------------------------------------------------------------------------------
 // The same geometry as tools/works/author-works.mjs: the shared wall of two rooms' cell rectangles.
-function sharedWall(a, b) {
-  for (const ra of rectsOf(a)) for (const rb of rectsOf(b)) {
-    const [ax, ay, aw, ah] = ra, [bx, by, bw, bh] = rb;
-    if (ax + aw === bx || bx + bw === ax) {
-      const y0 = Math.max(ay, by), y1 = Math.min(ay + ah, by + bh);
-      if (y1 > y0) return { orient: 'V', line: ax + aw === bx ? bx : ax, aLeft: ax + aw === bx, cells: range(y0, y1) };
-    }
-    if (ay + ah === by || by + bh === ay) {
-      const x0 = Math.max(ax, bx), x1 = Math.min(ax + aw, bx + bw);
-      if (x1 > x0) return { orient: 'H', line: ay + ah === by ? by : ay, aTop: ay + ah === by, cells: range(x0, x1) };
-    }
-  }
-  return null;
-}
+function sharedWall(a, b) { return wallBetween(rectsOf(a), rectsOf(b)); }
 const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i);
 const neighbours = id => allIds().filter(o => o !== id && sharedWall(id, o));
 // Openings of the editor's own doors in room `id`: { to, side, wall, a, b, k (index in data.doors) }.
@@ -479,7 +467,8 @@ function renderProps() {
     out.push(h('div', { class: 'row' }, h('label', {}, 'Sounds'), h('select', { onchange: e => { r.like = e.target.value || undefined; setDirty(true); } },
       h('option', { value: '' }, 'district default'), ...shippedIds().map(s => h('option', { value: s, selected: r.like === s }, `like ${s} ${ROOMS[s] ? ROOMS[s].name : ''}`)))));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Size'), `${b.w} x ${b.h} screens (${b.cols} x ${b.rows} tiles)`));
-    out.push(h('div', { class: 'row' }, h('button', { class: 'danger', onclick: () => deleteRoom(id) }, 'Delete room')));
+    out.push(h('div', { class: 'row' }, h('button', { 'data-icon': 'pan', title: 'Pick a new spot for this room on the world map. Its tiles, enemies and art move with it.', onclick: () => startMove(id) }, 'Move on the map'),
+      h('button', { class: 'danger', onclick: () => deleteRoom(id) }, 'Delete room')));
     out.push(h('div', { class: 'hint', 'data-fold': '' }, 'A new room uses its district\'s sky and terrain look with a bare back wall: dress it up in Art layers (Tab).'));
   } else {
     out.push(h('div', { class: 'row' }, h('label', {}, 'Id'), h('b', {}, id), data.overrides[id] ? h('span', { class: 'badge' }, 'edited') : ''));
@@ -565,7 +554,11 @@ function drawMap() {
     mg.fillStyle = sel ? '#0d0b12' : '#fff'; mg.font = `${Math.max(8, s * .45)}px monospace`; mg.textAlign = 'left'; mg.textBaseline = 'top';
     mg.fillText(id, x * s + 2, y * s + 2);
   }
-  if (placing && mapHover) {
+  if (placing && placing.move && mapHover) {
+    const ok = !whyNotHere(data, RECTS, placing.move, mapHover[0], mapHover[1]);
+    mg.fillStyle = ok ? '#7fcf8f88' : '#e0614b88';
+    for (const [x, y, w, hh] of shiftedRects(rectsOf(placing.move), mapHover[0], mapHover[1])) mg.fillRect(x * s, y * s, w * s, hh * s);
+  } else if (placing && mapHover) {
     const ok = canPlace(mapHover[0], mapHover[1], placing.w, placing.h);
     mg.fillStyle = ok ? '#7fcf8f88' : '#e0614b88';
     mg.fillRect(mapHover[0] * s, mapHover[1] * s, placing.w * s, placing.h * s);
@@ -580,6 +573,15 @@ mapCv.addEventListener('pointermove', e => { const r = mapCv.getBoundingClientRe
 mapCv.addEventListener('click', () => {
   if (!mapHover) return;
   const [x, y] = mapHover;
+  if (placing && placing.move) {
+    const id = placing.move, r = moveRoom(data, RECTS, id, x, y);
+    if (!r.ok) return toast(r.why);
+    placing = null; $('#maphint').textContent = 'Click a room to open it.';
+    etrack('move_room', { id, x, y, dropped: r.dropped.length, added: !!r.added });
+    setDirty(true); refreshUi();
+    const notes = [r.dropped.length ? `doors to ${r.dropped.join(', ')} removed (no longer next to it)` : '', r.added ? `a door to ${r.added} added` : '', !r.kept.length && !r.added ? 'no neighbour there, so no door yet' : ''].filter(Boolean);
+    return toast(`${id} moved${notes.length ? `: ${notes.join('; ')}` : ''}. Save to keep it.`, 4500);
+  }
   if (placing) {
     if (!canPlace(x, y, placing.w, placing.h)) return toast('That spot overlaps a room.');
     createRoom({ ...placing, x, y });
@@ -614,6 +616,12 @@ function newRoomDialog() {
   dlg.showModal();
 }
 addEventListener('keydown', e => { if (e.key === 'Escape' && placing) { placing = null; $('#maphint').textContent = 'Click a room to open it.'; drawMap(); } });
+function startMove(id) {
+  const b = boxOf(id);
+  placing = { move: id, w: b.w, h: b.h };
+  $('#maphint').innerHTML = `<b style="color:var(--gold)">Click the new spot for ${id} on the world map</b> (its top-left corner; Esc to cancel).`;
+  drawMap();
+}
 function createRoom({ district, name, w, h: hh, x, y }) {
   const id = nextId(district);
   if (!id) return toast('No free room id in that district.');

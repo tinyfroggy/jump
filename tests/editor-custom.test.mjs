@@ -11,6 +11,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeSim } from './harness.mjs';
 import { works, saveMod } from './works-kit.mjs';
 import { CUSTOM } from '../js/works/custom.js';
+import { RECTS } from '../js/works/layout.js';
+import { moveRoom } from '../editor/room-move.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const EMPTY = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
@@ -109,6 +111,36 @@ test('editors: bad data is refused with a message that names the room and tile, 
       assert.equal(readFileSync(join(s.dir, 'js/works/room-maps.js'), 'utf8'), readFileSync(join(ROOT, 'js/works/room-maps.js'), 'utf8'));
     } finally { s.done(); }
   }
+});
+
+test('editors: a new room placed in the wrong spot can be moved, and its doors follow', () => {
+  // A9 was placed left of A6 with a door to it; it belongs left of A8, one row down.
+  const data = { ...EMPTY, rooms: { A9: A9([{ c: 10, r: 14, ch: 'c' }]) }, doors: [['A9', 'A6', {}]] };
+  data.scenery = { A9: { items: [{ art: 'pic', layer: 'back', x: 40, y: 30 }] } };
+  data.sprites = ART;
+  const map = data.rooms.A9.map.slice();
+  // Not onto another room, not off the map, and never a shipped room.
+  assert.deepEqual(moveRoom(data, RECTS, 'A9', 1, 10), { ok: false, why: 'That spot overlaps A1.' });
+  assert.equal(moveRoom(data, RECTS, 'A9', -1, 11).ok, false);
+  assert.match(moveRoom(data, RECTS, 'A2', 0, 20).why, /Only your new rooms/);
+  assert.deepEqual(data.rooms.A9.rects, [[1, 11, 1, 1]], 'a refused move changes nothing');
+  const r = moveRoom(data, RECTS, 'A9', 1, 12);
+  assert.deepEqual(r, { ok: true, dropped: ['A6'], kept: [], added: 'A8' });
+  assert.deepEqual(data.rooms.A9.rects, [[1, 12, 1, 1]]);
+  assert.deepEqual(data.doors, [['A9', 'A8', {}]]);
+  assert.deepEqual(data.rooms.A9.map, map, 'the tiles and enemies move with the room');
+  assert.equal(data.scenery.A9.items[0].x, 40, 'and its art layers');
+  // The moved room passes the game's own map checks.
+  const s = sandbox(data);
+  try { const a = s.author('--check'); assert.ok(a.ok, a.out); } finally { s.done(); }
+
+  // A door that stays but lands on another wall starts again at the default place; its size is kept.
+  const two = { ...EMPTY, rooms: { A9: { ...A9(), rects: [[0, 20, 1, 1]] }, A10: { ...A9(), rects: [[1, 20, 1, 1]] } }, doors: [['A9', 'A10', { off: 3, size: 3 }]] };
+  assert.deepEqual(moveRoom(two, RECTS, 'A9', 1, 21), { ok: true, dropped: [], kept: ['A10'], added: null });
+  assert.deepEqual(two.doors, [['A9', 'A10', { size: 3 }]]);
+  // Moving off by itself (no neighbour) leaves it without doors until it gets one.
+  assert.deepEqual(moveRoom(two, RECTS, 'A9', 5, 25), { ok: true, dropped: ['A10'], kept: [], added: null });
+  assert.deepEqual(two.doors, []);
 });
 
 test('editors: art layers, drawn blocks, reskins and a big boss pass and leave the maps untouched', () => {
