@@ -1,0 +1,10 @@
+#!/bin/sh
+# JUMP: no direct pushes to main or original. Push your topic branch and open a PR (see AGENTS.md).
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/main|refs/heads/original)
+      echo "JUMP: pushing to '${remote_ref#refs/heads/}' is not allowed. Push a topic branch and open a PR (see AGENTS.md)." >&2
+      exit 1 ;;
+  esac
+done
+exit 0
