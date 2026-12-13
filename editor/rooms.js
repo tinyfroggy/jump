@@ -10,6 +10,7 @@ import { roomMid } from '../js/works/custom-art.js';
 import { startIcons, infoTip } from './icons.js';
 import { mergeWork } from './merge.js';
 import { startTracking, etrack } from './track.js';
+import { normalizeDoor, checkDoor, alongToCell, doorWorldSpan, doorHitRects, drawDoorFrames, drawDoorGhost, maxOff, defaultOff, DEFAULT_SIZE } from './door-drag.js';
 
 const T = 16; // layer pixels per tile
 let data = EMPTY();
@@ -23,6 +24,7 @@ let mode = 'tiles';         // 'tiles' | 'art'
 const view = { zoom: 2, x: 0, y: 0 };
 let hover = null, drag = null, spaceDown = false, placing = null, flash = null;
 let cutting = false;         // Art layers: cutting a piece out of the room's painted art
+let doorDrag = null, doorSel = -1, doorGhostAdd = null, doorHits = []; // draggable doors on the canvas (door-drag.js)
 
 const isNewId = id => !!data.rooms[id];
 const shippedIds = () => Object.keys(RECTS).filter(id => !data.rooms[id] && !savedNew.has(id));
@@ -77,8 +79,66 @@ function editorDoors(id) {
   });
   return out;
 }
-const shippedDoors = id => (DOOR_TABLE[id] || []).filter(d => !(data.doors || []).some(([a, b]) => (a === id && b === d.to) || (b === id && a === d.to)));
+// A shipped door is only hidden when one of your doors covers the very same opening: several
+// doors to one neighbour are fine (the build carves each spec), so matching by pair, as before,
+// would wrongly hide a shipped door next to your second one.
+const shippedDoors = id => {
+  const mine = editorDoors(id);
+  return (DOOR_TABLE[id] || []).filter(d => !mine.some(e => e.side === d.side && e.wall === d.wall && e.a === d.a && e.b === d.b));
+};
 const doorsOf = id => [...shippedDoors(id).map(d => ({ ...d, shipped: true })), ...editorDoors(id)];
+const doorOppSide = side => ({ L: 'R', R: 'L', T: 'B', B: 'T' })[side];
+// Tile lines of a room for checking rock behind a door: the live grid if it was opened,
+// else its saved new-room map, a repainted map, or the shipped generated map.
+function gridLinesOf(id) {
+  if (id === cur.id) return cur.grid;
+  if (open[id]) return open[id].grid;
+  return (data.rooms[id] && data.rooms[id].map) || (data.overrides[id] && data.overrides[id].map) || MAPS[id] || [];
+}
+// The at(step, i) inward ray behind a candidate door in one room, for checkDoor (door-drag.js):
+// step tiles inward from the wall, i-th tile of the opening.
+function inwardAt(roomId, side, w, cand) {
+  const vert = w.orient === 'V', bx = boxOf(roomId), lines = gridLinesOf(roomId);
+  const wallLocal = vert ? (side === 'R' ? w.line * CW - bx.x * CW - 1 : w.line * CW - bx.x * CW)
+    : (side === 'B' ? w.line * CH - bx.y * CH - 1 : w.line * CH - bx.y * CH);
+  const dc = side === 'L' ? 1 : side === 'R' ? -1 : 0, dr = side === 'T' ? 1 : side === 'B' ? -1 : 0;
+  const cellWorld = w.cells[cand.cell], len = vert ? CH : CW;
+  return (step, i) => {
+    const along = cellWorld * len + cand.off + i - (vert ? bx.y * CH : bx.x * CW);
+    const c = vert ? wallLocal + dc * step : along, r = vert ? along : wallLocal + dr * step;
+    const row = lines[r];
+    return row ? row[c] : undefined;
+  };
+}
+// Doors already on the same wall as `w`, as {cell, off, size} for checkDoor (excludes door k).
+function doorsOnWall(w, excludeK = -1) {
+  const bx = boxOf(cur.id), vert = w.orient === 'V', origin = vert ? bx.y * CH : bx.x * CW, out = [];
+  for (const d of doorsOf(cur.id)) {
+    if (!d.shipped && d.k === excludeK) continue;
+    const dw = d.w || sharedWall(cur.id, d.to);
+    if (!dw || dw.orient !== w.orient || dw.line !== w.line) continue;
+    const co = alongToCell(origin + d.a, dw);
+    if (co) out.push({ cell: co.cell, off: co.off, size: d.b - d.a + 1 });
+  }
+  return out;
+}
+const checkCandidate = (cand, w, otherId, side, others) => checkDoor(cand, w, { others, inward: [inwardAt(cur.id, side, w, cand), inwardAt(otherId, doorOppSide(side), w, cand)] });
+// Adding/removing doors on the canvas, with undo (snapshot also keeps the doors now).
+function removeDoorAt(k) {
+  if (k < 0 || k >= (data.doors || []).length) return;
+  snapshot();
+  data.doors.splice(k, 1);
+  if (doorSel === k) doorSel = -1; else if (doorSel > k) doorSel--;
+  doorDrag = null; doorGhostAdd = null;
+  setDirty(true); refreshUi();
+}
+function addDoorAt(to, cand) {
+  snapshot();
+  data.doors.push([cur.id, to, { cell: cand.cell, off: cand.off, size: cand.size }]);
+  doorSel = data.doors.length - 1;
+  setDirty(true); refreshUi();
+  toast(`Door to ${to} added. Drag it to move it, drag its ends to resize it.`);
+}
 const isDoorTile = (c, r) => doorsOf(cur.id).some(d => (d.side === 'L' || d.side === 'R') ? c === d.wall && r >= d.a && r <= d.b : r === d.wall && c >= d.a && c <= d.b);
 
 // --- art: drawings, scenery, blocks ------------------------------------------------------------
@@ -188,7 +248,7 @@ function openRoom(id) {
   for (let r = 0; r < cur.h; r++) for (let c = 0; c < cur.w; c++) paintTile(lg, cur.grid[r][c], c * T, r * T, c, r);
   if (cur.view) Object.assign(view, cur.view); else fit();
   location.hash = `room=${id}${mode === 'art' ? '&mode=art' : ''}`;
-  sel = -1; gameArt = null;
+  sel = -1; gameArt = null; doorSel = -1; doorDrag = null; doorGhostAdd = null;
   refreshUi();
 }
 let layer = null, lg = null;
@@ -212,8 +272,8 @@ function setDirty(v) {
   $('#state').innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>';
   if (v && auto) auto.poke();
 }
-// Undo steps hold the map and the room's art layers together.
-const state = () => ({ map: cur.grid.map(l => l.join('')), sc: JSON.stringify(data.scenery[cur.id] || null) });
+// Undo steps hold the map, the room's art layers and the doors together.
+const state = () => ({ map: cur.grid.map(l => l.join('')), sc: JSON.stringify(data.scenery[cur.id] || null), doors: JSON.stringify(data.doors || []) });
 function snapshot() { cur.hist.push(state()); if (cur.hist.length > 200) cur.hist.shift(); cur.redo.length = 0; }
 function restore(from, to) {
   if (!from.length) return;
@@ -222,9 +282,12 @@ function restore(from, to) {
   cur.grid = s.map.map(l => [...l]);
   const sc = JSON.parse(s.sc);
   if (sc) data.scenery[cur.id] = sc; else delete data.scenery[cur.id];
+  if (s.doors !== undefined) data.doors = JSON.parse(s.doors);
+  if (doorSel >= (data.doors || []).length) doorSel = -1;
+  doorDrag = null; doorGhostAdd = null;
   if (sel >= ((sc && sc.items) || []).length) sel = -1;
   for (let r = 0; r < cur.h; r++) for (let c = 0; c < cur.w; c++) paintTile(lg, cur.grid[r][c], c * T, r * T, c, r);
-  setDirty(true); commit(); renderArt(); draw();
+  setDirty(true); commit(); renderDoors(); renderArt(); draw();
 }
 function setTile(c, r, ch, block = null) {
   if (c < 0 || r < 0 || c >= cur.w || r >= cur.h || !inCells(c, r)) return;
@@ -303,16 +366,14 @@ function drawNow() {
   for (let c = 0; c <= cur.w; c += CW) { g.moveTo(c * s, 0); g.lineTo(c * s, cur.h * s); }
   for (let r = 0; r <= cur.h; r += CH) { g.moveTo(0, r * s); g.lineTo(cur.w * s, r * s); }
   g.stroke(); g.setLineDash([]);
-  // doors
-  for (const dd of doorsOf(cur.id)) {
-    const vert = dd.side === 'L' || dd.side === 'R';
-    const x = (vert ? dd.wall : dd.a) * s, y = (vert ? dd.a : dd.wall) * s, w = (vert ? 1 : dd.b - dd.a + 1) * s, hh = (vert ? dd.b - dd.a + 1 : 1) * s;
-    g.fillStyle = dd.shipped ? '#7fcf8f30' : '#7fb8e840'; g.fillRect(x, y, w, hh);
-    g.strokeStyle = dd.shipped ? '#7fcf8f' : '#7fb8e8'; g.lineWidth = 2; g.strokeRect(x + 1, y + 1, w - 2, hh - 2);
-    g.fillStyle = g.strokeStyle; g.font = `bold ${Math.max(10, Math.min(16, s * .8))}px monospace`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    const lx = x + w / 2 + (dd.side === 'L' ? s * 1.6 : dd.side === 'R' ? -s * 1.6 : 0), ly = y + hh / 2 + (dd.side === 'T' ? s * 1.4 : dd.side === 'B' ? -s * 1.4 : 0);
-    g.fillText(`→ ${dd.to}`, lx, ly);
-  }
+  // doors: gold frames you can drag (door-drag.js); shipped doors muted with a lock.
+  // The hit boxes for the pointer are worked out here, in stage pixels, while drawing.
+  const dlist = doorsOf(cur.id);
+  const halfHandle = Math.max(.25, Math.min(.8, 7 / (T * view.zoom))), halfX = Math.max(.28, Math.min(.8, 8 / (T * view.zoom)));
+  drawDoorFrames(g, dlist, { s, selectedK: doorSel, halfHandle, halfX });
+  doorHits = dlist.map(dd => doorHitRects(dd, view, T * view.zoom, halfHandle, halfX));
+  if (doorDrag && doorDrag.ghost) drawDoorGhost(g, doorDrag.ghost, s);
+  else if (doorGhostAdd) drawDoorGhost(g, doorGhostAdd, s);
   // tool preview
   const pv = preview();
   if (pv) { g.fillStyle = '#f2c46d55'; for (const [c, r] of pv) g.fillRect(c * s, r * s, s, s); }
@@ -336,6 +397,92 @@ function preview() {
 
 // --- input -----------------------------------------------------------------------------------
 cv.addEventListener('contextmenu', e => e.preventDefault());
+// --- draggable doors on the canvas (geometry in door-drag.js) ----------------------------------
+const inRect = (mx, my, r) => r && mx >= r.x && my >= r.y && mx < r.x + r.w && my < r.y + r.h;
+function doorHitAt(mx, my) {
+  for (let i = doorHits.length - 1; i >= 0; i--) {
+    const ht = doorHits[i];
+    if (inRect(mx, my, ht.x)) return { ...ht, type: 'x' };
+    if (inRect(mx, my, ht.a)) return { ...ht, type: 'a' };
+    if (inRect(mx, my, ht.b)) return { ...ht, type: 'b' };
+    if (inRect(mx, my, ht.body)) return { ...ht, type: 'body' };
+  }
+  return null;
+}
+// A new door where the pointer is: on a wall this room shares with a neighbour, at the tile
+// under the pointer (the build's default size). Null when the pointer is not on such a wall.
+function doorAddAt(c, r) {
+  const bx = boxOf(cur.id);
+  for (const other of neighbours(cur.id)) {
+    if (!data.rooms[cur.id] && !data.rooms[other]) continue; // as in the Doors panel: one side must be a new room
+    const w = sharedWall(cur.id, other);
+    if (!w) continue;
+    const vert = w.orient === 'V';
+    const side = vert ? (w.aLeft ? 'R' : 'L') : (w.aTop ? 'B' : 'T');
+    const wall = vert ? (side === 'R' ? w.line * CW - bx.x * CW - 1 : w.line * CW - bx.x * CW)
+      : (side === 'B' ? w.line * CH - bx.y * CH - 1 : w.line * CH - bx.y * CH);
+    if (vert ? c !== wall : r !== wall) continue;
+    const alongLocal = vert ? r : c;
+    const co = alongToCell((vert ? bx.y * CH : bx.x * CW) + alongLocal, w);
+    if (!co) continue;
+    const cand = { cell: co.cell, off: co.off, size: DEFAULT_SIZE };
+    const res = checkCandidate(cand, w, other, side, doorsOnWall(w));
+    return { to: other, w, side, wall, cand, ok: res.ok, reason: res.reason || '', a: alongLocal, b: alongLocal + cand.size - 1, label: `+ door to ${other}` };
+  }
+  return null;
+}
+function startDoorDrag(hit, mx, my) {
+  const d = hit.door, w = d.w, vert = w.orient === 'V', bx = boxOf(cur.id);
+  const orig = normalizeDoor(data.doors[hit.k][2], w), span = doorWorldSpan(orig, w);
+  const alongFloat = vert ? (my - view.y) / (T * view.zoom) : (mx - view.x) / (T * view.zoom);
+  doorSel = hit.k;
+  doorDrag = {
+    k: hit.k, to: d.to, w, side: d.side, wall: d.wall, vert, mode: hit.type,
+    origOpts: JSON.parse(JSON.stringify(data.doors[hit.k][2] || {})), orig,
+    grabLocal: Math.floor(alongFloat), origA: d.a, origB: d.b,
+    origStart: span.start, origEnd: span.end, origin: vert ? bx.y * CH : bx.x * CW,
+    others: doorsOnWall(w, hit.k), valid: true, reason: '', ghost: null,
+  };
+}
+function doorDragMove(mx, my) {
+  const dd = doorDrag;
+  if (!dd) return;
+  const alongLocal = Math.floor(dd.vert ? (my - view.y) / (T * view.zoom) : (mx - view.x) / (T * view.zoom));
+  const pointerWorld = dd.origin + alongLocal;
+  let cand = null, ghostA, ghostB;
+  if (dd.mode === 'a') { ghostA = alongLocal; ghostB = dd.origB; const co = alongToCell(pointerWorld, dd.w); if (co) cand = { cell: co.cell, off: co.off, size: dd.origEnd - pointerWorld + 1 }; }
+  else if (dd.mode === 'b') { ghostA = dd.origA; ghostB = alongLocal; const co = alongToCell(dd.origStart, dd.w); if (co) cand = { cell: co.cell, off: co.off, size: pointerWorld - dd.origStart + 1 }; }
+  else {
+    const startWorld = dd.origStart + (pointerWorld - (dd.origin + dd.grabLocal));
+    ghostA = startWorld - dd.origin; ghostB = ghostA + dd.orig.size - 1;
+    const co = alongToCell(startWorld, dd.w); if (co) cand = { cell: co.cell, off: co.off, size: dd.orig.size };
+  }
+  const res = cand ? checkCandidate(cand, dd.w, dd.to, dd.side, dd.others)
+    : { ok: false, reason: `That is past the end of the wall this room shares with ${dd.to}.` };
+  if (res.ok) {
+    const o = data.doors[dd.k][2] || (data.doors[dd.k][2] = {});
+    o.cell = cand.cell; o.off = cand.off; o.size = cand.size;
+    dd.valid = true; dd.reason = ''; dd.ghost = null;
+    setDirty(true); renderDoors();
+    $('#what').textContent = `door to ${dd.to}: ${dd.mode === 'body' ? 'drag to move it' : 'drag the ends to resize it'} · Delete removes it`;
+  } else {
+    dd.valid = false; dd.reason = res.reason;
+    dd.ghost = { side: dd.side, wall: dd.wall, a: Math.min(ghostA, ghostB), b: Math.max(ghostA, ghostB), ok: false };
+    $('#what').textContent = res.reason;
+  }
+  draw();
+}
+function endDoorDrag() {
+  const dd = doorDrag;
+  if (!dd) return;
+  doorDrag = null; cv.style.cursor = '';
+  if (!dd.valid && data.doors[dd.k]) {
+    data.doors[dd.k][2] = dd.origOpts;
+    setDirty(true); renderDoors();
+    if (dd.reason) toast(dd.reason, 3200);
+  }
+  draw();
+}
 cv.addEventListener('pointerdown', e => {
   cv.setPointerCapture(e.pointerId);
   const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
@@ -343,6 +490,22 @@ cv.addEventListener('pointerdown', e => {
   if (mode === 'art') return artDown(e, mx, my);
   const [c, rr] = toTile(mx, my);
   if (e.altKey || tool === 'pick') { const ch = cur.grid[rr] && cur.grid[rr][c]; if (ch === undefined) return; const sk = skinAt(c, rr); setBrush(sk && data.blocks[sk] && data.blocks[sk].base === ch ? `blk:${sk}` : ch); return; }
+  // Doors on the canvas: drag your gold doors, click their x to remove, click a shared wall to add one.
+  if (e.button === 0) {
+    const hit = doorHitAt(mx, my);
+    if (hit) {
+      if (hit.type === 'x') { removeDoorAt(hit.k); return; }
+      if (hit.shipped) { toast(`The door to ${hit.to} is part of the built game, so it cannot be moved. Your own doors are gold.`); return; }
+      snapshot(); startDoorDrag(hit, mx, my);
+      cv.style.cursor = hit.type === 'body' ? 'grabbing' : (hit.door.w.orient === 'V' ? 'ns-resize' : 'ew-resize');
+      renderDoors(); draw(); return;
+    }
+    const add = doorAddAt(c, rr);
+    if (add) {
+      if (add.ok) addDoorAt(add.to, add.cand); else toast(add.reason, 3200);
+      return;
+    }
+  }
   const ch = e.button === 2 ? '.' : brush, block = e.button === 2 ? null : brushBlock;
   snapshot();
   drag = { tool, ch, block, start: [c, rr], last: [c, rr] };
@@ -358,11 +521,27 @@ cv.addEventListener('pointermove', e => {
   const ch = cur.grid[rr] && cur.grid[rr][c];
   $('#at').textContent = ch === undefined ? '-' : `${c}, ${rr}`;
   $('#what').textContent = ch === undefined ? '-' : `${ch === '.' ? 'Air' : (data.foes[ch] ? `${data.foes[ch].name} (new enemy)` : (GLYPHS[ch] || {}).name || ch)}${skinAt(c, rr) ? ` · block ${skinAt(c, rr)}` : ''}${isDoorTile(c, rr) ? ' · door' : ''}${inCells(c, rr) ? '' : ' · locked (outside the room)'}`;
+  if (doorDrag) { doorDragMove(mx, my); return; }
+  if (!drag) {
+    const hit = doorHitAt(mx, my);
+    if (hit) {
+      doorGhostAdd = null;
+      cv.style.cursor = hit.type === 'x' ? 'pointer' : hit.shipped ? 'default' : hit.type === 'body' ? 'grab' : (hit.door.w.orient === 'V' ? 'ns-resize' : 'ew-resize');
+      $('#what').textContent = hit.shipped ? `door to ${hit.to} (built into the game: it cannot be moved)` : `door to ${hit.to}: drag to move, drag its ends to resize, × or Delete removes it`;
+    } else {
+      doorGhostAdd = doorAddAt(c, rr);
+      if (doorGhostAdd) {
+        cv.style.cursor = doorGhostAdd.ok ? 'crosshair' : 'not-allowed';
+        $('#what').textContent = doorGhostAdd.ok ? `+ door to ${doorGhostAdd.to}: click to add a door here` : `+ door to ${doorGhostAdd.to}: ${doorGhostAdd.reason}`;
+      } else cv.style.cursor = '';
+    }
+  }
   if (drag && drag.pan) { view.x = drag.vx + mx - drag.mx; view.y = drag.vy + my - drag.my; }
   else if (drag && drag.tool === 'pencil') { for (const [x, y] of lineCells(...drag.last, c, rr)) stamp(x, y, drag.ch, drag.block); drag.last = [c, rr]; }
   draw();
 });
 cv.addEventListener('pointerup', () => {
+  if (doorDrag) { endDoorDrag(); return; }
   if (mode === 'art' && drag && drag.cut) { const d = drag; drag = null; cutPiece(d); draw(); return; }
   if (mode === 'art' && drag && !drag.pan) { drag = null; renderArt(); draw(); return; }
   if (drag && !drag.pan) {
@@ -373,7 +552,8 @@ cv.addEventListener('pointerup', () => {
   if (drag && !drag.pan) cur.view = { ...view };
   drag = null; draw();
 });
-cv.addEventListener('pointerleave', () => { hover = null; draw(); });
+cv.addEventListener('pointercancel', () => { if (doorDrag) endDoorDrag(); drag = null; draw(); });
+cv.addEventListener('pointerleave', () => { hover = null; doorGhostAdd = null; draw(); });
 // Zoom by `f` around a point of the stage (its centre by default). Touchpads send many small wheel
 // steps, so the wheel zooms in proportion to how far it turned.
 function zoomBy(f, mx, my) {
@@ -407,6 +587,8 @@ addEventListener('keydown', e => {
   if (e.key === 'Tab') { e.preventDefault(); setMode(mode === 'art' ? 'tiles' : 'art'); return; }
   if (k === ' ') { spaceDown = true; e.preventDefault(); return; }
   if (mode === 'art') { artKey(e, k); return; }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && doorSel >= 0) { e.preventDefault(); removeDoorAt(doorSel); return; }
+  if (e.key === 'Escape' && doorSel >= 0) { doorSel = -1; doorGhostAdd = null; renderDoors(); draw(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const t = TOOLS.find(x => x[2].toLowerCase() === k);
   if (t) return setTool(t[0]);
@@ -492,25 +674,25 @@ function renderProps() {
 }
 function renderDoors() {
   const id = cur.id, out = [];
-  for (const d of shippedDoors(id)) out.push(h('div', { class: 'item' }, `→ ${d.to} `, h('span', { class: 'hint' }, `side ${d.side}, shipped`)));
+  for (const d of shippedDoors(id)) out.push(h('div', { class: 'item' }, `→ ${d.to} `, h('span', { class: 'hint' }, `side ${d.side}, shipped (locked)`)));
   for (const d of editorDoors(id)) {
     const o = data.doors[d.k][2] || (data.doors[d.k][2] = {});
-    const vert = d.w.orient === 'V', max = (vert ? CH : CW) - (o.size || 4) - 1;
-    const def = vert ? CH - 5 : 13;
-    out.push(h('div', { class: 'item' },
-      h('div', { class: 'row' }, h('b', {}, `→ ${d.to}`), h('span', { class: 'hint' }, `side ${d.side}`), h('span', { class: 'grow' }),
-        h('button', { class: 'danger', onclick: () => { data.doors.splice(d.k, 1); setDirty(true); refreshUi(); } }, 'Remove')),
-      d.w.cells.length > 1 ? h('div', { class: 'row' }, h('label', {}, 'Screen'), h('select', { onchange: e => { o.cell = +e.target.value; setDirty(true); refreshUi(); } },
+    const vert = d.w.orient === 'V', max = maxOff(d.w.orient, o.size || DEFAULT_SIZE);
+    const def = defaultOff(d.w.orient);
+    out.push(h('div', { class: 'item' + (d.k === doorSel ? ' doorsel' : '') },
+      h('div', { class: 'row' }, h('b', { class: 'doorname' }, `→ ${d.to}`), h('span', { class: 'hint' }, `side ${d.side}`), h('span', { class: 'grow' }),
+        h('button', { class: 'danger', title: 'Delete', onclick: () => removeDoorAt(d.k) }, 'Remove')),
+      d.w.cells.length > 1 ? h('div', { class: 'row' }, h('label', {}, 'Screen'), h('select', { onchange: e => { snapshot(); o.cell = +e.target.value; setDirty(true); refreshUi(); } },
         d.w.cells.map((_, i) => h('option', { value: i, selected: (o.cell ?? (vert ? d.w.cells.length - 1 : 0)) === i }, `${i + 1} of ${d.w.cells.length}`)))) : '',
-      h('div', { class: 'row' }, h('label', {}, vert ? 'From top' : 'From left'), h('input', { type: 'number', min: 1, max, value: o.off ?? def, onchange: e => { o.off = Math.max(1, Math.min(max, +e.target.value)); setDirty(true); refreshUi(); } }),
-        h('label', { style: 'min-width:0' }, 'Size'), h('input', { type: 'number', min: 2, max: 8, value: o.size || 4, onchange: e => { o.size = Math.max(2, Math.min(8, +e.target.value)); setDirty(true); refreshUi(); } }))));
+      h('div', { class: 'row' }, h('label', {}, vert ? 'From top' : 'From left'), h('input', { type: 'number', min: 1, max, value: o.off ?? def, onchange: e => { snapshot(); o.off = Math.max(1, Math.min(max, +e.target.value)); setDirty(true); refreshUi(); } }),
+        h('label', { style: 'min-width:0' }, 'Size'), h('input', { type: 'number', min: 2, max: 8, value: o.size || 4, onchange: e => { snapshot(); o.size = Math.max(2, Math.min(8, +e.target.value)); o.off = Math.max(1, Math.min(maxOff(d.w.orient, o.size), o.off ?? def)); setDirty(true); refreshUi(); } }))));
   }
   const linked = new Set(doorsOf(id).map(d => d.to));
   const can = neighbours(id).filter(n => !linked.has(n) && (data.rooms[id] || data.rooms[n]));
   if (can.length) out.push(h('div', { class: 'row' }, h('select', { id: 'addto' }, can.map(n => h('option', { value: n }, `${n} ${data.rooms[n] ? data.rooms[n].name : ROOMS[n] ? ROOMS[n].name : ''}`))),
-    h('button', { onclick: () => { data.doors.push([id, $('#addto').value, {}]); setDirty(true); refreshUi(); } }, '+ Add door')));
+    h('button', { onclick: () => { snapshot(); data.doors.push([id, $('#addto').value, {}]); doorSel = data.doors.length - 1; setDirty(true); refreshUi(); } }, '+ Add door')));
   else if (data.rooms[id]) out.push(h('div', { class: 'hint' }, 'No free neighbour. A door needs a room next to this one on the world map.'));
-  out.push(h('div', { class: 'hint', 'data-fold': '' }, 'A new door also tunnels through up to 6 tiles of rock behind it on both sides.'));
+  out.push(h('div', { class: 'hint', 'data-fold': '' }, 'Drag a gold door on the room to move it; drag its ends to resize it. Click a wall shared with a neighbour to add a door there. A new door also tunnels through up to 6 tiles of rock behind it on both sides.'));
   $('#doors').replaceChildren(...out);
 }
 function readingOrder(ch) { const out = []; cur.grid.forEach((row, r) => row.forEach((x, c) => { if (x === ch) out.push([c, r]); })); return out; }
@@ -735,6 +917,7 @@ function help() {
   const rows = [['Left drag', 'paint with the brush'], ['Right drag', 'erase (air)'], ['Alt + click', 'pick the tile under the cursor'], ['Wheel', 'zoom'], ['Space + drag, middle drag', 'pan'],
     ['B R O L F I H', 'pencil, filled rect, box, line, bucket, pick, pan'], ['1-7, E', 'rock, plank, crumble, cracked, anchor, spikes, slag; E = air'], ['G, 0, + -', 'grid, fit, zoom'],
     ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['P', 'play-test'], ['Tab', 'Tiles / Art layers'],
+    ['Doors: drag a gold door', 'move it along its wall (snaps to tiles)'], ['Doors: drag its ends', 'make it wider or narrower'], ['Doors: click a shared wall', 'add a door to the room on the other side'], ['Delete', 'remove the selected door (or click its ×)'],
     ['Art: click', 'select a picture, or place the picked drawing'], ['Art: drag', 'move (Shift: in steps of 8)'], ['Art: arrows', 'nudge 1 pixel (Shift: 8)'], ['Art: Delete, Ctrl+D', 'remove, duplicate'], ['Art: [ ]', 'send back / bring forward']];
   const dlg = $('#dlg');
   dlg.replaceChildren(h('h3', {}, 'Room editor'),
@@ -762,7 +945,7 @@ function setMode(m) {
   $('#tileSide').hidden = m === 'art'; $('#artSide').hidden = m !== 'art';
   $('#tileRight').hidden = m === 'art'; $('#artRight').hidden = m !== 'art';
   location.hash = `room=${cur.id}${m === 'art' ? '&mode=art' : ''}`;
-  drag = null; if (m !== 'art' && cutting) setCutting(false); renderArt(); draw();
+  drag = null; doorDrag = null; doorGhostAdd = null; if (m !== 'art' && cutting) setCutting(false); renderArt(); draw();
 }
 
 // The room as the game paints it (its baked sky, back wall and terrain), for placing pictures
