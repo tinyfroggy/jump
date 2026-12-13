@@ -319,6 +319,12 @@ function step(dt) {
   // Dev/capture hook: lets an external driver (tools/capture) script input step by step.
   if (window.JUMP && window.JUMP.onStep) window.JUMP.onStep(world, input);
   const run = world.chapter;
+  // A separate map's results screen (its Goal tile): Enter returns to the title.
+  if (world.works && world.works.toTitle && !menu.open) {
+    loadLevel(world, 'test');
+    openTitle(menu);
+    clearTransientInput(world);
+  } else
   // Results screen: confirm returns to the title (the run is saved as complete).
   if (run && run.finished && !menu.open) {
     if (run.finished.t > 1.2 && (input.pressed('confirm') || input.pressed('click'))) {

@@ -96,6 +96,7 @@ export function parseRoom(id) {
     else if (ch === 'j') ents.push({ type: 'lift', to: (param('j') || {}).to, x, bottom });
     else if (ch === 'u') ents.push({ type: 'hatch', to: (param('u') || {}).to, x, bottom });
     else if (ch === 'i') ents.push({ type: 'lore', lore: param('i'), x, bottom });
+    else if (ch === 'F') ents.push({ type: 'goal', x, bottom }); // the finish of a separate map (never in the Works)
     else if (ch === 'S') { const s = param('S'); ents.push({ type: 'sign', text: s && (s.text || s), x, bottom }); }
     else if (ch === 'K') ents.push({ type: 'boss', x, y: cy });
   }
@@ -174,22 +175,25 @@ function wakePoint(w) {
 }
 
 function freshData() {
-  return { rest: null, guns: [], hook: false, modules: [], equipped: [], taken: [], flags: [], visited: [], rests: [], seenExits: [], time: 0, deaths: 0, hits: 0, shieldUsed: false, complete: false };
+  return { rest: null, guns: [], hook: false, modules: [], equipped: [], taken: [], flags: [], visited: [], rests: [], seenExits: [], time: 0, deaths: 0, hits: 0, shieldUsed: false, complete: false, bestTime: null };
 }
 
 // map: 'main' (The Unending Works) or one of the editors' separate maps (WORLDS in ./rooms.js).
 export function hasSave(map = 'main') { return !!loadSave(idsOf(map), worldIdOf(map)); }
 
-// The editors' separate maps, for the title's "Your maps": [{ id, name, saved }].
+// The editors' separate maps, for the title's "Your maps": [{ id, name, saved, complete, bestTime }].
 export function worksMaps() {
-  return Object.values(WORLDS).filter(w => w.id !== 'main').map(w => ({ id: w.id, name: w.name, saved: hasSave(w.id) }));
+  return Object.values(WORLDS).filter(w => w.id !== 'main').map(w => {
+    const s = saveSummary(w.id);
+    return { id: w.id, name: w.name, saved: !!s, complete: !!(s && s.complete), bestTime: s ? (s.bestTime != null ? s.bestTime : s.complete ? s.time : null) : null };
+  });
 }
 
 export function saveSummary(map = 'main') {
   const w = worldIdOf(map), s = loadSave(idsOf(w), w);
   if (!s) return null;
   const at = s.rest || wakePoint(w);
-  return { room: ROOMS[at.room].name, roomId: at.room, zone: ROOMS[at.room].zone, guns: [...s.guns], hook: s.hook, modules: s.modules.length, time: s.time, deaths: s.deaths, visited: s.visited.length, complete: s.complete };
+  return { room: ROOMS[at.room].name, roomId: at.room, zone: ROOMS[at.room].zone, guns: [...s.guns], hook: s.hook, modules: s.modules.length, time: s.time, deaths: s.deaths, visited: s.visited.length, complete: s.complete, bestTime: s.bestTime };
 }
 
 function persist(run) {
@@ -197,7 +201,7 @@ function persist(run) {
   writeSave({
     rest: run.rest, guns: [...run.guns], hook: run.hook.owned, modules: [...run.modules], equipped: [...run.equipped],
     taken: [...run.taken], flags: [...run.flags], visited: [...run.visited], rests: [...run.rests], seenExits: [...run.seenExits],
-    time: run.time, deaths: run.deaths, hits: run.hits, shieldUsed: run.shieldUsed, complete: run.complete,
+    time: run.time, deaths: run.deaths, hits: run.hits, shieldUsed: run.shieldUsed, complete: run.complete, bestTime: run.bestTime,
   }, run.world);
 }
 
@@ -216,7 +220,7 @@ export function startWorks(world, mode = 'continue', opts = {}) {
     hp: maxHp, maxHp,
     rest: data.rest, guns: new Set(data.guns), modules: new Set(data.modules), equipped: [...data.equipped],
     taken: new Set(data.taken), flags: new Set(data.flags), visited: new Set(data.visited), rests: new Set(data.rests),
-    seenExits: new Set(data.seenExits), time: data.time, deaths: data.deaths, hits: data.hits, shieldUsed: data.shieldUsed, complete: data.complete,
+    seenExits: new Set(data.seenExits), time: data.time, deaths: data.deaths, hits: data.hits, shieldUsed: data.shieldUsed, complete: data.complete, bestTime: data.bestTime != null ? data.bestTime : null,
     hook: createHookAbility(),
     roomId: null, info: null, roomT: 0, safe: null, fade: null, banner: null, ui: null, boss: null, props: null,
     prompt: null, toastT: 0, dev: !!opts.dev, attempt: 0, world: w,
@@ -306,6 +310,7 @@ function enterRoom(world, id, how) {
     lifts: info.ents.filter(e => e.type === 'lift').map(e => ({ ...e })),
     hatches: info.ents.filter(e => e.type === 'hatch').map(e => ({ ...e })),
     lore: info.ents.filter(e => e.type === 'lore').map(e => ({ ...e })),
+    goals: info.ents.filter(e => e.type === 'goal').map(e => ({ ...e })),
   };
   run.roomId = id;
   run.info = info;
@@ -705,6 +710,23 @@ function collect(world, pk) {
   persist(run);
 }
 
+// Touching a Goal (F) ends a separate-map run: the map is marked complete in its own save (its
+// best time kept), and the results screen opens. A play-test (run.dev) shows the same screen
+// but saves nothing (persist already refuses dev runs).
+function finishGoal(world) {
+  const run = world.works;
+  if (!run || run.ui || run.toTitle) return; // once: not again while the results close
+  const w = WORLDS[worldIdOf(run.world)];
+  if (w.id === 'main') return;
+  const rooms = w.rooms.filter(id => run.visited.has(id)).length;
+  run.complete = true;
+  if (!run.dev) run.bestTime = run.bestTime == null || run.time < run.bestTime ? run.time : run.bestTime;
+  track('map_finish', { map: w.id, time: +run.time.toFixed(2), deaths: run.deaths, rooms, total: w.rooms.length, dev: run.dev });
+  play('checkpoint');
+  persist(run);
+  openUi(world, { kind: 'finished', map: w.id, name: w.name, time: run.time, deaths: run.deaths, rooms, total: w.rooms.length, bestTime: run.bestTime });
+}
+
 const GUN_TEXT = {
   pistol: 'Kicks you away from your aim. Shoot the floor mid-jump to climb',
   machinegun: 'Hold to fire. The stream holds you up and pushes you along',
@@ -762,6 +784,10 @@ export const UI_INPUT = {
   },
   map(world, ui, input) {
     if (input.pressed('map') || input.pressed('back') || input.pressed('interact')) closeUi(world);
+  },
+  finished(world, ui, input) {
+    // Enter (confirm) goes back to the title; js/main.js carries the run there.
+    if (input.pressed('confirm') || input.pressed('interact') || input.pressed('jump')) { world.works.toTitle = true; closeUi(world); }
   },
   rest(world, ui, input) {
     const opts = restOptions(world);
@@ -902,6 +928,9 @@ function afterStep(world, dt) {
   for (const pk of run.props.pickups) {
     if (pk.taken || (bossLocked && pk.gun) || (trialLocked(run) && (pk.gun || pk.module))) continue; // a boss or trial room's reward appears after victory
     if (touches(p, pk.x, pk.bottom - 4, TOUCH, TOUCH + 8)) collect(world, pk);
+  }
+  if (run.world && run.world !== 'main') for (const gt of run.props.goals || []) {
+    if (touches(p, gt.x, gt.bottom, TOUCH + 8, TILE + 16)) { finishGoal(world); break; }
   }
   // Keep a hovering boss in frame while its attempt runs (js/render/camera.js applyFocus).
   world.camFocus = run.boss && run.boss.st.active && !run.boss.impl.defeated(run.boss.st) && Number.isFinite(run.boss.st.cy)

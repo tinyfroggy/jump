@@ -35,6 +35,8 @@ const WORLD_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const worldOfId = id => (data.rooms[id] && data.rooms[id].world) || MAIN;
 const curWorld = () => (cur ? worldOfId(cur.id) : MAIN);
 const worldIds = (w = curWorld()) => allIds().filter(id => worldOfId(id) === w);
+// Whether any room of map `w` already has a Goal tile (F), counting this room's unsaved painting.
+const mapHasGoal = w => worldIds(w).some(id => (((id === (cur && cur.id) && cur.grid) || data.rooms[id]?.map || []).some(l => (typeof l === 'string' ? l : l.join('')).includes('F'))));
 function editorMaps() {
   return Object.entries(data.rooms).filter(([, r]) => r.start === true && r.world && r.world !== MAIN)
     .map(([id, r]) => ({ id: r.world, name: r.worldName || r.world, start: id }))
@@ -219,6 +221,7 @@ function commit() {
   else data.overrides[cur.id] = { ...(data.overrides[cur.id] || {}), map };
   setDirty(true);
   renderParams();
+  if (data.rooms[cur.id] && data.rooms[cur.id].start) renderProps(); // the Goal hint follows what is painted
 }
 let auto = null, edits = 0;
 function setDirty(v) {
@@ -458,6 +461,7 @@ function buildBrushes() {
       continue;
     }
     let list = grp === 'custom' ? Object.keys(data.foes).sort() : Object.keys(GLYPHS).filter(ch => GLYPHS[ch].group === grp);
+    if (grp === 'item' && curWorld() === MAIN) list = list.filter(ch => ch !== 'F'); // the Goal only goes in a separate map's rooms
     if (grp === 'special' && cur && cur.isNew) continue;
     if (grp === 'custom' && !list.length) { out.push(h('h2', { 'data-icon': GI[grp] }, title), h('div', { class: 'hint' }, 'None yet. Draw one in the ', h('a', { href: 'sprites.html' }, 'Art editor'), ' and make it an enemy or boss.')); continue; }
     out.push(h('h2', { 'data-icon': GI[grp] }, title));
@@ -517,6 +521,7 @@ function renderProps() {
       out.push(h('div', { class: 'row' }, h('label', {}, 'Map'), h('input', { value: r.worldName || '', title: 'The map\'s name, shown on the title screen under Your maps',
         oninput: e => { r.worldName = e.target.value; setDirty(true); }, onchange: refreshUi }), h('span', { class: 'badge' }, 'start')));
       out.push(h('div', { class: 'hint' }, 'The player wakes here at P with the sword only. Add rooms with New room: they join this map.'));
+      if (!mapHasGoal(r.world)) out.push(h('div', { class: 'hint' }, 'Add a Goal tile so players can finish this map.'));
       out.push(h('div', { class: 'row' }, h('button', { onclick: () => playMap(r.world) }, 'Play this map from the start')));
       out.push(h('div', { class: 'row' }, h('button', { class: 'danger', onclick: () => deleteMap(r.world) }, 'Delete this map')));
     } else {
