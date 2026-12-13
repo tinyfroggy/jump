@@ -5,6 +5,7 @@
   <title>JUMP · Art Editor</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="editor.css">
+  <link rel="stylesheet" href="history.css">
   <style>
     .sprites .item { cursor: pointer; display: flex; align-items: center; gap: 8px; }
     .sprites .item.on { border-color: var(--gold); background: var(--sel); }
@@ -37,6 +38,7 @@
     <span class="grow"></span>
     <button id="export" class="ic" data-icon="download" title="Export: PNG picture, JSON or game sprite file">Export</button>
     <button id="import" class="ic" data-icon="upload" title="Import a PNG picture or a JSON file">Import</button>
+    <button id="historyBtn" data-icon="history" title="History: every save kept in this browser; look at, download or put back an old copy">History</button>
     <a href="rooms.html" data-icon="tiles" title="Build rooms and place your art">Room editor</a>
     <button id="help" class="ic" data-icon="help" title="Help and keys">Help</button>
   </header>

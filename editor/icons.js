@@ -74,6 +74,7 @@ const P = {
   cut: '<circle cx="4.5" cy="11.5" r="2"/><circle cx="11.5" cy="11.5" r="2"/><path d="M6 10 12.5 2.5M10 10 3.5 2.5"/>',
   fit: '<path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/><rect x="5.5" y="5.5" width="5" height="5" rx=".5"/>',
   anchor: '<path d="M8 4v10M4.5 7h7M2.5 9.5a5.5 5 0 0011 0"/><circle cx="8" cy="3" r="1.3"/>',
+  history: '<path d="M2.8 8a5.2 5.2 0 115.2 5.2M2.8 12.8v-3h3"/><path d="M8 5.3V8l2.1 1.3"/>',
 };
 
 const NS = 'http://www.w3.org/2000/svg';

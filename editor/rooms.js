@@ -9,6 +9,7 @@ import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, load
 import { roomMid } from '../js/works/custom-art.js';
 import { startIcons, infoTip } from './icons.js';
 import { mergeWork } from './merge.js';
+import { openHistory } from './history.js';
 import { startTracking, etrack } from './track.js';
 
 const T = 16; // layer pixels per tile
@@ -1082,6 +1083,7 @@ async function boot() {
   $('#play').onclick = playtest;
   $('#export').onclick = exportJson;
   $('#import').onclick = importJson;
+  $('#historyBtn').onclick = () => openHistory('Room editor', { getData: async () => ({ ...(await loadData()), ...mine() }) });
   $('#help').onclick = help;
   $('#mTiles').onclick = () => setMode('tiles');
   $('#mArt').onclick = () => setMode('art');
