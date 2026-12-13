@@ -92,6 +92,32 @@ function exportAnalytics(json = exportJson(), name = 'first-trial-analytics.json
   }
 }
 
+const PLAYTEST = params.has('playtest') ? params.get('playtest') : null;
+let devServerUp = false;
+if (/^https?:$/.test(location.protocol) && /^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname)) {
+  fetch('/__dev/ping', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => { devServerUp = !!(j && j.ok); }).catch(() => {});
+}
+function backToEditor() {
+  const to = `editor/rooms.html#room=${encodeURIComponent(PLAYTEST || 'A1')}`;
+  if (window.opener && !window.opener.closed) { try { window.opener.focus(); } catch { /* other origin */ } window.close(); }
+  setTimeout(() => { location.href = to; }, 150); // when the tab cannot close itself
+}
+if (PLAYTEST !== null) {
+  // Play-test: a visible way out (the pause menu has it too).
+  const bar = document.createElement('div');
+  bar.style.cssText = 'position:fixed;top:8px;right:8px;z-index:10;display:flex;gap:8px;align-items:center;font:12px ui-monospace,monospace;color:#ddd5c4;opacity:.85';
+  const tip = document.createElement('span');
+  tip.textContent = 'PLAY-TEST · Esc / Start: menu';
+  tip.style.cssText = 'background:#000a;padding:4px 8px;border-radius:4px';
+  const btn = document.createElement('button');
+  btn.textContent = '✕ Back to the editor';
+  btn.style.cssText = 'font:inherit;cursor:pointer;color:#f2c46d;background:#16131ee6;border:1px solid #7a5e28;border-radius:4px;padding:4px 10px';
+  btn.addEventListener('pointerdown', e => e.stopPropagation());
+  btn.addEventListener('click', e => { e.stopPropagation(); backToEditor(); });
+  bar.append(tip, btn);
+  document.body.append(bar);
+}
+
 // Behind the opaque title screen a level must exist; the sandbox room is used (never the chapter).
 function toTitle() {
   if (world.chapter || world.works || !world.level) loadLevel(world, 'test');
@@ -115,6 +141,12 @@ const menuActions = {
   },
   exportAnalytics: () => exportAnalytics(),
   worksPlayed: () => worksEvents().length > 0,
+  // The developer editors (editor/): on the title only when the dev server answers; a play-test
+  // started from the Room editor can go back to it (closing its tab when the editor opened it).
+  devServer: () => devServerUp,
+  editor: () => { location.href = 'editor/'; },
+  playtest: () => PLAYTEST !== null,
+  editorBack: () => backToEditor(),
   worksExport: () => { worksFlush(); exportAnalytics(worksExportJson(), 'unending-works-analytics.json'); },
   // The Unending Works (js/works/run.js). New Game asks first when a save exists (js/ui/menu.js).
   worksSaved: () => worksHasSave(),

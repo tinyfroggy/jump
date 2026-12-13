@@ -43,6 +43,12 @@ The runtime for drawings, layers, blocks and reskins is `js/works/custom-art.js`
 
 Both save into `js/works/custom-data.js` through the dev server (`POST /__dev/custom`, loopback and same origin only), which then runs `tools/works/author-works.mjs` to validate the data and regenerate `js/works/room-maps.js`. A failed check changes nothing. With the file empty, the game is exactly as authored (`tests/editor-custom.test.mjs`). The play-test is `/?playtest=<room>[&from=<room>][&grant=none]`. It is a developer run, so it never reads or writes the save. Commit `custom-data.js` and `room-maps.js` together.
 
+Both editors auto-save a few seconds after a change, and at least once a minute while changes keep coming. There is a footer toggle for this, kept in localStorage `jump-editor-autosave`. Auto-save never runs while a stroke or a dialog is open. The view has −, + and Centre buttons (key `0`) and cannot be dragged or zoomed off the drawing. The title menu shows **Editor** when the dev server answers `/__dev/ping`. A play-test has a "Back to the editor" button and pause-menu item.
+
+## Share a build (Windows or any desktop)
+
+`node tools/pack-windows.mjs [ref=main]` bundles a commit's `index.html` and `js/` into one offline `JUMP.html` (local esbuild, `--esbuild <path>` to override) plus a README. It writes `dist/share/JUMP-<ref>-<commit>.zip` (about 150 KB). The player unzips it and double-clicks `JUMP.html`; it runs in Edge, Chrome or Firefox from `file://`, and saves stay in that browser.
+
 ## Test
 
 ```

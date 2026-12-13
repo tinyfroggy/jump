@@ -2,7 +2,7 @@
 // sprite format (js/sprites*.js), saved into js/works/custom-data.js. Any drawing can become a new
 // enemy or boss (a digit glyph 1-9 placed with the room editor), a block painted in rooms, a picture
 // on a room's art layers (placed with the room editor), or the new look of a game sprite or enemy.
-import { $, h, toast, download, downloadUrl, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, rowsCanvas, BEHAVIOURS, EMPTY, KINDS, BLOCK_BASES, FOE_KINDS } from './common.js';
+import { $, h, toast, download, downloadUrl, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, rowsCanvas, BEHAVIOURS, EMPTY, KINDS, BLOCK_BASES, FOE_KINDS, keepInView, autoSaver } from './common.js';
 import { startIcons, infoTip } from './icons.js';
 
 const CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -52,7 +52,12 @@ function newDialog() {
     } }, 'Create'), h('button', { onclick: () => dlg.close() }, 'Cancel')));
   dlg.showModal();
 }
-function setDirty(v) { dirty = v; $('#state').innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>'; }
+let auto = null, edits = 0;
+function setDirty(v) {
+  dirty = v; if (v) edits++;
+  $('#state').innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>';
+  if (v && auto) auto.poke();
+}
 function snapshot() {
   const hh = hist[name] || (hist[name] = { undo: [], redo: [] });
   hh.undo.push(JSON.stringify(spr())); if (hh.undo.length > 200) hh.undo.shift(); hh.redo.length = 0;
@@ -91,6 +96,7 @@ function checkerFor(w, hh) {
   return checker;
 }
 function drawNow() {
+  if (name) { const r = $('#stage').getBoundingClientRect(); keepInView(view, W() * view.zoom, H() * view.zoom, r.width, r.height); }
   const d = devicePixelRatio;
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.fillStyle = '#08070c'; g.fillRect(0, 0, cv.width, cv.height);
@@ -208,12 +214,23 @@ cv.addEventListener('pointerup', () => {
   drag = null; draw();
 });
 cv.addEventListener('pointerleave', () => { hover = null; draw(); });
-cv.addEventListener('wheel', e => {
-  e.preventDefault();
-  const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
-  const z = Math.max(1, Math.min(64, view.zoom + (e.deltaY < 0 ? Math.max(1, view.zoom >> 2) : -Math.max(1, view.zoom >> 2))));
+// Zoom one step in (dir 1) or out (-1) around a point of the stage (its centre by default).
+function zoomAt(dir, mx, my) {
+  const r = $('#stage').getBoundingClientRect();
+  if (mx === undefined) { mx = r.width / 2; my = r.height / 2; }
+  const z = Math.max(1, Math.min(64, view.zoom + dir * Math.max(1, view.zoom >> 2)));
   view.x = Math.round(mx - (mx - view.x) * z / view.zoom); view.y = Math.round(my - (my - view.y) * z / view.zoom); view.zoom = z;
   draw();
+}
+// A touchpad sends many small wheel steps: they add up to one zoom step, never a jump.
+let wheelSum = 0;
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  wheelSum += e.deltaMode ? e.deltaY * 40 : e.deltaY;
+  if (Math.abs(wheelSum) < 60) return;
+  const dir = wheelSum < 0 ? 1 : -1; wheelSum = 0;
+  const r = cv.getBoundingClientRect();
+  zoomAt(dir, e.clientX - r.left, e.clientY - r.top);
 }, { passive: false });
 
 const TOOLS = [['pencil', 'Pencil', 'B'], ['erase', 'Eraser', 'E'], ['fill', 'Bucket', 'F'], ['line', 'Line', 'L'], ['rect', 'Box', 'O'], ['frect', 'Fill rect', 'R'], ['circle', 'Circle', 'C'], ['fcircle', 'Fill circle', 'V'], ['pick', 'Pick a colour', 'I']];
@@ -247,6 +264,8 @@ addEventListener('keydown', e => {
   if (k === 'm') { mirror = !mirror; $('#mirror').checked = mirror; draw(); }
   if (k === 'g') { showGrid = !showGrid; $('#grid').checked = showGrid; draw(); }
   if (k === '0') { fit(); draw(); }
+  if (k === '+' || k === '=') zoomAt(1);
+  if (k === '-') zoomAt(-1);
   if (k === ',' || k === '<') { frame = (frame - 1 + spr().frames.length) % spr().frames.length; renderFrames(); draw(); }
   if (k === '.' || k === '>') { frame = (frame + 1) % spr().frames.length; renderFrames(); draw(); }
   if (/^[1-9]$/.test(k)) { const keys = Object.keys(spr().palette).filter(c => c !== '.'); if (keys[+k - 1]) setColour(keys[+k - 1]); }
@@ -544,8 +563,9 @@ async function importPng() {
 function showResult(r, okText) {
   $('#msg').replaceChildren(...(r.ok ? [h('span', { class: 'ok' }, okText)] : (r.errors || ['failed']).slice(0, 30).map(e => h('div', { class: 'err' }, e))));
 }
-async function save() {
-  $('#msg').textContent = 'Saving…';
+async function save(isAuto) {
+  const mark = edits;
+  $('#msg').textContent = isAuto ? 'Auto-saving…' : 'Saving…';
   const sections = { sprites: data.sprites, foes: data.foes, blocks: data.blocks, reskins: data.reskins };
   if (Object.keys(renamed).length) {
     // Renamed drawings: the room art layers (the Room editor's) follow, from the newest saved data.
@@ -554,8 +574,9 @@ async function save() {
     sections.scenery = latest.scenery;
   }
   const r = await saveSections(sections);
-  showResult(r, 'Saved into the game. Reload the Room editor to use new enemies, blocks and drawings there.');
-  if (r.ok) { setDirty(false); for (const k of Object.keys(renamed)) delete renamed[k]; data.scenery = sections.scenery || data.scenery; renderList(); toast('Saved.'); }
+  showResult(r, isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. In the Room editor, ↻ Newest gets new drawings.` : 'Saved into the game. Reload the Room editor to use new enemies, blocks and drawings there.');
+  if (r.ok) { setDirty(edits !== mark); for (const k of Object.keys(renamed)) delete renamed[k]; data.scenery = sections.scenery || data.scenery; renderList(); if (!isAuto) toast('Saved.'); }
+  else $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
   return r.ok;
 }
 function help() {
@@ -623,7 +644,10 @@ async function boot() {
   };
   $('#undo').onclick = () => undoRedo(false);
   $('#redo').onclick = () => undoRedo(true);
-  $('#save').onclick = save;
+  $('#save').onclick = () => save();
+  $('#zin').onclick = () => zoomAt(1);
+  $('#zout').onclick = () => zoomAt(-1);
+  $('#fitv').onclick = () => { fit(); draw(); };
   $('#export').onclick = exportDialog;
   $('#import').onclick = importDialog;
   $('#help').onclick = help;
@@ -642,6 +666,7 @@ async function boot() {
   $('#server').innerHTML = up ? '<span style="color:var(--green)">dev server: saving on</span>' : '<span style="color:var(--red)">dev server not found: Export only</span>';
   $('#save').disabled = !up;
   setDirty(false);
+  if (up) auto = autoSaver(() => save(true)); else $('#autosave').closest('label').hidden = true;
   resize();
   $('#brush').onchange = e => { brush = Math.max(1, Math.min(16, +e.target.value | 0)); draw(); };
   const want = /sprite=([a-z0-9_]+)/.exec(location.hash);

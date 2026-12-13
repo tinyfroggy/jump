@@ -196,3 +196,42 @@ export const BEHAVIOURS = {
   sentry: 'Hangs in place and fires slow orbs you can deflect with the sword. (like the Eye)',
   pod: 'Hangs and sways, harmless: bounce off it with a downward strike. (like the Carrier)',
 };
+
+// Keep at least `keep` pixels of the content (cw x ch screen pixels at view.x, view.y) inside the
+// stage (sw x sh), so zooming and panning can never lose the drawing or the room.
+export function keepInView(view, cw, ch, sw, sh, keep = 48) {
+  const kx = Math.min(keep, cw, sw / 2), ky = Math.min(keep, ch, sh / 2);
+  view.x = Math.max(kx - cw, Math.min(sw - kx, view.x));
+  view.y = Math.max(ky - ch, Math.min(sh - ky, view.y));
+}
+
+// Auto-save: `save()` runs a few seconds after the last change (never while a mouse button is
+// held), and at least once a minute while changes keep coming. A failed save (a check fails) waits
+// for the next change. The footer toggle (#autosave) is remembered in this browser.
+export function autoSaver(save, { delay = 2500, every = 60000 } = {}) {
+  const KEY = 'jump-editor-autosave', box = document.getElementById('autosave');
+  let on = localStorage.getItem(KEY) !== 'off', t = 0, first = 0, saving = false, again = false, pending = false, held = false;
+  if (box) box.checked = on, box.onchange = () => { on = box.checked; localStorage.setItem(KEY, on ? 'on' : 'off'); if (on && pending) poke(); };
+  addEventListener('pointerdown', () => { held = true; }, true);
+  addEventListener('pointerup', () => { held = false; }, true);
+  addEventListener('pointercancel', () => { held = false; }, true);
+  async function run() {
+    clearTimeout(t); t = 0;
+    if (!on || !pending) return;
+    if (held || document.querySelector('dialog[open]')) { t = setTimeout(run, 700); return; }
+    if (saving) { again = true; return; }
+    saving = true; pending = false; first = 0;
+    try { await save(); } catch { /* shown by save() */ }
+    saving = false;
+    if (again) { again = false; pending = true; poke(); }
+  }
+  function poke() {
+    pending = true;
+    if (!on) return;
+    const now = Date.now();
+    if (!first) first = now;
+    clearTimeout(t);
+    t = setTimeout(run, now - first > every ? 0 : delay);
+  }
+  return { poke, get on() { return on; } };
+}

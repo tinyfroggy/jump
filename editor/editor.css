@@ -85,3 +85,8 @@ label.tog:not(.ic) .lbl { font-size: 12px; }
 #tip.show { opacity: 1; }
 #tip .kbd { color: var(--gold); margin-left: 4px; }
 #tip { white-space: pre-line; }
+.viewbar { position: absolute; right: 10px; top: 10px; display: flex; gap: 4px; z-index: 2; }
+.viewbar button { background: #16131ee6; }
+footer { align-items: center; }
+footer label.tog { padding: 1px 6px; font-size: 11px; }
+footer label.tog svg.ic { width: 13px; height: 13px; }

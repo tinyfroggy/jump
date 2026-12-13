@@ -51,7 +51,9 @@
         <div class="row"><button id="reloadArt" data-icon="refresh" title="Get the newest drawings saved by the Art editor (your room work is kept)">Newest</button><a href="sprites.html" target="jump-art" data-icon="image" title="Open the Art editor in another tab">Art editor</a></div>
       </div>
     </aside>
-    <div class="stage" id="stage"><canvas id="view"></canvas></div>
+    <div class="stage" id="stage"><canvas id="view"></canvas>
+    <div class="viewbar"><button id="zout" class="ic" data-icon="minus" title="Zoom out (-)">Zoom out</button><button id="zin" class="ic" data-icon="plus" title="Zoom in (+)">Zoom in</button><button id="fitv" data-icon="fit" title="Fit and centre (0)">Centre</button></div>
+    </div>
     <aside class="right">
       <h2 data-icon="map">World map</h2>
       <canvas id="map" width="270" height="300" style="width:270px;height:300px;image-rendering:pixelated;cursor:pointer;background:#08070c;border:1px solid var(--line)"></canvas>
@@ -78,7 +80,7 @@
   </main>
   <footer>
     <span>tile <b id="at">-</b></span><span><b id="what">-</b></span><span>zoom <b id="zoomv">-</b></span>
-    <span id="state"></span><span class="grow"></span><span id="server"></span>
+    <span id="state"></span><label class="tog" data-icon="save" title="Auto-save: saves into the game a few seconds after each change (and at least once a minute)"><input type="checkbox" id="autosave" checked>auto-save</label><span class="grow"></span><span id="server"></span>
   </footer>
   <dialog id="dlg"></dialog>
   <script type="module" src="rooms.js"></script>

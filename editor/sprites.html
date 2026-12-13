@@ -60,7 +60,9 @@
       <div class="row"><select id="anchor"><option value="bottom">keep the feet (bottom)</option><option value="center">keep the centre</option><option value="topleft">keep the top left</option></select><button id="resize" data-icon="resize">Resize</button></div>
       <div class="hint" data-fold>For scale: the hero is 12 x 16, a Salvager 14 x 10, a Choir 16 x 18. A tile is 16 x 16 and the screen 480 x 270. Up to 512 x 512.</div>
     </aside>
-    <div class="stage" id="stage"><canvas id="view"></canvas></div>
+    <div class="stage" id="stage"><canvas id="view"></canvas>
+    <div class="viewbar"><button id="zout" class="ic" data-icon="minus" title="Zoom out (-)">Zoom out</button><button id="zin" class="ic" data-icon="plus" title="Zoom in (+)">Zoom in</button><button id="fitv" data-icon="fit" title="Fit and centre (0)">Centre</button></div>
+    </div>
     <aside class="right">
       <h2 data-icon="palette">Colours</h2>
       <div class="pal" id="pal"></div>
@@ -81,7 +83,7 @@
   </main>
   <footer>
     <span>pixel <b id="at">-</b></span><span>colour <b id="what">-</b></span><span>zoom <b id="zoomv">-</b></span>
-    <span id="state"></span><span class="grow"></span><span id="server"></span>
+    <span id="state"></span><label class="tog" data-icon="save" title="Auto-save: saves into the game a few seconds after each change (and at least once a minute)"><input type="checkbox" id="autosave" checked>auto-save</label><span class="grow"></span><span id="server"></span>
   </footer>
   <dialog id="dlg"></dialog>
   <script type="module" src="sprites.js"></script>

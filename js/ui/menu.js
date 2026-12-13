@@ -24,6 +24,7 @@ const inSandbox = world => !world.chapter && !world.works; // tutorial and train
 const inTraining = world => !world.chapter && world.levelId === 'test';
 const MAIN_ITEMS = [
   { label: 'Resume', action: 'resume' },
+  { label: 'Back to the editor', action: 'editorBack', when: (w, a) => !!(a.playtest && a.playtest()) },
   { label: 'Map', action: 'worksMap', when: inWorks },
   { label: 'Loadout', action: 'loadout', when: world => !world.works || world.arsenal.slots.length > 1 },
   { label: 'Go to station', action: 'stations', when: (world, actions) => actions.stationList().length > 0 },
@@ -65,6 +66,7 @@ const WORKS_TITLE_ITEMS = [
   { label: 'Training', action: 'training' },
   { label: 'Settings', action: 'settings' },
   { label: 'Credits', action: 'credits' },
+  { label: 'Editor', action: 'editor', when: (w, a) => !!(a.devServer && a.devServer()), help: 'The developer editors: build rooms, draw art, enemies and bosses (only with the dev server).' },
   { label: 'Export play data (local)', action: 'worksExport', when: (w, a) => !!(a.worksPlayed && a.worksPlayed()), help: 'Download the Works\' local play data (no personal data) as a file.' },
 ];
 const TRAINING_ITEMS = [
@@ -162,6 +164,7 @@ function activate(menu, world, actions, item) {
     return;
   }
   if (item.action === 'worksExport') { actions.worksExport(); return; }
+  if (item.action === 'editor' || item.action === 'editorBack') { actions[item.action](); return; }
   if (item.action === 'training') {
     Object.assign(menu, { screen: 'training', cursor: 0, hits: [] });
     return;

@@ -5,7 +5,7 @@
 import { MAPS, DOOR_TABLE } from '../js/works/room-maps.js';
 import { RECTS, CW, CH } from '../js/works/layout.js';
 import { ROOMS } from '../js/works/rooms.js';
-import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY, BLOCK_BASES } from './common.js';
+import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY, BLOCK_BASES, keepInView, autoSaver } from './common.js';
 import { roomMid } from '../js/works/custom-art.js';
 import { startIcons, infoTip } from './icons.js';
 
@@ -203,7 +203,12 @@ function commit() {
   setDirty(true);
   renderParams();
 }
-function setDirty(v) { dirty = v; $('#state').innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>'; }
+let auto = null, edits = 0;
+function setDirty(v) {
+  dirty = v; if (v) edits++;
+  $('#state').innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>';
+  if (v && auto) auto.poke();
+}
 // Undo steps hold the map and the room's art layers together.
 const state = () => ({ map: cur.grid.map(l => l.join('')), sc: JSON.stringify(data.scenery[cur.id] || null) });
 function snapshot() { cur.hist.push(state()); if (cur.hist.length > 200) cur.hist.shift(); cur.redo.length = 0; }
@@ -272,6 +277,7 @@ let raf = 0;
 function draw() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; drawNow(); }); }
 function drawNow() {
   if (!cur) return;
+  { const r = $('#stage').getBoundingClientRect(); keepInView(view, cur.w * T * view.zoom, cur.h * T * view.zoom, r.width, r.height); }
   const d = devicePixelRatio, z = view.zoom * d, s = T * z;
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.fillStyle = '#08070c'; g.fillRect(0, 0, cv.width, cv.height);
@@ -364,12 +370,19 @@ cv.addEventListener('pointerup', () => {
   drag = null; draw();
 });
 cv.addEventListener('pointerleave', () => { hover = null; draw(); });
-cv.addEventListener('wheel', e => {
-  e.preventDefault();
-  const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
-  const z = Math.max(0.15, Math.min(8, view.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+// Zoom by `f` around a point of the stage (its centre by default). Touchpads send many small wheel
+// steps, so the wheel zooms in proportion to how far it turned.
+function zoomBy(f, mx, my) {
+  const r = $('#stage').getBoundingClientRect();
+  if (mx === undefined) { mx = r.width / 2; my = r.height / 2; }
+  const z = Math.max(0.15, Math.min(8, view.zoom * f));
   view.x = mx - (mx - view.x) * z / view.zoom; view.y = my - (my - view.y) * z / view.zoom; view.zoom = z;
   cur.view = { ...view }; draw();
+}
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = cv.getBoundingClientRect(), dy = Math.max(-120, Math.min(120, e.deltaMode ? e.deltaY * 40 : e.deltaY));
+  zoomBy(Math.exp(-dy * 0.0012), e.clientX - r.left, e.clientY - r.top);
 }, { passive: false });
 
 const TOOLS = [['pencil', 'Pencil', 'B'], ['rect', 'Fill rect', 'R'], ['box', 'Box', 'O'], ['line', 'Line', 'L'], ['fill', 'Bucket', 'F'], ['pick', 'Pick a tile', 'I'], ['pan', 'Move the view', 'H']];
@@ -398,8 +411,8 @@ addEventListener('keydown', e => {
   if (b) return setBrush(b[0]);
   if (k === 'g') { showGrid = !showGrid; $('#grid').checked = showGrid; draw(); }
   if (k === '0') { fit(); draw(); }
-  if (k === '+' || k === '=') { view.zoom = Math.min(8, view.zoom * 1.25); draw(); }
-  if (k === '-') { view.zoom = Math.max(0.15, view.zoom / 1.25); draw(); }
+  if (k === '+' || k === '=') zoomBy(1.25);
+  if (k === '-') zoomBy(1 / 1.25);
   if (k === 'p') playtest();
 });
 addEventListener('keyup', e => { if (e.key === ' ') spaceDown = false; });
@@ -646,11 +659,17 @@ async function validate() {
   showResult(r, 'All checks passed. Save to put it in the game.');
   return r.ok;
 }
-async function save() {
-  $('#msg').textContent = 'Saving…';
+// Save; a manual save reloads the page so the maps and doors come back from the build. An
+// auto-save keeps working in place (the editor works from its own data, so nothing goes stale).
+async function save(isAuto) {
+  const mark = edits;
+  $('#msg').textContent = isAuto ? 'Auto-saving…' : 'Saving…';
   const r = await saveSections(mine());
-  showResult(r, 'Saved into the game.');
-  if (r.ok) { setDirty(false); toast('Saved. Reloading the maps…'); setTimeout(() => location.reload(), 500); }
+  showResult(r, isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : 'Saved into the game.');
+  if (r.ok) {
+    setDirty(edits !== mark);
+    if (!isAuto) { toast('Saved. Reloading the maps…'); setTimeout(() => location.reload(), 500); }
+  } else $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
   return r.ok;
 }
 async function playtest() {
@@ -927,7 +946,10 @@ async function boot() {
   $('#undo').onclick = () => restore(cur.hist, cur.redo);
   $('#redo').onclick = () => restore(cur.redo, cur.hist);
   $('#validate').onclick = validate;
-  $('#save').onclick = save;
+  $('#save').onclick = () => save();
+  $('#zin').onclick = () => zoomBy(1.25);
+  $('#zout').onclick = () => zoomBy(1 / 1.25);
+  $('#fitv').onclick = () => { fit(); cur.view = { ...view }; draw(); };
   $('#play').onclick = playtest;
   $('#export').onclick = exportJson;
   $('#import').onclick = importJson;
@@ -942,6 +964,7 @@ async function boot() {
   const want = /room=([ABC]\d{1,2})/.exec(location.hash);
   const wantArt = /mode=art/.test(location.hash);
   setDirty(false);
+  if (up) auto = autoSaver(() => save(true)); else $('#autosave').closest('label').hidden = true;
   resize();
   openRoom(want && (RECTS[want[1]] || data.rooms[want[1]]) ? want[1] : 'A1');
   setBrush('#');
