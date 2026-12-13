@@ -10,6 +10,9 @@ import { roomMid } from '../js/works/custom-art.js';
 import { startIcons, infoTip } from './icons.js';
 import { mergeWork } from './merge.js';
 import { startTracking, etrack } from './track.js';
+import { rememberRecent } from './recent.js';
+import { maybeStartTour, startTour } from './tour.js';
+import { downloadShareFile } from './share.js';
 
 const T = 16; // layer pixels per tile
 let data = EMPTY();
@@ -181,6 +184,7 @@ function openRoom(id) {
     open[id] = { id, grid, w: b.cols, h: b.rows, hist: [], redo: [], view: null };
   }
   cur = open[id];
+  rememberRecent({ type: 'room', id });
   cur.isNew = !!data.rooms[id];
   cur.cells = cellsOf(id);
   layer = h('canvas', { width: cur.w * T, height: cur.h * T });
@@ -740,7 +744,7 @@ function help() {
   dlg.replaceChildren(h('h3', {}, 'Room editor'),
     h('table', { class: 'help' }, rows.map(([a, b]) => h('tr', {}, h('td', {}, h('span', { class: 'kbd' }, a)), h('td', {}, b)))),
     h('p', { class: 'hint', style: 'max-width:520px' }, 'Rooms are made of screens of 30 x 17 tiles. The hero is about one tile big (8 x 14 pixels); a jump rises about 3 tiles and a double jump about 5; a running jump clears a gap of about 4. Keep a rock border round the room: only doors may open it. Save runs the game\'s own map checks; if one fails nothing is changed and the problem is listed under Checks (click it to see it). Art layers: pictures on the Sky layer sit behind the room\'s walls, Back in front of the walls but behind the player, Front over everything. Depth sets how far away a picture is: 0 never moves on the screen (a moon), 0.2 is far away, 1 moves with the room, more than 1 is close to the camera. The dashed box is the screen with the camera in the middle of the room: the editor shows every picture as it looks from there. Everything you make is stored in js/works/custom-data.js; Export JSON gives you the same data as a file.'),
-    h('div', { class: 'row' }, h('button', { onclick: () => dlg.close() }, 'Close')));
+    h('div', { class: 'row' }, h('button', { onclick: () => { dlg.close(); startTour(); } }, 'Tour'), h('button', { onclick: () => dlg.close() }, 'Close')));
   dlg.showModal();
 }
 
@@ -1081,6 +1085,7 @@ async function boot() {
   $('#fitv').onclick = () => { fit(); cur.view = { ...view }; draw(); };
   $('#play').onclick = playtest;
   $('#export').onclick = exportJson;
+  $('#share').onclick = async () => { const f = await downloadShareFile({ ...(await loadData()), ...mine() }, { download }); if (f) toast('Saved one file. Send it to a friend to add to their work.'); };
   $('#import').onclick = importJson;
   $('#help').onclick = help;
   $('#mTiles').onclick = () => setMode('tiles');
@@ -1097,6 +1102,7 @@ async function boot() {
   if (up) auto = autoSaver(() => save(true)); else $('#autosave').closest('label').hidden = true;
   resize();
   openRoom(want && (RECTS[want[1]] || data.rooms[want[1]]) ? want[1] : 'A1');
+  maybeStartTour();
   setBrush('#');
   if (wantArt) setMode('art');
 }

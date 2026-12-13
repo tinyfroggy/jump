@@ -5,6 +5,7 @@
 import { $, h, toast, download, downloadUrl, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, rowsCanvas, BEHAVIOURS, EMPTY, KINDS, BLOCK_BASES, FOE_KINDS, keepInView, autoSaver } from './common.js';
 import { startIcons, infoTip } from './icons.js';
 import { startTracking, etrack } from './track.js';
+import { rememberRecent } from './recent.js';
 
 const CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const MAXPX = 512;
@@ -431,6 +432,7 @@ requestAnimationFrame(animLoop);
 // --- sprites: new, copy, rename, delete, resize ------------------------------------------------
 function select(n) {
   name = n; frame = 0;
+  if (n) rememberRecent({ type: 'drawing', id: n });
   const keys = n ? Object.keys(spr().palette).filter(c => c !== '.') : [];
   colour = keys[0] || '.';
   location.hash = n ? `sprite=${n}` : '';
