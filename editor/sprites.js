@@ -5,6 +5,7 @@
 import { $, h, toast, download, downloadUrl, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, rowsCanvas, BEHAVIOURS, EMPTY, KINDS, BLOCK_BASES, FOE_KINDS, keepInView, autoSaver } from './common.js';
 import { startIcons, infoTip } from './icons.js';
 import { startTracking, etrack } from './track.js';
+import { filterNames, filterGroups, KIND_EXAMPLES } from './art-search.js';
 
 const CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const MAXPX = 512;
@@ -41,19 +42,35 @@ function blank(w, hh) { return Array.from({ length: hh }, () => '.'.repeat(w)); 
 function newSprite(w = 14, hh = 12, kind) { return { palette: { '.': null, a: '#1b1724', b: '#e8dcc0', c: '#d39953', d: '#e0614b' }, frames: [blank(w, hh)], fps: 6, kind }; }
 function newDialog() {
   const dlg = $('#dlg');
-  const kind = h('select', {}, Object.entries(KINDS).map(([k, v]) => h('option', { value: k }, v.label)));
+  let kindValue = Object.keys(KINDS)[0];
   const nm = h('input', { value: uniqueName('drawing'), style: 'width:200px' });
   const w = h('input', { type: 'number', min: 1, max: MAXPX, value: 16 }), hh = h('input', { type: 'number', min: 1, max: MAXPX, value: 16 });
-  const hint = h('div', { class: 'hint', style: 'max-width:420px' });
+  const hint = h('div', { class: 'hint', style: 'max-width:570px' });
   // Or exactly the size of one of the game's sprites.
   const dims = k => { const s = GAME[k]; return s && s.frames && s.frames[0] ? [s.frames[0][0].length, s.frames[0].length] : null; };
   const like = h('select', { onchange: () => { const d = dims(like.value); if (d) { w.value = d[0]; hh.value = d[1]; } } },
     h('option', { value: '' }, '(the size above)'),
     Object.keys(GAME).filter(k => dims(k)).sort().map(k => h('option', { value: k }, `${k} · ${dims(k).join(' x ')}`)));
-  kind.onchange = () => { const k = KINDS[kind.value]; w.value = k.w; hh.value = k.h; like.value = ''; hint.textContent = k.hint; if (/^drawing/.test(nm.value) || Object.keys(KINDS).some(x => nm.value.startsWith(x))) nm.value = uniqueName(kind.value); };
-  kind.onchange();
+  // What is it: one card per kind, with its size and an example picture from the game.
+  const cards = Object.entries(KINDS).map(([k, info]) => {
+    const exName = KIND_EXAMPLES[k], ex = exName && GAME[exName];
+    const pic = ex && ex.frames && ex.frames[0] ? thumb(ex, 44) : h('span', { class: 'ae-kind-placeholder' }, '–');
+    const card = h('button', { class: 'ae-kind-card', type: 'button', title: info.hint || info.label, 'aria-pressed': 'false', onclick: () => selectKind(k) },
+      h('span', { class: 'ae-kind-thumb', title: exName ? `example: ${exName}` : '' }, pic),
+      h('span', { class: 'ae-kind-label' }, info.label),
+      h('span', { class: 'ae-kind-size' }, `${info.w} x ${info.h}`));
+    card.dataset.kind = k;
+    return card;
+  });
+  function selectKind(k) {
+    kindValue = k;
+    const info = KINDS[k];
+    for (const c of cards) { const on = c.dataset.kind === k; c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on)); }
+    w.value = info.w; hh.value = info.h; like.value = ''; hint.textContent = info.hint;
+    if (/^drawing/.test(nm.value) || Object.keys(KINDS).some(x => nm.value.startsWith(x))) nm.value = uniqueName(k);
+  }
   dlg.replaceChildren(h('h3', {}, 'New drawing'),
-    h('div', { class: 'row' }, h('label', {}, 'What is it'), kind), hint,
+    h('div', { class: 'ae-kind-title' }, 'What is it'), h('div', { class: 'ae-kind-grid' }, ...cards), hint,
     h('div', { class: 'row' }, h('label', {}, 'Name'), nm, infoTip('lower case, digits, _')),
     h('div', { class: 'row' }, h('label', {}, 'Size'), w, h('span', {}, 'x'), hh, infoTip(`pixels, up to ${MAXPX}; a tile is 16, the hero 12 x 16, the screen 480 x 270`)),
     h('div', { class: 'row' }, h('label', {}, 'Same size as'), like, infoTip('a sprite of the game: its exact width and height')),
@@ -62,10 +79,11 @@ function newDialog() {
       if (!NAME_RE.test(n)) return toast('Name: lower case letters, digits and _, starting with a letter.');
       if (data.sprites[n]) return toast(`"${n}" already exists.`);
       const ww = Math.max(1, Math.min(MAXPX, +w.value | 0)), h2 = Math.max(1, Math.min(MAXPX, +hh.value | 0));
-      dlg.close(); addSprite(n, newSprite(ww, h2, kind.value));
-      etrack('new_drawing', { kind: kind.value, w: ww, h: h2, like: like.value || undefined });
-      if (kind.value === 'block') { data.blocks[n] = { art: n, base: '#' }; renderUse(); renderList(); }
+      dlg.close(); addSprite(n, newSprite(ww, h2, kindValue));
+      etrack('new_drawing', { kind: kindValue, w: ww, h: h2, like: like.value || undefined });
+      if (kindValue === 'block') { data.blocks[n] = { art: n, base: '#' }; renderUse(); renderList(); }
     } }, 'Create'), h('button', { onclick: () => dlg.close() }, 'Cancel')));
+  selectKind(kindValue);
   dlg.showModal();
 }
 let auto = null, edits = 0;
@@ -291,17 +309,31 @@ addEventListener('resize', resize);
 addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 
 // --- panels ----------------------------------------------------------------------------------
+// The Your drawings search box (#drawsearch): typed text only filters the list; the keydown
+// handler already ignores typing in inputs, so tool shortcuts do not fire while searching.
+let drawSearch = '';
 function renderList() {
-  const names = Object.keys(data.sprites).sort();
-  $('#list').replaceChildren(...(names.length ? names.map(n => {
-    const s = data.sprites[n], c = frameCanvas(s, 0), k = thumbScale(c, 28);
-    c.style.width = `${c.width * k}px`; c.style.height = `${c.height * k}px`;
+  const all = Object.keys(data.sprites).sort();
+  const names = filterNames(all, drawSearch);
+  const list = $('#list');
+  if (!all.length) { list.replaceChildren(h('div', { class: 'hint' }, 'No drawings yet: + New, or copy one of the game\'s.')); return; }
+  if (!names.length) { list.replaceChildren(h('div', { class: 'hint' }, `No drawings match “${drawSearch.trim()}”.`)); return; }
+  list.replaceChildren(...names.map(n => {
+    const s = data.sprites[n], c = thumb(s, 48);
     const badges = uses(n).map(u => h('span', { class: 'badge' }, u));
-    return h('div', { class: 'item' + (n === name ? ' on' : ''), onclick: () => select(n), title: `${s.frames[0][0].length} x ${s.frames[0].length}` }, c, h('span', {}, n), ...badges);
-  }) : [h('div', { class: 'hint' }, 'No drawings yet: + New, or copy one of the game\'s.')]));
+    return h('div', { class: 'item ae-drawing' + (n === name ? ' on' : ''), onclick: () => select(n), title: `${s.frames[0][0].length} x ${s.frames[0].length}` },
+      h('span', { class: 'ae-drawing-thumb' }, c),
+      h('span', { class: 'ae-drawing-meta' }, h('span', { class: 'ae-drawing-name' }, n), badges.length ? h('span', { class: 'ae-drawing-badges' }, ...badges) : ''));
+  }));
 }
 // Whole pixels for small drawings, shrunk to fit for big ones.
 const thumbScale = (c, px) => { const m = Math.max(c.width, c.height); return m <= px ? Math.max(1, Math.floor(px / m)) : px / m; };
+// One frame of a sprite as a crisp thumbnail whose longest side is about px pixels.
+function thumb(sprite, px = 48) {
+  const c = frameCanvas(sprite, 0), k = thumbScale(c, px);
+  c.style.width = `${c.width * k}px`; c.style.height = `${c.height * k}px`;
+  return c;
+}
 // Where a drawing is used: short labels for the list.
 function uses(n) {
   const out = [];
@@ -609,6 +641,50 @@ function help() {
   dlg.showModal();
 }
 
+// --- copy a game sprite: the picture picker ---------------------------------------------------
+// Exactly what the old header dropdown did, chosen from a grid of pictures instead.
+function copyGameSprite(k) {
+  const s = GAME[k];
+  if (!s || !s.frames || !s.frames[0]) return;
+  const w = s.frames[0][0].length, hh = s.frames[0].length;
+  if (w > MAXPX || hh > MAXPX) return toast(`${k} is bigger than ${MAXPX} x ${MAXPX}.`);
+  const copy = JSON.parse(JSON.stringify({ palette: s.palette, frames: s.frames, fps: s.fps || 6 }));
+  // A game enemy's last frame is its white hit flash: custom enemies blink instead, so drop it.
+  const last = copy.frames[copy.frames.length - 1];
+  const flash = copy.frames.length > 1 && last.join('').split('').filter(c => copy.palette[c]).every(c => /^#fff(fff)?$/i.test(copy.palette[c]));
+  if (flash) copy.frames.pop();
+  addSprite(uniqueName(k.replace(/^wk_|^en_|^ch_/, 'my_')), copy);
+  if (flash) toast('Copied without its last frame (the white hit flash): the game blinks a hit enemy instead.', 5000);
+}
+function spritePickerDialog() {
+  const dlg = $('#dlg');
+  const search = h('input', { type: 'search', class: 'ae-picker-search', placeholder: 'Search game sprites…', 'aria-label': 'Search game sprites', title: 'Filter the game sprites by name', autocomplete: 'off', spellcheck: 'false' });
+  const count = h('span', { class: 'hint' });
+  const results = h('div', { class: 'ae-picker-results' });
+  const card = k => h('button', { class: 'ae-sprite-card', type: 'button', title: `${k} · ${sizeOf(k)}`, 'aria-label': `Copy ${k}`, onclick: () => { dlg.close(); copyGameSprite(k); } },
+    h('span', { class: 'ae-sprite-thumb' }, thumb(GAME[k], 48)),
+    h('span', { class: 'ae-sprite-name' }, k),
+    h('span', { class: 'ae-sprite-size' }, sizeOf(k)));
+  function renderResults() {
+    const groups = filterGroups(Object.entries(GAME_GROUPS), search.value);
+    const total = groups.reduce((n, [, keys]) => n + keys.length, 0);
+    count.textContent = total ? `${total} sprite${total === 1 ? '' : 's'}` : 'no matches';
+    if (!total) { results.replaceChildren(h('div', { class: 'hint' }, 'No game sprites match that search.')); return; }
+    results.replaceChildren(...groups.map(([label, keys]) => h('div', {},
+      h('h4', { class: 'ae-picker-group' }, label),
+      h('div', { class: 'ae-sprite-grid' }, ...keys.map(card)))));
+  }
+  search.addEventListener('input', renderResults);
+  dlg.replaceChildren(h('div', { class: 'ae-picker' },
+    h('h3', {}, 'Copy a game sprite'),
+    h('div', { class: 'ae-picker-bar' }, search, count),
+    results,
+    h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { onclick: () => dlg.close() }, 'Cancel'))));
+  renderResults();
+  dlg.showModal();
+  search.focus();
+}
+
 // --- boot -----------------------------------------------------------------------------------
 async function boot() {
   startIcons();
@@ -617,24 +693,16 @@ async function boot() {
   GAME = { ...GAME };
   $('#tools').replaceChildren(...TOOLS.map(([t, nm, key]) => h('button', { class: 'tool ic', 'data-t': t, 'data-icon': TOOL_ICON[t], title: `${nm} (${key})`, onclick: () => setTool(t) }, nm)));
   setTool('pencil');
-  const pick = $('#fromgame');
   const groups = { 'Works foes and people': k => k.startsWith('wk_'), 'Hero': k => k.startsWith('player_') || k.startsWith('hero_'), 'Weapons and shots': k => /^(weapon_|proj_|icon_)/.test(k), 'Chapter': k => k.startsWith('en_') || k.startsWith('ch_') || k.startsWith('boss_'), 'Others': () => true };
   const seen = new Set();
-  { const seen2 = new Set(); GAME_GROUPS = Object.fromEntries(Object.entries(groups).map(([label, test]) => [label, Object.keys(GAME).filter(k => !seen2.has(k) && test(k)).sort().map(k => (seen2.add(k), k))])); }
-  pick.replaceChildren(h('option', { value: '' }, 'Copy a game sprite…'), ...Object.entries(groups).map(([label, test]) => h('optgroup', { label }, Object.keys(GAME).filter(k => !seen.has(k) && test(k)).sort().map(k => { seen.add(k); return h('option', { value: k }, k); }))));
-  pick.onchange = () => {
-    const k = pick.value; pick.value = '';
-    if (!k) return;
-    const s = GAME[k], w = s.frames[0][0].length, hh = s.frames[0].length;
-    if (w > MAXPX || hh > MAXPX) return toast(`${k} is bigger than ${MAXPX} x ${MAXPX}.`);
-    const copy = JSON.parse(JSON.stringify({ palette: s.palette, frames: s.frames, fps: s.fps || 6 }));
-    // A game enemy's last frame is its white hit flash: custom enemies blink instead, so drop it.
-    const last = copy.frames[copy.frames.length - 1];
-    const flash = copy.frames.length > 1 && last.join('').split('').filter(c => copy.palette[c]).every(c => /^#fff(fff)?$/i.test(copy.palette[c]));
-    if (flash) copy.frames.pop();
-    addSprite(uniqueName(k.replace(/^wk_|^en_|^ch_/, 'my_')), copy);
-    if (flash) toast('Copied without its last frame (the white hit flash): the game blinks a hit enemy instead.', 5000);
-  };
+  GAME_GROUPS = {};
+  for (const [label, test] of Object.entries(groups)) {
+    const keys = Object.keys(GAME).filter(k => !seen.has(k) && test(k)).sort();
+    keys.forEach(k => seen.add(k));
+    GAME_GROUPS[label] = keys;
+  }
+  $('#fromgame').onclick = () => spritePickerDialog();
+  $('#drawsearch').addEventListener('input', e => { drawSearch = e.target.value; renderList(); });
   $('#new').onclick = newDialog;
   $('#dup').onclick = () => { if (!name) return; const n = askName(uniqueName(name)); if (n) addSprite(n, JSON.parse(JSON.stringify(spr()))); };
   $('#rename').onclick = () => {

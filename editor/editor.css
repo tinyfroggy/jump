@@ -90,3 +90,41 @@ label.tog:not(.ic) .lbl { font-size: 12px; }
 footer { align-items: center; }
 footer label.tog { padding: 1px 6px; font-size: 11px; }
 footer label.tog svg.ic { width: 13px; height: 13px; }
+
+/* --- Art editor picture pickers (editor/sprites.js): the Your drawings search and bigger
+   thumbnails, the Copy-a-game-sprite picture grid, and the New drawing kind cards.
+   Classes are prefixed ae- so they stay out of the Room editor's way. --- */
+.ae-search { width: 100%; margin: 0 0 6px; }
+.ae-drawing { gap: 8px; }
+.ae-drawing.on { box-shadow: inset 3px 0 0 var(--gold); }
+.ae-drawing.on .ae-drawing-name { color: var(--gold); }
+.ae-drawing-thumb { flex: none; width: 52px; height: 52px; display: flex; align-items: center; justify-content: center; background: #08070c; border: 1px solid var(--line); border-radius: 4px; }
+.ae-drawing-thumb canvas { image-rendering: pixelated; }
+.ae-drawing-meta { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ae-drawing-name { overflow-wrap: anywhere; }
+.ae-drawing-badges { display: flex; flex-wrap: wrap; gap: 3px; }
+.ae-drawing-badges .badge { margin-left: 0; }
+.ae-picker { width: min(880px, 88vw); }
+.ae-picker-bar { display: flex; gap: 8px; align-items: center; }
+.ae-picker-search { flex: 1; min-width: 0; }
+.ae-picker-results { max-height: 62vh; overflow-y: auto; padding-right: 4px; margin-top: 4px; }
+.ae-picker-group { font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: var(--gold); margin: 12px 0 6px; }
+.ae-picker-group:first-child { margin-top: 4px; }
+.ae-sprite-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
+.ae-sprite-card { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 6px 6px; text-align: center; }
+.ae-sprite-thumb { height: 48px; width: 100%; display: flex; align-items: center; justify-content: center; }
+.ae-sprite-thumb canvas { image-rendering: pixelated; }
+.ae-sprite-name { font-size: 11px; overflow-wrap: anywhere; }
+.ae-sprite-size { font-size: 10px; color: var(--dim); }
+.ae-sprite-card:focus-visible, .ae-kind-card:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+.ae-kind-title { color: var(--dim); margin: 4px 0 2px; }
+.ae-kind-grid { display: grid; grid-template-columns: repeat(3, minmax(118px, 1fr)); gap: 6px; width: min(570px, 86vw); margin: 4px 0 6px; }
+.ae-kind-card { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 6px; text-align: center; }
+.ae-kind-card.on { border-color: var(--gold); background: var(--sel); }
+.ae-kind-thumb { height: 48px; display: flex; align-items: center; justify-content: center; }
+.ae-kind-thumb canvas { image-rendering: pixelated; }
+.ae-kind-placeholder { color: var(--dim); font-size: 18px; }
+.ae-kind-label { font-size: 12px; overflow-wrap: anywhere; }
+.ae-kind-card.on .ae-kind-label { color: var(--gold); }
+.ae-kind-size { font-size: 10px; color: var(--dim); }
+@media (max-width: 540px) { .ae-kind-grid { grid-template-columns: repeat(2, minmax(118px, 1fr)); } }
