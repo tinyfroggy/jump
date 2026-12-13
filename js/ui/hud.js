@@ -168,7 +168,7 @@ function drawCompact(ctx, S, x0, y0, world, size, withNext) {
   if (w) {
     textY = Math.max(textY, drawCurrentBox(ctx, S, x, y0, w, world) + S);
     x += (SLOT + 2) * S;
-    // Sequence mode cannot switch away from an empty weapon: say how it comes back.
+    // Sequence mode does not switch away from an empty weapon by itself: say how it comes back.
     const wait = waitState(world);
     if (wait && wait.kind === 'reload' && a.sequence) notes.push({ text: world.player.grounded ? 'RELOADING' : 'LAND TO RELOAD', color: COLORS.empty });
   }

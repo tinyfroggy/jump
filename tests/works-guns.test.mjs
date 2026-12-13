@@ -125,7 +125,7 @@ test('guns: manual / assisted / sequence and custom order act on owned guns only
   s.input.tap('fire'); s.step(2); // a tap (the machine gun hands over on release)
   assert.equal(cur(s), order[1], 'sequence advanced to the next owned gun');
   s.input.tap('next'); s.step(1);
-  assert.equal(cur(s), order[1], 'manual selection is disabled in sequence');
+  assert.equal(cur(s), order[2 % order.length], 'the player can still pick the next gun in sequence');
 });
 
 test('guns: an early discovery (sniper first) does not break later pickups or the save', () => {

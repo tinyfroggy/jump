@@ -14,7 +14,7 @@ const SWITCH_LABELS = { manual: 'MANUAL', assisted: 'ASSISTED', sequence: 'SEQUE
 const SWITCH_HELP = {
   manual: 'You choose when to switch weapons.',
   assisted: 'Switches automatically when a weapon runs empty. You can still switch at any time.',
-  sequence: 'Weapons advance automatically in your loadout order. Set the order under Loadout.',
+  sequence: 'Weapons advance automatically in your loadout order (set it under Loadout). You can still pick any weapon yourself.',
 };
 
 const inTrial = world => !!world.chapter;

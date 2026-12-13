@@ -70,15 +70,21 @@ test('legacy settings: entering and leaving sequence never rewrites the saved pr
   }
 });
 
-test('sequence: manual selection is disabled during play (keys, Q/E and wheel), and counted', () => {
+// Play-test (Dec 2026): in sequence mode the player can still pick a weapon; the sequence goes on
+// from the picked one.
+test('sequence: the player can still pick a weapon (keys, Q/E and wheel); the sequence goes on from it', () => {
   const s = seqSim();
-  const start = cur(s);
-  for (const a of ['slot3', 'slot4', 'next', 'prev']) { s.input.tap(a); s.step(1); }
-  s.input.wheel = 1;
-  s.step(1);
-  assert.equal(cur(s), start);
-  assert.equal(s.world.stats.blockedSwitches, 5);
-  assert.equal(s.world.stats.manualSwitches, 0);
+  const slots = () => s.world.arsenal.slots.map(w => w.id);
+  s.input.tap('slot3'); s.step(1);
+  assert.equal(cur(s), slots()[2]);
+  s.input.tap('next'); s.step(1);
+  assert.equal(cur(s), slots()[3]);
+  s.input.tap('prev'); s.step(1);
+  assert.equal(cur(s), slots()[2]);
+  s.input.wheel = 1; s.step(1);
+  assert.equal(cur(s), slots()[3]);
+  assert.equal(s.world.stats.manualSwitches, 4);
+  assert.equal(s.world.stats.blockedSwitches || 0, 0);
 });
 
 // Pinned to the MG 'empty' variant (the M2 default). M2.1 made 'release' the default; it has its

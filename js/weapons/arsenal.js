@@ -56,7 +56,9 @@ function saveOrder(order) {
 // assisted : the M1 auto-swap: an emptied magazine selects the next loaded weapon (default for
 //            new players).
 // sequence : the loadout order is the order of use: each weapon hands over to the next slot by
-//            a per-weapon rule; manual selection is disabled during play.
+//            a per-weapon rule. The player may still pick any weapon (keys, Q/E, wheel) and the
+//            sequence carries on from there (play-test, Dec 2026); only an unresolved hook keeps
+//            its slot, so its state can never leak.
 // All three are player choices (menu: Weapon switching) and are saved under SWITCH_KEY.
 // Precedence: approved default < saved preference < session override (?switch=, dev key O).
 // A session override is never written to storage.
@@ -382,15 +384,20 @@ export function updateArsenal(world, input, dt) {
   for (const id in a.cd) a.cd[id] = Math.max(-dt, a.cd[id] - dt);
   for (const id in a.kick) a.kick[id] -= dt;
   const before = a.index;
+  // Sequence mode: a hook still out keeps its slot until it resolves (then the sequence moves on).
+  const held = a.sequence && currentWeapon(world) && a.states[currentWeapon(world).id] && a.states[currentWeapon(world).id].hook;
   let asked = false;
-  for (let i = 0; i < a.slots.length; i++) if (input.pressed(`slot${i + 1}`)) { asked = true; if (!a.sequence) switchWeapon(world, i); }
-  if (input.pressed('prev')) { asked = true; if (!a.sequence) switchWeapon(world, a.index - 1); }
-  if (input.pressed('next')) { asked = true; if (!a.sequence) switchWeapon(world, a.index + 1); }
+  const pick = i => { asked = true; if (!held) switchWeapon(world, i); };
+  for (let i = 0; i < a.slots.length; i++) if (input.pressed(`slot${i + 1}`)) pick(i);
+  if (input.pressed('prev')) pick(a.index - 1);
+  if (input.pressed('next')) pick(a.index + 1);
   const wheel = input.takeWheel();
-  if (wheel) { asked = true; if (!a.sequence) switchWeapon(world, a.index + wheel); }
-  // Sequence mode: manual selection is disabled during play (the order is set in the menu).
-  if (asked && a.sequence) world.stats.blockedSwitches = (world.stats.blockedSwitches || 0) + 1;
-  if (a.index !== before) world.stats.manualSwitches = (world.stats.manualSwitches || 0) + 1;
+  if (wheel) pick(a.index + wheel);
+  if (asked && held) world.stats.blockedSwitches = (world.stats.blockedSwitches || 0) + 1;
+  if (a.index !== before) {
+    world.stats.manualSwitches = (world.stats.manualSwitches || 0) + 1;
+    if (a.sequence) a.seq = freshSeq(); // a half-armed step of the old weapon never moves the new one on
+  }
   const w = currentWeapon(world);
   const press = input.pressed('fire');
   if (press) a.needRepress = false;
