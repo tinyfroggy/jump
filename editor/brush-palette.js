@@ -1,0 +1,75 @@
+// JUMP developer editors: the room editor's brush palette, as pure data in, data out (also used
+// by tests in Node, like editor/merge.js).
+//
+//   filterBrushGroups(groups, query) -> groups with only the brushes matching the query
+//   glyphSpriteName(ch, customSprite) -> the game/custom sprite a glyph is drawn with, or null
+//   shortBrushLabel(name)             -> the short word shown under a brush tile
+//   parseCollapsedGroups(text) / serializeCollapsedGroups(set)
+//
+// A brush item is { ch, glyph, name, label, key }: ch is the value setBrush() takes (a glyph or
+// blk:<block>), name the full text searched and shown in the tooltip, label the short tile text.
+
+import { GLYPHS } from './common.js';
+
+// Sprites the game draws these glyphs with, where common.js GLYPHS has no sprite name for them:
+// enemies under their aliases in js/sprites-works.js (wk_hanged is drawn as a Carrier, and so
+// on), the pickups and props from js/works/render.js, and the NPC Keeper as the generic NPC.
+// G (boss gate), H (shutter) and : (ladder) are on the list for their brush pictures only: the
+// room canvas paints those tiles itself by the row, as the game does.
+export const EXTRA_GLYPH_SPRITES = {
+  h: 'wk_hanged', f: 'wk_flayer', w: 'wk_crier',
+  o: 'ch_heart_full', r: 'wk_rest', S: 'obj_sign',
+  G: 'ch_gate', H: 'wk_shutter', ':': 'wk_ladder',
+  n: 'wk_keeper', g: 'wk_pickup', m: 'wk_module', k: 'wk_hook_pickup', l: 'wk_lever', j: 'wk_lift',
+};
+
+// The sprite a glyph should be drawn with: a custom enemy's own drawing first, then the game's
+// sprite for the glyph (GLYPHS, plus the ones above), else null (the letter fallback is drawn).
+export function glyphSpriteName(ch, customSprite = null) {
+  if (customSprite) return customSprite;
+  return EXTRA_GLYPH_SPRITES[ch] || (GLYPHS[ch] || {}).sprite || null;
+}
+
+const norm = q => String(q ?? '').trim().toLowerCase();
+
+// Does a brush match the search text? By its name, its glyph and its keyboard key. An empty
+// search matches everything.
+export function brushMatches(item, query) {
+  const q = norm(query);
+  if (!q) return true;
+  const hay = [item.name, item.label, item.glyph, item.ch, item.key]
+    .filter(v => v !== undefined && v !== null).join(' ').toLowerCase();
+  return hay.includes(q);
+}
+
+// Groups with only the matching brushes. With a search, groups with nothing left drop out;
+// without one every group stays (including empty ones, which show their hint instead).
+export function filterBrushGroups(groups, query) {
+  const q = norm(query);
+  return (groups || [])
+    .map(g => ({ ...g, items: (g.items || []).filter(it => brushMatches(it, q)) }))
+    .filter(g => !q || g.items.length > 0);
+}
+
+// The short label under a tile: the first word of the name, with an arrow when the name says
+// which way a spike points ("Spikes (up)" -> "Spikes↑"), so the four spikes stay apart.
+const ARROWS = { up: '↑', down: '↓', left: '←', right: '→' };
+export function shortBrushLabel(name) {
+  const raw = String(name ?? '').trim();
+  const arrow = /^\((up|down|left|right)\)\s*$/.exec(raw.split(/\s+/).pop() || '');
+  const first = raw.replace(/\([^)]*\)/g, ' ').trim().split(/\s+/)[0] || raw;
+  return arrow ? `${first}${ARROWS[arrow[1]]}` : first;
+}
+
+// Collapsible brush groups, remembered between visits (the room editor keeps the set in
+// localStorage under COLLAPSED_GROUPS_KEY).
+export const COLLAPSED_GROUPS_KEY = 'jump-editor:brush-groups-collapsed';
+export function parseCollapsedGroups(text) {
+  try {
+    const v = JSON.parse(text);
+    return new Set(Array.isArray(v) ? v.filter(x => typeof x === 'string') : []);
+  } catch { return new Set(); }
+}
+export function serializeCollapsedGroups(set) {
+  return JSON.stringify([...(set || [])].sort());
+}
