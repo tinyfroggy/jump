@@ -589,6 +589,10 @@ export function closeUi(world) {
   const run = world.works;
   const ui = run.ui;
   run.ui = null;
+  // The press that closed the UI may still be held (a Mouse0 click-close is also held fire):
+  // auto weapons must not fire on the next gameplay tick. needRepress holds them until the
+  // trigger is released or freshly pressed (js/weapons/arsenal.js updateArsenal).
+  if (world.arsenal) world.arsenal.needRepress = true;
   if (ui && ui.kind === 'rest') nextBanner(run, 0.3);
   if (ui && ui.kind === 'scene') { run.flags.add(`scene:${ui.id}`); if (ui.onDone) ui.onDone(); persist(run); }
 }
