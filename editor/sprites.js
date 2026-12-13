@@ -2,7 +2,7 @@
 // sprite format (js/sprites*.js), saved into js/works/custom-data.js. Any drawing can become a new
 // enemy or boss (a digit glyph 1-9 placed with the room editor), a block painted in rooms, a picture
 // on a room's art layers (placed with the room editor), or the new look of a game sprite or enemy.
-import { $, h, toast, download, downloadUrl, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, rowsCanvas, BEHAVIOURS, EMPTY, KINDS, BLOCK_BASES, FOE_KINDS, keepInView, autoSaver } from './common.js';
+import { $, h, toast, download, downloadUrl, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, rowsCanvas, BEHAVIOURS, EMPTY, KINDS, BLOCK_BASES, FOE_KINDS, keepInView, autoSaver, isPlayKey, openPlay, lastRoom } from './common.js';
 import { startIcons, infoTip } from './icons.js';
 import { startTracking, etrack } from './track.js';
 
@@ -264,7 +264,15 @@ function shift(dx, dy) {
   spr().frames[frame] = Array.from({ length: hh }, (_, y) => Array.from({ length: w }, (_, x) => { const sx = (x - dx + w) % w, sy = (y - dy + hh) % hh; return src[sy][sx]; }).join(''));
   changed();
 }
+// P: save, then play in the room last opened in the Room editor (the game's title if none).
+async function play() {
+  const room = lastRoom();
+  etrack('play', { room: room || '' });
+  const ok = await openPlay(room ? `../?playtest=${room}` : '../', dirty ? () => save() : null);
+  if (!ok) toast('Fix the problems first (see Checks).');
+}
 addEventListener('keydown', e => {
+  if (isPlayKey(e)) { e.preventDefault(); play(); return; }
   if (e.target.closest('input, textarea, select, dialog')) return;
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); undoRedo(e.shiftKey); return; }
@@ -600,7 +608,7 @@ async function save(isAuto) {
 function help() {
   const rows = [['Left drag', 'paint'], ['Right drag', 'erase (transparent)'], ['Alt + click', 'pick a colour'], ['Wheel', 'zoom'], ['Space + drag, middle drag', 'pan'],
     ['B E F L O R C V I', 'pencil, eraser, bucket, line, box, filled rect, circle, filled circle, pick'], ['[ and ]', 'smaller / bigger brush'], ['M', 'mirror (paint both halves)'], ['Arrows', 'shift the frame one pixel'], [', and .', 'previous / next frame'],
-    ['1-9', 'the first nine colours'], ['G, 0', 'grid, fit'], ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save']];
+    ['1-9', 'the first nine colours'], ['G, 0', 'grid, fit'], ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['P', 'play: saves, then opens the game in the room last opened in the Room editor']];
   const dlg = $('#dlg');
   dlg.replaceChildren(h('h3', {}, 'Art editor'),
     h('table', { class: 'help' }, rows.map(([a, b]) => h('tr', {}, h('td', {}, h('span', { class: 'kbd' }, a)), h('td', {}, b)))),
@@ -664,6 +672,7 @@ async function boot() {
   $('#undo').onclick = () => undoRedo(false);
   $('#redo').onclick = () => undoRedo(true);
   $('#save').onclick = () => save();
+  $('#play').onclick = play;
   $('#zin').onclick = () => zoomAt(1);
   $('#zout').onclick = () => zoomAt(-1);
   $('#fitv').onclick = () => { fit(); draw(); };

@@ -67,6 +67,40 @@ export function toast(text, ms = 2200) {
   toastT = setTimeout(() => el.classList.remove('show'), ms);
 }
 
+// --- the play key -----------------------------------------------------------------------------
+// P starts the game from either editor. It never fires while typing (a text or number box, a
+// text area, an open dialog), but a dropdown, checkbox or button that still has the focus after a
+// click does not swallow it.
+const NOT_TYPING = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image']);
+export function isTyping(target) {
+  if (!target || !target.closest) return false;
+  if (target.closest('textarea, dialog, [contenteditable=""], [contenteditable="true"]')) return true;
+  const input = target.closest('input');
+  return !!input && !NOT_TYPING.has(String(input.type || 'text').toLowerCase());
+}
+export const isPlayKey = e => !e.ctrlKey && !e.metaKey && !e.altKey && String(e.key || '').toLowerCase() === 'p' && !isTyping(e.target);
+
+// The last room opened in the Room editor: the Art editor's play key starts there.
+const LAST_ROOM = 'jump-editor:last-room';
+export function rememberRoom(id) { try { localStorage.setItem(LAST_ROOM, id); } catch { /* private mode */ } }
+export function lastRoom() { try { return localStorage.getItem(LAST_ROOM); } catch { return null; } }
+
+// Opens the game in its play tab. The tab opens at once, while the key press or click still counts
+// as the user's: browsers (Firefox above all) block a tab opened after waiting for a save. `ready`
+// (a save) runs meanwhile; the tab goes to the game only when it succeeds, else it says why.
+export const PLAY_TAB = 'jump-playtest';
+export async function openPlay(url, ready, win = window) {
+  const href = new URL(url, win.location.href).href;
+  if (!ready) { win.open(href, PLAY_TAB); return true; }
+  const tab = win.open('', PLAY_TAB);
+  // A tab that already runs the game is left as it is until the save is done.
+  const say = text => { try { if (tab && tab.location.href === 'about:blank') { tab.document.title = 'JUMP'; tab.document.body.textContent = text; } } catch { /* not ours to write */ } };
+  say('Saving your work, then starting the game…');
+  if (!(await ready())) { say('Not started: the editor found problems. Fix them (see Checks in the editor), then press P again.'); return false; }
+  if (tab && !tab.closed) tab.location.href = href; else win.open(href, PLAY_TAB);
+  return true;
+}
+
 export const $ = (sel, root = document) => root.querySelector(sel);
 export function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
