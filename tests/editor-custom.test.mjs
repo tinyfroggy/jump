@@ -62,6 +62,8 @@ test('editors: a new room, its door and a new enemy type are built into the maps
     sprites: { biter: { palette: { '.': null, a: '#e0614b' }, frames: [['.aa.', 'aaaa']] } },
   };
   data.rooms.A9.params = { S: ['hello'] };
+  data.rooms.A9.music = 'registry';   // the room's own sounds (editor/sound-picker.js) pass the checks
+  data.rooms.A9.ambience = 'B5';
   const s = sandbox(data);
   try {
     assert.ok(s.author('--check').ok, 'check mode passes');
@@ -79,6 +81,19 @@ test('editors: a new room, its door and a new enemy type are built into the maps
     const before = await import(`../js/works/room-maps.js?t=${Math.random()}`);
     for (const id of Object.keys(before.MAPS)) if (id !== 'A6') assert.deepEqual(MAPS[id], before.MAPS[id], id);
   } finally { s.done(); }
+});
+
+test('editors: a new room\'s own ambience wins over its `like` room sound in the game', async () => {
+  const own = sandbox({ ...EMPTY, rooms: { A9: { ...A9(), like: 'A3', ambience: 'B5' } } });
+  try {
+    const { ROOMS } = await import(`${pathToFileURL(join(own.dir, 'js/works/audio/ambience.js')).href}?t=${Math.random()}`);
+    assert.equal(ROOMS.A9, ROOMS.B5, 'the chosen room sound');
+  } finally { own.done(); }
+  const liked = sandbox({ ...EMPTY, rooms: { A9: { ...A9(), like: 'A3' } } });
+  try {
+    const { ROOMS } = await import(`${pathToFileURL(join(liked.dir, 'js/works/audio/ambience.js')).href}?t=${Math.random()}`);
+    assert.equal(ROOMS.A9, ROOMS.A3, 'without its own ambience, the `like` room sound as before');
+  } finally { liked.done(); }
 });
 
 test('editors: bad data is refused with a message that names the room and tile, and writes nothing', () => {
@@ -99,6 +114,8 @@ test('editors: bad data is refused with a message that names the room and tile, 
     [{ ...EMPTY, sprites: ART, scenery: { A2: { items: [], tiles: { '5,5': 'brick' } } } }, /no block called 'brick' at 5,5/],
     [{ ...EMPTY, sprites: ART, reskins: { weapon_pistol: 'gun' } }, /reskin weapon_pistol: no drawing called 'gun'/],
     [{ ...EMPTY, sprites: ART, foes: { 1: { name: 'Big', base: 'crawler', hp: 2000, sprite: 'pic', boss: true } } }, /enemy 1: health must be 1 to 999/],
+    [{ ...EMPTY, rooms: { A9: { ...A9(), music: 'nope' } } }, /A9: unknown music 'nope'/],
+    [{ ...EMPTY, rooms: { A9: { ...A9(), ambience: 'drips' } } }, /A9: unknown ambience 'drips'/],
   ];
   for (const [data, want] of cases) {
     const s = sandbox(data);

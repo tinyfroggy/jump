@@ -2,8 +2,10 @@
 // map author tool. Data lives in ./custom-data.js; with it empty, the game is exactly as shipped.
 //
 //   rooms     { [id]: { name, rects: [[x, y, w, h]] (world cells), map: [rows], params?, entries?,
-//               cond?, like? } }   new rooms. id = district letter + number (A9, B12, C10...).
+//               cond?, like?, music?, ambience? } }   new rooms. id = district letter + number (A9, B12, C10...).
 //               `like`: the shipped room whose ambience the new room borrows (default per district).
+//               `music` / `ambience`: the room's own sound, overriding the district's music and
+//               the borrowed ambience (./room-sound.js lists the choices; missing = as before).
 //   overrides { [id]: { map: [rows], params? } }   a shipped room repainted in the editor (same size).
 //   doors     [[a, b, { cell?, off?, size? }]]     extra doors (at least one room is new); the author
 //               tool carves them like the shipped ones (tools/works/author-works.mjs).

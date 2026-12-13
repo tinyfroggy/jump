@@ -4,6 +4,7 @@
 // editor can never block a door). Every problem is pushed to `errors` in the author tool's words.
 import { room } from './world.mjs';
 import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES } from '../../js/works/custom.js';
+import { roomSoundErrors } from '../../js/works/room-sound.js';
 
 // Glyphs an editor may place: collision tiles, entities and the editors' own foes (digits).
 const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwKP';
@@ -94,4 +95,7 @@ export function checkArt(R, errors) {
     if (f.size != null && !(Number.isInteger(f.size) && f.size >= 1 && f.size <= 4)) errors.push(`enemy ${f.glyph}: size must be 1 to 4`);
     if (f.hp != null && !(Number.isFinite(f.hp) && f.hp >= 1 && f.hp <= 999)) errors.push(`enemy ${f.glyph}: health must be 1 to 999`);
   }
+  // A new room's own music and ambience (the editor's Sound section): known game tracks and
+  // room sounds only, so a typo can never reach the game as a silent or wrong room.
+  for (const [id, def] of Object.entries(CUSTOM.rooms || {})) errors.push(...roomSoundErrors(id, def));
 }
