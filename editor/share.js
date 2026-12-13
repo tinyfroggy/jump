@@ -22,12 +22,19 @@ const PATH_RE = /(?:[A-Za-z]:\\[^\s"'<>]+|\/(?:home|Users|tmp|var|etc)\/[^\s"'<>
 // Remove anything personal from a value: e-mail addresses and file paths in strings go,
 // and keys that look like paths / addresses are dropped entirely.
 export function stripPersonal(value) {
-  if (typeof value === 'string') return value.replace(EMAIL_RE, '').replace(PATH_RE, '').replace(/\s{2,}/g, ' ').trim();
+  if (typeof value === 'string') {
+    // Only text that really held an address or a path is touched: tile rows and drawing rows
+    // (where spaces can matter) pass through exactly as they are.
+    const s = value.replace(EMAIL_RE, '').replace(PATH_RE, '');
+    return s === value ? value : s.replace(/\s{2,}/g, ' ').trim();
+  }
   if (Array.isArray(value)) return value.map(stripPersonal);
   if (isObj(value)) {
     const out = {};
     for (const [k, v] of Object.entries(value)) {
-      if (/^(path|filepath|file|email|authoremail|owneremail|home)$/i.test(k)) continue;
+      // Only keys that can only mean an address or a file path; room ids and drawing names
+      // (a drawing may well be called "home" or "file") are never dropped.
+      if (/^(filepath|email|authoremail|owneremail)$/i.test(k)) continue;
       out[k] = stripPersonal(v);
     }
     return out;

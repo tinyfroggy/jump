@@ -63,7 +63,8 @@ test('sharing strips personal details: no paths, no e-mail addresses', () => {
   assert.doesNotMatch(text, /\/home\/sam/);
   assert.equal(file.header.author, 'Sam');
   assert.equal(cleanAuthor('  Jo   <jo@x.io>  '), 'Jo');
-  assert.deepEqual(stripPersonal({ path: '/home/sam/x', keep: 'a@b.co' }), { keep: '' });
+  assert.deepEqual(stripPersonal({ path: '/home/sam/x', keep: 'a@b.co' }), { path: '', keep: '' });
+  assert.deepEqual(stripPersonal({ email: 'a@b.co', filepath: 'x' }), {});
 });
 
 test('broken shared files are refused with a clear message', () => {
@@ -122,4 +123,16 @@ test('the tour has 6 steps and every step points at a real part of the Room edit
   }
   const titles = TOUR_STEPS.map(s => s.title).join(' ').toLowerCase();
   for (const word of ['brush', 'paint', 'world map', 'new room', 'save', 'play']) assert.ok(titles.includes(word), `tour should cover ${word}`);
+});
+
+test('sharing keeps tile rows, drawing rows and drawing names exactly', () => {
+  const data = {
+    rooms: { A9: { rect: [1, 1, 1, 1], map: ['##..##', '#....#'] } },
+    sprites: { home: { palette: { a: '#ffca42', ' ': null }, frames: [['  aa  ', ' a  a ']] }, file: { palette: { a: '#171931' }, frames: [['a']] } },
+  };
+  const back = parseShareFile(JSON.stringify(buildShareFile(data, { name: 'Rows' })));
+  const d = back.data || back;
+  assert.deepEqual(d.sprites.home.frames, [['  aa  ', ' a  a ']]);
+  assert.ok(d.sprites.file, 'a drawing called "file" is kept');
+  assert.deepEqual(d.rooms.A9.map, ['##..##', '#....#']);
 });
