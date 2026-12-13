@@ -5,6 +5,7 @@
   <title>JUMP · Room Editor</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="editor.css">
+  <link rel="stylesheet" href="play-data.css">
 </head>
 <body>
   <header>
@@ -54,8 +55,8 @@
         <div class="row" style="flex-wrap:nowrap"><button id="cutArt" data-icon="cut" title="Cut a piece out of the room's art: drag a box over the room (C)">Cut</button><select id="cutFrom" title="What the piece is cut from" style="flex:1;min-width:0"><option value="wall,ground" selected>wall + ground</option><option value="ground">ground only</option><option value="wall">back wall only</option><option value="sky,wall,ground">sky + wall + ground</option><option value="sky">sky only</option></select></div>
       </div>
     </aside>
-    <div class="stage" id="stage"><canvas id="view"></canvas>
-    <div class="viewbar"><button id="zout" class="ic" data-icon="minus" title="Zoom out (-)">Zoom out</button><button id="zin" class="ic" data-icon="plus" title="Zoom in (+)">Zoom in</button><button id="fitv" data-icon="fit" title="Fit and centre (0)">Centre</button></div>
+    <div class="stage" id="stage"><canvas id="view"></canvas><div id="playDataCard" class="pd-card" hidden></div>
+    <div class="viewbar"><button id="playDataBtn" data-icon="skull" title="Show play data on this room: deaths and time spent (D)">Play data</button><button id="zout" class="ic" data-icon="minus" title="Zoom out (-)">Zoom out</button><button id="zin" class="ic" data-icon="plus" title="Zoom in (+)">Zoom in</button><button id="fitv" data-icon="fit" title="Fit and centre (0)">Centre</button></div>
     </div>
     <aside class="right">
       <h2 data-icon="map">World map</h2>

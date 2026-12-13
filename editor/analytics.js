@@ -4,13 +4,14 @@
 import { MAPS } from '../js/works/room-maps.js';
 import { $, h, toast } from './common.js';
 import { startIcons } from './icons.js';
+import { logKind, mergeGameLogs, splitSessions } from './play-data-logic.js';
 
 startIcons();
 const GAME_KEY = 'jump-mv:jump.works.analytics.v1', EDITOR_KEY = 'jump.editor.analytics.v1';
 let files = []; // { name, kind: 'game' | 'editor', data }
 
 // --- loading ---------------------------------------------------------------------------------
-const kindOf = d => d && Array.isArray(d.events) ? (d.minutes || (d.events[0] && d.events[0].page !== undefined) ? 'editor' : 'game') : null;
+const kindOf = logKind; // shared with the Room editor's play data (editor/play-data-logic.js)
 function add(name, text) {
   let d;
   try { d = typeof text === 'string' ? JSON.parse(text) : text; } catch (e) { return toast(`${name}: not JSON (${e.message})`, 3500); }
@@ -73,26 +74,14 @@ function table(cols, rows, { onPick, picked } = {}) {
 const barFmt = (max, f = v => v) => v => h('span', {}, h('i', { class: 'bar', style: `width:${max ? Math.round(60 * v / max) : 0}px` }), String(f(v)));
 
 // --- the game ---------------------------------------------------------------------------------
+// Merging logs and splitting sessions lives in editor/play-data-logic.js, shared with the Room
+// editor's play data overlay; the viewer only draws it.
 function gameData() {
   const g = files.filter(f => f.kind === 'game');
   if (!g.length) return null;
-  const seen = new Set(), events = [];
-  for (const f of g) for (const e of f.data.events) { const k = JSON.stringify(e); if (!seen.has(k)) { seen.add(k); events.push(e); } }
-  events.sort((a, b) => (a.at || 0) - (b.at || 0));
-  const heat = {}, roomStats = {};
-  for (const f of g) { for (const [r, cells] of Object.entries(f.data.heat || {})) addInto(heat[r] || (heat[r] = {}), cells); addInto(roomStats, f.data.roomStats || {}); }
-  return { events, heat, roomStats };
+  return mergeGameLogs(g.map(f => f.data));
 }
-// Sessions: from each 'session' record (older logs: a gap of 30 minutes starts one).
-function sessions(events) {
-  const out = [];
-  let cur = null;
-  for (const e of events) {
-    if (!cur || e.type === 'session' || e.at - cur.end > 30 * 60e3) { cur = { start: e.at, end: e.at, events: [] }; out.push(cur); }
-    cur.end = e.at; cur.events.push(e);
-  }
-  return out;
-}
+const sessions = splitSessions;
 function rooms(events, roomStats, heat) {
   const r = {}, of = id => r[id] || (r[id] = { id, entries: 0, time: 0, deaths: 0, damage: 0, hazards: 0, kills: 0, shots: 0, idle: 0, causes: {}, killed: {} });
   for (const e of events) {

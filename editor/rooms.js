@@ -10,6 +10,7 @@ import { roomMid } from '../js/works/custom-art.js';
 import { startIcons, infoTip } from './icons.js';
 import { mergeWork } from './merge.js';
 import { startTracking, etrack } from './track.js';
+import { initPlayData, drawPlayData, togglePlayData, mapTintForRoom, refreshPlayData } from './play-data.js';
 
 const T = 16; // layer pixels per tile
 let data = EMPTY();
@@ -189,6 +190,7 @@ function openRoom(id) {
   if (cur.view) Object.assign(view, cur.view); else fit();
   location.hash = `room=${id}${mode === 'art' ? '&mode=art' : ''}`;
   sel = -1; gameArt = null;
+  refreshPlayData(); // play data summary card follows the room (editor/play-data.js)
   refreshUi();
 }
 let layer = null, lg = null;
@@ -286,7 +288,7 @@ function drawNow() {
   g.fillStyle = '#08070c'; g.fillRect(0, 0, cv.width, cv.height);
   g.imageSmoothingEnabled = false;
   g.setTransform(z, 0, 0, z, view.x * d, view.y * d);
-  if (mode === 'art') { drawArt(g); g.setTransform(1, 0, 0, 1, 0, 0); $('#zoomv').textContent = `${Math.round(view.zoom * 100)}%`; return; }
+  if (mode === 'art') { drawArt(g); g.setTransform(1, 0, 0, 1, view.x * d, view.y * d); drawPlayData(g, s); g.setTransform(1, 0, 0, 1, 0, 0); $('#zoomv').textContent = `${Math.round(view.zoom * 100)}%`; return; }
   g.drawImage(layer, 0, 0);
   // outside the room's cells: locked rock
   g.fillStyle = '#000000a0';
@@ -313,6 +315,7 @@ function drawNow() {
     const lx = x + w / 2 + (dd.side === 'L' ? s * 1.6 : dd.side === 'R' ? -s * 1.6 : 0), ly = y + hh / 2 + (dd.side === 'T' ? s * 1.4 : dd.side === 'B' ? -s * 1.4 : 0);
     g.fillText(`→ ${dd.to}`, lx, ly);
   }
+  drawPlayData(g, s); // play data overlay (editor/play-data.js)
   // tool preview
   const pv = preview();
   if (pv) { g.fillStyle = '#f2c46d55'; for (const [c, r] of pv) g.fillRect(c * s, r * s, s, s); }
@@ -406,6 +409,7 @@ addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && k === 's') { e.preventDefault(); save(); return; }
   if (e.key === 'Tab') { e.preventDefault(); setMode(mode === 'art' ? 'tiles' : 'art'); return; }
   if (k === ' ') { spaceDown = true; e.preventDefault(); return; }
+  if (k === 'd' && !e.ctrlKey && !e.metaKey && !e.altKey) { togglePlayData(); return; } // play data on/off (D is free in both modes)
   if (mode === 'art') { artKey(e, k); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const t = TOOLS.find(x => x[2].toLowerCase() === k);
@@ -559,6 +563,8 @@ function drawMap() {
       mg.fillStyle = sel ? '#f2c46d' : mine ? '#c8a050' : DC[id[0]] || '#666';
       mg.globalAlpha = sel ? 1 : .75;
       mg.fillRect(x * s + 1, y * s + 1, w * s - 1, hh * s - 1);
+      const pdTint = mapTintForRoom(id); // play data: deadlier rooms redder (editor/play-data.js)
+      if (pdTint) { mg.globalAlpha = 1; mg.fillStyle = pdTint; mg.fillRect(x * s + 1, y * s + 1, w * s - 1, hh * s - 1); }
     }
     mg.globalAlpha = 1;
     const [x, y] = rectsOf(id)[0];
@@ -734,7 +740,7 @@ function replaceWork(d) {
 function help() {
   const rows = [['Left drag', 'paint with the brush'], ['Right drag', 'erase (air)'], ['Alt + click', 'pick the tile under the cursor'], ['Wheel', 'zoom'], ['Space + drag, middle drag', 'pan'],
     ['B R O L F I H', 'pencil, filled rect, box, line, bucket, pick, pan'], ['1-7, E', 'rock, plank, crumble, cracked, anchor, spikes, slag; E = air'], ['G, 0, + -', 'grid, fit, zoom'],
-    ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['P', 'play-test'], ['Tab', 'Tiles / Art layers'],
+    ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['P', 'play-test'], ['D', 'play data on/off'], ['Tab', 'Tiles / Art layers'],
     ['Art: click', 'select a picture, or place the picked drawing'], ['Art: drag', 'move (Shift: in steps of 8)'], ['Art: arrows', 'nudge 1 pixel (Shift: 8)'], ['Art: Delete, Ctrl+D', 'remove, duplicate'], ['Art: [ ]', 'send back / bring forward']];
   const dlg = $('#dlg');
   dlg.replaceChildren(h('h3', {}, 'Room editor'),
@@ -1069,6 +1075,7 @@ async function boot() {
   startTracking('rooms', () => ({ room: cur && cur.id, mode }));
   [data, SPR] = await Promise.all([loadData(), loadGameSprites()]);
   for (const id of Object.keys(data.rooms)) if (MAPS[id]) savedNew.add(id);
+  initPlayData({ roomId: () => cur && cur.id, tileAt: (c, r) => (cur && cur.grid[r] ? cur.grid[r][c] : undefined), redraw: () => { draw(); drawMap(); }, openRoom: id => openRoom(id) }); // play data overlay (editor/play-data.js)
   buildTools();
   $('#room').onchange = e => openRoom(e.target.value);
   $('#new').onclick = newRoomDialog;
