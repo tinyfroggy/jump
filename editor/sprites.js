@@ -6,6 +6,7 @@ import { $, h, toast, download, downloadUrl, pickFile, loadData, saveSections, s
 import { startIcons, infoTip } from './icons.js';
 import { startTracking, etrack } from './track.js';
 import { filterNames, filterGroups, KIND_EXAMPLES } from './art-search.js';
+import { rememberRecent } from './recent.js';
 
 const CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const MAXPX = 512;
@@ -472,6 +473,7 @@ requestAnimationFrame(animLoop);
 // --- sprites: new, copy, rename, delete, resize ------------------------------------------------
 function select(n) {
   name = n; frame = 0;
+  if (n) rememberRecent({ type: 'drawing', id: n });
   const keys = n ? Object.keys(spr().palette).filter(c => c !== '.') : [];
   colour = keys[0] || '.';
   location.hash = n ? `sprite=${n}` : '';

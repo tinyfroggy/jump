@@ -2,33 +2,40 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>JUMP · Developer tools</title>
+  <title>JUMP · Editor home</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="editor.css">
-  <style>
-    body { display: block; overflow: auto; height: auto; min-height: 100vh; }
-    .wrap { max-width: 860px; margin: 0 auto; padding: 28px 20px 60px; }
-    h1 { color: var(--gold); font-size: 20px; letter-spacing: .06em; margin: 0 0 4px; }
-    .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 22px 0; }
-    .card { display: block; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); text-decoration: none; color: var(--text); }
-    .card:hover { border-color: var(--gold); }
-    .card b { color: var(--gold); font-size: 15px; display: flex; align-items: center; gap: 8px; }
-    .card b svg.ic { width: 22px; height: 22px; }
-    h2 { font-size: 13px; color: var(--gold); margin: 26px 0 8px; letter-spacing: .08em; text-transform: uppercase; }
-    li { margin: 4px 0; line-height: 1.5; }
-    code { background: var(--panel2); padding: 1px 5px; border-radius: 3px; }
-  </style>
+  <link rel="stylesheet" href="home.css">
 </head>
-<body>
+<body class="home">
   <div class="wrap">
-    <h1>JUMP · DEVELOPER TOOLS</h1>
-    <div class="hint" id="server">checking the dev server…</div>
+    <h1>JUMP · EDITOR HOME</h1>
+    <p class="sub">Make your own rooms and drawings for JUMP.</p>
+    <div class="server-line" id="server" role="status">Checking the server…</div>
+    <div class="top-links">
+      <a href="../" data-icon="play">Play the game</a>
+      <a href="../?playtest=A1" data-icon="room">Play-test from A1</a>
+    </div>
     <div class="cards">
-      <a class="card" href="rooms.html"><b data-icon="tiles">Room editor</b><p>Paint rooms tile by tile: rock, planks, spikes, slag, anchors, enemies, bosses, items and your own blocks. Switch to <b>Art layers</b> (Tab) to place your drawings as the sky, background or foreground: moons, buildings, signs, anything. Add new rooms to the world map with their doors, check them with the game's own rules, save and play-test.</p></a>
-      <a class="card" href="sprites.html"><b data-icon="image">Art editor</b><p>Draw anything up to 512 x 512 with palettes, brushes, shapes and animation frames, or start from one of the game's sprites. <b>Use it in the game</b> turns a drawing into a new enemy or boss, a block, or the new look of the hero, a weapon, an enemy or any other game sprite.</p></a>
-      <a class="card" href="enemies.html"><b data-icon="skull">Enemy editor</b><p>Turn your drawings into enemies: pick how it moves (walks, shoots, floats, charges, flies after you, or walks with a shield), then set its name, health, speed and damage. Watch it move in the live preview, then place it in rooms with the <b>Room editor</b>.</p></a>
-      <a class="card" href="texts.html"><b data-icon="text">Text editor</b><p>Every sign, lore plate and NPC line in the game, grouped by room, with a live preview in the game's own text box. Search all the writing, fix typos and double spaces, and watch for text that is too long for its box. Your own rooms' signs and plates can be edited here; shipped writing stays as it is.</p></a>
-      <a class="card" href="analytics.html"><b data-icon="eye">Play data</b><p>How a tester plays and edits: open the <code>play-data</code> files from their <code>JUMP-work</code> folder (or a title-menu export) to see their sessions and route, time and deaths per room, heatmaps of where they went, what hurt them, bosses, settings, and what they did in the editors.</p></a>
+      <a class="card" href="rooms.html"><b data-icon="tiles">Room editor</b><p>Paint rooms tile by tile, add new rooms and doors, then save and play-test them.</p></a>
+      <a class="card" href="sprites.html"><b data-icon="image">Art editor</b><p>Draw characters, enemies, blocks and backgrounds, pixel by pixel.</p></a>
+      <a class="card" href="analytics.html"><b data-icon="eye">Play data</b><p>See how testers played: deaths, routes and heatmaps, room by room.</p></a>
+    </div>
+    <div class="cards" id="extraCards" hidden></div>
+    <h2>Recent work</h2>
+    <div class="recent" id="recent"><p class="hint">Loading your recent rooms and drawings…</p></div>
+    <h2>Share your work</h2>
+    <div class="share-box">
+      <div class="share-card">
+        <b data-icon="download">Share my work</b>
+        <p>Download one file with all your rooms and drawings. Send it to a friend, and they can add it to their game.</p>
+        <button id="shareWork" class="primary" data-icon="download">Share my work</button>
+      </div>
+      <div class="share-card">
+        <b data-icon="upload">Open a shared map</b>
+        <p>Got a shared map file from a friend? Open it here, look inside, then add it to your work.</p>
+        <button id="openShared" data-icon="upload">Open a shared map</button>
+      </div>
     </div>
     <h2>How it works</h2>
     <ol>
@@ -51,16 +58,6 @@
       <li>New enemies and bosses borrow a proven behaviour (crawler, charger, shield, floater, shooter, pogo pod) and its sounds; you choose the name, health, size and look.</li>
     </ul>
   </div>
-  <script type="module">
-    import { serverUp } from './common.js';
-    import { startIcons } from './icons.js';
-    import { startTracking } from './track.js';
-    startIcons();
-    startTracking('index');
-    serverUp().then(up => {
-      document.getElementById('server').innerHTML = up ? '<span style="color:var(--green)">Dev server found: saving is on.</span>'
-        : '<span style="color:var(--red)">No dev server: the editors can only export. Start it with PORT=8081 node tools/serve.mjs</span>';
-    });
-  </script>
+  <script type="module" src="home.js"></script>
 </body>
 </html>
