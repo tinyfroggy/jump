@@ -18,7 +18,7 @@ When adding a new enemy `<stem>` with kind `wk_<stem>` and room glyph `<ch>` (pi
 
 3. **Room glyph & editor registration**:
    - `js/works/foes.js`: add `<ch>: 'wk_<stem>'` to `FOE_OF`, add `'wk_<stem>'` to `EXTRA_KINDS` (and `<ch>` to `AIR_FOES` + `AIR_CENTRED` if aerial).
-   - `js/sprites-works.js`: add compact 16×14 fallback/editor icon `window.SPRITES.wk_<stem>`.
+   - `js/sprites-works.js`: add compact fallback/editor icon `window.SPRITES.wk_<stem>`.
    - `editor/common.js`: add `wk_<stem>: '<Display Name>'` to `FOE_KINDS` and `<ch>: { name, group: 'foe', sprite: 'wk_<stem>', color, air? }` to `GLYPHS`.
    - `tools/works/custom-apply.mjs`: append `<ch>` to `BASE_GLYPHS` and add `<ch>: [w, h]` to `GROUND_BODIES` (or `AIR_BODIES`).
    - `tools/works/author-works.mjs`: add room placement in `AUTHORED` and regenerate `js/works/room-maps.js`.
@@ -26,3 +26,9 @@ When adding a new enemy `<stem>` with kind `wk_<stem>` and room glyph `<ch>` (pi
 4. **Tests**:
    - `tests/works-<stem>.test.mjs`: deterministic simulation tests using `tests/works-kit.mjs` (`worksSim`) covering sight/aggro, telegraph lock (never retargets), attack execution, counterplay/dodge/deflect/interrupt, stun & Hook behavior, contact damage rules, and death/respawn.
    - `tests/works-<stem>-editor.test.mjs`: verify glyph validation, room editor placement, custom reskin compatibility, and `checkGroundBodies` / `checkAirBodies`.
+
+## Match the behavior to the drawing
+
+Use this section only for gameplay work. Derive decisions from observable player movement, sight, available floor and clearance. Choose the response before showing the warning. Lock its position, height or direction while the player dodges. Define when contact can hurt, what interrupts the action, and when recovery permits a counter. Test both a player who stays and one who moves. The Hound crouches for 0.55 seconds and the Cantor chants for 0.8 seconds. Use each actor's own timer.
+
+Check the audio routing in `js/works/audio/events.js`. For a custom projectile, inspect the branch's `js/entities/hostile.js` and the Spindle Weaver if present. Verify the sprite, returned variant, rotation and trail options exist before using them. Keep friendly returns visibly distinct. Check reduced motion and reskins in the actual room.
