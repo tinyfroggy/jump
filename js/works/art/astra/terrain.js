@@ -19,6 +19,16 @@ export const metal = {
   B5: ['#181629', '#2b2239', '#483249', '#754b57', '#b27f6b', '#bf5b42'],
   B7: ['#1b1323', '#321e34', '#522d41', '#844951', '#c18064', '#cf5e40'],
   B8: ['#1d1324', '#361f35', '#582f42', '#8c4c53', '#c88868', '#d66442'],
+  // Registry compressed-folio & verdigris metal-shoe palettes (shadow, binding, verdigris, page edge, parchment glint, wax seal)
+  C1: ['#101c2a', '#1d3240', '#2f505a', '#517976', '#8eb096', '#9a6858'],
+  C2: ['#15182b', '#272940', '#444158', '#6b5f6c', '#a89284', '#b56c54'],
+  C3: ['#0e1b29', '#1b303e', '#2d4d58', '#4d7675', '#85a993', '#9a6152'],
+  C4: ['#0f1a28', '#1d2f3e', '#304d58', '#527876', '#8ba992', '#995f52'],
+  C5: ['#12182a', '#222b3e', '#374857', '#5b7274', '#94a58c', '#a35c4e'],
+  C6: ['#141628', '#27243b', '#41354f', '#6b4d61', '#a37b80', '#b54c4c'],
+  C7: ['#111829', '#1f2b3c', '#334855', '#557072', '#8da08c', '#a1584d'],
+  C8: ['#121728', '#21293a', '#354352', '#586a6e', '#8f9d8a', '#9c594d'],
+  C9: ['#151627', '#262539', '#3f384d', '#675665', '#a18984', '#b05d4e'],
 };
 
 function rivet(box, x, y, m) {
@@ -185,6 +195,37 @@ function casting({ box }, x, y, c, r, m) {
   }
 }
 
+// Registry compressed-folio masonry: stacked archival page blocks clamped in verdigris metal shoes.
+function folio({ box }, x, y, c, r, m) {
+  const mode = (c * 7 + r * 5) % 8;
+  if (mode === 0 || mode === 3 || mode === 6) {
+    // Compressed horizontal folio leaves clamped by a vertical verdigris metal binder shoe.
+    box(m[0], x + 1, y + 1, 14, 14);
+    for (let j = 2; j < 14; j += 3) {
+      box(m[1], x + 2, y + j, 12, 2);
+      box(m[3], x + 3 + ((c + j) % 3), y + j, 7, 1);
+    }
+    box(m[2], x + 6, y + 1, 4, 14);
+    box(m[3], x + 7, y + 2, 1, 12);
+    if ((c + r) % 3 === 0) box(m[5], x + 7, y + 6, 2, 3);
+    return;
+  }
+  if (mode === 4) {
+    // Recessed index-drawer slot with brass pull-tab & paper slip corner.
+    box(m[1], x + 1, y + 1, 14, 14);
+    box(voidInk, x + 3, y + 3, 10, 10);
+    box(m[2], x + 4, y + 4, 8, 2);
+    box(m[4], x + 6, y + 8, 4, 2);
+    box(m[5], x + 11, y + 4, 2, 5);
+    return;
+  }
+  conduits({ box }, x, y, c, r, m);
+  if ((c * 5 + r * 11) % 7 === 0) {
+    box(m[3], x + 2, y + 6, 12, 1);
+    box(m[5], x + 10, y + 7, 3, 3);
+  }
+}
+
 // A single pale split runs through successive courses of the breakable panel.
 function fracture({ box, line }, x, y, r, m, id) {
   const d = r % 2 ? 1 : -1;
@@ -194,7 +235,7 @@ function fracture({ box, line }, x, y, r, m, id) {
     mid + d, y + 11, mid, y + 15];
   // Keep the dark bevel inside this tile even when its neighbour is air.
   line(voidInk, 2, mid, y + 1, ...path.slice(2));
-  line(id && id[0] === 'B' ? '#ebd0ae' : '#b3c4bd', 1, ...path);
+  line(id && id[0] === 'B' ? '#ebd0ae' : id && id[0] === 'C' ? '#d4e6bb' : '#b3c4bd', 1, ...path);
   line(m[4], 1, mid - 2 * d, y + 8, mid - 5 * d, y + 7, mid - 6 * d, y + 4);
   line(m[3], 1, mid + d, y + 11, mid + 4 * d, y + 12, mid + 5 * d, y + 10);
 }
@@ -206,6 +247,7 @@ export function intakeTile(p, grid, id, c, r, lip) {
   const left = !grid.solid(c - 1, r), right = !grid.solid(c + 1, r);
   p.box(black, x, y, 16, 16);
   if (id[0] === 'B') casting(p, x, y, c, r, m);
+  else if (id[0] === 'C') folio(p, x, y, c, r, m);
   else conduits(p, x, y, c, r, m);
   if (left) jamb(p, x, y, -1, m, seed);
   if (right) jamb(p, x, y, 1, m, seed);
@@ -557,6 +599,147 @@ const fittings = {
       [632, 244, 96, 18],
       [1672, 236, 128, 18],
       [2088, 188, 56, 18],
+    ],
+  },
+  C1: {
+    drains: [
+      [184, 8, 'seal', false],
+      [24, 92, 'shroud', false],
+      [200, 92, 'barred', true],
+    ],
+    braces: [
+      [216, 8, 56, 18],
+      [184, 52, 56, 18],
+      [408, 236, 72, 18],
+    ],
+  },
+  C2: {
+    drains: [
+      [24, 8, 'seal', true],
+      [24, 92, 'shroud', true],
+      [24, 266, 'barred', true],
+      [392, 266, 'seal', true],
+      [24, 458, 'mouth', true],
+      [120, 458, 'seal', true],
+    ],
+    braces: [
+      [8, 68, 72, 18],
+      [8, 328, 72, 18],
+      [152, 460, 72, 18],
+    ],
+  },
+  C3: {
+    drains: [
+      [24, 8, 'seal', true],
+    ],
+    braces: [],
+  },
+  C4: {
+    drains: [
+      [24, 8, 'shroud', true],
+      [392, 8, 'winch', true],
+      [24, 206, 'barred', true],
+      [424, 266, 'seal', true],
+      [24, 398, 'mouth', true],
+      [424, 590, 'shroud', true],
+      [24, 782, 'winch', true],
+    ],
+    braces: [
+      [56, 8, 56, 18],
+      [376, 68, 96, 18],
+      [56, 204, 56, 18],
+      [408, 328, 72, 18],
+      [56, 396, 56, 18],
+      [56, 780, 56, 18],
+    ],
+  },
+  C5: {
+    drains: [
+      [24, 8, 'seal', true],
+      [408, 8, 'shroud', true],
+      [584, 8, 'seal', true],
+      [968, 8, 'barred', true],
+      [1160, 8, 'seal', true],
+      [1352, 8, 'shroud', true],
+    ],
+    braces: [
+      [440, 8, 56, 18],
+      [1000, 8, 56, 18],
+      [1192, 8, 56, 18],
+      [8, 68, 120, 18],
+      [1336, 68, 96, 18],
+    ],
+  },
+  C6: {
+    drains: [
+      [24, 8, 'mouth', true],
+      [200, 8, 'barred', true],
+      [312, 8, 'mouth', true],
+      [440, 206, 'shroud', true],
+      [24, 266, 'mouth', true],
+      [232, 266, 'barred', true],
+      [392, 476, 'seal', true],
+    ],
+    braces: [
+      [8, 68, 72, 18],
+      [8, 140, 120, 18],
+      [56, 268, 120, 18],
+      [264, 268, 56, 18],
+      [8, 328, 72, 18],
+    ],
+  },
+  C7: {
+    drains: [
+      [24, 8, 'seal', true],
+      [120, 8, 'shroud', true],
+      [392, 8, 'seal', true],
+      [24, 92, 'barred', true],
+      [24, 218, 'winch', true],
+      [408, 266, 'seal', true],
+    ],
+    braces: [
+      [8, 68, 120, 18],
+      [376, 68, 96, 18],
+      [56, 220, 120, 18],
+      [8, 280, 72, 18],
+      [392, 328, 72, 18],
+      [8, 412, 120, 18],
+    ],
+  },
+  C8: {
+    drains: [
+      [24, 8, 'seal', true],
+      [120, 8, 'shroud', true],
+      [808, 8, 'shroud', true],
+      [904, 8, 'seal', true],
+      [24, 92, 'barred', false],
+      [856, 92, 'barred', false],
+    ],
+    braces: [
+      [8, 68, 96, 18],
+      [840, 68, 120, 18],
+      [56, 108, 56, 18],
+      [888, 108, 72, 18],
+      [8, 268, 72, 18],
+    ],
+  },
+  C9: {
+    drains: [
+      [24, 8, 'seal', true],
+      [232, 8, 'mouth', false],
+      [440, 8, 'seal', true],
+      [24, 92, 'shroud', true],
+      [24, 176, 'barred', true],
+      [24, 260, 'seal', true],
+      [24, 398, 'mouth', true],
+      [24, 482, 'seal', true],
+    ],
+    braces: [
+      [56, 8, 56, 18],
+      [8, 68, 56, 18],
+      [8, 152, 56, 18],
+      [8, 236, 56, 18],
+      [8, 460, 56, 18],
     ],
   },
 };

@@ -15,7 +15,7 @@ function plate(w, h, draw) {
   return canvas;
 }
 
-const intakeRooms = new Set(['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B1', 'B2', 'B3', 'B4', 'B5', 'B7', 'B8']);
+const intakeRooms = new Set(['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B1', 'B2', 'B3', 'B4', 'B5', 'B7', 'B8', 'C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9']);
 // Lighting is fixed by the level's immutable geometry/id, so the level
 // itself is the key; a grid version change forces a rebuild.
 const intakePlates = new WeakMap();

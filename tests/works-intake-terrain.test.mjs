@@ -3,7 +3,7 @@
 // pixel rows (and no lip on the third), every plain '=' plank on its first row
 // only, lip paint appears nowhere else, and no air tile gets any terrain paint.
 // District A lips are #e6eaca; District B rooms B1/B2/B3/B4/B5/B7/B8 use theirs, #ffdda1
-// (districts.B in world.js).
+// (districts.B in world.js); District C rooms C1-C9 use #e0f0bf (districts.C).
 // "Plain" is the authored glyph itself, so shutter/ladder cells (authored
 // 'H'/':', skipped by the painter) and special tiles (cracked, reinforced,
 // anchor: painted over their own tops) are outside the lip promise. A broken
@@ -17,7 +17,7 @@ import { richGrid } from '../js/works/art/grid.js';
 import { ENV_OPTS } from '../js/env/env.js';
 import { metal } from '../js/works/art/astra/terrain.js';
 
-const LIP = '#e6eaca', LIP_B = '#ffdda1';
+const LIP = '#e6eaca', LIP_B = '#ffdda1', LIP_C = '#e0f0bf';
 
 // --- fake canvas: records the final fillRect colour of every pixel -------------------------
 function makeCtx(canvas) {
@@ -66,7 +66,7 @@ function fakeCanvas() {
 globalThis.document.createElement = tag => tag === 'canvas' ? fakeCanvas() : { style: {}, getContext: () => makeCtx(fakeCanvas()) };
 
 // --- actual room terrain through worksSim + richGrid + SCENES[id].terrain(f) ----------------
-function checkTerrain(id, { breakWall = false, lip = id[0] === 'B' ? '#ffdda1' : LIP } = {}) {
+function checkTerrain(id, { breakWall = false, lip = id[0] === 'B' ? LIP_B : id[0] === 'C' ? LIP_C : LIP } = {}) {
   const sim = worksSim(id);
   const level = sim.world.level;
   const cracked = level.cracked.map(w => [w.c, w.r]);
@@ -136,11 +136,31 @@ function checkTerrain(id, { breakWall = false, lip = id[0] === 'B' ? '#ffdda1' :
         note(`${id} air ${c},${r}: anchor oval tip missing (${spillSet.size}px expected)`);
     }
   }
+  // One shipped exception, pinned exactly: an exposed anchor top (authored
+  // 'A' with air above) goes through ground()'s legacy solid path, not
+  // intakeTile/rail: the exposed top paints the 2-row lip, then the anchor
+  // oval (#101127, centre x+8,y+8, radius 8) overwrites its centre - the
+  // (8,0) tip on row 0 and x 4..12 on row 1. The lip left in such a tile is
+  // therefore exactly dy0 x0..7,9..15 and dy1 x0..3,13..15 (22px). Every
+  // District A/B anchor has solid above (top = false, no lip at all); only
+  // C3's anchors at 8,5 and 24,6 are exposed, so this fires only there.
+  const anchorLip = (dx, dy) => dy === 0 ? dx !== 8 : dy === 1 && (dx <= 3 || dx >= 13);
+  for (let r = 0; r < grid.rows; r++) for (let c = 0; c < grid.cols; c++) {
+    if (grid.authored(c, r) !== 'A' || paintSolid(c, r - 1)) continue;
+    const actual = [], expected = [];
+    for (let dy = 0; dy < TILE; dy++) for (let dx = 0; dx < TILE; dx++) {
+      if (at(c * TILE + dx, r * TILE + dy) === lip) actual.push(`${dx},${dy}`);
+      if (anchorLip(dx, dy)) expected.push(`${dx},${dy}`);
+    }
+    if (actual.join(' ') !== expected.join(' '))
+      note(`${id} anchor ${c},${r}: lip set [${actual.join(' ')}] != exposed-top set [${expected.join(' ')}]`);
+  }
   const spill = [];
   for (let y = 0; y < canvas.height; y++) for (let x = 0; x < canvas.width; x++) {
     if (at(x, y) !== lip) continue;
-    const c = Math.floor(x / TILE), r = Math.floor(y / TILE), dy = y - r * TILE;
-    const ok = (plainSolid(c, r) && !paintSolid(c, r - 1) && dy < 2) || (plainOneway(c, r) && dy === 0);
+    const c = Math.floor(x / TILE), r = Math.floor(y / TILE), dy = y - r * TILE, dx = x - c * TILE;
+    const ok = (plainSolid(c, r) && !paintSolid(c, r - 1) && dy < 2) || (plainOneway(c, r) && dy === 0)
+      || (grid.authored(c, r) === 'A' && !paintSolid(c, r - 1) && anchorLip(dx, dy));
     if (!ok && spill.length < 12) spill.push(`${id} lip at ${c},${r}+${dy} (${grid.glyph(c, r)}/${grid.kind(c, r)})`);
   }
   assert.ok(exposed > 0, `${id}: no exposed plain '#' tops found`);
@@ -168,6 +188,17 @@ test('intake terrain: B1/B2/B3/B4/B5/B7/B8 exposed plain tops are exactly two #f
     assert.ok(r.planks > 0, `${id}: expected plain '=' planks`);
   }
   assert.ok(planks > 0, 'expected plain planks somewhere in B1/B2/B3/B4/B5/B7/B8');
+});
+
+test('intake terrain: C1-C9 exposed plain tops are exactly two #e0f0bf lip rows, planks one, air unpainted', () => {
+  let planks = 0;
+  for (const id of ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9']) {
+    const r = checkTerrain(id);
+    assert.equal(r.lip, LIP_C, `${id}: District C lip colour`);
+    planks += r.planks;
+    assert.ok(r.planks > 0, `${id}: expected plain '=' planks`);
+  }
+  assert.ok(planks > 0, 'expected plain planks somewhere in C1-C9');
 });
 
 // Mirrors fittings[id] in js/works/art/astra/terrain.js (not exported):
@@ -226,6 +257,10 @@ function assertFittings(id, drains, braces, expectedDrains, expectedBraces, { no
   let rendered = 0;
   // Drains: wallFitting/drain paint inside the clear() box [x-18, y, 37, 58|40];
   // the bone/bruise/sinew jaw colours are painted by drain() alone.
+  // District C also uses kind 'seal' (terrain.js inset): the Keeper's seal
+  // petals close over the jaw - black ring, metal m[3]/m[4] petal rays and
+  // the wax centre in metal[id][5] (the last palette entry, wax seal). drain()
+  // itself never paints metal[*][5], so its presence proves the seal inset.
   for (const [x, y, kind, long = true] of drains) {
     const label = `${id} drain ${kind}@${x},${y}`;
     const box = [x - 18, y, 37, long ? 58 : 40];
@@ -233,6 +268,10 @@ function assertFittings(id, drains, braces, expectedDrains, expectedBraces, { no
     const colours = census(...box, label);
     for (const c of ['#986958', '#532838', '#743644'])
       assert.ok(colours.get(c) > 0, `${label}: drain jaw colour ${c} rendered`);
+    if (kind === 'seal') {
+      for (const c of ['#0e1124', metal[id][5], metal[id][3], metal[id][4]])
+        assert.ok(colours.get(c) > 0, `${label}: seal colour ${c} rendered`);
+    }
     rendered++;
   }
   // Braces: truss() fills its box with void ink then only this room's
@@ -441,6 +480,133 @@ test('intake terrain: B7/B8 fittings render inside solid tiles, never on lips or
   ], 5, 4, { noOverlap: true });
 });
 
+// Mirrors fittings.C1/C2/C3 in js/works/art/astra/terrain.js (not exported).
+test('intake terrain: C1/C2/C3 fittings render inside solid tiles, never on lips or air', () => {
+  assertFittings('C1', [
+    [184, 8, 'seal', false],
+    [24, 92, 'shroud', false],
+    [200, 92, 'barred', true],
+  ], [
+    [216, 8, 56, 18],
+    [184, 52, 56, 18],
+    [408, 236, 72, 18],
+  ], 3, 3, { noOverlap: true });
+  assertFittings('C2', [
+    [24, 8, 'seal', true],
+    [24, 92, 'shroud', true],
+    [24, 266, 'barred', true],
+    [392, 266, 'seal', true],
+    [24, 458, 'mouth', true],
+    [120, 458, 'seal', true],
+  ], [
+    [8, 68, 72, 18],
+    [8, 328, 72, 18],
+    [152, 460, 72, 18],
+  ], 6, 3, { noOverlap: true });
+  assertFittings('C3', [
+    [24, 8, 'seal', true],
+  ], [
+  ], 1, 0, { noOverlap: true });
+});
+
+// Mirrors fittings.C4/C5/C6 in js/works/art/astra/terrain.js (not exported).
+test('intake terrain: C4/C5/C6 fittings render inside solid tiles, never on lips or air', () => {
+  assertFittings('C4', [
+    [24, 8, 'shroud', true],
+    [392, 8, 'winch', true],
+    [24, 206, 'barred', true],
+    [424, 266, 'seal', true],
+    [24, 398, 'mouth', true],
+    [424, 590, 'shroud', true],
+    [24, 782, 'winch', true],
+  ], [
+    [56, 8, 56, 18],
+    [376, 68, 96, 18],
+    [56, 204, 56, 18],
+    [408, 328, 72, 18],
+    [56, 396, 56, 18],
+    [56, 780, 56, 18],
+  ], 7, 6, { noOverlap: true });
+  assertFittings('C5', [
+    [24, 8, 'seal', true],
+    [408, 8, 'shroud', true],
+    [584, 8, 'seal', true],
+    [968, 8, 'barred', true],
+    [1160, 8, 'seal', true],
+    [1352, 8, 'shroud', true],
+  ], [
+    [440, 8, 56, 18],
+    [1000, 8, 56, 18],
+    [1192, 8, 56, 18],
+    [8, 68, 120, 18],
+    [1336, 68, 96, 18],
+  ], 6, 5, { noOverlap: true });
+  assertFittings('C6', [
+    [24, 8, 'mouth', true],
+    [200, 8, 'barred', true],
+    [312, 8, 'mouth', true],
+    [440, 206, 'shroud', true],
+    [24, 266, 'mouth', true],
+    [232, 266, 'barred', true],
+    [392, 476, 'seal', true],
+  ], [
+    [8, 68, 72, 18],
+    [8, 140, 120, 18],
+    [56, 268, 120, 18],
+    [264, 268, 56, 18],
+    [8, 328, 72, 18],
+  ], 7, 5, { noOverlap: true });
+});
+
+// Mirrors fittings.C7/C8/C9 in js/works/art/astra/terrain.js (not exported).
+test('intake terrain: C7/C8/C9 fittings render inside solid tiles, never on lips or air', () => {
+  assertFittings('C7', [
+    [24, 8, 'seal', true],
+    [120, 8, 'shroud', true],
+    [392, 8, 'seal', true],
+    [24, 92, 'barred', true],
+    [24, 218, 'winch', true],
+    [408, 266, 'seal', true],
+  ], [
+    [8, 68, 120, 18],
+    [376, 68, 96, 18],
+    [56, 220, 120, 18],
+    [8, 280, 72, 18],
+    [392, 328, 72, 18],
+    [8, 412, 120, 18],
+  ], 6, 6, { noOverlap: true });
+  assertFittings('C8', [
+    [24, 8, 'seal', true],
+    [120, 8, 'shroud', true],
+    [808, 8, 'shroud', true],
+    [904, 8, 'seal', true],
+    [24, 92, 'barred', false],
+    [856, 92, 'barred', false],
+  ], [
+    [8, 68, 96, 18],
+    [840, 68, 120, 18],
+    [56, 108, 56, 18],
+    [888, 108, 72, 18],
+    [8, 268, 72, 18],
+  ], 6, 5, { noOverlap: true });
+  assertFittings('C9', [
+    [24, 8, 'seal', true],
+    [232, 8, 'mouth', false],
+    [440, 8, 'seal', true],
+    [24, 92, 'shroud', true],
+    [24, 176, 'barred', true],
+    [24, 260, 'seal', true],
+    [24, 398, 'mouth', true],
+    [24, 482, 'seal', true],
+  ], [
+    [56, 8, 56, 18],
+    [8, 68, 56, 18],
+    [8, 152, 56, 18],
+    [8, 236, 56, 18],
+    [8, 460, 56, 18],
+  ], 8, 5, { noOverlap: true });
+});
+
 test('intake terrain: broken B3 wall reads air, stays unpainted, floor below gains the lip', () => {
   const before = checkTerrain('B3');
   const after = checkTerrain('B3', { breakWall: true });
@@ -546,4 +712,26 @@ test('intake terrain: broken B8 wall reads air, stays unpainted, floor below gai
   assert.ok(after.plainSolid(bc, br) && !after.paintSolid(bc, br - 1), `B8 ${bc},${br}: plain solid exposed after break`);
   for (let dy = 0; dy < 2; dy++) for (let x = 0; x < TILE; x++)
     assert.equal(after.at(bc * TILE + x, br * TILE + dy), LIP_B, `B8 ${bc},${br} row+${dy} x${x}`);
+});
+
+test('intake terrain: broken C4 wall reads air, stays unpainted, floor below gains the lip', () => {
+  const before = checkTerrain('C4');
+  const after = checkTerrain('C4', { breakWall: true });
+  // The X wall (col 4, rows 63-64) over the bottom floor, guarding the
+  // Vessel pickup at the foot of Hanging Rail.
+  assert.deepEqual(after.cracked, [
+    [4, 63], [4, 64],
+  ], 'C4: cracked wall tiles');
+  assert.equal(after.grid.version, after.cracked.length, 'C4: every cracked tile broken');
+  assert.equal(after.exposed, before.exposed + 1, 'C4: only the floor under the wall gains an exposed top');
+  for (const [c, r] of after.cracked) {
+    assert.equal(after.grid.kind(c, r), 'air', `C4 broken ${c},${r}: reads air`);
+    let n = 0;
+    for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) if (after.at(c * TILE + x, r * TILE + y)) n++;
+    assert.equal(n, 0, `C4 broken ${c},${r}: unpainted`);
+  }
+  const bc = after.cracked[0][0], br = Math.max(...after.cracked.map(([, r]) => r)) + 1;
+  assert.ok(after.plainSolid(bc, br) && !after.paintSolid(bc, br - 1), `C4 ${bc},${br}: plain solid exposed after break`);
+  for (let dy = 0; dy < 2; dy++) for (let x = 0; x < TILE; x++)
+    assert.equal(after.at(bc * TILE + x, br * TILE + dy), LIP_C, `C4 ${bc},${br} row+${dy} x${x}`);
 });
