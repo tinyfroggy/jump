@@ -16,9 +16,13 @@
 
 <!-- Commands, results, play-test steps. -->
 
-## Screenshots or clip
+## Before and after pictures
 
-<!-- Required for anything visible. Before and after for art. -->
+<!-- Required for anything visible: editors, rooms and maps, characters, enemies, drawings, menus. Show the pictures as images, with links to the pr-pictures branch (AGENTS.md › Pictures in a PR). For logic-only changes, write "Logic only, nothing visible changed". -->
+
+| Before | After |
+|---|---|
+|  |  |
 
 ## Editor data (only if `custom-data.js` / `room-maps.js` changed)
 
