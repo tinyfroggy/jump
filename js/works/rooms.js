@@ -4,7 +4,7 @@
 //   g: weapon id   m: module id   n: npc id   l: flag set by the lever   j / u: { to: room } for the
 //   lift / arch hatch   i: lore id   S: sign ({ keys, pad } or text)
 // cond: { H: flag that opens the room's shutter tiles, ':': flag that lowers its ladder rungs }
-// boss: 'counterweight' | 'registrar' | 'clerk' | 'weighmaster' (room is an arena: G tiles close while the fight runs)
+// boss: 'counterweight' | 'registrar' | 'clerk' | 'weighmaster' | 'matron' (room is an arena: G tiles close while the fight runs)
 // entries: explicit respawn cell [col, row] for a door key (feet stand in that cell)
 import { MAPS, DOORS, DOOR_GEOM, DOOR_TABLE } from './room-maps.js';
 import { DISTRICTS } from './layout.js';
@@ -47,6 +47,7 @@ const META = {
   C8: { name: 'Registrar Hall', boss: 'registrar', entries: { C7: [4, 15] } },
   C9: { name: "Clerk's Office", boss: 'clerk', entries: { C6: [2, 23] }, params: { i: ['clerk'] } },
   A13: { name: 'Weighing Hall', boss: 'weighmaster', entries: { A7: [2, 9] } },
+  B13: { name: 'Mending Loft', boss: 'matron', entries: { B3: [2, 15] } },
 };
 
 // The room editor's additions (./custom.js): new rooms, and new params for repainted shipped rooms.

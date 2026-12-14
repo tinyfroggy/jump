@@ -25,8 +25,9 @@ import C7 from './C7.js';
 import C8 from './C8.js';
 import C9 from './C9.js';
 import A13 from './A13.js';
+import B13 from './B13.js';
 import { room } from '../astra/world.js';
 import { customRoomIds } from '../../custom.js';
-export const ROOM_ART = { A1, A2, A3, A4, A5, A6, A7, A8, B1, B2, B3, B4, B5, B6, B7, B8, C1, C2, C3, C4, C5, C6, C7, C8, C9, A13 };
+export const ROOM_ART = { A1, A2, A3, A4, A5, A6, A7, A8, B1, B2, B3, B4, B5, B6, B7, B8, C1, C2, C3, C4, C5, C6, C7, C8, C9, A13, B13 };
 // New rooms from the room editor: the district's sky and terrain with a bare back wall (no painting yet).
 for (const id of customRoomIds()) if (!ROOM_ART[id]) ROOM_ART[id] = room(() => {});
