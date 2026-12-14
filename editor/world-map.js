@@ -12,6 +12,7 @@
 //   env.onPlace(x, y)           a click while placing a room
 //   env.onMove(id, x, y)        a dragged room, dropped at (x, y)
 //   env.onResize(id, w, h)      a dragged edge, dropped at w x h screens
+//   env.drawBadge(g, id, rect, s)  optional: draw a marker on a room (map units at scale s, origin at the map's corner)
 //
 // The view maths is pure (editor/map-view.js). A plain click still opens a room: a drag only
 // counts once the cursor moves a few pixels.
@@ -87,6 +88,7 @@ export function attachWorldMap(canvas, env) {
       g.font = `${Math.round(clampScale(s * .45, 9, 16))}px monospace`; // labels stay readable at any zoom
       g.textAlign = 'left'; g.textBaseline = 'top';
       g.fillText(room.id, lx * s + view.x + 2, ly * s + view.y + 2);
+      if (env.drawBadge) { g.save(); g.translate(view.x, view.y); env.drawBadge(g, room.id, room.rects[0], s); g.restore(); }
     }
     // The room under the cursor, and a new room's resize edges.
     const shown = (drag && drag.id && byId(drag.id)) || hoverRoom;

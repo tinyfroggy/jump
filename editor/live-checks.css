@@ -1,0 +1,34 @@
+/* JUMP room editor: live-checks chip, panel, canvas banner and hover tip. */
+
+/* The status chip in the bottom bar. */
+.live-chip { font-size: 11px; padding: 2px 8px; white-space: nowrap; }
+.live-chip.is-ok { color: var(--green); border-color: #7fcf8f66; }
+.live-chip.is-bad { color: var(--red); border-color: var(--red); background: #e0614b1f; }
+.live-chip.is-off { color: var(--red); }
+.live-chip.is-wait { color: var(--gold); }
+
+/* The problem list that opens from the chip. */
+.live-panel { position: fixed; left: 10px; bottom: 40px; z-index: 80; width: min(540px, calc(100vw - 20px)); max-height: 62vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--red); border-radius: 8px; padding: 10px 12px; box-shadow: 0 8px 28px #000c; font-size: 12px; }
+.live-panel[hidden] { display: none; }
+.live-panel-head { display: flex; align-items: center; gap: 6px; }
+.live-panel-title { font-weight: bold; color: var(--gold); margin-right: auto; }
+.live-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.live-line { display: block; width: 100%; text-align: left; padding: 7px 9px; }
+.live-line:hover { border-color: var(--red); }
+.live-friendly { display: block; color: var(--text); }
+.live-meta { display: block; color: var(--gold); font-size: 11px; margin-top: 2px; }
+.live-raw { display: block; color: var(--dim); font-size: 11px; margin-top: 2px; word-break: break-word; }
+.live-note { color: var(--dim); }
+.live-note.live-ok { color: var(--green); }
+.live-panel .live-note:not(.live-ok) { margin-top: 8px; }
+
+/* Problems with no tile, over the top of the room canvas. */
+.live-banner { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 5; max-width: min(640px, 92%); padding: 6px 12px; background: #2b130fee; border: 1px solid var(--red); border-radius: 6px; color: #ffd9d0; font-size: 12px; text-align: center; cursor: pointer; box-shadow: 0 4px 14px #000a; }
+.live-banner[hidden] { display: none; }
+.live-banner:hover { border-color: var(--gold); }
+
+/* The hover tip on a marked tile: plain words first, the build's words below. */
+.live-tip { position: absolute; z-index: 6; pointer-events: none; max-width: 320px; padding: 7px 9px; background: #0b0a10f2; border: 1px solid var(--red); border-radius: 6px; font-size: 12px; box-shadow: 0 4px 14px #000a; }
+.live-tip[hidden] { display: none; }
+.live-tip .live-friendly { color: var(--text); }
+.live-tip .live-raw { color: var(--dim); }

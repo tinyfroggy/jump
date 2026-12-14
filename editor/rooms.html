@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="copy-paste.css">
   <link rel="stylesheet" href="world-map.css">
   <link rel="stylesheet" href="door-drag.css">
+  <link rel="stylesheet" href="live-checks.css">
 </head>
 <body>
   <header>
@@ -95,7 +96,7 @@
   </main>
   <footer>
     <span>tile <b id="at">-</b></span><span><b id="what">-</b></span><span>zoom <b id="zoomv">-</b></span>
-    <span id="state"></span><label class="tog" data-icon="save" title="Auto-save: saves into the game a few seconds after each change (and at least once a minute)"><input type="checkbox" id="autosave" checked>auto-save</label><span class="grow"></span><span id="server"></span>
+    <span id="state"></span><button id="liveChip" class="live-chip" type="button" title="Problems found by the live check. Click to list them.">Checks not run yet</button><label class="tog" data-icon="save" title="Auto-save: saves into the game a few seconds after each change (and at least once a minute)"><input type="checkbox" id="autosave" checked>auto-save</label><span class="grow"></span><span id="server"></span>
   </footer>
   <dialog id="dlg"></dialog>
   <script type="module" src="rooms.js"></script>

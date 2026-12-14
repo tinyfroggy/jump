@@ -20,6 +20,7 @@ import { initJumpGuides, toggleJumpGuides, drawJumpGuides } from './jump-guides-
 import { openRoomTemplates } from './room-templates-ui.js';
 import { createCopyPaste } from './copy-paste.js';
 import { normalizeDoor, checkDoor, alongToCell, doorWorldSpan, doorHitRects, drawDoorFrames, drawDoorGhost, maxOff, defaultOff, DEFAULT_SIZE } from './door-drag.js';
+import { createLiveChecks } from './live-checks.js';
 
 const T = 16; // layer pixels per tile
 let data = EMPTY();
@@ -335,6 +336,7 @@ function openRoom(id) {
   rememberRoom(id);
   sel = -1; gameArt = null; doorSel = -1; doorDrag = null; doorGhostAdd = null;
   refreshUi();
+  if (liveChecks) liveChecks.roomChanged();
 }
 let layer = null, lg = null;
 function repaint(c, r) {
@@ -353,10 +355,12 @@ function commit() {
   if (data.rooms[cur.id] && data.rooms[cur.id].start) renderProps(); // the Goal hint follows what is painted
 }
 let auto = null, edits = 0;
+let liveChecks = null, saveCalls = 0; // live problem checks (editor/live-checks.js); saves in flight
 function setDirty(v) {
   dirty = v; if (v) edits++;
   $('#state').innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>';
   if (v && auto) auto.poke();
+  if (v && liveChecks) liveChecks.poke();
 }
 // Undo steps hold the map, the room's art layers and the doors together. For a new room they
 // also hold its place and size on the world map, so undoing a map drag, resize or move (below)
@@ -468,6 +472,8 @@ function drawNow() {
   doorHits = dlist.map(dd => doorHitRects(dd, view, T * view.zoom, halfHandle, halfX));
   if (doorDrag && doorDrag.ghost) drawDoorGhost(g, doorDrag.ghost, s);
   else if (doorGhostAdd) drawDoorGhost(g, doorGhostAdd, s);
+  // live-check problems on their tiles (editor/live-checks.js)
+  if (liveChecks) liveChecks.drawMarks(g, s);
   // tool preview
   const pv = preview();
   if (pv) { g.fillStyle = '#f2c46d55'; for (const [c, r] of pv) g.fillRect(c * s, r * s, s, s); }
@@ -1304,7 +1310,11 @@ function focusTile(c, r) {
 }
 async function validate() {
   $('#msg').textContent = 'Checking…';
-  const r = await saveSections(mine(), { check: true });
+  const sections = mine();
+  saveCalls++;
+  let r;
+  try { r = await saveSections(sections, { check: true }); } finally { saveCalls--; }
+  if (liveChecks) liveChecks.applyResult(r, liveChecks.fingerprint(sections));
   showResult(r, 'All checks passed. Save to put it in the game.');
   return r.ok;
 }
@@ -1313,7 +1323,11 @@ async function validate() {
 async function save(isAuto) {
   const mark = edits;
   $('#msg').textContent = isAuto ? 'Auto-saving…' : 'Saving…';
-  const r = await saveSections(mine());
+  const sections = mine();
+  saveCalls++;
+  let r;
+  try { r = await saveSections(sections); } finally { saveCalls--; }
+  if (liveChecks) liveChecks.applyResult(r, liveChecks.fingerprint(sections));
   etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
   showResult(r, isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : 'Saved into the game.');
   if (r.ok) {
@@ -1744,6 +1758,7 @@ async function boot() {
     onPlace: (x, y) => placeFromMap(x, y),
     onMove: (id, x, y) => applyMove(id, x, y),
     onResize: (id, w, h) => applyResize(id, w, h),
+    drawBadge: (g, id, rect, s) => { if (liveChecks) liveChecks.drawMapBadge(g, id, rect, s); }, // live-check problem counts
   });
   $('#room').onchange = e => openRoom(e.target.value);
   $('#roomsBtn').onclick = roomsBrowserDialog;
@@ -1773,6 +1788,21 @@ async function boot() {
   const wantArt = /mode=art/.test(location.hash);
   setDirty(false);
   if (up) auto = autoSaver(() => save(true)); else $('#autosave').closest('label').hidden = true;
+  liveChecks = createLiveChecks({
+    chip: $('#liveChip'), stage: $('#stage'), canvas: cv, delay: 1500,
+    getSections: () => mine(),
+    runCheck: sections => saveSections(sections, { check: true }),
+    serverUp, isBusy: () => saveCalls > 0,
+    getRoomId: () => cur && cur.id,
+    toTile: (x, y) => toTile(x, y),
+    marksVisible: () => mode === 'tiles',
+    onProblemsChange: () => { draw(); drawMap(); },
+    onProblemClick: p => {
+      if (p.room && p.room !== cur.id && (RECTS[p.room] || data.rooms[p.room])) openRoom(p.room);
+      if (p.col != null && p.room && p.room === cur.id) focusTile(p.col, p.row);
+    },
+  });
+  liveChecks.start();
   resize();
   openRoom(want && (RECTS[want[1]] || data.rooms[want[1]]) ? want[1] : 'A1');
   setBrush('#');
