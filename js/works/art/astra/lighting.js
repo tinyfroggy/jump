@@ -118,7 +118,77 @@ function proving(p) {
   p.line('#ffd9a070', 1, 798, 94, 816, 86, 836, 92);
 }
 
-export const intakeLights = { A1: cradle, A2: sorting, A3: splitShaft, A4: alcove, A5: proving };
+function hopper(p) {
+  p.box('#070b1e44', 0, 0, 960, 272);
+  // Cold mist shaft pouring down the open roof drop from A2.
+  shaft(p, '#9bd0d8', 384, 0, 62, -26, 204, 28);
+  pool(p, '#83b8c6', 402, 92, 84, 92, 16);
+  // Warm shielded work-lamp framing the Ring alcove and hanging coat.
+  pool(p, '#ffc266', 58, 166, 66, 56, 22);
+  shaft(p, '#ffd17a', 46, 118, 22, 0, 74, 20);
+  // Sickly organic under-glow beneath each breathing hopper maw.
+  pool(p, '#c83e38', 228, 146, 82, 46, 13);
+  pool(p, '#b83c36', 552, 152, 56, 40, 11);
+  pool(p, '#b83c36', 712, 138, 56, 40, 11);
+  pool(p, '#c83e38', 872, 166, 64, 48, 12);
+  // Cold daylight raking through the right-side hopper gallery gaps.
+  shaft(p, '#8cb8c4', 606, 0, 46, -18, 220, 20);
+  shaft(p, '#8cb8c4', 766, 0, 46, -18, 220, 20);
+  pool(p, '#070a1c', 228, 240, 120, 42, 26);
+  pool(p, '#070a1c', 922, 224, 72, 84, 30);
+  // Preserve razor-sharp ink detail on each fleshy hopper gullet & suspended victim.
+  clearHaze(p, 228, 128, 56, 36);
+  clearHaze(p, 552, 146, 42, 34);
+  clearHaze(p, 712, 132, 42, 30);
+  clearHaze(p, 872, 164, 46, 48);
+}
+
+function freightLift(p) {
+  p.box('#08091e42', 0, 0, 480, 816);
+  // Furnace heat pouring from the Vertebrae breach at top-right (B1 crossfade).
+  shaft(p, '#ff9848', 360, 46, 120, -148, 212, 42);
+  pool(p, '#ff8d40', 432, 156, 146, 114, 24);
+  pool(p, '#f5b268', 326, 198, 96, 78, 16);
+  // Quiet operator's lantern glow by the call board on the left landing.
+  pool(p, '#ffbe68', 112, 220, 62, 54, 18);
+  // Cold steel-blue vertical shaft light falling down the hoist core.
+  shaft(p, '#88b6c8', 188, 248, 96, 0, 520, 18);
+  pool(p, '#79a8be', 238, 468, 98, 138, 15);
+  pool(p, '#79a8be', 238, 706, 108, 96, 14);
+  // Deep shadow wells behind the staggered landings.
+  for (const [x, y] of [[56, 456], [420, 572], [56, 676], [420, 774]])
+    pool(p, '#07081a', x, y, 74, 88, 32);
+  // Preserve crisp ink silhouettes on the cathedral sheaves and hanging counterweight.
+  clearHaze(p, 236, 109, 104, 48);
+  clearHaze(p, 236, 412, 62, 84);
+  clearHaze(p, 236, 536, 56, 46);
+}
+
+function sealedBin(p) {
+  p.box('#07071852', 0, 0, 960, 272);
+  // Lonely warm oil-lamp pool in the hidden Sniper's Nest (behind the sealed gate).
+  pool(p, '#ffb95e', 94, 154, 78, 62, 24);
+  shaft(p, '#ffca72', 94, 96, 20, -14, 96, 24);
+  // Fierce ember-crimson glow rising from the slag incinerator mouth.
+  pool(p, '#f65336', 224, 244, 114, 72, 26);
+  pool(p, '#ff8e42', 224, 214, 88, 54, 16);
+  // Moody crimson rim over the colossal straining hand above the pressing comb.
+  pool(p, '#c84238', 488, 144, 108, 86, 14);
+  // Piercing cold sliver of Intake daylight through the bin lid opening from A6.
+  shaft(p, '#a8dbd6', 754, 0, 60, -24, 214, 24);
+  pool(p, '#93c8c9', 776, 94, 76, 98, 18);
+  pool(p, '#060616', 528, 228, 128, 48, 28);
+  pool(p, '#060616', 908, 156, 68, 88, 32);
+  // Keep every knuckle, nail, and crushed skull in the press strata razor sharp.
+  clearHaze(p, 492, 148, 72, 56);
+  clearHaze(p, 224, 160, 64, 42);
+  clearHaze(p, 76, 154, 44, 34);
+}
+
+export const intakeLights = {
+  A1: cradle, A2: sorting, A3: splitShaft, A4: alcove, A5: proving,
+  A6: hopper, A7: freightLift, A8: sealedBin,
+};
 
 export function paintIntakeLight(p, { id, grid }) {
   intakeLights[id](p);
