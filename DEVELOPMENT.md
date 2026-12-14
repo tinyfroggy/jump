@@ -81,8 +81,10 @@ New drawings start at the game's own sizes (`KINDS` in `editor/shared/common.js`
 ## Test
 
 ```
-npm test                                 # the whole suite must pass (CI runs it on every PR)
+npm run check                            # everything below, on a clean copy of the last commit (run before every push)
+npm test                                 # the whole suite
 node tools/works/door-audit.mjs          # Works: every boss gate and shutter sealed while shut (exit 0)
+node tools/works/room-ids.mjs            # no new room id is on main or added by an older open PR
 ```
 
 Browser checks run in headless Chromium. Set `PLAYWRIGHT_CORE=/path/to/node_modules/playwright-core` and start the game's server first:
@@ -102,7 +104,7 @@ Every change is a topic branch and a PR into `main`, made in its own worktree so
 
 ```
 git fetch origin && git worktree add ../jump-<task> -b <topic>/<task> origin/main
-# ... work, npm test, commit explicit paths ...
+# ... work, commit explicit paths, npm run check ...
 git push -u origin <topic>/<task> && gh pr create --base main --fill
 git worktree remove ../jump-<task>          # after the merge
 ```
@@ -111,10 +113,11 @@ Never use `git worktree remove --force` on a worktree that may hold unsaved work
 
 **Guards.**
 - **GitHub rulesets** (the repository is public; `tools/protect-main.sh` sets them up and is safe to run again):
-  - `main` takes changes only from PRs with a green `test` check and one approval. The branch must be up to date with `main`, so the check ran with everything already merged. The owner's own PRs may merge without the approval. Nobody can push, force-push or delete.
+  - `main` takes changes only from PRs with a green `local-check` status and one approval. The branch must be up to date with `main`, so the check ran with everything already merged. The owner's own PRs may merge without the approval. Nobody can push, force-push or delete.
   - `original` is read-only.
-- **`.githooks/`** (turned on by `npm run setup`) refuses commits on `main` and pushes to `main` or `original` before they reach GitHub.
-- **The `main-guard` workflow** opens an issue if a commit ever reaches `main` without a merged PR.
+- **`.githooks/`** (turned on by `npm run setup`) refuses commits on `main` and pushes to `main` or `original`, and runs `npm run check` on every branch before it is pushed.
+- **`node tools/merge-pr.mjs <n>`** is how PRs merge: it updates the PR with `main`, runs `npm run check` on that exact commit, posts the `local-check` status, merges exactly that commit, and checks `main` after.
+- **No GitHub Actions.** Every check runs locally, so the workflow costs nothing and needs no CI minutes.
 
 **Editor data conflicts:** `node tools/works/merge-editor-data.mjs <work>` adds a custom-data.js, my-work.json or export to this copy's data with the editor's merge, checked (see `AGENTS.md`).
 

@@ -9,7 +9,8 @@ Read this whole file before you change anything. It applies to every AI agent (C
 - No framework, no bundler, no npm dependencies. Node 22 or newer runs the dev server, the tools and the tests.
 - `npm start` serves the game at http://127.0.0.1:8080/ (set `PORT` to change it). The editors are at `/editor/`.
 - The repository is public: https://github.com/tinyfroggy/jump. The owner is **tinyfroggy**, and only the owner merges into `main`.
-- **GitHub enforces the rules.** `main` refuses direct pushes from everyone, the owner included. A change reaches `main` only as a pull request (PR) with green checks. Contributors' PRs also need the owner's approval.
+- **GitHub enforces the rules.** `main` refuses direct pushes from everyone, the owner included. A change reaches `main` only as a pull request (PR) whose checks passed. Contributors' PRs also need the owner's approval.
+- **The checks run on your own computer, not on GitHub.** There is no paid service and no CI to wait for: `npm run check` is the one check command, the pre-push hook runs it on every branch you push, and the owner's merge script runs it again on top of the latest `main` before anything merges (see *Workflow* and *Merging PRs*).
 
 ## If the person you work for is not a developer
 
@@ -26,7 +27,7 @@ Many contributors here never touch git. They tell their agent what they want in 
 - **Logins are theirs to do.** If GitHub needs a login, run `gh auth login --web` and let them finish it in their browser. Never ask them to paste a password or token into the chat.
 - **"I finished the room, share it"** (or the same for drawings) means: send their editor work as a PR. Follow *Sending editor work* under *Editor data*:
   1. Remind them to play the changed rooms with the editor's **Play-test** button, if they haven't.
-  2. Run `npm test` and `node tools/works/door-audit.mjs`.
+  2. Commit the work on its branch and run `npm run check`.
   3. Commit both data files together on a `rooms/<what-they-made>` branch.
   4. Open the PR, with the room ids and a before and after picture of each room (see *Pictures in a PR*).
   5. Give them the link and switch their copy back to `main`.
@@ -55,9 +56,9 @@ Many contributors here never touch git. They tell their agent what they want in 
 ## The rules (non-negotiable)
 
 1. **Never push to `main`. Never commit on `main`.** Every change goes the same way: branch → PR → checks → review → the owner merges. There are no exceptions, for you, the owner's agent or the owner. GitHub refuses direct pushes to `main`.
-2. **Run `npm run setup` once in every new clone.** It turns on the repo's git hooks (`.githooks/`), which refuse commits on `main` and pushes to `main` or `original`. Never bypass a hook: no `--no-verify`, and no `core.hooksPath` changes.
+2. **Run `npm run setup` once in every new clone.** It turns on the repo's git hooks (`.githooks/`), which refuse commits on `main` and pushes to `main` or `original`, and run `npm run check` on every branch before it is pushed. Never bypass a hook: no `--no-verify`, and no `core.hooksPath` changes.
 3. **Never rewrite shared history.** No force-push to `main`, `original` or anyone else's branch. No deleting remote branches you did not create. Force-pushing *your own* PR branch after a rebase is fine (`git push --force-with-lease`).
-4. **The checks must pass before you ask for review:** `npm test` (the whole suite) and `node tools/works/door-audit.mjs` (exit 0). CI runs the same checks on every PR. Never delete, skip or weaken a test to make it pass. If a test is wrong, say why in the PR and fix it in its own commit.
+4. **The checks must pass before you ask for review:** `npm run check` (exit 0). It runs the whole test suite, the door audit, the room id check against `main` and every open PR, and the check for generated and personal files, on a clean copy of your last commit. The pre-push hook runs it for you, and the owner's merge script runs it again before merging. Say in the PR that it passed. Never delete, skip or weaken a test to make it pass. If a test is wrong, say why in the PR and fix it in its own commit.
 5. **Add nothing new to install.** No npm packages, no CDN scripts, no global installs, no build step. Use only local, licensed tools and assets. No cloud generation, paid services or external research for game content. Never ask anyone for credentials, and never commit any. Logins happen in the person's own browser (`gh auth login --web`).
 6. **Stage explicit paths only:** `git add path/to/file`. Never `git add -A`, `git add .` or `git commit -a`. Contributors keep their own notes and editor work in the folder, and blanket adds sweep them in.
 7. **Never commit generated or personal files:**
@@ -91,13 +92,15 @@ cd ../jump-<name>
 npm run setup                                                     # hooks, once per clone or worktree
 
 # ... make the change, add or update tests ...
-npm test && node tools/works/door-audit.mjs
+git add <the exact files you changed> && git commit
+npm run check                                                     # tests, door audit, room ids, files: on the commit
 
-git add <the exact files you changed>
-git commit                                                        # message format below
-git push -u origin <topic>/<name>
+git push -u origin <topic>/<name>                                 # the hook runs npm run check again; a failure stops the push
 gh pr create --base main --fill                                   # then complete the template
 ```
+
+- **`npm run check` checks your last commit, not your folder.** It copies the commit to a temporary folder and tests that, so commit first. Uncommitted files never change the result, and nothing in your folder is touched. It takes about a minute. If the room id check reports a clash, rename your new room (the older PR keeps the id).
+- **A failed check stops the push.** Fix the problem, commit, and push again. Never skip the hook (`--no-verify`): the owner's merge script runs the same checks and refuses the PR anyway.
 
 - **Keep the branch current** with `git fetch origin && git rebase origin/main`, then push with `--force-with-lease`. Do not merge `main` into your branch unless rebasing is impossible. Do it before asking for review, and again whenever GitHub says the branch is out of date: a PR can merge only when its checks passed on top of the latest `main`.
 - **After review,** push fixes as new commits so the reviewer sees what changed. The owner may squash when merging.
@@ -138,7 +141,7 @@ Fill in every section of `.github/pull_request_template.md`:
 - **The rooms, drawings and enemies touched,** for editor data.
 - **Anything left undone.**
 
-A PR that fails CI, is out of date with `main`, or has unanswered review comments is not ready.
+A PR whose `npm run check` fails, that is out of date with `main`, or that has unanswered review comments is not ready.
 
 ### Pictures in a PR
 
@@ -211,35 +214,35 @@ A test must not break because *someone else* added content. If adding a room for
 
 ### Avoiding conflicts between branches
 
-- **New room ids are checked automatically.** CI runs `node tools/works/room-ids.mjs --pr <n>` on every PR, as part of the required `test` check. It reads the game's room list (`ROOMS` in `js/works/rooms.js`, editor rooms included) at each open PR, and finds the rooms each PR adds. It fails when a room your PR adds is already on `main`, or is added by an open PR opened before yours: the older PR keeps the id. Rename your room and push again.
-  - Run `node tools/works/room-ids.mjs` on your branch before you push, right after naming a new room.
+- **New room ids are checked automatically,** by `node tools/works/room-ids.mjs`, a part of `npm run check`. So it runs before every push (the hook) and again before every merge (the merge script), against the open PRs of that moment. It reads the game's room list (`ROOMS` in `js/works/rooms.js`, editor rooms included) at each open PR, and finds the rooms each PR adds. It fails when a room your PR adds is already on `main`, or is added by an open PR opened before yours: the older PR keeps the id. Rename your room and push again.
+  - Run `node tools/works/room-ids.mjs` on your branch right after naming a new room, to find a clash early.
+  - PRs from forks are listed but their code is not run; their rooms are checked when they are merged.
   - Put new room ids in the PR title, like `Rooms: A14 Coal Stair`, so people can see them.
   - For enemy glyphs and boss names, nothing checks open PRs yet. Look first: `gh pr list --state open --search "<name>"`.
 - **Shared lists: one entry per line, in order.** Add a room, enemy or boss on its own line in its place (`A14` after `A13`), never at the end of a one-line list. Two branches that each add an entry then touch different lines and merge without a conflict. `js/works/art/rooms/index.js` and `js/works/audio/ambience.js` show the pattern.
 - **Prefer new files to shared ones.** Put a new enemy, boss or room's art in its own file (`art/actors/<stem>.js`, `art/rooms/<id>.js`, `boss-<name>.js`), and only register it in the shared lists.
-- **Stacked PRs** (a PR whose base is another PR's branch) only when the work truly needs the other's code. CI runs on them too. When the first one merges, GitHub moves the second onto `main`. Update it and let its checks run again before it merges.
+- **Stacked PRs** (a PR whose base is another PR's branch) only when the work truly needs the other's code. The hook checks them too. When the first one merges, GitHub moves the second onto `main`, and the merge script updates and checks it again before it merges.
 - **Keep branches short-lived.** Rebase on `main` at least daily while a PR is open. Rebase at once when `main` changes files you touch.
 - **Editor data PRs** (`custom-data.js`, `room-maps.js`) merge one at a time. The next one is brought up to date with `tools/works/merge-editor-data.mjs` before it merges (see *Editor data*).
 
 ### Merging PRs
 
-Only the owner merges, or the owner's agent when the owner says so in the chat. Merge **one PR at a time**, and test `main` after each one before the next. GitHub requires every PR to be up to date with `main` and green before it merges. The owner's override (`--admin`) skips that rule, so when it is used, these steps are the only protection. Never skip them.
+Only the owner merges, or the owner's agent when the owner says so in the chat. Merge **one PR at a time**, always with the merge script:
 
-1. **Order the PRs.** Merge a PR before any PR stacked on it. Merge independent and small PRs first. Merge editor data PRs one at a time.
-2. **Read the PR's state:** `gh pr view <n> --json state,baseRefName,mergeable,mergeStateStatus,headRefOid`.
-   - Not `OPEN`: skip it.
-   - `CONFLICTING`: do not merge. Its author (or an agent on their branch) rebases it. Editor data goes through `merge-editor-data.mjs`.
-   - Base is not `main`: wait until the PR it is stacked on has merged.
-3. **Bring it up to date** if `mergeStateStatus` is `BEHIND`, or if anything merged since its checks ran: `gh pr update-branch <n>`. This merges `main` into the branch, with no force-push. Wait for the checks to run again.
-4. **Check it is green on its latest commit:** `gh pr checks <n>`. Every check passes, and the review comments are answered.
-5. **Merge exactly what was tested:** `gh pr merge <n> --merge --match-head-commit <headRefOid>`. Add `--admin` only for the owner's own PR, which needs no approval.
-6. **Test `main` before the next PR:**
-   ```sh
-   git switch main && git pull --ff-only
-   npm test && node tools/works/door-audit.mjs
-   ```
-   If anything fails, stop merging. Open a `fix/` or `test/` PR for it, merge it by these same steps, and then go on.
-7. **Next PR:** go back to step 2. `main` has moved, so the next PR is usually `BEHIND` and must be updated and tested again.
+```sh
+node tools/merge-pr.mjs <n>              # add --dry-run to check without merging
+```
+
+It does every step that keeps `main` green, so none can be forgotten:
+
+1. **Refuses** a PR that is not open, not based on `main`, a draft, or conflicting; a contributor's PR without an approving review; and a PR from a fork until you have read its code and add `--reviewed` (the checks run its code on your computer).
+2. **Brings it up to date:** if the PR does not contain the latest `main`, it runs `gh pr update-branch <n>` (merges `main` into the branch, no force-push) and uses the new commit.
+3. **Checks exactly that commit** with `npm run check`, room ids included against the open PRs of that moment.
+4. **Posts the result** on the commit as the `local-check` status. GitHub requires it, green, on a branch up to date with `main`, before a PR can merge.
+5. **Starts again** if `main` moved during the check. Otherwise it **merges exactly the tested commit** (`--match-head-commit`). The owner's own PR merges with `--admin`, because it needs no approval; a contributor's never does.
+6. **Checks `main` afterwards:** if the new `main` is not exactly the tested commit, it runs the checks on `main`. If they fail it says so: **stop merging**, open a `fix/` or `test/` PR, merge it the same way, then go on.
+
+Order the PRs first: a PR before any PR stacked on it, independent and small PRs first, editor data PRs one at a time. A `CONFLICTING` PR is fixed on its own branch first (editor data through `merge-editor-data.mjs`), never by dropping someone's work. Without the script (it should not happen), do the same steps by hand: `gh pr update-branch`, `npm run check` on the PR's head, post the status, `gh pr merge <n> --merge --match-head-commit <sha>`, then check `main`.
 
 When the batch is done, clean up local branches (see *Cleaning up merged branches*), and tell the owner what merged, what was skipped, and why.
 
@@ -341,10 +344,10 @@ A task gets one role. The **Lead** may split a large task into several role task
 ## Definition of done
 
 - [ ] On a topic branch from current `origin/main`, with only the task's files changed.
-- [ ] `npm test` passes and `node tools/works/door-audit.mjs` exits 0, on a branch up to date with `main`.
+- [ ] `npm run check` passes on a branch up to date with `main`.
 - [ ] No test was changed just to update a count because of content added elsewhere (see *Tests that grow with the game*).
 - [ ] New behaviour has a test, and visible changes have before and after pictures in the PR.
 - [ ] Nothing generated, personal or secret is in the diff.
-- [ ] The PR template is filled in and CI is green.
+- [ ] The PR template is filled in.
 - [ ] Review comments are answered. The owner merges.
 - [ ] After the merge, your local branch and worktree are deleted (see *Cleaning up merged branches*).

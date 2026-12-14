@@ -3,12 +3,15 @@
 // before merging. It compares the rooms each open PR adds, read from the game's own room list
 // (js/works/rooms.js ROOM_ORDER, editor rooms included) at each branch, never from the text.
 //
-//   node tools/works/room-ids.mjs              this branch (HEAD) against main and every open PR
-//   node tools/works/room-ids.mjs --pr 57      PR #57, as CI runs it
+//   node tools/works/room-ids.mjs                        this branch (HEAD) against main and every open PR
+//   node tools/works/room-ids.mjs --head <sha> --branch <name>   a commit of that branch (npm run check)
+//   node tools/works/room-ids.mjs --pr 57                PR #57 (tools/merge-pr.mjs)
 //
 // Fails when a room this branch adds is already on main, or is added by an open PR with a lower
-// number (the PR opened first keeps the id). Needs git, tar and `gh` (logged in). See AGENTS.md ›
-// Avoiding conflicts between branches.
+// number (the PR opened first keeps the id). Runs on your computer, through `npm run check`, the
+// pre-push hook and tools/merge-pr.mjs. Needs git, tar and `gh` (logged in). Open PRs from forks
+// are listed but their code is not run here (it is untrusted until the owner has read it).
+// See AGENTS.md › Avoiding conflicts between branches.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,13 +22,13 @@ const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8'
 const git = (...args) => run('git', args);
 const fail = msg => { console.error(`room-ids: ${msg}`); process.exit(2); };
 
-const prArg = process.argv.indexOf('--pr');
-const prNumber = prArg > 0 ? Number(process.argv[prArg + 1]) : null;
-if (prArg > 0 && !(prNumber > 0)) fail('usage: room-ids.mjs [--pr <number>]');
+const opt = name => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
+const prNumber = opt('--pr') ? Number(opt('--pr')) : null;
+if (prNumber !== null && !(prNumber > 0)) fail('usage: room-ids.mjs [--pr <number> | --head <sha> --branch <name>]');
 
 let open;
 try {
-  open = JSON.parse(run('gh', ['pr', 'list', '--state', 'open', '--limit', '200', '--json', 'number,title,baseRefName,headRefName']));
+  open = JSON.parse(run('gh', ['pr', 'list', '--state', 'open', '--limit', '200', '--json', 'number,title,baseRefName,headRefName,isCrossRepository']));
 } catch (e) { fail(`cannot list open PRs with gh (${String(e.stderr || e.message).split('\n')[0]})`); }
 const self = prNumber ? open.find(p => p.number === prNumber) : null;
 if (prNumber && !self) fail(`PR #${prNumber} is not open`);
@@ -63,9 +66,10 @@ function added(head, baseRef) {
 
 let problems = [];
 try {
-  const branch = self ? null : git('branch', '--show-current');
-  const head = self ? `refs/room-ids/pr/${self.number}` : 'HEAD';
-  const base = `origin/${self ? self.baseRefName : 'main'}`;
+  const branch = self ? null : (opt('--branch') ?? git('branch', '--show-current'));
+  const head = self ? `refs/room-ids/pr/${self.number}` : (opt('--head') || 'HEAD');
+  const own = self || open.find(p => p.headRefName === branch && !p.isCrossRepository); // a stacked PR counts from its base
+  const base = `origin/${own ? own.baseRefName : 'main'}`;
   const mine = added(head, base);
   const label = self ? `PR #${self.number}` : 'this branch';
   console.log(`room-ids: ${label} adds ${mine.length ? mine.join(', ') : 'no rooms'}`);
@@ -77,7 +81,8 @@ try {
     // Added by another open PR. The PR opened first (lower number) keeps the id.
     for (const p of open) {
       if (self && p.number === self.number) continue;
-      if (!self && p.headRefName === branch) continue; // this branch's own PR
+      if (!self && p.headRefName === branch && !p.isCrossRepository) continue; // this branch's own PR
+      if (p.isCrossRepository) { console.log(`room-ids: note: PR #${p.number} comes from a fork; its rooms are checked when it is merged.`); continue; }
       const theirs = added(`refs/room-ids/pr/${p.number}`, `origin/${p.baseRefName}`);
       const both = mine.filter(id => theirs.includes(id));
       if (!both.length) continue;
