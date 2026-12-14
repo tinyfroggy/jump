@@ -10,7 +10,8 @@
 import * as D from './dsp.js';
 import { makeRng, hash32 } from './rng.js';
 import { BLOCKS as B } from './sfx.js';
-import { customRoomIds, likeOf } from '../custom.js';
+import { CUSTOM, customRoomIds, likeOf } from '../custom.js';
+import { resolveAmbience } from '../room-sound.js';
 
 const { SR } = D;
 const TAU = Math.PI * 2;
@@ -171,6 +172,9 @@ export const ROOMS = {
   A6: { d: A, note: 'Hopper Gallery: hoppers emptying somewhere below, chains swaying.', bed: [['air', -29, { lo: 180, hi: 900, drift: 0.0625 }], ['rumble', -29, { f: 70 }]], spots: [['pour', [9, 16], -27, 0.7, [-0.9, 0.9]], ['chain', [6, 11], -29, 0.4, [-0.8, 0.8]], ['creak', [7, 13], -31, 0.5, [-0.8, 0.8]]] },
   A7: { d: A, note: 'Freight Lift: a cable humming in the shaft, the motor idling, wind through the cage.', bed: [['drone', -31, { f: 55, parts: [1, 0.6, 0.3, 0.15], swell: 0.125 }], ['howl', -33, { f: 420, q: 12, glide: 0.0625 }], ['hum', -35, { f: 100, parts: [1, 0.4], beat: 0.25 }]], spots: [['chain', [7, 13], -30, 0.6, [-0.6, 0.6]], ['settle', [10, 18], -31, 0.6, [-0.8, 0.8]]] },
   A8: { d: A, note: 'Sealed Bin: close, pressurised, dark. Something knocks from inside the walls.', bed: [['rumble', -27, { f: 45 }], ['air', -36, { lo: 90, hi: 300, drift: 0.0625 }]], spots: [['knock_wall', [8, 15], -27, 0.3, [-1, 1]], ['creak', [9, 15], -32, 0.3, [-0.8, 0.8]], ['wet', [10, 18], -33, 0.2, [-0.6, 0.6]]] },
+  // The Weighing Hall: a bare stone hall off the lift shaft; the cable hum far off, a pan chain
+  // ticking, coal settling in a cold grate.
+  A13: { d: A, note: 'Weighing Hall: a bare stone hall off the lift shaft; the cable far off, a pan chain ticking, coal settling.', bed: [['rumble', -30, { f: 55 }], ['air', -33, { lo: 120, hi: 600, drift: 0.0625 }], ['drone', -37, { f: 55, parts: [1, 0.5, 0.25], swell: 0.125 }]], spots: [['pan_clink', [6, 12], -29, 0.5, [-0.8, 0.8]], ['chain', [7, 13], -31, 0.5, [-0.8, 0.8]], ['settle', [10, 18], -32, 0.6, [-0.8, 0.8]]] },
 
   // THE VERTEBRAE
   B1: { d: V, note: 'Overlook Spine: a hot draft rising, chimneys roaring, hammers far below in threes.', bed: [['air', -27, { lo: 300, hi: 1400, drift: 0.125 }], ['rumble', -27, { f: 90 }], ['cycle', -32, { period: 4, kind: 'hammer', pan: 0.4, follow: 0.33 }]], spots: [['hammer_far', [5, 10], -30, 0.9, [-1, 1]], ['steam_vent', [8, 14], -30, 0.6, [-1, 1]]] },
@@ -181,6 +185,9 @@ export const ROOMS = {
   B6: { d: V, note: 'Counterweight Pit: the weight swinging somewhere above, chains, a deep pit.', bed: [['rumble', -25, { f: 50 }], ['cycle', -31, { period: 8, kind: 'pendulum', pan: 0, follow: 0 }], ['air', -33, { lo: 150, hi: 600 }]], spots: [['chain', [6, 11], -29, 0.6, [-0.8, 0.8]], ['groan', [10, 16], -30, 0.8, [-1, 1]]] },
   B7: { d: V, note: 'Gear Teeth: gears meshing at a quick count, a whine, metal grinding metal.', bed: [['cycle', -29, { period: 0.5, kind: 'gear', pan: 0.3, follow: 0.5 }], ['hum', -33, { f: 92.5, parts: [1, 0.3, 0.6, 0.1], beat: 0.4 }], ['rumble', -31, { f: 80 }]], spots: [['grind', [6, 12], -29, 0.5, [-0.8, 0.8]], ['ratchet', [7, 12], -31, 0.5, [-0.8, 0.8]], ['hammer_far', [10, 16], -33, 0.9, [-1, 1]]] },
   B8: { d: V, note: 'Shutter Works: bellows pumping the shutters, motors, rattling plates.', bed: [['cycle', -27, { period: 4, kind: 'bellows', pan: -0.3, follow: 0.5 }], ['hum', -33, { f: 75, parts: [1, 0.5, 0.25], beat: 0.2 }], ['rumble', -31, { f: 70 }]], spots: [['chain', [6, 11], -30, 0.4, [-0.8, 0.8]], ['steam_vent', [7, 12], -30, 0.4, [-1, 1]], ['ratchet', [9, 15], -32, 0.6, [-0.8, 0.8]]] },
+  // The Mending Loft: a quiet sewing floor off the Repair Bay; the workshop's hum through the wall,
+  // a spool ticking, a ratchet now and then.
+  B13: { d: V, note: 'Mending Loft: a quiet sewing floor off the Repair Bay; the workshop hum through the wall, a spool ticking.', bed: [['hum', -35, { f: 50, parts: [1, 0.5, 0.25], beat: 0.1 }], ['air', -34, { lo: 300, hi: 1200, drift: 0.0625 }], ['rumble', -33, { f: 70 }]], spots: [['ratchet', [7, 13], -31, 0.3, [-0.8, 0.8]], ['creak', [6, 11], -32, 0.4, [-0.8, 0.8]], ['chain', [9, 15], -33, 0.5, [-0.8, 0.8]]] },
 
   // THE REGISTRY. vox: the vowel share of the room's friction (rises C1 -> C8).
   C1: { d: R, note: 'Rail Window: wind through stretched membranes, pages lifting. Pure friction (vox 0.1).', bed: [['air', -28, { lo: 800, hi: 4000, drift: 0.125 }], ['breath', -30, { period: 8, vox: 0.1, vowel: 'i' }]], spots: [['page', [4, 9], -29, 0.4, [-1, 1]], ['membrane', [9, 15], -30, 0.6, [-1, 1]], ['rail_tick', [8, 14], -32, 0.6, [-0.8, 0.8]]] },
@@ -193,9 +200,12 @@ export const ROOMS = {
   C8: { d: R, note: 'Registrar Hall: vast and choral; the hall itself breathes "ah"; the registry clock (vox 1).', bed: [['breath', -27, { period: 8, vox: 1, vowel: 'a', f: 49 }], ['cycle', -32, { period: 1, kind: 'clock', pan: 0.2, follow: 0 }], ['rumble', -31, { f: 45 }]], spots: [['choir_far', [9, 15], -31, 0.9, [-1, 1]], ['whisper', [7, 12], -32, 0.6, [-1, 1]], ['stamp', [10, 16], -33, 0.8, [-1, 1]]] },
   // MV-04: the Clerk's Office, a side room of the hall; smaller and drier, the clock nearer (vox 0.9).
   C9: { d: R, note: "Clerk's Office: a close copy room off the throat; the copying clock near, a half-voiced \"ah\" (vox 0.9).", bed: [['breath', -29, { period: 8, vox: 0.9, vowel: 'a', f: 55 }], ['cycle', -30, { period: 1, kind: 'clock', pan: -0.2, follow: 0.3 }], ['rumble', -33, { f: 50 }]], spots: [['whisper', [6, 10], -33, 0.6, [-1, 1]], ['stamp', [5, 12], -32, 0.8, [-1, 1]]] },
+  C13: { d: R, note: 'Bell Chapel: a cold chapel under the Registrar Hall; a slow bell far off, gear teeth ticking in the walls.', bed: [['hum', -35, { f: 44, parts: [1, 0.5, 0.25], beat: 0.08 }], ['air', -34, { lo: 250, hi: 1000, drift: 0.05 }], ['rumble', -33, { f: 55 }]], spots: [['ratchet', [8, 14], -32, 0.3, [-0.8, 0.8]], ['chain', [9, 15], -33, 0.5, [-0.8, 0.8]]] },
 };
-// New rooms from the room editor borrow a shipped room's ambience (custom.js likeOf).
-for (const id of customRoomIds()) if (!ROOMS[id]) ROOMS[id] = ROOMS[likeOf(id)] || ROOMS.A2;
+// New rooms from the room editor borrow a shipped room's ambience: the room's own `ambience`
+// choice when it names one, else the room it is `like` (custom.js likeOf), else the district
+// default (../room-sound.js resolveAmbience).
+for (const id of customRoomIds()) if (!ROOMS[id]) ROOMS[id] = ROOMS[resolveAmbience(id, CUSTOM.rooms[id], likeOf(id))] || ROOMS.A2;
 export const ROOM_IDS = Object.keys(ROOMS);
 
 // Render a room's bed as a seamless stereo loop of BED_SEC seconds. Periodic layers line up with

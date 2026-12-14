@@ -1,0 +1,3 @@
+/* JUMP room editor: draggable doors (the gold frames on the room canvas). */
+#doors .item.doorsel { border-color: var(--gold); background: var(--sel); }
+#doors .item.doorsel .doorname { color: var(--gold); }

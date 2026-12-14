@@ -132,7 +132,8 @@ test('cradle: never persisted (save format unchanged); loading a save settles at
   const rawText = globalThis.localStorage.getItem(saveMod.SAVE_KEY);
   assert.ok(rawText && !rawText.includes('cradle'), 'no cradle field in the save');
   assert.deepEqual(Object.keys(JSON.parse(rawText)).sort(),
-    ['complete', 'deaths', 'equipped', 'flags', 'guns', 'hits', 'hook', 'modules', 'rest', 'rests', 'seenExits', 'shieldUsed', 'taken', 'time', 'v', 'visited'],
+    // bestTime comes from the separate-maps work (best finishing time per map), not the cradle.
+    ['bestTime', 'complete', 'deaths', 'equipped', 'flags', 'guns', 'hits', 'hook', 'modules', 'rest', 'rests', 'seenExits', 'shieldUsed', 'taken', 'time', 'v', 'visited'],
     'save keys unchanged');
 
   const t = makeSim('flat');

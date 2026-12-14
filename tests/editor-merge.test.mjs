@@ -1,8 +1,8 @@
-// Adding a friend's editor work to yours (editor/merge.js): nothing of yours is lost, clashing names
+// Adding a friend's editor work to yours (editor/shared/merge.js): nothing of yours is lost, clashing names
 // are renamed on their side and every reference follows.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeWork } from '../editor/merge.js';
+import { mergeWork } from '../editor/shared/merge.js';
 
 const art = c => ({ palette: { '.': null, a: c }, frames: [['aa', 'aa']], fps: 6 });
 const base = () => ({

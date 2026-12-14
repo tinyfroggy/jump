@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>JUMP · Enemy Editor</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="../shared/theme.css">
+  <script type="module" src="../shared/embed.js"></script>
+  <style>
+    main { grid-template-columns: 280px 1fr 330px; }
+    .list .item { cursor: pointer; display: flex; align-items: center; gap: 8px; }
+    .list .item.on { border-color: var(--gold); background: var(--sel); }
+    .list .item canvas { image-rendering: pixelated; background: #08070c; border: 1px solid var(--line); flex: none; }
+    .list .item .sub { color: var(--dim); font-size: 11px; }
+    .list .list-head { margin: 12px 0 4px; }
+    .list .list-head:first-child { margin-top: 0; }
+    .list .item.game { border-style: dashed; }
+    .list .item.game:hover { border-style: solid; border-color: var(--gold); }
+    .stage { display: grid; place-items: start center; padding: 14px; overflow: auto; }
+    .previewBox { width: min(620px, 100%); }
+    #preview { width: 100%; height: auto; display: block; image-rendering: pixelated; background: #08070c; border: 1px solid var(--line); border-radius: 4px; }
+    .moveGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 4px 0; }
+    .moveCard { text-align: left; padding: 8px; display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
+    .moveCard.on { border-color: var(--gold); background: var(--sel); color: var(--text); }
+    .moveCard svg { width: 42px; height: 42px; color: var(--gold); }
+    .moveCard .mvLabel { font-weight: bold; line-height: 1.25; }
+    .moveCard .mvBlurb { color: var(--dim); font-size: 11px; line-height: 1.3; }
+    .drawGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 4px 0; }
+    .drawPick { padding: 6px; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+    .drawPick.on { border-color: var(--gold); background: var(--sel); }
+    .drawPick canvas { image-rendering: pixelated; background: #08070c; }
+    .drawPick span { font-size: 10px; word-break: break-all; text-align: center; line-height: 1.2; }
+    .seg { display: flex; gap: 4px; }
+    .seg button.on { background: var(--sel); border-color: var(--gold); color: var(--gold); }
+    input[type=range] { flex: 1; min-width: 0; padding: 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>ENEMY EDITOR</h1>
+    <button id="new" data-icon="plus" title="Make a new enemy">New enemy</button>
+    <span class="sep"></span>
+    <button id="save" class="primary" data-icon="save" title="Save into the game (Ctrl+S)">Save</button>
+    <span class="grow"></span>
+    <a href="../rooms/" data-icon="tiles" title="Build rooms and place your enemies there">Room editor</a>
+    <a href="../art/" data-icon="image" title="Draw characters, enemies, blocks, backgrounds">Art editor</a>
+    <button id="help" class="ic" data-icon="help" title="Help and keys">Help</button>
+  </header>
+  <main>
+    <aside>
+      <h2 data-icon="skull">Enemies</h2>
+      <div class="list" id="enemyList"></div>
+      <div class="hint" style="margin-top:8px" data-fold>Place an enemy in a room with the Room editor: it is under “Your enemies” by its number (1 to 9). Draw its picture in the Art editor first, then pick it here.</div>
+    </aside>
+    <div class="stage" id="stage">
+      <div class="previewBox">
+        <canvas id="preview" width="480" height="270"></canvas>
+        <div class="hint" id="previewHint" style="margin-top:6px">Watch it move. The hero is just standing there.</div>
+      </div>
+    </div>
+    <aside class="right">
+      <h2 data-icon="pencil">Enemy</h2>
+      <div id="settings"></div>
+      <h2 data-icon="check">Checks</h2>
+      <div class="msg" id="msg"><span class="hint">Save puts your enemies into the game. Then place them in rooms with the Room editor.</span></div>
+    </aside>
+  </main>
+  <footer>
+    <span id="state"></span><label class="tog" data-icon="save" title="Auto-save: saves into the game a few seconds after each change (and at least once a minute)"><input type="checkbox" id="autosave" checked>auto-save</label><span class="grow"></span><span id="server"></span>
+  </footer>
+  <dialog id="dlg"></dialog>
+  <script type="module" src="enemies.js"></script>
+</body>
+</html>

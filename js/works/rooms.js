@@ -4,11 +4,11 @@
 //   g: weapon id   m: module id   n: npc id   l: flag set by the lever   j / u: { to: room } for the
 //   lift / arch hatch   i: lore id   S: sign ({ keys, pad } or text)
 // cond: { H: flag that opens the room's shutter tiles, ':': flag that lowers its ladder rungs }
-// boss: 'counterweight' | 'registrar' | 'clerk' (room is an arena: G tiles close while the fight runs)
+// boss: 'counterweight' | 'registrar' | 'clerk' | 'weighmaster' | 'matron' | 'abbess' (room is an arena: G tiles close while the fight runs)
 // entries: explicit respawn cell [col, row] for a door key (feet stand in that cell)
 import { MAPS, DOORS, DOOR_GEOM, DOOR_TABLE } from './room-maps.js';
 import { DISTRICTS } from './layout.js';
-import { CUSTOM, customRoomIds } from './custom.js';
+import { CUSTOM, customRoomIds, worldOf, customWorlds, MAIN_WORLD, GAME_BOSSES } from './custom.js';
 
 const k = (keys, pad) => ({ keys, pad });
 
@@ -46,23 +46,37 @@ const META = {
   C7: { name: 'Archive Gate', cond: { H: 'shutter:C2' }, params: { l: ['lift:C7', 'shutter:C2'], j: [{ to: 'A7' }] } },
   C8: { name: 'Registrar Hall', boss: 'registrar', entries: { C7: [4, 15] } },
   C9: { name: "Clerk's Office", boss: 'clerk', entries: { C6: [2, 23] }, params: { i: ['clerk'] } },
+  A13: { name: 'Weighing Hall', boss: 'weighmaster', entries: { A7: [2, 9] } },
+  B13: { name: 'Mending Loft', boss: 'matron', entries: { B3: [2, 15] } },
+  C13: { name: 'Bell Chapel', boss: 'abbess', entries: { B1: [27, 13] } },
 };
 
 // The room editor's additions (./custom.js): new rooms, and new params for repainted shipped rooms.
 for (const id of customRoomIds()) if (!META[id]) {
   const c = CUSTOM.rooms[id];
-  META[id] = { name: c.name || id, custom: true, ...(c.params ? { params: c.params } : {}), ...(c.entries ? { entries: c.entries } : {}), ...(c.cond ? { cond: c.cond } : {}) };
+  META[id] = { name: c.name || id, custom: true, ...(c.params ? { params: c.params } : {}), ...(c.entries ? { entries: c.entries } : {}), ...(c.cond ? { cond: c.cond } : {}),
+    ...(GAME_BOSSES.includes(c.boss) ? { boss: c.boss } : {}) };
 }
 for (const [id, o] of Object.entries(CUSTOM.overrides)) if (META[id] && o && o.params) META[id] = { ...META[id], params: o.params };
+
+// The save flag set when a room's boss is beaten. A shipped room keeps the old 'boss:<name>'; a new
+// room holding a game boss gets its own 'boss:<name>@<room>', so the two never stand in for each other.
+export const bossFlag = (id, def) => (def && def.boss ? (def.custom ? `boss:${def.boss}@${id}` : `boss:${def.boss}`) : null);
 
 export const ROOMS = {};
 for (const [id, m] of Object.entries(META)) {
   const d = DISTRICTS[id[0]];
-  ROOMS[id] = { ...m, district: id[0], zone: d.name, zoneId: d.zone, map: MAPS[id] };
+  ROOMS[id] = { ...m, district: id[0], zone: d.name, zoneId: d.zone, map: MAPS[id], world: worldOf(id) };
 }
 export { DOORS, DOOR_GEOM, DOOR_TABLE };
 export const START_ROOM = 'A1';
 export const ROOM_ORDER = Object.keys(META);
+
+// The maps: The Unending Works ('main') and the editors' separate maps (js/works/custom.js), each
+// with its start room and its rooms. A run plays one map; its rooms are the only ones it can save.
+export const WORLDS = { [MAIN_WORLD]: { id: MAIN_WORLD, name: 'The Unending Works', start: START_ROOM, rooms: ROOM_ORDER.filter(id => worldOf(id) === MAIN_WORLD) } };
+for (const w of customWorlds()) if (ROOMS[w.start]) WORLDS[w.id] = { ...w, rooms: ROOM_ORDER.filter(id => worldOf(id) === w.id) };
+export const worldIdOf = w => (WORLDS[w] ? w : MAIN_WORLD);
 
 // Rooms with a rest (an 'r' in the map). Read from the maps so authoring can never desync.
 export const REST_ROOMS = ROOM_ORDER.filter(id => MAPS[id] && MAPS[id].some(l => l.includes('r')));

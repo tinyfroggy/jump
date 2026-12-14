@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GLYPHS, FOE_KINDS } from '../editor/common.js';
+import { GLYPHS, FOE_KINDS } from '../editor/shared/common.js';
 import { AIR_BODIES, checkAirBodies } from '../tools/works/custom-apply.mjs';
 import { MAPS } from '../js/works/room-maps.js';
 

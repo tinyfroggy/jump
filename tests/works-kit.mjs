@@ -4,6 +4,7 @@
 // is imported, so the rule tests never depend on the designers' room geometry. Their ids start
 // with 'Z' and are not in ROOM_ORDER, so a save never keeps a rest in them (the save validator
 // only knows real rooms); save tests use real rooms through devEnterRoom.
+import assert from 'node:assert/strict';
 import { makeSim, STEP, TILE } from './harness.mjs';
 import { ROOMS, ROOM_ORDER } from '../js/works/rooms.js';
 import { RECTS } from '../js/works/layout.js';
@@ -66,6 +67,14 @@ for (const [id, def] of Object.entries(rooms)) {
 }
 export const TEST_ROOMS = Object.keys(rooms);
 export const REAL_ROOMS = ROOM_ORDER.filter(id => !id.startsWith('Z'));
+
+// A room test names the doors that room is built around. Other rooms may add doors to it later
+// (a new side room off A7, say), so extra doors are allowed here; they are never unchecked, because
+// works-doors.test.mjs checks every door in the table (real room, one door back, same world span).
+export function assertDoorsInclude(s, room, want) {
+  const have = s.world.works.info.doors.map(d => d.to);
+  for (const to of want) assert.ok(have.includes(to), `${room} has a door to ${to} (its doors: ${have.join(', ')})`);
+}
 
 export const works = await import('../js/works/run.js');
 export const hookMod = await import('../js/works/hook-ability.js');

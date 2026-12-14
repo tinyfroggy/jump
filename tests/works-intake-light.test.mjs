@@ -1,9 +1,12 @@
 // Intake lighting plate (js/works/art/astra/world.js room() + its lighting painter):
-// an extra cached, transparent, static background plate in A1-A4 only, drawn via
-// g.drawImage after the back wall and animate hook and before the shared dust,
-// disabled at low detail / high contrast / hideSky / hideWall, and rebuilt only
-// when f.grid.version or the level object changes. Dust must honour the
-// particles strings 'off' and 'reduced' in A1-A4.
+// an extra cached, transparent, static background plate in A1-A8 and the lit
+// District B rooms B1/B3/B4 only (world.js intakeRooms, lighting.js intakeLights),
+// drawn via g.drawImage after the back wall and animate hook and before the
+// shared dust, disabled at low detail / high contrast / hideSky / hideWall, and
+// rebuilt only when f.grid.version or the level object changes. Dust must honour
+// the particles strings 'off' and 'reduced' in the lit rooms; District B dust
+// is #e2966788 (world.js: lift = f.id[0] === 'B') where District A dust is
+// #bdc9bb70.
 // The plate's state key is not assumed: it is the drawImage image that is neither
 // the baked far sky nor the baked wall.
 import { test } from 'node:test';
@@ -64,9 +67,12 @@ function render(scene, st, f) {
   return { log, created: creations - before, extras: extrasOf(log, st), draws: log.filter(e => e.type === 'drawImage') };
 }
 
-test('intake light: plate drawn only in A1-A4, after wall+animate, before dust', () => {
+test('intake light: plate drawn only in A1-A8 + B1/B3/B4, after wall+animate, before dust', () => {
   const marked = room(() => {}, p => p.box(MARK, 1, 2, 3, 4));
-  for (const id of ['A1', 'A2', 'A3', 'A4']) {
+  // synthLevel('B1') is only 30x17 (480x272) while overlookSpine in lighting.js
+  // paints at y >= 2432 and x >= 944 on the real 1440x2720 level; the plate is
+  // still created at the synth level's size and drawn exactly once, in order.
+  for (const id of ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B1', 'B3', 'B4']) {
     const level = synthLevel(id), st = marked.bake(frame(id, level)), r = render(marked, st, frame(id, level));
     assert.equal(r.extras.length, 1, `${id}: exactly one extra plate`);
     const [plate] = r.extras;
@@ -74,12 +80,13 @@ test('intake light: plate drawn only in A1-A4, after wall+animate, before dust',
     const wall = r.log.findIndex(e => e.type === 'drawImage' && e.img === st.wall);
     const animate = r.log.findIndex(e => e.type === 'fillRect' && e.style === MARK);
     const draw = r.log.findIndex(e => e.type === 'drawImage' && e.img === plate);
-    const dust = r.log.findIndex(e => e.type === 'fillRect' && e.style === DUST_A);
+    const dustColour = id[0] === 'B' ? '#e2966788' : DUST_A;
+    const dust = r.log.findIndex(e => e.type === 'fillRect' && e.style === dustColour);
     assert.ok(wall >= 0 && animate > wall && draw > animate && dust > draw, `${id}: wall < animate < plate < dust`);
   }
-  for (const id of ['A5', 'A7', 'B1', 'B3', 'C2', 'C5']) {
+  for (const id of ['B2', 'B5', 'B7', 'B8', 'C2', 'C5']) {
     const level = synthLevel(id), scene = room(() => {}), st = scene.bake(frame(id, level)), r = render(scene, st, frame(id, level));
-    assert.equal(r.extras.length, 0, `${id}: no intake plate outside A1-A4`);
+    assert.equal(r.extras.length, 0, `${id}: no intake plate outside the lit rooms`);
     assert.ok(r.draws.some(d => d.img === st.wall), `${id}: wall still drawn`);
   }
 });
@@ -152,12 +159,13 @@ test('intake light: disabled at low detail, high contrast, hideSky and hideWall'
   }
 });
 
-test('intake dust: particles off draws none, reduced draws fewer, in A1-A4', () => {
+test('intake dust: particles off draws none, reduced draws fewer, in A1-A8 + B1/B3/B4', () => {
   const scene = room(() => {});
-  for (const id of ['A1', 'A2', 'A3', 'A4']) {
+  for (const id of ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B1', 'B3', 'B4']) {
     const level = synthLevel(id), st = scene.bake(frame(id, level));
+    const dustColour = id[0] === 'B' ? '#e2966788' : DUST_A;
     const count = particles => render(scene, st, frame(id, level, { particles }))
-      .log.filter(e => e.type === 'fillRect' && e.style === DUST_A).length;
+      .log.filter(e => e.type === 'fillRect' && e.style === dustColour).length;
     const full = count('full');
     assert.ok(full > 0, `${id}: dust drawn at particles full`);
     assert.equal(count('off'), 0, `${id}: no dust when particles off`);

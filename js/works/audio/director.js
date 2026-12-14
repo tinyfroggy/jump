@@ -17,7 +17,8 @@
 //   anything else waits HYST seconds of agreement (no flapping at a district border), then moves
 //   on the next phrase of the playing cue (or the next bar when the phrase is more than 6 s away);
 //   intensity rises at once and falls only after FALL seconds of calm.
-const DISTRICT_CUE = { A: 'intake', B: 'vertebrae', C: 'registry' };
+import { DISTRICT_MUSIC, isMusicTrack } from '../room-sound.js';
+const DISTRICT_CUE = DISTRICT_MUSIC;
 const BOSS_CUES = { counterweight: ['cw1', 'cw2'], registrar: ['reg1', 'reg2', 'reg3'], clerk: ['reg1', 'reg2'] };
 export const HYST = 2.5;
 export const FALL = 4;
@@ -42,7 +43,10 @@ export function createDirector() {
     }
     if (s.ui === 'rest') return { cue: 'rest', when: 'bar', fade: 2 };
     if (s.scene === 'awakening') return { cue: null };
-    return { cue: DISTRICT_CUE[s.district] || 'intake' };
+    // A new room's own music (the snapshot's `music`, resolved in ./observer.js) replaces its
+    // district's cue; boss, rest, ending and title still win above. It reaches the switch below
+    // through the same hysteresis and phrase crossfade a district border uses.
+    return { cue: isMusicTrack(s.music) ? s.music : DISTRICT_CUE[s.district] || 'intake' };
   }
 
   function update(s, now) {

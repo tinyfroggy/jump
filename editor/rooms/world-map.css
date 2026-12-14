@@ -1,0 +1,2 @@
+/* World map panel (editor/rooms/world-map.js): the hover tooltip naming the room under the cursor. */
+.map-tip { position: fixed; z-index: 100; max-width: 240px; padding: 5px 9px; background: #0b0a10f2; border: 1px solid var(--line); border-radius: 5px; color: var(--text); font-size: 12px; line-height: 1.45; pointer-events: none; white-space: pre-line; box-shadow: 0 4px 14px #0008; }

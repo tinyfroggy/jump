@@ -11,6 +11,9 @@ export const VESSELS = [
   { room: 'B5', kind: 'closet', c: 28, r: 117, dir: 1 },  // Chute Sluice, deep east corner
   { room: 'B8', kind: 'closet', c: 138, r: 15, dir: -1 }, // Shutter Works, under the flayers
   { room: 'C4', kind: 'pocket', c: 5, r: 64, dir: -1 },   // Hanging Rail, west wall low down
+  { room: 'A13', kind: 'closet', c: 28, r: 13, dir: 1 },  // Weighing Hall, the Weighmaster's reward
+  { room: 'B13', kind: 'closet', c: 28, r: 15, dir: 1 },  // Mending Loft, the Stitch Matron's reward
+  { room: 'C13', kind: 'closet', c: 1, r: 15, dir: -1 },  // Bell Chapel, the Cog Abbess's reward
 ];
 
 export function stampVessels(R, errors) {

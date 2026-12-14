@@ -6,6 +6,7 @@
     "setup": "git config core.hooksPath .githooks",
     "start": "node tools/serve.mjs",
     "test": "node --test \"tests/*.test.mjs\"",
+    "check": "node tools/check.mjs",
     "measure": "node tests/measure.mjs"
   }
 }

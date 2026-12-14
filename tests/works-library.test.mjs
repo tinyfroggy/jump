@@ -5,7 +5,7 @@ import { effectCanvas } from '../js/works/art/astra/library.js';
 import { drawItem, forgetArt, paintBlocks } from '../js/works/custom-art.js';
 import { ENV_OPTS } from '../js/env/env.js';
 import { checkArt } from '../tools/works/custom-apply.mjs';
-import { mergeWork } from '../editor/merge.js';
+import { mergeWork } from '../editor/shared/merge.js';
 
 function canvasDocument() {
   const canvases = [];

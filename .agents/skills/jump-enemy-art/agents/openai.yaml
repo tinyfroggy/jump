@@ -1,0 +1,4 @@
+interface:
+  display_name: "JUMP Enemy Art"
+  short_description: "Draw detailed gothic pixel enemies for JUMP"
+  default_prompt: "Use $jump-enemy-art to draw one original enemy, compare its poses with the approved examples, and show it in the room."
