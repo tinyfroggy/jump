@@ -172,3 +172,26 @@ dialog.rooms-dlg { width: min(940px, 94vw); }
 .room-id { color: var(--gold); font-weight: bold; }
 .room-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .room-sub { color: var(--dim); font-size: 11px; }
+/* Reusable lighting and hardware in Room editor → Art layers. */
+#libraryTabs, #libraryCards { display:grid; gap:4px; }
+#libraryTabs { grid-template-columns:repeat(3, 1fr); margin-bottom:6px; }
+#libraryTabs button { justify-content:center; padding:5px 3px; font-size:12px; }
+#libraryCards { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+#libraryCards button { display:grid; gap:0; padding:0; overflow:hidden; font-size:12px; }
+#libraryCards canvas { width:100%; image-rendering:pixelated; }
+#libraryCards span { padding:4px 0; }
+#libraryHint { margin-top:7px; min-height:34px; }
+#artRight { padding-bottom:12px; border-bottom:1px solid var(--line); margin-bottom:12px; }
+#itemProps select { flex:1; min-width:0; }
+.effectName { display:flex; justify-content:space-between; align-items:center; color:var(--gold); padding:6px 0; }
+.effectName small { color:var(--dim); }
+.effectControl { display:grid; grid-template-columns:76px 1fr 46px; align-items:center; gap:5px; margin:4px 0; }
+.effectControl input { min-width:0; width:100%; accent-color:var(--gold); padding:0; cursor:pointer; }
+.effectControl input[type=color] { grid-column:2; width:72px; }
+.effectControl:has([type=color]) { grid-template-columns:76px 1fr 70px; }
+.effectControl output { text-align:right; font-size:12px; }
+.effectControl label { color:var(--dim); }
+#libraryCards[data-group="Rooms"] { grid-template-columns:1fr; }
+#libraryCards[data-group="Rooms"] button { grid-template-columns:96px 1fr; align-items:center; }
+#libraryCards[data-group="Rooms"] small { color:var(--dim); display:block; margin-top:4px; font-size:11px; }
+#libraryCards button:focus-visible { outline:2px solid var(--gold); outline-offset:1px; }

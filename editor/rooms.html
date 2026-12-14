@@ -64,6 +64,11 @@
           <label class="tog ic" data-icon="moon" title="Show the sky layer"><input type="checkbox" id="vSky" checked>sky</label>
           <label class="tog ic" data-icon="building" title="Show the back layer"><input type="checkbox" id="vBack" checked>back</label>
           <label class="tog ic" data-icon="leaf" title="Show the front layer"><input type="checkbox" id="vFront" checked>front</label></div>
+        <h2 data-icon="sparkle">Room library</h2>
+        <div id="libraryTabs" aria-label="Library categories"></div>
+        <div id="libraryCards"></div>
+        <div id="libraryHint" class="hint"></div>
+        <button id="pasteArt" title="Paste a copied light or drawing here (Ctrl+V)">Paste from room</button>
         <h2 data-icon="image">Place a drawing</h2>
         <div class="hint" data-fold>Pick a drawing, then click in the room. Drag to move it, Shift snaps to 8 pixels, arrows nudge it, Delete removes it.</div>
         <div class="row" style="flex-wrap:nowrap"><label class="ic" data-icon="layers" title="The layer new pictures go on" style="min-width:0;color:var(--dim)">on layer</label><select id="newLayer" title="The layer new pictures go on" style="flex:1;min-width:0"><option value="sky">Sky (behind the walls)</option><option value="back" selected>Back (in front of the walls)</option><option value="front">Front (over the player)</option></select></div>
@@ -78,6 +83,14 @@
     <div class="viewbar"><button id="playDataBtn" data-icon="skull" title="Show play data on this room: deaths and time spent (D)">Play data</button><button id="jumpGuide" data-icon="up" title="Show where the hero can jump from the tile under the mouse (J)">Jump guide</button><button id="zout" class="ic" data-icon="minus" title="Zoom out (-)">Zoom out</button><button id="zin" class="ic" data-icon="plus" title="Zoom in (+)">Zoom in</button><button id="fitv" data-icon="fit" title="Fit and centre (0)">Centre</button></div>
     </div>
     <aside class="right">
+      <div id="artRight" hidden>
+        <h2 data-icon="palette">Room look</h2>
+        <div id="look"></div>
+        <h2 data-icon="target">Selected</h2>
+        <div id="itemProps"></div>
+        <h2 data-icon="layers">Art in this room</h2>
+        <div class="list" id="items"></div>
+      </div>
       <h2 data-icon="map">World map</h2>
       <div class="row"><select id="world" title="Which map you are building: the game's own, or a separate map of yours that starts from one room" style="width:100%"></select></div>
       <canvas id="map" width="270" height="300" style="width:270px;height:300px;image-rendering:pixelated;cursor:grab;background:#08070c;border:1px solid var(--line)"></canvas>
@@ -91,14 +104,6 @@
         <div id="doors"></div>
         <h2 data-icon="text">Texts and parameters</h2>
         <div id="params"></div>
-      </div>
-      <div id="artRight" hidden>
-        <h2 data-icon="palette">Room look</h2>
-        <div id="look"></div>
-        <h2 data-icon="target">Selected</h2>
-        <div id="itemProps"></div>
-        <h2 data-icon="layers">Pictures in this room</h2>
-        <div class="list" id="items"></div>
       </div>
       <h2 data-icon="check">Checks</h2>
       <div class="msg" id="msg"><span class="hint">Validate runs the same checks as the game build.</span></div>

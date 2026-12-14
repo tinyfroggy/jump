@@ -7,6 +7,7 @@ import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, worldOf, WORLD_RE, MAIN
 import { RECTS } from '../../js/works/layout.js';
 import { roomSoundErrors } from '../../js/works/room-sound.js';
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/boss-moves.js';
+import { EFFECTS } from '../../js/works/art/astra/library.js';
 
 // Glyphs an editor may place: collision tiles, entities and the editors' own foes (digits).
 const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwKPF';
@@ -111,10 +112,16 @@ export function checkArt(R, errors) {
     if (!s || typeof s !== 'object') { errors.push(`scenery ${id}: not an object`); continue; }
     (Array.isArray(s.items) ? s.items : []).forEach((it, i) => {
       if (!it || typeof it !== 'object') { errors.push(`scenery ${id} #${i + 1}: not an item`); return; }
-      sprite(`scenery ${id} #${i + 1}`, it.art);
+      const where = `scenery ${id} #${i + 1}`;
+      if (it.effect != null) {
+        if (typeof it.effect !== 'string' || !Object.hasOwn(EFFECTS, it.effect)) errors.push(`${where}: unknown effect '${it.effect}'`);
+        if (it.tint != null && (typeof it.tint !== 'string' || !/^#[0-9a-f]{6}$/i.test(it.tint))) errors.push(`${where}: tint must be a six digit hex colour`);
+        if (it.art != null) sprite(where, it.art);
+      } else sprite(where, it.art);
       if (!LAYERS.includes(it.layer)) errors.push(`scenery ${id} #${i + 1}: layer must be sky, back or front`);
       if (!Number.isFinite(it.x) || !Number.isFinite(it.y)) errors.push(`scenery ${id} #${i + 1}: needs a position`);
     });
+    if (s.edgeShadows != null && typeof s.edgeShadows !== 'boolean') errors.push(`scenery ${id}: edgeShadows must be true or false`);
     for (const [at, name] of Object.entries(s.tiles || {})) {
       const m = /^(\d+),(\d+)$/.exec(at);
       if (!m || +m[1] >= R[id].w || +m[2] >= R[id].h) errors.push(`scenery ${id}: block '${name}' outside the room at ${at}`);

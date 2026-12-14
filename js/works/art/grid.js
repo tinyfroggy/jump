@@ -26,13 +26,19 @@ export function b3Grid(level) {
 //   A broken cracked / reinforced wall reads 'air'.
 //   solid(c, r): blocks movement (solid, cracked, reinforced, anchor; outside the room too)
 //   glyph(c, r): the live map character ('#' outside); authored(c, r): the room's authored map
-//     (shows 'H' shutter and ':' ladder cells, which the live map turns into '#'/'.' or '='/'.')
+//     (shows 'H' shutter and ':' ladder cells, which the live map turns into '#'/'.' or '='/'.').
+//     authored(c, r) reads MAPS[id] by default (the game's shipped maps, so live-only
+//     conversions above still show their authored glyph); pass an authoredOverride — the
+//     editor's current grid, as string rows or rows of characters — to preview edits
+//     that are not in MAPS yet. Cells past the end of the authored map (a resized
+//     editor grid) fall back to the live glyph instead of reading stale/short rows.
 //   version: changes when a wall breaks (the terrain cache key)
 const KIND = { '#': 'solid', '=': 'oneway', '%': 'crumble', X: 'cracked', Y: 'reinforced', '^': 'spike', v: 'spike', '<': 'spike', '>': 'spike', '~': 'slag', A: 'anchor', G: 'gate' };
 const SOLIDS = new Set(['solid', 'cracked', 'reinforced', 'anchor']);
-export function richGrid(level) {
-  const map = level.glyph, cols = level.cols, rows = level.rows, def = level.def || {};
-  const authoredMap = MAPS[def.id] || null;
+export function richGrid(level, authoredOverride = null) {
+  const map = level.glyph, cols = level.cols, rows = level.rows, id = level.def?.id;
+  // The editor may pass its current authored grid; gameplay uses the shipped map.
+  const authoredMap = Array.isArray(authoredOverride) ? authoredOverride : (MAPS[id] || null);
   const out = (c, r) => c < 0 || r < 0 || c >= cols || r >= rows;
   const kind = (c, r) => {
     if (out(c, r)) return 'solid';
@@ -41,11 +47,19 @@ export function richGrid(level) {
     return k;
   };
   return {
-    cols, rows, id: def.id, tile: TILE,
+    cols, rows, id, tile: TILE,
     kind,
     solid: (c, r) => SOLIDS.has(kind(c, r)),
     glyph: (c, r) => out(c, r) ? '#' : map[r][c],
-    authored: (c, r) => out(c, r) ? '#' : (authoredMap ? authoredMap[r][c] : map[r][c]),
+    authored: (c, r) => {
+      if (out(c, r)) return '#';
+      const aRow = authoredMap ? authoredMap[r] : undefined;
+      const ch = aRow ? aRow[c] : undefined;
+      if (ch !== undefined) return ch;
+      const liveRow = map ? map[r] : undefined;
+      const live = liveRow ? liveRow[c] : undefined;
+      return live !== undefined ? live : '#';
+    },
     version: level.cracked ? level.cracked.reduce((n, w) => n + (w.broken ? 1 : 0), 0) : 0,
   };
 }

@@ -37,6 +37,18 @@ With the dev server running, open http://127.0.0.1:8080/editor/ (or your port) :
 - **Room editor › Art layers** (Tab): place drawings on a room's sky, back and front layers (position, size, depth/parallax, see-through, repeat, animation), set the room's sky colours or hide its back wall.
 - **Art editor** (`editor/sprites.html`): pixel art up to 512 x 512 with palettes, brushes, shapes and frames. A drawing can become an enemy or boss (size 1-4, health up to 999, boss bar), a block (drawn over a game tile and behaving like it), or a reskin of any game sprite or enemy kind (`reskins`, including `player_*` and `weapon_*`).
 
+### Reusing room art and lighting
+
+Open **Room editor → Art layers → Room library**. Choose a thumbnail and move the pointer over the room to preview it. Click once to place it. Press Escape to cancel. Library items start on **Back**, behind the terrain and player. Drag to move, hold Shift to snap, or select an item by name in **Art in this room** when several overlap.
+
+- **Lights** places one beam, glow or shadow. Adjust colour, intensity and size under **Selected**. Mirror a slanted beam to change its direction.
+- **Rooms** places the original A1–A4 lighting on a transparent layer. Centre it in a room with matching dimensions or scale it to fit. The colours in a complete arrangement stay linked. Use individual lights to mix colours independently.
+- **Props** places decorative figures, braces and wall fittings. They have no collision.
+- **Platform shadows** follow the room's actual walls and platforms, including edits and broken walls. A1–A4 have this built in. B6 uses a separate renderer.
+- **Copy** and **Paste from room** (Ctrl/Cmd+C and Ctrl/Cmd+V) carry a placed item and its settings between rooms in the same editor tab. Use **Duplicate** (Ctrl/Cmd+D) for a nearby copy. Save and export include the settings, so there is no separate image to copy.
+
+Game settings for low detail and high contrast hide the library lights and platform shadows. The Art layers view shows the full-detail composition. **Cut** remains available for static sections of painted rooms.
+
 The runtime for drawings, layers, blocks and reskins is `js/works/custom-art.js`; `tools/works/custom-apply.mjs` (`checkArt`) validates them.
 
 Both save into `js/works/custom-data.js` through the dev server (`POST /__dev/custom`, loopback and same origin only), which then runs `tools/works/author-works.mjs` to validate the data and regenerate `js/works/room-maps.js`. A failed check changes nothing. With the file empty, the game is exactly as authored (`tests/editor-custom.test.mjs`). The play-test is `/?playtest=<room>[&from=<room>][&grant=none]`. It is a developer run, so it never reads or writes the save. Commit `custom-data.js` and `room-maps.js` together.

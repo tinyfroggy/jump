@@ -1,7 +1,7 @@
 import { makeCanvas } from '../../../core/art.js';
 import { pen, salt, iron, reed } from './engraving.js';
 import { intakeTile, intakeFittings } from './terrain.js';
-import { paintIntakeLight } from './lighting.js';
+import { paintIntakeLight, paintEdgeShadows } from './lighting.js';
 import { sceneryOf, drawSky, drawLayer } from '../../custom-art.js';
 
 const districts = {
@@ -19,11 +19,20 @@ const intakeRooms = new Set(['A1', 'A2', 'A3', 'A4']);
 // Lighting is fixed by the level's immutable geometry/id, so the level
 // itself is the key; a grid version change forces a rebuild.
 const intakePlates = new WeakMap();
+const edgeShadowPlates = new WeakMap();
 function intakePlate(f) {
   const version = f.grid?.version, held = intakePlates.get(f.level);
   if (held?.version === version) return held.canvas;
   const canvas = plate(f.level.width, f.level.height, (p) => paintIntakeLight(p, f));
   intakePlates.set(f.level, { version, canvas });
+  return canvas;
+}
+
+function edgeShadowPlate(f) {
+  const version = f.grid?.version, held = edgeShadowPlates.get(f.level);
+  if (held?.version === version) return held.canvas;
+  const canvas = plate(f.level.width, f.level.height, (p) => paintEdgeShadows(p, f.grid));
+  edgeShadowPlates.set(f.level, { version, canvas });
   return canvas;
 }
 
@@ -365,6 +374,7 @@ export function room(draw, animate, sky, bridge) {
       // The art editor's room settings and sky layer (js/works/custom-art.js).
       const own = sceneryOf(f.id),
         intake = intakeRooms.has(f.id);
+      const edgeShadows = !intake && own?.edgeShadows === true && f.opts.detail !== 'low' && !f.opts.highContrast;
       if (own && own.hideSky) drawSky(g, own);
       else g.drawImage(far, -Math.round(x * k), -Math.round(y * k));
       if (own) drawLayer(g, f.id, 'sky', f.cam, f.level, t, f.opts.parallax);
@@ -385,6 +395,9 @@ export function room(draw, animate, sky, bridge) {
       ) {
         const light = intakePlate(f);
         if (light) g.drawImage(light, 0, 0);
+      } else if (edgeShadows) {
+        const shadows = edgeShadowPlate(f);
+        if (shadows) g.drawImage(shadows, 0, 0);
       }
       if (
         f.opts.detail !== 'low' && f.opts.particles !== false &&
