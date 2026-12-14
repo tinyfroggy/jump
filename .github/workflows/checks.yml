@@ -1,8 +1,8 @@
-# Every PR into main (and every merge) must pass the whole test suite and the door audit.
+# Every PR (into main, or stacked on another PR's branch) and every merge into main must pass the
+# whole test suite and the door audit.
 name: checks
 on:
   pull_request:
-    branches: [main]
   push:
     branches: [main]
 permissions:

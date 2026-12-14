@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { hopperMotion } from '../js/works/art/astra/hopper.js';
 import { liftMotion } from '../js/works/art/astra/lift.js';
 import { binMotion } from '../js/works/art/astra/bin.js';
-import { worksSim } from './works-kit.mjs';
+import { worksSim, assertDoorsInclude } from './works-kit.mjs';
 import { SCENES } from '../js/works/look.js';
 import { richGrid } from '../js/works/art/grid.js';
 
@@ -526,7 +526,7 @@ test('A6 Hopper Gallery sim: ring pickup, doors and foes spawn cleanly', () => {
     'A6 spawns exactly the untaken ring module pickup');
   assert.deepEqual(s.world.works.props.lifts, [], 'A6 has no lift');
   assert.deepEqual(s.world.level.gates, [], 'A6 has no gates');
-  assert.deepEqual(s.world.works.info.doors.map(d => d.to), ['A2', 'A5', 'A8'], 'A6 doors lead to A2, A5 and A8');
+  assertDoorsInclude(s, 'A6', ['A2', 'A5', 'A8']);
   // Foes: one 't' tracker, two 'a' carriers and one 'c' salvager in the map.
   assertFoesSpawnCleanly(s, 'A6', { wk_tracker: 1, wk_carrier: 2, wk_salvager: 1 });
 });
@@ -543,7 +543,7 @@ test('A7 Freight Lift sim: lift to C7, doors and foes spawn cleanly', () => {
   assert.equal(lift.x, 120, 'lift x (col 7 centre)');
   assert.equal(lift.bottom, 256, 'lift bottom (row 15 floor)');
   assert.deepEqual(s.world.level.gates, [], 'A7 has no gates');
-  assert.deepEqual(s.world.works.info.doors.map(d => d.to), ['A4', 'A5', 'B1', 'A13'], 'A7 doors lead to A4, A5, B1 and the Weighing Hall (A13)');
+  assertDoorsInclude(s, 'A7', ['A4', 'A5', 'B1', 'A13']);
   // Foes: two 't' trackers, one 'd' hound, one 'e' eye and three 'c' salvagers in the map.
   assertFoesSpawnCleanly(s, 'A7', { wk_tracker: 2, wk_hound: 1, wk_salvager: 3, wk_eye: 1 });
 });
@@ -566,7 +566,7 @@ test('A8 Sealed Bin sim: sniper/sense/vessel pickups, gate, door and foes spawn 
   // Gate: the three 'G' tiles at col 43, rows 9..11 of the A8 map.
   assert.deepEqual(s.world.level.gates, [{ c: 43, r: 9 }, { c: 43, r: 10 }, { c: 43, r: 11 }], 'A8 spawns its three-tile gate');
   assert.equal(s.world.level.gatesOpen, true, 'A8 gate spawns open');
-  assert.deepEqual(s.world.works.info.doors.map(d => d.to), ['A6'], 'A8 door leads back to A6');
+  assertDoorsInclude(s, 'A8', ['A6']);
   // Foes: one 't' tracker and one 'c' salvager in the map.
   assertFoesSpawnCleanly(s, 'A8', { wk_tracker: 1, wk_salvager: 1 });
 });

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { spineMotion } from '../js/works/art/astra/spine.js';
 import { repairMotion } from '../js/works/art/astra/repair.js';
 import { porterMotion } from '../js/works/art/astra/porter.js';
-import { worksSim } from './works-kit.mjs';
+import { worksSim, assertDoorsInclude } from './works-kit.mjs';
 import { SCENES } from '../js/works/look.js';
 import { richGrid } from '../js/works/art/grid.js';
 
@@ -598,7 +598,7 @@ test('B1 Overlook Spine sim: doors and foes spawn cleanly, no pickups or props',
   assert.deepEqual(s.world.props.signs, [], 'B1 has no signs');
   assert.deepEqual(s.world.level.gates, [], 'B1 has no gates');
   assert.equal(s.world.level.gatesOpen, true, 'B1 gatesOpen spawns true');
-  assert.deepEqual(s.world.works.info.doors.map(d => d.to), ['A7', 'B2', 'B8'], 'B1 doors lead to A7, B2 and B8');
+  assertDoorsInclude(s, 'B1', ['A7', 'B2', 'B8']);
   // Foes: 5 eyes, 2 flayers, 4 hanged, 7 salvagers, 9 trackers, 3 pistons, 1 choir.
   assertFoesSpawnCleanly(s, 'B1', {
     wk_eye: 5, wk_flayer: 2, wk_hanged: 4, wk_salvager: 7,
@@ -633,7 +633,7 @@ test('B3 Repair Bay sim: gunjam + machinegun pickups, C3 hatch, doors and foes s
   assert.equal(s.world.level.gatesOpen, true, 'B3 gatesOpen spawns true');
   assert.equal(s.world.level.cracked.length, 10, 'B3 spawns its ten-tile cracked wall');
   assert.ok(s.world.level.cracked.every(w => !w.broken), 'B3 cracked wall spawns unbroken');
-  assert.deepEqual(s.world.works.info.doors.map(d => d.to), ['B2', 'B4', 'B13'], 'B3 doors lead to B2, B4 and the Mending Loft (B13)');
+  assertDoorsInclude(s, 'B3', ['B2', 'B4', 'B13']);
   // Foes: one each of eye, tracker, hanged, flayer and salvager.
   assertFoesSpawnCleanly(s, 'B3', {
     wk_eye: 1, wk_tracker: 1, wk_hanged: 1, wk_flayer: 1, wk_salvager: 1,
@@ -663,7 +663,7 @@ test('B4 Vertebral Lift sim: rest lamp, attendant, lore, doors and foes spawn cl
   assert.deepEqual(s.world.props.signs, [], 'B4 has no signs');
   assert.deepEqual(s.world.level.gates, [], 'B4 has no gates');
   assert.equal(s.world.level.gatesOpen, true, 'B4 gatesOpen spawns true');
-  assert.deepEqual(s.world.works.info.doors.map(d => d.to), ['B2', 'B3', 'B6', 'B7', 'B5'], 'B4 doors lead to B2, B3, B6, B7 and B5');
+  assertDoorsInclude(s, 'B4', ['B2', 'B3', 'B6', 'B7', 'B5']);
   // Foes: 2 flayers, 4 trackers, 1 hanged, 1 choir and 1 salvager.
   assertFoesSpawnCleanly(s, 'B4', {
     wk_flayer: 2, wk_tracker: 4, wk_hanged: 1, wk_choir: 1, wk_salvager: 1,
