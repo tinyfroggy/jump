@@ -17,3 +17,5 @@ import './veil.js';
 import './hound.js';
 import './cantor.js';
 import './mimic.js';
+import './censer.js';
+import './spindle.js';

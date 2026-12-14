@@ -1932,3 +1932,39 @@ window.SPRITES.wk_mimic = {
     '.xxxxxxxxxxxxx.',
   ]],
 };
+window.SPRITES.wk_censer = {
+  palette: { '.': null, x: '#130e22', s: '#3f5362', p: '#688c82', b: '#b2753f', g: '#f0b64d', w: '#e5c191', r: '#9c2b41', f: '#ff4c26' },
+  frames: [[
+    '......g........',
+    '.....ggg.......',
+    '....xsssx......',
+    '...gwbwbwg.....',
+    '...gwbwbwg.....',
+    '..psxrrrxsp....',
+    '..psxrfpxsp.g..',
+    '...sxrfrxs.gbg.',
+    '...sbbbbbsxfsfx',
+    '...srrgrrsxsfsx',
+    '..rrsrgrs..xbg.',
+    '..r.sp.ps...g..',
+    '....ss.ss......',
+    '....xx.xx......',
+  ]],
+};
+window.SPRITES.wk_spindle = {
+  palette: { '.': null, x: '#120d21', b: '#b87c42', g: '#f4bc54', w: '#e9c89d', r: '#b5314a', s: '#45606e', f: '#ff4c26' },
+  frames: [[
+    '.......g.......',
+    '....b.gbg.b....',
+    '..g.xwwwwwx.g..',
+    '.bxsxwxwxwxsxb.',
+    '.b.sxxwwwxxs.b.',
+    'w.gxsrfrfrsxg.w',
+    'w.b.srfffrs.b.w',
+    'w.s.srfffrs.s.w',
+    'w...sgggggs...w',
+    'w....rrgrr....w',
+    '.....r.g.r.....',
+    '.......g.......',
+  ]],
+};
