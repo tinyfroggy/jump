@@ -1,5 +1,6 @@
 import { makeCanvas } from '../../../core/art.js';
 import { pen, salt, iron, reed } from './engraving.js';
+import { intakeTile, intakeFittings } from './terrain.js';
 import { paintIntakeLight } from './lighting.js';
 import { sceneryOf, drawSky, drawLayer } from '../../custom-art.js';
 
@@ -211,7 +212,12 @@ function clamps(f) {
   return corners;
 }
 
+function detailedIntake(f) {
+  return intakeRooms.has(f.id) && !f.opts.highContrast && f.opts.detail !== 'low';
+}
+
 function ground(f, r, lip) {
+  const intake = detailedIntake(f);
   const G = f.grid;
   return plate(f.level.width, f.level.height, (p) => {
     const { g, box, oval, line, shape } = p;
@@ -226,6 +232,10 @@ function ground(f, r, lip) {
           k = G.kind(i, j),
           a = G.authored(i, j);
         if (a === 'H' || a === ':') continue;
+        if (intake && (k === 'solid' || k === 'oneway')) {
+          intakeTile(p, G, f.id, i, j, lip);
+          continue;
+        }
         if (solid(i, j)) {
           box('#111326', x, y, 16, 16);
           const top = !solid(i, j - 1),
@@ -314,6 +324,7 @@ function ground(f, r, lip) {
           }
         }
       }
+    if (intake) intakeFittings(p, f);
   });
 }
 
@@ -394,7 +405,7 @@ export function room(draw, animate, sky, bridge) {
       }
     },
     front(g, f, { corners }) {
-      if (f.opts.detail === 'low') return;
+      if (f.opts.detail === 'low' || detailedIntake(f)) return;
       const { box, shape, line } = pen(g),
         { width: w, height: h } = f.level;
       for (const [x, y] of corners) {
