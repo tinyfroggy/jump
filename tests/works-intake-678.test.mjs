@@ -543,7 +543,7 @@ test('A7 Freight Lift sim: lift to C7, doors and foes spawn cleanly', () => {
   assert.equal(lift.x, 120, 'lift x (col 7 centre)');
   assert.equal(lift.bottom, 256, 'lift bottom (row 15 floor)');
   assert.deepEqual(s.world.level.gates, [], 'A7 has no gates');
-  assert.deepEqual(s.world.works.info.doors.map(d => d.to), ['A4', 'A5', 'B1'], 'A7 doors lead to A4, A5 and B1');
+  assert.deepEqual(s.world.works.info.doors.map(d => d.to), ['A4', 'A5', 'B1', 'A13'], 'A7 doors lead to A4, A5, B1 and the Weighing Hall (A13)');
   // Foes: two 't' trackers, one 'd' hound, one 'e' eye and three 'c' salvagers in the map.
   assertFoesSpawnCleanly(s, 'A7', { wk_tracker: 2, wk_hound: 1, wk_salvager: 3, wk_eye: 1 });
 });

@@ -633,7 +633,7 @@ test('B3 Repair Bay sim: gunjam + machinegun pickups, C3 hatch, doors and foes s
   assert.equal(s.world.level.gatesOpen, true, 'B3 gatesOpen spawns true');
   assert.equal(s.world.level.cracked.length, 10, 'B3 spawns its ten-tile cracked wall');
   assert.ok(s.world.level.cracked.every(w => !w.broken), 'B3 cracked wall spawns unbroken');
-  assert.deepEqual(s.world.works.info.doors.map(d => d.to), ['B2', 'B4'], 'B3 doors lead to B2 and B4');
+  assert.deepEqual(s.world.works.info.doors.map(d => d.to), ['B2', 'B4', 'B13'], 'B3 doors lead to B2, B4 and the Mending Loft (B13)');
   // Foes: one each of eye, tracker, hanged, flayer and salvager.
   assertFoesSpawnCleanly(s, 'B3', {
     wk_eye: 1, wk_tracker: 1, wk_hanged: 1, wk_flayer: 1, wk_salvager: 1,
