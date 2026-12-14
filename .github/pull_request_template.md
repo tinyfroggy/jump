@@ -10,8 +10,7 @@
 
 ## How it was checked
 
-- [ ] `npm test` passes
-- [ ] `node tools/works/door-audit.mjs` exits 0
+- [ ] `npm run check` passes (tests, door audit, room ids, files)
 - [ ] Played the change in the browser (say where and how below)
 
 <!-- Commands, results, play-test steps. -->
@@ -36,5 +35,5 @@
 
 - [ ] Topic branch from current `origin/main`. No commits on, or pushes to, `main`.
 - [ ] Up to date with `main` when asking for review (GitHub shows no "out of date").
-- [ ] New room, enemy or boss ids checked against open PRs. Tests compare lists, not totals (AGENTS.md › Tests that grow with the game).
+- [ ] New room ids in the title; `npm run check` found no clash. Enemy and boss names checked against open PRs. Tests compare lists, not totals (AGENTS.md › Tests that grow with the game).
 - [ ] Only explicit paths staged. No `dist/`, ZIPs, media, personal paths, secrets or new dependencies.
