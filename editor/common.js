@@ -145,7 +145,7 @@ export const BLOCK_BASES = {
   '^': 'Spikes pointing up', v: 'Spikes pointing down', '<': 'Spikes pointing left', '>': 'Spikes pointing right', '~': 'Molten slag (hurts)', '.': 'Decoration (no collision)',
 };
 // Enemy kinds whose look a drawing can replace (js/works/custom-art.js drawCustomFoe).
-export const FOE_KINDS = { wk_salvager: 'Salvager', wk_eye: 'Eye', wk_carrier: 'Carrier', wk_piston: 'Piston', wk_tracker: 'Tracker', wk_choir: 'Choir', wk_hanged: 'Hanged', wk_flayer: 'Flayer', wk_crier: 'Crier', wk_veil: 'Veil Saint', wk_hound: 'Bell Hound', wk_cantor: 'Marrow Cantor', wk_mimic: 'Ossuary Mimic', wk_censer: 'Censer Warden', wk_spindle: 'Spindle Weaver', wk_reaver: 'Ink Reaver' };
+export const FOE_KINDS = { wk_salvager: 'Salvager', wk_eye: 'Eye', wk_carrier: 'Carrier', wk_piston: 'Piston', wk_tracker: 'Tracker', wk_choir: 'Choir', wk_hanged: 'Hanged', wk_flayer: 'Flayer', wk_crier: 'Crier', wk_veil: 'Veil Saint', wk_hound: 'Bell Hound', wk_cantor: 'Marrow Cantor', wk_mimic: 'Ossuary Mimic', wk_censer: 'Censer Warden', wk_spindle: 'Spindle Weaver', wk_reaver: 'Ink Reaver', wk_moth: 'Ink Nautilus' };
 
 // The tile legend: every glyph a room map may hold (tools/works/world.mjs has the authoritative list).
 // group: terrain | hazard | foe | item | special (shipped rooms only: they need room parameters).
@@ -178,6 +178,7 @@ export const GLYPHS = {
   x: { name: 'Censer Warden (sweeps a flaming censer)', group: 'foe', sprite: 'wk_censer', color: '#f0b64d' },
   s: { name: 'Spindle Weaver (ceiling web, needle barrage)', group: 'foe', sprite: 'wk_spindle', air: true, color: '#ec6a5e' },
   R: { name: 'Ink Reaver (Registry duelist, ink crescents)', group: 'foe', sprite: 'wk_reaver', color: '#83bca0' },
+  M: { name: 'Ink Nautilus (siphon-jet cephalopod, quill darts)', group: 'foe', sprite: 'wk_moth', air: true, color: '#5ca38e' },
   o: { name: 'Vessel (+1 max health)', group: 'item', color: '#f2c46d' },
   r: { name: 'Rest (checkpoint)', group: 'item', color: '#e0a050' },
   S: { name: 'Sign (text)', group: 'item', color: '#c8a060', param: 'S' },

@@ -7,14 +7,14 @@ import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES } from '../../js/works/c
 import { EFFECTS } from '../../js/works/art/astra/library.js';
 
 // Glyphs an editor may place: collision tiles, entities and the editors' own foes (digits).
-const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwzdbyxsRKP';
+const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwzdbyxsRMKP';
 export const allowedGlyphs = () => new Set([...BASE_GLYPHS, ...customFoes().map(f => f.glyph)]);
 
 // Aerial foes with a body bigger than one tile: glyph -> [width, height] in pixels. Such a body is
 // centred on its tile's middle (AIR_CENTRED in js/works/foes.js, which run.js parseRoom uses: the foe's
 // bottom is the tile's middle plus half the height), so the whole box must be open air: every tile it
 // touches must exist and not be solid.
-export const AIR_BODIES = { z: [22, 32], s: [24, 32] }; // z: wk_veil, the Veil Saint; s: wk_spindle, the Spindle Weaver
+export const AIR_BODIES = { z: [22, 32], s: [24, 32], M: [26, 26] }; // z: wk_veil, the Veil Saint; s: wk_spindle, the Spindle Weaver; M: wk_moth, the Ledger Moth
 const BODY_SOLID = new Set(['#', '%', 'X', 'Y', 'A', 'G', 'H']);
 const TILE = 16;
 export function checkAirBodies(R, errors) {

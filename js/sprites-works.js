@@ -1985,3 +1985,20 @@ window.SPRITES.wk_reaver = {
     '....xx...xx....',
   ]],
 };
+window.SPRITES.wk_moth = {
+  palette: { '.': null, x: '#0e141f', s: '#263c4b', j: '#538b7d', m: '#c4ebd2', g: '#e5ac47', w: '#f2dfc0', r: '#b82e45' },
+  frames: [[
+    '.jj...g.g...jj.',
+    'jwwj..xwx..jwwj',
+    'jwrwjswmwsjwrwj',
+    '.jwwjsjjjsjwwj.',
+    '..jj.sjmjs.jj..',
+    '.swwxsjjjsxwws.',
+    '.swrxsjgjsxrws.',
+    '..ss..sgs..ss..',
+    '.....r.g.r.....',
+    '.....r.x.r.....',
+    '....g.....g....',
+    '...............',
+  ]],
+};

@@ -113,6 +113,14 @@ export const EXTRA = {
     poise: 0.55, cleave: 0.26, recover: 0.68, cool: 0.52, cancelCool: 0.50,
     lungeSpeed: 250, speedLow: 255, speedHigh: 235, highAng: 0.30, life: 2.2, muzzle: 6,
   },
+  moth: {
+    w: 26, h: 26, hp: 5, respawn: 6,
+    sight: 220, lose: 290, lostFor: 1.3, leash: 195,
+    speed: 112, back: 162, rush: 72, flank: 92, up: 54,
+    flutterMin: 0.44, atkMin: 50, atkMax: 185, cornered: 0.35,
+    seal: 0.60, burst: 0.46, spent: 0.65, cool: 0.58, cancelCool: 0.50,
+    globSpeed: 215, grav: 210, life: 2.6, recoil: 26, lead: 0.22,
+  },
 };
 
 const GORE = ['#d39953', '#7a4a2a', '#f6cf75', '#3b2d37'];
@@ -145,6 +153,7 @@ const look = (kind, key, frame) => ({
     if (kind === 'wk_censer') FOES.wk_censer?.warning?.(g, e); // the windup's sweep-arc & orb chevrons: likewise
     if (kind === 'wk_spindle') FOES.wk_spindle?.warning?.(g, e); // the aim's Silk Snare & poised needles: likewise
     if (kind === 'wk_reaver') FOES.wk_reaver?.warning?.(g, e); // the poise's Seal-Arc & cleave flash: likewise
+    if (kind === 'wk_moth') FOES.wk_moth?.warning?.(g, e); // the seal's Stamp-Frame & 4 wingtip medallions: likewise
   },
   renderDead(g, e, world) { drawLookFoeDead(g, e, world, kind); },
 });
@@ -1046,9 +1055,165 @@ registerEnemyKind('wk_reaver', {
   onDeath(world, e) { burst(world, e, ['#c4ebd2', '#83bca0', '#e5ac47', '#182433'], 18); play('hurt', { e, ev: 'death' }); world.effects.addShake(2); },
 });
 
-// Contact: the Cantor, Ossuary Mimic and Spindle Weaver never; the Hanged and the Crier always (alive); the Flayer except while spent; the Veil Saint only mid-dive; the Bell Hound only mid-rush; the Censer Warden only mid-swing; the Ink Reaver only mid-cleave.
+// --- the Ink Nautilus (District C — The Registry) -----------------------------------------------
+// e.state (e.t = seconds in the state, e.jets = 5 sweeping gravity-arcing Ink-Globule shots):
+//   watch    hovers near home on pulsing siphon rings; harmless. Sees you -> flutter.
+//   flutter  fast buoyant skirmisher that darts to a high diagonal perch, jetting away if rushed.
+//   seal     0.60 s, smoothly brakes, locks a sweeping parabolic Ink-Torrent (5 curving arcs)
+//            drawn as a swirling ink-vortex + dotted parabolic preview curves; NEVER retargets.
+//   burst    0.46 s, sprays 5 pressurized gravity-arcing Abyssal Ink-Globules (t = 0.00..0.32 s)
+//            in a sweeping parabolic curtain while jetting backward on siphon recoil -> spent.
+//   spent    0.65 s, brass eye half-shut, tentacles limp and drifting down -> flutter on opposite side.
+// Contact never hurts; the sweeping parabolic Ink-Torrent is its entire attack.
+const mothTo = (e, state) => { e.state = state; e.t = 0; };
+function nautilusSpray(world, e, j, idx) {
+  const M = EXTRA.moth, c = center(e);
+  j.fired = true;
+  j.firedAt = e.t;
+  const mx = c.x + (e.dir || 1) * 14, my = c.y + 6;
+  if (!world.level.isSolidAt(mx, my)) {
+    fireHostile(world, e, mx, my, j.vx, j.vy, M.life, {
+      sprite: 'wk_nautilus_glob',
+      rotate: true,
+      r: 6,
+      grav: M.grav,
+      trail: { back: '#0e141fcc', core: idx % 2 === 0 ? '#5ca38e' : '#ff4c26', len: 26 },
+      burstColors: ['#0e141f', '#5ca38e', '#b5e3c6', '#ff4c26', '#e3a649'],
+    });
+  }
+  const a = Math.atan2(j.vy, j.vx);
+  const cols = ['#b5e3c6', '#5ca38e', '#ff4c26', '#e3a649'];
+  for (let k = 0; k < 5; k++) {
+    const ka = a + (k - 2) * 0.36;
+    const ks = 42 + (k % 3) * 26;
+    world.effects.particle(mx, my, Math.cos(ka) * ks, Math.sin(ka) * ks, 0.24, cols[k % cols.length], 120);
+  }
+  e.vx -= Math.cos(a) * M.recoil;
+  e.vy -= Math.sin(a) * M.recoil * 0.6;
+  if (idx === 0 || idx === 4) {
+    play('rocketFire', { e });
+    world.effects.addShake(1.3);
+  }
+}
+registerEnemyKind('wk_moth', {
+  w: EXTRA.moth.w, h: EXTRA.moth.h, hp: EXTRA.moth.hp, anchored: false, respawn: EXTRA.moth.respawn,
+  init(e) {
+    e.homeX = e.spawnX + e.w / 2; e.homeY = e.spawnY + e.h / 2; e.vx = 0; e.vy = 0; e.dir = -1;
+    e.state = 'watch'; e.t = 0; e.cool = 0; e.side = 1; e.lostT = 0; e.pinT = 0;
+    e.aimX = e.homeX; e.aimY = e.homeY + 40; e.jets = [];
+  },
+  update(world, e, dt) {
+    const M = EXTRA.moth, p = world.player, c = center(e), pc = center(p);
+    const toPlayer = norm(pc.x - c.x, pc.y - c.y);
+    e.t += dt;
+    e.cool = Math.max(0, e.cool - dt);
+    if (e.grabbed) {
+      if (e.state === 'burst') mothTo(e, 'spent');
+      else if (e.state === 'seal') { mothTo(e, 'flutter'); e.cool = M.cancelCool; }
+      moveBody(world.level, e, dt);
+      return;
+    }
+    if (e.stunT > 0) {
+      if (e.state === 'burst') mothTo(e, 'spent');
+      else if (e.state === 'seal') { mothTo(e, 'flutter'); e.cool = M.cancelCool; }
+      e.vx = approach(e.vx, 0, 320 * dt); e.vy = approach(e.vy, 0, 320 * dt);
+      moveBody(world.level, e, dt);
+      return;
+    }
+    const seen = toPlayer.len < M.sight && lineOfSight(world, c, pc);
+    let tx = 0, ty = 0, rate = 260;
+    if (e.state !== 'seal' && e.state !== 'burst' && toPlayer.len > 6) e.dir = toPlayer.x >= 0 ? 1 : -1;
+
+    if (e.state === 'watch') {
+      const home = norm(e.homeX - c.x, e.homeY - c.y);
+      ty = Math.sin(e.animT * 2.4) * 7;
+      if (home.len > 3) { tx = home.x * 36; ty += home.y * 36; }
+      rate = 180;
+      if (seen && e.cool <= 0 && Math.hypot(pc.x - e.homeX, pc.y - e.homeY) < M.leash + M.sight * 0.5) {
+        mothTo(e, 'flutter'); e.lostT = 0; e.pinT = 0; e.side = pc.x >= e.homeX ? -1 : 1;
+      }
+    } else if (e.state === 'flutter') {
+      const homeD = Math.hypot(c.x - e.homeX, c.y - e.homeY);
+      e.lostT = seen ? 0 : e.lostT + dt;
+      if (toPlayer.len > M.lose || e.lostT > M.lostFor || homeD > M.leash + 28) {
+        mothTo(e, 'watch'); e.cool = M.cancelCool;
+      } else {
+        const nearCeil = world.level.isSolidAt(c.x, c.y - 38);
+        const rushed = toPlayer.len < M.rush;
+        if (rushed) {
+          const a = norm(-toPlayer.x, nearCeil ? 0.15 : -toPlayer.y - 0.5);
+          tx = a.x * M.back; ty = a.y * M.back; rate = 640;
+          e.side = pc.x >= c.x ? -1 : 1;
+          if (e.hitX || e.hitY) e.pinT += dt; else e.pinT = Math.max(0, e.pinT - dt);
+        } else {
+          e.pinT = 0;
+          let gx = pc.x + e.side * M.flank, gy = pc.y - M.up;
+          if (world.level.isSolidAt(gx, gy - 38)) gy += 24;
+          const h = norm(gx - e.homeX, gy - e.homeY);
+          if (h.len > M.leash) { gx = e.homeX + h.x * M.leash; gy = e.homeY + h.y * M.leash; }
+          if (hits(world, e, gx, gy)) { gx = pc.x - e.side * M.flank; }
+          const d = norm(gx - c.x, gy - c.y);
+          const k = Math.min(1, d.len / 12);
+          tx = d.x * M.speed * k; ty = d.y * M.speed * k + Math.sin(e.animT * 3.6) * 8;
+          if (nearCeil && ty < 0) ty = 0;
+          rate = 440;
+        }
+        const pinned = rushed && e.pinT >= M.cornered;
+        const inBand = toPlayer.len >= M.atkMin && toPlayer.len <= M.atkMax;
+        if (e.t >= M.flutterMin && e.cool <= 0 && seen && ((inBand && !rushed) || pinned)) {
+          e.dir = pc.x >= c.x ? 1 : -1;
+          const leadX = Math.max(-28, Math.min(28, (p.vx || 0) * M.lead));
+          e.aimX = !world.level.isSolidAt(pc.x + leadX, pc.y) ? pc.x + leadX : pc.x;
+          e.aimY = pc.y;
+          // Compute ballistic center velocity so the middle globule arcs right through (aimX, aimY),
+          // then sweep 5 pressurized ink-globules across a parabolic fan!
+          const mx = c.x + e.dir * 14, my = c.y + 6;
+          const dist = Math.max(40, Math.hypot(e.aimX - mx, e.aimY - my));
+          const flightT = Math.max(0.28, Math.min(0.85, dist / M.globSpeed));
+          const cvx = (e.aimX - mx) / flightT;
+          const cvy = (e.aimY - my - 0.5 * M.grav * flightT * flightT) / flightT;
+          const baseA = Math.atan2(cvy, cvx);
+          const baseSp = Math.max(155, Math.min(270, Math.hypot(cvx, cvy)));
+          const offsets = [-0.36, -0.18, 0, 0.18, 0.36];
+          e.jets = offsets.map((off, idx) => {
+            const a = baseA + off * e.dir;
+            const sp = baseSp * (0.9 + idx * 0.05);
+            return { vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, at: idx * 0.08, fired: false, firedAt: 0 };
+          });
+          mothTo(e, 'seal');
+          play('enemyCharge', { e, dur: M.seal });
+        }
+      }
+    } else if (e.state === 'seal') {
+      rate = 280;
+      if (!lineOfSight(world, c, pc)) { mothTo(e, 'flutter'); e.cool = M.cancelCool; }
+      else if (e.t >= M.seal) {
+        mothTo(e, 'burst');
+        for (let idx = 0; idx < e.jets.length; idx++) {
+          if (!e.jets[idx].fired && e.t >= e.jets[idx].at) nautilusSpray(world, e, e.jets[idx], idx);
+        }
+      }
+    } else if (e.state === 'burst') {
+      rate = 260;
+      for (let idx = 0; idx < e.jets.length; idx++) {
+        if (!e.jets[idx].fired && e.t >= e.jets[idx].at) nautilusSpray(world, e, e.jets[idx], idx);
+      }
+      if (e.t >= M.burst) mothTo(e, 'spent');
+    } else if (e.state === 'spent') {
+      ty = 12; rate = 260;
+      if (e.t >= M.spent) { mothTo(e, 'flutter'); e.cool = M.cool; e.side = -e.side; e.lostT = 0; e.pinT = 0; }
+    }
+    e.vx = approach(e.vx, tx, rate * dt);
+    e.vy = approach(e.vy, ty, rate * dt);
+    moveBody(world.level, e, dt);
+  },
+  ...look('wk_moth', 'wk_tracker', e => (e.hurtT > 0 ? 2 : e.state === 'seal' || e.state === 'burst' ? 1 : 0)),
+  onDeath(world, e) { burst(world, e, ['#b5e3c6', '#5ca38e', '#e3a649', '#0e141f'], 18); play('hurt', { e, ev: 'death' }); },
+});
+
+// Contact: the Cantor, Ossuary Mimic, Spindle Weaver and Ledger Moth never; the Hanged and the Crier always (alive); the Flayer except while spent; the Veil Saint only mid-dive; the Bell Hound only mid-rush; the Censer Warden only mid-swing; the Ink Reaver only mid-cleave.
 export function extraHurts(e) {
-  if (e.kind === 'wk_cantor' || e.kind === 'wk_mimic' || e.kind === 'wk_spindle') return false; // their orbs are the whole attack
+  if (e.kind === 'wk_cantor' || e.kind === 'wk_mimic' || e.kind === 'wk_spindle' || e.kind === 'wk_moth') return false; // their projectiles are the whole attack
   if (e.kind === 'wk_flayer') return e.state !== 'spent';
   if (e.kind === 'wk_veil') return e.state === 'dive' && !e.grabbed && !(e.stunT > 0);
   if (e.kind === 'wk_hound') return e.state === 'rush' && !e.grabbed && !(e.stunT > 0);

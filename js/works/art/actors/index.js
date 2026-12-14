@@ -20,3 +20,4 @@ import './mimic.js';
 import './censer.js';
 import './spindle.js';
 import './reaver.js';
+import './moth.js';
