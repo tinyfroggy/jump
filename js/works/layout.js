@@ -45,6 +45,7 @@ export const RECTS = {
   C9: [[8, 4, 1, 2]], // MV-04: the Clerk's Office, an optional mini-boss arena behind C6
   A13: [[7, 11, 1, 1]], // the Weighing Hall, an optional mini-boss arena off the bottom of A7
   B13: [[6, 1, 1, 1]], // the Mending Loft, an optional mini-boss arena off the east end of B3
+  C13: [[8, 8, 1, 1]], // the Bell Chapel, an optional mini-boss arena under C8, entered from the B1 spine
 };
 // New rooms drawn in the room editor (./custom.js): their cell rectangles join the world grid.
 for (const id of customRoomIds()) if (!RECTS[id]) RECTS[id] = CUSTOM.rooms[id].rects;

@@ -41,6 +41,7 @@ import { BOSSES } from './bosses.js';
 import './boss-counterweight.js'; import './boss-registrar.js'; // register B6 / C8 / C9
 import './boss-weighmaster.js'; // registers A13
 import './boss-matron.js'; // registers B13
+import './boss-abbess.js'; // registers C13
 import { addPart, burst } from './boss-counterweight.js';
 import { crossedSortingJam } from './art/astra/sorting.js';
 
@@ -425,6 +426,7 @@ export function objectives(run) {
   else if (!f.has('boss:counterweight') && v.has('B4')) out.push({ room: 'B4', optional: true, text: 'Something heavy swings in the pit west of the Vertebral Lift. It guards a launcher.' });
   else if (!f.has('boss:weighmaster') && v.has('A7')) out.push({ room: 'A7', optional: true, text: 'Something weighs a tithe in a hall off the bottom of the Freight Lift (A7). It keeps a Vessel.' });
   else if (!f.has('boss:matron') && v.has('B3')) out.push({ room: 'B3', optional: true, text: 'Red thread runs under a door at the far east of the Repair Bay (B3). Someone mends there. She keeps a Vessel.' });
+  else if (!f.has('boss:abbess') && v.has('B1')) out.push({ room: 'B1', optional: true, text: 'A bell tolls behind the west wall at the foot of the spine (B1). A chapel; the Abbess keeps a Vessel.' });
   if (!out.length) out.push({ room: null, text: `Nothing is asked of you now. Rooms walked: ${v.size} of ${WORLDS.main.rooms.length}.` });
   return out;
 }

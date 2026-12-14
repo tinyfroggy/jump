@@ -200,6 +200,7 @@ export const ROOMS = {
   C8: { d: R, note: 'Registrar Hall: vast and choral; the hall itself breathes "ah"; the registry clock (vox 1).', bed: [['breath', -27, { period: 8, vox: 1, vowel: 'a', f: 49 }], ['cycle', -32, { period: 1, kind: 'clock', pan: 0.2, follow: 0 }], ['rumble', -31, { f: 45 }]], spots: [['choir_far', [9, 15], -31, 0.9, [-1, 1]], ['whisper', [7, 12], -32, 0.6, [-1, 1]], ['stamp', [10, 16], -33, 0.8, [-1, 1]]] },
   // MV-04: the Clerk's Office, a side room of the hall; smaller and drier, the clock nearer (vox 0.9).
   C9: { d: R, note: "Clerk's Office: a close copy room off the throat; the copying clock near, a half-voiced \"ah\" (vox 0.9).", bed: [['breath', -29, { period: 8, vox: 0.9, vowel: 'a', f: 55 }], ['cycle', -30, { period: 1, kind: 'clock', pan: -0.2, follow: 0.3 }], ['rumble', -33, { f: 50 }]], spots: [['whisper', [6, 10], -33, 0.6, [-1, 1]], ['stamp', [5, 12], -32, 0.8, [-1, 1]]] },
+  C13: { d: R, note: 'Bell Chapel: a cold chapel under the Registrar Hall; a slow bell far off, gear teeth ticking in the walls.', bed: [['hum', -35, { f: 44, parts: [1, 0.5, 0.25], beat: 0.08 }], ['air', -34, { lo: 250, hi: 1000, drift: 0.05 }], ['rumble', -33, { f: 55 }]], spots: [['ratchet', [8, 14], -32, 0.3, [-0.8, 0.8]], ['chain', [9, 15], -33, 0.5, [-0.8, 0.8]]] },
 };
 // New rooms from the room editor borrow a shipped room's ambience: the room's own `ambience`
 // choice when it names one, else the room it is `like` (custom.js likeOf), else the district

@@ -20,3 +20,4 @@ import './mimic.js';
 // The mini-boss cast (one optional arena per district).
 import './weighmaster.js';
 import './matron.js';
+import './abbess.js';

@@ -5,13 +5,14 @@
 const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i);
 
 // The shared wall of two rooms, given as lists of [x, y, w, h] cell rectangles; null if none.
-export function wallBetween(rectsA, rectsB) {
+// orient 'V' or 'H': only that kind of wall (two rooms can share a side wall and a floor).
+export function wallBetween(rectsA, rectsB, orient) {
   for (const [ax, ay, aw, ah] of rectsA) for (const [bx, by, bw, bh] of rectsB) {
-    if (ax + aw === bx || bx + bw === ax) {
+    if (orient !== 'H' && (ax + aw === bx || bx + bw === ax)) {
       const y0 = Math.max(ay, by), y1 = Math.min(ay + ah, by + bh);
       if (y1 > y0) return { orient: 'V', line: ax + aw === bx ? bx : ax, aLeft: ax + aw === bx, cells: range(y0, y1) };
     }
-    if (ay + ah === by || by + bh === ay) {
+    if (orient !== 'V' && (ay + ah === by || by + bh === ay)) {
       const x0 = Math.max(ax, bx), x1 = Math.min(ax + aw, bx + bw);
       if (x1 > x0) return { orient: 'H', line: ay + ah === by ? by : ay, aTop: ay + ah === by, cells: range(x0, x1) };
     }

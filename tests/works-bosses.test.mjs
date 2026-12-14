@@ -8,6 +8,7 @@ import { CW } from '../js/works/boss-counterweight.js';
 import { REG, levelIndexAt, curtainBeams } from '../js/works/boss-registrar.js';
 import { WM, panX } from '../js/works/boss-weighmaster.js';
 import { MT } from '../js/works/boss-matron.js';
+import { AB } from '../js/works/boss-abbess.js';
 
 const HZ = Math.round(1 / STEP);
 const secs = (n) => (n / HZ).toFixed(1);
@@ -261,6 +262,54 @@ export function matronBot(sim) {
   return step;
 }
 
+// COG ABBESS: keep a halo's throw away, bat the cogs back, step out of the censer, jump the saw as
+// it rolls past, then strike her from behind while the halo is away (it never comes back that side).
+export function abbessBot(sim) {
+  const w = sim.world, inp = sim.input, B = controls(sim);
+  let jumpT = 0;
+  const jump = () => { if (sim.p.grounded && jumpT === 0) { inp.hold('jump'); jumpT = 30; B.jumps++; } };
+  const step = () => {
+    const p = sim.p, st = boss(sim);
+    const cx = p.x + p.w / 2, pv = B.pivot();
+    if (jumpT > 0 && --jumpT === 0) inp.release('jump');
+    if (!st) return B.move(0);
+    const A = st.A, ph = st.phase - 1;
+    let dir = 0;
+    if (!st.active && !st.defeated) dir = Math.sign((A.kx - 110) - cx);
+    else if (st.active) {
+      const side = Math.sign(cx - st.bx) || -1;
+      let goal = st.bx + side * 110;
+      if (goal < A.left + 10 || goal > A.right - 10) goal = st.bx - side * 110;
+      const s = st.saw;
+      if (st.open) {
+        goal = st.bx - st.face * 20;
+        if (Math.abs(st.bx - cx) < 34 && w.sword.cooldown <= 0 && st.windowDmg < AB.windowCap[ph]) B.strikeAt(st.bx, st.body.y + 50);
+      } else if (st.state === 'censer_tele' || st.state === 'censer') {
+        goal = st.bx + side * (AB.censer.w + 30);
+        if (goal < A.left + 8 || goal > A.right - 8) goal = st.bx - side * (AB.censer.w + 30);
+      } else if (st.state === 'halo_tele' || st.state === 'chime_tele' || st.state === 'chime') goal = cx;
+      // the saw on the floor coming at us: jump it
+      // (stand still for it: it reaches us about when the jump is highest)
+      if (s && s.y > A.floorY - 30 && (s.mode === 'roll' || s.mode === 'back')) {
+        const gap = (cx - s.x) * Math.sign(s.vx);
+        if (gap > 0 && gap < 130) goal = cx;
+        if (gap > 0 && gap < 70) jump();
+      }
+      if (s && s.mode === 'drop') goal = cx;
+      if (s && s.mode === 'stick' && Math.abs(cx - s.x) < 44) goal = s.x + Math.sign(st.bx - s.x) * 50; // off the stuck blade
+      dir = Math.abs(goal - cx) > 4 ? Math.sign(goal - cx) : 0;
+      for (const o of w.hostiles) {
+        if (o.owner !== 'enemy' || !o.abCog) continue;
+        if (Math.hypot(o.x - pv.x, o.y - pv.y) < 24 && w.sword.cooldown <= 0) { B.strikeAt(o.x, o.y); break; }
+      }
+      slashAdds(sim, B);
+    }
+    B.move(dir);
+  };
+  step.stats = B;
+  return step;
+}
+
 // Drive a bot until the boss flag is set. Returns step evidence.
 export function playToWin(sim, name, bot, maxSec = 400) {
   const run = sim.world.works, d0 = run.deaths, h0 = run.hits;
@@ -283,7 +332,7 @@ export function playToWin(sim, name, bot, maxSec = 400) {
 const summary = (name, r) => `${name}: won=${r.won} fight=${r.fight} steps (${secs(r.fight)} s @${HZ} Hz), total=${r.total}, ` +
   `deaths=${r.deaths}, hits taken=${r.hits}, sword taps=${r.taps}, jumps=${r.jumps}, boss hits by ${JSON.stringify(r.hitsBy)}`;
 
-for (const [room, name, phases] of [['B6', 'counterweight', 2], ['C8', 'registrar', 3], ['C9', 'clerk', 2], ['A13', 'weighmaster', 2], ['B13', 'matron', 2]]) {
+for (const [room, name, phases] of [['B6', 'counterweight', 2], ['C8', 'registrar', 3], ['C9', 'clerk', 2], ['A13', 'weighmaster', 2], ['B13', 'matron', 2], ['C13', 'abbess', 2]]) {
   test(`${room} ${name}: wakes inside the arena, shuts the gates, telegraphs >= 0.5 s, hurts a passive player`, () => {
     const sim = bossSim(room), run = sim.world.works, st = boss(sim);
     assert.ok(st, 'boss state created on entry');
@@ -458,6 +507,45 @@ test('B13 matron (mini boss): beaten by scripted input in two phases; gates open
 
 test('B13 matron: the Vessel cannot be taken before she falls', () => {
   const sim = bossSim('B13'), run = sim.world.works;
+  const vessel = run.props.pickups.find(pk => pk.item === 'vessel');
+  sim.place(vessel.x - sim.p.w / 2, vessel.bottom);
+  sim.step(30);
+  assert.equal(vessel.taken, false);
+});
+
+test('C13 abbess (mini boss): beaten by scripted input in two phases; gates open, the Vessel appears', (t) => {
+  const sim = bossSim('C13'), run = sim.world.works;
+  const vessel = run.props.pickups.find(pk => pk.item === 'vessel');
+  assert.ok(vessel, 'C13 holds a Vessel');
+  const bot = abbessBot(sim);
+  const r = playToWin(sim, 'abbess', bot);
+  bot.stats.move(0); // hands off the controls: the walk to the Vessel below is scripted
+  t.diagnostic(summary('ABBESS', r));
+  console.log(summary('ABBESS', r));
+  assert.ok(r.won, 'abbess defeated');
+  assert.equal(r.deaths, 0, 'the scripted player survives');
+  assert.ok(r.fight / HZ >= 30 && r.fight / HZ <= 150, `fight length ${secs(r.fight)} s in a sane band`);
+  assert.ok((r.hitsBy.sword || 0) > 0 && (r.hitsBy.reflect || 0) > 0, 'won with both sword strikes and returned cogs');
+  for (const e of r.log) assert.ok(e.tele >= 0.5, `${e.kind} telegraph ${e.tele}s`);
+  assert.deepEqual([...new Set(r.log.map(e => e.phase))].sort(), [1, 2], 'both phases attacked');
+  assert.ok(['halo', 'chime', 'censer'].every(k => r.log.some(e => e.kind === k)), 'every attack seen');
+  assert.equal(run.flags.has('boss:registrar'), false, 'the final boss is untouched');
+  assert.notEqual(run.complete, true, 'the run does not end');
+  assert.equal(sim.world.level.gatesOpen, true);
+  sim.step(3 * HZ);
+  assert.equal(sim.world.hostiles.filter(o => o.owner === 'enemy').length, 0, 'no hostile shots after victory');
+  assert.equal(boss(sim).saw, null, 'no saw after victory');
+  assert.equal(boss(sim).censer, 0, 'no censer fire after victory');
+  // the reward: the Vessel in the cracked closet can be taken now
+  const hp = run.maxHp;
+  sim.place(vessel.x - sim.p.w / 2, vessel.bottom);
+  sim.step(10);
+  assert.ok(vessel.taken, 'Vessel collected after victory');
+  assert.equal(run.maxHp, hp + 1);
+});
+
+test('C13 abbess: the Vessel cannot be taken before she falls', () => {
+  const sim = bossSim('C13'), run = sim.world.works;
   const vessel = run.props.pickups.find(pk => pk.item === 'vessel');
   sim.place(vessel.x - sim.p.w / 2, vessel.bottom);
   sim.step(30);

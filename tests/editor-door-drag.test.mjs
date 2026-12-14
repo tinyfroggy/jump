@@ -21,14 +21,14 @@ const EMPTY = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprit
 
 // The shared wall of two rooms, as in editor/rooms/rooms.js and tools/works/author-works.mjs.
 const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i);
-function sharedWall(a, b, rects = RECTS) {
+function sharedWall(a, b, rects = RECTS, orient) {
   for (const ra of rects[a]) for (const rb of rects[b]) {
     const [ax, ay, aw, ah] = ra, [bx, by, bw, bh] = rb;
-    if (ax + aw === bx || bx + bw === ax) {
+    if (orient !== 'H' && (ax + aw === bx || bx + bw === ax)) {
       const y0 = Math.max(ay, by), y1 = Math.min(ay + ah, by + bh);
       if (y1 > y0) return { orient: 'V', line: ax + aw === bx ? bx : ax, aLeft: ax + aw === bx, cells: range(y0, y1) };
     }
-    if (ay + ah === by || by + bh === ay) {
+    if (orient !== 'V' && (ay + ah === by || by + bh === ay)) {
       const x0 = Math.max(ax, bx), x1 = Math.min(ax + aw, bx + bw);
       if (x1 > x0) return { orient: 'H', line: ay + ah === by ? by : ay, aTop: ay + ah === by, cells: range(x0, x1) };
     }
@@ -41,7 +41,7 @@ const boxOf = id => {
 };
 // A shipped door entry read back as {cell, off, size} in door-drag.js terms.
 function shippedAsDoor(id, d) {
-  const w = sharedWall(id, d.to), b = boxOf(id);
+  const w = sharedWall(id, d.to, RECTS, d.side === 'L' || d.side === 'R' ? 'V' : 'H'), b = boxOf(id);
   const origin = w.orient === 'V' ? b.y * CH : b.x * CW;
   const co = alongToCell(origin + d.a, w);
   assert.ok(co, `${id}->${d.to} starts on the shared wall`);

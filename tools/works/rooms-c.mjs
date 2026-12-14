@@ -185,6 +185,16 @@ function shelf(g, c, r, width) {
   for (const c of [5, 17]) shelf(g, c, 18, 6);
 }
 
+// Bell Chapel (optional mini boss: the Cog Abbess). Under the Registrar Hall, entered through
+// the west wall of B1's spine; a short tunnel with a gate drops onto a bare chapel floor.
+{
+  const g = room('C13').hollow();
+  g.rock(26, 1, 28, 9).rock(26, 14, 28, 15);
+  g.fill(26, 10, 26, 13, 'G');
+  g.rock(1, 1, 5, 2).rock(1, 3, 2, 4).rock(20, 1, 25, 2).rock(23, 3, 25, 3);
+  g.set(14, 15, 'K');
+}
+
 // Lore plates (lead, after authoring).
 R.C5.set(20, 15, 'i');
 R.C9.set(1, 23, 'i');

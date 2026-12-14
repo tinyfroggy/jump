@@ -22,6 +22,8 @@ const CHECK = process.argv.includes('--check'); // validate only: do not write t
 // lowest, T/B the first); opts.off: tile offset of the opening inside that cell (L/R: top row of
 // the opening, default CH - 5; T/B: first column, default 13); opts.size (default 4);
 // opts.shutter: put shutter tiles 'H' in the opening on both sides (flag named in the room defs).
+// opts.orient: 'V' or 'H', when the two rooms share both a side wall and a floor/ceiling (default:
+// the first found).
 export const DOOR_SPECS = [
   ['A1', 'A2'], ['A2', 'A3'], ['A3', 'A4'], ['A4', 'A7'], ['A3', 'A5'], ['A5', 'A7'],
   ['A2', 'A6'], ['A6', 'A5'], ['A6', 'A8'], ['A4', 'C1'], ['A7', 'B1'], ['A2', 'B5'],
@@ -31,6 +33,7 @@ export const DOOR_SPECS = [
   ['C6', 'C7'], ['C1', 'C4'], ['C2', 'C7', { shutter: true }], ['C6', 'C9'],
   ['A7', 'A13'],
   ['B3', 'B13'],
+  ['B1', 'C13'],
 ];
 // Per-door overrides authored by the district files (key 'A1-A2'), merged into the specs.
 export const DOOR_OPTS = globalThis.__WORKS_DOOR_OPTS || (globalThis.__WORKS_DOOR_OPTS = {});
@@ -41,15 +44,16 @@ buildCustomRooms(R, customErrors);
 DOOR_SPECS.push(...customDoors(R, customErrors));
 if (customErrors.length) { console.error(customErrors.join('\n')); console.error(`${customErrors.length} errors`); process.exit(1); }
 
-function sharedWall(a, b) {
+function sharedWall(a, b, orient) {
   // Returns { orient: 'V' (a left|right of b) | 'H' (a above|below b), cells: [...world cell index along the wall], line }
+  // orient: only consider walls of that kind (two rooms can share both a side wall and a floor).
   for (const ra of RECTS[a]) for (const rb of RECTS[b]) {
     const [ax, ay, aw, ah] = ra, [bx, by, bw, bh] = rb;
-    if (ax + aw === bx || bx + bw === ax) {
+    if (orient !== 'H' && (ax + aw === bx || bx + bw === ax)) {
       const y0 = Math.max(ay, by), y1 = Math.min(ay + ah, by + bh);
       if (y1 > y0) return { orient: 'V', line: ax + aw === bx ? bx : ax, aLeft: ax + aw === bx, cells: range(y0, y1) };
     }
-    if (ay + ah === by || by + bh === ay) {
+    if (orient !== 'V' && (ay + ah === by || by + bh === ay)) {
       const x0 = Math.max(ax, bx), x1 = Math.min(ax + aw, bx + bw);
       if (x1 > x0) return { orient: 'H', line: ay + ah === by ? by : ay, aTop: ay + ah === by, cells: range(x0, x1) };
     }
@@ -61,7 +65,7 @@ const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i);
 const doors = []; // { a, b, sideA, sideB, from (world tile), to (world tile, inclusive) }
 for (const [a, b, o0] of DOOR_SPECS) {
   const o = { ...(o0 || {}), ...(DOOR_OPTS[`${a}-${b}`] || {}) };
-  const w = sharedWall(a, b);
+  const w = sharedWall(a, b, o.orient);
   if (!w) throw new Error(`door ${a}-${b}: rooms do not share a wall`);
   const size = o.size || 4;
   if (w.orient === 'V') {

@@ -26,6 +26,7 @@ import C6 from './C6.js';
 import C7 from './C7.js';
 import C8 from './C8.js';
 import C9 from './C9.js';
+import C13 from './C13.js';
 import { room } from '../astra/world.js';
 import { customRoomIds } from '../../custom.js';
 // One room per line, in district then number order: a new room goes on its own line in its place
@@ -58,6 +59,7 @@ export const ROOM_ART = {
   C7,
   C8,
   C9,
+  C13,
 };
 // New rooms from the room editor: the district's sky and terrain with a bare back wall (no painting yet).
 for (const id of customRoomIds()) if (!ROOM_ART[id]) ROOM_ART[id] = room(() => {});
