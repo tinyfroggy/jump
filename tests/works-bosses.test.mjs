@@ -7,6 +7,7 @@ import { startWorks, devEnterRoom } from '../js/works/run.js';
 import { CW } from '../js/works/boss-counterweight.js';
 import { REG, levelIndexAt, curtainBeams } from '../js/works/boss-registrar.js';
 import { WM, panX } from '../js/works/boss-weighmaster.js';
+import { MT } from '../js/works/boss-matron.js';
 
 const HZ = Math.round(1 / STEP);
 const secs = (n) => (n / HZ).toFixed(1);
@@ -218,6 +219,48 @@ export function weighmasterBot(sim) {
   return step;
 }
 
+// STITCH MATRON: keep a needle's length away, bat the needles back, jump the lance just before it
+// comes, step out of the marked seams, then strike her body while she is spent over the stuck needle.
+export function matronBot(sim) {
+  const w = sim.world, inp = sim.input, B = controls(sim);
+  let jumpT = 0;
+  const jump = () => { if (sim.p.grounded && jumpT === 0) { inp.hold('jump'); jumpT = 30; B.jumps++; } };
+  const step = () => {
+    const p = sim.p, st = boss(sim);
+    const cx = p.x + p.w / 2, pv = B.pivot();
+    if (jumpT > 0 && --jumpT === 0) inp.release('jump');
+    if (!st) return B.move(0);
+    const A = st.A, ph = st.phase - 1;
+    let dir = 0;
+    if (!st.active && !st.defeated) dir = Math.sign((A.kx - 110) - cx);
+    else if (st.active) {
+      const side = Math.sign(cx - st.bx) || -1;
+      let goal = st.bx + side * 110;
+      if (goal < A.left + 10 || goal > A.right - 10) goal = st.bx - side * 110;
+      if (st.state === 'spent' && st.open) {
+        goal = st.bx + st.face * 20;
+        if (Math.abs(st.bx - cx) < 34 && w.sword.cooldown <= 0 && st.windowDmg < MT.windowCap[ph]) B.strikeAt(st.bx, st.body.y + 40);
+      } else if (st.state === 'seam_tele' || st.state === 'seam') {
+        // stand halfway between two marked columns
+        const xs = st.seams.map(s => s.x);
+        const near = xs.reduce((a, x) => Math.abs(x - cx) < Math.abs(a - cx) ? x : a, Infinity);
+        goal = Math.abs(near - cx) < MT.seam.w / 2 + p.w / 2 + 6 ? near + (cx < near ? -1 : 1) * MT.seam.gap / 2 : cx;
+        if (goal < A.left + 8 || goal > A.right - 8) goal = near - (cx < near ? -1 : 1) * MT.seam.gap / 2;
+      } else if (st.state === 'lunge_tele' || st.state === 'thread_tele' || st.state === 'thread_fire') goal = cx;
+      dir = Math.abs(goal - cx) > 4 ? Math.sign(goal - cx) : 0;
+      if (st.state === 'lunge_tele' && st.t > MT.lunge.tele[ph] - 0.1) jump();
+      for (const o of w.hostiles) {
+        if (o.owner !== 'enemy' || !o.mtNeedle) continue;
+        if (Math.hypot(o.x - pv.x, o.y - pv.y) < 24 && w.sword.cooldown <= 0) { B.strikeAt(o.x, o.y); break; }
+      }
+      slashAdds(sim, B);
+    }
+    B.move(dir);
+  };
+  step.stats = B;
+  return step;
+}
+
 // Drive a bot until the boss flag is set. Returns step evidence.
 export function playToWin(sim, name, bot, maxSec = 400) {
   const run = sim.world.works, d0 = run.deaths, h0 = run.hits;
@@ -240,7 +283,7 @@ export function playToWin(sim, name, bot, maxSec = 400) {
 const summary = (name, r) => `${name}: won=${r.won} fight=${r.fight} steps (${secs(r.fight)} s @${HZ} Hz), total=${r.total}, ` +
   `deaths=${r.deaths}, hits taken=${r.hits}, sword taps=${r.taps}, jumps=${r.jumps}, boss hits by ${JSON.stringify(r.hitsBy)}`;
 
-for (const [room, name, phases] of [['B6', 'counterweight', 2], ['C8', 'registrar', 3], ['C9', 'clerk', 2], ['A13', 'weighmaster', 2]]) {
+for (const [room, name, phases] of [['B6', 'counterweight', 2], ['C8', 'registrar', 3], ['C9', 'clerk', 2], ['A13', 'weighmaster', 2], ['B13', 'matron', 2]]) {
   test(`${room} ${name}: wakes inside the arena, shuts the gates, telegraphs >= 0.5 s, hurts a passive player`, () => {
     const sim = bossSim(room), run = sim.world.works, st = boss(sim);
     assert.ok(st, 'boss state created on entry');
@@ -378,6 +421,43 @@ test('A13 weighmaster (mini boss): beaten by scripted input in two phases; gates
 
 test('A13 weighmaster: the Vessel cannot be taken before he falls', () => {
   const sim = bossSim('A13'), run = sim.world.works;
+  const vessel = run.props.pickups.find(pk => pk.item === 'vessel');
+  sim.place(vessel.x - sim.p.w / 2, vessel.bottom);
+  sim.step(30);
+  assert.equal(vessel.taken, false);
+});
+
+test('B13 matron (mini boss): beaten by scripted input in two phases; gates open, the Vessel appears', (t) => {
+  const sim = bossSim('B13'), run = sim.world.works;
+  const vessel = run.props.pickups.find(pk => pk.item === 'vessel');
+  assert.ok(vessel, 'B13 holds a Vessel');
+  const r = playToWin(sim, 'matron', matronBot(sim));
+  t.diagnostic(summary('MATRON', r));
+  console.log(summary('MATRON', r));
+  assert.ok(r.won, 'matron defeated');
+  assert.equal(r.deaths, 0, 'the scripted player survives');
+  assert.ok(r.fight / HZ >= 30 && r.fight / HZ <= 150, `fight length ${secs(r.fight)} s in a sane band`);
+  assert.ok((r.hitsBy.sword || 0) > 0 && (r.hitsBy.reflect || 0) > 0, 'won with both sword strikes and returned needles');
+  for (const e of r.log) assert.ok(e.tele >= 0.5, `${e.kind} telegraph ${e.tele}s`);
+  assert.deepEqual([...new Set(r.log.map(e => e.phase))].sort(), [1, 2], 'both phases attacked');
+  assert.ok(['thread', 'lunge', 'seam'].every(k => r.log.some(e => e.kind === k)), 'every attack seen');
+  assert.equal(run.flags.has('boss:registrar'), false, 'the final boss is untouched');
+  assert.notEqual(run.complete, true, 'the run does not end');
+  assert.equal(sim.world.level.gatesOpen, true);
+  sim.step(3 * HZ);
+  assert.equal(sim.world.hostiles.filter(o => o.owner === 'enemy').length, 0, 'no hostile shots after victory');
+  assert.equal(boss(sim).seams.length, 0, 'no seams after victory');
+  assert.equal(boss(sim).lance, 0, 'no lance after victory');
+  // the reward: the Vessel in the cracked closet can be taken now
+  const hp = run.maxHp;
+  sim.place(vessel.x - sim.p.w / 2, vessel.bottom);
+  sim.step(10);
+  assert.ok(vessel.taken, 'Vessel collected after victory');
+  assert.equal(run.maxHp, hp + 1);
+});
+
+test('B13 matron: the Vessel cannot be taken before she falls', () => {
+  const sim = bossSim('B13'), run = sim.world.works;
   const vessel = run.props.pickups.find(pk => pk.item === 'vessel');
   sim.place(vessel.x - sim.p.w / 2, vessel.bottom);
   sim.step(30);

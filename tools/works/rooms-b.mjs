@@ -232,6 +232,18 @@ function weight(g, x, top, bottom, radius = 2) {
     .rock(123, 13, 137, 15).rock(127, 11, 133, 12).set(130, 10, 'l');
 }
 
+// Mending Loft (optional mini boss: the Stitch Matron). A plain sewing floor off the east end of
+// the Repair Bay: the gate shuts the door tunnel behind you, the floor stays flat so her lunge has
+// to be jumped and her seams sidestepped, and the cracked closet in the east corner holds a Vessel
+// that only appears after the victory.
+{
+  const g = room('B13').hollow();
+  g.rock(1, 1, 3, 11);
+  g.fill(3, 12, 3, 15, 'G');
+  g.rock(4, 1, 8, 2).rock(4, 3, 5, 3).rock(19, 1, 28, 2).rock(23, 3, 28, 4);
+  g.set(17, 15, 'K');
+}
+
 // Lore plates (lead, after authoring).
 R.B4.set(23, 30, 'i');
 
