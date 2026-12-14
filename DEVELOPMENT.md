@@ -111,7 +111,7 @@ Never use `git worktree remove --force` on a worktree that may hold unsaved work
 
 **Guards.**
 - **GitHub rulesets** (the repository is public; `tools/protect-main.sh` sets them up and is safe to run again):
-  - `main` takes changes only from PRs with a green `test` check and one approval. The owner's own PRs may merge without the approval. Nobody can push, force-push or delete.
+  - `main` takes changes only from PRs with a green `test` check and one approval. The branch must be up to date with `main`, so the check ran with everything already merged. The owner's own PRs may merge without the approval. Nobody can push, force-push or delete.
   - `original` is read-only.
 - **`.githooks/`** (turned on by `npm run setup`) refuses commits on `main` and pushes to `main` or `original` before they reach GitHub.
 - **The `main-guard` workflow** opens an issue if a commit ever reaches `main` without a merged PR.

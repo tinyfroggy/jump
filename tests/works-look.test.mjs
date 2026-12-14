@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TILE } from './harness.mjs';
-import { worksSim, works } from './works-kit.mjs';
+import { worksSim, works, REAL_ROOMS } from './works-kit.mjs';
 import { ART } from '../js/core/art.js';
 import { render } from '../js/render/renderer.js';
 import { worksLook, lookActive, withSceneArt, SCENES } from '../js/works/look.js';
@@ -41,7 +41,7 @@ test('look: B3 art is in place only while the Works is drawn, and restored when 
 });
 
 test('look: rooms with an art module are scene rooms; B6 is protected B3; every room draws', () => {
-  assert.equal(Object.keys(ROOM_ART).length, 28, 'one art slot per room');
+  assert.deepEqual(Object.keys(ROOM_ART).sort(), [...REAL_ROOMS].sort(), 'one art slot per room');
   assert.deepEqual(Object.keys(SCENES), Object.keys(ROOM_ART).filter(id => ROOM_ART[id]));
   assert.equal(SCENES.B6.protected, 'b3', 'B6 routes to the approved B3 art');
   for (const room of Object.keys(ROOM_ART)) {

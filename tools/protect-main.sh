@@ -1,6 +1,7 @@
 #!/bin/sh
 # Turn on GitHub's real branch rules for this repository (owner only; needs `gh auth login`).
-#   main      PRs only for everyone: 1 approval, the `test` check green, no force-push, no deletion.
+#   main      PRs only for everyone: 1 approval, the `test` check green on a branch that is up to
+#             date with main (so it was tested with everything already merged), no force-push, no deletion.
 #             The owner (repository admin) may merge their own PR without an approval,
 #             but cannot push to main directly either.
 #   original  read-only archive: no pushes, no force-push, no deletion.
@@ -38,7 +39,7 @@ apply "main: pull requests only" '{
         "require_last_push_approval": false,
         "required_review_thread_resolution": true } },
     { "type": "required_status_checks", "parameters": {
-        "strict_required_status_checks_policy": false,
+        "strict_required_status_checks_policy": true,
         "required_status_checks": [ { "context": "test" } ] } }
   ]
 }'

@@ -35,4 +35,6 @@
 ## Rules
 
 - [ ] Topic branch from current `origin/main`. No commits on, or pushes to, `main`.
+- [ ] Up to date with `main` when asking for review (GitHub shows no "out of date").
+- [ ] New room, enemy or boss ids checked against open PRs. Tests compare lists, not totals (AGENTS.md › Tests that grow with the game).
 - [ ] Only explicit paths staged. No `dist/`, ZIPs, media, personal paths, secrets or new dependencies.

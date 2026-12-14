@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { saveKey, SAVE_KEY } from '../js/works/save.js';
-import { WORLDS } from '../js/works/rooms.js';
+import { WORLDS, ROOM_ORDER } from '../js/works/rooms.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const EMPTY = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
@@ -50,7 +50,7 @@ const MY_MAP = () => ({
 test('maps: the shipped game is one map, The Unending Works, starting in A1', () => {
   assert.deepEqual(Object.keys(WORLDS), ['main']);
   assert.equal(WORLDS.main.start, 'A1');
-  assert.equal(WORLDS.main.rooms.length, 28);
+  assert.deepEqual(WORLDS.main.rooms, ROOM_ORDER, 'every shipped room is in the one map');
   assert.equal(saveKey(), SAVE_KEY, 'the main save key is unchanged (old saves still load)');
   assert.equal(saveKey('main'), SAVE_KEY);
   assert.equal(saveKey('my-map'), `${SAVE_KEY}@my-map`);
