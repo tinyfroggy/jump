@@ -598,7 +598,7 @@ test('B1 Overlook Spine sim: doors and foes spawn cleanly, no pickups or props',
   assert.deepEqual(s.world.props.signs, [], 'B1 has no signs');
   assert.deepEqual(s.world.level.gates, [], 'B1 has no gates');
   assert.equal(s.world.level.gatesOpen, true, 'B1 gatesOpen spawns true');
-  assert.deepEqual(s.world.works.info.doors.map(d => d.to), ['A7', 'B2', 'B8'], 'B1 doors lead to A7, B2 and B8');
+  assert.deepEqual(s.world.works.info.doors.map(d => d.to), ['A7', 'B2', 'B8', 'C13'], 'B1 doors lead to A7, B2, B8 and the Bell Chapel (C13)');
   // Foes: 5 eyes, 2 flayers, 4 hanged, 7 salvagers, 9 trackers, 3 pistons, 1 choir.
   assertFoesSpawnCleanly(s, 'B1', {
     wk_eye: 5, wk_flayer: 2, wk_hanged: 4, wk_salvager: 7,
