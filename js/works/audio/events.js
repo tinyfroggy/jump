@@ -10,7 +10,7 @@
 import { SFX } from './sfx.js';
 import { customFoes, BASE_SOUND } from '../custom.js';
 
-export const FOE = { wk_salvager: 'salvager', wk_eye: 'eye', wk_carrier: 'carrier', wk_piston: 'piston', wk_tracker: 'tracker', wk_choir: 'choir', wk_hanged: 'hanged', wk_flayer: 'flayer', wk_crier: 'crier' };
+export const FOE = { wk_salvager: 'salvager', wk_eye: 'eye', wk_carrier: 'carrier', wk_piston: 'piston', wk_tracker: 'tracker', wk_choir: 'choir', wk_hanged: 'hanged', wk_flayer: 'flayer', wk_crier: 'crier', wk_cantor: 'crier', wk_veil: 'flayer', wk_hound: 'piston', wk_mimic: 'choir' }; // the Ossuary Mimic the Choir's (guard clang, hurt, death), the Cantor the Crier's, the Veil Saint reuses the Flayer's cues, the Bell Hound the Piston's
 // New enemy types from the editors sound like the shipped foe whose behaviour they borrow.
 for (const f of customFoes()) FOE[f.kind] = BASE_SOUND[f.base];
 const foeOf = e => (e && FOE[e.kind]) || null;
@@ -86,7 +86,7 @@ export function route(name, o) {
     case 'enemyCharge':
       if (boss === 'cw') return o.ev === 'lock' ? one('cw_lock') : one('cw_tele', { variant: CW_TELE[o.kind] ?? 0, dur: o.dur });
       if (boss === 'reg') return one('reg_tele', { variant: REG_TELE[o.kind] ?? 0, dur: o.dur });
-      if (foe === 'hanged' || foe === 'flayer') return one(foe + '_tele', at(o));
+      if (foe === 'hanged' || foe === 'flayer' || foe === 'crier') return one(foe + '_tele', at(o));
       return one('eye_tele', at(o, { dur: (o && o.dur) || 0.5 }));
     case 'enemyShot':
       if (boss === 'reg') return one('reg_face');

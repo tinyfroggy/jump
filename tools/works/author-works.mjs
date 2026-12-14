@@ -14,7 +14,7 @@ import './rooms-c.mjs';
 import { ADDED } from './foes-added.mjs';
 import { stampVessels } from './secrets.mjs';
 import { worldOf, MAIN_WORLD } from '../../js/works/custom.js';
-import { buildCustomRooms, customDoors, applyOverrides, checkArt } from './custom-apply.mjs';
+import { buildCustomRooms, customDoors, applyOverrides, checkArt, checkAirBodies, checkGroundBodies } from './custom-apply.mjs';
 
 const CHECK = process.argv.includes('--check'); // validate only: do not write the module
 
@@ -109,11 +109,30 @@ for (const [id, list] of Object.entries(ADDED)) for (const [c, r, ch] of list) {
   if (!R[id] || R[id].at(c, r) !== '.') errors.push(`${id}: added foe ${ch} at ${c},${r} is not on air`);
   else R[id].set(c, r, ch);
 }
+// Hand-placed foes, on open air after the density pass's: [col, row, glyph] in room tiles.
+//   z  wk_veil, the Veil Saint: an aerial foe with a 22 x 32 body (checked by checkAirBodies).
+//   d  wk_hound, the Bell Hound: a grounded foe with a 30 x 22 body (checked by checkGroundBodies).
+//   b  wk_cantor, the Marrow Cantor: a grounded mage with a 24 x 40 body (checked by checkGroundBodies).
+//   y  wk_mimic, the Ossuary Mimic: a grounded foe with a 32 x 32 body (checked by checkGroundBodies).
+const AUTHORED = {
+  A5: [[34, 3, 'z']], // upper gallery, open air (cols 28-50 x rows 1-5 are free of rock)
+  A7: [[22, 15, 'd']], // the Bell Hound on the rock floor at y 256 (row 16), open air above it
+  B2: [[67, 11, 'b']], // the Marrow Cantor on the plank run at row 12 (cols 60-72), open air above it
+  B7: [[28, 15, 'y']], // the Ossuary Mimic on the rock floor at y 256 (row 16, cols 27-29 under its body), clear of the door gap at cols 23-26
+};
+for (const [id, list] of Object.entries(AUTHORED)) for (const [c, r, ch] of list) {
+  if (!R[id] || R[id].at(c, r) !== '.') errors.push(`${id}: authored foe ${ch} at ${c},${r} is not on air`);
+  else R[id].set(c, r, ch);
+}
 // Secrets: the Vessels' pockets and cracked closets (tools/works/secrets.mjs).
 stampVessels(R, errors);
 // Shipped rooms repainted in the room editor replace the generated grid (doors carved again).
 applyOverrides(R, TABLE, errors);
 checkArt(R, errors);
+// Aerial foes with big bodies (the Veil Saint) must have their whole body in open air.
+checkAirBodies(R, errors);
+// Grounded foes with big bodies (the Bell Hound) need open air above their floor and a floor to stand on.
+checkGroundBodies(R, errors);
 // Every non-rock tile on a cell rectangle's outer ring (not shared with another of the room's own
 // cells) must be part of a door: no accidental openings into rock or another room. Hazards seal the
 // edge like rock: slag and spikes fail the player on touch (back to the last foothold), and beyond
