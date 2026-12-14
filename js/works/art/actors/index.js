@@ -13,3 +13,7 @@ import './claude/hanged.js';
 import './claude/flayer.js';
 import './claude/crier.js';
 import './claude/clerk.js';
+import './veil.js';
+import './hound.js';
+import './cantor.js';
+import './mimic.js';

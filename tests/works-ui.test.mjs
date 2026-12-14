@@ -282,6 +282,95 @@ test('ui: mouse hits map to the last frame drawn (canvas px)', () => {
   render.UI_HITS.list = [];
 });
 
+// --- A4 input bleed: presses that open / close a UI must not also act as gameplay --------------
+// Stand at a real A4 prop and use it through the real prompt and the shipped UI handlers (ui.js,
+// installed at the top of this file), as a player would.
+function a4At(s, ent) {
+  s.place(ent.x, ent.bottom);
+  s.p.grounded = false;
+  s.step(10); // land, so interactable() can offer the prompt
+  assert.ok(s.p.grounded, 'player grounded at the interactable');
+  assert.ok(s.run.prompt, 'prompt offered');
+}
+const keeperOf = s => s.run.props.npcs.find(n => n.npc === 'keeper');
+const openKeeper = s => {
+  a4At(s, keeperOf(s));
+  s.input.tap('interact'); s.step(1);
+  assert.equal(s.run.ui && s.run.ui.npc, 'keeper', 'Keeper dialogue opened');
+  s.step(20); // past the press-that-opened-it guard in uiInput
+};
+const mgShots = s => s.world.stats.fired?.machinegun || 0;
+// Mouse0 is both 'click' and 'fire' (js/core/input.js): a real held left button holds both down.
+const holdMouse0 = s => { s.input.hold('fire'); s.input.hold('click'); };
+const releaseMouse0 = s => { s.input.release('fire'); s.input.release('click'); };
+// A fresh fire press (after a release) must fire the machine gun again.
+function freshFireFires(s) {
+  releaseMouse0(s); s.step(2); // the held press clears needRepress here
+  const before = mgShots(s);
+  s.input.hold('fire'); s.step(10);
+  assert.ok(mgShots(s) > before, `fresh fire press fires (was ${before}, now ${mgShots(s)})`);
+  s.input.release('fire'); s.step(2);
+}
+
+test('ui: A4 simultaneous interact+jump opens Keeper dialogue without launching the player', () => {
+  const s = worksSim('A4', { grant: { guns: ['machinegun'] } });
+  a4At(s, keeperOf(s));
+  const y = s.p.y;
+  assert.equal(s.p.vy, 0, 'settled on the ground before the presses');
+  s.input.tap('interact'); s.input.tap('jump');
+  s.step(1);
+  assert.equal(s.run.ui && s.run.ui.npc, 'keeper', 'Keeper dialogue opened on that frame');
+  assert.equal(s.p.y, y, 'the jump press did not move the player on the opening frame');
+  assert.equal(s.p.vy, 0, 'the jump press did not launch the player on the opening frame');
+  assert.ok(s.p.grounded, 'still grounded behind the dialogue');
+  // A fresh jump after the dialogue closes still jumps.
+  s.step(20); // past the press-that-opened-it guard
+  s.input.tap('back'); s.step(1);
+  assert.equal(s.run.ui, null, 'dialogue closed');
+  s.input.tap('jump'); s.step(3);
+  assert.ok(s.p.y < y || s.p.vy < 0, 'a fresh jump press after closing jumps');
+});
+
+test('ui: A4 closing Keeper dialogue with Mouse0 held does not fire the machine gun next tick', () => {
+  const s = worksSim('A4', { grant: { guns: ['machinegun'] } });
+  s.select('machinegun');
+  openKeeper(s);
+  assert.equal(mgShots(s), 0, 'no shots yet');
+  // Advance two lines with ordinary clicks (shipped dialog handler: click finishes, then goes on).
+  s.input.tap('click'); s.step(1);
+  s.input.tap('click'); s.step(1);
+  assert.equal(s.run.ui.line, 1, 'on the last line');
+  s.input.tap('click'); s.step(1);
+  assert.ok(works.typeDone(s.run.ui), 'last line shown in full');
+  // The closing click is a real held Mouse0: fire+click go down together and stay down.
+  holdMouse0(s); s.step(1);
+  assert.equal(s.run.ui, null, 'the held click closed the dialogue');
+  s.step(30);
+  assert.equal(mgShots(s), 0, 'the still-held Mouse0 did not fire the machine gun after close');
+  freshFireFires(s);
+});
+
+test('ui: A4 Rise from the bench with fire held does not fire the machine gun next tick', () => {
+  const s = worksSim('A4', { grant: { guns: ['machinegun'] } });
+  s.select('machinegun');
+  const bench = s.run.props.rests[0];
+  assert.ok(bench, 'A4 has a rest bench');
+  a4At(s, bench);
+  s.input.tap('interact'); s.step(1);
+  assert.equal(s.run.ui && s.run.ui.kind, 'rest', 'rest menu opened');
+  s.step(20);
+  // Default selection is Map; move down to Rise (no modules owned, so Rise is second).
+  s.input.tap('down'); s.step(1);
+  assert.equal(works.restOptions(s.world)[s.run.ui.sel].kind, 'leave', 'Rise is selected');
+  // Hold fire for real, let its press be spent behind the menu, then Rise with confirm.
+  s.input.hold('fire'); s.step(2);
+  s.input.tap('confirm'); s.step(1);
+  assert.equal(s.run.ui, null, 'Rise closed the rest menu');
+  s.step(30);
+  assert.equal(mgShots(s), 0, 'the still-held fire did not fire the machine gun after Rise');
+  freshFireFires(s);
+});
+
 // --- map model and layout helpers --------------------------------------------------------------
 test('ui: the map shows only visited rooms; unexplored exits pulse only with the Survey Lens', () => {
   const s = worksSim('A1');

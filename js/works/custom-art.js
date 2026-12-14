@@ -9,6 +9,8 @@
 // room, 0 stays put on the screen (a moon), in between is far away, above 1 is close foreground.
 import { CUSTOM, spriteCanvas } from './custom.js';
 import { drawSprite } from '../core/art.js';
+import { effectCanvas, EFFECTS } from './art/astra/library.js';
+import { ENV_OPTS } from '../env/env.js';
 
 const VW = 480, VH = 270, TILE = 16;
 const cache = new Map();
@@ -45,9 +47,12 @@ function depthOf(it, parallax) {
 
 // One item in screen space. g has the identity transform (screen pixels of the 480 x 270 view).
 export function drawItem(g, it, cam, mid, t, parallax = 'full') {
-  const a = artOf(it.art);
-  if (!a) return;
-  const img = frameAt(a, t, it.fps);
+  const effectSpec = typeof it.effect === 'string' ? EFFECTS[it.effect] : null;
+  if (effectSpec?.light && (ENV_OPTS.highContrast || ENV_OPTS.detail === 'low')) return;
+  const effect = effectCanvas(it);
+  const a = effect ? null : artOf(it.art);
+  if (!effect && !a) return;
+  const img = effect || frameAt(a, t, it.fps);
   const s = Math.max(0.05, Math.min(16, +it.scale || 1)), d = depthOf(it, parallax);
   const w = img.width * s, h = img.height * s;
   const sx = Math.round(it.x - cam.x * d - mid.x * (1 - d)), sy = Math.round(it.y - cam.y * d - mid.y * (1 - d));
@@ -103,7 +108,8 @@ export function paintBlocks(canvas, id, grid) {
     const b = CUSTOM.blocks && CUSTOM.blocks[name], a = b && artOf(b.art);
     if (!a) continue;
     const [c, r] = at.split(',').map(Number);
-    if (grid && grid.glyph(c, r) !== b.base) continue;
+    const glyph = grid && grid.glyph(c, r);
+    if (grid && (glyph !== b.base || ((b.base === 'X' || b.base === 'Y') && grid.kind(c, r) === 'air'))) continue;
     if (b.base !== '.') g.clearRect(c * TILE, r * TILE, TILE, TILE);
     g.drawImage(a.frames[0], c * TILE, r * TILE, TILE, TILE);
   }

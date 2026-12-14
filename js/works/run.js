@@ -29,9 +29,9 @@ import { snapCamera } from '../render/camera.js';
 import { addHitstop } from '../world/hitstop.js';
 import { RoomLevel, T } from '../chapter/room-level.js';
 import { bakeRoom } from '../chapter/render.js';
-import { ROOMS, DOOR_TABLE, START_ROOM, ROOM_ORDER } from './rooms.js';
+import { ROOMS, DOOR_TABLE, WORLDS, worldIdOf, START_ROOM } from './rooms.js';
 import { roomBox } from './layout.js';
-import { FOE_OF, AIR_FOES, foeHurts } from './foes.js';
+import { FOE_OF, AIR_FOES, AIR_CENTRED, foeHurts } from './foes.js';
 import { MODULES, MODULE_IDS, MODULE_TUNING, CAPACITY, canEquip, loadoutCost } from './modules.js';
 import { NPCS, BANNERS, SCENES, LORE } from './lore.js';
 import { createHookAbility, resetHook, updateHookInput, updateHookWorld, hookPulling } from './hook-ability.js';
@@ -40,6 +40,7 @@ import { track, flushAnalytics } from './analytics.js';
 import { BOSSES } from './bosses.js';
 import './boss-counterweight.js'; import './boss-registrar.js'; // register B6 / C8 / C9
 import { addPart, burst } from './boss-counterweight.js';
+import { crossedSortingJam } from './art/astra/sorting.js';
 
 export const HEALTH = {
   max: 3,
@@ -58,13 +59,16 @@ const TOUCH = 16, INTERACT_R = 18;
 // and their parts take normal damage; a shield still blocks), and an enemy the slash reached cannot
 // hurt by contact for SWORD_RULES.grace s, so the sword dash never carries the player into a hit.
 export const SWORD_RULES = { oneShot: true, grace: 0.3 };
+// A1 wake cradle clock (cradleTime): fresh A1 starts at 0, settles at 4 s. Visual only, never saved.
+export const CRADLE_SETTLE_TIME = 4;
+const CRADLE_CLICK_AT = 0.65;
 const ordinaryFoe = e => { const k = enemyKindDef(e.kind); return !!k && !k.boss && (e.kind.startsWith('wk_') || !!k.base); };
 
 const WEAPON_IDS = new Set(GUN_IDS);
-const ROOM_IDS = new Set(ROOM_ORDER);
 const MODULE_SET = new Set(MODULE_IDS);
 const BY_ID = Object.fromEntries(WEAPONS.map(w => [w.id, w]));
-const IDS = { rooms: ROOM_IDS, weapons: WEAPON_IDS, modules: MODULE_SET };
+// What a save of map `w` may name: its own rooms only (each map has its own save, js/works/save.js).
+const idsOf = w => ({ rooms: new Set(WORLDS[worldIdOf(w)].rooms), weapons: WEAPON_IDS, modules: MODULE_SET });
 
 // --- room parsing ------------------------------------------------------------------------
 // Doors come from the author tool (DOOR_TABLE): per room { to, side, wall, a, b }. `wall` is the
@@ -85,7 +89,7 @@ export function parseRoom(id) {
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     const ch = map[r][c], x = c * TILE + TILE / 2, bottom = (r + 1) * TILE, cy = r * TILE + TILE / 2, at = `${id}:${c},${r}`;
     if (ch === 'P') spawn = { x, bottom };
-    else if (FOE_OF[ch]) ents.push({ type: 'enemy', spawn: { kind: FOE_OF[ch], x, bottom: AIR_FOES.has(ch) ? cy + 5 : bottom } });
+    else if (FOE_OF[ch]) ents.push({ type: 'enemy', spawn: { kind: FOE_OF[ch], x, bottom: AIR_CENTRED[ch] ? cy + AIR_CENTRED[ch] : AIR_FOES.has(ch) ? cy + 5 : bottom } });
     else if (ch === 'r') ents.push({ type: 'rest', id: `rest:${id}`, x, bottom });
     else if (ch === 'n') ents.push({ type: 'npc', npc: param('n'), x, bottom });
     else if (ch === 'g') { const w = param('g'); ents.push({ type: 'pickup', item: `gun:${w}`, gun: w, id: `gun:${w}`, x, bottom }); }
@@ -96,6 +100,7 @@ export function parseRoom(id) {
     else if (ch === 'j') ents.push({ type: 'lift', to: (param('j') || {}).to, x, bottom });
     else if (ch === 'u') ents.push({ type: 'hatch', to: (param('u') || {}).to, x, bottom });
     else if (ch === 'i') ents.push({ type: 'lore', lore: param('i'), x, bottom });
+    else if (ch === 'F') ents.push({ type: 'goal', x, bottom }); // the finish of a separate map (never in the Works)
     else if (ch === 'S') { const s = param('S'); ents.push({ type: 'sign', text: s && (s.text || s), x, bottom }); }
     else if (ch === 'K') ents.push({ type: 'boss', x, y: cy });
   }
@@ -167,22 +172,43 @@ function noteKills(world) {
   }
   if (any) persist(run);
 }
-function wakePoint() {
-  const info = parseRoom(START_ROOM);
-  return { room: START_ROOM, x: info.spawn.x, bottom: info.spawn.bottom, id: null };
+// Where a new run of map `w` wakes: its start room's P.
+function wakePoint(w) {
+  const start = WORLDS[worldIdOf(w)].start, info = parseRoom(start);
+  return { room: start, x: info.spawn.x, bottom: info.spawn.bottom, id: null };
+}
+
+// Runs only in afterMove (active play), so UI, fades and hitstop freeze it. Monotonic, so
+// crossing CRADLE_CLICK_AT plays the click once — no flag needed.
+function advanceCradle(run, dt) {
+  const prev = run.cradleTime;
+  if (prev >= CRADLE_SETTLE_TIME) return;
+  if (!Number.isFinite(prev)) { run.cradleTime = CRADLE_SETTLE_TIME; return; }
+  const next = Math.min(CRADLE_SETTLE_TIME, prev + Math.max(0, dt));
+  run.cradleTime = next;
+  if (prev < CRADLE_CLICK_AT && next >= CRADLE_CLICK_AT) play('dry', { ev: 'cradle' });
 }
 
 function freshData() {
-  return { rest: null, guns: [], hook: false, modules: [], equipped: [], taken: [], flags: [], visited: [], rests: [], seenExits: [], time: 0, deaths: 0, hits: 0, shieldUsed: false, complete: false };
+  return { rest: null, guns: [], hook: false, modules: [], equipped: [], taken: [], flags: [], visited: [], rests: [], seenExits: [], time: 0, deaths: 0, hits: 0, shieldUsed: false, complete: false, bestTime: null };
 }
 
-export function hasSave() { return !!loadSave(IDS); }
+// map: 'main' (The Unending Works) or one of the editors' separate maps (WORLDS in ./rooms.js).
+export function hasSave(map = 'main') { return !!loadSave(idsOf(map), worldIdOf(map)); }
 
-export function saveSummary() {
-  const s = loadSave(IDS);
+// The editors' separate maps, for the title's "Your maps": [{ id, name, saved, complete, bestTime }].
+export function worksMaps() {
+  return Object.values(WORLDS).filter(w => w.id !== 'main').map(w => {
+    const s = saveSummary(w.id);
+    return { id: w.id, name: w.name, saved: !!s, complete: !!(s && s.complete), bestTime: s ? (s.bestTime != null ? s.bestTime : s.complete ? s.time : null) : null };
+  });
+}
+
+export function saveSummary(map = 'main') {
+  const w = worldIdOf(map), s = loadSave(idsOf(w), w);
   if (!s) return null;
-  const at = s.rest || wakePoint();
-  return { room: ROOMS[at.room].name, roomId: at.room, zone: ROOMS[at.room].zone, guns: [...s.guns], hook: s.hook, modules: s.modules.length, time: s.time, deaths: s.deaths, visited: s.visited.length, complete: s.complete };
+  const at = s.rest || wakePoint(w);
+  return { room: ROOMS[at.room].name, roomId: at.room, zone: ROOMS[at.room].zone, guns: [...s.guns], hook: s.hook, modules: s.modules.length, time: s.time, deaths: s.deaths, visited: s.visited.length, complete: s.complete, bestTime: s.bestTime };
 }
 
 function persist(run) {
@@ -190,26 +216,30 @@ function persist(run) {
   writeSave({
     rest: run.rest, guns: [...run.guns], hook: run.hook.owned, modules: [...run.modules], equipped: [...run.equipped],
     taken: [...run.taken], flags: [...run.flags], visited: [...run.visited], rests: [...run.rests], seenExits: [...run.seenExits],
-    time: run.time, deaths: run.deaths, hits: run.hits, shieldUsed: run.shieldUsed, complete: run.complete,
-  });
+    time: run.time, deaths: run.deaths, hits: run.hits, shieldUsed: run.shieldUsed, complete: run.complete, bestTime: run.bestTime,
+  }, run.world);
 }
 
 // mode: 'continue' (the save, or a new run if none) | 'new' (wipe the run)
+// opts.map: which map ('main', The Unending Works, by default; or a separate map from the editors).
+// A separate map starts in its start room with the sword only, and keeps its own save.
 export function startWorks(world, mode = 'continue', opts = {}) {
-  let data = mode === 'continue' ? loadSave(IDS) : null;
+  const w = worldIdOf(opts.map);
+  let data = mode === 'continue' ? loadSave(idsOf(w), w) : null;
   const fresh = !data;
   // A developer run (the debug overlay, the editors' play-test) starts fresh in memory and never
   // clears the player's save.
-  if (!data) { if (!opts.dev) clearSave(); data = freshData(); }
+  if (!data) { if (!opts.dev) clearSave(w); data = freshData(); }
   const maxHp = HEALTH.max + data.taken.filter(t => t.startsWith('vessel:')).length;
   const run = {
     hp: maxHp, maxHp,
     rest: data.rest, guns: new Set(data.guns), modules: new Set(data.modules), equipped: [...data.equipped],
     taken: new Set(data.taken), flags: new Set(data.flags), visited: new Set(data.visited), rests: new Set(data.rests),
-    seenExits: new Set(data.seenExits), time: data.time, deaths: data.deaths, hits: data.hits, shieldUsed: data.shieldUsed, complete: data.complete,
+    seenExits: new Set(data.seenExits), time: data.time, deaths: data.deaths, hits: data.hits, shieldUsed: data.shieldUsed, complete: data.complete, bestTime: data.bestTime != null ? data.bestTime : null,
     hook: createHookAbility(),
     roomId: null, info: null, roomT: 0, safe: null, fade: null, banner: null, ui: null, boss: null, props: null,
-    prompt: null, toastT: 0, dev: !!opts.dev, attempt: 0,
+    cradleTime: CRADLE_SETTLE_TIME,
+    prompt: null, toastT: 0, dev: !!opts.dev, attempt: 0, world: w,
   };
   run.hook.owned = data.hook;
   world.works = run;
@@ -225,20 +255,21 @@ export function startWorks(world, mode = 'continue', opts = {}) {
   world.hitstop = 0;
   world.player.aim = { x: 1, y: 0 };
   track('start', { mode: fresh ? 'new' : 'continue', guns: [...run.guns], hook: run.hook.owned });
-  const at = run.rest ? sanitize(run.rest) : wakePoint();
-  enterRoom(world, at.room, { spawn: at });
-  if (fresh && !run.flags.has('scene:awakening') && !opts.skipScene) openScene(world, 'awakening');
+  const at = run.rest ? sanitize(run.rest, w) : wakePoint(w);
+  enterRoom(world, at.room, { spawn: at, freshCradle: fresh && w === 'main' && at.room === START_ROOM });
+  // The awakening is the Works' own story; a separate map starts without it.
+  if (fresh && w === 'main' && !run.flags.has('scene:awakening') && !opts.skipScene) openScene(world, 'awakening');
   persist(run);
   return run;
 }
 
-function sanitize(cp) {
+function sanitize(cp, w) {
   try {
     const info = parseRoom(cp.room), c = Math.floor(cp.x / TILE), r = Math.floor((cp.bottom - 1) / TILE), map = info.def.map;
     const ok = (cc, rr) => cc >= 0 && rr >= 0 && cc < info.cols && rr < info.rows && !SOLIDS.has(map[rr][cc]);
     if (ok(c, r) && ok(c, r - 1)) return cp;
   } catch { /* fall through */ }
-  return wakePoint();
+  return wakePoint(w);
 }
 
 export function leaveWorks(world) {
@@ -295,10 +326,13 @@ function enterRoom(world, id, how) {
     lifts: info.ents.filter(e => e.type === 'lift').map(e => ({ ...e })),
     hatches: info.ents.filter(e => e.type === 'hatch').map(e => ({ ...e })),
     lore: info.ents.filter(e => e.type === 'lore').map(e => ({ ...e })),
+    goals: info.ents.filter(e => e.type === 'goal').map(e => ({ ...e })),
   };
   run.roomId = id;
   run.info = info;
   run.roomT = 0;
+  // Every entry settles the cradle, except a fresh A1 wake.
+  run.cradleTime = how.freshCradle ? 0 : CRADLE_SETTLE_TIME;
   const B = def.boss && BOSSES[def.boss];
   run.boss = B && !run.flags.has(`boss:${def.boss}`) ? { impl: B, name: def.boss, st: B.create(world, run, info) } : null;
   run.trial = TRIALS[id] && !run.flags.has(`trial:${id}`) ? { id, def: TRIALS[id], active: false, wave: -1, t: 0 } : null;
@@ -372,6 +406,11 @@ function banner(run, title, sub = '', time = BANNER_TIME) { run.banner = { title
 // drawn once that room has been visited: no spoilers by outline).
 export function objectives(run) {
   const f = run.flags, v = run.visited, out = [];
+  // A separate map has no story goals: only how much of it has been walked.
+  if (run.world && run.world !== 'main') {
+    const all = WORLDS[worldIdOf(run.world)].rooms;
+    return [{ room: null, text: `${WORLDS[worldIdOf(run.world)].name}. Rooms walked: ${all.filter(id => v.has(id)).length} of ${all.length}.` }];
+  }
   const inC = ['C4', 'C5', 'C6', 'C7', 'C8'].some(id => v.has(id));
   if (!f.has('boss:registrar')) {
     if (!run.hook.owned) out.push({ room: 'C3', text: "Find the Hook. It hangs in the Hook Cradle, up past the Keeper's Alcove (A4) and the Technician's Post." });
@@ -381,7 +420,7 @@ export function objectives(run) {
   }
   if (!f.has('boss:clerk') && (v.has('C5') || v.has('C6'))) out.push({ room: 'C6', optional: true, text: "A lesser machine, the Clerk, keeps an office past the Conduit Throat (C6)." });
   else if (!f.has('boss:counterweight') && v.has('B4')) out.push({ room: 'B4', optional: true, text: 'Something heavy swings in the pit west of the Vertebral Lift. It guards a launcher.' });
-  if (!out.length) out.push({ room: null, text: `Nothing is asked of you now. Rooms walked: ${v.size} of ${ROOM_IDS.size}.` });
+  if (!out.length) out.push({ room: null, text: `Nothing is asked of you now. Rooms walked: ${v.size} of ${WORLDS.main.rooms.length}.` });
   return out;
 }
 function nextBanner(run, delay = 0) {
@@ -453,6 +492,7 @@ function hazard(world, cause) {
     kind: 'hazard', t: 0, mid: HEALTH.hazardFreeze, end: HEALTH.hazardFreeze + 0.14,
     act() {
       const s = run.safe || run.entry;
+      run.cradleTime = CRADLE_SETTLE_TIME; // a hazard return is a respawn
       endAbility(p);
       resetPlayer(p, s);
       resetSword(world);
@@ -479,7 +519,7 @@ function die(world, cause) {
 function respawnAtRest(world, keepHp = false) {
   const run = world.works;
   if (!keepHp) { run.hp = run.maxHp; run.shieldUsed = false; }
-  const at = run.rest ? sanitize(run.rest) : wakePoint();
+  const at = run.rest ? sanitize(run.rest, run.world) : wakePoint(run.world);
   enterRoom(world, at.room, { spawn: at });
   run.hook.spent = 0;
   world.player.iframeT = HEALTH.entryIframes;
@@ -570,6 +610,10 @@ export function closeUi(world) {
   const run = world.works;
   const ui = run.ui;
   run.ui = null;
+  // The press that closed the UI may still be held (a Mouse0 click-close is also held fire):
+  // auto weapons must not fire on the next gameplay tick. needRepress holds them until the
+  // trigger is released or freshly pressed (js/weapons/arsenal.js updateArsenal).
+  if (world.arsenal) world.arsenal.needRepress = true;
   if (ui && ui.kind === 'rest') nextBanner(run, 0.3);
   if (ui && ui.kind === 'scene') { run.flags.add(`scene:${ui.id}`); if (ui.onDone) ui.onDone(); persist(run); }
 }
@@ -689,6 +733,23 @@ function collect(world, pk) {
   persist(run);
 }
 
+// Touching a Goal (F) ends a separate-map run: the map is marked complete in its own save (its
+// best time kept), and the results screen opens. A play-test (run.dev) shows the same screen
+// but saves nothing (persist already refuses dev runs).
+function finishGoal(world) {
+  const run = world.works;
+  if (!run || run.ui || run.toTitle) return; // once: not again while the results close
+  const w = WORLDS[worldIdOf(run.world)];
+  if (w.id === 'main') return;
+  const rooms = w.rooms.filter(id => run.visited.has(id)).length;
+  run.complete = true;
+  if (!run.dev) run.bestTime = run.bestTime == null || run.time < run.bestTime ? run.time : run.bestTime;
+  track('map_finish', { map: w.id, time: +run.time.toFixed(2), deaths: run.deaths, rooms, total: w.rooms.length, dev: run.dev });
+  play('checkpoint');
+  persist(run);
+  openUi(world, { kind: 'finished', map: w.id, name: w.name, time: run.time, deaths: run.deaths, rooms, total: w.rooms.length, bestTime: run.bestTime });
+}
+
 const GUN_TEXT = {
   pistol: 'Kicks you away from your aim. Shoot the floor mid-jump to climb',
   machinegun: 'Hold to fire. The stream holds you up and pushes you along',
@@ -746,6 +807,10 @@ export const UI_INPUT = {
   },
   map(world, ui, input) {
     if (input.pressed('map') || input.pressed('back') || input.pressed('interact')) closeUi(world);
+  },
+  finished(world, ui, input) {
+    // Enter (confirm) goes back to the title; js/main.js carries the run there.
+    if (input.pressed('confirm') || input.pressed('interact') || input.pressed('jump')) { world.works.toTitle = true; closeUi(world); }
   },
   rest(world, ui, input) {
     const opts = restOptions(world);
@@ -815,7 +880,10 @@ function crossedDoor(world) {
 function afterMove(world, dt) {
   const run = world.works, p = world.player, level = world.level;
   run.time += dt;
+  const prevRoomT = run.roomT;
   run.roomT += dt;
+  advanceCradle(run, dt); // active play only: hold (UI / fade) and hitstop never reach here
+  if (run.roomId === 'A2' && crossedSortingJam(prevRoomT, run.roomT)) play('dry', { ev: 'sorting-jam' });
   p.iframeT = Math.max(0, (p.iframeT || 0) - dt);
   const c = center(p);
   if (crossedDoor(world)) return;
@@ -877,7 +945,7 @@ function afterStep(world, dt) {
     if (e.swordSafeT > 0) { e.swordSafeT -= dt; continue; }
     if (!foeHurts(e)) continue;
     if (p.x < e.x + e.w - 1 && p.x + p.w > e.x + 1 && p.y < e.y + e.h - 1 && p.y + p.h > e.y + 1) {
-      if (hurt(world, 1, center(e).x, center(e).y, e.kind)) break;
+      if (hurt(world, e.damage || 1, center(e).x, center(e).y, e.kind)) break;
     }
   }
   if (run.fade) return;
@@ -886,6 +954,9 @@ function afterStep(world, dt) {
   for (const pk of run.props.pickups) {
     if (pk.taken || (bossLocked && pk.gun) || (trialLocked(run) && (pk.gun || pk.module))) continue; // a boss or trial room's reward appears after victory
     if (touches(p, pk.x, pk.bottom - 4, TOUCH, TOUCH + 8)) collect(world, pk);
+  }
+  if (run.world && run.world !== 'main') for (const gt of run.props.goals || []) {
+    if (touches(p, gt.x, gt.bottom, TOUCH + 8, TILE + 16)) { finishGoal(world); break; }
   }
   // Keep a hovering boss in frame while its attempt runs (js/render/camera.js applyFocus).
   world.camFocus = run.boss && run.boss.st.active && !run.boss.impl.defeated(run.boss.st) && Number.isFinite(run.boss.st.cy)
@@ -1020,6 +1091,7 @@ export function devEnterRoom(world, id, key = null, grant = null) {
   if (!run || !info) return;
   run.dev = true;
   run.flags.add('dev');
+  run.world = ROOMS[id] ? ROOMS[id].world : run.world; // a play-test runs on the room's own map
   track('dev_room', { room: id, key });
   if (grant) {
     if (grant.guns) { run.guns = new Set(grant.guns.filter(w => WEAPON_IDS.has(w))); world.arsenal = createArsenal(world.player, [...run.guns]); }
@@ -1028,7 +1100,8 @@ export function devEnterRoom(world, id, key = null, grant = null) {
   }
   const sp = (key && entrySpawn(info, key)) || info.spawn || info.doors.map(d => entrySpawn(info, d.to)).find(Boolean) || { x: info.cols * TILE / 2, bottom: (info.rows - 1) * TILE };
   run.rest = { room: id, x: sp.x, bottom: sp.bottom, id: null };
-  enterRoom(world, id, { spawn: sp });
+  // Only an untouched fresh A1 run keeps cradle 0; any other placement settles it.
+  enterRoom(world, id, { spawn: sp, freshCradle: id === START_ROOM && run.cradleTime === 0 });
 }
 
 export const MODE = {

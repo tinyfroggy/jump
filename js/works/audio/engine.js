@@ -14,6 +14,7 @@ import { createVoices, createTransport, createAmbience, hallKey } from './sched.
 import { MIX, BUS_OF, BUSES, CEILING_DB, LOOKAHEAD, PAUSE, STEM_PAN, NOTE_ATTACK, Curve } from './mix.js';
 import { onWorksAudio } from './settings.js';
 import { DOORS } from '../room-maps.js';
+import { isMusicTrack } from '../room-sound.js';
 import { workerAllowed, workerOptions } from '../../core/inline-worker.js';
 
 const BUDGET = 64 * 1024 * 1024;     // bytes of bed / spot / zone buffers kept (SFX and halls stay)
@@ -419,7 +420,7 @@ export function createEngine({ workerUrl = null } = {}) {
       if (lastFrame >= 0 && t - lastFrame > WATCH_HOLD) stats.watchTrips++;
       lastFrame = t;
       keepAlive(t);
-      if (snap.room && snap.room !== lastRoom) { lastRoom = snap.room; if (snap.boss || snap.room === 'B6' || snap.room === 'C8' || snap.room === 'C9') loader.want(cueKeys(snap.room === 'B6' ? 'cw1' : 'reg1'), 2, has); }
+      if (snap.room && snap.room !== lastRoom) { lastRoom = snap.room; if (snap.boss || snap.room === 'B6' || snap.room === 'C8' || snap.room === 'C9') loader.want(cueKeys(snap.room === 'B6' ? 'cw1' : 'reg1'), 2, has); if (isMusicTrack(snap.music)) loader.want(cueKeys(snap.music), 2, has); }
       apply(director.update(snap, t), t);
       pump(t);
     },

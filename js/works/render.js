@@ -17,6 +17,7 @@ import { ENV_OPTS } from '../env/env.js';
 import { drawBossBar } from './boss-counterweight.js';
 import { enemyKindDef } from '../entities/enemy.js';
 import { drawSword } from '../ui/hud.js';
+import { nearbySign } from '../world/props.js';
 import { chargeProgress } from '../entities/player.js';
 import { cooldownFraction, isEmpty } from '../weapons/arsenal.js';
 import { isSolidChar } from '../chapter/room-level.js';
@@ -24,7 +25,7 @@ import { renderHook, hookReady } from './hook-ability.js';
 import { NPCS } from './lore.js';
 import { MODULES, CAPACITY, loadoutCost, MODULE_TUNING } from './modules.js';
 import { RECTS, CW, CH, SHAFT, DISTRICTS } from './layout.js';
-import { ROOMS, ROOM_ORDER } from './rooms.js';
+import { ROOMS, WORLDS, worldIdOf } from './rooms.js';
 import { MAPS } from './room-maps.js';
 const VESSEL_COUNT = Object.values(MAPS).reduce((n, m) => n + m.join('').split('o').length - 1, 0);
 import { parseRoom, restOptions, typeDone, typeShown, objectives, trialLocked } from './run.js';
@@ -175,6 +176,15 @@ function drawVessel(g, pk, t) {
   g.globalAlpha = 1;
 }
 
+// The Goal (F) of a separate map: a gold flag on a pole, waving gently, in a warm glow.
+function drawGoal(g, world, gt, t) {
+  const frames = art('wk_goal');
+  if (!frames) return;
+  const img = frames[still() ? 0 : Math.floor(t * 1.6) % frames.length];
+  glow(g, gt.x, gt.bottom - img.height / 2, 24, '#ffca42', 0.16 + (still() ? 0 : 0.05 * Math.sin(t * 3)));
+  drawSprite(g, img, gt.x, gt.bottom - img.height / 2);
+}
+
 function drawLift(g, world, run, j, t) {
   const frames = art('wk_lift'), open = run.flags.has('lift:C7');
   if (drawLookProp('lift', g, world, j, t, { open })) return;
@@ -231,6 +241,7 @@ export function drawWorksWorld(g, world) {
   const bossLocked = run.boss && !run.flags.has(`boss:${run.boss.name}`);
   const trialShut = trialLocked(run);
   for (const pk of P.pickups) if (!pk.taken && !(bossLocked && pk.gun) && !(trialShut && (pk.gun || pk.module))) drawPickup(g, world, pk, t);
+  for (const gt of P.goals || []) drawGoal(g, world, gt, t);
   if (run.boss && run.boss.impl.render && !drawLookBoss(g, world, run.boss)) run.boss.impl.render(g, world, run.boss.st);
 }
 
@@ -590,16 +601,34 @@ function drawBanner(screen, b, k, size) {
 }
 
 // The district card: the first entry into a district. A taller plate in that district's metal with
-// its emblem doubled, the district's name, its motto, a rule and the room's name.
-function drawDistrictCard(screen, b, k, size) {
+// its emblem doubled, the district's name, its motto, a rule and the room's name. On a separate map
+// (the editors' own) the map's name stands in for the district's.
+function drawDistrictCard(screen, b, k, size, mapTitle = null) {
   const ctx = screen.ctx, S = screen.scale, key = DISTRICT_BY_NAME[b.sub], d = DISTRICTS[key], sk = SKINS[key] || skin();
   const cx = screen.offX + VIEW_W * S / 2, top = screen.offY + 30 * S;
+  // Leave the pressure seals visible during the first release.
+  if (b.title === ROOMS.A1.name.toUpperCase()) {
+    const label = d.name.toUpperCase() + '  /  ' + b.title;
+    setFont(ctx, size);
+    const width = Math.max(ctx.measureText(label).width, ctx.measureText(d.motto).width) + 44 * S;
+    const x = Math.round(cx - width / 2), y = screen.offY + 6 * S;
+    ctx.globalAlpha = k;
+    plate(ctx, S, x, y, width, 14 * S + size * 2, { skin: sk });
+    emblem(ctx, S, emblemFor(d.name), x + 8 * S, y + size - S);
+    shadowText(ctx, S, label, x + 30 * S, y + 5 * S, gold);
+    setFont(ctx, size, 'normal');
+    shadowText(ctx, S, d.motto, x + 30 * S, y + 8 * S + size, FX.contrast ? milk : sk.text);
+    ctx.globalAlpha = 1;
+    setFont(ctx, size);
+    return;
+  }
   ctx.globalAlpha = k;
   const big = Math.round(size * 1.8);
   setFont(ctx, big);
-  const zt = d.name.toUpperCase(), zw = ctx.measureText(zt).width;
+  const zt = (mapTitle || d.name).toUpperCase(), zw = ctx.measureText(zt).width;
+  const motto = mapTitle ? 'A map of your own' : d.motto;
   setFont(ctx, size, 'normal');
-  const mw = ctx.measureText(d.motto).width;
+  const mw = ctx.measureText(motto).width;
   setFont(ctx, size);
   const rw = ctx.measureText(b.title).width;
   const w = Math.max(zw, mw, rw) + 28 * S, h = 44 * S + big + size * 2.6 + 20 * S;
@@ -620,7 +649,7 @@ function drawDistrictCard(screen, b, k, size) {
   shadowText(ctx, S, zt, cx - zw / 2, y, gold);
   y += big + 2 * S;
   setFont(ctx, size, 'normal');
-  shadowText(ctx, S, d.motto, cx - mw / 2, y, FX.contrast ? milk : sk.text);
+  shadowText(ctx, S, motto, cx - mw / 2, y, FX.contrast ? milk : sk.text);
   y += size * 1.4;
   divider(ctx, S, cx, y);
   y += 8 * S;
@@ -727,7 +756,7 @@ export function dialogPage(ui) {
   return { text: ui.lines[i], index: i, count: n, last: i >= n - 1 };
 }
 
-function drawDialog(screen, world, ui, size, padActive) {
+export function drawDialog(screen, world, ui, size, padActive) {
   const ctx = screen.ctx, S = screen.scale, t = world.t;
   const pg = dialogPage(ui);
   const W = 380 * S, portrait = 46 * S, pad = 10 * S;
@@ -1092,9 +1121,18 @@ function drawRestMenu(screen, world, ui, size, padActive) {
 
 // --- map --------------------------------------------------------------------------------------------------
 // World extent in cells and tiles (1 map pixel = 1 tile).
-const GRID_W = Math.max(...Object.values(RECTS).flat().map(r => r[0] + r[2]));
-const GRID_H = Math.max(...Object.values(RECTS).flat().map(r => r[1] + r[3]));
-export const MAP_SIZE = { w: GRID_W * CW, h: GRID_H * CH };
+// Each map (The Unending Works, or one of the editors' separate maps) has its own grid.
+const gridMemo = new Map();
+export function mapGrid(map = 'main') {
+  const w = worldIdOf(map);
+  if (!gridMemo.has(w)) {
+    const rs = WORLDS[w].rooms.filter(id => RECTS[id]).flatMap(id => RECTS[id]);
+    const gw = Math.max(1, ...rs.map(r => r[0] + r[2])), gh = Math.max(1, ...rs.map(r => r[1] + r[3]));
+    gridMemo.set(w, { cw: gw, ch: gh, w: gw * CW, h: gh * CH });
+  }
+  return gridMemo.get(w);
+}
+export const MAP_SIZE = (({ w, h }) => ({ w, h }))(mapGrid('main'));
 
 const worldPos = (id, x, y) => { const b = parseRoom(id).box; return { x: b.ox + x / TILE, y: b.oy + y / TILE }; };
 const doorPos = (id, d) => {
@@ -1184,7 +1222,8 @@ export function mapModel(run) {
 // Room shapes at one pixel per tile (solid rock dark, air lighter), cached per visited set + flags.
 let mapCache = { key: '', canvas: null };
 function mapCanvas(run) {
-  const key = [...run.visited].sort().join(',') + '|' + [...run.flags].filter(f => f.startsWith('shutter:') || f.startsWith('ladder:') || f.startsWith('wall:')).sort().join(',');
+  const MAP_SIZE = mapGrid(run.world);
+  const key = (run.world || 'main') + '|' + [...run.visited].sort().join(',') + '|' + [...run.flags].filter(f => f.startsWith('shutter:') || f.startsWith('ladder:') || f.startsWith('wall:')).sort().join(',');
   if (mapCache.key === key && mapCache.canvas) return mapCache.canvas;
   const c = makeCanvas(MAP_SIZE.w, MAP_SIZE.h), g = c.getContext('2d');
   const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
@@ -1247,7 +1286,7 @@ function drawMap(screen, world, ui, size, padActive) {
   ctx.fillRect(screen.offX, screen.offY, VIEW_W * S, VIEW_H * S);
   const m = mapModel(run);
   // Frame the explored part (the map never shows the full grid's extent: no spoilers by outline).
-  const W = MAP_SIZE.w, H = MAP_SIZE.h;
+  const G = mapGrid(run.world), W = G.w, H = G.h, GRID_W = G.cw, GRID_H = G.ch;
   const px0 = Math.round(screen.offX + 12 * S), py0 = Math.round(screen.offY + 30 * S);
   const fw = W + 16, fh = H + 12;
   plate(ctx, S, px0 - 8 * S, py0 - 6 * S, fw * S, fh * S);
@@ -1313,7 +1352,7 @@ function drawMap(screen, world, ui, size, padActive) {
   const room = run.roomId && ROOMS[run.roomId];
   setFont(ctx, Math.round(size * 1.2));
   shadowText(ctx, S, 'MAP', sx, screen.offY + 10 * S, gold);
-  const count = `${String(m.rooms.length).padStart(2,'0')}/${ROOM_ORDER.length}`;
+  const count = `${String(m.rooms.length).padStart(2,'0')}/${WORLDS[worldIdOf(run.world)].rooms.length}`;
   ctx.fillStyle = UI.dim;
   ctx.fillText(count,sx+sw-ctx.measureText(count).width,screen.offY+10*S);
   const keyX = Math.round(sx+sw-ctx.measureText(count).width-10*S);
@@ -1377,6 +1416,50 @@ function drawMap(screen, world, ui, size, padActive) {
   UI_HITS.kind = 'map';
   UI_HITS.list = [];
   footerHint(ctx, screen, hint(padActive, `${keyName('map', false)} / Esc: close`, `${keyName('map', true)} / B: close`), size, padActive);
+}
+
+// --- a separate map finished (its Goal tile) -------------------------------------------------------------
+// The results plate in the Works' own style: the map's name, Finished!, and the run's numbers.
+// Enter (handled in run.js / ui.js) returns to the title. A play-test shows the same plate.
+function drawFinished(screen, world, ui, size, padActive) {
+  const ctx = screen.ctx, S = screen.scale;
+  ctx.fillStyle = 'rgba(12,13,26,0.72)';
+  ctx.fillRect(screen.offX, screen.offY, VIEW_W * S, VIEW_H * S);
+  const rows = [
+    ['Time', fmt(ui.time || 0)],
+    ['Deaths', String(ui.deaths || 0)],
+    ['Rooms walked', `${ui.rooms || 0} of ${ui.total || 0}`],
+  ];
+  if (ui.bestTime != null && !world.works.dev) rows.push(['Best time', fmt(ui.bestTime)]);
+  const lh = Math.round(size * 1.5), big = Math.round(size * 1.7);
+  setFont(ctx, size);
+  setFont(ctx, big);
+  const name = (ui.name || '').toUpperCase(), nameW = ctx.measureText(name).width;
+  setFont(ctx, size, 'normal');
+  const rowW = Math.max(ctx.measureText('Rooms walked').width + 90 * S, ...rows.map(([, v]) => ctx.measureText(v).width + 150 * S));
+  const W = Math.round(Math.max(nameW, rowW) + 48 * S), H = 30 * S + big + Math.round(size * 1.5) + rows.length * lh + 34 * S;
+  const { x, y } = panelBox(screen, W, H);
+  plate(ctx, S, x, y, W, H);
+  headerBand(ctx, S, x, y, W, 24 * S);
+  let yy = y + 14 * S;
+  setFont(ctx, big);
+  shadowText(ctx, S, 'Finished!', x + (W - ctx.measureText('Finished!').width) / 2, yy, gold);
+  yy += big + 4 * S;
+  setFont(ctx, size);
+  shadowText(ctx, S, name, x + (W - nameW) / 2, yy, UI.ink);
+  yy += Math.round(size * 1.5) + 4 * S;
+  divider(ctx, S, x + W / 2, yy);
+  yy += 10 * S;
+  for (const [label, value] of rows) {
+    setFont(ctx, size, 'normal');
+    shadowText(ctx, S, label, x + 20 * S, yy, UI.dim);
+    setFont(ctx, size);
+    shadowText(ctx, S, value, x + W - 20 * S - ctx.measureText(value).width, yy, UI.ink);
+    yy += lh;
+  }
+  UI_HITS.kind = 'finished';
+  UI_HITS.list = [{ index: 0, x, y, w: W, h: H }];
+  footerHint(ctx, screen, hint(padActive, 'Enter: back to the title', 'A: back to the title'), size, padActive);
 }
 
 // --- completion -----------------------------------------------------------------------------------------
@@ -1468,12 +1551,12 @@ export function drawWorksHud(screen, world, cam, padActive, { menuOpen = false, 
       // An editor-made boss (js/works/custom.js foes with boss) in or near the view.
       const b = world.enemies.find(e => !e.dead && enemyKindDef(e.kind)?.boss &&
         e.x + e.w > cam.x - 64 && e.x < cam.x + VIEW_W + 64 && e.y + e.h > cam.y - 64 && e.y < cam.y + VIEW_H + 64);
-      if (b) { const k = enemyKindDef(b.kind); drawBossBar(screen, null, k.label, Math.max(0, b.hp) / k.hp, 1, 1, false); }
+      if (b) { const k = enemyKindDef(b.kind); drawBossBar(screen, null, k.label, Math.max(0, b.hp) / k.hp, b.fightSt ? b.fightSt.phase + 1 : 1, b.fightPhases ? b.fightPhases.phases.length : 1, false); }
     }
     const b = run.banner;
-    if (b && !ui) {
+    if (b && !ui && !(run.roomId === 'A1' && nearbySign(world))) {
       const k = Math.max(0, Math.min(1, (b.max - b.t) * 4, b.t * 2.5));
-      if (isDistrictCard(run, b)) drawDistrictCard(screen, b, k, size);
+      if (isDistrictCard(run, b)) drawDistrictCard(screen, b, k, size, run.world && run.world !== 'main' ? WORLDS[worldIdOf(run.world)].name : null);
       else drawBanner(screen, b, k, size);
     }
   }
@@ -1489,6 +1572,7 @@ export function drawWorksHud(screen, world, cam, padActive, { menuOpen = false, 
     else if (ui.kind === 'scene') drawScene(screen, world, ui, size, padActive);
     else if (ui.kind === 'rest') drawRestMenu(screen, world, ui, size, padActive);
     else if (ui.kind === 'map') drawMap(screen, world, ui, size, padActive);
+    else if (ui.kind === 'finished') drawFinished(screen, world, ui, size, padActive);
   }
   if (run.complete) completionCard(screen, world, size);
   setFont(ctx, size);

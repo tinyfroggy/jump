@@ -1,0 +1,6 @@
+/* Jump guide legend (editor/jump-guides-ui.js), over the room canvas. */
+.jump-legend { position: absolute; left: 10px; top: 10px; z-index: 2; max-width: 240px; padding: 8px 10px; background: #16131ef2; border: 1px solid var(--line); border-radius: 6px; color: var(--text); }
+.jump-legend .jg-title { color: var(--gold); font-size: 12px; letter-spacing: .04em; text-transform: uppercase; }
+.jump-legend .jg-row { display: flex; align-items: center; gap: 7px; margin-top: 4px; font-size: 12px; }
+.jump-legend .jg-sw { flex: none; width: 14px; height: 10px; border: 1px solid #88fffa99; border-radius: 2px; }
+.jump-legend .jg-hint { margin-top: 7px; color: var(--dim); font-size: 11px; line-height: 1.45; }

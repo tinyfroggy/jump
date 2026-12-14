@@ -16,7 +16,7 @@ import { drawHome, homeVisible } from '../ui/home.js';
 import { drawFps } from '../ui/fps.js';
 import { drawWorksWorld, drawWorksFront, drawWorksHud, worksHidePlayer } from '../works/render.js';
 import { drawWorksTitle } from '../works/title.js';
-import { worksLook, drawSceneBack, sceneTerrain, drawSceneLight, drawSceneWorld, drawSceneFront, withSceneArt, drawLookHero, drawLookHeroDeath } from '../works/look.js';
+import { worksLook, drawSceneBack, sceneTerrain, drawSceneLight, drawSceneWorld, drawSceneFront, withSceneArt, drawLookHero, drawLookHeroDeath, drawLookTrail } from '../works/look.js';
 
 const PAD_RETICLE = 40;
 
@@ -107,7 +107,9 @@ export function render(screen, world, input, menu) {
   renderProps(g, world);
   for (const e of world.enemies) renderEnemy(g, e, world);
   renderWeaponsWorld(g, world);
-  world.effects.renderGhosts(g);
+  // Dash trail: with the look active B3 draws its own trail instead of the player_* ghosts
+  // (falling back to them when the hero was redrawn); the chapter keeps the ghosts.
+  if (!(look && drawLookTrail(g, world))) world.effects.renderGhosts(g);
   const hide = (ch && hidePlayer(world)) || (wk && worksHidePlayer(world));
   if (hide) { if (look && wk) drawLookHeroDeath(g, world); }
   else if (!(look && drawLookHero(g, world))) drawPlayer(g, world);

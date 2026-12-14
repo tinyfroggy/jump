@@ -5,6 +5,7 @@
   <title>JUMP · Art Editor</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="editor.css">
+  <link rel="stylesheet" href="history.css">
   <style>
     .sprites .item { cursor: pointer; display: flex; align-items: center; gap: 8px; }
     .sprites .item.on { border-color: var(--gold); background: var(--sel); }
@@ -28,22 +29,28 @@
     <button id="dup" class="ic" data-icon="copy" title="Duplicate this drawing">Duplicate</button>
     <button id="rename" class="ic" data-icon="rename" title="Rename this drawing">Rename</button>
     <button id="del" class="danger ic" data-icon="trash" title="Delete this drawing">Delete</button>
-    <select id="fromgame" title="Copy one of the game's sprites as a starting point"></select>
+    <button id="fromgame" data-icon="image" title="Copy one of the game's sprites as a starting point">Copy a game sprite…</button>
     <span class="sep"></span>
     <button id="undo" class="ic" data-icon="undo" title="Undo (Ctrl+Z)">Undo</button>
     <button id="redo" class="ic" data-icon="redo" title="Redo (Ctrl+Y)">Redo</button>
     <span class="sep"></span>
     <button id="save" class="primary" data-icon="save" title="Save into the game (Ctrl+S)">Save</button>
+    <button id="play" data-icon="play" title="Save, then play the game in a new tab, in the room last opened in the Room editor (P)">Play <span class="kbd">P</span></button>
     <span class="grow"></span>
     <button id="export" class="ic" data-icon="download" title="Export: PNG picture, JSON or game sprite file">Export</button>
     <button id="import" class="ic" data-icon="upload" title="Import a PNG picture or a JSON file">Import</button>
+    <button id="historyBtn" data-icon="history" title="History: every save kept in this browser; look at, download or put back an old copy">History</button>
     <a href="rooms.html" data-icon="tiles" title="Build rooms and place your art">Room editor</a>
+    <a href="enemies.html" data-icon="skull" title="Make enemies from your drawings: how they move, health, speed and damage">Enemy editor</a>
+    <a href="texts.html" data-icon="text" title="All signs, lore plates and NPC lines: read, search and edit them">Text editor</a>
+    <a href="bosses.html" data-icon="crown" title="Design boss fights: phases and moves">Boss editor</a>
     <button id="help" class="ic" data-icon="help" title="Help and keys">Help</button>
   </header>
   <main>
     <aside>
       <h2 data-icon="image">Your drawings</h2>
-      <div class="list sprites" id="list"></div>
+      <input type="search" id="drawsearch" class="ae-search" placeholder="Search drawings…" aria-label="Search your drawings" title="Filter your drawings by name" autocomplete="off" spellcheck="false">
+      <div class="list sprites ae-drawings" id="list"></div>
       <h2 data-icon="pencil">Tools</h2>
       <div class="tools" id="tools"></div>
       <div class="row" style="margin-top:6px">

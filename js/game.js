@@ -296,6 +296,10 @@ export function stepGame(world, rawInput, dt) {
   updateArsenal(world, input, dt); // 1. weapon switching, then firing
   updateSword(world, input, dt); //   2. sword (after firing: fire + sword on one step = recoil, then dash)
   if (md) md.beforeMove(world, input, dt); // Works: independent hook ability, interactions
+  // beforeMove may have opened a UI (dialog / rest / lore) or started a fade (travel): the
+  // presses that opened it must not also act as gameplay this step (e.g. interact+jump must
+  // not launch the player on the frame the dialogue opens).
+  if (md && md.busy(world)) { world.latched.clear(); world.effects.update(dt); return; }
   updatePlayer(world, input, dt); //  3. movement (abilities own movement while active)
   world.latched.clear();
   if (ch) {

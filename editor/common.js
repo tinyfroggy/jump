@@ -5,6 +5,8 @@
 // it and regenerates js/works/room-maps.js. Without the dev server the editors still work and can
 // export / import the same data as JSON.
 
+import { recordSnapshot } from './history-store.js';
+
 export const EMPTY = () => ({ version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} });
 const clone = o => JSON.parse(JSON.stringify(o));
 
@@ -24,12 +26,21 @@ export async function serverUp() {
 
 // Save (or with check: only validate) this editor's sections over the newest saved data, so two
 // editors open at once never undo each other's work. Returns { ok, saved, errors, out }.
-export async function saveSections(sections, { check = false } = {}) {
+// Every successful real save also keeps a copy in this browser's history (editor/history-store.js);
+// a history failure must never fail the save itself.
+export async function saveSections(sections, { check = false, editor = null } = {}) {
   if (!(await serverUp())) return { ok: false, errors: ['The dev server is not running: start it with  PORT=8081 node tools/serve.mjs  (or use Export JSON).'] };
   const data = { ...(await loadData()), ...clone(sections) };
   try {
     const r = await fetch('/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data, check }) });
-    return await r.json();
+    const result = await r.json();
+    if (result.ok && !check && result.saved !== false) {
+      try {
+        const which = editor || (typeof location !== 'undefined' && location.pathname.includes('sprites') ? 'Art editor' : 'Room editor');
+        await recordSnapshot(data, which);
+      } catch (e) { console.warn('history snapshot failed', e); }
+    }
+    return result;
   } catch (e) { return { ok: false, errors: [`save failed: ${e.message}`] }; }
 }
 
@@ -67,6 +78,40 @@ export function toast(text, ms = 2200) {
   toastT = setTimeout(() => el.classList.remove('show'), ms);
 }
 
+// --- the play key -----------------------------------------------------------------------------
+// P starts the game from either editor. It never fires while typing (a text or number box, a
+// text area, an open dialog), but a dropdown, checkbox or button that still has the focus after a
+// click does not swallow it.
+const NOT_TYPING = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image']);
+export function isTyping(target) {
+  if (!target || !target.closest) return false;
+  if (target.closest('textarea, dialog, [contenteditable=""], [contenteditable="true"]')) return true;
+  const input = target.closest('input');
+  return !!input && !NOT_TYPING.has(String(input.type || 'text').toLowerCase());
+}
+export const isPlayKey = e => !e.ctrlKey && !e.metaKey && !e.altKey && String(e.key || '').toLowerCase() === 'p' && !isTyping(e.target);
+
+// The last room opened in the Room editor: the Art editor's play key starts there.
+const LAST_ROOM = 'jump-editor:last-room';
+export function rememberRoom(id) { try { localStorage.setItem(LAST_ROOM, id); } catch { /* private mode */ } }
+export function lastRoom() { try { return localStorage.getItem(LAST_ROOM); } catch { return null; } }
+
+// Opens the game in its play tab. The tab opens at once, while the key press or click still counts
+// as the user's: browsers (Firefox above all) block a tab opened after waiting for a save. `ready`
+// (a save) runs meanwhile; the tab goes to the game only when it succeeds, else it says why.
+export const PLAY_TAB = 'jump-playtest';
+export async function openPlay(url, ready, win = window) {
+  const href = new URL(url, win.location.href).href;
+  if (!ready) { win.open(href, PLAY_TAB); return true; }
+  const tab = win.open('', PLAY_TAB);
+  // A tab that already runs the game is left as it is until the save is done.
+  const say = text => { try { if (tab && tab.location.href === 'about:blank') { tab.document.title = 'JUMP'; tab.document.body.textContent = text; } } catch { /* not ours to write */ } };
+  say('Saving your work, then starting the game…');
+  if (!(await ready())) { say('Not started: the editor found problems. Fix them (see Checks in the editor), then press P again.'); return false; }
+  if (tab && !tab.closed) tab.location.href = href; else win.open(href, PLAY_TAB);
+  return true;
+}
+
 export const $ = (sel, root = document) => root.querySelector(sel);
 export function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
@@ -81,14 +126,17 @@ export function h(tag, props = {}, ...kids) {
 }
 
 // The sprites the game ships (classic scripts that fill window.SPRITES), for icons and as starting points.
-export function loadGameSprites() {
+export async function loadGameSprites() {
   const files = ['sprites.js', 'sprites-chapter.js', 'sprites-works.js', 'sprites-hero.js'];
   window.SPRITES = window.SPRITES || {};
-  return Promise.all(files.map(f => new Promise(done => {
+  // In order, one at a time: sprites.js assigns window.SPRITES and the chapter/Works files
+  // Object.assign into it, so loaded together a late sprites.js would wipe the Works sprites.
+  for (const f of files) await new Promise(done => {
     const s = document.createElement('script');
     s.src = `../js/${f}`; s.onload = s.onerror = done;
     document.head.append(s);
-  }))).then(() => window.SPRITES);
+  });
+  return window.SPRITES;
 }
 
 // '#rgb', '#rrggbb' or '#rrggbbaa' as [r, g, b, a] (0-255); null for transparent.
@@ -145,7 +193,7 @@ export const BLOCK_BASES = {
   '^': 'Spikes pointing up', v: 'Spikes pointing down', '<': 'Spikes pointing left', '>': 'Spikes pointing right', '~': 'Molten slag (hurts)', '.': 'Decoration (no collision)',
 };
 // Enemy kinds whose look a drawing can replace (js/works/custom-art.js drawCustomFoe).
-export const FOE_KINDS = { wk_salvager: 'Salvager', wk_eye: 'Eye', wk_carrier: 'Carrier', wk_piston: 'Piston', wk_tracker: 'Tracker', wk_choir: 'Choir', wk_hanged: 'Hanged', wk_flayer: 'Flayer', wk_crier: 'Crier' };
+export const FOE_KINDS = { wk_salvager: 'Salvager', wk_eye: 'Eye', wk_carrier: 'Carrier', wk_piston: 'Piston', wk_tracker: 'Tracker', wk_choir: 'Choir', wk_hanged: 'Hanged', wk_flayer: 'Flayer', wk_crier: 'Crier', wk_veil: 'Veil Saint', wk_hound: 'Bell Hound', wk_cantor: 'Marrow Cantor', wk_mimic: 'Ossuary Mimic' };
 
 // The tile legend: every glyph a room map may hold (tools/works/world.mjs has the authoritative list).
 // group: terrain | hazard | foe | item | special (shipped rooms only: they need room parameters).
@@ -171,7 +219,12 @@ export const GLYPHS = {
   h: { name: 'Hanged (drops)', group: 'foe', air: true, color: '#b48cd8' },
   f: { name: 'Flayer (dives)', group: 'foe', air: true, color: '#e0614b' },
   w: { name: 'Crier (volleys)', group: 'foe', color: '#7fb8e8' },
+  z: { name: 'Veil Saint (floats)', group: 'foe', sprite: 'wk_veil', air: true, color: '#e8e0f0' },
+  d: { name: 'Bell Hound (prowls the floor)', group: 'foe', sprite: 'wk_hound', color: '#d9a441' },
+  b: { name: 'Marrow Cantor (ground mage)', group: 'foe', sprite: 'wk_cantor', color: '#c9b8e8' },
+  y: { name: 'Ossuary Mimic (ambushes from the floor)', group: 'foe', sprite: 'wk_mimic', color: '#d8cfa8' },
   o: { name: 'Vessel (+1 max health)', group: 'item', color: '#f2c46d' },
+  F: { name: 'Goal (finish the map)', group: 'item', sprite: 'wk_goal', color: '#ffca42' },
   r: { name: 'Rest (checkpoint)', group: 'item', color: '#e0a050' },
   S: { name: 'Sign (text)', group: 'item', color: '#c8a060', param: 'S' },
   G: { name: 'Boss gate', group: 'special', color: '#d39953' },

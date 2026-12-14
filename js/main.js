@@ -16,7 +16,7 @@ import { exportJson, events } from './chapter/analytics.js';
 import { exportJson as worksExportJson, events as worksEvents, flushAnalytics as worksFlush } from './works/analytics.js';
 import { startObserving, observe, settleObserver, trackError } from './works/observe.js';
 import { fmtTime } from './chapter/render.js';
-import { startWorks, hasSave as worksHasSave, saveSummary as worksSaveSummary, devEnterRoom as worksEnterRoom, openUi as worksOpenUi, MODE as WORKS_MODE, WORKS_ROOMS, GUN_IDS } from './works/run.js';
+import { startWorks, worksMaps, hasSave as worksHasSave, saveSummary as worksSaveSummary, devEnterRoom as worksEnterRoom, openUi as worksOpenUi, MODE as WORKS_MODE, WORKS_ROOMS, GUN_IDS } from './works/run.js';
 import './works/ui.js'; // The Unending Works: keyboard / mouse / controller input for its screens
 import { setDirection, DIRECTIONS } from './env/direction.js';
 import { ENV_OPTS, clearEnvCache, sceneStats } from './env/env.js';
@@ -142,18 +142,25 @@ function backToEditor() {
   if (window.opener && !window.opener.closed) { try { window.opener.focus(); } catch { /* other origin */ } window.close(); }
   setTimeout(() => { location.href = to; }, 150); // when the tab cannot close itself
 }
+const EMBED = params.get('embed') === '1'; // editor/play-inside.js: the play-test runs in a panel inside the Room editor
 if (PLAYTEST !== null) {
   // Play-test: a visible way out (the pause menu has it too).
   const bar = document.createElement('div');
   bar.style.cssText = 'position:fixed;top:8px;right:8px;z-index:10;display:flex;gap:8px;align-items:center;font:12px ui-monospace,monospace;color:#ddd5c4;opacity:.85';
   const tip = document.createElement('span');
-  tip.textContent = 'PLAY-TEST · Esc / Start: menu';
+  tip.textContent = EMBED ? 'PLAY-TEST · Esc Esc: back to editing' : 'PLAY-TEST · Esc / Start: menu';
   tip.style.cssText = 'background:#000a;padding:4px 8px;border-radius:4px';
   const btn = document.createElement('button');
   btn.textContent = '✕ Back to the editor';
   btn.style.cssText = 'font:inherit;cursor:pointer;color:#f2c46d;background:#16131ee6;border:1px solid #7a5e28;border-radius:4px;padding:4px 10px';
   btn.addEventListener('pointerdown', e => e.stopPropagation());
-  btn.addEventListener('click', e => { e.stopPropagation(); backToEditor(); });
+  btn.addEventListener('click', e => {
+    e.stopPropagation();
+    // Embedded in the editor panel: ask the editor to close the panel (navigating this frame
+    // to the editor page would nest the whole editor inside itself).
+    if (EMBED && window.parent !== window) window.parent.postMessage({ jump: 'back-to-editing' }, location.origin);
+    else backToEditor();
+  });
   bar.append(tip, btn);
   document.body.append(bar);
 }
@@ -193,6 +200,9 @@ const menuActions = {
   worksInfo: () => worksSaveSummary(),
   worksContinue: () => { leaveTraining(); startWorks(world, 'continue'); },
   worksNew: () => { leaveTraining(); startWorks(world, 'new'); },
+  // Your maps: the editors' separate maps, each with its own save (js/works/run.js).
+  worksMaps: () => worksMaps(),
+  mapPlay: (map, mode = 'continue') => { leaveTraining(); startWorks(world, mode, { map }); },
   worksMap: () => { if (world.works && !world.works.ui) worksOpenUi(world, { kind: 'map' }); },
   worksRetry: () => { if (world.works && !world.works.fade) WORKS_MODE.retry(world); },
   // Return to title: the Works and the chapter save and leave; the sandbox stands behind the title.
@@ -316,6 +326,12 @@ function step(dt) {
   // Dev/capture hook: lets an external driver (tools/capture) script input step by step.
   if (window.JUMP && window.JUMP.onStep) window.JUMP.onStep(world, input);
   const run = world.chapter;
+  // A separate map's results screen (its Goal tile): Enter returns to the title.
+  if (world.works && world.works.toTitle && !menu.open) {
+    loadLevel(world, 'test');
+    openTitle(menu);
+    clearTransientInput(world);
+  } else
   // Results screen: confirm returns to the title (the run is saved as complete).
   if (run && run.finished && !menu.open) {
     if (run.finished.t > 1.2 && (input.pressed('confirm') || input.pressed('click'))) {
@@ -346,7 +362,7 @@ else if (['new', 'continue'].includes(params.get('trial'))) {
   // Developer / capture: straight into The Unending Works (&room=<id> enters a room as a dev run,
   // which never touches the player's save).
   loadLevel(world, 'test');
-  startWorks(world, params.get('works'), { skipScene: params.has('noscene'), dev: params.has('room') });
+  startWorks(world, params.get('works'), { skipScene: params.has('noscene'), dev: params.has('room'), map: params.get('map') || undefined });
   const room = params.get('room');
   if (room && WORKS_ROOMS[room]) worksEnterRoom(world, room);
 } else if (params.has('playtest')) {

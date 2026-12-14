@@ -10,7 +10,8 @@
 import * as D from './dsp.js';
 import { makeRng, hash32 } from './rng.js';
 import { BLOCKS as B } from './sfx.js';
-import { customRoomIds, likeOf } from '../custom.js';
+import { CUSTOM, customRoomIds, likeOf } from '../custom.js';
+import { resolveAmbience } from '../room-sound.js';
 
 const { SR } = D;
 const TAU = Math.PI * 2;
@@ -194,8 +195,10 @@ export const ROOMS = {
   // MV-04: the Clerk's Office, a side room of the hall; smaller and drier, the clock nearer (vox 0.9).
   C9: { d: R, note: "Clerk's Office: a close copy room off the throat; the copying clock near, a half-voiced \"ah\" (vox 0.9).", bed: [['breath', -29, { period: 8, vox: 0.9, vowel: 'a', f: 55 }], ['cycle', -30, { period: 1, kind: 'clock', pan: -0.2, follow: 0.3 }], ['rumble', -33, { f: 50 }]], spots: [['whisper', [6, 10], -33, 0.6, [-1, 1]], ['stamp', [5, 12], -32, 0.8, [-1, 1]]] },
 };
-// New rooms from the room editor borrow a shipped room's ambience (custom.js likeOf).
-for (const id of customRoomIds()) if (!ROOMS[id]) ROOMS[id] = ROOMS[likeOf(id)] || ROOMS.A2;
+// New rooms from the room editor borrow a shipped room's ambience: the room's own `ambience`
+// choice when it names one, else the room it is `like` (custom.js likeOf), else the district
+// default (../room-sound.js resolveAmbience).
+for (const id of customRoomIds()) if (!ROOMS[id]) ROOMS[id] = ROOMS[resolveAmbience(id, CUSTOM.rooms[id], likeOf(id))] || ROOMS.A2;
 export const ROOM_IDS = Object.keys(ROOMS);
 
 // Render a room's bed as a seamless stereo loop of BED_SEC seconds. Periodic layers line up with

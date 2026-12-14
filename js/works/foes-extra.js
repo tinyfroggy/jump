@@ -13,7 +13,19 @@
 //   crier  (w)  THE CRIER     a face and many hands in a length of glass pipe. With a line of sight
 //                             inside its range its mouth works faster (0.6 s), then it shouts a
 //                             fan of three slow, deflectable shots. 4 HP; does not regrow.
+//   cantor (b)  THE CANTOR    a tall ground-anchored mage (24x40, 5 HP). Sees you for 0.5 s inside its
+//                             range, chants (0.8 s: marks 1-2 columns above you), then rains one
+//                             deflectable orb straight down each marked column. Never hurts on touch.
+//   veil   (z)  THE VEIL SAINT  a tall veiled figure hanging in the air (22x32, 5 HP). Watches near
+//                             its home, stalks you from above on the open side, marks a fixed spot
+//                             for 0.65 s, dives through it, and hangs spent (harmless) for 0.9 s.
+//                             Contact hurts only while it dives. See the block below.
+//   hound  (d)  THE BELL HOUND  a ground predator (30x22, 4 HP): watches, stalks, crouches (0.55 s
+//                             telegraph), rushes a short way, recovers (harmless). See its block.
+//   mimic  (y)  THE OSSUARY MIMIC  a disguised shrine (32x32, 4 HP). Sealed (blocks every hit), it
+//                             wakes, rattles (0.75 s, shielded), bursts one orb, opens. See its block.
 // Deterministic: no randomness (positions, timers and directions only).
+import { MOVE } from '../config.js';
 import { center, norm, approach } from '../core/math.js';
 import { play } from '../core/audio.js';
 import { ART, drawSprite } from '../core/art.js';
@@ -22,11 +34,55 @@ import { registerEnemyKind } from '../entities/enemy.js';
 import { fireHostile } from '../entities/hostile.js';
 import { drawLookFoe, drawLookFoeDead } from './look.js';
 import { drawCustomFoe } from './custom-art.js';
+import { FOES } from './art/actors.js';
 
 export const EXTRA = {
   hanged: { w: 14, h: 16, hp: 3, respawn: 4.5, band: 20, below: 150, shiver: 0.4, fall: 900, maxFall: 320, maxDrop: 112, low: 0.9, winch: 46 },
   flayer: { w: 10, h: 10, hp: 3, respawn: 5, aggro: 140, leash: 130, speed: 34, near: 104, stare: 0.5, lunge: 0.42, lungeSpeed: 175, spent: 0.8, cool: 1.3 },
   crier: { w: 16, h: 26, hp: 5, range: 210, interval: 2.6, telegraph: 0.6, speed: 92, spread: 0.3, n: 3 },
+  cantor: {
+    w: 24, h: 40, hp: 5,
+    range: 185,     // watch -> chant: the player this close (mouth to centre) and in line of sight...
+    notice: 0.5,    // ...for this long
+    chant: 0.8, release: 0.25, rest: 1.35, // telegraph, orbs just fired, harmless pause
+    above: 70,      // the orbs start this far above the player's centre
+    ahead: 45, aheadSpeed: 35, // second column: this far ahead of a player moving faster than this
+    speed: 155, tail: 16, headroom: 14, clear: 8, // orb speed (px/s), px an orb flies below the marked feet, free px above the start, min gap to the body
+  },
+  veil: {
+    w: 22, h: 32, hp: 5, respawn: 6,
+    sight: 170,    // watch -> stalk: the player this close (centre to centre) and in line of sight
+    lose: 230,     // stalk -> watch: the player farther than this, or out of sight for `lostFor`
+    lostFor: 1.2,
+    leash: 190,    // the Saint never strays farther than this from its home (px, centre to centre)
+    speed: 58, back: 92, rush: 56, flank: 58, ups: [60, 44, 28], // stalk speed, backstep speed, "rushed" radius, side offset, hover heights above the player's centre
+    stalkMin: 0.8, atkMin: 44, atkMax: 150, cornered: 0.45,
+    mark: 0.65, dive: 230, over: 26, diveMax: 170, lead: 0.9, leadX: 80, leadUp: 24, leadDown: 32,
+    spent: 0.9, cool: 1.4, cancelCool: 0.8,
+  },
+  hound: {
+    w: 30, h: 22, hp: 4, respawn: 5,
+    sight: 200,    // watch -> stalk: the player this close (centre to centre), in line of sight, level with it
+    lose: 260,     // stalk -> watch: the player farther than this, or out of sight for `lostFor`
+    lostFor: 1.2,
+    leash: 150,    // it never strays farther than this from its home (px, centre x)
+    band: 36,      // "level with me": |player centre y - own centre y| at most this
+    speed: 56, back: 74,  // stalk speed, backstep speed
+    atkMin: 60, atkMax: 104, // it crouches only with the player this far away (centre to centre, x); closer: it backs off
+    stalkMin: 0.45, landed: 0.12, cornered: 0.4, // min time in stalk before a crouch, player grounded this long, pinned this long: crouches anyway
+    crouch: 0.55, rush: 90, rushSpeed: 235, safe: 70, // telegraph, rush length (px), speed (px/s), free floor needed ahead to start
+    recover: 0.85, cool: 0.6, cancelCool: 0.8,
+  },
+  mimic: {
+    w: 32, h: 32, hp: 4,
+    sight: 118,    // sealed -> rattle: the player this close (centre to centre) and in line of sight...
+    notice: 0.25,  // ...for this long
+    provoke: 190,  // ...or a hit on the sealed / rattling shell from a player this close (and in sight)
+    rattle: 0.75, burst: 0.25, open: 1.6, // shielded warning, orb fired on entry (vulnerable), vulnerable
+    high: 20,      // the player airborne with their feet this far above the floor: the orb flies high
+    highY: 36, lowY: 7, // muzzle height above the floor, high / low
+    speed: 145, life: 3, muzzle: 3, // orb speed (px/s), seconds it lives, free px probed beyond the body's edge before it may fire
+  },
 };
 
 const GORE = ['#d39953', '#7a4a2a', '#f6cf75', '#3b2d37'];
@@ -49,8 +105,14 @@ function fallback(g, e, key, i) {
   const img = a && (a[i] || a[0]);
   if (img) drawSprite(g, img, e.x + e.w / 2, e.y + e.h / 2, { flip: e.dir < 0 });
 }
+// Foes that stand on their feet: a custom reskin of these is aligned to the body's bottom, not centred.
+const GROUNDED = new Set(['wk_crier', 'wk_cantor', 'wk_hound', 'wk_mimic']);
 const look = (kind, key, frame) => ({
-  render(g, e, world) { if (!drawCustomFoe(g, e, kind, kind !== 'wk_crier') && !drawLookFoe(g, e, world, kind)) fallback(g, e, key, frame(e)); },
+  render(g, e, world) {
+    if (!drawCustomFoe(g, e, kind, !GROUNDED.has(kind)) && !drawLookFoe(g, e, world, kind)) fallback(g, e, key, frame(e));
+    if (kind === 'wk_cantor') FOES.wk_cantor?.warning?.(g, e); // the chant's column marks: drawn over a custom reskin or the fallback too
+    if (kind === 'wk_mimic') FOES.wk_mimic?.warning?.(g, e); // the rattle's aim mark (e.dir, e.high): likewise
+  },
   renderDead(g, e, world) { drawLookFoeDead(g, e, world, kind); },
 });
 
@@ -159,8 +221,417 @@ registerEnemyKind('wk_crier', {
   onDeath(world, e) { burst(world, e, ['#c9b9ae', '#e6ddcc', '#9c8a8c', '#34203a'], 16); play('explosion', { e, ev: 'death' }); world.effects.addShake(2); },
 });
 
-// Contact: the Hanged and the Crier always (alive); the Flayer except while spent.
+// --- the Cantor ---------------------------------------------------------------------------------
+// e.state (e.t = seconds in the state, e.dir = 1 right / -1 left; art reads exactly these):
+//   watch    stands on its spot, harmless. The player inside .range with a line of sight for .notice s
+//            (seen continuously) -> chant.
+//   chant    .8 s telegraph, frozen. At its start e.notes = [{ x, y, bottom }] (world px) fixes the
+//            columns: the player's centre x, and, when moving sideways faster than .aheadSpeed, a
+//            second one .ahead px ahead of them. y = .above px over the player's centre, bottom =
+//            the player's feet then. Never retargeted. A column whose path is in rock, whose start
+//            is in rock or has no headroom, or that is too close to the Cantor is dropped; none left
+//            -> stays in watch. Losing sight or range, a stun or the Hook before the end -> watch.
+//   release  .25 s: every note fires at once one deflectable orb straight down (.speed px/s) from its
+//            y; each expires .tail px below its bottom. Harmless to touch, as always.
+//   rest     1.35 s, e.notes cleared; then watch (it must notice you again).
+const cantorTo = (e, state) => { e.state = state; e.t = 0; };
+function cantorNotes(world, e, pc) {
+  const K = EXTRA.cantor, p = world.player, lv = world.level, bottom = p.y + p.h, y = pc.y - K.above;
+  const xs = [pc.x];
+  if (Math.abs(p.vx || 0) > K.aheadSpeed) xs.push(pc.x + Math.sign(p.vx) * K.ahead);
+  return xs.filter(x => {
+    if (x > e.x - K.clear && x < e.x + e.w + K.clear && y > e.y - K.clear && y < e.y + e.h + K.clear) return false; // inside / hugging the body
+    for (let yy = y - K.headroom; yy < bottom - 1; yy += 4) if (lv.isSolidAt(x, yy)) return false; // rock above the start or in the path
+    return !lv.isSolidAt(x, bottom - 1);
+  }).map(x => ({ x, y, bottom }));
+}
+registerEnemyKind('wk_cantor', {
+  w: EXTRA.cantor.w, h: EXTRA.cantor.h, hp: EXTRA.cantor.hp, anchored: true,
+  init(e) { e.state = 'watch'; e.t = 0; e.seenT = 0; e.notes = []; e.dir = -1; },
+  update(world, e, dt) {
+    const K = EXTRA.cantor;
+    e.x = e.spawnX; e.y = e.spawnY; e.vx = 0; e.vy = 0;
+    const c = { x: e.x + e.w / 2, y: e.y + 12 }, pc = center(world.player); // the head sits high on the body
+    const disturbed = e.stunT > 0 || e.grabbed;
+    e.grabbed = false;
+    e.t += dt;
+    const seen = !disturbed && Math.hypot(pc.x - c.x, pc.y - c.y) <= K.range && lineOfSight(world, c, pc);
+    if (e.state === 'watch') {
+      e.seenT = seen ? e.seenT + dt : 0;
+      if (Math.abs(pc.x - c.x) > 6) e.dir = pc.x >= c.x ? 1 : -1;
+      if (e.seenT >= K.notice) {
+        e.seenT = 0;
+        const notes = cantorNotes(world, e, pc);
+        if (notes.length) { e.notes = notes; cantorTo(e, 'chant'); play('enemyCharge', { e, dur: K.chant }); }
+      }
+    } else if (e.state === 'chant') {
+      if (!seen) { e.notes = []; e.seenT = 0; cantorTo(e, 'watch'); }
+      else if (e.t >= K.chant) {
+        for (const n of e.notes) fireHostile(world, e, n.x, n.y, 0, K.speed, (n.bottom + K.tail - n.y) / K.speed);
+        cantorTo(e, 'release');
+      }
+    } else if (e.state === 'release') {
+      if (e.t >= K.release) { e.notes = []; cantorTo(e, 'rest'); }
+    } else if (e.state === 'rest') {
+      if (e.t >= K.rest) { e.seenT = 0; cantorTo(e, 'watch'); }
+    }
+  },
+  ...look('wk_cantor', 'wk_eye', e => (e.hurtT > 0 ? 2 : e.state === 'chant' || e.state === 'release' ? 1 : 0)),
+  onDeath(world, e) { e.notes = []; burst(world, e, ['#fffbd5', '#c9b9ae', '#ffca42', '#34203a'], 16); play('explosion', { e, ev: 'death' }); world.effects.addShake(2); },
+});
+
+// --- the Veil Saint -----------------------------------------------------------------------------
+// e.state (e.t = seconds in the state):
+//   watch  hangs near its home, bobbing; harmless. Sees you (EXTRA.veil.sight, line of sight, you
+//          inside its leash) -> stalk.
+//   stalk  hovers ABOVE you on the more open side (flanks toward free space, never into rock, never
+//          beyond its leash). Rushed (you inside .rush): backsteps away. After .stalkMin and its
+//          cooldown, with a clear line to you and a clear dive path, 44..150 px away (or cornered
+//          for .45 s) -> mark. You gone for 1.2 s, out of .lose, or it stranded outside the leash
+//          -> watch.
+//   mark   .65 s, frozen, "eyes open" (a visible warning). On entry it fixes e.targetX/e.targetY
+//          (world px) from your position and motion THEN (your velocity extrapolated over the mark
+//          plus the flight, clamped, pulled back out of rock) and never retargets. If sight to you
+//          is lost, it cancels back to stalk.
+//   dive   fast, short, committed: a straight line through the target, `over` px past it (at most
+//          diveMax long). Ends at the line's end or the first wall/floor/ceiling -> spent. The
+//          only state whose contact hurts.
+//   spent  hangs slack for at least .9 s: harmless and open. Then it repositions: stalk on the
+//          other side, with a cooldown so it cannot mark at once.
+// A hit (stun) cancels a mark (-> stalk, short cooldown) or a dive (-> spent); the Hook reeling it
+// cancels both the same way (dive -> spent, mark -> stalk) and moves it only by the Hook. While
+// stunned or grabbed it never hurts.
+const hits = (world, e, x, y) => world.level.rectHitsSolid(x - e.w / 2, y - e.h / 2, e.w, e.h);
+// The body can fly its centre from a toward b and get to touch a player standing at b (a player-sized
+// box) before it meets rock: it may end on the floor, but never in a wall between them (probed per 6 px).
+function veilPath(world, e, a, b) {
+  const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 6);
+  for (let i = 1; i <= n; i++) {
+    const x = a.x + (b.x - a.x) * i / n, y = a.y + (b.y - a.y) * i / n;
+    if (Math.abs(x - b.x) < (e.w + 8) / 2 && Math.abs(y - b.y) < (e.h + 14) / 2) return true;
+    if (hits(world, e, x, y)) return false;
+  }
+  return true;
+}
+// How far a body-sized box can slide sideways from the player at height `y` before rock (steps of 8).
+function openSpan(world, e, x, y, side) {
+  let n = 0;
+  while (n < 14 && !hits(world, e, x + side * (n + 1) * 8, y)) n++;
+  return n;
+}
+// Where to hover: above the player, on the more open side (the current side wins ties), at the
+// highest height that is free and in sight. Returns null if nowhere is free.
+function perch(world, e, pc) {
+  const V = EXTRA.veil, hx = e.spawnX + e.w / 2, hy = e.spawnY + e.h / 2;
+  const sides = [e.side, -e.side];
+  const sa = openSpan(world, e, pc.x, pc.y - V.ups[0], e.side), sb = openSpan(world, e, pc.x, pc.y - V.ups[0], -e.side);
+  if (sb > sa + 1) sides.reverse();
+  for (const side of sides) for (const up of V.ups) {
+    let x = pc.x + side * V.flank, y = pc.y - up;
+    const h = norm(x - hx, y - hy);
+    if (h.len > V.leash) { x = hx + h.x * V.leash; y = hy + h.y * V.leash; }
+    if (!hits(world, e, x, y) && lineOfSight(world, { x, y }, pc)) return { x, y, side };
+  }
+  return null;
+}
+// The fixed intercept: where the player will be after the mark and the flight if they keep doing
+// what they do now (velocity at the moment of marking, clamped), pulled back toward them out of rock.
+function intercept(world, e, c, pc) {
+  const V = EXTRA.veil, p = world.player;
+  const lead = Math.min(V.lead, V.mark + Math.hypot(pc.x - c.x, pc.y - c.y) / V.dive);
+  const dx = Math.max(-V.leadX, Math.min(V.leadX, (p.vx || 0) * lead));
+  const dy = p.grounded ? 0 : Math.max(-V.leadUp, Math.min(V.leadDown, (p.vy || 0) * lead));
+  for (let k = 1; k >= 0; k -= 0.1) {
+    const t = { x: pc.x + dx * k, y: pc.y + dy * k };
+    if (!world.level.isSolidAt(t.x, t.y) && lineOfSight(world, c, t)) return t;
+  }
+  return { x: pc.x, y: pc.y };
+}
+function veilTo(e, state) { e.state = state; e.t = 0; }
+registerEnemyKind('wk_veil', {
+  w: EXTRA.veil.w, h: EXTRA.veil.h, hp: EXTRA.veil.hp, anchored: false, respawn: EXTRA.veil.respawn,
+  init(e) {
+    e.homeX = e.spawnX + e.w / 2; e.homeY = e.spawnY + e.h / 2; e.vx = 0; e.vy = 0;
+    e.state = 'watch'; e.t = 0; e.cool = 0; e.side = 1; e.lostT = 0; e.pinT = 0; e.sideT = 0;
+    e.targetX = e.homeX; e.targetY = e.homeY; e.dirX = 0; e.dirY = 0; e.diveLen = 0; e.diveD = 0; e.perch = null;
+  },
+  update(world, e, dt) {
+    const V = EXTRA.veil, c = center(e), pc = center(world.player);
+    const toPlayer = norm(pc.x - c.x, pc.y - c.y);
+    e.t += dt;
+    e.cool = Math.max(0, e.cool - dt);
+    // Reeled in by the Hook: only the Hook moves it. An attack in progress is called off.
+    if (e.grabbed) {
+      if (e.state === 'dive') veilTo(e, 'spent'); else if (e.state === 'mark') { veilTo(e, 'stalk'); e.cool = V.cancelCool; }
+      moveBody(world.level, e, dt);
+      return;
+    }
+    // Hit or stunned: nothing it does can hurt, and a started attack is called off.
+    if (e.stunT > 0) {
+      if (e.state === 'dive') veilTo(e, 'spent'); else if (e.state === 'mark') { veilTo(e, 'stalk'); e.cool = V.cancelCool; }
+      e.vx = approach(e.vx, 0, 300 * dt); e.vy = approach(e.vy, 0, 300 * dt);
+      moveBody(world.level, e, dt);
+      return;
+    }
+    const seen = toPlayer.len < V.sight && lineOfSight(world, c, pc);
+    let tx = 0, ty = 0, rate = 220;
+    if (toPlayer.len > 6) e.dir = toPlayer.x >= 0 ? 1 : -1;
+
+    if (e.state === 'watch') {
+      const home = norm(e.homeX - c.x, e.homeY - c.y);
+      ty = Math.sin(e.animT * 1.6) * 6;
+      if (home.len > 3) { tx = home.x * 30; ty += home.y * 30; }
+      rate = 160;
+      const away = Math.hypot(pc.x - e.homeX, pc.y - e.homeY);
+      if (seen && e.cool <= 0 && away < V.leash + V.sight * 0.5 && Math.hypot(c.x - e.homeX, c.y - e.homeY) < V.leash) {
+        veilTo(e, 'stalk'); e.lostT = 0; e.pinT = 0; e.sideT = 0; e.side = pc.x >= e.homeX ? -1 : 1; e.perch = null;
+      }
+    } else if (e.state === 'stalk') {
+      const homeD = Math.hypot(c.x - e.homeX, c.y - e.homeY);
+      e.lostT = seen ? 0 : e.lostT + dt;
+      if (toPlayer.len > V.lose || e.lostT > V.lostFor || homeD > V.leash + 24) {
+        veilTo(e, 'watch'); e.cool = V.cancelCool;
+      } else {
+        const rushed = toPlayer.len < V.rush;
+        e.sideT -= dt;
+        if (e.sideT <= 0 || !e.perch) { e.perch = perch(world, e, pc); e.sideT = 0.2; if (e.perch) e.side = e.perch.side; }
+        if (rushed) {
+          // Backstep: away from the player, bent upward, never into rock; pinned = nowhere to go.
+          const a = norm(-toPlayer.x, -toPlayer.y - 0.35);
+          tx = a.x * V.back; ty = a.y * V.back; rate = 520;
+          if (e.hitX || e.hitY) e.pinT += dt; else e.pinT = Math.max(0, e.pinT - dt);
+        } else {
+          e.pinT = 0;
+          if (e.perch) {
+            const d = norm(e.perch.x - c.x, e.perch.y - c.y);
+            const k = Math.min(1, d.len / 12);
+            tx = d.x * V.speed * k; ty = d.y * V.speed * k;
+          }
+          ty += Math.sin(e.animT * 2.2) * 4;
+        }
+        const pinned = rushed && e.pinT >= V.cornered;
+        const inBand = toPlayer.len >= V.atkMin && toPlayer.len <= V.atkMax;
+        if (e.t >= V.stalkMin && e.cool <= 0 && seen && (inBand && !rushed || pinned)) {
+          const t = intercept(world, e, c, pc);
+          if (veilPath(world, e, c, t)) {
+            e.targetX = t.x; e.targetY = t.y;
+            veilTo(e, 'mark'); e.vx *= 0.3; e.vy *= 0.3;
+            play('enemyCharge', { e, dur: V.mark });
+          }
+        }
+      }
+    } else if (e.state === 'mark') {
+      rate = 500; // brakes hard, so the mark reads as a stop
+      if (!lineOfSight(world, c, pc)) { veilTo(e, 'stalk'); e.cool = V.cancelCool; e.perch = null; }
+      else if (e.t >= V.mark) {
+        const a = norm(e.targetX - c.x, e.targetY - c.y);
+        e.dirX = a.len > 1 ? a.x : e.dir; e.dirY = a.len > 1 ? a.y : 0;
+        e.diveLen = Math.min(V.diveMax, a.len + V.over);
+        e.diveD = 0;
+        veilTo(e, 'dive');
+        if (Math.abs(e.dirX) > 0.2) e.dir = Math.sign(e.dirX);
+      }
+    } else if (e.state === 'dive') {
+      e.vx = e.dirX * V.dive; e.vy = e.dirY * V.dive;
+      const bx = e.x, by = e.y;
+      moveBody(world.level, e, dt);
+      e.diveD += Math.hypot(e.x - bx, e.y - by);
+      if (e.hitX || e.hitY || e.diveD >= e.diveLen - 0.01) { e.vx = 0; e.vy = 0; veilTo(e, 'spent'); }
+      return;
+    } else if (e.state === 'spent') {
+      ty = 10; rate = 260; // sags, slack
+      if (e.t >= V.spent) { veilTo(e, 'stalk'); e.cool = V.cool; e.side = -e.side; e.perch = null; e.lostT = 0; e.pinT = 0; e.sideT = 0; }
+    }
+    e.vx = approach(e.vx, tx, rate * dt);
+    e.vy = approach(e.vy, ty, rate * dt);
+    moveBody(world.level, e, dt);
+  },
+  ...look('wk_veil', 'wk_tracker', e => (e.hurtT > 0 ? 2 : Math.floor(e.animT * 4) % 2)),
+  onDeath(world, e) { burst(world, e, ['#fffbd5', '#c9b9ae', '#ffca42', '#34203a'], 14); play('hurt', { e, ev: 'death' }); },
+});
+
+// --- the Bell Hound -----------------------------------------------------------------------------
+// e.state (e.t = seconds in the state, e.dir = 1 right / -1 left; art reads exactly these):
+//   watch    stands near its home, harmless. Sees you (EXTRA.hound.sight, line of sight, level with it,
+//            you inside its leash) -> stalk.
+//   stalk    faces you and closes the distance on the floor, never off a ledge, into a wall or past its
+//            leash. With you airborne it holds at the edge of striking range and waits for your landing
+//            (it never charges empty air). Closer than .atkMin it backs away (if there is floor; pinned
+//            for .4 s it crouches anyway). In range ({atkMin..atkMax}), you standing (grounded for .12 s),
+//            level, in sight, floor ahead for the rush, after .45 s and its cooldown -> crouch.
+//            You gone for 1.2 s, or out of .lose -> watch.
+//   crouch   .55 s, frozen, facing locked toward you (the telegraph). Harmless.
+//   rush     a short grounded burst: .rush px at .rushSpeed. Ends at the length, a wall, or before a
+//            ledge or hazard -> recover. The ONLY state whose contact hurts.
+//   recover  .85 s, harmless and open; then stalk with a cooldown.
+// A hit (stun) cancels a crouch (-> stalk, cooldown) or a rush (-> recover); the Hook reeling it does
+// the same and moves it only by the Hook. While stunned or grabbed it never hurts.
+const houndRoom = (world, e, dir, max, step = 4) => {
+  // Free floor ahead in px (up to max): floor under, no wall, no hazard, probed along the front edge.
+  const lv = world.level, hz = lv.hazardAt;
+  let d = 0;
+  while (d < max) {
+    const x = dir > 0 ? e.x + e.w + d + step : e.x - d - step;
+    // Floor = stone, or a one-way plank (tile kind 2) under the feet; a plank is not solid, so isSolidAt alone misses it.
+    const fy = e.y + e.h + 2, floor = lv.isSolidAt(x, fy) || (lv.oneways > 0 && lv.kindAt(Math.floor(x / 16), Math.floor(fy / 16)) === 2);
+    if (!floor || lv.isSolidAt(x, e.y + e.h / 2) || lv.isSolidAt(x, e.y + 3) || (hz && hz.call(lv, x - dir, e.y + e.h - 2, 2, 4))) break;
+    d += step;
+  }
+  return d;
+};
+function houndTo(e, state) { e.state = state; e.t = 0; }
+registerEnemyKind('wk_hound', {
+  w: EXTRA.hound.w, h: EXTRA.hound.h, hp: EXTRA.hound.hp, anchored: false, respawn: EXTRA.hound.respawn,
+  init(e) {
+    e.homeX = e.spawnX + e.w / 2; e.vx = 0; e.vy = 0; e.dir = -1;
+    e.state = 'watch'; e.t = 0; e.cool = 0; e.lostT = 0; e.pinT = 0; e.landT = 0; e.rushD = 0;
+  },
+  update(world, e, dt) {
+    const K = EXTRA.hound, p = world.player, c = center(e), pc = center(p);
+    e.t += dt;
+    e.cool = Math.max(0, e.cool - dt);
+    e.landT = p.grounded ? e.landT + dt : 0;
+    const grav = () => { e.vy = Math.min(e.vy + MOVE.gravity * dt, MOVE.maxFall); };
+    // Reeled in by the Hook: only the Hook moves it. An attack in progress is called off.
+    if (e.grabbed) {
+      if (e.state === 'rush') houndTo(e, 'recover'); else if (e.state === 'crouch') { houndTo(e, 'stalk'); e.cool = K.cancelCool; }
+      moveBody(world.level, e, dt);
+      return;
+    }
+    // Hit or stunned: nothing it does can hurt, and a started attack is called off.
+    if (e.stunT > 0) {
+      if (e.state === 'rush') houndTo(e, 'recover'); else if (e.state === 'crouch') { houndTo(e, 'stalk'); e.cool = K.cancelCool; }
+      e.vx = approach(e.vx, 0, 700 * dt); grav();
+      moveBody(world.level, e, dt);
+      return;
+    }
+    const dx = pc.x - c.x, adx = Math.abs(dx), face = dx >= 0 ? 1 : -1;
+    const dist = Math.hypot(dx, pc.y - c.y), level = Math.abs(pc.y - c.y) <= K.band;
+    const seen = dist < K.sight && level && lineOfSight(world, c, pc);
+    // Walks `dir` at `speed` if the floor allows it and it stays inside its leash (else stands).
+    const walk = (dir, speed) => {
+      const homeD = c.x - e.homeX, out = Math.abs(homeD) >= K.leash && Math.sign(homeD) === dir;
+      if (!e.grounded || out || houndRoom(world, e, dir, 6, 3) < 6) return false;
+      e.vx = approach(e.vx, dir * speed, 700 * dt);
+      return true;
+    };
+    if (e.state === 'watch') {
+      const home = e.homeX - c.x;
+      if (Math.abs(home) > 4 && walk(Math.sign(home), 40)) e.dir = Math.sign(home);
+      else { e.vx = approach(e.vx, 0, 700 * dt); if (seen && adx > 6) e.dir = face; }
+      if (seen && e.cool <= 0 && Math.abs(pc.x - e.homeX) < K.leash + 60) { houndTo(e, 'stalk'); e.lostT = 0; e.pinT = 0; }
+    } else if (e.state === 'stalk') {
+      e.lostT = seen ? 0 : e.lostT + dt;
+      if (dist > K.lose || e.lostT > K.lostFor) { houndTo(e, 'watch'); e.cool = K.cancelCool; }
+      else {
+        if (adx > 6) e.dir = face;
+        let moved = false;
+        if (adx > K.atkMax) moved = level && walk(face, K.speed);
+        else if (adx < K.atkMin) {
+          moved = walk(-face, K.back);
+          if (moved) e.pinT = Math.max(0, e.pinT - dt); else e.pinT += dt;
+        } else if (level && seen && p.grounded && houndRoom(world, e, face, K.safe) < K.safe) {
+          // In range but with too little floor toward you for a rush (you stand near a ledge): back off
+          // for the runway while it can, rather than stopping short of it forever. Never when you are airborne.
+          moved = walk(-face, K.back);
+        }
+        if (!moved) e.vx = approach(e.vx, 0, 700 * dt);
+        const pinned = adx < K.atkMin && e.pinT >= K.cornered;
+        const inBand = adx >= K.atkMin && adx <= K.atkMax;
+        if (e.t >= K.stalkMin && e.cool <= 0 && seen && e.landT >= K.landed && e.grounded && (inBand || pinned)
+          && houndRoom(world, e, face, K.safe) >= K.safe) {
+          e.dir = face; e.pinT = 0;
+          houndTo(e, 'crouch');
+          play('hookLatch', { e, dur: K.crouch });
+        }
+      }
+    } else if (e.state === 'crouch') {
+      e.vx = approach(e.vx, 0, 900 * dt); // brakes hard, facing locked
+      if (e.t >= K.crouch) { houndTo(e, 'rush'); e.rushD = 0; play('rocketFire', { e }); }
+    } else if (e.state === 'rush') {
+      const left = K.rush - e.rushD, step = Math.min(K.rushSpeed * dt, left);
+      // Stops before a ledge, a wall or a hazard rather than going over it.
+      if (left <= 0.01 || houndRoom(world, e, e.dir, step + 1, step + 1) < step + 1) { e.vx = 0; houndTo(e, 'recover'); }
+      else {
+        e.vx = e.dir * step / dt; grav();
+        const bx = e.x;
+        moveBody(world.level, e, dt);
+        e.rushD += Math.abs(e.x - bx);
+        if (e.hitX || e.rushD >= K.rush - 0.01) { e.vx = 0; houndTo(e, 'recover'); }
+        return;
+      }
+    } else if (e.state === 'recover') {
+      e.vx = approach(e.vx, 0, 900 * dt);
+      if (e.t >= K.recover) { houndTo(e, 'stalk'); e.cool = K.cool; e.lostT = 0; e.pinT = 0; }
+    }
+    grav();
+    moveBody(world.level, e, dt);
+    if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = K.respawn; }
+  },
+  ...look('wk_hound', 'wk_salvager', e => (e.hurtT > 0 ? 2 : Math.floor(e.animT * 6) % 2)),
+  onDeath(world, e) { burst(world, e, ['#c9b9ae', '#ffca42', '#7a4a2a', '#171931'], 14); play('hurt', { e, ev: 'death' }); },
+});
+
+// --- the Ossuary Mimic --------------------------------------------------------------------------
+// e.state (e.t = seconds in the state, e.dir = 1 right / -1 left, e.high = the orb flies high; art reads exactly these):
+//   sealed  a shrine, harmless. Blocks every hit (the block hook; the clang is the Choir's guard cue). Wakes
+//           when the player is inside .sight with a line of sight for .notice s (seen continuously), or at
+//           once when a hit is blocked by a player inside .provoke with a line of sight.
+//   rattle  .75 s, shielded, harmless: the warning. On entry it LOCKS e.dir to the side the player is on and
+//           e.high (the player airborne with their feet >= .high px above the floor); never retargeted.
+//   burst   .25 s, vulnerable. On entry it fires ONE deflectable orb horizontally in e.dir (.speed px/s)
+//           from its centre x at floor - (high ? highY : lowY), unless rock is in the muzzle (never fires through
+//           a wall). Walking behind it changes nothing: the lock holds.
+//   open    1.6 s, vulnerable and harmless; then sealed again (it must notice you again).
+// Contact never hurts. Stuns, the Hook and hits never stall or cancel the timeline: only e.t moves it.
+const mimicTo = (e, state) => { e.state = state; e.t = 0; };
+function mimicFire(world, e) {
+  const K = EXTRA.mimic, x = e.x + e.w / 2, y = e.y + e.h - (e.high ? K.highY : K.lowY), lv = world.level;
+  for (let d = 0; d <= e.w / 2 + K.muzzle; d += 2) if (lv.isSolidAt(x + e.dir * d, y)) return; // the muzzle is in rock
+  fireHostile(world, e, x, y, e.dir * K.speed, 0, K.life);
+}
+registerEnemyKind('wk_mimic', {
+  w: EXTRA.mimic.w, h: EXTRA.mimic.h, hp: EXTRA.mimic.hp, anchored: true,
+  init(e) { e.state = 'sealed'; e.t = 0; e.seenT = 0; e.provoked = false; e.high = false; e.dir = -1; },
+  update(world, e, dt) {
+    const K = EXTRA.mimic, p = world.player, c = center(e), pc = center(p);
+    e.x = e.spawnX; e.y = e.spawnY; e.vx = 0; e.vy = 0; e.grabbed = false;
+    e.t += dt;
+    if (e.state === 'sealed') {
+      const seen = Math.hypot(pc.x - c.x, pc.y - c.y) <= K.sight && lineOfSight(world, c, pc);
+      e.seenT = seen ? e.seenT + dt : 0;
+      if (e.seenT >= K.notice || e.provoked) {
+        e.seenT = 0; e.provoked = false;
+        if (Math.abs(pc.x - c.x) > 6) e.dir = pc.x >= c.x ? 1 : -1; // (dead centre: keeps its side)
+        e.high = !p.grounded && e.y + e.h - (p.y + p.h) >= K.high;
+        mimicTo(e, 'rattle');
+        play('enemyCharge', { e, dur: K.rattle });
+      }
+    } else if (e.state === 'rattle') {
+      if (e.t >= K.rattle) { mimicTo(e, 'burst'); mimicFire(world, e); }
+    } else if (e.state === 'burst') {
+      if (e.t >= K.burst) mimicTo(e, 'open');
+    } else if (e.state === 'open') {
+      if (e.t >= K.open) { e.seenT = 0; e.provoked = false; mimicTo(e, 'sealed'); }
+    }
+  },
+  // Sealed and rattling it ignores every hit; a hit from a player close enough, who can see it, wakes it.
+  block(world, e) {
+    if (e.state !== 'sealed' && e.state !== 'rattle') return false;
+    const c = center(e), pc = center(world.player);
+    if (e.state === 'sealed' && Math.hypot(pc.x - c.x, pc.y - c.y) <= EXTRA.mimic.provoke && lineOfSight(world, c, pc)) e.provoked = true;
+    play('deflect', { e });
+    return true;
+  },
+  ...look('wk_mimic', 'wk_choir', e => (e.hurtT > 0 ? 3 : e.state === 'sealed' ? 2 : 0)),
+  onDeath(world, e) { burst(world, e, ['#c9b9ae', '#e6ddcc', '#ffca42', '#34203a'], 16); play('hurt', { e, ev: 'death' }); world.effects.addShake(2); },
+});
+
+// Contact: the Cantor and the Ossuary Mimic never; the Hanged and the Crier always (alive); the Flayer except while spent; the Veil Saint only mid-dive; the Bell Hound only mid-rush.
 export function extraHurts(e) {
+  if (e.kind === 'wk_cantor' || e.kind === 'wk_mimic') return false; // their orbs are the whole attack
   if (e.kind === 'wk_flayer') return e.state !== 'spent';
+  if (e.kind === 'wk_veil') return e.state === 'dive' && !e.grabbed && !(e.stunT > 0);
+  if (e.kind === 'wk_hound') return e.state === 'rush' && !e.grabbed && !(e.stunT > 0);
   return e.kind === 'wk_hanged' || e.kind === 'wk_crier';
 }
