@@ -1,7 +1,7 @@
 import { room } from '../astra/world.js';
 import { reed, wax, vein, sack } from '../astra/engraving.js';
 import { windowMotion } from '../astra/registry123.js';
-import { sceneryOf } from '../../custom-art.js';
+import { sceneryOf } from '../../custom/art.js';
 
 const ink = '#09101c', brass = '#b89460', gold = '#e6d89e';
 

@@ -112,7 +112,7 @@ floor(BAYS.I - 2, BAYS.I + 1);
   pit(o + 6, o + 37, 4);
   block(o + 6, FLOOR + 2, o + 7, BOTTOM); // step out of the pit on the left
   block(o + 36, FLOOR + 2, o + 37, BOTTOM); // and on the right
-  // Spacing found by simulation: a held-right pogo chain hits all seven (tests/sandbox.test.mjs).
+  // Spacing found by simulation: a held-right pogo chain hits all seven (tests/engine/levels.test.mjs).
   [[8, 1], [13, 1], [17, 2], [21, 3], [26, 2], [30, 3], [34, 4]].forEach(([c, h]) => dummy(o + c, FLOOR - h));
   floor(o + 38, o + 43);
   block(o + 40, FLOOR - 12, o + 43, FLOOR - 12); // too high from the floor (jump + double + dash = 10.6), easy after a pogo refresh
@@ -164,7 +164,7 @@ floor(BAYS.I - 2, BAYS.I + 1);
   hang(o + 26, FLOOR - 10);
   pit(o + 31, o + 41, 3);
   block(o + 31, FLOOR - 12, o + 41, FLOOR - 12); // beam over the pogo pit
-  // Rising steps, spacing found by simulation (tests/dummy.test.mjs): a held-right chain hits all three.
+  // Rising steps, spacing found by simulation (tests/engine/dummy.test.mjs): a held-right chain hits all three.
   hang(o + 33, FLOOR);
   hang(o + 36, FLOOR - 1);
   hang(o + 40, FLOOR - 2);

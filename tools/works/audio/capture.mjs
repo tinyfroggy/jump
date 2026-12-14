@@ -2,7 +2,7 @@
 // every play(name, opts) the simulation makes and the observer (observer.js) watches every step;
 // both feed an offline session (offline.js) on the simulation clock, and the observer's snapshot
 // drives the music director every 4 steps (one video frame). Used by render-clip.mjs and by the
-// tests (tests/works-audio-sim.test.mjs): it only reads the world.
+// tests (tests/works/audio/audio-sim.test.mjs): it only reads the world.
 import { setPlayRouter } from '../../../js/core/audio.js';
 import { route } from '../../../js/works/audio/events.js';
 import { createObserver } from '../../../js/works/audio/observer.js';

@@ -3,7 +3,7 @@
 // written atomically (ssetJson: staged copy first). Anything malformed is dropped field by field,
 // so a corrupt or edited save can never break startup or grant duplicate rewards.
 import { sgetJson, ssetJson, sremove } from '../core/storage.js';
-import { MODULES, CAPACITY } from './modules.js';
+import { MODULES, CAPACITY } from './abilities/modules.js';
 export const SAVE_KEY = 'jump.works.v1';
 export const saveKey = (world = 'main') => (world && world !== 'main' ? `${SAVE_KEY}@${world}` : SAVE_KEY);
 const VERSION = 1;

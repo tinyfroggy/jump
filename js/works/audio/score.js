@@ -10,7 +10,7 @@
 //   D4:3        note D4 lasting 3 units          Bb4+D5:8   chord          r:4   rest
 //   D4:3@0.6    velocity 0.6 (default 0.8)       |          bar line (checked against the meter)
 // A unit is an eighth note (div 2) or a sixteenth (div 4). Every track of a section must add up to
-// exactly bars * unitsPerBar (tests/works-audio.test.mjs checks every cue).
+// exactly bars * unitsPerBar (tests/works/audio/audio.test.mjs checks every cue).
 // Tracks: [stem, instrument, notes, { rel, vel, oct }]. Stems are mixed by intensity per cue.
 // `pat(pattern, roots)` writes repetitive figures (ostinati, arpeggios) from a pattern whose
 // letters are scale steps above each bar's root: R root, m minor third, M major third, F fifth,

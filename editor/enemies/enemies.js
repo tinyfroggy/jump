@@ -13,8 +13,8 @@ import { createEnemy, updateEnemy, registerEnemyKind, enemyKindDef } from '../..
 import { STEP } from '../../js/config.js';
 import '../../js/chapter/enemies.js'; // registers the six proven behaviours the cards stand for
 
-// --- the movement cards (pure data, tested in tests/editor-enemy.test.mjs) ---------------------
-// Plain words for the six real bases (js/chapter/enemies.js, js/works/foes.js). Keep them true:
+// --- the movement cards (pure data, tested in tests/editor/enemy.test.mjs) ---------------------
+// Plain words for the six real bases (js/chapter/enemies.js, js/works/foes/roles.js). Keep them true:
 // crawler patrols and turns at walls/edges; sentry is anchored and fires deflectable orbs;
 // pod is anchored, sways and never hurts (a bounce pod); charger patrols, winds up and charges;
 // drifter hovers after the player in range then goes home; bulwark walks with a frontal shield.

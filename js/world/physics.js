@@ -27,7 +27,7 @@ export function moveBody(level, b, dt) {
     b.vy = 0;
   }
 
-  // gravSign -1 (the Gravity Bell, js/works/traps.js): the body stands on the ceiling.
+  // gravSign -1 (the Gravity Bell, js/works/world/traps.js): the body stands on the ceiling.
   if (b.gravSign === -1) b.grounded = b.vy <= 0 && level.rectHitsSolid(b.x, b.y - 0.5, b.w, b.h);
   else b.grounded = b.vy >= 0 && (level.rectHitsSolid(b.x, b.y + 0.5, b.w, b.h) || (level.oneways > 0 && level.standingOnOneway(b)));
 }

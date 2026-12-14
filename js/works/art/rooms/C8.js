@@ -1,7 +1,7 @@
 import { room } from '../astra/world.js';
 import { reed, iron } from '../astra/engraving.js';
 import { registrarMotion } from '../astra/registry789.js';
-import { sceneryOf } from '../../custom-art.js';
+import { sceneryOf } from '../../custom/art.js';
 
 const ink = '#090e1c';
 const dusk = ['#0e1526', '#162436', '#223648', '#384f5c'];

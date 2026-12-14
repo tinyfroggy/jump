@@ -85,8 +85,8 @@ def main():
     # 4. Essential files
     essential = ['START-HERE.md', 'EXECUTIVE-SUMMARY.md', 'playable/index.html', 'playable/js/main.js', 'playable/js/game.js',
                  'playable/js/chapter/chapter.js', 'playable/js/chapter/boss.js', 'playable/js/chapter/rooms.js',
-                 'playable/js/chapter/room-maps.js', 'playable/js/sprites-chapter.js', 'playable/js/sprites.js',
-                 'playable/tools/serve.mjs', 'playable/README.md', 'source/package.json', 'source/tests/chapter.test.mjs',
+                 'playable/js/chapter/room-maps.js', 'playable/js/sprites/chapter.js', 'playable/js/sprites/base.js',
+                 'playable/tools/serve.mjs', 'playable/README.md', 'source/package.json', 'source/tests/engine/chapter.test.mjs',
                  'source/tools/chapter/run-routes.mjs', 'source/tools/chapter/validate-all.sh',
                  'research/RESEARCH.md', 'research/SOURCES.md', 'research/RESEARCH-TO-IMPLEMENTATION.md',
                  'design/OVERVIEW.md', 'design/world-map.png', 'design/ROOMS.md', 'design/BOSS.md',

@@ -233,7 +233,7 @@ CLIPS['a4-death-rest'] = {
   },
 };
 
-// Boss fights won by the test bots (tests/works-bosses.test.mjs), from a developer entry.
+// Boss fights won by the test bots (tests/works/bosses/bosses.test.mjs), from a developer entry.
 function bossClip(room, name, mk, title) {
   return {
     title, start: { room },

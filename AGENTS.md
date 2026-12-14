@@ -203,13 +203,13 @@ Many branches are open at once: new rooms, enemies, bosses and mechanics. Each o
 A test must not break because *someone else* added content. If adding a room forces you to edit a test about a different room or feature, that test is too rigid. Fix the test, in its own commit, and say why in the PR. Do not just change its number.
 
 - **Never pin a total** of rooms, doors, Vessels, enemies, bosses or pickups as a number. Compare lists with each other instead:
-  - `tests/works-registry.test.mjs` checks that every room table lists the same rooms (`rooms.js`, `layout.js`, `room-maps.js`, `art/rooms/index.js`, `audio/ambience.js`).
+  - `tests/works/world/registry.test.mjs` checks that every room table lists the same rooms (`rooms.js`, `layout.js`, `room-maps.js`, `art/rooms/index.js`, `audio/ambience.js`).
   - Vessels are compared with `VESSELS` in `tools/works/secrets.mjs`.
   - If you need a guard against losing content, use a floor (`>= 27`). Lower it only when something is removed on purpose.
 - **A room's test may pin that room's own content:** its foes, pickups, gates and art. A PR that changes the room updates its test.
-- **Doors:** a room test names the doors that room is built around, with `assertDoorsInclude(s, room, [...])` from `tests/works-kit.mjs`. Other rooms may add doors to it later. `tests/works-doors.test.mjs` checks every door in the game, so a new door is never left unchecked.
+- **Doors:** a room test names the doors that room is built around, with `assertDoorsInclude(s, room, [...])` from `tests/support/works-kit.mjs`. Other rooms may add doors to it later. `tests/works/world/doors.test.mjs` checks every door in the game, so a new door is never left unchecked.
 - **Reachability:** pin the exceptions (the rooms the sword alone cannot reach), not how many rooms are reachable.
-- **A new registry** (a list every new room, enemy or boss must join) gets a line in `tests/works-registry.test.mjs` or a test like it.
+- **A new registry** (a list every new room, enemy or boss must join) gets a line in `tests/works/world/registry.test.mjs` or a test like it.
 - **Never delete or loosen a check to get green.** A rigid test becomes a flexible one that still fails on real mistakes. Prove it: break the thing on purpose and see the test fail.
 
 ### Avoiding conflicts between branches
@@ -268,7 +268,7 @@ A task gets one role. The **Lead** may split a large task into several role task
   - `tools/**`.
 - **Job:**
   - Features and fixes in the game: movement, weapons (`js/weapons`), abilities, enemies (`js/entities`), the Works systems (`js/works`), UI (`js/ui`), audio (`js/works/audio`).
-  - Every behaviour change comes with a test in `tests/`. The kit is `tests/works-kit.mjs`, and `worksSim(room)` simulates a room.
+  - Every behaviour change comes with a test in the folder for the thing it tests (`tests/README.md`: `engine/`, `editor/`, `works/<area>/`). The kit is `tests/support/works-kit.mjs`, and `worksSim(room)` simulates a room.
 - **Watch for:**
   - Tuning constants live in `js/tuning.js` and the Works files.
   - Saves use the `jump-mv:` storage prefix (`js/core/storage.js`).
@@ -290,7 +290,7 @@ A task gets one role. The **Lead** may split a large task into several role task
 
 - **Owns:**
   - drawings made in the Art editor (saved into `custom-data.js`);
-  - sprite code in `js/sprites*.js` and `js/works/b3/`.
+  - sprite code in `js/sprites/` and `js/works/b3/`.
 - **Job:** characters, enemies, bosses, blocks, items, backdrops and reskins.
 - **Sizes:** new drawings start at the game's sizes, from `KINDS` in `editor/shared/common.js` (hero 12×16, enemy 14×12, boss 48×40, block and item 16×16, weapon 14×6, backdrop 480×270).
 - **Direction:** follow `js/works/b3/README.md`:
@@ -331,14 +331,15 @@ A task gets one role. The **Lead** may split a large task into several role task
 |---|---|
 | `index.html`, `js/main.js` | Entry point and frame loop |
 | `js/core/` | Input, storage, settings, audio, workers (shared engine) |
+| `js/sprites/` | Pixel sprites as classic scripts, loaded by `index.html` in order |
 | `js/entities/`, `js/weapons/`, `js/abilities/` | Enemies, the arsenal, movement abilities |
-| `js/works/` | The Metroidvania: rooms, run logic, saves, audio, analytics, custom art |
+| `js/works/` | The Metroidvania: `run.js`, `bosses/`, `foes/`, `abilities/`, `world/`, `view/`, `custom/`, `playdata/`, `art/`, `audio/`, the data files. See `js/README.md` |
 | `js/ui/`, `js/render/`, `js/env/` | Menus and HUD, drawing, backgrounds |
 | `editor/` | JUMP Studio (`editor/index.html`): one folder per editor (rooms, art, enemies, bosses, texts, progress, play-data, home), `shared/` and `studio/`. See `editor/README.md` |
 | `tools/serve.mjs` | The dev server, which the editors save through |
 | `tools/works/` | Room authoring, audits, bots, perf, packaging helpers, `merge-editor-data.mjs` |
 | `tools/pack-windows.mjs` | The one-file share build |
-| `tests/` | `node --test` suite |
+| `tests/` | `node --test` suite: `engine/`, `editor/`, `works/<area>/`, `support/`. See `tests/README.md` |
 | `reports/` | Past milestone reports. Read only for history. |
 
 ## Definition of done

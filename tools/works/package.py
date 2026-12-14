@@ -41,7 +41,7 @@ CODE = [
     ('assets', 'assets', True),
     ('tools/serve.mjs', 'tools/serve.mjs', False),
     ('tests', 'tests', True),
-    ('reports/jump-movement-evolution/data', 'reports/jump-movement-evolution/data', True),  # read by tests/movement.test.mjs
+    ('reports/jump-movement-evolution/data', 'reports/jump-movement-evolution/data', True),  # read by tests/engine/movement.test.mjs
     ('tools/works', 'tools/works', True),
 ]
 MEDIA_DIRS = ['gallery', 'clips', 'map', 'evidence']
@@ -66,7 +66,7 @@ def excluded(rel):
         return 'brief or planning file'
     if KEYS.search(name):
         return 'key / env file'
-    # Name heuristics apply to data, not to source code (js/works/analytics.js is game code).
+    # Name heuristics apply to data, not to source code (js/works/playdata/analytics.js is game code).
     if not name.endswith(CODE_EXT) and SECRET.search(name):
         return 'secret-like name'
     if not name.endswith(CODE_EXT) and PRIVATE_DATA.search(name):

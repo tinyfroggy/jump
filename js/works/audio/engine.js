@@ -14,7 +14,7 @@ import { createVoices, createTransport, createAmbience, hallKey } from './sched.
 import { MIX, BUS_OF, BUSES, CEILING_DB, LOOKAHEAD, PAUSE, STEM_PAN, NOTE_ATTACK, Curve } from './mix.js';
 import { onWorksAudio } from './settings.js';
 import { DOORS } from '../room-maps.js';
-import { isMusicTrack } from '../room-sound.js';
+import { isMusicTrack } from '../world/room-sound.js';
 import { workerAllowed, workerOptions } from '../../core/inline-worker.js';
 
 const BUDGET = 64 * 1024 * 1024;     // bytes of bed / spot / zone buffers kept (SFX and halls stay)

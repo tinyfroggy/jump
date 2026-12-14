@@ -14,9 +14,9 @@ import { drawChapterBack, drawChapterWorld, drawChapterHud, hidePlayer, zoneCard
 import { envActive, drawEnvBack, drawEnvWorldBack, drawEnvWorldFront, drawVignette } from '../env/env.js';
 import { drawHome, homeVisible } from '../ui/home.js';
 import { drawFps } from '../ui/fps.js';
-import { drawWorksWorld, drawWorksFront, drawWorksHud, worksHidePlayer } from '../works/render.js';
-import { drawWorksTitle } from '../works/title.js';
-import { worksLook, drawSceneBack, sceneTerrain, drawSceneLight, drawSceneWorld, drawSceneFront, withSceneArt, drawLookHero, drawLookHeroDeath, drawLookTrail } from '../works/look.js';
+import { drawWorksWorld, drawWorksFront, drawWorksHud, worksHidePlayer } from '../works/view/render.js';
+import { drawWorksTitle } from '../works/view/title.js';
+import { worksLook, drawSceneBack, sceneTerrain, drawSceneLight, drawSceneWorld, drawSceneFront, withSceneArt, drawLookHero, drawLookHeroDeath, drawLookTrail } from '../works/view/look.js';
 
 const PAD_RETICLE = 40;
 
@@ -67,7 +67,7 @@ export function render(screen, world, input, menu) {
   }
   const cam = cameraView(world);
   const ch = world.chapter, env = envActive();
-  // The Works' B3 look (js/works/look.js): its art everywhere in the Works, and in a scene room
+  // The Works' B3 look (js/works/view/look.js): its art everywhere in the Works, and in a scene room
   // (B6) its backdrop, terrain and dust in place of the M4 environment.
   const look = worksLook(world, cam), scene = look && look.scene;
   // M4 environment (presentation only): parallax, composed back wall, machinery, light, ambience.
@@ -111,7 +111,7 @@ export function render(screen, world, input, menu) {
   // (falling back to them when the hero was redrawn); the chapter keeps the ghosts.
   if (!(look && drawLookTrail(g, world))) world.effects.renderGhosts(g);
   const hide = (ch && hidePlayer(world)) || (wk && worksHidePlayer(world));
-  // Upside down under the Gravity Bell (js/works/traps.js): the hero is drawn mirrored about its middle.
+  // Upside down under the Gravity Bell (js/works/world/traps.js): the hero is drawn mirrored about its middle.
   const upside = world.player.gravSign === -1;
   if (upside) { const cy = world.player.y + world.player.h / 2; g.save(); g.translate(0, cy * 2); g.scale(1, -1); }
   if (hide) { if (look && wk) drawLookHeroDeath(g, world); }

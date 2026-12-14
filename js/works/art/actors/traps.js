@@ -1,4 +1,4 @@
-// THE TOLLING WALK's machinery (B14, PROPS.trap; the rules are js/works/traps.js).
+// THE TOLLING WALK's machinery (B14, PROPS.trap; the rules are js/works/world/traps.js).
 //  metronome — a wall metronome; its swing is the beat the spike rows rise on
 //  spike     — a spike row segment rising in 5 steps (0 = slots only, 4 = full and hot)
 //  lantern   — a swinging lantern; the glass panes are solid only inside its light
@@ -9,7 +9,7 @@ import { PROPS } from '../actors.js';
 import { put } from './kit.js';
 import { px, bake, ink, IRON, BRASS, WOOD, NIGHT, FIRE, VIOL, gold, milk, fire, ice } from './kit2.js';
 import { TILE } from '../../../config.js';
-import { TRAP_RULES, bandHeight, metronomeAngle, lanternPos } from '../../traps.js';
+import { TRAP_RULES, bandHeight, metronomeAngle, lanternPos } from '../../world/traps.js';
 import { ENV_OPTS } from '../../../env/env.js';
 
 const GLASS = ['#1b2c3a', '#2c4a5c', '#4f7d8c', '#8fc3c6', '#d9f4ee'];

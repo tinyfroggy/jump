@@ -1,22 +1,22 @@
-// The room editor's data (js/works/custom.js) in the map author tool: new rooms become grids before
+// The room editor's data (js/works/custom/custom.js) in the map author tool: new rooms become grids before
 // the doors are carved, their doors join DOOR_SPECS, and repainted shipped rooms replace the
 // generated grid after the density pass and the Vessels (their doors are carved again on top, so an
 // editor can never block a door). Every problem is pushed to `errors` in the author tool's words.
 import { room } from './world.mjs';
-import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, worldOf, WORLD_RE, MAIN_WORLD, GAME_BOSSES } from '../../js/works/custom.js';
-import { RECTS } from '../../js/works/layout.js';
-import { roomSoundErrors } from '../../js/works/room-sound.js';
-import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/boss-moves.js';
-import { TRAP_RULES } from '../../js/works/traps.js';
+import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, worldOf, WORLD_RE, MAIN_WORLD, GAME_BOSSES } from '../../js/works/custom/custom.js';
+import { RECTS } from '../../js/works/world/layout.js';
+import { roomSoundErrors } from '../../js/works/world/room-sound.js';
+import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
+import { TRAP_RULES } from '../../js/works/world/traps.js';
 import { EFFECTS } from '../../js/works/art/astra/library.js';
-import { animErrors } from '../../js/works/art-anim.js';
+import { animErrors } from '../../js/works/custom/art-anim.js';
 
 // Glyphs an editor may place: collision tiles, entities and the editors' own foes (digits).
 const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwzdbyxsRMBLKPF';
 export const allowedGlyphs = () => new Set([...BASE_GLYPHS, ...customFoes().map(f => f.glyph)]);
 
 // Aerial foes with a body bigger than one tile: glyph -> [width, height] in pixels. Such a body is
-// centred on its tile's middle (AIR_CENTRED in js/works/foes.js, which run.js parseRoom uses: the foe's
+// centred on its tile's middle (AIR_CENTRED in js/works/foes/roles.js, which run.js parseRoom uses: the foe's
 // bottom is the tile's middle plus half the height), so the whole box must be open air: every tile it
 // touches must exist and not be solid.
 export const AIR_BODIES = { z: [22, 32], s: [24, 32], M: [26, 26], L: [26, 34] }; // z: wk_veil; s: wk_spindle; M: wk_moth (Ink Nautilus); L: wk_lantern (Spine Lantern)
@@ -79,7 +79,7 @@ function copyMap(id, g, map, errors) {
   return true;
 }
 
-// The start room of a separate map (js/works/custom.js): the player wakes at its P.
+// The start room of a separate map (js/works/custom/custom.js): the player wakes at its P.
 const isStart = id => !!(CUSTOM.rooms[id] && CUSTOM.rooms[id].start === true && worldOf(id) !== MAIN_WORLD);
 
 // Separate maps: a valid id, exactly one start room each with exactly one P, and no two rooms of
@@ -152,7 +152,7 @@ const LAYERS = ['sky', 'back', 'front'];
 export function checkArt(R, errors) {
   const art = CUSTOM.sprites || {};
   const sprite = (where, name) => { if (!art[name]) errors.push(`${where}: no drawing called '${name}'`); };
-  // Animation tags and frame times (editor/art/, js/works/art-anim.js).
+  // Animation tags and frame times (editor/art/, js/works/custom/art-anim.js).
   for (const [name, s] of Object.entries(art)) errors.push(...animErrors(name, s));
   for (const [name, b] of Object.entries(CUSTOM.blocks || {})) {
     if (!b || typeof b !== 'object') { errors.push(`block ${name}: not a block`); continue; }
@@ -201,7 +201,7 @@ export function checkArt(R, errors) {
   }
 }
 
-// A new room's trap machines (the Room editor's Traps settings; js/works/traps.js reads this
+// A new room's trap machines (the Room editor's Traps settings; js/works/world/traps.js reads this
 // exact shape): known kinds, every number in room tiles and inside the room, spike bands and
 // lantern panes well-formed. c may be a half tile (B14's bells hang at 68.5), the rest are tiles.
 export function trapErrors(id, traps, rect) {
@@ -233,7 +233,7 @@ export function trapErrors(id, traps, rect) {
 }
 
 // A boss's fight plan (editor/bosses/): 1-3 phases, each starting at a health fraction
-// (1, then falling), each with 1-12 moves from the catalogue in js/works/boss-moves.js, with
+// (1, then falling), each with 1-12 moves from the catalogue in js/works/bosses/moves.js, with
 // sane counts and pauses. Only a boss may carry one.
 export function checkFight(f, errors) {
   const where = `enemy ${f.glyph}: boss fight`;

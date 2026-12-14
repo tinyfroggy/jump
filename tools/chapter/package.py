@@ -23,7 +23,7 @@ ROOT_DOCS = ['START-HERE.md', 'EXECUTIVE-SUMMARY.md']
 PLAYABLE = ('index.html', 'js/', 'tools/serve.mjs')
 SKIP_MEDIA = ('media/gameplay/death-retry-demo.mp4', 'media/gameplay/death-retry-demo.json')
 SKIP_PARTS = ('-rooms/', '/.frames', '/.cam/')
-FIXTURES = ('reports/jump-movement-evolution/data/',)  # read by tests/movement.test.mjs
+FIXTURES = ('reports/jump-movement-evolution/data/',)  # read by tests/engine/movement.test.mjs
 FIXED_TIME = (2026, 1, 1, 0, 0, 0)  # stable timestamps inside the archive
 
 

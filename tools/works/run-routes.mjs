@@ -9,7 +9,7 @@
 //   node tools/works/run-routes.mjs --adv                allow the analyzer's advanced moves
 //   node tools/works/run-routes.mjs --verbose            every move, landing and room change
 //
-// Boss fights use the scripted bots of tests/works-bosses.test.mjs through tools/works/boss-bots.mjs.
+// Boss fights use the scripted bots of tests/works/bosses/bosses.test.mjs through tools/works/boss-bots.mjs.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { runRoute, ROUTE_PLANS } from './routes.mjs';

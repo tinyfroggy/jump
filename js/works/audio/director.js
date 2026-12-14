@@ -17,7 +17,7 @@
 //   anything else waits HYST seconds of agreement (no flapping at a district border), then moves
 //   on the next phrase of the playing cue (or the next bar when the phrase is more than 6 s away);
 //   intensity rises at once and falls only after FALL seconds of calm.
-import { DISTRICT_MUSIC, isMusicTrack } from '../room-sound.js';
+import { DISTRICT_MUSIC, isMusicTrack } from '../world/room-sound.js';
 const DISTRICT_CUE = DISTRICT_MUSIC;
 const BOSS_CUES = { counterweight: ['cw1', 'cw2'], registrar: ['reg1', 'reg2', 'reg3'], clerk: ['reg1', 'reg2'] };
 export const HYST = 2.5;

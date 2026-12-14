@@ -89,11 +89,11 @@ can import it under Node.
 3. Add a view to a workspace in `studio/workspaces.js` (or a new workspace with an icon from
    `shared/icons.js`). If it has things to find, add them to `buildIndex` in `studio/search.js`.
 4. If the page has places worth linking, keep them in `location.hash` and listen for `hashchange`.
-5. Add a test in `tests/editor-studio.test.mjs` if you changed the address or the search.
+5. Add a test in `tests/editor/studio.test.mjs` if you changed the address or the search.
 
 ## Animation by state (Art editor ↔ game)
 
 A drawing may carry `tags` (`idle`, `move`, `windup`, `attack`, `hurt`: inclusive frame ranges) and
 `durations` (ms per frame, `null` = use `fps`). The editor writes them; the game reads them in
-`js/works/art-anim.js`, which picks the run from what an enemy or boss is doing. Without tags a
+`js/works/custom/art-anim.js`, which picks the run from what an enemy or boss is doing. Without tags a
 drawing plays exactly as it always did. `tools/works/custom-apply.mjs` checks them on every save.

@@ -1,7 +1,7 @@
 // Play data, shared by the Play data viewer (editor/play-data/) and the Room editor's
 // "Play data" overlay (editor/rooms/play-data.js): pure parsing and counting of the game's log
-// (js/works/analytics.js + observe.js). No DOM, no localStorage here, so node can test it
-// (tests/editor-play-data.test.mjs).
+// (js/works/playdata/analytics.js + observe.js). No DOM, no localStorage here, so node can test it
+// (tests/editor/play-data.test.mjs).
 //
 // A game log (the stored copy, a title-menu export, or the dev server's play-data/game.json):
 //   { created, events: [...], heat: { A2: { "12,4": seconds } }, roomStats: {...} }

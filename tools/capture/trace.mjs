@@ -1,6 +1,6 @@
 // Runs the §7.3 demonstration scripts headless against the real simulation and prints a trace
 // (event, step, time, position, velocity, stats). Usage: node tools/capture/trace.mjs [--json] [id...]
-import { makeSim, game } from '../../tests/harness.mjs';
+import { makeSim, game } from '../../tests/support/harness.mjs';
 import { SCENARIOS } from './scenarios.js';
 
 const TILE = 16;

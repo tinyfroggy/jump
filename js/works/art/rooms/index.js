@@ -30,7 +30,7 @@ import C8 from './C8.js';
 import C9 from './C9.js';
 import C13 from './C13.js';
 import { room } from '../astra/world.js';
-import { customRoomIds } from '../../custom.js';
+import { customRoomIds } from '../../custom/custom.js';
 // One room per line, in district then number order: a new room goes on its own line in its place
 // (A14 after A13), so branches that each add a room touch different lines and merge cleanly.
 export const ROOM_ART = {

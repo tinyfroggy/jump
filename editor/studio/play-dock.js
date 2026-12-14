@@ -6,7 +6,7 @@
 
 import { h, toast } from '../shared/common.js';
 
-// --- pure (tests/editor-studio.test.mjs) ----------------------------------------------------------
+// --- pure (tests/editor/studio.test.mjs) ----------------------------------------------------------
 // The game's address from the Studio (editor/index.html): the room to start in, embed=1 (its back
 // button then closes the panel) and v, a number that changes on every reload so the newest saved
 // maps load (the game ignores it).

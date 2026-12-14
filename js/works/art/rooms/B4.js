@@ -1,7 +1,7 @@
 import { room } from '../astra/world.js';
 import { bone, iron, vein } from '../astra/engraving.js';
 import { porterMotion } from '../astra/porter.js';
-import { sceneryOf } from '../../custom-art.js';
+import { sceneryOf } from '../../custom/art.js';
 
 const ink = '#0d0816', rust = '#8f3f42', brass = '#cc8e52', gold = '#f2c67c', ember = '#e67847';
 

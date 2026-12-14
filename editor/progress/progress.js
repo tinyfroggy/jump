@@ -1,9 +1,9 @@
 // JUMP developer tool: the Progress page (editor/progress/). Read-only: it draws the
-// world map from the game's own data (js/works/progress.js holds the rules) and shows
+// world map from the game's own data (js/works/world/progress.js holds the rules) and shows
 // which rooms are reachable with a chosen set of items, and whether a walk that picks
 // up everything it can reach can finish the game. It never saves anything.
-import { worldFromGame, finishCheck, analyze, linkNeedText, itemLabel, GUN_LABELS } from '../../js/works/progress.js';
-import { MODULE_IDS } from '../../js/works/modules.js';
+import { worldFromGame, finishCheck, analyze, linkNeedText, itemLabel, GUN_LABELS } from '../../js/works/world/progress.js';
+import { MODULE_IDS } from '../../js/works/abilities/modules.js';
 import { $, h } from '../shared/common.js';
 import { startIcons } from '../shared/icons.js';
 

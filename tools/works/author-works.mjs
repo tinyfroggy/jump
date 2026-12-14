@@ -7,13 +7,13 @@
 //   node tools/works/author-works.mjs --check    validate only (the editors' Validate button)
 import { writeFileSync } from 'node:fs';
 import { R, CW, CH } from './world.mjs';
-import { RECTS, roomBox } from '../../js/works/layout.js';
+import { RECTS, roomBox } from '../../js/works/world/layout.js';
 import './rooms-a.mjs';
 import './rooms-b.mjs';
 import './rooms-c.mjs';
 import { ADDED } from './foes-added.mjs';
 import { stampVessels } from './secrets.mjs';
-import { worldOf, MAIN_WORLD } from '../../js/works/custom.js';
+import { worldOf, MAIN_WORLD } from '../../js/works/custom/custom.js';
 import { buildCustomRooms, customDoors, applyOverrides, checkArt, checkAirBodies, checkGroundBodies } from './custom-apply.mjs';
 
 const CHECK = process.argv.includes('--check'); // validate only: do not write the module
@@ -40,7 +40,7 @@ export const DOOR_SPECS = [
 // Per-door overrides authored by the district files (key 'A1-A2'), merged into the specs.
 export const DOOR_OPTS = globalThis.__WORKS_DOOR_OPTS || (globalThis.__WORKS_DOOR_OPTS = {});
 
-// The room editor's new rooms and their doors (js/works/custom.js).
+// The room editor's new rooms and their doors (js/works/custom/custom.js).
 const customErrors = [];
 buildCustomRooms(R, customErrors);
 DOOR_SPECS.push(...customDoors(R, customErrors));

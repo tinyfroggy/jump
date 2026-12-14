@@ -1,7 +1,7 @@
 import { makeCanvas } from '../../../core/art.js';
 import { room } from '../astra/world.js';
 import { pen, salt, wax } from '../astra/engraving.js';
-import { sceneryOf } from '../../custom-art.js';
+import { sceneryOf } from '../../custom/art.js';
 
 const ink = '#14172f', brass = '#cd9164', glint = '#ffe4a1', frost = '#b9eee0';
 const steel = [ink, '#293552', '#506784', '#91aeb7'];

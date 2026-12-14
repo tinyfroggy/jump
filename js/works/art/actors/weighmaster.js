@@ -1,5 +1,5 @@
 // THE WEIGHMASTER (A13, BOSSES.weighmaster; the Intake's optional mini boss,
-// js/works/boss-weighmaster.js). A stilt-legged tithe collector carrying the Works' balance: a
+// js/works/bosses/weighmaster.js). A stilt-legged tithe collector carrying the Works' balance: a
 // yoke with a pan of burning coal in front and a pan of skulls behind, a porcelain mask with one
 // slit eye under a crown of graduated weights, a ribcage with a heart-weight swinging in an iron
 // cage. Drawn facing right (flipped to face left), 150 x 134, feet at (70, 130).
@@ -8,7 +8,7 @@
 import { BOSSES, FRAMES, onInit } from '../actors.js';
 import { put, flashed } from './kit.js';
 import { px, bake, ink, gold, milk, fire, IRON, BRASS, BONE, CRIM, PORC, FIRE, HEART, ICE } from './kit2.js';
-import { renderFx, poseOf } from '../../boss-weighmaster.js';
+import { renderFx, poseOf } from '../../bosses/weighmaster.js';
 import { ENV_OPTS } from '../../../env/env.js';
 
 const W = 150, H = 134, X = 70, Y = 130;

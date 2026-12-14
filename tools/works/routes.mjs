@@ -4,7 +4,7 @@
 // analyzer's planner (tools/works/reach.mjs planPath) for the cheapest move chain from the cell it
 // stands in to the next goal (a door, a pickup, a lever, the hatch), then plays the FIRST move of
 // that chain with ScriptInput (keyboard actions + an aim vector, like a mouse) or with a mocked
-// gamepad through the real Input class (tests/padenv.mjs). Every move is a family recorded by
+// gamepad through the real Input class (tests/support/padenv.mjs). Every move is a family recorded by
 // tools/works/reach-capture.mjs: the same timed input plan, mirrored for leftward moves, started
 // from the same standing offset (or the same run-up speed). After the move lands (or touches a
 // wall, a ceiling, a pickup, a door) the bot plans again from wherever it really is: a closed loop,
@@ -16,7 +16,7 @@
 // planner picks another.
 //
 // Exports: ROUTE_PLANS, runRoute(name | goals, opts) -> trace. CLI: tools/works/run-routes.mjs.
-import { STEP, TILE, game, playerMod, arsenal as ARS, resetStorage } from '../../tests/harness.mjs';
+import { STEP, TILE, game, playerMod, arsenal as ARS, resetStorage } from '../../tests/support/harness.mjs';
 import * as R from './reach.mjs';
 import { FAMILIES } from './reach-capture.mjs';
 import { MOVE } from '../../js/config.js';
@@ -573,17 +573,17 @@ export async function runRoute(name, opts = {}) {
   const log = opts.log || (() => {});
   R.init(opts.verbose ? log : () => {});
   resetStorage();
-  const { makeSim } = await import('../../tests/harness.mjs');
+  const { makeSim } = await import('../../tests/support/harness.mjs');
   const works = await import('../../js/works/run.js');
   PARSE = works.parseRoom;
-  const analytics = await import('../../js/works/analytics.js');
+  const analytics = await import('../../js/works/playdata/analytics.js');
   analytics.clearAnalytics();
   const sim = makeSim('flat');
   works.startWorks(sim.world, 'new', { skipScene: !opts.scene });
   ARS.setSwitchMode(sim.world, 'manual', { save: false });
   let drv;
   if (opts.input === 'pad') {
-    const { padInput } = await import('../../tests/padenv.mjs');
+    const { padInput } = await import('../../tests/support/padenv.mjs');
     drv = new PadDriver(sim, padInput());
   } else drv = new KeyDriver(sim);
   const trace = { route: typeof name === 'string' ? name : 'custom', text: spec.text, input: drv.kind, tier: opts.adv ? 'advanced' : 'comfortable', goals: [], moves: 0, hooks: 0, attacks: 0, cracks: 0, offLanding: 0, detours: [], result: null };
@@ -610,7 +610,7 @@ export async function runRoute(name, opts = {}) {
   };
   const adv = () => { if (done) return; watch(); if (gen.next().done) done = true; };
   if (opts.frame) {
-    // The browser loop (js/main.js frame(), like tests/works-kit.mjs runFrames): real frame time
+    // The browser loop (js/main.js frame(), like tests/support/works-kit.mjs runFrames): real frame time
     // into an accumulator clamped at MAX_FRAME, drained in fixed STEP steps. decide 'step': the
     // bot sets input before every step (step-indexed input: must give the 120 Hz run exactly);
     // decide 'frame': the bot looks and sets input once per drawn frame (only frames that run at

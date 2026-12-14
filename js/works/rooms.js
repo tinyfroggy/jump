@@ -8,8 +8,8 @@
 // traps: trap machines of the room's own (./traps.js), a new room's own list from custom.js (rooms[id].traps)
 // entries: explicit respawn cell [col, row] for a door key (feet stand in that cell)
 import { MAPS, DOORS, DOOR_GEOM, DOOR_TABLE } from './room-maps.js';
-import { DISTRICTS } from './layout.js';
-import { CUSTOM, customRoomIds, worldOf, customWorlds, MAIN_WORLD, GAME_BOSSES } from './custom.js';
+import { DISTRICTS } from './world/layout.js';
+import { CUSTOM, customRoomIds, worldOf, customWorlds, MAIN_WORLD, GAME_BOSSES } from './custom/custom.js';
 
 const k = (keys, pad) => ({ keys, pad });
 
@@ -76,7 +76,7 @@ export { DOORS, DOOR_GEOM, DOOR_TABLE };
 export const START_ROOM = 'A1';
 export const ROOM_ORDER = Object.keys(META);
 
-// The maps: The Unending Works ('main') and the editors' separate maps (js/works/custom.js), each
+// The maps: The Unending Works ('main') and the editors' separate maps (js/works/custom/custom.js), each
 // with its start room and its rooms. A run plays one map; its rooms are the only ones it can save.
 export const WORLDS = { [MAIN_WORLD]: { id: MAIN_WORLD, name: 'The Unending Works', start: START_ROOM, rooms: ROOM_ORDER.filter(id => worldOf(id) === MAIN_WORLD) } };
 for (const w of customWorlds()) if (ROOMS[w.start]) WORLDS[w.id] = { ...w, rooms: ROOM_ORDER.filter(id => worldOf(id) === w.id) };

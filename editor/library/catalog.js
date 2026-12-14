@@ -1,7 +1,7 @@
 // JUMP Studio › Library: everything in the game and everything you made, as one list of cards.
 // Each card says what the thing is, its numbers, which rooms use it, and what you can do with it:
 // place it in a room, make your own copy, redraw it (yours replaces it in the game), or open it.
-// Pure: no DOM, so tests import it (tests/editor-library.test.mjs).
+// Pure: no DOM, so tests import it (tests/editor/library.test.mjs).
 //
 // An entry: { id, cat, label, sub, blurb, art, mine, stats: [[name, value]], usedIn: [room ids],
 //             usedBy: [text], actions: [action], words }
@@ -141,7 +141,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
       words: `${b.name} boss fight ${k} ${b.parts.join(' ')}` });
   }
 
-  // Traps: the Tolling Walk's three machines (js/works/traps.js), then the hazard tiles.
+  // Traps: the Tolling Walk's three machines (js/works/world/traps.js), then the hazard tiles.
   // The machines are not map glyphs: a room carries a list of them (a shipped room's own, or
   // rooms[id].traps for one of yours, written by the Room editor's Traps settings).
   for (const kind of TRAP_KINDS) {

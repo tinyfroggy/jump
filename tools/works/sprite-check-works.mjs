@@ -36,7 +36,7 @@ const expected = {
 };
 
 const context = createContext({ window: { SPRITES: {} } });
-const url = new URL('../../js/sprites-works.js', import.meta.url);
+const url = new URL('../../js/sprites/works.js', import.meta.url);
 runInContext(readFileSync(url, 'utf8'), context, { filename: url.pathname });
 const sprites = context.window.SPRITES;
 assert.deepEqual(Object.keys(sprites).sort(), Object.keys(expected).sort());

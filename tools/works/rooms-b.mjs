@@ -247,7 +247,7 @@ function weight(g, x, top, bottom, radius = 2) {
   g.set(17, 15, 'K');
 }
 
-// Tolling Walk (the trap gallery; the machines are js/works/traps.js TRAPS.B14, not glyphs).
+// Tolling Walk (the trap gallery; the machines are js/works/world/traps.js TRAPS.B14, not glyphs).
 // From the spine's east deck down a stair of planks, then three machines in a row, each a new rule:
 // the METRONOME's spike bands under a low ceiling (walk in step behind the rising wave), the
 // swinging LANTERN whose light makes the glass bridge over the slag solid, and the GRAVITY BELL
@@ -278,7 +278,7 @@ function weight(g, x, top, bottom, radius = 2) {
 // Lore plates (lead, after authoring).
 R.B4.set(23, 30, 'i');
 
-// MV-04 extra foes (js/works/foes-extra.js), placed after authoring: h THE HANGED (on a chain under
+// MV-04 extra foes (js/works/foes/extra.js), placed after authoring: h THE HANGED (on a chain under
 // the ceiling), f THE FLAYER (drifts, stares, lunges), w THE CRIER (a turret that shouts three shots).
 R.B2.set(104, 5, 'h').set(40, 1, 'h');
 R.B8.set(25, 7, 'f').set(66, 10, 'w');

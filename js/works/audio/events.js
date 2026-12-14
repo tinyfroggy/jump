@@ -8,7 +8,7 @@
 //   name     an SFX key (./sfx.js), or a control ('loop' / 'stopLoop' with key)
 //   music    a score event for the director: 'discovery' | 'death' | 'return' | 'rest'
 import { SFX } from './sfx.js';
-import { customFoes, BASE_SOUND } from '../custom.js';
+import { customFoes, BASE_SOUND } from '../custom/custom.js';
 
 export const FOE = { wk_salvager: 'salvager', wk_eye: 'eye', wk_carrier: 'carrier', wk_piston: 'piston', wk_tracker: 'tracker', wk_choir: 'choir', wk_hanged: 'hanged', wk_flayer: 'flayer', wk_crier: 'crier', wk_cantor: 'crier', wk_veil: 'flayer', wk_hound: 'piston', wk_mimic: 'choir' }; // the Ossuary Mimic the Choir's (guard clang, hurt, death), the Cantor the Crier's, the Veil Saint reuses the Flayer's cues, the Bell Hound the Piston's
 // New enemy types from the editors sound like the shipped foe whose behaviour they borrow.

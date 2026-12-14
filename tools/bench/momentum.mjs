@@ -2,7 +2,7 @@
 // For each case: speed along the dash direction just before the press, speed along it
 // on the step the dash ends, and displacement along it in the 0.5 s after the press.
 // Usage: node tools/bench/momentum.mjs
-import { makeSim, TILE } from '../../tests/harness.mjs';
+import { makeSim, TILE } from '../../tests/support/harness.mjs';
 import { SWORD } from '../../js/tuning.js';
 
 const rad = d => d * Math.PI / 180;
@@ -24,7 +24,7 @@ const CASES = [
   ['perpendicular (moving right, dash up)', 'tall', shot('pistol', 180), () => -90],
 ];
 
-import { defineLevel } from '../../tests/harness.mjs';
+import { defineLevel } from '../../tests/support/harness.mjs';
 defineLevel('m_hook2', {
   cols: 80, rows: 40,
   solids: [[0, 0, 79, 0], [0, 0, 0, 39], [79, 0, 79, 39], [0, 36, 79, 39], [34, 5, 34, 35]],

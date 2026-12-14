@@ -51,5 +51,5 @@ done
 
 # Hero sheet: M4 hero (first column) and the M4.1 hero, colour / silhouette / grayscale.
 mkdir -p "$OUT/hero"
-node tools/m41/hero-sheet.mjs "$OUT/hero/hero-sheet.png" js/sprites-hero.js player_
+node tools/m41/hero-sheet.mjs "$OUT/hero/hero-sheet.png" js/sprites/hero.js player_
 echo "gallery sources -> $OUT"

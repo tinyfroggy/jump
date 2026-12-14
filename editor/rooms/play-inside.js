@@ -13,7 +13,7 @@
 // game runs embedded). P opens (or refocuses) the panel; Shift+P is the old new-tab play.
 import { h, toast, openPlay, isTyping } from '../shared/common.js';
 
-// --- pure logic (node-tested in tests/editor-play-inside.test.mjs) ----------------------------
+// --- pure logic (node-tested in tests/editor/play-inside.test.mjs) ----------------------------
 // The game's grant values (js/main.js): grant=none starts with the sword only (no guns, no
 // Hook); no grant param starts with every gun and the Hook.
 export const GRANT_CHOICES = ['sword', 'everything'];

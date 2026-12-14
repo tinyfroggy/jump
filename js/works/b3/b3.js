@@ -1,12 +1,12 @@
 // The Unending Works — B3 "The Lower Jaw", the approved art direction (see ./README.md).
 // Promoted from the Art Lab (js/lab/variant-b3.js at 5b6c381, branch jump-art-lab-b3, archived as
 // archive/art-lab-b3) without the lab's variant registry, review sheets and lab-only rooms.
-// Drawing only: nothing here reads input or changes the simulation. js/works/look.js decides where
+// Drawing only: nothing here reads input or changes the simulation. js/works/view/look.js decides where
 // each part applies.
 import { drawSprite } from '../../core/art.js';
 import { ENV_OPTS } from '../../env/env.js';
 import { FOES as rules } from '../../chapter/enemies.js';
-import { CW } from '../boss-counterweight.js';
+import { CW } from '../bosses/counterweight.js';
 import { eyePose } from '../art/astra/foe-motion.js';
 import { bake } from './figures.js';
 import { box, plate, cord, ink, gold, fire, milk, ice, scenery, terrain } from './masonry.js';

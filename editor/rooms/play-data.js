@@ -1,6 +1,6 @@
 // The Room editor's "Play data" overlay: deaths and time spent over the room being edited, the
 // summary card, and deadliest-room tinting on the world map. The log itself is read fresh from
-// this browser's game log (the same keys js/works/analytics.js writes, read by the Play data
+// this browser's game log (the same keys js/works/playdata/analytics.js writes, read by the Play data
 // viewer at editor/play-data/); all parsing and counting is editor/shared/play-data-logic.js.
 // Hooks in editor/rooms/rooms.js: the toggle button (key D), drawPlayData() in the canvas draw,
 // mapTintForRoom() in the world map, and refreshPlayData() on room change.

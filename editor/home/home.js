@@ -159,7 +159,7 @@ function previewDialog(parsed) {
     let mine;
     try { mine = await loadData(); } catch (e) { msg.textContent = `Could not read your work: ${e.message}`; addBtn.disabled = false; return; }
     let shipped = [];
-    try { shipped = Object.keys((await import('../../js/works/layout.js')).RECTS).filter(id => !(mine.rooms || {})[id]); } catch { shipped = []; }
+    try { shipped = Object.keys((await import('../../js/works/world/layout.js')).RECTS).filter(id => !(mine.rooms || {})[id]); } catch { shipped = []; }
     let merged = mergeWork(mine, parsed.data, { shipped });
     if (merged.conflicts.length) {
       const take = confirm(`You both changed these rooms: ${merged.conflicts.join(', ')}.\n\nOK = use the shared file's version of them\nCancel = keep yours (the rest is still added)`);

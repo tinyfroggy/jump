@@ -12,8 +12,8 @@
 import { GLYPHS } from '../shared/common.js';
 
 // Sprites the game draws these glyphs with, where common.js GLYPHS has no sprite name for them:
-// enemies under their aliases in js/sprites-works.js (wk_hanged is drawn as a Carrier, and so
-// on), the pickups and props from js/works/render.js, and the NPC Keeper as the generic NPC.
+// enemies under their aliases in js/sprites/works.js (wk_hanged is drawn as a Carrier, and so
+// on), the pickups and props from js/works/view/render.js, and the NPC Keeper as the generic NPC.
 // G (boss gate), H (shutter) and : (ladder) are on the list for their brush pictures only: the
 // room canvas paints those tiles itself by the row, as the game does.
 export const EXTRA_GLYPH_SPRITES = {

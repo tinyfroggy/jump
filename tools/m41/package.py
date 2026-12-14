@@ -26,7 +26,7 @@ TOP = 'JUMP-M4.1-ARTISTIC-EXCELLENCE'
 NAME = 'JUMP-M4.1-ARTISTIC-EXCELLENCE-FINAL.zip'
 ROOT_DOCS = ['START-HERE.md', 'EXECUTIVE-SUMMARY.md']
 SKIP_DOCS = {'STATE.md'}
-FIXTURES = ('reports/jump-movement-evolution/data/',)  # read by tests/movement.test.mjs
+FIXTURES = ('reports/jump-movement-evolution/data/',)  # read by tests/engine/movement.test.mjs
 FIXED_TIME = (2026, 1, 1, 0, 0, 0)
 HOME = os.path.expanduser('~')
 

@@ -38,7 +38,7 @@ try {
   step('Node 22 or newer', major >= 22, `node ${process.versions.node}`);
 
   const t0 = Date.now();
-  const tests = run(['--test', '--test-reporter=dot', 'tests/*.test.mjs']);
+  const tests = run(['--test', '--test-reporter=dot', 'tests/**/*.test.mjs']);
   step('test suite', tests.status === 0, `${Math.round((Date.now() - t0) / 1000)} s`);
 
   const door = run(['tools/works/door-audit.mjs'], true);

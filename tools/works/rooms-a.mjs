@@ -119,7 +119,7 @@ doors['A7-A13'] = { off: 6 };
   g.rock(43, 1, 44, 8).fill(44, 9, 44, 11, 'X').fill(43, 9, 43, 11, 'G'); // the trial's gate (js/works/run.js TRIALS)
 }
 
-// Weighing Hall (optional mini boss, the Weighmaster: js/works/boss-weighmaster.js). A side
+// Weighing Hall (optional mini boss, the Weighmaster: js/works/bosses/weighmaster.js). A side
 // arena off the bottom of the Freight Lift. The doorway is a short tunnel high in the west wall
 // (a double jump from the floor); its gate shuts behind the player once the fight starts. No
 // planks: the whole floor is his. The hook anchor over the middle lets a hooked player swing over

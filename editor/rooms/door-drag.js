@@ -8,11 +8,11 @@
 // (top/bottom wall) in the first cell with off = 13. An editor door also tunnels through up
 // to 6 tiles of rock behind the wall on both sides (the build's `deep` carving).
 //
-// This module has no DOM or editor state, so tests/editor-door-drag.test.mjs can check it
+// This module has no DOM or editor state, so tests/editor/door-drag.test.mjs can check it
 // against the real author tool on real rooms.
 
-export const CELL_W = 30; // tiles per screen across (CW in js/works/layout.js)
-export const CELL_H = 17; // tiles per screen down (CH in js/works/layout.js)
+export const CELL_W = 30; // tiles per screen across (CW in js/works/world/layout.js)
+export const CELL_H = 17; // tiles per screen down (CH in js/works/world/layout.js)
 export const MIN_SIZE = 2; // the Doors panel's limits, kept here so canvas and panel agree
 export const MAX_SIZE = 8;
 export const DEFAULT_SIZE = 4;

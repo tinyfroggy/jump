@@ -1,5 +1,5 @@
 // Running-start horizontal reach per movement combination (flat room, 120 Hz sim). Usage: node tools/bench/reach.mjs
-import { makeSim, TILE } from '../../tests/harness.mjs';
+import { makeSim, TILE } from '../../tests/support/harness.mjs';
 // Max horizontal distance before dropping back to the take-off height, with a running start.
 function run(name, plan) {
   const s = makeSim('flat');

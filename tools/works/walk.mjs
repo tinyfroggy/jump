@@ -2,7 +2,7 @@
 // Prints the room (doors marked with digits), then enters it in the real engine from every door
 // and reports whether the entry spot is safe: standing still for one second does not hurt, fall
 // into a hazard or leave the room.
-import { makeSim } from '../../tests/harness.mjs';
+import { makeSim } from '../../tests/support/harness.mjs';
 import { ROOMS, ROOM_ORDER } from '../../js/works/rooms.js';
 import { startWorks, devEnterRoom, parseRoom, entrySpawn } from '../../js/works/run.js';
 

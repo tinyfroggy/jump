@@ -190,7 +190,7 @@ export function updatePlayer(world, input, dt) {
   if (p.ability && p.ability.update(world, dt)) return;
 
   runAndBrake(p, p.wallLockT > 0 ? 0 : ix, dt);
-  // Gravity Bell (js/works/traps.js): with gravSign -1 the player falls up. Gravity and the jump
+  // Gravity Bell (js/works/world/traps.js): with gravSign -1 the player falls up. Gravity and the jump
   // work on the vertical speed as the player feels it ("down" is toward the ceiling), so every
   // rule (apex, jump cut, wall slide, coyote time) stays the same upside down.
   const gs = p.gravSign === -1 ? -1 : 1;

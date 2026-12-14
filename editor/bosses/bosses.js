@@ -1,15 +1,15 @@
 // JUMP developer tool: the boss editor. Design a custom boss's fight — 1 to 3 phases, each an
 // ordered, looping list of moves picked from picture cards — and watch it in the preview arena,
-// which runs the game's real fight runner (js/works/boss-fight.js) with the hero standing still.
-// Saved as `fight` on the boss foe (js/works/custom.js) through saveSections({ foes }), like the
+// which runs the game's real fight runner (js/works/bosses/fight.js) with the hero standing still.
+// Saved as `fight` on the boss foe (js/works/custom/custom.js) through saveSections({ foes }), like the
 // Art editor; a boss with no fight keeps its borrowed base behaviour in the game.
 import { $, h, toast, download, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, rowsCanvas, BEHAVIOURS, EMPTY, autoSaver } from '../shared/common.js';
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { GAME_BOSSES, GAME_BOSS_INFO } from '../shared/game-things.js';
 import { openView } from '../shared/embed.js';
-import { BOSS_MOVES, BOSS_MOVE_IDS, BOSS_FIGHT_LIMITS, makeMove, starterFight } from '../../js/works/boss-moves.js';
-import { sanitizeFight, createFightState, stepFight, fightNow } from '../../js/works/boss-fight.js';
+import { BOSS_MOVES, BOSS_MOVE_IDS, BOSS_FIGHT_LIMITS, makeMove, starterFight } from '../../js/works/bosses/moves.js';
+import { sanitizeFight, createFightState, stepFight, fightNow } from '../../js/works/bosses/fight.js';
 import { RoomLevel } from '../../js/chapter/room-level.js';
 import { enemyKindDef } from '../../js/entities/enemy.js';
 import { updateHostiles } from '../../js/entities/hostile.js';

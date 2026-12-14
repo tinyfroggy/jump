@@ -2,18 +2,18 @@
 // them (the Library, the Room editor's pieces and Boss setting, the inspector). Pure data and
 // helpers: no DOM, so tests import it.
 //
-// The numbers here (health, sizes) are read from the game's code; tests/editor-library.test.mjs
+// The numbers here (health, sizes) are read from the game's code; tests/editor/library.test.mjs
 // checks the ones that can drift against the game's own tables.
 import { NPCS, LORE } from '../../js/works/lore.js';
-import { MODULES } from '../../js/works/modules.js';
-import { GAME_BOSSES } from '../../js/works/custom.js';
-import { TRAPS as SHIPPED_TRAPS } from '../../js/works/traps.js';
+import { MODULES } from '../../js/works/abilities/modules.js';
+import { GAME_BOSSES } from '../../js/works/custom/custom.js';
+import { TRAPS as SHIPPED_TRAPS } from '../../js/works/world/traps.js';
 export { SHIPPED_TRAPS };
 
 // --- enemies ------------------------------------------------------------------------------------
 // Every enemy the game ships, by its map glyph. `base`: the proven behaviour a copy of it borrows
 // (the six bases are the game's own; the newer enemies have their own code, so a copy walks or
-// floats like the nearest base). `sprite`: its look (js/sprites-works.js), also the reskin target.
+// floats like the nearest base). `sprite`: its look (js/sprites/works.js), also the reskin target.
 export const GAME_ENEMIES = {
   c: { name: 'Salvager', sprite: 'wk_salvager', base: 'crawler', hp: 2, blurb: 'Crawls along the floor and turns at edges and walls. Hurts on touch.' },
   e: { name: 'Eye', sprite: 'wk_eye', base: 'sentry', hp: 4, air: true, blurb: 'Hangs in place and fires slow orbs. Bounce them back with the sword.' },
@@ -37,7 +37,7 @@ export const GAME_ENEMIES = {
 };
 
 // --- bosses -------------------------------------------------------------------------------------
-// The game's own bosses (js/works/boss-*.js). Each fights in a room of its own; a new room can hold
+// The game's own bosses (js/works/bosses/*.js). Each fights in a room of its own; a new room can hold
 // one too (the Room editor's Boss setting, rooms[id].boss).
 export const GAME_BOSS_INFO = {
   counterweight: { name: 'The Counterweight', room: 'B6', sprite: 'wk_cw_body', parts: ['wk_cw_body', 'wk_cw_weight'], hp: 40, phases: 2,
@@ -59,10 +59,10 @@ export const bossLabel = id => (GAME_BOSS_INFO[id] && GAME_BOSS_INFO[id].name) |
 export { GAME_BOSSES };
 
 // --- traps --------------------------------------------------------------------------------------
-// The game's trap machines (js/works/traps.js: the Tolling Walk's machinery, B14). They are not
+// The game's trap machines (js/works/world/traps.js: the Tolling Walk's machinery, B14). They are not
 // map glyphs: a shipped room carries a list, and a room of your own carries rooms[id].traps in
 // the same shape (the Room editor's Traps settings). `sprite`: a small picture of the machine
-// for the Library (js/sprites-works.js), like the foes' miniatures there.
+// for the Library (js/sprites/works.js), like the foes' miniatures there.
 export const GAME_TRAPS = {
   metronome: { name: 'Metronome', sprite: 'wk_trap_metro',
     blurb: 'A wall metronome keeps the beat, and spike rows in the floor rise one after another, one beat each: the band about to rise shows its tips. Walk in step behind the wave and every band is down when you reach it. Needs a spike row (the floor is the row below it) with the bands marked over it.' },
@@ -73,7 +73,7 @@ export const GAME_TRAPS = {
 };
 export const TRAP_KINDS = Object.keys(GAME_TRAPS);
 // A starting trap of a kind, sized to a room of `cols` x `rows` tiles (floor near the bottom by
-// default). Every number is in room tiles, as js/works/traps.js reads them; the editor lets you
+// default). Every number is in room tiles, as js/works/world/traps.js reads them; the editor lets you
 // move each one. Pure, so tests import it.
 export function trapTemplate(kind, cols = 30, rows = 17) {
   const c = Math.max(2, Math.min(cols - 3, 5)), floorR = Math.max(3, rows - 5);

@@ -158,7 +158,7 @@ async function openFinder(text = '') {
 }
 async function roomNames() {
   if (shippedRooms) return shippedRooms;
-  const [{ ROOMS }, { RECTS }] = await Promise.all([import('../../js/works/rooms.js'), import('../../js/works/layout.js')]);
+  const [{ ROOMS }, { RECTS }] = await Promise.all([import('../../js/works/rooms.js'), import('../../js/works/world/layout.js')]);
   shippedRooms = Object.fromEntries(Object.keys(RECTS).map(id => [id, (ROOMS[id] && ROOMS[id].name) || '']));
   return shippedRooms;
 }

@@ -19,7 +19,7 @@ import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mergeWork } from '../../editor/shared/merge.js';
-import { RECTS } from '../../js/works/layout.js';
+import { RECTS } from '../../js/works/world/layout.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const DATA = join(ROOT, 'js/works/custom-data.js'), MAPS = join(ROOT, 'js/works/room-maps.js');

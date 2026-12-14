@@ -1,5 +1,5 @@
 // THE STITCH MATRON (B13, BOSSES.matron; the Vertebrae's optional mini boss,
-// js/works/boss-matron.js). The Works' seamstress, who sews trespassers into the walls: a spool of
+// js/works/bosses/matron.js). The Works' seamstress, who sews trespassers into the walls: a spool of
 // red thread on a harness, a hooded gaunt face with one brass button eye sewn on, a pincushion heart
 // bristling with pins, a patched skirt hemmed with pins, a long needle in one hand and the thread in
 // two hooked hands. Drawn facing right (flipped to face left), 150 x 128, feet at (62, 124).
@@ -8,7 +8,7 @@
 import { BOSSES, FRAMES, onInit } from '../actors.js';
 import { put, flashed } from './kit.js';
 import { px, bake, ink, gold, milk, fire, IRON, BRASS, CRIM, SKIN, WOOD, TEAL, VIOL, NIGHT, BONE, FIRE, ICE } from './kit2.js';
-import { renderFx, poseOf } from '../../boss-matron.js';
+import { renderFx, poseOf } from '../../bosses/matron.js';
 import { ENV_OPTS } from '../../../env/env.js';
 
 const W = 150, H = 128, X = 62, Y = 124;

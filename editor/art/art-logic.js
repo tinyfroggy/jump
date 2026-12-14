@@ -1,4 +1,4 @@
-// The Art editor's drawing logic, pure: no DOM, so the tests import it (tests/editor-art-logic.test.mjs).
+// The Art editor's drawing logic, pure: no DOM, so the tests import it (tests/editor/art-logic.test.mjs).
 // A frame is an array of strings, one per row, one character per pixel: a palette key or '.' for
 // transparent. Functions here never change their arguments; they return new frames.
 

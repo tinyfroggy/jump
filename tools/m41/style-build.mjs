@@ -4,7 +4,7 @@
 // Writes tools/m41/style-plan.json.
 //   node tools/m41/style-build.mjs
 import { writeFileSync } from 'node:fs';
-import { makeSim, resetStorage, arsenal } from '../../tests/harness.mjs';
+import { makeSim, resetStorage, arsenal } from '../../tests/support/harness.mjs';
 import { createBot, seedRandom } from '../chapter/bot.mjs';
 import { styleRoutes, STYLE_ORDER } from './style-routes.mjs';
 const ch = await import('../../js/chapter/chapter.js');

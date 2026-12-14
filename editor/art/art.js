@@ -9,7 +9,7 @@ import { filterNames, filterGroups, KIND_EXAMPLES } from './art-search.js';
 import { rememberRecent } from '../shared/recent.js';
 import { openHistory } from '../shared/history.js';
 import * as L from './art-logic.js';
-import { ANIM_STATES, ANIM_LABEL, pickFrame, tagFrames, MIN_MS, MAX_MS } from '../../js/works/art-anim.js';
+import { ANIM_STATES, ANIM_LABEL, pickFrame, tagFrames, MIN_MS, MAX_MS } from '../../js/works/custom/art-anim.js';
 
 const CHARS = L.CHARS;
 const MAXPX = 512;
@@ -630,7 +630,7 @@ function animLoop(t) {
 requestAnimationFrame(animLoop);
 
 // The animation panel: name runs of frames (idle, move, wind-up, attack, hurt) and give the frame
-// shown its own time. The game plays the run that fits what the enemy is doing (js/works/art-anim.js).
+// shown its own time. The game plays the run that fits what the enemy is doing (js/works/custom/art-anim.js).
 function renderAnim() {
   const box = $('#tagBox');
   if (!name || !box) return;
@@ -765,7 +765,7 @@ function changeColour(e) {
 }
 
 // --- the hero kit: every pose of the player on one page -------------------------------------------
-// The game draws the hero from the player_* sprites (js/sprites-hero.js). Each pose can be redrawn
+// The game draws the hero from the player_* sprites (js/sprites/hero.js). Each pose can be redrawn
 // (a reskin): the kit shows them side by side, which are done, and starts the missing ones from the
 // game's own picture.
 const HERO_POSES = { player_idle: 'Standing', player_run: 'Running', player_jump: 'Jumping', player_fall: 'Falling', player_wall: 'On a wall', player_dash: 'Dashing' };

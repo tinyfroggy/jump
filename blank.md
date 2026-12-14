@@ -122,6 +122,6 @@ Capture the same camera positions, HUD state and display scale before and after.
 
 Ask a first-time player to play without coaching. Observe where they hesitate, miss a platform, follow a background object or stop voluntarily to look. Afterwards ask what they remember, where they thought they could go and which objects seemed dangerous. Distinguish curiosity from confusion.
 
-For implementation, start in `js/works/art/rooms/A1.js`. Inspect `js/works/art/astra/world.js` and `js/works/look.js` before adding shared rendering work. Keep room-specific details local until another room needs them. Add tests for new behavior, including repeat visits and presentation settings. Run `npm test`, `node tools/works/door-audit.mjs` and the local performance check in `tools/works/perf.mjs` for rendering changes.
+For implementation, start in `js/works/art/rooms/A1.js`. Inspect `js/works/art/astra/world.js` and `js/works/view/look.js` before adding shared rendering work. Keep room-specific details local until another room needs them. Add tests for new behavior, including repeat visits and presentation settings. Run `npm test`, `node tools/works/door-audit.mjs` and the local performance check in `tools/works/perf.mjs` for rendering changes.
 
 **Decision after A1.** Keep the release sequence if players notice the escape and can still move confidently. If they lose the hero, miss a prompt or wait for control, simplify the sequence first. If the room still feels lifeless, improve the weight and timing of the clamps before adding more effects.

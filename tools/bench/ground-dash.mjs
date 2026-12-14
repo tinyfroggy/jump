@@ -1,6 +1,6 @@
 // Shared vs free ground dash charge (SWORD.groundDashUsesCharge): vertical reach from standing.
 // Usage: node tools/bench/ground-dash.mjs
-import { makeSim, TILE } from '../../tests/harness.mjs';
+import { makeSim, TILE } from '../../tests/support/harness.mjs';
 import { SWORD } from '../../js/tuning.js';
 function run(free, plan, label) {
   SWORD.groundDashUsesCharge = !free;

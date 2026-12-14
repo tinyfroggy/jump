@@ -27,7 +27,7 @@ NAME = 'JUMP-M4-VISUAL-IDENTITY-FINAL.zip'
 DOC_DIRS = ['research', 'art-direction', 'validation', 'licensing', 'designer-review', 'engineering', 'media']
 ROOT_DOCS = ['START-HERE.md', 'EXECUTIVE-SUMMARY.md']
 SKIP_PARTS = ('-rooms/', '/.frames', '/.cam/')
-FIXTURES = ('reports/jump-movement-evolution/data/',)  # read by tests/movement.test.mjs
+FIXTURES = ('reports/jump-movement-evolution/data/',)  # read by tests/engine/movement.test.mjs
 FIXED_TIME = (2026, 1, 1, 0, 0, 0)  # stable timestamps inside the archive
 # One representative final still per zone (art-direction/zone-identities/zone-<zone>.png).
 ZONE_STILLS = {'gate': 'entry-r02.png', 'bellows': 'entry-r05.png', 'forge': 'entry-r07.png',
