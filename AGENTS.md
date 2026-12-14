@@ -113,8 +113,8 @@ git switch main && git pull --ff-only        # in the main folder; skip the pull
 git branch --merged origin/main               # the branches whose work is already in main
 ```
 
-- **Delete every local branch listed** with `git branch -d <branch>`, except `main`, `original` and `claude`.
-- **Never touch `original`.** Don't delete it, check it out to change it, rebase it or push to it. It is the archive of the first game.
+- **Delete every local branch listed** with `git branch -d <branch>`, except `main`.
+- **Delete local copies of the archive branches too** (`original`, `claude`, `codex`, `jump-metroidvania`). They stay on GitHub, so nothing is lost. `git branch -d` removes them as long as they match GitHub.
 - **A branch that is open in a worktree:** remove the worktree first with `git worktree remove <path>`, then delete the branch. If `git status` in that worktree shows changes, leave the worktree and the branch alone and tell the owner. Someone may still be working there.
 - **Keep branches that are not merged** (they hold work that is not in `main`). Use `git branch -d`, never `-D`: `-d` refuses to delete unmerged work.
 - **Remote branches:** GitHub deletes a PR's branch when it is merged. Never delete a remote branch you did not create.
