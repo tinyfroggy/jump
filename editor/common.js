@@ -145,7 +145,7 @@ export const BLOCK_BASES = {
   '^': 'Spikes pointing up', v: 'Spikes pointing down', '<': 'Spikes pointing left', '>': 'Spikes pointing right', '~': 'Molten slag (hurts)', '.': 'Decoration (no collision)',
 };
 // Enemy kinds whose look a drawing can replace (js/works/custom-art.js drawCustomFoe).
-export const FOE_KINDS = { wk_salvager: 'Salvager', wk_eye: 'Eye', wk_carrier: 'Carrier', wk_piston: 'Piston', wk_tracker: 'Tracker', wk_choir: 'Choir', wk_hanged: 'Hanged', wk_flayer: 'Flayer', wk_crier: 'Crier' };
+export const FOE_KINDS = { wk_salvager: 'Salvager', wk_eye: 'Eye', wk_carrier: 'Carrier', wk_piston: 'Piston', wk_tracker: 'Tracker', wk_choir: 'Choir', wk_hanged: 'Hanged', wk_flayer: 'Flayer', wk_crier: 'Crier', wk_veil: 'Veil Saint' };
 
 // The tile legend: every glyph a room map may hold (tools/works/world.mjs has the authoritative list).
 // group: terrain | hazard | foe | item | special (shipped rooms only: they need room parameters).
@@ -171,6 +171,7 @@ export const GLYPHS = {
   h: { name: 'Hanged (drops)', group: 'foe', air: true, color: '#b48cd8' },
   f: { name: 'Flayer (dives)', group: 'foe', air: true, color: '#e0614b' },
   w: { name: 'Crier (volleys)', group: 'foe', color: '#7fb8e8' },
+  z: { name: 'Veil Saint (floats)', group: 'foe', sprite: 'wk_veil', air: true, color: '#e8e0f0' },
   o: { name: 'Vessel (+1 max health)', group: 'item', color: '#f2c46d' },
   r: { name: 'Rest (checkpoint)', group: 'item', color: '#e0a050' },
   S: { name: 'Sign (text)', group: 'item', color: '#c8a060', param: 'S' },

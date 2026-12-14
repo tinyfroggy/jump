@@ -13,6 +13,10 @@
 //   crier  (w)  THE CRIER     a face and many hands in a length of glass pipe. With a line of sight
 //                             inside its range its mouth works faster (0.6 s), then it shouts a
 //                             fan of three slow, deflectable shots. 4 HP; does not regrow.
+//   veil   (z)  THE VEIL SAINT  a tall veiled figure hanging in the air (22x32, 5 HP). Watches near
+//                             its home, stalks you from above on the open side, marks a fixed spot
+//                             for 0.65 s, dives through it, and hangs spent (harmless) for 0.9 s.
+//                             Contact hurts only while it dives. See the block below.
 // Deterministic: no randomness (positions, timers and directions only).
 import { center, norm, approach } from '../core/math.js';
 import { play } from '../core/audio.js';
@@ -27,6 +31,17 @@ export const EXTRA = {
   hanged: { w: 14, h: 16, hp: 3, respawn: 4.5, band: 20, below: 150, shiver: 0.4, fall: 900, maxFall: 320, maxDrop: 112, low: 0.9, winch: 46 },
   flayer: { w: 10, h: 10, hp: 3, respawn: 5, aggro: 140, leash: 130, speed: 34, near: 104, stare: 0.5, lunge: 0.42, lungeSpeed: 175, spent: 0.8, cool: 1.3 },
   crier: { w: 16, h: 26, hp: 5, range: 210, interval: 2.6, telegraph: 0.6, speed: 92, spread: 0.3, n: 3 },
+  veil: {
+    w: 22, h: 32, hp: 5, respawn: 6,
+    sight: 170,    // watch -> stalk: the player this close (centre to centre) and in line of sight
+    lose: 230,     // stalk -> watch: the player farther than this, or out of sight for `lostFor`
+    lostFor: 1.2,
+    leash: 190,    // the Saint never strays farther than this from its home (px, centre to centre)
+    speed: 58, back: 92, rush: 56, flank: 58, ups: [60, 44, 28], // stalk speed, backstep speed, "rushed" radius, side offset, hover heights above the player's centre
+    stalkMin: 0.8, atkMin: 44, atkMax: 150, cornered: 0.45,
+    mark: 0.65, dive: 230, over: 26, diveMax: 170, lead: 0.9, leadX: 80, leadUp: 24, leadDown: 32,
+    spent: 0.9, cool: 1.4, cancelCool: 0.8,
+  },
 };
 
 const GORE = ['#d39953', '#7a4a2a', '#f6cf75', '#3b2d37'];
@@ -159,8 +174,179 @@ registerEnemyKind('wk_crier', {
   onDeath(world, e) { burst(world, e, ['#c9b9ae', '#e6ddcc', '#9c8a8c', '#34203a'], 16); play('explosion', { e, ev: 'death' }); world.effects.addShake(2); },
 });
 
-// Contact: the Hanged and the Crier always (alive); the Flayer except while spent.
+// --- the Veil Saint -----------------------------------------------------------------------------
+// e.state (e.t = seconds in the state):
+//   watch  hangs near its home, bobbing; harmless. Sees you (EXTRA.veil.sight, line of sight, you
+//          inside its leash) -> stalk.
+//   stalk  hovers ABOVE you on the more open side (flanks toward free space, never into rock, never
+//          beyond its leash). Rushed (you inside .rush): backsteps away. After .stalkMin and its
+//          cooldown, with a clear line to you and a clear dive path, 44..150 px away (or cornered
+//          for .45 s) -> mark. You gone for 1.2 s, out of .lose, or it stranded outside the leash
+//          -> watch.
+//   mark   .65 s, frozen, "eyes open" (a visible warning). On entry it fixes e.targetX/e.targetY
+//          (world px) from your position and motion THEN (your velocity extrapolated over the mark
+//          plus the flight, clamped, pulled back out of rock) and never retargets. If sight to you
+//          is lost, it cancels back to stalk.
+//   dive   fast, short, committed: a straight line through the target, `over` px past it (at most
+//          diveMax long). Ends at the line's end or the first wall/floor/ceiling -> spent. The
+//          only state whose contact hurts.
+//   spent  hangs slack for at least .9 s: harmless and open. Then it repositions: stalk on the
+//          other side, with a cooldown so it cannot mark at once.
+// A hit (stun) cancels a mark (-> stalk, short cooldown) or a dive (-> spent); the Hook reeling it
+// cancels both the same way (dive -> spent, mark -> stalk) and moves it only by the Hook. While
+// stunned or grabbed it never hurts.
+const hits = (world, e, x, y) => world.level.rectHitsSolid(x - e.w / 2, y - e.h / 2, e.w, e.h);
+// The body can fly its centre from a toward b and get to touch a player standing at b (a player-sized
+// box) before it meets rock: it may end on the floor, but never in a wall between them (probed per 6 px).
+function veilPath(world, e, a, b) {
+  const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 6);
+  for (let i = 1; i <= n; i++) {
+    const x = a.x + (b.x - a.x) * i / n, y = a.y + (b.y - a.y) * i / n;
+    if (Math.abs(x - b.x) < (e.w + 8) / 2 && Math.abs(y - b.y) < (e.h + 14) / 2) return true;
+    if (hits(world, e, x, y)) return false;
+  }
+  return true;
+}
+// How far a body-sized box can slide sideways from the player at height `y` before rock (steps of 8).
+function openSpan(world, e, x, y, side) {
+  let n = 0;
+  while (n < 14 && !hits(world, e, x + side * (n + 1) * 8, y)) n++;
+  return n;
+}
+// Where to hover: above the player, on the more open side (the current side wins ties), at the
+// highest height that is free and in sight. Returns null if nowhere is free.
+function perch(world, e, pc) {
+  const V = EXTRA.veil, hx = e.spawnX + e.w / 2, hy = e.spawnY + e.h / 2;
+  const sides = [e.side, -e.side];
+  const sa = openSpan(world, e, pc.x, pc.y - V.ups[0], e.side), sb = openSpan(world, e, pc.x, pc.y - V.ups[0], -e.side);
+  if (sb > sa + 1) sides.reverse();
+  for (const side of sides) for (const up of V.ups) {
+    let x = pc.x + side * V.flank, y = pc.y - up;
+    const h = norm(x - hx, y - hy);
+    if (h.len > V.leash) { x = hx + h.x * V.leash; y = hy + h.y * V.leash; }
+    if (!hits(world, e, x, y) && lineOfSight(world, { x, y }, pc)) return { x, y, side };
+  }
+  return null;
+}
+// The fixed intercept: where the player will be after the mark and the flight if they keep doing
+// what they do now (velocity at the moment of marking, clamped), pulled back toward them out of rock.
+function intercept(world, e, c, pc) {
+  const V = EXTRA.veil, p = world.player;
+  const lead = Math.min(V.lead, V.mark + Math.hypot(pc.x - c.x, pc.y - c.y) / V.dive);
+  const dx = Math.max(-V.leadX, Math.min(V.leadX, (p.vx || 0) * lead));
+  const dy = p.grounded ? 0 : Math.max(-V.leadUp, Math.min(V.leadDown, (p.vy || 0) * lead));
+  for (let k = 1; k >= 0; k -= 0.1) {
+    const t = { x: pc.x + dx * k, y: pc.y + dy * k };
+    if (!world.level.isSolidAt(t.x, t.y) && lineOfSight(world, c, t)) return t;
+  }
+  return { x: pc.x, y: pc.y };
+}
+function veilTo(e, state) { e.state = state; e.t = 0; }
+registerEnemyKind('wk_veil', {
+  w: EXTRA.veil.w, h: EXTRA.veil.h, hp: EXTRA.veil.hp, anchored: false, respawn: EXTRA.veil.respawn,
+  init(e) {
+    e.homeX = e.spawnX + e.w / 2; e.homeY = e.spawnY + e.h / 2; e.vx = 0; e.vy = 0;
+    e.state = 'watch'; e.t = 0; e.cool = 0; e.side = 1; e.lostT = 0; e.pinT = 0; e.sideT = 0;
+    e.targetX = e.homeX; e.targetY = e.homeY; e.dirX = 0; e.dirY = 0; e.diveLen = 0; e.diveD = 0; e.perch = null;
+  },
+  update(world, e, dt) {
+    const V = EXTRA.veil, c = center(e), pc = center(world.player);
+    const toPlayer = norm(pc.x - c.x, pc.y - c.y);
+    e.t += dt;
+    e.cool = Math.max(0, e.cool - dt);
+    // Reeled in by the Hook: only the Hook moves it. An attack in progress is called off.
+    if (e.grabbed) {
+      if (e.state === 'dive') veilTo(e, 'spent'); else if (e.state === 'mark') { veilTo(e, 'stalk'); e.cool = V.cancelCool; }
+      moveBody(world.level, e, dt);
+      return;
+    }
+    // Hit or stunned: nothing it does can hurt, and a started attack is called off.
+    if (e.stunT > 0) {
+      if (e.state === 'dive') veilTo(e, 'spent'); else if (e.state === 'mark') { veilTo(e, 'stalk'); e.cool = V.cancelCool; }
+      e.vx = approach(e.vx, 0, 300 * dt); e.vy = approach(e.vy, 0, 300 * dt);
+      moveBody(world.level, e, dt);
+      return;
+    }
+    const seen = toPlayer.len < V.sight && lineOfSight(world, c, pc);
+    let tx = 0, ty = 0, rate = 220;
+    if (toPlayer.len > 6) e.dir = toPlayer.x >= 0 ? 1 : -1;
+
+    if (e.state === 'watch') {
+      const home = norm(e.homeX - c.x, e.homeY - c.y);
+      ty = Math.sin(e.animT * 1.6) * 6;
+      if (home.len > 3) { tx = home.x * 30; ty += home.y * 30; }
+      rate = 160;
+      const away = Math.hypot(pc.x - e.homeX, pc.y - e.homeY);
+      if (seen && e.cool <= 0 && away < V.leash + V.sight * 0.5 && Math.hypot(c.x - e.homeX, c.y - e.homeY) < V.leash) {
+        veilTo(e, 'stalk'); e.lostT = 0; e.pinT = 0; e.sideT = 0; e.side = pc.x >= e.homeX ? -1 : 1; e.perch = null;
+      }
+    } else if (e.state === 'stalk') {
+      const homeD = Math.hypot(c.x - e.homeX, c.y - e.homeY);
+      e.lostT = seen ? 0 : e.lostT + dt;
+      if (toPlayer.len > V.lose || e.lostT > V.lostFor || homeD > V.leash + 24) {
+        veilTo(e, 'watch'); e.cool = V.cancelCool;
+      } else {
+        const rushed = toPlayer.len < V.rush;
+        e.sideT -= dt;
+        if (e.sideT <= 0 || !e.perch) { e.perch = perch(world, e, pc); e.sideT = 0.2; if (e.perch) e.side = e.perch.side; }
+        if (rushed) {
+          // Backstep: away from the player, bent upward, never into rock; pinned = nowhere to go.
+          const a = norm(-toPlayer.x, -toPlayer.y - 0.35);
+          tx = a.x * V.back; ty = a.y * V.back; rate = 520;
+          if (e.hitX || e.hitY) e.pinT += dt; else e.pinT = Math.max(0, e.pinT - dt);
+        } else {
+          e.pinT = 0;
+          if (e.perch) {
+            const d = norm(e.perch.x - c.x, e.perch.y - c.y);
+            const k = Math.min(1, d.len / 12);
+            tx = d.x * V.speed * k; ty = d.y * V.speed * k;
+          }
+          ty += Math.sin(e.animT * 2.2) * 4;
+        }
+        const pinned = rushed && e.pinT >= V.cornered;
+        const inBand = toPlayer.len >= V.atkMin && toPlayer.len <= V.atkMax;
+        if (e.t >= V.stalkMin && e.cool <= 0 && seen && (inBand && !rushed || pinned)) {
+          const t = intercept(world, e, c, pc);
+          if (veilPath(world, e, c, t)) {
+            e.targetX = t.x; e.targetY = t.y;
+            veilTo(e, 'mark'); e.vx *= 0.3; e.vy *= 0.3;
+            play('enemyCharge', { e, dur: V.mark });
+          }
+        }
+      }
+    } else if (e.state === 'mark') {
+      rate = 500; // brakes hard, so the mark reads as a stop
+      if (!lineOfSight(world, c, pc)) { veilTo(e, 'stalk'); e.cool = V.cancelCool; e.perch = null; }
+      else if (e.t >= V.mark) {
+        const a = norm(e.targetX - c.x, e.targetY - c.y);
+        e.dirX = a.len > 1 ? a.x : e.dir; e.dirY = a.len > 1 ? a.y : 0;
+        e.diveLen = Math.min(V.diveMax, a.len + V.over);
+        e.diveD = 0;
+        veilTo(e, 'dive');
+        if (Math.abs(e.dirX) > 0.2) e.dir = Math.sign(e.dirX);
+      }
+    } else if (e.state === 'dive') {
+      e.vx = e.dirX * V.dive; e.vy = e.dirY * V.dive;
+      const bx = e.x, by = e.y;
+      moveBody(world.level, e, dt);
+      e.diveD += Math.hypot(e.x - bx, e.y - by);
+      if (e.hitX || e.hitY || e.diveD >= e.diveLen - 0.01) { e.vx = 0; e.vy = 0; veilTo(e, 'spent'); }
+      return;
+    } else if (e.state === 'spent') {
+      ty = 10; rate = 260; // sags, slack
+      if (e.t >= V.spent) { veilTo(e, 'stalk'); e.cool = V.cool; e.side = -e.side; e.perch = null; e.lostT = 0; e.pinT = 0; e.sideT = 0; }
+    }
+    e.vx = approach(e.vx, tx, rate * dt);
+    e.vy = approach(e.vy, ty, rate * dt);
+    moveBody(world.level, e, dt);
+  },
+  ...look('wk_veil', 'wk_tracker', e => (e.hurtT > 0 ? 2 : Math.floor(e.animT * 4) % 2)),
+  onDeath(world, e) { burst(world, e, ['#fffbd5', '#c9b9ae', '#ffca42', '#34203a'], 14); play('hurt', { e, ev: 'death' }); },
+});
+
+// Contact: the Hanged and the Crier always (alive); the Flayer except while spent; the Veil Saint only mid-dive.
 export function extraHurts(e) {
   if (e.kind === 'wk_flayer') return e.state !== 'spent';
+  if (e.kind === 'wk_veil') return e.state === 'dive' && !e.grabbed && !(e.stunT > 0);
   return e.kind === 'wk_hanged' || e.kind === 'wk_crier';
 }

@@ -10,7 +10,7 @@
 import { SFX } from './sfx.js';
 import { customFoes, BASE_SOUND } from '../custom.js';
 
-export const FOE = { wk_salvager: 'salvager', wk_eye: 'eye', wk_carrier: 'carrier', wk_piston: 'piston', wk_tracker: 'tracker', wk_choir: 'choir', wk_hanged: 'hanged', wk_flayer: 'flayer', wk_crier: 'crier' };
+export const FOE = { wk_salvager: 'salvager', wk_eye: 'eye', wk_carrier: 'carrier', wk_piston: 'piston', wk_tracker: 'tracker', wk_choir: 'choir', wk_hanged: 'hanged', wk_flayer: 'flayer', wk_crier: 'crier', wk_veil: 'flayer' }; // the Veil Saint reuses the Flayer's cues
 // New enemy types from the editors sound like the shipped foe whose behaviour they borrow.
 for (const f of customFoes()) FOE[f.kind] = BASE_SOUND[f.base];
 const foeOf = e => (e && FOE[e.kind]) || null;

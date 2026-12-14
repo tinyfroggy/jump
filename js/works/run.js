@@ -31,7 +31,7 @@ import { RoomLevel, T } from '../chapter/room-level.js';
 import { bakeRoom } from '../chapter/render.js';
 import { ROOMS, DOOR_TABLE, START_ROOM, ROOM_ORDER } from './rooms.js';
 import { roomBox } from './layout.js';
-import { FOE_OF, AIR_FOES, foeHurts } from './foes.js';
+import { FOE_OF, AIR_FOES, AIR_CENTRED, foeHurts } from './foes.js';
 import { MODULES, MODULE_IDS, MODULE_TUNING, CAPACITY, canEquip, loadoutCost } from './modules.js';
 import { NPCS, BANNERS, SCENES, LORE } from './lore.js';
 import { createHookAbility, resetHook, updateHookInput, updateHookWorld, hookPulling } from './hook-ability.js';
@@ -89,7 +89,7 @@ export function parseRoom(id) {
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     const ch = map[r][c], x = c * TILE + TILE / 2, bottom = (r + 1) * TILE, cy = r * TILE + TILE / 2, at = `${id}:${c},${r}`;
     if (ch === 'P') spawn = { x, bottom };
-    else if (FOE_OF[ch]) ents.push({ type: 'enemy', spawn: { kind: FOE_OF[ch], x, bottom: AIR_FOES.has(ch) ? cy + 5 : bottom } });
+    else if (FOE_OF[ch]) ents.push({ type: 'enemy', spawn: { kind: FOE_OF[ch], x, bottom: AIR_CENTRED[ch] ? cy + AIR_CENTRED[ch] : AIR_FOES.has(ch) ? cy + 5 : bottom } });
     else if (ch === 'r') ents.push({ type: 'rest', id: `rest:${id}`, x, bottom });
     else if (ch === 'n') ents.push({ type: 'npc', npc: param('n'), x, bottom });
     else if (ch === 'g') { const w = param('g'); ents.push({ type: 'pickup', item: `gun:${w}`, gun: w, id: `gun:${w}`, x, bottom }); }

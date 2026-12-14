@@ -1857,3 +1857,24 @@ window.SPRITES.wk_hanged = window.SPRITES.wk_carrier;
 window.SPRITES.wk_flayer = window.SPRITES.wk_tracker;
 window.SPRITES.wk_crier = window.SPRITES.wk_eye;
 window.SPRITES.wk_clerk_face = window.SPRITES.wk_reg_face;
+// A miniature of the Veil Saint for the editor's single-tile brush.
+window.SPRITES.wk_veil = {
+  palette: { '.': null, x: '#110e21', b: '#d69c52', w: '#ffe295', a: '#e8bd8a', t: '#438587', r: '#96334a', f: '#ff4c26' },
+  frames: [[
+    '.......w.......',
+    'w....bwbwb....w',
+    'tb..bwxbxwb..bt',
+    'ttb.bwaaaab.btt',
+    'xbttbxwxaxbttbx',
+    'bxbttbaawbttbxb',
+    'xbxwbxxrxxbwxbx',
+    '.xtrxabfbaxrtx.',
+    '..r.axbfbxa.r..',
+    '.r.a.xbfbx.a.r.',
+    '...a.rxaxr.a...',
+    '....rrxbxrr....',
+    '....r..a..r....',
+    '...b...b...b...',
+    '.......x.......',
+  ]],
+};

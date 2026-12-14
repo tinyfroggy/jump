@@ -13,7 +13,7 @@ import './rooms-b.mjs';
 import './rooms-c.mjs';
 import { ADDED } from './foes-added.mjs';
 import { stampVessels } from './secrets.mjs';
-import { buildCustomRooms, customDoors, applyOverrides, checkArt } from './custom-apply.mjs';
+import { buildCustomRooms, customDoors, applyOverrides, checkArt, checkAirBodies } from './custom-apply.mjs';
 
 const CHECK = process.argv.includes('--check'); // validate only: do not write the module
 
@@ -108,11 +108,22 @@ for (const [id, list] of Object.entries(ADDED)) for (const [c, r, ch] of list) {
   if (!R[id] || R[id].at(c, r) !== '.') errors.push(`${id}: added foe ${ch} at ${c},${r} is not on air`);
   else R[id].set(c, r, ch);
 }
+// Hand-placed foes, on open air after the density pass's: [col, row, glyph] in room tiles.
+//   z  wk_veil, the Veil Saint: an aerial foe with a 22 x 32 body (checked by checkAirBodies).
+const AUTHORED = {
+  A5: [[34, 3, 'z']], // upper gallery, open air (cols 28-50 x rows 1-5 are free of rock)
+};
+for (const [id, list] of Object.entries(AUTHORED)) for (const [c, r, ch] of list) {
+  if (!R[id] || R[id].at(c, r) !== '.') errors.push(`${id}: authored foe ${ch} at ${c},${r} is not on air`);
+  else R[id].set(c, r, ch);
+}
 // Secrets: the Vessels' pockets and cracked closets (tools/works/secrets.mjs).
 stampVessels(R, errors);
 // Shipped rooms repainted in the room editor replace the generated grid (doors carved again).
 applyOverrides(R, TABLE, errors);
 checkArt(R, errors);
+// Aerial foes with big bodies (the Veil Saint) must have their whole body in open air.
+checkAirBodies(R, errors);
 // Every non-rock tile on a cell rectangle's outer ring (not shared with another of the room's own
 // cells) must be part of a door: no accidental openings into rock or another room.
 for (const [id, g] of Object.entries(R)) {

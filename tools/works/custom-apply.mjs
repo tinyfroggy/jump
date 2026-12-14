@@ -7,8 +7,31 @@ import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES } from '../../js/works/c
 import { EFFECTS } from '../../js/works/art/astra/library.js';
 
 // Glyphs an editor may place: collision tiles, entities and the editors' own foes (digits).
-const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwKP';
+const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwzKP';
 export const allowedGlyphs = () => new Set([...BASE_GLYPHS, ...customFoes().map(f => f.glyph)]);
+
+// Aerial foes with a body bigger than one tile: glyph -> [width, height] in pixels. Such a body is
+// centred on its tile's middle (AIR_CENTRED in js/works/foes.js, which run.js parseRoom uses: the foe's
+// bottom is the tile's middle plus half the height), so the whole box must be open air: every tile it
+// touches must exist and not be solid.
+export const AIR_BODIES = { z: [22, 32] }; // z: wk_veil, the Veil Saint
+const BODY_SOLID = new Set(['#', '%', 'X', 'Y', 'A', 'G', 'H']);
+const TILE = 16;
+export function checkAirBodies(R, errors) {
+  for (const [id, g] of Object.entries(R)) for (let r = 0; r < g.h; r++) for (let c = 0; c < g.w; c++) {
+    const glyph = g.at(c, r), body = AIR_BODIES[glyph];
+    if (!body) continue;
+    const [bw, bh] = body, cx = c * TILE + TILE / 2, cy = r * TILE + TILE / 2;
+    const c0 = Math.floor((cx - bw / 2) / TILE), c1 = Math.floor((cx + bw / 2 - 1) / TILE);
+    const r0 = Math.floor((cy - bh / 2) / TILE), r1 = Math.floor((cy + bh / 2 - 1) / TILE);
+    const blocked = [];
+    for (let rr = r0; rr <= r1; rr++) for (let cc = c0; cc <= c1; cc++) {
+      const inside = cc >= 0 && cc < g.w && rr >= 0 && rr < g.h, ch = inside ? g.at(cc, rr) : undefined;
+      if (!inside || BODY_SOLID.has(ch)) blocked.push(`${cc},${rr} is ${inside ? `'${ch}'` : 'outside the room'}`);
+    }
+    if (blocked.length) errors.push(`${id}: ${glyph} at ${c},${r} needs ${bw} x ${bh} px of open air; ${blocked[0]}`);
+  }
+}
 
 function copyMap(id, g, map, errors) {
   if (!Array.isArray(map) || map.length !== g.h || map.some(l => typeof l !== 'string' || l.length !== g.w)) {
