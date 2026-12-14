@@ -39,6 +39,7 @@ import { loadSave, writeSave, clearSave } from './save.js';
 import { track, flushAnalytics } from './analytics.js';
 import { BOSSES } from './bosses.js';
 import './boss-counterweight.js'; import './boss-registrar.js'; // register B6 / C8 / C9
+import './boss-weighmaster.js'; // registers A13
 import { addPart, burst } from './boss-counterweight.js';
 import { crossedSortingJam } from './art/astra/sorting.js';
 
@@ -421,6 +422,7 @@ export function objectives(run) {
   }
   if (!f.has('boss:clerk') && (v.has('C5') || v.has('C6'))) out.push({ room: 'C6', optional: true, text: "A lesser machine, the Clerk, keeps an office past the Conduit Throat (C6)." });
   else if (!f.has('boss:counterweight') && v.has('B4')) out.push({ room: 'B4', optional: true, text: 'Something heavy swings in the pit west of the Vertebral Lift. It guards a launcher.' });
+  else if (!f.has('boss:weighmaster') && v.has('A7')) out.push({ room: 'A7', optional: true, text: 'Something weighs a tithe in a hall off the bottom of the Freight Lift (A7). It keeps a Vessel.' });
   if (!out.length) out.push({ room: null, text: `Nothing is asked of you now. Rooms walked: ${v.size} of ${WORLDS.main.rooms.length}.` });
   return out;
 }
@@ -953,7 +955,7 @@ function afterStep(world, dt) {
   const bossLocked = run.boss && !run.flags.has(run.boss.flag);
   if (run.trial) updateTrial(world, run.trial, dt);
   for (const pk of run.props.pickups) {
-    if (pk.taken || (bossLocked && pk.gun) || (trialLocked(run) && (pk.gun || pk.module))) continue; // a boss or trial room's reward appears after victory
+    if (pk.taken || (bossLocked && (pk.gun || pk.item === 'vessel')) || (trialLocked(run) && (pk.gun || pk.module))) continue; // a boss or trial room's reward appears after victory
     if (touches(p, pk.x, pk.bottom - 4, TOUCH, TOUCH + 8)) collect(world, pk);
   }
   if (run.world && run.world !== 'main') for (const gt of run.props.goals || []) {

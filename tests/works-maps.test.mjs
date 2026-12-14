@@ -50,7 +50,7 @@ const MY_MAP = () => ({
 test('maps: the shipped game is one map, The Unending Works, starting in A1', () => {
   assert.deepEqual(Object.keys(WORLDS), ['main']);
   assert.equal(WORLDS.main.start, 'A1');
-  assert.equal(WORLDS.main.rooms.length, 25);
+  assert.equal(WORLDS.main.rooms.length, 26);
   assert.equal(saveKey(), SAVE_KEY, 'the main save key is unchanged (old saves still load)');
   assert.equal(saveKey('main'), SAVE_KEY);
   assert.equal(saveKey('my-map'), `${SAVE_KEY}@my-map`);

@@ -1,4 +1,4 @@
-// B6 COUNTERWEIGHT and C8 REGISTRAR: activation, telegraphs, fairness, scripted wins, death reset, victory.
+// B6 COUNTERWEIGHT, C8 REGISTRAR (and its C9 Clerk), A13 WEIGHMASTER: activation, telegraphs, fairness, scripted wins, death reset, victory.
 // Every win here is played through ScriptInput (holds/taps + aim) at 120 Hz; no boss HP is ever written.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,6 +6,7 @@ import { makeSim, resetStorage, STEP } from './harness.mjs';
 import { startWorks, devEnterRoom } from '../js/works/run.js';
 import { CW } from '../js/works/boss-counterweight.js';
 import { REG, levelIndexAt, curtainBeams } from '../js/works/boss-registrar.js';
+import { WM, panX } from '../js/works/boss-weighmaster.js';
 
 const HZ = Math.round(1 / STEP);
 const secs = (n) => (n / HZ).toFixed(1);
@@ -171,6 +172,52 @@ export function registrarBot(sim) {
   return step;
 }
 
+// WEIGHMASTER: keep out of the coal pan's reach, jump the rolling waves and the stomp's shock, bat
+// the skulls back, then step in and strike his body while he is spent over the stuck pan.
+export function weighmasterBot(sim) {
+  const w = sim.world, inp = sim.input, B = controls(sim);
+  let jumpT = 0;
+  const jump = () => { if (sim.p.grounded && jumpT === 0) { inp.hold('jump'); jumpT = 30; B.jumps++; } };
+  const step = () => {
+    const p = sim.p, st = boss(sim);
+    const cx = p.x + p.w / 2, pv = B.pivot();
+    if (jumpT > 0 && --jumpT === 0) inp.release('jump');
+    if (!st) return B.move(0);
+    const A = st.A, ph = st.phase - 1;
+    let dir = 0;
+    if (!st.active && !st.defeated) dir = Math.sign((A.kx - 110) - cx);
+    else if (st.active) {
+      const side = Math.sign(cx - st.bx) || -1;
+      let goal = st.bx + side * 100; // out of the pan's reach, on the side we are on
+      if (goal < A.left + 10 || goal > A.right - 10) goal = st.bx - side * 100;
+      if (st.state === 'spent' && st.open) {
+        // in beside him, between his feet and the stuck pan
+        goal = st.bx + st.face * 18;
+        if (Math.abs(st.bx - cx) < 34 && w.sword.cooldown <= 0 && st.windowDmg < WM.windowCap[ph]) B.strikeAt(st.bx, st.body.y + 40);
+      } else if (st.state === 'tithe_tele' || st.state === 'slam') {
+        const px = panX(st);
+        if (Math.abs(px - cx) < 40) goal = px + (cx < px ? -48 : 48);
+        else goal = cx;
+      }
+      dir = Math.abs(goal - cx) > 4 ? Math.sign(goal - cx) : 0;
+      // rolling waves: jump one about to arrive
+      for (const v of st.waves) {
+        const ahead = (cx - v.x) * v.dir;
+        if (ahead > 0 && ahead < 40 * v.v / 200) jump();
+      }
+      if (st.state === 'stomp_tele' && st.t > WM.stomp.tele[ph] - 0.12) jump();
+      for (const o of w.hostiles) {
+        if (o.owner !== 'enemy' || !o.wmSkull) continue;
+        if (Math.hypot(o.x - pv.x, o.y - pv.y) < 22 && w.sword.cooldown <= 0) { B.strikeAt(o.x, o.y); break; }
+      }
+      slashAdds(sim, B);
+    }
+    B.move(dir);
+  };
+  step.stats = B;
+  return step;
+}
+
 // Drive a bot until the boss flag is set. Returns step evidence.
 export function playToWin(sim, name, bot, maxSec = 400) {
   const run = sim.world.works, d0 = run.deaths, h0 = run.hits;
@@ -193,7 +240,7 @@ export function playToWin(sim, name, bot, maxSec = 400) {
 const summary = (name, r) => `${name}: won=${r.won} fight=${r.fight} steps (${secs(r.fight)} s @${HZ} Hz), total=${r.total}, ` +
   `deaths=${r.deaths}, hits taken=${r.hits}, sword taps=${r.taps}, jumps=${r.jumps}, boss hits by ${JSON.stringify(r.hitsBy)}`;
 
-for (const [room, name, phases] of [['B6', 'counterweight', 2], ['C8', 'registrar', 3], ['C9', 'clerk', 2]]) {
+for (const [room, name, phases] of [['B6', 'counterweight', 2], ['C8', 'registrar', 3], ['C9', 'clerk', 2], ['A13', 'weighmaster', 2]]) {
   test(`${room} ${name}: wakes inside the arena, shuts the gates, telegraphs >= 0.5 s, hurts a passive player`, () => {
     const sim = bossSim(room), run = sim.world.works, st = boss(sim);
     assert.ok(st, 'boss state created on entry');
@@ -299,4 +346,40 @@ test('C9 clerk (MV-04 mini boss): beaten by the registrar bot in two phases; no 
   assert.notEqual(run.complete, true, 'the run does not end');
   assert.ok(!(run.ui && run.ui.id === 'registrar'), 'no ending scene');
   assert.equal(sim.world.level.gatesOpen, true);
+});
+
+test('A13 weighmaster (mini boss): beaten by scripted input in two phases; gates open, the Vessel appears', (t) => {
+  const sim = bossSim('A13'), run = sim.world.works;
+  const vessel = run.props.pickups.find(pk => pk.item === 'vessel');
+  assert.ok(vessel, 'A13 holds a Vessel');
+  const r = playToWin(sim, 'weighmaster', weighmasterBot(sim));
+  t.diagnostic(summary('WEIGHMASTER', r));
+  console.log(summary('WEIGHMASTER', r));
+  assert.ok(r.won, 'weighmaster defeated');
+  assert.equal(r.deaths, 0, 'the scripted player survives');
+  assert.ok(r.fight / HZ >= 30 && r.fight / HZ <= 150, `fight length ${secs(r.fight)} s in a sane band`);
+  assert.ok((r.hitsBy.sword || 0) > 0 && (r.hitsBy.reflect || 0) > 0, 'won with both sword strikes and returned skulls');
+  for (const e of r.log) assert.ok(e.tele >= 0.5, `${e.kind} telegraph ${e.tele}s`);
+  assert.deepEqual([...new Set(r.log.map(e => e.phase))].sort(), [1, 2], 'both phases attacked');
+  assert.ok(r.log.some(e => e.kind === 'tithe') && r.log.some(e => e.kind === 'skulls'), 'both main attacks seen');
+  assert.equal(run.flags.has('boss:registrar'), false, 'the final boss is untouched');
+  assert.notEqual(run.complete, true, 'the run does not end');
+  assert.equal(sim.world.level.gatesOpen, true);
+  sim.step(3 * HZ);
+  assert.equal(sim.world.hostiles.filter(o => o.owner === 'enemy').length, 0, 'no hostile shots after victory');
+  assert.equal(boss(sim).waves.length, 0, 'no waves after victory');
+  // the reward: the Vessel in the cracked closet can be taken now
+  const hp = run.maxHp;
+  sim.place(vessel.x - sim.p.w / 2, vessel.bottom);
+  sim.step(10);
+  assert.ok(vessel.taken, 'Vessel collected after victory');
+  assert.equal(run.maxHp, hp + 1);
+});
+
+test('A13 weighmaster: the Vessel cannot be taken before he falls', () => {
+  const sim = bossSim('A13'), run = sim.world.works;
+  const vessel = run.props.pickups.find(pk => pk.item === 'vessel');
+  sim.place(vessel.x - sim.p.w / 2, vessel.bottom);
+  sim.step(30);
+  assert.equal(vessel.taken, false);
 });

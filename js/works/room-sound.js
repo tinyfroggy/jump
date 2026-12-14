@@ -62,6 +62,7 @@ export const AMBIENCE_BEDS = [
   { id: 'C7', name: 'Archive Gate' },
   { id: 'C8', name: 'Registrar Hall' },
   { id: 'C9', name: "Clerk's Office" },
+  { id: 'A13', name: 'Weighing Hall' },
 ];
 
 const MUSIC_IDS = new Set(MUSIC_TRACKS.map(t => t.id));
