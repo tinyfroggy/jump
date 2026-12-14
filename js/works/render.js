@@ -175,6 +175,15 @@ function drawVessel(g, pk, t) {
   g.globalAlpha = 1;
 }
 
+// The Goal (F) of a separate map: a gold flag on a pole, waving gently, in a warm glow.
+function drawGoal(g, world, gt, t) {
+  const frames = art('wk_goal');
+  if (!frames) return;
+  const img = frames[still() ? 0 : Math.floor(t * 1.6) % frames.length];
+  glow(g, gt.x, gt.bottom - img.height / 2, 24, '#ffca42', 0.16 + (still() ? 0 : 0.05 * Math.sin(t * 3)));
+  drawSprite(g, img, gt.x, gt.bottom - img.height / 2);
+}
+
 function drawLift(g, world, run, j, t) {
   const frames = art('wk_lift'), open = run.flags.has('lift:C7');
   if (drawLookProp('lift', g, world, j, t, { open })) return;
@@ -231,6 +240,7 @@ export function drawWorksWorld(g, world) {
   const bossLocked = run.boss && !run.flags.has(`boss:${run.boss.name}`);
   const trialShut = trialLocked(run);
   for (const pk of P.pickups) if (!pk.taken && !(bossLocked && pk.gun) && !(trialShut && (pk.gun || pk.module))) drawPickup(g, world, pk, t);
+  for (const gt of P.goals || []) drawGoal(g, world, gt, t);
   if (run.boss && run.boss.impl.render && !drawLookBoss(g, world, run.boss)) run.boss.impl.render(g, world, run.boss.st);
 }
 
@@ -1391,6 +1401,50 @@ function drawMap(screen, world, ui, size, padActive) {
   footerHint(ctx, screen, hint(padActive, `${keyName('map', false)} / Esc: close`, `${keyName('map', true)} / B: close`), size, padActive);
 }
 
+// --- a separate map finished (its Goal tile) -------------------------------------------------------------
+// The results plate in the Works' own style: the map's name, Finished!, and the run's numbers.
+// Enter (handled in run.js / ui.js) returns to the title. A play-test shows the same plate.
+function drawFinished(screen, world, ui, size, padActive) {
+  const ctx = screen.ctx, S = screen.scale;
+  ctx.fillStyle = 'rgba(12,13,26,0.72)';
+  ctx.fillRect(screen.offX, screen.offY, VIEW_W * S, VIEW_H * S);
+  const rows = [
+    ['Time', fmt(ui.time || 0)],
+    ['Deaths', String(ui.deaths || 0)],
+    ['Rooms walked', `${ui.rooms || 0} of ${ui.total || 0}`],
+  ];
+  if (ui.bestTime != null && !world.works.dev) rows.push(['Best time', fmt(ui.bestTime)]);
+  const lh = Math.round(size * 1.5), big = Math.round(size * 1.7);
+  setFont(ctx, size);
+  setFont(ctx, big);
+  const name = (ui.name || '').toUpperCase(), nameW = ctx.measureText(name).width;
+  setFont(ctx, size, 'normal');
+  const rowW = Math.max(ctx.measureText('Rooms walked').width + 90 * S, ...rows.map(([, v]) => ctx.measureText(v).width + 150 * S));
+  const W = Math.round(Math.max(nameW, rowW) + 48 * S), H = 30 * S + big + Math.round(size * 1.5) + rows.length * lh + 34 * S;
+  const { x, y } = panelBox(screen, W, H);
+  plate(ctx, S, x, y, W, H);
+  headerBand(ctx, S, x, y, W, 24 * S);
+  let yy = y + 14 * S;
+  setFont(ctx, big);
+  shadowText(ctx, S, 'Finished!', x + (W - ctx.measureText('Finished!').width) / 2, yy, gold);
+  yy += big + 4 * S;
+  setFont(ctx, size);
+  shadowText(ctx, S, name, x + (W - nameW) / 2, yy, UI.ink);
+  yy += Math.round(size * 1.5) + 4 * S;
+  divider(ctx, S, x + W / 2, yy);
+  yy += 10 * S;
+  for (const [label, value] of rows) {
+    setFont(ctx, size, 'normal');
+    shadowText(ctx, S, label, x + 20 * S, yy, UI.dim);
+    setFont(ctx, size);
+    shadowText(ctx, S, value, x + W - 20 * S - ctx.measureText(value).width, yy, UI.ink);
+    yy += lh;
+  }
+  UI_HITS.kind = 'finished';
+  UI_HITS.list = [{ index: 0, x, y, w: W, h: H }];
+  footerHint(ctx, screen, hint(padActive, 'Enter: back to the title', 'A: back to the title'), size, padActive);
+}
+
 // --- completion -----------------------------------------------------------------------------------------
 const doneMemo = new WeakMap();
 const fmt = s => { const m = Math.floor(s / 60), h = Math.floor(m / 60); return h ? `${h}:${String(m % 60).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}` : `${m}:${String(Math.floor(s % 60)).padStart(2, '0')}`; };
@@ -1501,6 +1555,7 @@ export function drawWorksHud(screen, world, cam, padActive, { menuOpen = false, 
     else if (ui.kind === 'scene') drawScene(screen, world, ui, size, padActive);
     else if (ui.kind === 'rest') drawRestMenu(screen, world, ui, size, padActive);
     else if (ui.kind === 'map') drawMap(screen, world, ui, size, padActive);
+    else if (ui.kind === 'finished') drawFinished(screen, world, ui, size, padActive);
   }
   if (run.complete) completionCard(screen, world, size);
   setFont(ctx, size);

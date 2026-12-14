@@ -41,6 +41,7 @@ export function validateSave(d, { rooms, weapons, modules }) {
     hits: num(d.hits) ? d.hits : 0,
     shieldUsed: d.shieldUsed === true,
     complete: d.complete === true,
+    bestTime: num(d.bestTime) ? d.bestTime : null, // fastest finish of a separate map (its Goal tile)
   };
 }
 

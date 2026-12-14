@@ -114,7 +114,7 @@ test('maps: a new game on a separate map wakes in its start room with the sword 
     `);
     assert.ok(r.ok, r.out);
     const out = JSON.parse(r.out.trim().split('\n').pop());
-    assert.deepEqual(out.maps, [{ id: 'my-map', name: 'My Map', saved: false }], 'the title lists the map');
+    assert.deepEqual(out.maps, [{ id: 'my-map', name: 'My Map', saved: false, complete: false, bestTime: null }], 'the title lists the map');
     assert.equal(out.map.room, 'A9', 'wakes in the start room');
     assert.equal(out.map.world, 'my-map');
     assert.deepEqual(out.map.guns, [], 'no guns: the sword only');
@@ -122,7 +122,7 @@ test('maps: a new game on a separate map wakes in its start room with the sword 
     assert.match(out.map.goal, /^My Map\. Rooms walked: 1 of 2\./);
     assert.ok(out.mapSaved, 'the map has its own save');
     assert.ok(!out.mainSaved, 'the main game save is not touched');
-    assert.deepEqual(out.mapsAfter, [{ id: 'my-map', name: 'My Map', saved: true }]);
+    assert.deepEqual(out.mapsAfter, [{ id: 'my-map', name: 'My Map', saved: true, complete: false, bestTime: null }]);
     assert.equal(out.summary.roomId, 'A9');
     assert.deepEqual(out.main, { room: 'A1', world: 'main' }, 'a main new game still starts in A1');
     assert.ok(out.mapStillSaved, 'starting the main game over leaves the map save alone');

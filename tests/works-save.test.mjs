@@ -165,7 +165,7 @@ test('save: no currency and no corpse run', () => {
   const s = worksSim('ZE');
   s.step(5);
   const keys = Object.keys(record()).sort();
-  assert.deepEqual(keys, ['complete', 'deaths', 'equipped', 'flags', 'guns', 'hits', 'hook', 'modules', 'rest', 'rests', 'seenExits', 'shieldUsed', 'taken', 'time', 'v', 'visited']);
+  assert.deepEqual(keys, ['bestTime', 'complete', 'deaths', 'equipped', 'flags', 'guns', 'hits', 'hook', 'modules', 'rest', 'rests', 'seenExits', 'shieldUsed', 'taken', 'time', 'v', 'visited']);
   for (const k of keys) assert.ok(!/money|currency|coin|geo|shard|scrap|corpse|shade|soul|drop|lost/i.test(k), k);
   // Die: nothing is dropped where the player fell, nothing is taken away.
   const props = JSON.stringify(Object.fromEntries(Object.entries(s.run.props).map(([k, v]) => [k, v.length])));

@@ -209,6 +209,7 @@ export const GLYPHS = {
   f: { name: 'Flayer (dives)', group: 'foe', air: true, color: '#e0614b' },
   w: { name: 'Crier (volleys)', group: 'foe', color: '#7fb8e8' },
   o: { name: 'Vessel (+1 max health)', group: 'item', color: '#f2c46d' },
+  F: { name: 'Goal (finish the map)', group: 'item', sprite: 'wk_goal', color: '#ffca42' },
   r: { name: 'Rest (checkpoint)', group: 'item', color: '#e0a050' },
   S: { name: 'Sign (text)', group: 'item', color: '#c8a060', param: 'S' },
   G: { name: 'Boss gate', group: 'special', color: '#d39953' },

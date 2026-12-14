@@ -7,7 +7,7 @@ import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, worldOf, WORLD_RE, MAIN
 import { RECTS } from '../../js/works/layout.js';
 
 // Glyphs an editor may place: collision tiles, entities and the editors' own foes (digits).
-const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwKP';
+const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwKPF';
 export const allowedGlyphs = () => new Set([...BASE_GLYPHS, ...customFoes().map(f => f.glyph)]);
 
 function copyMap(id, g, map, errors) {
@@ -20,6 +20,7 @@ function copyMap(id, g, map, errors) {
     const ch = map[r][c];
     if (!ok.has(ch)) { errors.push(`${id}: unknown tile '${ch}' at ${c},${r}`); return false; }
     if (ch === 'P' && id !== 'A1' && !isStart(id)) { errors.push(`${id}: the wake spawn P belongs to A1 only (or to the start room of a separate map)`); return false; }
+    if (ch === 'F' && worldOf(id) === MAIN_WORLD) { errors.push(`${id}: the Goal tile F can only go in a room of your own map, not in The Unending Works`); return false; }
     g.set(c, r, ch);
   }
   return true;
