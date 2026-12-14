@@ -15,6 +15,7 @@ import { wallBetween, moveRoom, whyNotHere, shiftedRects } from './room-move.js'
 import { COLLAPSED_GROUPS_KEY, filterBrushGroups, glyphSpriteName, parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel } from './brush-palette.js';
 import { startTracking, etrack } from './track.js';
 import { initJumpGuides, toggleJumpGuides, drawJumpGuides } from './jump-guides-ui.js';
+import { openRoomTemplates } from './room-templates-ui.js';
 
 const T = 16; // layer pixels per tile
 let data = EMPTY();
@@ -570,6 +571,32 @@ function refreshUi() {
   from.replaceChildren(h('option', { value: '' }, 'arrive: default'), ...doorsOf(cur.id).map(d => h('option', { value: d.to }, `from ${d.to}`)));
   buildBrushes(); renderProps(); renderDoors(); renderParams(); renderArt(); drawMap(); draw();
 }
+// Room templates (editor/room-templates-ui.js): previews are painted with paintTile itself
+// (the preview grid swapped in for cur), so a card looks exactly like the room canvas.
+function paintTemplatePreview(canvas, map, scale) {
+  const saved = cur;
+  try {
+    cur = { id: null, grid: map.map(l => [...l]) };
+    const g = canvas.getContext('2d');
+    g.setTransform(scale / T, 0, 0, scale / T, 0, 0);
+    g.imageSmoothingEnabled = false;
+    for (let r = 0; r < cur.grid.length; r++) for (let c = 0; c < cur.grid[r].length; c++) paintTile(g, cur.grid[r][c], c * T, r * T, c, r);
+  } finally { cur = saved; }
+}
+// A brand-new room exactly as createRoom draws it (rock border and floor, air inside):
+// applying a template to one needs no warning.
+const isStarterMap = () => cur.grid.map(l => l.join('')).join('\n') ===
+  Array.from({ length: cur.h }, (_, r) => Array.from({ length: cur.w }, (_, c) => (r === 0 || c === 0 || c === cur.w - 1 || r >= cur.h - 2) ? '#' : '.').join('')).join('\n');
+function applyRoomTemplate(map, tpl) {
+  snapshot();
+  cur.grid = map.map(l => [...l]);
+  const sc = data.scenery[cur.id];
+  if (sc) sc.tiles = {};
+  for (let r = 0; r < cur.h; r++) for (let c = 0; c < cur.w; c++) paintTile(lg, cur.grid[r][c], c * T, r * T, c, r);
+  commit();
+  draw();
+  toast(`${tpl.name} template applied. Press Ctrl+Z to undo.`);
+}
 function renderProps() {
   const id = cur.id, out = [];
   const b = boxOf(id);
@@ -580,6 +607,7 @@ function renderProps() {
     out.push(h('div', { class: 'row' }, h('label', {}, 'Sounds'), h('select', { onchange: e => { r.like = e.target.value || undefined; setDirty(true); } },
       h('option', { value: '' }, 'district default'), ...shippedIds().map(s => h('option', { value: s, selected: r.like === s }, `like ${s} ${ROOMS[s] ? ROOMS[s].name : ''}`)))));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Size'), `${b.w} x ${b.h} screens (${b.cols} x ${b.rows} tiles)`));
+    out.push(h('div', { class: 'row' }, h('button', { onclick: () => openRoomTemplates({ dlg: $('#dlg'), roomId: id, cols: b.cols, rows: b.rows, cells: cellsOf(id), doors: doorsOf(id), isEmpty: isStarterMap(), paintPreview: paintTemplatePreview, apply: applyRoomTemplate }) }, 'Start from a template…')));
     if (r.start) {
       out.push(h('div', { class: 'row' }, h('label', {}, 'Map'), h('input', { value: r.worldName || '', title: 'The map\'s name, shown on the title screen under Your maps',
         oninput: e => { r.worldName = e.target.value; setDirty(true); }, onchange: refreshUi }), h('span', { class: 'badge' }, 'start')));
