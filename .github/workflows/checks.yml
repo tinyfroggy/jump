@@ -7,6 +7,7 @@ on:
     branches: [main]
 permissions:
   contents: read
+  pull-requests: read   # room-ids lists the open PRs
 concurrency:
   group: checks-${{ github.ref }}
   cancel-in-progress: true
@@ -16,6 +17,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # room-ids compares each branch with where it left main
       - uses: actions/setup-node@v4
         with:
           node-version: 22   # the oldest Node we support (AGENTS.md)
@@ -23,6 +26,11 @@ jobs:
         run: npm test
       - name: Door audit (every boss gate and shutter sealed while shut)
         run: node tools/works/door-audit.mjs
+      - name: Room ids (no room this PR adds is on main or added by an older open PR)
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/works/room-ids.mjs --pr ${{ github.event.pull_request.number }}
       - name: No generated or personal files added by this PR
         if: github.event_name == 'pull_request'
         env:

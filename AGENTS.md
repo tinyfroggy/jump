@@ -211,7 +211,10 @@ A test must not break because *someone else* added content. If adding a room for
 
 ### Avoiding conflicts between branches
 
-- **Claim new ids before using them.** Before you name a new room (`A14`), enemy glyph or boss, check that no open PR already uses it: `gh pr list --state open --search "A14"`. Put new room ids in the PR title, like `Rooms: A14 Coal Stair`.
+- **New room ids are checked automatically.** CI runs `node tools/works/room-ids.mjs --pr <n>` on every PR, as part of the required `test` check. It reads the game's room list (`ROOMS` in `js/works/rooms.js`, editor rooms included) at each open PR, and finds the rooms each PR adds. It fails when a room your PR adds is already on `main`, or is added by an open PR opened before yours: the older PR keeps the id. Rename your room and push again.
+  - Run `node tools/works/room-ids.mjs` on your branch before you push, right after naming a new room.
+  - Put new room ids in the PR title, like `Rooms: A14 Coal Stair`, so people can see them.
+  - For enemy glyphs and boss names, nothing checks open PRs yet. Look first: `gh pr list --state open --search "<name>"`.
 - **Shared lists: one entry per line, in order.** Add a room, enemy or boss on its own line in its place (`A14` after `A13`), never at the end of a one-line list. Two branches that each add an entry then touch different lines and merge without a conflict. `js/works/art/rooms/index.js` and `js/works/audio/ambience.js` show the pattern.
 - **Prefer new files to shared ones.** Put a new enemy, boss or room's art in its own file (`art/actors/<stem>.js`, `art/rooms/<id>.js`, `boss-<name>.js`), and only register it in the shared lists.
 - **Stacked PRs** (a PR whose base is another PR's branch) only when the work truly needs the other's code. CI runs on them too. When the first one merges, GitHub moves the second onto `main`. Update it and let its checks run again before it merges.
