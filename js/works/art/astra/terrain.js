@@ -1,7 +1,7 @@
 // Intake masonry. Keep decorative cuts inside the iron. Only the pale cap
 // marks standing height, even where a bracket has torn off underneath it.
 const voidInk = '#090b1b', black = '#0e1124', joint = '#191e34';
-const metal = {
+export const metal = {
   // shadow, web, flange, edge, reflected light, worn copper
   A1: ['#171d32', '#263249', '#384960', '#536b80', '#879797', '#866253'],
   A2: ['#211b2e', '#342939', '#513845', '#775553', '#aa8061', '#974c40'],
@@ -224,6 +224,11 @@ function drain({ box, oval, line }, x, y, m, long) {
 }
 
 // The same bolted housing serves a different purpose on each floor.
+export function wallFitting(p, x, y, m, kind, long = true) {
+  drain(p, x, y, m, long);
+  inset(p, x, y, m, kind);
+}
+
 function inset({ box, oval, line, wheel }, x, y, m, kind) {
   if (kind === 'mouth') return;
   if (kind === 'winch') {
@@ -278,7 +283,7 @@ function inset({ box, oval, line, wheel }, x, y, m, kind) {
   }
 }
 
-function truss({ box, line }, x, y, w, h, m) {
+export function truss({ box, line }, x, y, w, h, m) {
   box(voidInk, x, y, w, h);
   for (let k = 0; k < 3; k++) {
     box(m[0], x, y + 3 + k * 4, w, 2);
@@ -332,7 +337,6 @@ export function intakeFittings(p, { grid, id }) {
     if (clear(x, y, w, h)) truss(p, x, y, w, h, m);
   for (const [x, y, kind = 'mouth', long = true] of fittings[id].drains) {
     if (!clear(x - 18, y, 37, long ? 58 : 40)) continue;
-    drain(p, x, y, m, long);
-    inset(p, x, y, m, kind);
+    wallFitting(p, x, y, m, kind, long);
   }
 }

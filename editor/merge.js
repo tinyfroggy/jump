@@ -36,7 +36,7 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
     for (const f of Object.values(th.foes)) if (f.sprite) f.sprite = sp(f.sprite);
     for (const k of Object.keys(th.reskins)) th.reskins[k] = sp(th.reskins[k]);
     for (const sc of Object.values(th.scenery)) {
-      for (const it of sc.items || []) it.art = sp(it.art);
+      for (const it of sc.items || []) if (it.art) it.art = sp(it.art);
       for (const k of Object.keys(sc.tiles || {})) sc.tiles[k] = sp(sc.tiles[k]);
     }
   }

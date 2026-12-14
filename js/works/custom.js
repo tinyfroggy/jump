@@ -14,8 +14,9 @@
 //   sprites   { [name]: { palette: { ch: '#rrggbb' | null }, frames: [[rows]], fps?, facesLeft?, kind? } }
 //               pixel art in the js/sprites*.js format (any size up to 512 x 512). kind is only a label.
 //   scenery   { [roomId]: { hideSky?, hideWall?, sky?: [top, bottom], items: [item], tiles: { 'c,r': block } } }
-//               presentation only. item: { art, layer: 'sky' | 'back' | 'front', x, y, scale?, flip?, depth?,
-//               alpha?, repeat?, fps? }. On screen an item sits at (x - cam.x * depth, y - cam.y * depth):
+//               presentation only; edgeShadows? toggles wall edge shading. item: { art? | effect, tint?, layer: 'sky' | 'back' | 'front', x, y, scale?, flip?, depth?,
+//               alpha?, repeat?, fps? }. Effects are known Astra library keys; tint is optional #rrggbb.
+//               On screen an item sits at (x - cam.x * depth, y - cam.y * depth):
 //               depth 0 stays put on the screen (a moon), 0.2 is far away, 1 moves with the room, above 1
 //               is close foreground. repeat: tile it sideways every `repeat` pixels.
 //   blocks    { [name]: { art, base } }   a drawn 16 x 16 block painted over tiles whose live glyph is

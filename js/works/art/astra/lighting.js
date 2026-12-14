@@ -1,6 +1,6 @@
 // Light painted into the space between the machinery and the playable floor.
 // Nested contours keep the falloff on the same pixel grid as the scenery.
-function pool({ oval }, color, x, y, w, h, strength) {
+export function pool({ oval }, color, x, y, w, h, strength) {
   for (let i = 10; i > 0; i--) {
     const r = i / 10;
     const alpha = Math.round(strength * (1.12 - r) * (0.5 + r));
@@ -8,7 +8,7 @@ function pool({ oval }, color, x, y, w, h, strength) {
   }
 }
 
-function shaft({ shape }, color, x, y, w, dx, dy, spread) {
+export function shaft({ shape }, color, x, y, w, dx, dy, spread) {
   for (const [left, right, opacity] of [[0, 1, '10'], [0.08, 0.94, '0e'], [0.13, 0.19, '12'], [0.32, 0.65, '12'], [0.77, 0.8, '18']]) {
     const far = x + dx - spread;
     shape(color + opacity, x + w * left, y, x + w * right, y,
@@ -89,10 +89,14 @@ function alcove(p) {
   clearHaze(p, 304, 111, 31, 31);
 }
 
-const light = { A1: cradle, A2: sorting, A3: splitShaft, A4: alcove };
+export const intakeLights = { A1: cradle, A2: sorting, A3: splitShaft, A4: alcove };
 
 export function paintIntakeLight(p, { id, grid }) {
-  light[id](p);
+  intakeLights[id](p);
+  paintEdgeShadows(p, grid);
+}
+
+export function paintEdgeShadows(p, grid) {
   const { box } = p;
   const { cols, rows, tile, solid, kind } = grid;
   // Only exposed edges cast shadows. A broken wall leaves its opening clear.

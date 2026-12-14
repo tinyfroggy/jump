@@ -6,6 +6,9 @@ import { MAPS, DOOR_TABLE } from '../js/works/room-maps.js';
 import { RECTS, CW, CH } from '../js/works/layout.js';
 import { ROOMS } from '../js/works/rooms.js';
 import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY, BLOCK_BASES, keepInView, autoSaver } from './common.js';
+import { intakeLights, paintIntakeLight, paintEdgeShadows } from '../js/works/art/astra/lighting.js';
+import { EFFECTS, effectCanvas } from '../js/works/art/astra/library.js';
+import { pen } from '../js/works/art/astra/engraving.js';
 import { roomMid } from '../js/works/custom-art.js';
 import { startIcons, infoTip } from './icons.js';
 import { mergeWork } from './merge.js';
@@ -100,7 +103,7 @@ const skinAt = (c, r) => { const sc = data.scenery[cur.id]; return (sc && sc.til
 function tidyScenery() {
   for (const [id, sc] of Object.entries(data.scenery)) {
     if (sc.tiles) for (const [k, n] of Object.entries(sc.tiles)) if (!data.blocks[n]) delete sc.tiles[k];
-    if (!(sc.items || []).length && !Object.keys(sc.tiles || {}).length && !sc.hideSky && !sc.hideWall) delete data.scenery[id];
+    if (!(sc.items || []).length && !Object.keys(sc.tiles || {}).length && !sc.hideSky && !sc.hideWall && !sc.edgeShadows) delete data.scenery[id];
   }
 }
 
@@ -734,6 +737,7 @@ function replaceWork(d) {
 function help() {
   const rows = [['Left drag', 'paint with the brush'], ['Right drag', 'erase (air)'], ['Alt + click', 'pick the tile under the cursor'], ['Wheel', 'zoom'], ['Space + drag, middle drag', 'pan'],
     ['B R O L F I H', 'pencil, filled rect, box, line, bucket, pick, pan'], ['1-7, E', 'rock, plank, crumble, cracked, anchor, spikes, slag; E = air'], ['G, 0, + -', 'grid, fit, zoom'],
+    ['Ctrl+C / Ctrl+V', 'copy a light or picture between rooms in Art layers'],
     ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['P', 'play-test'], ['Tab', 'Tiles / Art layers'],
     ['Art: click', 'select a picture, or place the picked drawing'], ['Art: drag', 'move (Shift: in steps of 8)'], ['Art: arrows', 'nudge 1 pixel (Shift: 8)'], ['Art: Delete, Ctrl+D', 'remove, duplicate'], ['Art: [ ]', 'send back / bring forward']];
   const dlg = $('#dlg');
@@ -747,7 +751,8 @@ function help() {
 // --- art layers mode -------------------------------------------------------------------------
 // Pictures are stored in room pixels: the position each one has on screen with the camera in the
 // middle of the room (js/works/custom-art.js). The editor draws them all at those positions.
-let sel = -1, artPick = null, gameArt = null;
+let sel = -1, artPick = null, effectPick = null, gameArt = null;
+let itemClipboard = null;
 const LAYERS = ['sky', 'back', 'front'];
 const LAYER_NAME = { sky: 'Sky', back: 'Back', front: 'Front' };
 const DEPTHS = [[0, 'stays on the screen (moon, stars)'], [0.1, 'very far'], [0.2, 'far (city, mountains)'], [0.5, 'middle distance'], [1, 'moves with the room'], [1.3, 'close to the camera']];
@@ -763,6 +768,11 @@ function setMode(m) {
   $('#tileRight').hidden = m === 'art'; $('#artRight').hidden = m !== 'art';
   location.hash = `room=${cur.id}${m === 'art' ? '&mode=art' : ''}`;
   drag = null; if (m !== 'art' && cutting) setCutting(false); renderArt(); draw();
+}
+function pickEffect(key) {
+  effectPick = effectPick === key ? null : key;
+  if (effectPick) { artPick = null; setCutting(false); }
+  renderArt(); draw();
 }
 
 // The room as the game paints it (its baked sky, back wall and terrain), for placing pictures
@@ -781,7 +791,7 @@ async function bakeGameArt() {
   const scene = ART_MODS.ROOM_ART[id] || ART_MODS.room(() => {});
   const level = { glyph: cur.grid, cols: cur.w, rows: cur.h, width: w, height: hh, def: { id }, kind: null };
   const mid = roomMid(w, hh);
-  const f = { id, level, grid: ART_MODS.richGrid(level), opts: ART_MODS.opts, view: { w: 480, h: 270 }, cam: { x: mid.x, y: mid.y }, t: 0, world: { t: 0 }, noHud: true };
+  const f = { id, level, grid: ART_MODS.richGrid(level, cur.grid), opts: ART_MODS.opts, view: { w: 480, h: 270 }, cam: { x: mid.x, y: mid.y }, t: 0, world: { t: 0 }, noHud: true };
   try {
     const st = scene.bake ? scene.bake(f) : null;
     const out = { id, version: cur.grid.map(l => l.join('')).join(''), far: null, wall: null, terrain: null, mid };
@@ -802,6 +812,7 @@ async function bakeGameArt() {
       out.wall = all;
     }
     out.terrain = scene.terrain(f, st);
+    out.grid = f.grid;
     return out;
   } catch (e) { console.warn('room art preview', e); return null; }
 }
@@ -814,7 +825,7 @@ function ensureGameArt() {
 }
 
 function drawItemAt(g, it, ghost) {
-  const img = artCanvas(it.art);
+  const img = itemImage(it);
   if (!img) return;
   const k = +it.scale || 1, w = img.width * k, hh = img.height * k, { w: RW } = roomPx();
   g.save();
@@ -824,6 +835,9 @@ function drawItemAt(g, it, ghost) {
   if (rep) { for (let x = it.x; x > -w; x -= rep) one(x); for (let x = it.x + rep; x < RW; x += rep) one(x); } else one(it.x);
   g.restore();
 }
+function itemImage(it) { return it.effect ? effectCanvas(it) : artCanvas(it.art); }
+function itemLabel(it) { return it.effect ? EFFECTS[it.effect]?.label || it.effect : it.art; }
+let previewPoint;
 function drawArt(g) {
   const { w, h: hh } = roomPx(), sc = data.scenery[cur.id] || {}, show = id => $(`#${id}`).checked;
   if (show('vGame')) ensureGameArt();
@@ -839,7 +853,21 @@ function drawArt(g) {
   const list = items();
   if (show('vSky')) list.forEach(it => it.layer === 'sky' && drawItemAt(g, it));
   if (ga && ga.wall && !sc.hideWall) g.drawImage(ga.wall, 0, 0);
+  if (ga && (intakeLights[cur.id] ? !sc.hideWall && !sc.hideSky : sc.edgeShadows)) {
+    if (!ga.light) {
+      ga.light = h('canvas', { width: w, height: hh });
+      const p = pen(ga.light.getContext('2d'));
+      if (intakeLights[cur.id]) paintIntakeLight(p, { id: cur.id, grid: ga.grid });
+      else paintEdgeShadows(p, ga.grid);
+    }
+    g.drawImage(ga.light, 0, 0);
+  }
   if (show('vBack')) list.forEach(it => it.layer === 'back' && drawItemAt(g, it));
+  if (effectPick && hover && previewPoint && !drag && show('vBack')) {
+    const img = effectCanvas({ effect: effectPick });
+    const [x, y] = roomXY(...previewPoint);
+    g.drawImage(img, Math.round(x - img.width / 2), Math.round(y - img.height / 2));
+  }
   if (ga && ga.terrain) g.drawImage(ga.terrain, 0, 0);
   // drawn blocks (the game paints them over its terrain)
   if (ga) for (const [k, n] of Object.entries(sc.tiles || {})) { const b = data.blocks[n], img = b && artCanvas(b.art), [c, r] = k.split(',').map(Number); if (img && cur.grid[r] && cur.grid[r][c] === b.base) g.drawImage(img, c * T, r * T, T, T); }
@@ -857,7 +885,7 @@ function drawArt(g) {
   g.stroke();
   if (w > 480 || hh > 272) { const m = roomMid(w, hh); g.strokeStyle = '#7fb8e8a0'; g.lineWidth = 2 * px; g.strokeRect(m.x, m.y, 480, 270); g.fillStyle = '#7fb8e8'; g.font = `${12 * px}px monospace`; g.fillText('the screen, camera in the middle', m.x + 4 * px, m.y + 14 * px); }
   g.setLineDash([]);
-  const it = list[sel], img = it && artCanvas(it.art);
+  const it = list[sel], img = it && itemImage(it);
   if (img) { const k = +it.scale || 1; g.strokeStyle = '#f2c46d'; g.lineWidth = 2 * px; g.strokeRect(it.x, it.y, img.width * k, img.height * k); }
   if (drag && drag.cut) {
     const b = cutBox(drag);
@@ -874,7 +902,7 @@ function hitItem(x, y) {
   for (const layer of ['front', 'back', 'sky']) {
     if (!$(`#v${layer[0].toUpperCase()}${layer.slice(1)}`).checked) continue;
     for (let i = list.length - 1; i >= 0; i--) {
-      const it = list[i], img = it.layer === layer && artCanvas(it.art);
+      const it = list[i], img = it.layer === layer && itemImage(it);
       if (!img) continue;
       const k = +it.scale || 1;
       if (x >= it.x && y >= it.y && x < it.x + img.width * k && y < it.y + img.height * k) return i;
@@ -885,6 +913,13 @@ function hitItem(x, y) {
 function artDown(e, mx, my) {
   const [x, y] = roomXY(mx, my);
   if (cutting) { if (e.button === 0) drag = { cut: true, x0: x, y0: y, x1: x, y1: y }; else setCutting(false); draw(); return; }
+  if (e.button === 0 && effectPick) {
+    snapshot();
+    const img = effectCanvas({ effect: effectPick });
+    const it = { effect: effectPick, x: Math.round(x - img.width / 2), y: Math.round(y - img.height / 2), layer: 'back', depth: 1 };
+    scOf(cur.id, true).items.push(it);
+    sel = items().length - 1; effectPick = null; setDirty(true); renderArt(); draw(); return;
+  }
   const i = e.button === 2 ? -1 : hitItem(x, y);
   if (i >= 0) { sel = i; snapshot(); const it = items()[i]; drag = { art: true, dx: x - it.x, dy: y - it.y, moved: false }; renderArt(); draw(); return; }
   if (e.button === 0 && artPick && data.sprites[artPick]) {
@@ -899,10 +934,12 @@ function artDown(e, mx, my) {
   sel = -1; renderArt(); draw();
 }
 function artMove(e, mx, my) {
+  previewPoint = [mx, my];
+  if (effectPick && !drag) draw();
   const [x, y] = roomXY(mx, my);
   $('#at').textContent = `${Math.floor(x)}, ${Math.floor(y)} px`;
   const hit = hitItem(x, y);
-  $('#what').textContent = hit >= 0 ? `${items()[hit].art} · ${LAYER_NAME[items()[hit].layer]}` : artPick ? `click to place ${artPick}` : '-';
+  $('#what').textContent = hit >= 0 ? `${itemLabel(items()[hit])} · ${LAYER_NAME[items()[hit].layer]}` : effectPick ? `click to place ${EFFECTS[effectPick].label}` : artPick ? `click to place ${artPick}` : '-';
   if (drag && drag.pan) { view.x = drag.vx + mx - drag.mx; view.y = drag.vy + my - drag.my; draw(); return; }
   if (drag && drag.cut) { drag.x1 = x; drag.y1 = y; const b = cutBox(drag); $('#what').textContent = `cut ${b.w} x ${b.h}${b.big ? ' (512 at most)' : ''}`; draw(); return; }
   if (cutting) $('#what').textContent = 'drag a box to cut out';
@@ -914,12 +951,14 @@ function artMove(e, mx, my) {
 }
 function artKey(e, k) {
   const list = items(), it = list[sel];
+  if ((e.ctrlKey || e.metaKey) && k === 'c') { e.preventDefault(); copyItem(); return; }
+  if ((e.ctrlKey || e.metaKey) && k === 'v') { e.preventDefault(); pasteItem(); return; }
   if ((e.ctrlKey || e.metaKey) && k === 'd') { e.preventDefault(); if (it) dupItem(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (k === 'p') return playtest();
   if (k === '0') { fit(); draw(); return; }
   if (k === 'c') { setCutting(!cutting); return; }
-  if (k === 'escape') { sel = -1; artPick = null; setCutting(false); renderArt(); draw(); return; }
+  if (k === 'escape') { sel = -1; artPick = null; effectPick = null; setCutting(false); renderArt(); draw(); return; }
   if (!it) return;
   const arrows = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
   if (arrows[k]) { e.preventDefault(); snapshot(); const n = e.shiftKey ? 8 : 1; it.x += arrows[k][0] * n; it.y += arrows[k][1] * n; setDirty(true); renderItemProps(); draw(); return; }
@@ -927,12 +966,19 @@ function artKey(e, k) {
   if (k === '[' || k === ']') { order(k === ']' ? 1 : -1); }
 }
 function dupItem() { const list = items(), it = list[sel]; snapshot(); list.splice(sel + 1, 0, { ...it, x: it.x + 8, y: it.y + 8 }); sel++; setDirty(true); renderArt(); draw(); }
+function copyItem() { const it = items()[sel]; if (it) itemClipboard = { ...it }; }
+function pasteItem() {
+  if (!itemClipboard) return;
+  const pasted = { ...itemClipboard };
+  snapshot(); scOf(cur.id, true).items.push(pasted); sel = items().length - 1;
+  setDirty(true); renderArt(); draw();
+}
 function delItem() { snapshot(); items().splice(sel, 1); sel = -1; setDirty(true); renderArt(); draw(); }
 function order(d) { const list = items(), j = sel + d; if (j < 0 || j >= list.length) return; snapshot(); [list[sel], list[j]] = [list[j], list[sel]]; sel = j; setDirty(true); renderArt(); draw(); }
 
 // --- reuse the game's art: cut a piece of the painted room into a drawing ---------------------
 function setCutting(on) {
-  cutting = on; if (on) { artPick = null; sel = -1; if ($('#vGame').checked) ensureGameArt(); }
+  cutting = on; if (on) { artPick = null; effectPick = null; sel = -1; if ($('#vGame').checked) ensureGameArt(); }
   $('#cutArt').classList.toggle('on', on); cv.style.cursor = on ? 'crosshair' : '';
   if (on) toast('Drag a box over the room to cut that piece out (Esc to stop).');
   renderArt(); draw();
@@ -1009,14 +1055,88 @@ async function cutPiece(d) {
   toast(`"${nm}" is ready: click to place it.`, 3000);
 }
 
+let libraryTab = 'Lights';
+const groups = {
+  Lights: 'Pick a light and click in the room. Drag to position it.',
+  Rooms: 'Place a full lighting arrangement from the Intake. Centre it over the room or resize it to fit.',
+  Props: 'Place a figure or fitting. These pieces do not change collision.',
+};
+
+function renderLibrary() {
+  if (mode !== 'art') return;
+  const tabs = $('#libraryTabs'), cards = $('#libraryCards');
+  if (cards.dataset.group !== libraryTab) {
+    tabs.replaceChildren(...Object.keys(groups).map(name => h('button', {
+      class: name === libraryTab ? 'on' : '',
+      'aria-pressed': String(name === libraryTab),
+      onclick: () => {
+        if (effectPick) pickEffect(effectPick);
+        libraryTab = name;
+        renderLibrary();
+      },
+    }, name)));
+    cards.dataset.group = libraryTab;
+    cards.replaceChildren();
+    for (const [key, spec] of Object.entries(EFFECTS)) {
+      const group = !spec.light ? 'Props' : spec.color ? 'Lights' : 'Rooms';
+      if (group !== libraryTab) continue;
+      const tile = h('canvas', { width: 100, height: 52 });
+      const ctx = tile.getContext('2d'), img = effectCanvas({ effect: key });
+      ctx.fillStyle = key === 'shade' ? '#59536a' : '#10101e';
+      ctx.fillRect(0, 0, 100, 52);
+      const scale = Math.min(98 / img.width, 50 / img.height);
+      const w = Math.round(img.width * scale), hh = Math.round(img.height * scale);
+      ctx.imageSmoothingEnabled = false;
+      // Boost the miniature against the empty swatch, never the placed light.
+      const passes = spec.light ? (spec.color ? 3 : 2) : 1;
+      for (let j = 0; j < passes; j++) ctx.drawImage(img, Math.round(50 - w / 2), Math.round(26 - hh / 2), w, hh);
+      cards.append(h('button', { 'data-effect': key, title: spec.label + ' · ' + spec.w + ' × ' + spec.h,
+        onclick: () => pickEffect(key) }, tile, h('span', {}, spec.label,
+          group === 'Rooms' ? h('small', {}, spec.w + ' × ' + spec.h) : '')));
+    }
+  }
+  for (const b of cards.children) {
+    const on = b.dataset.effect === effectPick;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  }
+  $('#libraryHint').textContent = effectPick ? 'Click to place ' + EFFECTS[effectPick].label + ' · Esc to cancel' : groups[libraryTab];
+}
+
+// One undo entry per continuous slider or colour-picker gesture.
+function effectControls(it, spec, change) {
+  function live(key, attrs, format = String) {
+    let editing = false;
+    const output = h('output', {}, format(attrs.value));
+    const input = h('input', { ...attrs, oninput: e => {
+      if (!editing) snapshot();
+      editing = true;
+      const v = e.target.type === 'range' ? e.target.valueAsNumber : e.target.value;
+      it[key] = v;
+      output.textContent = format(v);
+      setDirty(true);
+      draw();
+    }, onchange: () => { editing = false; } });
+    return h('div', { class: 'effectControl' }, h('label', { for: attrs.id }, attrs['aria-label']), input, output);
+  }
+  return [
+    h('div', { class: 'effectName' }, spec.label, h('small', {}, spec.w + ' × ' + spec.h)),
+    spec.color && live('tint', { type: 'color', id: 'effectTint', 'aria-label': 'Colour', value: it.tint || spec.color }),
+    live('alpha', { type: 'range', id: 'effectAlpha', 'aria-label': spec.light ? 'Intensity' : 'Opacity', min: 0, max: 1, step: .01, value: it.alpha ?? 1 }, v => Math.round(v * 100) + '%'),
+    live('scale', { type: 'range', id: 'effectScale', 'aria-label': 'Size', min: .25, max: Math.max(4, it.scale || 1), step: .05, value: it.scale ?? 1 }, v => Math.round(v * 100) + '%'),
+    spec.color && h('button', { onclick: () => change('tint', undefined) }, 'Original colour'),
+  ];
+}
+
 function renderArt() {
   if (!cur) return;
+  renderLibrary();
   // the drawings to place
   const names = Object.keys(data.sprites).sort();
   $('#artList').replaceChildren(...(names.length ? names.map(n => {
     const c = h('canvas', { width: 24, height: 24 }), img = artCanvas(n), cg = c.getContext('2d');
     if (img) { const k = Math.min(24 / img.width, 24 / img.height, 3); cg.imageSmoothingEnabled = false; cg.drawImage(img, (24 - img.width * k) / 2, (24 - img.height * k) / 2, img.width * k, img.height * k); }
-    return h('div', { class: 'brush' + (n === artPick ? ' on' : ''), title: `${n} (${img ? `${img.width} x ${img.height}` : '?'})`, onclick: () => { artPick = artPick === n ? null : n; renderArt(); } }, c, h('span', {}, n));
+    return h('div', { class: 'brush' + (n === artPick ? ' on' : ''), title: `${n} (${img ? `${img.width} x ${img.height}` : '?'})`, onclick: () => { effectPick = null; artPick = artPick === n ? null : n; renderArt(); } }, c, h('span', {}, n));
   }) : [h('div', { class: 'hint' }, 'No drawings yet: make some in the ', h('a', { href: 'sprites.html' }, 'Art editor'), ', Save there, then ↻.')]));
   // room look
   const sc = data.scenery[cur.id] || {};
@@ -1024,13 +1144,17 @@ function renderArt() {
   const sky = sc.sky || ['#0b0d1e', '#2a2140'];
   const col = i => h('input', { type: 'color', value: sky[i], onchange: e => { const v = sky.slice(); v[i] = e.target.value; setLook('sky', v); } });
   $('#look').replaceChildren(
+    !intakeLights[cur.id] && cur.id !== 'B6' ? h('div', { class: 'row' },
+      h('label', {}, h('input', { type: 'checkbox', id: 'edgeShadows', checked: !!sc.edgeShadows,
+        onchange: e => setLook('edgeShadows', e.target.checked) }), ' platform shadows'),
+      infoTip('Cast shadows behind the platforms and walls in this room.')) : '',
     h('div', { class: 'row' }, h('label', { style: 'min-width:0' }, h('input', { type: 'checkbox', checked: !!sc.hideSky, onchange: e => setLook('hideSky', e.target.checked || undefined) }), ' my own sky colours')),
     sc.hideSky ? h('div', { class: 'row' }, h('label', {}, 'top'), col(0), h('label', { style: 'min-width:0' }, 'bottom'), col(1)) : '',
     h('div', { class: 'row' }, h('label', { style: 'min-width:0' }, h('input', { type: 'checkbox', checked: !!sc.hideWall, onchange: e => setLook('hideWall', e.target.checked || undefined) }), ' hide the painted back wall'),
       infoTip('The tiles (rock, planks) always stay; this only changes the pictures behind them.')));
   // the list of pictures
   $('#items').replaceChildren(...(items().length ? items().map((it, i) => h('div', { class: 'brush' + (i === sel ? ' on' : ''), onclick: () => { sel = i; renderArt(); draw(); } },
-    h('span', {}, `${i + 1}. ${it.art}`), h('span', { class: 'k' }, `${LAYER_NAME[it.layer] || it.layer}${it.depth !== undefined && it.depth !== 1 ? ` · depth ${it.depth}` : ''}`))) : [h('div', { class: 'hint' }, 'None yet.')]));
+    h('span', {}, `${i + 1}. ${itemLabel(it)}`), h('span', { class: 'k' }, `${LAYER_NAME[it.layer] || it.layer}${it.depth !== undefined && it.depth !== 1 ? ` · depth ${it.depth}` : ''}`))) : [h('div', { class: 'hint' }, 'None yet.')]));
   renderItemProps();
 }
 function renderItemProps() {
@@ -1040,19 +1164,21 @@ function renderItemProps() {
     h('input', { type: 'number', step, min, max, value: it[key] ?? def, onchange: e => { snapshot(); const v = +e.target.value; if (Number.isFinite(v)) it[key] = Math.max(min ?? -1e6, Math.min(max ?? 1e6, v)); setDirty(true); renderArt(); draw(); } }));
   const change = (k, v) => { snapshot(); if (v === undefined) delete it[k]; else it[k] = v; setDirty(true); renderArt(); draw(); };
   const depth = it.depth ?? defaultDepth(it.layer);
-  box.replaceChildren(
-    h('div', { class: 'row' }, h('label', {}, 'Drawing'), h('select', { onchange: e => change('art', e.target.value) }, Object.keys(data.sprites).sort().map(n => h('option', { value: n, selected: n === it.art }, n)))),
+  const spec = Object.hasOwn(EFFECTS, it.effect) && EFFECTS[it.effect];
+  box.replaceChildren(...[
+    spec ? effectControls(it, spec, change) : h('div', { class: 'row' }, h('label', {}, 'Drawing'), h('select', { onchange: e => change('art', e.target.value) }, Object.keys(data.sprites).sort().map(n => h('option', { value: n, selected: n === it.art }, n)))),
     h('div', { class: 'row' }, h('label', {}, 'Layer'), h('select', { onchange: e => change('layer', e.target.value) }, LAYERS.map(l => h('option', { value: l, selected: l === it.layer }, LAYER_NAME[l])))),
     num('x', 'x', 1, 0), num('y', 'y', 1, 0),
-    num('scale', 'Size', 0.5, 1, 0.25, 16, 'How many times bigger: 1 = as drawn, 2 = twice as big'),
+    !spec && num('scale', 'Size', 0.5, 1, 0.25, 16, 'How many times bigger: 1 = as drawn, 2 = twice as big'),
     h('div', { class: 'row', title: 'How the picture moves when the camera moves: 0 stays put on the screen, 1 moves with the room' }, h('label', {}, 'Depth'), h('select', { onchange: e => change('depth', +e.target.value) },
       ...(DEPTHS.some(([d]) => d === depth) ? [] : [h('option', { value: depth, selected: true }, `${depth}`)]),
       DEPTHS.map(([d, label]) => h('option', { value: d, selected: d === depth }, `${d}: ${label}`)))),
-    num('alpha', 'See-through', 0.1, 1, 0, 1, '1 = solid, 0.5 = half see-through, 0 = invisible'),
+    !spec && num('alpha', 'See-through', 0.1, 1, 0, 1, '1 = solid, 0.5 = half see-through, 0 = invisible'),
     num('repeat', 'Repeat every', 8, 0, 0, 4096, 'Repeat the picture sideways every this many pixels (0 = only once). Good for skylines and fences.'),
-    num('fps', 'Animation', 1, data.sprites[it.art] && data.sprites[it.art].fps || 6, 1, 30, 'Animation speed in frames a second'),
+    !spec && num('fps', 'Animation', 1, data.sprites[it.art] && data.sprites[it.art].fps || 6, 1, 30, 'Animation speed in frames a second'),
     h('div', { class: 'row' }, h('label', { style: 'min-width:0' }, h('input', { type: 'checkbox', checked: !!it.flip, onchange: e => change('flip', e.target.checked || undefined) }), ' mirrored')),
-    h('div', { class: 'row' }, h('button', { onclick: dupItem, title: 'Ctrl+D' }, 'Duplicate'), h('button', { onclick: () => order(-1), title: 'Send back: behind the other pictures ([)' }, 'Send back'), h('button', { onclick: () => order(1), title: 'Bring forward: in front of the other pictures (])' }, 'Bring forward'), h('button', { class: 'danger', onclick: delItem, title: 'Delete' }, 'Delete')));
+    h('div', { class: 'row' }, h('button', { onclick: copyItem, title: 'Ctrl+C' }, 'Copy'), h('button', { onclick: dupItem, title: 'Ctrl+D' }, 'Duplicate'), h('button', { onclick: () => order(-1), title: 'Send back: behind the other pictures ([)' }, 'Send back'), h('button', { onclick: () => order(1), title: 'Bring forward: in front of the other pictures (])' }, 'Bring forward'), h('button', { class: 'danger', onclick: delItem, title: 'Delete' }, 'Delete')),
+  ].flat().filter(Boolean));
 }
 async function reloadArt() {
   const fresh = await loadData();
@@ -1086,6 +1212,7 @@ async function boot() {
   $('#mTiles').onclick = () => setMode('tiles');
   $('#mArt').onclick = () => setMode('art');
   for (const id of ['vGame', 'vTiles', 'vSky', 'vBack', 'vFront']) $(`#${id}`).onchange = () => draw();
+  $('#pasteArt').onclick = pasteItem;
   $('#reloadArt').onclick = reloadArt;
   $('#cutArt').onclick = () => setCutting(!cutting);
   const up = await serverUp();
