@@ -120,11 +120,15 @@ for (const [id, list] of Object.entries(ADDED)) for (const [c, r, ch] of list) {
 //   d  wk_hound, the Bell Hound: a grounded foe with a 30 x 22 body (checked by checkGroundBodies).
 //   b  wk_cantor, the Marrow Cantor: a grounded mage with a 24 x 40 body (checked by checkGroundBodies).
 //   y  wk_mimic, the Ossuary Mimic: a grounded foe with a 32 x 32 body (checked by checkGroundBodies).
+//   x  wk_censer, the Censer Warden: a grounded knight with a 26 x 38 body (checked by checkGroundBodies).
+//   s  wk_spindle, the Spindle Weaver: an aerial skirmisher with a 24 x 32 body (checked by checkAirBodies).
 const AUTHORED = {
   A5: [[34, 3, 'z']], // upper gallery, open air (cols 28-50 x rows 1-5 are free of rock)
   A7: [[22, 15, 'd']], // the Bell Hound on the rock floor at y 256 (row 16), open air above it
   B2: [[67, 11, 'b']], // the Marrow Cantor on the plank run at row 12 (cols 60-72), open air above it
+  B3: [[20, 7, 's']], // the Spindle Weaver in the open left cavern (cols 15-29 x rows 5-10 are open air)
   B7: [[28, 15, 'y']], // the Ossuary Mimic on the rock floor at y 256 (row 16, cols 27-29 under its body), clear of the door gap at cols 23-26
+  B8: [[24, 15, 'x']], // the Censer Warden on the rock floor at y 256 (row 16, cols 17-31), open air up to the plank at row 12
 };
 for (const [id, list] of Object.entries(AUTHORED)) for (const [c, r, ch] of list) {
   if (!R[id] || R[id].at(c, r) !== '.') errors.push(`${id}: authored foe ${ch} at ${c},${r} is not on air`);

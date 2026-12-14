@@ -24,6 +24,12 @@
 //                             telegraph), rushes a short way, recovers (harmless). See its block.
 //   mimic  (y)  THE OSSUARY MIMIC  a disguised shrine (32x32, 4 HP). Sealed (blocks every hit), it
 //                             wakes, rattles (0.75 s, shielded), bursts one orb, opens. See its block.
+//   censer (x)  THE CENSER WARDEN  a reliquary knight (26x38, 5 HP). Paces at mid-range, winds up
+//                             (0.65 s, locked facing), swings its flaming censer and looses two
+//                             deflectable ember orbs (low + high), then recovers (1.0 s).
+//   spindle (s) THE SPINDLE WEAVER an aerial arachnid-reliquary (24x32, 5 HP). Skirmishes at a
+//                             diagonal perch, skitters back when rushed, aims a locked 3-needle silk
+//                             fan (0.70 s), looses 3 deflectable needles, then hangs spent (0.95 s).
 // Deterministic: no randomness (positions, timers and directions only).
 import { MOVE } from '../config.js';
 import { center, norm, approach } from '../core/math.js';
@@ -83,6 +89,22 @@ export const EXTRA = {
     highY: 36, lowY: 7, // muzzle height above the floor, high / low
     speed: 145, life: 3, muzzle: 3, // orb speed (px/s), seconds it lives, free px probed beyond the body's edge before it may fire
   },
+  censer: {
+    w: 26, h: 38, hp: 5, respawn: 6,
+    sight: 185, lose: 250, lostFor: 1.3, leash: 145, band: 56,
+    speed: 44, back: 56,
+    atkMin: 42, atkMax: 112, stalkMin: 0.5, cornered: 0.45,
+    windup: 0.65, swing: 0.30, recover: 1.0, cool: 0.7, cancelCool: 0.8,
+    lowY: 14, highY: 30, speedLow: 150, speedHighX: 125, speedHighY: -55, life: 2.4, muzzle: 6,
+  },
+  spindle: {
+    w: 24, h: 32, hp: 5, respawn: 6,
+    sight: 215, lose: 280, lostFor: 1.3, leash: 200,
+    speed: 118, back: 168, rush: 74, flank: 96, up: 56,
+    weaveMin: 0.42, atkMin: 52, atkMax: 185, cornered: 0.35,
+    aim: 0.56, volley: 0.26, spent: 0.62, cool: 0.55, cancelCool: 0.50,
+    orbSpeed: 265, crownScale: 1.22, life: 2.4, recoil: 54, lead: 0.20,
+  },
 };
 
 const GORE = ['#d39953', '#7a4a2a', '#f6cf75', '#3b2d37'];
@@ -106,12 +128,14 @@ function fallback(g, e, key, i) {
   if (img) drawSprite(g, img, e.x + e.w / 2, e.y + e.h / 2, { flip: e.dir < 0 });
 }
 // Foes that stand on their feet: a custom reskin of these is aligned to the body's bottom, not centred.
-const GROUNDED = new Set(['wk_crier', 'wk_cantor', 'wk_hound', 'wk_mimic']);
+const GROUNDED = new Set(['wk_crier', 'wk_cantor', 'wk_hound', 'wk_mimic', 'wk_censer']);
 const look = (kind, key, frame) => ({
   render(g, e, world) {
     if (!drawCustomFoe(g, e, kind, !GROUNDED.has(kind)) && !drawLookFoe(g, e, world, kind)) fallback(g, e, key, frame(e));
     if (kind === 'wk_cantor') FOES.wk_cantor?.warning?.(g, e); // the chant's column marks: drawn over a custom reskin or the fallback too
     if (kind === 'wk_mimic') FOES.wk_mimic?.warning?.(g, e); // the rattle's aim mark (e.dir, e.high): likewise
+    if (kind === 'wk_censer') FOES.wk_censer?.warning?.(g, e); // the windup's sweep-arc & orb chevrons: likewise
+    if (kind === 'wk_spindle') FOES.wk_spindle?.warning?.(g, e); // the aim's 3-needle silk sightlines: likewise
   },
   renderDead(g, e, world) { drawLookFoeDead(g, e, world, kind); },
 });
@@ -627,11 +651,276 @@ registerEnemyKind('wk_mimic', {
   onDeath(world, e) { burst(world, e, ['#c9b9ae', '#e6ddcc', '#ffca42', '#34203a'], 16); play('hurt', { e, ev: 'death' }); world.effects.addShake(2); },
 });
 
-// Contact: the Cantor and the Ossuary Mimic never; the Hanged and the Crier always (alive); the Flayer except while spent; the Veil Saint only mid-dive; the Bell Hound only mid-rush.
+// --- the Censer Warden --------------------------------------------------------------------------
+// e.state (e.t = seconds in the state, e.dir = 1 right / -1 left; art reads exactly these):
+//   watch    stands near its home, harmless. Sees you (EXTRA.censer.sight, band, line of sight,
+//            you inside its leash) -> stalk.
+//   stalk    paces on solid floor (never off a ledge, into a wall or past its leash) to hold mid-range
+//            ({atkMin..atkMax}). Closer than atkMin it backs away (cornered for .45 s -> windup anyway).
+//            After .stalkMin and cooldown, grounded and in sight -> windup (locks e.dir).
+//   windup   .65 s, frozen, facing locked (never retargeted). Harmless. Stun or Hook cancels -> stalk.
+//   swing    .30 s, committed forward sweep: on entry fires two deflectable ember orbs (low forward +
+//            high angled) if the muzzle is clear of rock. Contact hurts ONLY during swing.
+//   recover  1.0 s, slumped and harmless -> stalk with cooldown.
+const censerTo = (e, state) => { e.state = state; e.t = 0; };
+function censerFire(world, e) {
+  const K = EXTRA.censer, lv = world.level;
+  const cx = e.x + e.w / 2, bottom = e.y + e.h;
+  const clear = (y) => {
+    for (let d = 0; d <= e.w / 2 + K.muzzle; d += 2) if (lv.isSolidAt(cx + e.dir * d, y)) return false;
+    return true;
+  };
+  const yLow = bottom - K.lowY;
+  if (clear(yLow)) fireHostile(world, e, cx + e.dir * (e.w / 2 + 2), yLow, e.dir * K.speedLow, 0, K.life);
+  const yHigh = bottom - K.highY;
+  if (clear(yHigh)) fireHostile(world, e, cx + e.dir * (e.w / 2 + 1), yHigh, e.dir * K.speedHighX, K.speedHighY, K.life);
+}
+registerEnemyKind('wk_censer', {
+  w: EXTRA.censer.w, h: EXTRA.censer.h, hp: EXTRA.censer.hp, anchored: false, respawn: EXTRA.censer.respawn,
+  init(e) {
+    e.homeX = e.spawnX + e.w / 2; e.vx = 0; e.vy = 0; e.dir = -1;
+    e.state = 'watch'; e.t = 0; e.cool = 0; e.lostT = 0; e.pinT = 0;
+  },
+  update(world, e, dt) {
+    const K = EXTRA.censer, p = world.player, c = center(e), pc = center(p);
+    e.t += dt;
+    e.cool = Math.max(0, e.cool - dt);
+    const grav = () => { e.vy = Math.min(e.vy + MOVE.gravity * dt, MOVE.maxFall); };
+    if (e.grabbed) {
+      if (e.state === 'swing') censerTo(e, 'recover');
+      else if (e.state === 'windup') { censerTo(e, 'stalk'); e.cool = K.cancelCool; }
+      moveBody(world.level, e, dt);
+      return;
+    }
+    if (e.stunT > 0) {
+      if (e.state === 'swing') censerTo(e, 'recover');
+      else if (e.state === 'windup') { censerTo(e, 'stalk'); e.cool = K.cancelCool; }
+      e.vx = approach(e.vx, 0, 700 * dt); grav();
+      moveBody(world.level, e, dt);
+      return;
+    }
+    const dx = pc.x - c.x, adx = Math.abs(dx), face = dx >= 0 ? 1 : -1;
+    const dist = Math.hypot(dx, pc.y - c.y), level = Math.abs(pc.y - c.y) <= K.band;
+    const seen = dist < K.sight && level && lineOfSight(world, c, pc);
+    const walk = (dir, speed) => {
+      const homeD = c.x - e.homeX, out = Math.abs(homeD) >= K.leash && Math.sign(homeD) === dir;
+      if (!e.grounded || out || houndRoom(world, e, dir, 6, 3) < 6) return false;
+      e.vx = approach(e.vx, dir * speed, 600 * dt);
+      return true;
+    };
+    if (e.state === 'watch') {
+      const home = e.homeX - c.x;
+      if (Math.abs(home) > 4 && walk(Math.sign(home), 34)) e.dir = Math.sign(home);
+      else { e.vx = approach(e.vx, 0, 700 * dt); if (seen && adx > 6) e.dir = face; }
+      if (seen && e.cool <= 0 && Math.abs(pc.x - e.homeX) < K.leash + 60) { censerTo(e, 'stalk'); e.lostT = 0; e.pinT = 0; }
+    } else if (e.state === 'stalk') {
+      e.lostT = seen ? 0 : e.lostT + dt;
+      if (dist > K.lose || e.lostT > K.lostFor) { censerTo(e, 'watch'); e.cool = K.cancelCool; }
+      else {
+        if (adx > 6) e.dir = face;
+        let moved = false;
+        if (adx > K.atkMax) moved = level && walk(face, K.speed);
+        else if (adx < K.atkMin) {
+          moved = walk(-face, K.back);
+          if (moved) e.pinT = Math.max(0, e.pinT - dt); else e.pinT += dt;
+        }
+        if (!moved) e.vx = approach(e.vx, 0, 700 * dt);
+        const pinned = adx < K.atkMin && e.pinT >= K.cornered;
+        const inBand = adx >= K.atkMin && adx <= K.atkMax;
+        if (e.t >= K.stalkMin && e.cool <= 0 && seen && e.grounded && (inBand || pinned)) {
+          e.dir = face; e.pinT = 0;
+          censerTo(e, 'windup');
+          play('enemyCharge', { e, dur: K.windup });
+        }
+      }
+    } else if (e.state === 'windup') {
+      e.vx = approach(e.vx, 0, 900 * dt);
+      if (e.t >= K.windup) {
+        censerTo(e, 'swing');
+        censerFire(world, e);
+        play('rocketFire', { e });
+      }
+    } else if (e.state === 'swing') {
+      if (houndRoom(world, e, e.dir, 6, 3) >= 6) e.vx = approach(e.vx, e.dir * 52, 800 * dt);
+      else e.vx = 0;
+      if (e.t >= K.swing) { e.vx = 0; censerTo(e, 'recover'); }
+    } else if (e.state === 'recover') {
+      e.vx = approach(e.vx, 0, 900 * dt);
+      if (e.t >= K.recover) { censerTo(e, 'stalk'); e.cool = K.cool; e.lostT = 0; e.pinT = 0; }
+    }
+    grav();
+    moveBody(world.level, e, dt);
+    if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = K.respawn; }
+  },
+  ...look('wk_censer', 'wk_choir', e => (e.hurtT > 0 ? 3 : e.state === 'windup' || e.state === 'swing' ? 1 : 0)),
+  onDeath(world, e) { burst(world, e, ['#f0b64d', '#ff4c26', '#688c82', '#130e22'], 16); play('explosion', { e, ev: 'death' }); world.effects.addShake(2); },
+});
+
+// --- the Spindle Weaver -------------------------------------------------------------------------
+// e.state (e.t = seconds in the state, e.aimX/Y = locked Silk Snare center, e.needles = 3 anchors):
+//   watch    hovers near its home, bobbing; harmless. Sees you (EXTRA.spindle.sight, line of sight) -> weave.
+//   weave    skirmishes to a diagonal perch above you (away from rock, inside leash). Rushed (inside .rush):
+//            skitters away/upward. After .weaveMin and cooldown, in range with sight (or cornered) -> aim.
+//   aim      0.72 s, frozen, legs splayed. Locks a Silk Snare focal point (with subtle horizontal lead)
+//            and poises 3 Loom Needles around its halo aimed through the snare; NEVER retargets.
+//            Losing sight, stun, or Hook cancels -> weave with cooldown.
+//   volley   0.34 s, snaps the 3 poised Loom Needles in a staggered barrage (t = 0.00, 0.09, 0.18 s)
+//            that converge through the snare and scissor past it; all 3 are deflectable -> spent.
+//   spent    0.95 s, curled and drifting gently down, wide open -> weave on opposite side.
+// Contact never hurts; the converging 3-needle Silk Snare barrage is the entire attack.
+const spindleTo = (e, state) => { e.state = state; e.t = 0; };
+function spindleAnchor(lv, cx, cy, dx, dy) {
+  for (let s = 1; s >= 0.25; s -= 0.25) {
+    const x = cx + dx * s, y = cy + dy * s;
+    if (!lv.isSolidAt(x, y)) return { x, y };
+  }
+  return { x: cx, y: cy };
+}
+function spindleFireNeedle(world, e, n) {
+  const S = EXTRA.spindle;
+  n.fired = true;
+  n.firedAt = e.t;
+  const sp = S.orbSpeed * (n.crown ? S.crownScale : 1);
+  if (!world.level.isSolidAt(n.x, n.y)) {
+    fireHostile(world, e, n.x, n.y, Math.cos(n.a) * sp, Math.sin(n.a) * sp, S.life, {
+      sprite: 'wk_spindle_needle',
+      rotate: true,
+      r: 4,
+      crown: !!n.crown,
+      trail: { back: '#120d21cc', core: n.crown ? '#fff2c8' : '#ff4c26', len: n.crown ? 34 : 26 },
+      burstColors: ['#ff4c26', '#f1b74e', '#fff2c8', '#9c2842'],
+    });
+  }
+  const cols = n.crown ? ['#fff2c8', '#ff4c26', '#f1b74e'] : ['#f1b74e', '#ff4c26', '#9c2842'];
+  for (let k = 0; k < 6; k++) {
+    const ka = n.a + (k - 2.5) * 0.42;
+    const ks = 45 + (k % 3) * 28;
+    world.effects.particle(n.x, n.y, Math.cos(ka) * ks, Math.sin(ka) * ks, 0.22, cols[k % cols.length], 0);
+  }
+  e.vx -= Math.cos(n.a) * (n.crown ? S.recoil * 0.65 : S.recoil * 0.28);
+  e.vy -= Math.sin(n.a) * (n.crown ? S.recoil * 0.65 : S.recoil * 0.28);
+  if (n.crown) {
+    play('rocketFire', { e });
+    world.effects.addShake(1.5);
+  }
+}
+registerEnemyKind('wk_spindle', {
+  w: EXTRA.spindle.w, h: EXTRA.spindle.h, hp: EXTRA.spindle.hp, anchored: false, respawn: EXTRA.spindle.respawn,
+  init(e) {
+    e.homeX = e.spawnX + e.w / 2; e.homeY = e.spawnY + e.h / 2; e.vx = 0; e.vy = 0;
+    e.state = 'watch'; e.t = 0; e.cool = 0; e.side = 1; e.lostT = 0; e.pinT = 0;
+    e.aimX = e.homeX; e.aimY = e.homeY + 32; e.aimA = Math.PI / 2; e.needles = [];
+  },
+  update(world, e, dt) {
+    const S = EXTRA.spindle, p = world.player, c = center(e), pc = center(p);
+    const toPlayer = norm(pc.x - c.x, pc.y - c.y);
+    e.t += dt;
+    e.cool = Math.max(0, e.cool - dt);
+    if (e.grabbed) {
+      if (e.state === 'volley') spindleTo(e, 'spent');
+      else if (e.state === 'aim') { spindleTo(e, 'weave'); e.cool = S.cancelCool; }
+      moveBody(world.level, e, dt);
+      return;
+    }
+    if (e.stunT > 0) {
+      if (e.state === 'volley') spindleTo(e, 'spent');
+      else if (e.state === 'aim') { spindleTo(e, 'weave'); e.cool = S.cancelCool; }
+      e.vx = approach(e.vx, 0, 320 * dt); e.vy = approach(e.vy, 0, 320 * dt);
+      moveBody(world.level, e, dt);
+      return;
+    }
+    const seen = toPlayer.len < S.sight && lineOfSight(world, c, pc);
+    let tx = 0, ty = 0, rate = 240;
+    if (toPlayer.len > 6) e.dir = toPlayer.x >= 0 ? 1 : -1;
+
+    if (e.state === 'watch') {
+      const home = norm(e.homeX - c.x, e.homeY - c.y);
+      ty = Math.sin(e.animT * 1.8) * 6;
+      if (home.len > 3) { tx = home.x * 32; ty += home.y * 32; }
+      rate = 160;
+      if (seen && e.cool <= 0 && Math.hypot(pc.x - e.homeX, pc.y - e.homeY) < S.leash + S.sight * 0.5) {
+        spindleTo(e, 'weave'); e.lostT = 0; e.pinT = 0; e.side = pc.x >= e.homeX ? -1 : 1;
+      }
+    } else if (e.state === 'weave') {
+      const homeD = Math.hypot(c.x - e.homeX, c.y - e.homeY);
+      e.lostT = seen ? 0 : e.lostT + dt;
+      if (toPlayer.len > S.lose || e.lostT > S.lostFor || homeD > S.leash + 28) {
+        spindleTo(e, 'watch'); e.cool = S.cancelCool;
+      } else {
+        const nearCeil = world.level.isSolidAt(c.x, c.y - 44);
+        const rushed = toPlayer.len < S.rush;
+        if (rushed) {
+          const a = norm(-toPlayer.x, nearCeil ? 0.15 : -toPlayer.y - 0.55);
+          tx = a.x * S.back; ty = a.y * S.back; rate = 680;
+          e.side = pc.x >= c.x ? -1 : 1;
+          if (e.hitX || e.hitY) e.pinT += dt; else e.pinT = Math.max(0, e.pinT - dt);
+        } else {
+          e.pinT = 0;
+          let gx = pc.x + e.side * S.flank, gy = pc.y - S.up;
+          if (world.level.isSolidAt(gx, gy - 44)) gy += 28;
+          const h = norm(gx - e.homeX, gy - e.homeY);
+          if (h.len > S.leash) { gx = e.homeX + h.x * S.leash; gy = e.homeY + h.y * S.leash; }
+          if (hits(world, e, gx, gy)) { gx = pc.x - e.side * S.flank; }
+          const d = norm(gx - c.x, gy - c.y);
+          const k = Math.min(1, d.len / 12);
+          tx = d.x * S.speed * k; ty = d.y * S.speed * k + Math.sin(e.animT * 3.2) * 6;
+          if (nearCeil && ty < 0) ty = 0;
+          rate = 460;
+        }
+        const pinned = rushed && e.pinT >= S.cornered;
+        const inBand = toPlayer.len >= S.atkMin && toPlayer.len <= S.atkMax;
+        if (e.t >= S.weaveMin && e.cool <= 0 && seen && ((inBand && !rushed) || pinned)) {
+          const leadX = Math.max(-28, Math.min(28, (p.vx || 0) * S.lead));
+          const sx = !world.level.isSolidAt(pc.x + leadX, pc.y) ? pc.x + leadX : pc.x;
+          e.aimX = sx; e.aimY = pc.y;
+          e.aimA = Math.atan2(e.aimY - c.y, e.aimX - c.x);
+          const defs = [
+            { ox: -30, oy: -8, at: 0, crown: false },
+            { ox: 30, oy: -8, at: 0.07, crown: false },
+            { ox: 0, oy: -34, at: 0.14, crown: true },
+          ];
+          e.needles = defs.map(d => {
+            const pt = spindleAnchor(world.level, c.x, c.y, d.ox, d.oy);
+            return { ox: d.ox, oy: d.oy, x: pt.x, y: pt.y, a: Math.atan2(e.aimY - pt.y, e.aimX - pt.x), at: d.at, fired: false, crown: d.crown };
+          });
+          spindleTo(e, 'aim');
+          play('enemyCharge', { e, dur: S.aim });
+        }
+      }
+    } else if (e.state === 'aim') {
+      rate = 280;
+      for (const n of e.needles) {
+        const pt = spindleAnchor(world.level, c.x, c.y, n.ox, n.oy);
+        n.x = pt.x; n.y = pt.y;
+        n.a = Math.atan2(e.aimY - pt.y, e.aimX - pt.x);
+      }
+      if (!lineOfSight(world, c, pc)) { spindleTo(e, 'weave'); e.cool = S.cancelCool; }
+      else if (e.t >= S.aim) {
+        spindleTo(e, 'volley');
+        for (const n of e.needles) if (!n.fired && e.t >= n.at) spindleFireNeedle(world, e, n);
+      }
+    } else if (e.state === 'volley') {
+      rate = 260;
+      for (const n of e.needles) if (!n.fired && e.t >= n.at) spindleFireNeedle(world, e, n);
+      if (e.t >= S.volley) spindleTo(e, 'spent');
+    } else if (e.state === 'spent') {
+      ty = 11; rate = 260;
+      if (e.t >= S.spent) { spindleTo(e, 'weave'); e.cool = S.cool; e.side = -e.side; e.lostT = 0; e.pinT = 0; }
+    }
+    e.vx = approach(e.vx, tx, rate * dt);
+    e.vy = approach(e.vy, ty, rate * dt);
+    moveBody(world.level, e, dt);
+  },
+  ...look('wk_spindle', 'wk_tracker', e => (e.hurtT > 0 ? 2 : e.state === 'aim' || e.state === 'volley' ? 1 : 0)),
+  onDeath(world, e) { burst(world, e, ['#f4bc54', '#b5314a', '#fff4cc', '#120d21'], 16); play('hurt', { e, ev: 'death' }); },
+});
+
+// Contact: the Cantor, Ossuary Mimic and Spindle Weaver never; the Hanged and the Crier always (alive); the Flayer except while spent; the Veil Saint only mid-dive; the Bell Hound only mid-rush; the Censer Warden only mid-swing.
 export function extraHurts(e) {
-  if (e.kind === 'wk_cantor' || e.kind === 'wk_mimic') return false; // their orbs are the whole attack
+  if (e.kind === 'wk_cantor' || e.kind === 'wk_mimic' || e.kind === 'wk_spindle') return false; // their orbs are the whole attack
   if (e.kind === 'wk_flayer') return e.state !== 'spent';
   if (e.kind === 'wk_veil') return e.state === 'dive' && !e.grabbed && !(e.stunT > 0);
   if (e.kind === 'wk_hound') return e.state === 'rush' && !e.grabbed && !(e.stunT > 0);
+  if (e.kind === 'wk_censer') return e.state === 'swing' && !e.grabbed && !(e.stunT > 0);
   return e.kind === 'wk_hanged' || e.kind === 'wk_crier';
 }

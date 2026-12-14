@@ -86,7 +86,10 @@ export function updateHostiles(world, dt) {
       const nx = o.x + o.vx * dt / n, ny = o.y + o.vy * dt / n;
       if (world.level.isSolidAt(nx, ny) && !o.ghost) {
         o.dead = true;
-        for (let k = 0; k < 4; k++) world.effects.particle(o.x, o.y, rand(-40, 40), rand(-40, 40), 0.2, o.owner === 'enemy' ? '#ff5fa0' : '#7fe8ff', 0);
+        const cols = o.owner === 'enemy' ? (o.burstColors || ['#ff5fa0']) : ['#7fe8ff', '#fffbd5'];
+        for (let k = 0; k < (o.burstColors ? 7 : 4); k++) {
+          world.effects.particle(o.x, o.y, rand(-55, 55), rand(-55, 55), 0.24, cols[k % cols.length], 0);
+        }
         break;
       }
       o.x = nx;
@@ -117,9 +120,31 @@ export function updateHostiles(world, dt) {
 
 export function renderHostiles(g, world) {
   for (const o of world.hostiles) {
-    if (o.sprite && o.owner === 'enemy') { drawSprite(g, frameOf(o.sprite, o.animT, 10), o.x, o.y, { flip: o.vx < 0 }); continue; }
+    if (o.trail) {
+      const sp = Math.hypot(o.vx, o.vy);
+      if (sp > 1) {
+        const ux = o.vx / sp, uy = o.vy / sp;
+        const len = Math.min(o.trail.len || 26, sp * Math.min(0.14, o.animT));
+        if (len > 2) {
+          const sx = Math.round(o.x - ux * 4), sy = Math.round(o.y - uy * 4);
+          const tx = Math.round(o.x - ux * len), ty = Math.round(o.y - uy * len);
+          const isRet = o.owner !== 'enemy';
+          g.save();
+          g.lineCap = 'square';
+          g.strokeStyle = o.trail.back || '#120d21bb';
+          g.lineWidth = 3;
+          g.beginPath(); g.moveTo(sx, sy); g.lineTo(tx, ty); g.stroke();
+          g.strokeStyle = isRet ? '#88fffa' : (o.trail.core || '#ff4c26');
+          g.lineWidth = 1;
+          g.beginPath(); g.moveTo(sx, sy); g.lineTo(tx, ty); g.stroke();
+          g.restore();
+        }
+      }
+    }
+    const opts = o.rotate ? { ang: Math.atan2(o.vy, o.vx) } : { flip: o.vx < 0 };
+    if (o.sprite && o.owner === 'enemy' && ART[o.sprite]) { drawSprite(g, frameOf(o.sprite, o.animT, 12), o.x, o.y, opts); continue; }
     // A returned sprite projectile keeps its own art when it has a '<sprite>_returned' set.
-    if (o.sprite && ART[o.sprite + '_returned']) { drawSprite(g, frameOf(o.sprite + '_returned', o.animT, 10), o.x, o.y, { flip: o.vx < 0 }); continue; }
+    if (o.sprite && ART[o.sprite + '_returned']) { drawSprite(g, frameOf(o.sprite + '_returned', o.animT, 12), o.x, o.y, opts); continue; }
     const img = frameOf(o.owner === 'enemy' ? 'proj_orb' : 'proj_orb_reflected', o.animT, 10);
     drawSprite(g, img, o.x, o.y);
   }
