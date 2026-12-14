@@ -6,6 +6,7 @@ import { MAPS, DOOR_TABLE } from '../js/works/room-maps.js';
 import { RECTS, CW, CH } from '../js/works/layout.js';
 import { ROOMS } from '../js/works/rooms.js';
 import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY, BLOCK_BASES, keepInView, autoSaver, isPlayKey, openPlay, rememberRoom } from './common.js';
+import { worldFromGame, finishCheck } from '../js/works/progress.js';
 import { roomMid } from '../js/works/custom-art.js';
 import { LIKE } from '../js/works/custom.js';
 import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds, clampScreens, screenSize, thumbHash } from './room-preview.js';
@@ -937,6 +938,19 @@ const mapCv = $('#map');
 const MAP_HINT = 'Drag your new rooms to move them. Drag a right or bottom edge to resize. Click a room to open it.';
 let worldMap = null;
 function drawMap() { if (worldMap) worldMap.draw(); }
+// Progress chip (editor/progress.html, js/works/progress.js): can a walk that picks up
+// everything it can reach finish the game? Recomputed on load from the saved game data.
+function updateProgressChip() {
+  const el = $('#progressChip');
+  if (!el) return;
+  try {
+    const r = finishCheck(worldFromGame());
+    el.textContent = r.finishable === null ? 'Progress: see the Progress page'
+      : r.finishable ? 'Progress: ✓ can be finished'
+      : `Progress: ⚠ stuck: ${(r.stuck[0] || '').slice(0, 90)}`;
+    el.title = r.finishable ? 'Open the Progress page: doors, locks and what can be reached' : (r.stuck.join('\n') || 'Open the Progress page');
+  } catch { el.textContent = 'Progress: see the Progress page'; }
+}
 function canPlace(x, y, w, hh) {
   if (x < 0 || y < 0) return false;
   for (const id of worldIds()) for (const [rx, ry, rw, rh] of rectsOf(id)) if (x < rx + rw && x + w > rx && y < ry + rh && y + hh > ry) return false;
@@ -1843,6 +1857,7 @@ async function boot() {
   resize();
   openRoom(want && (RECTS[want[1]] || data.rooms[want[1]]) ? want[1] : 'A1');
   maybeStartTour();
+  updateProgressChip();
   setBrush('#');
   if (wantArt) setMode('art');
   if (wantTile) focusTile(+wantTile[1], +wantTile[2]);

@@ -13,7 +13,7 @@ const EXTRA_PAGES = [
   { file: 'enemies.html', title: 'Enemies', icon: 'skull', desc: 'Make new enemies for your rooms: pick how they move, how tough they are, and what they look like.' },
   { file: 'bosses.html', title: 'Bosses', icon: 'crown', desc: 'Make big boss fights with a health bar at the top of the screen.' },
   { file: 'texts.html', title: 'Texts', icon: 'text', desc: 'Write the signs and messages that players read in your rooms.' },
-  { file: 'progress.html', title: 'Progress', icon: 'star', desc: 'See how far a player got, and what they collected on the way.' },
+  { file: 'progress.html', title: 'Progress', icon: 'star', desc: 'See which rooms can be reached with which items, and whether the game can be finished.' },
 ];
 
 const TILE_COLORS = {
