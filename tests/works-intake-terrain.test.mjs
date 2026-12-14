@@ -13,6 +13,7 @@ import { worksSim } from './works-kit.mjs';
 import { SCENES } from '../js/works/look.js';
 import { richGrid } from '../js/works/art/grid.js';
 import { ENV_OPTS } from '../js/env/env.js';
+import { metal } from '../js/works/art/astra/terrain.js';
 
 const LIP = '#e6eaca';
 
@@ -119,14 +120,91 @@ function checkTerrain(id, { breakWall = false } = {}) {
   return { level, grid, cracked, exposed, planks, at, plainSolid, paintSolid };
 }
 
-test('intake terrain: A1-A4 exposed plain tops are exactly two lip rows, planks one, air unpainted', () => {
+test('intake terrain: A1-A5 exposed plain tops are exactly two lip rows, planks one, air unpainted', () => {
   let planks = 0;
-  for (const id of ['A1', 'A2', 'A3', 'A4']) {
+  for (const id of ['A1', 'A2', 'A3', 'A4', 'A5']) {
     const r = checkTerrain(id);
     planks += r.planks;
-    if (id === 'A3' || id === 'A4') assert.ok(r.planks > 0, `${id}: expected plain '=' planks`);
+    if (id === 'A3' || id === 'A4' || id === 'A5') assert.ok(r.planks > 0, `${id}: expected plain '=' planks`);
   }
-  assert.ok(planks > 0, 'expected plain planks somewhere in A1-A4');
+  assert.ok(planks > 0, 'expected plain planks somewhere in A1-A5');
+});
+
+test('intake terrain: A5 fittings (5 drains, 5 braces) render inside solid tiles, never on lips or air', () => {
+  // checkTerrain re-asserts the A5 lip/air promises above (air tiles fully
+  // unpainted, lip only on plain tops), so any fitting paint spilling into
+  // air or over a landing lip fails there too; the per-fitting checks below
+  // pin each footprint and prove the fitting itself was actually painted.
+  const { grid, at } = checkTerrain('A5');
+  // Mirrors fittings.A5 in js/works/art/astra/terrain.js (not exported):
+  // drains are [x, y, kind, long], braces are [x, y, w, h].
+  const drains = [
+    [48, 16, 'shroud', true],
+    [124, 16, 'barred', true],
+    [416, 18, 'winch', true],
+    [336, 212, 'mouth', false],
+    [888, 16, 'mouth', true],
+  ];
+  const braces = [
+    [10, 102, 74, 20],
+    [84, 82, 68, 18],
+    [630, 124, 100, 16],
+    [742, 236, 68, 16],
+    [870, 92, 82, 20],
+  ];
+  assert.equal(drains.length, 5, 'A5: expected 5 drains');
+  assert.equal(braces.length, 5, 'A5: expected 5 braces');
+
+  // The painter's own guard (intakeFittings clear() in terrain.js): every
+  // tile a fitting touches must be authored plain '#', inside the level,
+  // and the fitting must not start in the top 9px of an exposed tile
+  // (that band carries the landing lip).
+  const assertInsideSolid = (x, y, w, h, label) => {
+    for (let r = y >> 4; r <= (y + h - 1) >> 4; r++) for (let c = x >> 4; c <= (x + w - 1) >> 4; c++) {
+      assert.ok(c >= 0 && r >= 0 && c < grid.cols && r < grid.rows, `${label}: tile ${c},${r} inside the level`);
+      assert.equal(grid.authored(c, r), '#', `${label}: tile ${c},${r} authored '#'`);
+      assert.equal(grid.kind(c, r), 'solid', `${label}: tile ${c},${r} is solid (not air)`);
+      assert.ok(grid.solid(c, r - 1) || y >= r * 16 + 9, `${label}: tile ${c},${r} does not start over its lip band`);
+    }
+  };
+  // Pixel census of a fitting footprint in the final terrain canvas.
+  const census = (x, y, w, h, label) => {
+    const colours = new Map();
+    let painted = 0, lips = 0, airPx = 0;
+    for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) {
+      const v = at(xx, yy);
+      if (v) { painted++; colours.set(v, (colours.get(v) || 0) + 1); }
+      if (v === LIP) lips++;
+      if (grid.kind(Math.floor(xx / TILE), Math.floor(yy / TILE)) === 'air') airPx++;
+    }
+    assert.equal(painted, w * h, `${label}: every pixel of the footprint is painted`);
+    assert.equal(lips, 0, `${label}: no landing-lip pixels inside the fitting`);
+    assert.equal(airPx, 0, `${label}: no pixels painted into air tiles`);
+    return colours;
+  };
+  let rendered = 0;
+  // Drains: wallFitting/drain paint inside the clear() box [x-18, y, 37, 58|40];
+  // the bone/bruise/sinew jaw colours are painted by drain() alone.
+  for (const [x, y, kind, long = true] of drains) {
+    const label = `A5 drain ${kind}@${x},${y}`;
+    const box = [x - 18, y, 37, long ? 58 : 40];
+    assertInsideSolid(...box, label);
+    const colours = census(...box, label);
+    for (const c of ['#986958', '#532838', '#743644'])
+      assert.ok(colours.get(c) > 0, `${label}: drain jaw colour ${c} rendered`);
+    rendered++;
+  }
+  // Braces: truss() fills its box with void ink then only A5 metal[0..4];
+  // that exact six-colour set proves the truss (not bare tiles) was painted.
+  const braceColours = ['#090b1b', ...metal.A5.slice(0, 5)].sort();
+  for (const [x, y, w, h] of braces) {
+    const label = `A5 brace@${x},${y} ${w}x${h}`;
+    assertInsideSolid(x, y, w, h, label);
+    const colours = census(x, y, w, h, label);
+    assert.deepEqual([...colours.keys()].sort(), braceColours, `${label}: truss colours rendered`);
+    rendered++;
+  }
+  assert.equal(rendered, 10, 'A5: all 10 fittings (5 drains + 5 braces) render');
 });
 
 test('intake terrain: broken A1 wall reads air, stays unpainted, floor below gains the lip', () => {

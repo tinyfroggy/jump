@@ -89,7 +89,36 @@ function alcove(p) {
   clearHaze(p, 304, 111, 31, 31);
 }
 
-export const intakeLights = { A1: cradle, A2: sorting, A3: splitShaft, A4: alcove };
+function proving(p) {
+  p.box('#08071c44', 0, 0, 960, 272);
+  // Dusty twilight daylight pouring down the entry drop and across the proving bay.
+  shaft(p, '#dfb58a', 208, 0, 56, -42, 214, 26);
+  pool(p, '#d89a6a', 226, 98, 92, 92, 16);
+  shaft(p, '#c8926e', 114, 102, 26, -34, 150, 20);
+  pool(p, '#08081b', 42, 208, 78, 96, 32);
+  // Focused warm brass inspection lamp framing the pistol stand.
+  shaft(p, '#ffbe66', 426, 150, 28, 0, 106, 24);
+  pool(p, '#ffc46a', 440, 236, 64, 48, 22);
+  // Smoked clerestory light raking across the hanging proving targets.
+  for (const x of [524, 636, 748]) {
+    pool(p, '#dc8b56', x, 88, 60, 82, 15);
+    shaft(p, '#eab16e', x - 14, 42, 22, -44, 178, 20);
+  }
+  pool(p, '#07071a', 678, 172, 74, 58, 30);
+  // Moody furnace-crimson and ochre light behind the Pleading Witness.
+  pool(p, '#cf453a', 832, 174, 118, 98, 11);
+  shaft(p, '#f0ba78', 754, 16, 36, 18, 198, 24);
+  pool(p, '#f0b672', 816, 114, 46, 36, 14);
+  pool(p, '#07071a', 918, 226, 78, 84, 34);
+  // Preserve crisp ink outlines on the Witness's face, pierced chest, and raised hands.
+  clearHaze(p, 818, 112, 32, 28);
+  clearHaze(p, 834, 178, 36, 36);
+  clearHaze(p, 756, 64, 28, 30);
+  clearHaze(p, 892, 138, 24, 20);
+  p.line('#ffd9a070', 1, 798, 94, 816, 86, 836, 92);
+}
+
+export const intakeLights = { A1: cradle, A2: sorting, A3: splitShaft, A4: alcove, A5: proving };
 
 export function paintIntakeLight(p, { id, grid }) {
   intakeLights[id](p);
