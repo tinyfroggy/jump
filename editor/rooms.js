@@ -7,6 +7,8 @@ import { RECTS, CW, CH } from '../js/works/layout.js';
 import { ROOMS } from '../js/works/rooms.js';
 import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY, BLOCK_BASES, keepInView, autoSaver, isPlayKey, openPlay, rememberRoom } from './common.js';
 import { roomMid } from '../js/works/custom-art.js';
+import { LIKE } from '../js/works/custom.js';
+import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds, clampScreens, screenSize, thumbHash } from './room-preview.js';
 import { startIcons, infoTip, icon as uiIcon } from './icons.js';
 import { mergeWork } from './merge.js';
 import { wallBetween, moveRoom, whyNotHere, shiftedRects } from './room-move.js';
@@ -667,24 +669,203 @@ function nextId(d) {
   for (let n = 1; n < 100; n++) if (!RECTS[`${d}${n}`] && !data.rooms[`${d}${n}`]) return `${d}${n}`;
   return null;
 }
+// --- room pictures: thumbnails, district previews, the visual room browser --------------------
+// A room's tile map as a tiny canvas (one pixel per tile, district colours; editor/room-preview.js).
+// Cached by the map's fingerprint and its doors, so the dialogs reopen at once and a room that was
+// just repainted in the editor is still drawn from its newest map.
+const thumbCache = new Map();
+function mapRowsFor(id) {
+  if (open[id]) return open[id].grid.map(l => l.join(''));
+  return data.rooms[id]?.map || data.overrides[id]?.map || MAPS[id] || [];
+}
+const rgbCache = new Map();
+function rgbOf(hex) {
+  if (!rgbCache.has(hex)) rgbCache.set(hex, [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)));
+  return rgbCache.get(hex);
+}
+function thumbCanvasFor(id) {
+  const rows = mapRowsFor(id), cols = Math.max(1, ...rows.map(r => r.length)), height = Math.max(1, rows.length);
+  let doors = [];
+  try { doors = doorsOf(id); } catch { doors = []; }
+  const key = `${id}|${thumbHash(rows)}|${doors.map(d => `${d.to}${d.side}${d.wall}:${d.a}-${d.b}`).join(',')}`;
+  if (thumbCache.has(key)) return thumbCache.get(key);
+  const district = (DISTRICT_INFO[id[0]] || DISTRICT_INFO.A).district;
+  const c = h('canvas', { width: cols, height, class: 'room-thumb', 'aria-hidden': 'true' });
+  const g = c.getContext('2d'), img = g.createImageData(cols, height), px = img.data;
+  let cells = [];
+  try { cells = cellsOf(id); } catch { cells = []; }
+  const inside = cells.length ? (x, y) => cells.some(k => x >= k.c0 && x <= k.c1 && y >= k.r0 && y <= k.r1) : () => true;
+  for (let y = 0; y < height; y++) for (let x = 0; x < cols; x++) {
+    const col = !inside(x, y) ? '#050508' : thumbColor(rows[y] && rows[y][x], district), [r, gr, b] = rgbOf(col), i = (y * cols + x) * 4;
+    px[i] = r; px[i + 1] = gr; px[i + 2] = b; px[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  g.fillStyle = '#f2c46d';
+  for (const d of doors) {
+    const vert = d.side === 'L' || d.side === 'R';
+    for (let k = d.a; k <= d.b; k++) {
+      const x = vert ? d.wall : k, y = vert ? k : d.wall;
+      if (x >= 0 && y >= 0 && x < cols && y < height) g.fillRect(x, y, 1, 1);
+    }
+  }
+  if (thumbCache.size > 80) thumbCache.delete(thumbCache.keys().next().value);
+  thumbCache.set(key, c);
+  return c;
+}
+// Paint `src` into `canvas` (240 x 135) covering it, cropped in the middle.
+function paintCover(canvas, src, smoothing = true) {
+  const g = canvas.getContext('2d');
+  g.imageSmoothingEnabled = smoothing;
+  const target = canvas.width / canvas.height, aspect = src.width / src.height;
+  let sw = src.width, sh = src.height;
+  if (aspect > target) sw = Math.round(src.height * target); else sh = Math.round(src.width / target);
+  const sx = Math.max(0, Math.round((src.width - sw) / 2)), sy = Math.max(0, Math.round((src.height - sh) / 2));
+  g.drawImage(src, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+}
+// How the game paints one representative room of a district (LIKE in js/works/custom.js: A2, B2,
+// C5), baked once with bakeRoomArt and cropped to the middle screen. Null when it cannot be
+// painted; the card then keeps the tile-map thumbnail painted underneath.
+const districtArtCache = new Map();
+function districtArt(district) {
+  if (districtArtCache.has(district)) return districtArtCache.get(district);
+  const like = LIKE[district] || DISTRICT_INFO[district].like;
+  const gridSrc = MAPS[like] || mapRowsFor(like);
+  const grid = gridSrc.map(l => [...l]), cols = Math.max(1, ...grid.map(r => r.length)), rows = Math.max(1, grid.length);
+  const promise = (async () => {
+    try {
+      const ga = await bakeRoomArt(like, grid, cols, rows);
+      if (!ga || !ga.wall) return null;
+      const full = h('canvas', { width: cols * T, height: rows * T }), fg = full.getContext('2d');
+      fg.fillStyle = '#0b0d1e'; fg.fillRect(0, 0, full.width, full.height);
+      if (ga.far) fg.drawImage(ga.far.img, ga.far.x, ga.far.y);
+      fg.drawImage(ga.wall, 0, 0);
+      if (ga.terrain) fg.drawImage(ga.terrain, 0, 0);
+      const mid = roomMid(full.width, full.height);
+      const out = h('canvas', { width: Math.min(480, full.width), height: Math.min(270, full.height) });
+      out.getContext('2d').drawImage(full, mid.x, mid.y, out.width, out.height, 0, 0, out.width, out.height);
+      return out;
+    } catch (e) { console.warn('district preview', e); return null; }
+  })();
+  districtArtCache.set(district, promise);
+  return promise;
+}
+const roomNameFor = id => (data.rooms[id] && data.rooms[id].name) || (ROOMS[id] && ROOMS[id].name) || id;
+function roomsForBrowser() {
+  return sortRoomIds(allIds()).map(id => {
+    const b = boxOf(id), info = DISTRICT_INFO[id[0]] || DISTRICT_INFO.A;
+    return { id, name: roomNameFor(id), district: info.district, districtName: info.name, w: b.w, h: b.h, cols: b.cols, rows: b.rows, isNew: !!data.rooms[id], isEdited: !!data.overrides[id] };
+  });
+}
 function newRoomDialog() {
   const dlg = $('#dlg');
-  const pick = h('select', {}, h('option', { value: 'A' }, 'A · The Intake (cold iron, daylight)'), h('option', { value: 'B' }, 'B · The Vertebrae (furnace, bone)'), h('option', { value: 'C' }, 'C · The Registry (paper, membrane)'));
+  dlg.className = '';
+  let district = 'A';
   const name = h('input', { value: 'New Room', style: 'width:220px' });
   const w = h('input', { type: 'number', min: 1, max: 6, value: 1 }), hh = h('input', { type: 'number', min: 1, max: 6, value: 1 });
+  const sizeBoxes = h('div', { class: 'size-boxes' }), sizeText = h('span', {}, '');
+  function renderSize() {
+    const s = screenSize(w.value, hh.value), info = DISTRICT_INFO[district];
+    sizeBoxes.style.gridTemplateColumns = `repeat(${s.w}, 36px)`;
+    sizeBoxes.replaceChildren(...Array.from({ length: s.w * s.h }, () => h('div', { class: 'size-box', style: `border-color:${info.rock}` })));
+    sizeText.textContent = s.text;
+  }
+  w.oninput = w.onchange = renderSize; hh.oninput = hh.onchange = renderSize;
+  const confirm = () => {
+    placing = { district, name: name.value.trim() || 'New Room', w: clampScreens(w.value), h: clampScreens(hh.value) };
+    $('#maphint').innerHTML = '<b style="color:var(--gold)">Click a free spot on the world map</b> (Esc to cancel).';
+    dlg.close(); drawMap();
+  };
+  const cards = DISTRICT_PREVIEWS.map(info => {
+    const like = LIKE[info.district] || info.like;
+    const cv = h('canvas', { width: 240, height: 135, class: 'district-thumb', 'aria-hidden': 'true' });
+    paintCover(cv, thumbCanvasFor(like), false); // the tile map at once; the painted room follows
+    districtArt(info.district).then(src => { if (src && cv.isConnected) paintCover(cv, src, true); });
+    return h('div', { class: 'district-card', role: 'radio', 'aria-checked': 'false', 'data-district': info.district, tabindex: -1, title: `${info.district} · ${info.name} (${info.desc}) — looks like ${like}`, onclick: () => selectDistrict(info.district) },
+      cv,
+      h('span', { class: 'd-name' }, `${info.district} · ${info.name}`),
+      h('span', { class: 'd-desc' }, info.desc),
+      h('span', { class: 'd-like' }, `looks like ${like}`));
+  });
+  function selectDistrict(d, focus = false) {
+    district = d;
+    for (const c of cards) {
+      const on = c.dataset.district === d;
+      c.classList.toggle('on', on); c.setAttribute('aria-checked', String(on)); c.tabIndex = on ? 0 : -1;
+      if (on && focus) c.focus();
+    }
+    renderSize();
+  }
+  const pickCards = h('div', { class: 'district-cards', role: 'radiogroup', 'aria-label': 'District', onkeydown: e => {
+    const idx = DISTRICT_PREVIEWS.findIndex(p => p.district === district);
+    const move = d => { e.preventDefault(); selectDistrict(DISTRICT_PREVIEWS[(idx + d + DISTRICT_PREVIEWS.length) % DISTRICT_PREVIEWS.length].district, true); };
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') move(1);
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') move(-1);
+    else if (e.key === 'Home') { e.preventDefault(); selectDistrict(DISTRICT_PREVIEWS[0].district, true); }
+    else if (e.key === 'End') { e.preventDefault(); selectDistrict(DISTRICT_PREVIEWS[DISTRICT_PREVIEWS.length - 1].district, true); }
+    else if (e.key === 'Enter') { e.preventDefault(); confirm(); }
+    else if (e.key === ' ') { e.preventDefault(); selectDistrict(district, true); }
+  } }, cards);
+  selectDistrict('A');
   dlg.replaceChildren(h('h3', {}, 'New room'),
-    h('div', { class: 'row' }, h('label', {}, 'District'), pick),
+    h('div', { class: 'row' }, h('label', {}, 'District:'), h('span', { class: 'hint' }, 'pick the look you want (arrow keys, Enter to continue)')),
+    pickCards,
     h('div', { class: 'row' }, h('label', {}, 'Name'), name),
     h('div', { class: 'row' }, h('label', {}, 'Width'), w, infoTip('screens (30 tiles each)')),
     h('div', { class: 'row' }, h('label', {}, 'Height'), hh, infoTip('screens (17 tiles each)')),
+    h('div', { class: 'row' }, h('label', {}, 'Size'), h('div', { class: 'size-preview' }, sizeBoxes, h('span', {}, sizeText), h('span', { class: 'hint' }, 'one box = one screen'))),
     h('p', { class: 'hint' }, 'Next you click a free spot on the world map, next to the room it should connect to.'),
-    h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => {
-      placing = { district: pick.value, name: name.value.trim() || 'New Room', w: Math.max(1, Math.min(6, +w.value)), h: Math.max(1, Math.min(6, +hh.value)) };
-      $('#maphint').innerHTML = '<b style="color:var(--gold)">Click a free spot on the world map</b> (Esc to cancel).';
-      dlg.close(); drawMap();
-    } }, 'Place on the map'), h('button', { onclick: () => dlg.close() }, 'Cancel')));
+    h('div', { class: 'row' }, h('button', { class: 'primary', onclick: confirm }, 'Place on the map'), h('button', { onclick: () => dlg.close() }, 'Cancel')));
   dlg.showModal();
+  const selCard = cards.find(c => c.dataset.district === district);
+  if (selCard) selCard.focus({ preventScroll: true });
 }
+function roomsBrowserDialog() {
+  const dlg = $('#dlg');
+  if (dlg.open) return;
+  dlg.className = 'rooms-dlg';
+  const all = roomsForBrowser();
+  let query = '';
+  const grid = h('div', { class: 'rooms-grid', onkeydown: e => {
+    const cols = Math.max(1, (getComputedStyle(grid).gridTemplateColumns || '').split(' ').filter(Boolean).length) || 1;
+    const delta = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];
+    if (!delta) return;
+    const cards = [...grid.querySelectorAll('.room-card')], idx = cards.indexOf(document.activeElement);
+    if (idx < 0) return;
+    e.preventDefault();
+    cards[Math.max(0, Math.min(cards.length - 1, idx + delta))].focus();
+  } });
+  const count = h('span', { class: 'hint' }, '');
+  function renderGrid() {
+    const list = filterRooms(all, query);
+    count.textContent = query ? `${list.length} matching` : `${list.length} rooms`;
+    grid.replaceChildren(...(list.length ? list.map(room => {
+      const current = cur && room.id === cur.id;
+      return h('button', { type: 'button', class: 'room-card' + (current ? ' on' : ''), 'aria-current': current ? 'true' : undefined, title: `Open ${room.id} · ${room.name} (Enter)`, onclick: () => { dlg.close(); openRoom(room.id); } },
+        h('span', { class: 'room-thumb-wrap' }, thumbCanvasFor(room.id)),
+        h('span', { class: 'room-meta' },
+          h('span', { class: 'room-id' }, room.id, room.isNew ? h('span', { class: 'badge' }, 'new') : room.isEdited ? h('span', { class: 'badge' }, 'edited') : ''),
+          h('span', { class: 'room-name' }, room.name),
+          h('span', { class: 'room-sub' }, `${room.districtName} · ${room.w} × ${room.h} screens`)));
+    }) : [h('div', { class: 'hint', style: 'grid-column:1/-1' }, 'No rooms match that search.')]));
+  }
+  const search = h('input', { type: 'search', placeholder: 'Search by id or name…', 'aria-label': 'Search rooms by id or name',
+    oninput: e => { query = e.target.value; renderGrid(); },
+    onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); const first = grid.querySelector('.room-card'); if (first) first.click(); } } });
+  renderGrid();
+  dlg.replaceChildren(h('h3', {}, 'Rooms'),
+    h('div', { class: 'rooms-search' }, search, count),
+    grid,
+    h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { onclick: () => dlg.close() }, 'Close'), h('span', { class: 'hint' }, 'Scroll the grid for the rest; arrow keys move between rooms.')));
+  dlg.showModal();
+  search.focus();
+}
+// Ctrl+O opens the room browser instead of focusing the header dropdown (the dropdown stays).
+addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || typeof e.key !== 'string' || e.key.toLowerCase() !== 'o') return;
+  e.preventDefault();
+  if ($('#dlg').open) return;
+  roomsBrowserDialog();
+});
 addEventListener('keydown', e => { if (e.key === 'Escape' && placing) { placing = null; $('#maphint').textContent = 'Click a room to open it.'; drawMap(); } });
 function startMove(id) {
   const b = boxOf(id);
@@ -812,7 +993,7 @@ function replaceWork(d) {
 function help() {
   const rows = [['Left drag', 'paint with the brush'], ['Right drag', 'erase (air)'], ['Alt + click', 'pick the tile under the cursor'], ['Wheel', 'zoom'], ['Space + drag, middle drag', 'pan'],
     ['B R O L F I H', 'pencil, filled rect, box, line, bucket, pick, pan'], ['1-7, E', 'rock, plank, crumble, cracked, anchor, spikes, slag; E = air'], ['G, 0, + -', 'grid, fit, zoom'],
-    ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['P', 'play-test this room (saves first; also works after using a dropdown)'], ['Tab', 'Tiles / Art layers'],
+    ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['Ctrl+O', 'browse rooms as pictures'], ['P', 'play-test this room (saves first; also works after using a dropdown)'], ['Tab', 'Tiles / Art layers'],
     ['Art: click', 'select a picture, or place the picked drawing'], ['Art: drag', 'move (Shift: in steps of 8)'], ['Art: arrows', 'nudge 1 pixel (Shift: 8)'], ['Art: Delete, Ctrl+D', 'remove, duplicate'], ['Art: [ ]', 'send back / bring forward']];
   const dlg = $('#dlg');
   dlg.replaceChildren(h('h3', {}, 'Room editor'),
@@ -844,25 +1025,32 @@ function setMode(m) {
 }
 
 // The room as the game paints it (its baked sky, back wall and terrain), for placing pictures
-// around the shipped art. Built on demand; null when the room has no art module.
-let ART_MODS = null;
-async function bakeGameArt() {
-  if (!ART_MODS) {
+// around the shipped art. Built on demand; null when the room has no art module. bakeRoomArt
+// paints any room (used for the district previews in New room); bakeGameArt is the current room.
+let ART_MODS = null, artModsPromise = null;
+function loadArtMods() {
+  if (ART_MODS) return Promise.resolve(ART_MODS);
+  if (!artModsPromise) artModsPromise = (async () => {
     try {
       const [rooms, world, grid, env, custom] = await Promise.all([import('../js/works/art/rooms/index.js'), import('../js/works/art/astra/world.js'), import('../js/works/art/grid.js'), import('../js/env/env.js'), import('../js/works/custom.js')]);
       custom.CUSTOM.scenery = {}; // the game's copy of the art layers stays out of the preview
       ART_MODS = { ROOM_ART: rooms.ROOM_ART, room: world.room, richGrid: grid.richGrid, opts: { ...env.ENV_OPTS } };
     } catch (e) { console.warn('room art preview', e); ART_MODS = { failed: e }; }
-  }
-  if (ART_MODS.failed) return null;
-  const id = cur.id, { w, h: hh } = roomPx();
+    return ART_MODS;
+  })();
+  return artModsPromise;
+}
+async function bakeRoomArt(id, gridRows, cols, rows) {
+  await loadArtMods();
+  if (!ART_MODS || ART_MODS.failed) return null;
+  const w = cols * T, hh = rows * T;
   const scene = ART_MODS.ROOM_ART[id] || ART_MODS.room(() => {});
-  const level = { glyph: cur.grid, cols: cur.w, rows: cur.h, width: w, height: hh, def: { id }, kind: null };
+  const level = { glyph: gridRows, cols, rows, width: w, height: hh, def: { id }, kind: null };
   const mid = roomMid(w, hh);
   const f = { id, level, grid: ART_MODS.richGrid(level), opts: ART_MODS.opts, view: { w: 480, h: 270 }, cam: { x: mid.x, y: mid.y }, t: 0, world: { t: 0 }, noHud: true };
   try {
     const st = scene.bake ? scene.bake(f) : null;
-    const out = { id, version: cur.grid.map(l => l.join('')).join(''), far: null, wall: null, terrain: null, mid };
+    const out = { id, version: gridRows.map(l => l.join('')).join(''), far: null, wall: null, terrain: null, mid };
     if (st && st.far && st.wall) {
       out.far = { img: st.far, x: Math.round(mid.x * (1 - st.k)), y: Math.round(mid.y * (1 - st.k)) };
       const wall = document.createElement('canvas'); wall.width = w; wall.height = hh;
@@ -883,6 +1071,7 @@ async function bakeGameArt() {
     return out;
   } catch (e) { console.warn('room art preview', e); return null; }
 }
+const bakeGameArt = () => bakeRoomArt(cur.id, cur.grid, cur.w, cur.h);
 let baking = false;
 function ensureGameArt() {
   const v = cur.grid.map(l => l.join('')).join('');
@@ -1155,6 +1344,7 @@ async function boot() {
     brushSearch.onkeydown = e => { if (e.key === 'Escape' && brushSearch.value) { brushSearch.value = ''; brushQuery = ''; buildBrushes(); } };
   }
   $('#room').onchange = e => openRoom(e.target.value);
+  $('#roomsBtn').onclick = roomsBrowserDialog;
   $('#new').onclick = newRoomDialog;
   $('#undo').onclick = () => restore(cur.hist, cur.redo);
   $('#redo').onclick = () => restore(cur.redo, cur.hist);
