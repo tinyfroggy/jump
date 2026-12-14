@@ -7,11 +7,11 @@ import { MAPS } from '../js/works/room-maps.js';
 import { HEALTH } from '../js/works/run.js';
 import { VESSELS } from '../tools/works/secrets.mjs';
 
-test('vessels: seven in the maps, each behind a cracked face', () => {
+test('vessels: the maps hold exactly the Vessels listed in secrets.mjs, each behind a cracked face', () => {
   const found = [];
   for (const [id, m] of Object.entries(MAPS)) m.forEach((l, r) => [...l].forEach((ch, c) => { if (ch === 'o') found.push([id, c, r]); }));
-  assert.equal(found.length, VESSELS.length);
-  assert.equal(found.length, 7);
+  assert.deepEqual(found.map(([id]) => id).sort(), VESSELS.map(v => v.room).sort(), 'one Vessel per listed room');
+  assert.ok(found.length >= 7, 'no Vessel was lost (lower this only when one is removed on purpose)');
   for (const [id, c, r] of found) {
     const m = MAPS[id];
     // the Vessel's cell is enclosed: no open air path along its row without a cracked tile first
