@@ -20,14 +20,16 @@ function arena() {
   return g.map(r => r.join(''));
 }
 let cell = 80;
-for (const [id, boss] of [['ZW', 'counterweight'], ['ZR', 'registrar']]) {
+for (const [id, boss] of [['ZW', 'counterweight'], ['ZR', 'registrar'], ['ZM', 'weighmaster'], ['ZS', 'scrivener']]) {
   ROOMS[id] = { name: `Test ${id}`, district: 'A', zone: 'Test', zoneId: 'wk_intake', custom: true, boss, map: arena() };
   RECTS[id] = [[cell, 40, 2, 1]];
   cell += 3;
 }
 
 test('custom boss: the flag of a new room is its own, a shipped room keeps the old one', () => {
-  assert.deepEqual(GAME_BOSSES, ['counterweight', 'registrar', 'clerk']);
+  // All seven: the three story bosses and the four optional mini bosses (vessel fights), each
+  // reusable in a room of your own.
+  assert.deepEqual(GAME_BOSSES, ['counterweight', 'registrar', 'clerk', 'weighmaster', 'matron', 'abbess', 'scrivener']);
   assert.equal(bossFlag('B6', ROOMS.B6), 'boss:counterweight');
   assert.equal(bossFlag('C8', ROOMS.C8), 'boss:registrar');
   assert.equal(bossFlag('ZW', ROOMS.ZW), 'boss:counterweight@ZW');
@@ -52,6 +54,19 @@ test('custom boss: once beaten in that room it stays beaten there', () => {
   s.world.works.flags.add('boss:counterweight@ZW');
   works.devEnterRoom(s.world, 'ZW');
   assert.equal(s.world.works.boss, null);
+});
+
+test('custom boss: the mini bosses are there in a new room too, with their own win flag', () => {
+  resetStorage();
+  const s = worksSim(null);
+  for (const [id, boss] of [['ZM', 'weighmaster'], ['ZS', 'scrivener']]) {
+    works.devEnterRoom(s.world, id);
+    const B = s.world.works.boss;
+    assert.ok(B, `${boss} is in ${id}`);
+    assert.equal(B.name, boss);
+    assert.equal(B.flag, `boss:${boss}@${id}`);
+    assert.equal(B.custom, true);
+  }
 });
 
 test('custom boss: a Registrar in a new room is a fight, not the ending', () => {

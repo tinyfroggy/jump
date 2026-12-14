@@ -27,6 +27,11 @@ export const TRAP_RULES = {
   bell: { tolls: 4, toll: 0.9, reach: 14, rest: 0.4 },
 };
 
+// A room of your own may carry traps too: rooms[id].traps in its custom data (custom.js), in
+// exactly this shape. makeTraps(roomId, mine) uses those when given (and non-empty), else the
+// shipped list above. The Room editor's Traps settings (editor/rooms/) write them; the author
+// tool checks them (tools/works/custom-apply.mjs checkTraps) before a save can reach the game.
+//
 // Positions in room tiles. metronome: the prop's feet (c, r = the floor row) and its bands
 // [c0, c1] on spike row `row` (the floor is row + 1). lantern: the pivot (c, r) and its panes
 // (tiles c0..c1 on row r, `w` tiles a pane). bell: the pivot (c, r) under the ceiling.
@@ -41,8 +46,8 @@ export const TRAPS = {
 
 // --- state ----------------------------------------------------------------------------------------
 // run.traps = { t, list: [...], flip } for the current room (null where there are none).
-export function makeTraps(roomId) {
-  const defs = TRAPS[roomId];
+export function makeTraps(roomId, mine) {
+  const defs = Array.isArray(mine) && mine.length ? mine : TRAPS[roomId];
   if (!defs) return null;
   const list = defs.map(d => {
     const s = { ...d, x: (d.c + 0.5) * TILE, y: d.r * TILE };

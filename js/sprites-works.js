@@ -1898,10 +1898,218 @@ Object.assign(window.SPRITES_ENV = window.SPRITES_ENV || {}, {
   },
 });
 // MV-04 extras: base looks for the new foes and the Clerk's drones (the Works art replaces them).
-window.SPRITES.wk_hanged = window.SPRITES.wk_carrier;
-window.SPRITES.wk_flayer = window.SPRITES.wk_tracker;
-window.SPRITES.wk_crier = window.SPRITES.wk_eye;
 window.SPRITES.wk_clerk_face = window.SPRITES.wk_reg_face;
+// Miniatures of the Hanged, the Flayer and the Crier for the editors' cards and single-tile
+// brushes, drawn to look like the foes themselves (a hanging purple penitent, a red diver, a
+// blue-robed crier): the cards used to borrow the Carrier's, the Tracker's and the Eye's
+// pictures, so these three looked like other enemies entirely. The game draws the real,
+// larger art (js/works/art/actors/claude/); these are only the editor's small pictures.
+window.SPRITES.wk_hanged = {
+  palette: { '.': null, x: '#171931', p: '#6d4a8a', v: '#4a2f63', s: '#c9b8e8', f: '#e8dcc0', r: '#96334a' },
+  frames: [[
+    '......x.......',
+    '.....x.x......',
+    '....x...x.....',
+    '....x.ppp.....',
+    '...xppffppx...',
+    '...xpffffpx...',
+    '....pfxfp.....',
+    '...xppppppx...',
+    '..xpvvppvvpx..',
+    '..xpvvppvvpx..',
+    '..xvvppppvvx..',
+    '...xvvppvvx...',
+    '....xvvvvx....',
+    '.....xvvx.....',
+    '....x.x.x.....',
+    '....r...r.....',
+  ]],
+};
+window.SPRITES.wk_flayer = {
+  palette: { '.': null, x: '#171931', r: '#c03c46', o: '#e0643c', f: '#ff4c26', w: '#fffbd5', b: '#8a6a3a' },
+  frames: [[
+    'rr...........rr.',
+    'rrr.........rrr.',
+    'xrrr..xx..rrrx..',
+    '.xrrroooorrx....',
+    '..xrofffforx....',
+    '..xrofwfwfox....',
+    '...xoooooox.....',
+    '....xooxxo......',
+    '.....xbbx.......',
+    '....x....x......',
+    '...r......r.....',
+  ]],
+};
+window.SPRITES.wk_crier = {
+  palette: { '.': null, x: '#171931', b: '#4a6fa5', d: '#33507c', s: '#c9d8ec', f: '#e8dcc0', m: '#171931', r: '#c03c46' },
+  frames: [[
+    '.....xxxx.....',
+    '....xssssx....',
+    '....xsxxsx....',
+    '....xssssx....',
+    '....xmmmmx....',
+    '...xbbbbbbx...',
+    '..xbbbbbbrbx..',
+    '..xbbbbbbbbx..',
+    '..xdbbbbbbx...',
+    '..xdbbbbdbx...',
+    '..xdbbbbdbx...',
+    '...xdbbdbx....',
+    '...xddbbddx...',
+    '....xdddx.....',
+    '...xddxddx....',
+    '...xdx..xdx...',
+    '...xx....xx...',
+  ]],
+};
+// Miniatures of the four optional mini bosses for the editors' cards (the game's
+// own pictures of them are the cast art in js/works/art/actors/, too large and procedural for
+// a card): the Weighmaster on stilts with his balance, the Stitch Matron with her red spool,
+// the Cog Abbess under her saw halo, and the Scrivener ledger on quill legs.
+window.SPRITES.wm_body = {
+  palette: { '.': null, x: '#171931', b: '#916039', g: '#ffca42', f: '#ff4c26', s: '#c8c8d0', w: '#fffbd5', k: '#3a2a1c' },
+  frames: [[
+    '....b......b....',
+    '...bbb....bbb...',
+    '...bgb.bbgbgb...',
+    '....bbbbbb......',
+    '.....xxxx.......',
+    '....xwwx........',
+    '....xwwx....xx..',
+    '...bbxxbb..xffx.',
+    '..b..xx..b.xffff',
+    '.....xx....xfffx',
+    '....x..x...xfx..',
+    '...x....x...x...',
+    '...x....x...x...',
+    '..xx....xx..xx..',
+    '..x......x..x...',
+    '..x......x..x...',
+  ]],
+};
+window.SPRITES.mt_body = {
+  palette: { '.': null, x: '#171931', r: '#c03c46', e: '#e2564a', s: '#d8c8d8', f: '#f3e6f0', b: '#8a5ad0', n: '#c8c8d0' },
+  frames: [[
+    '.......ee.......',
+    '......erere.....',
+    '.....xrrrrx.....',
+    '....xffffffx....',
+    '....xfxfffx.....',
+    '....xffffffx....',
+    '....xrrrrrrx....',
+    '..n.xrrerrrx.n..',
+    '...xxrrrrrrxx...',
+    '..xssrrrrrrssx..',
+    '..xssrrrrrrssx..',
+    '..xssxrrxsssx...',
+    '...x.xrrx.x.....',
+    '....x.r.r.x.....',
+    '....x..x..x.....',
+    '...xx..x..xx....',
+  ]],
+};
+window.SPRITES.ab_body = {
+  palette: { '.': null, x: '#171931', g: '#ffca42', b: '#916039', p: '#5d4370', v: '#2b2848', f: '#fffbd5', r: '#93283c' },
+  frames: [[
+    '...g..g..g..g...',
+    '..gggggggggggg..',
+    '.gvgvgvgvgvgvg..',
+    '..gggggggggggg..',
+    '...g..g..g..g...',
+    '......xx........',
+    '.....xvvx.......',
+    '....xvffvx......',
+    '....xvvvvx......',
+    '...xvppppvx.....',
+    '..xvvppppvvx....',
+    '..xpprrpprpx....',
+    '..xvvppppvvx....',
+    '...xvvppvvx.....',
+    '....xvvvvx......',
+    '....x.x.x.......',
+  ]],
+};
+window.SPRITES.sc_body = {
+  palette: { '.': null, x: '#171931', l: '#4a3a78', d: '#2c2145', p: '#c9b8e8', w: '#fffbd5', i: '#171931', q: '#d8cfa8' },
+  frames: [[
+    '....xxxxxxxxxx....',
+    '...xllllllllllx...',
+    '...xldlllldldx....',
+    '...xlllllllllx....',
+    '...xllxlllxlxx....',
+    '....xxxxxxxxxx....',
+    '.....x..x..x......',
+    '....x...x...x.....',
+    '...x.....x.....x..',
+    '...q.....q.....q..',
+    '....q....q....q...',
+  ]],
+};
+window.SPRITES.sc_head = {
+  palette: { '.': null, x: '#171931', i: '#07060d', w: '#fffbd5', g: '#8fc3c6' },
+  frames: [[
+    '....xxxx....',
+    '...xiiiiix..',
+    '..xiiwwiix..',
+    '..xiwiiwix..',
+    '..xiiiiiiix.',
+    '...xiiiiix..',
+    '....xxxx....',
+  ]],
+};
+// Pictures of the three trap machines for the editors' cards (the Tolling Walk's machinery,
+// js/works/traps.js; the game draws the larger cast art in js/works/art/actors/traps.js).
+window.SPRITES.wk_trap_metro = {
+  palette: { '.': null, x: '#171931', w: '#6b4630', d: '#3a2415', b: '#d69c52', g: '#ffca42', f: '#ff4c26' },
+  frames: [[
+    '......x.......',
+    '.....xbx......',
+    '....xwxbx.....',
+    '....xdddx.....',
+    '...xddxddx....',
+    '...xddxddx....',
+    '..xddxddxddx..',
+    '..xddbbddx....',
+    '..xddxddx.....',
+    '.xxxxxxxxxx...',
+    '.xbbbbbbbbbx..',
+    '..xxxxxxxxx...',
+  ]],
+};
+window.SPRITES.wk_trap_lantern = {
+  palette: { '.': null, x: '#171931', b: '#9c6438', g: '#ffca42', w: '#fffbd5', f: '#ff4c26' },
+  frames: [[
+    '......x......',
+    '.....xbx.....',
+    '....xbbbx....',
+    '....xgggx....',
+    '...xgwggwx...',
+    '...xgggggx...',
+    '...xgwggwx...',
+    '....xgggx....',
+    '....xbbbx....',
+    '.....xbx.....',
+    '....x...x....',
+    '...gg...gg...',
+  ]],
+};
+window.SPRITES.wk_trap_bell = {
+  palette: { '.': null, x: '#171931', b: '#9c6438', g: '#d69c52', w: '#ffe295', d: '#6b4630' },
+  frames: [[
+    '......xx......',
+    '.....xbbx.....',
+    '....xbbbbx....',
+    '...xbbbbbbx...',
+    '..xbbggggbbx..',
+    '..xbgwwwwgbx..',
+    '..xbbggggbbx..',
+    '..xbbbbbbbbx..',
+    '.xbbbbbbbbbbx.',
+    '.xddddddddddx.',
+    '..x..x..x..x..',
+  ]],
+};
 // A miniature of the Veil Saint for the editor's single-tile brush.
 window.SPRITES.wk_veil = {
   palette: { '.': null, x: '#110e21', b: '#d69c52', w: '#ffe295', a: '#e8bd8a', t: '#438587', r: '#96334a', f: '#ff4c26' },

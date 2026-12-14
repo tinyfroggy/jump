@@ -7,6 +7,7 @@ import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, worldOf, WORLD_RE, MAIN
 import { RECTS } from '../../js/works/layout.js';
 import { roomSoundErrors } from '../../js/works/room-sound.js';
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/boss-moves.js';
+import { TRAP_RULES } from '../../js/works/traps.js';
 import { EFFECTS } from '../../js/works/art/astra/library.js';
 import { animErrors } from '../../js/works/art-anim.js';
 
@@ -196,7 +197,39 @@ export function checkArt(R, errors) {
     errors.push(...roomSoundErrors(id, def));
     // One of the game's bosses in a new room (the Room editor's Boss setting).
     if (def && def.boss != null && !GAME_BOSSES.includes(def.boss)) errors.push(`${id}: unknown boss '${def.boss}'`);
+    if (def && def.traps != null) errors.push(...trapErrors(id, def.traps, R[id]));
   }
+}
+
+// A new room's trap machines (the Room editor's Traps settings; js/works/traps.js reads this
+// exact shape): known kinds, every number in room tiles and inside the room, spike bands and
+// lantern panes well-formed. c may be a half tile (B14's bells hang at 68.5), the rest are tiles.
+export function trapErrors(id, traps, rect) {
+  const out = [];
+  if (!Array.isArray(traps)) return [`${id} traps: must be a list of trap machines`];
+  const cols = rect ? rect.w : Infinity, rows = rect ? rect.h : Infinity;
+  const inRoom = (v, max) => Number.isFinite(v) && v >= 0 && v <= max;
+  traps.forEach((t, i) => {
+    const at = `${id} trap ${i + 1}`;
+    if (!t || typeof t !== 'object' || Array.isArray(t)) { out.push(`${at}: not a trap machine`); return; }
+    if (!TRAP_RULES[t.kind]) { out.push(`${at}: unknown trap kind '${t.kind}' (metronome, lantern or bell)`); return; }
+    if (!inRoom(t.c, cols) || !inRoom(t.r, rows)) out.push(`${at}: its place (${t.c}, ${t.r}) is outside the room`);
+    if (t.kind === 'metronome') {
+      if (!Number.isInteger(t.row) || t.row < 0 || t.row >= rows) out.push(`${at}: the spike row must be a row of the room`);
+      if (!Array.isArray(t.bands) || !t.bands.length) out.push(`${at}: needs spike bands like [[8, 12], [15, 19]]`);
+      else for (const b of t.bands) {
+        if (!Array.isArray(b) || b.length !== 2 || !Number.isInteger(b[0]) || !Number.isInteger(b[1]) || b[0] < 0 || b[1] >= cols || b[1] <= b[0])
+          out.push(`${at}: bad spike band ${JSON.stringify(b)} (two tile columns inside the room, like [8, 12])`);
+      }
+    }
+    if (t.kind === 'lantern') {
+      const p = t.panes || {};
+      if (!Number.isInteger(p.c0) || !Number.isInteger(p.c1) || !Number.isInteger(p.r) || !Number.isInteger(p.w)
+        || p.c0 < 0 || p.c1 >= cols || p.c1 < p.c0 || p.r < 0 || p.r >= rows || p.w < 1)
+        out.push(`${at}: its panes need a start and end column, a row and a width in tiles (like B14's panes over the slag pit)`);
+    }
+  });
+  return out;
 }
 
 // A boss's fight plan (editor/bosses/): 1-3 phases, each starting at a health fraction
