@@ -13,6 +13,10 @@
     #settings .row label { min-width: 50px; }
     #settings select { width: 136px; max-width: 136px; }
     .boss-card { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; cursor: pointer; }
+    .game-boss { display: flex; gap: 8px; align-items: flex-start; border-style: dashed; }
+    .game-boss canvas { image-rendering: pixelated; background: #08070c; border: 1px solid var(--line); flex: none; }
+    .game-boss .acts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+    .game-boss .acts button { font-size: 11px; padding: 2px 6px; }
     .boss-card.on { border-color: var(--gold); background: var(--sel); }
     .boss-card canvas { width: 56px; height: 40px; image-rendering: pixelated; background: #08070c; border: 1px solid var(--line); border-radius: 3px; flex: none; }
     .boss-card .nm { color: var(--text); font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -54,6 +58,8 @@
     <aside>
       <h2 data-icon="skull">Your bosses</h2>
       <div class="list" id="list"></div>
+      <h2 data-icon="crown">From the game</h2>
+      <div class="list" id="gameBosses"></div>
       <h2 data-icon="pencil">Boss</h2>
       <div id="settings"></div>
       <h2 data-icon="check">Checks</h2>

@@ -5,7 +5,7 @@
 import { MAPS, DOOR_TABLE } from '../../js/works/room-maps.js';
 import { RECTS, CW, CH } from '../../js/works/layout.js';
 import { ROOMS } from '../../js/works/rooms.js';
-import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY, BLOCK_BASES, keepInView, autoSaver, isPlayKey, openPlay, rememberRoom } from '../shared/common.js';
+import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY, BLOCK_BASES, keepInView, autoSaver, isPlayKey, openPlay, rememberRoom, lastRoom } from '../shared/common.js';
 import { worldFromGame, finishCheck } from '../../js/works/progress.js';
 import { intakeLights, paintIntakeLight, paintEdgeShadows } from '../../js/works/art/astra/lighting.js';
 import { EFFECTS, effectCanvas } from '../../js/works/art/astra/library.js';
@@ -32,6 +32,8 @@ import { rememberRecent } from '../shared/recent.js';
 import { maybeStartTour, startTour } from './tour.js';
 import { downloadShareFile } from '../shared/share.js';
 import { initPlayData, drawPlayData, togglePlayData, mapTintForRoom, refreshPlayData } from './play-data.js';
+import { levelChecklist, checklistProgress } from './level-checklist.js';
+import { GAME_BOSSES, GAME_BOSS_INFO, bossLabel, bossRoomAdvice, NEW_ROOM_PIECES, PIECE_CHOICES, PIECE_SETTING, syncPieceParams } from '../shared/game-things.js';
 
 const T = 16; // layer pixels per tile
 let data = EMPTY();
@@ -46,6 +48,7 @@ const collapsedGroups = (() => { try { return parseCollapsedGroups(localStorage.
 let mode = 'tiles';         // 'tiles' | 'art'
 const view = { zoom: 2, x: 0, y: 0 };
 let hover = null, drag = null, spaceDown = false, placing = null, flash = null;
+let bossForNewRoom = null; // a game boss asked for (#boss=) while a game room was open: it goes in the next new room
 let cutting = false;         // Art layers: cutting a piece out of the room's painted art
 let doorDrag = null, doorSel = -1, doorGhostAdd = null, doorHits = []; // draggable doors on the canvas (door-drag.js)
 
@@ -360,17 +363,21 @@ function repaint(c, r) {
 }
 function commit() {
   const map = cur.grid.map(l => l.join(''));
-  if (cur.isNew) data.rooms[cur.id].map = map;
-  else if (map.join('\n') === (MAPS[cur.id] || []).join('\n') && !(data.overrides[cur.id])) return;
+  if (cur.isNew) {
+    const r = data.rooms[cur.id];
+    r.map = map;
+    r.params = syncPieceParams(r.params, map).params; // one setting per NPC, gun, module and lore plate
+  } else if (map.join('\n') === (MAPS[cur.id] || []).join('\n') && !(data.overrides[cur.id])) return;
   else data.overrides[cur.id] = { ...(data.overrides[cur.id] || {}), map };
   setDirty(true);
   renderParams();
-  if (data.rooms[cur.id] && data.rooms[cur.id].start) renderProps(); // the Goal hint follows what is painted
+  if (data.rooms[cur.id] && (data.rooms[cur.id].start || data.rooms[cur.id].boss)) renderProps(); // the Goal and boss hints follow what is painted
 }
 let auto = null, edits = 0;
 let liveChecks = null, saveCalls = 0; // live problem checks (editor/rooms/live-checks.js); saves in flight
 function setDirty(v) {
   dirty = v; if (v) edits++;
+  guideSoon();
   $('#state').innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>';
   if (v && auto) auto.poke();
   if (v && liveChecks) liveChecks.poke();
@@ -697,6 +704,38 @@ function setBrush(ch) {
   for (const b of document.querySelectorAll('#brushes .brush')) { const on = b.dataset.ch === ch; b.classList.toggle('on', on); if (b.hasAttribute('aria-pressed')) b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
   if (tool === 'pick' || tool === 'pan') setTool('pencil');
 }
+// Pick a brush from outside the panel (the Library, a hint's button, #brush=c): open its group,
+// clear the search, show it, and switch to painting tiles. False if there is no such brush here.
+function brushGroupOf(ch) {
+  if (ch.startsWith('blk:')) return 'blocks';
+  if (data.foes[ch]) return 'custom';
+  return GLYPHS[ch] ? GLYPHS[ch].group : null;
+}
+function useBrush(ch) {
+  const grp = brushGroupOf(ch);
+  if (!grp || (ch.startsWith('blk:') && !data.blocks[ch.slice(4)])) return false;
+  if (grp === 'special' && cur.isNew && !NEW_ROOM_PIECES.includes(ch)) { toast(`${GLYPHS[ch].name} only goes in the game's own rooms.`, 4000); return false; }
+  if (mode === 'art') setMode('tiles');
+  collapsedGroups.delete(grp);
+  brushQuery = ''; if ($('#brushSearch')) $('#brushSearch').value = '';
+  buildBrushes();
+  setBrush(ch);
+  const tile = [...document.querySelectorAll('#brushes .brush')].find(b => b.dataset.ch === ch);
+  if (tile) { tile.scrollIntoView({ block: 'nearest' }); tile.focus({ preventScroll: true }); }
+  return true;
+}
+// A game boss in a room of your own (rooms[id].boss): the fight, its gates and anchor.
+function setRoomBoss(k) {
+  const r = data.rooms[cur.id];
+  if (!r) return;
+  if (k && GAME_BOSSES.includes(k)) r.boss = k; else delete r.boss;
+  etrack('room_boss', { boss: k || 'none' });
+  setDirty(true); renderProps();
+  if (!k) return;
+  const todo = bossRoomAdvice(k, cur.grid.map(l => l.join('')));
+  if (todo.length) { useBrush(todo[0].brush); toast(`${bossLabel(k)} fights here. ${todo.map(a => a.text).join(' ')}`, 6000); }
+  else toast(`${bossLabel(k)} fights here. Play the room to try it.`, 4000);
+}
 addEventListener('keydown', e => {
   if (isPlayKey(e)) { e.preventDefault(); if (e.shiftKey) playtestTab(); else playHere(); return; }
   if (e.target.closest('input, textarea, select, dialog')) return;
@@ -744,11 +783,10 @@ function toggleBrushGroup(id) {
 // While searching, every group with a match is shown open; the remembered open/closed state
 // (localStorage, COLLAPSED_GROUPS_KEY) applies again when the search is cleared.
 function buildBrushes() {
-  const defs = [['terrain', 'Terrain'], ['blocks', 'Your blocks'], ['hazard', 'Hazards'], ['foe', 'Enemies'], ['custom', 'Your enemies'], ['item', 'Items'], ['special', 'Shipped-room pieces']];
+  const defs = [['terrain', 'Terrain'], ['blocks', 'Your blocks'], ['hazard', 'Hazards'], ['foe', 'Enemies'], ['custom', 'Your enemies'], ['item', 'Items'], ['special', cur && cur.isNew ? 'Game pieces' : 'Shipped-room pieces']];
   const GI = { terrain: 'tiles', blocks: 'star', hazard: 'warn', foe: 'skull', custom: 'crown', item: 'gem', special: 'room' };
   const groups = [];
   for (const [grp, title] of defs) {
-    if (grp === 'special' && cur && cur.isNew) continue;
     if (grp === 'blocks') {
       const names = Object.keys(data.blocks).filter(n => data.sprites[data.blocks[n].art]).sort();
       groups.push({ id: grp, title, gi: GI[grp], items: names.map(n => { const b = data.blocks[n];
@@ -758,6 +796,9 @@ function buildBrushes() {
     }
     let list = grp === 'custom' ? Object.keys(data.foes).sort() : Object.keys(GLYPHS).filter(ch => GLYPHS[ch].group === grp);
     if (grp === 'item' && curWorld() === MAIN) list = list.filter(ch => ch !== 'F'); // the Goal only goes in a separate map's rooms
+    // A room of your own takes the game's pieces that need no hand-made links: boss gates and anchor,
+    // NPCs, guns, modules, the Hook and lore plates (their settings are under Texts and settings).
+    if (grp === 'special' && cur && cur.isNew) list = list.filter(ch => NEW_ROOM_PIECES.includes(ch));
     groups.push({ id: grp, title, gi: GI[grp], items: list.map(ch => {
       const G = GLYPHS[ch] || {}, f = data.foes[ch];
       const name = f ? f.name : G.name;
@@ -822,7 +863,40 @@ function refreshUi() {
   renderWorldPicker();
   const from = $('#from');
   from.replaceChildren(h('option', { value: '' }, 'arrive: default'), ...doorsOf(cur.id).map(d => h('option', { value: d.to }, `from ${d.to}`)));
-  buildBrushes(); renderProps(); renderDoors(); renderParams(); renderArt(); drawMap(); draw();
+  buildBrushes(); renderProps(); renderDoors(); renderParams(); renderArt(); renderGuide(); drawMap(); draw();
+}
+// --- make a level (editor/rooms/level-checklist.js) -------------------------------------------------
+// The steps from an empty room of yours to one worth playing, ticked off as you paint. Each open
+// step does its fix on a click: picks the brush, shows the panel, saves or plays.
+const PLAYED_KEY = 'jump-editor:played';
+const mapSig = map => { let x = 0; for (const ch of map.join('\n')) x = (x * 31 + ch.charCodeAt(0)) | 0; return String(x); };
+function playedNow(id) { try { return (JSON.parse(localStorage.getItem(PLAYED_KEY) || '{}'))[id] === mapSig(cur.grid.map(l => l.join(''))); } catch { return false; } }
+function markPlayed(id) {
+  try { const all = JSON.parse(localStorage.getItem(PLAYED_KEY) || '{}'); all[id] = mapSig(cur.grid.map(l => l.join(''))); localStorage.setItem(PLAYED_KEY, JSON.stringify(all)); } catch { /* private window */ }
+}
+let guideT = 0;
+function renderGuide() {
+  clearTimeout(guideT); guideT = 0;
+  const box = $('#levelGuideBox'), r = cur && data.rooms[cur.id];
+  if (!box) return;
+  box.hidden = !r;
+  if (!r) return;
+  const steps = levelChecklist({ map: cur.grid.map(l => l.join('')), doors: doorsOf(cur.id).length, boss: r.boss, played: playedNow(cur.id), saved: !dirty, foeGlyphs: Object.keys(data.foes) });
+  const p = checklistProgress(steps);
+  $('#levelGuideCount').textContent = `${p.done} of ${p.total}`;
+  $('#levelGuide').replaceChildren(...steps.map(s => h('button', { 'data-noicon': '', class: `lg-step${s.done ? ' done' : ''}${s.optional ? ' opt' : ''}${p.next && p.next.id === s.id ? ' next' : ''}`, title: s.done ? `${s.label}: done` : s.hint,
+    onclick: () => guideFix(s) },
+    h('span', { class: 'lg-box', 'aria-hidden': 'true' }, s.done ? '✓' : ''),
+    h('span', { class: 'lg-text' }, s.label, s.optional ? h('span', { class: 'lg-opt' }, ' (if you like)') : '', !s.done && p.next && p.next.id === s.id ? h('span', { class: 'lg-hint' }, s.hint) : ''))));
+}
+const guideSoon = () => { if (!guideT) guideT = setTimeout(renderGuide, 250); };
+function guideFix(s) {
+  etrack('level_step', { step: s.id, done: s.done });
+  const f = s.fix || {};
+  if (f.brush) { if (useBrush(f.brush)) toast(s.hint, 4500); }
+  else if (f.panel) { const el = $(`#${f.panel}`); if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); } toast(s.hint, 5000); }
+  else if (f.save) save();
+  else if (f.play) playHere();
 }
 // Room templates (editor/rooms/room-templates-ui.js): previews are painted with paintTile itself
 // (the preview grid swapped in for cur), so a card looks exactly like the room canvas.
@@ -861,6 +935,12 @@ function renderProps() {
       h('option', { value: '' }, 'district default'), ...shippedIds().map(s => h('option', { value: s, selected: r.like === s }, `like ${s} ${ROOMS[s] ? ROOMS[s].name : ''}`)))));
     out.push(buildSoundSection({ roomId: id, def: r, onChange: () => setDirty(true) }));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Size'), `${b.w} x ${b.h} screens (${b.cols} x ${b.rows} tiles)`));
+    out.push(h('div', { class: 'row' }, h('label', {}, 'Boss'),
+      h('select', { id: 'roomBoss', title: 'One of the game\'s bosses fights in this room', onchange: e => setRoomBoss(e.target.value) },
+        h('option', { value: '' }, 'none'), ...GAME_BOSSES.map(k => h('option', { value: k, selected: r.boss === k }, `${bossLabel(k)} (from ${GAME_BOSS_INFO[k].room})`))),
+      infoTip('The boss fights here as in its own room: the Boss gates (G) close while it runs and it hangs at the Boss anchor (K). Beating it here never counts as beating the original, and the Registrar here does not end the game.')));
+    if (r.boss) for (const a of bossRoomAdvice(r.boss, cur.grid.map(l => l.join(''))))
+      out.push(h('div', { class: 'msg' }, h('span', { class: 'warn' }, a.text), ' ', h('button', { onclick: () => useBrush(a.brush) }, `Pick ${a.brush}`)));
     out.push(h('div', { class: 'row' }, h('button', { onclick: () => openRoomTemplates({ dlg: $('#dlg'), roomId: id, cols: b.cols, rows: b.rows, cells: cellsOf(id), doors: doorsOf(id), isEmpty: isStarterMap(), paintPreview: paintTemplatePreview, apply: applyRoomTemplate }) }, 'Start from a template…')));
     if (r.start) {
       out.push(h('div', { class: 'row' }, h('label', {}, 'Map'), h('input', { value: r.worldName || '', title: 'The map\'s name, shown on the title screen under Your maps',
@@ -879,6 +959,7 @@ function renderProps() {
   } else {
     out.push(h('div', { class: 'row' }, h('label', {}, 'Id'), h('b', {}, id), data.overrides[id] ? h('span', { class: 'badge' }, 'edited') : ''));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Name'), ROOMS[id] ? ROOMS[id].name : id));
+    if (ROOMS[id] && ROOMS[id].boss) out.push(h('div', { class: 'row' }, h('label', {}, 'Boss'), bossLabel(ROOMS[id].boss), infoTip('Put this boss in a room of your own: open the room, then pick it under Boss.')));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Size'), `${b.w} x ${b.h} screens (${b.cols} x ${b.rows} tiles)`));
     out.push(buildSoundSection({ roomId: id, def: null }));
     if (data.overrides[id]) out.push(h('div', { class: 'row' }, h('button', { class: 'danger', onclick: () => revert(id) }, 'Revert to the shipped map')));
@@ -920,6 +1001,15 @@ function renderParams() {
     if (!signs.length) out.push(h('div', { class: 'hint' }, 'Place a Sign (S) to write a message for the player.'));
     signs.forEach(([c, rr], i) => out.push(h('div', { class: 'item' }, h('div', { class: 'hint' }, `Sign ${i + 1} at ${c}, ${rr}`),
       h('textarea', { rows: 2, oninput: e => { r.params.S[i] = e.target.value; setDirty(true); } }, r.params.S[i]))));
+    // NPCs, guns, modules and lore plates: which one each is, in reading order (js/works/run.js).
+    const synced = syncPieceParams(r.params, cur.grid.map(l => l.join('')));
+    if (synced.changed) Object.assign(r, { params: synced.params });
+    for (const ch of Object.keys(PIECE_CHOICES)) readingOrder(ch).forEach(([c, rr], i) => out.push(h('div', { class: 'row' },
+      h('label', { title: `${GLYPHS[ch].name} at ${c}, ${rr}` }, `${shortBrushLabel(GLYPHS[ch].name)} ${i + 1}`),
+      h('select', { title: `${PIECE_SETTING[ch]} (the ${GLYPHS[ch].name.toLowerCase()} at ${c}, ${rr})`, onchange: e => { r.params[ch][i] = e.target.value; setDirty(true); } },
+        PIECE_CHOICES[ch].map(o => h('option', { value: o.id, selected: o.id === r.params[ch][i] }, o.label))),
+      h('button', { class: 'ghost', title: 'Show it on the map', onclick: () => focusTile(c, rr) }, 'Show'))));
+    if (['g', 'm', 'k'].some(ch => readingOrder(ch).length)) out.push(h('div', { class: 'hint' }, 'A gun, a module or the Hook is picked up once per save: a player who already has it finds nothing there.'));
   } else {
     const params = (ROOMS[id] && ROOMS[id].params) || {};
     for (const ch of PARAM_GLYPHS) {
@@ -1232,7 +1322,7 @@ addEventListener('keydown', e => {
   if ($('#dlg').open) return;
   roomsBrowserDialog();
 });
-addEventListener('keydown', e => { if (e.key === 'Escape' && placing) { placing = null; $('#maphint').textContent = MAP_HINT; drawMap(); } });
+addEventListener('keydown', e => { if (e.key === 'Escape' && placing) { placing = null; bossForNewRoom = null; $('#maphint').textContent = MAP_HINT; drawMap(); } });
 function startMove(id) {
   const b = boxOf(id);
   placing = { move: id, w: b.w, h: b.h };
@@ -1252,6 +1342,7 @@ function createRoom({ district, name, w, h: hh, x, y }) {
   setDirty(true);
   openRoom(id);
   toast(n ? `${id} created with a door to ${n}` : `${id} created: it has no neighbour yet, so no door`);
+  if (bossForNewRoom) { const k = bossForNewRoom; bossForNewRoom = null; setRoomBoss(k); }
 }
 // A separate map: one start room (P on its floor, the default ground) at the top left of its own
 // grid. Everything else is up to the designer; the player starts there with the sword only.
@@ -1382,12 +1473,14 @@ const playPanel = createPlayPanel({
 });
 async function playHere() {
   etrack('playtest', { from: $('#from').value, inside: true });
+  if (cur) { markPlayed(cur.id); guideSoon(); }
   await playPanel.open();
 }
 // Shift+P: the old new-tab play-test (the tab opens at once, then waits for the save).
 async function playtestTab() {
   const from = $('#from').value;
   etrack('playtest', { from, tab: true });
+  if (cur) { markPlayed(cur.id); guideSoon(); }
   const ok = await openPlay(playPanel.tabUrl(), dirty ? () => save() : null);
   if (!ok) toast('Fix the problems first (see Checks).');
 }
@@ -1963,6 +2056,7 @@ async function boot() {
   const want = /room=([ABC]\d{1,2})/.exec(location.hash);
   const wantTile = /tile=(\d+),(\d+)/.exec(location.hash); // e.g. from the Text editor: centre this tile
   const wantArt = /mode=art/.test(location.hash);
+  const asked = location.hash; // opening the room rewrites the address: read what was asked for first
   setDirty(false);
   if (up) auto = autoSaver(() => save(true)); else $('#autosave').closest('label').hidden = true;
   liveChecks = createLiveChecks({
@@ -1981,12 +2075,14 @@ async function boot() {
   });
   liveChecks.start();
   resize();
-  openRoom(want && (RECTS[want[1]] || data.rooms[want[1]]) ? want[1] : 'A1');
+  const known = id => !!id && !!(RECTS[id] || data.rooms[id]);
+  openRoom(want && known(want[1]) ? want[1] : known(lastRoom()) ? lastRoom() : 'A1');
   maybeStartTour();
   updateProgressChip();
   setBrush('#');
   if (wantArt) setMode('art');
   if (wantTile) focusTile(+wantTile[1], +wantTile[2]);
+  askedFor(asked);
   // The Studio (or a link) asks for another place: #room=A4&mode=art&tile=3,5.
   addEventListener('hashchange', () => {
     const room = /room=([ABC]\d{1,2})/.exec(location.hash), tile = /tile=(\d+),(\d+)/.exec(location.hash);
@@ -1994,6 +2090,32 @@ async function boot() {
     const m = /mode=art/.test(location.hash) ? 'art' : 'tiles';
     if (room && m !== mode) setMode(m);
     if (tile) focusTile(+tile[1], +tile[2]);
+    askedFor(location.hash);
   });
+}
+// The Library asks for something to place: #brush=c (a brush in the room open now) or
+// #boss=counterweight (that boss in the room open now, if it is one of yours). Done once: the
+// address then goes back to the room, so a reload does not do it again.
+function askedFor(hash) {
+  const b = /(?:^|[#&])brush=([^&]+)/.exec(hash), k = /(?:^|[#&])boss=([a-z]+)/.exec(hash);
+  if (!b && !k) return;
+  if (b) {
+    const ch = decodeURIComponent(b[1]);
+    if (useBrush(ch)) toast(`Brush: ${ch.startsWith('blk:') ? ch.slice(4) : data.foes[ch] ? data.foes[ch].name : GLYPHS[ch].name}. Paint it into ${cur.id}, or open another room first.`, 4500);
+    else toast('That piece is not a brush here.', 3500);
+  }
+  if (k) {
+    if (!GAME_BOSSES.includes(k[1])) toast('That is not one of the game\'s bosses.');
+    else if (!cur.isNew) {
+      // A game room keeps its own boss: make a room for this one (or open one of yours and pick it under Room › Boss).
+      bossForNewRoom = k[1];
+      newRoomDialog();
+      const dlg = $('#dlg');
+      dlg.querySelector('h3').after(h('p', { class: 'hint boss-for', 'data-icon': 'crown' }, `This room is for ${bossLabel(k[1])}. Pick its look, then click a free spot on the map. (To put it in a room you already made, open that room and pick it under Room › Boss.)`));
+      dlg.addEventListener('close', () => { if (!placing) bossForNewRoom = null; }, { once: true });
+    }
+    else setRoomBoss(k[1]);
+  }
+  location.hash = `room=${cur.id}${mode === 'art' ? '&mode=art' : ''}`;
 }
 boot();

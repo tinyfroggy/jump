@@ -31,10 +31,13 @@ Each port is its own origin, so saves and settings never mix. In the Works, all 
 
 ## Developer tools
 
-With the dev server running, open http://127.0.0.1:8080/editor/ (or your port). That is **JUMP Studio**: every editor in one window, with a rail of workspaces on the left (Alt+1 to Alt+6), one search for everything (Ctrl+K), one save light and one Play button. How it is built is in `editor/README.md`.
+With the dev server running, open http://127.0.0.1:8080/editor/ (or your port). That is **JUMP Studio**: every editor in one window, with a rail of workspaces on the left (Alt+1 to Alt+7), one search for everything (Ctrl+K), one save light and one Play button, which opens the game beside the editors and reloads it on every save. How it is built is in `editor/README.md`.
 
 - **Home**: what to make, what you have made, recent work, sharing.
+- **Library** (`editor/library/`): everything in the game (its 13 enemies, 3 bosses, people, hero poses, blocks, items, room pieces, weapons and other art) and everything you made, with the rooms each is used in. Pick one to place it in a room, make your own copy, or redraw it in the game.
 - **World › Rooms** (`editor/rooms/`): paint room tiles, enemies and items, add new rooms and doors, validate, save and play-test.
+  - **Your rooms can hold the game's pieces:** the three game bosses (Room › Boss, with a Boss anchor `K` and Boss gates `G`), people, guns, modules, the Hook and lore plates, each with a setting for who or which one. A game boss in your room is its own fight, won per room (`boss:<name>@<room>`); only the Registrar in its own hall ends the game. Levers, lifts, hatches and shutters stay in the game's own rooms.
+  - **Make a level:** a new room shows a checklist (a door, ground, something to fight, a boss's anchor and gates, saved, played) with a button for each next step (`editor/rooms/level-checklist.js`).
 - **World › Rooms › Art layers** (Tab): place drawings on a room's sky, back and front layers (position, size, depth/parallax, see-through, repeat, animation), set the room's sky colours or hide its back wall.
 - **World › Can it be finished?** (`editor/progress/`): walks the doors and locks with the saved data.
 - **Art** (`editor/art/`): pixel art up to 512 x 512 with palettes, brushes, shapes and frames. A drawing can become an enemy or boss (size 1-4, health up to 999, boss bar), a block (drawn over a game tile and behaving like it), or a reskin of any game sprite or enemy kind (`reskins`, including `player_*` and `weapon_*`).

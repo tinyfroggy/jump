@@ -13,6 +13,7 @@ import { buildIndex, search, KIND_LABEL } from './search.js';
 import { $, h, loadData, serverUp, lastRoom, frameCanvas, toast } from '../shared/common.js';
 import { startIcons, icon } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
+import { createPlayDock } from './play-dock.js';
 
 const frames = new Map(); // page -> { el, ready, dirty, stale, hash, queue: [msg] }
 let current = null;       // the view shown
@@ -93,6 +94,7 @@ addEventListener('message', e => {
     // Everyone else is now behind.
     for (const g of frames.values()) if (g !== f) { g.stale = true; g.warned = false; }
     renderChrome();
+    if (dock) dock.notifySaved();
   }
   if (m.type === 'studio:open') {
     const v = viewById(m.target) || viewForPage(m.target);
@@ -212,9 +214,10 @@ $('#finder').addEventListener('click', e => { if (e.target === $('#finder')) $('
 // --- keys and play ----------------------------------------------------------------------------------
 const KEYS = [
   ['Ctrl+K', 'Find anything: a room, a drawing, an enemy, an action'],
-  ['Alt+1 … Alt+6', 'Home, World, Art, Characters, Writing, Play data'],
+  ['Alt+1 … Alt+7', 'Home, Library, World, Art, Characters, Writing, Play data'],
   ['Ctrl+S', 'Save now (the editors also save by themselves a few seconds after a change)'],
-  ['P', 'Play: in the Room editor, plays this room; in the Art editor, the room you last opened'],
+  ['P', 'Play: in the Room editor, plays this room over the map; in the Art editor, the room you last opened'],
+  ['Play button', 'The game beside the editors: change something, it saves, the game reloads. Drag its edge to resize'],
   ['Ctrl+Z / Ctrl+Y', 'Undo / redo, in the Room and Art editors'],
   ['?', 'This list'],
 ];
@@ -226,19 +229,30 @@ function openKeys() {
     h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => dlg.close() }, 'Close')));
   dlg.showModal();
 }
+// Play opens the game in a panel beside the editors (editor/studio/play-dock.js), at the room open
+// in the Room editor, else the room you last opened. Work still unsaved saves by itself within a
+// few seconds, and the game reloads then.
+let dock = null;
+const roomOf = f => { const m = /(?:^|[#&])room=([^&]+)/.exec((f && f.hash) || ''); return m ? decodeURIComponent(m[1]) : null; };
+async function dockRooms() {
+  const [shipped, data] = await Promise.all([roomNames(), loadData().catch(() => ({ rooms: {} }))]);
+  const mine = Object.entries(data.rooms || {}).filter(([id]) => !(id in shipped)).map(([id, r]) => [id, (r && r.name) || 'yours']);
+  return [...Object.entries(shipped), ...mine];
+}
 async function play() {
-  const rooms = frames.get('rooms');
-  if (current === 'rooms' && rooms && rooms.ready) { send(rooms, { type: 'studio:press', selector: '#play' }); return; }
+  if (!dock) dock = createPlayDock({ host: $('#frames'), rooms: dockRooms });
+  if (dock.isOpen()) { dock.close(); return; }
+  const room = (current === 'rooms' && roomOf(frames.get('rooms'))) || lastRoom() || 'A1';
+  await dock.open(room);
   const dirty = [...frames.values()].filter(f => f.dirty).map(f => (viewForPage(f.page) || {}).label);
-  const room = lastRoom();
-  window.open(room ? `../?playtest=${encodeURIComponent(room)}` : '../', 'jump-playtest');
-  if (dirty.length) toast(`Not in the game yet: unsaved work in ${dirty.join(', ')}.`, 4000);
+  if (dirty.length) toast(`${dirty.join(', ')}: your latest change saves in a moment, and the game reloads then.`, 4000);
+  etrack('studio_play', { room });
 }
 
 addEventListener('keydown', e => {
   const k = String(e.key || '').toLowerCase();
   if ((e.ctrlKey || e.metaKey) && !e.altKey && k === 'k') { e.preventDefault(); openFinder(); return; }
-  if (e.altKey && !e.ctrlKey && !e.metaKey && /^[1-6]$/.test(e.key)) { e.preventDefault(); goWorkspace(+e.key); return; }
+  if (e.altKey && !e.ctrlKey && !e.metaKey && /^[1-7]$/.test(e.key)) { e.preventDefault(); goWorkspace(+e.key); return; }
   if (e.key === '?' && !e.target.closest('input, textarea, dialog')) { e.preventDefault(); openKeys(); }
 });
 addEventListener('beforeunload', e => { if ([...frames.values()].some(f => f.dirty)) { e.preventDefault(); e.returnValue = ''; } });

@@ -4,6 +4,7 @@
 // - Buttons without data-icon get one from their text when it is a common action (Save, Delete, …).
 // - class "ic" (icon only) hides the text: it shows when the pointer rests on the button, with the
 //   button's title (keys like "Ctrl+Z" are shown as keys).
+// - data-noicon on an element keeps it as it is (no icon, no label span).
 // - Every title in the page becomes a quick styled tip instead of the browser's slow one.
 // - <div class="hint" data-fold> moves into an (i) tip on the heading before it.
 
@@ -127,6 +128,7 @@ const GUESS = [
 const clean = t => t.replace(/^[+▶↻←]\s*/, '').replace(/\s*[→…]$/, '').trim();
 
 function decorate(el) {
+  if (el.hasAttribute('data-noicon')) return; // laid out by its page (a checklist row)
   if (el.tagName === 'DIV' && el.classList.contains('hint') && el.hasAttribute('data-fold')) return fold(el);
   // it already has an icon of its own (maybe inside its own layout; an (i) tip does not count)
   if ([...el.querySelectorAll('svg.ic')].some(s => !s.closest('.info'))) return;

@@ -293,3 +293,14 @@ export function trimHistory(list, maxBytes) {
   if (keep > 0) list.splice(0, keep);
   return list;
 }
+
+// A game sprite as a drawing of your own: a deep copy (palette, frames, fps). A game enemy's last
+// frame is its white hit flash, and drawings of your own blink when hit instead, so a last frame
+// that is all white is dropped (`flash` says so).
+export function copyForEditing(src) {
+  const sprite = JSON.parse(JSON.stringify({ palette: src.palette, frames: src.frames, fps: src.fps || 6 }));
+  const last = sprite.frames[sprite.frames.length - 1];
+  const flash = sprite.frames.length > 1 && last.join('').split('').filter(c => sprite.palette[c]).every(c => /^#fff(fff)?$/i.test(sprite.palette[c]));
+  if (flash) sprite.frames.pop();
+  return { sprite, flash };
+}

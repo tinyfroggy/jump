@@ -12,7 +12,8 @@ import { WORKSPACES } from '../studio/workspaces.js';
 
 // The big buttons: each opens its view and starts the thing (presses that page's button).
 const MAKE = [
-  { label: 'New room', blurb: 'Paint a room tile by tile and link it with doors.', icon: 'tiles', view: 'rooms', press: '#new', tone: 'gold' },
+  { label: 'Make a level', blurb: 'A new room, with a checklist that shows the next step.', icon: 'tiles', view: 'rooms', press: '#new', tone: 'gold' },
+  { label: 'Reuse from the game', blurb: 'Every enemy, boss, block and item: put it in your rooms or copy it.', icon: 'grid', view: 'library', tone: 'ice' },
   { label: 'New drawing', blurb: 'Pixel art for a character, block, item or background.', icon: 'image', view: 'art', press: '#new', tone: 'ice' },
   { label: 'New enemy', blurb: 'Pick how it moves, how tough it is and how it looks.', icon: 'skull', view: 'enemies', press: '#new', tone: 'fire' },
   { label: 'New boss', blurb: 'A big fight in phases, with a health bar.', icon: 'crown', view: 'bosses', press: '#new', tone: 'fire' },

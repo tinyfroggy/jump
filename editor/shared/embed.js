@@ -6,7 +6,7 @@
 // - Inside the Studio it tells the Studio where it is (its hash), whether it has unsaved work (its
 //   footer #state) and when it saved; links to another editor open that editor in the Studio, and
 //   links to the game open the game's own tab.
-// - Ctrl+K (find anything) and Alt+1…6 (workspaces) work from inside any page.
+// - Ctrl+K (find anything) and Alt+1…7 (workspaces) work from inside any page.
 // - The Studio can move the page (a new hash) and press one of its buttons (#new: New room, …).
 
 const STUDIO_PATH = /\/editor\/(?:index\.html)?$/;
@@ -72,7 +72,7 @@ if (studio) {
   addEventListener('keydown', e => {
     const k = String(e.key || '').toLowerCase();
     if ((e.ctrlKey || e.metaKey) && !e.altKey && k === 'k') { e.preventDefault(); e.stopPropagation(); post({ type: 'studio:find' }); return; }
-    if (e.altKey && !e.ctrlKey && !e.metaKey && /^[1-6]$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); post({ type: 'studio:workspace', n: +e.key }); }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && /^[1-7]$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); post({ type: 'studio:workspace', n: +e.key }); }
   }, true);
 
   // The Studio's requests.

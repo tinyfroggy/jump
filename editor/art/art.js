@@ -973,13 +973,32 @@ function copyGameSprite(k) {
   if (!s || !s.frames || !s.frames[0]) return;
   const w = s.frames[0][0].length, hh = s.frames[0].length;
   if (w > MAXPX || hh > MAXPX) return toast(`${k} is bigger than ${MAXPX} x ${MAXPX}.`);
-  const copy = JSON.parse(JSON.stringify({ palette: s.palette, frames: s.frames, fps: s.fps || 6 }));
-  // A game enemy's last frame is its white hit flash: custom enemies blink instead, so drop it.
-  const last = copy.frames[copy.frames.length - 1];
-  const flash = copy.frames.length > 1 && last.join('').split('').filter(c => copy.palette[c]).every(c => /^#fff(fff)?$/i.test(copy.palette[c]));
-  if (flash) copy.frames.pop();
+  const { sprite: copy, flash } = L.copyForEditing(s); // without a game enemy's white hit-flash frame
   addSprite(uniqueName(k.replace(/^wk_|^en_|^ch_/, 'my_')), copy);
   if (flash) toast('Copied without its last frame (the white hit flash): the game blinks a hit enemy instead.', 5000);
+}
+// Redraw a game sprite: your copy of it takes its place in the game (data.reskins), so every room
+// that shows it shows yours. Hero poses go through the hero kit's way (one palette for the hero).
+function redrawGameSprite(k) {
+  if (!GAME[k]) return toast(`${k} is not a game sprite.`);
+  const old = data.reskins[k];
+  if (old && data.sprites[old]) { select(old); return toast(`"${old}" already replaces ${k} in the game: draw over it.`, 4000); }
+  if (/^player_/.test(k)) return drawPose(k);
+  copyGameSprite(k);
+  if (!name) return;
+  data.reskins[k] = name;
+  etrack('redraw_game', { key: k });
+  setDirty(true); renderList();
+  toast(`"${name}" now replaces ${k} in the game. Draw over it!`, 4500);
+}
+// The Library (or a link) asks: #copy=<game key> (a copy to draw on) or #redraw=<game key>. Done
+// once: the address then names the new drawing, so a reload does not copy it again.
+function askedFor(hash) {
+  const c = /(?:^|[#&])copy=([a-z0-9_]+)/.exec(hash), r = /(?:^|[#&])redraw=([a-z0-9_]+)/.exec(hash);
+  if (!c && !r) return false;
+  if (r) redrawGameSprite(r[1]); else copyGameSprite(c[1]);
+  location.hash = name ? `sprite=${name}` : '';
+  return true;
 }
 function spritePickerDialog() {
   const dlg = $('#dlg');
@@ -1105,8 +1124,10 @@ async function boot() {
   const first = location.hash, want = /sprite=([a-z0-9_]+)/.exec(first);
   select(want && data.sprites[want[1]] ? want[1] : Object.keys(data.sprites).sort()[0] || null);
   if (/herokit/.test(first)) openHeroKit();
+  askedFor(first);
   // The Studio (or a link) asks for another drawing (#sprite=x) or the hero kit (#herokit).
   addEventListener('hashchange', () => {
+    if (askedFor(location.hash)) return;
     if (/herokit/.test(location.hash)) { if (!$('#dlg').open) openHeroKit(); return; }
     if ($('#dlg').open && $('#dlg').querySelector('.hk')) { $('#dlg').close(); return; }
     const w = /sprite=([a-z0-9_]+)/.exec(location.hash);

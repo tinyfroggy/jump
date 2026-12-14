@@ -13,6 +13,8 @@
 export const WORKSPACES = [
   { id: 'home', label: 'Home', icon: 'home', blurb: 'Start here: what to make, your recent work, sharing.',
     views: [{ id: 'home', label: 'Home', page: 'home' }] },
+  { id: 'library', label: 'Library', icon: 'grid', blurb: 'Everything in the game and everything you made: place it, copy it or redraw it.',
+    views: [{ id: 'library', label: 'Library', page: 'library', icon: 'grid' }] },
   { id: 'world', label: 'World', icon: 'tiles', blurb: 'Rooms, doors, enemies and items, and whether the game can be finished.',
     views: [
       { id: 'rooms', label: 'Rooms', page: 'rooms', icon: 'tiles' },

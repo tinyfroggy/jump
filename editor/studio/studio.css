@@ -90,3 +90,19 @@ dialog.keys { width: min(560px, 92vw); }
   .findbox { display: none; }
   .savepill { max-width: 160px; }
 }
+
+/* --- the game beside the editors (play-dock.js) --------------------------------------------------- */
+.frames { --dockw: 560px; }
+.frames.docked iframe.page, .frames.docked .loading { width: calc(100% - var(--dockw)); right: auto; }
+.frames.dock-dragging iframe { pointer-events: none; }
+.playdock { position: absolute; top: 0; right: 0; bottom: 0; width: var(--dockw); display: flex; flex-direction: column; background: #07080f; border-left: 1px solid var(--line); border-right: 0; padding: 0; overflow: visible; z-index: 4; box-shadow: -10px 0 24px rgba(0, 0, 0, .35); }
+.playdock[hidden] { display: none; }
+.dock-grip { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; cursor: ew-resize; z-index: 1; }
+.dock-grip:hover, .frames.dock-dragging .dock-grip { background: linear-gradient(90deg, transparent 3px, var(--gold) 3px, var(--gold) 5px, transparent 5px); }
+.dock-bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.dock-bar .grow { flex: 1; }
+.dock-title { font-weight: 700; display: inline-flex; align-items: center; gap: 4px; }
+.dock-bar select { max-width: 170px; }
+.dock-game { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.dock-frame { width: 100%; height: 100%; border: 0; background: #000; display: block; }
+.dock-foot { padding: 4px 8px; font-size: 11px; color: var(--dim); border-top: 1px solid var(--line); }

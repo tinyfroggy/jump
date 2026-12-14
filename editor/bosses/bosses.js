@@ -6,6 +6,8 @@
 import { $, h, toast, download, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, rowsCanvas, BEHAVIOURS, EMPTY, autoSaver } from '../shared/common.js';
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
+import { GAME_BOSSES, GAME_BOSS_INFO } from '../shared/game-things.js';
+import { openView } from '../shared/embed.js';
 import { BOSS_MOVES, BOSS_MOVE_IDS, BOSS_FIGHT_LIMITS, makeMove, starterFight } from '../../js/works/boss-moves.js';
 import { sanitizeFight, createFightState, stepFight, fightNow } from '../../js/works/boss-fight.js';
 import { RoomLevel } from '../../js/chapter/room-level.js';
@@ -110,6 +112,23 @@ function renderList() {
       h('span', {}, h('span', { class: 'nm' }, f.name || 'Boss'), h('br'),
         h('span', { class: 'sub' }, `#${gl} · ${f.hp} health · ${f.size || 1}× big${nph ? ` · ${nph} phase${nph > 1 ? 's' : ''}` : ' · no fight yet'}`)));
     return card;
+  }));
+}
+// The game's own bosses: not edited here (their fights are code), but you can put one in a room of
+// yours or redraw it.
+function renderGameBosses() {
+  const box = $('#gameBosses'); if (!box) return;
+  box.replaceChildren(...GAME_BOSSES.map(k => {
+    const b = GAME_BOSS_INFO[k], s = GAME[b.sprite];
+    const cv = document.createElement('canvas'); cv.width = 56; cv.height = 40;
+    const img = s && frameCanvas(s, 0);
+    if (img) { const g = cv.getContext('2d'); g.imageSmoothingEnabled = false; const z = Math.min(cv.width / img.width, cv.height / img.height); g.drawImage(img, (cv.width - img.width * z) / 2, (cv.height - img.height * z) / 2, img.width * z, img.height * z); }
+    return h('div', { class: 'item game-boss', title: b.blurb }, cv,
+      h('span', {}, h('b', {}, b.name), h('div', { class: 'sub' }, `${b.hp} health · ${b.phases} phases · in ${b.room}`), h('div', { class: 'sub' }, b.blurb),
+        h('div', { class: 'acts' },
+          h('button', { 'data-icon': 'tiles', title: 'Make it fight in the room you have open in the Room editor (one of yours)', onclick: () => openView('rooms', { inner: `boss=${k}` }) }, 'Put in my room'),
+          h('button', { 'data-icon': 'pencil', title: 'Draw over its picture: yours replaces it in the game', onclick: () => openView('art', { inner: `redraw=${b.sprite}` }) }, 'Redraw'),
+          h('button', { 'data-icon': 'eye', title: `Open ${b.room}, its room`, onclick: () => openView('rooms', { inner: `room=${b.room}` }) }, `Open ${b.room}`))));
   }));
 }
 function selectBoss(gl) {
@@ -542,7 +561,7 @@ async function boot() {
   selGlyph = wantBoss() || bossGlyphs()[0] || null;
   // The Studio (or a link) asks for another boss: #boss=7.
   addEventListener('hashchange', () => { const gl = wantBoss(); if (gl && gl !== selGlyph) selectBoss(gl); });
-  renderList(); renderSettings(); renderPalette(); renderPhases(); renderPhasePick(); resetPreview();
+  renderList(); renderGameBosses(); renderSettings(); renderPalette(); renderPhases(); renderPhasePick(); resetPreview();
   requestAnimationFrame(loop);
 }
 boot();

@@ -12,6 +12,10 @@
     .list .item.on { border-color: var(--gold); background: var(--sel); }
     .list .item canvas { image-rendering: pixelated; background: #08070c; border: 1px solid var(--line); flex: none; }
     .list .item .sub { color: var(--dim); font-size: 11px; }
+    .list .list-head { margin: 12px 0 4px; }
+    .list .list-head:first-child { margin-top: 0; }
+    .list .item.game { border-style: dashed; }
+    .list .item.game:hover { border-style: solid; border-color: var(--gold); }
     .stage { display: grid; place-items: start center; padding: 14px; overflow: auto; }
     .previewBox { width: min(620px, 100%); }
     #preview { width: 100%; height: auto; display: block; image-rendering: pixelated; background: #08070c; border: 1px solid var(--line); border-radius: 4px; }
@@ -44,7 +48,7 @@
   </header>
   <main>
     <aside>
-      <h2 data-icon="skull">Your enemies</h2>
+      <h2 data-icon="skull">Enemies</h2>
       <div class="list" id="enemyList"></div>
       <div class="hint" style="margin-top:8px" data-fold>Place an enemy in a room with the Room editor: it is under “Your enemies” by its number (1 to 9). Draw its picture in the Art editor first, then pick it here.</div>
     </aside>

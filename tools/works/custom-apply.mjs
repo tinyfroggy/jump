@@ -3,7 +3,7 @@
 // generated grid after the density pass and the Vessels (their doors are carved again on top, so an
 // editor can never block a door). Every problem is pushed to `errors` in the author tool's words.
 import { room } from './world.mjs';
-import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, worldOf, WORLD_RE, MAIN_WORLD } from '../../js/works/custom.js';
+import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, worldOf, WORLD_RE, MAIN_WORLD, GAME_BOSSES } from '../../js/works/custom.js';
 import { RECTS } from '../../js/works/layout.js';
 import { roomSoundErrors } from '../../js/works/room-sound.js';
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/boss-moves.js';
@@ -192,7 +192,11 @@ export function checkArt(R, errors) {
   }
   // A new room's own music and ambience (the editor's Sound section): known game tracks and
   // room sounds only, so a typo can never reach the game as a silent or wrong room.
-  for (const [id, def] of Object.entries(CUSTOM.rooms || {})) errors.push(...roomSoundErrors(id, def));
+  for (const [id, def] of Object.entries(CUSTOM.rooms || {})) {
+    errors.push(...roomSoundErrors(id, def));
+    // One of the game's bosses in a new room (the Room editor's Boss setting).
+    if (def && def.boss != null && !GAME_BOSSES.includes(def.boss)) errors.push(`${id}: unknown boss '${def.boss}'`);
+  }
 }
 
 // A boss's fight plan (editor/bosses/): 1-3 phases, each starting at a health fraction

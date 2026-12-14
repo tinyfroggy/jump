@@ -6,6 +6,8 @@
 import { $, h, toast, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, EMPTY, autoSaver } from '../shared/common.js';
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
+import { GAME_ENEMIES } from '../shared/game-things.js';
+import { copyForEditing } from '../art/art-logic.js';
 import { MAPS } from '../../js/works/room-maps.js';
 import { createEnemy, updateEnemy, registerEnemyKind, enemyKindDef } from '../../js/entities/enemy.js';
 import { STEP } from '../../js/config.js';
@@ -139,18 +141,27 @@ function commit(patch) {
 function renderList() {
   const box = $('#enemyList'); if (!box) return;
   const digits = Object.keys(data.foes).sort();
+  const fromGame = [h('h2', { class: 'list-head', 'data-icon': 'tiles' }, 'From the game'),
+    h('div', { class: 'hint' }, 'Click one to make your own enemy from it: its look, how it moves and its health, ready to change.'),
+    ...Object.entries(GAME_ENEMIES).map(([gl, g]) => {
+      const s = GAME[g.sprite];
+      return h('div', { class: 'item game', role: 'button', tabindex: '0', title: `${g.name}: ${g.blurb} Click to make your own copy.`, onclick: () => copyFromGame(gl), onkeydown: e => { if (e.key === 'Enter') copyFromGame(gl); } },
+        s ? thumb(frameCanvas(s, 0), 40) : h('span', {}, '?'),
+        h('span', {}, h('b', {}, g.name), h('div', { class: 'sub' }, `${g.hp} health · ${movementOf(g.base).label}`), h('div', { class: 'sub' }, `glyph ${gl} · make my own`)));
+    })];
+  const mineHead = h('h2', { class: 'list-head', 'data-icon': 'star' }, 'Yours');
   if (!digits.length) {
-    box.replaceChildren(h('div', { class: 'hint' }, 'No enemies yet. '), h('button', { 'data-icon': 'plus', onclick: () => newEnemy() }, 'New enemy'));
+    box.replaceChildren(mineHead, h('div', { class: 'hint' }, 'No enemies yet. '), h('button', { 'data-icon': 'plus', onclick: () => newEnemy() }, 'New enemy'), ...fromGame);
     return;
   }
-  box.replaceChildren(...digits.map(d => {
+  box.replaceChildren(mineHead, ...digits.map(d => {
     const f = normalizeFoe(data.foes[d]), s = spriteFrames(f.sprite);
     const pic = s ? thumb(frameCanvas(s, 0), 40) : h('span', {}, '?');
     const bits = [`${f.hp} health`, ...(f.speed !== 1 ? [`${f.speed}× speed`] : []), ...(f.damage !== 1 ? [`hurts ${f.damage}`] : []), ...(f.size > 1 ? [`${f.size}× big`] : [])];
     return h('div', { class: 'item' + (d === glyph ? ' on' : ''), onclick: () => select(d), title: `Enemy ${d}: ${f.name}` },
       pic,
       h('span', {}, h('b', {}, f.name), f.boss ? h('span', { class: 'badge' }, 'BOSS') : '', h('div', { class: 'sub' }, `Enemy ${d} · ${movementOf(f.base).label}`), h('div', { class: 'sub' }, bits.join(' · '))));
-  }));
+  }), ...fromGame);
 }
 
 // --- settings -----------------------------------------------------------------------------------------
@@ -268,6 +279,41 @@ function newEnemy() {
   setDirty(true);
   select(d);
   toast(`Enemy ${d} made. Pick its drawing and how it moves, then watch it move in the middle.`);
+}
+// Your own enemy from one of the game's: a copy of its drawing (saved straight away, so the Art
+// editor and the game have it), its behaviour's base, its health and whether it floats.
+async function copyFromGame(gl) {
+  const g = GAME_ENEMIES[gl];
+  if (!g) return toast('That is not one of the game\'s enemies.');
+  const d = nextFreeDigit(data.foes);
+  if (!d) return toast('All nine enemy numbers (1–9) are in use: delete one first.');
+  let sprite = '';
+  const src = GAME[g.sprite];
+  if (src && src.frames && src.frames[0]) {
+    const latest = await loadData();
+    let n = `my_${g.sprite.replace(/^wk_/, '')}`, i = 2;
+    while (latest.sprites[n] || data.sprites[n]) n = `my_${g.sprite.replace(/^wk_/, '')}_${i++}`;
+    const { sprite: copy } = copyForEditing(src);
+    copy.kind = 'enemy';
+    latest.sprites[n] = copy;
+    const r = await saveSections({ sprites: latest.sprites });
+    if (r.ok) { data.sprites[n] = copy; sprite = n; }
+    else toast('Could not save its drawing (is the dev server running?): it borrows another look for now.', 5000);
+  }
+  if (!sprite) sprite = Object.keys(data.sprites).sort()[0] || '';
+  data.foes[d] = foeToSave({}, { name: `My ${g.name}`, base: g.base, hp: g.hp, sprite, air: !!g.air, size: 1, speed: 1, damage: 1 });
+  etrack('copy_game_enemy', { from: gl, digit: d });
+  setDirty(true);
+  select(d);
+  toast(`Enemy ${d}: your own ${g.name}${g.own ? ` (it moves like a ${movementOf(g.base).label.toLowerCase()} one: the ${g.name}'s own moves are its alone)` : ''}. Change anything; redraw it in Art.`, 6500);
+}
+// The Library (or a link) asks: #copy=c makes your own copy of that game enemy, once.
+async function askedFor(hash) {
+  const c = /(?:^|[#&])copy=([a-z])/.exec(hash);
+  if (!c) return false;
+  history.replaceState(null, '', location.pathname + location.search); // so a reload never copies twice
+  await copyFromGame(c[1]);
+  return true;
 }
 function select(d) {
   glyph = d;
@@ -432,7 +478,9 @@ async function boot() {
   const first = want && data.foes[want[1]] ? want[1] : Object.keys(data.foes).sort()[0] || null;
   glyph = first;
   renderList(); renderSettings(); spawnPreview();
+  askedFor(location.hash);
   addEventListener('hashchange', () => {
+    if (/copy=/.test(location.hash)) { askedFor(location.hash); return; }
     const w = /enemy=([1-9])/.exec(location.hash);
     if (w && w[1] !== glyph && data.foes[w[1]]) select(w[1]);
   });

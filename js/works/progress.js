@@ -26,7 +26,7 @@
 //
 // This is a door-level model on purpose. It does not check jumps or climbs inside a
 // room; the reach tool (tools/works/reach.mjs) and Play-test do that.
-import { ROOMS, DOOR_TABLE, START_ROOM } from './rooms.js';
+import { ROOMS, DOOR_TABLE, START_ROOM, bossFlag } from './rooms.js';
 import { RECTS } from './layout.js';
 import { MODULES } from './modules.js';
 
@@ -84,10 +84,10 @@ export function worldFromGame({ rooms = ROOMS, doorTable = DOOR_TABLE, rects = R
     }
     world.rooms[id] = {
       id, name: def.name || id, district: id[0], custom: !!def.custom,
-      rects: rects[id] || [], boss: def.boss || null, trial: TRIAL_ROOMS.has(id),
+      rects: rects[id] || [], boss: def.boss || null, bossFlag: bossFlag(id, def), trial: TRIAL_ROOMS.has(id),
       cond: def.cond || {}, pickups, levers, links,
     };
-    if (def.boss === 'registrar') world.finalRoom = id;
+    if (def.boss === 'registrar' && !def.custom) world.finalRoom = id;
   }
   if (!world.finalRoom && world.rooms.C8) world.finalRoom = 'C8';
   return world;
@@ -133,7 +133,7 @@ function linkMissing(link, items, flags) {
 }
 function pickupLocked(room, pk, items, flags) {
   if (pk.needsItem && !items.has(pk.needsItem)) return `needs ${itemLabel(pk.needsItem).toLowerCase()}`;
-  if (room.boss && pk.kind === 'gun' && !flags.has(`boss:${room.boss}`)) return 'locked until the boss is beaten';
+  if (room.boss && pk.kind === 'gun' && !flags.has(room.bossFlag)) return 'locked until the boss is beaten';
   if (room.trial && (pk.kind === 'gun' || pk.kind === 'module') && !flags.has(`trial:${room.id}`)) return 'locked until the trial is cleared';
   return null;
 }
@@ -153,7 +153,7 @@ export function analyze(world, { items = ['sword'], collect = false } = {}) {
       const room = world.rooms[id];
       if (!room) continue;
       const grant = f => { if (!flags.has(f)) { flags.add(f); changed = true; } };
-      if (room.boss) grant(`boss:${room.boss}`);
+      if (room.boss) grant(room.bossFlag);
       if (room.trial) grant(`trial:${room.id}`);
       for (const l of room.levers) grant(l.flag);
       for (const pk of room.pickups) {

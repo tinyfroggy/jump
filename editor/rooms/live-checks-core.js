@@ -38,6 +38,7 @@ const RULES = [
   { id: 'enemy-health', match: /health must be 1 to 999/, text: () => 'A new enemy has the wrong health. Its health must be 1 to 999.' },
   { id: 'block-behaviour', match: /unknown behaviour '([^']+)'/, text: m => `This block behaves like '${m[1]}', which is not a known behaviour. Pick rock, plank, spikes or another known kind.` },
   { id: 'bad-block', match: /not a block/, text: () => 'This block\'s settings are broken. Make the block again in the Art editor.' },
+  { id: 'unknown-boss', match: /unknown boss '([^']*)'/, text: m => `'${m[1]}' is not one of the game's bosses. Pick the Counterweight, the Registrar or the Clerk in the room's Boss setting.` },
   { id: 'bad-reskin', match: /not a sprite or enemy name/, text: () => 'This reskin name does not look right. Use a game sprite or enemy name.' },
 ];
 
