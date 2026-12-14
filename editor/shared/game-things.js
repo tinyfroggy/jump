@@ -28,6 +28,8 @@ export const GAME_ENEMIES = {
   y: { name: 'Ossuary Mimic', sprite: 'wk_mimic', base: 'charger', hp: 4, own: true, blurb: 'Hides in the floor and ambushes you when you walk over it.' },
   x: { name: 'Censer Warden', sprite: 'wk_censer', base: 'charger', hp: 5, own: true, blurb: 'A knight that sweeps a flaming censer and flings its embers low or high.' },
   s: { name: 'Spindle Weaver', sprite: 'wk_spindle', base: 'drifter', hp: 5, air: true, own: true, blurb: 'Floats and weaves around you, then fires a volley of three needles.' },
+  R: { name: 'Ink Reaver', sprite: 'wk_reaver', base: 'charger', hp: 6, own: true, blurb: 'A Registry duelist: lunges with a cleave and sends twin ink crescents along the floor.' },
+  M: { name: 'Ink Nautilus', sprite: 'wk_moth', base: 'drifter', hp: 5, air: true, own: true, blurb: 'Jets through the air on its siphon and fires quill darts.' },
 };
 
 // --- bosses -------------------------------------------------------------------------------------

@@ -21,7 +21,7 @@ import { dockUrl, clampDock, DOCK_MIN } from '../editor/studio/play-dock.js';
 const GAME = SPRITES; // the game's own sprite table, as the Library reads it in the browser
 
 test('game things: every enemy the game ships is in the list, with its sprite and health', () => {
-  assert.deepEqual(Object.keys(GAME_ENEMIES).sort(), Object.keys(FOE_OF).filter(ch => /^[a-z]$/.test(ch)).sort()); // 1-9: your own
+  assert.deepEqual(Object.keys(GAME_ENEMIES).sort(), Object.keys(FOE_OF).filter(ch => /^[a-zA-Z]$/.test(ch)).sort()); // letters: the game's; 1-9: your own
   for (const [ch, g] of Object.entries(GAME_ENEMIES)) {
     assert.equal(g.sprite, FOE_OF[ch], ch);
     const extra = EXTRA[g.sprite.replace(/^wk_/, '')];
