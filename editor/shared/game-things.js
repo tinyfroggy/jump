@@ -34,6 +34,7 @@ export const GAME_ENEMIES = {
   M: { name: 'Ink Nautilus', sprite: 'wk_moth', base: 'drifter', hp: 5, air: true, own: true, blurb: 'Jets through the air on its siphon and fires quill darts.' },
   B: { name: 'Tithe-Bearer', sprite: 'wk_kiln', base: 'charger', hp: 6, own: true, blurb: 'A hopping penitent that lobs arcing skull-relics at you.' },
   L: { name: 'Spine Lantern', sprite: 'wk_lantern', base: 'sentry', hp: 5, air: true, own: true, blurb: 'A floating catacomb lantern that bursts into a pinwheel of shots.' },
+  W: { name: 'Pall Worm', sprite: 'wk_pall', base: 'charger', hp: 4, own: true, blurb: 'Rests under the floor as a grave slab, feels your steps and erupts where you stood. Harmless and open while it is stuck half out.' },
 };
 
 // --- bosses -------------------------------------------------------------------------------------

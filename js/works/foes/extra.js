@@ -30,6 +30,10 @@
 //   spindle (s) THE SPINDLE WEAVER an aerial arachnid-reliquary (24x32, 5 HP). Skirmishes at a
 //                             diagonal perch, skitters back when rushed, aims a locked 3-needle silk
 //                             fan (0.70 s), looses 3 deflectable needles, then hangs spent (0.95 s).
+//   pall   (W) THE PALL WORM     a grave-worm under the sorting floor (26x24, 4 HP) wearing a coffin
+//                             lid as a hood. Rests as a grave slab, feels your footsteps, sinks,
+//                             cuts along under the floor to where you stood, cracks it, erupts.
+//                             Stuck half out, the ember dies: harmless and open. See its block.
 // Deterministic: no randomness (positions, timers and directions only).
 import { MOVE } from '../../config.js';
 import { center, norm, approach } from '../../core/math.js';
@@ -148,6 +152,21 @@ export const EXTRA = {
     toll: 0.58, flare: 0.36, dim: 0.68, cool: 0.58, cancelCool: 0.50,
     boltSpeed: 225, life: 2.6,
   },
+  pall: {
+    w: 26, h: 24, hp: 4, respawn: 6,
+    sight: 155,    // watch -> sink: the player's centre this close to its home (px) and grounded...
+    leash: 150,    // ...and this close to its home in x: the worm never erupts outside this reach
+    notice: 0.5,   // ...for this long (the footsteps it has to feel, through the floor)
+    sink: 0.40,    // telegraph: the lid clamps shut and the slab drops under the floor
+    speed: 155,    // burrow speed (px/s) toward the locked spot
+    travelMax: 1.6,// it gives up travelling after this long and surfaces where it is
+    mark: 0.34,    // the floor cracks at the locked spot: the last warning
+    rise: 0.24,    // eruption. The ONLY state whose contact hurts
+    open: 0.95,    // stuck half out, ember cooling: harmless and open
+    back: 0.40,    // sinking back under the floor
+    cool: 1.0,     // rest before it can feel footsteps again
+    depth: 8,      // px the buried body sits below the floor it is travelling under
+  },
 };
 
 const GORE = ['#d39953', '#7a4a2a', '#f6cf75', '#3b2d37'];
@@ -171,7 +190,7 @@ function fallback(g, e, key, i) {
   if (img) drawSprite(g, img, e.x + e.w / 2, e.y + e.h / 2, { flip: e.dir < 0 });
 }
 // Foes that stand on their feet: a custom reskin of these is aligned to the body's bottom, not centred.
-const GROUNDED = new Set(['wk_crier', 'wk_cantor', 'wk_hound', 'wk_mimic', 'wk_censer']);
+const GROUNDED = new Set(['wk_crier', 'wk_cantor', 'wk_hound', 'wk_mimic', 'wk_censer', 'wk_pall']);
 const look = (kind, key, frame) => ({
   render(g, e, world) {
     if (!drawCustomFoe(g, e, kind, !GROUNDED.has(kind)) && !drawLookFoe(g, e, world, kind)) fallback(g, e, key, frame(e));
@@ -183,6 +202,7 @@ const look = (kind, key, frame) => ({
     if (kind === 'wk_moth') FOES.wk_moth?.warning?.(g, e); // the Ink Nautilus's vortex & parabolic previews: likewise
     if (kind === 'wk_kiln') FOES.wk_kiln?.warning?.(g, e); // the Kiln Beetle's mortar chimney plumes: likewise
     if (kind === 'wk_lantern') FOES.wk_lantern?.warning?.(g, e); // the Spine Lantern's rotating compass cross: likewise
+    if (kind === 'wk_pall') FOES.wk_pall?.warning?.(g, e); // the Pall Worm's floor cracks at the locked spot: likewise
   },
   renderDead(g, e, world) { drawLookFoeDead(g, e, world, kind); },
 });
@@ -1768,9 +1788,115 @@ registerEnemyKind('wk_lantern', {
   onDeath(world, e) { burst(world, e, ['#ff4c26', '#ebad48', '#fff0c6', '#3c4960'], 18); play('hurt', { e, ev: 'death' }); },
 });
 
-// Contact: the Cantor, Ossuary Mimic, Spindle Weaver, Ink Nautilus and Spine Lantern never; the Hanged and the Crier always (alive); the Flayer except while spent; the Veil Saint only mid-dive; the Bell Hound only mid-rush; the Censer Warden only mid-swing; the Ink Reaver only mid-cleave; the Kiln Beetle only mid-erupt.
+// --- the Pall Worm -----------------------------------------------------------------------------
+// e.state (e.t = seconds in the state, e.dir = 1 right / -1 left; art reads exactly these):
+//   watch    rests as a grave slab at home, harmless. Feels footsteps: you grounded, your centre
+//            within .sight of its home and x within .leash of it (and rock under your feet), for
+//            .notice s -> sink.
+//   sink     .40 s telegraph: the lid clamps shut and the slab drops into the floor. On entry it
+//            LOCKS the spot: e.targetX = your centre x, e.targetY = the floor under your feet,
+//            e.markX = e.targetX. It never retargets.
+//   burrow   the crest cuts along under the floor at .speed toward the locked x (under rock: it
+//            ignores walls and drops). Untouchable (block -> deflect clang). Arriving -> mark.
+//   mark     .34 s: the floor cracks at the locked spot (the last warning). Untouchable.
+//   rise     .24 s: it erupts at the locked x, mouth open. The ONLY state whose contact hurts.
+//   open     .95 s: stuck half out, the ember cooling: harmless and OPEN (pogo/melee window).
+//   back     .40 s: it sinks back, then burrows home to rest (or rests in place with a cooldown).
+// It is ROOTED to its grave: anchored, so knockback, blasts and the Hook never move it (the Hook
+// latches to its stone lid like rock), and landed hits never stun it (4 HP: poise). Nothing calls an
+// attack off once the lid shuts: the spot is locked at the sink and the eruption comes there. While
+// buried (burrow/mark) every hit clangs off the floor and it cannot hurt you.
+const pallTo = (e, state) => { e.state = state; e.t = 0; };
+// The stone floor under the player's feet, or null if their feet are not on solid rock.
+const pallFloor = (world, p) => (p.grounded && world.level.isSolidAt(p.x + p.w / 2, p.y + p.h + 2) ? Math.round(p.y + p.h) : null);
+registerEnemyKind('wk_pall', {
+  w: EXTRA.pall.w, h: EXTRA.pall.h, hp: EXTRA.pall.hp, anchored: true, respawn: EXTRA.pall.respawn,
+  init(e) {
+    const K = EXTRA.pall;
+    e.homeX = e.spawnX + e.w / 2; e.homeY = e.spawnY + e.h;
+    e.floorY = e.homeY; e.targetX = e.homeX; e.targetY = e.homeY; e.markX = e.homeX; e.markT = K.mark;
+    e.dir = -1; e.state = 'watch'; e.t = 0; e.cool = 0; e.seenT = 0; e.homeward = false;
+    e.vx = 0; e.vy = 0;
+  },
+  update(world, e, dt) {
+    const K = EXTRA.pall, p = world.player, pc = center(p);
+    e.t += dt; e.cool = Math.max(0, e.cool - dt);
+    e.vx = 0; e.vy = 0; e.grounded = true;
+    // The surface poses stand on the floor at targetY; the buried ones sit `depth` px under it.
+    const up = () => { e.floorY = e.targetY; e.y = e.floorY - e.h; };
+    const atTarget = () => { up(); e.x = Math.round(e.targetX - e.w / 2); };
+    const under = () => { e.floorY = e.targetY; e.y = e.floorY - e.h + K.depth; };
+    const here = e.x + e.w / 2;
+    if (e.state === 'watch') {
+      e.x = e.spawnX; e.floorY = e.homeY; e.y = e.floorY - e.h;
+      const floor = pallFloor(world, p);
+      const near = floor !== null && Math.abs(pc.x - e.homeX) <= K.sight && Math.abs(pc.x - e.homeX) <= K.leash;
+      e.seenT = near && e.cool <= 0 ? e.seenT + dt : 0;
+      if (e.seenT >= K.notice) {
+        e.seenT = 0;
+        e.targetX = Math.round(Math.max(e.homeX - K.leash, Math.min(e.homeX + K.leash, pc.x)));
+        e.targetY = floor; e.markX = e.targetX;
+        if (Math.abs(e.targetX - here) > 4) e.dir = e.targetX >= here ? 1 : -1;
+        pallTo(e, 'sink');
+        play('enemyCharge', { e, dur: K.sink });
+      }
+    } else if (e.state === 'sink') {
+      up(); e.x = e.spawnX;
+      if (e.t >= K.sink) { pallTo(e, 'burrow'); under(); }
+    } else if (e.state === 'burrow') {
+      const goal = e.homeward ? e.homeX : e.targetX;
+      const d = goal - here, step = K.speed * dt;
+      const arrived = Math.abs(d) <= step + 0.01;
+      // It never snaps to a spot it could not reach: if the swim runs long it surfaces where it is.
+      if (arrived || (!e.homeward && e.t >= K.travelMax)) {
+        if (arrived) e.x = Math.round(goal - e.w / 2);
+        if (e.homeward) {
+          e.homeward = false; e.targetX = e.homeX; e.targetY = e.homeY; e.floorY = e.homeY;
+          e.x = e.spawnX; e.y = e.floorY - e.h;
+          pallTo(e, 'watch'); e.cool = K.cool;
+        } else {
+          e.targetX = Math.round(e.x + e.w / 2); e.markX = e.targetX;
+          pallTo(e, 'mark'); e.markT = K.mark; under();
+        }
+      } else {
+        e.dir = d > 0 ? 1 : -1;
+        e.x = here + Math.sign(d) * step - e.w / 2;
+        under();
+      }
+    } else if (e.state === 'mark') {
+      under();
+      if (e.t >= K.mark) { pallTo(e, 'rise'); atTarget(); play('rocketFire', { e }); }
+    } else if (e.state === 'rise') {
+      atTarget();
+      if (e.t >= K.rise) pallTo(e, 'open');
+    } else if (e.state === 'open') {
+      atTarget();
+      if (e.t >= K.open) pallTo(e, 'back');
+    } else if (e.state === 'back') {
+      atTarget();
+      if (e.t >= K.back) {
+        if (Math.abs(e.targetX - e.homeX) > 6) { e.homeward = true; e.targetX = e.homeX; e.targetY = e.homeY; pallTo(e, 'burrow'); under(); }
+        else {
+          e.targetX = e.homeX; e.targetY = e.homeY; e.floorY = e.homeY; e.x = e.spawnX; e.y = e.floorY - e.h;
+          pallTo(e, 'watch'); e.cool = K.cool;
+        }
+      }
+    }
+  },
+  // Buried: the crest is only the lid's stone ridge. Every hit clangs off the floor.
+  block(world, e) {
+    if (e.state !== 'burrow' && e.state !== 'mark') return false;
+    play('deflect', { e });
+    return true;
+  },
+  ...look('wk_pall', 'wk_hound', e => (e.hurtT > 0 ? 2 : Math.floor(e.animT * 6) % 2)),
+  onDeath(world, e) { burst(world, e, ['#e4c194', '#936054', '#ad633a', '#ffca42'], 16); play('hurt', { e, ev: 'death' }); },
+});
+
+// Contact: the Cantor, Ossuary Mimic, Spindle Weaver, Ink Nautilus and Spine Lantern never; the Hanged and the Crier always (alive); the Flayer except while spent; the Veil Saint only mid-dive; the Bell Hound only mid-rush; the Censer Warden only mid-swing; the Ink Reaver only mid-cleave; the Kiln Beetle only mid-erupt; the Pall Worm only mid-rise.
 export function extraHurts(e) {
   if (e.kind === 'wk_cantor' || e.kind === 'wk_mimic' || e.kind === 'wk_spindle' || e.kind === 'wk_moth' || e.kind === 'wk_lantern') return false;
+  if (e.kind === 'wk_pall') return e.state === 'rise' && !e.grabbed && !(e.stunT > 0);
   if (e.kind === 'wk_flayer') return e.state !== 'spent';
   if (e.kind === 'wk_veil') return e.state === 'dive' && !e.grabbed && !(e.stunT > 0);
   if (e.kind === 'wk_hound') return e.state === 'rush' && !e.grabbed && !(e.stunT > 0);

@@ -200,7 +200,7 @@ export const BLOCK_BASES = {
   '^': 'Spikes pointing up', v: 'Spikes pointing down', '<': 'Spikes pointing left', '>': 'Spikes pointing right', '~': 'Molten slag (hurts)', '.': 'Decoration (no collision)',
 };
 // Enemy kinds whose look a drawing can replace (js/works/custom/art.js drawCustomFoe).
-export const FOE_KINDS = { wk_salvager: 'Salvager', wk_eye: 'Eye', wk_carrier: 'Carrier', wk_piston: 'Piston', wk_tracker: 'Tracker', wk_choir: 'Choir', wk_hanged: 'Hanged', wk_flayer: 'Flayer', wk_crier: 'Crier', wk_veil: 'Veil Saint', wk_hound: 'Bell Hound', wk_cantor: 'Marrow Cantor', wk_mimic: 'Ossuary Mimic', wk_censer: 'Censer Warden', wk_spindle: 'Spindle Weaver', wk_reaver: 'Ink Reaver', wk_moth: 'Ink Nautilus', wk_kiln: 'Tithe-Bearer', wk_lantern: 'Spine Lantern' };
+export const FOE_KINDS = { wk_salvager: 'Salvager', wk_eye: 'Eye', wk_carrier: 'Carrier', wk_piston: 'Piston', wk_tracker: 'Tracker', wk_choir: 'Choir', wk_hanged: 'Hanged', wk_flayer: 'Flayer', wk_crier: 'Crier', wk_veil: 'Veil Saint', wk_hound: 'Bell Hound', wk_cantor: 'Marrow Cantor', wk_mimic: 'Ossuary Mimic', wk_censer: 'Censer Warden', wk_spindle: 'Spindle Weaver', wk_reaver: 'Ink Reaver', wk_moth: 'Ink Nautilus', wk_kiln: 'Tithe-Bearer', wk_lantern: 'Spine Lantern', wk_pall: 'Pall Worm' };
 
 // The tile legend: every glyph a room map may hold (tools/works/world.mjs has the authoritative list).
 // group: terrain | hazard | foe | item | special (shipped rooms only: they need room parameters).
@@ -236,6 +236,7 @@ export const GLYPHS = {
   M: { name: 'Ink Nautilus (siphon-jet cephalopod, quill darts)', group: 'foe', sprite: 'wk_moth', air: true, color: '#5ca38e' },
   B: { name: 'Tithe-Bearer (hopper penitent, arcing skull-relics)', group: 'foe', sprite: 'wk_kiln', color: '#ebac52' },
   L: { name: 'Spine Lantern (catacomb lantern, pinwheel nova)', group: 'foe', sprite: 'wk_lantern', air: true, color: '#ff4c26' },
+  W: { name: 'Pall Worm (burrows under the floor)', group: 'foe', sprite: 'wk_pall', color: '#b3a8b8' },
   o: { name: 'Vessel (+1 max health)', group: 'item', color: '#f2c46d' },
   F: { name: 'Goal (finish the map)', group: 'item', sprite: 'wk_goal', color: '#ffca42' },
   r: { name: 'Rest (checkpoint)', group: 'item', color: '#e0a050' },

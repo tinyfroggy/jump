@@ -129,6 +129,7 @@ for (const [id, list] of Object.entries(ADDED)) for (const [c, r, ch] of list) {
 //   B  wk_kiln, the Kiln Beetle: a grounded Intake furnace-scarab with a 34 x 26 body (checked by checkGroundBodies).
 //   L  wk_lantern, the Spine Lantern: a floating Vertebrae catacomb lantern with a 26 x 34 body (checked by checkAirBodies).
 const AUTHORED = {
+  A2: [[30, 15, 'W']], // the Pall Worm in the Sorting Floor's open low run (cols 28-33, row 16 solid)
   A5: [[34, 3, 'z']], // upper gallery, open air (cols 28-50 x rows 1-5 are free of rock)
   A6: [[27, 11, 'B']], // the Kiln Beetle on the solid industrial dais (cols 21-30, row 12 solid stone)
   A7: [[22, 15, 'd']], // the Bell Hound on the rock floor at y 256 (row 16), open air above it

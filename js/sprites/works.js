@@ -2131,6 +2131,21 @@ window.SPRITES.wk_veil = {
     '.......x.......',
   ]],
 };
+window.SPRITES.wk_pall = {
+  palette: { '.': null, x: '#171931', s: '#47415a', a: '#82768b', w: '#e4c194', g: '#ffca42', f: '#ff4c26', m: '#fffbd5' },
+  frames: [[
+    '...............',
+    '........xgx....',
+    '.......xsssx...',
+    '..g...xssasx...',
+    '.xgx.xssssssx..',
+    '.xssxxsssgssx..',
+    '..xsssssssssx..',
+    '..xwwxwwxwwx...',
+    '..xfxfxfxfx....',
+    '...xxxxxxx.....',
+  ]],
+};
 window.SPRITES.wk_hound = {
   palette: { '.': null, x: '#140f23', b: '#ad633a', w: '#ffdf89', a: '#e4c194', s: '#47415a', f: '#ff4c26' },
   frames: [[
