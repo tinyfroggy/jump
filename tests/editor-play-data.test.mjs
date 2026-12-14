@@ -1,4 +1,4 @@
-// The Room editor's play data overlay (editor/play-data-logic.js, shared with the Play data
+// The Room editor's play data overlay (editor/shared/play-data-logic.js, shared with the Play data
 // viewer): parsing a game log, sessions and filters, deaths per tile and per room, time-spent
 // heat, and the deadliest rooms.
 import test from 'node:test';
@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {
   parseGameLog, mergeGameLogs, splitSessions, aggregate, topDeadliest,
   heatCells, deathTiles, fmtClock, causeLabel, formatSummary,
-} from '../editor/play-data-logic.js';
+} from '../editor/shared/play-data-logic.js';
 
 const at = (min) => 1_700_000_000_000 + min * 60e3;
 

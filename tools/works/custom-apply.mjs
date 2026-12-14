@@ -8,6 +8,7 @@ import { RECTS } from '../../js/works/layout.js';
 import { roomSoundErrors } from '../../js/works/room-sound.js';
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/boss-moves.js';
 import { EFFECTS } from '../../js/works/art/astra/library.js';
+import { animErrors } from '../../js/works/art-anim.js';
 
 // Glyphs an editor may place: collision tiles, entities and the editors' own foes (digits).
 const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwzdbyKPF';
@@ -150,6 +151,8 @@ const LAYERS = ['sky', 'back', 'front'];
 export function checkArt(R, errors) {
   const art = CUSTOM.sprites || {};
   const sprite = (where, name) => { if (!art[name]) errors.push(`${where}: no drawing called '${name}'`); };
+  // Animation tags and frame times (editor/art/, js/works/art-anim.js).
+  for (const [name, s] of Object.entries(art)) errors.push(...animErrors(name, s));
   for (const [name, b] of Object.entries(CUSTOM.blocks || {})) {
     if (!b || typeof b !== 'object') { errors.push(`block ${name}: not a block`); continue; }
     sprite(`block ${name}`, b.art);
@@ -192,7 +195,7 @@ export function checkArt(R, errors) {
   for (const [id, def] of Object.entries(CUSTOM.rooms || {})) errors.push(...roomSoundErrors(id, def));
 }
 
-// A boss's fight plan (editor/bosses.html): 1-3 phases, each starting at a health fraction
+// A boss's fight plan (editor/bosses/): 1-3 phases, each starting at a health fraction
 // (1, then falling), each with 1-12 moves from the catalogue in js/works/boss-moves.js, with
 // sane counts and pauses. Only a boss may carry one.
 export function checkFight(f, errors) {

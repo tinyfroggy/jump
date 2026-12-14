@@ -237,7 +237,7 @@ A task gets one role. The **Lead** may split a large task into several role task
   - drawings made in the Art editor (saved into `custom-data.js`);
   - sprite code in `js/sprites*.js` and `js/works/b3/`.
 - **Job:** characters, enemies, bosses, blocks, items, backdrops and reskins.
-- **Sizes:** new drawings start at the game's sizes, from `KINDS` in `editor/common.js` (hero 12×16, enemy 14×12, boss 48×40, block and item 16×16, weapon 14×6, backdrop 480×270).
+- **Sizes:** new drawings start at the game's sizes, from `KINDS` in `editor/shared/common.js` (hero 12×16, enemy 14×12, boss 48×40, block and item 16×16, weapon 14×6, backdrop 480×270).
 - **Direction:** follow `js/works/b3/README.md`:
   - hard pixel shapes;
   - the ink outline `#171931`;
@@ -259,7 +259,7 @@ A task gets one role. The **Lead** may split a large task into several role task
 - **Job:**
   - Run the suite and the browser checks (`tools/works/browser-smoke.mjs`, `run-routes.mjs`, `reach.mjs`, `perf.mjs`).
   - Play-test PR builds.
-  - Read play logs in `editor/analytics.html` (Play data): deaths, heatmaps, room times.
+  - Read play logs in `editor/play-data/` (Play data): deaths, heatmaps, room times.
   - Report each bug as a GitHub issue with steps, expected and actual results, and a screenshot or log.
 - **Fixes** go to a Builder or Level designer PR.
 
@@ -279,7 +279,7 @@ A task gets one role. The **Lead** may split a large task into several role task
 | `js/entities/`, `js/weapons/`, `js/abilities/` | Enemies, the arsenal, movement abilities |
 | `js/works/` | The Metroidvania: rooms, run logic, saves, audio, analytics, custom art |
 | `js/ui/`, `js/render/`, `js/env/` | Menus and HUD, drawing, backgrounds |
-| `editor/` | Room editor, Art editor, merge, the play-data viewer |
+| `editor/` | JUMP Studio (`editor/index.html`): one folder per editor (rooms, art, enemies, bosses, texts, progress, play-data, home), `shared/` and `studio/`. See `editor/README.md` |
 | `tools/serve.mjs` | The dev server, which the editors save through |
 | `tools/works/` | Room authoring, audits, bots, perf, packaging helpers, `merge-editor-data.mjs` |
 | `tools/pack-windows.mjs` | The one-file share build |

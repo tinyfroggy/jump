@@ -1,4 +1,4 @@
-// The room editor's draggable doors (editor/door-drag.js): the pure geometry must agree with
+// The room editor's draggable doors (editor/rooms/door-drag.js): the pure geometry must agree with
 // the game build (tools/works/author-works.mjs) on real rooms. Author cases run the author
 // tool in a throwaway copy, as tests/editor-custom.test.mjs does, so the repo is never touched.
 import test from 'node:test';
@@ -12,14 +12,14 @@ import {
   MIN_SIZE, MAX_SIZE, DEFAULT_SIZE, TUNNEL_DEPTH,
   normalizeDoor, checkDoor, alongToCell, doorWorldSpan, tunnelDepth,
   doorFrameRect, doorHandleRect, doorXRect, doorLabelPos,
-} from '../editor/door-drag.js';
+} from '../editor/rooms/door-drag.js';
 import { RECTS, CW, CH } from '../js/works/layout.js';
 import { DOOR_TABLE } from '../js/works/room-maps.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const EMPTY = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
 
-// The shared wall of two rooms, as in editor/rooms.js and tools/works/author-works.mjs.
+// The shared wall of two rooms, as in editor/rooms/rooms.js and tools/works/author-works.mjs.
 const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i);
 function sharedWall(a, b, rects = RECTS) {
   for (const ra of rects[a]) for (const rb of rects[b]) {

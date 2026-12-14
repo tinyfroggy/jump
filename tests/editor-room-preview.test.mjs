@@ -1,8 +1,8 @@
-// The room editor's picture pickers (editor/room-preview.js): district cards, thumbnail colours,
+// The room editor's picture pickers (editor/rooms/room-preview.js): district cards, thumbnail colours,
 // the room-browser search and the new-room size preview.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds, clampScreens, screenSize, thumbHash } from '../editor/room-preview.js';
+import { DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds, clampScreens, screenSize, thumbHash } from '../editor/rooms/room-preview.js';
 
 test('the district cards are the three districts with their representative rooms', () => {
   assert.deepEqual(DISTRICT_PREVIEWS.map(d => [d.district, d.name, d.desc, d.like]), [

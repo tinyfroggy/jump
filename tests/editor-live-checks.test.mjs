@@ -1,11 +1,11 @@
-// Live checks in the room editor (editor/live-checks-core.js): the build's error
+// Live checks in the room editor (editor/rooms/live-checks-core.js): the build's error
 // lines become problems with a room and tile, in plain English for the chip,
 // the canvas marks and the world map. The drawing helpers in live-checks.js are
 // checked against a fake canvas context.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseProblem, parseProblems, friendlyMessage, tileMarks, countByRoom, bannerProblems, problemsForRoom, problemSummary, isServerProblem, fingerprint } from '../editor/live-checks-core.js';
-import { drawTileMarks, drawMapProblemBadge } from '../editor/live-checks.js';
+import { parseProblem, parseProblems, friendlyMessage, tileMarks, countByRoom, bannerProblems, problemsForRoom, problemSummary, isServerProblem, fingerprint } from '../editor/rooms/live-checks-core.js';
+import { drawTileMarks, drawMapProblemBadge } from '../editor/rooms/live-checks.js';
 
 test('an opening in the wall is a problem at its tile, in plain words', () => {
   const p = parseProblem('A9: opening at 29,5 is not a door');

@@ -1,4 +1,4 @@
-// The developer editors' additions (editor/rooms.html, editor/sprites.html), read by the game and the
+// The developer editors' additions (editor/rooms/, editor/art/), read by the game and the
 // map author tool. Data lives in ./custom-data.js; with it empty, the game is exactly as shipped.
 //
 //   rooms     { [id]: { name, rects: [[x, y, w, h]] (world cells), map: [rows], params?, entries?,

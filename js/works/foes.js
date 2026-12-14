@@ -16,6 +16,7 @@ import { extraHurts } from './foes-extra.js';
 import { CUSTOM, customFoes, customKind, foeSpeed, foeDamage, spriteCanvas, AIR_BASES } from './custom.js';
 import { drawCustomFoe } from './custom-art.js';
 import { sanitizeFight, createFightState, stepFight } from './boss-fight.js';
+import { foeFrame } from './art-anim.js';
 
 export const FOE_OF = { c: 'wk_salvager', e: 'wk_eye', a: 'wk_carrier', p: 'wk_piston', t: 'wk_tracker', q: 'wk_choir', h: 'wk_hanged', f: 'wk_flayer', w: 'wk_crier', b: 'wk_cantor', z: 'wk_veil', d: 'wk_hound', y: 'wk_mimic' };
 export const AIR_FOES = new Set(['e', 'a', 't', 'h', 'f', 'z']);
@@ -69,7 +70,7 @@ const AIR_KINDS = new Set(['wk_eye', 'wk_carrier', 'wk_tracker']);
 // One editor-made foe as an enemy kind: the borrowed base behaviour, own size, health, speed,
 // damage and drawing. Missing speed/damage mean exactly the base behaviour (see foeSpeed/foeDamage
 // in ./custom.js).
-// A boss with a `fight` plan (editor/bosses.html, js/works/boss-fight.js) runs that timeline
+// A boss with a `fight` plan (editor/bosses/, js/works/boss-fight.js) runs that timeline
 // instead of the base behaviour; a boss without one is exactly as before.
 export function customFoeDef(f) {
   const def = enemyKindDef(f.base), sprite = CUSTOM.sprites[f.sprite];
@@ -89,8 +90,9 @@ export function customFoeDef(f) {
     render(g, e, world) {
       if (!frames && sprite) frames = sprite.frames.map((_, i) => spriteCanvas(sprite, i, size)).filter(Boolean);
       if (!frames || !frames.length) { if (def.render) def.render(g, e, world); return; }
-      const img = frames[Math.floor(e.animT * (sprite.fps || 6)) % frames.length];
-      if (e.hurtT > 0 && Math.floor(e.hurtT * 30) % 2) return; // hurt blink
+      // Its animation for what it is doing (tags from the Art editor; none = all frames in a loop).
+      const fr = foeFrame(sprite, e), img = frames[fr.i] || frames[0];
+      if (fr.blink && Math.floor(e.hurtT * 30) % 2) return; // hurt blink
       if (air) mid(g, e, img); else feet(g, e, img, e.dir > 0 === !!sprite.facesLeft);
     },
     renderDead() {},

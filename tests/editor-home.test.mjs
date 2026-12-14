@@ -1,11 +1,11 @@
-// Editor home helpers: one-file map sharing (editor/share.js), the recent-work list
-// (editor/recent.js) and the Room editor tour steps (editor/tour.js).
+// Editor home helpers: one-file map sharing (editor/shared/share.js), the recent-work list
+// (editor/shared/recent.js) and the Room editor tour steps (editor/rooms/tour.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildShareFile, parseShareFile, shareFileName, summarizeData, cleanAuthor, stripPersonal } from '../editor/share.js';
-import { addRecent } from '../editor/recent.js';
-import { TOUR_STEPS } from '../editor/tour.js';
+import { buildShareFile, parseShareFile, shareFileName, summarizeData, cleanAuthor, stripPersonal } from '../editor/shared/share.js';
+import { addRecent } from '../editor/shared/recent.js';
+import { TOUR_STEPS } from '../editor/rooms/tour.js';
 
 const art = c => ({ palette: { '.': null, a: c }, frames: [['aa', 'aa']], fps: 6 });
 const sample = () => ({
@@ -115,8 +115,8 @@ test('recent list: newest first, no repeats, capped, junk ignored', () => {
 
 test('the tour has 6 steps and every step points at a real part of the Room editor', () => {
   assert.equal(TOUR_STEPS.length, 6);
-  const html = readFileSync(new URL('../editor/rooms.html', import.meta.url), 'utf8');
-  const js = readFileSync(new URL('../editor/rooms.js', import.meta.url), 'utf8');
+  const html = readFileSync(new URL('../editor/rooms/index.html', import.meta.url), 'utf8');
+  const js = readFileSync(new URL('../editor/rooms/rooms.js', import.meta.url), 'utf8');
   for (const step of TOUR_STEPS) {
     assert.match(step.selector, /^#/);
     const id = step.selector.slice(1).split(/[\s.]/)[0];

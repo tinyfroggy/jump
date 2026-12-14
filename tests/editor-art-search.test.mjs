@@ -1,9 +1,9 @@
-// Searching the Art editor's picture lists (editor/art-search.js, used by the game-sprite picker
-// and the Your drawings list in editor/sprites.js): names are snake_case, the search is not fussy.
+// Searching the Art editor's picture lists (editor/art/art-search.js, used by the game-sprite picker
+// and the Your drawings list in editor/art/art.js): names are snake_case, the search is not fussy.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { filterGroups, filterNames, matchesName, KIND_EXAMPLES } from '../editor/art-search.js';
-import { KINDS } from '../editor/common.js';
+import { filterGroups, filterNames, matchesName, KIND_EXAMPLES } from '../editor/art/art-search.js';
+import { KINDS } from '../editor/shared/common.js';
 
 const names = ['wk_salvager', 'wk_eye', 'my_hero_frame', 'player_idle', 'weapon_pistol'];
 

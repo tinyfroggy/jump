@@ -1,0 +1,295 @@
+// The Art editor's drawing logic, pure: no DOM, so the tests import it (tests/editor-art-logic.test.mjs).
+// A frame is an array of strings, one per row, one character per pixel: a palette key or '.' for
+// transparent. Functions here never change their arguments; they return new frames.
+
+export const CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+export const MAX_COLOURS = CHARS.length; // 62, plus '.' transparent
+
+// The game's art direction (js/works/b3/README.md): the ink outline, the accents, and ramps around
+// them. A new drawing starts with these.
+export const INK = '#171931';
+export const B3_PALETTE = [
+  INK, '#2b2d52', '#4a4c7d', '#8a8cb8',   // ink and its night blues
+  '#fffbd5', '#d8d2a8', '#a39f7d',         // milk
+  '#ffca42', '#d99528', '#8f5a1a',         // gold
+  '#ff4c26', '#b8261b', '#6e1417',         // fire: threats
+  '#88fffa', '#3cb6c4', '#1f6b80',         // ice: the player's side
+  '#5f8f4a', '#2e4f2d',                    // moss
+];
+export function b3Palette() {
+  const pal = { '.': null };
+  B3_PALETTE.forEach((c, i) => { pal[CHARS[i]] = c; });
+  return pal;
+}
+
+// --- frames ------------------------------------------------------------------------------------
+export const blank = (w, h) => Array.from({ length: h }, () => '.'.repeat(w));
+export const sizeOf = rows => [rows[0] ? rows[0].length : 0, rows.length];
+const grid = rows => rows.map(r => [...r]);
+const join = g => g.map(r => r.join(''));
+const inside = (rows, x, y) => y >= 0 && y < rows.length && x >= 0 && x < rows[0].length;
+
+// Set pixels: cells [[x, y], ...] to ch. Cells outside are ignored.
+export function paint(rows, cells, ch) {
+  const g = grid(rows);
+  for (const [x, y] of cells) if (inside(rows, x, y)) g[y][x] = ch;
+  return join(g);
+}
+
+export function lineCells(x0, y0, x1, y1) {
+  const out = [], n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+  for (let i = 0; i <= n; i++) out.push([Math.round(x0 + (x1 - x0) * i / (n || 1)), Math.round(y0 + (y1 - y0) * i / (n || 1))]);
+  return out;
+}
+export function rectCells(x0, y0, x1, y1, filled) {
+  const out = [];
+  for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++)
+    if (filled || y === y0 || y === y1 || x === x0 || x === x1) out.push([x, y]);
+  return out;
+}
+export function ellipseCells(x0, y0, x1, y1, filled) {
+  const l = Math.min(x0, x1), r = Math.max(x0, x1), t = Math.min(y0, y1), b = Math.max(y0, y1);
+  const cx = (l + r) / 2, cy = (t + b) / 2, rx = (r - l) / 2 + .5, ry = (b - t) / 2 + .5;
+  const In = (x, y) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1;
+  const out = [];
+  for (let y = t; y <= b; y++) for (let x = l; x <= r; x++)
+    if (In(x, y) && (filled || !In(x + 1, y) || !In(x - 1, y) || !In(x, y + 1) || !In(x, y - 1))) out.push([x, y]);
+  return out;
+}
+// A square brush of size x size pixels around (x, y).
+export function brushCells(x, y, size = 1) {
+  if (size <= 1) return [[x, y]];
+  const out = [], o = Math.floor((size - 1) / 2);
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) out.push([x - o + i, y - o + j]);
+  return out;
+}
+
+// Pixel-perfect strokes: a freehand line makes L-shaped corners (two pixels where one diagonal step
+// was meant). Drop the corner pixel so a one-pixel line stays one pixel thin.
+//   path: the cells of a stroke in the order they were painted (no repeats in a row)
+export function pixelPerfect(path) {
+  const out = [];
+  for (const p of path) {
+    const last = out[out.length - 1];
+    if (last && last[0] === p[0] && last[1] === p[1]) continue;
+    out.push(p);
+    if (out.length >= 3) {
+      const [a, b, c] = out.slice(-3);
+      const corner = (a[0] === b[0] || a[1] === b[1]) && (b[0] === c[0] || b[1] === c[1]) && a[0] !== c[0] && a[1] !== c[1];
+      if (corner) out.splice(out.length - 2, 1);
+    }
+  }
+  return out;
+}
+
+// Bucket fill: the area of one colour touching (x, y), 4-way, becomes ch.
+export function flood(rows, x, y, ch) {
+  if (!inside(rows, x, y)) return rows;
+  const from = rows[y][x];
+  if (from === ch) return rows;
+  const g = grid(rows), w = rows[0].length, h = rows.length, st = [x, y];
+  while (st.length) {
+    const b = st.pop(), a = st.pop();
+    if (a < 0 || b < 0 || a >= w || b >= h || g[b][a] !== from) continue;
+    g[b][a] = ch;
+    st.push(a + 1, b, a - 1, b, a, b + 1, a, b - 1);
+  }
+  return join(g);
+}
+// Every pixel of one colour becomes another, in one frame.
+export const replaceColour = (rows, from, to) => from === to ? rows : rows.map(r => r.split(from).join(to));
+
+// An outline of ch around every opaque pixel, outside the drawing (only transparent pixels change).
+//   corners: also the diagonal neighbours (a thicker, rounder outline)
+export function outline(rows, ch, corners = false) {
+  const g = grid(rows), w = rows[0].length, h = rows.length;
+  const dirs = corners ? [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] : [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (rows[y][x] !== '.') continue;
+    if (dirs.some(([dx, dy]) => inside(rows, x + dx, y + dy) && rows[y + dy][x + dx] !== '.' && rows[y + dy][x + dx] !== ch)) g[y][x] = ch;
+  }
+  return join(g);
+}
+
+export const flipH = rows => rows.map(r => [...r].reverse().join(''));
+export const flipV = rows => rows.slice().reverse();
+// Move the picture by (dx, dy), wrapping round the edges.
+export function shift(rows, dx, dy) {
+  const w = rows[0].length, h = rows.length;
+  return Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => rows[((y - dy) % h + h) % h][((x - dx) % w + w) % w]).join(''));
+}
+// A new size, keeping the feet (bottom), the centre or the top left in place.
+export function resizeRows(rows, w, h, anchor = 'bottom') {
+  const [ow, oh] = sizeOf(rows);
+  const dx = anchor === 'topleft' ? 0 : Math.floor((w - ow) / 2), dy = anchor === 'topleft' ? 0 : anchor === 'bottom' ? h - oh : Math.floor((h - oh) / 2);
+  return Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => (rows[y - dy] && rows[y - dy][x - dx]) || '.').join(''));
+}
+
+// --- selection ---------------------------------------------------------------------------------
+// A rectangle from two corners, inside the frame: { x, y, w, h } or null.
+export function rectOf(a, b, w, h) {
+  const x0 = Math.max(0, Math.min(a[0], b[0])), y0 = Math.max(0, Math.min(a[1], b[1]));
+  const x1 = Math.min(w - 1, Math.max(a[0], b[0])), y1 = Math.min(h - 1, Math.max(a[1], b[1]));
+  if (x1 < x0 || y1 < y0) return null;
+  return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+// The pixels inside a rectangle, as rows of their own.
+export const extract = (rows, r) => rows.slice(r.y, r.y + r.h).map(s => s.slice(r.x, r.x + r.w));
+// The rectangle made transparent.
+export function clearRect(rows, r) {
+  return rows.map((s, y) => y < r.y || y >= r.y + r.h ? s : s.slice(0, r.x) + '.'.repeat(Math.max(0, Math.min(r.w, s.length - r.x))) + s.slice(r.x + r.w));
+}
+// A piece laid on a frame at (x, y). Transparent pixels of the piece leave the frame as it is.
+export function stamp(rows, piece, x, y) {
+  const g = grid(rows);
+  piece.forEach((r, j) => [...r].forEach((ch, i) => { if (ch !== '.' && inside(rows, x + i, y + j)) g[y + j][x + i] = ch; }));
+  return join(g);
+}
+// A piece from another drawing uses that drawing's palette: give it this palette's keys, adding the
+// colours that are missing. Returns { piece, palette, full } (full: no room for some colours, which
+// became the nearest one there is).
+export function adoptPiece(piece, fromPal, toPal) {
+  const palette = { ...toPal }, map = { '.': '.' };
+  let full = false;
+  const byHex = Object.fromEntries(Object.entries(palette).filter(([, v]) => v).map(([k, v]) => [v.toLowerCase(), k]));
+  for (const ch of new Set(piece.join(''))) {
+    if (ch === '.') continue;
+    const hex = (fromPal[ch] || '#000000').toLowerCase();
+    if (byHex[hex]) { map[ch] = byHex[hex]; continue; }
+    const free = [...CHARS].find(c => !(c in palette));
+    if (free) { palette[free] = hex; byHex[hex] = free; map[ch] = free; continue; }
+    full = true; map[ch] = nearestKey(palette, hex);
+  }
+  return { piece: piece.map(r => [...r].map(c => map[c] || '.').join('')), palette, full };
+}
+
+// --- colour ------------------------------------------------------------------------------------
+export const hexToRgb = hex => { const n = parseInt(String(hex).slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+export const rgbToHex = (r, g, b) => '#' + [r, g, b].map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+// How far apart two colours look (a cheap weighted RGB distance; 0 = the same).
+export function colourDistance(a, b) {
+  const [r1, g1, b1] = hexToRgb(a), [r2, g2, b2] = hexToRgb(b), rm = (r1 + r2) / 2;
+  return Math.sqrt((2 + rm / 256) * (r1 - r2) ** 2 + 4 * (g1 - g2) ** 2 + (2 + (255 - rm) / 256) * (b1 - b2) ** 2);
+}
+export function nearestKey(pal, hex) {
+  let best = null, d = Infinity;
+  for (const [k, v] of Object.entries(pal)) { if (!v) continue; const x = colourDistance(v, hex); if (x < d) { d = x; best = k; } }
+  return best || '.';
+}
+function rgbToHsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+  if (mx === mn) return [0, 0, l];
+  const d = mx - mn, s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn);
+  const h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, s, l];
+}
+function hslToRgb(h, s, l) {
+  h = ((h % 360) + 360) % 360;
+  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = l - c / 2;
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
+}
+// A lighter (step > 0) or darker (step < 0) colour, the way pixel artists shade: darker shades lean
+// towards blue-violet, lighter ones towards warm yellow, and the midtones keep their colour.
+export function shadeHex(hex, step) {
+  const [h, s, l] = rgbToHsl(...hexToRgb(hex));
+  const hueTo = step < 0 ? 245 : 55, k = Math.min(1, Math.abs(step) * 0.12);
+  const dh = ((hueTo - h + 540) % 360) - 180;
+  const nl = Math.max(0.03, Math.min(0.97, l + step * 0.11));
+  const ns = Math.max(0, Math.min(1, s * (step < 0 ? 1 + 0.06 * -step : 1 - 0.08 * step)));
+  return rgbToHex(...hslToRgb(h + dh * k, ns, nl));
+}
+// A ramp of n colours from dark to light around a colour (the colour itself in the middle).
+export function ramp(hex, n = 5) {
+  const mid = Math.floor(n / 2);
+  return Array.from({ length: n }, (_, i) => i === mid ? hex.toLowerCase() : shadeHex(hex, i - mid));
+}
+// The palette key one step lighter or darker than ch, among the colours a palette already has:
+// the shade brush. Lightness order; null at the end of the line.
+export function shadeKey(pal, ch, dir) {
+  if (!pal[ch]) return null;
+  const light = k => rgbToHsl(...hexToRgb(pal[k]))[2];
+  const keys = Object.keys(pal).filter(k => pal[k]).sort((a, b) => light(a) - light(b) || (a < b ? -1 : 1));
+  // Only colours close in hue (or greys) count as the same ramp.
+  const [h0, s0] = rgbToHsl(...hexToRgb(pal[ch]));
+  const near = keys.filter(k => { const [h, s] = rgbToHsl(...hexToRgb(pal[k])); return k === ch || s < 0.12 || s0 < 0.12 || Math.abs(((h - h0 + 540) % 360) - 180) < 50; });
+  const i = near.indexOf(ch), j = i + (dir > 0 ? 1 : -1);
+  return j >= 0 && j < near.length ? near[j] : null;
+}
+
+// PNG import: pixels as '#rrggbb' (or null for transparent), at most maxColours colours. Colours
+// closer than `merge` become one (anti-aliased edges, JPEG noise); if there are still too many, the
+// least used ones go to their nearest kept colour. Returns { palette, keyOf: hex -> key, merged }.
+export function quantize(pixels, { maxColours = MAX_COLOURS, merge = 12 } = {}) {
+  const count = new Map();
+  for (const p of pixels) if (p) count.set(p, (count.get(p) || 0) + 1);
+  const byUse = [...count.keys()].sort((a, b) => count.get(b) - count.get(a) || (a < b ? -1 : 1));
+  const kept = [], to = new Map();
+  for (const c of byUse) {
+    const near = merge > 0 ? kept.find(k => colourDistance(k, c) <= merge * 3) : null;
+    if (near) to.set(c, near); else { kept.push(c); to.set(c, c); }
+  }
+  const final = kept.slice(0, maxColours);
+  for (const c of kept.slice(maxColours)) {
+    let best = final[0], d = Infinity;
+    for (const k of final) { const x = colourDistance(k, c); if (x < d) { d = x; best = k; } }
+    for (const [src, dst] of to) if (dst === c) to.set(src, best);
+  }
+  const palette = { '.': null }, keyOf = {};
+  final.forEach((c, i) => { palette[CHARS[i]] = c; });
+  const keyByHex = Object.fromEntries(final.map((c, i) => [c, CHARS[i]]));
+  for (const [src, dst] of to) keyOf[src] = keyByHex[dst];
+  return { palette, keyOf, merged: count.size - final.length };
+}
+
+// --- animation tags ------------------------------------------------------------------------------
+// The tags with frame i removed (or inserted at i), so runs keep pointing at the same pictures.
+export function tagsAfterDelete(tags, i) {
+  if (!tags) return tags;
+  const out = {};
+  for (const [k, [a, b]] of Object.entries(tags)) {
+    if (a === i && b === i) continue;
+    out[k] = [a > i ? a - 1 : a, b >= i ? b - 1 : b];
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+export function tagsAfterInsert(tags, i) {
+  if (!tags) return tags;
+  const out = {};
+  for (const [k, [a, b]] of Object.entries(tags)) out[k] = [a >= i ? a + 1 : a, b >= i ? b + 1 : b];
+  return out;
+}
+// Frames i and j swapped: a run that is exactly one of them follows it.
+export function tagsAfterSwap(tags, i, j) {
+  if (!tags) return tags;
+  const out = {};
+  for (const [k, [a, b]] of Object.entries(tags)) out[k] = a === b && a === i ? [j, j] : a === b && a === j ? [i, i] : [a, b];
+  return out;
+}
+export const durationsAfterDelete = (d, i) => { if (!d) return d; const out = d.slice(); out.splice(i, 1); return out.some(x => x != null) ? out : undefined; };
+export const durationsAfterInsert = (d, i) => { if (!d) return d; const out = d.slice(); out.splice(i, 0, null); return out; };
+export const durationsAfterSwap = (d, i, j) => { if (!d) return d; const out = d.slice(); [out[i], out[j]] = [out[j] ?? null, out[i] ?? null]; return out; };
+// The tags a frame belongs to.
+export const tagsOfFrame = (tags, i) => Object.entries(tags || {}).filter(([, [a, b]]) => i >= a && i <= b).map(([k]) => k);
+
+// --- the body (hit box) of an enemy ---------------------------------------------------------------
+// js/chapter/enemies.js: each behaviour's body, multiplied by the enemy's size.
+export const BODY = { crawler: [12, 9], drifter: [10, 10], sentry: [10, 10], charger: [16, 12], bulwark: [14, 17], pod: [12, 12] };
+export function bodyBox(base, size = 1) {
+  const b = BODY[base];
+  return b ? { w: b[0] * size, h: b[1] * size } : null;
+}
+
+// --- undo ------------------------------------------------------------------------------------------
+// Keep the newest undo steps while they fit in maxBytes (a 512 x 512 drawing is big), and at least one.
+export function trimHistory(list, maxBytes) {
+  let total = 0, keep = list.length;
+  for (let i = list.length - 1; i >= 0; i--) {
+    total += list[i].length;
+    if (total > maxBytes && i < list.length - 1) break;
+    keep = i;
+  }
+  if (keep > 0) list.splice(0, keep);
+  return list;
+}

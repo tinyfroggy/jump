@@ -11,6 +11,7 @@ import { CUSTOM, spriteCanvas } from './custom.js';
 import { drawSprite } from '../core/art.js';
 import { effectCanvas, EFFECTS } from './art/astra/library.js';
 import { ENV_OPTS } from '../env/env.js';
+import { pickFrame, foeFrame } from './art-anim.js';
 
 const VW = 480, VH = 270, TILE = 16;
 const cache = new Map();
@@ -22,14 +23,20 @@ export function artOf(name) {
   let a = null;
   if (s && Array.isArray(s.frames) && typeof document !== 'undefined') {
     const frames = s.frames.map((_, i) => spriteCanvas(s, i)).filter(Boolean);
-    if (frames.length) a = { frames, fps: s.fps || 6, facesLeft: !!s.facesLeft, w: frames[0].width, h: frames[0].height };
+    if (frames.length) a = { frames, fps: s.fps || 6, facesLeft: !!s.facesLeft, w: frames[0].width, h: frames[0].height, sprite: s };
   }
   cache.set(name, a);
   return a;
 }
 // The editors change drawings live: forget every cached canvas.
 export function forgetArt() { cache.clear(); }
-const frameAt = (a, t, fps) => a.frames.length > 1 ? a.frames[Math.floor(Math.max(0, t) * (fps || a.fps)) % a.frames.length] : a.frames[0];
+// A picture's frame t seconds in: its idle run when it has animation tags, its own frame times.
+// fps: a room item's own speed, which wins over the drawing's.
+const frameAt = (a, t, fps) => {
+  if (a.frames.length < 2) return a.frames[0];
+  if (fps || !a.sprite) return a.frames[Math.floor(Math.max(0, t) * (fps || a.fps)) % a.frames.length];
+  return a.frames[pickFrame(a.sprite, 'idle', Math.max(0, t)).i] || a.frames[0];
+};
 
 export const sceneryOf = id => (CUSTOM.scenery && CUSTOM.scenery[id]) || null;
 export const hasCustomArt = () => Object.keys(CUSTOM.sprites || {}).length > 0;
@@ -135,8 +142,8 @@ export const heroRedrawn = () => Object.keys(CUSTOM.reskins || {}).some(k => k.s
 export function drawCustomFoe(g, e, kind, air) {
   const name = CUSTOM.reskins && CUSTOM.reskins[kind], a = name && artOf(name);
   if (!a) return false;
-  if (e.hurtT > 0 && Math.floor(e.hurtT * 30) % 2) return true; // hurt blink
-  const img = frameAt(a, e.animT || 0);
+  const fr = foeFrame(a.sprite, e), img = a.frames[fr.i] || a.frames[0];
+  if (fr.blink && Math.floor(e.hurtT * 30) % 2) return true; // hurt blink
   if (air) drawSprite(g, img, e.x + e.w / 2, e.y + e.h / 2);
   else drawSprite(g, img, e.x + e.w / 2, e.y + e.h - img.height / 2 + 1, { flip: e.dir > 0 === a.facesLeft });
   return true;

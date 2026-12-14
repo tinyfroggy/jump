@@ -2,62 +2,52 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>JUMP · Editor home</title>
-  <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="editor.css">
-  <link rel="stylesheet" href="home.css">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JUMP Studio</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Crect width='16' height='16' fill='%23171931'/%3E%3Cpath d='M9 3h3v7a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V9h3v1h3z' fill='%23ffca42'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="shared/theme.css">
+  <link rel="stylesheet" href="studio/studio.css">
 </head>
-<body class="home">
-  <div class="wrap">
-    <h1>JUMP · EDITOR HOME</h1>
-    <p class="sub">Make your own rooms and drawings for JUMP.</p>
-    <div class="server-line" id="server" role="status">Checking the server…</div>
-    <div class="top-links">
-      <a href="../" data-icon="play">Play the game</a>
-      <a href="../?playtest=A1" data-icon="room">Play-test from A1</a>
+<body class="studio">
+  <nav class="rail" id="rail" aria-label="Workspaces">
+    <a class="brand" href="#home" title="JUMP Studio: home">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">Studio</span>
+    </a>
+    <div class="rail-items" id="railItems" role="tablist" aria-orientation="vertical"></div>
+    <div class="rail-foot">
+      <button class="rail-btn" id="railFind" data-icon="search" title="Find anything (Ctrl+K)"><span>Find</span></button>
+      <button class="rail-btn" id="railKeys" data-icon="keyboard" title="Keyboard shortcuts (?)"><span>Keys</span></button>
     </div>
-    <div class="cards">
-      <a class="card" href="rooms.html"><b data-icon="tiles">Room editor</b><p>Paint rooms tile by tile, add new rooms and doors, then save and play-test them.</p></a>
-      <a class="card" href="sprites.html"><b data-icon="image">Art editor</b><p>Draw characters, enemies, blocks and backgrounds, pixel by pixel.</p></a>
-      <a class="card" href="analytics.html"><b data-icon="eye">Play data</b><p>See how testers played: deaths, routes and heatmaps, room by room.</p></a>
-    </div>
-    <div class="cards" id="extraCards" hidden></div>
-    <h2>Recent work</h2>
-    <div class="recent" id="recent"><p class="hint">Loading your recent rooms and drawings…</p></div>
-    <h2>Share your work</h2>
-    <div class="share-box">
-      <div class="share-card">
-        <b data-icon="download">Share my work</b>
-        <p>Download one file with all your rooms and drawings. Send it to a friend, and they can add it to their game.</p>
-        <button id="shareWork" class="primary" data-icon="download">Share my work</button>
+  </nav>
+  <div class="deck">
+    <header class="topbar">
+      <div class="crumbs">
+        <span class="crumb-ws" id="wsTitle">Home</span>
+        <div class="viewtabs" id="viewTabs" role="tablist" aria-label="Views"></div>
       </div>
-      <div class="share-card">
-        <b data-icon="upload">Open a shared map</b>
-        <p>Got a shared map file from a friend? Open it here, look inside, then add it to your work.</p>
-        <button id="openShared" data-icon="upload">Open a shared map</button>
+      <button class="findbox" id="findBox" title="Find any room, drawing, enemy, boss or action (Ctrl+K)">
+        <span data-icon="search">Find a room, drawing, enemy or action…</span><span class="kbd">Ctrl K</span>
+      </button>
+      <div class="topbar-end">
+        <span class="savepill" id="savePill" role="status" aria-live="polite"><span class="dot"></span><span class="txt">Starting…</span></span>
+        <button class="primary playbtn" id="playBtn" data-icon="play" title="Play the game in its own tab (from the room you last opened)">Play</button>
       </div>
-    </div>
-    <h2>How it works</h2>
-    <ol>
-      <li>Start the game's dev server as usual: <code>PORT=8081 node tools/serve.mjs</code>, then open <code>http://127.0.0.1:8081/editor/</code>.</li>
-      <li>Edit, then <b>Save</b>. Saving writes <code>js/works/custom-data.js</code> and rebuilds the room maps (<code>js/works/room-maps.js</code>) with the same checks as the game build. If a check fails, nothing changes and the problem is listed.</li>
-      <li><b>▶ Play-test</b> opens the room in the real game in a new tab, with all guns and the hook (a test run: your save game is never touched).</li>
-      <li>Everything you make lives in that one file, so it goes into git like any other change. <b>Export JSON</b> / <b>Import JSON</b> move the same data between machines or back it up; the art editor also exports PNG sheets and <code>js/sprites*.js</code> files.</li>
-      <li>With the file empty the game is exactly as shipped.</li>
-    </ol>
-    <h2>Good to know</h2>
-    <ul>
-      <li>A room is made of screens of 30 x 17 tiles (one camera view each). The hero is about one tile big (8 x 14 pixels), so a one-tile gap fits them; a jump rises about 3 tiles and a double jump about 5; a running jump clears a gap of about 4.</li>
-      <li>Rooms need a closed rock border; only doors open it. A new door also tunnels through rock behind it, up to 6 tiles.</li>
-      <li>New rooms take their district's sky and terrain look. Give any room its own look in the Room editor › Art layers: your own sky colours, no back wall, and drawings on three layers (sky, back, front).</li>
-      <li><b>Depth</b> says how a picture moves with the camera: 0 stays on the screen (a moon far away), 0.2-0.5 drifts slowly (far buildings), 1 moves with the room, above 1 passes faster (foreground). The editor shows each picture where it is when the camera is in the middle of the room.</li>
-      <li>Blocks are drawings painted over a game tile (rock, planks, spikes…): they look like your drawing and behave like that tile.</li>
-      <li>Bosses are enemies with "Boss" ticked: up to 4x size and 999 health, with a health bar at the top of the screen while they are near. A beaten boss stays beaten for the run.</li>
-      <li>Redrawing game art (Art editor › Replace game art) changes it everywhere in the game. Keep the same size as the original for weapons and the hero (the "Match its size" button does it).</li>
-      <li>Repainting a shipped room keeps its painted background, so keep big changes in line with the art.</li>
-      <li>New enemies and bosses borrow a proven behaviour (crawler, charger, shield, floater, shooter, pogo pod) and its sounds; you choose the name, health, size and look.</li>
-    </ul>
+    </header>
+    <main class="frames" id="frames">
+      <div class="loading" id="loading" hidden><span class="spinner"></span><span id="loadingText">Opening…</span></div>
+    </main>
   </div>
-  <script type="module" src="home.js"></script>
+  <dialog class="finder" id="finder" aria-label="Find anything">
+    <div class="finder-bar">
+      <span class="finder-ic" data-icon="search"></span>
+      <input id="findInput" type="search" placeholder="Find a room, drawing, enemy, boss — or type what you want to do" autocomplete="off" spellcheck="false" aria-label="Find anything" aria-controls="findList">
+      <span class="kbd">Esc</span>
+    </div>
+    <div class="finder-list" id="findList" role="listbox"></div>
+    <div class="finder-foot"><span><span class="kbd">↑</span><span class="kbd">↓</span> choose</span><span><span class="kbd">Enter</span> open</span><span><span class="kbd">Esc</span> close</span><span class="grow"></span><span id="findCount"></span></div>
+  </dialog>
+  <dialog class="keys" id="keysDlg" aria-label="Keyboard shortcuts"></dialog>
+  <script type="module" src="studio/studio.js"></script>
 </body>
 </html>

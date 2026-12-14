@@ -1,13 +1,13 @@
-// "Play here" in the Room editor (editor/play-inside.js): the pure decisions behind the panel.
+// "Play here" in the Room editor (editor/rooms/play-inside.js): the pure decisions behind the panel.
 // The game URL must carry the room (and the arrival door), map sword-only to the game's
 // grant=none and everything to no grant at all, and mark embedded runs so the game's own back
 // button closes the panel. Two quick Esc presses close the panel; a hot reload never fires
 // while typing or with a dialog open.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPlayUrl, grantParam, GRANT_CHOICES, isDoubleEsc, shouldHotReload, ESC_WINDOW_MS } from '../editor/play-inside.js';
+import { buildPlayUrl, grantParam, GRANT_CHOICES, isDoubleEsc, shouldHotReload, ESC_WINDOW_MS } from '../editor/rooms/play-inside.js';
 
-const paramsOf = url => new URL(url, 'http://127.0.0.1:8080/editor/rooms.html').searchParams;
+const paramsOf = url => new URL(url, 'http://127.0.0.1:8080/editor/rooms/').searchParams;
 
 test('play-inside: the URL opens the given room, with the arrival door only when chosen', () => {
   let p = paramsOf(buildPlayUrl('A2'));
@@ -35,7 +35,7 @@ test('play-inside: panel runs are marked embedded, new-tab runs are not', () => 
 test('play-inside: a cache-buster is added only when asked, and the path is the game\'s', () => {
   assert.equal(paramsOf(buildPlayUrl('A2')).get('v'), null);
   assert.equal(paramsOf(buildPlayUrl('A2', { v: 12345 })).get('v'), '12345');
-  assert.ok(buildPlayUrl('A2').startsWith('../?playtest=A2'), 'relative to editor/rooms.html');
+  assert.ok(buildPlayUrl('A2').startsWith('../../?playtest=A2'), 'relative to editor/rooms/');
 });
 
 test('play-inside: two quick Esc presses close the panel, one Esc (or a slow second) does not', () => {

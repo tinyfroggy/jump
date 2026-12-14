@@ -1,9 +1,9 @@
-// The Text editor's pure logic (editor/texts-core.js): collecting every sign, lore plate and NPC
+// The Text editor's pure logic (editor/texts/texts-core.js): collecting every sign, lore plate and NPC
 // line from maps + params, the length check against the game's text boxes, spell hints, search,
 // and writing edits back into params (only your rooms, or rooms you already repainted).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectTexts, searchTexts, spellHints, wrapLines, assessSign, assessDialog, applyEdits, normalizeSign } from '../editor/texts-core.js';
+import { collectTexts, searchTexts, spellHints, wrapLines, assessSign, assessDialog, applyEdits, normalizeSign } from '../editor/texts/texts-core.js';
 import { LORE, NPCS } from '../js/works/lore.js';
 import { ROOMS } from '../js/works/rooms.js';
 import { MAPS } from '../js/works/room-maps.js';

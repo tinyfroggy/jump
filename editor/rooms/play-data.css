@@ -1,0 +1,26 @@
+/* Room editor "Play data" overlay (editor/rooms/play-data.js): the summary card over the room canvas.
+   Colours come from editor/shared/theme.css variables. */
+.pd-card {
+  position: absolute; left: 10px; top: 10px; z-index: 3; width: min(338px, calc(100% - 20px));
+  background: #16131ef2; border: 1px solid var(--gold); border-radius: 6px;
+  padding: 9px 11px; color: var(--text); box-shadow: 0 6px 18px #000a;
+}
+.pd-card[hidden] { display: none; }
+.pd-card p { margin: 6px 0 0; }
+.pd-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pd-title { color: var(--gold); letter-spacing: .04em; }
+.pd-filter { margin-left: auto; max-width: 158px; }
+.pd-summary { font-size: 12.5px; line-height: 1.5; }
+.pd-empty { color: var(--gold); font-size: 13px; line-height: 1.5; }
+.pd-note { color: var(--dim); font-size: 11.5px; line-height: 1.45; }
+.pd-top { font-size: 12px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+button.pd-room { padding: 1px 7px; font-size: 12px; border-color: #7a3030; }
+button.pd-room:hover { border-color: var(--red); color: var(--red); }
+.pd-legend { display: flex; gap: 14px; margin-top: 7px; font-size: 11.5px; color: var(--dim); }
+.pd-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.pd-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.pd-dot.dead { background: #ff3b30; border: 1px solid #2a0d0d; }
+.pd-dot.time { background: rgba(255,196,64,.75); border-radius: 2px; }
+.pd-actions { display: flex; gap: 6px; margin-top: 9px; }
+.pd-actions button { font-size: 12px; padding: 3px 8px; }
+.viewbar button.on { background: var(--sel); border-color: var(--gold); color: var(--gold); }

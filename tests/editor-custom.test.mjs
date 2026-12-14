@@ -12,7 +12,7 @@ import { makeSim } from './harness.mjs';
 import { works, saveMod } from './works-kit.mjs';
 import { CUSTOM } from '../js/works/custom.js';
 import { RECTS } from '../js/works/layout.js';
-import { moveRoom } from '../editor/room-move.js';
+import { moveRoom } from '../editor/rooms/room-move.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const EMPTY = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
@@ -81,7 +81,7 @@ test('editors: a new room, its door and a new enemy type are built into the maps
     sprites: { biter: { palette: { '.': null, a: '#e0614b' }, frames: [['.aa.', 'aaaa']] } },
   };
   data.rooms.A9.params = { S: ['hello'] };
-  data.rooms.A9.music = 'registry';   // the room's own sounds (editor/sound-picker.js) pass the checks
+  data.rooms.A9.music = 'registry';   // the room's own sounds (editor/rooms/sound-picker.js) pass the checks
   data.rooms.A9.ambience = 'B5';
   const s = sandbox(data);
   try {

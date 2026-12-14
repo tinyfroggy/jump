@@ -1,8 +1,8 @@
-// Version history for the editors (editor/history-logic.js): what changed in one plain line,
+// Version history for the editors (editor/shared/history-logic.js): what changed in one plain line,
 // and which saved copies are kept.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeData, sameData, stableKey, summarizeDiff, pruneSnapshots, groupByDay, dayKey } from '../editor/history-logic.js';
+import { normalizeData, sameData, stableKey, summarizeDiff, pruneSnapshots, groupByDay, dayKey } from '../editor/shared/history-logic.js';
 
 const empty = () => ({ version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} });
 const art = c => ({ palette: { '.': null, a: c }, frames: [['aa']], fps: 6 });

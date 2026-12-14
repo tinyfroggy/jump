@@ -1,7 +1,7 @@
 // A new room's sound (the Room editor's Sound section): which music plays in the room and which
 // room sound (ambience) fills it. Pure data and rules, no audio and no page code, so the game
 // (./audio/observer.js, ./audio/director.js, ./audio/ambience.js), the editor
-// (editor/sound-picker.js) and the save checks (tools/works/custom-apply.mjs) all read the same
+// (editor/rooms/sound-picker.js) and the save checks (tools/works/custom-apply.mjs) all read the same
 // lists. A room's fields are optional: `music` names a cue in MUSIC_TRACKS, `ambience` names a
 // shipped room in AMBIENCE_BEDS whose bed and spot sounds the new room borrows. Missing or
 // unknown fields mean exactly the old behaviour (the district's music, and the room sound from

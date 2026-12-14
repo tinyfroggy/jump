@@ -1,5 +1,5 @@
 // The Unending Works: door-and-lock progress logic for the Progress editor page
-// (editor/progress.html). Pure and light: no run.js, no physics, no DOM, so node tests
+// (editor/progress/). Pure and light: no run.js, no physics, no DOM, so node tests
 // and the browser editor share this one module.
 //
 // What it models is the game's own gate rules, taken from the code that enforces them:

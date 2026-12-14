@@ -1,4 +1,4 @@
-// The enemy editor (editor/enemies.html): its pure page logic, the preview room, and the game
+// The enemy editor (editor/enemies/): its pure page logic, the preview room, and the game
 // side of custom-foe speed/damage (js/works/foes.js registration, js/chapter/enemies.js movement,
 // js/works/run.js contact damage). Validation of speed/damage lives with the other editor-data
 // checks in tests/editor-custom.test.mjs.
@@ -12,7 +12,7 @@ import { foeSpeed, foeDamage } from '../js/works/custom.js';
 import {
   MOVEMENTS, clampSpeed, clampDamage, clampHealth, nextFreeDigit,
   normalizeFoe, foeToSave, allMaps, roomsUsingGlyph, makePreviewLevel, PREV_FLOOR,
-} from '../editor/enemies.js';
+} from '../editor/enemies/enemies.js';
 
 // Two custom crawlers registered the way the game registers editor foes: 1 is twice as fast
 // (plain speed otherwise), 2 hits for 3 (plain speed otherwise).
