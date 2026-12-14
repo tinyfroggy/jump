@@ -21,6 +21,7 @@ import { openRoomTemplates } from './room-templates-ui.js';
 import { createCopyPaste } from './copy-paste.js';
 import { normalizeDoor, checkDoor, alongToCell, doorWorldSpan, doorHitRects, drawDoorFrames, drawDoorGhost, maxOff, defaultOff, DEFAULT_SIZE } from './door-drag.js';
 import { createLiveChecks } from './live-checks.js';
+import { createPlayPanel } from './play-inside.js';
 
 const T = 16; // layer pixels per tile
 let data = EMPTY();
@@ -684,7 +685,7 @@ function setBrush(ch) {
   if (tool === 'pick' || tool === 'pan') setTool('pencil');
 }
 addEventListener('keydown', e => {
-  if (isPlayKey(e)) { e.preventDefault(); playtest(); return; }
+  if (isPlayKey(e)) { e.preventDefault(); if (e.shiftKey) playtestTab(); else playHere(); return; }
   if (e.target.closest('input, textarea, select, dialog')) return;
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); e.shiftKey ? restore(cur.redo, cur.hist) : restore(cur.hist, cur.redo); return; }
@@ -1332,14 +1333,33 @@ async function save(isAuto) {
   showResult(r, isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : 'Saved into the game.');
   if (r.ok) {
     setDirty(edits !== mark);
-    if (!isAuto) { toast('Saved. Reloading the maps…'); setTimeout(() => location.reload(), 500); }
+    // While the play panel is open the editor must stay put (undo history, view, the game):
+    // no page reload, and the game reloads at the same room instead (hot reload, debounced).
+    if (playPanel.isOpen()) playPanel.notifySaved();
+    else if (!isAuto) { toast('Saved. Reloading the maps…'); setTimeout(() => location.reload(), 500); }
   } else $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
   return r.ok;
 }
-async function playtest() {
+// Play here: the game in a panel over the canvas (editor/play-inside.js). It saves first
+// (in place, so this page, its undo history and the view survive); a failed save shows its
+// problems under Checks and nothing opens. P again (or the Play button) refocuses the game.
+const playPanel = createPlayPanel({
+  container: $('#stage'),
+  getRoom: () => cur && cur.id,
+  getFrom: () => $('#from').value,
+  isDirty: () => dirty,
+  saveNow: () => save(true),
+  returnFocus: () => { try { $('#play').focus(); } catch { /* gone */ } },
+});
+async function playHere() {
+  etrack('playtest', { from: $('#from').value, inside: true });
+  await playPanel.open();
+}
+// Shift+P: the old new-tab play-test (the tab opens at once, then waits for the save).
+async function playtestTab() {
   const from = $('#from').value;
-  etrack('playtest', { from });
-  const ok = await openPlay(`../?playtest=${cur.id}${from ? `&from=${from}` : ''}`, dirty ? () => save() : null);
+  etrack('playtest', { from, tab: true });
+  const ok = await openPlay(playPanel.tabUrl(), dirty ? () => save() : null);
   if (!ok) toast('Fix the problems first (see Checks).');
 }
 async function exportJson() {
@@ -1392,7 +1412,7 @@ function replaceWork(d) {
 function help() {
   const rows = [['Left drag', 'paint with the brush'], ['Right drag', 'erase (air)'], ['Alt + click', 'pick the tile under the cursor'], ['Wheel', 'zoom'], ['Space + drag, middle drag', 'pan'],
     ['B S R O L F I H', 'pencil, select, filled rect, box, line, bucket, pick, pan'], ['1-7, E', 'rock, plank, crumble, cracked, anchor, spikes, slag; E = air'], ['G, 0, + -', 'grid, fit, zoom'], ['J', 'jump guide on/off: hover a floor tile to see the jumps from there'],
-    ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['Ctrl+O', 'browse rooms as pictures'], ['P', 'play-test this room (saves first; also works after using a dropdown)'], ['Tab', 'Tiles / Art layers'],
+    ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['Ctrl+O', 'browse rooms as pictures'], ['P', 'play this room here in the editor (saves first; also works after using a dropdown)'], ['Shift+P', 'play this room in a new tab'], ['Esc Esc', 'in the game: back to editing (or use the panel button)'], ['Tab', 'Tiles / Art layers'],
     ['Doors: drag a gold door', 'move it along its wall (snaps to tiles)'], ['Doors: drag its ends', 'make it wider or narrower'], ['Doors: click a shared wall', 'add a door to the room on the other side'], ['Delete (door selected)', 'remove the selected door (or click its ×)'],
     ['World map', 'drag a new room to move it; drag its right or bottom edge to resize (1-6 screens); drag empty space to pan, wheel to zoom, Fit map resets'],
     ['S drag', 'select a rectangle of tiles (gold marching ants)'], ['Ctrl+C / Ctrl+X', 'copy / cut the selection'], ['Ctrl+V', 'paste: the piece follows the mouse, click to drop it'], ['H / V while pasting', 'flip the piece sideways / up and down'], ['Delete', 'clear the selection to air'], ['Esc', 'drop the selection, or cancel a paste'], ['Pieces panel', 'Save as piece… keeps a favourite rectangle; click a piece to paste it (saved in this browser; Export / Import pieces share them as a file)'],
@@ -1772,7 +1792,7 @@ async function boot() {
   $('#zout').onclick = () => zoomBy(1 / 1.25);
   $('#fitv').onclick = () => { fit(); cur.view = { ...view }; draw(); };
   initJumpGuides(draw); // Jump guide button (J) and legend; drawing happens in drawNow
-  $('#play').onclick = playtest;
+  $('#play').onclick = playHere;
   $('#export').onclick = exportJson;
   $('#import').onclick = importJson;
   $('#help').onclick = help;
