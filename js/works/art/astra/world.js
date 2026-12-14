@@ -232,7 +232,7 @@ function ground(f, r, lip) {
           k = G.kind(i, j),
           a = G.authored(i, j);
         if (a === 'H' || a === ':') continue;
-        if (intake && (k === 'solid' || k === 'oneway')) {
+        if (intake && (k === 'solid' || k === 'oneway' || k === 'cracked')) {
           intakeTile(p, G, f.id, i, j, lip);
           continue;
         }

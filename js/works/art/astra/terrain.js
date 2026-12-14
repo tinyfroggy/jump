@@ -141,6 +141,20 @@ function soffit({ box }, x, y, m, seed, left, right) {
   }
 }
 
+// A single pale split runs through successive courses of the breakable panel.
+function fracture({ box, line }, x, y, r, m) {
+  const d = r % 2 ? 1 : -1;
+  const mid = x + 8;
+  box(m[1], x + 5, y, 6, 16);
+  const path = [mid, y, mid + 3 * d, y + 4, mid - 2 * d, y + 8,
+    mid + d, y + 11, mid, y + 15];
+  // Keep the dark bevel inside this tile even when its neighbour is air.
+  line(voidInk, 2, mid, y + 1, ...path.slice(2));
+  line('#b3c4bd', 1, ...path);
+  line(m[4], 1, mid - 2 * d, y + 8, mid - 5 * d, y + 7, mid - 6 * d, y + 4);
+  line(m[3], 1, mid + d, y + 11, mid + 4 * d, y + 12, mid + 5 * d, y + 10);
+}
+
 export function intakeTile(p, grid, id, c, r, lip) {
   const x = c * 16, y = r * 16, m = metal[id];
   if (grid.kind(c, r) === 'oneway') return grate(p, grid, c, r, x, y, m, lip);
@@ -151,7 +165,8 @@ export function intakeTile(p, grid, id, c, r, lip) {
   if (left) jamb(p, x, y, -1, m, seed);
   if (right) jamb(p, x, y, 1, m, seed);
   if (!grid.solid(c, r + 1)) soffit(p, x, y, m, seed, left, right);
-  if (!grid.solid(c, r - 1)) rail(p, x, y, m, lip, seed, left, right);
+  if (grid.kind(c, r) === 'cracked') fracture(p, x, y, r, m);
+  else if (!grid.solid(c, r - 1)) rail(p, x, y, m, lip, seed, left, right);
 }
 
 // The mouths of the drainpipes are cast around a worker's clenched jaw.
@@ -288,7 +303,7 @@ function truss({ box, line }, x, y, w, h, m) {
 const fittings = {
   A1: {
     drains: [[56, 11, 'shroud'], [417, 14, 'shroud'], [24, 217, 'barred', false]],
-    braces: [[6, 77, 80, 21], [389, 94, 86, 23], [198, 6, 50, 18]],
+    braces: [[6, 72, 80, 18], [389, 94, 86, 23], [198, 6, 50, 18]],
   },
   A2: {
     drains: [[48, 38, 'winch'], [184, 14, 'barred'], [296, 14], [408, 14, 'barred'], [520, 7], [923, 32, 'winch']],
@@ -301,7 +316,7 @@ const fittings = {
   },
   A4: {
     drains: [[73, 20, 'seal'], [409, 20, 'seal'], [352, 219, 'mouth', false]],
-    braces: [[8, 90, 112, 23], [362, 90, 110, 23], [95, 12, 76, 22], [310, 12, 74, 22]],
+    braces: [[8, 79, 110, 14], [362, 79, 110, 14], [95, 12, 76, 22], [310, 12, 74, 22]],
   },
 };
 
