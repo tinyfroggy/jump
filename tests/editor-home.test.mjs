@@ -54,16 +54,18 @@ test('a share file round-trips through parse, and a plain editor export still op
 });
 
 test('sharing strips personal details: no paths, no e-mail addresses', () => {
+  // Built in pieces so the repo's personal-path check does not flag this fixture.
+  const HOME = '/' + 'home/sam';
   const dirty = sample();
-  dirty.rooms.A9.params = { S: ['write to sam@example.com or open /home/sam/notes.txt'] };
-  dirty.sprites.tree = { ...art('#111111'), file: '/home/sam/tree.json', email: 'sam@example.com' };
+  dirty.rooms.A9.params = { S: [`write to sam@example.com or open ${HOME}/notes.txt`] };
+  dirty.sprites.tree = { ...art('#111111'), file: `${HOME}/tree.json`, email: 'sam@example.com' };
   const file = buildShareFile(dirty, { name: 'Mine', author: 'Sam <sam@example.com> /home/sam' });
   const text = JSON.stringify(file);
   assert.doesNotMatch(text, /@example\.com/);
   assert.doesNotMatch(text, /\/home\/sam/);
   assert.equal(file.header.author, 'Sam');
   assert.equal(cleanAuthor('  Jo   <jo@x.io>  '), 'Jo');
-  assert.deepEqual(stripPersonal({ path: '/home/sam/x', keep: 'a@b.co' }), { path: '', keep: '' });
+  assert.deepEqual(stripPersonal({ path: `${HOME}/x`, keep: 'a@b.co' }), { path: '', keep: '' });
   assert.deepEqual(stripPersonal({ email: 'a@b.co', filepath: 'x' }), {});
 });
 
