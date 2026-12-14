@@ -17,7 +17,10 @@
 //                             its home, stalks you from above on the open side, marks a fixed spot
 //                             for 0.65 s, dives through it, and hangs spent (harmless) for 0.9 s.
 //                             Contact hurts only while it dives. See the block below.
+//   hound  (d)  THE BELL HOUND  a ground predator (30x22, 4 HP): watches, stalks, crouches (0.55 s
+//                             telegraph), rushes a short way, recovers (harmless). See its block.
 // Deterministic: no randomness (positions, timers and directions only).
+import { MOVE } from '../config.js';
 import { center, norm, approach } from '../core/math.js';
 import { play } from '../core/audio.js';
 import { ART, drawSprite } from '../core/art.js';
@@ -41,6 +44,19 @@ export const EXTRA = {
     stalkMin: 0.8, atkMin: 44, atkMax: 150, cornered: 0.45,
     mark: 0.65, dive: 230, over: 26, diveMax: 170, lead: 0.9, leadX: 80, leadUp: 24, leadDown: 32,
     spent: 0.9, cool: 1.4, cancelCool: 0.8,
+  },
+  hound: {
+    w: 30, h: 22, hp: 4, respawn: 5,
+    sight: 200,    // watch -> stalk: the player this close (centre to centre), in line of sight, level with it
+    lose: 260,     // stalk -> watch: the player farther than this, or out of sight for `lostFor`
+    lostFor: 1.2,
+    leash: 150,    // it never strays farther than this from its home (px, centre x)
+    band: 36,      // "level with me": |player centre y - own centre y| at most this
+    speed: 56, back: 74,  // stalk speed, backstep speed
+    atkMin: 60, atkMax: 104, // it crouches only with the player this far away (centre to centre, x); closer: it backs off
+    stalkMin: 0.45, landed: 0.12, cornered: 0.4, // min time in stalk before a crouch, player grounded this long, pinned this long: crouches anyway
+    crouch: 0.55, rush: 90, rushSpeed: 235, safe: 70, // telegraph, rush length (px), speed (px/s), free floor needed ahead to start
+    recover: 0.85, cool: 0.6, cancelCool: 0.8,
   },
 };
 
@@ -344,9 +360,132 @@ registerEnemyKind('wk_veil', {
   onDeath(world, e) { burst(world, e, ['#fffbd5', '#c9b9ae', '#ffca42', '#34203a'], 14); play('hurt', { e, ev: 'death' }); },
 });
 
-// Contact: the Hanged and the Crier always (alive); the Flayer except while spent; the Veil Saint only mid-dive.
+// --- the Bell Hound -----------------------------------------------------------------------------
+// e.state (e.t = seconds in the state, e.dir = 1 right / -1 left; art reads exactly these):
+//   watch    stands near its home, harmless. Sees you (EXTRA.hound.sight, line of sight, level with it,
+//            you inside its leash) -> stalk.
+//   stalk    faces you and closes the distance on the floor, never off a ledge, into a wall or past its
+//            leash. With you airborne it holds at the edge of striking range and waits for your landing
+//            (it never charges empty air). Closer than .atkMin it backs away (if there is floor; pinned
+//            for .4 s it crouches anyway). In range ({atkMin..atkMax}), you standing (grounded for .12 s),
+//            level, in sight, floor ahead for the rush, after .45 s and its cooldown -> crouch.
+//            You gone for 1.2 s, or out of .lose -> watch.
+//   crouch   .55 s, frozen, facing locked toward you (the telegraph). Harmless.
+//   rush     a short grounded burst: .rush px at .rushSpeed. Ends at the length, a wall, or before a
+//            ledge or hazard -> recover. The ONLY state whose contact hurts.
+//   recover  .85 s, harmless and open; then stalk with a cooldown.
+// A hit (stun) cancels a crouch (-> stalk, cooldown) or a rush (-> recover); the Hook reeling it does
+// the same and moves it only by the Hook. While stunned or grabbed it never hurts.
+const houndRoom = (world, e, dir, max, step = 4) => {
+  // Free floor ahead in px (up to max): floor under, no wall, no hazard, probed along the front edge.
+  const lv = world.level, hz = lv.hazardAt;
+  let d = 0;
+  while (d < max) {
+    const x = dir > 0 ? e.x + e.w + d + step : e.x - d - step;
+    // Floor = stone, or a one-way plank (tile kind 2) under the feet; a plank is not solid, so isSolidAt alone misses it.
+    const fy = e.y + e.h + 2, floor = lv.isSolidAt(x, fy) || (lv.oneways > 0 && lv.kindAt(Math.floor(x / 16), Math.floor(fy / 16)) === 2);
+    if (!floor || lv.isSolidAt(x, e.y + e.h / 2) || lv.isSolidAt(x, e.y + 3) || (hz && hz.call(lv, x - dir, e.y + e.h - 2, 2, 4))) break;
+    d += step;
+  }
+  return d;
+};
+function houndTo(e, state) { e.state = state; e.t = 0; }
+registerEnemyKind('wk_hound', {
+  w: EXTRA.hound.w, h: EXTRA.hound.h, hp: EXTRA.hound.hp, anchored: false, respawn: EXTRA.hound.respawn,
+  init(e) {
+    e.homeX = e.spawnX + e.w / 2; e.vx = 0; e.vy = 0; e.dir = -1;
+    e.state = 'watch'; e.t = 0; e.cool = 0; e.lostT = 0; e.pinT = 0; e.landT = 0; e.rushD = 0;
+  },
+  update(world, e, dt) {
+    const K = EXTRA.hound, p = world.player, c = center(e), pc = center(p);
+    e.t += dt;
+    e.cool = Math.max(0, e.cool - dt);
+    e.landT = p.grounded ? e.landT + dt : 0;
+    const grav = () => { e.vy = Math.min(e.vy + MOVE.gravity * dt, MOVE.maxFall); };
+    // Reeled in by the Hook: only the Hook moves it. An attack in progress is called off.
+    if (e.grabbed) {
+      if (e.state === 'rush') houndTo(e, 'recover'); else if (e.state === 'crouch') { houndTo(e, 'stalk'); e.cool = K.cancelCool; }
+      moveBody(world.level, e, dt);
+      return;
+    }
+    // Hit or stunned: nothing it does can hurt, and a started attack is called off.
+    if (e.stunT > 0) {
+      if (e.state === 'rush') houndTo(e, 'recover'); else if (e.state === 'crouch') { houndTo(e, 'stalk'); e.cool = K.cancelCool; }
+      e.vx = approach(e.vx, 0, 700 * dt); grav();
+      moveBody(world.level, e, dt);
+      return;
+    }
+    const dx = pc.x - c.x, adx = Math.abs(dx), face = dx >= 0 ? 1 : -1;
+    const dist = Math.hypot(dx, pc.y - c.y), level = Math.abs(pc.y - c.y) <= K.band;
+    const seen = dist < K.sight && level && lineOfSight(world, c, pc);
+    // Walks `dir` at `speed` if the floor allows it and it stays inside its leash (else stands).
+    const walk = (dir, speed) => {
+      const homeD = c.x - e.homeX, out = Math.abs(homeD) >= K.leash && Math.sign(homeD) === dir;
+      if (!e.grounded || out || houndRoom(world, e, dir, 6, 3) < 6) return false;
+      e.vx = approach(e.vx, dir * speed, 700 * dt);
+      return true;
+    };
+    if (e.state === 'watch') {
+      const home = e.homeX - c.x;
+      if (Math.abs(home) > 4 && walk(Math.sign(home), 40)) e.dir = Math.sign(home);
+      else { e.vx = approach(e.vx, 0, 700 * dt); if (seen && adx > 6) e.dir = face; }
+      if (seen && e.cool <= 0 && Math.abs(pc.x - e.homeX) < K.leash + 60) { houndTo(e, 'stalk'); e.lostT = 0; e.pinT = 0; }
+    } else if (e.state === 'stalk') {
+      e.lostT = seen ? 0 : e.lostT + dt;
+      if (dist > K.lose || e.lostT > K.lostFor) { houndTo(e, 'watch'); e.cool = K.cancelCool; }
+      else {
+        if (adx > 6) e.dir = face;
+        let moved = false;
+        if (adx > K.atkMax) moved = level && walk(face, K.speed);
+        else if (adx < K.atkMin) {
+          moved = walk(-face, K.back);
+          if (moved) e.pinT = Math.max(0, e.pinT - dt); else e.pinT += dt;
+        } else if (level && seen && p.grounded && houndRoom(world, e, face, K.safe) < K.safe) {
+          // In range but with too little floor toward you for a rush (you stand near a ledge): back off
+          // for the runway while it can, rather than stopping short of it forever. Never when you are airborne.
+          moved = walk(-face, K.back);
+        }
+        if (!moved) e.vx = approach(e.vx, 0, 700 * dt);
+        const pinned = adx < K.atkMin && e.pinT >= K.cornered;
+        const inBand = adx >= K.atkMin && adx <= K.atkMax;
+        if (e.t >= K.stalkMin && e.cool <= 0 && seen && e.landT >= K.landed && e.grounded && (inBand || pinned)
+          && houndRoom(world, e, face, K.safe) >= K.safe) {
+          e.dir = face; e.pinT = 0;
+          houndTo(e, 'crouch');
+          play('hookLatch', { e, dur: K.crouch });
+        }
+      }
+    } else if (e.state === 'crouch') {
+      e.vx = approach(e.vx, 0, 900 * dt); // brakes hard, facing locked
+      if (e.t >= K.crouch) { houndTo(e, 'rush'); e.rushD = 0; play('rocketFire', { e }); }
+    } else if (e.state === 'rush') {
+      const left = K.rush - e.rushD, step = Math.min(K.rushSpeed * dt, left);
+      // Stops before a ledge, a wall or a hazard rather than going over it.
+      if (left <= 0.01 || houndRoom(world, e, e.dir, step + 1, step + 1) < step + 1) { e.vx = 0; houndTo(e, 'recover'); }
+      else {
+        e.vx = e.dir * step / dt; grav();
+        const bx = e.x;
+        moveBody(world.level, e, dt);
+        e.rushD += Math.abs(e.x - bx);
+        if (e.hitX || e.rushD >= K.rush - 0.01) { e.vx = 0; houndTo(e, 'recover'); }
+        return;
+      }
+    } else if (e.state === 'recover') {
+      e.vx = approach(e.vx, 0, 900 * dt);
+      if (e.t >= K.recover) { houndTo(e, 'stalk'); e.cool = K.cool; e.lostT = 0; e.pinT = 0; }
+    }
+    grav();
+    moveBody(world.level, e, dt);
+    if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = K.respawn; }
+  },
+  ...look('wk_hound', 'wk_salvager', e => (e.hurtT > 0 ? 2 : Math.floor(e.animT * 6) % 2)),
+  onDeath(world, e) { burst(world, e, ['#c9b9ae', '#ffca42', '#7a4a2a', '#171931'], 14); play('hurt', { e, ev: 'death' }); },
+});
+
+// Contact: the Hanged and the Crier always (alive); the Flayer except while spent; the Veil Saint only mid-dive; the Bell Hound only mid-rush.
 export function extraHurts(e) {
   if (e.kind === 'wk_flayer') return e.state !== 'spent';
   if (e.kind === 'wk_veil') return e.state === 'dive' && !e.grabbed && !(e.stunT > 0);
+  if (e.kind === 'wk_hound') return e.state === 'rush' && !e.grabbed && !(e.stunT > 0);
   return e.kind === 'wk_hanged' || e.kind === 'wk_crier';
 }

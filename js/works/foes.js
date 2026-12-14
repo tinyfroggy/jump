@@ -7,7 +7,7 @@
 //   piston   (p)  charging worker       telegraphed charge, stuns       <- charger
 //   tracker  (t)  hovering tracker      slow pursuit, respawns          <- drifter
 //   choir    (q)  guarded choir unit    frontal guard, go over/behind   <- bulwark
-// Extras (./foes-extra.js, own behaviours on the same parts): hanged (h), flayer (f), crier (w), veil (z).
+// Extras (./foes-extra.js, own behaviours on the same parts): hanged (h), flayer (f), crier (w), veil (z), hound (d).
 import '../chapter/enemies.js';
 import { registerEnemyKind, enemyKindDef } from '../entities/enemy.js';
 import { ART, drawSprite } from '../core/art.js';
@@ -16,11 +16,11 @@ import { extraHurts } from './foes-extra.js';
 import { CUSTOM, customFoes, spriteCanvas } from './custom.js';
 import { drawCustomFoe } from './custom-art.js';
 
-export const FOE_OF = { c: 'wk_salvager', e: 'wk_eye', a: 'wk_carrier', p: 'wk_piston', t: 'wk_tracker', q: 'wk_choir', h: 'wk_hanged', f: 'wk_flayer', w: 'wk_crier', z: 'wk_veil' };
+export const FOE_OF = { c: 'wk_salvager', e: 'wk_eye', a: 'wk_carrier', p: 'wk_piston', t: 'wk_tracker', q: 'wk_choir', h: 'wk_hanged', f: 'wk_flayer', w: 'wk_crier', z: 'wk_veil', d: 'wk_hound' };
 export const AIR_FOES = new Set(['e', 'a', 't', 'h', 'f', 'z']);
 // Tall air foes are centred on their glyph's tile centre instead of hanging 5 px below it: the half height.
 export const AIR_CENTRED = { z: 16 };
-const EXTRA_KINDS = new Set(['wk_hanged', 'wk_flayer', 'wk_crier', 'wk_veil']);
+const EXTRA_KINDS = new Set(['wk_hanged', 'wk_flayer', 'wk_crier', 'wk_veil', 'wk_hound']);
 // New enemy types from the editors (./custom.js): a digit glyph, a proven behaviour, own hp and sprite.
 for (const f of customFoes()) { FOE_OF[f.glyph] = f.kind; if (f.air) AIR_FOES.add(f.glyph); }
 const BASE = { wk_salvager: 'crawler', wk_eye: 'sentry', wk_carrier: 'pod', wk_piston: 'charger', wk_tracker: 'drifter', wk_choir: 'bulwark' };

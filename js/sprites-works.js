@@ -1878,3 +1878,18 @@ window.SPRITES.wk_veil = {
     '.......x.......',
   ]],
 };
+window.SPRITES.wk_hound = {
+  palette: { '.': null, x: '#140f23', b: '#ad633a', w: '#ffdf89', a: '#e4c194', s: '#47415a', f: '#ff4c26' },
+  frames: [[
+    '......b........',
+    '.....bwb..a.a..',
+    'a....bxb..aa...',
+    '.a..bwwbb..aaa.',
+    '..xffbxbxsaxfa.',
+    '..xssaxasxsxaaa',
+    '..xsxaaaaxsxx.a',
+    '...sx.xxx.sx...',
+    '..ax.....xa....',
+    '..xaa.....xaa..',
+  ]],
+};

@@ -7,7 +7,7 @@ import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES } from '../../js/works/c
 import { EFFECTS } from '../../js/works/art/astra/library.js';
 
 // Glyphs an editor may place: collision tiles, entities and the editors' own foes (digits).
-const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwzKP';
+const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwzdKP';
 export const allowedGlyphs = () => new Set([...BASE_GLYPHS, ...customFoes().map(f => f.glyph)]);
 
 // Aerial foes with a body bigger than one tile: glyph -> [width, height] in pixels. Such a body is
@@ -30,6 +30,31 @@ export function checkAirBodies(R, errors) {
       if (!inside || BODY_SOLID.has(ch)) blocked.push(`${cc},${rr} is ${inside ? `'${ch}'` : 'outside the room'}`);
     }
     if (blocked.length) errors.push(`${id}: ${glyph} at ${c},${r} needs ${bw} x ${bh} px of open air; ${blocked[0]}`);
+  }
+}
+
+// Grounded foes with a body bigger than one tile: glyph -> [width, height] in pixels. The body stands on
+// the floor of its glyph's row: centred on the tile's middle, its bottom on the tile's bottom edge
+// (parseRoom in js/works/run.js: bottom = (row + 1) * 16). Its whole box must be open air, and the
+// tile row just under it must hold something to stand on beneath the body's centre tile.
+export const GROUND_BODIES = { d: [30, 22] }; // d: wk_hound, the Bell Hound
+const FLOOR_UNDER = new Set(['#', '%', 'X', 'Y', 'A', 'G', 'H', '=']);
+export function checkGroundBodies(R, errors) {
+  for (const [id, g] of Object.entries(R)) for (let r = 0; r < g.h; r++) for (let c = 0; c < g.w; c++) {
+    const glyph = g.at(c, r), body = GROUND_BODIES[glyph];
+    if (!body) continue;
+    const [bw, bh] = body, cx = c * TILE + TILE / 2, bottom = (r + 1) * TILE;
+    const c0 = Math.floor((cx - bw / 2) / TILE), c1 = Math.floor((cx + bw / 2 - 1) / TILE);
+    const r0 = Math.floor((bottom - bh) / TILE), r1 = r;
+    const blocked = [];
+    for (let rr = r0; rr <= r1; rr++) for (let cc = c0; cc <= c1; cc++) {
+      if (cc === c && rr === r) continue; // the glyph's own tile
+      const inside = cc >= 0 && cc < g.w && rr >= 0 && rr < g.h, ch = inside ? g.at(cc, rr) : undefined;
+      if (!inside || BODY_SOLID.has(ch)) blocked.push(`${cc},${rr} is ${inside ? `'${ch}'` : 'outside the room'}`);
+    }
+    if (blocked.length) { errors.push(`${id}: ${glyph} at ${c},${r} needs ${bw} x ${bh} px of open air; ${blocked[0]}`); continue; }
+    const under = r + 1 < g.h ? g.at(c, r + 1) : undefined;
+    if (!FLOOR_UNDER.has(under)) errors.push(`${id}: ${glyph} at ${c},${r} needs floor under it; ${c},${r + 1} is ${under === undefined ? 'outside the room' : `'${under}'`}`);
   }
 }
 

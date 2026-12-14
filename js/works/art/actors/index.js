@@ -14,3 +14,4 @@ import './claude/flayer.js';
 import './claude/crier.js';
 import './claude/clerk.js';
 import './veil.js';
+import './hound.js';
