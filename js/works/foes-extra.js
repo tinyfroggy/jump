@@ -13,6 +13,9 @@
 //   crier  (w)  THE CRIER     a face and many hands in a length of glass pipe. With a line of sight
 //                             inside its range its mouth works faster (0.6 s), then it shouts a
 //                             fan of three slow, deflectable shots. 4 HP; does not regrow.
+//   cantor (b)  THE CANTOR    a tall ground-anchored mage (24x40, 5 HP). Sees you for 0.5 s inside its
+//                             range, chants (0.8 s: marks 1-2 columns above you), then rains one
+//                             deflectable orb straight down each marked column. Never hurts on touch.
 //   veil   (z)  THE VEIL SAINT  a tall veiled figure hanging in the air (22x32, 5 HP). Watches near
 //                             its home, stalks you from above on the open side, marks a fixed spot
 //                             for 0.65 s, dives through it, and hangs spent (harmless) for 0.9 s.
@@ -29,11 +32,21 @@ import { registerEnemyKind } from '../entities/enemy.js';
 import { fireHostile } from '../entities/hostile.js';
 import { drawLookFoe, drawLookFoeDead } from './look.js';
 import { drawCustomFoe } from './custom-art.js';
+import { FOES } from './art/actors.js';
 
 export const EXTRA = {
   hanged: { w: 14, h: 16, hp: 3, respawn: 4.5, band: 20, below: 150, shiver: 0.4, fall: 900, maxFall: 320, maxDrop: 112, low: 0.9, winch: 46 },
   flayer: { w: 10, h: 10, hp: 3, respawn: 5, aggro: 140, leash: 130, speed: 34, near: 104, stare: 0.5, lunge: 0.42, lungeSpeed: 175, spent: 0.8, cool: 1.3 },
   crier: { w: 16, h: 26, hp: 5, range: 210, interval: 2.6, telegraph: 0.6, speed: 92, spread: 0.3, n: 3 },
+  cantor: {
+    w: 24, h: 40, hp: 5,
+    range: 185,     // watch -> chant: the player this close (mouth to centre) and in line of sight...
+    notice: 0.5,    // ...for this long
+    chant: 0.8, release: 0.25, rest: 1.35, // telegraph, orbs just fired, harmless pause
+    above: 70,      // the orbs start this far above the player's centre
+    ahead: 45, aheadSpeed: 35, // second column: this far ahead of a player moving faster than this
+    speed: 155, tail: 16, headroom: 14, clear: 8, // orb speed (px/s), px an orb flies below the marked feet, free px above the start, min gap to the body
+  },
   veil: {
     w: 22, h: 32, hp: 5, respawn: 6,
     sight: 170,    // watch -> stalk: the player this close (centre to centre) and in line of sight
@@ -80,8 +93,13 @@ function fallback(g, e, key, i) {
   const img = a && (a[i] || a[0]);
   if (img) drawSprite(g, img, e.x + e.w / 2, e.y + e.h / 2, { flip: e.dir < 0 });
 }
+// Foes that stand on their feet: a custom reskin of these is aligned to the body's bottom, not centred.
+const GROUNDED = new Set(['wk_crier', 'wk_cantor', 'wk_hound']);
 const look = (kind, key, frame) => ({
-  render(g, e, world) { if (!drawCustomFoe(g, e, kind, kind !== 'wk_crier') && !drawLookFoe(g, e, world, kind)) fallback(g, e, key, frame(e)); },
+  render(g, e, world) {
+    if (!drawCustomFoe(g, e, kind, !GROUNDED.has(kind)) && !drawLookFoe(g, e, world, kind)) fallback(g, e, key, frame(e));
+    if (kind === 'wk_cantor') FOES.wk_cantor?.warning?.(g, e); // the chant's column marks: drawn over a custom reskin or the fallback too
+  },
   renderDead(g, e, world) { drawLookFoeDead(g, e, world, kind); },
 });
 
@@ -188,6 +206,65 @@ registerEnemyKind('wk_crier', {
   },
   ...look('wk_crier', 'wk_eye', e => (e.hurtT > 0 ? 2 : e.fireT < EXTRA.crier.telegraph ? 1 : 0)),
   onDeath(world, e) { burst(world, e, ['#c9b9ae', '#e6ddcc', '#9c8a8c', '#34203a'], 16); play('explosion', { e, ev: 'death' }); world.effects.addShake(2); },
+});
+
+// --- the Cantor ---------------------------------------------------------------------------------
+// e.state (e.t = seconds in the state, e.dir = 1 right / -1 left; art reads exactly these):
+//   watch    stands on its spot, harmless. The player inside .range with a line of sight for .notice s
+//            (seen continuously) -> chant.
+//   chant    .8 s telegraph, frozen. At its start e.notes = [{ x, y, bottom }] (world px) fixes the
+//            columns: the player's centre x, and, when moving sideways faster than .aheadSpeed, a
+//            second one .ahead px ahead of them. y = .above px over the player's centre, bottom =
+//            the player's feet then. Never retargeted. A column whose path is in rock, whose start
+//            is in rock or has no headroom, or that is too close to the Cantor is dropped; none left
+//            -> stays in watch. Losing sight or range, a stun or the Hook before the end -> watch.
+//   release  .25 s: every note fires at once one deflectable orb straight down (.speed px/s) from its
+//            y; each expires .tail px below its bottom. Harmless to touch, as always.
+//   rest     1.35 s, e.notes cleared; then watch (it must notice you again).
+const cantorTo = (e, state) => { e.state = state; e.t = 0; };
+function cantorNotes(world, e, pc) {
+  const K = EXTRA.cantor, p = world.player, lv = world.level, bottom = p.y + p.h, y = pc.y - K.above;
+  const xs = [pc.x];
+  if (Math.abs(p.vx || 0) > K.aheadSpeed) xs.push(pc.x + Math.sign(p.vx) * K.ahead);
+  return xs.filter(x => {
+    if (x > e.x - K.clear && x < e.x + e.w + K.clear && y > e.y - K.clear && y < e.y + e.h + K.clear) return false; // inside / hugging the body
+    for (let yy = y - K.headroom; yy < bottom - 1; yy += 4) if (lv.isSolidAt(x, yy)) return false; // rock above the start or in the path
+    return !lv.isSolidAt(x, bottom - 1);
+  }).map(x => ({ x, y, bottom }));
+}
+registerEnemyKind('wk_cantor', {
+  w: EXTRA.cantor.w, h: EXTRA.cantor.h, hp: EXTRA.cantor.hp, anchored: true,
+  init(e) { e.state = 'watch'; e.t = 0; e.seenT = 0; e.notes = []; e.dir = -1; },
+  update(world, e, dt) {
+    const K = EXTRA.cantor;
+    e.x = e.spawnX; e.y = e.spawnY; e.vx = 0; e.vy = 0;
+    const c = { x: e.x + e.w / 2, y: e.y + 12 }, pc = center(world.player); // the head sits high on the body
+    const disturbed = e.stunT > 0 || e.grabbed;
+    e.grabbed = false;
+    e.t += dt;
+    const seen = !disturbed && Math.hypot(pc.x - c.x, pc.y - c.y) <= K.range && lineOfSight(world, c, pc);
+    if (e.state === 'watch') {
+      e.seenT = seen ? e.seenT + dt : 0;
+      if (Math.abs(pc.x - c.x) > 6) e.dir = pc.x >= c.x ? 1 : -1;
+      if (e.seenT >= K.notice) {
+        e.seenT = 0;
+        const notes = cantorNotes(world, e, pc);
+        if (notes.length) { e.notes = notes; cantorTo(e, 'chant'); play('enemyCharge', { e, dur: K.chant }); }
+      }
+    } else if (e.state === 'chant') {
+      if (!seen) { e.notes = []; e.seenT = 0; cantorTo(e, 'watch'); }
+      else if (e.t >= K.chant) {
+        for (const n of e.notes) fireHostile(world, e, n.x, n.y, 0, K.speed, (n.bottom + K.tail - n.y) / K.speed);
+        cantorTo(e, 'release');
+      }
+    } else if (e.state === 'release') {
+      if (e.t >= K.release) { e.notes = []; cantorTo(e, 'rest'); }
+    } else if (e.state === 'rest') {
+      if (e.t >= K.rest) { e.seenT = 0; cantorTo(e, 'watch'); }
+    }
+  },
+  ...look('wk_cantor', 'wk_eye', e => (e.hurtT > 0 ? 2 : e.state === 'chant' || e.state === 'release' ? 1 : 0)),
+  onDeath(world, e) { e.notes = []; burst(world, e, ['#fffbd5', '#c9b9ae', '#ffca42', '#34203a'], 16); play('explosion', { e, ev: 'death' }); world.effects.addShake(2); },
 });
 
 // --- the Veil Saint -----------------------------------------------------------------------------
@@ -482,8 +559,9 @@ registerEnemyKind('wk_hound', {
   onDeath(world, e) { burst(world, e, ['#c9b9ae', '#ffca42', '#7a4a2a', '#171931'], 14); play('hurt', { e, ev: 'death' }); },
 });
 
-// Contact: the Hanged and the Crier always (alive); the Flayer except while spent; the Veil Saint only mid-dive; the Bell Hound only mid-rush.
+// Contact: the Cantor never; the Hanged and the Crier always (alive); the Flayer except while spent; the Veil Saint only mid-dive; the Bell Hound only mid-rush.
 export function extraHurts(e) {
+  if (e.kind === 'wk_cantor') return false; // its orbs are the whole attack
   if (e.kind === 'wk_flayer') return e.state !== 'spent';
   if (e.kind === 'wk_veil') return e.state === 'dive' && !e.grabbed && !(e.stunT > 0);
   if (e.kind === 'wk_hound') return e.state === 'rush' && !e.grabbed && !(e.stunT > 0);

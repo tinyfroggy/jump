@@ -1893,3 +1893,23 @@ window.SPRITES.wk_hound = {
     '..xaa.....xaa..',
   ]],
 };
+window.SPRITES.wk_cantor = {
+  palette: { '.': null, x: '#160e22', a: '#edc699', g: '#f3b84e', r: '#c03c46', t: '#84a598', v: '#743451' },
+  frames: [[
+    '.....g...g.....',
+    '...g.t.g.t.g...',
+    '.g.t.tgggt.t.g.',
+    '.t.t.gxrxg.t.t.',
+    '.t.t.ggggg.t.t.',
+    '.t.g.axaxa.g.t.',
+    'a.gag.ara.gag.a',
+    'a.xaxg.a.gxax.a',
+    '.ggvvarrravvgg.',
+    '....vargrav....',
+    '....varxrav....',
+    '...vgarrraag...',
+    '...vgvrvrvgv...',
+    '..vgvvrarvvgv..',
+    '.vgv.vvrvv.vgv.',
+  ]],
+};

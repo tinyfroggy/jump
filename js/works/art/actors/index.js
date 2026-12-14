@@ -15,3 +15,4 @@ import './claude/crier.js';
 import './claude/clerk.js';
 import './veil.js';
 import './hound.js';
+import './cantor.js';
