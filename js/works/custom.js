@@ -2,8 +2,11 @@
 // map author tool. Data lives in ./custom-data.js; with it empty, the game is exactly as shipped.
 //
 //   rooms     { [id]: { name, rects: [[x, y, w, h]] (world cells), map: [rows], params?, entries?,
-//               cond?, like?, world?, start?, worldName? } }   new rooms. id = district letter + number
-//               (A9, B12, C10...). `like`: the shipped room whose ambience the new room borrows.
+//               cond?, like?, music?, ambience?, world?, start?, worldName? } }   new rooms. id = district
+//               letter + number (A9, B12, C10...). `like`: the shipped room whose ambience the new room
+//               borrows (default per district). `music` / `ambience`: the room's own sound, overriding
+//               the district's music and the borrowed ambience (./room-sound.js lists the choices;
+//               missing = as before).
 //               `world`: the separate map the room belongs to (the Room editor's "New map"); without
 //               it the room is part of The Unending Works. Each separate map has one room with
 //               `start: true` (the player wakes there, sword only) carrying the map's `worldName`.

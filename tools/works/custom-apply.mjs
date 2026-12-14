@@ -5,6 +5,7 @@
 import { room } from './world.mjs';
 import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, worldOf, WORLD_RE, MAIN_WORLD } from '../../js/works/custom.js';
 import { RECTS } from '../../js/works/layout.js';
+import { roomSoundErrors } from '../../js/works/room-sound.js';
 
 // Glyphs an editor may place: collision tiles, entities and the editors' own foes (digits).
 const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwKPF';
@@ -129,4 +130,7 @@ export function checkArt(R, errors) {
     if (f.speed != null && !(Number.isFinite(f.speed) && f.speed >= 0.5 && f.speed <= 2)) errors.push(`enemy ${f.glyph}: speed must be 0.5 to 2`);
     if (f.damage != null && !(Number.isInteger(f.damage) && f.damage >= 1 && f.damage <= 3)) errors.push(`enemy ${f.glyph}: damage must be 1 to 3`);
   }
+  // A new room's own music and ambience (the editor's Sound section): known game tracks and
+  // room sounds only, so a typo can never reach the game as a silent or wrong room.
+  for (const [id, def] of Object.entries(CUSTOM.rooms || {})) errors.push(...roomSoundErrors(id, def));
 }

@@ -16,6 +16,7 @@ import { COLLAPSED_GROUPS_KEY, filterBrushGroups, glyphSpriteName, parseCollapse
 import { resizeRoom, resizeWhy, cutOffContent, outsideScenery } from './room-resize.js';
 import { attachWorldMap } from './world-map.js';
 import { openHistory } from './history.js';
+import { buildSoundSection } from './sound-picker.js';
 import { startTracking, etrack } from './track.js';
 import { initJumpGuides, toggleJumpGuides, drawJumpGuides } from './jump-guides-ui.js';
 import { openRoomTemplates } from './room-templates-ui.js';
@@ -852,8 +853,9 @@ function renderProps() {
     const r = data.rooms[id];
     out.push(h('div', { class: 'row' }, h('label', {}, 'Id'), h('b', {}, id), h('span', { class: 'badge' }, 'new')));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Name'), h('input', { value: r.name || '', oninput: e => { r.name = e.target.value; setDirty(true); }, onchange: refreshUi })));
-    out.push(h('div', { class: 'row' }, h('label', {}, 'Sounds'), h('select', { onchange: e => { r.like = e.target.value || undefined; setDirty(true); } },
+    out.push(h('div', { class: 'row' }, h('label', {}, 'Sounds'), h('select', { onchange: e => { r.like = e.target.value || undefined; setDirty(true); refreshUi(); } },
       h('option', { value: '' }, 'district default'), ...shippedIds().map(s => h('option', { value: s, selected: r.like === s }, `like ${s} ${ROOMS[s] ? ROOMS[s].name : ''}`)))));
+    out.push(buildSoundSection({ roomId: id, def: r, onChange: () => setDirty(true) }));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Size'), `${b.w} x ${b.h} screens (${b.cols} x ${b.rows} tiles)`));
     out.push(h('div', { class: 'row' }, h('button', { onclick: () => openRoomTemplates({ dlg: $('#dlg'), roomId: id, cols: b.cols, rows: b.rows, cells: cellsOf(id), doors: doorsOf(id), isEmpty: isStarterMap(), paintPreview: paintTemplatePreview, apply: applyRoomTemplate }) }, 'Start from a template…')));
     if (r.start) {
@@ -874,6 +876,7 @@ function renderProps() {
     out.push(h('div', { class: 'row' }, h('label', {}, 'Id'), h('b', {}, id), data.overrides[id] ? h('span', { class: 'badge' }, 'edited') : ''));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Name'), ROOMS[id] ? ROOMS[id].name : id));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Size'), `${b.w} x ${b.h} screens (${b.cols} x ${b.rows} tiles)`));
+    out.push(buildSoundSection({ roomId: id, def: null }));
     if (data.overrides[id]) out.push(h('div', { class: 'row' }, h('button', { class: 'danger', onclick: () => revert(id) }, 'Revert to the shipped map')));
     out.push(h('div', { class: 'hint', 'data-fold': '' }, 'A shipped room keeps its painted background, so big changes may not match the art (Art layers can hide or add to it). Doors are kept open by the build.'));
   }
