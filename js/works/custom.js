@@ -13,6 +13,8 @@
 //               tool carves them like the shipped ones (tools/works/author-works.mjs).
 //   foes      { [glyph]: { name, base, hp, sprite, air } }   new enemy types; glyph is a digit 1-9;
 //               base is a proven behaviour (crawler, sentry, pod, charger, drifter, bulwark).
+//               Optional speed (0.5-2, a multiplier) and damage (1-3, touch and shot damage);
+//               missing means exactly the base behaviour.
 //   foes also: size (1-4: drawn and hit box scale), boss (a name plate and health bar while it is near;
 //               never returns once beaten).
 //   sprites   { [name]: { palette: { ch: '#rrggbb' | null }, frames: [[rows]], fps?, facesLeft?, kind? } }
@@ -55,6 +57,10 @@ export function customWorlds() {
 }
 
 export const customKind = glyph => `wk_custom${glyph}`;
+// Optional custom-foe speed (multiplier) and damage; the author's checks keep them in range, and
+// anything missing or unusable means exactly the base behaviour.
+export const foeSpeed = f => { const s = Number(f && f.speed); return Number.isFinite(s) ? Math.max(0.5, Math.min(2, s)) : 1; };
+export const foeDamage = f => { const d = Math.round(Number(f && f.damage)); return Number.isFinite(d) ? Math.max(1, Math.min(3, d)) : 1; };
 export const customFoes = () => Object.entries(CUSTOM.foes)
   .filter(([g, f]) => FOE_GLYPHS.includes(g) && g.length === 1 && f && FOE_BASES.includes(f.base))
   .map(([glyph, f]) => ({ glyph, kind: customKind(glyph), ...f, air: f.air ?? AIR_BASES.has(f.base) }));

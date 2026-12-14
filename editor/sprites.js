@@ -441,9 +441,10 @@ function editFoe(gl, fresh) {
     h('div', { class: 'row' }, h('label', {}, 'Floats'), air, infoTip('drawn centred in its tile, not standing on the floor')),
     h('div', { class: 'row' }, h('label', {}, 'Looks'), look),
     h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => {
+      const keep = fresh ? {} : data.foes[gl] || {};
       if (!fresh && slot.value !== gl) delete data.foes[gl];
       const top = boss.checked ? 999 : 99;
-      data.foes[slot.value] = { name: nm.value.trim() || 'Enemy', base: base.value, hp: Math.max(1, Math.min(top, Math.round(+hp.value) || 3)), sprite: look.value, air: air.checked, size: +size.value, boss: boss.checked || undefined };
+      data.foes[slot.value] = { name: nm.value.trim() || 'Enemy', base: base.value, hp: Math.max(1, Math.min(top, Math.round(+hp.value) || 3)), sprite: look.value, air: air.checked, size: +size.value, boss: boss.checked || undefined, ...(keep.speed != null ? { speed: keep.speed } : {}), ...(keep.damage != null ? { damage: keep.damage } : {}) };
       if (+hp.value > top) toast(`Health capped at ${top} (tick Boss for up to 999).`, 4000);
       setDirty(true); dlg.close(); renderUse(); renderList();
       toast(`Enemy ${slot.value} ready: Save, then place it in the Room editor.`);

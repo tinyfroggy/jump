@@ -101,6 +101,10 @@ test('editors: bad data is refused with a message that names the room and tile, 
     [{ ...EMPTY, sprites: ART, scenery: { A2: { items: [], tiles: { '5,5': 'brick' } } } }, /no block called 'brick' at 5,5/],
     [{ ...EMPTY, sprites: ART, reskins: { weapon_pistol: 'gun' } }, /reskin weapon_pistol: no drawing called 'gun'/],
     [{ ...EMPTY, sprites: ART, foes: { 1: { name: 'Big', base: 'crawler', hp: 2000, sprite: 'pic', boss: true } } }, /enemy 1: health must be 1 to 999/],
+    [{ ...EMPTY, sprites: ART, foes: { 1: { name: 'Fast', base: 'crawler', hp: 3, sprite: 'pic', speed: 3 } } }, /enemy 1: speed must be 0\.5 to 2/],
+    [{ ...EMPTY, sprites: ART, foes: { 1: { name: 'Slow', base: 'crawler', hp: 3, sprite: 'pic', speed: 0.4 } } }, /enemy 1: speed must be 0\.5 to 2/],
+    [{ ...EMPTY, sprites: ART, foes: { 1: { name: 'Hard', base: 'crawler', hp: 3, sprite: 'pic', damage: 4 } } }, /enemy 1: damage must be 1 to 3/],
+    [{ ...EMPTY, sprites: ART, foes: { 1: { name: 'Odd', base: 'crawler', hp: 3, sprite: 'pic', damage: 1.5 } } }, /enemy 1: damage must be 1 to 3/],
   ];
   for (const [data, want] of cases) {
     const s = sandbox(data);
@@ -174,7 +178,7 @@ test('editors: art layers, drawn blocks, reskins and a big boss pass and leave t
     scenery: { A2: { hideSky: true, sky: ['#000000', '#223344'], items: [{ art: 'pic', layer: 'sky', x: 40, y: 20, depth: 0 }, { art: 'pic', layer: 'front', x: 0, y: 200, repeat: 32 }], tiles: { '3,15': 'brick' } } },
     blocks: { brick: { art: 'pic', base: '#' } },
     reskins: { weapon_pistol: 'pic', wk_salvager: 'pic' },
-    foes: { 1: { name: 'Big One', base: 'charger', hp: 300, sprite: 'pic', size: 3, boss: true } },
+    foes: { 1: { name: 'Big One', base: 'charger', hp: 300, sprite: 'pic', size: 3, boss: true, speed: 1.5, damage: 2 } },
   });
   try {
     const r = s.author();

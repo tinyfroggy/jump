@@ -919,7 +919,7 @@ function afterStep(world, dt) {
     if (e.swordSafeT > 0) { e.swordSafeT -= dt; continue; }
     if (!foeHurts(e)) continue;
     if (p.x < e.x + e.w - 1 && p.x + p.w > e.x + 1 && p.y < e.y + e.h - 1 && p.y + p.h > e.y + 1) {
-      if (hurt(world, 1, center(e).x, center(e).y, e.kind)) break;
+      if (hurt(world, e.damage || 1, center(e).x, center(e).y, e.kind)) break;
     }
   }
   if (run.fade) return;
