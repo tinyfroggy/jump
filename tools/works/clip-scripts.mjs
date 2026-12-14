@@ -3,7 +3,7 @@
 // with a grant) and a script that only holds / taps actions and sets the aim, reading the world for
 // feedback like a player would (positions, cooldowns, the boss's tells). Nothing is teleported and
 // no game state is written. Every script checks its own outcome and throws if it was not reached.
-import { counterweightBot, registrarBot, weighmasterBot, matronBot } from './boss-bots.mjs';
+import { counterweightBot, registrarBot, weighmasterBot, matronBot, abbessBot } from './boss-bots.mjs';
 import { canFire, currentWeapon } from '../../js/weapons/arsenal.js';
 
 const T = 16;
@@ -380,3 +380,4 @@ CLIPS['fun-brawl-b2'] = {
 CLIPS['c9-clerk'] = bossClip('C9', 'clerk', registrarBot, "C9 Clerk's Office: the Clerk (optional mini boss) beaten, its two trackers called in at the phase change");
 CLIPS['a13-weighmaster'] = bossClip('A13', 'weighmaster', weighmasterBot, 'A13 Weighing Hall: the Weighmaster (optional mini boss) beaten (dodge the pan, jump the waves, bat the skulls back, strike while he is spent)');
 CLIPS['b13-matron'] = bossClip('B13', 'matron', matronBot, 'B13 Mending Loft: the Stitch Matron (optional mini boss) beaten (leave the lines, bat the needles back, jump the lance, sidestep the seams, strike while she is spent)');
+CLIPS['c13-abbess'] = bossClip('C13', 'abbess', abbessBot, 'C13 Bell Chapel: the Cog Abbess (optional mini boss) beaten (jump the saw, bat the cogs back, step out of the censer, strike her while the halo is away)');

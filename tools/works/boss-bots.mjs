@@ -1,4 +1,4 @@
-// Re-exports the scripted boss bots of tests/works-bosses.test.mjs (counterweightBot, registrarBot, weighmasterBot, matronBot,
+// Re-exports the scripted boss bots of tests/works-bosses.test.mjs (counterweightBot, registrarBot, weighmasterBot, matronBot, abbessBot,
 // passiveBot, playToWin) for the evidence tools, without running that file's tests: 'node:test' is
 // resolved to an inert stub for that one importer only.
 import * as mod from 'node:module';
@@ -15,4 +15,4 @@ export async function resolve(spec, ctx, next) {
 }`));
 }
 const B = await import('../../tests/works-bosses.test.mjs');
-export const { counterweightBot, registrarBot, weighmasterBot, matronBot, passiveBot, playToWin } = B;
+export const { counterweightBot, registrarBot, weighmasterBot, matronBot, abbessBot, passiveBot, playToWin } = B;

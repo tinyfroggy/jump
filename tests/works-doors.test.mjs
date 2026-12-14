@@ -21,7 +21,7 @@ const allDoors = () => REAL_ROOMS.flatMap(room => (DOOR_TABLE[room] || []).map(d
 const SHUTTER_FLAGS = ['shutter:B1', 'shutter:C2'];
 
 test('doors: every room has doors and every door pairs with one back (same world span)', () => {
-  assert.equal(REAL_ROOMS.length, 27);
+  assert.equal(REAL_ROOMS.length, 28);
   for (const room of REAL_ROOMS) assert.ok((DOOR_TABLE[room] || []).length > 0, `${room} has a door`);
   for (const { room, d } of allDoors()) {
     assert.ok(REAL_ROOMS.includes(d.to), `${room} -> ${d.to} is a real room`);

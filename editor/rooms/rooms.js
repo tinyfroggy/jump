@@ -83,7 +83,9 @@ const inCells = (c, r) => cur.cells.some(k => c >= k.c0 && c <= k.c1 && r >= k.r
 
 // --- doors -----------------------------------------------------------------------------------
 // The same geometry as tools/works/author-works.mjs: the shared wall of two rooms' cell rectangles.
-function sharedWall(a, b) { return wallBetween(rectsOf(a), rectsOf(b)); }
+function sharedWall(a, b, orient) { return wallBetween(rectsOf(a), rectsOf(b), orient); }
+// The wall a shipped door opening sits on (its side says which, when two rooms share two walls).
+const sideOrient = side => (side === 'L' || side === 'R' ? 'V' : 'H');
 const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i);
 const neighbours = id => worldIds(worldOfId(id)).filter(o => o !== id && sharedWall(id, o));
 // Openings of the editor's own doors in room `id`: { to, side, wall, a, b, k (index in data.doors) }.
@@ -91,7 +93,7 @@ function editorDoors(id) {
   const out = [];
   (data.doors || []).forEach(([a, b, o = {}], k) => {
     if (a !== id && b !== id) return;
-    const w = sharedWall(a, b);
+    const w = sharedWall(a, b, o.orient);
     if (!w) return;
     const size = o.size || 4, bx = boxOf(id), mine = a === id;
     if (w.orient === 'V') {
@@ -144,7 +146,7 @@ function doorsOnWall(w, excludeK = -1) {
   const bx = boxOf(cur.id), vert = w.orient === 'V', origin = vert ? bx.y * CH : bx.x * CW, out = [];
   for (const d of doorsOf(cur.id)) {
     if (!d.shipped && d.k === excludeK) continue;
-    const dw = d.w || sharedWall(cur.id, d.to);
+    const dw = d.w || sharedWall(cur.id, d.to, sideOrient(d.side));
     if (!dw || dw.orient !== w.orient || dw.line !== w.line) continue;
     const co = alongToCell(origin + d.a, dw);
     if (co) out.push({ cell: co.cell, off: co.off, size: d.b - d.a + 1 });
