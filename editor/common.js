@@ -5,6 +5,8 @@
 // it and regenerates js/works/room-maps.js. Without the dev server the editors still work and can
 // export / import the same data as JSON.
 
+import { recordSnapshot } from './history-store.js';
+
 export const EMPTY = () => ({ version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} });
 const clone = o => JSON.parse(JSON.stringify(o));
 
@@ -24,12 +26,21 @@ export async function serverUp() {
 
 // Save (or with check: only validate) this editor's sections over the newest saved data, so two
 // editors open at once never undo each other's work. Returns { ok, saved, errors, out }.
-export async function saveSections(sections, { check = false } = {}) {
+// Every successful real save also keeps a copy in this browser's history (editor/history-store.js);
+// a history failure must never fail the save itself.
+export async function saveSections(sections, { check = false, editor = null } = {}) {
   if (!(await serverUp())) return { ok: false, errors: ['The dev server is not running: start it with  PORT=8081 node tools/serve.mjs  (or use Export JSON).'] };
   const data = { ...(await loadData()), ...clone(sections) };
   try {
     const r = await fetch('/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data, check }) });
-    return await r.json();
+    const result = await r.json();
+    if (result.ok && !check && result.saved !== false) {
+      try {
+        const which = editor || (typeof location !== 'undefined' && location.pathname.includes('sprites') ? 'Art editor' : 'Room editor');
+        await recordSnapshot(data, which);
+      } catch (e) { console.warn('history snapshot failed', e); }
+    }
+    return result;
   } catch (e) { return { ok: false, errors: [`save failed: ${e.message}`] }; }
 }
 

@@ -7,6 +7,7 @@ import { startIcons, infoTip } from './icons.js';
 import { startTracking, etrack } from './track.js';
 import { filterNames, filterGroups, KIND_EXAMPLES } from './art-search.js';
 import { rememberRecent } from './recent.js';
+import { openHistory } from './history.js';
 
 const CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const MAXPX = 512;
@@ -749,6 +750,7 @@ async function boot() {
   $('#fitv').onclick = () => { fit(); draw(); };
   $('#export').onclick = exportDialog;
   $('#import').onclick = importDialog;
+  $('#historyBtn').onclick = () => openHistory('Art editor', { getData: async () => ({ ...(await loadData()), sprites: data.sprites, foes: data.foes, blocks: data.blocks, reskins: data.reskins }) });
   $('#help').onclick = help;
   $('#mirror').onchange = e => { mirror = e.target.checked; draw(); };
   $('#onion').onchange = e => { onion = e.target.checked; draw(); };

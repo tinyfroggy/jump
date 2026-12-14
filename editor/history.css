@@ -1,0 +1,18 @@
+/* JUMP developer editors: version history dialog (editor/history.js). */
+.hist-box { width: min(780px, 88vw); max-height: 86vh; display: flex; flex-direction: column; }
+.hist-box .hist-list { overflow-y: auto; min-height: 90px; padding-right: 2px; }
+.hist-day { font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: var(--dim); margin: 14px 0 6px; }
+.hist-day:first-child { margin-top: 2px; }
+.hist-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 8px; margin-bottom: 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel2); }
+.hist-row .hist-when { color: var(--gold); white-space: nowrap; }
+.hist-row .hist-what { flex: 1 1 220px; min-width: 0; }
+.hist-row .hist-from { color: var(--dim); font-size: 12px; }
+.hist-row .hist-actions { display: flex; gap: 4px; margin-left: auto; }
+.hist-preview { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 8px; overflow-y: auto; max-height: 38vh; }
+.hist-preview h4 { margin: 8px 0 4px; color: var(--gold); font-size: 12px; }
+.hist-names { color: var(--text); font-size: 12px; overflow-wrap: anywhere; }
+.hist-thumbs { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.hist-thumbs canvas { width: 36px; height: 36px; object-fit: contain; image-rendering: pixelated; background: #08070c; border: 1px solid var(--line); border-radius: 3px; }
+.hist-map { image-rendering: pixelated; background: #08070c; border: 1px solid var(--line); max-width: 100%; height: auto; }
+.hist-errors { color: var(--red); white-space: pre-wrap; font-size: 12px; margin: 8px 0; }
+.hist-row button { padding: 3px 8px; }

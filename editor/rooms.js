@@ -15,6 +15,7 @@ import { wallBetween, moveRoom, whyNotHere, shiftedRects } from './room-move.js'
 import { COLLAPSED_GROUPS_KEY, filterBrushGroups, glyphSpriteName, parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel } from './brush-palette.js';
 import { resizeRoom, resizeWhy, cutOffContent, outsideScenery } from './room-resize.js';
 import { attachWorldMap } from './world-map.js';
+import { openHistory } from './history.js';
 import { startTracking, etrack } from './track.js';
 import { initJumpGuides, toggleJumpGuides, drawJumpGuides } from './jump-guides-ui.js';
 import { openRoomTemplates } from './room-templates-ui.js';
@@ -1806,6 +1807,7 @@ async function boot() {
   $('#export').onclick = exportJson;
   $('#share').onclick = async () => { const f = await downloadShareFile({ ...(await loadData()), ...mine() }, { download }); if (f) toast('Saved one file. Send it to a friend to add to their work.'); };
   $('#import').onclick = importJson;
+  $('#historyBtn').onclick = () => openHistory('Room editor', { getData: async () => ({ ...(await loadData()), ...mine() }) });
   $('#help').onclick = help;
   $('#mTiles').onclick = () => setMode('tiles');
   $('#mArt').onclick = () => setMode('art');
