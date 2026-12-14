@@ -272,10 +272,239 @@ function vertebralLift(p) {
   clearHaze(p, 730, 458, 48, 48);
 }
 
+function longGallery(p) {
+  p.box('#0a06164a', 0, 0, 3360, 272);
+  const bays = [
+    [166, 53, '#9c6e58', '#68303b', 11],
+    [667, 66, '#df8854', '#b83c38', 15],
+    [1074, 85, '#eb9256', '#c83e38', 17],
+    [1672, 98, '#f09454', '#d44239', 18],
+    [2151, 73, '#eb8b52', '#cf4038', 17],
+    [2752, 110, '#ff9d56', '#e64438', 21],
+    [3130, 63, '#82524c', '#5e2330', 10],
+  ];
+  for (const [j, [x, w, shaftC, lungC, str]] of bays.entries()) {
+    shaft(p, shaftC, x - 34, 0, 68, j % 2 ? -24 : 24, 246, 28);
+    pool(p, lungC, x, 132, Math.round(w * 1.15), 88, str);
+    if (j >= 1 && j <= 5) pool(p, '#f27844', x, 244, Math.round(w * 1.4), 48, 13);
+    clearHaze(p, x, 132, Math.round(w * 0.78), 64);
+  }
+  // Bay 0 quiet bench lantern & hidden Vessel alcove glow.
+  pool(p, '#ffc26a', 328, 212, 58, 44, 18);
+  pool(p, '#78d8d6', 38, 228, 42, 34, 16);
+  // Bay 4 spike-pit danger rim & Bay 6 slumped wreckage shadow.
+  pool(p, '#e64934', 2272, 248, 72, 36, 15);
+  pool(p, '#070512', 3260, 194, 92, 92, 30);
+}
+
+function chuteSluice(p) {
+  p.box('#09081946', 0, 0, 480, 1904);
+  // 7-cell vertical temperature crossfade: cold Intake sky top -> bruised plum mid -> furnace fire bottom.
+  const xs = [312, 266, 194, 351, 288, 209, 325];
+  for (let j = 0; j < 7; j++) {
+    const y = 44 + j * 271;
+    const x = xs[j];
+    const shaftC = j < 2 ? '#98cad4' : j < 5 ? '#e6985e' : '#ff8c44';
+    const poolC = j < 2 ? '#78aab8' : j < 5 ? '#cf4c3d' : '#f26036';
+    const str = j < 2 ? 15 : j < 5 ? 16 : 21;
+    shaft(p, shaftC, Math.max(92, x - 36), Math.max(0, y - 40), 72, j % 2 ? -22 : 22, 268, 26);
+    pool(p, poolC, x, y + 118, 96, 86, str);
+    // Keep the vertical glass cascade column softly lit behind the platforms.
+    pool(p, j < 2 ? '#8bbcc8' : j < 5 ? '#b3534a' : '#e87948', 248, y + 150, 74, 118, 10);
+    clearHaze(p, x, y + 78, 52, 56);
+    clearHaze(p, x, y + 156, 48, 42);
+  }
+  // Cold skylight pouring straight down the top chute from A2.
+  shaft(p, '#b2dfe4', 202, 0, 74, 0, 224, 24);
+  // Warm furnace sump & brass control-shrine glow at the bottom lever (96, 1824) and Vessel alcove (432, 1872).
+  pool(p, '#ff7a3c', 240, 1882, 168, 74, 22);
+  pool(p, '#ffc268', 96, 1812, 68, 54, 22);
+  pool(p, '#78d8d6', 432, 1864, 46, 36, 18);
+  clearHaze(p, 96, 1814, 34, 30);
+}
+
+function gearTeeth(p) {
+  p.box('#0a06164a', 0, 0, 2400, 272);
+  // Slanted furnace shafts & crimson transmission glow across the 7 colossal meshing gears.
+  const hubs = [
+    [266, 111, 94], [570, 30, 173], [885, 214, 154], [1192, 44, 152],
+    [1512, 256, 196], [1875, 78, 187], [2210, 237, 134],
+  ];
+  for (const [j, [x, y, r]] of hubs.entries()) {
+    shaft(p, j % 2 ? '#eb8f54' : '#f2a25d', x - 34, 0, 68, j % 2 ? -24 : 24, 244, 26);
+    pool(p, j % 2 ? '#cc3f38' : '#e0633d', x, Math.min(238, Math.max(46, y)), Math.round(r * 0.72), 68, 15);
+    clearHaze(p, x, Math.min(236, Math.max(46, y)), Math.round(r * 0.44), 48);
+  }
+  // Danger rim glow along the long spike-teeth floor gum belt (cells 1..4) without washing out spike tips.
+  for (let x = 620; x < 2160; x += 220) pool(p, '#e64934', x, 254, 108, 36, 13);
+  // Warm inspection spotlight framing the module ledge at far right (x = 2320, y = 192).
+  shaft(p, '#ffc970', 2306, 106, 28, 0, 96, 22);
+  pool(p, '#ffc266', 2320, 194, 58, 44, 21);
+  // Deep shadow behind entry ceiling wall so hero & mimic pop cleanly.
+  pool(p, '#080514', 64, 218, 84, 72, 26);
+}
+
+function shutterWorks(p) {
+  p.box('#0a06164c', 0, 0, 2400, 272);
+  const banks = [
+    [165, 51], [530, 82], [904, 128], [1336, 157], [1752, 115], [2081, 69],
+  ];
+  for (const [i, [x, y]] of banks.entries()) {
+    // Furnace plenum warmth glowing behind each shutter bank & downward beam across its operator.
+    pool(p, i % 2 === 0 ? '#f06c3c' : '#d6503a', x + 44, Math.max(48, y - 42), 116, 72, 18);
+    shaft(p, '#f5a15c', x - 18, 0, 56, -24, 254, 26);
+    clearHaze(p, x + 44, Math.max(48, y - 42), 84, 56);
+    clearHaze(p, x + 12, Math.min(236, y + 72), 48, 46);
+  }
+  // Warm work-lamp sanctuary framing the lever (2080, 160), operator's stool, and cyan Vessel alcove (2256, 240).
+  pool(p, '#ffc268', 2074, 162, 68, 52, 21);
+  pool(p, '#78d8d6', 2256, 236, 44, 36, 17);
+  // Dramatic rim light & crisp ink preservation on the colossal cuffed hand above the B1 shutter!
+  shaft(p, '#f5a864', 2254, 0, 74, 28, 192, 26);
+  clearHaze(p, 2292, 92, 74, 68);
+}
+
+function railWindow(p) {
+  p.box('#070d1946', 0, 0, 480, 272);
+  // Luminous transilluminated pale olive-parchment glow pouring through the two stretched membrane windows!
+  pool(p, '#c7cf95', 98, 139, 96, 128, 22);
+  pool(p, '#cfd69d', 345, 117, 136, 136, 24);
+  shaft(p, '#d8dfa8', 298, 18, 92, -26, 232, 30);
+  // Subtle crimson arterial under-glow where the conduit tendons burst under the central pillar.
+  pool(p, '#b33842', 208, 206, 48, 56, 12);
+  clearHaze(p, 98, 139, 64, 90);
+  clearHaze(p, 345, 117, 94, 96);
+}
+
+function techPost(p) {
+  p.box('#0a081948', 0, 0, 480, 544);
+  // Cold pale-jade Registry daylight filtering down the upper climb around the living speaking horn.
+  shaft(p, '#9ac4ad', 120, 0, 74, -22, 246, 26);
+  pool(p, '#c94c52', 159, 139, 76, 118, 14);
+  // Warmest human sanctuary glow in the Registry: cozy amber pool around Technician NPC, Rest Lamp, cot & steaming kettle!
+  pool(p, '#ffc46a', 168, 424, 92, 74, 26);
+  pool(p, '#ffab54', 102, 428, 66, 56, 20);
+  pool(p, '#f29e58', 256, 404, 86, 56, 18);
+  shaft(p, '#ffd280', 152, 346, 36, 0, 92, 26);
+  pool(p, '#070a18', 416, 468, 76, 84, 30);
+  clearHaze(p, 159, 139, 54, 86);
+  clearHaze(p, 244, 404, 58, 34);
+  clearHaze(p, 62, 422, 42, 34);
+}
+
+function hookCradle(p) {
+  p.box('#070d1948', 0, 0, 480, 272);
+  // Quiet pale-jade archival crypt shafts behind the three hanging page-press claw cradles.
+  shaft(p, '#8bc2b0', 76, 0, 62, -16, 232, 22);
+  shaft(p, '#9ed0b8', 204, 0, 64, 0, 232, 22);
+  shaft(p, '#8bc2b0', 332, 0, 62, 16, 232, 22);
+  // Soft fleshy crimson rim inside the center preserved-hand relic cradle.
+  pool(p, '#b83c48', 234, 154, 62, 66, 13);
+  // Warm brass relic spotlight framing the Hook pickup (416, 216) + faint warm furnace whisper from the B3 hatch (360, 240)!
+  shaft(p, '#ffd07d', 404, 132, 26, 0, 98, 22);
+  pool(p, '#ffc46a', 416, 214, 54, 42, 23);
+  pool(p, '#f08b4c', 360, 242, 48, 34, 15);
+  // Deep shadow over the fire-tipped spike press so teeth pop crisply.
+  pool(p, '#060a16', 208, 242, 118, 36, 24);
+  clearHaze(p, 234, 154, 48, 54);
+  clearHaze(p, 109, 150, 42, 46);
+  clearHaze(p, 362, 150, 42, 46);
+}
+
+function hangingRail(p) {
+  p.box('#070d1948', 0, 0, 480, 1088);
+  // Transmitted pale olive-jade archive daylight pouring down the vertical hanging-file loom shaft!
+  shaft(p, '#9ac9b4', 178, 0, 118, -16, 1060, 28);
+  for (let j = 0; j < 5; j++) {
+    const y = 104 + j * 192;
+    pool(p, j < 2 ? '#8abaa6' : j === 2 ? '#b89f82' : '#b8424a', 236, y, 108, 76, 15);
+    clearHaze(p, 131, y, 48, 48);
+    clearHaze(p, 224, y, 64, 52);
+  }
+  // Warm subtle sheen over the needle-eye suture loom exit at the bottom (241, 987).
+  pool(p, '#c4464e', 241, 987, 74, 72, 16);
+  clearHaze(p, 241, 987, 46, 66);
+}
+
+function ledgerStacks(p) {
+  p.box('#070c184a', 0, 0, 1440, 272);
+  // Quiet cool archive library shafts along the left and right towering ledger shelves.
+  for (const x of [176, 420, 1020, 1260]) {
+    shaft(p, '#8cb8a8', x - 26, 0, 52, -18, 246, 22);
+    pool(p, '#79a69b', x, 138, 72, 86, 12);
+  }
+  // Dramatic cathedral skylight framing the open Giant Ledger & Bound Clerk in the center cell (x = 720)!
+  shaft(p, '#d8dfa8', 656, 0, 128, 0, 212, 34);
+  pool(p, '#d4dca6', 720, 108, 124, 96, 20);
+  // Crimson binding-suture glow at the clerk's sewn wrist & palm (leaving Choir's dark half readable).
+  pool(p, '#b83c48', 706, 142, 68, 62, 14);
+  pool(p, '#070b17', 580, 198, 92, 68, 28);
+  clearHaze(p, 704, 114, 96, 86);
+}
+
+function conduitThroat(p) {
+  p.box('#0b07144a', 0, 0, 480, 544);
+  // Wet organic crimson glow inside the two colossal throat-mouths (leaving trackers & spikes sharp).
+  pool(p, '#c93a46', 214, 141, 114, 76, 17);
+  pool(p, '#c93a46', 268, 368, 114, 76, 17);
+  // Cold sickly Registry light leaking down the narrow throat gullet center.
+  shaft(p, '#8fb8a8', 194, 0, 86, 8, 520, 22);
+  // Focused eerie teal-amber halo over the Voice speaking-pipe niche at bottom right (418, 439).
+  pool(p, '#e69f64', 416, 438, 68, 48, 20);
+  pool(p, '#070612', 92, 486, 112, 68, 28);
+  clearHaze(p, 214, 141, 88, 56);
+  clearHaze(p, 268, 368, 88, 56);
+  clearHaze(p, 356, 434, 58, 34);
+}
+
+function archiveGate(p) {
+  p.box('#080d1948', 0, 0, 480, 544);
+  // Cold solemn skylight pouring down from the C8 boss door across the colossal clasped fingers!
+  shaft(p, '#a8ceb8', 176, 0, 128, 0, 268, 28);
+  pool(p, '#9ac2b0', 240, 122, 128, 86, 17);
+  // Deep ceremonial crimson glow behind the giant thumbprint wax seal (240, 364).
+  pool(p, '#ba3946', 240, 364, 96, 86, 16);
+  // Warm quiet pre-boss Rest Lamp sanctuary glow at bottom right (376, 488) & lift/lever pool at left (104, 198).
+  pool(p, '#ffc46a', 376, 484, 88, 66, 25);
+  shaft(p, '#ffd280', 360, 412, 32, 0, 96, 24);
+  pool(p, '#d8bc7e', 112, 196, 68, 52, 16);
+  clearHaze(p, 240, 124, 108, 62);
+  clearHaze(p, 240, 364, 68, 68);
+}
+
+function registrarHall(p) {
+  // Deliberately calm, low-contrast cathedral wash for the boss arena (BIBLE.md: background stays low-contrast during the fight).
+  p.box('#070b1852', 0, 0, 960, 544);
+  shaft(p, '#8cb4a6', 416, 0, 128, 0, 480, 42);
+  pool(p, '#79a098', 480, 248, 224, 176, 12);
+  // Quiet lonely beam illuminating the empty appellant's chair (244, 496).
+  shaft(p, '#d6cf9e', 218, 324, 52, 0, 206, 22);
+  pool(p, '#d8cc9c', 244, 498, 62, 46, 15);
+  clearHaze(p, 244, 496, 42, 40);
+}
+
+function clerksOffice(p) {
+  p.box('#080b184c', 0, 0, 480, 544);
+  // Solemn moonlight shaft framing the colossal skeleton clock face (264, 144) & twin inked scrolls!
+  shaft(p, '#9ac0b2', 200, 0, 128, 0, 340, 30);
+  pool(p, '#9cbca8', 264, 144, 114, 108, 17);
+  // Subtle crimson wax-seal rim over the flanking flesh-hands holding the scrolls in register.
+  pool(p, '#b53c48', 114, 214, 66, 64, 13);
+  pool(p, '#b53c48', 414, 214, 66, 64, 13);
+  // Warm lonely desk-lamp glow framing the dossier-piled appellant's chair (228, 456).
+  pool(p, '#f5ba6e', 228, 456, 76, 62, 20);
+  clearHaze(p, 264, 144, 78, 78);
+  clearHaze(p, 228, 456, 44, 42);
+}
+
 export const intakeLights = {
   A1: cradle, A2: sorting, A3: splitShaft, A4: alcove, A5: proving,
   A6: hopper, A7: freightLift, A8: sealedBin,
-  B1: overlookSpine, B3: repairBay, B4: vertebralLift,
+  B1: overlookSpine, B2: longGallery, B3: repairBay, B4: vertebralLift, B5: chuteSluice,
+  B7: gearTeeth, B8: shutterWorks,
+  C1: railWindow, C2: techPost, C3: hookCradle,
+  C4: hangingRail, C5: ledgerStacks, C6: conduitThroat,
+  C7: archiveGate, C8: registrarHall, C9: clerksOffice,
 };
 
 export function paintIntakeLight(p, { id, grid }) {
