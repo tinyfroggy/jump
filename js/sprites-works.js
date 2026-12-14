@@ -1913,3 +1913,22 @@ window.SPRITES.wk_cantor = {
     '.vgv.vvrvv.vgv.',
   ]],
 };
+window.SPRITES.wk_mimic = {
+  palette: { '.': null, x: '#120f23', b: '#bf8244', g: '#f6c764', w: '#e4c291', s: '#375359', m: '#afc1a0', r: '#e14c4b' },
+  frames: [[
+    '.......g.......',
+    '...w..gbg..w...',
+    '...w.gsxsg.w...',
+    '..gbbwwxwwbbg..',
+    '...mgwwxwwgm...',
+    '...mwxxwxxwm...',
+    '...mwrxwxrwm...',
+    '...mswwxwwsm...',
+    '...msxwxwxsm...',
+    '...bgggbgggb...',
+    '..rmsxbgbxsmr..',
+    '..wbssxbxssbw..',
+    '.xmmmmmmmmmmmx.',
+    '.xxxxxxxxxxxxx.',
+  ]],
+};

@@ -16,3 +16,4 @@ import './claude/clerk.js';
 import './veil.js';
 import './hound.js';
 import './cantor.js';
+import './mimic.js';

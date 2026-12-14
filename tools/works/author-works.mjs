@@ -112,10 +112,12 @@ for (const [id, list] of Object.entries(ADDED)) for (const [c, r, ch] of list) {
 //   z  wk_veil, the Veil Saint: an aerial foe with a 22 x 32 body (checked by checkAirBodies).
 //   d  wk_hound, the Bell Hound: a grounded foe with a 30 x 22 body (checked by checkGroundBodies).
 //   b  wk_cantor, the Marrow Cantor: a grounded mage with a 24 x 40 body (checked by checkGroundBodies).
+//   y  wk_mimic, the Ossuary Mimic: a grounded foe with a 32 x 32 body (checked by checkGroundBodies).
 const AUTHORED = {
   A5: [[34, 3, 'z']], // upper gallery, open air (cols 28-50 x rows 1-5 are free of rock)
   A7: [[22, 15, 'd']], // the Bell Hound on the rock floor at y 256 (row 16), open air above it
   B2: [[67, 11, 'b']], // the Marrow Cantor on the plank run at row 12 (cols 60-72), open air above it
+  B7: [[28, 15, 'y']], // the Ossuary Mimic on the rock floor at y 256 (row 16, cols 27-29 under its body), clear of the door gap at cols 23-26
 };
 for (const [id, list] of Object.entries(AUTHORED)) for (const [c, r, ch] of list) {
   if (!R[id] || R[id].at(c, r) !== '.') errors.push(`${id}: authored foe ${ch} at ${c},${r} is not on air`);

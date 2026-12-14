@@ -22,6 +22,8 @@
 //                             Contact hurts only while it dives. See the block below.
 //   hound  (d)  THE BELL HOUND  a ground predator (30x22, 4 HP): watches, stalks, crouches (0.55 s
 //                             telegraph), rushes a short way, recovers (harmless). See its block.
+//   mimic  (y)  THE OSSUARY MIMIC  a disguised shrine (32x32, 4 HP). Sealed (blocks every hit), it
+//                             wakes, rattles (0.75 s, shielded), bursts one orb, opens. See its block.
 // Deterministic: no randomness (positions, timers and directions only).
 import { MOVE } from '../config.js';
 import { center, norm, approach } from '../core/math.js';
@@ -71,6 +73,16 @@ export const EXTRA = {
     crouch: 0.55, rush: 90, rushSpeed: 235, safe: 70, // telegraph, rush length (px), speed (px/s), free floor needed ahead to start
     recover: 0.85, cool: 0.6, cancelCool: 0.8,
   },
+  mimic: {
+    w: 32, h: 32, hp: 4,
+    sight: 118,    // sealed -> rattle: the player this close (centre to centre) and in line of sight...
+    notice: 0.25,  // ...for this long
+    provoke: 190,  // ...or a hit on the sealed / rattling shell from a player this close (and in sight)
+    rattle: 0.75, burst: 0.25, open: 1.6, // shielded warning, orb fired on entry (vulnerable), vulnerable
+    high: 20,      // the player airborne with their feet this far above the floor: the orb flies high
+    highY: 36, lowY: 7, // muzzle height above the floor, high / low
+    speed: 145, life: 3, muzzle: 3, // orb speed (px/s), seconds it lives, free px probed beyond the body's edge before it may fire
+  },
 };
 
 const GORE = ['#d39953', '#7a4a2a', '#f6cf75', '#3b2d37'];
@@ -94,11 +106,12 @@ function fallback(g, e, key, i) {
   if (img) drawSprite(g, img, e.x + e.w / 2, e.y + e.h / 2, { flip: e.dir < 0 });
 }
 // Foes that stand on their feet: a custom reskin of these is aligned to the body's bottom, not centred.
-const GROUNDED = new Set(['wk_crier', 'wk_cantor', 'wk_hound']);
+const GROUNDED = new Set(['wk_crier', 'wk_cantor', 'wk_hound', 'wk_mimic']);
 const look = (kind, key, frame) => ({
   render(g, e, world) {
     if (!drawCustomFoe(g, e, kind, !GROUNDED.has(kind)) && !drawLookFoe(g, e, world, kind)) fallback(g, e, key, frame(e));
     if (kind === 'wk_cantor') FOES.wk_cantor?.warning?.(g, e); // the chant's column marks: drawn over a custom reskin or the fallback too
+    if (kind === 'wk_mimic') FOES.wk_mimic?.warning?.(g, e); // the rattle's aim mark (e.dir, e.high): likewise
   },
   renderDead(g, e, world) { drawLookFoeDead(g, e, world, kind); },
 });
@@ -559,9 +572,64 @@ registerEnemyKind('wk_hound', {
   onDeath(world, e) { burst(world, e, ['#c9b9ae', '#ffca42', '#7a4a2a', '#171931'], 14); play('hurt', { e, ev: 'death' }); },
 });
 
-// Contact: the Cantor never; the Hanged and the Crier always (alive); the Flayer except while spent; the Veil Saint only mid-dive; the Bell Hound only mid-rush.
+// --- the Ossuary Mimic --------------------------------------------------------------------------
+// e.state (e.t = seconds in the state, e.dir = 1 right / -1 left, e.high = the orb flies high; art reads exactly these):
+//   sealed  a shrine, harmless. Blocks every hit (the block hook; the clang is the Choir's guard cue). Wakes
+//           when the player is inside .sight with a line of sight for .notice s (seen continuously), or at
+//           once when a hit is blocked by a player inside .provoke with a line of sight.
+//   rattle  .75 s, shielded, harmless: the warning. On entry it LOCKS e.dir to the side the player is on and
+//           e.high (the player airborne with their feet >= .high px above the floor); never retargeted.
+//   burst   .25 s, vulnerable. On entry it fires ONE deflectable orb horizontally in e.dir (.speed px/s)
+//           from its centre x at floor - (high ? highY : lowY), unless rock is in the muzzle (never fires through
+//           a wall). Walking behind it changes nothing: the lock holds.
+//   open    1.6 s, vulnerable and harmless; then sealed again (it must notice you again).
+// Contact never hurts. Stuns, the Hook and hits never stall or cancel the timeline: only e.t moves it.
+const mimicTo = (e, state) => { e.state = state; e.t = 0; };
+function mimicFire(world, e) {
+  const K = EXTRA.mimic, x = e.x + e.w / 2, y = e.y + e.h - (e.high ? K.highY : K.lowY), lv = world.level;
+  for (let d = 0; d <= e.w / 2 + K.muzzle; d += 2) if (lv.isSolidAt(x + e.dir * d, y)) return; // the muzzle is in rock
+  fireHostile(world, e, x, y, e.dir * K.speed, 0, K.life);
+}
+registerEnemyKind('wk_mimic', {
+  w: EXTRA.mimic.w, h: EXTRA.mimic.h, hp: EXTRA.mimic.hp, anchored: true,
+  init(e) { e.state = 'sealed'; e.t = 0; e.seenT = 0; e.provoked = false; e.high = false; e.dir = -1; },
+  update(world, e, dt) {
+    const K = EXTRA.mimic, p = world.player, c = center(e), pc = center(p);
+    e.x = e.spawnX; e.y = e.spawnY; e.vx = 0; e.vy = 0; e.grabbed = false;
+    e.t += dt;
+    if (e.state === 'sealed') {
+      const seen = Math.hypot(pc.x - c.x, pc.y - c.y) <= K.sight && lineOfSight(world, c, pc);
+      e.seenT = seen ? e.seenT + dt : 0;
+      if (e.seenT >= K.notice || e.provoked) {
+        e.seenT = 0; e.provoked = false;
+        if (Math.abs(pc.x - c.x) > 6) e.dir = pc.x >= c.x ? 1 : -1; // (dead centre: keeps its side)
+        e.high = !p.grounded && e.y + e.h - (p.y + p.h) >= K.high;
+        mimicTo(e, 'rattle');
+        play('enemyCharge', { e, dur: K.rattle });
+      }
+    } else if (e.state === 'rattle') {
+      if (e.t >= K.rattle) { mimicTo(e, 'burst'); mimicFire(world, e); }
+    } else if (e.state === 'burst') {
+      if (e.t >= K.burst) mimicTo(e, 'open');
+    } else if (e.state === 'open') {
+      if (e.t >= K.open) { e.seenT = 0; e.provoked = false; mimicTo(e, 'sealed'); }
+    }
+  },
+  // Sealed and rattling it ignores every hit; a hit from a player close enough, who can see it, wakes it.
+  block(world, e) {
+    if (e.state !== 'sealed' && e.state !== 'rattle') return false;
+    const c = center(e), pc = center(world.player);
+    if (e.state === 'sealed' && Math.hypot(pc.x - c.x, pc.y - c.y) <= EXTRA.mimic.provoke && lineOfSight(world, c, pc)) e.provoked = true;
+    play('deflect', { e });
+    return true;
+  },
+  ...look('wk_mimic', 'wk_choir', e => (e.hurtT > 0 ? 3 : e.state === 'sealed' ? 2 : 0)),
+  onDeath(world, e) { burst(world, e, ['#c9b9ae', '#e6ddcc', '#ffca42', '#34203a'], 16); play('hurt', { e, ev: 'death' }); world.effects.addShake(2); },
+});
+
+// Contact: the Cantor and the Ossuary Mimic never; the Hanged and the Crier always (alive); the Flayer except while spent; the Veil Saint only mid-dive; the Bell Hound only mid-rush.
 export function extraHurts(e) {
-  if (e.kind === 'wk_cantor') return false; // its orbs are the whole attack
+  if (e.kind === 'wk_cantor' || e.kind === 'wk_mimic') return false; // their orbs are the whole attack
   if (e.kind === 'wk_flayer') return e.state !== 'spent';
   if (e.kind === 'wk_veil') return e.state === 'dive' && !e.grabbed && !(e.stunT > 0);
   if (e.kind === 'wk_hound') return e.state === 'rush' && !e.grabbed && !(e.stunT > 0);
