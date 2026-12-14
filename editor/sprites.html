@@ -28,7 +28,7 @@
     <button id="dup" class="ic" data-icon="copy" title="Duplicate this drawing">Duplicate</button>
     <button id="rename" class="ic" data-icon="rename" title="Rename this drawing">Rename</button>
     <button id="del" class="danger ic" data-icon="trash" title="Delete this drawing">Delete</button>
-    <select id="fromgame" title="Copy one of the game's sprites as a starting point"></select>
+    <button id="fromgame" data-icon="image" title="Copy one of the game's sprites as a starting point">Copy a game sprite…</button>
     <span class="sep"></span>
     <button id="undo" class="ic" data-icon="undo" title="Undo (Ctrl+Z)">Undo</button>
     <button id="redo" class="ic" data-icon="redo" title="Redo (Ctrl+Y)">Redo</button>
@@ -44,7 +44,8 @@
   <main>
     <aside>
       <h2 data-icon="image">Your drawings</h2>
-      <div class="list sprites" id="list"></div>
+      <input type="search" id="drawsearch" class="ae-search" placeholder="Search drawings…" aria-label="Search your drawings" title="Filter your drawings by name" autocomplete="off" spellcheck="false">
+      <div class="list sprites ae-drawings" id="list"></div>
       <h2 data-icon="pencil">Tools</h2>
       <div class="tools" id="tools"></div>
       <div class="row" style="margin-top:6px">
