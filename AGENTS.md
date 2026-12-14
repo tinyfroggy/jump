@@ -99,7 +99,7 @@ git push -u origin <topic>/<name>
 gh pr create --base main --fill                                   # then complete the template
 ```
 
-- **Keep the branch current** with `git fetch origin && git rebase origin/main`, then push with `--force-with-lease`. Do not merge `main` into your branch unless rebasing is impossible.
+- **Keep the branch current** with `git fetch origin && git rebase origin/main`, then push with `--force-with-lease`. Do not merge `main` into your branch unless rebasing is impossible. Do it before asking for review, and again whenever GitHub says the branch is out of date: a PR can merge only when its checks passed on top of the latest `main`.
 - **After review,** push fixes as new commits so the reviewer sees what changed. The owner may squash when merging.
 - **When the PR is merged,** delete your local copy of it straight away: remove the worktree (`git worktree remove ../jump-<name>`, never with `--force`) and then the local branch (`git branch -d <topic>/<name>`). The owner does not want old branches piling up on the computer.
 
@@ -138,7 +138,7 @@ Fill in every section of `.github/pull_request_template.md`:
 - **The rooms, drawings and enemies touched,** for editor data.
 - **Anything left undone.**
 
-A PR that fails CI or has unanswered review comments is not ready.
+A PR that fails CI, is out of date with `main`, or has unanswered review comments is not ready.
 
 ### Pictures in a PR
 
@@ -191,6 +191,55 @@ Rooms, doors, drawings, custom enemies, blocks and art layers made in the editor
   - Work saved in `Documents\JUMP-work\my-work.json` (the shared ZIP build) is added the same way: `node tools/works/merge-editor-data.mjs <path to my-work.json>` on a topic branch.
 - **Run the door audit after any room change,** and play the changed rooms with the editor's **Play-test** button.
 
+## Parallel work and merging
+
+Many branches are open at once: new rooms, enemies, bosses and mechanics. Each one passes its checks alone. Problems appear when two of them meet on `main`. These rules keep that from happening.
+
+### Tests that grow with the game
+
+A test must not break because *someone else* added content. If adding a room forces you to edit a test about a different room or feature, that test is too rigid. Fix the test, in its own commit, and say why in the PR. Do not just change its number.
+
+- **Never pin a total** of rooms, doors, Vessels, enemies, bosses or pickups as a number. Compare lists with each other instead:
+  - `tests/works-registry.test.mjs` checks that every room table lists the same rooms (`rooms.js`, `layout.js`, `room-maps.js`, `art/rooms/index.js`, `audio/ambience.js`).
+  - Vessels are compared with `VESSELS` in `tools/works/secrets.mjs`.
+  - If you need a guard against losing content, use a floor (`>= 27`). Lower it only when something is removed on purpose.
+- **A room's test may pin that room's own content:** its foes, pickups, gates and art. A PR that changes the room updates its test.
+- **Doors:** a room test names the doors that room is built around, with `assertDoorsInclude(s, room, [...])` from `tests/works-kit.mjs`. Other rooms may add doors to it later. `tests/works-doors.test.mjs` checks every door in the game, so a new door is never left unchecked.
+- **Reachability:** pin the exceptions (the rooms the sword alone cannot reach), not how many rooms are reachable.
+- **A new registry** (a list every new room, enemy or boss must join) gets a line in `tests/works-registry.test.mjs` or a test like it.
+- **Never delete or loosen a check to get green.** A rigid test becomes a flexible one that still fails on real mistakes. Prove it: break the thing on purpose and see the test fail.
+
+### Avoiding conflicts between branches
+
+- **Claim new ids before using them.** Before you name a new room (`A14`), enemy glyph or boss, check that no open PR already uses it: `gh pr list --state open --search "A14"`. Put new room ids in the PR title, like `Rooms: A14 Coal Stair`.
+- **Shared lists: one entry per line, in order.** Add a room, enemy or boss on its own line in its place (`A14` after `A13`), never at the end of a one-line list. Two branches that each add an entry then touch different lines and merge without a conflict. `js/works/art/rooms/index.js` and `js/works/audio/ambience.js` show the pattern.
+- **Prefer new files to shared ones.** Put a new enemy, boss or room's art in its own file (`art/actors/<stem>.js`, `art/rooms/<id>.js`, `boss-<name>.js`), and only register it in the shared lists.
+- **Stacked PRs** (a PR whose base is another PR's branch) only when the work truly needs the other's code. CI runs on them too. When the first one merges, GitHub moves the second onto `main`. Update it and let its checks run again before it merges.
+- **Keep branches short-lived.** Rebase on `main` at least daily while a PR is open. Rebase at once when `main` changes files you touch.
+- **Editor data PRs** (`custom-data.js`, `room-maps.js`) merge one at a time. The next one is brought up to date with `tools/works/merge-editor-data.mjs` before it merges (see *Editor data*).
+
+### Merging PRs
+
+Only the owner merges, or the owner's agent when the owner says so in the chat. Merge **one PR at a time**, and test `main` after each one before the next. GitHub requires every PR to be up to date with `main` and green before it merges. The owner's override (`--admin`) skips that rule, so when it is used, these steps are the only protection. Never skip them.
+
+1. **Order the PRs.** Merge a PR before any PR stacked on it. Merge independent and small PRs first. Merge editor data PRs one at a time.
+2. **Read the PR's state:** `gh pr view <n> --json state,baseRefName,mergeable,mergeStateStatus,headRefOid`.
+   - Not `OPEN`: skip it.
+   - `CONFLICTING`: do not merge. Its author (or an agent on their branch) rebases it. Editor data goes through `merge-editor-data.mjs`.
+   - Base is not `main`: wait until the PR it is stacked on has merged.
+3. **Bring it up to date** if `mergeStateStatus` is `BEHIND`, or if anything merged since its checks ran: `gh pr update-branch <n>`. This merges `main` into the branch, with no force-push. Wait for the checks to run again.
+4. **Check it is green on its latest commit:** `gh pr checks <n>`. Every check passes, and the review comments are answered.
+5. **Merge exactly what was tested:** `gh pr merge <n> --merge --match-head-commit <headRefOid>`. Add `--admin` only for the owner's own PR, which needs no approval.
+6. **Test `main` before the next PR:**
+   ```sh
+   git switch main && git pull --ff-only
+   npm test && node tools/works/door-audit.mjs
+   ```
+   If anything fails, stop merging. Open a `fix/` or `test/` PR for it, merge it by these same steps, and then go on.
+7. **Next PR:** go back to step 2. `main` has moved, so the next PR is usually `BEHIND` and must be updated and tested again.
+
+When the batch is done, clean up local branches (see *Cleaning up merged branches*), and tell the owner what merged, what was skipped, and why.
+
 ## Agent roles
 
 A task gets one role. The **Lead** may split a large task into several role tasks, each with its own branch and PR. If a task needs two roles (a new enemy needs art *and* code), either the Lead splits it, or one agent does both and says so in the PR. Every role follows **all** the rules above.
@@ -203,7 +252,7 @@ A task gets one role. The **Lead** may split a large task into several role task
   - Track open PRs, and sequence PRs that touch the same files (above all the editor data) so they don't conflict.
   - Tell the owner what is ready to merge.
 - **Must not:** merge, push to `main`, or approve its own work as a substitute for review.
-- **The owner's Lead** may approve and merge a contributor's PR, but only when the owner says so in the chat for that PR. Before merging, check that CI is green and the review comments are resolved.
+- **The owner's Lead** may approve and merge a contributor's PR, but only when the owner says so in the chat for that PR. Merge by the steps in *Merging PRs*, one PR at a time.
 
 ### Builder (engine and gameplay code)
 
@@ -289,7 +338,8 @@ A task gets one role. The **Lead** may split a large task into several role task
 ## Definition of done
 
 - [ ] On a topic branch from current `origin/main`, with only the task's files changed.
-- [ ] `npm test` passes and `node tools/works/door-audit.mjs` exits 0.
+- [ ] `npm test` passes and `node tools/works/door-audit.mjs` exits 0, on a branch up to date with `main`.
+- [ ] No test was changed just to update a count because of content added elsewhere (see *Tests that grow with the game*).
 - [ ] New behaviour has a test, and visible changes have before and after pictures in the PR.
 - [ ] Nothing generated, personal or secret is in the diff.
 - [ ] The PR template is filled in and CI is green.
