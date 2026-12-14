@@ -14,6 +14,7 @@ import { mergeWork } from './merge.js';
 import { wallBetween, moveRoom, whyNotHere, shiftedRects } from './room-move.js';
 import { COLLAPSED_GROUPS_KEY, filterBrushGroups, glyphSpriteName, parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel } from './brush-palette.js';
 import { startTracking, etrack } from './track.js';
+import { initJumpGuides, toggleJumpGuides, drawJumpGuides } from './jump-guides-ui.js';
 
 const T = 16; // layer pixels per tile
 let data = EMPTY();
@@ -333,6 +334,7 @@ function drawNow() {
   g.setTransform(z, 0, 0, z, view.x * d, view.y * d);
   if (mode === 'art') { drawArt(g); g.setTransform(1, 0, 0, 1, 0, 0); $('#zoomv').textContent = `${Math.round(view.zoom * 100)}%`; return; }
   g.drawImage(layer, 0, 0);
+  drawJumpGuides(g, { rows: cur.grid, roomId: cur.id, hover, scale: z }); // jump guide arcs (J), tiles mode only
   // outside the room's cells: locked rock
   g.fillStyle = '#000000a0';
   for (let r = 0; r < cur.h; r += CH) for (let c = 0; c < cur.w; c += CW) if (!inCells(c, r)) g.fillRect(c * T, r * T, CW * T, CH * T);
@@ -460,6 +462,7 @@ addEventListener('keydown', e => {
   const b = Object.entries(GLYPHS).find(([, gg]) => gg.key === e.key);
   if (b) return setBrush(b[0]);
   if (k === 'g') { showGrid = !showGrid; $('#grid').checked = showGrid; draw(); }
+  if (k === 'j') { toggleJumpGuides(); return; }
   if (k === '0') { fit(); draw(); }
   if (k === '+' || k === '=') zoomBy(1.25);
   if (k === '-') zoomBy(1 / 1.25);
@@ -1091,7 +1094,7 @@ function replaceWork(d) {
 }
 function help() {
   const rows = [['Left drag', 'paint with the brush'], ['Right drag', 'erase (air)'], ['Alt + click', 'pick the tile under the cursor'], ['Wheel', 'zoom'], ['Space + drag, middle drag', 'pan'],
-    ['B R O L F I H', 'pencil, filled rect, box, line, bucket, pick, pan'], ['1-7, E', 'rock, plank, crumble, cracked, anchor, spikes, slag; E = air'], ['G, 0, + -', 'grid, fit, zoom'],
+    ['B R O L F I H', 'pencil, filled rect, box, line, bucket, pick, pan'], ['1-7, E', 'rock, plank, crumble, cracked, anchor, spikes, slag; E = air'], ['G, 0, + -', 'grid, fit, zoom'], ['J', 'jump guide on/off: hover a floor tile to see the jumps from there'],
     ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['Ctrl+O', 'browse rooms as pictures'], ['P', 'play-test this room (saves first; also works after using a dropdown)'], ['Tab', 'Tiles / Art layers'],
     ['Art: click', 'select a picture, or place the picked drawing'], ['Art: drag', 'move (Shift: in steps of 8)'], ['Art: arrows', 'nudge 1 pixel (Shift: 8)'], ['Art: Delete, Ctrl+D', 'remove, duplicate'], ['Art: [ ]', 'send back / bring forward']];
   const dlg = $('#dlg');
@@ -1453,6 +1456,7 @@ async function boot() {
   $('#zin').onclick = () => zoomBy(1.25);
   $('#zout').onclick = () => zoomBy(1 / 1.25);
   $('#fitv').onclick = () => { fit(); cur.view = { ...view }; draw(); };
+  initJumpGuides(draw); // Jump guide button (J) and legend; drawing happens in drawNow
   $('#play').onclick = playtest;
   $('#export').onclick = exportJson;
   $('#import').onclick = importJson;
