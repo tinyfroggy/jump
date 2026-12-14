@@ -40,6 +40,20 @@ const KINDS = {
 
 export const isTarget = e => !!KINDS[e.kind].target;
 
+// Max HP of a foe: its own maxHp (custom boss fights) or its kind's hp. Infinity (targets,
+// turrets) stays Infinity.
+export const foeMaxHp = e => {
+  const m = e.maxHp ?? (KINDS[e.kind] ? KINDS[e.kind].hp : undefined);
+  return m === undefined ? Infinity : m;
+};
+
+// Poise: a medium, big or elite foe (3+ max HP) shrugs off hit-stun. A landed hit still
+// damages it, but it never cancels or resets its telegraph, attack or cooldown, so sword
+// (or gun) spam cannot stun-lock it still. Small fodder (<= 2 HP) stuns as before. The Hook
+// (grabbed), a hook-drop stun and a charger's wall-stun can still stop a poised foe: those
+// are positional commitments, not landed-hit stun.
+export const foePoised = e => Number.isFinite(foeMaxHp(e)) && foeMaxHp(e) >= 3;
+
 // Extra kinds registered by a mode (The First Trial: js/chapter/enemies.js). A registered kind
 // owns its behaviour through optional hooks; the hit tests (enemyAt, sword, projectiles, blasts,
 // reflected orbs) treat it like any other enemy:
@@ -103,6 +117,13 @@ export function enemyAt(world, x, y, pad = 0) {
 export function pushEnemy(e, vx, vy) {
   e.pushDir = { x: vx, y: vy };
   if (e.anchored || e.heavy) return;
+  // Heavy mass (5+ max HP): knockback barely moves it, so spamming the sword cannot shove
+  // a big foe helplessly across the room (or out of its own attack).
+  if (foeMaxHp(e) >= 5) { vx *= 0.15; vy *= 0.15; }
+  // Poised mass (3+ max HP) is too heavy to lift: sword/gun lift must not pop a grounded
+  // medium foe airborne (the Bell Hound's rush probes the floor under its feet and would
+  // abort into recover). Horizontal shove is unchanged at 3-4 HP.
+  else if (foePoised(e)) vy *= 0.15;
   e.vx += vx;
   e.vy += vy;
 }
@@ -128,7 +149,8 @@ export function damageEnemy(world, e, amount, source = null) {
   if (e.target) targetHit(world, e, amount);
   e.hp -= amount;
   e.hurtT = ENEMY.hurtTime;
-  e.stunT = Math.max(e.stunT, e.kind === 'turret' ? TURRET.stun : ENEMY.hitStun);
+  // Poised foes (3+ max HP) take the damage and the flash, never the stun: see foePoised.
+  if (!foePoised(e)) e.stunT = Math.max(e.stunT, e.kind === 'turret' ? TURRET.stun : ENEMY.hitStun);
   if (world.onEnemyHit) world.onEnemyHit(e, amount, source);
   play(e.target ? 'strawHit' : 'hurt', { e, ev: 'hit' });
   if (e.hp > 0) return;

@@ -7,8 +7,9 @@
 //   rush     a short grounded burst: about 90 px at about 235 px/s, straight ahead. It never
 //            runs off a ledge and never into a wall. The ONLY state whose contact hurts.
 //   recover  0.85 s, harmless and open; afterwards it stalks again.
-//   A hit (stun) or the Hook interrupts it: a crouch is called off, a rush ends, and nothing
-//   it does hurts while it is stunned or grabbed.
+//   The Hook (or a Hook-drop stun) interrupts it: a crouch is called off, a rush ends, and nothing
+//   it does hurts while it is stunned or grabbed. Landed hits do NOT interrupt it (4 HP: poise,
+//   js/entities/enemy.js): a shot or slash damages it but the crouch/rush runs on.
 //
 // Everything runs through the real Works sim (worksSim): small flat rooms made here for the rules,
 // and the real room A7 (Freight Lift) for the placement, the ledges and one whole attack. The
@@ -468,45 +469,43 @@ test('hound: A7, a player right at its side: it backs toward the ledge and stops
 });
 
 // --- stun and the hook ---------------------------------------------------------------------------
-test('hound: a hit while it crouches calls the attack off', () => {
+// Poise (see the header): a landed hit damages the hound but never stuns or calls off its
+// attack, so the crouch runs on into the rush. (This used to assert the hit called it off:
+// that interrupt was the sword-spam stun-lock worked around in works-enemy-combat.test.mjs.)
+test('hound: a hit while it crouches does not call the attack off (poise)', () => {
   const { s, e } = start('ZD1', 36);
   inPhase(s, e, PH.crouch);
-  const hp = s.run.hp;
   damageEnemy(s.world, e, 1, 'pistol');
   assert.equal(e.hp, 3);
-  assert.ok(e.stunT > 0, 'stunned');
+  assert.ok(!(e.stunT > 0), 'no hit-stun: the 4 HP hound has poise');
   s.step(1);
-  assert.notEqual(e.state, PH.crouch, 'the crouch is called off');
-  assert.notEqual(e.state, PH.rush);
-  const stunLeft = Math.ceil(e.stunT / STEP);
-  for (let i = 0; i < stunLeft + 60; i++) { // the stun, and half a second after it: a new crouch needs 0.55 s
-    s.step(1);
-    assert.notEqual(e.state, PH.rush, `no rush after the hit (step ${i})`);
-    assert.equal(foeHurts(e), false);
-  }
-  assert.equal(s.run.hp, hp);
+  assert.equal(e.state, PH.crouch, 'the crouch continues after the hit');
+  assert.equal(foeHurts(e), false, 'still just telegraphing');
+  safe(s);
+  inPhase(s, e, PH.rush, 200, () => safe(s)); // the telegraph completes into the rush
 });
 
-test('hound: a hit during the rush stops it and ends the danger', () => {
+// Poise: shooting a rushing hound does not stop it; dodge the rush instead.
+test('hound: a hit during the rush does not stop it (poise)', () => {
   const { s, e } = start('ZD1', 36);
   inPhase(s, e, PH.rush);
   s.step(10);
   assert.equal(e.state, PH.rush, 'still rushing');
-  const hp = s.run.hp, x0 = e.x;
+  const x0 = e.x;
   damageEnemy(s.world, e, 1, 'pistol');
-  assert.ok(e.stunT > 0);
+  assert.ok(!(e.stunT > 0), 'no hit-stun: the 4 HP hound has poise');
   s.step(1);
-  assert.equal(foeHurts(e), false, 'a stunned rush does not hurt');
-  assert.notEqual(e.state, PH.rush);
-  s.step(40);
-  assert.equal(s.run.hp, hp, 'the stunned hound did not hurt the player');
-  assert.ok(Math.abs(e.x - x0) < 40, `it stopped (moved ${(e.x - x0).toFixed(0)} px after the hit)`);
+  assert.equal(e.state, PH.rush, 'the rush continues after the hit');
+  assert.equal(foeHurts(e), true, 'a hit rush still hurts');
+  safe(s);
+  inPhase(s, e, PH.recover, 200, () => safe(s));
+  assert.ok(Math.abs(e.x - x0) > 10, `it rushed on after the hit (moved ${(e.x - x0).toFixed(0)} px)`);
 });
 
 test('hound: after a stun it attacks again, with a fresh crouch', () => {
   const { s, e } = start('ZD1', 36);
   inPhase(s, e, PH.crouch);
-  damageEnemy(s.world, e, 1, 'pistol');
+  e.stunT = 0.6; // a Hook-drop stun (landed hits no longer stun the poised hound)
   safe(s);
   let n = 0;
   while (e.stunT > 0 && n++ < 200) s.step(1);
@@ -585,7 +584,9 @@ test('hound: four gun hits kill it; a sword slash does 1 damage (4 HP); a dead o
   assert.equal(m.s.run.hp, hp);
 });
 
-test('hound: a real pistol shot hurts it and interrupts its crouch', () => {
+// Poise: a real shot damages the crouching hound but does not interrupt the telegraph;
+// the crouch completes (dodge the rush, or Hook it).
+test('hound: a real pistol shot hurts it but does not interrupt its crouch (poise)', () => {
   const { s, e } = start('ZD1', 36, { grant: { guns: ['pistol'] } });
   inPhase(s, e, PH.crouch);
   assert.equal(e.hp, 4);
@@ -593,8 +594,9 @@ test('hound: a real pistol shot hurts it and interrupts its crouch', () => {
   s.input.tap('fire');
   reach(s, () => e.hp < 4, 90, 'the bullet hits the hound');
   assert.equal(e.hp, 3, 'a gun does normal damage');
+  assert.ok(!(e.stunT > 0), 'no hit-stun: the 4 HP hound has poise');
   s.step(1);
-  assert.notEqual(e.state, PH.crouch);
+  assert.equal(e.state, PH.crouch, 'the crouch continues after the shot');
   assert.equal(foeHurts(e), false);
 });
 

@@ -21,7 +21,7 @@ import { play } from '../core/audio.js';
 import { Effects } from '../world/effects.js';
 import { createProps } from '../world/props.js';
 import { resetPlayer, refillAirCharges, endAbility } from '../entities/player.js';
-import { createEnemy, enemyKindDef } from '../entities/enemy.js';
+import { createEnemy, enemyKindDef, foePoised } from '../entities/enemy.js';
 import { WEAPONS, createArsenal, giveWeapon, resetArsenal } from '../weapons/arsenal.js';
 import { createSword, resetSword, terrainPogo, inSlashArc } from '../abilities/sword.js';
 import { SWORD } from '../tuning.js';
@@ -63,8 +63,10 @@ const TOUCH = 16, INTERACT_R = 18;
 // The sword in the Works: a slash one-shots only small fodder (max HP <= oneShotMaxHp: Salvager
 // and Tracker at 2 HP, Carrier at 1 HP). Medium, big and elite foes (3 HP and up) take normal
 // sword damage, 1 per slash, so they keep their real HP; bosses and their parts also take normal
-// damage, and a shield still blocks. An enemy the slash reached cannot hurt by contact for
-// SWORD_RULES.grace s, so the sword dash never carries the player into a hit.
+// damage, and a shield still blocks. Grace is for that small fodder only: a foe the slash reached
+// cannot hurt by contact for SWORD_RULES.grace s, so the sword dash never carries the player into
+// a dying crawler. A living big foe gets NO grace: its swing, rush or touch hurts a player who
+// stands there spamming the sword (the grace once covered a whole 0.4 s sword cooldown).
 export const SWORD_RULES = { oneShot: true, oneShotMaxHp: 2, grace: 0.3 };
 // A1 wake cradle clock (cradleTime): fresh A1 starts at 0, settles at 4 s. Visual only, never saved.
 export const CRADLE_SETTLE_TIME = 4;
@@ -562,8 +564,10 @@ function onEnemyHit(world, e, amount, source) {
   if (!run) return;
   e.lastHitBy = source; // for the kill record (js/works/observe.js)
   if (source === 'sword' && SWORD_RULES.oneShot && e.hp > 0 && smallFodder(e)) e.hp = 0;
-  if (source === 'sword' && run.equipped.includes('edge')) e.stunT = Math.max(e.stunT, MODULE_TUNING.swordStagger);
-  else if (GUN_IDS.includes(source) && run.equipped.includes('gunjam')) e.stunT = Math.max(e.stunT, MODULE_TUNING.gunStagger);
+  // Module stagger still stops small fodder; a poised big foe (3+ max HP) shrugs it off, so
+  // even a staggered sword cannot cancel its telegraph or attack (js/entities/enemy.js).
+  if (source === 'sword' && run.equipped.includes('edge') && !foePoised(e)) e.stunT = Math.max(e.stunT, MODULE_TUNING.swordStagger);
+  else if (GUN_IDS.includes(source) && run.equipped.includes('gunjam') && !foePoised(e)) e.stunT = Math.max(e.stunT, MODULE_TUNING.gunStagger);
   if (run.boss && run.boss.impl.onHit) run.boss.impl.onHit(world, run.boss.st, e, amount, source);
 }
 
@@ -970,7 +974,7 @@ function afterStep(world, dt) {
   if (run.ringFlash) run.ringFlash = Math.max(0, run.ringFlash - dt);
   const slash = world.sword && world.sword.slash;
   for (const e of world.enemies) {
-    if (slash && slash.hit.has(e)) e.swordSafeT = SWORD_RULES.grace;
+    if (slash && slash.hit.has(e) && smallFodder(e)) e.swordSafeT = SWORD_RULES.grace; // fodder only: see SWORD_RULES
     if (e.swordSafeT > 0) { e.swordSafeT -= dt; continue; }
     if (!foeHurts(e)) continue;
     if (p.x < e.x + e.w - 1 && p.x + p.w > e.x + 1 && p.y < e.y + e.h - 1 && p.y + p.h > e.y + 1) {
