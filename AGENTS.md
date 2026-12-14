@@ -28,7 +28,7 @@ Many contributors here never touch git. They tell their agent what they want in 
   1. Remind them to play the changed rooms with the editor's **Play-test** button, if they haven't.
   2. Run `npm test` and `node tools/works/door-audit.mjs`.
   3. Commit both data files together on a `rooms/<what-they-made>` branch.
-  4. Open the PR, with the room ids and a screenshot of each room in the template.
+  4. Open the PR, with the room ids and a before and after picture of each room (see *Pictures in a PR*).
   5. Give them the link and switch their copy back to `main`.
   - If a check fails, tell them in plain words what is wrong and in which room. Fix it in the editor with them; never by hand-editing the data files.
 
@@ -77,6 +77,7 @@ Many contributors here never touch git. They tell their agent what they want in 
 | `original` | The original JUMP (The First Trial, Training, Tutorial), as it was on 2026-12-13. An archive. | Nobody. Read-only. |
 | `claude` | The Works with Claude's alternative art, kept for comparison and reuse. | Nobody, unless the owner asks. |
 | `codex`, `jump-metroidvania` | Retired names of older Works states. | Nobody. Do not branch from them. |
+| `pr-pictures` | Before and after pictures for PRs, one folder per PR branch (see *Pictures in a PR*). Never merged. | Anyone, adding files only. |
 | `<topic>/<short-name>` | Your work for one PR. | You. |
 
 Name your branch by its topic: `feat/`, `fix/`, `rooms/`, `art/`, `audio/`, `docs/`, `test/`, `tools/`. Examples: `rooms/c10-flooded-gallery`, `fix/hook-through-ceiling`, `art/clerk-boss-frames`.
@@ -100,7 +101,24 @@ gh pr create --base main --fill                                   # then complet
 
 - **Keep the branch current** with `git fetch origin && git rebase origin/main`, then push with `--force-with-lease`. Do not merge `main` into your branch unless rebasing is impossible.
 - **After review,** push fixes as new commits so the reviewer sees what changed. The owner may squash when merging.
-- **When the PR is merged,** remove the worktree (`git worktree remove ../jump-<name>`, never with `--force` if it may hold unsaved work) and the local branch.
+- **When the PR is merged,** delete your local copy of it straight away: remove the worktree (`git worktree remove ../jump-<name>`, never with `--force`) and then the local branch (`git branch -d <topic>/<name>`). The owner does not want old branches piling up on the computer.
+
+### Cleaning up merged branches
+
+The owner deletes old branches often and wants them gone from the computer once their work is in `main`. Whenever you finish a PR, or the owner asks you to tidy up, do this:
+
+```sh
+git fetch --prune origin
+git switch main && git pull --ff-only        # in the main folder; skip the pull if it has someone's unsaved work
+git branch --merged origin/main               # the branches whose work is already in main
+```
+
+- **Delete every local branch listed** with `git branch -d <branch>`, except `main`, `original` and `claude`.
+- **Never touch `original`.** Don't delete it, check it out to change it, rebase it or push to it. It is the archive of the first game.
+- **A branch that is open in a worktree:** remove the worktree first with `git worktree remove <path>`, then delete the branch. If `git status` in that worktree shows changes, leave the worktree and the branch alone and tell the owner. Someone may still be working there.
+- **Keep branches that are not merged** (they hold work that is not in `main`). Use `git branch -d`, never `-D`: `-d` refuses to delete unmerged work.
+- **Remote branches:** GitHub deletes a PR's branch when it is merged. Never delete a remote branch you did not create.
+- **Finish with `git worktree prune`,** and tell the owner which branches were deleted and which were kept, and why.
 
 ### Commit messages
 
@@ -116,11 +134,33 @@ Fill in every section of `.github/pull_request_template.md`:
 
 - **What and why.**
 - **How it was checked:** the commands you ran and their results, plus the browser or play-test steps.
-- **Screenshots or a short clip** for anything visible.
+- **Before and after pictures** for anything that can be seen. See *Pictures in a PR* below.
 - **The rooms, drawings and enemies touched,** for editor data.
 - **Anything left undone.**
 
 A PR that fails CI or has unanswered review comments is not ready.
+
+### Pictures in a PR
+
+The owner reviews by looking. So **every PR that changes something you can see has before and after pictures in its description,** shown as images, not described in words.
+
+- **Pictures are required** for changes to the editors, rooms and maps, new or changed characters, enemies, bosses, drawings, items, menus, the HUD, effects and lighting. For a brand-new thing (a new room, a new character), the "before" is where it goes, or "nothing yet", and the "after" shows it.
+- **No pictures are needed** when only logic changes and nothing on screen looks different: rules, physics numbers, saves, tests, tools, docs. Say "Logic only, nothing visible changed" in the template.
+- **How to take them:** "before" from `origin/main`, "after" from your branch, the same place in the same size. Use the browser tools in `DEVELOPMENT.md` (headless Chromium through `PLAYWRIGHT_CORE`), or your person's own screenshots. Show the actual room, editor panel or sprite, not the whole desktop. For motion (an animation, a boss move), a short GIF is better.
+- **Where they go:** never in the PR's own commits, because media must not reach `main` (rule 7). Put them on the shared `pr-pictures` branch, in a folder named after your PR branch, and link them in the PR:
+  ```sh
+  git fetch origin pr-pictures
+  git worktree add ../jump-pictures origin/pr-pictures --detach
+  mkdir -p ../jump-pictures/<topic>/<name>
+  cp before.png after.png ../jump-pictures/<topic>/<name>/
+  cd ../jump-pictures
+  git add <topic>/<name>/before.png <topic>/<name>/after.png
+  git commit -m "Pictures: <topic>/<name>"
+  git push origin HEAD:pr-pictures          # if it is refused, run: git pull --rebase origin pr-pictures, then push again
+  cd - && git worktree remove ../jump-pictures
+  ```
+  In the PR description: `![before](https://raw.githubusercontent.com/tinyfroggy/jump/pr-pictures/<topic>/<name>/before.png)`. Do the same for `after`. Open the PR on GitHub and check that the pictures show.
+- **Only add files to `pr-pictures`.** Never delete, rewrite or force-push it.
 
 ## Editor data: `custom-data.js` and `room-maps.js`
 
@@ -188,7 +228,7 @@ A task gets one role. The **Lead** may split a large task into several role task
   - the door audit;
   - `node tools/works/reach.mjs` (reachability with real physics, needs `PLAYWRIGHT_CORE`; see `DEVELOPMENT.md`);
   - a play-test of every changed room.
-- **In the PR:** list the room ids changed and added, with a screenshot of each.
+- **In the PR:** list the room ids changed and added, with a before and after picture of each.
 - **Must not:** hand-edit the data files or change engine code in the same PR.
 
 ### Artist (drawings and visual direction)
@@ -202,7 +242,7 @@ A task gets one role. The **Lead** may split a large task into several role task
   - hard pixel shapes;
   - the ink outline `#171931`;
   - the accents: gold `#ffca42`, milk `#fffbd5`, fire `#ff4c26` for threats, ice `#88fffa` for the player's side.
-- **Before and after** screenshots go in every PR.
+- **Before and after** pictures go in every PR (see *Pictures in a PR*).
 - **Must not:** pull in outside images or generated art from online services. Every pixel is drawn here, by the contributors or their local tools.
 
 ### Reviewer
@@ -250,7 +290,8 @@ A task gets one role. The **Lead** may split a large task into several role task
 
 - [ ] On a topic branch from current `origin/main`, with only the task's files changed.
 - [ ] `npm test` passes and `node tools/works/door-audit.mjs` exits 0.
-- [ ] New behaviour has a test, and visible changes have screenshots.
+- [ ] New behaviour has a test, and visible changes have before and after pictures in the PR.
 - [ ] Nothing generated, personal or secret is in the diff.
 - [ ] The PR template is filled in and CI is green.
 - [ ] Review comments are answered. The owner merges.
+- [ ] After the merge, your local branch and worktree are deleted (see *Cleaning up merged branches*).
