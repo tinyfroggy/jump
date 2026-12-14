@@ -122,6 +122,8 @@ for (const [id, list] of Object.entries(ADDED)) for (const [c, r, ch] of list) {
 //   y  wk_mimic, the Ossuary Mimic: a grounded foe with a 32 x 32 body (checked by checkGroundBodies).
 //   x  wk_censer, the Censer Warden: a grounded knight with a 26 x 38 body (checked by checkGroundBodies).
 //   s  wk_spindle, the Spindle Weaver: an aerial skirmisher with a 24 x 32 body (checked by checkAirBodies).
+//   R  wk_reaver, the Ink Reaver: a grounded Registry duelist with a 26 x 38 body (checked by checkGroundBodies).
+//   M  wk_moth, the Ledger Moth: a winged Registry seraph with a 26 x 26 body (checked by checkAirBodies).
 const AUTHORED = {
   A5: [[34, 3, 'z']], // upper gallery, open air (cols 28-50 x rows 1-5 are free of rock)
   A7: [[22, 15, 'd']], // the Bell Hound on the rock floor at y 256 (row 16), open air above it
@@ -129,6 +131,8 @@ const AUTHORED = {
   B3: [[20, 7, 's']], // the Spindle Weaver in the open left cavern (cols 15-29 x rows 5-10 are open air)
   B7: [[28, 15, 'y']], // the Ossuary Mimic on the rock floor at y 256 (row 16, cols 27-29 under its body), clear of the door gap at cols 23-26
   B8: [[24, 15, 'x']], // the Censer Warden on the rock floor at y 256 (row 16, cols 17-31), open air up to the plank at row 12
+  C2: [[20, 11, 'M']], // the Ledger Moth in the vaulted horn chamber (cols 14-27 x rows 8-14 are open air)
+  C5: [[42, 11, 'R']], // the Ink Reaver on the Registry's grand central dais (cols 40-49, row 12 solid stone)
 };
 for (const [id, list] of Object.entries(AUTHORED)) for (const [c, r, ch] of list) {
   if (!R[id] || R[id].at(c, r) !== '.') errors.push(`${id}: authored foe ${ch} at ${c},${r} is not on air`);

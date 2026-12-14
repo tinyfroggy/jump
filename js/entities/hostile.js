@@ -39,6 +39,7 @@ function deflect(world, o) {
   }
   o.vx = d.x * speed;
   o.vy = d.y * speed;
+  o.grav = 0;
   o.owner = 'player';
   o.deflectedBy = world.sword.activations;
   o.life = Math.max(o.life, 2);

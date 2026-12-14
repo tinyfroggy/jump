@@ -19,6 +19,8 @@ import './cantor.js';
 import './mimic.js';
 import './censer.js';
 import './spindle.js';
+import './reaver.js';
+import './moth.js';
 // The mini-boss cast (one optional arena per district).
 import './weighmaster.js';
 import './matron.js';
