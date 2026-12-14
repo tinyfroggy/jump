@@ -240,7 +240,7 @@ export function drawWorksWorld(g, world) {
   for (const n of P.npcs) drawNpc(g, world, n, t);
   const bossLocked = run.boss && !run.flags.has(`boss:${run.boss.name}`);
   const trialShut = trialLocked(run);
-  for (const pk of P.pickups) if (!pk.taken && !(bossLocked && pk.gun) && !(trialShut && (pk.gun || pk.module))) drawPickup(g, world, pk, t);
+  for (const pk of P.pickups) if (!pk.taken && !(bossLocked && (pk.gun || pk.item === 'vessel')) && !(trialShut && (pk.gun || pk.module))) drawPickup(g, world, pk, t);
   for (const gt of P.goals || []) drawGoal(g, world, gt, t);
   if (run.boss && run.boss.impl.render && !drawLookBoss(g, world, run.boss)) run.boss.impl.render(g, world, run.boss.st);
 }

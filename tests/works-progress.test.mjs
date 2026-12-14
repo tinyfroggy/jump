@@ -22,7 +22,7 @@ test('progress: the shipped game can be finished, collecting everything', () => 
   assert.equal(r.finishable, true, `stuck: ${r.stuck.join('; ')} warnings: ${r.warnings.join('; ')}`);
   assert.deepEqual(r.unreachableRooms, []);
   assert.deepEqual(r.unreachableItems, []);
-  assert.equal(r.rooms.size, 25);
+  assert.equal(r.rooms.size, 26);
   for (const item of ['hook', 'pistol', 'machinegun', 'rpg', 'sniper']) assert.ok(r.items.has(item), `walk should collect ${item}`);
   for (const m of ['ring', 'sense', 'gunjam', 'edge', 'plate', 'haste']) assert.ok(r.items.has(m), `walk should collect module ${m}`);
 });
@@ -52,9 +52,9 @@ test('progress: reachable sets for fixed item sets', () => {
   assert.ok(sword.rooms.has('C8'), 'sword alone reaches the final hall (door level)');
   assert.ok(!sword.rooms.has('C9'), 'C9 needs the hook (C6->C9 gate)');
   assert.ok(sword.rooms.has('C6'), 'C6 itself is reached without the hook');
-  assert.equal(sword.rooms.size, 24);
+  assert.equal(sword.rooms.size, 25);
   const hooked = analyze(shipped, { items: ['sword', 'hook'] });
-  assert.equal(hooked.rooms.size, 25);
+  assert.equal(hooked.rooms.size, 26);
   assert.ok(hooked.rooms.has('C9'));
   // Guns and modules open no doors in the door model (they help with jumps and fights):
   // carrying them changes no room set, and pickups touched are not used in this mode.
