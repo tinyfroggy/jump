@@ -16,6 +16,7 @@ import { COLLAPSED_GROUPS_KEY, filterBrushGroups, glyphSpriteName, parseCollapse
 import { startTracking, etrack } from './track.js';
 import { initJumpGuides, toggleJumpGuides, drawJumpGuides } from './jump-guides-ui.js';
 import { openRoomTemplates } from './room-templates-ui.js';
+import { createCopyPaste } from './copy-paste.js';
 
 const T = 16; // layer pixels per tile
 let data = EMPTY();
@@ -91,6 +92,10 @@ function editorDoors(id) {
 const shippedDoors = id => (DOOR_TABLE[id] || []).filter(d => !(data.doors || []).some(([a, b]) => (a === id && b === d.to) || (b === id && a === d.to)));
 const doorsOf = id => [...shippedDoors(id).map(d => ({ ...d, shipped: true })), ...editorDoors(id)];
 const isDoorTile = (c, r) => doorsOf(cur.id).some(d => (d.side === 'L' || d.side === 'R') ? c === d.wall && r >= d.a && r <= d.b : r === d.wall && c >= d.a && c <= d.b);
+// Copy/paste safety (editor/copy-paste.js): never overwrite tiles outside the room's cells, a
+// door opening, or the outer rock ring (a cell edge with a neighbour outside every cell — the
+// same leak rule the build checks in tools/works/author-works.mjs). Pastes clip around these.
+const pasteBlocked = (c, r) => !inCells(c, r) || isDoorTile(c, r) || cur.cells.some(k => c >= k.c0 && c <= k.c1 && r >= k.r0 && r <= k.r1 && (c === k.c0 || c === k.c1 || r === k.r0 || r === k.r1) && [[c - 1, r], [c + 1, r], [c, r - 1], [c, r + 1]].some(([cc, rr]) => !inCells(cc, rr)));
 
 // --- art: drawings, scenery, blocks ------------------------------------------------------------
 const artCache = new Map();
@@ -220,6 +225,34 @@ function brushTileCanvas(ch) {
   return c;
 }
 
+// Paint a saved/copied piece with the room's own tile painting (edges and block skins included),
+// on a throwaway grid, so thumbnails and the paste preview look exactly like the room. Restores
+// the open room afterwards; safe before any room is open (skins then simply do not paint).
+function paintPieceTo(g2, piece, ox = 0, oy = 0) {
+  const savedCur = cur, savedId = savedCur && savedCur.id, savedSc = savedId ? data.scenery[savedId] : undefined;
+  cur = { id: savedId || null, grid: piece.rows.map(l => [...l]), w: piece.w, h: piece.h };
+  if (savedId) data.scenery[savedId] = { items: [], tiles: { ...(piece.tiles || {}) } };
+  try {
+    piece.rows.forEach((row, r) => [...row].forEach((ch, c) => paintTile(g2, ch, ox + c * T, oy + r * T, c, r)));
+  } finally {
+    cur = savedCur;
+    if (savedId) { if (savedSc) data.scenery[savedId] = savedSc; else delete data.scenery[savedId]; }
+  }
+}
+// Copy/paste and saved pieces (editor/copy-paste.js + copy-paste-logic.js): rooms.js hands over
+// just the tile operations it already has; selection, clipboard and pieces live in that module.
+const cp = createCopyPaste({
+  getTool: () => tool,
+  setTool: t => setTool(t),
+  roomSize: () => ({ w: cur.w, h: cur.h }),
+  grid: () => cur.grid,
+  skinAt,
+  canPaste: (c, r) => !pasteBlocked(c, r),
+  snapshot, commit, setTile,
+  paintPiece: (g2, piece, x, y) => paintPieceTo(g2, piece, x, y),
+  draw: () => draw(),
+});
+
 // --- room state ------------------------------------------------------------------------------
 function openRoom(id) {
   if (!open[id]) {
@@ -229,6 +262,7 @@ function openRoom(id) {
     open[id] = { id, grid, w: b.cols, h: b.rows, hist: [], redo: [], view: null };
   }
   cur = open[id];
+  if (cp) cp.onRoomChanged(); // a selection belongs to its room; clipboard and paste carry over
   cur.isNew = !!data.rooms[id];
   cur.cells = cellsOf(id);
   layer = h('canvas', { width: cur.w * T, height: cur.h * T });
@@ -371,6 +405,8 @@ function drawNow() {
     const n = brushSize;
     g.strokeStyle = '#f2c46d'; g.lineWidth = 1.5; g.strokeRect(hover[0] * s + .5, hover[1] * s + .5, s * n - 1, s * n - 1);
   }
+  // selection outline (marching ants) and the see-through paste preview following the mouse
+  if (cp.drawOverlay(g, s)) draw();
   if (flash && performance.now() < flash.until) {
     g.strokeStyle = '#e0614b'; g.lineWidth = 3; g.strokeRect((flash.c - 1) * s, (flash.r - 1) * s, s * 3, s * 3); draw();
   }
@@ -393,6 +429,7 @@ cv.addEventListener('pointerdown', e => {
   if (e.button === 1 || spaceDown || (e.button === 0 && tool === 'pan' && mode === 'tiles')) { drag = { pan: true, mx, my, vx: view.x, vy: view.y }; return; }
   if (mode === 'art') return artDown(e, mx, my);
   const [c, rr] = toTile(mx, my);
+  if (cp.handleDown(e, [c, rr])) { draw(); return; } // paste drop / Select drag (editor/copy-paste.js)
   if (e.altKey || tool === 'pick') { const ch = cur.grid[rr] && cur.grid[rr][c]; if (ch === undefined) return; const sk = skinAt(c, rr); setBrush(sk && data.blocks[sk] && data.blocks[sk].base === ch ? `blk:${sk}` : ch); return; }
   const ch = e.button === 2 ? '.' : brush, block = e.button === 2 ? null : brushBlock;
   snapshot();
@@ -410,10 +447,12 @@ cv.addEventListener('pointermove', e => {
   $('#at').textContent = ch === undefined ? '-' : `${c}, ${rr}`;
   $('#what').textContent = ch === undefined ? '-' : `${ch === '.' ? 'Air' : (data.foes[ch] ? `${data.foes[ch].name} (new enemy)` : (GLYPHS[ch] || {}).name || ch)}${skinAt(c, rr) ? ` · block ${skinAt(c, rr)}` : ''}${isDoorTile(c, rr) ? ' · door' : ''}${inCells(c, rr) ? '' : ' · locked (outside the room)'}`;
   if (drag && drag.pan) { view.x = drag.vx + mx - drag.mx; view.y = drag.vy + my - drag.my; }
+  else if (cp.handleMove([c, rr])) { draw(); return; } // pasting follows the mouse; Select drags a rectangle
   else if (drag && drag.tool === 'pencil') { for (const [x, y] of lineCells(...drag.last, c, rr)) stamp(x, y, drag.ch, drag.block); drag.last = [c, rr]; }
   draw();
 });
 cv.addEventListener('pointerup', () => {
+  if (mode === 'tiles' && cp.handleUp()) { draw(); return; } // finished dragging a selection
   if (mode === 'art' && drag && drag.cut) { const d = drag; drag = null; cutPiece(d); draw(); return; }
   if (mode === 'art' && drag && !drag.pan) { drag = null; renderArt(); draw(); return; }
   if (drag && !drag.pan) {
@@ -440,9 +479,9 @@ cv.addEventListener('wheel', e => {
   zoomBy(Math.exp(-dy * 0.0012), e.clientX - r.left, e.clientY - r.top);
 }, { passive: false });
 
-const TOOLS = [['pencil', 'Pencil', 'B'], ['rect', 'Fill rect', 'R'], ['box', 'Box', 'O'], ['line', 'Line', 'L'], ['fill', 'Bucket', 'F'], ['pick', 'Pick a tile', 'I'], ['pan', 'Move the view', 'H']];
-const TOOL_ICON = { pencil: 'pencil', rect: 'frect', box: 'box', line: 'line', fill: 'bucket', pick: 'pick', pan: 'pan' };
-function setTool(t) { tool = t; for (const b of document.querySelectorAll('.tool')) b.classList.toggle('on', b.dataset.t === t); }
+const TOOLS = [['pencil', 'Pencil', 'B'], ['select', 'Select', 'S'], ['rect', 'Fill rect', 'R'], ['box', 'Box', 'O'], ['line', 'Line', 'L'], ['fill', 'Bucket', 'F'], ['pick', 'Pick a tile', 'I'], ['pan', 'Move the view', 'H']];
+const TOOL_ICON = { pencil: 'pencil', select: 'copy', rect: 'frect', box: 'box', line: 'line', fill: 'bucket', pick: 'pick', pan: 'pan' };
+function setTool(t) { tool = t; if (t !== 'select') cp.cancelSelectionDrag(); for (const b of document.querySelectorAll('.tool')) b.classList.toggle('on', b.dataset.t === t); }
 function setBrush(ch) {
   const blk = ch.startsWith('blk:') && data.blocks[ch.slice(4)];
   brush = blk ? blk.base : ch; brushBlock = blk ? ch.slice(4) : null;
@@ -456,10 +495,12 @@ addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); e.shiftKey ? restore(cur.redo, cur.hist) : restore(cur.hist, cur.redo); return; }
   if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); restore(cur.redo, cur.hist); return; }
   if ((e.ctrlKey || e.metaKey) && k === 's') { e.preventDefault(); save(); return; }
+  if ((e.ctrlKey || e.metaKey) && mode === 'tiles' && cp.copyKey(k)) { e.preventDefault(); return; } // Ctrl+C / X / V
   if (e.key === 'Tab') { e.preventDefault(); setMode(mode === 'art' ? 'tiles' : 'art'); return; }
   if (k === ' ') { spaceDown = true; e.preventDefault(); return; }
   if (mode === 'art') { artKey(e, k); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (cp.handleKey(e, k)) return; // Esc, Delete, and H / V flips while pasting
   const t = TOOLS.find(x => x[2].toLowerCase() === k);
   if (t) return setTool(t[0]);
   if (k === 'e') return setBrush('.');
@@ -1127,8 +1168,9 @@ function replaceWork(d) {
 }
 function help() {
   const rows = [['Left drag', 'paint with the brush'], ['Right drag', 'erase (air)'], ['Alt + click', 'pick the tile under the cursor'], ['Wheel', 'zoom'], ['Space + drag, middle drag', 'pan'],
-    ['B R O L F I H', 'pencil, filled rect, box, line, bucket, pick, pan'], ['1-7, E', 'rock, plank, crumble, cracked, anchor, spikes, slag; E = air'], ['G, 0, + -', 'grid, fit, zoom'], ['J', 'jump guide on/off: hover a floor tile to see the jumps from there'],
+    ['B S R O L F I H', 'pencil, select, filled rect, box, line, bucket, pick, pan'], ['1-7, E', 'rock, plank, crumble, cracked, anchor, spikes, slag; E = air'], ['G, 0, + -', 'grid, fit, zoom'], ['J', 'jump guide on/off: hover a floor tile to see the jumps from there'],
     ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['Ctrl+O', 'browse rooms as pictures'], ['P', 'play-test this room (saves first; also works after using a dropdown)'], ['Tab', 'Tiles / Art layers'],
+    ['S drag', 'select a rectangle of tiles (gold marching ants)'], ['Ctrl+C / Ctrl+X', 'copy / cut the selection'], ['Ctrl+V', 'paste: the piece follows the mouse, click to drop it'], ['H / V while pasting', 'flip the piece sideways / up and down'], ['Delete', 'clear the selection to air'], ['Esc', 'drop the selection, or cancel a paste'], ['Pieces panel', 'Save as piece… keeps a favourite rectangle; click a piece to paste it (saved in this browser; Export / Import pieces share them as a file)'],
     ['Art: click', 'select a picture, or place the picked drawing'], ['Art: drag', 'move (Shift: in steps of 8)'], ['Art: arrows', 'nudge 1 pixel (Shift: 8)'], ['Art: Delete, Ctrl+D', 'remove, duplicate'], ['Art: [ ]', 'send back / bring forward']];
   const dlg = $('#dlg');
   dlg.replaceChildren(h('h3', {}, 'Room editor'),
@@ -1156,6 +1198,7 @@ function setMode(m) {
   $('#tileSide').hidden = m === 'art'; $('#artSide').hidden = m !== 'art';
   $('#tileRight').hidden = m === 'art'; $('#artRight').hidden = m !== 'art';
   location.hash = `room=${cur.id}${m === 'art' ? '&mode=art' : ''}`;
+  if (m === 'art') cp.cancelPaste(); // pasting is a Tiles-mode thing; the clipboard is kept
   drag = null; if (m !== 'art' && cutting) setCutting(false); renderArt(); draw();
 }
 
@@ -1460,7 +1503,7 @@ async function reloadArt() {
   for (const k of ['sprites', 'blocks', 'foes', 'reskins']) data[k] = fresh[k];
   artCache.clear();
   for (let r = 0; r < cur.h; r++) for (let c = 0; c < cur.w; c++) paintTile(lg, cur.grid[r][c], c * T, r * T, c, r);
-  buildBrushes(); renderArt(); draw();
+  buildBrushes(); renderArt(); cp.renderPieces(); draw();
   toast('Newest drawings, blocks and enemies loaded.');
 }
 
@@ -1478,6 +1521,7 @@ async function boot() {
     brushSearch.oninput = e => { brushQuery = e.target.value; buildBrushes(); };
     brushSearch.onkeydown = e => { if (e.key === 'Escape' && brushSearch.value) { brushSearch.value = ''; brushQuery = ''; buildBrushes(); } };
   }
+  cp.renderPieces(); // saved pieces panel, now that drawings and blocks are loaded
   $('#room').onchange = e => openRoom(e.target.value);
   $('#roomsBtn').onclick = roomsBrowserDialog;
   $('#world').onchange = e => pickWorld(e.target.value);
