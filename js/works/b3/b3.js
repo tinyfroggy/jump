@@ -7,6 +7,7 @@ import { drawSprite } from '../../core/art.js';
 import { ENV_OPTS } from '../../env/env.js';
 import { FOES as rules } from '../../chapter/enemies.js';
 import { CW } from '../boss-counterweight.js';
+import { eyePose } from '../art/astra/foe-motion.js';
 import { bake } from './figures.js';
 import { box, plate, cord, ink, gold, fire, milk, ice, scenery, terrain } from './masonry.js';
 
@@ -238,19 +239,15 @@ const foes = {
     return true;
   },
   wk_eye(g, e) {
-    const x = e.x + e.w / 2,
-      y = e.y + e.h / 2,
-      warn = e.fireT < 0.5 && !(e.stunT > 0);
-    if (warn) brackets(g, x, y, 9 + e.fireT * 12, 10 + e.fireT * 12, gold);
-    drawSprite(g, cast.palm[e.hurtT > .15 && !ENV_OPTS.reduceFlashes ? 2 : warn ? 1 : 0], x, y);
-    if (e.hurtT > 0) {
-      box(g, ink, x - 4, y, 9, 4);
-      box(g, '#f3b290', x - 3, y + 1, 7);
+    const x = e.x + e.w / 2, y = e.y + e.h / 2;
+    const pose = eyePose(e, ENV_OPTS.reduceMotion);
+    if (pose >= 1 && pose <= 3) {
+      const radius = ENV_OPTS.reduceMotion ? 14 : 17 - pose;
+      brackets(g, x, y, radius, radius + 1, gold);
     }
-    if (e.fireT > e.interval - 0.18 && e.hurtT <= 0 && !(e.stunT > 0)) {
-      box(g, ink, x - 3, y - 1, 8, 4);
-      box(g, '#9b3943', x, y + 2, 2, 6);
-    }
+    const hit = e.hurtT > .15 && !ENV_OPTS.reduceFlashes;
+    drawSprite(g, cast.palm[hit ? 6 : pose], x, y);
+    if (e.hurtT > 0) box(g, milk, x - 3, y + 2, 7);
     return true;
   },
 };
@@ -265,7 +262,7 @@ function collapse(g, e, world, t, { deadT }) {
   g.globalAlpha = Math.min(1, (1 - k) * 1.7);
   if (e.kind === 'wk_eye') {
     g.translate(0, -Math.round(e.h / 2));
-    g.drawImage(cast.palm[0], 0, 7, 20, 15, -10, -4, 20, 15);
+    g.drawImage(cast.palm[0], 3, 9, 20, 15, -10, -4, 20, 15);
     box(g, ink, -4, 0, 9, 4);
     box(g, '#b74542', -3, 1, 7, 2);
     for (let j = 0; j < 4; j++) {

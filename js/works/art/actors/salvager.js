@@ -3,27 +3,40 @@ import { FOES, onInit } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { paint, P, poses, show, box, cord, remains } from '../astra/cast.js';
 
+import { salvagerPose } from '../astra/foe-motion.js';
+
 function crawl(i) {
-  const limp = i === 8, air = i === 9;
-  const y = limp ? 6 : air ? 2 : [3, 2, 2, 3][i % 4];
+  const limp = i === 8, air = i === 9, walk = i < 8;
+  const y = limp ? 6 : air ? 2 : walk ? [3, 2, 1, 2, 3, 3, 2, 3][i] : [3, 3, 2, 3][i - 10];
+  const gape = limp ? 0 : air ? 1 : walk ? [1, 2, 3, 3, 2, 1, 0, 0][i] : [0, 1, 1, 0][i - 10];
   return paint(24, 16, b => {
+    // Each knuckle takes the weight before the next one lets go.
     for (let j = 0; j < 4; j++) {
-      const k = (i + (j % 2) * 4) % 8;
-      const x = 4 + j * 4, tip = x + (limp ? -2 : [2, 1, 0, -1, -2, -1, 0, 2][k]);
-      const toe = air ? 11 - j % 2 * 2 : limp ? 14 : 14 - [0, 0, 0, 0, 0, 1, 2, 1][k];
-      b.line(x, y + 4, tip - 1, toe - 2, P.v, 2).line(tip - 1, toe - 2, tip, toe, P.p);
-      b.rect(tip - 1, toe - 2, 2, 2, j % 2 ? P.p : P.a).set(tip - 1, toe - 2, P.w).rect(tip, toe, 3, 1, P.a).set(tip + 2, toe, P.w);
+      const k = (i + j * 2) % 8, x = 4 + j * 4;
+      const tip = x + (walk ? [3, 2, 1, 0, -1, -2, -2, 1][k] : limp ? -2 : 0);
+      const toe = air ? 11 + j % 2 : 14 - (walk ? [0, 0, 0, 0, 0, 1, 3, 2][k] : 0);
+      const knee = Math.min(x - 1, tip - 1);
+      b.line(x, y + 4, knee, toe - 3, P.v, 2).line(knee, toe - 3, tip, toe, P.p, 2);
+      b.rect(knee, toe - 3, 2, 2, P.a).set(knee, toe - 3, P.w);
+      b.rect(tip, toe, 3, 1, P.a).set(tip + 2, toe, P.w);
     }
     b.stamp(2, y, [
-      '....laaaap.....', '..lcaaprpaaax...', '.cbxprrxvpwwaa..',
-      'cbxprxvpxwaappax', 'bxprxvpxapxxxxxax', 'xrvxvvxppxfffxaa',
-      '.vvxxxdvpxxfffax', '.......vpawawax', '.........xxxxx',
+      '....laaap...waa', '..lcaprrpawaappx', '.cbxpruvvaxxxxarx',
+      'cbxprxvpxxarrrrax', 'bxprxvpxrvxwxwxwx', 'xrvxvvxpvtxxxxxvx',
+      '.vvxxxdvpruuxxxv',
     ]);
-    // The cuff at the wrist still bears the tally of the sorting line.
-    b.line(3, y + 4, 7, y, P.b, 2).line(3, y + 4, 7, y, P.l);
-    b.set(5, y + 3, P.x);
-    if (limp || air) b.rect(12, y + 5, 4, 2, P.x);
-    else b.rect(13, y + 8 + (i >> 2), 6, 1, P.p).set(18, y + 7 + (i >> 2), P.w);
+    b.line(3, y + 4, 7, y, P.b, 2).line(3, y + 4, 7, y, P.l).set(5, y + 3, P.x);
+    const jaw = y + 5 + gape;
+    b.line(11, y + 5, 14, jaw, P.r, 2).line(14, jaw, 19, jaw, P.p);
+    b.line(18, y + 4, 19, jaw, P.u).set(19, jaw, P.w);
+    if (!limp) {
+      b.rect(13, y + 2, 3, 1, P.f).set(14, y + 2, P.m);
+      for (const x of [14, 16, 18]) b.set(x, jaw - 1, P.w);
+      if (gape > 1) {
+        b.line(12, jaw - 1, 15, jaw - 2, P.r).set(15, jaw - 2, P.h);
+        b.set(17, y + 5, P.a).set(19, y + 5, P.w);
+      }
+    }
   });
 }
 // Teeth pull apart from the brass cuff. The fingers stay curled on the floor.
@@ -62,11 +75,11 @@ function brokenJaw(g, e, age) {
 
 let frames;
 FOES.wk_salvager = (g, e, world, t, life) => {
-  const i = e.hurtT > 0 ? 8 : !e.grounded ? 9 : e.stunT > 0 ? 8 : Math.abs(e.vx) > 2 ? Math.floor(e.animT * 34) % 8 : Math.floor(t * 2) % 2;
+  const i = salvagerPose(e, ENV_OPTS.reduceMotion);
   return show(g, frames, i, e, e.y + e.h, 16, life);
 };
 onInit(() => {
-  frames = poses(10, crawl);
+  frames = poses(14, crawl);
   const regrow = remains(frames[0], 11);
   FOES.wk_salvager.dead = (g, e, world, t, life) => {
     if (life.deadT >= .34) return regrow(g, e, world, t, life);

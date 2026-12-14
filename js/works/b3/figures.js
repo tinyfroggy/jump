@@ -168,43 +168,49 @@ function runner(i) {
 }
 
 function palm(i) {
-  return plate(20, 22, (g) => {
-    const p = i === 2 ? flash : bone;
-    stamp(
-      g,
-      0,
-      0,
-      [
-        '.........xx',
-        '.....xx.xwwx.xx',
-        '....xwwxxwaxxwax',
-        '....xwaxxwaxxwax.xx',
-        '....xwaxxwaxxwaxxwax',
-        '....xwaxxwaxxwaxxarx',
-        'xx..xwaxxwaxxwaxxarx',
-        'xwx.xwaxaaaaaaaxarx',
-        'xwaxxwaaaaaaaaararx',
-        '.xwaaaaxxxxxxxaarx',
-        '.xwaaxxwwwwwwwxxrx',
-        '..xaaxwwggxggwwxrx',
-        '...xaxwwgxxxgwwxrx',
-        '....xaxwggxggwxrx',
-        '.....xaxxxxxxarx',
-        '......xraaaaaax',
-        '......xvarrrarx',
-        '......xaxvvxarx',
-        '......xwwxxwwrx',
-        '.......xwx.xwrx',
-        '.......xxx.xxrx',
-        '............xx',
-      ],
-      p,
-    );
-    if (i === 1) {
-      box(g, fire, 7, 9, 8, 5);
-      box(g, milk, 9, 8, 4, 7);
-      box(g, gold, 10, 10, 2, 3);
-      box(g, p.r, 11, 15, 2, 4);
+  const alert = i > 0 && i < 4, fold = i === 4 || i === 5;
+  const spread = alert ? i : 0;
+  return plate(26, 26, g => {
+    const p = i === 6 ? flash : bone;
+    // The tendons pull the four fingers apart as the pupil dilates.
+    for (let j = 0; j < 4; j++) {
+      const u = j * 3 + 8, d = j * 2 - 3;
+      const tip = u + Math.round(d * spread * .55);
+      const y = [5, 3, 4, 7][j] - Math.min(2, spread);
+      const joint = Math.round((tip + u) / 2);
+      cord(g, ink, u - 2, 10, joint - 2, y + 2, 5);
+      cord(g, p.r, u - 1, 10, joint - 1, y + 2, 3);
+      cord(g, ink, joint - 2, y + 1, tip - 2, y - 1, 5);
+      cord(g, p.a, joint - 1, y + 2, tip - 1, y, 3);
+      box(g, p.w, tip - 1, y, 2, 2);
+      box(g, p.v, joint, y + 3, 2);
+    }
+    stamp(g, 3, 8, [
+      'xx..xwaxxwaxxwaxxarx','xwx.xwaxaaaaaaaxarx','xwaxxwaaaaaaaaararx',
+      '.xwaaaaxxxxxxxaarx','.xwaaxxwwwwwwwxxrx','..xaaxwwggxggwwxrx',
+      '...xaxwwgxxxgwwxrx','....xaxwggxggwxrx','.....xaxxxxxxarx',
+      '......xraaaaaax','......xvarrrarx','......xaxvvxarx','......xwwxxwwrx',
+      '.......xwx.xwrx','.......xxx.xxrx','............xx',
+    ], p);
+    if (alert) {
+      box(g, fire, 9, 14 - spread, 10, 1 + spread * 2);
+      box(g, gold, 11, 14 - spread, 6, 1 + spread * 2);
+      box(g, milk, 13, 13 - spread, 2, 3 + spread * 2);
+      box(g, ink, 13, 13, 2, 3);
+      if (i === 3) box(g, milk, 9, 14, 10);
+    }
+    if (fold) {
+      box(g, ink, 8, 11, 12, 6);
+      box(g, p.r, 10, 15, 8);
+      for (let j = 0; j < 4; j++) {
+        const x = 7 + 3 * j, y = (i === 5 ? 12 : 10) + j % 2;
+        box(g, ink, x - 1, 4, 5, y - 1);
+        box(g, p.r, x, 5, 3, y - 3);
+        box(g, p.a, x, 5, 2, 3);
+        box(g, p.v, x, 8, 3);
+        box(g, p.w, x, y, 2, 2);
+      }
+      box(g, p.v, 14, 16, 2, 5);
     }
   });
 }
@@ -375,7 +381,7 @@ export function bake(art) {
   return {
     hero,
     runner: Array.from({ length: 6 }, (_, i) => runner(i)),
-    palm: [0, 1, 2].map(palm),
+    palm: [0, 1, 2, 3, 4, 5, 6].map(palm),
     body: [0, 1, 2, 3, 4].map(foreman),
     weight: pair(fist),
   };
