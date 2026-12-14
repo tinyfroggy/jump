@@ -121,6 +121,22 @@ export const EXTRA = {
     seal: 0.60, burst: 0.46, spent: 0.65, cool: 0.58, cancelCool: 0.50,
     globSpeed: 215, grav: 210, life: 2.6, recoil: 26, lead: 0.22,
   },
+  kiln: {
+    w: 28, h: 34, hp: 6, respawn: 6,
+    sight: 210, lose: 275, lostFor: 1.3, leash: 150, band: 80,
+    speed: 92, back: 122,
+    atkMin: 58, atkMax: 165, scuttleMin: 0.42, cornered: 0.35,
+    stoker: 0.58, erupt: 0.38, vent: 0.72, cool: 0.55, cancelCool: 0.50,
+    grav: 320, life: 2.8,
+  },
+  lantern: {
+    w: 26, h: 34, hp: 5, respawn: 6,
+    sight: 225, lose: 290, lostFor: 1.3, leash: 190,
+    speed: 106, back: 156, rush: 70, flank: 84, up: 32,
+    driftMin: 0.45, atkMin: 48, atkMax: 190, cornered: 0.35,
+    toll: 0.58, flare: 0.36, dim: 0.68, cool: 0.58, cancelCool: 0.50,
+    boltSpeed: 225, life: 2.6,
+  },
 };
 
 const GORE = ['#d39953', '#7a4a2a', '#f6cf75', '#3b2d37'];
@@ -153,7 +169,9 @@ const look = (kind, key, frame) => ({
     if (kind === 'wk_censer') FOES.wk_censer?.warning?.(g, e); // the windup's sweep-arc & orb chevrons: likewise
     if (kind === 'wk_spindle') FOES.wk_spindle?.warning?.(g, e); // the aim's Silk Snare & poised needles: likewise
     if (kind === 'wk_reaver') FOES.wk_reaver?.warning?.(g, e); // the poise's Seal-Arc & cleave flash: likewise
-    if (kind === 'wk_moth') FOES.wk_moth?.warning?.(g, e); // the seal's Stamp-Frame & 4 wingtip medallions: likewise
+    if (kind === 'wk_moth') FOES.wk_moth?.warning?.(g, e); // the Ink Nautilus's vortex & parabolic previews: likewise
+    if (kind === 'wk_kiln') FOES.wk_kiln?.warning?.(g, e); // the Kiln Beetle's mortar chimney plumes: likewise
+    if (kind === 'wk_lantern') FOES.wk_lantern?.warning?.(g, e); // the Spine Lantern's rotating compass cross: likewise
   },
   renderDead(g, e, world) { drawLookFoeDead(g, e, world, kind); },
 });
@@ -1211,13 +1229,257 @@ registerEnemyKind('wk_moth', {
   onDeath(world, e) { burst(world, e, ['#b5e3c6', '#5ca38e', '#e3a649', '#0e141f'], 18); play('hurt', { e, ev: 'death' }); },
 });
 
-// Contact: the Cantor, Ossuary Mimic, Spindle Weaver and Ledger Moth never; the Hanged and the Crier always (alive); the Flayer except while spent; the Veil Saint only mid-dive; the Bell Hound only mid-rush; the Censer Warden only mid-swing; the Ink Reaver only mid-cleave.
+// --- the Kiln Beetle (District A — The Intake) --------------------------------------------------
+// e.state (e.t = seconds in state, e.dir = facing):
+//   watch    dormant furnace-scarab on solid stone; harmless. Sees you -> scuttle.
+//   scuttle  scuttles on solid floor (never off ledges) holding mortar range ({atkMin..atkMax}).
+//   stoker   0.58 s, brakes & cranks split boiler carapace open, twin chimney plumes telegraph.
+//   erupt    0.38 s, superheated shell hurts on contact; erupts 4 high-arching Molten Slag-Bombs
+//            (grav: 320) symmetrically left & right like an artillery umbrella -> vent.
+//   vent     0.72 s, boiler cracked open venting steam, harmless -> scuttle.
+const kilnTo = (e, state) => { e.state = state; e.t = 0; };
+function kilnErupt(world, e) {
+  const K = EXTRA.kiln, lv = world.level, d = e.dir || 1;
+  const cx = e.x + e.w / 2 + d * 6, topY = e.y - 4;
+  const shots = [
+    { vx: d * 95, vy: -210 },
+    { vx: d * 165, vy: -235 },
+    { vx: d * 235, vy: -255 },
+  ];
+  for (const s of shots) {
+    if (!lv.isSolidAt(cx, topY)) {
+      fireHostile(world, e, cx, topY, s.vx, s.vy, K.life, {
+        sprite: 'wk_kiln_slag',
+        rotate: true,
+        r: 6,
+        grav: K.grav,
+        trail: { back: '#140f23cc', core: '#ff4c26', len: 26 },
+        burstColors: ['#ff4c26', '#ebac52', '#fff1be', '#a72a39'],
+      });
+    }
+  }
+  for (let k = 0; k < 10; k++) {
+    const a = -Math.PI / 2 + d * (0.1 + (k / 9) * 0.9);
+    const sp = 75 + (k % 3) * 35;
+    world.effects.particle(cx, topY, Math.cos(a) * sp, Math.sin(a) * sp, 0.30, k % 2 ? '#ff4c26' : '#ffe28a', 260);
+  }
+  play('rocketFire', { e });
+  world.effects.addShake(1.8);
+}
+registerEnemyKind('wk_kiln', {
+  w: EXTRA.kiln.w, h: EXTRA.kiln.h, hp: EXTRA.kiln.hp, anchored: false, respawn: EXTRA.kiln.respawn,
+  init(e) {
+    e.homeX = e.spawnX + e.w / 2; e.vx = 0; e.vy = 0; e.dir = -1;
+    e.state = 'watch'; e.t = 0; e.cool = 0; e.lostT = 0; e.pinT = 0;
+  },
+  update(world, e, dt) {
+    const K = EXTRA.kiln, p = world.player, c = center(e), pc = center(p);
+    e.t += dt;
+    e.cool = Math.max(0, e.cool - dt);
+    const grav = () => { e.vy = Math.min(e.vy + MOVE.gravity * dt, MOVE.maxFall); };
+    if (e.grabbed) {
+      if (e.state === 'erupt') kilnTo(e, 'vent');
+      else if (e.state === 'stoker') { kilnTo(e, 'scuttle'); e.cool = K.cancelCool; }
+      moveBody(world.level, e, dt);
+      return;
+    }
+    if (e.stunT > 0) {
+      if (e.state === 'erupt') kilnTo(e, 'vent');
+      else if (e.state === 'stoker') { kilnTo(e, 'scuttle'); e.cool = K.cancelCool; }
+      e.vx = approach(e.vx, 0, 720 * dt); grav();
+      moveBody(world.level, e, dt);
+      return;
+    }
+    const dx = pc.x - c.x, adx = Math.abs(dx), face = dx >= 0 ? 1 : -1;
+    const dist = Math.hypot(dx, pc.y - c.y), level = Math.abs(pc.y - c.y) <= K.band;
+    const seen = dist < K.sight && level && lineOfSight(world, c, pc);
+    const walk = (dir, speed) => {
+      const homeD = c.x - e.homeX, out = Math.abs(homeD) >= K.leash && Math.sign(homeD) === dir;
+      if (!e.grounded || out || houndRoom(world, e, dir, 6, 3) < 6) return false;
+      e.vx = approach(e.vx, dir * speed, 700 * dt);
+      return true;
+    };
+    if (e.state === 'watch') {
+      const home = e.homeX - c.x;
+      if (Math.abs(home) > 4 && walk(Math.sign(home), 42)) e.dir = Math.sign(home);
+      else { e.vx = approach(e.vx, 0, 720 * dt); if (seen && adx > 6) e.dir = face; }
+      if (seen && e.cool <= 0 && Math.abs(pc.x - e.homeX) < K.leash + 72) { kilnTo(e, 'scuttle'); e.lostT = 0; e.pinT = 0; }
+    } else if (e.state === 'scuttle') {
+      e.lostT = seen ? 0 : e.lostT + dt;
+      if (dist > K.lose || e.lostT > K.lostFor) { kilnTo(e, 'watch'); e.cool = K.cancelCool; }
+      else {
+        if (adx > 6) e.dir = face;
+        let moved = false;
+        if (adx > K.atkMax) moved = level && walk(face, K.speed);
+        else if (adx < K.atkMin) {
+          moved = walk(-face, K.back);
+          if (moved) e.pinT = Math.max(0, e.pinT - dt); else e.pinT += dt;
+        }
+        if (!moved) e.vx = approach(e.vx, 0, 720 * dt);
+        const pinned = adx < K.atkMin && e.pinT >= K.cornered;
+        const inBand = adx >= K.atkMin && adx <= K.atkMax;
+        if (e.t >= K.scuttleMin && e.cool <= 0 && seen && e.grounded && (inBand || pinned)) {
+          e.dir = face; e.pinT = 0;
+          kilnTo(e, 'stoker');
+          play('enemyCharge', { e, dur: K.stoker });
+        }
+      }
+    } else if (e.state === 'stoker') {
+      e.vx = approach(e.vx, 0, 620 * dt);
+      if (e.t >= K.stoker) { kilnTo(e, 'erupt'); kilnErupt(world, e); }
+    } else if (e.state === 'erupt') {
+      e.vx = approach(e.vx, 0, 820 * dt);
+      if (e.t >= K.erupt) kilnTo(e, 'vent');
+    } else if (e.state === 'vent') {
+      e.vx = approach(e.vx, 0, 820 * dt);
+      if (e.t >= K.vent) { kilnTo(e, 'scuttle'); e.cool = K.cool; e.lostT = 0; e.pinT = 0; }
+    }
+    grav();
+    moveBody(world.level, e, dt);
+    if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = K.respawn; }
+  },
+  ...look('wk_kiln', 'wk_choir', e => (e.hurtT > 0 ? 3 : e.state === 'stoker' || e.state === 'erupt' ? 1 : 0)),
+  onDeath(world, e) { burst(world, e, ['#ff4c26', '#e09a43', '#ffe28a', '#353a4a'], 18); play('explosion', { e, ev: 'death' }); world.effects.addShake(2); },
+});
+
+// --- the Spine Lantern (District B — The Vertebrae) ---------------------------------------------
+// e.state (e.t = seconds in state):
+//   watch    hovers gently on thermal draft near home; harmless. Sees you -> drift.
+//   drift    drifts smoothly to mid-height near you, whipping away if rushed.
+//   toll     0.58 s, smoothly brakes, unfurls 360° rotating Solar-Cross Compass telegraph.
+//   flare    0.36 s, Twin-Phase Pinwheel Nova: Pulse 1 (0.00 s) fires 4 cardinal (+) Ember-Spindle
+//            Bolts; Pulse 2 (0.16 s) fires 4 diagonal (x) Ember-Spindle Bolts (all 8 deflectable) -> dim.
+//   dim      0.68 s, internal eye-flame dims to ash-blue, drifts gently down -> drift.
+// Contact never hurts; the 8-bolt Twin-Phase Pinwheel Nova is its entire attack.
+const lanternTo = (e, state) => { e.state = state; e.t = 0; };
+function lanternPulse(world, e, diag) {
+  const L = EXTRA.lantern, c = center(e);
+  const base = diag ? Math.PI / 4 : 0;
+  for (let j = 0; j < 4; j++) {
+    const a = base + (j * Math.PI) / 2;
+    const ox = c.x + Math.cos(a) * 14, oy = c.y + Math.sin(a) * 14;
+    if (!world.level.isSolidAt(ox, oy)) {
+      fireHostile(world, e, ox, oy, Math.cos(a) * L.boltSpeed, Math.sin(a) * L.boltSpeed, L.life, {
+        sprite: 'wk_lantern_bolt',
+        rotate: true,
+        r: 5,
+        diag: !!diag,
+        trail: { back: '#120d21cc', core: diag ? '#ebad48' : '#ff4c26', len: 26 },
+        burstColors: ['#ff4c26', '#ebad48', '#fff0c6', '#9c2640'],
+      });
+    }
+  }
+  for (let k = 0; k < 8; k++) {
+    const a = base + (k * Math.PI) / 4;
+    world.effects.particle(c.x, c.y, Math.cos(a) * 65, Math.sin(a) * 65, 0.22, k % 2 ? '#ff4c26' : '#ffe794', 0);
+  }
+  play('rocketFire', { e });
+  world.effects.addShake(1.4);
+}
+registerEnemyKind('wk_lantern', {
+  w: EXTRA.lantern.w, h: EXTRA.lantern.h, hp: EXTRA.lantern.hp, anchored: false, respawn: EXTRA.lantern.respawn,
+  init(e) {
+    e.homeX = e.spawnX + e.w / 2; e.homeY = e.spawnY + e.h / 2; e.vx = 0; e.vy = 0; e.dir = -1;
+    e.state = 'watch'; e.t = 0; e.cool = 0; e.side = 1; e.lostT = 0; e.pinT = 0; e.pulse2 = false;
+  },
+  update(world, e, dt) {
+    const L = EXTRA.lantern, p = world.player, c = center(e), pc = center(p);
+    const toPlayer = norm(pc.x - c.x, pc.y - c.y);
+    e.t += dt;
+    e.cool = Math.max(0, e.cool - dt);
+    if (e.grabbed) {
+      if (e.state === 'flare') lanternTo(e, 'dim');
+      else if (e.state === 'toll') { lanternTo(e, 'drift'); e.cool = L.cancelCool; }
+      moveBody(world.level, e, dt);
+      return;
+    }
+    if (e.stunT > 0) {
+      if (e.state === 'flare') lanternTo(e, 'dim');
+      else if (e.state === 'toll') { lanternTo(e, 'drift'); e.cool = L.cancelCool; }
+      e.vx = approach(e.vx, 0, 320 * dt); e.vy = approach(e.vy, 0, 320 * dt);
+      moveBody(world.level, e, dt);
+      return;
+    }
+    const seen = toPlayer.len < L.sight && lineOfSight(world, c, pc);
+    let tx = 0, ty = 0, rate = 260;
+    if (toPlayer.len > 6) e.dir = toPlayer.x >= 0 ? 1 : -1;
+
+    if (e.state === 'watch') {
+      const home = norm(e.homeX - c.x, e.homeY - c.y);
+      ty = Math.sin(e.animT * 2.2) * 7;
+      if (home.len > 3) { tx = home.x * 34; ty += home.y * 34; }
+      rate = 180;
+      if (seen && e.cool <= 0 && Math.hypot(pc.x - e.homeX, pc.y - e.homeY) < L.leash + L.sight * 0.5) {
+        lanternTo(e, 'drift'); e.lostT = 0; e.pinT = 0; e.side = pc.x >= e.homeX ? -1 : 1;
+      }
+    } else if (e.state === 'drift') {
+      const homeD = Math.hypot(c.x - e.homeX, c.y - e.homeY);
+      e.lostT = seen ? 0 : e.lostT + dt;
+      if (toPlayer.len > L.lose || e.lostT > L.lostFor || homeD > L.leash + 28) {
+        lanternTo(e, 'watch'); e.cool = L.cancelCool;
+      } else {
+        const nearCeil = world.level.isSolidAt(c.x, c.y - 42);
+        const rushed = toPlayer.len < L.rush;
+        if (rushed) {
+          const a = norm(-toPlayer.x, nearCeil ? 0.15 : -toPlayer.y - 0.45);
+          tx = a.x * L.back; ty = a.y * L.back; rate = 600;
+          e.side = pc.x >= c.x ? -1 : 1;
+          if (e.hitX || e.hitY) e.pinT += dt; else e.pinT = Math.max(0, e.pinT - dt);
+        } else {
+          e.pinT = 0;
+          let gx = pc.x + e.side * L.flank, gy = pc.y - L.up;
+          if (world.level.isSolidAt(gx, gy - 42)) gy += 24;
+          const h = norm(gx - e.homeX, gy - e.homeY);
+          if (h.len > L.leash) { gx = e.homeX + h.x * L.leash; gy = e.homeY + h.y * L.leash; }
+          if (hits(world, e, gx, gy)) { gx = pc.x - e.side * L.flank; }
+          const d = norm(gx - c.x, gy - c.y);
+          const k = Math.min(1, d.len / 12);
+          tx = d.x * L.speed * k; ty = d.y * L.speed * k + Math.sin(e.animT * 3.0) * 7;
+          if (nearCeil && ty < 0) ty = 0;
+          rate = 420;
+        }
+        const pinned = rushed && e.pinT >= L.cornered;
+        const inBand = toPlayer.len >= L.atkMin && toPlayer.len <= L.atkMax;
+        if (e.t >= L.driftMin && e.cool <= 0 && seen && ((inBand && !rushed) || pinned)) {
+          e.pulse2 = false;
+          lanternTo(e, 'toll');
+          play('enemyCharge', { e, dur: L.toll });
+        }
+      }
+    } else if (e.state === 'toll') {
+      rate = 280;
+      if (!lineOfSight(world, c, pc)) { lanternTo(e, 'drift'); e.cool = L.cancelCool; }
+      else if (e.t >= L.toll) {
+        lanternTo(e, 'flare');
+        lanternPulse(world, e, false);
+      }
+    } else if (e.state === 'flare') {
+      rate = 260;
+      if (!e.pulse2 && e.t >= 0.16) {
+        e.pulse2 = true;
+        lanternPulse(world, e, true);
+      }
+      if (e.t >= L.flare) lanternTo(e, 'dim');
+    } else if (e.state === 'dim') {
+      ty = 12; rate = 260;
+      if (e.t >= L.dim) { lanternTo(e, 'drift'); e.cool = L.cool; e.side = -e.side; e.lostT = 0; e.pinT = 0; }
+    }
+    e.vx = approach(e.vx, tx, rate * dt);
+    e.vy = approach(e.vy, ty, rate * dt);
+    moveBody(world.level, e, dt);
+  },
+  ...look('wk_lantern', 'wk_tracker', e => (e.hurtT > 0 ? 2 : e.state === 'toll' || e.state === 'flare' ? 1 : 0)),
+  onDeath(world, e) { burst(world, e, ['#ff4c26', '#ebad48', '#fff0c6', '#3c4960'], 18); play('hurt', { e, ev: 'death' }); },
+});
+
+// Contact: the Cantor, Ossuary Mimic, Spindle Weaver, Ink Nautilus and Spine Lantern never; the Hanged and the Crier always (alive); the Flayer except while spent; the Veil Saint only mid-dive; the Bell Hound only mid-rush; the Censer Warden only mid-swing; the Ink Reaver only mid-cleave; the Kiln Beetle only mid-erupt.
 export function extraHurts(e) {
-  if (e.kind === 'wk_cantor' || e.kind === 'wk_mimic' || e.kind === 'wk_spindle' || e.kind === 'wk_moth') return false; // their projectiles are the whole attack
+  if (e.kind === 'wk_cantor' || e.kind === 'wk_mimic' || e.kind === 'wk_spindle' || e.kind === 'wk_moth' || e.kind === 'wk_lantern') return false;
   if (e.kind === 'wk_flayer') return e.state !== 'spent';
   if (e.kind === 'wk_veil') return e.state === 'dive' && !e.grabbed && !(e.stunT > 0);
   if (e.kind === 'wk_hound') return e.state === 'rush' && !e.grabbed && !(e.stunT > 0);
   if (e.kind === 'wk_censer') return e.state === 'swing' && !e.grabbed && !(e.stunT > 0);
   if (e.kind === 'wk_reaver') return e.state === 'cleave' && !e.grabbed && !(e.stunT > 0);
+  if (e.kind === 'wk_kiln') return e.state === 'erupt' && !e.grabbed && !(e.stunT > 0);
   return e.kind === 'wk_hanged' || e.kind === 'wk_crier';
 }

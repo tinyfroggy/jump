@@ -11,14 +11,14 @@ import { EFFECTS } from '../../js/works/art/astra/library.js';
 import { animErrors } from '../../js/works/art-anim.js';
 
 // Glyphs an editor may place: collision tiles, entities and the editors' own foes (digits).
-const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwzdbyxsRMKPF';
+const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwzdbyxsRMBLKPF';
 export const allowedGlyphs = () => new Set([...BASE_GLYPHS, ...customFoes().map(f => f.glyph)]);
 
 // Aerial foes with a body bigger than one tile: glyph -> [width, height] in pixels. Such a body is
 // centred on its tile's middle (AIR_CENTRED in js/works/foes.js, which run.js parseRoom uses: the foe's
 // bottom is the tile's middle plus half the height), so the whole box must be open air: every tile it
 // touches must exist and not be solid.
-export const AIR_BODIES = { z: [22, 32], s: [24, 32], M: [26, 26] }; // z: wk_veil, the Veil Saint; s: wk_spindle, the Spindle Weaver; M: wk_moth, the Ledger Moth
+export const AIR_BODIES = { z: [22, 32], s: [24, 32], M: [26, 26], L: [26, 34] }; // z: wk_veil; s: wk_spindle; M: wk_moth (Ink Nautilus); L: wk_lantern (Spine Lantern)
 const BODY_SOLID = new Set(['#', '%', 'X', 'Y', 'A', 'G', 'H']);
 const TILE = 16;
 export function checkAirBodies(R, errors) {
@@ -41,7 +41,7 @@ export function checkAirBodies(R, errors) {
 // the floor of its glyph's row: centred on the tile's middle, its bottom on the tile's bottom edge
 // (parseRoom in js/works/run.js: bottom = (row + 1) * 16). Its whole box must be open air, and the
 // tile row just under it must hold something to stand on beneath the body's centre tile.
-export const GROUND_BODIES = { d: [30, 22], b: [24, 40], y: [32, 32], x: [26, 38], R: [26, 38] }; // d: wk_hound, the Bell Hound; b: wk_cantor, the Marrow Cantor; y: wk_mimic, the Ossuary Mimic; x: wk_censer, the Censer Warden; R: wk_reaver, the Ink Reaver
+export const GROUND_BODIES = { d: [30, 22], b: [24, 40], y: [32, 32], x: [26, 38], R: [26, 38], B: [28, 34] }; // d: wk_hound; b: wk_cantor; y: wk_mimic; x: wk_censer; R: wk_reaver; B: wk_kiln (Tithe-Bearer)
 const FLOOR_UNDER = new Set(['#', '%', 'X', 'Y', 'A', 'G', 'H', '=']);
 export function checkGroundBodies(R, errors) {
   for (const [id, g] of Object.entries(R)) for (let r = 0; r < g.h; r++) for (let c = 0; c < g.w; c++) {

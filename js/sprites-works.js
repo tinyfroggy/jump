@@ -2047,3 +2047,37 @@ window.SPRITES.wk_moth = {
     '...............',
   ]],
 };
+window.SPRITES.wk_kiln = {
+  palette: { '.': null, x: '#120e1c', s: '#353a4a', c: '#b8683a', g: '#e09a43', f: '#ff4c26', m: '#fffbd5' },
+  frames: [[
+    '...cc..cc......',
+    '...ss..ss......',
+    '..xssssssx.....',
+    '.xsfgsfgsfx....',
+    'xssfmssfmssx...',
+    'xssssssssssxc..',
+    'xcccccccccccxg.',
+    '.xsssssssssxfx.',
+    '.xs.xs..xs.xs..',
+    'xc..xc..xc..xc.',
+    'x...x...x....x.',
+    '...............',
+  ]],
+};
+window.SPRITES.wk_lantern = {
+  palette: { '.': null, x: '#120d21', s: '#3c4960', b: '#ad723b', g: '#ebad48', w: '#e3be92', f: '#ff4c26', m: '#fffbd5' },
+  frames: [[
+    '......ss.......',
+    '.....s..s......',
+    '....xbbbbx.....',
+    '...xbbggbbx....',
+    '..xwxxffxxwx...',
+    '..xwxfmmfxwx...',
+    '..xwxfmxfxwx...',
+    '..xwxxffxxwx...',
+    '...xssssssx....',
+    '....b..g..b....',
+    '....s..b..s....',
+    '.......g.......',
+  ]],
+};
