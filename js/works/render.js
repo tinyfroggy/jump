@@ -30,6 +30,7 @@ import { MAPS } from './room-maps.js';
 const VESSEL_COUNT = Object.values(MAPS).reduce((n, m) => n + m.join('').split('o').length - 1, 0);
 import { parseRoom, restOptions, typeDone, typeShown, objectives, trialLocked } from './run.js';
 import { drawLookBoss, drawLookProp } from './look.js';
+import { drawTraps } from './traps.js';
 
 // Colours: the game's warm bone-and-ember UI, with one cold tint per district for the map.
 const INK = UI.ink, DIM = UI.dim, GOLD = UI.gold, EMBER = UI.ember, DANGER = UI.danger;
@@ -231,6 +232,8 @@ export function drawWorksWorld(g, world) {
   const run = world.works;
   if (!run || !run.props || !run.info) return;
   const t = world.t, P = run.props;
+  // The room's trap machinery (js/works/traps.js), behind everything else.
+  if (run.traps && !drawLookProp('trap', g, world, run.traps, t)) drawTraps(g, world, run.traps);
   drawShortcuts(g, world, run, t);
   for (const u of P.hatches) drawHatch(g, world, u, t);
   for (const l of P.lore) drawLorePlate(g, world, l, run.prompt && run.prompt.ent === l, t);

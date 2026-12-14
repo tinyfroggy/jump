@@ -9,6 +9,7 @@ import { REG, levelIndexAt, curtainBeams } from '../js/works/boss-registrar.js';
 import { WM, panX } from '../js/works/boss-weighmaster.js';
 import { MT } from '../js/works/boss-matron.js';
 import { AB } from '../js/works/boss-abbess.js';
+import { SC, headPos, legsBox } from '../js/works/boss-scrivener.js';
 
 const HZ = Math.round(1 / STEP);
 const secs = (n) => (n / HZ).toFixed(1);
@@ -310,6 +311,45 @@ export function abbessBot(sim) {
   return step;
 }
 
+// SCRIVENER: stand still while it lowers the quill, then walk under it to the far side while it
+// writes, so the ink echo walks into its legs; jump-slash the dropped inkwell; bat the blots back.
+export function scrivenerBot(sim) {
+  const w = sim.world, inp = sim.input, B = controls(sim);
+  let jumpT = 0, side = 1;
+  const jump = () => { if (sim.p.grounded && jumpT === 0) { inp.hold('jump'); jumpT = 30; B.jumps++; } };
+  const step = () => {
+    const p = sim.p, st = boss(sim);
+    const cx = p.x + p.w / 2, pv = B.pivot();
+    if (jumpT > 0 && --jumpT === 0) inp.release('jump');
+    if (!st) return B.move(0);
+    const A = st.A, ph = st.phase - 1, lo = A.left + 6, hi = A.right - 6;
+    let dir = 0;
+    if (!st.active && !st.defeated) dir = Math.sign((A.kx - 110) - cx);
+    else if (st.active) {
+      let goal = cx;
+      if (st.state === 'write_tele') side = cx < st.bx ? 1 : -1; // where to cross to
+      if (st.state === 'write') goal = Math.max(lo, Math.min(hi, st.bx + side * 70));
+      if (st.open) {
+        const h = headPos(st);
+        goal = h.x;
+        if (Math.abs(h.x - cx) < 10 && st.windowDmg < SC.windowCap[ph]) jump();
+        if (!p.grounded && p.vy > -90 && Math.abs(h.x - cx) < 20 && w.sword.cooldown <= 0 && st.windowDmg < SC.windowCap[ph]) B.strikeAt(h.x, h.y);
+      }
+      const e = st.echo;
+      if (e && !e.fade && Math.abs(e.x + p.w / 2 - cx) < 30) goal = cx + Math.sign(cx - (e.x + p.w / 2) || 1) * 40;
+      goal = Math.max(lo, Math.min(hi, goal));
+      dir = Math.abs(goal - cx) > 3 ? Math.sign(goal - cx) : 0;
+      for (const o of w.hostiles) {
+        if (o.owner !== 'enemy' || !o.scBlot) continue;
+        if (Math.hypot(o.x - pv.x, o.y - pv.y) < 24 && w.sword.cooldown <= 0) { B.strikeAt(o.x, o.y); break; }
+      }
+    }
+    B.move(dir);
+  };
+  step.stats = B;
+  return step;
+}
+
 // Drive a bot until the boss flag is set. Returns step evidence.
 export function playToWin(sim, name, bot, maxSec = 400) {
   const run = sim.world.works, d0 = run.deaths, h0 = run.hits;
@@ -332,7 +372,7 @@ export function playToWin(sim, name, bot, maxSec = 400) {
 const summary = (name, r) => `${name}: won=${r.won} fight=${r.fight} steps (${secs(r.fight)} s @${HZ} Hz), total=${r.total}, ` +
   `deaths=${r.deaths}, hits taken=${r.hits}, sword taps=${r.taps}, jumps=${r.jumps}, boss hits by ${JSON.stringify(r.hitsBy)}`;
 
-for (const [room, name, phases] of [['B6', 'counterweight', 2], ['C8', 'registrar', 3], ['C9', 'clerk', 2], ['A13', 'weighmaster', 2], ['B13', 'matron', 2], ['C13', 'abbess', 2]]) {
+for (const [room, name, phases] of [['B6', 'counterweight', 2], ['C8', 'registrar', 3], ['C9', 'clerk', 2], ['A13', 'weighmaster', 2], ['B13', 'matron', 2], ['C13', 'abbess', 2], ['B15', 'scrivener', 2]]) {
   test(`${room} ${name}: wakes inside the arena, shuts the gates, telegraphs >= 0.5 s, hurts a passive player`, () => {
     const sim = bossSim(room), run = sim.world.works, st = boss(sim);
     assert.ok(st, 'boss state created on entry');
@@ -546,6 +586,65 @@ test('C13 abbess (mini boss): beaten by scripted input in two phases; gates open
 
 test('C13 abbess: the Vessel cannot be taken before she falls', () => {
   const sim = bossSim('C13'), run = sim.world.works;
+  const vessel = run.props.pickups.find(pk => pk.item === 'vessel');
+  sim.place(vessel.x - sim.p.w / 2, vessel.bottom);
+  sim.step(30);
+  assert.equal(vessel.taken, false);
+});
+
+test('B15 scrivener (mini boss): beaten by scripted input in two phases; gates open, the Vessel appears', (t) => {
+  const sim = bossSim('B15'), run = sim.world.works;
+  const vessel = run.props.pickups.find(pk => pk.item === 'vessel');
+  assert.ok(vessel, 'B15 holds a Vessel');
+  const bot = scrivenerBot(sim);
+  const r = playToWin(sim, 'scrivener', bot);
+  bot.stats.move(0); // hands off the controls: the walk to the Vessel is scripted
+  t.diagnostic(summary('SCRIVENER', r));
+  console.log(summary('SCRIVENER', r));
+  assert.ok(r.won, 'scrivener defeated');
+  assert.equal(r.deaths, 0, 'the scripted player survives');
+  assert.ok(r.fight / HZ >= 30 && r.fight / HZ <= 150, `fight length ${secs(r.fight)} s in a sane band`);
+  assert.ok((r.hitsBy.echo || 0) > 0 && (r.hitsBy.sword || 0) > 0, 'won by leading the echo into its legs, then the sword');
+  for (const e of r.log) assert.ok(e.tele >= 0.5, `${e.kind} telegraph ${e.tele}s`);
+  assert.deepEqual([...new Set(r.log.map(e => e.phase))].sort(), [1, 2], 'both phases attacked');
+  assert.ok(['write', 'echo', 'blot'].every(k => r.log.some(e => e.kind === k)), 'every attack seen');
+  assert.equal(run.flags.has('boss:registrar'), false, 'the final boss is untouched');
+  assert.notEqual(run.complete, true, 'the run does not end');
+  assert.equal(sim.world.level.gatesOpen, true);
+  sim.step(3 * HZ);
+  assert.equal(sim.world.hostiles.filter(o => o.owner === 'enemy').length, 0, 'no hostile shots after victory');
+  assert.equal(boss(sim).echo, null, 'no echo after victory');
+  const hp = run.maxHp;
+  sim.place(vessel.x - sim.p.w / 2, vessel.bottom);
+  sim.step(10);
+  assert.ok(vessel.taken, 'Vessel collected after victory');
+  assert.equal(run.maxHp, hp + 1);
+});
+
+test('B15 scrivener: the echo crashing into its legs staggers it and opens the inkwell; touching the echo hurts', () => {
+  const sim = bossSim('B15'), run = sim.world.works, bot = passiveBot(sim);
+  assert.ok(sim.until(() => (bot(), boss(sim).active), 20 * HZ) >= 0);
+  const st = boss(sim);
+  // a recorded walk straight through the legs
+  const L = legsBox(st), y = st.A.floorY - sim.p.h;
+  st.echo = { t: 0, i: 0, fade: 0, pts: [{ t: 0, x: L.x - 40, y, f: 1, g: true }, { t: 0.5, x: L.x + 10, y, f: 1, g: true }] };
+  st.state = 'replay';
+  const hp = st.hp;
+  sim.step(HZ);
+  assert.equal(st.echo, null, 'the echo dissolves in the crash');
+  assert.equal(st.hp, hp - SC.echoDmg);
+  assert.equal(st.open, true, 'the inkwell is open');
+  assert.equal(st.state, 'reel');
+  // an echo on the player hurts
+  sim.step(4 * HZ);
+  const h0 = run.hits;
+  st.echo = { t: 0, i: 0, fade: 0, pts: [{ t: 0, x: sim.p.x, y: sim.p.y, f: 1, g: true }, { t: 2, x: sim.p.x, y: sim.p.y, f: 1, g: true }] };
+  sim.step(10);
+  assert.ok(run.hits > h0, 'touching the echo hurts');
+});
+
+test('B15 scrivener: the Vessel cannot be taken before it falls', () => {
+  const sim = bossSim('B15'), run = sim.world.works;
   const vessel = run.props.pickups.find(pk => pk.item === 'vessel');
   sim.place(vessel.x - sim.p.w / 2, vessel.bottom);
   sim.step(30);

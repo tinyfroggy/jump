@@ -4,6 +4,8 @@ import { room, R } from './world.mjs';
 const doors = globalThis.__WORKS_DOOR_OPTS ??= {};
 doors['B7-B8'] = { off: 23 };
 doors['B1-C13'] = { orient: 'V', off: 10 }; // the spine's west wall, not the lower hall's ceiling
+doors['B1-B14'] = { off: 1 }; // the spine's east wall, onto the deck at row 124
+doors['B14-B15'] = { off: 8 };
 
 function deck(g, left, right, row) {
   g.fill(left, row, right, row, '=');
@@ -242,6 +244,34 @@ function weight(g, x, top, bottom, radius = 2) {
   g.rock(1, 1, 3, 11);
   g.fill(3, 12, 3, 15, 'G');
   g.rock(4, 1, 8, 2).rock(4, 3, 5, 3).rock(19, 1, 28, 2).rock(23, 3, 28, 4);
+  g.set(17, 15, 'K');
+}
+
+// Tolling Walk (the trap gallery; the machines are js/works/traps.js TRAPS.B14, not glyphs).
+// From the spine's east deck down a stair of planks, then three machines in a row, each a new rule:
+// the METRONOME's spike bands under a low ceiling (walk in step behind the rising wave), the
+// swinging LANTERN whose light makes the glass bridge over the slag solid, and the GRAVITY BELL
+// (strike it, walk the ceiling over the spike pit, mind the ceiling spikes). A second bell on the
+// far side brings you back. The door at the east end leads to the Scriptorium.
+{
+  const g = room('B14').hollow();
+  g.rock(1, 12, 88, 15); // the gallery floor (row 12)
+  g.rock(1, 5, 4, 11); // the landing under the spine door
+  g.fill(5, 7, 7, 7, '=').fill(7, 9, 10, 9, '=');
+  g.rock(16, 1, 43, 8); // the metronome corridor's low ceiling (rows 9-11 open)
+  g.air(46, 12, 63, 14).fill(46, 15, 63, 15, '~'); // the lantern's slag pit (the glass panes are row 12)
+  g.rock(66, 1, 88, 5); // the bell hall's ceiling (walked upside down)
+  g.air(71, 12, 84, 14).fill(71, 15, 84, 15, '^');
+  g.fill(77, 6, 78, 6, 'v');
+}
+
+// Scriptorium (optional mini boss: the Scrivener). A bare reading floor at the end of the Tolling
+// Walk; the gate shuts the door tunnel, and the cracked closet in the east corner holds a Vessel.
+{
+  const g = room('B15').hollow();
+  g.rock(1, 1, 3, 7).rock(1, 12, 3, 15);
+  g.fill(3, 8, 3, 11, 'G');
+  g.rock(4, 1, 9, 2).rock(4, 3, 5, 3).rock(21, 1, 28, 2).rock(25, 3, 28, 3);
   g.set(17, 15, 'K');
 }
 

@@ -34,6 +34,8 @@ export const DOOR_SPECS = [
   ['A7', 'A13'],
   ['B3', 'B13'],
   ['B1', 'C13'],
+  ['B1', 'B14'],
+  ['B14', 'B15'],
 ];
 // Per-door overrides authored by the district files (key 'A1-A2'), merged into the specs.
 export const DOOR_OPTS = globalThis.__WORKS_DOOR_OPTS || (globalThis.__WORKS_DOOR_OPTS = {});
