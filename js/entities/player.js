@@ -12,7 +12,7 @@ const RUN_ANIM_SPEED = 10;
 export function createPlayer() {
   const p = {
     x: 0, y: 0, w: 8, h: 14, vx: 0, vy: 0, hitX: 0, hitY: 0,
-    grounded: false, wasGrounded: false, touchL: false, touchR: false,
+    grounded: false, wasGrounded: false, touchL: false, touchR: false, gravSign: 1,
     coyoteT: 0, bufferT: 0, wallLockT: 0, jumping: false,
     lowGravT: 0, lowGravScale: 1,
     airJumps: MOVE.airJumps, charges: {}, chargeMax: {}, chargeRule: {}, chargeT: {},
@@ -28,7 +28,7 @@ export function resetPlayer(p, spawn) {
   endAbility(p);
   Object.assign(p, {
     x: spawn.x - p.w / 2, y: spawn.bottom - p.h, vx: 0, vy: 0, lowGravT: 0, wallLockT: 0, jumping: false, slowT: 0,
-    bufferT: 0, coyoteT: 0, invulnT: 0, hurtT: 0, refreshT: 0, grounded: false, wasGrounded: false,
+    bufferT: 0, coyoteT: 0, invulnT: 0, hurtT: 0, refreshT: 0, grounded: false, wasGrounded: false, gravSign: 1,
   });
 }
 
@@ -190,11 +190,17 @@ export function updatePlayer(world, input, dt) {
   if (p.ability && p.ability.update(world, dt)) return;
 
   runAndBrake(p, p.wallLockT > 0 ? 0 : ix, dt);
+  // Gravity Bell (js/works/traps.js): with gravSign -1 the player falls up. Gravity and the jump
+  // work on the vertical speed as the player feels it ("down" is toward the ceiling), so every
+  // rule (apex, jump cut, wall slide, coyote time) stays the same upside down.
+  const gs = p.gravSign === -1 ? -1 : 1;
+  p.vy *= gs;
   applyGravity(p, ix, jumpHeld, dt);
   tryJump(world, dt);
+  p.vy *= gs;
 
   p.wasGrounded = p.grounded;
-  const fallSpeed = p.vy;
+  const fallSpeed = p.vy * gs;
   moveBody(level, p, dt);
   land(world, fallSpeed);
   rechargeAirCharges(p, dt);

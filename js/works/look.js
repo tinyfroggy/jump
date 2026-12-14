@@ -10,7 +10,7 @@
 // MV-04: every room with an art module (js/works/art/rooms/) is a scene room; its module draws
 // the backdrop, terrain, light and foreground. B6 routes to B3 unchanged. Actor and prop hooks
 // (js/works/art/actors.js) draw everything B3 does not.
-import { ART } from '../core/art.js';
+import { ART, makeCanvas } from '../core/art.js';
 import { ENV_OPTS } from '../env/env.js';
 import * as B3 from './b3/b3.js';
 import { ROOM_ART } from './art/rooms/index.js';
@@ -121,6 +121,44 @@ export function drawLookHero(g, world) {
   if (HERO.draw && HERO.draw(g, world, h)) return true;
   return B3.drawHero(g, world, h);
 }
+// The Scrivener's Ink Echo (B15): the hero's own drawing at a recorded sample, filled with ink.
+// e: { x, y, f, g, vx, vy, up } (the player's box top-left, facing, grounded, speeds, flipped).
+let ECHO = null;
+export function drawLookEcho(g, world, e) {
+  if (!LOOK.on || typeof document === 'undefined') return false;
+  const p = world.player, S = 48;
+  if (!ECHO) { ECHO = makeCanvas(S, S); ECHO.g = ECHO.getContext('2d'); ECHO.rim = makeCanvas(S, S); ECHO.rim.g = ECHO.rim.getContext('2d'); }
+  const c = ECHO.g, vy = e.up ? -e.vy : e.vy;
+  const pose = !e.g ? (vy < 0 ? 'jump' : 'fall') : Math.abs(e.vx || 0) > 20 ? 'run' : 'idle';
+  const now = world.t || 0, ox = Math.round(e.x + p.w / 2) - S / 2, oy = Math.round(e.y + p.h) - S + 8;
+  const h = { pose, t: now, x: e.x + p.w / 2, bottom: e.y + p.h, w: p.w, h: p.h, flip: e.f < 0, facing: e.f,
+    landT: Infinity, airT: e.g ? 0 : 1, launch: null, landing: null, speed: Math.abs(e.vx || 0), vx: e.vx || 0, vy,
+    grounded: !!e.g, hurt: 0, slash: null, aim: { x: e.f, y: 0 }, dead: false, anim: now, now };
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.clearRect(0, 0, S, S);
+  c.save();
+  c.translate(-ox, -oy);
+  if (e.up) { c.translate(0, 2 * (e.y + p.h / 2)); c.scale(1, -1); }
+  const ghost = { ...world, works: {} };
+  if (!(HERO.draw && HERO.draw(c, ghost, h))) B3.drawHero(c, ghost, h);
+  c.restore();
+  // a lilac rim (the silhouette, one pixel out on every side), then the hero filled with ink
+  const r = ECHO.rim.g;
+  r.clearRect(0, 0, S, S);
+  r.globalCompositeOperation = 'source-over';
+  r.drawImage(ECHO, 0, 0);
+  r.globalCompositeOperation = 'source-in';
+  r.fillStyle = '#c7a6ff';
+  r.fillRect(0, 0, S, S);
+  r.globalCompositeOperation = 'source-over';
+  c.globalCompositeOperation = 'source-atop';
+  c.fillStyle = 'rgba(20,12,40,0.85)';
+  c.fillRect(0, 0, S, S);
+  c.globalCompositeOperation = 'source-over';
+  for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) g.drawImage(ECHO.rim, ox + dx, oy + dy);
+  g.drawImage(ECHO, ox, oy);
+  return true;
+}
 // The dash trail: B3 draws it in place of the player_* ghosts, unless the art editor redrew the
 // hero (then the ghosts, being player_* frames, already carry the new art).
 export function drawLookTrail(g, world) {
@@ -195,12 +233,13 @@ export function gridOf(level) {
 //   aim: { x, y } unit   dead: the death fade is running
 export function heroState(world) {
   const p = world.player, now = world.t || 0;
-  const sliding = !p.grounded && p.vy > 0 && (p.touchL || p.touchR) && Math.abs(p.vx) < 1;
+  const vy = p.gravSign === -1 ? -p.vy : p.vy; // as the hero feels it (the Gravity Bell turns it over)
+  const sliding = !p.grounded && vy > 0 && (p.touchL || p.touchR) && Math.abs(p.vx) < 1;
   let pose = 'idle';
   if (sliding) pose = 'wall';
   else if (p.ability && p.ability.kind === 'hookPull') pose = 'hook';
   else if (p.ability && p.ability.pose) pose = 'dash';
-  else if (!p.grounded) pose = p.vy < 0 ? 'jump' : 'fall';
+  else if (!p.grounded) pose = vy < 0 ? 'jump' : 'fall';
   else if (Math.abs(p.vx) > 20) pose = 'run';
   const level = world.level;
   const roomId = (world.works && world.works.roomId) || (level && level.def && level.def.id) || null;
@@ -218,7 +257,7 @@ export function heroState(world) {
     h.airAt = now;
     // At low frame rates the first airborne sample may already be far above the floor,
     // so anchor the launch to the last observed grounded feet; its clock still starts now.
-    if (p.vy < 0 && h.groundFeet) h.launch = { x: h.groundFeet.x, y: h.groundFeet.y, at: now };
+    if (vy < 0 && h.groundFeet) h.launch = { x: h.groundFeet.x, y: h.groundFeet.y, at: now };
   }
   if (p.grounded) h.groundFeet = { x: feetX, y: feetY };
   h.grounded = p.grounded;
@@ -233,7 +272,7 @@ export function heroState(world) {
     landT: landingT, airT: p.grounded ? 0 : now - h.airAt,
     launch: launchT < 0.15 ? { x: h.launch.x, y: h.launch.y, t: launchT } : null,
     landing: landingT < 0.15 ? { x: h.landing.x, y: h.landing.y, t: landingT } : null,
-    speed: Math.abs(p.vx), vx: p.vx, vy: p.vy, grounded: !!p.grounded,
+    speed: Math.abs(p.vx), vx: p.vx, vy, grounded: !!p.grounded,
     hurt: p.iframeT > 0 ? Math.min(1, p.iframeT) : 0, slash: (world.sword && world.sword.slash) || null,
     aim: p.aim || { x: p.facing, y: 0 }, dead: !!(f && f.hide), anim: p.animT || 0, now,
   };

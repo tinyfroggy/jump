@@ -188,6 +188,10 @@ export const ROOMS = {
   // The Mending Loft: a quiet sewing floor off the Repair Bay; the workshop's hum through the wall,
   // a spool ticking, a ratchet now and then.
   B13: { d: V, note: 'Mending Loft: a quiet sewing floor off the Repair Bay; the workshop hum through the wall, a spool ticking.', bed: [['hum', -35, { f: 50, parts: [1, 0.5, 0.25], beat: 0.1 }], ['air', -34, { lo: 300, hi: 1200, drift: 0.0625 }], ['rumble', -33, { f: 70 }]], spots: [['ratchet', [7, 13], -31, 0.3, [-0.8, 0.8]], ['creak', [6, 11], -32, 0.4, [-0.8, 0.8]], ['chain', [9, 15], -33, 0.5, [-0.8, 0.8]]] },
+  // The Tolling Walk: a trap gallery off the spine; a metronome's tick, a lantern chain, a far bell.
+  B14: { d: V, note: 'Tolling Walk: a trap gallery off the spine; a metronome ticking, a lantern chain creaking, a bell far off.', bed: [['cycle', -31, { period: 0.8, kind: 'gear', pan: -0.3, follow: 0.5 }], ['air', -34, { lo: 200, hi: 900, drift: 0.05 }], ['rumble', -33, { f: 60 }]], spots: [['chain', [5, 9], -31, 0.4, [-0.8, 0.8]], ['creak', [6, 11], -32, 0.4, [-0.8, 0.8]], ['ratchet', [9, 15], -33, 0.5, [-0.8, 0.8]]] },
+  // The Scriptorium: a reading floor; pages turning, a quill scratching, ink dripping.
+  B15: { d: V, note: 'Scriptorium: a reading floor at the end of the Tolling Walk; pages turning, ink dripping.', bed: [['hum', -35, { f: 46, parts: [1, 0.5, 0.25], beat: 0.08 }], ['air', -34, { lo: 300, hi: 1100, drift: 0.06 }], ['rumble', -34, { f: 60 }]], spots: [['page', [4, 9], -30, 0.4, [-0.8, 0.8]], ['inkdrip', [5, 10], -31, 0.3, [-0.6, 0.6]], ['creak', [8, 14], -33, 0.5, [-0.8, 0.8]]] },
 
   // THE REGISTRY. vox: the vowel share of the room's friction (rises C1 -> C8).
   C1: { d: R, note: 'Rail Window: wind through stretched membranes, pages lifting. Pure friction (vox 0.1).', bed: [['air', -28, { lo: 800, hi: 4000, drift: 0.125 }], ['breath', -30, { period: 8, vox: 0.1, vowel: 'i' }]], spots: [['page', [4, 9], -29, 0.4, [-1, 1]], ['membrane', [9, 15], -30, 0.6, [-1, 1]], ['rail_tick', [8, 14], -32, 0.6, [-0.8, 0.8]]] },

@@ -42,6 +42,8 @@ import './boss-counterweight.js'; import './boss-registrar.js'; // register B6 /
 import './boss-weighmaster.js'; // registers A13
 import './boss-matron.js'; // registers B13
 import './boss-abbess.js'; // registers C13
+import './boss-scrivener.js'; // registers B15
+import { makeTraps, updateTraps, trapHazard, trapUnsafe, settleTraps } from './traps.js';
 import { addPart, burst } from './boss-counterweight.js';
 import { crossedSortingJam } from './art/astra/sorting.js';
 
@@ -340,6 +342,8 @@ function enterRoom(world, id, how) {
   const flag = bossFlag(id, def);
   run.boss = B && !run.flags.has(flag) ? { impl: B, name: def.boss, flag, custom: !!def.custom, st: B.create(world, run, info) } : null;
   run.trial = TRIALS[id] && !run.flags.has(`trial:${id}`) ? { id, def: TRIALS[id], active: false, wave: -1, t: 0 } : null;
+  run.traps = makeTraps(id);
+  settleTraps(world); // gravity is down again in every new room
   level.setGates(true);
   clearShots(world, !!how.spawn); // a spawn (respawn, continue) refreshes the Hook; a door never does
   if (how.spawn || how.at) {
@@ -427,6 +431,7 @@ export function objectives(run) {
   else if (!f.has('boss:weighmaster') && v.has('A7')) out.push({ room: 'A7', optional: true, text: 'Something weighs a tithe in a hall off the bottom of the Freight Lift (A7). It keeps a Vessel.' });
   else if (!f.has('boss:matron') && v.has('B3')) out.push({ room: 'B3', optional: true, text: 'Red thread runs under a door at the far east of the Repair Bay (B3). Someone mends there. She keeps a Vessel.' });
   else if (!f.has('boss:abbess') && v.has('B1')) out.push({ room: 'B1', optional: true, text: 'A bell tolls behind the west wall at the foot of the spine (B1). A chapel; the Abbess keeps a Vessel.' });
+  else if (!f.has('boss:scrivener') && v.has('B1')) out.push({ room: 'B1', optional: true, text: 'A metronome ticks behind the east wall of the spine (B1), above the chapel door. Past its traps something writes. It keeps a Vessel.' });
   if (!out.length) out.push({ room: null, text: `Nothing is asked of you now. Rooms walked: ${v.size} of ${WORLDS.main.rooms.length}.` });
   return out;
 }
@@ -502,6 +507,7 @@ function hazard(world, cause) {
       run.cradleTime = CRADLE_SETTLE_TIME; // a hazard return is a respawn
       endAbility(p);
       resetPlayer(p, s);
+      settleTraps(world);
       resetSword(world);
       resetHook(world, run.hook, { refund: true }); // a hazard return is a respawn: the Hook is ready
       refillAirCharges(p);
@@ -913,6 +919,12 @@ function afterMove(world, dt) {
       }
     }
   }
+  if (run.traps) {
+    updateTraps(world, dt, (x, y, pad) => inSlashArc(world, x, y, pad));
+    const th = trapHazard(world);
+    if (th) { hazard(world, th); return; }
+  }
+  if (p.gravSign === -1 && p.y + p.h < -8) { hazard(world, 'pit'); return; }
   const hz = level.hazardAt(p.x + 1, p.y + 2, p.w - 2, p.h - 2);
   if (hz) { hazard(world, hz); return; }
   if (p.grounded || p.touchL || p.touchR) level.touchCrumbles(p);
@@ -920,7 +932,7 @@ function afterMove(world, dt) {
   if (level.dirty) level.bake();
   // Stable foothold: plain stone under both feet and FOOT_MARGIN beyond them (never the very lip of
   // a pit), no hazard around, no contact foe close.
-  if (p.grounded && level.firmUnder({ x: p.x - FOOT_MARGIN, y: p.y, w: p.w + 2 * FOOT_MARGIN, h: p.h }) && !level.hazardAt(p.x - 8, p.y - 4, p.w + 16, p.h + 10)) {
+  if (p.grounded && level.firmUnder({ x: p.x - FOOT_MARGIN, y: p.y, w: p.w + 2 * FOOT_MARGIN, h: p.h }) && !level.hazardAt(p.x - 8, p.y - 4, p.w + 16, p.h + 10) && !(run.traps && trapUnsafe(world))) {
     const close = world.enemies.some(e => foeHurts(e) && Math.hypot(center(e).x - c.x, center(e).y - c.y) < SAFE_CLEAR);
     if (!close) run.safe = { x: c.x, bottom: p.y + p.h };
   }

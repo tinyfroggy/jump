@@ -19,7 +19,7 @@ const FLOOR = new Set(['#', '%', 'X', '=']);
 const HAZ = new Set(['^', 'v', '<', '>', '~']);
 const FOES = new Set(['c', 'e', 'a', 'p', 't', 'q', 'h', 'f', 'w']);
 const ENTS = new Set(['P', 'r', 'n', 'g', 'm', 'k', 'l', 'j', 'u', 'i', 'S', 'K']);
-const SKIP = new Set(['B6', 'C8', 'C9', 'A13', 'B13', 'C13']); // boss arenas
+const SKIP = new Set(['B6', 'C8', 'C9', 'A13', 'B13', 'C13', 'B14', 'B15']); // boss arenas (and the B14 trap gallery)
 // Foes per screen and the roles each district uses (weights).
 const DISTRICT = {
   A: { per: 2.0, pool: { c: 4, e: 2, t: 2, p: 1 } },

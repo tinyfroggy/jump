@@ -111,8 +111,12 @@ export function render(screen, world, input, menu) {
   // (falling back to them when the hero was redrawn); the chapter keeps the ghosts.
   if (!(look && drawLookTrail(g, world))) world.effects.renderGhosts(g);
   const hide = (ch && hidePlayer(world)) || (wk && worksHidePlayer(world));
+  // Upside down under the Gravity Bell (js/works/traps.js): the hero is drawn mirrored about its middle.
+  const upside = world.player.gravSign === -1;
+  if (upside) { const cy = world.player.y + world.player.h / 2; g.save(); g.translate(0, cy * 2); g.scale(1, -1); }
   if (hide) { if (look && wk) drawLookHeroDeath(g, world); }
   else if (!(look && drawLookHero(g, world))) drawPlayer(g, world);
+  if (upside) g.restore();
   // While slashing, the blade replaces the held weapon for the slash's duration (visual only).
   if (!hide) renderHeldWeapon(g, world, !!world.sword.slash);
   if (!hide) renderSword(g, world);

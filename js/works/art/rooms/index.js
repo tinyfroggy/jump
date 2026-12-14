@@ -17,6 +17,8 @@ import B6 from './B6.js';
 import B7 from './B7.js';
 import B8 from './B8.js';
 import B13 from './B13.js';
+import B14 from './B14.js';
+import B15 from './B15.js';
 import C1 from './C1.js';
 import C2 from './C2.js';
 import C3 from './C3.js';
@@ -50,6 +52,8 @@ export const ROOM_ART = {
   B7,
   B8,
   B13,
+  B14,
+  B15,
   C1,
   C2,
   C3,

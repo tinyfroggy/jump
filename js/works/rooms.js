@@ -49,6 +49,8 @@ const META = {
   A13: { name: 'Weighing Hall', boss: 'weighmaster', entries: { A7: [2, 9] } },
   B13: { name: 'Mending Loft', boss: 'matron', entries: { B3: [2, 15] } },
   C13: { name: 'Bell Chapel', boss: 'abbess', entries: { B1: [27, 13] } },
+  B14: { name: 'Tolling Walk', entries: { B1: [2, 4], B15: [87, 11] } },
+  B15: { name: 'Scriptorium', boss: 'scrivener', entries: { B14: [2, 11] } },
 };
 
 // The room editor's additions (./custom.js): new rooms, and new params for repainted shipped rooms.
