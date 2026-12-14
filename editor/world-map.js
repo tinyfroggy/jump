@@ -12,6 +12,7 @@
 //   env.onPlace(x, y)           a click while placing a room
 //   env.onMove(id, x, y)        a dragged room, dropped at (x, y)
 //   env.onResize(id, w, h)      a dragged edge, dropped at w x h screens
+//   env.roomTint(id)            optional: a colour laid over the room, or null
 //   env.drawBadge(g, id, rect, s)  optional: draw a marker on a room (map units at scale s, origin at the map's corner)
 //
 // The view maths is pure (editor/map-view.js). A plain click still opens a room: a drag only
@@ -81,6 +82,8 @@ export function attachWorldMap(canvas, env) {
         g.fillStyle = isSel ? '#f2c46d' : mine ? '#c8a050' : DC[room.id[0]] || '#666';
         g.globalAlpha = isSel ? 1 : .75;
         g.fillRect(x * s + view.x + 1, y * s + view.y + 1, w * s - 1, h * s - 1);
+        const tint = env.roomTint && env.roomTint(room.id);
+        if (tint) { g.globalAlpha = 1; g.fillStyle = tint; g.fillRect(x * s + view.x + 1, y * s + view.y + 1, w * s - 1, h * s - 1); }
       }
       g.globalAlpha = 1;
       const [lx, ly] = room.rects[0];

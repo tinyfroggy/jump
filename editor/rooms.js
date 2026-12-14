@@ -25,6 +25,7 @@ import { createPlayPanel } from './play-inside.js';
 import { rememberRecent } from './recent.js';
 import { maybeStartTour, startTour } from './tour.js';
 import { downloadShareFile } from './share.js';
+import { initPlayData, drawPlayData, togglePlayData, mapTintForRoom, refreshPlayData } from './play-data.js';
 
 const T = 16; // layer pixels per tile
 let data = EMPTY();
@@ -340,6 +341,7 @@ function openRoom(id) {
   location.hash = `room=${id}${mode === 'art' ? '&mode=art' : ''}`;
   rememberRoom(id);
   sel = -1; gameArt = null; doorSel = -1; doorDrag = null; doorGhostAdd = null;
+  refreshPlayData(); // play data summary card follows the room (editor/play-data.js)
   refreshUi();
   if (liveChecks) liveChecks.roomChanged();
 }
@@ -451,7 +453,7 @@ function drawNow() {
   g.fillStyle = '#08070c'; g.fillRect(0, 0, cv.width, cv.height);
   g.imageSmoothingEnabled = false;
   g.setTransform(z, 0, 0, z, view.x * d, view.y * d);
-  if (mode === 'art') { drawArt(g); g.setTransform(1, 0, 0, 1, 0, 0); $('#zoomv').textContent = `${Math.round(view.zoom * 100)}%`; return; }
+  if (mode === 'art') { drawArt(g); g.setTransform(1, 0, 0, 1, view.x * d, view.y * d); drawPlayData(g, s); g.setTransform(1, 0, 0, 1, 0, 0); $('#zoomv').textContent = `${Math.round(view.zoom * 100)}%`; return; }
   g.drawImage(layer, 0, 0);
   drawJumpGuides(g, { rows: cur.grid, roomId: cur.id, hover, scale: z }); // jump guide arcs (J), tiles mode only
   // outside the room's cells: locked rock
@@ -479,6 +481,7 @@ function drawNow() {
   else if (doorGhostAdd) drawDoorGhost(g, doorGhostAdd, s);
   // live-check problems on their tiles (editor/live-checks.js)
   if (liveChecks) liveChecks.drawMarks(g, s);
+  drawPlayData(g, s); // play data overlay (editor/play-data.js)
   // tool preview
   const pv = preview();
   if (pv) { g.fillStyle = '#f2c46d55'; for (const [c, r] of pv) g.fillRect(c * s, r * s, s, s); }
@@ -698,6 +701,7 @@ addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && mode === 'tiles' && cp.copyKey(k)) { e.preventDefault(); return; } // Ctrl+C / X / V
   if (e.key === 'Tab') { e.preventDefault(); setMode(mode === 'art' ? 'tiles' : 'art'); return; }
   if (k === ' ') { spaceDown = true; e.preventDefault(); return; }
+  if (k === 'd' && !e.ctrlKey && !e.metaKey && !e.altKey) { togglePlayData(); return; } // play data on/off (D is free in both modes)
   if (mode === 'art') { artKey(e, k); return; }
   if ((e.key === 'Delete' || e.key === 'Backspace') && doorSel >= 0) { e.preventDefault(); removeDoorAt(doorSel); return; }
   if (e.key === 'Escape' && doorSel >= 0) { doorSel = -1; doorGhostAdd = null; renderDoors(); draw(); return; }
@@ -1416,7 +1420,7 @@ function replaceWork(d) {
 function help() {
   const rows = [['Left drag', 'paint with the brush'], ['Right drag', 'erase (air)'], ['Alt + click', 'pick the tile under the cursor'], ['Wheel', 'zoom'], ['Space + drag, middle drag', 'pan'],
     ['B S R O L F I H', 'pencil, select, filled rect, box, line, bucket, pick, pan'], ['1-7, E', 'rock, plank, crumble, cracked, anchor, spikes, slag; E = air'], ['G, 0, + -', 'grid, fit, zoom'], ['J', 'jump guide on/off: hover a floor tile to see the jumps from there'],
-    ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['Ctrl+O', 'browse rooms as pictures'], ['P', 'play this room here in the editor (saves first; also works after using a dropdown)'], ['Shift+P', 'play this room in a new tab'], ['Esc Esc', 'in the game: back to editing (or use the panel button)'], ['Tab', 'Tiles / Art layers'],
+    ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['Ctrl+O', 'browse rooms as pictures'], ['P', 'play this room here in the editor (saves first; also works after using a dropdown)'], ['Shift+P', 'play this room in a new tab'], ['Esc Esc', 'in the game: back to editing (or use the panel button)'], ['D', 'play data on/off'], ['Tab', 'Tiles / Art layers'],
     ['Doors: drag a gold door', 'move it along its wall (snaps to tiles)'], ['Doors: drag its ends', 'make it wider or narrower'], ['Doors: click a shared wall', 'add a door to the room on the other side'], ['Delete (door selected)', 'remove the selected door (or click its ×)'],
     ['World map', 'drag a new room to move it; drag its right or bottom edge to resize (1-6 screens); drag empty space to pan, wheel to zoom, Fit map resets'],
     ['S drag', 'select a rectangle of tiles (gold marching ants)'], ['Ctrl+C / Ctrl+X', 'copy / cut the selection'], ['Ctrl+V', 'paste: the piece follows the mouse, click to drop it'], ['H / V while pasting', 'flip the piece sideways / up and down'], ['Delete', 'clear the selection to air'], ['Esc', 'drop the selection, or cancel a paste'], ['Pieces panel', 'Save as piece… keeps a favourite rectangle; click a piece to paste it (saved in this browser; Export / Import pieces share them as a file)'],
@@ -1762,6 +1766,7 @@ async function boot() {
   startTracking('rooms', () => ({ room: cur && cur.id, mode }));
   [data, SPR] = await Promise.all([loadData(), loadGameSprites()]);
   for (const id of Object.keys(data.rooms)) if (MAPS[id]) savedNew.add(id);
+  initPlayData({ roomId: () => cur && cur.id, tileAt: (c, r) => (cur && cur.grid[r] ? cur.grid[r][c] : undefined), redraw: () => { draw(); drawMap(); }, openRoom: id => openRoom(id) }); // play data overlay (editor/play-data.js)
   buildTools();
   // The brush search filters the panel as you type; the editor's shortcut keys stay quiet while
   // it has focus (the keydown handler ignores inputs). Esc clears the search.
@@ -1782,6 +1787,7 @@ async function boot() {
     onPlace: (x, y) => placeFromMap(x, y),
     onMove: (id, x, y) => applyMove(id, x, y),
     onResize: (id, w, h) => applyResize(id, w, h),
+    roomTint: id => mapTintForRoom(id), // play data: deadlier rooms redder (editor/play-data.js)
     drawBadge: (g, id, rect, s) => { if (liveChecks) liveChecks.drawMapBadge(g, id, rect, s); }, // live-check problem counts
   });
   $('#room').onchange = e => openRoom(e.target.value);
