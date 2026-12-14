@@ -109,16 +109,18 @@ test('cradle: death/respawn and a hazard return settle it', () => {
   s.idle(); s.step(1);
   assert.equal(s.run.cradleTime, SETTLED, 'settled after respawn at the rest');
 
-  // A1 has no hazards, so simulate a mid-release clock on the hazard fixture.
+  // A1 has no hazards, so simulate a mid-release clock on the hazard fixture. A pit fall is a
+  // hazard return (spikes now just bite where you stand), so it settles the cradle like a respawn.
   const h = worksSim('ZH');
   assert.equal(h.run.cradleTime, SETTLED, 'a fresh non-A1 placement starts settled');
-  h.at(17);
+  h.at(39);
   h.run.cradleTime = 1; // mid-release
   assert.ok(h.run.cradleTime > 0 && h.run.cradleTime < SETTLED);
   h.input.hold('right');
   h.until(x => x.run.fade, 600);
   h.input.release('right');
   assert.equal(h.run.fade && h.run.fade.kind, 'hazard');
+  assert.equal(h.run.hp, 2, 'the pit fall cost a heart');
   h.idle(); h.step(1);
   assert.equal(h.run.cradleTime, SETTLED, 'settled after the hazard return');
   assert.equal(h.run.deaths, 0);

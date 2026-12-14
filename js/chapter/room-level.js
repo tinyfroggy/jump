@@ -101,17 +101,28 @@ export class RoomLevel extends Level {
   }
 
   // --- hazards ----------------------------------------------------------------------------
-  hazardAt(x, y, w, h) {
+  // The first hazard overlapping the box, with its tile and centre (for knockback away from
+  // it), or null. Spikes win over slag, as they always have.
+  hazardHit(x, y, w, h) {
     for (const s of this.spikes) {
-      if (x < s.x + s.w && x + w > s.x && y < s.y + s.h && y + h > s.y) return 'spikes';
+      if (x < s.x + s.w && x + w > s.x && y < s.y + s.h && y + h > s.y) {
+        return { cause: 'spikes', ch: s.ch, x: s.x, y: s.y, w: s.w, h: s.h, cx: s.x + s.w / 2, cy: s.y + s.h / 2 };
+      }
     }
     const c0 = Math.floor(x / TILE), c1 = Math.floor((x + w - 0.001) / TILE);
     const r0 = Math.floor(y / TILE), r1 = Math.floor((y + h - 0.001) / TILE);
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
       // Slag: the top 4 px of a slag tile are its glowing surface (forgiving by 4 px).
-      if (this.kindAt(c, r) === T.SLAG && y + h > r * TILE + 4) return 'slag';
+      if (this.kindAt(c, r) === T.SLAG && y + h > r * TILE + 4) {
+        return { cause: 'slag', ch: '~', x: c * TILE, y: r * TILE, w: TILE, h: TILE, cx: c * TILE + TILE / 2, cy: r * TILE + TILE / 2 };
+      }
     }
     return null;
+  }
+
+  hazardAt(x, y, w, h) {
+    const hit = this.hazardHit(x, y, w, h);
+    return hit ? hit.cause : null;
   }
 
   // A spike tile directly under a downward slash (pogo off hazards, like enemies).
