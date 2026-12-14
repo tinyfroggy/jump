@@ -634,9 +634,9 @@ test('B3 Repair Bay sim: gunjam + machinegun pickups, C3 hatch, doors and foes s
   assert.equal(s.world.level.cracked.length, 10, 'B3 spawns its ten-tile cracked wall');
   assert.ok(s.world.level.cracked.every(w => !w.broken), 'B3 cracked wall spawns unbroken');
   assertDoorsInclude(s, 'B3', ['B2', 'B4', 'B13']);
-  // Foes: one each of eye, tracker, hanged, flayer and salvager.
+  // Foes: one each of eye, tracker, spindle, hanged, flayer and salvager.
   assertFoesSpawnCleanly(s, 'B3', {
-    wk_eye: 1, wk_tracker: 1, wk_hanged: 1, wk_flayer: 1, wk_salvager: 1,
+    wk_eye: 1, wk_tracker: 1, wk_spindle: 1, wk_hanged: 1, wk_flayer: 1, wk_salvager: 1,
   });
 });
 

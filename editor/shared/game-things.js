@@ -26,6 +26,8 @@ export const GAME_ENEMIES = {
   d: { name: 'Bell Hound', sprite: 'wk_hound', base: 'charger', hp: 4, own: true, blurb: 'Prowls the floor and lunges when it hears you.' },
   b: { name: 'Marrow Cantor', sprite: 'wk_cantor', base: 'sentry', hp: 5, own: true, blurb: 'A ground mage: marks a column of floor, then strikes it.' },
   y: { name: 'Ossuary Mimic', sprite: 'wk_mimic', base: 'charger', hp: 4, own: true, blurb: 'Hides in the floor and ambushes you when you walk over it.' },
+  x: { name: 'Censer Warden', sprite: 'wk_censer', base: 'charger', hp: 5, own: true, blurb: 'A knight that sweeps a flaming censer and flings its embers low or high.' },
+  s: { name: 'Spindle Weaver', sprite: 'wk_spindle', base: 'drifter', hp: 5, air: true, own: true, blurb: 'Floats and weaves around you, then fires a volley of three needles.' },
 };
 
 // --- bosses -------------------------------------------------------------------------------------

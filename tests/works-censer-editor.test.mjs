@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkGroundBodies, GROUND_BODIES, allowedGlyphs } from '../tools/works/custom-apply.mjs';
-import { GLYPHS, FOE_KINDS } from '../editor/common.js';
+import { GLYPHS, FOE_KINDS } from '../editor/shared/common.js';
 import { MAPS } from '../js/works/room-maps.js';
 
 function grid(w, h, put = {}) {
