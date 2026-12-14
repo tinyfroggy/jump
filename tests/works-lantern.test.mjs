@@ -7,7 +7,7 @@ import { ROOMS } from '../js/works/rooms.js';
 import { RECTS } from '../js/works/layout.js';
 import { FOE_OF, AIR_FOES, AIR_CENTRED, foeHurts } from '../js/works/foes.js';
 import { damageEnemy, enemyKindDef } from '../js/entities/enemy.js';
-import { GLYPHS, FOE_KINDS } from '../editor/common.js';
+import { GLYPHS, FOE_KINDS } from '../editor/shared/common.js';
 import { AIR_BODIES, checkAirBodies } from '../tools/works/custom-apply.mjs';
 import { MAPS } from '../js/works/room-maps.js';
 

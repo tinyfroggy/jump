@@ -30,6 +30,8 @@ export const GAME_ENEMIES = {
   s: { name: 'Spindle Weaver', sprite: 'wk_spindle', base: 'drifter', hp: 5, air: true, own: true, blurb: 'Floats and weaves around you, then fires a volley of three needles.' },
   R: { name: 'Ink Reaver', sprite: 'wk_reaver', base: 'charger', hp: 6, own: true, blurb: 'A Registry duelist: lunges with a cleave and sends twin ink crescents along the floor.' },
   M: { name: 'Ink Nautilus', sprite: 'wk_moth', base: 'drifter', hp: 5, air: true, own: true, blurb: 'Jets through the air on its siphon and fires quill darts.' },
+  B: { name: 'Tithe-Bearer', sprite: 'wk_kiln', base: 'charger', hp: 6, own: true, blurb: 'A hopping penitent that lobs arcing skull-relics at you.' },
+  L: { name: 'Spine Lantern', sprite: 'wk_lantern', base: 'sentry', hp: 5, air: true, own: true, blurb: 'A floating catacomb lantern that bursts into a pinwheel of shots.' },
 };
 
 // --- bosses -------------------------------------------------------------------------------------

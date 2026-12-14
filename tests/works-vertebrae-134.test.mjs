@@ -664,8 +664,8 @@ test('B4 Vertebral Lift sim: rest lamp, attendant, lore, doors and foes spawn cl
   assert.deepEqual(s.world.level.gates, [], 'B4 has no gates');
   assert.equal(s.world.level.gatesOpen, true, 'B4 gatesOpen spawns true');
   assertDoorsInclude(s, 'B4', ['B2', 'B3', 'B6', 'B7', 'B5']);
-  // Foes: 2 flayers, 4 trackers, 1 hanged, 1 choir and 1 salvager.
+  // Foes: 2 flayers, 4 trackers, 1 Spine Lantern, 1 hanged, 1 choir and 1 salvager.
   assertFoesSpawnCleanly(s, 'B4', {
-    wk_flayer: 2, wk_tracker: 4, wk_hanged: 1, wk_choir: 1, wk_salvager: 1,
+    wk_flayer: 2, wk_tracker: 4, wk_lantern: 1, wk_hanged: 1, wk_choir: 1, wk_salvager: 1,
   });
 });

@@ -527,8 +527,8 @@ test('A6 Hopper Gallery sim: ring pickup, doors and foes spawn cleanly', () => {
   assert.deepEqual(s.world.works.props.lifts, [], 'A6 has no lift');
   assert.deepEqual(s.world.level.gates, [], 'A6 has no gates');
   assertDoorsInclude(s, 'A6', ['A2', 'A5', 'A8']);
-  // Foes: one 't' tracker, two 'a' carriers and one 'c' salvager in the map.
-  assertFoesSpawnCleanly(s, 'A6', { wk_tracker: 1, wk_carrier: 2, wk_salvager: 1 });
+  // Foes: one 't' tracker, two 'a' carriers, one 'c' salvager and one 'B' Tithe-Bearer in the map.
+  assertFoesSpawnCleanly(s, 'A6', { wk_tracker: 1, wk_carrier: 2, wk_salvager: 1, wk_kiln: 1 });
 });
 
 test('A7 Freight Lift sim: lift to C7, doors and foes spawn cleanly', () => {
