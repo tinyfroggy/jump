@@ -44,7 +44,7 @@ import { FOES } from '../art/actors.js';
 
 export const EXTRA = {
   hanged: { w: 14, h: 16, hp: 3, respawn: 4.5, band: 20, below: 150, shiver: 0.4, fall: 900, maxFall: 320, maxDrop: 112, low: 0.9, winch: 46 },
-  flayer: { w: 10, h: 10, hp: 3, respawn: 5, aggro: 140, leash: 130, speed: 34, near: 104, stare: 0.5, lunge: 0.42, lungeSpeed: 175, spent: 0.8, cool: 1.3 },
+  flayer: { w: 10, h: 10, hp: 3, respawn: 5, aggro: 185, leash: 130, speed: 34, near: 104, stare: 0.5, lunge: 0.42, lungeSpeed: 175, spent: 0.8, cool: 1.3 },
   crier: { w: 16, h: 26, hp: 5, range: 210, interval: 2.6, telegraph: 0.6, speed: 92, spread: 0.3, n: 3 },
   cantor: {
     w: 24, h: 40, hp: 5,
@@ -57,8 +57,8 @@ export const EXTRA = {
   },
   veil: {
     w: 22, h: 32, hp: 5, respawn: 6,
-    sight: 170,    // watch -> stalk: the player this close (centre to centre) and in line of sight
-    lose: 230,     // stalk -> watch: the player farther than this, or out of sight for `lostFor`
+    sight: 205,    // watch -> stalk: the player this close (centre to centre) and in line of sight
+    lose: 265,     // stalk -> watch: the player farther than this, or out of sight for `lostFor`
     lostFor: 1.2,
     leash: 190,    // the Saint never strays farther than this from its home (px, centre to centre)
     speed: 58, back: 92, rush: 56, flank: 58, ups: [60, 44, 28], // stalk speed, backstep speed, "rushed" radius, side offset, hover heights above the player's centre
@@ -68,10 +68,11 @@ export const EXTRA = {
   },
   hound: {
     w: 30, h: 22, hp: 4, respawn: 5,
-    sight: 200,    // watch -> stalk: the player this close (centre to centre), in line of sight, level with it
-    lose: 260,     // stalk -> watch: the player farther than this, or out of sight for `lostFor`
-    lostFor: 1.2,
+    sight: 235,    // watch -> stalk: the player this close (centre to centre), in line of sight, level with it
+    lose: 300,     // stalk -> watch: the player farther than this, or out of sight for `lostFor`
+    lostFor: 2.0,  // keeps prowling a beat after sight breaks around a corner instead of snapping home
     leash: 150,    // it never strays farther than this from its home (px, centre x)
+    prowl: 48,     // pace speed while the player is visible but unreachable (never a frozen statue at a ledge)
     band: 36,      // "level with me": |player centre y - own centre y| at most this
     speed: 56, back: 74,  // stalk speed, backstep speed
     atkMin: 60, atkMax: 104, // it crouches only with the player this far away (centre to centre, x); closer: it backs off
@@ -91,7 +92,8 @@ export const EXTRA = {
   },
   censer: {
     w: 26, h: 38, hp: 5, respawn: 6,
-    sight: 185, lose: 250, lostFor: 1.3, leash: 145, band: 56,
+    sight: 220, lose: 285, lostFor: 1.6, leash: 145, band: 56,
+    gapMax: 175, prowl: 38, // it also swings at a player seen across a gap it cannot cross (never frozen at the ledge)
     speed: 44, back: 56,
     atkMin: 42, atkMax: 112, stalkMin: 0.5, cornered: 0.45,
     windup: 0.65, swing: 0.30, recover: 1.0, cool: 0.7, cancelCool: 0.8,
@@ -107,7 +109,8 @@ export const EXTRA = {
   },
   reaver: {
     w: 26, h: 38, hp: 6, respawn: 6,
-    sight: 210, lose: 270, lostFor: 1.3, leash: 165, band: 72,
+    sight: 240, lose: 305, lostFor: 1.6, leash: 165, band: 72,
+    gapMax: 190, prowl: 78, // gap pressure: poise/cleave at a player seen across a pit it cannot cross
     speed: 96, back: 138,
     atkMin: 56, atkMax: 135, stalkMin: 0.36, cornered: 0.32,
     poise: 0.55, cleave: 0.26, recover: 0.68, cool: 0.52, cancelCool: 0.50,
@@ -123,7 +126,8 @@ export const EXTRA = {
   },
   kiln: {
     w: 28, h: 34, hp: 6, respawn: 6,
-    sight: 210, lose: 275, lostFor: 1.3, leash: 150, band: 80,
+    sight: 240, lose: 310, lostFor: 1.6, leash: 150, band: 80,
+    gapMax: 195, prowl: 74, // gap pressure: stoker/erupt at a player seen across a pit it cannot cross
     speed: 92, back: 122,
     atkMin: 58, atkMax: 165, scuttleMin: 0.42, cornered: 0.35,
     stoker: 0.58, erupt: 0.38, vent: 0.72, cool: 0.55, cancelCool: 0.50,
@@ -226,8 +230,22 @@ registerEnemyKind('wk_flayer', {
     if (e.state === 'drift') {
       ty = Math.sin(e.animT * 2.2) * 8;
       const leashed = Math.hypot(e.x - e.homeX, e.y - e.homeY) < F.leash;
-      if (d.len < F.aggro && leashed) { tx = d.x * F.speed; ty += d.y * F.speed; }
-      else if (home.len > 2) { tx = home.x * F.speed; ty += home.y * F.speed; }
+      if (d.len < F.aggro) {
+        // Chase a point clamped inside the leash circle: it slides along the border instead of
+        // jittering between chase and return at the leash edge.
+        const hc = { x: e.homeX + e.w / 2, y: e.homeY + e.h / 2 };
+        let gx = pc.x, gy = pc.y;
+        const hd = norm(gx - hc.x, gy - hc.y);
+        if (hd.len > F.leash) { gx = hc.x + hd.x * F.leash; gy = hc.y + hd.y * F.leash; }
+        const t = norm(gx - c.x, gy - c.y);
+        tx = t.x * F.speed; ty += t.y * F.speed;
+      } else {
+        // Idle patrol sweep around home instead of hanging frozen in midair.
+        const gx = e.homeX + e.w / 2 + Math.sin(e.animT * 0.8) * 30;
+        const gy = e.homeY + e.h / 2 + Math.sin(e.animT * 1.15 + 1.3) * 11;
+        const t = norm(gx - c.x, gy - c.y), k = Math.min(1, t.len / 10);
+        tx = t.x * F.speed * 0.8 * k; ty += t.y * F.speed * 0.8 * k;
+      }
       if (e.stunT > 0) { tx = 0; ty = 0; }
       else if (d.len < F.near && leashed && e.cool <= 0 && lineOfSight(world, c, pc)) { e.state = 'stare'; e.t = 0; play('enemyCharge', { e }); }
     } else if (e.state === 'stare') {
@@ -438,10 +456,12 @@ registerEnemyKind('wk_veil', {
     if (toPlayer.len > 6) e.dir = toPlayer.x >= 0 ? 1 : -1;
 
     if (e.state === 'watch') {
-      const home = norm(e.homeX - c.x, e.homeY - c.y);
-      ty = Math.sin(e.animT * 1.6) * 6;
-      if (home.len > 3) { tx = home.x * 30; ty += home.y * 30; }
-      rate = 160;
+      // Lively idle sweep around home (±26/±13 px: awake and drifting, never frozen midair).
+      const gx = e.homeX + Math.sin(e.animT * 0.9) * 26;
+      const gy = e.homeY + Math.sin(e.animT * 1.35 + 1.7) * 9 - 4;
+      const d = norm(gx - c.x, gy - c.y), k = Math.min(1, d.len / 10);
+      tx = d.x * 38 * k; ty = d.y * 38 * k;
+      rate = 170;
       const away = Math.hypot(pc.x - e.homeX, pc.y - e.homeY);
       if (seen && e.cool <= 0 && away < V.leash + V.sight * 0.5 && Math.hypot(c.x - e.homeX, c.y - e.homeY) < V.leash) {
         veilTo(e, 'stalk'); e.lostT = 0; e.pinT = 0; e.sideT = 0; e.side = pc.x >= e.homeX ? -1 : 1; e.perch = null;
@@ -512,8 +532,10 @@ registerEnemyKind('wk_veil', {
 
 // --- the Bell Hound -----------------------------------------------------------------------------
 // e.state (e.t = seconds in the state, e.dir = 1 right / -1 left; art reads exactly these):
-//   watch    stands near its home, harmless. Sees you (EXTRA.hound.sight, line of sight, level with it,
-//            you inside its leash) -> stalk.
+//   watch    stands near its home, harmless; a player merely VISIBLE (any elevation, across a pit)
+//            makes it prowl its platform instead of freezing. Sees you level (EXTRA.hound.sight,
+//            line of sight, you inside its leash) -> stalk. In stalk, blocked from reaching you
+//            (ledge/wall/spikes or another elevation) it paces the whole platform (patrol latch).
 //   stalk    faces you and closes the distance on the floor, never off a ledge, into a wall or past its
 //            leash. With you airborne it holds at the edge of striking range and waits for your landing
 //            (it never charges empty air). Closer than .atkMin it backs away (if there is floor; pinned
@@ -539,12 +561,24 @@ const houndRoom = (world, e, dir, max, step = 4) => {
   }
   return d;
 };
+// Active platform patrol (the anti-freeze rule): pace in e.pdir, turning cleanly at ledges,
+// walls, floor hazards and the leash — every refusal is inside the foe's own walk() probe, so
+// it never walks off a cliff or into spikes, and never stands dead at an edge while the player
+// is visible across a gap. Returns true if it walked; boxed in on a tiny ledge it just stands.
+function patrolStep(e, walk, speed, face) {
+  const first = e.pdir || -face;
+  if (walk(first, speed)) { e.pdir = first; e.dir = first; return true; }
+  e.pdir = -first;
+  if (first === -face) e.paced = true; // turned at the far bound: the caller may retry a real advance
+  if (walk(e.pdir, speed)) { e.dir = e.pdir; return true; }
+  return false;
+}
 function houndTo(e, state) { e.state = state; e.t = 0; }
 registerEnemyKind('wk_hound', {
   w: EXTRA.hound.w, h: EXTRA.hound.h, hp: EXTRA.hound.hp, anchored: false, respawn: EXTRA.hound.respawn,
   init(e) {
     e.homeX = e.spawnX + e.w / 2; e.vx = 0; e.vy = 0; e.dir = -1;
-    e.state = 'watch'; e.t = 0; e.cool = 0; e.lostT = 0; e.pinT = 0; e.landT = 0; e.rushD = 0;
+    e.state = 'watch'; e.t = 0; e.cool = 0; e.lostT = 0; e.pinT = 0; e.landT = 0; e.rushD = 0; e.pdir = -1;
   },
   update(world, e, dt) {
     const K = EXTRA.hound, p = world.player, c = center(e), pc = center(p);
@@ -568,7 +602,10 @@ registerEnemyKind('wk_hound', {
     }
     const dx = pc.x - c.x, adx = Math.abs(dx), face = dx >= 0 ? 1 : -1;
     const dist = Math.hypot(dx, pc.y - c.y), level = Math.abs(pc.y - c.y) <= K.band;
-    const seen = dist < K.sight && level && lineOfSight(world, c, pc);
+    const los = lineOfSight(world, c, pc);
+    const seen = dist < K.sight && level && los;
+    const gapSeen = dist < K.sight && los; // in sight at any elevation (across a pit, above, below)
+    const aware = dist < K.sight + 40 && los; // on-screen presence: prowl even just beyond striking sight
     // Walks `dir` at `speed` if the floor allows it and it stays inside its leash (else stands).
     const walk = (dir, speed) => {
       const homeD = c.x - e.homeX, out = Math.abs(homeD) >= K.leash && Math.sign(homeD) === dir;
@@ -577,25 +614,36 @@ registerEnemyKind('wk_hound', {
       return true;
     };
     if (e.state === 'watch') {
-      const home = e.homeX - c.x;
-      if (Math.abs(home) > 4 && walk(Math.sign(home), 40)) e.dir = Math.sign(home);
-      else { e.vx = approach(e.vx, 0, 700 * dt); if (seen && adx > 6) e.dir = face; }
-      if (seen && e.cool <= 0 && Math.abs(pc.x - e.homeX) < K.leash + 60) { houndTo(e, 'stalk'); e.lostT = 0; e.pinT = 0; }
+      if (gapSeen && e.cool <= 0 && Math.abs(pc.x - e.homeX) < K.leash + 60) { houndTo(e, 'stalk'); e.lostT = 0; e.pinT = 0; }
+      else if (aware) { if (!patrolStep(e, walk, K.prowl, face)) e.vx = approach(e.vx, 0, 700 * dt); } // visible but unreachable: prowl the dais, never freeze
+      else {
+        const home = e.homeX - c.x;
+        if (Math.abs(home) > 4 && walk(Math.sign(home), 40)) e.dir = Math.sign(home);
+        else { e.vx = approach(e.vx, 0, 700 * dt); if (seen && adx > 6) e.dir = face; }
+      }
     } else if (e.state === 'stalk') {
-      e.lostT = seen ? 0 : e.lostT + dt;
+      e.lostT = gapSeen ? 0 : e.lostT + dt;
       if (dist > K.lose || e.lostT > K.lostFor) { houndTo(e, 'watch'); e.cool = K.cancelCool; }
       else {
         if (adx > 6) e.dir = face;
         let moved = false;
-        if (adx > K.atkMax) moved = level && walk(face, K.speed);
-        else if (adx < K.atkMin) {
+        // Patrol latch: while you are unreachable by walking (ledge/wall/spikes between us, or
+        // another elevation), pace the WHOLE platform instead of jittering at the edge. The latch
+        // releases after the far-bound turn (e.paced) to try a real advance again. Point-blank on
+        // its own floor and the runway backoff below keep their pinned-crouch paths untouched.
+        if (e.pacing && e.paced) { e.pacing = false; e.paced = false; }
+        if (e.pacing) moved = patrolStep(e, walk, K.speed, face);
+        if (!moved && adx > K.atkMax) moved = level && walk(face, K.speed);
+        else if (!moved && adx < K.atkMin) {
           moved = walk(-face, K.back);
           e.pinT += dt; // point-blank pressure: hugging me builds toward the crouch even while I back off cleanly
-        } else if (level && seen && p.grounded && houndRoom(world, e, face, K.safe) < K.safe) {
+          if (moved) e.pacing = false;
+        } else if (!moved && level && seen && p.grounded && houndRoom(world, e, face, K.safe) < K.safe) {
           // In range but with too little floor toward you for a rush (you stand near a ledge): back off
           // for the runway while it can, rather than stopping short of it forever. Never when you are airborne.
           moved = walk(-face, K.back);
         }
+        if (!moved && (!level || adx > K.atkMax || houndRoom(world, e, face, Math.ceil(adx) + 6, 4) < adx - 2)) { e.pacing = true; e.paced = false; moved = patrolStep(e, walk, K.speed, face); }
         if (adx >= K.atkMin) e.pinT = Math.max(0, e.pinT - dt);
         if (!moved) e.vx = approach(e.vx, 0, 700 * dt);
         const pinned = adx < K.atkMin && e.pinT >= K.cornered;
@@ -691,8 +739,9 @@ registerEnemyKind('wk_mimic', {
 
 // --- the Censer Warden --------------------------------------------------------------------------
 // e.state (e.t = seconds in the state, e.dir = 1 right / -1 left; art reads exactly these):
-//   watch    stands near its home, harmless. Sees you (EXTRA.censer.sight, band, line of sight,
-//            you inside its leash) -> stalk.
+//   watch    stands near its home, harmless; a merely visible player (any elevation) makes it
+//            patrol. Sees you (EXTRA.censer.sight, line of sight, you inside its leash) -> stalk,
+//            where a gap it cannot cross means pacing + ember-orbs across it (gapBand), never frozen.
 //   stalk    paces on solid floor (never off a ledge, into a wall or past its leash) to hold mid-range
 //            ({atkMin..atkMax}). Closer than atkMin it backs away, but being hugged point-blank for
 //            .45 s commits it to the windup anyway (pinT is pressure time, not blocked time).
@@ -719,7 +768,7 @@ registerEnemyKind('wk_censer', {
   w: EXTRA.censer.w, h: EXTRA.censer.h, hp: EXTRA.censer.hp, anchored: false, respawn: EXTRA.censer.respawn,
   init(e) {
     e.homeX = e.spawnX + e.w / 2; e.vx = 0; e.vy = 0; e.dir = -1;
-    e.state = 'watch'; e.t = 0; e.cool = 0; e.lostT = 0; e.pinT = 0;
+    e.state = 'watch'; e.t = 0; e.cool = 0; e.lostT = 0; e.pinT = 0; e.pdir = -1;
   },
   update(world, e, dt) {
     const K = EXTRA.censer, p = world.player, c = center(e), pc = center(p);
@@ -741,7 +790,10 @@ registerEnemyKind('wk_censer', {
     }
     const dx = pc.x - c.x, adx = Math.abs(dx), face = dx >= 0 ? 1 : -1;
     const dist = Math.hypot(dx, pc.y - c.y), level = Math.abs(pc.y - c.y) <= K.band;
-    const seen = dist < K.sight && level && lineOfSight(world, c, pc);
+    const los = lineOfSight(world, c, pc);
+    const seen = dist < K.sight && level && los;
+    const gapSeen = dist < K.sight && los; // in sight at any elevation (across a pit, above, below)
+    const aware = dist < K.sight + 40 && los; // on-screen presence: patrol even just beyond striking sight
     const walk = (dir, speed) => {
       const homeD = c.x - e.homeX, out = Math.abs(homeD) >= K.leash && Math.sign(homeD) === dir;
       if (!e.grounded || out || houndRoom(world, e, dir, 6, 3) < 6) return false;
@@ -749,26 +801,37 @@ registerEnemyKind('wk_censer', {
       return true;
     };
     if (e.state === 'watch') {
-      const home = e.homeX - c.x;
-      if (Math.abs(home) > 4 && walk(Math.sign(home), 34)) e.dir = Math.sign(home);
-      else { e.vx = approach(e.vx, 0, 700 * dt); if (seen && adx > 6) e.dir = face; }
-      if (seen && e.cool <= 0 && Math.abs(pc.x - e.homeX) < K.leash + 60) { censerTo(e, 'stalk'); e.lostT = 0; e.pinT = 0; }
+      if (gapSeen && e.cool <= 0 && Math.abs(pc.x - e.homeX) < K.leash + 60) { censerTo(e, 'stalk'); e.lostT = 0; e.pinT = 0; }
+      else if (aware) { if (!patrolStep(e, walk, K.prowl, face)) e.vx = approach(e.vx, 0, 700 * dt); } // visible across a gap: patrol, never freeze at the edge
+      else {
+        const home = e.homeX - c.x;
+        if (Math.abs(home) > 4 && walk(Math.sign(home), 34)) e.dir = Math.sign(home);
+        else { e.vx = approach(e.vx, 0, 700 * dt); if (seen && adx > 6) e.dir = face; }
+      }
     } else if (e.state === 'stalk') {
-      e.lostT = seen ? 0 : e.lostT + dt;
+      e.lostT = gapSeen ? 0 : e.lostT + dt;
       if (dist > K.lose || e.lostT > K.lostFor) { censerTo(e, 'watch'); e.cool = K.cancelCool; }
       else {
         if (adx > 6) e.dir = face;
+        const blockedAhead = !level || houndRoom(world, e, face, Math.ceil(adx) + 6, 4) < adx - 2; // floor breaks before reaching them
+        const gapBand = gapSeen && blockedAhead && adx >= K.atkMin && adx <= K.gapMax;
         let moved = false;
-        if (adx > K.atkMax) moved = level && walk(face, K.speed);
-        else if (adx < K.atkMin) {
+        // Patrol latch (see the Hound): pace the whole platform while the player is unreachable
+        // by walking, and swing ember orbs across the gap (gapBand) instead of freezing.
+        if (e.pacing && e.paced) { e.pacing = false; e.paced = false; }
+        if (e.pacing) moved = patrolStep(e, walk, K.speed, face);
+        if (!moved && adx > K.atkMax) moved = level && walk(face, K.speed);
+        else if (!moved && adx < K.atkMin) {
           moved = walk(-face, K.back);
           e.pinT += dt; // point-blank pressure: hugging me builds toward the swing even while I back off cleanly
+          if (moved) e.pacing = false;
         }
+        if (!moved && (!level || adx > K.atkMax || gapBand)) { e.pacing = true; e.paced = false; moved = patrolStep(e, walk, K.speed, face); }
         if (adx >= K.atkMin) e.pinT = Math.max(0, e.pinT - dt);
         if (!moved) e.vx = approach(e.vx, 0, 700 * dt);
         const pinned = adx < K.atkMin && e.pinT >= K.cornered;
         const inBand = adx >= K.atkMin && adx <= K.atkMax;
-        if (e.t >= K.stalkMin && e.cool <= 0 && seen && e.grounded && (inBand || pinned)) {
+        if (e.t >= K.stalkMin && e.cool <= 0 && gapSeen && e.grounded && (inBand || pinned || gapBand)) {
           e.dir = face; e.pinT = 0;
           censerTo(e, 'windup');
           play('enemyCharge', { e, dur: K.windup });
@@ -875,10 +938,12 @@ registerEnemyKind('wk_spindle', {
     if (toPlayer.len > 6) e.dir = toPlayer.x >= 0 ? 1 : -1;
 
     if (e.state === 'watch') {
-      const home = norm(e.homeX - c.x, e.homeY - c.y);
-      ty = Math.sin(e.animT * 1.8) * 6;
-      if (home.len > 3) { tx = home.x * 32; ty += home.y * 32; }
-      rate = 160;
+      // Idle patrol sweep around home instead of hanging frozen in midair.
+      const gx = e.homeX + Math.sin(e.animT * 0.95) * 28;
+      const gy = e.homeY + Math.sin(e.animT * 1.4 + 0.9) * 10;
+      const d = norm(gx - c.x, gy - c.y), k = Math.min(1, d.len / 10);
+      tx = d.x * 44 * k; ty = d.y * 44 * k + Math.sin(e.animT * 1.8) * 3;
+      rate = 170;
       if (seen && e.cool <= 0 && Math.hypot(pc.x - e.homeX, pc.y - e.homeY) < S.leash + S.sight * 0.5) {
         spindleTo(e, 'weave'); e.lostT = 0; e.pinT = 0; e.side = pc.x >= e.homeX ? -1 : 1;
       }
@@ -1000,7 +1065,7 @@ registerEnemyKind('wk_reaver', {
   w: EXTRA.reaver.w, h: EXTRA.reaver.h, hp: EXTRA.reaver.hp, anchored: false, respawn: EXTRA.reaver.respawn,
   init(e) {
     e.homeX = e.spawnX + e.w / 2; e.vx = 0; e.vy = 0; e.dir = -1;
-    e.state = 'watch'; e.t = 0; e.cool = 0; e.lostT = 0; e.pinT = 0; e.firedHigh = false;
+    e.state = 'watch'; e.t = 0; e.cool = 0; e.lostT = 0; e.pinT = 0; e.firedHigh = false; e.pdir = -1;
   },
   update(world, e, dt) {
     const K = EXTRA.reaver, p = world.player, c = center(e), pc = center(p);
@@ -1022,7 +1087,10 @@ registerEnemyKind('wk_reaver', {
     }
     const dx = pc.x - c.x, adx = Math.abs(dx), face = dx >= 0 ? 1 : -1;
     const dist = Math.hypot(dx, pc.y - c.y), level = Math.abs(pc.y - c.y) <= K.band;
-    const seen = dist < K.sight && level && lineOfSight(world, c, pc);
+    const los = lineOfSight(world, c, pc);
+    const seen = dist < K.sight && level && los;
+    const gapSeen = dist < K.sight && los; // in sight at any elevation (across a pit, above, below)
+    const aware = dist < K.sight + 40 && los; // on-screen presence: patrol even just beyond striking sight
     const walk = (dir, speed, accel = 760) => {
       const homeD = c.x - e.homeX, out = Math.abs(homeD) >= K.leash && Math.sign(homeD) === dir;
       if (!e.grounded || out || houndRoom(world, e, dir, 6, 3) < 6) return false;
@@ -1030,26 +1098,37 @@ registerEnemyKind('wk_reaver', {
       return true;
     };
     if (e.state === 'watch') {
-      const home = e.homeX - c.x;
-      if (Math.abs(home) > 4 && walk(Math.sign(home), 48)) e.dir = Math.sign(home);
-      else { e.vx = approach(e.vx, 0, 720 * dt); if (seen && adx > 6) e.dir = face; }
-      if (seen && e.cool <= 0 && Math.abs(pc.x - e.homeX) < K.leash + 72) { reaverTo(e, 'stalk'); e.lostT = 0; e.pinT = 0; }
+      if (gapSeen && e.cool <= 0 && Math.abs(pc.x - e.homeX) < K.leash + 72) { reaverTo(e, 'stalk'); e.lostT = 0; e.pinT = 0; }
+      else if (aware) { if (!patrolStep(e, walk, K.prowl, face)) e.vx = approach(e.vx, 0, 720 * dt); } // visible across a gap: patrol, never freeze at the edge
+      else {
+        const home = e.homeX - c.x;
+        if (Math.abs(home) > 4 && walk(Math.sign(home), 48)) e.dir = Math.sign(home);
+        else { e.vx = approach(e.vx, 0, 720 * dt); if (seen && adx > 6) e.dir = face; }
+      }
     } else if (e.state === 'stalk') {
-      e.lostT = seen ? 0 : e.lostT + dt;
+      e.lostT = gapSeen ? 0 : e.lostT + dt;
       if (dist > K.lose || e.lostT > K.lostFor) { reaverTo(e, 'watch'); e.cool = K.cancelCool; }
       else {
         if (adx > 6) e.dir = face;
+        const blockedAhead = !level || houndRoom(world, e, face, Math.ceil(adx) + 6, 4) < adx - 2; // floor breaks before reaching them
+        const gapBand = gapSeen && blockedAhead && adx >= K.atkMin && adx <= K.gapMax;
         let moved = false;
-        if (adx > K.atkMax) moved = level && walk(face, K.speed);
-        else if (adx < K.atkMin) {
+        // Patrol latch (see the Hound): pace the whole platform while unreachable by walking, and
+        // launch the cleave's Ink-Crescent waves across the gap (gapBand), never frozen.
+        if (e.pacing && e.paced) { e.pacing = false; e.paced = false; }
+        if (e.pacing) moved = patrolStep(e, walk, K.speed, face);
+        if (!moved && adx > K.atkMax) moved = level && walk(face, K.speed);
+        else if (!moved && adx < K.atkMin) {
           moved = walk(-face, K.back, 980);
           e.pinT += dt; // point-blank pressure: hugging me builds toward the poise even while I back off cleanly
+          if (moved) e.pacing = false;
         }
+        if (!moved && (!level || adx > K.atkMax || gapBand)) { e.pacing = true; e.paced = false; moved = patrolStep(e, walk, K.speed, face); }
         if (adx >= K.atkMin) e.pinT = Math.max(0, e.pinT - dt);
         if (!moved) e.vx = approach(e.vx, 0, 760 * dt);
         const pinned = adx < K.atkMin && e.pinT >= K.cornered;
         const inBand = adx >= K.atkMin && adx <= K.atkMax;
-        if (e.t >= K.stalkMin && e.cool <= 0 && seen && e.grounded && (inBand || pinned)) {
+        if (e.t >= K.stalkMin && e.cool <= 0 && gapSeen && e.grounded && (inBand || pinned || gapBand)) {
           e.dir = face; e.pinT = 0; e.firedHigh = false;
           reaverTo(e, 'poise');
           play('enemyCharge', { e, dur: K.poise });
@@ -1151,10 +1230,12 @@ registerEnemyKind('wk_moth', {
     if (e.state !== 'seal' && e.state !== 'burst' && toPlayer.len > 6) e.dir = toPlayer.x >= 0 ? 1 : -1;
 
     if (e.state === 'watch') {
-      const home = norm(e.homeX - c.x, e.homeY - c.y);
-      ty = Math.sin(e.animT * 2.4) * 7;
-      if (home.len > 3) { tx = home.x * 36; ty += home.y * 36; }
-      rate = 180;
+      // Idle patrol sweep around home instead of hovering frozen in midair.
+      const gx = e.homeX + Math.sin(e.animT * 0.85) * 28;
+      const gy = e.homeY + Math.sin(e.animT * 1.3 + 2.1) * 11;
+      const d = norm(gx - c.x, gy - c.y), k = Math.min(1, d.len / 10);
+      tx = d.x * 46 * k; ty = d.y * 46 * k + Math.sin(e.animT * 2.4) * 3;
+      rate = 190;
       if (seen && e.cool <= 0 && Math.hypot(pc.x - e.homeX, pc.y - e.homeY) < M.leash + M.sight * 0.5) {
         mothTo(e, 'flutter'); e.lostT = 0; e.pinT = 0; e.side = pc.x >= e.homeX ? -1 : 1;
       }
@@ -1278,7 +1359,7 @@ registerEnemyKind('wk_kiln', {
   w: EXTRA.kiln.w, h: EXTRA.kiln.h, hp: EXTRA.kiln.hp, anchored: false, respawn: EXTRA.kiln.respawn,
   init(e) {
     e.homeX = e.spawnX + e.w / 2; e.vx = 0; e.vy = 0; e.dir = -1;
-    e.state = 'watch'; e.t = 0; e.cool = 0; e.lostT = 0; e.pinT = 0;
+    e.state = 'watch'; e.t = 0; e.cool = 0; e.lostT = 0; e.pinT = 0; e.pdir = -1;
   },
   update(world, e, dt) {
     const K = EXTRA.kiln, p = world.player, c = center(e), pc = center(p);
@@ -1300,7 +1381,10 @@ registerEnemyKind('wk_kiln', {
     }
     const dx = pc.x - c.x, adx = Math.abs(dx), face = dx >= 0 ? 1 : -1;
     const dist = Math.hypot(dx, pc.y - c.y), level = Math.abs(pc.y - c.y) <= K.band;
-    const seen = dist < K.sight && level && lineOfSight(world, c, pc);
+    const los = lineOfSight(world, c, pc);
+    const seen = dist < K.sight && level && los;
+    const gapSeen = dist < K.sight && los; // in sight at any elevation (across a pit, above, below)
+    const aware = dist < K.sight + 40 && los; // on-screen presence: patrol even just beyond striking sight
     const walk = (dir, speed) => {
       const homeD = c.x - e.homeX, out = Math.abs(homeD) >= K.leash && Math.sign(homeD) === dir;
       if (!e.grounded || out || houndRoom(world, e, dir, 6, 3) < 6) return false;
@@ -1308,26 +1392,37 @@ registerEnemyKind('wk_kiln', {
       return true;
     };
     if (e.state === 'watch') {
-      const home = e.homeX - c.x;
-      if (Math.abs(home) > 4 && walk(Math.sign(home), 42)) e.dir = Math.sign(home);
-      else { e.vx = approach(e.vx, 0, 720 * dt); if (seen && adx > 6) e.dir = face; }
-      if (seen && e.cool <= 0 && Math.abs(pc.x - e.homeX) < K.leash + 72) { kilnTo(e, 'scuttle'); e.lostT = 0; e.pinT = 0; }
+      if (gapSeen && e.cool <= 0 && Math.abs(pc.x - e.homeX) < K.leash + 72) { kilnTo(e, 'scuttle'); e.lostT = 0; e.pinT = 0; }
+      else if (aware) { if (!patrolStep(e, walk, K.prowl, face)) e.vx = approach(e.vx, 0, 720 * dt); } // visible across a gap: patrol, never freeze at the edge
+      else {
+        const home = e.homeX - c.x;
+        if (Math.abs(home) > 4 && walk(Math.sign(home), 42)) e.dir = Math.sign(home);
+        else { e.vx = approach(e.vx, 0, 720 * dt); if (seen && adx > 6) e.dir = face; }
+      }
     } else if (e.state === 'scuttle') {
-      e.lostT = seen ? 0 : e.lostT + dt;
+      e.lostT = gapSeen ? 0 : e.lostT + dt;
       if (dist > K.lose || e.lostT > K.lostFor) { kilnTo(e, 'watch'); e.cool = K.cancelCool; }
       else {
         if (adx > 6) e.dir = face;
+        const blockedAhead = !level || houndRoom(world, e, face, Math.ceil(adx) + 6, 4) < adx - 2; // floor breaks before reaching them
+        const gapBand = gapSeen && blockedAhead && adx >= K.atkMin && adx <= K.gapMax;
         let moved = false;
-        if (adx > K.atkMax) moved = level && walk(face, K.speed);
-        else if (adx < K.atkMin) {
+        // Patrol latch (see the Hound): pace the whole platform while unreachable by walking, and
+        // erupt slag bombs across the gap (gapBand) instead of freezing at the edge.
+        if (e.pacing && e.paced) { e.pacing = false; e.paced = false; }
+        if (e.pacing) moved = patrolStep(e, walk, K.speed, face);
+        if (!moved && adx > K.atkMax) moved = level && walk(face, K.speed);
+        else if (!moved && adx < K.atkMin) {
           moved = walk(-face, K.back);
           e.pinT += dt; // point-blank pressure: hugging me builds toward the stoker even while I back off cleanly
+          if (moved) e.pacing = false;
         }
+        if (!moved && (!level || adx > K.atkMax || gapBand)) { e.pacing = true; e.paced = false; moved = patrolStep(e, walk, K.speed, face); }
         if (adx >= K.atkMin) e.pinT = Math.max(0, e.pinT - dt);
         if (!moved) e.vx = approach(e.vx, 0, 720 * dt);
         const pinned = adx < K.atkMin && e.pinT >= K.cornered;
         const inBand = adx >= K.atkMin && adx <= K.atkMax;
-        if (e.t >= K.scuttleMin && e.cool <= 0 && seen && e.grounded && (inBand || pinned)) {
+        if (e.t >= K.scuttleMin && e.cool <= 0 && gapSeen && e.grounded && (inBand || pinned || gapBand)) {
           e.dir = face; e.pinT = 0;
           kilnTo(e, 'stoker');
           play('enemyCharge', { e, dur: K.stoker });
@@ -1414,9 +1509,11 @@ registerEnemyKind('wk_lantern', {
     if (toPlayer.len > 6) e.dir = toPlayer.x >= 0 ? 1 : -1;
 
     if (e.state === 'watch') {
-      const home = norm(e.homeX - c.x, e.homeY - c.y);
-      ty = Math.sin(e.animT * 2.2) * 7;
-      if (home.len > 3) { tx = home.x * 34; ty += home.y * 34; }
+      // Idle patrol drift around home instead of hanging frozen in midair.
+      const gx = e.homeX + Math.sin(e.animT * 0.8) * 26;
+      const gy = e.homeY + Math.sin(e.animT * 1.25 + 1.5) * 10;
+      const d = norm(gx - c.x, gy - c.y), k = Math.min(1, d.len / 10);
+      tx = d.x * 42 * k; ty = d.y * 42 * k + Math.sin(e.animT * 2.2) * 3;
       rate = 180;
       if (seen && e.cool <= 0 && Math.hypot(pc.x - e.homeX, pc.y - e.homeY) < L.leash + L.sight * 0.5) {
         lanternTo(e, 'drift'); e.lostT = 0; e.pinT = 0; e.side = pc.x >= e.homeX ? -1 : 1;

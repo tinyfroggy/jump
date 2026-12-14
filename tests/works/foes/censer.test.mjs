@@ -128,10 +128,23 @@ test('stun and Hook cancel windup back to stalk and swing to recover', () => {
 test('never walks off a ledge while stalking', () => {
   const { s, e } = start('ZX3', 28);
   // Put player across the pit so Warden wants to move left toward the ledge.
+  // (AI upgrade: it now patrols its platform and swings across the gap instead of freezing at
+  // home, so the old "stopped at x>=428" bound — which only held because it never moved — is
+  // replaced by the real safety contract: it never enters the pit span (cols20-26, x320..432)
+  // and never leaves its floor.)
   s.at(18, FEET);
-  s.step(180);
+  const x0 = e.x;
+  let minX = e.x, maxX = e.x;
+  for (let i = 0; i < 900; i++) {
+    s.p.invulnT = 999;
+    s.step(1);
+    minX = Math.min(minX, e.x); maxX = Math.max(maxX, e.x);
+    assert.ok(e.x + e.w <= 20 * 16 + 0.5 || e.x >= 27 * 16 - 0.5, `never over the pit (x=${e.x}, right edge ${e.x + e.w})`);
+    assert.equal(e.y + e.h, FEET, 'always on its floor');
+  }
   assert.ok(!e.dead, 'did not fall into pit');
-  assert.ok(e.x >= 27 * 16 - 4, `stopped before ledge (x=${e.x})`);
+  assert.ok(maxX - minX > 40, `it patrols its platform instead of freezing (span ${(maxX - minX).toFixed(0)} px)`);
+  assert.ok(Math.abs(e.x - x0) > 1 || maxX - minX > 40, 'it moved');
 });
 
 test('takes damage normally and dies at 5 HP', () => {

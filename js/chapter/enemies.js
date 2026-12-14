@@ -22,9 +22,9 @@ import { refreshAirResources } from '../abilities/sword.js';
 // Chapter-only tuning (never changes the sandbox or the core movement).
 export const FOES = {
   crawler: { speed: 34, accel: 500 },
-  drifter: { aggro: 120, speed: 30, leash: 90, respawn: 4 },
+  drifter: { aggro: 170, speed: 30, leash: 120, respawn: 4 },
   sentry: { range: 230, interval: 1.7, telegraph: 0.5, orbSpeed: 125, sight: true },
-  charger: { notice: 170, band: 26, windup: 0.55, speed: 200, maxCharge: 1.8, stun: 1.5, recover: 0.35, walk: 22, stunnedDamage: 2 },
+  charger: { notice: 200, band: 36, windup: 0.55, speed: 200, maxCharge: 1.8, stun: 1.5, recover: 0.35, walk: 22, stunnedDamage: 2 },
   bulwark: { notice: 170, walk: 20, turnDelay: 0.7, blockBelow: 2, clang: 150, yankHold: 1.2 },
   pod: { respawn: 2.2, launch: 400, reach: 44 },
   stun: 0.3,
@@ -43,12 +43,14 @@ function gravityStep(world, e, dt) {
   if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = Infinity; }
 }
 
-function ledgeOrWall(world, e) {
-  const aheadX = e.dir > 0 ? e.x + e.w + 1 : e.x - 1;
+// Is the step in `dir` blocked by a ledge, a wall, or a floor hazard (spikes/slag)?
+function blockedAhead(world, e, dir) {
+  const aheadX = dir > 0 ? e.x + e.w + 1 : e.x - 1;
   const level = world.level;
   return !level.isSolidAt(aheadX, e.y + e.h + 2) || level.isSolidAt(aheadX, e.y + e.h / 2)
     || (level.hazardAt && level.hazardAt(aheadX - 1, e.y + e.h - 2, 2, 4));
 }
+function ledgeOrWall(world, e) { return blockedAhead(world, e, e.dir); }
 
 function hurtFlash(e) {
   return e.hurtT > 0;
@@ -88,10 +90,23 @@ registerEnemyKind('drifter', {
   update(world, e, dt) {
     const T = FOES.drifter, c = center(e), pc = center(world.player);
     const d = norm(pc.x - c.x, pc.y - c.y);
-    const home = norm(e.homeX - e.x, e.homeY - e.y);
+    const hc = { x: e.homeX + e.w / 2, y: e.homeY + e.h / 2 };
     let tx = 0, ty = Math.sin(e.animT * 2.2) * 8;
-    if (d.len < T.aggro && Math.hypot(e.x - e.homeX, e.y - e.homeY) < T.leash) { tx = d.x * T.speed * (e.speedMul || 1); ty += d.y * T.speed * (e.speedMul || 1); }
-    else if (home.len > 2) { tx = home.x * T.speed * (e.speedMul || 1); ty += home.y * T.speed * (e.speedMul || 1); }
+    if (d.len < T.aggro) {
+      // Chase a point clamped inside the leash circle: it slides along the border instead of
+      // jittering between chase and return at the leash edge.
+      let gx = pc.x, gy = pc.y;
+      const hd = norm(gx - hc.x, gy - hc.y);
+      if (hd.len > T.leash) { gx = hc.x + hd.x * T.leash; gy = hc.y + hd.y * T.leash; }
+      const t = norm(gx - c.x, gy - c.y);
+      tx = t.x * T.speed * (e.speedMul || 1); ty += t.y * T.speed * (e.speedMul || 1);
+    } else {
+      // Idle patrol drift around home instead of hanging frozen in midair.
+      const gx = hc.x + Math.sin(e.animT * 0.75) * 26;
+      const gy = hc.y + Math.sin(e.animT * 1.1 + 1.2) * 10;
+      const t = norm(gx - c.x, gy - c.y), k = Math.min(1, t.len / 10);
+      tx = t.x * T.speed * 0.85 * k * (e.speedMul || 1); ty += t.y * T.speed * 0.85 * k * (e.speedMul || 1);
+    }
     if (e.stunT > 0) { tx = 0; ty = 0; }
     e.vx = approach(e.vx, tx, 200 * dt);
     e.vy = approach(e.vy, ty, 200 * dt);
@@ -230,8 +245,17 @@ registerEnemyKind('bulwark', {
       if (e.turnT >= T.turnDelay) { e.dir = want; e.turnT = 0; }
     } else e.turnT = 0;
     let target = 0;
-    if (e.stunT <= 0 && e.grounded && near && Math.abs(dx) > 10) target = e.dir * T.walk * (e.speedMul || 1);
-    if (target && ledgeOrWall(world, e)) target = 0;
+    if (e.stunT <= 0 && e.grounded) {
+      if (near && Math.abs(dx) > 10) {
+        // Advance toward the player — but never freeze dead at a ledge/wall/hazard: pace back instead.
+        if (!blockedAhead(world, e, e.dir)) target = e.dir * T.walk * (e.speedMul || 1);
+        else if (!blockedAhead(world, e, -e.dir)) target = -e.dir * T.walk * 0.8 * (e.speedMul || 1);
+      } else if (!near) {
+        // Idle guard patrol: pace its floor, turning cleanly at edges (never frozen, never over).
+        if (blockedAhead(world, e, e.dir)) e.dir *= -1;
+        if (!blockedAhead(world, e, e.dir)) target = e.dir * T.walk * (e.speedMul || 1);
+      }
+    }
     e.vx = approach(e.vx, target, 300 * dt);
     gravityStep(world, e, dt);
   },
