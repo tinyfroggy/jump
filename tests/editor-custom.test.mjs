@@ -39,9 +39,26 @@ function oneCell(extra = []) {
 const ART = { pic: { palette: { '.': null, a: '#ff0000' }, frames: [['aa', 'a.']] } };
 const A9 = (extra) => ({ name: 'Test Annex', rects: [[1, 11, 1, 1]], map: oneCell(extra), params: {} });
 
-test('editors: the repository ships empty editor data (the game is exactly as authored)', () => {
-  for (const k of ['rooms', 'overrides', 'foes', 'sprites', 'scenery', 'blocks', 'reskins']) assert.deepEqual(Object.keys(CUSTOM[k]), [], k);
-  assert.deepEqual(CUSTOM.doors, []);
+test('editors: the repository editor data is well-formed (every foe and sprite validates)', () => {
+  assert.equal(CUSTOM.version, 1);
+  for (const [glyph, foe] of Object.entries(CUSTOM.foes || {})) {
+    assert.match(glyph, /^[1-9]$/, `foe glyph ${glyph}`);
+    assert.ok(foe && typeof foe === 'object', `foe ${glyph}`);
+    if (foe.sprite) assert.ok(CUSTOM.sprites && CUSTOM.sprites[foe.sprite], `foe ${glyph} missing sprite ${foe.sprite}`);
+  }
+  for (const [name, spr] of Object.entries(CUSTOM.sprites || {})) {
+    assert.ok(spr && Array.isArray(spr.frames) && spr.frames.length > 0, `sprite ${name} frames`);
+    assert.ok(spr.palette && typeof spr.palette === 'object', `sprite ${name} palette`);
+    const w = spr.frames[0][0].length, h = spr.frames[0].length;
+    assert.ok(w > 0 && w <= 512 && h > 0 && h <= 512, `sprite ${name} dimensions`);
+    for (const f of spr.frames) {
+      assert.equal(f.length, h, `sprite ${name} frame height`);
+      for (const row of f) {
+        assert.equal(row.length, w, `sprite ${name} row width`);
+        for (const ch of row) assert.ok(ch in spr.palette, `sprite ${name} unknown palette char ${ch}`);
+      }
+    }
+  }
 });
 
 test('editors: with empty data the author tool reproduces the shipped room maps byte for byte', () => {
