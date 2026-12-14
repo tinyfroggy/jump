@@ -146,7 +146,9 @@ test('cantor: a player running sideways gets a second note ahead of them, to eit
 // --- cancel and reject -------------------------------------------------------------------------------
 test('cantor: a stun, the Hook or a lost line of sight cancels the chant: no orbs, back to watching', () => {
   const cancels = [
-    ['stun', (s, e) => damageEnemy(s.world, e, 1, 'pistol')],
+    // A Hook-drop stun (manual stunT): a landed pistol hit no longer stuns this 5 HP foe
+    // (poise, js/entities/enemy.js), so it cannot be shot out of its chant either.
+    ['stun', (s, e) => { e.stunT = 0.5; }],
     ['hook', (s, e) => { e.grabbed = true; }],
     ['blocked', s => { s.place(col(21), FEET); s.p.grounded = false; }], // 144 px away, behind the wall of ZK2
   ];

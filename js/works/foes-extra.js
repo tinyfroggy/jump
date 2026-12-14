@@ -75,7 +75,7 @@ export const EXTRA = {
     band: 36,      // "level with me": |player centre y - own centre y| at most this
     speed: 56, back: 74,  // stalk speed, backstep speed
     atkMin: 60, atkMax: 104, // it crouches only with the player this far away (centre to centre, x); closer: it backs off
-    stalkMin: 0.45, landed: 0.12, cornered: 0.4, // min time in stalk before a crouch, player grounded this long, pinned this long: crouches anyway
+    stalkMin: 0.45, landed: 0.12, cornered: 0.4, // min time in stalk before a crouch, player grounded this long, hugged point-blank this long: crouches anyway
     crouch: 0.55, rush: 90, rushSpeed: 235, safe: 70, // telegraph, rush length (px), speed (px/s), free floor needed ahead to start
     recover: 0.85, cool: 0.6, cancelCool: 0.8,
   },
@@ -358,9 +358,9 @@ registerEnemyKind('wk_cantor', {
 //          only state whose contact hurts.
 //   spent  hangs slack for at least .9 s: harmless and open. Then it repositions: stalk on the
 //          other side, with a cooldown so it cannot mark at once.
-// A hit (stun) cancels a mark (-> stalk, short cooldown) or a dive (-> spent); the Hook reeling it
-// cancels both the same way (dive -> spent, mark -> stalk) and moves it only by the Hook. While
-// stunned or grabbed it never hurts.
+// A Hook-drop stun cancels a mark (-> stalk, short cooldown) or a dive (-> spent); the Hook reeling it
+// cancels both the same way (dive -> spent, mark -> stalk) and moves it only by the Hook. Landed hits
+// do not (5 HP: poise). While stunned or grabbed it never hurts.
 const hits = (world, e, x, y) => world.level.rectHitsSolid(x - e.w / 2, y - e.h / 2, e.w, e.h);
 // The body can fly its centre from a toward b and get to touch a player standing at b (a player-sized
 // box) before it meets rock: it may end on the floor, but never in a wall between them (probed per 6 px).
@@ -524,8 +524,8 @@ registerEnemyKind('wk_veil', {
 //   rush     a short grounded burst: .rush px at .rushSpeed. Ends at the length, a wall, or before a
 //            ledge or hazard -> recover. The ONLY state whose contact hurts.
 //   recover  .85 s, harmless and open; then stalk with a cooldown.
-// A hit (stun) cancels a crouch (-> stalk, cooldown) or a rush (-> recover); the Hook reeling it does
-// the same and moves it only by the Hook. While stunned or grabbed it never hurts.
+// A Hook-drop stun cancels a crouch (-> stalk, cooldown) or a rush (-> recover); the Hook reeling it does
+// the same and moves it only by the Hook. Landed hits do not (4 HP: poise). While stunned or grabbed it never hurts.
 const houndRoom = (world, e, dir, max, step = 4) => {
   // Free floor ahead in px (up to max): floor under, no wall, no hazard, probed along the front edge.
   const lv = world.level, hz = lv.hazardAt;
@@ -558,7 +558,8 @@ registerEnemyKind('wk_hound', {
       moveBody(world.level, e, dt);
       return;
     }
-    // Hit or stunned: nothing it does can hurt, and a started attack is called off.
+    // Stunned (a Hook drop; landed hits no longer stun this 4-HP foe: poise): nothing it does
+    // can hurt, and a started attack is called off.
     if (e.stunT > 0) {
       if (e.state === 'rush') houndTo(e, 'recover'); else if (e.state === 'crouch') { houndTo(e, 'stalk'); e.cool = K.cancelCool; }
       e.vx = approach(e.vx, 0, 700 * dt); grav();
@@ -589,12 +590,13 @@ registerEnemyKind('wk_hound', {
         if (adx > K.atkMax) moved = level && walk(face, K.speed);
         else if (adx < K.atkMin) {
           moved = walk(-face, K.back);
-          if (moved) e.pinT = Math.max(0, e.pinT - dt); else e.pinT += dt;
+          e.pinT += dt; // point-blank pressure: hugging me builds toward the crouch even while I back off cleanly
         } else if (level && seen && p.grounded && houndRoom(world, e, face, K.safe) < K.safe) {
           // In range but with too little floor toward you for a rush (you stand near a ledge): back off
           // for the runway while it can, rather than stopping short of it forever. Never when you are airborne.
           moved = walk(-face, K.back);
         }
+        if (adx >= K.atkMin) e.pinT = Math.max(0, e.pinT - dt);
         if (!moved) e.vx = approach(e.vx, 0, 700 * dt);
         const pinned = adx < K.atkMin && e.pinT >= K.cornered;
         const inBand = adx >= K.atkMin && adx <= K.atkMax;
@@ -692,9 +694,11 @@ registerEnemyKind('wk_mimic', {
 //   watch    stands near its home, harmless. Sees you (EXTRA.censer.sight, band, line of sight,
 //            you inside its leash) -> stalk.
 //   stalk    paces on solid floor (never off a ledge, into a wall or past its leash) to hold mid-range
-//            ({atkMin..atkMax}). Closer than atkMin it backs away (cornered for .45 s -> windup anyway).
+//            ({atkMin..atkMax}). Closer than atkMin it backs away, but being hugged point-blank for
+//            .45 s commits it to the windup anyway (pinT is pressure time, not blocked time).
 //            After .stalkMin and cooldown, grounded and in sight -> windup (locks e.dir).
-//   windup   .65 s, frozen, facing locked (never retargeted). Harmless. Stun or Hook cancels -> stalk.
+//   windup   .65 s, frozen, facing locked (never retargeted). Harmless. A Hook or a Hook-drop stun
+//            cancels -> stalk; landed hits do not (5 HP: poise, js/entities/enemy.js).
 //   swing    .30 s, committed forward sweep: on entry fires two deflectable ember orbs (low forward +
 //            high angled) if the muzzle is clear of rock. Contact hurts ONLY during swing.
 //   recover  1.0 s, slumped and harmless -> stalk with cooldown.
@@ -758,8 +762,9 @@ registerEnemyKind('wk_censer', {
         if (adx > K.atkMax) moved = level && walk(face, K.speed);
         else if (adx < K.atkMin) {
           moved = walk(-face, K.back);
-          if (moved) e.pinT = Math.max(0, e.pinT - dt); else e.pinT += dt;
+          e.pinT += dt; // point-blank pressure: hugging me builds toward the swing even while I back off cleanly
         }
+        if (adx >= K.atkMin) e.pinT = Math.max(0, e.pinT - dt);
         if (!moved) e.vx = approach(e.vx, 0, 700 * dt);
         const pinned = adx < K.atkMin && e.pinT >= K.cornered;
         const inBand = adx >= K.atkMin && adx <= K.atkMax;
@@ -955,9 +960,11 @@ registerEnemyKind('wk_spindle', {
 // e.state (e.t = seconds in the state, e.dir = 1 right / -1 left; art reads exactly these):
 //   watch    stands tall on its archive dais, harmless. Sees you (EXTRA.reaver.sight, band, LOS) -> stalk.
 //   stalk    strides rapidly on solid floor (never off a ledge or past leash) to hold mid-range
-//            ({atkMin..atkMax}). Closer than atkMin it backsteps fast (cornered -> poise anyway).
-//            After .stalkMin and cooldown, grounded and in sight -> poise (locks e.dir).
-//   poise    0.55 s, smoothly brakes, facing locked (never retargets). Harmless. Stun/Hook cancels -> stalk.
+//            ({atkMin..atkMax}). Closer than atkMin it backsteps fast, but being hugged point-blank
+//            (pinT pressure) commits it to the poise anyway. After .stalkMin and cooldown, grounded
+//            and in sight -> poise (locks e.dir).
+//   poise    0.55 s, smoothly brakes, facing locked (never retargets). Harmless. A Hook or a Hook-drop
+//            stun cancels -> stalk; landed hits do not (6 HP: poise).
 //   cleave   0.26 s, lunges forward along solid floor (contact hurts ONLY during cleave) while launching
 //            two staggered deflectable Ink-Crescent waves: low horizontal at t=0.00 s, rising diagonal at t=0.10 s.
 //   recover  0.68 s, glaive jammed in the floor, harmless -> stalk with cooldown.
@@ -1036,8 +1043,9 @@ registerEnemyKind('wk_reaver', {
         if (adx > K.atkMax) moved = level && walk(face, K.speed);
         else if (adx < K.atkMin) {
           moved = walk(-face, K.back, 980);
-          if (moved) e.pinT = Math.max(0, e.pinT - dt); else e.pinT += dt;
+          e.pinT += dt; // point-blank pressure: hugging me builds toward the poise even while I back off cleanly
         }
+        if (adx >= K.atkMin) e.pinT = Math.max(0, e.pinT - dt);
         if (!moved) e.vx = approach(e.vx, 0, 760 * dt);
         const pinned = adx < K.atkMin && e.pinT >= K.cornered;
         const inBand = adx >= K.atkMin && adx <= K.atkMax;
@@ -1313,8 +1321,9 @@ registerEnemyKind('wk_kiln', {
         if (adx > K.atkMax) moved = level && walk(face, K.speed);
         else if (adx < K.atkMin) {
           moved = walk(-face, K.back);
-          if (moved) e.pinT = Math.max(0, e.pinT - dt); else e.pinT += dt;
+          e.pinT += dt; // point-blank pressure: hugging me builds toward the stoker even while I back off cleanly
         }
+        if (adx >= K.atkMin) e.pinT = Math.max(0, e.pinT - dt);
         if (!moved) e.vx = approach(e.vx, 0, 720 * dt);
         const pinned = adx < K.atkMin && e.pinT >= K.cornered;
         const inBand = adx >= K.atkMin && adx <= K.atkMax;

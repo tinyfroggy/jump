@@ -275,29 +275,27 @@ test('veil: a dive stops flush at a wall, then it hangs spent about 0.9 s and go
 });
 
 // --- stun and combat ---------------------------------------------------------------------------
-test('veil: a hit while it marks calls the attack off; a hit mid-dive ends the danger', () => {
+// Poise (5 HP): a landed hit damages the Saint but never calls off its mark or dive, so the
+// player must step out of the fixed dive line instead of shooting it out of the air. (This
+// used to assert the hit called the attack off: that interrupt was the stun-lock worked
+// around in tests/works-enemy-combat.test.mjs.)
+test('veil: hits do not call off its mark or its dive (poise)', () => {
   const a = start('ZV1', 28);
   inPhase(a.s, a.e, PH.mark);
-  const hp = a.s.run.hp;
   damageEnemy(a.s.world, a.e, 1, 'pistol');
   assert.equal(a.e.hp, 4);
-  assert.ok(a.e.stunT > 0, 'stunned');
-  for (let i = 0; i < 60; i++) {
-    a.s.step(1);
-    assert.notEqual(a.e.state, PH.dive, `no dive after the hit (step ${i})`);
-    assert.equal(foeHurts(a.e), false);
-  }
-  assert.equal(a.s.run.hp, hp);
+  assert.ok(!(a.e.stunT > 0), 'no hit-stun: the 5 HP Saint has poise');
+  inPhase(a.s, a.e, PH.dive, 200); // the mark completes into the dive anyway
+  assert.equal(foeHurts(a.e), true, 'the dive still hurts');
+  safe(a.s);
 
   const b = start('ZV1', 28);
   inPhase(b.s, b.e, PH.dive);
-  const hpB = b.s.run.hp;
   damageEnemy(b.s.world, b.e, 1, 'pistol');
-  assert.ok(b.e.stunT > 0);
+  assert.ok(!(b.e.stunT > 0), 'no hit-stun (poise)');
   b.s.step(1);
-  assert.equal(foeHurts(b.e), false, 'a stunned dive does not hurt');
-  b.s.step(60);
-  assert.equal(b.s.run.hp, hpB, 'the stunned Saint did not hurt the player');
+  assert.equal(b.e.state, PH.dive, 'still diving after the hit');
+  assert.equal(foeHurts(b.e), true, 'a hit dive still hurts');
 });
 
 test('veil: five gun hits kill it; a sword slash does 1 damage (5 HP is no fodder); a dead one is harmless', () => {
