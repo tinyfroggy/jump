@@ -66,7 +66,7 @@ test('metronome: one band up at a time, in order, each warned before it rises', 
   }
 });
 
-test('metronome: a raised band sends the player back to the foothold; a lowered one is safe ground', () => {
+test('metronome: a raised band costs 1 heart where you stand; a lowered one is safe ground', () => {
   const sim = trapSim(), run = sim.world.works, m = trap(sim, 'metronome'), R = TRAP_RULES.metronome;
   const [c0, c1] = m.bands[1], x = (c0 + c1 + 1) / 2 * TILE, floor = (m.row + 1) * TILE;
   const cyc = m.bands.length * R.beat;
@@ -74,13 +74,21 @@ test('metronome: a raised band sends the player back to the foothold; a lowered 
   traps(sim).t = cyc * 4 + 2 * R.beat + 0.05;
   sim.place(x, floor);
   sim.step(Math.round(0.6 * HZ));
+  assert.equal(run.hp, 3, 'no hurt on a lowered band');
   assert.equal(run.fade, null, 'no hazard on a lowered band');
   assert.ok(Math.abs(sim.p.x + sim.p.w / 2 - x) < 2, 'still standing there');
-  // wait for it to rise under the player
-  assert.ok(sim.until(() => !!run.fade, 3 * HZ) >= 0, 'the rising band is a hazard');
-  assert.equal(run.fade.kind, 'hazard');
-  sim.until(() => !run.fade, 2 * HZ);
-  assert.ok(sim.p.x + sim.p.w / 2 < c0 * TILE, 'sent back out of the spike run');
+  // wait for it to rise under the player: one heart, knockback and i-frames, but no return
+  const n = sim.until(() => run.hp < 3, 3 * HZ);
+  assert.ok(n >= 0, 'the rising band bit');
+  assert.equal(run.hp, 2, 'one heart lost');
+  assert.equal(run.fade, null, 'no hazard return: hurt where you stand');
+  assert.ok(sim.p.iframeT > 0.9, 'i-frames granted');
+  assert.ok(sim.p.vy < 0, 'knocked up off the band');
+  assert.ok(sim.p.x + sim.p.w / 2 >= c0 * TILE && sim.p.x + sim.p.w / 2 <= (c1 + 1) * TILE, 'still over the band, not sent back to a foothold');
+  // inside the i-frames the band cannot bite again at once
+  sim.step(Math.round(0.5 * HZ));
+  assert.equal(run.hp, 2, 'no second bite inside the i-frames');
+  assert.equal(run.fade, null);
 });
 
 test('lantern: a pane is solid exactly while it lies in the light, and never lights up inside the player', () => {
@@ -149,16 +157,21 @@ test('gravity bell: a slash rings it, the player falls onto the ceiling and walk
   assert.ok(Math.abs(sim.p.y + sim.p.h - floor) < 1, `back on the floor (bottom ${(sim.p.y + sim.p.h).toFixed(1)})`);
 });
 
-test('gravity bell: a hazard return puts gravity back down', () => {
+test('gravity bell: a hanging-spike hit costs a heart in place and gravity stays flipped', () => {
   const sim = trapSim(), run = sim.world.works, b = trap(sim, 'bell');
-  // upside down on the ceiling, walking into the hanging spikes
+  // upside down on the ceiling, into the hanging spikes: the hit knocks the player down off
+  // them where they stand (no return, so the bell's flip is not settled early)
   traps(sim).flip = { t: 0, dur: flipTime(), bell: b, tolled: 0 };
   sim.p.gravSign = -1;
   sim.place(77.5 * TILE, 7 * TILE);
-  assert.ok(sim.until(() => !!run.fade, HZ) >= 0, 'the hanging spikes are a hazard');
-  sim.until(() => !run.fade, 2 * HZ);
-  assert.equal(sim.p.gravSign, 1, 'gravity is down again');
-  assert.equal(traps(sim).flip, null, 'the bell is quiet');
+  const n = sim.until(() => run.hp < 3, HZ);
+  assert.ok(n >= 0, 'the hanging spikes bit');
+  assert.equal(run.hp, 2, 'one heart lost');
+  assert.equal(run.fade, null, 'no hazard return');
+  assert.ok(sim.p.iframeT > 0.9, 'i-frames granted');
+  assert.ok(sim.p.vy > 0, 'knocked down, away from the ceiling spikes');
+  assert.equal(sim.p.gravSign, -1, 'gravity is still flipped: the player was not sent anywhere');
+  assert.ok(traps(sim).flip, 'the bell is still tolling');
 });
 
 // A scripted player: down from the B1 door, in step behind the metronome's wave, across the pit on
@@ -167,7 +180,7 @@ test('B14 Tolling Walk: a scripted player crosses all three machines into B15 wi
   const sim = trapSim(), run = sim.world.works, inp = sim.input;
   const m = trap(sim, 'metronome'), l = trap(sim, 'lantern'), b = trap(sim, 'bell'), R = TRAP_RULES.metronome;
   const cyc = m.bands.length * R.beat, cx = () => sim.p.x + sim.p.w / 2;
-  const hazards = () => run.fade && run.fade.kind === 'hazard';
+  const hazards = () => (run.fade && run.fade.kind === 'hazard') || run.hp < 3;
   let failed = null;
   const walkTo = (x, max = 20 * HZ) => {
     const r = sim.until(() => { if (hazards()) failed = failed || `hazard near x=${cx().toFixed(0)}`; const d = x - cx(); if (Math.abs(d) < 2) return true; inp.release(d > 0 ? 'left' : 'right'); inp.hold(d > 0 ? 'right' : 'left'); return false; }, max);
@@ -221,5 +234,6 @@ test('B14 Tolling Walk: a scripted player crosses all three machines into B15 wi
   inp.release('right'); inp.release('jump');
   assert.ok(out >= 0 && !failed, failed || `walked out east (at x=${cx().toFixed(0)}, room ${run.roomId})`);
   assert.equal(run.roomId, 'B15');
+  assert.equal(run.hp, 3, 'crossed all three machines without losing a heart');
   assert.equal(sim.p.gravSign, 1, 'gravity is down in the next room');
 });

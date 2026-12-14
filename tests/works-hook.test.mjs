@@ -155,7 +155,7 @@ test('hook: a point-blank latch is counted (no free repeat latches against a wal
   assert.equal(s.H.stats.latched, 1, 'no second latch in the same airborne chain');
 });
 
-test('hook: a rest, a respawn and a hazard return refresh (doors: works-doors)', () => {
+test('hook: a rest, a respawn and a pit return refresh (doors: works-doors)', () => {
   const s = hookSim('ZH', 47);
   airLatch(s);
   assert.equal(s.H.spent, 1);
@@ -175,12 +175,16 @@ test('hook: a rest, a respawn and a hazard return refresh (doors: works-doors)',
   s.world.damagePlayer(1, c.x + 5, c.y, 'test');
   s.idle();
   assert.equal(s.H.spent, 0, 'respawn refreshes');
-  // Hazard return (spikes at col 20): grounded and spent on the same contact before it.
-  s.at(17); s.step(20);
+  // Hazard return (a pit fall at cols 42..45; spikes no longer return you anywhere):
+  // grounded and spent on the same contact before it.
+  const hpBefore = s.run.hp;
+  s.at(39); s.step(20);
   s.H.spent = 1; s.H.spentSeq = s.H.landSeq;
   s.input.hold('right');
   s.until(x => x.run.fade, 400);
   s.input.release('right');
+  assert.equal(s.run.fade && s.run.fade.kind, 'hazard');
+  assert.equal(s.run.hp, hpBefore - 1, 'the pit fall cost a heart');
   s.idle();
   s.step(1);
   assert.equal(s.H.spent, 0, 'a hazard return refreshes');

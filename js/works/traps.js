@@ -9,7 +9,8 @@
 //              only while it lies inside the lantern's cone of light: ride the light across.
 //   bell       the Gravity Bell. Strike it with the sword and up becomes down for `tolls` tolls:
 //              you fall onto the ceiling and walk along it, then gravity comes back.
-// Spikes and slag send the player back to the last foothold (no health lost), like the map's own.
+// A raised metronome band hurts like map spikes: 1 HP, knockback and i-frames where you stand
+// (js/works/run.js hazard). Slag and pit falls cost 1 HP and return you to the last foothold.
 // Every rule is a pure function of the trap's clock (run.traps.t), so a run replays exactly.
 // The art is js/works/art/actors/traps.js (PROPS.trap); drawTraps below is the plain fallback.
 import { TILE } from '../config.js';
@@ -153,8 +154,8 @@ export function updateTraps(world, dt, slashHits) {
   }
 }
 
-// A trap that sends the player back ('spikes'), or null.
-export function trapHazard(world) {
+// A raised band touching the player, with its box and centre (for knockback away from it), or null.
+export function trapHazardHit(world) {
   const tr = world.works && world.works.traps;
   if (!tr) return null;
   const p = world.player, R = TRAP_RULES.metronome;
@@ -165,10 +166,18 @@ export function trapHazard(world) {
       const h = s.h[j];
       if (h < R.hot) continue;
       const [c0, c1] = s.bands[j], x0 = c0 * TILE + 1, x1 = (c1 + 1) * TILE - 1, y1 = (s.row + 1) * TILE, y0 = y1 - h;
-      if (p.x + 1 < x1 && p.x + p.w - 1 > x0 && p.y + 2 < y1 && p.y + p.h > y0) return 'spikes';
+      if (p.x + 1 < x1 && p.x + p.w - 1 > x0 && p.y + 2 < y1 && p.y + p.h > y0) {
+        return { cause: 'spikes', ch: '^', x: x0, y: y0, w: x1 - x0, h, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
+      }
     }
   }
   return null;
+}
+
+// A trap hazard's cause ('spikes'), or null.
+export function trapHazard(world) {
+  const hit = trapHazardHit(world);
+  return hit ? hit.cause : null;
 }
 
 // No hazard foothold is kept among the trap machinery: a fall sends the player back to its start.

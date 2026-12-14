@@ -155,17 +155,17 @@ test('module gunjam: gun hits stagger; edge: sword hits stagger longer', () => {
 
 test('module plate: absorbs the first combat hit after a rest, never a hazard', () => {
   const s = fitted(['plate'], { room: 'ZH', at: 17 });
-  // A hazard is not absorbed (and costs no HP anyway): the plate stays charged.
-  s.input.hold('right'); s.until(x => x.run.fade, 600); s.input.release('right');
-  assert.equal(s.run.fade.kind, 'hazard');
-  s.idle();
-  assert.equal(s.run.shieldUsed, false);
+  // A hazard is not absorbed (and costs a heart): the spikes bite through the plate.
+  s.input.hold('right'); s.until(x => x.run.hp < 3, 600); s.input.release('right');
+  assert.equal(s.run.hp, 2, 'the spike hit costs one heart');
+  assert.equal(s.run.fade, null, 'no hazard return');
+  assert.equal(s.run.shieldUsed, false, 'the plate stays charged for combat');
   const hit = () => { s.p.iframeT = 0; s.p.invulnT = 0; const c = s.center(); return s.world.damagePlayer(1, c.x + 5, c.y, 'test'); };
   hit();
-  assert.equal(s.run.hp, 3, 'first hit absorbed');
+  assert.equal(s.run.hp, 2, 'first combat hit absorbed');
   assert.equal(s.run.shieldUsed, true);
   hit();
-  assert.equal(s.run.hp, 2, 'second hit lands');
+  assert.equal(s.run.hp, 1, 'second hit lands');
   // A rest recharges it.
   s.step(30); // past the hit's hitstop
   s.at(6); s.step(5); s.input.tap('interact'); s.step(1);

@@ -10,8 +10,10 @@
 //   - the Hook is an independent ability (js/works/hook-ability.js), never a weapon slot
 //   - combat death: back to the last activated rest (fallback: the wake cradle in A1), HP and
 //     resources restored, the room's encounter reset, all permanent progress kept
-//   - environmental failure (spikes, slag, pits): back to the last stable foothold, no HP lost,
-//     no room reset; during a boss attempt the foothold is always inside the arena
+//   - environmental hazards cost 1 heart: spikes and metronome bands hurt where you stand
+//     (knockback + i-frames, no return; another heart if you are still on them when i-frames
+//     expire); slag and pit falls also return you to the last stable foothold, the room is not
+//     reset; during a boss attempt the foothold is always inside the arena
 //   - progress is saved atomically at every meaningful change; pickups are keyed by id so a retry
 //     or reload can never duplicate a reward; there is no currency and no corpse run
 //   - modules (capacity 3) are changed only at a rest
@@ -43,14 +45,14 @@ import './boss-weighmaster.js'; // registers A13
 import './boss-matron.js'; // registers B13
 import './boss-abbess.js'; // registers C13
 import './boss-scrivener.js'; // registers B15
-import { makeTraps, updateTraps, trapHazard, trapUnsafe, settleTraps } from './traps.js';
+import { makeTraps, updateTraps, trapHazardHit, trapUnsafe, settleTraps } from './traps.js';
 import { addPart, burst } from './boss-counterweight.js';
 import { crossedSortingJam } from './art/astra/sorting.js';
 
 export const HEALTH = {
   max: 3,
   iframes: 1.0, knockX: 150, knockY: 170, hitstop: 0.06,
-  hazardFreeze: 0.3, hazardIframes: 1.0, // environmental return: no HP lost
+  hazardFreeze: 0.3, hazardIframes: 1.0, // slag / pit return to the foothold (1 heart lost)
   deathFreeze: 0.3, deathFadeIn: 0.2,
   travelFade: 0.25, // lift / hatch
   entryIframes: 0.35,
@@ -466,13 +468,16 @@ function setFlag(world, flag, opts = {}) {
 }
 
 // --- damage, hazards, death ---------------------------------------------------------------
-function hurt(world, amount, x, y, cause) {
+// opts.environmental: a hazard hit (spikes) — never absorbed by the Ledger Plate, and opts.vy
+// (signed) replaces the upward knockback when the hazard points another way (ceiling spikes
+// knock down, away from their tips).
+function hurt(world, amount, x, y, cause, opts = {}) {
   const run = world.works, p = world.player;
   if (!run || run.fade || run.ui) return false;
   if ((p.iframeT || 0) > 0 || p.invulnT > 0) return false;
   const c = center(p), dir = Math.sign(c.x - x) || -p.facing;
   // Ledger Plate: the first combat hit after a rest is absorbed (never a hazard).
-  if (run.equipped.includes('plate') && !run.shieldUsed) {
+  if (!opts.environmental && run.equipped.includes('plate') && !run.shieldUsed) {
     run.shieldUsed = true;
     p.iframeT = HEALTH.iframes;
     p.hurtT = 0.3;
@@ -492,7 +497,7 @@ function hurt(world, amount, x, y, cause) {
   if (p.ability) endAbility(p);
   resetHook(world, run.hook); // a hit interrupts the hook (the charge is not refunded once latched)
   p.vx = dir * HEALTH.knockX;
-  p.vy = -HEALTH.knockY;
+  p.vy = opts.vy !== undefined ? opts.vy : -HEALTH.knockY;
   p.jumping = false;
   p.wallLockT = 0.1;
   addHitstop(world, HEALTH.hitstop);
@@ -504,14 +509,36 @@ function hurt(world, amount, x, y, cause) {
   return true;
 }
 
-// Environmental failure: no HP lost, back to the last stable foothold, the room is not reset.
-function hazard(world, cause) {
+// Environmental hazards cost 1 heart. Returns true when the hit landed (or a return started).
+// Spikes (map tiles and metronome bands): hurt where you stand — knockback away from the spike
+// and i-frames, no teleport back to the foothold. While i-frames run, standing on spikes costs
+// nothing more (the escape window); still on them when they expire costs another heart, and a
+// heart that reaches 0 is an ordinary death. A downward slash that just pogoed off these very
+// spikes (hit.tile, the slash's terrainPogo flag) never hurts: the pogo already bounced you.
+// Slag and pit falls: 1 heart and back to the last stable foothold (the room is not reset), or
+// death at 0. I-frames never make these free — a fast repeat still costs its heart. Slag keeps
+// the return because its pits are traps: in A8 and B14 the slag lies in a pit whose floor is a
+// tile below the surface and whose lips are 4 tiles above that floor, past a single jump
+// (3 tiles), and B14's pit is 18 tiles wide — a bounce alone can strand you in it.
+function hazard(world, cause, hit = {}) {
   const run = world.works, p = world.player, c = center(p);
-  if (run.fade) return;
+  if (run.fade) return false;
+  if (cause === 'spikes') {
+    if (hit.tile && world.sword && world.sword.slash && world.sword.slash.terrainPogo) return false;
+    if (run.ui || (p.iframeT || 0) > 0 || p.invulnT > 0) return false; // the same gates as hurt()
+    track('hazard', { room: run.roomId, cause, hp: run.hp - 1, x: Math.round(c.x / TILE), y: Math.round(c.y / TILE), boss: !!(run.boss && run.boss.st.active) });
+    const vy = hit.ch === 'v' ? HEALTH.knockY : -HEALTH.knockY;
+    return hurt(world, 1, hit.cx !== undefined ? hit.cx : c.x, hit.cy !== undefined ? hit.cy : c.y, cause, { environmental: true, vy });
+  }
+  run.hp = Math.max(0, run.hp - 1);
+  run.hits++;
+  world.stats.hits++;
   play('playerHit', { ev: 'hazard' });
   world.effects.addShake(3);
   for (let i = 0; i < 12; i++) world.effects.particle(c.x, c.y, rand(-120, 120), rand(-140, 20), 0.4, pick(['#ffffff', cause === 'slag' ? '#ff8a3c' : '#c8c8d0']), 300);
-  track('hazard', { room: run.roomId, cause, x: Math.round(c.x / TILE), y: Math.round(c.y / TILE), boss: !!(run.boss && run.boss.st.active) });
+  track('hazard', { room: run.roomId, cause, hp: run.hp, x: Math.round(c.x / TILE), y: Math.round(c.y / TILE), boss: !!(run.boss && run.boss.st.active) });
+  track('damage', { room: run.roomId, cause, hp: run.hp, x: Math.round(c.x / TILE), y: Math.round(c.y / TILE), boss: !!(run.boss && run.boss.st.active) });
+  if (run.hp <= 0) { die(world, cause); return true; }
   run.fade = {
     kind: 'hazard', t: 0, mid: HEALTH.hazardFreeze, end: HEALTH.hazardFreeze + 0.14,
     act() {
@@ -529,6 +556,7 @@ function hazard(world, cause) {
       snapCamera(world);
     },
   };
+  return true;
 }
 
 function die(world, cause) {
@@ -935,12 +963,15 @@ function afterMove(world, dt) {
   }
   if (run.traps) {
     updateTraps(world, dt, (x, y, pad) => inSlashArc(world, x, y, pad));
-    const th = trapHazard(world);
-    if (th) { hazard(world, th); return; }
+    const th = trapHazardHit(world);
+    if (th && hazard(world, th.cause, th)) return;
   }
   if (p.gravSign === -1 && p.y + p.h < -8) { hazard(world, 'pit'); return; }
-  const hz = level.hazardAt(p.x + 1, p.y + 2, p.w - 2, p.h - 2);
-  if (hz) { hazard(world, hz); return; }
+  const hz = level.hazardHit(p.x + 1, p.y + 2, p.w - 2, p.h - 2);
+  if (hz) {
+    hz.tile = true;
+    if (hazard(world, hz.cause, hz)) return;
+  }
   if (p.grounded || p.touchL || p.touchR) level.touchCrumbles(p);
   level.updateCrumbles(dt, [p, ...world.enemies.filter(e => !e.dead)]);
   if (level.dirty) level.bake();
