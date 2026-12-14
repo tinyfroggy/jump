@@ -2,7 +2,7 @@
 // every exposed plain '#' top carries a continuous lip on its first two
 // pixel rows (and no lip on the third), every plain '=' plank on its first row
 // only, lip paint appears nowhere else, and no air tile gets any terrain paint.
-// District A lips are #e6eaca; District B rooms B1/B3/B4 use theirs, #ffdda1
+// District A lips are #e6eaca; District B rooms B1/B2/B3/B4/B5 use theirs, #ffdda1
 // (districts.B in world.js).
 // "Plain" is the authored glyph itself, so shutter/ladder cells (authored
 // 'H'/':', skipped by the painter) and special tiles (cracked, reinforced,
@@ -112,18 +112,20 @@ function checkTerrain(id, { breakWall = false, lip = id[0] === 'B' ? '#ffdda1' :
         if (v) painted.push([x, y, v]);
       }
       // One shipped exception, pinned exactly: anchor 'A' tiles are painted by
-      // ground()'s legacy anchor oval (radius 8, inclusive scan conversion in
-      // engraving.js pen()), whose 17x17 bounding oval tips 1px into any air
-      // neighbour: 1px at the centre of the shared edge above/below the anchor
-      // (B1 78,9 / 65,42 and B3 34,7 over air below) and 5px down the edge
-      // beside it (B1 67,85 beside air to its right), all #101127. The painted
+      // ground()'s legacy anchor oval (centre x+8,y+8, radius 8, inclusive scan
+      // conversion in engraving.js pen()). That oval is asymmetric against the
+      // tile grid: its right/bottom tips reach centre+8, 1px into the air tile
+      // there (1px at '8,0' in air below the anchor — B1 78,9 / 65,42, B3 34,7 —
+      // and 5px down '0,6..10' in air to its right — B1 67,85, all #101127),
+      // while its left/top tips reach centre-8, exactly the anchor tile's own
+      // edge pixel, spilling nothing into air to the left or above (B5's
+      // platform-left-edge anchors at 21,33 / 20,58 / 23,78 / 20,104 leave the
+      // air tiles at 20,33 / 19,58 / 22,78 / 19,104 fully unpainted). The painted
       // set of an air tile must equal that spill set (empty for most air);
       // every other air pixel must be unpainted.
       const spillSet = new Set();
       if (grid.authored(c, r - 1) === 'A') spillSet.add('8,0');
-      if (grid.authored(c, r + 1) === 'A') spillSet.add('8,15');
       if (grid.authored(c - 1, r) === 'A') for (let y = 6; y <= 10; y++) spillSet.add(`0,${y}`);
-      if (grid.authored(c + 1, r) === 'A') for (let y = 6; y <= 10; y++) spillSet.add(`15,${y}`);
       const anchorSpill = painted.length === spillSet.size
         && painted.every(([x, y, v]) => v === '#101127' && spillSet.has(`${x},${y}`));
       if (painted.length && !anchorSpill) {
@@ -157,15 +159,15 @@ test('intake terrain: A1-A8 exposed plain tops are exactly two lip rows, planks 
   assert.ok(planks > 0, 'expected plain planks somewhere in A1-A8');
 });
 
-test('intake terrain: B1/B3/B4 exposed plain tops are exactly two #ffdda1 lip rows, planks one, air unpainted', () => {
+test('intake terrain: B1/B2/B3/B4/B5 exposed plain tops are exactly two #ffdda1 lip rows, planks one, air unpainted', () => {
   let planks = 0;
-  for (const id of ['B1', 'B3', 'B4']) {
+  for (const id of ['B1', 'B2', 'B3', 'B4', 'B5']) {
     const r = checkTerrain(id);
     assert.equal(r.lip, LIP_B, `${id}: District B lip colour`);
     planks += r.planks;
     assert.ok(r.planks > 0, `${id}: expected plain '=' planks`);
   }
-  assert.ok(planks > 0, 'expected plain planks somewhere in B1/B3/B4');
+  assert.ok(planks > 0, 'expected plain planks somewhere in B1/B2/B3/B4/B5');
 });
 
 // Mirrors fittings[id] in js/works/art/astra/terrain.js (not exported):
@@ -174,10 +176,25 @@ test('intake terrain: B1/B3/B4 exposed plain tops are exactly two #ffdda1 lip ro
 // lip only on plain tops), so any fitting paint spilling into air or over a
 // landing lip fails there too; the per-fitting checks below pin each
 // footprint and prove the fitting itself was actually painted.
-function assertFittings(id, drains, braces, expectedDrains, expectedBraces) {
+function assertFittings(id, drains, braces, expectedDrains, expectedBraces, { noOverlap = false } = {}) {
   const { grid, at, lip } = checkTerrain(id);
   assert.equal(drains.length, expectedDrains, `${id}: expected ${expectedDrains} drains`);
   assert.equal(braces.length, expectedBraces, `${id}: expected ${expectedBraces} braces`);
+
+  // Zero overlap between any two fittings (opt-in for the newest rooms):
+  // drain clear-boxes ([x-18, y, 37, 58|40], the paint the painter may touch)
+  // versus brace boxes. Older rooms keep the painted-footprint census below
+  // as their overlap proof (e.g. B4's winch drain clear-box starts 2px above
+  // a brace box, yet the brace census there proves no paint collides).
+  const boxes = !noOverlap ? [] : [
+    ...drains.map(([x, y, kind, long = true]) => ({ label: `drain ${kind}@${x},${y}`, x: x - 18, y, w: 37, h: long ? 58 : 40 })),
+    ...braces.map(([x, y, w, h]) => ({ label: `brace@${x},${y}`, x, y, w, h })),
+  ];
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+    const a = boxes[i], b = boxes[j];
+    assert.ok(!(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h),
+      `${id}: fittings ${a.label} and ${b.label} overlap`);
+  }
 
   // The painter's own guard (intakeFittings clear() in terrain.js): every
   // tile a fitting touches must be authored plain '#', inside the level,
@@ -354,6 +371,46 @@ test('intake terrain: B1/B3/B4 fittings render inside solid tiles, never on lips
   ], 5, 7);
 });
 
+// Mirrors fittings.B2/B5 in js/works/art/astra/terrain.js (not exported).
+test('intake terrain: B2/B5 fittings render inside solid tiles, never on lips or air', () => {
+  assertFittings('B2', [
+    [504, 206, 'shroud', true],
+    [1352, 8, 'winch', true],
+    [1448, 8, 'mouth', true],
+    [1608, 218, 'barred', false],
+    [1848, 8, 'winch', true],
+    [2152, 206, 'mouth', true],
+    [2840, 8, 'shroud', true],
+    [2904, 206, 'barred', true],
+  ], [
+    [536, 236, 96, 18],
+    [968, 236, 96, 18],
+    [1272, 236, 96, 18],
+    [1336, 68, 128, 18],
+    [1480, 236, 96, 18],
+    [1736, 236, 128, 18],
+    [2424, 236, 96, 18],
+    [2872, 68, 96, 18],
+  ], 8, 8, { noOverlap: true });
+  assertFittings('B5', [
+    [408, 266, 'shroud', true],
+    [24, 458, 'winch', true],
+    [408, 512, 'barred', true],
+    [24, 782, 'mouth', true],
+    [392, 914, 'winch', true],
+    [24, 1034, 'shroud', true],
+    [24, 1418, 'barred', true],
+    [392, 1652, 'mouth', true],
+  ], [
+    [56, 460, 72, 18],
+    [56, 780, 96, 18],
+    [56, 820, 72, 18],
+    [56, 1420, 96, 18],
+    [56, 1460, 72, 18],
+    [56, 1740, 72, 18],
+  ], 8, 6, { noOverlap: true });
+});
+
 test('intake terrain: broken B3 wall reads air, stays unpainted, floor below gains the lip', () => {
   const before = checkTerrain('B3');
   const after = checkTerrain('B3', { breakWall: true });
@@ -376,4 +433,65 @@ test('intake terrain: broken B3 wall reads air, stays unpainted, floor below gai
     for (let dy = 0; dy < 2; dy++) for (let x = 0; x < TILE; x++)
       assert.equal(after.at(bc * TILE + x, br * TILE + dy), LIP_B, `B3 ${bc},${br} row+${dy} x${x}`);
   }
+});
+
+test('intake terrain: broken B2 wall reads air, stays unpainted, floor below gains the lip', () => {
+  const before = checkTerrain('B2');
+  const after = checkTerrain('B2', { breakWall: true });
+  // The X wall in Bay 0 (col 4, rows 13-15) guarding the Vessel pickup.
+  assert.deepEqual(after.cracked, [
+    [4, 13], [4, 14], [4, 15],
+  ], 'B2: cracked wall tiles');
+  assert.equal(after.grid.version, after.cracked.length, 'B2: every cracked tile broken');
+  assert.equal(after.exposed, before.exposed + 1, 'B2: only the floor under the wall gains an exposed top');
+  for (const [c, r] of after.cracked) {
+    assert.equal(after.grid.kind(c, r), 'air', `B2 broken ${c},${r}: reads air`);
+    let n = 0;
+    for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) if (after.at(c * TILE + x, r * TILE + y)) n++;
+    assert.equal(n, 0, `B2 broken ${c},${r}: unpainted`);
+  }
+  const bc = after.cracked[0][0], br = Math.max(...after.cracked.map(([, r]) => r)) + 1;
+  assert.ok(after.plainSolid(bc, br) && !after.paintSolid(bc, br - 1), `B2 ${bc},${br}: plain solid exposed after break`);
+  for (let dy = 0; dy < 2; dy++) for (let x = 0; x < TILE; x++)
+    assert.equal(after.at(bc * TILE + x, br * TILE + dy), LIP_B, `B2 ${bc},${br} row+${dy} x${x}`);
+});
+
+test('intake terrain: broken B5 walls read air, stay unpainted, floors below gain the lip', () => {
+  const before = checkTerrain('B5');
+  const after = checkTerrain('B5', { breakWall: true });
+  // Five cracked clusters down the right-hand platforms, plus the col-25
+  // wall (rows 115-117) over the bottom floor: 43 tiles in all.
+  assert.deepEqual(after.cracked, [
+    [24, 30], [25, 30], [26, 30], [27, 30], [28, 30],
+    [24, 31], [25, 31], [26, 31], [27, 31], [28, 31],
+    [23, 55], [24, 55], [25, 55], [26, 55], [27, 55], [28, 55],
+    [23, 56], [24, 56], [25, 56], [26, 56], [27, 56], [28, 56],
+    [26, 75], [27, 75], [28, 75],
+    [26, 76], [27, 76], [28, 76],
+    [23, 101], [24, 101], [25, 101], [26, 101], [27, 101], [28, 101],
+    [23, 102], [24, 102], [25, 102], [26, 102], [27, 102], [28, 102],
+    [25, 115], [25, 116], [25, 117],
+  ], 'B5: cracked wall tiles');
+  assert.equal(after.grid.version, after.cracked.length, 'B5: every cracked tile broken');
+  // Each cluster's bottom row sits directly on a plain '#' floor, so breaking
+  // exposes exactly those floor tops (5 + 6 + 3 + 6 columns, plus the col-25
+  // wall's single floor tile) and nothing else.
+  assert.equal(after.exposed, before.exposed + 21, 'B5: only the floors under the walls gain exposed tops');
+  for (const [c, r] of after.cracked) {
+    assert.equal(after.grid.kind(c, r), 'air', `B5 broken ${c},${r}: reads air`);
+    let n = 0;
+    for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) if (after.at(c * TILE + x, r * TILE + y)) n++;
+    assert.equal(n, 0, `B5 broken ${c},${r}: unpainted`);
+  }
+  // Every plain floor tile directly below a broken cracked tile (21 tiles)
+  // is now an exposed top and must carry the two #ffdda1 lip rows.
+  let floors = 0;
+  for (const [c, r] of after.cracked) {
+    if (!after.plainSolid(c, r + 1)) continue;
+    floors++;
+    assert.ok(!after.paintSolid(c, (r + 1) - 1), `B5 ${c},${r + 1}: plain solid exposed after break`);
+    for (let dy = 0; dy < 2; dy++) for (let x = 0; x < TILE; x++)
+      assert.equal(after.at(c * TILE + x, (r + 1) * TILE + dy), LIP_B, `B5 ${c},${r + 1} row+${dy} x${x}`);
+  }
+  assert.equal(floors, 21, 'B5: 21 floor tiles sit directly below broken cracked tiles');
 });

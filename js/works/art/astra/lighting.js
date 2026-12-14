@@ -272,10 +272,61 @@ function vertebralLift(p) {
   clearHaze(p, 730, 458, 48, 48);
 }
 
+function longGallery(p) {
+  p.box('#0a06164a', 0, 0, 3360, 272);
+  const bays = [
+    [166, 53, '#9c6e58', '#68303b', 11],
+    [667, 66, '#df8854', '#b83c38', 15],
+    [1074, 85, '#eb9256', '#c83e38', 17],
+    [1672, 98, '#f09454', '#d44239', 18],
+    [2151, 73, '#eb8b52', '#cf4038', 17],
+    [2752, 110, '#ff9d56', '#e64438', 21],
+    [3130, 63, '#82524c', '#5e2330', 10],
+  ];
+  for (const [j, [x, w, shaftC, lungC, str]] of bays.entries()) {
+    shaft(p, shaftC, x - 34, 0, 68, j % 2 ? -24 : 24, 246, 28);
+    pool(p, lungC, x, 132, Math.round(w * 1.15), 88, str);
+    if (j >= 1 && j <= 5) pool(p, '#f27844', x, 244, Math.round(w * 1.4), 48, 13);
+    clearHaze(p, x, 132, Math.round(w * 0.78), 64);
+  }
+  // Bay 0 quiet bench lantern & hidden Vessel alcove glow.
+  pool(p, '#ffc26a', 328, 212, 58, 44, 18);
+  pool(p, '#78d8d6', 38, 228, 42, 34, 16);
+  // Bay 4 spike-pit danger rim & Bay 6 slumped wreckage shadow.
+  pool(p, '#e64934', 2272, 248, 72, 36, 15);
+  pool(p, '#070512', 3260, 194, 92, 92, 30);
+}
+
+function chuteSluice(p) {
+  p.box('#09081946', 0, 0, 480, 1904);
+  // 7-cell vertical temperature crossfade: cold Intake sky top -> bruised plum mid -> furnace fire bottom.
+  const xs = [312, 266, 194, 351, 288, 209, 325];
+  for (let j = 0; j < 7; j++) {
+    const y = 44 + j * 271;
+    const x = xs[j];
+    const shaftC = j < 2 ? '#98cad4' : j < 5 ? '#e6985e' : '#ff8c44';
+    const poolC = j < 2 ? '#78aab8' : j < 5 ? '#cf4c3d' : '#f26036';
+    const str = j < 2 ? 15 : j < 5 ? 16 : 21;
+    shaft(p, shaftC, Math.max(92, x - 36), Math.max(0, y - 40), 72, j % 2 ? -22 : 22, 268, 26);
+    pool(p, poolC, x, y + 118, 96, 86, str);
+    // Keep the vertical glass cascade column softly lit behind the platforms.
+    pool(p, j < 2 ? '#8bbcc8' : j < 5 ? '#b3534a' : '#e87948', 248, y + 150, 74, 118, 10);
+    clearHaze(p, x, y + 78, 52, 56);
+    clearHaze(p, x, y + 156, 48, 42);
+  }
+  // Cold skylight pouring straight down the top chute from A2.
+  shaft(p, '#b2dfe4', 202, 0, 74, 0, 224, 24);
+  // Warm furnace sump & brass control-shrine glow at the bottom lever (96, 1824) and Vessel alcove (432, 1872).
+  pool(p, '#ff7a3c', 240, 1882, 168, 74, 22);
+  pool(p, '#ffc268', 96, 1812, 68, 54, 22);
+  pool(p, '#78d8d6', 432, 1864, 46, 36, 18);
+  clearHaze(p, 96, 1814, 34, 30);
+}
+
 export const intakeLights = {
   A1: cradle, A2: sorting, A3: splitShaft, A4: alcove, A5: proving,
   A6: hopper, A7: freightLift, A8: sealedBin,
-  B1: overlookSpine, B3: repairBay, B4: vertebralLift,
+  B1: overlookSpine, B2: longGallery, B3: repairBay, B4: vertebralLift, B5: chuteSluice,
 };
 
 export function paintIntakeLight(p, { id, grid }) {

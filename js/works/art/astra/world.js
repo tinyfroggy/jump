@@ -15,7 +15,7 @@ function plate(w, h, draw) {
   return canvas;
 }
 
-const intakeRooms = new Set(['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B1', 'B3', 'B4']);
+const intakeRooms = new Set(['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B1', 'B2', 'B3', 'B4', 'B5']);
 // Lighting is fixed by the level's immutable geometry/id, so the level
 // itself is the key; a grid version change forces a rebuild.
 const intakePlates = new WeakMap();
@@ -374,7 +374,10 @@ export function room(draw, animate, sky, bridge) {
       // The art editor's room settings and sky layer (js/works/custom-art.js).
       const own = sceneryOf(f.id),
         intake = intakeRooms.has(f.id);
-      const edgeShadows = !intake && own?.edgeShadows === true && f.opts.detail !== 'low' && !f.opts.highContrast;
+      const drawBuiltInLight =
+        intake && f.opts.detail !== 'low' && !f.opts.highContrast &&
+        !(own && (own.hideWall || own.hideSky));
+      const edgeShadows = !drawBuiltInLight && own?.edgeShadows === true && f.opts.detail !== 'low' && !f.opts.highContrast;
       if (own && own.hideSky) drawSky(g, own);
       else g.drawImage(far, -Math.round(x * k), -Math.round(y * k));
       if (own) drawLayer(g, f.id, 'sky', f.cam, f.level, t, f.opts.parallax);
@@ -387,12 +390,9 @@ export function room(draw, animate, sky, bridge) {
         if (span && y + 270 >= 2448) g.drawImage(span, 0, 2448);
       }
       if (animate) animate(pen(g), t, f);
-      // Static intake lighting (reduced motion still draws it): behind the terrain,
+      // Static room lighting (reduced motion still draws it): behind the terrain,
       // which the renderer draws after back(), and before the shared dust below.
-      if (
-        intake && f.opts.detail !== 'low' && !f.opts.highContrast &&
-        !(own && (own.hideWall || own.hideSky))
-      ) {
+      if (drawBuiltInLight) {
         const light = intakePlate(f);
         if (light) g.drawImage(light, 0, 0);
       } else if (edgeShadows) {
