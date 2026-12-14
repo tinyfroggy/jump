@@ -13,6 +13,7 @@ import './rooms-b.mjs';
 import './rooms-c.mjs';
 import { ADDED } from './foes-added.mjs';
 import { stampVessels } from './secrets.mjs';
+import { worldOf, MAIN_WORLD } from '../../js/works/custom.js';
 import { buildCustomRooms, customDoors, applyOverrides, checkArt, checkAirBodies, checkGroundBodies } from './custom-apply.mjs';
 
 const CHECK = process.argv.includes('--check'); // validate only: do not write the module
@@ -21,6 +22,8 @@ const CHECK = process.argv.includes('--check'); // validate only: do not write t
 // lowest, T/B the first); opts.off: tile offset of the opening inside that cell (L/R: top row of
 // the opening, default CH - 5; T/B: first column, default 13); opts.size (default 4);
 // opts.shutter: put shutter tiles 'H' in the opening on both sides (flag named in the room defs).
+// opts.orient: 'V' or 'H', when the two rooms share both a side wall and a floor/ceiling (default:
+// the first found).
 export const DOOR_SPECS = [
   ['A1', 'A2'], ['A2', 'A3'], ['A3', 'A4'], ['A4', 'A7'], ['A3', 'A5'], ['A5', 'A7'],
   ['A2', 'A6'], ['A6', 'A5'], ['A6', 'A8'], ['A4', 'C1'], ['A7', 'B1'], ['A2', 'B5'],
@@ -28,6 +31,9 @@ export const DOOR_SPECS = [
   ['B7', 'B8'], ['B5', 'B8'], ['B8', 'B1', { shutter: true }], ['B8', 'C5'],
   ['C1', 'C2'], ['C2', 'C3'], ['C3', 'C4'], ['C4', 'C5'], ['C5', 'C7'], ['C7', 'C8'], ['C5', 'C6'],
   ['C6', 'C7'], ['C1', 'C4'], ['C2', 'C7', { shutter: true }], ['C6', 'C9'],
+  ['A7', 'A13'],
+  ['B3', 'B13'],
+  ['B1', 'C13'],
 ];
 // Per-door overrides authored by the district files (key 'A1-A2'), merged into the specs.
 export const DOOR_OPTS = globalThis.__WORKS_DOOR_OPTS || (globalThis.__WORKS_DOOR_OPTS = {});
@@ -38,15 +44,16 @@ buildCustomRooms(R, customErrors);
 DOOR_SPECS.push(...customDoors(R, customErrors));
 if (customErrors.length) { console.error(customErrors.join('\n')); console.error(`${customErrors.length} errors`); process.exit(1); }
 
-function sharedWall(a, b) {
+function sharedWall(a, b, orient) {
   // Returns { orient: 'V' (a left|right of b) | 'H' (a above|below b), cells: [...world cell index along the wall], line }
+  // orient: only consider walls of that kind (two rooms can share both a side wall and a floor).
   for (const ra of RECTS[a]) for (const rb of RECTS[b]) {
     const [ax, ay, aw, ah] = ra, [bx, by, bw, bh] = rb;
-    if (ax + aw === bx || bx + bw === ax) {
+    if (orient !== 'H' && (ax + aw === bx || bx + bw === ax)) {
       const y0 = Math.max(ay, by), y1 = Math.min(ay + ah, by + bh);
       if (y1 > y0) return { orient: 'V', line: ax + aw === bx ? bx : ax, aLeft: ax + aw === bx, cells: range(y0, y1) };
     }
-    if (ay + ah === by || by + bh === ay) {
+    if (orient !== 'V' && (ay + ah === by || by + bh === ay)) {
       const x0 = Math.max(ax, bx), x1 = Math.min(ax + aw, bx + bw);
       if (x1 > x0) return { orient: 'H', line: ay + ah === by ? by : ay, aTop: ay + ah === by, cells: range(x0, x1) };
     }
@@ -58,7 +65,7 @@ const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i);
 const doors = []; // { a, b, sideA, sideB, from (world tile), to (world tile, inclusive) }
 for (const [a, b, o0] of DOOR_SPECS) {
   const o = { ...(o0 || {}), ...(DOOR_OPTS[`${a}-${b}`] || {}) };
-  const w = sharedWall(a, b);
+  const w = sharedWall(a, b, o.orient);
   if (!w) throw new Error(`door ${a}-${b}: rooms do not share a wall`);
   const size = o.size || 4;
   if (w.orient === 'V') {
@@ -137,22 +144,27 @@ checkAirBodies(R, errors);
 // Grounded foes with big bodies (the Bell Hound) need open air above their floor and a floor to stand on.
 checkGroundBodies(R, errors);
 // Every non-rock tile on a cell rectangle's outer ring (not shared with another of the room's own
-// cells) must be part of a door: no accidental openings into rock or another room.
+// cells) must be part of a door: no accidental openings into rock or another room. Hazards seal the
+// edge like rock: slag and spikes fail the player on touch (back to the last foothold), and beyond
+// the room's edge the game has solid rock on the sides and top and a pit below. So lava or spikes
+// can replace a room's floor, walls or ceiling right to the edge.
+const SEALS = new Set([...ROCKY, '~', '^', 'v', '<', '>']);
 for (const [id, g] of Object.entries(R)) {
   const own = (c, r) => g.cells.some(k => c >= k.c0 && c <= k.c1 && r >= k.r0 && r <= k.r1);
   const inDoor = (c, r) => (TABLE[id] || []).some(t => (t.side === 'L' || t.side === 'R') ? c === t.wall && r >= t.a && r <= t.b : r === t.wall && c >= t.a && c <= t.b);
   for (const k of g.cells) {
     for (let r = k.r0; r <= k.r1; r++) for (let c = k.c0; c <= k.c1; c++) {
       const ring = r === k.r0 || r === k.r1 || c === k.c0 || c === k.c1;
-      if (!ring || ROCKY.has(g.at(c, r)) || inDoor(c, r)) continue;
+      if (!ring || SEALS.has(g.at(c, r)) || inDoor(c, r)) continue;
       const dirs = [[c - 1, r], [c + 1, r], [c, r - 1], [c, r + 1]];
       const leaks = dirs.some(([cc, rr]) => !own(cc, rr));
-      if (leaks) { errors.push(`${id}: opening at ${c},${r} is not a door`); }
+      if (leaks) { errors.push(`${id}: opening at ${c},${r} is not a door (fill the room's edge with rock, lava or spikes, or add a door there)`); }
     }
   }
 }
-// Spawn sanity: exactly one P (in A1).
-const P = Object.entries(R).filter(([, g]) => g.lines().some(l => l.includes('P'))).map(([id]) => id);
+// Spawn sanity: exactly one P in The Unending Works (in A1). A separate map's start room has its
+// own P (checked with the maps in custom-apply.mjs).
+const P = Object.entries(R).filter(([id, g]) => worldOf(id) === MAIN_WORLD && g.lines().some(l => l.includes('P'))).map(([id]) => id);
 if (P.join() !== 'A1') errors.push(`spawn P must be only in A1 (found in ${P.join(',') || 'none'})`);
 for (const [id, g] of Object.entries(R)) {
   const L = g.lines();

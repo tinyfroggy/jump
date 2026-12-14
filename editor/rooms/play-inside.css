@@ -1,0 +1,14 @@
+/* JUMP Room editor: the "Play here" panel over the canvas area (editor/rooms/play-inside.js). */
+.playInside { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; background: var(--bg); }
+.playInside[hidden] { display: none; }
+.playBar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 5px 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.playBar .grow { flex: 1; }
+.playBar .playTitle { color: var(--gold); font-weight: bold; }
+.playBar .playStart { display: inline-flex; gap: 5px; align-items: center; color: var(--dim); }
+.playFrameWrap { flex: 1; min-height: 0; display: grid; place-items: center; background: #000; padding: 6px; container-type: size; position: relative; }
+.playLoading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); }
+/* 16:9, as large as fits the canvas area: width is capped by both the width and the height of the area. */
+.playFrame { width: 100%; aspect-ratio: 16 / 9; height: auto; max-width: 100%; border: 1px solid var(--line); background: transparent; position: relative; }
+@supports (width: 1cqw) {
+  .playFrame { width: min(100%, 177.78cqh); }
+}

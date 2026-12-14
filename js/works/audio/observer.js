@@ -8,6 +8,8 @@
 // memory in plain objects and WeakMaps keyed by the sim's objects.
 import { makeRng } from './rng.js';
 import { FOE } from './events.js';
+import { CUSTOM } from '../custom.js';
+import { resolveMusic } from '../room-sound.js';
 
 const TILE = 16;
 const STEP = 1 / 120;
@@ -244,9 +246,12 @@ export function createObserver(seed = 0x5eed) {
     }
     const threat = Math.min(1, near * 0.4 + (closest < 110 ? 0.3 : 0) + (t - (s ? s.hurtAt : -99) < 4 ? 0.4 : 0));
     const ending = run.flags.has('ending:0') ? 0 : run.flags.has('ending:1') ? 1 : null;
-    const boss = B ? { name: B.name, active: !!B.st.active, defeated: !!(B.st.defeated || run.flags.has(`boss:${B.name}`)), phase: B.st.phase || 1, state: B.st.state } : null;
+    const boss = B ? { name: B.name, active: !!B.st.active, defeated: !!(B.st.defeated || run.flags.has(B.flag || `boss:${B.name}`)), phase: B.st.phase || 1, state: B.st.state } : null;
     return {
+      // `music`: the room's resolved cue (a new room's own music, else the district's), which
+      // the director treats like a district cue (./director.js); absent fields change nothing.
       mode: 'works', t, paused: !!ctx.paused, room: run.roomId, district: district(run.roomId),
+      music: resolveMusic(run.roomId, CUSTOM.rooms[run.roomId]),
       ui: run.ui ? run.ui.kind : null, scene: run.ui && run.ui.kind === 'scene' ? run.ui.id : null,
       fade: run.fade ? run.fade.kind : null, hp: run.hp, threat, boss, ending,
       bossesDown: [...run.flags].filter(f => f.startsWith('boss:')).length,

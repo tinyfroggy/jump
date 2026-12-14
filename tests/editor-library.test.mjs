@@ -1,0 +1,172 @@
+// The Library (editor/library/), the game's things for reuse (editor/shared/game-things.js), the
+// Room editor's "Make a level" checklist and game pieces, copying a game drawing, and the Studio's
+// Play panel address. All pure: no browser.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { SPRITES } from './harness.mjs';
+import { CATEGORIES, buildCatalog, filterCatalog, countByCategory, roomsWithGlyph, roomsWithParam, roomsWithBoss, currentMaps } from '../editor/library/catalog.js';
+import { GAME_ENEMIES, GAME_BOSSES, GAME_BOSS_INFO, GAME_GUNS, NEW_ROOM_PIECES, PIECE_CHOICES, glyphPlaces, syncPieceParams, bossRoomAdvice } from '../editor/shared/game-things.js';
+import { levelChecklist, checklistProgress, standable } from '../editor/rooms/level-checklist.js';
+import { copyForEditing } from '../editor/art/art-logic.js';
+import { friendlyMessage, parseProblem } from '../editor/rooms/live-checks-core.js';
+import { WORKSPACES } from '../editor/studio/workspaces.js';
+import { ACTIONS } from '../editor/studio/search.js';
+import { FOE_OF, WORKS_HP } from '../js/works/foes.js';
+import { EXTRA } from '../js/works/foes-extra.js';
+import { MAPS } from '../js/works/room-maps.js';
+import { ROOMS } from '../js/works/rooms.js';
+import { GUN_IDS } from '../js/works/run.js';
+import { dockUrl, clampDock, DOCK_MIN } from '../editor/studio/play-dock.js';
+
+const GAME = SPRITES; // the game's own sprite table, as the Library reads it in the browser
+
+test('game things: every enemy the game ships is in the list, with its sprite and health', () => {
+  assert.deepEqual(Object.keys(GAME_ENEMIES).sort(), Object.keys(FOE_OF).filter(ch => /^[a-z]$/.test(ch)).sort()); // 1-9: your own
+  for (const [ch, g] of Object.entries(GAME_ENEMIES)) {
+    assert.equal(g.sprite, FOE_OF[ch], ch);
+    const extra = EXTRA[g.sprite.replace(/^wk_/, '')];
+    const hp = WORKS_HP[g.sprite] || (extra && extra.hp);
+    if (hp) assert.equal(g.hp, hp, `${g.name} health`);
+  }
+});
+
+test('game things: the three game bosses, each in its own room', () => {
+  assert.deepEqual(Object.keys(GAME_BOSS_INFO).sort(), [...GAME_BOSSES].sort());
+  for (const [id, b] of Object.entries(GAME_BOSS_INFO)) assert.equal(ROOMS[b.room].boss, id, `${id} lives in ${b.room}`);
+  assert.deepEqual(Object.keys(GAME_GUNS), GUN_IDS);
+});
+
+test('game pieces: one setting per piece, in reading order, kept when still valid', () => {
+  const map = ['..n..g', '.m..n.', 'i.....'];
+  assert.deepEqual(glyphPlaces(map, 'n'), [[2, 0], [4, 1]]);
+  const first = syncPieceParams({}, map);
+  assert.equal(first.changed, true);
+  assert.equal(first.params.n.length, 2);
+  assert.equal(first.params.g.length, 1);
+  assert.equal(first.params.m.length, 1);
+  assert.equal(first.params.i.length, 1);
+  for (const ch of ['n', 'g', 'm', 'i']) assert.equal(first.params[ch][0], PIECE_CHOICES[ch][0].id);
+  // A choice made stays; a third person gets the first choice; nothing changed means no save.
+  const chosen = { ...first.params, n: [first.params.n[0], PIECE_CHOICES.n.at(-1).id] };
+  assert.equal(syncPieceParams(chosen, map).changed, false);
+  const more = syncPieceParams(chosen, [...map, 'n.....']);
+  assert.deepEqual(more.params.n, [chosen.n[0], chosen.n[1], PIECE_CHOICES.n[0].id]);
+  // A piece painted over loses its setting; a setting the game does not know is replaced.
+  assert.equal('g' in syncPieceParams(chosen, ['..n...', '.m..n.', 'i.....']).params, false);
+  assert.equal(syncPieceParams({ g: ['laser'] }, map).params.g[0], PIECE_CHOICES.g[0].id);
+  assert.ok(NEW_ROOM_PIECES.includes('K') && NEW_ROOM_PIECES.includes('G'));
+});
+
+test('game bosses in your rooms: the advice says what the room still needs', () => {
+  assert.deepEqual(bossRoomAdvice(null, ['....']), []);
+  assert.deepEqual(bossRoomAdvice('clerk', ['....']).map(a => a.id), ['anchor', 'gates']);
+  assert.deepEqual(bossRoomAdvice('clerk', ['.K.G']).map(a => a.id), []);
+  assert.deepEqual(bossRoomAdvice('registrar', ['KK.G']).map(a => a.id), ['anchors']);
+  const p = parseProblem("A9: unknown boss 'dragon'");
+  assert.equal(p.kind, 'unknown-boss');
+  assert.equal(p.room, 'A9');
+  assert.match(friendlyMessage(p), /'dragon' is not one of the game's bosses/);
+});
+
+test('make a level: steps tick off as the room grows', () => {
+  const empty = Array(10).fill('.'.repeat(20));
+  let steps = levelChecklist({ map: empty });
+  assert.deepEqual(steps.map(s => s.id), ['door', 'floor', 'enemy', 'danger', 'rest', 'reward', 'save', 'play']);
+  let p = checklistProgress(steps);
+  assert.deepEqual([p.done, p.total, p.next.id], [0, 5, 'door']);
+
+  const room = [...Array(7).fill('.'.repeat(20)), '..c....^...r...o....', '#'.repeat(20), '#'.repeat(20)];
+  assert.equal(standable(room), 19); // the spike stands on rock: not ground to stand on
+  steps = levelChecklist({ map: room, doors: 1, saved: true, played: true });
+  p = checklistProgress(steps);
+  assert.deepEqual([p.done, p.total, p.next], [5, 5, null]);
+  assert.ok(steps.every(s => s.done));
+
+  // Your own enemies count; a boss adds the anchor and the gates.
+  const mine = [...Array(8).fill('.'.repeat(20)).slice(0, 7), '.....1..............', '#'.repeat(20), '#'.repeat(20)];
+  assert.equal(levelChecklist({ map: mine }).find(s => s.id === 'enemy').done, false);
+  assert.equal(levelChecklist({ map: mine, foeGlyphs: ['1'] }).find(s => s.id === 'enemy').done, true);
+  const boss = levelChecklist({ map: room, doors: 1, boss: 'counterweight', saved: true, played: true });
+  assert.deepEqual(boss.filter(s => !s.done).map(s => s.id), ['boss-anchor', 'boss-gates']);
+  assert.equal(checklistProgress(boss).next.fix.brush, 'K');
+});
+
+test('copy a game drawing: a deep copy, the white hit flash frame dropped', () => {
+  const src = { palette: { a: '#123456', w: '#ffffff' }, frames: [['aa', 'a.'], ['.a', 'aa'], ['ww', 'w.']], fps: 8 };
+  const { sprite, flash } = copyForEditing(src);
+  assert.equal(flash, true);
+  assert.equal(sprite.frames.length, 2);
+  assert.equal(sprite.fps, 8);
+  sprite.frames[0][0] = 'zz';
+  assert.equal(src.frames[0][0], 'aa');
+  const still = copyForEditing({ palette: { a: '#123456' }, frames: [['a']] });
+  assert.equal(still.flash, false);
+  assert.equal(still.sprite.frames.length, 1);
+  assert.equal(still.sprite.fps, 6);
+});
+
+test('library: everything the game ships is in it, with where it is used', () => {
+  const cat = buildCatalog({ data: {}, maps: MAPS, rooms: ROOMS, game: GAME });
+  const counts = countByCategory(cat);
+  for (const c of CATEGORIES) assert.ok(c.id in counts, c.id);
+  assert.equal(cat.filter(e => e.cat === 'enemies').length, Object.keys(GAME_ENEMIES).length);
+  assert.equal(cat.filter(e => e.cat === 'bosses').length, GAME_BOSSES.length);
+  assert.equal(counts.drawings, 0);
+  for (const c of ['blocks', 'items', 'pieces', 'people', 'hero', 'weapons', 'art']) assert.ok(counts[c] > 0, c);
+  for (const e of cat) if (e.art && e.art.key && e.art.from === 'game') assert.ok(SPRITES[e.art.key], `${e.id} shows ${e.art.key}`);
+  assert.equal(new Set(cat.map(e => e.id)).size, cat.length, 'ids are unique');
+
+  const cw = cat.find(e => e.id === 'boss:counterweight');
+  assert.deepEqual(cw.usedIn, ['B6']);
+  assert.ok(cw.actions.some(a => a.view === 'rooms' && a.inner === 'boss=counterweight'));
+  const salvager = cat.find(e => e.id === 'enemy:c');
+  assert.deepEqual(salvager.usedIn, roomsWithGlyph(MAPS, 'c'));
+  assert.ok(salvager.usedIn.length > 0);
+  assert.deepEqual(salvager.actions.map(a => a.id).slice(0, 2), ['place', 'copy']);
+  for (const e of cat) for (const a of e.actions) {
+    assert.ok(a.view && a.label, `${e.id}: ${a.id}`);
+    assert.equal(e.actions.filter(b => b.id === a.id).length, 1, `${e.id}: one ${a.id}`);
+  }
+});
+
+test('library: your things are in it, and redrawn game art says so', () => {
+  const data = {
+    rooms: { A9: { name: 'Mine', map: ['.c..1', '#####'], boss: 'clerk' } },
+    sprites: { blob: { kind: 'enemy', palette: { a: '#fff' }, frames: [['a']] }, my_eye: { kind: 'enemy', palette: { a: '#fff' }, frames: [['a']] } },
+    foes: { 1: { name: 'Blob', base: 'crawler', hp: 3, sprite: 'blob' } },
+    reskins: { wk_eye: 'my_eye' },
+  };
+  const maps = currentMaps(data, MAPS);
+  assert.deepEqual(maps.A9, ['.c..1', '#####']);
+  const cat = buildCatalog({ data, maps: MAPS, rooms: ROOMS, game: GAME });
+  const blob = cat.find(e => e.id === 'foe:1');
+  assert.equal(blob.mine, true);
+  assert.deepEqual(blob.usedIn, ['A9']);
+  assert.ok(cat.find(e => e.id === 'enemy:c').usedIn.includes('A9'));
+  assert.ok(cat.find(e => e.id === 'boss:clerk').usedIn.includes('A9'));
+  assert.equal(cat.find(e => e.id === 'enemy:e').art.from, 'mine');
+  assert.equal(countByCategory(cat).drawings, 2);
+
+  assert.deepEqual(filterCatalog(cat, { only: 'mine' }).map(e => e.id).filter(id => id === 'foe:1' || id === 'enemy:e').sort(), ['enemy:e', 'foe:1']);
+  assert.ok(!filterCatalog(cat, { only: 'game' }).some(e => e.mine));
+  assert.deepEqual(filterCatalog(cat, { cat: 'enemies', query: 'blob' }).map(e => e.id), ['foe:1']);
+  assert.ok(filterCatalog(cat, { query: 'bell hound' }).some(e => e.id === 'enemy:d'));
+  assert.deepEqual(roomsWithBoss({ A9: { boss: 'clerk', params: {} } }, 'clerk'), ['A9']);
+  assert.deepEqual(roomsWithParam({ A9: { params: { g: ['rpg'] } }, B1: { params: {} } }, 'g', 'rpg'), ['A9']);
+});
+
+test('studio: the Library has its place, Search and Home point to it', () => {
+  assert.equal(WORKSPACES[1].id, 'library');
+  assert.ok(ACTIONS.some(a => a.view === 'library'));
+  assert.ok(ACTIONS.some(a => a.id === 'make-level' && a.view === 'rooms' && a.click === '#new'));
+});
+
+test('studio play panel: the game starts in the room, embedded, newest maps', () => {
+  assert.equal(dockUrl('A4', { v: 3 }), '../?playtest=A4&embed=1&v=3');
+  assert.equal(dockUrl('A9', { grant: 'none', v: 1 }), '../?playtest=A9&grant=none&embed=1&v=1');
+  assert.equal(dockUrl(null, { embed: false }), '../?playtest=A1');
+  assert.equal(clampDock(100, 1600), DOCK_MIN);
+  assert.equal(clampDock(5000, 1600), 1120);
+  assert.equal(clampDock(600, 1600), 600);
+  assert.equal(clampDock(900, 300), DOCK_MIN);
+});

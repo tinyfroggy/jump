@@ -4,6 +4,7 @@ import { room, R } from './world.mjs';
 const doors = globalThis.__WORKS_DOOR_OPTS ??= {};
 doors['A2-A6'] = { off: 24 };
 doors['A6-A8'] = { cell: 1, off: 17 };
+doors['A7-A13'] = { off: 6 };
 
 // Wake Cradle. The two signs share a baseline so the jump lesson reads first.
 {
@@ -116,6 +117,20 @@ doors['A6-A8'] = { cell: 1, off: 17 };
   g.rock(53, 1, 58, 5).rock(56, 6, 58, 8);
   g.text(46, 8, '=====').text(47, 4, '====');
   g.rock(43, 1, 44, 8).fill(44, 9, 44, 11, 'X').fill(43, 9, 43, 11, 'G'); // the trial's gate (js/works/run.js TRIALS)
+}
+
+// Weighing Hall (optional mini boss, the Weighmaster: js/works/boss-weighmaster.js). A side
+// arena off the bottom of the Freight Lift. The doorway is a short tunnel high in the west wall
+// (a double jump from the floor); its gate shuts behind the player once the fight starts. No
+// planks: the whole floor is his. The hook anchor over the middle lets a hooked player swing over
+// a tithe wave. The east floor corner holds a cracked closet (secrets.mjs) whose Vessel appears
+// after the victory.
+{
+  const g = room('A13').hollow();
+  g.rock(1, 1, 3, 5).rock(1, 10, 3, 15).rock(4, 14, 28, 15);
+  g.fill(3, 6, 3, 9, 'G');
+  g.rock(4, 1, 9, 2).rock(20, 1, 28, 2).rock(24, 3, 28, 3);
+  g.set(14, 4, 'K');
 }
 
 // Lore plates (lead, after authoring).
