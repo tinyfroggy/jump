@@ -185,9 +185,97 @@ function sealedBin(p) {
   clearHaze(p, 76, 154, 44, 34);
 }
 
+function overlookSpine(p) {
+  // Only paint the playable L-shape (bottom overlook y >= 2432 + shaft x >= 944).
+  p.box('#0b071848', 0, 2432, 1440, 288);
+  p.box('#0a07174c', 944, 0, 496, 2448);
+  // Bottom overlook gulf: molten furnace warmth rising below the inspection bridge.
+  for (const x of [220, 560, 880, 1200]) {
+    pool(p, '#f26a3d', x, 2694, 152, 74, 19);
+    shaft(p, '#f79c58', x - 34, 2448, 56, -32, 256, 30);
+  }
+  for (const x of [62, 389, 829, 1109]) pool(p, '#ffb662', x, 2554, 46, 42, 18);
+  pool(p, '#080614', 44, 2652, 76, 86, 30);
+  // Keep penitent chain-bearers and memorial helmet crisp on the catwalk.
+  for (const x of [175, 290, 420]) clearHaze(p, x, 2584, 72, 34);
+  // Vertical 10-vertebrae spine shaft: furnace crimson below cooling toward bleached crown light above.
+  for (let j = 0; j < 10; j++) {
+    const y = 101 + j * 264;
+    const x = 1191 + Math.round(Math.sin(j * 0.9) * 54);
+    const warm = j >= 5;
+    shaft(p, warm ? '#f39153' : '#e8b982', x - 32, Math.max(0, y - 130), 64, j % 2 ? -24 : 24, 260, 26);
+    pool(p, warm ? '#e85239' : '#c95c48', x, y + 6, 108, 72, warm ? 15 : 11);
+    pool(p, '#090616', j % 2 ? 1012 : 1368, y + 84, 72, 86, 28);
+    clearHaze(p, x, y, 54, 48);
+  }
+  // Highlight the B8 vertebral foramen shutter recess on the left wall of cell 3.
+  pool(p, '#f79652', 996, 1040, 62, 54, 16);
+}
+
+function repairBay(p) {
+  p.box('#09071748', 0, 0, 960, 272);
+  // Warm furnace clerestory light raking across the surgical gantry.
+  shaft(p, '#f0a666', 238, 0, 66, -34, 236, 28);
+  pool(p, '#ffab5e', 306, 98, 92, 78, 17);
+  // Surgical crimson cavity under-glow inside the patient's open ribcage.
+  pool(p, '#d94139', 306, 122, 68, 38, 14);
+  // Focused warm brass workbench cone framing the gun pickup on the central dais.
+  shaft(p, '#ffc66e', 402, 82, 28, 0, 94, 24);
+  pool(p, '#ffbf64', 416, 162, 62, 44, 22);
+  // Moody furnace spill behind the swaying spare-parts rack.
+  shaft(p, '#df8a56', 596, 0, 52, -22, 228, 22);
+  pool(p, '#c85842', 632, 128, 74, 72, 12);
+  // Warm craftsman lamp inside the hidden module alcove behind the cracked wall.
+  pool(p, '#ffc46a', 852, 106, 76, 52, 23);
+  shaft(p, '#ffd07d', 842, 64, 24, 0, 76, 22);
+  // First whisper of District C: cold green-grey Registry air seeping around the C3 hatch.
+  pool(p, '#79b29d', 864, 226, 86, 56, 18);
+  shaft(p, '#93c8b2', 846, 176, 36, 12, 80, 20);
+  // Deep shadow pockets beneath the gantry & right walkway.
+  pool(p, '#080615', 142, 222, 92, 62, 30);
+  pool(p, '#080615', 704, 214, 72, 66, 28);
+  // Keep every anatomical detail on the patient, spare hand, and toolbox drawing razor-sharp.
+  clearHaze(p, 224, 118, 40, 34);
+  clearHaze(p, 314, 122, 62, 38);
+  clearHaze(p, 634, 106, 48, 52);
+  clearHaze(p, 822, 112, 36, 26);
+}
+
+function vertebralLift(p) {
+  p.box('#09061648', 0, 0, 960, 544);
+  // Slanted cathedral furnace shafts raking across the bowed Porter and right hoist bay.
+  shaft(p, '#f5a964', 112, 0, 62, 36, 232, 28);
+  shaft(p, '#eb9256', 510, 0, 58, -26, 480, 26);
+  shaft(p, '#eb9256', 708, 0, 58, -26, 480, 26);
+  // Rising hearth-ember radiance from the abyssal floor beneath the Porter & sheaves.
+  pool(p, '#ef673c', 238, 522, 168, 76, 18);
+  pool(p, '#e85a3a', 632, 514, 186, 82, 17);
+  // Crimson skeletal depth wash along the Porter's spine (leaving plank landing gaps dark).
+  for (let i = 0; i < 9; i++) {
+    const y = 104 + i * 48;
+    pool(p, '#c43e38', 240, y, 76, 28, 10);
+  }
+  // Sacred warm lantern sanctuary around the Rest Lamp, Attendant, and gripping hand's ring.
+  pool(p, '#ffc46a', 432, 468, 86, 68, 25);
+  pool(p, '#ffae54', 494, 476, 56, 48, 16);
+  pool(p, '#f0a664', 148, 464, 74, 54, 17);
+  // Deep shadow wells behind the left overhangs and right cliff corners.
+  pool(p, '#080614', 56, 244, 78, 92, 30);
+  pool(p, '#080614', 892, 182, 84, 108, 32);
+  pool(p, '#080614', 892, 422, 84, 96, 30);
+  // Keep Porter's bowed face, yoke crown, gripping hand, and sheaves razor-sharp.
+  clearHaze(p, 144, 68, 56, 52);
+  clearHaze(p, 142, 464, 52, 40);
+  clearHaze(p, 535, 184, 54, 54);
+  clearHaze(p, 730, 184, 54, 54);
+  clearHaze(p, 535, 458, 48, 48);
+  clearHaze(p, 730, 458, 48, 48);
+}
+
 export const intakeLights = {
   A1: cradle, A2: sorting, A3: splitShaft, A4: alcove, A5: proving,
   A6: hopper, A7: freightLift, A8: sealedBin,
+  B1: overlookSpine, B3: repairBay, B4: vertebralLift,
 };
 
 export function paintIntakeLight(p, { id, grid }) {
@@ -198,9 +286,10 @@ export function paintIntakeLight(p, { id, grid }) {
 export function paintEdgeShadows(p, grid) {
   const { box } = p;
   const { cols, rows, tile, solid, kind } = grid;
+  const spine = grid.id === 'B1';
   // Only exposed edges cast shadows. A broken wall leaves its opening clear.
   for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
+    for (let c = spine && r < 152 ? 59 : 0; c < cols; c++) {
       const x = c * tile, y = r * tile;
       const plank = kind(c, r) === 'oneway';
       if (!plank && !solid(c, r)) continue;
