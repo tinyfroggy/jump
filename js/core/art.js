@@ -35,7 +35,7 @@ const ART_DEFAULTS = {
   ui_zone_intake: [16, 16, 1, '#f6cf75'], ui_zone_vertebrae: [16, 16, 1, '#f6cf75'], ui_zone_registry: [16, 16, 1, '#f6cf75'],
   wk_salvager: [14, 10, 3, '#8a7f94'], wk_eye: [12, 12, 3, '#8a7f94'], wk_carrier: [16, 14, 3, '#8a7f94'], wk_piston: [18, 14, 6, '#8a7f94'], wk_tracker: [12, 12, 3, '#8a7f94'], wk_choir: [16, 18, 4, '#8a7f94'],
   wk_keeper: [18, 22, 2, '#8a7f94'], wk_attendant: [16, 24, 2, '#8a7f94'], wk_technician: [16, 20, 2, '#8a7f94'], wk_conduit: [20, 20, 2, '#8a7f94'],
-  wk_rest: [16, 24, 2, '#e0a050'], wk_pickup: [16, 16, 2, '#f6cf75'], wk_module: [12, 12, 2, '#9fd0c0'], wk_hook_pickup: [16, 16, 2, '#d39953'], wk_lift: [32, 12, 2, '#6b5f74'], wk_shutter: [16, 48, 2, '#6b5f74'], wk_ladder: [16, 16, 1, '#8a6a3a'], wk_lever: [12, 16, 2, '#d39953'],
+  wk_rest: [16, 24, 2, '#e0a050'], wk_pickup: [16, 16, 2, '#f6cf75'], wk_module: [12, 12, 2, '#9fd0c0'], wk_hook_pickup: [16, 16, 2, '#d39953'], wk_lift: [32, 12, 2, '#6b5f74'], wk_shutter: [16, 48, 2, '#6b5f74'], wk_ladder: [16, 16, 1, '#8a6a3a'], wk_lever: [12, 16, 2, '#d39953'], wk_goal: [16, 18, 2, '#ffca42'],
   wk_icon_hook: [10, 10, 2, '#d39953'], wk_icon_module: [10, 10, 2, '#9fd0c0'], wk_mod_icons: [12, 12, 6, '#9fd0c0'], wk_map_icons: [7, 7, 7, '#e8dcc0'],
   wk_cw_body: [32, 36, 5, '#8a6a5a'], wk_cw_weight: [40, 28, 2, '#5a4a54'], wk_rivet: [6, 6, 2, '#d39953'], wk_reg_core: [48, 44, 5, '#8a7f94'], wk_reg_face: [16, 16, 2, '#e8dcc0'], wk_scan: [8, 8, 2, '#ff8a3c'], wk_title_mark: [96, 24, 1, '#e8dcc0'],
 };

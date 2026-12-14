@@ -1,0 +1,108 @@
+/* JUMP Studio shell (editor/index.html): the rail, the top bar, the frames, Find anything. */
+body.studio { display: grid; grid-template-columns: 76px 1fr; grid-template-rows: 1fr; height: 100vh; background: var(--bg); }
+
+/* --- the rail ------------------------------------------------------------------------------- */
+.rail { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 10px 8px; background: linear-gradient(180deg, #121020, #0c0b14); border-right: 1px solid var(--line); min-height: 0; overflow-y: auto; overflow-x: hidden; }
+.brand { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 0 12px; margin-bottom: 4px; border-bottom: 1px solid var(--line); text-decoration: none; }
+.brand-mark { width: 34px; height: 34px; border-radius: 9px; background:
+  conic-gradient(from 0deg at 50% 50%, #0000 0 0) ,
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath d='M9 3h3v7a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V9h3v1h3z' fill='%23ffca42'/%3E%3Cpath d='M9 3h1v8H9zM4 11h1v1H4z' fill='%23fffbd5' opacity='.55'/%3E%3C/svg%3E") center / 22px no-repeat, linear-gradient(145deg, #262046, var(--ink)); box-shadow: 0 0 0 1px #ffca4240, 0 6px 16px #0008; image-rendering: pixelated; transition: transform .2s; }
+.brand:hover .brand-mark { transform: rotate(-6deg) scale(1.05); }
+.brand-name { font-size: 10px; letter-spacing: .18em; text-transform: uppercase; color: var(--gold); font-weight: 700; }
+.rail-items { display: flex; flex-direction: column; gap: 3px; }
+.rail-item, .rail-btn { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 9px 2px 7px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--dim); font-size: 10.5px; font-weight: 550; letter-spacing: .01em; width: 100%; }
+.rail-item svg.ic, .rail-btn svg.ic { width: 21px; height: 21px; stroke-width: 1.4; }
+.rail-item:hover:not(:disabled), .rail-btn:hover:not(:disabled) { color: var(--text); background: var(--panel2); border-color: transparent; }
+.rail-item.on { color: var(--gold); background: var(--sel); border-color: #ffca4233; }
+.rail-item.on::before { content: ''; position: absolute; left: -9px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--gold); box-shadow: 0 0 10px var(--gold); }
+.rail-label { line-height: 1.1; text-align: center; }
+.rail-dot { position: absolute; top: 6px; right: 12px; width: 7px; height: 7px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 0 2px var(--bg), 0 0 8px var(--gold); }
+.rail-foot { margin-top: auto; display: flex; flex-direction: column; gap: 3px; padding-top: 8px; border-top: 1px solid var(--line); }
+.rail-btn { flex-direction: column; }
+.rail-btn > svg.ic + span { display: block; }
+
+/* --- the deck: top bar and frames -------------------------------------------------------------- */
+.deck { display: grid; grid-template-rows: auto 1fr; min-width: 0; min-height: 0; }
+.topbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 440px) minmax(0, 1fr); align-items: center; gap: 12px; padding: 0 12px; height: 50px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.crumbs { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.crumb-ws { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; color: var(--text); white-space: nowrap; }
+.crumb-ws svg.ic { color: var(--gold); width: 18px; height: 18px; }
+.viewtabs { display: flex; gap: 2px; padding: 3px; background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; min-width: 0; overflow-x: auto; }
+.viewtabs:empty { display: none; }
+.viewtab { position: relative; border: 0; background: transparent; color: var(--dim); padding: 4px 11px; border-radius: 7px; white-space: nowrap; font-size: 12.5px; }
+.viewtab:hover:not(:disabled) { background: var(--panel2); color: var(--text); }
+.viewtab.on { background: var(--panel3); color: var(--gold); box-shadow: 0 1px 0 #fff1 inset, 0 1px 3px #0006; }
+.viewtab .rail-dot { position: static; width: 6px; height: 6px; box-shadow: 0 0 6px var(--gold); }
+.findbox { justify-content: space-between; width: 100%; height: 34px; padding: 0 8px 0 12px; border-radius: 10px; background: var(--bg2); color: var(--faint); border-color: var(--line); font-weight: 400; }
+.findbox > span:first-child { display: inline-flex; align-items: center; gap: 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.findbox:hover:not(:disabled) { color: var(--dim); background: var(--panel2); border-color: var(--line2); }
+.topbar-end { display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-width: 0; }
+.savepill { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px 4px 9px; border-radius: 20px; background: var(--bg2); border: 1px solid var(--line); color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 340px; }
+.savepill .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+.savepill.ok .dot { background: var(--green); box-shadow: 0 0 8px var(--green); }
+.savepill.dirty { color: var(--gold); border-color: #ffca4240; }
+.savepill.dirty .dot { background: var(--gold); animation: pulse 1.2s ease-in-out infinite; }
+.savepill.off { color: var(--red); border-color: #ff5f4540; }
+.savepill.off .dot { background: var(--red); }
+@keyframes pulse { 50% { opacity: .35; } }
+.savepill .txt { overflow: hidden; text-overflow: ellipsis; }
+.playbtn { height: 34px; padding: 0 16px; border-radius: 10px; }
+
+.frames { position: relative; min-height: 0; background: var(--bg); }
+.frames iframe.page { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: none; background: var(--bg); }
+.frames iframe.page.on { display: block; animation: page-in .18s ease-out; }
+@keyframes page-in { from { opacity: .4; } }
+.loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: var(--dim); z-index: 3; background: var(--bg); }
+.loading[hidden] { display: none; }
+.spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line2); border-top-color: var(--gold); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* --- find anything ---------------------------------------------------------------------------- */
+dialog.finder { width: min(680px, 94vw); padding: 0; margin-top: 11vh; overflow: hidden; border-color: var(--line2); }
+.finder-bar { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.finder-ic svg.ic { width: 19px; height: 19px; color: var(--gold); }
+#findInput { flex: 1; min-width: 0; border: 0; background: transparent; font-size: 16px; padding: 4px 0; box-shadow: none; }
+#findInput:focus { box-shadow: none; }
+#findInput::-webkit-search-cancel-button { display: none; }
+.finder-list { max-height: min(56vh, 520px); overflow-y: auto; padding: 6px; }
+.finder-group { padding: 10px 10px 4px; font-size: 10.5px; text-transform: uppercase; letter-spacing: .14em; color: var(--faint); font-weight: 650; }
+.finder-row { display: flex; align-items: center; gap: 12px; padding: 7px 10px; border-radius: 8px; cursor: pointer; }
+.finder-row.on { background: var(--sel); box-shadow: inset 2px 0 0 var(--gold); }
+.finder-pic { flex: none; width: 34px; height: 34px; border-radius: 7px; background: var(--bg2); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; color: var(--dim); overflow: hidden; }
+.finder-pic canvas { image-rendering: pixelated; }
+.finder-row.on .finder-pic { color: var(--gold); border-color: #ffca4255; }
+.finder-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.finder-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.finder-row.on .finder-label { color: var(--milk); }
+.finder-sub { color: var(--dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.finder-kind { flex: none; font-size: 10.5px; padding: 1px 8px; border-radius: 10px; color: var(--dim); background: var(--panel2); border: 1px solid var(--line); }
+.finder-kind.k-action { color: var(--gold); border-color: #ffca4240; }
+.finder-kind.k-room { color: var(--ice); border-color: #88fffa30; }
+.finder-kind.k-enemy, .finder-kind.k-boss { color: #ff8f7a; border-color: #ff5f4535; }
+.finder-empty { padding: 26px 18px; color: var(--dim); text-align: center; }
+.finder-foot { display: flex; gap: 14px; align-items: center; padding: 8px 14px; border-top: 1px solid var(--line); color: var(--faint); font-size: 11.5px; background: var(--bg2); }
+.finder-foot .kbd { margin-right: 3px; }
+.finder-foot .grow { flex: 1; }
+dialog.keys { width: min(560px, 92vw); }
+
+@media (max-width: 860px) {
+  .topbar { grid-template-columns: minmax(0, 1fr) auto; }
+  .findbox { display: none; }
+  .savepill { max-width: 160px; }
+}
+
+/* --- the game beside the editors (play-dock.js) --------------------------------------------------- */
+.frames { --dockw: 560px; }
+.frames.docked iframe.page, .frames.docked .loading { width: calc(100% - var(--dockw)); right: auto; }
+.frames.dock-dragging iframe { pointer-events: none; }
+.playdock { position: absolute; top: 0; right: 0; bottom: 0; width: var(--dockw); display: flex; flex-direction: column; background: #07080f; border-left: 1px solid var(--line); border-right: 0; padding: 0; overflow: visible; z-index: 4; box-shadow: -10px 0 24px rgba(0, 0, 0, .35); }
+.playdock[hidden] { display: none; }
+.dock-grip { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; cursor: ew-resize; z-index: 1; }
+.dock-grip:hover, .frames.dock-dragging .dock-grip { background: linear-gradient(90deg, transparent 3px, var(--gold) 3px, var(--gold) 5px, transparent 5px); }
+.dock-bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.dock-bar .grow { flex: 1; }
+.dock-title { font-weight: 700; display: inline-flex; align-items: center; gap: 4px; }
+.dock-bar select { max-width: 170px; }
+.dock-game { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.dock-frame { width: 100%; height: 100%; border: 0; background: #000; display: block; }
+.dock-foot { padding: 4px 8px; font-size: 11px; color: var(--dim); border-top: 1px solid var(--line); }

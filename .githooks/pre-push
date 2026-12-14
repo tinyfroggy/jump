@@ -1,10 +1,25 @@
 #!/bin/sh
 # JUMP: no direct pushes to main or original. Push your topic branch and open a PR (see AGENTS.md).
-while read -r local_ref local_sha remote_ref remote_sha; do
-  case "$remote_ref" in
+# Every branch you push is checked first with `node tools/check.mjs` (about a minute): the tests,
+# the door audit, room ids against main and open PRs, and no generated or personal files.
+# If a check fails, nothing is pushed: fix it, commit, and push again.
+refs=$(cat)
+for target in $(printf '%s\n' "$refs" | awk '{print $3}'); do
+  case "$target" in
     refs/heads/main|refs/heads/original)
-      echo "JUMP: pushing to '${remote_ref#refs/heads/}' is not allowed. Push a topic branch and open a PR (see AGENTS.md)." >&2
+      echo "JUMP: pushing to '${target#refs/heads/}' is not allowed. Push a topic branch and open a PR (see AGENTS.md)." >&2
       exit 1 ;;
   esac
 done
-exit 0
+[ -f tools/check.mjs ] || exit 0
+printf '%s\n' "$refs" | while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -n "$local_sha" ] || continue
+  case "$local_sha" in *[!0]*) ;; *) continue ;; esac   # deleting a branch
+  case "$remote_ref" in refs/heads/pr-pictures) continue ;; refs/heads/*) ;; *) continue ;; esac
+  [ "$local_sha" = "$remote_sha" ] && continue                                     # nothing new
+  echo "JUMP: checking ${remote_ref#refs/heads/} before pushing (node tools/check.mjs)" >&2
+  node tools/check.mjs --at "$local_sha" --branch "${remote_ref#refs/heads/}" </dev/null >&2 || {
+    echo "JUMP: the checks failed, so nothing was pushed. Fix the problem above, commit, and push again." >&2
+    exit 1
+  }
+done

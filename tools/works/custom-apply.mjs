@@ -3,11 +3,15 @@
 // generated grid after the density pass and the Vessels (their doors are carved again on top, so an
 // editor can never block a door). Every problem is pushed to `errors` in the author tool's words.
 import { room } from './world.mjs';
-import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES } from '../../js/works/custom.js';
+import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, worldOf, WORLD_RE, MAIN_WORLD, GAME_BOSSES } from '../../js/works/custom.js';
+import { RECTS } from '../../js/works/layout.js';
+import { roomSoundErrors } from '../../js/works/room-sound.js';
+import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/boss-moves.js';
 import { EFFECTS } from '../../js/works/art/astra/library.js';
+import { animErrors } from '../../js/works/art-anim.js';
 
 // Glyphs an editor may place: collision tiles, entities and the editors' own foes (digits).
-const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwzdbyxsRMKP';
+const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwzdbyxsRMKPF';
 export const allowedGlyphs = () => new Set([...BASE_GLYPHS, ...customFoes().map(f => f.glyph)]);
 
 // Aerial foes with a body bigger than one tile: glyph -> [width, height] in pixels. Such a body is
@@ -67,14 +71,45 @@ function copyMap(id, g, map, errors) {
   for (let r = 0; r < g.h; r++) for (let c = 0; c < g.w; c++) {
     const ch = map[r][c];
     if (!ok.has(ch)) { errors.push(`${id}: unknown tile '${ch}' at ${c},${r}`); return false; }
-    if (ch === 'P' && id !== 'A1') { errors.push(`${id}: the wake spawn P belongs to A1 only`); return false; }
+    if (ch === 'P' && id !== 'A1' && !isStart(id)) { errors.push(`${id}: the wake spawn P belongs to A1 only (or to the start room of a separate map)`); return false; }
+    if (ch === 'F' && worldOf(id) === MAIN_WORLD) { errors.push(`${id}: the Goal tile F can only go in a room of your own map, not in The Unending Works`); return false; }
     g.set(c, r, ch);
   }
   return true;
 }
 
+// The start room of a separate map (js/works/custom.js): the player wakes at its P.
+const isStart = id => !!(CUSTOM.rooms[id] && CUSTOM.rooms[id].start === true && worldOf(id) !== MAIN_WORLD);
+
+// Separate maps: a valid id, exactly one start room each with exactly one P, and no two rooms of
+// one map on the same cells. (Rooms of different maps may share cells: each map has its own grid.)
+function checkWorlds(errors) {
+  const starts = {};
+  for (const id of customRoomIds()) {
+    const r = CUSTOM.rooms[id];
+    if (r.world !== undefined && (typeof r.world !== 'string' || !WORLD_RE.test(r.world))) errors.push(`${id}: map id '${r.world}' must be lower-case letters, digits and dashes`);
+    if (r.start === true && worldOf(id) === MAIN_WORLD) errors.push(`${id}: only a separate map has a start room (The Unending Works starts in A1)`);
+    if (r.start === true && worldOf(id) !== MAIN_WORLD) (starts[worldOf(id)] || (starts[worldOf(id)] = [])).push(id);
+  }
+  const worlds = new Set(customRoomIds().map(worldOf).filter(w => w !== MAIN_WORLD));
+  for (const w of worlds) {
+    const list = starts[w] || [];
+    if (list.length !== 1) { errors.push(`map ${w}: it needs exactly one start room (has ${list.length ? list.join(', ') : 'none'})`); continue; }
+    const map = CUSTOM.rooms[list[0]].map || [];
+    const ps = map.reduce((n, l) => n + (typeof l === 'string' ? l.split('P').length - 1 : 0), 0);
+    if (ps !== 1) errors.push(`${list[0]}: the start room of map ${w} needs exactly one player start P (has ${ps})`);
+  }
+  const ids = Object.keys(RECTS);
+  for (const a of customRoomIds()) for (const b of ids) {
+    if (a === b || worldOf(a) !== worldOf(b) || (customRoomIds().includes(b) && b < a)) continue;
+    const hit = (RECTS[a] || []).some(([x, y, w, h]) => (RECTS[b] || []).some(([X, Y, W, H]) => x < X + W && x + w > X && y < Y + H && y + h > Y));
+    if (hit) errors.push(`${a}: it overlaps ${b} on the map`);
+  }
+}
+
 // New rooms: a grid per room from its painted map. Call before the doors are carved.
 export function buildCustomRooms(R, errors) {
+  checkWorlds(errors);
   for (const id of customRoomIds()) {
     if (R[id]) { errors.push(`${id}: a shipped room already has this id`); continue; }
     copyMap(id, room(id), CUSTOM.rooms[id].map, errors);
@@ -88,6 +123,7 @@ export function customDoors(R, errors) {
   for (const d of CUSTOM.doors || []) {
     const [a, b, o] = d || [];
     if (!R[a] || !R[b]) { errors.push(`door ${a}-${b}: unknown room`); continue; }
+    if (worldOf(a) !== worldOf(b)) { errors.push(`door ${a}-${b}: the rooms are on different maps`); continue; }
     out.push([a, b, { ...(o && typeof o === 'object' ? { cell: o.cell, off: o.off, size: o.size } : {}), deep: true }]);
   }
   return out;
@@ -115,6 +151,8 @@ const LAYERS = ['sky', 'back', 'front'];
 export function checkArt(R, errors) {
   const art = CUSTOM.sprites || {};
   const sprite = (where, name) => { if (!art[name]) errors.push(`${where}: no drawing called '${name}'`); };
+  // Animation tags and frame times (editor/art/, js/works/art-anim.js).
+  for (const [name, s] of Object.entries(art)) errors.push(...animErrors(name, s));
   for (const [name, b] of Object.entries(CUSTOM.blocks || {})) {
     if (!b || typeof b !== 'object') { errors.push(`block ${name}: not a block`); continue; }
     sprite(`block ${name}`, b.art);
@@ -148,5 +186,59 @@ export function checkArt(R, errors) {
   for (const f of customFoes()) {
     if (f.size != null && !(Number.isInteger(f.size) && f.size >= 1 && f.size <= 4)) errors.push(`enemy ${f.glyph}: size must be 1 to 4`);
     if (f.hp != null && !(Number.isFinite(f.hp) && f.hp >= 1 && f.hp <= 999)) errors.push(`enemy ${f.glyph}: health must be 1 to 999`);
+    if (f.speed != null && !(Number.isFinite(f.speed) && f.speed >= 0.5 && f.speed <= 2)) errors.push(`enemy ${f.glyph}: speed must be 0.5 to 2`);
+    if (f.damage != null && !(Number.isInteger(f.damage) && f.damage >= 1 && f.damage <= 3)) errors.push(`enemy ${f.glyph}: damage must be 1 to 3`);
+    if (f.fight != null) checkFight(f, errors);
   }
+  // A new room's own music and ambience (the editor's Sound section): known game tracks and
+  // room sounds only, so a typo can never reach the game as a silent or wrong room.
+  for (const [id, def] of Object.entries(CUSTOM.rooms || {})) {
+    errors.push(...roomSoundErrors(id, def));
+    // One of the game's bosses in a new room (the Room editor's Boss setting).
+    if (def && def.boss != null && !GAME_BOSSES.includes(def.boss)) errors.push(`${id}: unknown boss '${def.boss}'`);
+  }
+}
+
+// A boss's fight plan (editor/bosses/): 1-3 phases, each starting at a health fraction
+// (1, then falling), each with 1-12 moves from the catalogue in js/works/boss-moves.js, with
+// sane counts and pauses. Only a boss may carry one.
+export function checkFight(f, errors) {
+  const where = `enemy ${f.glyph}: boss fight`;
+  const fight = f.fight;
+  if (!f.boss) { errors.push(`${where}: only a boss can have a fight plan (tick Boss)`); return; }
+  if (!fight || typeof fight !== 'object' || Array.isArray(fight) || !Array.isArray(fight.phases)) {
+    errors.push(`${where}: needs phases, a list of 1 to ${BOSS_FIGHT_LIMITS.maxPhases}`); return;
+  }
+  if (fight.phases.length < 1 || fight.phases.length > BOSS_FIGHT_LIMITS.maxPhases) {
+    errors.push(`${where}: phase count must be 1 to ${BOSS_FIGHT_LIMITS.maxPhases}`); return;
+  }
+  let prev = Infinity;
+  fight.phases.forEach((p, i) => {
+    const at = `${where}, phase ${i + 1}`;
+    if (!p || typeof p !== 'object' || Array.isArray(p)) { errors.push(`${at}: not a phase`); return; }
+    if (!Number.isFinite(p.from)) errors.push(`${at}: needs a start health fraction (from)`);
+    else {
+      if (i === 0 && p.from !== 1) errors.push(`${at}: the first phase starts at full health (from 1)`);
+      if (i > 0 && !(p.from >= BOSS_FIGHT_LIMITS.minFrom && p.from <= BOSS_FIGHT_LIMITS.maxFrom)) errors.push(`${at}: start health must be ${BOSS_FIGHT_LIMITS.minFrom} to ${BOSS_FIGHT_LIMITS.maxFrom}`);
+      if (!(p.from < prev)) errors.push(`${at}: phases must start at lower health each time`);
+      prev = p.from;
+    }
+    if (!Array.isArray(p.moves) || !p.moves.length) { errors.push(`${at}: needs moves`); return; }
+    if (p.moves.length > BOSS_FIGHT_LIMITS.maxMoves) errors.push(`${at}: at most ${BOSS_FIGHT_LIMITS.maxMoves} moves per phase`);
+    p.moves.forEach((mv, j) => {
+      const mat = `${at}, move ${j + 1}`;
+      if (!mv || typeof mv !== 'object' || Array.isArray(mv)) { errors.push(`${mat}: not a move`); return; }
+      const spec = BOSS_MOVES[mv.move];
+      if (!spec) { errors.push(`${mat}: unknown move '${mv.move}'`); return; }
+      if (spec.nLabel) {
+        if (mv.n != null) {
+          const okN = spec.integer ? Number.isInteger(mv.n) : Number.isFinite(mv.n);
+          if (!okN || mv.n < spec.min || mv.n > spec.max) errors.push(`${mat}: ${spec.nLabel.toLowerCase()} must be ${spec.min} to ${spec.max}`);
+        }
+      } else if (mv.n != null) errors.push(`${mat}: '${spec.label}' takes no count`);
+      if (mv.wait != null && !(Number.isFinite(mv.wait) && mv.wait >= 0 && mv.wait <= BOSS_FIGHT_LIMITS.maxPause)) {
+        errors.push(`${mat}: pause after must be 0 to ${BOSS_FIGHT_LIMITS.maxPause} seconds`);
+      }
+    });
+  });
 }

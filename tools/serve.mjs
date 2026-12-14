@@ -182,8 +182,18 @@ async function devApi(req, res) {
   catch (e) { json(res, 500, { ok: false, errors: [e.message] }); }
 }
 
+// The editors moved into one folder each and into the Studio (editor/index.html): old bookmarks
+// and links still land in the right place (the browser keeps the #room=A4 part).
+const OLD_EDITOR_PAGES = {
+  '/editor/rooms.html': '/editor/rooms/', '/editor/sprites.html': '/editor/art/', '/editor/enemies.html': '/editor/enemies/',
+  '/editor/bosses.html': '/editor/bosses/', '/editor/texts.html': '/editor/texts/', '/editor/progress.html': '/editor/progress/',
+  '/editor/analytics.html': '/editor/play-data/', '/editor/index.html': '/editor/',
+};
+
 const server = createServer(async (req, res) => {
   if (req.url.startsWith('/__dev/')) return devApi(req, res);
+  const moved = OLD_EDITOR_PAGES[new URL(req.url, 'http://localhost').pathname];
+  if (moved) { res.writeHead(301, { Location: moved + new URL(req.url, 'http://localhost').search }).end(); return; }
   const file = resolvePath(req.url);
   if (!file) {
     res.writeHead(403).end('Forbidden');

@@ -3,6 +3,7 @@ import { room, R } from './world.mjs';
 
 const doors = globalThis.__WORKS_DOOR_OPTS ??= {};
 doors['B7-B8'] = { off: 23 };
+doors['B1-C13'] = { orient: 'V', off: 10 }; // the spine's west wall, not the lower hall's ceiling
 
 function deck(g, left, right, row) {
   g.fill(left, row, right, row, '=');
@@ -31,7 +32,7 @@ function weight(g, x, top, bottom, radius = 2) {
     .rock(79, 152, 88, 153).rock(82, 154, 88, 156)
     .rock(85, 157, 88, 168).fill(76, 152, 78, 152, '%')
     .rock(61, 136, 69, 137).rock(61, 138, 65, 140)
-    .rock(61, 141, 62, 149).rock(61, 150, 64, 151);
+    .rock(61, 141, 62, 145).rock(61, 150, 64, 151); // rows 146-149: the door to the Bell Chapel (C13)
   deck(g, 67, 74, 156);
   deck(g, 69, 73, 152);
   deck(g, 70, 76, 148);
@@ -230,6 +231,18 @@ function weight(g, x, top, bottom, radius = 2) {
   weight(g, 108, 1, 6, 3);
   g.rock(104, 14, 116, 15).set(110, 13, 'p')
     .rock(123, 13, 137, 15).rock(127, 11, 133, 12).set(130, 10, 'l');
+}
+
+// Mending Loft (optional mini boss: the Stitch Matron). A plain sewing floor off the east end of
+// the Repair Bay: the gate shuts the door tunnel behind you, the floor stays flat so her lunge has
+// to be jumped and her seams sidestepped, and the cracked closet in the east corner holds a Vessel
+// that only appears after the victory.
+{
+  const g = room('B13').hollow();
+  g.rock(1, 1, 3, 11);
+  g.fill(3, 12, 3, 15, 'G');
+  g.rock(4, 1, 8, 2).rock(4, 3, 5, 3).rock(19, 1, 28, 2).rock(23, 3, 28, 4);
+  g.set(17, 15, 'K');
 }
 
 // Lore plates (lead, after authoring).

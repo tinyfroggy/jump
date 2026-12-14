@@ -79,6 +79,10 @@ export const WORKS_UI_INPUT = {
   map(world, ui, input) {
     if (any(input, 'map', 'back', 'menu', 'interact', 'confirm', 'click')) closeUi(world);
   },
+
+  finished(world, ui, input) {
+    if (any(input, 'confirm', 'interact', 'jump', 'click')) { world.works.toTitle = true; closeUi(world); }
+  },
 };
 
 function next(world, ui) {

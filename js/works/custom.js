@@ -1,16 +1,33 @@
-// The developer editors' additions (editor/rooms.html, editor/sprites.html), read by the game and the
+// The developer editors' additions (editor/rooms/, editor/art/), read by the game and the
 // map author tool. Data lives in ./custom-data.js; with it empty, the game is exactly as shipped.
 //
 //   rooms     { [id]: { name, rects: [[x, y, w, h]] (world cells), map: [rows], params?, entries?,
-//               cond?, like? } }   new rooms. id = district letter + number (A9, B12, C10...).
-//               `like`: the shipped room whose ambience the new room borrows (default per district).
+//               cond?, like?, music?, ambience?, world?, start?, worldName? } }   new rooms. id = district
+//               letter + number (A9, B12, C10...). `like`: the shipped room whose ambience the new room
+//               borrows (default per district). `music` / `ambience`: the room's own sound, overriding
+//               the district's music and the borrowed ambience (./room-sound.js lists the choices;
+//               missing = as before).
+//               `world`: the separate map the room belongs to (the Room editor's "New map"); without
+//               it the room is part of The Unending Works. Each separate map has one room with
+//               `start: true` (the player wakes there, sword only) carrying the map's `worldName`.
+//               Separate maps have their own grid and their own save: they never touch the Works.
+//               `boss`: one of the game's bosses (GAME_BOSSES) fights in the room, as in its own room:
+//               the G tiles close while it runs, it hangs at the K anchor, and a gun in the room
+//               appears when it is beaten. Its win is kept per room (bossFlag in ./rooms.js), so it
+//               never counts as beating the original, and a Registrar here does not end the game.
 //   overrides { [id]: { map: [rows], params? } }   a shipped room repainted in the editor (same size).
 //   doors     [[a, b, { cell?, off?, size? }]]     extra doors (at least one room is new); the author
 //               tool carves them like the shipped ones (tools/works/author-works.mjs).
 //   foes      { [glyph]: { name, base, hp, sprite, air } }   new enemy types; glyph is a digit 1-9;
 //               base is a proven behaviour (crawler, sentry, pod, charger, drifter, bulwark).
+//               Optional speed (0.5-2, a multiplier) and damage (1-3, touch and shot damage);
+//               missing means exactly the base behaviour.
 //   foes also: size (1-4: drawn and hit box scale), boss (a name plate and health bar while it is near;
 //               never returns once beaten).
+//   foes boss also: fight { phases: [{ from: 0-1 (health fraction the phase starts at), moves:
+//               [{ move, n?, wait? }] }] } — the Boss editor's attack timeline, 1-3 phases of at
+//               most 12 moves each; move ids and numbers are in ./boss-moves.js, run by
+//               ./boss-fight.js. Without it a boss behaves like its base, as before.
 //   sprites   { [name]: { palette: { ch: '#rrggbb' | null }, frames: [[rows]], fps?, facesLeft?, kind? } }
 //               pixel art in the js/sprites*.js format (any size up to 512 x 512). kind is only a label.
 //   scenery   { [roomId]: { hideSky?, hideWall?, sky?: [top, bottom], items: [item], tiles: { 'c,r': block } } }
@@ -29,13 +46,35 @@ export const CUSTOM = {
   version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {},
   ...(DATA || {}),
 };
+// The game's own bosses (js/works/boss-*.js) a new room may hold (rooms[id].boss).
+export const GAME_BOSSES = ['counterweight', 'registrar', 'clerk'];
 export const FOE_BASES = ['crawler', 'sentry', 'pod', 'charger', 'drifter', 'bulwark'];
 export const AIR_BASES = new Set(['sentry', 'pod', 'drifter']);
 export const FOE_GLYPHS = '123456789';
 export const BASE_SOUND = { crawler: 'salvager', sentry: 'eye', pod: 'carrier', charger: 'piston', drifter: 'tracker', bulwark: 'choir' };
 export const LIKE = { A: 'A2', B: 'B2', C: 'C5' };
 
+// Separate maps. 'main' is The Unending Works; a map id is lower-case letters, digits and dashes.
+export const MAIN_WORLD = 'main';
+export const WORLD_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+const roomWorld = r => (r && typeof r.world === 'string' && WORLD_RE.test(r.world) && r.world !== MAIN_WORLD ? r.world : MAIN_WORLD);
+export const worldOf = id => roomWorld(CUSTOM.rooms[id]);
+// The separate maps: [{ id, name, start }], one per start room, in id order.
+export function customWorlds() {
+  const out = new Map();
+  for (const id of Object.keys(CUSTOM.rooms).filter(i => /^[ABC][0-9]{1,2}$/.test(i)).sort()) {
+    const r = CUSTOM.rooms[id], w = roomWorld(r);
+    if (w === MAIN_WORLD || r.start !== true || out.has(w)) continue;
+    out.set(w, { id: w, name: typeof r.worldName === 'string' && r.worldName.trim() ? r.worldName.trim().slice(0, 40) : w, start: id });
+  }
+  return [...out.values()].sort((a, b) => a.id.localeCompare(b.id));
+}
+
 export const customKind = glyph => `wk_custom${glyph}`;
+// Optional custom-foe speed (multiplier) and damage; the author's checks keep them in range, and
+// anything missing or unusable means exactly the base behaviour.
+export const foeSpeed = f => { const s = Number(f && f.speed); return Number.isFinite(s) ? Math.max(0.5, Math.min(2, s)) : 1; };
+export const foeDamage = f => { const d = Math.round(Number(f && f.damage)); return Number.isFinite(d) ? Math.max(1, Math.min(3, d)) : 1; };
 export const customFoes = () => Object.entries(CUSTOM.foes)
   .filter(([g, f]) => FOE_GLYPHS.includes(g) && g.length === 1 && f && FOE_BASES.includes(f.base))
   .map(([glyph, f]) => ({ glyph, kind: customKind(glyph), ...f, air: f.air ?? AIR_BASES.has(f.base) }));

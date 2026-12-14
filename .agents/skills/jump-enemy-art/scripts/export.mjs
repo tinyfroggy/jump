@@ -25,7 +25,7 @@ for (const s of specs) {
 const kitPath = join(process.cwd(), 'tools/works/browser-kit.mjs');
 if (!existsSync(kitPath)) fail('run from the repo root (tools/works/browser-kit.mjs not found in the current folder)');
 const { chromium, openPage, ready, BASE } = await import(pathToFileURL(kitPath).href);
-const browser = await (await chromium()).launch({ headless: true });
+const browser = await (await chromium()).launch({ headless: true, ...(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : {}) });
 let data;
 try {
   const { page, errors } = await openPage(browser, { viewport: { width: 960, height: 540 }, legacy: {} });

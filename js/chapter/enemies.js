@@ -70,7 +70,7 @@ registerEnemyKind('crawler', {
     if (e.grabbed) { moveBody(world.level, e, dt); return; }
     if (e.stunT > 0 || !e.grounded) e.vx = approach(e.vx, 0, (e.grounded ? 500 : 60) * dt);
     else {
-      e.vx = approach(e.vx, e.dir * FOES.crawler.speed, FOES.crawler.accel * dt);
+      e.vx = approach(e.vx, e.dir * FOES.crawler.speed * (e.speedMul || 1), FOES.crawler.accel * dt);
       if (ledgeOrWall(world, e)) e.dir *= -1;
     }
     gravityStep(world, e, dt);
@@ -90,8 +90,8 @@ registerEnemyKind('drifter', {
     const d = norm(pc.x - c.x, pc.y - c.y);
     const home = norm(e.homeX - e.x, e.homeY - e.y);
     let tx = 0, ty = Math.sin(e.animT * 2.2) * 8;
-    if (d.len < T.aggro && Math.hypot(e.x - e.homeX, e.y - e.homeY) < T.leash) { tx = d.x * T.speed; ty += d.y * T.speed; }
-    else if (home.len > 2) { tx = home.x * T.speed; ty += home.y * T.speed; }
+    if (d.len < T.aggro && Math.hypot(e.x - e.homeX, e.y - e.homeY) < T.leash) { tx = d.x * T.speed * (e.speedMul || 1); ty += d.y * T.speed * (e.speedMul || 1); }
+    else if (home.len > 2) { tx = home.x * T.speed * (e.speedMul || 1); ty += home.y * T.speed * (e.speedMul || 1); }
     if (e.stunT > 0) { tx = 0; ty = 0; }
     e.vx = approach(e.vx, tx, 200 * dt);
     e.vy = approach(e.vy, ty, 200 * dt);
@@ -110,10 +110,10 @@ registerEnemyKind('drifter', {
 registerEnemyKind('sentry', {
   w: 10, h: 10, hp: 3, anchored: true,
   init(e, s) {
-    e.interval = (s && s.interval) || FOES.sentry.interval;
+    e.interval = ((s && s.interval) || FOES.sentry.interval) / (e.speedMul || 1);
     e.fireT = e.interval * 0.6 + ((s && s.phase) || 0);
     e.range = (s && s.range) || FOES.sentry.range;
-    e.orbSpeed = (s && s.speed) || FOES.sentry.orbSpeed;
+    e.orbSpeed = ((s && s.speed) || FOES.sentry.orbSpeed) * (e.speedMul || 1);
   },
   update(world, e, dt) {
     e.x = e.spawnX;
@@ -129,7 +129,7 @@ registerEnemyKind('sentry', {
     if (e.fireT > 0) return;
     e.fireT += e.interval;
     const d = norm(pc.x - c.x, pc.y - c.y);
-    fireHostile(world, e, c.x + d.x * 7, c.y + d.y * 7, d.x * e.orbSpeed, d.y * e.orbSpeed, 4);
+    fireHostile(world, e, c.x + d.x * 7, c.y + d.y * 7, d.x * e.orbSpeed, d.y * e.orbSpeed, 4, { damage: e.damage || 1 });
   },
   render(g, e, world) {
     const warn = e.fireT < FOES.sentry.telegraph && e.stunT <= 0;
@@ -156,7 +156,7 @@ registerEnemyKind('charger', {
     if (e.state === 'patrol') {
       if (e.stunT > 0 || !e.grounded) e.vx = approach(e.vx, 0, 500 * dt);
       else {
-        e.vx = approach(e.vx, e.dir * T.walk, 400 * dt);
+        e.vx = approach(e.vx, e.dir * T.walk * (e.speedMul || 1), 400 * dt);
         if (ledgeOrWall(world, e)) e.dir *= -1;
       }
       const dx = pc.x - c.x;
@@ -170,7 +170,7 @@ registerEnemyKind('charger', {
       e.vx = approach(e.vx, 0, 800 * dt);
       if (e.stateT <= 0) { e.state = 'charge'; e.stateT = T.maxCharge; play('rocketFire', { e }); }
     } else if (e.state === 'charge') {
-      e.vx = e.dir * T.speed;
+      e.vx = e.dir * T.speed * (e.speedMul || 1);
       const aheadX = e.dir > 0 ? e.x + e.w + 1 : e.x - 1;
       if (!world.level.isSolidAt(aheadX, e.y + e.h + 2)) { e.vx = 0; e.state = 'patrol'; e.stunT = 0.4; }
       else if (e.stateT <= 0) e.state = 'patrol';
@@ -228,7 +228,7 @@ registerEnemyKind('bulwark', {
       if (e.turnT >= T.turnDelay) { e.dir = want; e.turnT = 0; }
     } else e.turnT = 0;
     let target = 0;
-    if (e.stunT <= 0 && e.grounded && near && Math.abs(dx) > 10) target = e.dir * T.walk;
+    if (e.stunT <= 0 && e.grounded && near && Math.abs(dx) > 10) target = e.dir * T.walk * (e.speedMul || 1);
     if (target && ledgeOrWall(world, e)) target = 0;
     e.vx = approach(e.vx, target, 300 * dt);
     gravityStep(world, e, dt);
@@ -268,7 +268,7 @@ registerEnemyKind('pod', {
   init(e) { e.contact = false; },
   update(world, e) {
     e.x = e.spawnX;
-    e.y = e.spawnY + Math.round(Math.sin(e.animT * 2.4) * 1.5);
+    e.y = e.spawnY + Math.round(Math.sin(e.animT * 2.4 * (e.speedMul || 1)) * 1.5);
     e.vx = 0;
     e.vy = 0;
     e.grabbed = false;

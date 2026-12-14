@@ -7,6 +7,14 @@ export const metal = {
   A2: ['#211b2e', '#342939', '#513845', '#775553', '#aa8061', '#974c40'],
   A3: ['#151a30', '#252d45', '#38445b', '#52637a', '#829599', '#82504d'],
   A4: ['#211c30', '#37283a', '#4d3644', '#755047', '#b49067', '#965944'],
+  A5: ['#191729', '#2b263b', '#443a4d', '#685966', '#9d8a7b', '#9a5443'],
+  A6: ['#141a2b', '#222d42', '#34475c', '#536d7c', '#88a19c', '#8b5146'],
+  A7: ['#171a2d', '#292c42', '#424258', '#686475', '#a3998c', '#a85a46'],
+  A8: ['#121222', '#201e31', '#353145', '#544e61', '#888284', '#9e4537'],
+  // Vertebrae cast-iron foundry palettes (shadow, casting web, oxidized flange, copper rim, amber glint, ember rust)
+  B1: ['#1c1324', '#331d34', '#542c41', '#864850', '#c47e62', '#cf5c40'],
+  B3: ['#191425', '#2f1f35', '#4d2e43', '#7c4b54', '#b88369', '#c76143'],
+  B4: ['#1d1325', '#351e35', '#572e43', '#8a4a52', '#c78566', '#d46342'],
 };
 
 function rivet(box, x, y, m) {
@@ -40,7 +48,7 @@ function rail({ box }, x, y, m, lip, seed, left, right) {
   }
 }
 
-function grate({ box }, grid, c, r, x, y, m, lip) {
+function grate({ box }, grid, c, r, x, y, m, lip, id) {
   const endL = grid.kind(c - 1, r) !== 'oneway';
   const endR = grid.kind(c + 1, r) !== 'oneway';
   box(black, x, y, 16, 5);
@@ -48,6 +56,7 @@ function grate({ box }, grid, c, r, x, y, m, lip) {
   box(m[4], x, y + 1, 16, 1);
   for (let j = 1; j < 16; j += 4) box(m[2], x + j, y + 2, 2, 2);
   box(m[3], x, y + 4, 16, 1);
+  if (id && id[0] === 'B') box(m[5], x + 1, y + 3, 14, 1);
   if (!endL && !endR) {
     const peg = (c + r) % 2 === 0 ? 3 : 9;
     box(black, x + peg, y + 5, 5, 3);
@@ -141,8 +150,39 @@ function soffit({ box }, x, y, m, seed, left, right) {
   }
 }
 
+// Vertebrae hollow cast-iron masonry: deep recessed foundry coffers with copper underside reflections.
+function casting({ box }, x, y, c, r, m) {
+  const mode = (c * 5 + r * 3) % 7;
+  if (mode === 0 || mode === 3) {
+    // Deep recessed hollow coffer with warm reflected furnace rim along bottom/left.
+    box(m[0], x + 1, y + 1, 14, 14);
+    box(voidInk, x + 3, y + 2, 10, 11);
+    box(m[2], x + 1, y + 1, 2, 13);
+    box(m[3], x + 1, y + 13, 13, 1);
+    box(m[1], x + 4, y + 3, 2, 9);
+    if ((c + r) % 2 === 0) box(m[5], x + 12, y + 2, 2, 4);
+    return;
+  }
+  if (mode === 5) {
+    // Ribbed furnace flue plate with horizontal louver vents.
+    box(m[1], x + 1, y, 14, 16);
+    for (let j = 2; j < 14; j += 4) {
+      box(voidInk, x + 2, y + j, 12, 2);
+      box(m[2], x + 2, y + j + 2, 12, 1);
+    }
+    box(m[3], x + 1, y + 1, 1, 14);
+    return;
+  }
+  // Heavy riveted cast-iron web with paired vertical heat-ribs and oxidized leak streaks.
+  conduits({ box }, x, y, c, r, m);
+  if ((c * 7 + r * 13) % 9 === 0) {
+    box(m[5], x + 3, y + 11, 10, 2);
+    box(m[4], x + 4, y + 12, 4, 1);
+  }
+}
+
 // A single pale split runs through successive courses of the breakable panel.
-function fracture({ box, line }, x, y, r, m) {
+function fracture({ box, line }, x, y, r, m, id) {
   const d = r % 2 ? 1 : -1;
   const mid = x + 8;
   box(m[1], x + 5, y, 6, 16);
@@ -150,22 +190,23 @@ function fracture({ box, line }, x, y, r, m) {
     mid + d, y + 11, mid, y + 15];
   // Keep the dark bevel inside this tile even when its neighbour is air.
   line(voidInk, 2, mid, y + 1, ...path.slice(2));
-  line('#b3c4bd', 1, ...path);
+  line(id && id[0] === 'B' ? '#ebd0ae' : '#b3c4bd', 1, ...path);
   line(m[4], 1, mid - 2 * d, y + 8, mid - 5 * d, y + 7, mid - 6 * d, y + 4);
   line(m[3], 1, mid + d, y + 11, mid + 4 * d, y + 12, mid + 5 * d, y + 10);
 }
 
 export function intakeTile(p, grid, id, c, r, lip) {
   const x = c * 16, y = r * 16, m = metal[id];
-  if (grid.kind(c, r) === 'oneway') return grate(p, grid, c, r, x, y, m, lip);
+  if (grid.kind(c, r) === 'oneway') return grate(p, grid, c, r, x, y, m, lip, id);
   const seed = (c * 31 + r * 17 + c * r * 7) % 101;
   const left = !grid.solid(c - 1, r), right = !grid.solid(c + 1, r);
   p.box(black, x, y, 16, 16);
-  conduits(p, x, y, c, r, m);
+  if (id[0] === 'B') casting(p, x, y, c, r, m);
+  else conduits(p, x, y, c, r, m);
   if (left) jamb(p, x, y, -1, m, seed);
   if (right) jamb(p, x, y, 1, m, seed);
   if (!grid.solid(c, r + 1)) soffit(p, x, y, m, seed, left, right);
-  if (grid.kind(c, r) === 'cracked') fracture(p, x, y, r, m);
+  if (grid.kind(c, r) === 'cracked') fracture(p, x, y, r, m, id);
   else if (!grid.solid(c, r - 1)) rail(p, x, y, m, lip, seed, left, right);
 }
 
@@ -322,6 +363,123 @@ const fittings = {
   A4: {
     drains: [[73, 20, 'seal'], [409, 20, 'seal'], [352, 219, 'mouth', false]],
     braces: [[8, 79, 110, 14], [362, 79, 110, 14], [95, 12, 76, 22], [310, 12, 74, 22]],
+  },
+  A5: {
+    drains: [
+      [48, 16, 'shroud'],
+      [124, 16, 'barred'],
+      [416, 18, 'winch'],
+      [336, 212, 'mouth', false],
+      [888, 16, 'mouth'],
+    ],
+    braces: [
+      [10, 102, 74, 20],
+      [84, 82, 68, 18],
+      [630, 124, 100, 16],
+      [742, 236, 68, 16],
+      [870, 92, 82, 20],
+    ],
+  },
+  A6: {
+    drains: [
+      [48, 14, 'shroud'],
+      [552, 14, 'mouth'],
+      [712, 14, 'barred'],
+      [872, 14, 'mouth'],
+      [48, 210, 'winch', false],
+    ],
+    braces: [
+      [344, 210, 144, 20],
+      [500, 236, 56, 16],
+      [742, 142, 84, 20],
+    ],
+  },
+  A7: {
+    drains: [
+      [64, 16, 'winch'],
+      [416, 16, 'winch'],
+      [440, 742, 'shroud', false],
+    ],
+    braces: [
+      [12, 270, 152, 20],
+      [314, 270, 152, 20],
+      [12, 379, 150, 16],
+      [314, 491, 150, 16],
+      [12, 603, 150, 16],
+      [314, 715, 150, 16],
+      [118, 766, 84, 22],
+    ],
+  },
+  A8: {
+    drains: [
+      [64, 14, 'barred'],
+      [344, 14, 'mouth'],
+      [904, 16, 'shroud'],
+      [344, 210, 'mouth', false],
+    ],
+    braces: [
+      [12, 210, 120, 22],
+      [700, 210, 114, 22],
+      [830, 210, 118, 22],
+    ],
+  },
+  B1: {
+    drains: [
+      [1000, 268, 'winch', false],
+      [1000, 524, 'barred', false],
+      [1352, 662, 'mouth', true],
+      [1004, 782, 'shroud', true],
+      [1396, 1170, 'winch', true],
+      [1396, 1682, 'mouth', true],
+      [1396, 2060, 'barred', true],
+      [1000, 2190, 'shroud', true],
+      [1400, 2560, 'mouth', true],
+      [1400, 2636, 'barred', false],
+    ],
+    braces: [
+      [24, 2436, 128, 22],
+      [240, 2436, 144, 22],
+      [520, 2436, 136, 22],
+      [760, 2436, 120, 22],
+      [392, 2666, 80, 22],
+      [808, 2672, 96, 22],
+      [960, 1082, 152, 20],
+      [960, 1738, 120, 16],
+    ],
+  },
+  B3: {
+    drains: [
+      [64, 14, 'shroud', true],
+      [40, 98, 'barred', false],
+      [752, 4, 'winch', true],
+      [888, 4, 'mouth', true],
+      [432, 194, 'mouth', false],
+    ],
+    braces: [
+      [786, 16, 72, 22],
+      [346, 224, 60, 22],
+      [458, 224, 62, 22],
+      [684, 155, 118, 16],
+      [822, 155, 124, 16],
+    ],
+  },
+  B4: {
+    drains: [
+      [872, 14, 'winch', true],
+      [928, 14, 'shroud', true],
+      [56, 174, 'barred', false],
+      [48, 390, 'mouth', false],
+      [896, 276, 'winch', true],
+    ],
+    braces: [
+      [810, 70, 136, 20],
+      [12, 154, 148, 18],
+      [332, 266, 104, 18],
+      [796, 268, 148, 18],
+      [70, 378, 108, 18],
+      [348, 512, 108, 22],
+      [474, 512, 106, 22],
+    ],
   },
 };
 

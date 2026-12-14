@@ -1,5 +1,5 @@
 // Add someone's editor work to the editor data in this copy, without a browser: the same safe merge
-// as Room editor › Import › "Add it to my work" (editor/merge.js), for agents and for git conflicts.
+// as Room editor › Import › "Add it to my work" (editor/shared/merge.js), for agents and for git conflicts.
 //
 //   node tools/works/merge-editor-data.mjs <work>                  add <work> on top of this copy's data
 //   node tools/works/merge-editor-data.mjs <work> --prefer-added   rooms changed on both sides: take <work>'s
@@ -18,7 +18,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mergeWork } from '../../editor/merge.js';
+import { mergeWork } from '../../editor/shared/merge.js';
 import { RECTS } from '../../js/works/layout.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');

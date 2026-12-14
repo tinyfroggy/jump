@@ -11,6 +11,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeSim } from './harness.mjs';
 import { works, saveMod } from './works-kit.mjs';
 import { CUSTOM } from '../js/works/custom.js';
+import { RECTS } from '../js/works/layout.js';
+import { moveRoom } from '../editor/rooms/room-move.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const EMPTY = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
@@ -39,9 +41,26 @@ function oneCell(extra = []) {
 const ART = { pic: { palette: { '.': null, a: '#ff0000' }, frames: [['aa', 'a.']] } };
 const A9 = (extra) => ({ name: 'Test Annex', rects: [[1, 11, 1, 1]], map: oneCell(extra), params: {} });
 
-test('editors: the repository ships empty editor data (the game is exactly as authored)', () => {
-  for (const k of ['rooms', 'overrides', 'foes', 'sprites', 'scenery', 'blocks', 'reskins']) assert.deepEqual(Object.keys(CUSTOM[k]), [], k);
-  assert.deepEqual(CUSTOM.doors, []);
+test('editors: the repository editor data is well-formed (every foe and sprite validates)', () => {
+  assert.equal(CUSTOM.version, 1);
+  for (const [glyph, foe] of Object.entries(CUSTOM.foes || {})) {
+    assert.match(glyph, /^[1-9]$/, `foe glyph ${glyph}`);
+    assert.ok(foe && typeof foe === 'object', `foe ${glyph}`);
+    if (foe.sprite) assert.ok(CUSTOM.sprites && CUSTOM.sprites[foe.sprite], `foe ${glyph} missing sprite ${foe.sprite}`);
+  }
+  for (const [name, spr] of Object.entries(CUSTOM.sprites || {})) {
+    assert.ok(spr && Array.isArray(spr.frames) && spr.frames.length > 0, `sprite ${name} frames`);
+    assert.ok(spr.palette && typeof spr.palette === 'object', `sprite ${name} palette`);
+    const w = spr.frames[0][0].length, h = spr.frames[0].length;
+    assert.ok(w > 0 && w <= 512 && h > 0 && h <= 512, `sprite ${name} dimensions`);
+    for (const f of spr.frames) {
+      assert.equal(f.length, h, `sprite ${name} frame height`);
+      for (const row of f) {
+        assert.equal(row.length, w, `sprite ${name} row width`);
+        for (const ch of row) assert.ok(ch in spr.palette, `sprite ${name} unknown palette char ${ch}`);
+      }
+    }
+  }
 });
 
 test('editors: with empty data the author tool reproduces the shipped room maps byte for byte', () => {
@@ -62,6 +81,8 @@ test('editors: a new room, its door and a new enemy type are built into the maps
     sprites: { biter: { palette: { '.': null, a: '#e0614b' }, frames: [['.aa.', 'aaaa']] } },
   };
   data.rooms.A9.params = { S: ['hello'] };
+  data.rooms.A9.music = 'registry';   // the room's own sounds (editor/rooms/sound-picker.js) pass the checks
+  data.rooms.A9.ambience = 'B5';
   const s = sandbox(data);
   try {
     assert.ok(s.author('--check').ok, 'check mode passes');
@@ -79,6 +100,19 @@ test('editors: a new room, its door and a new enemy type are built into the maps
     const before = await import(`../js/works/room-maps.js?t=${Math.random()}`);
     for (const id of Object.keys(before.MAPS)) if (id !== 'A6') assert.deepEqual(MAPS[id], before.MAPS[id], id);
   } finally { s.done(); }
+});
+
+test('editors: a new room\'s own ambience wins over its `like` room sound in the game', async () => {
+  const own = sandbox({ ...EMPTY, rooms: { A9: { ...A9(), like: 'A3', ambience: 'B5' } } });
+  try {
+    const { ROOMS } = await import(`${pathToFileURL(join(own.dir, 'js/works/audio/ambience.js')).href}?t=${Math.random()}`);
+    assert.equal(ROOMS.A9, ROOMS.B5, 'the chosen room sound');
+  } finally { own.done(); }
+  const liked = sandbox({ ...EMPTY, rooms: { A9: { ...A9(), like: 'A3' } } });
+  try {
+    const { ROOMS } = await import(`${pathToFileURL(join(liked.dir, 'js/works/audio/ambience.js')).href}?t=${Math.random()}`);
+    assert.equal(ROOMS.A9, ROOMS.A3, 'without its own ambience, the `like` room sound as before');
+  } finally { liked.done(); }
 });
 
 test('editors: bad data is refused with a message that names the room and tile, and writes nothing', () => {
@@ -99,6 +133,12 @@ test('editors: bad data is refused with a message that names the room and tile, 
     [{ ...EMPTY, sprites: ART, scenery: { A2: { items: [], tiles: { '5,5': 'brick' } } } }, /no block called 'brick' at 5,5/],
     [{ ...EMPTY, sprites: ART, reskins: { weapon_pistol: 'gun' } }, /reskin weapon_pistol: no drawing called 'gun'/],
     [{ ...EMPTY, sprites: ART, foes: { 1: { name: 'Big', base: 'crawler', hp: 2000, sprite: 'pic', boss: true } } }, /enemy 1: health must be 1 to 999/],
+    [{ ...EMPTY, sprites: ART, foes: { 1: { name: 'Fast', base: 'crawler', hp: 3, sprite: 'pic', speed: 3 } } }, /enemy 1: speed must be 0\.5 to 2/],
+    [{ ...EMPTY, sprites: ART, foes: { 1: { name: 'Slow', base: 'crawler', hp: 3, sprite: 'pic', speed: 0.4 } } }, /enemy 1: speed must be 0\.5 to 2/],
+    [{ ...EMPTY, sprites: ART, foes: { 1: { name: 'Hard', base: 'crawler', hp: 3, sprite: 'pic', damage: 4 } } }, /enemy 1: damage must be 1 to 3/],
+    [{ ...EMPTY, sprites: ART, foes: { 1: { name: 'Odd', base: 'crawler', hp: 3, sprite: 'pic', damage: 1.5 } } }, /enemy 1: damage must be 1 to 3/],
+    [{ ...EMPTY, rooms: { A9: { ...A9(), music: 'nope' } } }, /A9: unknown music 'nope'/],
+    [{ ...EMPTY, rooms: { A9: { ...A9(), ambience: 'drips' } } }, /A9: unknown ambience 'drips'/],
   ];
   for (const [data, want] of cases) {
     const s = sandbox(data);
@@ -111,13 +151,68 @@ test('editors: bad data is refused with a message that names the room and tile, 
   }
 });
 
+test('editors: lava or spikes can replace a new room\'s default ground right to the edge (air there is still refused)', async () => {
+  // The Room editor's new room has a two-row rock floor (rows 15 and 16). Painting lava over all of
+  // it, spikes into the walls and ceiling, is a sealed room: the edge tiles are hazards, not holes.
+  const extra = [];
+  for (let c = 1; c < CW - 1; c++) { extra.push({ c, r: CH - 2, ch: '~' }, { c, r: CH - 1, ch: '~' }); }
+  for (let r = 3; r <= 5; r++) extra.push({ c: 0, r, ch: '>' }, { c: CW - 1, r, ch: '<' });
+  for (let c = 12; c <= 15; c++) extra.push({ c, r: 0, ch: 'v' });
+  extra.push({ c: 5, r: 9, ch: 'S' });
+  const s = sandbox({ ...EMPTY, rooms: { A9: A9(extra) }, doors: [['A9', 'A6', {}]] });
+  try {
+    const r = s.author();
+    assert.ok(r.ok, r.out);
+    const { MAPS } = await s.maps();
+    assert.equal(MAPS.A9[CH - 1].slice(1, CW - 1), '~'.repeat(CW - 2), 'the bottom edge row is lava');
+    assert.equal(MAPS.A9[0].slice(12, 16), 'vvvv', 'spikes in the ceiling edge');
+  } finally { s.done(); }
+  // A plain gap in the edge is still an accidental opening, and the message says how to fix it.
+  const holes = sandbox({ ...EMPTY, rooms: { A9: A9([{ c: 8, r: CH - 1, ch: '.' }]) } });
+  try {
+    const r = holes.author('--check');
+    assert.equal(r.ok, false);
+    assert.match(r.out, /A9: opening at 8,16 is not a door \(fill the room's edge with rock, lava or spikes/);
+  } finally { holes.done(); }
+});
+
+test('editors: a new room placed in the wrong spot can be moved, and its doors follow', () => {
+  // A9 was placed left of A6 with a door to it; it belongs left of A8, one row down.
+  const data = { ...EMPTY, rooms: { A9: A9([{ c: 10, r: 14, ch: 'c' }]) }, doors: [['A9', 'A6', {}]] };
+  data.scenery = { A9: { items: [{ art: 'pic', layer: 'back', x: 40, y: 30 }] } };
+  data.sprites = ART;
+  const map = data.rooms.A9.map.slice();
+  // Not onto another room, not off the map, and never a shipped room.
+  assert.deepEqual(moveRoom(data, RECTS, 'A9', 1, 10), { ok: false, why: 'That spot overlaps A1.' });
+  assert.equal(moveRoom(data, RECTS, 'A9', -1, 11).ok, false);
+  assert.match(moveRoom(data, RECTS, 'A2', 0, 20).why, /Only your new rooms/);
+  assert.deepEqual(data.rooms.A9.rects, [[1, 11, 1, 1]], 'a refused move changes nothing');
+  const r = moveRoom(data, RECTS, 'A9', 1, 12);
+  assert.deepEqual(r, { ok: true, dropped: ['A6'], kept: [], added: 'A8' });
+  assert.deepEqual(data.rooms.A9.rects, [[1, 12, 1, 1]]);
+  assert.deepEqual(data.doors, [['A9', 'A8', {}]]);
+  assert.deepEqual(data.rooms.A9.map, map, 'the tiles and enemies move with the room');
+  assert.equal(data.scenery.A9.items[0].x, 40, 'and its art layers');
+  // The moved room passes the game's own map checks.
+  const s = sandbox(data);
+  try { const a = s.author('--check'); assert.ok(a.ok, a.out); } finally { s.done(); }
+
+  // A door that stays but lands on another wall starts again at the default place; its size is kept.
+  const two = { ...EMPTY, rooms: { A9: { ...A9(), rects: [[0, 20, 1, 1]] }, A10: { ...A9(), rects: [[1, 20, 1, 1]] } }, doors: [['A9', 'A10', { off: 3, size: 3 }]] };
+  assert.deepEqual(moveRoom(two, RECTS, 'A9', 1, 21), { ok: true, dropped: [], kept: ['A10'], added: null });
+  assert.deepEqual(two.doors, [['A9', 'A10', { size: 3 }]]);
+  // Moving off by itself (no neighbour) leaves it without doors until it gets one.
+  assert.deepEqual(moveRoom(two, RECTS, 'A9', 5, 25), { ok: true, dropped: ['A10'], kept: [], added: null });
+  assert.deepEqual(two.doors, []);
+});
+
 test('editors: art layers, drawn blocks, reskins and a big boss pass and leave the maps untouched', () => {
   const s = sandbox({
     ...EMPTY, sprites: ART,
     scenery: { A2: { hideSky: true, sky: ['#000000', '#223344'], items: [{ art: 'pic', layer: 'sky', x: 40, y: 20, depth: 0 }, { art: 'pic', layer: 'front', x: 0, y: 200, repeat: 32 }], tiles: { '3,15': 'brick' } } },
     blocks: { brick: { art: 'pic', base: '#' } },
     reskins: { weapon_pistol: 'pic', wk_salvager: 'pic' },
-    foes: { 1: { name: 'Big One', base: 'charger', hp: 300, sprite: 'pic', size: 3, boss: true } },
+    foes: { 1: { name: 'Big One', base: 'charger', hp: 300, sprite: 'pic', size: 3, boss: true, speed: 1.5, damage: 2 } },
   });
   try {
     const r = s.author();
