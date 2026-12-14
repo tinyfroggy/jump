@@ -559,7 +559,7 @@ test('hound: a real Hook shot catches it mid-crouch and the crouch is called off
 });
 
 // --- combat ------------------------------------------------------------------------------------
-test('hound: four gun hits kill it; one sword slash kills it; a dead one is harmless', () => {
+test('hound: four gun hits kill it; a sword slash does 1 damage (4 HP); a dead one is harmless', () => {
   const g = start('ZD1', 4);
   for (let i = 0; i < 3; i++) damageEnemy(g.s.world, g.e, 1, 'pistol');
   assert.equal(g.e.dead, false);
@@ -571,13 +571,14 @@ test('hound: four gun hits kill it; one sword slash kills it; a dead one is harm
   const w = start('ZD1', 4);
   assert.equal(w.e.hp, 4);
   damageEnemy(w.s.world, w.e, 1, 'sword');
-  assert.equal(w.e.dead, true, 'the Works sword rule: one slash kills an ordinary foe');
+  assert.equal(w.e.dead, false, 'the Works sword rule: only fodder (<= 2 HP) dies in one slash');
+  assert.equal(w.e.hp, 3, 'a sword slash does normal damage to the hound');
 
   // A hound killed in the middle of its rush leaves nothing behind that can hurt.
   const m = start('ZD1', 36);
   inPhase(m.s, m.e, PH.rush);
   const hp = m.s.run.hp;
-  damageEnemy(m.s.world, m.e, 1, 'sword');
+  for (let i = 0; i < 4; i++) damageEnemy(m.s.world, m.e, 1, 'sword');
   assert.equal(m.e.dead, true);
   m.s.step(60);
   assert.equal(foeHurts(m.e), false);
@@ -597,7 +598,7 @@ test('hound: a real pistol shot hurts it and interrupts its crouch', () => {
   assert.equal(foeHurts(e), false);
 });
 
-test('hound: a real sword slash on the hound in its recovery kills it', () => {
+test('hound: a real sword slash on the hound in its recovery hurts it for 1 and does not kill it', () => {
   const { s, e } = start('ZD1', 36);
   for (let i = 0; i < 1500 && e.state !== PH.recover; i++) { safe(s); s.step(1); }
   assert.equal(e.state, PH.recover);
@@ -607,8 +608,9 @@ test('hound: a real sword slash on the hound in its recovery kills it', () => {
   const pc = mid(s.p), c2 = mid(e);
   s.aim(c2.x - pc.x, c2.y - pc.y);
   s.input.tap('sword');
-  for (let i = 0; i < 20 && !e.dead; i++) { safe(s); s.step(1); }
-  assert.equal(e.dead, true, 'the slash killed it');
+  for (let i = 0; i < 20 && e.hp === 4; i++) { safe(s); s.step(1); }
+  assert.equal(e.dead, false, 'the slash did not kill the 4 HP hound');
+  assert.equal(e.hp, 3, 'the slash did normal damage');
 });
 
 // --- repeatability -----------------------------------------------------------------------------

@@ -300,7 +300,7 @@ test('veil: a hit while it marks calls the attack off; a hit mid-dive ends the d
   assert.equal(b.s.run.hp, hpB, 'the stunned Saint did not hurt the player');
 });
 
-test('veil: five gun hits kill it; one sword slash kills it; a dead one is harmless', () => {
+test('veil: five gun hits kill it; a sword slash does 1 damage (5 HP is no fodder); a dead one is harmless', () => {
   const g = start('ZV2', 19);
   for (let i = 0; i < 4; i++) damageEnemy(g.s.world, g.e, 1, 'pistol');
   assert.equal(g.e.dead, false);
@@ -312,10 +312,11 @@ test('veil: five gun hits kill it; one sword slash kills it; a dead one is harml
   const w = start('ZV2', 19);
   assert.equal(w.e.hp, 5);
   damageEnemy(w.s.world, w.e, 1, 'sword');
-  assert.equal(w.e.dead, true, 'the Works sword rule: one slash kills an ordinary foe');
+  assert.equal(w.e.dead, false, 'the Works sword rule: only fodder (<= 2 HP) dies in one slash');
+  assert.equal(w.e.hp, 4, 'a sword slash does normal damage to the Veil Saint');
 });
 
-test('veil: a real sword slash on the spent Saint kills it', () => {
+test('veil: a real sword slash on the spent Saint hurts it for 1 and does not kill it', () => {
   const { s, e } = start('ZV1', 28);
   for (let i = 0; i < 1500 && e.state !== PH.spent; i++) { safe(s); s.step(1); }
   assert.equal(e.state, PH.spent);
@@ -326,6 +327,7 @@ test('veil: a real sword slash on the spent Saint kills it', () => {
   const pc = mid(s.p), c2 = mid(e);
   s.aim(c2.x - pc.x, c2.y - pc.y);
   s.input.tap('sword');
-  for (let i = 0; i < 20 && !e.dead; i++) { safe(s); s.step(1); }
-  assert.equal(e.dead, true, 'the slash killed it');
+  for (let i = 0; i < 20 && e.hp === 5; i++) { safe(s); s.step(1); }
+  assert.equal(e.dead, false, 'the slash did not kill the 5 HP Saint');
+  assert.equal(e.hp, 4, 'the slash did normal damage');
 });
