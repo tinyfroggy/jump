@@ -33,6 +33,20 @@ let cutting = false;         // Art layers: cutting a piece out of the room's pa
 const isNewId = id => !!data.rooms[id];
 const shippedIds = () => Object.keys(RECTS).filter(id => !data.rooms[id] && !savedNew.has(id));
 const allIds = () => [...shippedIds(), ...Object.keys(data.rooms)];
+// Maps: the game's own (The Unending Works, 'main') and the separate maps made here. A room of a
+// separate map has rooms[id].world; its start room (start: true) holds the map's name and the P
+// the player wakes at. Each map has its own grid, so its rooms may sit on cells the others use.
+const MAIN = 'main';
+const WORLD_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+const worldOfId = id => (data.rooms[id] && data.rooms[id].world) || MAIN;
+const curWorld = () => (cur ? worldOfId(cur.id) : MAIN);
+const worldIds = (w = curWorld()) => allIds().filter(id => worldOfId(id) === w);
+function editorMaps() {
+  return Object.entries(data.rooms).filter(([, r]) => r.start === true && r.world && r.world !== MAIN)
+    .map(([id, r]) => ({ id: r.world, name: r.worldName || r.world, start: id }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+const mapName = w => (w === MAIN ? 'The Unending Works' : (editorMaps().find(m => m.id === w) || { name: w }).name);
 const rectsOf = id => (data.rooms[id] ? data.rooms[id].rects : RECTS[id]) || [];
 function boxOf(id) {
   const rs = rectsOf(id);
@@ -47,7 +61,7 @@ const inCells = (c, r) => cur.cells.some(k => c >= k.c0 && c <= k.c1 && r >= k.r
 // The same geometry as tools/works/author-works.mjs: the shared wall of two rooms' cell rectangles.
 function sharedWall(a, b) { return wallBetween(rectsOf(a), rectsOf(b)); }
 const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i);
-const neighbours = id => allIds().filter(o => o !== id && sharedWall(id, o));
+const neighbours = id => worldIds(worldOfId(id)).filter(o => o !== id && sharedWall(id, o));
 // Openings of the editor's own doors in room `id`: { to, side, wall, a, b, k (index in data.doors) }.
 function editorDoors(id) {
   const out = [];
@@ -517,14 +531,34 @@ function buildBrushes() {
 }
 function roomLabel(id) {
   const n = data.rooms[id] ? data.rooms[id].name : ROOMS[id] ? ROOMS[id].name : id;
-  return `${id} · ${n}${data.rooms[id] ? ' (new)' : data.overrides[id] ? ' (edited)' : ''}`;
+  const r = data.rooms[id];
+  return `${id} · ${n}${r && r.start ? ' (start)' : r && worldOfId(id) === MAIN ? ' (new)' : data.overrides[id] ? ' (edited)' : ''}`;
+}
+// The map picker over the world map: the game's own map, each separate map, and "New map…".
+const lastInMap = {}; // map id -> the room last open there
+function renderWorldPicker() {
+  const sel = $('#world'), w = curWorld();
+  sel.replaceChildren(h('option', { value: MAIN }, 'Map: The Unending Works (the game)'),
+    ...editorMaps().map(m => h('option', { value: m.id }, `Map: ${m.name}`)),
+    h('option', { value: '+new' }, '+ New map…'));
+  sel.value = w;
+  lastInMap[w] = cur.id;
+}
+function pickWorld(w) {
+  if (w === '+new') { $('#world').value = curWorld(); return newMapDialog(); }
+  if (w === curWorld()) return;
+  const m = editorMaps().find(x => x.id === w);
+  const back = lastInMap[w];
+  openRoom(back && worldIds(w).includes(back) ? back : w === MAIN ? 'A1' : m.start);
 }
 function refreshUi() {
   const sel = $('#room');
-  const ship = shippedIds(), mine = Object.keys(data.rooms);
+  const ship = shippedIds(), mine = Object.keys(data.rooms).filter(id => worldOfId(id) === MAIN), maps = editorMaps();
   sel.replaceChildren(h('optgroup', { label: 'Shipped rooms' }, ship.map(id => h('option', { value: id }, roomLabel(id)))),
-    ...(mine.length ? [h('optgroup', { label: 'New rooms' }, mine.map(id => h('option', { value: id }, roomLabel(id))))] : []));
+    ...(mine.length ? [h('optgroup', { label: 'New rooms' }, mine.map(id => h('option', { value: id }, roomLabel(id))))] : []),
+    ...maps.map(m => h('optgroup', { label: `Map: ${m.name}` }, worldIds(m.id).map(id => h('option', { value: id }, roomLabel(id))))));
   sel.value = cur.id;
+  renderWorldPicker();
   const from = $('#from');
   from.replaceChildren(h('option', { value: '' }, 'arrive: default'), ...doorsOf(cur.id).map(d => h('option', { value: d.to }, `from ${d.to}`)));
   buildBrushes(); renderProps(); renderDoors(); renderParams(); renderArt(); drawMap(); draw();
@@ -539,8 +573,18 @@ function renderProps() {
     out.push(h('div', { class: 'row' }, h('label', {}, 'Sounds'), h('select', { onchange: e => { r.like = e.target.value || undefined; setDirty(true); } },
       h('option', { value: '' }, 'district default'), ...shippedIds().map(s => h('option', { value: s, selected: r.like === s }, `like ${s} ${ROOMS[s] ? ROOMS[s].name : ''}`)))));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Size'), `${b.w} x ${b.h} screens (${b.cols} x ${b.rows} tiles)`));
-    out.push(h('div', { class: 'row' }, h('button', { 'data-icon': 'pan', title: 'Pick a new spot for this room on the world map. Its tiles, enemies and art move with it.', onclick: () => startMove(id) }, 'Move on the map'),
-      h('button', { class: 'danger', onclick: () => deleteRoom(id) }, 'Delete room')));
+    if (r.start) {
+      out.push(h('div', { class: 'row' }, h('label', {}, 'Map'), h('input', { value: r.worldName || '', title: 'The map\'s name, shown on the title screen under Your maps',
+        oninput: e => { r.worldName = e.target.value; setDirty(true); }, onchange: refreshUi }), h('span', { class: 'badge' }, 'start')));
+      out.push(h('div', { class: 'hint' }, 'The player wakes here at P with the sword only. Add rooms with New room: they join this map.'));
+      out.push(h('div', { class: 'row' }, h('button', { onclick: () => playMap(r.world) }, 'Play this map from the start')));
+      out.push(h('div', { class: 'row' }, h('button', { class: 'danger', onclick: () => deleteMap(r.world) }, 'Delete this map')));
+    } else {
+      if (worldOfId(id) !== MAIN) out.push(h('div', { class: 'row' }, h('label', {}, 'Map'), mapName(worldOfId(id))));
+      // Moving checks for overlaps on the main world map only, so it is offered for main-map rooms.
+      const move = worldOfId(id) === MAIN ? h('button', { 'data-icon': 'pan', title: 'Pick a new spot for this room on the world map. Its tiles, enemies and art move with it.', onclick: () => startMove(id) }, 'Move on the map') : '';
+      out.push(h('div', { class: 'row' }, move, h('button', { class: 'danger', onclick: () => deleteRoom(id) }, 'Delete room')));
+    }
     out.push(h('div', { class: 'hint', 'data-fold': '' }, 'A new room uses its district\'s sky and terrain look with a bare back wall: dress it up in Art layers (Tab).'));
   } else {
     out.push(h('div', { class: 'row' }, h('label', {}, 'Id'), h('b', {}, id), data.overrides[id] ? h('span', { class: 'badge' }, 'edited') : ''));
@@ -602,8 +646,8 @@ function renderParams() {
 const mapCv = $('#map'), mg = mapCv.getContext('2d');
 let mapScale = 8, mapHover = null;
 function mapBounds() {
-  const rs = allIds().flatMap(id => rectsOf(id));
-  return { w: Math.max(...rs.map(r => r[0] + r[2])) + 3, h: Math.max(...rs.map(r => r[1] + r[3])) + 3 };
+  const rs = worldIds().flatMap(id => rectsOf(id));
+  return { w: Math.max(12, ...rs.map(r => r[0] + r[2] + 3)), h: Math.max(10, ...rs.map(r => r[1] + r[3] + 3)) };
 }
 function drawMap() {
   const B = mapBounds();
@@ -614,7 +658,7 @@ function drawMap() {
   for (let x = 0; x <= B.w; x++) { mg.beginPath(); mg.moveTo(x * s + .5, 0); mg.lineTo(x * s + .5, B.h * s); mg.stroke(); }
   for (let y = 0; y <= B.h; y++) { mg.beginPath(); mg.moveTo(0, y * s + .5); mg.lineTo(B.w * s, y * s + .5); mg.stroke(); }
   const DC = { A: '#5a7a9a', B: '#9a6a4a', C: '#7a5a8a' };
-  for (const id of allIds()) {
+  for (const id of worldIds()) {
     const mine = !!data.rooms[id], sel = cur && id === cur.id;
     for (const [x, y, w, hh] of rectsOf(id)) {
       mg.fillStyle = sel ? '#f2c46d' : mine ? '#c8a050' : DC[id[0]] || '#666';
@@ -638,7 +682,7 @@ function drawMap() {
 }
 function canPlace(x, y, w, hh) {
   if (x < 0 || y < 0) return false;
-  for (const id of allIds()) for (const [rx, ry, rw, rh] of rectsOf(id)) if (x < rx + rw && x + w > rx && y < ry + rh && y + hh > ry) return false;
+  for (const id of worldIds()) for (const [rx, ry, rw, rh] of rectsOf(id)) if (x < rx + rw && x + w > rx && y < ry + rh && y + hh > ry) return false;
   return true;
 }
 mapCv.addEventListener('pointermove', e => { const r = mapCv.getBoundingClientRect(); mapHover = [Math.floor((e.clientX - r.left) / mapScale), Math.floor((e.clientY - r.top) / mapScale)]; if (placing) drawMap(); });
@@ -660,7 +704,7 @@ mapCv.addEventListener('click', () => {
     placing = null; $('#maphint').textContent = 'Click a room to open it.';
     return;
   }
-  const id = allIds().find(i => rectsOf(i).some(([rx, ry, rw, rh]) => x >= rx && x < rx + rw && y >= ry && y < ry + rh));
+  const id = worldIds().find(i => rectsOf(i).some(([rx, ry, rw, rh]) => x >= rx && x < rx + rw && y >= ry && y < ry + rh));
   if (id) openRoom(id);
 });
 
@@ -879,6 +923,7 @@ function createRoom({ district, name, w, h: hh, x, y }) {
   const cols = w * CW, rows = hh * CH;
   const map = Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => r === 0 || c === 0 || c === cols - 1 || r >= rows - 2 ? '#' : '.').join(''));
   data.rooms[id] = { name, rects: [[x, y, w, hh]], map, params: {} };
+  if (curWorld() !== MAIN) data.rooms[id].world = curWorld();
   etrack('new_room', { id, district, w, h: hh });
   const n = neighbours(id)[0];
   if (n) data.doors.push([id, n, {}]);
@@ -886,12 +931,66 @@ function createRoom({ district, name, w, h: hh, x, y }) {
   openRoom(id);
   toast(n ? `${id} created with a door to ${n}` : `${id} created: it has no neighbour yet, so no door`);
 }
+// A separate map: one start room (P on its floor, the default ground) at the top left of its own
+// grid. Everything else is up to the designer; the player starts there with the sword only.
+function mapIdFor(name) {
+  const base = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 28) || 'map';
+  const used = new Set([MAIN, ...Object.values(data.rooms).map(r => r.world).filter(Boolean)]);
+  let id = WORLD_RE.test(base) ? base : `map-${base}`.slice(0, 28);
+  for (let n = 2; used.has(id); n++) id = `${base.slice(0, 24)}-${n}`;
+  return id;
+}
+function newMapDialog() {
+  const dlg = $('#dlg');
+  const name = h('input', { value: 'My Map', style: 'width:220px' });
+  const pick = h('select', {}, h('option', { value: 'A' }, 'A · The Intake (cold iron, daylight)'), h('option', { value: 'B' }, 'B · The Vertebrae (furnace, bone)'), h('option', { value: 'C' }, 'C · The Registry (paper, membrane)'));
+  const w = h('input', { type: 'number', min: 1, max: 6, value: 1 }), hh = h('input', { type: 'number', min: 1, max: 6, value: 1 });
+  const go = () => { dlg.close(); createMap({ name: name.value.trim() || 'My Map', district: pick.value, w: Math.max(1, Math.min(6, +w.value | 0)), h: Math.max(1, Math.min(6, +hh.value | 0)) }); };
+  dlg.replaceChildren(h('h3', {}, 'New map'),
+    h('p', { class: 'hint', style: 'max-width:440px' }, 'A map of your own, apart from the game\'s. It starts as one room: the player wakes there with the sword only. Then add rooms, doors, enemies and items as you like. It shows on the title screen under Your maps.'),
+    h('div', { class: 'row' }, h('label', {}, 'Map name'), name),
+    h('div', { class: 'row' }, h('label', {}, 'Start room look'), pick),
+    h('div', { class: 'row' }, h('label', {}, 'Width'), w, infoTip('screens (30 tiles each)')),
+    h('div', { class: 'row' }, h('label', {}, 'Height'), hh, infoTip('screens (17 tiles each)')),
+    h('div', { class: 'row' }, h('button', { class: 'primary', onclick: go }, 'Create the map'), h('button', { onclick: () => dlg.close() }, 'Cancel')));
+  name.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+  dlg.showModal();
+  name.select();
+}
+function createMap({ name, district, w, h: hh }) {
+  const id = nextId(district);
+  if (!id) return toast('No free room id in that district.');
+  const world = mapIdFor(name), cols = w * CW, rows = hh * CH;
+  const map = Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => r === 0 || c === 0 || c === cols - 1 || r >= rows - 2 ? '#' : c === 3 && r === rows - 3 ? 'P' : '.').join(''));
+  data.rooms[id] = { name: 'Start', rects: [[1, 1, w, hh]], map, params: {}, world, start: true, worldName: name };
+  etrack('new_map', { id, world, district, w, h: hh });
+  setDirty(true);
+  openRoom(id);
+  toast(`Map "${name}" created. ${id} is its start room: the player wakes at P with the sword.`, 5000);
+}
+function deleteMap(world) {
+  const ids = worldIds(world);
+  if (!confirm(`Delete the map "${mapName(world)}" and all its rooms (${ids.join(', ')})?`)) return;
+  for (const id of ids) { delete data.rooms[id]; delete open[id]; delete data.scenery[id]; }
+  data.doors = data.doors.filter(([a, b]) => !ids.includes(a) && !ids.includes(b));
+  setDirty(true);
+  openRoom('A1');
+}
+// Play a separate map from its start room as a new player would: the sword only, nothing saved.
+async function playMap(world) {
+  const m = editorMaps().find(x => x.id === world);
+  if (!m) return;
+  if (dirty && !(await save())) return toast('Fix the problems first (see Checks).');
+  window.open(`../?playtest=${m.start}&grant=none`, 'jump-playtest');
+}
 function deleteRoom(id) {
   if (!confirm(`Delete ${id} (${data.rooms[id].name}) and its doors?`)) return;
+  const w = worldOfId(id);
   delete data.rooms[id]; delete open[id];
   data.doors = data.doors.filter(([a, b]) => a !== id && b !== id);
   setDirty(true);
-  openRoom(shippedIds()[0]);
+  const m = editorMaps().find(x => x.id === w);
+  openRoom(m ? m.start : shippedIds()[0]);
 }
 function revert(id) {
   if (!confirm(`Throw away your changes to ${id}? It goes back to the shipped map when you save.`)) return;
@@ -998,7 +1097,7 @@ function help() {
   const dlg = $('#dlg');
   dlg.replaceChildren(h('h3', {}, 'Room editor'),
     h('table', { class: 'help' }, rows.map(([a, b]) => h('tr', {}, h('td', {}, h('span', { class: 'kbd' }, a)), h('td', {}, b)))),
-    h('p', { class: 'hint', style: 'max-width:520px' }, 'Rooms are made of screens of 30 x 17 tiles. The hero is about one tile big (8 x 14 pixels); a jump rises about 3 tiles and a double jump about 5; a running jump clears a gap of about 4. Keep a rock border round the room: only doors may open it. Save runs the game\'s own map checks; if one fails nothing is changed and the problem is listed under Checks (click it to see it). Art layers: pictures on the Sky layer sit behind the room\'s walls, Back in front of the walls but behind the player, Front over everything. Depth sets how far away a picture is: 0 never moves on the screen (a moon), 0.2 is far away, 1 moves with the room, more than 1 is close to the camera. The dashed box is the screen with the camera in the middle of the room: the editor shows every picture as it looks from there. Everything you make is stored in js/works/custom-data.js; Export JSON gives you the same data as a file.'),
+    h('p', { class: 'hint', style: 'max-width:520px' }, 'Rooms are made of screens of 30 x 17 tiles. The hero is about one tile big (8 x 14 pixels); a jump rises about 3 tiles and a double jump about 5; a running jump clears a gap of about 4. Keep a rock border round the room: only doors may open it. Maps: the picker over the world map switches between the game\'s own map and your separate maps; + New map… starts one from a single room where the player wakes at P with the sword only, and New room then adds rooms to that map. Your maps are played from the title screen (Your maps), each with its own save. Save runs the game\'s own map checks; if one fails nothing is changed and the problem is listed under Checks (click it to see it). Art layers: pictures on the Sky layer sit behind the room\'s walls, Back in front of the walls but behind the player, Front over everything. Depth sets how far away a picture is: 0 never moves on the screen (a moon), 0.2 is far away, 1 moves with the room, more than 1 is close to the camera. The dashed box is the screen with the camera in the middle of the room: the editor shows every picture as it looks from there. Everything you make is stored in js/works/custom-data.js; Export JSON gives you the same data as a file.'),
     h('div', { class: 'row' }, h('button', { onclick: () => dlg.close() }, 'Close')));
   dlg.showModal();
 }
@@ -1345,6 +1444,7 @@ async function boot() {
   }
   $('#room').onchange = e => openRoom(e.target.value);
   $('#roomsBtn').onclick = roomsBrowserDialog;
+  $('#world').onchange = e => pickWorld(e.target.value);
   $('#new').onclick = newRoomDialog;
   $('#undo').onclick = () => restore(cur.hist, cur.redo);
   $('#redo').onclick = () => restore(cur.redo, cur.hist);

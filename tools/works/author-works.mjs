@@ -13,6 +13,7 @@ import './rooms-b.mjs';
 import './rooms-c.mjs';
 import { ADDED } from './foes-added.mjs';
 import { stampVessels } from './secrets.mjs';
+import { worldOf, MAIN_WORLD } from '../../js/works/custom.js';
 import { buildCustomRooms, customDoors, applyOverrides, checkArt } from './custom-apply.mjs';
 
 const CHECK = process.argv.includes('--check'); // validate only: do not write the module
@@ -132,8 +133,9 @@ for (const [id, g] of Object.entries(R)) {
     }
   }
 }
-// Spawn sanity: exactly one P (in A1).
-const P = Object.entries(R).filter(([, g]) => g.lines().some(l => l.includes('P'))).map(([id]) => id);
+// Spawn sanity: exactly one P in The Unending Works (in A1). A separate map's start room has its
+// own P (checked with the maps in custom-apply.mjs).
+const P = Object.entries(R).filter(([id, g]) => worldOf(id) === MAIN_WORLD && g.lines().some(l => l.includes('P'))).map(([id]) => id);
 if (P.join() !== 'A1') errors.push(`spawn P must be only in A1 (found in ${P.join(',') || 'none'})`);
 for (const [id, g] of Object.entries(R)) {
   const L = g.lines();

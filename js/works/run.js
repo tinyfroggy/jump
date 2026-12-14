@@ -29,7 +29,7 @@ import { snapCamera } from '../render/camera.js';
 import { addHitstop } from '../world/hitstop.js';
 import { RoomLevel, T } from '../chapter/room-level.js';
 import { bakeRoom } from '../chapter/render.js';
-import { ROOMS, DOOR_TABLE, START_ROOM, ROOM_ORDER } from './rooms.js';
+import { ROOMS, DOOR_TABLE, WORLDS, worldIdOf } from './rooms.js';
 import { roomBox } from './layout.js';
 import { FOE_OF, AIR_FOES, foeHurts } from './foes.js';
 import { MODULES, MODULE_IDS, MODULE_TUNING, CAPACITY, canEquip, loadoutCost } from './modules.js';
@@ -61,10 +61,10 @@ export const SWORD_RULES = { oneShot: true, grace: 0.3 };
 const ordinaryFoe = e => { const k = enemyKindDef(e.kind); return !!k && !k.boss && (e.kind.startsWith('wk_') || !!k.base); };
 
 const WEAPON_IDS = new Set(GUN_IDS);
-const ROOM_IDS = new Set(ROOM_ORDER);
 const MODULE_SET = new Set(MODULE_IDS);
 const BY_ID = Object.fromEntries(WEAPONS.map(w => [w.id, w]));
-const IDS = { rooms: ROOM_IDS, weapons: WEAPON_IDS, modules: MODULE_SET };
+// What a save of map `w` may name: its own rooms only (each map has its own save, js/works/save.js).
+const idsOf = w => ({ rooms: new Set(WORLDS[worldIdOf(w)].rooms), weapons: WEAPON_IDS, modules: MODULE_SET });
 
 // --- room parsing ------------------------------------------------------------------------
 // Doors come from the author tool (DOOR_TABLE): per room { to, side, wall, a, b }. `wall` is the
@@ -167,21 +167,28 @@ function noteKills(world) {
   }
   if (any) persist(run);
 }
-function wakePoint() {
-  const info = parseRoom(START_ROOM);
-  return { room: START_ROOM, x: info.spawn.x, bottom: info.spawn.bottom, id: null };
+// Where a new run of map `w` wakes: its start room's P.
+function wakePoint(w) {
+  const start = WORLDS[worldIdOf(w)].start, info = parseRoom(start);
+  return { room: start, x: info.spawn.x, bottom: info.spawn.bottom, id: null };
 }
 
 function freshData() {
   return { rest: null, guns: [], hook: false, modules: [], equipped: [], taken: [], flags: [], visited: [], rests: [], seenExits: [], time: 0, deaths: 0, hits: 0, shieldUsed: false, complete: false };
 }
 
-export function hasSave() { return !!loadSave(IDS); }
+// map: 'main' (The Unending Works) or one of the editors' separate maps (WORLDS in ./rooms.js).
+export function hasSave(map = 'main') { return !!loadSave(idsOf(map), worldIdOf(map)); }
 
-export function saveSummary() {
-  const s = loadSave(IDS);
+// The editors' separate maps, for the title's "Your maps": [{ id, name, saved }].
+export function worksMaps() {
+  return Object.values(WORLDS).filter(w => w.id !== 'main').map(w => ({ id: w.id, name: w.name, saved: hasSave(w.id) }));
+}
+
+export function saveSummary(map = 'main') {
+  const w = worldIdOf(map), s = loadSave(idsOf(w), w);
   if (!s) return null;
-  const at = s.rest || wakePoint();
+  const at = s.rest || wakePoint(w);
   return { room: ROOMS[at.room].name, roomId: at.room, zone: ROOMS[at.room].zone, guns: [...s.guns], hook: s.hook, modules: s.modules.length, time: s.time, deaths: s.deaths, visited: s.visited.length, complete: s.complete };
 }
 
@@ -191,16 +198,19 @@ function persist(run) {
     rest: run.rest, guns: [...run.guns], hook: run.hook.owned, modules: [...run.modules], equipped: [...run.equipped],
     taken: [...run.taken], flags: [...run.flags], visited: [...run.visited], rests: [...run.rests], seenExits: [...run.seenExits],
     time: run.time, deaths: run.deaths, hits: run.hits, shieldUsed: run.shieldUsed, complete: run.complete,
-  });
+  }, run.world);
 }
 
 // mode: 'continue' (the save, or a new run if none) | 'new' (wipe the run)
+// opts.map: which map ('main', The Unending Works, by default; or a separate map from the editors).
+// A separate map starts in its start room with the sword only, and keeps its own save.
 export function startWorks(world, mode = 'continue', opts = {}) {
-  let data = mode === 'continue' ? loadSave(IDS) : null;
+  const w = worldIdOf(opts.map);
+  let data = mode === 'continue' ? loadSave(idsOf(w), w) : null;
   const fresh = !data;
   // A developer run (the debug overlay, the editors' play-test) starts fresh in memory and never
   // clears the player's save.
-  if (!data) { if (!opts.dev) clearSave(); data = freshData(); }
+  if (!data) { if (!opts.dev) clearSave(w); data = freshData(); }
   const maxHp = HEALTH.max + data.taken.filter(t => t.startsWith('vessel:')).length;
   const run = {
     hp: maxHp, maxHp,
@@ -209,7 +219,7 @@ export function startWorks(world, mode = 'continue', opts = {}) {
     seenExits: new Set(data.seenExits), time: data.time, deaths: data.deaths, hits: data.hits, shieldUsed: data.shieldUsed, complete: data.complete,
     hook: createHookAbility(),
     roomId: null, info: null, roomT: 0, safe: null, fade: null, banner: null, ui: null, boss: null, props: null,
-    prompt: null, toastT: 0, dev: !!opts.dev, attempt: 0,
+    prompt: null, toastT: 0, dev: !!opts.dev, attempt: 0, world: w,
   };
   run.hook.owned = data.hook;
   world.works = run;
@@ -225,20 +235,21 @@ export function startWorks(world, mode = 'continue', opts = {}) {
   world.hitstop = 0;
   world.player.aim = { x: 1, y: 0 };
   track('start', { mode: fresh ? 'new' : 'continue', guns: [...run.guns], hook: run.hook.owned });
-  const at = run.rest ? sanitize(run.rest) : wakePoint();
+  const at = run.rest ? sanitize(run.rest, w) : wakePoint(w);
   enterRoom(world, at.room, { spawn: at });
-  if (fresh && !run.flags.has('scene:awakening') && !opts.skipScene) openScene(world, 'awakening');
+  // The awakening is the Works' own story; a separate map starts without it.
+  if (fresh && w === 'main' && !run.flags.has('scene:awakening') && !opts.skipScene) openScene(world, 'awakening');
   persist(run);
   return run;
 }
 
-function sanitize(cp) {
+function sanitize(cp, w) {
   try {
     const info = parseRoom(cp.room), c = Math.floor(cp.x / TILE), r = Math.floor((cp.bottom - 1) / TILE), map = info.def.map;
     const ok = (cc, rr) => cc >= 0 && rr >= 0 && cc < info.cols && rr < info.rows && !SOLIDS.has(map[rr][cc]);
     if (ok(c, r) && ok(c, r - 1)) return cp;
   } catch { /* fall through */ }
-  return wakePoint();
+  return wakePoint(w);
 }
 
 export function leaveWorks(world) {
@@ -372,6 +383,11 @@ function banner(run, title, sub = '', time = BANNER_TIME) { run.banner = { title
 // drawn once that room has been visited: no spoilers by outline).
 export function objectives(run) {
   const f = run.flags, v = run.visited, out = [];
+  // A separate map has no story goals: only how much of it has been walked.
+  if (run.world && run.world !== 'main') {
+    const all = WORLDS[worldIdOf(run.world)].rooms;
+    return [{ room: null, text: `${WORLDS[worldIdOf(run.world)].name}. Rooms walked: ${all.filter(id => v.has(id)).length} of ${all.length}.` }];
+  }
   const inC = ['C4', 'C5', 'C6', 'C7', 'C8'].some(id => v.has(id));
   if (!f.has('boss:registrar')) {
     if (!run.hook.owned) out.push({ room: 'C3', text: "Find the Hook. It hangs in the Hook Cradle, up past the Keeper's Alcove (A4) and the Technician's Post." });
@@ -381,7 +397,7 @@ export function objectives(run) {
   }
   if (!f.has('boss:clerk') && (v.has('C5') || v.has('C6'))) out.push({ room: 'C6', optional: true, text: "A lesser machine, the Clerk, keeps an office past the Conduit Throat (C6)." });
   else if (!f.has('boss:counterweight') && v.has('B4')) out.push({ room: 'B4', optional: true, text: 'Something heavy swings in the pit west of the Vertebral Lift. It guards a launcher.' });
-  if (!out.length) out.push({ room: null, text: `Nothing is asked of you now. Rooms walked: ${v.size} of ${ROOM_IDS.size}.` });
+  if (!out.length) out.push({ room: null, text: `Nothing is asked of you now. Rooms walked: ${v.size} of ${WORLDS.main.rooms.length}.` });
   return out;
 }
 function nextBanner(run, delay = 0) {
@@ -479,7 +495,7 @@ function die(world, cause) {
 function respawnAtRest(world, keepHp = false) {
   const run = world.works;
   if (!keepHp) { run.hp = run.maxHp; run.shieldUsed = false; }
-  const at = run.rest ? sanitize(run.rest) : wakePoint();
+  const at = run.rest ? sanitize(run.rest, run.world) : wakePoint(run.world);
   enterRoom(world, at.room, { spawn: at });
   run.hook.spent = 0;
   world.player.iframeT = HEALTH.entryIframes;
@@ -1020,6 +1036,7 @@ export function devEnterRoom(world, id, key = null, grant = null) {
   if (!run || !info) return;
   run.dev = true;
   run.flags.add('dev');
+  run.world = ROOMS[id] ? ROOMS[id].world : run.world; // a play-test runs on the room's own map
   track('dev_room', { room: id, key });
   if (grant) {
     if (grant.guns) { run.guns = new Set(grant.guns.filter(w => WEAPON_IDS.has(w))); world.arsenal = createArsenal(world.player, [...run.guns]); }
