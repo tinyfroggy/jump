@@ -33,7 +33,7 @@ import { maybeStartTour, startTour } from './tour.js';
 import { downloadShareFile } from '../shared/share.js';
 import { initPlayData, drawPlayData, togglePlayData, mapTintForRoom, refreshPlayData } from './play-data.js';
 import { levelChecklist, checklistProgress } from './level-checklist.js';
-import { GAME_BOSSES, GAME_BOSS_INFO, bossLabel, bossRoomAdvice, NEW_ROOM_PIECES, PIECE_CHOICES, PIECE_SETTING, syncPieceParams } from '../shared/game-things.js';
+import { GAME_BOSSES, GAME_BOSS_INFO, bossLabel, bossRoomAdvice, GAME_TRAPS, TRAP_KINDS, trapTemplate, SHIPPED_TRAPS, NEW_ROOM_PIECES, PIECE_CHOICES, PIECE_SETTING, syncPieceParams } from '../shared/game-things.js';
 
 const T = 16; // layer pixels per tile
 let data = EMPTY();
@@ -496,6 +496,7 @@ function drawNow() {
   else if (doorGhostAdd) drawDoorGhost(g, doorGhostAdd, s);
   // live-check problems on their tiles (editor/rooms/live-checks.js)
   if (liveChecks) liveChecks.drawMarks(g, s);
+  drawTrapMarks(g, s); // this room's trap machines, gold (Traps settings)
   drawPlayData(g, s); // play data overlay (editor/rooms/play-data.js)
   // tool preview
   const pv = preview();
@@ -738,6 +739,55 @@ function setRoomBoss(k) {
   if (todo.length) { useBrush(todo[0].brush); toast(`${bossLabel(k)} fights here. ${todo.map(a => a.text).join(' ')}`, 6000); }
   else toast(`${bossLabel(k)} fights here. Play the room to try it.`, 4000);
 }
+// --- traps in a room of your own (rooms[id].traps, js/works/traps.js) ----------------------------
+// A shipped room carries its own list (SHIPPED_TRAPS, B14); a room of yours carries the list
+// saved here, and the game runs exactly that list (makeTraps). The settings below edit it; the
+// canvas marks each machine (drawTrapMarks) so it can be placed by eye.
+function trapsOf(id) {
+  const mine = data.rooms[id] && Array.isArray(data.rooms[id].traps) ? data.rooms[id].traps : null;
+  return mine && mine.length ? mine : (SHIPPED_TRAPS[id] || []);
+}
+function addTrap(kind) {
+  const r = data.rooms[cur.id];
+  if (!r || !GAME_TRAPS[kind]) return false;
+  snapshot();
+  const b = boxOf(cur.id);
+  (r.traps = r.traps || []).push(trapTemplate(kind, b.cols, b.rows));
+  etrack('room_trap_add', { kind });
+  setDirty(true); renderProps(); draw();
+  toast(`${GAME_TRAPS[kind].name} added to ${cur.id}. Move it under Traps, then Play-test the room.`, 4500);
+  return true;
+}
+function removeTrap(i) {
+  const r = data.rooms[cur.id];
+  if (!r || !Array.isArray(r.traps)) return;
+  snapshot();
+  r.traps.splice(i, 1);
+  if (!r.traps.length) delete r.traps;
+  setDirty(true); renderProps(); draw();
+}
+// The trap marks on the canvas: the machine's place, its spike bands or panes, in gold.
+function drawTrapMarks(g, s) {
+  const list = trapsOf(cur.id);
+  if (!list.length) return;
+  g.fillStyle = '#ffca4240';
+  g.strokeStyle = '#ffca42'; g.lineWidth = 1.5;
+  for (const t of list) {
+    if (t.kind === 'metronome') {
+      g.fillRect((t.c - 0.5) * s, (t.r - 4) * s, s, 4 * s);
+      g.fillStyle = '#ff4c2640';
+      for (const [a, b] of t.bands || []) g.fillRect(a * s, t.row * s, (b - a + 1) * s, s);
+      g.fillStyle = '#ffca4240';
+    } else if (t.kind === 'lantern' && t.panes) {
+      g.beginPath(); g.arc((t.c + 0.5) * s, (t.r + 0.5) * s, s * 0.35, 0, 7); g.fill();
+      g.fillStyle = '#88fffa30';
+      g.fillRect(t.panes.c0 * s, t.panes.r * s, (t.panes.c1 - t.panes.c0 + 1) * s, s);
+      g.fillStyle = '#ffca4240';
+    } else if (t.kind === 'bell') {
+      g.fillRect((t.c - 1) * s, t.r * s, 2 * s, 3 * s);
+    }
+  }
+}
 addEventListener('keydown', e => {
   if (isPlayKey(e)) { e.preventDefault(); if (e.shiftKey) playtestTab(); else playHere(); return; }
   if (e.target.closest('input, textarea, select, dialog')) return;
@@ -926,6 +976,42 @@ function applyRoomTemplate(map, tpl) {
   draw();
   toast(`${tpl.name} template applied. Press Ctrl+Z to undo.`);
 }
+// The Traps settings: the machines of a room of your own (rooms[id].traps), each editable here
+// and marked in gold on the canvas. A shipped room's traps are listed read-only.
+function trapSettings(r, b) {
+  const out = [];
+  const num = (label, val, set, step = 1) => h('label', {}, label, h('input', { type: 'number', step, value: val, style: 'width:56px', onchange: e => { snapshot(); set(Number(e.target.value)); setDirty(true); renderProps(); draw(); } }));
+  const list = Array.isArray(r.traps) ? r.traps : [];
+  out.push(h('div', { class: 'row' }, h('label', {}, 'Traps'), h('span', { class: 'hint' }, list.length ? `${list.length} in this room` : 'none yet')));
+  list.forEach((t, i) => {
+    const name = GAME_TRAPS[t.kind] ? GAME_TRAPS[t.kind].name : t.kind;
+    out.push(h('div', { class: 'row' }, h('b', {}, `${i + 1}. ${name}`), h('span', { class: 'grow' }),
+      h('button', { class: 'danger', title: 'Remove this trap', onclick: () => removeTrap(i) }, 'Remove')));
+    out.push(h('div', { class: 'row' },
+      num('Column', t.c, v => { if (Number.isFinite(v)) t.c = v; }, 0.5),
+      num(t.kind === 'metronome' ? 'Feet row' : t.kind === 'lantern' ? 'Pivot row' : 'Row', t.r, v => { if (Number.isFinite(v)) t.r = v; })));
+    if (t.kind === 'metronome') {
+      out.push(h('div', { class: 'row' }, num('Spike row', t.row, v => { if (Number.isFinite(v)) t.row = v; }),
+        h('label', {}, 'Bands (tiles, like 8-12, 15-19)'),
+        h('input', { value: (t.bands || []).map(([a, c]) => `${a}-${c}`).join(', '), style: 'width:150px', onchange: e => {
+          const bands = [...String(e.target.value).matchAll(/(\d+)\s*-\s*(\d+)/g)].map(m => [+m[1], +m[2]]).filter(([a, c]) => c > a);
+          if (!bands.length) { toast('Bands look like 8-12, 15-19: columns where the spikes rise.', 4000); renderProps(); return; }
+          snapshot(); t.bands = bands; setDirty(true); renderProps(); draw();
+        }})));
+    }
+    if (t.kind === 'lantern' && t.panes) {
+      const p = t.panes;
+      out.push(h('div', { class: 'row' },
+        num('Panes from', p.c0, v => { if (Number.isFinite(v)) p.c0 = v; }),
+        num('to', p.c1, v => { if (Number.isFinite(v)) p.c1 = v; }),
+        num('Pane row', p.r, v => { if (Number.isFinite(v)) p.r = v; }),
+        num('Wide', p.w, v => { if (Number.isFinite(v) && v >= 1) p.w = v; })));
+    }
+  });
+  out.push(h('div', { class: 'row' }, ...TRAP_KINDS.map(k => h('button', { 'data-icon': 'plus', title: GAME_TRAPS[k].blurb, onclick: () => addTrap(k) }, `+ ${GAME_TRAPS[k].name}`))));
+  out.push(h('div', { class: 'hint', 'data-fold': '' }, 'Metronome: its spike bands rise in turn on the spike row (solid floor directly below). Lantern: panes over a pit are solid only in its light. Gravity Bell: strike it to walk on the ceiling. Gold marks on the canvas show where each machine sits. Play-test the room to try them.'));
+  return out;
+}
 function renderProps() {
   const id = cur.id, out = [];
   const b = boxOf(id);
@@ -943,6 +1029,7 @@ function renderProps() {
       infoTip('The boss fights here as in its own room: the Boss gates (G) close while it runs and it hangs at the Boss anchor (K). Beating it here never counts as beating the original, and the Registrar here does not end the game.')));
     if (r.boss) for (const a of bossRoomAdvice(r.boss, cur.grid.map(l => l.join(''))))
       out.push(h('div', { class: 'msg' }, h('span', { class: 'warn' }, a.text), ' ', h('button', { onclick: () => useBrush(a.brush) }, `Pick ${a.brush}`)));
+    out.push(...trapSettings(r, b));
     out.push(h('div', { class: 'row' }, h('button', { onclick: () => openRoomTemplates({ dlg: $('#dlg'), roomId: id, cols: b.cols, rows: b.rows, cells: cellsOf(id), doors: doorsOf(id), isEmpty: isStarterMap(), paintPreview: paintTemplatePreview, apply: applyRoomTemplate }) }, 'Start from a template…')));
     if (r.start) {
       out.push(h('div', { class: 'row' }, h('label', {}, 'Map'), h('input', { value: r.worldName || '', title: 'The map\'s name, shown on the title screen under Your maps',
@@ -962,6 +1049,7 @@ function renderProps() {
     out.push(h('div', { class: 'row' }, h('label', {}, 'Id'), h('b', {}, id), data.overrides[id] ? h('span', { class: 'badge' }, 'edited') : ''));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Name'), ROOMS[id] ? ROOMS[id].name : id));
     if (ROOMS[id] && ROOMS[id].boss) out.push(h('div', { class: 'row' }, h('label', {}, 'Boss'), bossLabel(ROOMS[id].boss), infoTip('Put this boss in a room of your own: open the room, then pick it under Boss.')));
+    if (trapsOf(id).length) out.push(h('div', { class: 'row' }, h('label', {}, 'Traps'), trapsOf(id).map(t => GAME_TRAPS[t.kind] ? GAME_TRAPS[t.kind].name : t.kind).join(' · '), h('span', { class: 'hint' }, 'part of this shipped room; put traps in a room of your own')));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Size'), `${b.w} x ${b.h} screens (${b.cols} x ${b.rows} tiles)`));
     out.push(buildSoundSection({ roomId: id, def: null }));
     if (data.overrides[id]) out.push(h('div', { class: 'row' }, h('button', { class: 'danger', onclick: () => revert(id) }, 'Revert to the shipped map')));
@@ -2099,8 +2187,8 @@ async function boot() {
 // #boss=counterweight (that boss in the room open now, if it is one of yours). Done once: the
 // address then goes back to the room, so a reload does not do it again.
 function askedFor(hash) {
-  const b = /(?:^|[#&])brush=([^&]+)/.exec(hash), k = /(?:^|[#&])boss=([a-z]+)/.exec(hash);
-  if (!b && !k) return;
+  const b = /(?:^|[#&])brush=([^&]+)/.exec(hash), k = /(?:^|[#&])boss=([a-z]+)/.exec(hash), tr = /(?:^|[#&])trap=([a-z]+)/.exec(hash);
+  if (!b && !k && !tr) return;
   if (b) {
     const ch = decodeURIComponent(b[1]);
     if (useBrush(ch)) toast(`Brush: ${ch.startsWith('blk:') ? ch.slice(4) : data.foes[ch] ? data.foes[ch].name : GLYPHS[ch].name}. Paint it into ${cur.id}, or open another room first.`, 4500);
@@ -2117,6 +2205,11 @@ function askedFor(hash) {
       dlg.addEventListener('close', () => { if (!placing) bossForNewRoom = null; }, { once: true });
     }
     else setRoomBoss(k[1]);
+  }
+  if (tr) {
+    if (!GAME_TRAPS[tr[1]]) toast('That is not one of the game\'s trap machines.');
+    else if (!cur.isNew) toast(`Traps go in a room of your own: open one of yours, then add the ${GAME_TRAPS[tr[1]].name} under Traps.`, 5000);
+    else addTrap(tr[1]);
   }
   location.hash = `room=${cur.id}${mode === 'art' ? '&mode=art' : ''}`;
 }

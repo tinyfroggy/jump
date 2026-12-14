@@ -15,6 +15,10 @@
 //               the G tiles close while it runs, it hangs at the K anchor, and a gun in the room
 //               appears when it is beaten. Its win is kept per room (bossFlag in ./rooms.js), so it
 //               never counts as beating the original, and a Registrar here does not end the game.
+//               `traps`: trap machines of your own (./traps.js), in room tiles and exactly the shipped
+//               shape: [{ kind: 'metronome', c, r, row, bands: [[c0, c1], ...] } |
+//               { kind: 'lantern', c, r, panes: { c0, c1, r, w } } | { kind: 'bell', c, r }].
+//               The Room editor's Traps settings write these; without them a new room has none.
 //   overrides { [id]: { map: [rows], params? } }   a shipped room repainted in the editor (same size).
 //   doors     [[a, b, { cell?, off?, size? }]]     extra doors (at least one room is new); the author
 //               tool carves them like the shipped ones (tools/works/author-works.mjs).
@@ -46,8 +50,12 @@ export const CUSTOM = {
   version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {},
   ...(DATA || {}),
 };
-// The game's own bosses (js/works/boss-*.js) a new room may hold (rooms[id].boss).
-export const GAME_BOSSES = ['counterweight', 'registrar', 'clerk'];
+// The game's own bosses (js/works/boss-*.js) a new room may hold (rooms[id].boss): the three
+// story bosses, then the four optional mini bosses (the vessel fights: the Weighmaster, the
+// Stitch Matron, the Cog Abbess and the Scrivener). Every one of them reads its arena the same
+// way (the K anchor and the floor, boss-counterweight.js arenaOf), so any of them can fight in
+// a room of your own exactly as in its own hall.
+export const GAME_BOSSES = ['counterweight', 'registrar', 'clerk', 'weighmaster', 'matron', 'abbess', 'scrivener'];
 export const FOE_BASES = ['crawler', 'sentry', 'pod', 'charger', 'drifter', 'bulwark'];
 export const AIR_BASES = new Set(['sentry', 'pod', 'drifter']);
 export const FOE_GLYPHS = '123456789';

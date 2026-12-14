@@ -156,7 +156,9 @@ test('mimic: sealed and rattle block every hit; burst and open take them', () =>
     const e = take(st, 'pistol');
     assert.equal(e.hp, 3, `${st}: a pistol hit lands`);
     assert.equal(e.dead, false);
-    assert.equal(take(st, 'sword').dead, true, `${st}: the Works sword rule, one slash kills an ordinary foe`);
+    const sw = take(st, 'sword');
+    assert.equal(sw.hp, 3, `${st}: a sword slash does normal damage (4 HP is no fodder)`);
+    assert.equal(sw.dead, false, `${st}: the Works sword rule, only fodder (<= 2 HP) dies in one slash`);
   }
 });
 
@@ -175,7 +177,7 @@ test('mimic: four gun hits kill it while exposed; once it is sealed again hits a
   assert.equal(r.e.hp, 4, 'closed again: blocked');
 });
 
-test('mimic: a real sword slash is blocked while sealed, and kills it once it is open', () => {
+test('mimic: a real sword slash is blocked while sealed, and hurts it for 1 once it is open', () => {
   const { s, e } = start('ZY1', 24); safe(s);
   // Right beside it on the near side, cutting toward it, while it is still sealed.
   const c = mid(e);
@@ -195,8 +197,9 @@ test('mimic: a real sword slash is blocked while sealed, and kills it once it is
   const pc2 = mid(s.p), c3 = mid(e);
   s.aim(c3.x - pc2.x, c3.y - pc2.y);
   s.input.tap('sword');
-  for (let i = 0; i < 20 && !e.dead; i++) { safe(s); s.step(1); }
-  assert.equal(e.dead, true, 'the open Mimic fell to one slash');
+  for (let i = 0; i < 20 && e.hp === 4; i++) { safe(s); s.step(1); }
+  assert.equal(e.dead, false, 'the open Mimic did not fall to one slash');
+  assert.equal(e.hp, 3, 'the slash did normal damage');
 });
 
 // --- the cycle ---------------------------------------------------------------------------------------

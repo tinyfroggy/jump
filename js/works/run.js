@@ -60,14 +60,24 @@ const BANNER_TIME = 3.2;
 const SAFE_CLEAR = 30;       // px: no contact enemy this close to a foothold
 const FOOT_MARGIN = 6;       // px of stone required beyond each foot for a foothold
 const TOUCH = 16, INTERACT_R = 18;
-// The sword in the Works (play-test, Dec 2026): a slash kills an ordinary enemy outright (bosses
-// and their parts take normal damage; a shield still blocks), and an enemy the slash reached cannot
-// hurt by contact for SWORD_RULES.grace s, so the sword dash never carries the player into a hit.
-export const SWORD_RULES = { oneShot: true, grace: 0.3 };
+// The sword in the Works: a slash one-shots only small fodder (max HP <= oneShotMaxHp: Salvager
+// and Tracker at 2 HP, Carrier at 1 HP). Medium, big and elite foes (3 HP and up) take normal
+// sword damage, 1 per slash, so they keep their real HP; bosses and their parts also take normal
+// damage, and a shield still blocks. An enemy the slash reached cannot hurt by contact for
+// SWORD_RULES.grace s, so the sword dash never carries the player into a hit.
+export const SWORD_RULES = { oneShot: true, oneShotMaxHp: 2, grace: 0.3 };
 // A1 wake cradle clock (cradleTime): fresh A1 starts at 0, settles at 4 s. Visual only, never saved.
 export const CRADLE_SETTLE_TIME = 4;
 const CRADLE_CLICK_AT = 0.65;
-const ordinaryFoe = e => { const k = enemyKindDef(e.kind); return !!k && !k.boss && (e.kind.startsWith('wk_') || !!k.base); };
+// Small fodder the sword one-shots: a non-boss Works foe whose max HP is <= oneShotMaxHp.
+// Most foes carry no maxHp field (createEnemy sets hp from the kind definition), so the kind's
+// hp is the max; a foe that does set maxHp (custom boss-fight foes) uses that instead.
+const smallFodder = e => {
+  const k = enemyKindDef(e.kind);
+  if (!k || k.boss || !(e.kind.startsWith('wk_') || !!k.base)) return false;
+  const maxHp = e.maxHp ?? k.hp;
+  return Number.isFinite(maxHp) && maxHp <= SWORD_RULES.oneShotMaxHp;
+};
 
 const WEAPON_IDS = new Set(GUN_IDS);
 const MODULE_SET = new Set(MODULE_IDS);
@@ -342,7 +352,7 @@ function enterRoom(world, id, how) {
   const flag = bossFlag(id, def);
   run.boss = B && !run.flags.has(flag) ? { impl: B, name: def.boss, flag, custom: !!def.custom, st: B.create(world, run, info) } : null;
   run.trial = TRIALS[id] && !run.flags.has(`trial:${id}`) ? { id, def: TRIALS[id], active: false, wave: -1, t: 0 } : null;
-  run.traps = makeTraps(id);
+  run.traps = makeTraps(id, def.traps); // a new room's own traps (editor), else the shipped room's
   settleTraps(world); // gravity is down again in every new room
   level.setGates(true);
   clearShots(world, !!how.spawn); // a spawn (respawn, continue) refreshes the Hook; a door never does
@@ -551,7 +561,7 @@ function onEnemyHit(world, e, amount, source) {
   const run = world.works;
   if (!run) return;
   e.lastHitBy = source; // for the kill record (js/works/observe.js)
-  if (source === 'sword' && SWORD_RULES.oneShot && e.hp > 0 && ordinaryFoe(e)) e.hp = 0;
+  if (source === 'sword' && SWORD_RULES.oneShot && e.hp > 0 && smallFodder(e)) e.hp = 0;
   if (source === 'sword' && run.equipped.includes('edge')) e.stunT = Math.max(e.stunT, MODULE_TUNING.swordStagger);
   else if (GUN_IDS.includes(source) && run.equipped.includes('gunjam')) e.stunT = Math.max(e.stunT, MODULE_TUNING.gunStagger);
   if (run.boss && run.boss.impl.onHit) run.boss.impl.onHit(world, run.boss.st, e, amount, source);

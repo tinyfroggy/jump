@@ -124,7 +124,7 @@ function renderGameBosses() {
     const img = s && frameCanvas(s, 0);
     if (img) { const g = cv.getContext('2d'); g.imageSmoothingEnabled = false; const z = Math.min(cv.width / img.width, cv.height / img.height); g.drawImage(img, (cv.width - img.width * z) / 2, (cv.height - img.height * z) / 2, img.width * z, img.height * z); }
     return h('div', { class: 'item game-boss', title: b.blurb }, cv,
-      h('span', {}, h('b', {}, b.name), h('div', { class: 'sub' }, `${b.hp} health · ${b.phases} phases · in ${b.room}`), h('div', { class: 'sub' }, b.blurb),
+      h('span', {}, h('b', {}, b.name), h('div', { class: 'sub' }, `${b.mini ? 'Mini boss · ' : ''}${b.hp} health · ${b.phases} phases · in ${b.room}`), h('div', { class: 'sub' }, b.blurb),
         h('div', { class: 'acts' },
           h('button', { 'data-icon': 'tiles', title: 'Make it fight in the room you have open in the Room editor (one of yours)', onclick: () => openView('rooms', { inner: `boss=${k}` }) }, 'Put in my room'),
           h('button', { 'data-icon': 'pencil', title: 'Draw over its picture: yours replaces it in the game', onclick: () => openView('art', { inner: `redraw=${b.sprite}` }) }, 'Redraw'),

@@ -9,11 +9,12 @@
 //   action  { id, label, icon, view, inner, hint }  opens that Studio view at that place
 //             (editor/studio/workspaces.js; the pages act on #brush=, #boss=, #copy=, #redraw=)
 import { GLYPHS, BLOCK_BASES } from '../shared/common.js';
-import { GAME_ENEMIES, GAME_BOSS_INFO, GAME_BOSSES, GAME_NPCS, GAME_GUNS, GAME_MODULES, GAME_LORE, NEW_ROOM_PIECES } from '../shared/game-things.js';
+import { GAME_ENEMIES, GAME_BOSS_INFO, GAME_BOSSES, GAME_TRAPS, TRAP_KINDS, GAME_NPCS, GAME_GUNS, GAME_MODULES, GAME_LORE, NEW_ROOM_PIECES } from '../shared/game-things.js';
 
 export const CATEGORIES = [
   { id: 'enemies', label: 'Enemies', icon: 'skull', blurb: 'Every enemy, the game\'s and yours.' },
-  { id: 'bosses', label: 'Bosses', icon: 'crown', blurb: 'Big fights: the game\'s three and the ones you made.' },
+  { id: 'bosses', label: 'Bosses', icon: 'crown', blurb: 'Big fights: the game\'s bosses and mini bosses, and the ones you made. Every boss can fight in a room of yours.' },
+  { id: 'traps', label: 'Traps', icon: 'warn', blurb: 'Room machinery that fights back: the Tolling Walk\'s machines and the hazard tiles. The machines go in your own rooms too (Room editor › Traps).' },
   { id: 'people', label: 'People', icon: 'hero', blurb: 'Who talks to the player.' },
   { id: 'hero', label: 'Hero', icon: 'hero', blurb: 'The player\'s poses.' },
   { id: 'blocks', label: 'Blocks', icon: 'tiles', blurb: 'Rock, planks, walls and hazards, and the blocks you drew.' },
@@ -58,9 +59,9 @@ export function currentMaps(data, shipped) {
 // Each room's params and boss, the shipped ones with your changes on top.
 export function currentMeta(data, rooms) {
   const out = {};
-  for (const [id, m] of Object.entries(rooms || {})) out[id] = { name: m.name, boss: m.boss, params: m.params || {} };
+  for (const [id, m] of Object.entries(rooms || {})) out[id] = { name: m.name, boss: m.boss, traps: m.traps, params: m.params || {} };
   for (const [id, o] of Object.entries((data && data.overrides) || {})) if (out[id] && o && o.params) out[id] = { ...out[id], params: o.params };
-  for (const [id, r] of Object.entries((data && data.rooms) || {})) if (r) out[id] = { name: r.name || id, boss: r.boss, params: r.params || {} };
+  for (const [id, r] of Object.entries((data && data.rooms) || {})) if (r) out[id] = { name: r.name || id, boss: r.boss, traps: r.traps, params: r.params || {} };
   return out;
 }
 const byRoom = (a, b) => {
@@ -70,6 +71,7 @@ const byRoom = (a, b) => {
 export const roomsWithGlyph = (maps, ch) => Object.entries(maps || {}).filter(([, rows]) => (rows || []).some(r => String(r).includes(ch))).map(([id]) => id).sort(byRoom);
 export const roomsWithParam = (meta, ch, value) => Object.entries(meta || {}).filter(([, m]) => (m.params[ch] || []).includes(value)).map(([id]) => id).sort(byRoom);
 export const roomsWithBoss = (meta, boss) => Object.entries(meta || {}).filter(([, m]) => m.boss === boss).map(([id]) => id).sort(byRoom);
+export const roomsWithTrap = (meta, kind) => Object.entries(meta || {}).filter(([, m]) => Array.isArray(m.traps) && m.traps.some(t => t && t.kind === kind)).map(([id]) => id).sort(byRoom);
 // Rooms whose art layers or painted blocks show a drawing.
 export function roomsShowingDrawing(data, name) {
   const out = new Set();
@@ -109,7 +111,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
   for (const [ch, g] of Object.entries(GAME_ENEMIES)) {
     cover(g.sprite);
     push({ id: `enemy:${ch}`, cat: 'enemies', label: g.name, sub: `${g.hp} health · glyph ${ch}`, blurb: g.blurb, art: art(redrawnAs(g.sprite) || g.sprite, redrawnAs(g.sprite) ? 'mine' : 'game'),
-      stats: [['Health', g.hp], ['Glyph', ch], ['Floats', g.air ? 'yes' : 'no'], ...redrawnStat(g.sprite)],
+      stats: [['Health', g.hp], ['Glyph', ch], ['Floats', g.air ? 'yes' : 'no'], ...(size(g.sprite) ? [['Picture size', size(g.sprite)]] : []), ...redrawnStat(g.sprite)],
       usedIn: roomsWithGlyph(M, ch),
       actions: [place(ch, 'it'), act('copy', 'Make my own', 'plus', 'enemies', `copy=${ch}`, `A new enemy of yours from the ${g.name}: its look, movement and health, ready to change.`), redraw(g.sprite)],
       words: `${g.name} enemy foe monster ${g.base} ${g.sprite}` });
@@ -127,16 +129,36 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
       words: `${f.name || ''} ${f.base || ''} ${f.sprite || ''} mine yours ${boss ? 'boss' : 'enemy'}` });
   }
 
-  // Bosses: the game's three.
+  // Bosses: the game's seven (the story bosses and the four mini bosses).
   for (const k of GAME_BOSSES) {
     const b = GAME_BOSS_INFO[k];
     cover(...b.parts);
     const where = roomsWithBoss(META, k);
-    push({ id: `boss:${k}`, cat: 'bosses', label: b.name, sub: `${b.hp} health · ${b.phases} phases · ${b.room}`, blurb: b.blurb, art: art(redrawnAs(b.sprite) || b.sprite, redrawnAs(b.sprite) ? 'mine' : 'game'),
-      stats: [['Health', b.hp], ['Phases', b.phases], ['Its room', b.room], ...redrawnStat(b.sprite)],
+    push({ id: `boss:${k}`, cat: 'bosses', label: b.name, sub: `${b.mini ? 'Mini boss · ' : ''}${b.hp} health · ${b.phases} phases · ${b.room}`, blurb: b.blurb, art: art(redrawnAs(b.sprite) || b.sprite, redrawnAs(b.sprite) ? 'mine' : 'game'),
+      stats: [['Health', b.hp], ['Phases', b.phases], ['Its room', b.room], ['Kind', b.mini ? 'Mini boss (optional, keeps a Vessel)' : 'Boss'], ...redrawnStat(b.sprite)],
       usedIn: where,
       actions: [act('place', 'Put in my room', 'tiles', 'rooms', `boss=${k}`, 'It fights in the room of yours you have open in the Room editor (Room › Boss).'), redraw(b.sprite), openRoom(b.room)],
       words: `${b.name} boss fight ${k} ${b.parts.join(' ')}` });
+  }
+
+  // Traps: the Tolling Walk's three machines (js/works/traps.js), then the hazard tiles.
+  // The machines are not map glyphs: a room carries a list of them (a shipped room's own, or
+  // rooms[id].traps for one of yours, written by the Room editor's Traps settings).
+  for (const kind of TRAP_KINDS) {
+    const t = GAME_TRAPS[kind];
+    cover(t.sprite);
+    push({ id: `trap:${kind}`, cat: 'traps', label: t.name, sub: `Trap machine · ${kind}`, blurb: t.blurb, art: art(redrawnAs(t.sprite) || t.sprite, redrawnAs(t.sprite) ? 'mine' : 'game'),
+      stats: [['Machine', kind], ['In the game', 'B14 Tolling Walk'], ['In your rooms', 'yes: Room editor › Traps'], ...redrawnStat(t.sprite)],
+      usedIn: [...new Set(['B14', ...roomsWithTrap(META, kind)])].sort(byRoom),
+      actions: [act('place', 'Add to my room', 'plus', 'rooms', `trap=${kind}`, 'Adds one to the room of yours you have open in the Room editor (under Traps), ready to move.'), redraw(t.sprite)],
+      words: `${t.name} trap machine ${kind} metronome lantern bell gravity spikes` });
+  }
+  for (const ch of ['^', 'v', '<', '>', '~', '%']) {
+    const g = GLYPHS[ch], k = GLYPH_ART[ch];
+    cover(k);
+    push({ id: `trap-tile:${ch}`, cat: 'traps', label: g.name, sub: `Hazard tile · glyph ${ch}`, blurb: BLURBS[ch] || '', art: art(has(k) ? k : null),
+      stats: [['Glyph', ch]], usedIn: roomsWithGlyph(M, ch),
+      actions: [place(ch, 'it')], words: `${g.name} trap hazard ${ch} spikes slag crumbling` });
   }
 
   // People.

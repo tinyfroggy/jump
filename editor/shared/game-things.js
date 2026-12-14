@@ -7,6 +7,8 @@
 import { NPCS, LORE } from '../../js/works/lore.js';
 import { MODULES } from '../../js/works/modules.js';
 import { GAME_BOSSES } from '../../js/works/custom.js';
+import { TRAPS as SHIPPED_TRAPS } from '../../js/works/traps.js';
+export { SHIPPED_TRAPS };
 
 // --- enemies ------------------------------------------------------------------------------------
 // Every enemy the game ships, by its map glyph. `base`: the proven behaviour a copy of it borrows
@@ -42,11 +44,47 @@ export const GAME_BOSS_INFO = {
     blurb: 'A huge weight on a chain. Hook onto it, bounce its shots back, and hit it when it opens.' },
   registrar: { name: 'The Registrar', room: 'C8', sprite: 'wk_reg_core', parts: ['wk_reg_core', 'wk_reg_face'], hp: 48, phases: 3,
     blurb: 'The machine at the top of the Works. Three phases; it calls in Trackers. In its own room it ends the game; in yours it does not.' },
-  clerk: { name: 'The Clerk', room: 'C9', sprite: 'wk_clerk_face', parts: ['wk_clerk_face'], hp: 18, phases: 2,
+  clerk: { name: 'The Clerk', room: 'C9', sprite: 'wk_clerk_face', parts: ['wk_clerk_face'], hp: 18, phases: 2, mini: true,
     blurb: 'A smaller copy of the Registrar: two phases, a quick fight.' },
+  weighmaster: { name: 'The Weighmaster', room: 'A13', sprite: 'wm_body', parts: ['wm_body'], hp: 36, phases: 2, mini: true,
+    blurb: 'Optional mini boss of the Weighing Hall (A13). A stilt-legged tithe collector with a balance on a yoke: a coal pan that slams and sends a wave of fire along the floor (jump it), skulls you can strike back, and a stomp when you stand too close. Keeps a Vessel.' },
+  matron: { name: 'The Stitch Matron', room: 'B13', sprite: 'mt_body', parts: ['mt_body'], hp: 36, phases: 2, mini: true,
+    blurb: 'Optional mini boss of the Mending Loft (B13). The Works\' seamstress with a spool of red thread and a long needle: burning sight-lines, a floor lance to jump, and falling seam needles in phase 2. Strike a returning needle into her pincushion heart. Keeps a Vessel.' },
+  abbess: { name: 'The Cog Abbess', room: 'C13', sprite: 'ab_body', parts: ['ab_body'], hp: 36, phases: 2, mini: true,
+    blurb: 'Optional mini boss of the Bell Chapel (C13). A clockwork prioress whose halo is a sawblade: she throws the saw to roll at you along the floor (jump it, and mind its return), rings out a circle of cogs, and burns the floor under her skirts. Keeps a Vessel.' },
+  scrivener: { name: 'The Scrivener', room: 'B15', sprite: 'sc_body', parts: ['sc_body', 'sc_head'], hp: 30, phases: 2, mini: true,
+    blurb: 'Optional mini boss of the Scriptorium (B15), past the Tolling Walk\'s traps. A walking ledger on four quill legs: it writes down the path you walk and casts it back as an ink echo of you. Lead the echo between its legs to make it reel, then strike the fallen inkwell. Keeps a Vessel.' },
 };
 export const bossLabel = id => (GAME_BOSS_INFO[id] && GAME_BOSS_INFO[id].name) || String(id || '');
 export { GAME_BOSSES };
+
+// --- traps --------------------------------------------------------------------------------------
+// The game's trap machines (js/works/traps.js: the Tolling Walk's machinery, B14). They are not
+// map glyphs: a shipped room carries a list, and a room of your own carries rooms[id].traps in
+// the same shape (the Room editor's Traps settings). `sprite`: a small picture of the machine
+// for the Library (js/sprites-works.js), like the foes' miniatures there.
+export const GAME_TRAPS = {
+  metronome: { name: 'Metronome', sprite: 'wk_trap_metro',
+    blurb: 'A wall metronome keeps the beat, and spike rows in the floor rise one after another, one beat each: the band about to rise shows its tips. Walk in step behind the wave and every band is down when you reach it. Needs a spike row (the floor is the row below it) with the bands marked over it.' },
+  lantern: { name: 'Swinging lantern', sprite: 'wk_trap_lantern',
+    blurb: 'A lantern swings over a pit (of slag, in B14). Glass panes bridge the pit, but a pane is solid only while it lies inside the lantern\'s cone of light: ride the light across. Needs its panes marked out over the pit.' },
+  bell: { name: 'Gravity Bell', sprite: 'wk_trap_bell',
+    blurb: 'Hang the bell under a ceiling and strike it with the sword: up becomes down for a few tolls, and you walk along the ceiling until gravity comes back. Mind where you will land when it does.' },
+};
+export const TRAP_KINDS = Object.keys(GAME_TRAPS);
+// A starting trap of a kind, sized to a room of `cols` x `rows` tiles (floor near the bottom by
+// default). Every number is in room tiles, as js/works/traps.js reads them; the editor lets you
+// move each one. Pure, so tests import it.
+export function trapTemplate(kind, cols = 30, rows = 17) {
+  const c = Math.max(2, Math.min(cols - 3, 5)), floorR = Math.max(3, rows - 5);
+  if (kind === 'lantern') {
+    const c0 = Math.max(1, Math.floor(cols / 3)), len = Math.max(4, Math.floor(cols / 2) - 2);
+    return { kind, c: (c0 + (c0 + len)) / 2, r: 1, panes: { c0, c1: Math.min(cols - 2, c0 + len), r: floorR, w: 2 } };
+  }
+  if (kind === 'bell') return { kind, c: Math.max(2, cols - 6), r: Math.min(8, Math.max(1, rows - 9)) };
+  const band = (a, b) => [Math.max(1, a), Math.min(cols - 2, b)];
+  return { kind: 'metronome', c, r: floorR + 1, row: floorR, bands: [band(c + 3, c + 7), band(c + 10, c + 14), band(c + 17, c + 21)].filter(([a, b]) => b > a) };
+}
 
 // --- people, pickups, lore ----------------------------------------------------------------------
 export const GAME_NPCS = Object.fromEntries(Object.entries(NPCS).map(([id, n]) => [id, { name: n.name || id, sprite: n.sprite || 'wk_keeper', lines: (n.talk || [])[0] || [] }]));
