@@ -1,4 +1,4 @@
-// The developer editors' additions (editor/rooms.html, editor/sprites.html), read by the game and the
+// The developer editors' additions (editor/rooms/, editor/art/), read by the game and the
 // map author tool. Data lives in ./custom-data.js; with it empty, the game is exactly as shipped.
 //
 //   rooms     { [id]: { name, rects: [[x, y, w, h]] (world cells), map: [rows], params?, entries?,
@@ -11,6 +11,10 @@
 //               it the room is part of The Unending Works. Each separate map has one room with
 //               `start: true` (the player wakes there, sword only) carrying the map's `worldName`.
 //               Separate maps have their own grid and their own save: they never touch the Works.
+//               `boss`: one of the game's bosses (GAME_BOSSES) fights in the room, as in its own room:
+//               the G tiles close while it runs, it hangs at the K anchor, and a gun in the room
+//               appears when it is beaten. Its win is kept per room (bossFlag in ./rooms.js), so it
+//               never counts as beating the original, and a Registrar here does not end the game.
 //   overrides { [id]: { map: [rows], params? } }   a shipped room repainted in the editor (same size).
 //   doors     [[a, b, { cell?, off?, size? }]]     extra doors (at least one room is new); the author
 //               tool carves them like the shipped ones (tools/works/author-works.mjs).
@@ -42,6 +46,8 @@ export const CUSTOM = {
   version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {},
   ...(DATA || {}),
 };
+// The game's own bosses (js/works/boss-*.js) a new room may hold (rooms[id].boss).
+export const GAME_BOSSES = ['counterweight', 'registrar', 'clerk'];
 export const FOE_BASES = ['crawler', 'sentry', 'pod', 'charger', 'drifter', 'bulwark'];
 export const AIR_BASES = new Set(['sentry', 'pod', 'drifter']);
 export const FOE_GLYPHS = '123456789';

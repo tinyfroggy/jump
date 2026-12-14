@@ -1,0 +1,68 @@
+// The game's bosses in rooms made in the Room editor (rooms[id].boss in js/works/custom-data.js):
+// the fight runs as in its own room, its win is kept per room, and only the Registrar in its own
+// hall ends the game.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { resetStorage } from './harness.mjs';
+import { ROOMS, bossFlag } from '../js/works/rooms.js';
+import { RECTS } from '../js/works/layout.js';
+import { GAME_BOSSES } from '../js/works/custom.js';
+import { works, worksSim } from './works-kit.mjs';
+
+// Two flat arenas like the kit's ZB, marked as editor rooms with a game boss each.
+function arena() {
+  const rows = [];
+  for (let r = 0; r < 17; r++) rows.push(r === 0 || r === 16 ? '#'.repeat(60) : `#${'.'.repeat(58)}#`);
+  const g = rows.map(l => l.split(''));
+  g[15][4] = 'P';
+  for (let r = 1; r <= 15; r++) g[r][8] = 'G';
+  g[8][40] = 'K';
+  return g.map(r => r.join(''));
+}
+let cell = 80;
+for (const [id, boss] of [['ZW', 'counterweight'], ['ZR', 'registrar']]) {
+  ROOMS[id] = { name: `Test ${id}`, district: 'A', zone: 'Test', zoneId: 'wk_intake', custom: true, boss, map: arena() };
+  RECTS[id] = [[cell, 40, 2, 1]];
+  cell += 3;
+}
+
+test('custom boss: the flag of a new room is its own, a shipped room keeps the old one', () => {
+  assert.deepEqual(GAME_BOSSES, ['counterweight', 'registrar', 'clerk']);
+  assert.equal(bossFlag('B6', ROOMS.B6), 'boss:counterweight');
+  assert.equal(bossFlag('C8', ROOMS.C8), 'boss:registrar');
+  assert.equal(bossFlag('ZW', ROOMS.ZW), 'boss:counterweight@ZW');
+  assert.equal(bossFlag('A1', ROOMS.A1), null);
+});
+
+test('custom boss: the boss is there in a new room, even after the original was beaten', () => {
+  resetStorage();
+  const s = worksSim(null);
+  s.world.works.flags.add('boss:counterweight');   // B6 already won
+  works.devEnterRoom(s.world, 'ZW');
+  const B = s.world.works.boss;
+  assert.ok(B, 'a boss in the room');
+  assert.equal(B.name, 'counterweight');
+  assert.equal(B.flag, 'boss:counterweight@ZW');
+  assert.equal(B.custom, true);
+});
+
+test('custom boss: once beaten in that room it stays beaten there', () => {
+  resetStorage();
+  const s = worksSim(null);
+  s.world.works.flags.add('boss:counterweight@ZW');
+  works.devEnterRoom(s.world, 'ZW');
+  assert.equal(s.world.works.boss, null);
+});
+
+test('custom boss: a Registrar in a new room is a fight, not the ending', () => {
+  resetStorage();
+  const s = worksSim(null);
+  works.devEnterRoom(s.world, 'ZR');
+  const run = s.world.works, B = run.boss;
+  assert.ok(B && B.name === 'registrar');
+  B.impl = { ...B.impl, defeated: () => true };     // skip the fight itself (tests/works-bosses plays it)
+  s.step(2);
+  assert.ok(run.flags.has('boss:registrar@ZR'), 'its own win is kept');
+  assert.ok(!run.flags.has('boss:registrar'), 'the real Registrar is not counted as beaten');
+  assert.ok(!run.complete, 'the game does not end');
+});

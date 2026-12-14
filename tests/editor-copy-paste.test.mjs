@@ -1,4 +1,4 @@
-// Room editor copy/paste and saved pieces (editor/copy-paste-logic.js): copying a rectangle with
+// Room editor copy/paste and saved pieces (editor/rooms/copy-paste-logic.js): copying a rectangle with
 // its block skins, flipping pieces (spikes turn with them), clipping a paste to the room and to
 // the cells a paste may touch, and the starter-piece / localStorage round-trip.
 import test from 'node:test';
@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {
   PIECES_KEY, starterPieces, copyRect, flipH, flipV, pasteCells,
   memoryStorage, loadPieces, savePieces, serializePieces, parsePieces, normalizePieces,
-} from '../editor/copy-paste-logic.js';
+} from '../editor/rooms/copy-paste-logic.js';
 
 const grid = ['#=^..', '#<v~#', '..rA#'];
 

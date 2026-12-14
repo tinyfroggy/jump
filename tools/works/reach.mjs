@@ -39,7 +39,7 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { captureAll, B, ITEM_BITS } from './reach-capture.mjs';
-import { ROOMS, ROOM_ORDER, START_ROOM } from '../../js/works/rooms.js';
+import { ROOMS, ROOM_ORDER, START_ROOM, bossFlag } from '../../js/works/rooms.js';
 import { parseRoom, liveMap, entrySpawn } from '../../js/works/run.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -531,7 +531,8 @@ export function worldReach({ gear = [], allowPick = [], rooms = null, flags = []
     changed = false;
     for (const [id, srcSet] of [...sources]) {
       const info = parseRoom(id);
-      if (info.def.boss && !F.has(`boss:${info.def.boss}`)) { F.add(`boss:${info.def.boss}`); changed = true; }
+      const bf = bossFlag(info.id, info.def);
+      if (bf && !F.has(bf)) { F.add(bf); changed = true; }
       const cells = [...srcSet].map(s => entryCell(id, s)).filter(Boolean);
       const { G, res } = roomReach(id, F, cells, g, adv);
       for (const [di] of res.exits) {
@@ -656,7 +657,7 @@ export function leaveCheck(id, from, items, adv) {
   const flags = new Set();
   const d = info.links[from];
   if (d && d.shutter && cond.H) flags.add(cond.H);
-  if (info.def.boss) flags.add(`boss:${info.def.boss}`);
+  if (info.def.boss) flags.add(bossFlag(info.id, info.def));
   const cell = entryCell(id, from);
   if (!cell) return { ok: false, why: 'no entry spot', entry: null };
   let res, G;

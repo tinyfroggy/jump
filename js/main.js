@@ -138,11 +138,11 @@ function sendPlayData() {
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) sendPlayData(); });
 function backToEditor() {
-  const to = `editor/rooms.html#room=${encodeURIComponent(PLAYTEST || 'A1')}`;
+  const to = `editor/#rooms/room=${encodeURIComponent(PLAYTEST || 'A1')}`; // the Studio, on that room
   if (window.opener && !window.opener.closed) { try { window.opener.focus(); } catch { /* other origin */ } window.close(); }
   setTimeout(() => { location.href = to; }, 150); // when the tab cannot close itself
 }
-const EMBED = params.get('embed') === '1'; // editor/play-inside.js: the play-test runs in a panel inside the Room editor
+const EMBED = params.get('embed') === '1'; // editor/rooms/play-inside.js: the play-test runs in a panel inside the Room editor
 if (PLAYTEST !== null) {
   // Play-test: a visible way out (the pause menu has it too).
   const bar = document.createElement('div');

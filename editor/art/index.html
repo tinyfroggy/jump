@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>JUMP · Art Editor</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="../shared/theme.css">
+  <script type="module" src="../shared/embed.js"></script>
+  <link rel="stylesheet" href="../shared/history.css">
+  <style>
+    .sprites .item { cursor: pointer; display: flex; align-items: center; gap: 8px; }
+    .sprites .item.on { border-color: var(--gold); background: var(--sel); }
+    .sprites canvas, .frames canvas { image-rendering: pixelated; background: #08070c; }
+    .pal { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
+    .sw { height: 26px; border: 1px solid var(--line); border-radius: 3px; cursor: pointer; position: relative; font-size: 9px; color: #fff; text-shadow: 0 0 2px #000; display: flex; align-items: end; justify-content: end; padding: 1px 2px; }
+    .sw.on { outline: 2px solid var(--gold); outline-offset: 1px; }
+    .sw.clear { background: repeating-conic-gradient(#2a2633 0 25%, #1a1720 0 50%) 0 0 / 8px 8px; }
+    .frames { display: flex; flex-wrap: wrap; gap: 4px; }
+    .frames .fr { border: 1px solid var(--line); border-radius: 3px; padding: 2px; cursor: pointer; text-align: center; font-size: 10px; color: var(--dim); }
+    .frames .fr.on { border-color: var(--gold); color: var(--gold); }
+    .use { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+    .use select { max-width: 190px; }
+    #anim { image-rendering: pixelated; background: #08070c; border: 1px solid var(--line); border-radius: var(--r); width: 100%; height: auto; display: block; }
+    .frames .fr { position: relative; min-width: 34px; }
+    .frames .fr.picked { background: #ffca4218; border-color: #ffca4280; }
+    .fr-ms { margin-left: 3px; color: var(--ice); font-size: 9px; }
+    .fr-tags { display: flex; gap: 1px; height: 3px; margin-top: 2px; }
+    .fr-tag { flex: 1; border-radius: 2px; }
+    .t-idle { --tag: #8a8cb8; } .t-move { --tag: #5f8f4a; } .t-windup { --tag: #ffca42; } .t-attack { --tag: #ff4c26; } .t-hurt { --tag: #ff8fb0; }
+    .fr-tag { background: var(--tag); }
+    .tag-box { display: flex; flex-direction: column; gap: 3px; margin: 6px 0; }
+    .tag-row { display: flex; align-items: center; gap: 6px; }
+    .tag-name { min-width: 74px; justify-content: flex-start; padding: 2px 8px; border-left: 3px solid var(--tag); font-size: 12px; }
+    .tag-row.on .tag-name { color: var(--gold); }
+    .tag-run { font-family: var(--mono); font-size: 12px; color: var(--dim); min-width: 40px; cursor: pointer; }
+    .tag-x { padding: 2px 5px; }
+    .tag-hint { margin-bottom: 2px; }
+    .anim-opts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+    .anim-opts select { max-width: 120px; }
+    #animNote { color: var(--gold); min-height: 0; }
+    .art-opts { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; }
+    /* the hero kit */
+    .hk { width: min(860px, 88vw); }
+    .hk-meter { height: 6px; border-radius: 4px; background: var(--bg2); overflow: hidden; margin: 6px 0 12px; }
+    .hk-meter span { display: block; height: 100%; background: linear-gradient(90deg, var(--gold), #ffe08a); border-radius: 4px; }
+    .hk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+    .hk-card { border: 1px solid var(--line); border-radius: var(--r2); padding: 10px; background: var(--panel2); display: flex; flex-direction: column; gap: 8px; }
+    .hk-card.done { border-color: #5f8f4a99; }
+    .hk-title { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .hk-pics { display: flex; align-items: center; justify-content: space-around; gap: 6px; }
+    .hk-pics figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 80px; }
+    .hk-pics figure > canvas, .hk-pics figure > .hk-none { height: 72px; display: flex; align-items: center; justify-content: center; image-rendering: pixelated; }
+    .hk-pics figure canvas { width: auto !important; max-height: 72px; object-fit: contain; }
+    .hk-pics figcaption { font-size: 11px; color: var(--dim); max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .hk-pics figure.empty .hk-none { width: 56px; border: 1px dashed var(--line2); border-radius: var(--r); color: var(--faint); font-size: 11px; }
+    .hk-arrow { color: var(--faint); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>ART EDITOR</h1>
+    <button id="new" data-icon="plus" title="Start a new drawing">New</button>
+    <button id="dup" class="ic" data-icon="copy" title="Duplicate this drawing">Duplicate</button>
+    <button id="rename" class="ic" data-icon="rename" title="Rename this drawing">Rename</button>
+    <button id="del" class="danger ic" data-icon="trash" title="Delete this drawing">Delete</button>
+    <button id="fromgame" data-icon="image" title="Copy one of the game's sprites as a starting point">Copy a game sprite…</button>
+    <button id="heroKit" data-icon="hero" title="Every pose of the hero on one page: redraw the player">Hero kit</button>
+    <span class="sep"></span>
+    <button id="undo" class="ic" data-icon="undo" title="Undo (Ctrl+Z)">Undo</button>
+    <button id="redo" class="ic" data-icon="redo" title="Redo (Ctrl+Y)">Redo</button>
+    <span class="sep"></span>
+    <button id="save" class="primary" data-icon="save" title="Save into the game (Ctrl+S)">Save</button>
+    <button id="play" data-icon="play" title="Save, then play the game in a new tab, in the room last opened in the Room editor (P)">Play <span class="kbd">P</span></button>
+    <span class="grow"></span>
+    <button id="export" class="ic" data-icon="download" title="Export: PNG picture, JSON or game sprite file">Export</button>
+    <button id="import" class="ic" data-icon="upload" title="Import a PNG picture or a JSON file">Import</button>
+    <button id="historyBtn" data-icon="history" title="History: every save kept in this browser; look at, download or put back an old copy">History</button>
+    <a href="../rooms/" data-icon="tiles" title="Build rooms and place your art">Room editor</a>
+    <a href="../enemies/" data-icon="skull" title="Make enemies from your drawings: how they move, health, speed and damage">Enemy editor</a>
+    <a href="../texts/" data-icon="text" title="All signs, lore plates and NPC lines: read, search and edit them">Text editor</a>
+    <a href="../bosses/" data-icon="crown" title="Design boss fights: phases and moves">Boss editor</a>
+    <button id="help" class="ic" data-icon="help" title="Help and keys">Help</button>
+  </header>
+  <main>
+    <aside>
+      <h2 data-icon="image">Your drawings</h2>
+      <input type="search" id="drawsearch" class="ae-search" placeholder="Search drawings…" aria-label="Search your drawings" title="Filter your drawings by name" autocomplete="off" spellcheck="false">
+      <div class="list sprites ae-drawings" id="list"></div>
+      <h2 data-icon="pencil">Tools</h2>
+      <div class="tools" id="tools"></div>
+      <div class="art-opts">
+        <label class="tog" data-icon="mirror" title="Mirror: paint both halves at once (M)"><input type="checkbox" id="mirror">mirror</label>
+        <label class="tog" data-icon="onion" title="Onion skin: the frame before in red and the frame after in blue, faintly"><input type="checkbox" id="onion" checked>onion skin</label>
+        <label class="tog" data-icon="grid" title="Show the pixel grid (G)"><input type="checkbox" id="grid" checked>grid</label>
+        <label class="tog" data-icon="pencil" title="Pixel-perfect: freehand lines stay one pixel thin, with no L-shaped corners"><input type="checkbox" id="perfect" checked>pixel-perfect</label>
+        <label class="tog" data-icon="silhouette" title="Silhouette: the shape alone, dark on light. Is it readable? (H)"><input type="checkbox" id="silhouette">silhouette</label>
+        <label class="tog" data-icon="frames" title="All frames: flip, shift, outline, clear and Shift+bucket work on every frame"><input type="checkbox" id="allFrames">all frames</label>
+        <span><label class="ic" data-icon="dot" title="Brush size for pencil, eraser and shade ([ and ])" style="min-width:0;color:var(--dim)">brush</label><input type="number" id="brush" min="1" max="16" value="1" title="Brush size in pixels ([ and ])" style="width:48px"></span>
+      </div>
+      <div class="row"><button id="outline" data-icon="outline" title="Ink outline (#171931) round the drawing, outside it. Shift+click: round corners too">Outline</button><button id="flipH" class="ic" data-icon="flipH" title="Flip left-right">Flip left-right</button><button id="flipV" class="ic" data-icon="flipV" title="Flip up-down">Flip up-down</button><button id="clear" class="danger ic" data-icon="clear" title="Clear the frame">Clear frame</button></div>
+      <h2 data-icon="resize">Size</h2>
+      <div class="row"><label>Width</label><input type="number" id="w" min="1" max="512"></div>
+      <div class="row"><label>Height</label><input type="number" id="h" min="1" max="512"></div>
+      <div class="row"><select id="anchor"><option value="bottom">keep the feet (bottom)</option><option value="center">keep the centre</option><option value="topleft">keep the top left</option></select><button id="resize" data-icon="resize">Resize</button></div>
+      <div class="hint" data-fold>For scale: the hero is 12 x 16, a Salvager 14 x 10, a Choir 16 x 18. A tile is 16 x 16 and the screen 480 x 270. Up to 512 x 512.</div>
+    </aside>
+    <div class="stage" id="stage"><canvas id="view"></canvas>
+    <div class="viewbar"><button id="zout" class="ic" data-icon="minus" title="Zoom out (-)">Zoom out</button><button id="zin" class="ic" data-icon="plus" title="Zoom in (+)">Zoom in</button><button id="fitv" data-icon="fit" title="Fit and centre (0)">Centre</button></div>
+    </div>
+    <aside class="right">
+      <h2 data-icon="palette">Colours</h2>
+      <div class="pal" id="pal"></div>
+      <div class="row"><input type="color" id="col"><button id="addcol" data-icon="plus" title="Add the colour in the box to the palette">Add</button><button id="ramp" data-icon="ramp" title="Add a ramp: five shades of the colour in the box, dark to light (shadows lean blue, lights warm)">Ramp</button><button id="b3" class="ic" data-icon="sparkle" title="Add the game's colours: ink, milk, gold, fire, ice">Game colours</button><button id="prune" class="ic" data-icon="broom" title="Tidy: remove colours no frame uses">Tidy</button></div>
+      <div class="hint" data-fold>Click a colour to paint with it; change it with the colour box (it changes every pixel that uses it). Right-click paints transparent. The Shade tool (D) steps a pixel along its ramp: darker, or lighter with right-click.</div>
+      <h2 data-icon="film">Frames</h2>
+      <div class="frames" id="frames"></div>
+      <div class="row"><button id="fadd" class="ic" data-icon="plus" title="Add a blank frame">New frame</button><button id="fdup" class="ic" data-icon="copy" title="Duplicate this frame">Duplicate frame</button><button id="fleft" class="ic" data-icon="left" title="Move this frame earlier">Move left</button><button id="fright" class="ic" data-icon="right" title="Move this frame later">Move right</button><button id="fdel" class="danger ic" data-icon="trash" title="Delete this frame">Delete frame</button></div>
+      <h2 data-icon="play">Animation</h2>
+      <canvas id="anim" width="256" height="132" title="Your drawing in the game: beside the hero, at the same scale"></canvas>
+      <div class="anim-opts">
+        <select id="animState" title="What to play: all frames, or one named run"><option value="all">All frames</option><option value="idle">Idle</option><option value="move">Move</option><option value="windup">Wind-up</option><option value="attack">Attack</option><option value="hurt">Hurt</option></select>
+        <select id="animBg" title="Background"><option value="night">Night</option><option value="sky">Sky</option><option value="works">The Works</option><option value="light">Light</option></select>
+        <label class="tog" data-icon="hero" title="The hero beside it, at the same scale"><input type="checkbox" id="animHero" checked>hero</label>
+        <label class="tog" data-icon="box" title="The enemy's body (what hits and gets hit), for a drawing that is an enemy"><input type="checkbox" id="animBody" checked>body</label>
+      </div>
+      <div class="hint" id="animNote"></div>
+      <div class="tag-box" id="tagBox"></div>
+      <div class="row"><label style="min-width:0" title="Frames a second">fps</label><input type="number" id="fps" min="1" max="30" title="Frames a second" style="width:52px">
+        <label style="min-width:0" title="How long the frame shown stays, in milliseconds (empty: as fps says). With frames picked, all of them.">frame ms</label><input type="number" id="dur" min="20" max="5000" step="10" title="This frame's own time in ms; empty = fps" style="width:70px">
+        <label class="tog" data-icon="faceLeft" title="Tick if you drew it facing left: the game turns it the right way"><input type="checkbox" id="faces">faces left</label></div>
+      <h2 data-icon="sparkle">Use it in the game</h2>
+      <div id="foe"></div>
+      <h2 data-icon="check">Checks</h2>
+      <div class="msg" id="msg"><span class="hint">Save puts your drawings, enemies, blocks and redrawn game art into the game.</span></div>
+    </aside>
+  </main>
+  <footer>
+    <span>pixel <b id="at">-</b></span><span>colour <b id="what">-</b></span><span>zoom <b id="zoomv">-</b></span>
+    <span id="state"></span><label class="tog" data-icon="save" title="Auto-save: saves into the game a few seconds after each change (and at least once a minute)"><input type="checkbox" id="autosave" checked>auto-save</label><span class="grow"></span><span id="server"></span>
+  </footer>
+  <dialog id="dlg"></dialog>
+  <script type="module" src="art.js"></script>
+</body>
+</html>

@@ -29,7 +29,7 @@ import { snapCamera } from '../render/camera.js';
 import { addHitstop } from '../world/hitstop.js';
 import { RoomLevel, T } from '../chapter/room-level.js';
 import { bakeRoom } from '../chapter/render.js';
-import { ROOMS, DOOR_TABLE, WORLDS, worldIdOf, START_ROOM } from './rooms.js';
+import { ROOMS, DOOR_TABLE, WORLDS, worldIdOf, START_ROOM, bossFlag } from './rooms.js';
 import { roomBox } from './layout.js';
 import { FOE_OF, AIR_FOES, AIR_CENTRED, foeHurts } from './foes.js';
 import { MODULES, MODULE_IDS, MODULE_TUNING, CAPACITY, canEquip, loadoutCost } from './modules.js';
@@ -334,7 +334,8 @@ function enterRoom(world, id, how) {
   // Every entry settles the cradle, except a fresh A1 wake.
   run.cradleTime = how.freshCradle ? 0 : CRADLE_SETTLE_TIME;
   const B = def.boss && BOSSES[def.boss];
-  run.boss = B && !run.flags.has(`boss:${def.boss}`) ? { impl: B, name: def.boss, st: B.create(world, run, info) } : null;
+  const flag = bossFlag(id, def);
+  run.boss = B && !run.flags.has(flag) ? { impl: B, name: def.boss, flag, custom: !!def.custom, st: B.create(world, run, info) } : null;
   run.trial = TRIALS[id] && !run.flags.has(`trial:${id}`) ? { id, def: TRIALS[id], active: false, wave: -1, t: 0 } : null;
   level.setGates(true);
   clearShots(world, !!how.spawn); // a spawn (respawn, continue) refreshes the Hook; a door never does
@@ -949,7 +950,7 @@ function afterStep(world, dt) {
     }
   }
   if (run.fade) return;
-  const bossLocked = run.boss && !run.flags.has(`boss:${run.boss.name}`);
+  const bossLocked = run.boss && !run.flags.has(run.boss.flag);
   if (run.trial) updateTrial(world, run.trial, dt);
   for (const pk of run.props.pickups) {
     if (pk.taken || (bossLocked && pk.gun) || (trialLocked(run) && (pk.gun || pk.module))) continue; // a boss or trial room's reward appears after victory
@@ -969,14 +970,16 @@ function afterStep(world, dt) {
     world.level.setGates(!(st.active && !B.impl.defeated(st)), [p]);
     // Once the gates are shut for this attempt, the hazard foothold must be inside the arena.
     if (st.active && !world.level.gatesOpen && run.arenaChecked !== run.attempt) { run.arenaChecked = run.attempt; arenaFoothold(world); }
-    if (B.impl.defeated(st) && !run.flags.has(`boss:${B.name}`)) {
-      run.flags.add(`boss:${B.name}`);
+    if (B.impl.defeated(st) && !run.flags.has(B.flag)) {
+      run.flags.add(B.flag);
       track('boss_defeat', { boss: B.name, attempt: run.attempt, hp: run.hp });
       banner(run, B.impl.title || 'DEFEATED', B.impl.subtitle || '', 4);
       world.level.setGates(true);
       persist(run);
-      if (B.name !== 'registrar') nextBanner(run, 0.5);
-      if (B.name === 'registrar') {
+      // The Registrar in its own hall ends the game; one in a room from the editor is just a fight.
+      const ending = B.name === 'registrar' && !B.custom;
+      if (!ending) nextBanner(run, 0.5);
+      if (ending) {
         run.complete = true;
         persist(run);
         openScene(world, 'registrar');

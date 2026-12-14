@@ -8,7 +8,7 @@
 // entries: explicit respawn cell [col, row] for a door key (feet stand in that cell)
 import { MAPS, DOORS, DOOR_GEOM, DOOR_TABLE } from './room-maps.js';
 import { DISTRICTS } from './layout.js';
-import { CUSTOM, customRoomIds, worldOf, customWorlds, MAIN_WORLD } from './custom.js';
+import { CUSTOM, customRoomIds, worldOf, customWorlds, MAIN_WORLD, GAME_BOSSES } from './custom.js';
 
 const k = (keys, pad) => ({ keys, pad });
 
@@ -51,9 +51,14 @@ const META = {
 // The room editor's additions (./custom.js): new rooms, and new params for repainted shipped rooms.
 for (const id of customRoomIds()) if (!META[id]) {
   const c = CUSTOM.rooms[id];
-  META[id] = { name: c.name || id, custom: true, ...(c.params ? { params: c.params } : {}), ...(c.entries ? { entries: c.entries } : {}), ...(c.cond ? { cond: c.cond } : {}) };
+  META[id] = { name: c.name || id, custom: true, ...(c.params ? { params: c.params } : {}), ...(c.entries ? { entries: c.entries } : {}), ...(c.cond ? { cond: c.cond } : {}),
+    ...(GAME_BOSSES.includes(c.boss) ? { boss: c.boss } : {}) };
 }
 for (const [id, o] of Object.entries(CUSTOM.overrides)) if (META[id] && o && o.params) META[id] = { ...META[id], params: o.params };
+
+// The save flag set when a room's boss is beaten. A shipped room keeps the old 'boss:<name>'; a new
+// room holding a game boss gets its own 'boss:<name>@<room>', so the two never stand in for each other.
+export const bossFlag = (id, def) => (def && def.boss ? (def.custom ? `boss:${def.boss}@${id}` : `boss:${def.boss}`) : null);
 
 export const ROOMS = {};
 for (const [id, m] of Object.entries(META)) {

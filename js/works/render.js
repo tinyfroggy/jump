@@ -25,7 +25,7 @@ import { renderHook, hookReady } from './hook-ability.js';
 import { NPCS } from './lore.js';
 import { MODULES, CAPACITY, loadoutCost, MODULE_TUNING } from './modules.js';
 import { RECTS, CW, CH, SHAFT, DISTRICTS } from './layout.js';
-import { ROOMS, WORLDS, worldIdOf } from './rooms.js';
+import { ROOMS, WORLDS, worldIdOf, bossFlag } from './rooms.js';
 import { MAPS } from './room-maps.js';
 const VESSEL_COUNT = Object.values(MAPS).reduce((n, m) => n + m.join('').split('o').length - 1, 0);
 import { parseRoom, restOptions, typeDone, typeShown, objectives, trialLocked } from './run.js';
@@ -238,7 +238,7 @@ export function drawWorksWorld(g, world) {
   for (const l of P.levers) { if (drawLookProp('lever', g, world, l, t)) continue; const f = art('wk_lever'); if (f) drawSprite(g, f[l.on ? 1 : 0], l.x, l.bottom - f[0].height / 2); }
   for (const j of P.lifts) drawLift(g, world, run, j, t);
   for (const n of P.npcs) drawNpc(g, world, n, t);
-  const bossLocked = run.boss && !run.flags.has(`boss:${run.boss.name}`);
+  const bossLocked = run.boss && !run.flags.has(run.boss.flag);
   const trialShut = trialLocked(run);
   for (const pk of P.pickups) if (!pk.taken && !(bossLocked && pk.gun) && !(trialShut && (pk.gun || pk.module))) drawPickup(g, world, pk, t);
   for (const gt of P.goals || []) drawGoal(g, world, gt, t);
@@ -1211,7 +1211,7 @@ export function mapModel(run) {
     const a = hatchEnt('B3'), c = hatchEnt('C3');
     links.push({ kind: 'arch', a: worldPos('B3', a.x, a.bottom - 6), b: worldPos('C3', c.x, c.bottom - 6) });
   }
-  const bosses = visited.filter(id => ROOMS[id].boss && !flags.has(`boss:${ROOMS[id].boss}`)).map(id => {
+  const bosses = visited.filter(id => ROOMS[id].boss && !flags.has(bossFlag(id, ROOMS[id]))).map(id => {
     const k = parseRoom(id).ents.find(e => e.type === 'boss');
     const b = parseRoom(id).box;
     return k ? { room: id, ...worldPos(id, k.x, k.y) } : { room: id, x: b.ox + b.cols / 2, y: b.oy + b.rows / 2 };

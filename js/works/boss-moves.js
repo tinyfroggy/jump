@@ -1,4 +1,4 @@
-// The moves an editor-made boss can use (editor/bosses.html), and the numbers that belong to each.
+// The moves an editor-made boss can use (editor/bosses/), and the numbers that belong to each.
 // Pure data, no game code: the boss fight runner (./boss-fight.js), the Boss editor and the data
 // checks (tools/works/custom-apply.mjs) all read this one catalogue, so the editor can only offer
 // moves the game can really run.

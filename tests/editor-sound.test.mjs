@@ -1,4 +1,4 @@
-// A new room's sound (editor/sound-picker.js, js/works/room-sound.js): the lists of music
+// A new room's sound (editor/rooms/sound-picker.js, js/works/room-sound.js): the lists of music
 // tracks and room sounds a room may pick must be exactly the game's real ones, the resolution
 // must fall back to exactly today's behaviour when a field is missing, and the music director
 // and the observer must carry a room's own music into the game.

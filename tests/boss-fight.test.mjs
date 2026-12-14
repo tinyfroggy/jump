@@ -1,4 +1,4 @@
-// Editor-made bosses (editor/bosses.html): the fight timeline runner (js/works/boss-fight.js)
+// Editor-made bosses (editor/bosses/): the fight timeline runner (js/works/boss-fight.js)
 // on a custom foe, its phase switches at health thresholds, a no-fight boss behaving exactly as
 // before, and the save-time checks for a fight plan (tools/works/custom-apply.mjs).
 import test from 'node:test';

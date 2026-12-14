@@ -1,11 +1,11 @@
 // The Room editor's world-map dragging: resizing a new room by whole screens
-// (editor/room-resize.js) and the map view maths (editor/map-view.js). Plain data in, plain data
-// out, like editor/room-move.js.
+// (editor/rooms/room-resize.js) and the map view maths (editor/rooms/map-view.js). Plain data in, plain data
+// out, like editor/rooms/room-move.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RECTS, CW, CH } from '../js/works/layout.js';
-import { resizeMap, resizeRoom, resizeWhy, cutOffContent, outsideScenery } from '../editor/room-resize.js';
-import { fitView, zoomView, cellAt, toWorld, toScreen } from '../editor/map-view.js';
+import { resizeMap, resizeRoom, resizeWhy, cutOffContent, outsideScenery } from '../editor/rooms/room-resize.js';
+import { fitView, zoomView, cellAt, toWorld, toScreen } from '../editor/rooms/map-view.js';
 
 const EMPTY = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
 // A new room's default map of w x h screens, as createRoom makes it, plus the given tiles.

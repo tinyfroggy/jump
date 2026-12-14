@@ -1,10 +1,10 @@
-// Room editor templates (editor/room-templates.js): every template, at several room sizes,
+// Room editor templates (editor/rooms/room-templates.js): every template, at several room sizes,
 // keeps an unbroken rock border apart from the given door spans, has a floor under each
 // door, uses only known glyphs, and leaves a tile route between its doors.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TEMPLATES, buildTemplate, hasDoorRoute } from '../editor/room-templates.js';
-import { GLYPHS } from '../editor/common.js';
+import { TEMPLATES, buildTemplate, hasDoorRoute } from '../editor/rooms/room-templates.js';
+import { GLYPHS } from '../editor/shared/common.js';
 
 const CW = 30, CH = 17;
 const BLOCKED = new Set(['#', '%', 'X', 'Y', 'A', 'G', 'H', '^', 'v', '<', '>', '~']);

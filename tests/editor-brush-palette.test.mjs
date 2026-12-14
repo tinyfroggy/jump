@@ -1,12 +1,12 @@
-// The room editor's brush palette (editor/brush-palette.js): searching brushes by name, the
+// The room editor's brush palette (editor/rooms/brush-palette.js): searching brushes by name, the
 // sprite each glyph is drawn with, short tile labels, and remembered collapsed groups.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GLYPHS } from '../editor/common.js';
+import { GLYPHS } from '../editor/shared/common.js';
 import {
   COLLAPSED_GROUPS_KEY, brushMatches, filterBrushGroups, glyphSpriteName,
   parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel,
-} from '../editor/brush-palette.js';
+} from '../editor/rooms/brush-palette.js';
 
 const groups = () => [
   { id: 'terrain', title: 'Terrain', items: [

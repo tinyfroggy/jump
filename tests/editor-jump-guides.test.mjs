@@ -1,11 +1,11 @@
-// Jump guides (editor/jump-guides.js): the arcs must match the real game.
+// Jump guides (editor/rooms/jump-guides.js): the arcs must match the real game.
 // Gap and ledge facts are the sandbox ones (js/levels/test-room.js: a running
 // jump clears about 4 tiles; a running double jump falls short of a 9-tile gap),
 // and the last test runs the same starts through the real simulation
 // (tests/harness.mjs makeSim) and expects agreement within one tile.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildGuideGrid, canStandOn, guideMoves } from '../editor/jump-guides.js';
+import { buildGuideGrid, canStandOn, guideMoves } from '../editor/rooms/jump-guides.js';
 import { makeSim, defineLevel, TILE } from './helpers.mjs';
 
 // A bordered room: solid border, floor from floorRow down, optional gap in the

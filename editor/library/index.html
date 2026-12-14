@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>JUMP · Library</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="../shared/theme.css">
+  <script type="module" src="../shared/embed.js"></script>
+  <style>
+    main { grid-template-columns: 210px 1fr 320px; }
+    .cats { display: flex; flex-direction: column; gap: 3px; }
+    .cats button { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; }
+    .cats button > span:not(.n) { flex: 1; }
+    .cats button .lbl { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .cats button .n { color: var(--dim); font-family: var(--mono); font-size: 11px; }
+    .cats button.on .n { color: var(--gold); }
+    .center { display: flex; flex-direction: column; min-height: 0; }
+    .bar { display: flex; gap: 8px; align-items: center; padding: 10px 14px 6px; flex-wrap: wrap; }
+    .bar input[type=search] { flex: 1; min-width: 180px; max-width: 420px; }
+    .seg { display: flex; gap: 0; }
+    .seg button { border-radius: 0; }
+    .seg button:first-child { border-radius: var(--r) 0 0 var(--r); }
+    .seg button:last-child { border-radius: 0 var(--r) var(--r) 0; }
+    .seg button + button { margin-left: -1px; }
+    .catHead { padding: 0 14px 6px; color: var(--dim); font-size: 12px; }
+    .grid { flex: 1; overflow: auto; padding: 4px 14px 18px; display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 8px; align-content: start; }
+    .grid h3 { grid-column: 1 / -1; margin: 10px 0 0; font-size: 10.5px; text-transform: uppercase; letter-spacing: .14em; color: var(--dim); font-weight: 650; }
+    .card { display: flex; flex-direction: column; align-items: stretch; gap: 5px; padding: 6px; height: auto; text-align: left; position: relative; }
+    .card .pic { display: grid; place-items: center; height: 76px; background: #08070c; border-radius: 4px; overflow: hidden; }
+    .card .pic canvas { image-rendering: pixelated; max-width: 100%; max-height: 100%; }
+    .card .pic .q { color: var(--dim); font-size: 22px; }
+    .card .nm { font-weight: 600; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .card .sb { color: var(--dim); font-size: 10.5px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .card.on { border-color: var(--gold); background: var(--sel); box-shadow: var(--glow); }
+    .card .tag { position: absolute; top: 9px; right: 9px; font-size: 9.5px; padding: 0 5px; border-radius: 8px; background: #88fffa22; color: #88fffa; line-height: 15px; }
+    .card .used { position: absolute; top: 9px; left: 9px; font-size: 9.5px; padding: 0 5px; border-radius: 8px; background: #0009; color: var(--dim); line-height: 15px; font-family: var(--mono); }
+    .empty { grid-column: 1 / -1; padding: 30px; text-align: center; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>LIBRARY</h1>
+    <span class="hint">Everything in the game and everything you made. Pick one to place it, copy it or redraw it.</span>
+    <span class="grow"></span>
+    <button id="help" class="ic" data-icon="help" title="Help">Help</button>
+  </header>
+  <main>
+    <aside>
+      <h2 data-icon="grid">Kinds</h2>
+      <div class="cats" id="cats"></div>
+    </aside>
+    <div class="center">
+      <div class="bar">
+        <input type="search" id="q" placeholder="Search: eye, spikes, pistol, boss…" aria-label="Search the library" autocomplete="off" spellcheck="false">
+        <div class="seg" id="only" role="group" aria-label="Whose">
+          <button data-only="all" class="on" title="The game's things and yours">Everything</button>
+          <button data-only="game" title="Only what the game ships">The game's</button>
+          <button data-only="mine" title="What you made or redrew">Yours</button>
+        </div>
+        <span class="hint" id="count"></span>
+      </div>
+      <div class="catHead" id="catHead"></div>
+      <div class="grid" id="grid" role="listbox" aria-label="Things"></div>
+    </div>
+    <aside class="right" id="inspector"></aside>
+  </main>
+  <footer>
+    <span id="state">no changes</span><span class="grow"></span><span class="hint">Double-click a card to do its first action. Arrow keys move, Enter does the first action.</span>
+  </footer>
+  <dialog id="dlg"></dialog>
+  <script type="module" src="library.js"></script>
+</body>
+</html>

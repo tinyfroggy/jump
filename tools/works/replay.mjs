@@ -76,7 +76,7 @@ export function recordWorks({ start = {}, seed = SEED, script, tail = 90, name =
         const B = r.boss && r.boss.st;
         if (B && B.active && !last.boss) { last.boss = true; marks.push({ step: s, type: 'boss_start', room: r.roomId }); }
         if (B && B.phase !== last.phase) { last.phase = B.phase; marks.push({ step: s, type: 'boss_phase', phase: B.phase, room: r.roomId }); }
-        if (r.boss && !marks.some(m => m.type === 'boss_defeated') && r.flags.has(`boss:${r.boss.name}`)) marks.push({ step: s, type: 'boss_defeated', room: r.roomId });
+        if (r.boss && !marks.some(m => m.type === 'boss_defeated') && r.flags.has(r.boss.flag)) marks.push({ step: s, type: 'boss_defeated', room: r.roomId });
       }
       return sim;
     };
