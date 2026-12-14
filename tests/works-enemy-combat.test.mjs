@@ -12,7 +12,7 @@ import { STEP } from './harness.mjs';
 import { ROOMS } from '../js/works/rooms.js';
 import { RECTS } from '../js/works/layout.js';
 import { foeHurts } from '../js/works/foes.js';
-import { damageEnemy, pushEnemy, createEnemy, foePoised } from '../js/entities/enemy.js';
+import { damageEnemy, pushEnemy, createEnemy, foePoised, updateEnemy, enemyHitShake, enemyShowsHpBar, HIT_FLASH_TIME } from '../js/entities/enemy.js';
 
 const W = 60, H = 17;
 let cell = 900;
@@ -91,6 +91,69 @@ test('combat: hits damage big foes but never stun them; fodder still stuns', () 
     damageEnemy(s.world, e, 1, 'pistol');
     assert.ok(e.stunT > 0, `${kind} still stuns like fodder`);
   }
+});
+
+test('hit feedback: a damaging hit flashes, shakes and sparks a poised big foe and shows its HP bar', () => {
+  const { s } = start('ZW1', 'wk_censer');
+  for (const kind of ['wk_censer', 'wk_hound', 'wk_reaver', 'wk_kiln']) {
+    const e = createEnemy({ kind, x: 100, bottom: 200 });
+    assert.equal(enemyShowsHpBar(e), false, `${kind} shows no HP bar at full HP`);
+    pushEnemy(e, 140, -30); // the sword's knock/lift, as strike() does it
+    const before = s.world.effects.particles.length;
+    const hp = e.hp;
+    damageEnemy(s.world, e, 1, 'sword');
+    assert.equal(e.hp, hp - 1, `${kind} took the damage`);
+    assert.equal(e.hitFlash, HIT_FLASH_TIME, `${kind} hit-flash is set (the silhouette flash + recoil window)`);
+    const shake = enemyHitShake(e);
+    assert.ok(shake !== 0 && Math.abs(shake) <= 2, `${kind} recoil shudder is a ±2px draw offset (got ${shake})`);
+    assert.ok(enemyShowsHpBar(e), `${kind} damaged multi-hit foe shows the compact HP bar`);
+    assert.ok(e.hpGhost > e.hp, `${kind} keeps the just-lost chunk as the milk trailing bar`);
+    const fresh = s.world.effects.particles.slice(before);
+    assert.ok(fresh.length >= 6, `${kind} spawned hit sparks (${fresh.length} particles)`);
+    assert.ok(fresh.some(p => ['#fffbd5', '#ffca42', '#88fffa'].includes(p.color)), `${kind} sword sparks are milk/gold/ice`);
+    assert.ok(!(e.stunT > 0), `${kind} still not stunned (feedback changed no poise)`);
+  }
+});
+
+test('hit feedback: blocked hits (Choir frontal shield, sealed Mimic) set no flash, lose no HP and spawn no hit sparks', () => {
+  const { s } = start('ZW1', 'wk_censer');
+  // The Choir's frontal shield (the bulwark block): facing left, a light hit pushing right is frontal.
+  const choir = createEnemy({ kind: 'wk_choir', x: 100, bottom: 200 });
+  choir.dir = -1;
+  const chp = choir.hp;
+  pushEnemy(choir, 140, 0);
+  damageEnemy(s.world, choir, 1, 'sword');
+  assert.equal(choir.hp, chp, 'the frontal hit clanged off the shield');
+  assert.ok(!(choir.hitFlash > 0), 'no hit-flash on a blocked hit');
+  assert.equal(enemyShowsHpBar(choir), false, 'no HP bar after a blocked hit');
+  pushEnemy(choir, -140, 0); // from behind: the shield does not cover it
+  damageEnemy(s.world, choir, 1, 'sword');
+  assert.equal(choir.hp, chp - 1, 'the rear hit goes through the shield');
+  assert.ok(choir.hitFlash > 0, 'the rear hit flashes');
+  // A sealed Mimic blocks every hit, and its block spawns no particles of its own.
+  const mimic = createEnemy({ kind: 'wk_mimic', x: 200, bottom: 200 });
+  mimic.state = 'sealed';
+  const mp = mimic.hp, before = s.world.effects.particles.length;
+  pushEnemy(mimic, 140, 0);
+  damageEnemy(s.world, mimic, 1, 'sword');
+  assert.equal(mimic.hp, mp, 'the sealed Mimic took no damage');
+  assert.ok(!(mimic.hitFlash > 0), 'no hit-flash on the sealed Mimic');
+  assert.equal(s.world.effects.particles.length, before, 'no hit sparks on a blocked hit');
+  assert.equal(enemyShowsHpBar(mimic), false, 'no HP bar on the sealed Mimic');
+});
+
+test('hit feedback: hitFlash decays cleanly to zero, the shake stops with it, and the milk chunk drains', () => {
+  const { s } = start('ZW1', 'wk_censer');
+  const e = createEnemy({ kind: 'wk_censer', x: 100, bottom: 200 });
+  pushEnemy(e, 140, 0);
+  damageEnemy(s.world, e, 1, 'sword');
+  assert.ok(e.hitFlash > 0 && enemyHitShake(e) !== 0, 'flashing and shuddering right after the hit');
+  const flashSteps = Math.ceil(HIT_FLASH_TIME / STEP) + 2;
+  for (let i = 0; i < flashSteps; i++) updateEnemy(s.world, e, STEP);
+  assert.equal(e.hitFlash, 0, 'hitFlash decayed to exactly 0');
+  assert.equal(enemyHitShake(e), 0, 'the recoil shudder stops with the flash');
+  for (let i = 0; i < 150; i++) updateEnemy(s.world, e, STEP);
+  assert.equal(e.hpGhost, e.hp, 'the milk trailing chunk drained to the real HP');
 });
 
 test('combat: knockback barely moves 5+ HP foes; lift never pops a poised foe airborne', () => {

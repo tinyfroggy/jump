@@ -1,7 +1,7 @@
 import { MOVE } from '../config.js';
 import { TURRET } from '../tuning.js';
 import { approach, center, rand, pick } from '../core/math.js';
-import { ART, frameOf, drawSprite } from '../core/art.js';
+import { ART, frameOf, drawSprite, makeCanvas } from '../core/art.js';
 import { play } from '../core/audio.js';
 import { moveBody } from '../world/physics.js';
 import { fireHostile } from './hostile.js';
@@ -54,6 +54,37 @@ export const foeMaxHp = e => {
 // are positional commitments, not landed-hit stun.
 export const foePoised = e => Number.isFinite(foeMaxHp(e)) && foeMaxHp(e) >= 3;
 
+// Hit feedback on every real damaging hit (damageEnemy sets it; a blocked hit returns before
+// it, so shields and sealed foes never flash): a solid milk silhouette flash for HIT_FLASH_TIME
+// plus a decaying ±2 px recoil shudder in renderEnemy, an impact-spark burst at the hit, and
+// the milk trailing chunk on the damaged HP bar. Purely visual: no physics, no stun change —
+// that is what lets a poised foe shrug off the hit yet still read as struck.
+export const HIT_FLASH_TIME = 0.12;
+export const HIT_FLASH_COLOR = '#fffbd5'; // milk (js/works/b3/README.md palette)
+const HP_BAR_W = 26, HP_BAR_H = 5; // 1 px ink border around a 24x3 track
+const SPARK_SWORD = ['#fffbd5', '#ffca42', '#88fffa']; // milk + gold + ice (the player's side)
+const SPARK_OTHER = ['#fffbd5', '#ffca42'];
+
+// The recoil shudder while a hit-flash runs: ±2 px horizontally, alternating as it decays.
+// Zero once the flash is spent. Rendering only (renderEnemy offsets the draw, never e.x).
+export function enemyHitShake(e) {
+  const t = e && e.hitFlash > 0 ? e.hitFlash : 0;
+  if (t <= 0) return 0;
+  const amp = Math.max(1, Math.round(2 * t / HIT_FLASH_TIME));
+  const phase = Math.floor(t * 30) % 2 === 0 ? 1 : -1;
+  return (e.hitFlashDir || 1) * amp * phase;
+}
+
+// Should this foe carry the compact damaged HP bar? Only a non-boss multi-hit foe (3+ max HP)
+// that has actually lost HP: never at full HP, never on a boss (bosses draw their own bar),
+// and never on immortal targets/turrets (infinite max HP).
+export function enemyShowsHpBar(e) {
+  const k = KINDS[e.kind];
+  if (!k || k.boss || e.boss || e.dead || e.target) return false;
+  const max = foeMaxHp(e);
+  return Number.isFinite(max) && max > 2 && e.hp > 0 && e.hp < max;
+}
+
 // Extra kinds registered by a mode (The First Trial: js/chapter/enemies.js). A registered kind
 // owns its behaviour through optional hooks; the hit tests (enemyAt, sword, projectiles, blasts,
 // reflected orbs) treat it like any other enemy:
@@ -77,10 +108,12 @@ export function createEnemy(spawn) {
     kind, w: k.w, h: k.h, vx: 0, vy: 0, hitX: 0, hitY: 0, grounded: false, anchored: k.anchored,
     target: !!k.target, hits: 0, damageTaken: 0,
     dir: -1, hp: k.hp, speedMul: k.speedMul || 1, damage: k.damage || 1, hurtT: 0, stunT: 0, grabbed: false,
+    hitFlash: 0, hitFlashDir: 1, hpGhost: k.hp, hpGhostT: 0,
     dead: false, respawnT: 0, animT: Math.random(),
     spawnX: cx - k.w / 2, spawnY: bottom - k.h, spawn,
   };
   if (k.init) k.init(e, spawn);
+  e.hpGhost = e.hp; // the trailing HP-bar chunk starts at full
   if (kind === 'turret') {
     const ang = (spawn.angle || 0) * Math.PI / 180;
     Object.assign(e, {
@@ -96,9 +129,10 @@ export function createEnemy(spawn) {
 }
 
 export function resetEnemy(e) {
-  Object.assign(e, { dead: false, x: e.spawnX, y: e.spawnY, vx: 0, vy: 0, stunT: 0, hurtT: 0, grabbed: false, hits: 0, damageTaken: 0 });
+  Object.assign(e, { dead: false, x: e.spawnX, y: e.spawnY, vx: 0, vy: 0, stunT: 0, hurtT: 0, grabbed: false, hits: 0, damageTaken: 0, hitFlash: 0, hitFlashDir: 1, hpGhostT: 0 });
   e.hp = KINDS[e.kind].hp;
   if (KINDS[e.kind].init) KINDS[e.kind].init(e, e.spawn);
+  e.hpGhost = e.hp;
   if (e.kind === 'turret') e.fireT = e.interval - (e.phase || 0);
 }
 
@@ -139,18 +173,50 @@ function targetHit(world, e, amount) {
   for (let i = 0; i < 5; i++) world.effects.particle(c.x + rand(-3, 3), c.y + rand(-4, 4), rand(-50, 50), rand(-70, 10), rand(0.2, 0.4), pick(STRAW), 260);
 }
 
+// Sharp pixel sparks bursting from the struck face on a real damaging hit (never on a block:
+// damageEnemy returns before this). The knock direction (pushEnemy ran first) gives the burst
+// axis and the impact face; no push means a fan forward from the foe's front.
+function hitSparks(world, e, source, push) {
+  if (e.target || !world.effects || typeof world.effects.particle !== 'function') return; // targets burst in targetHit
+  const c = center(e);
+  let dx = push && push.x ? push.x : 0, dy = push && push.y ? push.y : 0;
+  const len = Math.hypot(dx, dy);
+  if (len > 0) { dx /= len; dy /= len; } else { dx = e.dir || 1; dy = 0; }
+  const ix = Math.max(e.x, Math.min(e.x + e.w, c.x - dx * e.w / 2));
+  const iy = Math.max(e.y, Math.min(e.y + e.h, c.y - dy * e.h / 2));
+  const colors = source === 'sword' || source === 'reflect' ? SPARK_SWORD : SPARK_OTHER;
+  const base = Math.atan2(dy, dx);
+  for (let i = 0; i < 8; i++) {
+    const a = base + rand(-1.15, 1.15), sp = rand(50, 150);
+    world.effects.particle(ix, iy, Math.cos(a) * sp, Math.sin(a) * sp - 10, rand(0.14, 0.28), pick(colors), 60);
+  }
+}
+
 // source (optional): 'sword' | weapon id | 'reflect'. world.onEnemyHit (a mode hook, The Unending
 // Works modules) hears every landed hit; nothing else reads it.
 export function damageEnemy(world, e, amount, source = null) {
   const k = KINDS[e.kind];
   if (e.dead) return;
-  if (k.block && k.block(world, e, amount)) { e.pushDir = null; return; }
+  const hpBefore = e.hp; // before the block hook: a block may itself adjust hp (a stunned charger)
+  const push = e.pushDir; // knock direction set by pushEnemy before the hit (recoil + sparks)
+  if (k.block && k.block(world, e, amount)) { e.pushDir = null; return; } // blocked: no damage, no hit feedback
   e.pushDir = null;
   if (e.target) targetHit(world, e, amount);
   e.hp -= amount;
   e.hurtT = ENEMY.hurtTime;
   // Poised foes (3+ max HP) take the damage and the flash, never the stun: see foePoised.
   if (!foePoised(e)) e.stunT = Math.max(e.stunT, e.kind === 'turret' ? TURRET.stun : ENEMY.hitStun);
+  if (amount > 0) {
+    // The unmistakable landed-hit beat: silhouette flash + recoil shudder (renderEnemy),
+    // impact sparks here, and the HP bar's milk chunk (held briefly, then drained in updateEnemy).
+    e.hitFlash = HIT_FLASH_TIME;
+    e.hitFlashDir = push && push.x ? Math.sign(push.x) : (e.dir < 0 ? 1 : -1);
+    if (Number.isFinite(foeMaxHp(e)) && Number.isFinite(hpBefore)) {
+      e.hpGhost = Math.max(e.hpGhost ?? hpBefore, hpBefore, e.hp);
+      e.hpGhostT = 0.3;
+    }
+    hitSparks(world, e, source, push);
+  }
   if (world.onEnemyHit) world.onEnemyHit(e, amount, source);
   play(e.target ? 'strawHit' : 'hurt', { e, ev: 'hit' });
   if (e.hp > 0) return;
@@ -197,6 +263,12 @@ export function updateEnemy(world, e, dt) {
   e.animT += dt;
   e.hurtT -= dt;
   e.stunT -= dt;
+  e.hitFlash = Math.max(0, (e.hitFlash || 0) - dt);
+  if (e.hpGhostT > 0) e.hpGhostT -= dt; // the milk chunk lingers, then drains to the real hp
+  else if (Number.isFinite(e.hp) && Number.isFinite(e.hpGhost) && e.hpGhost > e.hp) {
+    const max = foeMaxHp(e);
+    e.hpGhost = Math.max(e.hp, e.hpGhost - dt * (Number.isFinite(max) ? max : 1) * 1.4);
+  }
   const k = KINDS[e.kind];
   if (k.update) {
     if (e.dead) {
@@ -238,10 +310,92 @@ function drawTurretAim(g, world, e) {
   for (let i = 7; i < len; i += 2) g.fillRect(Math.round(c.x + d.x * i), Math.round(c.y + d.y * i), 1, 1);
 }
 
+// One reused offscreen scratch for the hit-flash silhouette: the foe is rendered into it a
+// second time (drawing is deterministic and side-effect free), the copy is filled milk with
+// source-in so only the drawn pixels remain, and it is composited over the foe. That flashes
+// the ACTUAL silhouette of every kind — baked sprites, custom drawings and procedural bespoke
+// cast actors alike — for the ~0.12 s a flash lasts, and costs nothing the rest of the time.
+let flashScratch = null;
+function scratchCanvas(w, h) {
+  if (typeof document === 'undefined') return null;
+  try {
+    if (!flashScratch) {
+      flashScratch = makeCanvas(w, h);
+      flashScratch.g = flashScratch.getContext('2d');
+    }
+    if (!flashScratch.g) return null;
+    if (flashScratch.width !== w || flashScratch.height !== h) { flashScratch.width = w; flashScratch.height = h; }
+    return flashScratch;
+  } catch { return null; }
+}
+
+function drawHitSilhouette(g, draw, e) {
+  if (!g || typeof g.drawImage !== 'function') return;
+  // Generous bounds around the hitbox: bespoke actors draw well outside it (the Censer Warden's
+  // sprite is 104x88 on a 26x38 body), telegraphs and trails included.
+  const padX = Math.max(56, Math.ceil(e.w)), topPad = Math.max(80, Math.ceil(e.h)), botPad = 16;
+  const W = Math.ceil(e.w + padX * 2), H = Math.ceil(e.h + topPad + botPad);
+  const ox = Math.floor(e.x - padX), oy = Math.floor(e.y - topPad);
+  const cv = scratchCanvas(W, H);
+  if (!cv) return;
+  const sg = cv.g;
+  try {
+    sg.setTransform(1, 0, 0, 1, 0, 0);
+    sg.globalCompositeOperation = 'source-over';
+    sg.clearRect(0, 0, W, H);
+    sg.imageSmoothingEnabled = false;
+    sg.save();
+    sg.translate(-ox, -oy);
+    draw(sg);
+    sg.restore();
+    sg.globalCompositeOperation = 'source-in'; // keep only the drawn pixels, fill them milk
+    sg.fillStyle = HIT_FLASH_COLOR;
+    sg.fillRect(0, 0, W, H);
+    sg.globalCompositeOperation = 'source-over';
+    g.drawImage(cv, ox, oy);
+  } catch { /* the foe itself is already drawn; a failed copy just skips the flash */ }
+}
+
+// The compact damaged HP bar (enemyShowsHpBar): ink border, dark track, fire for the hp that
+// remains and milk for the chunk just lost (hpGhost drains to hp in updateEnemy).
+function drawDamagedHpBar(g, e, shakeX) {
+  const max = foeMaxHp(e), iw = HP_BAR_W - 2;
+  const x = Math.round(e.x + e.w / 2 + shakeX) - Math.floor(HP_BAR_W / 2);
+  // Above the drawn sprite, not just the hitbox: bespoke actors tower over their bodies
+  // (the Censer Warden's sprite reaches ~50 px past its hitbox top), so lift the bar by a
+  // hitbox-scaled overshoot instead of stamping it across the foe's head.
+  const over = Math.min(52, Math.round(e.h * 1.1));
+  const y = Math.round(e.y) - over - HP_BAR_H - 2;
+  const frac = v => Math.max(0, Math.min(1, v / max));
+  g.fillStyle = '#171931';
+  g.fillRect(x, y, HP_BAR_W, HP_BAR_H);
+  g.fillStyle = '#0d0a12';
+  g.fillRect(x + 1, y + 1, iw, HP_BAR_H - 2);
+  const ghostW = Math.round(iw * frac(e.hpGhost ?? e.hp));
+  if (ghostW > 0) { g.fillStyle = HIT_FLASH_COLOR; g.fillRect(x + 1, y + 1, ghostW, HP_BAR_H - 2); }
+  const hpW = Math.max(e.hp > 0 ? 1 : 0, Math.round(iw * frac(e.hp)));
+  if (hpW > 0) { g.fillStyle = '#ff4c26'; g.fillRect(x + 1, y + 1, hpW, HP_BAR_H - 2); }
+}
+
 export function renderEnemy(g, e, world) {
   const k = KINDS[e.kind];
   // A kind may draw its dead (a death, a regrow); presentation only, nothing else sees it.
   if (e.dead) { if (k.renderDead) k.renderDead(g, e, world); return; }
+  const shakeX = enemyHitShake(e);
+  const draw = (gg) => {
+    // The recoil shudder is a draw offset only: e.x is nudged for this draw and put straight
+    // back, so physics and AI never see it.
+    if (!shakeX) { drawEnemyKind(gg, e, world, k); return; }
+    const x0 = e.x;
+    e.x += shakeX;
+    try { drawEnemyKind(gg, e, world, k); } finally { e.x = x0; }
+  };
+  draw(g);
+  if ((e.hitFlash || 0) > 0) drawHitSilhouette(g, draw, e);
+  if (enemyShowsHpBar(e)) drawDamagedHpBar(g, e, shakeX);
+}
+
+function drawEnemyKind(g, e, world, k) {
   if (k.render) { k.render(g, e, world); return; }
   if (k.art) {
     const img = ART[k.art][e.hurtT > 0 ? 1 : 0];
