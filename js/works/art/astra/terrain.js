@@ -1,0 +1,338 @@
+// Intake masonry. Keep decorative cuts inside the iron. Only the pale cap
+// marks standing height, even where a bracket has torn off underneath it.
+const voidInk = '#090b1b', black = '#0e1124', joint = '#191e34';
+const metal = {
+  // shadow, web, flange, edge, reflected light, worn copper
+  A1: ['#171d32', '#263249', '#384960', '#536b80', '#879797', '#866253'],
+  A2: ['#211b2e', '#342939', '#513845', '#775553', '#aa8061', '#974c40'],
+  A3: ['#151a30', '#252d45', '#38445b', '#52637a', '#829599', '#82504d'],
+  A4: ['#211c30', '#37283a', '#4d3644', '#755047', '#b49067', '#965944'],
+};
+
+function rivet(box, x, y, m) {
+  box(voidInk, x, y, 3, 3);
+  box(m[3], x, y, 2, 2);
+  box(m[4], x, y, 1, 1);
+}
+
+function rail({ box }, x, y, m, lip, seed, left, right) {
+  box(lip, x, y, 16, 2);
+  box(m[4], x, y + 2, 16, 1);
+  box(m[2], x, y + 3, 16, 3);
+  box(black, x, y + 6, 16, 2);
+  box(m[1], x, y + 8, 16, 1);
+  box(m[3], x + seed % 5, y + 3, 6, 1);
+  if (seed % 4 === 0) {
+    // A lapped patch with a folded, oxidised lower edge.
+    box(m[5], x + 2, y + 3, 12, 5);
+    box(m[1], x + 3, y + 4, 10, 4);
+    rivet(box, x + 4, y + 4, m);
+    rivet(box, x + 10, y + 4, m);
+  } else {
+    box(black, x + 11, y + 3, 1, 3);
+    box(m[3], x + 12, y + 3, 1, 3);
+    if (seed % 3) rivet(box, x + 4, y + 3, m);
+  }
+  for (const d of [left ? 0 : -1, right ? 12 : -1]) {
+    if (d < 0) continue;
+    box(m[3], x + d, y + 2, 4, 7);
+    rivet(box, x + d + 1, y + 4, m);
+  }
+}
+
+function grate({ box }, grid, c, r, x, y, m, lip) {
+  const endL = grid.kind(c - 1, r) !== 'oneway';
+  const endR = grid.kind(c + 1, r) !== 'oneway';
+  box(black, x, y, 16, 5);
+  box(lip, x, y, 16, 1);
+  box(m[4], x, y + 1, 16, 1);
+  for (let j = 1; j < 16; j += 4) box(m[2], x + j, y + 2, 2, 2);
+  box(m[3], x, y + 4, 16, 1);
+  if (!endL && !endR) {
+    const peg = (c + r) % 2 === 0 ? 3 : 9;
+    box(black, x + peg, y + 5, 5, 3);
+    box(m[2], x + peg + 1, y + 5, 3, 2);
+    box(m[4], x + peg + 1, y + 5, 1, 1);
+  }
+  for (const side of [-1, 1]) {
+    if (side < 0 ? !endL : !endR) continue;
+    const a = side < 0 ? x : x + 15;
+    for (let j = 0; j < 5; j++) {
+      const u = a - side * j;
+      box(black, u, y + 2, 1, 8 - j);
+      box(m[2], u, y + 2, 1, 6 - j);
+      box(m[5], u, y + 7 - j, 1, 1);
+    }
+    rivet(box, side < 0 ? x + 1 : x + 12, y + 2, m);
+  }
+}
+
+// Fluted pipes in the pier cores. The pairs share collars across courses.
+function conduits({ box }, x, y, c, r, m) {
+  const wide = c % 3 !== 0;
+  if (c % 5 === 2) {
+    box(m[0], x + 1, y, 14, 16);
+    box(m[1], x + 2, y, 1, 16);
+    box(voidInk, x + 5, y, 7, 16);
+    box(m[0], x + 10, y, 1, 16);
+    if (r % 2) {
+      box(black, x + 1, y + 4, 14, 7);
+      box(m[1], x + 1, y + 5, 14, 4);
+      box(m[2], x + 2, y + 5, 10, 1);
+    }
+    return;
+  }
+  for (const d of wide ? [2, 11] : [1, 6, 11]) {
+    const w = wide && d === 2 ? 7 : 4;
+    box(m[0], x + d, y, w, 16);
+    box(m[1], x + d + 1, y, 1, 16);
+    box(joint, x + d + w - 1, y, 1, 16);
+  }
+  // Leaking joints leave short streaks down the inside of the channel.
+  if ((c * 11 + r * 7) % 13 < 2) {
+    box('#392138', x + 5, y, 3, 12);
+    box('#563043', x + 6, y, 1, 8);
+    box('#432338', x + 9, y, 1, 15);
+    box(m[5], x + 5, y + 6, 1, 2);
+  }
+  if ((r + c * 3) % 4 === 0) {
+    box(voidInk, x, y + 4, 16, 7);
+    box(m[1], x, y + 5, 16, 4);
+    box(m[2], x + 2, y + 5, 9, 1);
+    box(black, x + 4, y + 6, 2, 2);
+    box(black, x + 11, y + 6, 2, 2);
+  }
+}
+
+function jamb({ box }, x, y, side, m, seed) {
+  const edge = side < 0 ? x : x + 15;
+  for (let d = 0; d < 6; d++) {
+    const u = edge - side * d;
+    box([black, m[3], m[2], m[1], m[2], black][d], u, y, 1, 16);
+    if (seed % 3 === 0) {
+      box(m[0], u, y + 3, 1, 6);
+      box(m[2], u, y + 4, 1, 3);
+    }
+  }
+  if (seed % 3 === 0) rivet(box, side < 0 ? x + 2 : x + 11, y + 4, m);
+  if (seed % 5 === 1) box(m[5], edge - side * 2, y + 2, 1, 8);
+}
+
+function soffit({ box }, x, y, m, seed, left, right) {
+  box(black, x, y + 9, 16, 7);
+  if (left || right) {
+    // Recess the bevel into an unbroken dark collision silhouette.
+    for (let j = 0; j < 16; j++) {
+      const d = Math.min(left ? j : 16, right ? 15 - j : 16);
+      const h = Math.max(0, (left && right ? 4 : 7) - d);
+      box(voidInk, x + j, y + 15 - h, 1, h + 1);
+      box(m[2], x + j, y + 12 - h, 1, 3);
+      box(m[3], x + j, y + 13 - h, 1, 1);
+    }
+  } else if (seed % 3 === 0) {
+    box(m[2], x, y + 9, 16, 6);
+    for (let j = 1; j < 16; j += 3) box(voidInk, x + j, y + 10, 2, 5);
+    box(m[3], x + 1, y + 9, 13, 1);
+  } else {
+    box(m[1], x, y + 10, 16, 4);
+    box(m[2], x, y + 13, 16, 1);
+    box(m[3], x + 1, y + 13, seed % 9 + 3, 1);
+    box(m[0], x + 8, y + 9, 4, 6);
+  }
+}
+
+// A single pale split runs through successive courses of the breakable panel.
+function fracture({ box, line }, x, y, r, m) {
+  const d = r % 2 ? 1 : -1;
+  const mid = x + 8;
+  box(m[1], x + 5, y, 6, 16);
+  const path = [mid, y, mid + 3 * d, y + 4, mid - 2 * d, y + 8,
+    mid + d, y + 11, mid, y + 15];
+  // Keep the dark bevel inside this tile even when its neighbour is air.
+  line(voidInk, 2, mid, y + 1, ...path.slice(2));
+  line('#b3c4bd', 1, ...path);
+  line(m[4], 1, mid - 2 * d, y + 8, mid - 5 * d, y + 7, mid - 6 * d, y + 4);
+  line(m[3], 1, mid + d, y + 11, mid + 4 * d, y + 12, mid + 5 * d, y + 10);
+}
+
+export function intakeTile(p, grid, id, c, r, lip) {
+  const x = c * 16, y = r * 16, m = metal[id];
+  if (grid.kind(c, r) === 'oneway') return grate(p, grid, c, r, x, y, m, lip);
+  const seed = (c * 31 + r * 17 + c * r * 7) % 101;
+  const left = !grid.solid(c - 1, r), right = !grid.solid(c + 1, r);
+  p.box(black, x, y, 16, 16);
+  conduits(p, x, y, c, r, m);
+  if (left) jamb(p, x, y, -1, m, seed);
+  if (right) jamb(p, x, y, 1, m, seed);
+  if (!grid.solid(c, r + 1)) soffit(p, x, y, m, seed, left, right);
+  if (grid.kind(c, r) === 'cracked') fracture(p, x, y, r, m);
+  else if (!grid.solid(c, r - 1)) rail(p, x, y, m, lip, seed, left, right);
+}
+
+// The mouths of the drainpipes are cast around a worker's clenched jaw.
+function drain({ box, oval, line }, x, y, m, long) {
+  const bone = '#986958', bruise = '#532838', sinew = '#743644';
+  const h = long ? 57 : 39;
+  oval(voidInk, x, y + 18, 16, 18);
+  box(voidInk, x - 16, y + 16, 33, h - 16);
+  for (const d of [-1, 1]) {
+    const a = x + d * 14;
+    line(m[1], 4, a, y + h - 3, a, y + 11, x + d * 6, y + 4, x, y + 3);
+    line(m[3], 1, a, y + h - 4, a, y + 10, x + d * 6, y + 3, x, y + 2);
+    line(m[2], 2, a - d * 4, y + h - 3, a - d * 4, y + 23, a, y + 18);
+    for (let j = 0; j < 3; j++) {
+      const u = x + d * (3 + j * 2);
+      line(bruise, 2, u, y + 19, u - d * 2, y + 26, u, y + h - 2);
+      line(sinew, 1, u, y + 20, u - d * 2, y + 26, u, y + h - 8 - j * 3);
+    }
+    if (long) for (let j = 0; j < 4; j++) {
+      const v = y + 31 + j * 5;
+      line(m[1], 3, x + d * 3, v, a - d * 2, v - 5);
+      line(m[3], 1, x + d * 3, v - 1, a - d * 2, v - 6);
+    }
+    for (const v of [y + 15, y + h - 5]) {
+      box(black, a - 4, v - 2, 9, 6);
+      box(m[2], a - 4, v - 1, 9, 3);
+      rivet(box, a - 1, v - 1, m);
+    }
+  }
+  for (let j = 26; j < h - 4; j += 5) {
+    box(bruise, x - 3, y + j, 7, 4);
+    box(bone, x - 2, y + j, 5, 1);
+    box(sinew, x - 1, y + j + 1, 3, 2);
+  }
+  oval(bruise, x, y + 14, 10, 9);
+  oval(sinew, x, y + 13, 8, 8);
+  oval(bone, x, y + 12, 7, 6);
+  box(bruise, x - 6, y + 12, 13, 6);
+  for (const d of [-1, 1]) {
+    line('#bd8870', 1, x + d, y + 7, x + d * 4, y + 8, x + d * 6, y + 10);
+    line(voidInk, 3, x + d * 6, y + 12, x + d * 2, y + 14);
+    line(bone, 2, x + d * 7, y + 15, x + d * 5, y + 17, x + d * 4, y + 23);
+    line(m[3], 1, x + d * 12, y + 14, x + d * 7, y + 14, x + d * 5, y + 20);
+    box(m[4], x + d * 8, y + 13, 1, 3);
+  }
+  box(voidInk, x - 3, y + 18, 7, 7);
+  box(bone, x, y + 14, 1, 3);
+  for (let j = -3; j <= 3; j += 2) {
+    box('#c19078', x + j, y + 18, 1, j === 1 ? 1 : 2);
+    box(bone, x + j, y + 23, 1, 2);
+  }
+  box(m[1], x - 13, y + h - 4, 27, 5);
+  box(m[3], x - 12, y + h - 4, 25, 1);
+  for (let i = -10; i <= 10; i += 3) box(voidInk, x + i, y + h - 3, 2, 4);
+}
+
+// The same bolted housing serves a different purpose on each floor.
+function inset({ box, oval, line, wheel }, x, y, m, kind) {
+  if (kind === 'mouth') return;
+  if (kind === 'winch') {
+    for (const d of [-1, 1]) {
+      box(black, x + d * 10 - 2, y + 13, 5, 21);
+      box(m[2], x + d * 10 - 1, y + 13, 2, 21);
+      for (let j = 16; j < 34; j += 4) box(m[4], x + d * 10 - 1, y + j, 2, 1);
+    }
+    wheel([voidInk, m[1], m[2], m[3]], x, y + 15, 13);
+    for (let i = -1; i <= 1; i++) {
+      box(m[5], x - 8 + i, y + 15 + i, 6, 1);
+      box(m[5], x + 3 + i, y + 15 + i, 6, 1);
+    }
+    oval(m[4], x, y + 15, 2);
+    box(black, x - 1, y + 14, 3, 2);
+  } else if (kind === 'shroud') {
+    oval(m[2], x, y + 13, 10, 11);
+    oval(voidInk, x, y + 14, 9, 11);
+    oval(m[3], x, y + 13, 6, 8);
+    for (let j = 0; j < 6; j++) {
+      const u = j < 2 ? 5 : 7, v = y + 9 + j * 3;
+      line(m[1], 3, x - u, v, x + u, v + 3);
+      line(m[3], 1, x - u, v - 1, x + u, v + 2);
+    }
+    line(black, 2, x - 6, y + 13, x + 5, y + 15);
+    line(m[5], 1, x - 6, y + 15, x + 4, y + 17);
+    for (const d of [-1, 1]) box(m[4], x + d * 8, y + 11, 1, 5);
+  } else if (kind === 'seal') {
+    // Petals of the Keeper's seal close over the face.
+    oval(black, x, y + 15, 12);
+    oval(m[3], x, y + 15, 11);
+    oval(voidInk, x, y + 15, 10);
+    for (let j = 0; j < 8; j++) {
+      const a = j * Math.PI / 4;
+      line(m[2], 3, x, y + 15, x + Math.cos(a) * 8, y + 15 + Math.sin(a) * 8);
+      line(m[4], 1, x, y + 15, x + Math.cos(a) * 7, y + 15 + Math.sin(a) * 7);
+    }
+    oval(black, x, y + 15, 5);
+    oval(m[5], x, y + 15, 3, 4);
+    box(m[4], x, y + 12, 1, 5);
+  } else if (kind === 'barred') {
+    for (let j = -6; j <= 6; j += 4) {
+      box(black, x + j - 1, y + 9, 3, 16);
+      box(m[3], x + j, y + 9, 1, 15);
+    }
+    for (const v of [8, 23]) {
+      box(m[2], x - 9, y + v, 19, 3);
+      box(m[3], x - 9, y + v, 19, 1);
+      rivet(box, x - 8, y + v, m);
+      rivet(box, x + 6, y + v, m);
+    }
+  }
+}
+
+function truss({ box, line }, x, y, w, h, m) {
+  box(voidInk, x, y, w, h);
+  for (let k = 0; k < 3; k++) {
+    box(m[0], x, y + 3 + k * 4, w, 2);
+    box(m[1], x, y + 3 + k * 4, w, 1);
+  }
+  const n = Math.max(1, Math.round(w / 40));
+  for (let i = 0; i < n; i++) {
+    const a = x + Math.round(w * i / n) + 2, b = x + Math.round(w * (i + 1) / n) - 3;
+    const mid = Math.round((a + b) / 2);
+    line(m[1], 5, a, y + 2, mid, y + h - 4, b, y + 2);
+    line(m[3], 1, a, y + 1, mid, y + h - 5, b, y + 1);
+    line(m[2], 1, a, y + 4, mid, y + h - 2, b, y + 4);
+    box(m[2], mid - 4, y + h - 6, 9, 6);
+    rivet(box, mid - 1, y + h - 5, m);
+  }
+  box(m[2], x, y, w, 1);
+  box(m[1], x, y + h - 1, w, 1);
+}
+
+// Hand-fit the large castings between existing rails. A level edited under
+// a casting loses that whole fitting instead of bridging a new doorway.
+const fittings = {
+  A1: {
+    drains: [[56, 11, 'shroud'], [417, 14, 'shroud'], [24, 217, 'barred', false]],
+    braces: [[6, 72, 80, 18], [389, 94, 86, 23], [198, 6, 50, 18]],
+  },
+  A2: {
+    drains: [[48, 38, 'winch'], [184, 14, 'barred'], [296, 14], [408, 14, 'barred'], [520, 7], [923, 32, 'winch']],
+    braces: [[134, 234, 196, 19], [631, 205, 162, 29], [552, 236, 70, 19], [807, 236, 48, 19]],
+  },
+  A3: {
+    drains: [[48, 43, 'winch'], [277, 33], [427, 32, 'winch'], [40, 321, 'winch'],
+      [144, 491, 'barred', false], [389, 474, 'winch', false]],
+    braces: [[8, 11, 137, 23], [310, 267, 165, 25], [61, 315, 75, 22], [262, 394, 68, 13]],
+  },
+  A4: {
+    drains: [[73, 20, 'seal'], [409, 20, 'seal'], [352, 219, 'mouth', false]],
+    braces: [[8, 79, 110, 14], [362, 79, 110, 14], [95, 12, 76, 22], [310, 12, 74, 22]],
+  },
+};
+
+export function intakeFittings(p, { grid, id }) {
+  const m = metal[id];
+  function clear(x, y, w, h) {
+    for (let r = y >> 4; r <= (y + h - 1) >> 4; r++)
+      for (let c = x >> 4; c <= (x + w - 1) >> 4; c++)
+        if (c >= grid.cols || r >= grid.rows || grid.authored(c, r) !== '#' || (!grid.solid(c, r - 1) && y < r * 16 + 9)) return false;
+    return true;
+  }
+  for (const [x, y, w, h] of fittings[id].braces)
+    if (clear(x, y, w, h)) truss(p, x, y, w, h, m);
+  for (const [x, y, kind = 'mouth', long = true] of fittings[id].drains) {
+    if (!clear(x - 18, y, 37, long ? 58 : 40)) continue;
+    drain(p, x, y, m, long);
+    inset(p, x, y, m, kind);
+  }
+}

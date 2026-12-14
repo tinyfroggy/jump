@@ -191,7 +191,7 @@ export function remains(sprite, anchorY, tether) {
 
 export function show(g, frames, i, e, y, oy, life, flip = e.dir < 0) {
   const x = Math.round(e.x + e.w / 2);
-  put(g, e.hurtT > 0 && !ENV_OPTS.reduceFlashes ? frames.hit : frames[i], x, y, flip, frames[i].width / 2, oy);
+  put(g, e.hurtT > .15 && !ENV_OPTS.reduceFlashes ? frames.hit : frames[i], x, y, flip, frames[i].width / 2, oy);
   if (e.hurtT > 0 && ENV_OPTS.reduceFlashes) {
     const top = Math.round(e.y) - 3;
     box(g, milk, x - 3, top, 6, 1);

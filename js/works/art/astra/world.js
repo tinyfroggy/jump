@@ -1,5 +1,7 @@
 import { makeCanvas } from '../../../core/art.js';
 import { pen, salt, iron, reed } from './engraving.js';
+import { intakeTile, intakeFittings } from './terrain.js';
+import { paintIntakeLight } from './lighting.js';
 import { sceneryOf, drawSky, drawLayer } from '../../custom-art.js';
 
 const districts = {
@@ -10,6 +12,18 @@ const districts = {
 function plate(w, h, draw) {
   const canvas = makeCanvas(w, h);
   draw(pen(canvas.getContext('2d')), w, h);
+  return canvas;
+}
+
+const intakeRooms = new Set(['A1', 'A2', 'A3', 'A4']);
+// Lighting is fixed by the level's immutable geometry/id, so the level
+// itself is the key; a grid version change forces a rebuild.
+const intakePlates = new WeakMap();
+function intakePlate(f) {
+  const version = f.grid?.version, held = intakePlates.get(f.level);
+  if (held?.version === version) return held.canvas;
+  const canvas = plate(f.level.width, f.level.height, (p) => paintIntakeLight(p, f));
+  intakePlates.set(f.level, { version, canvas });
   return canvas;
 }
 
@@ -198,7 +212,12 @@ function clamps(f) {
   return corners;
 }
 
+function detailedIntake(f) {
+  return intakeRooms.has(f.id) && !f.opts.highContrast && f.opts.detail !== 'low';
+}
+
 function ground(f, r, lip) {
+  const intake = detailedIntake(f);
   const G = f.grid;
   return plate(f.level.width, f.level.height, (p) => {
     const { g, box, oval, line, shape } = p;
@@ -213,6 +232,10 @@ function ground(f, r, lip) {
           k = G.kind(i, j),
           a = G.authored(i, j);
         if (a === 'H' || a === ':') continue;
+        if (intake && (k === 'solid' || k === 'oneway' || k === 'cracked')) {
+          intakeTile(p, G, f.id, i, j, lip);
+          continue;
+        }
         if (solid(i, j)) {
           box('#111326', x, y, 16, 16);
           const top = !solid(i, j - 1),
@@ -301,6 +324,7 @@ function ground(f, r, lip) {
           }
         }
       }
+    if (intake) intakeFittings(p, f);
   });
 }
 
@@ -339,7 +363,8 @@ export function room(draw, animate, sky, bridge) {
         y = Math.round(f.cam.y),
         t = f.opts.reduceMotion ? 0 : f.t;
       // The art editor's room settings and sky layer (js/works/custom-art.js).
-      const own = sceneryOf(f.id);
+      const own = sceneryOf(f.id),
+        intake = intakeRooms.has(f.id);
       if (own && own.hideSky) drawSky(g, own);
       else g.drawImage(far, -Math.round(x * k), -Math.round(y * k));
       if (own) drawLayer(g, f.id, 'sky', f.cam, f.level, t, f.opts.parallax);
@@ -352,10 +377,22 @@ export function room(draw, animate, sky, bridge) {
         if (span && y + 270 >= 2448) g.drawImage(span, 0, 2448);
       }
       if (animate) animate(pen(g), t, f);
-      if (f.opts.detail !== 'low' && f.opts.particles !== false && f.id !== 'C8') {
+      // Static intake lighting (reduced motion still draws it): behind the terrain,
+      // which the renderer draws after back(), and before the shared dust below.
+      if (
+        intake && f.opts.detail !== 'low' && !f.opts.highContrast &&
+        !(own && (own.hideWall || own.hideSky))
+      ) {
+        const light = intakePlate(f);
+        if (light) g.drawImage(light, 0, 0);
+      }
+      if (
+        f.opts.detail !== 'low' && f.opts.particles !== false &&
+        !(intake && f.opts.particles === 'off') && f.id !== 'C8'
+      ) {
         const lift = f.id[0] === 'B';
         g.fillStyle = lift ? '#e2966788' : '#bdc9bb70';
-        for (let j = 0; j < 13; j++) {
+        for (let j = 0; j < 13; j += intake && f.opts.particles === 'reduced' ? 3 : 1) {
           const a = Math.round((j * 137 + 11 * Math.sin(t * 0.44 + j) + 600 - x * 0.34) % 540);
           const b = Math.round((j * 73 + t * (lift ? -15 : 7) + 3000 - y * 0.28) % 300);
           g.fillRect(x + ((a + 540) % 540) - 20, y + ((b + 300) % 300) - 15, 1, j % 4 ? 1 : 3);
@@ -368,7 +405,7 @@ export function room(draw, animate, sky, bridge) {
       }
     },
     front(g, f, { corners }) {
-      if (f.opts.detail === 'low') return;
+      if (f.opts.detail === 'low' || detailedIntake(f)) return;
       const { box, shape, line } = pen(g),
         { width: w, height: h } = f.level;
       for (const [x, y] of corners) {
