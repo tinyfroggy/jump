@@ -5,7 +5,7 @@
 import { MAPS, DOOR_TABLE } from '../js/works/room-maps.js';
 import { RECTS, CW, CH } from '../js/works/layout.js';
 import { ROOMS } from '../js/works/rooms.js';
-import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY, BLOCK_BASES, keepInView, autoSaver } from './common.js';
+import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY, BLOCK_BASES, keepInView, autoSaver, isPlayKey, openPlay, rememberRoom } from './common.js';
 import { roomMid } from '../js/works/custom-art.js';
 import { startIcons, infoTip } from './icons.js';
 import { mergeWork } from './merge.js';
@@ -188,6 +188,7 @@ function openRoom(id) {
   for (let r = 0; r < cur.h; r++) for (let c = 0; c < cur.w; c++) paintTile(lg, cur.grid[r][c], c * T, r * T, c, r);
   if (cur.view) Object.assign(view, cur.view); else fit();
   location.hash = `room=${id}${mode === 'art' ? '&mode=art' : ''}`;
+  rememberRoom(id);
   sel = -1; gameArt = null;
   refreshUi();
 }
@@ -399,6 +400,7 @@ function setBrush(ch) {
   if (tool === 'pick' || tool === 'pan') setTool('pencil');
 }
 addEventListener('keydown', e => {
+  if (isPlayKey(e)) { e.preventDefault(); playtest(); return; }
   if (e.target.closest('input, textarea, select, dialog')) return;
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); e.shiftKey ? restore(cur.redo, cur.hist) : restore(cur.hist, cur.redo); return; }
@@ -417,7 +419,6 @@ addEventListener('keydown', e => {
   if (k === '0') { fit(); draw(); }
   if (k === '+' || k === '=') zoomBy(1.25);
   if (k === '-') zoomBy(1 / 1.25);
-  if (k === 'p') playtest();
 });
 addEventListener('keyup', e => { if (e.key === ' ') spaceDown = false; });
 addEventListener('resize', resize);
@@ -679,10 +680,10 @@ async function save(isAuto) {
   return r.ok;
 }
 async function playtest() {
-  if (dirty && !(await save())) return toast('Fix the problems first (see Checks).');
   const from = $('#from').value;
   etrack('playtest', { from });
-  window.open(`../?playtest=${cur.id}${from ? `&from=${from}` : ''}`, 'jump-playtest');
+  const ok = await openPlay(`../?playtest=${cur.id}${from ? `&from=${from}` : ''}`, dirty ? () => save() : null);
+  if (!ok) toast('Fix the problems first (see Checks).');
 }
 async function exportJson() {
   download('jump-editor-data.json', JSON.stringify({ ...(await loadData()), ...mine() }, null, 1));
@@ -734,7 +735,7 @@ function replaceWork(d) {
 function help() {
   const rows = [['Left drag', 'paint with the brush'], ['Right drag', 'erase (air)'], ['Alt + click', 'pick the tile under the cursor'], ['Wheel', 'zoom'], ['Space + drag, middle drag', 'pan'],
     ['B R O L F I H', 'pencil, filled rect, box, line, bucket, pick, pan'], ['1-7, E', 'rock, plank, crumble, cracked, anchor, spikes, slag; E = air'], ['G, 0, + -', 'grid, fit, zoom'],
-    ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['P', 'play-test'], ['Tab', 'Tiles / Art layers'],
+    ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['P', 'play-test this room (saves first; also works after using a dropdown)'], ['Tab', 'Tiles / Art layers'],
     ['Art: click', 'select a picture, or place the picked drawing'], ['Art: drag', 'move (Shift: in steps of 8)'], ['Art: arrows', 'nudge 1 pixel (Shift: 8)'], ['Art: Delete, Ctrl+D', 'remove, duplicate'], ['Art: [ ]', 'send back / bring forward']];
   const dlg = $('#dlg');
   dlg.replaceChildren(h('h3', {}, 'Room editor'),
@@ -916,7 +917,6 @@ function artKey(e, k) {
   const list = items(), it = list[sel];
   if ((e.ctrlKey || e.metaKey) && k === 'd') { e.preventDefault(); if (it) dupItem(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (k === 'p') return playtest();
   if (k === '0') { fit(); draw(); return; }
   if (k === 'c') { setCutting(!cutting); return; }
   if (k === 'escape') { sel = -1; artPick = null; setCutting(false); renderArt(); draw(); return; }
