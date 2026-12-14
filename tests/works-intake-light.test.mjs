@@ -1,12 +1,14 @@
 // Intake lighting plate (js/works/art/astra/world.js room() + its lighting painter):
-// an extra cached, transparent, static background plate in A1-A8 and the lit
-// District B rooms B1/B3/B4 only (world.js intakeRooms, lighting.js intakeLights),
-// drawn via g.drawImage after the back wall and animate hook and before the
-// shared dust, disabled at low detail / high contrast / hideSky / hideWall, and
-// rebuilt only when f.grid.version or the level object changes. Dust must honour
-// the particles strings 'off' and 'reduced' in the lit rooms; District B dust
-// is #e2966788 (world.js: lift = f.id[0] === 'B') where District A dust is
-// #bdc9bb70.
+// an extra cached, transparent, static background plate in A1-A8, the lit
+// District B rooms B1/B2/B3/B4/B5/B7/B8 and District C rooms C1-C9 (world.js
+// intakeRooms, lighting.js intakeLights), drawn via g.drawImage after the back
+// wall and animate hook and before the shared dust, disabled at low detail /
+// high contrast / hideSky / hideWall, and rebuilt only when f.grid.version or
+// the level object changes. Dust must honour the particles strings 'off' and
+// 'reduced' in the lit rooms; District B dust is #e2966788 (world.js: lift =
+// f.id[0] === 'B') where District A and District C dust is #bdc9bb70. C8
+// (Registrar boss arena) intentionally skips the shared dust entirely
+// (world.js: f.id !== 'C8'), for boss-arena readability (BIBLE.md).
 // The plate's state key is not assumed: it is the drawImage image that is neither
 // the baked far sky nor the baked wall.
 import { test } from 'node:test';
@@ -67,12 +69,12 @@ function render(scene, st, f) {
   return { log, created: creations - before, extras: extrasOf(log, st), draws: log.filter(e => e.type === 'drawImage') };
 }
 
-test('intake light: plate drawn only in A1-A8 + B1/B3/B4, after wall+animate, before dust', () => {
+test('intake light: plate drawn only in A1-A8 + B1/B2/B3/B4/B5/B7/B8 + C1-C9, after wall+animate, before dust (C8: no dust)', () => {
   const marked = room(() => {}, p => p.box(MARK, 1, 2, 3, 4));
   // synthLevel('B1') is only 30x17 (480x272) while overlookSpine in lighting.js
   // paints at y >= 2432 and x >= 944 on the real 1440x2720 level; the plate is
   // still created at the synth level's size and drawn exactly once, in order.
-  for (const id of ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B1', 'B3', 'B4']) {
+  for (const id of ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B1', 'B2', 'B3', 'B4', 'B5', 'B7', 'B8', 'C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9']) {
     const level = synthLevel(id), st = marked.bake(frame(id, level)), r = render(marked, st, frame(id, level));
     assert.equal(r.extras.length, 1, `${id}: exactly one extra plate`);
     const [plate] = r.extras;
@@ -82,9 +84,23 @@ test('intake light: plate drawn only in A1-A8 + B1/B3/B4, after wall+animate, be
     const draw = r.log.findIndex(e => e.type === 'drawImage' && e.img === plate);
     const dustColour = id[0] === 'B' ? '#e2966788' : DUST_A;
     const dust = r.log.findIndex(e => e.type === 'fillRect' && e.style === dustColour);
-    assert.ok(wall >= 0 && animate > wall && draw > animate && dust > draw, `${id}: wall < animate < plate < dust`);
+    assert.ok(wall >= 0 && animate > wall && draw > animate, `${id}: wall < animate < plate`);
+    if (id === 'C8') {
+      // world.js skips the shared dust for C8 alone (boss-arena readability):
+      // the plate is drawn, in order, but no dust fillRect follows it.
+      assert.equal(dust, -1, `${id}: no shared dust after plate`);
+    } else {
+      assert.ok(dust > draw, `${id}: plate < dust`);
+    }
   }
-  for (const id of ['B2', 'B5', 'B7', 'B8', 'C2', 'C5']) {
+  // No intake plate outside the lit rooms. All 24 editable rooms are lit now;
+  // the only real room outside intakeRooms is boss room B6 (its own b3/
+  // renderer in the drawn game; here the generic room() painter, which is
+  // what intakeRooms gates). A synthetic unlit id must still use an A/B/C
+  // district letter: bake() looks up districts[f.id[0]] (world.js), so e.g.
+  // 'Z1'/'Z2' throw before rendering anything. 'A9'/'B9' are district-valid
+  // synth ids outside intakeRooms and pin the same extras === 0 promise.
+  for (const id of ['B6', 'A9', 'B9']) {
     const level = synthLevel(id), scene = room(() => {}), st = scene.bake(frame(id, level)), r = render(scene, st, frame(id, level));
     assert.equal(r.extras.length, 0, `${id}: no intake plate outside the lit rooms`);
     assert.ok(r.draws.some(d => d.img === st.wall), `${id}: wall still drawn`);
@@ -159,9 +175,9 @@ test('intake light: disabled at low detail, high contrast, hideSky and hideWall'
   }
 });
 
-test('intake dust: particles off draws none, reduced draws fewer, in A1-A8 + B1/B3/B4', () => {
+test('intake dust: particles off draws none, reduced draws fewer, in A1-A8 + B1/B2/B3/B4/B5/B7/B8 + C1-C7/C9 (all lit rooms except C8)', () => {
   const scene = room(() => {});
-  for (const id of ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B1', 'B3', 'B4']) {
+  for (const id of ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B1', 'B2', 'B3', 'B4', 'B5', 'B7', 'B8', 'C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C9']) {
     const level = synthLevel(id), st = scene.bake(frame(id, level));
     const dustColour = id[0] === 'B' ? '#e2966788' : DUST_A;
     const count = particles => render(scene, st, frame(id, level, { particles }))
@@ -172,5 +188,15 @@ test('intake dust: particles off draws none, reduced draws fewer, in A1-A8 + B1/
     assert.equal(count(false), 0, `${id}: no dust when particles false`);
     const reduced = count('reduced');
     assert.ok(reduced > 0 && reduced < full, `${id}: reduced dust (${reduced}) is fewer than full (${full})`);
+  }
+  // C8 is the one lit room with no shared dust at all (world.js f.id !== 'C8'):
+  // even at particles 'full' it draws none of the District C dust colour.
+  {
+    const id = 'C8', level = synthLevel(id), st = scene.bake(frame(id, level));
+    const count = particles => render(scene, st, frame(id, level, { particles }))
+      .log.filter(e => e.type === 'fillRect' && e.style === DUST_A).length;
+    assert.equal(count('full'), 0, 'C8: no shared dust even at particles full');
+    assert.equal(count('reduced'), 0, 'C8: no shared dust at particles reduced');
+    assert.equal(count('off'), 0, 'C8: no shared dust at particles off');
   }
 });
