@@ -781,10 +781,10 @@ test('C5 Ledger Stacks sim: registry lore, doors and foes spawn cleanly, no pick
       { to: 'C6', shutter: false },
     ],
     'C5 doors lead to B8, C4, C7 and C6, none shuttered');
-  // Foes: 1 tracker, 2 flayers, 2 eyes, 2 criers, 1 choir, 1 salvager.
+  // Foes: 1 tracker, 2 flayers, 2 eyes, 2 criers, 1 reaver, 1 choir, 1 salvager.
   assertFoesSpawnCleanly(s, 'C5', {
     wk_tracker: 1, wk_flayer: 2, wk_eye: 2, wk_crier: 2,
-    wk_choir: 1, wk_salvager: 1,
+    wk_reaver: 1, wk_choir: 1, wk_salvager: 1,
   });
 });
 

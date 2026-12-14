@@ -869,9 +869,9 @@ test('B8 Shutter Works sim: vessel pickup, shutter:B1 lever, cracked wall, doors
     assert.equal(grid.kind(149, r), 'solid', `B8 shutter tile 149,${r} spawns solid rock`);
     assert.equal(grid.solid(149, r), true, `B8 shutter tile 149,${r} is solid while shut`);
   }
-  // Foes: 2 trackers, 1 flayer, 4 hanged, 2 pistons, 1 crier, 2 salvagers, 1 eye.
+  // Foes: 2 trackers, 1 flayer, 4 hanged, 2 pistons, 1 crier, 2 salvagers, 1 eye, 1 censer.
   assertFoesSpawnCleanly(s, 'B8', {
     wk_tracker: 2, wk_flayer: 1, wk_hanged: 4, wk_piston: 2,
-    wk_crier: 1, wk_salvager: 2, wk_eye: 1,
+    wk_crier: 1, wk_salvager: 2, wk_eye: 1, wk_censer: 1,
   });
 });
