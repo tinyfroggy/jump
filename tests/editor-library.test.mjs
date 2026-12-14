@@ -5,7 +5,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SPRITES } from './harness.mjs';
 import { CATEGORIES, buildCatalog, filterCatalog, countByCategory, roomsWithGlyph, roomsWithParam, roomsWithBoss, currentMaps } from '../editor/library/catalog.js';
-import { GAME_ENEMIES, GAME_BOSSES, GAME_BOSS_INFO, GAME_GUNS, NEW_ROOM_PIECES, PIECE_CHOICES, glyphPlaces, syncPieceParams, bossRoomAdvice } from '../editor/shared/game-things.js';
+import { GAME_ENEMIES, GAME_BOSSES, GAME_BOSS_INFO, GAME_TRAPS, TRAP_KINDS, trapTemplate, GAME_GUNS, NEW_ROOM_PIECES, PIECE_CHOICES, glyphPlaces, syncPieceParams, bossRoomAdvice } from '../editor/shared/game-things.js';
+import { trapErrors } from '../tools/works/custom-apply.mjs';
 import { levelChecklist, checklistProgress, standable } from '../editor/rooms/level-checklist.js';
 import { copyForEditing } from '../editor/art/art-logic.js';
 import { friendlyMessage, parseProblem } from '../editor/rooms/live-checks-core.js';
@@ -30,10 +31,27 @@ test('game things: every enemy the game ships is in the list, with its sprite an
   }
 });
 
-test('game things: the three game bosses, each in its own room', () => {
+test('game things: every game boss, mini bosses included, each in its own room', () => {
   assert.deepEqual(Object.keys(GAME_BOSS_INFO).sort(), [...GAME_BOSSES].sort());
   for (const [id, b] of Object.entries(GAME_BOSS_INFO)) assert.equal(ROOMS[b.room].boss, id, `${id} lives in ${b.room}`);
+  // The four optional mini bosses (the vessel fights) are reusable like the story bosses.
+  for (const id of ['weighmaster', 'matron', 'abbess', 'scrivener']) {
+    assert.ok(GAME_BOSSES.includes(id), `${id} can fight in a room of yours`);
+    assert.equal(GAME_BOSS_INFO[id].mini, true, `${id} is marked a mini boss`);
+    assert.ok(SPRITES[GAME_BOSS_INFO[id].sprite], `${id} has a picture for its card`);
+  }
   assert.deepEqual(Object.keys(GAME_GUNS), GUN_IDS);
+});
+
+test('game traps: the three machines have pictures, and a fresh one is well-formed', () => {
+  assert.deepEqual(TRAP_KINDS, ['metronome', 'lantern', 'bell']);
+  for (const kind of TRAP_KINDS) {
+    assert.ok(SPRITES[GAME_TRAPS[kind].sprite], `${kind} has a picture`);
+    // The editor's starting trap passes the author tool's own checks for a normal room.
+    assert.deepEqual(trapErrors('Z9', [trapTemplate(kind, 60, 17)], { w: 60, h: 17 }), [], `${kind} template`);
+    assert.ok(trapErrors('Z9', [{ kind: 'laser', c: 1, r: 1 }], { w: 60, h: 17 }).length, 'an unknown machine is refused');
+    assert.ok(trapErrors('Z9', [{ kind: 'metronome', c: 1, r: 1, row: 1, bands: [[9, 9]] }], { w: 60, h: 17 }).length, 'a bad band is refused');
+  }
 });
 
 test('game pieces: one setting per piece, in reading order, kept when still valid', () => {
@@ -112,7 +130,20 @@ test('library: everything the game ships is in it, with where it is used', () =>
   assert.equal(cat.filter(e => e.cat === 'enemies').length, Object.keys(GAME_ENEMIES).length);
   assert.equal(cat.filter(e => e.cat === 'bosses').length, GAME_BOSSES.length);
   assert.equal(counts.drawings, 0);
-  for (const c of ['blocks', 'items', 'pieces', 'people', 'hero', 'weapons', 'art']) assert.ok(counts[c] > 0, c);
+  for (const c of ['blocks', 'items', 'pieces', 'people', 'hero', 'weapons', 'art', 'traps']) assert.ok(counts[c] > 0, c);
+  // The Traps section: the three machines (addable to your own rooms) and the hazard tiles.
+  for (const kind of TRAP_KINDS) {
+    const t = cat.find(e => e.id === `trap:${kind}`);
+    assert.ok(t, `trap ${kind} is in the Library`);
+    assert.ok(t.usedIn.includes('B14'), `${kind} is used in B14`);
+    assert.ok(t.actions.some(a => a.view === 'rooms' && a.inner === `trap=${kind}`), `${kind} can be added to a room`);
+  }
+  for (const ch of ['^', 'v', '<', '>', '~', '%']) assert.ok(cat.some(e => e.id === `trap-tile:${ch}`), `hazard ${ch} is in Traps`);
+  for (const id of ['weighmaster', 'matron', 'abbess', 'scrivener']) {
+    const b = cat.find(e => e.id === `boss:${id}`);
+    assert.ok(b, `${id} is in the Library's Bosses`);
+    assert.match(b.sub, /Mini boss/, `${id} is labelled a mini boss`);
+  }
   for (const e of cat) if (e.art && e.art.key && e.art.from === 'game') assert.ok(SPRITES[e.art.key], `${e.id} shows ${e.art.key}`);
   assert.equal(new Set(cat.map(e => e.id)).size, cat.length, 'ids are unique');
 

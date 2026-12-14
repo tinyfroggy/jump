@@ -342,7 +342,7 @@ function enterRoom(world, id, how) {
   const flag = bossFlag(id, def);
   run.boss = B && !run.flags.has(flag) ? { impl: B, name: def.boss, flag, custom: !!def.custom, st: B.create(world, run, info) } : null;
   run.trial = TRIALS[id] && !run.flags.has(`trial:${id}`) ? { id, def: TRIALS[id], active: false, wave: -1, t: 0 } : null;
-  run.traps = makeTraps(id);
+  run.traps = makeTraps(id, def.traps); // a new room's own traps (editor), else the shipped room's
   settleTraps(world); // gravity is down again in every new room
   level.setGates(true);
   clearShots(world, !!how.spawn); // a spawn (respawn, continue) refreshes the Hook; a door never does

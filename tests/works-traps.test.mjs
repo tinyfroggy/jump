@@ -5,7 +5,10 @@ import assert from 'node:assert/strict';
 import { makeSim, resetStorage, STEP } from './harness.mjs';
 import { startWorks, devEnterRoom } from '../js/works/run.js';
 import { TILE } from '../js/config.js';
-import { TRAPS, TRAP_RULES, bandHeight, inLight, lanternPos, bellHit, flipTime } from '../js/works/traps.js';
+import { TRAPS, TRAP_RULES, bandHeight, inLight, lanternPos, bellHit, flipTime, makeTraps } from '../js/works/traps.js';
+import { ROOMS } from '../js/works/rooms.js';
+import { RECTS } from '../js/works/layout.js';
+import { trapErrors } from '../tools/works/custom-apply.mjs';
 
 const HZ = Math.round(1 / STEP);
 
@@ -26,6 +29,28 @@ test('traps: only B14 has machinery; every other room has none', () => {
   const sim = trapSim('B13');
   assert.equal(traps(sim), null);
   assert.ok(traps(trapSim('B14')), 'B14 builds its traps on entry');
+});
+
+test('traps in a room of your own: a room\'s own list runs there, shipped rooms keep theirs', () => {
+  // The plain builder: a room's own defs when given, else the shipped list by id.
+  const mine = makeTraps('Z9', [{ kind: 'bell', c: 10, r: 2 }, { kind: 'metronome', c: 4, r: 12, row: 11, bands: [[8, 12]] }]);
+  assert.deepEqual(mine.list.map(s => s.kind), ['bell', 'metronome']);
+  assert.equal(mine.list[0].x, 10 * TILE);
+  assert.equal(makeTraps('B14').list.length, TRAPS.B14.length, 'B14 still builds its shipped traps');
+  assert.equal(makeTraps('Z9'), null, 'no list, no traps');
+  assert.deepEqual(trapErrors('Z9', mine.list.map(({ x, y, panes, ...t }) => t), { w: 60, h: 17 }).filter(e => !/place|row|band/.test(e)), [], 'own traps check out');
+
+  // In the game: a made room carrying traps builds them on entry, and the bell rings.
+  const rows = [];
+  for (let r = 0; r < 17; r++) rows.push(r === 0 || r === 16 ? '#'.repeat(60) : `#${'.'.repeat(58)}#`);
+  const g = rows.map(l => l.split(''));
+  g[15][1] = 'P';
+  ROOMS.ZT = { name: 'Trap test', district: 'A', zone: 'Test', zoneId: 'wk_intake', custom: true, map: g.map(r => r.join('')),
+    traps: [{ kind: 'bell', c: 20, r: 2 }, { kind: 'metronome', c: 5, r: 16, row: 15, bands: [[25, 29], [33, 37]] }] };
+  RECTS.ZT = [[90, 40, 2, 1]];
+  const sim = trapSim('ZT');
+  assert.deepEqual(traps(sim).list.map(s => s.kind), ['bell', 'metronome'], 'the room\'s own traps are built');
+  assert.equal(trapSim('B13').world.works.traps, null, 'other rooms stay trapless');
 });
 
 test('metronome: one band up at a time, in order, each warned before it rises', () => {

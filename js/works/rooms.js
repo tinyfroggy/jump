@@ -4,7 +4,8 @@
 //   g: weapon id   m: module id   n: npc id   l: flag set by the lever   j / u: { to: room } for the
 //   lift / arch hatch   i: lore id   S: sign ({ keys, pad } or text)
 // cond: { H: flag that opens the room's shutter tiles, ':': flag that lowers its ladder rungs }
-// boss: 'counterweight' | 'registrar' | 'clerk' | 'weighmaster' | 'matron' | 'abbess' (room is an arena: G tiles close while the fight runs)
+// boss: 'counterweight' | 'registrar' | 'clerk' | 'weighmaster' | 'matron' | 'abbess' | 'scrivener' (room is an arena: G tiles close while the fight runs)
+// traps: trap machines of the room's own (./traps.js), a new room's own list from custom.js (rooms[id].traps)
 // entries: explicit respawn cell [col, row] for a door key (feet stand in that cell)
 import { MAPS, DOORS, DOOR_GEOM, DOOR_TABLE } from './room-maps.js';
 import { DISTRICTS } from './layout.js';
@@ -57,6 +58,7 @@ const META = {
 for (const id of customRoomIds()) if (!META[id]) {
   const c = CUSTOM.rooms[id];
   META[id] = { name: c.name || id, custom: true, ...(c.params ? { params: c.params } : {}), ...(c.entries ? { entries: c.entries } : {}), ...(c.cond ? { cond: c.cond } : {}),
+    ...(Array.isArray(c.traps) && c.traps.length ? { traps: c.traps } : {}),
     ...(GAME_BOSSES.includes(c.boss) ? { boss: c.boss } : {}) };
 }
 for (const [id, o] of Object.entries(CUSTOM.overrides)) if (META[id] && o && o.params) META[id] = { ...META[id], params: o.params };
