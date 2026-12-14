@@ -8,8 +8,9 @@
 //   0 - invulnTime       dash invulnerability (only when a dash actually started)
 //   0 - dashTime         dash movement
 //   0 - slashTime        slash can hit enemies
-import { MOVE } from '../config.js';
+import { MOVE, TILE } from '../config.js';
 import { SWORD, HITSTOP } from '../tuning.js';
+import { T } from '../chapter/room-level.js';
 import { center, norm, rand, pick } from '../core/math.js';
 import { ART, frameAt, drawPivoted } from '../core/art.js';
 import { play } from '../core/audio.js';
@@ -212,13 +213,53 @@ export function terrainPogo(world) {
   return true;
 }
 
-// Is a point inside the active slash's reach and arc?
+// --- slash occlusion ----------------------------------------------------------------------
+// The blade is physical: it cannot cut through terrain. A slash reaches a target only
+// when the straight probe from the weapon pivot to the target stays in open air.
+// Solid tiles always block (the level's own solid grid, so intact `%` crumbles, unbroken
+// `X`/`Y` cracked walls, closed `G` gates, Works shutters turned to `#`, lantern panes
+// and the room edges all count exactly as collision sees them). One-way planks (`=`)
+// additionally block *enemy* hits (see updateSwordHits): an enemy standing on a plank
+// cannot be cut from underneath it. Point targets keep plank pass-through: deflectable
+// projectiles (the Registrar's faces home around its tiers), spike pogos and bells are
+// met in the air the player jumps/dashes through, not cut out of a plank.
+// The probe mirrors Level.raycast (1 px samples) with two end caps: the first 2 px and
+// the pivot's own tile are ignored (the pivot sits in the player's tile, and a player
+// jumping up through a plank has the pivot inside the plank tile), and the last 2 px
+// are ignored (a point target sits on a surface: a cracked wall's clamped point, an
+// enemy's near edge against the floor it stands on). A 16 px tile between pivot and
+// target therefore blocks in full, while a target whose near edge peeks around a
+// corner, with a clear probe to that edge, still takes the hit.
+const OCCLUSION_CAP = 2; // px ignored at each end of the probe
+
+function pathBlocked(level, x0, y0, x1, y1, oneway) {
+  if (!level || typeof level.isSolidAt !== 'function') return false;
+  const len = Math.hypot(x1 - x0, y1 - y0);
+  if (len <= OCCLUSION_CAP * 2) return false;
+  const n = Math.ceil(len);
+  const c0 = Math.floor(x0 / TILE), r0 = Math.floor(y0 / TILE);
+  const planks = oneway && typeof level.kindAt === 'function';
+  for (let i = 1; i < n; i++) {
+    const d = len * i / n;
+    if (d < OCCLUSION_CAP || d > len - OCCLUSION_CAP) continue;
+    const x = x0 + (x1 - x0) * i / n, y = y0 + (y1 - y0) * i / n;
+    const c = Math.floor(x / TILE), r = Math.floor(y / TILE);
+    if (c === c0 && r === r0) continue; // pivot's own tile (e.g. mid jump through a plank)
+    if (level.isSolidAt(x, y)) return true;
+    if (planks && level.kindAt(c, r) === T.ONEWAY) return true;
+  }
+  return false;
+}
+
+// Is a point inside the active slash's reach and arc, with open air between the pivot
+// and it? (Point targets: projectiles, spikes, cracked walls, bells.)
 export function inSlashArc(world, x, y, pad = 0) {
   const sl = world.sword.slash;
   if (!sl) return false;
   const pv = weaponPivot(world.player), d = norm(x - pv.x, y - pv.y);
   if (d.len > SWORD.reach + pad) return false;
-  return d.len < 1 || d.x * sl.dir.x + d.y * sl.dir.y >= SWORD.arcDot;
+  if (d.len >= 1 && d.x * sl.dir.x + d.y * sl.dir.y < SWORD.arcDot) return false;
+  return !pathBlocked(world.level, pv.x, pv.y, x, y, false);
 }
 
 export function deflectWindowOpen(world) {
@@ -249,6 +290,12 @@ export function updateSwordHits(world) {
     if (e.dead || sl.hit.has(e)) continue;
     const ec = center(e), d = norm(ec.x - pv.x, ec.y - pv.y);
     if (d.len > SWORD.reach + e.w / 2 || d.x * sl.dir.x + d.y * sl.dir.y < SWORD.arcDot) continue;
+    // Occlusion to the enemy's near edge (not its centre): solid terrain blocks in
+    // full, and so does a one-way plank between the pivot and the enemy — but an
+    // enemy whose edge peeks around a corner with a clear probe still takes the hit.
+    const qx = Math.max(e.x, Math.min(pv.x, e.x + e.w));
+    const qy = Math.max(e.y, Math.min(pv.y, e.y + e.h));
+    if (pathBlocked(world.level, pv.x, pv.y, qx, qy, true)) continue;
     strike(world, sl, e);
   }
 }
