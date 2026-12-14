@@ -739,7 +739,7 @@ export function dialogPage(ui) {
   return { text: ui.lines[i], index: i, count: n, last: i >= n - 1 };
 }
 
-function drawDialog(screen, world, ui, size, padActive) {
+export function drawDialog(screen, world, ui, size, padActive) {
   const ctx = screen.ctx, S = screen.scale, t = world.t;
   const pg = dialogPage(ui);
   const W = 380 * S, portrait = 46 * S, pad = 10 * S;
