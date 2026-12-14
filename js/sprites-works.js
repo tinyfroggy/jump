@@ -1968,3 +1968,20 @@ window.SPRITES.wk_spindle = {
     '.......g.......',
   ]],
 };
+window.SPRITES.wk_reaver = {
+  palette: { '.': null, x: '#0e141f', s: '#263c4b', j: '#538b7d', m: '#c4ebd2', g: '#e5ac47', w: '#f2dfc0', r: '#b82e45' },
+  frames: [[
+    '.....m...m.....',
+    '....jsgggjs....',
+    '....xwwwwwx....',
+    '...sxwxmxwxs...',
+    '...sxwwrwwxs..m',
+    '..ssxjjrjjxssgm',
+    '..ss.sjgjs.sgm.',
+    '..s..sjjjs.gg..',
+    '.....sjjjs.g...',
+    '....sjx.xjsg...',
+    '....sj...js....',
+    '....xx...xx....',
+  ]],
+};

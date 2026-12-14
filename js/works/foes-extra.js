@@ -105,6 +105,14 @@ export const EXTRA = {
     aim: 0.56, volley: 0.26, spent: 0.62, cool: 0.55, cancelCool: 0.50,
     orbSpeed: 265, crownScale: 1.22, life: 2.4, recoil: 54, lead: 0.20,
   },
+  reaver: {
+    w: 26, h: 38, hp: 6, respawn: 6,
+    sight: 210, lose: 270, lostFor: 1.3, leash: 165, band: 72,
+    speed: 96, back: 138,
+    atkMin: 56, atkMax: 135, stalkMin: 0.36, cornered: 0.32,
+    poise: 0.55, cleave: 0.26, recover: 0.68, cool: 0.52, cancelCool: 0.50,
+    lungeSpeed: 250, speedLow: 255, speedHigh: 235, highAng: 0.30, life: 2.2, muzzle: 6,
+  },
 };
 
 const GORE = ['#d39953', '#7a4a2a', '#f6cf75', '#3b2d37'];
@@ -135,7 +143,8 @@ const look = (kind, key, frame) => ({
     if (kind === 'wk_cantor') FOES.wk_cantor?.warning?.(g, e); // the chant's column marks: drawn over a custom reskin or the fallback too
     if (kind === 'wk_mimic') FOES.wk_mimic?.warning?.(g, e); // the rattle's aim mark (e.dir, e.high): likewise
     if (kind === 'wk_censer') FOES.wk_censer?.warning?.(g, e); // the windup's sweep-arc & orb chevrons: likewise
-    if (kind === 'wk_spindle') FOES.wk_spindle?.warning?.(g, e); // the aim's 3-needle silk sightlines: likewise
+    if (kind === 'wk_spindle') FOES.wk_spindle?.warning?.(g, e); // the aim's Silk Snare & poised needles: likewise
+    if (kind === 'wk_reaver') FOES.wk_reaver?.warning?.(g, e); // the poise's Seal-Arc & cleave flash: likewise
   },
   renderDead(g, e, world) { drawLookFoeDead(g, e, world, kind); },
 });
@@ -915,12 +924,135 @@ registerEnemyKind('wk_spindle', {
   onDeath(world, e) { burst(world, e, ['#f4bc54', '#b5314a', '#fff4cc', '#120d21'], 16); play('hurt', { e, ev: 'death' }); },
 });
 
-// Contact: the Cantor, Ossuary Mimic and Spindle Weaver never; the Hanged and the Crier always (alive); the Flayer except while spent; the Veil Saint only mid-dive; the Bell Hound only mid-rush; the Censer Warden only mid-swing.
+// --- the Ink Reaver (District C — The Registry) -------------------------------------------------
+// e.state (e.t = seconds in the state, e.dir = 1 right / -1 left; art reads exactly these):
+//   watch    stands tall on its archive dais, harmless. Sees you (EXTRA.reaver.sight, band, LOS) -> stalk.
+//   stalk    strides rapidly on solid floor (never off a ledge or past leash) to hold mid-range
+//            ({atkMin..atkMax}). Closer than atkMin it backsteps fast (cornered -> poise anyway).
+//            After .stalkMin and cooldown, grounded and in sight -> poise (locks e.dir).
+//   poise    0.55 s, smoothly brakes, facing locked (never retargets). Harmless. Stun/Hook cancels -> stalk.
+//   cleave   0.26 s, lunges forward along solid floor (contact hurts ONLY during cleave) while launching
+//            two staggered deflectable Ink-Crescent waves: low horizontal at t=0.00 s, rising diagonal at t=0.10 s.
+//   recover  0.68 s, glaive jammed in the floor, harmless -> stalk with cooldown.
+const reaverTo = (e, state) => { e.state = state; e.t = 0; };
+function reaverFire(world, e, high) {
+  const K = EXTRA.reaver, lv = world.level;
+  const cx = e.x + e.w / 2, bottom = e.y + e.h;
+  const y = bottom - (high ? 22 : 12);
+  for (let d = 0; d <= e.w / 2 + K.muzzle; d += 2) if (lv.isSolidAt(cx + e.dir * d, y)) return;
+  const mx = cx + e.dir * (e.w / 2 + 4);
+  const a = high ? (e.dir > 0 ? -K.highAng : Math.PI + K.highAng) : (e.dir > 0 ? 0 : Math.PI);
+  const sp = high ? K.speedHigh : K.speedLow;
+  fireHostile(world, e, mx, y, Math.cos(a) * sp, Math.sin(a) * sp, K.life, {
+    sprite: 'wk_reaver_crescent',
+    rotate: true,
+    r: 6,
+    high: !!high,
+    trail: { back: '#0e141fcc', core: high ? '#e5ac47' : '#c4ebd2', len: high ? 28 : 32 },
+    burstColors: ['#c4ebd2', '#e5ac47', '#ff4c26', '#538b7d'],
+  });
+  const cols = high ? ['#e5ac47', '#ff4c26', '#c4ebd2'] : ['#c4ebd2', '#83bca0', '#e5ac47'];
+  for (let k = 0; k < 6; k++) {
+    const ka = a + (k - 2.5) * 0.38;
+    const ks = 55 + (k % 3) * 28;
+    world.effects.particle(mx, y, Math.cos(ka) * ks, Math.sin(ka) * ks, 0.24, cols[k % cols.length], 0);
+  }
+  if (!high) {
+    play('rocketFire', { e });
+    world.effects.addShake(1.5);
+  }
+}
+registerEnemyKind('wk_reaver', {
+  w: EXTRA.reaver.w, h: EXTRA.reaver.h, hp: EXTRA.reaver.hp, anchored: false, respawn: EXTRA.reaver.respawn,
+  init(e) {
+    e.homeX = e.spawnX + e.w / 2; e.vx = 0; e.vy = 0; e.dir = -1;
+    e.state = 'watch'; e.t = 0; e.cool = 0; e.lostT = 0; e.pinT = 0; e.firedHigh = false;
+  },
+  update(world, e, dt) {
+    const K = EXTRA.reaver, p = world.player, c = center(e), pc = center(p);
+    e.t += dt;
+    e.cool = Math.max(0, e.cool - dt);
+    const grav = () => { e.vy = Math.min(e.vy + MOVE.gravity * dt, MOVE.maxFall); };
+    if (e.grabbed) {
+      if (e.state === 'cleave') reaverTo(e, 'recover');
+      else if (e.state === 'poise') { reaverTo(e, 'stalk'); e.cool = K.cancelCool; }
+      moveBody(world.level, e, dt);
+      return;
+    }
+    if (e.stunT > 0) {
+      if (e.state === 'cleave') reaverTo(e, 'recover');
+      else if (e.state === 'poise') { reaverTo(e, 'stalk'); e.cool = K.cancelCool; }
+      e.vx = approach(e.vx, 0, 720 * dt); grav();
+      moveBody(world.level, e, dt);
+      return;
+    }
+    const dx = pc.x - c.x, adx = Math.abs(dx), face = dx >= 0 ? 1 : -1;
+    const dist = Math.hypot(dx, pc.y - c.y), level = Math.abs(pc.y - c.y) <= K.band;
+    const seen = dist < K.sight && level && lineOfSight(world, c, pc);
+    const walk = (dir, speed, accel = 760) => {
+      const homeD = c.x - e.homeX, out = Math.abs(homeD) >= K.leash && Math.sign(homeD) === dir;
+      if (!e.grounded || out || houndRoom(world, e, dir, 6, 3) < 6) return false;
+      e.vx = approach(e.vx, dir * speed, accel * dt);
+      return true;
+    };
+    if (e.state === 'watch') {
+      const home = e.homeX - c.x;
+      if (Math.abs(home) > 4 && walk(Math.sign(home), 48)) e.dir = Math.sign(home);
+      else { e.vx = approach(e.vx, 0, 720 * dt); if (seen && adx > 6) e.dir = face; }
+      if (seen && e.cool <= 0 && Math.abs(pc.x - e.homeX) < K.leash + 72) { reaverTo(e, 'stalk'); e.lostT = 0; e.pinT = 0; }
+    } else if (e.state === 'stalk') {
+      e.lostT = seen ? 0 : e.lostT + dt;
+      if (dist > K.lose || e.lostT > K.lostFor) { reaverTo(e, 'watch'); e.cool = K.cancelCool; }
+      else {
+        if (adx > 6) e.dir = face;
+        let moved = false;
+        if (adx > K.atkMax) moved = level && walk(face, K.speed);
+        else if (adx < K.atkMin) {
+          moved = walk(-face, K.back, 980);
+          if (moved) e.pinT = Math.max(0, e.pinT - dt); else e.pinT += dt;
+        }
+        if (!moved) e.vx = approach(e.vx, 0, 760 * dt);
+        const pinned = adx < K.atkMin && e.pinT >= K.cornered;
+        const inBand = adx >= K.atkMin && adx <= K.atkMax;
+        if (e.t >= K.stalkMin && e.cool <= 0 && seen && e.grounded && (inBand || pinned)) {
+          e.dir = face; e.pinT = 0; e.firedHigh = false;
+          reaverTo(e, 'poise');
+          play('enemyCharge', { e, dur: K.poise });
+        }
+      }
+    } else if (e.state === 'poise') {
+      e.vx = approach(e.vx, 0, 520 * dt);
+      if (e.t >= K.poise) {
+        reaverTo(e, 'cleave');
+        reaverFire(world, e, false);
+      }
+    } else if (e.state === 'cleave') {
+      if (!e.firedHigh && e.t >= 0.10) {
+        e.firedHigh = true;
+        reaverFire(world, e, true);
+      }
+      if (houndRoom(world, e, e.dir, 6, 3) >= 6) e.vx = approach(e.vx, e.dir * K.lungeSpeed, 1400 * dt);
+      else e.vx = 0;
+      if (e.t >= K.cleave) { e.vx = 0; reaverTo(e, 'recover'); }
+    } else if (e.state === 'recover') {
+      e.vx = approach(e.vx, 0, 880 * dt);
+      if (e.t >= K.recover) { reaverTo(e, 'stalk'); e.cool = K.cool; e.lostT = 0; e.pinT = 0; }
+    }
+    grav();
+    moveBody(world.level, e, dt);
+    if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = K.respawn; }
+  },
+  ...look('wk_reaver', 'wk_choir', e => (e.hurtT > 0 ? 3 : e.state === 'poise' || e.state === 'cleave' ? 1 : 0)),
+  onDeath(world, e) { burst(world, e, ['#c4ebd2', '#83bca0', '#e5ac47', '#182433'], 18); play('hurt', { e, ev: 'death' }); world.effects.addShake(2); },
+});
+
+// Contact: the Cantor, Ossuary Mimic and Spindle Weaver never; the Hanged and the Crier always (alive); the Flayer except while spent; the Veil Saint only mid-dive; the Bell Hound only mid-rush; the Censer Warden only mid-swing; the Ink Reaver only mid-cleave.
 export function extraHurts(e) {
   if (e.kind === 'wk_cantor' || e.kind === 'wk_mimic' || e.kind === 'wk_spindle') return false; // their orbs are the whole attack
   if (e.kind === 'wk_flayer') return e.state !== 'spent';
   if (e.kind === 'wk_veil') return e.state === 'dive' && !e.grabbed && !(e.stunT > 0);
   if (e.kind === 'wk_hound') return e.state === 'rush' && !e.grabbed && !(e.stunT > 0);
   if (e.kind === 'wk_censer') return e.state === 'swing' && !e.grabbed && !(e.stunT > 0);
+  if (e.kind === 'wk_reaver') return e.state === 'cleave' && !e.grabbed && !(e.stunT > 0);
   return e.kind === 'wk_hanged' || e.kind === 'wk_crier';
 }

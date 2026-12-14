@@ -16,11 +16,11 @@ import { extraHurts } from './foes-extra.js';
 import { CUSTOM, customFoes, spriteCanvas } from './custom.js';
 import { drawCustomFoe } from './custom-art.js';
 
-export const FOE_OF = { c: 'wk_salvager', e: 'wk_eye', a: 'wk_carrier', p: 'wk_piston', t: 'wk_tracker', q: 'wk_choir', h: 'wk_hanged', f: 'wk_flayer', w: 'wk_crier', b: 'wk_cantor', z: 'wk_veil', d: 'wk_hound', y: 'wk_mimic', x: 'wk_censer', s: 'wk_spindle' };
+export const FOE_OF = { c: 'wk_salvager', e: 'wk_eye', a: 'wk_carrier', p: 'wk_piston', t: 'wk_tracker', q: 'wk_choir', h: 'wk_hanged', f: 'wk_flayer', w: 'wk_crier', b: 'wk_cantor', z: 'wk_veil', d: 'wk_hound', y: 'wk_mimic', x: 'wk_censer', s: 'wk_spindle', R: 'wk_reaver' };
 export const AIR_FOES = new Set(['e', 'a', 't', 'h', 'f', 'z', 's']);
 // Tall air foes are centred on their glyph's tile centre instead of hanging 5 px below it: the half height.
 export const AIR_CENTRED = { z: 16, s: 16 };
-const EXTRA_KINDS = new Set(['wk_hanged', 'wk_flayer', 'wk_crier', 'wk_cantor', 'wk_veil', 'wk_hound', 'wk_mimic', 'wk_censer', 'wk_spindle']);
+const EXTRA_KINDS = new Set(['wk_hanged', 'wk_flayer', 'wk_crier', 'wk_cantor', 'wk_veil', 'wk_hound', 'wk_mimic', 'wk_censer', 'wk_spindle', 'wk_reaver']);
 // New enemy types from the editors (./custom.js): a digit glyph, a proven behaviour, own hp and sprite.
 for (const f of customFoes()) { FOE_OF[f.glyph] = f.kind; if (f.air) AIR_FOES.add(f.glyph); }
 const BASE = { wk_salvager: 'crawler', wk_eye: 'sentry', wk_carrier: 'pod', wk_piston: 'charger', wk_tracker: 'drifter', wk_choir: 'bulwark' };
