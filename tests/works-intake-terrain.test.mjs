@@ -2,7 +2,7 @@
 // every exposed plain '#' top carries a continuous lip on its first two
 // pixel rows (and no lip on the third), every plain '=' plank on its first row
 // only, lip paint appears nowhere else, and no air tile gets any terrain paint.
-// District A lips are #e6eaca; District B rooms B1/B2/B3/B4/B5 use theirs, #ffdda1
+// District A lips are #e6eaca; District B rooms B1/B2/B3/B4/B5/B7/B8 use theirs, #ffdda1
 // (districts.B in world.js).
 // "Plain" is the authored glyph itself, so shutter/ladder cells (authored
 // 'H'/':', skipped by the painter) and special tiles (cracked, reinforced,
@@ -159,15 +159,15 @@ test('intake terrain: A1-A8 exposed plain tops are exactly two lip rows, planks 
   assert.ok(planks > 0, 'expected plain planks somewhere in A1-A8');
 });
 
-test('intake terrain: B1/B2/B3/B4/B5 exposed plain tops are exactly two #ffdda1 lip rows, planks one, air unpainted', () => {
+test('intake terrain: B1/B2/B3/B4/B5/B7/B8 exposed plain tops are exactly two #ffdda1 lip rows, planks one, air unpainted', () => {
   let planks = 0;
-  for (const id of ['B1', 'B2', 'B3', 'B4', 'B5']) {
+  for (const id of ['B1', 'B2', 'B3', 'B4', 'B5', 'B7', 'B8']) {
     const r = checkTerrain(id);
     assert.equal(r.lip, LIP_B, `${id}: District B lip colour`);
     planks += r.planks;
     assert.ok(r.planks > 0, `${id}: expected plain '=' planks`);
   }
-  assert.ok(planks > 0, 'expected plain planks somewhere in B1/B2/B3/B4/B5');
+  assert.ok(planks > 0, 'expected plain planks somewhere in B1/B2/B3/B4/B5/B7/B8');
 });
 
 // Mirrors fittings[id] in js/works/art/astra/terrain.js (not exported):
@@ -411,6 +411,36 @@ test('intake terrain: B2/B5 fittings render inside solid tiles, never on lips or
   ], 8, 6, { noOverlap: true });
 });
 
+// Mirrors fittings.B7/B8 in js/works/art/astra/terrain.js (not exported).
+test('intake terrain: B7/B8 fittings render inside solid tiles, never on lips or air', () => {
+  assertFittings('B7', [
+    [24, 8, 'shroud', true],
+    [120, 8, 'winch', true],
+    [24, 92, 'barred', false],
+    [1096, 218, 'mouth', false],
+    [1560, 218, 'barred', false],
+    [2264, 218, 'mouth', false],
+    [2360, 218, 'shroud', false],
+  ], [
+    [152, 8, 56, 18],
+    [152, 48, 56, 18],
+    [8, 68, 128, 18],
+    [56, 108, 72, 18],
+  ], 7, 4, { noOverlap: true });
+  assertFittings('B8', [
+    [600, 206, 'shroud', true],
+    [1048, 188, 'winch', true],
+    [1304, 170, 'mouth', true],
+    [2056, 188, 'barred', true],
+    [2152, 218, 'mouth', false],
+  ], [
+    [632, 204, 56, 18],
+    [632, 244, 96, 18],
+    [1672, 236, 128, 18],
+    [2088, 188, 56, 18],
+  ], 5, 4, { noOverlap: true });
+});
+
 test('intake terrain: broken B3 wall reads air, stays unpainted, floor below gains the lip', () => {
   const before = checkTerrain('B3');
   const after = checkTerrain('B3', { breakWall: true });
@@ -494,4 +524,26 @@ test('intake terrain: broken B5 walls read air, stay unpainted, floors below gai
       assert.equal(after.at(c * TILE + x, (r + 1) * TILE + dy), LIP_B, `B5 ${c},${r + 1} row+${dy} x${x}`);
   }
   assert.equal(floors, 21, 'B5: 21 floor tiles sit directly below broken cracked tiles');
+});
+
+test('intake terrain: broken B8 wall reads air, stays unpainted, floor below gains the lip', () => {
+  const before = checkTerrain('B8');
+  const after = checkTerrain('B8', { breakWall: true });
+  // The X wall in Cell 4 (col 141, rows 13-15) guarding the Vessel pickup
+  // ('o' at col 139, row 15, on the row-16 floor to its left).
+  assert.deepEqual(after.cracked, [
+    [141, 13], [141, 14], [141, 15],
+  ], 'B8: cracked wall tiles');
+  assert.equal(after.grid.version, after.cracked.length, 'B8: every cracked tile broken');
+  assert.equal(after.exposed, before.exposed + 1, 'B8: only the floor under the wall gains an exposed top');
+  for (const [c, r] of after.cracked) {
+    assert.equal(after.grid.kind(c, r), 'air', `B8 broken ${c},${r}: reads air`);
+    let n = 0;
+    for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) if (after.at(c * TILE + x, r * TILE + y)) n++;
+    assert.equal(n, 0, `B8 broken ${c},${r}: unpainted`);
+  }
+  const bc = after.cracked[0][0], br = Math.max(...after.cracked.map(([, r]) => r)) + 1;
+  assert.ok(after.plainSolid(bc, br) && !after.paintSolid(bc, br - 1), `B8 ${bc},${br}: plain solid exposed after break`);
+  for (let dy = 0; dy < 2; dy++) for (let x = 0; x < TILE; x++)
+    assert.equal(after.at(bc * TILE + x, br * TILE + dy), LIP_B, `B8 ${bc},${br} row+${dy} x${x}`);
 });

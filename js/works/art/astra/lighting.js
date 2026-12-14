@@ -323,10 +323,52 @@ function chuteSluice(p) {
   clearHaze(p, 96, 1814, 34, 30);
 }
 
+function gearTeeth(p) {
+  p.box('#0a06164a', 0, 0, 2400, 272);
+  // Slanted furnace shafts & crimson transmission glow across the 7 colossal meshing gears.
+  const hubs = [
+    [266, 111, 94], [570, 30, 173], [885, 214, 154], [1192, 44, 152],
+    [1512, 256, 196], [1875, 78, 187], [2210, 237, 134],
+  ];
+  for (const [j, [x, y, r]] of hubs.entries()) {
+    shaft(p, j % 2 ? '#eb8f54' : '#f2a25d', x - 34, 0, 68, j % 2 ? -24 : 24, 244, 26);
+    pool(p, j % 2 ? '#cc3f38' : '#e0633d', x, Math.min(238, Math.max(46, y)), Math.round(r * 0.72), 68, 15);
+    clearHaze(p, x, Math.min(236, Math.max(46, y)), Math.round(r * 0.44), 48);
+  }
+  // Danger rim glow along the long spike-teeth floor gum belt (cells 1..4) without washing out spike tips.
+  for (let x = 620; x < 2160; x += 220) pool(p, '#e64934', x, 254, 108, 36, 13);
+  // Warm inspection spotlight framing the module ledge at far right (x = 2320, y = 192).
+  shaft(p, '#ffc970', 2306, 106, 28, 0, 96, 22);
+  pool(p, '#ffc266', 2320, 194, 58, 44, 21);
+  // Deep shadow behind entry ceiling wall so hero & mimic pop cleanly.
+  pool(p, '#080514', 64, 218, 84, 72, 26);
+}
+
+function shutterWorks(p) {
+  p.box('#0a06164c', 0, 0, 2400, 272);
+  const banks = [
+    [165, 51], [530, 82], [904, 128], [1336, 157], [1752, 115], [2081, 69],
+  ];
+  for (const [i, [x, y]] of banks.entries()) {
+    // Furnace plenum warmth glowing behind each shutter bank & downward beam across its operator.
+    pool(p, i % 2 === 0 ? '#f06c3c' : '#d6503a', x + 44, Math.max(48, y - 42), 116, 72, 18);
+    shaft(p, '#f5a15c', x - 18, 0, 56, -24, 254, 26);
+    clearHaze(p, x + 44, Math.max(48, y - 42), 84, 56);
+    clearHaze(p, x + 12, Math.min(236, y + 72), 48, 46);
+  }
+  // Warm work-lamp sanctuary framing the lever (2080, 160), operator's stool, and cyan Vessel alcove (2256, 240).
+  pool(p, '#ffc268', 2074, 162, 68, 52, 21);
+  pool(p, '#78d8d6', 2256, 236, 44, 36, 17);
+  // Dramatic rim light & crisp ink preservation on the colossal cuffed hand above the B1 shutter!
+  shaft(p, '#f5a864', 2254, 0, 74, 28, 192, 26);
+  clearHaze(p, 2292, 92, 74, 68);
+}
+
 export const intakeLights = {
   A1: cradle, A2: sorting, A3: splitShaft, A4: alcove, A5: proving,
   A6: hopper, A7: freightLift, A8: sealedBin,
   B1: overlookSpine, B2: longGallery, B3: repairBay, B4: vertebralLift, B5: chuteSluice,
+  B7: gearTeeth, B8: shutterWorks,
 };
 
 export function paintIntakeLight(p, { id, grid }) {

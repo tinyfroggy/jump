@@ -1,6 +1,6 @@
 // Intake lighting plate (js/works/art/astra/world.js room() + its lighting painter):
 // an extra cached, transparent, static background plate in A1-A8 and the lit
-// District B rooms B1/B2/B3/B4/B5 only (world.js intakeRooms, lighting.js intakeLights),
+// District B rooms B1/B2/B3/B4/B5/B7/B8 only (world.js intakeRooms, lighting.js intakeLights),
 // drawn via g.drawImage after the back wall and animate hook and before the
 // shared dust, disabled at low detail / high contrast / hideSky / hideWall, and
 // rebuilt only when f.grid.version or the level object changes. Dust must honour
@@ -67,12 +67,12 @@ function render(scene, st, f) {
   return { log, created: creations - before, extras: extrasOf(log, st), draws: log.filter(e => e.type === 'drawImage') };
 }
 
-test('intake light: plate drawn only in A1-A8 + B1/B2/B3/B4/B5, after wall+animate, before dust', () => {
+test('intake light: plate drawn only in A1-A8 + B1/B2/B3/B4/B5/B7/B8, after wall+animate, before dust', () => {
   const marked = room(() => {}, p => p.box(MARK, 1, 2, 3, 4));
   // synthLevel('B1') is only 30x17 (480x272) while overlookSpine in lighting.js
   // paints at y >= 2432 and x >= 944 on the real 1440x2720 level; the plate is
   // still created at the synth level's size and drawn exactly once, in order.
-  for (const id of ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B1', 'B2', 'B3', 'B4', 'B5']) {
+  for (const id of ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B1', 'B2', 'B3', 'B4', 'B5', 'B7', 'B8']) {
     const level = synthLevel(id), st = marked.bake(frame(id, level)), r = render(marked, st, frame(id, level));
     assert.equal(r.extras.length, 1, `${id}: exactly one extra plate`);
     const [plate] = r.extras;
@@ -84,7 +84,7 @@ test('intake light: plate drawn only in A1-A8 + B1/B2/B3/B4/B5, after wall+anima
     const dust = r.log.findIndex(e => e.type === 'fillRect' && e.style === dustColour);
     assert.ok(wall >= 0 && animate > wall && draw > animate && dust > draw, `${id}: wall < animate < plate < dust`);
   }
-  for (const id of ['B7', 'B8', 'C2', 'C5']) {
+  for (const id of ['C1', 'C2', 'C3', 'C5', 'C7']) {
     const level = synthLevel(id), scene = room(() => {}), st = scene.bake(frame(id, level)), r = render(scene, st, frame(id, level));
     assert.equal(r.extras.length, 0, `${id}: no intake plate outside the lit rooms`);
     assert.ok(r.draws.some(d => d.img === st.wall), `${id}: wall still drawn`);
@@ -159,9 +159,9 @@ test('intake light: disabled at low detail, high contrast, hideSky and hideWall'
   }
 });
 
-test('intake dust: particles off draws none, reduced draws fewer, in A1-A8 + B1/B2/B3/B4/B5', () => {
+test('intake dust: particles off draws none, reduced draws fewer, in A1-A8 + B1/B2/B3/B4/B5/B7/B8', () => {
   const scene = room(() => {});
-  for (const id of ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B1', 'B2', 'B3', 'B4', 'B5']) {
+  for (const id of ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B1', 'B2', 'B3', 'B4', 'B5', 'B7', 'B8']) {
     const level = synthLevel(id), st = scene.bake(frame(id, level));
     const dustColour = id[0] === 'B' ? '#e2966788' : DUST_A;
     const count = particles => render(scene, st, frame(id, level, { particles }))
