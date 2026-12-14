@@ -46,6 +46,8 @@ function renderGrid() {
   $('#count').textContent = `${list.length} thing${list.length === 1 ? '' : 's'}`;
   const c = CATEGORIES.find(x => x.id === cat);
   $('#catHead').textContent = c ? c.blurb : 'Everything in the game, and everything you made.';
+  // The card on the right is always one of those shown: the first, when the kind or search changes.
+  if (list.length && !list.some(e => e.id === selId)) { selId = list[0].id; renderSide(); writeHash(); }
   if (!list.length) { grid.replaceChildren(h('div', { class: 'empty hint' }, query ? `Nothing matches "${query}".` : only === 'mine' ? 'Nothing of yours here yet. Make a copy of something from the game to start.' : 'Nothing here.')); return; }
   const out = [];
   let last = null;
