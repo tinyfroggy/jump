@@ -128,3 +128,19 @@ footer label.tog svg.ic { width: 13px; height: 13px; }
 .ae-kind-card.on .ae-kind-label { color: var(--gold); }
 .ae-kind-size { font-size: 10px; color: var(--dim); }
 @media (max-width: 540px) { .ae-kind-grid { grid-template-columns: repeat(2, minmax(118px, 1fr)); } }
+
+/* room editor brush palette: search box, collapsible groups, picture tiles (rooms.html #brushes) */
+.brush-search { margin: 8px 0 2px; }
+.brush-search input { width: 100%; }
+#brushes .brush-group-toggle { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0; background: none; border: 0; border-radius: 0; color: inherit; text-align: left; }
+#brushes .brush-group-toggle:hover { border-color: transparent; color: var(--gold); }
+#brushes .brush-group-caret { flex: none; width: 10px; text-align: center; color: var(--gold); font-size: 10px; }
+#brushes .brush-group-count { margin-left: auto; color: var(--dim); font-size: 10px; font-weight: normal; letter-spacing: 0; }
+#brushes .brush-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+#brushes .brush-tile { position: relative; flex-direction: column; align-items: center; gap: 1px; min-width: 0; padding: 5px 2px 3px; text-align: center; }
+#brushes .brush-tile canvas { width: 34px; height: 34px; }
+#brushes .brush-tile:focus-visible { outline: 2px solid var(--gold); outline-offset: -1px; }
+#brushes .brush-name { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; line-height: 1.3; }
+#brushes .brush-key { position: absolute; top: 2px; right: 2px; min-width: 13px; padding: 0 2px; border: 1px solid var(--line); border-radius: 3px; background: #0d0b12cc; color: var(--dim); font-size: 9px; line-height: 13px; text-align: center; }
+#brushes .brush-tile.on .brush-key { color: var(--gold); border-color: var(--gold); }
+#brushes .brush-none { padding: 4px 2px 6px; }

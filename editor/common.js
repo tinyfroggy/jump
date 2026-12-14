@@ -115,14 +115,17 @@ export function h(tag, props = {}, ...kids) {
 }
 
 // The sprites the game ships (classic scripts that fill window.SPRITES), for icons and as starting points.
-export function loadGameSprites() {
+export async function loadGameSprites() {
   const files = ['sprites.js', 'sprites-chapter.js', 'sprites-works.js', 'sprites-hero.js'];
   window.SPRITES = window.SPRITES || {};
-  return Promise.all(files.map(f => new Promise(done => {
+  // In order, one at a time: sprites.js assigns window.SPRITES and the chapter/Works files
+  // Object.assign into it, so loaded together a late sprites.js would wipe the Works sprites.
+  for (const f of files) await new Promise(done => {
     const s = document.createElement('script');
     s.src = `../js/${f}`; s.onload = s.onerror = done;
     document.head.append(s);
-  }))).then(() => window.SPRITES);
+  });
+  return window.SPRITES;
 }
 
 // '#rgb', '#rrggbb' or '#rrggbbaa' as [r, g, b, a] (0-255); null for transparent.

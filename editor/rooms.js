@@ -7,9 +7,10 @@ import { RECTS, CW, CH } from '../js/works/layout.js';
 import { ROOMS } from '../js/works/rooms.js';
 import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY, BLOCK_BASES, keepInView, autoSaver, isPlayKey, openPlay, rememberRoom } from './common.js';
 import { roomMid } from '../js/works/custom-art.js';
-import { startIcons, infoTip } from './icons.js';
+import { startIcons, infoTip, icon as uiIcon } from './icons.js';
 import { mergeWork } from './merge.js';
 import { wallBetween, moveRoom, whyNotHere, shiftedRects } from './room-move.js';
+import { COLLAPSED_GROUPS_KEY, filterBrushGroups, glyphSpriteName, parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel } from './brush-palette.js';
 import { startTracking, etrack } from './track.js';
 
 const T = 16; // layer pixels per tile
@@ -20,6 +21,8 @@ let cur = null;             // { id, isNew, grid: [[ch]], w, h, cells, hist, red
 const open = {};            // per-room editing state, kept while switching rooms
 let dirty = false;
 let brush = '#', brushBlock = null, tool = 'pencil', brushSize = 1, showGrid = true;
+let brushQuery = ''; // the brush search box's text (filterBrushGroups in brush-palette.js)
+const collapsedGroups = (() => { try { return parseCollapsedGroups(localStorage.getItem(COLLAPSED_GROUPS_KEY)); } catch { return new Set(); } })();
 let mode = 'tiles';         // 'tiles' | 'art'
 const view = { zoom: 2, x: 0, y: 0 };
 let hover = null, drag = null, spaceDown = false, placing = null, flash = null;
@@ -96,13 +99,26 @@ function tidyScenery() {
 const ROCK = new Set(['#', '%', 'X', 'Y', 'A', 'G', 'H']);
 const solidAt = (c, r) => { const ch = cur.grid[r] && cur.grid[r][c]; return ch === undefined || ROCK.has(ch); };
 function tri(g, pts, col) { g.fillStyle = col; g.beginPath(); g.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]); g.closePath(); g.fill(); }
+// A sprite frame as a canvas, kept (the same frame is painted into many tiles and brush tiles).
+const frameCache = new WeakMap();
+function cachedFrame(spr, i = 0) {
+  let byFrame = frameCache.get(spr);
+  if (!byFrame) frameCache.set(spr, byFrame = []);
+  if (!byFrame[i]) byFrame[i] = frameCanvas(spr, i);
+  return byFrame[i];
+}
 function icon(g, ch, x, y) {
   const G = GLYPHS[ch] || {};
   const foe = data.foes[ch];
-  const spr = foe ? data.sprites[foe.sprite] : G.sprite && SPR[G.sprite];
-  if (spr) {
-    const img = frameCanvas(spr, 0), s = Math.min(1, 15 / Math.max(img.width, img.height));
+  // The game's own sprite for the glyph (or a custom enemy's drawing), scaled into the tile;
+  // the letter circle below stays for glyphs that have no sprite.
+  const sprName = glyphSpriteName(ch, foe && foe.sprite);
+  const spr = sprName && (data.sprites[sprName] || SPR[sprName]);
+  const img = spr && cachedFrame(spr, 0);
+  if (img && !(img.width === 1 && img.height === 1)) {
+    const s = Math.min(1, 15 / Math.max(img.width, img.height));
     const w = Math.max(1, Math.round(img.width * s)), hh = Math.max(1, Math.round(img.height * s));
+    g.imageSmoothingEnabled = false;
     g.drawImage(img, x + ((T - w) >> 1), y + (G.air || (foe && foe.air) ? (T - hh) >> 1 : T - hh), w, hh);
     return;
   }
@@ -157,6 +173,30 @@ function brushSwatch(ch) {
   const saved = cur; cur = { grid: [[ch]] };
   paintTile(g, ch, 0, 0, 0, 0);
   cur = saved;
+  return c;
+}
+// A brush tile's picture (34 px on screen, drawn at the tile's own resolution): the real sprite
+// for enemies and items, the tile's painted look for terrain and hazards, the letter only when a
+// glyph has neither. Sprites are fitted into the box with nearest-neighbour scaling, so the
+// pixels stay hard-edged.
+function brushTileCanvas(ch) {
+  const S = 34, c = h('canvas', { width: S, height: S }), g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  let img = null;
+  if (ch.startsWith('blk:')) { const b = data.blocks[ch.slice(4)]; img = b && artCanvas(b.art); }
+  else {
+    const foe = data.foes[ch], sprName = glyphSpriteName(ch, foe && foe.sprite);
+    const spr = sprName && (data.sprites[sprName] || SPR[sprName]);
+    img = spr && cachedFrame(spr, 0);
+    if (img && img.width === 1 && img.height === 1) img = null;
+  }
+  if (img) {
+    const k = Math.min(32 / img.width, 32 / img.height, 3);
+    const w = Math.max(1, Math.round(img.width * k)), hh = Math.max(1, Math.round(img.height * k));
+    g.drawImage(img, (S - w) >> 1, (S - hh) >> 1, w, hh);
+    return c;
+  }
+  g.drawImage(brushSwatch(ch), 0, 0, S, S);
   return c;
 }
 
@@ -384,7 +424,7 @@ function setTool(t) { tool = t; for (const b of document.querySelectorAll('.tool
 function setBrush(ch) {
   const blk = ch.startsWith('blk:') && data.blocks[ch.slice(4)];
   brush = blk ? blk.base : ch; brushBlock = blk ? ch.slice(4) : null;
-  for (const b of document.querySelectorAll('#brushes .brush')) b.classList.toggle('on', b.dataset.ch === ch);
+  for (const b of document.querySelectorAll('#brushes .brush')) { const on = b.dataset.ch === ch; b.classList.toggle('on', on); if (b.hasAttribute('aria-pressed')) b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
   if (tool === 'pick' || tool === 'pan') setTool('pencil');
 }
 addEventListener('keydown', e => {
@@ -419,29 +459,58 @@ function buildTools() {
   $('#size').onchange = e => { brushSize = +e.target.value; };
   $('#grid').onchange = e => { showGrid = e.target.checked; draw(); };
 }
+function toggleBrushGroup(id) {
+  if (collapsedGroups.has(id)) collapsedGroups.delete(id); else collapsedGroups.add(id);
+  try { localStorage.setItem(COLLAPSED_GROUPS_KEY, serializeCollapsedGroups(collapsedGroups)); } catch { /* private window: the groups just do not remember */ }
+  buildBrushes();
+}
+// The brush panel: picture tiles in collapsible groups, filtered by the search box above.
+// While searching, every group with a match is shown open; the remembered open/closed state
+// (localStorage, COLLAPSED_GROUPS_KEY) applies again when the search is cleared.
 function buildBrushes() {
-  const groups = [['terrain', 'Terrain'], ['blocks', 'Your blocks'], ['hazard', 'Hazards'], ['foe', 'Enemies'], ['custom', 'Your enemies'], ['item', 'Items'], ['special', 'Shipped-room pieces']];
+  const defs = [['terrain', 'Terrain'], ['blocks', 'Your blocks'], ['hazard', 'Hazards'], ['foe', 'Enemies'], ['custom', 'Your enemies'], ['item', 'Items'], ['special', 'Shipped-room pieces']];
   const GI = { terrain: 'tiles', blocks: 'star', hazard: 'warn', foe: 'skull', custom: 'crown', item: 'gem', special: 'room' };
-  const out = [];
-  for (const [grp, title] of groups) {
+  const groups = [];
+  for (const [grp, title] of defs) {
+    if (grp === 'special' && cur && cur.isNew) continue;
     if (grp === 'blocks') {
       const names = Object.keys(data.blocks).filter(n => data.sprites[data.blocks[n].art]).sort();
-      out.push(h('h2', { 'data-icon': GI[grp] }, title));
-      if (!names.length) { out.push(h('div', { class: 'hint' }, 'None yet. Draw a 16 x 16 block in the ', h('a', { href: 'sprites.html' }, 'Art editor'), ' and choose "Make it a block".')); continue; }
-      out.push(h('div', { class: 'brushes' }, names.map(n => { const key = `blk:${n}`, b = data.blocks[n];
-        return h('div', { class: 'brush' + (n === brushBlock ? ' on' : ''), 'data-ch': key, title: `${n}: ${BLOCK_BASES[b.base] || b.base}`, onclick: () => setBrush(key) }, brushSwatch(key), h('span', {}, n), h('span', { class: 'k' }, b.base === '.' ? 'deco' : b.base)); })));
+      groups.push({ id: grp, title, gi: GI[grp], items: names.map(n => { const b = data.blocks[n];
+        return { ch: `blk:${n}`, glyph: b.base, name: n, label: n, key: b.base, title: `${n} · block ${b.base} · ${BLOCK_BASES[b.base] || b.base}` }; }),
+        emptyHint: names.length ? null : () => ['None yet. Draw a 16 x 16 block in the ', h('a', { href: 'sprites.html' }, 'Art editor'), ' and choose "Make it a block".'] });
       continue;
     }
-    let list = grp === 'custom' ? Object.keys(data.foes).sort() : Object.keys(GLYPHS).filter(ch => GLYPHS[ch].group === grp);
-    if (grp === 'special' && cur && cur.isNew) continue;
-    if (grp === 'custom' && !list.length) { out.push(h('h2', { 'data-icon': GI[grp] }, title), h('div', { class: 'hint' }, 'None yet. Draw one in the ', h('a', { href: 'sprites.html' }, 'Art editor'), ' and make it an enemy or boss.')); continue; }
-    out.push(h('h2', { 'data-icon': GI[grp] }, title));
-    out.push(h('div', { class: 'brushes' }, list.map(ch => {
+    const list = grp === 'custom' ? Object.keys(data.foes).sort() : Object.keys(GLYPHS).filter(ch => GLYPHS[ch].group === grp);
+    groups.push({ id: grp, title, gi: GI[grp], items: list.map(ch => {
       const G = GLYPHS[ch] || {}, f = data.foes[ch];
-      return h('div', { class: 'brush' + (ch === brush && !brushBlock ? ' on' : ''), 'data-ch': ch, title: f ? `${f.name}: ${f.base}, ${f.hp} hp (glyph ${ch})` : `${G.name} (glyph ${ch})`, onclick: () => setBrush(ch) },
-        brushSwatch(ch), h('span', {}, f ? f.name : G.name), h('span', { class: 'k' }, G.key || ch));
+      const name = f ? f.name : G.name;
+      return { ch, glyph: ch, name, label: f ? f.name : shortBrushLabel(G.name), key: G.key || ch,
+        title: f ? `${f.name} · ${f.base} · ${f.hp} hp · glyph ${ch}` : `${G.name} · glyph ${ch}${G.key ? ` · key ${G.key}` : ''}` };
+    }),
+    emptyHint: grp === 'custom' && !list.length ? () => ['None yet. Draw one in the ', h('a', { href: 'sprites.html' }, 'Art editor'), ' and make it an enemy or boss.'] : null });
+  }
+  const visible = filterBrushGroups(groups, brushQuery);
+  const searching = brushQuery.trim() !== '';
+  const out = [];
+  for (const g of visible) {
+    const openGroup = searching || !collapsedGroups.has(g.id);
+    out.push(h('h2', { class: 'brush-group' },
+      h('button', { class: 'brush-group-toggle', 'aria-expanded': openGroup ? 'true' : 'false', title: `${openGroup ? 'Hide' : 'Show'} ${g.title}`,
+        onclick: () => toggleBrushGroup(g.id) },
+        h('span', { class: 'brush-group-caret', 'aria-hidden': 'true' }, openGroup ? '▾' : '▸'),
+        uiIcon(g.gi), h('span', {}, g.title),
+        g.items.length ? h('span', { class: 'brush-group-count' }, String(g.items.length)) : '')));
+    if (!openGroup) continue;
+    if (!g.items.length && g.emptyHint) { out.push(h('div', { class: 'hint' }, ...g.emptyHint())); continue; }
+    out.push(h('div', { class: 'brush-grid' }, g.items.map(it => {
+      const on = it.ch.startsWith('blk:') ? it.ch.slice(4) === brushBlock : it.ch === brush && !brushBlock;
+      return h('div', { class: 'brush brush-tile' + (on ? ' on' : ''), 'data-ch': it.ch, title: it.title, tabindex: '0', role: 'button', 'aria-pressed': on ? 'true' : 'false',
+        onclick: () => setBrush(it.ch),
+        onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setBrush(it.ch); } } },
+        brushTileCanvas(it.ch), h('span', { class: 'brush-name' }, it.label), h('span', { class: 'brush-key' }, it.key));
     })));
   }
+  if (searching && !visible.some(g => g.items.length)) out.push(h('div', { class: 'hint brush-none' }, `No brushes match "${brushQuery.trim()}".`));
   $('#brushes').replaceChildren(...out);
 }
 function roomLabel(id) {
@@ -1078,6 +1147,13 @@ async function boot() {
   [data, SPR] = await Promise.all([loadData(), loadGameSprites()]);
   for (const id of Object.keys(data.rooms)) if (MAPS[id]) savedNew.add(id);
   buildTools();
+  // The brush search filters the panel as you type; the editor's shortcut keys stay quiet while
+  // it has focus (the keydown handler ignores inputs). Esc clears the search.
+  const brushSearch = $('#brushSearch');
+  if (brushSearch) {
+    brushSearch.oninput = e => { brushQuery = e.target.value; buildBrushes(); };
+    brushSearch.onkeydown = e => { if (e.key === 'Escape' && brushSearch.value) { brushSearch.value = ''; brushQuery = ''; buildBrushes(); } };
+  }
   $('#room').onchange = e => openRoom(e.target.value);
   $('#new').onclick = newRoomDialog;
   $('#undo').onclick = () => restore(cur.hist, cur.redo);
