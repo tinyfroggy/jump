@@ -37,3 +37,4 @@ js/works/custom-data.shipped.json
 
 # The generated enemy/boss/trap picture page (tools/works/enemy-trap-catalog.mjs regenerates it).
 enemies-traps.html
+boss-shots/

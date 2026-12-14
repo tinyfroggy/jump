@@ -8,8 +8,10 @@
 // and the first game's enemy art (the en_* / enemy_* sprites). Pictures are the sprites the
 // editors show (js/sprites*.js), rendered here to PNG data URIs, so the page needs no other
 // files. The page is a generated deliverable: it is not committed (AGENTS.md rule 7); rerun
-// this tool any time the cast changes.
-import { readFileSync, writeFileSync } from 'node:fs';
+// this tool any time the cast changes. A boss whose game art is drawn live (the mini bosses)
+// uses a hall screenshot at boss-shots/<id>.png instead when one is present (gitignored:
+// screenshot ?playtest=<its room> in a headless browser, crop the boss out).
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import vm from 'node:vm';
@@ -70,27 +72,33 @@ function picture(key, fit = 96) {
 }
 const picSize = key => { const p = picture(key); return p && p.w ? `${p.w}×${p.h}px picture` : ''; };
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-function card({ title, sub, blurb, img, img2 = null, img2label = '' }) {
+function card({ title, sub, blurb, img, img2 = null, img2label = '', big = false }) {
   const pic = img ? `<img alt="${esc(title)}" src="${img}">` : '<div class="nopic">?</div>';
   const pic2 = img2 ? `<div class="part"><img alt="${esc(img2label || title)}" src="${img2}">${img2label ? `<span>${esc(img2label)}</span>` : ''}</div>` : '';
-  return `<figure class="card"><div class="pic">${pic}${pic2}</div><figcaption><b>${esc(title)}</b><span class="sub">${esc(sub)}</span><span>${esc(blurb)}</span></figcaption></figure>`;
+  return `<figure class="card${big ? ' boss' : ''}"><div class="pic">${pic}${pic2}</div><figcaption><b>${esc(title)}</b><span class="sub">${esc(sub)}</span><span>${esc(blurb)}</span></figcaption></figure>`;
+}
+// A boss's hall screenshot (boss-shots/<id>.png), if one was made, as a data URI.
+function bossShot(id) {
+  const p = join(root, 'boss-shots', `${id}.png`);
+  return existsSync(p) ? `data:image/png;base64,${readFileSync(p).toString('base64')}` : null;
 }
 
 // --- build the page --------------------------------------------------------------------------------
 const sections = [];
 { // bosses and mini bosses
   const cards = GAME_BOSSES.map(k => {
-    const b = GAME_BOSS_INFO[k] || {}, p = picture(b.sprite), p2 = b.parts && b.parts[1] ? picture(b.parts[1]) : null;
+    const b = GAME_BOSS_INFO[k] || {}, shot = bossShot(k), p = shot ? null : picture(b.sprite, 170), p2 = shot ? null : (b.parts && b.parts[1] ? picture(b.parts[1]) : null);
     return card({
+      big: true,
       title: b.name || k, sub: `${b.mini ? 'Mini boss · ' : 'Boss · '}${b.hp} health · ${b.phases} phases · its room ${b.room} · id ${k}`,
-      blurb: b.blurb || '', img: p && p.uri, img2: p2 && p2.uri, img2label: p2 ? b.parts[1] : '',
+      blurb: b.blurb || '', img: shot || (p && p.uri), img2: p2 && p2.uri, img2label: p2 ? b.parts[1] : '',
     });
   });
   sections.push({ title: `Bosses and mini bosses (${GAME_BOSSES.length})`, intro: 'Every boss in the game can also fight in a room you make (Room editor › Boss). The mini bosses are the optional vessel fights.', cards });
 }
 { // the Works' enemies, small and big
   const cards = Object.entries(GAME_ENEMIES).map(([ch, g]) => {
-    const p = picture(g.sprite);
+    const p = picture(g.sprite, 140);
     return card({
       title: g.name, sub: `Enemy · ${g.hp} health · glyph ${ch}${g.air ? ' · floats' : ''} · ${picSize(g.sprite)}`,
       blurb: g.blurb || '', img: p && p.uri,
@@ -112,7 +120,7 @@ const sections = [];
     '~': 'Molten slag: it hurts on touch.', '%': 'A floor that crumbles after you step on it, then comes back.',
   };
   const cards = TRAP_KINDS.map(kind => {
-    const t = GAME_TRAPS[kind], p = picture(t.sprite);
+    const t = GAME_TRAPS[kind], p = picture(t.sprite, 150);
     return card({
       title: t.name, sub: `Trap machine · ${kind} · Tolling Walk (B14), and rooms of your own`,
       blurb: t.blurb || '', img: p && p.uri,
@@ -148,6 +156,10 @@ const html = `<!doctype html>
   .card { margin:0; background:#17132a; border:1px solid #2b2447; border-radius:10px; overflow:hidden; }
   .pic { height:120px; display:flex; align-items:center; justify-content:center; gap:10px; background:#0a0812; padding:8px; }
   .pic img { max-height:118px; max-width:60%; image-rendering:pixelated; }
+  .card.boss .pic { height:220px; }
+  .card.boss .pic img { max-height:212px; max-width:100%; width:auto; }
+  .card.boss .part img { max-height:64px; }
+  .card.boss figcaption b { font-size:17px; }
   .part { display:flex; flex-direction:column; align-items:center; gap:2px; font-size:10px; color:#9a8fb5; }
   .part img { max-height:76px; }
   .nopic { color:#6b5f8f; font-size:28px; }
