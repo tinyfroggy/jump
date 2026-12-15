@@ -596,13 +596,16 @@ registerEnemyKind('wk_veil', {
 //   recover  .85 s, harmless and open: the skid decays first, then it stands exposed; then stalk with a cooldown.
 // A Hook-drop stun cancels a crouch (-> stalk, cooldown) or a rush (-> recover); the Hook reeling it does
 // the same and moves it only by the Hook. Landed hits do not (4 HP: poise). While stunned or grabbed it never hurts.
-// Is the foe already standing in a floor hazard (spikes/slag under its own feet)? Once inside
-// a strip, hazard ahead reads blocked in both directions and every walk probe refuses: the foe
-// froze there forever (W4-1). While already in it, houndRoom ignores the hazard term (floor and
-// walls still stop it) so the foe walks back out; approaching from safe ground still stops.
+// Is the foe already inside a floor-hazard strip — hazard past BOTH edges (spikes/slag), e.g.
+// knocked or blasted deep into one? There hazard ahead reads blocked either way and every walk
+// probe refuses: the foe froze there forever (W4-1). While inside, houndRoom ignores the hazard
+// term (floor and walls still stop it) so the foe walks back out; approaching from safe ground —
+// or with only a toe over the edge — the far side is clear, so the edge still stops it as before.
 const hazardUnder = (world, e) => {
   const lv = world.level, hz = lv.hazardAt;
-  return !!(hz && hz.call(lv, e.x + 2, e.y + e.h - 2, Math.max(1, e.w - 4), 4));
+  if (!hz) return false;
+  const atEdge = x => hz.call(lv, x, e.y + e.h - 2, 2, 4);
+  return !!(atEdge(e.x + e.w) && atEdge(e.x - 2));
 };
 const houndRoom = (world, e, dir, max, step = 4) => {
   // Free floor ahead in px (up to max): floor under, no wall, no hazard, probed along the front edge.
