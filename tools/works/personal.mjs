@@ -9,8 +9,10 @@
 //                          by design, while review media stays on the pr-pictures branch.
 //   isPersonalLine(line)   a text line carrying an email address or a home-folder path
 //                          (/home/<name>/, /Users/<name>/, or a drive Users folder with
-//                          either slash, with or without a trailing slash). The repo's
-//                          one public bot address (noreply@anthropic.com, in the package
+//                          either slash, with or without a trailing slash), in any case
+//                          and with repeated slashes. Web URLs are exempt (the packer
+//                          keeps them verbatim); file: URLs are not. The repo's one
+//                          public bot address (noreply@anthropic.com, in the package
 //                          verifiers' allowlists) is not personal data and passes; test
 //                          fixtures are not scanned at all (personalInCommit skips
 //                          tests/, where synthetic samples live).
@@ -22,35 +24,49 @@
 //                          is missing, flags bad added paths, and greps only the files
 //                          this change touches (added, modified or renamed) — personal
 //                          strings already on main are history, not this branch's doing.
+//                          File names come from `git diff -z` (never C-quoted), the grep
+//                          treats binary files as text and pathspecs as literals, so a
+//                          non-ASCII or magic-looking name cannot exempt a file (D4-6).
 import { execFileSync } from 'node:child_process';
 
 const EMAIL = '[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}';
 export const EMAIL_RE = new RegExp(EMAIL);
-const HOME_RE = /\/(?:home|Users)\/[A-Za-z0-9._-]+/;
-const WIN_RE = /[A-Za-z]:[/\\]Users[/\\][A-Za-z0-9._-]+/;
+// Case-insensitive with repeated slashes: /HOME/…, /home//bob/… are the same
+// home path on a case-insensitive or sloppy filesystem (D4-6).
+const HOME_RE = /\/+(?:home|Users)\/+[A-Za-z0-9._-]+/i;
+const WIN_RE = /[A-Za-z]:[/\\]+Users[/\\]+[A-Za-z0-9._-]+/i;
 
-// git grep -E patterns (one per -e), the same three shapes as the regexes above.
+// git grep -E patterns (one per -e), the same three shapes as the regexes above
+// (run with -i, so the case variants match there too).
 export const GREP_PATTERNS = [
   EMAIL,
-  '/(home|Users)/[A-Za-z0-9._-]+',
-  '[A-Za-z]:[/\\\\]Users[/\\\\][A-Za-z0-9._-]+',
+  '/+(home|Users)/+[A-Za-z0-9._-]+',
+  '[A-Za-z]:[/\\\\]+Users[/\\\\]+[A-Za-z0-9._-]+',
 ];
 
-const OTHER_BAD_RE = /(^|\/)dist\/|custom-data\.shipped\.json$|(^|\/)(BIT-TASKS|JUMP-CURRENT-STATE|MASTER-PLAN|M4)\.md$/;
-const MEDIA_RE = /\.(png|gif|jpe?g|mp4|webm|mov)$/i;
+const OTHER_BAD_RE = /(^|\/)dist\/|custom-data\.shipped\.json$|(^|\/)(BIT-TASKS|JUMP-CURRENT-STATE|MASTER-PLAN|M4)\.md$/i;
+const MEDIA_RE = /\.(png|gif|jpe?g|mp4|webm|mov|avi|mkv)$/i;
+const ARCHIVE_RE = /\.(zip|7z|rar|tar|tgz|tbz2|txz|tar\.gz|tar\.bz2|tar\.xz)$/i;
 export function badAddedFile(file) {
-  const f = String(file).replaceAll('\\', '/');
+  let f = String(file).replaceAll('\\', '/');
+  // A C-quoted name (git quotes non-ASCII paths) must not defeat the anchors.
+  if (f.length > 1 && f.startsWith('"') && f.endsWith('"')) f = f.slice(1, -1);
   if (MEDIA_RE.test(f)) return !f.startsWith('reports/'); // report pictures, see header
-  if (/\.zip$/i.test(f)) return true;
+  if (ARCHIVE_RE.test(f)) return true;
   return OTHER_BAD_RE.test(f);
 }
 
 const allowedEmail = e => e.toLowerCase() === 'noreply@anthropic.com';
+// The same web-URL shape scrubPersonal masks out (D4-7): a URL the packer
+// keeps verbatim must not be a line the check refuses. file: URLs stay home
+// paths, and a real home path next to a URL still flags.
+const WEB_URL_RE = /\b(?:https?|ftp):\/\/[^\s"'`)\]<>]+/g;
 
 export function isPersonalLine(line) {
-  const emails = String(line).match(new RegExp(EMAIL, 'g')) || [];
+  const s = String(line).replace(WEB_URL_RE, ' ');
+  const emails = s.match(new RegExp(EMAIL, 'g')) || [];
   if (emails.some(e => !allowedEmail(e))) return true;
-  const rest = emails.reduce((s, e) => s.split(e).join(''), String(line));
+  const rest = emails.reduce((t, e) => t.split(e).join(''), s);
   return HOME_RE.test(rest) || WIN_RE.test(rest);
 }
 
@@ -69,9 +85,9 @@ export function scrubPersonal(text) {
     return `\u0001${urls.length - 1}\u0002`;
   });
   const scrubbed = masked
-    .replace(new RegExp(String.raw`\bfile:(?:\/\/[^\s"'\x60)\]<>]*?)?\/(?:home|Users)\/[A-Za-z0-9._-]+` + PATH_TAIL, 'g'), '~/')
-    .replace(new RegExp(String.raw`[A-Za-z]:[/\\]Users[/\\][A-Za-z0-9._-]+` + PATH_TAIL, 'g'), '~/')
-    .replace(new RegExp(String.raw`\/(?:home|Users)\/[A-Za-z0-9._-]+` + PATH_TAIL, 'g'), '~/')
+    .replace(new RegExp(String.raw`\bfile:(?:\/\/[^\s"'\x60)\]<>]*?)?\/+(?:home|Users)\/+[A-Za-z0-9._-]+` + PATH_TAIL, 'gi'), '~/')
+    .replace(new RegExp(String.raw`[A-Za-z]:[/\\]+Users[/\\]+[A-Za-z0-9._-]+` + PATH_TAIL, 'gi'), '~/')
+    .replace(new RegExp(String.raw`\/+(?:home|Users)\/+[A-Za-z0-9._-]+` + PATH_TAIL, 'gi'), '~/')
     .replace(new RegExp(EMAIL, 'g'), '[email]');
   return urls.reduce((s, u, i) => s.split(`\u0001${i}\u0002`).join(u), scrubbed);
 }
@@ -81,14 +97,19 @@ export function personalInCommit(root, sha) {
   let base;
   try { base = git('merge-base', sha, 'origin/main'); }
   catch { return { ok: false, bad: [], personal: [], error: 'origin/main not found (run git fetch origin first)' }; }
-  const names = filter => git('diff', '--name-only', `--diff-filter=${filter}`, base, sha).split('\n').filter(Boolean);
+  // -z: raw NUL-terminated names, never C-quoted — a non-ASCII name reaches the
+  // grep (and badAddedFile) as itself instead of as a quoted string that
+  // matches nothing (D4-6).
+  const names = filter => git('diff', '--name-only', '-z', `--diff-filter=${filter}`, base, sha).split('\0').filter(Boolean);
   const bad = names('AR').filter(badAddedFile);
   const changed = names('AMR').filter(f => !f.startsWith('tests/'));
   let personal = [];
   if (changed.length) {
     let hit = '';
     try {
-      hit = execFileSync('git', ['-C', root, 'grep', '-nIE', ...GREP_PATTERNS.flatMap(p => ['-e', p]), sha, '--', ...changed],
+      // -a treats binary files as text, -i matches the case variants, and
+      // --literal-pathspecs keeps a name like :(literal)magic.txt a file name.
+      hit = execFileSync('git', ['--literal-pathspecs', '-C', root, 'grep', '-anEi', ...GREP_PATTERNS.flatMap(p => ['-e', p]), sha, '--', ...changed],
         { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (e) {
       if (e.status !== 1) throw e; // git grep exits 1 for "no matches", which is the pass case
