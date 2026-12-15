@@ -1,7 +1,7 @@
 import { VIEW_W, VIEW_H } from '../config.js';
 import { ART } from '../core/art.js';
 import { play } from '../core/audio.js';
-import { swapSlots, switchMode, SWITCH_MODES } from '../weapons/arsenal.js';
+import { swapSlots, toggleSkip, isSkipped, switchMode, SWITCH_MODES } from '../weapons/arsenal.js';
 import { COLORS, fontSize, setFont } from './theme.js';
 import { pickText, wrapText } from './text.js';
 import { frame, plate, rule, selection, chevron, glyph, glyphRow, gu, footer, hintLine, shadowText, emblem, emblemFor, UI, skin, useSkin, skinFor } from './chrome.js';
@@ -100,7 +100,7 @@ function mapItems(actions) {
 }
 
 const LOADOUT_HINT = {
-  keys: 'A / D or Left / Right: move · Space: pick up or put down · Esc: back · or click two slots to swap them',
+  keys: 'Click a gun, then click a switch below (or press W / S). A / D: choose gun · Space: move gun · Esc: back',
   pad: 'D-pad: move · A: pick up or put down · B: back',
 };
 
@@ -277,6 +277,16 @@ function updateLoadout(menu, input, world) {
   }
   if (world.arsenal.slots.length === 0) return;
   if (input.mouseMoved && hit && !menu.holding) menu.slot = hit.index;
+  const cur = world.arsenal.slots[menu.slot];
+  if (input.pressed('click') && cur && !menu.holding) {
+    const dpr = typeof devicePixelRatio === 'number' ? devicePixelRatio : 1, mx = input.mouseX * dpr, my = input.mouseY * dpr;
+    const t = (menu.toggles || []).find(h => mx >= h.x && mx <= h.x + h.w && my >= h.y && my <= h.y + h.h);
+    if (t) { toggleSkip(world, cur, t.kind); play('menuSelect'); return; }
+  }
+  if (cur && !menu.holding) {
+    if (input.pressed('up')) { toggleSkip(world, cur, 'cycle'); play('menuSelect'); }
+    if (input.pressed('down')) { toggleSkip(world, cur, 'sequence'); play('menuSelect'); }
+  }
   if (input.pressed('menuLeft')) moveSlot(menu, world, -1);
   if (input.pressed('menuRight')) moveSlot(menu, world, 1);
   if (input.pressed('click') && hit) {
@@ -657,7 +667,7 @@ function drawLoadout(ctx, screen, menu, world, size, padActive) {
   const rowWidth = Math.max(1, slots.length) * (SLOT + SLOT_GAP) * S - SLOT_GAP * S;
   const width = Math.max(rowWidth + 24 * S, 230 * S);
   const hint = wrapText(ctx, pickText(LOADOUT_HINT, padActive), width - 24 * S);
-  const height = 34 * S + (SLOT + LIFT + 6) * S + lh * 2 + hint.length * lh + 10 * S;
+  const height = 34 * S + (SLOT + LIFT + 6) * S + lh * 4 + hint.length * lh + 10 * S;
   const { x, y } = panel(ctx, screen, width, height);
   titleBand(ctx, S, x, y, width, 'LOADOUT · slot number = weapon key', size);
   const top = y + 28 * S + LIFT * S, left = x + Math.round((width - rowWidth) / 2);
@@ -674,15 +684,31 @@ function drawLoadout(ctx, screen, menu, world, size, padActive) {
     ctx.drawImage(ART[w.icon][0], bx + 4 * S, by + 4 * S, 20 * S, 20 * S);
     ctx.fillStyle = selected ? UI.gold : UI.dim;
     ctx.fillText(String(i + 1), bx + 3 * S, by + 3 * S);
+    if (isSkipped(world, w, 'cycle')) { ctx.fillStyle = '#d04040'; ctx.fillText('X', bx + 19 * S, by + 3 * S); }
+    if (isSkipped(world, w, 'sequence')) { ctx.fillStyle = '#d04040'; ctx.fillText('-', bx + 19 * S, by + 19 * S); }
     if (selected) chevron(ctx, S, bx + (SLOT * S) / 2 - 2 * u, by + SLOT * S + 2 * u);
     return { index: i, x: bx, y: top - LIFT * S, w: SLOT * S, h: (SLOT + LIFT) * S };
   });
   const current = slots[menu.slot];
-  const status = !current ? '' : menu.holding ? `Moving ${current.name}…` : current.name;
+  const tags = !current ? '' : (isSkipped(world, current, 'cycle') ? ' [X: skipped when cycling]' : '') + (isSkipped(world, current, 'sequence') ? ' [-: out of sequence]' : '');
+  const status = !current ? '' : menu.holding ? `Moving ${current.name}…` : current.name + tags;
   ctx.fillStyle = UI.gold;
   ctx.fillText(status, x + 12 * S, top + (SLOT + 10) * S);
-  ctx.fillStyle = UI.ink;
-  hint.forEach((line, i) => ctx.fillText(line, x + 12 * S, top + (SLOT + 10) * S + lh * (i + 1.5)));
+  menu.toggles = [];
+  if (current && !menu.holding) {
+    [['cycle', 'Use in Q / E / wheel switching'], ['sequence', 'Use in sequence mode']].forEach(([kind, label], r) => {
+      const on = !isSkipped(world, current, kind), ty = top + (SLOT + 10) * S + lh * (r + 1.2), bw = 24 * S, bh = lh;
+      ctx.fillStyle = on ? '#3a7a3a' : '#7a3a3a';
+      ctx.fillRect(x + 12 * S, ty - 2 * S, bw, bh);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(on ? 'ON' : 'OFF', x + 14 * S, ty);
+      ctx.fillStyle = UI.ink;
+      ctx.fillText(`${label}  (${kind === 'cycle' ? 'W' : 'S'})`, x + 12 * S + bw + 6 * S, ty);
+      menu.toggles.push({ kind, x: x + 12 * S, y: ty - 2 * S, w: width - 24 * S, h: bh });
+    });
+  }
+  ctx.fillStyle = UI.dim;
+  hint.forEach((line, i) => ctx.fillText(line, x + 12 * S, top + (SLOT + 10) * S + lh * (i + 3.4)));
 }
 
 // Title: the home scene is already in the view (js/ui/home.js); the menu sits left, under the logo;
