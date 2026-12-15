@@ -60,9 +60,18 @@ export function sanitizeFight(fight) {
   if (!phases.length) return null;
   phases.sort((a, b) => b.from - a.from);
   phases[0].from = 1;
-  // Strictly decreasing starts, so each phase owns a slice of the health bar.
-  for (let i = 1; i < phases.length; i++) phases[i].from = Math.min(phases[i].from, phases[i - 1].from - 0.05);
-  return { phases };
+  // Strictly decreasing starts, so each phase owns a slice of the health bar. A later phase
+  // must also stay at/above the catalogue floor (minFrom): at or below it stepFight could
+  // never reach the phase while the boss lives, so phases that no longer fit above the
+  // floor are dropped instead of being clamped onto it.
+  const kept = [phases[0]];
+  for (let i = 1; i < phases.length; i++) {
+    const from = Math.min(phases[i].from, kept[kept.length - 1].from - BOSS_FIGHT_LIMITS.minFrom);
+    if (from < BOSS_FIGHT_LIMITS.minFrom) continue;
+    phases[i].from = from;
+    kept.push(phases[i]);
+  }
+  return { phases: kept };
 }
 
 export function createFightState(fight) {

@@ -7,6 +7,7 @@ import { worksSim, col, FEET } from '../../support/works-kit.mjs';
 import { createEnemy, registerEnemyKind, enemyKindDef } from '../../../js/entities/enemy.js';
 import { customFoeDef } from '../../../js/works/foes/roles.js';
 import { sanitizeFight, fightNow } from '../../../js/works/bosses/fight.js';
+import { BOSS_FIGHT_LIMITS } from '../../../js/works/bosses/moves.js';
 import { checkFight } from '../../../tools/works/custom-apply.mjs';
 
 const FIGHT = {
@@ -92,6 +93,29 @@ test('boss fight: the runner cleans up a wild plan instead of breaking', () => {
   assert.equal(plan.phases[0].moves[0].move, 'wait', 'an unknown move becomes a rest');
   assert.equal(plan.phases[0].moves[1].n, 6, 'counts are clamped to the catalogue');
   assert.equal(plan.phases[0].moves[1].wait, 3, 'pauses are clamped');
+});
+
+test('boss fight: sanitizeFight keeps later phase starts at/above minFrom, strictly decreasing', () => {
+  const mk = arr => ({ phases: arr.map(from => ({ from, moves: [{ move: 'wait' }] })) });
+  const froms = plan => sanitizeFight(plan).phases.map(p => p.from);
+  // Phases that cannot stay >= minFrom while strictly decreasing are dropped, never emitted
+  // at 0 or below (a phase there could never activate while the boss is alive).
+  assert.deepEqual(froms(mk([1, 0, 0])), [1]);
+  assert.deepEqual(froms(mk([1, 0.03, 0.02])), [1]);
+  assert.deepEqual(froms(mk([1, 0.5, 0.5])), [1, 0.5, 0.45]);
+  assert.deepEqual(froms(mk([0.4, 0.42, 0.41])), [1, 0.41, 0.36]);
+  // Random sweep: every emitted plan satisfies the catalogue invariants.
+  let seed = 42;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  for (let i = 0; i < 500; i++) {
+    const n = 2 + Math.floor(rnd() * 2);
+    const out = froms(mk(Array.from({ length: n }, () => +rnd().toFixed(3))));
+    assert.equal(out[0], 1, `plan ${i}: first phase at full health`);
+    for (let j = 1; j < out.length; j++) {
+      assert.ok(out[j] >= BOSS_FIGHT_LIMITS.minFrom, `plan ${i}: phase ${j + 1} from=${out[j]} >= minFrom ${BOSS_FIGHT_LIMITS.minFrom}`);
+      assert.ok(out[j] < out[j - 1], `plan ${i}: phase ${j + 1} strictly below phase ${j}`);
+    }
+  }
 });
 
 test('boss fight: save-time checks accept a good plan and refuse bad ones', () => {
