@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeSim, settled, hover, fire, swordPress, projectiles, TILE, STEP, arsenal } from '../support/helpers.mjs';
 import { SWORD } from '../../js/tuning.js';
-import { MOVE } from '../../js/config.js';
+import { MOVE, MAX_SPEED } from '../../js/config.js';
+import { terrainPogo } from '../../js/abilities/sword.js';
+import { endAbility } from '../../js/entities/player.js';
 
 const ids = s => s.world.arsenal.slots.map(w => w.id);
 
@@ -37,6 +39,53 @@ test('sword uses its own input and fire does not trigger it', () => {
   swordPress(s, 0);
   assert.equal(s.world.sword.activations, 1);
   assert.equal(projectiles(s), rockets, 'sword press fires no weapon');
+});
+
+test('P2-5: grounded dash projection is judged against the gravity side (flipped gravity)', () => {
+  // Normal guard: aiming into the floor projects to a horizontal slide.
+  const n = settled();
+  n.place(20 * TILE, 36 * TILE); n.settle();
+  const nx = n.p.x;
+  n.aim(0.3, 0.95); n.input.tap('sword'); n.step(20); n.input.endStep?.();
+  assert.ok(n.p.x - nx > 15 && Math.abs(n.p.y + n.p.h - 36 * TILE) < 1, `normal slide dx=${(n.p.x - nx).toFixed(1)}`);
+  // Flipped: standing on the ceiling (head at y=16), aiming up-right into that ground
+  // must project the same way, sliding along the ceiling instead of dashing into it.
+  const f = makeSim('flat');
+  f.p.gravSign = -1; f.p.x = 20 * TILE; f.p.y = 16; f.p.vx = 0; f.p.vy = 0; f.step(3);
+  assert.ok(f.p.grounded, 'grounded on the ceiling');
+  const fx = f.p.x;
+  f.aim(0.3, -0.95); f.input.tap('sword'); f.step(20); f.input.endStep?.();
+  assert.ok(f.p.x - fx > 15 && Math.abs(f.p.y - 16) < 1, `flipped slide dx=${(f.p.x - fx).toFixed(1)} y=${f.p.y.toFixed(1)}`);
+  // Flipped, aiming away from the ceiling ground: a free directional dash, no slide.
+  const a = makeSim('flat');
+  a.p.gravSign = -1; a.p.x = 20 * TILE; a.p.y = 16; a.p.vx = 0; a.p.vy = 0; a.step(3);
+  const ay = a.p.y;
+  a.aim(0.3, 0.95); a.input.tap('sword'); a.step(20); a.input.endStep?.();
+  assert.ok(a.p.y - ay > 8, `away dash leaves the ceiling, dy=${(a.p.y - ay).toFixed(1)}`);
+});
+
+test('P2-7: pogo never leaves the step above MAX_SPEED', () => {
+  const s = makeSim('flat');
+  s.aim(0.3, 0.95);
+  s.input.tap('sword'); s.step(1);
+  if (s.p.ability) endAbility(s.p);
+  s.p.vx = 880; s.p.vy = 0; s.p.grounded = false;
+  assert.equal(terrainPogo(s.world), true);
+  const speed = Math.hypot(s.p.vx, s.p.vy);
+  assert.ok(speed <= MAX_SPEED + 1e-9, `speed ${speed.toFixed(1)} after pogo vx=${s.p.vx.toFixed(1)} vy=${s.p.vy.toFixed(1)}`);
+  assert.ok(s.p.vy < 0, 'still bounced up');
+});
+
+test('pogo under flipped gravity: an upward hit (local down) bounces away from the ground', () => {
+  const s = makeSim('t_dummy');
+  const d = s.world.enemies[0];
+  s.p.gravSign = -1;
+  hover(s, d.x + d.w / 2, d.y + d.h + 20); // feet 20px below the dummy's underside
+  s.p.vy = -150;
+  swordPress(s, -90);
+  s.step(6);
+  assert.equal(s.world.stats.pogos, 1);
+  assert.ok(s.p.vy > SWORD.pogoV * 0.8, `vy after flipped pogo ${s.p.vy.toFixed(1)} (world down, away from ceiling)`);
 });
 
 test('sword activation keeps the selected weapon', () => {
