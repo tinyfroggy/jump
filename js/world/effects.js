@@ -96,10 +96,13 @@ export class Effects {
       else drawSprite(g, img, a.x + img.width / 2, a.y + img.height / 2, { flip: a.flip });
     }
     // Particle setting: a fixed subset is drawn (by index); all particles still simulate.
-    const keep = FX.particles >= 1 ? 1 : FX.particles <= 0 ? 0 : Math.round(FX.particles * 5);
+    // keep is how many of each five (by index) are drawn: 5 = all, 0 = none, else the
+    // quintile the setting rounds to (reduced 0.4 -> 2 of 5). Full must be 5, not 1: 1 is
+    // also the 0.1 quintile, and drawing only when keep < 5 is what makes 1..4 subselect.
+    const keep = FX.particles >= 1 ? 5 : FX.particles <= 0 ? 0 : Math.round(FX.particles * 5);
     let i = 0;
     for (const p of this.particles) {
-      if (keep < 1 && (keep === 0 || (i++ % 5) >= keep)) continue;
+      if (keep < 5 && (keep === 0 || (i++ % 5) >= keep)) continue;
       g.globalAlpha = Math.min(1, p.life / p.max * 1.5);
       g.fillStyle = p.color;
       g.fillRect(Math.round(p.x), Math.round(p.y), 1, 1);

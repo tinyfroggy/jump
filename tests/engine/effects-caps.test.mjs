@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Effects } from '../../js/world/effects.js';
+import { FX } from '../../js/core/fx.js';
 
 const CAP = 600;
 const img = { width: 4, height: 4 };
@@ -45,6 +46,28 @@ test('R2-4: a very long tracer line renders a bounded number of pixels', () => {
   const g = { globalAlpha: 1, fillStyle: '', fillRect() { rects++; }, save() {}, restore() {}, translate() {}, scale() {}, rotate() {}, drawImage() {} };
   fx.render(g);
   assert.ok(rects <= 4097, `fillRects=${rects} for a 1e9px line`);
+});
+
+test('R3-1: the particle setting draws a fixed subset (reduced draws a minority, off draws none)', () => {
+  const prev = FX.particles;
+  const drawnXs = v => {
+    FX.particles = v;
+    const fx = new Effects();
+    for (let i = 0; i < 100; i++) fx.particle(i, i, 0, 0, 10, '#fff');
+    const xs = [];
+    const g = { globalAlpha: 1, fillStyle: '', fillRect(x) { xs.push(x); }, save() {}, restore() {}, translate() {}, scale() {}, rotate() {}, drawImage() {} };
+    fx.render(g);
+    assert.equal(fx.particles.length, 100, 'all particles still simulate at every setting');
+    return xs;
+  };
+  try {
+    // The setting maps full/reduced/off to 1 / 0.4 / 0 (js/core/settings.js); the subset is
+    // drawn by index modulo 5, so each quintile step draws that share of the particles.
+    const cases = [[1, 100], [0.5, 60], [0.4, 40], [0.2, 20], [0.1, 20], [0.05, 0], [0, 0]];
+    for (const [v, want] of cases) assert.equal(drawnXs(v).length, want, `FX.particles=${v} draws ${want}`);
+    assert.ok(drawnXs(0.4).length < drawnXs(1).length, 'reduced draws a minority subset');
+    assert.deepEqual(drawnXs(0.4).slice(0, 6), [0, 1, 5, 6, 10, 11], 'reduced keeps a fixed subset by index');
+  } finally { FX.particles = prev; }
 });
 
 test('R2-4: spawn() with an unknown sprite name is ignored, not rendered', () => {
