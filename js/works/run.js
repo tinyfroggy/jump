@@ -284,7 +284,7 @@ export function hasUnsupportedSave(map = 'main') { const w = worldIdOf(map); ret
 export function worksMaps() {
   return Object.values(WORLDS).filter(w => w.id !== 'main').map(w => {
     const s = saveSummary(w.id);
-    return { id: w.id, name: w.name, saved: !!s, unsupported: hasUnsupportedSave(w.id), complete: !!(s && s.complete), bestTime: s ? (s.bestTime != null ? s.bestTime : s.complete ? s.time : null) : null };
+    return { id: w.id, name: w.name, saved: !!s, complete: !!(s && s.complete), bestTime: s ? (s.bestTime != null ? s.bestTime : s.complete ? s.time : null) : null };
   });
 }
 

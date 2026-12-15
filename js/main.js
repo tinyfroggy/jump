@@ -203,6 +203,7 @@ const menuActions = {
   // The Unending Works (js/works/run.js). New Game asks first when a save exists (js/ui/menu.js).
   worksSaved: () => worksHasSave(),
   worksUnsupported: () => worksHasUnsupportedSave(),
+  worksMapUnsupported: id => worksHasUnsupportedSave(id),
   worksInfo: () => worksSaveSummary(),
   worksContinue: () => { leaveTraining(); startWorks(world, 'continue'); },
   worksNew: () => { leaveTraining(); startWorks(world, 'new'); },

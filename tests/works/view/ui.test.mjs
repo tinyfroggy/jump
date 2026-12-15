@@ -492,6 +492,14 @@ test('S5-2 ui: New Game over a newer-version save asks first instead of starting
   assert.deepEqual(a.calls, []);
   go(m, s.world, a, 'confirm', 'up', 'confirm'); // Yes
   assert.deepEqual(a.calls, ['worksNew']);
+  // Sibling: a separate map whose slot holds a newer-version save asks the same way.
+  const b = titleActions({ worksMaps: () => [{ id: 'm1', name: 'My Map', saved: false, complete: false, bestTime: null }], worksMapUnsupported: () => true });
+  const m2 = worksTitle();
+  go(m2, s.world, b, 'down', 'confirm'); // Training
+  assert.deepEqual(labels(m2, s.world, b), ['My Map']);
+  go(m2, s.world, b, 'confirm');
+  assert.equal(m2.screen, 'confirm', 'starting the map over its newer save asks first');
+  assert.match(m2.confirm.item.confirm, /newer version/i);
 });
 
 test('B5-2 ui: a settings change a stale tab cannot save is told to the player', () => {

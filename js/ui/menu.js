@@ -94,8 +94,9 @@ function mapItems(actions) {
   for (const m of (actions.worksMaps && actions.worksMaps()) || []) {
     const done = m.complete ? (m.bestTime != null ? `Finished! Best time ${worksTime(m.bestTime)}.` : 'Finished!') : null;
     if (m.saved) out.push({ label: `${m.complete ? '✓ ' : ''}${m.name} · Continue`, action: 'mapPlay', args: [m.id, 'continue'], help: done || `Continue your run of ${m.name}.` });
+    const unsupported = !!(actions.worksMapUnsupported && actions.worksMapUnsupported(m.id));
     out.push({ label: m.saved ? `${m.name} · New Game` : m.name, action: 'mapPlay', args: [m.id, 'new'], help: m.saved ? (done ? `${done} Start this map again from its start room.` : 'Start this map again from its start room.') : 'A map made in the editors. You start in its start room with the sword.',
-      ...(m.unsupported ? { confirm: `Start ${m.name} again? A save from a newer version of the game is in its slot. It is kept as a backup copy, but the new game takes its place.` } : m.saved ? { confirm: `Start ${m.name} again? Its saved run is erased. The Unending Works and your other maps are kept.` } : {}) });
+      ...(unsupported ? { confirm: `Start ${m.name} again? A save from a newer version of the game is in its slot. It is kept as a backup copy, but the new game takes its place.` } : m.saved ? { confirm: `Start ${m.name} again? Its saved run is erased. The Unending Works and your other maps are kept.` } : {}) });
   }
   return out;
 }
