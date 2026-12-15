@@ -7,7 +7,7 @@
 // 'unavailable' (storage could not be read) or 'unsupported' (a newer version's record, copied
 // to a backup key before anything may overwrite it). Callers that overwrite on load (Continue)
 // must treat 'unavailable'/'unsupported' as "do not touch the stored record".
-import { sgetJsonState, ssetJson, sset, sremove } from '../core/storage.js';
+import { sgetJsonState, ssetJson, sset, sremove, storageToken } from '../core/storage.js';
 import { MODULES, CAPACITY } from './abilities/modules.js';
 export const SAVE_KEY = 'jump.works.v1';
 export const saveKey = (world = 'main') => (world && world !== 'main' ? `${SAVE_KEY}@${world}` : SAVE_KEY);
@@ -66,6 +66,17 @@ export function validateSave(d, ids = {}) {
   for (const g of guns) { const id = `gun:${g}`; if (!taken.includes(id)) taken.push(id); }
   for (const m of modulesOwned) { const id = `module:${m}`; if (!taken.includes(id)) taken.push(id); }
   if (hook && !taken.includes('hook')) taken.push('hook');
+  const flags = strList(d.flags).filter(f => flagOk(f, rooms, bosses, bossFlags));
+  // Cross-field invariants (each of these is minted together with its cause, never alone):
+  // on the main map `complete` only comes with the Registrar flag (a separate map mints it
+  // at its Goal, and its bossFlags carry no exact 'boss:registrar'); `bestTime` only comes
+  // with `complete` (minted together in finishGoal); `shieldUsed` only with the plate fitted
+  // (it is set by the plate absorbing a hit, and refitted only at a rest, which recharges it).
+  let complete = d.complete === true;
+  const mainWorld = !!(bossFlags && typeof bossFlags.has === 'function' && bossFlags.has('boss:registrar'));
+  if (complete && mainWorld && !flags.includes('boss:registrar')) complete = false;
+  const bestTime = complete && num(d.bestTime) && d.bestTime > 0 ? d.bestTime : null;
+  const shieldUsed = d.shieldUsed === true && equipped.includes('plate');
   return {
     v: VERSION,
     rest,
@@ -74,7 +85,7 @@ export function validateSave(d, ids = {}) {
     modules: modulesOwned,
     equipped,
     taken,
-    flags: strList(d.flags).filter(f => flagOk(f, rooms, bosses, bossFlags)),
+    flags,
     visited: strList(d.visited).filter(r => inSet(rooms, r)),
     // Activated rest ids and seen exits naming rooms of this world (unknown shapes kept).
     rests: strList(d.rests).filter(r => {
@@ -88,33 +99,35 @@ export function validateSave(d, ids = {}) {
     time: num(d.time) ? d.time : 0,
     deaths: int(d.deaths),
     hits: int(d.hits),
-    shieldUsed: d.shieldUsed === true,
-    complete: d.complete === true,
-    bestTime: num(d.bestTime) && d.bestTime > 0 ? d.bestTime : null, // fastest finish of a separate map (its Goal tile)
+    shieldUsed,
+    complete,
+    bestTime, // fastest finish of a separate map (its Goal tile)
   };
 }
 
 const isVersionedRecord = v => !!v && typeof v === 'object' && !Array.isArray(v) && 'v' in v;
 
 // Copies an unsupported-version record to a backup key (<save>~backup-v<n>) before anything
-// clears or overwrites it, once per distinct record. Returns preserveUnsupportedSave's write
-// result, or false when there is nothing unsupported to preserve.
+// clears or overwrites it, once per distinct record. Returns true when the record is backed
+// up (or already was), false when the backup write failed — the record is then NOT marked
+// done, so the next call retries — and null when there is nothing unsupported to preserve.
 const backupDone = new Map(); // save key -> raw text last backed up
 export function preserveUnsupportedSave(world = 'main', rec = null) {
   const k = saveKey(world);
   let d = rec;
   if (!d) {
     const r = sgetJsonState(k, isVersionedRecord);
-    if (r.status !== 'ok' || r.value.v === VERSION) return false;
+    if (r.status !== 'ok' || r.value.v === VERSION) return null;
     d = r.value;
   }
-  if (!d || d.v === VERSION) return false;
+  if (!d || d.v === VERSION) return null;
   let raw;
   try { raw = JSON.stringify(d); } catch { return false; }
   if (backupDone.get(k) === raw) return true;
-  backupDone.set(k, raw);
   const v = String(d.v).replace(/[^a-zA-Z0-9._-]/g, '-').slice(0, 32) || 'unknown';
-  return sset(`${k}~backup-v${v}`, raw);
+  const ok = sset(`${k}~backup-v${v}`, raw);
+  if (ok) backupDone.set(k, raw);
+  return ok;
 }
 
 const memo = new Map(); // save key -> { raw, fp, value }
@@ -148,12 +161,22 @@ export function loadSave(ids, world = 'main') {
   return loadSaveState(ids, world).value;
 }
 
-export function writeSave(data, world = 'main') {
-  return ssetJson(saveKey(world), { ...data, v: VERSION });
+// The main-slot token of the stored record (see storageToken): a run captures it when it
+// loads and passes it back to writeSave, so a stale tab refuses to overwrite newer progress.
+export function saveToken(world = 'main') {
+  return storageToken(saveKey(world));
+}
+
+export function writeSave(data, world = 'main', expectedToken = undefined) {
+  return ssetJson(saveKey(world), { ...data, v: VERSION }, expectedToken);
 }
 
 export function clearSave(world = 'main') {
+  // Never destroy a newer-version record whose backup has not landed (S2-4): try to
+  // preserve it first, and refuse the clear while that write keeps failing.
+  if (preserveUnsupportedSave(world) === false) return false;
   sremove(saveKey(world));
   sremove(`${saveKey(world)}~stage`); // a leftover staging copy must not resurrect the save
   memo.delete(saveKey(world));
+  return true;
 }

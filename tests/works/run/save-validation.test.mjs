@@ -64,7 +64,7 @@ test('S11: deaths/hits must be integers and bestTime must be positive', () => {
   assert.equal(v.hits, 0);
   assert.equal(v.bestTime, null, 'bestTime 0 means no finished time');
   assert.equal(v.time, 1.25, 'elapsed time may be fractional');
-  const ok = saveMod.validateSave({ v: 1, deaths: 3, hits: 2, bestTime: 12.5 }, ids);
+  const ok = saveMod.validateSave({ v: 1, deaths: 3, hits: 2, complete: true, bestTime: 12.5 }, ids); // bestTime only with complete (S2-10)
   assert.equal(ok.deaths, 3);
   assert.equal(ok.hits, 2);
   assert.equal(ok.bestTime, 12.5);
