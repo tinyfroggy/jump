@@ -1057,6 +1057,10 @@ function crossedDoor(world) {
   return false;
 }
 
+// Scratch actor list for updateCrumbles, refilled each step (the callee only reads it
+// synchronously): avoids a filter + spread allocation pair at 120 steps/s.
+const crumbleActors = [];
+
 function afterMove(world, dt) {
   const run = world.works, p = world.player, level = world.level;
   run.time += dt;
@@ -1065,13 +1069,13 @@ function afterMove(world, dt) {
   advanceCradle(run, dt); // active play only: hold (UI / fade) and hitstop never reach here
   if (run.roomId === 'A2' && crossedSortingJam(prevRoomT, run.roomT)) play('dry', { ev: 'sorting-jam' });
   p.iframeT = Math.max(0, (p.iframeT || 0) - dt);
-  const c = center(p);
+  const cx = p.x + p.w / 2; // player centre, inlined: afterMove runs every step
   if (crossedDoor(world)) return;
   if (p.y > level.height + 8) { hazard(world, 'pit'); return; }
   const sl = world.sword.slash;
   if (sl) {
     if (!sl.terrainPogo && sl.dir.y > SWORD.pogoAimY && !p.grounded) {
-      const pv = { x: c.x, y: p.y + 6 };
+      const pv = { x: cx, y: p.y + 6 };
       for (const s of level.spikes) {
         if (s.ch !== '^') continue;
         const qx = Math.max(s.x, Math.min(pv.x, s.x + s.w)), qy = Math.max(s.y, Math.min(pv.y, s.y + s.h));
@@ -1081,7 +1085,7 @@ function afterMove(world, dt) {
     if (level.cracked.length && sl.t < 0.1) {
       for (const w of level.cracked) {
         if (w.broken || w.reinforced) continue;
-        const qx = Math.max(w.c * TILE, Math.min(c.x, w.c * TILE + TILE)), qy = Math.max(w.r * TILE, Math.min(p.y + 6, w.r * TILE + TILE));
+        const qx = Math.max(w.c * TILE, Math.min(cx, w.c * TILE + TILE)), qy = Math.max(w.r * TILE, Math.min(p.y + 6, w.r * TILE + TILE));
         if (inSlashArc(world, qx, qy, 1)) level.breakWall(w);
       }
     }
@@ -1098,13 +1102,17 @@ function afterMove(world, dt) {
     if (hazard(world, hz.cause, hz)) return;
   }
   if (p.grounded || p.touchL || p.touchR) level.touchCrumbles(p);
-  level.updateCrumbles(dt, [p, ...world.enemies.filter(e => !e.dead)]);
+  crumbleActors.length = 0;
+  crumbleActors.push(p);
+  for (const e of world.enemies) if (!e.dead) crumbleActors.push(e);
+  level.updateCrumbles(dt, crumbleActors);
   if (level.dirty) level.bake();
   // Stable foothold: plain stone under both feet and FOOT_MARGIN beyond them (never the very lip of
   // a pit), no hazard around, no contact foe close.
   if (p.grounded && level.firmUnder({ x: p.x - FOOT_MARGIN, y: p.y, w: p.w + 2 * FOOT_MARGIN, h: p.h }) && !level.hazardAt(p.x - 8, p.y - 4, p.w + 16, p.h + 10) && !(run.traps && trapUnsafe(world))) {
-    const close = world.enemies.some(e => foeHurts(e) && Math.hypot(center(e).x - c.x, center(e).y - c.y) < SAFE_CLEAR);
-    if (!close) run.safe = { x: c.x, bottom: p.y + p.h };
+    const cy = p.y + p.h / 2;
+    const close = world.enemies.some(e => foeHurts(e) && Math.hypot(e.x + e.w / 2 - cx, e.y + e.h / 2 - cy) < SAFE_CLEAR);
+    if (!close) run.safe = { x: cx, bottom: p.y + p.h };
   }
 }
 
@@ -1158,7 +1166,7 @@ function afterStep(world, dt) {
     if (e.swordSafeT > 0) { e.swordSafeT -= dt; continue; }
     if (!foeHurts(e)) continue;
     if (p.x < e.x + e.w - 1 && p.x + p.w > e.x + 1 && p.y < e.y + e.h - 1 && p.y + p.h > e.y + 1) {
-      if (hurt(world, e.damage || 1, center(e).x, center(e).y, e.kind)) break;
+      if (hurt(world, e.damage || 1, e.x + e.w / 2, e.y + e.h / 2, e.kind)) break;
     }
   }
   if (run.fade) { noteBossDefeat(world); return; }

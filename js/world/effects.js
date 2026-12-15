@@ -8,6 +8,14 @@ const PIVOTED = new Set(['fx_muzzle']);
 const GHOST_LIFE = 0.15;
 const GHOST_ALPHA = 0.4;
 
+// Drop the items `keep` rejects without reallocating the list: update() runs per step and
+// held references (renderers, tests) keep seeing the same array.
+function compactInPlace(arr, keep) {
+  let w = 0;
+  for (let r = 0; r < arr.length; r++) if (keep(arr[r])) arr[w++] = arr[r];
+  arr.length = w;
+}
+
 export class Effects {
   constructor() {
     this.anims = [];
@@ -40,18 +48,18 @@ export class Effects {
 
   update(dt) {
     for (const a of this.anims) a.t += dt;
-    this.anims = this.anims.filter(a => a.t < a.dur);
+    compactInPlace(this.anims, a => a.t < a.dur);
     for (const p of this.particles) {
       p.life -= dt;
       p.vy += p.grav * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
     }
-    this.particles = this.particles.filter(p => p.life > 0);
+    compactInPlace(this.particles, p => p.life > 0);
     for (const l of this.lines) l.life -= dt;
-    this.lines = this.lines.filter(l => l.life > 0);
+    compactInPlace(this.lines, l => l.life > 0);
     for (const gh of this.ghosts) gh.life -= dt;
-    this.ghosts = this.ghosts.filter(gh => gh.life > 0);
+    compactInPlace(this.ghosts, gh => gh.life > 0);
     this.shake = Math.max(0, this.shake - dt * CAMERA.shakeDecay);
   }
 
