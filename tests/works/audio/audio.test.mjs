@@ -301,6 +301,12 @@ test("the player's levels persist under the jump-mv: namespace and nowhere else"
   assert.equal(settings.AUDIO.levels.master, 10);
   rows[0].run();
   assert.equal(settings.AUDIO.levels.master, 0);
+  // A bar can be set directly (mouse click / drag), no stepping through every level.
+  assert.equal(rows[1].set(3), true);
+  assert.equal(settings.AUDIO.levels.music, 3);
+  assert.equal(rows[1].set(3), false);
+  assert.equal(rows[1].set(11), false);
+  assert.equal(settings.AUDIO.levels.music, 3);
   rows[5].run();
   assert.equal(settings.AUDIO.mutes.master, true);
   assert.equal(settings.busGains().master, 0);
