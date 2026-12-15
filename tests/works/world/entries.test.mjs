@@ -33,6 +33,23 @@ test('entries: every wk_hanged spawns clear of solid rock', () => {
   assert.ok(seen > 0, 'at least one hanged foe was checked');
 });
 
+test('entries: the perf-suspected rooms stay put at the default dev entry for 330 steps', () => {
+  // W6 investigation: tools/works/perf.mjs measures at the default dev entry for
+  // 60 + 30 + 240 = 330 steps. In A7/B7 a patrolling foe reaches the idle hero only
+  // after that window (first hit at step 474 / 389 in the Node sim, then knockback
+  // through the entry door) — normal patrol behaviour past the 1 s walk window, not
+  // a spawn bug. C2/C3 never cross idle (C3 has no foes at all). Pin the window here
+  // so a future entry-spawn change that breaks it is caught.
+  for (const id of ['C2', 'C3', 'A7', 'B7']) {
+    const s = worksSim(id);
+    works.devEnterRoom(s.world, id);
+    const hp0 = s.run.hp;
+    s.step(330);
+    assert.equal(s.run.roomId, id, `${id}: idle hero stays in the room for the perf window`);
+    assert.equal(s.run.hp, hp0, `${id}: idle hero is unhurt for the perf window`);
+  }
+});
+
 test('entries: B2 (104,5) hanged hangs on a long chain from the row-0 ceiling', () => {
   // Justified exception to "glyph directly under its ceiling": at row 5 the body is within
   // the trigger band (below: 150 px) of a player on the seating step below (row 13), and its
