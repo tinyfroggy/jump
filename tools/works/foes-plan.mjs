@@ -8,7 +8,9 @@
 //
 //   node tools/works/foes-plan.mjs          plan + write
 //   node tools/works/foes-plan.mjs --print  also print every room with the new foes
-import { writeFileSync } from 'node:fs';
+//   node tools/works/foes-plan.mjs --check  write nothing; exit 1 if the committed plan is
+//                                           not what the planner produces from the maps (D3-8)
+import { readFileSync, writeFileSync } from 'node:fs';
 import { MAPS, DOOR_TABLE } from '../../js/works/room-maps.js';
 import { RECTS } from '../../js/works/world/layout.js';
 import { ADDED as OLD } from './foes-added.mjs';
@@ -167,6 +169,16 @@ const total = Object.values(plan).reduce((s, l) => s + l.length, 0);
 const lines = ['// Extra foes of the MV-04 density pass, planned by tools/works/foes-plan.mjs (deterministic) and', '// stamped into the maps by tools/works/author-works.mjs after the doors are carved. [col, row, glyph].', 'export const ADDED = {'];
 for (const [id, l] of Object.entries(plan)) lines.push(`  ${id}: ${JSON.stringify(l)},`);
 lines.push('};', '');
-writeFileSync(new URL('./foes-added.mjs', import.meta.url), lines.join('\n'));
+const plannedText = lines.join('\n');
+if (process.argv.includes('--check')) {
+  const committed = readFileSync(new URL('./foes-added.mjs', import.meta.url), 'utf8');
+  if (committed !== plannedText) {
+    console.error('foes-plan: foes-added.mjs does not match what the planner produces from room-maps.js (the committed plan is out of date).\nRun node tools/works/foes-plan.mjs, then node tools/works/author-works.mjs to stamp it, and commit both. Nothing was written.');
+    process.exit(1);
+  }
+  console.log(`foes-plan: foes-added.mjs is up to date (${total} foes in ${Object.keys(plan).length} rooms)`);
+} else {
+  writeFileSync(new URL('./foes-added.mjs', import.meta.url), plannedText);
+}
 console.log(`planned ${total} foes in ${Object.keys(plan).length} rooms`);
 for (const [id, l] of Object.entries(plan)) console.log(`  ${id}: ${l.map(x => x[2]).join('')}`);

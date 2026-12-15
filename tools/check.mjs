@@ -9,8 +9,9 @@
 //   1. Node 22 or newer
 //   2. the whole test suite (npm test)
 //   3. the door audit (every boss gate and shutter sealed while shut)
-//   4. room ids: no room this branch adds is on main or added by an older open PR
-//   5. no generated or personal files (AGENTS.md rule 7)
+//   4. the foes plan is what the deterministic planner produces from the maps
+//   5. room ids: no room this branch adds is on main or added by an older open PR
+//   6. no generated or personal files (AGENTS.md rule 7)
 // and warns when the branch is behind main. Exit 0 only when all pass. See AGENTS.md › Workflow.
 //
 // A bad --at sha or a missing origin/main is a named FAIL step, never a stack trace, and the
@@ -126,6 +127,12 @@ async function main() {
     const door = await run(['tools/works/door-audit.mjs'], true);
     if (door.status !== 0) process.stdout.write(door.stdout + door.stderr);
     step('door audit', door.status === 0);
+
+    // The committed foes plan must be what the deterministic planner produces from the
+    // committed maps (D3-8): --check writes nothing and fails by name on drift.
+    const foes = await run(['tools/works/foes-plan.mjs', '--check'], true);
+    if (foes.status !== 0) process.stdout.write(foes.stdout + foes.stderr);
+    step('foes plan up to date', foes.status === 0);
 
     // Room ids run from the real repository (they fetch open PRs into it), but the
     // script itself is the tested commit's copy: an uncommitted weakening of the
