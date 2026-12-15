@@ -10,7 +10,7 @@ import { SFX } from './sfx.js';
 import { makeRng } from './rng.js';
 import { compileCue, eventsBetween } from './score.js';
 import { INSTRUMENTS, zoneOf, sampleKey } from './instruments.js';
-import { spotSchedule } from './ambience.js';
+import { spotSchedule, hasAmbience } from './ambience.js';
 import { HALLS } from './halls.js';
 
 export const VIEW = { w: 480, h: 270 };
@@ -287,8 +287,10 @@ export function createAmbience({ info } = {}) {
   }
   function cmd(c, now) {
     if (c.type === 'ambience') {
-      if (c.room === room) return;
-      room = c.room;
+      // A room with no ambience entry plays silence (bed key null), never a throw (W6-4).
+      const next = c.room && hasAmbience(c.room) ? c.room : null;
+      if (next === room) return;
+      room = next;
       queue = [];
       if (room) { visits.set(room, (visits.get(room) || 0) + 1); entered = now; chunk = 0; fill(); }
       pending.push({ op: 'bed', room, key: room ? bedKey(room) : null, t: now, fade: c.fade || 2 });

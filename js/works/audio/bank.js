@@ -40,7 +40,9 @@ function pack(ch, loop, loopStart = 0, loopEnd = 0) {
 
 // Key lists, in the order a session wants them.
 export const sfxKeys = () => Object.entries(SFX).flatMap(([n, s]) => Array.from({ length: s.n || 1 }, (_, v) => sfxKey(n, v)));
-export const roomKeys = room => [bedKey(room), ...ROOMS[room].spots.flatMap((_, i) => Array.from({ length: SPOT_VARIANTS }, (_, v) => spotKey(room, i, v)))];
+// A room with no ambience entry (a runtime room that has not registered one) has no keys to
+// load: the audio frame degrades to silence for it instead of throwing (W6-4).
+export const roomKeys = room => { const def = ROOMS[room]; return def ? [bedKey(room), ...def.spots.flatMap((_, i) => Array.from({ length: SPOT_VARIANTS }, (_, v) => spotKey(room, i, v)))] : []; };
 export function cueKeys(name) {
   const c = compileCue(name), m = new Set([hallKey(c.cue.hall)]);
   for (const s of Object.values(c.sections)) for (const e of s.events) m.add(zoneKey(e.inst, zoneOf(e.inst, e.midi).root));
