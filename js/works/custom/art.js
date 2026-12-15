@@ -101,7 +101,10 @@ export function drawSky(g, sc) {
   const [topRaw, bottomRaw] = Array.isArray(sc.sky) ? sc.sky : [];
   const top = okColor(topRaw) ? topRaw : '#0b0d1e';
   const bottom = okColor(bottomRaw) ? bottomRaw : top;
-  const grad = g.createLinearGradient(0, 0, 0, VH);
+  // Gradient-less contexts (the Node test harness's stub ctx) hand back undefined:
+  // skip the sky fill there, like drawVignette does (R5-5).
+  const grad = g.createLinearGradient && g.createLinearGradient(0, 0, 0, VH);
+  if (!grad || !grad.addColorStop) return;
   grad.addColorStop(0, top);
   grad.addColorStop(1, bottom);
   g.save();

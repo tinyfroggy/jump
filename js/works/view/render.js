@@ -111,7 +111,10 @@ function drawShortcuts(g, world, run, t) {
 }
 
 function glow(g, x, y, r, color, a) {
-  const grad = g.createRadialGradient(x, y, 0, x, y, r);
+  // Gradient-less contexts (the Node test harness's stub ctx) hand back undefined
+  // instead of a gradient: skip the glow there, like drawVignette does (R5-5).
+  const grad = g.createRadialGradient && g.createRadialGradient(x, y, 0, x, y, r);
+  if (!grad || !grad.addColorStop) return;
   grad.addColorStop(0, color);
   grad.addColorStop(1, 'rgba(0,0,0,0)');
   g.globalAlpha = a;

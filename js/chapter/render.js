@@ -299,7 +299,10 @@ function drawZoneCard(screen, b, k, size) {
 function drawDeathRim(screen, p) {
   const ctx = screen.ctx, S = screen.scale, W = VIEW_W * S, H = VIEW_H * S;
   const x = screen.offX, y = screen.offY;
-  const g = ctx.createRadialGradient(x + W / 2, y + H / 2, Math.min(W, H) * (0.6 - 0.3 * p), x + W / 2, y + H / 2, Math.max(W, H) * 0.7);
+  // Gradient-less contexts (the Node test harness's stub ctx) hand back undefined:
+  // skip the rim there, like drawVignette does (R5-5).
+  const g = ctx.createRadialGradient && ctx.createRadialGradient(x + W / 2, y + H / 2, Math.min(W, H) * (0.6 - 0.3 * p), x + W / 2, y + H / 2, Math.max(W, H) * 0.7);
+  if (!g || !g.addColorStop) return;
   g.addColorStop(0, 'rgba(120,20,10,0)');
   g.addColorStop(1, `rgba(150,30,12,${(0.5 * (1 - p * 0.5) * FX.flashes).toFixed(3)})`);
   ctx.fillStyle = g;

@@ -1759,8 +1759,10 @@ function drawArt(g) {
     const okC = v => typeof v === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v);
     const [topRaw, bottomRaw] = Array.isArray(sc.sky) ? sc.sky : [];
     const top = okC(topRaw) ? topRaw : '#0b0d1e', bottom = okC(bottomRaw) ? bottomRaw : top;
-    const grad = g.createLinearGradient(0, 0, 0, hh); grad.addColorStop(0, top); grad.addColorStop(1, bottom);
-    g.fillStyle = grad; g.fillRect(0, 0, w, hh);
+    const grad = g.createLinearGradient && g.createLinearGradient(0, 0, 0, hh);
+    if (grad && grad.addColorStop) { grad.addColorStop(0, top); grad.addColorStop(1, bottom); g.fillStyle = grad; }
+    else g.fillStyle = top;
+    g.fillRect(0, 0, w, hh);
   } else if (ga && ga.far) { g.fillStyle = '#0b0d1e'; g.fillRect(0, 0, w, hh); g.drawImage(ga.far.img, ga.far.x, ga.far.y); }
   else { g.fillStyle = '#14121f'; g.fillRect(0, 0, w, hh); }
   const list = items();

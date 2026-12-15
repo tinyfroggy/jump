@@ -144,7 +144,10 @@ const spikeStep = h => (h <= 0 ? 0 : h <= 4 ? 1 : h <= 8 ? 2 : h <= 12 ? 3 : 4);
 function lightCone(g, l, t, calm) {
   const p = lanternPos(l, t), R = TRAP_RULES.lantern, len = 150;
   const a0 = p.a - R.cone, a1 = p.a + R.cone;
-  const grd = g.createRadialGradient(p.x, p.y + 4, 4, p.x, p.y + 4, len);
+  // Gradient-less contexts (the Node test harness's stub ctx) hand back undefined:
+  // skip the cone there, like drawVignette does (R5-5).
+  const grd = g.createRadialGradient && g.createRadialGradient(p.x, p.y + 4, 4, p.x, p.y + 4, len);
+  if (!grd || !grd.addColorStop) return;
   grd.addColorStop(0, 'rgba(255,202,66,0.34)');
   grd.addColorStop(1, 'rgba(255,202,66,0)');
   g.fillStyle = grd;
