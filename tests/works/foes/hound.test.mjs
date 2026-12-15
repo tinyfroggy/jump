@@ -24,7 +24,7 @@ import { STEP } from '../../support/harness.mjs';
 import { ROOMS } from '../../../js/works/rooms.js';
 import { RECTS } from '../../../js/works/world/layout.js';
 import { FOE_OF, AIR_FOES, foeHurts } from '../../../js/works/foes/roles.js';
-import { damageEnemy, enemyKindDef } from '../../../js/entities/enemy.js';
+import { createEnemy, damageEnemy, enemyKindDef } from '../../../js/entities/enemy.js';
 
 const KIND = 'wk_hound';
 const PH = { watch: 'watch', stalk: 'stalk', crouch: 'crouch', rush: 'rush', recover: 'recover' };
@@ -175,7 +175,10 @@ test('hound: glyph d, 30x22, 4 HP, a floor foe', () => {
   assert.equal(e.w, 30);
   assert.equal(e.h, 22);
   assert.equal(e.hp, 4);
-  assert.equal(e.state, PH.watch, 'it starts out watching');
+  // A fresh foe is created watching; in the sim the far player at col 4 is now inside its
+  // whole-screen sight (feat/hunter-ai-salvager-hound), so by the time start() returns it has
+  // already engaged — the frozen-at-its-post watch is gone when the player is visible.
+  assert.equal(enemyKindDef(KIND) && createEnemy({ kind: KIND, x: 100, bottom: 200 }).state, PH.watch, 'a fresh hound starts out watching');
   s.step(30);
   assert.equal(e.y + e.h, FEET, 'it stands on the floor row of its glyph');
   assert.equal(e.grounded, true);
@@ -191,14 +194,19 @@ test('hound: A7 Freight Lift has one Bell Hound, on the rock floor at col 22, ro
   assert.equal(all.length, 1);
   assert.equal(e.hp, 4);
   assert.equal(e.dead, false);
-  assert.equal(e.state, PH.watch);
   assert.equal(s.world.level.rectHitsSolid(e.x, e.y, e.w, e.h), false, 'it does not start inside rock');
   assert.equal(e.y + e.h, 16 * TILE, 'its feet are on the floor at y 256');
-  assert.equal(e.x + e.w / 2, 22 * TILE + TILE / 2, 'centred on its glyph tile');
-  // Far away from it, for three seconds: it only watches, harmlessly, and stays at home.
+  assert.ok(Math.abs(e.x + e.w / 2 - (22 * TILE + TILE / 2)) < 1, 'centred on its glyph tile (within a frame of engagement)');
+  // Contract change (feat/hunter-ai-salvager-hound): the player at col 3 is ~300 px away but in
+  // clear line of sight across the room, so the hound no longer sits frozen at its post — it
+  // engages at once and stalks west toward her (over the shaft mouth, onto the planks). What
+  // stays true: the stalk itself is harmless, and nothing hurts the player from across the room.
   const home = e.x, hp = s.run.hp;
-  for (let i = 0; i < 360; i++) { s.step(1); assert.equal(e.state, PH.watch); assert.equal(foeHurts(e), false); }
-  assert.ok(Math.abs(e.x - home) < 12, 'it stays at its post');
+  let stalked = false;
+  for (let i = 0; i < 200; i++) { s.step(1); if (e.state === PH.stalk) stalked = true; assert.equal(foeHurts(e), false); }
+  assert.ok(stalked, 'a visible player across the room puts it in stalk');
+  assert.ok(e.x < home - 40, `it hunted toward the distant player (x ${home.toFixed(0)} -> ${e.x.toFixed(0)})`);
+  assert.equal(e.dead, false);
   assert.equal(s.run.hp, hp);
 });
 

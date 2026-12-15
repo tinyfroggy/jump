@@ -4,6 +4,11 @@ const positive = value => Number.isFinite(value) && value > 0 ? value : 0;
 
 export function salvagerPose(e, reduced = false) {
   if (positive(e.hurtT) || positive(e.stunT)) return 8;
+  // The Works hunter's tells (js/chapter/enemies.js): the alert snap-round and the locked
+  // windup hold still-body frames; the lunge itself uses the tucked airborne frame.
+  if (e.state === 'charge') return 9;
+  if (e.state === 'windup') return reduced ? 11 : 11 + Math.floor(positive(e.animT) * 10) % 2;
+  if (e.state === 'alert') return 10;
   if (!e.grounded) return 9;
   if (Math.abs(e.vx || 0) > 2) {
     return reduced ? 0 : Math.floor(positive(e.animT) * 14) % 8;

@@ -24,6 +24,11 @@ test('salvager poses separate locomotion, injury, airborne and idle states', () 
   assert.equal(salvagerPose(foe({ grounded: false })), 9);
   assert.equal(salvagerPose(foe({ grounded: false, hurtT: 0.01 })), 8, 'injury outranks airborne');
   assert.equal(salvagerPose(foe({ grounded: false, stunT: 0.01 })), 8);
+  // The Works hunter's tells (feat/hunter-ai-salvager-hound): alert snap-round, locked windup, lunge.
+  assert.equal(salvagerPose(foe({ state: 'alert' })), 10, 'alert pose holds still on first sight');
+  assert.equal(salvagerPose(foe({ state: 'windup', animT: 0 })), 11, 'windup holds the crouch frame');
+  assert.ok([11, 12].includes(salvagerPose(foe({ state: 'windup', animT: 0.3 }))), 'windup shakes between its two frames');
+  assert.equal(salvagerPose(foe({ state: 'charge' })), 9, 'the lunge uses the tucked airborne frame');
   assert.ok(salvagerPose(foe({ vx: 0, animT: 3 })) >= 10);
   assert.ok(salvagerPose(foe({ vx: 0, animT: 3 })) <= 13);
 });
