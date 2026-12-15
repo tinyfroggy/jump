@@ -69,7 +69,7 @@ export function worldFromGame({ rooms = ROOMS, doorTable = DOOR_TABLE, rects = R
       if (ch === 'g') { const item = param('g'); pickups.push({ ...at, id: `gun:${item}`, kind: 'gun', item: item || null, label: itemLabel(item) }); }
       else if (ch === 'm') { const item = param('m'); pickups.push({ ...at, id: `module:${item}`, kind: 'module', item: item || null, label: itemLabel(item) }); }
       else if (ch === 'k') pickups.push({ ...at, id: 'hook', kind: 'hook', item: 'hook', label: HOOK_LABEL });
-      else if (ch === 'o') pickups.push({ ...at, id: `vessel:${id}:${c},${r}`, kind: 'vessel', item: null, label: 'Vessel (+1 health)' });
+      else if (ch === 'o') pickups.push({ ...at, id: `vessel:${id}:${c},${r}`, kind: 'vessel', item: null, label: 'Heart piece (3 make a heart)' });
       else if (ch === 'l') { const flag = param('l'); if (flag) levers.push({ ...at, flag }); }
       else if (ch === 'j') { const to = (param('j') || {}).to; if (to) links.push({ to, kind: 'lift' }); }
       else if (ch === 'u') { const to = (param('u') || {}).to; if (to) links.push({ to, kind: 'hatch' }); }

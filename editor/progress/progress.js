@@ -143,7 +143,7 @@ const roomBox = id => {
 };
 const DISTRICT_FILL = { A: '#33506e', B: '#6e4a33', C: '#503a66' };
 const PICK_COLOR = { gun: '#f2c46d', module: '#b48cd8', hook: '#7fd8ff', vessel: '#7fcf8f' };
-const shortLabel = pk => pk.kind === 'hook' ? 'Hook' : pk.kind === 'gun' ? itemLabel(pk.item) : pk.kind === 'module' ? pk.item[0].toUpperCase() + pk.item.slice(1) : 'Vessel';
+const shortLabel = pk => pk.kind === 'hook' ? 'Hook' : pk.kind === 'gun' ? itemLabel(pk.item) : pk.kind === 'module' ? pk.item[0].toUpperCase() + pk.item.slice(1) : 'Heart piece';
 function sharedEdge(a, b) {
   for (const [ax, ay, aw, ah] of world.rooms[a].rects) for (const [bx, by, bw, bh] of world.rooms[b].rects) {
     if (ax + aw === bx || bx + bw === ax) {
