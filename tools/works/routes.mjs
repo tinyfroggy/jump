@@ -19,6 +19,7 @@
 import { STEP, TILE, game, playerMod, arsenal as ARS, resetStorage } from '../../tests/support/harness.mjs';
 import * as R from './reach.mjs';
 import { FAMILIES } from './reach-capture.mjs';
+import { makeRandom, SEED } from './replay.mjs';
 import { MOVE } from '../../js/config.js';
 import { SWORD } from '../../js/tuning.js';
 
@@ -569,6 +570,14 @@ function defaultCost(e, k, c0) {
 // opts: { input: 'keys' | 'pad', adv, verbose, log, fightBoss(sim, ctx) -> generator | null,
 //         frame: () => seconds (frame-rate run), decide: 'step' | 'frame', maxSteps }
 export async function runRoute(name, opts = {}) {
+  // The simulation draws from Math.random (foe timers, effects): seed it per run so a route is
+  // repeatable and the frame-rate runs can be compared with the 120 Hz run step for step.
+  const realRandom = Math.random;
+  Math.random = makeRandom(opts.seed ?? SEED);
+  try { return await runRouteSeeded(name, opts); } finally { Math.random = realRandom; }
+}
+
+async function runRouteSeeded(name, opts) {
   const spec = typeof name === 'string' ? ROUTE_PLANS[name] : { text: 'custom', goals: name };
   const log = opts.log || (() => {});
   R.init(opts.verbose ? log : () => {});
