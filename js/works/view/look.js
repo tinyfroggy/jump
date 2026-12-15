@@ -2,7 +2,8 @@
 // only: the simulation never reads anything here, and ART frames are swapped only while drawing
 // a Works frame (the chapter and the title keep their own art).
 //
-// B3 (protected, approved) draws the hero and its dash trail, the Runner (wk_piston), the
+// B3 (protected, approved) draws the hero's dash trail (the hero itself: art/actors/hero.js, B3's
+// surveyor as the fallback), the Runner (wk_piston), the
 // Palm/Lookout (wk_eye) and their deaths, enemy and reflected orbs, the Counterweight's rivets,
 // levers and the whole of B6. Promoted from the Art Lab hook layer (js/lab/lab.js at 5b6c381)
 // without the lab's variant registry.
@@ -121,6 +122,8 @@ export function drawLookHero(g, world) {
   if (HERO.draw && HERO.draw(g, world, h)) return true;
   return B3.drawHero(g, world, h);
 }
+// Does the hero drawing hold its own sword? Then the generic slash blade is not drawn over it.
+export const heroOwnsBlade = () => !heroRedrawn() && !!HERO.blade;
 // The Scrivener's Ink Echo (B15): the hero's own drawing at a recorded sample, filled with ink.
 // e: { x, y, f, g, vx, vy, up } (the player's box top-left, facing, grounded, speeds, flipped).
 let ECHO = null;
