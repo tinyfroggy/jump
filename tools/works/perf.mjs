@@ -74,6 +74,13 @@ if (opt('clips') !== null && !CLIP_NAMES.length) {
   console.error('perf: --clips needs at least one clip name (for example --clips a5-pistol,b6-counterweight)');
   process.exit(1);
 }
+// Both sections off (--no-rooms --no-rates) used to write an empty report
+// and exit 0, indistinguishable from a real run (D6-12) -- like an empty
+// --clips selection, it is a usage error, caught before the browser loads.
+if (opt('no-rooms') && opt('no-rates')) {
+  console.error('perf: --no-rooms and --no-rates together leave nothing to run (omit one of them)');
+  process.exit(1);
+}
 const JSON_OUT = opt('json', join(out('evidence'), 'perf.json'));
 const MD_OUT = opt('md', join(out('evidence'), 'perf.md'));
 const ROOMS = ROOM_IDS;
