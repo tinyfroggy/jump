@@ -36,7 +36,14 @@ import { RECTS, CW, CH, roomBox, DISTRICTS } from '../../js/works/world/layout.j
 
 const args = process.argv.slice(2);
 const opt = k => { const i = args.indexOf(`--${k}`); return i < 0 ? null : (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true); };
-const ONLY = opt('only') ? String(opt('only')).split(',') : ['rooms', 'menus', 'play'];
+// A valueless --only used to become the group "true": nothing matched, zero
+// shots were taken and the run still succeeded (D4-12).
+if (opt('only') === true) { console.error('gallery: --only needs a value (for example --only rooms,menus,play)'); process.exit(1); }
+const ONLY = opt('only') ? String(opt('only')).split(',').map(s => s.trim()).filter(Boolean) : ['rooms', 'menus', 'play'];
+for (const g of ONLY) if (!['rooms', 'menus', 'play'].includes(g)) {
+  console.error(`gallery: --only "${g}" is not a group (groups: rooms, menus, play)`);
+  process.exit(1);
+}
 const GAL = out('gallery'), IMG = join(GAL, 'img');
 const VIEW = { width: 1440, height: 810 };
 const T = 16;

@@ -13,14 +13,30 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { runRoute, ROUTE_PLANS } from './routes.mjs';
+import { guardCli } from './cli.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+guardCli('run-routes', ROOT);
 const OUT = ROOT + 'dist/works/routes/';
 const argv = process.argv.slice(2);
 const flag = f => argv.includes(f);
 const val = (f, d) => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] : d; };
 const verbose = flag('--verbose'), adv = flag('--adv');
-const routes = val('--routes', Object.keys(ROUTE_PLANS).join(',')).split(',');
+// A valueless --routes or an unknown route name is a usage error up front,
+// never a stack trace from inside the route runner (D4-9).
+for (const f of ['--routes']) {
+  const i = argv.indexOf(f);
+  if (i >= 0 && (argv[i + 1] === undefined || argv[i + 1].startsWith('--'))) {
+    console.error(`run-routes: ${f} needs a value (for example ${f} ${Object.keys(ROUTE_PLANS).join(',')})`);
+    process.exit(1);
+  }
+}
+const routes = val('--routes', Object.keys(ROUTE_PLANS).join(',')).split(',').map(s => s.trim()).filter(Boolean);
+for (const r of routes) if (!ROUTE_PLANS[r]) {
+  console.error(`run-routes: unknown route ${r} (routes: ${Object.keys(ROUTE_PLANS).join(', ')})`);
+  process.exit(1);
+}
+if (!routes.length) { console.error('run-routes: --routes needs at least one route name'); process.exit(1); }
 const log = m => console.log(m);
 
 let fightBoss = null;

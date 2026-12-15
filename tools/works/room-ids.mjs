@@ -15,14 +15,21 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { guardCli } from './cli.mjs';
+
+guardCli('room-ids', join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
 
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts }).trim();
 const git = (...args) => run('git', args);
 const fail = msg => { console.error(`room-ids: ${msg}`); process.exit(2); };
 
 const opt = name => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
+for (const flag of ['--pr', '--head', '--branch']) {
+  const i = process.argv.indexOf(flag);
+  if (i > 0 && (process.argv[i + 1] === undefined || process.argv[i + 1].startsWith('--'))) fail(`usage: ${flag} needs a value (room-ids.mjs [--pr <number> | --head <sha> --branch <name>])`);
+}
 const prNumber = opt('--pr') ? Number(opt('--pr')) : null;
 if (prNumber !== null && !(prNumber > 0)) fail('usage: room-ids.mjs [--pr <number> | --head <sha> --branch <name>]');
 

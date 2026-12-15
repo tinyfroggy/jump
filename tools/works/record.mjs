@@ -25,6 +25,16 @@ guardCli('record', ROOT);
 const args = process.argv.slice(2);
 const opt = k => { const i = args.indexOf(`--${k}`); return i < 0 ? null : (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true); };
 if (opt('list')) { for (const [k, c] of Object.entries(CLIPS)) console.log(`${k.padEnd(18)} ${c.title}`); process.exit(0); }
+// --jobs 0/-5 used to spawn no workers, record nothing and exit 0 claiming
+// success; a valueless --out died later on a boolean path (D4-12).
+for (const k of ['out', 'jobs']) if (opt(k) === true) {
+  console.error(`record: --${k} needs a value (for example --${k} ${k === 'jobs' ? '2' : 'dist/works/clips'})`);
+  process.exit(1);
+}
+if (opt('jobs') !== null && !/^\d+$/.test(String(opt('jobs')) || +opt('jobs') < 1 || +opt('jobs') > 16)) {
+  console.error(`record: --jobs needs a whole number from 1 to 16 (got ${JSON.stringify(opt('jobs'))})`);
+  process.exit(1);
+}
 const OUT = resolve(opt('out') || join(DIST, 'clips'));
 const JOBS = +opt('jobs') || 2;
 const MP4 = !!opt('mp4');

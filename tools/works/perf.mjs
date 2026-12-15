@@ -38,8 +38,20 @@ for (const [k, d] of [['runs', 2], ['frames', 240]]) {
     process.exit(1);
   }
 }
+// --json/--md/--clips are valued flags too: a valueless one used to burn the
+// whole rooms tour and die writing `true` as a path at the end (D4-12).
+for (const k of ['json', 'md', 'clips']) {
+  if (opt(k) === true) {
+    console.error(`perf: --${k} needs a value (for example --${k} ${k === 'clips' ? 'a5-pistol,b6-counterweight' : 'dist/works/evidence/perf.' + k})`);
+    process.exit(1);
+  }
+}
 const RUNS = +opt('runs', 2), N = +opt('frames', 240);
 const CLIP_NAMES = String(opt('clips', 'a5-pistol,b6-counterweight')).split(',').filter(Boolean);
+for (const name of CLIP_NAMES) if (!CLIPS[name]) {
+  console.error(`perf: unknown clip ${name} (clips: ${Object.keys(CLIPS).join(', ')})`);
+  process.exit(1);
+}
 const JSON_OUT = opt('json', join(out('evidence'), 'perf.json'));
 const MD_OUT = opt('md', join(out('evidence'), 'perf.md'));
 const ROOMS = ROOM_IDS;
