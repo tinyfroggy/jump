@@ -18,6 +18,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSyn
 import { tmpdir, homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { scrubPersonal } from './works/personal.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -26,7 +27,7 @@ const esbuildArg = flag('--esbuild');
 const devAt = args.indexOf('--dev'), dev = devAt >= 0;
 if (dev) args.splice(devAt, 1);
 const DEV_PATHS = ['index.html', 'js', 'editor', 'tools', 'tests', 'package.json', 'DEVELOPMENT.md', '.gitignore'];
-const TEXT = /\.(m?js|json|html|css|md|txt|py|sh)$/;
+const TEXT = /\.(m?js|json|html|css|md|txt|py|sh|svg|bat)$/i;
 const ref = args[0] || 'main';
 const git = (...a) => execFileSync('git', ['-C', ROOT, ...a]);
 const commit = git('rev-parse', '--short', ref).toString().trim();
@@ -47,7 +48,7 @@ function packDev(dir) {
   const own = readFileSync(join(into, 'js/works/custom-data.js'), 'utf8');
   writeFileSync(join(into, 'js/works/custom-data.shipped.json'), JSON.stringify(JSON.parse(own.slice(own.indexOf('{', own.indexOf('export default')), own.lastIndexOf('}') + 1)), null, 1));
   for (const f of walk(into)) if (TEXT.test(f)) {
-    const t = readFileSync(f, 'utf8'), u = t.replace(/\/(home|Users)\/[\w.-]+\//g, '~/');
+    const t = readFileSync(f, 'utf8'), u = scrubPersonal(t);
     if (u !== t) writeFileSync(f, u);
   }
   writeFileSync(join(dir, 'START-EDITOR.bat'), [
@@ -97,6 +98,9 @@ try {
   for (const src of classic) out = out.replace(`<script src="${src}"></script>`, () => `<script>${safe(readFileSync(join(tmp, src), 'utf8'))}</script>`);
   out = out.replace(`<script type="module" src="${entry}"></script>`, () => `<script>globalThis.JUMP_WORKERS = ${safe(JSON.stringify(workers))};</script>\n<script>${safe(bundle)}</script>`);
   if (/<script[^>]+src=/.test(out)) throw new Error('a script was not inlined');
+  // The one-file copy is shared too: the inlined classic scripts and the bundle get the
+  // same scrub as the dev copy (home paths and emails out), never a personal string.
+  out = scrubPersonal(out);
 
   const name = `JUMP-${ref.replace(/[^\w.-]/g, '_')}-${commit}`;
   const dir = join(ROOT, 'dist/share', name);

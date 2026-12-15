@@ -12,61 +12,122 @@
 //   4. room ids: no room this branch adds is on main or added by an older open PR
 //   5. no generated or personal files (AGENTS.md rule 7)
 // and warns when the branch is behind main. Exit 0 only when all pass. See AGENTS.md › Workflow.
-import { spawnSync, execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+//
+// A bad --at sha or a missing origin/main is a named FAIL step, never a stack trace, and the
+// remaining steps and summary still print. Ctrl-C / SIGTERM stops the running suite (its whole
+// process group) and removes the temporary worktree, so an interrupted check orphans nothing.
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { personalInCommit } from './works/personal.mjs';
 
 const opt = name => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-const root = git('rev-parse', '--show-toplevel');
-const sha = git('rev-parse', `${opt('--at') || 'HEAD'}^{commit}`);
-const branch = opt('--branch') ?? git('branch', '--show-current');
-const pr = opt('--pr');
-const results = [];
-const step = (name, ok, detail = '') => { results.push({ name, ok, detail }); console.log(`${ok ? 'ok  ' : 'FAIL'}  ${name}${detail ? ` - ${detail}` : ''}`); };
 
-console.log(`check: ${sha.slice(0, 10)}${branch ? ` (${branch})` : ''}${pr ? `, PR #${pr}` : ''}`);
-try { git('fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main'); } catch { console.log('check: could not fetch main, using the last one fetched'); }
+async function main() {
+  let root;
+  try { root = git('rev-parse', '--show-toplevel'); }
+  catch { console.log('FAIL  check repository - not inside a git repository'); console.log('check: FAILED (check repository)'); process.exit(1); }
+  const at = opt('--at') || 'HEAD';
+  let sha;
+  try { sha = git('rev-parse', `${at}^{commit}`); }
+  catch {
+    console.log(`FAIL  check commit - cannot resolve "${at}" to a commit`);
+    console.log('check: FAILED (check commit)');
+    process.exit(1);
+  }
+  let branch = opt('--branch');
+  if (branch == null) { try { branch = git('branch', '--show-current'); } catch { branch = ''; } }
+  const pr = opt('--pr');
+  const results = [];
+  const step = (name, ok, detail = '') => { results.push({ name, ok, detail }); console.log(`${ok ? 'ok  ' : 'FAIL'}  ${name}${detail ? ` - ${detail}` : ''}`); };
 
-const dir = mkdtempSync(join(tmpdir(), 'jump-check-'));
-try {
-  git('worktree', 'add', '-q', '--detach', dir, sha);
-  const run = (args, quiet) => spawnSync(process.execPath, args, { cwd: dir, encoding: 'utf8', stdio: quiet ? 'pipe' : 'inherit' });
+  console.log(`check: ${sha.slice(0, 10)}${branch ? ` (${branch})` : ''}${pr ? `, PR #${pr}` : ''}`);
+  try { git('fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main'); } catch { console.log('check: could not fetch main, using the last one fetched'); }
 
-  const major = Number(process.versions.node.split('.')[0]);
-  step('Node 22 or newer', major >= 22, `node ${process.versions.node}`);
+  const dir = mkdtempSync(join(tmpdir(), 'jump-check-'));
+  let child = null;
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    try { git('worktree', 'remove', '--force', dir); } catch { rmSync(dir, { recursive: true, force: true }); try { git('worktree', 'prune'); } catch { /* already gone */ } }
+  };
+  const killChild = () => {
+    if (!child || child.exitCode !== null || child.pid == null) return;
+    try { process.kill(-child.pid, 'SIGTERM'); } catch { try { child.kill('SIGTERM'); } catch { /* already gone */ } }
+  };
+  let signalled = null;
+  const onSignal = sig => {
+    if (signalled) return;
+    signalled = sig;
+    killChild();
+    cleanup();
+    process.exit(sig === 'SIGINT' ? 130 : 143);
+  };
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
 
-  const t0 = Date.now();
-  const tests = run(['--test', '--test-reporter=dot', 'tests/**/*.test.mjs']);
-  step('test suite', tests.status === 0, `${Math.round((Date.now() - t0) / 1000)} s`);
+  // Children run detached (their own process group) and tracked, so a signal can take the
+  // whole tree — the test runner's own children included — down with this process.
+  const run = (args, quiet, cwd = dir) => new Promise(done => {
+    const c = spawn(process.execPath, args, { cwd, detached: true, stdio: quiet ? 'pipe' : 'inherit' });
+    child = c;
+    let stdout = '', stderr = '';
+    if (quiet) { c.stdout.on('data', d => stdout += d); c.stderr.on('data', d => stderr += d); }
+    c.on('error', () => { if (child === c) child = null; done({ status: 1, stdout, stderr }); });
+    c.on('close', code => { if (child === c) child = null; done({ status: code ?? 1, stdout, stderr }); });
+  });
 
-  const door = run(['tools/works/door-audit.mjs'], true);
-  if (door.status !== 0) process.stdout.write(door.stdout + door.stderr);
-  step('door audit', door.status === 0);
+  try {
+    git('worktree', 'add', '-q', '--detach', dir, sha);
+    const major = Number(process.versions.node.split('.')[0]);
+    step('Node 22 or newer', major >= 22, `node ${process.versions.node}`);
 
-  // Room ids run from the real repository (they fetch open PRs into it), on the tested commit.
-  const ids = spawnSync(process.execPath, [join(root, 'tools/works/room-ids.mjs'), ...(pr ? ['--pr', pr] : ['--head', sha, '--branch', branch])],
-    { cwd: root, encoding: 'utf8', stdio: 'pipe' });
-  process.stdout.write((ids.stdout + ids.stderr).split('\n').filter(Boolean).map(l => `      ${l}\n`).join(''));
-  step('room ids', ids.status === 0);
+    const t0 = Date.now();
+    const tests = await run(['--test', '--test-reporter=dot', 'tests/**/*.test.mjs'], false);
+    step('test suite', tests.status === 0, `${Math.round((Date.now() - t0) / 1000)} s`);
 
-  const base = git('merge-base', sha, 'origin/main');
-  const added = git('diff', '--name-only', '--diff-filter=AR', base, sha).split('\n').filter(Boolean);
-  const bad = added.filter(f => /^dist\/|\.(zip|mp4|webm|mov)$|custom-data\.shipped\.json$|^(BIT-TASKS|JUMP-CURRENT-STATE|MASTER-PLAN|M4)\.md$/.test(f));
-  let personal = '';
-  try { personal = git('grep', '-nIE', '/home/[a-z0-9_-]+/|C:\\\\Users\\\\[A-Za-z0-9_ -]+\\\\', sha, '--', ':!reports/'); } catch { /* no match */ }
-  if (bad.length) console.log(`      generated or personal files added: ${bad.join(', ')}`);
-  if (personal) console.log(personal.split('\n').map(l => `      personal path: ${l}`).join('\n') + '\n      use relative paths, ~/ or /path/to/');
-  step('no generated or personal files', !bad.length && !personal);
+    const door = await run(['tools/works/door-audit.mjs'], true);
+    if (door.status !== 0) process.stdout.write(door.stdout + door.stderr);
+    step('door audit', door.status === 0);
 
-  let behind = false;
-  try { git('merge-base', '--is-ancestor', 'origin/main', sha); } catch { behind = true; }
-  if (behind) console.log('note  behind main: rebase before asking for review (git fetch origin && git rebase origin/main)');
-} finally {
-  try { git('worktree', 'remove', '--force', dir); } catch { rmSync(dir, { recursive: true, force: true }); git('worktree', 'prune'); }
+    // Room ids run from the real repository (they fetch open PRs into it), on the tested commit.
+    const ids = await run([join(root, 'tools/works/room-ids.mjs'), ...(pr ? ['--pr', pr] : ['--head', sha, '--branch', branch])], true, root);
+    process.stdout.write((ids.stdout + ids.stderr).split('\n').filter(Boolean).map(l => `      ${l}\n`).join(''));
+    step('room ids', ids.status === 0);
+
+    // Generated or personal files (tools/works/personal.mjs): a missing origin/main fails
+    // this step by name and the summary below still prints.
+    const files = personalInCommit(root, sha);
+    if (files.error) step('no generated or personal files', false, files.error);
+    else {
+      if (files.bad.length) console.log(`      generated or personal files added: ${files.bad.join(', ')}`);
+      if (files.personal.length) console.log(files.personal.map(l => `      personal path: ${l}`).join('\n') + '\n      use relative paths, ~/ or /path/to/');
+      step('no generated or personal files', files.ok);
+    }
+
+    let behind = false;
+    try {
+      git('rev-parse', '-q', '--verify', 'origin/main');
+      try { git('merge-base', '--is-ancestor', 'origin/main', sha); } catch { behind = true; }
+    } catch { /* no origin/main fetched: the files step above already said so */ }
+    if (behind) console.log('note  behind main: rebase before asking for review (git fetch origin && git rebase origin/main)');
+  } finally {
+    process.removeListener('SIGINT', onSignal);
+    process.removeListener('SIGTERM', onSignal);
+    cleanup();
+  }
+
+  const failed = results.filter(r => !r.ok);
+  console.log(failed.length ? `check: FAILED (${failed.map(r => r.name).join(', ')})` : 'check: all passed');
+  process.exit(failed.length ? 1 : 0);
 }
 
-const failed = results.filter(r => !r.ok);
-console.log(failed.length ? `check: FAILED (${failed.map(r => r.name).join(', ')})` : 'check: all passed');
-process.exit(failed.length ? 1 : 0);
+const isMain = (() => {
+  try { return !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); }
+  catch { return false; }
+})();
+if (isMain) await main();
