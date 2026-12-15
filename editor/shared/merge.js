@@ -195,28 +195,38 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
   const worldOfRoom = r => (isObj(r) && typeof r.world === 'string' && r.world ? r.world : 'main');
   const samePlace = (a, b) => isObj(a) && isObj(b) && same(a.rects, b.rects) && worldOfRoom(a) === worldOfRoom(b);
   const ids = new Set([...shipped, ...Object.keys(mine.rooms), ...Object.keys(th.rooms)]);
-  const roomTo = new Map();
+  const roomTo = new Map(), usedExisting = new Set();
   for (const [id, r] of Object.entries(th.rooms)) {
     const m = has(mine.rooms, id) ? mine.rooms[id] : undefined;
-    if (!m || same(m, r) || samePlace(m, r)) continue;
+    if (!m || same(m, r) || samePlace(m, r)) { if (m) usedExisting.add(id); continue; }
     // Already merged under a different id? Rects are the room's place (a room id in a different
     // place is a different room, above), so the same rects under another id is the same room;
-    // step 4 then keeps or takes its tiles exactly as for a same-id room.
-    const existing = Object.entries(mine.rooms).find(([mid, mr]) => mid !== id && samePlace(mr, r));
-    if (existing) { roomTo.set(id, existing[0]); continue; }
+    // step 4 then keeps or takes its tiles exactly as for a same-id room. Two output rooms may
+    // share the same rects, though: recognise the exact same room content first, and never hand
+    // the same existing room to two of theirs rooms (E3-1: the second room then followed its
+    // door to the wrong room and reported a false conflict).
+    const candidates = Object.entries(mine.rooms).filter(([mid, mr]) => mid !== id && !usedExisting.has(mid) && samePlace(mr, r));
+    const existing = candidates.find(([, mr]) => same(mr, r)) || candidates[0];
+    if (existing) { roomTo.set(id, existing[0]); usedExisting.add(existing[0]); continue; }
     const letter = id[0];
     if (!letter) continue;
-    let n = 1; while (ids.has(`${letter}${n}`)) n++;
-    roomTo.set(id, `${letter}${n}`); ids.add(roomTo.get(id));
-    notes.push(`new room ${id} (theirs, ${r.name}) is now ${roomTo.get(id)}`);
+    // A room id is a district letter A, B or C and a number 1-99: when the district is full
+    // there is no next free id (E3-7 minted A100, which no save can ever accept), so the room
+    // is left out with a note, exactly as a foe is when all nine slots are used.
+    let free = null;
+    if (/^[ABC]$/.test(letter)) for (let n = 1; n <= 99 && !free; n++) if (!ids.has(`${letter}${n}`)) free = `${letter}${n}`;
+    if (!free) { roomTo.set(id, null); notes.push(`new room ${id} (theirs, ${r.name}): no free room id in district ${letter}, so it was left out`); continue; }
+    roomTo.set(id, free); ids.add(free);
+    notes.push(`new room ${id} (theirs, ${r.name}) is now ${free}`);
   }
   if (roomTo.size) {
     const rid = id => (typeof id === 'string' && roomTo.has(id)) ? roomTo.get(id) : id;
-    th.rooms = Object.fromEntries(Object.entries(th.rooms).map(([id, r]) => [rid(id), r]));
-    th.scenery = Object.fromEntries(Object.entries(th.scenery).map(([id, s]) => [rid(id), s]));
-    th.overrides = Object.fromEntries(Object.entries(th.overrides).map(([id, o]) => [rid(id), o]));
-    th.doors = th.doors.map(([a, b, o]) => [rid(a), rid(b), o]);
-    for (const r of Object.values(th.rooms)) if (r.entries && typeof r.entries === 'object' && !Array.isArray(r.entries)) r.entries = Object.fromEntries(Object.entries(r.entries).map(([k, v]) => [rid(k), v]));
+    const remap = obj => Object.fromEntries(Object.entries(obj).map(([id, v]) => [rid(id), v]).filter(([k]) => k !== null));
+    th.rooms = remap(th.rooms);
+    th.scenery = remap(th.scenery);
+    th.overrides = remap(th.overrides);
+    th.doors = th.doors.filter(([a, b]) => roomTo.get(a) !== null && roomTo.get(b) !== null).map(([a, b, o]) => [rid(a), rid(b), o]);
+    for (const r of Object.values(th.rooms)) if (r.entries && typeof r.entries === 'object' && !Array.isArray(r.entries)) r.entries = Object.fromEntries(Object.entries(r.entries).map(([k, v]) => [rid(k), v]).filter(([k]) => k !== null));
   }
 
   // 4. rooms both of you changed: conflicts (a room = its tiles and its art layers)

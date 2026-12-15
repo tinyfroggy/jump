@@ -120,7 +120,10 @@ export function pruneSnapshots(snapshots, now = Date.now(), { keep = HISTORY_KEE
     .slice().sort((x, y) => y.time - x.time);
   const kept = new Set(list.slice(0, Math.max(0, keep)));
   const today = new Date(now); today.setHours(0, 0, 0, 0);
-  const firstDay = today.getTime() - (days - 1) * 86400000;
+  // Calendar days, not fixed milliseconds (E3-10): across a DST fall-back a fixed-ms
+  // window starts an hour into the boundary day, pruning that day's keeper a day early.
+  const firstDate = new Date(today); firstDate.setDate(firstDate.getDate() - (days - 1));
+  const firstDay = firstDate.getTime();
   const seenDays = new Set();
   for (const s of list) {
     const day = dayKey(s.time);

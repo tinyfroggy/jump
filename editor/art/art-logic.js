@@ -343,8 +343,16 @@ export function uniqueSpriteName(sprites, base) {
 
 const NAME_RE = /^[a-z][a-z0-9_]{0,31}$/;
 const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
-const isSprite = s => isObj(s) && isObj(s.palette) && Array.isArray(s.frames) && s.frames.length > 0
-  && s.frames.every(f => Array.isArray(f) && f.every(r => typeof r === 'string'));
+const HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+// A drawing the game and this editor can both paint: frames are non-empty grids of one size
+// (E3-3: a zero-width row made createImageData throw every frame), palette colours are hex or
+// transparent, and fps is a usable number when named (E3-12).
+const isSprite = s => isObj(s) && isObj(s.palette)
+  && Object.values(s.palette).every(v => v === null || (typeof v === 'string' && HEX_RE.test(v)))
+  && (s.fps === undefined || (Number.isFinite(s.fps) && s.fps > 0))
+  && Array.isArray(s.frames) && s.frames.length > 0
+  && s.frames.every(f => Array.isArray(f) && f.length > 0 && f.every(r => typeof r === 'string' && r.length > 0 && r.length === f[0].length))
+  && s.frames.every(f => f[0].length === s.frames[0][0].length && f.length === s.frames[0].length);
 const cloneJson = o => JSON.parse(JSON.stringify(o));
 
 // Add an imported file's drawings, enemies, blocks and reskins to the current sections, without
@@ -379,7 +387,7 @@ export function importArtSections(current, incoming) {
     if (typeof name !== 'string') return null;
     if (rename.has(name)) return rename.get(name);
     if (isObj(spritesIn) && Object.hasOwn(spritesIn, name)) return null;
-    return Object.hasOwn(sprites, name) ? name : name;
+    return Object.hasOwn(sprites, name) ? name : null;
   };
   if (isObj(d.sprites)) {
     for (const [k, b] of Object.entries(isObj(d.blocks) ? d.blocks : {})) {

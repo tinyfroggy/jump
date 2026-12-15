@@ -43,6 +43,13 @@ const spr = () => data.sprites[name];
 // Own-property check: a drawing may be called "constructor", and the inherited Object
 // constructor must not make that (or any absent) name look taken.
 const hasSprite = n => !!n && Object.hasOwn(data.sprites, n);
+// The drawing a #sprite= link names, percent-decoded (_names that need encoding in a link,
+// E3-12, never truncate at the encoded character the way [a-z0-9_]+ did).
+const hashSprite = hash => {
+  const m = /sprite=([^&#]+)/.exec(hash || '');
+  if (!m) return null;
+  try { return decodeURIComponent(m[1]); } catch { return m[1]; }
+};
 const rows = (f = frame) => spr().frames[f];
 const W = () => rows(0)[0].length, H = () => rows(0).length;
 const getPx = (x, y, f = frame) => rows(f)[y] && rows(f)[y][x];
@@ -593,10 +600,13 @@ let animStart = performance.now(), animState = 'all', animBg = 'night', animHero
 const BGS = { night: ['#14121b', '#2c2840', '#6d6488'], sky: ['#3d5a8a', '#2b2d52', '#8a8cb8'], works: ['#1d1a16', '#3a2f22', '#d99528'], light: ['#d8d2c0', '#a39f7d', '#fffbd5'] };
 const heroSprite = () => { const r = data.reskins.player_idle; return (r && hasSprite(r) && data.sprites[r]) || GAME.player_idle || null; };
 const foeOf = n => Object.values(data.foes).find(f => f.sprite === n) || null;
+// A drawing's speed as a usable number: a hand-made file's string fps (E3-12) must not turn
+// every preview index into NaN.
+function fpsOf(s) { const f = Number(s && s.fps); return Number.isFinite(f) && f > 0 ? f : 6; }
 function animFrame(s, t) {
-  if (animState === 'all') return Math.floor(t * (s.fps || 6)) % s.frames.length;
+  if (animState === 'all') return Math.floor(t * fpsOf(s)) % s.frames.length;
   const run = tagFrames(s, animState) || [];
-  const len = run.reduce((a, i) => a + (s.durations && s.durations[i] ? s.durations[i] / 1000 : 1 / (s.fps || 6)), 0);
+  const len = run.reduce((a, i) => a + (s.durations && s.durations[i] ? s.durations[i] / 1000 : 1 / fpsOf(s)), 0);
   // Idle and move loop; the others play once, rest a moment, again.
   const loop = animState === 'idle' || animState === 'move' ? Infinity : len + 0.6;
   return pickFrame(s, animState, loop === Infinity ? t : t % loop).i;
@@ -611,7 +621,7 @@ function animLoop(t) {
   const s = spr(), secs = (t - animStart) / 1000, i = animFrame(s, secs);
   const foe = foeOf(name), size = foe ? foe.size || 1 : 1, air = foe ? foe.air ?? AIR.has(foe.base) : false;
   const img = frameCanvas(s, i), hero = animHero ? heroSprite() : null;
-  const heroImg = hero && hero.frames && hero.frames[0] ? frameCanvas(hero, Math.floor(secs * (hero.fps || 6)) % hero.frames.length) : null;
+  const heroImg = hero && hero.frames && hero.frames[0] ? frameCanvas(hero, Math.floor(secs * fpsOf(hero)) % hero.frames.length) : null;
   // One scale for both, whole pixels: the sizes compare as in the game.
   const dw = img.width * size, dh = img.height * size;
   const needW = dw + (heroImg ? heroImg.width + 10 : 0), needH = Math.max(dh, heroImg ? heroImg.height : 0);
@@ -912,10 +922,13 @@ async function importJson() {
   // Renames are followed by imported foes/blocks/reskins (art-logic), and anything left out is
   // named, never silently pointed at your older drawing of the same name.
   const r = L.importArtSections({ sprites: data.sprites, foes: data.foes, blocks: data.blocks, reskins: data.reskins }, d);
-  if (!r.imported) return toast(['No drawings found in that file.', ...r.notes].join('\n'), 6000);
+  // A file holding only enemies/blocks/redrawn art (for drawings already yours) imports those
+  // even though no drawing came in (E3-9): only a file that added nothing at all is refused.
+  const addedSections = ['foes', 'blocks', 'reskins'].filter(k => Object.keys(r[k]).length !== Object.keys(data[k] || {}).length);
+  if (!r.imported && !addedSections.length) return toast(['No drawings found in that file.', ...r.notes].join('\n'), 6000);
   data.sprites = r.sprites; data.foes = r.foes; data.blocks = r.blocks; data.reskins = r.reskins;
   setDirty(true); select(Object.keys(data.sprites).sort().pop());
-  toast([`Imported ${r.imported} drawing${r.imported > 1 ? 's' : ''}.`, ...r.notes].join('\n'), r.notes.length ? 8000 : 3000);
+  toast([r.imported ? `Imported ${r.imported} drawing${r.imported > 1 ? 's' : ''}.` : 'Imported enemies and blocks.', ...r.notes].join('\n'), r.notes.length ? 8000 : 3000);
 }
 async function importPng() {
   const url = await pickFile('image/png,image/gif,image/webp', 'url');
@@ -1143,8 +1156,8 @@ async function boot() {
   });
   resize();
   $('#brush').onchange = e => { brush = Math.max(1, Math.min(16, +e.target.value | 0)); draw(); };
-  const first = location.hash, want = /sprite=([a-z0-9_]+)/.exec(first);
-  select(want && hasSprite(want[1]) ? want[1] : Object.keys(data.sprites).sort()[0] || null);
+  const first = location.hash, want = hashSprite(first);
+  select(want && hasSprite(want) ? want : Object.keys(data.sprites).sort()[0] || null);
   if (/herokit/.test(first)) openHeroKit();
   askedFor(first);
   // The Studio (or a link) asks for another drawing (#sprite=x) or the hero kit (#herokit).
@@ -1152,8 +1165,8 @@ async function boot() {
     if (askedFor(location.hash)) return;
     if (/herokit/.test(location.hash)) { if (!$('#dlg').open) openHeroKit(); return; }
     if ($('#dlg').open && $('#dlg').querySelector('.hk')) { $('#dlg').close(); return; }
-    const w = /sprite=([a-z0-9_]+)/.exec(location.hash);
-    if (w && w[1] !== name && hasSprite(w[1])) select(w[1]);
+    const w = hashSprite(location.hash);
+    if (w && w !== name && hasSprite(w)) select(w);
   });
 }
 boot();
