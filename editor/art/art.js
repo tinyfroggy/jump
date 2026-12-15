@@ -147,6 +147,7 @@ function draw() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; drawNow
 const layer = document.createElement('canvas'), ghost = document.createElement('canvas');
 let checker = null;
 function checkerFor(w, hh) {
+  if (!(w > 0) || !(hh > 0)) { w = 1; hh = 1; } // a zero-size drawing must not throw in createImageData (E3-3)
   if (checker && checker.width === w && checker.height === hh) return checker;
   checker = document.createElement('canvas'); checker.width = w; checker.height = hh;
   const cg = checker.getContext('2d'), img = cg.createImageData(w, hh);
@@ -507,7 +508,7 @@ function renderFrames() {
       c, h('div', {}, String(i + 1), ms ? h('span', { class: 'fr-ms' }, `${ms}`) : ''),
       h('div', { class: 'fr-tags' }, ...tags.map(t => h('span', { class: `fr-tag t-${t}`, title: t })))); 
   }));
-  $('#fps').value = s.fps || 6;
+  $('#fps').value = fpsOf(s);
   $('#faces').checked = !!s.facesLeft;
 }
 function renderSize() { if (!name) return; $('#w').value = W(); $('#h').value = H(); }
@@ -661,7 +662,7 @@ function renderAnim() {
     }));
   const ms = s.durations && s.durations[frame];
   $('#dur').value = ms || '';
-  $('#dur').placeholder = `${Math.round(1000 / (s.fps || 6))}`;
+  $('#dur').placeholder = `${Math.round(1000 / fpsOf(s))}`;
   $('#animState').value = animState;
   const stHas = animState === 'all' || (s.tags && s.tags[animState]);
   $('#animNote').textContent = stHas ? '' : `No "${animState}" run yet: the game shows ${animState === 'hurt' ? 'a blink' : 'a near one'}.`;
