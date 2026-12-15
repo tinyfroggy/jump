@@ -9,6 +9,7 @@ import { filterNames, filterGroups, KIND_EXAMPLES } from './art-search.js';
 import { rememberRecent } from '../shared/recent.js';
 import { openHistory } from '../shared/history.js';
 import * as L from './art-logic.js';
+import { parseShareFile } from '../shared/share.js';
 import { ANIM_STATES, ANIM_LABEL, pickFrame, tagFrames, MIN_MS, MAX_MS } from '../../js/works/custom/art-anim.js';
 
 const CHARS = L.CHARS;
@@ -32,13 +33,16 @@ const gone = new Set(); // drawings deleted or renamed here since the last save
 // take them in, so this editor's next save keeps them. Returns how many came in.
 function adoptNew(latest) {
   let n = 0;
-  for (const [k, v] of Object.entries(latest.sprites || {})) if (!data.sprites[k] && !gone.has(k)) { data.sprites[k] = v; n++; }
+  for (const [k, v] of Object.entries(latest.sprites || {})) if (!Object.hasOwn(data.sprites, k) && !gone.has(k)) { data.sprites[k] = v; n++; }
   return n;
 }
 const view = { zoom: 16, x: 0, y: 0 };
 let hover = null, drag = null, spaceDown = false;
 
 const spr = () => data.sprites[name];
+// Own-property check: a drawing may be called "constructor", and the inherited Object
+// constructor must not make that (or any absent) name look taken.
+const hasSprite = n => !!n && Object.hasOwn(data.sprites, n);
 const rows = (f = frame) => spr().frames[f];
 const W = () => rows(0)[0].length, H = () => rows(0).length;
 const getPx = (x, y, f = frame) => rows(f)[y] && rows(f)[y][x];
@@ -90,7 +94,7 @@ function newDialog() {
     h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => {
       const n = nm.value.trim().toLowerCase();
       if (!NAME_RE.test(n)) return toast('Name: lower case letters, digits and _, starting with a letter.');
-      if (data.sprites[n]) return toast(`"${n}" already exists.`);
+      if (hasSprite(n)) return toast(`"${n}" already exists.`);
       const ww = Math.max(1, Math.min(MAXPX, +w.value | 0)), h2 = Math.max(1, Math.min(MAXPX, +hh.value | 0));
       dlg.close(); addSprite(n, newSprite(ww, h2, kindValue));
       etrack('new_drawing', { kind: kindValue, w: ww, h: h2, like: like.value || undefined });
@@ -587,7 +591,7 @@ function editFoe(gl, fresh) {
 const an = $('#anim'), ag = an.getContext('2d');
 let animStart = performance.now(), animState = 'all', animBg = 'night', animHero = true, animBody = true;
 const BGS = { night: ['#14121b', '#2c2840', '#6d6488'], sky: ['#3d5a8a', '#2b2d52', '#8a8cb8'], works: ['#1d1a16', '#3a2f22', '#d99528'], light: ['#d8d2c0', '#a39f7d', '#fffbd5'] };
-const heroSprite = () => { const r = data.reskins.player_idle; return (r && data.sprites[r]) || GAME.player_idle || null; };
+const heroSprite = () => { const r = data.reskins.player_idle; return (r && hasSprite(r) && data.sprites[r]) || GAME.player_idle || null; };
 const foeOf = n => Object.values(data.foes).find(f => f.sprite === n) || null;
 function animFrame(s, t) {
   if (animState === 'all') return Math.floor(t * (s.fps || 6)) % s.frames.length;
@@ -689,15 +693,13 @@ function askName(def) {
   const n = (prompt('Name (lower case letters, digits, _):', def) || '').trim().toLowerCase();
   if (!n) return null;
   if (!NAME_RE.test(n)) { toast('Use lower case letters, digits and _, starting with a letter.'); return null; }
-  if (data.sprites[n]) { toast(`"${n}" already exists.`); return null; }
+  if (hasSprite(n)) { toast(`"${n}" already exists.`); return null; }
   return n;
 }
 function uniqueName(base) {
-  if (!data.sprites[base]) return base;
-  const stem = base.replace(/_\d+$/, '');
-  // Keep the suffix inside the 32-char name limit (NAME_RE): a taken 32-char name would
-  // otherwise get item_2-style suffixes past the limit, which askName then rejects.
-  for (let i = 2; ; i++) { const suf = `_${i}`; const n = stem.slice(0, Math.max(0, 32 - suf.length)) + suf; if (!data.sprites[n]) return n; }
+  // Own-property based (art-logic): "constructor" is a free name until a drawing actually
+  // has it, and suffixes stay inside the 32-char limit (NAME_RE).
+  return L.uniqueSpriteName(data.sprites, base);
 }
 function addSprite(n, s) { data.sprites[n] = s; setDirty(true); select(n); }
 function resizeSprite() {
@@ -782,14 +784,14 @@ function changeColour(e) {
 // game's own picture.
 const HERO_POSES = { player_idle: 'Standing', player_run: 'Running', player_jump: 'Jumping', player_fall: 'Falling', player_wall: 'On a wall', player_dash: 'Dashing' };
 const heroPoses = () => [...new Set([...Object.keys(HERO_POSES), ...Object.keys(GAME).filter(k => k.startsWith('player_')).sort()])];
-const heroPoseDrawings = () => heroPoses().map(k => data.reskins[k]).filter(n => n && data.sprites[n]);
+const heroPoseDrawings = () => heroPoses().map(k => data.reskins[k]).filter(n => hasSprite(n));
 function openHeroKit() {
   const dlg = $('#dlg');
   if (location.hash.replace(/^#/, '') !== 'herokit') location.hash = 'herokit'; // the Studio follows (editor/shared/embed.js)
   const poses = heroPoses();
-  const done = poses.filter(k => data.reskins[k] && data.sprites[data.reskins[k]]);
+  const done = poses.filter(k => hasSprite(data.reskins[k]));
   const card = k => {
-    const mine = data.reskins[k] && data.sprites[data.reskins[k]] ? data.reskins[k] : null, game = GAME[k];
+    const mine = hasSprite(data.reskins[k]) ? data.reskins[k] : null, game = GAME[k];
     const pic = sp => sp && sp.frames && sp.frames[0] ? thumb(sp, 64) : h('span', { class: 'hk-none' }, '?');
     return h('div', { class: `hk-card${mine ? ' done' : ''}` },
       h('div', { class: 'hk-title' }, h('b', {}, HERO_POSES[k] || k.replace(/^player_/, '').replace(/_/g, ' ')), h('span', { class: 'hint' }, k)),
@@ -893,19 +895,27 @@ function importDialog() {
 async function importJson() {
   const text = await pickFile('.json,application/json');
   if (!text) return;
-  let d; try { d = JSON.parse(text); } catch (e) { return toast(`Not JSON: ${e.message}`); }
-  const sprites = d.sprites || (d.frames ? { imported: d } : d), foes = d.sprites ? d.foes || {} : {};
-  if (d.sprites) { for (const [k, b] of Object.entries(d.blocks || {})) if (!data.blocks[k] && d.sprites[k]) data.blocks[k] = b; for (const [k, v] of Object.entries(d.reskins || {})) if (!data.reskins[k]) data.reskins[k] = v; }
-  let n = 0;
-  for (const [k, s] of Object.entries(sprites)) {
-    if (!s || !Array.isArray(s.frames) || !s.palette || !s.frames.length) continue;
-    const nm = uniqueName(NAME_RE.test(k) ? k : 'imported');
-    data.sprites[nm] = { palette: s.palette, frames: s.frames, fps: s.fps, facesLeft: s.facesLeft, kind: s.kind, tags: s.tags, durations: s.durations }; n++;
+  // Editor data (a plain export or a shared-map wrapper) goes through the shared parser, so a
+  // broken or unrelated file is refused with a plain message and imports nothing. A single
+  // drawing file (one palette + frames) still imports as before.
+  let d;
+  const parsed = parseShareFile(text);
+  if (parsed.ok) d = parsed.data;
+  else {
+    let raw = null;
+    try { raw = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { /* handled below */ }
+    const looksLikeDrawing = raw && typeof raw === 'object' && !Array.isArray(raw)
+      && (Array.isArray(raw.frames) || Object.values(raw).some(v => v && typeof v === 'object' && Array.isArray(v.frames)));
+    if (looksLikeDrawing) d = raw;
+    else return toast(parsed.errors.join('\n'), 6000);
   }
-  for (const [gl, f] of Object.entries(foes)) if (/^[1-9]$/.test(gl) && !data.foes[gl]) data.foes[gl] = f;
-  if (!n) return toast('No drawings found in that file.');
+  // Renames are followed by imported foes/blocks/reskins (art-logic), and anything left out is
+  // named, never silently pointed at your older drawing of the same name.
+  const r = L.importArtSections({ sprites: data.sprites, foes: data.foes, blocks: data.blocks, reskins: data.reskins }, d);
+  if (!r.imported) return toast(['No drawings found in that file.', ...r.notes].join('\n'), 6000);
+  data.sprites = r.sprites; data.foes = r.foes; data.blocks = r.blocks; data.reskins = r.reskins;
   setDirty(true); select(Object.keys(data.sprites).sort().pop());
-  toast(`Imported ${n} drawing${n > 1 ? 's' : ''}.`);
+  toast([`Imported ${r.imported} drawing${r.imported > 1 ? 's' : ''}.`, ...r.notes].join('\n'), r.notes.length ? 8000 : 3000);
 }
 async function importPng() {
   const url = await pickFile('image/png,image/gif,image/webp', 'url');
@@ -994,7 +1004,7 @@ function copyGameSprite(k) {
 function redrawGameSprite(k) {
   if (!GAME[k]) return toast(`${k} is not a game sprite.`);
   const old = data.reskins[k];
-  if (old && data.sprites[old]) { select(old); return toast(`"${old}" already replaces ${k} in the game: draw over it.`, 4000); }
+  if (hasSprite(old)) { select(old); return toast(`"${old}" already replaces ${k} in the game: draw over it.`, 4000); }
   if (/^player_/.test(k)) return drawPose(k);
   copyGameSprite(k);
   if (!name) return;
@@ -1134,7 +1144,7 @@ async function boot() {
   resize();
   $('#brush').onchange = e => { brush = Math.max(1, Math.min(16, +e.target.value | 0)); draw(); };
   const first = location.hash, want = /sprite=([a-z0-9_]+)/.exec(first);
-  select(want && data.sprites[want[1]] ? want[1] : Object.keys(data.sprites).sort()[0] || null);
+  select(want && hasSprite(want[1]) ? want[1] : Object.keys(data.sprites).sort()[0] || null);
   if (/herokit/.test(first)) openHeroKit();
   askedFor(first);
   // The Studio (or a link) asks for another drawing (#sprite=x) or the hero kit (#herokit).
@@ -1143,7 +1153,7 @@ async function boot() {
     if (/herokit/.test(location.hash)) { if (!$('#dlg').open) openHeroKit(); return; }
     if ($('#dlg').open && $('#dlg').querySelector('.hk')) { $('#dlg').close(); return; }
     const w = /sprite=([a-z0-9_]+)/.exec(location.hash);
-    if (w && w[1] !== name && data.sprites[w[1]]) select(w[1]);
+    if (w && w[1] !== name && hasSprite(w[1])) select(w[1]);
   });
 }
 boot();

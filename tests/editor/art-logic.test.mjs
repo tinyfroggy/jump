@@ -180,6 +180,44 @@ test('an enemy\'s body follows its behaviour and size', () => {
   assert.equal(L.bodyBox('nothing'), null);
 });
 
+test('E2-9: a drawing may be named constructor; only a real drawing of that name blocks it', () => {
+  assert.equal(L.uniqueSpriteName({}, 'constructor'), 'constructor');
+  assert.equal(L.uniqueSpriteName({ constructor: {} }, 'constructor'), 'constructor_2');
+  assert.equal(L.uniqueSpriteName({ tree: {}, tree_2: {} }, 'tree'), 'tree_3');
+  assert.equal(L.uniqueSpriteName({}, 'tree'), 'tree');
+});
+
+test('E2-10: importing editor art follows a renamed drawing in foes, blocks and reskins', () => {
+  const art = c => ({ palette: { '.': null, a: c }, frames: [['aa', 'aa']] });
+  const current = {
+    sprites: { bell_flayed: art('#110a17') },
+    foes: {}, blocks: {}, reskins: {},
+  };
+  const incoming = {
+    sprites: { bell_flayed: art('#ff0000'), newpine: art('#00ff00') },
+    foes: { 2: { name: 'ImportedFoe', base: 'crawler', hp: 3, sprite: 'bell_flayed' } },
+    blocks: {
+      bell_flayed: { art: 'bell_flayed', base: '~' },
+      stone: { art: 'newpine', base: '#' },
+      broken: { art: 'no_such_drawing', base: '#' },
+    },
+    reskins: { wk_eye: 'bell_flayed' },
+  };
+  const r = L.importArtSections(current, incoming);
+  assert.equal(r.imported, 2);
+  assert.equal(r.sprites.bell_flayed.palette.a, '#110a17', 'mine kept');
+  assert.equal(r.sprites.bell_flayed_2.palette.a, '#ff0000', 'theirs renamed');
+  assert.equal(r.foes[2].sprite, 'bell_flayed_2', 'imported foe follows the rename');
+  assert.deepEqual(r.blocks.bell_flayed, { art: 'bell_flayed_2', base: '~' }, 'imported block follows the rename');
+  assert.deepEqual(r.blocks.stone, { art: 'newpine', base: '#' }, 'a block imports by its own art, whatever it is called');
+  assert.equal(r.reskins.wk_eye, 'bell_flayed_2', 'imported reskin follows the rename');
+  assert.equal(r.blocks.broken, undefined, 'a block whose drawing is not there is left out');
+  assert.match(r.notes.join('\n'), /broken/);
+  assert.match(r.notes.join('\n'), /no_such_drawing/);
+  assert.equal(current.sprites.bell_flayed_2, undefined, 'the current sections are not mutated');
+  assert.equal(incoming.foes[2].sprite, 'bell_flayed', 'nor is the incoming file');
+});
+
 test('undo keeps the newest steps within its budget, and always one', () => {
   assert.deepEqual(L.trimHistory(['aaaa', 'bbbb', 'cccc'], 8), ['bbbb', 'cccc']);
   assert.deepEqual(L.trimHistory(['aaaa', 'bbbbbbbbbbbb'], 8), ['bbbbbbbbbbbb']);

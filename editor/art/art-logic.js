@@ -330,6 +330,89 @@ export function trimHistory(list, maxBytes) {
   return list;
 }
 
+// --- importing drawings (the Art editor's JSON import) ------------------------------------------
+// A name free in `sprites`, or the next _2/_3... (kept inside the 32-char limit). Own-property
+// checks only: a drawing may be called "constructor", and the inherited Object constructor must
+// not make that name look taken.
+export function uniqueSpriteName(sprites, base) {
+  const has = n => !!sprites && Object.hasOwn(sprites, n);
+  if (!has(base)) return base;
+  const stem = base.replace(/_\d+$/, '');
+  for (let i = 2; ; i++) { const suf = `_${i}`; const n = stem.slice(0, Math.max(0, 32 - suf.length)) + suf; if (!has(n)) return n; }
+}
+
+const NAME_RE = /^[a-z][a-z0-9_]{0,31}$/;
+const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
+const isSprite = s => isObj(s) && isObj(s.palette) && Array.isArray(s.frames) && s.frames.length > 0
+  && s.frames.every(f => Array.isArray(f) && f.every(r => typeof r === 'string'));
+const cloneJson = o => JSON.parse(JSON.stringify(o));
+
+// Add an imported file's drawings, enemies, blocks and reskins to the current sections, without
+// changing either input. A drawing whose name is taken lands under the next free name, and every
+// imported foe/block/reskin that named it follows the rename (never silently pointing at your
+// older drawing of the same name). A block is imported by its own art: it must name a drawing
+// that is either already yours or was imported here. Anything left out is named in `notes`.
+export function importArtSections(current, incoming) {
+  const cur = isObj(current) ? current : {}, d = isObj(incoming) ? incoming : {};
+  const spritesIn = isObj(d.sprites) ? d.sprites : (d.frames !== undefined ? { imported: d } : d);
+  const sprites = { ...(isObj(cur.sprites) ? cur.sprites : {}) };
+  const foes = { ...(isObj(cur.foes) ? cur.foes : {}) };
+  const blocks = { ...(isObj(cur.blocks) ? cur.blocks : {}) };
+  const reskins = { ...(isObj(cur.reskins) ? cur.reskins : {}) };
+  const notes = [], rename = new Map();
+  let imported = 0;
+  for (const [k, s] of Object.entries(isObj(spritesIn) ? spritesIn : {})) {
+    if (k === '__proto__') { notes.push('drawing "__proto__" was left out: that name cannot be used'); continue; }
+    if (!isSprite(s)) { notes.push(`drawing "${k}" was left out: it is broken`); continue; }
+    const nm = uniqueSpriteName(sprites, NAME_RE.test(k) ? k : 'imported');
+    const copy = {};
+    for (const f of ['palette', 'frames', 'fps', 'facesLeft', 'kind', 'tags', 'durations']) if (s[f] !== undefined) copy[f] = cloneJson(s[f]);
+    sprites[nm] = copy;
+    if (nm !== k) notes.push(`drawing "${k}" was imported as "${nm}"`);
+    rename.set(k, nm);
+    imported++;
+  }
+  // What an imported name for a drawing becomes here: its renamed self, a drawing you already
+  // had, or null when the file's drawing was broken/left out and the name would silently come
+  // to mean your older drawing instead.
+  const follows = name => {
+    if (typeof name !== 'string') return null;
+    if (rename.has(name)) return rename.get(name);
+    if (isObj(spritesIn) && Object.hasOwn(spritesIn, name)) return null;
+    return Object.hasOwn(sprites, name) ? name : name;
+  };
+  if (isObj(d.sprites)) {
+    for (const [k, b] of Object.entries(isObj(d.blocks) ? d.blocks : {})) {
+      if (k === '__proto__') { notes.push('block "__proto__" was left out: that name cannot be used'); continue; }
+      if (!isObj(b) || typeof b.art !== 'string') { notes.push(`block "${k}" was left out: it is broken`); continue; }
+      if (Object.hasOwn(blocks, k)) { notes.push(`block "${k}" was left out: you already have a block with that name`); continue; }
+      const art = follows(b.art);
+      if (!art || !Object.hasOwn(sprites, art)) { notes.push(`block "${k}" was left out: its drawing "${b.art}" was not imported`); continue; }
+      blocks[k] = { ...cloneJson(b), art };
+    }
+    for (const [k, v] of Object.entries(isObj(d.reskins) ? d.reskins : {})) {
+      if (k === '__proto__') { notes.push(`redrawn game art "${k}" was left out: that name cannot be used`); continue; }
+      if (typeof v !== 'string') { notes.push(`redrawn game art "${k}" was left out: it is broken`); continue; }
+      if (Object.hasOwn(reskins, k)) { notes.push(`redrawn game art "${k}" was left out: you already redraw that`); continue; }
+      const art = follows(v);
+      if (!art) { notes.push(`redrawn game art "${k}" was left out: its drawing "${v}" was not imported`); continue; }
+      reskins[k] = art;
+    }
+    for (const [gl, f] of Object.entries(isObj(d.foes) ? d.foes : {})) {
+      if (!/^[1-9]$/.test(gl) || !isObj(f)) { notes.push(`enemy ${gl} was left out: it is broken`); continue; }
+      if (Object.hasOwn(foes, gl)) { notes.push(`enemy ${gl} (${f.name || 'theirs'}) was left out: you already have an enemy in slot ${gl}`); continue; }
+      const copy = cloneJson(f);
+      if (typeof copy.sprite === 'string') {
+        const art = follows(copy.sprite);
+        if (!art) { notes.push(`enemy ${gl} (${f.name || 'theirs'}) was left out: its drawing "${copy.sprite}" was not imported`); continue; }
+        copy.sprite = art;
+      }
+      foes[gl] = copy;
+    }
+  }
+  return { sprites, foes, blocks, reskins, imported, notes, rename: Object.fromEntries(rename) };
+}
+
 // A game sprite as a drawing of your own: a deep copy (palette, frames, fps). A game enemy's last
 // frame is its white hit flash, and drawings of your own blink when hit instead, so a last frame
 // that is all white is dropped (`flash` says so).
