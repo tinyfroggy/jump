@@ -122,3 +122,16 @@ test('E6-11: editing one foe field never rewrites valid health or speed', () => 
   assert.equal(normalizeFoe({}).hp, 3, 'missing health keeps its plain default');
   assert.equal(normalizeFoe({}).speed, 1, 'missing speed keeps its plain default');
 });
+
+test('E6-12: stripPersonal removes UNC and Documents-style Windows paths but keeps ordinary text', () => {
+  assert.equal(stripPersonal('\\\\server\\share\\bob\\file'), '');
+  assert.equal(stripPersonal('Documents\\JUMP-work\\my-work.json'), '');
+  assert.equal(stripPersonal('keep Documents\\JUMP-work\\my-work.json please'), 'keep please');
+  assert.equal(stripPersonal('see \\\\server\\share\\bob\\file end'), 'see end');
+  assert.deepEqual(stripPersonal({ p: 'Documents\\JUMP-work\\my-work.json', keep: 'home movie' }), { p: '', keep: 'home movie' });
+  // Ordinary strings with no path in them pass through exactly.
+  for (const s of ['home movie', 'aa/bb', '#fffbd5', 'room at 3,4', '####....']) assert.equal(stripPersonal(s), s, `kept: ${s}`);
+  // The common forms stay stripped.
+  assert.equal(stripPersonal('C:\\Users\\bob\\secret\\file.json'), '');
+  assert.equal(stripPersonal('by bob@example.com'), 'by');
+});

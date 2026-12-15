@@ -28,7 +28,12 @@ const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 // Home paths in either slash direction (a backslash or drive-relative form counts
 // too, D5-17's sibling here), plus a relative home-or-Users path at a word boundary.
-const PATH_RE = /(?:[A-Za-z]:[/\\]*Users[/\\][^\s"'<>]+|[A-Za-z]:\\[^\s"'<>]+|[/\\](?:home|Users|tmp|var|etc)[/\\][^\s"'<>]+|(?<![\w./\\-])(?:home|Users)[/\\][^\s"'<>]+)/g;
+// Also UNC paths (\\server\share\…) and backslash-separated relative Windows paths
+// (Documents\JUMP-work\my-work.json), which no earlier alternative matched even
+// though a shared file promises no file paths at all (E6-12). A generic backslash
+// path needs at least two separators so a stray backslash in ordinary text survives;
+// a Documents path needs only one, in either slash direction.
+const PATH_RE = /(?:[A-Za-z]:[/\\]*Users[/\\][^\s"'<>]+|[A-Za-z]:\\[^\s"'<>]+|[/\\](?:home|Users|tmp|var|etc)[/\\][^\s"'<>]+|(?<![\w./\\-])(?:home|Users)[/\\][^\s"'<>]+|\\\\[^\s"'<>]+|(?<![\w./\\-])[A-Za-z0-9_.\-]+(?:\\[A-Za-z0-9_.\-]+){2,}|(?<![\w./\\-])Documents[/\\][^\s"'<>]+)/g;
 
 // Remove anything personal from a value: e-mail addresses and file paths in strings go,
 // and keys that look like paths / addresses are dropped entirely.
