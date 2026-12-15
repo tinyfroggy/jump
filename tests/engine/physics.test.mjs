@@ -60,6 +60,16 @@ test('P1: vertical overlap moving away is ejected upward, not embedded in the fl
   assert.equal(b.y, 47.5, 'ejected to the band top (50), then moved away 2.5px');
 });
 
+test('P2-1: an embedded body is ejected pure-axis to the nearest free position', () => {
+  const lv = new Level({ cols: 14, rows: 14, solids: [[4, 4, 8, 8]] }); // block x64..144 y64..144
+  const b = body(100, 100, 0, 0); // centre of the block; pure-axis exits of 44px exist left/right/down
+  moveBody(lv, b, STEP);
+  assert.ok(!lv.rectHitsSolid(b.x, b.y, b.w, b.h), `free after eject (x=${b.x} y=${b.y})`);
+  const dx = b.x - 100, dy = b.y - 100;
+  assert.ok(dx === 0 || dy === 0, `pure-axis eject, got dx=${dx} dy=${dy}`);
+  assert.equal(Math.abs(dx) + Math.abs(dy), 44, `nearest pure-axis exit is 44px, got dx=${dx} dy=${dy}`);
+});
+
 test('P1/P4 guard: a free body at the fixed step keeps its exact old trajectory', () => {
   const lv = wallLevel();
   const b = body(70, 32, 300, 0); // 2.5px step into the wall face

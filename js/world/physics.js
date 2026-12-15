@@ -25,10 +25,17 @@ function ejectFromSolid(level, b) {
     { dx: 0, dy: minR * TILE - (b.y + b.h) },
     { dx: 0, dy: (maxR + 1) * TILE - b.y },
   ];
+  // Pure-axis candidates only: each exit is extended along its own axis (the
+  // other component stays 0), tile by tile while the wall continues that way.
+  // The search runs far enough that a free spot is always reached (the level's
+  // own extent is the bound: past the far edge a body is never in solid).
+  const reach = Math.max(32, (level.cols || 0) + (level.rows || 0) + 2);
   const candidates = [];
-  for (let k = 0; k <= 32; k++) for (const e of exits) {
-    const grow = k * TILE, dx = e.dx < 0 ? e.dx - grow : e.dx + grow, dy = e.dy < 0 ? e.dy - grow : e.dy + grow;
-    candidates.push({ dx, dy, d: Math.abs(dx + dy) });
+  for (let k = 0; k <= reach; k++) for (const e of exits) {
+    const grow = k * TILE;
+    const dx = e.dx !== 0 ? e.dx + Math.sign(e.dx) * grow : 0;
+    const dy = e.dy !== 0 ? e.dy + Math.sign(e.dy) * grow : 0;
+    candidates.push({ dx, dy, d: Math.abs(dx) + Math.abs(dy) });
   }
   candidates.sort((a, c) => a.d - c.d);
   for (const cand of candidates) {
