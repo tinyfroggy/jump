@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { existsSync } from 'node:fs';
 import { cp, mkdtemp, readFile, realpath, writeFile, mkdir, rename, copyFile, readdir, rm, stat, unlink } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -194,7 +195,14 @@ async function loadWork() {
   catch { SHIPPED = parseData(await readFile(CUSTOM_FILE, 'utf8')); await putFileAtomic(SHIPPED_FILE, JSON.stringify(SHIPPED, null, 1)); }
   const here = parseData(await readFile(CUSTOM_FILE, 'utf8'));
   let work;
-  try { work = JSON.parse(await readFile(WORK_FILE, 'utf8')); } catch (e) {
+  try {
+    work = JSON.parse(await readFile(WORK_FILE, 'utf8'));
+    // A my-work.json from another file version (or not an object at all) is never loaded
+    // back in: the merge/import tools refuse version != 1, and so does this copy (D3-3).
+    // Thrown here, it takes the unread-file path below: kept in backups, editors start clean.
+    if (!work || typeof work !== 'object' || Array.isArray(work)) throw new Error('that file does not hold editor work (it is not an object)');
+    if (work.version !== undefined && work.version !== 1) throw new Error(`that file uses file version ${JSON.stringify(work.version)}, this copy understands version 1`);
+  } catch (e) {
     if (e.code !== 'ENOENT') { console.error(`${WORK_FILE} could not be read (${e.message}): a copy is kept in backups.`); await backup('-unread'); }
     // No work file (yet): what this copy already holds beyond its own data becomes your work.
     if (!same(here, SHIPPED)) await keepWork(here);
@@ -217,6 +225,38 @@ async function loadWork() {
   console.error(`Your editor work does not fit this version of the game, so the editors start from its own data.\n${r.errors.join('\n')}\nYour work is kept in ${join(WORK, 'backups')} (the file ending in -did-not-fit): send it to the game's developer.`);
 }
 
+// Host allowlist for every route, static tree included (D3-7): a page on another origin
+// whose name resolves to loopback (DNS rebinding) must not read the served tree, and the
+// dev API must not answer it either. Only the loopback names (and this HOST, if the server
+// was bound to a specific name/address) with this server's port are accepted; an explicit
+// HOST=0.0.0.0/:: bind is the operator opting into LAN serving, so any name with the right
+// port is accepted there. An absolute-form target's own host is the authority.
+const hostOk = req => {
+  const bindsAll = HOST === '0.0.0.0' || HOST === '::';
+  let host = req.headers.host || '';
+  if (/^https?:\/\//i.test(req.url || '')) {
+    try { host = new URL(req.url).host; } catch { return false; }
+  }
+  if (!host) return bindsAll;
+  host = host.toLowerCase();
+  let name = host, portPart = null;
+  if (name.startsWith('[')) {
+    const end = name.indexOf(']');
+    if (end < 0) return false;
+    if (name[end + 1] === ':') portPart = name.slice(end + 2);
+    name = name.slice(1, end);
+  } else if ((name.match(/:/g) || []).length === 1) {
+    const i = name.lastIndexOf(':');
+    portPart = name.slice(i + 1);
+    name = name.slice(0, i);
+  }
+  name = name.replace(/\.$/, '');
+  if (portPart != null && Number(portPart) !== PORT) return false;
+  if (bindsAll) return true;
+  if (portPart == null && PORT !== 80) return false;
+  const bound = HOST.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  return ['127.0.0.1', 'localhost', '::1', bound].includes(name);
+};
 const loopback = req => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
 const sameOrigin = req => !req.headers.origin || /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(req.headers.origin) && req.headers.origin.endsWith(`:${PORT}`);
 const json = (res, code, body) => res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
@@ -258,8 +298,12 @@ async function playData(req, res) {
     let had = null;
     try { had = JSON.parse(await readFile(file, 'utf8')); } catch { /* none yet */ }
     if (had && had.created && had.created !== data.created) {
+      // The digit tag can repeat (two starts in the same second, or created values that
+      // differ only past digit 14): never rename onto an existing log and destroy it (D3-9).
       const tag = String(had.created).replace(/[^0-9]/g, '').slice(0, 14) || stamp();
-      await rename(file, join(dir, `${kind}-${tag}.json`));
+      let name = `${kind}-${tag}.json`, n = 2;
+      while (existsSync(join(dir, name))) name = `${kind}-${tag}-${n++}.json`;
+      await rename(file, join(dir, name));
     }
     const tmp = `${file}.${process.pid}-${Date.now()}-${randomUUID()}.tmp`;
     try {
@@ -284,15 +328,33 @@ const SECTION_TYPES = { version: 'number', rooms: 'object', overrides: 'object',
 // tool's room-id pattern — not by this blanket shape ban (E3-5 made the two disagree, so a
 // legal drawing could never be saved through the browser editors).
 const BAD_DATA_KEYS = new Set(['__proto__']);
-function badDataKey(v, seen = new Set()) {
-  if (!v || typeof v !== 'object' || seen.has(v)) return null;
-  seen.add(v);
-  for (const k of Object.keys(v)) {
-    if (BAD_DATA_KEYS.has(k)) return k;
-    const b = badDataKey(v[k], seen);
-    if (b) return b;
+// Iterative, not recursive: JSON.parse accepts nesting thousands of levels deep, and a
+// recursive walk answered those with a plaintext 500 stack overflow instead of a 400 (D3-4).
+function badDataKey(v) {
+  const seen = new Set(), stack = [v];
+  while (stack.length) {
+    const cur = stack.pop();
+    if (!cur || typeof cur !== 'object' || seen.has(cur)) continue;
+    seen.add(cur);
+    for (const k of Object.keys(cur)) {
+      if (BAD_DATA_KEYS.has(k)) return k;
+      stack.push(cur[k]);
+    }
   }
   return null;
+}
+// Editor data nests a handful of levels (rooms -> room -> map rows); anything past 100 is
+// not editor data, and refusing it here keeps every later walk (stringify included) shallow.
+function dataTooDeep(v, limit = 100) {
+  const seen = new Set(), stack = [[v, 0]];
+  while (stack.length) {
+    const [cur, depth] = stack.pop();
+    if (!cur || typeof cur !== 'object' || seen.has(cur)) continue;
+    if (depth > limit) return true;
+    seen.add(cur);
+    for (const k of Object.keys(cur)) stack.push([cur[k], depth + 1]);
+  }
+  return false;
 }
 function customDataError(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return `data must be an object with only: ${CUSTOM_KEYS.join(', ')}`;
@@ -304,6 +366,10 @@ function customDataError(data) {
     if (t === 'array' && !Array.isArray(v)) return `data.${k} must be a list`;
     if (t === 'object' && (!v || typeof v !== 'object' || Array.isArray(v))) return `data.${k} must be an object`;
   }
+  // Version 1 is the only file version this copy understands (the merge/import tools refuse
+  // anything else): never write a version the game's own importers would refuse (D3-3).
+  if ('version' in data && data.version !== 1) return `data.version must be 1 (got ${data.version})`;
+  if (dataTooDeep(data)) return 'data is nested too deeply';
   const badKey = badDataKey(data);
   if (badKey) return `data contains the forbidden key "${badKey}"`;
   return null;
@@ -349,7 +415,16 @@ const OLD_EDITOR_PAGES = {
 // unexpected is a 500, and the server keeps serving.
 const server = createServer(async (req, res) => {
   try {
+    if (!hostOk(req)) { res.writeHead(403).end('Forbidden'); return; }
+    // "//" (or "///") is not a host, it is the root with extra slashes: collapse the leading
+    // run before any URL parsing, which otherwise throws Invalid URL for an empty host (D3-5).
+    if ((req.url || '').startsWith('//')) req.url = '/' + req.url.replace(/^\/+/, '');
     if (req.url.startsWith('/__dev/')) return await devApi(req, res);
+    // Static paths are reads: anything but GET/HEAD is a 405, never a 200 with the body (D3-6).
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { Allow: 'GET, HEAD' }).end('Method not allowed');
+      return;
+    }
     const moved = OLD_EDITOR_PAGES[new URL(req.url, 'http://localhost').pathname];
     if (moved) { res.writeHead(301, { Location: moved + new URL(req.url, 'http://localhost').search }).end(); return; }
     const file = resolvePath(req.url);
@@ -376,11 +451,18 @@ const server = createServer(async (req, res) => {
       res.writeHead(404).end('Not found');
     }
   } catch (e) {
-    if (e instanceof URIError) { if (!res.headersSent) res.writeHead(400).end('Bad request'); return; }
+    if (e instanceof URIError || (e instanceof TypeError && e.code === 'ERR_INVALID_URL')) { if (!res.headersSent) res.writeHead(400).end('Bad request'); return; }
     console.error(e);
     if (!res.headersSent) res.writeHead(500).end('Internal error');
     else if (!res.writableEnded) res.end();
   }
+});
+
+// A listen failure (port in use, a privileged port, a bad HOST) is one plain line and an
+// exit, never an unhandled 'error' stack trace (D3-11, serve part).
+server.on('error', e => {
+  console.error(`Jump dev server could not listen on ${HOST}:${PORT}: ${publicError(e)}`);
+  process.exit(1);
 });
 
 // A broken JUMP_WORK (a file where the folder should be, my-work.json as a directory, an

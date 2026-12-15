@@ -192,6 +192,9 @@ const framesBad = frames => !Array.isArray(frames) || !frames.length
   || frames.some(f => !Array.isArray(f) || !f.length || f.some(r => typeof r !== 'string' || !r.length || r.length !== f[0].length))
   || frames.some(f => f[0].length !== frames[0][0].length || f.length !== frames[0].length);
 export function checkArt(R, errors) {
+  // Version 1 is the only custom-data file version this copy understands; anything else is
+  // a named error here too, so a hand-edited version can never be stamped into the maps (D3-3).
+  if (CUSTOM.version !== 1) errors.push(`version: this copy understands version 1 (got ${JSON.stringify(CUSTOM.version)})`);
   // Each section must be the map the editors write; a wrong-typed section is named once here
   // and read as empty, instead of throwing or silently dropping the entries it should hold.
   const section = (name, v) => { if (!isObj(v)) { errors.push(`${name}: must be an object`); return {}; } return v; };

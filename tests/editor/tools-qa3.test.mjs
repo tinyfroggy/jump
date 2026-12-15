@@ -2,8 +2,10 @@
 // developer tools. Each test names the finding it pins; plain node:test only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer, connect } from 'node:net';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,6 +50,180 @@ test('tools QA3: tools run when invoked via a symlink or an encoded path (D3-1)'
     assert.match(out(spoiler), /playwright-core not found/, `spoiler-map attempted chromium:\n${out(spoiler).slice(0, 400)}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// --- dev server (D3-3..D3-7, D3-9, and the serve.mjs part of D3-11) -------------
+const freePort = () => new Promise((res, rej) => {
+  const s = createServer();
+  s.once('error', rej);
+  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
+});
+const httpReq = (port, path, { method = 'GET', body = null, headers = {} } = {}) => new Promise((res, rej) => {
+  const q = request({ host: '127.0.0.1', port, path, method, headers }, r => {
+    let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, headers: r.headers, body: t }));
+  });
+  q.on('error', rej);
+  q.end(body);
+});
+// A raw-socket request, for targets http.request would normalise away (//, absolute-form).
+const rawReq = (port, requestLine, headers = {}) => new Promise((res, rej) => {
+  const sock = connect({ host: '127.0.0.1', port }, () => {
+    const hs = Object.entries({ Host: `127.0.0.1:${port}`, Connection: 'close', ...headers }).map(([k, v]) => `${k}: ${v}`).join('\r\n');
+    sock.write(`${requestLine}\r\n${hs}\r\n\r\n`); // not end(): the server answers then closes (Connection: close)
+  });
+  let t = '';
+  sock.on('data', d => t += d);
+  sock.on('end', () => res({ status: Number((t.match(/^HTTP\/1\.[01] (\d+)/) || [])[1]), body: t }));
+  sock.on('error', rej);
+});
+function serveSandbox() {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-qa3-serve-'));
+  cpSync(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
+  cpSync(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
+  return dir;
+}
+async function spawnServe(env = {}, dir = ROOT) {
+  const port = await freePort();
+  const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port), ...env }, stdio: 'pipe' });
+  let log = '';
+  srv.stdout.on('data', d => log += d);
+  srv.stderr.on('data', d => log += d);
+  let up = false;
+  for (let i = 0; i < 80 && !up && srv.exitCode === null; i++) {
+    try { up = (await httpReq(port, '/__dev/ping')).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
+  }
+  return { srv, port, up, log: () => log };
+}
+
+test('tools QA3: dev server refuses version != 1 (D3-3), deep JSON is a JSON 400 (D3-4), // is not a 500 (D3-5), static methods are 405 (D3-6), foreign Host is 403 (D3-7)', async () => {
+  const { srv, port, up } = await spawnServe();
+  const customFile = join(ROOT, 'js/works/custom-data.js');
+  const beforeBytes = readFileSync(customFile);
+  const post = (body, headers = {}) => httpReq(port, '/__dev/custom', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+  try {
+    assert.ok(up, 'server starts');
+    // D3-3: any finite number used to pass, and a real save wrote version 999 to disk,
+    // which the merge/import tools refuse. A string still gets the old type message.
+    for (const v of [999, 0, -5, 1.5, 2]) {
+      const r = await post({ data: { version: v }, check: true });
+      assert.equal(r.status, 400, `version ${v} -> ${r.status} ${r.body.slice(0, 160)}`);
+      assert.match(r.body, /version must be 1/, `version ${v} message`);
+    }
+    const str = await post({ data: { version: '1' }, check: true });
+    assert.equal(str.status, 400, `version "1" -> ${str.status}`);
+    assert.match(str.body, /data\.version must be a number/);
+    assert.equal((await post({ data: { version: 1 }, check: true })).status, 200, 'version 1 still checks');
+    // D3-4: 5000-deep nesting must be a JSON 400, never a plaintext 500 stack overflow.
+    const deep = `{"check":true,"data":{"rooms":{"A9":${'{"a":'.repeat(5000)}1${'}'.repeat(5000)}}}}`;
+    const dr = await post(deep);
+    assert.equal(dr.status, 400, `deep nesting -> ${dr.status} ${dr.body.slice(0, 160)}`);
+    assert.match(dr.headers['content-type'] || '', /application\/json/, 'deep answer is JSON');
+    assert.match(dr.body, /nested too deeply|too deep/i, `deep message: ${dr.body.slice(0, 160)}`);
+    assert.equal((await httpReq(port, '/__dev/ping')).status, 200, 'server survives deep nesting');
+    // D3-5: // and /// used to throw Invalid URL -> plaintext 500.
+    for (const target of ['//', '///']) {
+      const r = await rawReq(port, `GET ${target} HTTP/1.1`);
+      assert.notEqual(r.status, 500, `${target} -> ${r.status} ${r.body.slice(0, 120)}`);
+      assert.ok(r.status === 200 || r.status === 400, `${target} -> ${r.status}`);
+    }
+    const idx = await rawReq(port, 'GET //index.html HTTP/1.1');
+    assert.equal(idx.status, 200, `//index.html -> ${idx.status}`);
+    // D3-6: non-GET/HEAD methods on static paths used to return 200 with the body.
+    for (const m of ['POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS']) {
+      const r = await httpReq(port, '/index.html', { method: m, body: m === 'POST' ? 'x' : null });
+      assert.equal(r.status, 405, `${m} /index.html -> ${r.status}`);
+      assert.doesNotMatch(r.body, /<!doctype/i, `${m} must not return the file body`);
+    }
+    assert.equal((await httpReq(port, '/index.html')).status, 200, 'GET still serves');
+    const head = await httpReq(port, '/index.html', { method: 'HEAD' });
+    assert.equal(head.status, 200);
+    assert.equal(head.body, '', 'HEAD still has no body');
+    // D3-7: a foreign Host (DNS rebinding) must not read the tree or the dev API.
+    for (const [path, headers] of [
+      ['/', { Host: 'evil.example' }],
+      ['/', { Host: `evil.example:${port}` }],
+      ['/js/works/custom-data.js', { Host: 'evil.example' }],
+      ['/__dev/ping', { Host: 'evil.example' }],
+      ['/', { Host: `127.0.0.1:${port + 1}` }],
+    ]) {
+      const r = await httpReq(port, path, { headers });
+      assert.equal(r.status, 403, `${path} Host=${headers.Host} -> ${r.status}`);
+    }
+    const abs = await rawReq(port, 'GET http://evil.example/ HTTP/1.1');
+    assert.equal(abs.status, 403, `absolute-form evil host -> ${abs.status}`);
+    assert.equal((await httpReq(port, '/__dev/ping', { headers: { Host: `localhost:${port}` } })).status, 200, 'localhost Host still works');
+  } finally {
+    srv.kill();
+    if (!readFileSync(customFile).equals(beforeBytes)) writeFileSync(customFile, beforeBytes);
+  }
+});
+
+test('tools QA3: JUMP_WORK reload refuses version != 1 and analytics rotation never overwrites a log (D3-3, D3-9)', async () => {
+  const work = mkdtempSync(join(tmpdir(), 'jump-qa3-work-'));
+  const sandboxDir = serveSandbox();
+  writeFileSync(join(work, 'my-work.json'), JSON.stringify({
+    version: 999,
+    sprites: { MAGICQA3SPRITE: { palette: { '.': null, a: '#ff0000' }, frames: [['aa', 'a.']] } },
+  }));
+  const { srv, port, up, log } = await spawnServe({ JUMP_WORK: work }, sandboxDir);
+  try {
+    assert.ok(up, `server starts (log: ${log().slice(0, 300)})`);
+    assert.doesNotMatch(log(), /editor work is back in/, 'version 999 work is not loaded back in');
+    assert.match(log(), /version 999|could not be read/, `plain version message:\n${log()}`);
+    noStack(log());
+    assert.doesNotMatch(readFileSync(join(sandboxDir, 'js/works/custom-data.js'), 'utf8'), /MAGICQA3SPRITE/, 'version 999 work was not applied to the copy');
+    assert.ok(existsSync(join(work, 'backups')) && readdirSync(join(work, 'backups')).some(f => f.endsWith('-unread.json')), 'the refused work file is kept as a backup');
+    // D3-9: three created values with the same digit tag must all survive rotation.
+    const post = (created, marker) => httpReq(port, '/__dev/analytics', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'game', data: { created, events: [{ marker }] } }),
+    });
+    for (const [created, marker] of [['2026-01-01T01', 'AAA111'], ['2026-01-01 01', 'BBB222'], ['2026/01/01 01', 'CCC333']]) {
+      assert.equal((await post(created, marker)).status, 200, `analytics ${marker}`);
+    }
+    const all = readdirSync(join(work, 'play-data')).map(f => readFileSync(join(work, 'play-data', f), 'utf8')).join('\n');
+    for (const marker of ['AAA111', 'BBB222', 'CCC333']) assert.match(all, new RegExp(marker), `${marker} preserved after rotation`);
+  } finally {
+    srv.kill();
+    rmSync(work, { recursive: true, force: true });
+    rmSync(sandboxDir, { recursive: true, force: true });
+  }
+});
+
+test('tools QA3: the map author refuses custom data with version != 1 (D3-3 sibling)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-qa3-author-'));
+  cpSync(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
+  cpSync(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
+  try {
+    const empty = { version: 999, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
+    writeFileSync(join(dir, 'js/works/custom-data.js'), `export default ${JSON.stringify(empty)};\n`);
+    const r = spawnSync(process.execPath, ['tools/works/author-works.mjs', '--check'], { cwd: dir, encoding: 'utf8', timeout: 60000 });
+    const s = out(r);
+    assert.notEqual(r.status, 0, `version 999 refused:\n${s}`);
+    assert.match(s, /version/, `message names the version:\n${s}`);
+    noStack(s);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('tools QA3: a dev server that cannot listen says so in one plain line, no stack (D3-11 serve)', async () => {
+  const port = await freePort();
+  const holder = createServer();
+  await new Promise(res => holder.listen(port, '127.0.0.1', res));
+  try {
+    const r = spawnSync(process.execPath, ['tools/serve.mjs'], {
+      cwd: ROOT, encoding: 'utf8', timeout: 30000, env: { ...process.env, PORT: String(port) },
+    });
+    const s = out(r);
+    assert.notEqual(r.status, 0, `second server exits non-zero:\n${s}`);
+    assert.match(s, /EADDRINUSE|address already in use/, `names the listen failure:\n${s}`);
+    assert.doesNotMatch(s, /\n\s+at\s/, `no stack trace:\n${s}`);
+  } finally {
+    await new Promise(res => holder.close(res));
   }
 });
 
