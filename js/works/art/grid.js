@@ -54,8 +54,43 @@ const CRUMBLE_KIND = 3, GATE_KIND = 8;
 // every shipped painter draws crumble and gate cells as air either way and hashing all of
 // them would repaint identical plates on every crumble cycle or gate opening. Cells with no
 // live solid array count as solid.
+// Per-level signature cache (R4-3): richGrid() runs once per rendered frame, and hashing every
+// glyph char + kind byte of B1 (90x170) cost ~0.3 ms of its ~1.2 ms frame. The cache is
+// validated by the cheap signals that cover every mutation the Works performs on a level:
+// the glyph array and its row references (a new live map or an edited row, never in-place
+// edits), the kind array reference plus the broken-wall set (the only kind writer in the
+// Works is breakWall/level refresh, both of which flip a wall's broken flag), gatesOpen, and
+// the live solid flags of exactly the cells the signature hashes. A new level instance (built
+// on every room entry) starts uncached.
+const sigCache = new WeakMap();
+function brokenKeyOf(level) {
+  let s = '';
+  const cracked = level.cracked || [];
+  for (let i = 0; i < cracked.length; i++) if (cracked[i] && cracked[i].broken) s += i + ',';
+  return s;
+}
+function solidKeyOf(level, cells) {
+  if (!level.solid) return '';
+  let s = '';
+  for (const i of cells) s += level.solid[i] === 1 ? '1' : '0';
+  return s;
+}
+function sameRows(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < b.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
 export function gridSignature(level, liveCells = null) {
   if (!level || !level.glyph) return '0';
+  const painted = liveCells != null;
+  const given = painted ? [...liveCells].sort((a, b) => a - b) : null;
+  const mode = painted ? `p:${given.join(',')}` : 'full';
+  let per = sigCache.get(level);
+  if (!per) { per = new Map(); sigCache.set(level, per); }
+  const hit = per.get(mode);
+  if (hit && hit.glyph === level.glyph && hit.kind === level.kind && hit.cols === level.cols && hit.rows === level.rows
+    && hit.brokenKey === brokenKeyOf(level) && hit.gatesOpen === level.gatesOpen
+    && sameRows(hit.rowRefs, level.glyph) && hit.solidKey === solidKeyOf(level, hit.cells)) return hit.sig;
   let h = 5381;
   const mix = n => { h = (((h << 5) + h) ^ n) >>> 0; };
   mix(level.cols || 0); mix(level.rows || 0);
@@ -74,12 +109,18 @@ export function gridSignature(level, liveCells = null) {
     if (w && w.broken) { mix(i + 1); mix((w.c || 0) + 1); mix((w.r || 0) + 1); }
   }
   const solid = level.solid;
+  let cells = given;
   if (solid) {
-    const cells = liveCells ?? liveCellIndices(level);
-    const ordered = [...cells].sort((a, b) => a - b);
-    for (const i of ordered) { mix(i + 1); mix(solid[i] === 1 ? 1 : 7); }
+    cells = given ?? [...liveCellIndices(level)].sort((a, b) => a - b);
+    for (const i of cells) { mix(i + 1); mix(solid[i] === 1 ? 1 : 7); }
   }
-  return h.toString(36);
+  const sig = h.toString(36);
+  per.set(mode, {
+    sig, glyph: level.glyph, rowRefs: [...level.glyph], kind: level.kind,
+    cols: level.cols, rows: level.rows, brokenKey: brokenKeyOf(level),
+    gatesOpen: level.gatesOpen, cells: cells ?? [], solidKey: solidKeyOf(level, cells ?? []),
+  });
+  return sig;
 }
 function liveCellIndices(level) {
   const out = [], cols = level.cols || 0, kind = level.kind, map = level.glyph;
