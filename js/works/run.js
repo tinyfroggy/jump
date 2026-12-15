@@ -120,6 +120,11 @@ const collectIds = roomIds => {
 // local column (L/R) or row (T/B) of the opening tiles; a..b the span along it. Walls can be inside
 // an L-shaped room's bounding box, so doors are crossed by position, not by leaving the bounds.
 const SOLIDS = new Set(['#', '%', 'X', 'Y', 'A', 'G', 'H']);
+// Floor a saved rest may stand on forever: stone, cracked stone, an anchor block, a closed
+// shutter (liveMap has already turned 'H' into '#' or '.') or a plank. '%' crumbles away
+// 0.45 s after it is stood on (js/chapter/room-level.js CRUMBLE) and 'G' gates open —
+// neither can hold a respawn point (S4-2).
+const PERMANENT_FLOOR = new Set(['#', 'X', 'Y', 'A', 'H', '=']);
 
 const parsed = new Map();
 export function parseRoom(id) {
@@ -302,7 +307,7 @@ export function startWorks(world, mode = 'continue', opts = {}) {
   let data = null, readFailed = false, unsupported = false, backupFailed = false, clearFailed = false;
   if (mode === 'continue') {
     const st = loadSaveState(idsOf(w), w);
-    if (st.status === 'ok') data = st.value;
+    if (st.status === 'ok') { data = st.value; if (st.backupFailed) backupFailed = true; } // a newer stage copy could not be backed up (S4-1): go no-save like a New Game over an unbacked record
     else if (st.status === 'unavailable') readFailed = true;
     else if (st.status === 'unsupported') unsupported = true; // already backed up by loadSaveState
   } else if (!opts.dev) backupFailed = preserveUnsupportedSave(w) === false; // an explicit New Game: back up a newer record before clearing it
@@ -384,12 +389,13 @@ function sanitize(cp, w, flags = null) {
     // under ceiling spikes) must not spawn the player into the hazard.
     const ok = (cc, rr) => { const t = cell(cc, rr); return t !== null && !SOLIDS.has(t) && !'^v<>~'.includes(t); };
     for (let rr = r0; rr <= r1; rr++) for (let cc = c0; cc <= c1; cc++) if (!ok(cc, rr)) return wakePoint(w);
-    // And there must be floor directly under both feet (stone or plank): a rest saved over
-    // open air — its floor removed by a later redesign — would otherwise spawn the player
-    // into a fall (possibly onto a hazard two rows down) on every respawn, forever.
+    // And there must be permanent floor directly under both feet (stone or plank, never a
+    // crumble or a gate): a rest saved over open air — its floor removed by a later
+    // redesign — would otherwise spawn the player into a fall (possibly onto a hazard two
+    // rows down) on every respawn, forever (S4-2).
     for (let cc = c0; cc <= c1; cc++) {
       const under = cell(cc, r1 + 1);
-      if (under === null || (!SOLIDS.has(under) && under !== '=')) return wakePoint(w);
+      if (under === null || !PERMANENT_FLOOR.has(under)) return wakePoint(w);
     }
     return cp;
   } catch { /* fall through */ }
