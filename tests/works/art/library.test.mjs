@@ -50,6 +50,7 @@ test('effect art transforms to the requested position; accessibility hides light
   const previousDocument = globalThis.document;
   const canvases = canvasDocument();
   const old = { ...ENV_OPTS };
+  const oldSprites = CUSTOM.sprites;
   try {
     CUSTOM.sprites = { prop: drawing };
     forgetArt();
@@ -81,7 +82,7 @@ test('effect art transforms to the requested position; accessibility hides light
     assert.ok(canvases.length > 0);
   } finally {
     Object.assign(ENV_OPTS, old);
-    CUSTOM.sprites = {};
+    CUSTOM.sprites = oldSprites;
     forgetArt();
     if (previousDocument === undefined) delete globalThis.document;
     else globalThis.document = previousDocument;
