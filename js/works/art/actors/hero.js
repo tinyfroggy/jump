@@ -456,14 +456,35 @@ function swing(g, x, y, ang, dir, floor) {
   g.restore();
 }
 // The blade's angle in the current frame: aimed and sweeping through a slash, else the pose's rest.
-function bladeAngle(h, pose, dir) {
+// at: the point of the slash to read (0..1), the live one when left out.
+function bladeAngle(h, pose, dir, at) {
   const sl = h.slash;
   if (sl && sl.ang != null) {
-    const k = Math.max(0, Math.min(1, (sl.t || 0) / SWORD.slashTime)), sd = sl.flip ? -1 : 1;
+    const k = at ?? Math.max(0, Math.min(1, (sl.t || 0) / SWORD.slashTime)), sd = sl.flip ? -1 : 1;
     const a = sl.ang + sd * SWORD.sweep * (2 * k - 1);
     return dir < 0 ? Math.PI - a : a;     // a world angle, put into the hero's facing
   }
   return REST[pose] ?? .45;
+}
+// The slash trail: an ice crescent swept by the blade from where the cut began to where the blade
+// is now, brightest at the blade and fading behind it, traced at the blade's own length.
+function trail(g, x, y, h, pose, dir) {
+  const sl = h.slash;
+  if (!sl || sl.ang == null) return;
+  const now = Math.max(0, Math.min(1, (sl.t || 0) / SWORD.slashTime)), from = Math.max(0, now - .75);
+  const steps = Math.max(4, Math.ceil(SWORD.sweep * 2 * (now - from) * (BLADE_L + 2) * 1.5));   // about a step per pixel of the rim
+  g.save();
+  for (let j = 0; j <= steps; j++) {
+    const k = from + (now - from) * (j / steps), a = bladeAngle(h, pose, dir, k), c = Math.cos(a) * dir, s = Math.sin(a);
+    const age = 1 - j / steps;                       // 0 at the blade, 1 at the start of the cut
+    g.globalAlpha = Math.max(0, .95 - age * .8) * (1 - now * .5);
+    for (let r = BLADE_L - 8; r <= BLADE_L + 1; r++) {
+      const edge = r >= BLADE_L - 1, inner = r < BLADE_L - 5;
+      if (inner && age > .5) continue;
+      box(g, edge ? (age < .3 ? C.w : C.o) : inner ? C.d : C.O, Math.round(x + c * r), Math.round(y + s * r));
+    }
+  }
+  g.restore();
 }
 HERO.blade = true;   // the hero draws his own sword; renderSword skips its generic blade
 
@@ -492,7 +513,8 @@ HERO.draw = (g, world, h) => {
   const at = ([u, v]) => [flip ? x + (W >> 1) - 1 - u : ox + u, oy + v];
   {
     const [bx, by] = at(m.hand);
-    swing(g, bx, by, bladeAngle(h, pose, dir), dir, h.grounded || pose === 'rest' ? y : null);
+    if (live) trail(g, bx, by, h, pose, dir);
+    swing(g, bx, by, bladeAngle(h, pose, dir), dir, h.grounded && !h.slash || pose === 'rest' ? y : null);
   }
   if (!live) return true;
   // The optic streaks behind him at speed and flares while he dashes or cuts.
