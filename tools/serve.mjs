@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
-import { cp, mkdtemp, readFile, realpath, writeFile, mkdir, rename, copyFile, readdir, rm, stat, unlink } from 'node:fs/promises';
+import { cp, lstat, mkdtemp, readFile, readlink, realpath, writeFile, mkdir, rename, copyFile, readdir, rm, stat, unlink } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -52,25 +52,74 @@ function resolvePath(url) {
 // read below still answers 404 (or the folder redirect) exactly as before.
 async function servedFile(file) {
   let real;
-  try { real = await realpath(file); } catch { return file; }
+  try { real = await realpath(file); } catch {
+    // Missing file, broken link or loop: containment is decided by the
+    // nearest existing ancestor (and by a symlink's own target when the file
+    // itself is a link), so a link to an outside directory is 403 even when
+    // the requested index.html inside it does not exist, while a broken link
+    // to a missing inside file stays a plain 404 (D5-16).
+    try {
+      const lst = await lstat(file).catch(() => null);
+      if (lst?.isSymbolicLink()) {
+        const target = resolve(dirname(file), await readlink(file));
+        let treal;
+        try { treal = await realpath(target); } catch { treal = target; }
+        const trel = relative(ROOT_REAL, treal);
+        if (!trel || trel === '..' || trel.startsWith('..' + sep) || isAbsolute(trel)) return null;
+        if (trel.split(sep).some(s => s.startsWith('.'))) return null;
+        return file;
+      }
+    } catch { /* fall through to the ancestor walk */ }
+    let dir = dirname(file);
+    for (;;) {
+      try {
+        const rdir = await realpath(dir);
+        const rel = relative(ROOT_REAL, rdir);
+        if (rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) return null;
+        if (rel && rel.split(sep).some(s => s.startsWith('.'))) return null;
+        return file;
+      } catch {
+        const parent = dirname(dir);
+        if (parent === dir) return file;
+        dir = parent;
+      }
+    }
+  }
   const rel = relative(ROOT_REAL, real);
   if (!rel || rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) return null;
   if (rel.split(sep).some(s => s.startsWith('.'))) return null;
+  // Non-regular files (FIFO, device, socket) are never read: readFile on a
+  // FIFO blocks until a writer appears, pinning the connection (D5-16).
+  try { const st = await stat(real); if (!st.isFile() && !st.isDirectory()) return null; } catch { return file; }
   return real;
 }
 // An error safe to show in the browser: no absolute path of this copy, no stack frames.
 function cleanLines(text) {
-  const out = []; let skip = 0;
-  for (const l of String(text).split('\n')) {
-    if (skip > 0) { skip--; continue; } // the source line and caret under a file:// location line
-    if (l.includes(ROOT_PREFIX) || /^file:\/\//.test(l)) { skip = 2; continue; }
-    if (/^\s+(at\s|\^+)/.test(l)) continue;
+  const lines = String(text).split('\n'), out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (/^\s+(at\s|\^+)/.test(l)) continue; // stack frames and carets
+    const t = l.trim();
+    // A pure location line (Node's `file://…:line:col` header over a syntax
+    // error): drop it, plus the source line and caret under it when they
+    // follow. Every other line is kept with its paths redacted (D5-7) —
+    // dropping any line that merely mentions this checkout (and the two
+    // after it) silently swallowed real author errors, once all of them.
+    if (!/\s/.test(t) && /:\d+(?::\d+)?$/.test(t) && (t.startsWith('file://') || t.startsWith('/'))) {
+      if (/^\s*\^+\s*$/.test(lines[i + 1] || '')) i += 1;
+      else if (/^\s*\^+\s*$/.test(lines[i + 2] || '')) i += 2;
+      continue;
+    }
     // The throwaway validation copy (tmpdir()/jump-custom-…, authorInCopy below)
     // is not this checkout, but naming it leaks the editor user's temp folder
     // (on Windows: their profile path) into the browser error (D4-10).
-    const c = l.split(ROOT_PREFIX).join('').split(ROOT).join('').split(WORK || '\0').join('')
+    // WORK is replaced whole by a token (D5-7): hollowing it out turned
+    // `<work>/backups` into a misleading absolute-looking `/backups`.
+    let c = l;
+    if (WORK) c = c.split(`file://${WORK}`).join('JUMP_WORK').split(WORK).join('JUMP_WORK');
+    c = c.split(`file://${ROOT_PREFIX}`).join('').split(ROOT_PREFIX).join('').split(ROOT).join('')
       .replace(/[^\s"']*jump-custom-[A-Za-z0-9]+/g, '');
-    if (c.trim() && !/^\d+ errors$/.test(c) && !/^Node\.js v/.test(c)) out.push(c);
+    if (c.trim() && !/^\d+ errors$/.test(c.trim()) && !/^Node\.js v/.test(c.trim())) out.push(c);
   }
   return out;
 }
@@ -391,8 +440,9 @@ function customDataError(data) {
 async function devApi(req, res) {
   if (!loopback(req) || !sameOrigin(req)) return json(res, 403, { ok: false, errors: ['loopback and same origin only'] });
   // Route on the pathname alone: a query string (cache-buster, proxy) must not turn a
-  // working ping/custom/analytics call into a 404 "no dev server".
-  const path = new URL(req.url, 'http://localhost').pathname;
+  // working ping/custom/analytics call into a 404 "no dev server". Decoded, like
+  // static routing (D5-13): /__dev/%70ing is the ping route.
+  const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
   if (path === '/__dev/ping') return json(res, 200, { ok: true, editor: 1, work: !!WORK });
   if (path === '/__dev/analytics' && req.method === 'POST') return playData(req, res);
   if (path !== '/__dev/custom' || req.method !== 'POST') return json(res, 404, { ok: false, errors: ['unknown'] });
@@ -432,13 +482,18 @@ const server = createServer(async (req, res) => {
     // "//" (or "///") is not a host, it is the root with extra slashes: collapse the leading
     // run before any URL parsing, which otherwise throws Invalid URL for an empty host (D3-5).
     if ((req.url || '').startsWith('//')) req.url = '/' + req.url.replace(/^\/+/, '');
-    if (req.url.startsWith('/__dev/')) return await devApi(req, res);
+    // Route on the decoded pathname parsed as a URL (D5-13): an absolute-form
+    // target (`GET http://localhost:8080/__dev/ping`) and percent-encoded
+    // spellings reach the dev API exactly as static routing reads them.
+    // A malformed encoding throws URIError into the 400 below.
+    const requestPath = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+    if (requestPath.startsWith('/__dev/')) return await devApi(req, res);
     // Static paths are reads: anything but GET/HEAD is a 405, never a 200 with the body (D3-6).
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { Allow: 'GET, HEAD' }).end('Method not allowed');
       return;
     }
-    const moved = OLD_EDITOR_PAGES[new URL(req.url, 'http://localhost').pathname];
+    const moved = OLD_EDITOR_PAGES[requestPath];
     if (moved) { res.writeHead(301, { Location: moved + new URL(req.url, 'http://localhost').search }).end(); return; }
     const file = resolvePath(req.url);
     if (!file) {
@@ -461,7 +516,12 @@ const server = createServer(async (req, res) => {
         res.writeHead(301, { Location: `${u.pathname}/${u.search}` }).end();
         return;
       }
-      res.writeHead(404).end('Not found');
+      // Honest errors (D5-16): missing is 404, unreadable/looping is 403,
+      // anything else is a 500 — not every failure masked as "Not found".
+      if (e.code === 'EACCES' || e.code === 'EPERM' || e.code === 'ELOOP') { res.writeHead(403).end('Forbidden'); return; }
+      if (e.code === 'ENOENT' || e.code === 'ENOTDIR') { res.writeHead(404).end('Not found'); return; }
+      console.error(`${req.method} ${requestPath}: ${e.code || e.message}`);
+      res.writeHead(500).end('Internal error');
     }
   } catch (e) {
     if (e instanceof URIError || (e instanceof TypeError && e.code === 'ERR_INVALID_URL')) { if (!res.headersSent) res.writeHead(400).end('Bad request'); return; }

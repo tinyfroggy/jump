@@ -408,3 +408,164 @@ test('tools QA5: door audit bypass-checks gates beyond 4 tiles from the doorway 
   assert.ok(rt.issues.some(i => /can be bypassed/.test(i.what)), `distant B gate flagged: ${JSON.stringify(rt.issues)}`);
   assert.ok(auditAll().every(x => !x.issues.length), 'shipped rooms still pass the audit');
 });
+
+// --- dev server (D5-7, D5-13, D5-16) ------------------------------------------------------------
+const freePort = () => new Promise((res, rej) => {
+  const s = createServer();
+  s.once('error', rej);
+  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
+});
+const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = 5000 } = {}) => new Promise((res, rej) => {
+  const q = request({ host: '127.0.0.1', port, path, method, headers }, r => {
+    let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, headers: r.headers, body: t }));
+  });
+  q.setTimeout(timeoutMs, () => q.destroy(new Error(`request timed out: ${path}`)));
+  q.on('error', rej);
+  q.end(body);
+});
+// A raw-socket request, for targets http.request would normalise away (absolute-form).
+const rawReq = (port, requestLine, headers = {}) => new Promise((res, rej) => {
+  const sock = connect({ host: '127.0.0.1', port }, () => {
+    const hs = Object.entries({ Host: `127.0.0.1:${port}`, Connection: 'close', ...headers }).map(([k, v]) => `${k}: ${v}`).join('\r\n');
+    sock.write(`${requestLine}\r\n${hs}\r\n\r\n`);
+  });
+  sock.setTimeout(5000, () => sock.destroy(new Error(`raw request timed out: ${requestLine}`)));
+  let t = '';
+  sock.on('data', d => t += d);
+  sock.on('end', () => res({ status: Number((t.match(/^HTTP\/1\.[01] (\d+)/) || [])[1]), body: t }));
+  sock.on('error', rej);
+});
+function serveSandbox() {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-qa5-serve-'));
+  cpSync(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
+  cpSync(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
+  return dir;
+}
+async function spawnServe(env = {}, dir = ROOT) {
+  const port = await freePort();
+  const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port), ...env }, stdio: 'pipe' });
+  let log = '';
+  srv.stdout.on('data', d => log += d);
+  srv.stderr.on('data', d => log += d);
+  let up = false;
+  for (let i = 0; i < 80 && !up && srv.exitCode === null; i++) {
+    try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
+  }
+  return { srv, port, up, log: () => log };
+}
+
+// D5-13: dev-API routing sees the same paths static routing sees — the
+// absolute-form target and percent-encoded spellings reach /__dev/*, and
+// the old-editor redirect matches the decoded pathname.
+test('tools QA5: dev API routing accepts absolute-form and percent-encoded paths (D5-13)', async () => {
+  const dir = serveSandbox();
+  const { srv, port, up } = await spawnServe({}, dir);
+  try {
+    assert.ok(up, 'server starts');
+    assert.equal((await httpReq(port, '/__dev/ping')).status, 200, 'plain ping still works');
+    const abs = await rawReq(port, `GET http://127.0.0.1:${port}/__dev/ping HTTP/1.1`);
+    assert.equal(abs.status, 200, `absolute-form ping -> ${abs.status} ${abs.body.slice(0, 200)}`);
+    assert.match(abs.body, /"editor":\s*1/, 'absolute-form reaches the dev API, not static');
+    assert.equal((await httpReq(port, '/%5f%5fdev/ping')).status, 200, 'encoded __dev ping works');
+    const enc = await httpReq(port, '/__dev/%70ing');
+    assert.equal(enc.status, 200, `encoded ping segment -> ${enc.status} ${enc.body.slice(0, 200)}`);
+    const moved = await httpReq(port, '/%65ditor/rooms.html');
+    assert.equal(moved.status, 301, `encoded old-editor page redirects -> ${moved.status}`);
+    assert.equal(moved.headers.location, '/editor/rooms/');
+  } finally {
+    srv.kill();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// D5-7: error cleaning redacts paths instead of deleting the line (and its
+// two neighbours), so a failed save never reports errors: []; and a JUMP_WORK
+// path in a log line is replaced whole, not hollowed into `/backups`.
+test('tools QA5: dev server error cleaning keeps author errors and WORK paths readable (D5-7)', async () => {
+  const dir = serveSandbox();
+  const { srv, port, up } = await spawnServe({}, dir);
+  try {
+    assert.ok(up, 'server starts');
+    const rootNamed = `${dir}/SECRET`;
+    const payload = {
+      data: {
+        version: 1,
+        sprites: {
+          [rootNamed]: { frames: [['.']], palette: { '.': null } },
+          goodbad: { frames: [['.']], palette: { '.': 'nothex' } },
+          anotherbad: { frames: [['.']], palette: { '.': 'alsonothex' } },
+        },
+      },
+      check: true,
+    };
+    const r = await httpReq(port, '/__dev/custom', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    assert.equal(r.status, 422, `bad sprites refused:\n${r.body.slice(0, 400)}`);
+    const parsed = JSON.parse(r.body);
+    assert.ok(parsed.errors.length >= 3, `all three author errors survive: ${r.body.slice(0, 400)}`);
+    const joined = parsed.errors.join('\n');
+    assert.match(joined, /SECRET/, 'the root-named sprite error is kept (path redacted)');
+    assert.match(joined, /goodbad/, 'the neighbour error kept');
+    assert.match(joined, /anotherbad/, 'the second neighbour error kept');
+    assert.equal(joined.includes(dir), false, 'the checkout path itself is still redacted');
+  } finally {
+    srv.kill();
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // JUMP_WORK pointed at a regular file: the log must name the backups folder
+  // under a token, not a hollowed-out `/backups`.
+  const workFile = join(mkdtempSync(join(tmpdir(), 'jump-qa5-workfile-')), 'jw-file');
+  writeFileSync(workFile, 'not a folder\n');
+  const dir2 = serveSandbox();
+  const s2 = await spawnServe({ JUMP_WORK: workFile }, dir2);
+  try {
+    assert.ok(s2.up, 'server starts despite the broken JUMP_WORK');
+    const log = s2.log();
+    assert.match(log, /JUMP_WORK[/\\]backups/, `backups path kept readable:\n${log.slice(0, 600)}`);
+    assert.doesNotMatch(log, /mkdir '\/backups'/, 'no hollowed absolute-looking /backups');
+    noStack(log);
+  } finally {
+    s2.srv.kill();
+    rmSync(dir2, { recursive: true, force: true });
+    rmSync(join(workFile, '..'), { recursive: true, force: true });
+  }
+});
+
+// D5-16: static errors are honest (unreadable is 403, not 404), a symlink to
+// an outside directory is 403 with or without a following file name, a loop
+// is answered, and a FIFO never pins the connection.
+test('tools QA5: static serving answers special files and read errors honestly (D5-16)', async () => {
+  const dir = serveSandbox();
+  const outside = mkdtempSync(join(tmpdir(), 'jump-qa5-outside-'));
+  const { srv, port, up } = await spawnServe({}, dir);
+  try {
+    assert.ok(up, 'server starts');
+    writeFileSync(join(dir, 'clean.txt'), 'clean\n');
+    const unreadable = join(dir, 'unreadable.txt');
+    writeFileSync(unreadable, 'secret\n'); chmodSync(unreadable, 0o000);
+    writeFileSync(join(outside, 'secret.txt'), 'outside secret\n');
+    symlinkSync(outside, join(dir, 'link-out'));
+    symlinkSync(join(dir, 'missing-target.txt'), join(dir, 'broken-link'));
+    symlinkSync('loop-link', join(dir, 'loop-link'));
+    const fifo = spawnSync('mkfifo', [join(dir, 'fifo-test')]);
+    assert.equal(fifo.status, 0, 'mkfifo available for the fixture');
+
+    assert.equal((await httpReq(port, '/clean.txt')).status, 200, 'control file serves');
+    const un = await httpReq(port, '/unreadable.txt');
+    assert.equal(un.status, 403, `unreadable file is 403, not 404: ${un.status}`);
+    chmodSync(unreadable, 0o644);
+    assert.equal((await httpReq(port, '/link-out/secret.txt')).status, 403, 'outside file through a dir link is 403');
+    assert.equal((await httpReq(port, '/link-out/')).status, 403, 'outside dir link with no index is 403, not 404');
+    assert.equal((await httpReq(port, '/broken-link')).status, 404, 'broken inside link stays a plain 404');
+    const loop = await httpReq(port, '/loop-link');
+    assert.equal(loop.status, 403, `symlink loop is answered 403: ${loop.status}`);
+    const f = await httpReq(port, '/fifo-test', { timeoutMs: 4000 });
+    assert.equal(f.status, 403, `FIFO is answered, not hung on: ${f.status}`);
+    assert.equal((await httpReq(port, '/__dev/ping')).status, 200, 'server healthy afterwards');
+  } finally {
+    srv.kill();
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
