@@ -16,6 +16,13 @@ for target in $(printf '%s\n' "$refs" | awk '{print $3}'); do
 done
 printf '%s\n' "$refs" | while read -r local_ref local_sha remote_ref remote_sha; do
   [ -n "$local_sha" ] || continue
+  # pr-pictures is add-only (AGENTS.md): picture pushes skip the check below,
+  # but deleting the shared branch is refused like deleting main/original (D6-9).
+  if [ "$remote_ref" = "refs/heads/pr-pictures" ]; then
+    case "$local_sha" in *[!0]*) ;; *)
+      echo "JUMP: deleting 'pr-pictures' is not allowed. Only add files to it (see AGENTS.md)." >&2; exit 1 ;;
+    esac
+  fi
   case "$local_sha" in *[!0]*) ;; *) continue ;; esac   # deleting a branch
   case "$remote_ref" in refs/heads/pr-pictures) continue ;; refs/heads/*) ;; *) continue ;; esac
   [ "$local_sha" = "$remote_sha" ] && continue                                     # nothing new
