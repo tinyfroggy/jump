@@ -18,6 +18,7 @@ import { startObserving, observe, settleObserver, trackError } from './works/obs
 import { fmtTime } from './chapter/render.js';
 import { startWorks, worksMaps, hasSave as worksHasSave, saveSummary as worksSaveSummary, devEnterRoom as worksEnterRoom, openUi as worksOpenUi, MODE as WORKS_MODE, WORKS_ROOMS, GUN_IDS } from './works/run.js';
 import './works/ui.js'; // The Unending Works: keyboard / mouse / controller input for its screens
+import { installBestiary } from './works/bestiary.js';
 import { setDirection, DIRECTIONS } from './env/direction.js';
 import { ENV_OPTS, clearEnvCache, sceneStats } from './env/env.js';
 import { clearKitCache } from './env/kit.js';
@@ -365,6 +366,13 @@ else if (['new', 'continue'].includes(params.get('trial'))) {
   startWorks(world, params.get('works'), { skipScene: params.has('noscene'), dev: params.has('room'), map: params.get('map') || undefined });
   const room = params.get('room');
   if (room && WORKS_ROOMS[room]) worksEnterRoom(world, room);
+} else if (params.has('bestiary')) {
+  // The Bestiary (js/works/bestiary.js): every foe in a pen of its own, to test them. A dev run:
+  // never saved, every gun and the Hook.
+  const room = installBestiary();
+  loadLevel(world, 'test');
+  startWorks(world, 'new', { skipScene: true, dev: true });
+  worksEnterRoom(world, room, null, { guns: [...GUN_IDS], hook: true });
 } else if (params.has('playtest')) {
   // The editors' play-test (editor/): ?playtest=<room>[&from=<neighbour>][&grant=none]. A dev run:
   // never saved, and it never clears the player's save. By default every gun and the Hook.

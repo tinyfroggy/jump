@@ -29,6 +29,6 @@ Review these extremes together before filling the animation. A crowded face, sli
 
 ## Review and deliver
 
-Export using the workshop commands. Compare the first, peak and final frames at 1× and enlarged with nearest-neighbour scaling. Inspect the real room with the hero beside the enemy. Check silhouette, feet, clipping, contrast, facing, warning, vulnerability and reduced motion. Correct the weakest pose and inspect it again.
+Fight the enemy in the Bestiary first (`/?bestiary`, `js/works/bestiary.js`). Every foe in `FOE_OF` gets a pen there automatically, beside the approved roster. A drawing without a fight yet can stand there as a harmless preview, as the Pallbearer does: register a kind with `contact: false` in `bestiary.js` and keep its glyph out of real maps. Export using the workshop commands. Compare the first, peak and final frames at 1× and enlarged with nearest-neighbour scaling. Inspect the real room with the hero beside the enemy. Check silhouette, feet, clipping, contrast, facing, warning, vulnerability and reduced motion. Correct the weakest pose and inspect it again.
 
 Show a gameplay image and a short loop or pose strip for the requested enemy. Include the editable export when requested. Respect the owner's one-at-a-time review cadence. Follow repository checks and picture rules for a PR. Keep review media out of game commits.
