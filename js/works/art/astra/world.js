@@ -396,7 +396,12 @@ function ground(f, r, lip) {
   });
 }
 
-export function room(draw, animate, sky, bridge) {
+// opaqueWall: [fillW, fillH] when the room's wall painter first floods the whole
+// canvas opaque at that size (A2's hall, A4's chapel). The parallax far plate under
+// such a wall can never show, so bake() skips painting it (R5-4) and back() paints
+// it lazily only if the wall is hidden in the editor scenery. A resized room larger
+// than the fill keeps the far plate, since the painter then leaves transparency.
+export function room(draw, animate, sky, bridge, opaqueWall = null) {
   return {
     customSky: true,
     // The bake below reads only parallax (it sizes the far plate); detail/highContrast are
@@ -409,9 +414,17 @@ export function room(draw, animate, sky, bridge) {
       const { width: w, height: h } = f.level,
         [, r] = districts[f.id[0]];
       const k = f.opts.parallax === 'off' ? 0 : f.opts.parallax === 'reduced' ? 0.11 : 0.22;
-      const far = plate(480 + Math.ceil((w - 480) * k), 270 + Math.ceil((h - 270) * k), (p, x, y) =>
-        (sky || { A: gulf, B: foundry, C: marrow }[f.id[0]])(p, x, y, air[f.id] || r, +f.id[1]),
-      );
+      // Capture only primitives for the lazy far painter: keeping the bake's frame
+      // (and its level/world) alive in the state cache would retain whole levels.
+      const fid = f.id;
+      const paintFar = () => {
+        const skyFn = sky || { A: gulf, B: foundry, C: marrow }[fid[0]];
+        return plate(480 + Math.ceil((w - 480) * k), 270 + Math.ceil((h - 270) * k), (p, x, y) =>
+          skyFn(p, x, y, air[fid] || r, +fid[1]),
+        );
+      };
+      const farCovered = !!(opaqueWall && w <= opaqueWall[0] && h <= opaqueWall[1]);
+      const far = farCovered ? null : paintFar();
       // The overlook has two visible rectangles, a shaft and a bridge. Keep the
       // unreachable 960 x 2448 void out of the backing store.
       const wall = bridge
@@ -426,13 +439,15 @@ export function room(draw, animate, sky, bridge) {
             bridge(p);
           })
         : null;
-      return { far, wall, span, k, corners: clamps(f) };
+      return { far, farPaint: farCovered ? paintFar : null, wall, span, k, corners: clamps(f) };
     },
     terrain(f) {
       const [r, , lip] = districts[f.id[0]];
       return ground(f, r, lip);
     },
-    back(g, f, { far, wall, span, k }) {
+    back(g, f, st) {
+      const { wall, span, k } = st;
+      let far = st.far;
       const x = Math.round(f.cam.x),
         y = Math.round(f.cam.y),
         t = f.opts.reduceMotion ? 0 : f.t;
@@ -443,6 +458,9 @@ export function room(draw, animate, sky, bridge) {
         intake && f.opts.detail !== 'low' && !f.opts.highContrast &&
         !(own && (own.hideWall || own.hideSky));
       const edgeShadows = !drawBuiltInLight && own?.edgeShadows === true && f.opts.detail !== 'low' && !f.opts.highContrast;
+      // A hidden wall uncovers the far plate: paint it now (once, cached on the
+      // bake state) for the opaque-wall rooms that skipped it at bake time (R5-4).
+      if (!far && own?.hideWall && !own?.hideSky && st.farPaint) far = st.far = st.farPaint();
       if (own && own.hideSky) drawSky(g, own);
       else drawSliced(g, far, -Math.round(x * k), -Math.round(y * k), 0, 0);
       if (own) drawLayer(g, f.id, 'sky', f.cam, f.level, t, f.opts.parallax);

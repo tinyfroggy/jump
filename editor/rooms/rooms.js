@@ -1704,6 +1704,7 @@ async function bakeRoomArt(id, gridRows, cols, rows) {
   try {
     const st = scene.bake ? scene.bake(f) : null;
     const out = { id, version: gridRows.map(l => l.join('')).join(''), far: null, wall: null, terrain: null, mid };
+    if (st && st.wall && !st.far && st.farPaint) st.far = st.farPaint(); // opaque-wall rooms skip the far plate in game (R5-4); the preview still wants it
     if (st && st.far && st.wall) {
       out.far = { img: st.far, x: Math.round(mid.x * (1 - st.k)), y: Math.round(mid.y * (1 - st.k)) };
       const wall = document.createElement('canvas'); wall.width = w; wall.height = hh;

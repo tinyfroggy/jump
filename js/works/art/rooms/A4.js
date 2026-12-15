@@ -271,4 +271,6 @@ function settle({ g, line, oval, box }, t, f) {
   box(ink, 303, 110, 2, 2);
 }
 
-export default room(balance, settle);
+// chapel() floods its canvas with box(…, 0, 0, 480, 272) first: the wall plate is
+// 100% opaque at the shipped size, so the far plate under it can never show (R5-4).
+export default room(balance, settle, undefined, undefined, [480, 272]);
