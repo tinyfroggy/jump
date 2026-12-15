@@ -18,6 +18,10 @@ import { buildCustomRooms, customDoors, applyOverrides, checkArt, checkAirBodies
 
 const CHECK = process.argv.includes('--check'); // validate only: do not write the module
 
+// An unexpected throw below is one clean named line, not a stack trace with absolute paths
+// (the dev server also strips paths from whatever reaches the editor).
+process.on('uncaughtException', e => { console.error((e && e.message) || String(e)); process.exit(1); });
+
 // [roomA, roomB, opts]. opts.cell: which overlapping cell along the shared wall (default: L/R the
 // lowest, T/B the first); opts.off: tile offset of the opening inside that cell (L/R: top row of
 // the opening, default CH - 5; T/B: first column, default 13); opts.size (default 4);
@@ -65,26 +69,38 @@ function sharedWall(a, b, orient) {
 const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i);
 
 const doors = []; // { a, b, sideA, sideB, from (world tile), to (world tile, inclusive) }
+const doorErrors = [];
 for (const [a, b, o0] of DOOR_SPECS) {
   const o = { ...(o0 || {}), ...(DOOR_OPTS[`${a}-${b}`] || {}) };
   const w = sharedWall(a, b, o.orient);
-  if (!w) throw new Error(`door ${a}-${b}: rooms do not share a wall`);
-  const size = o.size || 4;
-  if (w.orient === 'V') {
-    const cell = w.cells[o.cell ?? w.cells.length - 1];
-    const top = cell * CH + (o.off ?? CH - 5);
-    doors.push({ a, b, sideA: w.aLeft ? 'R' : 'L', sideB: w.aLeft ? 'L' : 'R', from: top, to: top + size - 1, line: w.line * CW, shutter: !!o.shutter, orient: 'V', deep: !!o.deep });
-  } else {
-    const cell = w.cells[o.cell ?? 0];
-    const left = cell * CW + (o.off ?? 13);
-    doors.push({ a, b, sideA: w.aTop ? 'B' : 'T', sideB: w.aTop ? 'T' : 'B', from: left, to: left + size - 1, line: w.line * CH, shutter: !!o.shutter, orient: 'H', deep: !!o.deep });
-  }
+  if (!w) { doorErrors.push(`door ${a}-${b}: rooms do not share a wall`); continue; }
+  // The opening must lie inside its screen along the shared wall (the Room editor's own rule,
+  // editor/rooms/door-drag.js checkDoor): a whole-number size of at least 1, a cell that is one
+  // of the wall's screens, and off keeping the opening inside that screen. Anything else is a
+  // named door error here instead of null geometry in the generated tables (E3).
+  const vert = w.orient === 'V';
+  const size = o.size != null ? o.size : 4;
+  const cellIdx = o.cell != null ? o.cell : (vert ? w.cells.length - 1 : 0);
+  const off = o.off != null ? o.off : (vert ? CH - 5 : 13);
+  const cellLen = vert ? CH : CW;
+  if (!Number.isInteger(size) || size < 1) { doorErrors.push(`door ${a}-${b}: size must be a whole number of at least 1 tile`); continue; }
+  if (!Number.isInteger(cellIdx) || cellIdx < 0 || cellIdx >= w.cells.length) { doorErrors.push(`door ${a}-${b}: cell ${cellIdx} is not a screen along the shared wall (0 to ${w.cells.length - 1})`); continue; }
+  if (!Number.isInteger(off) || off < 1 || off > cellLen - size - 1) { doorErrors.push(`door ${a}-${b}: off ${off} with size ${size} puts the opening outside its screen along the wall`); continue; }
+  const from = w.cells[cellIdx] * cellLen + off;
+  doors.push({
+    a, b,
+    sideA: vert ? (w.aLeft ? 'R' : 'L') : (w.aTop ? 'B' : 'T'),
+    sideB: vert ? (w.aLeft ? 'L' : 'R') : (w.aTop ? 'T' : 'B'),
+    from, to: from + size - 1,
+    line: w.line * (vert ? CW : CH), shutter: !!o.shutter, orient: w.orient, deep: !!o.deep,
+  });
 }
+if (doorErrors.length) { console.error(doorErrors.join('\n')); console.error(`${doorErrors.length} errors`); process.exit(1); }
 
 // Carve each opening in the wall tiles of both rooms (the wall may be inside an L-shaped room's
 // bounding box). Door records per room: { to, side, wall (local col for L/R, row for T/B), a, b }.
 const missing = Object.keys(RECTS).filter(id => !R[id]);
-if (missing.length) throw new Error(`rooms not authored: ${missing.join(' ')}`);
+if (missing.length) { console.error(`rooms not authored: ${missing.join(' ')}`); process.exit(1); }
 const TABLE = {};
 const ROCKY = new Set(['#', '%', 'X', 'A', 'G']);
 const errors = [];
@@ -176,6 +192,10 @@ for (const [id, g] of Object.entries(R)) {
 // own P (checked with the maps in custom-apply.mjs).
 const P = Object.entries(R).filter(([id, g]) => worldOf(id) === MAIN_WORLD && g.lines().some(l => l.includes('P'))).map(([id]) => id);
 if (P.join() !== 'A1') errors.push(`spawn P must be only in A1 (found in ${P.join(',') || 'none'})`);
+if (R.A1) {
+  const n = R.A1.lines().join('').split('P').length - 1;
+  if (n !== 1) errors.push(`A1: exactly one player start P (has ${n})`);
+}
 for (const [id, g] of Object.entries(R)) {
   const L = g.lines();
   for (let r = 0; r < g.h; r++) for (let c = 0; c < g.w; c++) {

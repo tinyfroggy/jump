@@ -3,13 +3,17 @@
 // generated grid after the density pass and the Vessels (their doors are carved again on top, so an
 // editor can never block a door). Every problem is pushed to `errors` in the author tool's words.
 import { room } from './world.mjs';
-import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, worldOf, WORLD_RE, MAIN_WORLD, GAME_BOSSES } from '../../js/works/custom/custom.js';
-import { RECTS } from '../../js/works/world/layout.js';
+import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, FOE_BASES, worldOf, WORLD_RE, MAIN_WORLD, GAME_BOSSES } from '../../js/works/custom/custom.js';
+import { RECTS, validRects } from '../../js/works/world/layout.js';
 import { roomSoundErrors } from '../../js/works/world/room-sound.js';
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
 import { TRAP_RULES } from '../../js/works/world/traps.js';
 import { EFFECTS } from '../../js/works/art/astra/library.js';
 import { animErrors } from '../../js/works/custom/art-anim.js';
+
+// Malformed editor data (a section of the wrong type, a room that is not an object) is a
+// named error here, never a stack trace: every consumer below guards its section first.
+const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
 
 // Glyphs an editor may place: collision tiles, entities and the editors' own foes (digits).
 const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwzdbyxsRMBLKPF';
@@ -88,6 +92,7 @@ function checkWorlds(errors) {
   const starts = {};
   for (const id of customRoomIds()) {
     const r = CUSTOM.rooms[id];
+    if (!isObj(r)) continue; // buildCustomRooms names it ("not a room")
     if (r.world !== undefined && (typeof r.world !== 'string' || !WORLD_RE.test(r.world))) errors.push(`${id}: map id '${r.world}' must be lower-case letters, digits and dashes`);
     if (r.start === true && worldOf(id) === MAIN_WORLD) errors.push(`${id}: only a separate map has a start room (The Unending Works starts in A1)`);
     if (r.start === true && worldOf(id) !== MAIN_WORLD) (starts[worldOf(id)] || (starts[worldOf(id)] = [])).push(id);
@@ -96,7 +101,8 @@ function checkWorlds(errors) {
   for (const w of worlds) {
     const list = starts[w] || [];
     if (list.length !== 1) { errors.push(`map ${w}: it needs exactly one start room (has ${list.length ? list.join(', ') : 'none'})`); continue; }
-    const map = CUSTOM.rooms[list[0]].map || [];
+    const rawMap = CUSTOM.rooms[list[0]].map;
+    const map = Array.isArray(rawMap) ? rawMap : [];
     const ps = map.reduce((n, l) => n + (typeof l === 'string' ? l.split('P').length - 1 : 0), 0);
     if (ps !== 1) errors.push(`${list[0]}: the start room of map ${w} needs exactly one player start P (has ${ps})`);
   }
@@ -110,29 +116,54 @@ function checkWorlds(errors) {
 
 // New rooms: a grid per room from its painted map. Call before the doors are carved.
 export function buildCustomRooms(R, errors) {
+  if (!isObj(CUSTOM.rooms)) { errors.push('rooms: must be an object of rooms'); return; }
   checkWorlds(errors);
   for (const id of customRoomIds()) {
     if (R[id]) { errors.push(`${id}: a shipped room already has this id`); continue; }
-    copyMap(id, room(id), CUSTOM.rooms[id].map, errors);
+    const def = CUSTOM.rooms[id];
+    if (!isObj(def)) { errors.push(`${id}: not a room`); continue; }
+    if (!validRects(def.rects)) { errors.push(`${id}: its place on the map (rects) must be one or more whole map cells like [[1, 11, 1, 1]]`); continue; }
+    copyMap(id, room(id), def.map, errors);
   }
   for (const id of Object.keys(CUSTOM.rooms)) if (!customRoomIds().includes(id)) errors.push(`${id}: a new room id is a district letter A, B or C and a number (A9, B12)`);
 }
 
-// Extra doors: [a, b, opts], appended to the author tool's DOOR_SPECS.
+// Extra doors: [a, b, opts], appended to the author tool's DOOR_SPECS. The option values are
+// checked here for shape (whole numbers, size at least 1) and in author-works.mjs against the
+// shared wall itself (cell index, opening inside its screen), so a bad door can never carve
+// null or fractional geometry into the generated maps (E3).
 export function customDoors(R, errors) {
   const out = [];
-  for (const d of CUSTOM.doors || []) {
-    const [a, b, o] = d || [];
-    if (!R[a] || !R[b]) { errors.push(`door ${a}-${b}: unknown room`); continue; }
-    if (worldOf(a) !== worldOf(b)) { errors.push(`door ${a}-${b}: the rooms are on different maps`); continue; }
-    out.push([a, b, { ...(o && typeof o === 'object' ? { cell: o.cell, off: o.off, size: o.size } : {}), deep: true }]);
-  }
+  if (!Array.isArray(CUSTOM.doors)) { errors.push('doors: must be a list of doors'); return out; }
+  CUSTOM.doors.forEach((d, i) => {
+    if (!Array.isArray(d) || d.length < 2 || typeof d[0] !== 'string' || typeof d[1] !== 'string') {
+      errors.push(`door ${i + 1}: not a door (must be [room, room, options])`); return;
+    }
+    const [a, b, o] = d;
+    if (o != null && !isObj(o)) { errors.push(`door ${a}-${b}: options must be an object`); return; }
+    let bad = false;
+    for (const k of ['cell', 'off', 'size']) {
+      const v = o && o[k];
+      if (v == null) continue;
+      if (!Number.isInteger(v)) { errors.push(`door ${a}-${b}: ${k} must be a whole number`); bad = true; }
+      else if (k === 'size' && v < 1) { errors.push(`door ${a}-${b}: size must be at least 1 tile`); bad = true; }
+      else if (k === 'cell' && v < 0) { errors.push(`door ${a}-${b}: cell must be 0 or more`); bad = true; }
+      else if (k === 'off' && v < 0) { errors.push(`door ${a}-${b}: off must be 0 or more`); bad = true; }
+    }
+    if (bad) return;
+    if (a === b) { errors.push(`door ${a}-${b}: a room cannot have a door to itself`); return; }
+    if (!R[a] || !R[b]) { errors.push(`door ${a}-${b}: unknown room`); return; }
+    if (worldOf(a) !== worldOf(b)) { errors.push(`door ${a}-${b}: the rooms are on different maps`); return; }
+    out.push([a, b, { ...(o ? { cell: o.cell, off: o.off, size: o.size } : {}), deep: true }]);
+  });
   return out;
 }
 
 // Repainted shipped rooms. Call after the density pass and stampVessels, before validation.
 export function applyOverrides(R, table, errors) {
-  for (const [id, o] of Object.entries(CUSTOM.overrides || {})) {
+  if (!isObj(CUSTOM.overrides)) { errors.push('overrides: must be an object of repainted rooms'); return; }
+  for (const [id, o] of Object.entries(CUSTOM.overrides)) {
+    if (!isObj(o)) { errors.push(`${id}: not a repainted room`); continue; }
     if (!R[id] || customRoomIds().includes(id)) { errors.push(`${id}: an override needs a shipped room`); continue; }
     const g = R[id];
     if (!copyMap(id, g, o.map, errors)) continue;
@@ -150,16 +181,27 @@ export function applyOverrides(R, table, errors) {
 // every name they use exists (a missing drawing would be silently invisible in the game).
 const LAYERS = ['sky', 'back', 'front'];
 export function checkArt(R, errors) {
-  const art = CUSTOM.sprites || {};
+  // Each section must be the map the editors write; a wrong-typed section is named once here
+  // and read as empty, instead of throwing or silently dropping the entries it should hold.
+  const section = (name, v) => { if (!isObj(v)) { errors.push(`${name}: must be an object`); return {}; } return v; };
+  const art = section('sprites', CUSTOM.sprites);
+  const blocks = section('blocks', CUSTOM.blocks);
+  const scenery = section('scenery', CUSTOM.scenery);
+  const reskins = section('reskins', CUSTOM.reskins);
+  const foes = section('foes', CUSTOM.foes);
   const sprite = (where, name) => { if (!art[name]) errors.push(`${where}: no drawing called '${name}'`); };
   // Animation tags and frame times (editor/art/, js/works/custom/art-anim.js).
-  for (const [name, s] of Object.entries(art)) errors.push(...animErrors(name, s));
-  for (const [name, b] of Object.entries(CUSTOM.blocks || {})) {
+  for (const [name, s] of Object.entries(art)) {
+    if (!isObj(s)) errors.push(`drawing ${name}: not a drawing`);
+    else if (!Array.isArray(s.frames) || !s.frames.length) errors.push(`drawing ${name}: needs frames`);
+    errors.push(...animErrors(name, s));
+  }
+  for (const [name, b] of Object.entries(blocks)) {
     if (!b || typeof b !== 'object') { errors.push(`block ${name}: not a block`); continue; }
     sprite(`block ${name}`, b.art);
     if (!BLOCK_BASES.includes(b.base)) errors.push(`block ${name}: unknown behaviour '${b.base}'`);
   }
-  for (const [id, s] of Object.entries(CUSTOM.scenery || {})) {
+  for (const [id, s] of Object.entries(scenery)) {
     if (!R[id]) { errors.push(`scenery ${id}: unknown room`); continue; }
     if (!s || typeof s !== 'object') { errors.push(`scenery ${id}: not an object`); continue; }
     (Array.isArray(s.items) ? s.items : []).forEach((it, i) => {
@@ -177,12 +219,21 @@ export function checkArt(R, errors) {
     for (const [at, name] of Object.entries(s.tiles || {})) {
       const m = /^(\d+),(\d+)$/.exec(at);
       if (!m || +m[1] >= R[id].w || +m[2] >= R[id].h) errors.push(`scenery ${id}: block '${name}' outside the room at ${at}`);
-      if (!(CUSTOM.blocks || {})[name]) errors.push(`scenery ${id}: no block called '${name}' at ${at}`);
+      if (!blocks[name]) errors.push(`scenery ${id}: no block called '${name}' at ${at}`);
     }
   }
-  for (const [target, name] of Object.entries(CUSTOM.reskins || {})) {
+  for (const [target, name] of Object.entries(reskins)) {
     if (!/^[a-z][a-z0-9_]*$/i.test(target)) errors.push(`reskin ${target}: not a sprite or enemy name`);
     sprite(`reskin ${target}`, name);
+  }
+  // Every raw foe entry must be usable by the game (customFoes() silently drops the rest):
+  // a digit glyph 1-9, a proven behaviour, and a drawing that exists when one is named. A foe
+  // with no drawing named keeps the base behaviour's art, exactly as the Enemy editor saves it.
+  for (const [glyph, f] of Object.entries(foes)) {
+    if (!/^[1-9]$/.test(glyph)) { errors.push(`enemy ${glyph}: glyph must be a digit 1 to 9`); continue; }
+    if (!isObj(f)) { errors.push(`enemy ${glyph}: not an enemy`); continue; }
+    if (!FOE_BASES.includes(f.base)) errors.push(`enemy ${glyph}: unknown behaviour '${f.base}' (${FOE_BASES.join(', ')})`);
+    if (f.sprite != null && f.sprite !== '' && (typeof f.sprite !== 'string' || !art[f.sprite])) errors.push(`enemy ${glyph}: no drawing called '${f.sprite}'`);
   }
   for (const f of customFoes()) {
     if (f.size != null && !(Number.isInteger(f.size) && f.size >= 1 && f.size <= 4)) errors.push(`enemy ${f.glyph}: size must be 1 to 4`);
@@ -193,7 +244,7 @@ export function checkArt(R, errors) {
   }
   // A new room's own music and ambience (the editor's Sound section): known game tracks and
   // room sounds only, so a typo can never reach the game as a silent or wrong room.
-  for (const [id, def] of Object.entries(CUSTOM.rooms || {})) {
+  for (const [id, def] of Object.entries(isObj(CUSTOM.rooms) ? CUSTOM.rooms : {})) {
     errors.push(...roomSoundErrors(id, def));
     // One of the game's bosses in a new room (the Room editor's Boss setting).
     if (def && def.boss != null && !GAME_BOSSES.includes(def.boss)) errors.push(`${id}: unknown boss '${def.boss}'`);

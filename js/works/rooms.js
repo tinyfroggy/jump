@@ -56,12 +56,12 @@ const META = {
 
 // The room editor's additions (./custom.js): new rooms, and new params for repainted shipped rooms.
 for (const id of customRoomIds()) if (!META[id]) {
-  const c = CUSTOM.rooms[id];
+  const c = (CUSTOM.rooms && CUSTOM.rooms[id]) || {};
   META[id] = { name: c.name || id, custom: true, ...(c.params ? { params: c.params } : {}), ...(c.entries ? { entries: c.entries } : {}), ...(c.cond ? { cond: c.cond } : {}),
     ...(Array.isArray(c.traps) && c.traps.length ? { traps: c.traps } : {}),
     ...(GAME_BOSSES.includes(c.boss) ? { boss: c.boss } : {}) };
 }
-for (const [id, o] of Object.entries(CUSTOM.overrides)) if (META[id] && o && o.params) META[id] = { ...META[id], params: o.params };
+for (const [id, o] of Object.entries(CUSTOM.overrides && typeof CUSTOM.overrides === 'object' ? CUSTOM.overrides : {})) if (META[id] && o && o.params) META[id] = { ...META[id], params: o.params };
 
 // The save flag set when a room's boss is beaten. A shipped room keeps the old 'boss:<name>'; a new
 // room holding a game boss gets its own 'boss:<name>@<room>', so the two never stand in for each other.
