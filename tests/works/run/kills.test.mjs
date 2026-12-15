@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { worksSim, works, analytics } from '../../support/works-kit.mjs';
-import { damageEnemy, createEnemy } from '../../../js/entities/enemy.js';
+import { damageEnemy, createEnemy, enemyKindDef } from '../../../js/entities/enemy.js';
+import { FOE_OF } from '../../../js/works/foes/roles.js';
 import { startObserving, observe } from '../../../js/works/playdata/observe.js';
 import { ROOMS } from '../../../js/works/rooms.js';
 import { RECTS } from '../../../js/works/world/layout.js';
@@ -108,6 +109,19 @@ test('kills: a pre-fix kill flag for a lone air-centred foe still holds and migr
   assert.ok(!s.world.enemies.some(e => e.kind === 'wk_veil'), 'the pre-fix recorded kill stays dead');
   assert.ok(s.run.flags.has(veil.worksKey), 'the flag migrated to the new key');
   assert.ok(!s.run.flags.has(legacy), 'the ambiguous legacy key is retired');
+});
+
+// QA W5-2: the Works rule is "killed foes stay dead" (only the carrier revives), so a
+// per-kind respawn on a Works kind is a dead field that promises regrowth which never
+// happens. Shipped Works kinds must carry no finite respawn except the carrier's.
+test('kills: no shipped Works foe kind promises a respawn it never gets (W5-2)', () => {
+  const kinds = [...new Set(Object.values(FOE_OF))].filter(k => k.startsWith('wk_'));
+  assert.ok(kinds.includes('wk_carrier') && kinds.length > 1, 'the shipped Works kinds are registered');
+  for (const kind of kinds) {
+    const respawn = enemyKindDef(kind)?.respawn;
+    if (kind === 'wk_carrier') assert.ok(Number.isFinite(respawn) && respawn > 0, 'the carrier keeps its revive (the one exception)');
+    else assert.ok(respawn === undefined || respawn === Infinity, `${kind} has no finite per-kind respawn (Works kills are permanent)`);
+  }
 });
 
 test('kills: carriers (pogo launchers) still come back', () => {

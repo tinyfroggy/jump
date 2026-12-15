@@ -6,10 +6,10 @@
 //   hanged (h)  THE HANGED    sewn into a sack on a chain under the ceiling. Stand under it —
 //                             down to the floor it hangs over, however far below — and it
 //                             floor (or its chain's length), hangs there, and is winched back up.
-//                             Contact hurts; 2 HP; regrows after 4.5 s. A pogo target when low.
+//                             Contact hurts; 3 HP; stays dead once killed (the Works rule). A pogo target when low.
 //   flayer (f)  THE FLAYER    a flying head on an opened ribcage. Drifts after you like a tracker,
 //                             then holds still and stares (0.5 s), lunges in a straight line, and
-//                             sags spent for 0.8 s: harmless and open while spent. 2 HP; regrows.
+//                             sags spent for 0.8 s: harmless and open while spent. 3 HP; stays dead once killed.
 //   crier  (w)  THE CRIER     a face and many hands in a length of glass pipe. With a line of sight
 //                             inside its range its mouth works faster (0.6 s), then it shouts a
 //                             fan of three slow, deflectable shots. 4 HP; does not regrow.
@@ -47,9 +47,12 @@ import {
   updatePerception, leadTarget, utilityContext, pickUtilityAction, recordUtilityAction,
 } from '../../entities/ai.js';
 
+// No per-kind respawn here: in the Works a killed foe stays dead for the whole run
+// (run.js noteKills; only wk_carrier revives), so a respawn value would be a dead field
+// promising regrowth that never happens (W5-2). damageEnemy makes these permanent itself.
 export const EXTRA = {
-  hanged: { w: 14, h: 16, hp: 3, respawn: 4.5, band: 20, below: 150, shiver: 0.4, fall: 900, maxFall: 320, maxDrop: 112, low: 0.9, winch: 46 },
-  flayer: { w: 10, h: 10, hp: 3, respawn: 5, aggro: 185, leash: 130, speed: 34, near: 104, stare: 0.5, lunge: 0.42, lungeSpeed: 175, spent: 0.8, cool: 1.3 },
+  hanged: { w: 14, h: 16, hp: 3, band: 20, below: 150, shiver: 0.4, fall: 900, maxFall: 320, maxDrop: 112, low: 0.9, winch: 46 },
+  flayer: { w: 10, h: 10, hp: 3, aggro: 185, leash: 130, speed: 34, near: 104, stare: 0.5, lunge: 0.42, lungeSpeed: 175, spent: 0.8, cool: 1.3 },
   crier: { w: 16, h: 26, hp: 5, range: 210, interval: 2.6, telegraph: 0.6, speed: 92, spread: 0.3, n: 3 },
   cantor: {
     w: 24, h: 40, hp: 5,
@@ -61,7 +64,7 @@ export const EXTRA = {
     speed: 155, tail: 16, headroom: 14, clear: 8, // orb speed (px/s), px an orb flies below the marked feet, free px above the start, min gap to the body
   },
   veil: {
-    w: 22, h: 32, hp: 5, respawn: 6,
+    w: 22, h: 32, hp: 5,
     sight: 205,    // watch -> stalk: the player this close (centre to centre) and in line of sight
     lose: 265,     // stalk -> watch: the player farther than this, or out of sight for `lostFor`
     lostFor: 1.2,
@@ -72,7 +75,7 @@ export const EXTRA = {
     spent: 0.9, cool: 1.4, cancelCool: 0.8,
   },
   hound: {
-    w: 30, h: 22, hp: 4, respawn: 5,
+    w: 30, h: 22, hp: 4,
     sight: 560,    // watch -> stalk: any player in line of sight this far (a whole screen: it never stands frozen at a post while you are visible and reachable)
     lose: 640,     // stalk -> watch: the player farther than this, or out of sight for `lostFor`
     lostFor: 2.0,  // keeps prowling a beat after sight breaks around a corner instead of snapping home
@@ -99,7 +102,7 @@ export const EXTRA = {
     speed: 145, life: 3, muzzle: 3, // orb speed (px/s), seconds it lives, free px probed beyond the body's edge before it may fire
   },
   censer: {
-    w: 26, h: 38, hp: 5, respawn: 6,
+    w: 26, h: 38, hp: 5,
     sight: 220, lose: 285, lostFor: 1.6, leash: 145, band: 56,
     gapMax: 175, prowl: 38, // it also swings at a player seen across a gap it cannot cross (never frozen at the ledge)
     speed: 44, back: 56,
@@ -108,7 +111,7 @@ export const EXTRA = {
     lowY: 14, highY: 30, speedLow: 150, speedHighX: 125, speedHighY: -55, life: 2.4, muzzle: 6,
   },
   spindle: {
-    w: 24, h: 32, hp: 5, respawn: 6,
+    w: 24, h: 32, hp: 5,
     sight: 215, lose: 280, lostFor: 1.3, leash: 200,
     speed: 118, back: 168, rush: 74, flank: 96, up: 56,
     weaveMin: 0.42, atkMin: 52, atkMax: 185, cornered: 0.35,
@@ -116,7 +119,7 @@ export const EXTRA = {
     orbSpeed: 265, crownScale: 1.22, life: 2.4, recoil: 54, lead: 0.20,
   },
   reaver: {
-    w: 26, h: 38, hp: 6, respawn: 6,
+    w: 26, h: 38, hp: 6,
     sight: 240, lose: 305, lostFor: 1.6, leash: 165, band: 72,
     gapMax: 190, prowl: 78, // gap pressure: poise/cleave at a player seen across a pit it cannot cross
     speed: 96, back: 138,
@@ -126,7 +129,7 @@ export const EXTRA = {
     lungeSpeed: 250, speedLow: 255, speedHigh: 235, highAng: 0.30, life: 2.2, muzzle: 6,
   },
   moth: {
-    w: 26, h: 26, hp: 5, respawn: 6,
+    w: 26, h: 26, hp: 5,
     sight: 220, lose: 290, lostFor: 1.3, leash: 195,
     speed: 112, back: 162, rush: 72, flank: 92, up: 54,
     flutterMin: 0.44, atkMin: 50, atkMax: 185, cornered: 0.35,
@@ -134,7 +137,7 @@ export const EXTRA = {
     globSpeed: 215, grav: 210, life: 2.6, recoil: 26, lead: 0.22,
   },
   kiln: {
-    w: 28, h: 34, hp: 6, respawn: 6,
+    w: 28, h: 34, hp: 6,
     sight: 240, lose: 310, lostFor: 1.6, leash: 150, band: 80,
     gapMax: 195, prowl: 74, // gap pressure: stoker/erupt at a player seen across a pit it cannot cross
     speed: 92, back: 122,
@@ -143,7 +146,7 @@ export const EXTRA = {
     grav: 320, life: 2.8,
   },
   lantern: {
-    w: 26, h: 34, hp: 5, respawn: 6,
+    w: 26, h: 34, hp: 5,
     sight: 225, lose: 290, lostFor: 1.3, leash: 190,
     speed: 106, back: 156, rush: 70, flank: 84, up: 32,
     driftMin: 0.45, atkMin: 48, atkMax: 190, cornered: 0.35,
@@ -203,7 +206,7 @@ function chainRoom(world, e) {
   return d;
 }
 registerEnemyKind('wk_hanged', {
-  w: EXTRA.hanged.w, h: EXTRA.hanged.h, hp: EXTRA.hanged.hp, anchored: true, respawn: EXTRA.hanged.respawn,
+  w: EXTRA.hanged.w, h: EXTRA.hanged.h, hp: EXTRA.hanged.hp, anchored: true,
   init(e) { e.state = 'high'; e.t = 0; e.drop = 0; e.fallV = 0; e.room = null; e.floor = null; },
   update(world, e, dt) {
     const H = EXTRA.hanged;
@@ -235,7 +238,7 @@ registerEnemyKind('wk_hanged', {
 
 // --- the Flayer ---------------------------------------------------------------------------------
 registerEnemyKind('wk_flayer', {
-  w: EXTRA.flayer.w, h: EXTRA.flayer.h, hp: EXTRA.flayer.hp, anchored: false, respawn: EXTRA.flayer.respawn,
+  w: EXTRA.flayer.w, h: EXTRA.flayer.h, hp: EXTRA.flayer.hp, anchored: false,
   init(e) { e.homeX = e.spawnX; e.homeY = e.spawnY; e.vx = 0; e.vy = 0; e.state = 'drift'; e.t = 0; e.cool = 0; e.lx = 0; e.ly = 0; },
   update(world, e, dt) {
     const F = EXTRA.flayer, c = center(e), pc = center(world.player);
@@ -464,7 +467,7 @@ function intercept(world, e, c, pc) {
 }
 function veilTo(e, state) { e.state = state; e.t = 0; }
 registerEnemyKind('wk_veil', {
-  w: EXTRA.veil.w, h: EXTRA.veil.h, hp: EXTRA.veil.hp, anchored: false, respawn: EXTRA.veil.respawn,
+  w: EXTRA.veil.w, h: EXTRA.veil.h, hp: EXTRA.veil.hp, anchored: false,
   init(e) {
     e.homeX = e.spawnX + e.w / 2; e.homeY = e.spawnY + e.h / 2; e.vx = 0; e.vy = 0;
     e.state = 'watch'; e.t = 0; e.cool = 0; e.side = 1; e.lostT = 0; e.pinT = 0; e.sideT = 0;
@@ -653,7 +656,7 @@ function navStepFor(world, e, K, targetX, targetY) {
   });
 }
 registerEnemyKind('wk_hound', {
-  w: EXTRA.hound.w, h: EXTRA.hound.h, hp: EXTRA.hound.hp, anchored: false, respawn: EXTRA.hound.respawn,
+  w: EXTRA.hound.w, h: EXTRA.hound.h, hp: EXTRA.hound.hp, anchored: false,
   init(e) {
     e.homeX = e.spawnX + e.w / 2; e.vx = 0; e.vy = 0; e.dir = -1;
     e.state = 'watch'; e.t = 0; e.cool = 0; e.lostT = 0; e.pinT = 0; e.landT = 0; e.rushD = 0; e.pdir = -1;
@@ -686,7 +689,7 @@ registerEnemyKind('wk_hound', {
     // Mid nav-leap/drop (platform graph): ride the validated arc to its landing.
     if (e._navLeap) {
       stepNavLeap(world, e, dt);
-      if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = K.respawn; }
+      if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = Infinity; }
       return;
     }
     const dx = pc.x - c.x, adx = Math.abs(dx), face = dx >= 0 ? 1 : -1;
@@ -832,7 +835,7 @@ registerEnemyKind('wk_hound', {
     }
     grav();
     moveBody(world.level, e, dt);
-    if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = K.respawn; }
+    if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = Infinity; }
   },
   ...look('wk_hound', 'wk_salvager', e => (e.hurtT > 0 ? 2 : Math.floor(e.animT * 6) % 2)),
   onDeath(world, e) { burst(world, e, ['#c9b9ae', '#ffca42', '#7a4a2a', '#171931'], 14); play('hurt', { e, ev: 'death' }); },
@@ -921,7 +924,7 @@ function censerFire(world, e) {
   if (clear(yHigh)) fireHostile(world, e, cx + e.dir * (e.w / 2 + 1), yHigh, e.dir * K.speedHighX, K.speedHighY, K.life);
 }
 registerEnemyKind('wk_censer', {
-  w: EXTRA.censer.w, h: EXTRA.censer.h, hp: EXTRA.censer.hp, anchored: false, respawn: EXTRA.censer.respawn,
+  w: EXTRA.censer.w, h: EXTRA.censer.h, hp: EXTRA.censer.hp, anchored: false,
   init(e) {
     e.homeX = e.spawnX + e.w / 2; e.vx = 0; e.vy = 0; e.dir = -1;
     e.state = 'watch'; e.t = 0; e.cool = 0; e.lostT = 0; e.pinT = 0; e.pdir = -1;
@@ -1028,7 +1031,7 @@ registerEnemyKind('wk_censer', {
     }
     grav();
     moveBody(world.level, e, dt);
-    if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = K.respawn; }
+    if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = Infinity; }
   },
   ...look('wk_censer', 'wk_choir', e => (e.hurtT > 0 ? 3 : e.state === 'windup' || e.state === 'swing' ? 1 : 0)),
   onDeath(world, e) { burst(world, e, ['#f0b64d', '#ff4c26', '#688c82', '#130e22'], 16); play('explosion', { e, ev: 'death' }); world.effects.addShake(2); },
@@ -1083,7 +1086,7 @@ function spindleFireNeedle(world, e, n) {
   }
 }
 registerEnemyKind('wk_spindle', {
-  w: EXTRA.spindle.w, h: EXTRA.spindle.h, hp: EXTRA.spindle.hp, anchored: false, respawn: EXTRA.spindle.respawn,
+  w: EXTRA.spindle.w, h: EXTRA.spindle.h, hp: EXTRA.spindle.hp, anchored: false,
   init(e) {
     e.homeX = e.spawnX + e.w / 2; e.homeY = e.spawnY + e.h / 2; e.vx = 0; e.vy = 0;
     e.state = 'watch'; e.t = 0; e.cool = 0; e.side = 1; e.lostT = 0; e.pinT = 0;
@@ -1248,7 +1251,7 @@ function reaverFire(world, e, high) {
   }
 }
 registerEnemyKind('wk_reaver', {
-  w: EXTRA.reaver.w, h: EXTRA.reaver.h, hp: EXTRA.reaver.hp, anchored: false, respawn: EXTRA.reaver.respawn,
+  w: EXTRA.reaver.w, h: EXTRA.reaver.h, hp: EXTRA.reaver.hp, anchored: false,
   init(e) {
     e.homeX = e.spawnX + e.w / 2; e.vx = 0; e.vy = 0; e.dir = -1;
     e.state = 'watch'; e.t = 0; e.cool = 0; e.lostT = 0; e.pinT = 0; e.firedHigh = false; e.pdir = -1;
@@ -1277,7 +1280,7 @@ registerEnemyKind('wk_reaver', {
     // Mid nav-leap/drop (see the Hound): ride the validated arc.
     if (e._navLeap) {
       stepNavLeap(world, e, dt);
-      if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = K.respawn; }
+      if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = Infinity; }
       return;
     }
     const dx = pc.x - c.x, adx = Math.abs(dx), face = dx >= 0 ? 1 : -1;
@@ -1375,7 +1378,7 @@ registerEnemyKind('wk_reaver', {
     }
     grav();
     moveBody(world.level, e, dt);
-    if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = K.respawn; }
+    if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = Infinity; }
   },
   ...look('wk_reaver', 'wk_choir', e => (e.hurtT > 0 ? 3 : e.state === 'poise' || e.state === 'cleave' ? 1 : 0)),
   onDeath(world, e) { burst(world, e, ['#c4ebd2', '#83bca0', '#e5ac47', '#182433'], 18); play('hurt', { e, ev: 'death' }); world.effects.addShake(2); },
@@ -1422,7 +1425,7 @@ function nautilusSpray(world, e, j, idx) {
   }
 }
 registerEnemyKind('wk_moth', {
-  w: EXTRA.moth.w, h: EXTRA.moth.h, hp: EXTRA.moth.hp, anchored: false, respawn: EXTRA.moth.respawn,
+  w: EXTRA.moth.w, h: EXTRA.moth.h, hp: EXTRA.moth.hp, anchored: false,
   init(e) {
     e.homeX = e.spawnX + e.w / 2; e.homeY = e.spawnY + e.h / 2; e.vx = 0; e.vy = 0; e.dir = -1;
     e.state = 'watch'; e.t = 0; e.cool = 0; e.side = 1; e.lostT = 0; e.pinT = 0;
@@ -1593,7 +1596,7 @@ function kilnErupt(world, e) {
   world.effects.addShake(1.8);
 }
 registerEnemyKind('wk_kiln', {
-  w: EXTRA.kiln.w, h: EXTRA.kiln.h, hp: EXTRA.kiln.hp, anchored: false, respawn: EXTRA.kiln.respawn,
+  w: EXTRA.kiln.w, h: EXTRA.kiln.h, hp: EXTRA.kiln.hp, anchored: false,
   init(e) {
     e.homeX = e.spawnX + e.w / 2; e.vx = 0; e.vy = 0; e.dir = -1;
     e.state = 'watch'; e.t = 0; e.cool = 0; e.lostT = 0; e.pinT = 0; e.pdir = -1;
@@ -1693,7 +1696,7 @@ registerEnemyKind('wk_kiln', {
     }
     grav();
     moveBody(world.level, e, dt);
-    if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = K.respawn; }
+    if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = Infinity; }
   },
   ...look('wk_kiln', 'wk_choir', e => (e.hurtT > 0 ? 3 : e.state === 'stoker' || e.state === 'erupt' ? 1 : 0)),
   onDeath(world, e) { burst(world, e, ['#ff4c26', '#e09a43', '#ffe28a', '#353a4a'], 18); play('explosion', { e, ev: 'death' }); world.effects.addShake(2); },
@@ -1734,7 +1737,7 @@ function lanternPulse(world, e, diag) {
   world.effects.addShake(1.4);
 }
 registerEnemyKind('wk_lantern', {
-  w: EXTRA.lantern.w, h: EXTRA.lantern.h, hp: EXTRA.lantern.hp, anchored: false, respawn: EXTRA.lantern.respawn,
+  w: EXTRA.lantern.w, h: EXTRA.lantern.h, hp: EXTRA.lantern.hp, anchored: false,
   init(e) {
     e.homeX = e.spawnX + e.w / 2; e.homeY = e.spawnY + e.h / 2; e.vx = 0; e.vy = 0; e.dir = -1;
     e.state = 'watch'; e.t = 0; e.cool = 0; e.side = 1; e.lostT = 0; e.pinT = 0; e.pulse2 = false;

@@ -37,7 +37,7 @@ const FLOOR = H - 2, WALL = 3, AIR_ROW = FLOOR - 5;
 const STATES = { rest: 6, awaken: 10, cry: 10, sink: 10 }; // frames per second; 8 frames each
 const NEAR = 120, FAR = 170; // px between centres: wakes inside NEAR, sinks beyond FAR
 registerEnemyKind('wk_pallbearer', {
-  w: 44, h: 40, hp: 12, anchored: true, contact: false, respawn: 3,
+  w: 44, h: 40, hp: 12, anchored: true, contact: false,
   init(e) { e.contact = false; e.pb = { state: 'rest', t: 0 }; },
   update(world, e, dt) {
     e.x = e.spawnX; e.y = e.spawnY; e.vx = e.vy = 0; e.grabbed = false;

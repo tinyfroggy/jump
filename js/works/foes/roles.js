@@ -5,7 +5,7 @@
 //   eye      (e)  stationary eye        telegraphed, deflectable shots  <- sentry
 //   carrier  (a)  suspended carrier     harmless swaying pogo launcher  <- pod
 //   piston   (p)  charging worker       telegraphed charge, stuns       <- charger
-//   tracker  (t)  hovering tracker      slow pursuit, respawns          <- drifter
+//   tracker  (t)  hovering tracker      slow pursuit                    <- drifter
 //   choir    (q)  guarded choir unit    frontal guard, go over/behind   <- bulwark
 // Extras (./foes-extra.js, own behaviours on the same parts): hanged (h), flayer (f), crier (w), cantor (b), veil (z), hound (d), mimic (y), censer (x), spindle (s).
 import '../../chapter/enemies.js';
@@ -82,6 +82,9 @@ export function customFoeDef(f) {
   const out = {
     ...def,
     base: f.base,
+    // As the shipped kinds above: a Works kill is permanent, so do not inherit the
+    // chapter base's regrowth timer (drifter/pod) into a Works room (W5-2 sibling).
+    respawn: undefined,
     speedMul: foeSpeed(f), damage: foeDamage(f),
     // A bigger foe has a bigger body (hit box), standing on the same floor.
     w: def.w * size, h: def.h * size,
@@ -120,6 +123,9 @@ export function registerFoes() {
       ...def,
       base,
       hp: WORKS_HP[kind] || def.hp,
+      // The chapter bases regrow (drifter 4 s, pod 2.2 s); in the Works only the carrier
+      // revives (run.js REVIVES), so no other kind may inherit a finite respawn (W5-2).
+      respawn: kind === 'wk_carrier' ? def.respawn : undefined,
       render(g, e, world) {
         // B3 where it has this kind (js/works/view/look.js), then our art when it is loaded, the base
         // look otherwise (Node tests, missing sprites).
