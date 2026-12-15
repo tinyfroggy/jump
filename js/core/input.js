@@ -262,8 +262,14 @@ export class Input {
 
   // Forget every held key / mouse button (window blur, tab hidden). A pad button still
   // physically held is re-added by the next poll(), so pad state needs nothing here.
+  // Also drop not-yet-consumed presses/wheel/mouse-move (B3-2): justPressed is normally
+  // cleared per step, but no steps run while hidden, so a press made just before the
+  // blur/hide would otherwise fire however long later the player returns.
   clearHeld() {
     this.down.clear();
+    this.justPressed.clear();
+    this.wheel = 0;
+    this.mouseMoved = false;
   }
 
   held(action) {
@@ -302,9 +308,16 @@ export class Input {
   }
 
   poll() {
-    const pads = navigator.getGamepads ? [...navigator.getGamepads()] : [];
+    let pads = [];
+    try { pads = navigator.getGamepads ? [...(navigator.getGamepads() || [])] : []; } catch { pads = []; }
     const gp = pads.find(p => p && p.connected);
-    if (!gp) { this.pad = null; return; }
+    if (!gp) {
+      // No pad (B3-1: unplugged/died mid-hold, or getGamepads threw/empty): drop every
+      // pad code previously added to down/justPressed, or it stays stuck forever until
+      // a pad is reconnected. Last stick aim is kept (see controller tests).
+      for (const code of PAD_CODES) { this.down.delete(code); this.justPressed.delete(code); }
+      this.pad = null; return;
+    }
     const t = this.now();
     const legacy = this.stick.cfg.legacy;
     const layout = legacy ? padLayout(null) : padLayout(gp, LAYOUT_OVERRIDES[this.layoutOverride]);

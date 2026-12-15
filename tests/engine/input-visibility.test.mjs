@@ -48,6 +48,34 @@ test('B2-1: becoming visible does not clear input held on the visible page', () 
   assert.ok(input.down.has('KeyD'), 'still-held key survives a visibilitychange to visible');
 });
 
+// B3-2: a press made just before blur/hide must not fire after the player returns.
+// justPressed is normally cleared by endStep(), but no steps run while the tab is
+// hidden/frozen, so clearHeld() (blur / hidden) must drop it — and wheel — too.
+test('B3-2: blur clears a not-yet-consumed press and wheel (no stale input on return)', () => {
+  const { input } = makeInput();
+  input.press('Enter');
+  input.press('Space');
+  input.wheel = 3;
+  assert.ok(input.pressed('confirm'), 'Enter is a pending confirm before blur');
+  assert.equal(typeof winHandlers.blur, 'function');
+  winHandlers.blur();
+  assert.equal(input.down.has('Enter'), false, 'held Enter cleared');
+  assert.equal(input.pressed('confirm'), false, 'pending confirm must not survive blur');
+  assert.equal(input.pressed('jump'), false, 'pending Space jump must not survive blur');
+  assert.equal(input.wheel, 0, 'pending wheel delta must not survive blur');
+});
+
+test('B3-2: becoming hidden clears a not-yet-consumed press and wheel', () => {
+  const { input } = makeInput();
+  input.press('Space');
+  input.wheel = -2;
+  globalThis.document.hidden = true;
+  docHandlers.visibilitychange();
+  globalThis.document.hidden = false;
+  assert.equal(input.pressed('jump'), false, 'pending jump must not survive going hidden');
+  assert.equal(input.wheel, 0, 'pending wheel delta must not survive going hidden');
+});
+
 test('B2-1: window blur still clears held input (regression guard)', () => {
   const { input } = makeInput();
   input.press('KeyD');

@@ -251,6 +251,29 @@ test('unplugging the pad keeps the last aim; legacy profile restores pre-M2 valu
   assert.ok(STICK_DEFAULTS.deadzone >= 0.12 && STICK_DEFAULTS.deadzone <= 0.18);
 });
 
+// B3-1: unplugging the pad while a button/stick is held must drop that pad input
+// (like keyboard blur), or the hero keeps running/firing until a pad is reconnected.
+test('B3-1: pad disconnect while stick/button held clears held pad codes', () => {
+  const env = padInput();
+  env.left(1); // left stick hard right
+  env.poll();
+  assert.ok(env.input.held('right'), 'stick-right held before disconnect');
+  assert.ok(env.input.down.has('PadStickRight'));
+  env.pad = null; // getGamepads() now returns [null]
+  env.poll();
+  assert.equal(env.input.held('right'), false, 'stick-right dropped on disconnect');
+  assert.ok(![...env.input.down].some(c => c.startsWith('Pad')), 'no pad codes remain down after disconnect');
+
+  const btn = padInput();
+  btn.button(3, true); // PadY (next weapon)
+  btn.poll();
+  assert.ok(btn.input.held('next'), 'PadY held before disconnect');
+  btn.pad = null;
+  btn.poll();
+  assert.equal(btn.input.held('next'), false, 'PadY dropped on disconnect');
+  assert.ok(![...btn.input.down].some(c => c.startsWith('Pad')), 'no pad codes remain down after button disconnect');
+});
+
 test('stick settings persist and reset to defaults', () => {
   const env = padInput();
   env.input.setStickCfg({ ...STICK_DEFAULTS, deadzone: 0.2 });
