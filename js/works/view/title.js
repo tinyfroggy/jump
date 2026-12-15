@@ -357,6 +357,11 @@ export function drawWorksTitle(g, t) {
   const tt = ENV_OPTS.reduceMotion ? 0 : t;
   baked ??= bake();
   g.drawImage(baked, 0, 0);
+  // High contrast darkens the backdrop behind play in rooms (the veil in each room's back());
+  // the title gets the same veil over its baked backdrop, applied live so toggling the
+  // setting needs no rebake. The hero and lamp drawn after it stay at full contrast, like
+  // actors over a room's veil (R2-3).
+  if (ENV_OPTS.highContrast) { g.fillStyle = '#090c20a6'; g.fillRect(0, 0, VIEW_W, VIEW_H); }
   const { box } = pen(g),
     { hero, lamp, ledge, shaft } = TITLE_SCENE;
   for (let j = 0; j < 10; j++) {
