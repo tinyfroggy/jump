@@ -333,6 +333,7 @@ function stepMenu() {
 }
 
 function step(dt) {
+  screen.sync(); // B6-1: a DPR change with no resize event must be picked up before aim/menu steps use the layout
   input.poll();
   // Dev/capture hook: lets an external driver (tools/capture) script input step by step.
   if (window.JUMP && window.JUMP.onStep) window.JUMP.onStep(world, input);

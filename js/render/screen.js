@@ -16,14 +16,32 @@ export class Screen {
     this.offY = 0;
     this.up = null; // the whole-number upscale for 'fill'
     this.mode = null;
+    this.dpr = 1; // the devicePixelRatio scale/offX/offY were computed for (set in resize)
     addEventListener('resize', () => this.resize());
     this.resize();
+    this.watchDpr();
+  }
+
+  // B6-1: a devicePixelRatio change does not always fire a window resize event (moving
+  // the window between mixed-DPI monitors, browser zoom, device emulation). Watch the
+  // resolution media query for the current DPR and resize when it stops matching, the
+  // way a resize event would; re-arm for the new DPR each time. sync() is the backstop.
+  watchDpr() {
+    if (typeof matchMedia !== 'function') return;
+    let mq;
+    try { mq = matchMedia(`(resolution: ${this.dpr}dppx)`); } catch { return; }
+    const onChange = () => { this.watchDpr(); this.resize(); };
+    if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onChange, { once: true });
+    else if (typeof mq.addListener === 'function') mq.addListener(onChange);
   }
 
   // The view size can change at runtime (camera mode D). Rebuild the low-res canvas and the
   // scale when it does.
   sync() {
-    if (this.mode !== SETTINGS.scaling) this.resize();
+    // B6-1: also resize when the DPR changed without a resize event (see watchDpr), so
+    // the canvas buffer, scale and offsets never stay sized for the old DPR.
+    const dpr = typeof devicePixelRatio === 'number' ? devicePixelRatio : 1;
+    if (this.mode !== SETTINGS.scaling || this.dpr !== dpr) this.resize();
     if (this.view.width === VIEW_W && this.view.height === VIEW_H) return;
     this.view = makeCanvas(VIEW_W, VIEW_H);
     this.g = this.view.getContext('2d');
@@ -36,7 +54,9 @@ export class Screen {
     // events fire in bursts while dragging: only touch the canvas when its size changes,
     // and reuse the upscale canvas while its size still matches (present() redraws it whole
     // every frame, so reuse cannot show stale pixels) (R2-5).
-    const w = Math.round(innerWidth * devicePixelRatio), h = Math.round(innerHeight * devicePixelRatio);
+    const dpr = typeof devicePixelRatio === 'number' ? devicePixelRatio : 1;
+    this.dpr = dpr;
+    const w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr);
     if (c.width !== w) c.width = w;
     if (c.height !== h) c.height = h;
     this.mode = SETTINGS.scaling;
@@ -56,9 +76,13 @@ export class Screen {
   }
 
   toWorld(clientX, clientY, cam) {
+    // Convert with the DPR this layout was computed for, not the live one (B6-1):
+    // scale/offX/offY are in device px of that DPR, so mixing in a newer live DPR
+    // (before resize/sync has caught up) would aim at the wrong world point.
+    const dpr = typeof this.dpr === 'number' ? this.dpr : 1;
     return {
-      x: (clientX * devicePixelRatio - this.offX) / this.scale + cam.x,
-      y: (clientY * devicePixelRatio - this.offY) / this.scale + cam.y,
+      x: (clientX * dpr - this.offX) / this.scale + cam.x,
+      y: (clientY * dpr - this.offY) / this.scale + cam.y,
     };
   }
 
