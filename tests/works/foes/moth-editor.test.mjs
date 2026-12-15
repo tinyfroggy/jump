@@ -13,14 +13,14 @@ test('the editors list the Ink Nautilus as an aerial foe with a reskin slot', ()
   assert.equal(GLYPHS.M.air, true);
 });
 
-test('the shipped map has one Ledger Moth in C2 at col 20 row 11 in open air', () => {
+test('the shipped map has one Ledger Moth in C2 at col 11 row 7 in open air', () => {
   const hits = [];
   for (const [id, rows] of Object.entries(MAPS)) {
     rows.forEach((row, r) => {
       for (let c = 0; c < row.length; c++) if (row[c] === 'M') hits.push([id, c, r]);
     });
   }
-  assert.deepEqual(hits, [['C2', 20, 11]]);
+  assert.deepEqual(hits, [['C2', 11, 7]]);
   const errors = [];
   checkAirBodies({ C2: gridOf(MAPS.C2) }, errors);
   assert.deepEqual(errors, []);
