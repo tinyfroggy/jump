@@ -27,7 +27,15 @@ function uniqueName(base, taken) {
 
 // The key in a map whose value is exactly this content, if there is one (a re-merge recognises
 // what an earlier merge already added under a renamed key, instead of adding it again).
-const findSameKey = (map, value) => Object.keys(map).find(k => same(map[k], value));
+const findSameKey = (map, value) => { const j = JSON.stringify(value); return Object.keys(map).find(k => JSON.stringify(map[k]) === j); };
+// That, preferring the names uniqueName would have tried for this base, in order: an earlier merge
+// chose the first free one, so a re-merge must find the same one even when another entry happens
+// to hold identical content under an unrelated name (which would send every reference elsewhere).
+function findCandidateKey(map, base, value, limit) {
+  const stem = base.replace(/_\d+$/, ''), j = JSON.stringify(value);
+  for (let i = 2; i <= limit; i++) { const suf = `_${i}`; const n = stem.slice(0, Math.max(0, 32 - suf.length)) + suf; if (map[n] !== undefined && JSON.stringify(map[n]) === j) return n; }
+  return null;
+}
 
 export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false } = {}) {
   const mine = norm(mineIn), th = norm(theirsIn), notes = [], conflicts = [];
@@ -36,14 +44,32 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
   // must not land on an existing block name either: blocks share the drawing names in the editors,
   // and landing on one would silently make their tiles use that (different) block.
   const spriteTo = {}, takenS = new Set([...Object.keys(mine.sprites), ...Object.keys(th.sprites), ...Object.keys(mine.blocks), ...Object.keys(th.blocks)]);
+  const nameLimit = takenS.size + Object.keys(mine.sprites).length + Object.keys(th.sprites).length + 10;
   for (const [n, s] of Object.entries(th.sprites)) {
     if (mine.sprites[n] && !same(mine.sprites[n], s)) {
-      const existing = findSameKey(mine.sprites, s);
+      const existing = findCandidateKey(mine.sprites, n, s, nameLimit) || findSameKey(mine.sprites, s);
       if (existing) { spriteTo[n] = existing; continue; } // already merged under that name
       const n2 = uniqueName(n, takenS); takenS.add(n2); spriteTo[n] = n2; notes.push(`drawing ${n} (theirs) is now ${n2}`);
     }
   }
   const sp = n => spriteTo[n] || n;
+  // Two blocks (or foes) are the same content when everything but their drawing's name matches
+  // and those drawings are identical pictures: a re-merge may recognise a drawing under a
+  // different identical name than the first merge chose, and must not duplicate its block/foe.
+  const spriteContent = n => (n && (mine.sprites[n] || th.sprites[n])) || null;
+  const sameDrawing = (a, b, field) => {
+    if (!a || !b) return a === b;
+    const { [field]: _a, ...ra } = a, { [field]: _b, ...rb } = b;
+    if (!same(ra, rb)) return false;
+    const ca = spriteContent(a[field]), cb = spriteContent(b[field]);
+    return ca && cb ? same(ca, cb) : a[field] === b[field];
+  };
+  const findSameDrawingKey = (map, value, field) => Object.keys(map).find(k => sameDrawing(map[k], value, field));
+  const findDrawingCandidate = (map, base, value, field, limit) => {
+    const stem = base.replace(/_\d+$/, '');
+    for (let i = 2; i <= limit; i++) { const suf = `_${i}`; const n = stem.slice(0, Math.max(0, 32 - suf.length)) + suf; if (map[n] !== undefined && sameDrawing(map[n], value, field)) return n; }
+    return null;
+  };
   if (Object.keys(spriteTo).length) {
     th.sprites = Object.fromEntries(Object.entries(th.sprites).map(([n, s]) => [sp(n), s]));
     th.blocks = Object.fromEntries(Object.entries(th.blocks).map(([n, b]) => [n, { ...b, art: sp(b.art) }]));
@@ -57,9 +83,9 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
   const blockTo = {}, takenB = new Set([...Object.keys(mine.blocks), ...Object.keys(mine.sprites), ...Object.keys(th.blocks), ...Object.keys(th.sprites)]);
   for (const [n, b] of Object.entries(th.blocks)) {
     const desired = sp(n);
-    if (!mine.blocks[desired] || same(mine.blocks[desired], b)) { blockTo[n] = desired; continue; }
-    const existing = findSameKey(mine.blocks, b);
+    const existing = findDrawingCandidate(mine.blocks, desired, b, 'art', nameLimit) || findSameDrawingKey(mine.blocks, b, 'art');
     if (existing) { blockTo[n] = existing; continue; } // already merged under that name
+    if (!mine.blocks[desired]) { blockTo[n] = desired; continue; }
     const n2 = uniqueName(desired, takenB); takenB.add(n2); blockTo[n] = n2; notes.push(`block ${n} (theirs) is now ${n2}`);
   }
   th.blocks = Object.fromEntries(Object.entries(th.blocks).map(([n, b]) => [blockTo[n] || sp(n), b]));
@@ -69,7 +95,7 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
   const glyphTo = {};
   for (const [g, f] of Object.entries(th.foes)) {
     if (!mine.foes[g] || same(mine.foes[g], f)) continue;
-    const existing = findSameKey(mine.foes, f);
+    const existing = findSameDrawingKey(mine.foes, f, 'sprite');
     if (existing) { glyphTo[g] = existing; continue; } // already merged under that digit
     const free = [...'123456789'].find(d => !mine.foes[d] && !th.foes[d] && !Object.values(glyphTo).includes(d));
     if (!free) { notes.push(`enemy ${g} (${f.name}, theirs): all nine enemy slots are used, so it was left out`); glyphTo[g] = null; continue; }
@@ -90,8 +116,10 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
   for (const [id, r] of Object.entries(th.rooms)) {
     const m = mine.rooms[id];
     if (!m || same(m, r) || same(m.rects, r.rects)) continue;
-    // Already merged under a different id (same place, name and tiles)? Then this is a re-merge.
-    const existing = Object.entries(mine.rooms).find(([mid, mr]) => mid !== id && same(mr.rects, r.rects) && same(mr.map, r.map) && same(mr.name, r.name));
+    // Already merged under a different id? Rects are the room's place (a room id in a different
+    // place is a different room, above), so the same rects under another id is the same room;
+    // step 4 then keeps or takes its tiles exactly as for a same-id room.
+    const existing = Object.entries(mine.rooms).find(([mid, mr]) => mid !== id && same(mr.rects, r.rects));
     if (existing) { roomTo[id] = existing[0]; continue; }
     const letter = id[0];
     let n = 1; while (ids.has(`${letter}${n}`)) n++;
@@ -119,7 +147,12 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
   }
 
   // 5. the rest: add what is new, keep yours on a clash
-  for (const k of ['sprites', 'foes']) Object.assign(out[k], th[k]); // clashes were renamed above
+  Object.assign(out.sprites, th.sprites); // clashes were renamed above
+  for (const [g, f] of Object.entries(th.foes)) {
+    if (!out.foes[g] || same(out.foes[g], f)) out.foes[g] = f;
+    else if (!sameDrawing(out.foes[g], f, 'sprite')) out.foes[g] = f; // renamed above, so this is new
+    // else: the same foe under an identical drawing's other name -- keep the existing name
+  }
   for (const k of ['blocks', 'reskins']) for (const [n, v] of Object.entries(th[k])) {
     if (!out[k][n]) out[k][n] = v;
     else if (!same(out[k][n], v)) notes.push(`${k === 'blocks' ? 'block' : 'redrawn game art'} ${n}: yours kept`);

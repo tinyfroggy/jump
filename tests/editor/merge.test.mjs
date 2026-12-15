@@ -180,6 +180,38 @@ test('renaming a room on a clash also moves its overrides key (E12)', () => {
   assert.deepEqual(data.overrides.A1, { map: ['mine'] });
 });
 
+test('re-merging recognises a renamed drawing by its suffix sequence, block included (E4)', () => {
+  // Theirs has the same red drawing as both tree and tree_2, and a block on tree_2 using tree.
+  // Mine has a different tree_2. First merge puts their tree_2 drawing at tree_3 (and the block
+  // with it); the second merge must find it there, not at the other identical red drawing (tree).
+  const mine = base(); mine.sprites = { tree_2: art('#111111') }; delete mine.sprites.tree;
+  const red = art('#ff0000');
+  const theirs = { sprites: { tree: red, tree_2: red }, blocks: { tree_2: { art: 'tree', base: '#' } } };
+  const once = mergeWork(mine, theirs, { shipped: [] });
+  assert.deepEqual(once.data.blocks, { tree_3: { art: 'tree', base: '#' } });
+  const twice = mergeWork(once.data, theirs, { shipped: [] });
+  assert.deepEqual(twice.data, once.data);
+});
+
+test('re-merging recognises blocks and foes by their drawing content, not only its name (E4)', () => {
+  // Theirs has the same red drawing as tree and tree_2. First merge renames their tree to
+  // tree_3 (tree_2 is already their own drawing), so their block and foe point at tree_3.
+  // On a re-merge tree is recognised under tree_2 instead -- identical drawing, different name --
+  // which must not duplicate the block or the foe under the other name.
+  const mine = base(); mine.sprites = { tree: art('#111111') };
+  const red = art('#ff0000');
+  const theirs = {
+    sprites: { tree: red, tree_2: red },
+    blocks: { tree: { art: 'tree', base: '#' } },
+    foes: { 1: { name: 'Cat', base: 'pod', hp: 4, sprite: 'tree' } },
+  };
+  const once = mergeWork(mine, theirs, { shipped: [] });
+  assert.deepEqual(once.data.blocks, { tree_3: { art: 'tree_3', base: '#' } });
+  assert.equal(once.data.foes[2].sprite, 'tree_3');
+  const twice = mergeWork(once.data, theirs, { shipped: [] });
+  assert.deepEqual(twice.data, once.data);
+});
+
 test('their removed list never deletes anything of yours', () => {
   const { data } = mergeWork(base(), { removed: { sprites: ['tree'], rooms: ['A9'] } }, { shipped: [] });
   assert.ok(data.sprites.tree);
