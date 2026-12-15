@@ -21,6 +21,10 @@ export const AUDIO = { levels: { ...LEVEL_DEF }, mutes: Object.fromEntries(AUDIO
 const listeners = [];
 let loaded = false, owner = false;
 let loadedToken = undefined; // main-slot token at load (stale-tab guard, S2-2 sibling)
+// Undefined when storage could not be read at capture time (S5-4, the core-settings
+// sibling): an 'unavailable:' token never matches the recovered slot and would lock
+// saves out for the session. The first successful save re-arms the guard.
+const liveToken = () => { const t = storageToken(AUDIO_KEY); return t.startsWith('unavailable:') ? undefined : t; };
 
 const validLevel = v => Number.isInteger(v) && v >= 0 && v <= 10;
 
@@ -56,7 +60,7 @@ function stageIsBacked(key) {
 
 export function loadWorksAudio() {
   const rec = sgetJson(AUDIO_KEY, isAudioRecord);
-  loadedToken = storageToken(AUDIO_KEY);
+  loadedToken = liveToken();
   // A newer build's record is backed up and then never overwritten by this build (S3-3);
   // an unsupported record only in the stage slot beside a usable main record is backed
   // up but does not block saves.
@@ -82,7 +86,7 @@ function changed(save = true) {
       ok = false; // a newer stage copy is still unbacked: never overwrite the only copy (S4-1)
     } else {
       ok = ssetJson(AUDIO_KEY, { v: 1, levels: { ...AUDIO.levels }, mutes: { ...AUDIO.mutes } }, loadedToken);
-      if (ok) loadedToken = storageToken(AUDIO_KEY);
+      if (ok) loadedToken = liveToken();
     }
   }
   for (const fn of listeners) fn(busGains());
@@ -135,7 +139,8 @@ export function worksAudioRows() {
   ensure();
   const rows = [];
   for (const b of AUDIO_BUSES) {
-    rows.push({ label: LABEL[b], value: AUDIO.mutes[b] ? `MUTED ${String(AUDIO.levels[b] * 10).padStart(3)}%` : bar(AUDIO.levels[b]), adjust: dir => stepLevel(b, dir), set: v => AUDIO.levels[b] !== v && setLevel(b, v), run: () => stepLevel(b, 1, true), help: `${HELP[b]} Left / right (hold to repeat), or click and drag the bar.` });
+    // set: null when nothing changed (no save attempted), else setLevel's saved/not-saved (B5-2).
+    rows.push({ label: LABEL[b], value: AUDIO.mutes[b] ? `MUTED ${String(AUDIO.levels[b] * 10).padStart(3)}%` : bar(AUDIO.levels[b]), adjust: dir => stepLevel(b, dir), set: v => AUDIO.levels[b] !== v ? setLevel(b, v) : null, run: () => stepLevel(b, 1, true), help: `${HELP[b]} Left / right (hold to repeat), or click and drag the bar.` });
   }
   for (const b of AUDIO_BUSES) {
     rows.push({ label: `Mute ${b === 'master' ? 'all' : LABEL[b].toLowerCase()}`, value: AUDIO.mutes[b] ? 'ON' : 'OFF', adjust: () => toggleMute(b), run: () => toggleMute(b), help: b === 'master' ? 'Silences The Unending Works without changing the levels.' : `Silences ${LABEL[b].toLowerCase()} without changing its level.` });

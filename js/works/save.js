@@ -47,8 +47,10 @@ export function validateSave(d, ids = {}) {
   // Owned, unique and within capacity (a hand-edited save never fits more than the capacity).
   let used = 0;
   const equipped = strList(d.equipped).filter(m => {
-    if (!modulesOwned.includes(m) || !MODULES[m] || used + MODULES[m].cost > CAPACITY) return false;
-    used += MODULES[m].cost;
+    // Own-property check (S5-6): '__proto__'/'constructor' name inherited values, not modules.
+    const mod = Object.hasOwn(MODULES, m) ? MODULES[m] : null;
+    if (!modulesOwned.includes(m) || !mod || used + mod.cost > CAPACITY) return false;
+    used += mod.cost;
     return true;
   });
   const guns = strList(d.guns).filter(w => inSet(weapons, w));
@@ -123,8 +125,11 @@ function backupRecord(k, d, slot = 'main') {
   try { raw = JSON.stringify(d); } catch { return false; }
   const v = String(d.v).replace(/[^a-zA-Z0-9._-]/g, '-').slice(0, 32) || 'unknown';
   const bk = slot === 'stage' ? `${k}~backup-v${v}~stage` : `${k}~backup-v${v}`;
-  if (backupDone.get(bk) === raw && sget(bk) === raw) return true;
-  const ok = sset(bk, raw);
+  // Already preserved (this session or an earlier one) needs no write at all (S5-3):
+  // re-reading the slot is the check, so blocked writes cannot lock the session out
+  // over a backup copy that is already there.
+  if (sget(bk) === raw) { backupDone.set(bk, raw); return true; }
+  const ok = sset(bk, raw) || sget(bk) === raw;
   if (ok) backupDone.set(bk, raw); else backupDone.delete(bk);
   return ok;
 }

@@ -124,20 +124,30 @@ export function storageToken(key) {
 export function ssetJson(key, value, expectedToken = undefined) {
   let text;
   try { text = JSON.stringify(value); } catch { return false; }
-  if (expectedToken !== undefined && storageToken(key) !== expectedToken) return false;
+  // The token is re-checked immediately before every main-slot write, not only at entry:
+  // the stage write and the quota-retry in between are storage round-trips during which
+  // another tab can land a newer main record (S5-1), and that newer record must not be
+  // overwritten by this now-stale writer.
+  const tokenOk = () => expectedToken === undefined || storageToken(key) === expectedToken;
+  if (!tokenOk()) return false;
   if (sset(`${key}~stage`, text)) {
+    if (!tokenOk()) { sremove(`${key}~stage`); return false; }
     let ok = sset(key, text);
     // Only drop the staging copy once the main record is known-good: if the main write died
     // part-way, the stage copy is the complete new record and must survive for recovery.
     if (ok) { sremove(`${key}~stage`); return true; }
     sremove(`${key}~stage`); // free the quota the stage copy holds, then retry main alone
+    if (!tokenOk()) return false;
     ok = sset(key, text);
     if (ok) return true;
     sset(`${key}~stage`, text); // best effort: restore the complete copy for torn-main recovery
     return false;
   }
+  if (!tokenOk()) return false;
   const ok = sset(key, text);
   if (ok) sremove(`${key}~stage`); // clear any partial stage copy; best effort
+  else sset(`${key}~stage`, text); // best effort (S5-5): a torn direct write may have shrunk
+  // the main slot enough for the complete copy to fit in stage, where the reader recovers it.
   return ok;
 }
 

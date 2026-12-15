@@ -42,7 +42,8 @@ export const SETTINGS = Object.fromEntries(Object.entries(SCHEMA).map(([k, d]) =
 let controls = {}; // saved key / button remaps (js/core/input.js exportBindings form)
 
 function valid(key, v) {
-  const d = SCHEMA[key];
+  // Own-property only (S5-6): '__proto__'/'constructor'/'toString' name inherited values.
+  const d = Object.hasOwn(SCHEMA, key) ? SCHEMA[key] : null;
   if (!d) return false;
   if (d.type === 'bool') return typeof v === 'boolean';
   if (d.type === 'level') return Number.isInteger(v) && v >= 0 && v <= 10;
@@ -54,6 +55,11 @@ function valid(key, v) {
 const isSettingsRecord = v => !!v && typeof v === 'object' && !Array.isArray(v) && ('v' in v || 'values' in v || 'controls' in v);
 
 let loadedToken = undefined; // main-slot token at load (stale-tab guard, S2-2 sibling)
+// The captured token, or undefined when storage could not be read at capture time (S5-4):
+// an 'unavailable:' token never matches the recovered slot, which would lock settings
+// saves out for the whole session after a transient read failure. Undefined disarms the
+// guard for the first save, which re-arms it on success below.
+const liveToken = () => { const t = storageToken(SETTINGS_KEY); return t.startsWith('unavailable:') ? undefined : t; };
 let unsupportedRaw = null; // raw text of a newer-version record this session loaded, if any
 let loaded = false; // has loadSettings() run in this session? (S4-5: saves before it must load first)
 
@@ -85,7 +91,7 @@ const ensureLoaded = () => { if (!loaded) loadSettings(); };
 
 export function loadSettings() {
   const saved = sgetJson(SETTINGS_KEY, isSettingsRecord);
-  loadedToken = storageToken(SETTINGS_KEY);
+  loadedToken = liveToken();
   // A newer build's record (main or the staged copy this load fell back to) is backed up
   // and then never overwritten by this build's saves (S3-3); an unsupported record sitting
   // only in the stage slot beside a usable main record is backed up but does not block saves.
@@ -114,7 +120,7 @@ export function saveSettings() {
   }
   if (!stageIsBacked(SETTINGS_KEY)) return false;
   const ok = ssetJson(SETTINGS_KEY, { v: 1, values: SETTINGS, controls }, loadedToken);
-  if (ok) loadedToken = storageToken(SETTINGS_KEY);
+  if (ok) loadedToken = liveToken();
   return ok;
 }
 
@@ -129,6 +135,7 @@ export function setSetting(key, value) {
 // Cycles a choice / bool, or steps a level by dir (+1 / -1).
 export function stepSetting(key, dir = 1) {
   ensureLoaded();
+  if (!Object.hasOwn(SCHEMA, key)) return false; // inherited names are not settings (S5-6)
   const d = SCHEMA[key], v = SETTINGS[key];
   if (d.type === 'bool') return setSetting(key, !v);
   if (d.type === 'level') return setSetting(key, Math.max(0, Math.min(10, v + dir)));
@@ -152,7 +159,7 @@ export function resetControls() {
 // Restores one group (or everything) to defaults.
 export function resetSettings(keys = Object.keys(SCHEMA)) {
   ensureLoaded();
-  for (const k of keys) SETTINGS[k] = SCHEMA[k].def;
+  for (const k of keys) if (Object.hasOwn(SCHEMA, k)) SETTINGS[k] = SCHEMA[k].def;
   applySettings();
   return saveSettings();
 }

@@ -516,7 +516,7 @@ function drawModulePips(ctx, S, x0, y0, run, t) {
   for (let i = 0; i < CAPACITY; i++) { socket(ctx, S, x, y0 + 3 * S, i < used); x += 6 * S; }
   x += 2 * S;
   for (const id of run.equipped) {
-    const m = MODULES[id];
+    const m = Object.hasOwn(MODULES, id) ? MODULES[id] : null; // S5-6 sibling
     if (!m) continue;
     const spent = id === 'plate' && run.shieldUsed;
     ctx.globalAlpha = spent ? 0.45 : 1;
