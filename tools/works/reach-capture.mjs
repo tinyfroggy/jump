@@ -10,7 +10,7 @@
 // on, the wall tile it kicks off, a hook target, a rocket's floor). Those tiles are recorded as
 // requirements, so a trajectory is only used in a room where the same tiles are solid.
 import { createHash } from 'node:crypto';
-import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync, writeFileSync, renameSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { makeSim, defineLevel, arsenal as ARS, playerMod } from '../../tests/support/harness.mjs';
 import { MOVE } from '../../js/config.js';
@@ -397,13 +397,37 @@ export function captureAll({ cacheDir = ROOT + 'dist/works', log = () => {} } = 
   }
   const t0 = Date.now(), out = [];
   let dropped = 0;
-  for (const f of FAMILIES) {
-    const r = captureOne(f);
-    if (r) out.push(r); else dropped++;
-  }
+  // Capture draws from its own fixed random stream and hands the caller's back untouched: a
+  // seeded caller (tools/works/routes.mjs) must play the same whether the cache was warm or cold.
+  const callerRandom = Math.random;
+  Math.random = captureRandom(0x5eed);
+  try {
+    for (const f of FAMILIES) {
+      const r = captureOne(f);
+      if (r) out.push(r); else dropped++;
+    }
+  } finally { Math.random = callerRandom; }
   log(`trajectories: captured ${out.length} (${dropped} invalid) in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
-  mkdirSync(cacheDir, { recursive: true });
+  // Round once, and use the rounded copy both for the cache and for this caller: a cold cache
+  // (fresh capture) and a warm one must give the planner exactly the same trajectories.
   const round = a => Array.from(a, v => Math.round(v * 100) / 100);
-  writeFileSync(file, JSON.stringify({ hash, trajs: out.map(t => ({ ...t, xs: round(t.xs), ys: round(t.ys), ev: t.ev.map(([i, b, rq]) => [i, b, rq.map(([k, x, y]) => [k, Math.round(x * 100) / 100, Math.round(y * 100) / 100])]) })) }));
-  return out;
+  const stored = out.map(t => ({ ...t, xs: round(t.xs), ys: round(t.ys), ev: t.ev.map(([i, b, rq]) => [i, b, rq.map(([k, x, y]) => [k, Math.round(x * 100) / 100, Math.round(y * 100) / 100])]) }));
+  mkdirSync(cacheDir, { recursive: true });
+  // Write then rename: test files run in parallel processes, and a reader must never see half a file.
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify({ hash, trajs: stored }));
+  renameSync(tmp, file);
+  return stored.map(t => ({ ...t, xs: Float32Array.from(t.xs), ys: Float32Array.from(t.ys) }));
+}
+
+// mulberry32, as tools/works/replay.mjs makeRandom (not imported: replay.mjs starts the Works on load)
+function captureRandom(s) {
+  let a = s >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }

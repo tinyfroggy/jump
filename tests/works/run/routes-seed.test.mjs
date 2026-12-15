@@ -19,3 +19,29 @@ test('runRoute: the same route twice plays out identically, and Math.random is h
   assert.equal(a.trace.result, 'reached', `the route reaches its goal (${a.trace.result})`);
   assert.equal(fingerprint(b.trace), fingerprint(a.trace));
 });
+
+// The trajectories the bot plans with come from tools/works/reach-capture.mjs captureAll: a fresh
+// capture on a cold cache, or the cached file. Both must be the same data, and capturing must not
+// draw from the caller's (seeded) Math.random. A cold capture used to return unrounded trajectories
+// and eat the route's seeded numbers, so the route above played differently whenever the cache was
+// missing (inside npm test the first run captured: 12160 steps, then 11043; a warm cache gave 9859).
+test('captureAll: a cold capture equals the cached copy and leaves Math.random alone', async () => {
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { captureAll } = await import('../../../tools/works/reach-capture.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'jump-traj-'));
+  try {
+    let draws = 0;
+    const real = Math.random;
+    const counting = () => { draws++; return real(); };
+    Math.random = counting;
+    let cold;
+    try { cold = captureAll({ cacheDir: dir }); } finally { Math.random = real; }
+    assert.equal(draws, 0, 'capturing draws nothing from the caller\'s Math.random');
+    const warm = captureAll({ cacheDir: dir, log: m => assert.match(m, /cache hit/) });
+    assert.equal(warm.length, cold.length);
+    const key = t => JSON.stringify({ ...t, xs: Array.from(t.xs), ys: Array.from(t.ys) });
+    for (let i = 0; i < cold.length; i++) assert.equal(key(warm[i]), key(cold[i]), `trajectory ${i} (${cold[i].name || ''})`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
