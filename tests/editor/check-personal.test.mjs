@@ -61,6 +61,29 @@ test('tools QA2: scrubPersonal removes every personal shape the pack could ship 
   assert.equal(scrubPersonal('press Home for help'), 'press Home for help', 'ordinary text untouched');
 });
 
+test('tools QA3: scrubPersonal removes home paths in file URLs, glued paths and spaced paths (D3-2)', () => {
+  const cases = [
+    'file:///home/bob/secret.txt',
+    'file:/home/bob/secret.txt',
+    'file:///Users/bob/secret.txt',
+    'x/home/bob/secret.txt',
+    'a/home/bob',
+    '"a/home/bob"',
+    '/home/bob smith/secret.txt',
+    'C:\\Users\\bob smith\\secret.txt',
+    'C:/Users/bob smith/secret.txt',
+    'see /Users/bob smith/jr/secret.txt end',
+  ];
+  for (const input of cases) {
+    const scrubbed = scrubPersonal(input);
+    assert.equal(isPersonalLine(scrubbed), false, `${JSON.stringify(input)} -> ${JSON.stringify(scrubbed)} is still personal`);
+    assert.doesNotMatch(scrubbed, /bob|smith|secret\.txt/, `${JSON.stringify(input)} -> ${JSON.stringify(scrubbed)} leaves a tail`);
+  }
+  // The spaced-path tail must not eat ordinary prose after a bare home dir.
+  assert.equal(scrubPersonal('see /home/alice in prose'), 'see ~/ in prose');
+  assert.equal(scrubPersonal('x = "/home/<name>/file"'), 'x = "/home/<name>/file"', 'the documented placeholder is left alone');
+});
+
 function cloneJump() {
   const dir = mkdtempSync(join(tmpdir(), 'jump-personal-clone-'));
   execFileSync('git', ['clone', '-q', '--no-local', ROOT, dir], { encoding: 'utf8' });

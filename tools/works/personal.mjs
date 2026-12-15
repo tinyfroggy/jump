@@ -15,7 +15,8 @@
 //                          fixtures are not scanned at all (personalInCommit skips
 //                          tests/, where synthetic samples live).
 //   scrubPersonal(text)    the same shapes rewritten for a shared copy: home paths become
-//                          ~/ and emails become [email]. URLs are left alone.
+//                          ~/ and emails become [email]. Web URLs are left alone; file:
+//                          URLs and glued paths (a/home/…) are home paths and are scrubbed.
 //   personalInCommit(root, sha)
 //                          the check step itself: fails (never throws) when origin/main
 //                          is missing, flags bad added paths, and greps only the files
@@ -53,11 +54,25 @@ export function isPersonalLine(line) {
   return HOME_RE.test(rest) || WIN_RE.test(rest);
 }
 
+// A path tail after the user name: /seg or \seg parts, plus spaced segments (a name with
+// spaces: /home/bob smith/secret.txt). A spaced segment only counts when a slash follows
+// its words, so prose after a bare home dir ("see /home/alice in prose") is not eaten (D3-2).
+const PATH_TAIL = String.raw`(?:(?:[ \t]+[A-Za-z0-9._~%+\-]+)*[ \t]*[/\\][^\s"'\x60)\]<>]*|[/\\][^\s"'\x60)\]<>]*)*`;
 export function scrubPersonal(text) {
-  return String(text)
-    .replace(/[A-Za-z]:[/\\]Users[/\\][^\s"'`)\]<]+/g, '~/')
-    .replace(/(?<![\w:/.])\/(?:home|Users)\/[^\s"'`)\]<]+/g, '~/')
+  // Web URLs are not home folders: mask them out, scrub the rest, put them back. A file:
+  // URL is a home path in disguise, so it is not masked; nor is a glued path (a/home/…),
+  // which the old lookbehind (excluding word chars, ':' and '/') wrongly protected.
+  const urls = [];
+  const masked = String(text).replace(/\b(?:https?|ftp):\/\/[^\s"'`)\]<>]+/g, u => {
+    urls.push(u);
+    return `\u0001${urls.length - 1}\u0002`;
+  });
+  const scrubbed = masked
+    .replace(new RegExp(String.raw`\bfile:(?:\/\/[^\s"'\x60)\]<>]*?)?\/(?:home|Users)\/[A-Za-z0-9._-]+` + PATH_TAIL, 'g'), '~/')
+    .replace(new RegExp(String.raw`[A-Za-z]:[/\\]Users[/\\][A-Za-z0-9._-]+` + PATH_TAIL, 'g'), '~/')
+    .replace(new RegExp(String.raw`\/(?:home|Users)\/[A-Za-z0-9._-]+` + PATH_TAIL, 'g'), '~/')
     .replace(new RegExp(EMAIL, 'g'), '[email]');
+  return urls.reduce((s, u, i) => s.split(`\u0001${i}\u0002`).join(u), scrubbed);
 }
 
 export function personalInCommit(root, sha) {
