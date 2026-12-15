@@ -32,8 +32,8 @@ function drawPlayer(g, world) {
 }
 
 function crosshairAt(screen, world, input) {
+  // Mouse and pad share one fixed ring around the player: the mouse only picks the direction.
   const p = world.player;
-  if (!input.padActive) return screen.toWorld(input.mouseX, input.mouseY, world.cam);
   const pv = weaponPivot(p);
   return { x: pv.x + p.aim.x * PAD_RETICLE, y: pv.y + p.aim.y * PAD_RETICLE };
 }
