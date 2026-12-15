@@ -236,7 +236,7 @@ export const GLYPHS = {
   M: { name: 'Ink Nautilus (siphon-jet cephalopod, quill darts)', group: 'foe', sprite: 'wk_moth', air: true, color: '#5ca38e' },
   B: { name: 'Tithe-Bearer (hopper penitent, arcing skull-relics)', group: 'foe', sprite: 'wk_kiln', color: '#ebac52' },
   L: { name: 'Spine Lantern (catacomb lantern, pinwheel nova)', group: 'foe', sprite: 'wk_lantern', air: true, color: '#ff4c26' },
-  o: { name: 'Vessel (+1 max health)', group: 'item', color: '#f2c46d' },
+  o: { name: 'Heart piece (3 = +1 max health)', group: 'item', color: '#f2c46d' },
   F: { name: 'Goal (finish the map)', group: 'item', sprite: 'wk_goal', color: '#ffca42' },
   r: { name: 'Rest (checkpoint)', group: 'item', color: '#e0a050' },
   S: { name: 'Sign (text)', group: 'item', color: '#c8a060', param: 'S' },

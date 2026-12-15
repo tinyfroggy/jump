@@ -21,7 +21,7 @@ import { refreshAirResources } from '../abilities/sword.js';
 // Shared enemy AI engine (js/entities/ai.js). Every use below is guarded on world.works:
 // in chapter/First Trial mode these kinds run their exact legacy behaviour.
 import {
-  getPlatformNav, nextNavStep, startNavJump, stepNavLeap,
+  getPlatformNav, nextNavStep, startNavJump, stepNavLeap, segmentAt, segmentUnder,
   steerAerial, claimAttackToken, releaseAttackToken, updatePerception, leadTarget,
   utilityContext, pickUtilityAction, recordUtilityAction,
 } from '../entities/ai.js';
@@ -72,34 +72,162 @@ function lineOfSight(world, a, b) {
 }
 
 // --- crawler -----------------------------------------------------------------------------
-registerEnemyKind('crawler', {
-  w: 12, h: 9, hp: 2,
-  init(e, s) { e.dir = s && s.dir ? s.dir : -1; e._navLeap = null; },
-  update(world, e, dt) {
-    if (e.grabbed) { moveBody(world.level, e, dt); return; }
-    if (world.works) {
-      // Works only (the salvager): hunt across small steps/gaps/drops via the platform
-      // nav graph when a grounded player is seen beyond a ledge it cannot walk over.
-      if (e._navLeap) {
-        stepNavLeap(world, e, dt);
-        if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = Infinity; }
-        return;
+// Works only (the salvager): a real little hunter, not a ping-pong patrol. It patrols its
+// ledge with pauses and look-arounds, spots you in line of sight (300 px), freezes in a
+// brief alert pose, then pursues over steps, safe gaps and drops via the platform nav
+// graph — never into spikes/slag and never beyond its territory. In lunge range it
+// crouches for a locked 0.45 s windup (attack token permitting), lunges, and recovers
+// open. Losing sight, it keeps to the last-seen spot for ~2.5 s of alert memory (ai.js),
+// then settles back to patrol. The chapter crawler below runs its exact legacy patrol.
+const SALVAGER = {
+  sight: 300, alert: 0.35, chaseSpeed: 64, territory: 300,
+  walkDur: 2.6, pauseDur: 0.8, edgePause: 0.55, // patrol rhythm (s); varied by cycle below
+  windup: 0.45, lunge: 0.3, lungeSpeed: 185, recover: 0.55, cool: 0.7,
+  atkMin: 38, atkMax: 82, navUp: 2, navGap: 3, navDrop: 4,
+};
+function salvagerTo(e, state) { e.state = state; e.stateT = 0; }
+function updateSalvagerWorks(world, e, dt) {
+  const S = SALVAGER, p = world.player;
+  const speed = e.speedMul || 1;
+  e.stateT = (e.stateT || 0) + dt;
+  e.cool = Math.max(0, (e.cool || 0) - dt);
+  const brake = rate => { e.vx = approach(e.vx, 0, rate * dt); };
+  // Mid nav-leap/drop (platform graph): ride the validated arc to its landing.
+  if (e._navLeap) {
+    stepNavLeap(world, e, dt);
+    if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = Infinity; }
+    return;
+  }
+  // Stunned (2 HP fodder stuns on a landed hit): brake, and any windup/lunge is called off open.
+  if (e.stunT > 0) {
+    e._navLeap = null;
+    if (e.state === 'windup' || e.state === 'charge') { salvagerTo(e, 'recover'); releaseAttackToken(world, e); }
+    brake(e.grounded ? 500 : 60);
+    gravityStep(world, e, dt);
+    return;
+  }
+  if (!e.state || e.state === 'patrol-chapter') salvagerTo(e, 'patrol');
+  const c = center(e), pc = center(p);
+  const perc = updatePerception(world, e, dt, S.sight); // alert memory: chase the last-seen spot ~2.5 s
+  const seen = perc.seen;
+  const tgt = seen ? pc : { x: perc.x, y: perc.y };
+  const face = tgt.x >= c.x ? 1 : -1;
+  const adx = Math.abs(pc.x - c.x);
+  const walkToward = (dir, spd) => { e.vx = approach(e.vx, dir * spd * speed, FOES.crawler.accel * dt); e.dir = dir; };
+  if (e.state === 'patrol') {
+    if (seen) {
+      // First sighting: a beat's pause, snapping round to face you (the readable "spotted" tell).
+      salvagerTo(e, 'alert'); e.dir = face; e.pauseT = 0; e.walkT = 0;
+      play('enemyCharge', { e, dur: S.alert });
+      for (let i = 0; i < 3; i++) world.effects.particle(c.x + face * 8, c.y - 6, face * (30 + i * 14), -40 - i * 12, 0.3, '#ffca42', 200);
+      brake(800);
+    } else if (!e.grounded) brake(60);
+    else if ((e.pauseT || 0) > 0) {
+      // Resting pause: stands, then looks the other way before setting off again (no robotic ping-pong).
+      e.pauseT -= dt; brake(500);
+      if (!e.pauseFlip && e.pauseT < (e.pauseDur || 0.4) / 2) { e.dir *= -1; e.pauseFlip = true; }
+    } else {
+      walkToward(e.dir, FOES.crawler.speed);
+      e.walkT = (e.walkT || 0) + dt;
+      const vary = ((e.patCycle = (e.patCycle || 0) + (ledgeOrWall(world, e) || e.walkT >= S.walkDur ? 1 : 0)), (e.patCycle % 3) * 0.25);
+      if (ledgeOrWall(world, e)) {
+        e.dir *= -1; e.walkT = 0; e.pauseFlip = false;
+        e.pauseDur = S.edgePause + vary; e.pauseT = e.pauseDur;
+      } else if (e.walkT >= S.walkDur) {
+        e.walkT = 0; e.pauseFlip = false;
+        e.pauseDur = S.pauseDur + vary; e.pauseT = e.pauseDur;
       }
-      if (e.stunT > 0) e._navLeap = null;
-      if (e.grounded && e.stunT <= 0 && ledgeOrWall(world, e)) {
-        const c2 = center(e), pc2 = center(world.player);
-        if (world.player.grounded && Math.hypot(pc2.x - c2.x, pc2.y - c2.y) < 280 && lineOfSight(world, c2, pc2)) {
-          const step = nextNavStep(getPlatformNav(world.level), e, pc2.x, pc2.y, {
-            upTiles: 2, gapTiles: 3, dropTiles: 4, homeX: e.spawnX + e.w / 2, territory: 240, minLanding: 24,
-          });
-          if (step && step.action !== 'walk') {
-            if (startNavJump(world, e, step)) { e.dir = step.dir; return; }
-          } else if (step && step.edge && step.action === 'walk') {
-            e.dir = step.dir; // head for the takeoff point along this ledge
+    }
+  } else if (e.state === 'alert') {
+    brake(800);
+    if (seen && Math.abs(pc.x - c.x) > 6) e.dir = face;
+    if (!seen && perc.alertT <= 0) { salvagerTo(e, 'patrol'); e.pauseT = 0.4; e.pauseFlip = false; e.pauseDur = 0.4; }
+    else if (e.stateT >= S.alert) salvagerTo(e, 'chase');
+  } else if (e.state === 'chase' || e.state === 'windup' || e.state === 'charge' || e.state === 'recover') {
+    if (!seen && perc.alertT <= 0) {
+      salvagerTo(e, 'patrol'); e.pauseT = S.edgePause; e.pauseDur = S.edgePause; e.pauseFlip = false; e.walkT = 0;
+      releaseAttackToken(world, e);
+      brake(500);
+    } else if (e.state === 'windup' || e.state === 'charge' || e.state === 'recover') {
+      // handled below (state changed by the lunge trigger this frame)
+    } else {
+      // Telegraphed lunge: in band, grounded both, floor ahead, token in hand.
+      let lunging = false;
+      if (seen && p.grounded && e.grounded && e.cool <= 0 && adx >= S.atkMin && adx <= S.atkMax && !blockedAhead(world, e, face)) {
+        const ctx = utilityContext(world, e, { atkMin: S.atkMin, atkMax: S.atkMax, los: true });
+        const pick = pickUtilityAction(e, [
+          { action: 'attack', minD: S.atkMin, maxD: S.atkMax },
+          { action: 'advance', canCross: true },
+        ], ctx);
+        if (pick.action === 'attack') {
+          if (claimAttackToken(world, e, 'melee', S.windup + S.lunge + S.recover + 0.4)) {
+            salvagerTo(e, 'windup'); e.dir = face; brake(900); lunging = true;
+            play('enemyCharge', { e, dur: S.windup });
+          } else { recordUtilityAction(e, 'wait'); e.cool = 0.15; }
+        } else e.cool = 0.12;
+      }
+      if (!lunging) {
+        let moved = false;
+        // Nav graph whenever walking at you is blocked or you are on another ledge:
+        // step up, leap a safe gap or drop down. No route (spikes, wide pit, too far
+        // past territory) -> pace this ledge, turning at its bounds, never into hazards.
+        if (e.grounded) {
+          const nav = getPlatformNav(world.level);
+          const here = segmentAt(nav, c.x, e.y + e.h), there = segmentUnder(nav, tgt.x, tgt.y);
+          if (blockedAhead(world, e, face) || !here || !there || there !== here) {
+            const step = nextNavStep(nav, e, tgt.x, tgt.y, {
+              upTiles: S.navUp, gapTiles: S.navGap, dropTiles: S.navDrop,
+              homeX: e.homeX, territory: S.territory, minLanding: 24,
+            });
+            if (step && step.action !== 'walk') {
+              if (startNavJump(world, e, step)) { e.dir = step.dir; e.pacing = false; return; }
+            } else if (step && step.action === 'walk' && !blockedAhead(world, e, step.dir)) {
+              walkToward(step.dir, S.chaseSpeed); e.pacing = false; moved = true;
+            }
+          }
+        }
+        if (!moved) {
+          const homeD = c.x - e.homeX;
+          const canAdvance = e.grounded && !blockedAhead(world, e, face)
+            && !(Math.abs(homeD) >= S.territory && Math.sign(homeD) === face);
+          if (canAdvance) { walkToward(face, S.chaseSpeed); e.pacing = false; }
+          else {
+            e.pacing = true;
+            if (!e.pdir) e.pdir = e.dir;
+            if (e.grounded && blockedAhead(world, e, e.pdir)) e.pdir *= -1;
+            if (e.grounded && !blockedAhead(world, e, e.pdir)) walkToward(e.pdir, S.chaseSpeed);
+            else brake(e.grounded ? 500 : 60);
           }
         }
       }
     }
+    if (e.state === 'windup') {
+      brake(900); // facing locked: the telegraph never retargets
+      if (e.stateT >= S.windup) { salvagerTo(e, 'charge'); play('rocketFire', { e }); }
+    } else if (e.state === 'charge') {
+      if (!e.grounded || blockedAhead(world, e, e.dir)) { salvagerTo(e, 'recover'); }
+      else e.vx = e.dir * S.lungeSpeed * speed;
+      if (e.state === 'charge' && e.stateT >= S.lunge) { salvagerTo(e, 'recover'); e.vx *= 0.3; }
+    } else if (e.state === 'recover') {
+      brake(700);
+      if (e.stateT >= S.recover) { salvagerTo(e, 'chase'); e.cool = S.cool; releaseAttackToken(world, e); }
+    }
+  }
+  if (e.state === 'windup' || e.state === 'charge' || e.state === 'recover') {
+    // (the chase branch above advances these; nothing extra per frame)
+  }
+  gravityStep(world, e, dt);
+}
+registerEnemyKind('crawler', {
+  w: 12, h: 9, hp: 2,
+  init(e, s) {
+    e.dir = s && s.dir ? s.dir : -1; e._navLeap = null;
+    e.state = 'patrol'; e.stateT = 0; e.cool = 0; e.pauseT = 0; e.walkT = 0;
+    e.pdir = e.dir; e.homeX = e.spawnX + e.w / 2; e._lastAct = null; e._actRepeat = 0;
+  },
+  update(world, e, dt) {
+    if (e.grabbed) { moveBody(world.level, e, dt); return; }
+    if (world.works) { updateSalvagerWorks(world, e, dt); return; }
     if (e.stunT > 0 || !e.grounded) e.vx = approach(e.vx, 0, (e.grounded ? 500 : 60) * dt);
     else {
       e.vx = approach(e.vx, e.dir * FOES.crawler.speed * (e.speedMul || 1), FOES.crawler.accel * dt);

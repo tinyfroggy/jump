@@ -480,7 +480,7 @@ test('C9 clerk (MV-04 mini boss): beaten by the registrar bot in two phases; no 
   assert.equal(sim.world.level.gatesOpen, true);
 });
 
-test('A13 weighmaster (mini boss): beaten by scripted input in two phases; gates open, the Vessel appears', (t) => {
+test('A13 weighmaster (mini boss): beaten by scripted input in two phases; gates open, a heart piece appears', (t) => {
   const sim = bossSim('A13'), run = sim.world.works;
   const vessel = run.props.pickups.find(pk => pk.item === 'vessel');
   assert.ok(vessel, 'A13 holds a Vessel');
@@ -501,11 +501,11 @@ test('A13 weighmaster (mini boss): beaten by scripted input in two phases; gates
   assert.equal(sim.world.hostiles.filter(o => o.owner === 'enemy').length, 0, 'no hostile shots after victory');
   assert.equal(boss(sim).waves.length, 0, 'no waves after victory');
   // the reward: the Vessel in the cracked closet can be taken now
-  const hp = run.maxHp;
+  const pieces = run.pieces;
   sim.place(vessel.x - sim.p.w / 2, vessel.bottom);
   sim.step(10);
   assert.ok(vessel.taken, 'Vessel collected after victory');
-  assert.equal(run.maxHp, hp + 1);
+  assert.equal(run.pieces, pieces + 1, 'one more heart piece');
 });
 
 test('A13 weighmaster: the Vessel cannot be taken before he falls', () => {
@@ -516,7 +516,7 @@ test('A13 weighmaster: the Vessel cannot be taken before he falls', () => {
   assert.equal(vessel.taken, false);
 });
 
-test('B13 matron (mini boss): beaten by scripted input in two phases; gates open, the Vessel appears', (t) => {
+test('B13 matron (mini boss): beaten by scripted input in two phases; gates open, a heart piece appears', (t) => {
   const sim = bossSim('B13'), run = sim.world.works;
   const vessel = run.props.pickups.find(pk => pk.item === 'vessel');
   assert.ok(vessel, 'B13 holds a Vessel');
@@ -538,11 +538,11 @@ test('B13 matron (mini boss): beaten by scripted input in two phases; gates open
   assert.equal(boss(sim).seams.length, 0, 'no seams after victory');
   assert.equal(boss(sim).lance, 0, 'no lance after victory');
   // the reward: the Vessel in the cracked closet can be taken now
-  const hp = run.maxHp;
+  const pieces = run.pieces;
   sim.place(vessel.x - sim.p.w / 2, vessel.bottom);
   sim.step(10);
   assert.ok(vessel.taken, 'Vessel collected after victory');
-  assert.equal(run.maxHp, hp + 1);
+  assert.equal(run.pieces, pieces + 1, 'one more heart piece');
 });
 
 test('B13 matron: the Vessel cannot be taken before she falls', () => {
@@ -553,7 +553,7 @@ test('B13 matron: the Vessel cannot be taken before she falls', () => {
   assert.equal(vessel.taken, false);
 });
 
-test('C13 abbess (mini boss): beaten by scripted input in two phases; gates open, the Vessel appears', (t) => {
+test('C13 abbess (mini boss): beaten by scripted input in two phases; gates open, a heart piece appears', (t) => {
   const sim = bossSim('C13'), run = sim.world.works;
   const vessel = run.props.pickups.find(pk => pk.item === 'vessel');
   assert.ok(vessel, 'C13 holds a Vessel');
@@ -577,11 +577,11 @@ test('C13 abbess (mini boss): beaten by scripted input in two phases; gates open
   assert.equal(boss(sim).saw, null, 'no saw after victory');
   assert.equal(boss(sim).censer, 0, 'no censer fire after victory');
   // the reward: the Vessel in the cracked closet can be taken now
-  const hp = run.maxHp;
+  const pieces = run.pieces;
   sim.place(vessel.x - sim.p.w / 2, vessel.bottom);
   sim.step(10);
   assert.ok(vessel.taken, 'Vessel collected after victory');
-  assert.equal(run.maxHp, hp + 1);
+  assert.equal(run.pieces, pieces + 1, 'one more heart piece');
 });
 
 test('C13 abbess: the Vessel cannot be taken before she falls', () => {
@@ -592,7 +592,7 @@ test('C13 abbess: the Vessel cannot be taken before she falls', () => {
   assert.equal(vessel.taken, false);
 });
 
-test('B15 scrivener (mini boss): beaten by scripted input in two phases; gates open, the Vessel appears', (t) => {
+test('B15 scrivener (mini boss): beaten by scripted input in two phases; gates open, a heart piece appears', (t) => {
   const sim = bossSim('B15'), run = sim.world.works;
   const vessel = run.props.pickups.find(pk => pk.item === 'vessel');
   assert.ok(vessel, 'B15 holds a Vessel');
@@ -614,11 +614,11 @@ test('B15 scrivener (mini boss): beaten by scripted input in two phases; gates o
   sim.step(3 * HZ);
   assert.equal(sim.world.hostiles.filter(o => o.owner === 'enemy').length, 0, 'no hostile shots after victory');
   assert.equal(boss(sim).echo, null, 'no echo after victory');
-  const hp = run.maxHp;
+  const pieces = run.pieces;
   sim.place(vessel.x - sim.p.w / 2, vessel.bottom);
   sim.step(10);
   assert.ok(vessel.taken, 'Vessel collected after victory');
-  assert.equal(run.maxHp, hp + 1);
+  assert.equal(run.pieces, pieces + 1, 'one more heart piece');
 });
 
 test('B15 scrivener: the echo crashing into its legs staggers it and opens the inkwell; touching the echo hurts', () => {

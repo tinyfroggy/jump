@@ -301,22 +301,22 @@ CLIPS['fun-kills-stay'] = {
   },
 };
 
-// A Vessel: in A8 the east wall's cracked face hides one (+1 max health); then the map: NEXT and
+// A heart piece: in A8 the east wall's cracked face hides one (three make a heart); then the map: NEXT and
 // OPTIONAL goals, the goal rooms pulsing gold, rooms walked N/25.
 CLIPS['fun-vessel-map'] = {
-  title: 'A8 Sealed Bin: a Vessel behind a cracked face (+1 max health), then the map with its NEXT goal',
+  title: 'A8 Sealed Bin: a heart piece behind a cracked face (three make a heart), then the map with its NEXT goal',
   start: { room: 'A8', key: 'A6', grant: { guns: ['pistol'] } },
   script(sim, api) {
     const D = driver(sim, api), w = D.w, run = D.run(), I = sim.input;
     D.wait(40);
     D.walk(52.5, { label: 'to the east wall', each: () => brawl(D) });
     D.until(() => live(w, e => e.x > 44 * T) === 0, 120 * 10, 'salvager down', () => brawl(D));
-    const max0 = run.maxHp;
+    const pieces0 = run.pieces;
     D.walk(53.4, { label: 'at the face' });
     D.until(() => !w.level.cracked.some(x => !x.broken && x.c > 50), 240, 'face cut', () => { if (w.sword.cooldown <= 0) { sim.aim(1, 0); I.tap('sword'); } });
     api.mark('face');
-    D.walk(56, { until: () => run.maxHp > max0, label: 'the Vessel' });
-    expect(run.maxHp === max0 + 1, 'max health +1');
+    D.walk(56, { until: () => run.pieces > pieces0, label: 'the heart piece' });
+    expect(run.pieces === pieces0 + 1, 'one more heart piece');
     api.mark('vessel');
     D.wait(240);
     I.tap('map'); sim.step(1);

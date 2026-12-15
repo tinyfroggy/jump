@@ -73,18 +73,20 @@ export const EXTRA = {
   },
   hound: {
     w: 30, h: 22, hp: 4, respawn: 5,
-    sight: 235,    // watch -> stalk: the player this close (centre to centre), in line of sight, level with it
-    lose: 300,     // stalk -> watch: the player farther than this, or out of sight for `lostFor`
+    sight: 560,    // watch -> stalk: any player in line of sight this far (a whole screen: it never stands frozen at a post while you are visible and reachable)
+    lose: 640,     // stalk -> watch: the player farther than this, or out of sight for `lostFor`
     lostFor: 2.0,  // keeps prowling a beat after sight breaks around a corner instead of snapping home
-    leash: 150,    // it never strays farther than this from its home (px, centre x)
+    leash: 150,    // it never strays farther than this from its home (px, centre x) until a nav route engages it
     prowl: 48,     // pace speed while the player is visible but unreachable (never a frozen statue at a ledge)
     band: 36,      // "level with me": |player centre y - own centre y| at most this
     speed: 56, back: 74,  // stalk speed, backstep speed
     atkMin: 60, atkMax: 104, // it crouches only with the player this far away (centre to centre, x); closer: it backs off
     stalkMin: 0.45, landed: 0.12, cornered: 0.4, // min time in stalk before a crouch, player grounded this long, hugged point-blank this long: crouches anyway
+    feint: 0.55, feintCool: 3.5, // every other stalk (deterministic cycle): a mid-range feint retreat before it commits, so the duel varies
+    bark: 1.7,     // s between snarls (particles + a short charge chirp) while pacing an edge at a visible, unreachable player
     crouch: 0.55, rush: 90, rushSpeed: 235, safe: 70, // telegraph, rush length (px), speed (px/s), free floor needed ahead to start
     recover: 0.85, cool: 0.6, cancelCool: 0.8,
-    navUp: 3, navGap: 4, navDrop: 6, territory: 260, // platform-nav profile (tiles / px from home): leap steps, gaps, drops after you
+    navUp: 3, navGap: 4, navDrop: 6, territory: 380, // platform-nav profile (tiles / px from home): leap steps, gaps, drops after you
   },
   mimic: {
     w: 32, h: 32, hp: 4,
@@ -573,20 +575,25 @@ registerEnemyKind('wk_veil', {
 
 // --- the Bell Hound -----------------------------------------------------------------------------
 // e.state (e.t = seconds in the state, e.dir = 1 right / -1 left; art reads exactly these):
-//   watch    stands near its home, harmless; a player merely VISIBLE (any elevation, across a pit)
-//            makes it prowl its platform instead of freezing. Sees you level (EXTRA.hound.sight,
-//            line of sight, you inside its leash) -> stalk. In stalk, blocked from reaching you
-//            (ledge/wall/spikes or another elevation) it paces the whole platform (patrol latch).
-//   stalk    faces you and closes the distance on the floor, never off a ledge, into a wall or past its
-//            leash. With you airborne it holds at the edge of striking range and waits for your landing
-//            (it never charges empty air). Closer than .atkMin it backs away (if there is floor; pinned
-//            for .4 s it crouches anyway). In range ({atkMin..atkMax}), you standing (grounded for .12 s),
-//            level, in sight, floor ahead for the rush, after .45 s and its cooldown -> crouch.
-//            You gone for 1.2 s, or out of .lose -> watch.
+//   watch    stands near its home, harmless; a player VISIBLE anywhere in line of sight across the
+//            screen (EXTRA.hound.sight) engages it at once when a route exists (inside its leash, or a
+//            platform-nav route inside its territory) — it never stands frozen at its post while you
+//            are seen and reachable. Visible but truly unreachable (wide pit, spikes, sealing wall) it
+//            prowls its platform and snarls at the edge (bark particles) instead of freezing. In stalk,
+//            blocked from reaching you (ledge/wall/spikes or another elevation) it paces the whole
+//            platform (patrol latch) and likewise snarls.
+//   stalk    faces you and closes the distance on the floor (leaping steps/gaps and dropping via the
+//            nav graph when walking is blocked), never off a ledge or into a wall. Every other stalk
+//            (deterministic cycle) it feints at mid range — a .55 s retreat — before committing, so the
+//            duel is not one fixed loop. With you airborne it holds at the edge of striking range and
+//            waits for your landing (it never charges empty air). Closer than .atkMin it backs away
+//            (if there is floor; pinned for .4 s it crouches anyway). In range ({atkMin..atkMax}), you
+//            standing (grounded for .12 s), level, in sight, floor ahead for the rush, after .45 s and
+//            its cooldown -> crouch. You gone (alert memory drained + `lostFor`), or out of .lose -> watch.
 //   crouch   .55 s, frozen, facing locked toward you (the telegraph). Harmless.
-//   rush     a short grounded burst: .rush px at .rushSpeed. Ends at the length, a wall, or before a
-//            ledge or hazard -> recover. The ONLY state whose contact hurts.
-//   recover  .85 s, harmless and open; then stalk with a cooldown.
+//   rush     a short grounded burst: .rush px at .rushSpeed. Ends at the length (then it SKIDS into
+//            recovery), a wall, or before a ledge or hazard -> recover. The ONLY state whose contact hurts.
+//   recover  .85 s, harmless and open: the skid decays first, then it stands exposed; then stalk with a cooldown.
 // A Hook-drop stun cancels a crouch (-> stalk, cooldown) or a rush (-> recover); the Hook reeling it does
 // the same and moves it only by the Hook. Landed hits do not (4 HP: poise). While stunned or grabbed it never hurts.
 const houndRoom = (world, e, dir, max, step = 4) => {
@@ -615,6 +622,8 @@ function patrolStep(e, walk, speed, face) {
   return false;
 }
 function houndTo(e, state) { e.state = state; e.t = 0; }
+// Entering stalk starts a new duel cycle: every other cycle gets one mid-range feint.
+function houndStalk(e) { houndTo(e, 'stalk'); e.cycle = (e.cycle || 0) + 1; e.feintT = 0; e.feintCool = 0; }
 // Platform-nav hop for an agile ground foe (ai.js): the next step toward the target
 // point under this foe's profile, or null when no validated route exists (patrol instead).
 function navStepFor(world, e, K, targetX, targetY) {
@@ -628,12 +637,14 @@ registerEnemyKind('wk_hound', {
   init(e) {
     e.homeX = e.spawnX + e.w / 2; e.vx = 0; e.vy = 0; e.dir = -1;
     e.state = 'watch'; e.t = 0; e.cool = 0; e.lostT = 0; e.pinT = 0; e.landT = 0; e.rushD = 0; e.pdir = -1;
+    e.cycle = 0; e.feintT = 0; e.feintCool = 0; e.barkT = 0; e._navEngaged = false;
     e._navLeap = null; e._lastAct = null; e._actRepeat = 0;
   },
   update(world, e, dt) {
     const K = EXTRA.hound, p = world.player, c = center(e), pc = center(p);
     e.t += dt;
     e.cool = Math.max(0, e.cool - dt);
+    e.barkT = Math.max(0, (e.barkT || 0) - dt);
     e.landT = p.grounded ? e.landT + dt : 0;
     const grav = () => { e.vy = Math.min(e.vy + MOVE.gravity * dt, MOVE.maxFall); };
     // Reeled in by the Hook: only the Hook moves it. An attack in progress is called off.
@@ -666,6 +677,13 @@ registerEnemyKind('wk_hound', {
     const aware = dist < K.sight + 40 && los; // on-screen presence: prowl even just beyond striking sight
     const perc = updatePerception(world, e, dt, K.sight); // alert memory: pursuit point when sight briefly breaks
     const tgtX = gapSeen ? pc.x : perc.x, tgtY = gapSeen ? pc.y : perc.y;
+    // The unreachable-edge snarl: a visible tell (gold/fire particles + a short chirp) while it
+    // paces an edge it cannot cross, instead of freezing silently at the ledge.
+    const snarl = () => {
+      e.barkT = K.bark;
+      play('enemyCharge', { e, dur: 0.18 });
+      for (let i = 0; i < 4; i++) world.effects.particle(c.x + face * 16, c.y - 14, face * (36 + i * 16), -46 - (i % 2) * 26, 0.34, i % 2 ? '#ff4c26' : '#ffca42', 240);
+    };
     // Walks `dir` at `speed` if the floor allows it and it stays inside its leash (else stands).
     // After a nav leap onto the player's ledge the leash widens to its home territory.
     const walk = (dir, speed) => {
@@ -675,9 +693,18 @@ registerEnemyKind('wk_hound', {
       return true;
     };
     if (e.state === 'watch') {
-      if (gapSeen && e.cool <= 0 && Math.abs(pc.x - e.homeX) < K.leash + 60) { houndTo(e, 'stalk'); e.lostT = 0; e.pinT = 0; }
-      else if (gapSeen && e.cool <= 0 && navStepFor(world, e, K, pc.x, pc.y)) { houndTo(e, 'stalk'); e.lostT = 0; e.pinT = 0; } // reachable ledge/gap within territory: engage across it
-      else if (aware) { if (!patrolStep(e, walk, K.prowl, face)) e.vx = approach(e.vx, 0, 700 * dt); } // visible but unreachable: prowl the dais, never freeze
+      // Whole-screen sight: a visible player engages it at once — near (inside its leash) straight
+      // away, farther off when a platform-nav route exists inside its territory (the nav-engaged
+      // leash then widens to that territory so it can actually cross the room after you).
+      const navRoute = gapSeen && e.cool <= 0 ? navStepFor(world, e, K, pc.x, pc.y) : null;
+      if (gapSeen && e.cool <= 0 && (Math.abs(pc.x - e.homeX) < K.leash + 60 || navRoute)) {
+        houndStalk(e); e.lostT = 0; e.pinT = 0;
+        if (navRoute) e._navEngaged = true;
+      }
+      else if (aware) {
+        if (!patrolStep(e, walk, K.prowl, face)) e.vx = approach(e.vx, 0, 700 * dt); // visible but unreachable: prowl the dais, never freeze
+        if (e.grounded && (e.barkT || 0) <= 0) snarl();
+      }
       else {
         const home = e.homeX - c.x;
         if (Math.abs(home) > 4 && walk(Math.sign(home), 40)) e.dir = Math.sign(home);
@@ -689,6 +716,20 @@ registerEnemyKind('wk_hound', {
       else {
         if (adx > 6) e.dir = face;
         let moved = false;
+        // Mid-range feint (every other stalk cycle, deterministic): at striking distance from a
+        // grounded player it gives ground for a beat — a circling feint — before committing to the
+        // crouch. Still `stalk`, so the phase order is unchanged; the utility anti-repeat then
+        // varies which stalk actually crouches on the first beat.
+        e.feintT = Math.max(0, (e.feintT || 0) - dt);
+        e.feintCool = Math.max(0, (e.feintCool || 0) - dt);
+        if (e.feintT > 0) {
+          moved = walk(-face, K.back * 0.85);
+          if (!moved) e.feintT = 0; // backed onto a ledge: feint over, hunt properly
+        } else if (level && seen && p.grounded && e.grounded && e.t >= K.stalkMin && e.cool <= 0 && e.feintCool <= 0
+          && adx >= K.atkMin && adx <= K.atkMax + 130 && houndRoom(world, e, face, 6, 3) >= 6) {
+          if ((e.cycle || 1) % 2 === 0) { e.feintT = K.feint; e.feintCool = K.feintCool; }
+          else e.feintCool = 1.2; // this cycle commits at once; the next may feint
+        }
         // Platform nav: walking to you is blocked (ledge/wall/another elevation) but a
         // validated step/gap/drop route exists inside territory — take it, with a crisp
         // arc, instead of pacing. Only against a grounded player (never chases empty air),
@@ -720,9 +761,10 @@ registerEnemyKind('wk_hound', {
         if (!moved && (!level || adx > K.atkMax || houndRoom(world, e, face, Math.ceil(adx) + 6, 4) < adx - 2)) { e.pacing = true; e.paced = false; moved = patrolStep(e, walk, K.speed, face); }
         if (adx >= K.atkMin) e.pinT = Math.max(0, e.pinT - dt);
         if (!moved) e.vx = approach(e.vx, 0, 700 * dt);
+        if (e.pacing && e.grounded && (gapSeen || aware) && (e.barkT || 0) <= 0) snarl(); // unreachable edge: pace and snarl, never a statue
         const pinned = adx < K.atkMin && e.pinT >= K.cornered;
         const inBand = adx >= K.atkMin && adx <= K.atkMax;
-        if (e.t >= K.stalkMin && e.cool <= 0 && seen && e.landT >= K.landed && e.grounded && (inBand || pinned)
+        if (e.t >= K.stalkMin && e.cool <= 0 && (e.feintT || 0) <= 0 && seen && e.landT >= K.landed && e.grounded && (inBand || pinned)
           && houndRoom(world, e, face, K.safe) >= K.safe) {
           e.dir = face;
           // Utility pick + attack token: a lone hound always crouches at once; in a crowd
@@ -754,12 +796,16 @@ registerEnemyKind('wk_hound', {
         const bx = e.x;
         moveBody(world.level, e, dt);
         e.rushD += Math.abs(e.x - bx);
-        if (e.hitX || e.rushD >= K.rush - 0.01) { e.vx = 0; houndTo(e, 'recover'); }
+        if (e.hitX) { e.vx = 0; houndTo(e, 'recover'); }
+        else if (e.rushD >= K.rush - 0.01) houndTo(e, 'recover'); // full-length rush: keep the speed — recover skids it out
         return;
       }
     } else if (e.state === 'recover') {
-      e.vx = approach(e.vx, 0, 900 * dt);
-      if (e.t >= K.recover) { houndTo(e, 'stalk'); e.cool = K.cool; e.lostT = 0; e.pinT = 0; releaseAttackToken(world, e); }
+      // The skid: a full rush carries its speed into recovery and slides out over ~0.4 s (the
+      // punish window) — but never off a ledge/hazard or into a wall: no floor ahead kills the slide.
+      if (e.vx !== 0 && houndRoom(world, e, Math.sign(e.vx) || e.dir, 6, 3) < 6) e.vx = 0;
+      e.vx = approach(e.vx, 0, 650 * dt);
+      if (e.t >= K.recover) { houndStalk(e); e.cool = K.cool; e.lostT = 0; e.pinT = 0; releaseAttackToken(world, e); }
     }
     grav();
     moveBody(world.level, e, dt);

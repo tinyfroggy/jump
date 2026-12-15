@@ -28,7 +28,7 @@ import { RECTS, CW, CH, SHAFT, DISTRICTS } from '../world/layout.js';
 import { ROOMS, WORLDS, worldIdOf, bossFlag } from '../rooms.js';
 import { MAPS } from '../room-maps.js';
 const VESSEL_COUNT = Object.values(MAPS).reduce((n, m) => n + m.join('').split('o').length - 1, 0);
-import { parseRoom, restOptions, typeDone, typeShown, objectives, trialLocked } from '../run.js';
+import { parseRoom, restOptions, typeDone, typeShown, objectives, trialLocked, PIECES_PER_HEART, PIECE_FX_TIME } from '../run.js';
 import { drawLookBoss, drawLookProp } from './look.js';
 import { drawTraps } from '../world/traps.js';
 
@@ -143,7 +143,7 @@ function drawNpc(g, world, n, t) {
 }
 
 function drawPickup(g, world, pk, t) {
-  if (pk.item === 'vessel') return drawVessel(g, pk, t);
+  if (pk.item === 'vessel') return drawHeartPiece(g, pk, t, world.works ? world.works.pieces % PIECES_PER_HEART : 0);
   if (drawLookProp('pickup', g, world, pk, t)) return;
   const key = pk.item === 'hook' ? 'wk_hook_pickup' : pk.module ? 'wk_module' : 'wk_pickup';
   const frames = art(key);
@@ -160,20 +160,23 @@ function drawPickup(g, world, pk, t) {
   if (flash) { g.fillStyle = GLINT; g.fillRect(Math.round(pk.x + 4), Math.round(y - 7), 1, 3); g.fillRect(Math.round(pk.x + 3), Math.round(y - 6), 3, 1); }
 }
 
-// A Vessel (+1 health): the HUD's own full heart, larger, in a slow red glow with a pale ring, so it
-// reads as "more of that" at a glance.
-function drawVessel(g, pk, t) {
+// A heart piece (three make a new heart): the very piece of the HUD's heart that it fills next, a
+// shard in its ink edge over a pale ghost of the whole heart, in a slow glow with a pale ring.
+function drawHeartPiece(g, pk, t, seg) {
   const bob = Math.round(Math.sin(t * 2.2 + pk.x * 0.05) * 2), y = pk.bottom - 11 + bob;
-  const pulse = 0.5 + 0.5 * Math.sin(t * 3);
-  glow(g, pk.x, y, 18, '#ff5a6e', 0.12 + 0.1 * pulse);
-  const h = heartFor('full');
-  const w = h.width * 2, hh = h.height * 2;
+  const pulse = still() ? 0.5 : 0.5 + 0.5 * Math.sin(t * 3);
+  glow(g, pk.x, y, 18, '#88fffa', 0.1 + 0.08 * pulse);
+  const ghost = flashArt(-1), shard = shardArt(seg);
+  const w = ghost.width * 2, hh = ghost.height * 2, x0 = Math.round(pk.x - w / 2), y0 = Math.round(y - hh / 2);
   g.imageSmoothingEnabled = false;
-  g.drawImage(h, Math.round(pk.x - w / 2), Math.round(y - hh / 2), w, hh);
+  g.globalAlpha = 0.16 + 0.08 * pulse;
+  g.drawImage(ghost, x0, y0, w, hh);
+  g.globalAlpha = 1;
+  g.drawImage(shard, x0, y0, w, hh);
   g.fillStyle = GLINT;
   g.globalAlpha = 0.35 + 0.4 * pulse;
-  const r = 10;
-  for (let a = 0; a < 16; a++) { const k = a / 16 * Math.PI * 2 + t * 0.8; g.fillRect(Math.round(pk.x + Math.cos(k) * r), Math.round(y + Math.sin(k) * r), 1, 1); }
+  const r = 11;
+  for (let a = 0; a < 16; a++) { const k = a / 16 * Math.PI * 2 + (still() ? 0 : t * 0.8); g.fillRect(Math.round(pk.x + Math.cos(k) * r), Math.round(y + Math.sin(k) * r), 1, 1); }
   g.globalAlpha = 1;
 }
 
@@ -342,12 +345,14 @@ const hudMemo = new WeakMap();
 // Layout of the HUD (view px, from the top-left corner). Exported for tests.
 export function hudLayout(run, gunCount) {
   const hearts = { x: 6, y: 6, n: run.maxHp, w: 9, gap: 2 };
-  const modsX = hearts.x + run.maxHp * (hearts.w + hearts.gap) + 4;
+  // The heart being pieced together sits after the hearts while it has a piece (0 < pieces < 3).
+  const piece = piecesHeld(run) > 0 ? { x: hearts.x + run.maxHp * (hearts.w + hearts.gap), y: hearts.y, have: piecesHeld(run) } : null;
+  const modsX = hearts.x + (run.maxHp + (piece ? 1 : 0)) * (hearts.w + hearts.gap) + 4;
   const row2 = 18;
   const guns = gunCount > 0 ? { x: 6, y: row2, n: gunCount } : null;
   const swordX = guns ? 6 + 18 + Math.max(0, gunCount - 1) * 14 + 6 : 6;
   const hook = run.hook.owned ? { x: swordX + 12 + 12, y: row2 + 1 } : null;
-  return { hearts, mods: { x: modsX, y: 4, n: run.equipped.length }, guns, sword: { x: swordX, y: row2 + (guns ? 3 : 0) }, hook };
+  return { hearts, piece, mods: { x: modsX, y: 4, n: run.equipped.length }, guns, sword: { x: swordX, y: row2 + (guns ? 3 : 0) }, hook };
 }
 
 // Hearts: small enamel hearts in an ink edge (9 x 8 with the edge, the same footprint as
@@ -387,6 +392,60 @@ function heartArt(kind) {
     e: '#111627', d: '#728397', l: '#435268',             // an empty socket: recessed metal
   });
 }
+// Heart pieces. The heart splits into three: the left lobe, the right lobe and the point, with an
+// ink crack down the middle of the lobes. piecesHeld: the pieces toward the next heart (0-2).
+export const piecesHeld = (run) => (run.pieces || 0) % PIECES_PER_HEART;
+function heartSeg(x, y) {
+  if (!HEART[y] || HEART[y][x] !== '#') return -1;
+  if (y >= 4) return 2;
+  return x < 4 ? 0 : x > 4 ? 1 : 3; // 3: the crack
+}
+// The HUD's socket for the heart being pieced together: its first `have` pieces in enamel, the rest
+// recessed metal, a crack between them.
+function pieceSocketArt(have) {
+  const inside = (x, y) => heartSeg(x, y) >= 0;
+  const rows = HEART.map((r, y) => [...r].map((ch, x) => {
+    const sg = heartSeg(x, y);
+    if (sg === 3) return 'k';
+    if (sg >= 0) {
+      const own = (dx, dy) => heartSeg(x + dx, y + dy) === sg;
+      if (sg < have) {
+        if (!own(0, -1) || !own(-1, 0)) return 'h';
+        if (!own(0, 1) || !own(1, 0)) return 's';
+        return 'm';
+      }
+      if (!inside(x, y - 1) || !inside(x - 1, y)) return 'd';
+      if (!inside(x, y + 1) || !inside(x + 1, y)) return 'l';
+      return 'e';
+    }
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (inside(x + dx, y + dy)) return 'k';
+    return '.';
+  }).join(''));
+  return maskArt(`heart:pieces${have}`, rows, { k: ink, m: '#60d2d0', h: '#caffe6', s: '#297082', e: '#111627', d: '#728397', l: '#435268' });
+}
+// One piece alone, in its own ink edge (the pickup in the world).
+function shardArt(seg) {
+  const own = (x, y) => heartSeg(x, y) === seg;
+  const rows = HEART.map((r, y) => [...r].map((ch, x) => {
+    if (own(x, y)) {
+      if (!own(x, y - 1) || !own(x - 1, y)) return 'h';
+      if (!own(x, y + 1) || !own(x + 1, y)) return 's';
+      return 'm';
+    }
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (own(x + dx, y + dy)) return 'k';
+    return '.';
+  }).join(''));
+  return maskArt(`heart:shard${seg}`, rows, { k: ink, m: '#60d2d0', h: '#caffe6', s: '#297082' });
+}
+// A flat silhouette of a heart piece (or of the whole heart, seg -1), for the pickup flash.
+function flashArt(seg) {
+  const rows = HEART.map((r, y) => [...r].map((ch, x) => {
+    const sg = heartSeg(x, y);
+    return sg >= 0 && (seg < 0 || sg === seg) ? 'w' : '.';
+  }).join(''));
+  return maskArt(`heart:flash${seg}`, rows, { w: milk });
+}
+
 const heartFor = (kind) => (kind === 'low' ? lowHeart() : heartArt(kind));
 function lowHeart() {
   // The full heart ringed in fire outside its ink edge (11 x 10).
@@ -413,6 +472,27 @@ function drawHearts(ctx, S, ox, oy, run, t) {
       px(ctx, S, heartFor('low'), x - S, y - S);
       ctx.globalAlpha = 1;
     } else px(ctx, S, heartFor(have ? 'full' : 'empty'), x, y);
+  }
+  const L = hudLayout(run, 0);
+  if (L.piece) px(ctx, S, pieceSocketArt(L.piece.have), ox + L.piece.x * S, oy + L.piece.y * S);
+  // A piece just taken: it (or the new heart it completed) flashes milk and throws a ring of sparks.
+  const fx = run.pieceFx;
+  if (fx) {
+    const k = fx.t / PIECE_FX_TIME;
+    const slot = fx.whole ? run.maxHp - 1 : run.maxHp;
+    const x = ox + (6 + slot * 11) * S, y = oy + 6 * S;
+    ctx.globalAlpha = calm() ? 0.5 * (1 - k) : (1 - k) * (0.6 + 0.4 * Math.abs(Math.cos(fx.t * 9)));
+    px(ctx, S, flashArt(fx.whole ? -1 : fx.have - 1), x, y);
+    if (!still()) {
+      const cx = x + 4.5 * S, cy = y + 4 * S, r = (5 + k * (fx.whole ? 14 : 9)) * S;
+      ctx.globalAlpha = 1 - k;
+      ctx.fillStyle = fx.whole ? milk : ice;
+      for (let a = 0; a < 10; a++) {
+        const q = a / 10 * Math.PI * 2;
+        ctx.fillRect(Math.round(cx + Math.cos(q) * r), Math.round(cy + Math.sin(q) * r), S, S);
+      }
+    }
+    ctx.globalAlpha = 1;
   }
 }
 
@@ -591,7 +671,7 @@ function drawBanner(screen, b, k, size) {
   const sub = b.sub ? wrapText(ctx, b.sub, maxW - 24 * S) : [];
   const sw = sub.length ? Math.max(...sub.map(l => ctx.measureText(l).width)) : 0;
   const d = DISTRICT_BY_NAME[b.sub];
-  const ew = d ? 18 * S : 0;
+  const ew = d ? 18 * S : b.pieces ? 24 * S : 0;
   const w = Math.max(tw, sw) + ew + 20 * S, h = big + sub.length * size * 1.3 + 12 * S;
   const x = Math.round(cx - w / 2), top = Math.round(y - 6 * S);
   plate(ctx, S, x, top, w, h, { skin: d ? SKINS[d] : skin() });
@@ -601,6 +681,8 @@ function drawBanner(screen, b, k, size) {
     ctx.fillRect(ex-side*3*S,top+Math.round(h/2)+(i-1)*4*S,-side*2*S,2*S);
   }
   if (d) emblem(ctx, S, emblemFor(b.sub), x + 9 * S, top + Math.round((h - 16 * S) / 2));
+  // A heart piece banner shows the heart being pieced together, twice size: 1, 2 or all 3 pieces.
+  else if (b.pieces) px(ctx, S, b.pieces >= PIECES_PER_HEART ? heartFor('full') : pieceSocketArt(b.pieces), x + 9 * S, top + Math.round((h - 16 * S) / 2), 2);
   const tx = x + 10 * S + ew, inner = w - 20 * S - ew;
   setFont(ctx, big);
   shadowText(ctx, S, b.title, tx + (inner - tw) / 2, y, gold);
@@ -1492,7 +1574,7 @@ function completionCard(screen, world, size) {
     ['Time', fmt(run.time)],
     ['Rooms walked', String(run.visited.size)],
     ['Rests lit', String(run.rests.size)],
-    ['Vessels', `${[...run.taken].filter(t => t.startsWith('vessel:')).length} of ${VESSEL_COUNT}`],
+    ['Heart pieces', `${[...run.taken].filter(t => t.startsWith('vessel:')).length} of ${VESSEL_COUNT}`],
     ['Tools', `${run.guns.size} gun${run.guns.size === 1 ? '' : 's'}${run.hook.owned ? ' · the Hook' : ''}`],
     ['Modules', String(run.modules.size)],
     ['Deaths', String(run.deaths)],
