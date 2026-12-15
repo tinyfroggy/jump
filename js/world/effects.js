@@ -50,6 +50,9 @@ export class Effects {
   }
 
   ghost(img, cx, bottom, flip) {
+    // A missing image would crash renderGhosts (it reads img.height), exactly the crash
+    // spawn() guards against for unknown sprites; ignore the ghost instead (R4-6).
+    if (!img || !Number.isFinite(img.height)) return;
     pushCapped(this.ghosts, { img, cx, bottom, flip, life: GHOST_LIFE });
   }
 
@@ -76,6 +79,7 @@ export class Effects {
 
   renderGhosts(g) {
     for (const gh of this.ghosts) {
+      if (!gh.img || !Number.isFinite(gh.img.height)) continue; // see ghost() (R4-6)
       g.globalAlpha = gh.life / GHOST_LIFE * GHOST_ALPHA;
       drawSprite(g, gh.img, gh.cx, gh.bottom - gh.img.height / 2, { flip: gh.flip });
     }

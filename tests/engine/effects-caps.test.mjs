@@ -70,6 +70,18 @@ test('R3-1: the particle setting draws a fixed subset (reduced draws a minority,
   } finally { FX.particles = prev; }
 });
 
+test('R4-6: ghost() with a missing image is ignored like spawn(), and renderGhosts skips image-less entries', () => {
+  const fx = new Effects();
+  fx.ghost(undefined, 0, 0, false);
+  fx.ghost(null, 0, 0, false);
+  assert.equal(fx.ghosts.length, 0, 'a ghost without an image never enters the list (renderGhosts reads img.height)');
+  // Even an entry that bypassed ghost() (direct push in tests/tooling) must not crash the render loop.
+  fx.ghosts.push({ img: undefined, cx: 0, bottom: 0, flip: false, life: 0.1 });
+  const g = { globalAlpha: 1, fillStyle: '', fillRect() {}, save() {}, restore() {}, translate() {}, scale() {}, rotate() {}, drawImage() {} };
+  assert.doesNotThrow(() => fx.renderGhosts(g));
+  assert.equal(g.globalAlpha, 1, 'alpha is restored after skipping');
+});
+
 test('R2-4: spawn() with an unknown sprite name is ignored, not rendered', () => {
   const fx = new Effects();
   fx.spawn('fx_no_such_thing', 0, 0);
