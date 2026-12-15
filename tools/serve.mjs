@@ -41,6 +41,9 @@ const ROOT_PREFIX = ROOT.endsWith(sep) ? ROOT : ROOT + sep;
 // null for paths outside ROOT and for dot-paths (.git/…, .agents/…), which are never served.
 function resolvePath(url) {
   const pathname = decodeURIComponent(new URL(url, 'http://localhost').pathname);
+  // A decoded NUL (%00) can never name a file: refuse it as the malformed
+  // encoding it is (400) instead of letting fs calls answer ERR_INVALID_ARG_VALUE (500, D6-4).
+  if (pathname.includes('\0')) throw new URIError('path contains a NUL byte');
   const file = normalize(join(ROOT, pathname.endsWith('/') ? pathname + 'index.html' : pathname));
   if (!file.startsWith(ROOT_PREFIX)) return null;
   if (file.slice(ROOT_PREFIX.length).split(sep).some(s => s.startsWith('.'))) return null;
@@ -321,7 +324,10 @@ const hostOk = req => {
 };
 const loopback = req => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
 const sameOrigin = req => !req.headers.origin || /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(req.headers.origin) && req.headers.origin.endsWith(`:${PORT}`);
-const json = (res, code, body) => res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
+const json = (res, code, body, extra = {}) => res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...extra }).end(JSON.stringify(body));
+// Strict media type shared by the JSON dev routes: parameters after ';' and case are fine
+// ("application/json; charset=utf-8", "Application/JSON"); anything merely containing the substring is not.
+const isJsonReq = req => (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase() === 'application/json';
 
 // Reads the whole body, discarding (not storing) anything past the limit so an oversized
 // save is drained and answered 413 JSON instead of resetting the connection (E13).
@@ -443,13 +449,20 @@ async function devApi(req, res) {
   // working ping/custom/analytics call into a 404 "no dev server". Decoded, like
   // static routing (D5-13): /__dev/%70ing is the ping route.
   const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
-  if (path === '/__dev/ping') return json(res, 200, { ok: true, editor: 1, work: !!WORK });
-  if (path === '/__dev/analytics' && req.method === 'POST') return playData(req, res);
+  if (path.includes('\0')) return json(res, 400, { ok: false, errors: ['bad path'] });
+  // Ping is a read: GET only (405 otherwise, like static serving), not every method (D6-5).
+  if (path === '/__dev/ping') {
+    if (req.method !== 'GET') return json(res, 405, { ok: false, errors: ['method not allowed'] }, { Allow: 'GET' });
+    return json(res, 200, { ok: true, editor: 1, work: !!WORK });
+  }
+  // Analytics takes the same strict media-type gate as custom (D6-5): the game's senders
+  // always post application/json, so a text/plain or typeless body is refused before anything saves.
+  if (path === '/__dev/analytics' && req.method === 'POST') {
+    if (!isJsonReq(req)) return json(res, 415, { ok: false, errors: ['send JSON'] });
+    return playData(req, res);
+  }
   if (path !== '/__dev/custom' || req.method !== 'POST') return json(res, 404, { ok: false, errors: ['unknown'] });
-  // Strict media type: parameters after ';' and case are fine ("application/json;
-  // charset=utf-8", "Application/JSON"); anything merely containing the substring is not.
-  const mediaType = (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
-  if (mediaType !== 'application/json') return json(res, 415, { ok: false, errors: ['send JSON'] });
+  if (!isJsonReq(req)) return json(res, 415, { ok: false, errors: ['send JSON'] });
   let body;
   try { body = JSON.parse(await readBody(req)); } catch (e) { const [c, m] = bodyError(e); return json(res, c, { ok: false, errors: [m] }); }
   const data = body && body.data;
@@ -507,7 +520,8 @@ const server = createServer(async (req, res) => {
     }
     try {
       const body = await readFile(real);
-      res.writeHead(200, { 'Content-Type': TYPES[extname(real)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+      // Extensions are keyed case-insensitively: UPPER.JS is JavaScript, not octet-stream (D6-6).
+      res.writeHead(200, { 'Content-Type': TYPES[extname(real).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' });
       res.end(body);
     } catch (e) {
       // A folder without its trailing slash (/editor): send the browser to /editor/ so relative links work.
@@ -520,6 +534,8 @@ const server = createServer(async (req, res) => {
       // anything else is a 500 — not every failure masked as "Not found".
       if (e.code === 'EACCES' || e.code === 'EPERM' || e.code === 'ELOOP') { res.writeHead(403).end('Forbidden'); return; }
       if (e.code === 'ENOENT' || e.code === 'ENOTDIR') { res.writeHead(404).end('Not found'); return; }
+      // A path no fs call can accept (a decoded NUL that slipped past resolvePath) is the client's bad path, not our 500 (D6-4).
+      if (e.code === 'ERR_INVALID_ARG_VALUE') { res.writeHead(400).end('Bad request'); return; }
       console.error(`${req.method} ${requestPath}: ${e.code || e.message}`);
       res.writeHead(500).end('Internal error');
     }
