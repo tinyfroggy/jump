@@ -1,4 +1,4 @@
-import { MOVE, STEP } from '../config.js';
+import { MOVE, STEP, MAX_SPEED } from '../config.js';
 import { MACHINEGUN as TUNING } from '../tuning.js';
 import { approach, norm, rand } from '../core/math.js';
 import { play } from '../core/audio.js';
@@ -34,13 +34,23 @@ export function clearanceBelow(level, x, feet, range) {
   return hit ? hit.y - feet : Infinity;
 }
 
+// The mirror ray, for flipped gravity: clearance (px) from the head straight up
+// to the first solid (the ceiling that is the ground), or Infinity beyond `range`.
+export function clearanceAbove(level, x, head, range) {
+  if (level.isSolidAt(x, head + 1)) return Infinity;
+  const hit = level.raycast(x, head, x, head - range);
+  return hit ? head - hit.y : Infinity;
+}
+
 // 0..1 proximity strength of the ground under the player: average of three rays so that
-// walking off an edge fades the effect instead of cutting it.
+// walking off an edge fades the effect instead of cutting it. Under flipped gravity
+// the ground is overhead, so the rays run from the head upward.
 export function groundSupport(world) {
-  const p = world.player, G = TUNING.ground, feet = p.y + p.h;
+  const p = world.player, G = TUNING.ground, flipped = p.gravSign === -1;
+  const edge = flipped ? p.y : p.y + p.h;
   let sum = 0, min = Infinity;
   for (const x of [p.x + 1, p.x + p.w / 2, p.x + p.w - 1]) {
-    const d = clearanceBelow(world.level, x, feet, G.range);
+    const d = flipped ? clearanceAbove(world.level, x, edge, G.range) : clearanceBelow(world.level, x, edge, G.range);
     min = Math.min(min, d);
     sum += d === Infinity ? 0 : smooth01((G.range - d) / (G.range - G.full));
   }
@@ -49,16 +59,20 @@ export function groundSupport(world) {
 
 function groundEffect(world, st, dt) {
   const p = world.player, G = TUNING.ground;
-  const aimK = smooth01((p.aim.y - G.aimMin) / (G.aimFull - G.aimMin));
+  // Work in the gravity frame ("down" toward the ground stood on): with flipped
+  // gravity the local aim and fall speed are the world values negated.
+  const gs = p.gravSign === -1 ? -1 : 1;
+  const aimK = smooth01((p.aim.y * gs - G.aimMin) / (G.aimFull - G.aimMin));
   const target = aimK > 0 ? groundSupport(world).s * aimK : 0;
   // Short low-pass on the strength so rays crossing a tile edge never jerk the player.
   st.geS += (target - st.geS) * Math.min(1, G.smooth * dt);
   const s = st.geS;
   if (s <= 1e-4) return;
-  let a = MOVE.gravity * G.lift * s + G.damp * p.vy * s; // upward acceleration
-  // Limited upward response: never push the player up faster than riseMax.
-  if (p.vy - a * dt < -G.riseMax) a = Math.max(0, (p.vy + G.riseMax) / dt);
-  p.vy -= a * dt;
+  const localVy = p.vy * gs;
+  let a = MOVE.gravity * G.lift * s + G.damp * localVy * s; // local upward acceleration
+  // Limited upward response: never push the player up (locally) faster than riseMax.
+  if (localVy - a * dt < -G.riseMax) a = Math.max(0, (localVy + G.riseMax) / dt);
+  p.vy -= gs * a * dt;
   st.geT += dt;
 }
 
@@ -73,18 +87,26 @@ function airControl(world, st, dt) {
     const cap = TUNING.airMaxPush * Math.abs(rx);
     if (along < cap) p.vx += Math.sign(rx) * Math.min(cap - along, TUNING.airThrust * Math.abs(rx) * dt);
   }
-  // Downward aim: ease the fall toward the slow-fall speed. No upward thrust exists.
-  const k = downness(aim.y);
+  // Aim and fall judged in the gravity frame: aiming toward the ground stood on
+  // (world-down normally, world-up when flipped) eases the fall toward the
+  // slow-fall speed. No local upward thrust exists.
+  const gs = p.gravSign === -1 ? -1 : 1, aimLy = aim.y * gs;
+  const k = downness(aimLy);
   const fall = TUNING.airMode === 'current' ? TUNING : TUNING.support;
   if (k > 0) {
     const target = fall.slowFall + (MOVE.maxFall - fall.slowFall) * (1 - k);
-    if (p.vy > target) p.vy = approach(p.vy, target, fall.slowFallBrake * k * dt);
+    const localVy = p.vy * gs;
+    if (localVy > target) p.vy = gs * approach(localVy, target, fall.slowFallBrake * k * dt);
   }
   if (TUNING.airMode === 'ground') groundEffect(world, st, dt);
-  // Upward aim: push down (fast fall).
-  if (aim.y < 0) p.vy += -aim.y * TUNING.downThrust * dt;
+  // Locally upward aim: push locally down (fast fall toward the gravity ground).
+  if (aimLy < 0) p.vy += gs * -aimLy * TUNING.downThrust * dt;
   p.jumping = false;
   p.wallLockT = Math.max(p.wallLockT, TUNING.airLock * Math.abs(rx));
+  // Air control runs after movement: cap like recoil/rpg so no step ends above
+  // MAX_SPEED (the down-thrust and sideways push can add to a near-cap fall).
+  const speed = Math.hypot(p.vx, p.vy);
+  if (speed > MAX_SPEED) { p.vx *= MAX_SPEED / speed; p.vy *= MAX_SPEED / speed; }
 }
 
 const BULLET = {
