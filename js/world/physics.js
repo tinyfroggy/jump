@@ -79,6 +79,14 @@ function ejectFromSolid(level, b) {
     return opts;
   };
   const dxOpts = axisOpts(exits, false), dyOpts = axisOpts(exits, true);
+  // Bound the diagonal walk (P6-3): when no in-bounds free spot exists at all
+  // (a body embedded in a fully solid region), every pair is a miss and the
+  // heap would enumerate the whole pair space (~200k pops, tens of ms — many
+  // 120Hz steps) before the last-resort exits below are tried. Real wedges
+  // (a body caught where two borders meet) free within a few tiles of the
+  // overlapped tiles, i.e. the nearest diagonal pairs; once the walk passes
+  // this many candidates, fall through so the eject stays inside a step or two.
+  const DIAG_POP_LIMIT = 2048;
   // Pair generation order index, exactly as the old nested kx/hx/ky/hy loops
   // enumerated combinations, for stable tie-breaking at equal distance.
   const pairGen = (xo, yo) => ((xo.k * 2 + xo.side) * (reach + 1) + yo.k) * 2 + yo.side;
@@ -116,7 +124,9 @@ function ejectFromSolid(level, b) {
       return top;
     };
     push(0, 0);
+    let pops = 0;
     while (heap.length) {
+      if (++pops > DIAG_POP_LIMIT) return false;
       const { i, j } = pop();
       push(i + 1, j); push(i, j + 1);
       const dx = dxOpts[i].v, dy = dyOpts[j].v;

@@ -228,6 +228,29 @@ test('P5-3: a corner-wedged body is ejected by the diagonal search without a lon
   }
 });
 
+test('P6-3: eject with no in-bounds free spot gives up the diagonal search promptly', () => {
+  // Fully solid levels have no free in-bounds spot for the body at all, so every
+  // diagonal pair is a miss; the search must stay bounded and fall through to the
+  // out-of-bounds last resort (below the level) instead of walking the whole
+  // ~(2*reach)^2 pair space (44-84ms, many 120Hz steps' budget, per step).
+  for (const [cols, rows] of [[120, 40], [210, 17]]) {
+    const lv = new Level({ cols, rows, solids: [[0, 0, cols - 1, rows - 1]] });
+    const b = body(cols * 8, rows * 8, 0, 0);
+    assert.ok(lv.rectHitsSolid(b.x, b.y, b.w, b.h), 'starts embedded');
+    // Best of three fresh embeds: a timing guard must not flake on a loaded
+    // machine, while the unbounded walk (44-84ms) fails every attempt.
+    let dtMs = Infinity;
+    for (let i = 0; i < 3; i++) {
+      b.x = cols * 8; b.y = rows * 8; b.vx = 0; b.vy = 0;
+      const t0 = performance.now();
+      moveBody(lv, b, STEP);
+      dtMs = Math.min(dtMs, performance.now() - t0);
+    }
+    assert.ok(dtMs < 15, `one all-solid eject step in a ${cols}x${rows} level took ${dtMs.toFixed(2)}ms`);
+    assert.ok(!lv.rectHitsSolid(b.x, b.y, b.w, b.h), `free after the last-resort eject (x=${b.x}, y=${b.y})`);
+  }
+});
+
 test('P5 guard: under flipped gravity a body moving down away from a plank does not land on it', () => {
   const lv = plankLevel();
   const b = body(32, 98, 0, 430, { gravSign: -1 });
