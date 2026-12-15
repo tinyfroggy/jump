@@ -128,6 +128,21 @@ test('F7: withSceneArt enumerates the frame table once, not per frame', () => {
   assert.equal(ART.ch_gate, before, 'ART restored afterwards');
 });
 
+test('F2: terrain kit is resolved once per bake and drawTerrainCell draws identically with it', async () => {
+  const env = await import('../../../js/env/env.js');
+  assert.equal(typeof env.terrainKitFor, 'function', 'env exports terrainKitFor (hoisted kit resolution)');
+  const kit = env.terrainKitFor('gate');
+  const log = [];
+  const g = {
+    fillStyle: '', drawImage: (...a) => log.push(['draw', ...a]), fillRect: (...a) => log.push(['rect', g.fillStyle, ...a]),
+  };
+  const withKit = env.drawTerrainCell(g, 'gate', 3, 4, { t: true, b: true, l: true, r: true }, 'solid', kit);
+  const first = log.splice(0);
+  const without = env.drawTerrainCell(g, 'gate', 3, 4, { t: true, b: true, l: true, r: true }, 'solid');
+  assert.equal(without, withKit, 'same result with and without the pre-resolved kit');
+  assert.deepEqual(log, first, 'same draws with and without the pre-resolved kit');
+});
+
 test('F4: renderer draws the scene terrain plate with the visible source rect only', () => {
   const deep = () => new Proxy(function () {}, { get: (t, k) => (k === 'width' || k === 'height' ? 64 : k === Symbol.toPrimitive ? () => 0 : deep()), apply: () => deep(), set: () => true });
   const calls = [];

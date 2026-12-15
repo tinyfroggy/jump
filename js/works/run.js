@@ -48,6 +48,7 @@ import './bosses/scrivener.js'; // registers B15
 import { makeTraps, updateTraps, trapHazardHit, trapUnsafe, settleTraps } from './world/traps.js';
 import { addPart, burst } from './bosses/counterweight.js';
 import { crossedSortingJam } from './art/astra/sorting.js';
+import { SCENES as LOOK_SCENES } from './view/look.js';
 
 export const HEALTH = {
   max: 3,
@@ -458,7 +459,17 @@ function enterRoom(world, id, how) {
 function buildLevel(world, info) {
   const run = world.works;
   const level = new WorksLevel({ ...info.def, id: info.id, map: liveMap(info, run.flags) });
-  level.bakeWith = bakeRoom;
+  if (LOOK_SCENES[info.id]) {
+    // Scene room: the renderer draws the scene terrain plate and never presents
+    // level.canvas, so the bakeRoom tile bake (and its full-room canvas) is skipped on
+    // every entry. Keep the slag-surface list the live slag pass reads; bake() stays a
+    // cheap no-op that only clears dirty (wall breaks re-bake through here too).
+    level.slagTops = [];
+    for (let r = 0; r < level.rows; r++) for (let cc = 0; cc < level.cols; cc++) {
+      if (level.kindAt(cc, r) === T.SLAG && level.kindAt(cc, r - 1) !== T.SLAG) level.slagTops.push({ c: cc, r });
+    }
+    level.bakeWith = () => true;
+  } else level.bakeWith = bakeRoom;
   level.onBreak = w => {
     play('explosion', { ev: 'wall', x: w.c * TILE + 8, y: w.r * TILE + 8, reinforced: !!w.reinforced });
     world.effects.addShake(3);

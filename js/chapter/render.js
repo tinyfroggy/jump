@@ -6,7 +6,7 @@ import { ART, makeCanvas, drawSprite, frameOf } from '../core/art.js';
 import { COLORS, setFont, fontSize } from '../ui/theme.js';
 import { T, CRUMBLE } from './room-level.js';
 import { renderBoss, drawBossBar } from './boss.js';
-import { envActive, drawTerrainCell, zoneOfLevel } from '../env/env.js';
+import { envActive, drawTerrainCell, terrainKitFor, zoneOfLevel } from '../env/env.js';
 import { FX } from '../core/fx.js';
 import { frame, emblem, emblemFor, divider, shadowText, UI } from '../ui/chrome.js';
 import { ZONES } from '../env/zones.js';
@@ -31,10 +31,11 @@ export function bakeRoom(level) {
   // M4: with the environment kit loaded, the back wall and parallax are drawn by js/env/env.js
   // and the terrain uses the zone's tiles; otherwise (Node tests, missing kit) the M3 look.
   const env = envActive(), zone = env ? zoneOfLevel(level) : null;
+  const kit = env ? terrainKitFor(zone) : null; // resolved once for the whole bake, not per cell
   const air = (cc, rr) => !solidish(cc, rr) && level.kindAt(cc, rr) !== T.GATE && level.kindAt(cc, rr) !== T.CRUMBLE;
-  const openOf = (cc, rr) => ({ t: rr > 0 && air(cc, rr - 1), b: rr < level.rows - 1 && air(cc, rr + 1), l: cc > 0 && air(cc - 1, rr), r: cc < level.cols - 1 && air(cc + 1, rr) });
+  const openOf = (cc, rr) => ({ t: rr > 0 && air(cc, rr - 1), b: rr < level.rows - 1 && air(cc, rr + 1), l: cc > 0 && air(cc - 1, rr), r: cc < level.cols - 1 && air(cc, rr + 1) });
   const wallTile = (cc, rr) => {
-    if (env && drawTerrainCell(g, zone, cc, rr, { t: false, b: false, l: false, r: false }, 'plain')) return;
+    if (env && drawTerrainCell(g, zone, cc, rr, { t: false, b: false, l: false, r: false }, 'plain', kit)) return;
     g.drawImage(wall[hash(cc, rr) % wall.length], cc * TILE, rr * TILE);
   };
   if (!env) {
@@ -49,7 +50,7 @@ export function bakeRoom(level) {
     const k = level.kindAt(cc, r), x = cc * TILE, y = r * TILE, ch = level.glyph[r][cc];
     if (k === T.SOLID || k === T.ANCHOR) {
       const open = r > 0 && !solidish(cc, r - 1) && level.kindAt(cc, r - 1) !== T.GATE;
-      if (!(env && drawTerrainCell(g, zone, cc, r, openOf(cc, r))))
+      if (!(env && drawTerrainCell(g, zone, cc, r, openOf(cc, r), 'solid', kit)))
         g.drawImage(open ? top : wall[hash(cc, r) % wall.length], x, y);
       if (k === T.ANCHOR) drawSprite(g, ART.ch_anchor[0], x + 8, y + 8);
     } else if (k === T.CRACKED) {

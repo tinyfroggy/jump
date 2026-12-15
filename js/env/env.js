@@ -523,11 +523,22 @@ export function drawVignette(g) {
 }
 
 // --- terrain bake (called from the room bakes) ----------------------------------------------------
+// The zone's terrain kit resolved once: a room bake draws thousands of cells, so the three
+// envArt lookups and the palette must not repeat per cell. Bake loops resolve this once and
+// pass it to drawTerrainCell; single calls resolve it themselves.
+export function terrainKitFor(zone, dir = direction()) {
+  return {
+    top: envArt(`t_${zone}_top`, zone, 'front', dir),
+    wall: envArt(`t_${zone}_wall`, zone, 'front', dir),
+    under: envArt(`t_${zone}_under`, zone, 'front', dir),
+    k: zonePalette(zone, dir).k,
+  };
+}
 // Draws a solid cell with the zone's terrain kit. open: which sides face air (for the top, the
 // underside and a 1 px outline that separates terrain from the back wall).
-export function drawTerrainCell(g, zone, cc, r, open, kind = 'solid') {
+export function drawTerrainCell(g, zone, cc, r, open, kind = 'solid', kit = null) {
   const x = cc * TILE, y = r * TILE;
-  const top = envArt(`t_${zone}_top`, zone, 'front'), wall = envArt(`t_${zone}_wall`, zone, 'front'), under = envArt(`t_${zone}_under`, zone, 'front');
+  const { top, wall, under, k } = kit || terrainKitFor(zone);
   if (!top || !wall) return false;
   let img;
   if (open.t) img = top[hash32(cc, r, 1) % top.length];
@@ -535,8 +546,7 @@ export function drawTerrainCell(g, zone, cc, r, open, kind = 'solid') {
   else img = wall[hash32(cc, r, 2) % wall.length];
   g.drawImage(img, x, y);
   if (kind === 'solid') {
-    const pal = zonePalette(zone, direction());
-    g.fillStyle = pal.k;
+    g.fillStyle = k;
     if (open.l) g.fillRect(x, y, 1, TILE);
     if (open.r) g.fillRect(x + TILE - 1, y, 1, TILE);
     if (open.b) g.fillRect(x, y + TILE - 1, TILE, 1);
@@ -555,10 +565,11 @@ export function bakeBase(level) {
   const zone = zoneOfLevel(level);
   level.canvas = makeCanvas(level.width, level.height);
   const g = level.canvas.getContext('2d');
+  const kit = terrainKitFor(zone);
   const S = (c, r) => (c < 0 || c >= level.cols || r < 0) ? true : r >= level.rows ? false : level.solid[r * level.cols + c] === 1;
   for (let r = 0; r < level.rows; r++) for (let c = 0; c < level.cols; c++) {
     if (S(c, r)) {
-      drawTerrainCell(g, zone, c, r, { t: !S(c, r - 1), b: r < level.rows - 1 && !S(c, r + 1), l: c > 0 && !S(c - 1, r), r: c < level.cols - 1 && !S(c + 1, r) });
+      drawTerrainCell(g, zone, c, r, { t: !S(c, r - 1), b: r < level.rows - 1 && !S(c, r + 1), l: c > 0 && !S(c - 1, r), r: c < level.cols - 1 && !S(c + 1, r) }, 'solid', kit);
     } else if (S(c, r - 1)) {
       g.fillStyle = 'rgba(0,0,0,0.35)';
       g.fillRect(c * TILE, r * TILE, TILE, 3);
