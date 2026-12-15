@@ -1,4 +1,4 @@
-import { makeCanvas } from '../../../core/art.js';
+import { makeCanvas, canvasBytes } from '../../../core/art.js';
 import { makePlateCache, plateGet, plateSet, worksPlateBudget } from '../plate-cache.js';
 import { pen, salt, iron, reed } from './engraving.js';
 import { intakeTile, intakeFittings } from './terrain.js';
@@ -56,6 +56,44 @@ function edgeShadowPlate(f) {
     plateSet(edgeShadowPlates, key, canvas);
   }
   return canvas;
+}
+
+// Wall/span reuse across parallax variants (R6-3): the Astra bake state is cached per
+// (room, grid sig, parallax) in look.js because the far plate is sized by the parallax
+// factor k, but the wall and span plates do not depend on parallax at all — repainting
+// B1's 1440x2720 wall on every parallax toggle cost ~27-36 ms for a setting change the
+// wall never shows. bake() now reuses the wall/span canvases for the same painter +
+// room + size + grid signature (the conservative grid invalidation is unchanged), so a
+// toggle repaints only the small far plate. This cache is deliberately separate from
+// the shared plate budget: a LOOK.state entry referencing a reused wall is already
+// counted there through canvasBytes, so counting the wall again here would double-count
+// it against the 64 MiB global budget and evict the working set. Its own 24 MiB cap
+// (B1's wall+span is ~17 MiB, plus a small room) bounds the physical retention of walls
+// whose state entries have been evicted; hits promote, the oldest entry goes first,
+// and a lone oversized entry is kept (same rule as the plate caches).
+const WALL_REUSE_BYTES = 24 * 1024 * 1024;
+const wallReuse = new Map(); // `${painterSeq}|${plateKey}` -> { wall, span, bytes }
+let wallReuseBytes = 0;
+let roomSeq = 0;
+function wallReuseGet(key) {
+  const e = wallReuse.get(key);
+  if (!e) return null;
+  wallReuse.delete(key);
+  wallReuse.set(key, e); // promote: most-recently-used goes last
+  return e;
+}
+function wallReuseSet(key, wall, span) {
+  const bytes = canvasBytes(wall) + canvasBytes(span);
+  const old = wallReuse.get(key);
+  if (old) { wallReuseBytes -= old.bytes; wallReuse.delete(key); }
+  wallReuse.set(key, { wall, span, bytes });
+  wallReuseBytes += bytes;
+  while (wallReuseBytes > WALL_REUSE_BYTES && wallReuse.size > 1) {
+    const [oldestKey, oldest] = wallReuse.entries().next().value;
+    if (oldestKey === key) break;
+    wallReuse.delete(oldestKey);
+    wallReuseBytes -= oldest.bytes;
+  }
 }
 
 // Draw only the part of a full-room plate that lands in the view (the env path slices its
@@ -380,6 +418,9 @@ function ground(f, r, lip) {
 // it lazily only if the wall is hidden in the editor scenery. A resized room larger
 // than the fill keeps the far plate, since the painter then leaves transparency.
 export function room(draw, animate, sky, bridge, opaqueWall = null) {
+  // Identity of this room's wall/span painters, for the reuse cache above: two scenes
+  // built with different painters never share a wall, however they are baked.
+  const painterSeq = ++roomSeq;
   return {
     customSky: true,
     // The bake below reads only parallax (it sizes the far plate); detail/highContrast are
@@ -403,21 +444,30 @@ export function room(draw, animate, sky, bridge, opaqueWall = null) {
       };
       const farCovered = !!(opaqueWall && w <= opaqueWall[0] && h <= opaqueWall[1]);
       const far = farCovered ? null : paintFar();
+      // Wall/span do not depend on parallax (R6-3): reuse the canvases painted for this
+      // painter + room + size + grid signature, painting them only on a miss. The grid
+      // signature stays in the key, so a shutter/wall-break rebake is unchanged.
       // The overlook has two visible rectangles, a shaft and a bridge. Keep the
       // unreachable 960 x 2448 void out of the backing store.
-      const wall = bridge
-        ? plate(480, h, (p) => {
-            p.g.translate(-960, 0);
-            draw(p);
-          })
-        : plate(w, h, draw);
-      const span = bridge
-        ? plate(w, 272, (p) => {
-            p.g.translate(0, -2448);
-            bridge(p);
-          })
-        : null;
-      return { far, farPaint: farCovered ? paintFar : null, wall, span, k, corners: clamps(f) };
+      const wallKey = `${painterSeq}|${plateKey(f)}`;
+      let wallEntry = wallReuseGet(wallKey);
+      if (!wallEntry) {
+        const wall = bridge
+          ? plate(480, h, (p) => {
+              p.g.translate(-960, 0);
+              draw(p);
+            })
+          : plate(w, h, draw);
+        const span = bridge
+          ? plate(w, 272, (p) => {
+              p.g.translate(0, -2448);
+              bridge(p);
+            })
+          : null;
+        wallEntry = { wall, span };
+        wallReuseSet(wallKey, wall, span);
+      }
+      return { far, farPaint: farCovered ? paintFar : null, wall: wallEntry.wall, span: wallEntry.span, k, corners: clamps(f) };
     },
     terrain(f) {
       const [r, , lip] = districts[f.id[0]];

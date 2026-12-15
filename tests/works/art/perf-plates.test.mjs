@@ -159,6 +159,47 @@ test('F4: back() draws far, wall and light plates with the visible source rect o
   assert.deepEqual(bwall.args, [40, 0, 440, 270, 1000, 0, 440, 270], 'bridge wall source maps world 1000..1440 to plate 40..480');
 });
 
+test('R6-3: an Astra parallax toggle repaints only the far plate, reusing wall/span', () => {
+  // B1 at its real size (90x170 tiles): the wall plate is 1440x2720 and does not depend on
+  // parallax (only the far plate is sized by k), so toggling the setting must not repaint it.
+  const scene = room(() => {}, null, null, () => {});
+  const level = synthSized('B1', 90, 170);
+  const base = frame('B1', level);
+  const fPar = parallax => ({ ...base, grid: richGrid(level), opts: { ...base.opts, parallax } });
+
+  let before = creations;
+  const full = scene.bake(fPar('full'));
+  assert.ok(creations - before >= 2, 'baseline bake paints far + wall');
+  assert.ok(full.span, 'bridge span plate baked for B1');
+
+  before = creations;
+  const reduced = scene.bake(fPar('reduced'));
+  assert.equal(creations - before, 1, 'parallax toggle paints only the far plate (wall/span reused, was a full ~30 ms rebake)');
+  assert.equal(reduced.wall, full.wall, 'wall plate canvas reused across the parallax toggle');
+  assert.equal(reduced.span, full.span, 'span plate canvas reused across the parallax toggle');
+  assert.notEqual(reduced.far, full.far, 'far plate repainted for the new parallax factor');
+  assert.equal(full.k, 0.22);
+  assert.equal(reduced.k, 0.11);
+  assert.equal(full.far.width, 692, 'full far plate sized by k=0.22');
+  assert.equal(reduced.far.width, 586, 'reduced far plate sized by k=0.11');
+  assert.equal(full.far.height, 809);
+  assert.equal(reduced.far.height, 540);
+
+  before = creations;
+  const off = scene.bake(fPar('off'));
+  assert.equal(creations - before, 1, 'toggling to parallax off also paints only the far plate');
+  assert.equal(off.wall, full.wall, 'wall still reused');
+  assert.equal(off.far.width, 480, 'off far plate is one screen');
+  assert.equal(off.far.height, 270);
+
+  // The conservative invalidation is preserved: a grid change (broken wall) still repaints.
+  level.cracked[0].broken = true;
+  before = creations;
+  const broken = scene.bake(fPar('off'));
+  assert.ok(creations - before >= 2, 'a grid-signature change still repaints the wall');
+  assert.notEqual(broken.wall, full.wall, 'wall repainted after a wall break');
+});
+
 test('F3: A6 petals/tendons and comb rollers are baked sprites, not per-frame scan conversion', () => {
   const s = worksSim('A6');
   s.world.works.roomT = 1.0;
