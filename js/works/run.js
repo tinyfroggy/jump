@@ -94,8 +94,18 @@ const BY_ID = Object.fromEntries(WEAPONS.map(w => [w.id, w]));
 // What a save of map `w` may name: its own rooms only (each map has its own save, js/works/save.js),
 // that world's real pickup ids (so fabricated vessel: ids grant no hearts), its boss names and
 // the exact boss flags its rooms mint.
+// Memoized per world: the title menu asks hasSave() several times a frame. The memo holds while the
+// world's room list and every room definition are the same objects (the editors replace them).
+const IDS_MEMO = new Map();
 const idsOf = w => {
   const roomIds = WORLDS[worldIdOf(w)].rooms;
+  const memo = IDS_MEMO.get(roomIds);
+  if (memo && memo.defs.length === roomIds.length && memo.defs.every((d, i) => d === ROOMS[roomIds[i]])) return memo.ids;
+  const ids = collectIds(roomIds);
+  IDS_MEMO.set(roomIds, { defs: roomIds.map(id => ROOMS[id]), ids });
+  return ids;
+};
+const collectIds = roomIds => {
   const pickups = new Set(), bosses = new Set(), bossFlags = new Set();
   for (const id of roomIds) {
     const def = ROOMS[id];
