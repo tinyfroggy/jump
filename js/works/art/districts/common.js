@@ -219,15 +219,15 @@ export function room(D, spec = {}) {
     back(g, f, S) {
       const cam = f.cam;
       g.drawImage(S.sky, 0, 0);
-      for (const P of S.planes) g.drawImage(P.canvas, -P.margin - Math.round(cam.x * P.kx), -P.margin - Math.round(cam.y * P.ky));
-      if (S.wall) g.drawImage(S.wall.canvas, -Math.round(cam.x), -Math.round(cam.y));
+      for (const P of S.planes) drawSliced(g, P.canvas, -P.margin - Math.round(cam.x * P.kx), -P.margin - Math.round(cam.y * P.ky), 0, 0);
+      if (S.wall) drawSliced(g, S.wall.canvas, -Math.round(cam.x), -Math.round(cam.y), 0, 0);
       if (live.back) live.back(g, f, S);
       if (f.opts && f.opts.highContrast) { g.fillStyle = D.dark || 'rgba(15,16,30,0.55)'; g.fillRect(0, 0, VW, VH); }
     },
     light(g, f, S) { (live.light || D.light || (() => {}))(g, f, S); },
     world(g, f, S) { if (live.world) live.world(g, f, S); },
     front(g, f, S) {
-      if (S.near) g.drawImage(S.near.canvas, 0, 0);
+      if (S.near) drawSliced(g, S.near.canvas, 0, 0, f.cam.x, f.cam.y);
       if (live.front) live.front(g, f, S);
     },
     sceneArt: spec.sceneArt || D.sceneArt,
@@ -238,6 +238,19 @@ export function room(D, spec = {}) {
 export function at(cam, k, wx, wy) {
   return { x: Math.round(wx * k + (VW / 2) * (1 - k) - cam.x * k), y: Math.round(wy * k + (VH / 2) * (1 - k) - cam.y * k) };
 }
+// Draw only the visible part of a plate: (destX,destY) is the plate origin in the current
+// space, (viewX,viewY) the view's top-left there. 1:1 blit of the visible sub-rect.
+function drawSliced(g, img, destX, destY, viewX, viewY) {
+  if (!img) return;
+  if (!Number.isFinite(img.width) || !Number.isFinite(img.height) || img.width <= 0 || img.height <= 0) {
+    g.drawImage(img, destX, destY);
+    return;
+  }
+  const sx = Math.max(0, Math.floor(viewX - destX)), sy = Math.max(0, Math.floor(viewY - destY));
+  const ex = Math.min(img.width, Math.ceil(viewX + VW - destX)), ey = Math.min(img.height, Math.ceil(viewY + VH - destY));
+  if (ex > sx && ey > sy) g.drawImage(img, sx, sy, ex - sx, ey - sy, destX + sx, destY + sy, ex - sx, ey - sy);
+}
+
 // Motion helpers honouring the player's settings.
 export const still = f => !!(f.opts && f.opts.reduceMotion);
 export const time = f => (still(f) ? 0 : f.t || 0);

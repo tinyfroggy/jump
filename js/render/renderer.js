@@ -20,6 +20,21 @@ import { worksLook, drawSceneBack, sceneTerrain, drawSceneLight, drawSceneWorld,
 
 const PAD_RETICLE = 40;
 
+// Draw only the visible part of a full-room plate (same slicing as js/env/env.js):
+// (destX,destY) is the plate origin in current space, (viewX,viewY) the view's top-left
+// there. 1:1 whole-rect blit of the visible sub-rect — identical pixels, no megapixel
+// source declared per frame. Unknown-size images (tooling fakes) fall back to a whole draw.
+function drawSliced(g, img, destX, destY, viewX, viewY) {
+  if (!img) return;
+  if (!Number.isFinite(img.width) || !Number.isFinite(img.height) || img.width <= 0 || img.height <= 0) {
+    g.drawImage(img, destX, destY);
+    return;
+  }
+  const sx = Math.max(0, Math.floor(viewX - destX)), sy = Math.max(0, Math.floor(viewY - destY));
+  const ex = Math.min(img.width, Math.ceil(viewX + VIEW_W - destX)), ey = Math.min(img.height, Math.ceil(viewY + VIEW_H - destY));
+  if (ex > sx && ey > sy) g.drawImage(img, sx, sy, ex - sx, ey - sy, destX + sx, destY + sy, ex - sx, ey - sy);
+}
+
 function drawPlayer(g, world) {
   const p = world.player, s = playerSprite(p);
   const x = p.x + p.w / 2, y = p.y + p.h - s.img.height / 2;
@@ -81,7 +96,7 @@ export function render(screen, world, input, menu) {
   g.save();
   g.translate(-cam.x, -cam.y);
   if (scene) {
-    g.drawImage(sceneTerrain(world.level, world, cam, scene), 0, 0);
+    drawSliced(g, sceneTerrain(world.level, world, cam, scene), 0, 0, cam.x, cam.y);
     g.save();
     g.setTransform(1, 0, 0, 1, 0, 0);
     drawSceneLight(g, world, cam, scene);
@@ -89,7 +104,7 @@ export function render(screen, world, input, menu) {
     drawSceneWorld(g, world, cam, scene);
   } else {
     if (env) drawEnvWorldBack(g, world, cam);
-    g.drawImage(world.level.canvas, 0, 0);
+    drawSliced(g, world.level.canvas, 0, 0, cam.x, cam.y);
     if (env) {
       drawEnvWorldFront(g, world, cam);
       // Vignette over the environment only: gameplay sprites drawn after it are never darkened.

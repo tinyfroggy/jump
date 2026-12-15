@@ -56,6 +56,21 @@ function edgeShadowPlate(f) {
   return canvas;
 }
 
+// Draw only the part of a full-room plate that lands in the view (the env path slices its
+// caches the same way). (destX,destY) is where the plate's origin sits in the current
+// space, (viewX,viewY) the view's top-left in that space. Whole-rect 1:1 blits of the
+// visible sub-rect paint identical pixels without declaring megapixels of source per frame.
+function drawSliced(g, img, destX, destY, viewX, viewY, viewW = 480, viewH = 270) {
+  if (!img) return;
+  if (!Number.isFinite(img.width) || !Number.isFinite(img.height) || img.width <= 0 || img.height <= 0) {
+    g.drawImage(img, destX, destY);
+    return;
+  }
+  const sx = Math.max(0, Math.floor(viewX - destX)), sy = Math.max(0, Math.floor(viewY - destY));
+  const ex = Math.min(img.width, Math.ceil(viewX + viewW - destX)), ey = Math.min(img.height, Math.ceil(viewY + viewH - destY));
+  if (ex > sx && ey > sy) g.drawImage(img, sx, sy, ex - sx, ey - sy, destX + sx, destY + sy, ex - sx, ey - sy);
+}
+
 function foundry({ box, oval, line, shape }, w, h, r, seed) {
   box(r[0], 0, 0, w, h);
   for (let x = ((seed * 31) % 111) - 114; x < w + 127; x += 236) {
@@ -399,25 +414,25 @@ export function room(draw, animate, sky, bridge) {
         !(own && (own.hideWall || own.hideSky));
       const edgeShadows = !drawBuiltInLight && own?.edgeShadows === true && f.opts.detail !== 'low' && !f.opts.highContrast;
       if (own && own.hideSky) drawSky(g, own);
-      else g.drawImage(far, -Math.round(x * k), -Math.round(y * k));
+      else drawSliced(g, far, -Math.round(x * k), -Math.round(y * k), 0, 0);
       if (own) drawLayer(g, f.id, 'sky', f.cam, f.level, t, f.opts.parallax);
       g.save();
       g.translate(-x, -y);
       g.fillStyle = '#13132838';
       g.fillRect(x, y, 480, 270);
       if (!(own && own.hideWall)) {
-        g.drawImage(wall, span ? 960 : 0, 0);
-        if (span && y + 270 >= 2448) g.drawImage(span, 0, 2448);
+        drawSliced(g, wall, span ? 960 : 0, 0, x, y);
+        if (span && y + 270 >= 2448) drawSliced(g, span, 0, 2448, x, y);
       }
       if (animate) animate(pen(g), t, f);
       // Static room lighting (reduced motion still draws it): behind the terrain,
       // which the renderer draws after back(), and before the shared dust below.
       if (drawBuiltInLight) {
         const light = intakePlate(f);
-        if (light) g.drawImage(light, 0, 0);
+        if (light) drawSliced(g, light, 0, 0, x, y);
       } else if (edgeShadows) {
         const shadows = edgeShadowPlate(f);
-        if (shadows) g.drawImage(shadows, 0, 0);
+        if (shadows) drawSliced(g, shadows, 0, 0, x, y);
       }
       if (
         f.opts.detail !== 'low' && f.opts.particles !== false &&
