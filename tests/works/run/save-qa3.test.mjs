@@ -196,11 +196,13 @@ test('S3-8: a newer-version staged record is backed up even while a valid main r
   const st = saveMod.loadSaveState(ids());
   assert.equal(st.status, 'ok', 'the valid v1 main still loads');
   assert.deepEqual(st.value.guns, ['pistol']);
-  const backup = JSON.parse(LS.getItem(`${KEY}~backup-v2`) || 'null');
+  // S4-4: stage records get their own backup slot, so a newer main record can never
+  // overwrite this backup (the test's intent is unchanged; the key scheme moved).
+  const backup = JSON.parse(LS.getItem(`${KEY}~backup-v2~stage`) || 'null');
   assert.equal(backup && backup.v, 2, 'the v2 stage record was backed up before it can be destroyed');
   assert.equal(backup && backup.time, 999);
   assert.equal(saveMod.clearSave(), true);
-  assert.ok(LS.getItem(`${KEY}~backup-v2`), 'the v2 backup survives New Game clearing');
+  assert.ok(LS.getItem(`${KEY}~backup-v2~stage`), 'the v2 backup survives New Game clearing');
   reset();
 });
 
