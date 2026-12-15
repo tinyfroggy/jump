@@ -38,6 +38,24 @@ function rng(seed) {
   return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
+// Desync guard (D2-13): the plan below erases the previous plan's foes from the generated
+// maps only where they are actually stamped (line "forget an older plan"). If foes-added.mjs
+// holds a plan that was never stamped — foes-plan was run and author-works was not — that
+// erasure silently no-ops while the older stamped foes stay and block spots, and a second
+// run plans far fewer foes than the first. Refuse instead, and write nothing.
+{
+  const stale = [];
+  for (const id of Object.keys(MAPS)) {
+    if (SKIP.has(id)) continue;
+    const g = MAPS[id];
+    if ((OLD[id] || []).some(([c, r, ch]) => !g[r] || g[r][c] !== ch)) stale.push(id);
+  }
+  if (stale.length) {
+    console.error(`foes-plan: foes-added.mjs does not match the foes stamped in room-maps.js (rooms: ${stale.slice(0, 8).join(', ')}${stale.length > 8 ? ', …' : ''}).\nRun node tools/works/author-works.mjs to stamp the current plan into the maps, then re-run foes-plan. Nothing was written.`);
+    process.exit(1);
+  }
+}
+
 const plan = {};
 const print = process.argv.includes('--print');
 for (const id of Object.keys(MAPS)) {
