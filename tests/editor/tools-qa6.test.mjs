@@ -224,6 +224,36 @@ test('tools QA6: foes-plan --chek writes nothing, merge-editor-data refuses a se
   } finally { rmSync(dir4, { recursive: true, force: true }); }
 });
 
+// D6-1: the gallery menus capture must reach the pause menu and the map.
+// The awakening scene's last Enter only finishes the typewriter text, so a
+// fixed three Enters leaves the scene open: Escape then closes the scene
+// instead of opening pause, the "pause" shot is gameplay, and pick('Map')
+// throws. Needs a real browser (skipped without PLAYWRIGHT_CORE, like QA3).
+test('tools QA6: gallery menus capture reaches pause and map (D6-1)', async t => {
+  if (!process.env.PLAYWRIGHT_CORE) { t.skip('PLAYWRIGHT_CORE not set'); return; }
+  const shotsPath = join(ROOT, 'dist/works/gallery/shots.json');
+  const hadShots = existsSync(shotsPath);
+  const beforeShots = hadShots ? readFileSync(shotsPath) : null;
+  const { srv, port, up } = await spawnServe({}, ROOT);
+  try {
+    assert.ok(up, 'server starts');
+    const r = run('tools/works/gallery.mjs', ['--only', 'menus'], {
+      timeout: 300000, env: { ...process.env, JUMP_URL: `http://127.0.0.1:${port}/` },
+    });
+    const s = out(r);
+    assert.equal(r.status, 0, `gallery --only menus completes:\n${s.slice(-1200)}`);
+    assert.match(s, /menus\/20-pause\.png/, 'the pause shot was taken');
+    assert.match(s, /menus\/21-map-first-room\.png/, 'the map shot was taken');
+    const shots = JSON.parse(readFileSync(shotsPath, 'utf8')).shots;
+    assert.ok(shots.some(x => x.file === 'img/menus/20-pause.png'), 'shots.json lists the pause shot');
+    assert.ok(shots.some(x => x.file === 'img/menus/21-map-first-room.png'), 'shots.json lists the map shot');
+    noStack(s);
+  } finally {
+    srv.kill();
+    if (hadShots) writeFileSync(shotsPath, beforeShots); else rmSync(shotsPath, { force: true });
+  }
+});
+
 // D6-5: the dev API gates are uniform — ping is GET-only and analytics
 // demands the same application/json media type custom already demands
 // (415 "send JSON"), including the no-body/no-Content-Type forms.

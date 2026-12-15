@@ -203,6 +203,24 @@ async function titleShot(page, file, title, caption, extra = {}) {
 // A scene page fades in over 0.6 s counted from the first frame that draws it (render.js pageAge);
 // in manual mode nothing draws on its own, so draw once, let the fade run, then shoot.
 const settleScene = page => page.evaluate(() => { window.JUMP.renderView(); window.JUMP.advance(100); });
+// Works UI + pause-menu state, for sequencing by state instead of by fixed press counts (D6-1).
+const worksState = page => page.evaluate(async () => {
+  const run = window.JUMP.world.works, ui = run && run.ui;
+  let done = true;
+  if (ui && (ui.kind === 'scene' || ui.kind === 'dialog')) { const m = await import('/js/works/run.js'); done = m.typeDone(ui); }
+  return { kind: ui && ui.kind, page: ui && ui.page, done, menuOpen: window.JUMP.menu.open, screen: window.JUMP.menu.screen };
+});
+// A press while the typewriter is still typing only shows the whole page; the
+// press after that pages on. Finish the current page's text, never paging past it.
+const finishTyping = async page => {
+  for (let i = 0; i < 4; i++) { const s = await worksState(page); if (!s.kind || s.done) return s; await press(page, 'Enter', 6); }
+  return worksState(page);
+};
+// Press until no Works UI is open (finish typing counts as one of the presses).
+const closeWorksUi = async page => {
+  for (let i = 0; i < 6; i++) { const s = await worksState(page); if (!s.kind) return s; await press(page, 'Enter', 6); }
+  return worksState(page);
+};
 const inGame = async (page, file, title, caption, extra = {}) => { await page.evaluate(() => window.JUMP.renderView()); save('menus', file, await grab(page), { title, caption, spoiler: false, ...extra }); };
 
 // Hero next to an entity of the current room (entity glyph), facing it.
@@ -233,15 +251,25 @@ async function captureMenus() {
     await titleShot(page, 'menus/01-title.png', 'Title (no save)', 'First start: New Game, Training, Settings, Credits');
     await pick(page, 'New Game'); await press(page, 'Enter', 30); // a Works screen ignores input for its first 0.12 s
     await settleScene(page);
+    await finishTyping(page); // page 1 fully shown (the opening Enter only opened the scene)
     await inGame(page, 'menus/10-scene-awakening-1.png', 'Scene: Awakening, page 1', 'New Game opens the awakening scene (Enter / A pages it)');
-    await press(page, 'Enter', 30);
+    await press(page, 'Enter', 30); // page 1 is fully shown, so this pages on
     await settleScene(page);
+    await finishTyping(page);
     await inGame(page, 'menus/11-scene-awakening-2.png', 'Scene: Awakening, page 2', 'Second and last page');
-    await press(page, 'Enter', 4);
+    // The last page's Enter first finishes its text; press until the scene is really closed
+    // (a fixed one Enter left it open, so the district shot was the scene and Escape closed
+    // the scene instead of opening pause — D6-1).
+    const closed = await closeWorksUi(page);
+    if (closed.kind) throw new Error(`gallery: awakening scene did not close (ui ${closed.kind} page ${closed.page})`);
     await step(page, 80);
     await inGame(page, 'menus/12-district-card.png', 'District card: The Intake', 'Entering a district for the first time: its card over the first room');
     await step(page, 400);
-    await press(page, 'Escape', 4);
+    // Escape opens pause only when no Works UI is active (js/main.js): confirm it opened
+    // before shooting/picking, retrying the press if a UI screen took the first one (D6-1).
+    for (let i = 0; i < 3; i++) { const s = await worksState(page); if (s.menuOpen && s.screen === 'main') break; await press(page, 'Escape', 4); }
+    const paused = await worksState(page);
+    if (!paused.menuOpen || paused.screen !== 'main') throw new Error(`gallery: pause menu did not open (menu open=${paused.menuOpen} screen=${paused.screen} ui=${paused.kind})`);
     await inGame(page, 'menus/20-pause.png', 'Pause menu', 'Esc / Start in play');
     await pick(page, 'Map'); await press(page, 'Enter', 6);
     await inGame(page, 'menus/21-map-first-room.png', 'Map: first room', 'The map after waking: one room, its unexplored exit');
