@@ -243,6 +243,17 @@ test('a checkpoint inside stone or outside its room falls back to a safe entry',
   }
 });
 
+test('S3-4 sibling: a checkpoint straddling a wall falls back, not just one inside stone (chapter)', () => {
+  resetStorage();
+  const cp = { room: 'r01', x: 17, bottom: 80, key: 'x' }; // centre column open, box reaches into the west wall
+  localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, checkpoint: cp, owned: [], relics: [], broken: [], bells: [], pedestals: [], visited: ['r01'], flags: [], time: 1, deaths: 0, hits: 0, bossDone: false, complete: false }));
+  const sim = trial('continue');
+  const r = run(sim), p = sim.world.player;
+  assert.equal(r.roomId, 'r01');
+  assert.notDeepEqual([r.checkpoint.x, r.checkpoint.bottom], [cp.x, cp.bottom], 'the straddling checkpoint is not used');
+  assert.ok(!sim.world.level.isSolidAt(p.x + p.w / 2, p.y + p.h / 2), 'spawned in open space');
+});
+
 test('dying to the boss restarts only the boss (arena checkpoint, phase 1, weapons kept)', () => {
   resetStorage();
   const sim = trial();

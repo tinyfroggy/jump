@@ -159,12 +159,20 @@ export function saveSummary() {
 // to that room's own spawn or first linked entry, else the chapter start.
 function openCell(info, c, r) {
   if (c < 0 || r < 0 || c >= info.cols || r >= info.rows) return false;
-  return !SOLIDS.has(info.def.map[r][c]);
+  const t = info.def.map[r][c];
+  return !SOLIDS.has(t) && !'^v<>~'.includes(t);
 }
 function sanitizeCheckpoint(cp) {
   const info = parseRoom(cp.room);
-  const c = Math.floor(cp.x / TILE), r = Math.floor((cp.bottom - 1) / TILE);
-  if (cp.x > 0 && cp.bottom > 0 && openCell(info, c, r) && openCell(info, c, r - 1)) return cp;
+  // The whole 8x14 player box must be open, not just the centre column (Works S3-4
+  // sibling): a checkpoint a few px off-centre into a neighbouring wall or hazard tile
+  // otherwise spawns overlapping it.
+  const PW = 8, PH = 14;
+  const c0 = Math.floor((cp.x - PW / 2) / TILE), c1 = Math.floor((cp.x + PW / 2 - 0.001) / TILE);
+  const r0 = Math.floor((cp.bottom - PH) / TILE), r1 = Math.floor((cp.bottom - 1) / TILE);
+  let clear = cp.x > 0 && cp.bottom > 0 && Number.isFinite(cp.x) && Number.isFinite(cp.bottom) && c1 - c0 <= 1 && r1 - r0 <= 1;
+  for (let r = r0; clear && r <= r1; r++) for (let c = c0; c <= c1; c++) if (!openCell(info, c, r)) clear = false;
+  if (clear) return cp;
   const sp = info.spawn ? { ...info.spawn, key: `${cp.room}:spawn` }
     : Object.keys(info.links).map(k => entrySpawn(info, k)).find(Boolean);
   if (sp) return { room: cp.room, x: sp.x, bottom: sp.bottom, key: sp.key };
