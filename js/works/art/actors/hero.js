@@ -2,7 +2,7 @@
 // face shows but two ice eyes and the steel respirator the Works bolted over his mouth. A steel
 // spine has broken out through the back of his hood, thorned, and cables hang from it with
 // glowing plugs. His far arm is still human, bandaged and stained; the near one is a thin steel
-// arm ending in three long blade fingers. Cloth-wrapped shins, a piston at the knee, steel boots.
+// arm whose fist never lets go of his sword: a long, notched black blade with an ice edge. Cloth-wrapped shins, a piston at the knee, steel boots.
 //
 // Presentation only. Every frame is baked once from a small rig (hip, knees, feet, shoulders,
 // elbows, hands, head, cables, hood tails) and drawn bottom-centre at the player's feet. The live
@@ -11,6 +11,7 @@ import { HERO, onInit } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { paint, flashed, put, box } from '../astra/cast.js';
 import { heroLocator } from '../../b3/b3.js';
+import { SWORD } from '../../../tuning.js';
 
 export const ink = '#171931';
 // The palette: violet-black cloth, gunmetal steel, grey bandages, one dried stain, and ice, the
@@ -166,13 +167,7 @@ function figure(r) {
     l.rect(af.e[0] - 1, af.e[1] - 1, 3, 3, C.m0).set(af.e[0], af.e[1], C.O);
     const mx = Math.round(lerp(af.e[0], af.h[0], .6)), my = Math.round(lerp(af.e[1], af.h[1], .6));
     l.set(mx, my + 1, C.d);
-    l.rect(af.h[0] - 1, af.h[1] - 1, 3, 3, C.m1).set(af.h[0], af.h[1] - 1, C.m3);
-    let dx = af.h[0] - af.e[0], dy = af.h[1] - af.e[1]; const n = Math.hypot(dx, dy) || 1; dx /= n; dy /= n;
-    for (const [rot, len] of [[-.55, 5], [0, 5], [.55, 4]]) {
-      const c = Math.cos(rot), s = Math.sin(rot), ux = dx * c - dy * s, uy = dx * s + dy * c;
-      const tx = clampX(Math.round(af.h[0] + ux * len)), ty = Math.max(1, Math.min(H - 1, Math.round(af.h[1] + uy * len)));
-      l.line(af.h[0], af.h[1], tx, ty, C.m2).set(tx, ty, C.m3);
-    }
+    l.rect(af.h[0] - 1, af.h[1] - 1, 3, 3, C.m1).set(af.h[0], af.h[1] - 1, C.m3).set(af.h[0] + 1, af.h[1], C.m2).set(af.h[0] - 1, af.h[1] + 1, C.m0);   // the fist on the hilt
   });
   // A cold rim light along every top edge, so the dark figure keeps its shape on dark walls.
   const rim = { [C.c0]: C.c1, [C.c1]: C.c2, [C.c2]: C.c3, [C.c3]: C.c4, [C.m0]: C.m1, [C.m1]: C.m2 };
@@ -422,6 +417,56 @@ function scuff(g, mark, landing) {
   g.restore();
 }
 
+// ---- the sword ---------------------------------------------------------------------------------
+// His blade, baked pointing right with the grip at (GRIP_X, GRIP_Y): a pommel, a wrapped grip, a
+// guard with an ice stone, then a long black blade with a notched spine and a cold ice edge.
+const BLADE_L = 22, GRIP_X = 3, GRIP_Y = 3;
+export function bladeBits() {
+  return paint(28, 7, b => {
+    b.rect(1, 3, 2, 1, C.m2).set(1, 3, C.m3);                                   // pommel
+    b.rect(3, 3, 3, 1, C.b0).set(4, 3, C.b1);                                   // wrapped grip
+    b.rect(6, 1, 2, 5, C.m1).set(6, 1, C.m3).set(7, 5, C.m0).set(6, 3, C.O).set(7, 3, C.o); // guard
+    for (let x = 8; x < 8 + BLADE_L - 4; x++) {
+      b.set(x, 2, C.m2).set(x, 3, C.m0).set(x, 4, x > 9 ? C.O : C.m1);         // spine, flat, edge
+      if (x % 3 === 0 && x < 20) b.set(x, 1, C.m1);                             // notches on the spine
+    }
+    b.set(10, 3, C.m1).set(14, 3, C.m1).set(18, 3, C.d);                        // fuller marks
+    b.line(26 - 4, 2, 25, 3, C.m2).line(26 - 4, 4, 25, 3, C.O).set(25, 3, C.o); // the tip
+    b.set(13, 4, C.o).set(20, 4, C.o);                                           // glints on the edge
+  }).outline(ink);
+}
+let BLADE = null;
+const blade = () => BLADE || (BLADE = bladeBits().canvas());
+const REST = {
+  idle: .45, run: 2.75, push: 2.2, jump: 2.3, apex: 1.9, fall: -2.4, land: .2, recover: .35, wall: 1.75,
+  hook: 2.9, dash: 3.05, brace: -2.3, cut: 0, hit: -2, recoil: 2.2, rest: -1.1,
+};
+// Draws the blade with its grip at (x, y). ang is the angle on screen of a right-facing hero; dir
+// mirrors it. A blade held near the floor never sinks into it: it levels out instead.
+function swing(g, x, y, ang, dir, floor) {
+  if (floor != null) {
+    const room = floor - 2 - y, s = Math.sin(ang);
+    if (s * BLADE_L > room) { const a = Math.asin(Math.max(-1, Math.min(1, room / BLADE_L))); ang = Math.cos(ang) >= 0 ? a : Math.PI - a; }
+  }
+  g.save();
+  g.translate(x, y);
+  if (dir < 0) g.scale(-1, 1);
+  g.rotate(ang);
+  g.drawImage(blade(), -GRIP_X, -GRIP_Y);
+  g.restore();
+}
+// The blade's angle in the current frame: aimed and sweeping through a slash, else the pose's rest.
+function bladeAngle(h, pose, dir) {
+  const sl = h.slash;
+  if (sl && sl.ang != null) {
+    const k = Math.max(0, Math.min(1, (sl.t || 0) / SWORD.slashTime)), sd = sl.flip ? -1 : 1;
+    const a = sl.ang + sd * SWORD.sweep * (2 * k - 1);
+    return dir < 0 ? Math.PI - a : a;     // a world angle, put into the hero's facing
+  }
+  return REST[pose] ?? .45;
+}
+HERO.blade = true;   // the hero draws his own sword; renderSword skips its generic blade
+
 HERO.draw = (g, world, h) => {
   const run = world.works || {}, live = run.roomId != null, t = world.t || 0;
   if (live) { scuff(g, h.launch, false); scuff(g, h.landing, true); }
@@ -443,9 +488,13 @@ HERO.draw = (g, world, h) => {
     put(g, base, x + dir * 2, y, flip);
     g.restore();
   } else put(g, cv, x, y, flip);
-  if (!live) return true;
   const m = base.meta, ox = x - (W >> 1), oy = y - H;
   const at = ([u, v]) => [flip ? x + (W >> 1) - 1 - u : ox + u, oy + v];
+  {
+    const [bx, by] = at(m.hand);
+    swing(g, bx, by, bladeAngle(h, pose, dir), dir, h.grounded || pose === 'rest' ? y : null);
+  }
+  if (!live) return true;
   // The optic streaks behind him at speed and flares while he dashes or cuts.
   const [ex, ey] = at(m.optic);
   if (!fxOff() && kind !== 'flash' && pose !== 'rest') {
@@ -473,6 +522,11 @@ HERO.death = (g, world, h, t, freeze) => {
   const i = calm() ? 2 : Math.min(3, Math.floor((t / freeze) * 5));
   const x = Math.round(h.x), y = Math.round(h.bottom), flip = h.flip;
   put(g, heroSprite('death', i), x, y, flip);
+  {
+    const dir = flip ? -1 : 1, m = heroSprite('death', i).meta, hx = flip ? x + (W >> 1) - 1 - m.hand[0] : x - (W >> 1) + m.hand[0];
+    if (i < 2) swing(g, hx, y - H + m.hand[1], 2.2, dir, y);
+    else swing(g, x + dir * 4, y - 3, i === 2 ? .08 : 0, dir, null);   // dropped: it lies on the floor
+  }
   // The core gutters out: a last ice pulse, then sparks from the chest.
   if (!fxOff()) {
     const m = heroSprite('death', i).meta, ox = x - (W >> 1), oy = y - H;

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import '../../support/harness.mjs';
 import { HERO } from '../../../js/works/art/actors.js';
-import { heroBits, POSES, ink } from '../../../js/works/art/actors/hero.js';
+import { heroBits, bladeBits, POSES, ink } from '../../../js/works/art/actors/hero.js';
 
 const GROUNDED = ['idle', 'run', 'land', 'recover', 'brace', 'cut', 'hit', 'recoil', 'rest', 'death'];
 
@@ -45,7 +45,7 @@ test('hero art: drawing every pose leaves the hero state untouched', () => {
     launch: null, landing: null, speed: 0, vx: 0, vy: 0, grounded: true, hurt: 0, slash: null, aim: { x: 1, y: 0 }, dead: false, anim: 0, now: 2 };
   const cases = [
     {}, { pose: 'run', speed: 120 }, { pose: 'jump', grounded: false, vy: -200, airT: .01 }, { pose: 'fall', grounded: false, vy: 200 },
-    { pose: 'wall', grounded: false }, { pose: 'hook' }, { pose: 'dash', t: .05 }, { slash: { t: .1 } }, { hurt: .97 }, { hurt: .9 },
+    { pose: 'wall', grounded: false }, { pose: 'hook' }, { pose: 'dash', t: .05 }, { slash: { t: .1 } }, { slash: { t: .05, ang: -1.2, flip: false } }, { slash: { t: .12, ang: 2.6, flip: true }, flip: true }, { hurt: .97 }, { hurt: .9 },
     { landT: .03 }, { flip: true, pose: 'run', speed: 120 },
   ];
   for (const c of cases) {
@@ -57,4 +57,11 @@ test('hero art: drawing every pose leaves the hero state untouched', () => {
   }
   for (let t = 0; t < .3; t += .05) assert.equal(HERO.death(g, { works: { roomId: 'A1' } }, { ...base }, t, .3), true);
   assert.ok(calls.includes('drawImage'));
+});
+
+test('hero art: the sword is his own, steel and ice with an ink outline, no fire', () => {
+  assert.equal(HERO.blade, true);
+  const b = bladeBits(), colours = new Set(b.px.filter(Boolean));
+  assert.ok(colours.has(ink) && !colours.has('#ff4c26'));
+  assert.ok(b.w >= 24, 'a long blade');
 });

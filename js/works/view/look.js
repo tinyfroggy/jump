@@ -122,6 +122,8 @@ export function drawLookHero(g, world) {
   if (HERO.draw && HERO.draw(g, world, h)) return true;
   return B3.drawHero(g, world, h);
 }
+// Does the hero drawing hold its own sword? Then the generic slash blade is not drawn over it.
+export const heroOwnsBlade = () => !heroRedrawn() && !!HERO.blade;
 // The Scrivener's Ink Echo (B15): the hero's own drawing at a recorded sample, filled with ink.
 // e: { x, y, f, g, vx, vy, up } (the player's box top-left, facing, grounded, speeds, flipped).
 let ECHO = null;
