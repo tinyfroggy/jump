@@ -81,3 +81,17 @@ test('runRoute: B-first shoots the B1 floor guards with the pistol and climbs to
   assert.equal(trace.result, 'reached', `B1>B2 is reached (${trace.result})`);
   assert.equal(trace.final.room, 'B2', 'standing in B2 after B1>B2');
 });
+
+// After the owner-approved foe placement (D3-8), a salvager paces a ledge ~66 px above B1's
+// floor, just out of jump-slash reach. The bot jump-slashed it over a thousand times without a
+// hit; the attack loop also skipped the per-goal time check, so B-first spent its whole step
+// budget standing there ("step budget spent", rooms 11). A foe attacked six times without
+// losing hp is now ignored for a while, and the time budget bounds the fighting too.
+test('runRoute: B-first climbs B1 past a ledge salvager it cannot reach (no endless attacks)', async () => {
+  const G = ROUTE_PLANS['B-first'].goals;
+  const goals = G.slice(0, G.indexOf('B1>B2') + 1);
+  const { trace } = await runRoute(goals, { fightBoss: null, maxSteps: 120 * 60 * 8 });
+  assert.deepEqual(trace.skipped || [], [], `no goal is skipped (got ${trace.skipped})`);
+  assert.equal(trace.result, 'reached', `B1>B2 is reached (${trace.result})`);
+  assert.equal(trace.final.room, 'B2', 'standing in B2 after B1>B2');
+});

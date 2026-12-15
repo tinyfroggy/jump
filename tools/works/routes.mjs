@@ -258,14 +258,25 @@ function* botMain(ctx) {
   // hand (3 damage a shot), shoot foes far beyond sword reach -- orb shooters above the path
   // and chargers like the piston guarding B1's floor (5 hp: two shots, five slashes) --
   // when a clear line from the weapon pivot to the foe's centre exists.
+  // A foe the bot keeps attacking without ever hurting it (a salvager pacing a ledge just out
+  // of jump-slash reach above B1's floor) is ignored for a while, like a player who gives up
+  // on it and moves on. Without this the attack loop spun for the whole step budget.
+  const futile = new WeakMap(); // foe -> { hp, n, until }
+  const ignored = e => { const f = futile.get(e); return !!(f && f.until > now()); };
+  const noteAttack = (e, hp0) => {
+    if (e.dead || !(e.hp > 0) || e.hp !== hp0) { futile.delete(e); return; }
+    const f = futile.get(e) || { hp: hp0, n: 0, until: 0 };
+    if (++f.n >= 6) { f.n = 0; f.until = now() + 1200; if (ctx.verbose) log(`    ${run().roomId} ignoring ${e.kind}: 6 attacks without a hit`); }
+    futile.set(e, f);
+  };
   function* attackNear() {
     const c = center(p);
-    const alive = e => !e.dead && (e.hp === undefined || e.hp > 0);
+    const alive = e => !e.dead && (e.hp === undefined || e.hp > 0) && !ignored(e);
     const near2 = (e, dx, dy) => Math.abs(e.x + e.w / 2 - c.x) < dx && Math.abs(e.y + e.h / 2 - c.y) < dy;
     const nearest = list => list.reduce((a, e) => (!a || (Math.abs(e.x + e.w / 2 - c.x) + Math.abs(e.y + e.h / 2 - c.y)) < (Math.abs(a.x + a.w / 2 - c.x) + Math.abs(a.y + a.h / 2 - c.y)) ? e : a), null);
     const foe = nearest(w.enemies.filter(e => alive(e) && near2(e, 44, 30)));
     if (foe) {
-      const fc = center(foe);
+      const fc = center(foe), hp0 = foe.hp;
       drv.aim(fc.x - c.x, fc.y - c.y);
       drv.press('sword');
       yield;
@@ -273,6 +284,7 @@ function* botMain(ctx) {
       for (let i = 0; i < 18; i++) yield;
       tr.attacks++;
       yield* waitLand(240);
+      noteAttack(foe, hp0);
       return true;
     }
     if (!run().guns.has('pistol')) return false;
@@ -282,6 +294,7 @@ function* botMain(ctx) {
       const e = nearest(w.enemies.filter(x => alive(x) && Number.isFinite(x.hp) && x.hp > 0 && x.kind !== 'wk_tracker'
         && Math.abs(x.x + x.w / 2 - c.x) < 80 && (x.y + x.h / 2 - c.y) < -16 && (x.y + x.h / 2 - c.y) > -128));
       if (!e || !p.grounded) return false;
+      const hp0 = e.hp;
       let fc = center(e);
       drv.aim(fc.x - c.x, fc.y - c.y);
       drv.press('jump');
@@ -295,6 +308,7 @@ function* botMain(ctx) {
       for (let i = 0; i < 12; i++) yield;
       tr.attacks++;
       yield* waitLand(240);
+      noteAttack(e, hp0);
       return true;
     };
     // pistol recoil shoves the bot opposite the aim: never shoot standing by a door opening,
@@ -317,7 +331,7 @@ function* botMain(ctx) {
     // slashes would take five passes. The fast-drifting tracker is left to the sword.
     const target = nearest(w.enemies.filter(e => alive(e) && Number.isFinite(e.hp) && e.hp > 1 && e.kind !== 'wk_tracker' && near2(e, 208, 192) && clear(e)));
     if (!target) return yield* jumpSlash();
-    const aimAt = center(target);
+    const aimAt = center(target), hp0 = target.hp;
     const a = w.arsenal;
     const pistolReady = () => p.charges.pistol > 0 && !(a.cd && a.cd.pistol > 0) && !(a.cooldown > 1e-6);
     if (!pistolReady()) return yield* jumpSlash(); // never stand waiting for a reload: foes walk up and hit
@@ -330,6 +344,7 @@ function* botMain(ctx) {
     for (let i = 0; i < 6; i++) yield;
     tr.attacks++;
     yield* waitLand(240);
+    noteAttack(target, hp0);
     return true;
   }
 
@@ -666,7 +681,7 @@ function* botMain(ctx) {
         // shutter doors still sealed, exits that already had no plan, rooms that killed the bot
         // on this run, and rooms it has never been in (see roomStep).
         if (yield* restHere()) continue;
-        if (yield* attackNear()) continue;
+        if (yield* attackNear()) { if (now() - t0 > ctx.maxGoalSteps) { tr.result = `timeout on ${gs}`; return; } continue; }
         const bad = stuckExits.size ? new Map([...badExits, ...[...stuckExits].map(k => [k, null])]) : badExits;
         const next = roomStep(run().roomId, goal.room, { flags: run().flags, bad, deathRooms, deathExits, visited: visitedRooms, done: exitsDone });
         if (!next) { skipped = true; break; }
@@ -715,7 +730,7 @@ function* botMain(ctx) {
         if (now() - t0 > ctx.maxGoalSteps) { tr.result = `timeout on ${gs}`; return; }
         continue;
       }
-      if (yield* attackNear()) continue;
+      if (yield* attackNear()) { if (now() - t0 > ctx.maxGoalSteps) { tr.result = `timeout on ${gs}`; return; } continue; }
       if (goal.kind === 'lever' || goal.kind === 'use' || goal.kind === 'rest') {
         const it = run().prompt, ent = goalEnt(goal, w);
         const want = goal.kind === 'use' ? goal.what : goal.kind;
