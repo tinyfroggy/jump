@@ -138,7 +138,11 @@ function* botMain(ctx) {
   const banned = new Map(); // `${room}|${c},${r}|${tid}|${traj}` -> failures
   const badExits = new Map(); // `${room}>${next}` -> flags.size when it last had no plan (cleared when flags grow)
   const detourNoplan = new Map(); // `${room}>${next}` -> consecutive no-plan detour attempts
+  const detourStuck = { sub: null, best: Infinity, n: 0 }; // detour exit progress: best door distance and moves since it last improved
+  const stuckExits = new Set(); // detour exits blacklisted for stagnation (this goal only; `badExits` expires when flags grow, a kill flag would free a stuck shaft at once)
   const deathRooms = new Map(); // room -> deaths there (detours prefer routes that have not killed the bot)
+  const deathExits = new Map(); // 'A>B' -> deaths in B after entering it by that exit (detours prefer the other door into a deadly room)
+  let lastEntryExit = null; // the exit the bot last entered its current room by
   const visitedRooms = new Set();
   const exitsDone = new Set(); // 'A>B' door exits actually traversed this run
   let prevRoomSeen = null;
@@ -205,6 +209,50 @@ function* botMain(ctx) {
       if (!p.grounded) return false;
     }
     return false;
+  }
+  // The planner only knows standable node cells. Knocked onto footing it cannot stand on
+  // (the B2 spike strip at 141,15, RB-2) the feet cell has no plan at all, though a player
+  // simply jumps off it. Escape like one: jump (double jump at the apex) toward the nearest
+  // safe stand cell -- solid below, no hazard over the body -- and let the caller replan
+  // from there. Bounded, step-indexed like every other move; only when the current cell is
+  // not itself a safe stand cell, so a genuinely unreachable goal still fails honestly.
+  function* escapeToStand() {
+    if (!p.grounded || run().fade || run().ui) return false;
+    const lv = w.level, [c0, r0] = cellOf(p, lv);
+    const safeAt = (c, r) => {
+      if (c < 0 || r < 0 || c >= lv.cols || r >= lv.rows) return false;
+      if (!lv.isSolidTile(c, r + 1) || lv.isSolidTile(c, r)) return false;
+      const x = c * T + T / 2, bottom = (r + 1) * T;
+      return !(lv.hazardAt && lv.hazardAt(x - p.w / 2 - 6, bottom - p.h - 2, p.w + 12, p.h + 4));
+    };
+    if (safeAt(c0, r0)) return false;
+    let target = null;
+    const cells = [];
+    for (let c = Math.max(0, c0 - 16); c <= Math.min(lv.cols - 1, c0 + 16); c++)
+      for (let r = Math.max(0, r0 - 6); r <= Math.min(lv.rows - 1, r0 + 6); r++) cells.push([Math.abs(c - c0) + Math.abs(r - r0), Math.abs(r - r0), c, r]);
+    cells.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+    for (const [, , c, r] of cells) if (safeAt(c, r)) { target = c * T + T / 2; break; }
+    if (target === null) return false;
+    const dir = Math.sign(target - center(p).x) || 1;
+    const startRoom = run().roomId;
+    const startCell = `${c0},${r0}`;
+    drv.release(dir > 0 ? 'left' : 'right');
+    drv.hold(dir > 0 ? 'right' : 'left');
+    drv.press('jump');
+    let dj = false;
+    for (let i = 0; i < 300; i++) {
+      if (run().roomId !== startRoom || run().fade || run().ui) break;
+      if (p.vy >= 0 && !dj) drv.release('jump');
+      if (!dj && p.vy > 0 && p.airJumps > 0) { drv.press('jump'); dj = true; }
+      yield;
+      if (dj && p.grounded && !p.ability && i > 10) break;
+    }
+    drv.releaseAll();
+    yield* waitLand();
+    const [c1, r1] = cellOf(p, lv);
+    const escaped = run().roomId !== startRoom || `${c1},${r1}` !== startCell;
+    if (escaped && ctx.verbose) log(`    escaped ${startRoom} ${startCell} -> ${run().roomId} ${c1},${r1}`);
+    return escaped;
   }
   // Fight what blocks the path, like a player: slash foes in sword reach; with the pistol in
   // hand (3 damage a shot), shoot foes far beyond sword reach -- orb shooters above the path
@@ -498,6 +546,8 @@ function* botMain(ctx) {
           plan = R.planPath(room, flags, cell, e => e.ok === R.O_NODE && e.a === NG && near(e.c, e.r), items(), { adv: ctx.adv, broken: liveBroken(w), cost });
         }
       }
+      // No node underfoot (knocked onto spikes): jump to a stand cell, then the caller replans.
+      if (!plan && (yield* escapeToStand())) return 'escape';
       if (!plan) return 'noplan';
     }
     const steps = plan.steps;
@@ -577,6 +627,7 @@ function* botMain(ctx) {
 
   for (const gs of goals) {
     const goal = parseGoal(gs);
+    stuckExits.clear(); // a stagnation blacklist lasts for the goal that earned it, no longer
     ctx.goalDone = goalDoneFn(goal);
     ctx.nudged = false;
     ctx.useSeenRoom = run().roomId === goal.room;
@@ -593,13 +644,14 @@ function* botMain(ctx) {
       if (run().deaths !== deathsSeen) {
         const dr = lastAliveRoom || run().roomId;
         deathRooms.set(dr, (deathRooms.get(dr) || 0) + 1);
+        if (lastEntryExit && lastEntryExit.endsWith(`>${dr}`)) deathExits.set(lastEntryExit, (deathExits.get(lastEntryExit) || 0) + 1);
         deathsSeen = run().deaths;
         moves = 0; detourMoves = 0; // the walk back is not a failed attempt (see the main branch)
         if (ctx.verbose) log(`    death in ${dr} (x${deathRooms.get(dr)} before respawning in ${run().roomId})`);
       }
       if (run().hp > 0) lastAliveRoom = run().roomId;
       visitedRooms.add(run().roomId);
-      if (prevRoomSeen && prevRoomSeen !== run().roomId) exitsDone.add(`${prevRoomSeen}>${run().roomId}`);
+      if (prevRoomSeen && prevRoomSeen !== run().roomId) { exitsDone.add(`${prevRoomSeen}>${run().roomId}`); lastEntryExit = `${prevRoomSeen}>${run().roomId}`; }
       prevRoomSeen = run().roomId;
       // Thrown back through the door it just took without landing on the far side (a floor
       // opening reached with the double jump already spent): that exit move counts as failed, so
@@ -615,7 +667,8 @@ function* botMain(ctx) {
         // on this run, and rooms it has never been in (see roomStep).
         if (yield* restHere()) continue;
         if (yield* attackNear()) continue;
-        const next = roomStep(run().roomId, goal.room, { flags: run().flags, bad: badExits, deathRooms, visited: visitedRooms, done: exitsDone });
+        const bad = stuckExits.size ? new Map([...badExits, ...[...stuckExits].map(k => [k, null])]) : badExits;
+        const next = roomStep(run().roomId, goal.room, { flags: run().flags, bad, deathRooms, deathExits, visited: visitedRooms, done: exitsDone });
         if (!next) { skipped = true; break; }
         if (!tr.detours.length || tr.detours[tr.detours.length - 1] !== run().roomId) tr.detours.push(run().roomId);
         const sub = { room: run().roomId, kind: 'exit', to: next, text: `${run().roomId}>${next}` };
@@ -632,6 +685,29 @@ function* botMain(ctx) {
           if (n >= 2) badExits.set(sub.text, run().flags.size);
           for (let i = 0; i < 30; i++) yield;
         } else detourNoplan.delete(sub.text);
+        // RB-2: an exit whose moves stop making progress toward its door (the B5 shaft hook
+        // moves kept landing back at their start cell) is as unusable as a no-plan exit:
+        // blacklist it until flags change, so roomStep backtracks via another route instead
+        // of spending the goal's deaths in that room. Progress is the Manhattan distance to
+        // the nearer door cell, re-measured after every detour move in the same room.
+        if (run().roomId === sub.room && res !== 'left' && res !== 'noplan') {
+          const door = (w.works.info.doors || []).find(x => x.to === next);
+          const [pc, pr] = cellOf(p, w.level);
+          let dd = Infinity;
+          if (door) {
+            const cells = door.side === 'L' || door.side === 'R'
+              ? Array.from({ length: door.b - door.a }, (_, i) => [door.wall, door.a + i])
+              : Array.from({ length: door.b - door.a }, (_, i) => [door.a + i, door.wall]);
+            for (const [dc, dr] of cells) dd = Math.min(dd, Math.abs(dc - pc) + Math.abs(dr - pr));
+          }
+          if (detourStuck.sub !== sub.text) { detourStuck.sub = sub.text; detourStuck.best = dd; detourStuck.n = 0; }
+          else if (dd < detourStuck.best) { detourStuck.best = dd; detourStuck.n = 0; }
+          else if (++detourStuck.n >= 10) {
+            stuckExits.add(sub.text);
+            if (ctx.verbose) log(`    detour ${sub.text} blacklisted: no progress toward its door in 10 moves`);
+            detourStuck.sub = null; detourStuck.best = Infinity; detourStuck.n = 0;
+          }
+        } else { detourStuck.sub = null; detourStuck.best = Infinity; detourStuck.n = 0; }
         // the detour never got back: this goal is skipped (reported), not done. Detour moves
         // have their own budget: counting them against the goal's moves cap made the bot
         // "give up" the moment it arrived back in the goal room after a long walk back.
@@ -699,14 +775,18 @@ function goalTest(goal, w) {
 // Cheapest is not just fewest doors: a shutter door whose flag is not held is sealed rock
 // (its lever sits beyond it, e.g. shutter:C2 in C7 for the C2<->C7 door), an exit the bot
 // already found no plan for is blacklisted until flags change, entering a room that killed
-// the bot on this run costs extra, and entering a room it has never visited costs a little
+// the bot on this run costs 8 a death (a room that has killed it once is not worth six saved
+// doors: RB-2's B5 shaft), another 8 for each death after entering it by that very exit (the
+// other door into the same room may be the survivable one: C4 from below vs from C3), and
+// entering a room it has never visited costs a little
 // more than backtracking through known rooms. Ties keep discovery order (deterministic).
-// opts: { flags:Set, bad:Map<'A>B',flagsSize>, deathRooms:Map, visited:Set, done:Set<'A>B'> }
+// opts: { flags:Set, bad:Map<'A>B',flagsSize|null>, deathRooms:Map, deathExits:Map<'A>B',n>, visited:Set, done:Set<'A>B'> }
+// (a null bad value blacklists the exit outright, whatever flags are later gained)
 let PARSE = null;
 export function roomStep(from, to, opts = {}) {
   if (!PARSE) return null;
   if (from === to) return to;
-  const { flags = null, bad = null, deathRooms = null, visited = null, done = null } = opts;
+  const { flags = null, bad = null, deathRooms = null, deathExits = null, visited = null, done = null } = opts;
   const sealed = (u, d) => {
     if (!d.shutter) return false;
     const flag = (PARSE(u).def.cond || {}).H || (PARSE(d.to).def.cond || {}).H;
@@ -721,9 +801,9 @@ export function roomStep(from, to, opts = {}) {
     if (u === to) break;
     for (const d of PARSE(u).doors) {
       const key = `${u}>${d.to}`;
-      if (bad && bad.has(key) && bad.get(key) === (flags ? flags.size : bad.get(key))) continue;
+      if (bad && bad.has(key) && (bad.get(key) === null || bad.get(key) === (flags ? flags.size : bad.get(key)))) continue;
       if (sealed(u, d)) continue;
-      const cost = best + 1 + (visited && !visited.has(d.to) ? 1.5 : 0) + (done && !done.has(key) ? 2 : 0) + 4 * ((deathRooms && deathRooms.get(d.to)) || 0);
+      const cost = best + 1 + (visited && !visited.has(d.to) ? 1.5 : 0) + (done && !done.has(key) ? 2 : 0) + 8 * ((deathRooms && deathRooms.get(d.to)) || 0) + 8 * ((deathExits && deathExits.get(key)) || 0);
       if (cost < (dist.get(d.to) ?? Infinity)) { dist.set(d.to, cost); prev.set(d.to, u); }
     }
   }

@@ -28,6 +28,45 @@ test('roomStep: detours avoid sealed shutters and blacklisted exits, prefer trav
     'an exit blacklisted at the current flag count is not chosen');
   assert.equal(roomStep('A2', 'B4', { ...known, flags: new Set(['ladder:A2']), bad: new Map([['A2>B5', 0]]), done: new Set() }), 'B5',
     'the blacklist expires once flags change (the ladder lever may have opened it)');
+  // RB-2: one death in the B5 shaft outweighs the doors it saves, and a death after entering
+  // C4 from below (C1>C4) reroutes the detour to the other door into C4 (via C2/C3).
+  const rb2 = { visited: new Set(['A1', 'A2', 'A3', 'A5', 'A7', 'B1', 'B2', 'B3', 'B5', 'C3', 'C4', 'C5']),
+    done: new Set(['A1>A2', 'A2>A3', 'A2>B5', 'A3>A5', 'A5>A7', 'A7>B1', 'B1>B2', 'B2>B3', 'B3>C3', 'C3>C4', 'C4>C5']), flags: new Set() };
+  assert.equal(roomStep('A2', 'C5', { ...rb2, deathRooms: new Map() }), 'B5', 'with no deaths the B5 shaft is the short way');
+  assert.equal(roomStep('A2', 'C5', { ...rb2, deathRooms: new Map([['B5', 1]]) }), 'A3',
+    'one death in B5 and A2->C5 goes via A3 (the C route), not the shaft again');
+  assert.equal(roomStep('C1', 'C5', { ...rb2, visited: new Set([...rb2.visited, 'C1', 'C2']) }), 'C4',
+    'with no deaths C1->C5 uses the direct C1>C4 door');
+  assert.equal(roomStep('C1', 'C5', { ...rb2, visited: new Set([...rb2.visited, 'C1', 'C2']), deathExits: new Map([['C1>C4', 1]]) }), 'C2',
+    'a death after entering C4 by C1>C4 reroutes C1->C5 via C2 (the other door into C4)');
+});
+
+// RB-2: after the campaign-3 game fixes (swept corner shots, a salvager that patrols instead of
+// freezing at its wall), B-first's B2 crossing ends with the bot knocked onto the B2 spike strip
+// at 141,15. That feet cell is not a planner node (spikes are no footing), so planPath found no
+// plan from there and the run gave up ("no plan in B2 at 141,15 for B2>B4") even though a player
+// simply jumps/walks off the spikes. The bot must escape to a standable cell and replan.
+test('runRoute: B-first crosses B2 (knocked onto its spike strip) and reaches B4 (RB-2)', async () => {
+  const G = ROUTE_PLANS['B-first'].goals;
+  const goals = G.slice(0, G.indexOf('B2>B4') + 1);
+  const { trace } = await runRoute(goals, { fightBoss: null });
+  assert.deepEqual(trace.skipped || [], [], `no goal is skipped (got ${trace.skipped})`);
+  assert.equal(trace.result, 'reached', `B2>B4 is reached (${trace.result})`);
+  assert.equal(trace.final.room, 'B4', 'standing in B4 after B2>B4');
+});
+
+// RB-2: skip-guns dies in C5 and respawns at A1 (it never rested on its route); the detour back
+// chose the B5 shaft (A2>B5>B8>C5) and kept failing its hook moves there until the per-goal
+// death cap ran out ("died 5 times on C5>C7"). A detour exit the bot cannot make progress
+// toward must be blacklisted like a no-plan exit, so the bot backtracks via the C route, rests
+// at C2 and retries C5>C7 from there.
+test('runRoute: skip-guns detours back via the C route (not the B5 shaft) and reaches C7 (RB-2)', async () => {
+  const G = ROUTE_PLANS['skip-guns'].goals;
+  const goals = G.slice(0, G.indexOf('C5>C7') + 1);
+  const { trace } = await runRoute(goals, { fightBoss: null });
+  assert.deepEqual(trace.skipped || [], [], `no goal is skipped (got ${trace.skipped})`);
+  assert.equal(trace.result, 'reached', `C5>C7 is reached (${trace.result})`);
+  assert.equal(trace.final.room, 'C7', 'standing in C7 after C5>C7');
 });
 
 // B-first reaches B1 at low health (veil orb in A5) and the B1 floor is guarded by a piston
