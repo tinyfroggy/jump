@@ -19,14 +19,14 @@ export const BESTIARY = 'ZT';
 const PALLBEARER = '♰'; // a glyph no real map uses, so the preview never reaches a real room
 
 // The order of the pens. Anything in FOE_OF that is not listed follows, in FOE_OF order.
-const FEATURED = ['c', 't', 'e', PALLBEARER, 'z', 'd', 'b', 'y'];
-const NOTE = { c: 'redrawn', t: 'redrawn', e: 'redrawn', [PALLBEARER]: 'art preview, harmless' };
+const FEATURED = ['c', 't', 'e', 'V', PALLBEARER, 'z', 'd', 'b', 'y'];
+const NOTE = { c: 'redrawn', t: 'redrawn', e: 'redrawn', V: 'new', [PALLBEARER]: 'art preview, harmless' };
 const NAMES = {
   wk_salvager: 'Salvager', wk_eye: 'Lookout', wk_carrier: 'Carrier', wk_piston: 'Piston', wk_tracker: 'Tracker',
   wk_choir: 'Choir', wk_hanged: 'Hanged', wk_flayer: 'Flayer', wk_crier: 'Crier', wk_veil: 'Veil Saint',
   wk_hound: 'Bell Hound', wk_cantor: 'Marrow Cantor', wk_mimic: 'Ossuary Mimic', wk_censer: 'Censer Warden',
   wk_spindle: 'Spindle Weaver', wk_reaver: 'Ink Reaver', wk_moth: 'Ink Nautilus', wk_kiln: 'Tithe-Bearer',
-  wk_lantern: 'Spine Lantern', wk_pallbearer: 'Pallbearer',
+  wk_lantern: 'Spine Lantern', wk_peacock: 'Vesper Peacock', wk_pallbearer: 'Pallbearer',
 };
 const nameOf = kind => NAMES[kind] || kind.replace(/^wk_/, '').replace(/[_-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 

@@ -30,6 +30,10 @@
 //   spindle (s) THE SPINDLE WEAVER an aerial arachnid-reliquary (24x32, 5 HP). Skirmishes at a
 //                             diagonal perch, skitters back when rushed, aims a locked 3-needle silk
 //                             fan (0.70 s), looses 3 deflectable needles, then hangs spent (0.95 s).
+//   peacock (V) THE VESPER PEACOCK  a ground-anchored gothic reliquary bird (28x42, 6 HP). Watches
+//                             folded; notices you (0.45 s) and unfurls its fan (0.72 s locked
+//                             telegraph), looses a fan of 5 slow deflectable quills, then wilts
+//                             spent and harmless (1.25 s). Never hurts on touch.
 // Deterministic: no randomness (positions, timers and directions only).
 import { MOVE } from '../../config.js';
 import { center, norm, approach } from '../../core/math.js';
@@ -150,6 +154,15 @@ export const EXTRA = {
     toll: 0.58, flare: 0.36, dim: 0.68, cool: 0.58, cancelCool: 0.50,
     boltSpeed: 225, life: 2.6,
   },
+  peacock: {
+    w: 28, h: 42, hp: 6, respawn: 6,
+    range: 215,     // watch -> spread: player centre this close (head to centre) and in line of sight...
+    lose: 270,      // ...or this far during the locked spread (hysteresis, still needs sight)
+    notice: 0.45,   // seconds watched in sight before the fan starts to open
+    spread: 0.72, release: 0.26, spent: 1.25, cool: 1.4, cancelCool: 0.7,
+    quillSpeed: 150, life: 3.2, fanHalf: 0.34, // 5 quills across +-0.34 rad, slow and deflectable
+    muzzleForward: 31, muzzleUp: 54, // beak tip from body centre / above the feet
+  },
 };
 
 const GORE = ['#d39953', '#7a4a2a', '#f6cf75', '#3b2d37'];
@@ -173,7 +186,7 @@ function fallback(g, e, key, i) {
   if (img) drawSprite(g, img, e.x + e.w / 2, e.y + e.h / 2, { flip: e.dir < 0 });
 }
 // Foes that stand on their feet: a custom reskin of these is aligned to the body's bottom, not centred.
-const GROUNDED = new Set(['wk_crier', 'wk_cantor', 'wk_hound', 'wk_mimic', 'wk_censer']);
+const GROUNDED = new Set(['wk_crier', 'wk_cantor', 'wk_hound', 'wk_mimic', 'wk_censer', 'wk_peacock']);
 const look = (kind, key, frame) => ({
   render(g, e, world) {
     if (!drawCustomFoe(g, e, kind, !GROUNDED.has(kind)) && !drawLookFoe(g, e, world, kind)) fallback(g, e, key, frame(e));
@@ -185,6 +198,7 @@ const look = (kind, key, frame) => ({
     if (kind === 'wk_moth') FOES.wk_moth?.warning?.(g, e); // the Ink Nautilus's vortex & parabolic previews: likewise
     if (kind === 'wk_kiln') FOES.wk_kiln?.warning?.(g, e); // the Kiln Beetle's mortar chimney plumes: likewise
     if (kind === 'wk_lantern') FOES.wk_lantern?.warning?.(g, e); // the Spine Lantern's rotating compass cross: likewise
+    if (kind === 'wk_peacock') FOES.wk_peacock?.warning?.(g, e); // the Vesper Peacock's five locked quill lanes: likewise
   },
   renderDead(g, e, world) { drawLookFoeDead(g, e, world, kind); },
 });
@@ -1814,9 +1828,105 @@ registerEnemyKind('wk_lantern', {
   onDeath(world, e) { burst(world, e, ['#ff4c26', '#ebad48', '#fff0c6', '#3c4960'], 18); play('hurt', { e, ev: 'death' }); },
 });
 
-// Contact: the Cantor, Ossuary Mimic, Spindle Weaver, Ink Nautilus and Spine Lantern never; the Hanged and the Crier always (alive); the Flayer except while spent; the Veil Saint only mid-dive; the Bell Hound only mid-rush; the Censer Warden only mid-swing; the Ink Reaver only mid-cleave; the Kiln Beetle only mid-erupt.
+// --- the Vesper Peacock (District B — The Vertebrae / Long Gallery) ------------------------------
+// e.state (e.t = seconds in the state, e.dir = 1 right / -1 left; art reads exactly these):
+//   watch    stands folded on its spot, harmless. The player inside .range with a line of sight for
+//            .notice s (seen continuously) and a free attack token -> spread.
+//   spread   .72 s locked telegraph: the fan opens wide and e.aim, e.muzzleX/Y are fixed on the
+//            player's position THEN, never retargeted. Losing sight, a stun or the Hook cancels
+//            (-> watch, short cooldown, no quills).
+//   release  .26 s: fires five slow, deflectable quills in a fan (+-fanHalf around e.aim) from the
+//            muzzle, each with its own lane. Harmless, as always.
+//   spent    1.25 s: the fan wilts to the floor, the candles go out and the eyes shut. Harmless;
+//            then watch with a cooldown before it may open again.
+const peacockTo = (e, state) => { e.state = state; e.t = 0; };
+function peacockMuzzle(e) {
+  const K = EXTRA.peacock, d = e.dir || 1;
+  return { x: e.x + e.w / 2 + d * K.muzzleForward, y: e.y + e.h - K.muzzleUp };
+}
+function peacockFan() {
+  const h = EXTRA.peacock.fanHalf;
+  return [-h, -h / 2, 0, h / 2, h];
+}
+function peacockFire(world, e) {
+  const K = EXTRA.peacock, lv = world.level, fan = peacockFan();
+  const mx = e.muzzleX, my = e.muzzleY, aim = e.aim;
+  for (let i = 0; i < fan.length; i++) {
+    const a = aim + fan[i];
+    if (lv.isSolidAt(mx, my)) continue;
+    fireHostile(world, e, mx, my, Math.cos(a) * K.quillSpeed, Math.sin(a) * K.quillSpeed, K.life, {
+      sprite: 'wk_peacock_quill',
+      rotate: true,
+      r: 5,
+      trail: { back: '#141026cc', core: i === 2 ? '#fffbd5' : '#ffca42', len: 26 },
+      burstColors: ['#ffca42', '#db4d48', '#2f9389', '#fffbd5'],
+    });
+  }
+  for (let k = 0; k < 9; k++) {
+    const a = aim + fan[0] + (k / 8) * (fan[4] - fan[0]);
+    const sp = 55 + (k % 3) * 24;
+    world.effects.particle(mx, my, Math.cos(a) * sp, Math.sin(a) * sp, 0.26, ['#ffca42', '#63c7a3', '#db4d48', '#fffbd5'][k % 4], 0);
+  }
+  play('rocketFire', { e });
+  world.effects.addShake(1.2);
+}
+registerEnemyKind('wk_peacock', {
+  w: EXTRA.peacock.w, h: EXTRA.peacock.h, hp: EXTRA.peacock.hp, anchored: true, respawn: EXTRA.peacock.respawn,
+  init(e) {
+    e.state = 'watch'; e.t = 0; e.seenT = 0; e.cool = 0; e.dir = -1;
+    e.aim = Math.PI; e.muzzleX = e.spawnX + e.w / 2; e.muzzleY = e.spawnY + e.h - EXTRA.peacock.muzzleUp;
+  },
+  update(world, e, dt) {
+    const K = EXTRA.peacock;
+    e.x = e.spawnX; e.y = e.spawnY; e.vx = 0; e.vy = 0;
+    const c = { x: e.x + e.w / 2, y: e.y + 16 }, pc = center(world.player);
+    const disturbed = e.stunT > 0 || e.grabbed;
+    e.grabbed = false;
+    e.t += dt;
+    e.cool = Math.max(0, e.cool - dt);
+    const dist = Math.hypot(pc.x - c.x, pc.y - c.y);
+    const los = lineOfSight(world, c, pc);
+    const seen = !disturbed && dist <= K.range && los;
+    const perc = updatePerception(world, e, dt, K.range);
+    if (e.state === 'watch' || e.state === 'spent') {
+      const fx = seen || perc.alertT <= 0 ? pc.x : perc.x;
+      if (Math.abs(fx - c.x) > 6) e.dir = fx >= c.x ? 1 : -1;
+    }
+    if (e.state === 'watch') {
+      const m = peacockMuzzle(e);
+      e.muzzleX = m.x; e.muzzleY = m.y;
+      e.seenT = seen ? e.seenT + dt : 0;
+      if (e.seenT >= K.notice && e.cool <= 0) {
+        e.seenT = 0;
+        if (claimAttackToken(world, e, 'ranged', K.spread + K.release + K.spent + 0.5)) {
+          e.dir = pc.x >= c.x ? 1 : -1;
+          const mz = peacockMuzzle(e);
+          e.muzzleX = mz.x; e.muzzleY = mz.y;
+          e.aim = Math.atan2(pc.y - mz.y, pc.x - mz.x);
+          peacockTo(e, 'spread');
+          play('enemyCharge', { e, dur: K.spread });
+        }
+      }
+    } else if (e.state === 'spread') {
+      if (disturbed || !los || dist > K.lose) {
+        peacockTo(e, 'watch'); e.seenT = 0; e.cool = K.cancelCool; releaseAttackToken(world, e);
+      } else if (e.t >= K.spread) {
+        peacockFire(world, e);
+        peacockTo(e, 'release');
+      }
+    } else if (e.state === 'release') {
+      if (disturbed || e.t >= K.release) peacockTo(e, 'spent');
+    } else if (e.state === 'spent') {
+      if (e.t >= K.spent) { peacockTo(e, 'watch'); e.seenT = 0; e.cool = K.cool; releaseAttackToken(world, e); }
+    }
+  },
+  ...look('wk_peacock', 'wk_eye', e => (e.hurtT > 0 ? 2 : e.state === 'spread' || e.state === 'release' ? 1 : 0)),
+  onDeath(world, e) { burst(world, e, ['#ffca42', '#2f9389', '#db4d48', '#fffbd5'], 18); play('explosion', { e, ev: 'death' }); world.effects.addShake(2); },
+});
+
+// Contact: the Cantor, Ossuary Mimic, Spindle Weaver, Ink Nautilus, Vesper Peacock and Spine Lantern never; the Hanged and the Crier always (alive); the Flayer except while spent; the Veil Saint only mid-dive; the Bell Hound only mid-rush; the Censer Warden only mid-swing; the Ink Reaver only mid-cleave; the Kiln Beetle only mid-erupt.
 export function extraHurts(e) {
-  if (e.kind === 'wk_cantor' || e.kind === 'wk_mimic' || e.kind === 'wk_spindle' || e.kind === 'wk_moth' || e.kind === 'wk_lantern') return false;
+  if (e.kind === 'wk_cantor' || e.kind === 'wk_mimic' || e.kind === 'wk_spindle' || e.kind === 'wk_moth' || e.kind === 'wk_lantern' || e.kind === 'wk_peacock') return false;
   if (e.kind === 'wk_flayer') return e.state !== 'spent';
   if (e.kind === 'wk_veil') return e.state === 'dive' && !e.grabbed && !(e.stunT > 0);
   if (e.kind === 'wk_hound') return e.state === 'rush' && !e.grabbed && !(e.stunT > 0);

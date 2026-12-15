@@ -128,11 +128,12 @@ for (const [id, list] of Object.entries(ADDED)) for (const [c, r, ch] of list) {
 //   M  wk_moth, the Ink Nautilus: a buoyant Registry cephalopod with a 26 x 26 body (checked by checkAirBodies).
 //   B  wk_kiln, the Kiln Beetle: a grounded Intake furnace-scarab with a 34 x 26 body (checked by checkGroundBodies).
 //   L  wk_lantern, the Spine Lantern: a floating Vertebrae catacomb lantern with a 26 x 34 body (checked by checkAirBodies).
+//   V  wk_peacock, the Vesper Peacock: a grounded Vertebrae reliquary bird with a 28 x 42 body (checked by checkGroundBodies).
 const AUTHORED = {
   A5: [[34, 3, 'z']], // upper gallery, open air (cols 28-50 x rows 1-5 are free of rock)
   A6: [[27, 11, 'B']], // the Kiln Beetle on the solid industrial dais (cols 21-30, row 12 solid stone)
   A7: [[22, 15, 'd']], // the Bell Hound on the rock floor at y 256 (row 16), open air above it
-  B2: [[67, 11, 'b']], // the Marrow Cantor on the plank run at row 12 (cols 60-72), open air above it
+  B2: [[67, 11, 'b'], [160, 15, 'V']], // the Marrow Cantor on the plank run at row 12 (cols 60-72); the Vesper Peacock on the gallery floor near the right end (cols 159-161, rows 13-15 open)
   B3: [[20, 7, 's']], // the Spindle Weaver in the open left cavern (cols 15-29 x rows 5-10 are open air)
   B4: [[22, 11, 'L']], // the Spine Lantern in the upper ribcage shaft (cols 12-34 x rows 9-14 open air, clear of the Rest bench)
   B7: [[28, 15, 'y']], // the Ossuary Mimic on the rock floor at y 256 (row 16, cols 27-29 under its body), clear of the door gap at cols 23-26

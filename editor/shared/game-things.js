@@ -34,6 +34,7 @@ export const GAME_ENEMIES = {
   M: { name: 'Ink Nautilus', sprite: 'wk_moth', base: 'drifter', hp: 5, air: true, own: true, blurb: 'Jets through the air on its siphon and fires quill darts.' },
   B: { name: 'Tithe-Bearer', sprite: 'wk_kiln', base: 'charger', hp: 6, own: true, blurb: 'A hopping penitent that lobs arcing skull-relics at you.' },
   L: { name: 'Spine Lantern', sprite: 'wk_lantern', base: 'sentry', hp: 5, air: true, own: true, blurb: 'A floating catacomb lantern that bursts into a pinwheel of shots.' },
+  V: { name: 'Vesper Peacock', sprite: 'wk_peacock', base: 'sentry', hp: 6, own: true, blurb: 'A gilded reliquary bird that unfurls its fan to lock an aim, then looses five slow quills you can knock back.' },
 };
 
 // --- bosses -------------------------------------------------------------------------------------

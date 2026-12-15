@@ -33,7 +33,7 @@ test('sword: one slash does not kill medium, big or elite foes; they die after m
   const s = worksSim('A3');
   const big = ['wk_eye', 'wk_hanged', 'wk_flayer', 'wk_hound', 'wk_mimic', 'wk_piston', 'wk_crier',
     'wk_cantor', 'wk_veil', 'wk_censer', 'wk_spindle', 'wk_moth', 'wk_lantern', 'wk_reaver',
-    'wk_kiln', 'wk_choir'];
+    'wk_kiln', 'wk_peacock', 'wk_choir'];
   if (enemyKindDef('wk_custom1')) big.push('wk_custom1'); // The Bell-Flayed (12 HP), when present
   for (const kind of big) {
     const maxHp = enemyKindDef(kind).hp;

@@ -715,10 +715,10 @@ test('B2 Long Gallery sim: vessel pickup, cracked wall, doors and foes spawn cle
     ],
     'B2 spawns its three-tile cracked wall guarding the vessel, unbroken');
   assert.deepEqual(s.world.works.info.doors.map(d => d.to), ['B1', 'B4', 'B3'], 'B2 doors lead to B1, B4 and B3');
-  // Foes: 4 eyes, 3 trackers, 3 hanged, 3 salvagers, 4 pistons, 1 flayer, 1 cantor.
+  // Foes: 4 eyes, 3 trackers, 3 hanged, 3 salvagers, 4 pistons, 1 flayer, 1 cantor, 1 peacock.
   assertFoesSpawnCleanly(s, 'B2', {
     wk_eye: 4, wk_tracker: 3, wk_hanged: 3, wk_salvager: 3,
-    wk_piston: 4, wk_flayer: 1, wk_cantor: 1,
+    wk_piston: 4, wk_flayer: 1, wk_cantor: 1, wk_peacock: 1,
   });
 });
 

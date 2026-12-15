@@ -2289,3 +2289,22 @@ window.SPRITES.wk_lantern = {
     '.......g.......',
   ]],
 };
+window.SPRITES.wk_peacock = {
+  palette: { '.': null, x: '#171931', t: '#1f6568', j: '#2f9389', m: '#63c7a3', g: '#ffca42', o: '#ebad48', r: '#db4d48', c: '#fff1cf', w: '#fffbd5' },
+  frames: [[
+    '.g..g..g......',
+    '.c..c..c......',
+    '..xcccxxx.....',
+    '.xtxxxtxgxx...',
+    'xtjmxjmxoxgx..',
+    'xjmxxjmxogxx..',
+    '.xtjxxtjxogx..',
+    'xtjmxxjmxgx...',
+    '.xjmxjmxx.....',
+    '..xtxxtx......',
+    '...xmxmx......',
+    '....x.x.......',
+    '...g...g......',
+    '..............',
+  ]],
+};

@@ -23,6 +23,7 @@ import './reaver.js';
 import './moth.js';
 import './kiln.js';
 import './lantern.js';
+import './peacock.js';
 // The mini-boss cast (one optional arena per district).
 import './weighmaster.js';
 import './matron.js';
