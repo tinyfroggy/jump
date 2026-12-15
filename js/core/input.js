@@ -325,17 +325,24 @@ export class Input {
     const t = this.now();
     const legacy = this.stick.cfg.legacy;
     const layout = legacy ? padLayout(null) : padLayout(gp, LAYOUT_OVERRIDES[this.layoutOverride]);
+    // B6-2: a non-conforming pad may report axes/buttons missing or as a non-iterable
+    // object. poll() runs before the simulation step, so indexing/spreading those raw
+    // would throw every frame and freeze keyboard control too. Treat anything that is
+    // not an array as empty (like short axes/buttons, already harmless): the pad then
+    // just contributes no codes, and codes from an earlier healthy pad are cleared below.
+    const axes = Array.isArray(gp.axes) ? gp.axes : [];
+    const buttons = Array.isArray(gp.buttons) ? gp.buttons : [];
     const now = new Set();
     for (const [i, code] of Object.entries(PAD_BUTTONS)) {
-      const b = gp.buttons[i];
+      const b = buttons[i];
       if (b && (b.pressed || b.value > 0.5)) now.add(code);
     }
     if (layout.triggers) {
       // Analog triggers reported as axes resting at -1 (0 before first use on some browsers).
-      if ((gp.axes[layout.triggers[0]] ?? -1) > PAD.triggerPress) now.add('PadLT');
-      if ((gp.axes[layout.triggers[1]] ?? -1) > PAD.triggerPress) now.add('PadRT');
+      if ((axes[layout.triggers[0]] ?? -1) > PAD.triggerPress) now.add('PadLT');
+      if ((axes[layout.triggers[1]] ?? -1) > PAD.triggerPress) now.add('PadRT');
     }
-    const lx = gp.axes[0] || 0, ly = gp.axes[1] || 0;
+    const lx = axes[0] || 0, ly = axes[1] || 0;
     if (lx < -PAD.dead) now.add('PadStickLeft');
     if (lx > PAD.dead) now.add('PadStickRight');
     if (ly < -PAD.menuDead) now.add('PadStickUp');
@@ -348,7 +355,7 @@ export class Input {
       } else this.down.delete(code);
     }
     if (fresh) unlockAudio(); // MV-04: a pad press wakes audio too (where the browser allows it)
-    const rx = gp.axes[layout.rx] || 0, ry = gp.axes[layout.ry] || 0;
+    const rx = axes[layout.rx] || 0, ry = axes[layout.ry] || 0;
     const aiming = feedStick(this.stick, rx, ry, t);
     // Only deliberate pad input takes aim: a new press, or the stick leaving its deadzone
     // (if it was stuck outside it when the mouse took over: moving STICK_INTENT away).
@@ -359,7 +366,7 @@ export class Input {
     if (legacy ? (now.size || aiming) : (fresh || (aiming && moved))) this.setAimDevice('pad');
     this.pad = {
       t, id: gp.id, mapping: gp.mapping || '(none)', index: gp.index, timestamp: gp.timestamp,
-      axes: [...gp.axes], layout, buttons: [...now],
+      axes: [...axes], layout, buttons: [...now],
     };
   }
 
