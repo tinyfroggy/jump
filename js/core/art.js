@@ -49,6 +49,21 @@ export function makeCanvas(w, h) {
   return c;
 }
 
+const isCanvas = v => !!v && typeof v === 'object' && Number.isFinite(v.width) && Number.isFinite(v.height) && v.width > 0 && v.height > 0 && typeof v.getContext === 'function';
+// Estimated backing-store bytes of every canvas reachable from v: a canvas itself, or a plain
+// object/array holding canvases (room bake state). Plane helpers in bake state carry w/h plus a
+// .canvas, so they are counted once through .canvas and never walked into (their frame context
+// references the whole world). Used to cap plate caches by bytes rather than by entry count.
+export function canvasBytes(v, seen = new Set()) {
+  if (!v || typeof v !== 'object' || seen.has(v)) return 0;
+  seen.add(v);
+  if (isCanvas(v)) return v.width * v.height * 4;
+  if (isCanvas(v.canvas)) { seen.add(v.canvas); return v.canvas.width * v.canvas.height * 4; }
+  let n = 0;
+  for (const child of Array.isArray(v) ? v : Object.values(v)) n += canvasBytes(child, seen);
+  return n;
+}
+
 function rowsToCanvas(rows, palette) {
   const h = rows.length, w = rows[0].length;
   const c = makeCanvas(w, h), g = c.getContext('2d');

@@ -1,4 +1,4 @@
-import { makeCanvas } from '../../../core/art.js';
+import { makeCanvas, canvasBytes } from '../../../core/art.js';
 import { pen, salt, iron, reed } from './engraving.js';
 import { intakeTile, intakeFittings } from './terrain.js';
 import { paintIntakeLight, paintEdgeShadows } from './lighting.js';
@@ -20,8 +20,11 @@ const intakeRooms = new Set(['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B1
 // Lighting is fixed by the room id and its grid (the intake painter is static per room;
 // the edge-shadow pass reads solid/kind, so shutters and broken walls change it). A new
 // level instance is built on every room entry, so key by id + grid signature in a capped
-// Map (the LOOK.state pattern in view/look.js), never by level instance.
-const PLATE_CAP = 4;
+// Map (the LOOK.state pattern in view/look.js), never by level instance. The caps are byte
+// budgets like look.js's (R2-1 sibling): these plates are room-sized, so a count of 4
+// repainted the light plate on every entry outside the last four rooms.
+const PLATE_MAX_ENTRIES = 32;
+const plateMeta = new WeakMap();
 const intakePlates = new Map();
 const edgeShadowPlates = new Map();
 function plateKey(f) {
@@ -32,16 +35,28 @@ function plateGet(map, key) {
   if (v !== undefined) { map.delete(key); map.set(key, v); }
   return v;
 }
-function plateSet(map, key, v) {
+function plateSet(map, key, v, budget) {
+  let info = plateMeta.get(map);
+  if (!info) { info = { bytes: 0, sizes: new Map() }; plateMeta.set(map, info); }
+  const prev = info.sizes.get(key);
+  if (prev !== undefined) info.bytes -= prev;
+  const bytes = canvasBytes(v);
+  info.sizes.set(key, bytes);
+  info.bytes += bytes;
   map.set(key, v);
-  while (map.size > PLATE_CAP) map.delete(map.keys().next().value);
+  while (map.size > 1 && (info.bytes > budget || map.size > PLATE_MAX_ENTRIES)) {
+    const oldest = map.keys().next().value;
+    map.delete(oldest);
+    info.bytes -= info.sizes.get(oldest) || 0;
+    info.sizes.delete(oldest);
+  }
 }
 function intakePlate(f) {
   const key = plateKey(f);
   let canvas = plateGet(intakePlates, key);
   if (!canvas) {
     canvas = plate(f.level.width, f.level.height, (p) => paintIntakeLight(p, f));
-    plateSet(intakePlates, key, canvas);
+    plateSet(intakePlates, key, canvas, 16 * 1024 * 1024);
   }
   return canvas;
 }
@@ -51,7 +66,7 @@ function edgeShadowPlate(f) {
   let canvas = plateGet(edgeShadowPlates, key);
   if (!canvas) {
     canvas = plate(f.level.width, f.level.height, (p) => paintEdgeShadows(p, f.grid));
-    plateSet(edgeShadowPlates, key, canvas);
+    plateSet(edgeShadowPlates, key, canvas, 8 * 1024 * 1024);
   }
   return canvas;
 }
@@ -375,6 +390,9 @@ function ground(f, r, lip) {
 export function room(draw, animate, sky, bridge) {
   return {
     customSky: true,
+    // detailedIntake() switches the terrain painter on highContrast/detail, but only in
+    // intake rooms; look.js keys their terrain plates by those opts only there (R2-2).
+    terrainContrastSensitive: id => intakeRooms.has(id),
     bake(f) {
       const { width: w, height: h } = f.level,
         [, r] = districts[f.id[0]];

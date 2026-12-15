@@ -11,7 +11,7 @@
 // MV-04: every room with an art module (js/works/art/rooms/) is a scene room; its module draws
 // the backdrop, terrain, light and foreground. B6 routes to B3 unchanged. Actor and prop hooks
 // (js/works/art/actors.js) draw everything B3 does not.
-import { ART, makeCanvas } from '../../core/art.js';
+import { ART, makeCanvas, canvasBytes } from '../../core/art.js';
 import { ENV_OPTS } from '../../env/env.js';
 import * as B3 from '../b3/b3.js';
 import { ROOM_ART } from '../art/rooms/index.js';
@@ -24,17 +24,41 @@ import { drawLayer, paintBlocks, reskinFrames, sceneryOf, heroRedrawn } from '..
 export const SCENES = Object.fromEntries(Object.entries(ROOM_ART).filter(([, m]) => m));
 
 const LOOK = { on: false, saved: null, terrain: new Map(), hero: null, state: new Map() };
-const PLATE_CAP = 4;
-// Capped plate cache by string key (the LOOK.state pattern): a hit promotes the entry, and
-// the oldest room falls out once more than PLATE_CAP plates are held.
+// Plate caches are capped by estimated backing bytes, not by room count (R2-1): most rooms'
+// plates are ~1 MB, B1's ~15 MB, so a count cap of 4 evicted cheap plates and repainted on
+// every entry outside the last four rooms, while this budget keeps a whole district chain
+// (and backtracks within it) warm and bounds total plate memory; the budget also holds both
+// contrast variants of the largest room's terrain (~15 MB each). Entry count is a backstop
+// in case a canvas reports no size. A single plate larger than the budget is still kept
+// while it is the only entry (evicting it would repaint it every frame); the next insert
+// evicts it ahead of newer plates.
+export const PLATE_BUDGET_BYTES = 32 * 1024 * 1024;
+const PLATE_MAX_ENTRIES = 32;
+const plateMeta = new WeakMap(); // cache Map -> { bytes, sizes: Map<string, number> }
+function plateInfo(map) {
+  let m = plateMeta.get(map);
+  if (!m) { m = { bytes: 0, sizes: new Map() }; plateMeta.set(map, m); }
+  return m;
+}
 function plateGet(map, key) {
   const v = map.get(key);
   if (v !== undefined) { map.delete(key); map.set(key, v); }
   return v;
 }
 function plateSet(map, key, v) {
+  const info = plateInfo(map);
+  const prev = info.sizes.get(key);
+  if (prev !== undefined) info.bytes -= prev;
+  const bytes = canvasBytes(v);
+  info.sizes.set(key, bytes);
+  info.bytes += bytes;
   map.set(key, v);
-  while (map.size > PLATE_CAP) map.delete(map.keys().next().value);
+  while (map.size > 1 && (info.bytes > PLATE_BUDGET_BYTES || map.size > PLATE_MAX_ENTRIES)) {
+    const oldest = map.keys().next().value;
+    map.delete(oldest);
+    info.bytes -= info.sizes.get(oldest) || 0;
+    info.sizes.delete(oldest);
+  }
 }
 
 // Swapping the ART table around a scene draw (per frame) must not re-enumerate it every
@@ -86,12 +110,17 @@ function frameOf(world, cam) {
 // The frame context for one rendered frame (F6): the renderer builds it once and passes it
 // to every drawScene* hook instead of each rebuilding frameOf + richGrid (4-5x per frame).
 export function sceneFrame(world, cam) { return frameOf(world, cam); }
-// A room's baked state (scene.bake), kept for the last 4 rooms and rebuilt if the options change.
+// A room's baked state (scene.bake), kept within the plate byte budget and rebuilt only if
+// an option a bake actually reads changes.
 function stateOf(scene, f) {
   if (!scene.bake) return null;
   // The grid signature is in the key: a bake may read the grid (clamps, open-rect checks),
   // so a shutter opening or a wall break must not reuse corners painted for the old grid.
-  const key = `${f.id}|${f.grid?.sig ?? f.grid?.version ?? 0}|${f.opts.detail}|${f.opts.highContrast ? 1 : 0}|${f.opts.parallax}|${f.opts.reduceMotion ? 1 : 0}`;
+  // Only detail and parallax are keyed (R2-2): the district bake reads detail+parallax, the
+  // Astra bake parallax, B6's none. No bake reads reduceMotion (live hooks freeze their time)
+  // or highContrast (back() veils it live over the bake), so keying them rebaked whole rooms
+  // on every toggle in the settings menu.
+  const key = `${f.id}|${f.grid?.sig ?? f.grid?.version ?? 0}|${f.opts.detail}|${f.opts.parallax}`;
   let st = plateGet(LOOK.state, key);
   if (!st) {
     st = scene.bake(f);
@@ -119,8 +148,12 @@ export function sceneTerrain(level, world, cam, scene, frame = null) {
   // every entry, so an instance key would repaint the whole room on every door crossing).
   // The signature covers the live map (shutter/ladder flags) and broken cracked walls; the
   // scenery tiles fingerprint covers custom blocks painted over the terrain.
+  // highContrast/detail are keyed only for scenes whose terrain reads them (R2-2: the Astra
+  // intake painter drops its detailed tiles under either; every other terrain painter, B6's
+  // included, ignores both, and contrast is veiled live in back()).
   const tiles = sceneryOf(f.id)?.tiles;
-  const key = `${f.id}|${f.grid?.sig ?? gridSignature(f.level)}|${f.opts.highContrast ? 1 : 0}|${f.opts.detail}|${tiles ? JSON.stringify(tiles) : ''}`;
+  const contrast = scene && (typeof scene.terrainContrastSensitive === 'function' ? scene.terrainContrastSensitive(f.id) : scene.terrainContrastSensitive);
+  const key = `${f.id}|${f.grid?.sig ?? gridSignature(f.level)}|${contrast ? `${f.opts.highContrast ? 1 : 0}|${f.opts.detail}` : ''}|${tiles ? JSON.stringify(tiles) : ''}`;
   let c = plateGet(LOOK.terrain, key);
   if (!c) {
     c = paintBlocks(scene.terrain(f, stateOf(scene, f)), f.id, f.grid);
