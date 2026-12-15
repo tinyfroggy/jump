@@ -79,6 +79,14 @@ const sourceOf = (id, data) => {
 // shippedMaps/shippedMeta: the game's own maps and room params ({ [id]: { name, params } }).
 // lore/npcs: js/works/lore.js LORE and NPCS. data: the editor data (js/works/custom-data.js shape).
 export function collectTexts({ shippedMaps = {}, shippedMeta = {}, lore = {}, npcs = {}, data = {}, roomOrder = null } = {}) {
+  // Malformed or missing inputs read as empty instead of throwing (E6-10): this runs at
+  // page boot on whatever is on disk, so a hand-edited custom-data.js with a null section
+  // or a non-string map row must list what it can, never kill the Writing page.
+  shippedMaps = shippedMaps || {};
+  shippedMeta = shippedMeta || {};
+  lore = lore || {};
+  npcs = npcs || {};
+  data = data || {};
   const ids = [];
   const seen = new Set();
   const add = id => { if (id && !seen.has(id)) { seen.add(id); ids.push(id); } };
@@ -92,15 +100,22 @@ export function collectTexts({ shippedMaps = {}, shippedMeta = {}, lore = {}, np
   for (const room of ids) {
     const map = effectiveMap(room, shippedMaps, data);
     if (!map) continue;
-    const meta = { name: room, ...(shippedMeta[room] || {}), ...((data.rooms || {})[room] || {}) };
-    const roomName = meta.name || room;
+    const metaObj = o => (o && typeof o === 'object') ? o : {};
+    const meta = { name: room, ...metaObj(shippedMeta[room]), ...metaObj(data.rooms && data.rooms[room]) };
+    const roomName = typeof meta.name === 'string' && meta.name ? meta.name : room;
     const params = effectiveParams(room, shippedMeta, data);
     const source = sourceOf(room, data);
     const counters = {};
     const nth = ch => { counters[ch] = (counters[ch] || 0) + 1; return counters[ch] - 1; };
     const base = { room, roomName, source, sourceLabel: SOURCE_LABEL[source] };
-    for (let r = 0; r < map.length; r++) {
-      const row = map[r];
+    // A map that is not a list of rows has no writing to list; a non-string row is
+    // skipped (an array row of single characters still reads as its characters).
+    const rows = Array.isArray(map) ? map : [];
+    for (let r = 0; r < rows.length; r++) {
+      const rawRow = rows[r];
+      const row = typeof rawRow === 'string' ? rawRow
+        : Array.isArray(rawRow) ? rawRow.map(v => typeof v === 'string' ? v : '').join('') : null;
+      if (row === null) continue;
       for (let c = 0; c < row.length; c++) {
         const ch = row[c];
         if (ch === 'S') {
@@ -133,14 +148,14 @@ export function collectTexts({ shippedMaps = {}, shippedMeta = {}, lore = {}, np
             continue;
           }
           let n = 0;
-          (def.talk || []).forEach((page, p) => (page || []).forEach((line, l) => {
+          (Array.isArray(def.talk) ? def.talk : []).forEach((page, p) => (Array.isArray(page) ? page : []).forEach((line, l) => {
             out.push({
               ...base, key: `${room}|n|${index}|talk|${p}|${l}`, kind: 'npc', glyph: 'n', index, col: c, row: r,
               label: def.name, speaker: def.name, npcId, text: String(line),
               lineLabel: `line ${++n} of ${def.name}`, editable: false,
             });
           }));
-          (def.react || []).forEach((re, p) => (re.lines || []).forEach((line, l) => {
+          (Array.isArray(def.react) ? def.react : []).forEach((re, p) => (re && Array.isArray(re.lines) ? re.lines : []).forEach((line, l) => {
             out.push({
               ...base, key: `${room}|n|${index}|react|${p}|${l}`, kind: 'npc', glyph: 'n', index, col: c, row: r,
               label: def.name, speaker: def.name, npcId, text: String(line),

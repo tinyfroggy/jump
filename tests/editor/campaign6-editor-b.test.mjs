@@ -84,3 +84,21 @@ test('E6-9: uppercase reskin targets are refused by every gate (the game only lo
   // Control: the lower-case target the game actually looks up still passes.
   assert.deepEqual(validateShareData({ ...structuredClone(EMPTY), sprites: { myeye: ART('#123456') }, reskins: { wk_eye: 'myeye' } }, OPTS), []);
 });
+
+test('E6-10: collectTexts never throws on malformed maps or null data and lists what it can', () => {
+  const meta = { shippedMaps: { A1: ['S'] }, shippedMeta: {}, lore: {}, npcs: {} };
+  // null top-level data (the Writing page boot path).
+  assert.doesNotThrow(() => collectTexts({ ...meta, data: null }));
+  assert.doesNotThrow(() => collectTexts({ ...meta, data: undefined }));
+  // Non-string map rows are skipped; the string row still yields its signs.
+  const es = collectTexts({ ...meta, data: { rooms: { A9: { name: 5, map: [123, null, 'S.S', 42], params: { S: 'bare string' } } } } });
+  const a9 = es.filter(e => e.room === 'A9');
+  assert.equal(a9.length, 2, 'both signs on the one good row are listed');
+  assert.equal(a9[0].text, 'bare string');
+  assert.equal(typeof a9[0].roomName, 'string', 'a numeric room name falls back to the room id');
+  assert.equal(a9[0].roomName, 'A9');
+  // A map that is not a list of rows at all yields no entries for that room, not a crash.
+  assert.doesNotThrow(() => collectTexts({ ...meta, data: { rooms: { A9: { map: 'SSS', params: null } } } }));
+  assert.doesNotThrow(() => collectTexts({ ...meta, data: { rooms: { A9: null } } }));
+  assert.doesNotThrow(() => collectTexts({ shippedMaps: null, shippedMeta: null, lore: null, npcs: null, data: null }));
+});
