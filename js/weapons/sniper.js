@@ -58,7 +58,7 @@ export default {
   get reload() { return TUNING.reload; },
   get reloadDelay() { return TUNING.reloadDelay; },
   tuning: TUNING,
-  help: 'SNIPER: huge sideways push, weak upward push · 1 round, reloads on the ground',
+  help: 'SNIPER: huge sideways push, weak upward push · 1 round, reloads in air or on the ground',
   createState: () => ({ bullets: [] }),
   fire,
   update(world, st, dt) {

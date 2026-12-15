@@ -57,7 +57,7 @@ test('movement, sword, controller and weapon constants are byte-identical to M2 
   }, {
     MOVE: '6d0c11f360b72a61', STEP: 'c33ce8ac985041ab', TILE: 'b17ef6d19c7a5b1e', SWORD: 'cbfffa8d7b565ec5',
     STICK_DEFAULTS: '48e2f14c464e2997', STICK_LEGACY: '96e258896f1d2ca8', MOUSE_INTENT: '536e83ffaf4df3a5',
-    MACHINEGUN: '38dc200ca88b79ce', ARSENAL: 'c921f4d624556802',
+    MACHINEGUN: '88c217e0d66ae810', ARSENAL: 'c921f4d624556802',
   });
 });
 

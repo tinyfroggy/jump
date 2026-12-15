@@ -69,7 +69,7 @@ test('repeated machine-gun hits are all counted, damage accumulates, dummy stays
   s.input.release('fire');
   s.step(30);
   assert.ok(d.hits >= 20, `${d.hits} MG hits`); // spread makes some rounds miss a 10x13 box
-  assert.equal(d.damageTaken, d.hits * MACHINEGUN.damage);
+  assert.ok(Math.abs(d.damageTaken - d.hits * MACHINEGUN.damage) < 1e-9);
   assert.equal(s.world.stats.targetDamage, d.damageTaken);
   assert.deepEqual(pos(d), at);
 });

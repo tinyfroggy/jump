@@ -191,7 +191,7 @@ function freshCooldowns() {
 }
 
 export function createArsenal(player, owned) {
-  for (const w of WEAPONS) if (w.rounds) setChargeRule(player, w.id, w.rounds, w.reload, w.reloadDelay);
+  for (const w of WEAPONS) if (w.rounds) setChargeRule(player, w.id, w.rounds, w.reload, w.reloadDelay, true);
   refillAirCharges(player);
   const a = {
     order: loadOrder(), owned: new Set(owned.filter(id => BY_ID[id])), slots: [], index: 0,

@@ -50,24 +50,24 @@ export const HITSTOP = {
 };
 
 export const PISTOL = {
-  cooldown: 0.35, rounds: 1, reloadDelay: 0.3, reload: 0.7,
+  cooldown: 0.35, rounds: 2, reloadDelay: 0.6, reload: 1.4,
   speed: 720, life: 0.6,
   recoil: 300, perpKeep: 0.25, dashTime: 0.16, dashGravity: 0.12, wallLock: 0.08,
-  knock: 140, lift: 40, damage: 1,
+  knock: 140, lift: 40, damage: 0.5,
 };
 
 // Sniper movement is anisotropic: the recoil target is (recoilX * |aim.x|, recoilY * |aim.y|)
 // opposite the aim, so a flat shot throws you far and a vertical shot barely lifts you.
 export const SNIPER = {
-  cooldown: 0.55, rounds: 1, reloadDelay: 0.3, reload: 1.0,
+  cooldown: 0.55, rounds: 1, reloadDelay: 0.6, reload: 2.0,
   speed: 1500, life: 0.5,
   recoilX: 550, recoilY: 100, perpKeep: 0.25, dashTime: 0.2, dashGravity: 0.12, wallLock: 0.14,
-  knock: 260, lift: 60, damage: 3, tracerLife: 0.12,
+  knock: 260, lift: 60, damage: 5, tracerLife: 0.12,
 };
 
 // RPG self-push only comes from an explosion caused by terrain contact.
 export const RPG = {
-  cooldown: 0.7,
+  cooldown: 1.4,
   speed: 300, life: 2.5,
   radius: 52, minPush: 230, maxPush: 560, upBias: 110,
   counterKeep: 0.3, wallLock: 0.12,
@@ -77,14 +77,14 @@ export const RPG = {
 // Machine gun: firing cadence and movement are decoupled. Movement is a continuous
 // thrust applied every simulation step while the gun is actually firing.
 export const MACHINEGUN = {
-  cooldown: 1 / 30, rounds: 50, reloadDelay: 0.5, reload: 0.04,
+  cooldown: 1 / 30, rounds: 50, reloadDelay: 1.0, reload: 0.08,
   speed: 660, life: 0.5, spread: 0.07,
   airThrust: 480, airMaxPush: 210, // push away from the aim along the horizontal axis
   slowFall: 110, slowFallBrake: 1400, // target fall speed when aiming straight down
   downAimMin: 0.3, downAimFull: 0.85, // aim.y range that blends into the slow fall
   downThrust: 480, // aiming up pushes you down (fast fall)
   airLock: 0.1, groundSlow: 0.35, slowTime: 0.12,
-  knock: 45, lift: 10, damage: 1,
+  knock: 45, lift: 10, damage: 0.2,
   // Aerial mode (M2 phase 4; dev key N in the debug overlay, or ?mg=current|support|ground):
   //   'ground'  - APPROVED DEFAULT (M2.1): support + proximity ground effect near terrain below
   //   'current' - M1 behaviour, kept for comparison and baseline tests

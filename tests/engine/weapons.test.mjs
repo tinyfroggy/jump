@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeSim, settled, hover, fire, projectiles, STEP, TILE, defineLevel } from '../support/helpers.mjs';
-import { MACHINEGUN, PISTOL, SNIPER } from '../../js/tuning.js';
+import { MACHINEGUN, PISTOL, SNIPER, RPG } from '../../js/tuning.js';
 import { MOVE } from '../../js/config.js';
 
 const tallAir = () => hover(makeSim('tall'), 30 * TILE, 100 * TILE);
@@ -10,19 +10,19 @@ const tallAir = () => hover(makeSim('tall'), 30 * TILE, 100 * TILE);
 for (const id of ['pistol', 'sniper']) {
   const T = id === 'pistol' ? PISTOL : SNIPER;
 
-  test(`${id}: exactly one round after a refill`, () => {
+  test(`${id}: exact magazine size after a refill`, () => {
     const s = settled();
-    assert.equal(s.p.chargeMax[id], 1);
-    assert.equal(s.p.charges[id], 1);
+    assert.equal(s.p.chargeMax[id], T.rounds);
+    assert.equal(s.p.charges[id], T.rounds);
   });
 
-  test(`${id}: grounded and airborne shots both spend the round`, () => {
+  test(`${id}: grounded and airborne shots both spend a round`, () => {
     const g = settled();
     fire(g, id, 180);
-    assert.equal(g.p.charges[id], 0);
+    assert.equal(g.p.charges[id], T.rounds - 1);
     const a = tallAir();
     fire(a, id, 180);
-    assert.equal(a.p.charges[id], 0);
+    assert.equal(a.p.charges[id], T.rounds - 1);
   });
 
   test(`${id}: an empty shot makes no projectile and no recoil`, () => {
@@ -40,23 +40,31 @@ for (const id of ['pistol', 'sniper']) {
     assert.equal(s.p.ability, null);
   });
 
-  test(`${id}: on the ground the round comes back, exactly one`, () => {
+  test(`${id}: on the ground the magazine reloads back to full`, () => {
     const s = settled();
     fire(s, id, 180);
     s.settle();
-    s.step(Math.round((T.reloadDelay + T.reload + 1) / STEP));
-    assert.equal(s.p.charges[id], 1);
+    s.step(Math.round((T.reloadDelay + T.rounds * T.reload + 1) / STEP));
+    assert.equal(s.p.charges[id], T.rounds);
   });
 
-  test(`${id}: no reload while airborne`, () => {
+  test(`${id}: reloads while airborne too (no ground required)`, () => {
     const s = makeSim('tall');
     hover(s, 30 * TILE, 20 * TILE); // a long fall
     fire(s, id, 180);
-    s.step(Math.round(2 / STEP));
+    assert.equal(s.p.charges[id], T.rounds - 1);
+    s.step(Math.round((T.reloadDelay + T.reload + 0.1) / STEP));
     assert.ok(!s.p.grounded);
-    assert.equal(s.p.charges[id], 0);
+    assert.equal(s.p.charges[id], T.rounds);
   });
 }
+
+test('weapon balance: pistol 2 rounds, sniper stronger than pistol, full MG mag = 2 sniper shots', () => {
+  assert.equal(PISTOL.rounds, 2);
+  assert.ok(SNIPER.damage > PISTOL.damage, 'sniper deals more damage than pistol');
+  assert.ok(Math.abs(MACHINEGUN.rounds * MACHINEGUN.damage - 2 * SNIPER.damage) < 1e-9, 'full MG mag equals 2 sniper shots');
+  assert.ok(PISTOL.reload >= 1.4 && SNIPER.reload >= 2.0 && MACHINEGUN.reload >= 0.08 && RPG.cooldown >= 1.4, 'doubled recharge/cooldown');
+});
 
 function shot(id, deg) {
   const s = tallAir();
@@ -209,7 +217,8 @@ test('mg: no assistance once empty, no lift, no endless flight', () => {
   s.aimDeg(90);
   s.input.hold('fire');
   let minVy = Infinity;
-  s.step(Math.round(3 / STEP), t => { minVy = Math.min(minVy, t.p.vy); });
+  s.until(t => { minVy = Math.min(minVy, t.p.vy); return t.p.charges.machinegun === 0; }, 400);
+  s.step(Math.round(0.8 / STEP), t => { minVy = Math.min(minVy, t.p.vy); });
   assert.equal(s.p.charges.machinegun, 0);
   assert.ok(minVy >= 0, 'never pushes the player upward');
   assert.ok(s.p.vy > MOVE.maxFall - 1, `back to a normal fall (${s.p.vy})`);

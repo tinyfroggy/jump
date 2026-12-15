@@ -49,9 +49,9 @@ export function refillAirCharges(p) {
   for (const id in p.chargeT) p.chargeT[id] = 0;
 }
 
-export function setChargeRule(p, id, max, time = CHARGE.time, delay = CHARGE.delay) {
+export function setChargeRule(p, id, max, time = CHARGE.time, delay = CHARGE.delay, airRecharge = false) {
   p.chargeMax[id] = max;
-  p.chargeRule[id] = { time, delay };
+  p.chargeRule[id] = { time, delay, airRecharge };
   p.charges[id] = max;
   p.chargeT[id] = 0;
 }
@@ -69,8 +69,8 @@ export function chargeProgress(p, id) {
 }
 
 function rechargeAirCharges(p, dt) {
-  if (!p.grounded) return;
   for (const id in p.chargeMax) {
+    if (!p.grounded && !p.chargeRule[id].airRecharge) continue;
     if (p.charges[id] >= p.chargeMax[id]) continue;
     let t = (p.chargeT[id] || 0) + dt;
     const step = p.chargeRule[id].time;
