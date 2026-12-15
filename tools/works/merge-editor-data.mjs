@@ -31,6 +31,13 @@ const HEAD = '// The developer editors\' data (editor/). Written by the dev serv
 const KEYS = ['version', 'rooms', 'overrides', 'doors', 'foes', 'sprites', 'scenery', 'blocks', 'reskins'];
 
 const args = process.argv.slice(2);
+// Unknown flags are refused before anything is read or written (D5-11): a
+// typo'd --dryrun used to merge for real.
+const KNOWN_FLAGS = new Set(['--prefer-added', '--dry-run', '--help']);
+for (const a of args) if (a.startsWith('--') && !KNOWN_FLAGS.has(a)) {
+  console.error(`merge-editor-data: unknown option "${a}" (try --help)`);
+  process.exit(2);
+}
 const file = args.find(a => !a.startsWith('--'));
 if (!file || args.includes('--help')) {
   console.log(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').filter(l => l.startsWith('//')).map(l => l.slice(3)).join('\n'));

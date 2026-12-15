@@ -136,7 +136,7 @@ test('tools QA5: personal shapes catch unicode, ~/+/-%-first, relative and windo
   // Sibling in the delivery packer's scrubber (tools/works/package.py).
   const py = spawnSync('python3', ['-c',
     'import importlib.util; s=importlib.util.spec_from_file_location("pkg", "tools/works/package.py"); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); print(m.scrub(b"/home/\\xc3\\xa9cole/secret.txt C:Users\\\\bob\\\\x.txt \\\\Users\\\\carol\\\\y.txt home/dave/secret.txt").decode())'],
-    { cwd: ROOT, encoding: 'utf8', timeout: 30000 });
+    { cwd: ROOT, encoding: 'utf8', timeout: 30000, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
   assert.equal(py.status, 0, `package.py scrub runs: ${py.stderr}`);
   // package.py replaces only the user-name segment (its `<home>`), leaving file tails.
   assert.doesNotMatch(py.stdout, /école|bob|carol|dave/, `package.py scrub removes the same shapes: ${py.stdout}`);
@@ -237,4 +237,139 @@ test('tools QA5: pack refuses script srcs that escape the extracted tree (D5-2)'
     rmSync(canary, { force: true });
     fx.cleanup();
   }
+});
+
+// D5-3: --at -h (any dash-leading value) is a named FAIL check commit like a
+// nonsense sha — never a vacuous test pass in an empty temp dir, a stack
+// trace from the personal step, and no summary.
+test('tools QA5: check --at -h is a named failure with summary, no stack (D5-3)', () => {
+  for (const args of [['--at', '-h'], ['--at=-h']]) {
+    const r = run('tools/check.mjs', args, { timeout: 30000 });
+    const s = out(r);
+    assert.notEqual(r.status, 0, `${args.join(' ')} exits non-zero:\n${s.slice(0, 400)}`);
+    assert.match(s, /FAIL\s+check commit/, `${args.join(' ')} named failure:\n${s.slice(0, 400)}`);
+    assert.match(s, /check: FAILED \(check commit\)/, `${args.join(' ')} prints the summary:\n${s.slice(0, 400)}`);
+    assert.doesNotMatch(s, /ok\s+test suite/, `${args.join(' ')} never passes vacuously:\n${s.slice(0, 400)}`);
+    noStack(s);
+  }
+});
+
+// D5-15: --pr is validated before the whole suite runs (bad shapes fast;
+// a syntactically valid but nonexistent PR is caught by an early gh probe
+// when gh can answer), and room-ids rejects Number() coercions like 1e3.
+test('tools QA5: check validates --pr up front and room-ids rejects 1e3 (D5-15)', () => {
+  for (const args of [['--pr', 'abc'], ['--pr=abc'], ['--pr', '1e3'], ['--pr', '0']]) {
+    const r = run('tools/check.mjs', args, { timeout: 30000 });
+    const s = out(r);
+    assert.notEqual(r.status, 0, `${args.join(' ')} exits non-zero:\n${s.slice(0, 400)}`);
+    assert.match(s, /FAIL\s+check commit.*--pr/, `${args.join(' ')} named at once:\n${s.slice(0, 400)}`);
+    assert.doesNotMatch(s, /ok\s+test suite/, `${args.join(' ')} does not run the suite first:\n${s.slice(0, 400)}`);
+    noStack(s);
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'jump-qa5-fakegh-'));
+  try {
+    const gh = join(dir, 'gh');
+    writeFileSync(gh, '#!/bin/sh\necho "GraphQL: Could not resolve to a PullRequest with the number of 999999999." >&2\nexit 1\n');
+    spawnSync('chmod', ['+x', gh]);
+    const r = spawnSync(process.execPath, ['tools/check.mjs', '--pr', '999999999'],
+      { cwd: ROOT, encoding: 'utf8', timeout: 30000, env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } });
+    const s = out(r);
+    assert.notEqual(r.status, 0, 'nonexistent PR exits non-zero');
+    assert.match(s, /FAIL\s+check commit/, `nonexistent PR named before the suite:\n${s.slice(0, 400)}`);
+    assert.doesNotMatch(s, /ok\s+test suite/, 'suite did not run first');
+    noStack(s);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+  for (const args of [['--pr', '1e3'], ['--pr=1e3']]) {
+    const r = run('tools/works/room-ids.mjs', args, { timeout: 30000 });
+    const s = out(r);
+    assert.notEqual(r.status, 0, `room-ids ${args.join(' ')} exits non-zero:\n${s.slice(0, 300)}`);
+    assert.match(s, /usage:.*--pr/, `room-ids ${args.join(' ')} is a usage error, not PR #1000:\n${s.slice(0, 300)}`);
+    noStack(s);
+  }
+});
+
+// D5-8: the --jobs range check must actually run (it was inside test(...)).
+test('tools QA5: record --jobs range validation runs (D5-8)', () => {
+  for (const args of [['--jobs', '999', 'bogusclip'], ['--jobs', '0', 'bogusclip'], ['--jobs', '17', 'bogusclip'], ['--jobs=999', 'bogusclip']]) {
+    const r = run('tools/works/record.mjs', args);
+    const s = out(r);
+    assert.notEqual(r.status, 0, `${args.join(' ')} exits non-zero:\n${s.slice(0, 300)}`);
+    assert.match(s, /record: --jobs needs a whole number from 1 to 16/, `${args.join(' ')} names the range:\n${s.slice(0, 300)}`);
+    noStack(s);
+  }
+});
+
+// D5-9: --json followed by another flag is a missing value, never a file
+// literally named like the flag.
+test('tools QA5: browser-smoke --json followed by a flag is a usage error (D5-9)', () => {
+  for (const args of [['--json', '--bogus'], ['--json=--bogus']]) {
+    const r = run('tools/works/browser-smoke.mjs', args, { env: { ...process.env, PLAYWRIGHT_CORE: '/nonexistent-qa5' } });
+    const s = out(r);
+    assert.notEqual(r.status, 0, `${args.join(' ')} exits non-zero:\n${s.slice(0, 300)}`);
+    assert.match(s, /browser-smoke: --json needs a path/, `${args.join(' ')} names the missing value:\n${s.slice(0, 300)}`);
+    assert.equal(existsSync(join(ROOT, '--bogus')), false, 'no file named like the flag');
+    noStack(s);
+  }
+});
+
+// D5-10: an empty selection (--clips , / --only ,) is a usage error, never a
+// vacuous pass over zero clips/groups.
+test('tools QA5: perf --clips , and gallery --only , do not pass vacuously (D5-10)', () => {
+  for (const [script, args, want] of [
+    ['tools/works/perf.mjs', ['--no-rooms', '--clips', ','], /perf: --clips needs at least one/],
+    ['tools/works/perf.mjs', ['--no-rooms', '--clips=,'], /perf: --clips needs at least one/],
+    ['tools/works/gallery.mjs', ['--only', ','], /gallery: --only needs at least one/],
+    ['tools/works/gallery.mjs', ['--only=,'], /gallery: --only needs at least one/],
+  ]) {
+    const r = run(script, args, { env: { ...process.env, PLAYWRIGHT_CORE: '/nonexistent-qa5' } });
+    const s = out(r);
+    assert.notEqual(r.status, 0, `${script} ${args.join(' ')} exits non-zero:\n${s.slice(0, 300)}`);
+    assert.match(s, want, `${script} ${args.join(' ')} names the empty selection:\n${s.slice(0, 300)}`);
+    noStack(s);
+  }
+});
+
+// D5-14: the --flag=value form reaches the same validation as the spaced form
+// in check, run-routes, room-ids, perf, record and gallery (never a silent
+// default/full run).
+test('tools QA5: --flag=value form is honoured by the exact-match parsers (D5-14)', () => {
+  const cases = [
+    ['tools/works/run-routes.mjs', ['--routes=NOPE42'], /run-routes: unknown route NOPE42/],
+    ['tools/works/run-routes.mjs', ['--routes='], /run-routes: --routes needs at least one/],
+    ['tools/works/perf.mjs', ['--runs=abc'], /perf: --runs needs/],
+    ['tools/works/gallery.mjs', ['--only=bogus-group'], /gallery: --only "bogus-group" is not a group/],
+  ];
+  for (const [script, args, want] of cases) {
+    const r = run(script, args, { timeout: 20000, env: { ...process.env, PLAYWRIGHT_CORE: '/nonexistent-qa5' } });
+    const s = out(r);
+    assert.notEqual(r.status, 0, `${script} ${args.join(' ')} exits non-zero:\n${s.slice(0, 300)}`);
+    assert.match(s, want, `${script} ${args.join(' ')}:\n${s.slice(0, 400)}`);
+    noStack(s);
+  }
+});
+
+// D5-11: merge-editor-data refuses unknown flags before touching anything —
+// a typo'd --dryrun must never merge for real.
+test('tools QA5: merge-editor-data rejects unknown flags and writes nothing (D5-11)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-qa5-merge-'));
+  try {
+    for (const d of ['js', 'tools', 'editor']) cpSync(join(ROOT, d), join(dir, d), { recursive: true });
+    const work = join(dir, 'work.json');
+    writeFileSync(work, JSON.stringify({
+      version: 1,
+      sprites: { qa5drawing: { palette: { '.': null, a: '#ff0000' }, frames: [['aa', 'aa']], fps: 6 } },
+    }));
+    const dataFile = join(dir, 'js/works/custom-data.js'), mapsFile = join(dir, 'js/works/room-maps.js');
+    const beforeData = readFileSync(dataFile, 'utf8'), beforeMaps = readFileSync(mapsFile, 'utf8');
+    for (const flag of ['--bogus-flag', '--dryrun']) {
+      const r = spawnSync(process.execPath, ['tools/works/merge-editor-data.mjs', work, flag],
+        { cwd: dir, encoding: 'utf8', timeout: 60000 });
+      const s = out(r);
+      assert.notEqual(r.status, 0, `${flag} exits non-zero:\n${s.slice(0, 400)}`);
+      assert.match(s, /unknown option/, `${flag} named:\n${s.slice(0, 400)}`);
+      noStack(s);
+      assert.equal(readFileSync(dataFile, 'utf8'), beforeData, `${flag}: custom-data.js untouched`);
+      assert.equal(readFileSync(mapsFile, 'utf8'), beforeMaps, `${flag}: room-maps.js untouched`);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

@@ -26,11 +26,18 @@ const git = (...args) => run('git', args);
 const fail = msg => { console.error(`room-ids: ${msg}`); process.exit(2); };
 
 const opt = name => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
+// --flag=value reaches the spaced form (D5-14), never silently the default.
+for (let i = process.argv.length - 1; i >= 2; i--) {
+  const a = process.argv[i], eq = a.indexOf('=');
+  if (eq > 0 && ['--pr', '--head', '--branch'].includes(a.slice(0, eq))) process.argv.splice(i, 1, a.slice(0, eq), a.slice(eq + 1));
+}
 for (const flag of ['--pr', '--head', '--branch']) {
   const i = process.argv.indexOf(flag);
-  if (i > 0 && (process.argv[i + 1] === undefined || process.argv[i + 1].startsWith('--'))) fail(`usage: ${flag} needs a value (room-ids.mjs [--pr <number> | --head <sha> --branch <name>])`);
+  if (i > 0 && (process.argv[i + 1] === undefined || process.argv[i + 1] === '' || process.argv[i + 1].startsWith('-'))) fail(`usage: ${flag} needs a value (room-ids.mjs [--pr <number> | --head <sha> --branch <name>])`);
 }
-const prNumber = opt('--pr') ? Number(opt('--pr')) : null;
+// Digits only (D5-15): Number('1e3') used to read as PR #1000.
+const prRaw = opt('--pr');
+const prNumber = prRaw == null ? null : (/^\d+$/.test(prRaw) && Number.isSafeInteger(+prRaw) && +prRaw > 0 ? +prRaw : NaN);
 if (prNumber !== null && !(prNumber > 0)) fail('usage: room-ids.mjs [--pr <number> | --head <sha> --branch <name>]');
 
 let open;

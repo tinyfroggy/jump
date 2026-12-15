@@ -19,6 +19,11 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 guardCli('run-routes', ROOT);
 const OUT = ROOT + 'dist/works/routes/';
 const argv = process.argv.slice(2);
+// --routes=value reaches the spaced form (D5-14), never silently all routes.
+for (let i = argv.length - 1; i >= 0; i--) {
+  const a = argv[i];
+  if (a.startsWith('--routes=')) argv.splice(i, 1, '--routes', a.slice('--routes='.length));
+}
 const flag = f => argv.includes(f);
 const val = (f, d) => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] : d; };
 const verbose = flag('--verbose'), adv = flag('--adv');

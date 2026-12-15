@@ -35,11 +35,21 @@ import { ROOMS, ROOM_ORDER } from '../../js/works/rooms.js';
 import { RECTS, CW, CH, roomBox, DISTRICTS } from '../../js/works/world/layout.js';
 
 const args = process.argv.slice(2);
+// --only=value reaches the spaced form (D5-14), never silently all groups.
+for (let i = args.length - 1; i >= 0; i--) {
+  const a = args[i];
+  if (a.startsWith('--only=')) args.splice(i, 1, '--only', a.slice('--only='.length));
+}
 const opt = k => { const i = args.indexOf(`--${k}`); return i < 0 ? null : (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true); };
 // A valueless --only used to become the group "true": nothing matched, zero
 // shots were taken and the run still succeeded (D4-12).
 if (opt('only') === true) { console.error('gallery: --only needs a value (for example --only rooms,menus,play)'); process.exit(1); }
 const ONLY = opt('only') ? String(opt('only')).split(',').map(s => s.trim()).filter(Boolean) : ['rooms', 'menus', 'play'];
+// An empty selection (`--only ,`) shot nothing and exited 0 (D5-10).
+if (opt('only') !== null && opt('only') !== true && !ONLY.length) {
+  console.error('gallery: --only needs at least one group (rooms, menus, play)');
+  process.exit(1);
+}
 for (const g of ONLY) if (!['rooms', 'menus', 'play'].includes(g)) {
   console.error(`gallery: --only "${g}" is not a group (groups: rooms, menus, play)`);
   process.exit(1);

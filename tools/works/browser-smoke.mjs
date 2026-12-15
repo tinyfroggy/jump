@@ -20,7 +20,14 @@ import { guardCli } from './cli.mjs';
 
 guardCli('browser-smoke', ROOT);
 const args = process.argv.slice(2);
-if (args.includes('--json') && !args[args.indexOf('--json') + 1]) {
+// --json=value reaches the spaced form (D5-14).
+for (let i = args.length - 1; i >= 0; i--) {
+  const a = args[i];
+  if (a.startsWith('--json=')) args.splice(i, 1, '--json', a.slice('--json='.length));
+}
+// A following flag is a missing value too (D5-9): it used to become a file
+// literally named like the flag, written after the whole smoke run.
+if (args.includes('--json') && (!args[args.indexOf('--json') + 1] || args[args.indexOf('--json') + 1].startsWith('-'))) {
   console.error('browser-smoke: --json needs a path (for example --json dist/works/evidence/smoke.json)');
   process.exit(1);
 }

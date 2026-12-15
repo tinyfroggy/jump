@@ -29,6 +29,11 @@ import { guardCli } from './cli.mjs';
 
 guardCli('perf', ROOT);
 const args = process.argv.slice(2);
+// --flag=value reaches the spaced form (D5-14), never silently the default.
+for (let i = args.length - 1; i >= 0; i--) {
+  const a = args[i], eq = a.indexOf('=');
+  if (eq > 0 && ['--runs', '--frames', '--clips', '--json', '--md'].includes(a.slice(0, eq))) args.splice(i, 1, a.slice(0, eq), a.slice(eq + 1));
+}
 const opt = (k, d = null) => { const i = args.indexOf(`--${k}`); return i < 0 ? d : (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true); };
 // --runs abc used to run zero tours and crash inside stat() on an empty sample (D3-11).
 for (const [k, d] of [['runs', 2], ['frames', 240]]) {
@@ -50,6 +55,11 @@ const RUNS = +opt('runs', 2), N = +opt('frames', 240);
 const CLIP_NAMES = String(opt('clips', 'a5-pistol,b6-counterweight')).split(',').filter(Boolean);
 for (const name of CLIP_NAMES) if (!CLIPS[name]) {
   console.error(`perf: unknown clip ${name} (clips: ${Object.keys(CLIPS).join(', ')})`);
+  process.exit(1);
+}
+// An empty selection (`--clips ,`) ran zero clips and passed vacuously (D5-10).
+if (opt('clips') !== null && !CLIP_NAMES.length) {
+  console.error('perf: --clips needs at least one clip name (for example --clips a5-pistol,b6-counterweight)');
   process.exit(1);
 }
 const JSON_OUT = opt('json', join(out('evidence'), 'perf.json'));

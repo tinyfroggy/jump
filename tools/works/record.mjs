@@ -23,6 +23,11 @@ import { guardCli } from './cli.mjs';
 guardCli('record', ROOT);
 
 const args = process.argv.slice(2);
+// --flag=value reaches the spaced form (D5-14), never silently the default.
+for (let i = args.length - 1; i >= 0; i--) {
+  const a = args[i], eq = a.indexOf('=');
+  if (eq > 0 && ['--out', '--jobs'].includes(a.slice(0, eq))) args.splice(i, 1, a.slice(0, eq), a.slice(eq + 1));
+}
 const opt = k => { const i = args.indexOf(`--${k}`); return i < 0 ? null : (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true); };
 if (opt('list')) { for (const [k, c] of Object.entries(CLIPS)) console.log(`${k.padEnd(18)} ${c.title}`); process.exit(0); }
 // --jobs 0/-5 used to spawn no workers, record nothing and exit 0 claiming
@@ -31,7 +36,7 @@ for (const k of ['out', 'jobs']) if (opt(k) === true) {
   console.error(`record: --${k} needs a value (for example --${k} ${k === 'jobs' ? '2' : 'dist/works/clips'})`);
   process.exit(1);
 }
-if (opt('jobs') !== null && !/^\d+$/.test(String(opt('jobs')) || +opt('jobs') < 1 || +opt('jobs') > 16)) {
+if (opt('jobs') !== null && (!/^\d+$/.test(String(opt('jobs'))) || +opt('jobs') < 1 || +opt('jobs') > 16)) {
   console.error(`record: --jobs needs a whole number from 1 to 16 (got ${JSON.stringify(opt('jobs'))})`);
   process.exit(1);
 }

@@ -29,6 +29,12 @@ const opt = name => { const i = process.argv.indexOf(name); return i > 0 ? proce
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
 async function main() {
+  // --flag=value reaches the spaced form (D5-14): expand the valued flags
+  // before parsing, so `--at=...` / `--pr=...` are validated, never ignored.
+  for (let i = process.argv.length - 1; i >= 2; i--) {
+    const a = process.argv[i], eq = a.indexOf('=');
+    if (eq > 0 && ['--at', '--branch', '--pr'].includes(a.slice(0, eq))) process.argv.splice(i, 1, a.slice(0, eq), a.slice(eq + 1));
+  }
   // A closed output pipe (EPIPE) is an interruption like SIGTERM, not a crash: without a
   // handler, the stream 'error' event kills the process before the finally below can
   // remove the temporary worktree, orphaning its registration (D3-12). Handle it from
@@ -50,15 +56,27 @@ async function main() {
   // usage error named at once — never silently "the next flag, or HEAD" (D4-11).
   for (const flag of ['--at', '--branch', '--pr']) {
     const i = process.argv.indexOf(flag);
-    if (i > 0 && (process.argv[i + 1] === undefined || process.argv[i + 1].startsWith('--'))) {
+    // Any dash-leading value counts as no value (D5-3): `-h` used to slip
+    // through, rev-parse echoed it back as a fake sha, and the suite then
+    // "passed" vacuously in an empty temp dir before dying with a stack.
+    if (i > 0 && (process.argv[i + 1] === undefined || process.argv[i + 1] === '' || process.argv[i + 1].startsWith('-'))) {
       console.log(`FAIL  check commit - ${flag} needs a value`);
       console.log('check: FAILED (check commit)');
       process.exit(1);
     }
   }
+  // --pr is validated up front (D5-15): a bad shape used to burn the whole
+  // suite (~50 s) before the room-ids step named it. Digits only — Number()
+  // coercion (`1e3` is PR #1000) is a usage error here and in room-ids.
+  const prArg = opt('--pr');
+  if (prArg !== undefined && (!/^\d+$/.test(prArg) || !Number.isSafeInteger(+prArg) || +prArg < 1)) {
+    console.log(`FAIL  check commit - --pr needs a positive whole number (got "${prArg}")`);
+    console.log('check: FAILED (check commit)');
+    process.exit(1);
+  }
   const at = opt('--at') || 'HEAD';
   let sha;
-  try { sha = git('rev-parse', `${at}^{commit}`); }
+  try { sha = git('rev-parse', '--verify', '-q', '--end-of-options', `${at}^{commit}`); }
   catch {
     console.log(`FAIL  check commit - cannot resolve "${at}" to a commit`);
     console.log('check: FAILED (check commit)');
@@ -67,6 +85,20 @@ async function main() {
   let branch = opt('--branch');
   if (branch == null) { try { branch = git('branch', '--show-current'); } catch { branch = ''; } }
   const pr = opt('--pr');
+  // A syntactically valid PR that gh can positively say does not exist is
+  // named here, before the suite (D5-15). Any other gh failure (missing,
+  // logged out, offline) falls through: the room-ids step names it later.
+  if (pr) {
+    try { execFileSync('gh', ['pr', 'view', pr, '--json', 'number'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 }); }
+    catch (e) {
+      const txt = `${(e && e.stdout) || ''}${(e && e.stderr) || ''}`;
+      if (/could not resolve|not found|not open|no pull/i.test(txt)) {
+        console.log(`FAIL  check commit - PR #${pr} is not open`);
+        console.log('check: FAILED (check commit)');
+        process.exit(1);
+      }
+    }
+  }
   const results = [];
   const step = (name, ok, detail = '') => { results.push({ name, ok, detail }); console.log(`${ok ? 'ok  ' : 'FAIL'}  ${name}${detail ? ` - ${detail}` : ''}`); };
 
