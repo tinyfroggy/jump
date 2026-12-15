@@ -123,7 +123,10 @@ export function parseRoom(id) {
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     const ch = map[r][c], x = c * TILE + TILE / 2, bottom = (r + 1) * TILE, cy = r * TILE + TILE / 2, at = `${id}:${c},${r}`;
     if (ch === 'P') spawn = { x, bottom };
-    else if (FOE_OF[ch]) ents.push({ type: 'enemy', spawn: { kind: FOE_OF[ch], x, bottom: AIR_CENTRED[ch] ? cy + AIR_CENTRED[ch] : AIR_FOES.has(ch) ? cy + 5 : bottom } });
+    // The Hanged (h) is centred on its glyph tile (bottom = cy + 8, half its 16 px body), so its
+    // box top is flush under the ceiling tile above the glyph instead of 3 px inside it. Its
+    // chain art probes up to that ceiling (art/actors/claude/hanged.js), so it still reaches.
+    else if (FOE_OF[ch]) ents.push({ type: 'enemy', spawn: { kind: FOE_OF[ch], x, bottom: AIR_CENTRED[ch] ? cy + AIR_CENTRED[ch] : ch === 'h' ? cy + 8 : AIR_FOES.has(ch) ? cy + 5 : bottom } });
     else if (ch === 'r') ents.push({ type: 'rest', id: `rest:${id}`, x, bottom });
     else if (ch === 'n') ents.push({ type: 'npc', npc: param('n'), x, bottom });
     else if (ch === 'g') { const w = param('g'); ents.push({ type: 'pickup', item: `gun:${w}`, gun: w, id: `gun:${w}`, x, bottom }); }
