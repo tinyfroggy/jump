@@ -136,6 +136,15 @@ function* botMain(ctx) {
   const { sim, drv, goals, log } = ctx, w = sim.world, run = () => w.works, p = w.player;
   const items = () => [...run().guns, ...(run().hook.owned ? ['hook'] : [])];
   const banned = new Map(); // `${room}|${c},${r}|${tid}|${traj}` -> failures
+  const badExits = new Map(); // `${room}>${next}` -> flags.size when it last had no plan (cleared when flags grow)
+  const detourNoplan = new Map(); // `${room}>${next}` -> consecutive no-plan detour attempts
+  const deathRooms = new Map(); // room -> deaths there (detours prefer routes that have not killed the bot)
+  const visitedRooms = new Set();
+  const exitsDone = new Set(); // 'A>B' door exits actually traversed this run
+  let prevRoomSeen = null;
+  const failedRests = new Set();
+  let restLock = null; // room whose rest was already attempted this visit (never retry in a spin)
+  let lastAliveRoom = null;
   const tr = ctx.trace;
   const now = () => sim.steps;
   let stuck = 0;
@@ -197,19 +206,125 @@ function* botMain(ctx) {
     }
     return false;
   }
+  // Fight what blocks the path, like a player: slash foes in sword reach; with the pistol in
+  // hand (3 damage a shot), shoot foes far beyond sword reach -- orb shooters above the path
+  // and chargers like the piston guarding B1's floor (5 hp: two shots, five slashes) --
+  // when a clear line from the weapon pivot to the foe's centre exists.
   function* attackNear() {
     const c = center(p);
-    const foe = w.enemies.find(e => !e.dead && (e.hp === undefined || e.hp > 0) && Math.abs(e.x + e.w / 2 - c.x) < 44 && Math.abs(e.y + e.h / 2 - c.y) < 30);
-    if (!foe) return false;
-    const fc = center(foe);
-    drv.aim(fc.x - c.x, fc.y - c.y);
-    drv.press('sword');
+    const alive = e => !e.dead && (e.hp === undefined || e.hp > 0);
+    const near2 = (e, dx, dy) => Math.abs(e.x + e.w / 2 - c.x) < dx && Math.abs(e.y + e.h / 2 - c.y) < dy;
+    const nearest = list => list.reduce((a, e) => (!a || (Math.abs(e.x + e.w / 2 - c.x) + Math.abs(e.y + e.h / 2 - c.y)) < (Math.abs(a.x + a.w / 2 - c.x) + Math.abs(a.y + a.h / 2 - c.y)) ? e : a), null);
+    const foe = nearest(w.enemies.filter(e => alive(e) && near2(e, 44, 30)));
+    if (foe) {
+      const fc = center(foe);
+      drv.aim(fc.x - c.x, fc.y - c.y);
+      drv.press('sword');
+      yield;
+      drv.release('sword');
+      for (let i = 0; i < 18; i++) yield;
+      tr.attacks++;
+      yield* waitLand(240);
+      return true;
+    }
+    if (!run().guns.has('pistol')) return false;
+    // a heavy foe overhead that cannot be shot (no clear line, or the pistol is reloading):
+    // jump and slash/dash at it, like a player dealing with the B1 shaft sentry eye
+    const jumpSlash = function* () {
+      const e = nearest(w.enemies.filter(x => alive(x) && Number.isFinite(x.hp) && x.hp > 0 && x.kind !== 'wk_tracker'
+        && Math.abs(x.x + x.w / 2 - c.x) < 80 && (x.y + x.h / 2 - c.y) < -16 && (x.y + x.h / 2 - c.y) > -128));
+      if (!e || !p.grounded) return false;
+      let fc = center(e);
+      drv.aim(fc.x - c.x, fc.y - c.y);
+      drv.press('jump');
+      for (let i = 0; i < 6; i++) yield;
+      fc = center(e);
+      drv.aim(fc.x - c.x, fc.y - c.y);
+      drv.press('sword');
+      yield;
+      drv.release('sword');
+      drv.release('jump');
+      for (let i = 0; i < 12; i++) yield;
+      tr.attacks++;
+      yield* waitLand(240);
+      return true;
+    };
+    // pistol recoil shoves the bot opposite the aim: never shoot standing by a door opening,
+    // or the shot throws it back through the door it just took (an A7<->B1 loop at B1's entry)
+    const nearDoor = w.works.info.doors.some(d => {
+      const cells = d.side === 'L' || d.side === 'R'
+        ? Array.from({ length: d.b - d.a }, (_, i) => [d.wall, d.a + i])
+        : Array.from({ length: d.b - d.a }, (_, i) => [d.a + i, d.wall]);
+      return cells.some(([dc, dr]) => Math.hypot(dc * T + 8 - c.x, dr * T + 8 - c.y) < 80);
+    });
+    if (nearDoor) return yield* jumpSlash();
+    const clear = (e) => {
+      const pv = playerMod.weaponPivot(p), fc = center(e);
+      const d = Math.hypot(fc.x - pv.x, fc.y - pv.y), n = Math.max(1, Math.floor(d / 8));
+      for (let i = 1; i < n; i++) if (w.level.isSolidTile(Math.floor((pv.x + (fc.x - pv.x) * i / n) / T), Math.floor((pv.y + (fc.y - pv.y) * i / n) / T))) return false;
+      return true;
+    };
+    // only multi-hit foes (the sword one-shots fodder of 1 hp, and the tracker at 2 hp):
+    // one pistol shot kills hp<=3, two kill the piston/veil/crier class, where five sword
+    // slashes would take five passes. The fast-drifting tracker is left to the sword.
+    const target = nearest(w.enemies.filter(e => alive(e) && Number.isFinite(e.hp) && e.hp > 1 && e.kind !== 'wk_tracker' && near2(e, 208, 192) && clear(e)));
+    if (!target) return yield* jumpSlash();
+    const aimAt = center(target);
+    const a = w.arsenal;
+    const pistolReady = () => p.charges.pistol > 0 && !(a.cd && a.cd.pistol > 0) && !(a.cooldown > 1e-6);
+    if (!pistolReady()) return yield* jumpSlash(); // never stand waiting for a reload: foes walk up and hit
+    if (!(yield* preselect({ plan: [[0, 'fire:pistol:0']] }))) return false;
+    if (target.dead || !(target.hp > 0) || !(p.charges.pistol > 0)) return false;
+    drv.aim(aimAt.x - c.x, aimAt.y - c.y);
+    drv.press('fire');
     yield;
-    drv.release('sword');
-    for (let i = 0; i < 18; i++) yield;
+    drv.release('fire');
+    for (let i = 0; i < 6; i++) yield;
     tr.attacks++;
     yield* waitLand(240);
     return true;
+  }
+
+  // Resting at a rest point in a room the detour merely passes through, like a careful player:
+  // sets the respawn here and heals, so a later death does not send the bot back to the start.
+  function* restHere() {
+    const room = run().roomId;
+    const ent = w.works.info.ents.find(e => e.type === 'rest');
+    if (!ent) return false;
+    const already = !!(run().rest && run().rest.room === room);
+    // at full health, only touch a rest point never rested at before (a new checkpoint on the
+    // way); re-resting at an old one would only move the respawn backwards along the route
+    if (run().hp >= run().maxHp && (already || run().rests.has(ent.id))) return false;
+    if (!already && failedRests.has(room)) return false;
+    if (restLock === room) return false;
+    if (restLock !== room) restLock = null;
+    const goal = { room, kind: 'rest', text: `${room}*rest` };
+    const saved = ctx.goalDone;
+    ctx.goalDone = goalDoneFn(goal);
+    // success means resting happened during THIS call: goalDoneFn for a rest is already true
+    // when the respawn is already here, which used to spin here in zero steps at hp<max
+    let didRest = false, noplans = 0;
+    for (let tries = 0; tries < 40 && !didRest; tries++) {
+      yield* calm();
+      if (!p.grounded) { yield* waitLand(); continue; }
+      const it = run().prompt;
+      if (it && it.kind === 'rest') {
+        drv.releaseAll(); drv.tap('interact'); yield; yield;
+        didRest = !!(run().rest && run().rest.room === room);
+        for (let i = 0; i < 200 && run().ui; i++) yield;
+        yield* calm();
+        continue;
+      }
+      if (Math.abs(ent.x - center(p).x) < 48 && Math.abs(ent.bottom - (p.y + p.h)) < 4) { yield* walkTo(ent.x, 2, 4, 400); continue; }
+      const res = yield* move(goal);
+      if (res === 'noplan') { if (++noplans > 3) break; for (let i = 0; i < 30; i++) yield; }
+    }
+    const ok = didRest;
+    ctx.goalDone = saved;
+    restLock = room;
+    if (!ok && !already) failedRests.add(room);
+    if (ok && ctx.verbose) log(`    rested at ${room} (hp ${run().hp})`);
+    return ok;
   }
 
   // executes one trajectory family from the current state (positioned), mirrored by s
@@ -288,10 +403,10 @@ function* botMain(ctx) {
   }
 
   // positions for a ground / run / walk-off start; returns true when the move may start now
-  function* position(kind, s, o, c, tries = 0) {
+  function* position(kind, s, o, c, tries = 0, f = null) {
     const x0 = c * T + 8 + o * s;
     drv.releaseAll();
-    if (!(yield* ready())) return false;
+    if (!(yield* ready(480, f))) return false;
     if (kind === 'ground') {
       // a one-decision nudge moves about accel*(k*STEP)^2/2 + friction tail: the reachable precision
       const k = ctx.k || 1, tol = Math.max(0.2, 0.06 * k * k);
@@ -323,14 +438,19 @@ function* botMain(ctx) {
     return false;
   }
 
-  // the captures start with every resource ready: sword cooldown over, dash charge and gun rounds
-  // full, double jump and Hook available. Wait (standing) until that is true again.
-  function* ready(max = 480) {
+  // The captures start with the resources the family uses ready: sword cooldown over, gun
+  // rounds for the guns it fires full, double jump (and the Hook, for hook families)
+  // available. Wait (standing) until that is true again. Resources the family does not use
+  // are not waited on: a combat pistol shot no longer makes the bot stand reloading before
+  // an ordinary jump (a player reloads while moving), which got it hit in A7/B1.
+  function* ready(max = 480, f = null) {
     const a = w.arsenal, H = run().hook;
+    const need = new Set(), needHook = !!f && f.plan.some(([, x]) => x === 'hook');
+    if (f) for (const [, x] of f.plan) { const m = /^(?:fire|hold):(\w+):/.exec(x); if (m) need.add(m[1]); }
     for (let i = 0; i < max; i++) {
-      const full = Object.keys(p.chargeMax).every(id => !(p.chargeMax[id] > 0) || p.charges[id] >= p.chargeMax[id]);
-      const cds = Object.values(a.cd || {}).every(v => v <= 1e-6) && !(a.cooldown > 1e-6);
-      if (w.sword.cooldown <= 1e-6 && full && cds && p.airJumps >= MOVE.airJumps && !(H.owned && (H.spent || H.st.hook || H.cd > 0))) return true;
+      const full = [...need].every(id => !(p.chargeMax[id] > 0) || p.charges[id] >= p.chargeMax[id]);
+      const cds = [...need].every(id => !(a.cd && a.cd[id] > 1e-6));
+      if (w.sword.cooldown <= 1e-6 && full && cds && p.airJumps >= MOVE.airJumps && !(needHook && H.owned && (H.spent || H.st.hook || H.cd > 0))) return true;
       if (run().fade || run().ui || !p.grounded) return false;
       yield;
     }
@@ -408,7 +528,7 @@ function* botMain(ctx) {
     const st = steps[j], meta = R.TRIE_META[st.edge.tid], traj = R.TRAJS[st.edge.traj], f = FAM.get(traj.name);
     const key = `${room}|${st.from[1]},${st.from[2]}|${st.edge.tid}|${st.edge.traj}`;
     if (!(yield* preselect(f))) { banned.set(key, (banned.get(key) || 0) + 1); return 'noslot'; }
-    if (!(yield* position(meta.kind, meta.s, meta.o, st.from[1], banned.get(key) || 0))) { banned.set(key, (banned.get(key) || 0) + 1); yield* waitLand(); return 'posfail'; }
+    if (!(yield* position(meta.kind, meta.s, meta.o, st.from[1], banned.get(key) || 0, f))) { banned.set(key, (banned.get(key) || 0) + 1); yield* waitLand(); return 'posfail'; }
     tr.moves++;
     const startX = p.x + p.w / 2, startVx = p.vx;
     if (ctx.verbose) log(`    ${room} ${st.from[1]},${st.from[2]} ${traj.name} s=${meta.s} o=${meta.o} -> ${['node', 'exit', 'touch'][st.edge.ok]} ${st.edge.c},${st.edge.r}`);
@@ -448,7 +568,9 @@ function* botMain(ctx) {
     if (g.kind === 'exit') return r.roomId === g.to;
     if (g.kind === 'pick') return r.taken.has(g.id) || (g.id === 'hook' && r.hook.owned) || (g.id.startsWith('gun:') && r.guns.has(g.id.slice(4)));
     if (g.kind === 'lever') return r.flags.has(g.flag);
-    if (g.kind === 'use') return r.roomId !== g.room;
+    // a hatch/lift is used only once the bot has actually been in its room during this goal:
+    // "not in that room" is also true everywhere else (e.g. still detouring back to it)
+    if (g.kind === 'use') return !!ctx.useSeenRoom && r.roomId !== g.room;
     if (g.kind === 'rest') return !!(r.rest && r.rest.room === g.room) && !r.ui;
     return false;
   };
@@ -457,8 +579,9 @@ function* botMain(ctx) {
     const goal = parseGoal(gs);
     ctx.goalDone = goalDoneFn(goal);
     ctx.nudged = false;
+    ctx.useSeenRoom = run().roomId === goal.room;
     const t0 = now();
-    let moves = 0, noplan = 0, skipped = false;
+    let moves = 0, detourMoves = 0, noplan = 0, skipped = false;
     const deaths0 = run().deaths;
     let deathsSeen = deaths0;
     yield* calm();
@@ -466,6 +589,18 @@ function* botMain(ctx) {
       yield* calm();
       if (ctx.goalDone()) break;
       if (!p.grounded) { if (p.vy < 0 && run().roomT < 0.5) yield* steerLanding(); else yield* waitLand(); continue; }
+      if (run().roomId === goal.room) ctx.useSeenRoom = true;
+      if (run().deaths !== deathsSeen) {
+        const dr = lastAliveRoom || run().roomId;
+        deathRooms.set(dr, (deathRooms.get(dr) || 0) + 1);
+        deathsSeen = run().deaths;
+        moves = 0; detourMoves = 0; // the walk back is not a failed attempt (see the main branch)
+        if (ctx.verbose) log(`    death in ${dr} (x${deathRooms.get(dr)} before respawning in ${run().roomId})`);
+      }
+      if (run().hp > 0) lastAliveRoom = run().roomId;
+      visitedRooms.add(run().roomId);
+      if (prevRoomSeen && prevRoomSeen !== run().roomId) exitsDone.add(`${prevRoomSeen}>${run().roomId}`);
+      prevRoomSeen = run().roomId;
       // Thrown back through the door it just took without landing on the far side (a floor
       // opening reached with the double jump already spent): that exit move counts as failed, so
       // the planner prefers another way to the same door next time.
@@ -475,16 +610,33 @@ function* botMain(ctx) {
       }
       if (run().roomId !== goal.room) {
         // off the route (fell through a floor, a death sent us to the last rest): take the door
-        // graph's shortest way back to the goal's room, one room at a time
-        const next = roomStep(run().roomId, goal.room);
-        if (!next) { tr.result = `lost in ${run().roomId} (wanted ${goal.room})`; return; }
+        // graph's cheapest way back to the goal's room, one room at a time. Cheapest avoids
+        // shutter doors still sealed, exits that already had no plan, rooms that killed the bot
+        // on this run, and rooms it has never been in (see roomStep).
+        if (yield* restHere()) continue;
+        if (yield* attackNear()) continue;
+        const next = roomStep(run().roomId, goal.room, { flags: run().flags, bad: badExits, deathRooms, visited: visitedRooms, done: exitsDone });
+        if (!next) { skipped = true; break; }
         if (!tr.detours.length || tr.detours[tr.detours.length - 1] !== run().roomId) tr.detours.push(run().roomId);
         const sub = { room: run().roomId, kind: 'exit', to: next, text: `${run().roomId}>${next}` };
         const saved = ctx.goalDone; ctx.goalDone = goalDoneFn(sub);
-        yield* move(sub);
+        if (ctx.verbose) log(`    detour ${run().roomId} at ${cellOf(p, w.level)} -> ${next} for ${gs} hp=${run().hp} grounded=${p.grounded}`);
+        const res = yield* move(sub);
+        if (ctx.verbose) log(`    detour ${sub.text} res=${res} now=${run().roomId} at ${cellOf(p, w.level)} steps=${now()}`);
         ctx.goalDone = saved;
-        // the detour never got back: this goal is skipped (reported), not done
-        if (++moves > 400) { skipped = true; break; }
+        if (res === 'noplan') {
+          // an exit the planner cannot leave by from here: wait a beat (never spin in zero
+          // steps), then blacklist it until flags change and let roomStep pick another way
+          const n = (detourNoplan.get(sub.text) || 0) + 1;
+          detourNoplan.set(sub.text, n);
+          if (n >= 2) badExits.set(sub.text, run().flags.size);
+          for (let i = 0; i < 30; i++) yield;
+        } else detourNoplan.delete(sub.text);
+        // the detour never got back: this goal is skipped (reported), not done. Detour moves
+        // have their own budget: counting them against the goal's moves cap made the bot
+        // "give up" the moment it arrived back in the goal room after a long walk back.
+        if (++detourMoves > 400) { skipped = true; break; }
+        if (now() - t0 > ctx.maxGoalSteps) { tr.result = `timeout on ${gs}`; return; }
         continue;
       }
       if (yield* attackNear()) continue;
@@ -515,9 +667,10 @@ function* botMain(ctx) {
       if (now() - t0 > ctx.maxGoalSteps) { tr.result = `timeout on ${gs}`; return; }
       void stuck;
     }
-    tr.goals.push({ goal: gs, steps: now() - t0, t: +(now() * STEP).toFixed(2), moves, room: run().roomId, hp: run().hp, ...(skipped ? { skipped: true } : {}) });
+    const totalMoves = moves + detourMoves;
+    tr.goals.push({ goal: gs, steps: now() - t0, t: +(now() * STEP).toFixed(2), moves: totalMoves, room: run().roomId, hp: run().hp, ...(skipped ? { skipped: true } : {}) });
     if (skipped) (tr.skipped = tr.skipped || []).push(gs);
-    if (ctx.verbose) log(`  ${skipped ? '✗ skipped' : '✓'} ${gs} (${moves} moves, ${((now() - t0) * STEP).toFixed(1)} s)`);
+    if (ctx.verbose) log(`  ${skipped ? '✗ skipped' : '✓'} ${gs} (${totalMoves} moves, ${((now() - t0) * STEP).toFixed(1)} s)`);
   }
   yield* calm();
   // 'reached' only when the last goal was really done; goals skipped on the way are listed in
@@ -542,21 +695,42 @@ function goalTest(goal, w) {
   return e => e.ok === R.O_NODE && e.a === NG && R.nearEnt(e.c, e.r, ent, rad);
 }
 
-// Next room on the shortest door path from `from` to `to` (doors only).
+// Next room on the cheapest door path from `from` to `to` (doors only), for detours.
+// Cheapest is not just fewest doors: a shutter door whose flag is not held is sealed rock
+// (its lever sits beyond it, e.g. shutter:C2 in C7 for the C2<->C7 door), an exit the bot
+// already found no plan for is blacklisted until flags change, entering a room that killed
+// the bot on this run costs extra, and entering a room it has never visited costs a little
+// more than backtracking through known rooms. Ties keep discovery order (deterministic).
+// opts: { flags:Set, bad:Map<'A>B',flagsSize>, deathRooms:Map, visited:Set, done:Set<'A>B'> }
 let PARSE = null;
-function roomStep(from, to) {
+export function roomStep(from, to, opts = {}) {
+  if (!PARSE) return null;
   if (from === to) return to;
-  const prev = new Map([[from, null]]), q = [from];
-  while (q.length) {
-    const id = q.shift();
-    for (const d of PARSE(id).doors) {
-      if (prev.has(d.to)) continue;
-      prev.set(d.to, id);
-      if (d.to === to) { let x = to; while (prev.get(x) !== from) x = prev.get(x); return x; }
-      q.push(d.to);
+  const { flags = null, bad = null, deathRooms = null, visited = null, done = null } = opts;
+  const sealed = (u, d) => {
+    if (!d.shutter) return false;
+    const flag = (PARSE(u).def.cond || {}).H || (PARSE(d.to).def.cond || {}).H;
+    return !!flag && !(flags && flags.has(flag));
+  };
+  const dist = new Map([[from, 0]]), prev = new Map([[from, null]]), settled = new Set();
+  while (settled.size < dist.size) {
+    let u = null, best = Infinity;
+    for (const [id, d] of dist) if (!settled.has(id) && d < best) { best = d; u = id; }
+    if (u === null) break;
+    settled.add(u);
+    if (u === to) break;
+    for (const d of PARSE(u).doors) {
+      const key = `${u}>${d.to}`;
+      if (bad && bad.has(key) && bad.get(key) === (flags ? flags.size : bad.get(key))) continue;
+      if (sealed(u, d)) continue;
+      const cost = best + 1 + (visited && !visited.has(d.to) ? 1.5 : 0) + (done && !done.has(key) ? 2 : 0) + 4 * ((deathRooms && deathRooms.get(d.to)) || 0);
+      if (cost < (dist.get(d.to) ?? Infinity)) { dist.set(d.to, cost); prev.set(d.to, u); }
     }
   }
-  return null;
+  if (!prev.has(to)) return null;
+  let x = to;
+  while (prev.get(x) !== from) { x = prev.get(x); if (x === null || x === undefined) return null; }
+  return x;
 }
 
 function defaultCost(e, k, c0) {
@@ -601,7 +775,10 @@ async function runRouteSeeded(name, opts) {
     drv = new PadDriver(sim, padInput());
   } else drv = new KeyDriver(sim);
   const trace = { route: typeof name === 'string' ? name : 'custom', text: spec.text, input: drv.kind, tier: opts.adv ? 'advanced' : 'comfortable', goals: [], moves: 0, hooks: 0, attacks: 0, cracks: 0, offLanding: 0, detours: [], result: null };
-  const ctx = { sim, drv, goals: spec.goals, log, adv: !!opts.adv, verbose: !!opts.verbose, trace, maxMoves: opts.maxMoves || 160, maxGoalSteps: opts.maxGoalSteps || 120 * 240 };
+  // per-goal time budget: climbing B1 from its floor with pistol fights and the walk back
+  // from A1 after each death legitimately takes over four minutes of game time; the moves
+  // cap (160, reset per death) and the 5-deaths-per-goal cap still bound a runaway goal
+  const ctx = { sim, drv, goals: spec.goals, log, adv: !!opts.adv, verbose: !!opts.verbose, trace, maxMoves: opts.maxMoves || 160, maxGoalSteps: opts.maxGoalSteps || 120 * 900 };
   const gen = botMain(ctx);
   const maxSteps = opts.maxSteps || 120 * 60 * 30;
   const t0 = Date.now();
