@@ -304,7 +304,9 @@ test("the player's levels persist under the jump-mv: namespace and nowhere else"
   // A bar can be set directly (mouse click / drag), no stepping through every level.
   assert.equal(rows[1].set(3), true);
   assert.equal(settings.AUDIO.levels.music, 3);
-  assert.equal(rows[1].set(3), false);
+  // B5-2: unchanged is null (no save attempted), so the menu can tell a no-op drag
+  // from a refused save (false); an invalid level is still refused with false.
+  assert.equal(rows[1].set(3), null);
   assert.equal(rows[1].set(11), false);
   assert.equal(settings.AUDIO.levels.music, 3);
   rows[5].run();
