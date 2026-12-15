@@ -202,7 +202,8 @@ export function damageEnemy(world, e, amount, source = null) {
   if (k.block && k.block(world, e, amount)) { e.pushDir = null; return; } // blocked: no damage, no hit feedback
   e.pushDir = null;
   if (e.target) targetHit(world, e, amount);
-  e.hp -= amount;
+  // Finite hp stops at 0 (overkill never goes negative); infinite-hp targets/turrets stay infinite.
+  e.hp = Number.isFinite(e.hp) ? Math.max(0, e.hp - amount) : e.hp - amount;
   e.hurtT = ENEMY.hurtTime;
   // Poised foes (3+ max HP) take the damage and the flash, never the stun: see foePoised.
   if (!foePoised(e)) e.stunT = Math.max(e.stunT, e.kind === 'turret' ? TURRET.stun : ENEMY.hitStun);

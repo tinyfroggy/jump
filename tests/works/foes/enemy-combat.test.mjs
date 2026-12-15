@@ -156,6 +156,23 @@ test('hit feedback: hitFlash decays cleanly to zero, the shake stops with it, an
   assert.equal(e.hpGhost, e.hp, 'the milk trailing chunk drained to the real HP');
 });
 
+test('combat: overkill damage floors enemy hp at 0; infinite-hp foes are untouched', () => {
+  const { s } = start('ZW1', 'wk_censer');
+  const carrier = createEnemy({ kind: 'wk_carrier', x: 100, bottom: 200 });
+  assert.equal(carrier.hp, 1);
+  damageEnemy(s.world, carrier, 5, 'sniper');
+  assert.equal(carrier.hp, 0, 'a 1 HP carrier hit for 5 stops at 0, not -4');
+  assert.equal(carrier.dead, true);
+  const big = createEnemy({ kind: 'wk_censer', x: 100, bottom: 200 });
+  damageEnemy(s.world, big, big.hp + 10, 'sniper');
+  assert.equal(big.hp, 0, 'overkill on a multi-hp foe floors at 0');
+  assert.equal(big.dead, true);
+  const turret = createEnemy({ kind: 'turret', x: 100, bottom: 200 });
+  damageEnemy(s.world, turret, 5, 'sniper');
+  assert.equal(turret.hp, Infinity, 'an infinite-hp turret stays infinite (and alive)');
+  assert.equal(turret.dead, false);
+});
+
 test('combat: knockback barely moves 5+ HP foes; lift never pops a poised foe airborne', () => {
   start('ZW1', 'wk_censer');
   const heavy = createEnemy({ kind: 'wk_censer', x: 100, bottom: 200 });
