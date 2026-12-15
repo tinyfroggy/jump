@@ -65,7 +65,11 @@ function cleanLines(text) {
     if (skip > 0) { skip--; continue; } // the source line and caret under a file:// location line
     if (l.includes(ROOT_PREFIX) || /^file:\/\//.test(l)) { skip = 2; continue; }
     if (/^\s+(at\s|\^+)/.test(l)) continue;
-    const c = l.split(ROOT_PREFIX).join('').split(ROOT).join('').split(WORK || '\0').join('');
+    // The throwaway validation copy (tmpdir()/jump-custom-…, authorInCopy below)
+    // is not this checkout, but naming it leaks the editor user's temp folder
+    // (on Windows: their profile path) into the browser error (D4-10).
+    const c = l.split(ROOT_PREFIX).join('').split(ROOT).join('').split(WORK || '\0').join('')
+      .replace(/[^\s"']*jump-custom-[A-Za-z0-9]+/g, '');
     if (c.trim() && !/^\d+ errors$/.test(c) && !/^Node\.js v/.test(c)) out.push(c);
   }
   return out;
