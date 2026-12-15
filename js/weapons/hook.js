@@ -133,6 +133,10 @@ function fly(world, st, dt) {
     if (e) {
       h.state = 'grab';
       h.target = e;
+      h.reelT = 0;
+      h.reelStuck = 0;
+      h.lastX = e.x;
+      h.lastY = e.y;
       e.grabbed = true;
       e.hurtT = TUNING.grabFlash;
       play('hookGrab');
@@ -152,10 +156,24 @@ function retract(world, st, dt) {
   h.ang = Math.atan2(-d.y, -d.x);
 }
 
-function reelEnemy(world, st) {
+function reelEnemy(world, st, dt) {
   const h = st.hook, e = h.target, ec = center(e), c = center(world.player);
   const d = norm(c.x - ec.x, c.y - ec.y);
-  if (d.len < TUNING.dropDist || e.dead) {
+  // Like the player pull (createPull), a reel that stops making progress ends:
+  // an enemy reeled into a wall face rests flush while moveBody zeroes the
+  // blocked axis, and without a limit it stayed pinned (and stun-locked) for as
+  // long as the player held the hook (P6-2). The stuck count measures how far
+  // the enemy actually moved since the last reel step against full reel speed;
+  // the total-time cap also ends a grab the player keeps alive by kiting away,
+  // which would otherwise drag the enemy across a whole room.
+  h.reelT = (h.reelT || 0) + (dt || 0);
+  if (dt > 0 && h.lastX !== undefined) {
+    const moved = Math.hypot(e.x - h.lastX, e.y - h.lastY);
+    h.reelStuck = moved < TUNING.pullEnemy * dt * TUNING.stuckRatio ? (h.reelStuck || 0) + 1 : 0;
+  }
+  h.lastX = e.x;
+  h.lastY = e.y;
+  if (d.len < TUNING.dropDist || e.dead || h.reelT > TUNING.maxReelTime || h.reelStuck >= TUNING.reelStuckFrames) {
     e.grabbed = false;
     e.stunT = TUNING.dropStun;
     e.vx = d.x * TUNING.dropToss;
@@ -206,7 +224,7 @@ export default {
     if (!st.hook) return;
     if (st.hook.state === 'fly') fly(world, st, dt);
     else if (st.hook.state === 'retract') retract(world, st, dt);
-    else if (st.hook.state === 'grab') reelEnemy(world, st);
+    else if (st.hook.state === 'grab') reelEnemy(world, st, dt);
   },
   renderWorld(g, world, st, view) {
     if (!st.hook) return;

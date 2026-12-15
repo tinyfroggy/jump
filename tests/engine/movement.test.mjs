@@ -5,6 +5,7 @@ import { makeSim, settled, hover, STEP, TILE } from '../support/helpers.mjs';
 import { results } from '../support/measure.mjs';
 import { MOVE } from '../../js/config.js';
 import { playerSprite } from '../../js/entities/player.js';
+import { createEnemy } from '../../js/entities/enemy.js';
 import { ART } from '../../js/core/art.js';
 
 const baseline = JSON.parse(readFileSync(new URL('../../reports/jump-movement-evolution/data/baseline.json', import.meta.url)));
@@ -93,6 +94,52 @@ test('hook grabs an enemy and yanks it toward the player', () => {
   let grabbed = false;
   s.step(60, () => { grabbed = grabbed || e.grabbed; });
   assert.ok(grabbed || e.x < x0 - 20, `imp moved from ${x0} to ${e.x}`);
+});
+
+test('P6-2: a hook-reelled enemy pinned on a wall face is dropped, not held forever', () => {
+  const s = makeSim('wall'); // wall column 40: face x=640
+  s.place(36 * TILE, 36 * TILE);
+  s.step(2);
+  const e = createEnemy({ kind: 'imp', x: 38 * TILE, bottom: 36 * TILE });
+  s.world.enemies.push(e);
+  s.select('hook');
+  s.aim(1, 0);
+  s.input.tap('fire');
+  let grabbed = false;
+  for (let i = 0; i < 120 && !grabbed; i++) { s.step(1); grabbed = !!e.grabbed; }
+  assert.ok(grabbed, 'the hook grabbed the imp');
+  // Player on the far side of the wall at the enemy's height (grab, loop around a wall
+  // end, stand opposite): the reel now pulls the imp straight into the wall face.
+  s.p.x = 44 * TILE; s.p.y = e.y; s.p.vx = 0; s.p.vy = 0;
+  let droppedAt = -1;
+  for (let i = 0; i < 240; i++) { s.step(1); if (!e.grabbed) { droppedAt = i; break; } }
+  assert.ok(droppedAt >= 0, `imp still grabbed/pinned on the wall after 2s (x=${e.x})`);
+  assert.ok(e.stunT > 0, 'the dropped imp carries the usual hook-drop stun');
+});
+
+test('P6-2: a hook grab times out even while the enemy keeps making progress', () => {
+  const s = makeSim('flat'); // no interior wall to pin on: only the timeout can end this grab
+  s.place(20 * TILE, 36 * TILE);
+  s.step(2);
+  const e = createEnemy({ kind: 'imp', x: 30 * TILE, bottom: 36 * TILE });
+  s.world.enemies.push(e);
+  const x0 = e.x;
+  s.select('hook');
+  s.aim(1, 0);
+  s.input.tap('fire');
+  let grabbedOnce = false;
+  for (let i = 0; i < 120 && !grabbedOnce; i++) { s.step(1); grabbedOnce = !!e.grabbed; }
+  assert.ok(grabbedOnce, 'the hook grabbed the imp');
+  // White-box kite: keep the player a fixed gap ahead of the imp every step, so the
+  // reel never arrives (dropDist) and the imp travels at full reel speed throughout.
+  let droppedAt = -1;
+  for (let i = 0; i < 480; i++) {
+    s.p.x = e.x + 240; s.p.y = e.y; s.p.vx = 0; s.p.vy = 0;
+    s.step(1);
+    if (!e.grabbed) { droppedAt = i; break; }
+  }
+  assert.ok(droppedAt >= 0, 'the grab never timed out while the player kept their distance');
+  assert.ok(e.x - x0 > 200, `the imp was genuinely travelling while grabbed (moved ${(e.x - x0).toFixed(0)}px)`);
 });
 
 test('releasing the hook leaves no hook state behind', () => {
