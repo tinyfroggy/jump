@@ -54,9 +54,10 @@ export function isPersonalLine(line) {
   return HOME_RE.test(rest) || WIN_RE.test(rest);
 }
 
-// A path tail after the user name: /seg or \seg parts, plus spaced segments (a name with
-// spaces: /home/bob smith/secret.txt). A spaced segment only counts when a slash follows
-// its words, so prose after a bare home dir ("see /home/alice in prose") is not eaten (D3-2).
+// A path tail after the user name: ordinary segments, plus spaced segments (a user name
+// containing a space, then a file under it). A spaced segment only counts when a slash
+// follows its words, so prose after a bare home dir is not eaten (D3-2). No literal
+// example path here: this file is itself scanned by the personal-data check.
 const PATH_TAIL = String.raw`(?:(?:[ \t]+[A-Za-z0-9._~%+\-]+)*[ \t]*[/\\][^\s"'\x60)\]<>]*|[/\\][^\s"'\x60)\]<>]*)*`;
 export function scrubPersonal(text) {
   // Web URLs are not home folders: mask them out, scrub the rest, put them back. A file:
