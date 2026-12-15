@@ -32,14 +32,26 @@ let unsupportedRaw = null; // raw text of a newer-version record this session lo
 
 // Copies an unsupported-version record to '<key>~backup-v<n>' (the Works save's rule, S3-3),
 // re-reading the backup slot first so a lost backup is rewritten rather than remembered.
-function backupUnsupported(key, rec) {
+// backupAttempt reports whether the copy actually landed this time (S4-1).
+function backupAttempt(key, rec) {
   if (!rec || typeof rec !== 'object' || !('v' in rec) || rec.v === 1) return null;
   let raw;
   try { raw = JSON.stringify(rec); } catch { return null; }
   const v = String(rec.v).replace(/[^a-zA-Z0-9._-]/g, '-').slice(0, 32) || 'unknown';
   const bk = `${key}~backup-v${v}`;
   if (sget(bk) !== raw) sset(bk, raw);
-  return raw;
+  return { raw, ok: sget(bk) === raw };
+}
+function backupUnsupported(key, rec) {
+  const a = backupAttempt(key, rec);
+  return a ? a.raw : null;
+}
+// A newer-version record sitting only in the stage slot beside a usable main record must be
+// backed up before any save overwrites that slot (S4-1); re-scanned at save time, so a
+// failed backup blocks saves until a retry lands it.
+function stageIsBacked(key) {
+  const a = backupAttempt(key, sgetJson(`${key}~stage`, isAudioRecord));
+  return !a || a.ok;
 }
 
 export function loadWorksAudio() {
@@ -48,7 +60,8 @@ export function loadWorksAudio() {
   // A newer build's record is backed up and then never overwritten by this build (S3-3);
   // an unsupported record only in the stage slot beside a usable main record is backed
   // up but does not block saves.
-  unsupportedRaw = backupUnsupported(AUDIO_KEY, rec);
+  const mainAttempt = backupAttempt(AUDIO_KEY, rec);
+  unsupportedRaw = mainAttempt ? mainAttempt.raw : null;
   if (unsupportedRaw === null) backupUnsupported(AUDIO_KEY, sgetJson(`${AUDIO_KEY}~stage`, isAudioRecord));
   for (const b of AUDIO_BUSES) {
     AUDIO.levels[b] = rec && rec.levels && validLevel(rec.levels[b]) ? rec.levels[b] : LEVEL_DEF[b];
@@ -65,6 +78,8 @@ function changed(save = true) {
     if (unsupportedRaw !== null) {
       backupUnsupported(AUDIO_KEY, JSON.parse(unsupportedRaw));
       ok = false; // a newer version's record is never overwritten by this build (S3-3)
+    } else if (!stageIsBacked(AUDIO_KEY)) {
+      ok = false; // a newer stage copy is still unbacked: never overwrite the only copy (S4-1)
     } else {
       ok = ssetJson(AUDIO_KEY, { v: 1, levels: { ...AUDIO.levels }, mutes: { ...AUDIO.mutes } }, loadedToken);
       if (ok) loadedToken = storageToken(AUDIO_KEY);
@@ -95,8 +110,8 @@ export function toggleMute(bus) {
   return changed();
 }
 export function resetWorksAudio() {
+  ensure(); // like every sibling entry point (S4-5): load first, so the newer-version and stale-tab guards are armed before anything is written
   for (const b of AUDIO_BUSES) { AUDIO.levels[b] = LEVEL_DEF[b]; AUDIO.mutes[b] = false; }
-  loaded = true;
   return changed();
 }
 

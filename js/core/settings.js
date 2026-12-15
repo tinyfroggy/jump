@@ -55,19 +55,33 @@ const isSettingsRecord = v => !!v && typeof v === 'object' && !Array.isArray(v) 
 
 let loadedToken = undefined; // main-slot token at load (stale-tab guard, S2-2 sibling)
 let unsupportedRaw = null; // raw text of a newer-version record this session loaded, if any
+let loaded = false; // has loadSettings() run in this session? (S4-5: saves before it must load first)
 
 // Copies an unsupported-version record to '<key>~backup-v<n>' (the Works save's rule, S3-3):
 // the backup slot is re-read first, so a lost backup is rewritten rather than remembered.
-// Returns the raw text copied (or already present), or null when nothing was unsupported.
-function backupUnsupported(key, rec) {
+// backupAttempt reports whether the copy actually landed this time (S4-1): a failed backup
+// must not be treated as done.
+function backupAttempt(key, rec) {
   if (!rec || typeof rec !== 'object' || !('v' in rec) || rec.v === 1) return null;
   let raw;
   try { raw = JSON.stringify(rec); } catch { return null; }
   const v = String(rec.v).replace(/[^a-zA-Z0-9._-]/g, '-').slice(0, 32) || 'unknown';
   const bk = `${key}~backup-v${v}`;
   if (sget(bk) !== raw) sset(bk, raw);
-  return raw;
+  return { raw, ok: sget(bk) === raw };
 }
+function backupUnsupported(key, rec) {
+  const a = backupAttempt(key, rec);
+  return a ? a.raw : null;
+}
+// A newer-version record sitting only in the stage slot beside a usable main record: its
+// backup (attempted at load) must land before any save may overwrite that slot (S4-1).
+// Re-scanned at save time, so a failed backup blocks saves until a retry lands it.
+function stageIsBacked(key) {
+  const a = backupAttempt(key, sgetJson(`${key}~stage`, isSettingsRecord));
+  return !a || a.ok;
+}
+const ensureLoaded = () => { if (!loaded) loadSettings(); };
 
 export function loadSettings() {
   const saved = sgetJson(SETTINGS_KEY, isSettingsRecord);
@@ -75,8 +89,10 @@ export function loadSettings() {
   // A newer build's record (main or the staged copy this load fell back to) is backed up
   // and then never overwritten by this build's saves (S3-3); an unsupported record sitting
   // only in the stage slot beside a usable main record is backed up but does not block saves.
-  unsupportedRaw = backupUnsupported(SETTINGS_KEY, saved);
+  const mainAttempt = backupAttempt(SETTINGS_KEY, saved);
+  unsupportedRaw = mainAttempt ? mainAttempt.raw : null;
   if (unsupportedRaw === null) backupUnsupported(SETTINGS_KEY, sgetJson(`${SETTINGS_KEY}~stage`, isSettingsRecord));
+  loaded = true;
   for (const k of Object.keys(SCHEMA)) SETTINGS[k] = saved && saved.values && valid(k, saved.values[k]) ? saved.values[k] : SCHEMA[k].def;
   controls = saved && saved.controls && typeof saved.controls === 'object' ? saved.controls : {};
   applyBindings(controls);
@@ -86,20 +102,24 @@ export function loadSettings() {
 }
 
 export function saveSettings() {
+  ensureLoaded(); // a save before the initial load loads first (S4-5): the token and newer-version guards are armed only by a load
   // Staged, like the Works save; not persisted if blocked — including when another tab
   // rewrote the record since this tab loaded it (loadedToken no longer matches), when the
-  // loaded record is a newer version's (S3-3), or when storage refused the write (S3-5).
+  // loaded record is a newer version's (S3-3), when a newer stage copy is still unbacked
+  // (S4-1), or when storage refused the write (S3-5).
   // The caller is told: false means the change lives only for this session.
   if (unsupportedRaw !== null) {
     backupUnsupported(SETTINGS_KEY, JSON.parse(unsupportedRaw));
     return false;
   }
+  if (!stageIsBacked(SETTINGS_KEY)) return false;
   const ok = ssetJson(SETTINGS_KEY, { v: 1, values: SETTINGS, controls }, loadedToken);
   if (ok) loadedToken = storageToken(SETTINGS_KEY);
   return ok;
 }
 
 export function setSetting(key, value) {
+  ensureLoaded();
   if (!valid(key, value)) return false;
   SETTINGS[key] = value;
   applySettings();
@@ -108,6 +128,7 @@ export function setSetting(key, value) {
 
 // Cycles a choice / bool, or steps a level by dir (+1 / -1).
 export function stepSetting(key, dir = 1) {
+  ensureLoaded();
   const d = SCHEMA[key], v = SETTINGS[key];
   if (d.type === 'bool') return setSetting(key, !v);
   if (d.type === 'level') return setSetting(key, Math.max(0, Math.min(10, v + dir)));
@@ -116,11 +137,13 @@ export function stepSetting(key, dir = 1) {
 }
 
 export function controlsChanged() {
+  ensureLoaded();
   controls = exportBindings();
   return saveSettings();
 }
 
 export function resetControls() {
+  ensureLoaded();
   resetBindings();
   controls = {};
   return saveSettings();
@@ -128,6 +151,7 @@ export function resetControls() {
 
 // Restores one group (or everything) to defaults.
 export function resetSettings(keys = Object.keys(SCHEMA)) {
+  ensureLoaded();
   for (const k of keys) SETTINGS[k] = SCHEMA[k].def;
   applySettings();
   return saveSettings();
