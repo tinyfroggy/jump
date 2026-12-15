@@ -16,7 +16,7 @@ B3 is the approved visual direction for *The Unending Works*. It was drawn in th
 
 | Where | What | Code |
 |---|---|---|
-| Every Works room | Hero (surveyor), Runner (`wk_piston`), Palm/Lookout (`wk_eye`), enemy and reflected orbs, Counterweight rivets, levers | `b3.js` `drawHero`, `foes`, `art` |
+| Every Works room | Hero (surveyor; replaced by the Wired Boy in `art/actors/hero.js`, kept here as the fallback), Runner (`wk_piston`), Palm/Lookout (`wk_eye`), enemy and reflected orbs, Counterweight rivets, levers | `b3.js` `drawHero`, `foes`, `art` |
 | B6 (Counterweight chamber) | Backdrop (the lab's boss chamber, mirrored), terrain, gate and spike frames, dust | `b3.js` `drawBack`, `terrain`, `sceneArt`, `drawLight` |
 | B6 | The Counterweight: foreman, weight, tendons, telegraphs | `b3.js` `drawBoss` |
 

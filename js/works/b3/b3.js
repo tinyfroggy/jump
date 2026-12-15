@@ -194,7 +194,11 @@ function drawHero(g, world, h) {
   const frames = cast.hero[pose];
   const i = Math.floor(h.t * (pose === 'run' ? 14 : 2)) % frames.length;
   drawSprite(g, frames[i], h.x, h.bottom - 12, { flip: h.flip });
-  // The shared boss bar crosses the floor. Keep the surveyor locatable behind it.
+  heroLocator(g, world, h);
+  return true;
+}
+// The shared boss bar crosses the floor. Keep the hero locatable behind it (any hero drawing).
+export function heroLocator(g, world, h) {
   const boss = world.works.boss?.st;
   if (
     boss?.active &&
@@ -208,7 +212,6 @@ function drawHero(g, world, h) {
       box(g, ice, h.x - 4 + i, view.y + 226 + i, 9 - i * 2);
     }
   }
-  return true;
 }
 const foes = {
   wk_piston(g, e, world, t) {

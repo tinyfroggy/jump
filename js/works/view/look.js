@@ -2,7 +2,8 @@
 // only: the simulation never reads anything here, and ART frames are swapped only while drawing
 // a Works frame (the chapter and the title keep their own art).
 //
-// B3 (protected, approved) draws the hero and its dash trail, the Runner (wk_piston), the
+// B3 (protected, approved) draws the hero's dash trail (the hero itself: art/actors/hero.js, B3's
+// surveyor as the fallback), the Runner (wk_piston), the
 // Palm/Lookout (wk_eye) and their deaths, enemy and reflected orbs, the Counterweight's rivets,
 // levers and the whole of B6. Promoted from the Art Lab hook layer (js/lab/lab.js at 5b6c381)
 // without the lab's variant registry.
