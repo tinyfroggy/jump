@@ -6,7 +6,7 @@
 // and is only sent check-mode / refused requests, with custom-data.js restored after.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { request } from 'node:http';
@@ -241,5 +241,225 @@ test('tools QA: dev server survives bad URLs, refuses dot-paths and bad saves, a
   } finally {
     srv.kill();
     if (!readFileSync(customFile).equals(beforeBytes)) writeFileSync(customFile, beforeBytes);
+  }
+});
+
+// --- campaign 2 (D2-1..D2-7, D2-11): dev server validation window, routing, gates, races, symlinks, startup ---
+
+// A throwaway copy of the game for servers that would write into their own tree
+// (JUMP_WORK loadWork writes custom-data.shipped.json next to the game): the real tree
+// stays untouched, and the architecture test never sees generated files appear mid-suite.
+function serveSandbox() {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-serve-'));
+  cpSync(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
+  cpSync(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
+  return dir;
+}
+async function spawnServe(env = {}, dir = ROOT) {
+  const port = await freePort();
+  const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port), ...env }, stdio: 'pipe' });
+  let log = '';
+  srv.stdout.on('data', d => log += d);
+  srv.stderr.on('data', d => log += d);
+  let up = false;
+  for (let i = 0; i < 80 && !up && srv.exitCode === null; i++) {
+    try { up = (await httpReq(port, '/__dev/ping')).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
+  }
+  return { srv, port, up, log: () => log };
+}
+const stackLike = s => /\n\s+at\s+\S+.*:\d+:\d+/.test(s) || /^\s*at\s+.+:\d+:\d+/m.test(s);
+
+test('tools QA2: dev API routes ignore the query string, content type is exact, IPv6 loopback origin saves (D2-2, D2-3, D2-4)', async () => {
+  const { srv, port, up } = await spawnServe();
+  const customFile = join(ROOT, 'js/works/custom-data.js');
+  const beforeBytes = readFileSync(customFile);
+  try {
+    assert.ok(up, 'server starts');
+    assert.equal((await httpReq(port, '/__dev/ping?x=1')).status, 200, 'ping with a query string answers');
+    const good = JSON.stringify({ data: {}, check: true });
+    const withQuery = await httpReq(port, '/__dev/custom?x=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: good });
+    assert.equal(withQuery.status, 200, `custom with a query string -> ${withQuery.status} ${withQuery.body.slice(0, 120)}`);
+    for (const ct of ['application/jsonx', 'xapplication/json', 'text/plain, application/json']) {
+      const r = await httpReq(port, '/__dev/custom', { method: 'POST', headers: { 'Content-Type': ct }, body: good });
+      assert.equal(r.status, 415, `${ct} -> ${r.status}`);
+    }
+    for (const ct of ['Application/JSON', 'application/json; charset=utf-8', 'application/json']) {
+      const r = await httpReq(port, '/__dev/custom', { method: 'POST', headers: { 'Content-Type': ct }, body: good });
+      assert.equal(r.status, 200, `${ct} -> ${r.status} ${r.body.slice(0, 120)}`);
+    }
+    const v6 = await httpReq(port, '/__dev/ping', { headers: { Origin: `http://[::1]:${port}` } });
+    assert.equal(v6.status, 200, `IPv6 loopback origin -> ${v6.status} ${v6.body}`);
+  } finally {
+    srv.kill();
+    if (!readFileSync(customFile).equals(beforeBytes)) writeFileSync(customFile, beforeBytes);
+  }
+});
+
+test('tools QA2: __proto__/constructor/prototype keys in posted custom data are refused with 400 (D2-5)', async () => {
+  const { srv, port, up } = await spawnServe();
+  const customFile = join(ROOT, 'js/works/custom-data.js');
+  const beforeBytes = readFileSync(customFile);
+  const post = (path, data) => httpReq(port, path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data, check: true }) });
+  try {
+    assert.ok(up, 'server starts');
+    // Raw JSON for __proto__: an object literal cannot even hold that key in this test.
+    const proto = await httpReq(port, '/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"data":{"rooms":{"__proto__":{"id":"ZZ9"}}},"check":true}' });
+    assert.equal(proto.status, 400, `__proto__ room -> ${proto.status} ${proto.body.slice(0, 200)}`);
+    assert.match(proto.body, /__proto__/);
+    for (const [label, data, want] of [
+      ['constructor sprite', { sprites: { constructor: { palette: {}, frames: [] } } }, /constructor/],
+      ['prototype nested', { rooms: { A9: { params: { prototype: 1 } } } }, /prototype/],
+    ]) {
+      const r = await post('/__dev/custom', data);
+      assert.equal(r.status, 400, `${label} -> ${r.status} ${r.body.slice(0, 200)}`);
+      assert.match(r.body, want, label);
+    }
+    assert.equal((await post('/__dev/custom', {})).status, 200, 'ordinary data still checks ok');
+  } finally {
+    srv.kill();
+    if (!readFileSync(customFile).equals(beforeBytes)) writeFileSync(customFile, beforeBytes);
+  }
+});
+
+test('tools QA2: an unvalidated candidate is never served during a check save (D2-1)', async () => {
+  const { srv, port, up } = await spawnServe();
+  const customFile = join(ROOT, 'js/works/custom-data.js');
+  const beforeBytes = readFileSync(customFile);
+  try {
+    assert.ok(up, 'server starts');
+    let settled = false;
+    const save = httpReq(port, '/__dev/custom', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data: { sprites: { BADX: 42 } }, check: true }),
+    }).then(r => { settled = true; return r; });
+    let reads = 0, exposed = 0;
+    while (!settled && reads < 400) {
+      const r = await httpReq(port, '/js/works/custom-data.js');
+      reads++;
+      if (r.body !== beforeBytes.toString('utf8')) exposed++;
+    }
+    const r = await save;
+    assert.equal(r.status, 422, r.body.slice(0, 160));
+    assert.ok(reads > 0, 'polled during the save');
+    assert.equal(exposed, 0, `${exposed} of ${reads} reads during validation saw unvalidated data`);
+    assert.ok(readFileSync(customFile).equals(beforeBytes), 'custom-data.js unchanged after a failed check');
+  } finally {
+    srv.kill();
+    if (!readFileSync(customFile).equals(beforeBytes)) writeFileSync(customFile, beforeBytes);
+  }
+});
+
+test('tools QA2: a real save swaps in validated data, a failed real save changes nothing (D2-1)', async () => {
+  const sandboxDir = serveSandbox();
+  const { srv, port, up } = await spawnServe({}, sandboxDir);
+  const post = data => httpReq(port, '/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data }) });
+  const customPath = join(sandboxDir, 'js/works/custom-data.js');
+  const mapsPath = join(sandboxDir, 'js/works/room-maps.js');
+  try {
+    assert.ok(up, 'server starts');
+    const beforeMaps = readFileSync(mapsPath);
+    const good = await post({ sprites: { pic: ART.pic } });
+    assert.equal(good.status, 200, good.body.slice(0, 160));
+    assert.match(good.body, /"saved":true/);
+    assert.match(readFileSync(customPath, 'utf8'), /"pic"/, 'validated candidate is now the served data');
+    assert.ok((await httpReq(port, '/js/works/custom-data.js')).body.includes('"pic"'), 'the swap is what GET serves');
+    const afterGood = readFileSync(customPath);
+    const afterMaps = readFileSync(mapsPath);
+    assert.ok(beforeMaps.length > 0 && afterMaps.length > 0, 'maps present before and after');
+    const bad = await post({ sprites: { BADX: 42 } });
+    assert.equal(bad.status, 422, bad.body.slice(0, 160));
+    assert.ok(readFileSync(customPath).equals(afterGood), 'failed save leaves custom-data.js untouched');
+    assert.ok(readFileSync(mapsPath).equals(afterMaps), 'failed save leaves room-maps.js untouched');
+  } finally {
+    srv.kill();
+    rmSync(sandboxDir, { recursive: true, force: true });
+  }
+});
+
+test('tools QA2: concurrent analytics posts all save (D2-6)', async () => {
+  const work = mkdtempSync(join(tmpdir(), 'jump-work-'));
+  const sandboxDir = serveSandbox();
+  const { srv, port, up } = await spawnServe({ JUMP_WORK: work }, sandboxDir);
+  try {
+    assert.ok(up, 'server starts');
+    const post = (i, created) => httpReq(port, '/__dev/analytics', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'game', data: { created, events: [{ i }], pad: 'x'.repeat(500) } }),
+    });
+    const distinct = await Promise.all(Array.from({ length: 12 }, (_, i) => post(i, 1000 + i)));
+    assert.deepEqual(distinct.map(r => r.status), Array(12).fill(200), `distinct created: ${distinct.map(r => r.status).join(',')}`);
+    const same = await Promise.all(Array.from({ length: 12 }, (_, i) => post(i, 500)));
+    assert.deepEqual(same.map(r => r.status), Array(12).fill(200), `same created: ${same.map(r => r.status).join(',')}`);
+    const saved = JSON.parse(readFileSync(join(work, 'play-data', 'game.json'), 'utf8'));
+    assert.ok(Array.isArray(saved.events) && saved.events.length === 1, 'final game.json is one whole payload');
+  } finally {
+    srv.kill();
+    rmSync(work, { recursive: true, force: true });
+    rmSync(sandboxDir, { recursive: true, force: true });
+  }
+});
+
+test('tools QA2: symlinks inside the game folder cannot escape the served root (D2-7)', async (t) => {
+  const secretDir = mkdtempSync(join(tmpdir(), 'jump-secret-'));
+  writeFileSync(join(secretDir, 'secret.txt'), 'outside-the-root\n');
+  const linkDir = join(ROOT, 'probe-linkdir-qa2');
+  const linkFile = join(ROOT, 'probe-linkfile-qa2.txt');
+  const linkGit = join(ROOT, 'probe-gitlink-qa2');
+  const { srv, port, up } = await spawnServe();
+  try {
+    assert.ok(up, 'server starts');
+    try {
+      symlinkSync(secretDir, linkDir);
+      symlinkSync(join(secretDir, 'secret.txt'), linkFile);
+      symlinkSync(join(ROOT, '.git'), linkGit, 'dir');
+    } catch (e) {
+      t.skip(`symlinks unavailable here (${e.code || e.message})`);
+      return;
+    }
+    for (const p of ['/probe-linkdir-qa2/secret.txt', '/probe-linkfile-qa2.txt', '/probe-gitlink-qa2/config']) {
+      const r = await httpReq(port, p);
+      assert.ok(r.status === 403 || r.status === 404, `${p} -> ${r.status}`);
+      assert.doesNotMatch(r.body, /outside-the-root|^\[core\]/m, `${p} must not serve outside content`);
+    }
+  } finally {
+    srv.kill();
+    for (const p of [linkDir, linkFile, linkGit]) rmSync(p, { recursive: true, force: true });
+    rmSync(secretDir, { recursive: true, force: true });
+  }
+});
+
+test('tools QA2: bad JUMP_WORK and bad PORT are plain messages, not stack traces (D2-11)', async () => {
+  // JUMP_WORK pointing at a regular file: the server still starts without work persistence.
+  const fileWork = join(mkdtempSync(join(tmpdir(), 'jump-workfile-')), 'afile');
+  writeFileSync(fileWork, 'not a folder\n');
+  const sandboxA = serveSandbox();
+  const a = await spawnServe({ JUMP_WORK: fileWork }, sandboxA);
+  try {
+    assert.ok(a.up, `server starts despite JUMP_WORK being a file (log: ${a.log().slice(0, 200)})`);
+    assert.equal(stackLike(a.log()), false, `no stack trace in startup log:\n${a.log()}`);
+  } finally { a.srv.kill(); rmSync(join(fileWork, '..'), { recursive: true, force: true }); rmSync(sandboxA, { recursive: true, force: true }); }
+  // my-work.json as a directory: same.
+  const dirWork = mkdtempSync(join(tmpdir(), 'jump-workdir-'));
+  mkdirSync(join(dirWork, 'my-work.json'));
+  const sandboxB = serveSandbox();
+  const b = await spawnServe({ JUMP_WORK: dirWork }, sandboxB);
+  try {
+    assert.ok(b.up, `server starts despite my-work.json being a directory (log: ${b.log().slice(0, 200)})`);
+    assert.equal(stackLike(b.log()), false, `no stack trace in startup log:\n${b.log()}`);
+  } finally { b.srv.kill(); rmSync(dirWork, { recursive: true, force: true }); rmSync(sandboxB, { recursive: true, force: true }); }
+  // Invalid PORT: plain error, non-zero exit, no stack.
+  for (const bad of ['99999', '-1', '8093.5', 'abc']) {
+    const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: ROOT, env: { ...process.env, PORT: bad }, stdio: 'pipe' });
+    let log = '';
+    srv.stdout.on('data', d => log += d);
+    srv.stderr.on('data', d => log += d);
+    const code = await new Promise(res => {
+      const timer = setTimeout(() => { srv.kill('SIGKILL'); res('timeout'); }, 10000);
+      srv.on('exit', c => { clearTimeout(timer); res(c); });
+    });
+    assert.notEqual(code, 0, `PORT=${bad} exits non-zero (got ${code})`);
+    assert.notEqual(code, 'timeout', `PORT=${bad} exits instead of hanging`);
+    assert.match(log, /PORT/, `PORT=${bad} message names PORT:\n${log}`);
+    assert.equal(stackLike(log), false, `PORT=${bad} has no stack trace:\n${log}`);
   }
 });
