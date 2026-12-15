@@ -25,15 +25,25 @@ function store() {
   try { return globalThis.localStorage || null; } catch { return null; }
 }
 
-export function sget(key) {
+// A read that says what happened: 'present' (value), 'absent' (never written), 'tombstone'
+// (explicitly removed under the namespace) or 'unavailable' (storage threw or is missing).
+// Callers that must never mistake "could not read" for "nothing there" (the Works save) use
+// this; sget keeps the old null-for-everything-else contract.
+export function sgetState(key) {
   const s = store();
-  if (!s) return null;
+  if (!s) return { status: 'unavailable', value: null };
   try {
     const n = storageNs(), own = s.getItem(n + key);
-    if (own === TOMB) return null;
-    if (own !== null || !n) return own;
-    return s.getItem(key);
-  } catch { return null; }
+    if (own === TOMB) return { status: 'tombstone', value: null };
+    if (own !== null || !n) return own === null ? { status: 'absent', value: null } : { status: 'present', value: own };
+    const legacy = s.getItem(key);
+    return legacy === null ? { status: 'absent', value: null } : { status: 'present', value: legacy };
+  } catch { return { status: 'unavailable', value: null }; }
+}
+
+export function sget(key) {
+  const st = sgetState(key);
+  return st.status === 'present' ? st.value : null;
 }
 
 export function sset(key, value) {
@@ -60,15 +70,39 @@ export function ssetJson(key, value) {
   try { text = JSON.stringify(value); } catch { return false; }
   if (!sset(`${key}~stage`, text)) return false;
   const ok = sset(key, text);
-  sremove(`${key}~stage`);
+  // Only drop the staging copy once the main record is known-good: if the main write died
+  // part-way, the stage copy is the complete new record and must survive for recovery.
+  if (ok) sremove(`${key}~stage`);
   return ok;
 }
 
-export function sgetJson(key) {
-  for (const k of [key, `${key}~stage`]) {
-    const raw = sget(k);
-    if (raw === null) continue;
-    try { return JSON.parse(raw); } catch { /* try the staging copy */ }
+// Reads a JSON record with an optional acceptance test (a parsed value the test rejects — or
+// that does not parse — falls through to the staging copy). A tombstoned main record is
+// definitive: the stage copy of a removed record never resurrects it. Status is 'ok',
+// 'absent', 'invalid' (present but unusable everywhere) or 'unavailable' (a read threw and
+// nothing usable was found).
+export function sgetJsonState(key, accept = null) {
+  let unavailable = false, invalid = false;
+  for (const [i, k] of [key, `${key}~stage`].entries()) {
+    const st = sgetState(k);
+    if (st.status === 'unavailable') { unavailable = true; continue; }
+    if (st.status === 'tombstone') {
+      if (i === 0) return { status: 'absent', value: null };
+      continue;
+    }
+    if (st.status === 'absent') continue;
+    let v;
+    try { v = JSON.parse(st.value); } catch { invalid = true; continue; }
+    let ok = true;
+    if (accept) { try { ok = !!accept(v); } catch { ok = false; } }
+    if (!ok) { invalid = true; continue; }
+    return { status: 'ok', value: v };
   }
-  return null;
+  if (unavailable) return { status: 'unavailable', value: null };
+  if (invalid) return { status: 'invalid', value: null };
+  return { status: 'absent', value: null };
+}
+
+export function sgetJson(key, accept = null) {
+  return sgetJsonState(key, accept).value;
 }

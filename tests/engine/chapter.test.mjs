@@ -6,7 +6,7 @@ import { makeSim, resetStorage, arsenal, STEP } from '../support/harness.mjs';
 
 const ch = await import('../../js/chapter/chapter.js');
 const { ROOMS, DOORS, ROOM_ORDER, START_ROOM } = await import('../../js/chapter/rooms.js');
-const { SAVE_KEY, validateSave } = await import('../../js/chapter/save.js');
+const { SAVE_KEY, validateSave, loadSave: chapterLoadSave } = await import('../../js/chapter/save.js');
 const { ANALYTICS_KEY } = await import('../../js/chapter/analytics.js');
 const { createBot, seedRandom } = await import('../../tools/chapter/bot.mjs');
 const { ROUTES } = await import('../../tools/chapter/routes.mjs');
@@ -362,4 +362,23 @@ test('title screen offers the local play-data export only once there is play dat
   updateMenu(menu, press(['up']), world, actions);
   updateMenu(menu, press(['confirm']), world, actions); // last item is now Credits (no export without play data)
   assert.equal(exported, 1);
+});
+
+test('chapter save: loadSave returns independent lists; mutating one cannot poison the cache (S13)', () => {
+  resetStorage();
+  const data = { v: 1, checkpoint: { room: 'r01', x: 16, bottom: 16, key: 'k' }, owned: ['pistol'], relics: ['s1'], broken: ['b1'], bells: [], pedestals: [], visited: ['r01'], flags: ['f1'], time: 1, deaths: 0, hits: 0 };
+  localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+  const rooms = new Set(['r01']), weapons = new Set(['pistol']);
+  const a = chapterLoadSave(rooms, weapons);
+  a.relics.push('POISON'); a.owned.push('rpg'); a.flags.push('POISON'); a.broken.push('POISON'); a.checkpoint.x = 999;
+  const b = chapterLoadSave(rooms, weapons);
+  assert.deepEqual(b.relics, ['s1'], 'relics are not aliased to the memo');
+  assert.deepEqual(b.owned, ['pistol'], 'owned is not aliased (the weapons set already rejected rpg once)');
+  assert.deepEqual(b.flags, ['f1']);
+  assert.deepEqual(b.broken, ['b1']);
+  assert.equal(b.checkpoint.x, 16);
+  // validateSave copies its input lists too.
+  const v = validateSave(data, rooms, weapons);
+  data.relics.push('LATE');
+  assert.deepEqual(v.relics, ['s1']);
 });

@@ -452,3 +452,22 @@ test('analytics stay untouched by menus, settings and rendering', () => {
 
 test.after(() => { globalThis.document.createElement = realCreate; });
 void STEP;
+
+test('settings: writes are staged, so a torn record recovers the staged copy (S14)', () => {
+  resetStorage();
+  settings.loadSettings();
+  assert.ok(settings.setSetting('music', 3));
+  assert.equal(localStorage.getItem(`${settings.SETTINGS_KEY}~stage`), null, 'no stage copy left after a good write');
+  localStorage.setItem(`${settings.SETTINGS_KEY}~stage`, JSON.stringify({ v: 1, values: { music: 4, parallax: 'off' }, controls: {} }));
+  localStorage.setItem(settings.SETTINGS_KEY, '{"v":1,"values":{"music":');
+  settings.loadSettings();
+  assert.equal(settings.SETTINGS.music, 4, 'the staged settings survive a torn main record');
+  assert.equal(settings.SETTINGS.parallax, 'off');
+  // A legacy (unstaged, older-build) record still loads field by field.
+  resetStorage();
+  localStorage.setItem(settings.SETTINGS_KEY, JSON.stringify({ v: 1, values: { music: 2 }, controls: {} }));
+  settings.loadSettings();
+  assert.equal(settings.SETTINGS.music, 2);
+  resetStorage();
+  settings.loadSettings();
+});

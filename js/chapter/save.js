@@ -33,15 +33,17 @@ export function validateSave(data, rooms, weapons) {
     v: VERSION,
     checkpoint: { room: cp.room, x: cp.x, bottom: cp.bottom, key: cp.key },
     owned: [...new Set(data.owned)],
-    relics: data.relics || [], broken: data.broken || [], bells: data.bells || [],
-    pedestals: data.pedestals || [], visited: (data.visited || []).filter(r => rooms.has(r)), flags: data.flags || [],
-    time: data.time, deaths: data.deaths, hits: num(data.hits) ? data.hits : 0,
+    // Copies, never the caller's arrays: a validated record must not alias the stored data.
+    relics: [...(data.relics || [])], broken: [...(data.broken || [])], bells: [...(data.bells || [])],
+    pedestals: [...(data.pedestals || [])], visited: (data.visited || []).filter(r => rooms.has(r)), flags: [...(data.flags || [])],
+    time: data.time, deaths: data.deaths, hits: Number.isInteger(data.hits) && data.hits >= 0 ? data.hits : 0,
     bossDone: data.bossDone === true, complete: data.complete === true,
   };
 }
 
 // The title screen asks for the save every step and frame: parse and validate only when the stored
-// text changes. Callers get their own copy of the top level and the checkpoint.
+// text changes. Callers get their own copy of the top level, the checkpoint and every list, so
+// mutating a returned save can never poison the memo (mirrors the Works save's deep clone).
 let memo = { raw: null, rooms: null, weapons: null, value: null };
 export function loadSave(rooms, weapons) {
   const raw = get(SAVE_KEY);
@@ -52,7 +54,11 @@ export function loadSave(rooms, weapons) {
     memo = { raw, rooms, weapons, value };
   }
   const v = memo.value;
-  return v && { ...v, checkpoint: { ...v.checkpoint } };
+  return v && {
+    ...v, checkpoint: { ...v.checkpoint },
+    owned: [...v.owned], relics: [...v.relics], broken: [...v.broken], bells: [...v.bells],
+    pedestals: [...v.pedestals], visited: [...v.visited], flags: [...v.flags],
+  };
 }
 
 export function writeSave(data) {
