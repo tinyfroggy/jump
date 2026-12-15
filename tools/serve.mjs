@@ -200,7 +200,15 @@ async function loadWork() {
     if (!same(here, SHIPPED)) await keepWork(here);
     return console.log(`Your editor work is kept in ${WORK_FILE}`);
   }
-  const r = await saveCustom(withWork(SHIPPED, work), false);
+  // The same shape gate as a POST save (E3-6): a "__proto__" sprite in my-work.json used to
+  // sail through (saveCustom runs only the author check, which cannot even see the entry in
+  // the generated object literal) and then silently vanish. Refuse it to the did-not-fit
+  // fallback below, with the work kept in a backup.
+  const merged = withWork(SHIPPED, work);
+  const shapeError = customDataError(merged) || (badDataKey(work) ? `data contains the forbidden key "${badDataKey(work)}"` : null);
+  const r = shapeError
+    ? { ok: false, errors: [shapeError] }
+    : await saveCustom(merged, false);
   if (r.ok) return console.log(`Your editor work is back in (from ${WORK_FILE}).`);
   // It does not fit this version (a room now overlaps, say): keep it safe and start from this copy's data.
   // The failed candidate never touched the served files, so only the fallback needs saving.
@@ -268,11 +276,14 @@ async function playData(req, res) {
 // list, version a number. A wrong-typed section ({"rooms":[]}) must never be written, where
 // it would silently reset the other sections to their empty defaults.
 const SECTION_TYPES = { version: 'number', rooms: 'object', overrides: 'object', doors: 'array', foes: 'object', sprites: 'object', scenery: 'object', blocks: 'object', reskins: 'object' };
-// Keys that must never appear at any depth: written into custom-data.js as an object literal,
-// "__proto__" would set the prototype instead of becoming an entry (and silently vanish),
-// and "constructor"/"prototype" shadow machinery the game and tools rely on. Refused here,
-// at the shape check, with a 400 — never written, never validated as ok.
-const BAD_DATA_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+// The one key that must never appear at any depth: written into custom-data.js as an object
+// literal, "__proto__" would set the prototype instead of becoming an entry (and silently
+// vanish). "constructor"/"prototype" are legal drawing and block names end to end (the Art
+// editor accepts them, merge keeps them safely with own-property checks, the game renders
+// them): they are refused only where they are actually invalid — as room ids, by the author
+// tool's room-id pattern — not by this blanket shape ban (E3-5 made the two disagree, so a
+// legal drawing could never be saved through the browser editors).
+const BAD_DATA_KEYS = new Set(['__proto__']);
 function badDataKey(v, seen = new Set()) {
   if (!v || typeof v !== 'object' || seen.has(v)) return null;
   seen.add(v);

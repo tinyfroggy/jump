@@ -295,7 +295,7 @@ test('tools QA2: dev API routes ignore the query string, content type is exact, 
   }
 });
 
-test('tools QA2: __proto__/constructor/prototype keys in posted custom data are refused with 400 (D2-5)', async () => {
+test('tools QA2/E3-5/E3-6: __proto__ keys are refused with 400; constructor/prototype drawing names save', async () => {
   const { srv, port, up } = await spawnServe();
   const customFile = join(ROOT, 'js/works/custom-data.js');
   const beforeBytes = readFileSync(customFile);
@@ -306,14 +306,20 @@ test('tools QA2: __proto__/constructor/prototype keys in posted custom data are 
     const proto = await httpReq(port, '/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"data":{"rooms":{"__proto__":{"id":"ZZ9"}}},"check":true}' });
     assert.equal(proto.status, 400, `__proto__ room -> ${proto.status} ${proto.body.slice(0, 200)}`);
     assert.match(proto.body, /__proto__/);
-    for (const [label, data, want] of [
-      ['constructor sprite', { sprites: { constructor: { palette: {}, frames: [] } } }, /constructor/],
-      ['prototype nested', { rooms: { A9: { params: { prototype: 1 } } } }, /prototype/],
+    // E3-5: "constructor"/"prototype" are legal drawing names (Art editor, merge and game all
+    // keep them safely), so the server shape gate must accept them; the author tool still
+    // refuses them where they are genuinely invalid — as room ids (422, named), not a blanket 400.
+    for (const [label, data] of [
+      ['constructor sprite', { sprites: { constructor: { palette: { '.': null, a: '#ff0000' }, frames: [['aa']], fps: 6 } } }],
+      ['prototype sprite', { sprites: { prototype: { palette: { '.': null, a: '#00ff00' }, frames: [['aa']], fps: 6 } } }],
+      ['prototype nested in params', { rooms: { A9: { ...A9(), params: { prototype: 1 } } } }],
     ]) {
       const r = await post('/__dev/custom', data);
-      assert.equal(r.status, 400, `${label} -> ${r.status} ${r.body.slice(0, 200)}`);
-      assert.match(r.body, want, label);
+      assert.equal(r.status, 200, `${label} -> ${r.status} ${r.body.slice(0, 200)}`);
     }
+    const ctorRoom = await post('/__dev/custom', { rooms: { constructor: A9() } });
+    assert.equal(ctorRoom.status, 422, `constructor room id refused by the author, not the shape gate: ${ctorRoom.body.slice(0, 200)}`);
+    assert.match(ctorRoom.body, /constructor.*room id|room id.*constructor/i);
     assert.equal((await post('/__dev/custom', {})).status, 200, 'ordinary data still checks ok');
   } finally {
     srv.kill();
