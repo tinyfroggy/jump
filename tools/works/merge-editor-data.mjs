@@ -55,7 +55,7 @@ const readAdded = text => {
   // layers naming rooms that are neither are refused up front (E3-11), not at save time.
   const shippedTrue = Object.keys(RECTS).filter(id => !(base.rooms || {})[id]);
   const knownCheck = candidate => {
-    const errs = validateShareData(candidate, { shippedRooms: shippedTrue, knownRooms: [...shippedTrue, ...Object.keys(base.rooms || {})] });
+    const errs = validateShareData(candidate, { shippedRooms: shippedTrue, knownRooms: [...shippedTrue, ...Object.keys(base.rooms || {})], knownSprites: Object.keys(base.sprites || {}) });
     if (errs.length) throw new Error(errs.join('\n'));
   };
   const shared = parseShareFile(body);

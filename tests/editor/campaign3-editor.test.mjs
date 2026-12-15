@@ -170,6 +170,10 @@ test('E3-11: share validation refuses semantically broken rooms and doors', () =
   const unknownDoor = { ...empty(), doors: [['A9', 'A7', {}]] };
   assert.ok(validateShareData(unknownDoor, { shippedRooms: ['A1', 'A2', 'A3'] }).length, 'door to a room that is neither shipped nor in the file refused');
   assert.deepEqual(validateShareData(unknownDoor, { shippedRooms: ['A1', 'A2', 'A3', 'A7', 'A9'] }), [], 'door to a shipped room passes');
+  // With the local drawings known, references to drawings that exist nowhere are refused too.
+  const dangling = { ...empty(), foes: { 1: { name: 'X', base: 'crawler', sprite: 'nope' } }, reskins: { wk_eye: 'nope' } };
+  assert.ok(validateShareData(dangling, { knownSprites: ['mine'] }).length, 'foe/reskin drawing references checked when local drawings are known');
+  assert.deepEqual(validateShareData(dangling, { knownSprites: ['nope'] }), [], 'a reference to an already-owned drawing passes');
   const badOverride = { ...empty(), rooms: { A9: { name: 'T', rects: [[20, 20, 1, 1]], map: oneCellMap() } }, overrides: { A9: { map: oneCellMap() } } };
   assert.ok(validateShareData(badOverride, { shippedRooms: ['A1', 'A2'] }).length, 'override of a new (non-shipped) room refused');
   // A well-formed new room still passes.

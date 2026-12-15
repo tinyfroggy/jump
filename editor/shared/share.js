@@ -119,7 +119,7 @@ const framesBroken = frames => !Array.isArray(frames) || !frames.length
 // { shippedRooms, knownRooms }: door endpoints, overrides and art-layer rooms are then
 // checked against them (E3-11); without them only the room-id pattern is checked, since a
 // door to a shipped room (A3) is legitimate in a file that does not carry that room.
-export function validateShareData(data, { shippedRooms, knownRooms } = {}) {
+export function validateShareData(data, { shippedRooms, knownRooms, knownSprites } = {}) {
   const errors = [];
   if (!isObj(data)) return ['That file does not hold editor work.'];
   // A "__proto__" key anywhere (a hand-made file) must be refused, never stored.
@@ -135,6 +135,10 @@ export function validateShareData(data, { shippedRooms, knownRooms } = {}) {
     if (data[k] !== undefined && !isObj(data[k])) errors.push(`The “${k}” part is broken: it should be a list of names.`);
   }
   if (data.doors !== undefined && !Array.isArray(data.doors)) errors.push('The doors part is broken: it should be a list.');
+  // Drawings already owned locally (when the caller knows them): a foe/block/reskin/item may
+  // legitimately name one that is not in this file (E3-9), but not one that exists nowhere.
+  const spriteKnown = knownSprites ? new Set([...knownSprites, ...(isObj(data.sprites) ? Object.keys(data.sprites) : [])]) : null;
+  const drawingThere = n => !spriteKnown || spriteKnown.has(n);
   const knownBase = knownRooms || shippedRooms;
   const known = knownBase ? new Set([...knownBase, ...(isObj(data.rooms) ? Object.keys(data.rooms) : []), ...(isObj(data.overrides) ? Object.keys(data.overrides) : [])]) : null;
   if (Array.isArray(data.doors)) {
@@ -207,6 +211,7 @@ export function validateShareData(data, { shippedRooms, knownRooms } = {}) {
     else if (!isObj(f)) errors.push(`Enemy ${g} is broken.`);
     else if (f.sprite !== undefined && typeof f.sprite !== 'string') errors.push(`Enemy ${g} is broken: its drawing should be a name.`);
     else if (f.name !== undefined && typeof f.name !== 'string') errors.push(`Enemy ${g} is broken: its name should be text.`);
+    else if (f.sprite && !drawingThere(f.sprite)) errors.push(`Enemy ${g} is broken: no drawing called '${f.sprite}'.`);
   }
   if (isObj(data.sprites)) for (const [n, s] of Object.entries(data.sprites)) {
     if (n === '__proto__') continue; // already reported by the scan above
@@ -224,6 +229,7 @@ export function validateShareData(data, { shippedRooms, knownRooms } = {}) {
     if (!DRAWING_NAME_RE.test(n)) errors.push(`Block “${n}” has a name that cannot be used: lower-case letters, digits and _, starting with a letter.`);
     if (!isObj(b)) { errors.push(`Block “${n}” is broken.`); continue; }
     if (b.art !== undefined && typeof b.art !== 'string') errors.push(`Block “${n}” is broken: its drawing should be a name.`);
+    else if (b.art && !drawingThere(b.art)) errors.push(`Block “${n}” is broken: no drawing called '${b.art}'.`);
     if (b.base !== undefined && typeof b.base !== 'string') errors.push(`Block “${n}” is broken: its tile should be a character.`);
   }
   if (isObj(data.scenery)) for (const [id, sc] of Object.entries(data.scenery)) {
@@ -241,6 +247,8 @@ export function validateShareData(data, { shippedRooms, knownRooms } = {}) {
       for (const k of ['x', 'y', 'fps', 'scale', 'alpha', 'depth', 'repeat'])
         if (it[k] !== undefined && !Number.isFinite(it[k]))
           errors.push(`${where} are broken: a picture's ${k} should be a number.`);
+      if (it.art && !it.effect && !drawingThere(it.art))
+        errors.push(`${where} are broken: no drawing called '${it.art}'.`);
     }
     if (sc.tiles !== undefined && (!isObj(sc.tiles) || Object.values(sc.tiles).some(v => typeof v !== 'string')))
       errors.push(`${where} are broken: their tiles should name blocks.`);
@@ -248,6 +256,7 @@ export function validateShareData(data, { shippedRooms, knownRooms } = {}) {
   if (isObj(data.reskins)) for (const [k, v] of Object.entries(data.reskins)) {
     if (k === '__proto__') continue;
     if (typeof v !== 'string') errors.push(`Redrawn game art “${k}” is broken: it should name a drawing.`);
+    else if (v && !drawingThere(v)) errors.push(`Redrawn game art “${k}” is broken: no drawing called '${v}'.`);
   }
   return errors;
 }
