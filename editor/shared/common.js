@@ -1,6 +1,6 @@
 // JUMP developer editors: shared data access, the dev server API, files and the tile legend.
 //
-// The editors' data is js/works/custom-data.js (see js/works/custom.js for its shape). The dev server
+// The editors' data is js/works/custom-data.js (see js/works/custom/custom.js for its shape). The dev server
 // (tools/serve.mjs) saves it with POST /__dev/custom and runs the map author tool, which validates
 // it and regenerates js/works/room-maps.js. Without the dev server the editors still work and can
 // export / import the same data as JSON.
@@ -134,10 +134,10 @@ export function h(tag, props = {}, ...kids) {
 
 // The sprites the game ships (classic scripts that fill window.SPRITES), for icons and as starting points.
 export async function loadGameSprites() {
-  const files = ['sprites.js', 'sprites-chapter.js', 'sprites-works.js', 'sprites-hero.js'];
+  const files = ['sprites/base.js', 'sprites/chapter.js', 'sprites/works.js', 'sprites/hero.js'];
   window.SPRITES = window.SPRITES || {};
-  // In order, one at a time: sprites.js assigns window.SPRITES and the chapter/Works files
-  // Object.assign into it, so loaded together a late sprites.js would wipe the Works sprites.
+  // In order, one at a time: sprites/base.js assigns window.SPRITES and the chapter/Works files
+  // Object.assign into it, so loaded together a late base.js would wipe the Works sprites.
   for (const f of files) await new Promise(done => {
     const s = document.createElement('script');
     s.src = `../../js/${f}`; s.onload = s.onerror = done;
@@ -194,12 +194,12 @@ export const KINDS = {
   backdrop: { label: 'Whole-screen backdrop', w: 480, h: 270, hint: 'one screen of the game (480 x 270)' },
   other: { label: 'Other', w: 32, h: 32, hint: '' },
 };
-// What a drawn block behaves like (js/works/custom.js BLOCK_BASES): the tile it is painted as.
+// What a drawn block behaves like (js/works/custom/custom.js BLOCK_BASES): the tile it is painted as.
 export const BLOCK_BASES = {
   '#': 'Solid (like rock)', '=': 'Plank (jump through from below)', X: 'Cracked wall (breaks, a secret)', Y: 'Reinforced wall',
   '^': 'Spikes pointing up', v: 'Spikes pointing down', '<': 'Spikes pointing left', '>': 'Spikes pointing right', '~': 'Molten slag (hurts)', '.': 'Decoration (no collision)',
 };
-// Enemy kinds whose look a drawing can replace (js/works/custom-art.js drawCustomFoe).
+// Enemy kinds whose look a drawing can replace (js/works/custom/art.js drawCustomFoe).
 export const FOE_KINDS = { wk_salvager: 'Salvager', wk_eye: 'Eye', wk_carrier: 'Carrier', wk_piston: 'Piston', wk_tracker: 'Tracker', wk_choir: 'Choir', wk_hanged: 'Hanged', wk_flayer: 'Flayer', wk_crier: 'Crier', wk_veil: 'Veil Saint', wk_hound: 'Bell Hound', wk_cantor: 'Marrow Cantor', wk_mimic: 'Ossuary Mimic', wk_censer: 'Censer Warden', wk_spindle: 'Spindle Weaver', wk_reaver: 'Ink Reaver', wk_moth: 'Ink Nautilus', wk_kiln: 'Tithe-Bearer', wk_lantern: 'Spine Lantern' };
 
 // The tile legend: every glyph a room map may hold (tools/works/world.mjs has the authoritative list).

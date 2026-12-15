@@ -1,5 +1,5 @@
 import { makeCanvas } from '../../../core/art.js';
-import { sceneryOf } from '../../custom-art.js';
+import { sceneryOf } from '../../custom/art.js';
 import { room } from '../astra/world.js';
 import { pen } from '../astra/engraving.js';
 import { scaleMotion } from '../astra/scale.js';

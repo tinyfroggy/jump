@@ -17,7 +17,7 @@ let entries = [];
 let edits = new Map(); // entry key -> { text?, padText? }
 let selectedKey = null;
 let dirty = false;
-let dialogDraw = null; // the game's dialog box (js/works/render.js), loaded when it can be
+let dialogDraw = null; // the game's dialog box (js/works/view/render.js), loaded when it can be
 let auto = null;
 
 const shippedMeta = Object.fromEntries(Object.entries(ROOMS).map(([id, r]) => [id, { name: r.name, params: clone(r.params || {}) }]));
@@ -77,7 +77,7 @@ function renderList() {
 
 // --- preview ---------------------------------------------------------------------------------------
 // Signs are drawn by drawTextPanel exactly as js/ui/hud.js draws them (280 wide, from the top).
-// Lore plates and NPC talk reuse drawDialog from js/works/render.js (the game's dialog box);
+// Lore plates and NPC talk reuse drawDialog from js/works/view/render.js (the game's dialog box);
 // if that module cannot load here, a plain game panel stands in.
 function drawPreview() {
   const cv = $('#preview'), g = cv.getContext('2d');
@@ -222,7 +222,7 @@ async function save(isAuto = false) {
 startIcons();
 startTracking('texts');
 try {
-  const m = await import('../../js/works/render.js');
+  const m = await import('../../js/works/view/render.js');
   dialogDraw = m.drawDialog || null;
   // bake the game's sprites so NPC portraits appear in the dialog preview
   await loadGameSprites();

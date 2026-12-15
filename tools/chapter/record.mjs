@@ -3,7 +3,7 @@
 // real page (tools/chapter/framerate-chapter.mjs, tools/chapter/capture-chapter.mjs).
 // Also returns step-indexed marks (room entries, pickups, relics, boss phases, results) and an
 // FNV checksum over the player's position and velocity after every step.
-import { makeSim, resetStorage, arsenal } from '../../tests/harness.mjs';
+import { makeSim, resetStorage, arsenal } from '../../tests/support/harness.mjs';
 import { createBot, seedRandom } from './bot.mjs';
 import { ROUTES, SECRET_ROUTES, SHORTCUT_ROUTES, DEMO_ROUTES, FULL_ORDER, FULL_ORDER_100, FULL_ORDER_SHORTCUT } from './routes.mjs';
 // Media only: the 100% route played for show (tools/m41/style-routes.mjs), order 'style'.

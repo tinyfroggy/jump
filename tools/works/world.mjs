@@ -13,7 +13,7 @@
 //   i lore plate  S sign  K boss anchor  c salvage crawler  e projectile eye  a suspended carrier
 //   p piston worker  t hovering tracker  q choir unit
 import { Grid } from '../chapter/grid.mjs';
-import { CW, CH, RECTS, roomBox } from '../../js/works/layout.js';
+import { CW, CH, RECTS, roomBox } from '../../js/works/world/layout.js';
 
 export { CW, CH };
 export const R = {};

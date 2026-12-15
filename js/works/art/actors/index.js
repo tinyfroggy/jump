@@ -28,5 +28,5 @@ import './weighmaster.js';
 import './matron.js';
 import './abbess.js';
 import './scrivener.js';
-// Room machinery (traps with rules of their own, js/works/traps.js).
+// Room machinery (traps with rules of their own, js/works/world/traps.js).
 import './traps.js';

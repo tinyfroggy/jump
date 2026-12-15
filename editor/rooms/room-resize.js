@@ -1,6 +1,6 @@
 // Resizing a new room on the world map (Room editor › drag a room's right or bottom edge). Pure
 // data, no page needed, so the tests run it in node. Sizes are whole screens (cells): one screen
-// is CW x CH tiles (see js/works/layout.js), and a room may be 1 to 6 screens wide and tall.
+// is CW x CH tiles (see js/works/world/layout.js), and a room may be 1 to 6 screens wide and tall.
 //
 // Growing adds screens with the same shape createRoom gives a new room: rock on the new outside
 // edges (the continuation of the top and left borders included), air inside, and a two-row rock
@@ -8,7 +8,7 @@
 // edges, so plain rock there becomes air again (anything else placed there is kept).
 // Shrinking only cuts the map; plain air on the new right or bottom edge becomes rock, so the
 // room keeps a border, and anything else on that edge is kept as it was.
-import { CW, CH } from '../../js/works/layout.js';
+import { CW, CH } from '../../js/works/world/layout.js';
 import { wallBetween } from './room-move.js';
 
 export const TILE = 16; // room pixels per tile (the editor's T)

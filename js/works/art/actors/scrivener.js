@@ -1,4 +1,4 @@
-// THE SCRIVENER (B15, BOSSES.scrivener; the Vertebrae's optional mini boss, js/works/boss-scrivener.js).
+// THE SCRIVENER (B15, BOSSES.scrivener; the Vertebrae's optional mini boss, js/works/bosses/scrivener.js).
 // A ledger that walks on four quill pens. Its head is an inkwell with one eye swimming in the ink;
 // its body is an open book whose pages are teeth. Drawn facing right (flipped to face left),
 // 156 x 140, feet at (74, 136). Frames bake lazily (one per drawn frame), so entering the
@@ -6,8 +6,8 @@
 import { BOSSES, FRAMES, onInit } from '../actors.js';
 import { put, flashed } from './kit.js';
 import { px, bake, ink, IRON, BRASS, BONE, CRIM, PORC, HEART, NIGHT, VIOL, gold, milk, fire, ICE } from './kit2.js';
-import { renderFx, poseOf } from '../../boss-scrivener.js';
-import { drawLookEcho } from '../../look.js';
+import { renderFx, poseOf } from '../../bosses/scrivener.js';
+import { drawLookEcho } from '../../view/look.js';
 import { ENV_OPTS } from '../../../env/env.js';
 
 const W = 156, H = 140;

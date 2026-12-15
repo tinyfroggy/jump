@@ -1,7 +1,7 @@
 // The appeals desk. Two clerks read the same eye, each turning the other one's
 // pages. Their filing hands unfold with the binding and finally let go.
 import { BOSSES, FRAMES, onInit } from '../actors.js';
-import { REG, curtainBeams, scanGap, bandOf } from '../../boss-registrar.js';
+import { REG, curtainBeams, scanGap, bandOf } from '../../bosses/registrar.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { P, paint, flashed, put, box, cord, brackets, ink, fire, milk, ice } from '../astra/cast.js';
 

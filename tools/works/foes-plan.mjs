@@ -10,7 +10,7 @@
 //   node tools/works/foes-plan.mjs --print  also print every room with the new foes
 import { writeFileSync } from 'node:fs';
 import { MAPS, DOOR_TABLE } from '../../js/works/room-maps.js';
-import { RECTS } from '../../js/works/layout.js';
+import { RECTS } from '../../js/works/world/layout.js';
 import { ADDED as OLD } from './foes-added.mjs';
 
 const CW = 30, CH = 17;

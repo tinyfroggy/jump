@@ -21,7 +21,7 @@
 //        the three secret detours, validated separately from their parent room's entry
 //        (developer entry with the weapons the detour expects; flagged 'dev')
 import { writeFileSync } from 'node:fs';
-import { makeSim, resetStorage, arsenal } from '../../tests/harness.mjs';
+import { makeSim, resetStorage, arsenal } from '../../tests/support/harness.mjs';
 import { createBot, seedRandom, RouteFail } from './bot.mjs';
 import { ROUTES, FULL_ORDER, FULL_ORDER_100, FULL_ORDER_SHORTCUT, SECRET_ROUTES, SHORTCUT_ROUTES } from './routes.mjs';
 

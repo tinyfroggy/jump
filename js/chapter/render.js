@@ -11,7 +11,7 @@ import { FX } from '../core/fx.js';
 import { frame, emblem, emblemFor, divider, shadowText, UI } from '../ui/chrome.js';
 import { ZONES } from '../env/zones.js';
 import { messageBottom } from '../ui/hud.js';
-import { drawLookProp } from '../works/look.js';
+import { drawLookProp } from '../works/view/look.js';
 
 const hash = (c, r) => ((c * 73856093) ^ (r * 19349663)) >>> 0;
 const SPIKE_ANG = { '^': 0, v: Math.PI, '>': Math.PI / 2, '<': -Math.PI / 2 };

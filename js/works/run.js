@@ -7,7 +7,7 @@
 //
 // Rules (from the design contract):
 //   - start with the sword only and 3 HP; guns are found in the world and kept forever
-//   - the Hook is an independent ability (js/works/hook-ability.js), never a weapon slot
+//   - the Hook is an independent ability (js/works/abilities/hook.js), never a weapon slot
 //   - combat death: back to the last activated rest (fallback: the wake cradle in A1), HP and
 //     resources restored, the room's encounter reset, all permanent progress kept
 //   - environmental hazards cost 1 heart: spikes and metronome bands hurt where you stand
@@ -32,21 +32,21 @@ import { addHitstop } from '../world/hitstop.js';
 import { RoomLevel, T } from '../chapter/room-level.js';
 import { bakeRoom } from '../chapter/render.js';
 import { ROOMS, DOOR_TABLE, WORLDS, worldIdOf, START_ROOM, bossFlag } from './rooms.js';
-import { roomBox } from './layout.js';
-import { FOE_OF, AIR_FOES, AIR_CENTRED, foeHurts } from './foes.js';
-import { MODULES, MODULE_IDS, MODULE_TUNING, CAPACITY, canEquip, loadoutCost } from './modules.js';
+import { roomBox } from './world/layout.js';
+import { FOE_OF, AIR_FOES, AIR_CENTRED, foeHurts } from './foes/roles.js';
+import { MODULES, MODULE_IDS, MODULE_TUNING, CAPACITY, canEquip, loadoutCost } from './abilities/modules.js';
 import { NPCS, BANNERS, SCENES, LORE } from './lore.js';
-import { createHookAbility, resetHook, updateHookInput, updateHookWorld, hookPulling } from './hook-ability.js';
+import { createHookAbility, resetHook, updateHookInput, updateHookWorld, hookPulling } from './abilities/hook.js';
 import { loadSave, writeSave, clearSave } from './save.js';
-import { track, flushAnalytics } from './analytics.js';
-import { BOSSES } from './bosses.js';
-import './boss-counterweight.js'; import './boss-registrar.js'; // register B6 / C8 / C9
-import './boss-weighmaster.js'; // registers A13
-import './boss-matron.js'; // registers B13
-import './boss-abbess.js'; // registers C13
-import './boss-scrivener.js'; // registers B15
-import { makeTraps, updateTraps, trapHazardHit, trapUnsafe, settleTraps } from './traps.js';
-import { addPart, burst } from './boss-counterweight.js';
+import { track, flushAnalytics } from './playdata/analytics.js';
+import { BOSSES } from './bosses/registry.js';
+import './bosses/counterweight.js'; import './bosses/registrar.js'; // register B6 / C8 / C9
+import './bosses/weighmaster.js'; // registers A13
+import './bosses/matron.js'; // registers B13
+import './bosses/abbess.js'; // registers C13
+import './bosses/scrivener.js'; // registers B15
+import { makeTraps, updateTraps, trapHazardHit, trapUnsafe, settleTraps } from './world/traps.js';
+import { addPart, burst } from './bosses/counterweight.js';
 import { crossedSortingJam } from './art/astra/sorting.js';
 
 export const HEALTH = {
@@ -590,7 +590,7 @@ function retry(world) {
 function onEnemyHit(world, e, amount, source) {
   const run = world.works;
   if (!run) return;
-  e.lastHitBy = source; // for the kill record (js/works/observe.js)
+  e.lastHitBy = source; // for the kill record (js/works/playdata/observe.js)
   if (source === 'sword' && SWORD_RULES.oneShot && e.hp > 0 && smallFodder(e)) e.hp = 0;
   // Module stagger still stops small fodder; a poised big foe (3+ max HP) shrugs it off, so
   // even a staggered sword cannot cancel its telegraph or attack (js/entities/enemy.js).
@@ -836,7 +836,7 @@ function hold(world, input, dt) {
   return true;
 }
 
-// Default UI input (js/works/ui.js may replace a kind's handler through UI_INPUT).
+// Default UI input (js/works/view/ui.js may replace a kind's handler through UI_INPUT).
 export const UI_INPUT = {
   dialog(world, ui, input) {
     if (input.pressed('back')) { closeUi(world); return; }

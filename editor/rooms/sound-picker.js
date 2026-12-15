@@ -1,12 +1,12 @@
 // The Room editor's Sound section (editor/rooms/ › Room panel): pick a new room's music and
 // room sound, and hear each choice for a few seconds before keeping it. The choices and the
-// rules for what the game then plays are js/works/room-sound.js; the previews are played with
+// rules for what the game then plays are js/works/world/room-sound.js; the previews are played with
 // the game's own audio code — the score scheduler (js/works/audio/sched.js), the sample bank
 // (./bank.js) and the room-sound renderer (./ambience.js) — on a small player owned by this
 // file, so ▶ and ■ here never touch the game in the other tab. One preview plays at a time; it
 // stops after 6 seconds, on ■, on a room change, and when the page is left.
 import { h, toast } from '../shared/common.js';
-import { MUSIC_TRACKS, AMBIENCE_BEDS, resolveMusic, resolveAmbience, districtMusic, musicName, ambienceName, isMusicTrack, isAmbienceBed } from '../../js/works/room-sound.js';
+import { MUSIC_TRACKS, AMBIENCE_BEDS, resolveMusic, resolveAmbience, districtMusic, musicName, ambienceName, isMusicTrack, isAmbienceBed } from '../../js/works/world/room-sound.js';
 import { createTransport, bedKey, spotKey, hallKey } from '../../js/works/audio/sched.js';
 import { renderKey, SR } from '../../js/works/audio/bank.js';
 import { spotSchedule } from '../../js/works/audio/ambience.js';

@@ -2,15 +2,15 @@
 //
 // Pure logic, no DOM: buildTemplate(id, { cols, rows, cells, doors }) returns the map as an
 // array of strings. `cols`/`rows` are the room size in tiles (each screen is CW x CH tiles,
-// see js/works/layout.js); `cells` is the room shape from cellsOf in editor/rooms/rooms.js
+// see js/works/world/layout.js); `cells` is the room shape from cellsOf in editor/rooms/rooms.js
 // ([{ c0, r0, c1, r1 }] in tile coordinates, tiles outside every cell stay solid rock);
 // `doors` is doorsOf in the same shape ({ side: 'L'|'R'|'T'|'B', wall, a, b }).
 //
 // Every template keeps the room buildable by the game's own checks
 // (tools/works/author-works.mjs): the outer ring of the room's cells stays rock except at
 // the given door spans, the tiles just inside each door are clear air, and each door has a
-// floor to land on (see finishDoors). Tested in tests/editor-room-templates.test.mjs.
-import { CW, CH } from '../../js/works/layout.js';
+// floor to land on (see finishDoors). Tested in tests/editor/room-templates.test.mjs.
+import { CW, CH } from '../../js/works/world/layout.js';
 
 export const TEMPLATES = [
   { id: 'corridor', name: 'Corridor', desc: 'A flat floor with a gap, and planks to cross it.' },

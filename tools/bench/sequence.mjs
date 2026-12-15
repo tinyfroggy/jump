@@ -1,7 +1,7 @@
 // M2 phase 7.5: switching-mode comparison on the standardized course (sandbox station L).
 // Usage: node tools/bench/sequence.mjs [> reports/m2-game-feel/data/sequence.txt]
-// Scripted player (tests/seqcourse.mjs), deterministic. Not human gameplay.
-import { OBSTACLES, answers, runCourse } from '../../tests/seqcourse.mjs';
+// Scripted player (tests/support/seqcourse.mjs), deterministic. Not human gameplay.
+import { OBSTACLES, answers, runCourse } from '../../tests/support/seqcourse.mjs';
 import { WEAPONS } from '../../js/weapons/arsenal.js';
 
 const ids = WEAPONS.map(w => w.id);

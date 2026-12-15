@@ -18,7 +18,7 @@ const clone = o => (o === undefined ? undefined : JSON.parse(JSON.stringify(o)))
 
 // The sizes the game draws in, in game units (a 480 x 270 view at scale 1).
 // Signs: js/ui/hud.js MESSAGE_WIDTH 280, MESSAGE_TOP 30; drawTextPanel pads by 0.6 * size.
-// Dialog (lore plates and NPC talk): js/works/render.js drawDialog, W 380, portrait 46, pad 10.
+// Dialog (lore plates and NPC talk): js/works/view/render.js drawDialog, W 380, portrait 46, pad 10.
 export const VIEW = { w: 480, h: 270 };
 export const FONT_SIZE = 11; // fontSize() at scale 1 (js/ui/theme.js never goes below 11)
 export const SIGN_BOX = { maxWidth: 280, top: 30 };

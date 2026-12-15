@@ -1,10 +1,10 @@
 // Camera mode comparison (M2 phase 5) on identical scripted inputs.
 // Usage: node tools/bench/camera.mjs > reports/m2-game-feel/data/camera.txt
 //
-// The course and the metric definitions live in tests/camcourse.mjs (shared with
-// tests/camera.test.mjs). Player inputs are identical in every mode, so the player path is
+// The course and the metric definitions live in tests/support/camcourse.mjs (shared with
+// tests/engine/camera.test.mjs). Player inputs are identical in every mode, so the player path is
 // identical and only the camera differs. All numbers are from the headless simulation.
-import { SCENARIOS, runScenario, metrics, setMode, EDGE_X, EDGE_Y } from '../../tests/camcourse.mjs';
+import { SCENARIOS, runScenario, metrics, setMode, EDGE_X, EDGE_Y } from '../../tests/support/camcourse.mjs';
 import { CAMERA, CAMERA_MODES } from '../../js/config.js';
 import { SANDBOX } from '../../js/levels/test-room.js';
 
@@ -15,7 +15,7 @@ const log = (...a) => out.push(a.join(' '));
 
 log('# Camera comparison (scripted inputs, headless simulation, 120 Hz steps, 60 Hz display frames)');
 log(`# Parameters: ${JSON.stringify(CAMERA)}`);
-log(`# Course: ${SCENARIOS.map(s => s.id).join(', ')} (tests/camcourse.mjs)`);
+log(`# Course: ${SCENARIOS.map(s => s.id).join(', ')} (tests/support/camcourse.mjs)`);
 log('');
 log('## Whole course, per mode');
 log('Columns:');

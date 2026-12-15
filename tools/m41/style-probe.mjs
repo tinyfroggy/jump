@@ -5,7 +5,7 @@
 //     route: route id in the 100% order (r01, s1, ...). Default: at the route's start, after walking
 //     to col. --end <room>: instead, just before the route leaves <room> through a side door.
 //   node tools/m41/style-probe.mjs --run          (the whole style run as configured, strict)
-import { makeSim, resetStorage, arsenal } from '../../tests/harness.mjs';
+import { makeSim, resetStorage, arsenal } from '../../tests/support/harness.mjs';
 import { createBot, seedRandom } from '../chapter/bot.mjs';
 import { ROUTES, SECRET_ROUTES, FULL_ORDER_100 } from '../chapter/routes.mjs';
 import { FLOURISH, STYLE_ROUTES, STYLE_ORDER, styleBot } from './style-routes.mjs';

@@ -6,7 +6,7 @@
 // "across" is the take-off-to-landing distance. Vertical: from standing; "up" is the highest
 // the feet get above the take-off floor.
 import { writeFileSync } from 'node:fs';
-import { makeSim, resetStorage, arsenal, defineLevel } from '../../tests/harness.mjs';
+import { makeSim, resetStorage, arsenal, defineLevel } from '../../tests/support/harness.mjs';
 import { createBot, seedRandom } from './bot.mjs';
 import { MOVE } from '../../js/config.js';
 import * as TUNING from '../../js/tuning.js';

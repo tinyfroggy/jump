@@ -1,4 +1,4 @@
-// THE CRIER (w, wk_crier; js/works/foes-extra.js: 16x26, anchored, shouts a fan of three slow
+// THE CRIER (w, wk_crier; js/works/foes/extra.js: 16x26, anchored, shouts a fan of three slow
 // deflectable shots). Drawn by Claude (MV-04) as the Voice in the Conduit (an NPC); the user kept the
 // drawing as a new enemy when the Astra cast became the default. The face behind the glass, the
 // hands pressed flat. Its mouth works faster and the pipe shakes during the 0.6 s telegraph; a hurt
@@ -61,7 +61,7 @@ onInit(() => {
   C.hurt = flashed(conduit({ m: 2, h: 1, bub: 5 })).canvas();
 });
 
-const TELE = 0.6; // EXTRA.crier.telegraph (js/works/foes-extra.js)
+const TELE = 0.6; // EXTRA.crier.telegraph (js/works/foes/extra.js)
 
 FOES.wk_crier = (g, e, world, t) => {
   if (!C) return false;

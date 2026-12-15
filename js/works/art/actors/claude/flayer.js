@@ -1,4 +1,4 @@
-// THE FLAYER (f, wk_flayer; js/works/foes-extra.js: 10x10, 2 HP, drifts after you, stares, lunges,
+// THE FLAYER (f, wk_flayer; js/works/foes/extra.js: 10x10, 2 HP, drifts after you, stares, lunges,
 // sags spent). Drawn by Claude (MV-04) as the Tracker; kept as its own foe when the user chose the
 // Astra cast as the default. The loupe burns while it stares and lunges; spent = the stun pose.
 //
@@ -81,7 +81,7 @@ onInit(() => {
   F = { beat: base.map(b => b.canvas()), stun: tracker(0, true).canvas(), hurt: flashed(base[1]).canvas() };
 });
 
-// EXTRA.flayer.aggro (js/works/foes-extra.js), copied so the art never imports the simulation
+// EXTRA.flayer.aggro (js/works/foes/extra.js), copied so the art never imports the simulation
 const AGGRO = 140;
 
 // The spine tail: six vertebrae trailing away from the motion, swaying.

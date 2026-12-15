@@ -13,12 +13,12 @@ import { createMenu, openMenu, openTitle, updateMenu, menuLabels } from './ui/me
 import * as TUNING from './tuning.js';
 import { startChapter, chapterRetry, hasSave, saveSummary, devEnterRoom, chapterRoomList } from './chapter/chapter.js';
 import { exportJson, events } from './chapter/analytics.js';
-import { exportJson as worksExportJson, events as worksEvents, flushAnalytics as worksFlush } from './works/analytics.js';
-import { startObserving, observe, settleObserver, trackError } from './works/observe.js';
+import { exportJson as worksExportJson, events as worksEvents, flushAnalytics as worksFlush } from './works/playdata/analytics.js';
+import { startObserving, observe, settleObserver, trackError } from './works/playdata/observe.js';
 import { fmtTime } from './chapter/render.js';
 import { startWorks, worksMaps, hasSave as worksHasSave, saveSummary as worksSaveSummary, devEnterRoom as worksEnterRoom, openUi as worksOpenUi, MODE as WORKS_MODE, WORKS_ROOMS, GUN_IDS } from './works/run.js';
-import './works/ui.js'; // The Unending Works: keyboard / mouse / controller input for its screens
-import { installBestiary } from './works/bestiary.js';
+import './works/view/ui.js'; // The Unending Works: keyboard / mouse / controller input for its screens
+import { installBestiary } from './works/world/bestiary.js';
 import { setDirection, DIRECTIONS } from './env/direction.js';
 import { ENV_OPTS, clearEnvCache, sceneStats } from './env/env.js';
 import { clearKitCache } from './env/kit.js';
@@ -124,7 +124,7 @@ if (/^https?:$/.test(location.protocol) && /^(127\.0\.0\.1|localhost|\[::1\])$/.
     if (devServerUp) { sendPlayData(); setInterval(sendPlayData, 60000); }
   }).catch(() => {});
 }
-// Play data (js/works/analytics.js, js/works/observe.js) stays in this browser. With the dev server
+// Play data (js/works/playdata/analytics.js, js/works/playdata/observe.js) stays in this browser. With the dev server
 // (START-EDITOR.bat) it is also copied every minute and on leaving the page into the work folder
 // (JUMP_WORK/play-data/game.json), so a tester can send the whole folder at once.
 function sendPlayData() {
@@ -367,7 +367,7 @@ else if (['new', 'continue'].includes(params.get('trial'))) {
   const room = params.get('room');
   if (room && WORKS_ROOMS[room]) worksEnterRoom(world, room);
 } else if (params.has('bestiary')) {
-  // The Bestiary (js/works/bestiary.js): every foe in a pen of its own, to test them. A dev run:
+  // The Bestiary (js/works/world/bestiary.js): every foe in a pen of its own, to test them. A dev run:
   // never saved, every gun and the Hook.
   const room = installBestiary();
   loadLevel(world, 'test');

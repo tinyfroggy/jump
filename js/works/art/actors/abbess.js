@@ -1,4 +1,4 @@
-// THE COG ABBESS (C13, BOSSES.abbess; the Registry's optional mini boss, js/works/boss-abbess.js).
+// THE COG ABBESS (C13, BOSSES.abbess; the Registry's optional mini boss, js/works/bosses/abbess.js).
 // A floating clockwork prioress: a black veil over a white wimple cut into cog teeth, a porcelain
 // face with gold tears, a chest window with a turning gear heart behind brass bars, a tattered robe
 // with hanging censers, and a halo that is a sawblade. Drawn facing right (flipped to face left),
@@ -8,7 +8,7 @@
 import { BOSSES, FRAMES, onInit } from '../actors.js';
 import { put, flashed } from './kit.js';
 import { px, bake, ink, gold, milk, fire, IRON, BRASS, CRIM, PORC, NIGHT, BONE, FIRE, ICE } from './kit2.js';
-import { AB, renderFx, poseOf } from '../../boss-abbess.js';
+import { AB, renderFx, poseOf } from '../../bosses/abbess.js';
 import { ENV_OPTS } from '../../../env/env.js';
 
 const W = 150, H = 148, X = 74, Y = 142;

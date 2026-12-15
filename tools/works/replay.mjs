@@ -2,7 +2,7 @@
 // in the real page (tools/works/record.mjs clips, tools/works/perf.mjs display rates).
 //
 // Node: recordWorks() starts a Works run (fresh, optional developer room entry with a grant) in the
-// headless harness (tests/harness.mjs: the real js/game.js stepGame, ScriptInput), runs a script or
+// headless harness (tests/support/harness.mjs: the real js/game.js stepGame, ScriptInput), runs a script or
 // a bot that only holds / taps actions and sets the aim vector, and records per fixed step the held
 // actions, the pressed actions and the aim. Math.random is a seeded stream for the simulation.
 // Marks (room entries, pickups, hits, hazards, deaths, rests, boss start / phase / defeat) carry
@@ -12,7 +12,7 @@
 // recording: each JUMP step consumes one recorded step; step 0 starts the same run. Between steps
 // (rendering) Math.random is a separate generator, so drawing never shifts gameplay. The page's
 // checksum after the last step must equal the Node one.
-import { makeSim, resetStorage, arsenal } from '../../tests/harness.mjs';
+import { makeSim, resetStorage, arsenal } from '../../tests/support/harness.mjs';
 
 const works = await import('../../js/works/run.js');
 export const SEED = 7;

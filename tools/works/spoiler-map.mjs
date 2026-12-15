@@ -4,8 +4,8 @@
 //   PLAYWRIGHT_CORE=/path/to/playwright-core node tools/works/spoiler-map.mjs [--scale 6]
 //
 // Drawn from the game's own data, nothing hand-placed: the 24 tile maps (js/works/room-maps.js MAPS)
-// at their world-grid positions (js/works/layout.js RECTS, one map pixel block per tile), district
-// colours (js/works/render.js DISTRICT_TINT), door openings (DOOR_GEOM), shutters / ladders and the
+// at their world-grid positions (js/works/world/layout.js RECTS, one map pixel block per tile), district
+// colours (js/works/view/render.js DISTRICT_TINT), door openings (DOOR_GEOM), shutters / ladders and the
 // flag that opens them (rooms.js cond), levers and the flag each sets, the A7-C7 lift and the
 // B3-C3 maintenance arch, items (weapons, modules, the Hook), rests, NPCs, lore, bosses.
 // Writes dist/works/map/spoiler-map.png, spoiler-map.json (the same facts as data) and
@@ -15,9 +15,9 @@ import { join } from 'node:path';
 import { chromium, out } from './browser-kit.mjs';
 import { MAPS, DOOR_GEOM } from '../../js/works/room-maps.js';
 import { ROOMS, ROOM_ORDER } from '../../js/works/rooms.js';
-import { RECTS, SHAFT, CW, CH, DISTRICTS, roomBox } from '../../js/works/layout.js';
-import { DISTRICT_TINT } from '../../js/works/render.js';
-import { MODULES } from '../../js/works/modules.js';
+import { RECTS, SHAFT, CW, CH, DISTRICTS, roomBox } from '../../js/works/world/layout.js';
+import { DISTRICT_TINT } from '../../js/works/view/render.js';
+import { MODULES } from '../../js/works/abilities/modules.js';
 
 const args = process.argv.slice(2);
 const S = +(args[args.indexOf('--scale') + 1] || 6) || 6;

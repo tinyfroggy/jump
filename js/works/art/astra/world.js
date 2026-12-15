@@ -2,7 +2,7 @@ import { makeCanvas } from '../../../core/art.js';
 import { pen, salt, iron, reed } from './engraving.js';
 import { intakeTile, intakeFittings } from './terrain.js';
 import { paintIntakeLight, paintEdgeShadows } from './lighting.js';
-import { sceneryOf, drawSky, drawLayer } from '../../custom-art.js';
+import { sceneryOf, drawSky, drawLayer } from '../../custom/art.js';
 
 const districts = {
   A: [salt, ['#252642', '#41425d', '#5f647b', '#84939a', '#b0bbb0', '#e1ceab'], '#e6eaca'],
@@ -371,7 +371,7 @@ export function room(draw, animate, sky, bridge) {
       const x = Math.round(f.cam.x),
         y = Math.round(f.cam.y),
         t = f.opts.reduceMotion ? 0 : f.t;
-      // The art editor's room settings and sky layer (js/works/custom-art.js).
+      // The art editor's room settings and sky layer (js/works/custom/art.js).
       const own = sceneryOf(f.id),
         intake = intakeRooms.has(f.id);
       const drawBuiltInLight =

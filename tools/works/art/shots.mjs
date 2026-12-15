@@ -16,7 +16,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { chromium, openPage, ready, BASE, ROOT } from '../browser-kit.mjs';
-import { RECTS, CW, CH, roomBox } from '../../../js/works/layout.js';
+import { RECTS, CW, CH, roomBox } from '../../../js/works/world/layout.js';
 import { ROOM_ORDER } from '../../../js/works/rooms.js';
 
 const args = process.argv.slice(2);

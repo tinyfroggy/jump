@@ -2,14 +2,14 @@
 // bright room colours, plus silhouette-only and grayscale rows. Headless Chromium canvas, no deps.
 //   PLAYWRIGHT_CORE=... node tools/m41/hero-sheet.mjs <out.png> <setsJs> [keys...]
 // setsJs: a sprite file defining window.SPRITES_HERO_EXPLORE / window.SPRITES_HERO (any object of
-// {key: {palette, frames}}); the M4 hero (js/sprites.js) is always the first column.
+// {key: {palette, frames}}); the M4 hero (js/sprites/base.js) is always the first column.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 const PW = process.env.PLAYWRIGHT_CORE || 'playwright-core';
 const { chromium } = await import(PW.startsWith('/') ? join(PW, 'index.mjs') : PW);
 const [out, setsFile, ...prefixes] = process.argv.slice(2);
 const root = resolve(new URL('../..', import.meta.url).pathname);
-const base = readFileSync(join(root, 'js/sprites.js'), 'utf8');
+const base = readFileSync(join(root, 'js/sprites/base.js'), 'utf8');
 const extra = readFileSync(resolve(setsFile), 'utf8');
 const browser = await chromium.launch();
 const page = await browser.newPage();

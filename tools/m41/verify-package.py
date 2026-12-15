@@ -147,7 +147,7 @@ def main():
     # 4. Essential files
     essential = ['START-HERE.md', 'EXECUTIVE-SUMMARY.md', 'playable/index.html', 'playable/README.md', 'playable/package.json',
                  'playable/tools/serve.mjs', 'playable/js/main.js', 'playable/js/env/scene.js', 'playable/js/env/scenes-rooms.js',
-                 'playable/js/sprites-hero.js', 'playable/js/ui/home-scene.js', 'source/package.json', 'source/tests/m41.test.mjs',
+                 'playable/js/sprites/hero.js', 'playable/js/ui/home-scene.js', 'source/package.json', 'source/tests/engine/m41.test.mjs',
                  'source/tools/m41/package.py', 'source/tools/m41/shot.mjs', 'source/tools/m41/perf.mjs',
                  'docs/research.md', 'docs/COMPETITION.md', 'docs/DECISIONS.md', 'docs/ROOMS.md', 'docs/DEFECTS.md', 'docs/REVIEW.md',
                  'docs/REGRESSIONS.md', 'docs/PERFORMANCE.md', 'docs/LIMITATIONS.md', 'docs/PROVENANCE.md', 'docs/REPRODUCE.md',

@@ -18,13 +18,13 @@ import vm from 'node:vm';
 import zlib from 'node:zlib';
 import { GAME_ENEMIES, GAME_BOSS_INFO, GAME_BOSSES, GAME_TRAPS, TRAP_KINDS } from '../../editor/shared/game-things.js';
 import { GLYPHS as EDITOR_GLYPHS } from '../../editor/shared/common.js';
-import { CUSTOM, customFoes } from '../../js/works/custom.js';
+import { CUSTOM, customFoes } from '../../js/works/custom/custom.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 // --- the game's sprites (classic scripts filling window.SPRITES, in the editors' load order) --
 const sandbox = { window: { SPRITES: {} }, console };
 vm.createContext(sandbox);
-for (const f of ['sprites.js', 'sprites-chapter.js', 'sprites-works.js', 'sprites-hero.js']) {
+for (const f of ['sprites/base.js', 'sprites/chapter.js', 'sprites/works.js', 'sprites/hero.js']) {
   try { vm.runInContext(readFileSync(join(root, 'js', f), 'utf8'), sandbox, { filename: f }); }
   catch (e) { console.warn(`catalogue: ${f} did not load (${e.message})`); }
 }

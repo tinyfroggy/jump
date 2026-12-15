@@ -1,6 +1,6 @@
 // M4 art direction: zone palettes for the indexed ("ramp") environment sprites.
 //
-// Environment sprites (js/sprites-env-*.js, window.SPRITES_ENV) are drawn ONCE with symbolic
+// Environment sprites (js/sprites/env-*.js, window.SPRITES_ENV) are drawn ONCE with symbolic
 // colours and recoloured per zone at bake time, so one modular kit gives five distinct zones:
 //   .        transparent
 //   0 .. 7   main material ramp, darkest (0) to lightest (7)

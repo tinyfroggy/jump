@@ -26,7 +26,7 @@
 //   FRAMES['<sprite>_returned']               a sprite projectile the player sent back (the
 //                                             Registrar's wk_reg_face) keeps a face with these frames;
 //                                             without them it becomes the plain returned orb.
-//   FRAMES: ART frames swapped in while a Works frame is drawn (same keys as js/sprites-works.js)
+//   FRAMES: ART frames swapped in while a Works frame is drawn (same keys as js/sprites/works.js)
 //
 // Positions are world pixels (the camera is already applied). x is the centre, bottom the feet line.
 //   HERO.draw(g, world, h)                    optional: draws hero states the protected B3 surveyor

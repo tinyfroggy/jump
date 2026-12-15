@@ -1,10 +1,10 @@
 // Pure helpers for the room editor's picture pickers (editor/rooms/rooms.js): the three districts shown
 // when a new room is made, the colours a room's tile-map thumbnail is painted in, the search filter
 // for the visual room browser, and the size of a new room in screens. No DOM here, so it is tested
-// in Node (tests/editor-room-preview.test.mjs).
+// in Node (tests/editor/room-preview.test.mjs).
 //
 // `like` is the shipped room whose painted look a new room in that district borrows: the same
-// districts as LIKE in js/works/custom.js (A2, B2, C5).
+// districts as LIKE in js/works/custom/custom.js (A2, B2, C5).
 
 export const DISTRICT_INFO = {
   A: { district: 'A', name: 'The Intake', desc: 'cold iron, daylight', like: 'A2', rock: '#5f87ad', air: '#131c28' },
@@ -59,7 +59,7 @@ export function compareRoomIds(a, b) {
 }
 export const sortRoomIds = ids => [...ids].sort(compareRoomIds);
 
-// A new room is 1-6 screens each way; one screen is 30 x 17 tiles (CW x CH in js/works/layout.js).
+// A new room is 1-6 screens each way; one screen is 30 x 17 tiles (CW x CH in js/works/world/layout.js).
 export const SCREEN = { cols: 30, rows: 17 };
 export function clampScreens(v, fallback = 1) {
   const n = Math.round(Number(v));

@@ -3,7 +3,7 @@
 import { PROPS, onInit } from '../actors.js';
 import { ART, drawSprite } from '../../../core/art.js';
 import { ENV_OPTS } from '../../../env/env.js';
-import { MODULES } from '../../modules.js';
+import { MODULES } from '../../abilities/modules.js';
 import { CRUMBLE } from '../../../chapter/room-level.js';
 import { P, paint, put, box, cord, ink, gold, milk } from '../astra/cast.js';
 

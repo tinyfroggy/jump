@@ -1,12 +1,12 @@
 // Scripted-input route bot for The First Trial (validation only; never part of the game).
 //
-// The bot drives the real simulation (js/game.js through tests/harness.mjs) with the same input
+// The bot drives the real simulation (js/game.js through tests/support/harness.mjs) with the same input
 // actions a player has: left / right / jump / sword / fire / slot keys / reset, plus an aim
 // direction (a unit vector, exactly what the mouse or right stick produces through applyAim).
 // It never teleports, never grants weapons, never sets flags and never edits HP: everything it
 // achieves goes through stepGame. Routes are closed-loop macros (run until x, jump, slash at an
 // angle, fire at an angle) so they are readable and survive small tuning changes.
-import { TILE } from '../../tests/harness.mjs';
+import { TILE } from '../../tests/support/harness.mjs';
 
 export class RouteFail extends Error {}
 

@@ -38,9 +38,9 @@ function load(file) {
   const url = new URL(`../js/${file}`, import.meta.url);
   runInContext(readFileSync(url, 'utf8'), context, { filename: url.pathname });
 }
-load('sprites.js');
+load('sprites/base.js');
 const original = { ...context.window.SPRITES };
-load('sprites-chapter.js');
+load('sprites/chapter.js');
 const sprites = context.window.SPRITES;
 assert.deepEqual(Object.keys(sprites).filter(key => !Object.hasOwn(original, key)).sort(),
   Object.keys(expected).sort(), 'chapter sprite keys');

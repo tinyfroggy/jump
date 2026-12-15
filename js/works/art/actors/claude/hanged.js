@@ -1,4 +1,4 @@
-// THE HANGED (h, wk_hanged; js/works/foes-extra.js: 14x16, drops on its chain when you stand
+// THE HANGED (h, wk_hanged; js/works/foes/extra.js: 14x16, drops on its chain when you stand
 // under it). Drawn by Claude (MV-04) as the Carrier; kept as its own foe when the user chose the
 // Astra cast as the default. The chain is probed up to the ceiling from wherever the body hangs, so
 // it lengthens as the body drops. "Ready" (eyes open, the seam milk) is the shiver, the fall and the

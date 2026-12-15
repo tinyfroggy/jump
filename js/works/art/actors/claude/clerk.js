@@ -1,11 +1,11 @@
-// THE CLERK (C9, BOSSES.clerk; the optional mini boss, js/works/boss-registrar.js CLERK). Drawn by
+// THE CLERK (C9, BOSSES.clerk; the optional mini boss, js/works/bosses/registrar.js CLERK). Drawn by
 // Claude (MV-04) as the Registrar; the user kept it as the mini boss when the Astra cast became the
 // default. The Clerk runs the Registrar's first two phases, so the phase-3 wings never show. Its
 // drones are its own sprite (wk_clerk_face), so the Registrar keeps the Astra faces.
 //
 // THE REGISTRAR (C8, BOSSES.registrar; core 34x32, hovers at the K anchor). Presentation only: every
 // telegraph is redrawn from the simulation's own state with the geometry and timing of
-// js/works/boss-registrar.js (REG, curtainBeams, scanGap, bandOf, st.t), nothing is decided here.
+// js/works/bosses/registrar.js (REG, curtainBeams, scanGap, bandOf, st.t), nothing is decided here.
 //
 // Who: the Registry's head clerk, the one who wrote each body down and read the entries back, and
 // the readers who worked under him. The task: final classification. The body: the ledger itself,
@@ -28,7 +28,7 @@
 // the heart of the ledger, lined with ice. Hurt is the shared milk flash; transition and dying
 // convulse with rolled eyes; dead is the closed book gone to ash.
 import { BOSSES, FRAMES, onInit } from '../../actors.js';
-import { REG, curtainBeams, scanGap, bandOf } from '../../../boss-registrar.js';
+import { REG, curtainBeams, scanGap, bandOf } from '../../../bosses/registrar.js';
 import { ENV_OPTS } from '../../../../env/env.js';
 import { P, paint, flashed, put, box, cord, brackets, ink, fire, milk, ice, gold } from '../kit.js';
 

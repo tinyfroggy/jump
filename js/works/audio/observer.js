@@ -8,8 +8,8 @@
 // memory in plain objects and WeakMaps keyed by the sim's objects.
 import { makeRng } from './rng.js';
 import { FOE } from './events.js';
-import { CUSTOM } from '../custom.js';
-import { resolveMusic } from '../room-sound.js';
+import { CUSTOM } from '../custom/custom.js';
+import { resolveMusic } from '../world/room-sound.js';
 
 const TILE = 16;
 const STEP = 1 / 120;

@@ -20,7 +20,7 @@ B3 is the approved visual direction for *The Unending Works*. It was drawn in th
 | B6 (Counterweight chamber) | Backdrop (the lab's boss chamber, mirrored), terrain, gate and spike frames, dust | `b3.js` `drawBack`, `terrain`, `sceneArt`, `drawLight` |
 | B6 | The Counterweight: foreman, weight, tendons, telegraphs | `b3.js` `drawBoss` |
 
-Everything else keeps its Works art as the fallback: the other 23 backdrops and environments, the remaining four enemy kinds, the Registrar, props, pickups, the HUD and the title. Where each part applies is decided in `js/works/look.js` (`SCENES`, `worksLook`).
+Everything else keeps its Works art as the fallback: the other 23 backdrops and environments, the remaining four enemy kinds, the Registrar, props, pickups, the HUD and the title. Where each part applies is decided in `js/works/view/look.js` (`SCENES`, `worksLook`).
 
 ## Files
 
@@ -31,7 +31,7 @@ Everything else keeps its Works art as the fallback: the other 23 backdrops and 
 
 ## Rules
 
-- **Drawing only.** Nothing here reads input or changes the simulation. `tests/works-look.test.mjs` checks that a B6 fight drawn every frame is identical to one never drawn.
+- **Drawing only.** Nothing here reads input or changes the simulation. `tests/works/view/look.test.mjs` checks that a B6 fight drawn every frame is identical to one never drawn.
 - **No new artwork without a brief.** Rolling B3 out to more rooms or enemies is new art. Drawing is done by Astra 6.3 (Codex `gpt-6.3-astra`), never Sol 6.2.
 - **Known weaknesses**, reported in the lab review:
   - the grounded camera crops the foreman for most of the floor fight;

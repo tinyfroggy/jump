@@ -1,5 +1,5 @@
 // JUMP Room editor: "Make a level", the steps from an empty room to one worth playing, checked
-// against the room as it is painted now. Pure: tests import it (tests/editor-library.test.mjs).
+// against the room as it is painted now. Pure: tests import it (tests/editor/library.test.mjs).
 //
 // levelChecklist({ map, doors, boss, played, saved, foeGlyphs }) -> [step]
 //   map        the room's rows of glyphs

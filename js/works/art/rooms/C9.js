@@ -1,6 +1,6 @@
 import { room } from '../astra/world.js';
 import { officeMotion } from '../astra/registry789.js';
-import { sceneryOf } from '../../custom-art.js';
+import { sceneryOf } from '../../custom/art.js';
 
 const ink = '#090d1a';
 const dusk = ['#0f1628', '#172537', '#233748', '#39505c'];

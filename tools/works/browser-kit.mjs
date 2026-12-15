@@ -24,7 +24,7 @@ export async function chromium() {
   }
 }
 
-// Legacy records of earlier builds (same set as tests/works-storage.test.mjs). Seeded into a fresh
+// Legacy records of earlier builds (same set as tests/works/run/storage.test.mjs). Seeded into a fresh
 // profile before the game loads; they must read back byte-identical after any Works session.
 export const LEGACY = {
   'jump.trial.v1': '{"v":1,"room":"T3","sentinel":"trial-save é☃"}',

@@ -4,7 +4,7 @@
 // jump, air jump and wall jump, js/abilities/sword.js dash, and the body
 // collision in js/world/physics.js on a RoomLevel tile grid) step by step at
 // the game's own STEP, using the same constants (js/config.js MOVE, js/tuning.js
-// SWORD). The node tests (tests/editor-jump-guides.test.mjs) prove these arcs
+// SWORD). The node tests (tests/editor/jump-guides.test.mjs) prove these arcs
 // land where the real game simulation lands, within one tile.
 //
 // Grid rows may be strings or arrays of characters (editor grids). Solid

@@ -2,7 +2,7 @@ import { TILE } from '../config.js';
 
 const COLS = 212, ROWS = 32;
 // Machine gun landing: 15 tiles out and 13 down from the ledge at col 146. A plain running jump + double jump
-// falls ~4 tiles short; jump -> machine gun glide -> double jump lands (tests/tutorial.test.mjs).
+// falls ~4 tiles short; jump -> machine gun glide -> double jump lands (tests/engine/levels.test.mjs).
 const MG_LAND = 161;
 // Sniper pit (24 tiles, at the lower level): pistol + double jump ~19.5 tiles falls short, sniper + double ~37.
 const SNIPER_PIT = [176, 199];

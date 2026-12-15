@@ -2,7 +2,7 @@ import { makeCanvas } from '../../../core/art.js';
 import { room } from '../astra/world.js';
 import { bone, iron, vein, pen } from '../astra/engraving.js';
 import { spineMotion } from '../astra/spine.js';
-import { sceneryOf } from '../../custom-art.js';
+import { sceneryOf } from '../../custom/art.js';
 
 const ink = '#0d0917', deep = '#160f22', soot = '#21152b', rust = '#8f3f42', ember = '#e8824d', gold = '#f0be7a';
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];

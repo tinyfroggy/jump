@@ -1,6 +1,6 @@
 // Pure gameplay simulation: world state, level loading and the fixed-step update.
 // No DOM, canvas or audio setup lives here, so the same code runs in the browser
-// (js/main.js) and in the Node test/measurement harness (tests/harness.mjs).
+// (js/main.js) and in the Node test/measurement harness (tests/support/harness.mjs).
 import { sget, sset } from './core/storage.js';
 import { norm } from './core/math.js';
 import { play } from './core/audio.js';

@@ -1,7 +1,7 @@
 import { room } from '../astra/world.js';
 import { bone, iron, vein } from '../astra/engraving.js';
 import { bellowsMotion } from '../astra/bellows.js';
-import { sceneryOf } from '../../custom-art.js';
+import { sceneryOf } from '../../custom/art.js';
 
 const ink = '#0c0815', rust = '#8f3f42', brass = '#cc8d52', gold = '#f0c27a', ember = '#e87644';
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];

@@ -1,17 +1,17 @@
 // JUMP developer tool: the room editor. Paint the tile maps of The Unending Works, place foes and
 // items, add new rooms to the world grid with their doors, validate with the game's own map checks,
 // save into the game and play-test. Art layers mode places the art editor's drawings on a room's
-// sky, back and front layers (js/works/custom-art.js draws them in the game). See editor/README.md.
+// sky, back and front layers (js/works/custom/art.js draws them in the game). See editor/README.md.
 import { MAPS, DOOR_TABLE } from '../../js/works/room-maps.js';
-import { RECTS, CW, CH } from '../../js/works/layout.js';
+import { RECTS, CW, CH } from '../../js/works/world/layout.js';
 import { ROOMS } from '../../js/works/rooms.js';
 import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY, BLOCK_BASES, keepInView, autoSaver, isPlayKey, openPlay, rememberRoom, lastRoom } from '../shared/common.js';
-import { worldFromGame, finishCheck } from '../../js/works/progress.js';
+import { worldFromGame, finishCheck } from '../../js/works/world/progress.js';
 import { intakeLights, paintIntakeLight, paintEdgeShadows } from '../../js/works/art/astra/lighting.js';
 import { EFFECTS, effectCanvas } from '../../js/works/art/astra/library.js';
 import { pen } from '../../js/works/art/astra/engraving.js';
-import { roomMid } from '../../js/works/custom-art.js';
-import { LIKE } from '../../js/works/custom.js';
+import { roomMid } from '../../js/works/custom/art.js';
+import { LIKE } from '../../js/works/custom/custom.js';
 import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds, clampScreens, screenSize, thumbHash } from './room-preview.js';
 import { startIcons, infoTip, icon as uiIcon } from '../shared/icons.js';
 import { mergeWork } from '../shared/merge.js';
@@ -739,7 +739,7 @@ function setRoomBoss(k) {
   if (todo.length) { useBrush(todo[0].brush); toast(`${bossLabel(k)} fights here. ${todo.map(a => a.text).join(' ')}`, 6000); }
   else toast(`${bossLabel(k)} fights here. Play the room to try it.`, 4000);
 }
-// --- traps in a room of your own (rooms[id].traps, js/works/traps.js) ----------------------------
+// --- traps in a room of your own (rooms[id].traps, js/works/world/traps.js) ----------------------------
 // A shipped room carries its own list (SHIPPED_TRAPS, B14); a room of yours carries the list
 // saved here, and the game runs exactly that list (makeTraps). The settings below edit it; the
 // canvas marks each machine (drawTrapMarks) so it can be placed by eye.
@@ -1121,7 +1121,7 @@ const mapCv = $('#map');
 const MAP_HINT = 'Drag your new rooms to move them. Drag a right or bottom edge to resize. Click a room to open it.';
 let worldMap = null;
 function drawMap() { if (worldMap) worldMap.draw(); }
-// Progress chip (editor/progress/, js/works/progress.js): can a walk that picks up
+// Progress chip (editor/progress/, js/works/world/progress.js): can a walk that picks up
 // everything it can reach finish the game? Recomputed on load from the saved game data.
 function updateProgressChip() {
   const el = $('#progressChip');
@@ -1268,7 +1268,7 @@ function paintCover(canvas, src, smoothing = true) {
   const sx = Math.max(0, Math.round((src.width - sw) / 2)), sy = Math.max(0, Math.round((src.height - sh) / 2));
   g.drawImage(src, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
 }
-// How the game paints one representative room of a district (LIKE in js/works/custom.js: A2, B2,
+// How the game paints one representative room of a district (LIKE in js/works/custom/custom.js: A2, B2,
 // C5), baked once with bakeRoomArt and cropped to the middle screen. Null when it cannot be
 // painted; the card then keeps the tile-map thumbnail painted underneath.
 const districtArtCache = new Map();
@@ -1639,7 +1639,7 @@ function help() {
 
 // --- art layers mode -------------------------------------------------------------------------
 // Pictures are stored in room pixels: the position each one has on screen with the camera in the
-// middle of the room (js/works/custom-art.js). The editor draws them all at those positions.
+// middle of the room (js/works/custom/art.js). The editor draws them all at those positions.
 let sel = -1, artPick = null, effectPick = null, gameArt = null;
 let itemClipboard = null;
 const LAYERS = ['sky', 'back', 'front'];
@@ -1673,7 +1673,7 @@ function loadArtMods() {
   if (ART_MODS) return Promise.resolve(ART_MODS);
   if (!artModsPromise) artModsPromise = (async () => {
     try {
-      const [rooms, world, grid, env, custom] = await Promise.all([import('../../js/works/art/rooms/index.js'), import('../../js/works/art/astra/world.js'), import('../../js/works/art/grid.js'), import('../../js/env/env.js'), import('../../js/works/custom.js')]);
+      const [rooms, world, grid, env, custom] = await Promise.all([import('../../js/works/art/rooms/index.js'), import('../../js/works/art/astra/world.js'), import('../../js/works/art/grid.js'), import('../../js/env/env.js'), import('../../js/works/custom/custom.js')]);
       custom.CUSTOM.scenery = {}; // the game's copy of the art layers stays out of the preview
       ART_MODS = { ROOM_ART: rooms.ROOM_ART, room: world.room, richGrid: grid.richGrid, opts: { ...env.ENV_OPTS } };
     } catch (e) { console.warn('room art preview', e); ART_MODS = { failed: e }; }

@@ -442,7 +442,7 @@ async function access() {
   await shoot(page, 'access-rest', 'Rest menu with large text');
   if (opt('extra')) {
     await page.evaluate(async () => {
-      const { MODULE_IDS } = await import('/js/works/modules.js');
+      const { MODULE_IDS } = await import('/js/works/abilities/modules.js');
       const r = window.JUMP.world.works;
       for (const id of MODULE_IDS) r.modules.add(id);
       r.equipped = ['plate'];

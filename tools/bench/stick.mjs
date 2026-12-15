@@ -1,7 +1,7 @@
 // Controller aim bench (M2 phase 3): legacy (pre-M2) vs new pipeline on identical
 // synthetic stick traces. MOCKED INPUT: measures the software path only.
 // Usage: node tools/bench/stick.mjs > reports/m2-game-feel/data/stick.txt
-import { padInput, angOf, angDiff } from '../../tests/padenv.mjs';
+import { padInput, angOf, angDiff } from '../../tests/support/padenv.mjs';
 import { STICK_DEFAULTS, STICK_LEGACY } from '../../js/core/stick.js';
 import { STEP } from '../../js/config.js';
 

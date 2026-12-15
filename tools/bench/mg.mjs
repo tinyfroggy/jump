@@ -1,10 +1,10 @@
 // MG aerial support comparison (M2 phase 4): current vs support vs support + ground effect
 // on identical scripted inputs. Usage: node tools/bench/mg.mjs > reports/m2-game-feel/data/mg.txt
-import { makeSim, TILE, STEP } from '../../tests/helpers.mjs';
+import { makeSim, TILE, STEP } from '../../tests/support/helpers.mjs';
 import { MACHINEGUN, MG_AIR_MODES } from '../../js/tuning.js';
 import { MOVE } from '../../js/config.js';
 
-// The 'mg_lab' room is defined in tests/helpers.mjs (shared with tests/mg-ground.test.mjs).
+// The 'mg_lab' room is defined in tests/support/helpers.mjs (shared with tests/engine/mg-ground.test.mjs).
 const FLOOR_Y = 36 * TILE;
 
 function sim(mode) {

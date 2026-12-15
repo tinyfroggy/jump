@@ -10,8 +10,8 @@
 import * as D from './dsp.js';
 import { makeRng, hash32 } from './rng.js';
 import { BLOCKS as B } from './sfx.js';
-import { CUSTOM, customRoomIds, likeOf } from '../custom.js';
-import { resolveAmbience } from '../room-sound.js';
+import { CUSTOM, customRoomIds, likeOf } from '../custom/custom.js';
+import { resolveAmbience } from '../world/room-sound.js';
 
 const { SR } = D;
 const TAU = Math.PI * 2;

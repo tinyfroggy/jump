@@ -1,7 +1,7 @@
 // Trajectory capture for the reachability analyzer (tools/works/reach.mjs).
 //
 // Every movement family is played ONCE with the real simulation (js/game.js stepGame through
-// tests/harness.mjs, ScriptInput only: hold / release / tap actions and an aim vector) in an
+// tests/support/harness.mjs, ScriptInput only: hold / release / tap actions and an aim vector) in an
 // open test level, and the player's box is recorded per fixed step. The analyzer then sweeps
 // those recorded boxes through each room's tiles. Nothing here is a model of the physics: the
 // numbers are what the game produced.
@@ -12,7 +12,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { makeSim, defineLevel, arsenal as ARS, playerMod } from '../../tests/harness.mjs';
+import { makeSim, defineLevel, arsenal as ARS, playerMod } from '../../tests/support/harness.mjs';
 import { MOVE } from '../../js/config.js';
 import { SWORD } from '../../js/tuning.js';
 

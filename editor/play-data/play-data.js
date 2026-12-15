@@ -1,4 +1,4 @@
-// Play data viewer: the game's log (js/works/analytics.js + observe.js) and the editors' log
+// Play data viewer: the game's log (js/works/playdata/analytics.js + observe.js) and the editors' log
 // (editor/shared/track.js) as a tester sends them (JUMP-work/play-data/*.json or the title menu export).
 // Everything is read in the page; nothing is sent anywhere.
 import { MAPS } from '../../js/works/room-maps.js';

@@ -1,5 +1,5 @@
 // Vertical reach per movement combination from standing (flat room, 120 Hz sim). Usage: node tools/bench/vert.mjs
-import { makeSim, TILE } from '../../tests/harness.mjs';
+import { makeSim, TILE } from '../../tests/support/harness.mjs';
 function run(name, plan) {
   const s = makeSim('flat');
   s.place(20 * TILE, 36 * TILE); s.settle();

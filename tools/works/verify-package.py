@@ -29,7 +29,7 @@ NAME = 'JUMP-THE-UNENDING-WORKS.zip'
 TOP = 'JUMP-THE-UNENDING-WORKS'
 DOCS = ['START.md', 'docs/PLAYER-GUIDE.md', 'docs/CONTROLS.md', 'docs/SPOILER-MAP.md', 'docs/ROUTES.md', 'docs/TEST-RESULTS.md',
         'docs/LIMITATIONS.md', 'docs/PROVENANCE.md', 'docs/DEVIATIONS.md']
-ESSENTIAL = ['index.html', 'package.json', 'tools/serve.mjs', 'js/main.js', 'js/works/run.js', 'tests/works-bosses.test.mjs',
+ESSENTIAL = ['index.html', 'package.json', 'tools/serve.mjs', 'js/main.js', 'js/works/run.js', 'tests/works/bosses/bosses.test.mjs',
              'tools/works/browser-smoke.mjs', 'media/gallery/index.html', 'media/map/spoiler-map.png', 'media/clips/index.json',
              'media/evidence/smoke.json', 'media/evidence/perf.json', 'MANIFEST.txt', 'SHA256SUMS.txt']
 PRIVATE_NAMES = {'M4.md', 'MASTER-PLAN.md', 'BIT-TASKS.md', 'JUMP-CURRENT-STATE.md'}
