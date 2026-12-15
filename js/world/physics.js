@@ -58,23 +58,76 @@ function ejectFromSolid(level, b) {
   // No pure-axis exit is free in bounds (a body wedged where a horizontal and a
   // vertical border meet): try diagonal combinations of the horizontal and
   // vertical exits, nearest first, still inside the level.
-  const diag = [];
-  const seen = new Set();
-  for (let kx = 0; kx <= reach; kx++) for (const e of exits.slice(0, 2)) {
-    const dx = e.dx !== 0 ? e.dx + Math.sign(e.dx) * kx * TILE : 0;
-    for (let ky = 0; ky <= reach; ky++) for (const f of exits.slice(2)) {
-      const dy = f.dy !== 0 ? f.dy + Math.sign(f.dy) * ky * TILE : 0;
-      if (dx === 0 || dy === 0) continue;
-      const key = `${dx},${dy}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      diag.push({ dx, dy, d: Math.abs(dx) + Math.abs(dy) });
+  // The combinations are walked lazily in increasing |dx|+|dy| order (a heap over
+  // the sorted horizontal/vertical options) instead of building and sorting every
+  // combination up front: reach is O(cols+rows), so the full list is O(reach^2)
+  // (~200k candidates in the widest rooms) and cost ~120ms before the nearest —
+  // often only 32px away — exit was even tried (P5-3). The nearest free exit is
+  // the same; ties keep the original generation order. Pure candidates above are
+  // unaffected (they are O(reach)).
+  const axisOpts = (list, vertical) => {
+    const opts = [], seen = new Set();
+    for (let k = 0; k <= reach; k++) for (let side = 0; side < 2; side++) {
+      const e = vertical ? list[2 + side] : list[side];
+      const d0 = vertical ? e.dy : e.dx;
+      const v = d0 !== 0 ? d0 + Math.sign(d0) * k * TILE : 0;
+      if (v === 0 || seen.has(v)) continue;
+      seen.add(v);
+      opts.push({ v, d: Math.abs(v), k, side });
     }
-  }
-  diag.sort(byDist);
-  if (tryList(diag, true)) return;
+    opts.sort((a, b) => a.d - b.d || a.k - b.k || a.side - b.side);
+    return opts;
+  };
+  const dxOpts = axisOpts(exits, false), dyOpts = axisOpts(exits, true);
+  // Pair generation order index, exactly as the old nested kx/hx/ky/hy loops
+  // enumerated combinations, for stable tie-breaking at equal distance.
+  const pairGen = (xo, yo) => ((xo.k * 2 + xo.side) * (reach + 1) + yo.k) * 2 + yo.side;
+  const heapLess = (a, b) => a.s < b.s || (a.s === b.s && a.g < b.g);
+  const tryDiag = insideOnly => {
+    const heap = [], visited = new Set();
+    const push = (i, j) => {
+      if (i >= dxOpts.length || j >= dyOpts.length) return;
+      const key = i * dyOpts.length + j;
+      if (visited.has(key)) return;
+      visited.add(key);
+      const node = { i, j, s: dxOpts[i].d + dyOpts[j].d, g: pairGen(dxOpts[i], dyOpts[j]) };
+      heap.push(node);
+      for (let n = heap.length - 1; n > 0;) {
+        const parent = (n - 1) >> 1;
+        if (!heapLess(heap[n], heap[parent])) break;
+        [heap[n], heap[parent]] = [heap[parent], heap[n]];
+        n = parent;
+      }
+    };
+    const pop = () => {
+      const top = heap[0], last = heap.pop();
+      if (heap.length) {
+        heap[0] = last;
+        for (let n = 0;;) {
+          const l = 2 * n + 1, r = l + 1;
+          let m = n;
+          if (l < heap.length && heapLess(heap[l], heap[m])) m = l;
+          if (r < heap.length && heapLess(heap[r], heap[m])) m = r;
+          if (m === n) break;
+          [heap[n], heap[m]] = [heap[m], heap[n]];
+          n = m;
+        }
+      }
+      return top;
+    };
+    push(0, 0);
+    while (heap.length) {
+      const { i, j } = pop();
+      push(i + 1, j); push(i, j + 1);
+      const dx = dxOpts[i].v, dy = dyOpts[j].v;
+      if (insideOnly && !(b.x + dx >= 0 && b.y + dy >= 0 && b.x + dx + b.w <= width && b.y + dy + b.h <= height)) continue;
+      if (!level.rectHitsSolid(b.x + dx, b.y + dy, b.w, b.h)) { b.x += dx; b.y += dy; return true; }
+    }
+    return false;
+  };
+  if (tryDiag(true)) return;
   if (tryList(pure, false)) return;
-  tryList(diag, false);
+  tryDiag(false);
 }
 
 export function moveBody(level, b, dt) {

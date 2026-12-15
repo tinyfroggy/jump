@@ -182,6 +182,52 @@ test('P4-2: below the last row is free whatever the column (sandbox Level orderi
   assert.equal(lv.isSolidTile(999, 5), true, 'level rows keep their outside-column wall');
 });
 
+test('P5-1: a crumble under the head cracks under flipped gravity (ceiling crumbles break)', () => {
+  const map = [
+    '############',
+    '#%%%%......#',
+    '#..........#',
+    '#..........#',
+    '#..........#',
+    '#..........#',
+    '#..%%%%....#',
+    '############',
+  ];
+  const trial = flipped => {
+    const lv = new RoomLevel({ id: 't', map });
+    const b = body(52, flipped ? 32 : 96 - 14, 0, 0, { gravSign: flipped ? -1 : 1 });
+    for (let k = 0; k < 240; k++) { // 2 s standing on the crumble surface
+      b.vy = flipped ? -7.5 : 7.5;
+      moveBody(lv, b, STEP);
+      if (b.grounded || b.touchL || b.touchR) lv.touchCrumbles(b);
+      lv.updateCrumbles(STEP, [b]);
+    }
+    return lv;
+  };
+  const normal = trial(false);
+  assert.equal(normal.solid[6 * 12 + 3], 0, 'control: the floor crumble broke under normal gravity');
+  const flippedLv = trial(true);
+  assert.equal(flippedLv.solid[1 * 12 + 3], 0, 'the ceiling crumble broke under flipped gravity');
+  const ceil = flippedLv.crumbles.get(1 * 12 + 3);
+  assert.equal(ceil.state, 'gone', `ceiling crumble is gone, not idle (state=${ceil.state})`);
+});
+
+test('P5-3: a corner-wedged body is ejected by the diagonal search without a long freeze', () => {
+  const bordered = (cols, rows) => new Level({ cols, rows, solids: [[0, 0, cols - 1, 0], [0, rows - 1, cols - 1, rows - 1], [0, 0, 0, rows - 1], [cols - 1, 0, cols - 1, rows - 1]] });
+  for (const [cols, rows] of [[210, 17], [120, 40]]) {
+    const lv = bordered(cols, rows);
+    const b = body(0, 0, 0, 0); // wedged where the top and left borders meet
+    assert.ok(lv.rectHitsSolid(b.x, b.y, b.w, b.h), 'starts wedged in the corner');
+    const t0 = performance.now();
+    moveBody(lv, b, STEP);
+    const dtMs = performance.now() - t0;
+    assert.ok(!lv.rectHitsSolid(b.x, b.y, b.w, b.h), `free after eject (${cols}x${rows})`);
+    assert.equal(b.x, 16, `diagonal exit reached (${cols}x${rows})`);
+    assert.equal(b.y, 16, `diagonal exit reached (${cols}x${rows})`);
+    assert.ok(dtMs < 15, `one eject step in a ${cols}x${rows} room took ${dtMs.toFixed(2)}ms (must not build/sort ~200k candidates first)`);
+  }
+});
+
 test('P5 guard: under flipped gravity a body moving down away from a plank does not land on it', () => {
   const lv = plankLevel();
   const b = body(32, 98, 0, 430, { gravSign: -1 });

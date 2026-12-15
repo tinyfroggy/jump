@@ -166,7 +166,12 @@ export class RoomLevel extends Level {
   touchCrumbles(b) {
     if (!this.crumbles.size) return;
     const c0 = Math.floor((b.x - 1) / TILE), c1 = Math.floor((b.x + b.w + 1) / TILE);
-    const r0 = Math.floor(b.y / TILE), r1 = Math.floor((b.y + b.h + 1) / TILE);
+    // The 1px probe reaches toward the gravity surface: below the feet normally,
+    // above the head when gravity is flipped (the ceiling crumble, P5-1) — the
+    // mirror of firmUnder/firmOver.
+    const flipped = b.gravSign === -1;
+    const r0 = Math.floor((flipped ? b.y - 1 : b.y) / TILE);
+    const r1 = Math.floor((flipped ? b.y + b.h - 0.001 : b.y + b.h + 1) / TILE);
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
       const cr = this.crumbles.get(r * this.cols + c);
       if (cr && cr.state === 'idle') { cr.state = 'cracking'; cr.t = CRUMBLE.delay; }
