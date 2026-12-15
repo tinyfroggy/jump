@@ -240,6 +240,30 @@ test('S6-8: a corrupt record is backed up before it is replaced, and the player 
   reset();
 });
 
+test('S6-1/S6-8: the title asks before New Game over an unreadable or damaged save', async () => {
+  const menuMod = await import('../../../js/ui/menu.js');
+  const acts = (over = {}) => ({
+    stationList: () => [], trialSaved: () => false,
+    worksSaved: () => false, worksUnsupported: () => false, worksInfo: () => null,
+    worksMaps: () => [], devServer: () => false, worksPlayed: () => false,
+    worksContinue: () => {}, worksNew: () => {}, trialContinue: () => {}, trialNew: () => {},
+    test: () => {}, tutorial: () => {}, exportAnalytics: () => {}, title: () => {}, worksMap: () => {}, worksRetry: () => {},
+    ...over,
+  });
+  const press = names => ({ pressed: a => names.includes(a), mouseMoved: false, mouseX: -1, mouseY: -1, justPressed: new Set() });
+  for (const [name, pattern] of [['worksUnreadable', /could not be read/], ['worksCorrupt', /damaged/]]) {
+    const m = menuMod.createMenu();
+    m.root = 'works';
+    menuMod.openTitle(m);
+    const a = acts({ [name]: () => true });
+    assert.deepEqual(menuMod.menuLabels(m, {}, a)[0], 'New Game');
+    menuMod.updateMenu(m, press(['confirm']), {}, a);
+    assert.equal(m.screen, 'confirm', `${name}: New Game asks first`);
+    assert.match(m.confirm.item.confirm, pattern);
+    assert.equal(m.cursor, 1, 'the question defaults to No');
+  }
+});
+
 test('S6-8: hasCorruptSave distinguishes a damaged record at the title', () => {
   reset();
   assert.equal(works.hasCorruptSave('main'), false, 'no record: nothing corrupt');

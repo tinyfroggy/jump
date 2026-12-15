@@ -61,8 +61,10 @@ const TITLE_ITEMS = [
 // is the M4 chapter title above (tests and the legacy flow rely on it).
 const WORKS_TITLE_ITEMS = [
   { label: 'Continue', action: 'worksContinue', when: (w, a) => !!(a.worksSaved && a.worksSaved()) },
-  { label: 'New Game', action: 'worksNew', when: (w, a) => !(a.worksSaved && a.worksSaved()) && !(a.worksUnsupported && a.worksUnsupported()) },
+  { label: 'New Game', action: 'worksNew', when: (w, a) => !(a.worksSaved && a.worksSaved()) && !(a.worksUnsupported && a.worksUnsupported()) && !(a.worksCorrupt && a.worksCorrupt()) && !(a.worksUnreadable && a.worksUnreadable()) },
   { label: 'New Game', action: 'worksNew', when: (w, a) => !!(a.worksUnsupported && a.worksUnsupported()), confirm: 'Start a new game? A save from a newer version of the game is in the slot. It is kept as a backup copy, but the new game takes its place. Settings, Training and The First Trial are kept.' },
+  { label: 'New Game', action: 'worksNew', when: (w, a) => !!(a.worksCorrupt && a.worksCorrupt()), confirm: 'Start a new game? The save in the slot is damaged and cannot be read. It is kept as a backup copy, but the new game takes its place. Settings, Training and The First Trial are kept.' },
+  { label: 'New Game', action: 'worksNew', when: (w, a) => !!(a.worksUnreadable && a.worksUnreadable()), confirm: 'Start a new game? Your saved progress could not be read, so it cannot be checked first. It will be left untouched, and this run will not be saved while that lasts. Settings, Training and The First Trial are kept.' },
   { label: 'New Game', action: 'worksNew', when: (w, a) => !!(a.worksSaved && a.worksSaved()), confirm: 'Start a new game? The saved journey through the Works (map, tools, modules, shortcuts) is erased. Settings, Training and The First Trial are kept.' },
   { label: 'Your maps', action: 'yourMaps', when: (w, a) => !!(a.worksMaps && a.worksMaps().length) },
   { label: 'Training', action: 'training' },
@@ -95,8 +97,10 @@ function mapItems(actions) {
     const done = m.complete ? (m.bestTime != null ? `Finished! Best time ${worksTime(m.bestTime)}.` : 'Finished!') : null;
     if (m.saved) out.push({ label: `${m.complete ? '✓ ' : ''}${m.name} · Continue`, action: 'mapPlay', args: [m.id, 'continue'], help: done || `Continue your run of ${m.name}.` });
     const unsupported = !!(actions.worksMapUnsupported && actions.worksMapUnsupported(m.id));
+    const corrupt = !!(actions.worksMapCorrupt && actions.worksMapCorrupt(m.id));
+    const unreadable = !!(actions.worksMapUnreadable && actions.worksMapUnreadable(m.id));
     out.push({ label: m.saved ? `${m.name} · New Game` : m.name, action: 'mapPlay', args: [m.id, 'new'], help: m.saved ? (done ? `${done} Start this map again from its start room.` : 'Start this map again from its start room.') : 'A map made in the editors. You start in its start room with the sword.',
-      ...(unsupported ? { confirm: `Start ${m.name} again? A save from a newer version of the game is in its slot. It is kept as a backup copy, but the new game takes its place.` } : m.saved ? { confirm: `Start ${m.name} again? Its saved run is erased. The Unending Works and your other maps are kept.` } : {}) });
+      ...(unsupported ? { confirm: `Start ${m.name} again? A save from a newer version of the game is in its slot. It is kept as a backup copy, but the new game takes its place.` } : corrupt ? { confirm: `Start ${m.name} again? The save in its slot is damaged and cannot be read. It is kept as a backup copy, but the new game takes its place.` } : unreadable ? { confirm: `Start ${m.name} again? Its saved progress could not be read, so it cannot be checked first. It will be left untouched, and this run will not be saved while that lasts.` } : m.saved ? { confirm: `Start ${m.name} again? Its saved run is erased. The Unending Works and your other maps are kept.` } : {}) });
   }
   return out;
 }

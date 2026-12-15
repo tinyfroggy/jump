@@ -16,7 +16,7 @@ import { exportJson, events } from './chapter/analytics.js';
 import { exportJson as worksExportJson, events as worksEvents, flushAnalytics as worksFlush } from './works/playdata/analytics.js';
 import { startObserving, observe, settleObserver, trackError } from './works/playdata/observe.js';
 import { fmtTime } from './chapter/render.js';
-import { startWorks, persistWorks, worksMaps, hasSave as worksHasSave, hasUnsupportedSave as worksHasUnsupportedSave, saveSummary as worksSaveSummary, devEnterRoom as worksEnterRoom, openUi as worksOpenUi, MODE as WORKS_MODE, WORKS_ROOMS, GUN_IDS } from './works/run.js';
+import { startWorks, persistWorks, worksMaps, hasSave as worksHasSave, hasUnsupportedSave as worksHasUnsupportedSave, hasCorruptSave as worksHasCorruptSave, hasUnreadableSave as worksHasUnreadableSave, saveSummary as worksSaveSummary, devEnterRoom as worksEnterRoom, openUi as worksOpenUi, MODE as WORKS_MODE, WORKS_ROOMS, GUN_IDS } from './works/run.js';
 import './works/view/ui.js'; // The Unending Works: keyboard / mouse / controller input for its screens
 import { installBestiary } from './works/world/bestiary.js';
 import { setDirection, DIRECTIONS } from './env/direction.js';
@@ -203,7 +203,11 @@ const menuActions = {
   // The Unending Works (js/works/run.js). New Game asks first when a save exists (js/ui/menu.js).
   worksSaved: () => worksHasSave(),
   worksUnsupported: () => worksHasUnsupportedSave(),
+  worksCorrupt: () => worksHasCorruptSave(),
+  worksUnreadable: () => worksHasUnreadableSave(),
   worksMapUnsupported: id => worksHasUnsupportedSave(id),
+  worksMapCorrupt: id => worksHasCorruptSave(id),
+  worksMapUnreadable: id => worksHasUnreadableSave(id),
   worksInfo: () => worksSaveSummary(),
   worksContinue: () => { leaveTraining(); startWorks(world, 'continue'); },
   worksNew: () => { leaveTraining(); startWorks(world, 'new'); },
