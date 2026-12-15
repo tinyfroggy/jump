@@ -344,12 +344,57 @@ export function uniqueSpriteName(sprites, base) {
 const NAME_RE = /^[a-z][a-z0-9_]{0,31}$/;
 const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
 const HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+// The catalogues and ranges the author gate enforces (js/works/custom/custom.js,
+// tools/works/custom-apply.mjs): an imported foe/block/reskin the gate would refuse is
+// left out here with a note, never imported silently into an unsaveable editor (E4-6).
+const FOE_BASES = ['crawler', 'sentry', 'pod', 'charger', 'drifter', 'bulwark'];
+const BLOCK_BASES = ['#', '=', 'X', 'Y', '^', 'v', '<', '>', '~', '.'];
+const RESKIN_TARGET_RE = /^[a-z][a-z0-9_]*$/i;
+const BOSS_MOVE_IDS = ['wait', 'shoot', 'fan', 'ring', 'rain', 'charge', 'slam', 'hunt'];
+const foeRangeBad = f => !FOE_BASES.includes(f.base)
+  || (f.name != null && typeof f.name !== 'string')
+  || (f.size != null && !(Number.isInteger(f.size) && f.size >= 1 && f.size <= 4))
+  || (f.hp != null && !(Number.isFinite(f.hp) && f.hp >= 1 && f.hp <= 999))
+  || (f.speed != null && !(Number.isFinite(f.speed) && f.speed >= 0.5 && f.speed <= 2))
+  || (f.damage != null && !(Number.isInteger(f.damage) && f.damage >= 1 && f.damage <= 3));
+const fightBad = f => {
+  if (f.fight == null) return false;
+  if (!f.boss) return true;
+  const ph = f.fight && f.fight.phases;
+  if (!isObj(f.fight) || !Array.isArray(ph) || ph.length < 1 || ph.length > 3) return true;
+  let prev = Infinity;
+  for (let i = 0; i < ph.length; i++) {
+    const p = ph[i];
+    if (!isObj(p) || !Number.isFinite(p.from) || (i === 0 && p.from !== 1)
+      || (i > 0 && !(p.from >= 0.05 && p.from <= 0.95)) || !(p.from < prev)) return true;
+    prev = p.from;
+    if (!Array.isArray(p.moves) || !p.moves.length || p.moves.length > 12) return true;
+    if (p.moves.some(m => !isObj(m) || !BOSS_MOVE_IDS.includes(m.move)
+      || (m.wait != null && !(Number.isFinite(m.wait) && m.wait >= 0 && m.wait <= 3)))) return true;
+  }
+  return false;
+};
 // A drawing the game and this editor can both paint: frames are non-empty grids of one size
 // (E3-3: a zero-width row made createImageData throw every frame), palette colours are hex or
 // transparent, and fps is a usable number when named (E3-12).
+const ANIM_STATES = ['idle', 'move', 'windup', 'attack', 'hurt'];
+const animOk = s => {
+  const n = Array.isArray(s.frames) ? s.frames.length : 0;
+  if (s.tags != null) {
+    if (!isObj(s.tags)) return false;
+    for (const [k, v] of Object.entries(s.tags))
+      if (!ANIM_STATES.includes(k) || !Array.isArray(v) || v.length !== 2 || !v.every(Number.isInteger) || v[0] < 0 || v[1] < v[0] || v[1] >= n) return false;
+  }
+  if (s.durations != null) {
+    if (!Array.isArray(s.durations) || s.durations.length > n) return false;
+    if (s.durations.some(d => d != null && !(Number.isInteger(d) && d >= 20 && d <= 5000))) return false;
+  }
+  return true;
+};
 const isSprite = s => isObj(s) && isObj(s.palette)
   && Object.values(s.palette).every(v => v === null || (typeof v === 'string' && HEX_RE.test(v)))
   && (s.fps === undefined || (Number.isFinite(s.fps) && s.fps > 0))
+  && animOk(s)
   && Array.isArray(s.frames) && s.frames.length > 0
   && s.frames.every(f => Array.isArray(f) && f.length > 0 && f.every(r => typeof r === 'string' && r.length > 0 && r.length === f[0].length))
   && s.frames.every(f => f[0].length === s.frames[0][0].length && f.length === s.frames[0].length);
@@ -393,6 +438,8 @@ export function importArtSections(current, incoming) {
     for (const [k, b] of Object.entries(isObj(d.blocks) ? d.blocks : {})) {
       if (k === '__proto__') { notes.push('block "__proto__" was left out: that name cannot be used'); continue; }
       if (!isObj(b) || typeof b.art !== 'string') { notes.push(`block "${k}" was left out: it is broken`); continue; }
+      if (!NAME_RE.test(k)) { notes.push(`block "${k}" was left out: that name cannot be used`); continue; }
+      if (!BLOCK_BASES.includes(b.base)) { notes.push(`block "${k}" was left out: it acts like '${b.base}', which is not a known tile`); continue; }
       if (Object.hasOwn(blocks, k)) { notes.push(`block "${k}" was left out: you already have a block with that name`); continue; }
       const art = follows(b.art);
       if (!art || !Object.hasOwn(sprites, art)) { notes.push(`block "${k}" was left out: its drawing "${b.art}" was not imported`); continue; }
@@ -401,6 +448,7 @@ export function importArtSections(current, incoming) {
     for (const [k, v] of Object.entries(isObj(d.reskins) ? d.reskins : {})) {
       if (k === '__proto__') { notes.push(`redrawn game art "${k}" was left out: that name cannot be used`); continue; }
       if (typeof v !== 'string') { notes.push(`redrawn game art "${k}" was left out: it is broken`); continue; }
+      if (!RESKIN_TARGET_RE.test(k)) { notes.push(`redrawn game art "${k}" was left out: that is not a game picture or enemy name`); continue; }
       if (Object.hasOwn(reskins, k)) { notes.push(`redrawn game art "${k}" was left out: you already redraw that`); continue; }
       const art = follows(v);
       if (!art) { notes.push(`redrawn game art "${k}" was left out: its drawing "${v}" was not imported`); continue; }
@@ -409,8 +457,12 @@ export function importArtSections(current, incoming) {
     for (const [gl, f] of Object.entries(isObj(d.foes) ? d.foes : {})) {
       if (!/^[1-9]$/.test(gl) || !isObj(f)) { notes.push(`enemy ${gl} was left out: it is broken`); continue; }
       if (Object.hasOwn(foes, gl)) { notes.push(`enemy ${gl} (${f.name || 'theirs'}) was left out: you already have an enemy in slot ${gl}`); continue; }
+      if (foeRangeBad(f)) { notes.push(`enemy ${gl} (${f.name || 'theirs'}) was left out: its behaviour, health, size, speed or damage would not pass the checks`); continue; }
+      if (fightBad(f)) { notes.push(`enemy ${gl} (${f.name || 'theirs'}) was left out: its boss fight plan would not pass the checks`); continue; }
       const copy = cloneJson(f);
-      if (typeof copy.sprite === 'string') {
+      if (copy.sprite != null && typeof copy.sprite !== 'string') { notes.push(`enemy ${gl} (${f.name || 'theirs'}) was left out: its drawing should be a name`); continue; }
+      if (copy.sprite === '') delete copy.sprite; // "" means keep the base art: no drawing named (E4-6)
+      else if (typeof copy.sprite === 'string') {
         const art = follows(copy.sprite);
         if (!art) { notes.push(`enemy ${gl} (${f.name || 'theirs'}) was left out: its drawing "${copy.sprite}" was not imported`); continue; }
         copy.sprite = art;

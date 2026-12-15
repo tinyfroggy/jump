@@ -194,32 +194,67 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
   // across worlds (that turned a main-map room into a conflict on the cave start room).
   const worldOfRoom = r => (isObj(r) && typeof r.world === 'string' && r.world ? r.world : 'main');
   const samePlace = (a, b) => isObj(a) && isObj(b) && same(a.rects, b.rects) && worldOfRoom(a) === worldOfRoom(b);
+  const placeKey = r => JSON.stringify([worldOfRoom(r), r && r.rects]);
+  const rectsOverlap = (ra, rb) => Array.isArray(ra) && Array.isArray(rb)
+    && ra.some(([x, y, w, h]) => rb.some(([X, Y, W, H]) => x < X + W && x + w > X && y < Y + H && y + h > Y));
+  const overlapsPlace = (a, b) => isObj(a) && isObj(b) && worldOfRoom(a) === worldOfRoom(b) && rectsOverlap(a.rects, b.rects);
   const ids = new Set([...shipped, ...Object.keys(mine.rooms), ...Object.keys(th.rooms)]);
-  const roomTo = new Map(), usedExisting = new Set();
+  const takenIds = new Set([...shipped, ...Object.keys(mine.rooms)]); // ids a kept room may not take
+  const roomTo = new Map(), usedExisting = new Set(), droppedRooms = new Set(), acceptedTheirs = [];
+  // Every place already claimed in the output, by the room id that holds it: mine first, then
+  // theirs as they are accepted. A room of theirs on a claimed place is that room (E4-3),
+  // never a second room on the same cells the author gate would refuse.
+  const claimedPlace = new Map();
+  for (const [mid, mr] of Object.entries(mine.rooms)) if (!claimedPlace.has(placeKey(mr))) claimedPlace.set(placeKey(mr), mid);
   for (const [id, r] of Object.entries(th.rooms)) {
     const m = has(mine.rooms, id) ? mine.rooms[id] : undefined;
-    if (!m || same(m, r) || samePlace(m, r)) { if (m) usedExisting.add(id); continue; }
+    if (m && (same(m, r) || samePlace(m, r))) { usedExisting.add(id); claimedPlace.set(placeKey(r), id); continue; }
     // Already merged under a different id? Rects are the room's place (a room id in a different
-    // place is a different room, above), so the same rects under another id is the same room;
-    // step 4 then keeps or takes its tiles exactly as for a same-id room. Two output rooms may
-    // share the same rects, though: recognise the exact same room content first, and never hand
-    // the same existing room to two of theirs rooms (E3-1: the second room then followed its
-    // door to the wrong room and reported a false conflict).
+    // place is a different room, above), so the same rects under another id is the same room,
+    // whether or not this id exists in mine (E4-3); step 4 then keeps or takes its tiles exactly
+    // as for a same-id room. Two output rooms may share the same rects, though: recognise the
+    // exact same room content first, and never hand the same existing room to two of theirs
+    // rooms (E3-1: the second room then followed its door to the wrong room and reported a
+    // false conflict) - the second instead follows the room that already claimed the place.
     const candidates = Object.entries(mine.rooms).filter(([mid, mr]) => mid !== id && !usedExisting.has(mid) && samePlace(mr, r));
     const existing = candidates.find(([, mr]) => same(mr, r)) || candidates[0];
-    if (existing) { roomTo.set(id, existing[0]); usedExisting.add(existing[0]); continue; }
+    if (existing) { roomTo.set(id, existing[0]); usedExisting.add(existing[0]); claimedPlace.set(placeKey(r), existing[0]); continue; }
+    if (claimedPlace.has(placeKey(r))) {
+      const to = claimedPlace.get(placeKey(r));
+      roomTo.set(id, to); droppedRooms.add(id);
+      notes.push(`new room ${id} (theirs, ${r.name}): the same place as ${to}, so it was left out`);
+      continue;
+    }
+    // Partly on a place already claimed: a conflicting version of that room, not a new one.
+    const overlapMine = Object.entries(mine.rooms).find(([mid, mr]) => mid !== id && !usedExisting.has(mid) && overlapsPlace(mr, r));
+    if (overlapMine) { roomTo.set(id, overlapMine[0]); usedExisting.add(overlapMine[0]); claimedPlace.set(placeKey(r), overlapMine[0]); continue; }
+    const overlapTheirs = acceptedTheirs.find(a => a.world === worldOfRoom(r) && rectsOverlap(a.rects, r.rects));
+    if (overlapTheirs) {
+      roomTo.set(id, overlapTheirs.outId); droppedRooms.add(id);
+      notes.push(`new room ${id} (theirs, ${r.name}): it overlaps ${overlapTheirs.outId}, so it was left out`);
+      continue;
+    }
+    // A brand-new id nobody else has: kept as it is, no rename needed.
+    if (!takenIds.has(id)) {
+      claimedPlace.set(placeKey(r), id);
+      acceptedTheirs.push({ world: worldOfRoom(r), rects: r.rects, outId: id });
+      continue;
+    }
     const letter = id[0];
     if (!letter) continue;
     // A room id is a district letter A, B or C and a number 1-99: when the district is full
     // there is no next free id (E3-7 minted A100, which no save can ever accept), so the room
     // is left out with a note, exactly as a foe is when all nine slots are used.
     let free = null;
-    if (/^[ABC]$/.test(letter)) for (let n = 1; n <= 99 && !free; n++) if (!ids.has(`${letter}${n}`)) free = `${letter}${n}`;
+    if (/^[ABC]$/.test(letter)) for (let n = 1; n <= 99 && !free; n++) if (!takenIds.has(`${letter}${n}`) && !ids.has(`${letter}${n}`)) free = `${letter}${n}`;
     if (!free) { roomTo.set(id, null); notes.push(`new room ${id} (theirs, ${r.name}): no free room id in district ${letter}, so it was left out`); continue; }
-    roomTo.set(id, free); ids.add(free);
+    roomTo.set(id, free); ids.add(free); takenIds.add(free);
+    claimedPlace.set(placeKey(r), free);
+    acceptedTheirs.push({ world: worldOfRoom(r), rects: r.rects, outId: free });
     notes.push(`new room ${id} (theirs, ${r.name}) is now ${free}`);
   }
   if (roomTo.size) {
+    for (const id of droppedRooms) { delete th.rooms[id]; delete th.scenery[id]; delete th.overrides[id]; }
     const rid = id => (typeof id === 'string' && roomTo.has(id)) ? roomTo.get(id) : id;
     const remap = obj => Object.fromEntries(Object.entries(obj).map(([id, v]) => [rid(id), v]).filter(([k]) => k !== null));
     th.rooms = remap(th.rooms);
