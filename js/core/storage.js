@@ -25,20 +25,53 @@ function store() {
   try { return globalThis.localStorage || null; } catch { return null; }
 }
 
+// Keys whose tombstone write failed in this session (quota): the removal is remembered
+// in memory so the legacy value cannot resurface on the next read here. A later
+// successful write (sset) or tombstone (sremove) clears the entry.
+const failedTombstones = new Set();
+
+// The state of one physical storage slot, with no legacy fall-through. A present
+// value always wins over an in-memory failed tombstone (the write landed somehow).
+function slotState(slot) {
+  const s = store();
+  if (!s) return { status: 'unavailable', value: null };
+  let v;
+  try { v = s.getItem(slot.physical); } catch { return { status: 'unavailable', value: null }; }
+  if (v === TOMB) return { status: 'tombstone', value: null };
+  if (v !== null) {
+    if (!slot.legacy) failedTombstones.delete(slot.logical);
+    return { status: 'present', value: v };
+  }
+  if (!slot.legacy && failedTombstones.has(slot.logical)) return { status: 'tombstone', value: null };
+  return { status: 'absent', value: null };
+}
+
+// The slots a JSON record may live in, newest build first: namespaced main, namespaced
+// stage, then the legacy seed (main, then stage). With no namespace (Node harness) the
+// bare main and stage are the only slots, as before.
+function jsonSlots(key) {
+  const n = storageNs();
+  if (!n) return [
+    { physical: key, logical: key, legacy: false },
+    { physical: `${key}~stage`, logical: `${key}~stage`, legacy: false },
+  ];
+  return [
+    { physical: n + key, logical: key, legacy: false },
+    { physical: `${n}${key}~stage`, logical: `${key}~stage`, legacy: false },
+    { physical: key, logical: key, legacy: true },
+    { physical: `${key}~stage`, logical: `${key}~stage`, legacy: true },
+  ];
+}
+
 // A read that says what happened: 'present' (value), 'absent' (never written), 'tombstone'
 // (explicitly removed under the namespace) or 'unavailable' (storage threw or is missing).
 // Callers that must never mistake "could not read" for "nothing there" (the Works save) use
 // this; sget keeps the old null-for-everything-else contract.
 export function sgetState(key) {
-  const s = store();
-  if (!s) return { status: 'unavailable', value: null };
-  try {
-    const n = storageNs(), own = s.getItem(n + key);
-    if (own === TOMB) return { status: 'tombstone', value: null };
-    if (own !== null || !n) return own === null ? { status: 'absent', value: null } : { status: 'present', value: own };
-    const legacy = s.getItem(key);
-    return legacy === null ? { status: 'absent', value: null } : { status: 'present', value: legacy };
-  } catch { return { status: 'unavailable', value: null }; }
+  const slots = jsonSlots(key);
+  const own = slotState(slots[0]);
+  if (own.status !== 'absent' || slots.length < 3) return own;
+  return slotState(slots[2]); // no namespaced main: the legacy seed (read-only)
 }
 
 export function sget(key) {
@@ -49,30 +82,55 @@ export function sget(key) {
 export function sset(key, value) {
   const s = store();
   if (!s) return false;
-  try { s.setItem(storageNs() + key, String(value)); return true; } catch { return false; }
+  try { s.setItem(storageNs() + key, String(value)); failedTombstones.delete(key); return true; } catch { return false; }
 }
 
+// Removes a record. Returns whether the removal is known to hold: under a namespace
+// that means the tombstone landed — if quota refused it, the namespaced slot is freed
+// and the (tiny) tombstone retried once, and if that still fails the removal is
+// remembered in memory (failedTombstones) so the legacy value cannot resurface here.
 export function sremove(key) {
   const s = store();
-  if (!s) return;
-  try {
-    const n = storageNs();
-    if (n) s.setItem(n + key, TOMB);
-    else s.removeItem(key);
-  } catch { /* storage unavailable */ }
+  if (!s) { failedTombstones.add(key); return false; }
+  const n = storageNs();
+  if (!n) {
+    try { s.removeItem(key); failedTombstones.delete(key); return true; } catch { failedTombstones.add(key); return false; }
+  }
+  try { s.setItem(n + key, TOMB); failedTombstones.delete(key); return true; } catch { /* retry below */ }
+  try { s.removeItem(n + key); } catch { /* storage unavailable */ }
+  try { s.setItem(n + key, TOMB); failedTombstones.delete(key); return true; } catch { failedTombstones.add(key); return false; }
+}
+
+// A token identifying the main slot's current state (present raw text, tombstone,
+// absent or unavailable). A writer that captured the token at load can pass it to
+// ssetJson to refuse overwriting a record another tab changed underneath it: the
+// check is re-read at write time, so it also catches writes from a closing tab. The
+// stage slot is deliberately not part of the token: a failed write from this writer
+// leaves its own stage copy behind, and that must not block its own retry.
+export function storageToken(key) {
+  const st = slotState(jsonSlots(key)[0]);
+  return `${st.status}:${st.value ?? ''}`;
 }
 
 // Atomic-enough write for a JSON record: serialise first (a throw leaves the old record), write a
 // staging copy, then the record, then drop the staging copy. A reader that finds a parse failure in
-// the record falls back to the staging copy (sgetJson).
-export function ssetJson(key, value) {
+// the record falls back to the staging copy (sgetJson). When storage cannot fit two copies the
+// staging write fails first; then the main record is written directly — a non-atomic write beats
+// no write at all. expectedToken (see storageToken) refuses the write entirely when the main
+// record moved since the caller loaded it.
+export function ssetJson(key, value, expectedToken = undefined) {
   let text;
   try { text = JSON.stringify(value); } catch { return false; }
-  if (!sset(`${key}~stage`, text)) return false;
+  if (expectedToken !== undefined && storageToken(key) !== expectedToken) return false;
+  if (sset(`${key}~stage`, text)) {
+    const ok = sset(key, text);
+    // Only drop the staging copy once the main record is known-good: if the main write died
+    // part-way, the stage copy is the complete new record and must survive for recovery.
+    if (ok) sremove(`${key}~stage`);
+    return ok;
+  }
   const ok = sset(key, text);
-  // Only drop the staging copy once the main record is known-good: if the main write died
-  // part-way, the stage copy is the complete new record and must survive for recovery.
-  if (ok) sremove(`${key}~stage`);
+  if (ok) sremove(`${key}~stage`); // clear any partial stage copy; best effort
   return ok;
 }
 
@@ -83,8 +141,8 @@ export function ssetJson(key, value) {
 // nothing usable was found).
 export function sgetJsonState(key, accept = null) {
   let unavailable = false, invalid = false;
-  for (const [i, k] of [key, `${key}~stage`].entries()) {
-    const st = sgetState(k);
+  for (const [i, slot] of jsonSlots(key).entries()) {
+    const st = slotState(slot);
     if (st.status === 'unavailable') { unavailable = true; continue; }
     if (st.status === 'tombstone') {
       if (i === 0) return { status: 'absent', value: null };
