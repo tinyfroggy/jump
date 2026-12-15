@@ -167,6 +167,18 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
     // this merge (E5-4: with identical duplicate blocks, the first match is the wrong twin
     // on a re-merge when the first merge kept each twin under its own name).
     const candidates = sameDrawingKeys(mine.blocks, b, 'art');
+    // E6-3: a block whose own (desired) name is already mine with this content keeps that
+    // name, even when an identical twin block of theirs claimed it first. On a re-merge the
+    // sprite recognition can change (an identical drawing is found under a different name
+    // than the first merge chose), so twins that the first merge collapsed onto one block
+    // can want different names here; following the shared name keeps the merge idempotent
+    // instead of duplicating the block under a fresh name (and stops a twin stealing the
+    // name a later block wants).
+    if (candidates.includes(desired)
+      && (!claimedBlocks.has(desired)
+        || [...blockTo.entries()].some(([tn, to]) => to === desired && tn !== n && sameDrawing(th.blocks[tn], b, 'art')))) {
+      blockTo.set(n, desired); claimedBlocks.add(desired); continue;
+    }
     const existing = candidates.find(k => !claimedBlocks.has(k));
     if (existing) { blockTo.set(n, existing); claimedBlocks.add(existing); continue; } // already merged under that name
     if (!has(mine.blocks, desired)) {

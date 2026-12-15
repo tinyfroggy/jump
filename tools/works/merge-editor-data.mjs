@@ -38,7 +38,14 @@ for (const a of args) if (a.startsWith('--') && !KNOWN_FLAGS.has(a)) {
   console.error(`merge-editor-data: unknown option "${a}" (try --help)`);
   process.exit(2);
 }
-const file = args.find(a => !a.startsWith('--'));
+const positional = args.filter(a => !a.startsWith('--'));
+// One work file only (E6-2): a second positional used to be silently ignored, so a merge
+// could appear to accept both files while adding only the first.
+if (positional.length > 1) {
+  console.error(`merge-editor-data: only one work file can be added at a time (got "${positional[0]}" and "${positional[1]}"); run it once per file`);
+  process.exit(2);
+}
+const file = positional[0];
 if (!file || args.includes('--help')) {
   console.log(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').filter(l => l.startsWith('//')).map(l => l.slice(3)).join('\n'));
   process.exit(file ? 0 : 2);
@@ -61,8 +68,13 @@ const readAdded = text => {
   // The shipped rooms and this copy's own rooms are known here, so doors, overrides and art
   // layers naming rooms that are neither are refused up front (E3-11), not at save time.
   const shippedTrue = Object.keys(RECTS).filter(id => !(base.rooms || {})[id]);
+  // What this copy already has (E6-1): added work may place this copy's own enemies or add
+  // rooms to a separate map this copy already started, exactly as the browser imports in
+  // the Room and Home editors allow. The merged result is checked by the author tool below.
+  const knownFoes = Object.keys(base.foes || {});
+  const knownWorldStarts = Object.values(base.rooms || {}).filter(r => r && r.start === true && typeof r.world === 'string' && r.world !== 'main').map(r => r.world);
   const knownCheck = candidate => {
-    const errs = validateShareData(candidate, { shippedRooms: shippedTrue, knownRooms: [...shippedTrue, ...Object.keys(base.rooms || {})], knownSprites: Object.keys(base.sprites || {}), knownBlocks: Object.keys(base.blocks || {}) });
+    const errs = validateShareData(candidate, { shippedRooms: shippedTrue, knownRooms: [...shippedTrue, ...Object.keys(base.rooms || {})], knownSprites: Object.keys(base.sprites || {}), knownBlocks: Object.keys(base.blocks || {}), knownFoes, knownWorldStarts });
     if (errs.length) throw new Error(errs.join('\n'));
   };
   const shared = parseShareFile(body);
@@ -74,7 +86,7 @@ const readAdded = text => {
   const hasSection = isObj(parsed) && (KEYS.slice(1).some(k => k in parsed));
   if (!hasSection) throw new Error('that is not editor data: it has no rooms, drawings, enemies, blocks or doors to add');
   if (parsed.version !== undefined && parsed.version !== 1) throw new Error(shared.errors[0] || 'that file version is broken');
-  const errors = validateShareData(parsed, { knownBlocks: Object.keys(base.blocks || {}) });
+  const errors = validateShareData(parsed, { knownBlocks: Object.keys(base.blocks || {}), knownFoes, knownWorldStarts });
   if (errors.length) throw new Error(errors.join('\n'));
   // Sections present but holding nothing ({"rooms":{}}) add no work: refuse them plainly
   // instead of reporting a successful empty merge (E3-11), as parseShareFile does.

@@ -407,6 +407,17 @@ const isSprite = s => isObj(s) && isObj(s.palette)
   && s.frames.every(f => Array.isArray(f) && f.length > 0 && f.every(r => typeof r === 'string' && r.length > 0 && r.length === f[0].length))
   && s.frames.every(f => f[0].length === s.frames[0][0].length && f.length === s.frames[0].length);
 const cloneJson = o => JSON.parse(JSON.stringify(o));
+// Deep equality ignoring object key order (a saved drawing may list its fields in a
+// different order than the copy built here).
+const sameJson = (a, b) => {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameJson(v, b[i]));
+  if (isObj(a) && isObj(b)) {
+    const ka = Object.keys(a), kb = Object.keys(b);
+    return ka.length === kb.length && ka.every(k => Object.hasOwn(b, k) && sameJson(a[k], b[k]));
+  }
+  return false;
+};
 
 // Add an imported file's drawings, enemies, blocks and reskins to the current sections, without
 // changing either input. A drawing whose name is taken lands under the next free name, and every
@@ -425,9 +436,28 @@ export function importArtSections(current, incoming) {
   for (const [k, s] of Object.entries(isObj(spritesIn) ? spritesIn : {})) {
     if (k === '__proto__') { notes.push('drawing "__proto__" was left out: that name cannot be used'); continue; }
     if (!isSprite(s)) { notes.push(`drawing "${k}" was left out: it is broken`); continue; }
-    const nm = uniqueSpriteName(sprites, NAME_RE.test(k) ? k : 'imported');
     const copy = {};
     for (const f of ['palette', 'frames', 'fps', 'facesLeft', 'kind', 'tags', 'durations']) if (s[f] !== undefined) copy[f] = cloneJson(s[f]);
+    const baseName = NAME_RE.test(k) ? k : 'imported';
+    // Re-importing the same file is a no-op for drawings (E6-5): an identical drawing already
+    // here — under this name, or under the _2/_3 name an earlier import chose for it — is
+    // recognised instead of minting a fresh duplicate each time. References follow to it.
+    let existing = null;
+    if (Object.hasOwn(sprites, baseName) && sameJson(sprites[baseName], copy)) existing = baseName;
+    else if (Object.hasOwn(sprites, baseName)) {
+      const stem = baseName.replace(/_\d+$/, '');
+      for (let i = 2; ; i++) {
+        const suf = `_${i}`, cand = stem.slice(0, Math.max(0, 32 - suf.length)) + suf;
+        if (!Object.hasOwn(sprites, cand)) break;
+        if (sameJson(sprites[cand], copy)) { existing = cand; break; }
+      }
+    }
+    if (existing) {
+      rename.set(k, existing);
+      if (existing !== k) notes.push(`drawing "${k}" is already here as "${existing}"`);
+      continue;
+    }
+    const nm = uniqueSpriteName(sprites, baseName);
     sprites[nm] = copy;
     if (nm !== k) notes.push(`drawing "${k}" was imported as "${nm}"`);
     rename.set(k, nm);
@@ -517,11 +547,16 @@ export function blocksUsingArt(data, n) {
 // Renames may leave saved scenery pointing at the old name (E4-9): scenery pictures named by
 // their art, and scenery tiles named by their block (a same-name block follows its drawing).
 export function followRenamesInScenery(scenery, renamed) {
-  if (!isObj(scenery) || !isObj(renamed)) return scenery;
+  if (!isObj(scenery) || !renamed || typeof renamed !== 'object') return scenery;
+  // Own-property lookup only (a Map works too): a drawing/block called "constructor" is legal,
+  // and renamed['constructor'] on a plain object would be the inherited Object function (E6-4).
+  const to = name => typeof name !== 'string' ? null
+    : renamed instanceof Map ? (renamed.has(name) ? renamed.get(name) : null)
+    : Object.hasOwn(renamed, name) ? renamed[name] : null;
   for (const sc of Object.values(scenery)) {
     if (!isObj(sc)) continue;
-    if (Array.isArray(sc.items)) for (const it of sc.items) if (isObj(it) && renamed[it.art]) it.art = renamed[it.art];
-    if (isObj(sc.tiles)) for (const k of Object.keys(sc.tiles)) if (renamed[sc.tiles[k]]) sc.tiles[k] = renamed[sc.tiles[k]];
+    if (Array.isArray(sc.items)) for (const it of sc.items) { const n = isObj(it) ? to(it.art) : null; if (typeof n === 'string' && n) it.art = n; }
+    if (isObj(sc.tiles)) for (const k of Object.keys(sc.tiles)) { const n = to(sc.tiles[k]); if (typeof n === 'string' && n) sc.tiles[k] = n; }
   }
   return scenery;
 }
@@ -537,7 +572,7 @@ export function applyDrawingRename(data, oldName, newName) {
   }
   if (isObj(data.foes)) for (const f of Object.values(data.foes)) if (isObj(f) && f.sprite === oldName) f.sprite = newName;
   if (isObj(data.blocks)) {
-    const sameName = data.blocks[oldName];
+    const sameName = Object.hasOwn(data.blocks, oldName) ? data.blocks[oldName] : undefined;
     for (const b of Object.values(data.blocks)) if (isObj(b) && b.art === oldName) b.art = newName;
     if (sameName) {
       delete data.blocks[oldName];
