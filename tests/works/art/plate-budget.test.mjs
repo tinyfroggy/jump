@@ -16,6 +16,7 @@ import {
   makePlateBudget, makePlateCache, plateGet, plateSet,
   PLATE_GLOBAL_BUDGET_BYTES, PLATE_PER_CACHE_BYTES, worksPlateBudget,
 } from '../../../js/works/art/plate-cache.js';
+import { canvasBytes } from '../../../js/core/art.js';
 
 const cam0 = { x: 0, y: 0 };
 const deep = () => new Proxy(function () {}, {
@@ -55,6 +56,41 @@ test('R5-1: touring many rooms keeps the shared Works plate total within the glo
     `shared Works plate bytes ${worksPlateBudget.bytes} <= ${PLATE_GLOBAL_BUDGET_BYTES} after a tour`);
   assert.ok(PLATE_GLOBAL_BUDGET_BYTES < 4 * PLATE_PER_CACHE_BYTES,
     'the global cap is below the old four independent 32 MiB budgets summed');
+});
+
+test('R6-2: canvasBytes counts canvases in Maps/Sets and beside a .canvas, once each', () => {
+  const c = (w, h) => ({ width: w, height: h, getContext: () => ({}) });
+  const big = c(100, 100), small = c(50, 50); // 40000 and 10000 bytes at 4 B/px
+  assert.equal(canvasBytes({ canvas: big, other: small }), 50000, 'a sibling canvas beside .canvas is counted (the .canvas early-return dropped it)');
+  assert.equal(canvasBytes({ m: new Map([['k', big]]) }), 40000, 'a canvas held in a Map is counted');
+  assert.equal(canvasBytes({ s: new Set([big]) }), 40000, 'a canvas held in a Set is counted');
+  assert.equal(canvasBytes(new Map([['a', big], ['b', small]])), 50000, 'a top-level Map of canvases is counted');
+  assert.equal(canvasBytes([new Set([big]), { x: small }]), 50000, 'Map/Set canvases nested in arrays/objects are counted');
+
+  const shared = { a: big, b: big };
+  shared.self = shared;
+  assert.equal(canvasBytes(shared), 40000, 'a shared canvas is counted once and cycles terminate');
+
+  // Plane-helper shape (districts/common.js): counted once through .canvas; its frame/context
+  // refs point at the whole world and must never be walked into.
+  const plane = { canvas: big, g: { canvas: big }, f: { level: { canvas: small } }, w: 100, h: 100 };
+  assert.equal(canvasBytes(plane), 40000, 'plane helper counts its canvas once, without walking f/g into the world');
+  assert.equal(canvasBytes({ planes: [plane] }), 40000, 'a bake state of plane helpers counts each plane canvas once');
+
+  // A canvas carrying another canvas as an expando (look.js ECHO.rim pattern).
+  const host = c(10, 10);
+  host.rim = small;
+  assert.equal(canvasBytes(host), 400 + 10000, 'a canvas held as an expando of another canvas is counted');
+
+  // Budget consequence: a Map-held oversized plate is accounted, so a second entry evicts it.
+  const budget = makePlateBudget(4096);
+  const a = makePlateCache(budget, 2048), b = makePlateCache(budget, 2048);
+  const held = { m: new Map([['k', big]]) };
+  plateSet(a, 'held', held);
+  assert.equal(plateGet(a, 'held'), held, 'a lone oversized plate is still kept');
+  plateSet(b, 'small', c(16, 16));
+  assert.ok(plateGet(b, 'small') !== undefined, 'just-inserted small plate survives');
+  assert.equal(plateGet(a, 'held'), undefined, 'Map-held plate was byte-accounted (40000 > 4096 budget) and evicted');
 });
 
 test('R5-1 unit: the shared budget evicts the globally oldest plate across caches and promotes re-sets', () => {

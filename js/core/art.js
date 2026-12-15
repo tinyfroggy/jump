@@ -51,16 +51,30 @@ export function makeCanvas(w, h) {
 
 const isCanvas = v => !!v && typeof v === 'object' && Number.isFinite(v.width) && Number.isFinite(v.height) && v.width > 0 && v.height > 0 && typeof v.getContext === 'function';
 // Estimated backing-store bytes of every canvas reachable from v: a canvas itself, or a plain
-// object/array holding canvases (room bake state). Plane helpers in bake state carry w/h plus a
-// .canvas, so they are counted once through .canvas and never walked into (their frame context
-// references the whole world). Used to cap plate caches by bytes rather than by entry count.
+// object/array/Map/Set holding canvases (room bake state). Every reachable canvas is counted
+// exactly once (the seen set dedupes aliases and cycles), including a second canvas stored
+// beside a .canvas and canvases held in a Map/Set, which Object.values() cannot see (R6-2).
+// The one deliberate blind spot is a plane helper's frame/context refs: district plane helpers
+// (js/works/art/districts/common.js) carry their canvas plus `f` (the frame, which references
+// the whole world) and `g` (its 2d context, which points back at the same canvas), so those two
+// keys are never walked into. Their canvas is still counted through the .canvas entry.
+// Used to cap plate caches by bytes rather than by entry count.
 export function canvasBytes(v, seen = new Set()) {
   if (!v || typeof v !== 'object' || seen.has(v)) return 0;
   seen.add(v);
-  if (isCanvas(v)) return v.width * v.height * 4;
-  if (isCanvas(v.canvas)) { seen.add(v.canvas); return v.canvas.width * v.canvas.height * 4; }
-  let n = 0;
-  for (const child of Array.isArray(v) ? v : Object.values(v)) n += canvasBytes(child, seen);
+  let n = isCanvas(v) ? v.width * v.height * 4 : 0;
+  let children;
+  if (Array.isArray(v)) children = v;
+  else if (v instanceof Map) children = [...v.keys(), ...v.values()];
+  else if (v instanceof Set) children = v.values();
+  else {
+    children = [];
+    for (const [k, child] of Object.entries(v)) {
+      if (k === 'f' || k === 'g') continue; // plane-helper frame/context refs: see above
+      children.push(child);
+    }
+  }
+  for (const child of children) n += canvasBytes(child, seen);
   return n;
 }
 
