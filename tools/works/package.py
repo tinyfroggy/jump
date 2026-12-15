@@ -16,7 +16,10 @@ outside the list can slip in):
 Excluded everywhere: .git, node_modules, caches, dotfiles, secrets (.env, keys, credentials),
 private saves, analytics exports, temporary frame folders, and the brief / planning files
 (M4.md, MASTER-PLAN.md, BIT-TASKS.md, JUMP-CURRENT-STATE.md, anything from an attachments folder).
-Local paths inside text evidence are replaced by <repo> / <home> / <tmp>.
+Local paths inside shipped text are replaced by <repo> / <home> / <tmp> (any user's
+home folder, not only the operator's), symlinks are never followed, and a leak check
+over every shipped text file refuses the build if a home path or personal e-mail
+survives (tests/ fixtures, which hold synthetic samples by design, are exempt).
 Generated here: MANIFEST.txt (path, bytes, sha256 of every other file) and SHA256SUMS.txt.
 Deterministic: sorted entries, fixed timestamps. Run tools/works/verify-package.py afterwards.
 """
@@ -76,10 +79,29 @@ def excluded(rel):
     return None
 
 
-def scrub(b):
+HOME_RE = re.compile(rb'/+(?:home|Users)/+[A-Za-z0-9._-]+', re.I)
+WIN_HOME_RE = re.compile(rb'[A-Za-z]:[\\/]+Users[\\/]+[A-Za-z0-9._-]+', re.I)
+EMAIL_RE = re.compile(rb'[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}')
+EMAIL_OK = (b'@anthropic.com', b'@example.com', b'@example.invalid', b'@users.noreply.github.com')
+# Scrubbing is stricter than the leak check: only the repo's public bot
+# addresses survive a scrub, every other e-mail in shipped text becomes
+# [email] (as the JS scrubber in tools/works/personal.mjs does).
+EMAIL_SCRUB_OK = (b'@anthropic.com', b'@users.noreply.github.com')
+
+
+def _scrub_email(m):
+    return m.group(0) if m.group(0).lower().endswith(EMAIL_SCRUB_OK) else b'[email]'
+
+
+def scrub(b, scrub_email=True):
     b = b.replace(ROOT.encode(), b'<repo>')
     b = b.replace(HOME.encode(), b'<home>')
-    return re.sub(rb'/tmp/[A-Za-z0-9._/-]+', b'<tmp>', b)
+    b = HOME_RE.sub(b'<home>', b)
+    b = WIN_HOME_RE.sub(b'<home>', b)
+    b = re.sub(rb'/tmp/[A-Za-z0-9._/-]+', b'<tmp>', b)
+    if scrub_email:
+        b = EMAIL_RE.sub(_scrub_email, b)
+    return b
 
 
 def walk(src, dest, recursive, files, skipped, text_scrub=False):
@@ -92,6 +114,7 @@ def walk(src, dest, recursive, files, skipped, text_scrub=False):
         items = []
         for dp, dns, fns in os.walk(path):
             dns.sort()
+            dns[:] = [d for d in dns if not os.path.islink(os.path.join(dp, d))]
             rel_dir = os.path.relpath(dp, path).replace(os.sep, '/')
             if not recursive and rel_dir != '.':
                 continue
@@ -103,9 +126,22 @@ def walk(src, dest, recursive, files, skipped, text_scrub=False):
         if why:
             skipped.append((arc, why))
             continue
+        if os.path.islink(full):
+            # A symlink's target is outside the include list: never follow it
+            # into the archive (D4-5).
+            skipped.append((arc, 'symlink (not followed)'))
+            continue
         with open(full, 'rb') as f:
             b = f.read()
-        files[arc] = scrub(b) if text_scrub and arc.endswith(TEXT) else b
+        # Scrub home paths in every shipped text tree, not only generated
+        # evidence (the packer ships the working tree, scratch files included).
+        # tests/ keeps its synthetic fixtures; code files keep their strings
+        # (an e-mail there is a leak-check PROBLEM, not a silent rewrite), so
+        # e-mail scrubbing applies to text/data files and all of media/.
+        if arc.endswith(TEXT) and not arc.startswith('tests/'):
+            scrub_email = text_scrub or not arc.endswith(CODE_EXT)
+            b = scrub(b, scrub_email=scrub_email)
+        files[arc] = b
     return True
 
 
@@ -125,13 +161,13 @@ def main():
     missing_docs = [d for d in DOCS if not os.path.isfile(os.path.join(DELIVERY, d))]
     for d in DOCS:
         p = os.path.join(DELIVERY, d)
-        if os.path.isfile(p):
+        if os.path.isfile(p) and not os.path.islink(p):
             with open(p, 'rb') as f:
-                files[d if d in ROOT_DOCS else f'docs/{d}'] = f.read()
+                files[d if d in ROOT_DOCS else f'docs/{d}'] = scrub(f.read())
     extra = sorted(fn for fn in os.listdir(DELIVERY) if fn.endswith('.md') and fn not in DOCS and fn not in PRIVATE_NAMES) if os.path.isdir(DELIVERY) else []
     for fn in extra:
         with open(os.path.join(DELIVERY, fn), 'rb') as f:
-            files[f'docs/{fn}'] = f.read()
+            files[f'docs/{fn}'] = scrub(f.read())
     for d in MEDIA_DIRS:
         if not walk(os.path.join('dist', 'works', d), f'media/{d}', True, files, skipped, text_scrub=True):
             problems.append(f'missing dist/works/{d} (generate it: see tools/works/*.mjs)')
@@ -147,12 +183,25 @@ def main():
     for need in ['media/gallery/index.html', 'media/map/spoiler-map.png', 'media/clips/index.json', 'media/evidence/smoke.json', 'media/evidence/perf.json', 'index.html', 'tools/serve.mjs', 'js/main.js']:
         if need not in files:
             problems.append(f'missing {need}')
-    # Leaks: no planning file names anywhere, no home path left in text.
+    # Leaks: no planning file names anywhere, and no home path or personal
+    # e-mail left in any shipped text (source trees included, not only media/;
+    # tests/ holds synthetic fixtures by design, so only the operator's own
+    # real paths are checked there) (D4-5).
     for p, b in files.items():
         if p.rsplit('/', 1)[-1] in PRIVATE_NAMES:
             problems.append(f'private file {p}')
-        if p.endswith(TEXT) and p.startswith('media/') and (HOME.encode() in b):
+        if not p.endswith(TEXT):
+            continue
+        if HOME.encode() in b or ROOT.encode() in b:
+            problems.append(f'local path left in {p}')
+        if p.startswith('tests/'):
+            continue
+        if HOME_RE.search(b) or WIN_HOME_RE.search(b):
             problems.append(f'home path left in {p}')
+        for m in EMAIL_RE.findall(b):
+            if not m.lower().endswith(EMAIL_OK):
+                problems.append(f'e-mail left in {p}')
+                break
 
     total = sum(len(b) for b in files.values())
     by_top = {}
