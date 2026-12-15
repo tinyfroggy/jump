@@ -27,8 +27,30 @@ function store() {
 
 // Keys whose tombstone write failed in this session (quota): the removal is remembered
 // in memory so the legacy value cannot resurface on the next read here. A later
-// successful write (sset) or tombstone (sremove) clears the entry.
+// successful write (sset) or tombstone (sremove) clears the entry. A sessionStorage
+// marker (S6-7) carries the same memory across a same-tab reload: the in-memory set
+// dies with the page, but the tab's sessionStorage does not, so a legacy seed the
+// player already tried to delete stays deleted here. (A brand-new tab under a still
+// full quota can still resurrect it — under a genuinely full storage nothing can be
+// written to shadow it — but the run that failed to clear already warned.)
 const failedTombstones = new Set();
+function sessStore() {
+  try { return globalThis.sessionStorage || null; } catch { return null; }
+}
+const tombMarker = logical => `${storageNs()}${logical}~tombstone-failed`;
+function markTombstoneFailed(logical) {
+  failedTombstones.add(logical);
+  try { sessStore()?.setItem(tombMarker(logical), '1'); } catch { /* best effort */ }
+}
+function clearTombstoneFailed(logical) {
+  failedTombstones.delete(logical);
+  try { sessStore()?.removeItem(tombMarker(logical)); } catch { /* best effort */ }
+}
+function hasTombMarker(logical) {
+  const s = sessStore();
+  if (!s) return false;
+  try { return s.getItem(tombMarker(logical)) !== null; } catch { return false; }
+}
 
 // The state of one physical storage slot, with no legacy fall-through. A present
 // value always wins over an in-memory failed tombstone (the write landed somehow).
@@ -42,7 +64,7 @@ function slotState(slot) {
     if (!slot.legacy) failedTombstones.delete(slot.logical);
     return { status: 'present', value: v };
   }
-  if (!slot.legacy && failedTombstones.has(slot.logical)) return { status: 'tombstone', value: null };
+  if (!slot.legacy && (failedTombstones.has(slot.logical) || hasTombMarker(slot.logical))) return { status: 'tombstone', value: null };
   return { status: 'absent', value: null };
 }
 
@@ -82,7 +104,7 @@ export function sget(key) {
 export function sset(key, value) {
   const s = store();
   if (!s) return false;
-  try { s.setItem(storageNs() + key, String(value)); failedTombstones.delete(key); return true; } catch { return false; }
+  try { s.setItem(storageNs() + key, String(value)); clearTombstoneFailed(key); return true; } catch { return false; }
 }
 
 // Removes a record. Returns whether the removal is known to hold: under a namespace
@@ -91,14 +113,14 @@ export function sset(key, value) {
 // remembered in memory (failedTombstones) so the legacy value cannot resurface here.
 export function sremove(key) {
   const s = store();
-  if (!s) { failedTombstones.add(key); return false; }
+  if (!s) { markTombstoneFailed(key); return false; }
   const n = storageNs();
   if (!n) {
-    try { s.removeItem(key); failedTombstones.delete(key); return true; } catch { failedTombstones.add(key); return false; }
+    try { s.removeItem(key); clearTombstoneFailed(key); return true; } catch { markTombstoneFailed(key); return false; }
   }
-  try { s.setItem(n + key, TOMB); failedTombstones.delete(key); return true; } catch { /* retry below */ }
+  try { s.setItem(n + key, TOMB); clearTombstoneFailed(key); return true; } catch { /* retry below */ }
   try { s.removeItem(n + key); } catch { /* storage unavailable */ }
-  try { s.setItem(n + key, TOMB); failedTombstones.delete(key); return true; } catch { failedTombstones.add(key); return false; }
+  try { s.setItem(n + key, TOMB); clearTombstoneFailed(key); return true; } catch { markTombstoneFailed(key); return false; }
 }
 
 // A token identifying the main slot's current state (present raw text, tombstone,
@@ -127,8 +149,24 @@ export function ssetJson(key, value, expectedToken = undefined) {
   // The token is re-checked immediately before every main-slot write, not only at entry:
   // the stage write and the quota-retry in between are storage round-trips during which
   // another tab can land a newer main record (S5-1), and that newer record must not be
-  // overwritten by this now-stale writer.
-  const tokenOk = () => expectedToken === undefined || storageToken(key) === expectedToken;
+  // overwritten by this now-stale writer. Two exemptions, both safe:
+  //  - an 'unavailable:' expected token never matches (S6-2/B6-3): it proves nothing
+  //    about the slot, so a guarded write must refuse rather than write blind.
+  //  - a main slot holding a torn proper prefix of the stage copy (S6-3): that is this
+  //    writer's own (or a crashed writer's) incomplete write, never a complete newer
+  //    record — a complete JSON text cannot be a proper prefix of another complete one.
+  const tornMainOfStage = () => {
+    const slots = jsonSlots(key);
+    const m = slotState(slots[0]);
+    if (m.status !== 'present' || !m.value) return false;
+    const stg = slotState(slots[1]);
+    return stg.status === 'present' && stg.value.length > m.value.length && stg.value.startsWith(m.value);
+  };
+  const tokenOk = () => {
+    if (expectedToken === undefined) return true;
+    if (String(expectedToken).startsWith('unavailable:')) return false;
+    return storageToken(key) === expectedToken || tornMainOfStage();
+  };
   if (!tokenOk()) return false;
   if (sset(`${key}~stage`, text)) {
     if (!tokenOk()) { sremove(`${key}~stage`); return false; }
@@ -136,8 +174,12 @@ export function ssetJson(key, value, expectedToken = undefined) {
     // Only drop the staging copy once the main record is known-good: if the main write died
     // part-way, the stage copy is the complete new record and must survive for recovery.
     if (ok) { sremove(`${key}~stage`); return true; }
+    // Check before freeing the stage copy (S6-3): if the main write just tore, the main
+    // slot is a prefix of the stage text — our own torn write, not another tab's record —
+    // and the retry (or the stage restore below) must still be allowed to recover it.
+    const retryOk = tokenOk();
     sremove(`${key}~stage`); // free the quota the stage copy holds, then retry main alone
-    if (!tokenOk()) return false;
+    if (!retryOk) return false;
     ok = sset(key, text);
     if (ok) return true;
     sset(`${key}~stage`, text); // best effort: restore the complete copy for torn-main recovery
