@@ -7,8 +7,21 @@ import { worksSim, col, FEET } from '../../support/works-kit.mjs';
 import { createEnemy, registerEnemyKind, enemyKindDef } from '../../../js/entities/enemy.js';
 import { customFoeDef } from '../../../js/works/foes/roles.js';
 import { sanitizeFight, fightNow } from '../../../js/works/bosses/fight.js';
-import { BOSS_FIGHT_LIMITS } from '../../../js/works/bosses/moves.js';
+import { BOSS_FIGHT_LIMITS, makeMove } from '../../../js/works/bosses/moves.js';
 import { checkFight } from '../../../tools/works/custom-apply.mjs';
+import { ROOMS } from '../../../js/works/rooms.js';
+import { RECTS } from '../../../js/works/world/layout.js';
+
+// A long one-way plank (row 12, cols 10-45) for a ground boss standing on planks, not stone.
+{
+  const rows = [];
+  for (let r = 0; r < 17; r++) rows.push((r === 0 || r === 16 ? '#'.repeat(60) : `#${'.'.repeat(58)}#`).split(''));
+  rows[15][4] = 'P';
+  for (let c = 10; c <= 45; c++) rows[12][c] = '=';
+  ROOMS.ZPL = { name: 'Test ZPL', district: 'A', zone: 'Test', zoneId: 'wk_intake', map: rows.map(r => r.join('')) };
+  RECTS.ZPL = [[3000, 40, 2, 1]];
+}
+const PLANK_TOP = 12 * 16;
 
 const FIGHT = {
   phases: [
@@ -95,6 +108,21 @@ test('boss fight: the runner cleans up a wild plan instead of breaking', () => {
   assert.equal(plan.phases[0].moves[1].wait, 3, 'pauses are clamped');
 });
 
+// QA W2-3: sanitizeFight promised a hand-edited plan can never crash the runner, but a
+// null/undefined move entry threw reading `n` (the `wait` line already guarded mv).
+test('boss fight: sanitizeFight turns null/undefined move entries into rests instead of crashing', () => {
+  for (const bad of [null, undefined]) {
+    const plan = sanitizeFight({ phases: [{ from: 1, moves: [bad] }] });
+    assert.ok(plan, `a ${bad} move entry still yields a plan`);
+    assert.equal(plan.phases[0].moves[0].move, 'wait', 'the invalid entry becomes a rest');
+    assert.deepEqual(plan.phases[0].moves[0], { move: 'wait', n: 1, wait: 0.4 }, 'the rest carries the wait defaults');
+  }
+  // Mixed plans survive too: the valid moves keep their place and counts.
+  const mixed = sanitizeFight({ phases: [{ from: 1, moves: [null, { move: 'shoot', n: 2 }, undefined] }] });
+  assert.deepEqual(mixed.phases[0].moves.map(m => m.move), ['wait', 'shoot', 'wait']);
+  assert.equal(mixed.phases[0].moves[1].n, 2);
+});
+
 test('boss fight: sanitizeFight keeps later phase starts at/above minFrom, strictly decreasing', () => {
   const mk = arr => ({ phases: arr.map(from => ({ from, moves: [{ move: 'wait' }] })) });
   const froms = plan => sanitizeFight(plan).phases.map(p => p.from);
@@ -141,4 +169,63 @@ test('boss fight: save-time checks accept a good plan and refuse bad ones', () =
     checkFight(f, errors);
     assert.ok(errors.some(e => want.test(e)), `${want}: ${errors.join('; ')}`);
   }
+});
+
+// Sibling of the W2-2 floor rule: the runner's floorAhead read only solid tiles as floor,
+// so a ground boss standing on a one-way plank "saw" a ledge under its front foot — its
+// charge ended on the first frame and its hunt froze (vx pinned to 0) on planks.
+test('boss fight: a ground boss on a one-way plank really charges (planks are floor)', () => {
+  const sim = worksSim('ZPL');
+  const e = spawnBoss(sim, 'wk_custom9', 30, PLANK_TOP);
+  sim.world.damagePlayer = () => {};
+  sim.place(col(20), PLANK_TOP);
+  assert.equal(e.y + e.h, PLANK_TOP, 'the boss starts standing on the plank');
+  const startX = e.x;
+  let minX = e.x;
+  const charged = until(sim, () => {
+    minX = Math.min(minX, e.x);
+    const now = fightNow(e);
+    return now.kind === 'charge' && now.mode === 'move' && now.sub === 'go';
+  }, 2400);
+  assert.ok(charged, 'the timeline reached the charge move');
+  assert.ok(until(sim, () => { minX = Math.min(minX, e.x); return fightNow(e).mode === 'pause' || fightNow(e).kind !== 'charge'; }, 2400), 'the charge ended');
+  assert.ok(startX - minX > 80, `the boss charged left across the plank (moved ${Math.round(startX - minX)}px)`);
+});
+
+// Sibling of W2-3: the catalogue lookup `BOSS_MOVES[mv.move]` inherits Object.prototype
+// names, so a move called 'constructor'/'__proto__'/'toString' was NOT treated as unknown:
+// it kept its bogus name, got no count and an undefined pause (wait NaN) — a pause the
+// runner then waits out forever. Prototype names are unknown moves like any other.
+test('boss fight: sanitizeFight treats prototype-named moves (constructor, __proto__) as unknown rests', () => {
+  for (const name of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
+    const plan = sanitizeFight({ phases: [{ from: 1, moves: [{ move: name }] }] });
+    assert.ok(plan, `${name}: still yields a plan`);
+    assert.deepEqual(plan.phases[0].moves[0], { move: 'wait', n: 1, wait: 0.4 }, `${name}: becomes a finite default rest`);
+  }
+  // The catalogue's own move builder has the same lookup: makeMove('constructor') must
+  // not mint a move Object.prototype names.
+  assert.deepEqual(makeMove('constructor'), { move: 'wait', n: 1, wait: 0.4 });
+  assert.deepEqual(makeMove('__proto__'), { move: 'wait', n: 1, wait: 0.4 });
+});
+
+// Same W2-2 pattern in the runner: a ground charge that ends at a ledge kept its full
+// charge velocity into the pause skid (hold brakes at 500 px/s^2), sliding ~50 px past
+// the edge and off the plank. Ending at a ledge must stop dead, like hunt already does.
+test('boss fight: a charge that reaches the plank end stops dead instead of skidding off', () => {
+  const sim = worksSim('ZPL');
+  const e = spawnBoss(sim, 'wk_custom9', 30, PLANK_TOP);
+  sim.world.damagePlayer = () => {};
+  const startX = e.x;
+  let sawChargeGo = false, minX = Infinity;
+  for (let i = 0; i < 3600; i++) {
+    sim.place(col(8), FEET); sim.p.grounded = false; sim.p.invulnT = 999; // hero below-left, past the plank end
+    sim.step(1);
+    const now = fightNow(e);
+    if (now && now.kind === 'charge' && now.sub === 'go') sawChargeGo = true;
+    if (sawChargeGo) minX = Math.min(minX, e.x);
+    assert.equal(e.y + e.h, PLANK_TOP, `the boss left the plank (step ${i}, feet ${e.y + e.h}, state ${now && now.kind}/${now && now.mode}/${now && now.sub})`);
+    assert.ok(e.x >= 10 * 16 - 1, `the boss crossed the plank west edge (x ${e.x.toFixed(0)}, step ${i})`);
+  }
+  assert.ok(sawChargeGo, 'the boss charged toward the edge');
+  assert.ok(startX - minX > 200, `the charge really crossed the plank toward the edge (${Math.round(startX - minX)}px)`);
 });

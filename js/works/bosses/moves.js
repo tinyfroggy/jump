@@ -34,8 +34,10 @@ export const BOSS_FIGHT_LIMITS = { maxPhases: 3, maxMoves: 12, maxPause: 3, minF
 
 // One move, with its usual numbers filled in (a fresh, valid object every time).
 export function makeMove(id) {
-  const spec = BOSS_MOVES[id] || BOSS_MOVES.wait;
-  const m = { move: BOSS_MOVES[id] ? id : 'wait' };
+  // Own-property lookup only (see sanitizeFight): prototype names are not catalogue moves.
+  const known = Object.hasOwn(BOSS_MOVES, id);
+  const spec = known ? BOSS_MOVES[id] : BOSS_MOVES.wait;
+  const m = { move: known ? id : 'wait' };
   if (spec.nLabel) m.n = spec.def;
   if (spec.pause) m.wait = spec.pause;
   return m;
