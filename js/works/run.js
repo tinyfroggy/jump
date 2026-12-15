@@ -227,7 +227,16 @@ export function entrySpawn(info, from) {
 
 // --- run state ---------------------------------------------------------------------------
 const REVIVES = new Set(['wk_carrier']);
-export const killKey = (room, spawn) => `kill:${room}:${Math.floor(spawn.x / TILE)},${Math.floor((spawn.bottom - 1) / TILE)}`;
+const legacyKillKey = (room, spawn) => `kill:${room}:${Math.floor(spawn.x / TILE)},${Math.floor((spawn.bottom - 1) / TILE)}`;
+// Air-centred foes (AIR_CENTRED glyphs in foes/roles.js: veil, spindle, moth, lantern) spawn
+// centred below their glyph tile, so the tile key lands in the row UNDER the glyph — exactly the
+// key of a foe glyph stacked there, and killing the air foe silently removed the other (W4-3).
+// They key by their exact spawn bottom (one key per glyph); every other foe keeps the tile key,
+// so existing saves keep matching.
+const AIR_CENTRED_KINDS = new Set(Object.keys(AIR_CENTRED).map(g => FOE_OF[g]));
+export const killKey = (room, spawn) => (AIR_CENTRED_KINDS.has(spawn.kind)
+  ? `kill:${room}:${Math.floor(spawn.x / TILE)},${spawn.bottom}`
+  : legacyKillKey(room, spawn));
 // A foe that has just died is recorded and never respawns (in the room or on re-entry).
 function noteKills(world) {
   const run = world.works;
@@ -441,12 +450,27 @@ function enterRoom(world, id, how) {
   world.camFocus = null;
   // Foes killed stay dead for the rest of the run (play-test: rooms refilling on re-entry was
   // annoying). Carriers are harmless pogo launchers, a tool rather than a fight: they keep
-  // coming back. A kill is keyed by room and spawn tile, so adding foes later never revives others.
+  // coming back. A kill is keyed by room and spawn (tile, or exact bottom for air-centred
+  // foes), so adding foes later never revives others and killing one never removes another.
   world.enemies = [];
+  // Pre-fix saves recorded air-centred kills under the tile key below the glyph. Where that key
+  // named one foe only (every shipped room) the kill migrates to the new exact key on entry, so
+  // it stays dead; where two glyphs shared it (an editor stack) the old flag is ambiguous — both
+  // foes spawn and future kills key per glyph (W4-3).
+  const legacyCounts = new Map();
+  for (const e of info.ents) {
+    if (e.type !== 'enemy' || REVIVES.has(e.spawn.kind)) continue;
+    const l = legacyKillKey(id, e.spawn);
+    legacyCounts.set(l, (legacyCounts.get(l) || 0) + 1);
+  }
   for (const e of info.ents) {
     if (e.type !== 'enemy') continue;
     const key = REVIVES.has(e.spawn.kind) ? null : killKey(id, e.spawn);
     if (key && run.flags.has(key)) continue;
+    const legacy = key && legacyKillKey(id, e.spawn);
+    if (legacy && legacy !== key && run.flags.has(legacy) && legacyCounts.get(legacy) === 1) {
+      run.flags.delete(legacy); run.flags.add(key); continue;
+    }
     const foe = createEnemy(e.spawn);
     foe.worksKey = key;
     world.enemies.push(foe);

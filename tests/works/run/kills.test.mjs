@@ -5,6 +5,23 @@ import assert from 'node:assert/strict';
 import { worksSim, works, analytics } from '../../support/works-kit.mjs';
 import { damageEnemy, createEnemy } from '../../../js/entities/enemy.js';
 import { startObserving, observe } from '../../../js/works/playdata/observe.js';
+import { ROOMS } from '../../../js/works/rooms.js';
+import { RECTS } from '../../../js/works/world/layout.js';
+
+// QA W4-3 rooms: ZKK1 stacks a Veil Saint glyph 'z' (20,5) directly above a Tracker glyph
+// 't' (20,6) — air-centred foes key to the tile BELOW their glyph, so both used to share one
+// kill key. ZKK2 has the veil alone (for the pre-fix save migration check).
+function kkRoom(id, placements) {
+  const g = [];
+  for (let r = 0; r < 17; r++) g.push((r === 0 || r === 16 ? '#'.repeat(60) : `#${'.'.repeat(58)}#`).split(''));
+  g[15][4] = 'P';
+  for (const [ch, c, r] of placements) g[r][c] = ch;
+  ROOMS[id] = { name: `KK ${id}`, district: 'A', zone: 'Test', zoneId: 'wk_intake', map: g.map(r => r.join('')) };
+}
+kkRoom('ZKK1', [['z', 20, 5], ['t', 20, 6], ['c', 30, 15]]);
+RECTS.ZKK1 = [[1200, 40, 2, 1]];
+kkRoom('ZKK2', [['z', 20, 5]]);
+RECTS.ZKK2 = [[1203, 40, 2, 1]];
 
 const kill = (s, e) => { damageEnemy(s.world, e, 99, 'sword'); s.step(2); };
 
@@ -52,6 +69,45 @@ test('kills: play data counts every death of a respawned carrier (same object), 
   damageEnemy(s.world, e, 5, 'pistol'); e.lastHitBy = 'pistol';
   observe(world, input, menu);
   assert.equal(kills(), 2, 'the respawned carrier\'s second death is recorded too');
+});
+
+// QA W4-3: killing one foe must never remove a different foe. Air-centred foes (veil 'z')
+// spawn centred +16 px, so their box bottom lands in the tile below the glyph — the exact
+// kill key of a foe glyph stacked there. Each glyph needs its own permanent-kill key.
+test('kills: foes stacked under an air-centred glyph have separate kill keys (W4-3)', () => {
+  const s = worksSim('ZKK1'); s.idle();
+  const veil = s.world.enemies.find(e => e.kind === 'wk_veil');
+  const tracker = s.world.enemies.find(e => e.kind === 'wk_tracker');
+  assert.ok(veil && tracker, 'both stacked foes spawned');
+  assert.notEqual(veil.worksKey, tracker.worksKey, 'the veil and the tracker under it key differently');
+  kill(s, veil);
+  assert.equal(veil.dead, true);
+  works.devEnterRoom(s.world, 'ZKK1');
+  assert.ok(!s.world.enemies.some(e => e.kind === 'wk_veil'), 'the killed veil stays dead on re-entry');
+  assert.ok(s.world.enemies.some(e => e.kind === 'wk_tracker'), 'the tracker under it is still there');
+  // Reverse order on a fresh run: killing the tracker must not remove the veil above it.
+  const s2 = worksSim('ZKK1'); s2.idle();
+  const t2 = s2.world.enemies.find(e => e.kind === 'wk_tracker');
+  kill(s2, t2);
+  works.devEnterRoom(s2.world, 'ZKK1');
+  assert.ok(s2.world.enemies.some(e => e.kind === 'wk_veil'), 'the veil above a killed tracker is still there');
+  assert.ok(!s2.world.enemies.some(e => e.kind === 'wk_tracker'), 'the killed tracker stays dead on re-entry');
+});
+
+// QA W4-3 (save compat): a pre-fix save recorded an air-centred foe's kill under the OLD
+// tile key (the tile below its glyph). Where that key belonged to that foe alone (every
+// shipped room), the kill must stay dead and migrate to the new key on entry.
+test('kills: a pre-fix kill flag for a lone air-centred foe still holds and migrates (W4-3)', () => {
+  const s = worksSim('ZKK2'); s.idle();
+  const veil = s.world.enemies.find(e => e.kind === 'wk_veil');
+  assert.ok(veil, 'the veil spawned');
+  const legacy = `kill:ZKK2:20,6`; // old tile key: glyph row 5, box bottom in row 6
+  assert.notEqual(veil.worksKey, legacy, 'the veil now keys by its exact spawn, not the tile below');
+  s.run.flags.add(legacy);
+  works.devEnterRoom(s.world, 'ZKK2');
+  assert.ok(!s.world.enemies.some(e => e.kind === 'wk_veil'), 'the pre-fix recorded kill stays dead');
+  assert.ok(s.run.flags.has(veil.worksKey), 'the flag migrated to the new key');
+  assert.ok(!s.run.flags.has(legacy), 'the ambiguous legacy key is retired');
 });
 
 test('kills: carriers (pogo launchers) still come back', () => {
