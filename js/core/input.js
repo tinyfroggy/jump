@@ -200,6 +200,10 @@ export class Input {
     this.now = opts.now || (() => performance.now());
 
     addEventListener('keydown', e => {
+      // Ctrl/Meta/Alt combos belong to the browser (Ctrl+S save page, Ctrl+F find):
+      // leave them to it instead of also acting on the unmodified code (B5-1).
+      // Shift alone is exempt — ShiftLeft/ShiftRight are the sword binding.
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       unlockAudio(); // M4: a key press is a user gesture too (keyboard / pad players get sound)
       this.press(e.code);
       if (BLOCKED_KEYS.has(e.code)) e.preventDefault();
