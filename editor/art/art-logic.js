@@ -27,7 +27,7 @@ export const blank = (w, h) => Array.from({ length: h }, () => '.'.repeat(w));
 export const sizeOf = rows => [rows[0] ? rows[0].length : 0, rows.length];
 const grid = rows => rows.map(r => [...r]);
 const join = g => g.map(r => r.join(''));
-const inside = (rows, x, y) => y >= 0 && y < rows.length && x >= 0 && x < rows[0].length;
+const inside = (rows, x, y) => y >= 0 && y < rows.length && x >= 0 && x < rows[y].length;
 
 // Set pixels: cells [[x, y], ...] to ch. Cells outside are ignored.
 export function paint(rows, cells, ch) {
@@ -87,10 +87,10 @@ export function flood(rows, x, y, ch) {
   if (!inside(rows, x, y)) return rows;
   const from = rows[y][x];
   if (from === ch) return rows;
-  const g = grid(rows), w = rows[0].length, h = rows.length, st = [x, y];
+  const g = grid(rows), st = [x, y];
   while (st.length) {
     const b = st.pop(), a = st.pop();
-    if (a < 0 || b < 0 || a >= w || b >= h || g[b][a] !== from) continue;
+    if (a < 0 || b < 0 || b >= g.length || a >= g[b].length || g[b][a] !== from) continue;
     g[b][a] = ch;
     st.push(a + 1, b, a - 1, b, a, b + 1, a, b - 1);
   }
@@ -102,9 +102,9 @@ export const replaceColour = (rows, from, to) => from === to ? rows : rows.map(r
 // An outline of ch around every opaque pixel, outside the drawing (only transparent pixels change).
 //   corners: also the diagonal neighbours (a thicker, rounder outline)
 export function outline(rows, ch, corners = false) {
-  const g = grid(rows), w = rows[0].length, h = rows.length;
+  const g = grid(rows);
   const dirs = corners ? [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] : [[1, 0], [-1, 0], [0, 1], [0, -1]];
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+  for (let y = 0; y < rows.length; y++) for (let x = 0; x < rows[y].length; x++) {
     if (rows[y][x] !== '.') continue;
     if (dirs.some(([dx, dy]) => inside(rows, x + dx, y + dy) && rows[y + dy][x + dx] !== '.' && rows[y + dy][x + dx] !== ch)) g[y][x] = ch;
   }
@@ -115,8 +115,14 @@ export const flipH = rows => rows.map(r => [...r].reverse().join(''));
 export const flipV = rows => rows.slice().reverse();
 // Move the picture by (dx, dy), wrapping round the edges.
 export function shift(rows, dx, dy) {
-  const w = rows[0].length, h = rows.length;
-  return Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => rows[((y - dy) % h + h) % h][((x - dx) % w + w) % w]).join(''));
+  if (!rows.length) return [];
+  const h = rows.length;
+  // Rotate the rows, then each row by its own width (identical on a rectangular frame, and
+  // safe on an empty or ragged one: no row is read through another row's width).
+  return rows.map((_, y) => rows[((y - dy) % h + h) % h]).map(r => {
+    const w = r.length;
+    return w ? Array.from({ length: w }, (_, x) => r[((x - dx) % w + w) % w]).join('') : r;
+  });
 }
 // A new size, keeping the feet (bottom), the centre or the top left in place.
 export function resizeRows(rows, w, h, anchor = 'bottom') {
@@ -133,11 +139,23 @@ export function rectOf(a, b, w, h) {
   if (x1 < x0 || y1 < y0) return null;
   return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }
-// The pixels inside a rectangle, as rows of their own.
-export const extract = (rows, r) => rows.slice(r.y, r.y + r.h).map(s => s.slice(r.x, r.x + r.w));
-// The rectangle made transparent.
+// The pixels inside a rectangle, as rows of their own. Pixels outside the frame (or past a short
+// row) are transparent, so the piece always has the rectangle's size.
+export function extract(rows, r) {
+  const x = Math.trunc(r.x) || 0, y = Math.trunc(r.y) || 0, w = Math.max(0, Math.trunc(r.w) || 0), h = Math.max(0, Math.trunc(r.h) || 0);
+  return Array.from({ length: h }, (_, j) => {
+    const row = rows[y + j] || '';
+    return Array.from({ length: w }, (_, i) => { const c = row[x + i]; return c === undefined ? '.' : c; }).join('');
+  });
+}
+// The rectangle made transparent, clamped to the frame: row lengths never change.
 export function clearRect(rows, r) {
-  return rows.map((s, y) => y < r.y || y >= r.y + r.h ? s : s.slice(0, r.x) + '.'.repeat(Math.max(0, Math.min(r.w, s.length - r.x))) + s.slice(r.x + r.w));
+  const x = Math.trunc(r.x) || 0, y = Math.trunc(r.y) || 0, w = Math.trunc(r.w) || 0, h = Math.trunc(r.h) || 0;
+  return rows.map((s, ry) => {
+    if (ry < y || ry >= y + h) return s;
+    const a = Math.max(0, x), b = Math.min(s.length, x + w);
+    return b <= a ? s : s.slice(0, a) + '.'.repeat(b - a) + s.slice(b);
+  });
 }
 // A piece laid on a frame at (x, y). Transparent pixels of the piece leave the frame as it is.
 export function stamp(rows, piece, x, y) {
@@ -260,11 +278,20 @@ export function tagsAfterInsert(tags, i) {
   for (const [k, [a, b]] of Object.entries(tags)) out[k] = [a >= i ? a + 1 : a, b >= i ? b + 1 : b];
   return out;
 }
-// Frames i and j swapped: a run that is exactly one of them follows it.
+// Frames i and j swapped: a run that is exactly one of them follows it. A multi-frame run that
+// only one of them belongs to cannot follow its picture into a single range (its pictures end up
+// non-contiguous), so it keeps the largest contiguous piece that stayed put and the moved frame
+// becomes untagged -- never mis-tagging the picture that took its place.
 export function tagsAfterSwap(tags, i, j) {
   if (!tags) return tags;
   const out = {};
-  for (const [k, [a, b]] of Object.entries(tags)) out[k] = a === b && a === i ? [j, j] : a === b && a === j ? [i, i] : [a, b];
+  for (const [k, [a, b]] of Object.entries(tags)) {
+    if (a === b) { out[k] = a === i ? [j, j] : a === j ? [i, i] : [a, b]; continue; }
+    const inI = i >= a && i <= b, inJ = j >= a && j <= b;
+    if (inI === inJ) { out[k] = [a, b]; continue; }
+    const p = inI ? i : j;
+    out[k] = p === a ? [a + 1, b] : p === b ? [a, b - 1] : p - a >= b - p ? [a, p - 1] : [p + 1, b];
+  }
   return out;
 }
 export const durationsAfterDelete = (d, i) => { if (!d) return d; const out = d.slice(); out.splice(i, 1); return out.some(x => x != null) ? out : undefined; };

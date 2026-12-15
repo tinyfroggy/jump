@@ -110,12 +110,64 @@ test('animation runs follow their frames when frames are added, removed or moved
   assert.deepEqual(L.tagsAfterDelete(tags, 5), { idle: [0, 1], move: [2, 4] });
   assert.deepEqual(L.tagsAfterDelete(tags, 3), { idle: [0, 1], move: [2, 3], hurt: [4, 4] });
   assert.equal(L.tagsAfterDelete({ hurt: [0, 0] }, 0), undefined);
-  assert.deepEqual(L.tagsAfterSwap(tags, 5, 4), { idle: [0, 1], move: [2, 4], hurt: [4, 4] });
+  // Swapping frames 5 and 4 crosses move's right end: move shrinks to [2, 3] instead of keeping
+  // [2, 4] (which tagged the hurt picture now at 4 as move). The old expectation here encoded
+  // exactly that mis-tagging bug (E8), so it is corrected, not removed.
+  assert.deepEqual(L.tagsAfterSwap(tags, 5, 4), { idle: [0, 1], move: [2, 3], hurt: [4, 4] });
   assert.equal(L.tagsAfterInsert(undefined, 0), undefined);
   assert.deepEqual(L.tagsOfFrame(tags, 1), ['idle']);
   assert.deepEqual(L.durationsAfterDelete([100, null], 0), undefined);
   assert.deepEqual(L.durationsAfterInsert([100], 0), [null, 100]);
   assert.deepEqual(L.durationsAfterSwap([100], 0, 1), [null, 100]);
+});
+
+test('swapping across a multi-frame run boundary never mis-tags a frame (E8)', () => {
+  // move [2,4] swapped at its right end (4<->5): the move picture now at 5 cannot stay in a
+  // single contiguous run with 2,3, so the run shrinks instead of tagging the hurt picture at 4.
+  assert.deepEqual(L.tagsAfterSwap({ move: [2, 4], hurt: [5, 5] }, 4, 5), { move: [2, 3], hurt: [4, 4] });
+  assert.deepEqual(L.tagsOfFrame({ move: [2, 3], hurt: [4, 4] }, 4), ['hurt'], 'frame 4 keeps only its own run');
+  assert.deepEqual(L.tagsOfFrame({ move: [2, 3], hurt: [4, 4] }, 5), [], 'the moved move picture is untagged, not mis-tagged');
+  // Left end of a run, and two multi-frame runs swapping across their shared boundary:
+  assert.deepEqual(L.tagsAfterSwap({ move: [2, 4] }, 1, 2), { move: [3, 4] });
+  assert.deepEqual(L.tagsAfterSwap({ move: [2, 4], hurt: [5, 7] }, 4, 5), { move: [2, 3], hurt: [6, 7] });
+  // Both frames in the same run, or neither: the run is unchanged. A single frame still follows.
+  assert.deepEqual(L.tagsAfterSwap({ move: [2, 4] }, 2, 3), { move: [2, 4] });
+  assert.deepEqual(L.tagsAfterSwap({ move: [2, 4] }, 0, 6), { move: [2, 4] });
+  assert.deepEqual(L.tagsAfterSwap({ hurt: [5, 5] }, 4, 5), { hurt: [4, 4] });
+  // A non-adjacent swap out of the middle keeps the larger piece of the run (never the wrong frames):
+  assert.deepEqual(L.tagsAfterSwap({ move: [2, 6] }, 3, 9), { move: [4, 6] });
+});
+
+test('empty and ragged frames do not throw or change row lengths (E11)', () => {
+  assert.deepEqual(L.outline([], 'k'), []);
+  assert.deepEqual(L.outline(['', ''], 'k'), ['', '']);
+  assert.deepEqual(L.shift([], 1, 1), []);
+  assert.deepEqual(L.shift(['', ''], 1, 1), ['', '']);
+  assert.deepEqual(L.flood([], 0, 0, 'a'), []);
+  assert.deepEqual(L.paint([], [[0, 0]], 'a'), []);
+  // A cell outside its own (short) row is ignored, and a cell inside a long row paints,
+  // whatever the first row's length is:
+  assert.deepEqual(L.paint(['ab', 'a'], [[1, 1]], 'x'), ['ab', 'a']);
+  assert.deepEqual(L.paint(['a', 'abcd'], [[3, 1]], 'x'), ['a', 'abcx']);
+  assert.deepEqual(L.stamp(['ab', 'a'], ['xy'], 1, 1), ['ab', 'a'], 'stamp does not extend a short row');
+  // Outline and flood see every row at its own width:
+  assert.deepEqual(L.outline(['a', '.b.'], 'k'), ['a', 'kbk']);
+  assert.deepEqual(L.flood(['a', 'aaa'], 2, 1, 'b'), ['b', 'bbb']);
+  // Shift rotates each row by its own width (a one-pixel row shifted by one stays itself):
+  assert.deepEqual(L.shift(['ab', 'a'], 1, 0), ['ba', 'a']);
+  assert.deepEqual(L.shift(['a', 'abcd'], 1, 0), ['a', 'dabc']);
+});
+
+test('selection rectangles are clamped to the frame, padded when lifted (E11)', () => {
+  assert.deepEqual(L.clearRect(['abcd', 'efgh'], { x: -1, y: 0, w: 2, h: 1 }), ['.bcd', 'efgh'], 'negative x clears only the part inside');
+  assert.deepEqual(L.clearRect(['ab', 'cd'], { x: 5, y: 0, w: 2, h: 1 }), ['ab', 'cd'], 'fully outside: nothing, and no longer rows');
+  assert.deepEqual(L.clearRect(['ab', 'cd'], { x: 1, y: -1, w: 1, h: 2 }), ['a.', 'cd'], 'negative y clears only the part inside');
+  assert.deepEqual(L.clearRect(['abcd', 'ef'], { x: 3, y: 0, w: 1, h: 2 }), ['abc.', 'ef'], 'a short row keeps its length');
+  assert.deepEqual(L.extract(['ab'], { x: 5, y: 0, w: 2, h: 1 }), ['..'], 'outside the frame is transparent, at the rectangle\'s size');
+  assert.deepEqual(L.extract(['ab', 'cd'], { x: -1, y: -1, w: 2, h: 2 }), ['..', '.a']);
+  assert.deepEqual(L.extract(['abcd', 'ef'], { x: 2, y: 0, w: 2, h: 2 }), ['cd', '..'], 'missing pixels of a short row are transparent');
+  const lifted = L.extract(['ab'], { x: 0, y: 1, w: 2, h: 2 });
+  assert.deepEqual(lifted, ['..', '..'], 'rows below the frame are transparent too');
 });
 
 test('an enemy\'s body follows its behaviour and size', () => {

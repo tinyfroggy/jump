@@ -716,7 +716,13 @@ function frameOp(op) {
   if (op === 'del' && fr.length < 2) return toast('A drawing needs at least one frame.');
   snapshot();
   const insert = at => { s.tags = L.tagsAfterInsert(s.tags, at); s.durations = L.durationsAfterInsert(s.durations, at); };
-  const swap = (i, j) => { [fr[i], fr[j]] = [fr[j], fr[i]]; s.tags = L.tagsAfterSwap(s.tags, i, j); s.durations = L.durationsAfterSwap(s.durations, i, j); };
+  const swap = (i, j) => {
+    // Crossing a multi-frame run's boundary: the run keeps the frames that stayed together and
+    // the moved frame stops belonging to it, so say so instead of silently changing its meaning.
+    const crossed = s.tags && Object.values(s.tags).some(([a, b]) => a < b && (i >= a && i <= b) !== (j >= a && j <= b));
+    [fr[i], fr[j]] = [fr[j], fr[i]]; s.tags = L.tagsAfterSwap(s.tags, i, j); s.durations = L.durationsAfterSwap(s.durations, i, j);
+    if (crossed) toast('That swap moved a frame out of its animation run: the run now covers only the frames that stayed together. Tag the moved frame again if it should be in a run.', 6000);
+  };
   if (op === 'add') { insert(frame + 1); fr.splice(frame + 1, 0, blank(W(), H())); frame++; }
   if (op === 'dup') { insert(frame + 1); fr.splice(frame + 1, 0, fr[frame].slice()); frame++; }
   if (op === 'del') { s.tags = L.tagsAfterDelete(s.tags, frame); s.durations = L.durationsAfterDelete(s.durations, frame); fr.splice(frame, 1); frame = Math.min(frame, fr.length - 1); }
