@@ -117,3 +117,35 @@ test('E6-1/E6-2: merge CLI accepts work using the recipient foes/world starts an
     assert.equal(r.status, 0, `real merge passes the author checks: ${r.stdout} ${r.stderr}`);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+// --- E6-6: door orient --------------------------------------------------------------
+test('E6-6: a door with orient H is carved on the H wall by the author tool, as the preview shows', () => {
+  // An L-shaped room's map fills the quadrant outside its cells with rock; only its own
+  // cells are open inside the rock border.
+  const lMap = cells => {
+    const g = Array.from({ length: 34 }, () => Array(60).fill('#'));
+    for (const [x0, y0] of cells) for (let r = y0 * 17; r < (y0 + 1) * 17; r++) for (let c = x0 * 30; c < (x0 + 1) * 30; c++)
+      g[r][c] = (r === y0 * 17 || c === x0 * 30 || r === (y0 + 1) * 17 - 1 || c === (x0 + 1) * 30 - 1) ? '#' : '.';
+    return g.map(r => r.join(''));
+  };
+  const mkData = opts => ({ ...emptyData(),
+    rooms: {
+      A9: { name: 'A', rects: [[20, 20, 2, 1], [20, 21, 1, 1]], map: lMap([[0, 0], [1, 0], [0, 1]]) },
+      B9: { name: 'B', rects: [[22, 20, 1, 2], [21, 21, 1, 1]], map: lMap([[1, 0], [1, 1], [0, 1]]) },
+    },
+    doors: [['A9', 'B9', opts]] });
+  const author = data => {
+    const dir = mkdtempSync(join(tmpdir(), 'jump-c6-door-'));
+    try {
+      for (const d of ['js', 'tools']) cpSync(join(ROOT, d), join(dir, d), { recursive: true });
+      writeFileSync(join(dir, 'js/works/custom-data.js'), `export default ${JSON.stringify(data)};\n`);
+      const r = spawnSync(process.execPath, ['tools/works/author-works.mjs', '--check'], { cwd: dir, encoding: 'utf8' });
+      return { status: r.status, out: `${r.stdout}${r.stderr}` };
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
+  // off 13 fits an H screen (30 tiles) but not the V wall (17) these rooms also share.
+  const withOrient = author(mkData({ orient: 'H', cell: 0, off: 13, size: 4 }));
+  assert.equal(withOrient.status, 0, `orient H accepted at save as at preview: ${withOrient.out}`);
+  const without = author(mkData({ cell: 0, off: 13, size: 4 }));
+  assert.notEqual(without.status, 0, `control without orient still fails on the default V wall: ${without.out}`);
+});

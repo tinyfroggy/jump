@@ -154,7 +154,11 @@ export function customDoors(R, errors) {
     if (a === b) { errors.push(`door ${a}-${b}: a room cannot have a door to itself`); return; }
     if (!R[a] || !R[b]) { errors.push(`door ${a}-${b}: unknown room`); return; }
     if (worldOf(a) !== worldOf(b)) { errors.push(`door ${a}-${b}: the rooms are on different maps`); return; }
-    out.push([a, b, { ...(o ? { cell: o.cell, off: o.off, size: o.size } : {}), deep: true }]);
+    // orient ('V'/'H') chooses which shared wall is carved when the rooms share both a side
+    // wall and a floor/ceiling: the editor preview honours it (editor/rooms/rooms.js,
+    // editor/shared/share.js), so the author tool must keep it too (E6-6) or the same door
+    // is refused here — or carved in the other wall than the one shown.
+    out.push([a, b, { ...(o ? { cell: o.cell, off: o.off, size: o.size, ...(o.orient === 'V' || o.orient === 'H' ? { orient: o.orient } : {}) } : {}), deep: true }]);
   });
   return out;
 }

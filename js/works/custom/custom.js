@@ -20,7 +20,7 @@
 //               { kind: 'lantern', c, r, panes: { c0, c1, r, w } } | { kind: 'bell', c, r }].
 //               The Room editor's Traps settings write these; without them a new room has none.
 //   overrides { [id]: { map: [rows], params? } }   a shipped room repainted in the editor (same size).
-//   doors     [[a, b, { cell?, off?, size? }]]     extra doors (at least one room is new); the author
+//   doors     [[a, b, { cell?, off?, size?, orient? }]]  extra doors (at least one room is new); orient 'V'|'H' picks the shared wall when both kinds exist; the author
 //               tool carves them like the shipped ones (tools/works/author-works.mjs).
 //   foes      { [glyph]: { name, base, hp, sprite, air } }   new enemy types; glyph is a digit 1-9;
 //               base is a proven behaviour (crawler, sentry, pod, charger, drifter, bulwark).
