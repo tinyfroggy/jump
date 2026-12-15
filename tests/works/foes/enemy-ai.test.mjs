@@ -89,6 +89,8 @@ const rooms = {
   ZAI18: hall('d', 44, 15),
   // Solid floor flowing into a one-way plank run at the same height (cols14-17): touching segments.
   ZAI19: hall('d', 8, 15, g => { for (let c = 14; c <= 17; c++) g[16][c] = '='; }),
+  // Salvager standing on a one-way plank ledge (row 12, cols 18-34) above the floor (B5's lower foe).
+  ZAI20: hall('c', 26, 11, g => { for (let c = 18; c <= 34; c++) g[12][c] = '='; }),
 };
 let cell = 3000;
 for (const [id, map] of Object.entries(rooms)) {
@@ -672,4 +674,46 @@ test('ai nav: touching same-height segments (solid into plank) connect — the h
   assert.ok(step, 'a nav route exists across the solid/plank seam');
   const { out } = trace(s, e, 900);
   assert.ok(out.some(t => t.x > 18 * TILE - e.w && t.y + e.h === FEET), 'it walked across the plank seam onto the far floor');
+});
+
+// QA (T2): every Salvager hit on the sword-only route came from its chase WALK, never the lunge:
+// in chase it kept advancing inside lunge range (cooldown running) and simply walked into a
+// standing player, so the telegraphed windup was not the threat. Inside .atkMin it now holds
+// or gives ground instead; contact still hurts, but the lunge is what closes the distance.
+test('salvager: chasing, it never walks into a standing player — only the telegraphed lunge closes in', () => {
+  reseed();
+  const s = worksSim('ZAI15'); s.idle();
+  const e = foeOf(s, 'wk_salvager');
+  s.at(30);
+  const gap = () => Math.abs((s.p.x + s.p.w / 2) - (e.x + e.w / 2));
+  // Bodies touch at a centre gap under (her width + its width) / 2.
+  const touch = (s.p.w + e.w) / 2;
+  let chased = 0, lunges = 0, walkedIn = 0, last = e.state;
+  for (let i = 0; i < 1800; i++) {
+    s.p.invulnT = 999;
+    s.step(1);
+    if (e.state === 'chase') {
+      chased++;
+      if (gap() < touch) walkedIn++;
+    }
+    if (e.state === 'charge' && last !== 'charge') lunges++;
+    last = e.state;
+  }
+  assert.ok(chased > 60, `it hunted her (${chased} chase steps)`);
+  assert.equal(walkedIn, 0, `chase steps with its body inside hers: ${walkedIn}`);
+  assert.ok(lunges >= 2, `it keeps lunging at her (${lunges} lunges)`);
+});
+
+// QA (T2): blockedAhead read only solid tiles as floor, so a Salvager on a one-way plank ledge
+// saw a drop on both sides and stood frozen (B5's lower foe, parked on the player's landing).
+test('salvager: on a plank ledge it patrols and paces the planks instead of standing frozen', () => {
+  reseed();
+  const s = worksSim('ZAI20'); s.idle();
+  const e = foeOf(s, 'wk_salvager');
+  const unseen = trace(s, e, 600);
+  assert.ok(unseen.span > 40, `it patrols the plank ledge unseen (span ${unseen.span.toFixed(0)} px)`);
+  s.at(26); // on the floor right below it, in sight: it hunts (a nav drop) or paces, but it moves
+  const seen = trace(s, e, 900);
+  assert.ok(seen.out.some(t => t.state === 'chase' || t.state === 'alert'), 'it spotted her');
+  assert.ok(seen.span > 40, `it paces or hunts across the planks, never a statue (span ${seen.span.toFixed(0)} px)`);
 });

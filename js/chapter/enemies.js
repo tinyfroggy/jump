@@ -9,7 +9,8 @@
 //   charger  4 HP  telegraphed charge, stuns on walls    lure it into cracked walls; stunned = x2 damage
 //   bulwark  6 HP  frontal shield blocks light hits      go over / behind it, or use heavy hits; shield hit = air bounce
 //   pod      1 HP  harmless, respawns                    pop it with the sword to be launched away from it
-import { MOVE } from '../config.js';
+import { MOVE, TILE } from '../config.js';
+import { T as TILES } from './room-level.js';
 import { approach, center, norm, rand, pick } from '../core/math.js';
 import { ART, drawSprite } from '../core/art.js';
 import { play } from '../core/audio.js';
@@ -51,10 +52,18 @@ function gravityStep(world, e, dt) {
 }
 
 // Is the step in `dir` blocked by a ledge, a wall, or a floor hazard (spikes/slag)?
+// Floor under (x, y): solid rock, or in the Works a one-way plank too (a foe standing on planks
+// must see them as floor, or both directions read as a drop and it freezes in place). The
+// chapter / First Trial modes keep their exact legacy rule: solid tiles only.
+function floorAt(world, x, y) {
+  const level = world.level;
+  if (level.isSolidAt(x, y)) return true;
+  return !!(world.works && level.oneways && level.kindAt(Math.floor(x / TILE), Math.floor(y / TILE)) === TILES.ONEWAY);
+}
 function blockedAhead(world, e, dir) {
   const aheadX = dir > 0 ? e.x + e.w + 1 : e.x - 1;
   const level = world.level;
-  return !level.isSolidAt(aheadX, e.y + e.h + 2) || level.isSolidAt(aheadX, e.y + e.h / 2)
+  return !floorAt(world, aheadX, e.y + e.h + 2) || level.isSolidAt(aheadX, e.y + e.h / 2)
     || (level.hazardAt && level.hazardAt(aheadX - 1, e.y + e.h - 2, 2, 4));
 }
 function ledgeOrWall(world, e) { return blockedAhead(world, e, e.dir); }
@@ -168,10 +177,13 @@ function updateSalvagerWorks(world, e, dt) {
       }
       if (!lunging) {
         let moved = false;
+        // Inside lunge range with her level and in sight: hold, or give ground for the next
+        // lunge. Walking on would make plain contact (not the telegraphed lunge) the threat.
+        const close = seen && adx < S.atkMin && Math.abs(pc.y - c.y) < 24;
         // Nav graph whenever walking at you is blocked or you are on another ledge:
         // step up, leap a safe gap or drop down. No route (spikes, wide pit, too far
         // past territory) -> pace this ledge, turning at its bounds, never into hazards.
-        if (e.grounded) {
+        if (e.grounded && !close) {
           const nav = getPlatformNav(world.level);
           const here = segmentAt(nav, c.x, e.y + e.h), there = segmentUnder(nav, tgt.x, tgt.y);
           if (blockedAhead(world, e, face) || !here || !there || there !== here) {
@@ -185,6 +197,11 @@ function updateSalvagerWorks(world, e, dt) {
               walkToward(step.dir, S.chaseSpeed); e.pacing = false; moved = true;
             }
           }
+        }
+        if (!moved && close) {
+          if (e.grounded && !blockedAhead(world, e, -face)) { walkToward(-face, S.chaseSpeed * 0.6); e.dir = face; }
+          else brake(e.grounded ? 500 : 60);
+          e.pacing = false; moved = true;
         }
         if (!moved) {
           const homeD = c.x - e.homeX;
