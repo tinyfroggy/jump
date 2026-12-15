@@ -195,6 +195,11 @@ const isHex = v => typeof v === 'string' && HEX_RE.test(v);
 const framesBad = frames => !Array.isArray(frames) || !frames.length
   || frames.some(f => !Array.isArray(f) || !f.length || f.some(r => typeof r !== 'string' || !r.length || r.length !== f[0].length))
   || frames.some(f => f[0].length !== frames[0][0].length || f.length !== frames[0].length);
+// The documented 512 x 512 drawing limit (E6-8), on well-formed frames only.
+const MAX_DRAWING_PX = 512;
+const framesTooBig = frames => Array.isArray(frames) && frames.length > 0
+  && frames.every(f => Array.isArray(f) && f.length > 0 && typeof f[0] === 'string' && f[0].length > 0)
+  && frames.some(f => f.length > MAX_DRAWING_PX || f[0].length > MAX_DRAWING_PX);
 export function checkArt(R, errors) {
   // Version 1 is the only custom-data file version this copy understands; anything else is
   // a named error here too, so a hand-edited version can never be stamped into the maps (D3-3).
@@ -213,7 +218,8 @@ export function checkArt(R, errors) {
     if (!DRAWING_NAME_RE.test(name)) errors.push(`drawing ${name}: name must be lower-case letters, digits and _ (starting with a letter, at most 32 characters)`);
     if (!isObj(s)) errors.push(`drawing ${name}: not a drawing`);
     else {
-      if (framesBad(s.frames)) errors.push(`drawing ${name}: needs frames of one size, every row the same non-zero length`);
+      if (framesTooBig(s.frames)) errors.push(`drawing ${name}: pictures must be at most ${MAX_DRAWING_PX} x ${MAX_DRAWING_PX}`);
+      else if (framesBad(s.frames)) errors.push(`drawing ${name}: needs frames of one size, every row the same non-zero length`);
       if (!isObj(s.palette) || Object.values(s.palette).some(v => v !== null && !isHex(v))) errors.push(`drawing ${name}: palette colours must be null (transparent) or hex colours`);
       if (s.fps != null && !(Number.isFinite(s.fps) && s.fps > 0)) errors.push(`drawing ${name}: fps must be a number`);
     }
@@ -259,7 +265,8 @@ export function checkArt(R, errors) {
     }
   }
   for (const [target, name] of Object.entries(reskins)) {
-    if (!/^[a-z][a-z0-9_]*$/i.test(target)) errors.push(`reskin ${target}: not a sprite or enemy name`);
+    // Lower-case only (no /i): the game looks reskins up by exact lower-case key (E6-9).
+    if (!/^[a-z][a-z0-9_]*$/.test(target)) errors.push(`reskin ${target}: not a sprite or enemy name`);
     sprite(`reskin ${target}`, name);
   }
   // Every raw foe entry must be usable by the game (customFoes() silently drops the rest):

@@ -124,6 +124,13 @@ const validRects = rects => Array.isArray(rects) && rects.length > 0
 const framesBroken = frames => !Array.isArray(frames) || !frames.length
   || frames.some(f => !Array.isArray(f) || !f.length || f.some(r => typeof r !== 'string' || !r.length || r.length !== f[0].length))
   || frames.some(f => f[0].length !== frames[0][0].length || f.length !== frames[0].length);
+// The documented drawing limit (js/works/custom/custom.js, the Art editor): at most
+// 512 x 512. Only the Art editor's own create flow enforced it, so a shared or imported
+// drawing over the limit passed every gate (E6-8). Checked on well-formed frames only.
+const MAX_DRAWING_PX = 512;
+const framesTooBig = frames => Array.isArray(frames) && frames.length > 0
+  && frames.every(f => Array.isArray(f) && f.length > 0 && typeof f[0] === 'string' && f[0].length > 0)
+  && frames.some(f => f.length > MAX_DRAWING_PX || f[0].length > MAX_DRAWING_PX);
 // A room's tile size from its cell rects (30 x 17 tiles a cell, layout.js); null when unknown.
 const tileSize = rects => validRects(rects)
   ? { cols: (Math.max(...rects.map(x => x[0] + x[2])) - Math.min(...rects.map(x => x[0]))) * 30, rows: (Math.max(...rects.map(x => x[1] + x[3])) - Math.min(...rects.map(x => x[1]))) * 17 }
@@ -456,7 +463,9 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
     if (!isObj(s)) { errors.push(`Drawing “${n}” is broken.`); continue; }
     if (!isObj(s.palette) || Object.values(s.palette).some(v => v !== null && !isHexColor(v)))
       errors.push(`Drawing “${n}” has a broken colour list.`);
-    if (framesBroken(s.frames))
+    if (framesTooBig(s.frames))
+      errors.push(`Drawing “${n}” is too big: pictures can be at most ${MAX_DRAWING_PX} x ${MAX_DRAWING_PX}.`);
+    else if (framesBroken(s.frames))
       errors.push(`Drawing “${n}” has broken pictures.`);
     if (s.fps !== undefined && !(Number.isFinite(s.fps) && s.fps > 0))
       errors.push(`Drawing “${n}” has a broken speed (fps): it should be a number.`);
@@ -519,7 +528,9 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
   }
   if (isObj(data.reskins)) for (const [k, v] of Object.entries(data.reskins)) {
     if (k === '__proto__') continue;
-    if (!/^[a-z][a-z0-9_]*$/i.test(k)) errors.push(`Redrawn game art “${k}” is broken: that is not a game picture or enemy name.`);
+    // Lower-case only (no /i): the game looks reskins up by their exact lower-case key
+    // (CUSTOM.reskins[kind], player_*), so an upper-case target could never take effect (E6-9).
+    if (!/^[a-z][a-z0-9_]*$/.test(k)) errors.push(`Redrawn game art “${k}” is broken: that is not a game picture or enemy name.`);
     else if (typeof v !== 'string') errors.push(`Redrawn game art “${k}” is broken: it should name a drawing.`);
     else if (v === '') errors.push(`Redrawn game art “${k}” is broken: it needs the name of a drawing.`);
     else if (!drawingThere(v)) errors.push(`Redrawn game art “${k}” is broken: no drawing called '${v}'.`);

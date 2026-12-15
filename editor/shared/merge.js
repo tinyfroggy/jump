@@ -55,6 +55,9 @@ function norm(d, dropped) {
       if (key === '__proto__') { drop(k, key); continue; }
       if ((k === 'rooms' || k === 'overrides' || k === 'scenery') && BAD_ROOM_IDS.has(key)) { drop(k, key); continue; }
       if (k === 'reskins') { // the one section whose values are names, not objects
+        // Lower-case targets only: the game looks reskins up by exact lower-case key,
+        // so an upper-case target could never take effect (E6-9 sibling).
+        if (!/^[a-z][a-z0-9_]*$/.test(key)) { drop(k, key); continue; }
         if (typeof val !== 'string') { drop(k, key); continue; }
         clean[key] = val;
         continue;

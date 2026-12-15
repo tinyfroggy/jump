@@ -351,7 +351,8 @@ const HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 // left out here with a note, never imported silently into an unsaveable editor (E4-6).
 const FOE_BASES = ['crawler', 'sentry', 'pod', 'charger', 'drifter', 'bulwark'];
 const BLOCK_BASES = ['#', '=', 'X', 'Y', '^', 'v', '<', '>', '~', '.'];
-const RESKIN_TARGET_RE = /^[a-z][a-z0-9_]*$/i;
+// Lower-case only (no /i): the game only looks reskins up by exact lower-case key (E6-9).
+const RESKIN_TARGET_RE = /^[a-z][a-z0-9_]*$/;
 const foeRangeBad = f => !FOE_BASES.includes(f.base)
   || (f.name != null && typeof f.name !== 'string')
   || (f.size != null && !(Number.isInteger(f.size) && f.size >= 1 && f.size <= 4))
@@ -405,7 +406,10 @@ const isSprite = s => isObj(s) && isObj(s.palette)
   && animOk(s)
   && Array.isArray(s.frames) && s.frames.length > 0
   && s.frames.every(f => Array.isArray(f) && f.length > 0 && f.every(r => typeof r === 'string' && r.length > 0 && r.length === f[0].length))
-  && s.frames.every(f => f[0].length === s.frames[0][0].length && f.length === s.frames[0].length);
+  && s.frames.every(f => f[0].length === s.frames[0][0].length && f.length === s.frames[0].length)
+  // The documented 512 x 512 drawing limit (E6-8); the checks above have already
+  // established non-empty string rows, so f[0] is safe here.
+  && s.frames.every(f => f.length <= 512 && f[0].length <= 512);
 const cloneJson = o => JSON.parse(JSON.stringify(o));
 // Deep equality ignoring object key order (a saved drawing may list its fields in a
 // different order than the copy built here).

@@ -50,3 +50,37 @@ test('E6-7: non-array scenery items are refused by the author gate, not silently
   assert.deepEqual(m.data.scenery.A2.items, []);
   assert.ok(m.notes.some(n => /A2/.test(n) && /picture|items/i.test(n)), `merge notes name the dropped pictures: ${JSON.stringify(m.notes)}`);
 });
+
+test('E6-8: drawings over 512x512 are refused by the preview gate, the author gate and the Art import', () => {
+  const wide = { palette: { '.': null, a: '#111111' }, frames: [Array(513).fill('a'.repeat(513))], fps: 6 };
+  const tall = { palette: { '.': null, a: '#111111' }, frames: [Array.from({ length: 513 }, () => 'aa')], fps: 6 };
+  for (const [label, spr] of [['wide', wide], ['tall', tall]]) {
+    const data = { ...structuredClone(EMPTY), sprites: { huge: spr } };
+    assert.ok(validateShareData(data, OPTS).some(e => /huge/.test(e) && /512/.test(e)), `preview refuses ${label} drawing`);
+    const imp = importArtSections({ sprites: {}, foes: {}, blocks: {}, reskins: {} }, { sprites: { huge: structuredClone(spr) } });
+    assert.equal(Object.hasOwn(imp.sprites, 'huge'), false, `Art import leaves out ${label} drawing`);
+    assert.ok(imp.notes.some(n => /huge/.test(n)), `Art import names the ${label} drawing`);
+  }
+  const r = authorCheck({ ...structuredClone(EMPTY), sprites: { huge: wide } });
+  assert.equal(r.ok, false, `author gate refuses 513-wide drawing: ${r.out}`);
+  assert.match(r.out, /drawing huge.*512/);
+  // Exactly 512 is the documented limit and still passes the preview gate.
+  const max = { palette: { '.': null, a: '#111111' }, frames: [['a'.repeat(512)]], fps: 6 };
+  assert.deepEqual(validateShareData({ ...structuredClone(EMPTY), sprites: { max } }, OPTS), []);
+});
+
+test('E6-9: uppercase reskin targets are refused by every gate (the game only looks up lower-case)', () => {
+  const data = { ...structuredClone(EMPTY), sprites: { myeye: ART('#123456') }, reskins: { WK_EYE: 'myeye' } };
+  assert.ok(validateShareData(data, OPTS).some(e => /WK_EYE/.test(e)), 'preview gate refuses WK_EYE');
+  const r = authorCheck(data);
+  assert.equal(r.ok, false, `author gate refuses WK_EYE: ${r.out}`);
+  assert.match(r.out, /reskin WK_EYE/);
+  const imp = importArtSections({ sprites: {}, foes: {}, blocks: {}, reskins: {} },
+    { sprites: { myeye: ART('#123456') }, reskins: { WK_EYE: 'myeye', wk_eye: 'myeye' } });
+  assert.deepEqual(imp.reskins, { wk_eye: 'myeye' }, 'Art import keeps the lower-case target and leaves out the upper-case one');
+  const m = mergeWork(structuredClone(EMPTY), structuredClone(data));
+  assert.equal(Object.hasOwn(m.data.reskins, 'WK_EYE'), false, 'merge leaves out an upper-case reskin target');
+  assert.ok(m.notes.some(n => /WK_EYE/.test(n)), `merge notes name the dropped reskin: ${JSON.stringify(m.notes)}`);
+  // Control: the lower-case target the game actually looks up still passes.
+  assert.deepEqual(validateShareData({ ...structuredClone(EMPTY), sprites: { myeye: ART('#123456') }, reskins: { wk_eye: 'myeye' } }, OPTS), []);
+});
