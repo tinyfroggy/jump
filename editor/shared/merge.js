@@ -135,12 +135,7 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
     const ca = spriteContent(a[field]), cb = spriteContent(b[field]);
     return ca && cb ? same(ca, cb) : a[field] === b[field];
   };
-  const findSameDrawingKey = (map, value, field) => Object.keys(map).find(k => sameDrawing(map[k], value, field));
-  const findDrawingCandidate = (map, base, value, field, limit) => {
-    const stem = base.replace(/_\d+$/, '');
-    for (let i = 2; i <= limit; i++) { const suf = `_${i}`; const n = stem.slice(0, Math.max(0, 32 - suf.length)) + suf; if (has(map, n) && sameDrawing(map[n], value, field)) return n; }
-    return null;
-  };
+  const sameDrawingKeys = (map, value, field) => Object.keys(map).filter(k => sameDrawing(map[k], value, field));
   if (spriteTo.size) {
     th.sprites = Object.fromEntries(Object.entries(th.sprites).map(([n, s]) => [sp(n), s]));
     th.blocks = Object.fromEntries(Object.entries(th.blocks).map(([n, b]) => [n, { ...b, art: sp(b.art) }]));
@@ -155,29 +150,54 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
   // a drawing rename can send two block names to the same desired name (their block "rock" follows
   // its drawing to "tree", where their own block "tree" already sits), and rebuilding the map then
   // silently dropped the first of the pair.
-  const blockTo = new Map(), assignedBlocks = new Map(), takenB = new Set([...Object.keys(mine.blocks), ...Object.keys(mine.sprites), ...Object.keys(th.blocks), ...Object.keys(th.sprites)]);
+  const blockTo = new Map(), assignedBlocks = new Map(), claimedBlocks = new Set(), takenB = new Set([...Object.keys(mine.blocks), ...Object.keys(mine.sprites), ...Object.keys(th.blocks), ...Object.keys(th.sprites)]);
+  // The first block (in their order) wanting each desired name owns it; a later block
+  // wanting the same name with the same content is the same block twice when the owner
+  // kept that name (E5-4: a drawing rename can send two block names to one desired name).
+  const desiredOwner = new Map();
+  for (const [n] of Object.entries(th.blocks)) {
+    const desired = sp(n);
+    if (!desiredOwner.has(desired)) desiredOwner.set(desired, n);
+  }
   for (const [n, b] of Object.entries(th.blocks)) {
     const desired = sp(n);
-    const existing = findDrawingCandidate(mine.blocks, desired, b, 'art', nameLimit) || findSameDrawingKey(mine.blocks, b, 'art');
-    if (existing) { blockTo.set(n, existing); continue; } // already merged under that name
+    const owner = desiredOwner.get(desired);
+    if (owner !== n && blockTo.has(owner) && blockTo.get(owner) === desired && sameDrawing(th.blocks[owner], b, 'art')) { blockTo.set(n, desired); continue; } // the same block twice
+    // Recognition takes identical entries in mine's order, but never one already claimed
+    // this merge (E5-4: with identical duplicate blocks, the first match is the wrong twin
+    // on a re-merge when the first merge kept each twin under its own name).
+    const candidates = sameDrawingKeys(mine.blocks, b, 'art');
+    const existing = candidates.find(k => !claimedBlocks.has(k));
+    if (existing) { blockTo.set(n, existing); claimedBlocks.add(existing); continue; } // already merged under that name
     if (!has(mine.blocks, desired)) {
-      if (!assignedBlocks.has(desired)) { blockTo.set(n, desired); assignedBlocks.set(desired, b); continue; }
+      if (!assignedBlocks.has(desired)) { blockTo.set(n, desired); assignedBlocks.set(desired, b); claimedBlocks.add(desired); continue; }
       if (sameDrawing(assignedBlocks.get(desired), b, 'art')) { blockTo.set(n, desired); continue; } // the same block twice
     }
-    const n2 = uniqueName(desired, new Set([...takenB, ...assignedBlocks.keys()])); takenB.add(n2); assignedBlocks.set(n2, b); blockTo.set(n, n2); notes.push(`block ${n} (theirs) is now ${n2}`);
+    const n2 = uniqueName(desired, new Set([...takenB, ...assignedBlocks.keys()])); takenB.add(n2); assignedBlocks.set(n2, b); blockTo.set(n, n2); claimedBlocks.add(n2); notes.push(`block ${n} (theirs) is now ${n2}`);
   }
   th.blocks = Object.fromEntries(Object.entries(th.blocks).map(([n, b]) => [blockTo.has(n) ? blockTo.get(n) : sp(n), b]));
   for (const sc of Object.values(th.scenery)) if (isObj(sc) && isObj(sc.tiles)) for (const k of Object.keys(sc.tiles)) { const v = sc.tiles[k]; sc.tiles[k] = (typeof v === 'string' && blockTo.has(v)) ? blockTo.get(v) : sp(v); }
 
   // 2. enemies (digits 1-9 in the room maps)
-  const glyphTo = new Map();
+  const glyphTo = new Map(), claimedFoes = new Set(), reservedFoes = new Set();
   for (const [g, f] of Object.entries(th.foes)) {
-    if (!has(mine.foes, g) || same(mine.foes[g], f)) continue;
-    const existing = findSameDrawingKey(mine.foes, f, 'sprite');
-    if (existing) { glyphTo.set(g, existing); continue; } // already merged under that digit
-    const free = [...'123456789'].find(d => !has(mine.foes, d) && !has(th.foes, d) && ![...glyphTo.values()].includes(d));
-    if (!free) { notes.push(`enemy ${g} (${f.name}, theirs): all nine enemy slots are used, so it was left out`); glyphTo.set(g, null); continue; }
-    glyphTo.set(g, free); notes.push(`enemy ${g} (${f.name}, theirs) is now enemy ${free}`);
+    if (has(mine.foes, g) && same(mine.foes[g], f)) reservedFoes.add(g);
+    else if (!has(mine.foes, g) && !sameDrawingKeys(mine.foes, f, 'sprite').length) reservedFoes.add(g);
+  }
+  for (const [g, f] of Object.entries(th.foes)) {
+    if (!has(mine.foes, g) || same(mine.foes[g], f)) { claimedFoes.add(g); continue; }
+    // As with blocks (E5-4): prefer an identical foe no earlier foe of theirs claimed and
+    // none reserved for the foe keeping its own digit — a re-merge must find the digit the
+    // first merge allocated, not the first twin.
+    const candidates = sameDrawingKeys(mine.foes, f, 'sprite');
+    const existing = candidates.find(k => !claimedFoes.has(k) && !reservedFoes.has(k) && ![...glyphTo.values()].includes(k));
+    if (existing) { glyphTo.set(g, existing); claimedFoes.add(existing); continue; } // already merged under that digit
+    const free = [...'123456789'].find(d => !has(mine.foes, d) && !has(th.foes, d) && ![...glyphTo.values()].includes(d) && !claimedFoes.has(d));
+    if (!free) {
+      if (candidates.length) { glyphTo.set(g, candidates[0]); continue; } // identical foe already there: keep the placement
+      notes.push(`enemy ${g} (${f.name}, theirs): all nine enemy slots are used, so it was left out`); glyphTo.set(g, null); continue;
+    }
+    glyphTo.set(g, free); claimedFoes.add(free); notes.push(`enemy ${g} (${f.name}, theirs) is now enemy ${free}`);
   }
   if (glyphTo.size) {
     const foes = {};
