@@ -125,7 +125,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
       stats: [['Health', f.hp || '?'], ['Number', gl], ['Moves like', f.base || 'crawler'], ...(f.size > 1 ? [['Size', `${f.size}x`]] : []), ...(f.speed && f.speed !== 1 ? [['Speed', `${f.speed}x`]] : []), ...(f.damage > 1 ? [['Damage', f.damage]] : [])],
       usedIn: roomsWithGlyph(M, gl),
       actions: [place(gl, 'it'), act('open', boss ? 'Open in Bosses' : 'Open in Enemies', 'pencil', boss ? 'bosses' : 'enemies', boss ? `boss=${encodeURIComponent(gl)}` : `enemy=${gl}`, 'Change its settings.'),
-        ...(f.sprite && Object.hasOwn(D.sprites, f.sprite) ? [act('draw', 'Edit its drawing', 'image', 'art', `sprite=${f.sprite}`, 'Open its drawing in Art.')] : [])],
+        ...(f.sprite && Object.hasOwn(D.sprites, f.sprite) ? [act('draw', 'Edit its drawing', 'image', 'art', `sprite=${encodeURIComponent(f.sprite)}`, 'Open its drawing in Art.')] : [])],
       words: `${f.name || ''} ${f.base || ''} ${f.sprite || ''} mine yours ${boss ? 'boss' : 'enemy'}` });
   }
 
@@ -198,7 +198,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
     push({ id: `block:${n}`, cat: 'blocks', mine: true, label: n, sub: `Yours · behaves like ${BLOCK_BASES[b.base] || b.base}`, blurb: `Your block: painted over ${BLOCK_BASES[b.base] || b.base} tiles.`,
       art: art(Object.hasOwn(D.sprites, b.art) ? b.art : null, 'mine'), stats: [['Behaves like', BLOCK_BASES[b.base] || b.base], ['Drawing', b.art]],
       usedIn: roomsShowingDrawing(D, b.art),
-      actions: [place(`blk:${n}`, 'it'), act('draw', 'Edit its drawing', 'image', 'art', `sprite=${b.art}`, 'Open its drawing in Art.')], words: `${n} block mine yours ${b.art}` });
+      actions: [place(`blk:${n}`, 'it'), act('draw', 'Edit its drawing', 'image', 'art', `sprite=${encodeURIComponent(b.art)}`, 'Open its drawing in Art.')], words: `${n} block mine yours ${b.art}` });
   }
 
   // Items: pickups and props, each gun and module.
@@ -250,7 +250,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
       blurb: usedBy.length ? `Used: ${usedBy.join('; ')}.` : 'Not used anywhere yet: make it an enemy, a block, or put it on a room\'s art layers.',
       art: art(n, 'mine'), stats: [['Size', sz], ['Frames', (s.frames || []).length], ...(s.kind ? [['Kind', s.kind]] : [])],
       usedIn: roomsShowingDrawing(D, n), usedBy,
-      actions: [act('open', 'Open in Art', 'image', 'art', `sprite=${n}`, 'Draw on it.')], words: `${n} ${s.kind || ''} drawing mine yours` });
+      actions: [act('open', 'Open in Art', 'image', 'art', `sprite=${encodeURIComponent(n)}`, 'Draw on it.')], words: `${n} ${s.kind || ''} drawing mine yours` });
   }
 
   // Everything else the game draws.

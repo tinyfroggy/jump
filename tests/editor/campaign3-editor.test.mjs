@@ -169,7 +169,7 @@ test('E3-11: share validation refuses semantically broken rooms and doors', () =
   // With the shipped rooms known, endpoints and overrides are checked against them.
   const unknownDoor = { ...empty(), doors: [['A9', 'A7', {}]] };
   assert.ok(validateShareData(unknownDoor, { shippedRooms: ['A1', 'A2', 'A3'] }).length, 'door to a room that is neither shipped nor in the file refused');
-  assert.deepEqual(validateShareData(unknownDoor, { shippedRooms: ['A1', 'A2', 'A3', 'A7'] }), [], 'door to a shipped room passes');
+  assert.deepEqual(validateShareData(unknownDoor, { shippedRooms: ['A1', 'A2', 'A3', 'A7', 'A9'] }), [], 'door to a shipped room passes');
   const badOverride = { ...empty(), rooms: { A9: { name: 'T', rects: [[20, 20, 1, 1]], map: oneCellMap() } }, overrides: { A9: { map: oneCellMap() } } };
   assert.ok(validateShareData(badOverride, { shippedRooms: ['A1', 'A2'] }).length, 'override of a new (non-shipped) room refused');
   // A well-formed new room still passes.

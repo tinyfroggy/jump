@@ -23,7 +23,7 @@ export function artOf(name) {
   let a = null;
   if (s && Array.isArray(s.frames) && typeof document !== 'undefined') {
     const frames = s.frames.map((_, i) => spriteCanvas(s, i)).filter(Boolean);
-    if (frames.length) a = { frames, fps: s.fps || 6, facesLeft: !!s.facesLeft, w: frames[0].width, h: frames[0].height, sprite: s };
+    if (frames.length) a = { frames, fps: Number.isFinite(Number(s.fps)) && Number(s.fps) > 0 ? Number(s.fps) : 6, facesLeft: !!s.facesLeft, w: frames[0].width, h: frames[0].height, sprite: s };
   }
   cache.set(name, a);
   return a;
@@ -34,7 +34,9 @@ export function forgetArt() { cache.clear(); }
 // fps: a room item's own speed, which wins over the drawing's.
 const frameAt = (a, t, fps) => {
   if (a.frames.length < 2) return a.frames[0];
-  if (fps || !a.sprite) return a.frames[Math.floor(Math.max(0, t) * (fps || a.fps)) % a.frames.length];
+  // A non-numeric item/sprite fps must fall back, never index frames[NaN] (E3-4/E3-12).
+  const fpsN = Number(fps), speed = Number.isFinite(fpsN) && fpsN > 0 ? fpsN : a.fps;
+  if (fps || !a.sprite) return a.frames[Math.floor(Math.max(0, t) * (speed || 6)) % a.frames.length] || a.frames[0];
   return a.frames[pickFrame(a.sprite, 'idle', Math.max(0, t)).i] || a.frames[0];
 };
 
@@ -60,6 +62,7 @@ export function drawItem(g, it, cam, mid, t, parallax = 'full') {
   const a = effect ? null : artOf(it.art);
   if (!effect && !a) return;
   const img = effect || frameAt(a, t, it.fps);
+  if (!img) return;
   const s = Math.max(0.05, Math.min(16, +it.scale || 1)), d = depthOf(it, parallax);
   const w = img.width * s, h = img.height * s;
   const sx = Math.round(it.x - cam.x * d - mid.x * (1 - d)), sy = Math.round(it.y - cam.y * d - mid.y * (1 - d));
@@ -92,10 +95,15 @@ export function drawLayer(g, id, layer, cam, level, t, parallax) {
 
 // The room's own sky in place of the shipped one: a top to bottom gradient.
 export function drawSky(g, sc) {
-  const [top, bottom] = Array.isArray(sc.sky) ? sc.sky : ['#0b0d1e', '#2a2140'];
+  // Defence in depth (E3-2): a bogus saved stop makes addColorStop throw every frame, so any
+  // stop that is not a hex colour falls back before it reaches the canvas.
+  const okColor = v => typeof v === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v);
+  const [topRaw, bottomRaw] = Array.isArray(sc.sky) ? sc.sky : [];
+  const top = okColor(topRaw) ? topRaw : '#0b0d1e';
+  const bottom = okColor(bottomRaw) ? bottomRaw : top;
   const grad = g.createLinearGradient(0, 0, 0, VH);
-  grad.addColorStop(0, top || '#0b0d1e');
-  grad.addColorStop(1, bottom || top || '#2a2140');
+  grad.addColorStop(0, top);
+  grad.addColorStop(1, bottom);
   g.save();
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.fillStyle = grad;

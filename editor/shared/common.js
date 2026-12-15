@@ -158,7 +158,7 @@ export function rgba(col) {
 // enough for big drawings (one ImageData write instead of a fillRect per pixel).
 export function rowsCanvas(rows, palette, into = null) {
   const c = into || document.createElement('canvas');
-  if (!rows || !rows.length) { if (!into) c.width = c.height = 1; return c; }
+  if (!rows || !rows.length || typeof rows[0] !== 'string' || !rows[0].length) { if (!into) c.width = c.height = 1; return c; }
   const w = rows[0].length, hh = rows.length;
   if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; }
   const g = c.getContext('2d'), img = g.createImageData(w, hh), px = img.data;

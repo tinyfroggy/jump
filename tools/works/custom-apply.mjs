@@ -180,6 +180,17 @@ export function applyOverrides(R, table, errors) {
 // The art side: scenery, blocks and reskins only change pictures, so these checks only make sure
 // every name they use exists (a missing drawing would be silently invisible in the game).
 const LAYERS = ['sky', 'back', 'front'];
+// A drawing/export name the editors accept, and a hex colour (E3-12): a name outside this
+// cannot be linked to, searched or saved back by the editors, and a non-hex palette or sky
+// colour silently misdraws (or, for sky stops, throws every frame — E3-2).
+const DRAWING_NAME_RE = /^[a-z][a-z0-9_]{0,31}$/;
+const HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+const isHex = v => typeof v === 'string' && HEX_RE.test(v);
+// Frames must be paintable grids (E3-3): non-empty, one non-zero row length per frame, one
+// size for the whole drawing.
+const framesBad = frames => !Array.isArray(frames) || !frames.length
+  || frames.some(f => !Array.isArray(f) || !f.length || f.some(r => typeof r !== 'string' || !r.length || r.length !== f[0].length))
+  || frames.some(f => f[0].length !== frames[0][0].length || f.length !== frames[0].length);
 export function checkArt(R, errors) {
   // Each section must be the map the editors write; a wrong-typed section is named once here
   // and read as empty, instead of throwing or silently dropping the entries it should hold.
@@ -192,11 +203,17 @@ export function checkArt(R, errors) {
   const sprite = (where, name) => { if (!art[name]) errors.push(`${where}: no drawing called '${name}'`); };
   // Animation tags and frame times (editor/art/, js/works/custom/art-anim.js).
   for (const [name, s] of Object.entries(art)) {
+    if (!DRAWING_NAME_RE.test(name)) errors.push(`drawing ${name}: name must be lower-case letters, digits and _ (starting with a letter, at most 32 characters)`);
     if (!isObj(s)) errors.push(`drawing ${name}: not a drawing`);
-    else if (!Array.isArray(s.frames) || !s.frames.length) errors.push(`drawing ${name}: needs frames`);
+    else {
+      if (framesBad(s.frames)) errors.push(`drawing ${name}: needs frames of one size, every row the same non-zero length`);
+      if (!isObj(s.palette) || Object.values(s.palette).some(v => v !== null && !isHex(v))) errors.push(`drawing ${name}: palette colours must be null (transparent) or hex colours`);
+      if (s.fps != null && !(Number.isFinite(s.fps) && s.fps > 0)) errors.push(`drawing ${name}: fps must be a number`);
+    }
     errors.push(...animErrors(name, s));
   }
   for (const [name, b] of Object.entries(blocks)) {
+    if (!DRAWING_NAME_RE.test(name)) errors.push(`block ${name}: name must be lower-case letters, digits and _ (starting with a letter, at most 32 characters)`);
     if (!b || typeof b !== 'object') { errors.push(`block ${name}: not a block`); continue; }
     sprite(`block ${name}`, b.art);
     if (!BLOCK_BASES.includes(b.base)) errors.push(`block ${name}: unknown behaviour '${b.base}'`);
@@ -204,6 +221,10 @@ export function checkArt(R, errors) {
   for (const [id, s] of Object.entries(scenery)) {
     if (!R[id]) { errors.push(`scenery ${id}: unknown room`); continue; }
     if (!s || typeof s !== 'object') { errors.push(`scenery ${id}: not an object`); continue; }
+    // Sky stops reach canvas addColorStop unchecked in the game (E3-2): a bogus colour saved
+    // here threw every frame, so the stops must be hex colours (one or two) at this gate.
+    if (s.sky != null && !(Array.isArray(s.sky) && s.sky.length >= 1 && s.sky.length <= 2 && s.sky.every(isHex)))
+      errors.push(`scenery ${id}: sky must be one or two hex colours like ['#0b0d1e', '#2a2140']`);
     (Array.isArray(s.items) ? s.items : []).forEach((it, i) => {
       if (!it || typeof it !== 'object') { errors.push(`scenery ${id} #${i + 1}: not an item`); return; }
       const where = `scenery ${id} #${i + 1}`;
@@ -214,6 +235,10 @@ export function checkArt(R, errors) {
       } else sprite(where, it.art);
       if (!LAYERS.includes(it.layer)) errors.push(`scenery ${id} #${i + 1}: layer must be sky, back or front`);
       if (!Number.isFinite(it.x) || !Number.isFinite(it.y)) errors.push(`scenery ${id} #${i + 1}: needs a position`);
+      // An item's own fps reaches the frame maths unchecked (E3-4: a string indexed frames[NaN]
+      // and threw every frame); the other numeric settings are "must be a number" for the same reason.
+      for (const k of ['fps', 'scale', 'alpha', 'depth', 'repeat'])
+        if (it[k] != null && !Number.isFinite(it[k])) errors.push(`${where}: ${k} must be a number`);
     });
     if (s.edgeShadows != null && typeof s.edgeShadows !== 'boolean') errors.push(`scenery ${id}: edgeShadows must be true or false`);
     for (const [at, name] of Object.entries(s.tiles || {})) {
@@ -232,6 +257,7 @@ export function checkArt(R, errors) {
   for (const [glyph, f] of Object.entries(foes)) {
     if (!/^[1-9]$/.test(glyph)) { errors.push(`enemy ${glyph}: glyph must be a digit 1 to 9`); continue; }
     if (!isObj(f)) { errors.push(`enemy ${glyph}: not an enemy`); continue; }
+    if (f.name != null && typeof f.name !== 'string') errors.push(`enemy ${glyph}: name must be text`);
     if (!FOE_BASES.includes(f.base)) errors.push(`enemy ${glyph}: unknown behaviour '${f.base}' (${FOE_BASES.join(', ')})`);
     if (f.sprite != null && f.sprite !== '' && (typeof f.sprite !== 'string' || !art[f.sprite])) errors.push(`enemy ${glyph}: no drawing called '${f.sprite}'`);
   }

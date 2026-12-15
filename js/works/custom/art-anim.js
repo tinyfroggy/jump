@@ -51,11 +51,18 @@ export function stateFrames(sprite, state) {
   return Array.from({ length: n }, (_, i) => i);
 }
 
+// A drawing's speed as a usable frames-per-second: a non-numeric fps in saved data (E3-12)
+// must fall back to 6, never turn the frame index into NaN.
+export const fpsOf = sprite => {
+  const f = Number(sprite && sprite.fps);
+  return Number.isFinite(f) && f > 0 ? Math.max(1, Math.min(30, f)) : 6;
+};
+
 // How long frame i shows, in seconds.
 export function frameTime(sprite, i) {
   const d = sprite && Array.isArray(sprite.durations) ? sprite.durations[i] : null;
   if (Number.isFinite(d) && d > 0) return Math.max(MIN_MS, Math.min(MAX_MS, d)) / 1000;
-  return 1 / Math.max(1, Math.min(30, (sprite && sprite.fps) || 6));
+  return 1 / fpsOf(sprite);
 }
 
 // Which of the given frames shows t seconds into the run. once: hold the last frame at the end.
@@ -66,7 +73,7 @@ export function frameIn(sprite, frames, t, once = false) {
   let x = Math.max(0, t);
   if (once && x >= total) return frames[frames.length - 1];
   // Same frame as the old fixed-fps formula when every frame has the same time.
-  if (!sprite.durations) return frames[Math.floor(x * Math.max(1, Math.min(30, sprite.fps || 6))) % frames.length];
+  if (!sprite.durations) return frames[Math.floor(x * fpsOf(sprite)) % frames.length];
   x %= total;
   for (let k = 0; k < frames.length; k++) { if (x < times[k]) return frames[k]; x -= times[k]; }
   return frames[frames.length - 1];

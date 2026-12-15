@@ -1754,8 +1754,11 @@ function drawArt(g) {
   g.save(); g.beginPath(); g.rect(0, 0, w, hh); g.clip();
   // sky
   if (sc.hideSky) {
-    const [top, bottom] = sc.sky || ['#0b0d1e', '#2a2140'];
-    const grad = g.createLinearGradient(0, 0, 0, hh); grad.addColorStop(0, top); grad.addColorStop(1, bottom || top);
+    // A bogus saved stop throws in addColorStop (E3-2): fall back to hex colours first.
+    const okC = v => typeof v === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v);
+    const [topRaw, bottomRaw] = Array.isArray(sc.sky) ? sc.sky : [];
+    const top = okC(topRaw) ? topRaw : '#0b0d1e', bottom = okC(bottomRaw) ? bottomRaw : top;
+    const grad = g.createLinearGradient(0, 0, 0, hh); grad.addColorStop(0, top); grad.addColorStop(1, bottom);
     g.fillStyle = grad; g.fillRect(0, 0, w, hh);
   } else if (ga && ga.far) { g.fillStyle = '#0b0d1e'; g.fillRect(0, 0, w, hh); g.drawImage(ga.far.img, ga.far.x, ga.far.y); }
   else { g.fillStyle = '#14121f'; g.fillRect(0, 0, w, hh); }
@@ -2049,7 +2052,9 @@ function renderArt() {
   // room look
   const sc = data.scenery[cur.id] || {};
   const setLook = (k, v) => { snapshot(); const s2 = scOf(cur.id, true); if (v === undefined || v === false) delete s2[k]; else s2[k] = v; setDirty(true); renderArt(); draw(); };
-  const sky = sc.sky || ['#0b0d1e', '#2a2140'];
+  const okSky = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+  const skyIn = Array.isArray(sc.sky) ? sc.sky : [];
+  const sky = [okSky(skyIn[0]) ? skyIn[0] : '#0b0d1e', okSky(skyIn[1]) ? skyIn[1] : '#2a2140'];
   const col = i => h('input', { type: 'color', value: sky[i], onchange: e => { const v = sky.slice(); v[i] = e.target.value; setLook('sky', v); } });
   $('#look').replaceChildren(
     !intakeLights[cur.id] && cur.id !== 'B6' ? h('div', { class: 'row' },

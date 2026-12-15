@@ -108,7 +108,8 @@ export const BLOCK_BASES = ['#', '=', 'X', 'Y', '^', 'v', '<', '>', '~', '.'];
 export function spriteCanvas(sprite, frame = 0, scale = 1) {
   if (!sprite || typeof document === 'undefined') return null;
   const rows = sprite.frames[frame] || sprite.frames[0];
-  if (!rows || !rows.length) return null;
+  // A zero-width (or non-text) first row would make createImageData throw (E3-3): no picture.
+  if (!rows || !rows.length || typeof rows[0] !== 'string' || !rows[0].length) return null;
   const c = document.createElement('canvas');
   const w = c.width = rows[0].length, h = c.height = rows.length;
   const g = c.getContext('2d'), img = g.createImageData(w, h), px = img.data, lut = {};

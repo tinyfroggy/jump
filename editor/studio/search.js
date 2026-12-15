@@ -50,7 +50,7 @@ export function buildIndex(data = {}, rooms = {}) {
     const f = s && s.frames && s.frames[0];
     const size = f && f.length ? `${f[0].length} x ${f.length}` : '';
     const frames = s && s.frames ? s.frames.length : 0;
-    out.push({ kind: 'drawing', id: n, label: n, sub: [s && s.kind, size, frames > 1 ? `${frames} frames` : ''].filter(Boolean).join(' · '), words: `${n} ${s && s.kind || ''}`, view: 'art', inner: `sprite=${n}`, sprite: n });
+    out.push({ kind: 'drawing', id: n, label: n, sub: [s && s.kind, size, frames > 1 ? `${frames} frames` : ''].filter(Boolean).join(' · '), words: `${n} ${s && s.kind || ''}`, view: 'art', inner: `sprite=${encodeURIComponent(n)}`, sprite: n });
   }
   for (const [gl, f] of Object.entries(data.foes || {}).sort(([a], [b]) => a.localeCompare(b))) {
     if (!f) continue;

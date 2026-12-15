@@ -379,7 +379,7 @@ function drawFoe() {
   const sprite = spriteFrames(f.sprite) || GAME[BASE_GAME_SPRITE[f.base]];
   const facesLeft = sprite ? !!sprite.facesLeft : false;
   if (sprite && sprite.frames && sprite.frames[0]) {
-    const i = Math.floor(e.animT * (sprite.fps || 6)) % sprite.frames.length;
+    const i = Math.floor(e.animT * (Number(sprite.fps) > 0 ? Number(sprite.fps) : 6)) % sprite.frames.length;
     const img = frameOf(sprite, i);
     const wantH = Math.max(34, e.h * 2);
     if (f.air) {
