@@ -74,10 +74,28 @@ export class RoomLevel extends Level {
 
   // --- one-way planks ---------------------------------------------------------------------
   // Lands a body moving down whose feet crossed a plank top this step. Returns true if landed.
+  // Under flipped gravity (gravSign -1, the Gravity Bell) the mirror holds: a body moving
+  // up whose head crossed a plank's underside lands hanging from it.
   landOneway(b, prevBottom) {
-    if (!this.oneways || b.vy < 0) return false;
-    const bottom = b.y + b.h;
+    if (!this.oneways) return false;
     const c0 = Math.floor(b.x / TILE), c1 = Math.floor((b.x + b.w - 0.001) / TILE);
+    if (b.gravSign === -1) {
+      if (b.vy >= 0) return false;
+      const top = b.y, prevTop = prevBottom - b.h;
+      const r1 = Math.floor(prevTop / TILE), r0 = Math.floor(top / TILE) - 1;
+      for (let r = r1; r >= r0; r--) {
+        const underside = (r + 1) * TILE;
+        if (prevTop < underside - 0.01 || top > underside) continue;
+        for (let c = c0; c <= c1; c++) {
+          if (this.kindAt(c, r) !== T.ONEWAY) continue;
+          b.y = underside;
+          return true;
+        }
+      }
+      return false;
+    }
+    if (b.vy < 0) return false;
+    const bottom = b.y + b.h;
     const r0 = Math.floor((prevBottom - 0.01) / TILE) + 1, r1 = Math.floor(bottom / TILE);
     for (let r = Math.max(0, r0); r <= r1; r++) {
       const top = r * TILE;
@@ -93,9 +111,15 @@ export class RoomLevel extends Level {
 
   standingOnOneway(b) {
     if (!this.oneways) return false;
+    const c0 = Math.floor(b.x / TILE), c1 = Math.floor((b.x + b.w - 0.001) / TILE);
+    if (b.gravSign === -1) {
+      const r = Math.round(b.y / TILE) - 1;
+      if (Math.abs(b.y - (r + 1) * TILE) > 0.6) return false;
+      for (let c = c0; c <= c1; c++) if (this.kindAt(c, r) === T.ONEWAY) return true;
+      return false;
+    }
     const bottom = b.y + b.h, r = Math.round(bottom / TILE);
     if (Math.abs(bottom - r * TILE) > 0.6) return false;
-    const c0 = Math.floor(b.x / TILE), c1 = Math.floor((b.x + b.w - 0.001) / TILE);
     for (let c = c0; c <= c1; c++) if (this.kindAt(c, r) === T.ONEWAY) return true;
     return false;
   }
