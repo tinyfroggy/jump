@@ -107,7 +107,12 @@ function fly(world, st, dt) {
   const h = st.hook, n = Math.ceil(Math.hypot(h.vx, h.vy) * dt / TUNING.substep);
   for (let i = 0; i < n; i++) {
     const nx = h.x + h.vx * dt / n, ny = h.y + h.vy * dt / n;
-    if (world.level.isSolidAt(nx, ny)) { latch(world, st, h.x, h.y); return; }
+    // Swept segment test, not a point sample at the substep end: aiming
+    // exactly at a ledge corner must latch it (P3-2).
+    const hit = typeof world.level.segmentHit === 'function'
+      ? world.level.segmentHit(h.x, h.y, nx, ny)
+      : (world.level.isSolidAt(nx, ny) ? { x: nx, y: ny } : null);
+    if (hit) { latch(world, st, hit.x, hit.y); return; }
     h.x = nx;
     h.y = ny;
     const e = enemyAt(world, h.x, h.y, TUNING.grabPad);

@@ -5,6 +5,8 @@ import { MACHINEGUN, PISTOL, SNIPER, RPG } from '../../js/tuning.js';
 import { MOVE, MAX_SPEED } from '../../js/config.js';
 import { explode } from '../../js/weapons/rpg.js';
 import { directionalRecoil } from '../../js/weapons/recoil.js';
+import { createEnemy } from '../../js/entities/enemy.js';
+import { fireHostile } from '../../js/entities/hostile.js';
 
 const tallAir = () => hover(makeSim('tall'), 30 * TILE, 100 * TILE);
 
@@ -347,4 +349,78 @@ test('mg: switching away stops the slow fall and keeps the ammo count', () => {
   assert.equal(s.world.arsenal.states.machinegun.firingT, 0);
   assert.ok(s.p.vy > 300, 'falls normally again');
   assert.equal(s.p.charges.machinegun, left);
+});
+
+// ---- P3-1: an RPG blast must not reach through a solid wall -------------------------------
+// t_rpgwall: wall at col 30 (x 480..496), floor row 36. Blast 6px left of the wall face.
+test('P3-1: RPG blast damage and push stop at a solid wall (enemy and player)', () => {
+  const s = settled('t_rpgwall');
+  const p = s.p;
+  const blastX = 30 * TILE - 6, blastY = 36 * TILE - 10;
+  // Enemy on the far side of the wall, well inside the blast range.
+  const e = createEnemy({ kind: 'imp', x: 496 + 12, bottom: 36 * TILE });
+  s.world.enemies = [e];
+  explode(s.world, blastX, blastY, 'surface');
+  assert.equal(e.hp, 3, 'enemy behind the wall took blast damage');
+  assert.equal(e.vx, 0, 'enemy behind the wall was pushed');
+  // Player on the far side of the wall, centre 42px from the blast (radius 52).
+  p.x = 496 + 16; p.y = blastY - p.h / 2; p.vx = 0; p.vy = 0;
+  explode(s.world, blastX, blastY, 'surface');
+  assert.equal(s.world.lastBlast.moved, false, 'blast moved the player through the wall');
+  assert.equal(p.vx, 0);
+  assert.equal(p.vy, 0);
+  // Control: the same blast still hits an enemy on its own side of the wall.
+  const e2 = createEnemy({ kind: 'imp', x: blastX - 40, bottom: 36 * TILE });
+  s.world.enemies = [e2];
+  explode(s.world, blastX, blastY, 'surface');
+  assert.ok(e2.hp < 3, 'control: enemy on the blast side still takes damage');
+});
+
+// ---- P3-2: shots aimed exactly at a convex tile corner must hit that corner --------------
+defineLevel('t_cornerpillar', {
+  cols: 60, rows: 24,
+  solids: [[0, 0, 59, 0], [0, 0, 0, 23], [59, 0, 59, 23], [0, 23, 59, 23], [30, 12, 30, 22]],
+  spawn: { x: 24 * TILE, bottom: 23 * TILE },
+});
+// Pillar top-left corner at (480, 192).
+test('P3-2: hook aimed exactly at a pillar top corner latches and climbs on top', () => {
+  const s = makeSim('t_cornerpillar');
+  s.select('hook');
+  s.place(24 * TILE, 23 * TILE); s.settle(300);
+  s.aimDeg(-60.5); // from the settled pivot this is the corner (480,192)
+  s.input.hold('fire'); s.step(1); s.input.release('fire');
+  for (let i = 0; i < 720; i++) s.step(1);
+  assert.ok(Math.abs(s.p.y + s.p.h - 192) < 0.01 && s.p.grounded,
+    `hook latched the corner and climbed on top (bottom=${(s.p.y + s.p.h).toFixed(1)}, grounded=${s.p.grounded})`);
+});
+
+test('P3-2: sniper bullet aimed exactly at a pillar corner dies at the corner', () => {
+  const s = makeSim('t_cornerpillar');
+  s.select('sniper');
+  s.place(24 * TILE, 23 * TILE); s.settle(300);
+  const p = s.p;
+  const pivot = { x: p.x + p.w / 2 + p.facing, y: p.y + 6 };
+  const ang = Math.atan2(192 - pivot.y, 480 - pivot.x);
+  p.aim = { x: Math.cos(ang), y: Math.sin(ang) };
+  s.input.hold('fire'); s.step(1); s.input.release('fire');
+  let passedCorner = false;
+  for (let i = 0; i < 60; i++) {
+    s.step(1);
+    const b = s.world.arsenal.states.sniper.bullets[0];
+    if (b && b.x > 480 && b.y < 192) passedCorner = true;
+  }
+  assert.equal(passedCorner, false, 'bullet sampled past the exact corner without dying');
+  assert.equal(s.world.arsenal.states.sniper.bullets.length, 0, 'bullet died at the corner');
+});
+
+test('P3-2 sibling: hostile projectile aimed exactly at a corner dies at the corner', () => {
+  const s = makeSim('t_cornerpillar');
+  const p = s.p;
+  p.x = 2 * TILE; p.y = 20 * TILE; p.vx = 0; p.vy = 0; // keep the orb path clear of the player
+  const sx = 300, sy = 360, sp = 300;
+  const d = Math.hypot(480 - sx, 192 - sy);
+  const o = fireHostile(s.world, null, sx, sy, (480 - sx) / d * sp, (192 - sy) / d * sp);
+  for (let i = 0; i < 120 && !o.dead; i++) s.step(1);
+  assert.ok(o.dead, 'hostile projectile died');
+  assert.ok(!(o.x > 480 && o.y < 192), `hostile passed the corner alive (x=${o.x.toFixed(1)}, y=${o.y.toFixed(1)})`);
 });

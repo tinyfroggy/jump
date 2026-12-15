@@ -22,9 +22,15 @@ export function stepProjectiles(world, list, dt, { onSolid, onEnemy, onExpire, o
     const n = Math.ceil(Math.hypot(pr.vx, pr.vy) * dt / SUBSTEP);
     for (let i = 0; i < n && !pr.dead; i++) {
       const nx = pr.x + pr.vx * dt / n, ny = pr.y + pr.vy * dt / n;
-      if (world.level.isSolidAt(nx, ny)) {
+      // Swept segment test, not a point sample at the substep end: a shot
+      // clipping a tile corner between samples must still hit it (P3-2).
+      const hit = typeof world.level.segmentHit === 'function'
+        ? world.level.segmentHit(pr.x, pr.y, nx, ny)
+        : (world.level.isSolidAt(nx, ny) ? { x: nx, y: ny } : null);
+      if (hit) {
         pr.dead = true;
-        if (world.level.strike) world.level.strike(nx, ny, 1); // chapter: cracked walls
+        pr.x = hit.x; pr.y = hit.y;
+        if (world.level.strike) world.level.strike(hit.x, hit.y, 1); // chapter: cracked walls
         onSolid(world, pr);
         break;
       }

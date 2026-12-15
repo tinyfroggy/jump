@@ -12,7 +12,34 @@ const ID = 'rpg';
 const BLAST_COLORS = ['#ffd25a', '#ff8a3c', '#e0463c', '#6b5f74'];
 const SMOKE_COLORS = ['#6b5f74', '#8a7f94', '#ffb347'];
 
-function blastPlayer(p, x, y) {
+// Is solid terrain between the blast point and the target rect's nearest
+// point? An explosion is physical: a wall between the blast and its target
+// blocks the damage and the push, just as it blocks the sword (P3-1). The
+// first and last 2px are ignored (the blast sits on a surface, and a target
+// standing flush against that surface is still point-blank).
+function blastBlocked(level, x, y, b) {
+  if (!level) return false;
+  // Nearest point of the rect, nudged just inside it: a blast exactly at
+  // feet level sits on the floor tile's boundary, and the boundary belongs
+  // to the floor tile - the probe must skim the surface, not sink into it.
+  const inset = Math.min(0.5, b.w / 4, b.h / 4);
+  const tx = Math.max(b.x + inset, Math.min(x, b.x + b.w - inset));
+  const ty = Math.max(b.y + inset, Math.min(y, b.y + b.h - inset));
+  const len = Math.hypot(tx - x, ty - y);
+  if (len <= 4) return false;
+  const ux = (tx - x) / len, uy = (ty - y) / len;
+  const sx = x + ux * 2, sy = y + uy * 2, ex = tx - ux * 2, ey = ty - uy * 2;
+  if (typeof level.segmentHit === 'function') return !!level.segmentHit(sx, sy, ex, ey);
+  const n = Math.max(1, Math.ceil(Math.hypot(ex - sx, ey - sy)));
+  for (let i = 0; i <= n; i++) {
+    if (level.isSolidAt(sx + (ex - sx) * i / n, sy + (ey - sy) * i / n)) return true;
+  }
+  return false;
+}
+
+function blastPlayer(world, x, y) {
+  const p = world.player;
+  if (blastBlocked(world.level, x, y, p)) return false;
   const c = center(p);
   const d = norm(c.x - x, c.y - y);
   if (d.len >= TUNING.radius) return false;
@@ -41,6 +68,7 @@ function blastEnemies(world, x, y) {
   const range = TUNING.radius * TUNING.enemyRange;
   for (const e of world.enemies) {
     if (e.dead) continue;
+    if (blastBlocked(world.level, x, y, e)) continue;
     const c = center(e), d = norm(c.x - x, c.y - y);
     if (d.len >= range) continue;
     const t = 1 - d.len / range;
@@ -64,7 +92,7 @@ export function explode(world, x, y, cause = 'surface') {
   }
   world.lastBlast = { x, y, cause, moved: false };
   if (world.level.strike) world.level.strike(x, y, 12, 'blast'); // chapter: cracked walls
-  if (cause === 'surface') world.lastBlast.moved = blastPlayer(world.player, x, y);
+  if (cause === 'surface') world.lastBlast.moved = blastPlayer(world, x, y);
   blastEnemies(world, x, y);
 }
 
