@@ -178,10 +178,16 @@ const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace('T', '
 async function backup(tag = '') {
   const dir = join(WORK, 'backups');
   await mkdir(dir, { recursive: true });
-  const old = (await readdir(dir)).filter(n => /^my-work-\d{8}-\d{6}\.json$/.test(n)).sort(); // the -did-not-fit / -unread ones are never removed
+  const old = (await readdir(dir)).filter(n => /^my-work-\d{8}-\d{6}\.json$/.test(n)).sort(); // plain backups only; tagged ones are pruned per tag below
   if (!tag && old.length) { const last = await stat(join(dir, old[old.length - 1])); if (Date.now() - last.mtimeMs < 10 * 60e3) return; }
   try { await copyFile(WORK_FILE, join(dir, `my-work-${stamp()}${tag}.json`)); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   for (const n of old.slice(0, Math.max(0, old.length + 1 - 30))) await unlink(join(dir, n)).catch(() => {});
+  // Tagged backups (-unread / -did-not-fit) are kept like the plain ones: the newest 30
+  // per tag, so a state that repeats every restart cannot accumulate without bound (E5-10).
+  if (tag) {
+    const tagged = (await readdir(dir)).filter(n => n.endsWith(`${tag}.json`)).sort();
+    for (const n of tagged.slice(0, Math.max(0, tagged.length - 30))) await unlink(join(dir, n)).catch(() => {});
+  }
 }
 async function keepWork(data) {
   await mkdir(WORK, { recursive: true });
@@ -207,9 +213,12 @@ async function loadWork() {
     if (!work || typeof work !== 'object' || Array.isArray(work)) throw new Error('that file does not hold editor work (it is not an object)');
     if (work.version !== undefined && work.version !== 1) throw new Error(`that file uses file version ${JSON.stringify(work.version)}, this copy understands version 1`);
   } catch (e) {
-    if (e.code !== 'ENOENT') { console.error(`${WORK_FILE} could not be read (${e.message}): a copy is kept in backups.`); await backup('-unread'); }
+    const unreadable = e.code !== 'ENOENT';
+    if (unreadable) { console.error(`${WORK_FILE} could not be read (${e.message}): a copy is kept in backups.`); await backup('-unread'); }
     // No work file (yet): what this copy already holds beyond its own data becomes your work.
-    if (!same(here, SHIPPED)) await keepWork(here);
+    // An unreadable file is rewritten with that valid work too (E5-10): leaving the garbage
+    // in place in a shipped-equal copy added another -unread backup on every restart.
+    if (unreadable || !same(here, SHIPPED)) await keepWork(here);
     return console.log(`Your editor work is kept in ${WORK_FILE}`);
   }
   // The same shape gate as a POST save (E3-6): a "__proto__" sprite in my-work.json used to

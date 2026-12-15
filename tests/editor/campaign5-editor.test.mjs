@@ -378,7 +378,7 @@ test('E5-10: a corrupt my-work.json in a shipped-equal copy leaves one -unread b
     const backups = existsSync(join(work, 'backups')) ? readdirSync(join(work, 'backups')) : [];
     const unread = backups.filter(n => n.endsWith('-unread.json'));
     assert.equal(unread.length, 1, `exactly one -unread backup after two restarts (got ${backups.join(', ')})`);
-    const kept = readFileSync(join(work, unread[0]), 'utf8');
+    const kept = readFileSync(join(work, 'backups', unread[0]), 'utf8');
     assert.equal(kept, '{garbage', 'the unreadable file is still kept in that one backup');
     assert.doesNotThrow(() => JSON.parse(readFileSync(join(work, 'my-work.json'), 'utf8')), 'my-work.json itself is valid again after the first restart');
   } finally {
