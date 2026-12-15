@@ -267,6 +267,9 @@ registerEnemyKind('wk_flayer', {
   w: EXTRA.flayer.w, h: EXTRA.flayer.h, hp: EXTRA.flayer.hp, anchored: false,
   init(e) { e.homeX = e.spawnX; e.homeY = e.spawnY; e.vx = 0; e.vy = 0; e.state = 'drift'; e.t = 0; e.cool = 0; e.lx = 0; e.ly = 0; },
   update(world, e, dt) {
+    // Below the room (knocked through a pit): lost, like the ground foes above. Without this
+    // its leash steering only slides it along the underside of the floor forever (W6-3).
+    if (e.y > world.level.height) { e.dead = true; e.respawnT = Infinity; return; }
     const F = EXTRA.flayer, c = center(e), pc = center(world.player);
     const d = norm(pc.x - c.x, pc.y - c.y), home = norm(e.homeX - e.x, e.homeY - e.y);
     e.t += dt;

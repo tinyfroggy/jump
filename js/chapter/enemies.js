@@ -294,6 +294,10 @@ registerEnemyKind('drifter', {
   w: 10, h: 10, hp: 1, anchored: false, respawn: FOES.drifter.respawn,
   init(e) { e.homeX = e.spawnX; e.homeY = e.spawnY; e.vx = 0; e.vy = 0; },
   update(world, e, dt) {
+    // Below the room (knocked through a pit): lost, like a ground foe in gravityStep. Without
+    // this its leash steering only slides it along the underside of the floor forever,
+    // alive but unreachable (W6-3; the Works tracker runs this same update).
+    if (e.y > world.level.height) { e.dead = true; e.respawnT = Infinity; return; }
     const T = FOES.drifter, c = center(e), pc = center(world.player);
     const d = norm(pc.x - c.x, pc.y - c.y);
     const hc = { x: e.homeX + e.w / 2, y: e.homeY + e.h / 2 };
