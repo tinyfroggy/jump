@@ -191,7 +191,13 @@ export function updatePlayer(world, input, dt) {
   p.touchL = level.rectHitsSolid(p.x - 1, p.y + 2, p.w, p.h - 4);
   p.touchR = level.rectHitsSolid(p.x + 1, p.y + 2, p.w, p.h - 4);
 
-  if (p.ability && p.ability.update(world, dt)) return;
+  if (p.ability && p.ability.update(world, dt)) {
+    // A movement ability owns the player, so tryJump never runs: keep coyote time
+    // honest here instead of freezing it for the whole ability (P5-2). Staying
+    // grounded refreshes it; going airborne spends it like walking off a ledge.
+    if (p.grounded) p.coyoteT = MOVE.coyote; else p.coyoteT -= dt;
+    return;
+  }
 
   runAndBrake(p, p.wallLockT > 0 ? 0 : ix, dt);
   // Gravity Bell (js/works/world/traps.js): with gravSign -1 the player falls up. Gravity and the jump

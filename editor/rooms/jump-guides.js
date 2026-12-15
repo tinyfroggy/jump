@@ -192,6 +192,9 @@ function stepHero(grid, p, input, dt) {
       p.vx = d.dir.x * d.speed; p.vy = d.dir.y * d.speed;
       if (d.t <= 1e-9) exit();
       moveBody(grid, p, dt);
+      // Mirror player.js (P5-2): coyote time decays while the dash owns the hero
+      // and is airborne, instead of freezing until the dash ends.
+      if (p.grounded) p.coyoteT = MOVE.coyote; else p.coyoteT -= dt;
       const blocked = (p.hitX && Math.sign(p.hitX) === Math.sign(d.dir.x)) || (p.hitY && Math.sign(p.hitY) === Math.sign(d.dir.y));
       if (d.t <= 1e-9 || blocked) p.dash = null;
       return;

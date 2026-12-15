@@ -38,6 +38,35 @@ test('coyote time: a jump just after walking off a ledge still works', () => {
   assert.equal(s.p.airJumps, MOVE.airJumps, 'it was a ground jump, not the double jump');
 });
 
+test('P5-2: coyote time expires during a long hook pull (release+jump spends the air jump)', () => {
+  const s = makeSim('wall');
+  const p = s.p;
+  p.x = 40 * TILE - 180; p.y = 36 * TILE - p.h; p.vx = 0; p.vy = 0;
+  s.step(30);
+  assert.ok(p.grounded, 'settled on the floor');
+  s.select('hook');
+  const target = { x: 40 * TILE, y: 25 * TILE };
+  const c = s.center();
+  s.aim(target.x - c.x, target.y - c.y);
+  s.input.tap('fire');
+  let pullStep = -1;
+  for (let k = 0; k < 400 && pullStep < 0; k++) {
+    s.step(1);
+    if (p.ability) pullStep = k;
+  }
+  assert.ok(pullStep >= 0, 'hook latched and pulling');
+  s.step(36); // 0.3 s airborne in the pull: three times the coyote window
+  assert.ok(p.ability, 'still pulling');
+  assert.equal(p.grounded, false, 'airborne during the pull');
+  assert.ok(p.coyoteT <= 0, `coyote expired during the pull (coyoteT=${p.coyoteT})`);
+  const airBefore = p.airJumps;
+  assert.equal(airBefore, MOVE.airJumps, 'air jump still available before release');
+  s.input.tap('release'); s.input.hold('jump');
+  s.step(1);
+  assert.equal(p.airJumps, airBefore - 1, 'the air jump was spent, not a stale-coyote ground jump');
+  assert.ok(p.vy > -MOVE.jumpV + 5, `vy ${p.vy} is the air jump (${-MOVE.airJumpV}), not the ground jump (${-MOVE.jumpV})`);
+});
+
 test('jump buffering: a press shortly before landing jumps on landing', () => {
   const s = settled();
   hover(s, s.p.x + 4, 36 * TILE - 20);
