@@ -11,7 +11,7 @@ const art = c => ({ palette: { '.': null, a: c }, frames: [['aa', 'aa']], fps: 6
 const sample = () => ({
   version: 1,
   rooms: { A9: { name: 'My Room', rects: [[7, 10, 1, 1]], map: Array.from({ length: 17 }, (_, r) => Array.from({ length: 30 }, (_, c) => (r === 0 || r === 16 || c === 0 || c === 29 ? '#' : '.')).join('')) } },
-  overrides: { A1: { map: ['####', '#1.#'] } },
+  overrides: { A1: { map: Array.from({ length: 17 }, (_, r) => Array.from({ length: 30 }, (_, c) => (r === 0 || r === 16 || c === 0 || c === 29 ? '#' : '.')).join('')) } },
   doors: [['A9', 'A7', {}]],
   foes: { 1: { name: 'Bob', base: 'crawler', hp: 3, sprite: 'tree' } },
   sprites: { tree: art('#111111') },
