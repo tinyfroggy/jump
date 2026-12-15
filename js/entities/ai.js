@@ -491,7 +491,18 @@ export function claimAttackToken(world, e, kind = 'melee', duration = 2.5) {
   const k = TOKEN_CAPS[kind] ? kind : 'melee';
   const now = world.t || 0;
   const held = dir.tokens.get(e);
-  if (held) { held.kind = k; held.exp = now + duration; return true; }
+  if (held) {
+    // A same-kind re-claim just refreshes expiry (the Bulwark's every-frame hold). Changing kind
+    // is a new claim on that kind's pool, so it is cap-checked too (W4-2): refused while that
+    // pool is full, and the held token keeps its old kind until a slot frees.
+    const heldKind = TOKEN_CAPS[held.kind] ? held.kind : 'melee';
+    if (heldKind !== k) {
+      let n = 0;
+      for (const tok of dir.tokens.values()) if (tok !== held && (TOKEN_CAPS[tok.kind] ? tok.kind : 'melee') === k) n++;
+      if (n >= TOKEN_CAPS[k]) return false;
+    }
+    held.kind = k; held.exp = now + duration; return true;
+  }
   let n = 0;
   for (const tok of dir.tokens.values()) if (tok.kind === k) n++;
   if (n >= TOKEN_CAPS[k]) return false;

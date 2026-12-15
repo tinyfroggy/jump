@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { worksSim, col, FEET } from '../../support/works-kit.mjs';
-import { createEnemy } from '../../../js/entities/enemy.js';
+import { createEnemy, pushEnemy } from '../../../js/entities/enemy.js';
 import { ROOMS } from '../../../js/works/rooms.js';
 import { RECTS } from '../../../js/works/world/layout.js';
 
@@ -102,6 +102,10 @@ const rooms = {
   }),
   // Piston (charger) standing on a long one-way plank (row 12, cols 10-45).
   ZAI22: hall('p', 30, 11, g => { for (let c = 10; c <= 45; c++) g[12][c] = '='; }),
+  // QA W4-1: a WIDE hazard strip in shipped form — slag row 15 over solid row 16 (as in A8/B14),
+  // cols 25-40, and the same strip as floor spikes. Tests place ground foes INSIDE the strip.
+  ZAI23: hall('c', 10, 15, g => { for (let c = 25; c <= 40; c++) g[15][c] = '~'; }),
+  ZAI24: hall('c', 10, 15, g => { for (let c = 25; c <= 40; c++) g[15][c] = '^'; }),
 };
 let cell = 3000;
 for (const [id, map] of Object.entries(rooms)) {
@@ -807,4 +811,91 @@ test('piston: on a one-way plank it winds up and really charges toward the hero'
   }
   assert.ok(charged, 'it entered its charge on the plank');
   assert.ok(minDx < -40, `the charge actually travelled toward her on the plank (${minDx.toFixed(0)} px)`);
+});
+
+// QA W4-1: a ground foe KNOCKED into a slag/spike strip (or placed in one) froze there forever:
+// the hazard probe ahead read "blocked" in BOTH directions once inside, pinning patrol/chase/watch
+// velocity to 0. It must walk back out (or at minimum keep moving) instead of standing in the
+// hazard alive forever. Approaching a strip from SAFE ground must still turn at its edge
+// (pinned by the ZAI7/ZAI11/ZAI17 tests above).
+test('ground foes inside a slag/spike strip walk out instead of freezing there forever (W4-1)', () => {
+  reseed();
+  const STRIP = [25 * TILE, 41 * TILE]; // cols 25..40
+  const runCase = (room, kind, exits) => {
+    const s = worksSim(room); s.idle();
+    s.world.enemies.length = 0;
+    const e = createEnemy({ kind, x: col(32), bottom: FEET });
+    s.world.enemies.push(e); e.worksKey = null;
+    let minX = e.x, maxX = e.x;
+    for (let i = 0; i < 1200; i++) {
+      s.p.x = col(10) - s.p.w / 2; s.p.y = FEET - s.p.h; s.p.vx = 0; s.p.vy = 0; s.p.invulnT = 999;
+      s.step(1);
+      minX = Math.min(minX, e.x); maxX = Math.max(maxX, e.x);
+      assert.equal(e.dead, false, `${kind} in ${room} died at step ${i}`);
+    }
+    const span = maxX - minX, c0 = e.x + e.w / 2;
+    assert.ok(span > 80, `${kind} in ${room} is not frozen (span ${span.toFixed(0)} px over 10 s)`);
+    if (exits) assert.ok(c0 < STRIP[0] || c0 > STRIP[1], `${kind} in ${room} walked out of the strip (end centre x ${c0.toFixed(0)})`);
+    return { s, e };
+  };
+  runCase('ZAI23', 'wk_salvager', true);
+  runCase('ZAI23', 'wk_piston', true);
+  runCase('ZAI23', 'wk_choir', true);
+  runCase('ZAI23', 'wk_hound', false); // leash-paced: kept moving across the strip is the contract
+  runCase('ZAI23', 'wk_censer', false);
+  runCase('ZAI24', 'wk_salvager', true);
+  runCase('ZAI24', 'wk_hound', false);
+  // Natural trigger: a blast-scale shove eastward carries a salvager into the slag; the player
+  // stands west of the strip, so it must walk back out the way it came.
+  const s = worksSim('ZAI23'); s.idle();
+  s.world.enemies.length = 0;
+  const e = createEnemy({ kind: 'wk_salvager', x: col(22), bottom: FEET });
+  s.world.enemies.push(e); e.worksKey = null;
+  s.step(30);
+  pushEnemy(e, 260, -60);
+  let entered = false;
+  for (let i = 0; i < 1200; i++) {
+    s.p.x = col(8) - s.p.w / 2; s.p.y = FEET - s.p.h; s.p.vx = 0; s.p.vy = 0; s.p.invulnT = 999;
+    s.step(1);
+    const cc = e.x + e.w / 2;
+    if (cc >= STRIP[0] && cc <= STRIP[1]) entered = true;
+  }
+  assert.ok(entered, 'the shove really carried it into the slag strip');
+  assert.ok(e.x + e.w / 2 < STRIP[0], `it walked back out west (end centre x ${(e.x + e.w / 2).toFixed(0)})`);
+});
+
+// QA W4-2: re-claiming a held token under a DIFFERENT kind mutated the token's kind with no cap
+// check for the new kind (2 melee + 3 ranged holders, one melee holder re-claiming 'ranged'
+// produced 4 ranged holders over the cap of 3). A kind change must be cap-checked like a fresh
+// claim; a same-kind re-claim (the Bulwark's every-frame refresh) must still just refresh.
+test('ai tokens: re-claiming under a different kind is cap-checked (W4-2)', () => {
+  const world = { t: 0, level: {}, levelId: 'fake-w42', enemies: [], player: null };
+  const mk = () => ({ dead: false, x: 0, y: 0, w: 10, h: 10 });
+  const [a, b, c, d, f] = [mk(), mk(), mk(), mk(), mk()];
+  assert.equal(claimAttackToken(world, a, 'melee', 100), true);
+  assert.equal(claimAttackToken(world, b, 'melee', 100), true);
+  assert.equal(claimAttackToken(world, c, 'ranged', 100), true);
+  assert.equal(claimAttackToken(world, d, 'ranged', 100), true);
+  assert.equal(claimAttackToken(world, f, 'ranged', 100), true);
+  assert.equal(attackTokenCount(world, 'melee'), 2);
+  assert.equal(attackTokenCount(world, 'ranged'), 3);
+  // Same-kind refresh still works and changes no counts.
+  assert.equal(claimAttackToken(world, a, 'melee', 100), true, 'same-kind re-claim refreshes');
+  assert.equal(attackTokenCount(world, 'melee'), 2);
+  // Kind change into a FULL pool is refused and leaves the held melee token intact.
+  assert.equal(claimAttackToken(world, a, 'ranged', 100), false, 'kind change into a full ranged pool is refused');
+  assert.equal(attackTokenCount(world, 'melee'), 2, 'the melee token is still held');
+  assert.equal(attackTokenCount(world, 'ranged'), 3, 'the ranged cap still holds');
+  assert.equal(hasAttackToken(world, a), true);
+  // Once a ranged slot frees, the same kind change succeeds.
+  releaseAttackToken(world, c);
+  assert.equal(claimAttackToken(world, a, 'ranged', 100), true, 'kind change succeeds when a slot is free');
+  assert.equal(attackTokenCount(world, 'melee'), 1);
+  assert.equal(attackTokenCount(world, 'ranged'), 3);
+  // And the reverse direction is capped too: b (melee) cannot become a second... melee is 1/2
+  // after a leaves, so fill it first, then c (now tokenless after release) joining melee is fine,
+  // while a switching back to melee while full is refused.
+  assert.equal(claimAttackToken(world, c, 'melee', 100), true);
+  assert.equal(claimAttackToken(world, a, 'melee', 100), false, 'switching back into a full melee pool is refused');
+  assert.equal(attackTokenCount(world, 'ranged'), 3);
 });
