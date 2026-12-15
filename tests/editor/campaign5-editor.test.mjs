@@ -176,7 +176,8 @@ test('E5-3: moving a room ignores rooms on a separate map (no false overlap, no 
     overrides: {}, doors: [], scenery: {},
   };
   assert.equal(whyNotHere(data, shipped, 'A9', 10, 0), null, 'a cave room on the same paper cells is a different grid');
-  assert.equal(whyNotHere(data, shipped, 'B10', 10, 0), null, 'a cave room may move onto main-map cells (its own grid)');
+  assert.equal(whyNotHere(data, shipped, 'B10', 0, 0), null, 'a cave room may move onto main-map cells (its own grid)');
+  assert.match(whyNotHere(data, shipped, 'B10', 10, 0), /overlaps B9/, 'overlap with a same-map cave room is still refused');
   assert.match(whyNotHere(data, shipped, 'A9', 0, 0), /overlaps A1/, 'overlap with a same-map shipped room is still refused');
   const moved = moveRoom(data, shipped, 'A9', 9, 0);
   assert.equal(moved.ok, true, JSON.stringify(moved));
@@ -199,12 +200,18 @@ test('E5-3: resizing ignores rooms on a separate map', () => {
     rooms: {
       A9: room([[10, 5, 1, 1]]),
       B10: room([[6, 5, 1, 1]], { world: 'cave' }),
-      B11: room([[7, 5, 1, 1]], { world: 'cave' }),
     },
     overrides: {}, doors: [], scenery: {},
   };
   assert.equal(resizeWhy(data, shipped, 'B10', 6, 1), null, 'widening a cave room over main-map cells on paper is fine');
-  assert.match(resizeWhy(data, shipped, 'B10', 2, 1), /overlap B11/, 'widening onto a same-map cave room is still refused');
+  const withNeighbour = {
+    rooms: {
+      B10: room([[6, 5, 1, 1]], { world: 'cave' }),
+      B11: room([[7, 5, 1, 1]], { world: 'cave' }),
+    },
+    overrides: {}, doors: [], scenery: {},
+  };
+  assert.match(resizeWhy(withNeighbour, shipped, 'B10', 2, 1), /overlap B11/, 'widening onto a same-map cave room is still refused');
 });
 
 // --- E5-4 (merge idempotence with identical duplicates) --------------------------------------
