@@ -275,11 +275,16 @@ function freshData() {
 // map: 'main' (The Unending Works) or one of the editors' separate maps (WORLDS in ./rooms.js).
 export function hasSave(map = 'main') { return !!loadSave(idsOf(map), worldIdOf(map)); }
 
+// A record from a newer version of the game sits in the slot (S5-2): this build cannot
+// load it, but a New Game would replace it (after backing it up), so the title must not
+// treat it as "no save" and start over on a single click.
+export function hasUnsupportedSave(map = 'main') { const w = worldIdOf(map); return loadSaveState(idsOf(w), w).status === 'unsupported'; }
+
 // The editors' separate maps, for the title's "Your maps": [{ id, name, saved, complete, bestTime }].
 export function worksMaps() {
   return Object.values(WORLDS).filter(w => w.id !== 'main').map(w => {
     const s = saveSummary(w.id);
-    return { id: w.id, name: w.name, saved: !!s, complete: !!(s && s.complete), bestTime: s ? (s.bestTime != null ? s.bestTime : s.complete ? s.time : null) : null };
+    return { id: w.id, name: w.name, saved: !!s, unsupported: hasUnsupportedSave(w.id), complete: !!(s && s.complete), bestTime: s ? (s.bestTime != null ? s.bestTime : s.complete ? s.time : null) : null };
   });
 }
 
@@ -323,13 +328,13 @@ export function persistWorks(world) {
 // A separate map starts in its start room with the sword only, and keeps its own save.
 export function startWorks(world, mode = 'continue', opts = {}) {
   const w = worldIdOf(opts.map);
-  let data = null, readFailed = false, unsupported = false, backupFailed = false, clearFailed = false;
+  let data = null, readFailed = false, unsupported = false, backupFailed = false, clearFailed = false, replacedUnsupported = false;
   if (mode === 'continue') {
     const st = loadSaveState(idsOf(w), w);
     if (st.status === 'ok') { data = st.value; if (st.backupFailed) backupFailed = true; } // a newer stage copy could not be backed up (S4-1): go no-save like a New Game over an unbacked record
     else if (st.status === 'unavailable') readFailed = true;
     else if (st.status === 'unsupported') unsupported = true; // already backed up by loadSaveState
-  } else if (!opts.dev) backupFailed = preserveUnsupportedSave(w) === false; // an explicit New Game: back up a newer record before clearing it
+  } else if (!opts.dev) { const preserved = preserveUnsupportedSave(w); backupFailed = preserved === false; replacedUnsupported = preserved === true; } // an explicit New Game: back up a newer record before clearing it
   const fresh = !data;
   // A developer run (the debug overlay, the editors' play-test) starts fresh in memory and never
   // clears the player's save. Neither may a Continue whose record could not be read, or that a
@@ -386,6 +391,11 @@ export function startWorks(world, mode = 'continue', opts = {}) {
   } else if (unsupported) {
     banner(run, 'SAVE FROM A NEWER VERSION', 'That save was kept safe. This run will not be saved', 5);
     track('save_unsupported', { map: w });
+  } else if (replacedUnsupported) {
+    // An explicit New Game replaced a newer version's record (backed up first, possibly
+    // after the title's confirmation): say so, instead of replacing it silently (S5-2).
+    banner(run, 'SAVE FROM A NEWER VERSION', 'That save was kept as a backup copy. This new game takes its place', 5);
+    track('save_unsupported', { map: w, replaced: true });
   }
   persist(run);
   return run;

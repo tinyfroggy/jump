@@ -16,7 +16,7 @@ import { exportJson, events } from './chapter/analytics.js';
 import { exportJson as worksExportJson, events as worksEvents, flushAnalytics as worksFlush } from './works/playdata/analytics.js';
 import { startObserving, observe, settleObserver, trackError } from './works/playdata/observe.js';
 import { fmtTime } from './chapter/render.js';
-import { startWorks, persistWorks, worksMaps, hasSave as worksHasSave, saveSummary as worksSaveSummary, devEnterRoom as worksEnterRoom, openUi as worksOpenUi, MODE as WORKS_MODE, WORKS_ROOMS, GUN_IDS } from './works/run.js';
+import { startWorks, persistWorks, worksMaps, hasSave as worksHasSave, hasUnsupportedSave as worksHasUnsupportedSave, saveSummary as worksSaveSummary, devEnterRoom as worksEnterRoom, openUi as worksOpenUi, MODE as WORKS_MODE, WORKS_ROOMS, GUN_IDS } from './works/run.js';
 import './works/view/ui.js'; // The Unending Works: keyboard / mouse / controller input for its screens
 import { installBestiary } from './works/world/bestiary.js';
 import { setDirection, DIRECTIONS } from './env/direction.js';
@@ -202,6 +202,7 @@ const menuActions = {
   worksExport: () => { settleObserver(world); worksFlush(); exportAnalytics(worksExportJson(), 'unending-works-analytics.json'); },
   // The Unending Works (js/works/run.js). New Game asks first when a save exists (js/ui/menu.js).
   worksSaved: () => worksHasSave(),
+  worksUnsupported: () => worksHasUnsupportedSave(),
   worksInfo: () => worksSaveSummary(),
   worksContinue: () => { leaveTraining(); startWorks(world, 'continue'); },
   worksNew: () => { leaveTraining(); startWorks(world, 'new'); },
@@ -230,7 +231,7 @@ const menuActions = {
   },
   rebind: (action, device, slot, code) => {
     const res = rebindInput(action, device, slot, code);
-    if (res.ok) controlsChanged();
+    if (res.ok) res.saved = controlsChanged(); // B5-2 sibling: the menu must not claim "Saved" when the write was refused
     if (res.swappedWith) res.swappedWithLabel = ACTION_LABELS[res.swappedWith];
     return res;
   },
