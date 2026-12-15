@@ -1,6 +1,9 @@
 // Rendering-performance regressions in the Astra room art (QA phase 2, perf F1/F3/F4):
 //   - F1: intake/edge-shadow light plates are reused across level instances with the same
 //         room id + grid signature, and rebuilt when a wall breaks
+//   - R3-2: the intake (and edge-shadow) plate byte budget holds the largest room (B1,
+//         1440x2720 = 14.94 MiB) plus a neighbour (B2, 3.49 MiB), so B1<->B2 crossings do
+//         not repaint the full-room light plate on every crossing
 //   - F3: A6 hopper petals/tendons and comb rollers are baked sprites (drawImage), not
 //         per-frame scan-converted shapes (fillRect runs on the live context)
 //   - F4: full-room plates in back() are drawn with the visible source rect only
@@ -87,6 +90,45 @@ test('F1: edge-shadow plate is reused across level instances with the same room 
     assert.equal(r.created, 0, 'no repaint for the identical room + grid');
   } finally {
     if (prev === undefined) delete CUSTOM.scenery[id]; else CUSTOM.scenery[id] = prev;
+  }
+});
+
+function synthSized(id, cols, rows) {
+  const cells = Array.from({ length: rows }, () => Array(cols).fill('.'));
+  cells[0].fill('#'); cells[rows - 1].fill('#');
+  return { def: { id }, cols, rows, glyph: cells.map(r => r.join('')), width: cols * 16, height: rows * 16, cracked: [{ c: 3, r: 3, broken: false }] };
+}
+
+test('R3-2: B1 light plate stays cached across a B2 visit (no ping-pong repaint)', () => {
+  const scene = room(() => {});
+  // Real room pixel sizes: B1 is 90x170 tiles, B2 is 210x17 (js/works/room-maps.js).
+  const b1 = synthSized('B1', 90, 170), b2 = synthSized('B2', 210, 17);
+  const st1 = scene.bake(frame('B1', b1)), st2 = scene.bake(frame('B2', b2));
+  const [plate1] = renderBack(scene, st1, frame('B1', b1)).extras;
+  assert.ok(plate1, 'baseline B1 intake plate');
+  assert.ok(renderBack(scene, st2, frame('B2', b2)).extras[0], 'baseline B2 intake plate');
+  const back = renderBack(scene, st1, frame('B1', synthSized('B1', 90, 170)));
+  assert.equal(back.extras[0].img, plate1.img, 'B1 plate retained after visiting B2');
+  assert.equal(back.created, 0, 'no canvas repainted on the B2 -> B1 return');
+});
+
+test('R3-2: B1 edge-shadow plate stays cached across a B2 visit (sibling cache)', () => {
+  const prev1 = CUSTOM.scenery.B1, prev2 = CUSTOM.scenery.B2;
+  CUSTOM.scenery.B1 = { edgeShadows: true, hideWall: true };
+  CUSTOM.scenery.B2 = { edgeShadows: true, hideWall: true };
+  try {
+    const scene = room(() => {});
+    const b1 = synthSized('B1', 90, 170), b2 = synthSized('B2', 210, 17);
+    const st1 = scene.bake(frame('B1', b1)), st2 = scene.bake(frame('B2', b2));
+    const [plate1] = renderBack(scene, st1, frame('B1', b1)).extras;
+    assert.ok(plate1, 'baseline B1 edge-shadow plate');
+    assert.ok(renderBack(scene, st2, frame('B2', b2)).extras[0], 'baseline B2 edge-shadow plate');
+    const back = renderBack(scene, st1, frame('B1', synthSized('B1', 90, 170)));
+    assert.equal(back.extras[0].img, plate1.img, 'B1 edge-shadow plate retained after visiting B2');
+    assert.equal(back.created, 0, 'no canvas repainted on the B2 -> B1 return');
+  } finally {
+    if (prev1 === undefined) delete CUSTOM.scenery.B1; else CUSTOM.scenery.B1 = prev1;
+    if (prev2 === undefined) delete CUSTOM.scenery.B2; else CUSTOM.scenery.B2 = prev2;
   }
 });
 

@@ -24,6 +24,15 @@ const intakeRooms = new Set(['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B1
 // budgets like look.js's (R2-1 sibling): these plates are room-sized, so a count of 4
 // repainted the light plate on every entry outside the last four rooms.
 const PLATE_MAX_ENTRIES = 32;
+// The byte budgets must hold the largest room plate plus a neighbour, or crossings
+// ping-pong: repainting B1's light plate (1440x2720 = 14.94 MiB) on every B1<->B2/B5
+// crossing (3.49 MiB each) cost ~20-30 ms on the door frame (R3-2). 32 MiB — the same
+// budget as the LOOK terrain/state caches in view/look.js — holds B1 + several
+// neighbours, keeping a district chain and its backtracks warm. The edge-shadow plates
+// are the same full-room canvases, so they get the same budget (the old 8 MiB could not
+// even hold B1's plate plus any neighbour).
+const INTAKE_PLATE_BUDGET_BYTES = 32 * 1024 * 1024;
+const EDGE_SHADOW_PLATE_BUDGET_BYTES = 32 * 1024 * 1024;
 const plateMeta = new WeakMap();
 const intakePlates = new Map();
 const edgeShadowPlates = new Map();
@@ -56,7 +65,7 @@ function intakePlate(f) {
   let canvas = plateGet(intakePlates, key);
   if (!canvas) {
     canvas = plate(f.level.width, f.level.height, (p) => paintIntakeLight(p, f));
-    plateSet(intakePlates, key, canvas, 16 * 1024 * 1024);
+    plateSet(intakePlates, key, canvas, INTAKE_PLATE_BUDGET_BYTES);
   }
   return canvas;
 }
@@ -66,7 +75,7 @@ function edgeShadowPlate(f) {
   let canvas = plateGet(edgeShadowPlates, key);
   if (!canvas) {
     canvas = plate(f.level.width, f.level.height, (p) => paintEdgeShadows(p, f.grid));
-    plateSet(edgeShadowPlates, key, canvas, 8 * 1024 * 1024);
+    plateSet(edgeShadowPlates, key, canvas, EDGE_SHADOW_PLATE_BUDGET_BYTES);
   }
   return canvas;
 }
