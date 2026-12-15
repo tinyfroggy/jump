@@ -51,7 +51,7 @@ test('the Pall Worm in A2 builds as one 26 x 24 foe resting on the floor at y 25
   const e = all[0];
   assert.equal(e.w, 26);
   assert.equal(e.h, 24);
-  assert.equal(e.hp, 4);
+  assert.equal(e.hp, 6);
   assert.equal(e.y + e.h, 256, 'feet on the floor row');
   assert.equal(e.x + e.w / 2, 30 * 16 + 8, 'centred on col 30');
   assert.equal(s.world.level.rectHitsSolid(e.x, e.y, e.w, e.h), false, 'it does not start inside rock');

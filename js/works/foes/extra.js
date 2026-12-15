@@ -30,7 +30,7 @@
 //   spindle (s) THE SPINDLE WEAVER an aerial arachnid-reliquary (24x32, 5 HP). Skirmishes at a
 //                             diagonal perch, skitters back when rushed, aims a locked 3-needle silk
 //                             fan (0.70 s), looses 3 deflectable needles, then hangs spent (0.95 s).
-//   pall   (W) THE PALL WORM     a grave-worm under the sorting floor (26x24, 4 HP) wearing a coffin
+//   pall   (W) THE PALL WORM     a grave-worm under the sorting floor (26x24, 6 HP) wearing a coffin
 //                             lid as a hood. Rests as a grave slab, feels your footsteps, sinks,
 //                             cuts along under the floor to where you stood, cracks it, erupts.
 //                             Stuck half out, the ember dies: harmless and open. See its block.
@@ -153,7 +153,7 @@ export const EXTRA = {
     boltSpeed: 225, life: 2.6,
   },
   pall: {
-    w: 26, h: 24, hp: 4, respawn: 6,
+    w: 26, h: 24, hp: 6, respawn: 6,
     leash: 420,    // it never strays farther than this from its grave (px, centre to centre)
     notice: 0.20,  // footsteps on rock for this long and it comes for you
     sink: 0.25,    // the lid clamps shut and it drops in
@@ -168,6 +168,7 @@ export const EXTRA = {
     embers: 2, emberSpeed: 165, emberLife: 1.9, // two deflectable embers, aimed at where you are
     back: 0.32,    // sinking back under the floor
     cool: 0.35,    // rest at its grave before it feels footsteps again
+    climb: 190,    // px/s it swims up or down a step to the rock under your new footing
     depth: 8,      // px the buried body sits below the floor it is travelling under
   },
 };
@@ -1809,7 +1810,7 @@ registerEnemyKind('wk_lantern', {
 //            still out and still open -> back.
 //   back     .32 s: it sinks, then hunts you again at once if you are still in reach.
 // It is ROOTED to its grave: anchored, so knockback, blasts and the Hook never move it (the Hook
-// latches to its stone lid like rock), and landed hits never stun it (4 HP: poise). While buried
+// latches to its stone lid like rock), and landed hits never stun it (6 HP: poise). While buried
 // (hunt/mark) every hit clangs off the floor and it cannot hurt you.
 const pallTo = (e, state) => { e.state = state; e.t = 0; };
 // The stone floor under the player's feet, or null if their feet are not on solid rock.
@@ -1851,8 +1852,9 @@ registerEnemyKind('wk_pall', {
       if (e.t >= K.sink) { e.targetY = floor ?? e.homeY; pallTo(e, 'hunt'); under(); }
     } else if (e.state === 'hunt') {
       // It follows you: the crest cuts under the floor toward your feet, always riding the rock
-      // you are standing on, so it comes up a ledge after you.
-      if (floor !== null && inReach) e.targetY = floor;
+      // you are standing on, so it comes up a ledge after you. A step up or down is swum, not
+      // teleported, so the crest climbs the face of a ledge after you.
+      if (floor !== null && inReach) e.targetY = approach(e.targetY, floor, K.climb * dt);
       const d = goalX - here, step = K.speed * dt, arrived = Math.abs(d) <= step + 0.01;
       if (arrived) e.x = Math.round(goalX - e.w / 2);
       else { e.dir = d > 0 ? 1 : -1; e.x = here + Math.sign(d) * step - e.w / 2; }

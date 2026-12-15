@@ -1,4 +1,4 @@
-// The Pall Worm (wk_pall, glyph W): a grave-worm under the floor, 26x24, 4 HP, placed in A2
+// The Pall Worm (wk_pall, glyph W): a grave-worm under the floor, 26x24, 6 HP, placed in A2
 // (Sorting Floor) at col 30, row 15.
 //
 //   watch    rests as a grave slab at home, breathing, harmless. Feels footsteps: you grounded on
@@ -14,7 +14,7 @@
 //            goes straight to back if you are farther than .spitAt.
 //   back     .32 s: it sinks, then hunts you again at once if you are still in reach.
 // It is rooted (anchored): knockback, blasts and the Hook never move it, and landed hits never stun
-// it (4 HP: poise). Every hit while buried (hunt/mark) clangs off the floor.
+// it (6 HP: poise). Every hit while buried (hunt/mark) clangs off the floor.
 //
 // Everything runs through the real Works sim (worksSim): small flat halls made here for the rules,
 // and the real room A2 for the placement and one whole attack. The tests read the foe's phase
@@ -112,20 +112,20 @@ function trace(s, e, n, each) {
 const near = (n, want, label) => assert.ok(Math.abs(secs(n) - want) < 0.07, `${label} lasted ${secs(n).toFixed(3)} s, wanted ~${want} s`);
 
 // --- what it is and where it lives -----------------------------------------------------------------
-test('pall: glyph W, 26x24, 4 HP, a rooted floor foe', () => {
+test('pall: glyph W, 26x24, 6 HP, a rooted floor foe', () => {
   assert.equal(FOE_OF.W, KIND);
   assert.ok(!AIR_FOES.has('W'), 'W rests on the floor, it is not an air foe');
   const def = enemyKindDef(KIND);
   assert.ok(def, 'registered enemy kind');
   assert.equal(def.w, 26);
   assert.equal(def.h, 24);
-  assert.equal(def.hp, 4);
+  assert.equal(def.hp, 6);
   assert.equal(def.anchored, true, 'rooted to its grave');
   assert.equal(def.respawn, 6);
   const { s, e } = start('ZP1', { at: 4 });
   assert.equal(e.w, 26);
   assert.equal(e.h, 24);
-  assert.equal(e.hp, 4);
+  assert.equal(e.hp, 6);
   assert.equal(e.state, PH.watch, 'it starts out resting');
   s.step(30);
   assert.equal(e.y + e.h, FEET, 'it rests on the floor row of its glyph');
@@ -145,7 +145,7 @@ test('pall: A2 Sorting Floor has one Pall Worm, on the rock floor at col 30, row
   const { s, e } = start('A2', { at: 1, alone: true });
   const all = s.world.enemies.filter(x => x.kind === KIND);
   assert.equal(all.length, 1);
-  assert.equal(e.hp, 4);
+  assert.equal(e.hp, 6);
   assert.equal(e.dead, false);
   assert.equal(e.state, PH.watch);
   assert.equal(s.world.level.rectHitsSolid(e.x, e.y, e.w, e.h), false, 'it does not start inside rock');
@@ -349,21 +349,21 @@ test('pall: buried, every hit clangs off the floor; erupted, it takes the damage
   const { s, e } = start('ZP1', { at: 33 });
   inPhase(s, e, PH.hunt, 200, () => safe(s));
   damageEnemy(s.world, e, 2, 'pistol');
-  assert.equal(e.hp, 4, 'hunting under the floor: the shot clangs off');
+  assert.equal(e.hp, 6, 'hunting under the floor: the shot clangs off');
   assert.equal(e.state, PH.hunt, 'and does not interrupt it');
   inPhase(s, e, PH.mark, 300, () => safe(s));
   damageEnemy(s.world, e, 2, 'sword');
-  assert.equal(e.hp, 4, 'marking: the floor still shields it');
+  assert.equal(e.hp, 6, 'marking: the floor still shields it');
   assert.equal(e.state, PH.mark);
   inPhase(s, e, PH.rise, 200, () => safe(s));
   damageEnemy(s.world, e, 1, 'pistol');
-  assert.equal(e.hp, 3, 'struck as it erupts');
-  assert.ok(!(e.stunT > 0), '4 HP has poise: no hit-stun');
+  assert.equal(e.hp, 5, 'struck as it erupts');
+  assert.ok(!(e.stunT > 0), '6 HP has poise: no hit-stun');
   s.step(1);
   assert.equal(e.state, PH.rise, 'the rise runs on after the hit');
   inPhase(s, e, PH.open, 100, () => safe(s));
   damageEnemy(s.world, e, 1, 'sword');
-  assert.equal(e.hp, 2, 'open: it takes the hit');
+  assert.equal(e.hp, 4, 'open: it takes the hit');
   assert.ok(!(e.stunT > 0), 'still no hit-stun');
 });
 
@@ -396,10 +396,10 @@ test('pall: it never idles between attacks: back goes straight into another hunt
   reach(s, () => e.state === PH.mark, 200, 'and it surfaces again at once', () => safe(s));
 });
 
-test('pall: four hits kill it, and the Works records the kill (it stays dead)', () => {
+test('pall: six hits kill it, and the Works records the kill (it stays dead)', () => {
   const { s, e } = start('ZP1', { at: 33 });
   inPhase(s, e, PH.open, 400, () => safe(s));
-  damageEnemy(s.world, e, 4, 'sword');
+  damageEnemy(s.world, e, 6, 'sword');
   assert.equal(e.dead, true);
   assert.equal(e.hp, 0);
   s.step(2);
