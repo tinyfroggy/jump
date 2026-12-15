@@ -84,7 +84,7 @@ export const MACHINEGUN = {
   downAimMin: 0.3, downAimFull: 0.85, // aim.y range that blends into the slow fall
   downThrust: 480, // aiming up pushes you down (fast fall)
   airLock: 0.1, groundSlow: 0.35, slowTime: 0.12,
-  knock: 45, lift: 10, damage: 0.2,
+  knock: 45, lift: 10, damage: 0.14,
   // Aerial mode (M2 phase 4; dev key N in the debug overlay, or ?mg=current|support|ground):
   //   'ground'  - APPROVED DEFAULT (M2.1): support + proximity ground effect near terrain below
   //   'current' - M1 behaviour, kept for comparison and baseline tests
