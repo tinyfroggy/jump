@@ -37,12 +37,27 @@ function plateSet(map, key, v) {
   while (map.size > PLATE_CAP) map.delete(map.keys().next().value);
 }
 
+// Swapping the ART table around a scene draw (per frame) must not re-enumerate it every
+// time: the [key, frames, …] entry list is computed once per frames object (stable in
+// practice — B3.sceneArt or a room's sceneArt()) and cached; per call only the displaced
+// ART values are saved (as a plain array, restored by index).
+const swapEntries = new WeakMap();
 function swapIn(frames) {
-  const saved = {};
-  for (const [k, v] of Object.entries(frames)) if (v && v.length) { saved[k] = ART[k]; ART[k] = v; }
-  return saved;
+  const cacheable = frames && (typeof frames === 'object' || typeof frames === 'function');
+  let entries = cacheable && swapEntries.get(frames);
+  if (!entries) {
+    entries = [];
+    for (const [k, v] of Object.entries(frames)) if (v && v.length) entries.push(k, v);
+    if (cacheable) swapEntries.set(frames, entries);
+  }
+  const prev = new Array(entries.length / 2);
+  for (let i = 0; i < entries.length; i += 2) { prev[i / 2] = ART[entries[i]]; ART[entries[i]] = entries[i + 1]; }
+  return { entries, prev };
 }
-function restore(saved) { for (const [k, v] of Object.entries(saved)) ART[k] = v; }
+function restore(saved) {
+  const { entries, prev } = saved;
+  for (let i = 0; i < entries.length; i += 2) ART[entries[i]] = prev[i / 2];
+}
 
 // Called at the top of every rendered frame: the Works' ART frames are in place exactly while the
 // frame being drawn is a Works frame. Returns the look for this frame, or null outside the Works.
@@ -68,6 +83,9 @@ function frameOf(world, cam) {
     view: { w: 480, h: 270 }, noHud: !!(typeof window !== 'undefined' && window.JUMP && window.JUMP.noHud),
   };
 }
+// The frame context for one rendered frame (F6): the renderer builds it once and passes it
+// to every drawScene* hook instead of each rebuilding frameOf + richGrid (4-5x per frame).
+export function sceneFrame(world, cam) { return frameOf(world, cam); }
 // A room's baked state (scene.bake), kept for the last 4 rooms and rebuilt if the options change.
 function stateOf(scene, f) {
   if (!scene.bake) return null;
@@ -86,17 +104,17 @@ function stateOf(scene, f) {
 // space back layer after the terrain, and the foreground after every actor.
 // The art editor's layers (./custom-art.js): 'sky' after the sky (room() scenes draw it themselves,
 // between their sky and back wall), 'back' over the back wall, 'front' over everything.
-export function drawSceneBack(g, world, cam, scene) {
-  const f = frameOf(world, cam);
+export function drawSceneBack(g, world, cam, scene, frame = null) {
+  const f = frame || frameOf(world, cam);
   scene.back(g, f, stateOf(scene, f));
   if (!sceneryOf(f.id)) return;
   const t = f.opts.reduceMotion ? 0 : f.t;
   if (!scene.customSky) drawLayer(g, f.id, 'sky', cam, f.level, t, f.opts.parallax);
   drawLayer(g, f.id, 'back', cam, f.level, t, f.opts.parallax);
 }
-export function sceneTerrain(level, world, cam, scene) {
+export function sceneTerrain(level, world, cam, scene, frame = null) {
   scene = scene || SCENES[level.def && level.def.id];
-  const f = world ? frameOf(world, cam) : { id: level.def.id, level, grid: richGrid(level), opts: ENV_OPTS, view: { w: 480, h: 270 } };
+  const f = frame || (world ? frameOf(world, cam) : { id: level.def.id, level, grid: richGrid(level), opts: ENV_OPTS, view: { w: 480, h: 270 } });
   // Keyed by room + grid signature + opts (not by level instance: a new level is built on
   // every entry, so an instance key would repaint the whole room on every door crossing).
   // The signature covers the live map (shutter/ladder flags) and broken cracked walls; the
@@ -110,20 +128,20 @@ export function sceneTerrain(level, world, cam, scene) {
   }
   return c;
 }
-export function drawSceneLight(g, world, cam, scene) {
+export function drawSceneLight(g, world, cam, scene, frame = null) {
   scene = scene || SCENES[world.works.roomId];
   if (!scene || !scene.light) return;
-  const f = frameOf(world, cam);
+  const f = frame || frameOf(world, cam);
   scene.light(g, f, stateOf(scene, f));
 }
-export function drawSceneWorld(g, world, cam, scene) {
+export function drawSceneWorld(g, world, cam, scene, frame = null) {
   if (!scene || !scene.world) return;
-  const f = frameOf(world, cam);
+  const f = frame || frameOf(world, cam);
   scene.world(g, f, stateOf(scene, f));
 }
-export function drawSceneFront(g, world, cam, scene) {
+export function drawSceneFront(g, world, cam, scene, frame = null) {
   if (!scene) return;
-  const f = frameOf(world, cam);
+  const f = frame || frameOf(world, cam);
   if (scene.front) scene.front(g, f, stateOf(scene, f));
   if (sceneryOf(f.id)) drawLayer(g, f.id, 'front', cam, f.level, f.opts.reduceMotion ? 0 : f.t, f.opts.parallax);
 }

@@ -16,7 +16,7 @@ import { drawHome, homeVisible } from '../ui/home.js';
 import { drawFps } from '../ui/fps.js';
 import { drawWorksWorld, drawWorksFront, drawWorksHud, worksHidePlayer } from '../works/view/render.js';
 import { drawWorksTitle } from '../works/view/title.js';
-import { worksLook, drawSceneBack, sceneTerrain, drawSceneLight, drawSceneWorld, drawSceneFront, withSceneArt, drawLookHero, drawLookHeroDeath, drawLookTrail, heroOwnsBlade } from '../works/view/look.js';
+import { worksLook, sceneFrame, drawSceneBack, sceneTerrain, drawSceneLight, drawSceneWorld, drawSceneFront, withSceneArt, drawLookHero, drawLookHeroDeath, drawLookTrail, heroOwnsBlade } from '../works/view/look.js';
 
 const PAD_RETICLE = 40;
 
@@ -85,8 +85,9 @@ export function render(screen, world, input, menu) {
   // The Works' B3 look (js/works/view/look.js): its art everywhere in the Works, and in a scene room
   // (B6) its backdrop, terrain and dust in place of the M4 environment.
   const look = worksLook(world, cam), scene = look && look.scene;
+  const sf = scene ? sceneFrame(world, cam) : null; // one frame context for every scene hook this render
   // M4 environment (presentation only): parallax, composed back wall, machinery, light, ambience.
-  if (scene) drawSceneBack(g, world, cam, scene);
+  if (scene) drawSceneBack(g, world, cam, scene, sf);
   else if (env) drawEnvBack(g, world, cam);
   else {
     g.fillStyle = '#0d0a12';
@@ -96,12 +97,12 @@ export function render(screen, world, input, menu) {
   g.save();
   g.translate(-cam.x, -cam.y);
   if (scene) {
-    drawSliced(g, sceneTerrain(world.level, world, cam, scene), 0, 0, cam.x, cam.y);
+    drawSliced(g, sceneTerrain(world.level, world, cam, scene, sf), 0, 0, cam.x, cam.y);
     g.save();
     g.setTransform(1, 0, 0, 1, 0, 0);
-    drawSceneLight(g, world, cam, scene);
+    drawSceneLight(g, world, cam, scene, sf);
     g.restore();
-    drawSceneWorld(g, world, cam, scene);
+    drawSceneWorld(g, world, cam, scene, sf);
   } else {
     if (env) drawEnvWorldBack(g, world, cam);
     drawSliced(g, world.level.canvas, 0, 0, cam.x, cam.y);
@@ -142,7 +143,7 @@ export function render(screen, world, input, menu) {
   if (wk) drawWorksFront(g, world);
   world.effects.render(g);
   // MV-04 scene foreground (occluders in front of the play space; kept sparse and see-through).
-  if (scene) drawSceneFront(g, world, cam, scene);
+  if (scene) drawSceneFront(g, world, cam, scene, sf);
   if (world.debug.on) drawDebugWorld(g, world);
   // No crosshair while a menu, a finished chapter or a Works screen (dialog, rest, map, scene, fade) is up.
   const wkBusy = wk && (wk.ui || wk.fade);
