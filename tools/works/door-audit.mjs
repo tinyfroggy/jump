@@ -8,6 +8,7 @@ import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { MAPS, DOOR_TABLE } from '../../js/works/room-maps.js';
 import { ROOMS } from '../../js/works/rooms.js';
+import { guardCli } from './cli.mjs';
 
 const SOLID = new Set(['#', '%', 'X', 'Y', 'A', 'H']);
 
@@ -41,20 +42,40 @@ const openingCells = (d, rows, cols) => {
   }
   return out;
 };
-// Vertical closer runs (boss gates G, shutters H): { ch, c, r0, r1 }.
+// Closer runs (boss gates G, shutters H), vertical or horizontal:
+// vertical { ch, vert:true, c, r0, r1 }, horizontal { ch, vert:false, r, c0, c1 }.
 function closerRuns(map) {
   const runs = [];
-  for (const ch of 'GH') for (let c = 0; c < map[0].length; c++) for (let r = 0; r < map.length; r++) {
-    if (map[r][c] !== ch || (r > 0 && map[r - 1][c] === ch)) continue;
-    let r1 = r; while (r1 + 1 < map.length && map[r1 + 1][c] === ch) r1++;
-    runs.push({ ch, c, r0: r, r1 });
+  for (const ch of 'GH') {
+    for (let c = 0; c < map[0].length; c++) for (let r = 0; r < map.length; r++) {
+      if (map[r][c] !== ch || (r > 0 && map[r - 1][c] === ch)) continue;
+      let r1 = r; while (r1 + 1 < map.length && map[r1 + 1][c] === ch) r1++;
+      runs.push({ ch, vert: true, c, r0: r, r1 });
+    }
+    for (let r = 0; r < map.length; r++) for (let c = 0; c < map[0].length; c++) {
+      if (map[r][c] !== ch || (c > 0 && map[r][c - 1] === ch)) continue;
+      let c1 = c; while (c1 + 1 < map[0].length && map[r][c1 + 1] === ch) c1++;
+      runs.push({ ch, vert: false, r, c0: c, c1 });
+    }
   }
-  return runs;
+  // A 1-tile-thick closer is one run, in its long direction: drop a length-1
+  // vertical run inside a longer horizontal run (and the mirror), so a
+  // horizontal shutter is not also reported as per-column vertical gates.
+  const inRun = (list, c, r) => list.some(g => g.vert ? (g.c === c && r >= g.r0 && r <= g.r1) : (g.r === r && c >= g.c0 && c <= g.c1));
+  return runs.filter(g => g.vert
+    ? !(g.r0 === g.r1 && runs.some(h => !h.vert && h.ch === g.ch && (h.c1 - h.c0) > 0 && inRun([h], g.c, g.r0)))
+    : !((g.c1 - g.c0) === 0 && runs.some(v => v.vert && v.ch === g.ch && (v.r1 - v.r0) > 0 && inRun([v], g.c0, g.r))));
 }
-// The closer that guards a side door: a run within 4 tiles inward of the opening, covering its rows.
-const guardOf = (d, runs, cols) => (d.side === 'L' || d.side === 'R')
-  ? runs.find(g => Math.abs(g.c - d.wall) <= 4 && g.r0 <= d.a && g.r1 >= d.b && (d.side === 'L' ? g.c >= d.wall : g.c <= d.wall)) || null
-  : null;
+// The closer that guards a door: a run within 4 tiles inward of the opening,
+// covering its span (rows for L/R doors, columns for T/B doors) (D4-3).
+const guardOf = (d, runs) => {
+  // Prefer a run covering the whole opening; a run overlapping it only partly
+  // still counts, so the bypass check below can name the gap (D4-3).
+  const pick = cands => cands.find(g => (g.vert ? g.r0 <= d.a && g.r1 >= d.b : g.c0 <= d.a && g.c1 >= d.b)) || cands[0] || null;
+  if (d.side === 'L' || d.side === 'R') return pick(runs.filter(g => g.vert && Math.abs(g.c - d.wall) <= 4 && g.r1 >= d.a && g.r0 <= d.b && (d.side === 'L' ? g.c >= d.wall : g.c <= d.wall)));
+  if (d.side === 'T' || d.side === 'B') return pick(runs.filter(g => !g.vert && Math.abs(g.r - d.wall) <= 4 && g.c1 >= d.a && g.c0 <= d.b && (d.side === 'T' ? g.r >= d.wall : g.r <= d.wall)));
+  return null;
+};
 
 export function auditRoom(id, rawMap, doors) {
   const map = rawMap.map(l => l.replace(/:/g, '.')); // ladders: rungs are planks at most
@@ -70,23 +91,34 @@ export function auditRoom(id, rawMap, doors) {
   for (const d of doors) {
     const cells = openingCells(d, map.length, map[0].length);
     // Which closer guards this opening: a closed door (G/H) must separate it from the main space.
-    const guard = guardOf(d, runs, map[0].length), guarded = !!guard;
+    const guard = guardOf(d, runs), guarded = !!guard;
     const reach = cells.filter(([c, r]) => shut.at(c, r) === main);
+    const guardName = guard ? (guard.vert ? `col ${guard.c}` : `row ${guard.r}`) : '';
     if (guarded && reach.length) issues.push({ door: `${id}->${d.to}`, what: 'closed door can be bypassed: the opening is reachable from the room with the closer shut', cells: reach });
-    if (guarded) checks.push(`${id}->${d.to} (${guard.ch === 'G' ? 'boss gate' : 'shutter'} col ${guard.c}): ${reach.length ? 'BYPASS while shut' : 'sealed while shut'}`);
+    if (guarded) checks.push(`${id}->${d.to} (${guard.ch === 'G' ? 'boss gate' : 'shutter'} ${guardName}): ${reach.length ? 'BYPASS while shut' : 'sealed while shut'}`);
     else if (d.shutter) issues.push({ door: `${id}->${d.to}`, what: 'a shutter door with no closer in its opening' });
     // Opened, the door is traversable: the opening joins the space just inside the closer.
     if (guarded) {
-      const inC = guard.c + (d.side === 'L' ? 1 : -1);
-      if (!cells.some(([c, r]) => open.at(c, r) === open.at(inC, d.b))) issues.push({ door: `${id}->${d.to}`, what: 'opened door is not traversable' });
+      const mid = Math.floor((d.a + d.b) / 2);
+      const [inC, inR] = guard.vert ? [guard.c + (d.side === 'L' ? 1 : -1), d.b] : [mid, guard.r + (d.side === 'T' ? 1 : -1)];
+      if (!cells.some(([c, r]) => open.at(c, r) === open.at(inC, inR))) issues.push({ door: `${id}->${d.to}`, what: 'opened door is not traversable' });
     }
   }
-  // A closed door fills its opening wall to wall: solid directly above and below the run.
+  // A closed door fills its opening wall to wall: solid directly past both ends
+  // of the run (above/below for a vertical run, left/right for a horizontal one).
   for (const g of runs) {
-    const above = g.r0 > 0 ? map[g.r0 - 1][g.c] : '#', below = g.r1 + 1 < map.length ? map[g.r1 + 1][g.c] : '#';
-    const flush = SOLID.has(above) && SOLID.has(below);
-    checks.push(`${id} ${g.ch === 'G' ? 'gate' : 'shutter'} col ${g.c} rows ${g.r0}-${g.r1}: ${flush ? 'flush wall to wall' : `open ${SOLID.has(above) ? 'below' : 'above'}`}`);
-    if (!flush) issues.push({ door: `${id} ${g.ch === 'G' ? 'gate' : 'shutter'} col ${g.c}`, what: 'a closed door with air above or below: a fence to jump over or stand on, not a door', cell: [g.c, SOLID.has(above) ? g.r1 + 1 : g.r0 - 1] });
+    const kind = g.ch === 'G' ? 'gate' : 'shutter';
+    if (g.vert) {
+      const above = g.r0 > 0 ? map[g.r0 - 1][g.c] : '#', below = g.r1 + 1 < map.length ? map[g.r1 + 1][g.c] : '#';
+      const flush = SOLID.has(above) && SOLID.has(below);
+      checks.push(`${id} ${kind} col ${g.c} rows ${g.r0}-${g.r1}: ${flush ? 'flush wall to wall' : `open ${SOLID.has(above) ? 'below' : 'above'}`}`);
+      if (!flush) issues.push({ door: `${id} ${kind} col ${g.c}`, what: 'a closed door with air above or below: a fence to jump over or stand on, not a door', cell: [g.c, SOLID.has(above) ? g.r1 + 1 : g.r0 - 1] });
+    } else {
+      const left = g.c0 > 0 ? map[g.r][g.c0 - 1] : '#', right = g.c1 + 1 < map[0].length ? map[g.r][g.c1 + 1] : '#';
+      const flush = SOLID.has(left) && SOLID.has(right);
+      checks.push(`${id} ${kind} row ${g.r} cols ${g.c0}-${g.c1}: ${flush ? 'flush wall to wall' : `open ${SOLID.has(left) ? 'right' : 'left'}`}`);
+      if (!flush) issues.push({ door: `${id} ${kind} row ${g.r}`, what: 'a closed door with air left or right: a fence to jump over or stand on, not a door', cell: [SOLID.has(left) ? g.c1 + 1 : g.c0 - 1, g.r] });
+    }
   }
   return { id, checks, issues };
 }
@@ -108,6 +140,7 @@ const isMain = (() => {
   catch { return false; }
 })();
 if (isMain) {
+  guardCli('door-audit', fileURLToPath(new URL('../..', import.meta.url)));
   const rooms = auditAll();
   if (process.argv.includes('--json')) console.log(JSON.stringify(rooms, null, 2));
   else for (const r of rooms) { console.log(`${r.id}:`); for (const c of r.checks) console.log(`  ${c}`); for (const i of r.issues) console.log(`  ISSUE ${i.door}: ${i.what}${i.cells ? ' ' + JSON.stringify(i.cells) : ''}`); }
