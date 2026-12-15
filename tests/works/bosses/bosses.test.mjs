@@ -589,6 +589,10 @@ test('B13 matron (mini boss): beaten by scripted input in two phases; gates open
   assert.equal(run.flags.has('boss:registrar'), false, 'the final boss is untouched');
   assert.notEqual(run.complete, true, 'the run does not end');
   assert.equal(sim.world.level.gatesOpen, true);
+  // Neutralise the bot's last held input before idling after the win: playToWin leaves the
+  // direction key held, and stepping with it held walks the player out of B13 (boss cleared),
+  // which is not what the after-victory checks below mean to test.
+  sim.input.release('left'); sim.input.release('right'); sim.input.release('jump');
   sim.step(3 * HZ);
   assert.equal(sim.world.hostiles.filter(o => o.owner === 'enemy').length, 0, 'no hostile shots after victory');
   assert.equal(boss(sim).seams.length, 0, 'no seams after victory');
