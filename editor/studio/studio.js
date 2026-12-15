@@ -233,7 +233,8 @@ function openKeys() {
 // in the Room editor, else the room you last opened. Work still unsaved saves by itself within a
 // few seconds, and the game reloads then.
 let dock = null;
-const roomOf = f => { const m = /(?:^|[#&])room=([^&]+)/.exec((f && f.hash) || ''); return m ? decodeURIComponent(m[1]) : null; };
+const safeDecode = s => { try { return decodeURIComponent(s); } catch { return s; } };
+const roomOf = f => { const m = /(?:^|[#&])room=([^&]+)/.exec((f && f.hash) || ''); return m ? safeDecode(m[1]) : null; };
 async function dockRooms() {
   const [shipped, data] = await Promise.all([roomNames(), loadData().catch(() => ({ rooms: {} }))]);
   const mine = Object.entries(data.rooms || {}).filter(([id]) => !(id in shipped)).map(([id, r]) => [id, (r && r.name) || 'yours']);

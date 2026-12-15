@@ -2190,7 +2190,8 @@ function askedFor(hash) {
   const b = /(?:^|[#&])brush=([^&]+)/.exec(hash), k = /(?:^|[#&])boss=([a-z]+)/.exec(hash), tr = /(?:^|[#&])trap=([a-z]+)/.exec(hash);
   if (!b && !k && !tr) return;
   if (b) {
-    const ch = decodeURIComponent(b[1]);
+    let ch = b[1];
+    try { ch = decodeURIComponent(b[1]); } catch { /* keep the raw brush name */ }
     if (useBrush(ch)) toast(`Brush: ${ch.startsWith('blk:') ? ch.slice(4) : data.foes[ch] ? data.foes[ch].name : GLYPHS[ch].name}. Paint it into ${cur.id}, or open another room first.`, 4500);
     else toast('That piece is not a brush here.', 3500);
   }

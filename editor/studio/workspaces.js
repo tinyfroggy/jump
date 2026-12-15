@@ -55,7 +55,9 @@ const OLD_NAMES = { sprites: 'art', analytics: 'play-data', characters: 'enemies
 export function parseStudioHash(hash) {
   const raw = String(hash || '').replace(/^#/, '');
   const cut = raw.indexOf('/');
-  let id = decodeURIComponent(cut < 0 ? raw : raw.slice(0, cut)).trim().toLowerCase();
+  let id;
+  try { id = decodeURIComponent(cut < 0 ? raw : raw.slice(0, cut)); } catch { id = cut < 0 ? raw : raw.slice(0, cut); }
+  id = id.trim().toLowerCase();
   const inner = cut < 0 ? '' : raw.slice(cut + 1);
   id = OLD_NAMES[id] || id;
   const ws = WORKSPACES.find(w => w.id === id);   // a workspace's name opens its first view

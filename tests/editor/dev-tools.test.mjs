@@ -164,6 +164,10 @@ test('tools QA: the spoiler map lists every foe kind from FOE_OF, and no doc pin
   }
   const foeKinds = new Set(facts.rooms.flatMap(r => r.foes.map(f => f.split(' x')[0])));
   for (const kind of ['veil', 'hound', 'flayer', 'kiln', 'lantern']) assert.ok(foeKinds.has(kind), `facts list the extra foe kind ${kind} (got ${[...foeKinds].join(', ')})`);
+  // Sibling of E1 in the browser editors: a malformed address hash decodes to the raw text
+  // (an unknown view) instead of throwing URIError while the page loads.
+  const { parseStudioHash } = await import('../../editor/studio/workspaces.js');
+  assert.deepEqual(parseStudioHash('#%E0%A4%A'), { view: 'home', inner: '' });
   const docs = ['tools/works/spoiler-map.mjs', 'tools/works/perf.mjs', 'js/works/run.js', 'js/works/art/BIBLE.md', 'DEVELOPMENT.md', 'AGENTS.md'];
   for (const f of docs) assert.doesNotMatch(readFileSync(join(ROOT, f), 'utf8'), /\b24 rooms\b|\b25 rooms\b|24 tile maps/, `${f} must not pin a stale room count`);
 });

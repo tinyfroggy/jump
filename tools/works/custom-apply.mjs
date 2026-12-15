@@ -84,7 +84,7 @@ function copyMap(id, g, map, errors) {
 }
 
 // The start room of a separate map (js/works/custom/custom.js): the player wakes at its P.
-const isStart = id => !!(CUSTOM.rooms[id] && CUSTOM.rooms[id].start === true && worldOf(id) !== MAIN_WORLD);
+const isStart = id => !!(CUSTOM.rooms && CUSTOM.rooms[id] && CUSTOM.rooms[id].start === true && worldOf(id) !== MAIN_WORLD);
 
 // Separate maps: a valid id, exactly one start room each with exactly one P, and no two rooms of
 // one map on the same cells. (Rooms of different maps may share cells: each map has its own grid.)
