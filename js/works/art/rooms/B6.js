@@ -66,27 +66,41 @@ export default {
   terrain(f) { return B3.terrain(f.level, b3Grid(f.level)); },
   back(g, f, cast) {
     const { cam, world, level } = f;
+    const opts = f.opts || {};
+    // R4-1: the presentation settings apply here too. Parallax stills/halves every
+    // backdrop layer's camera follow (via the shared parallax camera); detail low drops
+    // the hoist machinery; highContrast veils the backdrop live at the end (the Astra
+    // rooms' veil). At the defaults every offset is the camera's, pixel-identical to
+    // before. The boss shadow is a world object, not backdrop: it keeps the real camera.
+    const pc = B3.parallaxCam(cam, level, opts);
     g.save();
     g.translate(shift, 0);
-    B3.drawBack(g, cam, level, true);
-    const axis = 480 + Math.round((level.width - 480 - cam.x) * .75) - 422;
-    g.translate(axis, -Math.round(cam.y * .75));
+    B3.drawBack(g, cam, level, true, opts);
+    const axis = 480 + Math.round((level.width - 480 - pc.x) * .75) - 422;
+    g.translate(axis, -Math.round(pc.y * .75));
     dressing(g);
     g.restore();
-    for (const d of [-1, 1]) {
-      const x = 240 + d * 196 - Math.round((cam.x - 248) * .35);
-      hoists(g, x, 277 - Math.round(cam.y * .45), 3);
-      hoists(g, 240 + d * 166 - Math.round((cam.x - 248) * .08), 258 - Math.round(cam.y * .27), 1);
+    if (opts.detail !== 'low') {
+      for (const d of [-1, 1]) {
+        const x = 240 + d * 196 - Math.round((pc.x - 248) * .35);
+        hoists(g, x, 277 - Math.round(pc.y * .45), 3);
+        hoists(g, 240 + d * 166 - Math.round((pc.x - 248) * .08), 258 - Math.round(pc.y * .27), 1);
+      }
     }
     const s = world.works.boss?.st;
-    if (!s || s.defeated || s.by - cam.y >= 19) return;
-    const i = s.open ? 3 : s.state.endsWith('_tele') || s.state === 'transition' ? 1 :
-      s.state === 'rivet_fire' || s.hot || s.phase === 2 ? 2 : 0;
-    g.save();
-    g.globalAlpha = .40 * Math.min(1, (19 + cam.y - s.by) / 38);
-    g.drawImage(cast[i], Math.round(s.bx - cam.x) - 207, Math.round(s.by - cam.y) + 185, 56, 67);
-    g.restore();
+    if (s && !s.defeated && s.by - cam.y < 19) {
+      const i = s.open ? 3 : s.state.endsWith('_tele') || s.state === 'transition' ? 1 :
+        s.state === 'rivet_fire' || s.hot || s.phase === 2 ? 2 : 0;
+      g.save();
+      g.globalAlpha = .40 * Math.min(1, (19 + cam.y - s.by) / 38);
+      g.drawImage(cast[i], Math.round(s.bx - cam.x) - 207, Math.round(s.by - cam.y) + 185, 56, 67);
+      g.restore();
+    }
+    if (opts.highContrast) {
+      g.fillStyle = '#090c20a6';
+      g.fillRect(0, 0, 480, 270);
+    }
   },
-  light(g, f) { B3.drawLight(g, f.world, f.cam); },
+  light(g, f) { B3.drawLight(g, f.world, f.cam, f.opts); },
   sceneArt: () => B3.sceneArt,
 };

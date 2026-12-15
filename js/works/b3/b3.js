@@ -292,22 +292,38 @@ foes.wk_piston.dead = collapse;
 
 export { foes, drawBoss, drawHero };
 
+// The camera a parallax plane should follow (R4-1): full follows the real camera, reduced
+// follows it halfway from the centred camera, off holds the centred framing still. At the
+// default (full) this is the camera unchanged, so the approved drawing is pixel-identical.
+export function parallaxCam(cam, level, opts) {
+  const s = opts?.parallax === 'off' ? 0 : opts?.parallax === 'reduced' ? 0.5 : 1;
+  const cx = Math.max(0, ((level.width || 480) - 480) / 2), cy = Math.max(0, ((level.height || 270) - 270) / 2);
+  return { x: cx + (cam.x - cx) * s, y: cy + (cam.y - cy) * s };
+}
+
 // The boss chamber's backdrop: three parallax planes (the lab's LB scenery). `mirror` draws it
 // flipped for a chamber laid out the other way round (B6 is LB mirrored), with the parallax
-// following the mirrored camera so it moves the right way.
-export function drawBack(g, cam, level, mirror) {
+// following the mirrored camera so it moves the right way. `opts` (the player's presentation
+// settings, when the caller has them): parallax stills/halves the planes, and background
+// detail low skips the mid and close planes (the district pattern), keeping the far plane.
+export function drawBack(g, cam, level, mirror, opts) {
   planes ??= scenery(true);
-  const x = mirror ? level.width - 480 - cam.x : cam.x;
+  const c = opts ? parallaxCam(cam, level, opts) : cam;
+  const x = mirror ? level.width - 480 - c.x : c.x;
   g.save();
   if (mirror) { g.translate(480, 0); g.scale(-1, 1); }
-  g.drawImage(planes[0], -Math.round(x * 0.08), -Math.round(cam.y * 0.27));
-  g.drawImage(planes[1], -Math.round(x * 0.35), -Math.round(cam.y * 0.45));
-  g.drawImage(planes[2], -Math.round(x * 0.75), -Math.round(cam.y * 0.75));
+  g.drawImage(planes[0], -Math.round(x * 0.08), -Math.round(c.y * 0.27));
+  if (opts?.detail !== 'low') {
+    g.drawImage(planes[1], -Math.round(x * 0.35), -Math.round(c.y * 0.45));
+    g.drawImage(planes[2], -Math.round(x * 0.75), -Math.round(c.y * 0.75));
+  }
   g.restore();
 }
 
-// Screen-space dust over the scene, under every sprite.
-export function drawLight(g, world, cam) {
+// Screen-space dust over the scene, under every sprite. Background detail low drops the
+// ambience (R4-1), as in the Astra rooms.
+export function drawLight(g, world, cam, opts) {
+  if (opts?.detail === 'low') return;
   for (let j = 0; j < 22; j++)
     box(
       g,
