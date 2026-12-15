@@ -10,7 +10,7 @@
 // on, the wall tile it kicks off, a hook target, a rocket's floor). Those tiles are recorded as
 // requirements, so a trajectory is only used in a room where the same tiles are solid.
 import { createHash } from 'node:crypto';
-import { readFileSync, existsSync, mkdirSync, writeFileSync, renameSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync, writeFileSync, renameSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { makeSim, defineLevel, arsenal as ARS, playerMod } from '../../tests/support/harness.mjs';
 import { MOVE } from '../../js/config.js';
@@ -373,13 +373,28 @@ export function captureOne(f) {
 }
 
 // --- cache ----------------------------------------------------------------------------------
-const SOURCES = ['js/config.js', 'js/tuning.js', 'js/entities/player.js', 'js/abilities/sword.js', 'js/world/physics.js', 'js/world/level.js',
-  'js/game.js', 'js/weapons/arsenal.js', 'js/weapons/hook.js', 'js/weapons/pistol.js', 'js/weapons/rpg.js', 'js/weapons/sniper.js',
-  'js/weapons/machinegun.js', 'js/weapons/recoil.js', 'js/weapons/projectile.js', 'tools/works/reach-capture.mjs'];
+// The cache key covers every js/ file the capture process can load (the whole
+// tree, sorted) plus the input harness it plays through and this file: a
+// hand-maintained allowlist silently missed js/core/math.js, whose approach()
+// helper the player movement uses everywhere, so a physics change reused
+// stale trajectories (D4-4).
+export function sourceFiles() {
+  const out = [];
+  const walk = d => {
+    for (const n of readdirSync(ROOT + d).sort()) {
+      const p = `${d}/${n}`;
+      if (statSync(ROOT + p).isDirectory()) walk(p);
+      else if (p.endsWith('.js')) out.push(p);
+    }
+  };
+  walk('js');
+  out.push('tests/support/harness.mjs', 'tools/works/reach-capture.mjs');
+  return out.filter(f => existsSync(ROOT + f));
+}
 
 export function sourceHash() {
   const h = createHash('sha1');
-  for (const f of SOURCES) h.update(readFileSync(ROOT + f));
+  for (const f of sourceFiles()) h.update(readFileSync(ROOT + f));
   return h.digest('hex').slice(0, 16);
 }
 

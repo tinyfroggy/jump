@@ -786,13 +786,13 @@ export function analyze({ log = () => {}, rooms = ROOM_ORDER, parts = ['a', 'b',
   return out;
 }
 
-function printReport(R, quiet) {
+export function printReport(R, quiet) {
   const P = s => console.log(s);
   if (R.a) {
     P('\n(a) Reachable from A1 with a FIXED gear set (pickups touched are listed, not used)');
     for (const [k, v] of Object.entries(R.a)) {
       const missing = ROOM_ORDER.filter(r => !v.rooms.includes(r));
-      P(`  ${k.padEnd(30)} rooms ${String(v.rooms.length).padStart(2)}/24  missing: ${missing.join(' ') || '-'}`);
+      P(`  ${k.padEnd(30)} rooms ${String(v.rooms.length).padStart(2)}/${ROOM_ORDER.length}  missing: ${missing.join(' ') || '-'}`);
       if (!quiet) P(`  ${''.padEnd(30)} pickups: ${v.pickups.join(' ') || '-'}   levers: ${v.levers.join(' ') || '-'}`);
     }
   }
