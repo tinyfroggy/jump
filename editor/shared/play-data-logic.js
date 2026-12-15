@@ -38,12 +38,17 @@ function addInto(into, d) {
 }
 
 // Several game logs as one: identical records once, in time order; heat and room counters added
-// (exactly what the Play data viewer did inline).
+// (exactly what the Play data viewer did inline). The identical log supplied twice (the browser
+// log and its own export) is recognised as a whole, so its heat and counters are added only once
+// too — not just its events.
 export function mergeGameLogs(logs) {
-  const seen = new Set(), events = [], heat = {}, roomStats = {};
+  const seen = new Set(), seenLogs = new Set(), events = [], heat = {}, roomStats = {};
   for (const f of logs || []) {
     const d = f && Array.isArray(f.events) ? f : null;
     if (!d) continue;
+    const whole = JSON.stringify({ events: d.events, heat: d.heat || {}, roomStats: d.roomStats || {} });
+    if (seenLogs.has(whole)) continue;
+    seenLogs.add(whole);
     for (const e of d.events) {
       const k = JSON.stringify(e);
       if (!seen.has(k)) { seen.add(k); events.push(e); }

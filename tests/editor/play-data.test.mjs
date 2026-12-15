@@ -59,6 +59,22 @@ test('mergeGameLogs removes repeated records, sorts by time, and adds the heat',
   assert.deepEqual(merged.events.map(e => e.at), [...merged.events.map(e => e.at)].sort((x, y) => x - y));
 });
 
+test('E2-7: the same log merged twice counts its heat and room counters once', () => {
+  const log = sampleLog();
+  const copy = JSON.parse(JSON.stringify(log));
+  const once = mergeGameLogs([log]);
+  const twice = mergeGameLogs([log, copy]);
+  assert.deepEqual(twice.heat, once.heat, 'heat is not doubled by the same log supplied twice');
+  assert.deepEqual(twice.roomStats, once.roomStats, 'room counters are not doubled');
+  assert.equal(twice.events.length, once.events.length);
+  // A genuinely different log (new event, its own heat) still adds.
+  const other = JSON.parse(JSON.stringify(log));
+  other.events = [...other.events, { type: 'death', room: 'A2', at: at(40), x: 1, y: 1, cause: 'spikes' }];
+  other.heat = { A2: { '17,4': 1 } };
+  const added = mergeGameLogs([log, other]);
+  assert.equal(added.heat.A2['17,4'], once.heat.A2['17,4'] + 1);
+});
+
 test('sessions split on a session record and on a 30 minute gap, and know play-tests', () => {
   const ss = splitSessions(sampleLog().events);
   assert.equal(ss.length, 2);
