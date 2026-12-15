@@ -37,7 +37,7 @@ import { FOE_OF, AIR_FOES, AIR_CENTRED, foeHurts } from './foes/roles.js';
 import { MODULES, MODULE_IDS, MODULE_TUNING, CAPACITY, canEquip, loadoutCost } from './abilities/modules.js';
 import { NPCS, BANNERS, SCENES, LORE } from './lore.js';
 import { createHookAbility, resetHook, updateHookInput, updateHookWorld, hookPulling } from './abilities/hook.js';
-import { loadSave, loadSaveState, writeSave, clearSave, preserveUnsupportedSave } from './save.js';
+import { loadSave, loadSaveState, writeSave, clearSave, preserveUnsupportedSave, saveToken } from './save.js';
 import { track, flushAnalytics } from './playdata/analytics.js';
 import { BOSSES } from './bosses/registry.js';
 import './bosses/counterweight.js'; import './bosses/registrar.js'; // register B6 / C8 / C9
@@ -261,18 +261,22 @@ export function saveSummary(map = 'main') {
 
 function persist(run) {
   if (run.dev) return false; // developer-assisted runs never touch the player's save
-  const ok = writeSave({
+  // Two tabs share one save record: if the stored record moved since this run loaded
+  // (or last wrote), this tab is stale — refuse rather than overwrite newer progress
+  // with a whole stale snapshot. The run keeps playing session-only until it reloads.
+  const conflict = run.savedToken !== undefined && saveToken(run.world) !== run.savedToken;
+  const ok = !conflict && writeSave({
     rest: run.rest, guns: [...run.guns], hook: run.hook.owned, modules: [...run.modules], equipped: [...run.equipped],
     taken: [...run.taken], flags: [...run.flags], visited: [...run.visited], rests: [...run.rests], seenExits: [...run.seenExits],
     time: run.time, deaths: run.deaths, hits: run.hits, shieldUsed: run.shieldUsed, complete: run.complete, bestTime: run.bestTime,
-  }, run.world);
-  if (ok) run.saveWarned = false;
+  }, run.world, run.savedToken);
+  if (ok) { run.savedToken = saveToken(run.world); run.saveWarned = false; }
   else if (!run.saveWarned) {
     // Once per failure streak: the player must know this session's progress is not being
     // saved. Later persists keep retrying silently until a write lands again.
     run.saveWarned = true;
-    banner(run, 'COULD NOT SAVE', 'Progress is kept only for this session. Saving will retry', 4);
-    track('save_failed', { room: run.roomId });
+    banner(run, 'COULD NOT SAVE', conflict ? 'Another tab saved newer progress. This tab will not overwrite it' : 'Progress is kept only for this session. Saving will retry', 4);
+    track('save_failed', { room: run.roomId, conflict });
   }
   return ok;
 }
@@ -288,18 +292,19 @@ export function persistWorks(world) {
 // A separate map starts in its start room with the sword only, and keeps its own save.
 export function startWorks(world, mode = 'continue', opts = {}) {
   const w = worldIdOf(opts.map);
-  let data = null, readFailed = false, unsupported = false;
+  let data = null, readFailed = false, unsupported = false, backupFailed = false;
   if (mode === 'continue') {
     const st = loadSaveState(idsOf(w), w);
     if (st.status === 'ok') data = st.value;
     else if (st.status === 'unavailable') readFailed = true;
     else if (st.status === 'unsupported') unsupported = true; // already backed up by loadSaveState
-  } else if (!opts.dev) preserveUnsupportedSave(w); // an explicit New Game: back up a newer record before clearing it
+  } else if (!opts.dev) backupFailed = preserveUnsupportedSave(w) === false; // an explicit New Game: back up a newer record before clearing it
   const fresh = !data;
   // A developer run (the debug overlay, the editors' play-test) starts fresh in memory and never
   // clears the player's save. Neither may a Continue whose record could not be read, or that a
   // newer version wrote: those run without saving (dev below) and leave the record untouched.
-  if (!data && !opts.dev && !readFailed && !unsupported) clearSave(w);
+  // A New Game whose backup of a newer record failed likewise leaves that record in place.
+  if (!data && !opts.dev && !readFailed && !unsupported && !backupFailed) clearSave(w);
   if (!data) data = freshData();
   const pieces = heartPieces(data.taken);
   const maxHp = HEALTH.max + Math.floor(pieces / PIECES_PER_HEART);
@@ -311,8 +316,11 @@ export function startWorks(world, mode = 'continue', opts = {}) {
     hook: createHookAbility(),
     roomId: null, info: null, roomT: 0, safe: null, fade: null, banner: null, ui: null, boss: null, props: null,
     cradleTime: CRADLE_SETTLE_TIME,
-    prompt: null, toastT: 0, dev: !!opts.dev || readFailed || unsupported, attempt: 0, world: w,
-    saveWarned: false, saveReadFailed: readFailed, saveUnsupported: unsupported,
+    prompt: null, toastT: 0, dev: !!opts.dev || readFailed || unsupported || backupFailed, attempt: 0, world: w,
+    // The stored record as this run loaded it (after any New-Game clear): persist compares
+    // against it so a stale tab cannot overwrite a newer tab's progress (see persist).
+    savedToken: saveToken(w),
+    saveWarned: false, saveReadFailed: readFailed, saveUnsupported: unsupported, saveBackupFailed: backupFailed,
   };
   run.hook.owned = data.hook;
   world.works = run;
@@ -328,13 +336,17 @@ export function startWorks(world, mode = 'continue', opts = {}) {
   world.hitstop = 0;
   world.player.aim = { x: 1, y: 0 };
   track('start', { mode: fresh ? 'new' : 'continue', guns: [...run.guns], hook: run.hook.owned });
-  const at = run.rest ? sanitize(run.rest, w) : wakePoint(w);
+  const at = run.rest ? sanitize(run.rest, w, run.flags) : wakePoint(w);
+  if (run.rest && at !== run.rest) run.rest = at; // a rejected rest heals to the wake point in the saved record too
   enterRoom(world, at.room, { spawn: at, freshCradle: fresh && w === 'main' && at.room === START_ROOM });
   // The awakening is the Works' own story; a separate map starts without it.
   if (fresh && w === 'main' && !run.flags.has('scene:awakening') && !opts.skipScene) openScene(world, 'awakening');
   if (readFailed) {
     banner(run, 'SAVE UNAVAILABLE', 'Your saved progress could not be read. This run will not be saved', 5);
     track('save_unavailable', { map: w });
+  } else if (backupFailed) {
+    banner(run, 'SAVE FROM A NEWER VERSION', 'That save could not be copied yet. This run will not be saved over it', 5);
+    track('save_unsupported', { map: w, backupFailed: true });
   } else if (unsupported) {
     banner(run, 'SAVE FROM A NEWER VERSION', 'That save was kept safe. This run will not be saved', 5);
     track('save_unsupported', { map: w });
@@ -343,15 +355,20 @@ export function startWorks(world, mode = 'continue', opts = {}) {
   return run;
 }
 
-function sanitize(cp, w) {
+function sanitize(cp, w, flags = null) {
   try {
-    const info = parseRoom(cp.room), c = Math.floor(cp.x / TILE), r = Math.floor((cp.bottom - 1) / TILE), map = info.def.map;
+    const info = parseRoom(cp.room), c = Math.floor(cp.x / TILE), r = Math.floor((cp.bottom - 1) / TILE);
+    const map = flags ? liveMap(info, flags) : info.def.map;
     const cell = (cc, rr) => (cc >= 0 && rr >= 0 && cc < info.cols && rr < info.rows && typeof map[rr][cc] === 'string') ? map[rr][cc] : null;
     // Neither solid nor hazard: a rest saved on spikes/slag (or under ceiling spikes) must not
     // spawn the player into the hazard.
     const ok = (cc, rr) => { const t = cell(cc, rr); return t !== null && !SOLIDS.has(t) && !'^v<>~'.includes(t); };
+    // And there must be floor directly under the feet (stone or plank): a rest saved over
+    // open air — its floor removed by a later redesign — would otherwise spawn the player
+    // into a fall (possibly onto a hazard two rows down) on every respawn, forever.
     const under = cell(c, r + 1);
-    if (ok(c, r) && ok(c, r - 1) && (under === null || !'^v<>~'.includes(under))) return cp;
+    const floor = under !== null && (SOLIDS.has(under) || under === '=');
+    if (ok(c, r) && ok(c, r - 1) && floor) return cp;
   } catch { /* fall through */ }
   return wakePoint(w);
 }
@@ -704,7 +721,8 @@ function die(world, cause) {
 function respawnAtRest(world, keepHp = false) {
   const run = world.works;
   if (!keepHp) { run.hp = run.maxHp; run.shieldUsed = false; }
-  const at = run.rest ? sanitize(run.rest, run.world) : wakePoint(run.world);
+  const at = run.rest ? sanitize(run.rest, run.world, run.flags) : wakePoint(run.world);
+  if (run.rest && at !== run.rest) run.rest = at; // rejected rest: respawn at (and keep) the wake point
   enterRoom(world, at.room, { spawn: at });
   run.hook.spent = 0;
   world.player.iframeT = HEALTH.entryIframes;
