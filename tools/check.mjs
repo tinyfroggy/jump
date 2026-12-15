@@ -45,6 +45,16 @@ async function main() {
   let root;
   try { root = git('rev-parse', '--show-toplevel'); }
   catch { console.log('FAIL  check repository - not inside a git repository'); console.log('check: FAILED (check repository)'); process.exit(1); }
+  // A valued flag with no value (trailing, or followed by another flag) is a
+  // usage error named at once — never silently "the next flag, or HEAD" (D4-11).
+  for (const flag of ['--at', '--branch', '--pr']) {
+    const i = process.argv.indexOf(flag);
+    if (i > 0 && (process.argv[i + 1] === undefined || process.argv[i + 1].startsWith('--'))) {
+      console.log(`FAIL  check commit - ${flag} needs a value`);
+      console.log('check: FAILED (check commit)');
+      process.exit(1);
+    }
+  }
   const at = opt('--at') || 'HEAD';
   let sha;
   try { sha = git('rev-parse', `${at}^{commit}`); }
@@ -62,7 +72,13 @@ async function main() {
   console.log(`check: ${sha.slice(0, 10)}${branch ? ` (${branch})` : ''}${pr ? `, PR #${pr}` : ''}`);
   try { git('fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main'); } catch { console.log('check: could not fetch main, using the last one fetched'); }
 
-  const dir = mkdtempSync(join(tmpdir(), 'jump-check-'));
+  let dir;
+  try { dir = mkdtempSync(join(tmpdir(), 'jump-check-')); }
+  catch (e) {
+    console.log(`FAIL  check temporary directory - cannot create one in ${tmpdir()} (${String(e.message || e).split('\n')[0]})`);
+    console.log('check: FAILED (check temporary directory)');
+    process.exit(1);
+  }
   let child = null;
   let cleaned = false;
   const cleanup = () => {
@@ -111,8 +127,10 @@ async function main() {
     if (door.status !== 0) process.stdout.write(door.stdout + door.stderr);
     step('door audit', door.status === 0);
 
-    // Room ids run from the real repository (they fetch open PRs into it), on the tested commit.
-    const ids = await run([join(root, 'tools/works/room-ids.mjs'), ...(pr ? ['--pr', pr] : ['--head', sha, '--branch', branch])], true, root);
+    // Room ids run from the real repository (they fetch open PRs into it), but the
+    // script itself is the tested commit's copy: an uncommitted weakening of the
+    // working-tree room-ids.mjs must not green-light a push (D4-2).
+    const ids = await run([join(dir, 'tools/works/room-ids.mjs'), ...(pr ? ['--pr', pr] : ['--head', sha, '--branch', branch])], true, root);
     process.stdout.write((ids.stdout + ids.stderr).split('\n').filter(Boolean).map(l => `      ${l}\n`).join(''));
     step('room ids', ids.status === 0);
 
