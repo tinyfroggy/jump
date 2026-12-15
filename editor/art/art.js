@@ -118,12 +118,12 @@ function setDirty(v) {
   if (v && auto) auto.poke();
 }
 function snapshot() {
-  const hh = hist[name] || (hist[name] = { undo: [], redo: [] });
+  const hh = Object.hasOwn(hist, name) ? hist[name] : (hist[name] = { undo: [], redo: [] });
   hh.undo.push(JSON.stringify(spr())); L.trimHistory(hh.undo, UNDO_BYTES); hh.redo.length = 0;
 }
 function changed() { setDirty(true); renderFrames(); renderPalette(); renderList(); renderAnim(); draw(); }
 function undoRedo(redo) {
-  const hh = hist[name]; if (!hh) return;
+  const hh = Object.hasOwn(hist, name) ? hist[name] : null; if (!hh) return;
   const from = redo ? hh.redo : hh.undo, to = redo ? hh.undo : hh.redo;
   if (!from.length) return;
   to.push(JSON.stringify(spr()));
@@ -1114,7 +1114,7 @@ async function boot() {
     L.applyDrawingRename(data, name, n);
     for (const [from, to] of Object.entries(renamed)) if (to === name) renamed[from] = n;
     renamed[name] = n; gone.add(name); gone.delete(n);
-    hist[n] = hist[name]; delete hist[name];
+    if (Object.hasOwn(hist, name)) { hist[n] = hist[name]; delete hist[name]; }
     setDirty(true); select(n);
   };
   $('#del').onclick = () => {

@@ -235,7 +235,7 @@ function showEditor(out) {
   ev.sort((a, b) => a.t - b.t);
   const of = t => ev.filter(e => e.type === t);
   const saves = of('save'), failed = saves.filter(e => !e.ok);
-  const days = {}; for (const [k, v] of Object.entries(minutes)) { const [day, page] = k.split(' '); (days[day] || (days[day] = {}))[page] = v; }
+  const days = {}; for (const [k, v] of Object.entries(minutes)) { const [day, page] = k.split(' '); if (day === '__proto__') continue; (Object.hasOwn(days, day) ? days[day] : (days[day] = {}))[page] = v; }
   out.append(
     h('h2', { 'data-icon': 'tiles' }, 'The editors'),
     h('div', { class: 'tiles' },

@@ -171,6 +171,7 @@ test('E5-2: a crafted play-data log cannot pollute Object.prototype or crash agg
   assert.equal(good.heat.A2['1,1'], 3);
   assert.equal(good.roomStats.A2.hits, 2);
   assert.match(srcOf('editor/play-data/play-data.js'), /function addInto[\s\S]{0,400}__proto__/, 'the viewer\'s own addInto copy guards __proto__ too');
+  assert.match(srcOf('editor/play-data/play-data.js'), /Object\.hasOwn\(days/, 'the viewer\'s minutes-by-day table guards __proto__ days');
 });
 
 // --- E5-3 (room move/resize are per-world) ---------------------------------------------------
@@ -309,6 +310,7 @@ test('E5-7: Library catalog helpers tolerate malformed params/items shapes', () 
 // --- E5-8 (constructor keys in History and Texts) ----------------------------------------------
 
 test('E5-8: a drawing called constructor is added/changed, not misread, in History summaries', () => {
+  assert.match(srcOf('editor/art/art.js'), /Object\.hasOwn\(hist/, 'Art undo history reads own entries only (a drawing may be called constructor)');
   const spr = { palette: { a: '#ff0000' }, frames: [['aa']] };
   assert.equal(summarizeDiff({ version: 1, sprites: {} }, { version: 1, sprites: { constructor: spr } }), '1 drawing added');
   const spr2 = { palette: { a: '#00ff00' }, frames: [['aa']] };
