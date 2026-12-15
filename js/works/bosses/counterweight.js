@@ -490,16 +490,20 @@ function homeBody(st, dt, k = 5) { approachBody(st, st.home.x, st.home.y + Math.
 function restWeight(st, dt, k) { approachPt(st, st.home.x + 64, st.home.y + 34, dt * k); }
 function syncParts(st) { place(st.body, st.bx, st.by); place(st.weight, st.wx, st.wy); }
 
-// The weight is a physical block whenever it is not moving hot (P6-4): while it
-// falls or sweeps it hurts on contact and the knockback clears the player, but
-// once it has landed (or hangs at rest) the player must not stand or walk inside
-// its rectangle. Push the player out along the smallest exit that lands free of
+// A landed weight is a physical block (P6-4): while it falls or sweeps it hurts
+// on contact and the knockback clears the player, and while it travels (rise,
+// recover, telegraph positioning, hanging at rest) it keeps the old pass-through
+// behaviour — pushing then would turn a rising weight into a lift that carries
+// the player to places they cannot otherwise reach. But once it rests on the
+// arena floor (the stuck window), the player must not stand or walk inside its
+// rectangle. Push the player out along the smallest exit that lands free of
 // tiles (the downward exit from a weight resting on the floor would put the
 // player inside the floor, so candidates that hit solid are skipped), and cancel
 // the velocity into the weight so the next step does not re-penetrate. Landing
 // on top counts as standing (`grounded` in the gravity frame).
 function pushPlayerOutOfWeight(world, st) {
   if (st.hot || st.defeated) return;
+  if (st.weight.y + st.weight.h < st.A.floorY - 1) return; // only once landed on the floor
   const p = world.player, w = st.weight;
   if (!overlaps(p, w.x, w.y, w.w, w.h, 0)) return;
   const exits = [
