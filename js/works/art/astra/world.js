@@ -1,4 +1,5 @@
-import { makeCanvas, canvasBytes } from '../../../core/art.js';
+import { makeCanvas } from '../../../core/art.js';
+import { makePlateCache, plateGet, plateSet, worksPlateBudget } from '../plate-cache.js';
 import { pen, salt, iron, reed } from './engraving.js';
 import { intakeTile, intakeFittings } from './terrain.js';
 import { paintIntakeLight, paintEdgeShadows } from './lighting.js';
@@ -23,49 +24,26 @@ const intakeRooms = new Set(['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B1
 // Map (the LOOK.state pattern in view/look.js), never by level instance. The caps are byte
 // budgets like look.js's (R2-1 sibling): these plates are room-sized, so a count of 4
 // repainted the light plate on every entry outside the last four rooms.
-const PLATE_MAX_ENTRIES = 32;
-// The byte budgets must hold the largest room plate plus a neighbour, or crossings
-// ping-pong: repainting B1's light plate (1440x2720 = 14.94 MiB) on every B1<->B2/B5
-// crossing (3.49 MiB each) cost ~20-30 ms on the door frame (R3-2). 32 MiB — the same
-// budget as the LOOK terrain/state caches in view/look.js — holds B1 + several
-// neighbours, keeping a district chain and its backtracks warm. The edge-shadow plates
-// are the same full-room canvases, so they get the same budget (the old 8 MiB could not
-// even hold B1's plate plus any neighbour).
-const INTAKE_PLATE_BUDGET_BYTES = 32 * 1024 * 1024;
-const EDGE_SHADOW_PLATE_BUDGET_BYTES = 32 * 1024 * 1024;
-const plateMeta = new WeakMap();
-const intakePlates = new Map();
-const edgeShadowPlates = new Map();
+// The per-cache byte budget must hold the largest room plate plus a neighbour, or
+// crossings ping-pong: repainting B1's light plate (1440x2720 = 14.94 MiB) on every
+// B1<->B2/B5 crossing (3.49 MiB each) cost ~20-30 ms on the door frame (R3-2). Both
+// light caches keep the 32 MiB per-cache budget that holds B1 + several neighbours,
+// and all four Works plate caches additionally share the 64 MiB global budget in
+// js/works/art/plate-cache.js (R5-1), which still holds B1's whole terrain+state+
+// light working set plus B2/B5. The edge-shadow plates are the same full-room
+// canvases, so they get the same budget (the old 8 MiB could not even hold B1's
+// plate plus any neighbour).
+const intakePlates = makePlateCache(worksPlateBudget);
+const edgeShadowPlates = makePlateCache(worksPlateBudget);
 function plateKey(f) {
   return `${f.id}|${f.level.width}x${f.level.height}|${f.grid?.sig ?? (f.level ? gridSignature(f.level) : f.grid?.version)}`;
-}
-function plateGet(map, key) {
-  const v = map.get(key);
-  if (v !== undefined) { map.delete(key); map.set(key, v); }
-  return v;
-}
-function plateSet(map, key, v, budget) {
-  let info = plateMeta.get(map);
-  if (!info) { info = { bytes: 0, sizes: new Map() }; plateMeta.set(map, info); }
-  const prev = info.sizes.get(key);
-  if (prev !== undefined) info.bytes -= prev;
-  const bytes = canvasBytes(v);
-  info.sizes.set(key, bytes);
-  info.bytes += bytes;
-  map.set(key, v);
-  while (map.size > 1 && (info.bytes > budget || map.size > PLATE_MAX_ENTRIES)) {
-    const oldest = map.keys().next().value;
-    map.delete(oldest);
-    info.bytes -= info.sizes.get(oldest) || 0;
-    info.sizes.delete(oldest);
-  }
 }
 function intakePlate(f) {
   const key = plateKey(f);
   let canvas = plateGet(intakePlates, key);
   if (!canvas) {
     canvas = plate(f.level.width, f.level.height, (p) => paintIntakeLight(p, f));
-    plateSet(intakePlates, key, canvas, INTAKE_PLATE_BUDGET_BYTES);
+    plateSet(intakePlates, key, canvas);
   }
   return canvas;
 }
@@ -75,7 +53,7 @@ function edgeShadowPlate(f) {
   let canvas = plateGet(edgeShadowPlates, key);
   if (!canvas) {
     canvas = plate(f.level.width, f.level.height, (p) => paintEdgeShadows(p, f.grid));
-    plateSet(edgeShadowPlates, key, canvas, EDGE_SHADOW_PLATE_BUDGET_BYTES);
+    plateSet(edgeShadowPlates, key, canvas);
   }
   return canvas;
 }

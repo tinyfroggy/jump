@@ -4,7 +4,7 @@
 //   'back'  pushed back toward the zone fog colour (back-wall props, structures)
 //   'deep'  pushed further back (large background structures)
 // Fixed-palette UI sprites are baked once with their own colours.
-import { makeCanvas } from '../core/art.js';
+import { makeCanvas, canvasBytes } from '../core/art.js';
 import { direction, zonePalette, hexToRgb, rgbToHex } from './direction.js';
 import { worksLayer, worksPlates } from './works.js';
 import { ZONES } from './zones.js';
@@ -13,7 +13,37 @@ import { ZONES } from './zones.js';
 const WORKS_TILES = { intake: 'bellows', vertebrae: 'gate', registry: 'spire' };
 
 const PLANE_MIX = { front: 0, mid: 0.22, back: 0.42, deep: 0.62 };
+// Byte-budgeted LRU (R5-1): the cache keyspace is finite (directions x zones x
+// planes x keys) but large — warming every combination retained 77 MB of canvases
+// with nothing ever evicted. Hits promote their entry; inserts evict the oldest
+// until the total is back under the budget. A direction switch still clears the
+// whole cache (js/main.js), so in normal play this only bounds a long session that
+// touches many zones/planes. One entry larger than the budget is kept while alone.
+export const KIT_BUDGET_BYTES = 32 * 1024 * 1024;
 const cache = new Map();
+const cacheSizes = new Map();
+let cacheBytes = 0;
+function cacheGet(id) {
+  if (!cache.has(id)) return undefined;
+  const frames = cache.get(id);
+  cache.delete(id); cache.set(id, frames); // promote: most-recently-used goes last
+  return frames;
+}
+function cachePut(id, frames) {
+  let n = 0;
+  if (frames) for (const c of frames) n += canvasBytes(c);
+  if (cache.has(id)) { cache.delete(id); cacheBytes -= cacheSizes.get(id) || 0; }
+  cache.set(id, frames);
+  cacheSizes.set(id, n);
+  cacheBytes += n;
+  while (cacheBytes > KIT_BUDGET_BYTES && cache.size > 1) {
+    const oldest = cache.keys().next().value;
+    if (oldest === id) break;
+    cache.delete(oldest);
+    cacheBytes -= cacheSizes.get(oldest) || 0;
+    cacheSizes.delete(oldest);
+  }
+}
 
 const src = () => (typeof window !== 'undefined' && window.SPRITES_ENV) || {};
 
@@ -79,7 +109,8 @@ function bake(def, colors) {
 // Frames (canvases) of an environment sprite for a zone and plane. null if the sprite is missing.
 export function envArt(key, zone, plane = 'front', dir = direction()) {
   const id = `${dir.id}|${zone}|${plane}|${key}`;
-  if (cache.has(id)) return cache.get(id);
+  const hit = cacheGet(id);
+  if (hit !== undefined) return hit;
   const tiles = WORKS_TILES[zone];
   const def = src()[tiles ? key.replace(`t_${zone}_`, `t_${tiles}_`) : key];
   let frames = null;
@@ -88,17 +119,18 @@ export function envArt(key, zone, plane = 'front', dir = direction()) {
   } else if ((zone === 'intake' || zone === 'registry') && key === `t_${zone}_wall`) {
     frames = worksPlates(zone, zonePalette(zone, dir), makeCanvas);
   } else if (def && !def.palette) frames = bake(def, colorsFor(zone, plane, dir));
-  cache.set(id, frames);
+  cachePut(id, frames);
   return frames;
 }
 
 // Fixed-palette UI sprite frames.
 export function uiArt(key) {
   const id = `ui|${key}`;
-  if (cache.has(id)) return cache.get(id);
+  const hit = cacheGet(id);
+  if (hit !== undefined) return hit;
   const def = src()[key];
   const frames = def && def.palette ? bake(def, def.palette) : null;
-  cache.set(id, frames);
+  cachePut(id, frames);
   return frames;
 }
 
@@ -108,4 +140,6 @@ export function hasEnvArt() {
 
 export function clearKitCache() {
   cache.clear();
+  cacheSizes.clear();
+  cacheBytes = 0;
 }

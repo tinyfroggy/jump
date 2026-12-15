@@ -11,7 +11,7 @@
 // MV-04: every room with an art module (js/works/art/rooms/) is a scene room; its module draws
 // the backdrop, terrain, light and foreground. B6 routes to B3 unchanged. Actor and prop hooks
 // (js/works/art/actors.js) draw everything B3 does not.
-import { ART, makeCanvas, canvasBytes } from '../../core/art.js';
+import { ART, makeCanvas } from '../../core/art.js';
 import { ENV_OPTS } from '../../env/env.js';
 import * as B3 from '../b3/b3.js';
 import { ROOM_ART } from '../art/rooms/index.js';
@@ -19,47 +19,25 @@ import { richGrid, gridSignature } from '../art/grid.js';
 import { HERO, FOES, BOSSES, PROPS, FRAMES, initActors } from '../art/actors.js';
 import '../art/actors/index.js';
 import { drawLayer, paintBlocks, reskinFrames, sceneryOf, heroRedrawn } from '../custom/art.js';
+import { makePlateCache, plateGet, plateSet, worksPlateBudget, PLATE_PER_CACHE_BYTES } from '../art/plate-cache.js';
 
 // Rooms drawn by an art module (B6 is the lab's B3 boss chamber, mirrored).
 export const SCENES = Object.fromEntries(Object.entries(ROOM_ART).filter(([, m]) => m));
 
-const LOOK = { on: false, saved: null, terrain: new Map(), hero: null, state: new Map() };
 // Plate caches are capped by estimated backing bytes, not by room count (R2-1): most rooms'
 // plates are ~1 MB, B1's ~15 MB, so a count cap of 4 evicted cheap plates and repainted on
 // every entry outside the last four rooms, while this budget keeps a whole district chain
 // (and backtracks within it) warm and bounds total plate memory; the budget also holds both
 // contrast variants of the largest room's terrain (~15 MB each). Entry count is a backstop
-// in case a canvas reports no size. A single plate larger than the budget is still kept
-// while it is the only entry (evicting it would repaint it every frame); the next insert
-// evicts it ahead of newer plates.
-export const PLATE_BUDGET_BYTES = 32 * 1024 * 1024;
-const PLATE_MAX_ENTRIES = 32;
-const plateMeta = new WeakMap(); // cache Map -> { bytes, sizes: Map<string, number> }
-function plateInfo(map) {
-  let m = plateMeta.get(map);
-  if (!m) { m = { bytes: 0, sizes: new Map() }; plateMeta.set(map, m); }
-  return m;
-}
-function plateGet(map, key) {
-  const v = map.get(key);
-  if (v !== undefined) { map.delete(key); map.set(key, v); }
-  return v;
-}
-function plateSet(map, key, v) {
-  const info = plateInfo(map);
-  const prev = info.sizes.get(key);
-  if (prev !== undefined) info.bytes -= prev;
-  const bytes = canvasBytes(v);
-  info.sizes.set(key, bytes);
-  info.bytes += bytes;
-  map.set(key, v);
-  while (map.size > 1 && (info.bytes > PLATE_BUDGET_BYTES || map.size > PLATE_MAX_ENTRIES)) {
-    const oldest = map.keys().next().value;
-    map.delete(oldest);
-    info.bytes -= info.sizes.get(oldest) || 0;
-    info.sizes.delete(oldest);
-  }
-}
+// in case a canvas reports no size. The terrain/state caches share the one global Works
+// plate budget with the Astra intake/edge caches (js/works/art/plate-cache.js, R5-1), so
+// the four caches together stay under 64 MiB instead of four independent 32 MiB budgets.
+export const PLATE_BUDGET_BYTES = PLATE_PER_CACHE_BYTES;
+const LOOK = {
+  on: false, saved: null, hero: null,
+  terrain: makePlateCache(worksPlateBudget),
+  state: makePlateCache(worksPlateBudget),
+};
 
 // Swapping the ART table around a scene draw (per frame) must not re-enumerate it every
 // time: the [key, frames, …] entry list is computed once per frames object (stable in
