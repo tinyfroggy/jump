@@ -169,7 +169,9 @@ async function main() {
     // Room ids run from the real repository (they fetch open PRs into it), but the
     // script itself is the tested commit's copy: an uncommitted weakening of the
     // working-tree room-ids.mjs must not green-light a push (D4-2).
-    const ids = await run([join(dir, 'tools/works/room-ids.mjs'), ...(pr ? ['--pr', pr] : ['--head', sha, '--branch', branch])], true, root);
+    // An empty branch (detached HEAD) is omitted, not passed as `--branch ''`:
+    // room-ids rightly refuses an empty flag value (D5-15 follow-up).
+    const ids = await run([join(dir, 'tools/works/room-ids.mjs'), ...(pr ? ['--pr', pr] : ['--head', sha, ...(branch ? ['--branch', branch] : [])])], true, root);
     process.stdout.write((ids.stdout + ids.stderr).split('\n').filter(Boolean).map(l => `      ${l}\n`).join(''));
     step('room ids', ids.status === 0);
 

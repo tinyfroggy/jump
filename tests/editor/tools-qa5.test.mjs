@@ -286,6 +286,29 @@ test('tools QA5: check validates --pr up front and room-ids rejects 1e3 (D5-15)'
     assert.match(s, /usage:.*--pr/, `room-ids ${args.join(' ')} is a usage error, not PR #1000:\n${s.slice(0, 300)}`);
     noStack(s);
   }
+  // Detached HEAD (empty branch): check must omit --branch entirely rather
+  // than pass `--branch ''` into room-ids' empty-value refusal. Tiny repo
+  // with an argv-echoing room-ids stub, like QA4's D4-2 setup.
+  const dir2 = mkdtempSync(join(tmpdir(), 'jump-qa5-detached-'));
+  try {
+    const repo = join(dir2, 'repo');
+    mkdirSync(join(repo, 'tools/works'), { recursive: true });
+    mkdirSync(join(repo, 'tests'), { recursive: true });
+    cpSync(join(ROOT, 'tools/check.mjs'), join(repo, 'tools/check.mjs'));
+    cpSync(join(ROOT, 'tools/works/personal.mjs'), join(repo, 'tools/works/personal.mjs'));
+    writeFileSync(join(repo, 'tools/works/room-ids.mjs'), 'console.log("ROOMIDS-ARGV:" + process.argv.slice(2).join(" "));\n');
+    writeFileSync(join(repo, 'tools/works/door-audit.mjs'), '');
+    writeFileSync(join(repo, 'tests/tiny.test.mjs'), 'import {test} from "node:test"; import assert from "node:assert"; test("tiny",()=>assert.equal(1,1));\n');
+    const git = (...a) => spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
+    git('init', '-q', '-b', 'main'); git('config', 'user.email', 'qa5@example.invalid'); git('config', 'user.name', 'QA5');
+    git('add', '-A'); git('commit', '-qm', 'tiny');
+    git('checkout', '-q', '--detach', 'HEAD');
+    const r = spawnSync(process.execPath, ['tools/check.mjs', '--at', 'HEAD'], { cwd: repo, encoding: 'utf8', timeout: 120000 });
+    const s = out(r);
+    assert.doesNotMatch(s, /--branch needs a value/, `detached HEAD does not pass an empty --branch:\n${s.slice(0, 600)}`);
+    assert.match(s, /ROOMIDS-ARGV:--head [0-9a-f]{40}( )?\n|ROOMIDS-ARGV:--head [0-9a-f]{40}$/m, `room-ids got the head and no branch flag:\n${s.slice(0, 600)}`);
+    assert.match(s, /ok\s+room ids/, `room ids step passes detached:\n${s.slice(0, 600)}`);
+  } finally { rmSync(dir2, { recursive: true, force: true }); }
 });
 
 // D5-8: the --jobs range check must actually run (it was inside test(...)).
