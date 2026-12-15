@@ -142,7 +142,9 @@ function updateSalvagerWorks(world, e, dt) {
       e.walkT = (e.walkT || 0) + dt;
       const vary = ((e.patCycle = (e.patCycle || 0) + (ledgeOrWall(world, e) || e.walkT >= S.walkDur ? 1 : 0)), (e.patCycle % 3) * 0.25);
       if (ledgeOrWall(world, e)) {
-        e.dir *= -1; e.walkT = 0; e.pauseFlip = false;
+        // Already turned away from the obstacle here: pauseFlip=true so the pause
+        // branch does not flip back into it (W3-1 froze the salvager at the boundary).
+        e.dir *= -1; e.walkT = 0; e.pauseFlip = true;
         e.pauseDur = S.edgePause + vary; e.pauseT = e.pauseDur;
       } else if (e.walkT >= S.walkDur) {
         e.walkT = 0; e.pauseFlip = false;

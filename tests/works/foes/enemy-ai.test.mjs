@@ -8,6 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { worksSim, col, FEET } from '../../support/works-kit.mjs';
+import { createEnemy } from '../../../js/entities/enemy.js';
 import { ROOMS } from '../../../js/works/rooms.js';
 import { RECTS } from '../../../js/works/world/layout.js';
 
@@ -726,6 +727,41 @@ test('salvager: on a plank ledge it patrols and paces the planks instead of stan
   const seen = trace(s, e, 900);
   assert.ok(seen.out.some(t => t.state === 'chase' || t.state === 'alert'), 'it spotted her');
   assert.ok(seen.span > 40, `it paces or hunts across the planks, never a statue (span ${seen.span.toFixed(0)} px)`);
+});
+
+// QA W3-1: a salvager that patrols into a wall/ledge flipped its direction in the ledge branch
+// and then AGAIN at mid-pause, pointing back into the obstacle — a zero-progress pause/walk
+// cycle that froze it at the boundary forever (until the player came into sight).
+test('salvager: patrolling into a wall it pauses, turns and walks away — never frozen at the boundary (W3-1)', () => {
+  reseed();
+  const s = worksSim('ZF'); s.idle();
+  s.world.enemies.length = 0;
+  const e = createEnemy({ kind: 'wk_salvager', x: col(5), bottom: FEET });
+  s.world.enemies.push(e); e.worksKey = null;
+  s.place(col(56)); // far east, well outside its 300 px sight while it patrols the west end
+  // Walk west to the wall (col 1): e.x bottoms out at one tile in.
+  let reachedWall = false;
+  for (let i = 0; i < 1200 && !reachedWall; i++) {
+    s.p.invulnT = 999; s.place(col(56)); s.step(1);
+    reachedWall = e.x <= TILE + 1;
+  }
+  assert.ok(reachedWall, `it patrolled west to the wall (x ${e.x.toFixed(1)})`);
+  assert.equal(e.state, 'patrol', 'still patrolling with the player out of sight');
+  const wallX = e.x;
+  let maxX = e.x;
+  for (let i = 0; i < 600; i++) {
+    s.p.invulnT = 999; s.place(col(56)); s.step(1);
+    maxX = Math.max(maxX, e.x);
+  }
+  assert.ok(maxX - wallX > 30, `after the wall it turned and walked away (wall x ${wallX.toFixed(1)} -> max x ${maxX.toFixed(1)} in 5 s)`);
+  assert.equal(e.dead, false);
+  // And it keeps patrolling (not a one-off): over the next 10 s it covers ground again.
+  let lo = e.x, hi = e.x;
+  for (let i = 0; i < 1200; i++) {
+    s.p.invulnT = 999; s.place(col(56)); s.step(1);
+    lo = Math.min(lo, e.x); hi = Math.max(hi, e.x);
+  }
+  assert.ok(hi - lo > 40, `it keeps patrolling the west end (span ${(hi - lo).toFixed(0)} px in 10 s)`);
 });
 
 // QA W2-2: in B5 a salvager lunging west on a short plank reached the plank's end mid-charge,
