@@ -3,8 +3,8 @@
 // small behaviour, built from the same parts as the proven chapter kinds (moveBody, fireHostile,
 // the shared hit / pogo / hook / deflection rules), so every weapon works on it without special
 // cases. Every attack is telegraphed.
-//   hanged (h)  THE HANGED    sewn into a sack on a chain under the ceiling. Stand under it and it
-//                             shivers (its eyes open) for 0.4 s, then drops on its chain to the
+//   hanged (h)  THE HANGED    sewn into a sack on a chain under the ceiling. Stand under it —
+//                             down to the floor it hangs over, however far below — and it
 //                             floor (or its chain's length), hangs there, and is winched back up.
 //                             Contact hurts; 2 HP; regrows after 4.5 s. A pogo target when low.
 //   flayer (f)  THE FLAYER    a flying head on an opened ribcage. Drifts after you like a tracker,
@@ -190,24 +190,32 @@ const look = (kind, key, frame) => ({
 });
 
 // --- the Hanged ---------------------------------------------------------------------------------
-function chainRoom(world, e, H) {
-  // How far the body can drop before it would touch solid ground (probed per 4 px, once).
+function chainRoom(world, e) {
+  // How far solid ground is below the body (probed per 4 px, once). The drop itself is
+  // capped at the chain's length (H.maxDrop), but the trigger reaches a player standing
+  // on that ground however far below the foe hangs: in tall shafts (B1, C4) the floor is
+  // past any fixed band, and those Hanged could never be triggered from beneath (W5-1).
+  // The probe stops at the world bottom, where isSolidTile is never solid.
   const lv = world.level, x0 = e.spawnX + 2, x1 = e.spawnX + e.w - 2;
   let d = 0;
-  while (d < H.maxDrop && !lv.isSolidAt(x0, e.spawnY + e.h + d + 4) && !lv.isSolidAt(x1, e.spawnY + e.h + d + 4)) d += 4;
+  const toBottom = Math.max(0, lv.height - (e.spawnY + e.h));
+  while (d < toBottom && !lv.isSolidAt(x0, e.spawnY + e.h + d + 4) && !lv.isSolidAt(x1, e.spawnY + e.h + d + 4)) d += 4;
   return d;
 }
 registerEnemyKind('wk_hanged', {
   w: EXTRA.hanged.w, h: EXTRA.hanged.h, hp: EXTRA.hanged.hp, anchored: true, respawn: EXTRA.hanged.respawn,
-  init(e) { e.state = 'high'; e.t = 0; e.drop = 0; e.fallV = 0; e.room = null; },
+  init(e) { e.state = 'high'; e.t = 0; e.drop = 0; e.fallV = 0; e.room = null; e.floor = null; },
   update(world, e, dt) {
     const H = EXTRA.hanged;
-    if (e.room === null) e.room = chainRoom(world, e, H);
+    if (e.room === null) { e.floor = chainRoom(world, e); e.room = Math.min(H.maxDrop, e.floor); }
     e.t += dt;
     const c = { x: e.spawnX + e.w / 2, y: e.spawnY + e.h / 2 }, pc = center(world.player);
     if (e.state === 'high') {
       e.drop = Math.max(0, e.drop - H.winch * dt);
-      const under = Math.abs(pc.x - c.x) < H.band && pc.y > c.y && pc.y - c.y < H.below;
+      // Reach: the fixed band, or down to the floor probed above — a player standing on
+      // it has centre ≈ e.floor px below the foe's centre, so the trigger must reach it.
+      const reach = Math.max(H.below, (e.floor || 0) + e.h);
+      const under = Math.abs(pc.x - c.x) < H.band && pc.y > c.y && pc.y - c.y < reach;
       if (e.drop === 0 && under && e.stunT <= 0 && e.room > 8) { e.state = 'shiver'; e.t = 0; play('enemyCharge', { e }); }
     } else if (e.state === 'shiver') {
       if (e.t >= H.shiver) { e.state = 'fall'; e.t = 0; e.fallV = 0; }
