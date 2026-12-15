@@ -1,4 +1,5 @@
 import { RPG as TUNING } from '../tuning.js';
+import { MAX_SPEED } from '../config.js';
 import { center, norm, rand, pick } from '../core/math.js';
 import { play } from '../core/audio.js';
 import { endAbility } from '../entities/player.js';
@@ -24,6 +25,10 @@ function blastPlayer(p, x, y) {
   if (Math.sign(ix) !== Math.sign(p.vx)) p.vx *= TUNING.counterKeep;
   p.vx += ix;
   p.vy += iy;
+  // The blast is applied after movement, so cap here: MAX_SPEED stays a
+  // step-boundary invariant, not just a cap moveBody re-applies next step.
+  const speed = Math.hypot(p.vx, p.vy);
+  if (speed > MAX_SPEED) { p.vx *= MAX_SPEED / speed; p.vy *= MAX_SPEED / speed; }
   endAbility(p);
   Object.assign(p, { jumping: false, coyoteT: 0, grounded: false, wallLockT: TUNING.wallLock });
   return true;

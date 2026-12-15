@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeSim, settled, hover, fire, projectiles, STEP, TILE, defineLevel } from '../support/helpers.mjs';
 import { MACHINEGUN, PISTOL, SNIPER, RPG } from '../../js/tuning.js';
-import { MOVE } from '../../js/config.js';
+import { MOVE, MAX_SPEED } from '../../js/config.js';
+import { explode } from '../../js/weapons/rpg.js';
+import { directionalRecoil } from '../../js/weapons/recoil.js';
 
 const tallAir = () => hover(makeSim('tall'), 30 * TILE, 100 * TILE);
 
@@ -86,6 +88,24 @@ test('sniper lifts less than the pistol', () => {
   assert.ok(s.rise < p.rise * 0.5, `sniper ${s.rise} vs pistol ${p.rise}`);
 });
 
+test('P3: recoil keeps a faster along-speed but never above MAX_SPEED', () => {
+  const t = { perpKeep: 0.25, dashTime: 0.16, dashGravity: 0.12, wallLock: 0.08 };
+  const fast = { x: 950, y: 0, w: 8, h: 14, vx: 950, vy: 0, ability: null };
+  const along = directionalRecoil({ player: fast }, { x: 1, y: 0 }, 300, t);
+  assert.ok(Math.hypot(fast.vx, fast.vy) <= MAX_SPEED + 1e-9, `speed ${Math.hypot(fast.vx, fast.vy)}`);
+  assert.equal(fast.vx, MAX_SPEED, 'along-speed capped at MAX_SPEED');
+  assert.ok(along <= MAX_SPEED + 1e-9, `returned along ${along}`);
+  // A perpendicular part on top of the along-speed is capped too, direction kept.
+  const side = { x: 0, y: 0, w: 8, h: 14, vx: 0, vy: 880, ability: null };
+  directionalRecoil({ player: side }, { x: 1, y: 0 }, 300, { ...t, perpKeep: 1 });
+  assert.ok(Math.hypot(side.vx, side.vy) <= MAX_SPEED + 1e-9, `speed ${Math.hypot(side.vx, side.vy)}`);
+  assert.ok(Math.abs(side.vy / side.vx - 880 / 300) < 1e-9, 'direction preserved by the cap');
+  // An ordinary shot from rest is unchanged.
+  const rest = { x: 0, y: 0, w: 8, h: 14, vx: 0, vy: 0, ability: null };
+  assert.equal(directionalRecoil({ player: rest }, { x: 1, y: 0 }, 300, t), 300);
+  assert.equal(rest.vx, 300);
+});
+
 test('sniper recoil is anisotropic at every measured angle', () => {
   for (const deg of [0, 15, 30, 45, 60, 75, 90]) {
     const s = tallAir();
@@ -148,6 +168,19 @@ test('rpg: an expiring rocket gives no movement', () => {
   s.until(t => t.world.lastBlast, 600);
   assert.equal(s.world.lastBlast.cause, 'expire');
   assert.equal(s.world.lastBlast.moved, false);
+});
+
+test('P3: an RPG blast aligned with fast flight never leaves speed above MAX_SPEED', () => {
+  const s = settled();
+  const p = s.p;
+  p.vx = 750; p.vy = -450; p.grounded = false; // 874.6 px/s, under the cap
+  const cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+  explode(s.world, cx - 12, cy + 7, 'surface');
+  assert.equal(s.world.lastBlast.moved, true);
+  const speed = Math.hypot(p.vx, p.vy);
+  assert.ok(speed <= MAX_SPEED + 1e-9, `speed ${speed.toFixed(1)} after the blast`);
+  assert.ok(Math.abs(speed - MAX_SPEED) < 1e-6, 'capped exactly at MAX_SPEED');
+  assert.ok(Math.abs(p.vy / p.vx - -768.4 / 1157.6) < 0.01, 'blast direction preserved by the cap');
 });
 
 test('rpg: hitting only an enemy in mid-air does not push the player', () => {
