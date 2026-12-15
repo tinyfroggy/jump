@@ -227,19 +227,32 @@ function withWork(base, work) {
   return out;
 }
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+// Copies my-work.json into backups/ and returns true only when a verified
+// copy landed there (D6-10): the log may claim "a copy is kept in backups"
+// only on true. A directory where the file should be is never copied --
+// copyFile on a directory leaves an empty destination on some platforms.
 async function backup(tag = '') {
   const dir = join(WORK, 'backups');
   await mkdir(dir, { recursive: true });
   const old = (await readdir(dir)).filter(n => /^my-work-\d{8}-\d{6}\.json$/.test(n)).sort(); // plain backups only; tagged ones are pruned per tag below
-  if (!tag && old.length) { const last = await stat(join(dir, old[old.length - 1])); if (Date.now() - last.mtimeMs < 10 * 60e3) return; }
-  try { await copyFile(WORK_FILE, join(dir, `my-work-${stamp()}${tag}.json`)); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-  for (const n of old.slice(0, Math.max(0, old.length + 1 - 30))) await unlink(join(dir, n)).catch(() => {});
+  if (!tag && old.length) { const last = await stat(join(dir, old[old.length - 1])); if (Date.now() - last.mtimeMs < 10 * 60e3) return false; }
+  const dest = join(dir, `my-work-${stamp()}${tag}.json`);
+  try {
+    const src = await stat(WORK_FILE);
+    if (!src.isFile()) return false;
+    await copyFile(WORK_FILE, dest);
+    if ((await stat(dest)).size !== src.size) { await unlink(dest).catch(() => {}); return false; }
+  } catch (e) { if (e.code === 'ENOENT') return false; throw e; }
+  // Plain retention is the newest 30: count the just-written file only when
+  // it is plain (a tagged backup adds no plain file, D6-10).
+  for (const n of old.slice(0, Math.max(0, (tag ? old.length : old.length + 1) - 30))) await unlink(join(dir, n)).catch(() => {});
   // Tagged backups (-unread / -did-not-fit) are kept like the plain ones: the newest 30
   // per tag, so a state that repeats every restart cannot accumulate without bound (E5-10).
   if (tag) {
     const tagged = (await readdir(dir)).filter(n => n.endsWith(`${tag}.json`)).sort();
     for (const n of tagged.slice(0, Math.max(0, tagged.length - 30))) await unlink(join(dir, n)).catch(() => {});
   }
+  return true;
 }
 async function keepWork(data) {
   await mkdir(WORK, { recursive: true });
@@ -266,7 +279,7 @@ async function loadWork() {
     if (work.version !== undefined && work.version !== 1) throw new Error(`that file uses file version ${JSON.stringify(work.version)}, this copy understands version 1`);
   } catch (e) {
     const unreadable = e.code !== 'ENOENT';
-    if (unreadable) { console.error(`${WORK_FILE} could not be read (${e.message}): a copy is kept in backups.`); await backup('-unread'); }
+    if (unreadable) { const kept = await backup('-unread'); console.error(`${WORK_FILE} could not be read (${e.message}): ${kept ? 'a copy is kept in backups.' : 'no copy could be kept in backups.'}`); }
     // No work file (yet): what this copy already holds beyond its own data becomes your work.
     // An unreadable file is rewritten with that valid work too (E5-10): leaving the garbage
     // in place in a shipped-equal copy added another -unread backup on every restart.
@@ -286,8 +299,8 @@ async function loadWork() {
   // It does not fit this version (a room now overlaps, say): keep it safe and start from this copy's data.
   // The failed candidate never touched the served files, so only the fallback needs saving.
   await saveCustom(SHIPPED, false).catch(() => {});
-  await backup('-did-not-fit');
-  console.error(`Your editor work does not fit this version of the game, so the editors start from its own data.\n${r.errors.join('\n')}\nYour work is kept in ${join(WORK, 'backups')} (the file ending in -did-not-fit): send it to the game's developer.`);
+  const kept = await backup('-did-not-fit');
+  console.error(`Your editor work does not fit this version of the game, so the editors start from its own data.\n${r.errors.join('\n')}\n${kept ? `Your work is kept in ${join(WORK, 'backups')} (the file ending in -did-not-fit): send it to the game's developer.` : `Your work could not be copied to backups; it is still in ${WORK_FILE}: send that file to the game's developer.`}`);
 }
 
 // Host allowlist for every route, static tree included (D3-7): a page on another origin
