@@ -230,6 +230,48 @@ test('settings pages: controller-style navigation, value changes, nested back st
   resetStorage();
 });
 
+test('settings adjust: a sub-step tap (pressed but no longer held at the step) still steps once', () => {
+  // A tap shorter than one 120 Hz step: keydown+keyup land between steps, so at the step the
+  // key is in justPressed but no longer in down. Menu navigation uses press edges; adjusting
+  // a value must too, or such a tap silently does nothing.
+  resetStorage();
+  settings.loadSettings();
+  const sim = makeSim('flat');
+  const menu = menuMod.createMenu();
+  menuMod.openTitle(menu);
+  const actions = titleActions();
+  Object.assign(menu, { screen: 'opts', page: 'video', cursor: 0, stack: [{ page: 'settings', cursor: 0 }], rootAction: 'settings' });
+  menu.cursor = labels(menu, sim.world, actions).indexOf('Background parallax');
+  assert.ok(menu.cursor >= 0);
+  assert.equal(settings.SETTINGS.parallax, 'full');
+  const tap = name => ({
+    pressed: a => a === name,
+    held: () => false, // released again before the step ran
+    down: new Set(), mouseMoved: false, mouseX: -1, mouseY: -1, justPressed: new Set(),
+  });
+  const none = {
+    pressed: () => false, held: () => false,
+    down: new Set(), mouseMoved: false, mouseX: -1, mouseY: -1, justPressed: new Set(),
+  };
+  menuMod.updateMenu(menu, tap('menuRight'), sim.world, actions);
+  assert.equal(settings.SETTINGS.parallax, 'reduced', 'sub-step right tap steps the value once');
+  menuMod.updateMenu(menu, none, sim.world, actions);
+  assert.equal(settings.SETTINGS.parallax, 'reduced', 'no repeat after the tap is gone');
+  menuMod.updateMenu(menu, tap('menuLeft'), sim.world, actions);
+  assert.equal(settings.SETTINGS.parallax, 'full', 'sub-step left tap steps back once');
+  // A genuinely held key still steps on its press step (and not again on the next step).
+  const heldRight = {
+    pressed: a => a === 'menuRight', held: a => a === 'menuRight',
+    down: new Set(['ArrowRight']), mouseMoved: false, mouseX: -1, mouseY: -1, justPressed: new Set(),
+  };
+  menuMod.updateMenu(menu, heldRight, sim.world, actions);
+  assert.equal(settings.SETTINGS.parallax, 'reduced', 'held press steps once');
+  menuMod.updateMenu(menu, { ...heldRight, pressed: () => false }, sim.world, actions);
+  assert.equal(settings.SETTINGS.parallax, 'reduced', 'held key does not repeat before the repeat delay');
+  settings.resetSettings();
+  resetStorage();
+});
+
 test('settings > controls: rebind prompt binds a key, Escape cancels, reserved keys are refused', () => {
   resetStorage();
   settings.loadSettings();

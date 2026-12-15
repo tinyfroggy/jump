@@ -343,12 +343,16 @@ function updateOptions(menu, input, world, actions) {
   // fine value such as the stick deadzone (steps of 0.01) never needs a click per step.
   const isHeld = a => (input.held ? input.held(a) : input.pressed(a));
   const dirHeld = isHeld('menuLeft') ? -1 : isHeld('menuRight') ? 1 : 0;
-  if (!dirHeld || input.pressed('menuLeft') || input.pressed('menuRight')) menu.repeat = dirHeld ? { dir: dirHeld, t: 0 } : null;
+  // A tap shorter than one step lands in justPressed but is no longer held at the step:
+  // like menu navigation (press edges), it must still step the value once.
+  const dirPressed = input.pressed('menuLeft') ? -1 : input.pressed('menuRight') ? 1 : 0;
+  const dir = dirHeld || dirPressed;
+  if (!dir || input.pressed('menuLeft') || input.pressed('menuRight')) menu.repeat = dir ? { dir, t: 0 } : null;
   else if (menu.repeat) menu.repeat.t++;
-  if (row.adjust && menu.repeat && dirHeld) {
+  if (row.adjust && menu.repeat && dir) {
     const t = menu.repeat.t;
     if (t === 0 || (t >= 22 && (t - 22) % 3 === 0)) {
-      row.adjust(dirHeld, t >= 70 ? 5 : 1);
+      row.adjust(dir, t >= 70 ? 5 : 1);
       play('menuMove');
     }
     if (t === 0) return;
