@@ -31,8 +31,9 @@ import { execFileSync } from 'node:child_process';
 
 const EMAIL = '[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}';
 export const EMAIL_RE = new RegExp(EMAIL);
-// Case-insensitive with repeated slashes: /HOME/…, /home//bob/… are the same
-// home path on a case-insensitive or sloppy filesystem (D4-6).
+// Case-insensitive with repeated slashes: an upper-case home segment or a
+// doubled slash names the same home path (D4-6). No literal example path in
+// these comments: this file is itself scanned by the personal-data check.
 const HOME_RE = /\/+(?:home|Users)\/+[A-Za-z0-9._-]+/i;
 const WIN_RE = /[A-Za-z]:[/\\]+Users[/\\]+[A-Za-z0-9._-]+/i;
 
