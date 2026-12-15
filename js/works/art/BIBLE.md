@@ -5,7 +5,7 @@ Owner: the visual lead. Everyone who draws for MV-04 reads this first; the audio
 protected asset, never a template.
 
 Contents: 1 Three glances · 2 Pixel language · 3 The horror · 4 District arcs · 5 District recipes ·
-6 Room plan (24 rooms) · 7 B6 staging plan · 8 Geometry proposals · 9 Painter interface ·
+6 Room plan · 7 B6 staging plan · 8 Geometry proposals · 9 Painter interface ·
 10 Accent and value table.
 
 ---

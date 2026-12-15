@@ -5,7 +5,7 @@
 //       [--clips a5-pistol,b6-counterweight] [--no-rates] [--no-rooms] [--json path] [--md path]
 //
 // 1. Rooms (method of tools/m41/perf.mjs): Chromium + SwiftShader software GL, 1920x1080 viewport,
-//    manual mode. Every one of the 24 rooms is entered through the developer entry (JUMP.works.enter,
+//    manual mode. Every room is entered through the developer entry (JUMP.works.enter,
 //    a dev run that never touches the save) in one fresh page per run; after 60 warm-up steps and
 //    30 warm-up frames, N frames timed one per requestAnimationFrame: draw only (JUMP.advance(0))
 //    and step + draw (JUMP.advance(1)). The hero stands at the room's default entry (foes are live).

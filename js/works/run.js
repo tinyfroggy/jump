@@ -1,6 +1,6 @@
 // JUMP — The Unending Works: the metroidvania mode.
 //
-// 25 rooms (js/works/rooms.js) joined by edge doors, a lift and an arch hatch. Each room is its own
+// The rooms of js/works/rooms.js (ROOM_ORDER) joined by edge doors, a lift and an arch hatch. Each room is its own
 // WorksLevel; walking through an opening loads the neighbour and keeps momentum. Everything here
 // runs only while world.mode is this mode (js/game.js calls hold / beforeMove / afterMove / busy /
 // afterStep / retry / leave / flagDev); the Tutorial, the Sandbox and The First Trial never see it.

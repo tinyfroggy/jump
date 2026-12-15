@@ -4,7 +4,7 @@
 
 ## Branches
 
-Since 2026-12-13, `main` is **JUMP · The Unending Works**, the Metroidvania: 25 rooms, the Works HUD, Astra's art. It was the `codex` branch until then.
+Since 2026-12-13, `main` is **JUMP · The Unending Works**, the Metroidvania, with the Works HUD and Astra's art. It was the `codex` branch until then.
 
 | Branch | What | Port by habit |
 |---|---|---|
