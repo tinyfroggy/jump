@@ -10,6 +10,13 @@ const MAX_EFFECTS = 600;
 // A line renders one pixel per step along its length; cap the steps so one very long line
 // cannot become a per-frame cost bomb either (longest legitimate tracer is a room diagonal).
 const MAX_LINE_STEPS = 4096;
+// The per-line cap bounds one line, not a frame: 600 maximal lines rendered 2.46M
+// fillRects in one render (R5-2, ~156 ms in the browser). Rendering therefore also has
+// an aggregate step budget across the whole line list; normal play (a few dozen short
+// sniper tracers) stays far under it, and only an API-level flood is truncated, oldest
+// lines first in list order.
+const MAX_TOTAL_LINE_STEPS = 32768;
+const positiveLife = v => Number.isFinite(v) && v > 0;
 function pushCapped(list, item) {
   if (list.length >= MAX_EFFECTS) list.shift();
   list.push(item);
@@ -36,6 +43,10 @@ export class Effects {
   }
 
   line(x0, y0, x1, y1, life, color) {
+    // A zero/non-finite life is already dead: it would render at alpha life/max = NaN
+    // (0/0) and draw at whatever alpha was left set (R5-2). Ignore it like spawn() does
+    // unknown sprites; render() also guards entries pushed directly into the lists.
+    if (!positiveLife(life)) return;
     pushCapped(this.lines, { x0, y0, x1, y1, life, max: life, color });
   }
 
@@ -46,6 +57,7 @@ export class Effects {
   }
 
   particle(x, y, vx, vy, life, color, grav = 0) {
+    if (!positiveLife(life)) return; // see line() (R5-2)
     pushCapped(this.particles, { x, y, vx, vy, life, max: life, color, grav });
   }
 
@@ -87,15 +99,23 @@ export class Effects {
   }
 
   render(g) {
+    let lineBudget = MAX_TOTAL_LINE_STEPS;
     for (const l of this.lines) {
-      g.globalAlpha = Math.max(0, l.life / l.max) * 0.8;
+      if (lineBudget <= 0) break;
+      const alpha = positiveLife(l.max) ? Math.max(0, l.life / l.max) * 0.8 : 0;
+      if (!(alpha > 0)) continue; // dead/degenerate entry (pushed directly): never NaN alpha
+      g.globalAlpha = alpha;
       g.fillStyle = l.color;
-      const dx = l.x1 - l.x0, dy = l.y1 - l.y0, n = Math.min(MAX_LINE_STEPS, Math.max(1, Math.ceil(Math.hypot(dx, dy))));
+      const dx = l.x1 - l.x0, dy = l.y1 - l.y0;
+      const n = Math.min(MAX_LINE_STEPS, Math.max(1, Math.ceil(Math.hypot(dx, dy))), lineBudget);
+      if (!(n >= 1)) continue; // non-finite geometry (pushed directly): draw nothing
+      lineBudget -= n + 1;
       for (let i = 0; i <= n; i++) g.fillRect(Math.round(l.x0 + dx * i / n), Math.round(l.y0 + dy * i / n), 1, 1);
     }
     g.globalAlpha = 1;
     for (const a of this.anims) {
       const img = frameAt(a.sprite, a.t / a.dur);
+      if (!img) continue; // sprite with no frames (empty ART list): skip, like spawn()/ghost() guard
       if (PIVOTED.has(a.sprite)) drawPivoted(g, img, a.x, a.y, a.ang, false, 0, -img.height / 2);
       else drawSprite(g, img, a.x + img.width / 2, a.y + img.height / 2, { flip: a.flip });
     }
@@ -107,7 +127,9 @@ export class Effects {
     let i = 0;
     for (const p of this.particles) {
       if (keep < 5 && (keep === 0 || (i++ % 5) >= keep)) continue;
-      g.globalAlpha = Math.min(1, p.life / p.max * 1.5);
+      const pAlpha = positiveLife(p.max) ? Math.min(1, p.life / p.max * 1.5) : 0;
+      if (!(pAlpha > 0)) continue; // dead/degenerate entry: never NaN alpha (R5-2)
+      g.globalAlpha = pAlpha;
       g.fillStyle = p.color;
       g.fillRect(Math.round(p.x), Math.round(p.y), 1, 1);
     }
