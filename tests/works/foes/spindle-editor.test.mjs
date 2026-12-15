@@ -22,10 +22,10 @@ test('the editors list the Spindle Weaver as an aerial foe with a reskin slot', 
   assert.ok(GLYPHS.S && !GLYPHS.S.sprite, 'Sign S is a different glyph');
 });
 
-test('the shipped map has one Spindle Weaver in B3 at col 20 row 7 in open air', () => {
+test('the shipped map has one Spindle Weaver in B3 at col 28 row 9 in open air', () => {
   const found = [];
   for (const [id, rows] of Object.entries(MAPS)) rows.forEach((l, r) => [...l].forEach((ch, c) => { if (ch === 's') found.push(`${id}:${c},${r}`); }));
-  assert.deepEqual(found, ['B3:20,7']);
+  assert.deepEqual(found, ['B3:28,9']);
   const errors = check(Object.fromEntries(Object.entries(MAPS).map(([id, rows]) => [id, { w: rows[0].length, h: rows.length, at: (c, r) => rows[r][c] }])));
   assert.deepEqual(errors, [], 'every shipped aerial body is valid');
 });

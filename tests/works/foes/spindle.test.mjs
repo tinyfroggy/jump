@@ -1,4 +1,4 @@
-// The Spindle Weaver (wk_spindle, glyph s): an aerial skirmisher, 24x32, 5 HP, placed in B3 col 20 row 7.
+// The Spindle Weaver (wk_spindle, glyph s): an aerial skirmisher, 24x32, 5 HP, placed in B3 col 28 row 9.
 // Contact never hurts; its 3-needle silk volley is the whole attack.
 import test from 'node:test';
 import assert from 'node:assert/strict';
