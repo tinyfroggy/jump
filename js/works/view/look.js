@@ -19,7 +19,7 @@ import { richGrid, gridSignature } from '../art/grid.js';
 import { HERO, FOES, BOSSES, PROPS, FRAMES, initActors } from '../art/actors.js';
 import '../art/actors/index.js';
 import { drawLayer, paintBlocks, reskinFrames, sceneryOf, heroRedrawn } from '../custom/art.js';
-import { makePlateCache, plateGet, plateSet, worksPlateBudget, PLATE_PER_CACHE_BYTES } from '../art/plate-cache.js';
+import { makePlateCache, plateGet, plateSet, worksPlateBudget, PLATE_GLOBAL_BUDGET_BYTES, PLATE_PER_CACHE_BYTES } from '../art/plate-cache.js';
 
 // Rooms drawn by an art module (B6 is the lab's B3 boss chamber, mirrored).
 export const SCENES = Object.fromEntries(Object.entries(ROOM_ART).filter(([, m]) => m));
@@ -162,6 +162,53 @@ export function drawSceneFront(g, world, cam, scene, frame = null) {
   const f = frame || frameOf(world, cam);
   if (scene.front) scene.front(g, f, stateOf(scene, f));
   if (sceneryOf(f.id)) drawLayer(g, f.id, 'front', cam, f.level, f.opts.reduceMotion ? 0 : f.t, f.opts.parallax);
+}
+
+// --- neighbour prefetch (R5-3) ------------------------------------------------------------------
+// Scene plates used to bake lazily on the first frame after entering a room: B1's
+// cold entry concentrated terrain+state+light painting (~40 MB) into one synchronous
+// draw (~172 ms in the QA perf run). The chapter env scenes prefetch neighbours in a
+// worker; the Works painters need a DOM canvas, so they cannot run there. Instead,
+// entering a room schedules an idle-time warm of its door neighbours' plates here:
+// the bake happens between frames while the player is in the previous room, and the
+// door crossing itself becomes a cache hit. Where idle scheduling does not exist
+// (Node tests, older Safari) nothing is scheduled and entry is exactly as before.
+//
+// The warmer itself is registered by js/works/run.js, which owns room building:
+// it builds the neighbour's level exactly as entry would (live map, broken-wall
+// flags), so the warmed plates land under the same cache keys entry will use.
+let plateWarmer = null;
+export function registerPlateWarmer(fn) { plateWarmer = fn; }
+const warmedPlates = new Map(); // warm key -> Date.now() of the warm (dedupe window)
+const WARM_SKIP_MS = 60000;
+function warmKey(id) {
+  const o = ENV_OPTS;
+  return `${id}|${o.detail}|${o.parallax}|${o.highContrast ? 1 : 0}`;
+}
+export function warmScenePlates(world, id) {
+  if (!plateWarmer || !SCENES[id]) return false;
+  const key = warmKey(id), at = warmedPlates.get(key);
+  if (at !== undefined && Date.now() - at < WARM_SKIP_MS) return true;
+  // Do not start a neighbour bake whose plates would push the shared budget over
+  // and evict the room the player is standing in.
+  if (worksPlateBudget.bytes > PLATE_GLOBAL_BUDGET_BYTES - 16 * 1024 * 1024) return false;
+  try { plateWarmer(world, id); } catch { return false; } // a failed warm must never break play
+  warmedPlates.set(key, Date.now());
+  return true;
+}
+export function scheduleNeighbourWarm(world) {
+  const run = world?.works;
+  if (!run?.info || typeof requestIdleCallback !== 'function') return;
+  const sourceId = run.roomId;
+  const neighbours = [...new Set(run.info.doors.map(d => d.to))].filter(id => SCENES[id] && id !== sourceId);
+  if (!neighbours.length) return;
+  requestIdleCallback(deadline => {
+    if (!world.works || world.works.roomId !== sourceId) return; // the player moved on
+    for (const id of neighbours) {
+      if (!deadline.didTimeout && deadline.timeRemaining() <= 0) break;
+      warmScenePlates(world, id);
+    }
+  }, { timeout: 2000 });
 }
 // Gates and spikes in a scene room are drawn with the room's frames (B3's in B6).
 export function withSceneArt(fn, scene) {

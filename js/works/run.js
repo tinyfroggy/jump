@@ -48,7 +48,8 @@ import './bosses/scrivener.js'; // registers B15
 import { makeTraps, updateTraps, trapHazardHit, trapUnsafe, settleTraps } from './world/traps.js';
 import { addPart, burst } from './bosses/counterweight.js';
 import { crossedSortingJam } from './art/astra/sorting.js';
-import { SCENES as LOOK_SCENES } from './view/look.js';
+import { makeCanvas } from '../core/art.js';
+import { SCENES as LOOK_SCENES, sceneTerrain, drawSceneBack, registerPlateWarmer, scheduleNeighbourWarm } from './view/look.js';
 
 export const HEALTH = {
   max: 3,
@@ -554,6 +555,7 @@ function enterRoom(world, id, how) {
   track('room_enter', { room: id, from: prev, how: how.spawn ? 'spawn' : how.at ? 'travel' : `door:${how.door.from.id}`, hp: run.hp });
   snapCamera(world);
   persist(run);
+  scheduleNeighbourWarm(world); // idle-time neighbour plate warm (R5-3; no-op off-browser/idle-less)
 }
 
 function buildLevel(world, info) {
@@ -582,6 +584,22 @@ function buildLevel(world, info) {
   level.bake();
   return level;
 }
+
+// Idle neighbour warming (R5-3): build the neighbour's level exactly as entry
+// would — live map from the run's flags, broken walls applied — then bake its
+// terrain plate (which also bakes its scene state) and run one back() pass onto a
+// throwaway canvas so its intake/edge light plate is baked too. The warmed plates
+// land under the same cache keys the real entry will look up. Nothing here touches
+// the live world: the prefetched level is discarded after warming.
+registerPlateWarmer((world, id) => {
+  const scene = LOOK_SCENES[id];
+  if (!scene) return;
+  const level = buildLevel(world, parseRoom(id));
+  const fake = { ...world, level, works: { ...world.works, roomId: id } };
+  const cam = { x: 0, y: 0 };
+  sceneTerrain(level, fake, cam, scene);
+  drawSceneBack(makeCanvas(1, 1).getContext('2d'), fake, cam, scene);
+});
 
 // Rebuild the current room's tiles in place (a lever changed a shutter or a ladder here).
 function refreshLevel(world) {
