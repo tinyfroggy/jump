@@ -97,7 +97,7 @@ test('sequence rules (MG "empty" variant): pistol/sniper/RPG after the shot, MG 
 
 function sequenceRulesEmptyVariant() {
   assert.deepEqual(['rpg', 'hook', 'pistol', 'sniper', 'machinegun'].map(id => sequenceRule(arsenal.WEAPONS.find(w => w.id === id))),
-    ['shot', 'resolved', 'shot', 'shot', 'empty']);
+    ['shot', 'resolved', 'empty', 'shot', 'empty']);
   // RPG -> hook
   const s = seqSim('wall');
   assert.equal(cur(s), 'rpg');
@@ -113,10 +113,13 @@ function sequenceRulesEmptyVariant() {
   s.step(1);
   assert.equal(cur(s), 'pistol', 'advances once the hook interaction has resolved');
   assert.equal(s.world.arsenal.states.hook.hook, null);
-  // Pistol -> sniper -> MG (each on the shot).
+  // Pistol (2 rounds, advances when empty) -> sniper (on the shot) -> MG.
   hover(s);
   shoot(s, 90);
-  assert.equal(cur(s), 'sniper');
+  assert.equal(cur(s), 'pistol', 'pistol stays selected after first shot');
+  s.step(Math.ceil(PISTOL.cooldown * 120));
+  shoot(s, 90);
+  assert.equal(cur(s), 'sniper', 'pistol advances after second shot empties it');
   shoot(s, 90);
   assert.equal(cur(s), 'machinegun');
   // MG: a partial burst does not advance; emptying the magazine does.
@@ -229,7 +232,8 @@ test('sequence: no loops, no duplication, no cooldown circumvention', () => {
   const blasts = () => s2.world.stats.fired?.rpg || 0;
   shoot(s2, 180); // RPG
   assert.equal(cur(s2), 'pistol');
-  shoot(s2, 180); // pistol
+  s2.p.charges.pistol = 1;
+  shoot(s2, 180); // pistol (empties)
   assert.equal(cur(s2), 'rpg', 'back to the RPG two steps later');
   const n = blasts();
   shoot(s2, 180);

@@ -53,7 +53,7 @@ export const PISTOL = {
   cooldown: 0.35, rounds: 2, reloadDelay: 0.6, reload: 1.4,
   speed: 720, life: 0.6,
   recoil: 300, perpKeep: 0.25, dashTime: 0.16, dashGravity: 0.12, wallLock: 0.08,
-  knock: 140, lift: 40, damage: 0.5,
+  knock: 140, lift: 40, damage: 1,
 };
 
 // Sniper movement is anisotropic: the recoil target is (recoilX * |aim.x|, recoilY * |aim.y|)

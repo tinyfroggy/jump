@@ -321,7 +321,7 @@ test('HUD C semantics: manual cycle, assisted target, sequence next; no false au
   r = renderHud(s.world, 4);
   assert.equal(r.icons[1].id, 'sniper');
   assert.equal(r.icons[1].alpha, 0.5, 'unavailable next is dimmed, still visible');
-  assert.ok(r.texts.includes('NEXT AFTER SHOT'));
+  assert.ok(r.texts.includes('NEXT WHEN EMPTY'));
   assert.ok(r.texts.includes('NEXT RELOADS ON LANDING'), 'says how the empty next comes back');
   s = hudCase('sequence', t => t.select('machinegun'));
   assert.ok(renderHud(s.world, 4).texts.includes('NEXT ON RELEASE'));

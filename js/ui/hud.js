@@ -132,6 +132,13 @@ function drawCurrentBox(ctx, S, x, y, w, world) {
     ctx.fillRect(x, barY + 2 * S, size, S);
     ctx.fillStyle = COLORS.accent;
     ctx.fillRect(x, barY + 2 * S, Math.round(size * left / w.rounds), S);
+  } else if (w.rounds > 1) {
+    const left = p.charges[w.id] || 0;
+    const gap = S, pipW = Math.floor((size - gap * (w.rounds - 1)) / w.rounds);
+    for (let i = 0; i < w.rounds; i++) {
+      ctx.fillStyle = i < left ? COLORS.accent : COLORS.border;
+      ctx.fillRect(x + i * (pipW + gap), barY + 2 * S, pipW, S);
+    }
   }
   return barY + 3 * S;
 }
