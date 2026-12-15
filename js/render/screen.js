@@ -36,8 +36,13 @@ export class Screen {
     c.height = Math.round(innerHeight * devicePixelRatio);
     this.mode = SETTINGS.scaling;
     const fit = Math.min(c.width / VIEW_W, c.height / VIEW_H);
-    const whole = Math.max(1, Math.floor(fit));
-    this.scale = this.mode === 'pixel' || fit - whole < 0.01 ? whole : Math.max(1, fit);
+    const whole = Math.floor(fit);
+    // 'pixel' keeps whole-pixel scaling (at least 1). 'fill' snaps to a whole number only
+    // near one above 1; below 1 it scales down fractionally so a small window shows the
+    // whole view instead of cropping it at scale 1.
+    this.scale = this.mode === 'pixel'
+      ? Math.max(1, whole)
+      : (fit > 0 && (fit < 1 || whole < 1 || Math.abs(fit - whole) >= 0.01) ? fit : Math.max(1, whole));
     this.offX = Math.floor((c.width - VIEW_W * this.scale) / 2);
     this.offY = Math.floor((c.height - VIEW_H * this.scale) / 2);
     const k = Math.ceil(this.scale);
