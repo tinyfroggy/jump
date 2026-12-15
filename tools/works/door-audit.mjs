@@ -99,7 +99,10 @@ export function auditRoom(id, rawMap, doors) {
   const map = rawMap.map(l => l.replace(/:/g, '.')); // ladders: rungs are planks at most
   const issues = [], checks = [];
   const hasGate = map.some(l => l.includes('G')), hasShutter = map.some(l => l.includes('H'));
-  if (!hasGate && !hasShutter) return null;
+  // A shutter door must be reported even when its closer tiles were repainted
+  // away entirely: with no G/H anywhere the early return used to skip the
+  // room and the unclosable door was never flagged (D6-11).
+  if (!hasGate && !hasShutter && !(doors || []).some(d => d.shutter)) return null;
   const shut = components(map, true), open = components(map.map(l => l.replace(/H/g, '.')), false);
   // The room's main space while shut: the component holding the boss anchor K, else the largest.
   let main = -1;
