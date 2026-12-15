@@ -147,13 +147,13 @@ for (const [id, list] of Object.entries(ADDED)) for (const [c, r, ch] of list) {
 const AUTHORED = {
   A5: [[34, 3, 'z']], // upper gallery, open air (cols 28-50 x rows 1-5 are free of rock)
   A6: [[27, 11, 'B']], // the Kiln Beetle on the solid industrial dais (cols 21-30, row 12 solid stone)
-  A7: [[22, 15, 'd']], // the Bell Hound on the rock floor at y 256 (row 16), open air above it
-  B2: [[67, 11, 'b']], // the Marrow Cantor on the plank run at row 12 (cols 60-72), open air above it
-  B3: [[20, 7, 's']], // the Spindle Weaver in the open left cavern (cols 15-29 x rows 5-10 are open air)
+  A7: [[27, 29, 'd']], // the Bell Hound on the row-30 ledge (cols 19-29, row 30 solid stone), guarding the east descent, open air above it
+  B2: [[55, 11, 'b']], // the Marrow Cantor on the west end of the plank run at row 12 (cols 54-72), open air above it
+  B3: [[28, 9, 's']], // the Spindle Weaver in the open left cavern over the machine-gun shelf (cols 27-29 x rows 8-10 are open air)
   B4: [[22, 11, 'L']], // the Spine Lantern in the upper ribcage shaft (cols 12-34 x rows 9-14 open air, clear of the Rest bench)
-  B7: [[28, 15, 'y']], // the Ossuary Mimic on the rock floor at y 256 (row 16, cols 27-29 under its body), clear of the door gap at cols 23-26
+  B7: [[33, 15, 'y']], // the Ossuary Mimic on the rock floor at y 256 (row 16, cols 27-34), east of the door gap at cols 23-26, clear of the spikes at col 36
   B8: [[24, 15, 'x']], // the Censer Warden on the rock floor at y 256 (row 16, cols 17-31), open air up to the plank at row 12
-  C2: [[20, 11, 'M']], // the Ink Nautilus in the vaulted horn chamber (cols 14-27 x rows 8-14 are open air)
+  C2: [[11, 7, 'M']], // the Ink Nautilus in the vaulted horn chamber's west air (cols 10-12 x rows 6-8 are open air)
   C5: [[42, 11, 'R']], // the Ink Reaver on the Registry's grand central dais (cols 40-49, row 12 solid stone)
 };
 for (const [id, list] of Object.entries(AUTHORED)) for (const [c, r, ch] of list) {

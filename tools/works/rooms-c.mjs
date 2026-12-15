@@ -200,5 +200,5 @@ R.C5.set(20, 15, 'i');
 R.C9.set(1, 23, 'i');
 
 // MV-04 extra foes (see rooms-b.mjs).
-R.C5.set(75, 9, 'f').set(51, 8, 'w');
+R.C5.set(80, 2, 'f').set(51, 8, 'w'); // the east-shaft Flayer homes at the shaft top (cols 78-82 x rows 1-8 are open air)
 R.C7.set(26, 23, 'h');
