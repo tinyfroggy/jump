@@ -18,13 +18,20 @@ import { endAbility } from '../entities/player.js';
 import { registerEnemyKind } from '../entities/enemy.js';
 import { fireHostile } from '../entities/hostile.js';
 import { refreshAirResources } from '../abilities/sword.js';
+// Shared enemy AI engine (js/entities/ai.js). Every use below is guarded on world.works:
+// in chapter/First Trial mode these kinds run their exact legacy behaviour.
+import {
+  getPlatformNav, nextNavStep, startNavJump, stepNavLeap,
+  steerAerial, claimAttackToken, releaseAttackToken, updatePerception, leadTarget,
+  utilityContext, pickUtilityAction, recordUtilityAction,
+} from '../entities/ai.js';
 
 // Chapter-only tuning (never changes the sandbox or the core movement).
 export const FOES = {
   crawler: { speed: 34, accel: 500 },
-  drifter: { aggro: 120, speed: 30, leash: 90, respawn: 4 },
+  drifter: { aggro: 170, speed: 30, leash: 120, respawn: 4 },
   sentry: { range: 230, interval: 1.7, telegraph: 0.5, orbSpeed: 125, sight: true },
-  charger: { notice: 170, band: 26, windup: 0.55, speed: 200, maxCharge: 1.8, stun: 1.5, recover: 0.35, walk: 22, stunnedDamage: 2 },
+  charger: { notice: 200, band: 36, windup: 0.55, speed: 200, maxCharge: 1.8, stun: 1.5, recover: 0.35, walk: 22, stunnedDamage: 2 },
   bulwark: { notice: 170, walk: 20, turnDelay: 0.7, blockBelow: 2, clang: 150, yankHold: 1.2 },
   pod: { respawn: 2.2, launch: 400, reach: 44 },
   stun: 0.3,
@@ -43,12 +50,14 @@ function gravityStep(world, e, dt) {
   if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = Infinity; }
 }
 
-function ledgeOrWall(world, e) {
-  const aheadX = e.dir > 0 ? e.x + e.w + 1 : e.x - 1;
+// Is the step in `dir` blocked by a ledge, a wall, or a floor hazard (spikes/slag)?
+function blockedAhead(world, e, dir) {
+  const aheadX = dir > 0 ? e.x + e.w + 1 : e.x - 1;
   const level = world.level;
   return !level.isSolidAt(aheadX, e.y + e.h + 2) || level.isSolidAt(aheadX, e.y + e.h / 2)
     || (level.hazardAt && level.hazardAt(aheadX - 1, e.y + e.h - 2, 2, 4));
 }
+function ledgeOrWall(world, e) { return blockedAhead(world, e, e.dir); }
 
 function hurtFlash(e) {
   return e.hurtT > 0;
@@ -65,9 +74,32 @@ function lineOfSight(world, a, b) {
 // --- crawler -----------------------------------------------------------------------------
 registerEnemyKind('crawler', {
   w: 12, h: 9, hp: 2,
-  init(e, s) { e.dir = s && s.dir ? s.dir : -1; },
+  init(e, s) { e.dir = s && s.dir ? s.dir : -1; e._navLeap = null; },
   update(world, e, dt) {
     if (e.grabbed) { moveBody(world.level, e, dt); return; }
+    if (world.works) {
+      // Works only (the salvager): hunt across small steps/gaps/drops via the platform
+      // nav graph when a grounded player is seen beyond a ledge it cannot walk over.
+      if (e._navLeap) {
+        stepNavLeap(world, e, dt);
+        if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = Infinity; }
+        return;
+      }
+      if (e.stunT > 0) e._navLeap = null;
+      if (e.grounded && e.stunT <= 0 && ledgeOrWall(world, e)) {
+        const c2 = center(e), pc2 = center(world.player);
+        if (world.player.grounded && Math.hypot(pc2.x - c2.x, pc2.y - c2.y) < 280 && lineOfSight(world, c2, pc2)) {
+          const step = nextNavStep(getPlatformNav(world.level), e, pc2.x, pc2.y, {
+            upTiles: 2, gapTiles: 3, dropTiles: 4, homeX: e.spawnX + e.w / 2, territory: 240, minLanding: 24,
+          });
+          if (step && step.action !== 'walk') {
+            if (startNavJump(world, e, step)) { e.dir = step.dir; return; }
+          } else if (step && step.edge && step.action === 'walk') {
+            e.dir = step.dir; // head for the takeoff point along this ledge
+          }
+        }
+      }
+    }
     if (e.stunT > 0 || !e.grounded) e.vx = approach(e.vx, 0, (e.grounded ? 500 : 60) * dt);
     else {
       e.vx = approach(e.vx, e.dir * FOES.crawler.speed * (e.speedMul || 1), FOES.crawler.accel * dt);
@@ -88,10 +120,39 @@ registerEnemyKind('drifter', {
   update(world, e, dt) {
     const T = FOES.drifter, c = center(e), pc = center(world.player);
     const d = norm(pc.x - c.x, pc.y - c.y);
-    const home = norm(e.homeX - e.x, e.homeY - e.y);
+    const hc = { x: e.homeX + e.w / 2, y: e.homeY + e.h / 2 };
     let tx = 0, ty = Math.sin(e.animT * 2.2) * 8;
-    if (d.len < T.aggro && Math.hypot(e.x - e.homeX, e.y - e.homeY) < T.leash) { tx = d.x * T.speed * (e.speedMul || 1); ty += d.y * T.speed * (e.speedMul || 1); }
-    else if (home.len > 2) { tx = home.x * T.speed * (e.speedMul || 1); ty += home.y * T.speed * (e.speedMul || 1); }
+    // Works only (the tracker): alert memory keeps the chase alive briefly after sight
+    // breaks, and context steering + sibling separation bend the flight around rock.
+    const perc = world.works ? updatePerception(world, e, dt, T.aggro + 60) : null;
+    const chasing = d.len < T.aggro || (perc && perc.alertT > 0);
+    if (chasing) {
+      // Chase a point clamped inside the leash circle: it slides along the border instead of
+      // jittering between chase and return at the leash edge.
+      let gx = d.len < T.aggro ? pc.x : perc.x, gy = d.len < T.aggro ? pc.y : perc.y;
+      const hd = norm(gx - hc.x, gy - hc.y);
+      if (hd.len > T.leash) { gx = hc.x + hd.x * T.leash; gy = hc.y + hd.y * T.leash; }
+      if (perc) {
+        if (e._flankSide === undefined) e._flankSide = Math.round(e.spawnX / 16) % 2 ? 1 : -1;
+        const sv = steerAerial(world, e, gx, gy, { speed: T.speed * (e.speedMul || 1), flankSide: e._flankSide });
+        tx = sv.vx; ty += sv.vy;
+      } else {
+        const t = norm(gx - c.x, gy - c.y);
+        tx = t.x * T.speed * (e.speedMul || 1); ty += t.y * T.speed * (e.speedMul || 1);
+      }
+    } else {
+      // Idle patrol drift around home instead of hanging frozen in midair.
+      const gx = hc.x + Math.sin(e.animT * 0.75) * 26;
+      const gy = hc.y + Math.sin(e.animT * 1.1 + 1.2) * 10;
+      if (perc) {
+        if (e._flankSide === undefined) e._flankSide = Math.round(e.spawnX / 16) % 2 ? 1 : -1;
+        const sv = steerAerial(world, e, gx, gy, { speed: T.speed * 0.85 * (e.speedMul || 1) });
+        tx = sv.vx; ty += sv.vy;
+      } else {
+        const t = norm(gx - c.x, gy - c.y), k = Math.min(1, t.len / 10);
+        tx = t.x * T.speed * 0.85 * k * (e.speedMul || 1); ty += t.y * T.speed * 0.85 * k * (e.speedMul || 1);
+      }
+    }
     if (e.stunT > 0) { tx = 0; ty = 0; }
     e.vx = approach(e.vx, tx, 200 * dt);
     e.vy = approach(e.vy, ty, 200 * dt);
@@ -130,7 +191,10 @@ registerEnemyKind('sentry', {
     if (e.fireT > 0) return;
     e.fireT += e.interval;
     e.recoilT = 0.18;
-    const d = norm(pc.x - c.x, pc.y - c.y);
+    if (world.works && !claimAttackToken(world, e, 'ranged', 1.4)) { e.fireT = 0.2; return; } // Works eye: coordinated volleys
+    // Works eye: subtle predictive lead aim (ai.js); chapter sentry aims dead-on as before.
+    const aim = world.works ? leadTarget(c, world.player, e.orbSpeed, 0.28) : pc;
+    const d = norm(aim.x - c.x, aim.y - c.y);
     fireHostile(world, e, c.x + d.x * 7, c.y + d.y * 7, d.x * e.orbSpeed, d.y * e.orbSpeed, 4, { damage: e.damage || 1 });
   },
   render(g, e, world) {
@@ -163,10 +227,24 @@ registerEnemyKind('charger', {
       }
       const dx = pc.x - c.x;
       if (e.grounded && e.stunT <= 0 && Math.abs(dx) < T.notice && Math.abs(pc.y - c.y) < T.band && lineOfSight(world, c, pc)) {
-        e.state = 'windup';
-        e.stateT = T.windup;
-        e.dir = Math.sign(dx) || e.dir;
-        play('hookLatch', { e, dur: T.windup });
+        // Works piston: utility pick + melee attack token before winding up (a lone
+        // piston always passes at once); chapter charger winds up exactly as before.
+        let go = true;
+        if (world.works) {
+          const ctx = utilityContext(world, e, { atkMin: 40, atkMax: T.notice, los: true });
+          const pick = pickUtilityAction(e, [
+            { action: 'attack', minD: 40, maxD: T.notice },
+            { action: 'advance' },
+            { action: 'patrol' },
+          ], ctx);
+          go = pick.action === 'attack' && claimAttackToken(world, e, 'melee', T.windup + 2 + 0.6);
+        }
+        if (go) {
+          e.state = 'windup';
+          e.stateT = T.windup;
+          e.dir = Math.sign(dx) || e.dir;
+          play('hookLatch', { e, dur: T.windup });
+        }
       }
     } else if (e.state === 'windup') {
       e.vx = approach(e.vx, 0, 800 * dt);
@@ -174,8 +252,8 @@ registerEnemyKind('charger', {
     } else if (e.state === 'charge') {
       e.vx = e.dir * T.speed * (e.speedMul || 1);
       const aheadX = e.dir > 0 ? e.x + e.w + 1 : e.x - 1;
-      if (!world.level.isSolidAt(aheadX, e.y + e.h + 2)) { e.vx = 0; e.state = 'patrol'; e.stunT = 0.4; }
-      else if (e.stateT <= 0) e.state = 'patrol';
+      if (!world.level.isSolidAt(aheadX, e.y + e.h + 2)) { e.vx = 0; e.state = 'patrol'; e.stunT = 0.4; if (world.works) releaseAttackToken(world, e); }
+      else if (e.stateT <= 0) { e.state = 'patrol'; if (world.works) releaseAttackToken(world, e); }
       if (Math.random() < 0.5) world.effects.particle(e.dir > 0 ? e.x : e.x + e.w, e.y + e.h - 1, -e.dir * rand(20, 60), rand(-30, -5), 0.3, '#c8bca8', 200);
     } else if (e.state === 'stunned') {
       e.vx = approach(e.vx, 0, 600 * dt);
@@ -186,6 +264,7 @@ registerEnemyKind('charger', {
     if (wasCharging && e.hitX) {
       // A charge into a wall breaks cracked stone and stuns the charger.
       if (world.level.strike) world.level.strike(e.dir > 0 ? e.x + e.w + 2 : e.x - 2, e.y + e.h / 2, 6);
+      if (world.works) releaseAttackToken(world, e);
       e.state = 'stunned';
       e.stateT = T.stun;
       e.vx = -e.dir * 60;
@@ -223,15 +302,39 @@ registerEnemyKind('bulwark', {
     const T = FOES.bulwark, c = center(e), pc = center(world.player);
     e.clangT -= dt;
     e.grabbed = false;
-    const dx = pc.x - c.x, want = Math.sign(dx) || e.dir;
+    const dx = pc.x - c.x;
     const near = Math.abs(dx) < T.notice && Math.abs(pc.y - c.y) < 60;
+    let want = Math.sign(dx) || e.dir;
+    if (world.works) {
+      // Works choir: alert memory keeps it turned toward a player who just slipped out
+      // of sight, and while it holds the line at close range it holds a melee attack
+      // token (refreshing each frame), so the room's other duelists queue fairly.
+      const perc = updatePerception(world, e, dt, T.notice + 60);
+      if (!near && perc.alertT > 0) want = Math.sign(perc.x - c.x) || e.dir;
+      if (near) claimAttackToken(world, e, 'melee', 1.2); else releaseAttackToken(world, e);
+    }
     if (near && want !== e.dir) {
       e.turnT += dt;
       if (e.turnT >= T.turnDelay) { e.dir = want; e.turnT = 0; }
     } else e.turnT = 0;
     let target = 0;
-    if (e.stunT <= 0 && e.grounded && near && Math.abs(dx) > 10) target = e.dir * T.walk * (e.speedMul || 1);
-    if (target && ledgeOrWall(world, e)) target = 0;
+    if (e.stunT <= 0 && e.grounded) {
+      if (near && Math.abs(dx) > 10) {
+        // Advance toward the player — but never freeze dead at a ledge/wall/hazard: pace back instead.
+        if (!blockedAhead(world, e, e.dir)) target = e.dir * T.walk * (e.speedMul || 1);
+        else if (!blockedAhead(world, e, -e.dir)) target = -e.dir * T.walk * 0.8 * (e.speedMul || 1);
+      } else if (!near) {
+        // Idle guard patrol: pace its floor, turning cleanly at edges (never frozen, never over).
+        if (blockedAhead(world, e, e.dir)) e.dir *= -1;
+        if (!blockedAhead(world, e, e.dir)) target = e.dir * T.walk * (e.speedMul || 1);
+      }
+    }
+    if (world.works && target !== 0) {
+      // Utility intent for this beat (advance at range, hold/pace point-blank): recorded
+      // for anti-repeat so the guard's pacing varies instead of looping one beat.
+      const ctx = utilityContext(world, e, { atkMin: 24, atkMax: T.notice, los: near });
+      pickUtilityAction(e, [{ action: 'advance' }, { action: 'backoff' }, { action: 'patrol' }], ctx);
+    }
     e.vx = approach(e.vx, target, 300 * dt);
     gravityStep(world, e, dt);
   },
