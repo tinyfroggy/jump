@@ -596,15 +596,24 @@ registerEnemyKind('wk_veil', {
 //   recover  .85 s, harmless and open: the skid decays first, then it stands exposed; then stalk with a cooldown.
 // A Hook-drop stun cancels a crouch (-> stalk, cooldown) or a rush (-> recover); the Hook reeling it does
 // the same and moves it only by the Hook. Landed hits do not (4 HP: poise). While stunned or grabbed it never hurts.
+// Is the foe already standing in a floor hazard (spikes/slag under its own feet)? Once inside
+// a strip, hazard ahead reads blocked in both directions and every walk probe refuses: the foe
+// froze there forever (W4-1). While already in it, houndRoom ignores the hazard term (floor and
+// walls still stop it) so the foe walks back out; approaching from safe ground still stops.
+const hazardUnder = (world, e) => {
+  const lv = world.level, hz = lv.hazardAt;
+  return !!(hz && hz.call(lv, e.x + 2, e.y + e.h - 2, Math.max(1, e.w - 4), 4));
+};
 const houndRoom = (world, e, dir, max, step = 4) => {
   // Free floor ahead in px (up to max): floor under, no wall, no hazard, probed along the front edge.
   const lv = world.level, hz = lv.hazardAt;
+  const inHazard = hazardUnder(world, e);
   let d = 0;
   while (d < max) {
     const x = dir > 0 ? e.x + e.w + d + step : e.x - d - step;
     // Floor = stone, or a one-way plank (tile kind 2) under the feet; a plank is not solid, so isSolidAt alone misses it.
     const fy = e.y + e.h + 2, floor = lv.isSolidAt(x, fy) || (lv.oneways > 0 && lv.kindAt(Math.floor(x / 16), Math.floor(fy / 16)) === 2);
-    if (!floor || lv.isSolidAt(x, e.y + e.h / 2) || lv.isSolidAt(x, e.y + 3) || (hz && hz.call(lv, x - dir, e.y + e.h - 2, 2, 4))) break;
+    if (!floor || lv.isSolidAt(x, e.y + e.h / 2) || lv.isSolidAt(x, e.y + 3) || (!inHazard && hz && hz.call(lv, x - dir, e.y + e.h - 2, 2, 4))) break;
     d += step;
   }
   return d;
@@ -707,7 +716,10 @@ registerEnemyKind('wk_hound', {
       }
       else {
         const home = e.homeX - c.x;
-        if (Math.abs(home) > 4 && walk(Math.sign(home), 40)) e.dir = Math.sign(home);
+        // Hazard escape before return-home: home itself may be inside the strip, and the ±4 px
+        // deadband would otherwise oscillate against the escape walk forever (W4-1).
+        if (hazardUnder(world, e)) { if (!patrolStep(e, walk, K.prowl, face)) e.vx = approach(e.vx, 0, 700 * dt); }
+        else if (Math.abs(home) > 4 && walk(Math.sign(home), 40)) e.dir = Math.sign(home);
         else { e.vx = approach(e.vx, 0, 700 * dt); if (seen && adx > 6) e.dir = face; }
       }
     } else if (e.state === 'stalk') {
@@ -940,7 +952,9 @@ registerEnemyKind('wk_censer', {
       else if (aware) { if (!patrolStep(e, walk, K.prowl, face)) e.vx = approach(e.vx, 0, 700 * dt); } // visible across a gap: patrol, never freeze at the edge
       else {
         const home = e.homeX - c.x;
-        if (Math.abs(home) > 4 && walk(Math.sign(home), 34)) e.dir = Math.sign(home);
+        // Hazard escape before return-home, as on the Hound (W4-1).
+        if (hazardUnder(world, e)) { if (!patrolStep(e, walk, K.prowl, face)) e.vx = approach(e.vx, 0, 700 * dt); }
+        else if (Math.abs(home) > 4 && walk(Math.sign(home), 34)) e.dir = Math.sign(home);
         else { e.vx = approach(e.vx, 0, 700 * dt); if (seen && adx > 6) e.dir = face; }
       }
     } else if (e.state === 'stalk') {
@@ -1274,7 +1288,9 @@ registerEnemyKind('wk_reaver', {
       else if (aware) { if (!patrolStep(e, walk, K.prowl, face)) e.vx = approach(e.vx, 0, 720 * dt); } // visible across a gap: patrol, never freeze at the edge
       else {
         const home = e.homeX - c.x;
-        if (Math.abs(home) > 4 && walk(Math.sign(home), 48)) e.dir = Math.sign(home);
+        // Hazard escape before return-home, as on the Hound (W4-1).
+        if (hazardUnder(world, e)) { if (!patrolStep(e, walk, K.prowl, face)) e.vx = approach(e.vx, 0, 720 * dt); }
+        else if (Math.abs(home) > 4 && walk(Math.sign(home), 48)) e.dir = Math.sign(home);
         else { e.vx = approach(e.vx, 0, 720 * dt); if (seen && adx > 6) e.dir = face; }
       }
     } else if (e.state === 'stalk') {
@@ -1608,7 +1624,9 @@ registerEnemyKind('wk_kiln', {
       else if (aware) { if (!patrolStep(e, walk, K.prowl, face)) e.vx = approach(e.vx, 0, 720 * dt); } // visible across a gap: patrol, never freeze at the edge
       else {
         const home = e.homeX - c.x;
-        if (Math.abs(home) > 4 && walk(Math.sign(home), 42)) e.dir = Math.sign(home);
+        // Hazard escape before return-home, as on the Hound (W4-1).
+        if (hazardUnder(world, e)) { if (!patrolStep(e, walk, K.prowl, face)) e.vx = approach(e.vx, 0, 720 * dt); }
+        else if (Math.abs(home) > 4 && walk(Math.sign(home), 42)) e.dir = Math.sign(home);
         else { e.vx = approach(e.vx, 0, 720 * dt); if (seen && adx > 6) e.dir = face; }
       }
     } else if (e.state === 'scuttle') {

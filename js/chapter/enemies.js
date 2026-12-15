@@ -60,11 +60,20 @@ function floorAt(world, x, y) {
   if (level.isSolidAt(x, y)) return true;
   return !!(world.works && level.oneways && level.kindAt(Math.floor(x / TILE), Math.floor(y / TILE)) === TILES.ONEWAY);
 }
+// Is the foe already standing in a floor hazard (spikes/slag under its own feet), e.g. knocked
+// or blasted into a strip? Once inside, hazard ahead reads true in BOTH directions, so treating
+// it as blocked pins patrol/chase velocity to 0 forever (W4-1). While already in the hazard the
+// hazard term is ignored (walls and ledges still block) and the foe walks back out; approaching a
+// strip from safe ground — feet clear of hazard — still turns at its edge exactly as before.
+function hazardUnder(world, e) {
+  const level = world.level;
+  return !!(level.hazardAt && level.hazardAt(e.x + 1, e.y + e.h - 2, Math.max(1, e.w - 2), 4));
+}
 function blockedAhead(world, e, dir) {
   const aheadX = dir > 0 ? e.x + e.w + 1 : e.x - 1;
   const level = world.level;
   return !floorAt(world, aheadX, e.y + e.h + 2) || level.isSolidAt(aheadX, e.y + e.h / 2)
-    || (level.hazardAt && level.hazardAt(aheadX - 1, e.y + e.h - 2, 2, 4));
+    || (!hazardUnder(world, e) && level.hazardAt && level.hazardAt(aheadX - 1, e.y + e.h - 2, 2, 4));
 }
 function ledgeOrWall(world, e) { return blockedAhead(world, e, e.dir); }
 
@@ -147,8 +156,13 @@ function updateSalvagerWorks(world, e, dt) {
         e.dir *= -1; e.walkT = 0; e.pauseFlip = true;
         e.pauseDur = S.edgePause + vary; e.pauseT = e.pauseDur;
       } else if (e.walkT >= S.walkDur) {
-        e.walkT = 0; e.pauseFlip = false;
-        e.pauseDur = S.pauseDur + vary; e.pauseT = e.pauseDur;
+        // Inside a hazard strip (W4-1): keep walking the same way out instead of pausing and
+        // flipping mid-strip, which would pace back and forth inside it forever.
+        if (hazardUnder(world, e)) e.walkT = 0;
+        else {
+          e.walkT = 0; e.pauseFlip = false;
+          e.pauseDur = S.pauseDur + vary; e.pauseT = e.pauseDur;
+        }
       }
     }
   } else if (e.state === 'alert') {
@@ -412,7 +426,10 @@ registerEnemyKind('charger', {
       const aheadX = e.dir > 0 ? e.x + e.w + 1 : e.x - 1;
       // floorAt, not raw isSolidAt: in the Works a one-way plank is floor too, or a charge
       // starting on planks would be cancelled on its first frame as if it faced a ledge.
-      if (!floorAt(world, aheadX, e.y + e.h + 2)) { e.vx = 0; e.state = 'patrol'; e.stunT = 0.4; if (world.works) releaseAttackToken(world, e); }
+      // A hazard strip ahead stops the charge like a ledge (unless already inside it, W4-1:
+      // then the charge carries the piston back out the far side instead of stopping in it).
+      if (!floorAt(world, aheadX, e.y + e.h + 2)
+        || (!hazardUnder(world, e) && world.level.hazardAt && world.level.hazardAt(aheadX - 1, e.y + e.h - 2, 2, 4))) { e.vx = 0; e.state = 'patrol'; e.stunT = 0.4; if (world.works) releaseAttackToken(world, e); }
       else if (e.stateT <= 0) { e.state = 'patrol'; if (world.works) releaseAttackToken(world, e); }
       if (Math.random() < 0.5) world.effects.particle(e.dir > 0 ? e.x : e.x + e.w, e.y + e.h - 1, -e.dir * rand(20, 60), rand(-30, -5), 0.3, '#c8bca8', 200);
     } else if (e.state === 'stunned') {
