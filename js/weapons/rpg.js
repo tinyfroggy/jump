@@ -1,5 +1,6 @@
 import { RPG as TUNING } from '../tuning.js';
-import { MAX_SPEED } from '../config.js';
+import { TILE, MAX_SPEED } from '../config.js';
+import { T } from '../chapter/room-level.js';
 import { center, norm, rand, pick } from '../core/math.js';
 import { play } from '../core/audio.js';
 import { endAbility } from '../entities/player.js';
@@ -14,9 +15,13 @@ const SMOKE_COLORS = ['#6b5f74', '#8a7f94', '#ffb347'];
 
 // Is solid terrain between the blast point and the target rect's nearest
 // point? An explosion is physical: a wall between the blast and its target
-// blocks the damage and the push, just as it blocks the sword (P3-1). The
-// first and last 2px are ignored (the blast sits on a surface, and a target
-// standing flush against that surface is still point-blank).
+// blocks the damage and the push, just as it blocks the sword (P3-1). A one-way
+// plank between them blocks too (P6-1), just as it blocks a sword cut at an
+// enemy standing on it: the blast is an area effect, so it cannot leak through
+// a plank floor/ceiling in either direction. (The rocket projectile itself still
+// passes through planks; only the blast it makes is shadowed.) The first and
+// last 2px are ignored (the blast sits on a surface, and a target standing
+// flush against that surface is still point-blank).
 function blastBlocked(level, x, y, b) {
   if (!level) return false;
   // Nearest point of the rect, nudged just inside it: a blast exactly at
@@ -29,10 +34,15 @@ function blastBlocked(level, x, y, b) {
   if (len <= 4) return false;
   const ux = (tx - x) / len, uy = (ty - y) / len;
   const sx = x + ux * 2, sy = y + uy * 2, ex = tx - ux * 2, ey = ty - uy * 2;
-  if (typeof level.segmentHit === 'function') return !!level.segmentHit(sx, sy, ex, ey);
+  if (typeof level.segmentHit === 'function') {
+    if (level.segmentHit(sx, sy, ex, ey)) return true;
+  }
   const n = Math.max(1, Math.ceil(Math.hypot(ex - sx, ey - sy)));
+  const planks = level.oneways > 0 && typeof level.kindAt === 'function';
   for (let i = 0; i <= n; i++) {
-    if (level.isSolidAt(sx + (ex - sx) * i / n, sy + (ey - sy) * i / n)) return true;
+    const px = sx + (ex - sx) * i / n, py = sy + (ey - sy) * i / n;
+    if (typeof level.segmentHit !== 'function' && level.isSolidAt(px, py)) return true;
+    if (planks && level.kindAt(Math.floor(px / TILE), Math.floor(py / TILE)) === T.ONEWAY) return true;
   }
   return false;
 }

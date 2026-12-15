@@ -7,6 +7,8 @@ import { explode } from '../../js/weapons/rpg.js';
 import { directionalRecoil } from '../../js/weapons/recoil.js';
 import { createEnemy } from '../../js/entities/enemy.js';
 import { fireHostile } from '../../js/entities/hostile.js';
+import { RoomLevel } from '../../js/chapter/room-level.js';
+import { createPlayer } from '../../js/entities/player.js';
 
 const tallAir = () => hover(makeSim('tall'), 30 * TILE, 100 * TILE);
 
@@ -374,6 +376,59 @@ test('P3-1: RPG blast damage and push stop at a solid wall (enemy and player)', 
   s.world.enemies = [e2];
   explode(s.world, blastX, blastY, 'surface');
   assert.ok(e2.hp < 3, 'control: enemy on the blast side still takes damage');
+});
+
+// ---- P6-1: an RPG blast must not reach through a one-way plank -----------------------------
+// The sword's pathBlocked already counts planks for enemy hits; the blast is an area
+// effect and must be shadowed the same way (player push and enemy damage alike).
+test('P6-1: RPG blast damage and push stop at a one-way plank (enemy and player)', () => {
+  const plankLevel = () => {
+    const rows = [];
+    for (let r = 0; r < 10; r++) rows.push(r === 0 || r === 9 ? '#'.repeat(12) : `#${'.'.repeat(10)}#`);
+    rows[5] = '#==========#'; // plank row y 80..96, cols 1..10
+    return new RoomLevel({ id: 't', map: rows });
+  };
+  const fakeWorld = (level, p, enemies = []) => ({ level, player: p, enemies, effects: { spawn() {}, addShake() {}, particle() {} } });
+  const mkPlayer = (x, y) => { const p = createPlayer(); p.x = x; p.y = y; p.vx = 0; p.vy = 0; return p; };
+  // Blast just below the plank underside must not launch a player standing ON the plank.
+  {
+    const p = mkPlayer(80, 66); p.y = 80 - p.h;
+    const w = fakeWorld(plankLevel(), p);
+    explode(w, 88, 100, 'surface'); // 4px below the plank underside, under the player's centre
+    assert.equal(w.lastBlast.moved, false, 'blast below a plank launched the player standing on it');
+    assert.equal(p.vx, 0);
+    assert.equal(p.vy, 0);
+  }
+  // Blast above the plank must not push a player below it down through it.
+  {
+    const p = mkPlayer(80, 98);
+    const w = fakeWorld(plankLevel(), p);
+    explode(w, 84, 76, 'surface');
+    assert.equal(w.lastBlast.moved, false, 'blast above a plank pushed the player below it through the plank');
+    assert.equal(p.vx, 0);
+    assert.equal(p.vy, 0);
+  }
+  // An enemy standing on the plank takes no blast damage from underneath it.
+  {
+    const p = mkPlayer(160, 20);
+    const e = { x: 80, y: 80 - 13, w: 10, h: 13, vx: 0, vy: 0, dead: false, hp: 9, kind: 'imp' };
+    const w = fakeWorld(plankLevel(), p, [e]);
+    explode(w, 85, 100, 'surface');
+    assert.equal(e.hp, 9, 'enemy on a plank was damaged by a blast underneath it');
+    assert.equal(e.vx, 0);
+    assert.equal(e.vy, 0);
+  }
+  // Controls: a blast on the player's own side of the plank still pushes them.
+  {
+    const below = mkPlayer(80, 98); // centre (84,105), blast 30px left in open air below the plank
+    const w1 = fakeWorld(plankLevel(), below);
+    explode(w1, 54, 105, 'surface');
+    assert.equal(w1.lastBlast.moved, true, 'control: blast below the plank no longer pushes a player below it');
+    const onTop = mkPlayer(80, 66); onTop.y = 80 - onTop.h; // centre (84,73), blast 30px left above the plank
+    const w2 = fakeWorld(plankLevel(), onTop);
+    explode(w2, 54, 73, 'surface');
+    assert.equal(w2.lastBlast.moved, true, 'control: blast above the plank no longer pushes a player standing on it');
+  }
 });
 
 // ---- P3-2: shots aimed exactly at a convex tile corner must hit that corner --------------
