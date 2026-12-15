@@ -154,17 +154,20 @@ export const EXTRA = {
   },
   pall: {
     w: 26, h: 24, hp: 4, respawn: 6,
-    sight: 155,    // watch -> sink: the player's centre this close to its home (px) and grounded...
-    leash: 150,    // ...and this close to its home in x: the worm never erupts outside this reach
-    notice: 0.5,   // ...for this long (the footsteps it has to feel, through the floor)
-    sink: 0.40,    // telegraph: the lid clamps shut and the slab drops under the floor
-    speed: 155,    // burrow speed (px/s) toward the locked spot
-    travelMax: 1.6,// it gives up travelling after this long and surfaces where it is
-    mark: 0.34,    // the floor cracks at the locked spot: the last warning
+    leash: 420,    // it never strays farther than this from its grave (px, centre to centre)
+    notice: 0.20,  // footsteps on rock for this long and it comes for you
+    sink: 0.25,    // the lid clamps shut and it drops in
+    speed: 175,    // under-floor swim: it keeps pace with a running player
+    closeX: 14,    // it surfaces when it is this close under your feet
+    lead: 0.18,    // the eruption is aimed this far ahead of your velocity (s)
+    mark: 0.40,    // the floor cracks under the aimed spot: the last warning
     rise: 0.24,    // eruption. The ONLY state whose contact hurts
-    open: 0.95,    // stuck half out, ember cooling: harmless and open
-    back: 0.40,    // sinking back under the floor
-    cool: 1.0,     // rest before it can feel footsteps again
+    open: 0.62,    // stuck half out, ember cooling: harmless and open (your window)
+    spit: 0.50,    // it rears back and spits at you, still out and still open
+    spitAt: 210,   // it spits when your centre is this close
+    embers: 2, emberSpeed: 165, emberLife: 1.9, // two deflectable embers, aimed at where you are
+    back: 0.32,    // sinking back under the floor
+    cool: 0.35,    // rest at its grave before it feels footsteps again
     depth: 8,      // px the buried body sits below the floor it is travelling under
   },
 };
@@ -1789,23 +1792,25 @@ registerEnemyKind('wk_lantern', {
 });
 
 // --- the Pall Worm -----------------------------------------------------------------------------
+// A hunter, not a trap: it follows you under the floor and comes up under your feet.
 // e.state (e.t = seconds in the state, e.dir = 1 right / -1 left; art reads exactly these):
-//   watch    rests as a grave slab at home, harmless. Feels footsteps: you grounded, your centre
-//            within .sight of its home and x within .leash of it (and rock under your feet), for
-//            .notice s -> sink.
-//   sink     .40 s telegraph: the lid clamps shut and the slab drops into the floor. On entry it
-//            LOCKS the spot: e.targetX = your centre x, e.targetY = the floor under your feet,
-//            e.markX = e.targetX. It never retargets.
-//   burrow   the crest cuts along under the floor at .speed toward the locked x (under rock: it
-//            ignores walls and drops). Untouchable (block -> deflect clang). Arriving -> mark.
-//   mark     .34 s: the floor cracks at the locked spot (the last warning). Untouchable.
-//   rise     .24 s: it erupts at the locked x, mouth open. The ONLY state whose contact hurts.
-//   open     .95 s: stuck half out, the ember cooling: harmless and OPEN (pogo/melee window).
-//   back     .40 s: it sinks back, then burrows home to rest (or rests in place with a cooldown).
+//   watch    rests as a grave slab at home, breathing (harmless). Feels footsteps: you grounded on
+//            rock, your centre within .leash of its home, for .notice s -> sink.
+//   sink     .25 s: the lid clamps shut and the slab drops into the floor -> hunt.
+//   hunt     it SWIMS AFTER YOU: the crest cuts under the floor toward your feet at .speed, always
+//            riding the rock you stand on (it follows you up a ledge). Untouchable (block -> clang).
+//            When it is under you (.closeX) it AIMs: e.targetX = your centre + .lead s of your
+//            velocity, clamped to its leash; e.targetY = the floor under your feet -> mark.
+//            Out of its reach it swims home and rests.
+//   mark     .40 s: the floor cracks at the aimed spot (the last warning). Untouchable.
+//   rise     .24 s: it erupts there, mouth open. The ONLY state whose contact hurts.
+//   open     .62 s: stuck half out, the ember cooling: harmless and OPEN (pogo/melee window).
+//   spit     .50 s: you are close, so it rears back and spits .embers embers at you (deflectable),
+//            still out and still open -> back.
+//   back     .32 s: it sinks, then hunts you again at once if you are still in reach.
 // It is ROOTED to its grave: anchored, so knockback, blasts and the Hook never move it (the Hook
-// latches to its stone lid like rock), and landed hits never stun it (4 HP: poise). Nothing calls an
-// attack off once the lid shuts: the spot is locked at the sink and the eruption comes there. While
-// buried (burrow/mark) every hit clangs off the floor and it cannot hurt you.
+// latches to its stone lid like rock), and landed hits never stun it (4 HP: poise). While buried
+// (hunt/mark) every hit clangs off the floor and it cannot hurt you.
 const pallTo = (e, state) => { e.state = state; e.t = 0; };
 // The stone floor under the player's feet, or null if their feet are not on solid rock.
 const pallFloor = (world, p) => (p.grounded && world.level.isSolidAt(p.x + p.w / 2, p.y + p.h + 2) ? Math.round(p.y + p.h) : null);
@@ -1815,8 +1820,8 @@ registerEnemyKind('wk_pall', {
     const K = EXTRA.pall;
     e.homeX = e.spawnX + e.w / 2; e.homeY = e.spawnY + e.h;
     e.floorY = e.homeY; e.targetX = e.homeX; e.targetY = e.homeY; e.markX = e.homeX; e.markT = K.mark;
-    e.dir = -1; e.state = 'watch'; e.t = 0; e.cool = 0; e.seenT = 0; e.homeward = false;
-    e.vx = 0; e.vy = 0;
+    e.dir = -1; e.state = 'watch'; e.t = 0; e.cool = 0; e.seenT = 0;
+    e.vx = 0; e.vy = 0; e.embers = 0;
   },
   update(world, e, dt) {
     const K = EXTRA.pall, p = world.player, pc = center(p);
@@ -1827,41 +1832,43 @@ registerEnemyKind('wk_pall', {
     const atTarget = () => { up(); e.x = Math.round(e.targetX - e.w / 2); };
     const under = () => { e.floorY = e.targetY; e.y = e.floorY - e.h + K.depth; };
     const here = e.x + e.w / 2;
+    const floor = pallFloor(world, p);
+    const inReach = Math.abs(pc.x - e.homeX) <= K.leash;
+    // Where it wants to be under the floor: under you while you are in its reach, its grave otherwise.
+    const goalX = inReach ? Math.round(Math.max(e.homeX - K.leash, Math.min(e.homeX + K.leash, pc.x))) : Math.round(e.homeX);
     if (e.state === 'watch') {
       e.x = e.spawnX; e.floorY = e.homeY; e.y = e.floorY - e.h;
-      const floor = pallFloor(world, p);
-      const near = floor !== null && Math.abs(pc.x - e.homeX) <= K.sight && Math.abs(pc.x - e.homeX) <= K.leash;
+      const near = floor !== null && inReach;
       e.seenT = near && e.cool <= 0 ? e.seenT + dt : 0;
       if (e.seenT >= K.notice) {
         e.seenT = 0;
-        e.targetX = Math.round(Math.max(e.homeX - K.leash, Math.min(e.homeX + K.leash, pc.x)));
-        e.targetY = floor; e.markX = e.targetX;
-        if (Math.abs(e.targetX - here) > 4) e.dir = e.targetX >= here ? 1 : -1;
+        e.dir = pc.x < here ? -1 : 1;
         pallTo(e, 'sink');
         play('enemyCharge', { e, dur: K.sink });
       }
     } else if (e.state === 'sink') {
       up(); e.x = e.spawnX;
-      if (e.t >= K.sink) { pallTo(e, 'burrow'); under(); }
-    } else if (e.state === 'burrow') {
-      const goal = e.homeward ? e.homeX : e.targetX;
-      const d = goal - here, step = K.speed * dt;
-      const arrived = Math.abs(d) <= step + 0.01;
-      // It never snaps to a spot it could not reach: if the swim runs long it surfaces where it is.
-      if (arrived || (!e.homeward && e.t >= K.travelMax)) {
-        if (arrived) e.x = Math.round(goal - e.w / 2);
-        if (e.homeward) {
-          e.homeward = false; e.targetX = e.homeX; e.targetY = e.homeY; e.floorY = e.homeY;
-          e.x = e.spawnX; e.y = e.floorY - e.h;
-          pallTo(e, 'watch'); e.cool = K.cool;
-        } else {
-          e.targetX = Math.round(e.x + e.w / 2); e.markX = e.targetX;
-          pallTo(e, 'mark'); e.markT = K.mark; under();
-        }
-      } else {
-        e.dir = d > 0 ? 1 : -1;
-        e.x = here + Math.sign(d) * step - e.w / 2;
-        under();
+      if (e.t >= K.sink) { e.targetY = floor ?? e.homeY; pallTo(e, 'hunt'); under(); }
+    } else if (e.state === 'hunt') {
+      // It follows you: the crest cuts under the floor toward your feet, always riding the rock
+      // you are standing on, so it comes up a ledge after you.
+      if (floor !== null && inReach) e.targetY = floor;
+      const d = goalX - here, step = K.speed * dt, arrived = Math.abs(d) <= step + 0.01;
+      if (arrived) e.x = Math.round(goalX - e.w / 2);
+      else { e.dir = d > 0 ? 1 : -1; e.x = here + Math.sign(d) * step - e.w / 2; }
+      under();
+      if (arrived && !inReach) {
+        // You left its reach: it settles back into its grave and rests.
+        e.targetX = e.homeX; e.targetY = e.homeY; e.floorY = e.homeY;
+        e.x = e.spawnX; e.y = e.floorY - e.h;
+        pallTo(e, 'watch'); e.cool = K.cool;
+      } else if (arrived && floor !== null && Math.abs(pc.x - here) <= K.closeX) {
+        // AIMED, not locked to where you were: it leads your movement by .lead s.
+        const aim = Math.round(Math.max(e.homeX - K.leash, Math.min(e.homeX + K.leash, pc.x + p.vx * K.lead)));
+        e.targetX = aim; e.targetY = floor; e.markX = aim; e.markT = K.mark;
+        e.dir = pc.x < here ? -1 : 1;
+        pallTo(e, 'mark');
+        play('enemyCharge', { e, dur: K.mark });
       }
     } else if (e.state === 'mark') {
       under();
@@ -1871,21 +1878,33 @@ registerEnemyKind('wk_pall', {
       if (e.t >= K.rise) pallTo(e, 'open');
     } else if (e.state === 'open') {
       atTarget();
-      if (e.t >= K.open) pallTo(e, 'back');
+      if (e.t >= K.open) {
+        if (Math.abs(pc.x - here) <= K.spitAt) { pallTo(e, 'spit'); e.embers = 0; }
+        else pallTo(e, 'back');
+      }
+    } else if (e.state === 'spit') {
+      atTarget();
+      // Two embers, one after the other, aimed at where you are at that moment.
+      const at = [0.10, 0.28];
+      while (e.embers < Math.min(K.embers, at.length) && e.t >= at[e.embers]) {
+        const c = center(p), ox = here, oy = e.floorY - 26;
+        const d2 = norm(c.x - ox, c.y - oy);
+        fireHostile(world, e, ox + d2.x * 6, oy + d2.y * 6, d2.x * K.emberSpeed, d2.y * K.emberSpeed, K.emberLife, { r: 3 });
+        e.embers++;
+      }
+      if (e.t >= K.spit) pallTo(e, 'back');
     } else if (e.state === 'back') {
       atTarget();
       if (e.t >= K.back) {
-        if (Math.abs(e.targetX - e.homeX) > 6) { e.homeward = true; e.targetX = e.homeX; e.targetY = e.homeY; pallTo(e, 'burrow'); under(); }
-        else {
-          e.targetX = e.homeX; e.targetY = e.homeY; e.floorY = e.homeY; e.x = e.spawnX; e.y = e.floorY - e.h;
-          pallTo(e, 'watch'); e.cool = K.cool;
-        }
+        // Straight back into the hunt: if you are still in reach it comes for you again at once.
+        e.targetY = floor ?? e.targetY;
+        pallTo(e, 'hunt'); under();
       }
     }
   },
   // Buried: the crest is only the lid's stone ridge. Every hit clangs off the floor.
   block(world, e) {
-    if (e.state !== 'burrow' && e.state !== 'mark') return false;
+    if (e.state !== 'hunt' && e.state !== 'mark') return false;
     play('deflect', { e });
     return true;
   },

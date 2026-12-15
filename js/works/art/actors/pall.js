@@ -170,9 +170,18 @@ function mound(b, cx, floorY, close, i) {
       b.set(cx - 20 - d, floorY - 1 - (j % 2), ash);
     }
   }
-  lid(b, hx, hy - 1 - Math.round(breath * 0.4 * (1 - close)), a, close < 0.5);
+  lid(b, hx, hy - 1 - Math.round(breath * 0.9 * (1 - close)), a, close < 0.5);
   // A sliver of light under the lifted lip.
   if (close < 0.4) b.set(hx + 38, floorY - 3, P.f).set(hx + 36, floorY - 3, gold);
+  // It breathes: grave-damp steam off the seam on the inhale, and the ember under the lid flaring.
+  if (close < 0.25 && breath >= 1) {
+    for (let j = 0; j < 3; j++) {
+      const sx = hx + 29 + j * 3, sy = hy - 5 - breath - j * 2;
+      b.set(sx, sy, j === 0 ? pale : ash);
+      if (j === 2) b.set(sx, sy - 1, pale);
+    }
+    if (breath === 2) b.set(hx + 31, hy - 2, P.m);
+  }
 }
 
 // The buried crest: the lid's broken, toothed ridge cutting through the floor. It rises as the
@@ -226,8 +235,8 @@ function pallFrame(state, i) {
       mound(b, cx, floorY, (i + 1) / 8, i);
     } else if (state === 'back') {
       mound(b, cx, floorY, 1 - (i + 1) / 8, i);
-    } else if (state === 'burrow') {
-      crest(b, cx, floorY, i, 0.15, true);
+    } else if (state === 'hunt') {
+      crest(b, cx, floorY, i, 0.34, true);
     } else if (state === 'mark') {
       crest(b, cx, floorY, i, Math.min(1, 0.35 + (i + 1) * 0.09), false);
     } else if (state === 'rise') {
@@ -236,6 +245,9 @@ function pallFrame(state, i) {
     } else if (state === 'open') {
       const hot = i < 3, sag = Math.min(1, i / 7);
       erupt(b, cx, floorY, 1, 0.35 + sag * 0.65, hot, i, sag * 0.6);
+    } else if (state === 'spit') {
+      // Rearing back to spit: the column leans away, the ring-mouth wide and hot.
+      erupt(b, cx, floorY, 1, 0.85, true, i, -0.18 - 0.08 * (i % 2));
     }
   }).outline(ink).canvas();
 }
@@ -254,22 +266,32 @@ FOES.wk_pall = (g, e) => {
   const x = Math.round(e.x + e.w / 2), y = Math.round(e.floorY ?? e.y + e.h);
   let i = 0;
   if (!still) {
-    if (state === 'rise') i = Math.min(7, Math.floor(e.t * 36));
-    else if (state === 'sink' || state === 'back') i = Math.min(7, Math.floor(e.t * 22));
-    else if (state === 'open') i = Math.min(7, Math.floor(e.t * 8)); // the ember cools once, over the whole state
-    else if (state === 'mark') i = Math.floor(e.animT * 14) % 8;
-    else if (state === 'burrow') i = Math.floor(e.animT * 16) % 8;
-    else i = Math.floor(e.animT * 6) % 8;
+    if (state === 'rise') i = Math.min(7, Math.floor(e.t * 34));
+    else if (state === 'sink') i = Math.min(7, Math.floor(e.t * 32));
+    else if (state === 'back') i = Math.min(7, Math.floor(e.t * 26));
+    else if (state === 'open') i = Math.min(7, Math.floor(e.t * 13)); // the ember cools once, over the whole state
+    else if (state === 'spit') i = Math.floor(e.t * 16) % 8;
+    else if (state === 'mark') i = Math.floor(e.animT * 20) % 8;
+    else if (state === 'hunt') i = Math.floor(e.animT * 18) % 8;
+    else i = Math.floor(e.animT * 9) % 8; // the resting slab breathes
   }
   // Dust streaming off a travelling crest, and the cut glowing under it.
-  if (state === 'burrow' || state === 'mark') {
+  if (state === 'hunt' || state === 'mark') {
     for (let j = 0; j < 6; j++) {
       const u = (j * 9 + (still ? 0 : Math.floor(e.animT * 90))) % 34;
       const px = x - e.dir * (8 + u), py = y - 1 - ((j * 3 + u) % 5);
       const c = j % 3 === 0 ? pale : j % 3 === 1 ? ash : slate;
       box(g, c, px, py, 2, j % 2 ? 1 : 2);
     }
-    if (!still && state === 'burrow') box(g, P.f, x - e.dir * 10, y - 2, 2, 1);
+    if (!still && state === 'hunt') box(g, P.f, x - e.dir * 10, y - 2, 2, 1);
+  }
+  // The spit: a hot flare in the ring-mouth as each ember leaves.
+  if (state === 'spit' && !still && (e.embers || 0) < 2) {
+    const flare = Math.max(0, 1 - Math.abs(e.t - [0.1, 0.28][e.embers || 0]) * 6);
+    if (flare > 0) {
+      box(g, P.m, x - 2, y - 30, 5, 4);
+      box(g, P.f, x - 1, y - 29, 3, 2);
+    }
   }
   put(g, pallSprite(state, i), x, y, e.dir < 0, X, Y);
   if (e.hurtT > 0) {
