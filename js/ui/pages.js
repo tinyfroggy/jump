@@ -45,6 +45,18 @@ function restore(label, keys, extra) {
   return { label, confirm: `${label}? This cannot be undone.`, run: () => { resetSettings(keys); if (extra) extra(); }, help: 'Puts every option on this page back to its default.' };
 }
 
+// Stick deadzone as a bar: click or drag sets it anywhere in 5%..60%, hold left / right to nudge.
+const DZ_MIN = 0.05, DZ_MAX = 0.6;
+function deadzoneRow(actions) {
+  const dz = actions.deadzone(), cells = Math.round((dz - DZ_MIN) / (DZ_MAX - DZ_MIN) * 10);
+  return {
+    label: 'Stick deadzone', value: `${'■'.repeat(cells)}${'□'.repeat(10 - cells)} ${String(Math.round(dz * 100)).padStart(3)}%`,
+    adjust: (dir, n = 1) => actions.setDeadzone(dir * n),
+    setFrac: f => { const cur = actions.deadzone(), want = Math.round((DZ_MIN + f * (DZ_MAX - DZ_MIN)) * 100) / 100; if (want === cur) return false; actions.setDeadzone(Math.round((want - cur) * 100)); return true; },
+    help: 'Right-stick aim deadzone. Click or drag the bar, or hold left / right. Raise it if aim drifts when you let go.',
+  };
+}
+
 const PAGES = {
   settings: ({ actions }) => ({
     title: 'SETTINGS',
@@ -103,7 +115,7 @@ const PAGES = {
           help: 'Enter / A, then press a key or button to replace the first binding. Used bindings swap.',
         };
       }),
-      { label: 'Stick deadzone', value: actions.deadzone().toFixed(2), adjust: (dir, n = 1) => actions.setDeadzone(dir * n), help: 'Right-stick aim deadzone. Hold left / right to change it quickly. Raise it if aim drifts when you let go.' },
+      deadzoneRow(actions),
       { label: 'Restore control defaults', confirm: 'Restore all key and button bindings and the stick deadzone?', run: () => { resetControls(); actions.resetStick(); }, help: 'Default keys, buttons and stick settings.' },
     ],
   }),

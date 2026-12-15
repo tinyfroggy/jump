@@ -355,13 +355,13 @@ function updateOptions(menu, input, world, actions) {
   }
   // Mouse: press on a level meter and drag; the level follows the pointer (no click per step).
   if (menu.drag != null && !(input.down && input.down.has('Mouse0'))) menu.drag = null;
-  if (input.pressed('click') && hit && hit.meter && rows[hit.index].set) { menu.cursor = hit.index; menu.drag = hit.index; }
+  if (input.pressed('click') && hit && hit.meter && (rows[hit.index].set || rows[hit.index].setFrac)) { menu.cursor = hit.index; menu.drag = hit.index; }
   if (menu.drag != null) {
     const h = menu.hits[menu.drag], r = rows[menu.drag];
-    if (h && h.meter && r && r.set) {
+    if (h && h.meter && r && (r.set || r.setFrac)) {
       const dpr = typeof devicePixelRatio === 'number' ? devicePixelRatio : 1;
-      const level = Math.max(0, Math.min(10, Math.round((input.mouseX * dpr - h.meter.x) / h.meter.w * 10)));
-      if (r.set(level)) play('menuMove');
+      const f = Math.max(0, Math.min(1, (input.mouseX * dpr - h.meter.x) / h.meter.w));
+      if (r.setFrac ? r.setFrac(f) : r.set(Math.round(f * 10))) play('menuMove');
     }
     return;
   }
