@@ -2,7 +2,14 @@
 // are renamed on their side and every reference follows.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { mergeWork } from '../../editor/shared/merge.js';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 const art = c => ({ palette: { '.': null, a: c }, frames: [['aa', 'aa']], fps: 6 });
 const base = () => ({
@@ -210,6 +217,154 @@ test('re-merging recognises blocks and foes by their drawing content, not only i
   assert.equal(once.data.foes[2].sprite, 'tree_3');
   const twice = mergeWork(once.data, theirs, { shipped: [] });
   assert.deepEqual(twice.data, once.data);
+});
+
+test('E2-1: two of their blocks landing on one name keep both blocks and their own tiles', () => {
+  const mine = {
+    version: 1, rooms: {}, overrides: {}, doors: [], foes: {},
+    sprites: { tree: art('#ff0000'), rock: art('#111111'), pine: art('#ff0000') },
+    scenery: {}, blocks: { tree_2: { art: 'rock', base: '#' } }, reskins: {},
+  };
+  const theirs = {
+    version: 1, rooms: {}, overrides: {}, doors: [], foes: {},
+    sprites: { rock: art('#ff0000'), pine: art('#00ff00') },
+    blocks: { tree: { art: 'rock', base: '~' }, rock: { art: 'pine', base: '~' } },
+    scenery: { A2: { items: [], tiles: { '1,1': 'tree', '2,2': 'rock' } } }, reskins: {},
+  };
+  const once = mergeWork(mine, theirs, { shipped: ['A2'] });
+  // Their "tree" block (red art) and their "rock" block (green art) both survive.
+  const byArtColour = Object.values(once.data.blocks).map(b => [b.art, once.data.sprites[b.art]?.palette.a, b.base]).sort();
+  assert.ok(byArtColour.some(([a, c, base]) => c === '#ff0000' && base === '~'), `their tree block kept: ${JSON.stringify(once.data.blocks)}`);
+  assert.ok(byArtColour.some(([a, c, base]) => c === '#00ff00' && base === '~'), `their rock block kept: ${JSON.stringify(once.data.blocks)}`);
+  assert.equal(once.data.blocks[once.data.scenery.A2.tiles['1,1']].art, 'tree', 'tile 1,1 uses their tree block (red art)');
+  assert.notEqual(once.data.scenery.A2.tiles['1,1'], once.data.scenery.A2.tiles['2,2'], 'the two tiles do not collapse onto one block');
+  assert.equal(once.data.sprites[once.data.blocks[once.data.scenery.A2.tiles['2,2']].art].palette.a, '#00ff00');
+  const twice = mergeWork(once.data, theirs, { shipped: ['A2'] });
+  assert.deepEqual(twice.data, once.data, 'second identical merge changes nothing');
+  assert.deepEqual(twice.conflicts, []);
+});
+
+test('E2-5: a room is recognised by rects only on the same map (world)', () => {
+  const X = [[7, 10, 1, 1]], Y = [[30, 2, 1, 1]];
+  const mine = {
+    version: 1, overrides: {}, doors: [], foes: {}, sprites: {}, blocks: {}, reskins: {}, scenery: {},
+    rooms: {
+      A10: { name: 'MineMain', rects: X, map: ['#.#'] },
+      B9: { name: 'MineCave', rects: Y, world: 'cave', start: true, worldName: 'Cave', map: ['#P#'] },
+    },
+  };
+  const theirs = {
+    version: 1, overrides: {}, foes: {}, sprites: {}, blocks: {}, reskins: {}, scenery: {},
+    rooms: {
+      B9: { name: 'MineCave', rects: Y, world: 'cave', start: true, worldName: 'Cave', map: ['#P#'] },
+      A10: { name: 'TheirMain', rects: Y, map: ['...'] },
+    },
+    doors: [['A10', 'A3', {}]],
+  };
+  const shipped = ['A1', 'A2', 'A3'];
+  const once = mergeWork(mine, theirs, { shipped });
+  assert.ok(Object.values(once.data.rooms).some(r => r.name === 'TheirMain'), `their main room kept: ${Object.keys(once.data.rooms)}`);
+  assert.equal(once.data.rooms.B9.name, 'MineCave', 'the cave start room is untouched');
+  assert.equal(once.data.rooms.B9.world, 'cave');
+  assert.deepEqual(once.conflicts, []);
+  assert.ok(!once.data.doors.some(([a, b]) => a === 'B9' && b === 'A3'), `no cross-world door invented: ${JSON.stringify(once.data.doors)}`);
+  const theirId = Object.keys(once.data.rooms).find(id => once.data.rooms[id].name === 'TheirMain');
+  assert.ok(once.data.doors.some(([a, b]) => a === theirId && b === 'A3'), 'their door follows their room');
+  const take = mergeWork(mine, theirs, { shipped, takeTheirs: true });
+  assert.equal(take.data.rooms.B9.name, 'MineCave', 'takeTheirs does not overwrite the cave start room with a main-map room');
+  // Re-merging the same file recognises their renamed room (same world), not the cave room sharing its cells.
+  const twice = mergeWork(once.data, theirs, { shipped });
+  assert.deepEqual(twice.data, once.data, 'second identical merge changes nothing');
+  assert.deepEqual(twice.notes, []);
+  assert.deepEqual(twice.conflicts, []);
+});
+
+test('E2-4: malformed entries are left out with a note instead of crashing the merge', () => {
+  const clash = { sprites: { tree: art('#ff0000') } };
+  let r = mergeWork(base(), { ...clash, blocks: { ghost: null } }, { shipped: [] });
+  assert.ok(!Object.hasOwn(r.data.blocks, 'ghost'), 'null block not added');
+  assert.match(r.notes.join('\n'), /ghost/);
+  r = mergeWork(base(), { ...clash, scenery: { A2: null } }, { shipped: ['A2'] });
+  assert.equal(r.data.scenery.A2, undefined, 'null scenery not added');
+  assert.match(r.notes.join('\n'), /A2/);
+  r = mergeWork(base(), { rooms: { A9: null } }, { shipped: [] });
+  assert.equal(r.data.rooms.A9.name, 'Mine', 'null room does not crash or replace mine');
+  r = mergeWork(base(), {
+    foes: { 1: { name: 'Cat', base: 'pod', hp: 4, sprite: 'tree' } },
+    rooms: { B9: { name: 'T', rects: [[20, 20, 1, 1]], map: [123] } },
+  }, { shipped: [] });
+  assert.ok(r.data.rooms.B9, 'a non-text map row does not crash the foe remap');
+  for (const bad of [null, 5, 'str', [1, 2]]) {
+    const out = mergeWork(base(), bad, { shipped: [] });
+    assert.equal(out.data.rooms.A9.name, 'Mine', `theirs=${JSON.stringify(bad)} merges as empty`);
+  }
+  r = mergeWork(base(), { doors: [null, ['A9'], ['A9', 'A3', {}]] }, { shipped: [] });
+  assert.deepEqual(r.data.doors, [['A9', 'A7', {}], ['A9', 'A3', {}]], 'broken doors are left out, good ones kept');
+  assert.match(r.notes.join('\n'), /door/i);
+});
+
+test('E2-6/D2-5: constructor is a safe drawing name, __proto__ ids are left out', () => {
+  // A drawing actually called "constructor" (legal in the Art editor) must not be renamed
+  // just because every plain object inherits one.
+  const r = mergeWork(base(), {
+    sprites: { constructor: art('#ff0000') },
+    blocks: { constructor: { art: 'constructor', base: '#' } },
+    foes: { 2: { name: 'Ann', base: 'sentry', hp: 2, sprite: 'constructor' } },
+    scenery: { A2: { items: [{ art: 'constructor', layer: 'back', x: 0, y: 0 }], tiles: { '1,1': 'constructor' } } },
+  }, { shipped: ['A2'] });
+  assert.ok(Object.hasOwn(r.data.sprites, 'constructor'), 'constructor drawing kept under its own name');
+  assert.equal(r.data.sprites.constructor.palette.a, '#ff0000');
+  assert.deepEqual(r.data.blocks.constructor, { art: 'constructor', base: '#' });
+  assert.equal(r.data.foes[2].sprite, 'constructor');
+  assert.equal(r.data.scenery.A2.tiles['1,1'], 'constructor', 'tile value stays a name, not the inherited function');
+  assert.equal(JSON.parse(JSON.stringify(r.data)).scenery.A2.tiles['1,1'], 'constructor', 'and survives saving as JSON');
+  assert.ok(!r.notes.some(n => n.includes('constructor')), `no spurious rename note: ${r.notes}`);
+
+  const proto = JSON.parse('{"sprites":{"__proto__":{"palette":{".":null,"a":"#f00"},"frames":[["aa"]],"fps":6}}}');
+  const p = mergeWork(base(), proto, { shipped: [] });
+  assert.deepEqual(Object.keys(p.data.sprites), ['tree'], '__proto__ drawing is not added');
+  assert.equal(Object.getPrototypeOf(p.data.sprites), Object.prototype, 'the sprite map prototype is untouched');
+  assert.match(p.notes.join('\n'), /__proto__/);
+
+  const badRooms = JSON.parse('{"rooms":{"__proto__":{"name":"P","rects":[[0,0,1,1]],"map":["#"]},"constructor":{"name":"C","rects":[[1,0,1,1]],"map":["#"]}}}');
+  const br = mergeWork(base(), badRooms, { shipped: [] });
+  assert.ok(!Object.hasOwn(br.data.rooms, '__proto__'), '__proto__ room id left out');
+  assert.ok(!Object.hasOwn(br.data.rooms, 'constructor'), 'constructor room id left out (not a room id)');
+  assert.match(br.notes.join('\n'), /__proto__/);
+});
+
+test('E2-3/D2-5: the merge tool rejects non-editor JSON and unwraps a shared map (dry runs)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-merge-cli-'));
+  const dataFile = join(ROOT, 'js/works/custom-data.js');
+  const before = readFileSync(dataFile, 'utf8');
+  const run = text => {
+    const f = join(dir, `in-${Math.random().toString(36).slice(2)}.json`);
+    writeFileSync(f, text);
+    return spawnSync(process.execPath, ['tools/works/merge-editor-data.mjs', f, '--dry-run'], { cwd: ROOT, encoding: 'utf8' });
+  };
+  try {
+    const random = run('{"foo":123,"bar":[1,2,3]}');
+    assert.notEqual(random.status, 0, `unrelated JSON refused: ${random.stdout} ${random.stderr}`);
+    assert.match(`${random.stdout}${random.stderr}`, /not editor data|no editor work/i);
+    const arrayRooms = run('{"rooms":[]}');
+    assert.notEqual(arrayRooms.status, 0, 'wrong-typed section refused');
+    assert.match(`${arrayRooms.stdout}${arrayRooms.stderr}`, /rooms/);
+    const proto = run('{"rooms":{"__proto__":{"name":"P","rects":[[0,0,1,1]],"map":["#"]}}}');
+    assert.notEqual(proto.status, 0, '__proto__ room refused');
+    assert.match(`${proto.stdout}${proto.stderr}`, /__proto__/);
+    // A shared-map wrapper is unwrapped like Home does: its clashing drawing is renamed on their side.
+    const mineData = JSON.parse(before.slice(before.indexOf('{'), before.lastIndexOf('}') + 1));
+    const clashName = Object.keys(mineData.sprites || {})[0];
+    assert.ok(clashName, 'the shipped custom data has a drawing to clash with');
+    const wrapper = JSON.stringify({
+      kind: 'jump-shared-map', format: 1, header: { name: 'F', roomCount: 0 },
+      data: { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: { [clashName]: art(mineData.sprites[clashName].palette?.a === '#ff0000' ? '#00ff00' : '#ff0000') }, scenery: {}, blocks: {}, reskins: {} },
+    });
+    const wrapped = run(wrapper);
+    assert.equal(wrapped.status, 0, `wrapper accepted: ${wrapped.stdout} ${wrapped.stderr}`);
+    assert.match(wrapped.stdout, new RegExp(`drawing ${clashName.replace(/[.*+?^${'{}'}()|[\]\\]/g, '\\$&')} \\(theirs\\) is now `));
+    assert.equal(readFileSync(dataFile, 'utf8'), before, 'dry runs never write');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('their removed list never deletes anything of yours', () => {

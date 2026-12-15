@@ -6,7 +6,8 @@
 //   node tools/works/merge-editor-data.mjs <work> --dry-run        only report what would happen
 //
 // <work> is any of: a custom-data.js (for example `git show my-branch:js/works/custom-data.js > ../mine.js`),
-// a my-work.json from Documents\JUMP-work, or an editor export (jump-editor-data.json).
+// a my-work.json from Documents\JUMP-work, an editor export (jump-editor-data.json), or a shared
+// map (.jump-map.json, unwrapped as Home unwraps it). Anything else is refused, nothing written.
 //
 // The data already in js/works/custom-data.js is the base and is never lost. New things from <work>
 // are added. A clashing drawing name, enemy digit or new room id from <work> is renamed, and
@@ -19,6 +20,7 @@ import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mergeWork } from '../../editor/shared/merge.js';
+import { parseShareFile, validateShareData } from '../../editor/shared/share.js';
 import { RECTS } from '../../js/works/world/layout.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -35,20 +37,43 @@ if (!file || args.includes('--help')) {
   process.exit(file ? 0 : 2);
 }
 const parse = text => {
-  const t = text.trim();
+  const t = String(text).replace(/^\uFEFF/, '').trim();
   if (t.startsWith('{')) return JSON.parse(t);
   const at = t.indexOf('export default');
   if (at < 0) throw new Error('neither JSON nor a custom-data.js');
   return JSON.parse(t.slice(t.indexOf('{', at), t.lastIndexOf('}') + 1));
 };
+const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
+
+// The added work must actually be editor work. A shared-map file (.jump-map.json) is unwrapped
+// exactly as Home unwraps it; anything else goes through the same structural checks, so
+// unrelated JSON, wrong-typed sections and "__proto__" ids are refused (exit 2, nothing
+// written) instead of merging nothing while reporting success.
+const readAdded = text => {
+  const body = String(text).replace(/^\uFEFF/, '');
+  const shared = parseShareFile(body);
+  if (shared.ok) return shared.data;
+  let parsed;
+  try { parsed = parse(body); } catch (e) { throw new Error(e.message); }
+  const wrapper = isObj(parsed) && (parsed.kind !== undefined || parsed.format !== undefined || 'data' in parsed || 'header' in parsed);
+  if (wrapper) throw new Error(shared.errors.join('\n'));
+  const hasSection = isObj(parsed) && (KEYS.slice(1).some(k => k in parsed));
+  if (!hasSection) throw new Error('that is not editor data: it has no rooms, drawings, enemies, blocks or doors to add');
+  if (parsed.version !== undefined && parsed.version !== 1) throw new Error(shared.errors[0] || 'that file version is broken');
+  const errors = validateShareData(parsed);
+  if (errors.length) throw new Error(errors.join('\n'));
+  return parsed;
+};
 
 const beforeData = readFileSync(DATA, 'utf8'), beforeMaps = readFileSync(MAPS, 'utf8');
 const base = parse(beforeData);
 let added;
-try { added = parse(readFileSync(file, 'utf8')); } catch (e) { console.error(`Cannot read ${file}: ${e.message}`); process.exit(2); }
+try { added = readAdded(readFileSync(file, 'utf8')); } catch (e) { console.error(`Cannot read ${file}: ${e.message}`); process.exit(2); }
 
 const shipped = Object.keys(RECTS).filter(id => !(base.rooms || {})[id]);
-const m = mergeWork(base, added, { shipped, takeTheirs: args.includes('--prefer-added') });
+let m;
+try { m = mergeWork(base, added, { shipped, takeTheirs: args.includes('--prefer-added') }); }
+catch (e) { console.error(`That work could not be added: ${e.message}. Nothing was changed.`); process.exit(2); }
 for (const n of m.notes) console.log(`- ${n}`);
 if (m.conflicts.length) console.log(`Rooms changed on both sides (${args.includes('--prefer-added') ? 'took the added work' : 'kept the base'}): ${m.conflicts.join(', ')}`);
 if (args.includes('--dry-run')) { console.log('Dry run: nothing written.'); process.exit(0); }
