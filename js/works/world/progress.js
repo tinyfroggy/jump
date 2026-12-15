@@ -19,8 +19,9 @@
 // (tools/works/reach.mjs tableD, comfortable tier): sword, pistol and all-guns FAIL and
 // only +hook passes for C3->C4, A2->B5 (without the B5 ladder lever), C1->C4 (without
 // the C4 ladder lever) and reaching the A8 sniper pickup from the A6 entrance. The same
-// sweep (leaveCheck, comfortable) shows crossing C6 needs the hook to leave for C5, C7
-// or C9 (only the way back out is sword-easy). Every other shipped door exit is
+// sweep (leaveCheck, comfortable) shows crossing C6 to a different exit needs the hook,
+// while going back out the door you entered by is sword-easy: those three gates carry
+// `backOut: true`, and analyze() tracks which door each room was entered by. Every other shipped door exit is
 // sword-easy comfortably, so no other door item gates are claimed. Guns gate no doors
 // in this model: they help with jumps, which this page does not check.
 //
@@ -43,9 +44,11 @@ export const DOOR_NEEDS = {
   'C3>C4': [{ item: 'hook' }],
   'A2>B5': [{ item: 'hook' }, { flag: 'ladder:A2' }],
   'C1>C4': [{ item: 'hook' }, { flag: 'ladder:C1' }],
-  'C6>C5': [{ item: 'hook' }],
-  'C6>C7': [{ item: 'hook' }],
-  'C6>C9': [{ item: 'hook' }],
+  // backOut: the need is waived when heading straight back out the door this room was
+  // entered by (C6 physics, leaveCheck). Crossing C6 to a different exit still needs it.
+  'C6>C5': [{ item: 'hook', backOut: true }],
+  'C6>C7': [{ item: 'hook', backOut: true }],
+  'C6>C9': [{ item: 'hook', backOut: true }],
 };
 // Pickups that additionally need an item to reach inside their room (any entry).
 export const PICKUP_NEEDS = {
@@ -111,22 +114,30 @@ export function needText(world, need) {
 }
 // Plain words for one link: what opens it.
 export function linkNeedText(world, fromId, link) {
-  if (link.needsAny && link.needsAny.length) return `Needs ${link.needsAny.map(n => needText(world, n)).join(' or ')}`;
+  if (link.needsAny && link.needsAny.length) return `Needs ${link.needsAny.map(n => needText(world, n)).join(' or ')}${link.needsAny.some(n => n.backOut) ? ' (unless heading straight back out)' : ''}`;
   if (link.shutterFlag) return `Opens after ${flagNeedText(world, link.shutterFlag)}`;
   if (link.kind === 'lift') return `Lift needs ${flagNeedText(world, LIFT_FLAG)}`;
   if (link.kind === 'hatch') return 'Arch hatch (no key needed)';
   return 'Open door';
 }
-function needOk(need, items, flags) { return need.item ? items.has(need.item) : flags.has(need.flag); }
-function linkOk(link, items, flags) {
-  if (link.needsAny && link.needsAny.length && !link.needsAny.some(n => needOk(n, items, flags))) return false;
+function needOk(need, items, flags, backOut = false) {
+  if (backOut && need.backOut) return true;
+  return need.item ? items.has(need.item) : flags.has(need.flag);
+}
+// `entrances`: room id -> the rooms it was entered from (door traversals the walk has made).
+// A backOut need is met when `to` is one of `from`'s entrances.
+const isBackOut = (entrances, from, to) => !!(entrances && entrances.get(from) && entrances.get(from).has(to));
+function linkOk(link, items, flags, entrances, from, to) {
+  const back = isBackOut(entrances, from, to);
+  if (link.needsAny && link.needsAny.length && !link.needsAny.some(n => needOk(n, items, flags, back))) return false;
   if (link.shutterFlag && !flags.has(link.shutterFlag)) return false;
   if (link.kind === 'lift' && !flags.has(LIFT_FLAG)) return false;
   return true;
 }
-function linkMissing(link, items, flags) {
+function linkMissing(link, items, flags, entrances, from, to) {
   const out = [];
-  if (link.needsAny && link.needsAny.length && !link.needsAny.some(n => needOk(n, items, flags))) out.push(...link.needsAny);
+  const back = isBackOut(entrances, from, to);
+  if (link.needsAny && link.needsAny.length && !link.needsAny.some(n => needOk(n, items, flags, back))) out.push(...link.needsAny);
   if (link.shutterFlag && !flags.has(link.shutterFlag)) out.push({ flag: link.shutterFlag });
   if (link.kind === 'lift' && !flags.has(LIFT_FLAG)) out.push({ flag: LIFT_FLAG });
   return out;
@@ -145,6 +156,13 @@ function pickupLocked(room, pk, items, flags) {
 export function analyze(world, { items = ['sword'], collect = false } = {}) {
   const owned = new Set(items);
   const flags = new Set(), seen = new Set(), picked = new Map();
+  const entrances = new Map(); // room id -> rooms it was entered from (for backOut needs)
+  const noteEntrance = (from, to) => {
+    let set = entrances.get(to);
+    if (!set) entrances.set(to, set = new Set());
+    if (!set.has(from)) { set.add(from); return true; }
+    return false;
+  };
   if (world.rooms[world.start]) seen.add(world.start);
   let changed = true, guard = 0;
   while (changed && guard++ < 200) {
@@ -162,8 +180,11 @@ export function analyze(world, { items = ['sword'], collect = false } = {}) {
         if (collect && pk.item && !owned.has(pk.item)) owned.add(pk.item);
       }
       for (const link of room.links) {
-        if (!world.rooms[link.to] || seen.has(link.to) || !linkOk(link, owned, flags)) continue;
-        seen.add(link.to); changed = true;
+        if (!world.rooms[link.to] || !linkOk(link, owned, flags, entrances, id, link.to)) continue;
+        // Traversing this link is an entrance to its room, even if the room was already
+        // seen by another way: a new entrance can open that room's back-out exit.
+        if (noteEntrance(id, link.to)) changed = true;
+        if (!seen.has(link.to)) { seen.add(link.to); changed = true; }
       }
     }
   }
@@ -172,12 +193,12 @@ export function analyze(world, { items = ['sword'], collect = false } = {}) {
     const room = world.rooms[id];
     if (!room) continue;
     for (const link of room.links) {
-      if (!world.rooms[link.to] || linkOk(link, owned, flags)) continue;
-      blockedDoors.push({ from: id, to: link.to, kind: link.kind, missing: linkMissing(link, owned, flags), text: linkNeedText(world, id, link) });
+      if (!world.rooms[link.to] || linkOk(link, owned, flags, entrances, id, link.to)) continue;
+      blockedDoors.push({ from: id, to: link.to, kind: link.kind, missing: linkMissing(link, owned, flags, entrances, id, link.to), text: linkNeedText(world, id, link) });
     }
   }
   return {
-    rooms: seen, items: owned, flags, pickups: picked, blockedDoors,
+    rooms: seen, items: owned, flags, pickups: picked, blockedDoors, entrances,
     finishable: world.finalRoom ? seen.has(world.finalRoom) : null,
   };
 }

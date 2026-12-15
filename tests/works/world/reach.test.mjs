@@ -50,6 +50,18 @@ test('reach self-check: a pit with no way back is a pocket; a plank staircase re
   assert.deepEqual(s.pockets, [], 'ZS: the staircase leads back out (no pocket)');
 });
 
+test('reach: C6 exits depend on the entrance (sword: back out only; hook: all)', () => {
+  // The physics facts behind progress.js's per-entrance C6 model (comfortable tier):
+  // whichever door you entered C6 by, that door is sword-easy back out, crossing to a
+  // different exit needs the hook.
+  for (const from of ['C5', 'C7', 'C9']) {
+    const sword = reach.leaveCheck('C6', from, [], false);
+    assert.deepEqual([...sword.outs].sort(), [from], `C6 from ${from} with the sword leaves only back to ${from} (got ${sword.outs})`);
+    const hooked = reach.leaveCheck('C6', from, ['hook'], false);
+    assert.deepEqual([...hooked.outs].sort(), ['C5', 'C7', 'C9'], `C6 from ${from} with the hook leaves everywhere (got ${hooked.outs})`);
+  }
+});
+
 test('(b) every entrance x gear x tier: the player can leave, and nothing reachable is a dead end', { timeout: 240000 }, () => {
   const rows = reach.tableB();
   const fails = [];
