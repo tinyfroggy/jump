@@ -91,18 +91,35 @@ export function buildShareFile(data, opts = {}) {
   return { kind: SHARE_KIND, format: SHARE_FORMAT, header: buildHeader(clean, opts), data: clean };
 }
 
+// Names that can never be ids in editor data: "__proto__" would set an object's
+// prototype instead of being stored (and vanishing from custom-data.js), and
+// "constructor"/"prototype" are not room ids. ("constructor" IS a legal drawing
+// name, so it is only refused where an id is a room/enemy/block-of-rooms key.)
+const BAD_ROOM_IDS = new Set(['__proto__', 'constructor', 'prototype', '']);
+
 // Structural checks on editor data. Returns plain-English problems ([] means fine).
 export function validateShareData(data) {
   const errors = [];
   if (!isObj(data)) return ['That file does not hold editor work.'];
+  // A "__proto__" key anywhere (a hand-made file) must be refused, never stored.
+  const scanProto = (v, depth) => {
+    if (errors.length > 40 || depth > 30 || !v || typeof v !== 'object') return;
+    for (const [k, x] of Object.entries(v)) {
+      if (k === '__proto__') errors.push('A name called "__proto__" cannot be used. Remove it and try again.');
+      else scanProto(x, depth + 1);
+    }
+  };
+  scanProto(data, 0);
   for (const k of SECTIONS) {
     if (data[k] !== undefined && !isObj(data[k])) errors.push(`The “${k}” part is broken: it should be a list of names.`);
   }
   if (data.doors !== undefined && !Array.isArray(data.doors)) errors.push('The doors part is broken: it should be a list.');
   if (Array.isArray(data.doors)) {
     data.doors.forEach((d, i) => {
-      if (!Array.isArray(d) || d.length < 2 || typeof d[0] !== 'string' || typeof d[1] !== 'string')
+      if (!Array.isArray(d) || d.length < 2 || typeof d[0] !== 'string' || typeof d[1] !== 'string' || BAD_ROOM_IDS.has(d[0]) || BAD_ROOM_IDS.has(d[1]))
         errors.push(`Door ${i + 1} is broken: it should name two rooms.`);
+      else if (d[2] !== undefined && !isObj(d[2]))
+        errors.push(`Door ${i + 1} is broken: its settings should be a list of name-and-value pairs.`);
     });
   }
   const checkMap = (entry, where) => {
@@ -110,14 +127,45 @@ export function validateShareData(data) {
     if (entry.map !== undefined && (!Array.isArray(entry.map) || entry.map.some(r => typeof r !== 'string')))
       errors.push(`${where} has a broken room picture: its rows should be text.`);
   };
+  const checkRoomIds = (section, label) => {
+    if (!isObj(data[section])) return;
+    for (const id of Object.keys(data[section])) if (BAD_ROOM_IDS.has(id)) errors.push(`${label} “${id}” cannot be used as a room name.`);
+  };
+  checkRoomIds('rooms', 'New room');
+  checkRoomIds('overrides', 'Changed room');
+  checkRoomIds('scenery', 'Art layers for room');
   if (isObj(data.rooms)) for (const [id, r] of Object.entries(data.rooms)) checkMap(r, `New room ${id}`);
   if (isObj(data.overrides)) for (const [id, r] of Object.entries(data.overrides)) checkMap(r, `Changed room ${id}`);
-  if (isObj(data.foes)) for (const [g, f] of Object.entries(data.foes)) if (!isObj(f)) errors.push(`Enemy ${g} is broken.`);
+  if (isObj(data.foes)) for (const [g, f] of Object.entries(data.foes)) {
+    if (!/^[1-9]$/.test(g)) errors.push(`Enemy ${g} is broken: enemy slots are numbered 1 to 9.`);
+    else if (!isObj(f)) errors.push(`Enemy ${g} is broken.`);
+    else if (f.sprite !== undefined && typeof f.sprite !== 'string') errors.push(`Enemy ${g} is broken: its drawing should be a name.`);
+  }
   if (isObj(data.sprites)) for (const [n, s] of Object.entries(data.sprites)) {
+    if (n === '__proto__') continue; // already reported by the scan above
     if (!isObj(s)) { errors.push(`Drawing “${n}” is broken.`); continue; }
-    if (s.palette !== undefined && !isObj(s.palette)) errors.push(`Drawing “${n}” has a broken colour list.`);
-    if (s.frames !== undefined && (!Array.isArray(s.frames) || !s.frames.length || s.frames.some(f => !Array.isArray(f) || f.some(r => typeof r !== 'string'))))
+    if (!isObj(s.palette)) errors.push(`Drawing “${n}” has a broken colour list.`);
+    if (!Array.isArray(s.frames) || !s.frames.length || s.frames.some(f => !Array.isArray(f) || f.some(r => typeof r !== 'string')))
       errors.push(`Drawing “${n}” has broken pictures.`);
+  }
+  if (isObj(data.blocks)) for (const [n, b] of Object.entries(data.blocks)) {
+    if (n === '__proto__') continue;
+    if (!isObj(b)) { errors.push(`Block “${n}” is broken.`); continue; }
+    if (b.art !== undefined && typeof b.art !== 'string') errors.push(`Block “${n}” is broken: its drawing should be a name.`);
+    if (b.base !== undefined && typeof b.base !== 'string') errors.push(`Block “${n}” is broken: its tile should be a character.`);
+  }
+  if (isObj(data.scenery)) for (const [id, sc] of Object.entries(data.scenery)) {
+    if (BAD_ROOM_IDS.has(id)) continue;
+    const where = `Art layers in room ${id}`;
+    if (!isObj(sc)) { errors.push(`${where} are broken.`); continue; }
+    if (sc.items !== undefined && (!Array.isArray(sc.items) || sc.items.some(it => !isObj(it))))
+      errors.push(`${where} are broken: their pictures should be a list.`);
+    if (sc.tiles !== undefined && (!isObj(sc.tiles) || Object.values(sc.tiles).some(v => typeof v !== 'string')))
+      errors.push(`${where} are broken: their tiles should name blocks.`);
+  }
+  if (isObj(data.reskins)) for (const [k, v] of Object.entries(data.reskins)) {
+    if (k === '__proto__') continue;
+    if (typeof v !== 'string') errors.push(`Redrawn game art “${k}” is broken: it should name a drawing.`);
   }
   return errors;
 }
@@ -138,20 +186,28 @@ function cleanHeader(header, data) {
 // { ok: true, data, header, summary } or { ok: false, errors: [plain message] }.
 export function parseShareFile(text) {
   const fail = errors => ({ ok: false, errors: Array.isArray(errors) ? errors : [errors] });
-  if (typeof text !== 'string' || !text.trim()) return fail('That file is empty. Choose a shared map file (.jump-map.json).');
+  // Files saved by Windows Notepad often start with a byte-order mark.
+  const body = typeof text === 'string' ? text.replace(/^\uFEFF/, '') : text;
+  if (typeof body !== 'string' || !body.trim()) return fail('That file is empty. Choose a shared map file (.jump-map.json).');
   let parsed;
-  try { parsed = JSON.parse(text); } catch (e) { return fail(`That file is not a shared map: it is not valid JSON (${e.message}).`); }
+  try { parsed = JSON.parse(body); } catch (e) { return fail(`That file is not a shared map: it is not valid JSON (${e.message}).`); }
   if (!isObj(parsed)) return fail('That file is not a shared map: it should be a JUMP map file (.jump-map.json).');
 
   let rawData = null, header = null;
   if (parsed.kind !== undefined || parsed.format !== undefined || 'data' in parsed || 'header' in parsed) {
     if (parsed.kind !== undefined && parsed.kind !== SHARE_KIND)
       return fail('That file is not a JUMP shared map. Choose a file that ends in .jump-map.json.');
+    if (parsed.format !== undefined && typeof parsed.format !== 'number')
+      return fail('That shared map has a broken file version. Choose a file that ends in .jump-map.json.');
     if (parsed.format !== undefined && parsed.format !== SHARE_FORMAT)
       return fail(`That shared map uses a newer file version (${parsed.format}). Update JUMP, then open it again.`);
     if (!isObj(parsed.data)) return fail('That shared map is broken: the rooms and drawings are missing.');
     rawData = parsed.data; header = parsed.header;
   } else if (SECTIONS.some(k => k in parsed) || 'doors' in parsed || 'version' in parsed) {
+    if (parsed.version !== undefined && parsed.version !== 1)
+      return fail(typeof parsed.version === 'number' && parsed.version > 1
+        ? `That file uses a newer file version (${parsed.version}). Update JUMP, then open it again.`
+        : 'That file does not hold editor work: its file version is broken.');
     rawData = parsed; // a plain editor export (jump-editor-data.json) still opens
   } else {
     return fail('That file is not a shared map. Choose a file that ends in .jump-map.json, or an editor export.');
@@ -159,6 +215,11 @@ export function parseShareFile(text) {
 
   const errors = validateShareData(rawData);
   if (errors.length) return fail([`That shared map is broken, so nothing was added:`, ...errors.slice(0, 8)]);
+  // A file holding nothing at all must not preview as a successful "0 rooms" import
+  // (and, in the Room editor, must never be able to Replace your rooms with empty ones).
+  const count = SECTIONS.reduce((n, k) => n + (isObj(rawData[k]) ? Object.keys(rawData[k]).length : 0), 0)
+    + (Array.isArray(rawData.doors) ? rawData.doors.length : 0);
+  if (!count) return fail('That file holds no editor work (no rooms, drawings, enemies or blocks), so nothing was added.');
   const data = stripPersonal(normalizeData(rawData));
   const clean = cleanHeader(header, data);
   return { ok: true, data, header: clean, summary: summarizeData(data) };
