@@ -411,6 +411,17 @@ test('ui: HUD layout, fades and the completion time format', () => {
   assert.deepEqual(L.guns, { x: 6, y: 18, n: 3 });
   assert.ok(L.hook.x > L.sword.x && L.sword.x > L.guns.x);
   assert.ok(L.mods.x > L.hearts.x + 5 * 9, 'module pips sit right of the hearts');
+  // Heart pieces: the half-made heart sits after the hearts while it holds 1 or 2 pieces.
+  run.pieces = 0;
+  assert.equal(render.hudLayout(run, 0).piece, null, 'no pieces: no half-made heart');
+  const mods0 = render.hudLayout(run, 0).mods.x;
+  run.pieces = 4;
+  L = render.hudLayout(run, 0);
+  assert.deepEqual(L.piece, { x: 6 + 5 * 11, y: 6, have: 1 }, 'one piece toward the next heart, right after the hearts');
+  assert.ok(L.mods.x >= L.piece.x + 9, 'module pips move right of the piece heart');
+  assert.equal(L.mods.x, mods0 + 11);
+  run.pieces = 6;
+  assert.equal(render.hudLayout(run, 0).piece, null, 'a whole number of hearts: nothing half-made');
   const f = { t: 0, mid: 0.4, end: 1 };
   assert.equal(render.fadeAlpha(null), 0);
   assert.equal(render.fadeAlpha(f), 0);

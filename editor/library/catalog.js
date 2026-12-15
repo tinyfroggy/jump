@@ -39,7 +39,7 @@ const BLURBS = {
   Y: 'A reinforced wall: only something strong breaks it.', A: 'A ring the Hook can grab.',
   '^': 'Spikes pointing up: they hurt and send you back to safe ground.', v: 'Spikes pointing down.', '<': 'Spikes pointing left.', '>': 'Spikes pointing right.',
   '~': 'Molten slag: it hurts on touch.',
-  o: 'A Vessel: one more heart for good.', r: 'A rest lamp: a checkpoint that heals.', S: 'A sign with your words on it.',
+  o: 'A heart piece: collect three for one more heart.', r: 'A rest lamp: a checkpoint that heals.', S: 'A sign with your words on it.',
   F: 'The Goal: touching it finishes a map of your own.', k: 'The Hook: the grappling hook pickup.',
   G: 'A boss gate: closes while the room\'s boss fight runs.', K: 'Where the room\'s boss hangs.',
   H: 'A shutter that opens when a lever or event sets its flag.', ':': 'Ladder rungs that appear after a lever.',
@@ -135,7 +135,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
     cover(...b.parts);
     const where = roomsWithBoss(META, k);
     push({ id: `boss:${k}`, cat: 'bosses', label: b.name, sub: `${b.mini ? 'Mini boss · ' : ''}${b.hp} health · ${b.phases} phases · ${b.room}`, blurb: b.blurb, art: art(redrawnAs(b.sprite) || b.sprite, redrawnAs(b.sprite) ? 'mine' : 'game'),
-      stats: [['Health', b.hp], ['Phases', b.phases], ['Its room', b.room], ['Kind', b.mini ? 'Mini boss (optional, keeps a Vessel)' : 'Boss'], ...redrawnStat(b.sprite)],
+      stats: [['Health', b.hp], ['Phases', b.phases], ['Its room', b.room], ['Kind', b.mini ? 'Mini boss (optional, keeps a heart piece)' : 'Boss'], ...redrawnStat(b.sprite)],
       usedIn: where,
       actions: [act('place', 'Put in my room', 'tiles', 'rooms', `boss=${k}`, 'It fights in the room of yours you have open in the Room editor (Room › Boss).'), redraw(b.sprite), openRoom(b.room)],
       words: `${b.name} boss fight ${k} ${b.parts.join(' ')}` });

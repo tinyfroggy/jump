@@ -34,7 +34,7 @@ export function levelChecklist({ map = [], doors = 0, boss = null, played = fals
     { id: 'enemy', label: 'Add something to fight', hint: 'Paint an enemy: the game\'s, or one of yours.', done: enemies > 0, fix: { brush: 'c' } },
     { id: 'danger', label: 'Add a danger', hint: 'Spikes (6) or molten slag (7) make the jumps count.', done: count(map, ch => '^v<>~'.includes(ch)) > 0, optional: true, fix: { brush: '^' } },
     { id: 'rest', label: 'Add a rest lamp', hint: 'A checkpoint that heals. Good before a hard part.', done: count(map, ch => ch === 'r') > 0, optional: true, fix: { brush: 'r' } },
-    { id: 'reward', label: 'Leave a reward', hint: 'A Vessel (+1 heart), a gun, a module, the Hook or a sign at the end.', done: count(map, ch => 'ogmkS'.includes(ch)) > 0, optional: true, fix: { brush: 'o' } },
+    { id: 'reward', label: 'Leave a reward', hint: 'A heart piece (3 make a heart), a gun, a module, the Hook or a sign at the end.', done: count(map, ch => 'ogmkS'.includes(ch)) > 0, optional: true, fix: { brush: 'o' } },
     ...(boss ? [
       { id: 'boss-anchor', label: 'Place the Boss anchor', hint: (advice.find(a => a.brush === 'K') || {}).text || 'The boss hangs at the Boss anchor (K).', done: count(map, ch => ch === 'K') === 1, fix: { brush: 'K' } },
       { id: 'boss-gates', label: 'Close the arena with Boss gates', hint: 'Boss gates (G) across the doorways close while the fight runs.', done: count(map, ch => ch === 'G') > 0, fix: { brush: 'G' } },

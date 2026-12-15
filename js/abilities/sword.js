@@ -307,11 +307,14 @@ export function swordHeldPose(world) {
   return { ang: sl.ang + dir * SWORD.sweep * (2 * k - 1), flip: sl.flip };
 }
 
-export function renderSword(g, world) {
+// ownBlade: the hero's drawing holds and swings its own sword and draws its own slash trail from
+// it, so nothing is drawn here.
+export function renderSword(g, world, ownBlade = false) {
   const sl = world.sword.slash;
   if (!sl) return;
   const pv = weaponPivot(world.player);
   const blade = ART.weapon_sword[0], pose = swordHeldPose(world);
+  if (ownBlade) return;
   drawPivoted(g, blade, pv.x, pv.y, pose.ang, pose.flip, -1, -Math.floor(blade.height / 2));
   const img = frameAt('fx_slash', sl.t / SWORD.slashTime);
   drawPivoted(g, img, pv.x, pv.y, sl.ang, sl.flip, 0, -img.height / 2);

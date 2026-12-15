@@ -18,7 +18,7 @@
 //     or reload can never duplicate a reward; there is no currency and no corpse run
 //   - modules (capacity 3) are changed only at a rest
 import { TILE } from '../config.js';
-import { center, rand, pick } from '../core/math.js';
+import { center, norm, rand, pick } from '../core/math.js';
 import { play } from '../core/audio.js';
 import { Effects } from '../world/effects.js';
 import { createProps } from '../world/props.js';
@@ -67,9 +67,13 @@ const TOUCH = 16, INTERACT_R = 18;
 // sword damage, 1 per slash, so they keep their real HP; bosses and their parts also take normal
 // damage, and a shield still blocks. Grace is for that small fodder only: a foe the slash reached
 // cannot hurt by contact for SWORD_RULES.grace s, so the sword dash never carries the player into
-// a dying crawler. A living big foe gets NO grace: its swing, rush or touch hurts a player who
-// stands there spamming the sword (the grace once covered a whole 0.4 s sword cooldown).
-export const SWORD_RULES = { oneShot: true, oneShotMaxHp: 2, grace: 0.3 };
+// a dying crawler. A living big foe gets NO grace for a side hit: its swing, rush or touch hurts
+// a player who stands there spamming the sword (the grace once covered a whole 0.4 s sword
+// cooldown). The one exception is a living airborne foe struck from below by an upward slash
+// (onEnemyHit): the upward dash carries the player into it just as the dash invulnerability
+// expires, so that foe gets the grace and the player bounces down/away (underBounce) instead
+// of rising into it -- a hit from below never costs a heart from that foe's touch.
+export const SWORD_RULES = { oneShot: true, oneShotMaxHp: 2, grace: 0.3, underBounce: 260 };
 // A1 wake cradle clock (cradleTime): fresh A1 starts at 0, settles at 4 s. Visual only, never saved.
 export const CRADLE_SETTLE_TIME = 4;
 const CRADLE_CLICK_AT = 0.65;
@@ -249,9 +253,10 @@ export function startWorks(world, mode = 'continue', opts = {}) {
   // A developer run (the debug overlay, the editors' play-test) starts fresh in memory and never
   // clears the player's save.
   if (!data) { if (!opts.dev) clearSave(w); data = freshData(); }
-  const maxHp = HEALTH.max + data.taken.filter(t => t.startsWith('vessel:')).length;
+  const pieces = heartPieces(data.taken);
+  const maxHp = HEALTH.max + Math.floor(pieces / PIECES_PER_HEART);
   const run = {
-    hp: maxHp, maxHp,
+    hp: maxHp, maxHp, pieces, pieceFx: null,
     rest: data.rest, guns: new Set(data.guns), modules: new Set(data.modules), equipped: [...data.equipped],
     taken: new Set(data.taken), flags: new Set(data.flags), visited: new Set(data.visited), rests: new Set(data.rests),
     seenExits: new Set(data.seenExits), time: data.time, deaths: data.deaths, hits: data.hits, shieldUsed: data.shieldUsed, complete: data.complete, bestTime: data.bestTime != null ? data.bestTime : null,
@@ -421,6 +426,11 @@ function noteExits(run, info) {
   for (const d of info.doors) run.seenExits.add(`${info.id}>${d.to}`);
 }
 
+// Heart pieces (the 'o' pickups, saved as vessel:<room>:<c>,<r>): three make one new heart.
+export const PIECES_PER_HEART = 3;
+export const PIECE_FX_TIME = 1.2; // the HUD's flash when a piece is taken (s)
+export const heartPieces = (taken) => [...taken].filter(t => t.startsWith('vessel:')).length;
+
 function banner(run, title, sub = '', time = BANNER_TIME) { run.banner = { title, sub, t: time, max: time }; }
 
 // --- where to go next (MV-04 play-test: the C district and the final boss were never found) -----
@@ -442,10 +452,10 @@ export function objectives(run) {
   }
   if (!f.has('boss:clerk') && (v.has('C5') || v.has('C6'))) out.push({ room: 'C6', optional: true, text: "A lesser machine, the Clerk, keeps an office past the Conduit Throat (C6)." });
   else if (!f.has('boss:counterweight') && v.has('B4')) out.push({ room: 'B4', optional: true, text: 'Something heavy swings in the pit west of the Vertebral Lift. It guards a launcher.' });
-  else if (!f.has('boss:weighmaster') && v.has('A7')) out.push({ room: 'A7', optional: true, text: 'Something weighs a tithe in a hall off the bottom of the Freight Lift (A7). It keeps a Vessel.' });
-  else if (!f.has('boss:matron') && v.has('B3')) out.push({ room: 'B3', optional: true, text: 'Red thread runs under a door at the far east of the Repair Bay (B3). Someone mends there. She keeps a Vessel.' });
-  else if (!f.has('boss:abbess') && v.has('B1')) out.push({ room: 'B1', optional: true, text: 'A bell tolls behind the west wall at the foot of the spine (B1). A chapel; the Abbess keeps a Vessel.' });
-  else if (!f.has('boss:scrivener') && v.has('B1')) out.push({ room: 'B1', optional: true, text: 'A metronome ticks behind the east wall of the spine (B1), above the chapel door. Past its traps something writes. It keeps a Vessel.' });
+  else if (!f.has('boss:weighmaster') && v.has('A7')) out.push({ room: 'A7', optional: true, text: 'Something weighs a tithe in a hall off the bottom of the Freight Lift (A7). It keeps a heart piece.' });
+  else if (!f.has('boss:matron') && v.has('B3')) out.push({ room: 'B3', optional: true, text: 'Red thread runs under a door at the far east of the Repair Bay (B3). Someone mends there. She keeps a heart piece.' });
+  else if (!f.has('boss:abbess') && v.has('B1')) out.push({ room: 'B1', optional: true, text: 'A bell tolls behind the west wall at the foot of the spine (B1). A chapel; the Abbess keeps a heart piece.' });
+  else if (!f.has('boss:scrivener') && v.has('B1')) out.push({ room: 'B1', optional: true, text: 'A metronome ticks behind the east wall of the spine (B1), above the chapel door. Past its traps something writes. It keeps a heart piece.' });
   if (!out.length) out.push({ room: null, text: `Nothing is asked of you now. Rooms walked: ${v.size} of ${WORLDS.main.rooms.length}.` });
   return out;
 }
@@ -587,6 +597,23 @@ function retry(world) {
 }
 
 // --- modules ----------------------------------------------------------------------------
+// Was this foe struck from below by an upward sword slash? Living (hp > 0 once the
+// fodder one-shot in onEnemyHit has run), airborne, non-boss, mostly above the
+// player, slash aimed mostly up. The upward sword dash reaches a flyer overhead, hits it, then carries
+// the player on into it -- the dash invulnerability (0.125 s) expires before the dash
+// (0.15 s) and its exit momentum, and no grace covered a big foe -- so the player
+// took contact damage a few steps after a successful hit. Poised knockback on the foe
+// (lift resisted, flyer AI braking/steering back) never separated them in time.
+function hitFromBelow(world, e) {
+  if (e.hp <= 0 || e.target || e.grounded) return false;
+  const k = enemyKindDef(e.kind);
+  if (!k || k.boss || e.boss) return false;
+  const sl = world.sword && world.sword.slash;
+  if (!sl || sl.dir.y >= -0.5) return false;
+  const pc = center(world.player), ec = center(e), dy = pc.y - ec.y;
+  return dy > 0 && dy >= Math.abs(pc.x - ec.x) * 0.5;
+}
+
 function onEnemyHit(world, e, amount, source) {
   const run = world.works;
   if (!run) return;
@@ -596,6 +623,22 @@ function onEnemyHit(world, e, amount, source) {
   // even a staggered sword cannot cancel its telegraph or attack (js/entities/enemy.js).
   if (source === 'sword' && run.equipped.includes('edge') && !foePoised(e)) e.stunT = Math.max(e.stunT, MODULE_TUNING.swordStagger);
   else if (GUN_IDS.includes(source) && run.equipped.includes('gunjam') && !foePoised(e)) e.stunT = Math.max(e.stunT, MODULE_TUNING.gunStagger);
+  // Struck from below (see hitFromBelow): the foe cannot hurt by contact for the grace,
+  // and an airborne player bounces down/away from it instead of the upward dash (or the
+  // jump that carried them up) driving them into it. A slash that kills needs neither:
+  // the foe is already harmless, and the player passes through.
+  if (source === 'sword' && hitFromBelow(world, e)) {
+    e.swordSafeT = Math.max(e.swordSafeT || 0, SWORD_RULES.grace);
+    const p = world.player;
+    const ownMove = !p.ability || p.ability.kind === 'swordDash';
+    if (p.ability && p.ability.kind === 'swordDash') endAbility(p);
+    if (!p.grounded && ownMove) {
+      const pc = center(p), ec = center(e), d = norm(pc.x - ec.x, pc.y - ec.y);
+      p.vx = d.x * SWORD_RULES.underBounce;
+      p.vy = d.y * SWORD_RULES.underBounce;
+      p.jumping = false;
+    }
+  }
   if (run.boss && run.boss.impl.onHit) run.boss.impl.onHit(world, run.boss.st, e, amount, source);
 }
 
@@ -773,9 +816,20 @@ function collect(world, pk) {
     const m = MODULES[pk.module];
     banner(run, `MODULE: ${m.name.toUpperCase()}`, `Cost ${m.cost}. Fit it at a rest. ${m.text}`, 5);
   } else if (pk.item === 'vessel') {
-    run.maxHp += 1;
-    run.hp = run.maxHp;
-    banner(run, 'VESSEL', `The frame holds one more blow. Health ${run.maxHp}`, 4);
+    // A heart piece: three of them make one new heart.
+    run.pieces += 1;
+    const have = run.pieces % PIECES_PER_HEART || PIECES_PER_HEART, whole = have === PIECES_PER_HEART;
+    if (whole) {
+      run.maxHp += 1;
+      run.hp = run.maxHp;
+      banner(run, 'A NEW HEART', `Three pieces join. The frame holds one more blow. Health ${run.maxHp}`, 4.5);
+    } else {
+      run.hp = Math.min(run.maxHp, run.hp + 1);
+      const left = PIECES_PER_HEART - have;
+      banner(run, 'HEART PIECE', `${have} of ${PIECES_PER_HEART}. ${left === 1 ? 'One more piece makes' : `${left} more pieces make`} a new heart.`, 4);
+    }
+    run.banner.pieces = have;
+    run.pieceFx = { t: 0, have, whole };
   } else if (pk.item === 'hook') {
     run.hook.owned = true;
     run.hook.spent = 0;
@@ -816,6 +870,7 @@ const GUN_TEXT = {
 function hold(world, input, dt) {
   const run = world.works;
   // A banner waits behind a scene (the first room's card follows the awakening scene).
+  if (run.pieceFx && (run.pieceFx.t += dt) > PIECE_FX_TIME) run.pieceFx = null;
   if (run.banner && !(run.ui && run.ui.kind === 'scene')) { run.banner.t -= dt; if (run.banner.t <= 0) run.banner = null; }
   if (run.nextUp && !run.banner && !run.ui && !run.fade && (run.nextUp.wait -= dt) <= 0) { banner(run, run.nextUp.title, run.nextUp.sub, 5); run.nextUp = null; }
   if (run.ui) {
@@ -1005,7 +1060,7 @@ function afterStep(world, dt) {
   if (run.ringFlash) run.ringFlash = Math.max(0, run.ringFlash - dt);
   const slash = world.sword && world.sword.slash;
   for (const e of world.enemies) {
-    if (slash && slash.hit.has(e) && smallFodder(e)) e.swordSafeT = SWORD_RULES.grace; // fodder only: see SWORD_RULES
+    if (slash && slash.hit.has(e) && smallFodder(e)) e.swordSafeT = SWORD_RULES.grace; // fodder refresh (under-hits set theirs in onEnemyHit)
     if (e.swordSafeT > 0) { e.swordSafeT -= dt; continue; }
     if (!foeHurts(e)) continue;
     if (p.x < e.x + e.w - 1 && p.x + p.w > e.x + 1 && p.y < e.y + e.h - 1 && p.y + p.h > e.y + 1) {
