@@ -80,14 +80,14 @@ export function busGains() {
 export function setAudioOwner(v) { owner = !!v; }
 export function worksOwnsAudio() { return owner; }
 
-// The menu page (js/ui/pages.js row format). Levels: left / right change, confirm / click steps
-// up and wraps. Mutes: confirm / click / left / right toggle.
+// The menu page (js/ui/pages.js row format). Levels: left / right change (hold repeats), click or
+// drag the bar to set directly, confirm steps up and wraps. Mutes: confirm / click / left / right toggle.
 const bar = v => `${'■'.repeat(v)}${'□'.repeat(10 - v)} ${String(v * 10).padStart(3)}%`;
 export function worksAudioRows() {
   ensure();
   const rows = [];
   for (const b of AUDIO_BUSES) {
-    rows.push({ label: LABEL[b], value: AUDIO.mutes[b] ? `MUTED ${String(AUDIO.levels[b] * 10).padStart(3)}%` : bar(AUDIO.levels[b]), adjust: dir => stepLevel(b, dir), run: () => stepLevel(b, 1, true), help: `${HELP[b]} Left / right to change; confirm or click steps up (past 100% back to 0).` });
+    rows.push({ label: LABEL[b], value: AUDIO.mutes[b] ? `MUTED ${String(AUDIO.levels[b] * 10).padStart(3)}%` : bar(AUDIO.levels[b]), adjust: dir => stepLevel(b, dir), set: v => AUDIO.levels[b] !== v && setLevel(b, v), run: () => stepLevel(b, 1, true), help: `${HELP[b]} Left / right (hold to repeat), or click and drag the bar.` });
   }
   for (const b of AUDIO_BUSES) {
     rows.push({ label: `Mute ${b === 'master' ? 'all' : LABEL[b].toLowerCase()}`, value: AUDIO.mutes[b] ? 'ON' : 'OFF', adjust: () => toggleMute(b), run: () => toggleMute(b), help: b === 'master' ? 'Silences The Unending Works without changing the levels.' : `Silences ${LABEL[b].toLowerCase()} without changing its level.` });

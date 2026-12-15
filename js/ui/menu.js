@@ -339,9 +339,30 @@ function updateOptions(menu, input, world, actions) {
   };
   if (input.pressed('back') || input.pressed('menu')) { goBack(); return; }
   if (!row) return;
-  if (row.adjust && (input.pressed('menuLeft') || input.pressed('menuRight'))) {
-    row.adjust(input.pressed('menuLeft') ? -1 : 1);
-    play('menuMove');
+  // Left / right: one step on the press, then repeats while held (speeding up after a second), so a
+  // fine value such as the stick deadzone (steps of 0.01) never needs a click per step.
+  const isHeld = a => (input.held ? input.held(a) : input.pressed(a));
+  const dirHeld = isHeld('menuLeft') ? -1 : isHeld('menuRight') ? 1 : 0;
+  if (!dirHeld || input.pressed('menuLeft') || input.pressed('menuRight')) menu.repeat = dirHeld ? { dir: dirHeld, t: 0 } : null;
+  else if (menu.repeat) menu.repeat.t++;
+  if (row.adjust && menu.repeat && dirHeld) {
+    const t = menu.repeat.t;
+    if (t === 0 || (t >= 22 && (t - 22) % 3 === 0)) {
+      row.adjust(dirHeld, t >= 70 ? 5 : 1);
+      play('menuMove');
+    }
+    if (t === 0) return;
+  }
+  // Mouse: press on a level meter and drag; the level follows the pointer (no click per step).
+  if (menu.drag != null && !(input.down && input.down.has('Mouse0'))) menu.drag = null;
+  if (input.pressed('click') && hit && hit.meter && rows[hit.index].set) { menu.cursor = hit.index; menu.drag = hit.index; }
+  if (menu.drag != null) {
+    const h = menu.hits[menu.drag], r = rows[menu.drag];
+    if (h && h.meter && r && r.set) {
+      const dpr = typeof devicePixelRatio === 'number' ? devicePixelRatio : 1;
+      const level = Math.max(0, Math.min(10, Math.round((input.mouseX * dpr - h.meter.x) / h.meter.w * 10)));
+      if (r.set(level)) play('menuMove');
+    }
     return;
   }
   const clicked = input.pressed('click') && hit;
@@ -571,7 +592,11 @@ function drawRows(ctx, screen, menu, title, rows, size, { wide = 200, at = null,
         glyphRow(ctx, S, kn, keysR - kw, gy, size, { h: gh, lit: false });
         glyphRow(ctx, S, names(sp[1]), padL, gy, size, { pad: true, h: gh });
       }
-    } else if (row.value !== undefined && row.value !== null) drawValue(ctx, S, String(row.value), right, top, lh, size, { selected });
+    } else if (row.value !== undefined && row.value !== null) {
+      const vs = String(row.value), w = drawValue(ctx, S, vs, right, top, lh, size, { selected });
+      // A level meter is also a slider: remember where its cells are so the mouse can set it directly.
+      if ((METER.test(vs) || MUTED.test(vs)) && w) hit.meter = { x: right - w, w: w - 5 * u - ctx.measureText('MUTED').width };
+    }
     return hit;
   });
   return { x, y, width, height };

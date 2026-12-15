@@ -3,7 +3,7 @@
 //   { label, value?, adjust?(dir), run?(), page?, action?, confirm?, help?, dim?, header? }
 // Values are read live; changes apply immediately and are saved (settings) or are session-only
 // (developer tools). Only options that really do something are listed.
-import { SETTINGS, SCHEMA, stepSetting, resetSettings, resetControls } from '../core/settings.js';
+import { SETTINGS, SCHEMA, stepSetting, setSetting, resetSettings, resetControls } from '../core/settings.js';
 import { REMAPPABLE, ACTION_LABELS, bindingOf, codeName } from '../core/input.js';
 import { worksOwnsAudio, worksAudioRows } from '../works/audio/settings.js';
 
@@ -14,7 +14,9 @@ const bar = v => `${'■'.repeat(v)}${'□'.repeat(10 - v)} ${String(v * 10).pad
 function setting(key, label, help, fmt) {
   const d = SCHEMA[key];
   const show = fmt || (d.type === 'bool' ? ON : d.type === 'level' ? bar : UP);
-  return { label, value: show(SETTINGS[key]), adjust: dir => stepSetting(key, dir), help };
+  const row = { label, value: show(SETTINGS[key]), adjust: dir => stepSetting(key, dir), help };
+  if (d.type === 'level') row.set = v => SETTINGS[key] !== v && setSetting(key, v);
+  return row;
 }
 
 // Key and button names per remappable action, padded to shared column widths (the menu font is
@@ -101,7 +103,7 @@ const PAGES = {
           help: 'Enter / A, then press a key or button to replace the first binding. Used bindings swap.',
         };
       }),
-      { label: 'Stick deadzone', value: actions.deadzone().toFixed(2), adjust: dir => actions.setDeadzone(dir), help: 'Right-stick aim deadzone. Raise it if aim drifts when you let go.' },
+      { label: 'Stick deadzone', value: actions.deadzone().toFixed(2), adjust: (dir, n = 1) => actions.setDeadzone(dir * n), help: 'Right-stick aim deadzone. Hold left / right to change it quickly. Raise it if aim drifts when you let go.' },
       { label: 'Restore control defaults', confirm: 'Restore all key and button bindings and the stick deadzone?', run: () => { resetControls(); actions.resetStick(); }, help: 'Default keys, buttons and stick settings.' },
     ],
   }),
