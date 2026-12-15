@@ -599,10 +599,10 @@ test('B1 Overlook Spine sim: doors and foes spawn cleanly, no pickups or props',
   assert.deepEqual(s.world.level.gates, [], 'B1 has no gates');
   assert.equal(s.world.level.gatesOpen, true, 'B1 gatesOpen spawns true');
   assertDoorsInclude(s, 'B1', ['A7', 'B2', 'B8', 'C13']);
-  // Foes: 5 eyes, 2 flayers, 4 hanged, 7 salvagers, 9 trackers, 3 pistons, 1 choir.
+  // Foes: 6 eyes, 2 flayers, 7 hanged, 7 salvagers, 5 trackers, 4 pistons.
   assertFoesSpawnCleanly(s, 'B1', {
-    wk_eye: 5, wk_flayer: 2, wk_hanged: 4, wk_salvager: 7,
-    wk_tracker: 9, wk_piston: 3, wk_choir: 1,
+    wk_eye: 6, wk_flayer: 2, wk_hanged: 7, wk_salvager: 7,
+    wk_tracker: 5, wk_piston: 4,
   });
 });
 
