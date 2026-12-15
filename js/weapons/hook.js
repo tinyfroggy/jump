@@ -21,11 +21,14 @@ function snapToAnchor(level, p, anchor) {
 
 function climbLip(level, p, side) {
   if (!side || !level.rectHitsSolid(p.x + side, p.y, p.w, p.h)) return;
+  // Climbing onto the ledge is local up: world-up normally, world-down under
+  // flipped gravity (onto the underside of a ceiling-side ledge).
+  const gs = p.gravSign === -1 ? -1 : 1;
   for (let k = 1; k <= TUNING.lipReach; k++) {
-    if (level.rectHitsSolid(p.x, p.y - k, p.w, p.h)) return;
+    if (level.rectHitsSolid(p.x, p.y - gs * k, p.w, p.h)) return;
     const x = p.x + side * TUNING.lipStep;
-    if (!level.rectHitsSolid(x, p.y - k, p.w, p.h)) {
-      p.y -= k;
+    if (!level.rectHitsSolid(x, p.y - gs * k, p.w, p.h)) {
+      p.y -= gs * k;
       p.x = x;
       return;
     }
@@ -50,7 +53,10 @@ function createPull(st) {
       if (p.bufferT > 0) {
         p.ability = null;
         dropHook(st);
-        p.vy = Math.min(p.vy, -MOVE.jumpV * TUNING.slingshot);
+        // Slingshot away from the gravity ground (local up): world-up normally,
+        // world-down toward/away from the ceiling when gravity is flipped.
+        const gs = p.gravSign === -1 ? -1 : 1;
+        p.vy = gs * Math.min(p.vy * gs, -MOVE.jumpV * TUNING.slingshot);
         p.bufferT = 0;
         return false;
       }

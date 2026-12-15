@@ -183,6 +183,20 @@ test('P3: an RPG blast aligned with fast flight never leaves speed above MAX_SPE
   assert.ok(Math.abs(p.vy / p.vx - -768.4 / 1157.6) < 0.01, 'blast direction preserved by the cap');
 });
 
+test('rpg blast under flipped gravity: the launch bias follows the gravity side (sibling of P2-4)', () => {
+  // A blast beside the player launches with an "up" bias: world-up normally,
+  // world-down (away from the ceiling ground) when gravity is flipped.
+  for (const [gravSign, want] of [[1, -1], [-1, 1]]) {
+    const s = settled();
+    const p = s.p;
+    p.gravSign = gravSign; p.vx = 0; p.vy = 0; p.grounded = false;
+    const cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+    explode(s.world, cx - 12, cy, 'surface'); // blast due left of centre: the bias alone decides vy
+    assert.equal(s.world.lastBlast.moved, true, `gravSign ${gravSign}: blast moved the player`);
+    assert.ok(Math.sign(p.vy) === want, `gravSign ${gravSign}: vy=${p.vy.toFixed(1)} (bias toward local up)`);
+  }
+});
+
 test('rpg: hitting only an enemy in mid-air does not push the player', () => {
   const s = makeSim('t_rpgimp');
   const d = s.world.enemies[0];
@@ -266,6 +280,58 @@ test('mg: reloads fully on the ground', () => {
   s.input.release('fire');
   s.step(Math.round((MACHINEGUN.reloadDelay + 50 * MACHINEGUN.reload + 0.2) / STEP));
   assert.equal(s.p.charges.machinegun, 50);
+});
+
+test('P2-4: hook slingshot launches away from the gravity ground under flipped gravity', () => {
+  // Mirror of probe5: hook the ceiling, press jump while pulling. Normal gravity
+  // slingshots up (vy<0); flipped, the same launcher must slingshot world-down
+  // (vy>0, away from the ceiling that is now the ground), not into it.
+  for (const [gravSign, want] of [[1, -1], [-1, 1]]) {
+    const s = makeSim('flat');
+    const p = s.p;
+    p.gravSign = gravSign;
+    p.x = 30 * TILE; p.y = 48; p.vx = 0; p.vy = 0;
+    s.select('hook');
+    s.aim(0, -1);
+    s.input.hold('fire');
+    let pulled = false;
+    for (let i = 0; i < 120 && !pulled; i++) { s.step(1); pulled = !!(p.ability && p.ability.kind === 'hookPull'); }
+    s.input.release('fire');
+    assert.ok(pulled, `gravSign ${gravSign}: hook latched and pulling`);
+    s.input.tap('jump'); s.input.hold('jump');
+    s.step(1);
+    s.input.release('jump');
+    assert.ok(Math.sign(p.vy) === want && Math.abs(p.vy) > 150, `gravSign ${gravSign}: vy after slingshot ${p.vy.toFixed(1)}`);
+    assert.equal(p.ability, null, `gravSign ${gravSign}: pull released`);
+  }
+});
+
+test('hook climbLip under flipped gravity: arrival lands on the underside of a ceiling ledge', () => {
+  // Flipped analogue of hooking onto a ledge lip: a block hangs from the ceiling
+  // (col 40, rows 1-3, underside y=64). The player, hanging on the ceiling,
+  // hooks its lower corner; the arrival lip-climb must step world-down onto
+  // the underside (the local "top" of that ledge), not world-up.
+  defineLevel('t_lipflip', {
+    cols: 80, rows: 40,
+    solids: [[0, 0, 79, 0], [0, 0, 0, 39], [79, 0, 79, 39], [0, 36, 79, 39], [40, 1, 40, 3]],
+    spawn: { x: 26 * TILE, bottom: TILE },
+  });
+  const s = makeSim('t_lipflip');
+  const p = s.p;
+  p.gravSign = -1; p.x = 26 * TILE; p.y = 16; p.vx = 0; p.vy = 0; p.grounded = false;
+  s.step(3);
+  assert.ok(p.grounded, 'hanging on the ceiling');
+  s.select('hook');
+  const c = s.center();
+  s.aim(40 * TILE + 2 - c.x, 64 - 2 - c.y);
+  s.input.tap('fire');
+  let pulled = false;
+  for (let i = 0; i < 600 && !(pulled && !p.ability); i++) { s.step(1); if (p.ability?.kind === 'hookPull') pulled = true; }
+  assert.ok(pulled, 'hook latched and pulled');
+  s.step(120);
+  assert.ok(Math.abs(p.y - 64) < 1, `hanging on the ledge underside y=${p.y.toFixed(1)} (expect 64)`);
+  assert.ok(p.x + p.w / 2 >= 40 * TILE, `over the hanging block (centre col ${((p.x + p.w / 2) / TILE).toFixed(1)})`);
+  assert.ok(p.grounded, 'standing (hanging) on the underside');
 });
 
 test('mg: switching away stops the slow fall and keeps the ammo count', () => {

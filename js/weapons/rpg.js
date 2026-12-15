@@ -18,10 +18,13 @@ function blastPlayer(p, x, y) {
   if (d.len >= TUNING.radius) return false;
   const t = 1 - d.len / TUNING.radius;
   const strength = TUNING.minPush + (TUNING.maxPush - TUNING.minPush) * t;
-  const dir = d.len < 3 ? { x: 0, y: -1 } : d;
+  // The launch bias and the falling-cancel are judged in the gravity frame
+  // (local up): world-up normally, world-down when gravity is flipped.
+  const gs = p.gravSign === -1 ? -1 : 1;
+  const dir = d.len < 3 ? { x: 0, y: -gs } : d;
   const ix = dir.x * strength;
-  const iy = dir.y * strength - TUNING.upBias * t;
-  if (iy < 0 && p.vy > 0) p.vy = 0;
+  const iy = dir.y * strength - gs * TUNING.upBias * t;
+  if (iy * gs < 0 && p.vy * gs > 0) p.vy = 0;
   if (Math.sign(ix) !== Math.sign(p.vx)) p.vx *= TUNING.counterKeep;
   p.vx += ix;
   p.vy += iy;
