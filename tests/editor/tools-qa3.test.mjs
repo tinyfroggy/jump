@@ -210,6 +210,59 @@ test('tools QA3: the map author refuses custom data with version != 1 (D3-3 sibl
   }
 });
 
+test('tools QA3: pre-push runs the pushed commit\'s checker, and refuses loudly when it has none (D3-10)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-qa3-hook-'));
+  const repo = join(dir, 'repo');
+  mkdirSync(join(repo, 'tools'), { recursive: true });
+  const marker = join(dir, 'marker.txt');
+  const checker = verdict => `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(marker)}, ${JSON.stringify(verdict)} + ' ' + process.argv.slice(2).join(' '));\nprocess.exit(${verdict === 'COMMITTED' ? 0 : 9});\n`;
+  const git = (...a) => spawnSync('git', a, { cwd: repo, encoding: 'utf8' });
+  const hook = refs => spawnSync('sh', [join(ROOT, '.githooks/pre-push')], { cwd: repo, input: refs, encoding: 'utf8', timeout: 60000 });
+  const ZERO = '0'.repeat(40);
+  try {
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 'qa3@example.invalid');
+    git('config', 'user.name', 'QA3');
+    writeFileSync(join(repo, 'tools/check.mjs'), checker('COMMITTED'));
+    git('add', 'tools/check.mjs');
+    git('commit', '-qm', 'with checker');
+    const sha = git('rev-parse', 'HEAD').stdout.trim();
+    const ref = `refs/heads/fix/x ${sha} refs/heads/fix/x ${ZERO}\n`;
+
+    // Checker deleted from the working tree (uncommitted): the push must still be
+    // checked with the pushed commit's checker, not silently skipped.
+    rmSync(join(repo, 'tools/check.mjs'));
+    let r = hook(ref);
+    assert.equal(r.status, 0, `deleted working-tree checker does not skip the check:\n${r.stdout}${r.stderr}`);
+    assert.match(readFileSync(marker, 'utf8'), /^COMMITTED/, 'the committed checker ran');
+
+    // Checker weakened in the working tree (uncommitted, would fail): the pushed
+    // commit's checker is still the one that runs.
+    writeFileSync(join(repo, 'tools/check.mjs'), checker('WORKINGTREE'));
+    r = hook(ref);
+    assert.equal(r.status, 0, `working-tree checker edits do not weaken the gate:\n${r.stdout}${r.stderr}`);
+    assert.match(readFileSync(marker, 'utf8'), /^COMMITTED/, 'the committed checker ran, not the working-tree one');
+
+    // A commit with no checker at all: refuse loudly, never a silent pass.
+    git('checkout', '-q', '--', 'tools/check.mjs');
+    git('rm', '-q', 'tools/check.mjs');
+    writeFileSync(join(repo, 'file.txt'), 'no checker here\n');
+    git('add', 'file.txt');
+    git('commit', '-qm', 'drop checker');
+    const bareSha = git('rev-parse', 'HEAD').stdout.trim();
+    r = hook(`refs/heads/fix/y ${bareSha} refs/heads/fix/y ${ZERO}\n`);
+    assert.notEqual(r.status, 0, `a commit without the checker is not pushed unchecked:\n${r.stdout}${r.stderr}`);
+    assert.match(`${r.stdout}${r.stderr}`, /check\.mjs/, 'the refusal names the missing checker');
+
+    // Pushing to main stays blocked even with no checker anywhere.
+    r = hook(`refs/heads/fix/y ${bareSha} refs/heads/main ${ZERO}\n`);
+    assert.equal(r.status, 1, 'main target blocked');
+    assert.match(`${r.stdout}${r.stderr}`, /not allowed/, 'main refusal is named');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('tools QA3: a dev server that cannot listen says so in one plain line, no stack (D3-11 serve)', async () => {
   const port = await freePort();
   const holder = createServer();

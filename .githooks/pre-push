@@ -1,7 +1,10 @@
 #!/bin/sh
 # JUMP: no direct pushes to main or original. Push your topic branch and open a PR (see AGENTS.md).
-# Every branch you push is checked first with `node tools/check.mjs` (about a minute): the tests,
-# the door audit, room ids against main and open PRs, and no generated or personal files.
+# Every branch you push is checked first with the pushed commit's own `tools/check.mjs` (about a
+# minute): the tests, the door audit, room ids against main and open PRs, and no generated or
+# personal files. The checker is extracted from the commit being pushed, never taken from the
+# working tree, so deleting or weakening tools/check.mjs locally cannot green-light a push; a
+# commit with no checker is refused loudly instead of silently skipped.
 # If a check fails, nothing is pushed: fix it, commit, and push again.
 refs=$(cat)
 for target in $(printf '%s\n' "$refs" | awk '{print $3}'); do
@@ -11,15 +14,26 @@ for target in $(printf '%s\n' "$refs" | awk '{print $3}'); do
       exit 1 ;;
   esac
 done
-[ -f tools/check.mjs ] || exit 0
 printf '%s\n' "$refs" | while read -r local_ref local_sha remote_ref remote_sha; do
   [ -n "$local_sha" ] || continue
   case "$local_sha" in *[!0]*) ;; *) continue ;; esac   # deleting a branch
   case "$remote_ref" in refs/heads/pr-pictures) continue ;; refs/heads/*) ;; *) continue ;; esac
   [ "$local_sha" = "$remote_sha" ] && continue                                     # nothing new
-  echo "JUMP: checking ${remote_ref#refs/heads/} before pushing (node tools/check.mjs)" >&2
-  node tools/check.mjs --at "$local_sha" --branch "${remote_ref#refs/heads/}" </dev/null >&2 || {
+  echo "JUMP: checking ${remote_ref#refs/heads/} before pushing (the pushed commit's tools/check.mjs)" >&2
+  if ! git cat-file -e "$local_sha:tools/check.mjs" 2>/dev/null; then
+    echo "JUMP: tools/check.mjs is not in the commit being pushed, so it cannot be checked. Refusing to push unchecked: rebase onto a current main (which has the checker) and push again." >&2
+    exit 1
+  fi
+  tmp=$(mktemp -d) || { echo "JUMP: could not make a temporary folder to extract the checker into." >&2; exit 1; }
+  if ! git archive "$local_sha" tools 2>/dev/null | tar -x -C "$tmp"; then
+    echo "JUMP: could not extract tools/check.mjs from the commit being pushed. Refusing to push unchecked." >&2
+    rm -rf "$tmp"
+    exit 1
+  fi
+  node "$tmp/tools/check.mjs" --at "$local_sha" --branch "${remote_ref#refs/heads/}" </dev/null >&2 || {
     echo "JUMP: the checks failed, so nothing was pushed. Fix the problem above, commit, and push again." >&2
+    rm -rf "$tmp"
     exit 1
   }
+  rm -rf "$tmp"
 done
