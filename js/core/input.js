@@ -205,7 +205,13 @@ export class Input {
       if (BLOCKED_KEYS.has(e.code)) e.preventDefault();
     });
     addEventListener('keyup', e => this.down.delete(e.code));
-    addEventListener('blur', () => this.down.clear());
+    addEventListener('blur', () => this.clearHeld());
+    // A tab switch hides the document without blurring the window, and the keyup / mouseup
+    // goes to the other tab: drop held keys and mouse buttons here too, or the hero keeps
+    // running / firing on return. Gamepad codes need nothing: poll() re-derives them.
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', () => { if (document.hidden) this.clearHeld(); });
+    }
     addEventListener('mouseup', e => this.down.delete(`Mouse${e.button}`));
     canvas.addEventListener('mousemove', e => this.mouseMove(e.clientX, e.clientY));
     canvas.addEventListener('mousedown', e => {
@@ -252,6 +258,12 @@ export class Input {
   press(code) {
     if (!this.down.has(code)) { this.justPressed.add(code); this.lastPress = code; }
     this.down.add(code);
+  }
+
+  // Forget every held key / mouse button (window blur, tab hidden). A pad button still
+  // physically held is re-added by the next poll(), so pad state needs nothing here.
+  clearHeld() {
+    this.down.clear();
   }
 
   held(action) {
