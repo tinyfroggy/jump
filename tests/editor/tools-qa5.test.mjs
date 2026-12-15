@@ -1,0 +1,154 @@
+// QA campaign 5 (tools): D5-1..D5-18 regressions for the dev server and the
+// developer tools. Each test names the finding it pins; plain node:test only.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer, connect } from 'node:net';
+import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { auditRoom, auditAll } from '../../tools/works/door-audit.mjs';
+import { badAddedFile, isPersonalLine, personalInCommit, scrubPersonal } from '../../tools/works/personal.mjs';
+import { stripPersonal } from '../../editor/shared/share.js';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const run = (script, args = [], opts = {}) => spawnSync(process.execPath, [script, ...args],
+  { cwd: ROOT, encoding: 'utf8', timeout: 60000, ...opts });
+const out = r => `${r.stdout || ''}${r.stderr || ''}`;
+const noStack = s => assert.doesNotMatch(s, /\n\s+at\s+\S+.*:\d+:\d+/, `no stack trace:\n${s}`);
+
+function personalRepo() {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-qa5-personal-'));
+  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const ok = (...a) => { const r = git(...a); assert.equal(r.status, 0, `git ${a.join(' ')}: ${r.stderr}`); return r.stdout.trim(); };
+  ok('init', '-q', '-b', 'main'); ok('config', 'user.email', 'qa5@example.invalid'); ok('config', 'user.name', 'QA5');
+  return { dir, git, ok, sha: () => ok('rev-parse', 'HEAD'), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
+function sealMain(repo) {
+  repo.ok('add', '-A'); repo.ok('commit', '-qm', 'main');
+  repo.ok('update-ref', 'refs/remotes/origin/main', repo.sha());
+  repo.ok('checkout', '-qb', 'topic');
+}
+
+// D5-4: a commit whose personal hits exceed the default 1 MB spawn buffer must
+// fail by name, quickly — never hang check / pre-push / merge-pr forever.
+test('tools QA5: personalInCommit returns on >1 MB of grep hits instead of hanging (D5-4)', { timeout: 60000 }, () => {
+  const repo = personalRepo();
+  try {
+    writeFileSync(join(repo.dir, 'base.txt'), 'clean\n'); sealMain(repo);
+    const lines = Array.from({ length: 20000 }, (_, i) => `line ${i} /home/user${i}/secret.txt bob${i}@example.com`);
+    writeFileSync(join(repo.dir, 'big.txt'), lines.join('\n') + '\n');
+    repo.ok('add', '-A'); repo.ok('commit', '-qm', 'big personal file');
+    const r = personalInCommit(repo.dir, repo.sha());
+    assert.equal(r.ok, false, 'big personal file fails the step');
+    assert.ok(r.personal.length > 1000, `personal lines reported (${r.personal.length})`);
+    // Never throws, even for a garbage sha (the D5-3 interaction).
+    const bad = personalInCommit(repo.dir, '-h^{commit}');
+    assert.equal(bad.ok, false, 'garbage sha is a named failure, not a throw');
+    assert.match(bad.error || '', /origin\/main|commit|check/i, `names the problem: ${JSON.stringify(bad)}`);
+  } finally { repo.cleanup(); }
+});
+
+// D5-5: only lines this change introduces are flagged. A pre-existing personal
+// line in a file the branch merely touches (or purely renames) is history.
+test('tools QA5: personalInCommit flags only introduced lines, not pre-existing ones in touched files (D5-5)', () => {
+  const repo = personalRepo();
+  try {
+    writeFileSync(join(repo.dir, 'touched.txt'), 'clean line one\nsee /home/alice/secret.txt for details\nclean three\n');
+    writeFileSync(join(repo.dir, 'renamed.txt'), 'hello /home/bob/secret.txt\n');
+    sealMain(repo);
+    // Unrelated edit to touched.txt + a pure rename: no personal line introduced.
+    writeFileSync(join(repo.dir, 'touched.txt'),
+      readFileSync(join(repo.dir, 'touched.txt'), 'utf8').replace('clean line one', 'clean line ONE'));
+    repo.ok('mv', 'renamed.txt', 'renamed2.txt');
+    repo.ok('add', '-A'); repo.ok('commit', '-qm', 'unrelated edit and pure rename');
+    const clean = personalInCommit(repo.dir, repo.sha());
+    assert.equal(clean.ok, true, `pre-existing lines are not this branch's doing: ${JSON.stringify(clean).slice(0, 400)}`);
+    assert.deepEqual(clean.personal, []);
+    // Introducing a new personal line still fails.
+    writeFileSync(join(repo.dir, 'introduced.txt'), 'see /home/carol/secret.txt\n');
+    repo.ok('add', '-A'); repo.ok('commit', '-qm', 'introduce a personal line');
+    const bad = personalInCommit(repo.dir, repo.sha());
+    assert.equal(bad.ok, false, 'a newly introduced personal line is flagged');
+    assert.ok(bad.personal.length && bad.personal.join('\n').includes('carol'), `names the introduced line: ${JSON.stringify(bad.personal).slice(0, 300)}`);
+  } finally { repo.cleanup(); }
+});
+
+// D5-6: a symlink whose target is an absolute home path is personal data,
+// whether it typechanges over a regular file or is newly added.
+test('tools QA5: personalInCommit flags symlinks to home paths (D5-6)', () => {
+  const repo = personalRepo();
+  try {
+    writeFileSync(join(repo.dir, 'linkfile'), 'clean placeholder\n');
+    writeFileSync(join(repo.dir, 'base.txt'), 'clean\n');
+    sealMain(repo);
+    // Typechange: regular file replaced by a symlink to a home path.
+    rmSync(join(repo.dir, 'linkfile'));
+    symlinkSync('/home/alice/secret.txt', join(repo.dir, 'linkfile'));
+    repo.ok('add', '-A'); repo.ok('commit', '-qm', 'replace file with symlink to a home path');
+    const t = personalInCommit(repo.dir, repo.sha());
+    assert.equal(t.ok, false, `typechange to a home symlink flagged: ${JSON.stringify(t).slice(0, 300)}`);
+    // Newly added symlink to a home path.
+    repo.ok('reset', '-q', '--hard', 'origin/main'); repo.ok('clean', '-fdxq');
+    symlinkSync('/home/alice/secret.txt', join(repo.dir, 'newlink'));
+    repo.ok('add', '-A'); repo.ok('commit', '-qm', 'add symlink to a home path');
+    const a = personalInCommit(repo.dir, repo.sha());
+    assert.equal(a.ok, false, `added home symlink flagged: ${JSON.stringify(a).slice(0, 300)}`);
+    assert.ok(a.personal.join('\n').includes('/home/alice/secret.txt'), `names the target: ${JSON.stringify(a.personal).slice(0, 300)}`);
+  } finally { repo.cleanup(); }
+});
+
+// D5-17: personal shapes catch non-ASCII-first usernames, ~/%/+ first
+// characters, relative forms, and UNC / backslash / drive-relative Windows
+// forms — in the detector and the scrubber (and the share/package siblings).
+test('tools QA5: personal shapes catch unicode, ~/+/-%-first, relative and windows forms (D5-17)', () => {
+  const lines = [
+    '/home/école/secret.txt',
+    '/Users/Émile/secret.txt',
+    '/home/~bob/secret.txt',
+    '/home/%bob/secret.txt',
+    '/home/+bob/secret.txt',
+    'home/bob/secret.txt',
+    'see home/bob/secret.txt end',
+    '\\Users\\bob\\secret.txt',
+    '\\\\server\\Users\\bob\\secret.txt',
+    'C:Users\\bob\\secret.txt',
+    'C:\\Users\\josé\\secret.txt',
+    'file:///home/école/secret.txt',
+  ];
+  for (const line of lines) {
+    assert.equal(isPersonalLine(line), true, `flags: ${line}`);
+    const scrubbed = scrubPersonal(line);
+    assert.equal(isPersonalLine(scrubbed), false, `scrubbed clean: ${line} -> ${scrubbed}`);
+    assert.doesNotMatch(scrubbed, /bob|école|Émile|josé|secret/, `${line} -> ${scrubbed} leaves a tail`);
+  }
+  for (const line of [
+    'press Home for help',
+    'see /home/<name>/file for the pattern',
+    'homework is due',
+    'see https://example.com/home/bob/page for details',
+  ]) assert.equal(isPersonalLine(line), false, `must not flag: ${line}`);
+  // Sibling in the share-file stripper.
+  const stripped = stripPersonal('see /home/école/secret.txt and C:Users\\bob\\x.txt and \\Users\\carol\\y.txt end');
+  assert.doesNotMatch(stripped, /école|bob|carol|secret/, `share stripper removes windows/unicode paths: ${stripped}`);
+  // Sibling in the delivery packer's scrubber (tools/works/package.py).
+  const py = spawnSync('python3', ['-c',
+    'import importlib.util; s=importlib.util.spec_from_file_location("pkg", "tools/works/package.py"); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); print(m.scrub(b"/home/\\xc3\\xa9cole/secret.txt C:Users\\\\bob\\\\x.txt \\\\Users\\\\carol\\\\y.txt home/dave/secret.txt").decode())'],
+    { cwd: ROOT, encoding: 'utf8', timeout: 30000 });
+  assert.equal(py.status, 0, `package.py scrub runs: ${py.stderr}`);
+  // package.py replaces only the user-name segment (its `<home>`), leaving file tails.
+  assert.doesNotMatch(py.stdout, /école|bob|carol|dave/, `package.py scrub removes the same shapes: ${py.stdout}`);
+});
+
+// D5-18: a placeholder-shaped sequence already in the input must survive
+// scrubPersonal untouched (and URLs stay verbatim).
+test('tools QA5: scrubPersonal placeholder collision does not corrupt crafted content (D5-18)', () => {
+  for (const input of [
+    'x\u00010\u0002 https://example.com/a',
+    'pre https://example.com/a mid \u00010\u0002 post',
+  ]) assert.equal(scrubPersonal(input), input, `unchanged: ${JSON.stringify(input)} -> ${JSON.stringify(scrubPersonal(input))}`);
+  assert.equal(scrubPersonal('see /home/bob/secret.txt and https://example.com/a'),
+    'see ~/ and https://example.com/a', 'real scrubbing still works beside a URL');
+});

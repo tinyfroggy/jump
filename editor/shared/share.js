@@ -26,7 +26,9 @@ const clone = o => JSON.parse(JSON.stringify(o));
 const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
 
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
-const PATH_RE = /(?:[A-Za-z]:\\[^\s"'<>]+|\/(?:home|Users|tmp|var|etc)\/[^\s"'<>]+)/g;
+// Home paths in either slash direction (a backslash or drive-relative form counts
+// too, D5-17's sibling here), plus a relative home-or-Users path at a word boundary.
+const PATH_RE = /(?:[A-Za-z]:[/\\]*Users[/\\][^\s"'<>]+|[A-Za-z]:\\[^\s"'<>]+|[/\\](?:home|Users|tmp|var|etc)[/\\][^\s"'<>]+|(?<![\w./\\-])(?:home|Users)[/\\][^\s"'<>]+)/g;
 
 // Remove anything personal from a value: e-mail addresses and file paths in strings go,
 // and keys that look like paths / addresses are dropped entirely.

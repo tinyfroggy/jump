@@ -10,7 +10,10 @@
 //   isPersonalLine(line)   a text line carrying an email address or a home-folder path
 //                          (/home/<name>/, /Users/<name>/, or a drive Users folder with
 //                          either slash, with or without a trailing slash), in any case
-//                          and with repeated slashes. Web URLs are exempt (the packer
+//                          and with repeated slashes. User names may start with a
+//                          non-ASCII letter or ~/%/+ (D5-17), backslash separators and
+//                          a relative home-or-Users path at a word boundary count too.
+//                          Web URLs are exempt (the packer
 //                          keeps them verbatim); file: URLs are not. The repo's one
 //                          public bot address (noreply@anthropic.com, in the package
 //                          verifiers' allowlists) is not personal data and passes; test
@@ -21,12 +24,17 @@
 //                          URLs and glued paths (a/home/…) are home paths and are scrubbed.
 //   personalInCommit(root, sha)
 //                          the check step itself: fails (never throws) when origin/main
-//                          is missing, flags bad added paths, and greps only the files
-//                          this change touches (added, modified or renamed) — personal
-//                          strings already on main are history, not this branch's doing.
-//                          File names come from `git diff -z` (never C-quoted), the grep
-//                          treats binary files as text and pathspecs as literals, so a
-//                          non-ASCII or magic-looking name cannot exempt a file (D4-6).
+//                          is missing, flags bad added paths, and scans only the lines
+//                          this change adds (the diff against the merge base) — personal
+//                          strings already on main are history, not this branch's doing,
+//                          even in a file the branch touches or purely renames (D5-5).
+//                          A symlink's target is its added line, so a symlink to a home
+//                          path flags whatever its typechange/added status (D5-6).
+//                          File names come from `git diff -z` (never C-quoted), the diff
+//                          treats binary files as text, so a non-ASCII or magic-looking
+//                          name cannot exempt a file (D4-6). Outputs are bounded by an
+//                          explicit large maxBuffer and a timeout, so >1 MB of hits
+//                          fail by name instead of hanging forever (D5-4).
 import { execFileSync } from 'node:child_process';
 
 const EMAIL = '[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}';
@@ -34,16 +42,15 @@ export const EMAIL_RE = new RegExp(EMAIL);
 // Case-insensitive with repeated slashes: an upper-case home segment or a
 // doubled slash names the same home path (D4-6). No literal example path in
 // these comments: this file is itself scanned by the personal-data check.
-const HOME_RE = /\/+(?:home|Users)\/+[A-Za-z0-9._-]+/i;
-const WIN_RE = /[A-Za-z]:[/\\]+Users[/\\]+[A-Za-z0-9._-]+/i;
-
-// git grep -E patterns (one per -e), the same three shapes as the regexes above
-// (run with -i, so the case variants match there too).
-export const GREP_PATTERNS = [
-  EMAIL,
-  '/+(home|Users)/+[A-Za-z0-9._-]+',
-  '[A-Za-z]:[/\\\\]+Users[/\\\\]+[A-Za-z0-9._-]+',
-];
+// User names: letters/digits in any script (an accented first letter counts), plus
+// ._~%+- so ~bob, %bob and +bob count as first characters too (D5-17).
+const USER = String.raw`[\p{L}\p{N}._~%+\-]+`;
+const HOME_RE = new RegExp(String.raw`[/\\]+(?:home|Users)[/\\]+${USER}`, 'iu');
+const WIN_RE = new RegExp(String.raw`[A-Za-z]:[/\\]*Users[/\\]+${USER}`, 'iu');
+// A relative home-or-Users path at a word boundary (line start, after a space, quote
+// or bracket): not preceded by a word/dot/slash character, which the absolute
+// separator form above already covers.
+const REL_RE = new RegExp(String.raw`(?<![\p{L}\p{N}._~%+\-/\\])(?:home|Users)[/\\]+${USER}`, 'iu');
 
 const OTHER_BAD_RE = /(^|\/)dist\/|custom-data\.shipped\.json$|(^|\/)(BIT-TASKS|JUMP-CURRENT-STATE|MASTER-PLAN|M4)\.md$/i;
 const MEDIA_RE = /\.(png|gif|jpe?g|mp4|webm|mov|avi|mkv)$/i;
@@ -68,55 +75,77 @@ export function isPersonalLine(line) {
   const emails = s.match(new RegExp(EMAIL, 'g')) || [];
   if (emails.some(e => !allowedEmail(e))) return true;
   const rest = emails.reduce((t, e) => t.split(e).join(''), s);
-  return HOME_RE.test(rest) || WIN_RE.test(rest);
+  return HOME_RE.test(rest) || WIN_RE.test(rest) || REL_RE.test(rest);
 }
 
 // A path tail after the user name: ordinary segments, plus spaced segments (a user name
 // containing a space, then a file under it). A spaced segment only counts when a slash
 // follows its words, so prose after a bare home dir is not eaten (D3-2). No literal
 // example path here: this file is itself scanned by the personal-data check.
-const PATH_TAIL = String.raw`(?:(?:[ \t]+[A-Za-z0-9._~%+\-]+)*[ \t]*[/\\][^\s"'\x60)\]<>]*|[/\\][^\s"'\x60)\]<>]*)*`;
+const PATH_TAIL = String.raw`(?:(?:[ \t]+[\p{L}\p{N}._~%+\-]+)*[ \t]*[/\\][^\s"'\x60)\]<>]*|[/\\][^\s"'\x60)\]<>]*)*`;
 export function scrubPersonal(text) {
   // Web URLs are not home folders: mask them out, scrub the rest, put them back. A file:
   // URL is a home path in disguise, so it is not masked; nor is a glued path (a/home/…),
   // which the old lookbehind (excluding word chars, ':' and '/') wrongly protected.
+  // The placeholder token is chosen absent from the input, so a crafted sequence
+  // already in the text can never be rewritten by the restore step (D5-18).
+  const source = String(text);
+  let marker = '\u0001JUMP-WEB-URL-';
+  while (source.includes(marker)) marker += '~';
   const urls = [];
-  const masked = String(text).replace(/\b(?:https?|ftp):\/\/[^\s"'`)\]<>]+/g, u => {
+  const masked = source.replace(/\b(?:https?|ftp):\/\/[^\s"'`)\]<>]+/g, u => {
     urls.push(u);
-    return `\u0001${urls.length - 1}\u0002`;
+    return `${marker}${urls.length - 1}\u0002`;
   });
   const scrubbed = masked
-    .replace(new RegExp(String.raw`\bfile:(?:\/\/[^\s"'\x60)\]<>]*?)?\/+(?:home|Users)\/+[A-Za-z0-9._-]+` + PATH_TAIL, 'gi'), '~/')
-    .replace(new RegExp(String.raw`[A-Za-z]:[/\\]+Users[/\\]+[A-Za-z0-9._-]+` + PATH_TAIL, 'gi'), '~/')
-    .replace(new RegExp(String.raw`\/+(?:home|Users)\/+[A-Za-z0-9._-]+` + PATH_TAIL, 'gi'), '~/')
+    .replace(new RegExp(String.raw`\bfile:(?:\/\/[^\s"'\x60)\]<>]*?)?[/\\]+(?:home|Users)[/\\]+${USER}` + PATH_TAIL, 'giu'), '~/')
+    .replace(new RegExp(String.raw`[A-Za-z]:[/\\]*Users[/\\]+${USER}` + PATH_TAIL, 'giu'), '~/')
+    .replace(new RegExp(String.raw`[/\\]+(?:home|Users)[/\\]+${USER}` + PATH_TAIL, 'giu'), '~/')
+    .replace(new RegExp(String.raw`(?<![\p{L}\p{N}._~%+\-/\\])(?:home|Users)[/\\]+${USER}` + PATH_TAIL, 'giu'), '~/')
     .replace(new RegExp(EMAIL, 'g'), '[email]');
-  return urls.reduce((s, u, i) => s.split(`\u0001${i}\u0002`).join(u), scrubbed);
+  return urls.reduce((s, u, i) => s.split(`${marker}${i}\u0002`).join(u), scrubbed);
 }
 
+// Bounded git output (D5-4): the default 1 MB maxBuffer makes spawnSync hang
+// once grep/diff output passes it, with no timeout to ever fail the step.
+const GIT_OPTS = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 128 << 20, timeout: 60000 };
+
 export function personalInCommit(root, sha) {
-  const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const git = (...args) => execFileSync('git', ['-C', root, ...args], GIT_OPTS).trim();
   let base;
   try { base = git('merge-base', sha, 'origin/main'); }
   catch { return { ok: false, bad: [], personal: [], error: 'origin/main not found (run git fetch origin first)' }; }
-  // -z: raw NUL-terminated names, never C-quoted — a non-ASCII name reaches the
-  // grep (and badAddedFile) as itself instead of as a quoted string that
-  // matches nothing (D4-6).
-  const names = filter => git('diff', '--name-only', '-z', `--diff-filter=${filter}`, base, sha).split('\0').filter(Boolean);
-  const bad = names('AR').filter(badAddedFile);
-  const changed = names('AMR').filter(f => !f.startsWith('tests/'));
-  let personal = [];
-  if (changed.length) {
-    let hit = '';
-    try {
-      // -a treats binary files as text, -i matches the case variants, and
-      // --literal-pathspecs keeps a name like :(literal)magic.txt a file name.
-      hit = execFileSync('git', ['--literal-pathspecs', '-C', root, 'grep', '-anEi', ...GREP_PATTERNS.flatMap(p => ['-e', p]), sha, '--', ...changed],
-        { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-    } catch (e) {
-      if (e.status !== 1) throw e; // git grep exits 1 for "no matches", which is the pass case
-      hit = String(e.stdout || '');
+  try {
+    // -z: raw NUL-terminated names, never C-quoted — a non-ASCII name reaches
+    // badAddedFile as itself instead of as a quoted string that matches
+    // nothing (D4-6).
+    const names = filter => git('diff', '--name-only', '-z', `--diff-filter=${filter}`, base, sha).split('\0').filter(Boolean);
+    const bad = names('AR').filter(badAddedFile);
+    // Only the lines this change adds (D5-5): a zero-context diff, binary files
+    // as text, tests/ excluded. Heads/hunks are tracked so a content line that
+    // merely looks like a diff header is still only read as content inside a
+    // hunk. A symlink's target is its (only) added line, so typechanged and
+    // added symlinks to home paths flag here too (D5-6).
+    const diff = execFileSync('git', ['-C', root, 'diff', '--no-color', '--text', '-U0', base, sha, '--', '.', ':(exclude)tests'], GIT_OPTS);
+    const personal = [];
+    let file = '', inHunk = false;
+    for (const line of String(diff).split('\n')) {
+      if (line.startsWith('diff --git ')) { inHunk = false; file = ''; continue; }
+      if (!inHunk && line.startsWith('+++ ')) {
+        const p = line.slice(4);
+        file = p.startsWith('b/') ? p.slice(2) : p;
+        continue;
+      }
+      if (line.startsWith('@@')) { inHunk = true; continue; }
+      if (!inHunk || !line.startsWith('+')) continue;
+      const added = line.slice(1);
+      if (isPersonalLine(added)) personal.push(file && file !== '/dev/null' ? `${file}: ${added}` : added);
     }
-    personal = hit.split('\n').filter(Boolean).filter(isPersonalLine);
+    return { ok: !bad.length && !personal.length, bad, personal, base };
+  } catch (e) {
+    // Never throws (the header contract, and check.mjs's named-steps promise):
+    // a bad sha or a failed/timed-out git call is a named failure instead.
+    const first = String((e && e.stderr) || (e && e.message) || e).split('\n').map(s => s.trim()).find(Boolean) || 'internal error';
+    return { ok: false, bad: [], personal: [], error: `could not diff the commit against origin/main (${first.slice(0, 160)})` };
   }
-  return { ok: !bad.length && !personal.length, bad, personal, base };
 }

@@ -79,8 +79,12 @@ def excluded(rel):
     return None
 
 
-HOME_RE = re.compile(rb'/+(?:home|Users)/+[A-Za-z0-9._-]+', re.I)
-WIN_HOME_RE = re.compile(rb'[A-Za-z]:[\\/]+Users[\\/]+[A-Za-z0-9._-]+', re.I)
+# User-name bytes: ASCII plus any non-ASCII byte (a UTF-8 accented first letter
+# counts), plus ~/%/+ first characters (D5-17); either slash direction, a
+# drive-relative C:Users form, and a relative home-or-Users path at a boundary.
+_USER_B = rb'[A-Za-z0-9._~%+\-\x80-\xff]+'
+HOME_RE = re.compile(rb'(?:[/\\]+(?:home|Users)[/\\]+|(?<![A-Za-z0-9._~%+\-/\\])(?:home|Users)[/\\]+)' + _USER_B, re.I)
+WIN_HOME_RE = re.compile(rb'[A-Za-z]:[/\\]*Users[/\\]+' + _USER_B, re.I)
 EMAIL_RE = re.compile(rb'[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}')
 EMAIL_OK = (b'@anthropic.com', b'@example.com', b'@example.invalid', b'@users.noreply.github.com')
 # Scrubbing is stricter than the leak check: only the repo's public bot
