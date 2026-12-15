@@ -101,7 +101,15 @@ function linkSegments(level, a, b) {
   let type;
   if (rise > 0) { if (rise > 4 * TILE || gap > 4 * TILE) return null; type = 'step'; }
   else if (rise < 0) { if (-rise > 8 * TILE || gap > 3 * TILE) return null; type = 'drop'; }
-  else { if (gap < TILE) return null; type = 'gap'; }
+  else {
+    // Level ledges need air between them — except ledges that TOUCH (gap 0 at a shared
+    // edge): a solid run flowing into a one-way plank at the same height is one walkable
+    // route split only by tile class, so the graph must connect it or routes dead-end at
+    // the seam (e.g. the Bell Hound reaching A7's planks from the east floor).
+    const touching = gap === 0 && (b.x0 === a.x1 || a.x0 === b.x1);
+    if (gap < TILE && !touching) return null;
+    type = 'gap';
+  }
   const takeoffX = dir > 0 ? a.x1 - 2 : a.x0 + 2;
   // Side-by-side ledges land just inside the far ledge; overlapping spans (a drop
   // through a shaft, a step onto a ledge overhead) land just past the takeoff edge.

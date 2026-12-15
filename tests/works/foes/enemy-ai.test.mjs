@@ -78,6 +78,17 @@ const rooms = {
   ZAI13: hall('t', 24, 6, g => { g[8][24] = 't'; g[10][24] = 't'; }),
   // Tracker right of a full wall, player spawn left of it: alert-memory room.
   ZAI14: hall('t', 36, 8, roomWall(30, 1, 15)),
+  // --- hunter rooms (feat/hunter-ai-salvager-hound) ---
+  // Salvager on a flat floor: the player spawn (col 4) is out of its sight; tests place her in range.
+  ZAI15: hall('c', 40, 15),
+  // Salvager below a 2-tile stone block (cols32-38, rows14-15; top y224): it must step up after her.
+  ZAI16: hall('c', 26, 15, g => { for (let c = 32; c <= 38; c++) for (let r = 14; r <= 15; r++) g[r][c] = '#'; }),
+  // Salvager with floor spikes (cols30-33) between it and a far player: it must never enter them.
+  ZAI17: hall('c', 24, 15, spikes(30, 33)),
+  // Bell Hound far east on a flat floor: whole-screen sight tests (player spawn is beyond sight).
+  ZAI18: hall('d', 44, 15),
+  // Solid floor flowing into a one-way plank run at the same height (cols14-17): touching segments.
+  ZAI19: hall('d', 8, 15, g => { for (let c = 14; c <= 17; c++) g[16][c] = '='; }),
 };
 let cell = 3000;
 for (const [id, map] of Object.entries(rooms)) {
@@ -572,4 +583,93 @@ test('ai context (unit): utilityContext reads distance, airborne and behind from
   const ctx = utilityContext(s.world, e, { atkMin: 44, atkMax: 150 });
   assert.ok(ctx.dist > 150, 'far player reads as out of band');
   assert.equal(ctx.inBand, false);
+});
+
+// --- hunter behaviour (feat/hunter-ai-salvager-hound) -------------------------------------------
+test('salvager: out of sight it patrols WITH pauses; spotting you it alerts, chases and lunges', () => {
+  reseed();
+  const s = worksSim('ZAI15'); s.idle();
+  const e = foeOf(s, 'wk_salvager');
+  // Player at the far spawn (col 4, unseen): patrol moves it, but rest pauses break the ping-pong.
+  const idleWalk = trace(s, e, 600);
+  assert.ok(idleWalk.span > 40, `patrol covers ground (span ${idleWalk.span.toFixed(0)} px)`);
+  const pauses = idleWalk.out.filter(t => t.state === 'patrol' && Math.abs(t.vx) <= 0.01).length;
+  assert.ok(pauses >= 20, `patrol includes rest pauses, not robotic back-and-forth (${pauses} still steps)`);
+  assert.ok(!idleWalk.out.some(t => t.state === 'chase'), 'no chase while the player is unseen');
+
+  // Step into sight (same floor, 160 px): alert pause first, then pursuit toward her, then a lunge windup.
+  s.at(30);
+  const x0 = e.x;
+  const seen = trace(s, e, 900);
+  const states = seen.out.map(t => t.state);
+  assert.ok(states.includes('alert'), 'it pauses in the alert pose when it first spots you');
+  assert.ok(states.includes('chase'), 'then it pursues');
+  assert.ok(seen.minX < x0 - 50, `it hunted toward the player (x ${x0.toFixed(0)} -> min ${seen.minX.toFixed(0)})`);
+  assert.ok(states.includes('windup'), 'in lunge range it crouches into the telegraphed windup');
+  assert.ok(states.includes('charge'), 'then lunges');
+  assert.equal(e.dead, false);
+});
+
+test('salvager: it leaps UP a 2-tile step onto the ledge the player stands on', () => {
+  reseed();
+  const s = worksSim('ZAI16'); s.idle();
+  const e = foeOf(s, 'wk_salvager');
+  const TOP = 14 * TILE; // 224
+  // Caught mid-jump over the block's west edge (in sight): it spots her, then nav-leaps up after her.
+  s.place(col(33), TOP - 28); s.p.grounded = false; s.step(2);
+  const { out } = trace(s, e, 1200);
+  assert.ok(out.some(t => t.state === 'alert' || t.state === 'chase'), 'it spotted and pursued');
+  assert.ok(out.some(t => t.y + e.h === TOP), 'it climbed onto the block top (feet y224)');
+  assert.ok(out.some(t => t.y + e.h < FEET && t.y + e.h > TOP), 'it rose through the air between floor and ledge (a leap, not a walk)');
+  assert.equal(e.dead, false);
+});
+
+test('salvager: it never walks into floor spikes — it paces its side and keeps hunting the sight of her', () => {
+  reseed();
+  const s = worksSim('ZAI17'); s.idle();
+  const e = foeOf(s, 'wk_salvager');
+  s.at(40); // across the spikes (cols30-33), in sight
+  const { out, span } = trace(s, e, 1200);
+  assert.ok(out.some(t => t.state === 'chase'), 'it is hunting (chase state), not ignoring her');
+  assert.ok(span > 40, `it paces its side of the spikes (span ${span.toFixed(0)} px)`);
+  for (const t of out) {
+    assert.ok(t.x + e.w <= 30 * TILE + 4, 'never enters the spike tiles');
+    assert.equal(t.y + e.h, FEET, 'never leaves the floor (no leap over/onto spikes)');
+  }
+  assert.equal(e.dead, false);
+});
+
+test('hound: a far but visible player (whole screen) — it stalks toward her within moments; beyond sight it stays at its post', () => {
+  reseed();
+  const s = worksSim('ZAI18'); s.idle();
+  const e = foeOf(s, 'wk_hound');
+  const home = e.x;
+  // Spawn (col 4) is ~640 px away: beyond whole-screen sight, it genuinely stays watching at home.
+  const far = trace(s, e, 240);
+  assert.ok(!far.out.some(t => t.state === 'stalk'), 'beyond sight it does not stalk');
+  assert.ok(Math.abs(e.x - home) < 12, 'and stays at its post');
+  // Step to col 12 (~512 px, still across the room): seen at once, and closing within a second.
+  s.at(12);
+  const x0 = e.x;
+  let stalkedAt = -1;
+  for (let i = 0; i < 240 && stalkedAt < 0; i++) {
+    s.p.invulnT = 999; s.step(1);
+    if (e.state === 'stalk') stalkedAt = i;
+  }
+  assert.ok(stalkedAt >= 0 && stalkedAt < 60, `it engaged from across the room promptly (stalk at step ${stalkedAt})`);
+  const closing = trace(s, e, 180);
+  assert.ok(e.x < x0 - 30, `it is stalking toward the distant player (x ${x0.toFixed(0)} -> ${e.x.toFixed(0)})`);
+  assert.ok(closing.out.some(t => t.state === 'stalk'), 'still stalking');
+});
+
+test('ai nav: touching same-height segments (solid into plank) connect — the hound crosses the seam', () => {
+  reseed();
+  const s = worksSim('ZAI19'); s.idle();
+  const e = foeOf(s, 'wk_hound');
+  const nav = getPlatformNav(s.world.level);
+  s.at(30); // far side of the plank run (cols14-17), same height
+  const step = nextNavStep(nav, e, col(30), FEET, { upTiles: 3, gapTiles: 4, dropTiles: 6, homeX: e.homeX, territory: 380 });
+  assert.ok(step, 'a nav route exists across the solid/plank seam');
+  const { out } = trace(s, e, 900);
+  assert.ok(out.some(t => t.x > 18 * TILE - e.w && t.y + e.h === FEET), 'it walked across the plank seam onto the far floor');
 });
