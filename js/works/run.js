@@ -425,12 +425,22 @@ function enterRoom(world, id, how) {
     const { from: src, door: d } = how.door;
     p.x += (src.box.ox - info.box.ox) * TILE;
     p.y += (src.box.oy - info.box.oy) * TILE;
+    p.iframeT = Math.max(p.iframeT || 0, HEALTH.entryIframes);
+    const named = entrySpawn(info, src.id);
+    const sp = named || { x: p.x + p.w / 2, bottom: Math.min(level.height - TILE, p.y + p.h) };
     if (d.side === 'L') p.x = (d.wall + 1) * TILE + 2 - p.w / 2;
     else if (d.side === 'R') p.x = d.wall * TILE - 2 - p.w / 2;
-    else if (d.side === 'B') { p.y = d.wall * TILE + 4 - p.h / 2; p.vy = Math.min(p.vy, -320); }
+    else if (d.side === 'B') {
+      // Upward crossing (jumped/hooked up through the source ceiling): land on the entry ledge
+      // beside the hole instead of popping up over the hole itself. The old pop (-320, cut to
+      // ~-140 when jump was released) could not reach the ledge, so an unsteered player fell
+      // straight back through ~42 steps later. The source-side climb to the hole is unchanged,
+      // so Hook-gated ceiling doors (e.g. A2->B5) still gate on reaching the hole.
+      if (named && !level.rectHitsSolid(sp.x - p.w / 2, sp.bottom - p.h, p.w, p.h)) {
+        p.x = sp.x - p.w / 2; p.y = sp.bottom - p.h; p.vx = 0; p.vy = 0; p.jumping = false;
+      } else { p.y = d.wall * TILE + 4 - p.h / 2; p.vy = Math.min(p.vy, -320); }
+    }
     else if (d.side === 'T') p.y = (d.wall + 1) * TILE + 2 - p.h / 2;
-    p.iframeT = Math.max(p.iframeT || 0, HEALTH.entryIframes);
-    const sp = entrySpawn(info, src.id) || { x: p.x + p.w / 2, bottom: Math.min(level.height - TILE, p.y + p.h) };
     run.safe = { x: sp.x, bottom: sp.bottom };
     run.entry = { x: sp.x, bottom: sp.bottom };
   }
