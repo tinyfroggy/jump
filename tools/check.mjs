@@ -15,7 +15,8 @@
 //
 // A bad --at sha or a missing origin/main is a named FAIL step, never a stack trace, and the
 // remaining steps and summary still print. Ctrl-C / SIGTERM stops the running suite (its whole
-// process group) and removes the temporary worktree, so an interrupted check orphans nothing.
+// process group) and removes the temporary worktree, so an interrupted check orphans nothing;
+// the same holds when the output pipe closes early (EPIPE, e.g. `npm run check | head`).
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -27,6 +28,20 @@ const opt = name => { const i = process.argv.indexOf(name); return i > 0 ? proce
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
 async function main() {
+  // A closed output pipe (EPIPE) is an interruption like SIGTERM, not a crash: without a
+  // handler, the stream 'error' event kills the process before the finally below can
+  // remove the temporary worktree, orphaning its registration (D3-12). Handle it from
+  // the first line, through the cleanup hooks assigned once they exist.
+  let cleanupWorktree = () => {}, killRunningChild = () => {}, piping = false;
+  const onPipeError = () => {
+    if (piping) return;
+    piping = true;
+    try { killRunningChild(); } catch { /* already gone */ }
+    try { cleanupWorktree(); } catch { /* already gone */ }
+    process.exit(1);
+  };
+  process.stdout.on('error', onPipeError);
+  process.stderr.on('error', onPipeError);
   let root;
   try { root = git('rev-parse', '--show-toplevel'); }
   catch { console.log('FAIL  check repository - not inside a git repository'); console.log('check: FAILED (check repository)'); process.exit(1); }
@@ -59,6 +74,8 @@ async function main() {
     if (!child || child.exitCode !== null || child.pid == null) return;
     try { process.kill(-child.pid, 'SIGTERM'); } catch { try { child.kill('SIGTERM'); } catch { /* already gone */ } }
   };
+  cleanupWorktree = cleanup;
+  killRunningChild = killChild;
   let signalled = null;
   const onSignal = sig => {
     if (signalled) return;
