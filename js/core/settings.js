@@ -3,7 +3,7 @@
 // ('jump.switchMode'), the loadout order ('jump.loadout') and the stick tuning ('jump.stick') are
 // still owned by their modules; this record holds everything new. A missing, corrupt or partly
 // invalid record falls back to defaults field by field, never failing startup.
-import { sget, sgetJson, sset, ssetJson, storageToken } from './storage.js';
+import { sget, sgetJson, sgetJsonState, sset, ssetJson, storageToken } from './storage.js';
 import { FX } from './fx.js';
 import { setVolumes } from './audio.js';
 import { ENV_OPTS } from '../env/env.js';
@@ -62,6 +62,10 @@ let loadedToken = undefined; // main-slot token at load (stale-tab guard, S2-2 s
 const liveToken = () => { const t = storageToken(SETTINGS_KEY); return t.startsWith('unavailable:') ? undefined : t; };
 let unsupportedRaw = null; // raw text of a newer-version record this session loaded, if any
 let loaded = false; // has loadSettings() run in this session? (S4-5: saves before it must load first)
+let loadBlind = false; // the load could not read storage at all (S6-4): the first save re-scans
+// and refuses to overwrite any record this session never saw (above all a newer version's,
+// whose backup guarantee the blind load could not honour). With genuinely nothing there the
+// re-scan clears the flag and the first save proceeds, re-arming the token (S5-4).
 
 // Copies an unsupported-version record to '<key>~backup-v<n>' (the Works save's rule, S3-3):
 // the backup slot is re-read first, so a lost backup is rewritten rather than remembered.
@@ -90,7 +94,9 @@ function stageIsBacked(key) {
 const ensureLoaded = () => { if (!loaded) loadSettings(); };
 
 export function loadSettings() {
-  const saved = sgetJson(SETTINGS_KEY, isSettingsRecord);
+  const st = sgetJsonState(SETTINGS_KEY, isSettingsRecord);
+  const saved = st.value;
+  loadBlind = st.status === 'unavailable';
   loadedToken = liveToken();
   // A newer build's record (main or the staged copy this load fell back to) is backed up
   // and then never overwritten by this build's saves (S3-3); an unsupported record sitting
@@ -114,6 +120,19 @@ export function saveSettings() {
   // loaded record is a newer version's (S3-3), when a newer stage copy is still unbacked
   // (S4-1), or when storage refused the write (S3-5).
   // The caller is told: false means the change lives only for this session.
+  if (loadBlind) {
+    const st = sgetJsonState(SETTINGS_KEY, isSettingsRecord);
+    if (st.status === 'unavailable') return false; // still cannot see: refuse this save
+    if (st.status === 'ok' && st.value) {
+      // A record exists that this session's load never saw: back a newer one up, then
+      // refuse — overwriting it with blind defaults would destroy it unseen (S6-4).
+      const a = backupAttempt(SETTINGS_KEY, st.value);
+      if (a) unsupportedRaw = a.raw;
+      return false;
+    }
+    loadBlind = false; // genuinely nothing there: proceed and re-arm below
+    loadedToken = liveToken();
+  }
   if (unsupportedRaw !== null) {
     backupUnsupported(SETTINGS_KEY, JSON.parse(unsupportedRaw));
     return false;

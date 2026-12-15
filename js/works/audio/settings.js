@@ -3,7 +3,7 @@
 // js/core/storage.js, so in the game it lives under the 'jump-mv:' namespace and never touches an
 // earlier build's keys. The menu page is described here as data (rows()), so a later restyle of the
 // menu cannot break the logic: js/ui/pages.js only lists these rows.
-import { sget, sgetJson, sset, ssetJson, storageToken } from '../../core/storage.js';
+import { sget, sgetJson, sgetJsonState, sset, ssetJson, storageToken } from '../../core/storage.js';
 
 export const AUDIO_KEY = 'works.audio.v1';
 export const AUDIO_BUSES = ['master', 'music', 'ambience', 'effects', 'ui'];
@@ -33,6 +33,9 @@ const validLevel = v => Number.isInteger(v) && v >= 0 && v <= 10;
 const isAudioRecord = v => !!v && typeof v === 'object' && !Array.isArray(v) && ('v' in v || 'levels' in v || 'mutes' in v);
 
 let unsupportedRaw = null; // raw text of a newer-version record this session loaded, if any
+let loadBlind = false; // the load could not read storage at all (S6-4): the first save re-scans
+// and refuses to overwrite any record this session never saw; with genuinely nothing there
+// the re-scan clears the flag and the first save proceeds (S5-4, the core-settings sibling).
 
 // Copies an unsupported-version record to '<key>~backup-v<n>' (the Works save's rule, S3-3),
 // re-reading the backup slot first so a lost backup is rewritten rather than remembered.
@@ -59,7 +62,9 @@ function stageIsBacked(key) {
 }
 
 export function loadWorksAudio() {
-  const rec = sgetJson(AUDIO_KEY, isAudioRecord);
+  const st = sgetJsonState(AUDIO_KEY, isAudioRecord);
+  const rec = st.value;
+  loadBlind = st.status === 'unavailable';
   loadedToken = liveToken();
   // A newer build's record is backed up and then never overwritten by this build (S3-3);
   // an unsupported record only in the stage slot beside a usable main record is backed
@@ -79,7 +84,19 @@ const ensure = () => { if (!loaded) loadWorksAudio(); };
 function changed(save = true) {
   let ok = true;
   if (save) {
-    if (unsupportedRaw !== null) {
+    if (loadBlind) {
+      const st = sgetJsonState(AUDIO_KEY, isAudioRecord);
+      if (st.status === 'unavailable') ok = false; // still cannot see: refuse this save
+      else if (st.status === 'ok' && st.value) {
+        // A record this session's load never saw: back a newer one up, then refuse (S6-4).
+        const a = backupAttempt(AUDIO_KEY, st.value);
+        if (a) unsupportedRaw = a.raw;
+        ok = false;
+      } else { loadBlind = false; loadedToken = liveToken(); } // nothing there: proceed
+    }
+    if (!ok) {
+      // refused above (unseen record, S6-4): the change lives only for this session
+    } else if (unsupportedRaw !== null) {
       backupUnsupported(AUDIO_KEY, JSON.parse(unsupportedRaw));
       ok = false; // a newer version's record is never overwritten by this build (S3-3)
     } else if (!stageIsBacked(AUDIO_KEY)) {

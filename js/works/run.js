@@ -107,13 +107,27 @@ const idsOf = w => {
   return ids;
 };
 const collectIds = roomIds => {
-  const pickups = new Set(), bosses = new Set(), bossFlags = new Set();
+  const pickups = new Set(), bosses = new Set(), bossFlags = new Set(), mintedFlags = new Set();
   for (const id of roomIds) {
     const def = ROOMS[id];
     if (def && def.boss) { bosses.add(def.boss); const f = bossFlag(id, def); if (f) bossFlags.add(f); }
-    try { for (const e of parseRoom(id).ents) if (e.type === 'pickup') pickups.add(e.id); } catch { /* an unparseable room contributes no pickups */ }
+    // The exact event-minted flags this world can ever produce (S6-5): lever flags,
+    // trial clears, kills (current and legacy keys; carriers revive, so never minted)
+    // and cracked-wall breaks at their real tiles.
+    if (TRIALS[id]) mintedFlags.add(`trial:${id}`);
+    if (def && def.map) for (let r = 0; r < def.map.length; r++) for (let c = 0; c < def.map[r].length; c++) {
+      const ch = def.map[r][c];
+      if (ch === 'X' || ch === 'Y') mintedFlags.add(`wall:${id}:${c},${r}`);
+    }
+    try {
+      for (const e of parseRoom(id).ents) {
+        if (e.type === 'pickup') pickups.add(e.id);
+        else if (e.type === 'lever' && typeof e.flag === 'string') mintedFlags.add(e.flag);
+        else if (e.type === 'enemy' && !REVIVES.has(e.spawn.kind)) { mintedFlags.add(killKey(id, e.spawn)); mintedFlags.add(legacyKillKey(id, e.spawn)); }
+      }
+    } catch { /* an unparseable room contributes no pickups */ }
   }
-  return { rooms: new Set(roomIds), weapons: WEAPON_IDS, modules: MODULE_SET, pickups, bosses, bossFlags };
+  return { rooms: new Set(roomIds), weapons: WEAPON_IDS, modules: MODULE_SET, pickups, bosses, bossFlags, mintedFlags };
 };
 
 // --- room parsing ------------------------------------------------------------------------
@@ -281,6 +295,14 @@ export function hasSave(map = 'main') { return !!loadSave(idsOf(map), worldIdOf(
 // treat it as "no save" and start over on a single click.
 export function hasUnsupportedSave(map = 'main') { const w = worldIdOf(map); return loadSaveState(idsOf(w), w).status === 'unsupported'; }
 
+// A damaged record sits in the slot (S6-8): the title must not treat it as "no save" —
+// New Game over it asks first, and the corrupt bytes are backed up before replacement.
+export function hasCorruptSave(map = 'main') { const w = worldIdOf(map); return loadSaveState(idsOf(w), w).status === 'invalid'; }
+
+// The record could not be read at all (S6-1): unreadable is not absent, so the title
+// asks before a New Game, and startWorks runs no-save rather than clearing blind.
+export function hasUnreadableSave(map = 'main') { const w = worldIdOf(map); return loadSaveState(idsOf(w), w).status === 'unavailable'; }
+
 // The editors' separate maps, for the title's "Your maps": [{ id, name, saved, complete, bestTime }].
 export function worksMaps() {
   return Object.values(WORLDS).filter(w => w.id !== 'main').map(w => {
@@ -296,18 +318,28 @@ export function saveSummary(map = 'main') {
   return { room: ROOMS[at.room].name, roomId: at.room, zone: ROOMS[at.room].zone, guns: [...s.guns], hook: s.hook, modules: s.modules.length, time: s.time, deaths: s.deaths, visited: s.visited.length, complete: s.complete, bestTime: s.bestTime };
 }
 
+// The captured main-slot token, or undefined when storage could not be read at capture
+// time (S6-2, the settings siblings' S5-4 rule): an 'unavailable:' token never matches
+// the recovered slot and would lock saving out for the whole session after one
+// transient read failure. Undefined disarms the guard for the next write, which
+// re-captures a live token below.
+const liveSavedToken = w => { const t = saveToken(w); return t.startsWith('unavailable:') ? undefined : t; };
+
 function persist(run) {
   if (run.dev) return false; // developer-assisted runs never touch the player's save
   // Two tabs share one save record: if the stored record moved since this run loaded
   // (or last wrote), this tab is stale — refuse rather than overwrite newer progress
   // with a whole stale snapshot. The run keeps playing session-only until it reloads.
-  const conflict = run.savedToken !== undefined && saveToken(run.world) !== run.savedToken;
+  // A momentarily unreadable slot is not a conflict (S6-2): the token guard in
+  // ssetJson refuses that write on its own, with the generic retry banner.
+  const current = saveToken(run.world);
+  const conflict = run.savedToken !== undefined && !current.startsWith('unavailable:') && current !== run.savedToken;
   const ok = !conflict && writeSave({
     rest: run.rest, guns: [...run.guns], hook: run.hook.owned, modules: [...run.modules], equipped: [...run.equipped],
     taken: [...run.taken], flags: [...run.flags], visited: [...run.visited], rests: [...run.rests], seenExits: [...run.seenExits],
     time: run.time, deaths: run.deaths, hits: run.hits, shieldUsed: run.shieldUsed, complete: run.complete, bestTime: run.bestTime,
   }, run.world, run.savedToken);
-  if (ok) { run.savedToken = saveToken(run.world); run.saveWarned = false; }
+  if (ok) { run.savedToken = liveSavedToken(run.world); run.saveWarned = false; }
   else if (!run.saveWarned) {
     // Once per failure streak: the player must know this session's progress is not being
     // saved. Later persists keep retrying silently until a write lands again.
@@ -329,13 +361,24 @@ export function persistWorks(world) {
 // A separate map starts in its start room with the sword only, and keeps its own save.
 export function startWorks(world, mode = 'continue', opts = {}) {
   const w = worldIdOf(opts.map);
-  let data = null, readFailed = false, unsupported = false, backupFailed = false, clearFailed = false, replacedUnsupported = false;
+  let data = null, readFailed = false, unsupported = false, backupFailed = false, clearFailed = false, replacedUnsupported = false, corrupt = false, corruptFailed = false;
   if (mode === 'continue') {
     const st = loadSaveState(idsOf(w), w);
     if (st.status === 'ok') { data = st.value; if (st.backupFailed) backupFailed = true; } // a newer stage copy could not be backed up (S4-1): go no-save like a New Game over an unbacked record
     else if (st.status === 'unavailable') readFailed = true;
     else if (st.status === 'unsupported') unsupported = true; // already backed up by loadSaveState
-  } else if (!opts.dev) { const preserved = preserveUnsupportedSave(w); backupFailed = preserved === false; replacedUnsupported = preserved === true; } // an explicit New Game: back up a newer record before clearing it
+    else if (st.status === 'invalid') { corrupt = true; corruptFailed = !!st.backupFailed; } // damaged bytes backed up by loadSaveState (S6-8)
+  } else if (!opts.dev) {
+    // An explicit New Game: probe the record before touching it (S6-1/B6-3). Unreadable
+    // is not absent — clear nothing and run no-save, exactly like Continue. A damaged
+    // record is backed up first (S6-8); a newer version's likewise (loadSaveState and
+    // preserveUnsupportedSave both back up before anything may replace them).
+    const st = loadSaveState(idsOf(w), w);
+    if (st.status === 'unavailable') readFailed = true;
+    else if (st.status === 'invalid') { corrupt = true; corruptFailed = !!st.backupFailed; }
+    else if (st.status === 'unsupported') { backupFailed = !!st.backupFailed; replacedUnsupported = !backupFailed; }
+    else { const preserved = preserveUnsupportedSave(w); backupFailed = preserved === false; replacedUnsupported = preserved === true; }
+  }
   const fresh = !data;
   // A developer run (the debug overlay, the editors' play-test) starts fresh in memory and never
   // clears the player's save. Neither may a Continue whose record could not be read, or that a
@@ -343,7 +386,7 @@ export function startWorks(world, mode = 'continue', opts = {}) {
   // A New Game whose backup of a newer record failed likewise leaves that record in place.
   // So does a clear whose tombstone would not land (quota, S3-6): the old save would
   // resurface on relaunch, so this run goes no-save instead of pretending it is gone.
-  if (!data && !opts.dev && !readFailed && !unsupported && !backupFailed) clearFailed = !clearSave(w);
+  if (!data && !opts.dev && !readFailed && !unsupported && !backupFailed && !corruptFailed) clearFailed = !clearSave(w);
   if (!data) data = freshData();
   const pieces = heartPieces(data.taken);
   const maxHp = HEALTH.max + Math.floor(pieces / PIECES_PER_HEART);
@@ -351,15 +394,19 @@ export function startWorks(world, mode = 'continue', opts = {}) {
     hp: maxHp, maxHp, pieces, pieceFx: null,
     rest: data.rest, guns: new Set(data.guns), modules: new Set(data.modules), equipped: [...data.equipped],
     taken: new Set(data.taken), flags: new Set(data.flags), visited: new Set(data.visited), rests: new Set(data.rests),
-    seenExits: new Set(data.seenExits), time: data.time, deaths: data.deaths, hits: data.hits, shieldUsed: data.shieldUsed, complete: data.complete, bestTime: data.bestTime != null ? data.bestTime : null,
+    seenExits: new Set(data.seenExits), time: data.time, deaths: data.deaths, hits: data.hits,
+    // Continue spawns at the saved rest (or wake point) with full HP, exactly like a
+    // death respawn there — which recharges the plate (respawnAtRest). A spent plate
+    // therefore never carries across a reload (S6-6).
+    shieldUsed: false, complete: data.complete, bestTime: data.bestTime != null ? data.bestTime : null,
     hook: createHookAbility(),
     roomId: null, info: null, roomT: 0, safe: null, fade: null, banner: null, ui: null, boss: null, props: null,
     cradleTime: CRADLE_SETTLE_TIME,
-    prompt: null, toastT: 0, dev: !!opts.dev || readFailed || unsupported || backupFailed || clearFailed, attempt: 0, world: w,
+    prompt: null, toastT: 0, dev: !!opts.dev || readFailed || unsupported || backupFailed || clearFailed || corruptFailed, attempt: 0, world: w,
     // The stored record as this run loaded it (after any New-Game clear): persist compares
     // against it so a stale tab cannot overwrite a newer tab's progress (see persist).
-    savedToken: saveToken(w),
-    saveWarned: false, saveReadFailed: readFailed, saveUnsupported: unsupported, saveBackupFailed: backupFailed, saveClearFailed: clearFailed,
+    savedToken: liveSavedToken(w),
+    saveWarned: false, saveReadFailed: readFailed, saveUnsupported: unsupported, saveBackupFailed: backupFailed, saveClearFailed: clearFailed, saveCorrupt: corrupt,
   };
   run.hook.owned = data.hook;
   world.works = run;
@@ -383,6 +430,9 @@ export function startWorks(world, mode = 'continue', opts = {}) {
   if (readFailed) {
     banner(run, 'SAVE UNAVAILABLE', 'Your saved progress could not be read. This run will not be saved', 5);
     track('save_unavailable', { map: w });
+  } else if (corrupt) {
+    banner(run, 'SAVE COULD NOT BE READ', corruptFailed ? 'A damaged save could not be copied yet. This run will not be saved over it' : 'A damaged save was kept as a backup copy. This run starts fresh', 5);
+    track('save_corrupt', { map: w, backupFailed: corruptFailed });
   } else if (backupFailed) {
     banner(run, 'SAVE FROM A NEWER VERSION', 'That save could not be copied yet. This run will not be saved over it', 5);
     track('save_unsupported', { map: w, backupFailed: true });

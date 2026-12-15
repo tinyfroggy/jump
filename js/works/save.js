@@ -20,18 +20,26 @@ const inSet = (set, x) => !set || typeof set.has !== 'function' || set.has(x);
 
 // A flag whose shape names a room or a boss must name one this world has: boss:<name> (or the
 // exact per-room form boss:<name>@<room> when the world supplies its boss flags), and
-// trial|shutter|ladder|lift|wall|kill:<room>… . Every other flag shape is kept untouched —
-// losing real progress to an over-strict check is worse than honouring an odd flag.
-function flagOk(f, rooms, bosses, bossFlags) {
+// trial|shutter|ladder|lift|wall|kill:<room>… . When the world supplies its exact mintable
+// flags (mintedFlags, S6-5 — every flag one of its levers, trials, cracked walls or foes can
+// actually mint), those shapes must match one exactly: a room-shaped instance this world
+// never mints (trial:A1 in a room with no trial, wall:B1:999,999) grants progress no event
+// ever earned. A hand-edited flag the world *does* mint is the client-side save contract
+// (the same trust as a forged boss:<name>) and is kept. Every other flag shape is kept
+// untouched — losing real progress to an over-strict check is worse than honouring an odd flag.
+function flagOk(f, rooms, bosses, bossFlags, mintedFlags) {
   if (f.startsWith('boss:')) {
-    if (bossFlags) return bossFlags.has(f);
+    if (bossFlags) return inSet(bossFlags, f);
     if (!bosses) return true; // the caller supplied no boss information: keep it
     const m = f.match(/^boss:([^@]+?)(?:@(.+))?$/);
     if (!m || !bosses.has(m[1])) return false;
     return !m[2] || inSet(rooms, m[2]);
   }
   const m = f.match(/^(trial|shutter|ladder|lift|wall|kill):([^:]*)(?::[\s\S]*)?$/);
-  if (m) return inSet(rooms, m[2]);
+  if (m) {
+    if (mintedFlags && typeof mintedFlags.has === 'function') return mintedFlags.has(f);
+    return inSet(rooms, m[2]);
+  }
   return true;
 }
 
@@ -40,7 +48,7 @@ function flagOk(f, rooms, bosses, bossFlags) {
 // (older callers and tests) the matching check is skipped rather than dropping progress.
 export function validateSave(d, ids = {}) {
   if (!d || typeof d !== 'object' || d.v !== VERSION) return null;
-  const { rooms, weapons, modules, pickups, bosses, bossFlags } = ids || {};
+  const { rooms, weapons, modules, pickups, bosses, bossFlags, mintedFlags } = ids || {};
   const rest = d.rest && typeof d.rest === 'object' && inSet(rooms, d.rest.room) && num(d.rest.x) && num(d.rest.bottom)
     ? { room: d.rest.room, x: d.rest.x, bottom: d.rest.bottom, id: typeof d.rest.id === 'string' ? d.rest.id : null } : null;
   const modulesOwned = strList(d.modules).filter(m => inSet(modules, m));
@@ -68,16 +76,20 @@ export function validateSave(d, ids = {}) {
   for (const g of guns) { const id = `gun:${g}`; if (!taken.includes(id)) taken.push(id); }
   for (const m of modulesOwned) { const id = `module:${m}`; if (!taken.includes(id)) taken.push(id); }
   if (hook && !taken.includes('hook')) taken.push('hook');
-  const flags = strList(d.flags).filter(f => flagOk(f, rooms, bosses, bossFlags));
+  const flags = strList(d.flags).filter(f => flagOk(f, rooms, bosses, bossFlags, mintedFlags));
   // Cross-field invariants (each of these is minted together with its cause, never alone):
   // on the main map `complete` only comes with the Registrar flag (a separate map mints it
   // at its Goal, and its bossFlags carry no exact 'boss:registrar'); `bestTime` only comes
-  // with `complete` (minted together in finishGoal); `shieldUsed` only with the plate fitted
+  // with `complete` on a separate map (minted together in finishGoal, which returns early
+  // on the main world); `shieldUsed` only with the plate fitted
   // (it is set by the plate absorbing a hit, and refitted only at a rest, which recharges it).
   let complete = d.complete === true;
   const mainWorld = !!(bossFlags && typeof bossFlags.has === 'function' && bossFlags.has('boss:registrar'));
   if (complete && mainWorld && !flags.includes('boss:registrar')) complete = false;
-  const bestTime = complete && num(d.bestTime) && d.bestTime > 0 ? d.bestTime : null;
+  // `bestTime` is minted only at a separate map's Goal (finishGoal returns early on the main
+  // world), so on the main world it is never legitimate and is dropped (S6-5). Blind
+  // callers (no bossFlags, so mainWorld is unknown) keep current behaviour.
+  const bestTime = complete && !mainWorld && num(d.bestTime) && d.bestTime > 0 ? d.bestTime : null;
   const shieldUsed = d.shieldUsed === true && equipped.includes('plate');
   return {
     v: VERSION,
@@ -136,6 +148,7 @@ function backupRecord(k, d, slot = 'main') {
 export function preserveUnsupportedSave(world = 'main', rec = null) {
   const k = saveKey(world);
   const candidates = [], seen = new Set();
+  let unavailable = false;
   const add = (d, slot = 'main') => {
     if (!d || typeof d !== 'object' || d.v === VERSION) return;
     let raw;
@@ -147,11 +160,34 @@ export function preserveUnsupportedSave(world = 'main', rec = null) {
   add(rec);
   for (const [slotKey, slot] of [[k, 'main'], [`${k}~stage`, 'stage']]) {
     const r = sgetJsonState(slotKey, isVersionedRecord);
+    // An unreadable slot proves nothing about what is in it (S6-1): "nothing found"
+    // must never be reported for a scan that could not read. Callers treat false as
+    // "do not clear or overwrite yet".
+    if (r.status === 'unavailable') unavailable = true;
     if (r.status === 'ok') add(r.value, slot);
   }
-  if (!candidates.length) return null;
+  if (!candidates.length) return unavailable ? false : null;
   let ok = true;
   for (const c of candidates) if (!backupRecord(k, c.d, c.slot)) ok = false;
+  return ok && !unavailable;
+}
+
+// Copies a corrupt (present but unusable: unparseable, or parseable but no version field)
+// record's raw bytes to '<save>~backup-invalid' (stage: '…~backup-invalid~stage') before
+// anything may replace it, the same rule as unsupported versions (S6-8). Returns true when
+// there is nothing invalid to preserve or every invalid record is backed up, false when a
+// backup write failed — the bytes are then NOT marked done, so the next call retries.
+export function preserveInvalidSave(world = 'main') {
+  const k = saveKey(world);
+  let ok = true;
+  for (const [slotKey, slot] of [[k, 'main'], [`${k}~stage`, 'stage']]) {
+    if (sgetJsonState(slotKey, isVersionedRecord).status !== 'invalid') continue;
+    const raw = sget(slotKey);
+    if (!raw) continue; // empty bytes carry nothing worth preserving
+    const bk = slot === 'stage' ? `${k}~backup-invalid~stage` : `${k}~backup-invalid`;
+    if (sget(bk) === raw) continue;
+    if (!(sset(bk, raw) || sget(bk) === raw)) ok = false;
+  }
   return ok;
 }
 
@@ -170,7 +206,15 @@ const fingerprint = ids => {
 export function loadSaveState(ids, world = 'main') {
   const k = saveKey(world);
   const rec = sgetJsonState(k, isVersionedRecord);
-  if (rec.status !== 'ok') return { status: rec.status, value: null };
+  if (rec.status !== 'ok') {
+    // A corrupt record is preserved before anything may replace it (S6-8), like an
+    // unsupported version's: backupFailed tells the caller to go no-save this session.
+    if (rec.status === 'invalid') {
+      const preserved = preserveInvalidSave(world);
+      return { status: 'invalid', value: null, ...(preserved === false ? { backupFailed: true } : {}) };
+    }
+    return { status: rec.status, value: null };
+  }
   const d = rec.value;
   if (d.v !== VERSION) {
     const preserved = preserveUnsupportedSave(world, d);
@@ -202,6 +246,7 @@ export function writeSave(data, world = 'main', expectedToken = undefined) {
   // write below would tombstone the stage slot holding the only copy. Re-scanning here also
   // catches a newer stage copy another tab left after this session loaded.
   if (preserveUnsupportedSave(world) === false) return false;
+  if (preserveInvalidSave(world) === false) return false; // never overwrite unbacked corrupt bytes (S6-8)
   return ssetJson(saveKey(world), { ...data, v: VERSION }, expectedToken);
 }
 
@@ -209,6 +254,7 @@ export function clearSave(world = 'main') {
   // Never destroy a newer-version record whose backup has not landed (S2-4): try to
   // preserve it first, and refuse the clear while that write keeps failing.
   if (preserveUnsupportedSave(world) === false) return false;
+  if (preserveInvalidSave(world) === false) return false; // never destroy unbacked corrupt bytes (S6-8)
   // Report success only when both removals hold: a failed tombstone (quota) leaves the
   // record — or, with no namespace, a leftover stage copy — to resurface on relaunch.
   const mainOk = sremove(saveKey(world));
