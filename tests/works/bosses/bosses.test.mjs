@@ -410,6 +410,24 @@ for (const [room, name, phases] of [['B6', 'counterweight', 2], ['C8', 'registra
   });
 }
 
+test('boss telegraph log: bounded (newest kept) in every shipped boss, not growing for a whole attempt', () => {
+  for (const room of ['B6', 'C8', 'A13', 'B13', 'C13', 'B15']) {
+    const sim = bossSim(room), run = sim.world.works;
+    const bot = passiveBot(sim);
+    // Keep the passive player alive so the same attempt (and its st.log) runs throughout.
+    const stepBot = () => { bot(); if (run.hp < run.maxHp) run.hp = run.maxHp; };
+    assert.ok(sim.until(() => (stepBot(), boss(sim).active && boss(sim).log.length > 0), 30 * HZ) >= 0, `${room}: a telegraph was logged`);
+    const st = boss(sim);
+    st.log.length = 0;
+    for (let i = 0; i < 300; i++) st.log.push({ kind: 'fill', tele: 1, at: i, phase: 1 });
+    const n = sim.until(() => (stepBot(), boss(sim) === st && st.log.length <= 256), 60 * HZ);
+    assert.ok(n >= 0, `${room}: the next telegraph trimmed the log (len=${st.log.length})`);
+    assert.equal(st.log.length, 256, `${room}: log capped at 256`);
+    assert.notEqual(st.log.at(-1).kind, 'fill', `${room}: the newest telegraph is kept`);
+    assert.ok(st.log.at(-1).tele >= 0.5, `${room}: the kept entry is a real telegraph`);
+  }
+});
+
 test('B6 counterweight: beaten by scripted input; flag set, gates open, RPG becomes collectible', (t) => {
   const sim = bossSim('B6'), run = sim.world.works;
   const rpg = run.props.pickups.find(pk => pk.gun === 'rpg');
