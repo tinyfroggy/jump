@@ -112,6 +112,74 @@ test('renaming past _9 shrinks the stem so _10 still fits in 32 chars', () => {
   assert.equal(data.sprites[renamed].palette.a, '#ff0000');
 });
 
+test('merging the same work twice is a no-op the second time (E4)', () => {
+  const theirs = {
+    sprites: { tree: art('#ff0000') },
+    foes: { 1: { name: 'Cat', base: 'pod', hp: 4, sprite: 'tree' } },
+    blocks: { tree: { art: 'tree', base: '~' } },
+    rooms: { A9: { name: 'Theirs', rects: [[30, 2, 1, 1]], map: ['1.1'] } },
+    doors: [['A9', 'A3', {}]],
+    scenery: { A9: { items: [{ art: 'tree', layer: 'back', x: 5, y: 5 }], tiles: { '1,1': 'tree' } } },
+  };
+  const shipped = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8'];
+  const once = mergeWork(base(), theirs, { shipped });
+  // The first merge renames every clashing thing on their side:
+  assert.deepEqual(Object.keys(once.data.sprites).sort(), ['tree', 'tree_2']);
+  assert.equal(once.data.foes[2].name, 'Cat');
+  assert.deepEqual(once.data.blocks.tree_2, { art: 'tree_2', base: '~' });
+  assert.equal(once.data.rooms.A10.name, 'Theirs');
+  assert.equal(once.data.scenery.A10.tiles['1,1'], 'tree_2');
+  // Merging the identical work again recognises all of it under those renamed names:
+  const twice = mergeWork(once.data, theirs, { shipped });
+  assert.deepEqual(twice.data, once.data, 'second identical merge changes nothing');
+  assert.deepEqual(twice.notes, []);
+  assert.deepEqual(twice.conflicts, []);
+});
+
+test('a renamed drawing landing on an existing block name does not substitute that block (E7)', () => {
+  const mine = base();
+  mine.sprites = { rock: art('#222222'), tree: art('#111111') };
+  mine.blocks = { rock_2: { art: 'tree', base: '#' } };
+  const theirs = {
+    sprites: { rock: art('#333333') },
+    blocks: { rock: { art: 'rock', base: '~' } },
+    scenery: { A2: { items: [], tiles: { '1,1': 'rock' } } },
+  };
+  const { data } = mergeWork(mine, theirs, { shipped: ['A2'] });
+  assert.deepEqual(data.blocks.rock_2, { art: 'tree', base: '#' }, "mine's block kept under its own name");
+  const tileBlock = data.blocks[data.scenery.A2.tiles['1,1']];
+  assert.equal(tileBlock.base, '~', "their room tile still uses their block, not mine's");
+  assert.equal(data.sprites[tileBlock.art].palette.a, '#333333', "and their block shows their drawing");
+});
+
+test('a block name clash of its own renames their block and their tiles follow (E7)', () => {
+  const mine = base();
+  mine.sprites.stone = art('#999999');
+  mine.blocks = { stone: { art: 'tree', base: '#' } };
+  const theirs = {
+    sprites: { pine: art('#333333') },
+    blocks: { stone: { art: 'pine', base: '~' } },
+    scenery: { A2: { items: [], tiles: { '1,1': 'stone' } } },
+  };
+  const { data } = mergeWork(mine, theirs, { shipped: ['A2'] });
+  assert.deepEqual(data.blocks.stone, { art: 'tree', base: '#' }, "mine's block kept");
+  const tileBlock = data.blocks[data.scenery.A2.tiles['1,1']];
+  assert.deepEqual(tileBlock, { art: 'pine', base: '~' }, 'their tile follows their renamed block');
+});
+
+test('renaming a room on a clash also moves its overrides key (E12)', () => {
+  const theirs = {
+    rooms: { A9: { name: 'Theirs', rects: [[30, 2, 1, 1]], map: ['...'] } },
+    overrides: { A9: { map: ['ovr'] } },
+    scenery: { A9: { items: [], tiles: {} } },
+  };
+  const { data } = mergeWork(base(), theirs, { shipped: ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8'] });
+  assert.equal(data.rooms.A10.name, 'Theirs');
+  assert.deepEqual(data.overrides.A10, { map: ['ovr'] }, "their override follows their room to A10");
+  assert.equal(data.overrides.A9, undefined, "and does not land on mine's A9");
+  assert.deepEqual(data.overrides.A1, { map: ['mine'] });
+});
+
 test('their removed list never deletes anything of yours', () => {
   const { data } = mergeWork(base(), { removed: { sprites: ['tree'], rooms: ['A9'] } }, { shipped: [] });
   assert.ok(data.sprites.tree);

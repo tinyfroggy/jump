@@ -9,6 +9,8 @@
 // doors). A room both of you changed (the same shipped room, or the same new room in the same place)
 // is a conflict: listed in `conflicts`, kept as yours unless `takeTheirs` (its tiles and art layers
 // then come from theirs). Their `removed` list (my-work.json) is ignored: nothing of yours is deleted.
+// Merging the same work twice is safe: content already present under a renamed name (a drawing, an
+// enemy, a block or a room from an earlier merge) is recognised, so the second merge changes nothing.
 // Pure data in, data out (also used by tests in Node).
 
 const MAPS = ['rooms', 'overrides', 'foes', 'sprites', 'scenery', 'blocks', 'reskins'];
@@ -23,30 +25,52 @@ function uniqueName(base, taken) {
   for (let i = 2; ; i++) { const suf = `_${i}`; const n = stem.slice(0, Math.max(0, 32 - suf.length)) + suf; if (!taken.has(n)) return n; }
 }
 
+// The key in a map whose value is exactly this content, if there is one (a re-merge recognises
+// what an earlier merge already added under a renamed key, instead of adding it again).
+const findSameKey = (map, value) => Object.keys(map).find(k => same(map[k], value));
+
 export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false } = {}) {
   const mine = norm(mineIn), th = norm(theirsIn), notes = [], conflicts = [];
 
-  // 1. drawings: rename theirs on a clash, then follow everywhere on their side
-  const spriteTo = {}, takenS = new Set([...Object.keys(mine.sprites), ...Object.keys(th.sprites)]);
+  // 1. drawings: rename theirs on a clash, then follow everywhere on their side. A renamed drawing
+  // must not land on an existing block name either: blocks share the drawing names in the editors,
+  // and landing on one would silently make their tiles use that (different) block.
+  const spriteTo = {}, takenS = new Set([...Object.keys(mine.sprites), ...Object.keys(th.sprites), ...Object.keys(mine.blocks), ...Object.keys(th.blocks)]);
   for (const [n, s] of Object.entries(th.sprites)) {
-    if (mine.sprites[n] && !same(mine.sprites[n], s)) { const n2 = uniqueName(n, takenS); takenS.add(n2); spriteTo[n] = n2; notes.push(`drawing ${n} (theirs) is now ${n2}`); }
+    if (mine.sprites[n] && !same(mine.sprites[n], s)) {
+      const existing = findSameKey(mine.sprites, s);
+      if (existing) { spriteTo[n] = existing; continue; } // already merged under that name
+      const n2 = uniqueName(n, takenS); takenS.add(n2); spriteTo[n] = n2; notes.push(`drawing ${n} (theirs) is now ${n2}`);
+    }
   }
   const sp = n => spriteTo[n] || n;
   if (Object.keys(spriteTo).length) {
     th.sprites = Object.fromEntries(Object.entries(th.sprites).map(([n, s]) => [sp(n), s]));
-    th.blocks = Object.fromEntries(Object.entries(th.blocks).map(([n, b]) => [sp(n), { ...b, art: sp(b.art) }]));
+    th.blocks = Object.fromEntries(Object.entries(th.blocks).map(([n, b]) => [n, { ...b, art: sp(b.art) }]));
     for (const f of Object.values(th.foes)) if (f.sprite) f.sprite = sp(f.sprite);
     for (const k of Object.keys(th.reskins)) th.reskins[k] = sp(th.reskins[k]);
-    for (const sc of Object.values(th.scenery)) {
-      for (const it of sc.items || []) if (it.art) it.art = sp(it.art);
-      for (const k of Object.keys(sc.tiles || {})) sc.tiles[k] = sp(sc.tiles[k]);
-    }
+    for (const sc of Object.values(th.scenery)) for (const it of sc.items || []) if (it.art) it.art = sp(it.art);
   }
+
+  // 1b. blocks: their own clash check (a block name used for different art/base behaviour), with
+  // scenery tiles following the block rename -- never falling through to a same-named block of mine.
+  const blockTo = {}, takenB = new Set([...Object.keys(mine.blocks), ...Object.keys(mine.sprites), ...Object.keys(th.blocks), ...Object.keys(th.sprites)]);
+  for (const [n, b] of Object.entries(th.blocks)) {
+    const desired = sp(n);
+    if (!mine.blocks[desired] || same(mine.blocks[desired], b)) { blockTo[n] = desired; continue; }
+    const existing = findSameKey(mine.blocks, b);
+    if (existing) { blockTo[n] = existing; continue; } // already merged under that name
+    const n2 = uniqueName(desired, takenB); takenB.add(n2); blockTo[n] = n2; notes.push(`block ${n} (theirs) is now ${n2}`);
+  }
+  th.blocks = Object.fromEntries(Object.entries(th.blocks).map(([n, b]) => [blockTo[n] || sp(n), b]));
+  for (const sc of Object.values(th.scenery)) for (const k of Object.keys(sc.tiles || {})) { const v = sc.tiles[k]; sc.tiles[k] = v in blockTo ? blockTo[v] : sp(v); }
 
   // 2. enemies (digits 1-9 in the room maps)
   const glyphTo = {};
   for (const [g, f] of Object.entries(th.foes)) {
     if (!mine.foes[g] || same(mine.foes[g], f)) continue;
+    const existing = findSameKey(mine.foes, f);
+    if (existing) { glyphTo[g] = existing; continue; } // already merged under that digit
     const free = [...'123456789'].find(d => !mine.foes[d] && !th.foes[d] && !Object.values(glyphTo).includes(d));
     if (!free) { notes.push(`enemy ${g} (${f.name}, theirs): all nine enemy slots are used, so it was left out`); glyphTo[g] = null; continue; }
     glyphTo[g] = free; notes.push(`enemy ${g} (${f.name}, theirs) is now enemy ${free}`);
@@ -66,6 +90,9 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
   for (const [id, r] of Object.entries(th.rooms)) {
     const m = mine.rooms[id];
     if (!m || same(m, r) || same(m.rects, r.rects)) continue;
+    // Already merged under a different id (same place, name and tiles)? Then this is a re-merge.
+    const existing = Object.entries(mine.rooms).find(([mid, mr]) => mid !== id && same(mr.rects, r.rects) && same(mr.map, r.map) && same(mr.name, r.name));
+    if (existing) { roomTo[id] = existing[0]; continue; }
     const letter = id[0];
     let n = 1; while (ids.has(`${letter}${n}`)) n++;
     roomTo[id] = `${letter}${n}`; ids.add(roomTo[id]);
@@ -75,6 +102,7 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
     const rid = id => roomTo[id] || id;
     th.rooms = Object.fromEntries(Object.entries(th.rooms).map(([id, r]) => [rid(id), r]));
     th.scenery = Object.fromEntries(Object.entries(th.scenery).map(([id, s]) => [rid(id), s]));
+    th.overrides = Object.fromEntries(Object.entries(th.overrides).map(([id, o]) => [rid(id), o]));
     th.doors = th.doors.map(([a, b, o]) => [rid(a), rid(b), o]);
     for (const r of Object.values(th.rooms)) if (r.entries && typeof r.entries === 'object' && !Array.isArray(r.entries)) r.entries = Object.fromEntries(Object.entries(r.entries).map(([k, v]) => [rid(k), v]));
   }
