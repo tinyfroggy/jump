@@ -202,13 +202,20 @@ export function scheduleNeighbourWarm(world) {
   const sourceId = run.roomId;
   const neighbours = [...new Set(run.info.doors.map(d => d.to))].filter(id => SCENES[id] && id !== sourceId);
   if (!neighbours.length) return;
-  requestIdleCallback(deadline => {
+  const attempt = deadline => {
     if (!world.works || world.works.roomId !== sourceId) return; // the player moved on
     for (const id of neighbours) {
-      if (!deadline.didTimeout && deadline.timeRemaining() <= 0) break;
+      if (!deadline.didTimeout && deadline.timeRemaining() <= 0) {
+        // No idle time this pass: try again later instead of dropping the warm
+        // (a busy frame reports ~0 ms remaining; the timeout still forces a pass
+        // within 2 s, and warmed neighbours are deduped on the retry).
+        requestIdleCallback(attempt, { timeout: 2000 });
+        return;
+      }
       warmScenePlates(world, id);
     }
-  }, { timeout: 2000 });
+  };
+  requestIdleCallback(attempt, { timeout: 2000 });
 }
 // Gates and spikes in a scene room are drawn with the room's frames (B3's in B6).
 export function withSceneArt(fn, scene) {

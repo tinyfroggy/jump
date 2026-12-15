@@ -26,7 +26,12 @@ test('R5-3: entering B1 schedules an idle warm that bakes neighbour B2 plates be
     let bakes = 0;
     scene.bake = f => { bakes++; return orig(f); };
     try {
-      for (const cb of captured) cb({ timeRemaining: () => 50, didTimeout: false });
+      // A busy first pass (0 ms remaining, not timed out) must reschedule, not drop.
+      const first = [...captured];
+      for (const cb of first) cb({ timeRemaining: () => 0, didTimeout: false });
+      assert.ok(captured.length > first.length, 'a zero-time idle pass reschedules the warm');
+      const retried = captured.slice(first.length);
+      for (const cb of retried) cb({ timeRemaining: () => 50, didTimeout: false });
       assert.ok(bakes >= 1, 'the idle warm baked B2 scene state off the entry path');
 
       const warmedTerrain = (() => {
