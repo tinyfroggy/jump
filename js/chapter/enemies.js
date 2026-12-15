@@ -112,6 +112,8 @@ function updateSalvagerWorks(world, e, dt) {
     e._navLeap = null;
     if (e.state === 'windup' || e.state === 'charge') { salvagerTo(e, 'recover'); releaseAttackToken(world, e); }
     brake(e.grounded ? 500 : 60);
+    // A stun called off a lunge keeps its momentum: never let it slide off a ledge (W2-2 pattern).
+    if (e.grounded && e.vx !== 0 && blockedAhead(world, e, Math.sign(e.vx))) e.vx = 0;
     gravityStep(world, e, dt);
     return;
   }
@@ -222,11 +224,20 @@ function updateSalvagerWorks(world, e, dt) {
       brake(900); // facing locked: the telegraph never retargets
       if (e.stateT >= S.windup) { salvagerTo(e, 'charge'); play('rocketFire', { e }); }
     } else if (e.state === 'charge') {
-      if (!e.grounded || blockedAhead(world, e, e.dir)) { salvagerTo(e, 'recover'); }
+      // QA W2-2: a lunge that reaches a ledge/wall while still grounded stops dead (like the
+      // piston charger, enemies.js charger) instead of keeping its momentum into recover,
+      // braking too late and sailing off the edge into a pit or the drain. Already airborne
+      // (crossing a gap mid-lunge) the velocity is kept so it can reach the far landing.
+      if (!e.grounded || blockedAhead(world, e, e.dir)) {
+        salvagerTo(e, 'recover');
+        if (e.grounded) e.vx = 0;
+      }
       else e.vx = e.dir * S.lungeSpeed * speed;
       if (e.state === 'charge' && e.stateT >= S.lunge) { salvagerTo(e, 'recover'); e.vx *= 0.3; }
     } else if (e.state === 'recover') {
       brake(700);
+      // Momentum left from a timed-out lunge must not carry it off a ledge either.
+      if (e.grounded && e.vx !== 0 && blockedAhead(world, e, Math.sign(e.vx))) e.vx = 0;
       if (e.stateT >= S.recover) { salvagerTo(e, 'chase'); e.cool = S.cool; releaseAttackToken(world, e); }
     }
   }
@@ -397,7 +408,9 @@ registerEnemyKind('charger', {
     } else if (e.state === 'charge') {
       e.vx = e.dir * T.speed * (e.speedMul || 1);
       const aheadX = e.dir > 0 ? e.x + e.w + 1 : e.x - 1;
-      if (!world.level.isSolidAt(aheadX, e.y + e.h + 2)) { e.vx = 0; e.state = 'patrol'; e.stunT = 0.4; if (world.works) releaseAttackToken(world, e); }
+      // floorAt, not raw isSolidAt: in the Works a one-way plank is floor too, or a charge
+      // starting on planks would be cancelled on its first frame as if it faced a ledge.
+      if (!floorAt(world, aheadX, e.y + e.h + 2)) { e.vx = 0; e.state = 'patrol'; e.stunT = 0.4; if (world.works) releaseAttackToken(world, e); }
       else if (e.stateT <= 0) { e.state = 'patrol'; if (world.works) releaseAttackToken(world, e); }
       if (Math.random() < 0.5) world.effects.particle(e.dir > 0 ? e.x : e.x + e.w, e.y + e.h - 1, -e.dir * rand(20, 60), rand(-30, -5), 0.3, '#c8bca8', 200);
     } else if (e.state === 'stunned') {

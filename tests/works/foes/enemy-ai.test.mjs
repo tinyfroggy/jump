@@ -91,6 +91,16 @@ const rooms = {
   ZAI19: hall('d', 8, 15, g => { for (let c = 14; c <= 17; c++) g[16][c] = '='; }),
   // Salvager standing on a one-way plank ledge (row 12, cols 18-34) above the floor (B5's lower foe).
   ZAI20: hall('c', 26, 11, g => { for (let c = 18; c <= 34; c++) g[12][c] = '='; }),
+  // QA W2-2 (B5): a short plank (row 12, cols 21-30, west edge x336) over a bottomless pit
+  // (row 16 open cols18-34). The player stands on a higher plank to the west (row 9,
+  // cols 14-19): the salvager lunges west at her and the plank ends mid-lunge.
+  ZAI21: hall('c', 26, 11, g => {
+    for (let c = 21; c <= 30; c++) g[12][c] = '=';
+    for (let c = 14; c <= 19; c++) g[9][c] = '=';
+    for (let c = 18; c <= 34; c++) g[16][c] = '.';
+  }),
+  // Piston (charger) standing on a long one-way plank (row 12, cols 10-45).
+  ZAI22: hall('p', 30, 11, g => { for (let c = 10; c <= 45; c++) g[12][c] = '='; }),
 };
 let cell = 3000;
 for (const [id, map] of Object.entries(rooms)) {
@@ -716,4 +726,49 @@ test('salvager: on a plank ledge it patrols and paces the planks instead of stan
   const seen = trace(s, e, 900);
   assert.ok(seen.out.some(t => t.state === 'chase' || t.state === 'alert'), 'it spotted her');
   assert.ok(seen.span > 40, `it paces or hunts across the planks, never a statue (span ${seen.span.toFixed(0)} px)`);
+});
+
+// QA W2-2: in B5 a salvager lunging west on a short plank reached the plank's end mid-charge,
+// switched to recover keeping its full lunge velocity, braked too late, sailed off the edge
+// into the bottomless drain and died permanently without the player ever hitting it.
+test('salvager: a lunge that reaches the plank end stops dead — it never carries off the edge into the pit', () => {
+  reseed();
+  const s = worksSim('ZAI21'); s.idle();
+  const e = foeOf(s, 'wk_salvager');
+  const PLANK_WEST = 21 * TILE; // 336
+  let lunged = false, minX = Infinity;
+  for (let i = 0; i < 1800; i++) {
+    // Pinned player on the higher west plank, in sight, never attacking.
+    s.place(col(19), 9 * TILE); s.p.grounded = false; s.p.invulnT = 999;
+    s.step(1);
+    if (e.state === 'charge') lunged = true;
+    minX = Math.min(minX, e.x);
+    assert.equal(e.dead, false, `the salvager died (step ${i}, state ${e.state}, x ${e.x.toFixed(0)})`);
+    assert.ok(e.x >= PLANK_WEST - 1, `the salvager crossed the plank's west edge (x ${e.x.toFixed(1)}, step ${i})`);
+  }
+  assert.ok(lunged, 'it actually lunged at her (charge state seen)');
+  assert.ok(minX < PLANK_WEST + 40, `the lunge carried it up to the edge (min x ${minX.toFixed(0)})`);
+});
+
+// Sibling of W2-2's floor rule: the piston charger's ledge check read only solid tiles as
+// floor, so on a one-way plank every charge was cancelled on its first frame (vx=0, stun)
+// and the piston could never charge from a plank at all.
+test('piston: on a one-way plank it winds up and really charges toward the hero', () => {
+  reseed();
+  const s = worksSim('ZAI22'); s.idle();
+  const e = foeOf(s, 'wk_piston');
+  assert.equal(e.y + e.h, 12 * TILE, 'the piston starts standing on the plank');
+  let charged = false, minDx = 0, xAtCharge = null;
+  for (let i = 0; i < 900; i++) {
+    s.place(col(20), 12 * TILE); s.p.grounded = false; s.p.invulnT = 999;
+    s.step(1);
+    if (e.state === 'charge') {
+      charged = true;
+      if (xAtCharge === null) xAtCharge = e.x;
+      minDx = Math.min(minDx, e.x - xAtCharge);
+    }
+    assert.equal(e.dead, false);
+  }
+  assert.ok(charged, 'it entered its charge on the plank');
+  assert.ok(minDx < -40, `the charge actually travelled toward her on the plank (${minDx.toFixed(0)} px)`);
 });
