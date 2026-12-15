@@ -108,12 +108,29 @@ export function clang(world, e) {
 // change, high in the arena at both sides. They never come back once killed, are not saved, and
 // fall with the boss; a death rebuilds the room without them.
 export function spawnAdds(world, st, kind, n) {
-  const A = st.A;
+  const A = st.A, y = A.floorY - 150;
+  const clampX = x => Math.max(A.left + 24, Math.min(A.right - 24, x));
+  const p = world.player, pc = p ? { x: p.x + p.w / 2, y: p.y + p.h / 2 } : null;
+  // An add must never come in on top of the player (the trial spawner keeps >120 px clear):
+  // if the usual spot is on the player (or already taken by an add from this call), take the
+  // mirror spot across the boss, then the arena edges, then wider spots; in a small arena take
+  // the farthest of those. Spots are unchanged whenever the player is already clear.
+  const clearOfPlayer = x => !pc || Math.hypot(x - pc.x, y - pc.y) > 120;
+  const taken = [];
   for (let i = 0; i < n; i++) {
-    const x = Math.max(A.left + 24, Math.min(A.right - 24, A.kx + (i % 2 ? 1 : -1) * (130 + (i >> 1) * 40)));
-    const e = addPart(world, kind, x, A.floorY - 150);
+    let x = clampX(A.kx + (i % 2 ? 1 : -1) * (130 + (i >> 1) * 40));
+    if (!clearOfPlayer(x) || taken.some(t => Math.abs(t - x) < 24)) {
+      const cands = [clampX(2 * A.kx - x), A.left + 24, A.right - 24, clampX(A.kx - 170), clampX(A.kx + 170), clampX(A.kx - 210), clampX(A.kx + 210)];
+      x = cands.find(c => clearOfPlayer(c) && !taken.some(t => Math.abs(t - c) < 24));
+      if (x === undefined) {
+        let bestD = -1;
+        for (const c of cands) { const d = pc ? Math.hypot(c - pc.x, y - pc.y) : 0; if (d > bestD) { bestD = d; x = c; } }
+      }
+    }
+    taken.push(x);
+    const e = addPart(world, kind, x, y);
     e.bossAdd = st;
-    burst(world, x, A.floorY - 150, 12, ['#ff5fa0', '#ffffff'], 90, 0.4);
+    burst(world, x, y, 12, ['#ff5fa0', '#ffffff'], 90, 0.4);
   }
 }
 export function tendAdds(world, st) {
