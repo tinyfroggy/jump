@@ -1,38 +1,57 @@
-// Listening staff. A single pinna on a guidance whisker, tuning to the shift caller.
+// At rest the ear unfurls to listen. The rim folds backwards in pursuit.
 import { FOES, onInit } from '../actors.js';
-import { FOES as rules } from '../../../chapter/enemies.js';
+import { ENV_OPTS } from '../../../env/env.js';
 import { paint, P, poses, show, remains } from '../astra/cast.js';
+import { trackerPose } from '../astra/foe-motion.js';
 
+// The waxy ear folds around a brass listening horn. Three nerves trail in its wake.
 function ear(i) {
-  const beat = [0, 1, 2, 1, 0, -1, -2, -1][i % 8], chase = i >= 8 && i < 16;
-  return paint(26, 24, b => {
-    for (let j = 0; j < 3; j++) {
-      const y = 10 + 3 * j;
-      b.line(12, 13, 6, y, P.v, 2).line(6, y, 1 + j, y + beat + j * 2, j === 1 ? P.a : P.p);
+  const beat = [0,1,2,1,0,-1,-2,-1][i%8];
+  const chase = i>=8 && i<16, shut = i===16;
+  return paint(48,44,b=>{
+    const x=26, y=shut?24:22+beat;
+    for(let j=0;j<3;j++) {
+      const u=chase?2+j*2:9+j*6+beat, v=chase?14+j*7-beat:36+j*2;
+      const k=chase?10:13+j*3, h=chase?18+j*4:30+j*2;
+      b.line(x,y,k,h,P.x,5).line(k,h,u,v,P.u,2);
+      b.line(x,y,k,h,P.r,2).line(k,h,u,v,P.p).set(u,v,P.w);
+      b.line(u,v,u+1,v+2,P.q).set(k,h,P.a);
     }
-    b.stamp(7, 4, [
-      '....waaaaa...', '..waapppppa..', '.waprvvvvppa.', 'wapvxaaprvpra',
-      'apvxaprxxvppa', 'apvapvxxavpr.', 'apvapxxpprv..', '.ppvxxxxrv...',
-      '..apvxxprx...', '...ppprvxx...', '....avxxbbl..', '....pvvxbx...',
-      '.....rrbv....', '......bb.....',
-    ]);
-    b.rect(14, 10, 6, 5, P.x).rect(15, 11, 4, 3, chase ? P.f : P.b);
-    b.rect(16, 11, 2, 2, P.w).rect(18, 12, 1, 2, P.f);
-    if (chase) b.rect(17, 11, 2, 2, P.m).rect(20, 12, 2, 1, P.f);
-    if (i === 16) b.rect(15, 11, 4, 3, P.x).rect(15, 13, 4, 1, P.c);
-    b.line(9, 6, 6, 3 + beat, P.b).set(6, 3 + beat, P.w);
-    b.line(13, 17, 10, 19 + beat, P.a).line(10, 19 + beat, 4, 18 + beat, P.r);
+    for(const d of [-1,1]) {
+      const u=chase?5:shut?17:10+beat;
+      const tip=y+d*(chase?12+beat:shut?6:17);
+      const edge=y+d*(chase?8:shut?4:14);
+      b.poly([x+8,y,x+6,edge-d*3,x-2,edge,u,tip,u+6,tip-d*6,12,y+d*3,16,y],P.v);
+      b.poly([x+5,y,x,edge-d*2,u+4,tip-d*2,16,y+d*4,19,y],P.r);
+      b.line(u,tip,x-2,edge,P.o,3).line(x-2,edge,x+6,edge-d*3,P.o,3);
+      b.line(u,tip,x-2,edge,P.w).line(x-2,edge,x+6,edge-d*3,P.q);
+      for(let j=0;j<4;j++) {
+        const tx=u+4+j*4, ty=tip+(edge-tip)*j/4;
+        b.line(x-3+j,y,tx,ty-d*2,P.u,2).line(x-2+j,y,tx,ty-d*2,P.a);
+        b.set(tx,ty,P.w);
+      }
+      b.line(13,y+d*3,u,tip,P.q).set(u,tip,P.m);
+    }
+    b.oval(x,y,11,9,P.x).oval(x,y,10,8,P.u).oval(x+1,y,9,7,P.p);
+    b.oval(x+2,y,8,6,P.t).oval(x+3,y,7,5,P.x);
+    for(let j=0;j<5;j++){
+      const u=17+j,v=y+4-j*2;
+      b.line(u,v,u+4,v-2,P.o,2).line(u,v,u+3,v-2,P.q);
+    }
+    b.line(24,y+4,30,y+7,P.g).line(30,y+7,36,y+4,P.o);
+    b.line(29,y+7,29,y+11,P.e).set(29,y+12,P.g);
+    if(shut) b.line(25,y,34,y,P.o);
+    else {
+      b.oval(30,y,chase?6:4,3,chase?P.f:P.e).oval(31,y,3,2,chase?P.g:P.w);
+      b.line(32,y-2,32,y+2,P.x).set(30,y-1,P.m);
+      if(chase) b.line(35,y,41,y,P.h).set(39,y,P.m);
+    }
   });
 }
 let frames;
-FOES.wk_tracker = (g, e, world, t, life) => {
-  const p = world.player, { aggro, leash } = rules.drifter;
-  const chase = p && Math.hypot(p.x + p.w / 2 - e.x - e.w / 2, p.y + p.h / 2 - e.y - e.h / 2) < aggro
-    && Math.hypot(e.x - (e.homeX ?? e.x), e.y - (e.homeY ?? e.y)) < leash;
-  const i = e.stunT > 0 || e.grabbed ? 16 : (chase ? 8 : 0) + Math.floor(e.animT * (chase ? 14 : 8)) % 8;
-  return show(g, frames, i, e, e.y + e.h / 2, 12, life);
-};
+FOES.wk_tracker = (g, e, world, t, life) =>
+  show(g, frames, trackerPose(e, world.player, ENV_OPTS.reduceMotion), e, e.y + e.h / 2, 22, life);
 onInit(() => {
   frames = poses(17, ear);
-  FOES.wk_tracker.dead = remains(frames[0], 12);
+  FOES.wk_tracker.dead = remains(frames[0], 22);
 });
