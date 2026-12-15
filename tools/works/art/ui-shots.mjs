@@ -30,6 +30,22 @@ import { docket } from '../../../js/works/art/astra/ui/records.js';
 import { ROOMS } from '../../../js/works/rooms.js';
 
 const args = process.argv.slice(2);
+// --flag=value reaches the spaced form (D6-3 sibling), never silently the default.
+for (let i = args.length - 1; i >= 0; i--) {
+  const a = args[i], eq = a.indexOf('=');
+  if (eq > 0 && ['--round', '--base', '--only'].includes(a.slice(0, eq))) args.splice(i, 1, a.slice(0, eq), a.slice(eq + 1));
+}
+// Unknown flags and stray positionals are a usage error before any browser launch (D6-3).
+{
+  const valued = new Set(['--round', '--base', '--only']);
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (valued.has(a)) { i++; continue; }
+    if (a === '--quick' || a === '--extra') continue;
+    console.error(`ui-shots: unknown option "${a}" (usage: ui-shots [--round r1] [--base url] [--only menus,...] [--quick] [--extra])`);
+    process.exit(2);
+  }
+}
 const opt = k => { const i = args.indexOf(`--${k}`); return i < 0 ? null : (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true); };
 const ROUND = String(opt('round') || 'r0');
 const URL0 = String(opt('base') || BASE);

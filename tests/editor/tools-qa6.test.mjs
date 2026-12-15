@@ -125,6 +125,7 @@ test('tools QA6: unknown flags and extra positionals are usage errors, not silen
     ['tools/works/record.mjs', ['--bogus'], badPw, 30000, /record: unknown option "--bogus"/],
     ['tools/works/run-routes.mjs', ['--bogus'], {}, 30000, /run-routes: unknown option "--bogus"/],
     ['tools/works/reach.mjs', ['--bogus'], {}, 30000, /reach: unknown option "--bogus"/],
+    ['tools/works/art/ui-shots.mjs', ['--bogus'], badPw, 30000, /ui-shots: unknown option "--bogus"/],
   ];
   for (const [script, args, env, timeout, want] of cases) {
     const r = run(script, args, { timeout, env: { ...process.env, ...env } });
