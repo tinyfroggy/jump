@@ -116,7 +116,7 @@ function thumb(canvas, px = 40) {
   return canvas;
 }
 function spriteFrames(name) {
-  if (!name || !data.sprites[name]) return null;
+  if (!name || !Object.hasOwn(data.sprites, name)) return null;
   return data.sprites[name];
 }
 const spriteIds = new WeakMap(); let spriteSeq = 0;
@@ -265,7 +265,7 @@ function showErr(text) {
 async function refreshDrawings() {
   const latest = await loadData();
   let n = 0;
-  for (const [k, v] of Object.entries(latest.sprites || {})) if (!data.sprites[k]) { data.sprites[k] = v; n++; }
+  for (const [k, v] of Object.entries(latest.sprites || {})) if (!Object.hasOwn(data.sprites, k)) { data.sprites[k] = v; n++; }
   frameCache.clear();
   if (n) toast(`${n} new drawing${n > 1 ? 's' : ''} loaded.`);
   renderSettings(); renderList(); spawnPreview();
@@ -292,7 +292,7 @@ async function copyFromGame(gl) {
   if (src && src.frames && src.frames[0]) {
     const latest = await loadData();
     let n = `my_${g.sprite.replace(/^wk_/, '')}`, i = 2;
-    while (latest.sprites[n] || data.sprites[n]) n = `my_${g.sprite.replace(/^wk_/, '')}_${i++}`;
+    while (Object.hasOwn(latest.sprites, n) || Object.hasOwn(data.sprites, n)) n = `my_${g.sprite.replace(/^wk_/, '')}_${i++}`;
     const { sprite: copy } = copyForEditing(src);
     copy.kind = 'enemy';
     latest.sprites[n] = copy;

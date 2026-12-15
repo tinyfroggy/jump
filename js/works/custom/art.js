@@ -19,7 +19,7 @@ const cache = new Map();
 // A drawing as canvases: { frames, fps, facesLeft, w, h } or null when it does not exist.
 export function artOf(name) {
   if (cache.has(name)) return cache.get(name);
-  const s = CUSTOM.sprites && CUSTOM.sprites[name];
+  const s = CUSTOM.sprites && Object.hasOwn(CUSTOM.sprites, name) ? CUSTOM.sprites[name] : null;
   let a = null;
   if (s && Array.isArray(s.frames) && typeof document !== 'undefined') {
     const frames = s.frames.map((_, i) => spriteCanvas(s, i)).filter(Boolean);
@@ -112,7 +112,7 @@ export function paintBlocks(canvas, id, grid) {
   g.save();
   g.imageSmoothingEnabled = false;
   for (const [at, name] of Object.entries(sc.tiles)) {
-    const b = CUSTOM.blocks && CUSTOM.blocks[name], a = b && artOf(b.art);
+    const b = CUSTOM.blocks && Object.hasOwn(CUSTOM.blocks, name) ? CUSTOM.blocks[name] : null, a = b && artOf(b.art);
     if (!a) continue;
     const [c, r] = at.split(',').map(Number);
     const glyph = grid && grid.glyph(c, r);

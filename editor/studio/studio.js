@@ -176,7 +176,7 @@ function renderFinder() {
   results.forEach((r, i) => {
     if (!q && r.kind !== lastKind) rows.push(h('div', { class: 'finder-group' }, r.kind === 'action' ? 'Make or do' : 'Go to'));
     lastKind = r.kind;
-    const pic = r.sprite && index.data && index.data.sprites[r.sprite] ? thumb(index.data.sprites[r.sprite]) : icon(KIND_ICON[r.kind] || 'dot');
+    const pic = r.sprite && index.data && Object.hasOwn(index.data.sprites, r.sprite) ? thumb(index.data.sprites[r.sprite]) : icon(KIND_ICON[r.kind] || 'dot');
     rows.push(h('div', { class: `finder-row${i === pick ? ' on' : ''}`, role: 'option', 'aria-selected': String(i === pick), onclick: () => choose(r), onpointermove: () => { if (pick !== i) { pick = i; markPick(); } } },
       h('span', { class: 'finder-pic' }, pic),
       h('span', { class: 'finder-text' }, h('span', { class: 'finder-label' }, r.label), r.sub ? h('span', { class: 'finder-sub' }, r.sub) : ''),

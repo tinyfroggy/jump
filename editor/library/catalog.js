@@ -101,7 +101,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
   const M = currentMaps(D, maps), META = currentMeta(D, rooms), out = [], covered = new Set();
   const has = k => !!(k && game[k]);
   const size = k => { const f = has(k) && game[k].frames && game[k].frames[0]; return f && f.length ? `${f[0].length} x ${f.length}` : ''; };
-  const redrawnAs = k => (D.reskins[k] && D.sprites[D.reskins[k]] ? D.reskins[k] : null);
+  const redrawnAs = k => (D.reskins[k] && Object.hasOwn(D.sprites, D.reskins[k]) ? D.reskins[k] : null);
   const art = (key, from = 'game') => ({ key: key || null, from });
   const push = e => { out.push({ usedIn: [], usedBy: [], stats: [], actions: [], mine: false, words: '', ...e }); };
   const cover = (...keys) => keys.forEach(k => k && covered.add(k));
@@ -121,11 +121,11 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
     const boss = !!f.boss, nph = f.fight && f.fight.phases ? f.fight.phases.length : 0;
     push({ id: `foe:${gl}`, cat: boss ? 'bosses' : 'enemies', mine: true, label: f.name || (boss ? 'Boss' : 'Enemy'), sub: `Yours · ${f.hp || '?'} health · number ${gl}`,
       blurb: `Your ${boss ? 'boss' : 'enemy'}: it moves like a ${f.base || 'crawler'}${boss ? (nph ? `, with a ${nph}-phase fight` : ', with no fight planned yet') : ''}.`,
-      art: art(f.sprite && D.sprites[f.sprite] ? f.sprite : null, 'mine'),
+      art: art(f.sprite && Object.hasOwn(D.sprites, f.sprite) ? f.sprite : null, 'mine'),
       stats: [['Health', f.hp || '?'], ['Number', gl], ['Moves like', f.base || 'crawler'], ...(f.size > 1 ? [['Size', `${f.size}x`]] : []), ...(f.speed && f.speed !== 1 ? [['Speed', `${f.speed}x`]] : []), ...(f.damage > 1 ? [['Damage', f.damage]] : [])],
       usedIn: roomsWithGlyph(M, gl),
       actions: [place(gl, 'it'), act('open', boss ? 'Open in Bosses' : 'Open in Enemies', 'pencil', boss ? 'bosses' : 'enemies', boss ? `boss=${encodeURIComponent(gl)}` : `enemy=${gl}`, 'Change its settings.'),
-        ...(f.sprite && D.sprites[f.sprite] ? [act('draw', 'Edit its drawing', 'image', 'art', `sprite=${f.sprite}`, 'Open its drawing in Art.')] : [])],
+        ...(f.sprite && Object.hasOwn(D.sprites, f.sprite) ? [act('draw', 'Edit its drawing', 'image', 'art', `sprite=${f.sprite}`, 'Open its drawing in Art.')] : [])],
       words: `${f.name || ''} ${f.base || ''} ${f.sprite || ''} mine yours ${boss ? 'boss' : 'enemy'}` });
   }
 
@@ -196,7 +196,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
   for (const [n, b] of Object.entries(D.blocks).sort(([a], [b2]) => a.localeCompare(b2))) {
     if (!b) continue;
     push({ id: `block:${n}`, cat: 'blocks', mine: true, label: n, sub: `Yours · behaves like ${BLOCK_BASES[b.base] || b.base}`, blurb: `Your block: painted over ${BLOCK_BASES[b.base] || b.base} tiles.`,
-      art: art(D.sprites[b.art] ? b.art : null, 'mine'), stats: [['Behaves like', BLOCK_BASES[b.base] || b.base], ['Drawing', b.art]],
+      art: art(Object.hasOwn(D.sprites, b.art) ? b.art : null, 'mine'), stats: [['Behaves like', BLOCK_BASES[b.base] || b.base], ['Drawing', b.art]],
       usedIn: roomsShowingDrawing(D, b.art),
       actions: [place(`blk:${n}`, 'it'), act('draw', 'Edit its drawing', 'image', 'art', `sprite=${b.art}`, 'Open its drawing in Art.')], words: `${n} block mine yours ${b.art}` });
   }
