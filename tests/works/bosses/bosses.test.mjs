@@ -282,9 +282,9 @@ export function abbessBot(sim) {
       let goal = st.bx + side * 110;
       if (goal < A.left + 10 || goal > A.right - 10) goal = st.bx - side * 110;
       const s = st.saw;
-      if (st.open && s && (s.mode === 'roll' || s.mode === 'stick')) {
+      if (st.open) {
         goal = st.bx - st.face * 20;
-        if (Math.abs(st.bx - cx) < 34 && w.sword.cooldown <= 0 && st.windowDmg < AB.windowCap[ph]) B.strikeAt(st.bx, st.body.y + 50);
+        if (Math.abs(st.bx - cx) < 34 && w.sword.cooldown <= 0 && st.windowDmg < Math.min(4, AB.windowCap[ph])) B.strikeAt(st.bx, st.body.y + 50);
       } else if (st.state === 'censer_tele' || st.state === 'censer') {
         goal = st.bx + side * (AB.censer.w + 30);
         if (goal < A.left + 8 || goal > A.right - 8) goal = st.bx - side * (AB.censer.w + 30);
