@@ -1099,12 +1099,36 @@ function afterMove(world, dt) {
 
 const busy = world => !!world.works.fade || !!world.works.ui;
 
+// A killing blow that has landed counts even when the player dies on the same step: the
+// death fade must not skip recording the defeat (the respawn rebuilds the room, and only
+// this flag keeps the rebuilt boss defeated). Called from the boss block below and from
+// both fade early-returns in afterStep (a fade set by this step's contact loop, or already
+// set by a hostile/enemy update earlier in the step).
+function noteBossDefeat(world) {
+  const run = world.works, B = run.boss;
+  if (!B || !B.impl.defeated(B.st) || run.flags.has(B.flag)) return;
+  run.flags.add(B.flag);
+  track('boss_defeat', { boss: B.name, attempt: run.attempt, hp: run.hp });
+  banner(run, B.impl.title || 'DEFEATED', B.impl.subtitle || '', 4);
+  world.level.setGates(true);
+  persist(run);
+  // The Registrar in its own hall ends the game; one in a room from the editor is just a fight.
+  const ending = B.name === 'registrar' && !B.custom;
+  if (!ending) nextBanner(run, 0.5);
+  if (ending) {
+    run.complete = true;
+    persist(run);
+    openScene(world, 'registrar');
+  }
+}
+
 function afterStep(world, dt) {
   if (world.podLaunch) { world.podLaunch(); world.podLaunch = null; }
   const run = world.works, p = world.player;
   noteKills(world);
   updateHookWorld(world, run.hook, dt, track);
-  if (run.fade || run.ui || !run.info) return;
+  if (run.ui || !run.info) return;
+  if (run.fade) { noteBossDefeat(world); return; }
   // Deflection modules (read the shared stats counter: no change to the sword).
   const d = world.stats.deflects || 0;
   if (run.lastDeflects !== undefined && d > run.lastDeflects) {
@@ -1126,7 +1150,7 @@ function afterStep(world, dt) {
       if (hurt(world, e.damage || 1, center(e).x, center(e).y, e.kind)) break;
     }
   }
-  if (run.fade) return;
+  if (run.fade) { noteBossDefeat(world); return; }
   const bossLocked = run.boss && !run.flags.has(run.boss.flag);
   if (run.trial) updateTrial(world, run.trial, dt);
   for (const pk of run.props.pickups) {
@@ -1147,21 +1171,7 @@ function afterStep(world, dt) {
     world.level.setGates(!(st.active && !B.impl.defeated(st)), [p]);
     // Once the gates are shut for this attempt, the hazard foothold must be inside the arena.
     if (st.active && !world.level.gatesOpen && run.arenaChecked !== run.attempt) { run.arenaChecked = run.attempt; arenaFoothold(world); }
-    if (B.impl.defeated(st) && !run.flags.has(B.flag)) {
-      run.flags.add(B.flag);
-      track('boss_defeat', { boss: B.name, attempt: run.attempt, hp: run.hp });
-      banner(run, B.impl.title || 'DEFEATED', B.impl.subtitle || '', 4);
-      world.level.setGates(true);
-      persist(run);
-      // The Registrar in its own hall ends the game; one in a room from the editor is just a fight.
-      const ending = B.name === 'registrar' && !B.custom;
-      if (!ending) nextBanner(run, 0.5);
-      if (ending) {
-        run.complete = true;
-        persist(run);
-        openScene(world, 'registrar');
-      }
-    }
+    noteBossDefeat(world);
   }
 }
 
