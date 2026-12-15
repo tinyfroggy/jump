@@ -32,6 +32,20 @@ const put = (g, c, r, ch) => { g[r][c] = ch; };
   };
   RECTS.ZRQ = [[40, 40, 2, 1]];
 }
+// ZRX: crumble tiles at cols 20-25 row 15 (floor row 16 opened under them), a cond lever.
+{
+  const g = grid(60, 17);
+  put(g, 4, 15, 'P'); put(g, 19, 15, 'l');
+  put(g, 40, 15, 'H');
+  for (let c = 20; c <= 25; c++) { put(g, c, 15, '%'); put(g, c, 16, '.'); }
+  ROOMS.ZRX = {
+    name: 'Test ZRX', district: 'A', zone: 'Test', zoneId: 'wk_intake',
+    map: g.map(r => r.join('')),
+    params: { l: ['shutter:ZRX'] },
+    cond: { H: 'shutter:ZRX' },
+  };
+  RECTS.ZRX = [[40, 40, 2, 1]];
+}
 // ZRS: an H floor segment (cols 20-22, row 16) with the lever standing on it.
 {
   const g = grid(30, 17);
@@ -120,4 +134,31 @@ test('P2-3: a lever rebuild that opens the safe foothold floor revalidates run.s
   assert.equal(run.deaths, 0, 'no death loop from the stale foothold');
   assert.equal(run.hp, 2, 'at most the one pit-fall heart was spent');
   assert.ok(p.grounded, 'standing on real ground after the return');
+});
+
+test('P3-4: a lever rebuild keeps a broken crumble gone (state and timer survive)', () => {
+  const s = enter('ZRX');
+  const run = s.world.works, p = s.p, lv = s.world.level;
+  const idx = 15 * lv.cols + 22;
+  const cr = lv.crumbles.get(idx);
+  assert.equal(cr.state, 'idle');
+  // Stand on the crumble until it breaks away.
+  s.place(22 * TILE + 8, 15 * TILE); p.vx = 0; p.vy = 0;
+  const n = s.until(x => x.world.level.crumbles.get(idx).state === 'gone', 240);
+  assert.ok(n >= 0, 'the crumble broke while stood on');
+  assert.equal(lv.solid[idx], 0, 'the broken crumble is not solid');
+  const tBefore = cr.t;
+  assert.ok(tBefore > 0, 'the gone timer is running');
+  // Pull the lever in the same room: refreshLevel rebuilds the level.
+  const oldLevel = s.world.level;
+  p.x = 19 * TILE + 4; p.y = 16 * TILE - p.h; p.vx = 0; p.vy = 0;
+  s.step(30);
+  assert.ok(p.grounded, 'standing at the lever');
+  s.input.hold('interact'); s.step(4); s.input.release('interact');
+  assert.ok(run.flags.has('shutter:ZRX'), 'lever pulled');
+  assert.notEqual(s.world.level, oldLevel, 'the level was rebuilt');
+  const cr2 = s.world.level.crumbles.get(idx);
+  assert.equal(cr2.state, 'gone', 'the broken crumble stays gone across the rebuild');
+  assert.equal(s.world.level.solid[idx], 0, 'and stays non-solid');
+  assert.ok(cr2.t > 0 && cr2.t <= tBefore + 1e-9, `the gone timer survives (${cr2.t} <= ${tBefore})`);
 });

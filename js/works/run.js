@@ -526,6 +526,16 @@ function refreshLevel(world) {
     if (s.kind !== 'lantern') continue;
     for (const pn of s.panes) for (let c = pn.c0; c <= pn.c1; c++) level.solid[pn.r * level.cols + c] = pn.on ? 1 : 0;
   }
+  // Crumbles are rebuilt idle/solid: carry each one's live state and timer
+  // across, so a lever pull never instantly restores a broken block (and a
+  // gone block never re-solidifies onto a body inside it) (P3-4).
+  if (old.crumbles) for (const [i, cr] of old.crumbles) {
+    const ncr = level.crumbles.get(i);
+    if (!ncr) continue;
+    ncr.state = cr.state;
+    ncr.t = cr.t;
+    level.solid[i] = cr.state === 'gone' ? 0 : 1;
+  }
   // The rebuild may have opened the floor under the recorded footholds (an H
   // shutter floor, say): a hazard return to a point with no floor repeats
   // forever. Revalidate safe/entry against the new tiles and fall back to the
@@ -646,7 +656,10 @@ function hurt(world, amount, x, y, cause, opts = {}) {
   if (p.ability) endAbility(p);
   resetHook(world, run.hook); // a hit interrupts the hook (the charge is not refunded once latched)
   p.vx = dir * HEALTH.knockX;
-  p.vy = opts.vy !== undefined ? opts.vy : -HEALTH.knockY;
+  // The default knockback is away from the gravity ground (local up): world-up
+  // normally, world-down under flipped gravity, never into the surface stood on.
+  const gs = p.gravSign === -1 ? -1 : 1;
+  p.vy = opts.vy !== undefined ? opts.vy : -gs * HEALTH.knockY;
   p.jumping = false;
   p.wallLockT = 0.1;
   addHitstop(world, HEALTH.hitstop);

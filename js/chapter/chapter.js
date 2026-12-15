@@ -349,7 +349,10 @@ function hurt(world, amount, x, y, cause) {
   const c = center(p), dir = Math.sign(c.x - x) || -p.facing;
   if (p.ability) endAbility(p);
   p.vx = dir * HEALTH.knockX;
-  p.vy = -HEALTH.knockY;
+  // Away from the gravity ground (local up), as in the Works hurt(): mirrored
+  // under flipped gravity. The chapter has no bell, so gs is 1 here today.
+  const gs = p.gravSign === -1 ? -1 : 1;
+  p.vy = -gs * HEALTH.knockY;
   p.jumping = false;
   p.wallLockT = 0.1;
   addHitstop(world, HEALTH.hitstop);

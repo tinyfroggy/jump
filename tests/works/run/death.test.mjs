@@ -344,3 +344,24 @@ test('R retry: back to the rest without healing, no death counted', () => {
 });
 
 test('FEET constant matches the test rooms', () => assert.equal(FEET, 256));
+
+test('P3-3: hurt knockback is mirrored under flipped gravity (away from the ceiling)', () => {
+  const s = worksSim('ZF');
+  const p = s.p;
+  // Normal gravity control on the floor: hurt from the right knocks left and up.
+  s.at(10); s.step(20);
+  assert.ok(p.grounded && p.gravSign === 1, 'standing on the floor');
+  let c = s.center();
+  assert.equal(s.world.damagePlayer(1, c.x + 10, c.y, 'test'), true);
+  assert.equal(p.vx, -HEALTH.knockX);
+  assert.equal(p.vy, -HEALTH.knockY, 'normal gravity: knocked up, away from the floor');
+  // Flipped: stand on the ceiling, then the same hit must knock left and world-down.
+  p.gravSign = -1; p.y = TILE; p.vx = 0; p.vy = 0; p.grounded = false; p.iframeT = 0; p.invulnT = 0;
+  s.until(x => x.p.grounded, 300);
+  assert.ok(p.grounded && p.gravSign === -1, `hanging on the ceiling (y=${p.y})`);
+  s.run.hp = HEALTH.max;
+  c = s.center();
+  assert.equal(s.world.damagePlayer(1, c.x + 10, c.y, 'test'), true);
+  assert.equal(p.vx, -HEALTH.knockX);
+  assert.equal(p.vy, HEALTH.knockY, 'flipped gravity: knocked world-down, away from the ceiling');
+});
