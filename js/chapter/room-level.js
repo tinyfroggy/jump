@@ -187,9 +187,12 @@ export class RoomLevel extends Level {
   }
 
   // Gates: `open` true removes every gate tile, false restores them (never onto a body).
+  // The tiles are (re)synced even when `open` already equals gatesOpen: a level
+  // rebuilt and handed this state must not keep stale solid tiles behind a
+  // gatesOpen boolean that claims the opposite (and then early-return forever).
   setGates(open, bodies = []) {
-    if (open === this.gatesOpen) return true;
-    if (!open && this.gates.some(g => bodies.some(b => b.x < g.c * TILE + TILE && b.x + b.w > g.c * TILE && b.y < g.r * TILE + TILE && b.y + b.h > g.r * TILE))) return false;
+    const blocked = !open && this.gates.some(g => bodies.some(b => b.x < g.c * TILE + TILE && b.x + b.w > g.c * TILE && b.y < g.r * TILE + TILE && b.y + b.h > g.r * TILE));
+    if (blocked) return false;
     this.gatesOpen = open;
     for (const g of this.gates) this.solid[g.r * this.cols + g.c] = open ? 0 : 1;
     return true;

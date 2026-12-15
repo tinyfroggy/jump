@@ -495,10 +495,52 @@ function buildLevel(world, info) {
 
 // Rebuild the current room's tiles in place (a lever changed a shutter or a ladder here).
 function refreshLevel(world) {
-  const run = world.works, old = world.level;
+  const run = world.works, old = world.level, p = world.player;
   const level = buildLevel(world, run.info);
-  level.gatesOpen = old.gatesOpen;
   world.level = level;
+  // The fresh level starts with gate tiles solid and pane tiles empty, so the
+  // live state must be applied to the tiles, not just copied as booleans:
+  // setGates(old.gatesOpen) opens/closes the new tiles to match, and each lit
+  // lantern pane (run.traps survives the rebuild with pn.on set) goes solid
+  // again. Without this a level whose gatesOpen copy says "open" keeps solid
+  // gate tiles forever (setGates early-returns), and a lit pane falls through.
+  level.setGates(old.gatesOpen, [p, ...world.enemies.filter(e => !e.dead)]);
+  if (run.traps) for (const s of run.traps.list) {
+    if (s.kind !== 'lantern') continue;
+    for (const pn of s.panes) for (let c = pn.c0; c <= pn.c1; c++) level.solid[pn.r * level.cols + c] = pn.on ? 1 : 0;
+  }
+  // The rebuild may have opened the floor under the recorded footholds (an H
+  // shutter floor, say): a hazard return to a point with no floor repeats
+  // forever. Revalidate safe/entry against the new tiles and fall back to the
+  // other point, else the nearest clear foothold, so a return always lands.
+  const solidAt = (c, r) => c >= 0 && r >= 0 && c < level.cols && r < level.rows && (level.solid[r * level.cols + c] === 1 || level.kindAt(c, r) === T.ONEWAY);
+  const validPoint = pt => {
+    if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.bottom)) return false;
+    const r = Math.round(pt.bottom / TILE);
+    if (Math.abs(pt.bottom - r * TILE) > 0.6 || r < 1 || r >= level.rows) return false;
+    const x0 = pt.x - p.w / 2;
+    if (level.rectHitsSolid(x0, pt.bottom - p.h, p.w, p.h)) return false;
+    if (level.hazardAt(x0 - 8, pt.bottom - p.h - 4, p.w + 16, p.h + 4)) return false;
+    const c0 = Math.floor(x0 / TILE), c1 = Math.floor((x0 + p.w - 0.001) / TILE);
+    for (let c = c0; c <= c1; c++) if (!solidAt(c, r)) return false;
+    return true;
+  };
+  const safeOk = validPoint(run.safe), entryOk = validPoint(run.entry);
+  if (!safeOk && entryOk) run.safe = { ...run.entry };
+  else if (!entryOk && safeOk) run.entry = { ...run.safe };
+  else if (!safeOk && !entryOk) {
+    let best = null, bestD = Infinity;
+    const pcx = p.x + p.w / 2, pBottom = p.y + p.h;
+    for (let r = 1; r < level.rows; r++) for (let c = 0; c < level.cols; c++) {
+      if (!solidAt(c, r)) continue;
+      const x = c * TILE + TILE / 2, bottom = r * TILE;
+      if (level.rectHitsSolid(x - p.w / 2, bottom - p.h, p.w, p.h)) continue;
+      if (level.hazardAt(x - p.w / 2 - 8, bottom - p.h - 4, p.w + 16, p.h + 4)) continue;
+      const d = Math.hypot(x - pcx, bottom - pBottom);
+      if (d < bestD) { bestD = d; best = { x, bottom }; }
+    }
+    if (best) { run.safe = best; run.entry = { ...best }; }
+  }
 }
 
 // Exits the player has seen (for the map: blocked exits, and the A8 module's unexplored marks).
