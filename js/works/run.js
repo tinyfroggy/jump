@@ -253,9 +253,10 @@ export function startWorks(world, mode = 'continue', opts = {}) {
   // A developer run (the debug overlay, the editors' play-test) starts fresh in memory and never
   // clears the player's save.
   if (!data) { if (!opts.dev) clearSave(w); data = freshData(); }
-  const maxHp = HEALTH.max + data.taken.filter(t => t.startsWith('vessel:')).length;
+  const pieces = heartPieces(data.taken);
+  const maxHp = HEALTH.max + Math.floor(pieces / PIECES_PER_HEART);
   const run = {
-    hp: maxHp, maxHp,
+    hp: maxHp, maxHp, pieces, pieceFx: null,
     rest: data.rest, guns: new Set(data.guns), modules: new Set(data.modules), equipped: [...data.equipped],
     taken: new Set(data.taken), flags: new Set(data.flags), visited: new Set(data.visited), rests: new Set(data.rests),
     seenExits: new Set(data.seenExits), time: data.time, deaths: data.deaths, hits: data.hits, shieldUsed: data.shieldUsed, complete: data.complete, bestTime: data.bestTime != null ? data.bestTime : null,
@@ -425,6 +426,11 @@ function noteExits(run, info) {
   for (const d of info.doors) run.seenExits.add(`${info.id}>${d.to}`);
 }
 
+// Heart pieces (the 'o' pickups, saved as vessel:<room>:<c>,<r>): three make one new heart.
+export const PIECES_PER_HEART = 3;
+export const PIECE_FX_TIME = 1.2; // the HUD's flash when a piece is taken (s)
+export const heartPieces = (taken) => [...taken].filter(t => t.startsWith('vessel:')).length;
+
 function banner(run, title, sub = '', time = BANNER_TIME) { run.banner = { title, sub, t: time, max: time }; }
 
 // --- where to go next (MV-04 play-test: the C district and the final boss were never found) -----
@@ -446,10 +452,10 @@ export function objectives(run) {
   }
   if (!f.has('boss:clerk') && (v.has('C5') || v.has('C6'))) out.push({ room: 'C6', optional: true, text: "A lesser machine, the Clerk, keeps an office past the Conduit Throat (C6)." });
   else if (!f.has('boss:counterweight') && v.has('B4')) out.push({ room: 'B4', optional: true, text: 'Something heavy swings in the pit west of the Vertebral Lift. It guards a launcher.' });
-  else if (!f.has('boss:weighmaster') && v.has('A7')) out.push({ room: 'A7', optional: true, text: 'Something weighs a tithe in a hall off the bottom of the Freight Lift (A7). It keeps a Vessel.' });
-  else if (!f.has('boss:matron') && v.has('B3')) out.push({ room: 'B3', optional: true, text: 'Red thread runs under a door at the far east of the Repair Bay (B3). Someone mends there. She keeps a Vessel.' });
-  else if (!f.has('boss:abbess') && v.has('B1')) out.push({ room: 'B1', optional: true, text: 'A bell tolls behind the west wall at the foot of the spine (B1). A chapel; the Abbess keeps a Vessel.' });
-  else if (!f.has('boss:scrivener') && v.has('B1')) out.push({ room: 'B1', optional: true, text: 'A metronome ticks behind the east wall of the spine (B1), above the chapel door. Past its traps something writes. It keeps a Vessel.' });
+  else if (!f.has('boss:weighmaster') && v.has('A7')) out.push({ room: 'A7', optional: true, text: 'Something weighs a tithe in a hall off the bottom of the Freight Lift (A7). It keeps a heart piece.' });
+  else if (!f.has('boss:matron') && v.has('B3')) out.push({ room: 'B3', optional: true, text: 'Red thread runs under a door at the far east of the Repair Bay (B3). Someone mends there. She keeps a heart piece.' });
+  else if (!f.has('boss:abbess') && v.has('B1')) out.push({ room: 'B1', optional: true, text: 'A bell tolls behind the west wall at the foot of the spine (B1). A chapel; the Abbess keeps a heart piece.' });
+  else if (!f.has('boss:scrivener') && v.has('B1')) out.push({ room: 'B1', optional: true, text: 'A metronome ticks behind the east wall of the spine (B1), above the chapel door. Past its traps something writes. It keeps a heart piece.' });
   if (!out.length) out.push({ room: null, text: `Nothing is asked of you now. Rooms walked: ${v.size} of ${WORLDS.main.rooms.length}.` });
   return out;
 }
@@ -810,9 +816,20 @@ function collect(world, pk) {
     const m = MODULES[pk.module];
     banner(run, `MODULE: ${m.name.toUpperCase()}`, `Cost ${m.cost}. Fit it at a rest. ${m.text}`, 5);
   } else if (pk.item === 'vessel') {
-    run.maxHp += 1;
-    run.hp = run.maxHp;
-    banner(run, 'VESSEL', `The frame holds one more blow. Health ${run.maxHp}`, 4);
+    // A heart piece: three of them make one new heart.
+    run.pieces += 1;
+    const have = run.pieces % PIECES_PER_HEART || PIECES_PER_HEART, whole = have === PIECES_PER_HEART;
+    if (whole) {
+      run.maxHp += 1;
+      run.hp = run.maxHp;
+      banner(run, 'A NEW HEART', `Three pieces join. The frame holds one more blow. Health ${run.maxHp}`, 4.5);
+    } else {
+      run.hp = Math.min(run.maxHp, run.hp + 1);
+      const left = PIECES_PER_HEART - have;
+      banner(run, 'HEART PIECE', `${have} of ${PIECES_PER_HEART}. ${left === 1 ? 'One more piece makes' : `${left} more pieces make`} a new heart.`, 4);
+    }
+    run.banner.pieces = have;
+    run.pieceFx = { t: 0, have, whole };
   } else if (pk.item === 'hook') {
     run.hook.owned = true;
     run.hook.spent = 0;
@@ -853,6 +870,7 @@ const GUN_TEXT = {
 function hold(world, input, dt) {
   const run = world.works;
   // A banner waits behind a scene (the first room's card follows the awakening scene).
+  if (run.pieceFx && (run.pieceFx.t += dt) > PIECE_FX_TIME) run.pieceFx = null;
   if (run.banner && !(run.ui && run.ui.kind === 'scene')) { run.banner.t -= dt; if (run.banner.t <= 0) run.banner = null; }
   if (run.nextUp && !run.banner && !run.ui && !run.fade && (run.nextUp.wait -= dt) <= 0) { banner(run, run.nextUp.title, run.nextUp.sub, 5); run.nextUp = null; }
   if (run.ui) {
