@@ -88,11 +88,15 @@ export function weaponPivot(p) {
 
 export function playerSprite(p) {
   const flip = p.facing < 0;
-  const sliding = !p.grounded && p.vy > 0 && (p.touchL || p.touchR) && Math.abs(p.vx) < 1;
+  // Jump/fall/wall-slide are judged in the gravity frame (local up/down):
+  // under flipped gravity world-down velocity is rising, and vice versa (P3-5).
+  const gs = p.gravSign === -1 ? -1 : 1;
+  const localVy = p.vy * gs;
+  const sliding = !p.grounded && localVy > 0 && (p.touchL || p.touchR) && Math.abs(p.vx) < 1;
   if (sliding) return { img: ART.player_wall[0], flip: p.touchL };
   // Render-only: abilities that ask for the jump pose (sword dash, hook pull) use the dash pose.
   if (p.ability && p.ability.pose) return { img: ART[p.ability.pose === 'player_jump' && ART.player_dash ? 'player_dash' : p.ability.pose][0], flip };
-  if (!p.grounded) return { img: (p.vy < 0 ? ART.player_jump : ART.player_fall)[0], flip };
+  if (!p.grounded) return { img: (localVy < 0 ? ART.player_jump : ART.player_fall)[0], flip };
   if (Math.abs(p.vx) > RUN_ANIM_SPEED) return { img: frameOf('player_run', p.animT, 6 + Math.abs(p.vx) / 15), flip };
   return { img: frameOf('player_idle', p.animT, 2.5), flip };
 }

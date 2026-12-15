@@ -15,9 +15,10 @@ export function movementState(world) {
   if (world.hitstop > 0) return 'HITSTOP';
   if (p.ability) return (p.ability.kind || 'ability').toUpperCase();
   if (p.grounded) return Math.abs(p.vx) > 1 ? 'RUN' : 'IDLE';
-  if (p.vy > 0 && (p.touchL || p.touchR)) return 'WALL';
+  const localVy = p.vy * (p.gravSign === -1 ? -1 : 1); // gravity frame (P3-5 sibling)
+  if (localVy > 0 && (p.touchL || p.touchR)) return 'WALL';
   if (p.lowGravT > 0) return 'RECOIL';
-  return p.vy < 0 ? 'RISE' : 'FALL';
+  return localVy < 0 ? 'RISE' : 'FALL';
 }
 
 const f0 = v => (Math.round(v * 10) / 10).toFixed(1);

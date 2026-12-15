@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { makeSim, settled, hover, STEP, TILE } from '../support/helpers.mjs';
 import { results } from '../support/measure.mjs';
 import { MOVE } from '../../js/config.js';
+import { playerSprite } from '../../js/entities/player.js';
+import { ART } from '../../js/core/art.js';
 
 const baseline = JSON.parse(readFileSync(new URL('../../reports/jump-movement-evolution/data/baseline.json', import.meta.url)));
 
@@ -113,4 +115,21 @@ test('the simulation is deterministic at the fixed step', () => {
 
 test('STEP is 1/120 s', () => {
   assert.equal(STEP, 1 / 120);
+});
+
+test('P3-5: jump/fall/wall-slide poses follow the gravity frame, not world space', () => {
+  const s = makeSim('flat');
+  const p = s.p;
+  const pose = patch => {
+    Object.assign(p, { grounded: false, vy: 0, vx: 0, touchL: false, touchR: false, ability: null, gravSign: 1, animT: 0 }, patch);
+    return playerSprite(p).img;
+  };
+  // Normal gravity controls.
+  assert.equal(pose({ vy: -200 }), ART.player_jump[0], 'rising shows the jump pose');
+  assert.equal(pose({ vy: 200 }), ART.player_fall[0], 'falling shows the fall pose');
+  assert.equal(pose({ vy: 70, touchR: true }), ART.player_wall[0], 'wall slide shows the wall pose');
+  // Flipped gravity: world-up velocity is local up (away from the ceiling).
+  assert.equal(pose({ vy: 200, gravSign: -1 }), ART.player_jump[0], 'flipped: rising away from the ceiling shows jump');
+  assert.equal(pose({ vy: -200, gravSign: -1 }), ART.player_fall[0], 'flipped: falling toward the ceiling shows fall');
+  assert.equal(pose({ vy: -70, touchR: true, gravSign: -1 }), ART.player_wall[0], 'flipped: sliding toward the ceiling shows wall');
 });
