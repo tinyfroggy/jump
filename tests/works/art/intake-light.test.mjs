@@ -3,8 +3,10 @@
 // District B rooms B1/B2/B3/B4/B5/B7/B8 and District C rooms C1-C9 (world.js
 // intakeRooms, lighting.js intakeLights), drawn via g.drawImage after the back
 // wall and animate hook and before the shared dust, disabled at low detail /
-// high contrast / hideSky / hideWall, and rebuilt only when f.grid.version or
-// the level object changes. Dust must honour the particles strings 'off' and
+// high contrast / hideSky / hideWall, and rebuilt only when the room's grid
+// signature changes (a new level instance of the same room reuses the plate —
+// the F1 fix; the old rebuild-on-level-change expectation pinned the bug).
+// Dust must honour the particles strings 'off' and
 // 'reduced' in the lit rooms; District B dust is #e2966788 (world.js: lift =
 // f.id[0] === 'B') where District A and District C dust is #bdc9bb70. C8
 // (Registrar boss arena) intentionally skips the shared dust entirely
@@ -139,7 +141,10 @@ test('intake light: rebuilt when f.grid.version changes, then cached again', () 
   assert.equal(plate2.__paint, paint, 'rebuilt plate is cached again');
 });
 
-test('intake light: rebuilt when the level object changes (same grid version), then cached again', () => {
+test('intake light: reused when the level object changes (same room + grid), rebuilt on grid change', () => {
+  // F1: a new level instance is built on every room entry, so the plate key cannot be the
+  // instance. The previous version of this test asserted a rebuild on level change; that
+  // pinned the repaint-on-every-entry bug and is corrected here.
   const level = synthLevel('A4'), scene = room(() => {}), st = scene.bake(frame('A4', level));
   const [plate1] = render(scene, st, frame('A4', level)).extras;
   assert.ok(plate1, 'baseline plate');
@@ -147,12 +152,14 @@ test('intake light: rebuilt when the level object changes (same grid version), t
   assert.equal(f2.grid.version, 0, 'version unchanged: only the level identity differs');
   const r = render(scene, st, f2);
   assert.equal(r.extras.length, 1);
-  assert.ok(r.created > 0 || r.extras[0].__paint > plate1.__paint || r.extras[0] !== plate1, 'plate rebuilt on level change');
   const [plate2] = r.extras, paint = plate2.__paint;
+  assert.equal(r.created, 0, 'no canvas created for the new level instance');
+  assert.equal(plate2, plate1, 'same plate reused across level instances');
+  assert.equal(plate2.__paint, paint, 'plate not repainted');
   const again = render(scene, st, f2);
   assert.equal(again.created, 0);
   assert.deepEqual(again.extras, [plate2]);
-  assert.equal(plate2.__paint, paint, 'rebuilt plate is cached again');
+  assert.equal(plate2.__paint, paint, 'plate stays cached');
 });
 
 test('intake light: disabled at low detail, high contrast, hideSky and hideWall', () => {
