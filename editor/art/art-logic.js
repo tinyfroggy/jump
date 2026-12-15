@@ -278,19 +278,28 @@ export function tagsAfterInsert(tags, i) {
   for (const [k, [a, b]] of Object.entries(tags)) out[k] = [a >= i ? a + 1 : a, b >= i ? b + 1 : b];
   return out;
 }
-// Frames i and j swapped: a run that is exactly one of them follows it. A multi-frame run that
-// only one of them belongs to cannot follow its picture into a single range (its pictures end up
-// non-contiguous), so it keeps the largest contiguous piece that stayed put and the moved frame
-// becomes untagged -- never mis-tagging the picture that took its place.
+// Frames i and j swapped: a run follows its pictures wherever they land. When both swapped
+// frames are in (or out of) the run, or the moved frame lands beside the run, its pictures are
+// still one contiguous range and the run is exactly that range. Otherwise no single range can
+// hold them without also tagging the frames in between, so the run keeps the largest contiguous
+// piece of its pictures and the moved frame becomes untagged -- never mis-tagging the picture
+// that took its place.
 export function tagsAfterSwap(tags, i, j) {
   if (!tags) return tags;
   const out = {};
   for (const [k, [a, b]] of Object.entries(tags)) {
-    if (a === b) { out[k] = a === i ? [j, j] : a === j ? [i, i] : [a, b]; continue; }
-    const inI = i >= a && i <= b, inJ = j >= a && j <= b;
-    if (inI === inJ) { out[k] = [a, b]; continue; }
-    const p = inI ? i : j;
-    out[k] = p === a ? [a + 1, b] : p === b ? [a, b - 1] : p - a >= b - p ? [a, p - 1] : [p + 1, b];
+    const frames = [];
+    for (let p = a; p <= b; p++) frames.push(p === i ? j : p === j ? i : p);
+    frames.sort((x, y) => x - y);
+    if (frames[frames.length - 1] - frames[0] === frames.length - 1) { out[k] = [frames[0], frames[frames.length - 1]]; continue; }
+    const landed = i >= a && i <= b ? j : j >= a && j <= b ? i : null;
+    let best = null;
+    for (let s = 0, e = 0; s < frames.length; s = ++e) {
+      while (e + 1 < frames.length && frames[e + 1] === frames[e] + 1) e++;
+      const piece = [frames[s], frames[e]], len = e - s + 1, hasLanded = landed !== null && landed >= piece[0] && landed <= piece[1];
+      if (!best || len > best.len || (len === best.len && best.hasLanded && !hasLanded)) best = { piece, len, hasLanded };
+    }
+    out[k] = best.piece;
   }
   return out;
 }

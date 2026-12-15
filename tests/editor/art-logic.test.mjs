@@ -136,6 +136,10 @@ test('swapping across a multi-frame run boundary never mis-tags a frame (E8)', (
   assert.deepEqual(L.tagsAfterSwap({ hurt: [5, 5] }, 4, 5), { hurt: [4, 4] });
   // A non-adjacent swap out of the middle keeps the larger piece of the run (never the wrong frames):
   assert.deepEqual(L.tagsAfterSwap({ move: [2, 6] }, 3, 9), { move: [4, 6] });
+  // ...unless the moved frame lands beside the run, where the run's pictures are contiguous
+  // again and the run follows them exactly:
+  assert.deepEqual(L.tagsAfterSwap({ move: [0, 1] }, 0, 2), { move: [1, 2] });
+  assert.deepEqual(L.tagsAfterSwap({ move: [2, 4] }, 2, 5), { move: [3, 5] });
 });
 
 test('empty and ragged frames do not throw or change row lengths (E11)', () => {
