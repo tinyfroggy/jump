@@ -515,8 +515,10 @@ export function drawVignette(g) {
   const id = `${VIEW_W}x${VIEW_H}|${k}`;
   if (!vignetteCache || vignetteCache.id !== id) {
     const c = makeCanvas(VIEW_W, VIEW_H), vg = c.getContext('2d');
-    if (vg.createRadialGradient) {
-      const grad = vg.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.45, VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.62);
+    // Guard the returned gradient too: canvas-like contexts without gradient support
+    // (the Node test harness) hand back undefined instead of throwing.
+    const grad = vg.createRadialGradient && vg.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.45, VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.62);
+    if (grad && grad.addColorStop) {
       grad.addColorStop(0, 'rgba(0,0,0,0)');
       grad.addColorStop(1, `rgba(0,0,0,${k})`);
       vg.fillStyle = grad;
