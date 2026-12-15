@@ -35,6 +35,33 @@ export function b3Grid(level) {
 //   version: changes when a wall breaks (the terrain cache key)
 const KIND = { '#': 'solid', '=': 'oneway', '%': 'crumble', X: 'cracked', Y: 'reinforced', '^': 'spike', v: 'spike', '<': 'spike', '>': 'spike', '~': 'slag', A: 'anchor', G: 'gate' };
 const SOLIDS = new Set(['solid', 'cracked', 'reinforced', 'anchor']);
+
+// A signature of everything the room plates paint from: the live glyph map (shutters and
+// ladder rungs already applied by liveMap, so flag changes show here), the tile kinds, and
+// which cracked/reinforced walls are broken (by position, not just the count in `version`).
+// Two level instances of the same room in the same state share a signature, so their plates
+// can be shared; a shutter opening, a wall break or an editor map change cannot.
+export function gridSignature(level) {
+  if (!level || !level.glyph) return '0';
+  let h = 5381;
+  const mix = n => { h = (((h << 5) + h) ^ n) >>> 0; };
+  mix(level.cols || 0); mix(level.rows || 0);
+  const map = level.glyph;
+  for (let r = 0; r < map.length; r++) {
+    const row = map[r];
+    if (typeof row === 'string') for (let c = 0; c < row.length; c++) mix(row.charCodeAt(c));
+    else if (row) for (let c = 0; c < row.length; c++) mix(String(row[c]).charCodeAt(0) || 0);
+    mix(31);
+  }
+  const kind = level.kind;
+  if (kind) for (let i = 0; i < kind.length; i++) mix(kind[i] + 1);
+  const cracked = level.cracked || [];
+  for (let i = 0; i < cracked.length; i++) {
+    const w = cracked[i];
+    if (w && w.broken) { mix(i + 1); mix((w.c || 0) + 1); mix((w.r || 0) + 1); }
+  }
+  return h.toString(36);
+}
 export function richGrid(level, authoredOverride = null) {
   const map = level.glyph, cols = level.cols, rows = level.rows, id = level.def?.id;
   // The editor may pass its current authored grid; gameplay uses the shipped map.
@@ -46,6 +73,9 @@ export function richGrid(level, authoredOverride = null) {
     if ((k === 'cracked' || k === 'reinforced') && level.kind && level.kind[r * cols + c] === 0) return 'air';
     return k;
   };
+  // Broken-wall count for the terrain cache key, counted in a plain loop (no per-call closure).
+  let version = 0;
+  if (level.cracked) for (const w of level.cracked) if (w.broken) version++;
   return {
     cols, rows, id, tile: TILE,
     kind,
@@ -60,6 +90,7 @@ export function richGrid(level, authoredOverride = null) {
       const live = liveRow ? liveRow[c] : undefined;
       return live !== undefined ? live : '#';
     },
-    version: level.cracked ? level.cracked.reduce((n, w) => n + (w.broken ? 1 : 0), 0) : 0,
+    version,
+    sig: gridSignature(level),
   };
 }

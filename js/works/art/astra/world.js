@@ -3,6 +3,7 @@ import { pen, salt, iron, reed } from './engraving.js';
 import { intakeTile, intakeFittings } from './terrain.js';
 import { paintIntakeLight, paintEdgeShadows } from './lighting.js';
 import { sceneryOf, drawSky, drawLayer } from '../../custom/art.js';
+import { gridSignature } from '../grid.js';
 
 const districts = {
   A: [salt, ['#252642', '#41425d', '#5f647b', '#84939a', '#b0bbb0', '#e1ceab'], '#e6eaca'],
@@ -16,23 +17,42 @@ function plate(w, h, draw) {
 }
 
 const intakeRooms = new Set(['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B1', 'B2', 'B3', 'B4', 'B5', 'B7', 'B8', 'C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9']);
-// Lighting is fixed by the level's immutable geometry/id, so the level
-// itself is the key; a grid version change forces a rebuild.
-const intakePlates = new WeakMap();
-const edgeShadowPlates = new WeakMap();
+// Lighting is fixed by the room id and its grid (the intake painter is static per room;
+// the edge-shadow pass reads solid/kind, so shutters and broken walls change it). A new
+// level instance is built on every room entry, so key by id + grid signature in a capped
+// Map (the LOOK.state pattern in view/look.js), never by level instance.
+const PLATE_CAP = 4;
+const intakePlates = new Map();
+const edgeShadowPlates = new Map();
+function plateKey(f) {
+  return `${f.id}|${f.level.width}x${f.level.height}|${f.grid?.sig ?? (f.level ? gridSignature(f.level) : f.grid?.version)}`;
+}
+function plateGet(map, key) {
+  const v = map.get(key);
+  if (v !== undefined) { map.delete(key); map.set(key, v); }
+  return v;
+}
+function plateSet(map, key, v) {
+  map.set(key, v);
+  while (map.size > PLATE_CAP) map.delete(map.keys().next().value);
+}
 function intakePlate(f) {
-  const version = f.grid?.version, held = intakePlates.get(f.level);
-  if (held?.version === version) return held.canvas;
-  const canvas = plate(f.level.width, f.level.height, (p) => paintIntakeLight(p, f));
-  intakePlates.set(f.level, { version, canvas });
+  const key = plateKey(f);
+  let canvas = plateGet(intakePlates, key);
+  if (!canvas) {
+    canvas = plate(f.level.width, f.level.height, (p) => paintIntakeLight(p, f));
+    plateSet(intakePlates, key, canvas);
+  }
   return canvas;
 }
 
 function edgeShadowPlate(f) {
-  const version = f.grid?.version, held = edgeShadowPlates.get(f.level);
-  if (held?.version === version) return held.canvas;
-  const canvas = plate(f.level.width, f.level.height, (p) => paintEdgeShadows(p, f.grid));
-  edgeShadowPlates.set(f.level, { version, canvas });
+  const key = plateKey(f);
+  let canvas = plateGet(edgeShadowPlates, key);
+  if (!canvas) {
+    canvas = plate(f.level.width, f.level.height, (p) => paintEdgeShadows(p, f.grid));
+    plateSet(edgeShadowPlates, key, canvas);
+  }
   return canvas;
 }
 

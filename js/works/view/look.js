@@ -15,7 +15,7 @@ import { ART, makeCanvas } from '../../core/art.js';
 import { ENV_OPTS } from '../../env/env.js';
 import * as B3 from '../b3/b3.js';
 import { ROOM_ART } from '../art/rooms/index.js';
-import { richGrid } from '../art/grid.js';
+import { richGrid, gridSignature } from '../art/grid.js';
 import { HERO, FOES, BOSSES, PROPS, FRAMES, initActors } from '../art/actors.js';
 import '../art/actors/index.js';
 import { drawLayer, paintBlocks, reskinFrames, sceneryOf, heroRedrawn } from '../custom/art.js';
@@ -23,7 +23,19 @@ import { drawLayer, paintBlocks, reskinFrames, sceneryOf, heroRedrawn } from '..
 // Rooms drawn by an art module (B6 is the lab's B3 boss chamber, mirrored).
 export const SCENES = Object.fromEntries(Object.entries(ROOM_ART).filter(([, m]) => m));
 
-const LOOK = { on: false, saved: null, terrain: new WeakMap(), hero: null, state: new Map() };
+const LOOK = { on: false, saved: null, terrain: new Map(), hero: null, state: new Map() };
+const PLATE_CAP = 4;
+// Capped plate cache by string key (the LOOK.state pattern): a hit promotes the entry, and
+// the oldest room falls out once more than PLATE_CAP plates are held.
+function plateGet(map, key) {
+  const v = map.get(key);
+  if (v !== undefined) { map.delete(key); map.set(key, v); }
+  return v;
+}
+function plateSet(map, key, v) {
+  map.set(key, v);
+  while (map.size > PLATE_CAP) map.delete(map.keys().next().value);
+}
 
 function swapIn(frames) {
   const saved = {};
@@ -59,12 +71,13 @@ function frameOf(world, cam) {
 // A room's baked state (scene.bake), kept for the last 4 rooms and rebuilt if the options change.
 function stateOf(scene, f) {
   if (!scene.bake) return null;
-  const key = `${f.id}|${f.opts.detail}|${f.opts.highContrast ? 1 : 0}|${f.opts.parallax}|${f.opts.reduceMotion ? 1 : 0}`;
-  let st = LOOK.state.get(key);
+  // The grid signature is in the key: a bake may read the grid (clamps, open-rect checks),
+  // so a shutter opening or a wall break must not reuse corners painted for the old grid.
+  const key = `${f.id}|${f.grid?.sig ?? f.grid?.version ?? 0}|${f.opts.detail}|${f.opts.highContrast ? 1 : 0}|${f.opts.parallax}|${f.opts.reduceMotion ? 1 : 0}`;
+  let st = plateGet(LOOK.state, key);
   if (!st) {
     st = scene.bake(f);
-    LOOK.state.set(key, st);
-    while (LOOK.state.size > 4) LOOK.state.delete(LOOK.state.keys().next().value);
+    plateSet(LOOK.state, key, st);
   }
   return st;
 }
@@ -84,13 +97,18 @@ export function drawSceneBack(g, world, cam, scene) {
 export function sceneTerrain(level, world, cam, scene) {
   scene = scene || SCENES[level.def && level.def.id];
   const f = world ? frameOf(world, cam) : { id: level.def.id, level, grid: richGrid(level), opts: ENV_OPTS, view: { w: 480, h: 270 } };
-  const key = `${f.grid.version}|${f.opts.highContrast ? 1 : 0}|${f.opts.detail}`;
-  let c = LOOK.terrain.get(level);
-  if (!c || c.key !== key) {
-    c = { key, canvas: paintBlocks(scene.terrain(f, stateOf(scene, f)), f.id, f.grid) };
-    LOOK.terrain.set(level, c);
+  // Keyed by room + grid signature + opts (not by level instance: a new level is built on
+  // every entry, so an instance key would repaint the whole room on every door crossing).
+  // The signature covers the live map (shutter/ladder flags) and broken cracked walls; the
+  // scenery tiles fingerprint covers custom blocks painted over the terrain.
+  const tiles = sceneryOf(f.id)?.tiles;
+  const key = `${f.id}|${f.grid?.sig ?? gridSignature(f.level)}|${f.opts.highContrast ? 1 : 0}|${f.opts.detail}|${tiles ? JSON.stringify(tiles) : ''}`;
+  let c = plateGet(LOOK.terrain, key);
+  if (!c) {
+    c = paintBlocks(scene.terrain(f, stateOf(scene, f)), f.id, f.grid);
+    plateSet(LOOK.terrain, key, c);
   }
-  return c.canvas;
+  return c;
 }
 export function drawSceneLight(g, world, cam, scene) {
   scene = scene || SCENES[world.works.roomId];
