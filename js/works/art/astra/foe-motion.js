@@ -3,8 +3,8 @@ import { FOES } from '../../../chapter/enemies.js';
 const positive = value => Number.isFinite(value) && value > 0 ? value : 0;
 
 export function salvagerPose(e, reduced = false) {
-  if (!e.grounded) return 9;
   if (positive(e.hurtT) || positive(e.stunT)) return 8;
+  if (!e.grounded) return 9;
   if (Math.abs(e.vx || 0) > 2) {
     return reduced ? 0 : Math.floor(positive(e.animT) * 14) % 8;
   }
@@ -27,17 +27,17 @@ export function trackerPose(e, player, reduced = false) {
 // The sentry's real timing (js/chapter/enemies.js): `fireT` starts at 0.6 * interval and only counts
 // down while the player is in range with a clear line of sight. Out of sight, in range of nothing, or
 // stunned, the update lifts `fireT` back above the telegraph, so blocked sight needs no check here.
-// A shot adds one interval to `fireT`, which marks the recoil until it has counted down 0.18s.
-const RECOIL = 0.18;
-
+// A shot adds one interval to `fireT`, which freezes high once sight is lost, so the recoil pose reads
+// its own 0.18s visual timer, `recoilT`, which the update counts down regardless of sight.
 export function eyePose(e, reduced = false) {
   if (positive(e.hurtT) || positive(e.stunT)) return 5;
+  if (positive(e.recoilT)) return 4;
   if (!Number.isFinite(e.fireT)) return 0;
 
-  const { telegraph, interval } = FOES.sentry;
+  const { telegraph } = FOES.sentry;
   if (e.fireT < telegraph) {
     if (reduced) return 3;
     return 1 + Math.min(2, Math.floor((telegraph - Math.max(0, e.fireT)) / telegraph * 3));
   }
-  return e.fireT >= (e.interval || interval) - RECOIL ? 4 : 0;
+  return 0;
 }

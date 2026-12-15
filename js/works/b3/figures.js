@@ -1,3 +1,4 @@
+import { paint, P, flashed } from '../art/astra/cast.js';
 import { box, plate, stamp, cord, ink, gold, milk, fire, ice, spikes } from './masonry.js';
 
 const skin = {
@@ -167,54 +168,55 @@ function runner(i) {
   });
 }
 
+// A votive hand. The bone fingers part in three stages and curl over the eye on recoil.
 function palm(i) {
-  const alert = i > 0 && i < 4, fold = i === 4 || i === 5;
-  const spread = alert ? i : 0;
-  return plate(26, 26, g => {
-    const p = i === 6 ? flash : bone;
-    // The tendons pull the four fingers apart as the pupil dilates.
-    for (let j = 0; j < 4; j++) {
-      const u = j * 3 + 8, d = j * 2 - 3;
-      const tip = u + Math.round(d * spread * .55);
-      const y = [5, 3, 4, 7][j] - Math.min(2, spread);
-      const joint = Math.round((tip + u) / 2);
-      cord(g, ink, u - 2, 10, joint - 2, y + 2, 5);
-      cord(g, p.r, u - 1, 10, joint - 1, y + 2, 3);
-      cord(g, ink, joint - 2, y + 1, tip - 2, y - 1, 5);
-      cord(g, p.a, joint - 1, y + 2, tip - 1, y, 3);
-      box(g, p.w, tip - 1, y, 2, 2);
-      box(g, p.v, joint, y + 3, 2);
-    }
-    stamp(g, 3, 8, [
-      'xx..xwaxxwaxxwaxxarx','xwx.xwaxaaaaaaaxarx','xwaxxwaaaaaaaaararx',
-      '.xwaaaaxxxxxxxaarx','.xwaaxxwwwwwwwxxrx','..xaaxwwggxggwwxrx',
-      '...xaxwwgxxxgwwxrx','....xaxwggxggwxrx','.....xaxxxxxxarx',
-      '......xraaaaaax','......xvarrrarx','......xaxvvxarx','......xwwxxwwrx',
-      '.......xwx.xwrx','.......xxx.xxrx','............xx',
-    ], p);
-    if (alert) {
-      box(g, fire, 9, 14 - spread, 10, 1 + spread * 2);
-      box(g, gold, 11, 14 - spread, 6, 1 + spread * 2);
-      box(g, milk, 13, 13 - spread, 2, 3 + spread * 2);
-      box(g, ink, 13, 13, 2, 3);
-      if (i === 3) box(g, milk, 9, 14, 10);
-    }
-    if (fold) {
-      box(g, ink, 8, 11, 12, 6);
-      box(g, p.r, 10, 15, 8);
-      for (let j = 0; j < 4; j++) {
-        const x = 7 + 3 * j, y = (i === 5 ? 12 : 10) + j % 2;
-        box(g, ink, x - 1, 4, 5, y - 1);
-        box(g, p.r, x, 5, 3, y - 3);
-        box(g, p.a, x, 5, 2, 3);
-        box(g, p.v, x, 8, 3);
-        box(g, p.w, x, y, 2, 2);
+  const open=i>=1 && i<=3?i:0, closed=i===4 || i===5;
+  const b=paint(52,52,b=>{
+    for(const d of [-1,1]) {
+      for(let j=0;j<4;j++){
+        const x=26+d*(6+j*4),y=8+j*6;
+        b.line(26,26,x,y,P.o,2).line(26,26,x,y,P.g);
+        b.set(x,y-1,P.m);
       }
-      box(g, p.v, 14, 16, 2, 5);
+      b.line(26+d*9,30,26+d*4,39,P.o,3).line(26+d*4,39,26+d*2,48,P.r,2);
+      b.line(26+d*9,30,26+d*4,39,P.q).line(26+d*4,39,26+d*2,47,P.a);
+      b.set(26+d*2,48,P.w);
     }
-  });
+    for(let j=0;j<5;j++){
+      const d=j-2, root=26+d*4, knuckle=root+d*2, tip=knuckle+d*open;
+      const h=7+Math.abs(d)*3-open;
+      b.line(root,24,knuckle,14+Math.abs(d),P.x,7).line(knuckle,14+Math.abs(d),tip,h,P.x,5);
+      b.line(root,24,knuckle,14+Math.abs(d),P.u,5).line(knuckle,14+Math.abs(d),tip,h,P.o,4);
+      b.line(root-1,21,knuckle-1,14+Math.abs(d),P.a,2).line(knuckle-1,14+Math.abs(d),tip-1,h,P.q,2);
+      b.line(tip-1,h,tip,h-3,P.w).line(knuckle-2,14+Math.abs(d),knuckle+2,14+Math.abs(d),P.g);
+      b.set(knuckle,14+Math.abs(d),P.m);
+    }
+    b.oval(26,27,15,13,P.x).oval(26,27,14,12,P.o).oval(26,27,13,11,P.q);
+    b.oval(26,27,12,10,P.v).oval(26,27,11,9,P.x);
+    for(const d of [-1,1]){
+      for(let j=0;j<4;j++){
+        const x=26+d*(2+j*3),v=37-Math.floor(j*j/2);
+        b.line(x,v,x-d*2,v+5,P.o,3).line(x,v,x-d*2,v+5,P.w);
+        b.set(x,v-1,P.g);
+      }
+      b.line(26+d*11,26,26,19,P.r,2).line(26+d*10,27,26,34,P.p);
+    }
+    const h=3+open;
+    b.oval(26,27,10,h,open?P.f:P.e).oval(26,27,h+1,h,open?P.g:P.w);
+    b.oval(26,27,2,h,P.x).set(24,26,P.m);
+    if(open===3) b.line(18,27,34,27,P.m);
+    if(closed){
+      b.oval(26,27,11,8,P.t);
+      for(let j=0;j<5;j++){
+        const x=16+j*5, tip=31-Math.abs(j-2)*2+(i===5?2:0);
+        b.line(x,17,x,tip,P.x,5).line(x,17,x,tip,P.o,4);
+        b.line(x-1,18,x-1,tip,P.a,2).line(x-1,tip-2,x,tip,P.w);
+        b.line(x-2,21,x+1,21,P.g);
+      }
+    }
+  }).outline();
+  return (i===6?flashed(b):b).canvas();
 }
-
 function foreman(i) {
   return plate(32, 38, (g) => {
     const open = i === 3,

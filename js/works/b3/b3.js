@@ -242,7 +242,7 @@ const foes = {
     const x = e.x + e.w / 2, y = e.y + e.h / 2;
     const pose = eyePose(e, ENV_OPTS.reduceMotion);
     if (pose >= 1 && pose <= 3) {
-      const radius = ENV_OPTS.reduceMotion ? 14 : 17 - pose;
+      const radius = ENV_OPTS.reduceMotion ? 23 : 26 - pose;
       brackets(g, x, y, radius, radius + 1, gold);
     }
     const hit = e.hurtT > .15 && !ENV_OPTS.reduceFlashes;
@@ -262,20 +262,11 @@ function collapse(g, e, world, t, { deadT }) {
   g.globalAlpha = Math.min(1, (1 - k) * 1.7);
   if (e.kind === 'wk_eye') {
     g.translate(0, -Math.round(e.h / 2));
-    g.drawImage(cast.palm[0], 3, 9, 20, 15, -10, -4, 20, 15);
-    box(g, ink, -4, 0, 9, 4);
-    box(g, '#b74542', -3, 1, 7, 2);
-    for (let j = 0; j < 4; j++) {
-      const u = -5 + 4 * j, v = -10 + 12 * fold + (j % 2) * 2;
-      const joint = -10 + Math.round(fold * 4) + j % 2;
-      const tip = Math.round(u * (1 - .45 * fold));
-      box(g, ink, u - 2, joint - 1, 4, 8);
-      box(g, '#d9785a', u - 1, joint, 2, 6);
-      cord(g, ink, u - 2, joint, tip - 2, v, 4);
-      cord(g, '#ba5147', u - 1, joint, tip - 1, v, 2);
-      box(g, '#f3b290', u - 1, joint, 2);
-      box(g, '#f3b290', tip - 1, v, 2, 2);
-      box(g, milk, tip - 1, v);
+    const hand = cast.palm[fold < .5 ? 4 : 5];
+    const drift = Math.round(6 * k * k);
+    for (const d of [-1, 1]) {
+      const x = d < 0 ? 0 : 26;
+      g.drawImage(hand, x, 0, 26, 52, x - 26 + d * Math.round(fold * 5), -26 + drift, 26, 52);
     }
   } else {
     if (e.dir < 0) g.scale(-1, 1);

@@ -121,6 +121,7 @@ registerEnemyKind('sentry', {
     e.vx = 0;
     e.vy = 0;
     e.grabbed = false;
+    if (e.recoilT > 0) e.recoilT = Math.max(0, e.recoilT - dt); // visual only: the shot's 0.18s kick
     const c = center(e), pc = center(world.player);
     const dist = Math.hypot(pc.x - c.x, pc.y - c.y);
     if (e.stunT > 0) { e.fireT = Math.max(e.fireT, FOES.sentry.telegraph + 0.25); return; }
@@ -128,6 +129,7 @@ registerEnemyKind('sentry', {
     e.fireT -= dt;
     if (e.fireT > 0) return;
     e.fireT += e.interval;
+    e.recoilT = 0.18;
     const d = norm(pc.x - c.x, pc.y - c.y);
     fireHostile(world, e, c.x + d.x * 7, c.y + d.y * 7, d.x * e.orbSpeed, d.y * e.orbSpeed, 4, { damage: e.damage || 1 });
   },

@@ -22,6 +22,8 @@ test('salvager poses separate locomotion, injury, airborne and idle states', () 
   assert.equal(salvagerPose(foe({ hurtT: 0.01 })), 8);
   assert.equal(salvagerPose(foe({ stunT: 0.01 })), 8);
   assert.equal(salvagerPose(foe({ grounded: false })), 9);
+  assert.equal(salvagerPose(foe({ grounded: false, hurtT: 0.01 })), 8, 'injury outranks airborne');
+  assert.equal(salvagerPose(foe({ grounded: false, stunT: 0.01 })), 8);
   assert.ok(salvagerPose(foe({ vx: 0, animT: 3 })) >= 10);
   assert.ok(salvagerPose(foe({ vx: 0, animT: 3 })) <= 13);
 });
@@ -31,6 +33,7 @@ test('reduced motion holds salvager movement steady without hiding injury or air
   assert.equal(new Set(moving).size, 1);
   assert.equal(salvagerPose(foe({ hurtT: 1 }), true), 8);
   assert.equal(salvagerPose(foe({ grounded: false }), true), 9);
+  assert.equal(salvagerPose(foe({ grounded: false, hurtT: 1 }), true), 8);
 });
 
 test('tracker distinguishes idle, in-range chase, leash and alert states', () => {
@@ -59,10 +62,10 @@ test('eye poses rest, telegraph, recoil and injury using sentry timing', () => {
   assert.equal(eyePose(foe({ fireT: telegraph })), 0);
   assert.equal(eyePose(foe({ fireT: undefined })), 0, 'no timer means rest, never recoil');
   assert.deepEqual([telegraph - 0.01, telegraph / 2, 0.01].map(fireT => eyePose(foe({ fireT }))), [1, 2, 3]);
-  assert.equal(eyePose(foe({ fireT: interval })), 4);
-  assert.equal(eyePose(foe({ fireT: interval - 0.18 })), 4);
-  assert.equal(eyePose(foe({ fireT: interval - 0.19 })), 0);
-  assert.equal(eyePose(foe({ interval: 1, fireT: 0.85 })), 4, 'a shooter with its own interval recoils from that interval');
+  assert.equal(eyePose(foe({ fireT: interval })), 0, 'a high timer alone is rest, not recoil');
+  assert.equal(eyePose(foe({ fireT: interval, recoilT: 0.18 })), 4);
+  assert.equal(eyePose(foe({ fireT: interval, recoilT: 0.01 })), 4);
+  assert.equal(eyePose(foe({ fireT: interval, recoilT: 0 })), 0);
   assert.equal(eyePose(foe({ fireT: 0.1, hurtT: 0.1 })), 5);
   assert.equal(eyePose(foe({ fireT: 0.1, stunT: 0.1 })), 5);
 });
@@ -71,7 +74,7 @@ test('reduced motion holds eye animation while retaining telegraph, recoil and i
   const rests = [0, 0.3, 1, 8].map(animT => eyePose(foe({ animT }), true));
   assert.equal(new Set(rests).size, 1);
   for (const fireT of [0.49, 0.3, 0.01]) assert.equal(eyePose(foe({ fireT }), true), 3);
-  assert.equal(eyePose(foe({ fireT: FOES.sentry.interval }), true), 4);
+  assert.equal(eyePose(foe({ fireT: FOES.sentry.interval, recoilT: 0.1 }), true), 4);
   assert.equal(eyePose(foe({ hurtT: 1 }), true), 5);
 });
 
@@ -99,6 +102,23 @@ test('a real sentry rests at spawn, warns in three stages, then recoils for 0.18
   assert.deepEqual([...new Set(seq.slice(0, first))], [0, 1, 2, 3], 'rest, then warning stages in order');
   const recoilSteps = seq.slice(first).findIndex(p => p !== 4);
   assert.ok(Math.abs(recoilSteps * STEP - 0.18) <= STEP + 1e-9, `recoil lasted ${recoilSteps} steps`);
+});
+
+test('a real sentry that loses sight right after firing still ends its recoil in 0.18s', () => {
+  const s = worksSim('ZF');
+  const eye = createEnemy({ kind: 'wk_eye', x: col(16), bottom: FEET - 24 });
+  s.world.enemies.push(eye);
+  s.at(4);
+  let fired = false;
+  for (let i = 0; i < 300 && !fired; i++) { s.step(1); fired = eyePose(eye) === 4; }
+  assert.ok(fired, 'it fired');
+  s.world.level.raycast = () => true; // sight lost the moment the shot leaves
+  assert.ok(eye.fireT > FOES.sentry.interval - 0.2, 'the timer froze high');
+  let steps = 0;
+  while (eyePose(eye) === 4 && steps < 100) { s.step(1); steps++; }
+  assert.ok(Math.abs(steps * STEP - 0.18) <= 2 * STEP + 1e-9, `recoil lasted ${steps} steps`);
+  for (let i = 0; i < 200; i++) { s.step(1); assert.equal(eyePose(eye), 0, `rest after recoil, step ${i}`); }
+  assert.ok(eye.fireT >= FOES.sentry.telegraph, 'the timer stayed frozen high');
 });
 
 test('a real sentry without line of sight never leaves rest', () => {
