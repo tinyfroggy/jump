@@ -1168,7 +1168,7 @@ function afterStep(world, dt) {
     const wasActive = !!st.active;
     B.impl.update(world, st, dt);
     if (st.active && !wasActive) { run.attempt++; track('boss_start', { boss: B.name, attempt: run.attempt }); }
-    world.level.setGates(!(st.active && !B.impl.defeated(st)), [p]);
+    world.level.setGates(!(st.active && !B.impl.defeated(st)), [p, ...world.enemies.filter(e => !e.dead)]);
     // Once the gates are shut for this attempt, the hazard foothold must be inside the arena.
     if (st.active && !world.level.gatesOpen && run.arenaChecked !== run.attempt) { run.arenaChecked = run.attempt; arenaFoothold(world); }
     noteBossDefeat(world);
@@ -1208,7 +1208,7 @@ function updateTrial(world, st, dt) {
   if (run.flags.has(`trial:${st.id}`)) return;
   if (!st.active) {
     if (center(p).x >= st.def.inside * TILE) return;
-    if (!level.setGates(false, [p])) return;
+    if (!level.setGates(false, [p, ...world.enemies.filter(e => !e.dead)])) return;
     st.active = true;
     st.wave = -1;
     st.t = 0.9;

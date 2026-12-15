@@ -6,6 +6,7 @@ import { worksSim, works, bosses, col, FEET } from '../../support/works-kit.mjs'
 import { ROOMS } from '../../../js/works/rooms.js';
 import { RECTS } from '../../../js/works/world/layout.js';
 import { TILE } from '../../support/harness.mjs';
+import { createEnemy } from '../../../js/entities/enemy.js';
 
 const { HEALTH } = works;
 
@@ -287,6 +288,21 @@ test('boss attempt: a spike hit stays inside the arena and never clears the figh
   assert.ok(s.run.boss.st.active, 'the fight is still running');
   assert.equal(s.run.boss.st.hp, 5);
   assert.equal(s.world.level.gatesOpen, false, 'the gates are still closed');
+});
+
+test('boss gates P2: closing waits for a foe standing in the gate, not only the player', () => {
+  const s = worksSim('ZB');
+  // A foe standing in the gate column (col 8): the gates must not shut onto it.
+  const foe = createEnemy({ kind: 'wk_salvager', x: 8 * TILE + 8, bottom: FEET });
+  s.world.enemies.push(foe);
+  const pin = () => { foe.x = 8 * TILE + 2; foe.y = FEET - foe.h; foe.vx = 0; foe.vy = 0; };
+  s.at(18); // past col 12: the fake boss activates and wants the gates shut
+  for (let i = 0; i < 10; i++) { pin(); s.step(1); }
+  assert.ok(s.run.boss && s.run.boss.st.active, 'the fight started');
+  assert.equal(s.world.level.gatesOpen, true, 'the gate waits while a foe stands in it');
+  foe.x = 20 * TILE; foe.y = FEET - foe.h; foe.vx = 0; foe.vy = 0;
+  s.step(3);
+  assert.equal(s.world.level.gatesOpen, false, 'the gate shuts once the doorway is clear');
 });
 
 test('boss attempt started mid-air from outside the arena: the foothold moves into the arena', () => {

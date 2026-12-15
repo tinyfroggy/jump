@@ -9,6 +9,7 @@ import { TRAPS, TRAP_RULES, bandHeight, inLight, lanternPos, bellHit, flipTime, 
 import { ROOMS } from '../../../js/works/rooms.js';
 import { RECTS } from '../../../js/works/world/layout.js';
 import { trapErrors } from '../../../tools/works/custom-apply.mjs';
+import { createEnemy } from '../../../js/entities/enemy.js';
 
 const HZ = Math.round(1 / STEP);
 
@@ -124,6 +125,39 @@ test('lantern: a pane is solid exactly while it lies in the light, and never lig
     for (let c = pn.c0; c <= pn.c1; c++) assert.equal(!!level.solid[pn.r * level.cols + c], false, 'no glass inside the player');
   }
   assert.ok(lightPassed, 'the light did pass over the held pane');
+});
+
+test('lantern P2: a pane never lights up onto an enemy standing in it', () => {
+  const sim = trapSim(), l = trap(sim, 'lantern'), level = sim.world.level;
+  sim.place(4 * TILE, 12 * TILE); // the player far away on the landing
+  const pn = l.panes[4];
+  // A real foe held inside the pane's tiles (as a foe lingering in the pane airspace
+  // would be when the light arrives): pinned before every step, like a slow foe
+  // crossing the pane row. The glass must wait for it, as it waits for the player.
+  // Pane 4 starts lit (the swing is centred at t=0): let it go dark first, so the
+  // foe is in place before the light comes back for it.
+  for (let i = 0; i < TRAP_RULES.lantern.period * HZ && pn.on; i++) sim.step(1);
+  assert.equal(pn.on, false, 'pane 4 went dark before the foe was put in it');
+  const foe = createEnemy({ kind: 'wk_salvager', x: pn.c0 * TILE + 16, bottom: pn.r * TILE + TILE });
+  sim.world.enemies.push(foe);
+  const pin = () => { foe.x = pn.c0 * TILE + 9; foe.y = pn.r * TILE + 3; foe.vx = 0; foe.vy = 0; };
+  let lightPassed = false;
+  for (let i = 0; i < TRAP_RULES.lantern.period * HZ; i++) {
+    pin();
+    sim.step(1);
+    if (inLight(l, traps(sim).t, (pn.c0 + pn.c1 + 1) / 2 * TILE, pn.r * TILE + TILE / 2)) lightPassed = true;
+    for (let c = pn.c0; c <= pn.c1; c++) assert.equal(!!level.solid[pn.r * level.cols + c], false, 'no glass inside the foe');
+    assert.ok(!level.rectHitsSolid(foe.x, foe.y, foe.w, foe.h), 'the foe is never embedded in a lit pane');
+  }
+  assert.ok(lightPassed, 'the light did pass over the held pane while the foe was in it');
+  // Once the foe is clear, the same pane lights normally again.
+  let litAgain = false;
+  for (let i = 0; i < TRAP_RULES.lantern.period * HZ && !litAgain; i++) {
+    foe.x = 20 * TILE; foe.y = 11 * TILE; foe.vx = 0; foe.vy = 0;
+    sim.step(1);
+    if (pn.on) litAgain = true;
+  }
+  assert.ok(litAgain, 'the pane lights once the foe has left it');
 });
 
 test('gravity bell: a slash rings it, the player falls onto the ceiling and walks there, then gravity returns', () => {
