@@ -3,7 +3,7 @@
 //                          so a corrupt or outdated save can never break startup)
 //   jump.trial.records.v1  completions and best results (kept across "New run")
 // Weapon order (jump.loadout) and the switching mode (jump.switchMode) are never touched here.
-import { sget, sset, sremove } from '../core/storage.js';
+import { sget, sset, sremove, sgetJsonState, ssetJson } from '../core/storage.js';
 export const SAVE_KEY = 'jump.trial.v1';
 export const RECORDS_KEY = 'jump.trial.records.v1';
 const VERSION = 1;
@@ -45,12 +45,15 @@ export function validateSave(data, rooms, weapons) {
 // text changes. Callers get their own copy of the top level, the checkpoint and every list, so
 // mutating a returned save can never poison the memo (mirrors the Works save's deep clone).
 let memo = { raw: null, rooms: null, weapons: null, value: null };
+const isRecord = v => !!v && typeof v === 'object' && !Array.isArray(v);
 export function loadSave(rooms, weapons) {
-  const raw = get(SAVE_KEY);
-  if (!raw) return null;
+  // Staged read like the Works save: an unparseable main record falls back to the stage copy.
+  const rec = sgetJsonState(SAVE_KEY, isRecord);
+  if (rec.status !== 'ok') return null;
+  const raw = JSON.stringify(rec.value);
   if (raw !== memo.raw || rooms !== memo.rooms || weapons !== memo.weapons) {
     let value = null;
-    try { value = validateSave(JSON.parse(raw), rooms, weapons); } catch { value = null; }
+    try { value = validateSave(rec.value, rooms, weapons); } catch { value = null; }
     memo = { raw, rooms, weapons, value };
   }
   const v = memo.value;
@@ -62,11 +65,13 @@ export function loadSave(rooms, weapons) {
 }
 
 export function writeSave(data) {
-  return set(SAVE_KEY, JSON.stringify({ ...data, v: VERSION }));
+  return ssetJson(SAVE_KEY, { ...data, v: VERSION }); // staged, like the Works save
 }
 
 export function clearSave() {
   del(SAVE_KEY);
+  del(`${SAVE_KEY}~stage`);
+  memo = { raw: null, rooms: null, weapons: null, value: null };
 }
 
 export function loadRecords() {

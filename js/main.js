@@ -16,7 +16,7 @@ import { exportJson, events } from './chapter/analytics.js';
 import { exportJson as worksExportJson, events as worksEvents, flushAnalytics as worksFlush } from './works/playdata/analytics.js';
 import { startObserving, observe, settleObserver, trackError } from './works/playdata/observe.js';
 import { fmtTime } from './chapter/render.js';
-import { startWorks, worksMaps, hasSave as worksHasSave, saveSummary as worksSaveSummary, devEnterRoom as worksEnterRoom, openUi as worksOpenUi, MODE as WORKS_MODE, WORKS_ROOMS, GUN_IDS } from './works/run.js';
+import { startWorks, persistWorks, worksMaps, hasSave as worksHasSave, saveSummary as worksSaveSummary, devEnterRoom as worksEnterRoom, openUi as worksOpenUi, MODE as WORKS_MODE, WORKS_ROOMS, GUN_IDS } from './works/run.js';
 import './works/view/ui.js'; // The Unending Works: keyboard / mouse / controller input for its screens
 import { installBestiary } from './works/world/bestiary.js';
 import { setDirection, DIRECTIONS } from './env/direction.js';
@@ -137,7 +137,11 @@ function sendPlayData() {
     fetch('/__dev/analytics', { method: 'POST', keepalive: body.length < 60000, headers: { 'content-type': 'application/json' }, body }).catch(() => {});
   } catch { /* nothing to send */ }
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) sendPlayData(); });
+// Hiding or closing the tab must not lose Works progress that only lives in memory between
+// saves (hits, elapsed time, a just-made ending choice): persist the run on hide/pagehide.
+// A dev (play-test) run persists nothing.
+document.addEventListener('visibilitychange', () => { if (document.hidden) { persistWorks(world); sendPlayData(); } });
+document.addEventListener('pagehide', () => { persistWorks(world); });
 function backToEditor() {
   const to = `editor/#rooms/room=${encodeURIComponent(PLAYTEST || 'A1')}`; // the Studio, on that room
   if (window.opener && !window.opener.closed) { try { window.opener.focus(); } catch { /* other origin */ } window.close(); }

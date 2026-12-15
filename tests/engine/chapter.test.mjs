@@ -382,3 +382,14 @@ test('chapter save: loadSave returns independent lists; mutating one cannot pois
   data.relics.push('LATE');
   assert.deepEqual(v.relics, ['s1']);
 });
+
+test('chapter save: writes are staged, so a torn record recovers the stage copy (S14 sibling)', () => {
+  resetStorage();
+  const good = { v: 1, checkpoint: { room: 'r01', x: 16, bottom: 16, key: 'k' }, owned: ['pistol'], relics: [], broken: [], bells: [], pedestals: [], visited: ['r01'], flags: [], time: 3, deaths: 0, hits: 0 };
+  localStorage.setItem(`${SAVE_KEY}~stage`, JSON.stringify(good));
+  localStorage.setItem(SAVE_KEY, '{"v":1,"checkpoint":');
+  const s = chapterLoadSave(new Set(['r01']), new Set(['pistol']));
+  assert.ok(s, 'the staged chapter save loads');
+  assert.deepEqual(s.owned, ['pistol']);
+  assert.equal(s.time, 3);
+});

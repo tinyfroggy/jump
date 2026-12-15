@@ -37,7 +37,7 @@ import { FOE_OF, AIR_FOES, AIR_CENTRED, foeHurts } from './foes/roles.js';
 import { MODULES, MODULE_IDS, MODULE_TUNING, CAPACITY, canEquip, loadoutCost } from './abilities/modules.js';
 import { NPCS, BANNERS, SCENES, LORE } from './lore.js';
 import { createHookAbility, resetHook, updateHookInput, updateHookWorld, hookPulling } from './abilities/hook.js';
-import { loadSave, writeSave, clearSave } from './save.js';
+import { loadSave, loadSaveState, writeSave, clearSave, preserveUnsupportedSave } from './save.js';
 import { track, flushAnalytics } from './playdata/analytics.js';
 import { BOSSES } from './bosses/registry.js';
 import './bosses/counterweight.js'; import './bosses/registrar.js'; // register B6 / C8 / C9
@@ -90,8 +90,19 @@ const smallFodder = e => {
 const WEAPON_IDS = new Set(GUN_IDS);
 const MODULE_SET = new Set(MODULE_IDS);
 const BY_ID = Object.fromEntries(WEAPONS.map(w => [w.id, w]));
-// What a save of map `w` may name: its own rooms only (each map has its own save, js/works/save.js).
-const idsOf = w => ({ rooms: new Set(WORLDS[worldIdOf(w)].rooms), weapons: WEAPON_IDS, modules: MODULE_SET });
+// What a save of map `w` may name: its own rooms only (each map has its own save, js/works/save.js),
+// that world's real pickup ids (so fabricated vessel: ids grant no hearts), its boss names and
+// the exact boss flags its rooms mint.
+const idsOf = w => {
+  const roomIds = WORLDS[worldIdOf(w)].rooms;
+  const pickups = new Set(), bosses = new Set(), bossFlags = new Set();
+  for (const id of roomIds) {
+    const def = ROOMS[id];
+    if (def && def.boss) { bosses.add(def.boss); const f = bossFlag(id, def); if (f) bossFlags.add(f); }
+    try { for (const e of parseRoom(id).ents) if (e.type === 'pickup') pickups.add(e.id); } catch { /* an unparseable room contributes no pickups */ }
+  }
+  return { rooms: new Set(roomIds), weapons: WEAPON_IDS, modules: MODULE_SET, pickups, bosses, bossFlags };
+};
 
 // --- room parsing ------------------------------------------------------------------------
 // Doors come from the author tool (DOOR_TABLE): per room { to, side, wall, a, b }. `wall` is the
@@ -235,12 +246,27 @@ export function saveSummary(map = 'main') {
 }
 
 function persist(run) {
-  if (run.dev) return; // developer-assisted runs never touch the player's save
-  writeSave({
+  if (run.dev) return false; // developer-assisted runs never touch the player's save
+  const ok = writeSave({
     rest: run.rest, guns: [...run.guns], hook: run.hook.owned, modules: [...run.modules], equipped: [...run.equipped],
     taken: [...run.taken], flags: [...run.flags], visited: [...run.visited], rests: [...run.rests], seenExits: [...run.seenExits],
     time: run.time, deaths: run.deaths, hits: run.hits, shieldUsed: run.shieldUsed, complete: run.complete, bestTime: run.bestTime,
   }, run.world);
+  if (ok) run.saveWarned = false;
+  else if (!run.saveWarned) {
+    // Once per failure streak: the player must know this session's progress is not being
+    // saved. Later persists keep retrying silently until a write lands again.
+    run.saveWarned = true;
+    banner(run, 'COULD NOT SAVE', 'Progress is kept only for this session. Saving will retry', 4);
+    track('save_failed', { room: run.roomId });
+  }
+  return ok;
+}
+
+// Persist the live run without leaving it (js/main.js calls this when the tab is hidden or
+// closed, so hits/time — and a just-made ending choice — survive an abrupt close).
+export function persistWorks(world) {
+  if (world && world.works) persist(world.works);
 }
 
 // mode: 'continue' (the save, or a new run if none) | 'new' (wipe the run)
@@ -248,11 +274,19 @@ function persist(run) {
 // A separate map starts in its start room with the sword only, and keeps its own save.
 export function startWorks(world, mode = 'continue', opts = {}) {
   const w = worldIdOf(opts.map);
-  let data = mode === 'continue' ? loadSave(idsOf(w), w) : null;
+  let data = null, readFailed = false, unsupported = false;
+  if (mode === 'continue') {
+    const st = loadSaveState(idsOf(w), w);
+    if (st.status === 'ok') data = st.value;
+    else if (st.status === 'unavailable') readFailed = true;
+    else if (st.status === 'unsupported') unsupported = true; // already backed up by loadSaveState
+  } else if (!opts.dev) preserveUnsupportedSave(w); // an explicit New Game: back up a newer record before clearing it
   const fresh = !data;
   // A developer run (the debug overlay, the editors' play-test) starts fresh in memory and never
-  // clears the player's save.
-  if (!data) { if (!opts.dev) clearSave(w); data = freshData(); }
+  // clears the player's save. Neither may a Continue whose record could not be read, or that a
+  // newer version wrote: those run without saving (dev below) and leave the record untouched.
+  if (!data && !opts.dev && !readFailed && !unsupported) clearSave(w);
+  if (!data) data = freshData();
   const pieces = heartPieces(data.taken);
   const maxHp = HEALTH.max + Math.floor(pieces / PIECES_PER_HEART);
   const run = {
@@ -263,7 +297,8 @@ export function startWorks(world, mode = 'continue', opts = {}) {
     hook: createHookAbility(),
     roomId: null, info: null, roomT: 0, safe: null, fade: null, banner: null, ui: null, boss: null, props: null,
     cradleTime: CRADLE_SETTLE_TIME,
-    prompt: null, toastT: 0, dev: !!opts.dev, attempt: 0, world: w,
+    prompt: null, toastT: 0, dev: !!opts.dev || readFailed || unsupported, attempt: 0, world: w,
+    saveWarned: false, saveReadFailed: readFailed, saveUnsupported: unsupported,
   };
   run.hook.owned = data.hook;
   world.works = run;
@@ -283,6 +318,13 @@ export function startWorks(world, mode = 'continue', opts = {}) {
   enterRoom(world, at.room, { spawn: at, freshCradle: fresh && w === 'main' && at.room === START_ROOM });
   // The awakening is the Works' own story; a separate map starts without it.
   if (fresh && w === 'main' && !run.flags.has('scene:awakening') && !opts.skipScene) openScene(world, 'awakening');
+  if (readFailed) {
+    banner(run, 'SAVE UNAVAILABLE', 'Your saved progress could not be read. This run will not be saved', 5);
+    track('save_unavailable', { map: w });
+  } else if (unsupported) {
+    banner(run, 'SAVE FROM A NEWER VERSION', 'That save was kept safe. This run will not be saved', 5);
+    track('save_unsupported', { map: w });
+  }
   persist(run);
   return run;
 }
@@ -290,8 +332,12 @@ export function startWorks(world, mode = 'continue', opts = {}) {
 function sanitize(cp, w) {
   try {
     const info = parseRoom(cp.room), c = Math.floor(cp.x / TILE), r = Math.floor((cp.bottom - 1) / TILE), map = info.def.map;
-    const ok = (cc, rr) => cc >= 0 && rr >= 0 && cc < info.cols && rr < info.rows && !SOLIDS.has(map[rr][cc]);
-    if (ok(c, r) && ok(c, r - 1)) return cp;
+    const cell = (cc, rr) => (cc >= 0 && rr >= 0 && cc < info.cols && rr < info.rows && typeof map[rr][cc] === 'string') ? map[rr][cc] : null;
+    // Neither solid nor hazard: a rest saved on spikes/slag (or under ceiling spikes) must not
+    // spawn the player into the hazard.
+    const ok = (cc, rr) => { const t = cell(cc, rr); return t !== null && !SOLIDS.has(t) && !'^v<>~'.includes(t); };
+    const under = cell(c, r + 1);
+    if (ok(c, r) && ok(c, r - 1) && (under === null || !'^v<>~'.includes(under))) return cp;
   } catch { /* fall through */ }
   return wakePoint(w);
 }
@@ -345,7 +391,7 @@ function enterRoom(world, id, how) {
   run.props = {
     rests: info.ents.filter(e => e.type === 'rest').map(e => ({ ...e })),
     npcs: info.ents.filter(e => e.type === 'npc').map(e => ({ ...e })),
-    pickups: info.ents.filter(e => e.type === 'pickup').map(e => ({ ...e, taken: run.taken.has(e.id) || (e.gun && run.guns.has(e.gun)) || (e.item === 'hook' && run.hook.owned) })),
+    pickups: info.ents.filter(e => e.type === 'pickup').map(e => ({ ...e, taken: run.taken.has(e.id) || (e.gun && run.guns.has(e.gun)) || (e.module && run.modules.has(e.module)) || (e.item === 'hook' && run.hook.owned) })),
     levers: info.ents.filter(e => e.type === 'lever').map(e => ({ ...e, on: run.flags.has(e.flag) })),
     lifts: info.ents.filter(e => e.type === 'lift').map(e => ({ ...e })),
     hatches: info.ents.filter(e => e.type === 'hatch').map(e => ({ ...e })),
