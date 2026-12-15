@@ -2,7 +2,12 @@
 // (namespaced by js/core/storage.js), 'jump.works.v1@<map>' for each of the editors' separate maps;
 // written atomically (ssetJson: staged copy first). Anything malformed is dropped field by field,
 // so a corrupt or edited save can never break startup or grant duplicate rewards.
-import { sgetJson, ssetJson, sremove } from '../core/storage.js';
+//
+// loadSaveState says how the record fared: 'ok', 'absent', 'invalid' (present but unusable),
+// 'unavailable' (storage could not be read) or 'unsupported' (a newer version's record, copied
+// to a backup key before anything may overwrite it). Callers that overwrite on load (Continue)
+// must treat 'unavailable'/'unsupported' as "do not touch the stored record".
+import { sgetJsonState, ssetJson, sset, sremove } from '../core/storage.js';
 import { MODULES, CAPACITY } from './abilities/modules.js';
 export const SAVE_KEY = 'jump.works.v1';
 export const saveKey = (world = 'main') => (world && world !== 'main' ? `${SAVE_KEY}@${world}` : SAVE_KEY);
@@ -10,13 +15,35 @@ const VERSION = 1;
 
 const strList = v => Array.isArray(v) ? [...new Set(v.filter(x => typeof x === 'string'))] : [];
 const num = (v, min = 0) => typeof v === 'number' && Number.isFinite(v) && v >= min;
+const int = v => Number.isInteger(v) && v >= 0 ? v : 0;
+const inSet = (set, x) => !set || typeof set.has !== 'function' || set.has(x);
 
-// rooms / weapons / modules: Sets of valid ids.
-export function validateSave(d, { rooms, weapons, modules }) {
+// A flag whose shape names a room or a boss must name one this world has: boss:<name> (or the
+// exact per-room form boss:<name>@<room> when the world supplies its boss flags), and
+// trial|shutter|ladder|lift|wall|kill:<room>… . Every other flag shape is kept untouched —
+// losing real progress to an over-strict check is worse than honouring an odd flag.
+function flagOk(f, rooms, bosses, bossFlags) {
+  if (f.startsWith('boss:')) {
+    if (bossFlags) return bossFlags.has(f);
+    if (!bosses) return true; // the caller supplied no boss information: keep it
+    const m = f.match(/^boss:([^@]+?)(?:@(.+))?$/);
+    if (!m || !bosses.has(m[1])) return false;
+    return !m[2] || inSet(rooms, m[2]);
+  }
+  const m = f.match(/^(trial|shutter|ladder|lift|wall|kill):([^:]*)(?::[\s\S]*)?$/);
+  if (m) return inSet(rooms, m[2]);
+  return true;
+}
+
+// rooms / weapons / modules: Sets of valid ids. pickups (the world's real pickup ids), bosses
+// (its boss names) and bossFlags (its exact boss flags) are optional: when a set is not passed
+// (older callers and tests) the matching check is skipped rather than dropping progress.
+export function validateSave(d, ids = {}) {
   if (!d || typeof d !== 'object' || d.v !== VERSION) return null;
-  const rest = d.rest && typeof d.rest === 'object' && rooms.has(d.rest.room) && num(d.rest.x) && num(d.rest.bottom)
+  const { rooms, weapons, modules, pickups, bosses, bossFlags } = ids || {};
+  const rest = d.rest && typeof d.rest === 'object' && inSet(rooms, d.rest.room) && num(d.rest.x) && num(d.rest.bottom)
     ? { room: d.rest.room, x: d.rest.x, bottom: d.rest.bottom, id: typeof d.rest.id === 'string' ? d.rest.id : null } : null;
-  const modulesOwned = strList(d.modules).filter(m => modules.has(m));
+  const modulesOwned = strList(d.modules).filter(m => inSet(modules, m));
   // Owned, unique and within capacity (a hand-edited save never fits more than the capacity).
   let used = 0;
   const equipped = strList(d.equipped).filter(m => {
@@ -24,35 +51,101 @@ export function validateSave(d, { rooms, weapons, modules }) {
     used += MODULES[m].cost;
     return true;
   });
+  const guns = strList(d.guns).filter(w => inSet(weapons, w));
+  const hook = d.hook === true;
+  // taken[] reconciled with ownership: an entry for a reward that is not owned would hide its
+  // pickup forever, and a missing entry would let an owned reward be collected again. Vessel
+  // pieces count only when they are real pickups of this world (when the set is supplied).
+  const taken = strList(d.taken).filter(t => {
+    if (t === 'hook') return hook;
+    if (t.startsWith('gun:')) return guns.includes(t.slice(4));
+    if (t.startsWith('module:')) return modulesOwned.includes(t.slice(7));
+    if (t.startsWith('vessel:')) return inSet(pickups, t);
+    return true;
+  });
+  for (const g of guns) { const id = `gun:${g}`; if (!taken.includes(id)) taken.push(id); }
+  for (const m of modulesOwned) { const id = `module:${m}`; if (!taken.includes(id)) taken.push(id); }
+  if (hook && !taken.includes('hook')) taken.push('hook');
   return {
     v: VERSION,
     rest,
-    guns: strList(d.guns).filter(w => weapons.has(w)),
-    hook: d.hook === true,
+    guns,
+    hook,
     modules: modulesOwned,
     equipped,
-    taken: strList(d.taken),       // pickup ids already collected (never respawn, never duplicate)
-    flags: strList(d.flags),       // shortcuts, levers, bosses, npc reactions, scenes
-    visited: strList(d.visited).filter(r => rooms.has(r)),
-    rests: strList(d.rests),       // activated rest ids
-    seenExits: strList(d.seenExits),
+    taken,
+    flags: strList(d.flags).filter(f => flagOk(f, rooms, bosses, bossFlags)),
+    visited: strList(d.visited).filter(r => inSet(rooms, r)),
+    // Activated rest ids and seen exits naming rooms of this world (unknown shapes kept).
+    rests: strList(d.rests).filter(r => {
+      const m = r.match(/^rest:([^:]+)$/);
+      return !m || inSet(rooms, m[1]);
+    }),
+    seenExits: strList(d.seenExits).filter(e => {
+      const m = e.match(/^([^>]+)>([^>]+)$/);
+      return !m || (inSet(rooms, m[1]) && inSet(rooms, m[2]));
+    }),
     time: num(d.time) ? d.time : 0,
-    deaths: num(d.deaths) ? d.deaths : 0,
-    hits: num(d.hits) ? d.hits : 0,
+    deaths: int(d.deaths),
+    hits: int(d.hits),
     shieldUsed: d.shieldUsed === true,
     complete: d.complete === true,
-    bestTime: num(d.bestTime) ? d.bestTime : null, // fastest finish of a separate map (its Goal tile)
+    bestTime: num(d.bestTime) && d.bestTime > 0 ? d.bestTime : null, // fastest finish of a separate map (its Goal tile)
   };
 }
 
-const memo = new Map(); // save key -> { raw, value }
-export function loadSave(ids, world = 'main') {
-  const k = saveKey(world), raw = sgetJson(k);
-  if (!raw) return null;
-  const key = JSON.stringify(raw), m = memo.get(k);
-  if (!m || key !== m.raw) memo.set(k, { raw: key, value: validateSave(raw, ids) });
+const isVersionedRecord = v => !!v && typeof v === 'object' && !Array.isArray(v) && 'v' in v;
+
+// Copies an unsupported-version record to a backup key (<save>~backup-v<n>) before anything
+// clears or overwrites it, once per distinct record. Returns preserveUnsupportedSave's write
+// result, or false when there is nothing unsupported to preserve.
+const backupDone = new Map(); // save key -> raw text last backed up
+export function preserveUnsupportedSave(world = 'main', rec = null) {
+  const k = saveKey(world);
+  let d = rec;
+  if (!d) {
+    const r = sgetJsonState(k, isVersionedRecord);
+    if (r.status !== 'ok' || r.value.v === VERSION) return false;
+    d = r.value;
+  }
+  if (!d || d.v === VERSION) return false;
+  let raw;
+  try { raw = JSON.stringify(d); } catch { return false; }
+  if (backupDone.get(k) === raw) return true;
+  backupDone.set(k, raw);
+  const v = String(d.v).replace(/[^a-zA-Z0-9._-]/g, '-').slice(0, 32) || 'unknown';
+  return sset(`${k}~backup-v${v}`, raw);
+}
+
+const memo = new Map(); // save key -> { raw, fp, value }
+// What a validation depended on: the id sets, fingerprinted by content, so the same stored
+// text validated against a different world/id set is never served from another caller's memo.
+const fingerprint = ids => {
+  try {
+    return JSON.stringify(Object.keys(ids || {}).sort().map(key => {
+      const v = ids ? ids[key] : null;
+      return [key, v instanceof Set ? [...v].sort() : v ?? null];
+    }));
+  } catch { return ''; }
+};
+
+export function loadSaveState(ids, world = 'main') {
+  const k = saveKey(world);
+  const rec = sgetJsonState(k, isVersionedRecord);
+  if (rec.status !== 'ok') return { status: rec.status, value: null };
+  const d = rec.value;
+  if (d.v !== VERSION) {
+    preserveUnsupportedSave(world, d);
+    return { status: 'unsupported', value: null, version: d.v };
+  }
+  const raw = JSON.stringify(d), fp = fingerprint(ids), m = memo.get(k);
+  if (!m || m.raw !== raw || m.fp !== fp) memo.set(k, { raw, fp, value: validateSave(d, ids) });
   const value = memo.get(k).value;
-  return value && JSON.parse(JSON.stringify(value));
+  return { status: 'ok', value: value ? JSON.parse(JSON.stringify(value)) : null };
+}
+
+export function loadSave(ids, world = 'main') {
+  return loadSaveState(ids, world).value;
 }
 
 export function writeSave(data, world = 'main') {
@@ -61,5 +154,6 @@ export function writeSave(data, world = 'main') {
 
 export function clearSave(world = 'main') {
   sremove(saveKey(world));
+  sremove(`${saveKey(world)}~stage`); // a leftover staging copy must not resurrect the save
   memo.delete(saveKey(world));
 }
