@@ -16,6 +16,52 @@ export const WEAPONS = [rpg, hook, pistol, sniper, machinegun];
 const BY_ID = Object.fromEntries(WEAPONS.map(w => [w.id, w]));
 const ORDER_KEY = 'jump.loadout';
 const AUTO_SWAP_KEY = 'jump.autoSwap';
+const SKIP_KEY = 'jump.skipWeapons';
+
+// Per-weapon switching exclusions (Loadout screen), saved as { cycle: [ids], sequence: [ids] }.
+//   cycle    - never selected by Q/E/wheel or by the assisted auto-swap (direct slot keys still work)
+//   sequence - never part of the sequence mode rotation
+function loadSkips() {
+  try {
+    const s = JSON.parse(sget(SKIP_KEY)) || {};
+    const ok = l => new Set((Array.isArray(l) ? l : []).filter(id => BY_ID[id]));
+    return { cycle: ok(s.cycle), sequence: ok(s.sequence) };
+  } catch {
+    return { cycle: new Set(), sequence: new Set() };
+  }
+}
+
+function saveSkips(sk) {
+  try {
+    sset(SKIP_KEY, JSON.stringify({ cycle: [...sk.cycle], sequence: [...sk.sequence] }));
+  } catch {
+    return;
+  }
+}
+
+export function isSkipped(world, w, kind) {
+  return world.arsenal.skip[kind].has(w.id);
+}
+
+// Toggles a weapon's exclusion. At least one weapon always stays in each rotation.
+export function toggleSkip(world, w, kind) {
+  const a = world.arsenal, set = a.skip[kind];
+  if (set.has(w.id)) set.delete(w.id);
+  else if (a.slots.some(x => x !== w && !set.has(x.id))) set.add(w.id);
+  else return false;
+  saveSkips(a.skip);
+  return true;
+}
+
+// The slot reached by stepping `dir` from `from`, passing over excluded weapons. -1 if none.
+function stepSlot(a, from, dir, kind) {
+  const n = a.slots.length;
+  for (let k = 1; k <= n; k++) {
+    const i = (((from + dir * k) % n) + n) % n;
+    if (!a.skip[kind].has(a.slots[i].id)) return i;
+  }
+  return -1;
+}
 const EPS = 1e-9;
 
 // Sanitises a saved loadout order: drops the legacy sword and unknown ids, removes
@@ -151,7 +197,7 @@ export function createArsenal(player, owned) {
     order: loadOrder(), owned: new Set(owned.filter(id => BY_ID[id])), slots: [], index: 0,
     cooldown: 0, cd: freshCooldowns(), kick: {}, states: {},
     autoSwap: false, pendingSwap: false, needRepress: false,
-    sequence: false, seq: freshSeq(),
+    sequence: false, seq: freshSeq(), skip: loadSkips(),
   };
   const mode = sessionMode || loadSwitchMode();
   a.autoSwap = mode === 'assisted';
@@ -294,7 +340,7 @@ export function autoSwapTarget(world) {
   const a = world.arsenal, p = world.player;
   for (let k = 1; k < a.slots.length; k++) {
     const i = (a.index + k) % a.slots.length;
-    if (!isEmpty(p, a.slots[i])) return i;
+    if (!isEmpty(p, a.slots[i]) && !a.skip.cycle.has(a.slots[i].id)) return i;
   }
   return -1;
 }
@@ -336,7 +382,8 @@ function sequenceStep(world, input) {
   }
   if (!advance) return;
   sq.armed = null;
-  switchWeapon(world, (a.index + 1) % a.slots.length);
+  const to = stepSlot(a, a.index, 1, 'sequence');
+  if (to >= 0) switchWeapon(world, to);
   world.stats.autoSwitches = (world.stats.autoSwitches || 0) + 1;
   a.needRepress = true; // a held trigger never fires the next weapon
 }
@@ -367,7 +414,8 @@ export function waitState(world) {
 export function predictNext(world) {
   const a = world.arsenal, w = currentWeapon(world), n = a.slots.length;
   if (!w || n < 2) return { kind: 'single', weapon: null, auto: false };
-  const cycle = a.slots[(a.index + 1) % n];
+  const ci = stepSlot(a, a.index, 1, a.sequence ? 'sequence' : 'cycle');
+  const cycle = a.slots[ci >= 0 ? ci : (a.index + 1) % n];
   const out = (kind, weapon, auto, extra) => ({
     kind, weapon, auto, ready: canFire(world, weapon), empty: isEmpty(world.player, weapon), ...extra,
   });
@@ -389,10 +437,11 @@ export function updateArsenal(world, input, dt) {
   let asked = false;
   const pick = i => { asked = true; if (!held) switchWeapon(world, i); };
   for (let i = 0; i < a.slots.length; i++) if (input.pressed(`slot${i + 1}`)) pick(i);
-  if (input.pressed('prev')) pick(a.index - 1);
-  if (input.pressed('next')) pick(a.index + 1);
+  const stepPick = d => { const i = stepSlot(a, a.index, d, 'cycle'); if (i >= 0) pick(i); };
+  if (input.pressed('prev')) stepPick(-1);
+  if (input.pressed('next')) stepPick(1);
   const wheel = input.takeWheel();
-  if (wheel) pick(a.index + wheel);
+  if (wheel) stepPick(Math.sign(wheel));
   if (asked && held) world.stats.blockedSwitches = (world.stats.blockedSwitches || 0) + 1;
   if (a.index !== before) {
     world.stats.manualSwitches = (world.stats.manualSwitches || 0) + 1;
