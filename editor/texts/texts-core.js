@@ -53,7 +53,7 @@ export function normalizeSign(param) {
   if (param && typeof param === 'object') {
     const keys = param.keys ?? param.text ?? '';
     const pad = param.pad ?? keys;
-    return { keys: String(keys), pad: String(pad), variant: 'pad' in param || 'keys' in param };
+    return { keys: String(keys), pad: String(pad), variant: Object.hasOwn(param, 'pad') || Object.hasOwn(param, 'keys') };
   }
   return { keys: '', pad: '', variant: false };
 }
@@ -113,17 +113,17 @@ export function collectTexts({ shippedMaps = {}, shippedMeta = {}, lore = {}, np
           });
         } else if (ch === 'i') {
           const index = nth('i'), param = paramList(params, 'i')[index];
-          const isId = typeof param === 'string' && param in lore;
+          const isId = typeof param === 'string' && Object.hasOwn(lore, param);
           out.push({
             ...base, key: `${room}|i|${index}`, kind: 'lore', glyph: 'i', index, col: c, row: r,
             label: `Lore plate ${index + 1}`, speaker: 'Plate',
-            text: param === undefined || param === null ? '' : String(lore[param] ?? param),
+            text: param === undefined || param === null ? '' : String(isId ? lore[param] : param),
             loreId: isId ? param : null, rawParam: param ?? null,
             editable: source !== 'shipped',
           });
         } else if (ch === 'n') {
           const index = nth('n'), npcId = paramList(params, 'n')[index];
-          const def = npcId && npcs[npcId];
+          const def = npcId && Object.hasOwn(npcs, npcId) ? npcs[npcId] : null;
           if (!def) {
             out.push({
               ...base, key: `${room}|n|${index}`, kind: 'npc', glyph: 'n', index, col: c, row: r,
@@ -269,7 +269,7 @@ export function applyEdits(data, edits, { shippedMeta = {}, lore = {} } = {}) {
     } else {
       // Keep a shipped lore id as the id while the words are unchanged; store literal words
       // when they were changed (the game shows LORE[id] || id, so literal text displays).
-      if (!(typeof arr[index] === 'string' && lore[arr[index]] === String(edit.text ?? ''))) arr[index] = String(edit.text ?? '');
+      if (!(typeof arr[index] === 'string' && Object.hasOwn(lore, arr[index]) && lore[arr[index]] === String(edit.text ?? ''))) arr[index] = String(edit.text ?? '');
     }
     changed[section] = true;
   }

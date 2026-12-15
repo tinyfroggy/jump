@@ -50,8 +50,8 @@ const SECTIONS = [
 // The ids added, removed or changed between two { id: thing } sections.
 function dictParts(prev, next, spec) {
   const a = prev && typeof prev === 'object' ? prev : {}, b = next && typeof next === 'object' ? next : {};
-  const added = Object.keys(b).filter(k => !(k in a)), removed = Object.keys(a).filter(k => !(k in b));
-  const changed = Object.keys(b).filter(k => k in a && stableKey(a[k]) !== stableKey(b[k]));
+  const added = Object.keys(b).filter(k => !Object.hasOwn(a, k)), removed = Object.keys(a).filter(k => !Object.hasOwn(b, k));
+  const changed = Object.keys(b).filter(k => Object.hasOwn(a, k) && stableKey(a[k]) !== stableKey(b[k]));
   return [
     ...named(added, spec, 'added'),
     ...named(removed, spec, 'removed'),
