@@ -384,38 +384,47 @@ test('hound: a rush stops before a ledge and never runs off it', () => {
   assert.ok(e.x + e.w <= PIT4_LEFT + 0.5 && Math.abs(e.y - y0) < 0.5, 'and it stays there');
 });
 
-test('hound: stalking a player across a pit it never goes over the edge', () => {
+// Contract change (smart-enemy-ai): across a NARROW safe pit the hound now leaps it
+// on a validated platform-nav arc and engages on the far side, instead of pacing the
+// near ledge forever. A rush still stops at a ledge (test above), and wide or hazard
+// gaps are still refused (tests/works-enemy-ai.test.mjs).
+test('hound: stalking a player across a narrow pit it leaps it — never falling in — and engages', () => {
   const { s, e } = start('ZD4', 40); // the player stands on the far side, 192 px away
   safe(s);
-  const y0 = e.y;
-  let maxRight = 0, sawStalk = false;
+  let sawStalk = false, sawAirborne = false, crossed = false, engaged = false;
   for (let i = 0; i < 1800; i++) { // fifteen seconds
     safe(s); s.step(1);
     if (e.state === PH.stalk) sawStalk = true;
-    maxRight = Math.max(maxRight, e.x + e.w);
     assert.equal(e.dead, false, `alive at step ${i}`);
-    assert.ok(Math.abs(e.y - y0) < 0.5, `on the floor at step ${i} (y ${e.y})`);
-    assert.ok(e.x + e.w <= PIT4_LEFT + 0.5, `over the floor at step ${i} (right edge ${e.x + e.w})`);
-    if (e.state === PH.rush) assert.ok(i >= 0 && Math.abs(e.y - y0) < 0.5);
+    if (e.x + e.w > PIT4_LEFT && e.x < PIT4_LEFT + 64) {
+      assert.ok(e.y + e.h <= FEET + 0.5, `never below floor level over the pit (step ${i}, feet ${e.y + e.h})`);
+      if (e.y + e.h < FEET - 2) sawAirborne = true;
+    }
+    if (e.x >= PIT4_LEFT + 64 && e.y + e.h === FEET) crossed = true;
+    if (e.state === PH.crouch || e.state === PH.rush) engaged = true;
   }
   assert.ok(sawStalk, 'it did notice the player');
-  assert.ok(maxRight > PIT4_LEFT - 60, `it came up toward the edge (${maxRight})`);
+  assert.ok(sawAirborne, 'it crossed the pit airborne (a leap, not a walk-over)');
+  assert.ok(crossed, 'it landed standing on the far side');
+  assert.ok(engaged, 'it engages on the far side');
 });
 
-test('hound: A7 across the pit in the floor: it never goes over the ledge at col 19', () => {
-  const LEDGE = 19 * TILE; // the rock floor on its side of the shaft mouth starts here
+// Contract change (smart-enemy-ai): the 3-tile shaft mouth at A7 is inside the hound's
+// leap profile, so it leaps onto the planks (same top level y256) and hunts there.
+// Rushes still stop at ledges — see the ZD4 rush test above.
+test('hound: A7 across the shaft mouth: it leaps onto the planks and hunts you there', () => {
   const { s, e } = start('A7', 15, { alone: true }); // the player on the planks, across the gap
   safe(s);
-  let sawStalk = false;
+  let sawStalk = false, onPlanks = false;
   for (let i = 0; i < 1800; i++) { // fifteen seconds
     safe(s); s.step(1);
     if (e.state === PH.stalk) sawStalk = true;
     assert.equal(e.dead, false, `alive at step ${i}`);
-    assert.equal(e.y + e.h, 16 * TILE, `on its floor at step ${i} (feet ${e.y + e.h})`);
-    assert.ok(e.x >= LEDGE - 0.5, `over the floor at step ${i} (left edge ${e.x})`);
-    assert.notEqual(e.state, PH.rush, 'no rush at a player across a gap it cannot cross');
+    assert.ok(e.y + e.h <= 16 * TILE + 0.5, `never below the plank/floor level at step ${i} (feet ${e.y + e.h})`);
+    if (e.y + e.h === 16 * TILE && e.x + e.w <= 16 * TILE && e.x >= 11 * TILE) onPlanks = true;
   }
   assert.ok(sawStalk, 'it did notice the player');
+  assert.ok(onPlanks, 'it leapt the shaft mouth and stood on the planks (cols11-15)');
 });
 
 // --- backing away -------------------------------------------------------------------------------

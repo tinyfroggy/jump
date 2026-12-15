@@ -137,14 +137,16 @@ test('on planks the hound stalks, crouches, rushes and recovers, and moves towar
   assert.ok(span.left >= 320 - 2, 'and stayed on the planks (left end x 320)');
 });
 
-test('at the end of the planks it stops and never walks off, even with the player across a gap', () => {
+// Contract change (smart-enemy-ai): the 3-tile gap from the planks (end x544) to the
+// pillar (x592) is inside the hound's leap profile, so it leaps it on a nav arc instead
+// of stopping at the edge. It still never WALKs off — watchHound pins its feet at or
+// above the plank/pillar top the whole run.
+test('at the end of the planks it leaps the gap to the pillar, never walking off', () => {
   const { s, e } = plankSim('ZD2', 38); // player on the pillar, level, in sight (x 592..)
   const { seen, span } = watchHound(s, e, 900);
   assert.ok(seen.includes('stalk'), 'it hunts');
-  assert.ok(!seen.includes('rush'), 'with no floor to rush over it never rushes');
-  assert.ok(span.right > 500, `it walked toward the edge (front at ${span.right})`);
-  assert.ok(span.right <= 544 + 2, `it stops before the plank end (x 544), front at ${span.right}`);
-  assert.ok(e.grounded && e.y + e.h <= PLANK_TOP + 0.5, 'and is still standing on a plank');
+  assert.ok(span.right > 592, `it leapt the gap onto the pillar (front reached ${span.right})`);
+  assert.ok(e.grounded && e.y + e.h <= PLANK_TOP + 0.5, 'and is still standing on a plank or the pillar top');
 });
 
 test('a rush toward the end of the planks stops before the edge', () => {
