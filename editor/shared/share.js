@@ -428,6 +428,12 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
         errors.push(`Changed room ${id} has the wrong map size: for its place it must be ${size.cols} x ${size.rows} tiles.`);
     }
     if (isObj(r) && Array.isArray(r.map)) errors.push(...glyphErrors(r.map, `Changed room ${id}`, { allowP: id === 'A1', mainWorld: true }));
+    // The Works wakes in A1: an A1 repaint must keep exactly one P (author-works), judged
+    // where the shipped rooms are known (E5-1 sibling of the A2-with-P case).
+    if (id === 'A1' && shippedSet && shippedSet.has('A1') && isObj(r) && Array.isArray(r.map)) {
+      const ps = r.map.reduce((n, row) => n + (typeof row === 'string' ? row.split('P').length - 1 : 0), 0);
+      if (ps !== 1) errors.push(`Changed room A1 needs exactly one player start P (has ${ps}).`);
+    }
   }
   if (isObj(data.foes)) for (const [g, f] of Object.entries(data.foes)) {
     if (!/^[1-9]$/.test(g)) errors.push(`Enemy ${g} is broken: enemy slots are numbered 1 to 9.`);

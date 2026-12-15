@@ -134,6 +134,17 @@ test('E5-1: share validation checks override glyphs like the author gate (unknow
   bad('override with P added', d => { d.overrides.A2 = editedA2('P'); }, /P|wake|spawn/i);
   bad('override with F added', d => { d.overrides.A2 = editedA2('F'); }, /F|Goal/i);
   bad('override with an undefined foe digit', d => { d.overrides.A2 = editedA2('1'); }, /1/);
+  bad('A1 override with its P removed', d => {
+    const map = MAPS.A1.map(row => row.replaceAll('P', '.'));
+    d.overrides.A1 = { map };
+  }, /A1|exactly one player start P/i);
+  bad('A1 override with two P', d => {
+    const map = [...MAPS.A1];
+    outer: for (let y = 1; y < map.length - 1; y++) for (let x = 1; x < map[y].length - 1; x++) if (map[y][x] === '.') { map[y] = map[y].slice(0, x) + 'P' + map[y].slice(x + 1); break outer; }
+    d.overrides.A1 = { map };
+  }, /A1|exactly one player start P/i);
+  const a1Good = shareBase(); a1Good.overrides.A1 = { map: [...MAPS.A1] };
+  assert.deepEqual(validateShareData(a1Good, shareOpts(a1Good)), [], 'the shipped A1 map as an override passes');
   assert.match(srcOf('editor/home/home.js'), /knownFoes/, 'Home passes the recipient enemy digits');
   assert.match(srcOf('editor/rooms/rooms.js'), /knownFoes/, 'Room editor passes the recipient enemy digits');
 });
