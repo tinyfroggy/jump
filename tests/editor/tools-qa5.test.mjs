@@ -152,3 +152,89 @@ test('tools QA5: scrubPersonal placeholder collision does not corrupt crafted co
   assert.equal(scrubPersonal('see /home/bob/secret.txt and https://example.com/a'),
     'see ~/ and https://example.com/a', 'real scrubbing still works beside a URL');
 });
+
+// Tiny fixture repo for the packer tests (probe9's shape, with an esbuild stub).
+function packFixture() {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-qa5-pack-'));
+  const repo = join(dir, 'repo');
+  for (const d of ['js/works', 'editor', 'tools/works', 'tests', 'victim/sub']) mkdirSync(join(dir, d === 'victim/sub' ? d : `repo/${d}`), { recursive: true });
+  const git = (...a) => spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
+  const ok = (...a) => { const r = git(...a); assert.equal(r.status, 0, `git ${a.join(' ')}: ${r.stderr}`); return r.stdout.trim(); };
+  writeFileSync(join(repo, 'index.html'),
+    '<!doctype html><html><head><title>x</title></head><body>\n<script src="js/classic.js"></script>\n<script type="module" src="js/main.js"></script>\n</body></html>\n');
+  writeFileSync(join(repo, 'js/main.js'), 'console.log("main");\n');
+  writeFileSync(join(repo, 'js/classic.js'), 'console.log("classic");\n');
+  writeFileSync(join(repo, 'js/works/custom-data.js'), 'export default {"version":1,"rooms":{}};\n');
+  writeFileSync(join(repo, 'editor/dummy.txt'), 'dummy\n');
+  writeFileSync(join(repo, 'tests/dummy.txt'), 'dummy\n');
+  cpSync(join(ROOT, 'tools/pack-windows.mjs'), join(repo, 'tools/pack-windows.mjs'));
+  cpSync(join(ROOT, 'tools/works/personal.mjs'), join(repo, 'tools/works/personal.mjs'));
+  writeFileSync(join(repo, 'package.json'), '{}\n');
+  writeFileSync(join(repo, 'DEVELOPMENT.md'), 'dev docs\n');
+  writeFileSync(join(repo, '.gitignore'), 'dist/\n');
+  ok('init', '-q', '-b', 'main'); ok('config', 'user.email', 'qa5@example.invalid'); ok('config', 'user.name', 'QA5');
+  ok('add', '-A'); ok('commit', '-qm', 'base');
+  const stubDir = join(dir, 'stub'); mkdirSync(stubDir, { recursive: true });
+  const stub = join(stubDir, 'esbuild-stub');
+  writeFileSync(stub, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "0.0.0-stub"; exit 0; fi\necho \'console.log("stub-bundle");\'\n');
+  spawnSync('chmod', ['+x', stub]);
+  const pack = (...a) => spawnSync(process.execPath, ['tools/pack-windows.mjs', ...a, '--esbuild', stub],
+    { cwd: repo, encoding: 'utf8', timeout: 60000 });
+  return { dir, repo, git, ok, pack, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+// D5-1: pack --dev must not follow symlinks out of the extracted tree — the
+// scrub walk used statSync + writeFileSync, rewriting external victim files
+// (and dying mangled on broken/loop links). Symlinks are refused by name.
+test('tools QA5: pack --dev refuses symlinks instead of rewriting files outside the tree (D5-1)', () => {
+  const fx = packFixture();
+  try {
+    const victim = join(fx.dir, 'victim/sub/victim.txt');
+    const original = 'victim /home/alice/secret.txt alice@example.com\n';
+    writeFileSync(victim, original);
+    const attempt = (branch, linkName, target) => {
+      fx.ok('checkout', '-q', 'main'); fx.ok('checkout', '-qb', branch);
+      symlinkSync(target, join(fx.repo, 'js', linkName));
+      fx.ok('add', '-A'); fx.ok('commit', '-qm', branch);
+      const r = fx.pack(branch, '--dev');
+      assert.notEqual(r.status, 0, `${branch}: pack refuses (${out(r).slice(0, 300)})`);
+      assert.match(out(r), /symlink/i, `${branch} names the symlink:\n${out(r).slice(0, 400)}`);
+      noStack(out(r));
+      assert.equal(readFileSync(victim, 'utf8'), original, `${branch}: the outside victim file is untouched`);
+    };
+    attempt('evil-link', 'evil-link', join(fx.dir, 'victim'));
+    attempt('evil-broken', 'broken-link', '/nonexistent-nowhere-qa5');
+    attempt('evil-loop', 'loop-up', '..');
+  } finally { fx.cleanup(); }
+});
+
+// D5-2: a script src (classic or module entry) that escapes the extracted
+// tree must be refused, never inlined into the shared JUMP.html/ZIP.
+test('tools QA5: pack refuses script srcs that escape the extracted tree (D5-2)', () => {
+  const fx = packFixture();
+  const canaryName = `pack-canary-qa5-${process.pid}.txt`;
+  const canary = join(tmpdir(), canaryName); // the extraction temp dir's parent
+  try {
+    writeFileSync(canary, 'TOPSECRET-CANARY-12345 personal /home/alice/secret alice@example.com\n');
+    const htmlFor = src => `<!doctype html><html><head><title>x</title></head><body>\n${src}\n</body></html>\n`;
+    const attempt = (branch, srcTags) => {
+      fx.ok('checkout', '-q', 'main'); fx.ok('checkout', '-qb', branch);
+      writeFileSync(join(fx.repo, 'index.html'), htmlFor(srcTags));
+      fx.ok('add', '-A'); fx.ok('commit', '-qm', branch);
+      const r = fx.pack(branch);
+      assert.notEqual(r.status, 0, `${branch}: pack refuses (${out(r).slice(0, 300)})`);
+      assert.match(out(r), /escapes|outside/i, `${branch} names the escape:\n${out(r).slice(0, 400)}`);
+      noStack(out(r));
+      const share = join(fx.repo, 'dist/share');
+      for (const n of existsSync(share) ? readdirSync(share) : []) {
+        if (!n.endsWith('.html')) continue;
+        assert.doesNotMatch(readFileSync(join(share, n), 'utf8'), /TOPSECRET-CANARY/, `${branch}: canary not in ${n}`);
+      }
+    };
+    attempt('evil-src', `<script src="../${canaryName}"></script>\n<script type="module" src="js/main.js"></script>`);
+    attempt('evil-entry', `<script type="module" src="../${canaryName}"></script>`);
+  } finally {
+    rmSync(canary, { force: true });
+    fx.cleanup();
+  }
+});

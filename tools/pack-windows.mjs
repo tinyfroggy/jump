@@ -14,9 +14,9 @@
 // The scene worker is skipped on file:// (js/env/env.js) and the game bakes rooms itself; the Works
 // music renders on the page too (js/works/audio/engine.js). import.meta.url becomes the page's URL.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, statSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, lstatSync, realpathSync, existsSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, extname, isAbsolute, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scrubPersonal } from './works/personal.mjs';
 
@@ -62,18 +62,40 @@ function archiveInto(dest, paths) {
   execFileSync('tar', ['-x', '-C', dest], { input: tarData });
 }
 
+// A file inside an extracted tree: its real path must stay under the tree's
+// real path. A script src that escapes (D5-2) or a walked file that does so
+// (D5-1) is refused by name, never read or written through.
+function insideTree(base, p, label) {
+  let real;
+  try { real = realpathSync(p); } catch { throw new Error(`${label} is not in the packed tree: ${p}`); }
+  const rel = relative(realpathSync(base), real);
+  if (!rel || rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) throw new Error(`${label} escapes the packed tree: ${p}`);
+  return real;
+}
+
 // The source for the editors, with home folders in text files written as ~/ (the copy is shared).
 function packDev(dir) {
   const into = join(dir, 'JUMP-dev');
   mkdirSync(into, { recursive: true });
   archiveInto(into, DEV_PATHS);
-  const walk = d => readdirSync(d).flatMap(n => { const f = join(d, n); return statSync(f).isDirectory() ? walk(f) : [f]; });
+  // lstat (never stat): a symlink in the tree is refused outright instead of
+  // being followed — following it read and rewrote files outside the repo,
+  // and a broken or looping link died with a mangled path (D5-1).
+  const walk = d => readdirSync(d).flatMap(n => {
+    const f = join(d, n), st = lstatSync(f);
+    if (st.isSymbolicLink()) throw new Error(`symlink in the packed tree (${f.slice(into.length)}): refusing to pack a link that could point outside it`);
+    if (st.isDirectory()) return walk(f);
+    return st.isFile() ? [f] : [];
+  });
   // The copy's own editor data: the dev server compares your work with it (tools/serve.mjs, JUMP_WORK).
   const own = readFileSync(join(into, 'js/works/custom-data.js'), 'utf8');
   writeFileSync(join(into, 'js/works/custom-data.shipped.json'), JSON.stringify(JSON.parse(own.slice(own.indexOf('{', own.indexOf('export default')), own.lastIndexOf('}') + 1)), null, 1));
-  for (const f of walk(into)) if (TEXT.test(f)) {
-    const t = readFileSync(f, 'utf8'), u = scrubPersonal(t);
-    if (u !== t) writeFileSync(f, u);
+  // Extensionless text files (`.gitignore` and kin) are scrubbed too: shipped
+  // and unscanned/unscrubbed is how a personal path would ride along.
+  for (const f of walk(into)) if (TEXT.test(f) || !extname(f)) {
+    const real = insideTree(into, f, `file ${f.slice(into.length)}`);
+    const t = readFileSync(real, 'utf8'), u = scrubPersonal(t);
+    if (u !== t) writeFileSync(real, u);
   }
   writeFileSync(join(dir, 'START-EDITOR.bat'), [
     '@echo off',
@@ -107,7 +129,7 @@ try {
   const html = readFileSync(join(tmp, 'index.html'), 'utf8');
   const classic = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
   const entry = /<script type="module" src="([^"]+)"><\/script>/.exec(html)[1];
-  const build = file => execFileSync(findEsbuild(), [join(tmp, file), '--bundle', '--format=iife', '--target=es2020', '--minify', '--log-level=error', '--legal-comments=none', '--define:import.meta.url=location.href'], { maxBuffer: 64 << 20 }).toString();
+  const build = file => execFileSync(findEsbuild(), [insideTree(tmp, join(tmp, file), `script "${file}"`), '--bundle', '--format=iife', '--target=es2020', '--minify', '--log-level=error', '--legal-comments=none', '--define:import.meta.url=location.href'], { maxBuffer: 64 << 20 }).toString();
   const bundle = build(entry);
   const safe = s => s.replace(/<\/script/gi, '<\\/script');
   // Workers: a page opened from a file cannot load a worker file, so their code goes in as text and
@@ -119,7 +141,7 @@ try {
     .replace(/<title>[^<]*<\/title>/, '<title>JUMP</title>')
     .replace(/\s*<div id="file-notice">[\s\S]*?<\/div>\n?/, '\n')
     .replace(/\s*<script>\s*if \(location\.protocol === 'file:'\)[\s\S]*?<\/script>/, '');
-  for (const src of classic) out = out.replace(`<script src="${src}"></script>`, () => `<script>${safe(readFileSync(join(tmp, src), 'utf8'))}</script>`);
+  for (const src of classic) out = out.replace(`<script src="${src}"></script>`, () => `<script>${safe(readFileSync(insideTree(tmp, join(tmp, src), `script src "${src}"`), 'utf8'))}</script>`);
   out = out.replace(`<script type="module" src="${entry}"></script>`, () => `<script>globalThis.JUMP_WORKERS = ${safe(JSON.stringify(workers))};</script>\n<script>${safe(bundle)}</script>`);
   if (/<script[^>]+src=/.test(out)) throw new Error('a script was not inlined');
   // The one-file copy is shared too: the inlined classic scripts and the bundle get the
