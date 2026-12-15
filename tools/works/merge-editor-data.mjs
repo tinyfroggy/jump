@@ -39,10 +39,10 @@ for (const a of args) if (a.startsWith('--') && !KNOWN_FLAGS.has(a)) {
   process.exit(2);
 }
 const positional = args.filter(a => !a.startsWith('--'));
-// One work file only (E6-2): a second positional used to be silently ignored, so a merge
-// could appear to accept both files while adding only the first.
+// One work file only (E6-2, D6-3): a second positional used to be silently ignored, so a
+// merge could appear to accept both files while adding only the first.
 if (positional.length > 1) {
-  console.error(`merge-editor-data: only one work file can be added at a time (got "${positional[0]}" and "${positional[1]}"); run it once per file`);
+  console.error(`merge-editor-data: unexpected argument "${positional[1]}" (only one work file can be added at a time; run it once per file. Usage: merge-editor-data <work> [--prefer-added] [--dry-run])`);
   process.exit(2);
 }
 const file = positional[0];

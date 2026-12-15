@@ -15,6 +15,15 @@ import { MAPS, DOOR_TABLE } from '../../js/works/room-maps.js';
 import { RECTS } from '../../js/works/world/layout.js';
 import { ADDED as OLD } from './foes-added.mjs';
 
+// Unknown flags and stray positionals are a usage error before anything is
+// planned or written — a typo'd --chek used to mean "write" and silently
+// overwrite the plan file (D6-3).
+for (const a of process.argv.slice(2)) {
+  if (a === '--print' || a === '--check') continue;
+  console.error(`foes-plan: unknown option "${a}" (usage: foes-plan [--print] [--check])`);
+  process.exit(2);
+}
+
 const CW = 30, CH = 17;
 const SOLID = new Set(['#', '%', 'X', 'A', 'G', 'H', 'Y']);
 const FLOOR = new Set(['#', '%', 'X', '=']);

@@ -52,6 +52,19 @@ async function main() {
   let root;
   try { root = git('rev-parse', '--show-toplevel'); }
   catch { console.log('FAIL  check repository - not inside a git repository'); console.log('check: FAILED (check repository)'); process.exit(1); }
+  // Unknown flags and stray positionals are a named usage error at once —
+  // a typo'd --ta used to check HEAD and could report green (D6-3). Kept in
+  // check's FAIL style; exit 2 is the usage-error code (tools/pack-windows.mjs).
+  {
+    const valued = new Set(['--at', '--branch', '--pr']);
+    for (let i = 2; i < process.argv.length; i++) {
+      const a = process.argv[i];
+      if (valued.has(a)) { i++; continue; }
+      console.log(`FAIL  check commit - unknown option "${a}"`);
+      console.log('check: FAILED (check commit)');
+      process.exit(2);
+    }
+  }
   // A valued flag with no value (trailing, or followed by another flag) is a
   // usage error named at once — never silently "the next flag, or HEAD" (D4-11).
   for (const flag of ['--at', '--branch', '--pr']) {

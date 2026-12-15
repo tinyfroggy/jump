@@ -160,6 +160,12 @@ const isMain = (() => {
 })();
 if (isMain) {
   guardCli('door-audit', fileURLToPath(new URL('../..', import.meta.url)));
+  // Unknown flags/positionals are a usage error, not a silent full audit (D6-3).
+  for (const a of process.argv.slice(2)) {
+    if (a === '--json') continue;
+    console.error(`door-audit: unknown option "${a}" (usage: door-audit [--json])`);
+    process.exit(2);
+  }
   const rooms = auditAll();
   if (process.argv.includes('--json')) console.log(JSON.stringify(rooms, null, 2));
   else for (const r of rooms) { console.log(`${r.id}:`); for (const c of r.checks) console.log(`  ${c}`); for (const i of r.issues) console.log(`  ISSUE ${i.door}: ${i.what}${i.cells ? ' ' + JSON.stringify(i.cells) : ''}`); }

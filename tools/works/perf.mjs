@@ -35,6 +35,18 @@ for (let i = args.length - 1; i >= 0; i--) {
   if (eq > 0 && ['--runs', '--frames', '--clips', '--json', '--md'].includes(a.slice(0, eq))) args.splice(i, 1, a.slice(0, eq), a.slice(eq + 1));
 }
 const opt = (k, d = null) => { const i = args.indexOf(`--${k}`); return i < 0 ? d : (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true); };
+// Unknown flags and stray positionals are a usage error before any browser
+// launch — --bogus used to sail through to the playwright check (D6-3).
+{
+  const valued = new Set(['--runs', '--frames', '--clips', '--json', '--md']);
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (valued.has(a)) { i++; continue; }
+    if (a === '--no-rates' || a === '--no-rooms') continue;
+    console.error(`perf: unknown option "${a}" (usage: perf [--runs n] [--frames n] [--clips a,b] [--json path] [--md path] [--no-rooms] [--no-rates])`);
+    process.exit(2);
+  }
+}
 // --runs abc used to run zero tours and crash inside stat() on an empty sample (D3-11).
 for (const [k, d] of [['runs', 2], ['frames', 240]]) {
   const v = opt(k, d);

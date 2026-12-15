@@ -24,6 +24,18 @@ for (let i = argv.length - 1; i >= 0; i--) {
   const a = argv[i];
   if (a.startsWith('--routes=')) argv.splice(i, 1, '--routes', a.slice('--routes='.length));
 }
+// Unknown flags and stray positionals are a usage error up front, never a
+// silent full route run (D6-3 sibling).
+{
+  const bools = new Set(['--no-boss', '--no-pad', '--no-rates', '--adv', '--verbose']);
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--routes') { i++; continue; }
+    if (bools.has(a)) continue;
+    console.error(`run-routes: unknown option "${a}" (usage: run-routes [--routes a,b] [--no-boss] [--no-pad] [--no-rates] [--adv] [--verbose])`);
+    process.exit(2);
+  }
+}
 const flag = f => argv.includes(f);
 const val = (f, d) => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] : d; };
 const verbose = flag('--verbose'), adv = flag('--adv');

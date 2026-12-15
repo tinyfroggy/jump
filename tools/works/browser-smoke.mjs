@@ -31,6 +31,14 @@ if (args.includes('--json') && (!args[args.indexOf('--json') + 1] || args[args.i
   console.error('browser-smoke: --json needs a path (for example --json dist/works/evidence/smoke.json)');
   process.exit(1);
 }
+// Unknown flags and stray positionals are a usage error before any browser
+// launch (D6-3 sibling of perf/gallery).
+for (let i = 0; i < args.length; i++) {
+  const a = args[i];
+  if (a === '--json') { i++; continue; }
+  console.error(`browser-smoke: unknown option "${a}" (usage: browser-smoke [--json path])`);
+  process.exit(2);
+}
 const jsonOut = args.includes('--json') ? args[args.indexOf('--json') + 1] : join(out('evidence'), 'smoke.json');
 const checks = [], pages = [];
 const check = (name, ok, detail = '') => { checks.push({ name, ok: !!ok, detail: typeof detail === 'string' ? detail : JSON.stringify(detail) }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' (' + (typeof detail === 'string' ? detail : JSON.stringify(detail)) + ')' : ''}`); };

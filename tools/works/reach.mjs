@@ -849,7 +849,7 @@ if (isMain) {
       if (valued.has(a)) { i++; continue; }
       if (a === '--quiet') continue;
       console.error(`reach: unknown option "${a}" (usage: reach [--rooms A1,A2] [--parts abcd] [--quiet])`);
-      process.exit(1);
+      process.exit(2); // unknown option is the usage-error code (D6-3); reach's valued-flag errors stay exit 1
     }
   }
   const quiet = args.includes('--quiet');

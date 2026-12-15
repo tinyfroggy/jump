@@ -104,6 +104,126 @@ test('tools QA6: reach --rooms= form is honoured and an empty selection is a usa
   }
 });
 
+// D6-3: unknown/typo flags and extra positionals are a named usage error
+// (exit 2, "unknown option") in every tool — never a silent run with
+// defaults. The destructive case is foes-plan: --chek used to mean "write"
+// and silently rewrote the hand-edited plan file with exit 0.
+test('tools QA6: unknown flags and extra positionals are usage errors, not silent runs (D6-3)', () => {
+  const badPw = { PLAYWRIGHT_CORE: '/nonexistent-qa6-pw' };
+  const cases = [
+    // [script, args, env, timeout, want]
+    ['tools/works/door-audit.mjs', ['--bogus'], {}, 30000, /door-audit: unknown option "--bogus"/],
+    ['tools/works/door-audit.mjs', ['A1'], {}, 30000, /door-audit: unknown option "A1"|door-audit: unexpected argument "A1"/],
+    ['tools/works/door-audit.mjs', ['--json=x'], {}, 30000, /door-audit: unknown option "--json=x"/],
+    ['tools/works/room-ids.mjs', ['--bogus'], {}, 30000, /unknown option "--bogus"/],
+    ['tools/works/author-works.mjs', ['--check', '--bogus'], {}, 60000, /author-works: unknown option "--bogus"/],
+    ['tools/works/perf.mjs', ['--bogus'], badPw, 30000, /perf: unknown option "--bogus"/],
+    ['tools/works/perf.mjs', ['positional'], badPw, 30000, /perf: unknown option "positional"|perf: unexpected argument "positional"/],
+    ['tools/works/spoiler-map.mjs', ['--bogus'], badPw, 30000, /spoiler-map: unknown option "--bogus"/],
+    ['tools/works/browser-smoke.mjs', ['--bogus'], badPw, 30000, /browser-smoke: unknown option "--bogus"/],
+    ['tools/works/gallery.mjs', ['--bogus'], badPw, 30000, /gallery: unknown option "--bogus"/],
+    ['tools/works/record.mjs', ['--bogus'], badPw, 30000, /record: unknown option "--bogus"/],
+    ['tools/works/run-routes.mjs', ['--bogus'], {}, 30000, /run-routes: unknown option "--bogus"/],
+    ['tools/works/reach.mjs', ['--bogus'], {}, 30000, /reach: unknown option "--bogus"/],
+  ];
+  for (const [script, args, env, timeout, want] of cases) {
+    const r = run(script, args, { timeout, env: { ...process.env, ...env } });
+    const s = out(r);
+    assert.equal(r.status, 2, `${script} ${args.join(' ')} exits 2 (usage):\n${s.slice(0, 400)}`);
+    assert.match(s, want, `${script} ${args.join(' ')} names the bad option:\n${s.slice(0, 400)}`);
+    assert.doesNotMatch(s, /playwright-core not found/, `${script} validates before any browser launch:\n${s.slice(0, 300)}`);
+    noStack(s);
+  }
+  // spoiler-map's --scale=<x> equals form is honoured (reaches the browser
+  // launch with a bad playwright-core, and a bad value is named as --scale).
+  const eqGood = run('tools/works/spoiler-map.mjs', ['--scale=2'], { timeout: 30000, env: { ...process.env, ...badPw } });
+  assert.match(out(eqGood), /playwright-core not found/, `--scale=2 reaches the browser launch (equals honoured):\n${out(eqGood).slice(0, 300)}`);
+  const eqBad = run('tools/works/spoiler-map.mjs', ['--scale=abc'], { timeout: 30000, env: { ...process.env, ...badPw } });
+  assert.notEqual(eqBad.status, 0, '--scale=abc exits non-zero');
+  assert.match(out(eqBad), /spoiler-map: --scale needs/, `--scale=abc names --scale:\n${out(eqBad).slice(0, 300)}`);
+  assert.doesNotMatch(out(eqBad), /playwright-core not found/, '--scale=abc is refused before the browser launch');
+  // check.mjs: a typo'd flag must never burn the whole suite on HEAD.
+  for (const args of [['--bogus-unknown-flag'], ['--bogus=1'], ['extra-positional']]) {
+    const r = run('tools/check.mjs', args, { timeout: 20000 });
+    const s = out(r);
+    assert.equal(r.status, 2, `check ${args.join(' ')} exits 2 (usage):\n${s.slice(0, 400)}`);
+    assert.match(s, /unknown option/, `check ${args.join(' ')} names the bad option:\n${s.slice(0, 400)}`);
+    assert.doesNotMatch(s, /ok\s+test suite/, `check ${args.join(' ')} does not run the suite first:\n${s.slice(0, 400)}`);
+    noStack(s);
+  }
+  // merge-pr: a second positional/flag typo is refused before any gh work.
+  const mp = run('tools/merge-pr.mjs', ['57', '--bogus'], { timeout: 20000 });
+  assert.equal(mp.status, 2, `merge-pr 57 --bogus exits 2:\n${out(mp).slice(0, 400)}`);
+  assert.match(out(mp), /unknown option "--bogus"/, `merge-pr names the bad option:\n${out(mp).slice(0, 400)}`);
+  noStack(out(mp));
+});
+
+test('tools QA6: foes-plan --chek writes nothing, merge-editor-data refuses a second file, catalog refuses flags (D6-3)', () => {
+  // foes-plan in a sandbox copy with a hand-edit marker in the plan file.
+  const dir = mkdtempSync(join(tmpdir(), 'jump-qa6-foesplan-'));
+  try {
+    for (const d of ['js', 'tools']) cpSync(join(ROOT, d), join(dir, d), { recursive: true });
+    const planFile = join(dir, 'tools/works/foes-added.mjs');
+    const marked = readFileSync(planFile, 'utf8') + '// HAND EDIT MARKER keep me\n';
+    writeFileSync(planFile, marked);
+    for (const args of [['--chek'], ['extra'], ['--check', '--bogus']]) {
+      const r = spawnSync(process.execPath, ['tools/works/foes-plan.mjs', ...args],
+        { cwd: dir, encoding: 'utf8', timeout: 60000 });
+      const s = out(r);
+      assert.equal(r.status, 2, `foes-plan ${args.join(' ')} exits 2:\n${s.slice(0, 400)}`);
+      assert.match(s, /foes-plan: unknown option/, `foes-plan ${args.join(' ')} names the bad option:\n${s.slice(0, 400)}`);
+      assert.equal(readFileSync(planFile, 'utf8'), marked, `foes-plan ${args.join(' ')} wrote nothing (hand edit intact)`);
+      noStack(s);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+  // merge-editor-data: two work files — the second must be named, not ignored.
+  const dir2 = mkdtempSync(join(tmpdir(), 'jump-qa6-merge-'));
+  try {
+    for (const d of ['js', 'tools', 'editor']) cpSync(join(ROOT, d), join(dir2, d), { recursive: true });
+    const work1 = join(dir2, 'work1.json'), work2 = join(dir2, 'work2.json');
+    const sprite = name => JSON.stringify({ version: 1, sprites: { [name]: { palette: { '.': null, a: '#ff0000' }, frames: [['aa']], fps: 6 } } });
+    writeFileSync(work1, sprite('qa6one'));
+    writeFileSync(work2, sprite('qa6two'));
+    const dataFile = join(dir2, 'js/works/custom-data.js');
+    const before = readFileSync(dataFile, 'utf8');
+    const r = spawnSync(process.execPath, ['tools/works/merge-editor-data.mjs', work1, work2, '--dry-run'],
+      { cwd: dir2, encoding: 'utf8', timeout: 60000 });
+    const s = out(r);
+    assert.equal(r.status, 2, `merge-editor-data with two files exits 2:\n${s.slice(0, 400)}`);
+    assert.match(s, /unexpected argument/, `merge-editor-data names the extra file:\n${s.slice(0, 400)}`);
+    assert.equal(readFileSync(dataFile, 'utf8'), before, 'merge-editor-data wrote nothing');
+    noStack(s);
+  } finally { rmSync(dir2, { recursive: true, force: true }); }
+  // enemy-trap-catalog: --help is not an output path; two outputs are refused.
+  const dir3 = mkdtempSync(join(tmpdir(), 'jump-qa6-catalog-'));
+  try {
+    for (const args of [['--help'], ['--bogus'], ['a.html', 'b.html']]) {
+      const r = spawnSync(process.execPath, [join(ROOT, 'tools/works/enemy-trap-catalog.mjs'), ...args],
+        { cwd: dir3, encoding: 'utf8', timeout: 60000 });
+      const s = out(r);
+      assert.equal(r.status, 2, `enemy-trap-catalog ${args.join(' ')} exits 2:\n${s.slice(0, 400)}`);
+      assert.match(s, /enemy-trap-catalog: (unknown option|unexpected argument)/, `catalog ${args.join(' ')} names the bad argument:\n${s.slice(0, 400)}`);
+      noStack(s);
+    }
+    assert.equal(existsSync(join(dir3, '--help')), false, 'no file literally named --help was created');
+    assert.equal(existsSync(join(dir3, 'a.html')), false, 'no catalog page was written');
+  } finally { rmSync(dir3, { recursive: true, force: true }); }
+  // author-works: an unknown room positional is named before anything is written.
+  const dir4 = mkdtempSync(join(tmpdir(), 'jump-qa6-author-'));
+  try {
+    for (const d of ['js', 'tools']) cpSync(join(ROOT, d), join(dir4, d), { recursive: true });
+    const mapsFile = join(dir4, 'js/works/room-maps.js');
+    const beforeMaps = readFileSync(mapsFile, 'utf8');
+    const r = spawnSync(process.execPath, ['tools/works/author-works.mjs', 'NOPE42'],
+      { cwd: dir4, encoding: 'utf8', timeout: 60000 });
+    const s = out(r);
+    assert.equal(r.status, 2, `author-works NOPE42 exits 2:\n${s.slice(0, 400)}`);
+    assert.match(s, /author-works: unknown room "NOPE42"/, `author-works names the room:\n${s.slice(0, 400)}`);
+    assert.equal(readFileSync(mapsFile, 'utf8'), beforeMaps, 'author-works wrote no maps for an unknown room');
+    noStack(s);
+  } finally { rmSync(dir4, { recursive: true, force: true }); }
+});
+
 // D6-5: the dev API gates are uniform — ping is GET-only and analytics
 // demands the same application/json media type custom already demands
 // (415 "send JSON"), including the no-body/no-Content-Type forms.

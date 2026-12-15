@@ -23,6 +23,10 @@ import { FOE_OF } from '../../js/works/foes/roles.js';
 import { guardCli } from './cli.mjs';
 
 const args = process.argv.slice(2);
+// --scale=value reaches the spaced form (D6-3), never silently the default scale.
+for (let i = args.length - 1; i >= 0; i--) {
+  if (args[i].startsWith('--scale=')) args.splice(i, 1, '--scale', args[i].slice('--scale='.length));
+}
 const S = +(args[args.indexOf('--scale') + 1] || 6) || 6;
 const DIR = out('map');
 
@@ -263,6 +267,13 @@ const isMain = (() => {
 })();
 if (isMain) {
   guardCli('spoiler-map', fileURLToPath(new URL('../..', import.meta.url)));
+  // Unknown flags and stray positionals are a usage error before any browser launch (D6-3).
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '--scale') { i++; continue; }
+    console.error(`spoiler-map: unknown option "${a}" (usage: spoiler-map [--scale n])`);
+    process.exit(2);
+  }
   // --scale -3 used to reach the canvas and fail there with an IndexSizeError stack (D3-11).
   const scaleAt = args.indexOf('--scale');
   if (scaleAt >= 0) {

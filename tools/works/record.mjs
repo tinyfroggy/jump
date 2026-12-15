@@ -29,6 +29,18 @@ for (let i = args.length - 1; i >= 0; i--) {
   if (eq > 0 && ['--out', '--jobs'].includes(a.slice(0, eq))) args.splice(i, 1, a.slice(0, eq), a.slice(eq + 1));
 }
 const opt = k => { const i = args.indexOf(`--${k}`); return i < 0 ? null : (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true); };
+// Unknown flags are a usage error before anything is recorded (D6-3 sibling);
+// positional clip names stay validated by the unknown-clip check below.
+{
+  const valued = new Set(['--out', '--jobs']);
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (valued.has(a)) { i++; continue; }
+    if (a === '--list' || a === '--mp4' || !a.startsWith('--')) continue;
+    console.error(`record: unknown option "${a}" (usage: record [clip ...] [--list] [--out path] [--mp4] [--jobs n])`);
+    process.exit(2);
+  }
+}
 if (opt('list')) { for (const [k, c] of Object.entries(CLIPS)) console.log(`${k.padEnd(18)} ${c.title}`); process.exit(0); }
 // --jobs 0/-5 used to spawn no workers, record nothing and exit 0 claiming
 // success; a valueless --out died later on a boolean path (D4-12).

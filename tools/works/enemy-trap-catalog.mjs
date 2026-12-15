@@ -23,6 +23,22 @@ import { guardCli } from './cli.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 guardCli('enemy-trap-catalog', root);
+// The one optional positional is the output page: a flag-like token (--help
+// used to create a file literally named "--help") or a second output is a
+// usage error, never a surprise file (D6-3).
+{
+  const argv = process.argv.slice(2);
+  for (const a of argv) {
+    if (a.startsWith('-')) {
+      console.error(`enemy-trap-catalog: unknown option "${a}" (usage: enemy-trap-catalog [output.html])`);
+      process.exit(2);
+    }
+  }
+  if (argv.length > 1) {
+    console.error(`enemy-trap-catalog: unexpected argument "${argv[1]}" (usage: enemy-trap-catalog [output.html])`);
+    process.exit(2);
+  }
+}
 // --- the game's sprites (classic scripts filling window.SPRITES, in the editors' load order) --
 const sandbox = { window: { SPRITES: {} }, console };
 vm.createContext(sandbox);

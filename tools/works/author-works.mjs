@@ -17,6 +17,14 @@ import { worldOf, MAIN_WORLD } from '../../js/works/custom/custom.js';
 import { buildCustomRooms, customDoors, applyOverrides, checkArt, checkAirBodies, checkGroundBodies } from './custom-apply.mjs';
 
 const CHECK = process.argv.includes('--check'); // validate only: do not write the module
+// Unknown flags are a usage error before anything is built or written — a
+// typo beside --check used to run the check (or, without it, write the maps)
+// and exit 0 (D6-3). Positional room names are validated below.
+for (const a of process.argv.slice(2)) {
+  if (a === '--check' || !a.startsWith('-')) continue;
+  console.error(`author-works: unknown option "${a}" (usage: author-works [--check] [room ...])`);
+  process.exit(2);
+}
 
 // An unexpected throw below is one clean named line, not a stack trace with absolute paths
 // (the dev server also strips paths from whatever reaches the editor).
@@ -216,6 +224,11 @@ out.push('};');
 out.push(`export const DOORS = ${JSON.stringify(DOORS)};`);
 out.push(`export const DOOR_TABLE = ${JSON.stringify(TABLE)};`);
 out.push(`export const DOOR_GEOM = ${JSON.stringify(doors.map(d => ({ a: d.a, b: d.b, orient: d.orient, line: d.line, from: d.from, to: d.to, shutter: d.shutter })))};`, '');
+// A positional that is not a room was silently skipped after writing (D6-3): name it first.
+for (const id of process.argv.slice(2)) {
+  if (id === '--check') continue;
+  if (!R[id]) { console.error(`author-works: unknown room "${id}" (usage: author-works [--check] [room ...])`); process.exit(2); }
+}
 if (CHECK) { console.log(`check ok: ${Object.keys(R).length} rooms, ${DOORS.length} doors`); process.exit(0); }
 writeFileSync(new URL('../../js/works/room-maps.js', import.meta.url), out.join('\n'));
 for (const id of process.argv.slice(2)) if (R[id]) console.log(`${id} (origin ${R[id].box.ox},${R[id].box.oy})\n${R[id].print()}\n`);

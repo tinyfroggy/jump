@@ -35,6 +35,15 @@ for (const flag of ['--pr', '--head', '--branch']) {
   const i = process.argv.indexOf(flag);
   if (i > 0 && (process.argv[i + 1] === undefined || process.argv[i + 1] === '' || process.argv[i + 1].startsWith('-'))) fail(`usage: ${flag} needs a value (room-ids.mjs [--pr <number> | --head <sha> --branch <name>])`);
 }
+// Unknown flags and stray positionals are a usage error, not a silent default run (D6-3).
+{
+  const valued = new Set(['--pr', '--head', '--branch']);
+  for (let i = 2; i < process.argv.length; i++) {
+    const a = process.argv[i];
+    if (valued.has(a)) { i++; continue; }
+    fail(`usage: unknown option "${a}" (room-ids.mjs [--pr <number> | --head <sha> --branch <name>])`);
+  }
+}
 // Digits only (D5-15): Number('1e3') used to read as PR #1000.
 const prRaw = opt('--pr');
 const prNumber = prRaw == null ? null : (/^\d+$/.test(prRaw) && Number.isSafeInteger(+prRaw) && +prRaw > 0 ? +prRaw : NaN);

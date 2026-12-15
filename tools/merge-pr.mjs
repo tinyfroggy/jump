@@ -29,6 +29,13 @@ const n = process.argv[2];
 const dry = process.argv.includes('--dry-run');
 const reviewed = process.argv.includes('--reviewed');
 if (!/^\d+$/.test(n ?? '')) { console.error('usage: node tools/merge-pr.mjs <pr-number> [--dry-run] [--reviewed]'); process.exit(2); }
+// Anything past the PR number that is not a known flag is named before any
+// gh work — a typo'd --dryrun used to merge for real (D6-3 sibling).
+for (const a of process.argv.slice(3)) {
+  if (a === '--dry-run' || a === '--reviewed') continue;
+  console.error(`merge-pr: unknown option "${a}" (usage: node tools/merge-pr.mjs <pr-number> [--dry-run] [--reviewed])`);
+  process.exit(2);
+}
 
 const sh = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const git = (...a) => sh('git', a);
