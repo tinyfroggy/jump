@@ -103,6 +103,14 @@ export function render(screen, world, input, menu) {
     drawSceneLight(g, world, cam, scene, sf);
     g.restore();
     drawSceneWorld(g, world, cam, scene, sf);
+    // Vignette over the scene room (R4-2): the same place as the env branch below — over
+    // backdrop, terrain and dressing, before the animated tiles and sprites drawn next,
+    // so gameplay sprites are never darkened. Every Works room is a scene room, so without
+    // this the Video > Vignette setting did nothing anywhere in the Works.
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    drawVignette(g);
+    g.restore();
   } else {
     if (env) drawEnvWorldBack(g, world, cam);
     drawSliced(g, world.level.canvas, 0, 0, cam.x, cam.y);

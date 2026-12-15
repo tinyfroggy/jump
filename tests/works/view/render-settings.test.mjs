@@ -1,14 +1,15 @@
 // R4-1/R4-2/R4-5 (QA campaign 4): presentation settings must take effect in every Works room.
 //   - R4-1: B6 (the protected B3 chamber) honoured none of highContrast/detail/parallax
-//   - R4-2 (vignette in scene rooms) is left for the owner: enabling it would darken every Works room by default
+//   - R4-2: the vignette setting did nothing in scene rooms (renderer only drew it in env rooms)
 //   - R4-5: toggling detail rebaked the Astra scene bake (far/wall/span plates) although that
 //           bake reads only parallax; the district bake declares the options it reads
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { worksSim, works } from '../../support/works-kit.mjs';
-import { ENV_OPTS } from '../../../js/env/env.js';
+import { ENV_OPTS, clearEnvCache } from '../../../js/env/env.js';
 import { SCENES, sceneTerrain, drawSceneBack } from '../../../js/works/view/look.js';
 import { richGrid } from '../../../js/works/art/grid.js';
+import { render } from '../../../js/render/renderer.js';
 
 // A recording 2d context: fillRect/drawImage calls are logged (with the fillStyle in force,
 // so veils are identifiable), every other method/property is a harmless deep stub.
@@ -82,6 +83,31 @@ test('R4-1: B6 honours highContrast (live veil), detail (no mid/close planes, ho
     assert.ok(light({}).length > 0, 'ambience dust is drawn at high detail');
     assert.equal(light({ detail: 'low' }).length, 0, 'low detail removes the B6 ambience dust');
   } finally { works.leaveWorks(s.world); }
+});
+
+test('R4-2: the vignette is drawn in scene (Works) rooms and honours the setting', () => {
+  const s = worksSim('B2');
+  const prev = { ...ENV_OPTS };
+  try {
+    clearEnvCache(); // fresh vignette cache, so the drawn canvas is this render's
+    const deep = () => new Proxy(function () {}, {
+      get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : deep()),
+      apply: () => deep(), set: () => true,
+    });
+    const renderCalls = vignette => {
+      ENV_OPTS.vignette = vignette;
+      const calls = [];
+      const screen = {
+        sync() {}, present() {}, g: recordingCtx(calls), ctx: deep(), scale: 1, offX: 0, offY: 0,
+        toWorld: () => ({ x: 0, y: 0 }), canvas: { style: {} },
+      };
+      render(screen, s.world, s.input, { open: false });
+      return calls.filter(c => c.type === 'drawImage');
+    };
+    const isVignette = c => c.args.length === 3 && c.args[0] && c.args[0].width === 480 && c.args[0].height === 270 && c.args[1] === 0 && c.args[2] === 0;
+    assert.ok(renderCalls(true).some(isVignette), 'vignette canvas drawn over the scene with the setting on');
+    assert.ok(!renderCalls(false).some(isVignette), 'vignette canvas not drawn with the setting off');
+  } finally { Object.assign(ENV_OPTS, prev); works.leaveWorks(s.world); }
 });
 
 test('R4-5: detail toggle does not rebake the Astra bake (parallax does); intake terrain still repaints', () => {
