@@ -313,6 +313,7 @@ function update(world, st, dt) {
       banner(world, 'THE COUNTERWEIGHT', 'Jump the swing. Return the rivets. Strike when it is stuck', 2.6);
     }
     syncParts(st);
+    pushPlayerOutOfWeight(world, st);
     return;
   }
   st.time += dt;
@@ -425,6 +426,7 @@ function update(world, st, dt) {
     o.life = Math.max(o.life, 0.5);
   }
   syncParts(st);
+  pushPlayerOutOfWeight(world, st);
   // The weight hurts only while it moves hot.
   if (st.hot && overlaps(p, st.weight.x, st.weight.y, st.weight.w, st.weight.h, 2) && world.damagePlayer) {
     world.damagePlayer(1, st.wx, st.wy, st.state === 'sweep' ? 'cw_sweep' : 'cw_crush');
@@ -487,6 +489,35 @@ function approachBody(st, x, y, k) { k = Math.min(1, k); st.bx += (x - st.bx) * 
 function homeBody(st, dt, k = 5) { approachBody(st, st.home.x, st.home.y + Math.sin(st.time * 1.6) * 2, dt * k); }
 function restWeight(st, dt, k) { approachPt(st, st.home.x + 64, st.home.y + 34, dt * k); }
 function syncParts(st) { place(st.body, st.bx, st.by); place(st.weight, st.wx, st.wy); }
+
+// The weight is a physical block whenever it is not moving hot (P6-4): while it
+// falls or sweeps it hurts on contact and the knockback clears the player, but
+// once it has landed (or hangs at rest) the player must not stand or walk inside
+// its rectangle. Push the player out along the smallest exit that lands free of
+// tiles (the downward exit from a weight resting on the floor would put the
+// player inside the floor, so candidates that hit solid are skipped), and cancel
+// the velocity into the weight so the next step does not re-penetrate. Landing
+// on top counts as standing (`grounded` in the gravity frame).
+function pushPlayerOutOfWeight(world, st) {
+  if (st.hot || st.defeated) return;
+  const p = world.player, w = st.weight;
+  if (!overlaps(p, w.x, w.y, w.w, w.h, 0)) return;
+  const exits = [
+    { dir: 'left', x: w.x - p.w, y: p.y, d: (p.x + p.w) - w.x },
+    { dir: 'right', x: w.x + w.w, y: p.y, d: (w.x + w.w) - p.x },
+    { dir: 'up', x: p.x, y: w.y - p.h, d: (p.y + p.h) - w.y },
+    { dir: 'down', x: p.x, y: w.y + w.h, d: (w.y + w.h) - p.y },
+  ].sort((a, b) => a.d - b.d);
+  for (const e of exits) {
+    if (world.level.rectHitsSolid(e.x, e.y, p.w, p.h)) continue;
+    p.x = e.x; p.y = e.y;
+    if (e.dir === 'left' && p.vx > 0) p.vx = 0;
+    else if (e.dir === 'right' && p.vx < 0) p.vx = 0;
+    else if (e.dir === 'up') { if (p.vy > 0) p.vy = 0; if (p.gravSign !== -1) p.grounded = true; }
+    else if (e.dir === 'down') { if (p.vy < 0) p.vy = 0; if (p.gravSign === -1) p.grounded = true; }
+    return;
+  }
+}
 
 // --- drawing (world space) ----------------------------------------------------------------------
 function render(g, world, st) {

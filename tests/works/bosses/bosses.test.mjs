@@ -467,6 +467,44 @@ test('B6 counterweight: the RPG cannot be taken before the boss falls', () => {
   assert.equal(run.guns.has('rpg'), false);
 });
 
+test('P6-4: the landed Counterweight weight pushes the player out instead of letting them stand inside it', () => {
+  const sim = bossSim('B6'), p = sim.p;
+  sim.until(() => !sim.world.works.fade, 300);
+  const st = boss(sim);
+  assert.ok(st, 'B6 boss state exists');
+  const A = st.A;
+  p.x = A.kx + 80 - p.w / 2; p.y = A.floorY - p.h; p.vx = 0; p.vy = 0; p.grounded = false;
+  sim.step(3);
+  // White-box: start the crush fall directly over the stationary player (the state
+  // the boss enters after lock-on). The falling weight still deals its crush hit.
+  st.active = true;
+  st.state = 'crush_fall'; st.t = 0;
+  st.wx = p.x + p.w / 2;
+  st.wy = A.floorY - 9 * 16;
+  st.fallV = 200; st.hot = false; st.phase = 1;
+  let landed = false;
+  for (let i = 0; i < 600 && !landed; i++) { sim.step(1); landed = st.state === 'stuck'; }
+  assert.ok(landed, 'the weight landed and stuck');
+  const w = st.weight;
+  const overlapsWeight = () => p.x < w.x + w.w && p.x + p.w > w.x && p.y < w.y + w.h && p.y + p.h > w.y;
+  // Put the player inside the rested weight (the probe case): it must be pushed out,
+  // never squeezed into the floor tiles either.
+  p.x = st.wx - p.w / 2; p.y = A.floorY - p.h; p.vx = 0; p.vy = 0;
+  sim.step(30);
+  assert.equal(overlapsWeight(), false, 'player still inside the landed weight');
+  assert.equal(sim.world.level.rectHitsSolid(p.x, p.y, p.w, p.h), false, 'player pushed out into solid tiles');
+  // Walk flat into the weight from the left at floor level: it acts as a block,
+  // so the player neither enters it nor walks through to its far side.
+  p.x = w.x - p.w - 2; p.y = A.floorY - p.h; p.vx = 0; p.vy = 0;
+  sim.input.hold('right');
+  let entered = false;
+  for (let i = 0; i < 120; i++) { sim.step(1); if (overlapsWeight()) entered = true; }
+  sim.input.release('right');
+  assert.equal(entered, false, 'player walked into/through the landed weight');
+  assert.ok(p.x + p.w <= w.x + 0.01, `player crossed to the far side of the weight (x=${p.x})`);
+  assert.equal(sim.world.level.rectHitsSolid(p.x, p.y, p.w, p.h), false, 'player ended embedded in tiles');
+});
+
 test('C8 registrar: beaten by scripted input through all three phases; run completes, gates open', (t) => {
   const sim = bossSim('C8'), run = sim.world.works;
   const r = playToWin(sim, 'registrar', registrarBot(sim));
