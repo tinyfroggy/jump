@@ -501,6 +501,18 @@ function trail(g, x, y, h, pose, dir) {
 }
 HERO.blade = true;   // the hero draws his own sword; renderSword skips its generic blade
 
+// Draw scale so the 36 px-tall Hooded Stalker renders at the same ~18 px height as the original
+// hero (17 px B3 surveyor / classic sprite) while keeping the full 60x42 baked design unchanged.
+export const HERO_SCALE = 0.5;
+
+function putScaled(g, cv, x, y, flip) {
+  g.save();
+  g.translate(x, y);
+  g.scale(HERO_SCALE, HERO_SCALE);
+  put(g, cv, 0, 0, flip);
+  g.restore();
+}
+
 HERO.draw = (g, world, h) => {
   const run = world.works || {}, live = run.roomId != null, t = world.t || 0;
   if (live) { scuff(g, h.launch, false); scuff(g, h.landing, true); }
@@ -510,21 +522,21 @@ HERO.draw = (g, world, h) => {
   // Glitch copies behind a dash: two ice silhouettes, a few pixels back along the motion.
   if (live && pose === 'dash' && !fxOff()) {
     g.save();
-    for (const [k, a] of [[2, .22], [1, .45]]) { g.globalAlpha = a; put(g, heroSprite('dash', i, 'ghost'), x - dir * k * 5, y, flip); }
+    for (const [k, a] of [[2, .22], [1, .45]]) { g.globalAlpha = a; putScaled(g, heroSprite('dash', i, 'ghost'), x - dir * k * 5, y, flip); }
     g.restore();
   }
   const armed = !!(h.slash && h.slash.ang != null);
   const cv = heroSprite(pose, i, kind, armed), base = heroSprite(pose, i, '', armed);
   // A hurt glitch: the sprite tears into two bands for a frame.
   if (live && kind === 'flash' && !fxOff()) {
-    const cut = 22;
-    put(g, cv, x, y, flip);
-    g.save(); g.beginPath(); g.rect(x - (W >> 1), y - cut, W, 7); g.clip();
-    put(g, base, x + dir * 2, y, flip);
+    const cut = Math.round(22 * HERO_SCALE), sw = Math.round(W * HERO_SCALE), sh = Math.max(1, Math.round(7 * HERO_SCALE));
+    putScaled(g, cv, x, y, flip);
+    g.save(); g.beginPath(); g.rect(x - (sw >> 1), y - cut, sw, sh); g.clip();
+    putScaled(g, base, x + dir * 2, y, flip);
     g.restore();
-  } else put(g, cv, x, y, flip);
-  const m = base.meta, ox = x - (W >> 1), oy = y - H;
-  const at = ([u, v]) => [flip ? x + (W >> 1) - 1 - u : ox + u, oy + v];
+  } else putScaled(g, cv, x, y, flip);
+  const m = base.meta, ox = -(W >> 1), oy = -H;
+  const at = ([u, v]) => [Math.round(x + (flip ? (W >> 1) - 1 - u : ox + u) * HERO_SCALE), Math.round(y + (oy + v) * HERO_SCALE)];
   {
     const [bx, by] = at(m.hand);
     if (armed) {
@@ -550,7 +562,7 @@ HERO.draw = (g, world, h) => {
     const [hx, hy] = at(m.hand);
     if (pose === 'wall') sparks(g, hx + dir, hy, t, ENV_OPTS.particles === 'reduced' ? 1 : 3, -dir);
     if (pose === 'land') sparks(g, hx, y - 1, t, 2, dir);
-    if (pose === 'idle' && hash(Math.floor(t * 3), 9) < .06) sparks(g, ex - dir * 6, ey + 4, t, 1, -dir);
+    if (pose === 'idle' && hash(Math.floor(t * 3), 9) < .06) sparks(g, ex - dir * Math.round(6 * HERO_SCALE), ey + Math.round(4 * HERO_SCALE), t, 1, -dir);
     if (pose === 'rest' && (t % 3) < .25) box(g, C.o, ex, ey);
   }
   heroLocator(g, world, h);
@@ -559,11 +571,12 @@ HERO.draw = (g, world, h) => {
 HERO.death = (g, world, h, t, freeze) => {
   const i = calm() ? 2 : Math.min(3, Math.floor((t / freeze) * 5));
   const x = Math.round(h.x), y = Math.round(h.bottom), flip = h.flip;
-  put(g, heroSprite('death', i), x, y, flip);
+  putScaled(g, heroSprite('death', i), x, y, flip);
   // The core gutters out: a last ice pulse, then sparks from the chest.
   if (!fxOff()) {
-    const m = heroSprite('death', i).meta, ox = x - (W >> 1), oy = y - H;
-    const cx = flip ? x + (W >> 1) - 1 - m.core[0] : ox + m.core[0], cy = oy + m.core[1];
+    const m = heroSprite('death', i).meta;
+    const cx = Math.round(x + (flip ? (W >> 1) - 1 - m.core[0] : m.core[0] - (W >> 1)) * HERO_SCALE);
+    const cy = Math.round(y + (m.core[1] - H) * HERO_SCALE);
     if (i < 2) box(g, C.w, cx, cy);
     else sparks(g, cx, cy, t, ENV_OPTS.particles === 'reduced' ? 1 : 3, flip ? 1 : -1);
   }

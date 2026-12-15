@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import '../../support/harness.mjs';
 import { HERO } from '../../../js/works/art/actors.js';
-import { heroBits, bladeBits, POSES, ink } from '../../../js/works/art/actors/hero.js';
+import { heroBits, bladeBits, POSES, ink, HERO_SCALE } from '../../../js/works/art/actors/hero.js';
 
 const GROUNDED = ['idle', 'run', 'land', 'recover', 'brace', 'cut', 'hit', 'recoil', 'rest', 'death'];
 
@@ -71,4 +71,12 @@ test('hero art: the sword rides sheathed on his back, and the scabbard is empty 
   // the hilt sticks up above the hood, so the sheathed frame reaches higher than the armed one
   for (const s of ['idle', 'run', 'jump', 'fall', 'wall', 'dash', 'rest']) assert.ok(hiltPx(s, false) < hiltPx(s, true), `${s}: the hilt shows over the hood`);
   assert.ok(heroBits('idle', 0).meta.mouth, 'the scabbard mouth is an anchor');
+});
+
+test('hero art: drawn height matches the original hero (~18 px standing)', () => {
+  const b = heroBits('idle', 0, true);
+  let top = b.h;
+  for (let y = 0; y < b.h && top === b.h; y++) for (let x = 0; x < b.w; x++) if (b.get(x, y)) { top = y; break; }
+  const drawnH = Math.round((b.h - top) * HERO_SCALE);
+  assert.ok(drawnH >= 16 && drawnH <= 19, `expected ~17-18 px tall, got ${drawnH}`);
 });
