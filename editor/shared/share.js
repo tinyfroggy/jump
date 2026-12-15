@@ -242,7 +242,7 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
   const roomRectsOf = id => {
     const r = isObj(data.rooms) && data.rooms[id];
     if (r && validRects(r.rects)) return r.rects;
-    return (shippedSet && shippedSet.has(id) && RECTS[id]) || null;
+    return RECTS[id] || null; // the game's own layout (shipped rects never change between copies)
   };
   const roomWorldOf = id => {
     const r = isObj(data.rooms) && data.rooms[id];
@@ -369,6 +369,7 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
   }
   if (isObj(data.overrides)) for (const [id, r] of Object.entries(data.overrides)) {
     checkMap(r, `Changed room ${id}`);
+    if (isObj(data.rooms) && Object.hasOwn(data.rooms, id)) errors.push(`Changed room ${id} is not a shipped room: only the game's own rooms can be repainted.`);
     if (isObj(r) && r.params !== undefined && !isObj(r.params)) errors.push(`Changed room ${id} is broken: its settings (params) should be named values.`);
     else if (isObj(r) && isObj(r.params)) for (const [k, v] of Object.entries(r.params))
       if (k.length === 1 && v !== undefined && !Array.isArray(v)) errors.push(`Changed room ${id} is broken: its settings (params.${k}) should be a list.`);
