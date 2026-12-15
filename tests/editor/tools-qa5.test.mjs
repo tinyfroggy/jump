@@ -373,3 +373,38 @@ test('tools QA5: merge-editor-data rejects unknown flags and writes nothing (D5-
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+// D5-12: a boss gate more than 4 tiles inside its doorway is still its guard
+// (the shutter equivalent was flagged; gates were not), on all four sides.
+test('tools QA5: door audit bypass-checks gates beyond 4 tiles from the doorway (D5-12)', () => {
+  const buildV = gateCol => {
+    const rows = [];
+    for (let r = 0; r < 7; r++) {
+      let line = '';
+      for (let c = 0; c < 12; c++) {
+        let ch = (r === 0 || r === 6 || c === 0 || c === 11) ? '#' : '.';
+        if (c === gateCol && r >= 1 && r <= 5) ch = 'G';
+        if (r === 3 && c === 0) ch = '.';
+        if (r === 3 && c === 1) ch = 'K';
+        line += ch;
+      }
+      rows.push(line);
+    }
+    return rows;
+  };
+  const door = { to: 'BOSS', side: 'L', wall: 0, a: 3, b: 3, shutter: false };
+  for (const gc of [2, 5, 6, 8]) {
+    const r = auditRoom('T', buildV(gc), [door]);
+    assert.ok(r.issues.some(i => /can be bypassed/.test(i.what)),
+      `gate at col ${gc} (${gc} tiles inside) is bypass-checked: ${JSON.stringify(r.issues)}`);
+  }
+  // Horizontal (B) gate 6 tiles above its doorway.
+  const sealed = [
+    '##############', '#....K.......#', '#............#', '#............#', '#............#', '#............#',
+    '#............#', '#............#', '#............#', '#####GGG.#####', '#............#', '##############',
+  ];
+  const top = sealed.map((l, i) => i === 3 ? '#####GGG.#####' : l);
+  const rt = auditRoom('TESTB5', top, [{ to: 'LOWER', side: 'B', wall: 9, a: 5, b: 8 }]);
+  assert.ok(rt.issues.some(i => /can be bypassed/.test(i.what)), `distant B gate flagged: ${JSON.stringify(rt.issues)}`);
+  assert.ok(auditAll().every(x => !x.issues.length), 'shipped rooms still pass the audit');
+});

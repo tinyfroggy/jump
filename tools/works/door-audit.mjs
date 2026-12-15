@@ -66,16 +66,34 @@ function closerRuns(map) {
     ? !(g.r0 === g.r1 && runs.some(h => !h.vert && h.ch === g.ch && (h.c1 - h.c0) > 0 && inRun([h], g.c, g.r0)))
     : !((g.c1 - g.c0) === 0 && runs.some(v => v.vert && v.ch === g.ch && (v.r1 - v.r0) > 0 && inRun([v], g.c0, g.r))));
 }
-// The closer that guards a door: a run within 4 tiles inward of the opening,
-// covering its span (rows for L/R doors, columns for T/B doors) (D4-3).
-const guardOf = (d, runs) => {
-  // Prefer a run covering the whole opening; a run overlapping it only partly
-  // still counts, so the bypass check below can name the gap (D4-3).
-  const pick = cands => cands.find(g => (g.vert ? g.r0 <= d.a && g.r1 >= d.b : g.c0 <= d.a && g.c1 >= d.b)) || cands[0] || null;
-  if (d.side === 'L' || d.side === 'R') return pick(runs.filter(g => g.vert && Math.abs(g.c - d.wall) <= 4 && g.r1 >= d.a && g.r0 <= d.b && (d.side === 'L' ? g.c >= d.wall : g.c <= d.wall)));
-  if (d.side === 'T' || d.side === 'B') return pick(runs.filter(g => !g.vert && Math.abs(g.r - d.wall) <= 4 && g.c1 >= d.a && g.c0 <= d.b && (d.side === 'T' ? g.r >= d.wall : g.r <= d.wall)));
-  return null;
-};
+// Which closer guards which door: a run on the interior side of an opening,
+// overlapping its span (rows for L/R doors, columns for T/B doors) (D4-3).
+// There is no distance window (D5-12): a gate 5+ tiles inside its doorway is
+// still the door's guard, and the bypass check below must see it — the old
+// 4-tile window silently skipped exactly that case, while a shutter door at
+// the same distance was flagged for having no closer. Each run guards only
+// its nearest eligible door (full-cover first, then closest to the wall):
+// without that, a shutter in the doorway opposite would be claimed as the
+// guard of an ordinary door on the far wall (B8/C7 false positives).
+function assignGuards(doors, runs) {
+  const candidates = d => {
+    if (d.side === 'L' || d.side === 'R') return runs
+      .filter(g => g.vert && g.r1 >= d.a && g.r0 <= d.b && (d.side === 'L' ? g.c >= d.wall : g.c <= d.wall))
+      .map(g => ({ g, full: g.r0 <= d.a && g.r1 >= d.b, dist: Math.abs(g.c - d.wall) }));
+    if (d.side === 'T' || d.side === 'B') return runs
+      .filter(g => !g.vert && g.c1 >= d.a && g.c0 <= d.b && (d.side === 'T' ? g.r >= d.wall : g.r <= d.wall))
+      .map(g => ({ g, full: g.c0 <= d.a && g.c1 >= d.b, dist: Math.abs(g.r - d.wall) }));
+    return [];
+  };
+  const pairs = doors.flatMap((d, di) => candidates(d).map(c => ({ di, ...c })))
+    .sort((x, y) => (y.full - x.full) || (x.dist - y.dist));
+  const byDoor = new Map(), used = new Set();
+  for (const p of pairs) {
+    if (byDoor.has(p.di) || used.has(p.g)) continue;
+    byDoor.set(p.di, p.g); used.add(p.g);
+  }
+  return byDoor;
+}
 
 export function auditRoom(id, rawMap, doors) {
   const map = rawMap.map(l => l.replace(/:/g, '.')); // ladders: rungs are planks at most
@@ -88,10 +106,11 @@ export function auditRoom(id, rawMap, doors) {
   for (let r = 0; r < map.length && main < 0; r++) { const c = map[r].indexOf('K'); if (c >= 0) main = shut.at(c, r); }
   if (main < 0) main = shut.sizes.indexOf(Math.max(...shut.sizes));
   const runs = closerRuns(map);
-  for (const d of doors) {
+  const guards = assignGuards(doors, runs);
+  for (const [di, d] of doors.entries()) {
     const cells = openingCells(d, map.length, map[0].length);
     // Which closer guards this opening: a closed door (G/H) must separate it from the main space.
-    const guard = guardOf(d, runs), guarded = !!guard;
+    const guard = guards.get(di) || null, guarded = !!guard;
     const reach = cells.filter(([c, r]) => shut.at(c, r) === main);
     const guardName = guard ? (guard.vert ? `col ${guard.c}` : `row ${guard.r}`) : '';
     if (guarded && reach.length) issues.push({ door: `${id}->${d.to}`, what: 'closed door can be bypassed: the opening is reachable from the room with the closer shut', cells: reach });
