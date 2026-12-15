@@ -3,7 +3,7 @@
 // js/core/storage.js, so in the game it lives under the 'jump-mv:' namespace and never touches an
 // earlier build's keys. The menu page is described here as data (rows()), so a later restyle of the
 // menu cannot break the logic: js/ui/pages.js only lists these rows.
-import { sgetJson, ssetJson, storageToken } from '../../core/storage.js';
+import { sget, sgetJson, sset, ssetJson, storageToken } from '../../core/storage.js';
 
 export const AUDIO_KEY = 'works.audio.v1';
 export const AUDIO_BUSES = ['master', 'music', 'ambience', 'effects', 'ui'];
@@ -28,9 +28,28 @@ const validLevel = v => Number.isInteger(v) && v >= 0 && v <= 10;
 // slot falls back to the staged copy, like the settings record (S2-8).
 const isAudioRecord = v => !!v && typeof v === 'object' && !Array.isArray(v) && ('v' in v || 'levels' in v || 'mutes' in v);
 
+let unsupportedRaw = null; // raw text of a newer-version record this session loaded, if any
+
+// Copies an unsupported-version record to '<key>~backup-v<n>' (the Works save's rule, S3-3),
+// re-reading the backup slot first so a lost backup is rewritten rather than remembered.
+function backupUnsupported(key, rec) {
+  if (!rec || typeof rec !== 'object' || !('v' in rec) || rec.v === 1) return null;
+  let raw;
+  try { raw = JSON.stringify(rec); } catch { return null; }
+  const v = String(rec.v).replace(/[^a-zA-Z0-9._-]/g, '-').slice(0, 32) || 'unknown';
+  const bk = `${key}~backup-v${v}`;
+  if (sget(bk) !== raw) sset(bk, raw);
+  return raw;
+}
+
 export function loadWorksAudio() {
   const rec = sgetJson(AUDIO_KEY, isAudioRecord);
   loadedToken = storageToken(AUDIO_KEY);
+  // A newer build's record is backed up and then never overwritten by this build (S3-3);
+  // an unsupported record only in the stage slot beside a usable main record is backed
+  // up but does not block saves.
+  unsupportedRaw = backupUnsupported(AUDIO_KEY, rec);
+  if (unsupportedRaw === null) backupUnsupported(AUDIO_KEY, sgetJson(`${AUDIO_KEY}~stage`, isAudioRecord));
   for (const b of AUDIO_BUSES) {
     AUDIO.levels[b] = rec && rec.levels && validLevel(rec.levels[b]) ? rec.levels[b] : LEVEL_DEF[b];
     AUDIO.mutes[b] = !!(rec && rec.mutes && rec.mutes[b] === true);
@@ -41,11 +60,18 @@ export function loadWorksAudio() {
 }
 const ensure = () => { if (!loaded) loadWorksAudio(); };
 function changed(save = true) {
+  let ok = true;
   if (save) {
-    const ok = ssetJson(AUDIO_KEY, { v: 1, levels: { ...AUDIO.levels }, mutes: { ...AUDIO.mutes } }, loadedToken);
-    if (ok) loadedToken = storageToken(AUDIO_KEY);
+    if (unsupportedRaw !== null) {
+      backupUnsupported(AUDIO_KEY, JSON.parse(unsupportedRaw));
+      ok = false; // a newer version's record is never overwritten by this build (S3-3)
+    } else {
+      ok = ssetJson(AUDIO_KEY, { v: 1, levels: { ...AUDIO.levels }, mutes: { ...AUDIO.mutes } }, loadedToken);
+      if (ok) loadedToken = storageToken(AUDIO_KEY);
+    }
   }
   for (const fn of listeners) fn(busGains());
+  return ok; // false: the change lives only for this session (S3-5)
 }
 
 export function onWorksAudio(fn) { listeners.push(fn); ensure(); fn(busGains()); }
@@ -54,8 +80,7 @@ export function setLevel(bus, v) {
   ensure();
   if (!AUDIO_BUSES.includes(bus) || !validLevel(v)) return false;
   AUDIO.levels[bus] = v;
-  changed();
-  return true;
+  return changed();
 }
 // Left / right: clamp. Confirm / click (wrap): past 10 comes back to 0, so a mouse reaches any level.
 export function stepLevel(bus, dir, wrap = false) {
@@ -67,13 +92,12 @@ export function toggleMute(bus) {
   ensure();
   if (!AUDIO_BUSES.includes(bus)) return false;
   AUDIO.mutes[bus] = !AUDIO.mutes[bus];
-  changed();
-  return true;
+  return changed();
 }
 export function resetWorksAudio() {
   for (const b of AUDIO_BUSES) { AUDIO.levels[b] = LEVEL_DEF[b]; AUDIO.mutes[b] = false; }
   loaded = true;
-  changed();
+  return changed();
 }
 
 // Linear gains per bus (0..1): a level is (v/10)^2 (about -12 dB at 5), a mute is 0.

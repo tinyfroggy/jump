@@ -116,18 +116,25 @@ export function storageToken(key) {
 // staging copy, then the record, then drop the staging copy. A reader that finds a parse failure in
 // the record falls back to the staging copy (sgetJson). When storage cannot fit two copies the
 // staging write fails first; then the main record is written directly — a non-atomic write beats
-// no write at all. expectedToken (see storageToken) refuses the write entirely when the main
-// record moved since the caller loaded it.
+// no write at all. The symmetric window (the stage copy fits, stage + main together do not, but
+// the main record alone does) falls back the same way: drop the stage copy and retry the main
+// write directly, restoring the stage copy if that also fails so a torn main record can still
+// be recovered from it. expectedToken (see storageToken) refuses the write entirely when the
+// main record moved since the caller loaded it.
 export function ssetJson(key, value, expectedToken = undefined) {
   let text;
   try { text = JSON.stringify(value); } catch { return false; }
   if (expectedToken !== undefined && storageToken(key) !== expectedToken) return false;
   if (sset(`${key}~stage`, text)) {
-    const ok = sset(key, text);
+    let ok = sset(key, text);
     // Only drop the staging copy once the main record is known-good: if the main write died
     // part-way, the stage copy is the complete new record and must survive for recovery.
-    if (ok) sremove(`${key}~stage`);
-    return ok;
+    if (ok) { sremove(`${key}~stage`); return true; }
+    sremove(`${key}~stage`); // free the quota the stage copy holds, then retry main alone
+    ok = sset(key, text);
+    if (ok) return true;
+    sset(`${key}~stage`, text); // best effort: restore the complete copy for torn-main recovery
+    return false;
   }
   const ok = sset(key, text);
   if (ok) sremove(`${key}~stage`); // clear any partial stage copy; best effort
@@ -140,9 +147,17 @@ export function ssetJson(key, value, expectedToken = undefined) {
 // 'absent', 'invalid' (present but unusable everywhere) or 'unavailable' (a read threw and
 // nothing usable was found).
 export function sgetJsonState(key, accept = null) {
-  let unavailable = false, invalid = false;
-  for (const [i, slot] of jsonSlots(key).entries()) {
+  let unavailable = false, invalid = false, sawOwn = false;
+  const slots = jsonSlots(key);
+  for (const [i, slot] of slots.entries()) {
+    // The legacy slots are a one-time upgrade seed, not a permanent fallback: once any
+    // namespaced slot has been seen (a present or torn main record, a stage copy or its
+    // tombstone, or an unreadable slot), the namespaced build has written here, and a
+    // corrupt or deleted namespaced record must not silently roll back to the seed.
+    const legacy = slots.length > 2 && i >= 2;
+    if (legacy && sawOwn) break;
     const st = slotState(slot);
+    if (!legacy && st.status !== 'absent') sawOwn = true;
     if (st.status === 'unavailable') { unavailable = true; continue; }
     if (st.status === 'tombstone') {
       if (i === 0) return { status: 'absent', value: null };

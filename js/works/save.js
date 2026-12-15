@@ -7,7 +7,7 @@
 // 'unavailable' (storage could not be read) or 'unsupported' (a newer version's record, copied
 // to a backup key before anything may overwrite it). Callers that overwrite on load (Continue)
 // must treat 'unavailable'/'unsupported' as "do not touch the stored record".
-import { sgetJsonState, ssetJson, sset, sremove, storageToken } from '../core/storage.js';
+import { sget, sgetJsonState, ssetJson, sset, sremove, storageToken } from '../core/storage.js';
 import { MODULES, CAPACITY } from './abilities/modules.js';
 export const SAVE_KEY = 'jump.works.v1';
 export const saveKey = (world = 'main') => (world && world !== 'main' ? `${SAVE_KEY}@${world}` : SAVE_KEY);
@@ -108,25 +108,43 @@ export function validateSave(d, ids = {}) {
 const isVersionedRecord = v => !!v && typeof v === 'object' && !Array.isArray(v) && 'v' in v;
 
 // Copies an unsupported-version record to a backup key (<save>~backup-v<n>) before anything
-// clears or overwrites it, once per distinct record. Returns true when the record is backed
-// up (or already was), false when the backup write failed — the record is then NOT marked
-// done, so the next call retries — and null when there is nothing unsupported to preserve.
-const backupDone = new Map(); // save key -> raw text last backed up
-export function preserveUnsupportedSave(world = 'main', rec = null) {
-  const k = saveKey(world);
-  let d = rec;
-  if (!d) {
-    const r = sgetJsonState(k, isVersionedRecord);
-    if (r.status !== 'ok' || r.value.v === VERSION) return null;
-    d = r.value;
-  }
-  if (!d || d.v === VERSION) return null;
+// clears or overwrites it, once per distinct record — but the memo is only a shortcut: the
+// backup slot is re-read and must still hold the record, or it is rewritten. Returns true
+// when every such record is backed up (or already was), false when a backup write failed —
+// the record is then NOT marked done, so the next call retries — and null when there is
+// nothing unsupported to preserve. Both slots are scanned (main, then stage): a complete
+// newer stage copy left by an interrupted write must be backed up even while a valid main
+// record is the one that loads.
+const backupDone = new Map(); // backup key -> raw text last backed up
+function backupRecord(k, d) {
   let raw;
   try { raw = JSON.stringify(d); } catch { return false; }
-  if (backupDone.get(k) === raw) return true;
   const v = String(d.v).replace(/[^a-zA-Z0-9._-]/g, '-').slice(0, 32) || 'unknown';
-  const ok = sset(`${k}~backup-v${v}`, raw);
-  if (ok) backupDone.set(k, raw);
+  const bk = `${k}~backup-v${v}`;
+  if (backupDone.get(bk) === raw && sget(bk) === raw) return true;
+  const ok = sset(bk, raw);
+  if (ok) backupDone.set(bk, raw); else backupDone.delete(bk);
+  return ok;
+}
+export function preserveUnsupportedSave(world = 'main', rec = null) {
+  const k = saveKey(world);
+  const candidates = [], seen = new Set();
+  const add = d => {
+    if (!d || typeof d !== 'object' || d.v === VERSION) return;
+    let raw;
+    try { raw = JSON.stringify(d); } catch { return; }
+    if (seen.has(raw)) return;
+    seen.add(raw);
+    candidates.push(d);
+  };
+  add(rec);
+  for (const slotKey of [k, `${k}~stage`]) {
+    const r = sgetJsonState(slotKey, isVersionedRecord);
+    if (r.status === 'ok') add(r.value);
+  }
+  if (!candidates.length) return null;
+  let ok = true;
+  for (const d of candidates) if (!backupRecord(k, d)) ok = false;
   return ok;
 }
 
@@ -151,6 +169,9 @@ export function loadSaveState(ids, world = 'main') {
     preserveUnsupportedSave(world, d);
     return { status: 'unsupported', value: null, version: d.v };
   }
+  // The main record loads, but a newer-version stage copy may sit beside it (an interrupted
+  // write by a newer build): back it up now, before any later write overwrites that slot.
+  preserveUnsupportedSave(world);
   const raw = JSON.stringify(d), fp = fingerprint(ids), m = memo.get(k);
   if (!m || m.raw !== raw || m.fp !== fp) memo.set(k, { raw, fp, value: validateSave(d, ids) });
   const value = memo.get(k).value;
@@ -175,8 +196,10 @@ export function clearSave(world = 'main') {
   // Never destroy a newer-version record whose backup has not landed (S2-4): try to
   // preserve it first, and refuse the clear while that write keeps failing.
   if (preserveUnsupportedSave(world) === false) return false;
-  sremove(saveKey(world));
-  sremove(`${saveKey(world)}~stage`); // a leftover staging copy must not resurrect the save
+  // Report success only when both removals hold: a failed tombstone (quota) leaves the
+  // record — or, with no namespace, a leftover stage copy — to resurface on relaunch.
+  const mainOk = sremove(saveKey(world));
+  const stageOk = sremove(`${saveKey(world)}~stage`); // a leftover staging copy must not resurrect the save
   memo.delete(saveKey(world));
-  return true;
+  return mainOk && stageOk;
 }

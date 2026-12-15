@@ -139,17 +139,21 @@ export function parseRoom(id) {
     // chain art probes up to that ceiling (art/actors/claude/hanged.js), so it still reaches.
     else if (FOE_OF[ch]) ents.push({ type: 'enemy', spawn: { kind: FOE_OF[ch], x, bottom: AIR_CENTRED[ch] ? cy + AIR_CENTRED[ch] : ch === 'h' ? cy + 8 : AIR_FOES.has(ch) ? cy + 5 : bottom } });
     else if (ch === 'r') ents.push({ type: 'rest', id: `rest:${id}`, x, bottom });
-    else if (ch === 'n') ents.push({ type: 'npc', npc: param('n'), x, bottom });
-    else if (ch === 'g') { const w = param('g'); ents.push({ type: 'pickup', item: `gun:${w}`, gun: w, id: `gun:${w}`, x, bottom }); }
-    else if (ch === 'm') { const m = param('m'); ents.push({ type: 'pickup', item: `module:${m}`, module: m, id: `module:${m}`, x, bottom }); }
+    // A glyph whose params entry is missing (or, for guns/modules, names nothing real)
+    // produces no entity at all: kept, a gun/module would be a silent dud that collect()
+    // consumes for nothing (S3-10), and the others crash or mislead at use. The param
+    // counter still advances per glyph, so later glyphs keep their own params.
+    else if (ch === 'n') { const v = param('n'); if (v !== undefined) ents.push({ type: 'npc', npc: v, x, bottom }); }
+    else if (ch === 'g') { const w = param('g'); if (WEAPON_IDS.has(w)) ents.push({ type: 'pickup', item: `gun:${w}`, gun: w, id: `gun:${w}`, x, bottom }); }
+    else if (ch === 'm') { const m = param('m'); if (MODULE_SET.has(m)) ents.push({ type: 'pickup', item: `module:${m}`, module: m, id: `module:${m}`, x, bottom }); }
     else if (ch === 'k') ents.push({ type: 'pickup', item: 'hook', id: 'hook', x, bottom });
     else if (ch === 'o') ents.push({ type: 'pickup', item: 'vessel', id: `vessel:${id}:${c},${r}`, x, bottom });
-    else if (ch === 'l') ents.push({ type: 'lever', flag: param('l'), id: at, x, bottom });
-    else if (ch === 'j') ents.push({ type: 'lift', to: (param('j') || {}).to, x, bottom });
-    else if (ch === 'u') ents.push({ type: 'hatch', to: (param('u') || {}).to, x, bottom });
-    else if (ch === 'i') ents.push({ type: 'lore', lore: param('i'), x, bottom });
+    else if (ch === 'l') { const v = param('l'); if (v !== undefined) ents.push({ type: 'lever', flag: v, id: at, x, bottom }); }
+    else if (ch === 'j') { const to = (param('j') || {}).to; if (to) ents.push({ type: 'lift', to, x, bottom }); }
+    else if (ch === 'u') { const to = (param('u') || {}).to; if (to) ents.push({ type: 'hatch', to, x, bottom }); }
+    else if (ch === 'i') { const v = param('i'); if (v !== undefined) ents.push({ type: 'lore', lore: v, x, bottom }); }
     else if (ch === 'F') ents.push({ type: 'goal', x, bottom }); // the finish of a separate map (never in the Works)
-    else if (ch === 'S') { const s = param('S'); ents.push({ type: 'sign', text: s && (s.text || s), x, bottom }); }
+    else if (ch === 'S') { const s = param('S'); const text = s && (s.text || s); if (text) ents.push({ type: 'sign', text, x, bottom }); }
     else if (ch === 'K') ents.push({ type: 'boss', x, y: cy });
   }
   const doors = (DOOR_TABLE[id] || []).map(d => ({ ...d }));
@@ -220,10 +224,13 @@ function noteKills(world) {
   }
   if (any) persist(run);
 }
-// Where a new run of map `w` wakes: its start room's P.
+// Where a new run of map `w` wakes: its start room's P, else a door entry into that
+// room, else its centre floor — the same fallback chain devEnterRoom uses, so a custom
+// map whose start room has no P is unstartable no longer (S3-9).
 function wakePoint(w) {
   const start = WORLDS[worldIdOf(w)].start, info = parseRoom(start);
-  return { room: start, x: info.spawn.x, bottom: info.spawn.bottom, id: null };
+  const sp = info.spawn || info.doors.map(d => entrySpawn(info, d.to)).find(Boolean) || { x: info.cols * TILE / 2, bottom: (info.rows - 1) * TILE };
+  return { room: start, x: sp.x, bottom: sp.bottom, id: null };
 }
 
 // Runs only in afterMove (active play), so UI, fades and hitstop freeze it. Monotonic, so
@@ -292,7 +299,7 @@ export function persistWorks(world) {
 // A separate map starts in its start room with the sword only, and keeps its own save.
 export function startWorks(world, mode = 'continue', opts = {}) {
   const w = worldIdOf(opts.map);
-  let data = null, readFailed = false, unsupported = false, backupFailed = false;
+  let data = null, readFailed = false, unsupported = false, backupFailed = false, clearFailed = false;
   if (mode === 'continue') {
     const st = loadSaveState(idsOf(w), w);
     if (st.status === 'ok') data = st.value;
@@ -304,7 +311,9 @@ export function startWorks(world, mode = 'continue', opts = {}) {
   // clears the player's save. Neither may a Continue whose record could not be read, or that a
   // newer version wrote: those run without saving (dev below) and leave the record untouched.
   // A New Game whose backup of a newer record failed likewise leaves that record in place.
-  if (!data && !opts.dev && !readFailed && !unsupported && !backupFailed) clearSave(w);
+  // So does a clear whose tombstone would not land (quota, S3-6): the old save would
+  // resurface on relaunch, so this run goes no-save instead of pretending it is gone.
+  if (!data && !opts.dev && !readFailed && !unsupported && !backupFailed) clearFailed = !clearSave(w);
   if (!data) data = freshData();
   const pieces = heartPieces(data.taken);
   const maxHp = HEALTH.max + Math.floor(pieces / PIECES_PER_HEART);
@@ -316,11 +325,11 @@ export function startWorks(world, mode = 'continue', opts = {}) {
     hook: createHookAbility(),
     roomId: null, info: null, roomT: 0, safe: null, fade: null, banner: null, ui: null, boss: null, props: null,
     cradleTime: CRADLE_SETTLE_TIME,
-    prompt: null, toastT: 0, dev: !!opts.dev || readFailed || unsupported || backupFailed, attempt: 0, world: w,
+    prompt: null, toastT: 0, dev: !!opts.dev || readFailed || unsupported || backupFailed || clearFailed, attempt: 0, world: w,
     // The stored record as this run loaded it (after any New-Game clear): persist compares
     // against it so a stale tab cannot overwrite a newer tab's progress (see persist).
     savedToken: saveToken(w),
-    saveWarned: false, saveReadFailed: readFailed, saveUnsupported: unsupported, saveBackupFailed: backupFailed,
+    saveWarned: false, saveReadFailed: readFailed, saveUnsupported: unsupported, saveBackupFailed: backupFailed, saveClearFailed: clearFailed,
   };
   run.hook.owned = data.hook;
   world.works = run;
@@ -347,6 +356,9 @@ export function startWorks(world, mode = 'continue', opts = {}) {
   } else if (backupFailed) {
     banner(run, 'SAVE FROM A NEWER VERSION', 'That save could not be copied yet. This run will not be saved over it', 5);
     track('save_unsupported', { map: w, backupFailed: true });
+  } else if (clearFailed) {
+    banner(run, 'SAVE COULD NOT BE CLEARED', 'Your saved progress could not be removed yet. This run will not be saved', 5);
+    track('save_clear_failed', { map: w });
   } else if (unsupported) {
     banner(run, 'SAVE FROM A NEWER VERSION', 'That save was kept safe. This run will not be saved', 5);
     track('save_unsupported', { map: w });
@@ -357,18 +369,29 @@ export function startWorks(world, mode = 'continue', opts = {}) {
 
 function sanitize(cp, w, flags = null) {
   try {
-    const info = parseRoom(cp.room), c = Math.floor(cp.x / TILE), r = Math.floor((cp.bottom - 1) / TILE);
+    const info = parseRoom(cp.room);
     const map = flags ? liveMap(info, flags) : info.def.map;
     const cell = (cc, rr) => (cc >= 0 && rr >= 0 && cc < info.cols && rr < info.rows && typeof map[rr][cc] === 'string') ? map[rr][cc] : null;
-    // Neither solid nor hazard: a rest saved on spikes/slag (or under ceiling spikes) must not
-    // spawn the player into the hazard.
+    // The whole 8x14 player box (js/entities/player.js createPlayer) must be clear, not
+    // just the centre column: an off-centre rest a few px into a neighbouring spike or
+    // wall column otherwise spawns overlapping it and costs a heart on every load (S3-4).
+    const PW = 8, PH = 14;
+    if (!Number.isFinite(cp.x) || !Number.isFinite(cp.bottom)) return wakePoint(w);
+    const c0 = Math.floor((cp.x - PW / 2) / TILE), c1 = Math.floor((cp.x + PW / 2 - 0.001) / TILE);
+    const r0 = Math.floor((cp.bottom - PH) / TILE), r1 = Math.floor((cp.bottom - 1) / TILE);
+    if (c1 - c0 > 1 || r1 - r0 > 1) return wakePoint(w); // a real box spans at most 2x2 tiles
+    // Neither solid nor hazard in any overlapped tile: a rest saved on spikes/slag (or
+    // under ceiling spikes) must not spawn the player into the hazard.
     const ok = (cc, rr) => { const t = cell(cc, rr); return t !== null && !SOLIDS.has(t) && !'^v<>~'.includes(t); };
-    // And there must be floor directly under the feet (stone or plank): a rest saved over
+    for (let rr = r0; rr <= r1; rr++) for (let cc = c0; cc <= c1; cc++) if (!ok(cc, rr)) return wakePoint(w);
+    // And there must be floor directly under both feet (stone or plank): a rest saved over
     // open air — its floor removed by a later redesign — would otherwise spawn the player
     // into a fall (possibly onto a hazard two rows down) on every respawn, forever.
-    const under = cell(c, r + 1);
-    const floor = under !== null && (SOLIDS.has(under) || under === '=');
-    if (ok(c, r) && ok(c, r - 1) && floor) return cp;
+    for (let cc = c0; cc <= c1; cc++) {
+      const under = cell(cc, r1 + 1);
+      if (under === null || (!SOLIDS.has(under) && under !== '=')) return wakePoint(w);
+    }
+    return cp;
   } catch { /* fall through */ }
   return wakePoint(w);
 }
