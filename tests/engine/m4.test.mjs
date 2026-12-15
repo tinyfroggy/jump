@@ -455,6 +455,27 @@ test('environment: every room bakes and draws all layers in Node with no gamepla
   assert.equal(n, 0, 'presentation code never draws from the gameplay RNG');
 });
 
+test('R4-5: roomEnv LRU promotes cache hits, so toggling options away and back reuses the base variant', async () => {
+  const env = await import('../../js/env/env.js');
+  const prev = { ...ENV_OPTS };
+  try {
+    Object.assign(ENV_OPTS, { detail: 'high', highContrast: false, parallax: 'full' });
+    env.clearEnvCache();
+    const id = 'r08';
+    const level = { def: { id }, glyph: ROOMS[id].map, cols: ROOMS[id].map[0].length, rows: ROOMS[id].map.length, solid: new Uint8Array(ROOMS[id].map[0].length * ROOMS[id].map.length) };
+    const base = env.roomEnv(level);
+    ENV_OPTS.detail = 'low'; env.roomEnv(level);
+    ENV_OPTS.detail = 'high';
+    assert.equal(env.roomEnv(level), base, 'detail round-trip hits the base variant');
+    ENV_OPTS.highContrast = true; env.roomEnv(level);
+    ENV_OPTS.highContrast = false;
+    assert.equal(env.roomEnv(level), base, 'highContrast round-trip hits the base variant');
+    ENV_OPTS.parallax = 'off'; env.roomEnv(level);
+    ENV_OPTS.parallax = 'full';
+    assert.equal(env.roomEnv(level), base, 'parallax round-trip hits the base variant (a 4th variant must not evict it)');
+  } finally { Object.assign(ENV_OPTS, prev); env.clearEnvCache(); }
+});
+
 test('environment: the room cache stays bounded and clears', async () => {
   const env = await import('../../js/env/env.js');
   for (const id of ['r01', 'r02', 'r03', 'r04', 'r05']) env.roomEnv({ def: { id }, glyph: ROOMS[id].map, cols: ROOMS[id].map[0].length, rows: ROOMS[id].map.length });

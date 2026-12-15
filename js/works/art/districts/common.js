@@ -182,6 +182,9 @@ export function room(D, spec = {}) {
   const live = spec.live || {};
   const mats = { ...D.mats, ...(spec.tiles || {}) };
   return {
+    // This bake reads detail (low skips mid/near planes) and parallax (plane factors),
+    // so the state cache keys it by both (R4-5).
+    bakeReads: ['detail', 'parallax'],
     bake(f) {
       const W = f.level.width, H = f.level.height, opts = f.opts || {};
       const kf = spec.k && spec.k.far || D.k.far, km = spec.k && spec.k.mid || D.k.mid;

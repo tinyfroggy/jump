@@ -116,11 +116,18 @@ function stateOf(scene, f) {
   if (!scene.bake) return null;
   // The grid signature is in the key: a bake may read the grid (clamps, open-rect checks),
   // so a shutter opening or a wall break must not reuse corners painted for the old grid.
-  // Only detail and parallax are keyed (R2-2): the district bake reads detail+parallax, the
-  // Astra bake parallax, B6's none. No bake reads reduceMotion (live hooks freeze their time)
-  // or highContrast (back() veils it live over the bake), so keying them rebaked whole rooms
-  // on every toggle in the settings menu.
-  const key = `${f.id}|${f.grid?.sig ?? f.grid?.version ?? 0}|${f.opts.detail}|${f.opts.parallax}`;
+  // Detail/parallax are keyed only for bakes that declare they read them (R4-5, the
+  // bakeReads sibling of terrainContrastSensitive): the district bake reads both, the
+  // Astra bake parallax only, B6's none — keying detail for the Astra bake rebaked its
+  // far/wall/span plates (~9 MiB in B1) on a toggle nothing in the bake reads, while the
+  // terrain plate (keyed separately below) still repaints where it reads detail. A scene
+  // that declares nothing keeps the old both-keyed behaviour. No bake reads reduceMotion
+  // (live hooks freeze their time) or highContrast (back() veils it live over the bake),
+  // so keying them rebaked whole rooms on every toggle in the settings menu (R2-2).
+  const reads = typeof scene.bakeReads === 'function' ? scene.bakeReads(f.id) : scene.bakeReads;
+  const detailKey = !reads || reads.includes('detail') ? f.opts.detail : '';
+  const parallaxKey = !reads || reads.includes('parallax') ? f.opts.parallax : '';
+  const key = `${f.id}|${f.grid?.sig ?? f.grid?.version ?? 0}|${detailKey}|${parallaxKey}`;
   let st = plateGet(LOOK.state, key);
   if (!st) {
     st = scene.bake(f);

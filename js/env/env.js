@@ -59,9 +59,14 @@ const LRU = 3;
 
 export function roomEnv(level) {
   const dir = direction(), key = `${levelId(level)}|${dir.id}|${ENV_OPTS.detail}|${ENV_OPTS.highContrast ? 1 : 0}|${ENV_OPTS.parallax}`;
+  // Hits promote their entry (R4-5): without it, cycling detail -> highContrast -> parallax
+  // and back evicted the base variant (oldest inserted, however often used), so returning
+  // to it rebuilt the room instead of hitting the cache.
+  const promote = s => { if (rooms.has(key)) { rooms.delete(key); rooms.set(key, s); } };
   let st = level.__env;
-  if (st && st.key === key) return st;
+  if (st && st.key === key) { promote(st); return st; }
   st = rooms.get(key);
+  if (st) promote(st);
   if (!st || st.cols !== level.cols || st.rows !== level.rows) {
     const zone = zoneOf(levelId(level));
     // M4.1: a room with an authored scene (js/env/scenes.js) keeps only the composer's small props,

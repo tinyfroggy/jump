@@ -2,8 +2,8 @@
 //   - R2-1: revisiting a room outside the last 4 must not repaint its terrain plate when the
 //           working set fits the byte budget, and the cache must stay bounded for a full tour
 //   - R2-2: toggling reduceMotion / highContrast must not rebake scene state that does not read
-//           them (highContrast still repaints intake terrain, which does read it; detail still
-//           legitimately rebakes)
+//           them (highContrast still repaints intake terrain, which does read it; R4-5 corrected
+//           the detail leg: the Astra bake reads parallax only, so detail must not rebake it)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { worksSim, works } from '../../support/works-kit.mjs';
@@ -47,9 +47,12 @@ test('R2-2: reduceMotion/highContrast toggles do not rebake scene state that ign
         ENV_OPTS.highContrast = true;
         drawSceneBack(deep(), s.world, cam0, scene);
         assert.equal(bakes, afterFirst, 'highContrast toggle does not rebake (veil is applied live in back())');
+        ENV_OPTS.parallax = 'full';
+        drawSceneBack(deep(), s.world, cam0, scene);
+        assert.equal(bakes, afterFirst + 1, 'parallax toggle rebakes (the Astra bake reads it: it sizes the far plate)');
         ENV_OPTS.detail = 'low';
         drawSceneBack(deep(), s.world, cam0, scene);
-        assert.equal(bakes, afterFirst + 1, 'detail toggle still rebakes (bakes read it)');
+        assert.equal(bakes, afterFirst + 1, 'detail toggle does not rebake the Astra bake (R4-5: it never reads detail; intake terrain repaints separately)');
       } finally { scene.bake = orig; }
     } finally { works.leaveWorks(s.world); }
   });

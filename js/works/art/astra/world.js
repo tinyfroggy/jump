@@ -399,6 +399,9 @@ function ground(f, r, lip) {
 export function room(draw, animate, sky, bridge) {
   return {
     customSky: true,
+    // The bake below reads only parallax (it sizes the far plate); detail/highContrast are
+    // read live by back()/terrain, so they must not rebake far/wall/span (R4-5).
+    bakeReads: ['parallax'],
     // detailedIntake() switches the terrain painter on highContrast/detail, but only in
     // intake rooms; look.js keys their terrain plates by those opts only there (R2-2).
     terrainContrastSensitive: id => intakeRooms.has(id),
