@@ -19,6 +19,31 @@
 export const STICK_DEFAULTS = Object.freeze({ deadzone: 0.15, hysteresis: 0.03, outer: 0.95, guard: 0.3, guardMs: 60 });
 export const STICK_LEGACY = Object.freeze({ deadzone: 0.35, hysteresis: 0, outer: 1, guard: 0, guardMs: 0, legacy: true });
 
+// Field-by-field validation of a saved stick config (the storage boundary): each
+// numeric field must be finite and in the range the pipeline assumes, else that
+// field alone falls back to its default. Ranges: deadzone [0,1), hysteresis
+// [0, deadzone] (beyond it a resting stick never leaves "active"), outer
+// (deadzone, 1], guard [0,1] (a magnitude), guardMs [0,1000]. Without this a
+// corrupt digit (deadzone 999 / -5) kills stick aim or yields a NaN direction.
+export function sanitizeStickCfg(saved) {
+  const cfg = { ...STICK_DEFAULTS };
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return cfg;
+  const inRange = (v, lo, hi, hiOpen = false) =>
+    typeof v === 'number' && Number.isFinite(v) && v >= lo && (hiOpen ? v < hi : v <= hi) ? v : null;
+  const dz = inRange(saved.deadzone, 0, 1, true);
+  if (dz !== null) cfg.deadzone = dz;
+  const hy = inRange(saved.hysteresis, 0, cfg.deadzone);
+  if (hy !== null) cfg.hysteresis = hy;
+  const outer = inRange(saved.outer, 0, 1);
+  if (outer !== null && outer > cfg.deadzone) cfg.outer = outer;
+  const guard = inRange(saved.guard, 0, 1);
+  if (guard !== null) cfg.guard = guard;
+  const guardMs = inRange(saved.guardMs, 0, 1000);
+  if (guardMs !== null) cfg.guardMs = guardMs;
+  if (saved.legacy === true) cfg.legacy = true;
+  return cfg;
+}
+
 export function createStick(cfg = STICK_DEFAULTS) {
   return {
     cfg: { ...cfg },

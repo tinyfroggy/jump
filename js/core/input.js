@@ -1,6 +1,6 @@
 import { sget, sset, sremove } from './storage.js';
 import { unlockAudio } from './audio.js';
-import { STICK_DEFAULTS, STICK_LEGACY, createStick, feedStick, padLayout, LAYOUT_OVERRIDES } from './stick.js';
+import { STICK_DEFAULTS, STICK_LEGACY, createStick, feedStick, padLayout, LAYOUT_OVERRIDES, sanitizeStickCfg } from './stick.js';
 
 const PAD = { dead: 0.3, menuDead: 0.6, triggerPress: 0.3 };
 // Mouse must travel this many CSS px within MOUSE_WINDOW ms to take aim back from the
@@ -15,7 +15,7 @@ const STICK_KEY = 'jump.stick';
 function loadStickCfg() {
   try {
     const saved = JSON.parse(sget(STICK_KEY) || 'null');
-    if (saved && typeof saved.deadzone === 'number') return { ...STICK_DEFAULTS, ...saved };
+    if (saved) return sanitizeStickCfg(saved); // range-checked field by field (S2-9)
   } catch {
     // storage unavailable or corrupt: defaults
   }
@@ -281,10 +281,11 @@ export class Input {
   }
 
   setStickCfg(cfg) {
-    this.stick.cfg = { ...cfg };
+    const clean = sanitizeStickCfg(cfg);
+    this.stick.cfg = clean;
     try {
-      if (cfg.legacy) return;
-      sset(STICK_KEY, JSON.stringify(cfg));
+      if (clean.legacy) return;
+      sset(STICK_KEY, JSON.stringify(clean));
     } catch {
       // not persisted
     }

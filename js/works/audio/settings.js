@@ -3,7 +3,7 @@
 // js/core/storage.js, so in the game it lives under the 'jump-mv:' namespace and never touches an
 // earlier build's keys. The menu page is described here as data (rows()), so a later restyle of the
 // menu cannot break the logic: js/ui/pages.js only lists these rows.
-import { sgetJson, ssetJson } from '../../core/storage.js';
+import { sgetJson, ssetJson, storageToken } from '../../core/storage.js';
 
 export const AUDIO_KEY = 'works.audio.v1';
 export const AUDIO_BUSES = ['master', 'music', 'ambience', 'effects', 'ui'];
@@ -20,11 +20,17 @@ const HELP = {
 export const AUDIO = { levels: { ...LEVEL_DEF }, mutes: Object.fromEntries(AUDIO_BUSES.map(b => [b, false])) };
 const listeners = [];
 let loaded = false, owner = false;
+let loadedToken = undefined; // main-slot token at load (stale-tab guard, S2-2 sibling)
 
 const validLevel = v => Number.isInteger(v) && v >= 0 && v <= 10;
 
+// A record-shaped value (written as { v, levels, mutes }): anything else in the main
+// slot falls back to the staged copy, like the settings record (S2-8).
+const isAudioRecord = v => !!v && typeof v === 'object' && !Array.isArray(v) && ('v' in v || 'levels' in v || 'mutes' in v);
+
 export function loadWorksAudio() {
-  const rec = sgetJson(AUDIO_KEY);
+  const rec = sgetJson(AUDIO_KEY, isAudioRecord);
+  loadedToken = storageToken(AUDIO_KEY);
   for (const b of AUDIO_BUSES) {
     AUDIO.levels[b] = rec && rec.levels && validLevel(rec.levels[b]) ? rec.levels[b] : LEVEL_DEF[b];
     AUDIO.mutes[b] = !!(rec && rec.mutes && rec.mutes[b] === true);
@@ -35,7 +41,10 @@ export function loadWorksAudio() {
 }
 const ensure = () => { if (!loaded) loadWorksAudio(); };
 function changed(save = true) {
-  if (save) ssetJson(AUDIO_KEY, { v: 1, levels: { ...AUDIO.levels }, mutes: { ...AUDIO.mutes } });
+  if (save) {
+    const ok = ssetJson(AUDIO_KEY, { v: 1, levels: { ...AUDIO.levels }, mutes: { ...AUDIO.mutes } }, loadedToken);
+    if (ok) loadedToken = storageToken(AUDIO_KEY);
+  }
   for (const fn of listeners) fn(busGains());
 }
 

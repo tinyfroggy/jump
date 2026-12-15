@@ -3,7 +3,7 @@
 // ('jump.switchMode'), the loadout order ('jump.loadout') and the stick tuning ('jump.stick') are
 // still owned by their modules; this record holds everything new. A missing, corrupt or partly
 // invalid record falls back to defaults field by field, never failing startup.
-import { sgetJson, ssetJson } from './storage.js';
+import { sgetJson, ssetJson, storageToken } from './storage.js';
 import { FX } from './fx.js';
 import { setVolumes } from './audio.js';
 import { ENV_OPTS } from '../env/env.js';
@@ -53,8 +53,11 @@ function valid(key, v) {
 // or not): anything else in the main slot falls back to the staged copy.
 const isSettingsRecord = v => !!v && typeof v === 'object' && !Array.isArray(v) && ('v' in v || 'values' in v || 'controls' in v);
 
+let loadedToken = undefined; // main-slot token at load (stale-tab guard, S2-2 sibling)
+
 export function loadSettings() {
   const saved = sgetJson(SETTINGS_KEY, isSettingsRecord);
+  loadedToken = storageToken(SETTINGS_KEY);
   for (const k of Object.keys(SCHEMA)) SETTINGS[k] = saved && saved.values && valid(k, saved.values[k]) ? saved.values[k] : SCHEMA[k].def;
   controls = saved && saved.controls && typeof saved.controls === 'object' ? saved.controls : {};
   applyBindings(controls);
@@ -64,7 +67,10 @@ export function loadSettings() {
 }
 
 export function saveSettings() {
-  ssetJson(SETTINGS_KEY, { v: 1, values: SETTINGS, controls }); // staged, like the Works save; not persisted if blocked
+  // Staged, like the Works save; not persisted if blocked — including when another tab
+  // rewrote the record since this tab loaded it (loadedToken no longer matches).
+  const ok = ssetJson(SETTINGS_KEY, { v: 1, values: SETTINGS, controls }, loadedToken);
+  if (ok) loadedToken = storageToken(SETTINGS_KEY);
 }
 
 export function setSetting(key, value) {
