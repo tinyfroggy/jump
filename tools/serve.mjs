@@ -20,11 +20,29 @@ const TYPES = {
   '.ogg': 'audio/ogg',
 };
 
+const ROOT_PREFIX = ROOT.endsWith(sep) ? ROOT : ROOT + sep;
+// Throws URIError on malformed percent-encoding (the request handler answers 400); returns
+// null for paths outside ROOT and for dot-paths (.git/…, .agents/…), which are never served.
 function resolvePath(url) {
   const pathname = decodeURIComponent(new URL(url, 'http://localhost').pathname);
   const file = normalize(join(ROOT, pathname.endsWith('/') ? pathname + 'index.html' : pathname));
-  return file.startsWith(ROOT.endsWith(sep) ? ROOT : ROOT + sep) ? file : null;
+  if (!file.startsWith(ROOT_PREFIX)) return null;
+  if (file.slice(ROOT_PREFIX.length).split(sep).some(s => s.startsWith('.'))) return null;
+  return file;
 }
+// An error safe to show in the browser: no absolute path of this copy, no stack frames.
+function cleanLines(text) {
+  const out = []; let skip = 0;
+  for (const l of String(text).split('\n')) {
+    if (skip > 0) { skip--; continue; } // the source line and caret under a file:// location line
+    if (l.includes(ROOT_PREFIX) || /^file:\/\//.test(l)) { skip = 2; continue; }
+    if (/^\s+(at\s|\^+)/.test(l)) continue;
+    const c = l.split(ROOT_PREFIX).join('').split(ROOT).join('').split(WORK || '\0').join('');
+    if (c.trim() && !/^\d+ errors$/.test(c) && !/^Node\.js v/.test(c)) out.push(c);
+  }
+  return out;
+}
+const publicError = e => cleanLines((e && e.message) || String(e)).join('\n') || 'internal error';
 
 // --- developer editors (editor/) -----------------------------------------------------------------
 // POST /__dev/custom { data, check }: writes js/works/custom-data.js and runs the map author tool
@@ -120,16 +138,24 @@ const loopback = req => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.so
 const sameOrigin = req => !req.headers.origin || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.origin) && req.headers.origin.endsWith(`:${PORT}`);
 const json = (res, code, body) => res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
 const author = args => new Promise(done => execFile(process.execPath, ['tools/works/author-works.mjs', ...args], { cwd: ROOT, timeout: 60000 },
-  (err, stdout, stderr) => done({ ok: !err, out: String(stdout), errors: String(stderr).split('\n').filter(l => l && !/^\d+ errors$/.test(l)) })));
+  (err, stdout, stderr) => done({ ok: !err, out: String(stdout), errors: cleanLines(stderr) })));
 
+// Reads the whole body, discarding (not storing) anything past the limit so an oversized
+// save is drained and answered 413 JSON instead of resetting the connection (E13).
 function readBody(req, limit = 8 << 20) {
   return new Promise((ok, fail) => {
-    let n = 0; const parts = [];
-    req.on('data', b => { n += b.length; if (n > limit) { fail(new Error('too large')); req.destroy(); } else parts.push(b); });
-    req.on('end', () => ok(Buffer.concat(parts).toString('utf8')));
+    let n = 0, tooLarge = false; const parts = [];
+    req.on('data', b => { n += b.length; if (n > limit) tooLarge = true; else if (!tooLarge) parts.push(b); });
+    req.on('end', () => {
+      if (!tooLarge) return ok(Buffer.concat(parts).toString('utf8'));
+      const e = new Error('too large'); e.code = 'TOO_LARGE'; fail(e);
+    });
     req.on('error', fail);
   });
 }
+const bodyError = e => e && e.code === 'TOO_LARGE'
+  ? [413, 'request too large']
+  : [400, `bad JSON: ${publicError(e)}`];
 
 // POST /__dev/analytics { kind: 'game' | 'editor', data }: the browser's local play / editor log,
 // copied into JUMP_WORK/play-data/<kind>.json (only with JUMP_WORK). A log started afresh (another
@@ -137,7 +163,7 @@ function readBody(req, limit = 8 << 20) {
 async function playData(req, res) {
   if (!WORK) return json(res, 200, { ok: true, saved: false });
   let body;
-  try { body = JSON.parse(await readBody(req, 32 << 20)); } catch (e) { return json(res, 400, { ok: false, errors: [`bad JSON: ${e.message}`] }); }
+  try { body = JSON.parse(await readBody(req, 32 << 20)); } catch (e) { const [c, m] = bodyError(e); return json(res, c, { ok: false, errors: [m] }); }
   const kind = body && body.kind, data = body && body.data;
   if (!['game', 'editor'].includes(kind) || !data || typeof data !== 'object' || !Array.isArray(data.events))
     return json(res, 400, { ok: false, errors: ['kind must be game or editor, data an exported log'] });
@@ -154,7 +180,24 @@ async function playData(req, res) {
     await writeFile(tmp, JSON.stringify(data));
     await rename(tmp, file);
     json(res, 200, { ok: true, saved: true });
-  } catch (e) { json(res, 500, { ok: false, errors: [e.message] }); }
+  } catch (e) { json(res, 500, { ok: false, errors: [publicError(e)] }); }
+}
+
+// Every section present must have its promised type (E5): maps are plain objects, doors a
+// list, version a number. A wrong-typed section ({"rooms":[]}) must never be written, where
+// it would silently reset the other sections to their empty defaults.
+const SECTION_TYPES = { version: 'number', rooms: 'object', overrides: 'object', doors: 'array', foes: 'object', sprites: 'object', scenery: 'object', blocks: 'object', reskins: 'object' };
+function customDataError(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return `data must be an object with only: ${CUSTOM_KEYS.join(', ')}`;
+  for (const k of Object.keys(data)) if (!CUSTOM_KEYS.includes(k)) return `data must be an object with only: ${CUSTOM_KEYS.join(', ')}`;
+  for (const [k, t] of Object.entries(SECTION_TYPES)) {
+    if (!(k in data)) continue;
+    const v = data[k];
+    if (t === 'number' && !(typeof v === 'number' && Number.isFinite(v))) return `data.${k} must be a number`;
+    if (t === 'array' && !Array.isArray(v)) return `data.${k} must be a list`;
+    if (t === 'object' && (!v || typeof v !== 'object' || Array.isArray(v))) return `data.${k} must be an object`;
+  }
+  return null;
 }
 
 async function devApi(req, res) {
@@ -164,10 +207,10 @@ async function devApi(req, res) {
   if (req.url !== '/__dev/custom' || req.method !== 'POST') return json(res, 404, { ok: false, errors: ['unknown'] });
   if (!/application\/json/.test(req.headers['content-type'] || '')) return json(res, 415, { ok: false, errors: ['send JSON'] });
   let body;
-  try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, errors: [`bad JSON: ${e.message}`] }); }
+  try { body = JSON.parse(await readBody(req)); } catch (e) { const [c, m] = bodyError(e); return json(res, c, { ok: false, errors: [m] }); }
   const data = body && body.data;
-  if (!data || typeof data !== 'object' || Array.isArray(data) || Object.keys(data).some(k => !CUSTOM_KEYS.includes(k)))
-    return json(res, 400, { ok: false, errors: [`data must be an object with only: ${CUSTOM_KEYS.join(', ')}`] });
+  const shapeError = customDataError(data);
+  if (shapeError) return json(res, 400, { ok: false, errors: [shapeError] });
   const run = busy.then(async () => {
     const before = await readFile(CUSTOM_FILE, 'utf8');
     const full = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {}, ...data };
@@ -179,7 +222,7 @@ async function devApi(req, res) {
   });
   busy = run.catch(() => {});
   try { const r = await run; json(res, r.ok ? 200 : 422, { ok: r.ok, saved: r.ok && !body.check, out: r.out, errors: r.errors }); }
-  catch (e) { json(res, 500, { ok: false, errors: [e.message] }); }
+  catch (e) { json(res, 500, { ok: false, errors: [publicError(e)] }); }
 }
 
 // The editors moved into one folder each and into the Studio (editor/index.html): old bookmarks
@@ -190,27 +233,36 @@ const OLD_EDITOR_PAGES = {
   '/editor/analytics.html': '/editor/play-data/', '/editor/index.html': '/editor/',
 };
 
+// No request handler error may kill the process (E1): a malformed URL is a 400, anything
+// unexpected is a 500, and the server keeps serving.
 const server = createServer(async (req, res) => {
-  if (req.url.startsWith('/__dev/')) return devApi(req, res);
-  const moved = OLD_EDITOR_PAGES[new URL(req.url, 'http://localhost').pathname];
-  if (moved) { res.writeHead(301, { Location: moved + new URL(req.url, 'http://localhost').search }).end(); return; }
-  const file = resolvePath(req.url);
-  if (!file) {
-    res.writeHead(403).end('Forbidden');
-    return;
-  }
   try {
-    const body = await readFile(file);
-    res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
-    res.end(body);
-  } catch (e) {
-    // A folder without its trailing slash (/editor): send the browser to /editor/ so relative links work.
-    if (e.code === 'EISDIR') {
-      const u = new URL(req.url, 'http://localhost');
-      res.writeHead(301, { Location: `${u.pathname}/${u.search}` }).end();
+    if (req.url.startsWith('/__dev/')) return await devApi(req, res);
+    const moved = OLD_EDITOR_PAGES[new URL(req.url, 'http://localhost').pathname];
+    if (moved) { res.writeHead(301, { Location: moved + new URL(req.url, 'http://localhost').search }).end(); return; }
+    const file = resolvePath(req.url);
+    if (!file) {
+      res.writeHead(403).end('Forbidden');
       return;
     }
-    res.writeHead(404).end('Not found');
+    try {
+      const body = await readFile(file);
+      res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+      res.end(body);
+    } catch (e) {
+      // A folder without its trailing slash (/editor): send the browser to /editor/ so relative links work.
+      if (e.code === 'EISDIR') {
+        const u = new URL(req.url, 'http://localhost');
+        res.writeHead(301, { Location: `${u.pathname}/${u.search}` }).end();
+        return;
+      }
+      res.writeHead(404).end('Not found');
+    }
+  } catch (e) {
+    if (e instanceof URIError) { if (!res.headersSent) res.writeHead(400).end('Bad request'); return; }
+    console.error(e);
+    if (!res.headersSent) res.writeHead(500).end('Internal error');
+    else if (!res.writableEnded) res.end();
   }
 });
 
