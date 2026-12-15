@@ -17,7 +17,7 @@ test('tools QA2: re-running foes-plan without stamping first is refused, not sil
   const dir = mkdtempSync(join(tmpdir(), 'jump-foes-plan-'));
   mkdirSync(join(dir, 'tools/works'), { recursive: true });
   cpSync(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
-  for (const f of ['foes-plan.mjs', 'foes-added.mjs']) cpSync(join(ROOT, 'tools/works', f), join(dir, 'tools/works', f));
+  for (const f of ['foes-plan.mjs', 'foes-added.mjs', 'cli.mjs']) cpSync(join(ROOT, 'tools/works', f), join(dir, 'tools/works', f));
   const run = () => spawnSync(process.execPath, ['tools/works/foes-plan.mjs'], { cwd: dir, encoding: 'utf8' });
   const addedFile = join(dir, 'tools/works/foes-added.mjs');
   try {
@@ -50,7 +50,7 @@ test('tools QA3: the committed foes plan is reproducible and --check catches dri
   const dir = mkdtempSync(join(tmpdir(), 'jump-foes-plan-check-'));
   mkdirSync(join(dir, 'tools/works'), { recursive: true });
   cpSync(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
-  for (const f of ['foes-plan.mjs', 'foes-added.mjs']) cpSync(join(ROOT, 'tools/works', f), join(dir, 'tools/works', f));
+  for (const f of ['foes-plan.mjs', 'foes-added.mjs', 'cli.mjs']) cpSync(join(ROOT, 'tools/works', f), join(dir, 'tools/works', f));
   const addedFile = join(dir, 'tools/works/foes-added.mjs');
   const check = () => spawnSync(process.execPath, ['tools/works/foes-plan.mjs', '--check'], { cwd: dir, encoding: 'utf8' });
   try {

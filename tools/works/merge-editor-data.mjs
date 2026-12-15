@@ -19,11 +19,23 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mergeWork } from '../../editor/shared/merge.js';
-import { parseShareFile, validateShareData } from '../../editor/shared/share.js';
-import { RECTS } from '../../js/works/world/layout.js';
+import { guardCli, plainMessage } from './cli.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
+// The plain-line guard is registered BEFORE the editor/game modules load
+// (D6-13): static imports resolve before any handler can run, so a missing
+// depended-on file (custom-data.js, reached through custom.js) used to die
+// with a full Node stack trace naming absolute paths.
+guardCli('merge-editor-data', ROOT);
+let mergeWork, parseShareFile, validateShareData, RECTS;
+try {
+  ({ mergeWork } = await import('../../editor/shared/merge.js'));
+  ({ parseShareFile, validateShareData } = await import('../../editor/shared/share.js'));
+  ({ RECTS } = await import('../../js/works/world/layout.js'));
+} catch (e) {
+  console.error(`merge-editor-data: ${plainMessage(e, ROOT)}`);
+  process.exit(1);
+}
 const DATA = join(ROOT, 'js/works/custom-data.js'), MAPS = join(ROOT, 'js/works/room-maps.js');
 // The exact layout tools/serve.mjs writes, so the editors and this tool produce identical files.
 const HEAD = '// The developer editors\' data (editor/). Written by the dev server (tools/serve.mjs, POST /__dev/custom)\n' +

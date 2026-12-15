@@ -11,9 +11,24 @@
 //   node tools/works/foes-plan.mjs --check  write nothing; exit 1 if the committed plan is
 //                                           not what the planner produces from the maps (D3-8)
 import { readFileSync, writeFileSync } from 'node:fs';
-import { MAPS, DOOR_TABLE } from '../../js/works/room-maps.js';
-import { RECTS } from '../../js/works/world/layout.js';
-import { ADDED as OLD } from './foes-added.mjs';
+import { fileURLToPath } from 'node:url';
+import { guardCli, plainMessage } from './cli.mjs';
+
+// The plain-line guard is registered BEFORE the game data loads (D6-13):
+// static imports resolve before any handler can run, so a missing
+// depended-on file (foes-added.mjs, the room maps) used to die with a full
+// Node stack trace naming absolute paths.
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+guardCli('foes-plan', ROOT);
+let MAPS, DOOR_TABLE, RECTS, OLD;
+try {
+  ({ MAPS, DOOR_TABLE } = await import('../../js/works/room-maps.js'));
+  ({ RECTS } = await import('../../js/works/world/layout.js'));
+  ({ ADDED: OLD } = await import('./foes-added.mjs'));
+} catch (e) {
+  console.error(`foes-plan: ${plainMessage(e, ROOT)}`);
+  process.exit(1);
+}
 
 // Unknown flags and stray positionals are a usage error before anything is
 // planned or written — a typo'd --chek used to mean "write" and silently
