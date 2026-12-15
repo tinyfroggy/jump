@@ -139,7 +139,8 @@ test('storage: the namespace layer (write, read-through, tombstone) never writes
 test('storage: no shipped module calls localStorage directly or clears it', async () => {
   const { readdir, readFile } = await import('node:fs/promises');
   const { join } = await import('node:path');
-  const root = new URL('../../../js/', import.meta.url).pathname;
+  const { fileURLToPath } = await import('node:url');
+  const root = fileURLToPath(new URL('../../../js/', import.meta.url));
   const files = [];
   const walk = async dir => {
     for (const e of await readdir(dir, { withFileTypes: true })) {
@@ -154,7 +155,7 @@ test('storage: no shipped module calls localStorage directly or clears it', asyn
     if (/\.clear\s*\(\s*\)/.test(src) && /localStorage|sessionStorage|store\(\)/.test(src)) {
       if (/(localStorage|sessionStorage|store\(\))\s*\.clear\s*\(/.test(src)) bad.push(`${f}: clear()`);
     }
-    if (!f.endsWith('core/storage.js') && /localStorage\s*\.\s*(setItem|removeItem|getItem|clear)/.test(src)) bad.push(`${f}: direct localStorage`);
+    if (!f.replace(/\\/g, '/').endsWith('core/storage.js') && /localStorage\s*\.\s*(setItem|removeItem|getItem|clear)/.test(src)) bad.push(`${f}: direct localStorage`);
   }
   assert.deepEqual(bad, []);
 });
