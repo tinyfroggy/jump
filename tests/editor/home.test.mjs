@@ -10,7 +10,7 @@ import { TOUR_STEPS } from '../../editor/rooms/tour.js';
 const art = c => ({ palette: { '.': null, a: c }, frames: [['aa', 'aa']], fps: 6 });
 const sample = () => ({
   version: 1,
-  rooms: { A9: { name: 'My Room', rects: [[7, 10, 1, 1]], map: ['####', '#..#', '####'] } },
+  rooms: { A9: { name: 'My Room', rects: [[7, 10, 1, 1]], map: Array.from({ length: 17 }, (_, r) => Array.from({ length: 30 }, (_, c) => (r === 0 || r === 16 || c === 0 || c === 29 ? '#' : '.')).join('')) } },
   overrides: { A1: { map: ['####', '#1.#'] } },
   doors: [['A9', 'A7', {}]],
   foes: { 1: { name: 'Bob', base: 'crawler', hp: 3, sprite: 'tree' } },
@@ -180,13 +180,14 @@ test('the tour has 6 steps and every step points at a real part of the Room edit
 });
 
 test('sharing keeps tile rows, drawing rows and drawing names exactly', () => {
+  const roomMap = ['##..##' + '.'.repeat(24), '#....#' + '.'.repeat(24), ...Array.from({ length: 15 }, () => '.'.repeat(30))];
   const data = {
-    rooms: { A9: { rect: [1, 1, 1, 1], map: ['##..##', '#....#'] } },
+    rooms: { A9: { rects: [[1, 1, 1, 1]], map: roomMap } },
     sprites: { home: { palette: { a: '#ffca42', ' ': null }, frames: [['  aa  ', ' a  a ']] }, file: { palette: { a: '#171931' }, frames: [['a']] } },
   };
   const back = parseShareFile(JSON.stringify(buildShareFile(data, { name: 'Rows' })));
   const d = back.data || back;
   assert.deepEqual(d.sprites.home.frames, [['  aa  ', ' a  a ']]);
   assert.ok(d.sprites.file, 'a drawing called "file" is kept');
-  assert.deepEqual(d.rooms.A9.map, ['##..##', '#....#']);
+  assert.deepEqual(d.rooms.A9.map, roomMap);
 });

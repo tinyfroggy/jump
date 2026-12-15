@@ -1583,7 +1583,10 @@ async function importJson() {
   // Shared-map wrappers are unwrapped and every shape is validated (editor/shared/share.js):
   // a file that is not editor work — or holds nothing at all — is refused here with a plain
   // message, so "Replace" can never autosave your rooms away on the word of a miscounted file.
-  const parsed = parseShareFile(text);
+  // The shipped rooms are known here, so doors/overrides/art layers naming rooms that are
+  // neither shipped nor in the file are refused at this gate — before Replace can swap any
+  // in-memory rooms (E3-11).
+  const parsed = parseShareFile(text, { shippedRooms: shippedIds(), knownRooms: allIds() });
   if (!parsed.ok) return toast(parsed.errors.join('\n'), 6000);
   const d = parsed.data;
   const dlg = $('#dlg'), close = () => dlg.close();

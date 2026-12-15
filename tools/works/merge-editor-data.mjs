@@ -51,8 +51,15 @@ const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
 // written) instead of merging nothing while reporting success.
 const readAdded = text => {
   const body = String(text).replace(/^\uFEFF/, '');
+  // The shipped rooms and this copy's own rooms are known here, so doors, overrides and art
+  // layers naming rooms that are neither are refused up front (E3-11), not at save time.
+  const shippedTrue = Object.keys(RECTS).filter(id => !(base.rooms || {})[id]);
+  const knownCheck = candidate => {
+    const errs = validateShareData(candidate, { shippedRooms: shippedTrue, knownRooms: [...shippedTrue, ...Object.keys(base.rooms || {})] });
+    if (errs.length) throw new Error(errs.join('\n'));
+  };
   const shared = parseShareFile(body);
-  if (shared.ok) return shared.data;
+  if (shared.ok) { knownCheck(shared.data); return shared.data; }
   let parsed;
   try { parsed = parse(body); } catch (e) { throw new Error(e.message); }
   const wrapper = isObj(parsed) && (parsed.kind !== undefined || parsed.format !== undefined || 'data' in parsed || 'header' in parsed);
@@ -62,6 +69,11 @@ const readAdded = text => {
   if (parsed.version !== undefined && parsed.version !== 1) throw new Error(shared.errors[0] || 'that file version is broken');
   const errors = validateShareData(parsed);
   if (errors.length) throw new Error(errors.join('\n'));
+  // Sections present but holding nothing ({"rooms":{}}) add no work: refuse them plainly
+  // instead of reporting a successful empty merge (E3-11), as parseShareFile does.
+  const count = KEYS.slice(1).reduce((n, k) => n + (k === 'doors' ? (Array.isArray(parsed[k]) ? parsed[k].length : 0) : (isObj(parsed[k]) ? Object.keys(parsed[k]).length : 0)), 0);
+  if (!count) throw new Error('that file holds no editor work (no rooms, drawings, enemies or blocks), so nothing was added');
+  knownCheck(parsed);
   return parsed;
 };
 
