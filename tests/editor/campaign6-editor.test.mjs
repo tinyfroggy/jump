@@ -105,6 +105,12 @@ test('E6-1/E6-2: merge CLI accepts work using the recipient foes/world starts an
     r = runCli([caveRoom, '--dry-run']);
     assert.equal(r.status, 0, `world start defined only in the recipient is accepted: ${r.stdout} ${r.stderr}`);
 
+    // The same foe room inside a shared-map wrapper (.jump-map.json) is accepted too.
+    const wrapped = writeAdded('wrapped.json', { kind: 'jump-shared-map', format: 1, header: { name: 'W', roomCount: 1 },
+      data: { ...emptyData(), rooms: { A9: { name: 'FoeRoom', rects: [[20, 21, 1, 1]], map: borderedMap('1') } } } });
+    r = runCli([wrapped, '--dry-run']);
+    assert.equal(r.status, 0, `wrapped shared map using the recipient foe is accepted: ${r.stdout} ${r.stderr}`);
+
     // Two positional files: the second must not be silently ignored.
     const before = readFileSync(dataFile, 'utf8');
     r = runCli([foeRoom, caveRoom, '--dry-run']);

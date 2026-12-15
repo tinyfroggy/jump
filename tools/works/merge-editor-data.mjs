@@ -73,11 +73,14 @@ const readAdded = text => {
   // the Room and Home editors allow. The merged result is checked by the author tool below.
   const knownFoes = Object.keys(base.foes || {});
   const knownWorldStarts = Object.values(base.rooms || {}).filter(r => r && r.start === true && typeof r.world === 'string' && r.world !== 'main').map(r => r.world);
+  const knownOpts = { shippedRooms: shippedTrue, knownRooms: [...shippedTrue, ...Object.keys(base.rooms || {})], knownSprites: Object.keys(base.sprites || {}), knownBlocks: Object.keys(base.blocks || {}), knownFoes, knownWorldStarts };
   const knownCheck = candidate => {
-    const errs = validateShareData(candidate, { shippedRooms: shippedTrue, knownRooms: [...shippedTrue, ...Object.keys(base.rooms || {})], knownSprites: Object.keys(base.sprites || {}), knownBlocks: Object.keys(base.blocks || {}), knownFoes, knownWorldStarts });
+    const errs = validateShareData(candidate, knownOpts);
     if (errs.length) throw new Error(errs.join('\n'));
   };
-  const shared = parseShareFile(body);
+  // A shared-map wrapper is validated with the same known context (E6-1 sibling): without
+  // it parseShareFile itself would refuse a valid wrapped file before knownCheck sees it.
+  const shared = parseShareFile(body, knownOpts);
   if (shared.ok) { knownCheck(shared.data); return shared.data; }
   let parsed;
   try { parsed = parse(body); } catch (e) { throw new Error(e.message); }
