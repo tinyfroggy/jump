@@ -47,7 +47,7 @@ function roomsAt(ref) {
   const dir = join(tmp, sha);
   mkdirSync(dir);
   const tar = execFileSync('git', ['archive', '--format=tar', sha, 'js'], { maxBuffer: 1 << 30 });
-  execFileSync('tar', ['-x', '-C', dir], { input: tar });
+  execFileSync('tar', ['-x'], { cwd: dir, input: tar });
   const file = join(dir, 'js/works/rooms.js');
   let ids = [];
   if (existsSync(file)) {
