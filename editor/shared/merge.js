@@ -18,7 +18,9 @@ const norm = d => { const o = clone(d || {}); for (const k of MAPS) o[k] = o[k] 
 
 function uniqueName(base, taken) {
   const stem = base.replace(/_\d+$/, '');
-  for (let i = 2; ; i++) { const n = `${stem}_${i}`.slice(0, 32); if (!taken.has(n)) return n; }
+  // The suffix must always fit inside 32 chars: shrink the stem to make room for its digits,
+  // or a 30-32 char stem would truncate the suffix away and loop on a taken name forever.
+  for (let i = 2; ; i++) { const suf = `_${i}`; const n = stem.slice(0, Math.max(0, 32 - suf.length)) + suf; if (!taken.has(n)) return n; }
 }
 
 export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false } = {}) {

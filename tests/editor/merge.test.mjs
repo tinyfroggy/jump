@@ -84,6 +84,34 @@ test('a room you both changed is a conflict: yours by default, theirs when asked
   assert.equal(take.data.scenery.A1.hideWall, true);
 });
 
+test('a clashing 32-character drawing name is renamed within the limit instead of looping', () => {
+  const long = 'x'.repeat(32);
+  const mine = base(); mine.sprites = { [long]: art('#111111') };
+  const { data } = mergeWork(mine, { sprites: { [long]: art('#ff0000') } }, { shipped: [] });
+  assert.equal(data.sprites[long].palette.a, '#111111', 'mine kept');
+  const renamed = 'x'.repeat(30) + '_2';
+  assert.equal(renamed.length, 32);
+  assert.equal(data.sprites[renamed].palette.a, '#ff0000', 'theirs renamed with the suffix inside 32 chars');
+});
+
+test('a clashing 31-character drawing name skips taken suffixes', () => {
+  const name = 'y'.repeat(31), taken = 'y'.repeat(30) + '_2';
+  const mine = base(); mine.sprites = { [name]: art('#111111'), [taken]: art('#222222') };
+  const { data } = mergeWork(mine, { sprites: { [name]: art('#ff0000') } }, { shipped: [] });
+  assert.equal(data.sprites['y'.repeat(30) + '_3'].palette.a, '#ff0000');
+});
+
+test('renaming past _9 shrinks the stem so _10 still fits in 32 chars', () => {
+  const name = 'z'.repeat(30);
+  const mine = base(); mine.sprites = { [name]: art('#111111') };
+  // Candidates for i=2..9 are the 30-char stem + suffix (32 chars); _10 needs a shorter stem.
+  for (let i = 2; i <= 9; i++) mine.sprites[name + `_${i}`] = art('#222222');
+  const { data } = mergeWork(mine, { sprites: { [name]: art('#ff0000') } }, { shipped: [] });
+  const renamed = 'z'.repeat(29) + '_10';
+  assert.equal(renamed.length, 32);
+  assert.equal(data.sprites[renamed].palette.a, '#ff0000');
+});
+
 test('their removed list never deletes anything of yours', () => {
   const { data } = mergeWork(base(), { removed: { sprites: ['tree'], rooms: ['A9'] } }, { shipped: [] });
   assert.ok(data.sprites.tree);

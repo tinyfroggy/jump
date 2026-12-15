@@ -692,7 +692,13 @@ function askName(def) {
   if (data.sprites[n]) { toast(`"${n}" already exists.`); return null; }
   return n;
 }
-function uniqueName(base) { let n = base, i = 2; while (data.sprites[n]) n = `${base}_${i++}`; return n; }
+function uniqueName(base) {
+  if (!data.sprites[base]) return base;
+  const stem = base.replace(/_\d+$/, '');
+  // Keep the suffix inside the 32-char name limit (NAME_RE): a taken 32-char name would
+  // otherwise get item_2-style suffixes past the limit, which askName then rejects.
+  for (let i = 2; ; i++) { const suf = `_${i}`; const n = stem.slice(0, Math.max(0, 32 - suf.length)) + suf; if (!data.sprites[n]) return n; }
+}
 function addSprite(n, s) { data.sprites[n] = s; setDirty(true); select(n); }
 function resizeSprite() {
   const w = Math.max(1, Math.min(MAXPX, +$('#w').value | 0)), hh = Math.max(1, Math.min(MAXPX, +$('#h').value | 0));
