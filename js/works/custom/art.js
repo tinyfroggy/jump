@@ -104,7 +104,9 @@ export function drawSky(g, sc) {
 }
 
 // Drawn blocks over the baked terrain canvas (world pixels): a block shows only while the tile
-// under it still is the block's base (a broken cracked wall loses its drawing).
+// under it still is the block's base (a broken cracked wall loses its drawing, and so does a
+// '%'-base block while its crumble is gone or a G-base block while its gate is open — the
+// plate key tracks that live state, R2-6).
 export function paintBlocks(canvas, id, grid) {
   const sc = sceneryOf(id);
   if (!sc || !sc.tiles || !canvas || typeof canvas.getContext !== 'function') return canvas;
@@ -116,7 +118,7 @@ export function paintBlocks(canvas, id, grid) {
     if (!a) continue;
     const [c, r] = at.split(',').map(Number);
     const glyph = grid && grid.glyph(c, r);
-    if (grid && (glyph !== b.base || ((b.base === 'X' || b.base === 'Y') && grid.kind(c, r) === 'air'))) continue;
+    if (grid && (glyph !== b.base || ((b.base === 'X' || b.base === 'Y') && grid.kind(c, r) === 'air') || (b.base === '%' && grid.crumbleDown && grid.crumbleDown(c, r)) || (b.base === 'G' && grid.gateOpen && grid.gateOpen(c, r)))) continue;
     if (b.base !== '.') g.clearRect(c * TILE, r * TILE, TILE, TILE);
     g.drawImage(a.frames[0], c * TILE, r * TILE, TILE, TILE);
   }
