@@ -54,11 +54,19 @@ function findEsbuild() {
   throw new Error('esbuild not found: pass --esbuild /path/to/esbuild');
 }
 
+// Extract `ref`'s files with argv only (no shell): a ref name or a checkout
+// path is data, never a command (D4-1). The archive goes through a buffer.
+function archiveInto(dest, paths) {
+  mkdirSync(dest, { recursive: true });
+  const tarData = execFileSync('git', ['-C', ROOT, 'archive', '--format=tar', ref, ...paths], { maxBuffer: 1 << 28 });
+  execFileSync('tar', ['-x', '-C', dest], { input: tarData });
+}
+
 // The source for the editors, with home folders in text files written as ~/ (the copy is shared).
 function packDev(dir) {
   const into = join(dir, 'JUMP-dev');
   mkdirSync(into, { recursive: true });
-  execFileSync('sh', ['-c', `git -C "${ROOT}" archive "${ref}" ${DEV_PATHS.join(' ')} | tar -x -C "${into}"`]);
+  archiveInto(into, DEV_PATHS);
   const walk = d => readdirSync(d).flatMap(n => { const f = join(d, n); return statSync(f).isDirectory() ? walk(f) : [f]; });
   // The copy's own editor data: the dev server compares your work with it (tools/serve.mjs, JUMP_WORK).
   const own = readFileSync(join(into, 'js/works/custom-data.js'), 'utf8');
@@ -95,7 +103,7 @@ function packDev(dir) {
 
 const tmp = mkdtempSync(join(tmpdir(), 'jump-pack-'));
 try {
-  execFileSync('sh', ['-c', `git -C "${ROOT}" archive "${ref}" index.html js | tar -x -C "${tmp}"`]);
+  archiveInto(tmp, ['index.html', 'js']);
   const html = readFileSync(join(tmp, 'index.html'), 'utf8');
   const classic = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
   const entry = /<script type="module" src="([^"]+)"><\/script>/.exec(html)[1];
@@ -171,7 +179,7 @@ try {
   if (dev) packDev(dir);
   const zip = join(ROOT, 'dist/share', `${name}.zip`);
   rmSync(zip, { force: true });
-  execFileSync('python3', ['-c', `import shutil; shutil.make_archive(${JSON.stringify(zip.slice(0, -4))}, 'zip', ${JSON.stringify(join(ROOT, 'dist/share'))}, ${JSON.stringify(name)})`]);
+  execFileSync('python3', ['-c', 'import shutil,sys; shutil.make_archive(sys.argv[1], "zip", sys.argv[2], sys.argv[3])', zip.slice(0, -4), join(ROOT, 'dist/share'), name]);
   console.log(`${dir}/JUMP.html (${(out.length / 1024).toFixed(0)} KB)\n${zip}`);
 } finally {
   rmSync(tmp, { recursive: true, force: true });
