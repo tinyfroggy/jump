@@ -30,7 +30,7 @@
 //
 // Positions are world pixels (the camera is already applied). x is the centre, bottom the feet line.
 //   HERO.draw(g, world, h)                    optional: draws the hero (h = heroState, ../look.js).
-//                                             The Wired Boy (actors/hero.js) draws every pose; return
+//                                             The Hooded Stalker (actors/hero.js) draws every pose; return
 //                                             false to let the B3 surveyor draw instead.
 //   HERO.death(g, world, h, t, freeze)        optional: the death freeze, t in [0, freeze); the
 //                                             player is otherwise hidden 0.04 s into it.

@@ -1,4 +1,4 @@
-// The Wired Boy (js/works/art/actors/hero.js): the hero's baked frames.
+// The Hooded Stalker (js/works/art/actors/hero.js): the hero's baked frames.
 //   - every pose bakes at one canvas size, and grounded poses stand on the bottom row
 //   - fire is reserved for threats: no hero frame uses it; at most 62 colours per pose (Art Editor)
 //   - drawing the hero in every pose never changes the hero state it reads
@@ -14,7 +14,7 @@ test('hero art: every pose bakes at one size, grounded poses touch the floor row
   for (const [state, n] of Object.entries(POSES)) {
     for (let i = 0; i < n; i++) {
       const b = heroBits(state, i);
-      assert.deepEqual([b.w, b.h], [40, 32], `${state} ${i}`);
+      assert.deepEqual([b.w, b.h], [60, 42], `${state} ${i}`);
       assert.ok(b.px.some(Boolean), `${state} ${i} is empty`);
       assert.ok(b.meta && b.meta.optic && b.meta.hand && b.meta.core, `${state} ${i} has its anchors`);
       // nothing drawn on the canvas border columns (the outline needs a pixel of room)
