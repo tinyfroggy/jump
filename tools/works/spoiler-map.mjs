@@ -20,6 +20,7 @@ import { RECTS, SHAFT, CW, CH, DISTRICTS, roomBox } from '../../js/works/world/l
 import { DISTRICT_TINT } from '../../js/works/view/render.js';
 import { MODULES } from '../../js/works/abilities/modules.js';
 import { FOE_OF } from '../../js/works/foes/roles.js';
+import { guardCli } from './cli.mjs';
 
 const args = process.argv.slice(2);
 const S = +(args[args.indexOf('--scale') + 1] || 6) || 6;
@@ -261,6 +262,16 @@ const isMain = (() => {
   catch { return false; }
 })();
 if (isMain) {
+  guardCli('spoiler-map', fileURLToPath(new URL('../..', import.meta.url)));
+  // --scale -3 used to reach the canvas and fail there with an IndexSizeError stack (D3-11).
+  const scaleAt = args.indexOf('--scale');
+  if (scaleAt >= 0) {
+    const raw = args[scaleAt + 1];
+    if (raw === undefined || !Number.isFinite(+raw) || +raw <= 0 || +raw > 50) {
+      console.error(`spoiler-map: --scale needs a number bigger than 0 and at most 50 (got ${JSON.stringify(raw ?? 'no value')})`);
+      process.exit(1);
+    }
+  }
   const C = await chromium();
   const browser = await C.launch();
   const page = await (await browser.newContext({ viewport: { width: 800, height: 600 } })).newPage();

@@ -21,13 +21,23 @@
 // Writes dist/works/evidence/perf.json and perf.md.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { chromium, out, BASE } from './browser-kit.mjs';
+import { chromium, out, BASE, ROOT } from './browser-kit.mjs';
 import { recordWorks, installWorksReplay, ACTIONS } from './replay.mjs';
 import { CLIPS } from './clip-scripts.mjs';
 import { ROOM_ORDER as ROOM_IDS } from '../../js/works/rooms.js';
+import { guardCli } from './cli.mjs';
 
+guardCli('perf', ROOT);
 const args = process.argv.slice(2);
 const opt = (k, d = null) => { const i = args.indexOf(`--${k}`); return i < 0 ? d : (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true); };
+// --runs abc used to run zero tours and crash inside stat() on an empty sample (D3-11).
+for (const [k, d] of [['runs', 2], ['frames', 240]]) {
+  const v = opt(k, d);
+  if (v === true || !/^\d+$/.test(String(v)) || +v < 1 || +v > 1000) {
+    console.error(`perf: --${k} needs a whole number from 1 to 1000 (got ${JSON.stringify(v === true ? 'no value' : v)})`);
+    process.exit(1);
+  }
+}
 const RUNS = +opt('runs', 2), N = +opt('frames', 240);
 const CLIP_NAMES = String(opt('clips', 'a5-pistol,b6-counterweight')).split(',').filter(Boolean);
 const JSON_OUT = opt('json', join(out('evidence'), 'perf.json'));

@@ -17,7 +17,10 @@ import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { recordWorks, installWorksReplay, ACTIONS } from './replay.mjs';
 import { CLIPS } from './clip-scripts.mjs';
-import { chromium, openPage, ready, BASE, DIST } from './browser-kit.mjs';
+import { chromium, openPage, ready, BASE, DIST, ROOT } from './browser-kit.mjs';
+import { guardCli } from './cli.mjs';
+
+guardCli('record', ROOT);
 
 const args = process.argv.slice(2);
 const opt = k => { const i = args.indexOf(`--${k}`); return i < 0 ? null : (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true); };

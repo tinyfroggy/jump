@@ -263,6 +263,60 @@ test('tools QA3: pre-push runs the pushed commit\'s checker, and refuses loudly 
   }
 });
 
+test('tools QA3: common operator errors are one plain named line, no stack (D3-11)', async t => {
+  const cases = [
+    // [label, script, args, env, want]
+    ['walk unknown room', 'tools/works/walk.mjs', ['NOPE42'], {}, /walk: unknown room NOPE42/],
+    ['reach --parts with no value', 'tools/works/reach.mjs', ['--parts'], {}, /reach: --parts needs a value/],
+    ['reach --rooms unknown room', 'tools/works/reach.mjs', ['--parts', 'b', '--rooms', 'NOPE42'], {}, /reach: unknown room NOPE42/],
+    ['perf --runs abc', 'tools/works/perf.mjs', ['--runs', 'abc'], {}, /perf: --runs/],
+    ['record unknown clip', 'tools/works/record.mjs', ['nope-clip'], {}, /record: unknown clip nope-clip/],
+    ['spoiler-map --scale -3', 'tools/works/spoiler-map.mjs', ['--scale', '-3'], {}, /spoiler-map: --scale/],
+    ['pack-windows bad ref', 'tools/pack-windows.mjs', ['no-such-ref-qa3'], {}, /pack-windows: (cannot resolve|unknown)/],
+    ['pack-windows unknown flag', 'tools/pack-windows.mjs', ['--unknown-flag'], {}, /pack-windows: unknown option/],
+  ];
+  for (const [label, script, args, env, want] of cases) {
+    const r = run(join(ROOT, script), args, env);
+    const s = out(r);
+    assert.notEqual(r.status, 0, `${label}: exits non-zero:\n${s.slice(0, 300)}`);
+    assert.match(s, want, `${label}:\n${s.slice(0, 400)}`);
+    noStack(s);
+    assert.doesNotMatch(s, /Command failed:/, `${label}: no exec wrapper noise:\n${s.slice(0, 300)}`);
+  }
+  // Bogus PLAYWRIGHT_CORE: the wrapped message must not carry a stack or an absolute path.
+  const spoiler = run(join(ROOT, 'tools/works/spoiler-map.mjs'), [], { PLAYWRIGHT_CORE: '/nonexistent-playwright-core-qa3' });
+  assert.notEqual(spoiler.status, 0, 'spoiler-map with bogus playwright-core exits non-zero');
+  assert.match(out(spoiler), /spoiler-map: playwright-core not found/, `spoiler-map:\n${out(spoiler).slice(0, 400)}`);
+  noStack(out(spoiler));
+  // merge-pr with no gh on PATH: one plain line (the PR-number path needs the network,
+  // so this pins the reporting, not GitHub).
+  const noGh = run(join(ROOT, 'tools/merge-pr.mjs'), ['999999'], { PATH: '/nonexistent-qa3' });
+  assert.notEqual(noGh.status, 0, 'merge-pr without gh exits non-zero');
+  assert.match(out(noGh), /merge-pr:/, `merge-pr:\n${out(noGh).slice(0, 400)}`);
+  noStack(out(noGh));
+  // gallery with a corrupt shots.json (dist/ is gitignored; restored below).
+  const shotsPath = join(ROOT, 'dist/works/gallery/shots.json');
+  const hadShots = existsSync(shotsPath);
+  const beforeShots = hadShots ? readFileSync(shotsPath) : null;
+  mkdirSync(join(ROOT, 'dist/works/gallery'), { recursive: true });
+  writeFileSync(shotsPath, '{corrupt qa3');
+  try {
+    const g = run(join(ROOT, 'tools/works/gallery.mjs'), []);
+    assert.notEqual(g.status, 0, 'gallery exits non-zero on corrupt shots.json');
+    assert.match(out(g), /gallery: .*shots\.json/, `gallery:\n${out(g).slice(0, 400)}`);
+    noStack(out(g));
+  } finally {
+    if (hadShots) writeFileSync(shotsPath, beforeShots); else rmSync(shotsPath, { force: true });
+  }
+  // browser-smoke with the server down (needs a real playwright-core to get that far).
+  if (!process.env.PLAYWRIGHT_CORE) { t.skip('PLAYWRIGHT_CORE not set'); return; }
+  const deadPort = await freePort();
+  const smoke = run(join(ROOT, 'tools/works/browser-smoke.mjs'), [], { JUMP_URL: `http://127.0.0.1:${deadPort}/` });
+  assert.notEqual(smoke.status, 0, 'browser-smoke exits non-zero with the server down');
+  assert.match(out(smoke), /browser-smoke: .*ERR_CONNECTION_REFUSED|browser-smoke: .*refused/, `browser-smoke:\n${out(smoke).slice(0, 600)}`);
+  noStack(out(smoke));
+});
+
 test('tools QA3: a dev server that cannot listen says so in one plain line, no stack (D3-11 serve)', async () => {
   const port = await freePort();
   const holder = createServer();

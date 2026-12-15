@@ -41,6 +41,7 @@ import { fileURLToPath } from 'node:url';
 import { captureAll, B, ITEM_BITS } from './reach-capture.mjs';
 import { ROOMS, ROOM_ORDER, START_ROOM, bossFlag } from '../../js/works/rooms.js';
 import { parseRoom, liveMap, entrySpawn } from '../../js/works/run.js';
+import { guardCli } from './cli.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const TILE = 16, PW = 8, PH = 14;
@@ -833,12 +834,25 @@ const isMain = (() => {
   catch { return false; }
 })();
 if (isMain) {
+  guardCli('reach', ROOT);
   const args = process.argv.slice(2);
-  const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
   const quiet = args.includes('--quiet');
-  const rooms = opt('--rooms', null);
-  const parts = opt('--parts', 'abcd').split('');
-  const R = analyze({ log: m => console.error(m), rooms: rooms ? rooms.split(',') : ROOM_ORDER, parts });
+  // A valued flag at the end (or before another flag) has no value: name it instead of
+  // crashing on undefined.split or silently analysing every room (D3-11).
+  const valueOf = k => {
+    const i = args.indexOf(k);
+    if (i < 0) return undefined;
+    const v = args[i + 1];
+    if (v === undefined || v.startsWith('--')) { console.error(`reach: ${k} needs a value (for example ${k} ${k === '--parts' ? 'abcd' : 'A1,A2'})`); process.exit(1); }
+    return v;
+  };
+  const roomsRaw = valueOf('--rooms');
+  const roomIds = roomsRaw ? roomsRaw.split(',').map(s => s.trim()).filter(Boolean) : ROOM_ORDER;
+  for (const id of roomIds) if (!ROOM_ORDER.includes(id)) { console.error(`reach: unknown room ${id} (rooms: ${ROOM_ORDER.join(' ')})`); process.exit(1); }
+  const partsRaw = valueOf('--parts') ?? 'abcd';
+  if (!/^[a-d]+$/.test(partsRaw)) { console.error(`reach: --parts "${partsRaw}" must be a combination of a, b, c, d (for example --parts abcd)`); process.exit(1); }
+  const parts = partsRaw.split('');
+  const R = analyze({ log: m => console.error(m), rooms: roomIds, parts });
   printReport(R, quiet);
   mkdirSync(ROOT + 'dist/works', { recursive: true });
   writeFileSync(ROOT + 'dist/works/reach.json', JSON.stringify(R, null, 1));

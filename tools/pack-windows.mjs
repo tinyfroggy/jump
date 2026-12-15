@@ -21,16 +21,32 @@ import { fileURLToPath } from 'node:url';
 import { scrubPersonal } from './works/personal.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+// One plain named line for an operator error, never a stack trace (D3-11). Inlined here
+// (not tools/works/cli.mjs) so this tool only ever needs personal.mjs beside it.
+const plain = e => {
+  const s = e && e.stderr ? String(e.stderr).trim() : String((e && e.message) || e);
+  const l = s.split('\n').filter(x => x.trim() && !/^\s+at\s/.test(x) && !/^Command failed:/.test(x));
+  return ((l[0] || 'internal error').split(ROOT).join('').trim()) || 'internal error';
+};
+const guardFail = e => { console.error(`pack-windows: ${plain(e)}`); process.exit(1); };
+process.on('uncaughtException', guardFail);
+process.on('unhandledRejection', guardFail);
 const args = process.argv.slice(2);
+const usage = msg => { console.error(`pack-windows: ${msg}\nusage: node tools/pack-windows.mjs [ref] [--dev] [--esbuild <path>]`); process.exit(2); };
+if (args.includes('--esbuild') && !args[args.indexOf('--esbuild') + 1]) usage('--esbuild needs a path');
 const flag = (k) => { const i = args.indexOf(k); return i >= 0 ? args.splice(i, 2)[1] : null; };
 const esbuildArg = flag('--esbuild');
 const devAt = args.indexOf('--dev'), dev = devAt >= 0;
 if (dev) args.splice(devAt, 1);
+for (const a of args) if (a.startsWith('-')) usage(`unknown option "${a}"`);
+if (args.length > 1) usage('expected at most one ref');
 const DEV_PATHS = ['index.html', 'js', 'editor', 'tools', 'tests', 'package.json', 'DEVELOPMENT.md', '.gitignore'];
 const TEXT = /\.(m?js|json|html|css|md|txt|py|sh|svg|bat)$/i;
 const ref = args[0] || 'main';
 const git = (...a) => execFileSync('git', ['-C', ROOT, ...a]);
-const commit = git('rev-parse', '--short', ref).toString().trim();
+let commit;
+try { commit = execFileSync('git', ['-C', ROOT, 'rev-parse', '--short', '--verify', `${ref}^{commit}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim(); }
+catch { console.error(`pack-windows: cannot resolve "${ref}" to a commit (pass a branch, tag or sha in this repository)`); process.exit(1); }
 
 function findEsbuild() {
   const tries = [esbuildArg, join(ROOT, 'node_modules/.bin/esbuild'), join(homedir(), 'node_modules/.bin/esbuild'), 'esbuild'].filter(Boolean);

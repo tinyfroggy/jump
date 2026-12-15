@@ -2,12 +2,16 @@
 // Prints the room (doors marked with digits), then enters it in the real engine from every door
 // and reports whether the entry spot is safe: standing still for one second does not hurt, fall
 // into a hazard or leave the room.
+import { fileURLToPath } from 'node:url';
 import { makeSim } from '../../tests/support/harness.mjs';
 import { ROOMS, ROOM_ORDER } from '../../js/works/rooms.js';
 import { startWorks, devEnterRoom, parseRoom, entrySpawn } from '../../js/works/run.js';
+import { guardCli } from './cli.mjs';
 
+guardCli('walk', fileURLToPath(new URL('../..', import.meta.url)));
 const ids = process.argv.slice(2).flatMap(a => (a === 'all' ? ROOM_ORDER : [a.toUpperCase()]));
 if (!ids.length) { console.log('usage: node tools/works/walk.mjs A1 [B2 ...] | all'); process.exit(1); }
+for (const id of ids) if (!ROOMS[id]) { console.error(`walk: unknown room ${id} (rooms: ${ROOM_ORDER.join(' ')})`); process.exit(1); }
 let bad = 0;
 for (const id of ids) {
   const info = parseRoom(id);

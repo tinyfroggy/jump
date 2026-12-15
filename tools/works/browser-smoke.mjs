@@ -15,9 +15,15 @@
 //   PLAYWRIGHT_CORE=/path/to/playwright-core node tools/works/browser-smoke.mjs [--json dist/works/evidence/smoke.json]
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { chromium, openPage, ready, BASE, LEGACY, out } from './browser-kit.mjs';
+import { chromium, openPage, ready, BASE, LEGACY, out, ROOT } from './browser-kit.mjs';
+import { guardCli } from './cli.mjs';
 
+guardCli('browser-smoke', ROOT);
 const args = process.argv.slice(2);
+if (args.includes('--json') && !args[args.indexOf('--json') + 1]) {
+  console.error('browser-smoke: --json needs a path (for example --json dist/works/evidence/smoke.json)');
+  process.exit(1);
+}
 const jsonOut = args.includes('--json') ? args[args.indexOf('--json') + 1] : join(out('evidence'), 'smoke.json');
 const checks = [], pages = [];
 const check = (name, ok, detail = '') => { checks.push({ name, ok: !!ok, detail: typeof detail === 'string' ? detail : JSON.stringify(detail) }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' (' + (typeof detail === 'string' ? detail : JSON.stringify(detail)) + ')' : ''}`); };

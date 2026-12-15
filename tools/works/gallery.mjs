@@ -24,7 +24,10 @@
 // sections, the B and C districts, the bosses and the ending, are collapsed and load on open).
 import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { chromium, openPage, ready, BASE, DIST, out } from './browser-kit.mjs';
+import { chromium, openPage, ready, BASE, DIST, out, ROOT } from './browser-kit.mjs';
+import { guardCli } from './cli.mjs';
+
+guardCli('gallery', ROOT);
 import { recordWorks, installWorksReplay, ACTIONS } from './replay.mjs';
 import { CLIPS } from './clip-scripts.mjs';
 import { MAPS, DOOR_TABLE } from '../../js/works/room-maps.js';
@@ -38,7 +41,11 @@ const GAL = out('gallery'), IMG = join(GAL, 'img');
 const VIEW = { width: 1440, height: 810 };
 const T = 16;
 const shotsPath = join(GAL, 'shots.json');
-const shots = existsSync(shotsPath) ? JSON.parse(readFileSync(shotsPath, 'utf8')).shots.filter(s => !ONLY.includes(s.group)) : [];
+let shots = [];
+if (existsSync(shotsPath)) {
+  try { shots = JSON.parse(readFileSync(shotsPath, 'utf8')).shots.filter(s => !ONLY.includes(s.group)); }
+  catch (e) { console.error(`gallery: dist/works/gallery/shots.json is not valid JSON (${e.message}); fix it or delete it and re-run`); process.exit(1); }
+}
 const problems = [];
 const save = (group, file, buf, meta) => {
   const p = join(IMG, file);

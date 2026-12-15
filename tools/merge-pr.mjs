@@ -14,6 +14,17 @@
 // The owner's own PR merges with `--admin` (it needs no approval), contributors' PRs without it. See AGENTS.md.
 import { execFileSync, spawnSync } from 'node:child_process';
 
+// One plain named line when gh/git fails (a PR that does not exist, no gh on PATH, no
+// network label from GitHub itself), never an execFileSync stack trace (D3-11).
+const plain = e => {
+  const s = e && e.stderr ? String(e.stderr).trim() : String((e && e.message) || e);
+  const l = s.split('\n').filter(x => x.trim() && !/^\s+at\s/.test(x) && !/^Command failed:/.test(x));
+  return l[0] || 'internal error';
+};
+const guardFail = e => { console.error(`merge-pr: ${plain(e)}`); process.exit(1); };
+process.on('uncaughtException', guardFail);
+process.on('unhandledRejection', guardFail);
+
 const n = process.argv[2];
 const dry = process.argv.includes('--dry-run');
 const reviewed = process.argv.includes('--reviewed');
