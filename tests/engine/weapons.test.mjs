@@ -59,9 +59,9 @@ for (const id of ['pistol', 'sniper']) {
   });
 }
 
-test('weapon balance: pistol 2 rounds (1 dmg), sniper stronger than pistol, full MG mag = 7 dmg', () => {
+test('weapon balance: pistol 2 rounds (3 dmg), sniper stronger than pistol, full MG mag = 7 dmg', () => {
   assert.equal(PISTOL.rounds, 2);
-  assert.equal(PISTOL.damage, 1);
+  assert.equal(PISTOL.damage, 3);
   assert.ok(SNIPER.damage > PISTOL.damage, 'sniper deals more damage than pistol');
   assert.ok(Math.abs(MACHINEGUN.rounds * MACHINEGUN.damage - 7) < 1e-9, 'full MG mag equals 7 damage');
   assert.ok(PISTOL.reload >= 1.4 && SNIPER.reload >= 2.0 && MACHINEGUN.reload >= 0.08 && RPG.cooldown >= 1.4, 'doubled recharge/cooldown');
