@@ -3,7 +3,17 @@ import { frameAt, drawSprite, drawPivoted } from '../core/art.js';
 import { FX } from '../core/fx.js';
 
 const DURATION = { fx_explosion: 0.45, fx_dust: 0.25, fx_muzzle: 0.08, fx_sparkle: 0.4, fx_deflect: 0.15, fx_pogo: 0.2 };
-const MAX_PARTICLES = 600;
+// Every effect list is capped alike (R2-4): particles always were, but anims/ghosts/lines
+// grew without bound between updates, so a per-step spawner would raise render cost linearly
+// with no valve. The oldest entry drops first, as particles already did.
+const MAX_EFFECTS = 600;
+// A line renders one pixel per step along its length; cap the steps so one very long line
+// cannot become a per-frame cost bomb either (longest legitimate tracer is a room diagonal).
+const MAX_LINE_STEPS = 4096;
+function pushCapped(list, item) {
+  if (list.length >= MAX_EFFECTS) list.shift();
+  list.push(item);
+}
 const PIVOTED = new Set(['fx_muzzle']);
 const GHOST_LIFE = 0.15;
 const GHOST_ALPHA = 0.4;
@@ -26,20 +36,21 @@ export class Effects {
   }
 
   line(x0, y0, x1, y1, life, color) {
-    this.lines.push({ x0, y0, x1, y1, life, max: life, color });
+    pushCapped(this.lines, { x0, y0, x1, y1, life, max: life, color });
   }
 
   spawn(sprite, x, y, { flip = false, ang = 0 } = {}) {
-    this.anims.push({ sprite, x, y, flip, ang, t: 0, dur: DURATION[sprite] });
+    // Unknown names have no duration: frameAt would hand render() undefined and crash it.
+    if (!(sprite in DURATION)) return;
+    pushCapped(this.anims, { sprite, x, y, flip, ang, t: 0, dur: DURATION[sprite] });
   }
 
   particle(x, y, vx, vy, life, color, grav = 0) {
-    if (this.particles.length >= MAX_PARTICLES) this.particles.shift();
-    this.particles.push({ x, y, vx, vy, life, max: life, color, grav });
+    pushCapped(this.particles, { x, y, vx, vy, life, max: life, color, grav });
   }
 
   ghost(img, cx, bottom, flip) {
-    this.ghosts.push({ img, cx, bottom, flip, life: GHOST_LIFE });
+    pushCapped(this.ghosts, { img, cx, bottom, flip, life: GHOST_LIFE });
   }
 
   addShake(amount) {
@@ -75,7 +86,7 @@ export class Effects {
     for (const l of this.lines) {
       g.globalAlpha = Math.max(0, l.life / l.max) * 0.8;
       g.fillStyle = l.color;
-      const dx = l.x1 - l.x0, dy = l.y1 - l.y0, n = Math.max(1, Math.ceil(Math.hypot(dx, dy)));
+      const dx = l.x1 - l.x0, dy = l.y1 - l.y0, n = Math.min(MAX_LINE_STEPS, Math.max(1, Math.ceil(Math.hypot(dx, dy))));
       for (let i = 0; i <= n; i++) g.fillRect(Math.round(l.x0 + dx * i / n), Math.round(l.y0 + dy * i / n), 1, 1);
     }
     g.globalAlpha = 1;
