@@ -507,25 +507,59 @@ function drawAmbient(g, st, t, cam) {
 }
 
 // --- vignette (screen space, low-res view, after the world) -------------------------------------
+// Elliptical falloff, not the old circle: normalised distance d is 0 at the centre, 1 at every
+// edge midpoint and ~1.41 at the corners, so darkening can start late (d=0.7) and still reach
+// most of its strength in the corners while edge midpoints — where doors, incoming foes and
+// floor hazards appear — stay under a 0.085 alpha cap in every direction (0.07 in the default
+// A; see tests/works/view/lighting-vignette.test.mjs). The old circle (inner r 0.45*H, outer
+// r 0.62*W) put 0.22 alpha on the left/right edges in A and measurably cut baked-hazard
+// contrast (A6/A8 spikes lost ~40%). Gameplay sprites are drawn after this (renderer.js), so
+// they are never darkened at any strength; only backdrop and baked terrain sit under it.
+export const VIGNETTE_SHAPE = { start: 0.7, end: 1.6 };
+export function vignetteAlphaAt(x, y, w, h, k) {
+  if (!(k > 0) || !(w > 0) || !(h > 0)) return 0;
+  const nx = (x - w / 2) / (w / 2), ny = (y - h / 2) / (h / 2);
+  const d = Math.sqrt(nx * nx + ny * ny);
+  const t = Math.min(1, Math.max(0, (d - VIGNETTE_SHAPE.start) / (VIGNETTE_SHAPE.end - VIGNETTE_SHAPE.start)));
+  return k * t * t * (3 - 2 * t); // smoothstep: no visible band where the falloff starts
+}
 let vignetteCache = null;
-export function drawVignette(g) {
-  if (!ENV_OPTS.vignette) return;
-  const k = direction().vignette;
-  if (k <= 0) return;
-  const id = `${VIEW_W}x${VIEW_H}|${k}`;
-  if (!vignetteCache || vignetteCache.id !== id) {
-    const c = makeCanvas(VIEW_W, VIEW_H), vg = c.getContext('2d');
-    // Guard the returned gradient too: canvas-like contexts without gradient support
-    // (the Node test harness) hand back undefined instead of throwing.
-    const grad = vg.createRadialGradient && vg.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.45, VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.62);
+function bakeVignette(k) {
+  const c = makeCanvas(VIEW_W, VIEW_H), vg = c.getContext('2d');
+  let baked = false;
+  if (typeof ImageData !== 'undefined' && vg && typeof vg.putImageData === 'function') {
+    try {
+      const img = new ImageData(VIEW_W, VIEW_H), data = img.data;
+      for (let y = 0; y < VIEW_H; y++) for (let x = 0; x < VIEW_W; x++) {
+        // RGB stay 0 (fresh ImageData); only the alpha channel carries the falloff.
+        data[(y * VIEW_W + x) * 4 + 3] = Math.round(255 * vignetteAlphaAt(x, y, VIEW_W, VIEW_H, k));
+      }
+      vg.putImageData(img, 0, 0);
+      baked = true;
+    } catch { baked = false; }
+  }
+  if (!baked) {
+    // Fallback for contexts without ImageData (the Node test harness, some tooling canvases):
+    // a radial gradient whose radii approximate the same caps — edge midpoints (r=240 at
+    // 480x270) sit at ~26% of the strength, corners (r=275) at ~89%, top/bottom at 0.
+    // Guard the returned gradient too: canvas-like contexts without gradient support hand
+    // back undefined instead of throwing.
+    const grad = vg.createRadialGradient && vg.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.47, VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.585);
     if (grad && grad.addColorStop) {
       grad.addColorStop(0, 'rgba(0,0,0,0)');
       grad.addColorStop(1, `rgba(0,0,0,${k})`);
       vg.fillStyle = grad;
       vg.fillRect(0, 0, VIEW_W, VIEW_H);
     }
-    vignetteCache = { id, c };
   }
+  return c;
+}
+export function drawVignette(g) {
+  if (!ENV_OPTS.vignette) return;
+  const k = direction().vignette;
+  if (k <= 0) return;
+  const id = `${VIEW_W}x${VIEW_H}|${k}`;
+  if (!vignetteCache || vignetteCache.id !== id) vignetteCache = { id, c: bakeVignette(k) };
   g.drawImage(vignetteCache.c, 0, 0);
 }
 

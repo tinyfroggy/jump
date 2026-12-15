@@ -6,7 +6,7 @@ import { ART, drawSprite } from '../core/art.js';
 import { homeScene } from './home-scene.js';
 import { PARALLAX_MARGIN as M } from '../env/scene.js';
 import { hash01 } from '../env/rng.js';
-import { ENV_OPTS } from '../env/env.js';
+import { ENV_OPTS, drawVignette } from '../env/env.js';
 
 export function drawHome(g, t) {
   const still = ENV_OPTS.reduceMotion, tt = still ? 0 : t;
@@ -25,6 +25,9 @@ export function drawHome(g, t) {
   }
   g.globalAlpha = 1;
   g.drawImage(built.wall, 0, 0);
+  // Same place as the Works title: over the backdrop, before the hero, so the Vignette
+  // setting frames this scene too without ever darkening the character or the menu.
+  drawVignette(g);
   // The hero, facing the menu. Idle breathing unless motion is reduced.
   // The title portrait (40x56, same character as the 16x18 game sprite) if baked, else the idle sprite.
   const big = ART.hero_title && ART.hero_title.length && ART.hero_title[0].width > 20;

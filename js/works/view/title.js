@@ -3,7 +3,7 @@
 import { VIEW_W, VIEW_H } from '../../config.js';
 import { ART, drawSprite, makeCanvas } from '../../core/art.js';
 import { hash01, makeRng } from '../../env/rng.js';
-import { ENV_OPTS } from '../../env/env.js';
+import { ENV_OPTS, drawVignette } from '../../env/env.js';
 
 export const TITLE_SCENE = {
   ledge: { x: 285, y: 224, w: 195 },
@@ -366,6 +366,10 @@ export function drawWorksTitle(g, t) {
   // setting needs no rebake. The hero and lamp drawn after it stay at full contrast, like
   // actors over a room's veil (R2-3).
   if (ENV_OPTS.highContrast) { g.fillStyle = '#090c20a6'; g.fillRect(0, 0, VIEW_W, VIEW_H); }
+  // The vignette setting frames the title backdrop too (it did nothing here before: paired
+  // on/off title captures were pixel-identical). Over the baked backdrop only — the hero and
+  // lamp drawn below stay at full contrast, like actors over a room's vignette.
+  drawVignette(g);
   const { box } = pen(g),
     { hero, lamp, ledge, shaft } = TITLE_SCENE;
   for (let j = 0; j < 10; j++) {

@@ -4,21 +4,26 @@
 // with ?artdir=A|B|C for comparison (never saved).
 import { ZONE_PALETTES } from './palettes.js';
 
+// Vignette strengths (owner-approved lighting pass, 2026-12-15): lowered from 0.32/0.22/0.40
+// because the old circular gradient put ~2/3 of the strength on the left/right edge midpoints,
+// where doors, incoming foes and floor hazards are. With the elliptical shape in env.js these
+// give (default A) ~0.06 alpha at edge midpoints and ~0.22 at corners: the framing stays in
+// the corners, the edges stay readable. Pinned in tests/works/view/lighting-vignette.test.mjs.
 export const DIRECTIONS = {
   A: {
     id: 'A', name: 'Ember Gothic',
     pitch: 'Cold stone in shadow, warm forge light in pools. Rich, layered, a lived-in ruin.',
-    sat: 1, contrast: 1, warm: 0, fog: 0.34, lightGain: 1, density: 1, vignette: 0.32, shafts: 0.5, farDim: 0.5, midDim: 0.25,
+    sat: 1, contrast: 1, warm: 0, fog: 0.34, lightGain: 1, density: 1, vignette: 0.25, shafts: 0.5, farDim: 0.5, midDim: 0.25,
   },
   B: {
     id: 'B', name: 'Ashen Restraint',
     pitch: 'Near-monochrome ash and iron; one accent light per zone. Quiet, severe, maximum readability.',
-    sat: 0.42, contrast: 0.9, warm: 0, fog: 0.46, lightGain: 0.55, density: 0.6, vignette: 0.22, shafts: 0, farDim: 0.62, midDim: 0.35,
+    sat: 0.42, contrast: 0.9, warm: 0, fog: 0.46, lightGain: 0.55, density: 0.6, vignette: 0.17, shafts: 0, farDim: 0.62, midDim: 0.35,
   },
   C: {
     id: 'C', name: 'Stained Liturgy',
     pitch: 'Saturated zone colour, coloured light shafts and stained glass. Theatrical, a cathedral-foundry.',
-    sat: 1.35, contrast: 1.08, warm: 0.06, fog: 0.26, lightGain: 1.35, density: 1.2, vignette: 0.4, shafts: 1, farDim: 0.42, midDim: 0.2,
+    sat: 1.35, contrast: 1.08, warm: 0.06, fog: 0.26, lightGain: 1.35, density: 1.2, vignette: 0.31, shafts: 1, farDim: 0.42, midDim: 0.2,
   },
 };
 export const DEFAULT_DIRECTION = 'A';
