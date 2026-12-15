@@ -188,7 +188,12 @@ export class WorksLevel extends RoomLevel {
 // def.entries[from] = [col, row] (the feet cell), else the first floor just inside the opening.
 export function entrySpawn(info, from) {
   const ex = info.def.entries && info.def.entries[from];
-  if (ex) return { x: ex[0] * TILE + TILE / 2, bottom: (ex[1] + 1) * TILE };
+  // A saved entry is [col, row] of whole tiles inside the room; anything else (hand-saved
+  // data the gates did not see) falls through to the door's own landing instead of
+  // spawning the player outside the room or at NaN (E4-5).
+  if (Array.isArray(ex) && ex.length >= 2 && Number.isInteger(ex[0]) && Number.isInteger(ex[1])
+    && ex[0] >= 0 && ex[1] >= 0 && ex[0] < info.cols && ex[1] < info.rows)
+    return { x: ex[0] * TILE + TILE / 2, bottom: (ex[1] + 1) * TILE };
   const d = info.links[from], map = info.def.map;
   if (!d) return null;
   const solid = (c, r) => r < 0 || c < 0 || r >= info.rows || c >= info.cols || SOLIDS.has(map[r][c]) || '^v<>~'.includes(map[r][c]);

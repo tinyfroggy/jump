@@ -278,7 +278,40 @@ export function checkArt(R, errors) {
     // One of the game's bosses in a new room (the Room editor's Boss setting).
     if (def && def.boss != null && !GAME_BOSSES.includes(def.boss)) errors.push(`${id}: unknown boss '${def.boss}'`);
     if (def && def.traps != null) errors.push(...trapErrors(id, def.traps, R[id]));
+    if (def && def.entries != null) errors.push(...entryErrors(id, def, R));
+    if (def) errors.push(...paramErrors(id, def));
   }
+  for (const [id, def] of Object.entries(isObj(CUSTOM.overrides) ? CUSTOM.overrides : {}))
+    if (def) errors.push(...paramErrors(id, def));
+}
+
+// A room's params lists (one setting per glyph in reading order, js/works/run.js): every
+// named value is a list. A bare string or object here made the game's spawn/read code and
+// the Text editor read it as characters or keys instead of entries (E4-7).
+export function paramErrors(id, def) {
+  const out = [];
+  if (def.params == null) return out;
+  if (!isObj(def.params)) return [`${id}: params must be an object of named lists`];
+  for (const [k, v] of Object.entries(def.params))
+    if (k.length === 1 && v !== undefined && !Array.isArray(v)) out.push(`${id}: params.${k} must be a list (one setting per ${k} in reading order)`);
+  return out;
+}
+
+// A new room's entries (where the player lands entering from another room): [col, row] of
+// whole tiles inside the room, keyed by a room on the same map (E4-5). Anything else was
+// stored unchecked and spawned the player outside the room (or at NaN).
+export function entryErrors(id, def, R) {
+  const out = [];
+  if (!isObj(def.entries)) return [`${id}: entries must be an object like { A2: [18, 114] }`];
+  const g = R && R[id];
+  for (const [from, ex] of Object.entries(def.entries)) {
+    const where = `${id}: entries[${from}]`;
+    if (!RECTS[from]) { out.push(`${where}: unknown room '${from}'`); continue; }
+    if (worldOf(from) !== worldOf(id)) { out.push(`${where}: '${from}' is on a different map`); continue; }
+    if (!Array.isArray(ex) || ex.length !== 2 || !ex.every(Number.isInteger)) { out.push(`${where}: must be [col, row] whole tiles`); continue; }
+    if (g && (ex[0] < 0 || ex[1] < 0 || ex[0] >= g.w || ex[1] >= g.h)) out.push(`${where}: [${ex[0]}, ${ex[1]}] is outside the room (${g.w} x ${g.h})`);
+  }
+  return out;
 }
 
 // A new room's trap machines (the Room editor's Traps settings; js/works/world/traps.js reads this

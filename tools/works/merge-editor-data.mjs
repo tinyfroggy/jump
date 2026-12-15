@@ -55,7 +55,7 @@ const readAdded = text => {
   // layers naming rooms that are neither are refused up front (E3-11), not at save time.
   const shippedTrue = Object.keys(RECTS).filter(id => !(base.rooms || {})[id]);
   const knownCheck = candidate => {
-    const errs = validateShareData(candidate, { shippedRooms: shippedTrue, knownRooms: [...shippedTrue, ...Object.keys(base.rooms || {})], knownSprites: Object.keys(base.sprites || {}) });
+    const errs = validateShareData(candidate, { shippedRooms: shippedTrue, knownRooms: [...shippedTrue, ...Object.keys(base.rooms || {})], knownSprites: Object.keys(base.sprites || {}), knownBlocks: Object.keys(base.blocks || {}) });
     if (errs.length) throw new Error(errs.join('\n'));
   };
   const shared = parseShareFile(body);
@@ -67,7 +67,7 @@ const readAdded = text => {
   const hasSection = isObj(parsed) && (KEYS.slice(1).some(k => k in parsed));
   if (!hasSection) throw new Error('that is not editor data: it has no rooms, drawings, enemies, blocks or doors to add');
   if (parsed.version !== undefined && parsed.version !== 1) throw new Error(shared.errors[0] || 'that file version is broken');
-  const errors = validateShareData(parsed);
+  const errors = validateShareData(parsed, { knownBlocks: Object.keys(base.blocks || {}) });
   if (errors.length) throw new Error(errors.join('\n'));
   // Sections present but holding nothing ({"rooms":{}}) add no work: refuse them plainly
   // instead of reporting a successful empty merge (E3-11), as parseShareFile does.

@@ -1587,7 +1587,7 @@ async function importJson() {
   // The shipped rooms are known here, so doors/overrides/art layers naming rooms that are
   // neither shipped nor in the file are refused at this gate — before Replace can swap any
   // in-memory rooms (E3-11).
-  const parsed = parseShareFile(text, { shippedRooms: shippedIds(), knownRooms: allIds(), knownSprites: Object.keys(data.sprites || {}) });
+  const parsed = parseShareFile(text, { shippedRooms: shippedIds(), knownRooms: allIds(), knownSprites: Object.keys(data.sprites || {}), knownBlocks: Object.keys(data.blocks || {}) });
   if (!parsed.ok) return toast(parsed.errors.join('\n'), 6000);
   const d = parsed.data;
   const dlg = $('#dlg'), close = () => dlg.close();

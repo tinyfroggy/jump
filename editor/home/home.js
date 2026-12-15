@@ -192,7 +192,17 @@ function previewDialog(parsed) {
 async function openSharedMap() {
   const text = await pickFile('.jump-map.json,.json,application/json');
   if (!text) return;
-  const parsed = parseShareFile(text);
+  // With this copy's own rooms, drawings and blocks known, the preview refuses what the
+  // save checks would refuse (E4-4), instead of showing a fine preview for a broken file.
+  let mine = null, shippedRooms = null;
+  try { mine = await loadData(); } catch { /* preview still works with the game's own rooms */ }
+  try { shippedRooms = Object.keys((await import('../../js/works/world/layout.js')).RECTS).filter(id => !(mine && mine.rooms && mine.rooms[id])); } catch { shippedRooms = null; }
+  const parsed = parseShareFile(text, {
+    shippedRooms: shippedRooms || undefined,
+    knownRooms: [...(shippedRooms || []), ...Object.keys((mine && mine.rooms) || {})],
+    knownSprites: Object.keys((mine && mine.sprites) || {}),
+    knownBlocks: Object.keys((mine && mine.blocks) || {}),
+  });
   if (!parsed.ok) {
     const dlg = document.createElement('dialog');
     dlg.append(h('h3', {}, 'Open a shared map'),

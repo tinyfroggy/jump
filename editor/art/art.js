@@ -911,7 +911,7 @@ async function importJson() {
   // broken or unrelated file is refused with a plain message and imports nothing. A single
   // drawing file (one palette + frames) still imports as before.
   let d;
-  const parsed = parseShareFile(text);
+  const parsed = parseShareFile(text, { knownSprites: Object.keys(data.sprites || {}), knownBlocks: Object.keys(data.blocks || {}) });
   if (parsed.ok) d = parsed.data;
   else {
     let raw = null;

@@ -7,7 +7,16 @@
 // no e-mail addresses. The author nickname is only ever what the user typed in the dialog.
 // summarizeData(data) counts rooms, drawings and enemies for the preview.
 // Pure data in/out (also used by tests in Node); DOM is only touched by askShareDetails()
-// and downloadShareFile(), which are only called in the browser.
+// and downloadShareFile(), which are only called in the browser. The catalogues below are
+// the game's own (js/works/custom/custom.js and friends), read so this preview gate can
+// refuse what the author gate would refuse at save, instead of showing a fine preview for
+// a file the whole of which then fails to save (E4-4).
+import { FOE_BASES, BLOCK_BASES, GAME_BOSSES, WORLD_RE } from '../../js/works/custom/custom.js';
+import { animErrors } from '../../js/works/custom/art-anim.js';
+import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
+import { roomSoundErrors } from '../../js/works/world/room-sound.js';
+import { RECTS } from '../../js/works/world/layout.js';
+import { EFFECTS } from '../../js/works/art/astra/library.js';
 
 export const SHARE_KIND = 'jump-shared-map';
 export const SHARE_FORMAT = 1;
@@ -113,13 +122,97 @@ const validRects = rects => Array.isArray(rects) && rects.length > 0
 const framesBroken = frames => !Array.isArray(frames) || !frames.length
   || frames.some(f => !Array.isArray(f) || !f.length || f.some(r => typeof r !== 'string' || !r.length || r.length !== f[0].length))
   || frames.some(f => f[0].length !== frames[0][0].length || f.length !== frames[0].length);
+// A room's tile size from its cell rects (30 x 17 tiles a cell, layout.js); null when unknown.
+const tileSize = rects => validRects(rects)
+  ? { cols: (Math.max(...rects.map(x => x[0] + x[2])) - Math.min(...rects.map(x => x[0]))) * 30, rows: (Math.max(...rects.map(x => x[1] + x[3])) - Math.min(...rects.map(x => x[1]))) * 17 }
+  : null;
+const rectsOverlap = (ra, rb) => Array.isArray(ra) && Array.isArray(rb)
+  && ra.some(([x, y, w, h]) => rb.some(([X, Y, W, H]) => x < X + W && x + w > X && y < Y + H && y + h > Y));
+// The shared wall of two rooms' rects, as the author tool computes it (orient 'V'|'H' only
+// that kind); null when they share none.
+function sharedWallOf(ra, rb, orient) {
+  const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i);
+  for (const [ax, ay, aw, ah] of ra) for (const [bx, by, bw, bh] of rb) {
+    if (orient !== 'H' && (ax + aw === bx || bx + bw === ax)) {
+      const y0 = Math.max(ay, by), y1 = Math.min(ay + ah, by + bh);
+      if (y1 > y0) return { orient: 'V', cells: range(y0, y1) };
+    }
+    if (orient !== 'V' && (ay + ah === by || by + bh === ay)) {
+      const x0 = Math.max(ax, bx), x1 = Math.min(ax + aw, bx + bw);
+      if (x1 > x0) return { orient: 'H', cells: range(x0, x1) };
+    }
+  }
+  return null;
+}
+// A boss fight plan, as checkFight in tools/works/custom-apply.mjs judges it; [] when fine.
+function fightErrors(f, glyph) {
+  const out = [], where = `Enemy ${glyph} is broken: its boss fight plan`;
+  if (!f.boss) return [`${where} is only for a boss.`];
+  const fight = f.fight;
+  if (!isObj(fight) || !Array.isArray(fight.phases) || fight.phases.length < 1 || fight.phases.length > BOSS_FIGHT_LIMITS.maxPhases)
+    return [`${where} needs 1 to ${BOSS_FIGHT_LIMITS.maxPhases} phases.`];
+  let prev = Infinity;
+  fight.phases.forEach((p, i) => {
+    const at = `${where}, phase ${i + 1}`;
+    if (!isObj(p)) { out.push(`${at} is broken.`); return; }
+    if (!Number.isFinite(p.from)) out.push(`${at} needs a start health fraction.`);
+    else {
+      if (i === 0 && p.from !== 1) out.push(`${at} must start at full health.`);
+      if (i > 0 && !(p.from >= BOSS_FIGHT_LIMITS.minFrom && p.from <= BOSS_FIGHT_LIMITS.maxFrom)) out.push(`${at} starts at a health fraction outside ${BOSS_FIGHT_LIMITS.minFrom} to ${BOSS_FIGHT_LIMITS.maxFrom}.`);
+      if (!(p.from < prev)) out.push(`${at} phases must start at lower health each time.`);
+      prev = p.from;
+    }
+    if (!Array.isArray(p.moves) || !p.moves.length) { out.push(`${at} needs moves.`); return; }
+    if (p.moves.length > BOSS_FIGHT_LIMITS.maxMoves) out.push(`${at} has too many moves.`);
+    p.moves.forEach((mv, j) => {
+      const mat = `${at}, move ${j + 1}`;
+      if (!isObj(mv)) { out.push(`${mat} is broken.`); return; }
+      const spec = BOSS_MOVES[mv.move];
+      if (!spec) { out.push(`${mat} names an unknown move '${mv.move}'.`); return; }
+      if (spec.nLabel) {
+        if (mv.n != null && (!(spec.integer ? Number.isInteger(mv.n) : Number.isFinite(mv.n)) || mv.n < spec.min || mv.n > spec.max))
+          out.push(`${mat} count must be ${spec.min} to ${spec.max}.`);
+      } else if (mv.n != null) out.push(`${mat} takes no count.`);
+      if (mv.wait != null && !(Number.isFinite(mv.wait) && mv.wait >= 0 && mv.wait <= BOSS_FIGHT_LIMITS.maxPause))
+        out.push(`${mat} pause must be 0 to ${BOSS_FIGHT_LIMITS.maxPause} seconds.`);
+    });
+  });
+  return out;
+}
+// A new room's trap machines, as trapErrors in tools/works/custom-apply.mjs judges them.
+function trapShareErrors(id, traps, size) {
+  const out = [], where = `New room ${id} has broken traps:`;
+  if (!Array.isArray(traps)) return [`${where} they should be a list of trap machines.`];
+  const cols = size ? size.cols : Infinity, rows = size ? size.rows : Infinity;
+  const inRoom = (v, max) => Number.isFinite(v) && v >= 0 && v <= max;
+  traps.forEach((t, i) => {
+    const at = `${where} trap ${i + 1}`;
+    if (!isObj(t)) { out.push(`${at} is broken.`); return; }
+    if (!['metronome', 'lantern', 'bell'].includes(t.kind)) { out.push(`${at} unknown trap kind '${t.kind}'.`); return; }
+    if (!inRoom(t.c, cols) || !inRoom(t.r, rows)) out.push(`${at} its place is outside the room.`);
+    if (t.kind === 'metronome') {
+      if (!Number.isInteger(t.row) || t.row < 0 || t.row >= rows) out.push(`${at} the spike row must be a row of the room.`);
+      if (!Array.isArray(t.bands) || !t.bands.length) out.push(`${at} needs spike bands.`);
+      else for (const b of t.bands)
+        if (!Array.isArray(b) || b.length !== 2 || !Number.isInteger(b[0]) || !Number.isInteger(b[1]) || b[0] < 0 || b[1] >= cols || b[1] <= b[0])
+          out.push(`${at} bad spike band ${JSON.stringify(b)}.`);
+    }
+    if (t.kind === 'lantern') {
+      const p = t.panes || {};
+      if (!Number.isInteger(p.c0) || !Number.isInteger(p.c1) || !Number.isInteger(p.r) || !Number.isInteger(p.w)
+        || p.c0 < 0 || p.c1 >= cols || p.c1 < p.c0 || p.r < 0 || p.r >= rows || p.w < 1)
+        out.push(`${at} its panes are broken.`);
+    }
+  });
+  return out;
+}
 
 // Structural and self-contained semantic checks on editor data. Returns plain-English
 // problems ([] means fine). Callers that know the shipped rooms may pass
 // { shippedRooms, knownRooms }: door endpoints, overrides and art-layer rooms are then
 // checked against them (E3-11); without them only the room-id pattern is checked, since a
 // door to a shipped room (A3) is legitimate in a file that does not carry that room.
-export function validateShareData(data, { shippedRooms, knownRooms, knownSprites } = {}) {
+export function validateShareData(data, { shippedRooms, knownRooms, knownSprites, knownBlocks } = {}) {
   const errors = [];
   if (!isObj(data)) return ['That file does not hold editor work.'];
   // A "__proto__" key anywhere (a hand-made file) must be refused, never stored.
@@ -141,6 +234,22 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
   const drawingThere = n => !spriteKnown || spriteKnown.has(n);
   const knownBase = knownRooms || shippedRooms;
   const known = knownBase ? new Set([...knownBase, ...(isObj(data.rooms) ? Object.keys(data.rooms) : []), ...(isObj(data.overrides) ? Object.keys(data.overrides) : [])]) : null;
+  // Blocks a scenery tile may name: this file's, plus the caller's own when it says which.
+  const blockThere = new Set([...(knownBlocks || []), ...(isObj(data.blocks) ? Object.keys(data.blocks) : [])]);
+  const shippedSet = shippedRooms ? new Set(shippedRooms) : null;
+  // A room's place and map for the door checks: its rects in this file, else a shipped
+  // room's rects from the game layout (shipped rooms keep their rects in every copy).
+  const roomRectsOf = id => {
+    const r = isObj(data.rooms) && data.rooms[id];
+    if (r && validRects(r.rects)) return r.rects;
+    return (shippedSet && shippedSet.has(id) && RECTS[id]) || null;
+  };
+  const roomWorldOf = id => {
+    const r = isObj(data.rooms) && data.rooms[id];
+    if (r && typeof r.world === 'string' && WORLD_RE.test(r.world) && r.world !== 'main') return r.world;
+    if (r && (r.world === undefined || (typeof r.world === 'string' && WORLD_RE.test(r.world)))) return 'main';
+    return (shippedSet && shippedSet.has(id)) ? 'main' : null;
+  };
   if (Array.isArray(data.doors)) {
     data.doors.forEach((d, i) => {
       if (!Array.isArray(d) || d.length < 2 || typeof d[0] !== 'string' || typeof d[1] !== 'string' || BAD_ROOM_IDS.has(d[0]) || BAD_ROOM_IDS.has(d[1]))
@@ -153,12 +262,34 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
         errors.push(`Door ${i + 1} is broken: it names a room that does not exist.`);
       else if (d[2] !== undefined && !isObj(d[2]))
         errors.push(`Door ${i + 1} is broken: its settings should be a list of name-and-value pairs.`);
-      else if (isObj(d[2])) {
+      else if (d[2] === undefined || isObj(d[2])) {
+        const o = d[2] || {};
         for (const k of ['cell', 'off', 'size']) {
-          const v = d[2][k];
+          const v = o[k];
           if (v == null) continue;
-          if (!Number.isInteger(v) || (k === 'size' ? v < 1 : v < 0))
-            errors.push(`Door ${i + 1} is broken: its ${k} should be a whole number (${k === 'size' ? 'at least 1' : '0 or more'}).`);
+          if (!Number.isInteger(v) || (k === 'size' ? v < 1 : k === 'off' ? v < 1 : v < 0))
+            errors.push(`Door ${i + 1} is broken: its ${k} should be a whole number (${k === 'cell' ? '0 or more' : 'at least 1'}).`);
+        }
+        // Against the shared wall itself, as the author tool checks (E4-4): the opening's
+        // cell must be a screen along the wall and its offset keep it inside that screen.
+        // Only where both rooms' places and map are known here; a door to a room only the
+        // recipient has cannot be judged in this file alone.
+        const ra = roomRectsOf(d[0]), rb = roomRectsOf(d[1]);
+        const wa = roomWorldOf(d[0]), wb = roomWorldOf(d[1]);
+        if (wa && wb && wa !== wb) errors.push(`Door ${i + 1} is broken: the rooms are on different maps.`);
+        else if (ra && rb) {
+          const w = sharedWallOf(ra, rb, o.orient === 'V' || o.orient === 'H' ? o.orient : undefined);
+          if (!w) errors.push(`Door ${i + 1} is broken: ${d[0]} and ${d[1]} do not share a wall.`);
+          else {
+            const vert = w.orient === 'V', size = o.size != null ? o.size : 4;
+            const cellIdx = o.cell != null ? o.cell : (vert ? w.cells.length - 1 : 0);
+            const off = o.off != null ? o.off : (vert ? 12 : 13);
+            const cellLen = vert ? 17 : 30;
+            if (Number.isInteger(cellIdx) && (cellIdx < 0 || cellIdx >= w.cells.length))
+              errors.push(`Door ${i + 1} is broken: its cell ${cellIdx} is not a screen along the shared wall.`);
+            else if (Number.isInteger(off) && Number.isInteger(size) && size >= 1 && (off < 1 || off > cellLen - size - 1))
+              errors.push(`Door ${i + 1} is broken: its off ${off} puts the opening outside its screen along the wall.`);
+          }
         }
       }
     });
@@ -199,12 +330,53 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
       for (const row of r.map) { if (typeof row !== 'string') continue; for (const ch of row) if (!TILE_GLYPHS.has(ch) && badGlyph === null) badGlyph = ch; }
       if (badGlyph !== null) errors.push(`New room ${id} has an unknown tile character '${badGlyph}' in its map.`);
     }
+    if (shippedSet && shippedSet.has(id)) errors.push(`New room ${id} cannot be used: a shipped room already has this id.`);
+    if (r.world !== undefined && (typeof r.world !== 'string' || !WORLD_RE.test(r.world)))
+      errors.push(`New room ${id} is broken: its map name '${r.world}' must be lower-case letters, digits and dashes.`);
+    const roomWorld = (typeof r.world === 'string' && WORLD_RE.test(r.world) && r.world !== 'main') ? r.world : 'main';
+    if (r.start === true && roomWorld === 'main') errors.push(`New room ${id} is broken: only a separate map has a start room.`);
+    if (r.boss != null && !GAME_BOSSES.includes(r.boss)) errors.push(`New room ${id} is broken: unknown boss '${r.boss}'.`);
+    errors.push(...roomSoundErrors(id, r));
+    const size = tileSize(r.rects) || (Array.isArray(r.map) && r.map.length && r.map.every(row => typeof row === 'string') ? { cols: r.map[0].length, rows: r.map.length } : null);
+    if (r.traps != null) errors.push(...trapShareErrors(id, r.traps, size));
     if (r.entries !== undefined && !isObj(r.entries)) errors.push(`New room ${id} is broken: its entries should be a list of named things.`);
+    else if (isObj(r.entries)) for (const [from, ex] of Object.entries(r.entries)) {
+      const where = `New room ${id} entry from ${from}`;
+      if (!ROOM_ID_RE.test(from)) errors.push(`${where} is broken: '${from}' is not a room name.`);
+      else if (known && !known.has(from)) errors.push(`${where} is broken: no room called '${from}'.`);
+      else if (!Array.isArray(ex) || ex.length !== 2 || !ex.every(Number.isInteger))
+        errors.push(`${where} is broken: an entry should be two whole tile numbers [col, row].`);
+      else if (size && (ex[0] < 0 || ex[1] < 0 || ex[0] >= size.cols || ex[1] >= size.rows))
+        errors.push(`${where} is broken: [${ex[0]}, ${ex[1]}] is outside the room.`);
+    }
     if (r.params !== undefined && !isObj(r.params)) errors.push(`New room ${id} is broken: its settings (params) should be named values.`);
+    else if (isObj(r.params)) for (const [k, v] of Object.entries(r.params))
+      if (k.length === 1 && v !== undefined && !Array.isArray(v)) errors.push(`New room ${id} is broken: its settings (params.${k}) should be a list.`);
+  }
+  // Two new rooms on the same cells (same map), or a new room on a shipped room's cells:
+  // the author gate refuses the overlap, so the preview does too (E4-4).
+  if (isObj(data.rooms)) {
+    const list = Object.entries(data.rooms).filter(([, r]) => isObj(r) && validRects(r.rects));
+    const worldOfR = r => (typeof r.world === 'string' && WORLD_RE.test(r.world) && r.world !== 'main') ? r.world : 'main';
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++)
+      if (worldOfR(list[i][1]) === worldOfR(list[j][1]) && rectsOverlap(list[i][1].rects, list[j][1].rects))
+        errors.push(`New room ${list[i][0]} overlaps ${list[j][0]} on the map.`);
+    if (shippedSet) for (const [id, r] of list) {
+      if (worldOfR(r) !== 'main') continue;
+      for (const sid of shippedSet) if (sid !== id && RECTS[sid] && rectsOverlap(r.rects, RECTS[sid]))
+        errors.push(`New room ${id} overlaps shipped room ${sid} on the map.`);
+    }
   }
   if (isObj(data.overrides)) for (const [id, r] of Object.entries(data.overrides)) {
     checkMap(r, `Changed room ${id}`);
     if (isObj(r) && r.params !== undefined && !isObj(r.params)) errors.push(`Changed room ${id} is broken: its settings (params) should be named values.`);
+    else if (isObj(r) && isObj(r.params)) for (const [k, v] of Object.entries(r.params))
+      if (k.length === 1 && v !== undefined && !Array.isArray(v)) errors.push(`Changed room ${id} is broken: its settings (params.${k}) should be a list.`);
+    if (isObj(r) && Array.isArray(r.map) && r.map.every(row => typeof row === 'string') && RECTS[id]) {
+      const size = tileSize(RECTS[id]);
+      if (size && (r.map.length !== size.rows || r.map.some(row => row.length !== size.cols)))
+        errors.push(`Changed room ${id} has the wrong map size: for its place it must be ${size.cols} x ${size.rows} tiles.`);
+    }
   }
   if (isObj(data.foes)) for (const [g, f] of Object.entries(data.foes)) {
     if (!/^[1-9]$/.test(g)) errors.push(`Enemy ${g} is broken: enemy slots are numbered 1 to 9.`);
@@ -212,6 +384,12 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
     else if (f.sprite !== undefined && typeof f.sprite !== 'string') errors.push(`Enemy ${g} is broken: its drawing should be a name.`);
     else if (f.name !== undefined && typeof f.name !== 'string') errors.push(`Enemy ${g} is broken: its name should be text.`);
     else if (f.sprite && !drawingThere(f.sprite)) errors.push(`Enemy ${g} is broken: no drawing called '${f.sprite}'.`);
+    else if (!FOE_BASES.includes(f.base)) errors.push(`Enemy ${g} is broken: unknown behaviour '${f.base}'.`);
+    else if (f.size != null && !(Number.isInteger(f.size) && f.size >= 1 && f.size <= 4)) errors.push(`Enemy ${g} is broken: its size should be 1 to 4.`);
+    else if (f.hp != null && !(Number.isFinite(f.hp) && f.hp >= 1 && f.hp <= 999)) errors.push(`Enemy ${g} is broken: its health should be 1 to 999.`);
+    else if (f.speed != null && !(Number.isFinite(f.speed) && f.speed >= 0.5 && f.speed <= 2)) errors.push(`Enemy ${g} is broken: its speed should be 0.5 to 2.`);
+    else if (f.damage != null && !(Number.isInteger(f.damage) && f.damage >= 1 && f.damage <= 3)) errors.push(`Enemy ${g} is broken: its damage should be 1 to 3.`);
+    else if (f.fight != null) errors.push(...fightErrors(f, g));
   }
   if (isObj(data.sprites)) for (const [n, s] of Object.entries(data.sprites)) {
     if (n === '__proto__') continue; // already reported by the scan above
@@ -223,6 +401,7 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
       errors.push(`Drawing “${n}” has broken pictures.`);
     if (s.fps !== undefined && !(Number.isFinite(s.fps) && s.fps > 0))
       errors.push(`Drawing “${n}” has a broken speed (fps): it should be a number.`);
+    errors.push(...animErrors(n, s));
   }
   if (isObj(data.blocks)) for (const [n, b] of Object.entries(data.blocks)) {
     if (n === '__proto__') continue;
@@ -230,7 +409,8 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
     if (!isObj(b)) { errors.push(`Block “${n}” is broken.`); continue; }
     if (b.art !== undefined && typeof b.art !== 'string') errors.push(`Block “${n}” is broken: its drawing should be a name.`);
     else if (b.art && !drawingThere(b.art)) errors.push(`Block “${n}” is broken: no drawing called '${b.art}'.`);
-    if (b.base !== undefined && typeof b.base !== 'string') errors.push(`Block “${n}” is broken: its tile should be a character.`);
+    else if (!b.art) errors.push(`Block “${n}” is broken: it needs a drawing.`);
+    if (!BLOCK_BASES.includes(b.base)) errors.push(`Block “${n}” is broken: unknown tile behaviour '${b.base}'.`);
   }
   if (isObj(data.scenery)) for (const [id, sc] of Object.entries(data.scenery)) {
     if (BAD_ROOM_IDS.has(id)) continue;
@@ -242,20 +422,44 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
       errors.push(`${where} are broken: their pictures should be a list.`);
     if (Array.isArray(sc.items)) for (const it of sc.items) {
       if (!isObj(it)) continue;
-      if (it.layer !== undefined && !ITEM_LAYERS.includes(it.layer))
+      if (!ITEM_LAYERS.includes(it.layer))
         errors.push(`${where} are broken: a picture's layer should be sky, back or front.`);
-      for (const k of ['x', 'y', 'fps', 'scale', 'alpha', 'depth', 'repeat'])
+      for (const k of ['x', 'y'])
+        if (!Number.isFinite(it[k]))
+          errors.push(`${where} are broken: a picture needs a position (x and y numbers).`);
+      for (const k of ['fps', 'scale', 'alpha', 'depth', 'repeat'])
         if (it[k] !== undefined && !Number.isFinite(it[k]))
           errors.push(`${where} are broken: a picture's ${k} should be a number.`);
-      if (it.art && !it.effect && !drawingThere(it.art))
+      if (it.effect != null) {
+        if (typeof it.effect !== 'string' || !Object.hasOwn(EFFECTS, it.effect))
+          errors.push(`${where} are broken: unknown effect '${it.effect}'.`);
+        if (it.tint != null && (typeof it.tint !== 'string' || !/^#[0-9a-f]{6}$/i.test(it.tint)))
+          errors.push(`${where} are broken: a picture's tint should be a six-digit hex colour.`);
+        if (it.art != null && (typeof it.art !== 'string' || !drawingThere(it.art)))
+          errors.push(`${where} are broken: no drawing called '${it.art}'.`);
+      } else if (it.art && !drawingThere(it.art))
         errors.push(`${where} are broken: no drawing called '${it.art}'.`);
     }
+    if (sc.hideSky !== undefined && typeof sc.hideSky !== 'boolean') errors.push(`${where} are broken: hideSky should be true or false.`);
+    if (sc.hideWall !== undefined && typeof sc.hideWall !== 'boolean') errors.push(`${where} are broken: hideWall should be true or false.`);
+    if (sc.edgeShadows !== undefined && typeof sc.edgeShadows !== 'boolean') errors.push(`${where} are broken: edgeShadows should be true or false.`);
     if (sc.tiles !== undefined && (!isObj(sc.tiles) || Object.values(sc.tiles).some(v => typeof v !== 'string')))
       errors.push(`${where} are broken: their tiles should name blocks.`);
+    else if (isObj(sc.tiles)) {
+      const local = isObj(data.rooms) && data.rooms[id];
+      const size = tileSize((local && local.rects) || RECTS[id]);
+      for (const [at, name] of Object.entries(sc.tiles)) {
+        const m = /^(\d+),(\d+)$/.exec(at);
+        if (!m) errors.push(`${where} are broken: tile '${at}' is not a place in the room.`);
+        else if (size && (+m[1] >= size.cols || +m[2] >= size.rows)) errors.push(`${where} are broken: no block '${name}' at ${at}: that place is outside the room.`);
+        if (!blockThere.has(name)) errors.push(`${where} are broken: no block called '${name}' at ${at}.`);
+      }
+    }
   }
   if (isObj(data.reskins)) for (const [k, v] of Object.entries(data.reskins)) {
     if (k === '__proto__') continue;
-    if (typeof v !== 'string') errors.push(`Redrawn game art “${k}” is broken: it should name a drawing.`);
+    if (!/^[a-z][a-z0-9_]*$/i.test(k)) errors.push(`Redrawn game art “${k}” is broken: that is not a game picture or enemy name.`);
+    else if (typeof v !== 'string') errors.push(`Redrawn game art “${k}” is broken: it should name a drawing.`);
     else if (v && !drawingThere(v)) errors.push(`Redrawn game art “${k}” is broken: no drawing called '${v}'.`);
   }
   return errors;
