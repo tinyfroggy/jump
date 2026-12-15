@@ -458,7 +458,7 @@ function* botMain(ctx) {
     ctx.goalDone = goalDoneFn(goal);
     ctx.nudged = false;
     const t0 = now();
-    let moves = 0, noplan = 0;
+    let moves = 0, noplan = 0, skipped = false;
     const deaths0 = run().deaths;
     let deathsSeen = deaths0;
     yield* calm();
@@ -483,7 +483,8 @@ function* botMain(ctx) {
         const saved = ctx.goalDone; ctx.goalDone = goalDoneFn(sub);
         yield* move(sub);
         ctx.goalDone = saved;
-        if (++moves > 400) break;
+        // the detour never got back: this goal is skipped (reported), not done
+        if (++moves > 400) { skipped = true; break; }
         continue;
       }
       if (yield* attackNear()) continue;
@@ -514,11 +515,15 @@ function* botMain(ctx) {
       if (now() - t0 > ctx.maxGoalSteps) { tr.result = `timeout on ${gs}`; return; }
       void stuck;
     }
-    tr.goals.push({ goal: gs, steps: now() - t0, t: +(now() * STEP).toFixed(2), moves, room: run().roomId, hp: run().hp });
-    if (ctx.verbose) log(`  ✓ ${gs} (${moves} moves, ${((now() - t0) * STEP).toFixed(1)} s)`);
+    tr.goals.push({ goal: gs, steps: now() - t0, t: +(now() * STEP).toFixed(2), moves, room: run().roomId, hp: run().hp, ...(skipped ? { skipped: true } : {}) });
+    if (skipped) (tr.skipped = tr.skipped || []).push(gs);
+    if (ctx.verbose) log(`  ${skipped ? '✗ skipped' : '✓'} ${gs} (${moves} moves, ${((now() - t0) * STEP).toFixed(1)} s)`);
   }
   yield* calm();
-  tr.result = 'reached';
+  // 'reached' only when the last goal was really done; goals skipped on the way are listed in
+  // trace.skipped (before, a detour that ran out of moves counted its goal as done)
+  const last = tr.goals[tr.goals.length - 1];
+  tr.result = last && last.skipped ? `did not reach ${last.goal} (detour from ${run().roomId} ran out of moves)` : 'reached';
 }
 
 function goalEnt(goal, w) {

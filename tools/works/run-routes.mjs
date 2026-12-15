@@ -37,7 +37,7 @@ const summary = [];
 const line = (name, t) => {
   const b = t.boss && typeof t.boss === 'object' ? ` | boss ${t.boss.won ? 'WON' : 'lost'} in ${t.boss.fightSec}s (deaths ${t.boss.deaths}, hits ${t.boss.hits})` : '';
   return `${name.padEnd(30)} ${String(t.result).padEnd(9)} ${String(t.final.time).padStart(7)} s game, ${String(t.final.steps).padStart(6)} steps, ${String(t.moves).padStart(3)} moves, rooms ${t.rooms.length}, ` +
-    `deaths ${t.final.deaths}, hits ${t.final.hits}, off-landings ${t.offLanding}, guns [${t.final.guns.join(' ')}] hook ${t.final.hook}${b}`;
+    `deaths ${t.final.deaths}, hits ${t.final.hits}, off-landings ${t.offLanding}, guns [${t.final.guns.join(' ')}] hook ${t.final.hook}${b}${t.skipped && t.skipped.length ? `\n  SKIPPED goals (detour ran out of moves, the bot moved on): ${t.skipped.join(', ')}` : ''}`;
 };
 async function go(name, goals, opts, file) {
   const t0 = Date.now();
@@ -46,7 +46,7 @@ async function go(name, goals, opts, file) {
   trace.wallSec = +((Date.now() - t0) / 1000).toFixed(1);
   writeFileSync(OUT + file, JSON.stringify(trace, null, 1));
   console.log(line(name, trace));
-  summary.push({ name, file, result: trace.result, time: trace.final.time, steps: trace.final.steps, moves: trace.moves, deaths: trace.final.deaths, hits: trace.final.hits, offLanding: trace.offLanding, boss: trace.boss, detours: trace.detours, input: trace.input, rate: opts.rateName || '120 Hz fixed step', decide: opts.decide || 'step' });
+  summary.push({ name, file, result: trace.result, time: trace.final.time, steps: trace.final.steps, moves: trace.moves, deaths: trace.final.deaths, hits: trace.final.hits, offLanding: trace.offLanding, boss: trace.boss, detours: trace.detours, skipped: trace.skipped || [], input: trace.input, rate: opts.rateName || '120 Hz fixed step', decide: opts.decide || 'step' });
   return trace;
 }
 
@@ -85,5 +85,7 @@ writeFileSync(OUT + 'summary.json', JSON.stringify(summary, null, 1));
 const bad = summary.filter(s => s.result !== 'reached'), req = s => s.decide !== 'frame';
 const badReq = summary.filter(s => req(s) && (s.result !== 'reached' || s.sameAsFixed === false));
 console.log(`${summary.length - bad.length}/${summary.length} runs reached their goal${bad.length ? `; not reached: ${bad.map(b => b.name).join(', ')}` : ''}`);
+const skippedRuns = summary.filter(s => s.skipped.length);
+if (skippedRuns.length) console.log(`goals skipped on the way (not failures of the run, but the planned route was not followed): ${skippedRuns.map(s => `${s.name} [${s.skipped.join(' ')}]`).join('; ')}`);
 console.log(badReq.length ? `REQUIRED RUNS FAILED: ${badReq.map(b => b.name).join(', ')}` : 'all required runs passed (frame-decided runs are informational)');
 process.exitCode = badReq.length ? 1 : 0;
