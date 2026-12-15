@@ -77,6 +77,33 @@ test('tools QA6: dev server answers 400 for %00 paths and mime-types upper-case 
   }
 });
 
+// D6-2: reach honours the --rooms=<x> equals form (an unknown room is named
+// at once, not silently analysed as the whole world) and rejects an empty
+// --rooms selection instead of writing a vacuous part-(b) report with exit 0.
+test('tools QA6: reach --rooms= form is honoured and an empty selection is a usage error (D6-2)', () => {
+  const reachJson = join(ROOT, 'dist/works/reach.json');
+  const hadReach = existsSync(reachJson);
+  const beforeReach = hadReach ? readFileSync(reachJson) : null;
+  try {
+    const eq = run('tools/works/reach.mjs', ['--rooms=ZZZ'], { timeout: 20000 });
+    const eqOut = out(eq);
+    assert.notEqual(eq.status, 0, `--rooms=ZZZ exits non-zero:\n${eqOut.slice(0, 400)}`);
+    assert.match(eqOut, /reach: unknown room ZZZ/, `--rooms=ZZZ names the room:\n${eqOut.slice(0, 400)}`);
+    noStack(eqOut);
+    for (const args of [['--rooms', ','], ['--rooms='], ['--rooms', ''], ['--rooms=,']]) {
+      const r = run('tools/works/reach.mjs', [...args, '--parts', 'b'], { timeout: 30000 });
+      const s = out(r);
+      assert.notEqual(r.status, 0, `reach ${args.join(' ')} exits non-zero:\n${s.slice(0, 400)}`);
+      assert.match(s, /reach: --rooms needs (a value|at least one room)/, `reach ${args.join(' ')} names the empty selection:\n${s.slice(0, 400)}`);
+      noStack(s);
+    }
+    if (hadReach) assert.ok(readFileSync(reachJson).equals(beforeReach), 'rejected reach runs do not overwrite dist/works/reach.json');
+    else assert.equal(existsSync(reachJson), false, 'rejected reach runs write no report');
+  } finally {
+    if (hadReach) writeFileSync(reachJson, beforeReach); else rmSync(reachJson, { force: true });
+  }
+});
+
 // D6-5: the dev API gates are uniform — ping is GET-only and analytics
 // demands the same application/json media type custom already demands
 // (415 "send JSON"), including the no-body/no-Content-Type forms.

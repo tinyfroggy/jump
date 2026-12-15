@@ -836,6 +836,22 @@ const isMain = (() => {
 if (isMain) {
   guardCli('reach', ROOT);
   const args = process.argv.slice(2);
+  // --flag=value reaches the spaced form (D6-2), never silently the default/all rooms.
+  for (let i = args.length - 1; i >= 0; i--) {
+    const a = args[i], eq = a.indexOf('=');
+    if (eq > 0 && ['--rooms', '--parts'].includes(a.slice(0, eq))) args.splice(i, 1, a.slice(0, eq), a.slice(eq + 1));
+  }
+  // Unknown flags and stray positionals are a usage error, never a silent full-world analysis (D6-3 sibling).
+  {
+    const valued = new Set(['--rooms', '--parts']);
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i];
+      if (valued.has(a)) { i++; continue; }
+      if (a === '--quiet') continue;
+      console.error(`reach: unknown option "${a}" (usage: reach [--rooms A1,A2] [--parts abcd] [--quiet])`);
+      process.exit(1);
+    }
+  }
   const quiet = args.includes('--quiet');
   // A valued flag at the end (or before another flag) has no value: name it instead of
   // crashing on undefined.split or silently analysing every room (D3-11).
@@ -843,11 +859,13 @@ if (isMain) {
     const i = args.indexOf(k);
     if (i < 0) return undefined;
     const v = args[i + 1];
-    if (v === undefined || v.startsWith('--')) { console.error(`reach: ${k} needs a value (for example ${k} ${k === '--parts' ? 'abcd' : 'A1,A2'})`); process.exit(1); }
+    if (v === undefined || v === '' || v.startsWith('--')) { console.error(`reach: ${k} needs a value (for example ${k} ${k === '--parts' ? 'abcd' : 'A1,A2'})`); process.exit(1); }
     return v;
   };
   const roomsRaw = valueOf('--rooms');
-  const roomIds = roomsRaw ? roomsRaw.split(',').map(s => s.trim()).filter(Boolean) : ROOM_ORDER;
+  const roomIds = roomsRaw !== undefined ? roomsRaw.split(',').map(s => s.trim()).filter(Boolean) : ROOM_ORDER;
+  // An empty selection (`--rooms ,`) must not write a vacuous report over the whole world (D6-2).
+  if (!roomIds.length) { console.error('reach: --rooms needs at least one room (for example --rooms A1,A2)'); process.exit(1); }
   for (const id of roomIds) if (!ROOM_ORDER.includes(id)) { console.error(`reach: unknown room ${id} (rooms: ${ROOM_ORDER.join(' ')})`); process.exit(1); }
   const partsRaw = valueOf('--parts') ?? 'abcd';
   if (!/^[a-d]+$/.test(partsRaw)) { console.error(`reach: --parts "${partsRaw}" must be a combination of a, b, c, d (for example --parts abcd)`); process.exit(1); }
