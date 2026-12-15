@@ -20,17 +20,24 @@ import { RECTS } from '../../../js/works/world/layout.js';
 }
 
 const SOLID = new Set(['#', '%', 'X', 'Y', 'A', 'G', 'H', '=']);
-// Pin the player standing under the foe (same centre x) on the first floor in its column
-// for 2 s and report the states the foe passed through.
+// Pin the player standing under the foe on its nearest standable cell (in its own or a
+// neighbouring column, so the player centre is within the trigger band sideways) for 2 s
+// and report the states the foe passed through.
 function standsUnder(s, e) {
   const map = ROOMS[s.run.roomId].map;
-  const gc = Math.floor((e.spawnX + e.w / 2) / 16);
-  let floorRow = -1;
-  for (let r = Math.floor((e.spawnY + e.h / 2) / 16) + 1; r < map.length; r++) if (SOLID.has(map[r][gc])) { floorRow = r; break; }
-  assert.ok(floorRow >= 0, `${s.run.roomId} hanged at col ${gc} has a floor in its column`);
-  const cx = e.spawnX + e.w / 2, p = s.p, seen = new Set();
+  const gc = Math.floor((e.spawnX + e.w / 2) / 16), cy = e.spawnY + e.h / 2;
+  let best = null;
+  for (let r = Math.floor(cy / 16); r < map.length - 1; r++) for (let cc = gc - 1; cc <= gc + 1; cc++) {
+    if (cc < 0 || cc >= map[0].length) continue;
+    if (!SOLID.has(map[r + 1][cc]) || SOLID.has(map[r][cc]) || '^v<>~'.includes(map[r][cc])) continue;
+    const pcy = (r + 1) * 16 - s.p.h / 2;
+    if (pcy <= cy) continue;
+    if (!best || pcy - cy < best.dy) best = { cc, r, dy: pcy - cy };
+  }
+  assert.ok(best, `${s.run.roomId} hanged at col ${gc} has a standable cell under it`);
+  const p = s.p, seen = new Set();
   for (let i = 0; i < 240; i++) {
-    if (i % 30 === 0) { p.x = cx - p.w / 2; p.y = floorRow * 16 - p.h; p.vx = 0; p.vy = 0; }
+    if (i % 30 === 0) { p.x = best.cc * 16 + 8 - p.w / 2; p.y = (best.r + 1) * 16 - p.h; p.vx = 0; p.vy = 0; }
     s.step(1);
     seen.add(e.state);
   }
@@ -49,7 +56,7 @@ test('hanged: triggers when the player stands under it on the floor far below (W
   assert.ok(seen.has('fall') || seen.has('low'), 'and it drops on its chain');
 });
 
-test('hanged: every shipped hanged triggers from the floor in its column (W5-1)', () => {
+test('hanged: every shipped hanged triggers from its nearest standable cell under it (W5-1)', () => {
   let checked = 0;
   for (const id of REAL_ROOMS) {
     // A fresh sim per foe: the drop lands on the pinned player in near placements, and a
@@ -63,7 +70,7 @@ test('hanged: every shipped hanged triggers from the floor in its column (W5-1)'
       const seen = standsUnder(s, e);
       checked++;
       assert.ok(seen.has('shiver') || seen.has('fall') || seen.has('low'),
-        `${id} wk_hanged at col ${gc} triggered by standing under it on its column floor`);
+        `${id} wk_hanged at col ${gc} triggered by standing under it on its nearest standable cell`);
     }
   }
   assert.ok(checked > 0, 'the shipped game has hanged foes to check');
