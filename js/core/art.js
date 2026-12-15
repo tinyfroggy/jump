@@ -125,13 +125,20 @@ export function bakeArt(source = window.SPRITES || {}) {
   if (missing.length) console.info('Using placeholders for:', missing.join(', '));
 }
 
+// Unknown keys and empty frame lists return undefined instead of throwing on
+// frames.length (R6-1): callers that guard !img (Effects.render) stay safe, and a
+// sprite removed from ART_DEFAULTS degrades to "draw nothing" here rather than
+// crashing every frame that asks for it. A NaN progress/time indexes to undefined
+// the same way, so degenerate entries pushed directly into effect lists skip.
 export function frameOf(key, t, fps) {
   const frames = ART[key];
+  if (!frames?.length) return undefined;
   return frames[Math.floor(t * fps) % frames.length];
 }
 
 export function frameAt(key, progress) {
   const frames = ART[key];
+  if (!frames?.length) return undefined;
   return frames[Math.min(frames.length - 1, Math.floor(progress * frames.length))];
 }
 

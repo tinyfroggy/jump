@@ -73,25 +73,28 @@ export class Effects {
   }
 
   update(dt) {
-    for (const a of this.anims) a.t += dt;
-    compactInPlace(this.anims, a => a.t < a.dur);
+    // Nullish entries pushed directly into a list (R6-1 sibling): skip them here and
+    // let the compactions below drop them, exactly like dead entries.
+    for (const a of this.anims) if (a) a.t += dt;
+    compactInPlace(this.anims, a => !!a && a.t < a.dur);
     for (const p of this.particles) {
+      if (!p) continue;
       p.life -= dt;
       p.vy += p.grav * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
     }
-    compactInPlace(this.particles, p => p.life > 0);
-    for (const l of this.lines) l.life -= dt;
-    compactInPlace(this.lines, l => l.life > 0);
-    for (const gh of this.ghosts) gh.life -= dt;
-    compactInPlace(this.ghosts, gh => gh.life > 0);
+    compactInPlace(this.particles, p => !!p && p.life > 0);
+    for (const l of this.lines) if (l) l.life -= dt;
+    compactInPlace(this.lines, l => !!l && l.life > 0);
+    for (const gh of this.ghosts) if (gh) gh.life -= dt;
+    compactInPlace(this.ghosts, gh => !!gh && gh.life > 0);
     this.shake = Math.max(0, this.shake - dt * CAMERA.shakeDecay);
   }
 
   renderGhosts(g) {
     for (const gh of this.ghosts) {
-      if (!gh.img || !Number.isFinite(gh.img.height)) continue; // see ghost() (R4-6)
+      if (!gh?.img || !Number.isFinite(gh.img.height)) continue; // see ghost() (R4-6, R6-1)
       g.globalAlpha = gh.life / GHOST_LIFE * GHOST_ALPHA;
       drawSprite(g, gh.img, gh.cx, gh.bottom - gh.img.height / 2, { flip: gh.flip });
     }
@@ -102,6 +105,7 @@ export class Effects {
     let lineBudget = MAX_TOTAL_LINE_STEPS;
     for (const l of this.lines) {
       if (lineBudget <= 0) break;
+      if (!l) continue; // nullish entry pushed directly (R6-1 sibling): skip, never crash
       const alpha = positiveLife(l.max) ? Math.max(0, l.life / l.max) * 0.8 : 0;
       if (!(alpha > 0)) continue; // dead/degenerate entry (pushed directly): never NaN alpha
       g.globalAlpha = alpha;
@@ -114,8 +118,9 @@ export class Effects {
     }
     g.globalAlpha = 1;
     for (const a of this.anims) {
+      if (!a) continue; // nullish entry pushed directly (R6-1): skip, never crash
       const img = frameAt(a.sprite, a.t / a.dur);
-      if (!img) continue; // sprite with no frames (empty ART list): skip, like spawn()/ghost() guard
+      if (!img) continue; // sprite with no frames (unknown key / empty ART list): skip, like spawn()/ghost() guard
       if (PIVOTED.has(a.sprite)) drawPivoted(g, img, a.x, a.y, a.ang, false, 0, -img.height / 2);
       else drawSprite(g, img, a.x + img.width / 2, a.y + img.height / 2, { flip: a.flip });
     }
@@ -126,6 +131,7 @@ export class Effects {
     const keep = FX.particles >= 1 ? 5 : FX.particles <= 0 ? 0 : Math.round(FX.particles * 5);
     let i = 0;
     for (const p of this.particles) {
+      if (!p) continue; // nullish entry pushed directly (R6-1 sibling): skip, never crash
       if (keep < 5 && (keep === 0 || (i++ % 5) >= keep)) continue;
       const pAlpha = positiveLife(p.max) ? Math.min(1, p.life / p.max * 1.5) : 0;
       if (!(pAlpha > 0)) continue; // dead/degenerate entry: never NaN alpha (R5-2)

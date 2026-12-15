@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Effects } from '../../js/world/effects.js';
 import { FX } from '../../js/core/fx.js';
+import { ART, frameAt, frameOf } from '../../js/core/art.js';
 
 const CAP = 600;
 const img = { width: 4, height: 4 };
@@ -80,6 +81,47 @@ test('R4-6: ghost() with a missing image is ignored like spawn(), and renderGhos
   const g = { globalAlpha: 1, fillStyle: '', fillRect() {}, save() {}, restore() {}, translate() {}, scale() {}, rotate() {}, drawImage() {} };
   assert.doesNotThrow(() => fx.renderGhosts(g));
   assert.equal(g.globalAlpha, 1, 'alpha is restored after skipping');
+});
+
+test('R6-1: render()/update() skip anims with unknown/missing sprites or fields instead of throwing', () => {
+  const g = { globalAlpha: 1, fillStyle: '', fillRect() {}, save() {}, restore() {}, translate() {}, scale() {}, rotate() {}, drawImage() {} };
+  // The file's threat model (effects.js R5-2 comments): entries pushed directly into the
+  // lists are skipped, never crash render. An ART key that does not exist used to make
+  // frameAt throw on frames.length before render's !img guard could run.
+  const animCases = [
+    { sprite: 'fx_no_such', x: 0, y: 0, flip: false, ang: 0, t: 0, dur: 1 },
+    { sprite: 'fx_dust' }, // missing t/dur/x/y: progress is NaN
+    { x: 0, y: 0, flip: false, ang: 0, t: 0, dur: 1 }, // missing sprite
+    null,
+    undefined,
+  ];
+  for (const entry of animCases) {
+    const fx = new Effects();
+    fx.anims.push(entry);
+    assert.doesNotThrow(() => fx.render(g), `anim ${JSON.stringify(entry)} renders without throwing`);
+    assert.doesNotThrow(() => fx.update(0.016), `anim ${JSON.stringify(entry)} updates without throwing`);
+  }
+  // Sibling lists: a nullish entry pushed directly must not crash either loop.
+  const fx = new Effects();
+  fx.lines.push(null);
+  fx.particles.push(null);
+  fx.ghosts.push(null);
+  assert.doesNotThrow(() => fx.render(g), 'null line/particle entries render without throwing');
+  assert.doesNotThrow(() => fx.renderGhosts(g), 'null ghost entries render without throwing');
+  assert.doesNotThrow(() => fx.update(0.016), 'null entries update (and drop) without throwing');
+  assert.deepEqual([fx.lines.length, fx.particles.length, fx.ghosts.length, fx.anims.length], [0, 0, 0, 0], 'degenerate entries drop on update');
+
+  // Root cause in js/core/art.js: frameAt/frameOf assumed ART[key] exists.
+  assert.equal(frameAt('fx_no_such', 0.5), undefined, 'frameAt of an unknown sprite is undefined, not a throw');
+  assert.equal(frameOf('fx_no_such', 1, 8), undefined, 'frameOf of an unknown sprite is undefined, not a throw');
+  const saved = ART.fx_dust;
+  ART.fx_dust = [];
+  try {
+    assert.equal(frameAt('fx_dust', 0), undefined, 'frameAt of an empty frame list is undefined');
+    assert.equal(frameOf('fx_dust', 0, 8), undefined, 'frameOf of an empty frame list is undefined');
+  } finally {
+    if (saved === undefined) delete ART.fx_dust; else ART.fx_dust = saved;
+  }
 });
 
 test('R2-4: spawn() with an unknown sprite name is ignored, not rendered', () => {
