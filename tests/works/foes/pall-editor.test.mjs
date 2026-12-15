@@ -3,17 +3,17 @@
 // refuses a placement whose body touches rock or the room edge, or that has no floor under it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkGroundBodies, GROUND_BODIES, allowedGlyphs } from '../tools/works/custom-apply.mjs';
-import { GLYPHS, FOE_KINDS } from '../editor/shared/common.js';
-import { MAPS } from '../js/works/room-maps.js';
-import { ROOMS } from '../js/works/rooms.js';
-import { RECTS } from '../js/works/layout.js';
-import { worksSim } from './works-kit.mjs';
-import { enemyKindDef } from '../js/entities/enemy.js';
-import '../js/works/foes-extra.js';
-import { CUSTOM } from '../js/works/custom.js';
-import { forgetArt } from '../js/works/custom-art.js';
-import { FOES } from '../js/works/art/actors.js';
+import { checkGroundBodies, GROUND_BODIES, allowedGlyphs } from '../../../tools/works/custom-apply.mjs';
+import { GLYPHS, FOE_KINDS } from '../../../editor/shared/common.js';
+import { MAPS } from '../../../js/works/room-maps.js';
+import { ROOMS } from '../../../js/works/rooms.js';
+import { RECTS } from '../../../js/works/world/layout.js';
+import { worksSim } from '../../support/works-kit.mjs';
+import { enemyKindDef } from '../../../js/entities/enemy.js';
+import '../../../js/works/foes/extra.js';
+import { CUSTOM } from '../../../js/works/custom/custom.js';
+import { forgetArt } from '../../../js/works/custom/art.js';
+import { FOES } from '../../../js/works/art/actors.js';
 
 // A room grid like tools/works/world.mjs RoomGrid, except that out-of-range reads throw as a real one can.
 function grid(w, h, put = {}) {

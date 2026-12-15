@@ -22,13 +22,13 @@
 // bound.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { worksSim, col, FEET } from './works-kit.mjs';
-import { STEP } from './harness.mjs';
-import { ROOMS } from '../js/works/rooms.js';
-import { RECTS } from '../js/works/layout.js';
-import { MAPS } from '../js/works/room-maps.js';
-import { FOE_OF, AIR_FOES, foeHurts } from '../js/works/foes.js';
-import { damageEnemy, enemyKindDef } from '../js/entities/enemy.js';
+import { worksSim, col, FEET } from '../../support/works-kit.mjs';
+import { STEP } from '../../support/harness.mjs';
+import { ROOMS } from '../../../js/works/rooms.js';
+import { RECTS } from '../../../js/works/world/layout.js';
+import { MAPS } from '../../../js/works/room-maps.js';
+import { FOE_OF, AIR_FOES, foeHurts } from '../../../js/works/foes/roles.js';
+import { damageEnemy, enemyKindDef } from '../../../js/entities/enemy.js';
 
 const KIND = 'wk_pall';
 const PH = {
