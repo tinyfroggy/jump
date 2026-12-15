@@ -5,6 +5,8 @@ import { TILE, MAX_SPEED } from '../config.js';
 // side of the tile it overlaps and wedged inside it. Push it out first, along
 // the smallest displacement that leaves it free: the exits that clear the
 // overlapped tiles, extended tile by tile while the wall continues that way.
+// In-bounds pure-axis exits win first, then in-bounds diagonals (a corner wedge
+// no single axis can clear), then any exit at all as a last resort.
 // A body that starts free is untouched, so no normal trajectory changes.
 function ejectFromSolid(level, b) {
   if (!level.rectHitsSolid(b.x, b.y, b.w, b.h) || typeof level.isSolidTile !== 'function') return;
@@ -25,22 +27,54 @@ function ejectFromSolid(level, b) {
     { dx: 0, dy: minR * TILE - (b.y + b.h) },
     { dx: 0, dy: (maxR + 1) * TILE - b.y },
   ];
-  // Pure-axis candidates only: each exit is extended along its own axis (the
-  // other component stays 0), tile by tile while the wall continues that way.
-  // The search runs far enough that a free spot is always reached (the level's
-  // own extent is the bound: past the far edge a body is never in solid).
+  // Each exit is extended along its own axis, tile by tile while the wall continues
+  // that way. The search runs far enough that a free spot is always reached (the
+  // level's own extent is the bound: past the far edge a body is never in solid).
   const reach = Math.max(32, (level.cols || 0) + (level.rows || 0) + 2);
-  const candidates = [];
+  const byDist = (a, c) => a.d - c.d;
+  const pure = [];
   for (let k = 0; k <= reach; k++) for (const e of exits) {
     const grow = k * TILE;
     const dx = e.dx !== 0 ? e.dx + Math.sign(e.dx) * grow : 0;
     const dy = e.dy !== 0 ? e.dy + Math.sign(e.dy) * grow : 0;
-    candidates.push({ dx, dy, d: Math.abs(dx) + Math.abs(dy) });
+    pure.push({ dx, dy, d: Math.abs(dx) + Math.abs(dy) });
   }
-  candidates.sort((a, c) => a.d - c.d);
-  for (const cand of candidates) {
-    if (!level.rectHitsSolid(b.x + cand.dx, b.y + cand.dy, b.w, b.h)) { b.x += cand.dx; b.y += cand.dy; return; }
+  pure.sort(byDist);
+  const tryList = (list, insideOnly) => {
+    for (const cand of list) {
+      if (insideOnly && !(b.x + cand.dx >= 0 && b.y + cand.dy >= 0 && b.x + cand.dx + b.w <= width && b.y + cand.dy + b.h <= height)) continue;
+      if (!level.rectHitsSolid(b.x + cand.dx, b.y + cand.dy, b.w, b.h)) { b.x += cand.dx; b.y += cand.dy; return true; }
+    }
+    return false;
+  };
+  // In-bounds exits first: the shortest exit must never be the one out through the
+  // level's bottom (or another wall face), which is how a body fully inside a floor
+  // tile near its bottom edge used to be teleported below the level. Out-of-bounds
+  // candidates stay as a last resort for a level with no free in-bounds spot (and
+  // for bodies legitimately straddling an open door edge).
+  const width = level.width > 0 ? level.width : (level.cols > 0 ? level.cols * TILE : Infinity);
+  const height = level.height > 0 ? level.height : (level.rows > 0 ? level.rows * TILE : Infinity);
+  if (tryList(pure, true)) return;
+  // No pure-axis exit is free in bounds (a body wedged where a horizontal and a
+  // vertical border meet): try diagonal combinations of the horizontal and
+  // vertical exits, nearest first, still inside the level.
+  const diag = [];
+  const seen = new Set();
+  for (let kx = 0; kx <= reach; kx++) for (const e of exits.slice(0, 2)) {
+    const dx = e.dx !== 0 ? e.dx + Math.sign(e.dx) * kx * TILE : 0;
+    for (let ky = 0; ky <= reach; ky++) for (const f of exits.slice(2)) {
+      const dy = f.dy !== 0 ? f.dy + Math.sign(f.dy) * ky * TILE : 0;
+      if (dx === 0 || dy === 0) continue;
+      const key = `${dx},${dy}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      diag.push({ dx, dy, d: Math.abs(dx) + Math.abs(dy) });
+    }
   }
+  diag.sort(byDist);
+  if (tryList(diag, true)) return;
+  if (tryList(pure, false)) return;
+  tryList(diag, false);
 }
 
 export function moveBody(level, b, dt) {

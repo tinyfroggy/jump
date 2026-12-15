@@ -20,8 +20,8 @@ export class Level {
   }
 
   isSolidTile(c, r) {
-    if (c < 0 || r < 0 || c >= this.cols) return true;
     if (r >= this.rows) return false;
+    if (c < 0 || r < 0 || c >= this.cols) return true;
     return this.solid[r * this.cols + c] === 1;
   }
 

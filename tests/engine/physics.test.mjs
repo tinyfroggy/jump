@@ -146,6 +146,42 @@ test('P5: standing on a flipped plank holds under gravity steps', () => {
   assert.ok(b.grounded);
 });
 
+test('P4-2: a body fully inside the bottom floor tile is ejected up onto the floor, never below the level', () => {
+  const lv = new Level({ cols: 10, rows: 6, solids: [[5, 0, 5, 5], [0, 0, 9, 0], [0, 5, 9, 5], [0, 0, 0, 5], [9, 0, 9, 5]] });
+  for (let y = 81; y <= 95; y++) {
+    const b = body(32, y, 0, 0); // overlapping bottom row 5 (y 80..96), nearer its bottom edge for y >= 82
+    moveBody(lv, b, STEP);
+    assert.ok(!lv.rectHitsSolid(b.x, b.y, b.w, b.h), `free after eject from y=${y} (y=${b.y})`);
+    assert.ok(b.y + b.h <= lv.height, `never below the level from y=${y} (bottom=${b.y + b.h}, height=${lv.height})`);
+    assert.equal(b.y + b.h, 80, `ejected up onto the floor top from y=${y}`);
+  }
+});
+
+test('P4-2: a body wedged in the side+bottom corner is freed inside the level, not stuck forever', () => {
+  const lv = new Level({ cols: 3, rows: 3, solids: [[0, 0, 2, 0], [0, 2, 2, 2], [0, 0, 0, 2], [2, 0, 2, 2]] });
+  const b = body(44, 34, -110, 0); // partly beyond the right edge, overlapping right + bottom borders
+  assert.ok(lv.rectHitsSolid(b.x, b.y, b.w, b.h), 'starts embedded');
+  for (let i = 0; i < 12; i++) {
+    b.vx = -110; b.vy = 0; // fresh input attempt each step
+    moveBody(lv, b, STEP);
+    assert.ok(!lv.rectHitsSolid(b.x, b.y, b.w, b.h), `free at step ${i} (x=${b.x}, y=${b.y})`);
+    assert.ok(b.x >= 0 && b.x + b.w <= lv.width && b.y >= 0 && b.y + b.h <= lv.height,
+      `inside the level at step ${i} (x=${b.x}, y=${b.y})`);
+  }
+  for (const [vx, vy] of [[0, -290], [110, 0], [0, 430]]) {
+    const c = body(b.x, b.y, vx, vy);
+    moveBody(lv, c, STEP);
+    assert.ok(!lv.rectHitsSolid(c.x, c.y, c.w, c.h), `free after velocity (${vx},${vy})`);
+  }
+});
+
+test('P4-2: below the last row is free whatever the column (sandbox Level ordering)', () => {
+  const lv = new Level({ cols: 10, rows: 6, solids: [] });
+  assert.equal(lv.isSolidTile(999, 6), false, 'below the level in an outside column is free');
+  assert.equal(lv.isSolidTile(-5, 99), false, 'below the level in a negative column is free');
+  assert.equal(lv.isSolidTile(999, 5), true, 'level rows keep their outside-column wall');
+});
+
 test('P5 guard: under flipped gravity a body moving down away from a plank does not land on it', () => {
   const lv = plankLevel();
   const b = body(32, 98, 0, 430, { gravSign: -1 });
