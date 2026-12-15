@@ -65,3 +65,10 @@ test('hero art: the sword is his own, steel and ice with an ink outline, no fire
   assert.ok(colours.has(ink) && !colours.has('#ff4c26'));
   assert.ok(b.w >= 24, 'a long blade');
 });
+
+test('hero art: the sword rides sheathed on his back, and the scabbard is empty while he cuts', () => {
+  const hiltPx = (state, armed) => { const b = heroBits(state, 0, armed); let top = b.h; for (let y = 0; y < b.h && top === b.h; y++) for (let x = 0; x < b.w; x++) if (b.get(x, y)) { top = y; break; } return top; };
+  // the hilt sticks up above the hood, so the sheathed frame reaches higher than the armed one
+  for (const s of ['idle', 'run', 'jump', 'fall', 'wall', 'dash', 'rest']) assert.ok(hiltPx(s, false) < hiltPx(s, true), `${s}: the hilt shows over the hood`);
+  assert.ok(heroBits('idle', 0).meta.mouth, 'the scabbard mouth is an anchor');
+});

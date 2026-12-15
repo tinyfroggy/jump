@@ -2,7 +2,8 @@
 // face shows but two ice eyes and the steel respirator the Works bolted over his mouth. A steel
 // spine has broken out through the back of his hood, thorned, and cables hang from it with
 // glowing plugs. His far arm is still human, bandaged and stained; the near one is a thin steel
-// arm whose fist never lets go of his sword: a long, notched black blade with an ice edge. Cloth-wrapped shins, a piston at the knee, steel boots.
+// arm. His sword, a long, notched black blade with an ice edge, rides in a scabbard across his
+// back with the hilt over his shoulder, and comes out only to cut. Cloth-wrapped shins, a piston at the knee, steel boots.
 //
 // Presentation only. Every frame is baked once from a small rig (hip, knees, feet, shoulders,
 // elbows, hands, head, cables, hood tails) and drawn bottom-centre at the player's feet. The live
@@ -64,7 +65,7 @@ function boot(b, x, y, steel) {
 
 // One frame from a rig. r: { hip, lean, legs: [far, near] = { k, f }, arms: [far, near] =
 // { e, h }, head: calm | snarl | dark, hd: [dx, dy], cab: [[dx, dy]...], tail: [dx, dy], core: 0..2, phase }
-function figure(r) {
+function figure(r, sheathed = true) {
   const b = paint(W, H, () => {});
   const phase = r.phase || 0;
   const [hx, hy] = P2(r.hip), lean = Math.round((r.lean || 0) * K);
@@ -130,6 +131,24 @@ function figure(r) {
     l.rect(cx, cy, 2, 2, C.d).set(cx, cy, lit > 1 ? C.w : lit < 1 ? C.d : C.o).set(cx + 1, cy, lit < 1 ? C.d : C.O);
     b.core = [cx, cy];
   });
+  // 7b. the scabbard across his back: dark leather, steel bands, an ice-lit chape at the tip, a
+  //     steel throat at the mouth. It hangs from behind his head down and back past the hip, and
+  //     while it holds the sword the hilt sticks up above the hood.
+  const mouth = [fx - 6, fy - 5], chape = [clampX(hx - 12), Math.min(H - 6, hy + 2)];
+  layer(b, l => {
+    l.line(mouth[0], mouth[1], chape[0], chape[1], C.m0, 3);
+    const n = Math.hypot(chape[0] - mouth[0], chape[1] - mouth[1]);
+    for (let d = 2; d < n - 2; d += 4) { const x = Math.round(lerp(mouth[0], chape[0], d / n)), y = Math.round(lerp(mouth[1], chape[1], d / n)); l.set(x - 1, y, C.m2).set(x, y, C.m1).set(x + 1, y, C.m1); }
+    l.rect(mouth[0] - 1, mouth[1] - 1, 3, 2, C.m1).set(mouth[0], mouth[1] - 1, C.m3);
+    l.rect(chape[0] - 1, chape[1] - 1, 3, 2, C.m1).set(chape[0], chape[1], C.O).set(chape[0], chape[1] + 1, C.o);
+    if (!sheathed) return;
+    let ux = mouth[0] - chape[0], uy = mouth[1] - chape[1]; const un = Math.hypot(ux, uy) || 1; ux /= un; uy /= un;
+    const at = d => [Math.round(mouth[0] + ux * d), Math.round(mouth[1] + uy * d)];
+    const [g0, g1] = at(4);
+    l.line(g0 - 2, g1 + 1, g0 + 2, g1 - 1, C.m1).set(g0 + 2, g1 - 1, C.m3).set(g0, g1, C.O);  // guard with its ice stone
+    for (let d = 5; d <= 10; d++) { const [x, y] = at(d); l.set(x, y, d % 2 ? C.b1 : C.b0).set(x + 1, y, C.b0); } // wrapped grip
+    const [p0, p1] = at(11); l.rect(p0, p1 - 1, 2, 2, C.m2).set(p0, p1 - 1, C.m3);         // pommel
+  });
   // 8. the steel spine, breaking out through the back, thorned
   layer(b, l => {
     verts.forEach(([x, y], k) => {
@@ -177,7 +196,7 @@ function figure(r) {
     if (v && rim[v] && b.get(x, y - 1) === ink && !b.get(x, y - 2)) lift.push(x, y, rim[v]);
   }
   for (let i = 0; i < lift.length; i += 3) b.set(lift[i], lift[i + 1], lift[i + 2]);
-  b.meta = { optic: [fx + 2, fy - 1], hand: af.h, core: b.core };
+  b.meta = { optic: [fx + 2, fy - 1], hand: af.h, core: b.core, mouth };
   return b;
 }
 
@@ -341,21 +360,23 @@ export const POSES = {
   dash: 2, brace: 1, cut: 3, hit: 1, recoil: 2, rest: 4, death: 4,
 };
 // The pixel buffer of one frame (node-safe; the export and the tests read it).
-export function heroBits(state, i = 0) {
-  if (state === 'death') return figure(FALL[Math.max(0, Math.min(3, i))]());
+// armed: the sword is out (in his hand), so the scabbard on his back is empty.
+export function heroBits(state, i = 0, armed = state === 'cut') {
+  if (state === 'death') return figure(FALL[Math.max(0, Math.min(3, i))](), !armed);
   const rig = RIG[state] || RIG.idle;
-  return figure(rig(Math.max(0, Math.min(i, (POSES[state] || 1) - 1))));
+  return figure(rig(Math.max(0, Math.min(i, (POSES[state] || 1) - 1))), !armed);
 }
 
 // ---- baked canvases and the hook ----------------------------------------------------------------
 const cache = new Map();
 // heroSprite(state, i) / heroSprite(state, i, 'flash' | 'ghost'): the baked canvas. 'flash' is
 // the shared hit flash (ink stays, everything else milk); 'ghost' an ice silhouette for afterimages.
-export function heroSprite(state, i = 0, kind = '') {
-  const key = `${state}|${i}|${kind}`;
+// armed: the sword in his hand and the scabbard empty (while he slashes).
+export function heroSprite(state, i = 0, kind = '', armed = state === 'cut') {
+  const key = `${state}|${i}|${kind}|${armed ? 1 : 0}`;
   let cv = cache.get(key);
   if (!cv) {
-    const b = heroBits(state, i);
+    const b = heroBits(state, i, armed);
     const out = kind === 'flash' ? flashed(b) : kind === 'ghost' ? b.clone().map(c => (c === ink ? '#14697d' : C.O)) : b;
     cv = out.canvas();
     cv.meta = b.meta;
@@ -363,7 +384,7 @@ export function heroSprite(state, i = 0, kind = '') {
   }
   return cv;
 }
-onInit(() => { for (const [s, n] of Object.entries(POSES)) for (let i = 0; i < n; i++) heroSprite(s, i); });
+onInit(() => { for (const [s, n] of Object.entries(POSES)) for (let i = 0; i < n; i++) { heroSprite(s, i); heroSprite(s, i, '', true); } });
 
 const calm = () => ENV_OPTS.reduceMotion;
 const fxOff = () => ENV_OPTS.reduceMotion || ENV_OPTS.particles === 'off' || ENV_OPTS.particles === false;
@@ -437,17 +458,9 @@ export function bladeBits() {
 }
 let BLADE = null;
 const blade = () => BLADE || (BLADE = bladeBits().canvas());
-const REST = {
-  idle: .45, run: 2.75, push: 2.2, jump: 2.3, apex: 1.9, fall: -2.4, land: .2, recover: .35, wall: 1.75,
-  hook: 2.9, dash: 3.05, brace: -2.3, cut: 0, hit: -2, recoil: 2.2, rest: -1.1,
-};
-// Draws the blade with its grip at (x, y). ang is the angle on screen of a right-facing hero; dir
-// mirrors it. A blade held near the floor never sinks into it: it levels out instead.
-function swing(g, x, y, ang, dir, floor) {
-  if (floor != null) {
-    const room = floor - 2 - y, s = Math.sin(ang);
-    if (s * BLADE_L > room) { const a = Math.asin(Math.max(-1, Math.min(1, room / BLADE_L))); ang = Math.cos(ang) >= 0 ? a : Math.PI - a; }
-  }
+// Draws the drawn blade with its grip at (x, y). ang is the angle on screen of a right-facing hero;
+// dir mirrors it.
+function swing(g, x, y, ang, dir) {
   g.save();
   g.translate(x, y);
   if (dir < 0) g.scale(-1, 1);
@@ -455,7 +468,7 @@ function swing(g, x, y, ang, dir, floor) {
   g.drawImage(blade(), -GRIP_X, -GRIP_Y);
   g.restore();
 }
-// The blade's angle in the current frame: aimed and sweeping through a slash, else the pose's rest.
+// The blade's angle while he slashes: aimed, and sweeping through the cut.
 // at: the point of the slash to read (0..1), the live one when left out.
 function bladeAngle(h, pose, dir, at) {
   const sl = h.slash;
@@ -464,7 +477,7 @@ function bladeAngle(h, pose, dir, at) {
     const a = sl.ang + sd * SWORD.sweep * (2 * k - 1);
     return dir < 0 ? Math.PI - a : a;     // a world angle, put into the hero's facing
   }
-  return REST[pose] ?? .45;
+  return 0;
 }
 // The slash trail: an ice crescent swept by the blade from where the cut began to where the blade
 // is now, brightest at the blade and fading behind it, traced at the blade's own length.
@@ -500,7 +513,8 @@ HERO.draw = (g, world, h) => {
     for (const [k, a] of [[2, .22], [1, .45]]) { g.globalAlpha = a; put(g, heroSprite('dash', i, 'ghost'), x - dir * k * 5, y, flip); }
     g.restore();
   }
-  const cv = heroSprite(pose, i, kind), base = heroSprite(pose, i);
+  const armed = !!(h.slash && h.slash.ang != null);
+  const cv = heroSprite(pose, i, kind, armed), base = heroSprite(pose, i, '', armed);
   // A hurt glitch: the sprite tears into two bands for a frame.
   if (live && kind === 'flash' && !fxOff()) {
     const cut = 22;
@@ -513,8 +527,10 @@ HERO.draw = (g, world, h) => {
   const at = ([u, v]) => [flip ? x + (W >> 1) - 1 - u : ox + u, oy + v];
   {
     const [bx, by] = at(m.hand);
-    if (live) trail(g, bx, by, h, pose, dir);
-    swing(g, bx, by, bladeAngle(h, pose, dir), dir, h.grounded && !h.slash || pose === 'rest' ? y : null);
+    if (armed) {
+      if (live) trail(g, bx, by, h, pose, dir);
+      swing(g, bx, by, bladeAngle(h, pose, dir), dir);
+    }
   }
   if (!live) return true;
   // The optic streaks behind him at speed and flares while he dashes or cuts.
@@ -544,11 +560,6 @@ HERO.death = (g, world, h, t, freeze) => {
   const i = calm() ? 2 : Math.min(3, Math.floor((t / freeze) * 5));
   const x = Math.round(h.x), y = Math.round(h.bottom), flip = h.flip;
   put(g, heroSprite('death', i), x, y, flip);
-  {
-    const dir = flip ? -1 : 1, m = heroSprite('death', i).meta, hx = flip ? x + (W >> 1) - 1 - m.hand[0] : x - (W >> 1) + m.hand[0];
-    if (i < 2) swing(g, hx, y - H + m.hand[1], 2.2, dir, y);
-    else swing(g, x + dir * 4, y - 3, i === 2 ? .08 : 0, dir, null);   // dropped: it lies on the floor
-  }
   // The core gutters out: a last ice pulse, then sparks from the chest.
   if (!fxOff()) {
     const m = heroSprite('death', i).meta, ox = x - (W >> 1), oy = y - H;
