@@ -212,7 +212,7 @@ function trapShareErrors(id, traps, size) {
 // { shippedRooms, knownRooms }: door endpoints, overrides and art-layer rooms are then
 // checked against them (E3-11); without them only the room-id pattern is checked, since a
 // door to a shipped room (A3) is legitimate in a file that does not carry that room.
-export function validateShareData(data, { shippedRooms, knownRooms, knownSprites, knownBlocks } = {}) {
+export function validateShareData(data, { shippedRooms, knownRooms, knownSprites, knownBlocks, knownFoes, knownWorldStarts } = {}) {
   const errors = [];
   if (!isObj(data)) return ['That file does not hold editor work.'];
   // A "__proto__" key anywhere (a hand-made file) must be refused, never stored.
@@ -237,6 +237,30 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
   // Blocks a scenery tile may name: this file's, plus the caller's own when it says which.
   const blockThere = new Set([...(knownBlocks || []), ...(isObj(data.blocks) ? Object.keys(data.blocks) : [])]);
   const shippedSet = shippedRooms ? new Set(shippedRooms) : null;
+  // Enemy digits a room tile may name: this file's foes, plus the recipient's own when the
+  // caller says which (a room for a foe only the recipient has defined is fine merged, and
+  // broken standalone — the author gate's allowed glyphs are exactly the defined foe digits).
+  const foeDigits = new Set([...(knownFoes || []), ...(isObj(data.foes) ? Object.keys(data.foes) : [])].filter(d => /^[1-9]$/.test(String(d))));
+  // Tile placement rules the author gate enforces in copyMap (E5-1): P only in A1 or a
+  // separate map's start room, F only outside the main map, digits only for defined foes.
+  const glyphErrors = (rowsArr, where, { allowP, mainWorld }) => {
+    const out = [];
+    let bad = null, digit = null, hasP = false, hasF = false;
+    for (const row of rowsArr) {
+      if (typeof row !== 'string') continue;
+      for (const ch of row) {
+        if (/^[1-9]$/.test(ch) && !foeDigits.has(ch) && digit === null) digit = ch;
+        else if (!TILE_GLYPHS.has(ch) && bad === null) bad = ch;
+        if (ch === 'P') hasP = true;
+        if (ch === 'F') hasF = true;
+      }
+    }
+    if (bad !== null) out.push(`${where} has an unknown tile character '${bad}' in its map.`);
+    if (digit !== null) out.push(`${where} has tile '${digit}' but no enemy ${digit} is defined: add the enemy or erase the tile.`);
+    if (hasP && !allowP) out.push(`${where} has the wake spawn P, which belongs to A1 only (or to the start room of a separate map).`);
+    if (hasF && mainWorld) out.push(`${where} has the Goal tile F, which can only go in a room of your own map, not in The Unending Works.`);
+    return out;
+  };
   // A room's place and map for the door checks: its rects in this file, else a shipped
   // room's rects from the game layout (shipped rooms keep their rects in every copy).
   const roomRectsOf = id => {
@@ -325,15 +349,11 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
       if (r.map.length !== rows || r.map.some(row => row.length !== cols))
         errors.push(`New room ${id} has the wrong map size: for its place it must be ${cols} x ${rows} tiles.`);
     }
-    if (Array.isArray(r.map)) {
-      let badGlyph = null;
-      for (const row of r.map) { if (typeof row !== 'string') continue; for (const ch of row) if (!TILE_GLYPHS.has(ch) && badGlyph === null) badGlyph = ch; }
-      if (badGlyph !== null) errors.push(`New room ${id} has an unknown tile character '${badGlyph}' in its map.`);
-    }
+    const roomWorld = (typeof r.world === 'string' && WORLD_RE.test(r.world) && r.world !== 'main') ? r.world : 'main';
+    if (Array.isArray(r.map)) errors.push(...glyphErrors(r.map, `New room ${id}`, { allowP: id === 'A1' || (r.start === true && roomWorld !== 'main'), mainWorld: roomWorld === 'main' }));
     if (shippedSet && shippedSet.has(id)) errors.push(`New room ${id} cannot be used: a shipped room already has this id.`);
     if (r.world !== undefined && (typeof r.world !== 'string' || !WORLD_RE.test(r.world)))
       errors.push(`New room ${id} is broken: its map name '${r.world}' must be lower-case letters, digits and dashes.`);
-    const roomWorld = (typeof r.world === 'string' && WORLD_RE.test(r.world) && r.world !== 'main') ? r.world : 'main';
     if (r.start === true && roomWorld === 'main') errors.push(`New room ${id} is broken: only a separate map has a start room.`);
     if (r.boss != null && !GAME_BOSSES.includes(r.boss)) errors.push(`New room ${id} is broken: unknown boss '${r.boss}'.`);
     errors.push(...roomSoundErrors(id, r));
@@ -342,8 +362,12 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
     if (r.entries !== undefined && !isObj(r.entries)) errors.push(`New room ${id} is broken: its entries should be a list of named things.`);
     else if (isObj(r.entries)) for (const [from, ex] of Object.entries(r.entries)) {
       const where = `New room ${id} entry from ${from}`;
+      const fromRoom = isObj(data.rooms) ? data.rooms[from] : null;
+      const fromWorld = isObj(fromRoom) ? ((typeof fromRoom.world === 'string' && WORLD_RE.test(fromRoom.world) && fromRoom.world !== 'main') ? fromRoom.world : 'main')
+        : (shippedSet && shippedSet.has(from)) ? 'main' : null;
       if (!ROOM_ID_RE.test(from)) errors.push(`${where} is broken: '${from}' is not a room name.`);
       else if (known && !known.has(from)) errors.push(`${where} is broken: no room called '${from}'.`);
+      else if (fromWorld !== null && fromWorld !== roomWorld) errors.push(`${where} is broken: '${from}' is on a different map.`);
       else if (!Array.isArray(ex) || ex.length !== 2 || !ex.every(Number.isInteger))
         errors.push(`${where} is broken: an entry should be two whole tile numbers [col, row].`);
       else if (size && (ex[0] < 0 || ex[1] < 0 || ex[0] >= size.cols || ex[1] >= size.rows))
@@ -367,6 +391,31 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
         errors.push(`New room ${id} overlaps shipped room ${sid} on the map.`);
     }
   }
+  // Separate maps (E5-1): exactly one start room per map in the merged work, carrying
+  // exactly one P — the author gate's checkWorlds rule. A map whose start room is only
+  // in the recipient's work is passed in as knownWorldStarts by the callers that know.
+  if (isObj(data.rooms)) {
+    const knownStarts = new Set(knownWorldStarts || []);
+    const byWorld = new Map();
+    for (const [id, r] of Object.entries(data.rooms)) {
+      if (!isObj(r)) continue;
+      const w = (typeof r.world === 'string' && WORLD_RE.test(r.world) && r.world !== 'main') ? r.world : 'main';
+      if (w === 'main') continue;
+      if (!byWorld.has(w)) byWorld.set(w, []);
+      byWorld.get(w).push([id, r]);
+    }
+    for (const [w, list] of byWorld) {
+      const starts = list.filter(([, r]) => r.start === true);
+      if (starts.length > 1) errors.push(`Map ${w} needs exactly one start room (has ${starts.map(([id]) => id).join(', ')}).`);
+      else if (starts.length === 1) {
+        const [sid, sr] = starts[0];
+        if (Array.isArray(sr.map)) {
+          const ps = sr.map.reduce((n, row) => n + (typeof row === 'string' ? row.split('P').length - 1 : 0), 0);
+          if (ps !== 1) errors.push(`New room ${sid} is the start room of map ${w}: it needs exactly one player start P (has ${ps}).`);
+        }
+      } else if (!knownStarts.has(w)) errors.push(`Map ${w} needs exactly one start room, and this file has none.`);
+    }
+  }
   if (isObj(data.overrides)) for (const [id, r] of Object.entries(data.overrides)) {
     checkMap(r, `Changed room ${id}`);
     if (isObj(data.rooms) && Object.hasOwn(data.rooms, id)) errors.push(`Changed room ${id} is not a shipped room: only the game's own rooms can be repainted.`);
@@ -378,6 +427,7 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
       if (size && (r.map.length !== size.rows || r.map.some(row => row.length !== size.cols)))
         errors.push(`Changed room ${id} has the wrong map size: for its place it must be ${size.cols} x ${size.rows} tiles.`);
     }
+    if (isObj(r) && Array.isArray(r.map)) errors.push(...glyphErrors(r.map, `Changed room ${id}`, { allowP: id === 'A1', mainWorld: true }));
   }
   if (isObj(data.foes)) for (const [g, f] of Object.entries(data.foes)) {
     if (!/^[1-9]$/.test(g)) errors.push(`Enemy ${g} is broken: enemy slots are numbered 1 to 9.`);
@@ -436,9 +486,11 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
           errors.push(`${where} are broken: unknown effect '${it.effect}'.`);
         if (it.tint != null && (typeof it.tint !== 'string' || !/^#[0-9a-f]{6}$/i.test(it.tint)))
           errors.push(`${where} are broken: a picture's tint should be a six-digit hex colour.`);
-        if (it.art != null && (typeof it.art !== 'string' || !drawingThere(it.art)))
+        if (it.art != null && (typeof it.art !== 'string' || it.art === '' || !drawingThere(it.art)))
           errors.push(`${where} are broken: no drawing called '${it.art}'.`);
-      } else if (it.art && !drawingThere(it.art))
+      } else if (typeof it.art !== 'string' || it.art === '')
+        errors.push(`${where} are broken: a picture needs a drawing or an effect.`);
+      else if (!drawingThere(it.art))
         errors.push(`${where} are broken: no drawing called '${it.art}'.`);
     }
     if (sc.hideSky !== undefined && typeof sc.hideSky !== 'boolean') errors.push(`${where} are broken: hideSky should be true or false.`);
@@ -461,7 +513,8 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
     if (k === '__proto__') continue;
     if (!/^[a-z][a-z0-9_]*$/i.test(k)) errors.push(`Redrawn game art “${k}” is broken: that is not a game picture or enemy name.`);
     else if (typeof v !== 'string') errors.push(`Redrawn game art “${k}” is broken: it should name a drawing.`);
-    else if (v && !drawingThere(v)) errors.push(`Redrawn game art “${k}” is broken: no drawing called '${v}'.`);
+    else if (v === '') errors.push(`Redrawn game art “${k}” is broken: it needs the name of a drawing.`);
+    else if (!drawingThere(v)) errors.push(`Redrawn game art “${k}” is broken: no drawing called '${v}'.`);
   }
   return errors;
 }

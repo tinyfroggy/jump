@@ -202,6 +202,8 @@ async function openSharedMap() {
     knownRooms: [...(shippedRooms || []), ...Object.keys((mine && mine.rooms) || {})],
     knownSprites: Object.keys((mine && mine.sprites) || {}),
     knownBlocks: Object.keys((mine && mine.blocks) || {}),
+    knownFoes: Object.keys((mine && mine.foes) || {}),
+    knownWorldStarts: Object.values((mine && mine.rooms) || {}).filter(r => r && r.start === true && typeof r.world === 'string' && r.world !== 'main').map(r => r.world),
   });
   if (!parsed.ok) {
     const dlg = document.createElement('dialog');
