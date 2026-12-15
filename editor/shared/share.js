@@ -25,7 +25,10 @@ const SECTIONS = ['rooms', 'overrides', 'foes', 'sprites', 'scenery', 'blocks', 
 const clone = o => JSON.parse(JSON.stringify(o));
 const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
 
-const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+// Same address shapes as tools/works/personal.mjs (D6-7): any-script letters
+// and combining marks, a quoted local part, and underscore domain labels --
+// an ASCII-only class left a Unicode prefix of the address behind.
+const EMAIL_RE = /(?:[\p{L}\p{M}\p{N}._%+~'-]+|"[^"\r\n]+")@[\p{L}\p{M}\p{N}_-]+(?:\.[\p{L}\p{M}\p{N}_-]+)*\.[\p{L}\p{M}\p{N}]{2,}/gu;
 // Home paths in either slash direction (a backslash or drive-relative form counts
 // too, D5-17's sibling here), plus a relative home-or-Users path at a word boundary.
 // Also UNC paths (\\server\share\…) and backslash-separated relative Windows paths

@@ -191,7 +191,7 @@ def main():
         check('delivery docs present', not dmiss, ', '.join(dmiss))
     # 9. Privacy.
     leaks = []
-    email = re.compile(rb'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}')
+    email = re.compile(rb'(?:[A-Za-z0-9._%+\-\x80-\xff\']+|"[^"\r\n]+")@[A-Za-z0-9._%+\-\x80-\xff]+\.[A-Za-z\x80-\xff]{2,}')
     keyish = re.compile(rb'(-----BEGIN [A-Z ]*PRIVATE KEY-----|ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|xox[bp]-[A-Za-z0-9-]{10,})')
     for p, full in files.items():
         if p.rsplit('/', 1)[-1] in PRIVATE_NAMES or '/.git/' in '/' + p or p.startswith('.git'):

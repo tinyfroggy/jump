@@ -37,26 +37,34 @@
 //                          fail by name instead of hanging forever (D5-4).
 import { execFileSync } from 'node:child_process';
 
-const EMAIL = '[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}';
-export const EMAIL_RE = new RegExp(EMAIL);
+// E-mail shapes (D6-7): letters/digits in any script, combining marks (an
+// accent as its own code point), an apostrophe inside the local part, a
+// quoted local part (which may hold spaces), and underscores in domain
+// labels all name the same personal address. An ASCII-only class matched
+// only a suffix of such an address and left the rest behind when scrubbing.
+const EMAIL = String.raw`(?:[\p{L}\p{M}\p{N}._%+~\-]+(?:['\u2019][\p{L}\p{M}\p{N}._%+~\-]+)*|"[^"\r\n]+")@[\p{L}\p{M}\p{N}_\-]+(?:\.[\p{L}\p{M}\p{N}_\-]+)*\.[\p{L}\p{M}\p{N}]{2,}`;
+export const EMAIL_RE = new RegExp(EMAIL, 'u');
 // Case-insensitive with repeated slashes: an upper-case home segment or a
 // doubled slash names the same home path (D4-6). No literal example path in
 // these comments: this file is itself scanned by the personal-data check.
-// User names: letters/digits in any script (an accented first letter counts), plus
-// ._~%+- so ~bob, %bob and +bob count as first characters too (D5-17).
-const USER = String.raw`[\p{L}\p{N}._~%+\-]+`;
+// User names: letters/digits in any script (an accented first letter counts),
+// combining marks, plus ._~%+- so ~bob, %bob and +bob count as first
+// characters too (D5-17), and an apostrophe between name parts (D6-7).
+const WORD_CHARS = String.raw`[\p{L}\p{M}\p{N}._~%+\-]+`;
+const USER = String.raw`${WORD_CHARS}(?:['\u2019]${WORD_CHARS})*`;
 const HOME_RE = new RegExp(String.raw`[/\\]+(?:home|Users)[/\\]+${USER}`, 'iu');
 const WIN_RE = new RegExp(String.raw`[A-Za-z]:[/\\]*Users[/\\]+${USER}`, 'iu');
 // A relative home-or-Users path at a word boundary (line start, after a space, quote
 // or bracket): not preceded by a word/dot/slash character, which the absolute
 // separator form above already covers.
-const REL_RE = new RegExp(String.raw`(?<![\p{L}\p{N}._~%+\-/\\])(?:home|Users)[/\\]+${USER}`, 'iu');
+const REL_RE = new RegExp(String.raw`(?<![\p{L}\p{M}\p{N}._~%+\-/\\])(?:home|Users)[/\\]+${USER}`, 'iu');
 
 const OTHER_BAD_RE = /(^|\/)dist\/|custom-data\.shipped\.json$|(^|\/)(BIT-TASKS|JUMP-CURRENT-STATE|MASTER-PLAN|M4)\.md$/i;
-const MEDIA_RE = /\.(png|gif|jpe?g|mp4|webm|mov|avi|mkv)$/i;
+const MEDIA_RE = /\.(png|gif|jpe?g|webp|avif|bmp|tiff?|mp3|wav|ogg|oga|opus|flac|m4a|log|mp4|webm|mov|avi|mkv)$/i;
 const ARCHIVE_RE = /\.(zip|7z|rar|tar|tgz|tbz2|txz|tar\.gz|tar\.bz2|tar\.xz)$/i;
 export function badAddedFile(file) {
-  let f = String(file).replaceAll('\\', '/');
+  // A trailing space must not defeat the extension anchors (D6-8).
+  let f = String(file).replaceAll('\\', '/').replace(/\s+$/, '');
   // A C-quoted name (git quotes non-ASCII paths) must not defeat the anchors.
   if (f.length > 1 && f.startsWith('"') && f.endsWith('"')) f = f.slice(1, -1);
   if (MEDIA_RE.test(f)) return !f.startsWith('reports/'); // report pictures, see header
@@ -72,17 +80,22 @@ const WEB_URL_RE = /\b(?:https?|ftp):\/\/[^\s"'`)\]<>]+/g;
 
 export function isPersonalLine(line) {
   const s = String(line).replace(WEB_URL_RE, ' ');
-  const emails = s.match(new RegExp(EMAIL, 'g')) || [];
+  const emails = s.match(new RegExp(EMAIL, 'gu')) || [];
   if (emails.some(e => !allowedEmail(e))) return true;
   const rest = emails.reduce((t, e) => t.split(e).join(''), s);
   return HOME_RE.test(rest) || WIN_RE.test(rest) || REL_RE.test(rest);
 }
 
 // A path tail after the user name: ordinary segments, plus spaced segments (a user name
-// containing a space, then a file under it). A spaced segment only counts when a slash
-// follows its words, so prose after a bare home dir is not eaten (D3-2). No literal
-// example path here: this file is itself scanned by the personal-data check.
-const PATH_TAIL = String.raw`(?:(?:[ \t]+[\p{L}\p{N}._~%+\-]+)*[ \t]*[/\\][^\s"'\x60)\]<>]*|[/\\][^\s"'\x60)\]<>]*)*`;
+// containing a space, then a file under it). A spaced segment counts when a slash
+// follows its words, so prose after a bare home dir is not eaten (D3-2); it also
+// counts at the very end of the path text (end of line, a closing quote or
+// punctuation), which is where a final surname word sits (D6-7) -- prose words
+// followed by more words still do not count. An apostrophe between letters is
+// part of a segment, a closing single quote is not. No literal example path
+// here: this file is itself scanned by the personal-data check.
+const PATH_SEG = String.raw`[^\s"'\x60)\]<>]*(?:['\u2019](?=[\p{L}\p{M}\p{N}])[^\s"'\x60)\]<>]*)*`;
+const PATH_TAIL = String.raw`(?:(?:[ \t]+${USER})*[ \t]*[/\\]${PATH_SEG}|[/\\]${PATH_SEG}|[ \t]+${USER}(?=[ \t]*(?:$|[\r\n"'\x60)\]},:;.!?])))*`;
 export function scrubPersonal(text) {
   // Web URLs are not home folders: mask them out, scrub the rest, put them back. A file:
   // URL is a home path in disguise, so it is not masked; nor is a glued path (a/home/…),
@@ -102,7 +115,7 @@ export function scrubPersonal(text) {
     .replace(new RegExp(String.raw`[A-Za-z]:[/\\]*Users[/\\]+${USER}` + PATH_TAIL, 'giu'), '~/')
     .replace(new RegExp(String.raw`[/\\]+(?:home|Users)[/\\]+${USER}` + PATH_TAIL, 'giu'), '~/')
     .replace(new RegExp(String.raw`(?<![\p{L}\p{N}._~%+\-/\\])(?:home|Users)[/\\]+${USER}` + PATH_TAIL, 'giu'), '~/')
-    .replace(new RegExp(EMAIL, 'g'), '[email]');
+    .replace(new RegExp(EMAIL, 'gu'), '[email]');
   return urls.reduce((s, u, i) => s.split(`${marker}${i}\u0002`).join(u), scrubbed);
 }
 
