@@ -232,6 +232,9 @@ export function checkArt(R, errors) {
     // here threw every frame, so the stops must be hex colours (one or two) at this gate.
     if (s.sky != null && !(Array.isArray(s.sky) && s.sky.length >= 1 && s.sky.length <= 2 && s.sky.every(isHex)))
       errors.push(`scenery ${id}: sky must be one or two hex colours like ['#0b0d1e', '#2a2140']`);
+    // A non-list items/tiles section used to read as empty here while the preview gate
+    // refused it, so art layers vanished at save with no error (E6-7).
+    if (s.items !== undefined && !Array.isArray(s.items)) errors.push(`scenery ${id}: items must be a list of pictures`);
     (Array.isArray(s.items) ? s.items : []).forEach((it, i) => {
       if (!it || typeof it !== 'object') { errors.push(`scenery ${id} #${i + 1}: not an item`); return; }
       const where = `scenery ${id} #${i + 1}`;
@@ -248,7 +251,8 @@ export function checkArt(R, errors) {
         if (it[k] != null && !Number.isFinite(it[k])) errors.push(`${where}: ${k} must be a number`);
     });
     if (s.edgeShadows != null && typeof s.edgeShadows !== 'boolean') errors.push(`scenery ${id}: edgeShadows must be true or false`);
-    for (const [at, name] of Object.entries(s.tiles || {})) {
+    if (s.tiles !== undefined && !isObj(s.tiles)) errors.push(`scenery ${id}: tiles must be a list of named blocks`);
+    for (const [at, name] of Object.entries(isObj(s.tiles) ? s.tiles : {})) {
       const m = /^(\d+),(\d+)$/.exec(at);
       if (!m || +m[1] >= R[id].w || +m[2] >= R[id].h) errors.push(`scenery ${id}: block '${name}' outside the room at ${at}`);
       if (!blocks[name]) errors.push(`scenery ${id}: no block called '${name}' at ${at}`);

@@ -61,8 +61,18 @@ function norm(d, dropped) {
       }
       if (!isObj(val)) { drop(k, key); continue; }
       if (k === 'scenery') {
-        if (val.items !== undefined && !Array.isArray(val.items)) val.items = [];
-        if (Array.isArray(val.items)) val.items = val.items.filter(isObj);
+        // A non-list pictures section reads as no pictures, but never silently (E6-7):
+        // theirs is named in the dropped notes, exactly like a broken entry.
+        if (val.items !== undefined && !Array.isArray(val.items)) {
+          val.items = [];
+          if (dropped) dropped.push(`art layers for room ${key} (theirs): their pictures were not a list, so they were left out`);
+        }
+        if (Array.isArray(val.items)) {
+          const kept = val.items.filter(isObj);
+          if (kept.length !== val.items.length && dropped) dropped.push(`art layers for room ${key} (theirs): some pictures were broken, so they were left out`);
+          val.items = kept;
+        }
+        if (val.tiles !== undefined && !isObj(val.tiles) && dropped) dropped.push(`art layers for room ${key} (theirs): their tiles were not a list of named blocks, so they were left out`);
         if (!isObj(val.tiles)) val.tiles = {};
         else for (const tk of Object.keys(val.tiles)) if (typeof val.tiles[tk] !== 'string') delete val.tiles[tk];
       }
