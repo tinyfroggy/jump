@@ -5,6 +5,8 @@
 export const CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 export const MAX_COLOURS = CHARS.length; // 62, plus '.' transparent
 
+import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
+
 // The game's art direction (js/works/b3/README.md): the ink outline, the accents, and ramps around
 // them. A new drawing starts with these.
 export const INK = '#171931';
@@ -350,7 +352,6 @@ const HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const FOE_BASES = ['crawler', 'sentry', 'pod', 'charger', 'drifter', 'bulwark'];
 const BLOCK_BASES = ['#', '=', 'X', 'Y', '^', 'v', '<', '>', '~', '.'];
 const RESKIN_TARGET_RE = /^[a-z][a-z0-9_]*$/i;
-const BOSS_MOVE_IDS = ['wait', 'shoot', 'fan', 'ring', 'rain', 'charge', 'slam', 'hunt'];
 const foeRangeBad = f => !FOE_BASES.includes(f.base)
   || (f.name != null && typeof f.name !== 'string')
   || (f.size != null && !(Number.isInteger(f.size) && f.size >= 1 && f.size <= 4))
@@ -361,16 +362,23 @@ const fightBad = f => {
   if (f.fight == null) return false;
   if (!f.boss) return true;
   const ph = f.fight && f.fight.phases;
-  if (!isObj(f.fight) || !Array.isArray(ph) || ph.length < 1 || ph.length > 3) return true;
+  if (!isObj(f.fight) || !Array.isArray(ph) || ph.length < 1 || ph.length > BOSS_FIGHT_LIMITS.maxPhases) return true;
   let prev = Infinity;
   for (let i = 0; i < ph.length; i++) {
     const p = ph[i];
     if (!isObj(p) || !Number.isFinite(p.from) || (i === 0 && p.from !== 1)
-      || (i > 0 && !(p.from >= 0.05 && p.from <= 0.95)) || !(p.from < prev)) return true;
+      || (i > 0 && !(p.from >= BOSS_FIGHT_LIMITS.minFrom && p.from <= BOSS_FIGHT_LIMITS.maxFrom)) || !(p.from < prev)) return true;
     prev = p.from;
-    if (!Array.isArray(p.moves) || !p.moves.length || p.moves.length > 12) return true;
-    if (p.moves.some(m => !isObj(m) || !BOSS_MOVE_IDS.includes(m.move)
-      || (m.wait != null && !(Number.isFinite(m.wait) && m.wait >= 0 && m.wait <= 3)))) return true;
+    if (!Array.isArray(p.moves) || !p.moves.length || p.moves.length > BOSS_FIGHT_LIMITS.maxMoves) return true;
+    // Move counts follow the same catalogue the author gate enforces (E5-6): a move with
+    // a count takes it only in its range, a move without one takes none.
+    if (p.moves.some(m => {
+      if (!isObj(m) || !Object.hasOwn(BOSS_MOVES, m.move)) return true;
+      const spec = BOSS_MOVES[m.move];
+      if (m.wait != null && !(Number.isFinite(m.wait) && m.wait >= 0 && m.wait <= BOSS_FIGHT_LIMITS.maxPause)) return true;
+      if (spec.nLabel) return m.n != null && (!(spec.integer ? Number.isInteger(m.n) : Number.isFinite(m.n)) || m.n < spec.min || m.n > spec.max);
+      return m.n != null;
+    })) return true;
   }
   return false;
 };
@@ -481,6 +489,21 @@ export function buildArtFoe(keep, fields) {
   if (out.boss) out.boss = true;
   else { delete out.boss; delete out.fight; }
   return out;
+}
+
+// Rooms (new, repainted and shipped) whose map places a foe digit (E5-5): the same check
+// the Enemies editor makes before a number changes, so the Art editor cannot renumber a
+// placed enemy into a state no save can pass.
+export function allMaps(data, shipped) {
+  const out = { ...(shipped || {}) };
+  for (const [id, r] of Object.entries((data && data.rooms) || {})) if (r && r.map) out[id] = r.map;
+  for (const [id, o] of Object.entries((data && data.overrides) || {})) if (o && o.map) out[id] = o.map;
+  return out;
+}
+export function roomsUsingGlyph(maps, glyph) {
+  return Object.entries(maps || {})
+    .filter(([, rows]) => Array.isArray(rows) && rows.some(r => String(r).includes(glyph)))
+    .map(([id]) => id).sort();
 }
 
 // Blocks whose picture is the drawing `n` (E4-10): any block, whatever it is called, whose art

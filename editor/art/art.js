@@ -11,6 +11,7 @@ import { openHistory } from '../shared/history.js';
 import * as L from './art-logic.js';
 import { parseShareFile } from '../shared/share.js';
 import { ANIM_STATES, ANIM_LABEL, pickFrame, tagFrames, MIN_MS, MAX_MS } from '../../js/works/custom/art-anim.js';
+import { MAPS } from '../../js/works/room-maps.js';
 
 const CHARS = L.CHARS;
 const MAXPX = 512;
@@ -582,6 +583,12 @@ function editFoe(gl, fresh) {
     h('div', { class: 'row' }, h('label', {}, 'Floats'), air, infoTip('drawn centred in its tile, not standing on the floor')),
     h('div', { class: 'row' }, h('label', {}, 'Looks'), look),
     h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => {
+      // Renumbering a placed enemy would leave its rooms naming a foe that no longer
+      // exists there, and every save would fail (E5-5, as in the Enemies editor).
+      if (!fresh && slot.value !== gl) {
+        const where = L.roomsUsingGlyph(L.allMaps(data, MAPS), gl);
+        if (where.length) return toast(`Enemy ${gl} is placed in ${where.join(', ')}: erase it there first, then change its number.`, 5000);
+      }
       const keep = fresh ? {} : data.foes[gl] || {};
       if (!fresh && slot.value !== gl) delete data.foes[gl];
       const top = boss.checked ? 999 : 99;
