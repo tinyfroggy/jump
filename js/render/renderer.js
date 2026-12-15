@@ -16,7 +16,7 @@ import { drawHome, homeVisible } from '../ui/home.js';
 import { drawFps } from '../ui/fps.js';
 import { drawWorksWorld, drawWorksFront, drawWorksHud, worksHidePlayer } from '../works/view/render.js';
 import { drawWorksTitle } from '../works/view/title.js';
-import { worksLook, drawSceneBack, sceneTerrain, drawSceneLight, drawSceneWorld, drawSceneFront, withSceneArt, drawLookHero, drawLookHeroDeath, drawLookTrail } from '../works/view/look.js';
+import { worksLook, drawSceneBack, sceneTerrain, drawSceneLight, drawSceneWorld, drawSceneFront, withSceneArt, drawLookHero, drawLookHeroDeath, drawLookTrail, heroOwnsBlade } from '../works/view/look.js';
 
 const PAD_RETICLE = 40;
 
@@ -114,12 +114,14 @@ export function render(screen, world, input, menu) {
   // Upside down under the Gravity Bell (js/works/world/traps.js): the hero is drawn mirrored about its middle.
   const upside = world.player.gravSign === -1;
   if (upside) { const cy = world.player.y + world.player.h / 2; g.save(); g.translate(0, cy * 2); g.scale(1, -1); }
+  let ownBlade = false;
   if (hide) { if (look && wk) drawLookHeroDeath(g, world); }
-  else if (!(look && drawLookHero(g, world))) drawPlayer(g, world);
+  else if (look && drawLookHero(g, world)) ownBlade = heroOwnsBlade();
+  else drawPlayer(g, world);
   if (upside) g.restore();
   // While slashing, the blade replaces the held weapon for the slash's duration (visual only).
   if (!hide) renderHeldWeapon(g, world, !!world.sword.slash);
-  if (!hide) renderSword(g, world);
+  if (!hide) renderSword(g, world, ownBlade);
   renderWeaponsOverlay(g, world);
   renderHostiles(g, world);
   if (wk) drawWorksFront(g, world);

@@ -223,3 +223,18 @@ test('sword dash cancels a hook pull cleanly', () => {
   assert.equal(s.world.arsenal.states.hook.pull, null);
   assert.equal(s.world.arsenal.states.hook.hook, null);
 });
+
+test('renderSword: a hero that holds its own sword (and draws its own trail) gets nothing drawn over it', async () => {
+  const { renderSword } = await import('../../js/abilities/sword.js');
+  const s = settled();
+  swordPress(s);
+  assert.ok(s.world.sword.slash);
+  const count = own => {
+    let n = 0;
+    const g = { save() {}, restore() {}, translate() {}, rotate() {}, scale() {}, drawImage() { n++; } };
+    renderSword(g, s.world, own);
+    return n;
+  };
+  assert.equal(count(false), 2, 'blade and arc');
+  assert.equal(count(true), 0, 'the hero draws both');
+});

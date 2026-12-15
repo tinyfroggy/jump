@@ -18,7 +18,7 @@
 //     or reload can never duplicate a reward; there is no currency and no corpse run
 //   - modules (capacity 3) are changed only at a rest
 import { TILE } from '../config.js';
-import { center, rand, pick } from '../core/math.js';
+import { center, norm, rand, pick } from '../core/math.js';
 import { play } from '../core/audio.js';
 import { Effects } from '../world/effects.js';
 import { createProps } from '../world/props.js';
@@ -67,9 +67,13 @@ const TOUCH = 16, INTERACT_R = 18;
 // sword damage, 1 per slash, so they keep their real HP; bosses and their parts also take normal
 // damage, and a shield still blocks. Grace is for that small fodder only: a foe the slash reached
 // cannot hurt by contact for SWORD_RULES.grace s, so the sword dash never carries the player into
-// a dying crawler. A living big foe gets NO grace: its swing, rush or touch hurts a player who
-// stands there spamming the sword (the grace once covered a whole 0.4 s sword cooldown).
-export const SWORD_RULES = { oneShot: true, oneShotMaxHp: 2, grace: 0.3 };
+// a dying crawler. A living big foe gets NO grace for a side hit: its swing, rush or touch hurts
+// a player who stands there spamming the sword (the grace once covered a whole 0.4 s sword
+// cooldown). The one exception is a living airborne foe struck from below by an upward slash
+// (onEnemyHit): the upward dash carries the player into it just as the dash invulnerability
+// expires, so that foe gets the grace and the player bounces down/away (underBounce) instead
+// of rising into it -- a hit from below never costs a heart from that foe's touch.
+export const SWORD_RULES = { oneShot: true, oneShotMaxHp: 2, grace: 0.3, underBounce: 260 };
 // A1 wake cradle clock (cradleTime): fresh A1 starts at 0, settles at 4 s. Visual only, never saved.
 export const CRADLE_SETTLE_TIME = 4;
 const CRADLE_CLICK_AT = 0.65;
@@ -593,6 +597,23 @@ function retry(world) {
 }
 
 // --- modules ----------------------------------------------------------------------------
+// Was this foe struck from below by an upward sword slash? Living (hp > 0 once the
+// fodder one-shot in onEnemyHit has run), airborne, non-boss, mostly above the
+// player, slash aimed mostly up. The upward sword dash reaches a flyer overhead, hits it, then carries
+// the player on into it -- the dash invulnerability (0.125 s) expires before the dash
+// (0.15 s) and its exit momentum, and no grace covered a big foe -- so the player
+// took contact damage a few steps after a successful hit. Poised knockback on the foe
+// (lift resisted, flyer AI braking/steering back) never separated them in time.
+function hitFromBelow(world, e) {
+  if (e.hp <= 0 || e.target || e.grounded) return false;
+  const k = enemyKindDef(e.kind);
+  if (!k || k.boss || e.boss) return false;
+  const sl = world.sword && world.sword.slash;
+  if (!sl || sl.dir.y >= -0.5) return false;
+  const pc = center(world.player), ec = center(e), dy = pc.y - ec.y;
+  return dy > 0 && dy >= Math.abs(pc.x - ec.x) * 0.5;
+}
+
 function onEnemyHit(world, e, amount, source) {
   const run = world.works;
   if (!run) return;
@@ -602,6 +623,22 @@ function onEnemyHit(world, e, amount, source) {
   // even a staggered sword cannot cancel its telegraph or attack (js/entities/enemy.js).
   if (source === 'sword' && run.equipped.includes('edge') && !foePoised(e)) e.stunT = Math.max(e.stunT, MODULE_TUNING.swordStagger);
   else if (GUN_IDS.includes(source) && run.equipped.includes('gunjam') && !foePoised(e)) e.stunT = Math.max(e.stunT, MODULE_TUNING.gunStagger);
+  // Struck from below (see hitFromBelow): the foe cannot hurt by contact for the grace,
+  // and an airborne player bounces down/away from it instead of the upward dash (or the
+  // jump that carried them up) driving them into it. A slash that kills needs neither:
+  // the foe is already harmless, and the player passes through.
+  if (source === 'sword' && hitFromBelow(world, e)) {
+    e.swordSafeT = Math.max(e.swordSafeT || 0, SWORD_RULES.grace);
+    const p = world.player;
+    const ownMove = !p.ability || p.ability.kind === 'swordDash';
+    if (p.ability && p.ability.kind === 'swordDash') endAbility(p);
+    if (!p.grounded && ownMove) {
+      const pc = center(p), ec = center(e), d = norm(pc.x - ec.x, pc.y - ec.y);
+      p.vx = d.x * SWORD_RULES.underBounce;
+      p.vy = d.y * SWORD_RULES.underBounce;
+      p.jumping = false;
+    }
+  }
   if (run.boss && run.boss.impl.onHit) run.boss.impl.onHit(world, run.boss.st, e, amount, source);
 }
 
@@ -1023,7 +1060,7 @@ function afterStep(world, dt) {
   if (run.ringFlash) run.ringFlash = Math.max(0, run.ringFlash - dt);
   const slash = world.sword && world.sword.slash;
   for (const e of world.enemies) {
-    if (slash && slash.hit.has(e) && smallFodder(e)) e.swordSafeT = SWORD_RULES.grace; // fodder only: see SWORD_RULES
+    if (slash && slash.hit.has(e) && smallFodder(e)) e.swordSafeT = SWORD_RULES.grace; // fodder refresh (under-hits set theirs in onEnemyHit)
     if (e.swordSafeT > 0) { e.swordSafeT -= dt; continue; }
     if (!foeHurts(e)) continue;
     if (p.x < e.x + e.w - 1 && p.x + p.w > e.x + 1 && p.y < e.y + e.h - 1 && p.y + p.h > e.y + 1) {
