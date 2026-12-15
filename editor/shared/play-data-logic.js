@@ -13,6 +13,9 @@
 
 export const GAME_LOG_KEYS = ['jump-mv:jump.works.analytics.v1', 'jump.works.analytics.v1'];
 const SESSION_GAP_MS = 30 * 60e3;
+// A record is a plain object; anything else in a hand-edited or truncated log is skipped (E4-8).
+const isRecord = e => !!e && typeof e === 'object' && !Array.isArray(e);
+const recordsOf = events => (Array.isArray(events) ? events.filter(isRecord) : []);
 
 // 'game' | 'editor' | null for a parsed log object (the viewer's rule, shared).
 export function logKind(d) {
@@ -26,7 +29,9 @@ export function parseGameLog(input) {
     try { d = JSON.parse(input); } catch { return null; }
   }
   if (logKind(d) !== 'game') return null;
-  return { events: [...d.events], heat: d.heat || {}, roomStats: d.roomStats || {}, created: d.created };
+  const events = recordsOf(d.events);
+  if (d.events.length && !events.length) return null; // only garbage records: not a game log (E4-8)
+  return { events, heat: isRecord(d.heat) ? d.heat : {}, roomStats: isRecord(d.roomStats) ? d.roomStats : {}, created: d.created };
 }
 
 function addInto(into, d) {
@@ -49,7 +54,7 @@ export function mergeGameLogs(logs) {
     const whole = JSON.stringify({ events: d.events, heat: d.heat || {}, roomStats: d.roomStats || {} });
     if (seenLogs.has(whole)) continue;
     seenLogs.add(whole);
-    for (const e of d.events) {
+    for (const e of recordsOf(d.events)) {
       const k = JSON.stringify(e);
       if (!seen.has(k)) { seen.add(k); events.push(e); }
     }
@@ -65,7 +70,7 @@ export function mergeGameLogs(logs) {
 export function splitSessions(events) {
   const out = [];
   let cur = null;
-  for (const e of [...(events || [])].sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0))) {
+  for (const e of recordsOf(events).sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0))) {
     const at = Number(e.at) || 0;
     if (!cur || e.type === 'session' || at - cur.end > SESSION_GAP_MS) {
       cur = { start: at, end: at, events: [], playtest: null, isPlaytest: false };
@@ -116,7 +121,8 @@ export function causeLabel(cause, tileChar) {
 // filtered view each room's heat is scaled by that filter's share of the room's time (or visits),
 // keeping the shape but matching the sessions shown.
 export function aggregate(log, mode = 'all') {
-  const merged = Array.isArray(log) ? mergeGameLogs(log) : (log && Array.isArray(log.events) ? log : { events: [], heat: {} });
+  const raw = Array.isArray(log) ? mergeGameLogs(log) : (isRecord(log) && Array.isArray(log.events) ? log : { events: [], heat: {} });
+  const merged = { ...raw, events: recordsOf(raw.events), heat: isRecord(raw.heat) ? raw.heat : {} };
   const allSessions = splitSessions(merged.events);
   const picked = filterSessions(allSessions, FILTERS.includes(mode) ? mode : 'all');
   const pickedEvents = picked.flatMap(s => s.events);

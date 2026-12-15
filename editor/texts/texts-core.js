@@ -16,6 +16,21 @@
 
 const clone = o => (o === undefined ? undefined : JSON.parse(JSON.stringify(o)));
 
+// A params list as the game reads it (E4-7): hand-saved data may hold a bare string (its first
+// sign's words) or an object with numeric keys instead of a list. A string is its first entry,
+// a numeric-keyed object becomes a list by index, anything else is no entries.
+export function paramList(params, glyph) {
+  const v = params && params[glyph];
+  if (Array.isArray(v)) return [...v];
+  if (typeof v === 'string') return v ? [v] : [];
+  if (v && typeof v === 'object') {
+    const out = [];
+    for (const k of Object.keys(v).filter(k => /^\d+$/.test(k)).sort((a, b) => a - b)) out[+k] = v[k];
+    return out;
+  }
+  return [];
+}
+
 // The sizes the game draws in, in game units (a 480 x 270 view at scale 1).
 // Signs: js/ui/hud.js MESSAGE_WIDTH 280, MESSAGE_TOP 30; drawTextPanel pads by 0.6 * size.
 // Dialog (lore plates and NPC talk): js/works/view/render.js drawDialog, W 380, portrait 46, pad 10.
@@ -89,7 +104,7 @@ export function collectTexts({ shippedMaps = {}, shippedMeta = {}, lore = {}, np
       for (let c = 0; c < row.length; c++) {
         const ch = row[c];
         if (ch === 'S') {
-          const index = nth('S'), s = normalizeSign((params.S || [])[index]);
+          const index = nth('S'), s = normalizeSign(paramList(params, 'S')[index]);
           out.push({
             ...base, key: `${room}|S|${index}`, kind: 'sign', glyph: 'S', index, col: c, row: r,
             label: `Sign ${index + 1}`, speaker: 'Sign',
@@ -97,7 +112,7 @@ export function collectTexts({ shippedMaps = {}, shippedMeta = {}, lore = {}, np
             editable: source !== 'shipped',
           });
         } else if (ch === 'i') {
-          const index = nth('i'), param = (params.i || [])[index];
+          const index = nth('i'), param = paramList(params, 'i')[index];
           const isId = typeof param === 'string' && param in lore;
           out.push({
             ...base, key: `${room}|i|${index}`, kind: 'lore', glyph: 'i', index, col: c, row: r,
@@ -107,7 +122,7 @@ export function collectTexts({ shippedMaps = {}, shippedMeta = {}, lore = {}, np
             editable: source !== 'shipped',
           });
         } else if (ch === 'n') {
-          const index = nth('n'), npcId = (params.n || [])[index];
+          const index = nth('n'), npcId = paramList(params, 'n')[index];
           const def = npcId && npcs[npcId];
           if (!def) {
             out.push({
@@ -239,8 +254,9 @@ export function applyEdits(data, edits, { shippedMeta = {}, lore = {} } = {}) {
       holder = out.overrides[room]; section = 'overrides';
       if (!holder.params) holder.params = clone((shippedMeta[room] && shippedMeta[room].params) || {});
     } else { skipped.push(edit); continue; }
-    holder.params = holder.params || {};
-    const arr = holder.params[glyph] || (holder.params[glyph] = []);
+    if (!holder.params || typeof holder.params !== 'object' || Array.isArray(holder.params)) holder.params = {};
+    const arr = paramList(holder.params, glyph);
+    holder.params[glyph] = arr;
     while (arr.length <= index) arr.push('');
     if (kind === 'sign') {
       const orig = arr[index];

@@ -85,6 +85,7 @@ const sessions = splitSessions;
 function rooms(events, roomStats, heat) {
   const r = {}, of = id => r[id] || (r[id] = { id, entries: 0, time: 0, deaths: 0, damage: 0, hazards: 0, kills: 0, shots: 0, idle: 0, causes: {}, killed: {} });
   for (const e of events) {
+    if (!e || typeof e !== 'object') continue;
     if (e.type === 'room_enter') of(e.room).entries++;
     else if (e.type === 'room_exit') of(e.room).time += e.dur || 0;
     else if (e.type === 'death') of(e.room).deaths++;

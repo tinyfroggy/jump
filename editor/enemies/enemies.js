@@ -57,7 +57,7 @@ export function foeToSave(old, f) {
   if (n.sprite) out.sprite = n.sprite; else delete out.sprite;
   out.air = n.air;
   out.size = n.size;
-  if (n.boss) out.boss = true; else delete out.boss;
+  if (n.boss) out.boss = true; else { delete out.boss; delete out.fight; } // a fight plan is a boss's only (E4-2)
   if (n.speed === 1) delete out.speed; else out.speed = n.speed;
   if (n.damage === 1) delete out.damage; else out.damage = n.damage;
   return out;

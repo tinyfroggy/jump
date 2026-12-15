@@ -477,7 +477,7 @@ function thumb(sprite, px = 48) {
 function uses(n) {
   const out = [];
   for (const [gl, f] of Object.entries(data.foes)) if (f.sprite === n) out.push(f.boss ? `boss ${gl}` : `enemy ${gl}`);
-  if (data.blocks[n]) out.push('block');
+  if (L.blocksUsingArt(data, n).length) out.push('block'); // any block whose art this drawing is (E4-10)
   if (Object.values(data.reskins).includes(n)) out.push('redraw');
   const rooms = Object.entries(data.scenery || {}).filter(([, sc]) => (sc.items || []).some(it => it.art === n)).map(([id]) => id);
   if (rooms.length) out.push(`in ${rooms.slice(0, 2).join(' ')}${rooms.length > 2 ? '…' : ''}`);
@@ -585,7 +585,8 @@ function editFoe(gl, fresh) {
       const keep = fresh ? {} : data.foes[gl] || {};
       if (!fresh && slot.value !== gl) delete data.foes[gl];
       const top = boss.checked ? 999 : 99;
-      data.foes[slot.value] = { name: nm.value.trim() || 'Enemy', base: base.value, hp: Math.max(1, Math.min(top, Math.round(+hp.value) || 3)), sprite: look.value, air: air.checked, size: +size.value, boss: boss.checked || undefined, ...(keep.speed != null ? { speed: keep.speed } : {}), ...(keep.damage != null ? { damage: keep.damage } : {}) };
+      // Over the old foe, so its fight plan (a boss's) and speed/damage survive the edit (E4-1).
+      data.foes[slot.value] = L.buildArtFoe(keep, { name: nm.value.trim() || 'Enemy', base: base.value, hp: Math.max(1, Math.min(top, Math.round(+hp.value) || 3)), sprite: look.value, air: air.checked, size: +size.value, boss: boss.checked });
       if (+hp.value > top) toast(`Health capped at ${top} (tick Boss for up to 999).`, 4000);
       setDirty(true); dlg.close(); renderUse(); renderList();
       toast(`Enemy ${slot.value} ready: Save, then place it in the Room editor.`);
@@ -977,8 +978,9 @@ async function save(isAuto) {
   const latest = await loadData(), got = adoptNew(latest);
   const sections = { sprites: data.sprites, foes: data.foes, blocks: data.blocks, reskins: data.reskins };
   if (Object.keys(renamed).length) {
-    // Renamed drawings: the room art layers (the Room editor's) follow, from the newest saved data.
-    for (const sc of Object.values(latest.scenery || {})) for (const it of sc.items || []) if (renamed[it.art]) it.art = renamed[it.art];
+    // Renamed drawings: the room art layers (the Room editor's) follow, from the newest saved data:
+    // scenery pictures by art and scenery tiles by their (same-name) block alike (E4-9).
+    L.followRenamesInScenery(latest.scenery || {}, renamed);
     sections.scenery = latest.scenery;
   }
   const r = await saveSections(sections);
@@ -1100,10 +1102,9 @@ async function boot() {
   $('#rename').onclick = () => {
     if (!name) return;
     const n = askName(name); if (!n) return;
-    data.sprites[n] = spr(); delete data.sprites[name];
-    for (const f of Object.values(data.foes)) if (f.sprite === name) f.sprite = n;
-    if (data.blocks[name]) { data.blocks[n] = { ...data.blocks[name], art: n }; delete data.blocks[name]; }
-    for (const k of Object.keys(data.reskins)) if (data.reskins[k] === name) data.reskins[k] = n;
+    // Every reference follows (E4-9): foes, reskins, blocks under any name whose art this is,
+    // the same-name block itself, and scenery already in memory.
+    L.applyDrawingRename(data, name, n);
     for (const [from, to] of Object.entries(renamed)) if (to === name) renamed[from] = n;
     renamed[name] = n; gone.add(name); gone.delete(n);
     hist[n] = hist[name]; delete hist[name];
@@ -1115,6 +1116,8 @@ async function boot() {
     if (used.length) return toast(`Enemy ${used.map(u => u[0]).join(', ')} uses it: remove the enemy first.`);
     const where = uses(name).filter(u => u.startsWith('in '));
     if (where.length) return toast(`Rooms show it (${where.join(', ')}): remove it there with the Room editor › Art layers first.`, 5000);
+    const otherBlocks = L.blocksUsingArt(data, name).filter(b => b !== name);
+    if (otherBlocks.length) return toast(`Block${otherBlocks.length > 1 ? 's' : ''} ${otherBlocks.join(', ')} use${otherBlocks.length > 1 ? '' : 's'} this drawing as ${otherBlocks.length > 1 ? 'their' : 'its'} art: remove the block${otherBlocks.length > 1 ? 's' : ''} first, or the game would have a block with no drawing.`, 5000);
     if (blockUsed(name)) return toast('Rooms are painted with this block: paint them over first, or untick "block" to keep the rooms plain.', 5000);
     if (!confirm(`Delete "${name}"?`)) return;
     delete data.blocks[name];

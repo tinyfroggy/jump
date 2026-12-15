@@ -421,6 +421,59 @@ export function importArtSections(current, incoming) {
   return { sprites, foes, blocks, reskins, imported, notes, rename: Object.fromEntries(rename) };
 }
 
+// The foe the Art editor's Edit-foe dialog saves (E4-1): the dialog's fields over the old foe,
+// so fields it does not offer (speed/damage, and a boss's fight plan) survive the edit. A fight
+// plan belongs to a boss only: unticking Boss drops it, exactly as foeToSave does (E4-2).
+export function buildArtFoe(keep, fields) {
+  const out = { ...(isObj(keep) ? keep : {}), ...(fields || {}) };
+  if (out.boss) out.boss = true;
+  else { delete out.boss; delete out.fight; }
+  return out;
+}
+
+// Blocks whose picture is the drawing `n` (E4-10): any block, whatever it is called, whose art
+// is this drawing. (The same-name block is included; the delete guard treats it separately,
+// since deleting the drawing already deletes that block.)
+export function blocksUsingArt(data, n) {
+  const blocks = (data && isObj(data.blocks)) ? data.blocks : {};
+  return Object.keys(blocks).filter(k => isObj(blocks[k]) && blocks[k].art === n);
+}
+
+// Renames may leave saved scenery pointing at the old name (E4-9): scenery pictures named by
+// their art, and scenery tiles named by their block (a same-name block follows its drawing).
+export function followRenamesInScenery(scenery, renamed) {
+  if (!isObj(scenery) || !isObj(renamed)) return scenery;
+  for (const sc of Object.values(scenery)) {
+    if (!isObj(sc)) continue;
+    if (Array.isArray(sc.items)) for (const it of sc.items) if (isObj(it) && renamed[it.art]) it.art = renamed[it.art];
+    if (isObj(sc.tiles)) for (const k of Object.keys(sc.tiles)) if (renamed[sc.tiles[k]]) sc.tiles[k] = renamed[sc.tiles[k]];
+  }
+  return scenery;
+}
+
+// Renames drawing `oldName` to `newName` in place (E4-9): the drawing itself, every foe/reskin
+// using it, every block whose art is it (a block named like the drawing keeps its place under
+// the new name, as before), and any scenery already in memory.
+export function applyDrawingRename(data, oldName, newName) {
+  if (!isObj(data) || !oldName || !newName || oldName === newName) return data;
+  if (isObj(data.sprites) && Object.hasOwn(data.sprites, oldName)) {
+    data.sprites[newName] = data.sprites[oldName];
+    delete data.sprites[oldName];
+  }
+  if (isObj(data.foes)) for (const f of Object.values(data.foes)) if (isObj(f) && f.sprite === oldName) f.sprite = newName;
+  if (isObj(data.blocks)) {
+    const sameName = data.blocks[oldName];
+    for (const b of Object.values(data.blocks)) if (isObj(b) && b.art === oldName) b.art = newName;
+    if (sameName) {
+      delete data.blocks[oldName];
+      data.blocks[newName] = { ...sameName, art: newName };
+    }
+  }
+  if (isObj(data.reskins)) for (const k of Object.keys(data.reskins)) if (data.reskins[k] === oldName) data.reskins[k] = newName;
+  if (isObj(data.scenery)) followRenamesInScenery(data.scenery, { [oldName]: newName });
+  return data;
+}
+
 // A game sprite as a drawing of your own: a deep copy (palette, frames, fps). A game enemy's last
 // frame is its white hit flash, and drawings of your own blink when hit instead, so a last frame
 // that is all white is dropped (`flash` says so).

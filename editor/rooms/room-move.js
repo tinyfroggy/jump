@@ -21,6 +21,19 @@ export function wallBetween(rectsA, rectsB, orient) {
 }
 
 const overlap = ([ax, ay, aw, ah], [bx, by, bw, bh]) => ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+const isObjRoom = o => !!o && typeof o === 'object' && !Array.isArray(o);
+
+// Deletes new room `id` from editor data (E4-11): the room, its art layers and any override
+// entry under the same id, and every door naming it. Leaving the scenery behind orphaned the
+// room id in the saved data, and the author gate then refused every later save.
+export function deleteRoomData(data, id) {
+  if (!data || !id) return data;
+  if (isObjRoom(data.rooms)) delete data.rooms[id];
+  if (isObjRoom(data.scenery)) delete data.scenery[id];
+  if (isObjRoom(data.overrides)) delete data.overrides[id];
+  if (Array.isArray(data.doors)) data.doors = data.doors.filter(d => Array.isArray(d) && d[0] !== id && d[1] !== id);
+  return data;
+}
 
 // The rectangles of room `id` with its top-left corner at x, y.
 export function shiftedRects(rects, x, y) {

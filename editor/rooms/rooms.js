@@ -15,7 +15,7 @@ import { LIKE } from '../../js/works/custom/custom.js';
 import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds, clampScreens, screenSize, thumbHash } from './room-preview.js';
 import { startIcons, infoTip, icon as uiIcon } from '../shared/icons.js';
 import { mergeWork } from '../shared/merge.js';
-import { wallBetween, moveRoom, whyNotHere, shiftedRects } from './room-move.js';
+import { wallBetween, moveRoom, whyNotHere, shiftedRects, deleteRoomData } from './room-move.js';
 import { COLLAPSED_GROUPS_KEY, filterBrushGroups, glyphSpriteName, parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel } from './brush-palette.js';
 import { resizeRoom, resizeWhy, cutOffContent, outsideScenery } from './room-resize.js';
 import { attachWorldMap } from './world-map.js';
@@ -1085,8 +1085,9 @@ function renderParams() {
   const id = cur.id, out = [];
   if (data.rooms[id]) {
     const r = data.rooms[id], signs = readingOrder('S');
-    r.params = r.params || {};
-    r.params.S = (r.params.S || []).slice(0, signs.length);
+    r.params = (r.params && typeof r.params === 'object' && !Array.isArray(r.params)) ? r.params : {};
+    // A hand-saved non-list S (E4-7) reads as its first sign's words, never a string to push onto.
+    r.params.S = (Array.isArray(r.params.S) ? r.params.S : (typeof r.params.S === 'string' && r.params.S ? [r.params.S] : [])).slice(0, signs.length);
     while (r.params.S.length < signs.length) r.params.S.push('');
     if (!signs.length) out.push(h('div', { class: 'hint' }, 'Place a Sign (S) to write a message for the player.'));
     signs.forEach(([c, rr], i) => out.push(h('div', { class: 'item' }, h('div', { class: 'hint' }, `Sign ${i + 1} at ${c}, ${rr}`),
@@ -1489,8 +1490,8 @@ async function playMap(world) {
 function deleteRoom(id) {
   if (!confirm(`Delete ${id} (${data.rooms[id].name}) and its doors?`)) return;
   const w = worldOfId(id);
-  delete data.rooms[id]; delete open[id];
-  data.doors = data.doors.filter(([a, b]) => a !== id && b !== id);
+  deleteRoomData(data, id); // the room, its art layers and doors together (E4-11)
+  delete open[id];
   setDirty(true);
   const m = editorMaps().find(x => x.id === w);
   openRoom(m ? m.start : shippedIds()[0]);
