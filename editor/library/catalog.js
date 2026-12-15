@@ -9,6 +9,7 @@
 //   action  { id, label, icon, view, inner, hint }  opens that Studio view at that place
 //             (editor/studio/workspaces.js; the pages act on #brush=, #boss=, #copy=, #redraw=)
 import { GLYPHS, BLOCK_BASES } from '../shared/common.js';
+import { paramList } from '../texts/texts-core.js';
 import { GAME_ENEMIES, GAME_BOSS_INFO, GAME_BOSSES, GAME_TRAPS, TRAP_KINDS, GAME_NPCS, GAME_GUNS, GAME_MODULES, GAME_LORE, NEW_ROOM_PIECES } from '../shared/game-things.js';
 
 export const CATEGORIES = [
@@ -59,7 +60,7 @@ export function currentMaps(data, shipped) {
 // Each room's params and boss, the shipped ones with your changes on top.
 export function currentMeta(data, rooms) {
   const out = {};
-  for (const [id, m] of Object.entries(rooms || {})) out[id] = { name: m.name, boss: m.boss, traps: m.traps, params: m.params || {} };
+  for (const [id, m] of Object.entries(rooms || {})) { const mm = m && typeof m === 'object' ? m : {}; out[id] = { name: mm.name, boss: mm.boss, traps: mm.traps, params: mm.params || {} }; }
   for (const [id, o] of Object.entries((data && data.overrides) || {})) if (out[id] && o && o.params) out[id] = { ...out[id], params: o.params };
   for (const [id, r] of Object.entries((data && data.rooms) || {})) if (r) out[id] = { name: r.name || id, boss: r.boss, traps: r.traps, params: r.params || {} };
   return out;
@@ -68,18 +69,23 @@ const byRoom = (a, b) => {
   const pa = /^([A-Z])(\d+)$/.exec(a), pb = /^([A-Z])(\d+)$/.exec(b);
   return pa && pb ? (pa[1] === pb[1] ? +pa[2] - +pb[2] : pa[1].localeCompare(pb[1])) : a.localeCompare(b);
 };
-export const roomsWithGlyph = (maps, ch) => Object.entries(maps || {}).filter(([, rows]) => (rows || []).some(r => String(r).includes(ch))).map(([id]) => id).sort(byRoom);
-export const roomsWithParam = (meta, ch, value) => Object.entries(meta || {}).filter(([, m]) => (m.params[ch] || []).includes(value)).map(([id]) => id).sort(byRoom);
-export const roomsWithBoss = (meta, boss) => Object.entries(meta || {}).filter(([, m]) => m.boss === boss).map(([id]) => id).sort(byRoom);
-export const roomsWithTrap = (meta, kind) => Object.entries(meta || {}).filter(([, m]) => Array.isArray(m.traps) && m.traps.some(t => t && t.kind === kind)).map(([id]) => id).sort(byRoom);
+export const roomsWithGlyph = (maps, ch) => Object.entries(maps || {}).filter(([, rows]) => {
+  if (Array.isArray(rows)) return rows.some(r => String(r).includes(ch));
+  return typeof rows === 'string' && rows.includes(ch);
+}).map(([id]) => id).sort(byRoom);
+// Params as the game and Text editor read them (paramList, E4-7): a bare string is one
+// entry and a numeric-keyed object is a list — never a substring test or a throw (E5-7).
+export const roomsWithParam = (meta, ch, value) => Object.entries(meta || {}).filter(([, m]) => !!m && paramList(m.params || {}, ch).includes(value)).map(([id]) => id).sort(byRoom);
+export const roomsWithBoss = (meta, boss) => Object.entries(meta || {}).filter(([, m]) => !!m && m.boss === boss).map(([id]) => id).sort(byRoom);
+export const roomsWithTrap = (meta, kind) => Object.entries(meta || {}).filter(([, m]) => !!m && Array.isArray(m.traps) && m.traps.some(t => t && t.kind === kind)).map(([id]) => id).sort(byRoom);
 // Rooms whose art layers or painted blocks show a drawing.
 export function roomsShowingDrawing(data, name) {
   const out = new Set();
   const blocks = Object.entries((data && data.blocks) || {}).filter(([, b]) => b && b.art === name).map(([n]) => n);
   for (const [id, sc] of Object.entries((data && data.scenery) || {})) {
-    if (!sc) continue;
-    if ((sc.items || []).some(it => it && it.art === name)) out.add(id);
-    if (Object.values(sc.tiles || {}).some(b => blocks.includes(b))) out.add(id);
+    if (!sc || typeof sc !== 'object') continue;
+    if (Array.isArray(sc.items) && sc.items.some(it => it && it.art === name)) out.add(id);
+    if (sc.tiles && typeof sc.tiles === 'object' && Object.values(sc.tiles).some(b => blocks.includes(b))) out.add(id);
   }
   return [...out].sort(byRoom);
 }
