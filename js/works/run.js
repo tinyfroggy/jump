@@ -179,8 +179,13 @@ export function liveMap(info, flags) {
 
 export class WorksLevel extends RoomLevel {
   // A stable walkable landing (the Hook refresh and safe footholds): stone or plank under the feet.
+  // Under flipped gravity the walkable surface is overhead, so stone above the head counts
+  // instead of stone below the feet (standingOnOneway is already gravSign-aware).
   standingFirm(p) {
-    return !!p.grounded && (this.firmUnder(p) || this.standingOnOneway(p));
+    if (!p.grounded) return false;
+    return p.gravSign === -1
+      ? (this.firmOver(p) || this.standingOnOneway(p))
+      : (this.firmUnder(p) || this.standingOnOneway(p));
   }
 }
 
@@ -723,7 +728,16 @@ function hazard(world, cause, hit = {}) {
     if (hit.tile && world.sword && world.sword.slash && world.sword.slash.terrainPogo) return false;
     if (run.ui || (p.iframeT || 0) > 0 || p.invulnT > 0) return false; // the same gates as hurt()
     track('hazard', { room: run.roomId, cause, hp: run.hp - 1, x: Math.round(c.x / TILE), y: Math.round(c.y / TILE), boss: !!(run.boss && run.boss.st.active) });
-    const vy = hit.ch === 'v' ? HEALTH.knockY : -HEALTH.knockY;
+    // Vertical spikes knock away from the spike box, toward the side the player is on:
+    // the glyph alone points into a floating strip approached from its base side (a flipped
+    // player rising into a ^ strip from below, say), while a simple gravity flip of the
+    // glyph would break ceiling 'v' spikes under flipped gravity, which knock down correctly.
+    // Side spikes keep hurt()'s gravSign-aware default (local up).
+    let vy;
+    if (hit.ch === '^' || hit.ch === 'v') {
+      const dy = hit.cy !== undefined ? c.y - hit.cy : 0;
+      vy = dy !== 0 ? Math.sign(dy) * HEALTH.knockY : (hit.ch === 'v' ? HEALTH.knockY : -HEALTH.knockY);
+    }
     return hurt(world, 1, hit.cx !== undefined ? hit.cx : c.x, hit.cy !== undefined ? hit.cy : c.y, cause, { environmental: true, vy });
   }
   run.hp = Math.max(0, run.hp - 1);

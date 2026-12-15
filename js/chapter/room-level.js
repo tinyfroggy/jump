@@ -207,6 +207,16 @@ export class RoomLevel extends Level {
     return true;
   }
 
+  // The flipped-gravity mirror of firmUnder: head flush against plain stone overhead
+  // (the ceiling is the walkable surface when gravSign is -1).
+  firmOver(b) {
+    const r = Math.round(b.y / TILE);
+    if (Math.abs(b.y - r * TILE) > 0.6) return false;
+    const c0 = Math.floor(b.x / TILE), c1 = Math.floor((b.x + b.w - 0.001) / TILE);
+    for (let c = c0; c <= c1; c++) if (this.kindAt(c, r - 1) !== T.SOLID) return false;
+    return true;
+  }
+
   resetDynamic() {
     for (const [i, cr] of this.crumbles) { cr.state = 'idle'; cr.t = 0; this.solid[i] = 1; }
   }
