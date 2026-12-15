@@ -4,6 +4,8 @@
 // A closer is sound when, while shut, the room's main space cannot reach the door opening or any
 // pocket behind it (no walking, dashing, grappling or hiding behind a closed door), the closer is
 // flush under solid wall (no perch on top of a closed door), and, opened, the door is traversable.
+import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { MAPS, DOOR_TABLE } from '../../js/works/room-maps.js';
 import { ROOMS } from '../../js/works/rooms.js';
 
@@ -99,7 +101,13 @@ export function auditAll() {
   return rooms;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Real paths on both sides (like tools/check.mjs): a symlink or a path needing
+// URL encoding (spaces, #, %) must still run the audit, never exit 0 silently (D3-1).
+const isMain = (() => {
+  try { return !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); }
+  catch { return false; }
+})();
+if (isMain) {
   const rooms = auditAll();
   if (process.argv.includes('--json')) console.log(JSON.stringify(rooms, null, 2));
   else for (const r of rooms) { console.log(`${r.id}:`); for (const c of r.checks) console.log(`  ${c}`); for (const i of r.issues) console.log(`  ISSUE ${i.door}: ${i.what}${i.cells ? ' ' + JSON.stringify(i.cells) : ''}`); }

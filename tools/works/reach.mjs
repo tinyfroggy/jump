@@ -36,7 +36,7 @@
 // crosses the opening's middle, 4 px earlier); pickups are touched when the hurt box enters their
 // tile; foes are ignored except as advanced pogo platforms; crumbling blocks count as solid; the
 // machine gun's ground effect is not modelled; the Hook is captured against isolated blocks.
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { captureAll, B, ITEM_BITS } from './reach-capture.mjs';
 import { ROOMS, ROOM_ORDER, START_ROOM, bossFlag } from '../../js/works/rooms.js';
@@ -827,7 +827,12 @@ function printReport(R, quiet) {
   P(`\n${R.trajectories} captured trajectories, analysis ${R.seconds} s`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+// Real paths on both sides: a symlink or an encoded path must still run (D3-1).
+const isMain = (() => {
+  try { return !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); }
+  catch { return false; }
+})();
+if (isMain) {
   const args = process.argv.slice(2);
   const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
   const quiet = args.includes('--quiet');

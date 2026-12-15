@@ -1,5 +1,7 @@
 // Runs the §7.3 demonstration scripts headless against the real simulation and prints a trace
 // (event, step, time, position, velocity, stats). Usage: node tools/capture/trace.mjs [--json] [id...]
+import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { makeSim, game } from '../../tests/support/harness.mjs';
 import { SCENARIOS } from './scenarios.js';
 
@@ -57,7 +59,11 @@ export function trace(sc) {
   return { id: sc.id, title: sc.title, steps: sim.steps, seconds: +(sim.steps / 120).toFixed(2), stats: { ...sim.world.stats }, events };
 }
 
-const isMain = import.meta.url === `file://${process.argv[1]}`;
+// Real paths on both sides: a symlink or an encoded path must still run (D3-1).
+const isMain = (() => {
+  try { return !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); }
+  catch { return false; }
+})();
 if (isMain) {
   const args = process.argv.slice(2), json = args.includes('--json');
   const ids = args.filter(a => !a.startsWith('--'));

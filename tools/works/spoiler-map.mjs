@@ -10,9 +10,9 @@
 // B3-C3 maintenance arch, items (weapons, modules, the Hook), rests, NPCs, lore, bosses.
 // Writes dist/works/map/spoiler-map.png, spoiler-map.json (the same facts as data) and
 // district-outline.png (no tiles, no items: room outlines and district names only).
-import { writeFileSync } from 'node:fs';
+import { writeFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { chromium, out } from './browser-kit.mjs';
 import { MAPS, DOOR_GEOM } from '../../js/works/room-maps.js';
 import { ROOMS, ROOM_ORDER } from '../../js/works/rooms.js';
@@ -255,7 +255,11 @@ function draw({ rooms, doors, shaft, tint, S, CW, CH, W, H, spoiler, districts }
 }
 
 // The drawing run itself, only when executed as the tool (tests import the data tables above).
-const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+// Real paths on both sides: a symlink or an encoded path must still run (D3-1).
+const isMain = (() => {
+  try { return !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); }
+  catch { return false; }
+})();
 if (isMain) {
   const C = await chromium();
   const browser = await C.launch();

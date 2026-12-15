@@ -76,7 +76,11 @@ export function analyzeFile(file, { loop = null, target = null, tolerance = 2, p
   return { file: path.relative(ROOT, file), sr, ...m, verdicts };
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+// Real paths on both sides: a symlink must still run (path.resolve does not follow it) (D3-1).
+const isMain = (() => {
+  try { return !!process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); }
+  catch { return false; }
+})();
 if (isMain) {
   const files = (paths.length ? paths : DEFAULT_DIRS).flatMap(p => collect(path.resolve(p), []));
   if (!files.length) { console.error('analyze: no audio files found (render with reels.mjs / render-clip.mjs first)'); process.exit(2); }
