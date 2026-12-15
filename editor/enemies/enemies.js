@@ -32,9 +32,18 @@ export const BASES = MOVEMENTS.map(m => m.base);
 export const AIR_BASES = ['sentry', 'pod', 'drifter'];
 const isAirBase = base => AIR_BASES.includes(base);
 
+// The clamp* helpers are what the form's own controls offer (the speed slider steps by
+// 0.1; typed plain health is 1 to 99), applied at those controls. normalizeFoe below is
+// different: it runs on every commit, so it must keep a stored value that already passes
+// the author gate (health 1-999, speed 0.5-2 at any precision) exactly as stored —
+// clamping there silently rewrote imported foes when any unrelated field was edited (E6-11).
 export const clampSpeed = v => { const s = Number(v); return Number.isFinite(s) ? Math.round(Math.max(0.5, Math.min(2, s)) * 10) / 10 : 1; };
 export const clampDamage = v => { const d = Math.round(Number(v)); return Number.isFinite(d) ? Math.max(1, Math.min(3, d)) : 1; };
 export const clampHealth = (v, boss) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(1, Math.min(boss ? 999 : 99, n)) : 3; };
+const gateNumber = (v, min, max, fallback) => {
+  const n = Number(v);
+  return v != null && v !== '' && Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+};
 export const clampSize = v => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(1, Math.min(4, n)) : 1; };
 export const nextFreeDigit = foes => [...'123456789'].find(d => !(foes || {})[d]) || null;
 
@@ -42,9 +51,9 @@ export const nextFreeDigit = foes => [...'123456789'].find(d => !(foes || {})[d]
 export function normalizeFoe(raw) {
   const f = raw || {}, base = BASES.includes(f.base) ? f.base : 'crawler';
   return {
-    name: String(f.name || 'Enemy'), base, hp: clampHealth(f.hp, f.boss),
+    name: String(f.name || 'Enemy'), base, hp: gateNumber(f.hp, 1, 999, 3),
     sprite: typeof f.sprite === 'string' ? f.sprite : '', air: f.air ?? isAirBase(base),
-    size: clampSize(f.size), boss: !!f.boss, speed: clampSpeed(f.speed), damage: clampDamage(f.damage),
+    size: clampSize(f.size), boss: !!f.boss, speed: gateNumber(f.speed, 0.5, 2, 1), damage: clampDamage(f.damage),
   };
 }
 // What gets stored for one foe: the old entry's other fields are kept, speed/damage/boss are
@@ -192,7 +201,9 @@ function renderSettings() {
       pic.firstChild, h('span', { class: 'mvLabel' }, m.label), h('span', { class: 'mvBlurb' }, m.blurb));
   }));
   const hpIn = h('input', { type: 'number', id: 'foeHp', min: 1, max: f.boss ? 999 : 99, value: f.hp, title: 'How many hits to beat it (a sword hit does 1)' });
-  hpIn.addEventListener('change', () => { commit({ hp: hpIn.value }); hpIn.value = data.foes[glyph].hp; renderList(); });
+  // Typed health is held to what this control offers; a stored out-of-offer value is
+  // only rewritten here, when the health field itself is edited (E6-11).
+  hpIn.addEventListener('change', () => { commit({ hp: clampHealth(hpIn.value, f.boss) }); hpIn.value = data.foes[glyph].hp; renderList(); });
   const bossIn = h('input', { type: 'checkbox', id: 'foeBoss', title: 'A health bar with its name while it is on screen; up to 999 health' });
   bossIn.checked = f.boss;
   bossIn.addEventListener('change', () => { commit({ boss: bossIn.checked }); renderSettings(); renderList(); });

@@ -102,3 +102,23 @@ test('E6-10: collectTexts never throws on malformed maps or null data and lists 
   assert.doesNotThrow(() => collectTexts({ ...meta, data: { rooms: { A9: null } } }));
   assert.doesNotThrow(() => collectTexts({ shippedMaps: null, shippedMeta: null, lore: null, npcs: null, data: null }));
 });
+
+test('E6-11: editing one foe field never rewrites valid health or speed', () => {
+  const old = { name: 'Tank', base: 'bulwark', hp: 500, sprite: 'x', size: 2, speed: 1.25, damage: 2 };
+  const afterNameEdit = foeToSave(old, { ...normalizeFoe(old), name: 'Tank II' });
+  assert.equal(afterNameEdit.name, 'Tank II');
+  assert.equal(afterNameEdit.hp, 500, 'a name-only edit keeps hp 500 (the author gate allows 1-999)');
+  assert.equal(afterNameEdit.speed, 1.25, 'a name-only edit keeps speed 1.25 (no rounding to the slider step)');
+  assert.equal(normalizeFoe(old).hp, 500);
+  assert.equal(normalizeFoe(old).speed, 1.25);
+  // Unticking Boss is also an unrelated edit for health.
+  const bossFoe = { ...old, boss: true };
+  assert.equal(foeToSave(bossFoe, { ...normalizeFoe(bossFoe), boss: false }).hp, 500);
+  // Values outside the author gate are still brought inside it.
+  assert.equal(normalizeFoe({ hp: 5000, speed: 3 }).hp, 999);
+  assert.equal(normalizeFoe({ hp: 5000, speed: 3 }).speed, 2);
+  assert.equal(normalizeFoe({ hp: 0, speed: 0.1 }).hp, 1);
+  assert.equal(normalizeFoe({ hp: 0, speed: 0.1 }).speed, 0.5);
+  assert.equal(normalizeFoe({}).hp, 3, 'missing health keeps its plain default');
+  assert.equal(normalizeFoe({}).speed, 1, 'missing speed keeps its plain default');
+});
