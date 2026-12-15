@@ -23,6 +23,7 @@ import { worksSim, col, FEET } from '../../support/works-kit.mjs';
 import { STEP } from '../../support/harness.mjs';
 import { ROOMS } from '../../../js/works/rooms.js';
 import { RECTS } from '../../../js/works/world/layout.js';
+import { PISTOL } from '../../../js/tuning.js';
 import { FOE_OF, AIR_FOES, foeHurts } from '../../../js/works/foes/roles.js';
 import { createEnemy, damageEnemy, enemyKindDef } from '../../../js/entities/enemy.js';
 
@@ -610,7 +611,7 @@ test('hound: a real pistol shot hurts it but does not interrupt its crouch (pois
   s.aim(mid(e).x - mid(s.p).x, mid(e).y - mid(s.p).y);
   s.input.tap('fire');
   reach(s, () => e.hp < 4, 90, 'the bullet hits the hound');
-  assert.equal(e.hp, 3, 'a gun does normal damage');
+  assert.equal(e.hp, 4 - PISTOL.damage, 'a gun does normal damage');
   assert.ok(!(e.stunT > 0), 'no hit-stun: the 4 HP hound has poise');
   s.step(1);
   assert.equal(e.state, PH.crouch, 'the crouch continues after the shot');

@@ -148,7 +148,7 @@ export function setAutoSwap(world, on) {
 //   shot     - after a shot that the weapon actually fired (pistol/sniper: the single round)
 //   empty    - when a shot leaves the magazine empty (machine gun; see ARSENAL.sequenceMg)
 //   resolved - after the hook interaction ends (latched pull done, released, retracted, dropped)
-export const SEQUENCE_RULES = { pistol: 'shot', sniper: 'shot', rpg: 'shot', machinegun: 'empty', hook: 'resolved' };
+export const SEQUENCE_RULES = { pistol: 'empty', sniper: 'shot', rpg: 'shot', machinegun: 'empty', hook: 'resolved' };
 
 export function sequenceRule(w) {
   const r = SEQUENCE_RULES[w.id] || (w.rounds ? 'empty' : 'shot');
@@ -191,7 +191,7 @@ function freshCooldowns() {
 }
 
 export function createArsenal(player, owned) {
-  for (const w of WEAPONS) if (w.rounds) setChargeRule(player, w.id, w.rounds, w.reload, w.reloadDelay);
+  for (const w of WEAPONS) if (w.rounds) setChargeRule(player, w.id, w.rounds, w.reload, w.reloadDelay, true);
   refillAirCharges(player);
   const a = {
     order: loadOrder(), owned: new Set(owned.filter(id => BY_ID[id])), slots: [], index: 0,

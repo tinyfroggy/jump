@@ -32,7 +32,7 @@ import {
 } from './counterweight.js';
 
 export const WM = {
-  hp: 36, reflectDmg: 2, hitIframe: 0.12, windowCap: [3, 3], maxHit: 2,
+  hp: 72, reflectDmg: 2, hitIframe: 0, windowCap: [Infinity, Infinity], maxHit: Infinity,
   wake: 6, // tiles: the fight starts once the player is grounded this far past every door
   intro: 1.2, transition: 1.4, death: 1.8,
   rest: [0.55, 0.35],

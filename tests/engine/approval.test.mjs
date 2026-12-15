@@ -57,7 +57,7 @@ test('movement, sword, controller and weapon constants are byte-identical to M2 
   }, {
     MOVE: '6d0c11f360b72a61', STEP: 'c33ce8ac985041ab', TILE: 'b17ef6d19c7a5b1e', SWORD: 'cbfffa8d7b565ec5',
     STICK_DEFAULTS: '48e2f14c464e2997', STICK_LEGACY: '96e258896f1d2ca8', MOUSE_INTENT: '536e83ffaf4df3a5',
-    MACHINEGUN: '38dc200ca88b79ce', ARSENAL: 'c921f4d624556802',
+    MACHINEGUN: '059667e620a59ef3', ARSENAL: 'c921f4d624556802',
   });
 });
 
@@ -321,7 +321,7 @@ test('HUD C semantics: manual cycle, assisted target, sequence next; no false au
   r = renderHud(s.world, 4);
   assert.equal(r.icons[1].id, 'sniper');
   assert.equal(r.icons[1].alpha, 0.5, 'unavailable next is dimmed, still visible');
-  assert.ok(r.texts.includes('NEXT AFTER SHOT'));
+  assert.ok(r.texts.includes('NEXT WHEN EMPTY'));
   assert.ok(r.texts.includes('NEXT RELOADS ON LANDING'), 'says how the empty next comes back');
   s = hudCase('sequence', t => t.select('machinegun'));
   assert.ok(renderHud(s.world, 4).texts.includes('NEXT ON RELEASE'));

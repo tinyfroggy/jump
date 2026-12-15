@@ -27,7 +27,7 @@ import { T } from '../../chapter/room-level.js';
 import { registerBoss } from './registry.js';
 
 export const CW = {
-  hp: 40, reflectDmg: 2, hitIframe: 0.12, windowCap: [4, 3], maxHit: 2,
+  hp: 80, reflectDmg: 2, hitIframe: 0, windowCap: [Infinity, Infinity], maxHit: Infinity,
   wake: 6, // tiles: the fight starts once the player is grounded this far past every door
   intro: 1.1, transition: 1.4, death: 1.8,
   rest: [0.5, 0.3],

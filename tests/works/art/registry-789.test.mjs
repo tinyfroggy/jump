@@ -816,8 +816,8 @@ test('C8 Registrar Hall sim: dormant registrar boss, sealed gates spawn open, do
   assert.equal(s.world.works.boss.st.active, false, 'C8 registrar spawns dormant');
   assert.equal(s.world.works.boss.st.phase, 1, 'C8 registrar spawns at phase 1');
   assert.equal(s.world.works.boss.st.defeated, false, 'C8 registrar spawns undefeated');
-  assert.equal(s.world.works.boss.st.hp, 14, 'C8 registrar spawns at 14 HP');
-  assert.equal(s.world.works.boss.st.max, 14, 'C8 registrar max HP is 14');
+  assert.equal(s.world.works.boss.st.hp, 28, 'C8 registrar spawns at 28 HP');
+  assert.equal(s.world.works.boss.st.max, 28, 'C8 registrar max HP is 28');
   assert.equal(s.world.works.flags.has('boss:registrar'), false, 'C8 spawns with boss:registrar unset');
   assert.deepEqual(
     s.world.enemies.map(e => ({ kind: e.kind, x: e.x, y: e.y })),
@@ -859,8 +859,8 @@ test('C9 Clerk\'s Office sim: clerk lore, dormant clerk boss, boss gates spawn o
   assert.equal(s.world.works.boss.st.active, false, 'C9 clerk spawns dormant');
   assert.equal(s.world.works.boss.st.phase, 1, 'C9 clerk spawns at phase 1');
   assert.equal(s.world.works.boss.st.defeated, false, 'C9 clerk spawns undefeated');
-  assert.equal(s.world.works.boss.st.hp, 8, 'C9 clerk spawns at 8 HP');
-  assert.equal(s.world.works.boss.st.max, 8, 'C9 clerk max HP is 8');
+  assert.equal(s.world.works.boss.st.hp, 16, 'C9 clerk spawns at 16 HP');
+  assert.equal(s.world.works.boss.st.max, 16, 'C9 clerk max HP is 16');
   assert.equal(s.world.works.flags.has('boss:clerk'), false, 'C9 spawns with boss:clerk unset');
   assert.deepEqual(
     s.world.enemies.map(e => ({ kind: e.kind, x: e.x, y: e.y })),

@@ -26,7 +26,7 @@ import { registerBoss } from './registry.js';
 import { arenaOf, wellInside, addPart, place, overlaps, burst, clang, clearEnemyShots, banner, drawBossBar, sprite, spawnAdds, tendAdds, dropAdds } from './counterweight.js';
 
 export const REG = {
-  hp: [14, 16, 18], faceDmg: 2, hitIframe: 0.12, windowCap: 3, maxHit: 2,
+  hp: [28, 32, 36], faceDmg: 2, hitIframe: 0, windowCap: Infinity, maxHit: Infinity,
   hoverAbove: 196, // px above the floor at most (the K anchor may sit higher)
   wake: 6, intro: 1.3, transition: 1.6, death: 2.2,
   rest: [0.6, 0.45, 0.32],
@@ -52,7 +52,7 @@ export const REG = {
 // sprite. Drawn with the Claude cast's Registrar art (js/works/art/actors/claude/clerk.js).
 export const CLERK = {
   ...REG,
-  hp: [8, 10], order: [REG.order[0], REG.order[1]], adds: [null, ['wk_tracker', 2]], phaseName: ['RECORD', 'AUDIT'],
+  hp: [16, 20], order: [REG.order[0], REG.order[1]], adds: [null, ['wk_tracker', 2]], phaseName: ['RECORD', 'AUDIT'],
   name: 'clerk', title: 'THE CLERK', face: 'wk_clerk_face', wake: 5,
   wakeText: 'A smaller ledger. Stand in the gaps. Return its faces',
 };

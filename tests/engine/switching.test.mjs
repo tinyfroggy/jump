@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeSim, defineLevel, settled, hover, TILE, arsenal, game } from '../support/helpers.mjs';
 import { resetStorage } from '../support/harness.mjs';
-import { ARSENAL } from '../../js/tuning.js';
+import { ARSENAL, PISTOL, RPG } from '../../js/tuning.js';
 import { HUD, HUD_MODES } from '../../js/config.js';
 
 const { setSwitchMode, switchMode, predictNext, waitState, sequenceRule } = arsenal;
@@ -97,7 +97,7 @@ test('sequence rules (MG "empty" variant): pistol/sniper/RPG after the shot, MG 
 
 function sequenceRulesEmptyVariant() {
   assert.deepEqual(['rpg', 'hook', 'pistol', 'sniper', 'machinegun'].map(id => sequenceRule(arsenal.WEAPONS.find(w => w.id === id))),
-    ['shot', 'resolved', 'shot', 'shot', 'empty']);
+    ['shot', 'resolved', 'empty', 'shot', 'empty']);
   // RPG -> hook
   const s = seqSim('wall');
   assert.equal(cur(s), 'rpg');
@@ -113,10 +113,13 @@ function sequenceRulesEmptyVariant() {
   s.step(1);
   assert.equal(cur(s), 'pistol', 'advances once the hook interaction has resolved');
   assert.equal(s.world.arsenal.states.hook.hook, null);
-  // Pistol -> sniper -> MG (each on the shot).
+  // Pistol (2 rounds, advances when empty) -> sniper (on the shot) -> MG.
   hover(s);
   shoot(s, 90);
-  assert.equal(cur(s), 'sniper');
+  assert.equal(cur(s), 'pistol', 'pistol stays selected after first shot');
+  s.step(Math.ceil(PISTOL.cooldown * 120));
+  shoot(s, 90);
+  assert.equal(cur(s), 'sniper', 'pistol advances after second shot empties it');
   shoot(s, 90);
   assert.equal(cur(s), 'machinegun');
   // MG: a partial burst does not advance; emptying the magazine does.
@@ -171,19 +174,22 @@ test('sequence MG variant "release" (approved default): each burst is one step (
   }
 });
 
-test('sequence: no skipping. An empty next weapon is waited for (feedback) and landing reloads it', () => {
+test('sequence: no skipping. An empty next weapon is waited for (feedback) until it reloads', () => {
   const s = seqSim();
   s.select('pistol');
   hover(s, s.p.x, 20 * TILE);
+  s.p.charges.pistol = 1;
   shoot(s, 180); // pistol -> sniper
   shoot(s, 180); // sniper -> MG
   s.p.charges.machinegun = 1;
   shoot(s, 90); // MG empty -> RPG
   assert.equal(cur(s), 'rpg');
-  s.step(90); // RPG cooldown
+  s.step(Math.ceil(RPG.cooldown * 120)); // RPG cooldown
   shoot(s, 0); // rocket into open air: RPG -> hook
   assert.equal(cur(s), 'hook');
   shoot(s, -90); // hook flies up, misses, retracts -> resolves
+  s.p.charges.pistol = 0;
+  s.p.chargeT.pistol = -PISTOL.reloadDelay;
   s.until(t => cur(t) !== 'hook', 400);
   assert.equal(cur(s), 'pistol', 'the empty pistol is next: not skipped');
   assert.equal(waitState(s.world).kind, 'reload');
@@ -191,9 +197,8 @@ test('sequence: no skipping. An empty next weapon is waited for (feedback) and l
   shoot(s, 90);
   assert.equal(cur(s), 'pistol');
   assert.equal(s.world.stats.unavailable, 1);
-  s.until(t => t.p.grounded, 600);
-  s.until(t => !waitState(t.world), 300);
-  assert.equal(s.p.charges.pistol, 1, 'deterministic recovery: landing reloads it');
+  s.until(t => !waitState(t.world), 400);
+  assert.ok(s.p.charges.pistol >= 1, 'deterministic recovery: pistol reloads');
   assert.ok(s.world.stats.waitTime > 0);
 });
 
@@ -224,16 +229,17 @@ test('sequence: no loops, no duplication, no cooldown circumvention', () => {
   const s2 = makeSim('seq_two');
   s2.settle();
   setSwitchMode(s2.world, 'sequence');
-  const blasts = () => s2.world.arsenal.states.rpg.rockets.length;
+  const blasts = () => s2.world.stats.fired?.rpg || 0;
   shoot(s2, 180); // RPG
   assert.equal(cur(s2), 'pistol');
-  shoot(s2, 180); // pistol
+  s2.p.charges.pistol = 1;
+  shoot(s2, 180); // pistol (empties)
   assert.equal(cur(s2), 'rpg', 'back to the RPG two steps later');
   const n = blasts();
   shoot(s2, 180);
   assert.equal(blasts(), n, 'RPG still on its own cooldown: no shot');
   assert.equal(cur(s2), 'rpg', 'and no advance without a shot');
-  s2.step(Math.ceil(0.7 * 120));
+  s2.step(Math.ceil(RPG.cooldown * 120));
   shoot(s2, 180);
   assert.equal(blasts(), n + 1, 'fires once its cooldown is over');
 });
@@ -262,6 +268,7 @@ test('assisted mode is unchanged: emptying the pistol selects the next loaded we
   assert.equal(switchMode(s.world), 'assisted');
   s.select('pistol');
   hover(s);
+  s.p.charges.pistol = 1;
   shoot(s, 180);
   assert.equal(cur(s), 'sniper');
   assert.equal(s.world.stats.autoSwitches, 1);
@@ -270,6 +277,7 @@ test('assisted mode is unchanged: emptying the pistol selects the next loaded we
   const m = settled();
   m.select('pistol');
   hover(m);
+  m.p.charges.pistol = 1;
   shoot(m, 180);
   assert.equal(cur(m), 'pistol');
 });

@@ -568,6 +568,13 @@ function drawGunBox(ctx, S, x, y, w, world, current) {
     ctx.fillRect(x, barY + 2 * S, size, S);
     ctx.fillStyle = milk;
     ctx.fillRect(x, barY + 2 * S, Math.round(size * left / w.rounds), S);
+  } else if (current && w.rounds > 1) {
+    const left = p.charges[w.id] || 0;
+    const gap = S, pipW = Math.floor((size - gap * (w.rounds - 1)) / w.rounds);
+    for (let i = 0; i < w.rounds; i++) {
+      ctx.fillStyle = i < left ? milk : ink;
+      ctx.fillRect(x + i * (pipW + gap), barY + 2 * S, pipW, S);
+    }
   }
 }
 

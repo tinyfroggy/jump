@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeSim, settled, hover, fire, STEP, TILE, arsenal, game } from '../support/helpers.mjs';
 import { resetStorage } from '../support/harness.mjs';
-import { ARSENAL } from '../../js/tuning.js';
+import { ARSENAL, PISTOL } from '../../js/tuning.js';
 
 const W = id => arsenal.WEAPONS.find(w => w.id === id);
 const current = s => s.world.arsenal.slots[s.world.arsenal.index].id;
@@ -17,7 +17,7 @@ test('manual switching is instant and a shot on the same step uses the new weapo
   s.aimDeg(180);
   s.step(1);
   assert.equal(current(s), 'pistol');
-  assert.equal(s.p.charges.pistol, 0);
+  assert.equal(s.p.charges.pistol, PISTOL.rounds - 1);
   resetStorage();
 });
 
@@ -47,6 +47,7 @@ test('auto-swap on: an emptied weapon hands over to the next loaded one; off: it
   for (const on of [true, false]) {
     const s = tallAir();
     arsenal.setAutoSwap(s.world, on);
+    s.p.charges.pistol = 1;
     fire(s, 'pistol', 180);
     s.step(1);
     assert.equal(current(s), on ? 'sniper' : 'pistol');
@@ -90,7 +91,7 @@ test('independent cooldowns: RPG then pistol immediately, and the RPG cooldown k
   const s = settled();
   fire(s, 'rpg', 0);
   fire(s, 'pistol', 180);
-  assert.equal(s.p.charges.pistol, 0, 'pistol fired the step after the RPG');
+  assert.equal(s.p.charges.pistol, PISTOL.rounds - 1, 'pistol fired the step after the RPG');
   const left = arsenal.cooldownLeft(s.world.arsenal, W('rpg'));
   s.step(Math.round(0.3 / STEP));
   assert.ok(Math.abs(arsenal.cooldownLeft(s.world.arsenal, W('rpg')) - (left - 0.3)) < 0.02);
@@ -103,7 +104,7 @@ test('shared cooldown mode still works for comparison', () => {
     const s = settled();
     fire(s, 'rpg', 0);
     fire(s, 'pistol', 180);
-    assert.equal(s.p.charges.pistol, 1, 'blocked by the shared cooldown');
+    assert.equal(s.p.charges.pistol, PISTOL.rounds, 'blocked by the shared cooldown');
   } finally {
     ARSENAL.cooldownMode = prev;
   }
@@ -116,7 +117,7 @@ test('switching never resets ammo or cooldowns', () => {
   const cd = arsenal.cooldownLeft(s.world.arsenal, W('pistol'));
   s.select('rpg');
   s.select('pistol');
-  assert.equal(s.p.charges.pistol, 0);
+  assert.equal(s.p.charges.pistol, PISTOL.rounds - 1);
   assert.equal(arsenal.cooldownLeft(s.world.arsenal, W('pistol')), cd);
   resetStorage();
 });
@@ -125,6 +126,7 @@ test('one trigger press never fires two weapons', () => {
   const s = tallAir();
   arsenal.setAutoSwap(s.world, true);
   s.select('pistol');
+  s.p.charges.pistol = 1;
   s.aimDeg(180);
   s.input.hold('fire');
   s.step(60);
@@ -156,7 +158,7 @@ test('player reset and level change clear weapon, sword and hostile state', () =
   s.world.sword.cooldown = 0.3;
   s.world.hostiles.push({ x: 0, y: 0, vx: 0, vy: 0, life: 1, owner: 'enemy', dead: false });
   game.respawn(s.world);
-  assert.equal(s.p.charges.pistol, 1);
+  assert.equal(s.p.charges.pistol, PISTOL.rounds);
   assert.equal(s.world.sword.cooldown, 0);
   assert.equal(s.world.hostiles.length, 0);
   s.world.stats.hits = 3;

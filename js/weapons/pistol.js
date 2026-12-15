@@ -41,7 +41,7 @@ export default {
   get reload() { return TUNING.reload; },
   get reloadDelay() { return TUNING.reloadDelay; },
   tuning: TUNING,
-  help: 'PISTOL: recoil pushes you straight away from the shot · 1 round, reloads on the ground',
+  help: 'PISTOL: recoil pushes you straight away from the shot · 2 rounds, reloads in air or on the ground',
   createState: () => ({ bullets: [] }),
   fire,
   update(world, st, dt) {

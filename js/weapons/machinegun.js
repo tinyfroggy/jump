@@ -126,7 +126,7 @@ export default {
   get reload() { return TUNING.reload; },
   get reloadDelay() { return TUNING.reloadDelay; },
   tuning: TUNING,
-  help: 'MACHINE GUN: hold fire · aim down in the air to slow your fall, sideways to drift · 50 rounds, reloads on the ground',
+  help: 'MACHINE GUN: hold fire · aim down in the air to slow your fall, sideways to drift · 50 rounds, reloads in air or on the ground',
   createState: () => ({ bullets: [], firingT: 0, shots: 0, geS: 0, geT: 0 }),
   fire,
   update(world, st, dt) {
