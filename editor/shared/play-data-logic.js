@@ -36,8 +36,14 @@ export function parseGameLog(input) {
 
 function addInto(into, d) {
   for (const [k, v] of Object.entries(d || {})) {
-    if (typeof v === 'number') into[k] = (into[k] || 0) + v;
-    else if (v && typeof v === 'object') addInto(into[k] || (into[k] = {}), v);
+    // A crafted log keyed "__proto__" must never land on Object.prototype (E5-2);
+    // own-property reads keep "constructor" counting as data, not the inherited function.
+    if (k === '__proto__') continue;
+    if (typeof v === 'number') into[k] = (Object.hasOwn(into, k) ? into[k] : 0) + v;
+    else if (v && typeof v === 'object') {
+      const cur = Object.hasOwn(into, k) ? into[k] : null;
+      addInto(cur && typeof cur === 'object' ? cur : (into[k] = {}), v);
+    }
   }
   return into;
 }
@@ -58,7 +64,10 @@ export function mergeGameLogs(logs) {
       const k = JSON.stringify(e);
       if (!seen.has(k)) { seen.add(k); events.push(e); }
     }
-    for (const [r, cells] of Object.entries(d.heat || {})) addInto(heat[r] || (heat[r] = {}), cells);
+    for (const [r, cells] of Object.entries(d.heat || {})) {
+      if (r === '__proto__') continue;
+      addInto(Object.hasOwn(heat, r) && heat[r] && typeof heat[r] === 'object' ? heat[r] : (heat[r] = {}), cells);
+    }
     addInto(roomStats, d.roomStats || {});
   }
   events.sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
@@ -129,17 +138,18 @@ export function aggregate(log, mode = 'all') {
 
   const allTime = {}, allEntries = {};
   for (const e of merged.events) {
-    if (e.type === 'room_exit') allTime[e.room] = (allTime[e.room] || 0) + (Number(e.dur) || 0);
-    else if (e.type === 'room_enter') allEntries[e.room] = (allEntries[e.room] || 0) + 1;
+    if (e.room === '__proto__') continue;
+    if (e.type === 'room_exit') allTime[e.room] = (Object.hasOwn(allTime, e.room) ? allTime[e.room] : 0) + (Number(e.dur) || 0);
+    else if (e.type === 'room_enter') allEntries[e.room] = (Object.hasOwn(allEntries, e.room) ? allEntries[e.room] : 0) + 1;
   }
 
   const rooms = {};
-  const of = id => rooms[id] || (rooms[id] = {
+  const of = id => Object.hasOwn(rooms, id) ? rooms[id] : (rooms[id] = {
     id, entries: 0, timeSec: 0, avgSec: 0, deaths: 0, kills: 0,
     deathTiles: {}, hottest: null, deathCauses: {}, heat: {}, heatTotal: 0, heatMax: 0,
   });
   for (const e of pickedEvents) {
-    if (!e.room) continue;
+    if (!e.room || e.room === '__proto__') continue;
     if (e.type === 'room_enter') of(e.room).entries++;
     else if (e.type === 'room_exit') of(e.room).timeSec += Number(e.dur) || 0;
     else if (e.type === 'kill') of(e.room).kills++;
@@ -147,29 +157,30 @@ export function aggregate(log, mode = 'all') {
       const r = of(e.room);
       r.deaths++;
       const cause = e.cause || 'unknown';
-      r.deathCauses[cause] = (r.deathCauses[cause] || 0) + 1;
+      r.deathCauses[cause] = (Object.hasOwn(r.deathCauses, cause) ? r.deathCauses[cause] : 0) + 1;
       if (Number.isFinite(Number(e.x)) && Number.isFinite(Number(e.y))) {
         const x = Math.round(Number(e.x)), y = Math.round(Number(e.y)), key = `${x},${y}`;
-        const t = r.deathTiles[key] || (r.deathTiles[key] = { x, y, count: 0, causes: {} });
+        const t = Object.hasOwn(r.deathTiles, key) ? r.deathTiles[key] : (r.deathTiles[key] = { x, y, count: 0, causes: {} });
         t.count++;
-        t.causes[cause] = (t.causes[cause] || 0) + 1;
+        t.causes[cause] = (Object.hasOwn(t.causes, cause) ? t.causes[cause] : 0) + 1;
       }
     }
   }
 
   // time-spent heat, scaled to the picked sessions (see the note above)
   for (const [id, cells] of Object.entries(merged.heat || {})) {
+    if (id === '__proto__') continue;
     const r = of(id);
     let scale = 1;
     if (mode !== 'all') {
-      if ((allTime[id] || 0) > 0) scale = Math.min(1, (r.timeSec || 0) / allTime[id]);
-      else if ((allEntries[id] || 0) > 0) scale = r.entries ? Math.min(1, r.entries / allEntries[id]) : 0;
+      if ((Object.hasOwn(allTime, id) ? allTime[id] : 0) > 0) scale = Math.min(1, (r.timeSec || 0) / allTime[id]);
+      else if ((Object.hasOwn(allEntries, id) ? allEntries[id] : 0) > 0) scale = r.entries ? Math.min(1, r.entries / allEntries[id]) : 0;
       else scale = r.entries ? 1 : 0;
     }
     if (!scale) continue;
     for (const [k, v] of Object.entries(cells || {})) {
       const sec = (Number(v) || 0) * scale;
-      if (sec > 0) { r.heat[k] = (r.heat[k] || 0) + sec; r.heatTotal += sec; r.heatMax = Math.max(r.heatMax, r.heat[k]); }
+      if (sec > 0) { r.heat[k] = (Object.hasOwn(r.heat, k) ? r.heat[k] : 0) + sec; r.heatTotal += sec; r.heatMax = Math.max(r.heatMax, r.heat[k]); }
     }
   }
 
@@ -212,7 +223,7 @@ export function topDeadliest(agg, n = 3) {
 
 // Heat cells of a room as a list, brightest first: { cx, cy, sec } in 2x2-tile cells.
 export function heatCells(agg, roomId) {
-  const r = agg && agg.rooms[roomId];
+  const r = agg && agg.rooms && Object.hasOwn(agg.rooms, roomId) ? agg.rooms[roomId] : null;
   if (!r) return [];
   return Object.entries(r.heat).map(([k, sec]) => {
     const [cx, cy] = k.split(',').map(Number);
@@ -222,7 +233,7 @@ export function heatCells(agg, roomId) {
 
 // Death tiles of a room as a list: { x, y, count, cause }.
 export function deathTiles(agg, roomId) {
-  const r = agg && agg.rooms[roomId];
+  const r = agg && agg.rooms && Object.hasOwn(agg.rooms, roomId) ? agg.rooms[roomId] : null;
   if (!r) return [];
   return Object.values(r.deathTiles).sort((a, b) => b.count - a.count || a.y - b.y || a.x - b.x);
 }
@@ -230,7 +241,7 @@ export function deathTiles(agg, roomId) {
 // The summary sentence for one room, e.g.
 // "12 deaths here · most at 34,9 (spikes) ×5 · average time in this room 0:41 · from 5 play sessions"
 export function formatSummary(agg, roomId, tileChar) {
-  const r = agg && agg.rooms[roomId];
+  const r = agg && agg.rooms && Object.hasOwn(agg.rooms, roomId) ? agg.rooms[roomId] : null;
   const sessions = agg ? agg.sessionCount : 0;
   const from = sessions ? ` · from ${sessions} play session${sessions === 1 ? '' : 's'}` : '';
   if (!r || !r.deaths) return `0 deaths here${from}`;
