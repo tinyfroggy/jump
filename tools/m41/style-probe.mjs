@@ -8,7 +8,7 @@
 import { makeSim, resetStorage, arsenal } from '../../tests/support/harness.mjs';
 import { createBot, seedRandom } from '../chapter/bot.mjs';
 import { ROUTES, SECRET_ROUTES, FULL_ORDER_100 } from '../chapter/routes.mjs';
-import { FLOURISH, STYLE_ROUTES, STYLE_ORDER, styleBot } from './style-routes.mjs';
+import { FLOURISH, STYLE_ROUTES, STYLE_ORDER } from './style-routes.mjs';
 const ch = await import('../../js/chapter/chapter.js');
 
 function start() {

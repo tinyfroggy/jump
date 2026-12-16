@@ -3,7 +3,7 @@
 // which runs the game's real fight runner (js/works/bosses/fight.js) with the hero standing still.
 // Saved as `fight` on the boss foe (js/works/custom/custom.js) through saveSections({ foes }), like the
 // Art editor; a boss with no fight keeps its borrowed base behaviour in the game.
-import { $, h, toast, download, loadData, sectionSaver, serverUp, loadGameSprites, frameCanvas, rowsCanvas, BEHAVIOURS, EMPTY, autoSaver } from '../shared/common.js';
+import { $, h, toast, download, loadData, sectionSaver, serverUp, loadGameSprites, frameCanvas, BEHAVIOURS, EMPTY, autoSaver } from '../shared/common.js';
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { GAME_BOSSES, GAME_BOSS_INFO } from '../shared/game-things.js';

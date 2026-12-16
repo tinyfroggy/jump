@@ -30,9 +30,8 @@ import { guardCli } from './cli.mjs';
 guardCli('gallery', ROOT);
 import { recordWorks, installWorksReplay, ACTIONS } from './replay.mjs';
 import { CLIPS } from './clip-scripts.mjs';
-import { MAPS, DOOR_TABLE } from '../../js/works/room-maps.js';
 import { ROOMS, ROOM_ORDER } from '../../js/works/rooms.js';
-import { RECTS, CW, CH, roomBox, DISTRICTS } from '../../js/works/world/layout.js';
+import { DISTRICTS } from '../../js/works/world/layout.js';
 import { cellsOf, composeCell, KNOWN_NO_SPOT } from './gallery-rooms.mjs';
 
 const args = process.argv.slice(2);

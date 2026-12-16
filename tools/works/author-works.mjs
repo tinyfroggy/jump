@@ -7,7 +7,7 @@
 //   node tools/works/author-works.mjs --check    validate only (the editors' Validate button)
 import { writeFileSync } from 'node:fs';
 import { R, CW, CH } from './world.mjs';
-import { RECTS, roomBox } from '../../js/works/world/layout.js';
+import { RECTS } from '../../js/works/world/layout.js';
 import './rooms-a.mjs';
 import './rooms-b.mjs';
 import './rooms-c.mjs';
