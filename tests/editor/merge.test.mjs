@@ -82,7 +82,10 @@ test('a room you both changed is a conflict: yours by default, theirs when asked
   const keep = mergeWork(base(), theirs, { shipped: ['A1'] });
   assert.deepEqual(keep.conflicts, ['A1']);
   assert.deepEqual(keep.data.overrides.A1.map, ['mine']);
-  assert.equal(keep.data.scenery.A1, undefined); // the whole room stays yours
+  // ROOMDATA-5: a room is merged part by part. Only the tiles clash (both of you repainted A1),
+  // so your tiles stay; you had no art layers in A1, so theirs are added instead of thrown away.
+  assert.equal(keep.data.scenery.A1.hideWall, true);
+  assert.match(keep.notes.join('\n'), /room A1: you both changed its tiles, so yours is kept; added from theirs: art layers/);
   const art = mergeWork(base(), { scenery: { A2: { items: [], tiles: {}, hideSky: true } } }, { shipped: ['A2'] });
   assert.deepEqual(art.conflicts, []);
   assert.equal(art.data.scenery.A2.hideSky, true);
@@ -389,4 +392,57 @@ test('NEW-rooms-data-1: their art layers painting your block keep its name when 
   const m2 = mergeWork(mine, theirs2, { shipped: ['A1'] });
   const t = m2.data.scenery.A1.tiles['1,1'];
   assert.notEqual(t, 'tree'); assert.deepEqual(m2.data.blocks[t], { art: 'tree_2', base: '=' });
+});
+
+// --- ROOMDATA-5: a room conflict keeps their parts that do not clash ---------------------------
+test('ROOMDATA-5: a clash in one part of a room keeps their other parts (tiles vs art layers)', () => {
+  // The auditor's minimal case: only the art layers of A9 clash, and you have no room A9 at all:
+  // their room A9 itself must come through, not be thrown away with the art layers.
+  const mine = { scenery: { A9: { items: [{ layer: 'back', x: 0, y: 0 }], tiles: {} } } };
+  const theirs = { rooms: { A9: { name: 'Theirs', rects: [[30, 2, 1, 1]], map: ['#.#'] } }, scenery: { A9: { items: [{ layer: 'back', x: 5, y: 5 }], tiles: {} } } };
+  const m = mergeWork(mine, theirs, { shipped: [] });
+  assert.deepEqual(m.conflicts, ['A9']);
+  assert.equal(m.data.rooms.A9.name, 'Theirs', 'their room is added');
+  assert.equal(m.data.scenery.A9.items[0].x, 0, 'the clashing pictures stay yours');
+});
+
+test('ROOMDATA-5: the same new room changed on both sides merges part by part', () => {
+  const mine = {
+    rooms: { A9: { name: 'Same', rects: [[7, 10, 1, 1]], map: ['#1#'] } },
+    scenery: { A9: { items: [], tiles: { '0,0': 'brick' }, hideSky: true } },
+    blocks: { brick: { art: 'tree', base: '#' } }, sprites: { tree: art('#111111') },
+  };
+  const theirs = {
+    rooms: { A9: { name: 'Same', rects: [[7, 10, 1, 1]], map: ['#.#'], music: 'rest' } },
+    scenery: { A9: { items: [{ art: 'tree', layer: 'back', x: 3, y: 4 }], tiles: { '2,0': 'brick' }, hideSky: true } },
+    blocks: { brick: { art: 'tree', base: '#' } }, sprites: { tree: art('#111111') },
+  };
+  const m = mergeWork(mine, theirs, { shipped: [] });
+  assert.deepEqual(m.conflicts, ['A9'], 'the tiles and the painted blocks clash');
+  const r = m.data.rooms.A9, sc = m.data.scenery.A9;
+  assert.deepEqual(r.map, ['#1#'], 'your tiles kept');
+  assert.equal(r.music, 'rest', 'their sound added: you had none');
+  assert.deepEqual(sc.tiles, { '0,0': 'brick' }, 'your painted blocks kept');
+  assert.deepEqual(sc.items, [{ art: 'tree', layer: 'back', x: 3, y: 4 }], 'their pictures added: you had none');
+  assert.equal(sc.hideSky, true);
+  assert.match(m.notes.join('\n'), /room A9: you both changed its tiles and painted blocks, so yours are kept; added from theirs: sound and pictures/);
+  // Merging again changes nothing.
+  assert.deepEqual(mergeWork(m.data, theirs, { shipped: [] }).data, m.data);
+  // With takeTheirs the whole room is theirs (E7-4), parts and all.
+  const t = mergeWork(mine, theirs, { shipped: [], takeTheirs: true });
+  assert.deepEqual(t.data.rooms.A9, theirs.rooms.A9);
+  assert.deepEqual(t.data.scenery.A9, theirs.scenery.A9);
+});
+
+test('ROOMDATA-5: parts only you have are never touched, and a part only they lack is no clash', () => {
+  const mine = { overrides: { A1: { map: ['mine'] } }, scenery: { A1: { items: [{ art: 'tree', layer: 'front', x: 1, y: 1 }], tiles: {}, sky: ['#000000', '#111111'] } }, sprites: { tree: art('#111111') } };
+  const theirs = { scenery: { A1: { items: [], tiles: {}, sky: ['#000000', '#111111'] } } };
+  const m = mergeWork(mine, theirs, { shipped: ['A1'] });
+  assert.deepEqual(m.conflicts, []);
+  assert.deepEqual(m.data.scenery.A1, mine.scenery.A1);
+  assert.deepEqual(m.data.overrides.A1, mine.overrides.A1);
+  // Their different sky is a real clash on the look: yours kept, listed.
+  const m2 = mergeWork(mine, { scenery: { A1: { items: [], tiles: {}, sky: ['#ffffff'] } } }, { shipped: ['A1'] });
+  assert.deepEqual(m2.conflicts, ['A1']);
+  assert.deepEqual(m2.data.scenery.A1.sky, ['#000000', '#111111']);
 });
