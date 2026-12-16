@@ -1,6 +1,7 @@
 // Pixel buffer and outline primitives adapted from the MV-04 cast kit.
 import { ENV_OPTS } from '../../../env/env.js';
 import { makeCanvas } from '../../../core/art.js';
+import { bakeBits } from '../pixel-bake.js';
 
 // The B3 accents and ink (js/works/b3/masonry.js), shared by the whole cast.
 export const ink = '#171931', gold = '#ffca42', milk = '#fffbd5', fire = '#ff4c26', ice = '#88fffa';
@@ -102,6 +103,10 @@ class Bits {
   map(fn) { for (let i = 0; i < this.px.length; i++) if (this.px[i]) this.px[i] = fn(this.px[i]); return this; }
   clone() { const b = new Bits(this.w, this.h); b.px = this.px.slice(); return b; }
   canvas() {
+    // One ImageData write when every colour is opaque hex (the common case); the caller's old
+    // per-pixel fillRect path handles fake canvases and any non-opaque colour (SPRITE-1).
+    const fast = bakeBits(this.w, this.h, this.px);
+    if (fast) return fast;
     const cv = makeCanvas(this.w, this.h), g = cv.getContext('2d');
     if (!g || !g.fillRect) return cv;
     let last = null;

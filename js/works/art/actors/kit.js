@@ -3,6 +3,7 @@
 // here reads the simulation or calls Math.random: the same inputs always give the same pixels, in
 // the browser and in the Node tests (where canvases are inert stubs).
 import { makeCanvas } from '../../../core/art.js';
+import { bakeBits } from '../pixel-bake.js';
 
 // The B3 accents and ink (js/works/b3/masonry.js), shared by the whole cast.
 export const ink = '#171931', gold = '#ffca42', milk = '#fffbd5', fire = '#ff4c26', ice = '#88fffa';
@@ -112,6 +113,8 @@ export class Bits {
   map(fn) { for (let i = 0; i < this.px.length; i++) if (this.px[i]) this.px[i] = fn(this.px[i]); return this; }
   clone() { const b = new Bits(this.w, this.h); b.px = this.px.slice(); return b; }
   canvas() {
+    const fast = bakeBits(this.w, this.h, this.px);
+    if (fast) return fast;
     const cv = makeCanvas(this.w, this.h), g = cv.getContext('2d');
     if (!g || !g.fillRect) return cv;
     let last = null;
