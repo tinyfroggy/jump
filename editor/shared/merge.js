@@ -305,7 +305,15 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
     th.rooms = remap(th.rooms);
     th.scenery = remap(th.scenery);
     th.overrides = remap(th.overrides);
-    th.doors = th.doors.filter(([a, b]) => roomTo.get(a) !== null && roomTo.get(b) !== null).map(([a, b, o]) => [rid(a), rid(b), o]);
+    // A door whose ends land on the same room after the rename (one end was recognised as
+    // the room at that place, the other already named it) would be a self-door no save can
+    // accept (E7-1): drop it with a note, exactly like a door to a room mapped to null.
+    th.doors = th.doors.flatMap(([a, b, o]) => {
+      if (roomTo.get(a) === null || roomTo.get(b) === null) return [];
+      const na = rid(a), nb = rid(b);
+      if (na === nb) { notes.push(`door ${a}-${b} (theirs): both ends are now ${na}, so it was left out`); return []; }
+      return [[na, nb, o]];
+    });
     for (const r of Object.values(th.rooms)) if (r.entries && typeof r.entries === 'object' && !Array.isArray(r.entries)) r.entries = Object.fromEntries(Object.entries(r.entries).map(([k, v]) => [rid(k), v]).filter(([k]) => k !== null));
   }
 
