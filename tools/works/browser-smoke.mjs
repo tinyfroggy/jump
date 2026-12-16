@@ -55,15 +55,34 @@ const Chromium = await chromium();
 const browser = await Chromium.launch({ headless: true });
 
 const st = page => page.evaluate(() => {
-  const J = window.JUMP, w = J.world, r = w.works, p = w.player;
+  const J = window.JUMP, w = J && J.world, r = w && w.works, p = w && w.player;
   return {
-    menuOpen: J.menu.open, screen: J.menu.screen, cursor: J.menu.cursor, root: J.menu.root,
-    labels: J.menuLabels(), works: !!r, room: r && r.roomId, ui: r && r.ui && r.ui.kind, uiId: r && r.ui && r.ui.id,
+    menuOpen: !!(J && J.menu && J.menu.open), screen: J && J.menu && J.menu.screen, cursor: J && J.menu && J.menu.cursor,
+    root: J && J.menu && J.menu.root, labels: J && J.menuLabels ? J.menuLabels() : [],
+    works: !!r, room: r && r.roomId, ui: r && r.ui && r.ui.kind, uiId: r && r.ui && r.ui.id,
     fade: r && r.fade && r.fade.kind, dev: !!(r && r.dev), hp: r && r.hp,
     x: p && +((p.x + p.w / 2) / 16).toFixed(2), y: p && +((p.y + p.h) / 16).toFixed(2), grounded: p && p.grounded,
   };
 });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Poll the page state until a predicate holds (bounded), instead of a fixed sleep: the title
+// and menu become interactive a variable time after a reload on a loaded machine (GAMEPLAY-3).
+async function waitState(page, pred, timeout = 8000, gap = 40) {
+  const end = Date.now() + timeout;
+  let s = await st(page);
+  while (!pred(s) && Date.now() < end) { await sleep(gap); s = await st(page); }
+  return s;
+}
+// Press a key and poll until the page reaches the expected state, retrying the press if the
+// first one arrived before the menu or scene was ready.
+async function pressUntil(page, keyName, pred, { attempts = 5, gap = 120, timeout = 4000 } = {}) {
+  for (let i = 0; i < attempts; i++) {
+    await page.keyboard.press(keyName);
+    const s = await waitState(page, pred, timeout);
+    if (pred(s)) return s;
+  }
+  return st(page);
+}
 const key = async (page, k, n = 1, gap = 110) => { for (let i = 0; i < n; i++) { await page.keyboard.press(k); await sleep(gap); } };
 const pick = async (page, label) => {
   const { labels, cursor } = await page.evaluate(() => ({ labels: window.JUMP.menuLabels(), cursor: window.JUMP.menu.cursor }));
@@ -123,16 +142,20 @@ async function finish(name, P) {
 // --- 1. keyboard: title, New Game, scene, A1 -> A2, pause, map ---------------------------------------
 {
   const P = await openPage(browser), { page } = P;
-  await page.goto(BASE); await ready(page); await sleep(400);
-  let s = await st(page);
+  await page.goto(BASE); await ready(page);
+  let s = await waitState(page, x => x.menuOpen && x.screen === 'title' && x.root === 'works' && !x.works && x.labels.length > 0);
   check('fresh profile opens the whole-game title (The Unending Works root)', s.menuOpen && s.screen === 'title' && s.root === 'works' && !s.works, s);
   check('fresh title offers New Game first and no Continue', s.labels[0] === 'New Game' && !s.labels.includes('Continue'), s.labels.join(', '));
   check('title lists Training, Settings and Credits', ['Training', 'Settings', 'Credits'].every(l => s.labels.includes(l)), s.labels.join(', '));
-  await key(page, 'Enter'); await sleep(400);
-  s = await st(page);
+  s = await pressUntil(page, 'Enter', x => !x.menuOpen && x.works && x.room === 'A1' && x.ui === 'scene');
   check('New Game starts the Works in A1 with the awakening scene', !s.menuOpen && s.works && s.room === 'A1' && s.ui === 'scene' && s.uiId === 'awakening' && !s.dev && s.hp === 3, s);
-  for (let i = 0; i < 6 && (await st(page)).ui === 'scene'; i++) await key(page, 'Enter', 1, 250);
-  s = await st(page);
+  for (let i = 0; i < 8; i++) {
+    s = await st(page);
+    if (!(s.ui === 'scene')) break;
+    await page.keyboard.press('Enter');
+    await sleep(150);
+  }
+  s = await waitState(page, x => !x.ui && !x.menuOpen && x.room === 'A1', 4000);
   check('the scene pages with Enter and closes into play', !s.ui && !s.menuOpen && s.room === 'A1', s);
   const walk = await walkA1toA2(page);
   s = await st(page);
@@ -158,36 +181,49 @@ async function finish(name, P) {
   check('pause > Resume returns to play', !s.menuOpen && !s.ui, s);
 
   // --- 2. reload: Continue, New Game confirmation ---------------------------------------------------
-  await page.goto(BASE); await ready(page); await sleep(400);
-  s = await st(page);
+  await page.goto(BASE); await ready(page);
+  // GAMEPLAY-3: poll the reloaded title until its state reports Continue first and the menu is
+  // interactive; a fixed 400 ms sleep + one Enter could be consumed before the menu was ready.
+  s = await waitState(page, x => x.menuOpen && x.screen === 'title' && x.labels.length > 0 && x.labels.includes('Continue'));
   check('after a session the title offers Continue first', s.labels[0] === 'Continue' && s.labels.includes('New Game'), s.labels.join(', '));
-  await key(page, 'Enter'); await sleep(400);
-  s = await st(page);
+  s = await pressUntil(page, 'Enter', x => x.works && !x.menuOpen && !x.dev && !x.ui && !!x.room);
   check('Continue resumes the saved journey (no scene, not dev)', s.works && !s.menuOpen && !s.dev && !s.ui && !!s.room, s);
-  await key(page, 'Escape'); await pick(page, 'Return to title'); await key(page, 'Enter'); await sleep(300);
-  s = await st(page);
+  s = await pressUntil(page, 'Escape', x => x.menuOpen && x.screen === 'main');
+  if (s.menuOpen && s.screen === 'main') {
+    await pick(page, 'Return to title');
+    s = await pressUntil(page, 'Enter', x => x.menuOpen && x.screen === 'title' && !x.works);
+  }
   check('pause > Return to title shows the title again', s.menuOpen && s.screen === 'title' && !s.works, s);
-  await pick(page, 'New Game'); await key(page, 'Enter'); await sleep(150);
-  s = await st(page);
+  if (s.menuOpen && s.screen === 'title') {
+    await pick(page, 'New Game');
+    s = await pressUntil(page, 'Enter', x => x.menuOpen && x.screen === 'confirm');
+  }
   check('New Game over a save asks first, cursor on No', s.menuOpen && s.screen === 'confirm' && s.cursor === 1, s);
-  await key(page, 'Enter'); await sleep(150);
-  s = await st(page);
+  s = await pressUntil(page, 'Enter', x => x.screen === 'title');
   check('answering No keeps the title and the save', s.screen === 'title' && s.labels[0] === 'Continue', s.labels.join(', '));
-  await pick(page, 'Training'); await key(page, 'Enter'); await sleep(150);
-  s = await st(page);
+  if (s.screen === 'title') {
+    await pick(page, 'Training');
+    s = await pressUntil(page, 'Enter', x => x.screen === 'training');
+  }
   check('Training lists the earlier modes', s.screen === 'training' && s.labels.includes('Tutorial') && s.labels.includes('Sandbox'), s.labels.join(', '));
-  await key(page, 'Escape'); await sleep(150);
-  await pick(page, 'Settings'); await key(page, 'Enter'); await sleep(150);
-  s = await st(page);
+  s = await pressUntil(page, 'Escape', x => x.screen === 'title');
+  if (s.screen === 'title') {
+    await pick(page, 'Settings');
+    s = await pressUntil(page, 'Enter', x => x.screen === 'opts');
+  }
   check('Settings opens', s.screen === 'opts', s.labels.join(', '));
-  await key(page, 'Escape'); await sleep(150);
-  await pick(page, 'Credits'); await key(page, 'Enter'); await sleep(150);
-  s = await st(page);
+  s = await pressUntil(page, 'Escape', x => x.screen === 'title');
+  if (s.screen === 'title') {
+    await pick(page, 'Credits');
+    s = await pressUntil(page, 'Enter', x => x.screen === 'opts');
+  }
   check('Credits opens', s.screen === 'opts', s.labels.slice(0, 3).join(', '));
-  await key(page, 'Escape'); await sleep(150);
+  await pressUntil(page, 'Escape', x => x.screen === 'title');
 
   // --- 3. rest menu (developer entry to A4; walks to the rest and presses S) ------------------------
-  await page.goto(BASE + '?works=new&noscene&room=A4'); await ready(page, 'window.JUMP.world.works'); await sleep(400);
+  await page.goto(BASE + '?works=new&noscene&room=A4'); await ready(page, 'window.JUMP.world.works');
+  s = await waitState(page, x => x.works && x.room === 'A4' && !x.menuOpen && !x.ui);
+  await sleep(100);
   const rest = await page.evaluate(() => { const r = window.JUMP.world.works.props.rests[0]; return r && r.x / 16; });
   const K = page.keyboard;
   for (let i = 0; i < 400; i++) {
@@ -212,25 +248,30 @@ async function finish(name, P) {
 // --- 4. mocked gamepad --------------------------------------------------------------------------------
 {
   const P = await openPage(browser, { pad: true }), { page } = P;
+  let s;
   const btn = async (i, hold = 90) => {
     await page.evaluate(k => { window.__pad.buttons[k] = { pressed: true, value: 1 }; window.__pad.timestamp++; }, i);
     await sleep(hold);
     await page.evaluate(k => { window.__pad.buttons[k] = { pressed: false, value: 0 }; window.__pad.timestamp++; }, i);
     await sleep(120);
   };
-  await page.goto(BASE); await ready(page); await sleep(400);
-  await btn(0); await sleep(300); // A: New Game
-  let s = await st(page);
+  await page.goto(BASE); await ready(page);
+  s = await waitState(page, x => x.menuOpen && x.screen === 'title' && x.labels.length > 0);
+  await btn(0); // A: New Game
+  s = await waitState(page, x => x.works && !x.menuOpen, 4000);
   check('pad A on the title starts New Game', s.works && s.room === 'A1' && s.ui === 'scene', s);
-  for (let i = 0; i < 6 && (await st(page)).ui === 'scene'; i++) await btn(0, 90);
-  s = await st(page);
+  for (let i = 0; i < 8; i++) {
+    s = await st(page);
+    if (s.ui !== 'scene') break;
+    await btn(0, 90);
+  }
+  s = await waitState(page, x => !x.ui, 4000);
   check('pad A pages the scene', !s.ui, s);
   const x0 = s.x;
   await page.evaluate(() => { window.__pad.axes[0] = 1; window.__pad.timestamp++; });
   await sleep(500);
   await page.evaluate(() => { window.__pad.axes[0] = 0; window.__pad.timestamp++; });
-  await sleep(200);
-  s = await st(page);
+  s = await waitState(page, x => x.x - x0 > 2, 3000);
   check('left stick moves the hero', s.x - x0 > 2, `x ${x0} -> ${s.x} tiles`);
   await btn(9); // Start
   s = await st(page);
