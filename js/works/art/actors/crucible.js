@@ -1051,4 +1051,9 @@ FOES.wk_crucible.dead = (g, e, world, t, life) => {
 };
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
-sheet('wk_crucible', { group: 'foe', file: import.meta.url, hook: 'wk_crucible', ...spriteSheet((s, i) => crucibleSprite(s, i), FRAME_COUNTS, { anchor: { x: AX, y: AY, base: 'feet' } }) });
+function warmCrucibleExtra(state, i) {
+  if (state === 'dead') return;
+  crucibleSprite(state, i, true, false);
+  if (state !== 'recover') { crucibleSprite(state, i, false, true); crucibleSprite(state, i, true, true); }
+}
+sheet('wk_crucible', { group: 'foe', file: import.meta.url, hook: 'wk_crucible', ...spriteSheet((s, i) => crucibleSprite(s, i), FRAME_COUNTS, { anchor: { x: AX, y: AY, base: 'feet' }, warmExtra: warmCrucibleExtra }) });

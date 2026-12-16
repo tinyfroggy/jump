@@ -281,6 +281,9 @@ onInit(() => {
   const s = skull();
   FRAMES.wk_wm_skull = [0, 1, 2, 3].map(k => bake(turn(s, k)));
   FRAMES.wk_wm_skull_returned = [0, 1, 2, 3].map(k => bake(icy(turn(s, k))));
+  // The steam waves are drawn live by the boss hook; bake them with the rest of the cast so the
+  // first draw of the fight never paints them (SPRITE-1).
+  for (let i = 0; i < 4; i++) waves.push(bake(waveFrame(i)));
 });
 
 BOSSES.weighmaster = (g, world, st, t) => {
@@ -300,4 +303,4 @@ BOSSES.weighmaster = (g, world, st, t) => {
 };
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
-sheet('weighmaster', { group: 'boss', file: import.meta.url, hook: 'weighmaster', ...spriteSheet((s, i) => frame(s, i), Object.fromEntries(STATES.map(s => [s, 8])), { anchor: { x: 70, y: 130, base: 'feet' } }) });
+sheet('weighmaster', { group: 'boss', file: import.meta.url, hook: 'weighmaster', ...spriteSheet((s, i) => frame(s, i), Object.fromEntries(STATES.map(s => [s, 8])), { anchor: { x: 70, y: 130, base: 'feet' }, warmExtra: (s, i) => frame(s, i, true) }) });

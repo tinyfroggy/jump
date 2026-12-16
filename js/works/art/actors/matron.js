@@ -228,4 +228,4 @@ BOSSES.matron = (g, world, st, t) => {
 };
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
-sheet('matron', { group: 'boss', file: import.meta.url, hook: 'matron', ...spriteSheet((s, i) => frame(s, i), Object.fromEntries(STATES.map(s => [s, 8])), { anchor: { x: 62, y: 124, base: 'feet' } }) });
+sheet('matron', { group: 'boss', file: import.meta.url, hook: 'matron', ...spriteSheet((s, i) => frame(s, i), Object.fromEntries(STATES.map(s => [s, 8])), { anchor: { x: 62, y: 124, base: 'feet' }, warmExtra: (s, i) => frame(s, i, true) }) });

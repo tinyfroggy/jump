@@ -171,6 +171,8 @@ let SAW = null;
 onInit(() => {
   FRAMES.wk_ab_cog = [0, 1, 2, 3].map(i => bake(cog(i, BRASS)));
   FRAMES.wk_ab_cog_returned = [0, 1, 2, 3].map(i => bake(cog(i, ICE)));
+  // The thrown halo (8 rotation frames) used to bake on the first boss draw (SPRITE-1).
+  if (!SAW) SAW = [0, 1, 2, 3, 4, 5, 6, 7].map(i => bake(sawFrame(i)));
 });
 
 BOSSES.abbess = (g, world, st, t) => {
@@ -190,4 +192,4 @@ BOSSES.abbess = (g, world, st, t) => {
 };
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
-sheet('abbess', { group: 'boss', file: import.meta.url, hook: 'abbess', ...spriteSheet((s, i) => frame(s, i), Object.fromEntries(STATES.map(s => [s, 8])), { anchor: { x: 74, y: 142, base: 'feet', dy: -4 } }) });
+sheet('abbess', { group: 'boss', file: import.meta.url, hook: 'abbess', ...spriteSheet((s, i) => frame(s, i), Object.fromEntries(STATES.map(s => [s, 8])), { anchor: { x: 74, y: 142, base: 'feet', dy: -4 }, warmExtra: (s, i) => frame(s, i, true) }) });

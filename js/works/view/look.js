@@ -16,6 +16,7 @@ import { ENV_OPTS } from '../../env/env.js';
 import { onSimStep } from '../../core/step-hooks.js';
 import * as B3 from '../b3/b3.js';
 import { ROOM_ART } from '../art/rooms/index.js';
+import { DOOR_TABLE } from '../rooms.js';
 import { richGrid, gridSignature, gridSnapshot, gridDirtyCells } from '../art/grid.js';
 import { HERO, FOES, BOSSES, PROPS, FRAMES, initActors } from '../art/actors.js';
 import '../art/actors/index.js';
@@ -236,41 +237,54 @@ export function drawSceneFront(g, world, cam, scene, frame = null) {
 // flags), so the warmed plates land under the same cache keys entry will use.
 let plateWarmer = null;
 export function registerPlateWarmer(fn) { plateWarmer = fn; }
-const warmedPlates = new Map(); // warm key -> Date.now() of the warm (dedupe window)
-const WARM_SKIP_MS = 60000;
-function warmKey(id) {
-  const o = ENV_OPTS;
-  return `${id}|${o.detail}|${o.parallax}|${o.highContrast ? 1 : 0}`;
-}
 export function warmScenePlates(world, id) {
   if (!plateWarmer || !SCENES[id]) return false;
-  const key = warmKey(id), at = warmedPlates.get(key);
-  if (at !== undefined && Date.now() - at < WARM_SKIP_MS) return true;
-  // Do not start a neighbour bake whose plates would push the shared budget over
-  // and evict the room the player is standing in.
-  if (worksPlateBudget.bytes > PLATE_GLOBAL_BUDGET_BYTES - 16 * 1024 * 1024) return false;
+  // No time-based dedupe: a warmed plate can be evicted by the shared byte budget before the
+  // player reaches that room, and calling the warmer again is a cheap cache hit when it is still
+  // there, while a skipped re-warm left the entry cold (NEW-perf-1).
   try { plateWarmer(world, id); } catch { return false; } // a failed warm must never break play
-  warmedPlates.set(key, Date.now());
   return true;
+}
+// Neighbour prefetch warms the direct exits. From a dead-end room (a side chapel or boss hall with
+// one door) it also warms the rooms one step further, so leaving the dead end for a room that is
+// two doors from it still finds plates baked. Direct exits of the current room stay the LRU-newest
+// plates; warming the whole radius-2/3 graph at once filled the 96 MiB budget and evicted rooms
+// that were about to be entered (NEW-perf-1).
+function nearbyRooms(startId, maxD) {
+  const out = [], seen = new Set([startId]);
+  let frontier = [startId];
+  for (let d = 1; d <= maxD && frontier.length; d++) {
+    const next = [];
+    for (const id of frontier) for (const e of DOOR_TABLE[id] || []) {
+      const to = e.to;
+      if (!to || seen.has(to)) continue;
+      seen.add(to); out.push(to); next.push(to);
+    }
+    frontier = next;
+  }
+  return out;
 }
 export function scheduleNeighbourWarm(world) {
   const run = world?.works;
   if (!run?.info || typeof requestIdleCallback !== 'function') return;
   const sourceId = run.roomId;
-  const neighbours = [...new Set(run.info.doors.map(d => d.to))].filter(id => SCENES[id] && id !== sourceId);
+  const exits = (DOOR_TABLE[sourceId] || []).length;
+  const neighbours = nearbyRooms(sourceId, exits <= 1 ? 2 : 1).filter(id => SCENES[id]);
   if (!neighbours.length) return;
+  let next = 0;
   const attempt = deadline => {
     if (!world.works || world.works.roomId !== sourceId) return; // the player moved on
-    for (const id of neighbours) {
-      if (!deadline.didTimeout && deadline.timeRemaining() <= 0) {
-        // No idle time this pass: try again later instead of dropping the warm
-        // (a busy frame reports ~0 ms remaining; the timeout still forces a pass
-        // within 2 s, and warmed neighbours are deduped on the retry).
+    // One room plate per idle pass (or more while idle time remains); a forced/timed-out pass
+    // bakes exactly one so a busy page still progresses without a long stall.
+    while (next < neighbours.length) {
+      if (!deadline.didTimeout && typeof deadline.timeRemaining === 'function' && deadline.timeRemaining() <= 0) {
         requestIdleCallback(attempt, { timeout: 2000 });
         return;
       }
-      warmScenePlates(world, id);
+      warmScenePlates(world, neighbours[next++]);
+      if (deadline.didTimeout) break;
     }
+    if (next < neighbours.length) requestIdleCallback(attempt, { timeout: 2000 });
   };
   requestIdleCallback(attempt, { timeout: 2000 });
 }
