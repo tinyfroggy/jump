@@ -8,6 +8,7 @@
 // where the room editor shows it while the camera is in the room's middle; depth 1 moves with the
 // room, 0 stays put on the screen (a moon), in between is far away, above 1 is close foreground.
 import { CUSTOM, spriteCanvas } from './custom.js';
+import { blinkOn } from '../../core/flash.js';
 import { drawSprite } from '../../core/art.js';
 import { effectCanvas, EFFECTS } from '../art/astra/library.js';
 import { ENV_OPTS } from '../../env/env.js';
@@ -160,7 +161,7 @@ export function drawCustomFoe(g, e, kind, air) {
   const name = CUSTOM.reskins && CUSTOM.reskins[kind], a = name && artOf(name);
   if (!a) return false;
   const fr = foeFrame(a.sprite, e), img = a.frames[fr.i] || a.frames[0];
-  if (fr.blink && Math.floor(e.hurtT * 30) % 2) return true; // hurt blink
+  if (fr.blink && !blinkOn(e.hurtT, 30)) return true; // hurt blink (none when flashes are reduced)
   if (air) drawSprite(g, img, e.x + e.w / 2, e.y + e.h / 2);
   else drawSprite(g, img, e.x + e.w / 2, e.y + e.h - img.height / 2 + 1, { flip: e.dir > 0 === a.facesLeft });
   return true;

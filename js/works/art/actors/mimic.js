@@ -2,6 +2,9 @@
 import { FOES, sheet, spriteSheet } from '../actors.js';
 import { paint, put, box, cord, P } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
+import { anim, poseFrame, stateProgress, FOE_FRAMES } from './pose-clock.js';
+import { onceFrame } from '../../../core/frames.js';
+import { EXTRA } from '../../foes/extra-tuning.js';
 
 const ink = '#120f23',
   stone = '#233445',
@@ -198,18 +201,17 @@ export function mimicSprite(state, i) {
   if (!cache.has(key)) cache.set(key, shrine(state, i));
   return cache.get(key);
 }
+// The rattle and the burst play once over EXTRA.mimic.rattle / .burst from their first frame; the
+// shell closes over the last CLOSE seconds of EXTRA.mimic.open.
+export const MIMIC_ANIM = anim('mimic', { fps: { _: 7 }, once: { rattle: 'rattle', burst: 'burst' } });
+const CLOSE = 0.2;
 FOES.wk_mimic = (g, e) => {
   let state = e.state;
-  let i = 0;
-  if (ENV_OPTS.reduceMotion) {
-    if (state === 'burst') i = 7;
-  } else if (state === 'burst') {
-    i = Math.min(7, Math.floor(e.t * 32));
-  } else if (state === 'open' && e.t >= 1.4) {
+  let i = poseFrame(e, state, MIMIC_ANIM);
+  const closeAt = EXTRA.mimic.open - CLOSE;
+  if (state === 'open' && e.t >= closeAt && !ENV_OPTS.reduceMotion) {
     state = 'closing';
-    i = Math.min(7, Math.floor((e.t - 1.4) * 40));
-  } else {
-    i = Math.floor(e.animT * (state === 'rattle' ? 18 : 7)) % 8;
+    i = onceFrame(e.t - closeAt, CLOSE, FOE_FRAMES);
   }
   const x = Math.round(e.x + e.w / 2),
     y = Math.round(e.y + e.h);
@@ -218,12 +220,13 @@ FOES.wk_mimic = (g, e) => {
   return true;
 };
 
+FOES.wk_mimic.anim = MIMIC_ANIM;
 FOES.wk_mimic.warning = (g, e) => {
   if (e.state !== 'rattle') return;
   const d = e.dir,
     x = Math.round(e.x + e.w / 2),
     y = Math.round(e.y + e.h) - (e.high ? 36 : 7);
-  const offset = ENV_OPTS.reduceMotion ? 0 : Math.round((12 * e.t) / 0.75);
+  const offset = ENV_OPTS.reduceMotion ? 0 : Math.round(12 * stateProgress(e, MIMIC_ANIM));
   for (let j = 0; j < 3; j++) {
     const a = x + d * (25 + offset + j * 12);
     for (const s of [-1, 1]) {

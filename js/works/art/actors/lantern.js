@@ -3,6 +3,7 @@
 import { FOES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
 import { paint, put, box, cord, P } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
+import { anim, poseFrame, stateProgress } from './pose-clock.js';
 
 // District B Vertebrae palette: deep plum ink, forged bone-iron, crimson flame, marrow bone, gilded brass.
 const ink = '#120d21',
@@ -246,10 +247,11 @@ onInit(() => {
   FRAMES.wk_lantern_bolt_returned = f.returned;
 });
 
+// The toll and the flare play once over EXTRA.lantern.toll / .flare from their first frame.
+export const LANTERN_ANIM = anim('lantern', { fps: { watch: 6, _: 12 }, once: { toll: 'toll', flare: 'flare' } });
 FOES.wk_lantern = (g, e) => {
   const state = e.stunT > 0 || e.grabbed ? 'dim' : e.state;
-  const fps = state === 'flare' ? 20 : state === 'toll' ? 14 : state === 'watch' ? 6 : 12;
-  const i = ENV_OPTS.reduceMotion ? 0 : Math.floor(e.animT * fps) % 8;
+  const i = poseFrame(e, state, LANTERN_ANIM);
   const x = Math.round(e.x + e.w / 2),
     y = Math.round(e.y + e.h / 2);
   put(g, lanternSprite(state, i), x, y, false, X, Y);
@@ -260,6 +262,7 @@ FOES.wk_lantern = (g, e) => {
 };
 
 // Smooth cubic ease-out 360° Rotating Solar-Cross Compass telegraph (+ cardinal, then x diagonal)!
+FOES.wk_lantern.anim = LANTERN_ANIM;
 FOES.wk_lantern.warning = (g, e) => {
   if ((e.state !== 'toll' && e.state !== 'flare') || e.stunT > 0 || e.grabbed) return;
   const still = ENV_OPTS.reduceMotion;
@@ -267,7 +270,7 @@ FOES.wk_lantern.warning = (g, e) => {
     cy = Math.round(e.y + e.h / 2);
 
   if (e.state === 'toll') {
-    const k = still ? 0.65 : Math.min(1, e.t / 0.58);
+    const k = still ? 0.65 : stateProgress(e, LANTERN_ANIM);
     const u = still ? 1 : Math.min(1, e.t / 0.16);
     const ease = 1 - Math.pow(1 - u, 3);
     const hot = k > 0.72;

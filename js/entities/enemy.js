@@ -2,6 +2,7 @@ import { MOVE } from '../config.js';
 import { TURRET } from '../tuning.js';
 import { approach, center, rand, pick } from '../core/math.js';
 import { ART, frameOf, drawSprite, makeCanvas } from '../core/art.js';
+import { ENV_OPTS } from '../env/env.js';
 import { play } from '../core/audio.js';
 import { moveBody } from '../world/physics.js';
 import { fireHostile } from './hostile.js';
@@ -69,7 +70,7 @@ const SPARK_OTHER = ['#fffbd5', '#ffca42'];
 // Zero once the flash is spent. Rendering only (renderEnemy offsets the draw, never e.x).
 export function enemyHitShake(e) {
   const t = e && e.hitFlash > 0 ? e.hitFlash : 0;
-  if (t <= 0) return 0;
+  if (t <= 0 || ENV_OPTS.reduceMotion) return 0;
   const amp = Math.max(1, Math.round(2 * t / HIT_FLASH_TIME));
   const phase = Math.floor(t * 30) % 2 === 0 ? 1 : -1;
   return (e.hitFlashDir || 1) * amp * phase;
@@ -101,6 +102,17 @@ export function registerEnemyKind(kind, def) {
   KINDS[kind] = { anchored: false, ...def, custom: true };
 }
 
+// The animation clock a foe starts with: a phase in [0, 1) that tells two foes of a room apart (so
+// a row of them does not bob in step), from the foe's kind and spawn point alone (ANIM-7). Never
+// Math.random: animT also drives some movement (bobbing, drifting), so a random start made the
+// same room play out differently each time it was loaded. FNV-1a over the spawn's identity.
+export function animSeed(kind, x, y) {
+  let h = 2166136261;
+  const s = `${Math.round((Number(y) || 0) * 16)}|${Math.round((Number(x) || 0) * 16)}|${kind}`;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0) / 4294967296;
+}
+
 export function createEnemy(spawn) {
   const kind = spawn.kind || 'imp', k = KINDS[kind];
   const cx = spawn.x, bottom = spawn.bottom - (k.artBelow || 0);
@@ -109,7 +121,7 @@ export function createEnemy(spawn) {
     straddlesFloor: !!k.straddlesFloor, target: !!k.target, hits: 0, damageTaken: 0,
     dir: -1, hp: k.hp, speedMul: k.speedMul || 1, damage: k.damage || 1, hurtT: 0, stunT: 0, grabbed: false,
     hitFlash: 0, hitFlashDir: 1, hpGhost: k.hp, hpGhostT: 0,
-    dead: false, respawnT: 0, animT: Math.random(),
+    dead: false, respawnT: 0, animT: animSeed(kind, cx, bottom),
     spawnX: cx - k.w / 2, spawnY: bottom - k.h, spawn,
   };
   if (k.init) k.init(e, spawn);
@@ -392,7 +404,7 @@ export function renderEnemy(g, e, world) {
     try { drawEnemyKind(gg, e, world, k); } finally { e.x = x0; }
   };
   draw(g);
-  if ((e.hitFlash || 0) > 0) drawHitSilhouette(g, draw, e);
+  if ((e.hitFlash || 0) > 0 && !ENV_OPTS.reduceFlashes) drawHitSilhouette(g, draw, e);
   if (enemyShowsHpBar(e)) drawDamagedHpBar(g, e, shakeX);
 }
 

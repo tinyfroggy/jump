@@ -1,3 +1,4 @@
+import { loopFrame, clampIndex } from './frames.js';
 const ART_DEFAULTS = {
   // M4.1 hero (js/sprites/hero.js): 16x18, hitbox columns 4-11 / rows 4-17, bottom-centre anchor.
   player_idle: [16, 18, 4, '#5fb0ff'], player_run: [16, 18, 6, '#5fb0ff'],
@@ -143,17 +144,18 @@ export function bakeArt(source = window.SPRITES || {}) {
 // frames.length (R6-1): callers that guard !img (Effects.render) stay safe, and a
 // sprite removed from ART_DEFAULTS degrades to "draw nothing" here rather than
 // crashing every frame that asks for it. A NaN progress/time indexes to undefined
-// the same way, so degenerate entries pushed directly into effect lists skip.
+// the same way. A timer or progress out of range (negative, NaN, Infinity, huge) always lands on a
+// real frame (ANIM-4): frameOf wraps, frameAt clamps (js/core/frames.js).
 export function frameOf(key, t, fps) {
   const frames = ART[key];
   if (!frames?.length) return undefined;
-  return frames[Math.floor(t * fps) % frames.length];
+  return frames[loopFrame(t, fps, frames.length)];
 }
 
 export function frameAt(key, progress) {
   const frames = ART[key];
   if (!frames?.length) return undefined;
-  return frames[Math.min(frames.length - 1, Math.floor(progress * frames.length))];
+  return frames[clampIndex(progress * frames.length, frames.length)];
 }
 
 export function drawSprite(g, img, x, y, { flip = false, ang = 0 } = {}) {

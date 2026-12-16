@@ -11,12 +11,15 @@
 // weapon takes the same number of cycles. A seeded RNG drives every choice: a given attempt is
 // reproducible. Boss death restarts the boss from phase 1 (the arena reloads).
 import { TILE, VIEW_W, VIEW_H } from '../config.js';
+import { blinkOn, flicker } from '../core/flash.js';
+import { wrapIndex } from '../core/frames.js';
 import { center, norm, rand, pick } from '../core/math.js';
 import { ART, drawSprite } from '../core/art.js';
 import { play } from '../core/audio.js';
 import { registerEnemyKind, createEnemy } from '../entities/enemy.js';
 import { fireHostile } from '../entities/hostile.js';
 import { COLORS, fontSize, setFont } from '../ui/theme.js';
+import { ENV_OPTS } from '../env/env.js';
 import { T } from './room-level.js';
 import { track } from './analytics.js';
 
@@ -508,26 +511,26 @@ function ring(world, B, n, speed) {
 
 // --- drawing -------------------------------------------------------------------------------------
 export function renderBoss(g, world, B) {
-  const t = world.t;
+  const t = world.t, calm = !!ENV_OPTS.reduceFlashes;
   // Floor rune under a pending slam.
   if (B.state === 'p1_tele' || B.state === 'p1_slam') {
-    const img = ART.boss_rune[Math.floor(t * 10) % 2];
+    const img = ART.boss_rune[flicker(B.t, 10)];
     drawSprite(g, img, B.slamX, B.floorY - 8);
   }
   // Phase 2 flood warning: the floor that will turn to slag glows brighter through the transition.
   if (B.phase === 2 && B.state === 'transition') {
-    const k = Math.min(1, B.t / BOSS.transition), on = Math.floor(t * (6 + 10 * k)) % 2 === 0;
+    const k = Math.min(1, B.t / BOSS.transition), on = blinkOn(B.t, 6 + 10 * k);
     const x0 = BOSS.p2.slagFrom * TILE, x1 = (BOSS.p2.slagTo + 1) * TILE;
     g.fillStyle = `rgba(255,138,60,${(on ? 0.35 : 0.15) + 0.45 * k})`;
     g.fillRect(x0, B.floorY, x1 - x0, 5);
     g.fillStyle = `rgba(255,242,160,${0.25 + 0.5 * k})`;
-    for (let x = x0 + ((t * 40) % 12); x < x1; x += 12) g.fillRect(Math.round(x), B.floorY - 2 - Math.round(4 * k * ((x / 12) % 2)), 2, 2);
+    for (let x = x0 + wrapIndex(B.t * 40, 12); x < x1; x += 12) g.fillRect(Math.round(x), B.floorY - 2 - Math.round(4 * k * ((x / 12) % 2)), 2, 2);
   }
   // Phase 2 runes.
   for (const r of B.runes || []) {
     if (r.dead) continue;
     drawSprite(g, ART.boss_rune[r.lit ? 1 : 0], r.x + r.w / 2, r.y + r.h / 2);
-    if (!r.lit && Math.floor(t * 2) % 2 === 0) {
+    if (!r.lit && blinkOn(t, 2)) {
       g.strokeStyle = 'rgba(255,95,160,0.5)';
       g.strokeRect(r.x - 2.5, r.y - 2.5, r.w + 5, r.h + 5);
     }
@@ -537,7 +540,7 @@ export function renderBoss(g, world, B) {
     let f = 0;
     if (B.open && B.phase < 3) f = 3;
     else if (B.state === 'p1_volley' || B.state === 'p1_tele' || B.state === 'p2_tele') f = 1;
-    if (B.flash > 0 && B.phase < 3) f = 2;
+    if (B.flash > 0 && B.phase < 3 && !calm) f = 2;
     const slump = B.phase === 3 && B.state !== 'transition';
     if (slump) g.globalAlpha = 0.45;
     drawSprite(g, ART.boss_head[slump ? 2 : f], B.head.x, B.head.y + (slump ? 6 : 0));
@@ -547,16 +550,16 @@ export function renderBoss(g, world, B) {
   for (const h of B.hands) {
     if (h.dead || B.defeated) continue;
     const c = center(h), frames = ART.boss_hand;
-    const f = h.hot ? (Math.floor(t * 12) % 2 ? 2 : 1) : (B.state === 'p1_stuck' && h === B.hands[B.side] ? 0 : 1);
+    const f = h.hot ? (flicker(B.t, 12) ? 2 : 1) : (B.state === 'p1_stuck' && h === B.hands[B.side] ? 0 : 1);
     drawSprite(g, frames[f], c.x, c.y - 2, { flip: h.side === 1 });
   }
   // The free core (phase 3) and its dive telegraph.
   if (B.phase === 3 && B.free && !B.defeated && B.state !== 'transition') {
     if (B.state === 'p3_tele') {
-      g.fillStyle = Math.floor(t * 16) % 2 ? 'rgba(255,95,160,0.7)' : 'rgba(255,242,160,0.5)';
+      g.fillStyle = flicker(B.t, 16) ? 'rgba(255,95,160,0.7)' : 'rgba(255,242,160,0.5)';
       for (let i = 12; i < 220; i += 6) g.fillRect(Math.round(B.free.x + B.dive.x * i), Math.round(B.free.y + B.dive.y * i), 2, 2);
     }
-    const img = B.flash > 0 ? ART.boss_core[2] : ART.boss_core[Math.floor(t * 8) % 2];
+    const img = B.flash > 0 && !calm ? ART.boss_core[2] : ART.boss_core[flicker(B.t, 8)];
     drawSprite(g, img, B.free.x, B.free.y);
     if (B.open) {
       g.strokeStyle = 'rgba(255,242,160,0.8)';

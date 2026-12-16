@@ -5,6 +5,7 @@ import { FOES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
 import { paint, put, box, cord, P } from '../astra/cast.js';
 import { drawSprite } from '../../../core/art.js';
 import { ENV_OPTS } from '../../../env/env.js';
+import { anim, poseFrame, stateProgress } from './pose-clock.js';
 
 // District C Registry palette: abyssal ink, verdigris slate/jade, crimson-plum flesh, calcified bone, gilded brass.
 const ink = '#0e141f',
@@ -327,10 +328,11 @@ onInit(() => {
   FRAMES.wk_nautilus_glob_returned = f.returned;
 });
 
+// The seal and the burst play once over EXTRA.moth.seal / .burst from their first frame.
+export const MOTH_ANIM = anim('moth', { fps: { watch: 7, _: 13 }, once: { seal: 'seal', burst: 'burst' } });
 FOES.wk_moth = (g, e) => {
   const state = e.stunT > 0 || e.grabbed ? 'spent' : e.state;
-  const fps = state === 'burst' ? 20 : state === 'seal' ? 14 : state === 'watch' ? 7 : 13;
-  const i = ENV_OPTS.reduceMotion ? 0 : Math.floor(e.animT * fps) % 8;
+  const i = poseFrame(e, state, MOTH_ANIM);
   const x = Math.round(e.x + e.w / 2),
     y = Math.round(e.y + e.h / 2);
   put(g, mothSprite(state, i), x, y, (e.dir || 1) < 0, X, Y);
@@ -388,6 +390,7 @@ function drawParabolicPreview(g, mx, my, vx, vy, grav, ease, shift, isCenter, ho
 }
 
 // Brand-new Ink Nautilus attack telegraph & pressurized ink-jet muzzle spray (persists even if reskinned).
+FOES.wk_moth.anim = MOTH_ANIM;
 FOES.wk_moth.warning = (g, e) => {
   if ((e.state !== 'seal' && e.state !== 'burst') || e.stunT > 0 || e.grabbed) return;
   const still = ENV_OPTS.reduceMotion;
@@ -398,7 +401,7 @@ FOES.wk_moth.warning = (g, e) => {
   const jets = e.jets || [];
 
   if (e.state === 'seal') {
-    const k = still ? 0.65 : Math.min(1, e.t / 0.60);
+    const k = still ? 0.65 : stateProgress(e, MOTH_ANIM);
     const u = still ? 1 : Math.min(1, e.t / 0.16);
     const ease = 1 - Math.pow(1 - u, 3);
     const hot = k > 0.72;

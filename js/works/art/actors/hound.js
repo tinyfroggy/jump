@@ -8,7 +8,7 @@
 // idle (alias watch), walk (alias stalk), gallop (alias rush), crouch, leap, recover.
 import { FOES, sheet, spriteSheet } from '../actors.js';
 import { paint, P, put, cord, box } from '../astra/cast.js';
-import { houndPose, HOUND_CROUCH_TIME } from '../astra/foe-motion.js';
+import { houndPose, houndCrouchTime } from '../astra/foe-motion.js';
 import { ENV_OPTS } from '../../../env/env.js';
 
 const ink = '#140f23',
@@ -307,7 +307,7 @@ FOES.wk_hound = (g, e) => {
   }
   put(g, houndSprite(pose.state, pose.frame), x, y, e.dir < 0);
   if (pose.state === 'crouch') {
-    const r = ENV_OPTS.reduceMotion ? 12 : Math.round(19 - 9 * Math.min(1, e.t / HOUND_CROUCH_TIME));
+    const r = ENV_OPTS.reduceMotion ? 12 : Math.round(19 - 9 * Math.min(1, e.t / houndCrouchTime()));
     const cx = x - 10 * e.dir;
     const h = y - 45;
     for (const d of [-1, 1]) {

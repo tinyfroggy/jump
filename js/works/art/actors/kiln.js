@@ -5,6 +5,7 @@
 import { FOES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
 import { paint, put, box, cord, P } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
+import { anim, poseFrame, stateProgress } from './pose-clock.js';
 
 const W = 104, H = 92, X = 52, Y = 85;
 
@@ -435,10 +436,11 @@ export function kilnSprite(state, i) {
   return img;
 }
 
+// The stoking and the eruption play once over EXTRA.kiln.stoker / .erupt from their first frame.
+export const KILN_ANIM = anim('kiln', { fps: { scuttle: 11, _: 7 }, once: { stoker: 'stoker', erupt: 'erupt' } });
 FOES.wk_kiln = (g, e) => {
   const s = e.stunT > 0 || e.grabbed ? 'vent' : e.state || 'watch';
-  const hz = s === 'erupt' ? 16 : s === 'stoker' ? 12 : s === 'scuttle' ? 11 : 7;
-  const idx = ENV_OPTS.reduceMotion ? 0 : Math.floor(e.animT * hz) % 8;
+  const idx = poseFrame(e, s, KILN_ANIM);
   const x = Math.round(e.x + e.w / 2);
   const y = Math.round(e.y + e.h);
   put(g, kilnSprite(s, idx), x, y, e.dir < 0, X, Y);
@@ -449,9 +451,10 @@ FOES.wk_kiln = (g, e) => {
 };
 
 // World-space parabolic trajectory telegraph during stoker (smooth cubic ease-out).
+FOES.wk_kiln.anim = KILN_ANIM;
 FOES.wk_kiln.warning = (g, e) => {
   if (e.state !== 'stoker' || e.stunT > 0 || e.grabbed || ENV_OPTS.highContrast) return;
-  const raw = Math.min(1, e.t / 0.58);
+  const raw = stateProgress(e, KILN_ANIM);
   const u = 1 - (1 - raw) ** 3;
   const d = e.dir || 1;
   const ox = e.x + e.w / 2 + d * 6;
@@ -464,7 +467,8 @@ FOES.wk_kiln.warning = (g, e) => {
   ];
   g.save();
   // Overhead stoker halo behind the clutched skull-relic.
-  const pulse = 0.7 + 0.3 * Math.sin(e.t * 24);
+  // The overhead stoker halo pulse is steady when flashes are reduced (ANIM-5).
+  const pulse = ENV_OPTS.reduceFlashes ? 1 : 0.7 + 0.3 * Math.sin(e.t * 24);
   g.strokeStyle = ink;
   g.lineWidth = 3;
   g.beginPath();

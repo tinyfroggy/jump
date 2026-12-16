@@ -13,6 +13,7 @@ import { ENV_OPTS } from '../../../env/env.js';
 import { paint, flashed, put, box } from '../astra/cast.js';
 import { heroLocator } from '../../b3/b3.js';
 import { SWORD } from '../../../tuning.js';
+import { clampIndex, wrapIndex, loopFrame, onceFrame, MIN_POSE_TIME } from '../../../core/frames.js';
 
 export const ink = '#171931';
 // The palette: violet-black cloth, gunmetal steel, grey bandages, one dried stain, and ice, the
@@ -361,10 +362,11 @@ export const POSES = {
 };
 // The pixel buffer of one frame (node-safe; the export and the tests read it).
 // armed: the sword is out (in his hand), so the scabbard on his back is empty.
+// Any index (fractional, negative, NaN, huge) lands on a real frame of the pose (ANIM-4).
 export function heroBits(state, i = 0, armed = state === 'cut') {
-  if (state === 'death') return figure(FALL[Math.max(0, Math.min(3, i))](), !armed);
+  if (state === 'death') return figure(FALL[clampIndex(i, FALL.length)](), !armed);
   const rig = RIG[state] || RIG.idle;
-  return figure(rig(Math.max(0, Math.min(i, (POSES[state] || 1) - 1))), !armed);
+  return figure(rig(clampIndex(i, POSES[state] || 1)), !armed);
 }
 
 // ---- baked canvases and the hook ----------------------------------------------------------------
@@ -391,15 +393,25 @@ const fxOff = () => ENV_OPTS.reduceMotion || ENV_OPTS.particles === 'off' || ENV
 // A repeatable hash of a time step and a salt (no Math.random in drawing).
 const hash = (n, s) => { let v = (n * 374761393 + s * 668265263) | 0; v = (v ^ (v >>> 13)) * 1274126177; return ((v ^ (v >>> 16)) >>> 0) / 4294967296; };
 
-// Which baked frame the hero state shows.
-function choose(world, h) {
+// Which baked frame the hero state shows. Every phase comes from a simulation clock (world.t, the
+// pose clock heroState stamps each step, slash.t): the same moment of play draws the same frame at
+// 30, 60 or 144 Hz (ANIM-3). The short brace poses last BRACE, long enough that a frame drawn at
+// 30 fps or faster always shows them. A sword press dashes and cuts at once: the cut owns the body
+// while the slash runs (the dash's motion and ghosts still show it), so the three cut frames play
+// in full (ANIM-6).
+export const BRACE = MIN_POSE_TIME;
+export function choose(world, h) {
   const run = world.works || {}, f = run.fade;
   if (f && f.kind === 'hazard' && f.t < f.mid) return ['hit', 0, Number(ENV_OPTS.reduceFlashes || f.t > .055) ? '' : 'flash'];
-  if (run.ui && run.ui.kind === 'rest' && h.grounded && !f) return ['rest', calm() ? 0 : Math.floor((world.t || 0) * 2.5) % 4, ''];
+  if (run.ui && run.ui.kind === 'rest' && h.grounded && !f) return ['rest', calm() ? 0 : loopFrame(world.t || 0, 2.5, POSES.rest), ''];
   let pose = h.pose, i = 0, kind = '';
   if (h.hurt > .87) { pose = h.hurt > .955 ? 'hit' : 'recoil'; if (pose === 'hit' && !ENV_OPTS.reduceFlashes) kind = 'flash'; i = h.hurt > .91 ? 0 : 1; }
-  else if (pose === 'dash') { pose = h.t < .025 ? 'brace' : 'dash'; i = Math.floor(h.t * 20); }
-  else if (h.slash) { pose = h.slash.t < .03 ? 'brace' : 'cut'; i = Math.floor((h.slash.t - .03) / .05); }
+  else if (h.slash) {
+    const st = h.slash.t || 0;
+    pose = st < BRACE ? 'brace' : 'cut';
+    i = onceFrame(st - BRACE, SWORD.slashTime - BRACE, POSES.cut);
+  }
+  else if (pose === 'dash') { pose = h.t < BRACE ? 'brace' : 'dash'; i = Math.floor((h.t - BRACE) * 20); }
   else if (h.landT < .1 && h.grounded) pose = h.landT < .058 ? 'land' : 'recover';
   else if (pose === 'jump' && h.airT < .065) pose = 'push';
   else if ((pose === 'jump' || pose === 'fall') && Math.abs(h.vy) < 48) pose = 'apex';
@@ -408,7 +420,7 @@ function choose(world, h) {
   else i = Math.floor(h.t * 8);
   const n = POSES[pose] || 1;
   if (calm() && (pose === 'idle' || pose === 'run')) i = pose === 'run' ? 0 : 3;
-  return [pose, pose === 'cut' || pose === 'recoil' ? Math.max(0, Math.min(n - 1, i)) : ((i % n) + n) % n, kind];
+  return [pose, pose === 'cut' || pose === 'recoil' ? clampIndex(i, n) : wrapIndex(i, n), kind];
 }
 
 // Small live effects around the baked frame.
@@ -520,12 +532,12 @@ HERO.draw = (g, world, h) => {
   const flip = pose === 'rest' && run.rest ? run.rest.x < h.x : h.flip;
   const x = Math.round(h.x), y = Math.round(h.bottom), dir = flip ? -1 : 1;
   // Glitch copies behind a dash: two ice silhouettes, a few pixels back along the motion.
-  if (live && pose === 'dash' && !fxOff()) {
+  const armed = !!(h.slash && h.slash.ang != null);
+  if (live && h.pose === 'dash' && !fxOff()) {
     g.save();
-    for (const [k, a] of [[2, .22], [1, .45]]) { g.globalAlpha = a; putScaled(g, heroSprite('dash', i, 'ghost'), x - dir * k * 5, y, flip); }
+    for (const [k, a] of [[2, .22], [1, .45]]) { g.globalAlpha = a; putScaled(g, heroSprite(pose, i, 'ghost', armed), x - dir * k * 5, y, flip); }
     g.restore();
   }
-  const armed = !!(h.slash && h.slash.ang != null);
   const cv = heroSprite(pose, i, kind, armed), base = heroSprite(pose, i, '', armed);
   // A hurt glitch: the sprite tears into two bands for a frame.
   if (live && kind === 'flash' && !fxOff()) {
@@ -548,7 +560,7 @@ HERO.draw = (g, world, h) => {
   // The optic streaks behind him at speed and flares while he dashes or cuts.
   const [ex, ey] = at(m.optic);
   if (!fxOff() && kind !== 'flash' && pose !== 'rest') {
-    const len = pose === 'dash' ? 9 : h.speed > 60 ? Math.min(6, Math.round(h.speed / 30)) : 0;
+    const len = h.pose === 'dash' ? 9 : h.speed > 60 ? Math.min(6, Math.round(h.speed / 30)) : 0;
     if (len) {
       g.save(); g.globalAlpha = .55; box(g, C.O, dir > 0 ? ex - len : ex + 1, ey, len, 1); g.restore();
       box(g, C.o, dir > 0 ? ex - 2 : ex + 1, ey, 2, 1);

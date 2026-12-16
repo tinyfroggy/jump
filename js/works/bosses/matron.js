@@ -26,6 +26,7 @@ import { registerEnemyKind } from '../../entities/enemy.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { registerBoss } from './registry.js';
 import { ENV_OPTS } from '../../env/env.js';
+import { loopFrame } from '../../core/frames.js';
 import { T } from '../../chapter/room-level.js';
 import {
   arenaOf, wellInside, addPart, place, overlaps, burst, clang, spawnAdds, tendAdds, dropAdds,
@@ -335,15 +336,18 @@ function clampX(A, x, m = 30) { return Math.max(A.left + m, Math.min(A.right - m
 function faceTo(st, x) { if (Math.abs(x - st.bx) > 6) st.face = Math.sign(x - st.bx); }
 function syncBody(st) { place(st.body, st.bx, st.A.floorY - MT.body.h / 2 + (st.open ? 6 : 0)); }
 
-// The art state for a frame: { pose, i } with pose one of the actor art's states.
+// The art state for a frame: { pose, i } with pose one of the actor art's states. Every pose runs
+// from its state-local clock (st.t), so each telegraph and attack starts on frame 0 (ANIM-1).
 export function poseOf(st, t) {
-  const i = Math.floor(t * 10) & 7;
+  const local = Number.isFinite(st.t) ? st.t : Number.isFinite(t) ? t : 0;
+  const i = loopFrame(local, 10, 8);
   switch (st.state) {
-    case 'creep': return { pose: 'creep', i: Math.floor(st.t * 9) & 7 };
-    case 'lunge_tele': return { pose: 'creep', i: Math.floor(st.t * 9) & 7 };
+    case 'creep': return { pose: 'creep', i: loopFrame(local, 9, 8) };
+    case 'lunge_tele': return { pose: 'creep', i: loopFrame(local, 9, 8) };
     case 'thread_tele': case 'thread_fire': return { pose: 'thread', i };
     case 'lunge': return { pose: 'lunge', i: 0 };
-    case 'spent': case 'dying': case 'dead': return { pose: 'spent', i: st.state === 'dead' ? 0 : i };
+    case 'spent': case 'dying': return { pose: 'spent', i };
+    case 'dead': return { pose: 'spent', i: 0 };
     case 'seam_tele': return { pose: 'thread', i };
     default: return { pose: 'idle', i };
   }
@@ -424,7 +428,7 @@ function render(g, world, st) {
   const dead = st.state === 'dead';
   if (dead) g.globalAlpha = 0.55;
   const b = st.body;
-  g.fillStyle = st.flash > 0 ? '#fffbd5' : '#3f2a4d';
+  g.fillStyle = st.flash > 0 && !ENV_OPTS.reduceFlashes ? '#fffbd5' : '#3f2a4d';
   g.fillRect(Math.round(b.x), Math.round(b.y), b.w, b.h);
   g.fillStyle = '#b8303c';
   g.fillRect(Math.round(st.bx - st.face * 22 - 10), Math.round(b.y + 4), 20, 30);

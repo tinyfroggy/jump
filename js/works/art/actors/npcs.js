@@ -1,6 +1,7 @@
 // People who still answer. Each has a small repetitive job that stops when addressed.
 import { PROPS, onInit, sheet, listSheet, span } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
+import { wrapIndex } from '../../../core/frames.js';
 import { P, paint, put } from '../astra/cast.js';
 
 function keeper(b, i, near) {
@@ -101,7 +102,7 @@ PROPS.npc = (g, world, n, t) => {
   const dx = p ? p.x + p.w / 2 - n.x : Infinity;
   const close = Math.abs(dx) < 44 && (!p?.h || Math.abs(p.y + p.h - n.bottom) < 36);
   const speed = n.npc === 'conduit' ? (close ? 7 : 3) : n.npc === 'attendant' ? .65 : 2;
-  const i = ENV_OPTS.reduceMotion ? 0 : Math.floor(t * speed + n.x * .02) % 4;
+  const i = ENV_OPTS.reduceMotion ? 0 : wrapIndex(t * speed + n.x * .02, 4);
   put(g, row[i + (close ? 4 : 0)], n.x, n.bottom, dx < 0 && n.npc !== 'conduit', 15, 40);
   return true;
 };

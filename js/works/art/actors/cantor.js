@@ -2,6 +2,8 @@
 import { FOES, sheet, spriteSheet } from '../actors.js';
 import { paint, put, box, cord, P } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
+import { anim, poseFrame, stateProgress } from './pose-clock.js';
+import { wrapIndex } from '../../../core/frames.js';
 
 const ink = '#160e22',
   deep = '#281529',
@@ -178,7 +180,7 @@ export function cantorSprite(state, i) {
 function note(g, { x, y, bottom }, t) {
   const gap = ENV_OPTS.reduceMotion ? 6 : Math.round(12 - 8 * Math.min(1, t / 0.8));
   box(g, '#24091d88', x - 2, y + 7, 5, bottom - y - 7);
-  const offset = ENV_OPTS.reduceMotion ? 0 : Math.floor(t * 32) % 8;
+  const offset = ENV_OPTS.reduceMotion ? 0 : wrapIndex(t * 32, 8);
   for (let v = y + 8 + offset; v < bottom - 4; v += 8) {
     box(g, P.f, x - 1, v, 3, 1);
     box(g, ivory, x, v + 1, 1, 2);
@@ -198,9 +200,11 @@ function note(g, { x, y, bottom }, t) {
   box(g, ivory, x, y - 1, 1, 3);
 }
 
+// The chant and the release play once over EXTRA.cantor.chant / .release from their first frame.
+export const CANTOR_ANIM = anim('cantor', { fps: { watch: 6, _: 12 }, once: { chant: 'chant', release: 'release' } });
 FOES.wk_cantor = (g, e) => {
   const state = e.stunT > 0 ? 'rest' : e.state;
-  const i = ENV_OPTS.reduceMotion ? 0 : Math.floor(e.animT * (state === 'watch' ? 6 : 12)) % 8;
+  const i = poseFrame(e, state, CANTOR_ANIM);
   const cx = Math.round(e.x + e.w / 2),
     bottom = Math.round(e.y + e.h);
   put(g, cantorSprite(state, i), cx, bottom, e.dir < 0);
@@ -208,6 +212,7 @@ FOES.wk_cantor = (g, e) => {
   return true;
 };
 
+FOES.wk_cantor.anim = CANTOR_ANIM;
 // Keep the spell visible even when the editor replaces the body.
 FOES.wk_cantor.warning = (g, e) => {
   if (e.state === 'chant' && !(e.stunT > 0)) for (const n of e.notes) note(g, n, e.t);

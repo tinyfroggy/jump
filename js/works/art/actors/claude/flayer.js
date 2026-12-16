@@ -13,6 +13,7 @@
 //   spent (sagging, eyes out)  needles (the crossbar spread, the rib tips lit)  hurt (milk flash)
 import { FOES, onInit, sheet, listSheet, span } from '../../actors.js';
 import { P, paint, flashed, put, box, ink } from '../kit.js';
+import { wrapIndex } from '../../../../core/frames.js';
 
 const W = 40, H = 36, CX = 20, CY = 15;
 
@@ -113,11 +114,11 @@ FOES.wk_flayer = (g, e, world) => {
   tail(g, e, x, y, t);
   let img;
   if (e.hurtT > 0) img = F.hurt;
-  else if (e.sm === 'needles') img = F.needles[Math.floor(t * 12) % 2];
+  else if (e.sm === 'needles') img = F.needles[wrapIndex(t * 12, 2)];
   else if (e.stunT > 0 || e.state === 'spent') img = F.spent;
   else if (e.state === 'lunge') img = F.lunge;
-  else if (e.state === 'stare') img = F.stare[Math.floor(t * 16) % 2];
-  else img = F.beat[Math.floor(t * 8) % 4];
+  else if (e.state === 'stare') img = F.stare[wrapIndex(t * 16, 2)];
+  else img = F.beat[wrapIndex(t * 8, 4)];
   put(g, img, x, y, e.dir < 0, CX, CY);
   return true;
 };

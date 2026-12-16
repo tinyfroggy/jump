@@ -1,6 +1,7 @@
 // Three shift callers bricked into a single riot shield. The bearer is the fourth.
 import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
 import { FOES as rules } from '../../../chapter/enemies.js';
+import { wrapIndex } from '../../../core/frames.js';
 import { paint, P, poses, show, remains } from '../astra/cast.js';
 
 function procession(i) {
@@ -37,7 +38,7 @@ let frames;
 FOES.wk_choir = (g, e, world, t, life) => {
   const i = e.clangT > 0 ? 10 : e.turnT < 0 ? 11 : e.stunT > 0 ? 9 :
     e.turnT > rules.bulwark.turnDelay * .55 ? 9 : e.turnT > 0 ? 8 :
-    Math.abs(e.vx) > 1 ? Math.floor(e.animT * 20) % 8 : Math.floor(t * 2) % 2;
+    Math.abs(e.vx) > 1 ? wrapIndex(e.animT * 20, 8) : wrapIndex(t * 2, 2);
   return show(g, frames, i, e, e.y + e.h, 30, life);
 };
 onInit(() => {
