@@ -241,11 +241,11 @@ function create(world, run, info) {
   const A = arenaOf(world, info);
   // PLAY-2: the K anchor can sit far above the arena floor (B6 is 34 rows tall, K at row 8).
   // Hang the counterweight low enough that a grounded hero can see the foreman and weight:
-  // floorY - 14 tiles puts the body and dangling weight in the upper half of the 270 px view
+  // floorY - 13 tiles puts the body and dangling weight in the upper half of the 270 px view
   // while leaving room for the sweep and crush descents. Nudge it 8 px right of K so the body
   // clears the left edge of the camera's rightmost framing at the arena's entry door.
   const homeX = Math.max(A.kx, Math.min(A.kx + 8, A.right - 64 - CW.weight.w / 2));
-  const homeY = Math.max(A.ky, A.floorY - 14 * TILE);
+  const homeY = Math.max(A.ky, A.floorY - 13 * TILE);
   const st = {
     name: 'counterweight', info, A, active: false, defeated: false, phase: 1, hp: CW.hp, max: CW.hp,
     state: 'dormant', t: 0, time: 0, step: 0, iframe: 0, flash: 0, open: false, windowDmg: 0,
