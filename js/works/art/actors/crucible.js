@@ -1011,7 +1011,7 @@ function frameIndex(e, state, still) {
 
 FOES.wk_crucible = (g, e, world, t, life) => {
   const still = ENV_OPTS.reduceMotion;
-  const state = FRAME_COUNTS[e.state] && e.state !== 'dead' ? e.state : 'patrol';
+  const state = e.state === 'crownWind' ? 'slamWind' : e.state === 'crown' ? 'slam' : FRAME_COUNTS[e.state] && e.state !== 'dead' ? e.state : 'patrol';
   const idx = frameIndex(e, state, still);
   const flash = (e.hurtT > 0.12 || e.hitFlash > 0) && !ENV_OPTS.reduceFlashes;
   const x = Math.round(e.x + e.w / 2);

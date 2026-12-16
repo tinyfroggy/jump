@@ -17,6 +17,7 @@
 //                                         molten crescent projectile (2 staggered when Overclocked).
 //   6. FURNACE GROUND-SLAM                fast overhead slam launching a high-speed floor
 //                                         shockwave (both directions when Overclocked).
+//   7. FORGE CROWN                       marks the floor, then erupts in five molten spires.
 //   OVERCLOCK (<50% HP)                   faster march, tighter cooldowns, 3-hit cleave, dual
 //                                         slam waves, twin blade-waves, 0.16 s snappy recover.
 import { MOVE } from '../../config.js';
@@ -222,6 +223,11 @@ function fireCrescent(world, e, pc) {
   play('slash', { e });
 }
 
+const crownHeights = [28, 40, 52, 40, 28];
+function crownHeight(i, t) {
+  return Math.round(crownHeights[i] * clamp(Math.min(t / 0.08, (0.36 - t) / 0.16), 0, 1));
+}
+
 function update(world, e, dt) {
   const p = world.player, c = center(e), pc = center(p);
   e.stateT += dt;
@@ -319,12 +325,25 @@ function update(world, e, dt) {
       } else {
         const candidates = [];
         if ((adx >= K.leapMin && adx <= K.leapMax) || (dy < -32 && adx < 190)) candidates.push('leap');
+        if (adx <= 200 && p.grounded && Math.abs(p.y + p.h - e.y - e.h) < 3 &&
+            Math.abs(floorRunEnd(world.level, c.x, e.y + e.h, Math.sign(dx), adx + 20) - c.x) >= adx + 20) {
+          candidates.push('crown');
+        }
         if (adx >= K.waveSlashMin && adx <= K.waveSlashMax && Math.abs(dy) < 95) candidates.push('waveSlash');
         if (adx >= K.slamMin && adx <= K.slamMax && Math.abs(dy) < 62) candidates.push('slam');
 
         if (candidates.length) {
           const chosen = pickRotated(e, candidates);
-          if (chosen === 'leap' && claimAttackToken(world, e, 'melee', 1.5)) {
+          if (chosen === 'crown' && claimAttackToken(world, e, 'ranged', 1.5)) {
+            e.dir = Math.sign(dx);
+            e.vx = 0;
+            e.crownX = pc.x;
+            e.crownY = e.y + e.h;
+            e.windT = 0.72;
+            to(e, 'crownWind');
+            recordMove(e, 'crown');
+            play('enemyCharge', { e, dur: e.windT });
+          } else if (chosen === 'leap' && claimAttackToken(world, e, 'melee', 1.5)) {
             e.dir = Math.sign(dx) || e.dir;
             e.windT = hot(e, K.leapWind, K.hotLeapWind);
             e.leapTargetX = pc.x;
@@ -610,6 +629,23 @@ function update(world, e, dt) {
       to(e, 'recover');
     }
 
+  } else if (e.state === 'crownWind') {
+    if (e.stateT >= e.windT) {
+      to(e, 'crown');
+      sparks(world, e.crownX, e.crownY, 24, [GOLD, FIRE, MILK], 145);
+      play('turretFire', { x: e.crownX, y: e.crownY });
+    }
+  } else if (e.state === 'crown') {
+    for (let i = 0; i < crownHeights.length && !e.hitDone; i++) {
+      const x = e.crownX + (i - 2) * 8;
+      const h = crownHeight(i, e.stateT);
+      if (h && p.x < x + 4 && p.x + p.w > x - 4 && p.y < e.crownY && p.y + p.h > e.crownY - h) {
+        e.hitDone = true;
+        world.damagePlayer?.(1, x, e.crownY - h, 'wk_crucible');
+      }
+    }
+    if (e.stateT >= 0.36) to(e, 'recover');
+
   // 14. SNAPPY OVERHEAT RECOVER (brief steam vent, zero guard)
   } else if (e.state === 'recover') {
     e.vx = approach(e.vx, 0, 800 * dt);
@@ -665,6 +701,51 @@ function fx(g, e) {
       box(col, x + hw * u, y + hh * v, 2, -6 * v);
     }
   };
+
+  if (e.state === 'crownWind') {
+    const x = e.crownX, y = e.crownY, k = e.stateT / e.windT;
+    box(INK, x - 21, y - 4, 42, 5);
+    box(FIRE, x - 20, y - 3, 40, 3);
+    box(MILK, x - 20 * k, y - 2, 40 * k, 1);
+    for (let i = -2; i <= 2; i++) {
+      const tip = y - 6 - (3 - Math.abs(i)) * k * 4;
+      box(GOLD, x + i * 8 - 1, tip, 3, 3);
+      box(MILK, x + i * 8, tip - 2, 1, 6);
+    }
+  }
+
+  if (e.state === 'crown') {
+    const t = e.stateT / 0.36;
+    for (let i = 0; i < 22; i++) {
+      const x = e.crownX + (i % 2 ? 1 : -1) * (6 + (i * 13 % 34) * t);
+      const y = e.crownY - (40 + i * 17 % 52) * t * (2 - t) + 34 * t * t;
+      box(i % 3 ? FIRE : GOLD, x, y, 1, 1 + Math.round(4 * (1 - t)));
+    }
+    for (let i = 0; i < crownHeights.length; i++) {
+      const h = crownHeight(i, e.stateT);
+      for (let j = 0; j < h; j++) {
+        const x = e.crownX + (i - 2) * 8, y = e.crownY - j - 1;
+        const r = Math.min(4, Math.ceil((h - j) / 3));
+        box(INK, x - r - 1, y, 2 * r + 2, 1);
+        box(FIRE, x - r, y, 2 * r, 1);
+        box(GOLD, x - r + 1, y, r, 1);
+        if (r > 2) box(MILK, x - 1, y, 2, 1);
+      }
+    }
+  }
+
+  if (e.state === 'cleave' || e.state === 'upper') {
+    const rising = e.state === 'upper';
+    const k = e.stateT / (rising ? e.upperT : K.cleaveDur);
+    for (let i = 0; i < 48; i++) {
+      const a = (rising ? -1 : 1) * (k * 2.7 - 1.35 - i * 0.025);
+      const x = c.x + e.dir * Math.cos(a) * (rising ? 26 : 46);
+      const y = c.y + Math.sin(a) * (rising ? 48 : 23);
+      const r = 3 - Math.floor(i / 16);
+      box(FIRE, x - r, y - r, r * 2, r * 2);
+      box(i < 14 ? MILK : GOLD, x, y, r, r);
+    }
+  }
 
   // Cleave windup: B3 fire brackets + floor reach marks
   if (e.state === 'cleaveWind') {

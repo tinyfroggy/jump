@@ -1,5 +1,5 @@
 // Tests for the shared sculpt.js shading/banking primitives and the two dev-preview Bestiary foes:
-//   - The Crucible Knight (wk_crucible, glyph ⚔): grounded 6-ability executioner built with sculpt.js
+//   - The Crucible Knight (wk_crucible, glyph ⚔): grounded 7-ability executioner built with sculpt.js
 //   - The Astrolabe Oculist (wk_oculist, glyph ☉): relentless hovering construct with 2.5D banking
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -157,4 +157,25 @@ test('Astrolabe Oculist: art cache, relentless post-attack flow (no rest), volle
   e.hp = Math.floor(e.maxHp * 0.5);
   def.update(world, e, 1 / 60);
   assert.equal(e.hot, true, 'overclocks at <= 50% HP');
+});
+
+test('Forge Crown locks the warning, allows a dodge and hits at most once', () => {
+  const def = enemyKindDef('wk_crucible');
+  for (const dodge of [false, true]) {
+    const world = makeWorld(flatLevel(), 140, 188);
+    const e = createEnemy({ kind: 'wk_crucible', x: 260, bottom: 208 });
+    world.enemies.push(e);
+    e.grounded = true;
+    e.cool = 0;
+    const tick = () => def.update(world, e, 1 / 120);
+    tick();
+    assert.equal(e.state, 'crownWind');
+    if (dodge) world.player.x -= 40;
+    for (let i = 0; i < 85; i++) tick();
+    assert.equal(e.crownX, 146);
+    assert.equal(world.hits.length, 0);
+    for (let i = 0; i < 48; i++) tick();
+    assert.equal(e.state, 'recover');
+    assert.equal(world.hits.length, dodge ? 0 : 1);
+  }
 });
