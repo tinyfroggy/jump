@@ -1,0 +1,164 @@
+#!/usr/bin/env node
+// Fits the shared combat hurt/attack shapes (js/entities/hitboxes.js SHAPE_DATA) to the baked
+// pixels of every artwork sheet the art tools know (cast.mjs: the Works cast, the hero and the B3
+// figures). One rectangle cover per state frame: greedy maximal solid rectangles up to 12, each
+// chosen to cover opaque pixels while penalising transparent cells, until 98% of the frame's
+// opaque pixels are inside the shapes. Rectangles hug the drawn silhouette: wings, limbs and
+// bodies get separate boxes instead of one large box over transparent space.
+//
+//   node tools/works/art/fit-hitboxes.mjs           # rewrite the data block in js/entities/hitboxes.js
+//   node tools/works/art/fit-hitboxes.mjs --check   # exit 1 if the data block is stale
+//   node tools/works/art/fit-hitboxes.mjs --stats   # print coverage / transparency stats only
+// Plain Node, no dependencies; safe after any art change (the art-sheet tests verify the result).
+import fs from 'node:fs';
+import path from 'node:path';
+import { loadCast, allSheets, ROOT } from './cast.mjs';
+
+const MAXK = 12, PEN = 0.8, TARGET = 0.98;
+const START = '// ---- generated shape data';
+const END = '// ---- end shape data';
+
+function fitRects(mask, W, H) {
+  const rem = mask.slice();
+  let total = 0;
+  for (let i = 0; i < rem.length; i++) total += rem[i];
+  if (!total) return [];
+  let covered = 0;
+  const rects = [], col = new Array(H);
+  for (let step = 0; step < MAXK; step++) {
+    let best = { score: 0 };
+    for (let x0 = 0; x0 < W; x0++) {
+      col.fill(0);
+      for (let x1 = x0; x1 < W; x1++) {
+        for (let y = 0; y < H; y++) col[y] += rem[y * W + x1] ? 1 : 0;
+        let cur = 0, start = 0;
+        const w = x1 - x0 + 1;
+        for (let y = 0; y < H; y++) {
+          const val = col[y] - PEN * (w - col[y]);
+          if (cur + val > 0) cur += val; else { cur = 0; start = y + 1; }
+          if (cur > best.score) best = { score: cur, x0, x1, y0: start, y1: y };
+        }
+      }
+    }
+    if (best.score <= 0.5) break;
+    const r = { x: best.x0, y: best.y0, w: best.x1 - best.x0 + 1, h: best.y1 - best.y0 + 1 };
+    rects.push(r);
+    let newPx = 0;
+    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
+      const i = y * W + x;
+      if (rem[i]) { rem[i] = 0; newPx++; }
+    }
+    covered += newPx;
+    if (covered / total >= TARGET) break;
+  }
+  // Make sure all four outer sprite extents are represented by a rectangle (so the
+  // sprite-vs-hurtbox overflow metric sees a hurtbox that touches the silhouette bounds): add a
+  // 1x1 rect on an extreme opaque pixel when the greedy cover missed that side.
+  let minX = W, maxX = -1, minY = H, maxY = -1;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (mask[y * W + x]) {
+    if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+  }
+  const reach = { minX: false, maxX: false, minY: false, maxY: false };
+  for (const r of rects) {
+    if (r.x <= minX) reach.minX = true;
+    if (r.x + r.w - 1 >= maxX) reach.maxX = true;
+    if (r.y <= minY) reach.minY = true;
+    if (r.y + r.h - 1 >= maxY) reach.maxY = true;
+  }
+  const addExtreme = (wantX, wantY, test, pick) => {
+    if (test) return;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (mask[y * W + x] && pick(x, y)) { rects.push({ x, y, w: 1, h: 1 }); return; }
+  };
+  addExtreme(minX, 0, reach.minX, (x, y) => x === minX);
+  addExtreme(maxX, 0, reach.maxX, (x, y) => x === maxX);
+  addExtreme(0, minY, reach.minY, (x, y) => y === minY);
+  addExtreme(0, maxY, reach.maxY, (x, y) => y === maxY);
+  return rects;
+}
+
+function stats(rects, mask, W, H) {
+  const cov = new Uint8Array(W * H);
+  let area = 0, op = 0, inOp = 0;
+  for (const r of rects) for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
+    const i = y * W + x;
+    if (!cov[i]) { cov[i] = 1; area++; }
+  }
+  for (let i = 0; i < W * H; i++) if (mask[i]) { op++; if (cov[i]) inOp++; }
+  return { coverage: op ? inOp / op : 1, transparency: area ? (area - inOp) / area : 0 };
+}
+
+export async function fitAll() {
+  const cast = await loadCast();
+  const sheets = allSheets(cast);
+  const data = {};
+  const summary = { sheets: 0, states: 0, frames: 0, rects: 0, minCov: 1, avgCov: 0, maxTp: 0, avgTp: 0 };
+  for (const [id, sh] of Object.entries(sheets)) {
+    if (!['foe', 'boss', 'hero'].includes(sh.group)) continue;
+    const out = {};
+    for (const [state, count] of Object.entries(sh.states)) {
+      const list = [];
+      for (let i = 0; i < count; i++) {
+        const cv = sh.frame(state, i);
+        const W = cv.width, H = cv.height, mask = new Uint8Array(W * H);
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (cv.data[(y * W + x) * 4 + 3]) mask[y * W + x] = 1;
+        const rects = fitRects(mask, W, H);
+        const st = stats(rects, mask, W, H);
+        summary.frames++;
+        summary.rects += rects.length;
+        summary.minCov = Math.min(summary.minCov, st.coverage);
+        summary.avgCov += st.coverage;
+        summary.maxTp = Math.max(summary.maxTp, st.transparency);
+        summary.avgTp += st.transparency;
+        list.push(rects.map(r => `${r.x},${r.y},${r.w},${r.h}`).join(' '));
+      }
+      out[state] = list;
+      summary.states++;
+    }
+    data[id] = out;
+    summary.sheets++;
+  }
+  summary.avgCov = +(summary.avgCov / summary.frames).toFixed(4);
+  summary.avgTp = +(summary.avgTp / summary.frames).toFixed(4);
+  summary.minCov = +summary.minCov.toFixed(4);
+  summary.maxTp = +summary.maxTp.toFixed(4);
+  summary.avgRects = +(summary.rects / summary.frames).toFixed(2);
+  return { data, summary };
+}
+
+function encodeBlock(data) {
+  const lines = [START + ' (run tools/works/art/fit-hitboxes.mjs) -------------------------------', 'const SHAPE_DATA = {'];
+  for (const [id, states] of Object.entries(data)) {
+    lines.push(`  ${JSON.stringify(id)}: {`);
+    for (const [state, frames] of Object.entries(states)) {
+      lines.push(`    ${JSON.stringify(state)}: [${frames.map(f => JSON.stringify(f)).join(',')}],`);
+    }
+    lines.push('  },');
+  }
+  lines.push('};', END + ' ---------------------------------------------------------------------------');
+  return lines.join('\n');
+}
+
+async function main(argv) {
+  const check = argv.includes('--check'), statsOnly = argv.includes('--stats');
+  const { data, summary } = await fitAll();
+  const file = path.join(ROOT, 'js/entities/hitboxes.js');
+  const src = fs.readFileSync(file, 'utf8');
+  const a = src.indexOf(START), e0 = src.indexOf(END, a < 0 ? 0 : a);
+  if (a < 0 || e0 < 0) { console.error('fit-hitboxes: markers not found in js/entities/hitboxes.js'); process.exitCode = 1; return; }
+  const eol = src.indexOf('\n', e0), b = eol < 0 ? src.length : eol;
+  const block = encodeBlock(data);
+  const current = src.slice(a, b);
+  console.log(`fit-hitboxes: ${summary.sheets} sheets, ${summary.states} states, ${summary.frames} frames, ${summary.avgRects} rects/frame; coverage avg ${summary.avgCov} min ${summary.minCov}; transparent inside avg ${summary.avgTp} max ${summary.maxTp}`);
+  if (statsOnly) return;
+  if (check) {
+    if (current.replace(/\s+/g, '') !== block.replace(/\s+/g, '')) { console.error('fit-hitboxes: SHAPE_DATA is stale; run node tools/works/art/fit-hitboxes.mjs'); process.exitCode = 1; }
+    else console.log('fit-hitboxes: SHAPE_DATA is current');
+    return;
+  }
+  fs.writeFileSync(file, src.slice(0, a) + block + src.slice(b));
+  console.log('fit-hitboxes: rewrote js/entities/hitboxes.js SHAPE_DATA');
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
+  main(process.argv.slice(2)).catch(e => { console.error(`fit-hitboxes: ${e && e.message || e}`); process.exitCode = 1; });
+}

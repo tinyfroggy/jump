@@ -6,6 +6,7 @@ import { ENV_OPTS } from '../env/env.js';
 import { play } from '../core/audio.js';
 import { moveBody } from '../world/physics.js';
 import { fireHostile } from './hostile.js';
+import { pointHitsEnemy } from './hitboxes.js';
 
 const ENEMY = {
   w: 10, h: 13, hp: 3, walkSpeed: 25, walkAccel: 400,
@@ -153,10 +154,11 @@ function respawn(e) {
   resetEnemy(e);
 }
 
+// Point hit test for shots, rockets and the Hook: the shared hurtbox of each live enemy (the
+// visible drawn body, not its movement box); enemies without shapes (chapter cast) fall back to
+// the movement box.
 export function enemyAt(world, x, y, pad = 0) {
-  return world.enemies.find(e => !e.dead
-    && x >= e.x - pad && x <= e.x + e.w + pad
-    && y >= e.y - pad && y <= e.y + e.h + pad);
+  return world.enemies.find(e => !e.dead && pointHitsEnemy(e, world, x, y, pad));
 }
 
 // Knockback entry point for every weapon: anchored entities (targets, turrets) are

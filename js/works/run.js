@@ -23,6 +23,7 @@ import { play } from '../core/audio.js';
 import { Effects } from '../world/effects.js';
 import { createProps } from '../world/props.js';
 import { resetPlayer, refillAirCharges, endAbility } from '../entities/player.js';
+import { playerHurtBoxes, attackBoxes, boxesOverlap } from '../entities/hitboxes.js';
 import { createEnemy, enemyKindDef, foePoised } from '../entities/enemy.js';
 import { WEAPONS, createArsenal, giveWeapon, resetArsenal } from '../weapons/arsenal.js';
 import { createSword, resetSword, terrainPogo, inSlashArc } from '../abilities/sword.js';
@@ -1425,12 +1426,15 @@ function afterStep(world, dt) {
   run.lastDeflects = d;
   if (run.ringFlash) run.ringFlash = Math.max(0, run.ringFlash - dt);
   const slash = world.sword && world.sword.slash;
+  const pHurt = playerHurtBoxes(p, world);
   for (const e of world.enemies) {
     if (slash && slash.hit.has(e) && smallFodder(e)) e.swordSafeT = SWORD_RULES.grace; // fodder refresh (under-hits set theirs in onEnemyHit)
     if (e.swordSafeT > 0) { e.swordSafeT -= dt; continue; }
     if (!foeHurts(e)) continue;
-    if (p.x < e.x + e.w - 1 && p.x + p.w > e.x + 1 && p.y < e.y + e.h - 1 && p.y + p.h > e.y + 1) {
-      if (hurt(world, e.damage || 1, e.x + e.w / 2, e.y + e.h / 2, e.kind)) break;
+    const atk = attackBoxes(e, world);
+    if (atk.length && boxesOverlap(pHurt, atk, 0)) {
+      const c = center(e);
+      if (hurt(world, e.damage || 1, c.x, c.y, e.kind)) break;
     }
   }
   if (run.fade) { noteBossDefeat(world); return; }

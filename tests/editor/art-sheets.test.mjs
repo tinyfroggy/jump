@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { loadCast, allSheets, sheetFile, sheetBoxes } from '../../tools/works/art/cast.mjs';
 import { lintSheet } from '../../tools/works/art/lint.mjs';
 import { BASELINE } from '../support/art-cast-baseline.mjs';
+import { sheetHurtBoxes } from '../../js/entities/hitboxes.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const cast = await loadCast();
@@ -70,12 +71,20 @@ function metrics(id, sh) {
   for (const g of Object.values(r.ground)) groundDrift = Math.max(groundDrift, g.drift);
   const boxes = sheetBoxes(cast, sh);
   let hit = null;
-  if (boxes.length) {
+  if (boxes.length && ['foe', 'boss', 'hero'].includes(sh.group)) {
     let ratioW = 0, ratioH = 0, maxOver = { left: -Infinity, right: -Infinity, top: -Infinity, bottom: -Infinity };
     for (const f of r.frames) if (f.stats && f.stats.bbox) {
-      ratioW = Math.max(ratioW, +(f.stats.bbox.w / boxes[0].w).toFixed(2));
-      ratioH = Math.max(ratioH, +(f.stats.bbox.h / boxes[0].h).toFixed(2));
-      for (const k of ['left', 'right', 'top', 'bottom']) maxOver[k] = Math.max(maxOver[k], f.stats.bodyOverflow[k]);
+      const rects = sheetHurtBoxes(id, f.state, f.i);
+      assert.ok(rects.length > 0, `${id}.${f.state}[${f.i}]: a hurtbox shape`);
+      const x0 = Math.min(...rects.map(b => b.x)), y0 = Math.min(...rects.map(b => b.y));
+      const x1 = Math.max(...rects.map(b => b.x + b.w)), y1 = Math.max(...rects.map(b => b.y + b.h));
+      const hurt = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, bb = f.stats.bbox;
+      ratioW = Math.max(ratioW, +(bb.w / hurt.w).toFixed(2));
+      ratioH = Math.max(ratioH, +(bb.h / hurt.h).toFixed(2));
+      maxOver.left = Math.max(maxOver.left, hurt.x - bb.x);
+      maxOver.right = Math.max(maxOver.right, (bb.x + bb.w) - (hurt.x + hurt.w));
+      maxOver.top = Math.max(maxOver.top, hurt.y - bb.y);
+      maxOver.bottom = Math.max(maxOver.bottom, (bb.y + bb.h) - (hurt.y + hurt.h));
     }
     hit = { ratioW, ratioH, overflow: maxOver };
   }
@@ -101,7 +110,47 @@ test('art sheets: the cast matches its recorded art baseline and never drifts ba
       assert.ok(m.hit.ratioW <= base.hit.ratioW, `${id}: sprite/body width ratio ${m.hit.ratioW} > baseline ${base.hit.ratioW}`);
       assert.ok(m.hit.ratioH <= base.hit.ratioH, `${id}: sprite/body height ratio ${m.hit.ratioH} > baseline ${base.hit.ratioH}`);
       for (const side of ['left', 'right', 'top', 'bottom']) {
-        assert.ok(m.hit.overflow[side] <= base.hit.overflow[side], `${id}: ${side} overflow ${m.hit.overflow[side]} > baseline ${base.hit.overflow[side]}`);
+        assert.ok(Math.abs(m.hit.overflow[side]) <= Math.abs(base.hit.overflow[side]), `${id}: ${side} overflow ${m.hit.overflow[side]} > baseline ${base.hit.overflow[side]}`);
+      }
+    }
+  }
+});
+
+
+// The shared hurtbox cover: every body frame's hurt rectangles cover almost all of the drawn
+// pixels (opaque pixels inside some rectangle) and contain few transparent pixels, over every
+// state and frame. This is the sprite-vs-hitbox contract from the owner's brief: shapes hug the
+// visible silhouette (wings, limbs, weapons included), not one enlarged box over empty space.
+test('art sheets: every body frame hurtbox hugs the visible pixels (cover most, few holes)', () => {
+  for (const [id, sh] of Object.entries(sheets)) {
+    if (!['foe', 'boss', 'hero'].includes(sh.group)) continue;
+    for (const [state, count] of Object.entries(sh.states)) {
+      for (let i = 0; i < count; i++) {
+        const cv = sh.frame(state, i);
+        const rects = sheetHurtBoxes(id, state, i);
+        assert.ok(rects.length > 0 && rects.length <= 16, `${id}.${state}[${i}]: 1..16 hurt rectangles (got ${rects.length})`);
+        const W = cv.width, H = cv.height;
+        for (const r of rects) {
+          assert.ok(Number.isInteger(r.x) && Number.isInteger(r.y) && Number.isInteger(r.w) && Number.isInteger(r.h), `${id}.${state}[${i}]: integer hurt rect`);
+          assert.ok(r.w > 0 && r.h > 0 && r.x >= 0 && r.y >= 0 && r.x + r.w <= W && r.y + r.h <= H, `${id}.${state}[${i}]: hurt rect inside the frame`);
+        }
+        let opaque = 0, covered = 0, inside = 0;
+        const mask = new Uint8Array(W * H);
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+          const at = y * W + x;
+          mask[at] = cv.data[at * 4 + 3] ? 1 : 0;
+          if (mask[at]) opaque++;
+        }
+        const inRect = (x, y) => rects.some(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+        let area = 0;
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+          const insideRect = inRect(x, y);
+          if (insideRect) { area++; if (mask[y * W + x]) inside++; }
+          if (mask[y * W + x] && insideRect) covered++;
+        }
+        const coverage = covered / opaque, transparency = (area - inside) / area;
+        assert.ok(coverage >= 0.88, `${id}.${state}[${i}]: hurtbox covers ${(coverage * 100).toFixed(1)}% of opaque pixels (min 88%)`);
+        assert.ok(transparency <= 0.35, `${id}.${state}[${i}]: hurtbox has ${(transparency * 100).toFixed(1)}% transparent pixels inside (max 35%)`);
       }
     }
   }

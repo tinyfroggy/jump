@@ -23,6 +23,7 @@ import { center, norm, rand, pick } from '../../core/math.js';
 import { ART, drawSprite } from '../../core/art.js';
 import { play } from '../../core/audio.js';
 import { registerEnemyKind, createEnemy } from '../../entities/enemy.js';
+import { playerOverlapsBox } from '../../entities/hitboxes.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { COLORS, fontSize, setFont } from '../../ui/theme.js';
 import { T } from '../../chapter/room-level.js';
@@ -463,7 +464,7 @@ function update(world, st, dt) {
   syncParts(st);
   pushPlayerOutOfWeight(world, st);
   // The weight hurts only while it moves hot.
-  if (st.hot && overlaps(p, st.weight.x, st.weight.y, st.weight.w, st.weight.h, 2) && world.damagePlayer) {
+  if (st.hot && playerOverlapsBox(p, world, st.weight.x, st.weight.y, st.weight.w, st.weight.h, 2) && world.damagePlayer) {
     world.damagePlayer(1, st.wx, st.wy, st.state === 'sweep' ? 'cw_sweep' : 'cw_crush');
   }
 }

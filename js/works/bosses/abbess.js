@@ -23,6 +23,7 @@ import { center, norm, rand } from '../../core/math.js';
 import { ART } from '../../core/art.js';
 import { play } from '../../core/audio.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
+import { playerOverlapsBox } from '../../entities/hitboxes.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { registerBoss } from './registry.js';
 import { ENV_OPTS } from '../../env/env.js';
@@ -234,7 +235,7 @@ function update(world, st, dt) {
   if (st.censer > 0) {
     st.censer = Math.max(0, st.censer - dt);
     const b = censerBox(st);
-    if (overlaps(p, b.x, b.y, b.w, b.h, 1) && world.damagePlayer) world.damagePlayer(1, st.bx, b.y + b.h / 2, 'ab_censer');
+    if (playerOverlapsBox(p, world, b.x, b.y, b.w, b.h, 1) && world.damagePlayer) world.damagePlayer(1, st.bx, b.y + b.h / 2, 'ab_censer');
   }
   // Cogs the player returned home in on her chest gear (they always connect once deflected).
   const h = heart(st);
@@ -312,7 +313,7 @@ function updateSaw(world, st, dt) {
   }
   // The saw hurts wherever it is.
   const p = world.player;
-  if (st.saw && overlaps(p, s.x - r + 2, s.y - r + 2, 2 * r - 4, 2 * r - 4, 0) && world.damagePlayer) world.damagePlayer(1, s.x, s.y, 'ab_saw');
+  if (st.saw && playerOverlapsBox(p, world, s.x - r + 2, s.y - r + 2, 2 * r - 4, 2 * r - 4, 0) && world.damagePlayer) world.damagePlayer(1, s.x, s.y, 'ab_saw');
 }
 
 function crown(world, st) {

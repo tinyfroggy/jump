@@ -24,7 +24,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadCast, allSheets, resolveSheet, sheetFile, sheetBoxes, sheetAnchor, ROOT } from './cast.mjs';
+import { loadCast, allSheets, resolveSheet, sheetFile, sheetBoxes, sheetShapeBoxes, sheetAnchor, ROOT } from './cast.mjs';
 import { encodePng } from './png.mjs';
 import { encodeGif } from './gif.mjs';
 import { lintSheet, summarise, bodyRect, INK } from './lint.mjs';
@@ -170,11 +170,13 @@ const BOX_COLOURS = { body: [0x88, 0xff, 0xfa], hurtbox: [0xff, 0xca, 0x42], att
 
 // A frame's boxes in canvas pixels (movement body, hurtbox, attack boxes if exposed), from the
 // game's registers and the sheet anchor.
-export function frameBoxes(cast, sheet, img) {
+export function frameBoxes(cast, sheet, img, state, i = 0) {
   const boxes = sheetBoxes(cast, sheet);
   if (!boxes.length) return [];
   const a = sheetAnchor(sheet, img.width, img.height);
-  return boxes.map(b => ({ role: b.role, ...bodyRect(a, b, img.width, img.height) }));
+  const out = boxes.map(b => ({ role: b.role, ...bodyRect(a, b, img.width, img.height) }));
+  if (state !== undefined) out.push(...sheetShapeBoxes(sheet, state, i));
+  return out;
 }
 
 function paintBackground(img, bg) {
@@ -289,7 +291,7 @@ async function main(argv) {
   const gridRows = [];
   for (const state of states) {
     const imgs = checkFrames(sh, state, sh.states[state]);
-    const frames = imgs.map(img => ({ img, boxes: o.hitbox ? frameBoxes(cast, sh, img) : null }));
+    const frames = imgs.map((img, i) => ({ img, boxes: o.hitbox ? frameBoxes(cast, sh, img, state, i) : null }));
     const stem = `${id}-${state}`;
     const stripOpts = { bg: o.bg, facing: o.facing, scale: 1, hitbox: o.hitbox };
     const strip = composeStrip(frames, stripOpts);
