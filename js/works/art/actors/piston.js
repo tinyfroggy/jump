@@ -15,6 +15,7 @@
 //   8 punch wind (crouched, rod up)  9 punch (rod thrown straight up)
 import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
+import { flicker } from '../../../core/flash.js';
 import { paintPad, P, poses, show, box, remains } from '../astra/cast.js';
 
 const W = 50, H = 40, PAD = { left: 6, right: 6, top: 10, bottom: 0 }, DH = H + PAD.top + PAD.bottom;
@@ -143,7 +144,7 @@ export function pistonPose(e) {
   if (e.sm === 'up') return e.smT > 0.42 ? 9 : 8;
   if (e.sm === 'upRec') return e.smT < 0.18 ? 9 : 8;
   if (e.state === 'charge') return 6;
-  if (e.state === 'windup') return ENV_OPTS.reduceMotion ? 4 : 4 + (Math.floor((e.animT || 0) * 14) % 2);
+  if (e.state === 'windup') return ENV_OPTS.reduceMotion ? 4 : 4 + flicker(e.animT || 0, 14);
   if (Math.abs(e.vx || 0) > 2) return Math.floor((e.animT || 0) * 8) % 4;
   return 0;
 }
