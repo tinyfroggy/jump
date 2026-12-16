@@ -18,7 +18,7 @@ import { approach, center, norm, rand } from '../../core/math.js';
 import { play } from '../../core/audio.js';
 import { enemyKindDef } from '../../entities/enemy.js';
 import { fireHostile } from '../../entities/hostile.js';
-import { playerHurtBoxes, attackBoxes, boxesOverlap } from '../../entities/hitboxes.js';
+import { playerHurtBoxes, hurtBoxes, boxesOverlap } from '../../entities/hitboxes.js';
 import { moveBody } from '../../world/physics.js';
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from './moves.js';
 
@@ -133,10 +133,12 @@ function floorAhead(world, e) {
 
 // A charging / diving / hunting boss hurts on touch, like the shipped bosses' hot parts
 // (the Counterweight's weight, the Examiner's hands). Ordinary contact rules are untouched.
+// Test the visible body (hurtBoxes), not the contact attack shapes: a pod-bodied boss is
+// harmless on ordinary contact, but these moves must still hurt on touch.
 function hotTouch(world, e, cause) {
   const p = world.player;
   if (!p || !world.damagePlayer) return;
-  if (boxesOverlap(playerHurtBoxes(p, world), attackBoxes(e, world), 0)) {
+  if (boxesOverlap(playerHurtBoxes(p, world), hurtBoxes(e, world), 0)) {
     world.damagePlayer(1, e.x + e.w / 2, e.y + e.h / 2, cause);
   }
 }

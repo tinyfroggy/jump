@@ -13,6 +13,7 @@ import { drawSprite } from '../../core/art.js';
 import { effectCanvas, EFFECTS } from '../art/astra/library.js';
 import { ENV_OPTS } from '../../env/env.js';
 import { pickFrame, foeFrame } from './art-anim.js';
+import { isHexColour } from './drawing-check.js';
 
 const VW = 480, VH = 270, TILE = 16;
 const cache = new Map();
@@ -98,7 +99,7 @@ export function drawLayer(g, id, layer, cam, level, t, parallax) {
 export function drawSky(g, sc) {
   // Defence in depth (E3-2): a bogus saved stop makes addColorStop throw every frame, so any
   // stop that is not a hex colour falls back before it reaches the canvas.
-  const okColor = v => typeof v === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v);
+  const okColor = isHexColour;
   const [topRaw, bottomRaw] = Array.isArray(sc.sky) ? sc.sky : [];
   const top = okColor(topRaw) ? topRaw : '#0b0d1e';
   const bottom = okColor(bottomRaw) ? bottomRaw : top;

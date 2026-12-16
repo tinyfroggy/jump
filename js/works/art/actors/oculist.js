@@ -884,7 +884,7 @@ FOES.wk_oculist = (g, e, world, t) => {
 
   if (!still) drawFurnaceVents(g, cx, cy, rawState, bankOffX, now, hot);
 
-  const hit = e.hurtT > 0;
+  const hit = e.hurtT > 0 && !ENV_OPTS.reduceFlashes;
   const spr = bakeComposite(poseState, bankIdx, hit);
   g.drawImage(spr, Math.round(cx - SCX), Math.round(cy - SCY));
 
@@ -908,6 +908,13 @@ FOES.wk_oculist = (g, e, world, t) => {
     if (rawState === 'recover') drawCoolingSteam(g, cx + bankOffX, cy - 2, fNorm);
   } else {
     pxCircle(g, cx + bankOffX, cy - 2, 5, COL.milk);
+  }
+  // Reduced-flashes hurt indicator (matches astra/cast.js show()).
+  if (e.hurtT > 0 && ENV_OPTS.reduceFlashes) {
+    const top = Math.round(e.y) - 3;
+    g.fillStyle = COL.milk;
+    g.fillRect(cx - 3, top, 6, 1);
+    g.fillRect(cx - 1, top - 1, 2, 3);
   }
   return true;
 };

@@ -14,6 +14,7 @@
 // Below 50% HP, it Overclocks (e.hot = true) with faster hover/dash/halo, tighter windows, and
 // a 4-orb volley.
 import { ink as INK, gold as GOLD, milk as MILK, fire as FIRE, ice as ICE } from '../../core/palette.js';
+import { blinkOn, flashesReduced } from '../../core/flash.js';
 import { center, approach } from '../../core/math.js';
 import { play } from '../../core/audio.js';
 import { moveBody } from '../../world/physics.js';
@@ -398,11 +399,11 @@ function update(world, e, dt) {
       e.trails.push({ x: c.x, y: c.y, bank: e.bank, t: 0.22 });
       if (e.trails.length > 6) e.trails.shift();
     }
-    if (world.effects && typeof world.effects.particle === 'function' && Math.floor(e.stateT * 50) % 2 === 0) {
+    if (world.effects && typeof world.effects.particle === 'function' && blinkOn(e.stateT, 50)) {
       world.effects.particle(
         c.x - (e.dashDx || 0) * 8, c.y - (e.dashDy || 0) * 8,
         -(e.dashDx || 0) * 45, -(e.dashDy || 0) * 45 - 12,
-        0.22, Math.floor(e.stateT * 30) % 2 === 0 ? FIRE : GOLD, 40
+        0.22, blinkOn(e.stateT, 30) ? FIRE : GOLD, 40
       );
     }
 
@@ -444,12 +445,12 @@ function update(world, e, dt) {
       e.hitDone = true;
       if (world.damagePlayer) world.damagePlayer(1, e.beamEnd.x, e.beamEnd.y, 'wk_oculist');
     }
-    if (world.effects && typeof world.effects.particle === 'function' && Math.floor(e.stateT * 42) % 2 === 0) {
+    if (world.effects && typeof world.effects.particle === 'function' && blinkOn(e.stateT, 42)) {
       const ang = e.aimA + Math.PI + ((Math.floor(e.stateT * 30) % 5) - 2) * 0.32;
       world.effects.particle(
         e.beamEnd.x, e.beamEnd.y,
         Math.cos(ang) * 72, Math.sin(ang) * 72 - 36,
-        0.26, Math.floor(e.stateT * 20) % 2 === 0 ? GOLD : FIRE, 220
+        0.26, blinkOn(e.stateT, 20) ? GOLD : FIRE, 220
       );
     }
     if (e.stateT >= K.attack) {
@@ -548,7 +549,8 @@ function update(world, e, dt) {
     tx = Math.sin(e.stateT * 2.6) * 14;
     ty = solidAt(lv, c.x, e.y + e.h + 10) ? 0 : 14;
     targetBank = Math.sin(e.stateT * 3.2) * 0.45;
-    if (world.effects && typeof world.effects.particle === 'function' && Math.floor(e.stateT * 14) % 3 === 0) {
+    const steamPhase = flashesReduced() ? 0 : Math.floor(e.stateT * 14);
+    if (world.effects && typeof world.effects.particle === 'function' && steamPhase % 3 === 0) {
       world.effects.particle(
         c.x + Math.sin(e.stateT * 11) * 10, c.y - 6,
         Math.sin(e.stateT * 7) * 16, -34,
@@ -626,7 +628,7 @@ function fx(g, e) {
     const wt = warnTimings(e);
     const fNorm = clamp(e.stateT / wt.dur, 0, 1);
     const locked = e.stateT >= wt.lockAt;
-    const blink = locked && Math.floor(e.stateT * 20) % 2 === 0;
+    const blink = locked && blinkOn(e.stateT, 20);
 
     g.save();
     g.lineCap = 'butt';
@@ -644,7 +646,7 @@ function fx(g, e) {
 
     const pad = Math.round(18 - fNorm * 7);
     const arm = 6;
-    const bCol = blink ? MILK : (locked || Math.floor(fNorm * 10) % 2 === 0 ? FIRE : GOLD);
+    const bCol = blink ? MILK : (locked || flashesReduced() || Math.floor(fNorm * 10) % 2 === 0 ? FIRE : GOLD);
     const corners = [
       [b.x - pad, b.y - pad, 1, 1],
       [b.x + pad, b.y - pad, -1, 1],
@@ -742,7 +744,7 @@ function fx(g, e) {
     const fNorm = clamp(e.stateT / pw, 0, 1);
     const outerR = K.pulseRadius;
     const chargeR = Math.max(12, Math.round(14 + fNorm * (outerR - 14)));
-    const blink = fNorm > 0.65 && Math.floor(e.stateT * 24) % 2 === 0;
+    const blink = fNorm > 0.65 && blinkOn(e.stateT, 24);
 
     g.save();
     // Outer boundary dashed warning ring at exact 58 px detonation radius

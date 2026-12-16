@@ -21,6 +21,7 @@
 //                                         slam waves, twin blade-waves, 0.16 s snappy recover.
 import { MOVE } from '../../config.js';
 import { ink as INK, fire as FIRE, gold as GOLD, milk as MILK, ice as ICE } from '../../core/palette.js';
+import { blinkOn, flicker } from '../../core/flash.js';
 import { center, approach } from '../../core/math.js';
 import { play } from '../../core/audio.js';
 import { moveBody } from '../../world/physics.js';
@@ -182,7 +183,7 @@ function updateWaves(world, e, dt) {
       continue;
     }
     w.x = nx;
-    if (Math.floor(w.life * 36) % 2 === 0 && world.effects && typeof world.effects.particle === 'function') {
+    if (blinkOn(w.life, 36) && world.effects && typeof world.effects.particle === 'function') {
       world.effects.particle(w.x - w.dir * 4, w.y - 4, -w.dir * 30, -55, 0.22, FIRE, 220);
     }
     if (!w.hitDone && p && playerOverlapsBox(p, world, w.x - K.waveHalfW, w.y - K.waveH, K.waveHalfW * 2, K.waveH + 2)) {
@@ -612,7 +613,7 @@ function update(world, e, dt) {
   // 14. SNAPPY OVERHEAT RECOVER (brief steam vent, zero guard)
   } else if (e.state === 'recover') {
     e.vx = approach(e.vx, 0, 800 * dt);
-    if (Math.floor(e.stateT * 16) % 2 === 0 && world.effects && typeof world.effects.particle === 'function') {
+    if (blinkOn(e.stateT, 16) && world.effects && typeof world.effects.particle === 'function') {
       world.effects.particle(c.x + e.dir * 5, e.y + 4, e.dir * 8, -32, 0.28, ICE, 0);
     }
     if (e.stateT >= hot(e, K.recover, K.hotRecover)) {
@@ -667,7 +668,7 @@ function fx(g, e) {
 
   // Cleave windup: B3 fire brackets + floor reach marks
   if (e.state === 'cleaveWind') {
-    const blink = Math.floor(e.stateT * 24) % 2 === 0;
+    const blink = blinkOn(e.stateT, 24);
     drawBrackets(c.x, c.y - 2, 15, 20, blink ? MILK : FIRE);
     const fy = e.y + e.h - 1;
     for (let i = 10; i <= K.cleaveReach; i += 6) {
@@ -678,7 +679,7 @@ function fx(g, e) {
 
   // Uppercut windup: B3 fire brackets + overhead rising arc preview
   if (e.state === 'upperWind') {
-    const blink = Math.floor(e.stateT * 26) % 2 === 0;
+    const blink = blinkOn(e.stateT, 26);
     drawBrackets(c.x, c.y - 2, 15, 20, blink ? MILK : FIRE);
     const cx = c.x + e.dir * 8, cy = e.y + 4;
     for (let s = 0; s <= 10; s++) {
@@ -692,7 +693,7 @@ function fx(g, e) {
 
   // Leap windup: floor ignition brackets + upward launch chevrons
   if (e.state === 'leapWind') {
-    const blink = Math.floor(e.stateT * 24) % 2 === 0;
+    const blink = blinkOn(e.stateT, 24);
     drawBrackets(c.x, c.y, 16, 18, blink ? GOLD : FIRE);
     const fy = e.y + e.h - 2;
     for (let s = -1; s <= 1; s += 2) {
@@ -704,7 +705,7 @@ function fx(g, e) {
   // Leap & airborne plunge: pulsing plunge target reticle on the floor below
   if (e.state === 'leap' || (e.state === 'plunge' && !e.impact)) {
     const fy = (e.plungeFloorY !== undefined ? e.plungeFloorY : e.y + e.h + 48) - 1;
-    const blink = Math.floor(e.stateT * 26) % 2 === 0;
+    const blink = blinkOn(e.stateT, 26);
     const col = blink ? MILK : FIRE;
     // Vertical drop guide dashes
     for (let y = e.y + e.h + 4; y < fy - 4; y += 10) {
@@ -723,7 +724,7 @@ function fx(g, e) {
 
   // Wave-slash windup: B3 brackets + blade gleam star + forward trajectory dashes
   if (e.state === 'waveSlashWind') {
-    const blink = Math.floor(e.stateT * 24) % 2 === 0;
+    const blink = blinkOn(e.stateT, 24);
     drawBrackets(c.x, c.y - 3, 16, 22, blink ? GOLD : FIRE);
     const gx = c.x - e.dir * 8, gy = e.y - 12;
     box(INK, gx - 6, gy - 2, 12, 4);
@@ -746,7 +747,7 @@ function fx(g, e) {
 
   // Slam windup: overhead furnace flare + B3 brackets + locked floor warning line(s)
   if (e.state === 'slamWind') {
-    const blink = Math.floor(e.stateT * 22) % 2 === 0;
+    const blink = blinkOn(e.stateT, 22);
     drawBrackets(c.x, c.y - 4, 16, 22, blink ? GOLD : FIRE);
     const fx0 = c.x, fy0 = e.y - 16;
     box(INK, fx0 - 4, fy0 - 4, 9, 9);
@@ -769,7 +770,7 @@ function fx(g, e) {
   if (Array.isArray(e.waves)) {
     for (const w of e.waves) {
       const wx = Math.round(w.x), wy = Math.round(w.y);
-      const pulse = Math.floor(w.life * 28) % 2;
+      const pulse = flicker(w.life, 28);
       const hMain = K.waveH + (pulse ? 3 : 0);
       for (let t = 1; t <= 3; t++) {
         const tx = wx - w.dir * (t * 8);

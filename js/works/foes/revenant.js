@@ -22,6 +22,7 @@
 // Touching it never hurts: only the blade and the beam do. Every first attack waits 1.8 s, so
 // entering a room stays fair. Rendering never changes the simulation.
 import { ink as INK, fire as FIRE, milk as MILK } from '../../core/palette.js';
+import { blinkOn, flicker } from '../../core/flash.js';
 import { MOVE } from '../../config.js';
 import { center, approach } from '../../core/math.js';
 import { play } from '../../core/audio.js';
@@ -437,7 +438,7 @@ function fx(g, e) {
   if (e.state === 'blinkOut' && e.bx !== undefined) {
     // the ghost: where it will land, drawn as scanlines inside red brackets
     const k = e.stateT / (e.blinkT || hot(e, K.blinkOut, K.hotBlinkOut)), x = Math.round(e.bx - 9), y = Math.round(e.by - K.h - 4), w = 18, h = K.h + 4;
-    const on = Math.floor(e.stateT * 24) % 2 === 0;
+    const on = blinkOn(e.stateT, 24);
     for (let yy = 0; yy < h; yy += 3) if ((yy / 3 + (on ? 1 : 0)) % 2) box(k > 0.6 ? MILK : FIRE, x + 3, y + yy, w - 6, 1);
     for (const [bx, by, sx, sy] of [[x, y, 1, 1], [x + w - 1, y, -1, 1], [x, y + h - 1, 1, -1], [x + w - 1, y + h - 1, -1, -1]]) {
       box(INK, bx - (sx < 0 ? 4 : 0), by - (sy < 0 ? 1 : 0), 5, 2); box(FIRE, bx - (sx < 0 ? 3 : 0), by, 4, 1);
@@ -454,7 +455,7 @@ function fx(g, e) {
   if (e.state === 'slashWind' && !e.air) {
     // each cut marks where it will land: the floor ahead (both sides for the spin, far for the thrust
     // and the rend), or a column of sparks above it for the rising cut
-    const c = center(e), y = e.y + e.h - 1, col = Math.floor(e.stateT * 20) % 2 ? FIRE : MILK, C = CUTS[e.cut] || CUTS.cleave;
+    const c = center(e), y = e.y + e.h - 1, col = flicker(e.stateT, 20) ? FIRE : MILK, C = CUTS[e.cut] || CUTS.cleave;
     if (e.cut === 'rise') for (let i = 0; i < 5; i++) box(col, c.x + e.dir * 18, e.y - 6 - i * 9, 1, 3);
     else {
       const far = e.cut === 'thrust' ? 96 : e.cut === 'rend' ? 120 : C.reach;
@@ -463,7 +464,7 @@ function fx(g, e) {
   }
   if (e.waves) for (const w of e.waves) {
     // a wave of fire: three tongues that flicker as it crawls, the front one tallest
-    const f = Math.floor(w.t * 24) % 2, x = Math.round(w.x), y = Math.round(w.y);
+    const f = flicker(w.t, 24), x = Math.round(w.x), y = Math.round(w.y);
     for (const [ox, h] of [[0, 18 + f * 3], [-w.dir * 5, 12 - f], [w.dir * 4, 9 + f], [-w.dir * 9, 7 + f]]) {
       box(INK, x + ox - 2, y - h - 1, 5, h + 1);
       box(FIRE, x + ox - 1, y - h, 3, h);
@@ -475,7 +476,7 @@ function fx(g, e) {
     const o = eye(e), b = e.beamEnd, len = Math.hypot(b.x - o.x, b.y - o.y), ux = (b.x - o.x) / (len || 1), uy = (b.y - o.y) / (len || 1);
     if (e.state === 'aim') {
       const locked = e.stateT >= hot(e, K.aim, K.hotAim) * K.lockAt;
-      const blink = locked && Math.floor(e.stateT * 16) % 2 === 0;
+      const blink = locked && blinkOn(e.stateT, 16);
       for (let d = 6; d < len; d += locked ? 2 : 6) {
         box(INK, o.x + ux * d - 1, o.y + uy * d - 1, 3, 3);
         box(blink ? MILK : FIRE, o.x + ux * d, o.y + uy * d, 1, 1);

@@ -13,7 +13,7 @@
 // a file the whole of which then fails to save (E4-4).
 import { FOE_BASES, BLOCK_BASES, GAME_BOSSES, WORLD_RE } from '../../js/works/custom/custom.js';
 import { animErrors } from '../../js/works/custom/art-anim.js';
-import { drawingKeyErrors } from '../../js/works/custom/drawing-check.js';
+import { drawingKeyErrors, isHexColour } from '../../js/works/custom/drawing-check.js';
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
 import { roomSoundErrors } from '../../js/works/world/room-sound.js';
 import { RECTS } from '../../js/works/world/layout.js';
@@ -132,10 +132,9 @@ const BAD_ROOM_IDS = new Set(['__proto__', 'constructor', 'prototype', '']);
 // what the Art editor accepts (NAME_RE); sky stops and palette colours are hex.
 const ROOM_ID_RE = /^[ABC][0-9]{1,2}$/;
 const DRAWING_NAME_RE = /^[a-z][a-z0-9_]{0,31}$/;
-const HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const ITEM_LAYERS = ['sky', 'back', 'front'];
 const TILE_GLYPHS = new Set([...'#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwzdbyxsRMBLKPF123456789']);
-const isHexColor = v => typeof v === 'string' && HEX_RE.test(v);
+const isHexColor = isHexColour;
 const validRects = rects => Array.isArray(rects) && rects.length > 0
   && rects.every(r => Array.isArray(r) && r.length >= 4 && r.slice(0, 4).every(Number.isInteger) && r[0] >= 0 && r[1] >= 0 && r[2] >= 1 && r[3] >= 1);
 // One drawing's frames: non-empty grids, every row the same non-zero length, every frame the

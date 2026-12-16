@@ -597,10 +597,10 @@ function rasterRects(sprite, frameIndex, size) {
   }
   if (!total) { bySprite.set(key, []); return []; }
   // Greedy maximal-rectangle cover of the drawn pixels (the same idea as fit-hitboxes.mjs).
-  const rem = mask.slice(), rects = [], col = new Array(H0);
-  const MAXK = 8, PEN = 0.8, TARGET = 0.98;
+  const rem = mask.slice(), cells = [], col = new Array(H0);
+  const MAXK = 16, PEN = 0.8;
   let covered = 0;
-  for (let step = 0; step < MAXK; step++) {
+  for (let step = 0; step < MAXK && covered < total; step++) {
     let best = { score: 0 };
     for (let x0 = 0; x0 < W0; x0++) {
       col.fill(0);
@@ -616,16 +616,37 @@ function rasterRects(sprite, frameIndex, size) {
       }
     }
     if (best.score <= 0.5) break;
-    const r = { x: best.x0 * size, y: best.y0 * size, w: (best.x1 - best.x0 + 1) * size, h: (best.y1 - best.y0 + 1) * size };
-    rects.push(r);
-    let newPx = 0;
+    cells.push({ x0: best.x0, y0: best.y0, x1: best.x1, y1: best.y1 });
     for (let y = best.y0; y <= best.y1; y++) for (let x = best.x0; x <= best.x1; x++) {
       const i = y * W0 + x;
-      if (rem[i]) { rem[i] = 0; newPx++; }
+      if (rem[i]) { rem[i] = 0; covered++; }
     }
-    covered += newPx;
-    if (covered / total >= TARGET) break;
   }
+  // Every visible pixel must be covered: if the greedy pass used its rectangle budget, merge
+  // the leftovers into the nearest existing rectangle (expand its bounds) instead of dropping
+  // them. The rectangle count stays bounded and no drawn pixel is left unhittable.
+  if (covered < total) {
+    for (let y = 0; y < H0; y++) for (let x = 0; x < W0; x++) {
+      const i = y * W0 + x;
+      if (!rem[i]) continue;
+      let pick = cells[0], bestGrow = Infinity;
+      for (const r of cells) {
+        const nx0 = Math.min(r.x0, x), nx1 = Math.max(r.x1, x);
+        const ny0 = Math.min(r.y0, y), ny1 = Math.max(r.y1, y);
+        const grow = (nx1 - nx0 + 1) * (ny1 - ny0 + 1) - (r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1);
+        if (grow < bestGrow) { bestGrow = grow; pick = r; }
+      }
+      pick.x0 = Math.min(pick.x0, x); pick.x1 = Math.max(pick.x1, x);
+      pick.y0 = Math.min(pick.y0, y); pick.y1 = Math.max(pick.y1, y);
+      for (let yy = pick.y0; yy <= pick.y1; yy++) for (let xx = pick.x0; xx <= pick.x1; xx++) rem[yy * W0 + xx] = 0;
+    }
+  }
+  // Drop rectangles now wholly inside another (the merge step can swallow a neighbour).
+  const kept = cells.filter((r, i) => !cells.some((o, j) => j !== i && o.x0 <= r.x0 && o.y0 <= r.y0 && o.x1 >= r.x1 && o.y1 >= r.y1
+    && (o.x0 < r.x0 || o.y0 < r.y0 || o.x1 > r.x1 || o.y1 > r.y1 || j < i)));
+  const rects = kept.map(r => ({
+    x: r.x0 * size, y: r.y0 * size, w: (r.x1 - r.x0 + 1) * size, h: (r.y1 - r.y0 + 1) * size,
+  }));
   bySprite.set(key, rects);
   return rects;
 }
@@ -640,8 +661,9 @@ export function defineCustomFoeShapes(kind, spec) {
     if (!Array.isArray(rows) || !rows.length) return null;
     const imgW = rows[0].length * size, imgH = rows.length * size;
     const fi = spec.frame(e);
+    // A blank / fully transparent frame is still a drawing: return a part with no rectangles so
+    // hurt and attack shapes are empty. Returning null here would fall back to the movement box.
     const rects = rasterRects(sprite, fi, size);
-    if (!rects.length) return null;
     const ax = Math.round(e.x + e.w / 2);
     const ay = Math.round(spec.air ? e.y + e.h / 2 : e.y + e.h - imgH / 2 + 1);
     const flip = spec.air ? false : (e.dir > 0 === !!sprite.facesLeft);

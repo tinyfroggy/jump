@@ -5,9 +5,9 @@
 // flash whitens it.
 import { FOES, onInit, sheet, listSheet, span } from '../../actors.js';
 import { P, paintPad, put, flashed, ink } from '../kit.js';
-import { ENV_OPTS } from '../../../../env/env.js';
 import { loopFrame } from '../../../../core/frames.js';
 import { EXTRA } from '../../../foes/extra-tuning.js';
+import { ENV_OPTS } from '../../../../env/env.js';
 import { posTime } from '../pose-clock.js';
 
 // --- the Voice in the Conduit ---------------------------------------------------------------------
@@ -88,8 +88,7 @@ FOES.wk_crier = (g, e, world, t) => {
   // The warning runs for the sim's own telegraph (EXTRA.crier.telegraph, ANIM-8), its frames on the
   // telegraph's own clock so it always starts on its first frame (ANIM-1).
   const p = crierPose(e);
-  const dx = p.warn && !ENV_OPTS.reduceMotion && !ENV_OPTS.reduceFlashes ? (loopFrame(p.wt, 30, 2) ? 1 : -1) : 0;
-  put(g, C.f[p.frame], x + dx, y, false, 14, 35);
+  put(g, C.f[p.frame], x, y, false, 14, 35);
   return true;
 };
 

@@ -12,6 +12,14 @@ export const MAX_PALETTE_COLOURS = PALETTE_CHARS.length; // 62, plus '.' transpa
 
 const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
 
+// Every hex colour the editor and the game's rgba() paint: #rgb, #rgba, #rrggbb or #rrggbbaa
+// (SPRITE-7). One rule for the Art import, share preview, save gate and sky/tint checks (R-ART-4).
+export const HEX_COLOUR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+export const isHexColour = v => typeof v === 'string' && HEX_COLOUR_RE.test(v);
+// An opaque white: the hit-flash spellings #fff, #ffff, #ffffff and #ffffffff (not #fff0, which is
+// transparent, nor a 4-digit colour with a short alpha).
+export const isWhiteColour = v => typeof v === 'string' && /^#(?:fff|ffff|ffffff|ffffffff)$/i.test(v);
+
 // Problems with a drawing's palette keys and frame characters, in plain words. Colour values,
 // frame sizes and animation are checked by the callers' own rules; this adds what they missed.
 export function drawingKeyErrors(name, s) {
