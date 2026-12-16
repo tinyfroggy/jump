@@ -22,6 +22,7 @@ editor/
     game-things.js      the game's enemies, bosses, people, guns, modules and lore, in plain words. Pure.
     inspector.js        the "About it" card: picture, numbers, where it is used, what you can do
     history*.js, recent.js, share.js, merge.js, track.js, play-data-logic.js
+    room-refs.js        every place in the editor data that names a room; the merge renames rooms through it
   home/               Home: what to make, your work, recent, sharing
   library/            Library: everything in the game and everything you made, to place, copy or redraw
     catalog.js          the list of it all, where each thing is used, and its actions. Pure, tested.

@@ -84,6 +84,14 @@ test('room sound: validation names the room and the bad choice, and allows missi
   assert.equal(roomSoundErrors('A9', { music: 3, ambience: {} }).length, 2);
 });
 
+test('NEW-rooms-data-2: a room\'s `like` must name one of the game\'s rooms', () => {
+  for (const b of AMBIENCE_BEDS) assert.deepEqual(roomSoundErrors('A9', { like: b.id }), [], `like ${b.id}`);
+  assert.deepEqual(roomSoundErrors('A9', { like: '' }), []);
+  assert.deepEqual(roomSoundErrors('A9', { like: null }), []);
+  assert.match(roomSoundErrors('A9', { like: 'B12' })[0], /^A9: unknown Sounds room 'B12'/, 'a room of your own has no sound to borrow');
+  assert.equal(roomSoundErrors('A9', { like: 7 }).length, 1);
+});
+
 // A snapshot as the observer makes it, with the room's resolved music on it.
 const snap = (o = {}) => ({ mode: 'works', room: 'A9', district: 'A', boss: null, ui: null, scene: null, fade: null, ending: null, threat: 0, paused: false, ...o });
 

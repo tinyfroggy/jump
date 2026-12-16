@@ -2,6 +2,8 @@
 // page needed, so the tests run it in node. The door geometry is the same as
 // tools/works/author-works.mjs: two rooms can have a door when their cell rectangles share a wall.
 
+import { remapRoomRefs } from '../shared/room-refs.js';
+
 const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i);
 
 // The shared wall of two rooms, given as lists of [x, y, w, h] cell rectangles; null if none.
@@ -41,13 +43,11 @@ const sameWorldIds = (data, shipped, id) => {
 // entries naming it go too (E5-9): a dangling entry key fails every save with no editor fix.
 export function deleteRoomData(data, id) {
   if (!data || !id) return data;
-  if (isObjRoom(data.rooms)) {
-    delete data.rooms[id];
-    for (const r of Object.values(data.rooms)) if (isObjRoom(r) && isObjRoom(r.entries)) delete r.entries[id];
-  }
-  if (isObjRoom(data.scenery)) delete data.scenery[id];
-  if (isObjRoom(data.overrides)) delete data.overrides[id];
-  if (Array.isArray(data.doors)) data.doors = data.doors.filter(d => Array.isArray(d) && d[0] !== id && d[1] !== id);
+  if (Array.isArray(data.doors)) data.doors = data.doors.filter(d => Array.isArray(d));
+  // Every other reference to it goes too (editor/shared/room-refs.js): entries, a `like`, a
+  // lift or hatch going there. By hand, only doors and entries were cleared, and a lift to the
+  // deleted room was left to crash the game when ridden (NEW-rooms-data-3).
+  remapRoomRefs(data, new Map([[id, null]]));
   return data;
 }
 
