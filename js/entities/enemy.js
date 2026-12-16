@@ -7,6 +7,7 @@ import { play } from '../core/audio.js';
 import { moveBody } from '../world/physics.js';
 import { fireHostile } from './hostile.js';
 import { pointHitsEnemy } from './hitboxes.js';
+import { ink, gold, milk, fire, ice } from '../core/palette.js';
 
 const ENEMY = {
   w: 10, h: 13, hp: 3, walkSpeed: 25, walkAccel: 400,
@@ -63,10 +64,10 @@ export const foePoised = e => Number.isFinite(foeMaxHp(e)) && foeMaxHp(e) >= 3;
 // the milk trailing chunk on the damaged HP bar. Purely visual: no physics, no stun change —
 // that is what lets a poised foe shrug off the hit yet still read as struck.
 export const HIT_FLASH_TIME = 0.12;
-export const HIT_FLASH_COLOR = '#fffbd5'; // milk (js/works/b3/README.md palette)
+export const HIT_FLASH_COLOR = milk; // milk (js/works/b3/README.md palette)
 const HP_BAR_W = 26, HP_BAR_H = 5; // 1 px ink border around a 24x3 track
-const SPARK_SWORD = ['#fffbd5', '#ffca42', '#88fffa']; // milk + gold + ice (the player's side)
-const SPARK_OTHER = ['#fffbd5', '#ffca42'];
+const SPARK_SWORD = [milk, gold, ice]; // milk + gold + ice (the player's side)
+const SPARK_OTHER = [milk, gold];
 
 // The recoil shudder while a hit-flash runs: ±2 px horizontally, alternating as it decays.
 // Zero once the flash is spent. Rendering only (renderEnemy offsets the draw, never e.x).
@@ -383,14 +384,14 @@ function drawDamagedHpBar(g, e, shakeX) {
   const over = Math.min(52, Math.round(e.h * 1.1));
   const y = Math.round(e.y) - over - HP_BAR_H - 2;
   const frac = v => Math.max(0, Math.min(1, v / max));
-  g.fillStyle = '#171931';
+  g.fillStyle = ink;
   g.fillRect(x, y, HP_BAR_W, HP_BAR_H);
   g.fillStyle = '#0d0a12';
   g.fillRect(x + 1, y + 1, iw, HP_BAR_H - 2);
   const ghostW = Math.round(iw * frac(e.hpGhost ?? e.hp));
   if (ghostW > 0) { g.fillStyle = HIT_FLASH_COLOR; g.fillRect(x + 1, y + 1, ghostW, HP_BAR_H - 2); }
   const hpW = Math.max(e.hp > 0 ? 1 : 0, Math.round(iw * frac(e.hp)));
-  if (hpW > 0) { g.fillStyle = '#ff4c26'; g.fillRect(x + 1, y + 1, hpW, HP_BAR_H - 2); }
+  if (hpW > 0) { g.fillStyle = fire; g.fillRect(x + 1, y + 1, hpW, HP_BAR_H - 2); }
 }
 
 export function renderEnemy(g, e, world) {

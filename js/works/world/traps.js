@@ -16,6 +16,7 @@
 import { TILE } from '../../config.js';
 import { center } from '../../core/math.js';
 import { play } from '../../core/audio.js';
+import { gold, fire } from '../../core/palette.js';
 
 export const TRAP_RULES = {
   // beat: seconds per band; warn: tips showing before a band rises; rise: seconds to rise or sink;
@@ -210,11 +211,11 @@ export function drawTraps(g, world, tr) {
       const a = metronomeAngle(t), fx = s.x, fy = s.r * TILE;
       g.fillStyle = '#6b3f24';
       g.fillRect(fx - 10, fy - 60, 20, 60);
-      g.strokeStyle = '#ffca42';
+      g.strokeStyle = gold;
       g.beginPath(); g.moveTo(fx, fy - 12); g.lineTo(fx + Math.sin(a) * 52, fy - 12 - Math.cos(a) * 52); g.stroke();
       s.bands.forEach(([c0, c1], j) => {
         const h = bandHeight(s, j, t), y1 = (s.row + 1) * TILE;
-        g.fillStyle = h >= TRAP_RULES.metronome.hot ? '#c8c8d0' : '#ff4c26';
+        g.fillStyle = h >= TRAP_RULES.metronome.hot ? '#c8c8d0' : fire;
         if (h) for (let c = c0; c <= c1; c++) g.fillRect(c * TILE + 2, y1 - h, TILE - 4, h);
       });
     }
@@ -222,7 +223,7 @@ export function drawTraps(g, world, tr) {
       const p = lanternPos(s, t);
       g.strokeStyle = '#93582a';
       g.beginPath(); g.moveTo(s.x, s.y); g.lineTo(p.x, p.y); g.stroke();
-      g.fillStyle = '#ffca42';
+      g.fillStyle = gold;
       g.fillRect(Math.round(p.x - 4), Math.round(p.y - 4), 8, 10);
       for (const pn of s.panes) {
         g.fillStyle = pn.on ? '#8fc3c6' : 'rgba(79,125,140,0.35)';

@@ -1,7 +1,7 @@
 // The Spine Lantern (District B — The Vertebrae). A floating forged-iron and bone catacomb
 // lantern buoyed by an internal roaring eye-flame, unleashing twin-phase + / x Pinwheel Novas.
 import { FOES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
-import { paint, paintPad, put, box, cord, P, ink } from '../astra/cast.js';
+import { paint, paintPad, put, box, cord, P, ink, ice } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { anim, poseFrame, stateProgress } from './pose-clock.js';
 
@@ -223,7 +223,7 @@ function boltFrame(i, returned) {
     b.line(1, 5 + sw, 7, 5, outer, 2).line(3, 5 + sw, 9, 5, mid);
     // Diamond-faceted blazing bone-flame head (right).
     b.poly([8, 5, 13, 2, 20, 5, 13, 8], mid);
-    b.poly([10, 5, 13, 3, 19, 5, 13, 7], returned ? '#88fffa' : gold);
+    b.poly([10, 5, 13, 3, 19, 5, 13, 7], returned ? ice : gold);
     b.line(11, 5, 19, 5, core).set(19, 5, '#ffffff');
   })
     .outline(ink)
@@ -284,14 +284,14 @@ FOES.wk_lantern.warning = (g, e) => {
       const a1 = ((s + 1) * Math.PI) / 4 + (still ? 0 : e.t * 1.4);
       const x0 = cx + Math.round(Math.cos(a0) * ringR), y0 = cy + Math.round(Math.sin(a0) * ringR);
       const x1 = cx + Math.round(Math.cos(a1) * ringR), y1 = cy + Math.round(Math.sin(a1) * ringR);
-      cord(g, '#171931aa', x0, y0, x1, y1, 3);
+      cord(g, ink + 'aa', x0, y0, x1, y1, 3);
       cord(g, hot ? P.f : gold, x0, y0, x1, y1, 1);
     }
     // 2. Primary + cardinal spokes (brighter) & secondary x diagonal spokes (fainter).
     for (let j = 0; j < 4; j++) {
       const a = (j * Math.PI) / 2;
       const ex = cx + Math.round(Math.cos(a) * len), ey = cy + Math.round(Math.sin(a) * len);
-      cord(g, '#171931bb', cx, cy, ex, ey, 3);
+      cord(g, ink + 'bb', cx, cy, ex, ey, 3);
       cord(g, hot ? P.m : P.f, cx, cy, ex, ey, 1);
       box(g, ink, ex - 2, ey - 2, 5, 5);
       box(g, hot ? P.m : gilt, ex - 1, ey - 1, 3, 3);
@@ -299,7 +299,7 @@ FOES.wk_lantern.warning = (g, e) => {
       const ad = a + Math.PI / 4;
       const dx = cx + Math.round(Math.cos(ad) * Math.round(len * 0.72));
       const dy = cy + Math.round(Math.sin(ad) * Math.round(len * 0.72));
-      cord(g, '#17193188', cx, cy, dx, dy, 2);
+      cord(g, ink + '88', cx, cy, dx, dy, 2);
       cord(g, '#ebad48aa', cx, cy, dx, dy, 1);
     }
     g.restore();
@@ -315,7 +315,7 @@ FOES.wk_lantern.warning = (g, e) => {
       for (let j = 0; j < 4; j++) {
         const a = base + (j * Math.PI) / 2;
         const ex = cx + Math.round(Math.cos(a) * r), ey = cy + Math.round(Math.sin(a) * r);
-        cord(g, '#171931cc', cx, cy, ex, ey, 4);
+        cord(g, ink + 'cc', cx, cy, ex, ey, 4);
         cord(g, P.m, cx, cy, ex, ey, 2);
       }
       g.restore();

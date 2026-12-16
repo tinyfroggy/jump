@@ -1,7 +1,8 @@
 // MV-04 palettes (see BIBLE.md §5 and §10). Ramps run from shadow to light. The last tissue value
 // is for small ridges only. Accents are shared by the whole world and carry meaning:
 //   gold, milk: footing and interactables   fire: active danger   ice: the player's side
-export const ink = '#171931', gold = '#ffca42', milk = '#fffbd5', fire = '#ff4c26', ice = '#88fffa';
+import { ink, gold, milk, fire, ice } from '../../core/palette.js';
+export { ink, gold, milk, fire, ice };
 
 // The Intake · The Discard: cold iron, green-grey distance, cold daylight through a missing wall.
 export const intake = {

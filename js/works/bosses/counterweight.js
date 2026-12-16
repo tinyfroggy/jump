@@ -25,6 +25,7 @@ import { play } from '../../core/audio.js';
 import { registerEnemyKind, createEnemy } from '../../entities/enemy.js';
 import { playerOverlapsBox } from '../../entities/hitboxes.js';
 import { fireHostile } from '../../entities/hostile.js';
+import { fire, ice, gold } from '../../core/palette.js';
 import { COLORS, fontSize, setFont } from '../../ui/theme.js';
 import { T } from '../../chapter/room-level.js';
 import { registerBoss } from './registry.js';
@@ -170,7 +171,7 @@ export function drawBossBar(ctxOrScreen, view, label, frac, phase, phases, open)
   const ctx = screen.ctx, S = screen.scale || 1, offX = screen.offX || 0, offY = screen.offY || 0;
   const vw = screen.w || VIEW_W;
   const size = fontSize({ scale: S }), q = Math.max(1, Math.round(size / 11));
-  const black = '#0d1120', ember = '#ff4c26', cream = '#fff0cc', ice = '#88fffa';
+  const black = '#0d1120', ember = fire, cream = '#fff0cc';
   setFont(ctx,size);
   const name = Math.ceil(ctx.measureText(label).width), stamp = Math.ceil(ctx.measureText('OPEN').width)+6*q;
   const pips = 8*q*phases;
@@ -196,7 +197,7 @@ export function drawBossBar(ctxOrScreen, view, label, frac, phase, phases, open)
   rect(open ? ice : ember,W-S,3*S,S,H-6*S);
   for (let i=0;i<phases;i++) {
     const l = W-pips-3*q+8*q*i;
-    const c = i+1 === phase ? '#ffca42' : '#92a4ac';
+    const c = i+1 === phase ? gold : '#92a4ac';
     rect(c,l,ry,5*q,5*q);
     if (i+1 !== phase) rect(black,l+q,ry+q,3*q,3*q);
     if (i+1 < phase) rect(black,l,ry+2*q,5*q,q);

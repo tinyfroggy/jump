@@ -3,7 +3,7 @@
 // shoulders. Its upper gaunt flesh-arms echo A6's giant hopper hands, wrenching blazing skull-relics
 // from its back-chute to hurl in a three-arc volley while its lower arms brace a branded iron crook.
 import { FOES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
-import { paint, paintPad, put, box, cord, P, ink } from '../astra/cast.js';
+import { paint, paintPad, put, box, cord, P, ink, ice } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { anim, poseFrame, stateProgress } from './pose-clock.js';
 
@@ -388,7 +388,7 @@ function titheFrame(state, i) {
 // Custom 16x14 Blazing Reliquary Skull-Relic projectile (4 animated frames + ice-cyan deflected form).
 function skullRelicSprite(idx, returned) {
   const c0 = returned ? '#2c7da0' : scar;
-  const c1 = returned ? '#88fffa' : P.f;
+  const c1 = returned ? ice : P.f;
   const c2 = returned ? '#e0ffff' : P.g;
   const c3 = returned ? '#ffffff' : P.m;
   const sk0 = returned ? '#4895b8' : bone0;

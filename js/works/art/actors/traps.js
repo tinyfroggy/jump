@@ -71,7 +71,7 @@ function lantern(k) {
       t.spoly([4, 10, 16, 10, 16, 25, 4, 25], GLASS, { bias: 0.15, flat: 0.5 });
       // the flame: a tall fire drop that leans with the swing
       t.soval(10 + fl * 0.5, 18, 3, 5 + (k % 2), FIRE, { bias: 0.25 });
-      t.soval(10 + fl * 0.5, 19, 1.5, 2.5, ['#ffca42', '#fffbd5'], { bias: 0.3 });
+      t.soval(10 + fl * 0.5, 19, 1.5, 2.5, [gold, milk], { bias: 0.3 });
       for (const x of [4, 10, 16]) t.line(x, 10, x, 25, BRASS[2]);
       t.line(5, 11, 5, 16, GLASS[4]);
     });

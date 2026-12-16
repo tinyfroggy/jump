@@ -16,6 +16,7 @@
 //   carrier        a clearer pop: it bursts in a gold ring with bone shards (still a harmless
 //                                 launcher; it is the rooms' climbing tool).
 // Deterministic (no Math.random in the logic); render-only effects never touch the simulation.
+import { ink as INK, gold as GOLD, milk as MILK, fire as FIRE, ice as ICE } from '../../core/palette.js';
 import { center, norm, approach } from '../../core/math.js';
 import { play } from '../../core/audio.js';
 import { moveBody } from '../../world/physics.js';
@@ -35,7 +36,7 @@ export const SMART2 = {
   flayer: { near: 96, far: 200, wind: 0.55, n: 4, speed: 190, spread: 0.13, cool: 3.2, firstCool: 1.8, lead: 0.55, again: 72 },
 };
 
-const INK = '#171931', GOLD = '#ffca42', MILK = '#fffbd5', FIRE = '#ff4c26', EMBER = '#9c2640', ICE = '#88fffa', BONE = '#ffedc2';
+const EMBER = '#9c2640', BONE = '#ffedc2';
 const sees = (world, a, b) => !world.level.raycast(a.x, a.y, b.x, b.y);
 const blink = (t, hz) => Math.floor(t * hz) % 2 === 0;
 

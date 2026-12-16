@@ -52,6 +52,20 @@ import { crossedSortingJam } from './art/astra/sorting.js';
 import { makeCanvas } from '../core/art.js';
 import { SCENES as LOOK_SCENES, sceneTerrain, drawSceneBack, registerPlateWarmer, scheduleNeighbourWarm } from './view/look.js';
 import { SHEETS, actorsReady, sheetWarmed, warmSheet, warmSheetSlice } from './art/actors.js';
+import { GUN_IDS, WEAPON_IDS, MODULE_SET, SOLIDS, PERMANENT_FLOOR, parseRoom, liveMap, WorksLevel, entrySpawn } from './run/run-room.js';
+export { GUN_IDS, parseRoom, liveMap, WorksLevel, entrySpawn } from './run/run-room.js';
+import { roomCastSheets, warmRoomCastSync, scheduleAllCastWarm, scheduleCastWarm } from './run/run-warm.js';
+import { TRIALS, trialLocked, updateTrial, arenaFoothold } from './run/run-trials.js';
+export { TRIALS, trialLocked } from './run/run-trials.js';
+import { objectives, nextBanner } from './run/run-objectives.js';
+export { objectives } from './run/run-objectives.js';
+import { PIECES_PER_HEART, PIECE_FX_TIME, heartPieces } from './run/run-pieces.js';
+export { PIECES_PER_HEART, PIECE_FX_TIME, heartPieces } from './run/run-pieces.js';
+import { banner } from './run/run-banner.js';
+import { liveSavedToken, persist } from './run/run-persist.js';
+export { persistWorks } from './run/run-persist.js';
+import { openUi, TYPE_CPS, typeText, typeShown, typeDone, typeFinish, typeStep, closeUi, openScene, talk, rest, collect, finishGoal } from './run/run-ui.js';
+export { openUi, TYPE_CPS, typeText, typeShown, typeDone, typeFinish, typeStep, closeUi } from './run/run-ui.js';
 
 export const HEALTH = {
   max: 3,
@@ -61,8 +75,6 @@ export const HEALTH = {
   travelFade: 0.25, // lift / hatch
   entryIframes: 0.35,
 };
-export const GUN_IDS = ['pistol', 'machinegun', 'rpg', 'sniper'];
-const BANNER_TIME = 3.2;
 const SAFE_CLEAR = 30;       // px: no contact enemy this close to a foothold
 const FOOT_MARGIN = 6;       // px of stone required beyond each foot for a foothold
 const TOUCH = 16, INTERACT_R = 18;
@@ -91,9 +103,6 @@ const smallFodder = e => {
   return Number.isFinite(maxHp) && maxHp <= SWORD_RULES.oneShotMaxHp;
 };
 
-const WEAPON_IDS = new Set(GUN_IDS);
-const MODULE_SET = new Set(MODULE_IDS);
-const BY_ID = Object.fromEntries(WEAPONS.map(w => [w.id, w]));
 // What a save of map `w` may name: its own rooms only (each map has its own save, js/works/save.js),
 // that world's real pickup ids (so fabricated vessel: ids grant no hearts), its boss names and
 // the exact boss flags its rooms mint.
@@ -137,116 +146,6 @@ const collectIds = (roomIds, w) => {
   try { restSpots.add(restSpotKey(wakePoint(w))); } catch { /* an unparseable start room mints no wake rest */ }
   return { rooms: new Set(roomIds), weapons: WEAPON_IDS, modules: MODULE_SET, pickups, bosses, bossFlags, mintedFlags, restSpots, restOf };
 };
-
-// --- room parsing ------------------------------------------------------------------------
-// Doors come from the author tool (DOOR_TABLE): per room { to, side, wall, a, b }. `wall` is the
-// local column (L/R) or row (T/B) of the opening tiles; a..b the span along it. Walls can be inside
-// an L-shaped room's bounding box, so doors are crossed by position, not by leaving the bounds.
-const SOLIDS = new Set(['#', '%', 'X', 'Y', 'A', 'G', 'H']);
-// Floor a saved rest may stand on forever: stone, cracked stone, an anchor block, a closed
-// shutter (liveMap has already turned 'H' into '#' or '.') or a plank. '%' crumbles away
-// 0.45 s after it is stood on (js/chapter/room-level.js CRUMBLE) and 'G' gates open —
-// neither can hold a respawn point (S4-2).
-const PERMANENT_FLOOR = new Set(['#', 'X', 'Y', 'A', 'H', '=']);
-
-const parsed = new Map();
-export function parseRoom(id) {
-  if (parsed.has(id)) return parsed.get(id);
-  const def = ROOMS[id];
-  if (!def || !def.map) throw new Error(`unknown room ${id}`);
-  const map = def.map, rows = map.length, cols = map[0].length;
-  const ents = [], counters = {};
-  const nth = ch => { counters[ch] = (counters[ch] || 0) + 1; return counters[ch] - 1; };
-  const param = ch => { const list = def.params && def.params[ch]; return list ? list[nth(ch)] : undefined; };
-  let spawn = null;
-  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-    const ch = map[r][c], x = c * TILE + TILE / 2, bottom = (r + 1) * TILE, cy = r * TILE + TILE / 2, at = `${id}:${c},${r}`;
-    if (ch === 'P') spawn = { x, bottom };
-    // The Hanged (h) is centred on its glyph tile (bottom = cy + 8, half its 16 px body), so its
-    // box top is flush under the ceiling tile above the glyph instead of 3 px inside it. Its
-    // chain art probes up to that ceiling (art/actors/claude/hanged.js), so it still reaches.
-    else if (FOE_OF[ch]) ents.push({ type: 'enemy', spawn: { kind: FOE_OF[ch], x, bottom: AIR_CENTRED[ch] ? cy + AIR_CENTRED[ch] : ch === 'h' ? cy + 8 : AIR_FOES.has(ch) ? cy + 5 : bottom } });
-    else if (ch === 'r') ents.push({ type: 'rest', id: `rest:${id}`, x, bottom });
-    // A glyph whose params entry is missing (or, for guns/modules, names nothing real)
-    // produces no entity at all: kept, a gun/module would be a silent dud that collect()
-    // consumes for nothing (S3-10), and the others crash or mislead at use. The param
-    // counter still advances per glyph, so later glyphs keep their own params.
-    else if (ch === 'n') { const v = param('n'); if (v !== undefined) ents.push({ type: 'npc', npc: v, x, bottom }); }
-    else if (ch === 'g') { const w = param('g'); if (WEAPON_IDS.has(w)) ents.push({ type: 'pickup', item: `gun:${w}`, gun: w, id: `gun:${w}`, x, bottom }); }
-    else if (ch === 'm') { const m = param('m'); if (MODULE_SET.has(m)) ents.push({ type: 'pickup', item: `module:${m}`, module: m, id: `module:${m}`, x, bottom }); }
-    else if (ch === 'k') ents.push({ type: 'pickup', item: 'hook', id: 'hook', x, bottom });
-    else if (ch === 'o') ents.push({ type: 'pickup', item: 'vessel', id: `vessel:${id}:${c},${r}`, x, bottom });
-    else if (ch === 'l') { const v = param('l'); if (v !== undefined) ents.push({ type: 'lever', flag: v, id: at, x, bottom }); }
-    else if (ch === 'j') { const to = (param('j') || {}).to; if (to) ents.push({ type: 'lift', to, x, bottom }); }
-    else if (ch === 'u') { const to = (param('u') || {}).to; if (to) ents.push({ type: 'hatch', to, x, bottom }); }
-    else if (ch === 'i') { const v = param('i'); if (v !== undefined) ents.push({ type: 'lore', lore: v, x, bottom }); }
-    else if (ch === 'F') ents.push({ type: 'goal', x, bottom }); // the finish of a separate map (never in the Works)
-    else if (ch === 'S') { const s = param('S'); const text = s && (s.text || s); if (text) ents.push({ type: 'sign', text, x, bottom }); }
-    else if (ch === 'K') ents.push({ type: 'boss', x, y: cy });
-  }
-  const doors = (DOOR_TABLE[id] || []).map(d => ({ ...d }));
-  const links = Object.fromEntries(doors.map(d => [d.to, d]));
-  const box = roomBox(id);
-  const info = { id, def, rows, cols, ents, spawn, doors, links, box };
-  parsed.set(id, info);
-  return info;
-}
-
-// The map as the player meets it now: shutters 'H' are rock until their flag, rungs ':' are planks
-// after theirs. Entity glyphs stay (they are air to collision).
-export function liveMap(info, flags) {
-  const cond = info.def.cond || {};
-  const hOpen = cond.H && flags.has(cond.H), rungs = cond[':'] && flags.has(cond[':']);
-  return info.def.map.map(l => l.replace(/H/g, hOpen ? '.' : '#').replace(/:/g, rungs ? '=' : '.'));
-}
-
-export class WorksLevel extends RoomLevel {
-  // A stable walkable landing (the Hook refresh and safe footholds): stone or plank under the feet.
-  // Under flipped gravity the walkable surface is overhead, so stone above the head counts
-  // instead of stone below the feet (standingOnOneway is already gravSign-aware).
-  standingFirm(p) {
-    if (!p.grounded) return false;
-    return p.gravSign === -1
-      ? (this.firmOver(p) || this.standingOnOneway(p))
-      : (this.firmUnder(p) || this.standingOnOneway(p));
-  }
-}
-
-// Where a player who came through the door from room `from` stands safely: explicit
-// def.entries[from] = [col, row] (the feet cell), else the first floor just inside the opening.
-export function entrySpawn(info, from) {
-  const ex = info.def.entries && info.def.entries[from];
-  // A saved entry is [col, row] of whole tiles inside the room; anything else (hand-saved
-  // data the gates did not see) falls through to the door's own landing instead of
-  // spawning the player outside the room or at NaN (E4-5).
-  if (Array.isArray(ex) && ex.length >= 2 && Number.isInteger(ex[0]) && Number.isInteger(ex[1])
-    && ex[0] >= 0 && ex[1] >= 0 && ex[0] < info.cols && ex[1] < info.rows)
-    return { x: ex[0] * TILE + TILE / 2, bottom: (ex[1] + 1) * TILE };
-  const d = info.links[from], map = info.def.map;
-  if (!d) return null;
-  const solid = (c, r) => r < 0 || c < 0 || r >= info.rows || c >= info.cols || SOLIDS.has(map[r][c]) || '^v<>~'.includes(map[r][c]);
-  const floorBelow = (c, r0) => {
-    for (let r = Math.max(0, r0); r < info.rows - 1; r++) {
-      if (solid(c, r)) return null;
-      if ((solid(c, r + 1) && !'^v<>~'.includes(map[r + 1][c])) || map[r + 1][c] === '=') return r;
-    }
-    return null;
-  };
-  if (d.side === 'L' || d.side === 'R') {
-    const dir = d.side === 'L' ? 1 : -1;
-    for (let k = 1; k <= 5; k++) {
-      const r = floorBelow(d.wall + dir * k, d.a);
-      if (r !== null) return { x: (d.wall + dir * k) * TILE + TILE / 2, bottom: (r + 1) * TILE };
-    }
-    return null;
-  }
-  for (let k = 0; k < 10; k++) for (const c of [d.a - k, d.b + k]) {
-    if (c < 1 || c >= info.cols - 1) continue;
-    const r = floorBelow(c, d.side === 'T' ? d.wall + 1 : Math.max(0, d.wall - 8));
-    if (r !== null && (d.side === 'T' || r < d.wall)) return { x: c * TILE + TILE / 2, bottom: (r + 1) * TILE };
-  }
-  return null;
-}
 
 // --- run state ---------------------------------------------------------------------------
 const REVIVES = new Set(['wk_carrier']);
@@ -331,39 +230,6 @@ export function saveSummary(map = 'main') {
 // the recovered slot and would lock saving out for the whole session after one
 // transient read failure. Undefined disarms the guard for the next write, which
 // re-captures a live token below.
-const liveSavedToken = w => { const t = saveToken(w); return t.startsWith('unavailable:') ? undefined : t; };
-
-function persist(run) {
-  if (run.dev) return false; // developer-assisted runs never touch the player's save
-  // Two tabs share one save record: if the stored record moved since this run loaded
-  // (or last wrote), this tab is stale — refuse rather than overwrite newer progress
-  // with a whole stale snapshot. The run keeps playing session-only until it reloads.
-  // A momentarily unreadable slot is not a conflict (S6-2): the token guard in
-  // ssetJson refuses that write on its own, with the generic retry banner.
-  const current = saveToken(run.world);
-  const conflict = run.savedToken !== undefined && !current.startsWith('unavailable:') && current !== run.savedToken;
-  const ok = !conflict && writeSave({
-    rest: run.rest, guns: [...run.guns], hook: run.hook.owned, modules: [...run.modules], equipped: [...run.equipped],
-    taken: [...run.taken], flags: [...run.flags], visited: [...run.visited], rests: [...run.rests], seenExits: [...run.seenExits],
-    time: run.time, deaths: run.deaths, hits: run.hits, shieldUsed: run.shieldUsed, complete: run.complete, bestTime: run.bestTime,
-  }, run.world, run.savedToken);
-  if (ok) { run.savedToken = liveSavedToken(run.world); run.saveWarned = false; }
-  else if (!run.saveWarned) {
-    // Once per failure streak: the player must know this session's progress is not being
-    // saved. Later persists keep retrying silently until a write lands again.
-    run.saveWarned = true;
-    banner(run, 'COULD NOT SAVE', conflict ? 'Another tab saved newer progress. This tab will not overwrite it' : 'Progress is kept only for this session. Saving will retry', 4);
-    track('save_failed', { room: run.roomId, conflict });
-  }
-  return ok;
-}
-
-// Persist the live run without leaving it (js/main.js calls this when the tab is hidden or
-// closed, so hits/time — and a just-made ending choice — survive an abrupt close).
-export function persistWorks(world) {
-  if (world && world.works) persist(world.works);
-}
-
 // mode: 'continue' (the save, or a new run if none) | 'new' (wipe the run)
 // opts.map: which map ('main', The Unending Works, by default; or a separate map from the editors).
 // A separate map starts in its start room with the sword only, and keeps its own save.
@@ -731,102 +597,9 @@ function refreshLevel(world) {
   }
 }
 
-// --- cast frame warming (SPRITE-1) -----------------------------------------------------------
-// Every foe/boss frame a room can draw is baked before it is first drawn. A sheet id is the foe
-// kind ('wk_hound') or boss name ('weighmaster'); a room's cast is every foe glyph in its map,
-// the boss (and its sheet), and any trial wave foe. Entering a room bakes its own cast
-// synchronously (so the very first draw never bakes); neighbours are warmed ahead in idle time by
-// the same neighbour warm that prefetches their room plates. Frames the actor pre-bakes in onInit
-// are already warm making warmSheet a no-op pass.
-function roomCastSheets(id) {
-  const info = parseRoom(id);
-  if (!info) return [];
-  const ids = [], seen = new Set();
-  const add = kind => { if (kind && SHEETS[kind] && !seen.has(kind)) { seen.add(kind); ids.push(kind); } };
-  for (const e of info.ents) if (e.type === 'enemy') add(e.spawn.kind);
-  if (info.def.boss) { add(info.def.boss); add('wk_' + info.def.boss); }
-  const trial = TRIALS[id];
-  if (trial && trial.waves) for (const wave of trial.waves) for (const [kind] of wave) add(kind);
-  return ids;
-}
-function warmRoomCastSync(id) {
-  if (!actorsReady()) return; // art modules not initialised yet (headless simulation only)
-  for (const sheetId of roomCastSheets(id)) warmSheet(sheetId);
-}
-const castQueue = [];
-const castQueued = new Set();
-let castIdleScheduled = false;
-function pumpCastWarm() {
-  if (castIdleScheduled || !castQueue.length || typeof requestIdleCallback !== 'function') return;
-  castIdleScheduled = true;
-  requestIdleCallback(deadline => {
-    castIdleScheduled = false;
-    while (castQueue.length) {
-      const id = castQueue[0];
-      if (sheetWarmed(id)) { castQueue.shift(); castQueued.delete(id); continue; }
-      warmSheetSlice(id, deadline);
-      if (sheetWarmed(id)) { castQueue.shift(); castQueued.delete(id); continue; }
-      const noTime = deadline && !deadline.didTimeout && typeof deadline.timeRemaining === 'function' && deadline.timeRemaining() <= 0;
-      if (noTime || (deadline && deadline.didTimeout)) break;
-    }
-    if (castQueue.length) pumpCastWarm();
-  }, { timeout: 2000 });
-}
-let allCastScheduled = false;
-function scheduleAllCastWarm() {
-  if (allCastScheduled) return;
-  allCastScheduled = true;
-  scheduleCastWarm(Object.keys(SHEETS).filter(id => SHEETS[id].group === 'foe' || SHEETS[id].group === 'boss'));
-}
-function scheduleCastWarm(ids) {
-  if (!actorsReady() || typeof requestIdleCallback !== 'function') return;
-  for (const id of ids) {
-    if (SHEETS[id] && !sheetWarmed(id) && !castQueued.has(id)) { castQueued.add(id); castQueue.push(id); }
-  }
-  pumpCastWarm();
-}
-
 // Exits the player has seen (for the map: blocked exits, and the A8 module's unexplored marks).
 function noteExits(run, info) {
   for (const d of info.doors) run.seenExits.add(`${info.id}>${d.to}`);
-}
-
-// Heart pieces (the 'o' pickups, saved as vessel:<room>:<c>,<r>): three make one new heart.
-export const PIECES_PER_HEART = 3;
-export const PIECE_FX_TIME = 1.2; // the HUD's flash when a piece is taken (s)
-export const heartPieces = (taken) => [...taken].filter(t => t.startsWith('vessel:')).length;
-
-function banner(run, title, sub = '', time = BANNER_TIME) { run.banner = { title, sub, t: time, max: time }; }
-
-// --- where to go next (MV-04 play-test: the C district and the final boss were never found) -----
-// The main goal first, then at most one optional one. `room` is where the map marks it (only
-// drawn once that room has been visited: no spoilers by outline).
-export function objectives(run) {
-  const f = run.flags, v = run.visited, out = [];
-  // A separate map has no story goals: only how much of it has been walked.
-  if (run.world && run.world !== 'main') {
-    const all = WORLDS[worldIdOf(run.world)].rooms;
-    return [{ room: null, text: `${WORLDS[worldIdOf(run.world)].name}. Rooms walked: ${all.filter(id => v.has(id)).length} of ${all.length}.` }];
-  }
-  const inC = ['C4', 'C5', 'C6', 'C7', 'C8'].some(id => v.has(id));
-  if (!f.has('boss:registrar')) {
-    if (!run.hook.owned) out.push({ room: 'C3', text: "Find the Hook. It hangs in the Hook Cradle, up past the Keeper's Alcove (A4) and the Technician's Post." });
-    else if (!inC) out.push({ room: 'C3', text: 'Cross the spike pit in the Hook Cradle: jump toward the ring over the pit, latch it, let go at the top of the swing.' });
-    else if (!v.has('C7')) out.push({ room: 'C5', text: 'Climb through the Ledger Stacks to the Archive Gate. The Registrar waits beyond it.' });
-    else out.push({ room: 'C8', text: 'The Registrar waits in Registrar Hall, through the Archive Gate. Rest first.' });
-  }
-  if (!f.has('boss:clerk') && (v.has('C5') || v.has('C6'))) out.push({ room: 'C6', optional: true, text: "A lesser machine, the Clerk, keeps an office past the Conduit Throat (C6)." });
-  else if (!f.has('boss:counterweight') && v.has('B4')) out.push({ room: 'B4', optional: true, text: 'Something heavy swings in the pit west of the Vertebral Lift. It guards a launcher.' });
-  else if (!f.has('boss:weighmaster') && v.has('A7')) out.push({ room: 'A7', optional: true, text: 'Something weighs a tithe in a hall off the bottom of the Freight Lift (A7). It keeps a heart piece.' });
-  else if (!f.has('boss:matron') && v.has('B3')) out.push({ room: 'B3', optional: true, text: 'Red thread runs under a door at the far east of the Repair Bay (B3). Someone mends there. She keeps a heart piece.' });
-  else if (!f.has('boss:abbess') && v.has('B1')) out.push({ room: 'B1', optional: true, text: 'A bell tolls behind the west wall at the foot of the spine (B1). A chapel; the Abbess keeps a heart piece.' });
-  else if (!f.has('boss:scrivener') && v.has('B1')) out.push({ room: 'B1', optional: true, text: 'A metronome ticks behind the east wall of the spine (B1), above the chapel door. Past its traps something writes. It keeps a heart piece.' });
-  if (!out.length) out.push({ room: null, text: `Nothing is asked of you now. Rooms walked: ${v.size} of ${WORLDS.main.rooms.length}.` });
-  return out;
-}
-function nextBanner(run, delay = 0) {
-  const o = objectives(run)[0];
-  if (o) run.nextUp = { title: o.optional ? 'OPTIONAL' : 'NEXT', sub: o.text, wait: delay };
 }
 
 function setFlag(world, flag, opts = {}) {
@@ -1057,89 +830,6 @@ export const moduleState = world => {
 };
 const atRest = world => !!(world.works.ui && world.works.ui.kind === 'rest');
 
-// --- UI states (dialogue, rest, map, scene) ----------------------------------------------
-export function openUi(world, ui) { world.works.ui = { t: 0, ...ui }; world.latched.clear(); }
-
-// Typewriter (MV-04 play-test): a dialog line or a scene page appears letter by letter, with a soft
-// tick. The first next-press shows the whole text at once; the press after that goes on.
-export const TYPE_CPS = 42;                                 // letters per second
-const TYPE_PAUSE = { '.': 0.2, '!': 0.2, '?': 0.2, ',': 0.07, ';': 0.1, ':': 0.1, '—': 0.1 };
-export function typeText(ui) {
-  if (!ui) return null;
-  if (ui.kind === 'dialog') return String(ui.lines[Math.min(ui.line, ui.lines.length - 1)] || '');
-  if (ui.kind === 'scene') { const p = ui.pages[Math.min(ui.page, ui.pages.length - 1)]; return String((p && p.text) || ''); }
-  return null;
-}
-const typeKey = ui => (ui.kind === 'dialog' ? ui.line : ui.page);
-// Letters of typeText(ui) on screen now (Infinity: everything, e.g. a UI state built without steps).
-export function typeShown(ui) {
-  const text = typeText(ui);
-  if (text === null || ui.shown === undefined) return Infinity;
-  return ui.typeAt === typeKey(ui) ? ui.shown : 0;
-}
-export function typeDone(ui) { const text = typeText(ui); return text === null || typeShown(ui) >= text.length; }
-export function typeFinish(ui) { const text = typeText(ui); if (text === null) return; ui.typeAt = typeKey(ui); ui.shown = text.length; ui.typeWait = 0; }
-export function typeStep(ui, dt) {
-  const text = typeText(ui);
-  if (text === null) return;
-  if (ui.typeAt !== typeKey(ui) || ui.shown === undefined) { ui.typeAt = typeKey(ui); ui.shown = 0; ui.typeWait = 0; }
-  let ticked = false;
-  ui.typeWait -= dt;
-  while (ui.typeWait <= 0 && ui.shown < text.length) {
-    const ch = text[ui.shown++], nx = text[ui.shown];
-    ui.typeWait += 1 / TYPE_CPS + (nx === undefined || nx === ' ' ? TYPE_PAUSE[ch] || 0 : 0);
-    if (ch !== ' ' && !ticked && ui.shown % 3 === 1) { ticked = true; play('type'); }
-  }
-}
-export function closeUi(world) {
-  const run = world.works;
-  const ui = run.ui;
-  run.ui = null;
-  // The press that closed the UI may still be held (a Mouse0 click-close is also held fire):
-  // auto weapons must not fire on the next gameplay tick. needRepress holds them until the
-  // trigger is released or freshly pressed (js/weapons/arsenal.js updateArsenal).
-  if (world.arsenal) world.arsenal.needRepress = true;
-  if (ui && ui.kind === 'rest') nextBanner(run, 0.3);
-  if (ui && ui.kind === 'scene') { run.flags.add(`scene:${ui.id}`); if (ui.onDone) ui.onDone(); persist(run); }
-}
-function openScene(world, id) { openUi(world, { kind: 'scene', id, page: 0, pages: SCENES[id] }); }
-
-function talk(world, npc) {
-  const run = world.works, def = NPCS[npc.npc];
-  if (!def) return;
-  let lines = null;
-  for (const r of def.react || []) {
-    const key = `react:${npc.npc}:${r.flag}`;
-    if (run.flags.has(r.flag) && !run.flags.has(key)) { run.flags.add(key); lines = r.lines; track('npc_react', { npc: npc.npc, flag: r.flag }); break; }
-  }
-  if (!lines) {
-    const k = `met:${npc.npc}`, n = run.metCount || (run.metCount = {});
-    const i = run.flags.has(k) ? 1 + ((n[npc.npc] = (n[npc.npc] || 0) + 1) - 1) % Math.max(1, def.talk.length - 1) : 0;
-    run.flags.add(k);
-    lines = def.talk[Math.min(i, def.talk.length - 1)];
-  }
-  play('swap', { ev: 'talk', npc: npc.npc });
-  openUi(world, { kind: 'dialog', npc: npc.npc, name: def.name, lines, line: 0 });
-  persist(run);
-}
-
-function rest(world, r) {
-  const run = world.works, p = world.player;
-  const fresh = !run.rests.has(r.id);
-  run.rests.add(r.id);
-  run.rest = { room: run.roomId, x: r.x, bottom: r.bottom, id: r.id };
-  run.hp = run.maxHp;
-  run.shieldUsed = false;
-  resetHook(world, run.hook);
-  run.hook.spent = 0;
-  refillAirCharges(p);
-  resetArsenal(world);
-  play('checkpoint');
-  track('rest', { room: run.roomId, fresh });
-  persist(run);
-  openUi(world, { kind: 'rest', room: run.roomId, fresh, sel: 0 });
-}
-
 function travel(world, to, kind) {
   const run = world.works;
   const dst = parseRoom(to), spot = dst.ents.find(e => e.type === kind);
@@ -1183,75 +873,6 @@ function interact(world, it) {
   } else if (it.kind === 'hatch') travel(world, it.ent.to, 'hatch');
   else if (it.kind === 'lore') openUi(world, { kind: 'dialog', name: 'Plate', lines: [LORE[it.ent.lore] || it.ent.lore], line: 0, lore: true });
 }
-
-function collect(world, pk) {
-  const run = world.works;
-  pk.taken = true;
-  run.taken.add(pk.id);
-  play('pickup', { gun: pk.gun, module: pk.module, item: pk.item });
-  world.effects.addShake(2);
-  if (pk.gun) {
-    if (!run.guns.has(pk.gun)) {
-      run.guns.add(pk.gun);
-      giveWeapon(world, pk.gun);
-      run.flags.add(`gun:${pk.gun}`);
-      banner(run, `${BY_ID[pk.gun].name.toUpperCase()} FOUND`, GUN_TEXT[pk.gun], 5);
-    }
-  } else if (pk.module) {
-    run.modules.add(pk.module);
-    run.flags.add(`module:${pk.module}`);
-    const m = MODULES[pk.module];
-    banner(run, `MODULE: ${m.name.toUpperCase()}`, `Cost ${m.cost}. Fit it at a rest. ${m.text}`, 5);
-  } else if (pk.item === 'vessel') {
-    // A heart piece: three of them make one new heart.
-    run.pieces += 1;
-    const have = run.pieces % PIECES_PER_HEART || PIECES_PER_HEART, whole = have === PIECES_PER_HEART;
-    if (whole) {
-      run.maxHp += 1;
-      run.hp = run.maxHp;
-      banner(run, 'A NEW HEART', `Three pieces join. The frame holds one more blow. Health ${run.maxHp}`, 4.5);
-    } else {
-      run.hp = Math.min(run.maxHp, run.hp + 1);
-      const left = PIECES_PER_HEART - have;
-      banner(run, 'HEART PIECE', `${have} of ${PIECES_PER_HEART}. ${left === 1 ? 'One more piece makes' : `${left} more pieces make`} a new heart.`, 4);
-    }
-    run.banner.pieces = have;
-    run.pieceFx = { t: 0, have, whole };
-  } else if (pk.item === 'hook') {
-    run.hook.owned = true;
-    run.hook.spent = 0;
-    run.flags.add('hook');
-    banner(run, 'THE HOOK', 'Right click / B: latch to stone and be pulled. One latch per jump; land to recover', 6);
-    nextBanner(run, 0.5);
-  }
-  track('pickup', { room: run.roomId, item: pk.item, t: +run.time.toFixed(1) });
-  if (pk.module) track('module', { id: pk.module });
-  persist(run);
-}
-
-// Touching a Goal (F) ends a separate-map run: the map is marked complete in its own save (its
-// best time kept), and the results screen opens. A play-test (run.dev) shows the same screen
-// but saves nothing (persist already refuses dev runs).
-function finishGoal(world) {
-  const run = world.works;
-  if (!run || run.ui || run.toTitle) return; // once: not again while the results close
-  const w = WORLDS[worldIdOf(run.world)];
-  if (w.id === 'main') return;
-  const rooms = w.rooms.filter(id => run.visited.has(id)).length;
-  run.complete = true;
-  if (!run.dev) run.bestTime = run.bestTime == null || run.time < run.bestTime ? run.time : run.bestTime;
-  track('map_finish', { map: w.id, time: +run.time.toFixed(2), deaths: run.deaths, rooms, total: w.rooms.length, dev: run.dev });
-  play('checkpoint');
-  persist(run);
-  openUi(world, { kind: 'finished', map: w.id, name: w.name, time: run.time, deaths: run.deaths, rooms, total: w.rooms.length, bestTime: run.bestTime });
-}
-
-const GUN_TEXT = {
-  pistol: 'Kicks you away from your aim. Shoot the floor mid-jump to climb',
-  machinegun: 'Hold to fire. The stream holds you up and pushes you along',
-  rpg: 'A blast below you throws you high. Heavy, slow to ready',
-  sniper: 'One shot, a long hard shove the other way',
-};
 
 // --- per-step hooks ----------------------------------------------------------------------
 function hold(world, input, dt) {
@@ -1525,106 +1146,6 @@ function afterStep(world, dt) {
     if (st.active && !world.level.gatesOpen && run.arenaChecked !== run.attempt) { run.arenaChecked = run.attempt; arenaFoothold(world); }
     noteBossDefeat(world);
   }
-}
-
-// --- trials -------------------------------------------------------------------------------------
-// An optional room that shuts behind the player (its 'G' gate) once they are past `inside` (tile
-// column the body center must be left of) and sends waves of foes; the room's gun and module
-// appear when the last wave falls. A death ends the attempt (the room resets on the next visit).
-// Foes come in at `spots` (tile cells in open air), never on top of the player.
-export const TRIALS = {
-  A8: {
-    inside: 41,
-    spots: [[12, 6], [30, 5], [38, 8], [27, 9], [14, 9], [35, 3], [6, 9], [22, 6]],
-    waves: [[['wk_tracker', 3]], [['wk_flayer', 2], ['wk_tracker', 1]], [['wk_flayer', 2], ['wk_tracker', 2]]],
-  },
-};
-export const trialLocked = (run) => !!(run.trial && !run.flags.has(`trial:${run.trial.id}`));
-
-function spawnWave(world, st) {
-  const p = world.player, pc = center(p), wave = st.def.waves[st.wave];
-  const spots = st.def.spots.map(([c, r]) => ({ x: c * TILE + TILE / 2, y: (r + 1) * TILE }))
-    .filter(s => Math.hypot(s.x - pc.x, s.y - pc.y) > 120);
-  let i = st.wave * 3;
-  for (const [kind, n] of wave) for (let k = 0; k < n; k++) {
-    const s = spots[i++ % spots.length];
-    const e = addPart(world, kind, s.x, s.y);
-    e.trialAdd = st;
-    burst(world, s.x, s.y - 8, 12, ['#ff5fa0', '#ffffff'], 90, 0.4);
-  }
-  play('portal');
-}
-
-function updateTrial(world, st, dt) {
-  const run = world.works, p = world.player, level = world.level;
-  if (run.flags.has(`trial:${st.id}`)) return;
-  if (!st.active) {
-    if (center(p).x >= st.def.inside * TILE) return;
-    if (!level.setGates(false, [p, ...world.enemies.filter(e => !e.dead)])) return;
-    st.active = true;
-    st.wave = -1;
-    st.t = 0.9;
-    run.attempt++;
-    arenaFoothold(world);
-    track('trial_start', { room: st.id, attempt: run.attempt });
-    banner(run, 'TRIAL', `The way out is shut. ${st.def.waves.length} waves`, 2.2);
-    return;
-  }
-  // Trial foes hunt: their home (the leash anchor of trackers and flayers) follows the player, so
-  // none idles out of reach over the pits and stalls the wave.
-  const pc = center(p);
-  for (const e of world.enemies) {
-    if (e.trialAdd !== st) continue;
-    if (e.dead) e.respawnT = Infinity;
-    else if ('homeX' in e) { e.homeX = pc.x - e.w / 2; e.homeY = pc.y - 40; }
-  }
-  if (world.enemies.some(e => e.trialAdd === st && !e.dead)) return;
-  st.t -= dt;
-  if (st.t > 0) return;
-  if (st.wave + 1 < st.def.waves.length) {
-    st.wave++;
-    st.t = 1.2;
-    if (st.wave > 0) banner(run, `WAVE ${st.wave + 1}`, `of ${st.def.waves.length}`, 1.4);
-    spawnWave(world, st);
-    return;
-  }
-  run.flags.add(`trial:${st.id}`);
-  level.setGates(true);
-  track('trial_clear', { room: st.id, attempt: run.attempt, hp: run.hp });
-  banner(run, 'TRIAL CLEARED', 'The bin gives up what it kept', 3);
-  play('checkpoint');
-  persist(run);
-}
-
-// A boss attempt that began mid-air (no landing inside yet) would leave the last foothold outside
-// the closed gates: a hazard return there is a softlock (doors stay locked while the fight runs).
-// Keep the foothold if the player's open region (gates closed) still reaches it, else take the
-// nearest stone floor in that region that is clear of hazards.
-function arenaFoothold(world) {
-  const run = world.works, level = world.level, p = world.player, c = center(p);
-  const cols = level.cols, rows = level.rows, open = (cc, rr) => cc >= 0 && rr >= 0 && cc < cols && rr < rows && !level.solid[rr * cols + cc];
-  const c0 = Math.floor(c.x / TILE), r0 = Math.floor(c.y / TILE);
-  if (!open(c0, r0)) return;
-  const seen = new Uint8Array(cols * rows), stack = [r0 * cols + c0];
-  seen[stack[0]] = 1;
-  while (stack.length) {
-    const i = stack.pop(), cc = i % cols, rr = (i - cc) / cols;
-    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const nc = cc + dc, nr = rr + dr, j = nr * cols + nc;
-      if (open(nc, nr) && !seen[j]) { seen[j] = 1; stack.push(j); }
-    }
-  }
-  const s = run.safe, sc = s && Math.floor(s.x / TILE), sr = s && Math.floor((s.bottom - 1) / TILE);
-  if (s && open(sc, sr) && seen[sr * cols + sc]) return;
-  let best = null, bestD = Infinity;
-  for (let r = 1; r < rows - 1; r++) for (let cc = 0; cc < cols; cc++) {
-    if (!seen[r * cols + cc] || !open(cc, r - 1) || level.kindAt(cc, r + 1) !== T.SOLID) continue;
-    const x = cc * TILE + TILE / 2, bottom = (r + 1) * TILE;
-    if (level.hazardAt(x - p.w / 2 - 8, bottom - p.h - 4, p.w + 16, p.h + 4)) continue;
-    const d = Math.hypot(x - c.x, bottom - (p.y + p.h));
-    if (d < bestD) { bestD = d; best = { x, bottom }; }
-  }
-  if (best) run.safe = best;
 }
 
 // Developer room select (debug overlay only; never saved). owned: { guns, hook, modules } grant.

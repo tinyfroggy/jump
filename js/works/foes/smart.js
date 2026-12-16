@@ -15,6 +15,7 @@
 //                           and, if you are still under it, yanks up and slams again. From its
 //                           perch it spits a bile glob at you when you stand beside it, not under.
 // Sword deflection works on every new projectile except the puddles. Deterministic (no randomness).
+import { ink as INK, gold as GOLD, milk as MILK, fire as FIRE, ice as ICE } from '../../core/palette.js';
 import { MOVE, TILE } from '../../config.js';
 import { center, norm, approach } from '../../core/math.js';
 import { play } from '../../core/audio.js';
@@ -43,7 +44,7 @@ export const SMART = {
   },
 };
 
-const INK = '#171931', GOLD = '#ffca42', MILK = '#fffbd5', FIRE = '#ff4c26', EMBER = '#9c2640', ICE = '#88fffa', BILE = '#c9d36a';
+const EMBER = '#9c2640', BILE = '#c9d36a';
 
 // --- shared parts -------------------------------------------------------------------------------
 const sees = (world, a, b) => !world.level.raycast(a.x, a.y, b.x, b.y);

@@ -21,6 +21,7 @@ import { endAbility } from '../entities/player.js';
 import { registerEnemyKind } from '../entities/enemy.js';
 import { fireHostile } from '../entities/hostile.js';
 import { refreshAirResources } from '../abilities/sword.js';
+import { gold } from '../core/palette.js';
 // Shared enemy AI engine (js/entities/ai.js). Every use below is guarded on world.works:
 // in chapter/First Trial mode these kinds run their exact legacy behaviour.
 import {
@@ -145,7 +146,7 @@ function updateSalvagerWorks(world, e, dt) {
       // First sighting: a beat's pause, snapping round to face you (the readable "spotted" tell).
       salvagerTo(e, 'alert'); e.dir = face; e.pauseT = 0; e.walkT = 0;
       play('enemyCharge', { e, dur: S.alert });
-      for (let i = 0; i < 3; i++) world.effects.particle(c.x + face * 8, c.y - 6, face * (30 + i * 14), -40 - i * 12, 0.3, '#ffca42', 200);
+      for (let i = 0; i < 3; i++) world.effects.particle(c.x + face * 8, c.y - 6, face * (30 + i * 14), -40 - i * 12, 0.3, gold, 200);
       brake(800);
     } else if (!e.grounded) brake(60);
     else if ((e.pauseT || 0) > 0) {

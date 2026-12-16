@@ -328,8 +328,10 @@ test('tools QA7: sprite checkers report failures as one plain line, no stack or 
   const dir2 = mkdtempSync(join(tmpdir(), 'jump-qa7-sheet-'));
   try {
     mkdirSync(join(dir2, 'js/sprites'), { recursive: true });
+    mkdirSync(join(dir2, 'js/core'), { recursive: true });
     mkdirSync(join(dir2, 'tools'), { recursive: true });
     cpSync(join(ROOT, 'tools/sprite-sheet.mjs'), join(dir2, 'tools/sprite-sheet.mjs'));
+    cpSync(join(ROOT, 'js/core/sprite-defaults.js'), join(dir2, 'js/core/sprite-defaults.js'));
     cpSync(join(ROOT, 'js/sprites/base.js'), join(dir2, 'js/sprites/base.js'));
     const runSheet = () => spawnSync(process.execPath, ['tools/sprite-sheet.mjs'], { cwd: dir2, encoding: 'utf8' });
     const missing = runSheet();

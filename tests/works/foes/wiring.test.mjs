@@ -1,0 +1,178 @@
+// DEVX-12: one enemy wiring check. Every foe kind must be registered in every place the
+// enemies are wired (actor file + index import, foe registry, roles, editor FOE_KINDS/GLYPHS,
+// custom-apply lists, AUTHORED room placements where applicable). A missing registration fails
+// here with one line naming the file and line to add. See .agents/skills/jump-enemy-art/references/wiring.md.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { FOE_OF, BASE_OF, AIR_FOES } from '../../../js/works/foes/roles.js';
+import { EXTRA } from '../../../js/works/foes/extra.js';
+import { enemyKindDef } from '../../../js/entities/enemy.js';
+import { FOE_KINDS, GLYPHS } from '../../../editor/shared/common.js';
+import { AIR_BODIES, GROUND_BODIES } from '../../../tools/works/custom-apply.mjs';
+
+const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+const read = f => readFileSync(join(ROOT, f), 'utf8');
+const walk = (dir, out = []) => {
+  for (const name of readdirSync(join(ROOT, dir)).sort()) {
+    const rel = `${dir}/${name}`;
+    statSync(join(ROOT, rel)).isDirectory() ? walk(rel, out) : out.push(rel);
+  }
+  return out;
+};
+const lineOf = (source, needle) => {
+  const i = source.split('\n').findIndex(l => l.includes(needle));
+  return i < 0 ? '?' : i + 1;
+};
+const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+
+// The dev-preview foes live in the Foe Lab / Bestiary only under a glyph no real map uses
+// (js/works/foes/roles.js imports them for that). They have no room glyph, so the room-facing
+// registrations (FOE_OF/GLYPHS/BASE_GLYPHS/bodies/AUTHORED) do not apply to them.
+const PREVIEW_FOES = new Set(['wk_oculist', 'wk_crucible', 'wk_revenant']);
+
+const actorsDir = 'js/works/art/actors';
+const actorFiles = walk(actorsDir).filter(f => f.endsWith('.js') && f !== `${actorsDir}/index.js`);
+const actorSource = new Map(actorFiles.map(f => [f, read(f)]));
+const actorIndex = read(`${actorsDir}/index.js`);
+const actorImportLine = lineOf(actorIndex, "import './");
+const foesFiles = walk('js/works/foes').filter(f => f.endsWith('.js'));
+const foesSource = new Map(foesFiles.map(f => [f, read(f)]));
+const rolesSource = read('js/works/foes/roles.js');
+const extraTuningSource = read('js/works/foes/extra-tuning.js');
+const commonSource = read('editor/shared/common.js');
+const customApplySource = read('tools/works/custom-apply.mjs');
+const authorWorksSource = read('tools/works/author-works.mjs');
+
+// All the kinds the repository knows about, from every table that should agree.
+const kinds = new Set();
+for (const [ch, kind] of Object.entries(FOE_OF)) if (/^[a-zA-Z]$/.test(ch)) kinds.add(kind);
+for (const kind of Object.keys(FOE_KINDS)) kinds.add(kind);
+for (const kind of Object.keys(BASE_OF)) kinds.add(kind);
+for (const key of Object.keys(EXTRA)) kinds.add(`wk_${key}`);
+for (const src of actorSource.values()) {
+  for (const m of src.matchAll(/\bFOES\.(wk_[a-z0-9_]+)\b|\bFOES\[['"](wk_[a-z0-9_]+)['"]\]/g)) {
+    const kind = m[1] || m[2];
+    if (!PREVIEW_FOES.has(kind)) kinds.add(kind);
+  }
+}
+for (const src of foesSource.values()) {
+  for (const m of src.matchAll(/registerEnemyKind\(\s*['"](wk_[a-z0-9_]+)['"]/g)) {
+    if (!PREVIEW_FOES.has(m[1])) kinds.add(m[1]);
+  }
+}
+
+function actorFileFor(kind) {
+  const re = new RegExp(`\\bFOES\\.${kind}\\b|\\bFOES\\[['"]${kind}['"]\\]`);
+  for (const [file, src] of actorSource) if (re.test(src)) return file;
+  return null;
+}
+function registeredIn(kind) {
+  const re = new RegExp(`registerEnemyKind\\(\\s*['"]${kind}['"]`);
+  for (const [file, src] of foesSource) if (re.test(src)) return file;
+  return null;
+}
+function checkActorWiring(kind, problems) {
+  const stem = kind.replace(/^wk_/, '');
+  const file = actorFileFor(kind);
+  if (file) {
+    const rel = file.slice(actorsDir.length + 1);
+    if (!actorIndex.includes(`'./${rel}'`)) {
+      problems.push(`${kind}: import: add \`import './${rel}';\` to ${actorsDir}/index.js:${actorImportLine}`);
+    }
+  } else if (kind === 'wk_eye') {
+    // The Lookout is protected B3 art (js/works/b3/b3.js, b3/README.md), not an actor module.
+    const b3 = read('js/works/b3/b3.js');
+    if (!/\bwk_eye\b/.test(b3)) problems.push(`${kind}: actor art: add wk_eye to js/works/b3/b3.js:${lineOf(b3, 'wk_eye')}`);
+  } else {
+    problems.push(`${kind}: actor file: add ${actorsDir}/${stem}.js defining \`FOES.${kind} = ...\`, then import it in ${actorsDir}/index.js:${actorImportLine}`);
+  }
+  if (!has(BASE_OF, kind) && !registeredIn(kind)) {
+    problems.push(`${kind}: foes registry: add \`registerEnemyKind('${kind}', { ... })\` to js/works/foes/${stem}.js (or its BASE entry in js/works/foes/roles.js:${lineOf(rolesSource, 'const BASE =')})`);
+  }
+}
+
+const problems = [];
+for (const kind of [...kinds].sort()) {
+  const stem = kind.replace(/^wk_/, '');
+  const entries = Object.entries(FOE_OF).filter(([ch, k]) => /^[a-zA-Z]$/.test(ch) && k === kind);
+  const glyph = entries.length === 1 ? entries[0][0] : null;
+
+  checkActorWiring(kind, problems);
+  if (entries.length === 0) {
+    problems.push(`${kind}: roles: add \`<letter>: '${kind}'\` to FOE_OF in js/works/foes/roles.js:${lineOf(rolesSource, 'export const FOE_OF')} (plus EXTRA_KINDS for an extra foe, or BASE for a base foe)`);
+  } else if (entries.length > 1) {
+    problems.push(`${kind}: roles: FOE_OF has more than one glyph (${entries.map(([ch]) => ch).join(', ')}) in js/works/foes/roles.js:${lineOf(rolesSource, 'export const FOE_OF')}`);
+  }
+
+  const extra = !has(BASE_OF, kind);
+  if (extra) {
+    if (!has(EXTRA, stem)) {
+      problems.push(`${kind}: tuning: add \`${stem}: { w, h, hp, ... }\` to EXTRA in js/works/foes/extra-tuning.js:${lineOf(extraTuningSource, 'export const EXTRA')}`);
+    }
+    const extraRe = new RegExp(`const EXTRA_KINDS = new Set\\(\\[[^\\]]*'${kind}'`);
+    if (!extraRe.test(rolesSource)) {
+      problems.push(`${kind}: roles: add '${kind}' to EXTRA_KINDS in js/works/foes/roles.js:${lineOf(rolesSource, 'const EXTRA_KINDS')}`);
+    }
+  }
+
+  if (!has(FOE_KINDS, kind)) {
+    problems.push(`${kind}: editor list: add \`${kind}: '<Display Name>'\` to FOE_KINDS in editor/shared/common.js:${lineOf(commonSource, 'export const FOE_KINDS')}`);
+  }
+  if (!glyph) continue;
+
+  const g = GLYPHS[glyph];
+  const glyphLine = lineOf(commonSource, 'export const GLYPHS');
+  if (!g) {
+    problems.push(`${kind}: editor glyph: add \`${glyph}: { name: '...', group: 'foe', sprite: '${kind}', ... }\` to GLYPHS in editor/shared/common.js:${glyphLine}`);
+  } else {
+    if (g.group !== 'foe') problems.push(`${kind}: editor glyph: GLYPHS['${glyph}'].group must be 'foe' in editor/shared/common.js:${glyphLine}`);
+    if (g.sprite !== undefined && g.sprite !== kind) {
+      problems.push(`${kind}: editor glyph: GLYPHS['${glyph}'].sprite is '${g.sprite}', should be '${kind}' in editor/shared/common.js:${glyphLine}`);
+    }
+    if (!!g.air !== AIR_FOES.has(glyph)) {
+      problems.push(`${kind}: roles air set: ${g.air ? "add" : "remove"} '${glyph}' ${g.air ? 'to' : 'from'} AIR_FOES in js/works/foes/roles.js:${lineOf(rolesSource, 'export const AIR_FOES')} (matches GLYPHS['${glyph}'].air)`);
+    }
+  }
+
+  const baseGlyphs = /const BASE_GLYPHS = '([^']*)'/.exec(customApplySource)?.[1] ?? '';
+  if (!baseGlyphs.includes(glyph)) {
+    problems.push(`${kind}: custom-apply: add '${glyph}' to BASE_GLYPHS in tools/works/custom-apply.mjs:${lineOf(customApplySource, 'const BASE_GLYPHS')}`);
+  }
+  const def = enemyKindDef(kind);
+  if (def && def.w > 16) {
+    const air = AIR_FOES.has(glyph);
+    const bodies = air ? AIR_BODIES : GROUND_BODIES;
+    const listName = air ? 'AIR_BODIES' : 'GROUND_BODIES';
+    const body = bodies[glyph];
+    if (!body || body[0] !== def.w || body[1] !== def.h) {
+      problems.push(`${kind}: custom-apply: ${body ? 'fix' : 'add'} \`${glyph}: [${def.w}, ${def.h}]\` in ${listName} in tools/works/custom-apply.mjs:${lineOf(customApplySource, `const ${listName}`)}`);
+    }
+  }
+}
+
+// Every AUTHORED room placement names a registered foe glyph.
+const authoredBlock = /const AUTHORED = \{([\s\S]*?)\n\};/.exec(authorWorksSource)?.[1] ?? '';
+const authoredLine = lineOf(authorWorksSource, 'const AUTHORED =');
+for (const m of authoredBlock.matchAll(/\[\s*\d+\s*,\s*\d+\s*,\s*'([^']+)'\s*\]/g)) {
+  const ch = m[1];
+  const glyphs = Object.keys(GLYPHS).filter(k => GLYPHS[k].group === 'foe');
+  if (!Object.values(FOE_OF).includes(FOE_OF[ch]) || !glyphs.includes(ch)) {
+    problems.push(`AUTHORED: glyph '${ch}' in tools/works/author-works.mjs:${authoredLine} is not a registered foe (add it to FOE_OF/GLYPHS or fix the AUTHORED entry)`);
+  }
+}
+
+// Dev-preview foes still need their actor module + index import + registry entry.
+for (const kind of PREVIEW_FOES) {
+  const stem = kind.replace(/^wk_/, '');
+  checkActorWiring(kind, problems);
+  if (!rolesSource.includes(`import './${stem}.js'`) && !rolesSource.includes(`from './${stem}.js'`)) {
+    problems.push(`${kind}: roles: add the ./${stem}.js module to the imports in js/works/foes/roles.js so the preview foe registers`);
+  }
+}
+
+test('every foe kind is wired everywhere an enemy must be registered (DEVX-12)', () => {
+  assert.equal(problems.length, 0, `enemy wiring is incomplete:\n${problems.join('\n')}`);
+});

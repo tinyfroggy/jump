@@ -26,6 +26,7 @@ import { registerEnemyKind } from '../../entities/enemy.js';
 import { playerOverlapsBox } from '../../entities/hitboxes.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { registerBoss } from './registry.js';
+import { fire, gold, milk } from '../../core/palette.js';
 import { ENV_OPTS } from '../../env/env.js';
 import { loopFrame, onceFrame } from '../../core/frames.js';
 import {
@@ -463,9 +464,9 @@ export function renderFx(g, world, st, layer) {
     const b = censerBox(st), k = st.censer / AB.censer.hot;
     for (let x = 0; x < b.w; x += 3) {
       const hgt = b.h * (0.55 + 0.45 * Math.abs(Math.sin(x * 0.37 + t * 21))) * (0.6 + 0.4 * k);
-      g.fillStyle = x % 6 ? '#ff4c26' : '#ffca42';
+      g.fillStyle = x % 6 ? fire : gold;
       g.fillRect(Math.round(b.x + x), Math.round(A.floorY - hgt), 3, Math.round(hgt));
-      g.fillStyle = '#fffbd5';
+      g.fillStyle = milk;
       g.fillRect(Math.round(b.x + x + 1), Math.round(A.floorY - hgt * 0.4), 1, Math.round(hgt * 0.4));
     }
   }
@@ -477,14 +478,14 @@ function render(g, world, st) {
   const dead = st.state === 'dead';
   if (dead) g.globalAlpha = 0.55;
   const b = st.body;
-  g.fillStyle = st.flash > 0 && !ENV_OPTS.reduceFlashes ? '#fffbd5' : '#2b2848';
+  g.fillStyle = st.flash > 0 && !ENV_OPTS.reduceFlashes ? milk : '#2b2848';
   g.fillRect(Math.round(b.x), Math.round(b.y), b.w, b.h);
   g.fillStyle = '#e8e0d6';
   g.fillRect(Math.round(st.bx - 8), Math.round(b.y + 2), 16, 18);
   const h = heart(st);
   g.fillStyle = '#cc8a37';
   g.fillRect(Math.round(h.x - 4), Math.round(h.y - 4), 8, 8);
-  g.strokeStyle = '#ffca42';
+  g.strokeStyle = gold;
   if (!st.saw && !dead) { const hp = haloPos(st); g.beginPath(); g.arc(hp.x, hp.y, AB.halo.r, 0, Math.PI * 2); g.stroke(); }
   if (st.saw) { g.beginPath(); g.arc(st.saw.x, st.saw.y, AB.halo.r, 0, Math.PI * 2); g.stroke(); }
   g.globalAlpha = 1;

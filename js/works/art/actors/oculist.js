@@ -12,6 +12,7 @@
 import { makeCanvas } from '../../../core/art.js';
 import { FOES, sheet, spriteSheet } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
+import { ink, gold, milk, fire, ice } from '../../../core/palette.js';
 
 const SW = 88, SH = 88, SCX = 44, SCY = 44;
 const BANK_COUNT = 7;
@@ -45,15 +46,15 @@ function hex(h) {
 }
 
 const COL = {
-  ink: '#171931',
+  ink,
   obs0: '#140f23', obs1: '#292135', obs2: '#47415a', obs3: '#685f78', obs4: '#82768b',
   brz0: '#3c1b29', brz1: '#633039', brz2: '#ad633a', brz3: '#ebac52', brz4: '#ffdf89',
   bone2: '#c59474', bone3: '#e4c194',
   tissue0: '#a72a39',
-  fire: '#ff4c26',
-  gold: '#ffca42',
-  milk: '#fffbd5',
-  ice0: '#1a6a78', ice1: '#2fb8c4', ice2: '#88fffa', ice3: '#effffe',
+  fire,
+  gold,
+  milk,
+  ice0: '#1a6a78', ice1: '#2fb8c4', ice2: ice, ice3: '#effffe',
 };
 
 const MILK_RGB = hex(COL.milk);

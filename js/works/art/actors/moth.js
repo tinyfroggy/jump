@@ -2,7 +2,7 @@
 // chambered verdigris-and-bone spiral shell, pulsing brass ink-siphon, cyclopean astrolabe eye,
 // and six sinuous tentacles tipped with gilded calligraphy nibs.
 import { FOES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
-import { paint, paintPad, put, box, cord, P, ink } from '../astra/cast.js';
+import { paint, paintPad, put, box, cord, P, ink, fire, ice } from '../astra/cast.js';
 import { drawSprite } from '../../../core/art.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { anim, poseFrame, stateProgress } from './pose-clock.js';
@@ -289,13 +289,13 @@ function globFrame(i, returned) {
   return paint(20, 16, (b) => {
     const outer = returned ? '#264f66' : abyss;
     const mid = returned ? '#62d4e0' : teal;
-    const hi = returned ? '#88fffa' : jade;
+    const hi = returned ? ice : jade;
     const core = returned ? '#ffffff' : i % 2 === 0 ? P.f : gold;
     const glint = returned ? '#ffffff' : P.m;
     // Trailing dripping ink droplets behind the teardrop (left side).
     b.oval(3, 8 + sw, 2, 1, outer).set(3, 8 + sw, hi);
     b.oval(7, 7 - sw, 2, 2, outer).set(7, 7 - sw, mid);
-    b.set(5, 10 + sw, returned ? '#88fffa' : mist);
+    b.set(5, 10 + sw, returned ? ice : mist);
     // Pressurized teardrop ink-globule body centered at (13, 8).
     b.oval(13, 8, 5, 5, outer);
     b.oval(13, 8, 4, 4, mid);
@@ -354,7 +354,7 @@ function drawInkVortex(g, mx, my, r, rot, hot, alpha) {
       const rad = r * f;
       const nx = mx + Math.round(Math.cos(a) * rad);
       const ny = my + Math.round(Math.sin(a) * rad);
-      cord(g, '#171931bb', px, py, nx, ny, 3);
+      cord(g, ink + 'bb', px, py, nx, ny, 3);
       cord(g, s < 3 ? (hot ? P.m : mist) : hot ? P.f : jade, px, py, nx, ny, 1);
       px = nx; py = ny;
     }
@@ -378,8 +378,8 @@ function drawParabolicPreview(g, mx, my, vx, vy, grav, ease, shift, isCenter, ho
     const x = Math.round(mx + vx * t);
     const y = Math.round(my + vy * t + 0.5 * grav * t * t);
     if (s > 1 && isCenter) {
-      cord(g, '#17193188', px, py, x, y, 2);
-      cord(g, hot ? '#ff4c26aa' : '#5ca38eaa', px, py, x, y, 1);
+      cord(g, ink + '88', px, py, x, y, 2);
+      cord(g, hot ? fire + 'aa' : '#5ca38eaa', px, py, x, y, 1);
     }
     const sz = isCenter ? 3 : 2;
     box(g, ink, x - 1, y - 1, sz + 2, sz + 2);
@@ -433,7 +433,7 @@ FOES.wk_moth.warning = (g, e) => {
       for (const off of [-0.42, -0.18, 0, 0.18, 0.42]) {
         const ex = Math.round(mx + Math.cos(a + off) * r);
         const ey = Math.round(my + Math.sin(a + off) * r);
-        cord(g, '#171931cc', mx, my, ex, ey, 3);
+        cord(g, ink + 'cc', mx, my, ex, ey, 3);
         cord(g, off === 0 ? P.m : Math.abs(off) < 0.25 ? P.f : mist, mx, my, ex, ey, 1);
       }
       box(g, ink, mx - 3, my - 3, 7, 7);

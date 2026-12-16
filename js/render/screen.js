@@ -1,6 +1,7 @@
 import { VIEW_W, VIEW_H } from '../config.js';
 import { makeCanvas } from '../core/art.js';
 import { SETTINGS } from '../core/settings.js';
+import { gold } from '../core/palette.js';
 
 // The low-res view drawn to the window. 'fill' (default) fits the window with sharp scaling: the view
 // is scaled up by a whole number with nearest-neighbour pixels, then smoothly down to the exact fit,
@@ -142,7 +143,7 @@ export function drawRotateHint(ctx, s) {
   };
   ctx.fillStyle = '#acb9bd';
   box(cx - 15 * u, cy - 8 * u, 10 * u, 16 * u);
-  ctx.fillStyle = '#ffca42';
+  ctx.fillStyle = gold;
   box(cx + 3 * u, cy - 5 * u, 16 * u, 10 * u);
   // Arrow from the upright phone to the turned one: a shaft and a three-step head.
   ctx.fillRect(cx - 4 * u, cy - u, 6 * u, u);

@@ -20,6 +20,7 @@
 //   OVERCLOCK (<50% HP)                   faster march, tighter cooldowns, 3-hit cleave, dual
 //                                         slam waves, twin blade-waves, 0.16 s snappy recover.
 import { MOVE } from '../../config.js';
+import { ink as INK, fire as FIRE, gold as GOLD, milk as MILK, ice as ICE } from '../../core/palette.js';
 import { center, approach } from '../../core/math.js';
 import { play } from '../../core/audio.js';
 import { moveBody } from '../../world/physics.js';
@@ -31,7 +32,7 @@ import { drawLookFoe, drawLookFoeDead } from '../view/look.js';
 
 export const CRUCIBLE_GLYPH = '\u2694';
 
-const INK = '#171931', FIRE = '#ff4c26', GOLD = '#ffca42', MILK = '#fffbd5', ICE = '#88fffa', BRONZE = '#ad633a';
+const BRONZE = '#ad633a';
 
 export const CRUCIBLE = {
   w: 22, h: 36, hp: 10,

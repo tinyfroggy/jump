@@ -5,6 +5,7 @@ import { intakeTile, intakeFittings, fittingRects } from './terrain.js';
 import { paintIntakeLight, paintIntakePools, paintEdgeShadows } from './lighting.js';
 import { sceneryOf, drawSky, drawLayer } from '../../custom/art.js';
 import { gridSignature, gridSnapshot, gridDirtyCells } from '../grid.js';
+import { gold, milk, fire } from '../../../core/palette.js';
 
 const districts = {
   A: [salt, ['#252642', '#41425d', '#5f647b', '#84939a', '#b0bbb0', '#e1ceab'], '#e6eaca'],
@@ -474,9 +475,9 @@ function groundTile(p, f, G, r, lip, intake, i, j) {
             }
           if (k === 'anchor') {
             oval('#101127', x + 8, y + 8, 8);
-            oval('#ffca42', x + 8, y + 8, 6);
+            oval(gold, x + 8, y + 8, 6);
             oval('#121027', x + 8, y + 8, 4);
-            box('#fffbd5', x + 5, y + 2, 6, 2);
+            box(milk, x + 5, y + 2, 6, 2);
           }
         } else if (k === 'oneway') {
           box('#101326', x, y, 16, 6);
@@ -493,14 +494,14 @@ function groundTile(p, f, G, r, lip, intake, i, j) {
           box('#251327', -8, 4, 16, 4);
           for (const q of [-5, 0, 5]) {
             shape('#301325', q - 3, 7, q, -9, q + 3, 7);
-            shape('#ff4c26', q - 2, 7, q, -7, q + 2, 7);
-            box('#fffbd5', q, -7, 1, 6);
+            shape(fire, q - 2, 7, q, -7, q + 2, 7);
+            box(milk, q, -7, 1, 6);
           }
           g.restore();
         } else if (k === 'slag') {
           box('#811938', x, y, 16, 16);
           if (G.kind(i, j - 1) !== 'slag') {
-            box('#ff4c26', x, y, 16, 7);
+            box(fire, x, y, 16, 7);
             box('#fff6bc', x, y, 16, 2);
             for (let b = 0; b < 16; b += 4) box('#ff9c37', x + b, y + 2, 3, 2 + ((b + i) % 5));
           }
