@@ -1,9 +1,11 @@
 // The last sorter. Four overgrown fingers carry a jaw that still tests every scrap.
+import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { paintPad, P, poses, show, box, cord, remains } from '../astra/cast.js';
 
 import { salvagerPose } from '../astra/foe-motion.js';
+import { showHit } from './pose-clock.js';
 
 // Each finger plants before the next lifts. The furnace travels with the shoulder.
 function crawl(i) {
@@ -93,10 +95,23 @@ function brokenJaw(g, e, age) {
   g.restore();
 }
 
+// The sheet state/frame the Salvager draws (shared with the combat hurtbox, hitboxes.js).
+export function salvagerSheetPose(e, opts = ENV_OPTS) {
+  if (showHit(e, opts)) return { state: 'hit', frame: 0 };
+  const i = salvagerPose(e, opts.reduceMotion);
+  if (i < 8) return { state: 'crawl', frame: i };
+  if (i === 8) return { state: 'hurt', frame: 0 };
+  if (i === 9) return { state: 'air', frame: 0 };
+  if (i === 10) return { state: 'alert', frame: 0 };
+  if (i === 11 || i === 12) return { state: 'windup', frame: i - 11 };
+  return { state: 'idle', frame: i === 13 ? 1 : 0 };
+}
+const salvagerIndex = p => p.state === 'crawl' ? p.frame : p.state === 'hurt' ? 8 : p.state === 'air' ? 9
+  : p.state === 'alert' ? 10 : p.state === 'windup' ? 11 + p.frame : p.frame ? 13 : 10;
 let frames;
 FOES.wk_salvager = (g, e, world, t, life) => {
-  const i = salvagerPose(e, ENV_OPTS.reduceMotion);
-  return show(g, frames, i, e, e.y + e.h, 44, life);
+  const p = salvagerSheetPose(e);
+  return show(g, frames, p.state === 'hit' ? 0 : salvagerIndex(p), e, e.y + e.h, 44, life);
 };
 onInit(() => {
   frames = poses(14, crawl);
@@ -111,3 +126,6 @@ onInit(() => {
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 // salvagerPose (../astra/foe-motion.js) picks these indices.
 sheet('wk_salvager', { group: 'foe', file: import.meta.url, hook: 'wk_salvager', ...listSheet(() => frames, { crawl: span(0, 7), hurt: [8], air: [9], alert: [10], idle: span(10, 13), windup: [11, 12], hit: ['hit'] }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_salvager', (e) => salvagerSheetPose(e));

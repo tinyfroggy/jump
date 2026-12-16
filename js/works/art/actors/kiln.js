@@ -2,7 +2,8 @@
 // A four-armed Intake reliquary penitent carrying a bone-and-iron sorting hopper on its hunched
 // shoulders. Its upper gaunt flesh-arms echo A6's giant hopper hands, wrenching blazing skull-relics
 // from its back-chute to hurl in a three-arc volley while its lower arms brace a branded iron crook.
-import { FOES, FRAMES, lazyFrames, sheet, spriteSheet } from '../actors.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import {  FOES, FRAMES, lazyFrames, sheet, spriteSheet  } from '../actors.js';
 import { paint, paintPad, put, box, cord, P, ink, ice } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { anim, poseFrame, stateProgress } from './pose-clock.js';
@@ -428,9 +429,12 @@ export function kilnSprite(state, i) {
 
 // The stoking and the eruption play once over EXTRA.kiln.stoker / .erupt from their first frame.
 export const KILN_ANIM = anim('kiln', { fps: { scuttle: 11, _: 7 }, once: { stoker: 'stoker', erupt: 'erupt' } });
+export function kilnPose(e) {
+  const s = e.stunT > 0 || e.grabbed ? 'vent' : (e.state || 'watch');
+  return { state: s, frame: poseFrame(e, s, KILN_ANIM) };
+}
 FOES.wk_kiln = (g, e) => {
-  const s = e.stunT > 0 || e.grabbed ? 'vent' : e.state || 'watch';
-  const idx = poseFrame(e, s, KILN_ANIM);
+  const { state: s, frame: idx } = kilnPose(e);
   const x = Math.round(e.x + e.w / 2);
   const y = Math.round(e.y + e.h);
   put(g, kilnSprite(s, idx), x, y, e.dir < 0, X, Y);
@@ -544,3 +548,6 @@ FOES.wk_kiln.dead = (g, e, world, t, { deadT }) => {
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 sheet('wk_kiln', { group: 'foe', file: import.meta.url, hook: 'wk_kiln', ...spriteSheet(kilnSprite, { watch: 8, scuttle: 8, stoker: 8, erupt: 8, vent: 8 }, { anchor: { x: 52, y: 85, base: 'feet' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_kiln', (e) => kilnPose(e));

@@ -1,5 +1,6 @@
 // The Veil Saint wears its old procession canopy like a pair of moth wings.
 // The torn outer silk is decorative. Only the illuminated centre strikes.
+import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, sheet, spriteSheet } from '../actors.js';
 import { paint, paintPad, P, put, box, cord, ink } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
@@ -157,10 +158,13 @@ export function veilSprite(state, i) {
 // The mark plays once over EXTRA.veil.mark from its first frame; the dive (it ends where it lands)
 // loops on its own clock from its first frame.
 export const VEIL_ANIM = anim('veil', { fps: { watch: 6, _: 12 }, once: { mark: 'mark' }, local: { dive: 12 } });
+export function veilPose(e) {
+  const state = e.stunT > 0 || e.grabbed ? 'spent' : (e.state || 'watch');
+  return { state, frame: poseFrame(e, state, VEIL_ANIM) };
+}
 FOES.wk_veil = (g,e,world,t) => {
-  const still = ENV_OPTS.reduceMotion, stunned = e.stunT > 0 || e.grabbed;
-  const state = stunned ? 'spent' : e.state;
-  const i = poseFrame(e, state, VEIL_ANIM);
+  const still = ENV_OPTS.reduceMotion;
+  const { state, frame: i } = veilPose(e);
   const x = Math.round(e.x+e.w/2), y = Math.round(e.y+e.h/2);
   if (state === 'mark') {
     const tx = Math.round(e.targetX), ty = Math.round(e.targetY);
@@ -216,3 +220,6 @@ FOES.wk_veil.dead = (g, e, world, t, { deadT }) => {
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 sheet('wk_veil', { group: 'foe', file: import.meta.url, hook: 'wk_veil', ...spriteSheet(veilSprite, { watch: 8, stalk: 8, mark: 8, dive: 8, spent: 8 }, { anchor: { x: 48, y: 40, base: 'center' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_veil', (e) => veilPose(e));

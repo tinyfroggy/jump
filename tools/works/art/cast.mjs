@@ -36,9 +36,9 @@ export async function loadCast() {
     const fig = bake({});
     const file = pathToFileURL(path.join(ROOT, 'js/works/b3/figures.js')).href;
     B3_CACHE = {
-      wk_eye: { id: 'wk_eye', group: 'foe', file, hook: 'wk_eye', states: { pose: 7 }, frame: (s, i) => fig.palm[Math.max(0, Math.min(6, i | 0))], anchor: { x: 26, y: 26, base: 'center' } },
-      'counterweight-body': { id: 'counterweight-body', group: 'boss', file, hook: 'counterweight', states: { body: 5 }, frame: (s, i) => fig.body[Math.max(0, Math.min(4, i | 0))], anchor: { x: 16, y: 19, base: 'center' } },
-      'counterweight-weight': { id: 'counterweight-weight', group: 'boss', file, hook: 'counterweight', states: { weight: 2 }, frame: (s, i) => fig.weight[Math.max(0, Math.min(1, i | 0))], anchor: { x: 20, y: 14, base: 'center' } },
+      wk_eye: { id: 'wk_eye', group: 'foe', file, hook: 'wk_eye', states: { pose: 7 }, frame: (s, i) => fig.palm[Math.max(0, Math.min(6, i | 0))], anchor: { x: 28, y: 28, base: 'center' } },
+      'counterweight-body': { id: 'counterweight-body', group: 'boss', file, hook: 'counterweight', states: { body: 5 }, frame: (s, i) => fig.body[Math.max(0, Math.min(4, i | 0))], anchor: { x: 18, y: 21, base: 'center' } },
+      'counterweight-weight': { id: 'counterweight-weight', group: 'boss', file, hook: 'counterweight', states: { weight: 2 }, frame: (s, i) => fig.weight[Math.max(0, Math.min(1, i | 0))], anchor: { x: 22, y: 16, base: 'center' } },
     };
   }
   b3Sheets = B3_CACHE;

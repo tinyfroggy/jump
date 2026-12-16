@@ -1,11 +1,13 @@
 // The appeals desk. Two clerks read the same eye, each turning the other one's
 // pages. Their filing hands unfold with the binding and finally let go.
-import { BOSSES, FRAMES, lazyFrames, lazyProp, sheet, listSheet, span } from '../actors.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import {  BOSSES, FRAMES, lazyFrames, lazyProp, sheet, listSheet, span  } from '../actors.js';
 import { REG, curtainBeams, scanGap, bandOf } from '../../bosses/registrar.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { blinkOn } from '../../../core/flash.js';
 import { wrapIndex, clampIndex } from '../../../core/frames.js';
 import { P, paint, paintPad, flashed, put, box, cord, brackets, ink, fire, milk, ice } from '../astra/cast.js';
+import { registrarPose } from './boss-pose.js';
 
 const R = { wings: [], core: {}, faces: null };
 function wing(phase, flex) {
@@ -126,12 +128,8 @@ FRAMES.wk_reg_face = lazyFrames(4, i => mask(i, false).canvas());
 FRAMES.wk_reg_face_returned = lazyFrames(4, i => mask(i, true).canvas());
 
 function drawCore(g, st, t) {
-  const x = Math.round(st.cx), y = Math.min(Math.round(st.cy), st.A.floorY - 25);
-  const s = st.state, p = st.phase, fallen = s === 'dead' || s === 'dying';
-  const hot = s.endsWith('_tele') || ['faces_fire', 'curtain_on', 'tier_crush', 'tier_sweep', 'scan_go'].includes(s);
-  const open = st.open && (st.windowDmg ?? 0) < REG.windowCap;
-  const flex = ENV_OPTS.reduceMotion ? 1 : clampIndex(Math.round(1 + Math.sin(t * (hot ? 8 : 3))), 3);
-  const spread = s === 'transition' && !ENV_OPTS.reduceMotion ? Math.round(8 * Math.sin(st.t * Math.PI / REG.transition)) : 0;
+  const q = registrarPose(st, t);
+  const { x, y, s, p, fallen, visible, flex, spread } = q;
   for (const side of [-1, 1]) {
     const h = x + side * (21 + spread), crown = y - 33 - (p - 1) * 2;
     if (!fallen) {
@@ -139,7 +137,7 @@ function drawCore(g, st, t) {
       box(g, P.b, h - 1, st.ceilY, 2, crown - st.ceilY + 6);
       for (let j = crown; j > st.ceilY; j -= 11) box(g, P.o, h - 2, j, 5, 3);
     }
-    if (!fallen || (s === 'dying' && st.t < .65)) {
+    if (visible) {
       // Leave the actual planks visible through the non-colliding folios.
       g.save();
       g.beginPath();
@@ -148,18 +146,17 @@ function drawCore(g, st, t) {
         if (span.y >= y - 52 && span.y < y + 36) g.rect(span.x0, span.y, span.x1 - span.x0, 4);
       }
       g.clip('evenodd');
-      if (fallen) g.globalAlpha *= Math.max(0, 1 - st.t / .65);
+      if (fallen) g.globalAlpha *= q.fade;
       const leaf = p === 2 && side < 0 ? 1 : p;
       put(g, R.wings[leaf][flex], x + side * spread, y, side < 0, 0, 54);
       g.restore();
       g.save();
-      if (fallen) g.globalAlpha *= Math.max(0, 1 - st.t / .65);
+      if (fallen) g.globalAlpha *= q.fade;
       put(g, R.faces[side > 0 ? 1 : 0], h, crown + flex + 1, side > 0, 11, 0);
       g.restore();
     }
   }
-  const mode = s === 'dead' ? 'dead' : fallen || s === 'dormant' ? 'shut' : open ? 'open' : hot ? 'hot' : 'look';
-  put(g, R.core[st.flash > 0 && !ENV_OPTS.reduceFlashes ? 'flash' : mode], x, y, false, 24, 24);
+  put(g, R.core[q.coreKey], x, y, false, 24, 24);
 }
 
 // --- telegraphs and beams (geometry and timing from boss-registrar.js) ---------------------------
@@ -272,3 +269,6 @@ function press(g, A, y, a) {
 sheet('registrar', { group: 'boss', file: import.meta.url, hook: 'registrar', ...listSheet(() => R.core.flash && [...R.wings[1], ...R.wings[2], ...R.wings[3], R.core.shut, R.core.look, R.core.hot, R.core.open, R.core.dead, R.core.flash, ...R.faces], {
   wings1: span(0, 2), wings2: span(3, 5), wings3: span(6, 8), core: span(9, 14), faces: [15, 16],
 }, { anchor: { x: 24, y: 24, base: 'center' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('registrar', (e, world) => registrarPose(e.boss, (world && world.t) || 0));

@@ -19,7 +19,19 @@
 // The shapes are pure data (SHAPE_DATA below, one block per artwork sheet and drawn state) plus
 // pure pose pickers that mirror the actors' drawing state. No DOM, no canvas, no settings: the
 // same state always yields the same rectangles at 30, 60 or 144 Hz and in Node tests.
-import { loopFrame, onceFrame, wrapIndex, clampIndex } from '../core/frames.js';
+import { heroState } from './hero-state.js';
+import { choose } from './hero-pose.js';
+
+// Actor pose providers: the Works actor modules register the same pose functions their drawings
+// call (one source of truth). The engine never imports js/works (js/README.md), so the registration
+// direction is Works -> engine.
+const ACTOR_POSES = new Map();
+export function registerActorPose(kind, fn) { ACTOR_POSES.set(kind, fn); }
+function actorPose(kind, e, world) {
+  const fn = ACTOR_POSES.get(kind);
+  if (!fn) throw new Error(`hitboxes: no pose registered for ${kind}`);
+  return fn(e, world);
+}
 
 // ---- generated shape data (run tools/works/art/fit-hitboxes.mjs) -------------------------------
 const SHAPE_DATA = {
@@ -127,6 +139,7 @@ const SHAPE_DATA = {
     "hurt": ["4,8,28,22 32,13,5,10 18,2,5,6 16,30,9,3 3,13,1,8 19,33,3,2 15,6,3,2 2,14,1,1 37,14,1,1"],
   },
   "wk_crier": {
+    "all": ["4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5"],
     "call": ["4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5"],
     "warn": ["4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5"],
     "bubble": ["4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5","4,1,20,34 1,1,3,5 1,30,3,5 24,1,3,5"],
@@ -269,13 +282,13 @@ const SHAPE_DATA = {
     "hurt": ["21,53,113,47 48,100,5,47 23,100,5,49 65,100,16,13 128,100,5,47 99,100,5,48 41,45,32,8 102,45,8,8 104,100,1,21 133,129,1,20 47,100,1,16 53,132,1,16 18,71,1,1 135,72,1,1 58,44,1,1 24,149,1,1","21,53,113,47 48,100,6,48 23,100,5,49 65,100,16,13 128,100,5,47 99,100,5,48 41,45,32,8 102,45,8,8 104,100,1,21 133,129,1,20 47,100,1,16 19,66,2,16 18,71,1,1 135,72,1,1 58,44,1,1 24,149,1,1","21,53,113,47 48,100,6,48 23,100,5,48 65,100,16,13 128,100,5,47 99,100,5,48 41,45,32,8 102,45,8,8 104,100,1,21 54,105,2,14 133,129,1,19 47,100,1,16 18,71,1,1 135,72,1,1 58,44,1,1 24,148,1,1","21,53,113,47 48,100,6,48 23,100,5,48 65,100,16,13 128,100,5,47 99,100,5,48 41,45,32,8 102,45,8,8 104,100,1,21 133,129,1,19 47,100,1,16 19,66,2,16 18,71,1,1 135,72,1,1 58,44,1,1 24,148,1,1","21,53,113,47 48,100,5,47 23,100,5,49 65,100,16,13 128,100,5,47 99,100,5,48 41,45,32,8 102,45,8,8 104,100,1,21 133,129,1,20 47,100,1,16 53,132,1,16 18,71,1,1 135,72,1,1 58,44,1,1 24,149,1,1","21,53,113,47 23,100,5,49 65,100,16,13 48,100,5,47 128,100,5,47 99,100,5,48 41,45,32,8 102,45,8,8 46,100,2,16 104,100,1,21 133,129,1,20 53,132,1,16 18,71,1,1 135,72,1,1 58,44,1,1 24,149,1,1","21,53,113,47 23,100,5,48 65,100,16,13 128,100,5,47 48,100,5,47 99,100,5,48 41,45,32,8 102,45,8,8 45,100,3,18 104,100,1,21 133,129,1,19 53,132,1,16 18,71,1,1 135,72,1,1 58,44,1,1 24,148,1,1","21,53,113,47 23,100,5,48 65,100,16,13 48,100,5,47 128,100,5,47 99,100,5,48 41,45,32,8 102,45,8,8 46,100,2,16 104,100,1,21 133,129,1,19 53,132,1,16 18,71,1,1 135,72,1,1 58,44,1,1 24,148,1,1"],
   },
   "wk_eye": {
-    "pose": ["12,8,30,35 22,43,10,7 7,25,5,4 24,4,6,4 42,25,5,4 11,13,1,7 26,3,1,1 24,50,1,1","12,7,30,36 22,43,10,7 7,25,5,4 24,3,6,4 42,25,5,4 10,9,2,11 42,10,2,8 26,2,1,1 24,50,1,1","11,6,31,37 22,43,10,7 42,8,3,9 8,8,3,7 24,2,6,4 42,25,5,4 7,25,4,4 45,10,1,4 26,1,1,1 24,50,1,1","12,5,30,38 22,43,10,7 6,7,6,9 42,7,5,9 7,25,5,4 24,1,6,4 42,25,5,4 11,16,1,4 47,9,1,4 26,0,1,1 24,50,1,1","12,8,30,35 22,43,10,7 7,25,5,4 24,4,6,4 42,25,5,4 11,13,1,7 26,3,1,1 24,50,1,1","12,8,30,35 22,43,10,7 7,25,5,4 24,4,6,4 42,25,5,4 11,13,1,7 26,3,1,1 24,50,1,1","12,8,30,35 22,43,10,7 7,25,5,4 24,4,6,4 42,25,5,4 11,13,1,7 26,3,1,1 24,50,1,1"],
+    "pose": ["14,10,30,35 24,45,10,7 9,27,5,4 26,6,6,4 44,27,5,4 13,15,1,7 28,5,1,1 26,52,1,1","14,9,30,36 24,45,10,7 9,27,5,4 26,5,6,4 44,27,5,4 12,11,2,11 44,12,2,8 28,4,1,1 26,52,1,1","13,8,31,37 24,45,10,7 44,10,3,9 10,10,3,7 26,4,6,4 44,27,5,4 9,27,4,4 47,12,1,4 28,3,1,1 26,52,1,1","14,7,30,38 24,45,10,7 8,9,6,9 44,9,5,9 9,27,5,4 26,3,6,4 44,27,5,4 13,18,1,4 49,11,1,4 28,2,1,1 26,52,1,1","14,10,30,35 24,45,10,7 9,27,5,4 26,6,6,4 44,27,5,4 13,15,1,7 28,5,1,1 26,52,1,1","14,10,30,35 24,45,10,7 9,27,5,4 26,6,6,4 44,27,5,4 13,15,1,7 28,5,1,1 26,52,1,1","14,10,30,35 24,45,10,7 9,27,5,4 26,6,6,4 44,27,5,4 13,15,1,7 28,5,1,1 26,52,1,1"],
   },
   "counterweight-body": {
-    "body": ["2,2,28,27 13,29,5,7 10,0,11,2 0,5,2,8 30,5,2,8 12,37,1,1","2,0,28,29 13,29,5,7 0,1,2,8 30,1,2,8 12,37,1,1","2,2,28,27 13,29,5,7 10,0,11,2 0,10,2,8 30,10,2,8 12,37,1,1","4,1,24,28 0,20,4,9 28,20,4,9 13,29,5,7 12,0,7,1 12,37,1,1","2,2,28,27 13,29,5,7 10,0,11,2 0,5,2,8 30,5,2,8 12,37,1,1"],
+    "body": ["4,4,28,27 15,31,5,7 12,2,11,2 2,7,2,8 32,7,2,8 14,39,1,1","4,2,28,29 15,31,5,7 2,3,2,8 32,3,2,8 11,1,1,1 14,39,1,1","4,4,28,27 15,31,5,7 12,2,11,2 2,12,2,8 32,12,2,8 14,39,1,1","6,3,24,28 2,22,4,9 30,22,4,9 15,31,5,7 14,2,7,1 14,39,1,1","4,4,28,27 15,31,5,7 12,2,11,2 2,7,2,8 32,7,2,8 14,39,1,1"],
   },
   "counterweight-weight": {
-    "weight": ["0,1,40,27 6,0,1,1","0,1,40,27 6,0,1,1"],
+    "weight": ["2,3,40,27 8,2,1,1","2,3,40,27 8,2,1,1"],
   },
 };
 // ---- end shape data ---------------------------------------------------------------------------
@@ -361,285 +374,7 @@ export function sheetAttackBoxes(sheetId, state, frame = 0) {
   return hurt;
 }
 
-// ---- pose pickers (mirror the actors' drawing state, without display settings) ------------------
-const pos = v => (Number.isFinite(v) && v > 0 ? v : 0);
-const wrapFrame = (t, fps, n) => wrapIndex(pos(t) * fps, n);
-const once = (t, dur, n) => onceFrame(pos(t), dur, n);
-
-const CHAPTER = {
-  drifter: { aggro: 170, leash: 120 },
-  bulwark: { turnDelay: 0.7 },
-  pod: { reach: 44 },
-  sentry: { telegraph: 0.5 },
-};
-
-// ---- individual actors -------------------------------------------------------------------------
-function poseSalvager(e) {
-  if (e.hurtT > 0.15) return { state: 'hit', frame: 0 };
-  let i;
-  if (pos(e.hurtT) > 0 || pos(e.stunT) > 0) i = 8;
-  else if (e.state === 'charge') i = 9;
-  else if (e.state === 'windup') i = 11 + wrapIndex(pos(e.stateT) * 10, 2);
-  else if (e.state === 'alert') i = 10;
-  else if (!e.grounded) i = 9;
-  else if (Math.abs(e.vx || 0) > 2) i = wrapFrame(e.animT, 14, 8);
-  else i = [10, 13][wrapFrame(e.animT, 2, 2)];
-  if (i < 8) return { state: 'crawl', frame: i };
-  if (i === 8) return { state: 'hurt', frame: 0 };
-  if (i === 9) return { state: 'air', frame: 0 };
-  if (i === 10) return { state: 'alert', frame: 0 };
-  if (i === 11 || i === 12) return { state: 'windup', frame: i - 11 };
-  return { state: 'idle', frame: 3 };
-}
-
-function poseTracker(e, world) {
-  if (pos(e.hurtT) > 0 || pos(e.stunT) > 0 || e.grabbed) return { state: 'shut', frame: 0 };
-  const p = world && world.player;
-  const dx = p ? p.x + p.w / 2 - (e.x + e.w / 2) : 0;
-  const dy = p ? p.y + p.h / 2 - (e.y + e.h / 2) : 0;
-  const homeX = e.homeX ?? e.x, homeY = e.homeY ?? e.y;
-  const chase = !!p && Math.hypot(dx, dy) < CHAPTER.drifter.aggro && Math.hypot(e.x - homeX, e.y - homeY) < CHAPTER.drifter.leash;
-  return chase ? { state: 'chase', frame: wrapFrame(e.animT, 14, 8) } : { state: 'idle', frame: wrapFrame(e.animT, 8, 8) };
-}
-
-function poseChoir(e, world) {
-  const t = (world && world.t) || 0;
-  let i;
-  if (e.clangT > 0) i = 10;
-  else if (e.turnT < 0) i = 11;
-  else if (pos(e.stunT) > 0) i = 9;
-  else if (e.turnT > CHAPTER.bulwark.turnDelay * 0.55) i = 9;
-  else if (e.turnT > 0) i = 8;
-  else if (Math.abs(e.vx || 0) > 1) i = wrapFrame(e.animT, 20, 8);
-  else i = wrapFrame(t, 2, 2);
-  if (i < 8) return { state: 'advance', frame: i };
-  if (i === 8 || i === 9) return { state: 'look', frame: i - 8 };
-  if (i === 10) return { state: 'clang', frame: 0 };
-  return { state: 'yank', frame: 0 };
-}
-
-function poseCarrier(e, world) {
-  const r = Math.round(1.5 + 1.5 * Math.sin((e.animT || 0) * 2.4));
-  const i = clampIndex(r, 4);
-  const p = world && world.player;
-  const near = p && Math.hypot(p.x + p.w / 2 - (e.x + e.w / 2), p.y + p.h / 2 - (e.y + e.h / 2)) <= CHAPTER.pod.reach;
-  return near ? { state: 'ready', frame: i } : { state: 'breathe', frame: i };
-}
-
-function posePiston(e) {
-  if (e.hurtT > 0.15) return { state: 'hit', frame: 0 };
-  let i;
-  if (pos(e.stunT) > 0 && e.state !== 'stunned') i = 7;
-  else if (e.state === 'stunned') i = 7;
-  else if (e.sm === 'up') i = (e.smT || 0) > 0.42 ? 9 : 8;
-  else if (e.sm === 'upRec') i = (e.smT || 0) < 0.18 ? 9 : 8;
-  else if (e.state === 'charge') i = 6;
-  else if (e.state === 'windup') i = 4 + wrapIndex(pos(e.animT) * 14, 2);
-  else if (Math.abs(e.vx || 0) > 2) i = wrapFrame(e.animT, 8, 4);
-  else i = 0;
-  if (i < 4) return { state: 'walk', frame: i };
-  if (i <= 5) return { state: 'windup', frame: i - 4 };
-  if (i === 6) return { state: 'charge', frame: 0 };
-  if (i === 7) return { state: 'stunned', frame: 0 };
-  return { state: 'up', frame: i - 8 };
-}
-
-const REV_CUT = {
-  cleave: { wind: [13, 21, 8], swing: [16, 17, 18, 19, 20], after: [14, 15] },
-  rise: { wind: [22, 23], swing: [24, 25, 26, 27, 28], after: [29, 15] },
-  thrust: { wind: [30, 31], swing: [32, 33], after: [34, 15] },
-  sweep: { wind: [35], swing: [36, 37, 38, 39, 36], after: [36, 15] },
-  rend: { wind: [13, 40], swing: [41, 42], after: [43, 15] },
-};
-function poseRevenant(e) {
-  if (e.hurtT > 0.15) return { state: 'hit', frame: 0 };
-  let i;
-  if (pos(e.stunT) > 0) i = 12;
-  else switch (e.state) {
-    case 'blinkOut': i = (e.stateT || 0) < (e.blinkT || 0.34) * 0.5 ? 5 : 6; break;
-    case 'phase': i = 5; break;
-    case 'blinkIn': i = 7; break;
-    case 'slashWind': {
-      const f = (REV_CUT[e.cut] || REV_CUT.cleave).wind, k = (e.stateT || 0) / (e.windT || (e.hot ? 0.2 : 0.26));
-      if (f === REV_CUT.cleave.wind) i = k < 0.3 ? 13 : k < 0.55 ? 21 : 8;
-      else i = f[Math.min(f.length - 1, Math.floor(k * f.length))];
-      break;
-    }
-    case 'slash': { const f = (REV_CUT[e.cut] || REV_CUT.cleave).swing; i = f[Math.min(f.length - 1, Math.floor(((e.stateT || 0) / (e.slashT || 0.2)) * f.length))]; break; }
-    case 'aim': i = 10; break;
-    case 'beam': i = 11; break;
-    case 'recover': { const f = (REV_CUT[e.cut] || REV_CUT.cleave).after; i = e.after === 'slash' && (e.stateT || 0) < 0.14 ? f[0] : (e.stateT || 0) < 0.3 ? 15 : 4; break; }
-    default: i = Math.abs(e.vx || 0) > 2 ? wrapFrame(e.animT, 7, 4) : 4;
-  }
-  return { state: 'all', frame: i };
-}
-
-function poseHanged(e) {
-  if (e.hurtT > 0) return { state: 'hurt', frame: 0 };
-  const s = Math.sin((e.animT || 0) * 2.4);
-  const k = clampIndex(Math.round((s + 1) * 1.5), 4);
-  const ready = e.state === 'shiver' || e.state === 'fall' || e.state === 'low';
-  return ready ? { state: 'ready', frame: k } : { state: 'idle', frame: k };
-}
-
-function poseFlayer(e) {
-  if (e.hurtT > 0) return { state: 'hurt', frame: 0 };
-  if (e.sm === 'needles') return { state: 'needles', frame: wrapFrame(e.animT, 12, 2) };
-  if (pos(e.stunT) > 0 || e.state === 'spent') return { state: 'spent', frame: 0 };
-  if (e.state === 'lunge') return { state: 'lunge', frame: 0 };
-  if (e.state === 'stare') return { state: 'stare', frame: wrapFrame(e.animT, 16, 2) };
-  return { state: 'beat', frame: wrapFrame(e.animT, 8, 4) };
-}
-
-function poseCrier(e) {
-  if (e.hurtT > 0) return { state: 'hurt', frame: 0 };
-  const warn = Number.isFinite(e.fireT) && e.fireT < 0.6 && !(pos(e.stunT) > 0);
-  return warn ? { state: 'warn', frame: 0 } : { state: 'call', frame: 0 };
-}
-
-function animPose(e, state, fps, onceSpec, localSpec = {}) {
-  if (e.state === state && onceSpec[state] !== undefined) return once(e.t, onceSpec[state], 8);
-  if (e.state === state && localSpec[state] !== undefined) return loopFrame(pos(e.t), localSpec[state], 8);
-  const f = fps[state] ?? fps._ ?? 8;
-  return loopFrame(pos(e.animT), f, 8);
-}
-
-function poseCantor(e) { const state = pos(e.stunT) > 0 ? 'rest' : (e.state || 'watch'); return { state, frame: animPose({ ...e, state }, state, { watch: 6, _: 12 }, { chant: 0.8, release: 0.25 }) }; }
-function poseCenser(e) { const state = pos(e.stunT) > 0 || e.grabbed ? 'recover' : (e.state || 'watch'); return { state, frame: animPose({ ...e, state }, state, { watch: 6, _: 11 }, { windup: 0.65, swing: 0.30 }) }; }
-function poseMimic(e) {
-  let state = e.state || 'sealed';
-  let frame = animPose(e, state, { _: 7 }, { rattle: 0.75, burst: 0.25 });
-  if (state === 'open' && (e.t || 0) >= 1.6 - 0.2) { state = 'closing'; frame = once((e.t || 0) - (1.6 - 0.2), 0.2, 8); }
-  return { state, frame };
-}
-function poseVeil(e) { const state = pos(e.stunT) > 0 || e.grabbed ? 'spent' : (e.state || 'watch'); return { state, frame: animPose({ ...e, state }, state, { watch: 6, _: 12 }, { mark: 0.65 }, { dive: 12 }) }; }
-function poseHound(e) {
-  if (!e) return { state: 'idle', frame: 0 };
-  if (pos(e.stunT) > 0 || e.grabbed) return { state: 'recover', frame: 0 };
-  if (e.state === 'crouch') return { state: 'crouch', frame: once(e.t, 0.55, 8) };
-  const travel = (e.dir < 0 ? -1 : 1) * ((Number.isFinite(e.x) ? e.x : 0) + (Number.isFinite(e.w) ? e.w : 30) / 2);
-  if (e.state === 'rush') return { state: 'gallop', frame: wrapIndex(travel / (36 / 4), 4) };
-  if (e.grounded === false) return { state: 'leap', frame: (e.vy || 0) < 0 ? 0 : 1 };
-  if (e.state === 'recover') return { state: 'recover', frame: wrapFrame(e.t, 2, 4) };
-  if (Math.abs(e.vx || 0) > 4) return { state: 'walk', frame: wrapIndex(travel / (18 / 6), 6) };
-  return { state: 'idle', frame: wrapFrame(e.animT, 2, 4) };
-}
-function poseSpindle(e) { const state = pos(e.stunT) > 0 || e.grabbed ? 'spent' : (e.state || 'watch'); return { state, frame: animPose({ ...e, state }, state, { watch: 6, _: 11 }, { aim: 0.56, volley: 0.26 }) }; }
-function poseReaver(e) { const state = pos(e.stunT) > 0 || e.grabbed ? 'recover' : (e.state || 'watch'); return { state, frame: animPose({ ...e, state }, state, { stalk: 13, _: 7 }, { poise: 0.55, cleave: 0.26 }) }; }
-function poseMoth(e) { const state = pos(e.stunT) > 0 || e.grabbed ? 'spent' : (e.state || 'watch'); return { state, frame: animPose({ ...e, state }, state, { watch: 7, _: 13 }, { seal: 0.60, burst: 0.46 }) }; }
-function poseKiln(e) { const state = pos(e.stunT) > 0 || e.grabbed ? 'vent' : (e.state || 'watch'); return { state, frame: animPose({ ...e, state }, state, { scuttle: 11, _: 7 }, { stoker: 0.58, erupt: 0.38 }) }; }
-function poseLantern(e) { const state = pos(e.stunT) > 0 || e.grabbed ? 'dim' : (e.state || 'watch'); return { state, frame: animPose({ ...e, state }, state, { watch: 6, _: 12 }, { toll: 0.58, flare: 0.36 }) }; }
-function normalizeOculist(state) {
-  if (state === 'warn' || state === 'warning' || state === 'dash' || state === 'pulseWind') return 'warn';
-  if (state === 'attack' || state === 'commit' || state === 'volleyWind' || state === 'volley' || state === 'pulse') return 'attack';
-  if (state === 'recover' || state === 'recovery') return 'recover';
-  return 'hover';
-}
-function poseOculist(e) {
-  const state = normalizeOculist(pos(e.stunT) > 0 || e.grabbed ? 'recover' : (e.state || 'hover'));
-  const bank = Math.max(-1, Math.min(1, e.bank || 0));
-  const frame = clampIndex(Math.round(3 + bank * 3), 7);
-  return { state, frame };
-}
-
-const CRUCIBLE_FRAMES = {
-  patrol: 6, guard: 4, bash: 4, cleaveWind: 4, cleave: 6, upperWind: 3, upper: 5, leapWind: 3, leap: 4, plunge: 4,
-  waveSlashWind: 4, waveSlash: 5, slamWind: 5, slam: 5, recover: 6, dead: 6,
-};
-function poseCrucible(e) {
-  const state = CRUCIBLE_FRAMES[e.state] && e.state !== 'dead' ? e.state : 'patrol';
-  const t = e.stateT || 0;
-  let i;
-  switch (state) {
-    case 'guard': i = Math.min(3, Math.floor(t * 10)); break;
-    case 'bash': i = Math.min(3, Math.floor((t / (e.bashT || 0.24)) * 4)); break;
-    case 'cleaveWind': i = Math.min(3, Math.floor((t / (e.windT || 0.26)) * 4)); break;
-    case 'cleave': i = Math.min(5, Math.floor((t / (e.cleaveT || 0.23)) * 6)); break;
-    case 'upperWind': i = Math.min(2, Math.floor((t / (e.windT || 0.22)) * 3)); break;
-    case 'upper': i = Math.min(4, Math.floor((t / (e.upperT || 0.28)) * 5)); break;
-    case 'leapWind': i = Math.min(2, Math.floor((t / (e.windT || 0.24)) * 3)); break;
-    case 'leap': i = Math.min(3, Math.floor(t * 10)); break;
-    case 'plunge': i = !e.impact ? 0 : Math.min(3, 1 + Math.floor(((e.plungeLandT || 0) / 0.20) * 3)); break;
-    case 'waveSlashWind': i = Math.min(3, Math.floor((t / (e.windT || 0.34)) * 4)); break;
-    case 'waveSlash': i = Math.min(4, Math.floor((t / (e.waveT || 0.30)) * 5)); break;
-    case 'slamWind': i = Math.min(4, Math.floor((t / (e.windT || 0.40)) * 5)); break;
-    case 'slam': i = Math.min(4, Math.floor((t / (e.slamT || 0.28)) * 5)); break;
-    case 'recover': i = Math.floor(t * 10) % 6; break;
-    default: i = Math.abs(e.vx || 0) > 4 ? wrapFrame(e.animT, 9, 6) : 0;
-  }
-  return { state, frame: i };
-}
-
-function posePallbearer(e) {
-  const pb = e.pb || { state: 'rest', t: 0 };
-  const fps = { rest: 6, awaken: 10, cry: 10, sink: 10 }[pb.state] || 6;
-  const n = Math.floor((pb.t || 0) * fps);
-  const frame = pb.state === 'awaken' || pb.state === 'sink' ? Math.min(7, n) : n % 8;
-  return { state: pb.state, frame };
-}
-
-function poseEye(e) {
-  if (e.hurtT > 0.15) return 6;
-  if (pos(e.hurtT) > 0 || pos(e.stunT) > 0) return 5;
-  if (pos(e.recoilT) > 0) return 4;
-  if (!Number.isFinite(e.fireT)) return 0;
-  const tele = CHAPTER.sentry.telegraph;
-  if (e.fireT < tele) return 1 + Math.min(2, Math.floor((tele - Math.max(0, e.fireT)) / tele * 3));
-  return 0;
-}
-
-// Boss poses (same switches as js/works/bosses/<boss>.js poseOf).
-function poseAbbess(st) {
-  const ph = Math.max(0, Math.min(1, (st.phase || 1) - 1));
-  const local = Number.isFinite(st.t) ? st.t : 0, castT = Number.isFinite(st.castT) ? st.castT : local;
-  switch (st.state) {
-    case 'drift': return { pose: 'drift', i: loopFrame(local, 8, 8) };
-    case 'halo_tele': case 'chime_tele': return { pose: 'toll', i: loopFrame(local, 12, 8) };
-    case 'chime': return { pose: 'cast', i: onceFrame(castT, 0.5, 8) };
-    case 'censer_tele': case 'censer': return { pose: 'cast', i: onceFrame(castT, [0.65, 0.55][ph] + 0.35 + 0.4, 8) };
-    case 'bare': return { pose: 'bare', i: loopFrame(local, 8, 8) };
-    case 'dying': return { pose: 'spent', i: loopFrame(local, 8, 8) };
-    case 'dead': return { pose: 'spent', i: 0 };
-    default: return { pose: 'hover', i: loopFrame(local, 8, 8) };
-  }
-}
-function poseMatron(st) {
-  const local = Number.isFinite(st.t) ? st.t : 0, i = loopFrame(local, 10, 8);
-  switch (st.state) {
-    case 'creep': case 'lunge_tele': return { pose: 'creep', i: loopFrame(local, 9, 8) };
-    case 'thread_tele': case 'thread_fire': case 'seam_tele': return { pose: 'thread', i };
-    case 'lunge': return { pose: 'lunge', i: 0 };
-    case 'spent': case 'dying': return { pose: 'spent', i };
-    case 'dead': return { pose: 'spent', i: 0 };
-    default: return { pose: 'idle', i };
-  }
-}
-function poseWeighmaster(st) {
-  const local = Number.isFinite(st.t) ? st.t : 0;
-  switch (st.state) {
-    case 'walk': return { pose: 'walk', i: loopFrame(local, 10, 8) };
-    case 'tithe_tele': case 'skull_tele': return { pose: 'weigh', i: loopFrame(local, 10, 8) };
-    case 'slam': return { pose: 'slam', i: onceFrame(local, 0.16, 8) };
-    case 'spent': case 'dying': return { pose: 'spent', i: loopFrame(local, 10, 8) };
-    case 'dead': return { pose: 'spent', i: 0 };
-    case 'rise': case 'skull_fire': return { pose: 'idle', i: loopFrame(local, 10, 8) };
-    case 'stomp_tele': return { pose: 'walk', i: 2 };
-    case 'stomp': return { pose: 'slam', i: onceFrame(local, 0.16, 8) };
-    default: return { pose: 'idle', i: loopFrame(local, 10, 8) };
-  }
-}
-function poseScrivener(st) {
-  const local = Number.isFinite(st.t) ? st.t : 0, i = loopFrame(local, 8, 8), i10 = loopFrame(local, 10, 8);
-  switch (st.state) {
-    case 'walk': return { pose: 'walk', i };
-    case 'write_tele': case 'write': return { pose: 'write', i };
-    case 'cast': case 'blot_tele': case 'blot': return { pose: 'cast', i: i10 };
-    case 'replay': return st.blotT !== undefined ? { pose: 'cast', i: i10 } : { pose: 'read', i };
-    case 'reel': case 'dying': return { pose: 'hurt', i };
-    case 'dead': return { pose: 'hurt', i: 0 };
-    default: return { pose: 'read', i };
-  }
-}
+// ---- pose pickers: the very same functions the actor drawings call (one source of truth) ------
 
 // ---- drawing-anchor helper ---------------------------------------------------------------------
 const part = (sheet, state, frame, ax, ay, ox, oy, flip = false, scale = 1) => ({ sheet, state, frame: Math.max(0, Math.floor(Number(frame) || 0)), ax, ay, ox, oy, flip: !!flip, scale });
@@ -649,33 +384,33 @@ function visualParts(e, world) {
   const cx = e ? Math.round(e.x + e.w / 2) : 0, cy = e ? Math.round(e.y + e.h / 2) : 0, by = e ? Math.round(e.y + e.h) : 0;
   const flip = !!(e && e.dir < 0);
   switch (k) {
-    case 'wk_salvager': { const f = poseSalvager(e); return [part('wk_salvager', f.state, f.frame, cx, by, 26, 44, flip)]; }
-    case 'wk_tracker': { const f = poseTracker(e, world); return [part('wk_tracker', f.state, f.frame, cx, cy, 24, 22, flip)]; }
-    case 'wk_choir': { const f = poseChoir(e, world); return [part('wk_choir', f.state, f.frame, cx, by, 15, 30, flip)]; }
-    case 'wk_carrier': { const f = poseCarrier(e, world); return [part('wk_carrier', f.state, f.frame, cx, cy, 16, 16, false)]; }
-    case 'wk_piston': { const f = posePiston(e); return [part('wk_piston', f.state, f.frame, cx, by, 31, 50, flip)]; }
-    case 'wk_revenant': { const f = poseRevenant(e); return [part('wk_revenant', f.state, f.frame, cx, by, 62, 84, flip)]; }
-    case 'wk_hanged': { const f = poseHanged(e); return [part('wk_hanged', f.state, f.frame, cx, cy, 14, 20, false)]; }
-    case 'wk_flayer': { const f = poseFlayer(e); return [part('wk_flayer', f.state, f.frame, cx, cy, 20, 18, flip)]; }
-    case 'wk_crier': { const f = poseCrier(e); return [part('wk_crier', f.state, f.frame, cx, by, 14, 35, false)]; }
-    case 'wk_cantor': { const f = poseCantor(e); return [part('wk_cantor', f.state, f.frame, cx, by, 44, 88, flip)]; }
-    case 'wk_censer': { const f = poseCenser(e); return [part('wk_censer', f.state, f.frame, cx, by, 52, 92, flip)]; }
-    case 'wk_mimic': { const f = poseMimic(e); return [part('wk_mimic', f.state, f.frame, cx, by, 52, 88, flip)]; }
-    case 'wk_veil': { const f = poseVeil(e); return [part('wk_veil', f.state, f.frame, cx, cy, 48, 40, false)]; }
-    case 'wk_hound': { const f = poseHound(e); return [part('wk_hound', f.state, f.frame, cx, by, 44, 64, flip)]; }
-    case 'wk_spindle': { const f = poseSpindle(e); return [part('wk_spindle', f.state, f.frame, cx, cy, 48, 44, false)]; }
-    case 'wk_reaver': { const f = poseReaver(e); return [part('wk_reaver', f.state, f.frame, cx, by, 52, 86, flip)]; }
-    case 'wk_moth': { const f = poseMoth(e); return [part('wk_moth', f.state, f.frame, cx, cy, 54, 48, (e.dir || 1) < 0)]; }
-    case 'wk_kiln': { const f = poseKiln(e); return [part('wk_kiln', f.state, f.frame, cx, by, 52, 85, flip)]; }
-    case 'wk_lantern': { const f = poseLantern(e); return [part('wk_lantern', f.state, f.frame, cx, cy, 48, 54, false)]; }
-    case 'wk_oculist': { const f = poseOculist(e); return [part('wk_oculist', f.state, f.frame, cx, cy, 44, 44, false)]; }
-    case 'wk_crucible': { const f = poseCrucible(e); return [part('wk_crucible', f.state, f.frame, cx, by, 52, 90, flip)]; }
-    case 'wk_pallbearer': { const f = posePallbearer(e); return [part('wk_pallbearer', f.state, f.frame, cx, by, 60, 100, flip)]; }
-    case 'wk_eye': return [part('wk_eye', 'pose', poseEye(e), cx, cy, 26, 26, false)];
-    case 'cw_body': return bossCounterweightBody(e);
-    case 'cw_weight': return bossCounterweightWeight(e);
+    case 'wk_salvager': { const f = actorPose('wk_salvager', e, world); return [part('wk_salvager', f.state, f.frame, cx, by, 26, 44, flip)]; }
+    case 'wk_tracker': { const f = actorPose('wk_tracker', e, world); return [part('wk_tracker', f.state, f.frame, cx, cy, 24, 22, flip)]; }
+    case 'wk_choir': { const f = actorPose('wk_choir', e, world); return [part('wk_choir', f.state, f.frame, cx, by, 15, 30, flip)]; }
+    case 'wk_carrier': { const f = actorPose('wk_carrier', e, world); return [part('wk_carrier', f.state, f.frame, cx, cy, 16, 16, false)]; }
+    case 'wk_piston': { const f = actorPose('wk_piston', e, world); return [part('wk_piston', f.state, f.frame, cx, by, 31, 50, flip)]; }
+    case 'wk_revenant': { const f = actorPose('wk_revenant', e, world); return [part('wk_revenant', f.state, f.frame, cx, by, 62, 84, flip)]; }
+    case 'wk_hanged': { const f = actorPose('wk_hanged', e, world); return [part('wk_hanged', f.state, f.frame, cx, cy, 14, 20, false)]; }
+    case 'wk_flayer': { const f = actorPose('wk_flayer', e, world); return [part('wk_flayer', f.state, f.frame, cx, cy, 20, 18, flip)]; }
+    case 'wk_crier': { const f = actorPose('wk_crier', e, world); return [part('wk_crier', f.state, f.frame, cx, by, 14, 35, false)]; }
+    case 'wk_cantor': { const f = actorPose('wk_cantor', e, world); return [part('wk_cantor', f.state, f.frame, cx, by, 44, 88, flip)]; }
+    case 'wk_censer': { const f = actorPose('wk_censer', e, world); return [part('wk_censer', f.state, f.frame, cx, by, 52, 92, flip)]; }
+    case 'wk_mimic': { const f = actorPose('wk_mimic', e, world); return [part('wk_mimic', f.state, f.frame, cx, by, 52, 88, flip)]; }
+    case 'wk_veil': { const f = actorPose('wk_veil', e, world); return [part('wk_veil', f.state, f.frame, cx, cy, 48, 40, false)]; }
+    case 'wk_hound': { const f = actorPose('wk_hound', e, world); return [part('wk_hound', f.state, f.frame, cx, by, 44, 64, flip)]; }
+    case 'wk_spindle': { const f = actorPose('wk_spindle', e, world); return [part('wk_spindle', f.state, f.frame, cx, cy, 48, 44, false)]; }
+    case 'wk_reaver': { const f = actorPose('wk_reaver', e, world); return [part('wk_reaver', f.state, f.frame, cx, by, 52, 86, flip)]; }
+    case 'wk_moth': { const f = actorPose('wk_moth', e, world); return [part('wk_moth', f.state, f.frame, cx, cy, 54, 48, (e.dir || 1) < 0)]; }
+    case 'wk_kiln': { const f = actorPose('wk_kiln', e, world); return [part('wk_kiln', f.state, f.frame, cx, by, 52, 85, flip)]; }
+    case 'wk_lantern': { const f = actorPose('wk_lantern', e, world); return [part('wk_lantern', f.state, f.frame, cx, cy, 48, 54, false)]; }
+    case 'wk_oculist': { const f = actorPose('wk_oculist', e, world); return [part('wk_oculist', f.state, f.frame, cx, cy, 44, 44, false)]; }
+    case 'wk_crucible': { const f = actorPose('wk_crucible', e, world); return [part('wk_crucible', f.state, f.frame, cx, by, 52, 90, flip)]; }
+    case 'wk_pallbearer': { const f = actorPose('wk_pallbearer', e, world); return [part('wk_pallbearer', f.state, f.frame, cx, by, 60, 100, flip)]; }
+    case 'wk_eye': { const f = actorPose('wk_eye', e, world); return [part('wk_eye', f.state, f.frame, cx, cy, 28, 28, false)]; }
+    case 'cw_body': return bossCounterweightBody(e, world);
+    case 'cw_weight': return bossCounterweightWeight(e, world);
     case 'ab_body': case 'mt_body': case 'wm_body': case 'sc_body': case 'sc_head':
-      return bossPart(e);
+      return bossPart(e, world);
     case 'reg_core': return bossRegistrar(e, world);
     default: {
       const custom = CUSTOM_PROVIDERS.get(k);
@@ -686,105 +421,50 @@ function visualParts(e, world) {
 }
 
 // ---- bosses ------------------------------------------------------------------------------------
-function bossCounterweightBody(e) {
+function bossCounterweightBody(e, world) {
   const st = e.boss;
   if (!st) return null;
-  const state = st.state;
-  const dead = state === 'dead' || state === 'dying';
-  const open = !!st.open;
-  const warn = state.endsWith('_tele');
-  const frame = st.flash > 0 ? 4 : open ? 3 : dead ? 0 : warn || state === 'transition' ? 1 : state === 'rivet_fire' || st.hot || st.phase === 2 ? 2 : 0;
-  const cx = Math.round(e.x + e.w / 2), cy = Math.round(e.y + e.h / 2);
-  const shake = state === 'dying' ? Math.round(2 * Math.sin((st.t || 0) * 80)) : 0;
-  return [part('counterweight-body', 'body', frame, cx + shake, cy, 16, 19, false)];
+  const { body } = actorPose('cw', e, world);
+  const cx = Math.round(e.x + e.w / 2) + body.shake, cy = Math.round(e.y + e.h / 2);
+  return [part('counterweight-body', 'body', body.frame, cx, cy, 18, 21, false)];
 }
-function bossCounterweightWeight(e) {
+function bossCounterweightWeight(e, world) {
   const st = e.boss;
   if (!st) return null;
-  const frame = st.hot ? 1 : 0;
+  const { weight } = actorPose('cw', e, world);
   const cx = Math.round(e.x + e.w / 2), cy = Math.round(e.y + e.h / 2);
-  return [part('counterweight-weight', 'weight', frame, cx, cy, 20, 14, false)];
+  return [part('counterweight-weight', 'weight', weight.frame, cx, cy, 22, 16, false)];
 }
-function bossPart(e) {
+function bossPart(e, world) {
   const st = e.boss;
   if (!st || !st.A) return null;
   const A = st.A, flip = st.face < 0;
-  if (e.kind === 'ab_body') {
-    const f = poseAbbess(st);
-    return [part('abbess', f.pose, f.i, Math.round(st.bx), Math.round(A.floorY - 8 + 4), 74, 142, flip)];
-  }
-  if (e.kind === 'mt_body') {
-    const f = poseMatron(st);
-    return [part('matron', f.pose, f.i, Math.round(st.bx), Math.round(A.floorY), 62, 124, flip)];
-  }
-  if (e.kind === 'wm_body') {
-    const f = poseWeighmaster(st);
-    return [part('weighmaster', f.pose, f.i, Math.round(st.bx), Math.round(A.floorY), 70, 138, flip)];
-  }
-  if (e.kind === 'sc_body' || e.kind === 'sc_head') {
-    const f = poseScrivener(st);
-    const all = [part('scrivener', f.pose, f.i, Math.round(st.bx), Math.round(A.floorY), 74, 148, flip)];
-    return all;
-  }
+  const f = actorPose(e.kind, e, world);
+  if (e.kind === 'ab_body') return [part('abbess', f.state, f.frame, Math.round(st.bx), Math.round(A.floorY - 8 + 4), 74, 142, flip)];
+  if (e.kind === 'mt_body') return [part('matron', f.state, f.frame, Math.round(st.bx), Math.round(A.floorY), 62, 124, flip)];
+  if (e.kind === 'wm_body') return [part('weighmaster', f.state, f.frame, Math.round(st.bx), Math.round(A.floorY), 70, 138, flip)];
+  if (e.kind === 'sc_body' || e.kind === 'sc_head') return [part('scrivener', f.state, f.frame, Math.round(st.bx), Math.round(A.floorY), 74, 148, flip)];
   return null;
 }
 function bossRegistrar(e, world) {
   const st = e.boss;
   if (!st || !st.A) return null;
-  const t = (world && world.t) || 0;
-  if (st.name === 'clerk') return bossClerk(e, t);
-  const A = st.A, s = st.state, ph = Math.max(1, Math.min(3, st.phase || 1));
-  const x = Math.round(st.cx), y = Math.min(Math.round(st.cy), A.floorY - 25);
-  const fallen = s === 'dead' || s === 'dying';
-  const hot = s.endsWith('_tele') || ['faces_fire', 'curtain_on', 'tier_crush', 'tier_sweep', 'scan_go'].includes(s);
-  const open = !!st.open && (st.windowDmg ?? 0) < Infinity; // REG.windowCap is Infinity for both phases
-  const flex = clampIndex(Math.round(1 + Math.sin(t * (hot ? 8 : 3))), 3);
-  const spread = s === 'transition' ? Math.round(8 * Math.sin((st.t || 0) * Math.PI / 1.4)) : 0;
+  if (st.name === 'clerk') return bossClerk(e, world);
+  const q = actorPose('registrar', e, world);
   const parts = [];
-  if (!fallen || (s === 'dying' && (st.t || 0) < 0.65)) {
-    const leafR = ph, leafL = ph === 2 ? 1 : ph;
-    for (const side of [-1, 1]) {
-      const leaf = side < 0 ? leafL : leafR;
-      parts.push(part(`registrar`, `wings${leaf}`, flex, Math.round(x + side * spread), y, 0, 54, side < 0));
-    }
+  if (q.visible) {
+    for (const w of q.leaves) parts.push(part('registrar', `wings${w.leaf}`, w.flex, Math.round(w.x), Math.round(w.y), 0, 54, w.flip));
   }
-  let eyeMode = 'look';
-  if (!st.active && s === 'dormant') eyeMode = 'shut';
-  if (s === 'dead') eyeMode = 'dead';
-  else if (fallen || s === 'dormant') eyeMode = 'shut';
-  else if (open) eyeMode = 'open';
-  else if (hot) eyeMode = 'hot';
-  const modeIdx = { shut: 0, look: 1, hot: 2, open: 3, dead: 4 }[eyeMode] ?? 1;
-  const coreFrame = st.flash > 0 ? 5 : modeIdx;
-  parts.push(part('registrar', 'core', coreFrame, x, y, 24, 24, false));
-  if (!fallen || (s === 'dying' && (st.t || 0) < 0.65)) {
-    for (const side of [-1, 1]) {
-      const h = x + side * (21 + spread), crown = y - 33 - (ph - 1) * 2;
-      parts.push(part('registrar', 'faces', side > 0 ? 1 : 0, Math.round(h), Math.round(crown + flex + 1), 11, 0, side > 0));
-    }
-  }
+  parts.push(part('registrar', 'core', q.coreFrame, q.x, q.y, 24, 24, false));
+  if (q.visible) for (const f of q.faces) parts.push(part('registrar', 'faces', f.frame, Math.round(f.x), Math.round(f.y), 11, 0, f.flip));
   return parts;
 }
-function bossClerk(e, t) {
-  const st = e.boss, A = st.A, s = st.state;
-  const ph = Math.max(1, Math.min(3, st.phase || 1));
-  const landed = (s === 'dying' || s === 'dead') && A && Math.round(st.cy) > A.floorY - (79 - 50) - 2;
-  const y = Math.round(landed ? A.floorY - (79 - 50) - 2 : st.cy);
-  const dx = s === 'transition' || s === 'dying' ? (wrapIndex(t * 30, 2) ? 1 : -1) : 0;
-  const x = Math.round(st.cx) + dx;
-  if (s === 'dead') return [part('clerk', 'dead', 0, x, y, 50, 50, false)];
-  const open = !!st.open || s === 'open_drop';
-  const eye = !st.active && s === 'dormant' ? 'shut'
-    : /_tele$/.test(s) || ['curtain_on', 'scan_go', 'faces_fire', 'tier_crush', 'tier_sweep'].includes(s) ? 'hot'
-    : (s === 'transition' || s === 'dying') ? 'roll' : 'look';
-  const eyeIdx = { shut: 0, look: 1, hot: 2, roll: 3 }[eye] ?? 1;
-  const base = (ph - 1) * 7;
-  const frame = st.flash > 0 ? base + (open ? 6 : 5) : base + (open ? 4 : eyeIdx);
-  const parts = [part('clerk', `phase${ph}`, frame, x, y, 50, 50, false)];
-  if (!open && !landed) {
-    const qf = wrapIndex(t * (eye === 'hot' ? 14 : 4), 3);
-    parts.push(part('clerk', 'quill', qf, x, y + (79 - 50) + 2, 14, 2, false));
-  }
+function bossClerk(e, world) {
+  const st = e.boss;
+  const q = actorPose('clerk', e, world);
+  if (q.dead) return [part('clerk', 'dead', 0, q.x, q.y, 50, 50, false)];
+  const parts = [part('clerk', `phase${q.ph}`, q.frame, q.x, q.y, 50, 50, false)];
+  if (q.quill) parts.push(part('clerk', 'quill', q.qf, q.x, q.y + (79 - 50) + 2, 14, 2, false));
   return parts;
 }
 
@@ -843,44 +523,23 @@ export function attackBoxes(e, world) { return boxesFor(e, world, 'attack'); }
 export function playerHurtBoxes(p, world) {
   if (!p) return [];
   if (!world || !world.works) return [{ x: p.x, y: p.y, w: p.w, h: p.h }];
-  const sl = world.sword && world.sword.slash;
-  const vy = p.gravSign === -1 ? -p.vy : p.vy;
-  const sliding = !p.grounded && vy > 0 && (p.touchL || p.touchR) && Math.abs(p.vx) < 1;
-  let pose = 'idle';
-  if (sliding) pose = 'wall';
-  else if (p.ability && p.ability.kind === 'hookPull') pose = 'hook';
-  else if (p.ability && p.ability.pose) pose = 'dash';
-  else if (!p.grounded) pose = vy < 0 ? 'jump' : 'fall';
-  else if (Math.abs(p.vx) > 20) pose = 'run';
-  const BRACE = 1 / 30 + 1 / 120;
-  const hurt = p.iframeT > 0 ? Math.min(1, p.iframeT) : 0;
-  let state, i = 0;
-  if (hurt > 0.87) { state = hurt > 0.955 ? 'hit' : 'recoil'; i = hurt > 0.91 ? 0 : 1; }
-  else if (sl) {
-    const st = sl.t || 0;
-    state = st < BRACE ? 'brace' : 'cut';
-    i = onceFrame(st - BRACE, 0.16 - BRACE, 3);
-  } else if (pose === 'dash') { state = 'dash'; i = clampIndex((p.animT || 0) * 20, 2); }
-  else if (pose === 'jump' || pose === 'fall') { state = pose; i = clampIndex((p.animT || 0) * 8, 2); }
-  else if (pose === 'run') { state = 'run'; i = wrapIndex((p.animT || 0) * 17, 8); }
-  else if (pose === 'idle') { state = 'idle'; i = wrapIndex((p.animT || 0) * 6, 8); }
-  else { state = pose; i = clampIndex((p.animT || 0) * 8, 2); }
-  const strike = sl || (p.ability && p.ability.kind === 'swordDash' ? p.ability : null);
-  let locked = null;
-  if (strike) {
-    if (strike.face === 1 || strike.face === -1) locked = strike.face;
-    else if (strike.dir && Math.abs(strike.dir.x) > 1e-6) locked = Math.sign(strike.dir.x);
-  }
-  const facing = locked ?? p.facing ?? 1;
-  const flip = sliding && locked == null ? !!p.touchL : facing < 0;
+  // The same pose clock and pose/frame picker the hero drawing uses (hero-state.js + hero-pose.js).
+  const h = heroState(world, p);
+  const [pose, i] = choose(world, h);
+  const run = world.works || {}, sl = h.slash;
+  const flip = pose === 'rest' && run.rest ? run.rest.x < h.x : h.flip;
   const armed = !!(sl && sl.ang != null);
-  const v = part(armed ? 'hero-armed' : 'hero', state, i, Math.round(p.x + p.w / 2), Math.round(p.y + p.h), 15, 26, flip, 1);
+  const v = part(armed ? 'hero-armed' : 'hero', pose, i, Math.round(h.x), Math.round(h.bottom), 15, 26, flip, 1);
   // The fitted hero shapes include the 1px ink outline; inset by half a pixel so the combat
   // hurtbox sits on the visible body inside the outline (the same footprint as the approved
-  // 10x17.5 drawn body, keeping the route bots' clearances fair).
+  // drawn body, keeping the route bots' clearances fair). A 1px part (hilt, cloak tip, sole) is
+  // kept whole instead of being deleted by the inset (R-ART-ACTORS-1).
   return sheetHurtBoxes(v.sheet, v.state, v.frame)
     .map(r => placeRect(r, v))
-    .map(r => ({ x: r.x + 0.5, y: r.y + 0.5, w: r.w - 1, h: r.h - 1 }))
+    .map(r => {
+      const ix = r.w > 1 ? 0.5 : 0, iy = r.h > 1 ? 0.5 : 0;
+      return { x: r.x + ix, y: r.y + iy, w: r.w - 2 * ix, h: r.h - 2 * iy };
+    })
     .filter(r => r.w > 0 && r.h > 0);
 }
 

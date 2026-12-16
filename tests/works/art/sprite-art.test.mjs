@@ -4,7 +4,7 @@
 // blitted 1:1 (SPRITE-6).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadCast, allSheets, sheetFile } from '../../../tools/works/art/cast.mjs';
+import { loadCast, allArtSheets, sheetFile } from '../../../tools/works/art/cast.mjs';
 import { EDGE_GROUPS } from '../../../tools/works/art/lint.mjs';
 import * as kit from '../../../js/works/art/actors/kit.js';
 import * as cast from '../../../js/works/art/astra/cast.js';
@@ -14,7 +14,7 @@ const INK = '#171931';
 const OLD_INKS = ['#160e22', '#130e22', '#140f23', '#120d21', '#120f23', '#0e141f', '#120e20', '#110e21'];
 
 test('actor outlines: ink #171931, closed at corners, with no opaque pixel on the top/left/right edge (SPRITE-2, SPRITE-3)', async () => {
-  const castData = await loadCast(), sheets = allSheets(castData);
+  const castData = await loadCast(), sheets = allArtSheets(castData);
   const problems = [];
   for (const [id, sh] of Object.entries(sheets)) {
     if (!EDGE_GROUPS.has(sh.group)) continue;

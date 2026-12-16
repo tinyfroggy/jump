@@ -21,7 +21,7 @@ test('art sheets: every actor file registers at least one sheet', () => {
   const dir = join(ROOT, 'js/works/art/actors');
   const files = [];
   for (const name of fs.readdirSync(dir)) {
-    if (name.endsWith('.js') && !['index.js', 'kit.js', 'kit2.js', 'warm.js', 'pose-clock.js'].includes(name)) files.push(`js/works/art/actors/${name}`);
+    if (name.endsWith('.js') && !['index.js', 'kit.js', 'kit2.js', 'warm.js', 'pose-clock.js', 'boss-pose.js'].includes(name)) files.push(`js/works/art/actors/${name}`);
   }
   for (const name of fs.readdirSync(join(dir, 'claude'))) {
     if (name.endsWith('.js')) files.push(`js/works/art/actors/claude/${name}`);

@@ -3,10 +3,13 @@
 // greatsword carries a molten slag core. Built with sculpt.js (chamfer distance-field 3D shading,
 // Bayer-4 dithering, 2.5D banking, and crisp B3 ink outlines).
 // Presentation only: never touches simulation state or Math.random.
+import { registerActorPose } from '../../../entities/hitboxes.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { FOES, sheet, spriteSheet } from '../actors.js';
 import { ink, gold, milk, fire, ice, put, box } from '../astra/cast.js';
 import { B3_RAMPS, mask, sculptLayer, bankSculpt, compositeSculpt } from '../astra/sculpt.js';
+import { clampIndex, wrapIndex } from '../../../core/frames.js';
+import { posTime } from './pose-clock.js';
 
 const W = 120, H = 92;
 const AX = 52, AY = 90; // feet-centre anchor (2px margin below for underside ink + floor sparks)
@@ -989,30 +992,34 @@ function frameIndex(e, state, still) {
       default: return 0;
     }
   }
-  const t = e.stateT || 0;
+  const t = posTime(e.stateT), d = (v, fallback) => posTime(v) || fallback;
   switch (state) {
-    case 'guard': return Math.min(3, Math.floor(t * 10));
-    case 'bash': return Math.min(3, Math.floor((t / (e.bashT || 0.24)) * 4));
-    case 'cleaveWind': return Math.min(3, Math.floor((t / (e.windT || 0.26)) * 4));
-    case 'cleave': return Math.min(5, Math.floor((t / (e.cleaveT || 0.23)) * 6));
-    case 'upperWind': return Math.min(2, Math.floor((t / (e.windT || 0.22)) * 3));
-    case 'upper': return Math.min(4, Math.floor((t / (e.upperT || 0.28)) * 5));
-    case 'leapWind': return Math.min(2, Math.floor((t / (e.windT || 0.24)) * 3));
-    case 'leap': return Math.min(3, Math.floor(t * 10));
-    case 'plunge': return !e.impact ? 0 : Math.min(3, 1 + Math.floor(((e.plungeLandT || 0) / 0.20) * 3));
-    case 'waveSlashWind': return Math.min(3, Math.floor((t / (e.windT || 0.34)) * 4));
-    case 'waveSlash': return Math.min(4, Math.floor((t / (e.waveT || 0.30)) * 5));
-    case 'slamWind': return Math.min(4, Math.floor((t / (e.windT || 0.40)) * 5));
-    case 'slam': return Math.min(4, Math.floor((t / (e.slamT || 0.28)) * 5));
-    case 'recover': return Math.floor(t * 10) % 6;
-    default: return Math.abs(e.vx || 0) > 4 ? Math.floor((e.animT || 0) * 9) % 6 : 0;
+    case 'guard': return clampIndex(Math.floor(t * 10), 4);
+    case 'bash': return clampIndex(Math.floor((t / d(e.bashT, 0.24)) * 4), 4);
+    case 'cleaveWind': return clampIndex(Math.floor((t / d(e.windT, 0.26)) * 4), 4);
+    case 'cleave': return clampIndex(Math.floor((t / d(e.cleaveT, 0.23)) * 6), 6);
+    case 'upperWind': return clampIndex(Math.floor((t / d(e.windT, 0.22)) * 3), 3);
+    case 'upper': return clampIndex(Math.floor((t / d(e.upperT, 0.28)) * 5), 5);
+    case 'leapWind': return clampIndex(Math.floor((t / d(e.windT, 0.24)) * 3), 3);
+    case 'leap': return clampIndex(Math.floor(t * 10), 4);
+    case 'plunge': return !e.impact ? 0 : clampIndex(1 + Math.floor((posTime(e.plungeLandT) / 0.20) * 3), 4);
+    case 'waveSlashWind': return clampIndex(Math.floor((t / d(e.windT, 0.34)) * 4), 4);
+    case 'waveSlash': return clampIndex(Math.floor((t / d(e.waveT, 0.30)) * 5), 5);
+    case 'slamWind': return clampIndex(Math.floor((t / d(e.windT, 0.40)) * 5), 5);
+    case 'slam': return clampIndex(Math.floor((t / d(e.slamT, 0.28)) * 5), 5);
+    case 'recover': return wrapIndex(Math.floor(t * 10), 6);
+    default: return Math.abs(e.vx || 0) > 4 ? wrapIndex(posTime(e.animT) * 9, 6) : 0;
   }
+}
+// The sheet state/frame the Crucible draws (shared with the combat hurtbox, hitboxes.js).
+export function cruciblePose(e, opts = ENV_OPTS) {
+  const state = FRAME_COUNTS[e.state] && e.state !== 'dead' ? e.state : 'patrol';
+  return { state, frame: frameIndex(e, state, !!opts.reduceMotion) };
 }
 
 FOES.wk_crucible = (g, e, world, t, life) => {
   const still = ENV_OPTS.reduceMotion;
-  const state = FRAME_COUNTS[e.state] && e.state !== 'dead' ? e.state : 'patrol';
-  const idx = frameIndex(e, state, still);
+  const { state, frame: idx } = cruciblePose(e);
   const flash = (e.hurtT > 0.12 || e.hitFlash > 0) && !ENV_OPTS.reduceFlashes;
   const x = Math.round(e.x + e.w / 2);
   const y = Math.round(e.y + e.h);
@@ -1057,3 +1064,6 @@ function warmCrucibleExtra(state, i) {
   if (state !== 'recover') { crucibleSprite(state, i, false, true); crucibleSprite(state, i, true, true); }
 }
 sheet('wk_crucible', { group: 'foe', file: import.meta.url, hook: 'wk_crucible', ...spriteSheet((s, i) => crucibleSprite(s, i), FRAME_COUNTS, { anchor: { x: AX, y: AY, base: 'feet' }, warmExtra: warmCrucibleExtra }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_crucible', (e) => cruciblePose(e));

@@ -1,6 +1,7 @@
 // The Spine Lantern (District B — The Vertebrae). A floating forged-iron and bone catacomb
 // lantern buoyed by an internal roaring eye-flame, unleashing twin-phase + / x Pinwheel Novas.
-import { FOES, FRAMES, lazyFrames, sheet, spriteSheet } from '../actors.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import {  FOES, FRAMES, lazyFrames, sheet, spriteSheet  } from '../actors.js';
 import { paint, paintPad, put, box, cord, P, ink, ice } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { anim, poseFrame, stateProgress } from './pose-clock.js';
@@ -235,9 +236,12 @@ FRAMES.wk_lantern_bolt_returned = lazyFrames(4, i => boltFrame(i, true));
 
 // The toll and the flare play once over EXTRA.lantern.toll / .flare from their first frame.
 export const LANTERN_ANIM = anim('lantern', { fps: { watch: 6, _: 12 }, once: { toll: 'toll', flare: 'flare' } });
+export function lanternPose(e) {
+  const state = e.stunT > 0 || e.grabbed ? 'dim' : (e.state || 'watch');
+  return { state, frame: poseFrame(e, state, LANTERN_ANIM) };
+}
 FOES.wk_lantern = (g, e) => {
-  const state = e.stunT > 0 || e.grabbed ? 'dim' : e.state;
-  const i = poseFrame(e, state, LANTERN_ANIM);
+  const { state, frame: i } = lanternPose(e);
   const x = Math.round(e.x + e.w / 2),
     y = Math.round(e.y + e.h / 2);
   put(g, lanternSprite(state, i), x, y, false, X, ANCHOR_Y);
@@ -335,3 +339,6 @@ FOES.wk_lantern.dead = (g, e, world, t, { deadT }) => {
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 sheet('wk_lantern', { group: 'foe', file: import.meta.url, hook: 'wk_lantern', ...spriteSheet(lanternSprite, { watch: 8, drift: 8, toll: 8, flare: 8, dim: 8 }, { anchor: { x: X, y: ANCHOR_Y, base: 'center' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_lantern', (e) => lanternPose(e));

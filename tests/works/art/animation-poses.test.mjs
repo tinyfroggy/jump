@@ -109,3 +109,72 @@ test('boss pose selectors return a valid frame for extreme state timers (ANIM-4)
     }
   }
 });
+
+test('every foe, boss and hero pose helper returns a valid frame for extreme timers (ANIM-4, R-ANIM-6)', async () => {
+  const { choose, POSES } = await import('../../../js/works/art/actors/hero.js');
+  const { cantorPose } = await import('../../../js/works/art/actors/cantor.js');
+  const { censerPose } = await import('../../../js/works/art/actors/censer.js');
+  const { mimicPose } = await import('../../../js/works/art/actors/mimic.js');
+  const { veilPose } = await import('../../../js/works/art/actors/veil.js');
+  const { spindlePose } = await import('../../../js/works/art/actors/spindle.js');
+  const { reaverPose } = await import('../../../js/works/art/actors/reaver.js');
+  const { mothPose } = await import('../../../js/works/art/actors/moth.js');
+  const { kilnPose } = await import('../../../js/works/art/actors/kiln.js');
+  const { lanternPose } = await import('../../../js/works/art/actors/lantern.js');
+  const { cruciblePose } = await import('../../../js/works/art/actors/crucible.js');
+  const { oculistPose } = await import('../../../js/works/art/actors/oculist.js');
+  const { pallbearerPose } = await import('../../../js/works/art/actors/pallbearer.js');
+  const { salvagerSheetPose } = await import('../../../js/works/art/actors/salvager.js');
+  const { trackerSheetPose } = await import('../../../js/works/art/actors/tracker.js');
+  const { choirPose } = await import('../../../js/works/art/actors/choir.js');
+  const { carrierPose } = await import('../../../js/works/art/actors/carrier.js');
+  const { pistonSheetPose } = await import('../../../js/works/art/actors/piston.js');
+  const { revenantSheetPose } = await import('../../../js/works/art/actors/revenant.js');
+  const { hangedPose } = await import('../../../js/works/art/actors/claude/hanged.js');
+  const { flayerPose } = await import('../../../js/works/art/actors/claude/flayer.js');
+  const { crierPose } = await import('../../../js/works/art/actors/claude/crier.js');
+  const { eyeSheetPose, houndPose } = await import('../../../js/works/art/astra/foe-motion.js');
+  const { registrarPose, clerkPose } = await import('../../../js/works/art/actors/boss-pose.js');
+  const { counterweightBodyPose, counterweightWeightPose } = await import('../../../js/works/b3/pose.js');
+  const timers = [-1e9, -0.001, 0, 0.05, 0.5, 1e9, NaN, Infinity, -Infinity];
+  const world = { t: NaN, player: { x: 100, y: 100, w: 8, h: 14 } };
+  const call = fn => {
+    for (const t of timers) for (const state of ['watch', 'windup', 'open', 'closing', 'hurt', 'rest', 'dormant', 'transition', 'dying', 'dead', 'crouch', 'rush', 'lunge', 'slashWind', 'slash', 'recover', 'pollen']) {
+      const e = { kind: 'wk_x', state, t, stateT: t, animT: t, hurtT: 0.2, stunT: 0, grabbed: false, grounded: true, vx: 0, vy: 0, dir: 1, x: 100, y: 100, w: 20, h: 20, smT: t, fireT: t, recoilT: t, blinkT: t, windT: t, slapT: t, slashT: t, cleaveT: t, upperT: t, waveT: t, slamT: t, plungeLandT: t, after: 'slash', cut: 'cleave', impact: true, bank: t, pb: { state: 'awaken', t }, sm: 'needles', hot: true, bank: t };
+      for (const wt of timers) {
+        const w2 = { ...world, t: wt };
+        const p = fn(e, w2);
+        if (Array.isArray(p)) {
+          assert.equal(typeof p[0], 'string', `pose name ${p[0]}`);
+          assert.ok(Number.isInteger(p[1]) && p[1] >= 0 && p[1] < (POSES[p[0]] || 1), `hero frame ${p[1]} ${p[0]}`);
+        } else if (typeof p === 'number') {
+          assert.ok(Number.isInteger(p) && p >= 0 && p < 64, `frame ${p}`);
+        } else if (p && typeof p === 'object') {
+          const frame = p.frame != null ? p.frame : p.i;
+          if (frame !== undefined) assert.ok(Number.isInteger(frame) && frame >= 0 && frame < 64, `${state} t=${t} wt=${wt} -> ${frame}`);
+          if (p.state !== undefined) assert.equal(typeof p.state, 'string');
+        }
+      }
+    }
+  };
+  for (const fn of [salvagerSheetPose, e => trackerSheetPose(e, world), choirPose, e => carrierPose(e, world),
+    e => pistonSheetPose(e, world), revenantSheetPose, hangedPose, flayerPose, crierPose, cantorPose, censerPose,
+    mimicPose, veilPose, spindlePose, reaverPose, mothPose, kilnPose, lanternPose, cruciblePose, oculistPose,
+    pallbearerPose, eyeSheetPose, e => houndPose(e, false), e => houndPose(e, true)]) call(fn);
+  for (const t of timers) for (const hurt of [0, 0.9, 0.99]) for (const slash of [null, { t, ang: 0.5, flip: false, dir: { x: 1, y: 0 }, face: 1 }]) {
+    const w = { works: {}, t, sword: { slash } };
+    const h = { pose: 'dash', t, hurt, slash, landT: t, airT: t, grounded: true, vy: 0, x: 0, bottom: 0, w: 8, h: 14, flip: false, facing: 1 };
+    const p = choose(w, h);
+    assert.equal(typeof p[0], 'string', `hero pose ${p[0]}`);
+    assert.ok(Number.isInteger(p[1]) && p[1] >= 0 && p[1] < (POSES[p[0]] || 1), `hero frame ${p[1]} ${p[0]}`);
+  }
+  // Boss pose helpers.
+  const st = { A: { floorY: 160 }, bx: 100, cx: 100, cy: 80, face: 1, phase: 1, state: 'hover', t: NaN, castT: NaN, open: false, active: true, levels: [], flash: 0, windowDmg: 0, hot: false };
+  for (const t of timers) for (const state of ['hover', 'drift', 'toll', 'halo_tele', 'chime', 'censer', 'bare', 'dying', 'dead', 'creep', 'thread_tele', 'lunge', 'spent', 'seam_tele', 'walk', 'write_tele', 'cast', 'replay', 'reel', 'tithe_tele', 'slam', 'stomp', 'stomp_tele', 'skull_fire', 'rise', 'rest', 'dormant', 'transition', 'curtain_on', 'tier_crush']) {
+    const s = { ...st, state, t };
+    const q = registrarPose(s, t); assert.ok(Number.isInteger(q.coreFrame) && q.coreFrame >= 0 && q.coreFrame <= 5);
+    const c = clerkPose(s, t); if (!c.dead) assert.ok(Number.isInteger(c.frame) && c.frame >= 0 && c.frame <= 20);
+    assert.ok(Number.isInteger(counterweightBodyPose(s).frame) && counterweightBodyPose(s).frame >= 0 && counterweightBodyPose(s).frame <= 4);
+    assert.ok(Number.isInteger(counterweightWeightPose(s).frame));
+  }
+});

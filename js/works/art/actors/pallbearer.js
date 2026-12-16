@@ -1,6 +1,9 @@
 // The Pallbearer. The shrine grows out of the spine. Its congregation shares one eye.
+import { registerActorPose } from '../../../entities/hitboxes.js';
 import { paint, paintPad, P, ink } from '../astra/cast.js';
 import { sheet, spriteSheet } from '../actors.js';
+import { clampIndex, wrapIndex } from '../../../core/frames.js';
+import { posTime } from './pose-clock.js';
 
 const coal = '#25172d', slate = '#41334a', dust = '#746079';
 const wine = '#52172c', blood = '#992436', silk = '#d44538', coral = '#ff8061';
@@ -194,6 +197,17 @@ function frame(state,i) {
   }).outline(ink).canvas();
 }
 
+export const STATES = { rest: 6, awaken: 10, cry: 10, sink: 10 };
+// The sheet state/frame the Pallbearer draws (shared with the combat hurtbox, hitboxes.js).
+export function pallbearerPose(e) {
+  if (e.hurtT > 0) return { state: 'cry', frame: 3 };
+  const pb = e.pb || { state: 'rest', t: 0 };
+  const state = pb.state || 'rest', fps = STATES[state] || 6;
+  const n = Math.floor(posTime(pb.t) * fps);
+  const frame = state === 'awaken' || state === 'sink' ? clampIndex(n, 8) : wrapIndex(n, 8);
+  return { state, frame };
+}
+
 const frames=new Map();
 export function pallbearerSprite(state,i) {
   const key=state+i;
@@ -204,3 +218,6 @@ export function pallbearerSprite(state,i) {
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 // Art without a fight yet: the bestiary (js/works/world/bestiary.js) stands it in its gallery.
 sheet('wk_pallbearer', { group: 'foe', file: import.meta.url, hook: 'wk_pallbearer', ...spriteSheet(pallbearerSprite, { rest: 8, awaken: 8, cry: 8, sink: 8 }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_pallbearer', (e) => pallbearerPose(e));

@@ -1,4 +1,5 @@
 // The Censer Warden. A penitent reliquary knight swinging a brazier-thurible on a heavy chain.
+import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, sheet, spriteSheet } from '../actors.js';
 import { paint, paintPad, put, box, cord, P, ink } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
@@ -308,9 +309,12 @@ export function censerSprite(state, i) {
 // The wind-up hoists the censer over EXTRA.censer.windup and the swing sweeps over its swing time,
 // both from their first frame (pose-clock.js); stalking and swaying loop on animT.
 export const CENSER_ANIM = anim('censer', { fps: { watch: 6, _: 11 }, once: { windup: 'windup', swing: 'swing' } });
+export function censerPose(e) {
+  const state = e.stunT > 0 || e.grabbed ? 'recover' : (e.state || 'watch');
+  return { state, frame: poseFrame(e, state, CENSER_ANIM) };
+}
 FOES.wk_censer = (g, e) => {
-  const state = e.stunT > 0 || e.grabbed ? 'recover' : e.state;
-  const i = poseFrame(e, state, CENSER_ANIM);
+  const { state, frame: i } = censerPose(e);
   const cx = Math.round(e.x + e.w / 2),
     bottom = Math.round(e.y + e.h);
   put(g, censerSprite(state, i), cx, bottom, e.dir < 0);
@@ -375,3 +379,6 @@ FOES.wk_censer.dead = (g, e, world, t, { deadT }) => {
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 sheet('wk_censer', { group: 'foe', file: import.meta.url, hook: 'wk_censer', ...spriteSheet(censerSprite, { watch: 8, stalk: 8, windup: 8, swing: 8, recover: 8 }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_censer', (e) => censerPose(e));

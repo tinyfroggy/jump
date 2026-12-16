@@ -21,8 +21,12 @@
 //   10 aim (cross lens)  11 beam (lens blazing, recoil)  12 hurt
 // The weapon: a great cleaver about as long as the machine is tall, riveted plates, a toothed back
 // and an ember channel that goes milk-hot as it swings.
+import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, sheet, listSheet, span } from '../actors.js';
 import { paint, paintPad, P, lazyPoses, show, remains } from '../astra/cast.js';
+import { ENV_OPTS } from '../../../env/env.js';
+import { showHit, posTime } from './pose-clock.js';
+import { clampIndex, wrapIndex } from '../../../core/frames.js';
 
 // Big enough for the great blade: raised overhead it towers above the skull, swung it reaches ~40 px
 // in front. The body keeps its size and stays centred on the feet.
@@ -539,24 +543,34 @@ const frames = lazyPoses(FRAMES, i => draw(i));
 const hot = lazyPoses(FRAMES, i => draw(i, true));
 export function revenantPose(e) {
   if (e.stunT > 0) return 12;
+  const t = posTime(e.stateT);
   switch (e.state) {
-    case 'blinkOut': return (e.stateT || 0) < (e.blinkT || 0.34) * 0.5 ? 5 : 6;
+    case 'blinkOut': return t < posTime(e.blinkT) * 0.5 ? 5 : 6;
     case 'phase': return 5;
     case 'blinkIn': return 7;
     case 'slashWind': {
-      const f = (CUT_FRAMES[e.cut] || CUT_FRAMES.cleave).wind, k = (e.stateT || 0) / (e.windT || (e.hot ? 0.2 : 0.26));
+      const f = (CUT_FRAMES[e.cut] || CUT_FRAMES.cleave).wind, k = t / (posTime(e.windT) || (e.hot ? 0.2 : 0.26));
       if (f === CUT_FRAMES.cleave.wind) return k < 0.3 ? 13 : k < 0.55 ? RAISE : 8;
-      return f[Math.min(f.length - 1, Math.floor(k * f.length))];
+      return f[clampIndex(Math.floor(k * f.length), f.length)];
     }
-    case 'slash': { const f = (CUT_FRAMES[e.cut] || CUT_FRAMES.cleave).swing; return f[Math.min(f.length - 1, Math.floor(((e.stateT || 0) / (e.slashT || 0.2)) * f.length))]; }
+    case 'slash': { const f = (CUT_FRAMES[e.cut] || CUT_FRAMES.cleave).swing; return f[clampIndex(Math.floor((t / (posTime(e.slashT) || 0.2)) * f.length), f.length)]; }
     case 'aim': return 10;
     case 'beam': return 11;
-    case 'recover': { const f = (CUT_FRAMES[e.cut] || CUT_FRAMES.cleave).after; return e.after === 'slash' && (e.stateT || 0) < 0.14 ? f[0] : (e.stateT || 0) < 0.3 ? 15 : 4; }
-    default: return Math.abs(e.vx || 0) > 2 ? Math.floor((e.animT || 0) * 7) % 4 : 4;
+    case 'recover': { const f = (CUT_FRAMES[e.cut] || CUT_FRAMES.cleave).after; return e.after === 'slash' && t < 0.14 ? f[0] : t < 0.3 ? 15 : 4; }
+    default: return Math.abs(e.vx || 0) > 2 ? wrapIndex(posTime(e.animT) * 7, 4) : 4;
   }
 }
-FOES.wk_revenant = (g, e, world, t, life) =>
-  show(g, e.hot ? hot : frames, revenantPose(e), e, e.y + e.h, DH, life);
+// The sheet state/frame the Revenant draws (shared with the combat hurtbox, hitboxes.js).
+export function revenantSheetPose(e, opts = ENV_OPTS) {
+  if (showHit(e, opts)) return { state: 'hit', frame: 0 };
+  return { state: 'all', frame: revenantPose(e) };
+}
+FOES.wk_revenant = (g, e, world, t, life) => {
+  const p = revenantSheetPose(e);
+  return show(g, e.hot ? hot : frames, p.state === 'hit' ? 0 : p.frame, e, e.y + e.h, DH, life);
+};
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_revenant', (e) => revenantSheetPose(e));
 // The remains anchor: the sprite top sits 33 + OY px above the body centre (the feet are 15 below it).
 let deadHook = null;
 FOES.wk_revenant.dead = (g, e, world, t, life) =>

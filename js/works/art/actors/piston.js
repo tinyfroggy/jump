@@ -13,10 +13,12 @@
 // Frames (facing right, 46x40, feet on the bottom row):
 //   0-3 walk  4-5 windup (rears back, venting)  6 charge (rod rammed out)  7 stunned
 //   8 punch wind (crouched, rod up)  9 punch (rod thrown straight up)
+import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
-import { flicker } from '../../../core/flash.js';
 import { paintPad, P, poses, show, box, remains } from '../astra/cast.js';
+import { showHit, posTime } from './pose-clock.js';
+import { wrapIndex } from '../../../core/frames.js';
 
 const W = 50, H = 40, PAD = { left: 6, right: 6, top: 10, bottom: 0 }, DH = H + PAD.top + PAD.bottom;
 
@@ -138,19 +140,33 @@ function stoker(i) {
 }
 
 let frames;
-export function pistonPose(e) {
+// The frame index the Piston draws (shared with the combat hurtbox); Reduce Motion/Reduce Flashes
+// hold the wind-up key frame steady.
+export function pistonPose(e, opts = ENV_OPTS) {
   if (e.stunT > 0 && e.state !== 'stunned') return 7;
   if (e.state === 'stunned') return 7;
-  if (e.sm === 'up') return e.smT > 0.42 ? 9 : 8;
-  if (e.sm === 'upRec') return e.smT < 0.18 ? 9 : 8;
+  if (e.sm === 'up') return (e.smT || 0) > 0.42 ? 9 : 8;
+  if (e.sm === 'upRec') return (e.smT || 0) < 0.18 ? 9 : 8;
   if (e.state === 'charge') return 6;
-  if (e.state === 'windup') return ENV_OPTS.reduceMotion ? 4 : 4 + flicker(e.animT || 0, 14);
-  if (Math.abs(e.vx || 0) > 2) return Math.floor((e.animT || 0) * 8) % 4;
+  if (e.state === 'windup') return opts.reduceMotion || opts.reduceFlashes ? 4 : 4 + wrapIndex(posTime(e.animT) * 14, 2);
+  if (Math.abs(e.vx || 0) > 2) return wrapIndex(posTime(e.animT) * 8, 4);
   return 0;
 }
+export function pistonSheetPose(e, world, opts = ENV_OPTS) {
+  if (showHit(e, opts)) return { state: 'hit', frame: 0 };
+  const i = pistonPose(e, opts);
+  if (i < 4) return { state: 'walk', frame: i };
+  if (i <= 5) return { state: 'windup', frame: i - 4 };
+  if (i === 6) return { state: 'charge', frame: 0 };
+  if (i === 7) return { state: 'stunned', frame: 0 };
+  return { state: 'up', frame: i - 8 };
+}
+const pistonIndex = p => p.state === 'walk' ? p.frame : p.state === 'windup' ? 4 + p.frame : p.state === 'charge' ? 6
+  : p.state === 'stunned' ? 7 : 8 + p.frame;
 FOES.wk_piston = (g, e, world, t, life) => {
   if (!frames) return false;
-  return show(g, frames, pistonPose(e), e, e.y + e.h, DH, life);
+  const p = pistonSheetPose(e, world);
+  return show(g, frames, p.state === 'hit' ? 0 : pistonIndex(p), e, e.y + e.h, DH, life);
 };
 onInit(() => {
   frames = poses(10, stoker);
@@ -159,3 +175,6 @@ onInit(() => {
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 sheet('wk_piston', { group: 'foe', file: import.meta.url, hook: 'wk_piston', ...listSheet(() => frames, { walk: span(0, 3), windup: [4, 5], charge: [6], stunned: [7], up: [8, 9], hit: ['hit'] }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_piston', (e, world) => pistonSheetPose(e, world));

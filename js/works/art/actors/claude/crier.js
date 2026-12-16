@@ -3,10 +3,13 @@
 // drawing as a new enemy when the Astra cast became the default. The face behind the glass, the
 // hands pressed flat. Its mouth works faster and the pipe shakes during the 0.6 s telegraph; a hurt
 // flash whitens it.
+import { registerActorPose } from '../../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../../actors.js';
 import { P, paintPad, put, flashed, ink } from '../kit.js';
 import { loopFrame } from '../../../../core/frames.js';
 import { EXTRA } from '../../../foes/extra-tuning.js';
+import { ENV_OPTS } from '../../../../env/env.js';
+import { posTime } from '../pose-clock.js';
 
 // --- the Voice in the Conduit ---------------------------------------------------------------------
 // The glass is translucent (the niche shows through it); what is inside is not, and it is cold: a
@@ -64,24 +67,35 @@ onInit(() => {
   C.hurt = flashed(conduit({ m: 2, h: 1, bub: 5 })).canvas();
 });
 
+const CRIER_CALL_FRAMES = 48; // 4 mouths x 2 hand phases x 6 bubble heights
+// The sheet state/frame the Crier draws (shared with the combat hurtbox, hitboxes.js). All 48
+// breathing/call combinations are registered as the sheet's 'all' state.
+export function crierPose(e, opts = ENV_OPTS) {
+  if (e.hurtT > 0) return { state: 'hurt', frame: 0 };
+  const tele = EXTRA.crier.telegraph;
+  const warn = Number.isFinite(e.fireT) && e.fireT < tele && !(e.stunT > 0);
+  const wt = warn ? posTime(tele - e.fireT) : 0;
+  const at = posTime(e.animT);
+  const ph = (Number.isFinite(e.spawnX) ? e.spawnX : Number.isFinite(e.x) ? e.x : 0) * 0.013;
+  const m = warn ? loopFrame(wt, 14, 4) : loopFrame(at + ph / 2.5, 2.5, 4);
+  const h = warn ? 1 : loopFrame(at + ph / 0.5, 0.5, 2);
+  const bub = loopFrame(at + ph / 3, 3, 6);
+  return { state: 'all', frame: m * 12 + h * 6 + bub, warn, wt };
+}
 FOES.wk_crier = (g, e, world, t) => {
   if (!C) return false;
   const x = Math.round(e.x + e.w / 2), y = Math.round(e.y + e.h);
   if (e.hurtT > 0) { put(g, C.hurt, x, y, false, 14, 35); return true; }
   // The warning runs for the sim's own telegraph (EXTRA.crier.telegraph, ANIM-8), its frames on the
   // telegraph's own clock so it always starts on its first frame (ANIM-1).
-  const tele = EXTRA.crier.telegraph;
-  const warn = Number.isFinite(e.fireT) && e.fireT < tele && !(e.stunT > 0);
-  const wt = tele - e.fireT, at = e.animT;
-  // The phase offset keeps a row of criers out of step; a crier made without a spawn point (an
-  // editor or test foe) still draws (SPRITE-9).
-  const ph = (Number.isFinite(e.spawnX) ? e.spawnX : Number.isFinite(e.x) ? e.x : 0) * 0.013;
-  const m = warn ? loopFrame(wt, 14, 4) : loopFrame(at + ph / 2.5, 2.5, 4);
-  const h = warn ? 1 : loopFrame(at + ph / 0.5, 0.5, 2), bub = loopFrame(at + ph / 3, 3, 6);
-  put(g, C.f[m * 12 + h * 6 + bub], x, y, false, 14, 35);
+  const p = crierPose(e);
+  put(g, C.f[p.frame], x, y, false, 14, 35);
   return true;
 };
 
 // The sprite sheet for the art tools (SHEETS in ../../actors.js).
 // C.f[m * 12 + h * 6 + bub]: mouth m 0-3, head h 0-1, bubbles 0-5.
-sheet('wk_crier', { group: 'foe', file: import.meta.url, hook: 'wk_crier', ...listSheet(() => C && [...C.f, C.hurt], { call: [0, 12, 24, 36], warn: [6, 18, 30, 42], bubble: span(0, 5), hurt: [48] }, { anchor: { x: 14, y: 35, base: 'feet' } }) });
+sheet('wk_crier', { group: 'foe', file: import.meta.url, hook: 'wk_crier', ...listSheet(() => C && [...C.f, C.hurt], { all: span(0, CRIER_CALL_FRAMES - 1), call: [0, 12, 24, 36], warn: [6, 18, 30, 42], bubble: span(0, 5), hurt: [48] }, { anchor: { x: 14, y: 35, base: 'feet' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_crier', (e) => crierPose(e));

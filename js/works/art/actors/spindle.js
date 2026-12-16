@@ -1,5 +1,6 @@
 // The Spindle Weaver. A porcelain-masked arachnid reliquary that weaves three-lane needle volleys.
-import { FOES, FRAMES, lazyFrames, sheet, spriteSheet } from '../actors.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import {  FOES, FRAMES, lazyFrames, sheet, spriteSheet  } from '../actors.js';
 import { paint, paintPad, put, box, cord, P, ink, ice } from '../astra/cast.js';
 import { drawSprite } from '../../../core/art.js';
 import { ENV_OPTS } from '../../../env/env.js';
@@ -312,9 +313,12 @@ function drawSuspensionWeb(g, e, world, x, y, state) {
 
 // The aim and the volley play once over EXTRA.spindle.aim / .volley from their first frame.
 export const SPINDLE_ANIM = anim('spindle', { fps: { watch: 6, _: 11 }, once: { aim: 'aim', volley: 'volley' } });
+export function spindlePose(e) {
+  const state = e.stunT > 0 || e.grabbed ? 'spent' : (e.state || 'watch');
+  return { state, frame: poseFrame(e, state, SPINDLE_ANIM) };
+}
 FOES.wk_spindle = (g, e, world) => {
-  const state = e.stunT > 0 || e.grabbed ? 'spent' : e.state;
-  const i = poseFrame(e, state, SPINDLE_ANIM);
+  const { state, frame: i } = spindlePose(e);
   const x = Math.round(e.x + e.w / 2),
     y = Math.round(e.y + e.h / 2);
   drawSuspensionWeb(g, e, world, x, y, state);
@@ -522,3 +526,6 @@ FOES.wk_spindle.dead = (g, e, world, t, { deadT }) => {
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 sheet('wk_spindle', { group: 'foe', file: import.meta.url, hook: 'wk_spindle', ...spriteSheet(spindleSprite, { watch: 8, weave: 8, aim: 8, volley: 8, spent: 8 }, { anchor: { x: 48, y: 44, base: 'center' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_spindle', (e) => spindlePose(e));

@@ -1,6 +1,8 @@
-import { FOES } from '../../../chapter/enemies.js';
+import { FOES } from '../../../chapter/enemy-tuning.js';
 import { EXTRA } from '../../foes/extra-tuning.js';
 import { wrapIndex, onceFrame } from '../../../core/frames.js';
+import { ENV_OPTS } from '../../../env/env.js';
+import { showHit } from '../actors/pose-clock.js';
 
 const positive = value => Number.isFinite(value) && value > 0 ? value : 0;
 
@@ -41,6 +43,9 @@ export function trackerPose(e, player, reduced = false) {
 // stunned, the update lifts `fireT` back above the telegraph, so blocked sight needs no check here.
 // A shot adds one interval to `fireT`, which freezes high once sight is lost, so the recoil pose reads
 // its own 0.18s visual timer, `recoilT`, which the update counts down regardless of sight.
+// The Lookout's drawn sheet frame: the flashed hurt frame 6 (unless Reduce Flashes) or its pose.
+export function eyeSheetPose(e, opts = ENV_OPTS) { return showHit(e, opts) ? 6 : eyePose(e, opts.reduceMotion); }
+
 export function eyePose(e, reduced = false) {
   if (positive(e.hurtT) || positive(e.stunT)) return 5;
   if (positive(e.recoilT)) return 4;

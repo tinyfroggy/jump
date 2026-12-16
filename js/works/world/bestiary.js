@@ -16,7 +16,7 @@ import { REVENANT_GLYPH } from '../foes/revenant.js';
 import { OCULIST_GLYPH } from '../foes/oculist.js';
 import { CRUCIBLE_GLYPH } from '../foes/crucible.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
-import { pallbearerSprite } from '../art/actors/pallbearer.js';
+import { pallbearerSprite, pallbearerPose, STATES } from '../art/actors/pallbearer.js';
 import { ROOMS as AMBIENCE_ROOMS } from '../audio/ambience.js';
 
 export const BESTIARY = 'ZT';
@@ -45,7 +45,7 @@ const H = 17, PEN = 18, START = 12, CELL = 30; // rows; columns per pen; start a
 const FLOOR = H - 2, WALL = 3, AIR_ROW = FLOOR - 5;
 
 // --- the Pallbearer preview ----------------------------------------------------------------------
-const STATES = { rest: 6, awaken: 10, cry: 10, sink: 10 }; // frames per second; 8 frames each
+// STATES (frames per second; 8 frames each) lives with the actor art (pallbearer.js).
 const NEAR = 120, FAR = 170; // px between centres: wakes inside NEAR, sinks beyond FAR
 registerEnemyKind('wk_pallbearer', {
   w: 44, h: 40, hp: 12, anchored: true, contact: false,
@@ -64,10 +64,8 @@ registerEnemyKind('wk_pallbearer', {
     else if (pb.state === 'sink' && done) go('rest');
   },
   render(g, e) {
-    const pb = e.pb || { state: 'rest', t: 0 };
-    const n = Math.floor(pb.t * STATES[pb.state]);
-    const i = pb.state === 'awaken' || pb.state === 'sink' ? Math.min(7, n) : n % 8;
-    const img = pallbearerSprite(e.hurtT > 0 ? 'cry' : pb.state, e.hurtT > 0 ? 3 : i);
+    const pose = pallbearerPose(e);
+    const img = pallbearerSprite(pose.state, pose.frame);
     g.save();
     g.translate(Math.round(e.x + e.w / 2), Math.round(e.y + e.h));
     if (e.dir < 0) g.scale(-1, 1);

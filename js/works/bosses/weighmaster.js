@@ -28,6 +28,7 @@ import { fireHostile } from '../../entities/hostile.js';
 import { registerBoss } from './registry.js';
 import { fire, gold, milk } from '../../core/palette.js';
 import { ENV_OPTS } from '../../env/env.js';
+import { POSE_TUNING } from './pose-tuning.js';
 import { loopFrame, onceFrame } from '../../core/frames.js';
 import {
   arenaOf, wellInside, addPart, place, overlaps, burst, clang, spawnAdds, tendAdds, dropAdds,
@@ -41,10 +42,10 @@ export const WM = {
   rest: [0.55, 0.35],
   walk: { speed: [46, 62], time: [1.0, 0.8] },
   // reach: how far in front of his feet the coal pan lands (px); wave: the rolling coal's box.
-  tithe: { tele: [0.85, 0.65], slam: 0.16, reach: 49, pan: { w: 28, h: 16 }, speed: [185, 230], spent: [1.8, 1.4], rise: 0.45, back: [false, true] },
+  tithe: { tele: [0.85, 0.65], slam: POSE_TUNING.weighmaster.titheSlam, reach: 49, pan: { w: 28, h: 16 }, speed: [185, 230], spent: [1.8, 1.4], rise: 0.45, back: [false, true] },
   wave: { w: 22, h: 18 },
   skulls: { tele: [0.65, 0.55], n: [3, 5], gap: [0.36, 0.26], speed: [135, 160], after: 0.45 },
-  stomp: { hug: 0.6, near: 44, tele: [0.6, 0.5], reach: 76, h: 12, hot: 0.16, after: 0.35 },
+  stomp: { hug: 0.6, near: 44, tele: [0.6, 0.5], reach: 76, h: 12, hot: POSE_TUNING.weighmaster.stompHot, after: 0.35 },
   // Attack order per phase (cycles forever). The stomp interrupts a rest or a walk.
   order: [['tithe', 'walk', 'skulls', 'walk'], ['tithe', 'skulls', 'walk', 'tithe', 'walk']],
   adds: [null, ['wk_salvager', 1]], // called in when the phase starts
@@ -316,21 +317,7 @@ function syncBody(st) { place(st.body, st.bx, st.A.floorY - WM.body.h / 2 + (st.
 // The art state for a frame: { pose, i } with pose one of the actor art's states. Every pose runs
 // from its state-local clock (st.t), so telegraphs start on frame 0 (ANIM-1), and the slam plays
 // all 8 frames (0..7) across its strike (ANIM-9).
-export function poseOf(st, t) {
-  const local = Number.isFinite(st.t) ? st.t : Number.isFinite(t) ? t : 0;
-  switch (st.state) {
-    case 'walk': return { pose: 'walk', i: loopFrame(local, 10, 8) };
-    case 'tithe_tele': case 'skull_tele': return { pose: 'weigh', i: loopFrame(local, 10, 8) };
-    case 'slam': return { pose: 'slam', i: onceFrame(local, WM.tithe.slam, 8) };
-    case 'spent': case 'dying': return { pose: 'spent', i: loopFrame(local, 10, 8) };
-    case 'dead': return { pose: 'spent', i: 0 };
-    case 'rise': return { pose: 'idle', i: loopFrame(local, 10, 8) };
-    case 'stomp_tele': return { pose: 'walk', i: 2 };
-    case 'stomp': return { pose: 'slam', i: onceFrame(local, WM.stomp.hot, 8) };
-    case 'skull_fire': return { pose: 'idle', i: loopFrame(local, 10, 8) };
-    default: return { pose: 'idle', i: loopFrame(local, 10, 8) };
-  }
-}
+export { weighmasterPoseOf as poseOf } from '../art/actors/boss-pose.js';
 
 // --- drawing (world space) ----------------------------------------------------------------------
 // Telegraphs under the body ('under'), waves and the shock over it ('over'). Shared with the art.

@@ -3,7 +3,8 @@
 // its body is an open book whose pages are teeth. Drawn facing right (flipped to face left),
 // 156 x 140, feet at (74, 136). Frames bake lazily and warm up in idle time (warm.js, R7-3),
 // never on the drawn frame, so entering the Scriptorium never stalls. Also draws the telegraphs and the Ink Echo (renderFx, drawLookEcho).
-import { BOSSES, FRAMES, lazyFrames, sheet, spriteSheet } from '../actors.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import {  BOSSES, FRAMES, lazyFrames, sheet, spriteSheet  } from '../actors.js';
 import { put, flashed } from './kit.js';
 import { px, pxPad, bake, ink, IRON, BRASS, BONE, CRIM, PORC, HEART, NIGHT, VIOL, gold, milk, fire, ICE } from './kit2.js';
 import { makeFrameWarmer } from './warm.js';
@@ -219,3 +220,7 @@ BOSSES.scrivener = (g, world, st, t) => {
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 sheet('scrivener', { group: 'boss', file: import.meta.url, hook: 'scrivener', ...spriteSheet((s, i) => frame(s, i), Object.fromEntries(STATES.map(s => [s, 8])), { anchor: { x: 74, y: ANCHOR_Y, base: 'feet', dy: -53 }, warmExtra: (s, i) => frame(s, i, true) }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('sc_body', (e, world) => { const f = poseOf(e.boss, (world && world.t) || 0); return { state: f.pose, frame: f.i }; });
+registerActorPose('sc_head', (e, world) => { const f = poseOf(e.boss, (world && world.t) || 0); return { state: f.pose, frame: f.i }; });

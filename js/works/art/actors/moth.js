@@ -1,7 +1,8 @@
 // The Ink Nautilus (District C — The Registry). An original abyssal cephalopod-reliquary with a
 // chambered verdigris-and-bone spiral shell, pulsing brass ink-siphon, cyclopean astrolabe eye,
 // and six sinuous tentacles tipped with gilded calligraphy nibs.
-import { FOES, FRAMES, lazyFrames, sheet, spriteSheet } from '../actors.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import {  FOES, FRAMES, lazyFrames, sheet, spriteSheet  } from '../actors.js';
 import { paint, paintPad, put, box, cord, P, ink, fire, ice } from '../astra/cast.js';
 import { drawSprite } from '../../../core/art.js';
 import { ENV_OPTS } from '../../../env/env.js';
@@ -316,9 +317,12 @@ FRAMES.wk_nautilus_glob_returned = lazyFrames(4, i => globFrame(i, true));
 
 // The seal and the burst play once over EXTRA.moth.seal / .burst from their first frame.
 export const MOTH_ANIM = anim('moth', { fps: { watch: 7, _: 13 }, once: { seal: 'seal', burst: 'burst' } });
+export function mothPose(e) {
+  const state = e.stunT > 0 || e.grabbed ? 'spent' : (e.state || 'watch');
+  return { state, frame: poseFrame(e, state, MOTH_ANIM) };
+}
 FOES.wk_moth = (g, e) => {
-  const state = e.stunT > 0 || e.grabbed ? 'spent' : e.state;
-  const i = poseFrame(e, state, MOTH_ANIM);
+  const { state, frame: i } = mothPose(e);
   const x = Math.round(e.x + e.w / 2),
     y = Math.round(e.y + e.h / 2);
   put(g, mothSprite(state, i), x, y, (e.dir || 1) < 0, X, ANCHOR_Y);
@@ -455,3 +459,6 @@ FOES.wk_moth.dead = (g, e, world, t, { deadT }) => {
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 sheet('wk_moth', { group: 'foe', file: import.meta.url, hook: 'wk_moth', ...spriteSheet(mothSprite, { watch: 8, flutter: 8, seal: 8, burst: 8, spent: 8 }, { anchor: { x: X, y: ANCHOR_Y, base: 'center' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_moth', (e) => mothPose(e));

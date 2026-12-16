@@ -1,6 +1,7 @@
 // The Ink Reaver (District C — The Registry). A grounded verdigris-bronze spectral archivist-executioner
 // wielding a barbed Quill-Glaive that unleashes lunging cleaves and staggered Ink-Crescent waves.
-import { FOES, FRAMES, lazyFrames, sheet, spriteSheet } from '../actors.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import {  FOES, FRAMES, lazyFrames, sheet, spriteSheet  } from '../actors.js';
 import { paint, paintPad, put, box, cord, P, ink, ice } from '../astra/cast.js';
 import { drawSprite } from '../../../core/art.js';
 import { ENV_OPTS } from '../../../env/env.js';
@@ -324,9 +325,12 @@ FRAMES.wk_reaver_crescent_returned = lazyFrames(4, i => crescentFrame(i, true));
 
 // The poise and the cleave play once over EXTRA.reaver.poise / .cleave from their first frame.
 export const REAVER_ANIM = anim('reaver', { fps: { stalk: 13, _: 7 }, once: { poise: 'poise', cleave: 'cleave' } });
+export function reaverPose(e) {
+  const state = e.stunT > 0 || e.grabbed ? 'recover' : (e.state || 'watch');
+  return { state, frame: poseFrame(e, state, REAVER_ANIM) };
+}
 FOES.wk_reaver = (g, e) => {
-  const state = e.stunT > 0 || e.grabbed ? 'recover' : e.state;
-  const i = poseFrame(e, state, REAVER_ANIM);
+  const { state, frame: i } = reaverPose(e);
   const cx = Math.round(e.x + e.w / 2),
     bottom = Math.round(e.y + e.h);
   put(g, reaverSprite(state, i), cx, bottom, e.dir < 0, X, Y);
@@ -435,3 +439,6 @@ FOES.wk_reaver.dead = (g, e, world, t, { deadT }) => {
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 sheet('wk_reaver', { group: 'foe', file: import.meta.url, hook: 'wk_reaver', ...spriteSheet(reaverSprite, { watch: 8, stalk: 8, poise: 8, cleave: 8, recover: 8 }, { anchor: { x: 52, y: 86, base: 'feet' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_reaver', (e) => reaverPose(e));

@@ -16,9 +16,12 @@
 // eyes (milk) and the seam brightens to milk: a burst now will throw you. States: breathe (4
 // swell levels), ready (in reach), hurt (milk flash). Dead/regrowing is not drawable (renderEnemy
 // skips dead foes): see the hook request in dist/mv04/notes/actors.md.
+import { registerActorPose } from '../../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../../actors.js';
 import { P, paintPad, flashed, put, box, ink, gold, milk } from '../kit.js';
 import { clampIndex } from '../../../../core/frames.js';
+import { ENV_OPTS } from '../../../../env/env.js';
+import { posTime } from '../pose-clock.js';
 
 const W = 28, H = 46, CX = 14, CY = 18; // CY: sack centre = hitbox centre
 
@@ -81,6 +84,13 @@ onInit(() => {
   F.hurt = flashed(carrier(3, true)).canvas();
 });
 
+// The sheet state/frame the Hanged draws (shared with the combat hurtbox, hitboxes.js).
+export function hangedPose(e, opts = ENV_OPTS) {
+  if (e.hurtT > 0) return { state: 'hurt', frame: 0 };
+  const s = Math.sin(posTime(e.animT) * 2.4), k = clampIndex(Math.round((s + 1) * 1.5), 4);
+  const ready = e.state === 'shiver' || e.state === 'fall' || e.state === 'low';
+  return ready ? { state: 'ready', frame: k } : { state: 'idle', frame: k };
+}
 FOES.wk_hanged = (g, e, world) => {
   if (!F) return false;
   const x = e.x + e.w / 2, y = e.y + e.h / 2;
@@ -98,13 +108,15 @@ FOES.wk_hanged = (g, e, world) => {
       box(g, P.s, x - 2, top, 5, 2);
     }
   }
-  // swell follows the sim's own breathing (y = spawnY + sin(animT*2.4)*1.5)
-  const s = Math.sin(e.animT * 2.4), k = clampIndex(Math.round((s + 1) * 1.5), 4);
-  const ready = e.state === 'shiver' || e.state === 'fall' || e.state === 'low';
-  const img = e.hurtT > 0 ? F.hurt : (ready ? F.ready : F.idle)[k];
+  // The swell follows the sim's own breathing (y = spawnY + sin(animT*2.4)*1.5).
+  const p = hangedPose(e);
+  const img = p.state === 'hurt' ? F.hurt : (p.state === 'ready' ? F.ready : F.idle)[p.frame];
   put(g, img, x, y, false, CX, CY + 2);
   return true;
 };
 
 // The sprite sheet for the art tools (SHEETS in ../../actors.js).
 sheet('wk_hanged', { group: 'foe', file: import.meta.url, hook: 'wk_hanged', ...listSheet(() => F && [...F.idle, ...F.ready, F.hurt], { idle: span(0, 3), ready: span(4, 7), hurt: [8] }, { anchor: { x: 14, y: 20, base: 'center' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_hanged', (e) => hangedPose(e));
