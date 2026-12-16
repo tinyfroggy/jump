@@ -7,6 +7,7 @@ import { FOES } from '../../../js/chapter/enemies.js';
 import { createEnemy } from '../../../js/entities/enemy.js';
 import { STEP } from '../../support/harness.mjs';
 import { worksSim, col, FEET } from '../../support/works-kit.mjs';
+import { SMART2 } from '../../../js/works/foes/smart2.js';
 
 const foe = (overrides = {}) => ({
   animT: 0, hurtT: 0, stunT: 0, grabbed: false, grounded: true,
@@ -84,13 +85,16 @@ test('reduced motion holds eye animation while retaining telegraph, recoil and i
 });
 
 // The real sentry update drives `fireT`, so these poses are checked against it, not a hand-set timer.
+// The Works Lookout (js/works/foes/smart2.js) waits out its first cooldown, gazes, locks, then fires:
+// the runs below last that long plus half a second, read from its tuning rather than pinned.
+const FIRST_SHOT = Math.ceil((SMART2.eye.firstCool + SMART2.eye.gaze + SMART2.eye.lock + 0.5) / STEP);
 function sentryRun() {
   const s = worksSim('ZF');
   const eye = createEnemy({ kind: 'wk_eye', x: col(16), bottom: FEET - 24 });
   s.world.enemies.push(eye);
   s.at(4);
   const poses = [];
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < FIRST_SHOT; i++) {
     s.step(1);
     poses.push({ pose: eyePose(eye), fireT: eye.fireT });
   }
@@ -115,7 +119,7 @@ test('a real sentry that loses sight right after firing still ends its recoil in
   s.world.enemies.push(eye);
   s.at(4);
   let fired = false;
-  for (let i = 0; i < 300 && !fired; i++) { s.step(1); fired = eyePose(eye) === 4; }
+  for (let i = 0; i < FIRST_SHOT && !fired; i++) { s.step(1); fired = eyePose(eye) === 4; }
   assert.ok(fired, 'it fired');
   s.world.level.raycast = () => true; // sight lost the moment the shot leaves
   assert.ok(eye.fireT > FOES.sentry.interval - 0.2, 'the timer froze high');
