@@ -1,6 +1,7 @@
 // MV-04 actors: the drawing kit shared by every actor module. Sprites are painted into a plain
-// pixel buffer (Bits), outlined and flashed in JS, then baked once into canvases (onInit). Nothing
-// here reads the simulation or calls Math.random: the same inputs always give the same pixels, in
+// pixel buffer (Bits), outlined and flashed in JS, then baked once into canvases (onInit with an
+// explicit module key). Nothing here reads the simulation or calls Math.random: the same inputs
+// always give the same pixels, in
 // the browser and in the Node tests (where canvases are inert stubs).
 import { makeCanvas } from '../../../core/art.js';
 import { bakeBits } from '../pixel-bake.js';

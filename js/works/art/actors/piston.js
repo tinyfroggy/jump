@@ -168,13 +168,13 @@ FOES.wk_piston = (g, e, world, t, life) => {
   const p = pistonSheetPose(e, world);
   return show(g, frames, p.state === 'hit' ? 0 : pistonIndex(p), e, e.y + e.h, DH, life);
 };
-onInit(() => {
+onInit('piston', () => {
   frames = poses(10, stoker);
   FOES.wk_piston.dead = remains(frames[7], 40);
 });
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
-sheet('wk_piston', { group: 'foe', file: import.meta.url, hook: 'wk_piston', ...listSheet(() => frames, { walk: span(0, 3), windup: [4, 5], charge: [6], stunned: [7], up: [8, 9], hit: ['hit'] }) });
+sheet('wk_piston', { group: 'foe', init: 'piston', file: import.meta.url, hook: 'wk_piston', ...listSheet(() => frames, { walk: span(0, 3), windup: [4, 5], charge: [6], stunned: [7], up: [8, 9], hit: ['hit'] }) });
 
 // Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
 registerActorPose('wk_piston', (e, world) => pistonSheetPose(e, world));

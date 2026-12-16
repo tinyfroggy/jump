@@ -61,13 +61,13 @@ FOES.wk_carrier = (g, e, world, t, life) => {
   const i = p.state === 'hit' ? 0 : (p.state === 'ready' ? 4 : 0) + p.frame;
   return show(g, frames, i, e, y, 16, life, false);
 };
-onInit(() => {
+onInit('carrier', () => {
   frames = poses(8, porter);
   FOES.wk_carrier.dead = remains(frames[0], 16, cable);
 });
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
-sheet('wk_carrier', { group: 'foe', file: import.meta.url, hook: 'wk_carrier', ...listSheet(() => frames, { breathe: span(0, 3), ready: span(4, 7), hit: ['hit'] }, { anchor: { x: 16, y: 16, base: 'center' } }) });
+sheet('wk_carrier', { group: 'foe', init: 'carrier', file: import.meta.url, hook: 'wk_carrier', ...listSheet(() => frames, { breathe: span(0, 3), ready: span(4, 7), hit: ['hit'] }, { anchor: { x: 16, y: 16, base: 'center' } }) });
 
 // Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
 registerActorPose('wk_carrier', (e, world) => carrierPose(e, world));
