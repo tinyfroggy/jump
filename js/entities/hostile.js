@@ -10,6 +10,7 @@ import { DEFLECT, PLAYER_HIT } from '../tuning.js';
 import { ART, frameOf, drawSprite } from '../core/art.js';
 import { center, norm, rand } from '../core/math.js';
 import { play } from '../core/audio.js';
+import { shotHit } from '../world/level.js';
 import { inSlashArc, deflectWindowOpen, onDeflect } from '../abilities/sword.js';
 import { damageEnemy, pushEnemy } from './enemy.js';
 
@@ -87,9 +88,8 @@ export function updateHostiles(world, dt) {
       const nx = o.x + o.vx * dt / n, ny = o.y + o.vy * dt / n;
       // Swept segment test, not a point sample at the substep end: a shot
       // clipping a tile corner between samples must still hit it (P3-2 sibling).
-      const hit = !o.ghost && (typeof world.level.segmentHit === 'function'
-        ? world.level.segmentHit(o.x, o.y, nx, ny)
-        : (world.level.isSolidAt(nx, ny) ? { x: nx, y: ny } : null));
+      // Below the room is solid for shots (GAMEPLAY-1): see shotHit in world/level.js.
+      const hit = !o.ghost && shotHit(world.level, o.x, o.y, nx, ny);
       if (hit) {
         o.dead = true;
         o.x = hit.x; o.y = hit.y;
