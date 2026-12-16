@@ -22,6 +22,16 @@ printf '%s\n' "$refs" | while read -r local_ref local_sha remote_ref remote_sha;
     case "$local_sha" in *[!0]*) ;; *)
       echo "JUMP: deleting 'pr-pictures' is not allowed. Only add files to it (see AGENTS.md)." >&2; exit 1 ;;
     esac
+    # Add-only means fast-forward only (D7-2): the remote tip must already be an
+    # ancestor of what is pushed, or the push would rewrite shared picture
+    # history. An all-zero remote sha is a brand-new branch and always passes; a
+    # remote tip this copy does not have cannot be proved an ancestor, so it is
+    # refused too. Fetch the branch first, then push on top of it.
+    pp_remote="$remote_sha"
+    case "$pp_remote" in *[!0]*) ;; *) pp_remote="" ;; esac
+    if [ -n "$pp_remote" ] && ! git merge-base --is-ancestor "$pp_remote" "$local_sha" 2>/dev/null; then
+      echo "JUMP: rewriting 'pr-pictures' is not allowed. It is add-only: fetch it and push on top of its current tip (see AGENTS.md)." >&2; exit 1
+    fi
   fi
   case "$local_sha" in *[!0]*) ;; *) continue ;; esac   # deleting a branch
   case "$remote_ref" in refs/heads/pr-pictures) continue ;; refs/heads/*) ;; *) continue ;; esac
