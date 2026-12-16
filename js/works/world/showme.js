@@ -22,6 +22,7 @@ import { ROOMS as AMBIENCE_ROOMS } from '../audio/ambience.js';
 const BOSS_META = {
   counterweight: { name: 'The Counterweight', group: 'boss', source: 'B6', order: 0 },
   registrar: { name: 'The Registrar', group: 'boss', source: 'C8', order: 1 },
+  vesper: { name: 'The Vesper Regent', group: 'boss', source: 'C13', order: 2 },
   weighmaster: { name: 'The Weighmaster', group: 'mini', source: 'A13', order: 10 },
   matron: { name: 'The Stitch Matron', group: 'mini', source: 'B13', order: 11 },
   abbess: { name: 'The Cog Abbess', group: 'mini', source: 'C13', order: 12 },

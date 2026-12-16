@@ -1,0 +1,187 @@
+// The Vesper Regent. The mask and robe take hits, the wings are harmless.
+// Every cast locks its geometry once. The painter reads those same lanes.
+import { play } from '../../core/audio.js';
+import { center, approach } from '../../core/math.js';
+import { registerEnemyKind } from '../../entities/enemy.js';
+import { fireHostile } from '../../entities/hostile.js';
+import { registerBoss } from './registry.js';
+import { addPart, arenaOf, banner, burst, clearEnemyShots, drawBossBar, overlaps, place, wellInside } from './counterweight.js';
+import { renderVesper, drawSeed } from '../art/actors/vesper.js';
+
+const phases = [
+  { name: 'Silk', order: ['fan', 'rush', 'rain', 'bloom'] },
+  { name: 'Glass', order: ['shears', 'bloom', 'rush', 'tide', 'rain'] },
+  { name: 'Coronation', order: ['eclipse', 'tide', 'fan', 'shears', 'rush', 'rain', 'bloom'] },
+];
+const colors = ['#95c2aa', '#df6657', '#ffe295', '#438587'];
+const health = 120;
+const clamp = (x, a, b) => Math.max(a, Math.min(x, b));
+
+function enter(s, state) {
+  s.state = state;
+  s.t = 0;
+}
+
+function create(world, run, info) {
+  const A = arenaOf(world, info);
+  const s = {
+    name: 'vesper', info, A, x: A.kx, y: A.floorY - 60,
+    active: false, defeated: false, hp: health, max: health, phase: 1,
+    state: 'dormant', time: 0, t: 0, flash: 0, step: 0, move: null,
+  };
+  s.body = addPart(world, 'vs_regent', s.x, s.y, { boss: s });
+  return s;
+}
+
+registerEnemyKind('vs_regent', {
+  w: 30, h: 66, hp: Infinity, anchored: true,
+  init(e) { e.contact = false; },
+  update() {},
+  render() {},
+  block(world, e, amount) {
+    const s = e.boss;
+    if (!s?.active || s.state === 'molt' || s.state === 'intro' || !(amount > 0)) return true;
+    const floor = health * (3 - s.phase) / 3;
+    s.hp = Math.max(floor, s.hp - (e.hitBy === 'reflect' ? 5 : amount));
+    s.flash = 0.055;
+    if (s.hp > floor) return false;
+
+    clearEnemyShots(world);
+    s.move = null;
+    burst(world, s.x, s.y, 28, colors, 130);
+    world.effects.addShake(3);
+    if (s.hp === 0) {
+      s.active = false;
+      s.defeated = true;
+      e.dead = true;
+      e.respawnT = Infinity;
+      enter(s, 'dying');
+      play('explosion', { e });
+    } else {
+      s.phase++;
+      s.step = 0;
+      enter(s, 'molt');
+      play('portal', { e });
+      banner(world, 'THE VESPER REGENT', s.phase === 2 ? 'Glass · Slip between the seams' : 'Coronation · Jump the horizon', 1.35);
+    }
+    return false;
+  },
+});
+
+function lock(s, pc) {
+  const { left, right, floorY } = s.A;
+  const order = phases[s.phase - 1].order;
+  s.move = order[s.step++ % order.length];
+  s.wind = 0.86 - 0.09 * (s.phase - 1);
+  s.from = s.x;
+  s.target = clamp(pc.x, left + 12, right - 12);
+  s.end = clamp(pc.x + (pc.x < s.x ? -72 : 72), left + 84, right - 84);
+  // If the wall blocks the charge, cross back into the arena instead.
+  if (Math.abs(s.end - s.x) < 42) s.end = s.x + (s.x < s.A.kx ? 128 : -128);
+  s.angle = Math.atan2(pc.y - s.y, pc.x - s.x);
+  s.lanes = [];
+  s.angles = [];
+  if (s.move === 'fan' || s.move === 'bloom') {
+    const ring = s.move === 'bloom';
+    const n = ring ? 8 + s.phase * 2 : 3 + s.phase * 2;
+    for (let i = 0; i < n; i++) {
+      s.angles.push(s.angle + (ring ? i * Math.PI * 2 / n : (i - (n - 1) / 2) * 0.24));
+    }
+  } else if (s.move === 'rain' || s.move === 'shears') {
+    const rain = s.move === 'rain';
+    const count = rain ? s.phase + 1 : 1;
+    for (let i = -count; i <= count; i++) {
+      const x = s.target + i * (rain ? 42 : 64);
+      if (x > left && x < right) s.lanes.push(x);
+    }
+  } else if (s.move === 'eclipse') {
+    s.lineY = clamp(pc.y, floorY - 190, floorY - 9);
+  }
+  enter(s, 'wind');
+  play('enemyCharge', { e: s.body, dur: s.wind });
+}
+
+function fire(world, s) {
+  enter(s, 'strike');
+  s.hit = false;
+  s.duration = s.move === 'rush' ? 0.38 : s.move === 'shears' ? 0.34 : 0.25;
+  const speed = 112 + s.phase * 17;
+  function seed(x, y, vx, vy) {
+    fireHostile(world, s.body, x, y, vx, vy, 4, { r: 4, damage: 1, draw: drawSeed, burstColors: colors });
+  }
+  for (const a of s.angles) seed(s.x, s.y, speed * Math.cos(a), speed * Math.sin(a));
+  if (s.move === 'rain') {
+    for (const x of s.lanes) seed(x, s.A.floorY - 212, 0, speed + 42);
+  } else if (s.move === 'tide') {
+    for (const d of [-1, 1]) {
+      for (let j = 0; j < 3; j++) seed(s.x, s.A.floorY - 6 - j * 9, d * (speed + 44 - j * 14), 0);
+    }
+  }
+  if (!s.angles.length) play('slash', { e: s.body });
+  burst(world, s.x, s.y, 10, colors, 90, 0.28);
+}
+
+function strike(world, s) {
+  const p = world.player, floor = s.A.floorY;
+  let hit = false;
+  if (s.move === 'rush') {
+    const k = Math.min(1, s.t / s.duration);
+    s.x = s.from + (s.end - s.from) * k * (2 - k);
+    hit = overlaps(p, s.x - 16, floor - 40, 32, 40);
+  } else if (s.move === 'shears') {
+    hit = s.lanes.some(x => overlaps(p, x - 8, floor - 210, 16, 210));
+  } else if (s.move === 'eclipse') {
+    hit = overlaps(p, s.A.left, s.lineY - 6, s.A.width, 12);
+  }
+  if (hit && !s.hit) {
+    s.hit = true;
+    world.damagePlayer(1, s.x, s.y, 'vesper');
+  }
+  if (s.t >= s.duration) {
+    enter(s, 'hunt');
+    s.move = null;
+  }
+}
+
+function update(world, s, dt) {
+  s.t += dt;
+  s.time += dt;
+  s.flash = Math.max(0, s.flash - dt);
+  const pc = center(world.player);
+  if (s.defeated) {
+    if (s.state === 'dying' && s.t >= 0.55) enter(s, 'dead');
+    return;
+  }
+  if (!s.active) {
+    if (!wellInside(world, s.info, s.A, 3)) return;
+    s.active = true;
+    enter(s, 'intro');
+    banner(world, 'THE VESPER REGENT', 'Strike the mask. Return the seeds.', 1.7);
+    play('portal', { e: s.body });
+  }
+  if (s.state === 'intro' || s.state === 'molt') {
+    if (s.t >= 1.05) enter(s, 'hunt');
+  } else if (s.state === 'hunt') {
+    const dx = pc.x - s.x;
+    const speed = 105 + 24 * s.phase;
+    const side = Math.sign(dx) || 1;
+    const target = clamp(pc.x - side * 76, s.A.left + 84, s.A.right - 84);
+    s.x = approach(s.x, target, speed * dt);
+    s.y = approach(s.y, clamp(pc.y - 41 + Math.sin(s.time * 4) * 5, s.A.floorY - 160, s.A.floorY - 47), 100 * dt);
+    if (s.t >= 0.82 - 0.1 * s.phase) lock(s, pc);
+  } else if (s.state === 'wind') {
+    if (s.move === 'rush') s.y = approach(s.y, s.A.floorY - 36, 220 * dt);
+    if (s.move === 'rain' || s.move === 'shears') s.y = approach(s.y, s.A.floorY - 92, 120 * dt);
+    if (s.t >= s.wind) fire(world, s);
+  } else if (s.state === 'strike') strike(world, s);
+  place(s.body, s.x, s.y);
+}
+
+registerBoss('vesper', {
+  create, update, defeated: s => s.defeated, render: renderVesper,
+  title: 'THE VESPER REGENT FALLS', subtitle: 'The last thread comes loose',
+  drawBar(ctx, world, s, view) {
+    if (s.active) drawBossBar(ctx, view, 'VESPER REGENT · ' + phases[s.phase - 1].name.toUpperCase(),
+      s.hp / health, s.phase, 3, s.state !== 'intro' && s.state !== 'molt');
+  },
+});

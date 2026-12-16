@@ -1,0 +1,129 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { worksSim, works } from '../../support/works-kit.mjs';
+import { damageEnemy } from '../../../js/entities/enemy.js';
+import { installShowMeArena, showMeRoster } from '../../../js/works/world/showme.js';
+import { vesperSprite } from '../../../js/works/art/actors/vesper.js';
+
+function arena() {
+  const sim = worksSim(null);
+  const item = showMeRoster().find(r => r.boss === 'vesper');
+  assert.equal(item.group, 'boss');
+  works.devEnterRoom(sim.world, installShowMeArena(item));
+  sim.run.showMe = item;
+  sim.step(150);
+  const { st, impl } = sim.run.boss;
+  assert.equal(st.state, 'hunt');
+  return { sim, world: sim.world, st, impl };
+}
+
+test('Vesper Regent locks each cast, telegraphs all seven moves and keeps its wing clearance', () => {
+  const { world, st, impl } = arena();
+  const seen = new Set();
+  world.damagePlayer = () => {};
+  const g = document.createElement('canvas').getContext('2d');
+  for (const phase of [1, 2, 3]) {
+    assert.equal(st.phase, phase);
+    let lock;
+    for (let i = 0; i < 2400; i++) {
+      const state = st.state;
+      impl.update(world, st, 1 / 120);
+      assert.ok(st.x >= st.A.left + 84 && st.x <= st.A.right - 84);
+      if (state !== 'wind' && st.state === 'wind') {
+        assert.ok(st.wind >= 0.5);
+        lock = [st.end, st.lineY, ...st.angles, ...st.lanes];
+        world.player.x = world.player.x < 300 ? 390 : 180;
+        impl.render(g, world, st);
+      }
+      if (state === 'wind' && st.state === 'strike') {
+        assert.deepEqual([st.end, st.lineY, ...st.angles, ...st.lanes], lock);
+        seen.add(st.move);
+        impl.render(g, world, st);
+      }
+    }
+    damageEnemy(world, st.body, st.max, 'sword');
+    assert.equal(world.hostiles.length, 0);
+    if (phase < 3) {
+      assert.equal(st.state, 'molt');
+      const hp = st.hp;
+      damageEnemy(world, st.body, st.max, 'sword');
+      assert.equal(st.hp, hp, 'no skipping phases');
+    }
+  }
+  assert.deepEqual(seen, new Set(['rain', 'fan', 'bloom', 'tide', 'rush', 'shears', 'eclipse']));
+  assert.equal(vesperSprite(2), vesperSprite(2));
+});
+
+test('Vesper Regent rewards deflections, clears the arena and can be fought again', () => {
+  const { sim, world, st } = arena();
+  st.body.hitBy = 'reflect';
+  damageEnemy(world, st.body, 1, 'reflect');
+  st.body.hitBy = null;
+  assert.equal(st.hp, st.max - 5);
+  for (let i = 0; i < 3; i++) {
+    damageEnemy(world, st.body, st.max, 'sword');
+    sim.step(145);
+  }
+  assert.equal(st.body.dead, true);
+  assert.equal(sim.run.ui?.won, true);
+  assert.equal(sim.run.complete, false);
+  const retry = arena().st;
+  assert.equal(retry.hp, retry.max);
+  assert.equal(retry.phase, 1);
+});
+
+test('Vesper Regent beams allow a dodge and only hit once per cast', () => {
+  const { world, st, impl } = arena();
+  let hits = 0;
+  world.damagePlayer = () => hits++;
+  for (const move of ['shears', 'eclipse']) {
+    const p = world.player;
+    Object.assign(st, { state: 'strike', move, t: 0, duration: 0.3, hit: false,
+      lanes: [p.x + 4], lineY: p.y + 5 });
+    const { x, y } = p;
+    p.x += 50;
+    p.y -= 50;
+    impl.update(world, st, 1 / 120);
+    assert.equal(st.hit, false);
+    Object.assign(p, { x, y });
+    for (let i = 0; i < 12; i++) impl.update(world, st, 1 / 120);
+    assert.equal(st.hit, true);
+  }
+  assert.equal(hits, 2);
+});
+
+// Drive the same movement, aim, sword and fire inputs available in the arena.
+function duel(sim, tick) {
+  const { input, world } = sim;
+  const p = world.player, s = world.works.boss.st;
+  const dx = s.x - p.x - 6, dy = s.y - p.y - 7;
+  const casting = s.state === 'wind' || s.state === 'strike';
+  let move = dx;
+  if (casting && (s.move === 'shears' || s.move === 'rain')) {
+    const gap = s.move === 'rain' ? 21 : 32;
+    move = s.target + (s.target < s.A.kx ? gap : -gap) - p.x - 5;
+  }
+  input.release('left');
+  input.release('right');
+  if (Math.abs(move) > 5) input.hold(move < 0 ? 'left' : 'right');
+  const remaining = s.wind - s.t;
+  if (s.state === 'wind' && ['eclipse', 'rush', 'tide'].includes(s.move) && remaining < 0.23) input.hold('jump');
+  else input.release('jump');
+  sim.aim(dx, dy);
+  if (tick % 12 === 0) input.tap('fire');
+  const parry = s.state === 'wind' && ['fan', 'bloom', 'tide'].includes(s.move);
+  if (world.sword.cooldown <= 0 && (!parry || remaining > 0.2 || remaining < 0.065)) input.tap('sword');
+}
+
+test('Vesper Regent can be beaten through player inputs in 1v1', () => {
+  const sim = worksSim(null);
+  const item = showMeRoster().find(r => r.boss === 'vesper');
+  works.devEnterRoom(sim.world, installShowMeArena(item), null, { guns: works.GUN_IDS, hook: true });
+  sim.run.showMe = item;
+  for (let i = 0; i < 120 * 90 && !sim.run.ui; i++) {
+    duel(sim, i);
+    sim.step();
+  }
+  assert.equal(sim.run.ui?.won, true);
+  assert.equal(sim.run.deaths, 0);
+});
