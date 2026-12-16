@@ -11,8 +11,10 @@
 // harmless preview: it wakes as you come near, screams while you stay, and sinks when you leave.
 import { ROOMS } from '../rooms.js';
 import { RECTS } from './layout.js';
-import { FOE_OF, AIR_FOES } from '../foes/roles.js';
+import { FOE_OF, AIR_FOES, AIR_CENTRED } from '../foes/roles.js';
 import { REVENANT_GLYPH } from '../foes/revenant.js';
+import { OCULIST_GLYPH } from '../foes/oculist.js';
+import { CRUCIBLE_GLYPH } from '../foes/crucible.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
 import { pallbearerSprite } from '../art/actors/pallbearer.js';
 import { ROOMS as AMBIENCE_ROOMS } from '../audio/ambience.js';
@@ -21,14 +23,21 @@ export const BESTIARY = 'ZT';
 const PALLBEARER = '♰'; // a glyph no real map uses, so the preview never reaches a real room
 
 // The order of the pens. Anything in FOE_OF that is not listed follows, in FOE_OF order.
-const FEATURED = ['c', 't', 'e', REVENANT_GLYPH, PALLBEARER, 'z', 'd', 'b', 'y'];
-const NOTE = { c: 'redrawn', t: 'redrawn', e: 'redrawn', [PALLBEARER]: 'art preview, harmless', [REVENANT_GLYPH]: 'new, preview' };
+const FEATURED = ['c', 't', 'e', REVENANT_GLYPH, PALLBEARER, CRUCIBLE_GLYPH, OCULIST_GLYPH, 'z', 'd', 'b', 'y'];
+const NOTE = {
+  c: 'redrawn', t: 'redrawn', e: 'redrawn',
+  [PALLBEARER]: 'art preview, harmless',
+  [REVENANT_GLYPH]: 'new, preview',
+  [CRUCIBLE_GLYPH]: 'new grounded, sculpt.js',
+  [OCULIST_GLYPH]: 'relentless smart AI, sculpt/pixelship',
+};
 const NAMES = {
   wk_salvager: 'Salvager', wk_eye: 'Lookout', wk_carrier: 'Carrier', wk_piston: 'Piston', wk_tracker: 'Tracker',
   wk_choir: 'Choir', wk_hanged: 'Hanged', wk_flayer: 'Flayer', wk_crier: 'Crier', wk_veil: 'Veil Saint',
   wk_hound: 'Bell Hound', wk_cantor: 'Marrow Cantor', wk_mimic: 'Ossuary Mimic', wk_censer: 'Censer Warden',
   wk_spindle: 'Spindle Weaver', wk_reaver: 'Ink Reaver', wk_moth: 'Ink Nautilus', wk_kiln: 'Tithe-Bearer',
   wk_lantern: 'Spine Lantern', wk_pallbearer: 'Pallbearer', wk_revenant: 'Revenant Engine',
+  wk_crucible: 'Crucible Knight', wk_oculist: 'Astrolabe Oculist',
 };
 const nameOf = kind => NAMES[kind] || kind.replace(/^wk_/, '').replace(/[_-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 
@@ -69,15 +78,19 @@ registerEnemyKind('wk_pallbearer', {
 
 // --- the room ------------------------------------------------------------------------------------
 export function bestiaryPens() {
-  const foes = { ...FOE_OF, [PALLBEARER]: 'wk_pallbearer', [REVENANT_GLYPH]: 'wk_revenant' };
+  const foes = { ...FOE_OF, [PALLBEARER]: 'wk_pallbearer', [REVENANT_GLYPH]: 'wk_revenant', [CRUCIBLE_GLYPH]: 'wk_crucible', [OCULIST_GLYPH]: 'wk_oculist' };
   const order = [...FEATURED.filter(ch => foes[ch]), ...Object.keys(FOE_OF).filter(ch => !FEATURED.includes(ch))];
-  return order.map(ch => ({ glyph: ch, kind: foes[ch], name: nameOf(foes[ch]), note: NOTE[ch] || '', air: AIR_FOES.has(ch) }));
+  return order.map(ch => ({ glyph: ch, kind: foes[ch], name: nameOf(foes[ch]), note: NOTE[ch] || '', air: AIR_FOES.has(ch) || ch === OCULIST_GLYPH }));
 }
 
 // Builds the room and adds it to ROOMS and RECTS. Safe to call more than once.
 export function installBestiary() {
   FOE_OF[PALLBEARER] = 'wk_pallbearer';
   FOE_OF[REVENANT_GLYPH] = 'wk_revenant';
+  FOE_OF[CRUCIBLE_GLYPH] = 'wk_crucible';
+  FOE_OF[OCULIST_GLYPH] = 'wk_oculist';
+  AIR_FOES.add(OCULIST_GLYPH);
+  AIR_CENTRED[OCULIST_GLYPH] = 14;
   const pens = bestiaryPens();
   const cols = Math.ceil((START + pens.length * PEN + 4) / CELL) * CELL;
   const g = [];
