@@ -1,0 +1,95 @@
+// Loads the game's cast in Node: every actor module (js/works/art/actors/index.js), the enemy kinds
+// (js/works/foes/roles.js, js/works/world/bestiary.js) and their baked frames, on the software
+// canvas (./pixel-canvas.mjs). The art tools read the game's own registries from here, so a new
+// actor or state shows up in them without editing a list:
+//   SHEETS   every sprite sheet an actor module registered (sheet() in js/works/art/actors.js)
+//   FRAMES   projectile and part frames the actors bake (FRAMES.<sprite>)
+//   FOES, BOSSES, PROPS, HERO   the draw hooks, for probing where a frame sits on its body
+// Not a tool on its own. Plain JS, no dependencies.
+import path from 'node:path';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import { installDom, isPixelCanvas } from './pixel-canvas.mjs';
+
+export const ROOT = path.resolve(fileURLToPath(new URL('../../..', import.meta.url)));
+const mod = rel => import(pathToFileURL(path.join(ROOT, rel)).href);
+
+let loaded = null;
+export async function loadCast() {
+  if (loaded) return loaded;
+  installDom();
+  const actors = await mod('js/works/art/actors.js');
+  await mod('js/works/art/actors/index.js');
+  const roles = await mod('js/works/foes/roles.js');
+  await mod('js/works/world/bestiary.js');
+  const enemy = await mod('js/entities/enemy.js');
+  // The simulation side of the bosses: their body parts are enemy kinds (ab_body, mt_body, ...).
+  for (const b of ['counterweight', 'registrar', 'weighmaster', 'matron', 'abbess', 'scrivener'])
+    await mod(`js/works/bosses/${b}.js`);
+  actors.initActors();
+  loaded = { ...actors, roles, enemy };
+  return loaded;
+}
+
+// Projectile and part frames (FRAMES.<key>: an array of canvases) as sheets of their own.
+export function frameSheets(cast) {
+  const out = {};
+  for (const [key, list] of Object.entries(cast.FRAMES)) {
+    if (!Array.isArray(list) || !list.length || !list.every(isPixelCanvas)) continue;
+    // The module that bakes it: the registered sheet whose id starts the key (wk_spindle_needle ->
+    // wk_spindle), so the lint knows the palette it was drawn from.
+    const owner = Object.values(cast.SHEETS).filter(s => key.startsWith(s.id + '_')).sort((a, b) => b.id.length - a.id.length)[0];
+    out[key] = { id: key, group: 'shot', file: owner ? owner.file : null, hook: key, states: { fly: list.length }, frame: (s, i) => list[i] };
+  }
+  return out;
+}
+
+// Every sheet the tools know: the registered ones, then the FRAMES ones.
+export function allSheets(cast) {
+  return { ...cast.SHEETS, ...frameSheets(cast) };
+}
+
+// Plain name -> sheet id: 'carrier' and 'wk_carrier' both find wk_carrier.
+export function resolveSheet(sheets, name) {
+  if (sheets[name]) return name;
+  if (sheets[`wk_${name}`]) return `wk_${name}`;
+  return null;
+}
+
+// The repo-relative source file of a sheet ('js/works/art/actors/carrier.js'), or ''.
+export const sheetFile = sh => (sh.file ? path.relative(ROOT, fileURLToPath(sh.file)) : '');
+
+// The simulation enemy kind behind a sheet's body box (for the hitbox overlay and lint).
+const BOSS_BODY_KIND = { abbess: 'ab_body', matron: 'mt_body', weighmaster: 'wm_body', scrivener: 'sc_body', registrar: 'reg_core', clerk: 'reg_core' };
+export function bodyKindOf(sheet) {
+  if (sheet.group === 'foe') return sheet.hook;
+  if (sheet.group === 'boss') return BOSS_BODY_KIND[sheet.hook] || null;
+  return null;
+}
+
+// Body boxes for a sheet from the game's own registers: the movement body (enemy kind w/h; the
+// player's 8x14 box for the hero), plus a separate hurtbox or attack boxes if the kind exposes
+// them. The position is read at draw time from sheet.anchor (body point in the frame canvas):
+//   { x, y, base: 'feet' | 'center', dx, dy, drawScale }
+export function sheetBoxes(cast, sheet) {
+  if (sheet.group === 'hero') return [{ role: 'body', w: 8, h: 14 }];
+  const kind = bodyKindOf(sheet);
+  if (!kind) return [];
+  let def = cast.enemy.enemyKindDef(kind);
+  if (!def) return [];
+  const box = [{ role: 'body', w: def.w, h: def.h }];
+  const hurt = def.hurtbox || def.hurtBox;
+  if (hurt && (hurt.w !== def.w || hurt.h !== def.h)) box.push({ role: 'hurtbox', w: hurt.w, h: hurt.h });
+  for (const a of def.attackBoxes || def.attackBox || []) {
+    if (a && a.w > 0 && a.h > 0) box.push({ role: 'attack', w: a.w, h: a.h });
+  }
+  return box;
+}
+
+// Where a sheet's body sits in a frame canvas of the given size.
+export function sheetAnchor(sheet, w, h) {
+  const a = sheet.anchor || {};
+  const base = a.base || 'feet';
+  const x = a.x != null ? a.x : w / 2;
+  const y = a.y != null ? a.y : base === 'feet' ? h : h / 2;
+  return { x, y, base, dx: a.dx || 0, dy: a.dy || 0, drawScale: a.drawScale || 1 };
+}

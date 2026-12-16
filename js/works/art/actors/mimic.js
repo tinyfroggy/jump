@@ -1,5 +1,5 @@
 // The carved face splits along the centre of the reliquary. The real mouth is behind it.
-import { FOES } from '../actors.js';
+import { FOES, sheet, spriteSheet } from '../actors.js';
 import { paint, put, box, cord, P } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
 
@@ -259,3 +259,6 @@ FOES.wk_mimic.dead = (g, e, world, t, { deadT }) => {
   g.restore();
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('wk_mimic', { group: 'foe', file: import.meta.url, hook: 'wk_mimic', ...spriteSheet(mimicSprite, { sealed: 8, rattle: 8, burst: 8, open: 8, closing: 8 }) });

@@ -1,5 +1,5 @@
 // At rest the ear unfurls to listen. The rim folds backwards in pursuit.
-import { FOES, onInit } from '../actors.js';
+import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { paint, P, poses, show, remains } from '../astra/cast.js';
 import { trackerPose } from '../astra/foe-motion.js';
@@ -55,3 +55,6 @@ onInit(() => {
   frames = poses(17, ear);
   FOES.wk_tracker.dead = remains(frames[0], 22);
 });
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('wk_tracker', { group: 'foe', file: import.meta.url, hook: 'wk_tracker', ...listSheet(() => frames, { idle: span(0, 7), chase: span(8, 15), shut: [16], hit: ['hit'] }, { anchor: { x: 24, y: 22, base: 'center' } }) });

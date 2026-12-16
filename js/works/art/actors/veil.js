@@ -1,6 +1,6 @@
 // The Veil Saint wears its old procession canopy like a pair of moth wings.
 // The torn outer silk is decorative. Only the illuminated centre strikes.
-import { FOES } from '../actors.js';
+import { FOES, sheet, spriteSheet } from '../actors.js';
 import { paint, P, put, box, cord } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
 
@@ -208,3 +208,6 @@ FOES.wk_veil.dead = (g, e, world, t, { deadT }) => {
   g.restore();
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('wk_veil', { group: 'foe', file: import.meta.url, hook: 'wk_veil', ...spriteSheet(veilSprite, { watch: 8, stalk: 8, mark: 8, dive: 8, spent: 8 }, { anchor: { x: 48, y: 40, base: 'center' } }) });

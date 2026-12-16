@@ -1,5 +1,5 @@
 // Three shift callers bricked into a single riot shield. The bearer is the fourth.
-import { FOES, onInit } from '../actors.js';
+import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
 import { FOES as rules } from '../../../chapter/enemies.js';
 import { paint, P, poses, show, remains } from '../astra/cast.js';
 
@@ -44,3 +44,6 @@ onInit(() => {
   frames = poses(12, procession);
   FOES.wk_choir.dead = remains(frames[0], 21);
 });
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('wk_choir', { group: 'foe', file: import.meta.url, hook: 'wk_choir', ...listSheet(() => frames, { advance: span(0, 7), look: [8, 9], clang: [10], yank: [11], hit: ['hit'] }) });

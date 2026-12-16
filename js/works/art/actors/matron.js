@@ -5,7 +5,7 @@
 // two hooked hands. Drawn facing right (flipped to face left), 150 x 128, feet at (62, 124).
 // Frames bake lazily and warm up in idle time (warm.js, R7-3), never on the drawn frame, so
 // entering the loft never stalls. Also draws the telegraphs (renderFx) and the needles she throws.
-import { BOSSES, FRAMES, onInit } from '../actors.js';
+import { BOSSES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
 import { put, flashed } from './kit.js';
 import { px, bake, ink, gold, milk, fire, IRON, BRASS, CRIM, SKIN, WOOD, TEAL, VIOL, NIGHT, BONE, FIRE, ICE } from './kit2.js';
 import { makeFrameWarmer } from './warm.js';
@@ -226,3 +226,6 @@ BOSSES.matron = (g, world, st, t) => {
   renderFx(g, world, st, 'over');
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('matron', { group: 'boss', file: import.meta.url, hook: 'matron', ...spriteSheet((s, i) => frame(s, i), Object.fromEntries(STATES.map(s => [s, 8])), { anchor: { x: 62, y: 124, base: 'feet' } }) });

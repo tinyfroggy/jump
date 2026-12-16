@@ -1,6 +1,6 @@
 // Salvage issue. Every tool is presented by the same pair of brass hands.
 // The rest light is held by a much older, larger version of that fixture.
-import { PROPS, onInit } from '../actors.js';
+import { PROPS, onInit, sheet, listSheet, span } from '../actors.js';
 import { ART, drawSprite } from '../../../core/art.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { MODULES } from '../../abilities/modules.js';
@@ -316,3 +316,8 @@ onInit(() => {
   S.plate = [0, 1].map(n => plate(n).canvas());
   S.block = { A: [0, 1, 2].map(f => block(intake, f).canvas()), B: [0, 1, 2].map(f => block(vertebrae, f).canvas()), C: [0, 1, 2].map(f => block(registry, f).canvas()) };
 });
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('props', { group: 'prop', file: import.meta.url, hook: 'pickup rest lift hatch lore crumble', ...listSheet(() => S.issue && [...S.issue, ...S.lamp, ...S.cage, S.hatch, ...S.plate, ...S.block.A, ...S.block.B, ...S.block.C], {
+  issue: [0, 1], lamp: span(2, 7), cage: [8, 9], hatch: [10], plate: [11, 12], blockA: span(13, 15), blockB: span(16, 18), blockC: span(19, 21),
+}) });

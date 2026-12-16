@@ -1,5 +1,5 @@
 // A porter with no body left between their wrists. The palms part to offer the spring.
-import { FOES, onInit } from '../actors.js';
+import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
 import { FOES as rules } from '../../../chapter/enemies.js';
 import { paint, box, P, poses, show, remains } from '../astra/cast.js';
 
@@ -41,3 +41,6 @@ onInit(() => {
   frames = poses(8, porter);
   FOES.wk_carrier.dead = remains(frames[0], 12, cable);
 });
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('wk_carrier', { group: 'foe', file: import.meta.url, hook: 'wk_carrier', ...listSheet(() => frames, { breathe: span(0, 3), ready: span(4, 7), hit: ['hit'] }, { anchor: { x: 12, y: 12, base: 'center' } }) });
