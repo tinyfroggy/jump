@@ -119,7 +119,7 @@ test('ART-9: Art, Enemies and Boss editors save through the merged sectionSaver 
   assert.match(srcOf('tools/serve.mjs'), /merged = await mergeSaved\(body\.sections, body\.base\)/, 'the merge runs inside the busy save step');
   assert.match(common, /export function sectionSaver\(names, get\)/, 'sectionSaver is shared');
   assert.match(srcOf('editor/art/art.js'), /sectionSaver\(\['sprites', 'foes', 'blocks', 'reskins'\], \(\) => data\)/, 'Art editor merges its sections');
-  assert.match(srcOf('editor/art/art.js'), /const r = await saver\.save\(extra\)/, 'Art editor saves through its saver');
+  assert.match(srcOf('editor/art/art.js'), /const r = await saver\.save\(extra, extra\.scenery \? \{ extraBase: \{ scenery: latest\.scenery \} \} : \{\}\)/, 'Art editor saves through its saver and bases rewritten scenery on the latest snapshot');
   assert.match(srcOf('editor/enemies/enemies.js'), /sectionSaver\(\['foes'\], \(\) => data\)/, 'Enemies editor merges foes');
   assert.match(srcOf('editor/enemies/enemies.js'), /const r = await saver\.save\(\)/, 'Enemies editor saves through its saver');
   assert.match(srcOf('editor/bosses/bosses.js'), /sectionSaver\(\['foes'\], \(\) => data\)/, 'Boss editor merges foes');

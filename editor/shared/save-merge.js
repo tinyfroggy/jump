@@ -43,12 +43,37 @@ export function mergeSection(latest, ours, base) {
   return { value, conflicts };
 }
 
+// A list section such as `doors` is a set of whole entries (a door is an atom): an entry added
+// on either side is kept, an entry deleted here stays deleted unless the other side only kept
+// the same unchanged entry, and entries both sides have are never duplicated. Returns the
+// merged list, keeping `ours` order first and then anything only `latest` added.
+function mergeList(latest, ours, base) {
+  const key = x => JSON.stringify(canon(x));
+  const baseSet = new Set(base.map(key)), oursSet = new Set(ours.map(key)), latestSet = new Set(latest.map(key));
+  const keep = new Map();
+  for (const k of new Set([...baseSet, ...oursSet, ...latestSet])) {
+    const b = baseSet.has(k), o = oursSet.has(k), l = latestSet.has(k);
+    keep.set(k, o === b ? l : l === b ? o : o === l ? o : o);
+  }
+  const out = [], seen = new Set();
+  for (const x of [...ours, ...latest]) {
+    const k = key(x);
+    if (keep.get(k) && !seen.has(k)) { seen.add(k); out.push(x); }
+  }
+  return out;
+}
+
 // Every section of `ours` over `latest`. A section with no base (this editor never loaded it), or
-// one that is not an object of entries, is saved whole, as before.
+// one that is not an object/list of entries, is saved whole, as before.
 // Returns { sections, conflicts: [{ section, key, kept }] }.
 export function mergeSections(latest, ours, base) {
   const sections = {}, conflicts = [];
   for (const [name, mine] of Object.entries(ours || {})) {
+    if (isObj(base) && Object.hasOwn(base, name) && Array.isArray(mine) && Array.isArray(base[name])) {
+      const l = isObj(latest) && Array.isArray(latest[name]) ? latest[name] : [];
+      sections[name] = mergeList(l, mine, base[name]);
+      continue;
+    }
     if (!isObj(base) || !Object.hasOwn(base, name) || !isObj(mine) || !isObj(base[name])) { sections[name] = mine; continue; }
     const r = mergeSection(isObj(latest) ? latest[name] : undefined, mine, base[name]);
     sections[name] = r.value;
@@ -72,7 +97,7 @@ export function adoptSaved(mine, sent, saved) {
 }
 
 // In plain words, for a toast.
-export function conflictText(conflicts, what = { sprites: 'drawing', foes: 'enemy', blocks: 'block', reskins: 'redrawn sprite' }) {
+export function conflictText(conflicts, what = { sprites: 'drawing', foes: 'enemy', blocks: 'block', reskins: 'redrawn sprite', rooms: 'room', overrides: 'changed room', scenery: 'art layers for room', doors: 'door' }) {
   if (!conflicts || !conflicts.length) return '';
   const name = c => `${what[c.section] || c.section} ${c.key}`;
   const ours = conflicts.filter(c => c.kept === 'ours'), theirs = conflicts.filter(c => c.kept === 'theirs');

@@ -100,7 +100,7 @@ test('problems group by room, and tiles collect every problem on them', () => {
 });
 
 test('a dead server is not a room problem', () => {
-  assert.equal(isServerProblem(['The dev server is not running: start it with  PORT=8081 node tools/serve.mjs  (or use Export JSON).']), true);
+  assert.equal(isServerProblem(['The dev server is not running: start it with npm start, or PORT=8080 node tools/serve.mjs (or use Export JSON).']), true);
   assert.equal(isServerProblem(['save failed: fetch failed']), true);
   assert.equal(isServerProblem(['A9: opening at 29,5 is not a door']), false);
   assert.equal(isServerProblem([]), false);

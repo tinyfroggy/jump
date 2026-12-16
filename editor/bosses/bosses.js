@@ -562,7 +562,7 @@ async function boot() {
   addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(false); } });
   serverUp().then(up => {
     $('#server').innerHTML = up ? '<span style="color:var(--green)">Dev server found: saving is on.</span>'
-      : '<span style="color:var(--red)">No dev server: start it with PORT=8081 node tools/serve.mjs</span>';
+      : '<span style="color:var(--red)">No dev server: start it with npm start, or PORT=8080 node tools/serve.mjs</span>';
   });
   const wantBoss = () => { const w = /boss=([^&]+)/.exec(location.hash); let gl = null; try { gl = w && decodeURIComponent(w[1]); } catch { gl = w && w[1]; } return gl && bossGlyphs().includes(gl) ? gl : null; };
   selGlyph = wantBoss() || bossGlyphs()[0] || null;

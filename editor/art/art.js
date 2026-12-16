@@ -1059,11 +1059,12 @@ async function save(isAuto) {
   }
   // Drawings, enemies, blocks and redrawn sprites are merged entry by entry with what other
   // editors saved since this one loaded (ART-9): the Enemy and Boss editors' newer enemies stay.
-  const r = await saver.save(extra);
+  // Scenery rewritten by a rename uses the newest scenery it was computed from as its base too.
+  const r = await saver.save(extra, extra.scenery ? { extraBase: { scenery: latest.scenery } } : {});
   etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
   showResult(r, isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. In the Room editor, ↻ Newest gets new drawings.` : 'Saved into the game. Reload the Room editor to use new enemies, blocks and drawings there.');
   if (got) renderList();
-  if (r.ok) { setDirty(edits !== mark); gone.clear(); for (const k of Object.keys(renamed)) delete renamed[k]; for (const k of Object.keys(renamedBlocks)) delete renamedBlocks[k]; data.scenery = extra.scenery || data.scenery; renderList(); renderUse(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto) toast('Saved.'); }
+  if (r.ok) { setDirty(edits !== mark); gone.clear(); for (const k of Object.keys(renamed)) delete renamed[k]; for (const k of Object.keys(renamedBlocks)) delete renamedBlocks[k]; data.scenery = (r.sections && r.sections.scenery) || extra.scenery || data.scenery; renderList(); renderUse(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto) toast('Saved.'); }
   else $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
   return r.ok;
 }
