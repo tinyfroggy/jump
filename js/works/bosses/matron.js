@@ -52,8 +52,11 @@ export const MT = {
 
 // --- parts ------------------------------------------------------------------------------------
 // The body is the only part: its hits go to the boss (open, or a returned needle), else it clangs.
+// The body rect is centred on the floor line (straddlesFloor): its lower half sits in the
+// floor tiles by design. It is never moved by moveBody, so the tile overlap is intentional
+// (GAMEPLAY-5: soak checks exempt anchored, floor-straddling parts).
 registerEnemyKind('mt_body', {
-  w: MT.body.w, h: MT.body.h, hp: Infinity, anchored: true,
+  w: MT.body.w, h: MT.body.h, hp: Infinity, anchored: true, straddlesFloor: true,
   init(e) { e.contact = false; },
   update() {},
   block(world, e, amount) { return !(e.boss && takeHit(world, e.boss, amount, e.hitBy === 'reflect')); },

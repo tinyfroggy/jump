@@ -1,5 +1,12 @@
 // Shared kit for the Works rule tests (tests/works/**/*.test.mjs). Not a test file itself.
 //
+// Anchored foes and "inside solid" soak checks (GAMEPLAY-5): anchored entities are placed by
+// their owners and never moveBody'd. Most are airborne (turrets, sentries, boss cores). A few
+// boss bodies (wm_body in A13, mt_body in B13) are deliberately centred on the floor line, so
+// their rect straddles solid floor tiles; their kind definition carries `straddlesFloor: true`
+// (copied to `e.straddlesFloor`). A generic no-foe-inside-solid invariant must exempt
+// `e.anchored` (or, more narrowly, `e.straddlesFloor`) parts.
+//
 // Flat test rooms are injected into the Works room tables (ROOMS + RECTS) before js/works/run.js
 // is imported, so the rule tests never depend on the designers' room geometry. Their ids start
 // with 'Z' and are not in ROOM_ORDER, so a save never keeps a rest in them (the save validator

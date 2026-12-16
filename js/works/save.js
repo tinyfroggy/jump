@@ -18,7 +18,11 @@ const VERSION = 1;
 export const restSpotKey = r => `${r.room}|${r.x}|${r.bottom}|${typeof r.id === 'string' ? r.id : ''}`;
 const strList = v => Array.isArray(v) ? [...new Set(v.filter(x => typeof x === 'string'))] : [];
 const num = (v, min = 0) => typeof v === 'number' && Number.isFinite(v) && v >= min;
-const int = v => Number.isInteger(v) && v >= 0 ? v : 0;
+// Every number the validated save keeps must survive JSON unchanged (GAMEPLAY-2): NaN and
+// ±Infinity are refused by num/int, and -0 (which JSON writes as 0) becomes 0 here, so
+// loadSave(writeSave(validateSave(x))) is deep-equal to validateSave(x).
+const z = v => (v === 0 ? 0 : v);
+const int = v => Number.isInteger(v) && v >= 0 ? z(v) : 0;
 const inSet = (set, x) => !set || typeof set.has !== 'function' || set.has(x);
 
 // A flag whose shape names a room or a boss must name one this world has: boss:<name> (or the
@@ -55,7 +59,7 @@ export function validateSave(d, ids = {}) {
   if (!d || typeof d !== 'object' || d.v !== VERSION) return null;
   const { rooms, weapons, modules, pickups, bosses, bossFlags, mintedFlags, restSpots, restOf } = ids || {};
   const rest0 = d.rest && typeof d.rest === 'object' && inSet(rooms, d.rest.room) && num(d.rest.x) && num(d.rest.bottom)
-    ? { room: d.rest.room, x: d.rest.x, bottom: d.rest.bottom, id: typeof d.rest.id === 'string' ? d.rest.id : null } : null;
+    ? { room: d.rest.room, x: z(d.rest.x), bottom: z(d.rest.bottom), id: typeof d.rest.id === 'string' ? d.rest.id : null } : null;
   // S7-1: a rest on any safe floor teleports past every lock, so (like the minted flags and
   // vessel ids above) the record must be one this world can mint — a real rest entity's exact
   // tuple (or its legacy id-less shape), or the wake point sanitize itself mints. Anything
@@ -128,7 +132,7 @@ export function validateSave(d, ids = {}) {
       const m = e.match(/^([^>]+)>([^>]+)$/);
       return !m || (inSet(rooms, m[1]) && inSet(rooms, m[2]));
     }),
-    time: num(d.time) ? d.time : 0,
+    time: num(d.time) ? z(d.time) : 0,
     deaths: int(d.deaths),
     hits: int(d.hits),
     shieldUsed,

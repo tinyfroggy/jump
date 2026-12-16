@@ -3,6 +3,15 @@ import { ART, makeCanvas } from '../core/art.js';
 
 const FALL_MARGIN = 64;
 
+// The swept solid test for anything that flies (shots, hostile shots, the Hook): the level's
+// shotHit (below the room counts as solid, GAMEPLAY-1), falling back to segmentHit or a point
+// sample for levels that lack it.
+export function shotHit(level, x0, y0, x1, y1) {
+  if (typeof level.shotHit === 'function') return level.shotHit(x0, y0, x1, y1);
+  if (typeof level.segmentHit === 'function') return level.segmentHit(x0, y0, x1, y1);
+  return level.isSolidAt(x1, y1) ? { x: x1, y: y1 } : null;
+}
+
 export class Level {
   constructor(def) {
     this.def = def;
@@ -44,10 +53,17 @@ export class Level {
   // 1px of path travel - also tests the two side tiles: a segment through a
   // convex corner touches those tiles at a point, which point sampling
   // straddles (P3-2).
-  segmentHit(x0, y0, x1, y1) {
+  //
+  // Below the last row is open for bodies (a hero falls out through a pit and is recalled),
+  // but nothing lives there, so a flying thing must not travel under the room (GAMEPLAY-1):
+  // shotHit is the same sweep with every tile below the room solid. Shots, hostile shots
+  // and the Hook use it; a hit there carries below: true.
+  segmentHit(x0, y0, x1, y1, solidBelow = false) {
     const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy);
     let cx = Math.floor(x0 / TILE), cy = Math.floor(y0 / TILE);
+    const rows = solidBelow ? this.rows : Infinity;
     if (this.isSolidTile(cx, cy)) return { x: x0, y: y0 };
+    if (cy >= rows) return this.belowHit(x0, y0);
     if (len === 0) return null;
     const stepX = dx > 0 ? 1 : -1, stepY = dy > 0 ? 1 : -1;
     const tDeltaX = dx !== 0 ? Math.abs(TILE / dx) : Infinity;
@@ -62,6 +78,7 @@ export class Level {
         const bx = dx > 0 ? (cx + 1) * TILE : cx * TILE;
         const by = dy > 0 ? (cy + 1) * TILE : cy * TILE;
         if (this.isSolidTile(cx + stepX, cy) || this.isSolidTile(cx, cy + stepY) || this.isSolidTile(cx + stepX, cy + stepY)) return { x: bx, y: by };
+        if (cy + stepY >= rows) return this.belowHit(bx, by);
         cx += stepX; cy += stepY; tMaxX += tDeltaX; tMaxY += tDeltaY;
         continue;
       }
@@ -70,8 +87,17 @@ export class Level {
       else { t = tMaxY; cy += stepY; tMaxY += tDeltaY; }
       if (t > 1) return null;
       if (this.isSolidTile(cx, cy)) return { x: x0 + dx * t, y: y0 + dy * t };
+      if (cy >= rows) return this.belowHit(x0 + dx * t, y0 + dy * t);
     }
     return null;
+  }
+
+  belowHit(x, y) {
+    return { x, y: Math.min(y, this.height), below: true };
+  }
+
+  shotHit(x0, y0, x1, y1) {
+    return this.segmentHit(x0, y0, x1, y1, true);
   }
 
   raycast(x0, y0, x1, y1) {

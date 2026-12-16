@@ -1,5 +1,6 @@
 import { ART, drawSprite } from '../core/art.js';
 import { enemyAt } from '../entities/enemy.js';
+import { shotHit } from '../world/level.js';
 
 const SUBSTEP = 2;
 
@@ -24,13 +25,13 @@ export function stepProjectiles(world, list, dt, { onSolid, onEnemy, onExpire, o
       const nx = pr.x + pr.vx * dt / n, ny = pr.y + pr.vy * dt / n;
       // Swept segment test, not a point sample at the substep end: a shot
       // clipping a tile corner between samples must still hit it (P3-2).
-      const hit = typeof world.level.segmentHit === 'function'
-        ? world.level.segmentHit(pr.x, pr.y, nx, ny)
-        : (world.level.isSolidAt(nx, ny) ? { x: nx, y: ny } : null);
+      // shotHit: below the room is solid for shots (GAMEPLAY-1), so a shot fired while
+      // falling into a pit dies at the room's bottom edge instead of flying under it.
+      const hit = shotHit(world.level, pr.x, pr.y, nx, ny);
       if (hit) {
         pr.dead = true;
         pr.x = hit.x; pr.y = hit.y;
-        if (world.level.strike) world.level.strike(hit.x, hit.y, 1); // chapter: cracked walls
+        if (world.level.strike && !hit.below) world.level.strike(hit.x, hit.y, 1); // chapter: cracked walls
         onSolid(world, pr);
         break;
       }
