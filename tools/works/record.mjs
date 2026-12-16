@@ -3,7 +3,10 @@
 //
 //   PORT=8080 node tools/serve.mjs &
 //   PLAYWRIGHT_CORE=/path/to/playwright-core node tools/works/record.mjs [clip ...] [--list]
-//       [--out dist/works/clips] [--mp4] [--jobs 2]
+//       [--out dist/works/clips] [--mp4] [--gif] [--jobs 2]
+//   --gif also writes <clip>.gif (480 px wide, 15 fps, nearest neighbour) with the built-in GIF
+//   encoder; ffmpeg is still needed for the .webm (and .mp4) video — the tool fails fast with the
+//   install hint if ffmpeg is missing.
 //
 // Every clip (tools/works/clip-scripts.mjs) is recorded in the Node simulation (tools/works/replay.mjs:
 // held / pressed actions and the aim per fixed step, seeded Math.random) and replayed in a fresh
@@ -12,12 +15,14 @@
 // (same per-step position / velocity checksum, same room sequence) or the clip is marked failed.
 // Every frame carries the clip title and a "SCRIPTED INPUT" label: these are bot runs, not human play.
 // Writes <clip>.webm (VP9), <clip>.json (marks with step and video time, checks) and index.json.
-import { mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { recordWorks, installWorksReplay, ACTIONS } from './replay.mjs';
 import { CLIPS } from './clip-scripts.mjs';
 import { chromium, openPage, ready, BASE, DIST, ROOT } from './browser-kit.mjs';
+import { encodeGif } from './art/gif.mjs';
+import { decodePng } from './art/png.mjs';
 import { guardCli } from './cli.mjs';
 
 guardCli('record', ROOT);
@@ -38,14 +43,14 @@ const opt = k => { const i = args.indexOf(`--${k}`); return i < 0 ? null : (args
     const a = args[i];
     if (valued.has(a)) {
       if (seen.has(a)) {
-        console.error(`record: ${a} given more than once (usage: record [clip ...] [--list] [--out path] [--mp4] [--jobs n])`);
+        console.error(`record: ${a} given more than once (usage: record [clip ...] [--list] [--out path] [--mp4] [--gif] [--jobs n])`);
         process.exit(2);
       }
       seen.add(a);
       i++; continue;
     }
-    if (a === '--list' || a === '--mp4' || !a.startsWith('--')) continue;
-    console.error(`record: unknown option "${a}" (usage: record [clip ...] [--list] [--out path] [--mp4] [--jobs n])`);
+    if (a === '--list' || a === '--mp4' || a === '--gif' || !a.startsWith('--')) continue;
+    console.error(`record: unknown option "${a}" (usage: record [clip ...] [--list] [--out path] [--mp4] [--gif] [--jobs n])`);
     process.exit(2);
   }
 }
@@ -63,10 +68,20 @@ if (opt('jobs') !== null && (!/^\d+$/.test(String(opt('jobs'))) || +opt('jobs') 
 const OUT = resolve(opt('out') || join(DIST, 'clips'));
 const JOBS = +opt('jobs') || 2;
 const MP4 = !!opt('mp4');
+const GIF = !!opt('gif');
 const valued = new Set(['out', 'jobs']);
 const names = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && valued.has(args[i - 1].slice(2))));
 for (const n of names) if (!CLIPS[n]) throw new Error(`unknown clip ${n} (try --list)`);
 const todo = names.length ? names : Object.keys(CLIPS);
+// Video encoding needs ffmpeg: fail fast with a clear install line before any recording starts
+// (DEVX-9), instead of dying after the clip has already been captured.
+{
+  const probe = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' });
+  if (probe.error || probe.status !== 0) {
+    console.error('record: ffmpeg not found (needed for .webm/.mp4 video). Install ffmpeg first — Windows: winget install Gyan.FFmpeg; macOS: brew install ffmpeg; Linux: apt install ffmpeg — or use tools/works/art/sprite-sheet.mjs for GIF previews without ffmpeg.');
+    process.exit(1);
+  }
+}
 const SPF = 4, FPS = 30, STEP_HZ = 120;
 const LABEL = 'SCRIPTED INPUT (bot) - assisted switching - not human play';
 const VIEW = { width: 1280, height: 720 };
@@ -75,6 +90,18 @@ const FONT = ['/usr/share/fonts/TTF/DejaVuSansMono.ttf', '/usr/share/fonts/noto/
 mkdirSync(OUT, { recursive: true });
 const C = await chromium();
 const browser = await C.launch({ headless: true });
+
+// Nearest-neighbour downscale to the review width (GIF frames stay crisp, no smoothing).
+function gifScale(img, targetW = 480) {
+  const W = Math.min(targetW, img.width), scale = W / img.width, H = Math.max(1, Math.round(img.height * scale));
+  const out = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const sx = Math.min(img.width - 1, Math.floor(x / scale)), sy = Math.min(img.height - 1, Math.floor(y / scale));
+    const s = (sy * img.width + sx) * 4, d = (y * W + x) * 4;
+    out[d] = img.data[s]; out[d + 1] = img.data[s + 1]; out[d + 2] = img.data[s + 2]; out[d + 3] = img.data[s + 3];
+  }
+  return { width: W, height: H, data: out };
+}
 
 async function clip(name) {
   const spec = CLIPS[name], t0 = Date.now();
@@ -99,6 +126,19 @@ async function clip(name) {
   // advance() can run past the recording (the last frame); the controller fixed the hash at its end.
   const check = await page.evaluate(() => ({ hash: window.__replay.finalHash, rooms: window.__replay.rooms }));
   await P.ctx.close();
+  let gifWritten = false;
+  if (GIF) {
+    const gifFrames = [];
+    for (let f = 0; f <= frames; f += 2) {
+      const img = decodePng(readFileSync(join(tmp, `f${String(f).padStart(6, '0')}.png`)));
+      const small = gifScale(img, 480);
+      gifFrames.push({ data: small.data, delay: 1000 / 15 });
+    }
+    const first = decodePng(readFileSync(join(tmp, `f${String(0).padStart(6, '0')}.png`)));
+    const dims = gifScale(first, 480);
+    writeFileSync(join(OUT, `${name}.gif`), encodeGif({ width: dims.width, height: dims.height, frames: gifFrames, loop: 0 }).bytes);
+    gifWritten = true;
+  }
   const hashMatch = check.hash === R.hash;
   const roomsMatch = JSON.stringify(check.rooms) === JSON.stringify(R.rooms);
 
@@ -118,7 +158,7 @@ async function clip(name) {
 
   const marks = R.marks.map(m => ({ ...m, t: +(m.step / STEP_HZ).toFixed(2) }));
   const meta = {
-    clip: name, title: spec.title, label: LABEL, file: `${name}.webm`, ...(MP4 ? { mp4: `${name}.mp4` } : {}),
+    clip: name, title: spec.title, label: LABEL, file: `${name}.webm`, ...(MP4 ? { mp4: `${name}.mp4` } : {}), ...(gifWritten ? { gif: `${name}.gif` } : {}),
     start: R.start, seed: R.seed, switchMode: R.switchMode, steps: R.steps, stepsPerFrame: SPF, fps: FPS,
     duration: +(frames / FPS).toFixed(2), viewport: VIEW,
     recordingHash: R.hash, browserHash: check.hash, hashMatch, rooms: R.rooms, browserRooms: check.rooms, roomsMatch,
@@ -127,7 +167,7 @@ async function clip(name) {
   writeFileSync(join(OUT, `${name}.json`), JSON.stringify(meta, null, 1));
   const ok = hashMatch && roomsMatch && !P.errors.length;
   console.log(`${name}: ${ok ? 'OK' : 'FAIL'} ${frames} frames, ${meta.duration} s, checksum ${hashMatch ? 'match' : `MISMATCH ${check.hash}`}, rooms ${roomsMatch ? 'match' : `MISMATCH ${check.rooms.join('>')}`}, page errors ${P.errors.length} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
-  return { clip: name, title: spec.title, file: meta.file, duration: meta.duration, steps: R.steps, rooms: R.rooms, hashMatch, roomsMatch, pageErrors: P.errors.length, ok };
+  return { clip: name, title: spec.title, file: meta.file, ...(gifWritten ? { gif: meta.gif } : {}), duration: meta.duration, steps: R.steps, rooms: R.rooms, hashMatch, roomsMatch, pageErrors: P.errors.length, ok };
 }
 
 const results = [];
