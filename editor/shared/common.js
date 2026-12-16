@@ -39,7 +39,7 @@ export async function serverUp() {
 // The result has `sections` (exactly what was saved, for the editor to adopt and use as its next
 // base) and `conflicts` (entries changed on both sides).
 export async function saveSections(sections, { check = false, editor = null, base = null } = {}) {
-  if (!(await serverUp())) return { ok: false, errors: ['The dev server is not running: start it with  PORT=8081 node tools/serve.mjs  (or use Export JSON).'] };
+  if (!(await serverUp())) return { ok: false, errors: ['The dev server is not running: start it with npm start, or PORT=8080 node tools/serve.mjs (or use Export JSON).'] };
   const payload = base ? { sections: clone(sections), base: clone(base), check } : { sections: clone(sections), check };
   try {
     const r = await fetch('/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
