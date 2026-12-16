@@ -21,6 +21,7 @@
 // same state always yields the same rectangles at 30, 60 or 144 Hz and in Node tests.
 import { heroState } from './hero-state.js';
 import { choose } from './hero-pose.js';
+import { blinkOn } from '../core/flash.js';
 
 // Actor pose providers: the Works actor modules register the same pose functions their drawings
 // call (one source of truth). The engine never imports js/works (js/README.md), so the registration
@@ -553,6 +554,32 @@ function paletteAlpha(v) {
   return h.length === 8 ? parseInt(h.slice(6, 8), 16) : 255;
 }
 const rasterCache = new WeakMap();
+const CUSTOM_MAX_RECTS = 128;      // hard cap: bounded shape count per custom frame
+const CUSTOM_MIN_OPAQUE_PCT = 65;  // a rectangle may be at most 35% transparent cells
+const CUSTOM_COVER_PEN = 0.55;     // greedy preference among dense rectangles (few large boxes)
+const CUSTOM_TIGHT_PEN = 1.86;     // positive score guarantees >65% opaque (fallback scan)
+const customSize = v => Math.max(1, Math.min(4, Math.round(v) || 1));
+// One weighted maximal-rectangle search over a part's remaining-cell grid (bw x bh). The
+// right column grows while each row's count is updated in the same pass that finds the best
+// vertical run, so a column pair costs one loop over the part's height. Returns {score,x0,x1,y0,y1}.
+function scanBestRect(loc, bw, minx, maxx, miny, maxy, col, pen) {
+  let bestScore = 0, bx0 = 0, bx1 = 0, by0 = 0, by1 = 0;
+  const k = 1 + pen;
+  for (let lx0 = minx; lx0 <= maxx; lx0++) {
+    col.fill(0, miny, maxy + 1);
+    for (let lx1 = lx0; lx1 <= maxx; lx1++) {
+      const pw = pen * (lx1 - lx0 + 1);
+      let cur = 0, start = miny, idx = miny * bw + lx1;
+      for (let yy = miny; yy <= maxy; yy++, idx += bw) {
+        const c = (col[yy] += loc[idx]);
+        const val = k * c - pw;
+        if (cur + val > 0) cur += val; else { cur = 0; start = yy + 1; }
+        if (cur > bestScore) { bestScore = cur; bx0 = lx0; bx1 = lx1; by0 = start; by1 = yy; }
+      }
+    }
+  }
+  return { score: bestScore, x0: bx0, x1: bx1, y0: by0, y1: by1 };
+}
 function rasterRects(sprite, frameIndex, size) {
   if (!sprite || !Array.isArray(sprite.frames) || !sprite.frames.length) return [];
   let bySprite = rasterCache.get(sprite);
@@ -565,86 +592,259 @@ function rasterRects(sprite, frameIndex, size) {
   const H0 = Array.isArray(rows) ? rows.length : 0, W0 = H0 && typeof rows[0] === 'string' ? rows[0].length : 0;
   if (!W0 || !H0) { bySprite.set(key, []); return []; }
   const mask = new Uint8Array(W0 * H0);
+  const visible = new Map();
   let total = 0;
-  for (let y = 0; y < H0; y++) for (let x = 0; x < W0; x++) {
-    const ch = rows[y][x];
-    if (ch !== undefined && ch !== '.' && ch !== ' ' && paletteAlpha(pal[ch]) > 0) { mask[y * W0 + x] = 1; total++; }
+  for (let y = 0; y < H0; y++) {
+    const row = rows[y];
+    for (let x = 0; x < W0; x++) {
+      const ch = row[x];
+      if (ch === undefined || ch === '.' || ch === ' ') continue;
+      let vis = visible.get(ch);
+      if (vis === undefined) { vis = paletteAlpha(pal[ch]) > 0; visible.set(ch, vis); }
+      if (vis) { mask[y * W0 + x] = 1; total++; }
+    }
   }
   if (!total) { bySprite.set(key, []); return []; }
-  // Greedy maximal-rectangle cover of the drawn pixels (the same idea as fit-hitboxes.mjs).
-  const rem = mask.slice(), cells = [], col = new Array(H0);
-  const MAXK = 16, PEN = 0.8;
-  let covered = 0;
-  for (let step = 0; step < MAXK && covered < total; step++) {
-    let best = { score: 0 };
-    for (let x0 = 0; x0 < W0; x0++) {
-      col.fill(0);
-      for (let x1 = x0; x1 < W0; x1++) {
-        for (let y = 0; y < H0; y++) col[y] += rem[y * W0 + x1] ? 1 : 0;
-        let cur = 0, start = 0;
-        const w = x1 - x0 + 1;
-        for (let y = 0; y < H0; y++) {
-          const val = col[y] - PEN * (w - col[y]);
-          if (cur + val > 0) cur += val; else { cur = 0; start = y + 1; }
-          if (cur > best.score) best = { score: cur, x0, x1, y0: start, y1: y };
+  // Cover each 4-connected drawn part separately, so sparse drawings do not pay the greedy
+  // cost over empty rows and columns. Inside a part: greedy maximal-rectangle cover of the
+  // drawn cells (the same weighted Kadane pass as fit-hitboxes.mjs), then any leftover is its
+  // own tight local rectangle up to the hard cap — never a bounding-box expansion over empty
+  // space (R-GAMEPLAY-6 / R-ART-ACTORS-10). Every chosen rectangle is checked to be at least
+  // 65% opaque (at most 35% transparent cells). Only if a drawing has more than 128 separate
+  // tight clusters (impossible to keep both bounded and tight) are the remaining cells merged
+  // into the nearest rectangle, preferring merges that still respect the density bound.
+  const rem = mask.slice();
+  const visited = new Uint8Array(W0 * H0);
+  const rects = [];
+  const stack = new Int32Array(total);
+  const cells = new Int32Array(total);
+  outer: for (let sy = 0; sy < H0; sy++) for (let sx = 0; sx < W0; sx++) {
+    const si = sy * W0 + sx;
+    if (!rem[si] || visited[si]) continue;
+    if (rects.length >= CUSTOM_MAX_RECTS) break outer;
+    // Flood fill one 4-connected visible component.
+    let top = 0, count = 0;
+    stack[top++] = si; visited[si] = 1;
+    let minx = W0, maxx = -1, miny = H0, maxy = -1;
+    while (top) {
+      const i = stack[--top];
+      cells[count++] = i;
+      const y = (i / W0) | 0, x = i - y * W0;
+      if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
+      if (x > 0) { const j = i - 1; if (rem[j] && !visited[j]) { visited[j] = 1; stack[top++] = j; } }
+      if (x + 1 < W0) { const j = i + 1; if (rem[j] && !visited[j]) { visited[j] = 1; stack[top++] = j; } }
+      if (y > 0) { const j = i - W0; if (rem[j] && !visited[j]) { visited[j] = 1; stack[top++] = j; } }
+      if (y + 1 < H0) { const j = i + W0; if (rem[j] && !visited[j]) { visited[j] = 1; stack[top++] = j; } }
+    }
+    if (count === 1) {
+      const i = cells[0], y = (i / W0) | 0, x = i - y * W0;
+      rects.push({ x0: x, y0: y, x1: x, y1: y });
+      rem[i] = 0;
+      continue;
+    }
+    const bw = maxx - minx + 1, bh = maxy - miny + 1;
+    const loc = new Uint8Array(bw * bh);
+    for (let k = 0; k < count; k++) {
+      const i = cells[k], y = (i / W0) | 0, x = i - y * W0;
+      loc[(y - miny) * bw + (x - minx)] = 1;
+    }
+    let left = count;
+    const colCount = new Int32Array(bh);
+    while (left > 0 && rects.length < CUSTOM_MAX_RECTS) {
+      // Shrink the scan to the bounding box of the part's remaining cells.
+      let tminx = bw, tmaxx = -1, tminy = bh, tmaxy = -1;
+      for (let yy = 0; yy < bh; yy++) {
+        const row = yy * bw;
+        for (let xx = 0; xx < bw; xx++) if (loc[row + xx]) {
+          if (xx < tminx) tminx = xx; if (xx > tmaxx) tmaxx = xx;
+          if (yy < tminy) tminy = yy; if (yy > tmaxy) tmaxy = yy;
+        }
+      }
+      if (tmaxx < tminx || tmaxy < tminy) break;
+      let best = scanBestRect(loc, bw, tminx, tmaxx, tminy, tmaxy, colCount, CUSTOM_COVER_PEN);
+      if (best.score <= 0.5) break;
+      let bx0 = best.x0, bx1 = best.x1, by0 = best.y0, by1 = best.y1;
+      let area = (bx1 - bx0 + 1) * (by1 - by0 + 1), opaque = 0;
+      for (let yy = by0; yy <= by1; yy++) {
+        const row = yy * bw;
+        for (let xx = bx0; xx <= bx1; xx++) if (loc[row + xx]) opaque++;
+      }
+      if (opaque * 100 < CUSTOM_MIN_OPAQUE_PCT * area) {
+        best = scanBestRect(loc, bw, tminx, tmaxx, tminy, tmaxy, colCount, CUSTOM_TIGHT_PEN);
+        if (best.score <= 0.5) break;
+        bx0 = best.x0; bx1 = best.x1; by0 = best.y0; by1 = best.y1;
+        area = (bx1 - bx0 + 1) * (by1 - by0 + 1); opaque = 0;
+        for (let yy = by0; yy <= by1; yy++) {
+          const row = yy * bw;
+          for (let xx = bx0; xx <= bx1; xx++) if (loc[row + xx]) opaque++;
+        }
+      }
+      let removed = 0;
+      for (let yy = by0; yy <= by1; yy++) {
+        const row = yy * bw;
+        for (let xx = bx0; xx <= bx1; xx++) if (loc[row + xx]) { loc[row + xx] = 0; removed++; }
+      }
+      if (!removed) break;
+      left -= removed;
+      const rx0 = bx0 + minx, ry0 = by0 + miny, rx1 = bx1 + minx, ry1 = by1 + miny;
+      rects.push({ x0: rx0, y0: ry0, x1: rx1, y1: ry1 });
+      for (let gy = ry0; gy <= ry1; gy++) {
+        let gi = gy * W0 + rx0;
+        for (let gx = rx0; gx <= rx1; gx++, gi++) if (rem[gi]) rem[gi] = 0;
+      }
+    }
+  }
+  // Leftover visible cells only happen once the hard rectangle cap is reached.
+  let leftover = 0;
+  for (let i = 0; i < rem.length; i++) leftover += rem[i];
+  if (leftover) {
+    if (!rects.length) {
+      const i = mask.indexOf(1), y = (i / W0) | 0, x = i - y * W0;
+      rects.push({ x0: x, y0: y, x1: x, y1: y });
+    } else {
+      // Prefix sums of the opaque mask give each candidate grown rectangle's density in O(1).
+      const PW = W0 + 1, pref = new Int32Array(PW * (H0 + 1));
+      for (let y = 0; y < H0; y++) {
+        let rowSum = 0, gi = y * W0, rb = (y + 1) * PW, pb = y * PW;
+        for (let x = 0; x < W0; x++) {
+          if (mask[gi + x]) rowSum++;
+          pref[rb + x + 1] = pref[pb + x + 1] + rowSum;
+        }
+      }
+      const opaqueIn = (x0, y0, x1, y1) => pref[(y1 + 1) * PW + (x1 + 1)] - pref[y0 * PW + (x1 + 1)] - pref[(y1 + 1) * PW + x0] + pref[y0 * PW + x0];
+      for (let y = 0; y < H0; y++) for (let x = 0; x < W0; x++) {
+        const i = y * W0 + x;
+        if (!rem[i]) continue;
+        let pick = null, bestGrow = Infinity, bestValid = null, bestValidGrow = Infinity;
+        for (const r of rects) {
+          const nx0 = r.x0 < x ? r.x0 : x, nx1 = r.x1 > x ? r.x1 : x;
+          const ny0 = r.y0 < y ? r.y0 : y, ny1 = r.y1 > y ? r.y1 : y;
+          if (nx0 === r.x0 && nx1 === r.x1 && ny0 === r.y0 && ny1 === r.y1) { pick = r; bestGrow = 0; bestValid = r; bestValidGrow = 0; break; }
+          const grow = (nx1 - nx0 + 1) * (ny1 - ny0 + 1) - (r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1);
+          if (grow < bestGrow) { bestGrow = grow; pick = r; }
+          if (grow < bestValidGrow) {
+            const na = (nx1 - nx0 + 1) * (ny1 - ny0 + 1);
+            if (opaqueIn(nx0, ny0, nx1, ny1) * 100 >= CUSTOM_MIN_OPAQUE_PCT * na) { bestValidGrow = grow; bestValid = r; }
+          }
+        }
+        const use = bestValid || pick;
+        use.x0 = Math.min(use.x0, x); use.x1 = Math.max(use.x1, x);
+        use.y0 = Math.min(use.y0, y); use.y1 = Math.max(use.y1, y);
+        for (let yy = use.y0; yy <= use.y1; yy++) {
+          let gi = yy * W0 + use.x0;
+          for (let xx = use.x0; xx <= use.x1; xx++, gi++) rem[gi] = 0;
         }
       }
     }
-    if (best.score <= 0.5) break;
-    cells.push({ x0: best.x0, y0: best.y0, x1: best.x1, y1: best.y1 });
-    for (let y = best.y0; y <= best.y1; y++) for (let x = best.x0; x <= best.x1; x++) {
-      const i = y * W0 + x;
-      if (rem[i]) { rem[i] = 0; covered++; }
-    }
   }
-  // Every visible pixel must be covered: if the greedy pass used its rectangle budget, merge
-  // the leftovers into the nearest existing rectangle (expand its bounds) instead of dropping
-  // them. The rectangle count stays bounded and no drawn pixel is left unhittable.
-  if (covered < total) {
-    for (let y = 0; y < H0; y++) for (let x = 0; x < W0; x++) {
-      const i = y * W0 + x;
-      if (!rem[i]) continue;
-      let pick = cells[0], bestGrow = Infinity;
-      for (const r of cells) {
-        const nx0 = Math.min(r.x0, x), nx1 = Math.max(r.x1, x);
-        const ny0 = Math.min(r.y0, y), ny1 = Math.max(r.y1, y);
-        const grow = (nx1 - nx0 + 1) * (ny1 - ny0 + 1) - (r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1);
-        if (grow < bestGrow) { bestGrow = grow; pick = r; }
-      }
-      pick.x0 = Math.min(pick.x0, x); pick.x1 = Math.max(pick.x1, x);
-      pick.y0 = Math.min(pick.y0, y); pick.y1 = Math.max(pick.y1, y);
-      for (let yy = pick.y0; yy <= pick.y1; yy++) for (let xx = pick.x0; xx <= pick.x1; xx++) rem[yy * W0 + xx] = 0;
-    }
-  }
-  // Drop rectangles now wholly inside another (the merge step can swallow a neighbour).
-  const kept = cells.filter((r, i) => !cells.some((o, j) => j !== i && o.x0 <= r.x0 && o.y0 <= r.y0 && o.x1 >= r.x1 && o.y1 >= r.y1
+  // Drop rectangles now wholly inside another (the fallback merge can swallow a neighbour).
+  const kept = rects.filter((r, i) => !rects.some((o, j) => j !== i && o.x0 <= r.x0 && o.y0 <= r.y0 && o.x1 >= r.x1 && o.y1 >= r.y1
     && (o.x0 < r.x0 || o.y0 < r.y0 || o.x1 > r.x1 || o.y1 > r.y1 || j < i)));
-  const rects = kept.map(r => ({
+  const out = kept.map(r => ({
     x: r.x0 * size, y: r.y0 * size, w: (r.x1 - r.x0 + 1) * size, h: (r.y1 - r.y0 + 1) * size,
   }));
-  bySprite.set(key, rects);
-  return rects;
+  bySprite.set(key, out);
+  return out;
+}
+// True when the drawing is hidden on a hurt-blink tick. The game passes spec.hide from the shared
+// foeDrawFrame (js/works/custom/art-anim.js), so the hitbox reads the exact same answer as the
+// drawer. Direct callers that only supply frame() get the same yes/no rule (no hurt run in a hurt
+// or stunned state, blinking on the same 30 Hz clock through blinkOn/Reduce Flashes).
+function customFrameHidden(spec, e) {
+  if (spec.hide) return !!spec.hide(e);
+  const sprite = spec.sprite;
+  if (!e || !sprite || !(e.hurtT > 0 || e.state === 'stunned')) return false;
+  const n = Array.isArray(sprite.frames) ? sprite.frames.length : 0;
+  const t = sprite.tags && sprite.tags.hurt;
+  let hasHurtRun = false;
+  if (n > 0 && Array.isArray(t) && t.length === 2) {
+    const a = Math.max(0, Math.min(n - 1, t[0] | 0)), b = Math.max(0, Math.min(n - 1, t[1] | 0));
+    hasHurtRun = b >= a;
+  }
+  return !hasHurtRun && !blinkOn(e.hurtT || 0, 30);
+}
+// Custom-foe shape warming (R-ART-8): the raster cover is precomputed into rasterCache instead of
+// running on the first sword/contact query in combat. Registration queues an idle-time pass (one
+// frame per slice, like the sprite warmers); tools and tests can call warmCustomFoeShapes(kind)
+// synchronously. A drawing that is warmed never touches its pixel rows on a hitbox query.
+const CUSTOM_SPECS = new Map();
+const customWarmQueue = [];
+let customWarmScheduled = false;
+function warmSpec(spec) {
+  const sprite = spec && spec.sprite;
+  if (!sprite || !Array.isArray(sprite.frames) || !sprite.frames.length) return 0;
+  const size = customSize(spec.size);
+  for (let fi = 0; fi < sprite.frames.length; fi++) rasterRects(sprite, fi, size);
+  return sprite.frames.length;
+}
+function pumpCustomFoeWarm() {
+  if (customWarmScheduled || !customWarmQueue.length || typeof requestIdleCallback !== 'function') return;
+  customWarmScheduled = true;
+  requestIdleCallback((deadline) => {
+    customWarmScheduled = false;
+    const t0 = performance.now();
+    let did = 0;
+    while (customWarmQueue.length) {
+      if (did > 0) {
+        if (deadline && deadline.didTimeout) break; // a forced pass yields after one frame
+        const left = deadline && typeof deadline.timeRemaining === 'function' ? deadline.timeRemaining() : Infinity;
+        if (left <= 0 || performance.now() - t0 >= 8) break;
+      }
+      const job = customWarmQueue[0];
+      const spec = CUSTOM_SPECS.get(job.kind);
+      const frames = spec && spec.sprite && Array.isArray(spec.sprite.frames) ? spec.sprite.frames.length : 0;
+      if (!frames || job.next >= frames) { customWarmQueue.shift(); continue; }
+      rasterRects(spec.sprite, job.next++, customSize(spec.size));
+      did++;
+    }
+    if (customWarmQueue.length) pumpCustomFoeWarm();
+  }, { timeout: 2000 });
+}
+function scheduleCustomFoeWarm(kind) {
+  if (typeof requestIdleCallback !== 'function') return;
+  const i = customWarmQueue.findIndex(j => j.kind === kind);
+  if (i >= 0) customWarmQueue.splice(i, 1);
+  customWarmQueue.push({ kind, next: 0 });
+  pumpCustomFoeWarm();
+}
+// Precompute every frame's rectangles for one custom kind (or all registered kinds when kind is
+// omitted). Returns the number of frames warmed; 0 when the kind/sprite is missing.
+export function warmCustomFoeShapes(kind) {
+  if (kind != null) {
+    const i = customWarmQueue.findIndex(j => j.kind === kind);
+    if (i >= 0) customWarmQueue.splice(i, 1);
+    return warmSpec(CUSTOM_SPECS.get(kind));
+  }
+  let frames = 0;
+  for (const spec of CUSTOM_SPECS.values()) frames += warmSpec(spec);
+  customWarmQueue.length = 0;
+  return frames;
 }
 // Register/refresh an editor-made foe's shape provider (js/works/foes/roles.js customFoeDef).
-// spec: { sprite, size, air, frame(e) -> frame index, threat(e) -> bool (false = harmless state) }.
+// spec: { sprite, size, air, frame(e) -> frame index, hide(e)? -> bool (not drawn), threat(e) -> bool }.
 export function defineCustomFoeShapes(kind, spec) {
+  CUSTOM_SPECS.set(kind, spec);
   CUSTOM_PROVIDERS.set(kind, (e) => {
     const sprite = spec.sprite;
     if (!sprite || typeof document === 'undefined' && !Array.isArray(sprite.frames)) return null;
-    const size = Math.max(1, Math.min(4, Math.round(spec.size) || 1));
+    const size = customSize(spec.size);
     const rows = sprite.frames && sprite.frames[0];
     if (!Array.isArray(rows) || !rows.length) return null;
     const imgW = rows[0].length * size, imgH = rows.length * size;
-    const fi = spec.frame(e);
+    // The drawer hides the drawing on some hurt-blink frames (roles.js render + foeDrawFrame):
+    // an invisible frame has no hurt or attack box either, and must not fall back to the movement
+    // box (return a part with no rectangles, like a blank frame). spec.hide mirrors the drawer.
+    const hidden = customFrameHidden(spec, e);
     // A blank / fully transparent frame is still a drawing: return a part with no rectangles so
     // hurt and attack shapes are empty. Returning null here would fall back to the movement box.
-    const rects = rasterRects(sprite, fi, size);
+    const rects = hidden ? [] : rasterRects(sprite, spec.frame(e), size);
     const ax = Math.round(e.x + e.w / 2);
     const ay = Math.round(spec.air ? e.y + e.h / 2 : e.y + e.h - imgH / 2 + 1);
     const flip = spec.air ? false : (e.dir > 0 === !!sprite.facesLeft);
     const threat = spec.threat ? !!spec.threat(e) : true;
     return [{ rects, ax, ay, ox: imgW / 2, oy: imgH / 2, flip, scale: 1, threat }];
   });
+  scheduleCustomFoeWarm(kind);
 }
 
 // ---- geometry helpers --------------------------------------------------------------------------

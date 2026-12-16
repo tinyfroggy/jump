@@ -165,7 +165,9 @@ export function registerCustomFoe(glyph, f) {
   if (sprite) {
     defineCustomFoeShapes(kind, {
       sprite, size: Math.max(1, Math.min(4, Math.round(f.size) || 1)), air: f.air ?? AIR_BASES.has(f.base),
+      // The same frame answer the drawer uses, including its hidden hurt-blink frames (R-ART-ACTORS-9).
       frame: e => foeDrawFrame(sprite, e).i,
+      hide: e => foeDrawFrame(sprite, e).hide,
       threat: e => foeHurts(e),
     });
   }
