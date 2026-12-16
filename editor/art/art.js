@@ -1167,7 +1167,14 @@ async function boot() {
   $('#perfect').onchange = e => { perfect = e.target.checked; };
   $('#silhouette').onchange = e => { silhouette = e.target.checked; draw(); };
   // The Clear button says what it will clear: this frame, or (all frames ticked) every frame (ART-16).
-  const clearLabel = () => { const b = $('#clear'); if (!b) return; const t = allFrames ? 'Clear every frame' : 'Clear this frame'; b.title = t; b.setAttribute('aria-label', t); for (const n of b.childNodes) if (n.nodeType === 3 && n.textContent.trim()) n.textContent = allFrames ? 'Clear all frames' : 'Clear frame'; };
+  const clearLabel = () => {
+    const b = $('#clear'); if (!b) return;
+    const t = allFrames ? 'Clear every frame' : 'Clear this frame';
+    b.title = t; b.setAttribute('aria-label', t);
+    const lbl = b.querySelector('.lbl');
+    if (lbl) lbl.textContent = allFrames ? 'Clear all frames' : 'Clear frame';
+    else for (const n of b.childNodes) if (n.nodeType === 3 && n.textContent.trim()) n.textContent = allFrames ? 'Clear all frames' : 'Clear frame';
+  };
   $('#allFrames').onchange = e => { allFrames = e.target.checked; clearLabel(); };
   clearLabel();
   $('#animState').onchange = e => { animState = e.target.value; animStart = performance.now(); renderAnim(); };

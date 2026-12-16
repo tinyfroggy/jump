@@ -252,6 +252,7 @@ test('ART-16: Clear says when it clears every frame and asks first', () => {
   const art = srcOf('editor/art/art.js');
   assert.match(art, /op === 'clear' && allFrames && n > 1 && !confirm\(/, 'clearing all frames with all-frames ticked asks first');
   assert.match(art, /Clear all frames/, 'the button label names the all-frames action');
+  assert.match(art, /querySelector\('\.lbl'\)/, 'the label updates the icon button\'s text span');
   assert.match(art, /clearLabel\(\);/, 'the label is kept in sync with the checkbox');
 });
 
