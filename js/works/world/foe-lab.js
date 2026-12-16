@@ -14,9 +14,11 @@
 import { ROOMS } from '../rooms.js';
 import { RECTS } from './layout.js';
 import { ROOMS as AMBIENCE_ROOMS } from '../audio/ambience.js';
+import { FOE_OF } from '../foes/roles.js';
+import { REVENANT_GLYPH as REVENANT } from '../foes/revenant.js';
 
 export const FOE_LAB = 'ZL';
-const H = 17, COLS = 180, CELL = 30, FLOOR = H - 2;
+const H = 17, COLS = 210, CELL = 30, FLOOR = H - 2;
 
 export function installFoeLab() {
   const g = [];
@@ -74,6 +76,14 @@ export function installFoeLab() {
   // 7. Carrier: the hanging heart that throws you up. Kill it to see it burst.
   sign(160, '7. CARRIER. Touch the caged heart and it throws you up. Hit it to see it burst; it grows back.');
   g[FLOOR - 4][168] = 'a';
+  fill(FLOOR - 2, FLOOR, 174, 174);   // low wall
+
+  // 8. The Revenant Engine: a long floor and a plank, room to blink behind you.
+  FOE_OF[REVENANT] = 'wk_revenant';
+  sign(177, '8. THE REVENANT ENGINE (new). Five sword moves: the cleave, the rising cut (jump and it cuts up at you), the thrust (back off and it lunges), the spin (get behind it and it turns), the ground rend (jump the fire wave). Its ghost outline shows where it will land behind you, even in the air. At range it locks a beam: get off the line. At half health it overclocks.');
+  g[FLOOR][179] = 'r';
+  fill(11, 11, 186, 190, '=');
+  g[FLOOR][198] = REVENANT;
 
   ROOMS[FOE_LAB] = {
     name: 'The Foe Lab', district: 'A', zone: 'Test', zoneId: 'wk_intake',

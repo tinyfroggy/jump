@@ -3,6 +3,7 @@
 import './salvager.js';
 import './carrier.js';
 import './piston.js';
+import './revenant.js';
 import './tracker.js';
 import './choir.js';
 import './registrar.js';
