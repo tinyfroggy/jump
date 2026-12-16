@@ -103,15 +103,15 @@ test('hitboxes: the hero hurtbox matches the visible stalker, not its movement b
   const hero = sheetHurtBoxes('hero', 'idle', 0);
   assert.ok(hero.length > 1, 'hero hurtbox uses body-sized rectangles');
   const u = union(hero);
-  assert.ok(u.w >= 24 && u.w <= 46, `hero hurtbox width ${u.w} canvas px is body-sized`);
-  assert.ok(u.h >= 28 && u.h <= 44, `hero hurtbox height ${u.h} canvas px is body-sized`);
+  assert.ok(u.w >= 10 && u.w <= 24, `hero hurtbox width ${u.w} canvas px is body-sized`);
+  assert.ok(u.h >= 12 && u.h <= 24, `hero hurtbox height ${u.h} canvas px is body-sized`);
   const s = worksSim('ZF');
   s.p.animT = 0; s.p.grounded = true; s.p.vx = 0; s.p.vy = 0;
   const boxes = playerHurtBoxes(s.p, s.world);
   assert.ok(boxes.length > 0, 'the Works hero has hurtboxes');
   const b = union(boxes);
   // The 0.5-scale stalker body is about 10-13 world px wide, not the 8x14 movement rect.
-  assert.ok(b.w >= 9 && b.w <= 14, `hero hurtbox world width ${b.w}`);
+  assert.ok(b.w >= 9 && b.w <= 16, `hero hurtbox world width ${b.w}`);
   assert.ok(b.h >= 14 && b.h <= 22, `hero hurtbox world height ${b.h}`);
   assert.equal(b.x === s.p.x && b.y === s.p.y && b.w === s.p.w && b.h === s.p.h, false, 'hurtbox is not just the movement box');
   // A hostile orb in the visible hero body above the movement box hurts; through the movement

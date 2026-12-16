@@ -159,7 +159,7 @@ const AUTHORED = {
   A7: [[27, 29, 'd']], // the Bell Hound on the row-30 ledge (cols 19-29, row 30 solid stone), guarding the east descent, open air above it
   B2: [[55, 11, 'b']], // the Marrow Cantor on the west end of the plank run at row 12 (cols 54-72), open air above it
   B3: [[28, 9, 's']], // the Spindle Weaver in the open left cavern over the machine-gun shelf (cols 27-29 x rows 8-10 are open air)
-  B4: [[22, 11, 'L']], // the Spine Lantern in the upper ribcage shaft (cols 12-34 x rows 9-14 open air, clear of the Rest bench)
+  B4: [[25, 11, 'L']], // the Spine Lantern in the upper ribcage shaft (cols 12-34 x rows 9-14 open air, clear of the Rest bench and the top-door diagonal)
   B7: [[33, 15, 'y']], // the Ossuary Mimic on the rock floor at y 256 (row 16, cols 27-34), east of the door gap at cols 23-26, clear of the spikes at col 36
   B8: [[24, 15, 'x']], // the Censer Warden on the rock floor at y 256 (row 16, cols 17-31), open air up to the plank at row 12
   C2: [[11, 7, 'M']], // the Ink Nautilus in the vaulted horn chamber's west air (cols 10-12 x rows 6-8 are open air)

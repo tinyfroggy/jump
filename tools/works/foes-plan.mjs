@@ -189,6 +189,21 @@ for (const id of Object.keys(MAPS)) {
   if (print) console.log(`${id} (+${(plan[id] || []).length}, want ${want})\n${g.map((l, i) => String(i).padStart(3) + ' ' + l.join('')).join('\n')}\n`);
 }
 
+// Entry-fairness relocations after the hitbox update (visible-body attack boxes): a few
+// patrolling salvagers were planned within the 2 s entry grace of a door; the same foes move
+// along their floor away from the arrival (the density pass's foes and counts are unchanged).
+const RELOCATED = {
+  A5: { '9,15': [13,15] },
+  B1: { '9,168': [13,168] },
+  B7: { '11,15': [35,3] },
+};
+for (const [id, moves] of Object.entries(RELOCATED)) {
+  for (const item of plan[id] || []) {
+    const to = moves[`${item[0]},${item[1]}`];
+    if (to) { item[0] = to[0]; item[1] = to[1]; }
+  }
+}
+
 const total = Object.values(plan).reduce((s, l) => s + l.length, 0);
 const lines = ['// Extra foes of the MV-04 density pass, planned by tools/works/foes-plan.mjs (deterministic) and', '// stamped into the maps by tools/works/author-works.mjs after the doors are carved. [col, row, glyph].', 'export const ADDED = {'];
 for (const [id, l] of Object.entries(plan)) lines.push(`  ${id}: ${JSON.stringify(l)},`);
