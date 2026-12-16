@@ -1,5 +1,8 @@
 # Enemy Wiring Checklist
 
+Run `node --test tests/works/foes/wiring.test.mjs` after wiring: for every foe kind it checks every
+registration below and prints one line naming the missing file and line to add.
+
 When adding a new enemy `<stem>` with kind `wk_<stem>` and room glyph `<ch>` (pick an unused letter not in `BASE_GLYPHS` in `tools/works/custom-apply.mjs`):
 
 1. **Sprite & render module**: `js/works/art/actors/<stem>.js`
@@ -25,6 +28,7 @@ When adding a new enemy `<stem>` with kind `wk_<stem>` and room glyph `<ch>` (pi
    - `tools/works/author-works.mjs`: add room placement in `AUTHORED` and regenerate `js/works/room-maps.js`.
 
 4. **Tests**:
+   - `node --test tests/works/foes/wiring.test.mjs` must pass: it checks the actor file + index import, foes registry, roles, editor `FOE_KINDS`/`GLYPHS`, `custom-apply.mjs` lists and `AUTHORED` entries, and names the missing file and line to add.
    - `tests/works/foes/<stem>.test.mjs`: deterministic simulation tests using `tests/support/works-kit.mjs` (`worksSim`) covering sight/aggro, telegraph lock (never retargets), attack execution, counterplay/dodge/deflect/interrupt, stun & Hook behavior, contact damage rules, and death/respawn.
    - `tests/works/foes/<stem>-editor.test.mjs`: verify glyph validation, room editor placement, custom reskin compatibility, and `checkGroundBodies` / `checkAirBodies`.
 

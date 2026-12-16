@@ -63,7 +63,24 @@ works/
 - **Keep the three data files where they are** (`rooms.js`, `room-maps.js`, `custom-data.js`). Never
   hand-edit the last two.
 - **Classic sprite scripts** (`sprites/`) are not modules: they are listed, in order, in `index.html`.
-  Add a new one there, and to `tests/support/harness.mjs` if the simulation needs it.
+  Add a new one there, and to `tests/support/harness.mjs` if the simulation needs it. The architecture
+  test fails if the two lists disagree beyond the commented allow-list of environment/UI scripts the
+  Node simulation does not load.
+- **New enemy wiring:** register a foe in every place `.agents/skills/jump-enemy-art/references/wiring.md`
+  lists. `tests/works/foes/wiring.test.mjs` checks all of them (`FOES` actor hook + `actors/index.js`
+  import, `registerEnemyKind` + `EXTRA` tuning, `FOES`/`EXTRA_KINDS`/`AIR_FOES` roles, editor
+  `FOE_KINDS`/`GLYPHS`, `custom-apply.mjs` `BASE_GLYPHS`/`GROUND_BODIES`/`AIR_BODIES`, `AUTHORED`) and
+  prints the missing file and line to add.
 - **Logic that needs no browser** stays free of `document` and `window`, so Node tests can import it.
 - `tests/architecture.test.mjs` fails when an import points at nothing, when a sprite script is
-  missing from `index.html`, or when a file lands outside the folders above.
+  missing from `index.html`, when the harness sprite list drifts from `index.html`, when a reserved
+  accent colour (`js/core/palette.js`) is redefined as a constant, or when a file lands outside the
+  folders above.
+
+## Drawing APIs: which one to use
+
+| API | Use it for | Examples |
+|---|---|---|
+| String rows + palette (`window.SPRITES` in `js/sprites/*.js`, baked by `js/core/art.js`; defaults in `js/core/sprite-defaults.js`) | Small sprites loaded by `index.html` as classic scripts: hero/chapter sprites, Works fallback icons, pickups, effects. Each character in a row is one palette key. | `js/sprites/works.js`, `js/sprites/chapter.js` |
+| Pixel buffer `Bits` (`js/works/art/astra/cast.js`: `paint(w, h, fn).outline(ink).canvas()`, `P`, `put`, `box`, `cord`) | Cast actors, bosses, projectiles and room art painted pixel by pixel with the shared cast palette. | `js/works/art/actors/*.js`, `js/works/art/astra/*.js` |
+| Direct-canvas primitives (`js/works/b3/masonry.js`: `box`, `plate`, `stamp`, `cord`, and the `paint` helpers) | B3 "Lower Jaw" rooms, figures and simple masks built from boxes, stamps and cords; B3 figures may combine this with `cast.js` helpers. | `js/works/b3/b3.js`, `js/works/b3/figures.js` |
