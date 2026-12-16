@@ -4,6 +4,7 @@
 // and zero-dependency canvas architecture (js/core/art.js). Presentation only; never uses Math.random.
 import { makeCanvas } from '../../../core/art.js';
 import { ink, milk } from './cast.js';
+import { bakeBits } from '../pixel-bake.js';
 
 export const B3_RAMPS = {
   // Bronze / brass reliquary metal (dark rust -> bright gilt)
@@ -284,6 +285,10 @@ export function compositeSculpt(w, h, layers, opts = {}) {
 }
 
 export function bakePixels(w, h, px) {
+  // One ImageData write for the opaque sculpt palette (SPRITE-1); the per-pixel fillRect path
+  // stays as the fallback for fake canvases / non-hex colours.
+  const fast = bakeBits(w, h, px);
+  if (fast) return fast;
   const cv = makeCanvas(w, h);
   const g = cv.getContext('2d');
   if (!g || !g.fillRect) return cv;

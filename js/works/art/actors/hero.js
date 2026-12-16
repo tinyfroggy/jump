@@ -398,7 +398,17 @@ export function heroSprite(state, i = 0, kind = '', armed = state === 'cut') {
   }
   return cv;
 }
-onInit(() => { for (const [s, n] of Object.entries(POSES)) for (let i = 0; i < n; i++) { heroSprite(s, i); heroSprite(s, i, '', true); } });
+onInit(() => {
+  for (const [s, n] of Object.entries(POSES)) for (let i = 0; i < n; i++) {
+    heroSprite(s, i); heroSprite(s, i, '', true);
+    heroSprite(s, i, '', false); // every pose armed or not (the draw path picks both)
+  }
+  // Hit flash (hurt/hazard frames) and the dash afterimage ghosts the draw path asks for.
+  for (const armed of [false, true]) heroSprite('hit', 0, 'flash', armed);
+  heroSprite('hit', 0, 'flash');
+  for (const s of ['brace', 'dash']) for (let i = 0; i < POSES[s]; i++) for (const armed of [false, true]) heroSprite(s, i, 'ghost', armed);
+  blade(); // the held sword blade was baked on the first slash; bake it with the cast (SPRITE-1)
+});
 
 const calm = () => ENV_OPTS.reduceMotion;
 const fxOff = () => ENV_OPTS.reduceMotion || ENV_OPTS.particles === 'off' || ENV_OPTS.particles === false;

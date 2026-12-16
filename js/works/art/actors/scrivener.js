@@ -220,4 +220,4 @@ BOSSES.scrivener = (g, world, st, t) => {
 };
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
-sheet('scrivener', { group: 'boss', file: import.meta.url, hook: 'scrivener', ...spriteSheet((s, i) => frame(s, i), Object.fromEntries(STATES.map(s => [s, 8])), { anchor: { x: 74, y: ANCHOR_Y, base: 'feet', dy: -53 } }) });
+sheet('scrivener', { group: 'boss', file: import.meta.url, hook: 'scrivener', ...spriteSheet((s, i) => frame(s, i), Object.fromEntries(STATES.map(s => [s, 8])), { anchor: { x: 74, y: ANCHOR_Y, base: 'feet', dy: -53 }, warmExtra: (s, i) => frame(s, i, true) }) });

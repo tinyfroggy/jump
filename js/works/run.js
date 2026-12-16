@@ -51,6 +51,7 @@ import { addPart, burst } from './bosses/counterweight.js';
 import { crossedSortingJam } from './art/astra/sorting.js';
 import { makeCanvas } from '../core/art.js';
 import { SCENES as LOOK_SCENES, sceneTerrain, drawSceneBack, registerPlateWarmer, scheduleNeighbourWarm } from './view/look.js';
+import { SHEETS, actorsReady, sheetWarmed, warmSheet, warmSheetSlice } from './art/actors.js';
 
 export const HEALTH = {
   max: 3,
@@ -615,7 +616,9 @@ function enterRoom(world, id, how) {
   track('room_enter', { room: id, from: prev, how: how.spawn ? 'spawn' : how.at ? 'travel' : `door:${how.door.from.id}`, hp: run.hp });
   snapCamera(world);
   persist(run);
-  scheduleNeighbourWarm(world); // idle-time neighbour plate warm (R5-3; no-op off-browser/idle-less)
+  warmRoomCastSync(id); // every foe/boss frame in this room before its first draw (SPRITE-1)
+  scheduleAllCastWarm(); // the rest of the cast bakes in idle slices before it is ever met
+  scheduleNeighbourWarm(world); // idle-time neighbour plate + cast warm (R5-3; no-op off-browser/idle-less)
 }
 
 function buildLevel(world, info) {
@@ -642,6 +645,12 @@ function buildLevel(world, info) {
   for (const w of level.cracked) if (run.flags.has(`wall:${info.id}:${w.c},${w.r}`)) { w.broken = true; level.solid[w.r * level.cols + w.c] = 0; level.kind[w.r * level.cols + w.c] = T.EMPTY; }
   level.dirty = true;
   level.bake();
+  // Entering a room always opens its gates (enterRoom calls setGates(true)); do it here too so
+  // the idle neighbour warm (which only calls buildLevel) paints the plates under the same grid
+  // signature the real entry will look up — gridSignature mixes gatesOpen, so a freshly built
+  // level with gatesOpen=false never hit the warmed plates (NEW-perf-1). refreshLevel still
+  // re-syncs the tiles to the old room's gate state right after.
+  level.setGates(true);
   return level;
 }
 
@@ -659,6 +668,7 @@ registerPlateWarmer((world, id) => {
   const cam = { x: 0, y: 0 };
   sceneTerrain(level, fake, cam, scene);
   drawSceneBack(makeCanvas(1, 1).getContext('2d'), fake, cam, scene);
+  scheduleCastWarm(roomCastSheets(id)); // the neighbour's foes/boss bake in idle slices too
 });
 
 // Rebuild the current room's tiles in place (a lever changed a shutter or a ladder here).
@@ -719,6 +729,61 @@ function refreshLevel(world) {
     }
     if (best) { run.safe = best; run.entry = { ...best }; }
   }
+}
+
+// --- cast frame warming (SPRITE-1) -----------------------------------------------------------
+// Every foe/boss frame a room can draw is baked before it is first drawn. A sheet id is the foe
+// kind ('wk_hound') or boss name ('weighmaster'); a room's cast is every foe glyph in its map,
+// the boss (and its sheet), and any trial wave foe. Entering a room bakes its own cast
+// synchronously (so the very first draw never bakes); neighbours are warmed ahead in idle time by
+// the same neighbour warm that prefetches their room plates. Frames the actor pre-bakes in onInit
+// are already warm making warmSheet a no-op pass.
+function roomCastSheets(id) {
+  const info = parseRoom(id);
+  if (!info) return [];
+  const ids = [], seen = new Set();
+  const add = kind => { if (kind && SHEETS[kind] && !seen.has(kind)) { seen.add(kind); ids.push(kind); } };
+  for (const e of info.ents) if (e.type === 'enemy') add(e.spawn.kind);
+  if (info.def.boss) { add(info.def.boss); add('wk_' + info.def.boss); }
+  const trial = TRIALS[id];
+  if (trial && trial.waves) for (const wave of trial.waves) for (const [kind] of wave) add(kind);
+  return ids;
+}
+function warmRoomCastSync(id) {
+  if (!actorsReady()) return; // art modules not initialised yet (headless simulation only)
+  for (const sheetId of roomCastSheets(id)) warmSheet(sheetId);
+}
+const castQueue = [];
+const castQueued = new Set();
+let castIdleScheduled = false;
+function pumpCastWarm() {
+  if (castIdleScheduled || !castQueue.length || typeof requestIdleCallback !== 'function') return;
+  castIdleScheduled = true;
+  requestIdleCallback(deadline => {
+    castIdleScheduled = false;
+    while (castQueue.length) {
+      const id = castQueue[0];
+      if (sheetWarmed(id)) { castQueue.shift(); castQueued.delete(id); continue; }
+      warmSheetSlice(id, deadline);
+      if (sheetWarmed(id)) { castQueue.shift(); castQueued.delete(id); continue; }
+      const noTime = deadline && !deadline.didTimeout && typeof deadline.timeRemaining === 'function' && deadline.timeRemaining() <= 0;
+      if (noTime || (deadline && deadline.didTimeout)) break;
+    }
+    if (castQueue.length) pumpCastWarm();
+  }, { timeout: 2000 });
+}
+let allCastScheduled = false;
+function scheduleAllCastWarm() {
+  if (allCastScheduled) return;
+  allCastScheduled = true;
+  scheduleCastWarm(Object.keys(SHEETS).filter(id => SHEETS[id].group === 'foe' || SHEETS[id].group === 'boss'));
+}
+function scheduleCastWarm(ids) {
+  if (!actorsReady() || typeof requestIdleCallback !== 'function') return;
+  for (const id of ids) {
+    if (SHEETS[id] && !sheetWarmed(id) && !castQueued.has(id)) { castQueued.add(id); castQueue.push(id); }
+  }
+  pumpCastWarm();
 }
 
 // Exits the player has seen (for the map: blocked exits, and the A8 module's unexplored marks).

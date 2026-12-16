@@ -967,4 +967,4 @@ FOES.wk_oculist.dead = (g, e, world, t, life) => {
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 // One frame per bank angle (0 = banked left, 3 = level, 6 = banked right).
-sheet('wk_oculist', { group: 'foe', file: import.meta.url, hook: 'wk_oculist', ...spriteSheet((s, i) => oculistSprite(s, i), { hover: BANK_COUNT, warn: BANK_COUNT, attack: BANK_COUNT, recover: BANK_COUNT }, { anchor: { x: SCX, y: SCY, base: 'center' } }) });
+sheet('wk_oculist', { group: 'foe', file: import.meta.url, hook: 'wk_oculist', ...spriteSheet((s, i) => oculistSprite(s, i), { hover: BANK_COUNT, warn: BANK_COUNT, attack: BANK_COUNT, recover: BANK_COUNT }, { anchor: { x: SCX, y: SCY, base: 'center' }, warmExtra: (s, i) => bakeComposite(s, i, true) }) });
