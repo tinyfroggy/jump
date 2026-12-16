@@ -298,10 +298,31 @@ export function checkArt(R, errors) {
     if (def && def.boss != null && !GAME_BOSSES.includes(def.boss)) errors.push(`${id}: unknown boss '${def.boss}'`);
     if (def && def.traps != null) errors.push(...trapErrors(id, def.traps, R[id]));
     if (def && def.entries != null) errors.push(...entryErrors(id, def, R));
-    if (def) errors.push(...paramErrors(id, def));
+    if (def) errors.push(...paramErrors(id, def), ...travelErrors(id, def, R));
   }
   for (const [id, def] of Object.entries(isObj(CUSTOM.overrides) ? CUSTOM.overrides : {}))
-    if (def) errors.push(...paramErrors(id, def));
+    if (def) errors.push(...paramErrors(id, def), ...travelErrors(id, def, R));
+}
+
+// Lifts and hatches (params j / u, { to: room }) must go to a room that exists, on the same map:
+// the game parses the target when the player rides it, and an unknown room threw there
+// (NEW-rooms-data-4). These are the `to` fields editor/shared/room-refs.js lists as room
+// references in params (tests/editor/room-refs.test.mjs keeps the two lists equal; the author
+// tool runs in sandboxes holding only js/ and tools/, so it cannot import that file).
+export const TRAVEL_GLYPHS = { j: 'lift', u: 'hatch' };
+export function travelErrors(id, def, R) {
+  const out = [];
+  if (!isObj(def) || !isObj(def.params)) return out;
+  for (const glyph of Object.keys(TRAVEL_GLYPHS)) {
+    if (!Array.isArray(def.params[glyph])) continue;
+    def.params[glyph].forEach((p, i) => {
+      if (!isObj(p) || p.to === undefined) return;
+      const where = `${id}: params.${glyph}[${i}] (${TRAVEL_GLYPHS[glyph]})`;
+      if (typeof p.to !== 'string' || !R[p.to]) out.push(`${where} goes to unknown room '${p.to}'`);
+      else if (worldOf(p.to) !== worldOf(id)) out.push(`${where} goes to ${p.to}, on a different map`);
+    });
+  }
+  return out;
 }
 
 // A room's params lists (one setting per glyph in reading order, js/works/run.js): every
