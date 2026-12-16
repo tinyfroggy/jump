@@ -27,7 +27,7 @@
 // (the chest the player may strike) is the book flung open, the face split across both covers, on
 // the heart of the ledger, lined with ice. Hurt is the shared milk flash; transition and dying
 // convulse with rolled eyes; dead is the closed book gone to ash.
-import { BOSSES, FRAMES, onInit } from '../../actors.js';
+import { BOSSES, FRAMES, onInit, sheet, listSheet, span } from '../../actors.js';
 import { REG, curtainBeams, scanGap, bandOf } from '../../../bosses/registrar.js';
 import { ENV_OPTS } from '../../../../env/env.js';
 import { P, paint, flashed, put, box, cord, brackets, ink, fire, milk, ice, gold } from '../kit.js';
@@ -430,3 +430,9 @@ function drawCore(g, st, t) {
   if (st.flash > 0) { put(g, R.flash[ph][open ? 1 : 0], X, y, false, CX, CY); return; }
   put(g, open ? R.open[ph] : R.closed[ph][eye], X, y, false, CX, CY);
 }
+
+// The sprite sheet for the art tools (SHEETS in ../../actors.js).
+const CLERK_EYES = ['shut', 'look', 'hot', 'roll'];
+sheet('clerk', { group: 'boss', file: import.meta.url, hook: 'clerk', ...listSheet(() => R && [1, 2, 3].flatMap(ph => [...CLERK_EYES.map(e => R.closed[ph][e]), R.open[ph], ...R.flash[ph]]).concat([R.dead, ...R.quill]), {
+  phase1: span(0, 6), phase2: span(7, 13), phase3: span(14, 20), dead: [21], quill: [22, 23, 24],
+}, { anchor: { x: 50, y: 50, base: 'center' } }) });

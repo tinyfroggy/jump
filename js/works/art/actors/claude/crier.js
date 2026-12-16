@@ -3,7 +3,7 @@
 // drawing as a new enemy when the Astra cast became the default. The face behind the glass, the
 // hands pressed flat. Its mouth works faster and the pipe shakes during the 0.6 s telegraph; a hurt
 // flash whitens it.
-import { FOES, onInit } from '../../actors.js';
+import { FOES, onInit, sheet, listSheet, span } from '../../actors.js';
 import { P, paint, put, flashed, ink } from '../kit.js';
 
 // --- the Voice in the Conduit ---------------------------------------------------------------------
@@ -75,3 +75,7 @@ FOES.wk_crier = (g, e, world, t) => {
   put(g, C.f[m * 12 + h * 6 + bub], x + dx, y, false, 13, 34);
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../../actors.js).
+// C.f[m * 12 + h * 6 + bub]: mouth m 0-3, head h 0-1, bubbles 0-5.
+sheet('wk_crier', { group: 'foe', file: import.meta.url, hook: 'wk_crier', ...listSheet(() => C && [...C.f, C.hurt], { call: [0, 12, 24, 36], warn: [6, 18, 30, 42], bubble: span(0, 5), hurt: [48] }, { anchor: { x: 13, y: 34, base: 'feet' } }) });

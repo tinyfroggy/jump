@@ -5,7 +5,7 @@
 //  glass / glassoff — a lit (solid) glass pane, and its unlit ghost outline
 //  bell      — the Gravity Bell: strike it and up becomes down
 // Frames bake once, on the first frame the room is drawn (they are small).
-import { PROPS } from '../actors.js';
+import { PROPS, sheet } from '../actors.js';
 import { put } from './kit.js';
 import { px, bake, ink, IRON, BRASS, WOOD, NIGHT, FIRE, VIOL, gold, milk, fire, ice } from './kit2.js';
 import { TILE } from '../../../config.js';
@@ -202,3 +202,6 @@ PROPS.trap = (g, world, tr, t) => {
   }
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('traps', { group: 'trap', file: import.meta.url, hook: 'trap', states: { ...N }, frame: (s, i) => frames()[s][i] });

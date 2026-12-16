@@ -49,3 +49,35 @@ export function initActors() {
   ready = true;
   for (const fn of inits) fn();
 }
+
+// SHEETS: every actor module also registers the sprite sheets it bakes, for the art tools
+// (tools/works/art/sprite-sheet.mjs, the jump-enemy-art exporter, tools/works/reel.mjs, the lint
+// test). The game never reads them. One entry per drawn thing:
+//   sheet(id, { group, file, hook, states, frame })
+//     group   'foe' | 'boss' | 'hero' | 'npc' | 'prop' | 'trap' | 'shot'
+//     file    import.meta.url of the module that draws it
+//     hook    the FOES/BOSSES/PROPS/FRAMES key it draws ('wk_carrier', 'weighmaster', 'npc', ...)
+//     states  { state: frameCount }, in play order
+//     frame   (state, i) => canvas, valid after initActors()
+//     anchor? { x, y, base: 'feet'|'center', dx?, dy?, drawScale? } where the body sits
+//             in a frame canvas (for the art tools' hitbox overlay)
+// tests/editor/art-sheets.test.mjs fails when a FOES or BOSSES hook has no sheet.
+export const SHEETS = {};
+export function sheet(id, spec) {
+  if (SHEETS[id]) throw new Error(`sheet "${id}" is registered twice`);
+  SHEETS[id] = Object.freeze({ id, ...spec });
+}
+// A sheet cut from one baked frame list (poses(), FRAMES arrays): states name index lists.
+// list() is read lazily because the frames are baked in onInit; 'hit' picks list().hit.
+export function listSheet(list, slices, extra = {}) {
+  return {
+    states: Object.fromEntries(Object.entries(slices).map(([s, ix]) => [s, ix.length])),
+    frame: (s, i) => list()[slices[s][i]],
+    ...extra,
+  };
+}
+export const span = (a, b) => Array.from({ length: b - a + 1 }, (_, k) => a + k);
+// A sheet over a (state, i) => canvas sprite function with a fixed frame count per state.
+export function spriteSheet(sprite, states, extra = {}) {
+  return { states: { ...states }, frame: (s, i) => sprite(s, i), ...extra };
+}

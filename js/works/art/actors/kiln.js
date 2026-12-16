@@ -2,7 +2,7 @@
 // A four-armed Intake reliquary penitent carrying a bone-and-iron sorting hopper on its hunched
 // shoulders. Its upper gaunt flesh-arms echo A6's giant hopper hands, wrenching blazing skull-relics
 // from its back-chute to hurl in a three-arc volley while its lower arms brace a branded iron crook.
-import { FOES, FRAMES, onInit } from '../actors.js';
+import { FOES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
 import { paint, put, box, cord, P } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
 
@@ -547,3 +547,6 @@ FOES.wk_kiln.dead = (g, e, world, t, { deadT }) => {
   g.restore();
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('wk_kiln', { group: 'foe', file: import.meta.url, hook: 'wk_kiln', ...spriteSheet(kilnSprite, { watch: 8, scuttle: 8, stoker: 8, erupt: 8, vent: 8 }, { anchor: { x: 52, y: 85, base: 'feet' } }) });

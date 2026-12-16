@@ -1,5 +1,5 @@
 // The last sorter. Four overgrown fingers carry a jaw that still tests every scrap.
-import { FOES, onInit } from '../actors.js';
+import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { paint, P, poses, show, box, cord, remains } from '../astra/cast.js';
 
@@ -107,3 +107,7 @@ onInit(() => {
     return true;
   };
 });
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+// salvagerPose (../astra/foe-motion.js) picks these indices.
+sheet('wk_salvager', { group: 'foe', file: import.meta.url, hook: 'wk_salvager', ...listSheet(() => frames, { crawl: span(0, 7), hurt: [8], air: [9], alert: [10], idle: span(10, 13), windup: [11, 12], hit: ['hit'] }) });

@@ -1,5 +1,6 @@
 // The Pallbearer. The shrine grows out of the spine. Its congregation shares one eye.
 import { paint, P } from '../astra/cast.js';
+import { sheet, spriteSheet } from '../actors.js';
 
 const ink = '#120e20', coal = '#25172d', slate = '#41334a', dust = '#746079';
 const wine = '#52172c', blood = '#992436', silk = '#d44538', coral = '#ff8061';
@@ -199,3 +200,7 @@ export function pallbearerSprite(state,i) {
   if(!frames.has(key)) frames.set(key,frame(state,i));
   return frames.get(key);
 }
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+// Art without a fight yet: the bestiary (js/works/world/bestiary.js) stands it in its gallery.
+sheet('wk_pallbearer', { group: 'foe', file: import.meta.url, hook: 'wk_pallbearer', ...spriteSheet(pallbearerSprite, { rest: 8, awaken: 8, cry: 8, sink: 8 }) });

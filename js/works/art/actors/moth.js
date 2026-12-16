@@ -1,7 +1,7 @@
 // The Ink Nautilus (District C — The Registry). An original abyssal cephalopod-reliquary with a
 // chambered verdigris-and-bone spiral shell, pulsing brass ink-siphon, cyclopean astrolabe eye,
 // and six sinuous tentacles tipped with gilded calligraphy nibs.
-import { FOES, FRAMES, onInit } from '../actors.js';
+import { FOES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
 import { paint, put, box, cord, P } from '../astra/cast.js';
 import { drawSprite } from '../../../core/art.js';
 import { ENV_OPTS } from '../../../env/env.js';
@@ -463,3 +463,6 @@ FOES.wk_moth.dead = (g, e, world, t, { deadT }) => {
   g.restore();
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('wk_moth', { group: 'foe', file: import.meta.url, hook: 'wk_moth', ...spriteSheet(mothSprite, { watch: 8, flutter: 8, seal: 8, burst: 8, spent: 8 }, { anchor: { x: 54, y: 44, base: 'center' } }) });

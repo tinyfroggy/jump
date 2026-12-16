@@ -13,7 +13,7 @@
 // States: drift (4-frame wingbeat), watch (the loupe's pupil turns toward the player; fire when
 // the player is within the aggro radius), hurt (milk flash), stun (wings folded, the head sags, the
 // loupe goes dark). The spine tail is drawn live, trailing away from the motion.
-import { FOES, onInit } from '../../actors.js';
+import { FOES, onInit, sheet, listSheet, span } from '../../actors.js';
 import { P, paint, flashed, put, box, ink, fire } from '../kit.js';
 
 const W = 34, H = 28, CX = 16, CY = 8; // CY: head centre = hitbox centre
@@ -132,3 +132,6 @@ FOES.wk_flayer = (g, e, world) => {
   if (hot && Math.floor(t * 6) % 3) box(g, P.h, gx + 1 + ux, gy + 1 + uy, 1, 1);
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../../actors.js).
+sheet('wk_flayer', { group: 'foe', file: import.meta.url, hook: 'wk_flayer', ...listSheet(() => F && [...F.beat, F.stun, F.hurt], { beat: span(0, 3), stun: [4], hurt: [5] }, { anchor: { x: 16, y: 8, base: 'center' } }) });

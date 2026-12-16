@@ -5,7 +5,7 @@
 // cage. Drawn facing right (flipped to face left), 150 x 134, feet at (70, 130).
 // Frames bake lazily and warm up in idle time (warm.js, R7-3), never on the drawn frame, so
 // entering the hall never stalls. Also draws the telegraphs (renderFx), the rolling tithe waves and the skulls.
-import { BOSSES, FRAMES, onInit } from '../actors.js';
+import { BOSSES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
 import { put, flashed } from './kit.js';
 import { px, bake, ink, gold, milk, fire, IRON, BRASS, BONE, CRIM, PORC, FIRE, HEART, ICE } from './kit2.js';
 import { makeFrameWarmer } from './warm.js';
@@ -297,3 +297,6 @@ BOSSES.weighmaster = (g, world, st, t) => {
   renderFx(g, world, st, 'over');
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('weighmaster', { group: 'boss', file: import.meta.url, hook: 'weighmaster', ...spriteSheet((s, i) => frame(s, i), Object.fromEntries(STATES.map(s => [s, 8])), { anchor: { x: 70, y: 130, base: 'feet' } }) });

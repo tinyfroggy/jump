@@ -2,7 +2,7 @@
 // perf.mjs, gallery.mjs, record.mjs). Not a tool itself.
 //
 //   PLAYWRIGHT_CORE=/path/to/node_modules/playwright-core   (Chromium via playwright-core, by path)
-//   JUMP_URL=http://127.0.0.1:8081/                           (default; start: PORT=8081 node tools/serve.mjs)
+//   JUMP_URL=http://127.0.0.1:8080/                           (default; same as npm start: PORT=8080 node tools/serve.mjs)
 //
 // Every run gets a fresh browser context (a new, empty profile). Nothing here ever calls
 // localStorage.clear(): the only storage a tool touches is its own throwaway profile.
@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 export const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 export const DIST = resolve(ROOT, 'dist/works');
-export const BASE = process.env.JUMP_URL || 'http://127.0.0.1:8081/';
+export const BASE = process.env.JUMP_URL || 'http://127.0.0.1:8080/';
 export const out = (...p) => { const d = join(DIST, ...p); mkdirSync(d, { recursive: true }); return d; };
 
 export async function chromium() {
@@ -71,6 +71,24 @@ export function clockInit() {
   window.__vt = { tick(ms) { t += ms; for (const cb of cbs.splice(0)) cb(t); } };
 }
 
+// One plain line naming the URL tried and the remedy (JUMP_URL / PORT) when the page cannot load.
+export function connectionMessage(url, err, base = BASE) {
+  let port = '';
+  try { port = new URL(base).port || (new URL(base).protocol === 'https:' ? '443' : '80'); } catch { port = '8080'; }
+  const first = String((err && err.message) || err || 'connection failed').split('\n').map(s => s.trim()).filter(Boolean)[0] || 'connection failed';
+  return `cannot open ${url} (is the game running? start: PORT=${port} node tools/serve.mjs; or set JUMP_URL): ${first}`;
+}
+// Wrap page.goto so a refused connection names the URL and the PORT/JUMP_URL remedy, not just
+// "executable is missing"/playwright internals.
+export function wrapPageGoto(page, base = BASE) {
+  const orig = page.goto.bind(page);
+  page.goto = async (url, opts) => {
+    try { return await orig(url, opts); }
+    catch (e) { throw new Error(connectionMessage(url, e, base)); }
+  };
+  return page;
+}
+
 // A fresh profile + page. Collects page errors and console errors.
 export async function openPage(browser, { viewport = { width: 960, height: 540 }, legacy = LEGACY, pad = false, clock = false, init = [] } = {}) {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1, acceptDownloads: true });
@@ -79,6 +97,7 @@ export async function openPage(browser, { viewport = { width: 960, height: 540 }
   if (clock) await ctx.addInitScript(clockInit);
   for (const s of init) await ctx.addInitScript(...(Array.isArray(s) ? s : [s]));
   const page = await ctx.newPage();
+  wrapPageGoto(page);
   const errors = [], consoleErrors = [];
   page.on('pageerror', e => errors.push(e.stack || e.message));
   page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()); });

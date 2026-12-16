@@ -1,5 +1,5 @@
 // People who still answer. Each has a small repetitive job that stops when addressed.
-import { PROPS, onInit } from '../actors.js';
+import { PROPS, onInit, sheet, listSheet, span } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { P, paint, put } from '../astra/cast.js';
 
@@ -105,3 +105,6 @@ PROPS.npc = (g, world, n, t) => {
   put(g, row[i + (close ? 4 : 0)], n.x, n.bottom, dx < 0 && n.npc !== 'conduit', 15, 40);
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+for (const id of Object.keys(people)) sheet(`npc-${id}`, { group: 'npc', file: import.meta.url, hook: 'npc', ...listSheet(() => frames[id], { idle: span(0, 3), near: span(4, 7) }, { anchor: { x: 15, y: 40, base: 'feet' } }) });

@@ -1,6 +1,6 @@
 // MV-04 art preview: what the real game draws for a room, for artists and reviewers.
 //
-//   PORT=8081 node tools/serve.mjs &
+//   PORT=8080 node tools/serve.mjs &
 //   PLAYWRIGHT_CORE=/path/to/playwright-core node tools/works/art/shots.mjs A1,A2 [--out DIR]
 //       [--hud] [--steps 60] [--t 3.5] [--whole-only] [--cells-only]
 //

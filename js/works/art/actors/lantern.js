@@ -1,6 +1,6 @@
 // The Spine Lantern (District B — The Vertebrae). A floating forged-iron and bone catacomb
 // lantern buoyed by an internal roaring eye-flame, unleashing twin-phase + / x Pinwheel Novas.
-import { FOES, FRAMES, onInit } from '../actors.js';
+import { FOES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
 import { paint, put, box, cord, P } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
 
@@ -343,3 +343,6 @@ FOES.wk_lantern.dead = (g, e, world, t, { deadT }) => {
   g.restore();
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('wk_lantern', { group: 'foe', file: import.meta.url, hook: 'wk_lantern', ...spriteSheet(lanternSprite, { watch: 8, drift: 8, toll: 8, flare: 8, dim: 8 }, { anchor: { x: 48, y: 46, base: 'center' } }) });

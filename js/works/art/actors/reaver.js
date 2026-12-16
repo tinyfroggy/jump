@@ -1,6 +1,6 @@
 // The Ink Reaver (District C — The Registry). A grounded verdigris-bronze spectral archivist-executioner
 // wielding a barbed Quill-Glaive that unleashes lunging cleaves and staggered Ink-Crescent waves.
-import { FOES, FRAMES, onInit } from '../actors.js';
+import { FOES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
 import { paint, put, box, cord, P } from '../astra/cast.js';
 import { drawSprite } from '../../../core/art.js';
 import { ENV_OPTS } from '../../../env/env.js';
@@ -442,3 +442,6 @@ FOES.wk_reaver.dead = (g, e, world, t, { deadT }) => {
   g.restore();
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('wk_reaver', { group: 'foe', file: import.meta.url, hook: 'wk_reaver', ...spriteSheet(reaverSprite, { watch: 8, stalk: 8, poise: 8, cleave: 8, recover: 8 }, { anchor: { x: 52, y: 86, base: 'feet' } }) });

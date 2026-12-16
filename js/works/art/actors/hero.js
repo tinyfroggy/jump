@@ -8,7 +8,7 @@
 // Presentation only. Every frame is baked once from a small rig (hip, knees, feet, shoulders,
 // elbows, hands, head, cables, hood tails) and drawn bottom-centre at the player's feet. The live
 // effects (eye streak, sparks, glitch copies) read only the hero state and world.t.
-import { HERO, onInit } from '../actors.js';
+import { HERO, onInit, sheet } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { paint, flashed, put, box } from '../astra/cast.js';
 import { heroLocator } from '../../b3/b3.js';
@@ -582,3 +582,8 @@ HERO.death = (g, world, h, t, freeze) => {
   }
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+const HERO_ANCHOR = { x: 30, y: 42, base: 'feet', drawScale: 0.5 };
+sheet('hero', { group: 'hero', file: import.meta.url, hook: 'draw', states: POSES, anchor: HERO_ANCHOR, frame: (s, i) => heroSprite(s, i) });
+sheet('hero-armed', { group: 'hero', file: import.meta.url, hook: 'draw', states: POSES, anchor: HERO_ANCHOR, frame: (s, i) => heroSprite(s, i, '', true) });

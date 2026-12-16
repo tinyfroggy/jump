@@ -183,7 +183,9 @@ async function main() {
     step('Node 22 or newer', major >= 22, `node ${process.versions.node}`);
 
     const t0 = Date.now();
-    const tests = await run(['--test', '--test-reporter=dot', 'tests/**/*.test.mjs'], false);
+    // Custom reporter (tools/test-reporter.mjs): same quiet stream, plus the slowest per-file
+    // durations and failure details, so a slowdown is visible in the one gate everyone runs.
+    const tests = await run(['--test', '--test-reporter=' + join(dir, 'tools/test-reporter.mjs'), 'tests/**/*.test.mjs'], false);
     step('test suite', tests.status === 0, `${Math.round((Date.now() - t0) / 1000)} s`);
 
     const door = await run(['tools/works/door-audit.mjs'], true);

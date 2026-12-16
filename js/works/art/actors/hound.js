@@ -6,7 +6,7 @@
 // (gathered, front plant, extended suspension, hind drive). Crouch deepens over its 0.55 s
 // telegraph; leap covers the nav-jump arc (rising tucked, falling reaching). Canonical states:
 // idle (alias watch), walk (alias stalk), gallop (alias rush), crouch, leap, recover.
-import { FOES } from '../actors.js';
+import { FOES, sheet, spriteSheet } from '../actors.js';
 import { paint, P, put, cord, box } from '../astra/cast.js';
 import { houndPose, HOUND_CROUCH_TIME } from '../astra/foe-motion.js';
 import { ENV_OPTS } from '../../../env/env.js';
@@ -347,3 +347,6 @@ FOES.wk_hound.dead = (g, e, world, t, { deadT }) => {
   g.restore();
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('wk_hound', { group: 'foe', file: import.meta.url, hook: 'wk_hound', ...spriteSheet(houndSprite, STATE_FRAMES, { aliases: STATE_ALIAS }) });

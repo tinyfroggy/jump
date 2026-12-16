@@ -1,7 +1,7 @@
 // The Unending Works: composed screenshots of every room and every menu / UI state, and the offline
 // gallery page that shows them with the clips and the spoiler map.
 //
-//   PORT=8081 node tools/serve.mjs &
+//   PORT=8080 node tools/serve.mjs &
 //   PLAYWRIGHT_CORE=/path/to/playwright-core node tools/works/gallery.mjs [--only rooms,menus,play] [--html-only]
 //
 // Everything is drawn by the real game in headless Chromium (1440x810: integer scale 3, no letterbox),
@@ -33,6 +33,7 @@ import { CLIPS } from './clip-scripts.mjs';
 import { MAPS, DOOR_TABLE } from '../../js/works/room-maps.js';
 import { ROOMS, ROOM_ORDER } from '../../js/works/rooms.js';
 import { RECTS, CW, CH, roomBox, DISTRICTS } from '../../js/works/world/layout.js';
+import { cellsOf, composeCell, KNOWN_NO_SPOT } from './gallery-rooms.mjs';
 
 const args = process.argv.slice(2);
 // --only=value reaches the spaced form (D5-14), never silently all groups.
@@ -103,45 +104,6 @@ const browser = await C.launch({ headless: true });
 // ------------------------------------------------------------------------------------------------
 // Rooms
 // ------------------------------------------------------------------------------------------------
-const SOLID = new Set(['#', 'X', 'Y', 'H', 'G']);
-const FLOOR = new Set(['#', '=', 'X', 'Y']);
-const HAZ = new Set(['^', 'v', '>', '<', '~']);
-const ITEM = new Set(['g', 'm', 'k', 'i']);
-const FOE = new Set(['c', 'e', 'a', 'p', 't', 'q']);
-const INTEREST = { K: 6, g: 3, m: 3, k: 3, n: 3, r: 3, l: 2, j: 2, u: 2, i: 1 };
-
-function cellsOf(id) {
-  const box = roomBox(id), cells = [];
-  for (const [rx, ry, rw, rh] of RECTS[id]) for (let y = ry; y < ry + rh; y++) for (let x = rx; x < rx + rw; x++) cells.push({ cx: (x - box.x) * CW, cy: (y - box.y) * CH, gx: x, gy: y });
-  return cells;
-}
-// A standing spot (feet on the top of floor row r, column c) in the cell, and the cell's interest.
-function composeCell(id, cell) {
-  const map = MAPS[id], rows = map.length, cols = map[0].length;
-  const at = (c, r) => (r < 0 || r >= rows || c < 0 || c >= cols ? '#' : map[r][c]);
-  const ents = [];
-  for (let r = cell.cy; r < cell.cy + CH; r++) for (let c = cell.cx; c < cell.cx + CW; c++) { const ch = at(c, r); if (INTEREST[ch] || FOE.has(ch)) ents.push({ ch, c, r }); }
-  const interest = ents.reduce((s, e) => s + (INTEREST[e.ch] || 0.3), 0);
-  const focus = ents.filter(e => INTEREST[e.ch]).sort((a, b) => INTEREST[b.ch] - INTEREST[a.ch])[0];
-  const target = focus ? { c: focus.c + (focus.c < cell.cx + CW / 2 ? 3 : -3), r: focus.r + 1 } : { c: cell.cx + CW / 2, r: cell.cy + CH - 3 };
-  const doors = DOOR_TABLE[id] || [];
-  const nearDoor = (c, r) => doors.some(d => (d.side === 'L' || d.side === 'R') ? Math.abs(c - d.wall) <= 2 && r >= d.a - 1 && r <= d.b + 2 : Math.abs(r - d.wall) <= 3 && c >= d.a - 1 && c <= d.b + 1);
-  let best = null;
-  for (let r = cell.cy + 3; r < cell.cy + CH; r++) for (let c = cell.cx + 2; c < cell.cx + CW - 2; c++) {
-    if (!FLOOR.has(at(c, r))) continue;
-    const clear = [1, 2, 3].every(k => { const ch = at(c, r - k); return !SOLID.has(ch) && !HAZ.has(ch) && ch !== '%' && ch !== '=' && ch !== 'A' && ch !== ':'; })
-      && !SOLID.has(at(c - 1, r - 1)) && !SOLID.has(at(c + 1, r - 1));
-    if (!clear || nearDoor(c, r - 1)) continue;
-    let bad = false;
-    for (let dr = -3; dr <= 2 && !bad; dr++) for (let dc = -2; dc <= 2; dc++) { const ch = at(c + dc, r + dr); if (HAZ.has(ch) && Math.abs(dc) <= 1) bad = true; if (ITEM.has(ch) && Math.abs(dc) <= 1 && dr < 0) bad = true; }
-    for (const e of ents) if (FOE.has(e.ch) && Math.abs(e.c - c) < 6 && Math.abs(e.r - r) < 6) bad = true;
-    if (bad) continue;
-    const score = Math.abs(c - target.c) + 0.5 * Math.abs(r - target.r);
-    if (!best || score < best.score) best = { c, r, score };
-  }
-  return { ...cell, interest, focus: focus && focus.ch, spot: best };
-}
-
 async function captureRooms() {
   console.log('rooms');
   const P = await openPage(browser, { viewport: VIEW, legacy: {} });
@@ -154,16 +116,23 @@ async function captureRooms() {
     const primary = cells.reduce((a, b) => (b.interest > a.interest ? b : a), cells[0]);
     const order = [primary, ...cells.filter(c => c !== primary)];
     for (const [k, cell] of order.entries()) {
-      if (!cell.spot) problems.push(`${id} cell ${cell.gx},${cell.gy}: no safe standing spot found (hero left at the entry)`);
+      if (!cell.spot && !KNOWN_NO_SPOT.has(`${id}:${cell.gx},${cell.gy}`))
+        problems.push(`${id} cell ${cell.gx},${cell.gy}: no safe standing spot found (hero left at the entry)`);
       const r = await page.evaluate(async ({ id, cell, k }) => {
         const J = window.JUMP, w = J.world, p = w.player;
         if (k === 0) J.works.enter(id);
         const run = w.works;
+        const baseSteps = k === 0 ? 40 : 20;
+        let done = 0;
         if (cell.spot) {
           p.x = cell.spot.c * 16 + 8 - p.w / 2; p.y = cell.spot.r * 16 - p.h; p.vx = 0; p.vy = 0;
           p.facing = cell.spot.c < cell.cx + 15 ? 1 : -1;
+          p.grounded = false;
+          // ROOMDATA-4: land on the floor tile before shooting (bounded), instead of assuming a
+          // fixed 20 physics steps is always enough on a loaded machine.
+          for (; done < 120 && !p.grounded; done++) J.advance(1);
         }
-        J.advance(k === 0 ? 40 : 20);
+        if (done < baseSteps) J.advance(baseSteps - done);
         run.banner = null;
         // Frame the cell (clamped to the room, as the game's own camera is). A boss arena's main
         // shot is framed on the boss instead (its point: Counterweight bx/by, Registrar cx/cy), so the
