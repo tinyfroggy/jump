@@ -37,27 +37,46 @@ export function makePlateCache(budget, perCacheBytes = PLATE_PER_CACHE_BYTES) {
 // The one budget every Works room-plate cache shares.
 export const worksPlateBudget = makePlateBudget();
 
+// Shallow identity fingerprint of a cached value's own fields, taken when its
+// bytes are measured. plateGet compares it (a handful of entries) instead of
+// re-walking the whole state every frame — a deep canvasBytes walk of a B1
+// bake state (wall/span canvases plus hundreds of corner pairs) measured
+// ~0.24 ms per get, several times per frame. The mutations the game actually
+// performs on a cached state are top-level assignments (the Astra lazy far
+// plate: st.far = st.farPaint()), which change a field's identity and trigger
+// one full re-measure; nested in-place edits are not a pattern any bake uses.
+function fingerprint(v) {
+  return v && typeof v === 'object' ? new Map(Object.entries(v)) : null;
+}
+function fingerprintStale(v, fp) {
+  if (!fp) return false;
+  const entries = Object.entries(v);
+  if (entries.length !== fp.size) return true;
+  for (const [k, val] of entries) if (!fp.has(k) || fp.get(k) !== val) return true;
+  return false;
+}
+
 export function plateGet(cache, key) {
   const v = cache.map.get(key);
   if (v !== undefined) {
     const e = cache.sizes.get(key);
     if (e) {
       e.seq = ++cache.budget.seq;
-      // A cached state can grow after insert: the Astra bake returns
-      // { far: null, farPaint, wall } for opaque-wall rooms and back() paints the
-      // far plate lazily into the same object (world.js, R7-4). Re-measure on get
-      // and adjust both totals, evicting the oldest other plate if the grown
-      // entry busts a budget — otherwise the shared cap under-reports retained
-      // canvases by one far plate per such state. The walk is over the state's
-      // own canvases/refs only (canvasBytes skips plane-helper f/g), and the
-      // common unchanged case costs one comparison.
-      const now = canvasBytes(v);
-      if (now !== e.bytes) {
-        const delta = now - e.bytes;
-        e.bytes = now;
-        cache.bytes += delta;
-        cache.budget.bytes += delta;
-        enforceBudgets(cache, key);
+      // A cached state can grow after insert (R7-4, see fingerprint above):
+      // re-measure when its fingerprint changed, adjust both totals and evict
+      // the oldest other plate if the grown entry busts a budget — otherwise
+      // the shared cap under-reports retained canvases by one far plate per
+      // lazily-painted state.
+      if (fingerprintStale(v, e.fp)) {
+        e.fp = fingerprint(v);
+        const now = canvasBytes(v);
+        if (now !== e.bytes) {
+          const delta = now - e.bytes;
+          e.bytes = now;
+          cache.bytes += delta;
+          cache.budget.bytes += delta;
+          enforceBudgets(cache, key);
+        }
       }
     }
   }
@@ -114,7 +133,7 @@ export function plateSet(cache, key, v) {
   if (cache.sizes.has(key)) removeEntry(cache, key);
   const bytes = canvasBytes(v);
   cache.map.set(key, v);
-  cache.sizes.set(key, { bytes, seq: ++budget.seq });
+  cache.sizes.set(key, { bytes, seq: ++budget.seq, fp: fingerprint(v) });
   cache.bytes += bytes;
   budget.bytes += bytes;
   enforceBudgets(cache, key);
