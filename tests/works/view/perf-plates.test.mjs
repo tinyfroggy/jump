@@ -1,6 +1,7 @@
 // Rendering-performance regressions (QA phase 2, perf F1/F2/F5/F6/F7):
 //   - F1: scene terrain plate is reused when a room is re-entered (a new level instance),
-//         and rebuilt when its grid signature changes (cracked wall, shutter flag) or opts change
+//         patched in place when its grid signature changes (cracked wall, shutter flag,
+//         R7-2), and rebuilt when the opts part of its key changes
 //   - F2: scene rooms skip the unused bakeRoom canvas; non-scene rooms still bake; slagTops kept
 //   - F5: Effects lists compact in place (stable array identity); center-free crumble behaviour guard
 //   - F6: one scene frame context is built per render and passed through drawScene*
@@ -19,7 +20,7 @@ import {
 const MENU = { open: false };
 const cam0 = { x: 0, y: 0 };
 
-test('F1: terrain plate is reused on re-entry (new level instance), rebuilt on grid/opts change', () => {
+test('F1: terrain plate is reused on re-entry (new level instance), patched on grid change, rebuilt on opts change (R7-2)', () => {
   const s = worksSim('B2');
   const scene = SCENES.B2;
   const c1 = sceneTerrain(s.world.level, s.world, cam0, scene);
@@ -28,12 +29,14 @@ test('F1: terrain plate is reused on re-entry (new level instance), rebuilt on g
   const c2 = sceneTerrain(s.world.level, s.world, cam0, scene);
   assert.equal(c2, c1, 're-entry into the same room reuses the terrain plate');
 
-  // A broken cracked wall changes the painted terrain: the plate must be rebuilt for the new level.
+  // A broken cracked wall changes the painted terrain: the plate is patched in
+  // place for the new level (same canvas, dirty tiles repainted — patch coverage
+  // is asserted in render-qa7.test.mjs; the stub canvas here cannot read pixels).
   const w = s.world.level.cracked.find(o => !o.broken);
   assert.ok(w, 'B2 has an unbroken cracked wall');
   w.broken = true; s.world.level.kind[w.r * s.world.level.cols + w.c] = 0;
   const c3 = sceneTerrain(s.world.level, s.world, cam0, scene);
-  assert.notEqual(c3, c1, 'wall break rebuilds the terrain plate');
+  assert.equal(c3, c1, 'wall break patches the terrain plate in place');
 
   // Presentation opts are part of the key.
   const prev = ENV_OPTS.detail;
@@ -44,14 +47,14 @@ test('F1: terrain plate is reused on re-entry (new level instance), rebuilt on g
   works.leaveWorks(s.world);
 });
 
-test('F1: a shutter flag opening the room shutters rebuilds the terrain plate', () => {
+test('F1: a shutter flag opening the room shutters patches the terrain plate in place (R7-2)', () => {
   const s = worksSim('B8'); // cond: { H: 'shutter:B1' }
   const scene = SCENES.B8;
   const c1 = sceneTerrain(s.world.level, s.world, cam0, scene);
   s.world.works.flags.add('shutter:B1');
   works.devEnterRoom(s.world, 'B8');
   const c2 = sceneTerrain(s.world.level, s.world, cam0, scene);
-  assert.notEqual(c2, c1, 'opened shutters (live map change) rebuild the terrain plate');
+  assert.equal(c2, c1, 'opened shutters (live map change) patch the terrain plate in place');
   works.leaveWorks(s.world);
 });
 

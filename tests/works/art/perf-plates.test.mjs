@@ -1,6 +1,6 @@
 // Rendering-performance regressions in the Astra room art (QA phase 2, perf F1/F3/F4):
 //   - F1: intake/edge-shadow light plates are reused across level instances with the same
-//         room id + grid signature, and rebuilt when a wall breaks
+//         room id + grid signature, and patched in place when a wall breaks (R7-2)
 //   - R3-2: the intake (and edge-shadow) plate byte budget holds the largest room (B1,
 //         1440x2720 = 14.94 MiB) plus a neighbour (B2, 3.49 MiB), so B1<->B2 crossings do
 //         not repaint the full-room light plate on every crossing
@@ -60,7 +60,7 @@ function renderBack(scene, st, f) {
   return { log, created: creations - before, draws, extras: draws.filter(d => d.img !== st.far && d.img !== st.wall && d.img !== st.span) };
 }
 
-test('F1: intake light plate is reused for a new level instance with the same room + grid, rebuilt on wall break', () => {
+test('F1: intake light plate is reused for a new level instance with the same room + grid, patched in place on wall break (R7-2)', () => {
   const scene = room(() => {});
   const level = synthLevel('A2'), st = scene.bake(frame('A2', level));
   const [plate1] = renderBack(scene, st, frame('A2', level)).extras;
@@ -74,7 +74,11 @@ test('F1: intake light plate is reused for a new level instance with the same ro
 
   other.cracked[0].broken = true;
   const r2 = renderBack(scene, st, frame('A2', other));
-  assert.notEqual(r2.extras[0].img, plate1.img, 'wall break rebuilds the light plate');
+  assert.equal(r2.extras[0].img, plate1.img, 'wall break patches the light plate in place (same canvas, R7-2)');
+  assert.equal(r2.created, 0, 'no new canvas on wall break (patched, not repainted)');
+  // The patched content (only the dirty region repainted) is verified against a
+  // full repaint in the browser A/B probe and the patch-cell assertions in
+  // tests/works/view/render-qa7.test.mjs; the fake canvas here cannot read pixels.
 });
 
 test('F1: edge-shadow plate is reused across level instances with the same room + grid', () => {
@@ -192,12 +196,18 @@ test('R6-3: an Astra parallax toggle repaints only the far plate, reusing wall/s
   assert.equal(off.far.width, 480, 'off far plate is one screen');
   assert.equal(off.far.height, 270);
 
-  // The conservative invalidation is preserved: a grid change (broken wall) still repaints.
+  // R7-2 supersedes the old conservative invalidation for Astra: the wall/span
+  // painters receive only the pen and cannot read the live grid, and clamps()
+  // reads the authored map, so a grid change (broken wall) reuses the wall/span
+  // canvases instead of repainting them. bake() itself always paints the far
+  // plate, hence exactly one creation here (the look.js state cache above
+  // bake() is what keeps far plate from repainting in the game).
   level.cracked[0].broken = true;
   before = creations;
   const broken = scene.bake(fPar('off'));
-  assert.ok(creations - before >= 2, 'a grid-signature change still repaints the wall');
-  assert.notEqual(broken.wall, full.wall, 'wall repainted after a wall break');
+  assert.equal(creations - before, 1, 'a grid-signature change repaints only the far plate, not the wall');
+  assert.equal(broken.wall, full.wall, 'wall reused after a wall break (Astra bake is grid-insensitive, R7-2)');
+  assert.equal(broken.span, full.span, 'span reused after a wall break');
 });
 
 test('F3: A6 petals/tendons and comb rollers are baked sprites, not per-frame scan conversion', () => {
