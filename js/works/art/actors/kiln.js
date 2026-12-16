@@ -3,10 +3,10 @@
 // shoulders. Its upper gaunt flesh-arms echo A6's giant hopper hands, wrenching blazing skull-relics
 // from its back-chute to hurl in a three-arc volley while its lower arms brace a branded iron crook.
 import { registerActorPose } from '../../../entities/hitboxes.js';
-import {  FOES, FRAMES, lazyFrames, sheet, spriteSheet  } from '../actors.js';
+import { FOES, FRAMES, lazyFrames, sheet, spriteSheet } from '../actors.js';
 import { paint, paintPad, put, box, cord, P, ink, ice } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
-import { anim, poseFrame, stateProgress } from './pose-clock.js';
+import { anim, stateProgress } from './pose-clock.js';
 
 const W = 104, H = 92, X = 52, Y = 85;
 
@@ -428,11 +428,10 @@ export function kilnSprite(state, i) {
 }
 
 // The stoking and the eruption play once over EXTRA.kiln.stoker / .erupt from their first frame.
-export const KILN_ANIM = anim('kiln', { fps: { scuttle: 11, _: 7 }, once: { stoker: 'stoker', erupt: 'erupt' } });
-export function kilnPose(e) {
-  const s = e.stunT > 0 || e.grabbed ? 'vent' : (e.state || 'watch');
-  return { state: s, frame: poseFrame(e, s, KILN_ANIM) };
-}
+// The anim spec and pose picker live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor
+// imports (R-ART-ACTORS-11).
+import { KILN_ANIM, kilnPose } from '../../../entities/actor-poses.js';
+export { KILN_ANIM, kilnPose };
 FOES.wk_kiln = (g, e) => {
   const { state: s, frame: idx } = kilnPose(e);
   const x = Math.round(e.x + e.w / 2);

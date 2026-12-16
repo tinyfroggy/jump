@@ -2,10 +2,10 @@
 // chambered verdigris-and-bone spiral shell, pulsing brass ink-siphon, cyclopean astrolabe eye,
 // and six sinuous tentacles tipped with gilded calligraphy nibs.
 import { registerActorPose } from '../../../entities/hitboxes.js';
-import {  FOES, FRAMES, lazyFrames, sheet, spriteSheet  } from '../actors.js';
+import { FOES, FRAMES, lazyFrames, sheet, spriteSheet } from '../actors.js';
 import { paint, paintPad, put, box, cord, P, ink, fire, ice } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
-import { anim, poseFrame, stateProgress } from './pose-clock.js';
+import { anim, stateProgress } from './pose-clock.js';
 
 // District C Registry palette: abyssal ink, verdigris slate/jade, crimson-plum flesh, calcified bone, gilded brass.
 const abyss = '#152233',
@@ -315,11 +315,10 @@ FRAMES.wk_nautilus_glob = lazyFrames(4, i => globFrame(i, false));
 FRAMES.wk_nautilus_glob_returned = lazyFrames(4, i => globFrame(i, true));
 
 // The seal and the burst play once over EXTRA.moth.seal / .burst from their first frame.
-export const MOTH_ANIM = anim('moth', { fps: { watch: 7, _: 13 }, once: { seal: 'seal', burst: 'burst' } });
-export function mothPose(e) {
-  const state = e.stunT > 0 || e.grabbed ? 'spent' : (e.state || 'watch');
-  return { state, frame: poseFrame(e, state, MOTH_ANIM) };
-}
+// The anim spec and pose picker live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor
+// imports (R-ART-ACTORS-11).
+import { MOTH_ANIM, mothPose } from '../../../entities/actor-poses.js';
+export { MOTH_ANIM, mothPose };
 FOES.wk_moth = (g, e) => {
   const { state, frame: i } = mothPose(e);
   const x = Math.round(e.x + e.w / 2),

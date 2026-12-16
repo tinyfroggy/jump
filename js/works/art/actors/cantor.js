@@ -3,7 +3,7 @@ import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, sheet, spriteSheet } from '../actors.js';
 import { paint, put, box, cord, P, ink } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
-import { anim, poseFrame, stateProgress } from './pose-clock.js';
+import { anim, stateProgress } from './pose-clock.js';
 import { wrapIndex } from '../../../core/frames.js';
 
 const deep = '#281529',
@@ -202,11 +202,10 @@ function note(g, { x, y, bottom }, e) {
 }
 
 // The chant and the release play once over EXTRA.cantor.chant / .release from their first frame.
-export const CANTOR_ANIM = anim('cantor', { fps: { watch: 6, _: 12 }, once: { chant: 'chant', release: 'release' } });
-export function cantorPose(e) {
-  const state = e.stunT > 0 ? 'rest' : (e.state || 'watch');
-  return { state, frame: poseFrame(e, state, CANTOR_ANIM) };
-}
+// The anim spec and pose picker live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor
+// imports (R-ART-ACTORS-11).
+import { CANTOR_ANIM, cantorPose } from '../../../entities/actor-poses.js';
+export { CANTOR_ANIM, cantorPose };
 FOES.wk_cantor = (g, e) => {
   const { state, frame: i } = cantorPose(e);
   const cx = Math.round(e.x + e.w / 2),

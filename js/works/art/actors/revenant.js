@@ -24,9 +24,6 @@
 import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, sheet, listSheet, span } from '../actors.js';
 import { paintPad, P, lazyPoses, show, remains } from '../astra/cast.js';
-import { ENV_OPTS } from '../../../env/env.js';
-import { showHit, posTime } from './pose-clock.js';
-import { clampIndex, wrapIndex } from '../../../core/frames.js';
 
 // Big enough for the great blade: raised overhead it towers above the skull, swung it reaches ~40 px
 // in front. The body keeps its size and stays centred on the feet.
@@ -50,7 +47,6 @@ const SWING = [
   { th: 14, hy: 33, lean: 6, hdx: 4, near: [10, 0], far: [-7, 0] },
   { th: 34, hy: 34, lean: 7, hdx: 4, near: [10, 0], far: [-7, 0], impact: true },
 ];
-export const SWING_FIRST = 16, SWING_N = SWING.length, RAISE = SWING_FIRST + SWING_N;   // 16-20 swing, 21 mid-raise
 
 // The other cuts, each its own body and blade, frame by frame (from frame 22 on). Every entry is
 // [hy, lean, hdx, hdy, tilt, near, far, blade, extra]: hip height, lean, head offset, feet, the
@@ -89,15 +85,6 @@ const MORE = [
   [32, 1, 3, 0, -1, [6, 0], [-5, 0], armAt(-40, 0, 1), { left: Lb, tail: [-13, 9] }],                                  // 43 D3
 ];
 export const FRAMES = 22 + MORE.length;
-const R0 = 22, T0 = 30, S0 = 35, D0 = 40;
-// Every cut: its windup frames, its swing frames and its follow-through frames.
-export const CUT_FRAMES = {
-  cleave: { wind: [13, RAISE, 8], swing: [16, 17, 18, 19, 20], after: [14, 15] },
-  rise: { wind: [R0, R0 + 1], swing: [R0 + 2, R0 + 3, R0 + 4, R0 + 5, R0 + 6], after: [R0 + 7, 15] },
-  thrust: { wind: [T0, T0 + 1], swing: [T0 + 2, T0 + 3], after: [T0 + 4, 15] },
-  sweep: { wind: [S0], swing: [S0 + 1, S0 + 2, S0 + 3, S0 + 4, S0 + 1], after: [S0 + 1, 15] },
-  rend: { wind: [13, D0], swing: [D0 + 1, D0 + 2], after: [D0 + 3, 15] },
-};
 
 // Frame table: hip height, lean, head offset, visor mode, arms, feet, tail end, glitch.
 function cfg(i) {
@@ -541,30 +528,10 @@ function glitch(b, i) {
 // the Works idle warmer advances it slice by slice instead of painting all 44 frames at once.
 const frames = lazyPoses(FRAMES, i => draw(i));
 const hot = lazyPoses(FRAMES, i => draw(i, true));
-export function revenantPose(e) {
-  if (e.stunT > 0) return 12;
-  const t = posTime(e.stateT);
-  switch (e.state) {
-    case 'blinkOut': return t < posTime(e.blinkT) * 0.5 ? 5 : 6;
-    case 'phase': return 5;
-    case 'blinkIn': return 7;
-    case 'slashWind': {
-      const f = (CUT_FRAMES[e.cut] || CUT_FRAMES.cleave).wind, k = t / (posTime(e.windT) || (e.hot ? 0.2 : 0.26));
-      if (f === CUT_FRAMES.cleave.wind) return k < 0.3 ? 13 : k < 0.55 ? RAISE : 8;
-      return f[clampIndex(Math.floor(k * f.length), f.length)];
-    }
-    case 'slash': { const f = (CUT_FRAMES[e.cut] || CUT_FRAMES.cleave).swing; return f[clampIndex(Math.floor((t / (posTime(e.slashT) || 0.2)) * f.length), f.length)]; }
-    case 'aim': return 10;
-    case 'beam': return 11;
-    case 'recover': { const f = (CUT_FRAMES[e.cut] || CUT_FRAMES.cleave).after; return e.after === 'slash' && t < 0.14 ? f[0] : t < 0.3 ? 15 : 4; }
-    default: return Math.abs(e.vx || 0) > 2 ? wrapIndex(posTime(e.animT) * 7, 4) : 4;
-  }
-}
-// The sheet state/frame the Revenant draws (shared with the combat hurtbox, hitboxes.js).
-export function revenantSheetPose(e, opts = ENV_OPTS) {
-  if (showHit(e, opts)) return { state: 'hit', frame: 0 };
-  return { state: 'all', frame: revenantPose(e) };
-}
+// The Revenant cut frames and pose pickers live in ../../../entities/actor-poses.js so hitboxes.js does not depend on
+// actor imports (R-ART-ACTORS-11).
+import { SWING_FIRST, SWING_N, RAISE, CUT_FRAMES, revenantPose, revenantSheetPose } from '../../../entities/actor-poses.js';
+export { SWING_FIRST, SWING_N, RAISE, CUT_FRAMES, revenantPose, revenantSheetPose };
 FOES.wk_revenant = (g, e, world, t, life) => {
   const p = revenantSheetPose(e);
   return show(g, e.hot ? hot : frames, p.state === 'hit' ? 0 : p.frame, e, e.y + e.h, DH, life);

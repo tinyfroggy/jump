@@ -35,6 +35,10 @@ const { NG, NWL, NWR, ND, NP } = R.NODE_KINDS;
 // that sets flag lift:C7; 'A4*rest' rest at A4's rest (the respawn point after a death). The last goal of every route is the C8 entrance; `fight` then hands over
 // to a boss driver if one is given (opts.fightBoss), otherwise the run ends at the arena door.
 const chain = (...rooms) => rooms.slice(1).map((r, i) => `${rooms[i]}>${r}`);
+// Per-goal death cap: pre-r1 value (at most 4 deaths on a goal; the 5th fails the goal). R1 raised it
+// to 9 to hide a hero-hurtbox regression; the fair hero hurtbox now passes the routes with this cap.
+export const MAX_GOAL_DEATHS = 4;
+
 export const ROUTE_PLANS = {
   'C-first': {
     text: 'sword + Hook: A1-A2-A3-A4-C1-C2-C3 (Hook)-C4-C5-C7-C8, no gun',
@@ -774,13 +778,13 @@ function* botMain(ctx) {
       // A death sends the bot back to its last rest: the walk back is not a failed attempt, so the
       // move budget starts again (at most 4 deaths per goal).
       if (run().deaths !== deathsSeen) { deathsSeen = run().deaths; moves = 0; }
-      if (run().deaths - deaths0 > 9) { tr.result = `died ${run().deaths - deaths0} times on ${gs}`; return; }
+      if (run().deaths - deaths0 > MAX_GOAL_DEATHS) { tr.result = `died ${run().deaths - deaths0} times on ${gs}`; return; }
       if (moves > ctx.maxMoves) { tr.result = `gave up on ${gs} in ${run().roomId} at ${cellOf(p, w.level)} after ${moves} moves`; return; }
       if (now() - t0 > ctx.maxGoalSteps) { tr.result = `timeout on ${gs}`; return; }
       void stuck;
     }
     const totalMoves = moves + detourMoves;
-    tr.goals.push({ goal: gs, steps: now() - t0, t: +(now() * STEP).toFixed(2), moves: totalMoves, room: run().roomId, hp: run().hp, ...(skipped ? { skipped: true } : {}) });
+    tr.goals.push({ goal: gs, steps: now() - t0, t: +(now() * STEP).toFixed(2), moves: totalMoves, room: run().roomId, hp: run().hp, deaths: run().deaths - deaths0, ...(skipped ? { skipped: true } : {}) });
     if (skipped) (tr.skipped = tr.skipped || []).push(gs);
     if (ctx.verbose) log(`  ${skipped ? '✗ skipped' : '✓'} ${gs} (${totalMoves} moves, ${((now() - t0) * STEP).toFixed(1)} s)`);
   }
@@ -910,7 +914,7 @@ async function runRouteSeeded(name, opts) {
   const trace = { route: typeof name === 'string' ? name : 'custom', text: spec.text, input: drv.kind, tier: opts.adv ? 'advanced' : 'comfortable', goals: [], moves: 0, hooks: 0, attacks: 0, cracks: 0, offLanding: 0, detours: [], result: null };
   // per-goal time budget: climbing B1 from its floor with pistol fights and the walk back
   // from A1 after each death legitimately takes over four minutes of game time; the moves
-  // cap (160, reset per death) and the 10-deaths-per-goal cap still bound a runaway goal
+  // cap (160, reset per death) and the 5-deaths-per-goal cap still bound a runaway goal
   const ctx = { sim, drv, goals: spec.goals, log, adv: !!opts.adv, verbose: !!opts.verbose, trace, maxMoves: opts.maxMoves || 160, maxGoalSteps: opts.maxGoalSteps || 120 * 900, frameMode: !!(opts.frame && opts.decide === 'frame') };
   const gen = botMain(ctx);
   const maxSteps = opts.maxSteps || 120 * 60 * 30;

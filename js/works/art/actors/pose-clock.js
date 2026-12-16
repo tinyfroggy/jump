@@ -14,48 +14,6 @@
 //   function (e) => seconds for a duration that depends on the foe);
 //   local: an attack with no fixed length (a dive that ends where it lands) loops on e.t, so it
 //   too starts on its first frame.
-import { ENV_OPTS } from '../../../env/env.js';
-import { loopFrame, onceFrame, progress } from '../../../core/frames.js';
-import { EXTRA } from '../../foes/extra-tuning.js';
-
-export const FOE_FRAMES = 8; // every bespoke foe rig bakes 8 frames per state
-
-// The shared hit-flash rule of show() (astra/cast.js) and the hitbox pose pickers: the flashed
-// silhouette is drawn for hurtT > 0.15 unless Reduce Flashes is on. `opts` defaults to the live
-// presentation settings so a setting change moves the drawing and its boxes together.
-export function showHit(e, opts = ENV_OPTS) { return e.hurtT > .15 && !opts.reduceFlashes; }
-export function posTime(v) { return Number.isFinite(v) && v > 0 ? v : 0; }
-
-export function anim(kind, { fps = {}, once = {}, local = {} } = {}) {
-  return { kind, fps, once, local };
-}
-
-// The simulation's duration of a one-shot state, in seconds (undefined: the state loops).
-export function onceTime(spec, state, e = null) {
-  const f = spec.once[state];
-  if (f == null) return undefined;
-  if (typeof f === 'function') return f(e);
-  const v = EXTRA[spec.kind] && EXTRA[spec.kind][f];
-  return Number.isFinite(v) ? v : undefined;
-}
-
-// The frame index (0..n-1) for the drawn state. `state` may differ from e.state when the drawing
-// shows a stand-in pose (stunned: the recovery pose); a one-shot pose only uses e.t when it is
-// the foe's real state, since e.t counts from the start of that state.
-// Reduce Motion: a loop holds frame 0; a one-shot holds its last frame (the readable key pose: the
-// wind-up fully drawn back, the strike fully extended).
-export function poseFrame(e, state, spec, n = FOE_FRAMES) {
-  const dur = state === e.state ? onceTime(spec, state, e) : undefined;
-  if (dur !== undefined) return ENV_OPTS.reduceMotion ? n - 1 : onceFrame(e.t, dur, n);
-  if (ENV_OPTS.reduceMotion) return 0;
-  if (state === e.state && spec.local[state]) return loopFrame(e.t, spec.local[state], n);
-  const fps = spec.fps[state] ?? spec.fps._ ?? 8;
-  return loopFrame(e.animT, fps, n);
-}
-
-// How far the foe is through a one-shot state, 0..1, on the simulation's own duration: the
-// warning overlays use it so the drawn telegraph completes exactly when the attack starts.
-export function stateProgress(e, spec, state = e.state) {
-  const dur = onceTime(spec, state, e);
-  return dur === undefined ? 0 : progress(e.t, dur);
-}
+// The implementation lives in js/entities/pose-clock.js so hitbox pose pickers work without
+// importing the Works actors first (R-ART-ACTORS-11); this module re-exports it for the actors.
+export * from '../../../entities/pose-clock.js';

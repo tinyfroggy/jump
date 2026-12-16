@@ -244,7 +244,7 @@ test('boss poses and hitboxes share the same frame and Reduce Motion/Flashes cho
         const cp = clerkPose(cst, 0.3), cparts = [];
         if (cp.dead) cparts.push(...placeRects(sheetHurtBoxes('clerk', 'dead', 0), cp.x, cp.y, 50, 50, false));
         else {
-          cparts.push(...placeRects(sheetHurtBoxes('clerk', `phase${cp.ph}`, cp.frame), cp.x, cp.y, 50, 50, false));
+          cparts.push(...placeRects(sheetHurtBoxes('clerk', `phase${cp.ph}`, cp.localFrame), cp.x, cp.y, 50, 50, false));
           if (cp.quill) cparts.push(...placeRects(sheetHurtBoxes('clerk', 'quill', cp.qf), cp.x, cp.y + 29 + 2, 14, 2, false));
         }
         assert.deepEqual(hurtBoxes(ce, { t: 0.3 }), cparts, `clerk ${state} rm=${rm} rf=${rf}`);
@@ -253,13 +253,48 @@ test('boss poses and hitboxes share the same frame and Reduce Motion/Flashes cho
   } finally { Object.assign(ENV_OPTS, saved); }
 });
 
-test('hero hurtbox follows the drawn pose/frame and keeps its 1px fitted parts over random sim steps (R-HERO-HURT)', () => {
+test('Clerk phase 2/3 closed-book hitboxes use the drawn local sheet frame (R-ART-ACTORS-8)', () => {
+  const saved = { reduceFlashes: ENV_OPTS.reduceFlashes };
+  try {
+    const A = { floorY: 160, left: 0, right: 400, width: 400, floorRow: 9, kx: 100, ky: 40 };
+    for (const reduceFlashes of [false, true]) {
+      ENV_OPTS.reduceFlashes = reduceFlashes;
+      for (const ph of [2, 3, 1]) {
+        for (const [state, open, active, flash] of [
+          ['rest', false, true, 0], ['dormant', false, false, 0], ['faces_tele', false, true, 0],
+          ['curtain_on', false, true, 0], ['transition', false, true, 0], ['rest', true, true, 0],
+          ['rest', false, true, 1], ['rest', true, true, 1],
+        ]) {
+          const st = { name: 'clerk', A, cx: 140, cy: 80, face: 1, phase: ph, t: 0.3, flash, state, open, active, windowDmg: 0, tiers: [] };
+          const q = clerkPose(st, 0.5);
+          assert.equal(q.base, (ph - 1) * 7, `phase ${ph} base offset`);
+          const local = q.frame - q.base;
+          assert.ok(Number.isInteger(local) && local >= 0 && local < 7,
+            `phase ${ph} ${state} open=${open} flash=${flash}: frame ${q.frame} is not local inside the 7-frame state`);
+          const e = { kind: 'reg_core', x: q.x - 12, y: q.y - 12, w: 24, h: 24, boss: st };
+          const localBoxes = placeRects(sheetHurtBoxes('clerk', `phase${ph}`, local), q.x, q.y, 50, 50, false);
+          const expected = [...localBoxes];
+          if (q.quill) expected.push(...placeRects(sheetHurtBoxes('clerk', 'quill', q.qf), q.x, q.y + 31, 14, 2, false));
+          const got = hurtBoxes(e, { t: 0.5 });
+          assert.deepEqual(got, expected, `phase ${ph} ${state} open=${open} flash=${flash}: hurtbox uses the drawn local frame`);
+          if (!open) {
+            const openBoxes = placeRects(sheetHurtBoxes('clerk', `phase${ph}`, 6), q.x, q.y, 50, 50, false);
+            assert.notDeepEqual(localBoxes, openBoxes, `phase ${ph} closed book shape must not be the clamped open-book frame 6`);
+          }
+          assert.equal(q.localFrame, local, `phase ${ph}: clerkPose exposes the drawn local frame`);
+        }
+      }
+    }
+  } finally { Object.assign(ENV_OPTS, saved); }
+});
+
+test('hero hurtbox follows the drawn pose/frame with the uniform 0.5 px inset over random sim steps (R-HERO-HURT, R-GAMEPLAY-4)', () => {
   const saved = { reduceMotion: ENV_OPTS.reduceMotion, reduceFlashes: ENV_OPTS.reduceFlashes };
   const expected = (world, p, h, pose, i, flip, armed) => {
     const ax = Math.round(h.x), ay = Math.round(h.bottom), ox = 15, oy = 26;
     return sheetHurtBoxes(armed ? 'hero-armed' : 'hero', pose, i)
       .map(r => placeRects([r], ax, ay, ox, oy, flip)[0])
-      .map(r => { const ix = r.w > 1 ? 0.5 : 0, iy = r.h > 1 ? 0.5 : 0; return { x: r.x + ix, y: r.y + iy, w: r.w - 2 * ix, h: r.h - 2 * iy }; })
+      .map(r => ({ x: r.x + 0.5, y: r.y + 0.5, w: r.w - 1, h: r.h - 1 }))
       .filter(r => r.w > 0 && r.h > 0);
   };
   try {
@@ -286,11 +321,12 @@ test('hero hurtbox follows the drawn pose/frame and keeps its 1px fitted parts o
       assert.ok(playerHurtBoxes(s.p, s.world).length > 0, `step ${n}: hero hurtbox never empty`);
     }
     assert.equal(mismatches, 0);
-    // The fitted 1px parts (hilt/cloak/foot tips) are kept, not deleted by the inset.
+    // The uniform 0.5 px inset trims every part; a 1 px fitted part collapses (R-GAMEPLAY-4).
     const idle = worksSim('ZF'); idle.idle(300);
     const ih = heroState(idle.world), [pose, i] = choose(idle.world, ih);
     const exp = expected(idle.world, idle.p, ih, pose, i, ih.flip, false);
-    assert.ok(exp.some(b => b.w === 1 || b.h === 1), 'idle hero has 1px fitted parts');
+    assert.ok(sheetHurtBoxes('hero', pose, i).some(b => b.w === 1 || b.h === 1), 'idle fitted shapes include 1px extreme parts');
+    assert.ok(exp.every(b => b.w > 0 && b.h > 0), 'uniform inset drops 1 px parts');
     assert.deepEqual(playerHurtBoxes(idle.p, idle.world), exp);
   } finally { Object.assign(ENV_OPTS, saved); }
 });

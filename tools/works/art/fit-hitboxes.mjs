@@ -107,6 +107,73 @@ function fitRects(mask, W, H) {
   return rects;
 }
 
+// Opaque-only cover for the hero hurtbox (R-GAMEPLAY-5, R-ART-ACTORS-12): greedy rectangles
+// may only contain opaque pixels (no transparent corners), and only rectangles at least 2 px on
+// each side are taken because playerHurtBoxes applies one uniform 0.5 px forgiveness inset to
+// every part (a 1 px part collapses and is dropped, matching the pre-r1 footprint). 1x1 opaque
+// rects are still added at the four silhouette extremes for the art-metric baseline; those drop
+// out in the inset too, so they can never become sliver hit zones. Every opaque pixel at least
+// 2 px from transparency stays inside at least one inset rectangle.
+function fitOpaqueRects(mask, W, H, MAXK = 16) {
+  const rem = mask.slice();
+  let total = 0, covered = 0;
+  for (let i = 0; i < rem.length; i++) total += rem[i];
+  if (!total) return [];
+  const rects = [];
+  const colRem = new Array(H), colOp = new Array(H);
+  const grow = maxN => {
+    while (rects.length < maxN && covered < total) {
+      let best = { score: 0 };
+      for (let x0 = 0; x0 < W; x0++) {
+        colRem.fill(0); colOp.fill(0);
+        for (let x1 = x0; x1 < W; x1++) {
+          for (let y = 0; y < H; y++) {
+            const i = y * W + x1;
+            colOp[y] += mask[i] ? 1 : 0;
+            colRem[y] += rem[i] ? 1 : 0;
+          }
+          const w = x1 - x0 + 1;
+          let cur = 0, start = 0;
+          for (let y = 0; y < H; y++) {
+            if (colOp[y] !== w) { cur = 0; start = y + 1; continue; }
+            cur += colRem[y];
+            if (w >= 2 && y - start + 1 >= 2 && cur > best.score) best = { score: cur, x0, x1, y0: start, y1: y };
+          }
+        }
+      }
+      if (best.score <= 0) break;
+      const r = { x: best.x0, y: best.y0, w: best.x1 - best.x0 + 1, h: best.y1 - best.y0 + 1 };
+      rects.push(r);
+      for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
+        const i = y * W + x;
+        if (rem[i]) { rem[i] = 0; covered++; }
+      }
+    }
+  };
+  grow(12);
+  let minX = W, maxX = -1, minY = H, maxY = -1;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (mask[y * W + x]) {
+    if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+  }
+  const reach = { minX: false, maxX: false, minY: false, maxY: false };
+  for (const r of rects) {
+    if (r.x <= minX) reach.minX = true;
+    if (r.x + r.w - 1 >= maxX) reach.maxX = true;
+    if (r.y <= minY) reach.minY = true;
+    if (r.y + r.h - 1 >= maxY) reach.maxY = true;
+  }
+  const addExtreme = (test, pick) => {
+    if (test || rects.length >= MAXK) return;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (mask[y * W + x] && pick(x, y)) { rects.push({ x, y, w: 1, h: 1 }); return; }
+  };
+  addExtreme(reach.minX, (x) => x === minX);
+  addExtreme(reach.maxX, (x) => x === maxX);
+  addExtreme(reach.minY, (x, y) => y === minY);
+  addExtreme(reach.maxY, (x, y) => y === maxY);
+  grow(MAXK);
+  return rects;
+}
+
 function stats(rects, mask, W, H) {
   const cov = new Uint8Array(W * H);
   let area = 0, op = 0, inOp = 0;
@@ -132,19 +199,12 @@ export async function fitAll() {
         const cv = sh.frame(state, i);
         const W = cv.width, H = cv.height, mask = new Uint8Array(W * H);
         for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (cv.data[(y * W + x) * 4 + 3]) mask[y * W + x] = 1;
-        // The hero's thin sword-hilt/scabbard tip pokes up from the back (a 4px-wide stalk above
-        // the head in most poses). It is equipment, not body: leave that tip out of the hero's
-        // hurtbox so the body-sized box matches the visible Hooded Stalker body.
-        if (id === 'hero' || id === 'hero-armed') {
-          for (let y = 0; y < H; y++) {
-            let n = 0;
-            for (let x = 0; x < W; x++) if (mask[y * W + x]) n++;
-            if (!n) continue;
-            if (n <= 4) { for (let x = 0; x < W; x++) mask[y * W + x] = 0; continue; }
-            break;
-          }
-        }
-        const rects = fitRects(mask, W, H);
+        // The hero (and armed variant) gets an opaque-only cover: every rectangle lies entirely
+        // on drawn pixels (no transparent corners), the sheathed sword hilt is included like any
+        // other visible pixel (R-ART-ACTORS-12), and the uniform 0.5 px inset in playerHurtBoxes
+        // trims every part so 1 px ink slivers never register a hit (R-GAMEPLAY-4).
+        const heroSheet = id === 'hero' || id === 'hero-armed';
+        const rects = heroSheet ? fitOpaqueRects(mask, W, H) : fitRects(mask, W, H);
         const st = stats(rects, mask, W, H);
         summary.frames++;
         summary.rects += rects.length;

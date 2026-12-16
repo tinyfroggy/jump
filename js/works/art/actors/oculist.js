@@ -14,7 +14,6 @@ import { makeCanvas } from '../../../core/art.js';
 import { FOES, sheet, spriteSheet } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { ink, gold, milk, fire, ice } from '../../../core/palette.js';
-import { clampIndex } from '../../../core/frames.js';
 
 const SW = 88, SH = 88, SCX = 44, SCY = 44;
 const BANK_COUNT = 7;
@@ -486,17 +485,10 @@ function fillThickLine(g, x0, y0, x1, y1, r, v, m, symmetric) {
 
 // The sheet state/frame the Oculist draws (shared with the combat hurtbox, hitboxes.js): body
 // pose family (hover/warn/attack/recover) and the banked frame 0..6.
-export function oculistPose(e) {
-  const rawState = e.stunT > 0 || e.grabbed ? 'recover' : (e.state || 'hover');
-  const bank = Number.isFinite(e.bank) ? clamp(e.bank, -1, 1) : 0;
-  return { rawState, state: normalizeState(rawState), bank, frame: clampIndex(Math.round(3 + bank * 3), BANK_COUNT) };
-}
-function normalizeState(state) {
-  if (state === 'warn' || state === 'warning' || state === 'dash' || state === 'pulseWind') return 'warn';
-  if (state === 'attack' || state === 'commit' || state === 'volleyWind' || state === 'volley' || state === 'pulse') return 'attack';
-  if (state === 'recover' || state === 'recovery') return 'recover';
-  return 'hover';
-}
+// The pose picker and state normaliser live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor
+// imports (R-ART-ACTORS-11).
+import { oculistPose, normalizeState } from '../../../entities/actor-poses.js';
+export { oculistPose };
 
 const POSE_SHIPS = new Map();
 

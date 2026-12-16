@@ -4,7 +4,7 @@ import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, sheet, spriteSheet } from '../actors.js';
 import { paintPad, P, put, box, cord, ink } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
-import { anim, poseFrame, stateProgress } from './pose-clock.js';
+import { anim, stateProgress } from './pose-clock.js';
 
 const plum = '#2b172e', wine = '#541f39', red = '#96334a', rose = '#df6657';
 const tar = '#152235', teal = '#235062', glass = '#438587', frost = '#95c2aa';
@@ -157,11 +157,10 @@ export function veilSprite(state, i) {
 
 // The mark plays once over EXTRA.veil.mark from its first frame; the dive (it ends where it lands)
 // loops on its own clock from its first frame.
-export const VEIL_ANIM = anim('veil', { fps: { watch: 6, _: 12 }, once: { mark: 'mark' }, local: { dive: 12 } });
-export function veilPose(e) {
-  const state = e.stunT > 0 || e.grabbed ? 'spent' : (e.state || 'watch');
-  return { state, frame: poseFrame(e, state, VEIL_ANIM) };
-}
+// The anim spec and pose picker live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor
+// imports (R-ART-ACTORS-11).
+import { VEIL_ANIM, veilPose } from '../../../entities/actor-poses.js';
+export { VEIL_ANIM, veilPose };
 FOES.wk_veil = (g,e,world,t) => {
   const still = ENV_OPTS.reduceMotion;
   const { state, frame: i } = veilPose(e);

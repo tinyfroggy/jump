@@ -2,8 +2,6 @@
 import { registerActorPose } from '../../../entities/hitboxes.js';
 import { paintPad, P, ink } from '../astra/cast.js';
 import { sheet, spriteSheet } from '../actors.js';
-import { clampIndex, wrapIndex } from '../../../core/frames.js';
-import { posTime } from './pose-clock.js';
 
 const coal = '#25172d', slate = '#41334a', dust = '#746079';
 const wine = '#52172c', blood = '#992436', silk = '#d44538', coral = '#ff8061';
@@ -197,16 +195,10 @@ function frame(state,i) {
   }).outline(ink).canvas();
 }
 
-export const STATES = { rest: 6, awaken: 10, cry: 10, sink: 10 };
-// The sheet state/frame the Pallbearer draws (shared with the combat hurtbox, hitboxes.js).
-export function pallbearerPose(e) {
-  if (e.hurtT > 0) return { state: 'cry', frame: 3 };
-  const pb = e.pb || { state: 'rest', t: 0 };
-  const state = pb.state || 'rest', fps = STATES[state] || 6;
-  const n = Math.floor(posTime(pb.t) * fps);
-  const frame = state === 'awaken' || state === 'sink' ? clampIndex(n, 8) : wrapIndex(n, 8);
-  return { state, frame };
-}
+// States and the pose picker live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor imports
+// (R-ART-ACTORS-11).
+import { STATES, pallbearerPose } from '../../../entities/actor-poses.js';
+export { STATES, pallbearerPose };
 
 const frames=new Map();
 export function pallbearerSprite(state,i) {

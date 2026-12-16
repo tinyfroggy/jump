@@ -1,10 +1,7 @@
 // At rest the ear unfurls to listen. The rim folds backwards in pursuit.
 import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
-import { ENV_OPTS } from '../../../env/env.js';
 import { paint, P, poses, show, remains } from '../astra/cast.js';
-import { trackerPose } from '../astra/foe-motion.js';
-import { showHit } from './pose-clock.js';
 
 // The waxy ear folds around a brass listening horn. Three nerves trail in its wake.
 function ear(i) {
@@ -51,11 +48,9 @@ function ear(i) {
   });
 }
 // The sheet state/frame the Tracker draws (shared with the combat hurtbox, hitboxes.js).
-export function trackerSheetPose(e, world, opts = ENV_OPTS) {
-  if (showHit(e, opts)) return { state: 'hit', frame: 0 };
-  const i = trackerPose(e, world && world.player, opts.reduceMotion);
-  return i === 16 ? { state: 'shut', frame: 0 } : i >= 8 ? { state: 'chase', frame: i - 8 } : { state: 'idle', frame: i };
-}
+// The pose picker lives in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor imports (R-ART-ACTORS-11).
+import { trackerSheetPose } from '../../../entities/actor-poses.js';
+export { trackerSheetPose };
 const trackerIndex = p => p.state === 'shut' ? 16 : (p.state === 'chase' ? 8 : 0) + p.frame;
 let frames;
 FOES.wk_tracker = (g, e, world, t, life) => {

@@ -14,9 +14,7 @@
 import { registerActorPose } from '../../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../../actors.js';
 import { P, paintPad, flashed, put, box, ink, milk } from '../kit.js';
-import { wrapIndex } from '../../../../core/frames.js';
 import { ENV_OPTS } from '../../../../env/env.js';
-import { posTime } from '../pose-clock.js';
 
 const W = 40, H = 36, CX = 20, CY = 15;
 
@@ -112,15 +110,9 @@ function tail(g, e, x, y, t) {
 }
 
 // The sheet state/frame the Flayer draws (shared with the combat hurtbox, hitboxes.js).
-export function flayerPose(e, opts = ENV_OPTS) {
-  if (e.hurtT > 0 && !opts.reduceFlashes) return { state: 'hurt', frame: 0 };
-  const t = posTime(e.animT);
-  if (e.sm === 'needles') return { state: 'needles', frame: wrapIndex(t * 12, 2) };
-  if (e.stunT > 0 || e.state === 'spent') return { state: 'spent', frame: 0 };
-  if (e.state === 'lunge') return { state: 'lunge', frame: 0 };
-  if (e.state === 'stare') return { state: 'stare', frame: wrapIndex(t * 16, 2) };
-  return { state: 'beat', frame: wrapIndex(t * 8, 4) };
-}
+// The pose picker lives in ../../../../entities/actor-poses.js so hitboxes.js does not depend on actor imports (R-ART-ACTORS-11).
+import { flayerPose } from '../../../../entities/actor-poses.js';
+export { flayerPose };
 FOES.wk_flayer = (g, e, world) => {
   if (!F) return false;
   const x = e.x + e.w / 2, y = e.y + e.h / 2, t = e.animT || 0;
