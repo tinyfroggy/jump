@@ -248,9 +248,12 @@ onInit(() => {
 
 // The toll and the flare play once over EXTRA.lantern.toll / .flare from their first frame.
 export const LANTERN_ANIM = anim('lantern', { fps: { watch: 6, _: 12 }, once: { toll: 'toll', flare: 'flare' } });
+export function lanternPose(e) {
+  const state = e.stunT > 0 || e.grabbed ? 'dim' : (e.state || 'watch');
+  return { state, frame: poseFrame(e, state, LANTERN_ANIM) };
+}
 FOES.wk_lantern = (g, e) => {
-  const state = e.stunT > 0 || e.grabbed ? 'dim' : e.state;
-  const i = poseFrame(e, state, LANTERN_ANIM);
+  const { state, frame: i } = lanternPose(e);
   const x = Math.round(e.x + e.w / 2),
     y = Math.round(e.y + e.h / 2);
   put(g, lanternSprite(state, i), x, y, false, X, ANCHOR_Y);

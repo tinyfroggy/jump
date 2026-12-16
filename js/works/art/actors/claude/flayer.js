@@ -14,6 +14,8 @@
 import { FOES, onInit, sheet, listSheet, span } from '../../actors.js';
 import { P, paintPad, flashed, put, box, ink } from '../kit.js';
 import { wrapIndex } from '../../../../core/frames.js';
+import { ENV_OPTS } from '../../../../env/env.js';
+import { posTime } from '../pose-clock.js';
 
 const W = 40, H = 36, CX = 20, CY = 15;
 
@@ -108,17 +110,27 @@ function tail(g, e, x, y, t) {
   box(g, P.c, ex - 1, ey + 1, 1, 2); box(g, P.l, ex, ey + 3, 2, 1);
 }
 
+// The sheet state/frame the Flayer draws (shared with the combat hurtbox, hitboxes.js).
+export function flayerPose(e, opts = ENV_OPTS) {
+  if (e.hurtT > 0) return { state: 'hurt', frame: 0 };
+  const t = posTime(e.animT);
+  if (e.sm === 'needles') return { state: 'needles', frame: wrapIndex(t * 12, 2) };
+  if (e.stunT > 0 || e.state === 'spent') return { state: 'spent', frame: 0 };
+  if (e.state === 'lunge') return { state: 'lunge', frame: 0 };
+  if (e.state === 'stare') return { state: 'stare', frame: wrapIndex(t * 16, 2) };
+  return { state: 'beat', frame: wrapIndex(t * 8, 4) };
+}
 FOES.wk_flayer = (g, e, world) => {
   if (!F) return false;
   const x = e.x + e.w / 2, y = e.y + e.h / 2, t = e.animT || 0;
   tail(g, e, x, y, t);
-  let img;
-  if (e.hurtT > 0) img = F.hurt;
-  else if (e.sm === 'needles') img = F.needles[wrapIndex(t * 12, 2)];
-  else if (e.stunT > 0 || e.state === 'spent') img = F.spent;
-  else if (e.state === 'lunge') img = F.lunge;
-  else if (e.state === 'stare') img = F.stare[wrapIndex(t * 16, 2)];
-  else img = F.beat[wrapIndex(t * 8, 4)];
+  const pose = flayerPose(e);
+  const img = pose.state === 'hurt' ? F.hurt
+    : pose.state === 'needles' ? F.needles[pose.frame]
+    : pose.state === 'spent' ? F.spent
+    : pose.state === 'lunge' ? F.lunge
+    : pose.state === 'stare' ? F.stare[pose.frame]
+    : F.beat[pose.frame];
   put(g, img, x, y, e.dir < 0, CX, CY + 3);
   return true;
 };

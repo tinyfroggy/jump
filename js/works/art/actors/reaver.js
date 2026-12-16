@@ -337,9 +337,12 @@ onInit(() => {
 
 // The poise and the cleave play once over EXTRA.reaver.poise / .cleave from their first frame.
 export const REAVER_ANIM = anim('reaver', { fps: { stalk: 13, _: 7 }, once: { poise: 'poise', cleave: 'cleave' } });
+export function reaverPose(e) {
+  const state = e.stunT > 0 || e.grabbed ? 'recover' : (e.state || 'watch');
+  return { state, frame: poseFrame(e, state, REAVER_ANIM) };
+}
 FOES.wk_reaver = (g, e) => {
-  const state = e.stunT > 0 || e.grabbed ? 'recover' : e.state;
-  const i = poseFrame(e, state, REAVER_ANIM);
+  const { state, frame: i } = reaverPose(e);
   const cx = Math.round(e.x + e.w / 2),
     bottom = Math.round(e.y + e.h);
   put(g, reaverSprite(state, i), cx, bottom, e.dir < 0, X, Y);

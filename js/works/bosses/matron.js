@@ -340,20 +340,7 @@ function syncBody(st) { place(st.body, st.bx, st.A.floorY - MT.body.h / 2 + (st.
 
 // The art state for a frame: { pose, i } with pose one of the actor art's states. Every pose runs
 // from its state-local clock (st.t), so each telegraph and attack starts on frame 0 (ANIM-1).
-export function poseOf(st, t) {
-  const local = Number.isFinite(st.t) ? st.t : Number.isFinite(t) ? t : 0;
-  const i = loopFrame(local, 10, 8);
-  switch (st.state) {
-    case 'creep': return { pose: 'creep', i: loopFrame(local, 9, 8) };
-    case 'lunge_tele': return { pose: 'creep', i: loopFrame(local, 9, 8) };
-    case 'thread_tele': case 'thread_fire': return { pose: 'thread', i };
-    case 'lunge': return { pose: 'lunge', i: 0 };
-    case 'spent': case 'dying': return { pose: 'spent', i };
-    case 'dead': return { pose: 'spent', i: 0 };
-    case 'seam_tele': return { pose: 'thread', i };
-    default: return { pose: 'idle', i };
-  }
-}
+export { matronPoseOf as poseOf } from '../art/actors/boss-pose.js';
 
 // --- drawing (world space) ----------------------------------------------------------------------
 // Telegraphs under the body ('under'); the lance streak and the seams over it ('over').

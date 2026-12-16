@@ -28,6 +28,7 @@ import { fireHostile } from '../../entities/hostile.js';
 import { registerBoss } from './registry.js';
 import { fire, gold, milk } from '../../core/palette.js';
 import { ENV_OPTS } from '../../env/env.js';
+import { POSE_TUNING } from './pose-tuning.js';
 import { loopFrame, onceFrame } from '../../core/frames.js';
 import {
   arenaOf, wellInside, addPart, place, overlaps, burst, clang, spawnAdds, tendAdds, dropAdds,
@@ -44,8 +45,8 @@ export const AB = {
   // the saw: radius r (a jump clears it), drop time, roll speed, the stop in the wall (it shakes for
   // the last `warn` of it), the high arc home (phase 1) or the floor roll back and the lift (phase 2)
   halo: { tele: [0.85, 0.7], r: 13, drop: 0.25, speed: [165, 205], stick: [1.3, 0.8], warn: 0.5, arc: 0.9, lift: 0.3, after: 0.35 },
-  chime: { tele: [0.8, 0.65], n: [8, 10], speed: [120, 140], after: 0.5 },
-  censer: { tele: [0.65, 0.55], hot: 0.35, w: 50, h: 40, near: 44, hug: 0.6, after: 0.4 },
+  chime: { tele: [0.8, 0.65], n: [8, 10], speed: [120, 140], after: POSE_TUNING.abbess.chimeAfter },
+  censer: { tele: POSE_TUNING.abbess.censerTele, hot: POSE_TUNING.abbess.censerHot, w: 50, h: 40, near: 44, hug: 0.6, after: POSE_TUNING.abbess.censerAfter },
   // Attack order per phase (cycles forever). A censer also interrupts a rest or a drift.
   order: [['chime', 'drift', 'halo', 'drift', 'chime', 'halo'], ['halo', 'chime', 'drift', 'censer', 'chime', 'halo']],
   adds: [null, ['wk_salvager', 1]], // called in when the phase starts
@@ -393,21 +394,7 @@ function syncBody(st) { place(st.body, st.bx, bodyY(st) + AB.body.h / 2); }
 // animates from its own state-local clock (st.t / st.castT), never world.t, so each pose starts on
 // its first frame (ANIM-1). The cast plays all 8 frames over the whole attack so its bare-headed
 // frames 3..7 are reachable (ANIM-9).
-export function poseOf(st, t) {
-  const ph = Math.max(0, Math.min(1, (st.phase || 1) - 1));
-  const local = Number.isFinite(st.t) ? st.t : Number.isFinite(t) ? t : 0;
-  const castT = Number.isFinite(st.castT) ? st.castT : local;
-  switch (st.state) {
-    case 'drift': return { pose: 'drift', i: loopFrame(local, 8, 8) };
-    case 'halo_tele': case 'chime_tele': return { pose: 'toll', i: loopFrame(local, 12, 8) };
-    case 'chime': return { pose: 'cast', i: onceFrame(castT, AB.chime.after, 8) };
-    case 'censer_tele': case 'censer': return { pose: 'cast', i: onceFrame(castT, AB.censer.tele[ph] + AB.censer.hot + AB.censer.after, 8) };
-    case 'bare': return { pose: 'bare', i: loopFrame(local, 8, 8) };
-    case 'dying': return { pose: 'spent', i: loopFrame(local, 8, 8) };
-    case 'dead': return { pose: 'spent', i: 0 };
-    default: return { pose: 'hover', i: loopFrame(local, 8, 8) };
-  }
-}
+export { abbessPoseOf as poseOf } from '../art/actors/boss-pose.js';
 
 // --- drawing (world space) ----------------------------------------------------------------------
 // Telegraphs under the body ('under'); the censer fire over it ('over'). Shared with the art.

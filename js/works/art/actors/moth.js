@@ -329,9 +329,12 @@ onInit(() => {
 
 // The seal and the burst play once over EXTRA.moth.seal / .burst from their first frame.
 export const MOTH_ANIM = anim('moth', { fps: { watch: 7, _: 13 }, once: { seal: 'seal', burst: 'burst' } });
+export function mothPose(e) {
+  const state = e.stunT > 0 || e.grabbed ? 'spent' : (e.state || 'watch');
+  return { state, frame: poseFrame(e, state, MOTH_ANIM) };
+}
 FOES.wk_moth = (g, e) => {
-  const state = e.stunT > 0 || e.grabbed ? 'spent' : e.state;
-  const i = poseFrame(e, state, MOTH_ANIM);
+  const { state, frame: i } = mothPose(e);
   const x = Math.round(e.x + e.w / 2),
     y = Math.round(e.y + e.h / 2);
   put(g, mothSprite(state, i), x, y, (e.dir || 1) < 0, X, ANCHOR_Y);

@@ -3,6 +3,7 @@ import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { paint, P, poses, show, remains } from '../astra/cast.js';
 import { trackerPose } from '../astra/foe-motion.js';
+import { showHit } from './pose-clock.js';
 
 // The waxy ear folds around a brass listening horn. Three nerves trail in its wake.
 function ear(i) {
@@ -48,9 +49,18 @@ function ear(i) {
     }
   });
 }
+// The sheet state/frame the Tracker draws (shared with the combat hurtbox, hitboxes.js).
+export function trackerSheetPose(e, world, opts = ENV_OPTS) {
+  if (showHit(e, opts)) return { state: 'hit', frame: 0 };
+  const i = trackerPose(e, world && world.player, opts.reduceMotion);
+  return i === 16 ? { state: 'shut', frame: 0 } : i >= 8 ? { state: 'chase', frame: i - 8 } : { state: 'idle', frame: i };
+}
+const trackerIndex = p => p.state === 'shut' ? 16 : (p.state === 'chase' ? 8 : 0) + p.frame;
 let frames;
-FOES.wk_tracker = (g, e, world, t, life) =>
-  show(g, frames, trackerPose(e, world.player, ENV_OPTS.reduceMotion), e, e.y + e.h / 2, 22, life);
+FOES.wk_tracker = (g, e, world, t, life) => {
+  const p = trackerSheetPose(e, world);
+  return show(g, frames, p.state === 'hit' ? 0 : trackerIndex(p), e, e.y + e.h / 2, 22, life);
+};
 onInit(() => {
   frames = poses(17, ear);
   FOES.wk_tracker.dead = remains(frames[0], 22);

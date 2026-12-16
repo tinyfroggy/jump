@@ -6,6 +6,7 @@ import { ENV_OPTS } from '../../../env/env.js';
 import { blinkOn } from '../../../core/flash.js';
 import { wrapIndex, clampIndex } from '../../../core/frames.js';
 import { P, paint, paintPad, flashed, put, box, cord, brackets, ink, fire, milk, ice } from '../astra/cast.js';
+import { registrarPose } from './boss-pose.js';
 
 const R = { wings: [], core: {}, faces: [] };
 function wing(phase, flex) {
@@ -125,12 +126,8 @@ onInit(() => {
 });
 
 function drawCore(g, st, t) {
-  const x = Math.round(st.cx), y = Math.min(Math.round(st.cy), st.A.floorY - 25);
-  const s = st.state, p = st.phase, fallen = s === 'dead' || s === 'dying';
-  const hot = s.endsWith('_tele') || ['faces_fire', 'curtain_on', 'tier_crush', 'tier_sweep', 'scan_go'].includes(s);
-  const open = st.open && (st.windowDmg ?? 0) < REG.windowCap;
-  const flex = ENV_OPTS.reduceMotion ? 1 : clampIndex(Math.round(1 + Math.sin(t * (hot ? 8 : 3))), 3);
-  const spread = s === 'transition' && !ENV_OPTS.reduceMotion ? Math.round(8 * Math.sin(st.t * Math.PI / REG.transition)) : 0;
+  const q = registrarPose(st, t);
+  const { x, y, s, p, fallen, visible, flex, spread } = q;
   for (const side of [-1, 1]) {
     const h = x + side * (21 + spread), crown = y - 33 - (p - 1) * 2;
     if (!fallen) {
@@ -138,7 +135,7 @@ function drawCore(g, st, t) {
       box(g, P.b, h - 1, st.ceilY, 2, crown - st.ceilY + 6);
       for (let j = crown; j > st.ceilY; j -= 11) box(g, P.o, h - 2, j, 5, 3);
     }
-    if (!fallen || (s === 'dying' && st.t < .65)) {
+    if (visible) {
       // Leave the actual planks visible through the non-colliding folios.
       g.save();
       g.beginPath();
@@ -147,18 +144,17 @@ function drawCore(g, st, t) {
         if (span.y >= y - 52 && span.y < y + 36) g.rect(span.x0, span.y, span.x1 - span.x0, 4);
       }
       g.clip('evenodd');
-      if (fallen) g.globalAlpha *= Math.max(0, 1 - st.t / .65);
+      if (fallen) g.globalAlpha *= q.fade;
       const leaf = p === 2 && side < 0 ? 1 : p;
       put(g, R.wings[leaf][flex], x + side * spread, y, side < 0, 0, 54);
       g.restore();
       g.save();
-      if (fallen) g.globalAlpha *= Math.max(0, 1 - st.t / .65);
+      if (fallen) g.globalAlpha *= q.fade;
       put(g, R.faces[side > 0 ? 1 : 0], h, crown + flex + 1, side > 0, 11, 0);
       g.restore();
     }
   }
-  const mode = s === 'dead' ? 'dead' : fallen || s === 'dormant' ? 'shut' : open ? 'open' : hot ? 'hot' : 'look';
-  put(g, R.core[st.flash > 0 && !ENV_OPTS.reduceFlashes ? 'flash' : mode], x, y, false, 24, 24);
+  put(g, R.core[q.coreKey], x, y, false, 24, 24);
 }
 
 // --- telegraphs and beams (geometry and timing from boss-registrar.js) ---------------------------

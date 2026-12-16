@@ -353,19 +353,7 @@ function syncParts(st) {
 
 // The art state for a frame: { pose, i } with pose one of the actor art's states. Every pose runs
 // from its state-local clock (st.t), so telegraphs and attacks start on frame 0 (ANIM-1).
-export function poseOf(st, t) {
-  const local = Number.isFinite(st.t) ? st.t : Number.isFinite(t) ? t : 0;
-  const i = loopFrame(local, 8, 8), i10 = loopFrame(local, 10, 8);
-  switch (st.state) {
-    case 'walk': return { pose: 'walk', i };
-    case 'write_tele': case 'write': return { pose: 'write', i };
-    case 'cast': case 'blot_tele': case 'blot': return { pose: 'cast', i: i10 };
-    case 'replay': return { pose: st.blotT !== undefined ? 'cast' : 'read', i: st.blotT !== undefined ? i10 : i };
-    case 'reel': case 'dying': return { pose: 'hurt', i };
-    case 'dead': return { pose: 'hurt', i: 0 };
-    default: return { pose: 'read', i };
-  }
-}
+export { scrivenerPoseOf as poseOf } from '../art/actors/boss-pose.js';
 
 // --- drawing (world space) ----------------------------------------------------------------------
 // Telegraphs and the recorded trail under the body ('under'); the echo over it ('over').

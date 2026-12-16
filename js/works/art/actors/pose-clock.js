@@ -20,6 +20,12 @@ import { EXTRA } from '../../foes/extra-tuning.js';
 
 export const FOE_FRAMES = 8; // every bespoke foe rig bakes 8 frames per state
 
+// The shared hit-flash rule of show() (astra/cast.js) and the hitbox pose pickers: the flashed
+// silhouette is drawn for hurtT > 0.15 unless Reduce Flashes is on. `opts` defaults to the live
+// presentation settings so a setting change moves the drawing and its boxes together.
+export function showHit(e, opts = ENV_OPTS) { return e.hurtT > .15 && !opts.reduceFlashes; }
+export function posTime(v) { return Number.isFinite(v) && v > 0 ? v : 0; }
+
 export function anim(kind, { fps = {}, once = {}, local = {} } = {}) {
   return { kind, fps, once, local };
 }

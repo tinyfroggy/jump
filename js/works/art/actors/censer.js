@@ -308,9 +308,12 @@ export function censerSprite(state, i) {
 // The wind-up hoists the censer over EXTRA.censer.windup and the swing sweeps over its swing time,
 // both from their first frame (pose-clock.js); stalking and swaying loop on animT.
 export const CENSER_ANIM = anim('censer', { fps: { watch: 6, _: 11 }, once: { windup: 'windup', swing: 'swing' } });
+export function censerPose(e) {
+  const state = e.stunT > 0 || e.grabbed ? 'recover' : (e.state || 'watch');
+  return { state, frame: poseFrame(e, state, CENSER_ANIM) };
+}
 FOES.wk_censer = (g, e) => {
-  const state = e.stunT > 0 || e.grabbed ? 'recover' : e.state;
-  const i = poseFrame(e, state, CENSER_ANIM);
+  const { state, frame: i } = censerPose(e);
   const cx = Math.round(e.x + e.w / 2),
     bottom = Math.round(e.y + e.h);
   put(g, censerSprite(state, i), cx, bottom, e.dir < 0);

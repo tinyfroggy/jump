@@ -312,9 +312,12 @@ function drawSuspensionWeb(g, e, world, x, y, state) {
 
 // The aim and the volley play once over EXTRA.spindle.aim / .volley from their first frame.
 export const SPINDLE_ANIM = anim('spindle', { fps: { watch: 6, _: 11 }, once: { aim: 'aim', volley: 'volley' } });
+export function spindlePose(e) {
+  const state = e.stunT > 0 || e.grabbed ? 'spent' : (e.state || 'watch');
+  return { state, frame: poseFrame(e, state, SPINDLE_ANIM) };
+}
 FOES.wk_spindle = (g, e, world) => {
-  const state = e.stunT > 0 || e.grabbed ? 'spent' : e.state;
-  const i = poseFrame(e, state, SPINDLE_ANIM);
+  const { state, frame: i } = spindlePose(e);
   const x = Math.round(e.x + e.w / 2),
     y = Math.round(e.y + e.h / 2);
   drawSuspensionWeb(g, e, world, x, y, state);

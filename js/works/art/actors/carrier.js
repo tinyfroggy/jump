@@ -1,9 +1,10 @@
 // The Carrier (a, wk_carrier): a harmless launcher. Pop it with the sword and the burst throws you.
 import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
-import { FOES as rules } from '../../../chapter/enemies.js';
+import { FOES as rules } from '../../../chapter/enemy-tuning.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { clampIndex } from '../../../core/frames.js';
 import { paintPad, box, P, poses, show, remains } from '../astra/cast.js';
+import { showHit, posTime } from './pose-clock.js';
 
 function cable(g, level, x, y) {
   let top = y;
@@ -43,13 +44,21 @@ function porter(i) {
     b.rect(11, 23, 2, 2, P.e).set(11, 25, P.g).set(12, 26, ready ? P.m : P.g);
   });
 }
+// The sheet state/frame the Carrier draws (shared with the combat hurtbox, hitboxes.js).
+export function carrierPose(e, world, opts = ENV_OPTS) {
+  if (showHit(e, opts)) return { state: 'hit', frame: 0 };
+  const x = e.x + e.w / 2, y = e.y + e.h / 2, p = world && world.player;
+  const near = p && Math.hypot(p.x + p.w / 2 - x, p.y + p.h / 2 - y) <= rules.pod.reach;
+  const i = opts.reduceMotion ? 0 : clampIndex(Math.round(1.5 + 1.5 * Math.sin(posTime(e.animT) * 2.4)), 4);
+  return { state: near ? 'ready' : 'breathe', frame: i };
+}
 let frames;
 FOES.wk_carrier = (g, e, world, t, life) => {
-  const x = e.x + e.w / 2, y = e.y + e.h / 2, p = world.player;
+  const x = e.x + e.w / 2, y = e.y + e.h / 2;
   cable(g, world.level, Math.round(x), Math.round(y) - 9);
-  const near = p && Math.hypot(p.x + p.w / 2 - x, p.y + p.h / 2 - y) <= rules.pod.reach;
-  const i = ENV_OPTS.reduceMotion ? 0 : clampIndex(Math.round(1.5 + 1.5 * Math.sin(e.animT * 2.4)), 4);
-  return show(g, frames, (near ? 4 : 0) + i, e, y, 16, life, false);
+  const p = carrierPose(e, world);
+  const i = p.state === 'hit' ? 0 : (p.state === 'ready' ? 4 : 0) + p.frame;
+  return show(g, frames, i, e, y, 16, life, false);
 };
 onInit(() => {
   frames = poses(8, porter);

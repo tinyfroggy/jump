@@ -19,6 +19,7 @@
 import { TILE, VIEW_W } from '../../config.js';
 import { blinkOn, flicker } from '../../core/flash.js';
 import { ENV_OPTS } from '../../env/env.js';
+import { POSE_TUNING } from './pose-tuning.js';
 import { center, norm, rand } from '../../core/math.js';
 import { play } from '../../core/audio.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
@@ -29,9 +30,9 @@ import { registerBoss } from './registry.js';
 import { arenaOf, wellInside, addPart, place, overlaps, burst, clang, clearEnemyShots, banner, drawBossBar, sprite, spawnAdds, tendAdds, dropAdds } from './counterweight.js';
 
 export const REG = {
-  hp: [28, 32, 36], faceDmg: 2, hitIframe: 0, windowCap: Infinity, maxHit: Infinity,
+  hp: [28, 32, 36], faceDmg: 2, hitIframe: 0, windowCap: POSE_TUNING.registrar.windowCap, maxHit: Infinity,
   hoverAbove: 196, // px above the floor at most (the K anchor may sit higher)
-  wake: 6, intro: 1.3, transition: 1.6, death: 2.2,
+  wake: 6, intro: 1.3, transition: POSE_TUNING.registrar.transition, death: 2.2,
   rest: [0.6, 0.45, 0.32],
   curtain: { tele: [0.85, 0.75, 0.62], on: 0.5, fade: 0.25, beamW: 24, pitch: 88 },
   scan: { tele: [0.95, 0.85, 0.72], speed: [265, 290, 320], w: 10, gapAbove: 34, gapBelow: 6 },

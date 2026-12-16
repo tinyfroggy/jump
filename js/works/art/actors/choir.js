@@ -1,8 +1,10 @@
 // Three shift callers bricked into a single riot shield. The bearer is the fourth.
 import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
-import { FOES as rules } from '../../../chapter/enemies.js';
+import { FOES as rules } from '../../../chapter/enemy-tuning.js';
+import { ENV_OPTS } from '../../../env/env.js';
 import { wrapIndex } from '../../../core/frames.js';
 import { paint, P, poses, show, remains } from '../astra/cast.js';
+import { showHit, posTime } from './pose-clock.js';
 
 function procession(i) {
   const clang = i === 10, yank = i === 11, look = i === 8 || i === 9;
@@ -34,12 +36,28 @@ function procession(i) {
     if (clang) b.rect(x + 6, 6, 3, 19, P.m);
   });
 }
+// The sheet state/frame the Choir draws (shared with the combat hurtbox, hitboxes.js).
+export function choirPose(e, world, opts = ENV_OPTS) {
+  if (showHit(e, opts)) return { state: 'hit', frame: 0 };
+  const t = world && Number.isFinite(world.t) ? world.t : 0;
+  let i;
+  if (e.clangT > 0) i = 10;
+  else if (e.turnT < 0) i = 11;
+  else if (e.stunT > 0) i = 9;
+  else if (e.turnT > rules.bulwark.turnDelay * .55) i = 9;
+  else if (e.turnT > 0) i = 8;
+  else if (Math.abs(e.vx) > 1) i = wrapIndex(posTime(e.animT) * 20, 8);
+  else i = wrapIndex(t * 2, 2);
+  if (i < 8) return { state: 'advance', frame: i };
+  if (i === 8 || i === 9) return { state: 'look', frame: i - 8 };
+  if (i === 10) return { state: 'clang', frame: 0 };
+  return { state: 'yank', frame: 0 };
+}
+const choirIndex = p => p.state === 'advance' ? p.frame : p.state === 'look' ? 8 + p.frame : p.state === 'clang' ? 10 : 11;
 let frames;
 FOES.wk_choir = (g, e, world, t, life) => {
-  const i = e.clangT > 0 ? 10 : e.turnT < 0 ? 11 : e.stunT > 0 ? 9 :
-    e.turnT > rules.bulwark.turnDelay * .55 ? 9 : e.turnT > 0 ? 8 :
-    Math.abs(e.vx) > 1 ? wrapIndex(e.animT * 20, 8) : wrapIndex(t * 2, 2);
-  return show(g, frames, i, e, e.y + e.h, 30, life);
+  const p = choirPose(e, world);
+  return show(g, frames, p.state === 'hit' ? 0 : choirIndex(p), e, e.y + e.h, 30, life);
 };
 onInit(() => {
   frames = poses(12, procession);

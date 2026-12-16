@@ -204,14 +204,18 @@ export function mimicSprite(state, i) {
 // shell closes over the last CLOSE seconds of EXTRA.mimic.open.
 export const MIMIC_ANIM = anim('mimic', { fps: { _: 7 }, once: { rattle: 'rattle', burst: 'burst' } });
 const CLOSE = 0.2;
-FOES.wk_mimic = (g, e) => {
-  let state = e.state;
-  let i = poseFrame(e, state, MIMIC_ANIM);
+export function mimicPose(e, opts = ENV_OPTS) {
+  let state = e.state || 'sealed';
+  let frame = poseFrame(e, state, MIMIC_ANIM);
   const closeAt = EXTRA.mimic.open - CLOSE;
-  if (state === 'open' && e.t >= closeAt && !ENV_OPTS.reduceMotion) {
+  if (state === 'open' && (e.t || 0) >= closeAt && !opts.reduceMotion) {
     state = 'closing';
-    i = onceFrame(e.t - closeAt, CLOSE, FOE_FRAMES);
+    frame = onceFrame((e.t || 0) - closeAt, CLOSE, FOE_FRAMES);
   }
+  return { state, frame };
+}
+FOES.wk_mimic = (g, e) => {
+  const { state, frame: i } = mimicPose(e);
   const x = Math.round(e.x + e.w / 2),
     y = Math.round(e.y + e.h);
   put(g, mimicSprite(state, i), x, y, e.dir < 0);

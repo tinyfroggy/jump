@@ -33,6 +33,7 @@ import { wrapIndex } from '../../../../core/frames.js';
 import { REG, curtainBeams, scanGap, bandOf } from '../../../bosses/registrar.js';
 import { ENV_OPTS } from '../../../../env/env.js';
 import { P, paint, paintPad, flashed, put, box, cord, brackets, ink, fire, milk, ice, gold } from '../kit.js';
+import { clerkPose } from '../boss-pose.js';
 
 const W = 100, H = 112, CX = 50, CY = 50; // CY: core (hitbox) centre in the plate
 const BL = CX - 24, BR = CX + 24, BT = CY - 23, BB = CY + 29; // the book's cover
@@ -398,12 +399,8 @@ function press(g, A, y, a) {
 }
 
 function drawCore(g, st, t) {
-  const ph = Math.max(1, Math.min(3, st.phase)), x = Math.round(st.cx), s = st.state;
-  // falling (dying) and fallen (dead), the core sinks to floorY-16: the ledger comes to rest on the
-  // floor on its foot instead of sinking into it (the simulation's point is the core, not the book)
-  let y = Math.round(st.cy);
-  const floor = st.A && st.A.floorY, landed = (s === 'dying' || s === 'dead') && floor && y > floor - (BB - CY) - 2;
-  if (landed) y = floor - (BB - CY) - 2;
+  const q = clerkPose(st, t);
+  const { x, y, s, ph, eye, open, landed, qf, flash } = q;
   // the chains, from the crown ring up to the binding stitches of the ceiling
   if (s !== 'dead' && s !== 'dying') {
     for (const u of [-1, 1]) {
@@ -415,26 +412,11 @@ function drawCore(g, st, t) {
       }
     }
   }
-  if (s === 'dead') { put(g, R.dead, x, y, false, CX, CY); return; }
-  let eye = 'look';
-  if (!st.active && s === 'dormant') eye = 'shut';
-  if (/_tele$/.test(s) || s === 'curtain_on' || s === 'scan_go' || s === 'faces_fire' || s === 'tier_crush' || s === 'tier_sweep') eye = 'hot';
-  if (s === 'transition' || s === 'dying') eye = 'roll';
-  const open = st.open || s === 'open_drop';
-  let dx = 0;
-  if (s === 'transition' || s === 'dying') {
-    // Convulsing: a steady stance when motion or flashes are reduced (ANIM-5).
-    const calm = ENV_OPTS.reduceFlashes || ENV_OPTS.reduceMotion;
-    if (!calm) dx = wrapIndex(t * 30, 2) ? 1 : -1;
-  }
-  const X = x + dx;
+  if (q.dead) { put(g, R.dead, x, y, false, CX, CY); return; }
   // the writing arm (faster while an attack is written)
-  if (!open && !landed) {
-    const qf = wrapIndex(t * (eye === 'hot' ? 14 : 4), 3);
-    put(g, R.quill[qf], X, y + (BB - CY) + 2, false, 14, 2);
-  }
-  if (st.flash > 0 && !ENV_OPTS.reduceFlashes) { put(g, R.flash[ph][open ? 1 : 0], X, y, false, CX, CY); return; }
-  put(g, open ? R.open[ph] : R.closed[ph][eye], X, y, false, CX, CY);
+  if (q.quill) put(g, R.quill[qf], x, y + (BB - CY) + 2, false, 14, 2);
+  if (flash) { put(g, R.flash[ph][open ? 1 : 0], x, y, false, CX, CY); return; }
+  put(g, open ? R.open[ph] : R.closed[ph][eye], x, y, false, CX, CY);
 }
 
 // The sprite sheet for the art tools (SHEETS in ../../actors.js).

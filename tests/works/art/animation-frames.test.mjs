@@ -81,9 +81,24 @@ test('editor drawing frame selectors stay valid for any timer and state (ANIM-4)
   }
 });
 
+// Foes whose clock is hand-coded (state/frame switch functions exported from their actor module)
+// rather than driven by pose-clock's anim() spec. A new wk_* foe must either expose .anim or be
+// listed here explicitly (R-ANIM-6): the old >= 9 floor let a new foe skip the one-shot checks.
+const ANIM_EXCEPTIONS = new Set([
+  'wk_salvager', 'wk_tracker', 'wk_choir', 'wk_carrier', 'wk_piston', 'wk_revenant',
+  'wk_hanged', 'wk_flayer', 'wk_crier', 'wk_crucible', 'wk_oculist', 'wk_hound',
+]);
+test('every Works foe exposes an anim spec or is an explicit hand-coded exception (R-ANIM-6)', () => {
+  const unlisted = Object.entries(FOES)
+    .filter(([kind, hook]) => kind.startsWith('wk_') && hook && !hook.anim && !ANIM_EXCEPTIONS.has(kind))
+    .map(([kind]) => kind);
+  assert.deepEqual(unlisted, [], 'a Works foe without an .anim spec must be in ANIM_EXCEPTIONS with its pose function');
+  for (const kind of ANIM_EXCEPTIONS) assert.ok(FOES[kind], `${kind} exception still exists`);
+});
+
 test('one-shot foe animations play once from frame 0 over the simulation duration (ANIM-1, ANIM-8)', () => {
   const animated = Object.entries(FOES).filter(([kind, hook]) => kind.startsWith('wk_') && hook && hook.anim);
-  assert.ok(animated.length >= 9, `expected every bespoke foe to expose its anim spec (got ${animated.length})`);
+  assert.ok(animated.length >= 9, `expected the bespoke foes to expose their anim specs (got ${animated.length})`);
   for (const [kind, hook] of animated) {
     const spec = hook.anim;
     assert.equal(spec.kind, kind.slice(3), `${kind} spec kind`);

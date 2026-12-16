@@ -13,6 +13,7 @@ import { makeCanvas } from '../../../core/art.js';
 import { FOES, sheet, spriteSheet } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { ink, gold, milk, fire, ice } from '../../../core/palette.js';
+import { clampIndex } from '../../../core/frames.js';
 
 const SW = 88, SH = 88, SCX = 44, SCY = 44;
 const BANK_COUNT = 7;
@@ -482,6 +483,13 @@ function fillThickLine(g, x0, y0, x1, y1, r, v, m, symmetric) {
   }
 }
 
+// The sheet state/frame the Oculist draws (shared with the combat hurtbox, hitboxes.js): body
+// pose family (hover/warn/attack/recover) and the banked frame 0..6.
+export function oculistPose(e) {
+  const rawState = e.stunT > 0 || e.grabbed ? 'recover' : (e.state || 'hover');
+  const bank = Number.isFinite(e.bank) ? clamp(e.bank, -1, 1) : 0;
+  return { rawState, state: normalizeState(rawState), bank, frame: clampIndex(Math.round(3 + bank * 3), BANK_COUNT) };
+}
 function normalizeState(state) {
   if (state === 'warn' || state === 'warning' || state === 'dash' || state === 'pulseWind') return 'warn';
   if (state === 'attack' || state === 'commit' || state === 'volleyWind' || state === 'volley' || state === 'pulse') return 'attack';
@@ -838,11 +846,9 @@ function drawCoolingSteam(c, cx, cy, fNorm) {
 FOES.wk_oculist = (g, e, world, t) => {
   const still = !!ENV_OPTS.reduceMotion;
   const now = still ? 0 : (t || 0);
-  const rawState = e.stunT > 0 || e.grabbed ? 'recover' : (e.state || 'hover');
-  const poseState = normalizeState(rawState);
+  const pose = oculistPose(e);
+  const rawState = pose.rawState, poseState = pose.state, bank = pose.bank, bankIdx = pose.frame;
   const hot = !!e.hot;
-  const bank = clamp(e.bank || 0, -1, 1);
-  const bankIdx = clamp(Math.round(3 + bank * 3), 0, BANK_COUNT - 1);
   const bankOffX = (bankIdx - 3) * 1.2;
 
   const cx = Math.round(e.x + e.w / 2);

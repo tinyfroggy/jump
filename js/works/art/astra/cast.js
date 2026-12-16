@@ -2,6 +2,7 @@
 import { ENV_OPTS } from '../../../env/env.js';
 import { makeCanvas } from '../../../core/art.js';
 import { bakeBits } from '../pixel-bake.js';
+import { showHit } from '../actors/pose-clock.js';
 
 // The B3 accents and ink live in one place (js/core/palette.js), shared by the whole game.
 import { ink, gold, milk, fire, ice } from '../../../core/palette.js';
@@ -266,7 +267,7 @@ export function show(g, frames, i, e, y, oy, life, flip = e.dir < 0) {
   const x = Math.round(e.x + e.w / 2);
   const img = frames[Number.isInteger(i) && i >= 0 && i < frames.length ? i : 0] || frames[0];
   if (!img) return true;
-  put(g, e.hurtT > .15 && !ENV_OPTS.reduceFlashes ? frames.hit : img, x, y, flip, img.width >> 1, oy);
+  put(g, showHit(e) ? frames.hit : img, x, y, flip, img.width >> 1, oy);
   if (e.hurtT > 0 && ENV_OPTS.reduceFlashes) {
     const top = Math.round(e.y) - 3;
     box(g, milk, x - 3, top, 6, 1);

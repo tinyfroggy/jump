@@ -157,10 +157,13 @@ export function veilSprite(state, i) {
 // The mark plays once over EXTRA.veil.mark from its first frame; the dive (it ends where it lands)
 // loops on its own clock from its first frame.
 export const VEIL_ANIM = anim('veil', { fps: { watch: 6, _: 12 }, once: { mark: 'mark' }, local: { dive: 12 } });
+export function veilPose(e) {
+  const state = e.stunT > 0 || e.grabbed ? 'spent' : (e.state || 'watch');
+  return { state, frame: poseFrame(e, state, VEIL_ANIM) };
+}
 FOES.wk_veil = (g,e,world,t) => {
-  const still = ENV_OPTS.reduceMotion, stunned = e.stunT > 0 || e.grabbed;
-  const state = stunned ? 'spent' : e.state;
-  const i = poseFrame(e, state, VEIL_ANIM);
+  const still = ENV_OPTS.reduceMotion;
+  const { state, frame: i } = veilPose(e);
   const x = Math.round(e.x+e.w/2), y = Math.round(e.y+e.h/2);
   if (state === 'mark') {
     const tx = Math.round(e.targetX), ty = Math.round(e.targetY);

@@ -9,8 +9,9 @@ import { ENV_OPTS } from '../../env/env.js';
 import { loopFrame, wrapIndex, MIN_POSE_TIME } from '../../core/frames.js';
 import { FOES as rules } from '../../chapter/enemies.js';
 import { CW } from '../bosses/counterweight.js';
-import { eyePose } from '../art/astra/foe-motion.js';
+import { eyePose, eyeSheetPose } from '../art/astra/foe-motion.js';
 import { bake } from './figures.js';
+import { counterweightBodyPose, counterweightWeightPose } from './pose.js';
 import { box, plate, cord, ink, gold, fire, milk, ice, scenery, terrain } from './masonry.js';
 
 export { terrain };
@@ -114,22 +115,10 @@ function drawBoss(g, world, s, t) {
     tendon(g, home.x, home.y - 18, wx, wy - 10);
   }
   signals(g, s, t);
-  const frame =
-    s.flash > 0 && !ENV_OPTS.reduceFlashes
-      ? 4
-      : s.open
-        ? 3
-        : dead || state === 'dying'
-          ? 0
-          : warn || state === 'transition'
-            ? 1
-            : state === 'rivet_fire' || s.hot || s.phase === 2
-              ? 2
-              : 0;
+  const { frame, shake } = counterweightBodyPose(s);
   g.save();
   if (dead) g.globalAlpha = 0.55;
-  drawSprite(g, cast.weight[+s.hot], wx, wy);
-  const shake = state === 'dying' && !ENV_OPTS.reduceMotion ? Math.round(2 * Math.sin(t * 80)) : 0;
+  drawSprite(g, cast.weight[counterweightWeightPose(s).frame], wx, wy);
   drawSprite(
     g,
     cast.body[frame],
@@ -230,8 +219,7 @@ const foes = {
       const radius = ENV_OPTS.reduceMotion ? 23 : 26 - pose;
       brackets(g, x, y, radius, radius + 1, gold);
     }
-    const hit = e.hurtT > .15 && !ENV_OPTS.reduceFlashes;
-    drawSprite(g, cast.palm[hit ? 6 : pose], x, y);
+    drawSprite(g, cast.palm[eyeSheetPose(e)], x, y);
     if (e.hurtT > 0) box(g, milk, x - 3, y + 2, 7);
     return true;
   },
@@ -251,7 +239,7 @@ function collapse(g, e, world, t, { deadT }) {
     const drift = Math.round(6 * k * k);
     for (const d of [-1, 1]) {
       const x = d < 0 ? 0 : 26;
-      g.drawImage(hand, x, 0, 26, 52, x - 26 + d * Math.round(fold * 5), -26 + drift, 26, 52);
+      g.drawImage(hand, d < 0 ? 2 : 28, 2, 26, 52, x - 26 + d * Math.round(fold * 5), -26 + drift, 26, 52);
     }
   } else {
     if (e.dir < 0) g.scale(-1, 1);
