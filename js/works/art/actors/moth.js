@@ -1,7 +1,7 @@
 // The Ink Nautilus (District C — The Registry). An original abyssal cephalopod-reliquary with a
 // chambered verdigris-and-bone spiral shell, pulsing brass ink-siphon, cyclopean astrolabe eye,
 // and six sinuous tentacles tipped with gilded calligraphy nibs.
-import { FOES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
+import { FOES, FRAMES, lazyFrames, sheet, spriteSheet } from '../actors.js';
 import { paint, paintPad, put, box, cord, P, ink, fire, ice } from '../astra/cast.js';
 import { drawSprite } from '../../../core/art.js';
 import { ENV_OPTS } from '../../../env/env.js';
@@ -311,21 +311,8 @@ function globFrame(i, returned) {
     .canvas();
 }
 
-let globImgs = null;
-function getGlobFrames() {
-  if (!globImgs) {
-    globImgs = {
-      enemy: [0, 1, 2, 3].map((i) => globFrame(i, false)),
-      returned: [0, 1, 2, 3].map((i) => globFrame(i, true)),
-    };
-  }
-  return globImgs;
-}
-onInit(() => {
-  const f = getGlobFrames();
-  FRAMES.wk_nautilus_glob = f.enemy;
-  FRAMES.wk_nautilus_glob_returned = f.returned;
-});
+FRAMES.wk_nautilus_glob = lazyFrames(4, i => globFrame(i, false));
+FRAMES.wk_nautilus_glob_returned = lazyFrames(4, i => globFrame(i, true));
 
 // The seal and the burst play once over EXTRA.moth.seal / .burst from their first frame.
 export const MOTH_ANIM = anim('moth', { fps: { watch: 7, _: 13 }, once: { seal: 'seal', burst: 'burst' } });

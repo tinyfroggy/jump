@@ -25,20 +25,19 @@ import { createProps } from '../world/props.js';
 import { resetPlayer, refillAirCharges, endAbility } from '../entities/player.js';
 import { playerHurtBoxes, attackBoxes, boxesOverlap } from '../entities/hitboxes.js';
 import { createEnemy, enemyKindDef, foePoised } from '../entities/enemy.js';
-import { WEAPONS, createArsenal, giveWeapon, resetArsenal } from '../weapons/arsenal.js';
+import { WEAPONS, createArsenal, resetArsenal } from '../weapons/arsenal.js';
 import { createSword, resetSword, terrainPogo, inSlashArc } from '../abilities/sword.js';
 import { SWORD } from '../tuning.js';
 import { snapCamera } from '../render/camera.js';
 import { addHitstop } from '../world/hitstop.js';
-import { RoomLevel, T } from '../chapter/room-level.js';
+import { T } from '../chapter/room-level.js';
 import { bakeRoom } from '../chapter/render.js';
-import { ROOMS, DOOR_TABLE, WORLDS, worldIdOf, START_ROOM, bossFlag } from './rooms.js';
-import { roomBox } from './world/layout.js';
-import { FOE_OF, AIR_FOES, AIR_CENTRED, foeHurts } from './foes/roles.js';
+import { ROOMS, WORLDS, worldIdOf, START_ROOM, bossFlag } from './rooms.js';
+import { FOE_OF, AIR_CENTRED, foeHurts } from './foes/roles.js';
 import { MODULES, MODULE_IDS, MODULE_TUNING, CAPACITY, canEquip, loadoutCost } from './abilities/modules.js';
-import { NPCS, BANNERS, SCENES, LORE } from './lore.js';
-import { createHookAbility, resetHook, updateHookInput, updateHookWorld, hookPulling } from './abilities/hook.js';
-import { loadSave, loadSaveState, writeSave, clearSave, preserveUnsupportedSave, saveToken, restSpotKey } from './save.js';
+import { BANNERS, LORE } from './lore.js';
+import { createHookAbility, resetHook, updateHookInput, updateHookWorld } from './abilities/hook.js';
+import { loadSave, loadSaveState, clearSave, preserveUnsupportedSave, restSpotKey } from './save.js';
 import { track, flushAnalytics } from './playdata/analytics.js';
 import { BOSSES } from './bosses/registry.js';
 import './bosses/counterweight.js'; import './bosses/registrar.js'; // register B6 / C8 / C9
@@ -47,11 +46,9 @@ import './bosses/matron.js'; // registers B13
 import './bosses/abbess.js'; // registers C13
 import './bosses/scrivener.js'; // registers B15
 import { makeTraps, updateTraps, trapHazardHit, trapUnsafe, settleTraps } from './world/traps.js';
-import { addPart, burst } from './bosses/counterweight.js';
 import { crossedSortingJam } from './art/astra/sorting.js';
 import { makeCanvas } from '../core/art.js';
 import { SCENES as LOOK_SCENES, sceneTerrain, drawSceneBack, registerPlateWarmer, scheduleNeighbourWarm } from './view/look.js';
-import { SHEETS, actorsReady, sheetWarmed, warmSheet, warmSheetSlice } from './art/actors.js';
 import { GUN_IDS, WEAPON_IDS, MODULE_SET, SOLIDS, PERMANENT_FLOOR, parseRoom, liveMap, WorksLevel, entrySpawn } from './run/run-room.js';
 export { GUN_IDS, parseRoom, liveMap, WorksLevel, entrySpawn } from './run/run-room.js';
 import { roomCastSheets, warmRoomCastSync, scheduleAllCastWarm, scheduleCastWarm } from './run/run-warm.js';
@@ -483,8 +480,8 @@ function enterRoom(world, id, how) {
   snapCamera(world);
   persist(run);
   warmRoomCastSync(id); // every foe/boss frame in this room before its first draw (SPRITE-1)
+  scheduleNeighbourWarm(world); // idle-time neighbour plate + cast warm, queued ahead of the rest (R5-3/R-PLAY-2)
   scheduleAllCastWarm(); // the rest of the cast bakes in idle slices before it is ever met
-  scheduleNeighbourWarm(world); // idle-time neighbour plate + cast warm (R5-3; no-op off-browser/idle-less)
 }
 
 function buildLevel(world, info) {
@@ -534,7 +531,7 @@ registerPlateWarmer((world, id) => {
   const cam = { x: 0, y: 0 };
   sceneTerrain(level, fake, cam, scene);
   drawSceneBack(makeCanvas(1, 1).getContext('2d'), fake, cam, scene);
-  scheduleCastWarm(roomCastSheets(id)); // the neighbour's foes/boss bake in idle slices too
+  scheduleCastWarm(roomCastSheets(id), 0); // the neighbour's foes/boss bake first, in idle slices
 });
 
 // Rebuild the current room's tiles in place (a lever changed a shutter or a ladder here).

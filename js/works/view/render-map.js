@@ -224,7 +224,7 @@ function dashedMap(ctx, u, ox, oy, mx, my, a, b, color) {
 // Measure one wrapped line list in a font.
 function mapLines(ctx, text, family, size, weight, width) {
   setFont(ctx, size, weight);
-  return wrapText(ctx, String(text), Math.max(8, width));
+  return wrapText(ctx, String(text), Math.max(2, width));
 }
 function measureMax(ctx, lines) {
   let m = 0;
@@ -235,7 +235,7 @@ function measureMax(ctx, lines) {
 // Sidebar content blocks laid out at width sw (device px). Returns the blocks and total height.
 function mapSidebarBlocks(ctx, m, room, district, sw, size, S) {
   const blocks = [], lineH = Math.max(size + 1, Math.round(size * 1.2));
-  const icon = Math.max(4, Math.round(7 * S)), gapI = Math.max(2, Math.round(3 * S)), indent = icon + gapI;
+  const icon = Math.max(size < 7 ? 2 : 4, Math.round(7 * S)), gapI = Math.max(size < 7 ? 1 : 2, Math.round(3 * S)), indent = icon + gapI;
   let h = 0;
   const add = (b, bh) => { b.y = h; b.h = bh; blocks.push(b); h += bh; };
   if (room) {
@@ -275,9 +275,9 @@ function mapSidebarBlocks(ctx, m, room, district, sw, size, S) {
 // The objectives, wrapped with an inline gold label (NEXT / OPTIONAL) so a long goal takes as
 // few lines as possible. Returns per-goal line arrays and total height at the given width.
 function mapObjectiveBlocks(ctx, goals, width, size, S) {
-  const objSize = Math.max(7, Math.round(size * (S < 1 ? 0.75 : 0.85)));
+  const objSize = Math.max(size < 7 ? 2 : 7, Math.round(size * (S < 1 ? 0.75 : 0.85)));
   const lineH = Math.max(objSize, Math.round(size * (S < 1 ? 0.8 : 0.95)));
-  const gap = Math.max(2, Math.round(size * 0.35));
+  const gap = Math.max(size < 7 ? 1 : 2, Math.round(size * 0.35));
   setFont(ctx, objSize, 'normal');
   const space = Math.max(2, ctx.measureText(' ').width);
   const blocks = [];
@@ -318,35 +318,62 @@ export function planMapScreen(ctx, screen, run, size, m, goals) {
   const gapX = Math.max(4, Math.round(10 * S)), gapY = Math.max(3, Math.round(6 * S));
   const mapX = Math.round(ox + 12 * S), mapTop = Math.round(oy + 30 * S);
   const right = Math.round(ox + VW - 12 * S);
-  // Footer height exactly as chrome.footer lays it out, so no sidebar/objective text ever
-  // sits under the M / Esc close hint.
-  const guSize = Math.max(1, Math.round(size / 11));
-  const footerTop = oy + VH - 4 * S - (size + 4 * guSize + 11 * S);
-  const sideLimit = footerTop - Math.max(2, Math.round(4 * S));
   const bottomLimit = oy + VH - Math.max(4, Math.round(6 * S));
   const maxMapW = Math.max(Math.round(120 * S), Math.min(Math.round(VW * 0.66), Math.round(VH * 0.82 * (W / H))));
   const minMapW = Math.max(Math.round(90 * S), Math.round(VW * 0.24));
+  const fits = (lines, limit, fs) => {
+    setFont(ctx, fs, 'normal');
+    let mx = 0;
+    for (const l of lines) mx = Math.max(mx, ctx.measureText(l).width);
+    return mx <= limit + 0.01;
+  };
+  // On small device canvases the global UI font floor (11 px) is simply larger than the view:
+  // shrink the map screen's own type in whole-pixel steps (down to 1 px) until the title, sidebar,
+  // objectives and footer all fit inside the 480x270 view (R-PLAY-3). Normal sizes keep the
+  // caller's size unchanged on the first try.
+  const minFont = 1;
   let chosen = null;
-  for (let mapW = maxMapW; mapW >= minMapW; mapW -= Math.max(1, Math.round(S))) {
-    const mapH = Math.max(1, Math.round(mapW * H / W));
-    const sideX = mapX + mapW + padX + gapX;
-    const sideW = right - sideX;
-    if (sideW < Math.round(82 * S)) continue;
-    const side = mapSidebarBlocks(ctx, m, room, district, sideW, size, S);
-    if (mapTop + side.h > sideLimit) continue;
-    const obj = mapObjectiveBlocks(ctx, goals, mapW, size, S);
-    const objTop = mapTop + mapH + padY + gapY;
-    if (objTop + obj.h > bottomLimit) continue;
-    chosen = { mapX, mapTop, mapW, mapH, sideX, sideW, side, obj, objTop, sideLimit, bottomLimit, size, S };
-    break;
+  for (let fs = Math.max(minFont, Math.round(size)); fs >= minFont && !chosen; fs--) {
+    // Footer height exactly as chrome.footer lays it out, so no sidebar/objective text ever
+    // sits under the M / Esc close hint.
+    const guSize = Math.max(1, Math.round(fs / 11));
+    const footerTop = oy + VH - 4 * S - (fs + 4 * guSize + 11 * S);
+    const sideLimit = footerTop - Math.max(2, Math.round(4 * S));
+    for (let mapW = maxMapW; mapW >= minMapW; mapW -= Math.max(1, Math.round(S))) {
+      const mapH = Math.max(1, Math.round(mapW * H / W));
+      const sideX = mapX + mapW + padX + gapX;
+      const sideW = right - sideX;
+      if (sideW < (fs < 7 ? Math.max(8, fs * 4) : Math.round(82 * S))) continue;
+      const side = mapSidebarBlocks(ctx, m, room, district, sideW, fs, S);
+      if (mapTop + side.h > sideLimit) continue;
+      // Every sidebar line must fit its own column (no long word clipped outside the view).
+      let sideFits = true;
+      for (const b of side.blocks) {
+        if (b.kind === 'legend') {
+          for (const it of b.items) if (!fits(it.lines, b.colW - b.indent, fs)) { sideFits = false; break; }
+        } else if (!fits(b.lines, sideW - (b.indent || 0), fs)) { sideFits = false; }
+        if (!sideFits) break;
+      }
+      if (!sideFits) continue;
+      const obj = mapObjectiveBlocks(ctx, goals, mapW, fs, S);
+      const objTop = mapTop + mapH + padY + gapY;
+      if (objTop + obj.h > bottomLimit) continue;
+      setFont(ctx, obj.objSize, 'normal');
+      if (obj.blocks.some(b => b.lines.some(l => ctx.measureText(l).width > mapW + 0.01))) continue;
+      const titleSize = Math.round(fs * 1.2);
+      setFont(ctx, titleSize);
+      const titleFits = ctx.measureText('MAP').width <= sideW + 0.01;
+      if (!titleFits) continue;
+      chosen = { mapX, mapTop, mapW, mapH, sideX, sideW, side, obj, objTop, sideLimit, bottomLimit, size: fs, S };
+    }
   }
   if (!chosen) {
-    // Extremely small window: keep the smallest map and let the objectives shrink to fit.
-    const mapW = minMapW, mapH = Math.max(1, Math.round(mapW * H / W));
-    const sideX = mapX + mapW + padX + gapX, sideW = Math.max(40, right - sideX);
-    const side = mapSidebarBlocks(ctx, m, room, district, sideW, size, S);
-    const obj = mapObjectiveBlocks(ctx, goals, mapW, size, S);
-    chosen = { mapX, mapTop, mapW, mapH, sideX, sideW, side, obj, objTop: mapTop + mapH + padY + gapY, sideLimit, bottomLimit, size, S };
+    // Last resort for impossibly tiny canvases: the 1 px layout, still clamped to the view.
+    const fs = 1, mapW = minMapW, mapH = Math.max(1, Math.round(mapW * H / W));
+    const sideX = mapX + mapW + padX + gapX, sideW = Math.max(8, right - sideX);
+    const side = mapSidebarBlocks(ctx, m, room, district, sideW, fs, S);
+    const obj = mapObjectiveBlocks(ctx, goals, mapW, fs, S);
+    chosen = { mapX, mapTop, mapW, mapH, sideX, sideW, side, obj, objTop: mapTop + mapH + padY + gapY, sideLimit: bottomLimit, bottomLimit, size: fs, S };
   }
   mapPlanCache = { key, plan: chosen };
   return chosen;
@@ -361,6 +388,7 @@ export function drawMap(screen, world, ui, size, padActive) {
   const here = run.roomId && ROOMS[run.roomId];
   const goals = here && here.zone === '1v1' ? [] : objectives(run);
   const L = planMapScreen(ctx, screen, run, size, m, goals);
+  size = L.size; // the plan may have shrunk the map type to fit a tiny device canvas (R-PLAY-3)
   const G = mapGrid(run.world), W = G.w, H = G.h, GRID_W = G.cw, GRID_H = G.ch;
   const { mapX, mapTop, mapW, mapH, sideX, sideW } = L;
   const mx = mapW / W, my = mapH / H;
@@ -446,7 +474,7 @@ export function drawMap(screen, world, ui, size, padActive) {
   rule(ctx, S, sideX, ruleY, sideW);
   let sy = mapTop;
   const icons = L.side.blocks;
-  const iconSize = Math.max(4, Math.round(7 * S));
+  const iconSize = Math.max(size < 7 ? 2 : 4, Math.round(7 * S));
   for (const b of icons) {
     const y = sy + b.y;
     if (b.kind === 'room') {

@@ -1,6 +1,6 @@
 // The Spine Lantern (District B — The Vertebrae). A floating forged-iron and bone catacomb
 // lantern buoyed by an internal roaring eye-flame, unleashing twin-phase + / x Pinwheel Novas.
-import { FOES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
+import { FOES, FRAMES, lazyFrames, sheet, spriteSheet } from '../actors.js';
 import { paint, paintPad, put, box, cord, P, ink, ice } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { anim, poseFrame, stateProgress } from './pose-clock.js';
@@ -230,21 +230,8 @@ function boltFrame(i, returned) {
     .canvas();
 }
 
-let boltImgs = null;
-function getBoltFrames() {
-  if (!boltImgs) {
-    boltImgs = {
-      enemy: [0, 1, 2, 3].map((i) => boltFrame(i, false)),
-      returned: [0, 1, 2, 3].map((i) => boltFrame(i, true)),
-    };
-  }
-  return boltImgs;
-}
-onInit(() => {
-  const f = getBoltFrames();
-  FRAMES.wk_lantern_bolt = f.enemy;
-  FRAMES.wk_lantern_bolt_returned = f.returned;
-});
+FRAMES.wk_lantern_bolt = lazyFrames(4, i => boltFrame(i, false));
+FRAMES.wk_lantern_bolt_returned = lazyFrames(4, i => boltFrame(i, true));
 
 // The toll and the flare play once over EXTRA.lantern.toll / .flare from their first frame.
 export const LANTERN_ANIM = anim('lantern', { fps: { watch: 6, _: 12 }, once: { toll: 'toll', flare: 'flare' } });

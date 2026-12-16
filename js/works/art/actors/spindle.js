@@ -1,5 +1,5 @@
 // The Spindle Weaver. A porcelain-masked arachnid reliquary that weaves three-lane needle volleys.
-import { FOES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
+import { FOES, FRAMES, lazyFrames, sheet, spriteSheet } from '../actors.js';
 import { paint, paintPad, put, box, cord, P, ink, ice } from '../astra/cast.js';
 import { drawSprite } from '../../../core/art.js';
 import { ENV_OPTS } from '../../../env/env.js';
@@ -354,21 +354,8 @@ function needleFrame(i, returned) {
     .canvas();
 }
 
-let needleImgs = null;
-function getNeedleFrames() {
-  if (!needleImgs) {
-    needleImgs = {
-      enemy: [0, 1, 2, 3].map((i) => needleFrame(i, false)),
-      returned: [0, 1, 2, 3].map((i) => needleFrame(i, true)),
-    };
-  }
-  return needleImgs;
-}
-onInit(() => {
-  const f = getNeedleFrames();
-  FRAMES.wk_spindle_needle = f.enemy;
-  FRAMES.wk_spindle_needle_returned = f.returned;
-});
+FRAMES.wk_spindle_needle = lazyFrames(4, i => needleFrame(i, false));
+FRAMES.wk_spindle_needle_returned = lazyFrames(4, i => needleFrame(i, true));
 
 function drawWebSigil(g, tx, ty, rOut, rot, hot, alpha) {
   const rIn = Math.max(4, rOut * 0.52);
@@ -432,7 +419,7 @@ FOES.wk_spindle.warning = (g, e) => {
   const tx = Math.round(e.aimX ?? cx),
     ty = Math.round(e.aimY ?? cy + 32);
   const needles = e.needles || [];
-  const frames = getNeedleFrames().enemy;
+  const frames = FRAMES.wk_spindle_needle;
   const nf = frames[still ? 0 : wrapIndex(e.animT * 14, frames.length)];
 
   if (e.state === 'aim') {

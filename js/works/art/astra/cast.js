@@ -284,3 +284,27 @@ export function poses(n, draw) {
   frames.hit = flashed(draw(0).outline()).canvas();
   return frames;
 }
+// The lazy sibling of poses(): a frame is painted and baked only when first read (by a draw hook,
+// a warmSheet slice, or the art tools), then cached. The Works warm queue can therefore advance a
+// big actor one frame per idle pass instead of painting every frame during the first Works frame
+// or inside a single idle callback (R-PLAY-1/R-PLAY-2). It behaves like the array poses() returns:
+// numeric indexing, length, and the .hit flash variant.
+export function lazyPoses(n, draw) {
+  const cache = new Array(n), arr = new Array(n);
+  let hit;
+  const frame = i => cache[i] || (cache[i] = draw(i).outline().canvas());
+  return new Proxy(arr, {
+    get(t, prop, recv) {
+      if (prop === 'hit') return hit || (hit = flashed(draw(0).outline()).canvas());
+      if (typeof prop === 'string' && /^(0|[1-9]\d*)$/.test(prop)) {
+        const i = +prop;
+        if (i < n) return frame(i);
+      }
+      return Reflect.get(t, prop, recv);
+    },
+    set(t, prop, v) {
+      if (prop === 'hit') { hit = v; return true; }
+      return Reflect.set(t, prop, v);
+    },
+  });
+}

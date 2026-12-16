@@ -8,7 +8,7 @@
 // Presentation only. Every frame is baked once from a small rig (hip, knees, feet, shoulders,
 // elbows, hands, head, cables, hood tails) and drawn bottom-centre at the player's feet. The live
 // effects (eye streak, sparks, glitch copies) read only the hero state and world.t.
-import { HERO, onInit, sheet } from '../actors.js';
+import { HERO, sheet } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { paint, flashed, put, box } from '../astra/cast.js';
 import { heroLocator } from '../../b3/b3.js';
@@ -399,17 +399,15 @@ export function heroSprite(state, i = 0, kind = '', armed = state === 'cut') {
   }
   return cv;
 }
-onInit(() => {
-  for (const [s, n] of Object.entries(POSES)) for (let i = 0; i < n; i++) {
-    heroSprite(s, i); heroSprite(s, i, '', true);
-    heroSprite(s, i, '', false); // every pose armed or not (the draw path picks both)
-  }
-  // Hit flash (hurt/hazard frames) and the dash afterimage ghosts the draw path asks for.
-  for (const armed of [false, true]) heroSprite('hit', 0, 'flash', armed);
-  heroSprite('hit', 0, 'flash');
-  for (const s of ['brace', 'dash']) for (let i = 0; i < POSES[s]; i++) for (const armed of [false, true]) heroSprite(s, i, 'ghost', armed);
-  blade(); // the held sword blade was baked on the first slash; bake it with the cast (SPRITE-1)
-});
+// Extra sprites HERO.draw asks for beyond the sheet's body frames: the hit flash and the dash
+// afterimage ghosts. The sword cut owns the body while a dash+slash runs (ANIM-6), so the ghost
+// poses must include 'cut' too (R-ANIM-5). Warmed by warmSheet()/idle slices with the body frames.
+function warmHeroExtra(state, i) {
+  if (state === 'brace' || state === 'dash' || state === 'cut')
+    for (const armed of [false, true]) heroSprite(state, i, 'ghost', armed);
+  if (state === 'hit') for (const armed of [false, true]) heroSprite('hit', 0, 'flash', armed);
+  if (state === 'idle' && i === 0) blade(); // the held blade bakes with the cast (SPRITE-1)
+}
 
 const calm = () => ENV_OPTS.reduceMotion;
 const fxOff = () => ENV_OPTS.reduceMotion || ENV_OPTS.particles === 'off' || ENV_OPTS.particles === false;
@@ -615,5 +613,5 @@ HERO.death = (g, world, h, t, freeze) => {
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 const HERO_ANCHOR = { x: 15, y: 26, base: 'feet', drawScale: 1 };
-sheet('hero', { group: 'hero', file: import.meta.url, hook: 'draw', states: POSES, anchor: HERO_ANCHOR, frame: (s, i) => heroSprite(s, i) });
-sheet('hero-armed', { group: 'hero', file: import.meta.url, hook: 'draw', states: POSES, anchor: HERO_ANCHOR, frame: (s, i) => heroSprite(s, i, '', true) });
+sheet('hero', { group: 'hero', file: import.meta.url, hook: 'draw', states: POSES, anchor: HERO_ANCHOR, frame: (s, i) => heroSprite(s, i), warmExtra: warmHeroExtra });
+sheet('hero-armed', { group: 'hero', file: import.meta.url, hook: 'draw', states: POSES, anchor: HERO_ANCHOR, frame: (s, i) => heroSprite(s, i, '', true), warmExtra: warmHeroExtra });

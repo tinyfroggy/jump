@@ -1,13 +1,13 @@
 // The appeals desk. Two clerks read the same eye, each turning the other one's
 // pages. Their filing hands unfold with the binding and finally let go.
-import { BOSSES, FRAMES, onInit, sheet, listSheet, span } from '../actors.js';
+import { BOSSES, FRAMES, lazyFrames, lazyProp, sheet, listSheet, span } from '../actors.js';
 import { REG, curtainBeams, scanGap, bandOf } from '../../bosses/registrar.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { blinkOn } from '../../../core/flash.js';
 import { wrapIndex, clampIndex } from '../../../core/frames.js';
 import { P, paint, paintPad, flashed, put, box, cord, brackets, ink, fire, milk, ice } from '../astra/cast.js';
 
-const R = { wings: [], core: {}, faces: [] };
+const R = { wings: [], core: {}, faces: null };
 function wing(phase, flex) {
   return paint(80, 90, b => {
     const reach = [0, 41, 55, 68][phase], lift = [0, 13, 23, 31][phase] + flex * 2;
@@ -110,19 +110,20 @@ function mask(i, returned) {
   });
 }
 
-onInit(() => {
-  for (let p = 1; p <= 3; p++) R.wings[p] = [-1, 0, 1].map(i => wing(p, i).canvas());
-  for (const mode of ['shut', 'look', 'hot', 'open']) R.core[mode] = seal(mode).canvas();
-  R.core.dead = seal('shut').map(c => {
-    if (c === P.x || c === P.d) return c;
-    if (c === P.q || c === P.a) return P.c;
-    return c === P.p || c === P.w ? P.b : P.s;
-  }).canvas();
-  R.core.flash = flashed(seal('look')).canvas();
-  R.faces = [false, true].map(old => clerk(old).canvas());
-  FRAMES.wk_reg_face = [0, 1, 2, 3].map(i => mask(i, false).canvas());
-  FRAMES.wk_reg_face_returned = [0, 1, 2, 3].map(i => mask(i, true).canvas());
-});
+// Every art plate bakes on first use (R-PLAY-1/R-PLAY-2): a boss entry / Play-test only paints the
+// wing, core and face frame it draws, and warmSheet('registrar') still bakes the full sheet in
+// idle time. No onInit pre-bake runs on the first Works frame.
+for (let p = 1; p <= 3; p++) R.wings[p] = lazyFrames(3, idx => wing(p, [-1, 0, 1][idx]).canvas());
+for (const mode of ['shut', 'look', 'hot', 'open']) lazyProp(R.core, mode, () => seal(mode).canvas());
+lazyProp(R.core, 'dead', () => seal('shut').map(c => {
+  if (c === P.x || c === P.d) return c;
+  if (c === P.q || c === P.a) return P.c;
+  return c === P.p || c === P.w ? P.b : P.s;
+}).canvas());
+lazyProp(R.core, 'flash', () => flashed(seal('look')).canvas());
+R.faces = lazyFrames(2, old => clerk(old).canvas());
+FRAMES.wk_reg_face = lazyFrames(4, i => mask(i, false).canvas());
+FRAMES.wk_reg_face_returned = lazyFrames(4, i => mask(i, true).canvas());
 
 function drawCore(g, st, t) {
   const x = Math.round(st.cx), y = Math.min(Math.round(st.cy), st.A.floorY - 25);

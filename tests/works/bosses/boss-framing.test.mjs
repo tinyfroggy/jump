@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import { worksSim } from '../../support/works-kit.mjs';
 import { VIEW_W, VIEW_H } from '../../../js/config.js';
 import { cameraView } from '../../../js/render/camera.js';
+import { BOSSES, initActors } from '../../../js/works/art/actors.js';
+import '../../../js/works/art/actors/index.js';
 
 const inView = (e, cam, full = true) => full
   ? e.x >= cam.x && e.x + e.w <= cam.x + VIEW_W && e.y >= cam.y && e.y + e.h <= cam.y + VIEW_H
@@ -42,6 +44,60 @@ test('PLAY-2/6: at entry every boss part is wholly in view or wholly off-stage, 
     }
   }
   assert.ok(seen.length >= 7, 'all boss rooms checked');
+});
+
+// A recording context: tracks save/restore/translate/scale and records the world-space bounding box
+// of every drawImage/fillRect the boss art hook draws, so a framing test checks the sprites the
+// player actually sees (including transparent margins) and not only the cached entity rects.
+function recordDraws() {
+  let m = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+  const stack = [], calls = [];
+  const mul = (n, k) => ({
+    a: m.a * k.a + m.c * k.b, b: m.b * k.a + m.d * k.b,
+    c: m.a * k.c + m.c * k.d, d: m.b * k.c + m.d * k.d,
+    e: m.a * k.e + m.c * k.f + m.e, f: m.b * k.e + m.d * k.f + m.f,
+  });
+  const pt = (x, y) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f];
+  const rect = (x, y, w, h) => {
+    const p = [pt(x, y), pt(x + w, y), pt(x + w, y + h), pt(x, y + h)];
+    const xs = p.map(q => q[0]), ys = p.map(q => q[1]);
+    calls.push({ x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) });
+  };
+  const state = { fillStyle: '#000', globalAlpha: 1, imageSmoothingEnabled: false };
+  const base = {
+    save() { stack.push({ ...m }); }, restore() { m = stack.pop() || m; },
+    translate(x, y) { m = mul(m, { a: 1, b: 0, c: 0, d: 1, e: x, f: y }); },
+    scale(x, y) { m = mul(m, { a: x, b: 0, c: 0, d: y, e: 0, f: 0 }); },
+    rotate() {}, beginPath() {}, rect() {}, clip() {}, closePath() {}, moveTo() {}, lineTo() {}, stroke() {}, fill() {},
+    fillRect(x, y, w, h) { rect(x, y, w, h); },
+    clearRect() {},
+    drawImage(img, ...a) {
+      if (a.length >= 8) rect(a[4], a[5], a[6], a[7]);
+      else if (a.length >= 4) rect(a[0], a[1], a[2], a[3]);
+      else rect(a[0], a[1], img.width, img.height);
+    },
+  };
+  const ctx = new Proxy(base, {
+    get(t, k) { return k in t ? t[k] : state[k]; },
+    set(t, k, v) { state[k] = v; return true; },
+  });
+  return { ctx, calls };
+}
+
+test('PLAY-6: C8 entry draws no Registrar sprite pixels inside the entry view', () => {
+  const s = worksSim('C8'), run = s.run, w = s.world;
+  settle(s);
+  initActors();
+  const st = run.boss.st;
+  assert.ok(st && st.state === 'dormant', 'boss starts dormant at C8 entry');
+  const cam = cameraView(w);
+  const { ctx, calls } = recordDraws();
+  const drew = BOSSES.registrar(ctx, w, st, 0.5);
+  assert.equal(drew, true, 'Registrar art hook drew');
+  assert.ok(calls.length > 0, 'Registrar art issued draw calls');
+  const visible = calls.filter(c => c.x0 < cam.x + VIEW_W - 0.01 && c.x1 > cam.x + 0.01 && c.y0 < cam.y + VIEW_H - 0.01 && c.y1 > cam.y + 0.01);
+  assert.equal(visible.length, 0,
+    `C8 entry draws no Registrar sprite inside the view (cam ${cam.x},${cam.y}); first hit ${visible[0] && JSON.stringify(visible[0])}`);
 });
 
 test('PLAY-2: B6 foreman and weight stay in frame through the grounded floor fight', () => {

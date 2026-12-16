@@ -3,7 +3,7 @@
 // its body is an open book whose pages are teeth. Drawn facing right (flipped to face left),
 // 156 x 140, feet at (74, 136). Frames bake lazily and warm up in idle time (warm.js, R7-3),
 // never on the drawn frame, so entering the Scriptorium never stalls. Also draws the telegraphs and the Ink Echo (renderFx, drawLookEcho).
-import { BOSSES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
+import { BOSSES, FRAMES, lazyFrames, sheet, spriteSheet } from '../actors.js';
 import { put, flashed } from './kit.js';
 import { px, pxPad, bake, ink, IRON, BRASS, BONE, CRIM, PORC, HEART, NIGHT, VIOL, gold, milk, fire, ICE } from './kit2.js';
 import { makeFrameWarmer } from './warm.js';
@@ -200,10 +200,8 @@ function frame(s, i, hit) {
 // Remaining frames bake in idle time, never on the drawn frame (R7-3).
 const warmer = makeFrameWarmer(WARM, (s, i) => frame(s, i));
 
-onInit(() => {
-  FRAMES.wk_sc_blot = [0, 1, 2, 3].map(i => bake(blot(i, INKR)));
-  FRAMES.wk_sc_blot_returned = [0, 1, 2, 3].map(i => bake(blot(i, ICE)));
-});
+FRAMES.wk_sc_blot = lazyFrames(4, i => bake(blot(i, INKR)));
+FRAMES.wk_sc_blot_returned = lazyFrames(4, i => bake(blot(i, ICE)));
 
 BOSSES.scrivener = (g, world, st, t) => {
   if (!st || !st.A) return false;
