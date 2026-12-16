@@ -11,7 +11,7 @@ import { ART, drawSprite } from '../../core/art.js';
 import { FX } from '../../core/fx.js';
 import { setFont, fontSize } from '../../ui/theme.js';
 import { wrapText } from '../../ui/text.js';
-import { frame, plate, headerBand, rule, selection, chevron, gu, footer, divider, emblem, emblemFor, shadowText, UI, SKINS, skin, useSkin, skinFor } from '../../ui/chrome.js';
+import { frame, plate, headerBand, rule, selection, chevron, gu, divider, emblem, emblemFor, shadowText, UI, SKINS, skin, useSkin, skinFor } from '../../ui/chrome.js';
 import { ink, gold, milk, fire, ice, registry } from '../art/palette.js';
 import { drawBossBar } from '../bosses/counterweight.js';
 import { enemyKindDef } from '../../entities/enemy.js';

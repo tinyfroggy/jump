@@ -9,7 +9,6 @@
 //   choir    (q)  guarded choir unit    frontal guard, go over/behind   <- bulwark
 // Extras (./foes-extra.js, own behaviours on the same parts): hanged (h), flayer (f), crier (w), cantor (b), veil (z), hound (d), mimic (y), censer (x), spindle (s).
 import { FOES as CHAPTER_FOES } from '../../chapter/enemies.js';
-import { blinkOn } from '../../core/flash.js';
 const SENTRY = CHAPTER_FOES.sentry;
 import { registerEnemyKind, enemyKindDef } from '../../entities/enemy.js';
 import { ART, drawSprite } from '../../core/art.js';
