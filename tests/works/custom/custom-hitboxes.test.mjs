@@ -49,3 +49,50 @@ test('custom hitboxes: an all-transparent or alpha-zero sprite is not a movement
   assert.deepEqual(hurtBoxes(e2, world), [], 'alpha-00 pixels are not visible');
   assert.deepEqual(attackBoxes(e2, world), [], 'alpha-00 pixels are not an attack shape');
 });
+
+// World centre of mask cell (x, y) for an unflipped ground sprite at e with size `size`.
+function cellCenter(e, sprite, size, x, y) {
+  const imgW = sprite.frames[0][0].length * size, imgH = sprite.frames[0].length * size;
+  const ax = Math.round(e.x + e.w / 2), ay = Math.round(e.y + e.h - imgH / 2 + 1);
+  return { x: ax - imgW / 2 + (x + 0.5) * size, y: ay - imgH / 2 + (y + 0.5) * size };
+}
+
+test('custom hitboxes: every visible pixel is covered (9 isolated pixels)', () => {
+  const rows = Array.from({ length: 16 }, () => '................');
+  const pixels = [];
+  for (let i = 0; i < 9; i++) {
+    const x = (i % 3) * 6, y = Math.floor(i / 3) * 6;
+    rows[y] = rows[y].slice(0, x) + 'a' + rows[y].slice(x + 1);
+    pixels.push([x, y]);
+  }
+  const sprite = { palette: { '.': null, a: '#ffca42' }, frames: [rows], fps: 6 };
+  defineCustomFoeShapes('r2_nine_pixels', { sprite, size: 1, air: false, frame: () => 0, threat: () => true });
+  const e = enemy('r2_nine_pixels');
+  const boxes = hurtBoxes(e, world);
+  assert.ok(boxes.length <= 16, `rectangle count stays bounded (got ${boxes.length})`);
+  for (const [x, y] of pixels) {
+    const c = cellCenter(e, sprite, 1, x, y);
+    assert.ok(pointInBoxes(boxes, c.x, c.y, 0), `visible pixel (${x},${y}) is inside a hurtbox`);
+  }
+});
+
+test('custom hitboxes: a detailed shape merges leftover pixels instead of dropping them', () => {
+  // 25 isolated pixels need more than the old 8-rectangle cap: every one must still be covered
+  // and the rectangle count must stay bounded.
+  const rows = Array.from({ length: 25 }, () => '.........................');
+  const pixels = [];
+  for (let gy = 0; gy < 5; gy++) for (let gx = 0; gx < 5; gx++) {
+    const x = gx * 5, y = gy * 5;
+    rows[y] = rows[y].slice(0, x) + 'a' + rows[y].slice(x + 1);
+    pixels.push([x, y]);
+  }
+  const sprite = { palette: { '.': null, a: '#ffca42' }, frames: [rows], fps: 6 };
+  defineCustomFoeShapes('r2_25_pixels', { sprite, size: 2, air: false, frame: () => 0, threat: () => true });
+  const e = enemy('r2_25_pixels');
+  const boxes = hurtBoxes(e, world);
+  assert.ok(boxes.length > 0 && boxes.length <= 16, `rectangle count stays bounded (got ${boxes.length})`);
+  for (const [x, y] of pixels) {
+    const c = cellCenter(e, sprite, 2, x, y);
+    assert.ok(pointInBoxes(boxes, c.x, c.y, 0), `visible pixel (${x},${y}) is inside a hurtbox`);
+  }
+});
