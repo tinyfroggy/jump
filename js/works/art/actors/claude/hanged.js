@@ -17,14 +17,14 @@
 // swell levels), ready (in reach), hurt (milk flash). Dead/regrowing is not drawable (renderEnemy
 // skips dead foes): see the hook request in dist/mv04/notes/actors.md.
 import { FOES, onInit, sheet, listSheet, span } from '../../actors.js';
-import { P, paint, flashed, put, box, ink, gold, milk } from '../kit.js';
+import { P, paintPad, flashed, put, box, ink, gold, milk } from '../kit.js';
 import { clampIndex } from '../../../../core/frames.js';
 
 const W = 28, H = 46, CX = 14, CY = 18; // CY: sack centre = hitbox centre
 
 // k: swell 0..3, ready: in reach
 function carrier(k, ready) {
-  return paint(W, H, b => {
+  return paintPad(W, H, { top: 2 }, b => {
     const rx = [7.5, 8, 8.5, 9][k], ry = [8, 8.5, 8.5, 9][k], top = 9, bot = CY + Math.round(ry) + 1;
     // hook and rope down to the gathered neck of the sack
     b.rect(CX - 1, 0, 3, 2, P.s).set(CX, 0, P.l).set(CX - 1, 2, P.s).set(CX - 1, 3, P.s);
@@ -68,10 +68,10 @@ function carrier(k, ready) {
     const sc = ready ? milk : gold;
     for (let y = CY + 4; y < bot - 1; y += 2) b.over(CX + 1, y, sc);
     b.rect(CX, CY + 5, 3, 2, sc).set(CX + 1, CY + 5, ink).set(CX + 2, CY + 6, ready ? gold : P.e);
+    // the toe tag hangs on a thread
+    b.set(CX - 2, bot + 11, ink).set(CX - 3, bot + 12, ink).rect(CX - 5, bot + 13, 3, 2, P.q).set(CX - 5, bot + 13, P.e);
     b.outline(ink);
     b.underside(ink);
-    // the toe tag hangs on a thread, outside the ink
-    b.set(CX - 2, bot + 11, ink).set(CX - 3, bot + 12, ink).rect(CX - 5, bot + 13, 3, 2, P.q).set(CX - 5, bot + 13, P.e);
   });
 }
 
@@ -102,9 +102,9 @@ FOES.wk_hanged = (g, e, world) => {
   const s = Math.sin(e.animT * 2.4), k = clampIndex(Math.round((s + 1) * 1.5), 4);
   const ready = e.state === 'shiver' || e.state === 'fall' || e.state === 'low';
   const img = e.hurtT > 0 ? F.hurt : (ready ? F.ready : F.idle)[k];
-  put(g, img, x, y, false, CX, CY);
+  put(g, img, x, y, false, CX, CY + 2);
   return true;
 };
 
 // The sprite sheet for the art tools (SHEETS in ../../actors.js).
-sheet('wk_hanged', { group: 'foe', file: import.meta.url, hook: 'wk_hanged', ...listSheet(() => F && [...F.idle, ...F.ready, F.hurt], { idle: span(0, 3), ready: span(4, 7), hurt: [8] }, { anchor: { x: 14, y: 18, base: 'center' } }) });
+sheet('wk_hanged', { group: 'foe', file: import.meta.url, hook: 'wk_hanged', ...listSheet(() => F && [...F.idle, ...F.ready, F.hurt], { idle: span(0, 3), ready: span(4, 7), hurt: [8] }, { anchor: { x: 14, y: 20, base: 'center' } }) });

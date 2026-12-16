@@ -53,7 +53,9 @@ export function frameSheets(cast) {
     if (!Array.isArray(list) || !list.length || !list.every(isPixelCanvas)) continue;
     // The module that bakes it: the registered sheet whose id starts the key (wk_spindle_needle ->
     // wk_spindle), so the lint knows the palette it was drawn from.
-    const owner = Object.values(cast.SHEETS).filter(s => key.startsWith(s.id + '_')).sort((a, b) => b.id.length - a.id.length)[0];
+    const ownerOf = { wk_reg_: 'registrar', wk_ab_: 'abbess', wk_mt_: 'matron', wk_nautilus_: 'wk_moth', wk_sc_: 'scrivener', wk_clerk_: 'clerk', wk_wm_: 'weighmaster' };
+    const prefix = Object.keys(ownerOf).find(p => key.startsWith(p));
+    const owner = Object.values(cast.SHEETS).find(s => key.startsWith(s.id + '_') || (prefix && s.id === ownerOf[prefix]));
     out[key] = { id: key, group: 'shot', file: owner ? owner.file : null, hook: key, states: { fly: list.length }, frame: (s, i) => list[i] };
   }
   return out;

@@ -12,14 +12,14 @@
 //   beat 0-3 (the skin flexes, the crossbar beats)  stare  lunge (folded back, mouth torn open)
 //   spent (sagging, eyes out)  needles (the crossbar spread, the rib tips lit)  hurt (milk flash)
 import { FOES, onInit, sheet, listSheet, span } from '../../actors.js';
-import { P, paint, flashed, put, box, ink } from '../kit.js';
+import { P, paintPad, flashed, put, box, ink } from '../kit.js';
 import { wrapIndex } from '../../../../core/frames.js';
 
 const W = 40, H = 36, CX = 20, CY = 15;
 
 // o: { f: crossbar tip lift (+ = down), fold: 0..1 swept back, mouth: 0 sewn .. 3 torn, eyes: 'dim'|'hot'|'out', tips: lit rib tips }
 function kite(o) {
-  return paint(W, H, b => {
+  return paintPad(W, H, { top: 3 }, b => {
     const f = o.f, sw = Math.round(o.fold * 8);
     const L = [4 + sw, CY - 3 + f], R = [W - 5 - sw, CY - 3 + f], T = [CX, 1 + Math.round(o.fold * 2)], B = [CX, H - 6];
     // The bone cross behind the skin.
@@ -119,9 +119,9 @@ FOES.wk_flayer = (g, e, world) => {
   else if (e.state === 'lunge') img = F.lunge;
   else if (e.state === 'stare') img = F.stare[wrapIndex(t * 16, 2)];
   else img = F.beat[wrapIndex(t * 8, 4)];
-  put(g, img, x, y, e.dir < 0, CX, CY);
+  put(g, img, x, y, e.dir < 0, CX, CY + 3);
   return true;
 };
 
 // The sprite sheet for the art tools (SHEETS in ../../actors.js).
-sheet('wk_flayer', { group: 'foe', file: import.meta.url, hook: 'wk_flayer', ...listSheet(() => F && [...F.beat, ...F.stare, F.lunge, F.spent, ...F.needles, F.hurt], { beat: span(0, 3), stare: span(4, 5), lunge: [6], spent: [7], needles: span(8, 9), hurt: [10] }, { anchor: { x: 20, y: 15, base: 'center' } }) });
+sheet('wk_flayer', { group: 'foe', file: import.meta.url, hook: 'wk_flayer', ...listSheet(() => F && [...F.beat, ...F.stare, F.lunge, F.spent, ...F.needles, F.hurt], { beat: span(0, 3), stare: span(4, 5), lunge: [6], spent: [7], needles: span(8, 9), hurt: [10] }, { anchor: { x: 20, y: 18, base: 'center' } }) });

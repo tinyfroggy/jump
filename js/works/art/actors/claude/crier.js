@@ -4,7 +4,7 @@
 // hands pressed flat. Its mouth works faster and the pipe shakes during the 0.6 s telegraph; a hurt
 // flash whitens it.
 import { FOES, onInit, sheet, listSheet, span } from '../../actors.js';
-import { P, paint, put, flashed, ink } from '../kit.js';
+import { P, paintPad, put, flashed, ink } from '../kit.js';
 import { ENV_OPTS } from '../../../../env/env.js';
 import { loopFrame } from '../../../../core/frames.js';
 import { EXTRA } from '../../../foes/extra-tuning.js';
@@ -16,7 +16,7 @@ const GLASS = 'rgba(132,146,161,0.30)', MURK = 'rgba(38,42,63,0.78)', SHEEN = 'r
 const COLD = { a: '#c9b9ae', w: '#e6ddcc', p: '#9c8a8c', v: '#5c4a5a', d: '#34203a' }; // drowned flesh
 // o: { m: 0..3 the mouth, h: 0..1 hands slid, bub: 0..5 bubble height }
 function conduit(o) {
-  return paint(26, 34, b => {
+  return paintPad(26, 34, { left: 1, right: 1, top: 1 }, b => {
     b.rect(4, 4, 18, 26, MURK);
     // hands pressed flat against the glass, palms out, the pads whitened where they touch;
     // deeper ones dimmer behind
@@ -54,6 +54,7 @@ function conduit(o) {
     }
     b.rect(0, 0, 1, 4, ink).rect(25, 0, 1, 4, ink).rect(0, 30, 1, 4, ink).rect(25, 30, 1, 4, ink);
     b.rect(1, 0, 24, 1, ink).rect(1, 33, 24, 1, ink);
+    b.outline(ink);
   });
 }
 
@@ -67,7 +68,7 @@ onInit(() => {
 FOES.wk_crier = (g, e, world, t) => {
   if (!C) return false;
   const x = Math.round(e.x + e.w / 2), y = Math.round(e.y + e.h);
-  if (e.hurtT > 0) { put(g, C.hurt, x, y, false, 13, 34); return true; }
+  if (e.hurtT > 0) { put(g, C.hurt, x, y, false, 14, 35); return true; }
   // The warning runs for the sim's own telegraph (EXTRA.crier.telegraph, ANIM-8), its frames on the
   // telegraph's own clock so it always starts on its first frame (ANIM-1).
   const tele = EXTRA.crier.telegraph;
@@ -79,10 +80,10 @@ FOES.wk_crier = (g, e, world, t) => {
   const m = warn ? loopFrame(wt, 14, 4) : loopFrame(at + ph / 2.5, 2.5, 4);
   const h = warn ? 1 : loopFrame(at + ph / 0.5, 0.5, 2), bub = loopFrame(at + ph / 3, 3, 6);
   const dx = warn && !ENV_OPTS.reduceMotion && !ENV_OPTS.reduceFlashes ? (loopFrame(wt, 30, 2) ? 1 : -1) : 0;
-  put(g, C.f[m * 12 + h * 6 + bub], x + dx, y, false, 13, 34);
+  put(g, C.f[m * 12 + h * 6 + bub], x + dx, y, false, 14, 35);
   return true;
 };
 
 // The sprite sheet for the art tools (SHEETS in ../../actors.js).
 // C.f[m * 12 + h * 6 + bub]: mouth m 0-3, head h 0-1, bubbles 0-5.
-sheet('wk_crier', { group: 'foe', file: import.meta.url, hook: 'wk_crier', ...listSheet(() => C && [...C.f, C.hurt], { call: [0, 12, 24, 36], warn: [6, 18, 30, 42], bubble: span(0, 5), hurt: [48] }, { anchor: { x: 13, y: 34, base: 'feet' } }) });
+sheet('wk_crier', { group: 'foe', file: import.meta.url, hook: 'wk_crier', ...listSheet(() => C && [...C.f, C.hurt], { call: [0, 12, 24, 36], warn: [6, 18, 30, 42], bubble: span(0, 5), hurt: [48] }, { anchor: { x: 14, y: 35, base: 'feet' } }) });

@@ -58,7 +58,7 @@ test('frameOf, frameAt and heroBits always return a real frame (ANIM-4)', () => 
   for (const [state, n] of Object.entries(POSES)) {
     for (const i of [-2, -0.001, 0, 0.1, 0.999, 1, 1.5, n - 0.5, n + 1, 1e9, NaN, Infinity, -Infinity]) {
       const b = heroBits(state, i);
-      assert.equal(b.px.length, 60 * 42, `${state} i=${i} buffer`);
+      assert.equal(b.px.length, 60 * 50, `${state} i=${i} buffer`);
       assert.ok(b.meta && b.meta.hand && b.meta.optic && b.meta.core, `${state} i=${i} anchors`);
     }
   }
