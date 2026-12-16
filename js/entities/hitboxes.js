@@ -874,7 +874,13 @@ export function playerHurtBoxes(p, world) {
   const flip = sliding && locked == null ? !!p.touchL : facing < 0;
   const armed = !!(sl && sl.ang != null);
   const v = part(armed ? 'hero-armed' : 'hero', state, i, Math.round(p.x + p.w / 2), Math.round(p.y + p.h), 15, 26, flip, 1);
-  return sheetHurtBoxes(v.sheet, v.state, v.frame).map(r => placeRect(r, v));
+  // The fitted hero shapes include the 1px ink outline; inset by half a pixel so the combat
+  // hurtbox sits on the visible body inside the outline (the same footprint as the approved
+  // 10x17.5 drawn body, keeping the route bots' clearances fair).
+  return sheetHurtBoxes(v.sheet, v.state, v.frame)
+    .map(r => placeRect(r, v))
+    .map(r => ({ x: r.x + 0.5, y: r.y + 0.5, w: r.w - 1, h: r.h - 1 }))
+    .filter(r => r.w > 0 && r.h > 0);
 }
 
 // ---- custom editor foes -----------------------------------------------------------------------

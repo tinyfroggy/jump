@@ -154,7 +154,7 @@ export function scaleImage(img, n) {
   }
   return out;
 }
-function drawBox(img, r, colour) {
+function drawBox(img, r, colour, phase = 0) {
   const [R, G, B] = colour;
   const x0 = Math.round(r.x), y0 = Math.round(r.y), x1 = Math.round(r.x + r.w - 1), y1 = Math.round(r.y + r.h - 1);
   const put = (x, y) => {
@@ -162,8 +162,8 @@ function drawBox(img, r, colour) {
     const i = (y * img.width + x) * 4;
     img.data[i] = R; img.data[i + 1] = G; img.data[i + 2] = B; img.data[i + 3] = 255;
   };
-  for (let x = x0; x <= x1; x++) if ((x & 1) === 0) { put(x, y0); if ((x & 1) === 0) put(x, y1); }
-  for (let y = y0; y <= y1; y++) if ((y & 1) === 0) { put(x0, y); put(x1, y); }
+  for (let x = x0; x <= x1; x++) if (((x + phase) & 1) === 0) { put(x, y0); put(x, y1); }
+  for (let y = y0; y <= y1; y++) if (((y + phase) & 1) === 0) { put(x0, y); put(x1, y); }
 }
 
 const BOX_COLOURS = { body: [0x88, 0xff, 0xfa], hurtbox: [0xff, 0xca, 0x42], attack: [0xff, 0x4c, 0x26] };
@@ -207,10 +207,10 @@ export function composeStrip(frames, { bg = BG_DEFAULT, facing = 'both', scale =
       if (f === 'left' && hitbox) {
         const flipped = fr.boxes ? fr.boxes.map(b => ({ role: b.role, x: img.width - b.x - b.w, y: b.y, w: b.w, h: b.h })) : [];
         paste(out, img, cellX + ox, cellY + oy);
-        if (hitbox) for (const b of flipped) drawBox(out, { x: cellX + ox + b.x, y: cellY + oy + b.y, w: b.w, h: b.h }, BOX_COLOURS[b.role] || BOX_COLOURS.body);
+        if (hitbox) for (const b of flipped) drawBox(out, { x: cellX + ox + b.x, y: cellY + oy + b.y, w: b.w, h: b.h }, BOX_COLOURS[b.role] || BOX_COLOURS.body, b.role === 'attack' ? 1 : 0);
       } else {
         paste(out, img, cellX + ox, cellY + oy);
-        if (hitbox && fr.boxes) for (const b of fr.boxes) drawBox(out, { x: cellX + ox + b.x, y: cellY + oy + b.y, w: b.w, h: b.h }, BOX_COLOURS[b.role] || BOX_COLOURS.body);
+        if (hitbox && fr.boxes) for (const b of fr.boxes) drawBox(out, { x: cellX + ox + b.x, y: cellY + oy + b.y, w: b.w, h: b.h }, BOX_COLOURS[b.role] || BOX_COLOURS.body, b.role === 'attack' ? 1 : 0);
       }
     }
   }
@@ -235,7 +235,7 @@ export function composeGrid(rows, { bg = BG_DEFAULT, scale = 1, hitbox = false, 
       const fr = row.frames[k], x = k * (row.cw + gap);
       const ox = Math.floor((row.cw - fr.img.width) / 2), oy = row.ch - fr.img.height;
       paste(out, fr.img, x + ox, y + oy);
-      if (hitbox && fr.boxes) for (const b of fr.boxes) drawBox(out, { x: x + ox + b.x, y: y + oy + b.y, w: b.w, h: b.h }, BOX_COLOURS[b.role] || BOX_COLOURS.body);
+      if (hitbox && fr.boxes) for (const b of fr.boxes) drawBox(out, { x: x + ox + b.x, y: y + oy + b.y, w: b.w, h: b.h }, BOX_COLOURS[b.role] || BOX_COLOURS.body, b.role === 'attack' ? 1 : 0);
     }
     y += row.h + gap;
   }
@@ -308,7 +308,7 @@ async function main(argv) {
           if (o.hitbox) {
             const copy = { width: img.width, height: img.height, data: new Uint8ClampedArray(img.data) };
             const boxes = f === 'left' ? fr.boxes && fr.boxes.map(b => ({ ...b, x: fr.img.width - b.x - b.w })) : fr.boxes;
-            if (boxes) for (const b of boxes) drawBox(copy, b, BOX_COLOURS[b.role] || BOX_COLOURS.body);
+            if (boxes) for (const b of boxes) drawBox(copy, b, BOX_COLOURS[b.role] || BOX_COLOURS.body, b.role === 'attack' ? 1 : 0);
             img = copy;
           }
           const scaled = scaleImage(img, o.scale);
