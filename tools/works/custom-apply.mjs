@@ -47,7 +47,7 @@ export function checkAirBodies(R, errors) {
 // the floor of its glyph's row: centred on the tile's middle, its bottom on the tile's bottom edge
 // (parseRoom in js/works/run.js: bottom = (row + 1) * 16). Its whole box must be open air, and the
 // tile row just under it must hold something to stand on beneath the body's centre tile.
-export const GROUND_BODIES = { d: [30, 22], b: [24, 40], y: [32, 32], x: [26, 38], R: [26, 38], B: [28, 34] }; // d: wk_hound; b: wk_cantor; y: wk_mimic; x: wk_censer; R: wk_reaver; B: wk_kiln (Tithe-Bearer)
+export const GROUND_BODIES = { d: [30, 22], b: [24, 40], y: [32, 32], x: [26, 38], R: [26, 38], B: [28, 34], q: [14, 17], w: [16, 26] }; // d: wk_hound; b: wk_cantor; y: wk_mimic; x: wk_censer; R: wk_reaver; B: wk_kiln (Tithe-Bearer); q: wk_choir; w: wk_crier
 const FLOOR_UNDER = new Set(['#', '%', 'X', 'Y', 'A', 'G', 'H', '=']);
 export function checkGroundBodies(R, errors) {
   for (const [id, g] of Object.entries(R)) for (let r = 0; r < g.h; r++) for (let c = 0; c < g.w; c++) {
