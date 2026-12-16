@@ -1,7 +1,7 @@
 // The last sorter. Four overgrown fingers carry a jaw that still tests every scrap.
 import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
-import { paint, P, poses, show, box, cord, remains } from '../astra/cast.js';
+import { paintPad, P, poses, show, box, cord, remains } from '../astra/cast.js';
 
 import { salvagerPose } from '../astra/foe-motion.js';
 
@@ -10,7 +10,7 @@ function crawl(i) {
   const walk = i < 8, limp = i === 8, air = i === 9;
   const y = limp ? 22 : air ? 15 : 18 + [1,0,-1,0,1,0,-1,0][i % 8];
   const gape = walk ? [1,3,5,6,5,3,1,0][i] : limp ? 0 : i % 3;
-  return paint(52,40,b => {
+  return paintPad(52, 40, { top: 4 }, b => {
     for (let j=0;j<4;j++) {
       const k=(i+2*j)%8, x=12+j*7;
       const foot=x+(walk?[4,2,0,-2,-4,-3,0,3][k]:0);
@@ -96,11 +96,11 @@ function brokenJaw(g, e, age) {
 let frames;
 FOES.wk_salvager = (g, e, world, t, life) => {
   const i = salvagerPose(e, ENV_OPTS.reduceMotion);
-  return show(g, frames, i, e, e.y + e.h, 40, life);
+  return show(g, frames, i, e, e.y + e.h, 44, life);
 };
 onInit(() => {
   frames = poses(14, crawl);
-  const regrow = remains(frames[0], 35);
+  const regrow = remains(frames[0], 39);
   FOES.wk_salvager.dead = (g, e, world, t, life) => {
     if (life.deadT >= .34) return regrow(g, e, world, t, life);
     brokenJaw(g, e, life.deadT);

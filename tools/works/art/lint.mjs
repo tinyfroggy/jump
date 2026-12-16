@@ -110,7 +110,7 @@ export function hexLiterals(src) {
 
 const ROOT = path.resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 // The shared palettes every actor may use: the kits, the cast, B3 and the accents.
-const SHARED = ['js/works/art/actors/kit.js', 'js/works/art/actors/kit2.js', 'js/works/art/astra/cast.js', 'js/works/b3/masonry.js'];
+const SHARED = ['js/works/art/actors/kit.js', 'js/works/art/actors/kit2.js', 'js/works/art/astra/cast.js', 'js/works/art/astra/sculpt.js', 'js/works/b3/masonry.js'];
 export function paletteFor(file) {
   const set = new Set(Object.values(ACCENTS));
   for (const f of [...SHARED, file].filter(Boolean)) {

@@ -5,7 +5,7 @@ import { REG, curtainBeams, scanGap, bandOf } from '../../bosses/registrar.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { blinkOn } from '../../../core/flash.js';
 import { wrapIndex, clampIndex } from '../../../core/frames.js';
-import { P, paint, flashed, put, box, cord, brackets, ink, fire, milk, ice } from '../astra/cast.js';
+import { P, paint, paintPad, flashed, put, box, cord, brackets, ink, fire, milk, ice } from '../astra/cast.js';
 
 const R = { wings: [], core: {}, faces: [] };
 function wing(phase, flex) {
@@ -62,7 +62,7 @@ function clerk(old) {
 }
 
 function seal(mode) {
-  return paint(44, 50, b => {
+  return paintPad(44, 50, { left: 2, right: 2 }, b => {
     b.oval(22, 24, 20, 22, P.k).oval(22, 24, 18, 20, P.o).oval(22, 24, 16, 18, P.x);
     for (let j = 0; j < 16; j++) {
       const a = j * Math.PI / 8;
@@ -158,7 +158,7 @@ function drawCore(g, st, t) {
     }
   }
   const mode = s === 'dead' ? 'dead' : fallen || s === 'dormant' ? 'shut' : open ? 'open' : hot ? 'hot' : 'look';
-  put(g, R.core[st.flash > 0 && !ENV_OPTS.reduceFlashes ? 'flash' : mode], x, y, false, 22, 24);
+  put(g, R.core[st.flash > 0 && !ENV_OPTS.reduceFlashes ? 'flash' : mode], x, y, false, 24, 24);
 }
 
 // --- telegraphs and beams (geometry and timing from boss-registrar.js) ---------------------------
@@ -270,4 +270,4 @@ function press(g, A, y, a) {
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 sheet('registrar', { group: 'boss', file: import.meta.url, hook: 'registrar', ...listSheet(() => R.core.flash && [...R.wings[1], ...R.wings[2], ...R.wings[3], R.core.shut, R.core.look, R.core.hot, R.core.open, R.core.dead, R.core.flash, ...R.faces], {
   wings1: span(0, 2), wings2: span(3, 5), wings3: span(6, 8), core: span(9, 14), faces: [15, 16],
-}, { anchor: { x: 22, y: 24, base: 'center' } }) });
+}, { anchor: { x: 24, y: 24, base: 'center' } }) });

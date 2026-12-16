@@ -3,7 +3,7 @@ import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
 import { FOES as rules } from '../../../chapter/enemies.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { clampIndex } from '../../../core/frames.js';
-import { paint, box, P, poses, show, remains } from '../astra/cast.js';
+import { paintPad, box, P, poses, show, remains } from '../astra/cast.js';
 
 function cable(g, level, x, y) {
   let top = y;
@@ -19,7 +19,7 @@ function cable(g, level, x, y) {
 // ribs spread open and the heart goes milk (gold/milk = touch me). Harmless: no fire anywhere.
 function porter(i) {
   const ready = i >= 4, swell = i % 4, open = ready ? 2 : 0;
-  return paint(24, 28, b => {
+  return paintPad(24, 28, { left: 4, right: 4, top: 4 }, b => {
     // the hook and the ring it hangs from
     b.rect(11, 0, 2, 3, P.b).set(11, 0, P.c);
     b.rect(10, 3, 4, 2, P.s).rect(10, 3, 4, 1, P.c);
@@ -49,12 +49,12 @@ FOES.wk_carrier = (g, e, world, t, life) => {
   cable(g, world.level, Math.round(x), Math.round(y) - 9);
   const near = p && Math.hypot(p.x + p.w / 2 - x, p.y + p.h / 2 - y) <= rules.pod.reach;
   const i = ENV_OPTS.reduceMotion ? 0 : clampIndex(Math.round(1.5 + 1.5 * Math.sin(e.animT * 2.4)), 4);
-  return show(g, frames, (near ? 4 : 0) + i, e, y, 12, life, false);
+  return show(g, frames, (near ? 4 : 0) + i, e, y, 16, life, false);
 };
 onInit(() => {
   frames = poses(8, porter);
-  FOES.wk_carrier.dead = remains(frames[0], 12, cable);
+  FOES.wk_carrier.dead = remains(frames[0], 16, cable);
 });
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
-sheet('wk_carrier', { group: 'foe', file: import.meta.url, hook: 'wk_carrier', ...listSheet(() => frames, { breathe: span(0, 3), ready: span(4, 7), hit: ['hit'] }, { anchor: { x: 12, y: 12, base: 'center' } }) });
+sheet('wk_carrier', { group: 'foe', file: import.meta.url, hook: 'wk_carrier', ...listSheet(() => frames, { breathe: span(0, 3), ready: span(4, 7), hit: ['hit'] }, { anchor: { x: 16, y: 16, base: 'center' } }) });

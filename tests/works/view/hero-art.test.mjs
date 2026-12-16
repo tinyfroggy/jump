@@ -14,11 +14,13 @@ test('hero art: every pose bakes at one size, grounded poses touch the floor row
   for (const [state, n] of Object.entries(POSES)) {
     for (let i = 0; i < n; i++) {
       const b = heroBits(state, i);
-      assert.deepEqual([b.w, b.h], [60, 42], `${state} ${i}`);
+      assert.deepEqual([b.w, b.h], [60, 50], `${state} ${i}`);
       assert.ok(b.px.some(Boolean), `${state} ${i} is empty`);
       assert.ok(b.meta && b.meta.optic && b.meta.hand && b.meta.core, `${state} ${i} has its anchors`);
-      // nothing drawn on the canvas border columns (the outline needs a pixel of room)
+      // nothing drawn on the canvas border columns or top row (the outline needs a pixel of room;
+      // the bottom row is the feet line)
       for (let y = 0; y < b.h; y++) assert.ok(!b.get(0, y) && !b.get(b.w - 1, y), `${state} ${i} touches the side`);
+      for (let x = 0; x < b.w; x++) assert.ok(!b.get(x, 0), `${state} ${i} touches the top`);
       if (GROUNDED.includes(state)) {
         let row = false;
         for (let x = 0; x < b.w; x++) if (b.get(x, b.h - 1)) row = true;

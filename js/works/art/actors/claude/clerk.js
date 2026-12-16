@@ -32,7 +32,7 @@ import { flicker } from '../../../../core/flash.js';
 import { wrapIndex } from '../../../../core/frames.js';
 import { REG, curtainBeams, scanGap, bandOf } from '../../../bosses/registrar.js';
 import { ENV_OPTS } from '../../../../env/env.js';
-import { P, paint, flashed, put, box, cord, brackets, ink, fire, milk, ice, gold } from '../kit.js';
+import { P, paint, paintPad, flashed, put, box, cord, brackets, ink, fire, milk, ice, gold } from '../kit.js';
 
 const W = 100, H = 112, CX = 50, CY = 50; // CY: core (hitbox) centre in the plate
 const BL = CX - 24, BR = CX + 24, BT = CY - 23, BB = CY + 29; // the book's cover
@@ -250,7 +250,7 @@ const DEAD = {
 
 // The writing arm: a sleeve cuff, the forearm, a hand with a long quill (3 frames).
 function quill(i) {
-  return paint(30, 32, b => {
+  return paintPad(30, 32, { top: 2 }, b => {
     const sx = 15, el = [[13, 9], [14, 10], [12, 10]][i], hd = [[17, 17], [20, 18], [15, 18]][i];
     b.rect(sx - 2, 0, 5, 2, P.n);
     b.line(sx, 1, el[0], el[1], P.r, 2).line(sx - 1, 1, el[0] - 1, el[1], P.a, 1);
@@ -431,7 +431,7 @@ function drawCore(g, st, t) {
   // the writing arm (faster while an attack is written)
   if (!open && !landed) {
     const qf = wrapIndex(t * (eye === 'hot' ? 14 : 4), 3);
-    put(g, R.quill[qf], X, y + (BB - CY) + 2, false, 14, 0);
+    put(g, R.quill[qf], X, y + (BB - CY) + 2, false, 14, 2);
   }
   if (st.flash > 0 && !ENV_OPTS.reduceFlashes) { put(g, R.flash[ph][open ? 1 : 0], X, y, false, CX, CY); return; }
   put(g, open ? R.open[ph] : R.closed[ph][eye], X, y, false, CX, CY);

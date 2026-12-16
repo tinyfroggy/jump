@@ -5,7 +5,7 @@
 // never on the drawn frame, so entering the Scriptorium never stalls. Also draws the telegraphs and the Ink Echo (renderFx, drawLookEcho).
 import { BOSSES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
 import { put, flashed } from './kit.js';
-import { px, bake, ink, IRON, BRASS, BONE, CRIM, PORC, HEART, NIGHT, VIOL, gold, milk, fire, ICE } from './kit2.js';
+import { px, pxPad, bake, ink, IRON, BRASS, BONE, CRIM, PORC, HEART, NIGHT, VIOL, gold, milk, fire, ICE } from './kit2.js';
 import { makeFrameWarmer } from './warm.js';
 import { renderFx, poseOf } from '../../bosses/scrivener.js';
 import { drawLookEcho } from '../../view/look.js';
@@ -13,6 +13,7 @@ import { ENV_OPTS } from '../../../env/env.js';
 
 const W = 156, H = 140;
 const X = 74, Y = 136; // feet line
+const PAD = { top: 12 }, ANCHOR_Y = Y + PAD.top;
 const INKR = ['#07060d', '#0f0c1c', '#1c1630', '#2f2550', '#4a3a78'];
 const GLASS = ['#1b2c3a', '#2c4a5c', '#4f7d8c', '#8fc3c6', '#d9f4ee'];
 const FEATH = ['#3a3450', '#6c6688', '#a8a4c0', '#dcd8ea', '#fbf9ff'];
@@ -160,7 +161,7 @@ function scrivFrame(state, i) {
   const bob = hurt ? 4 : walk ? Math.abs(w) : state === 'read' ? -2 : Math.round(w * 0.5);
   const gape = state === 'cast' ? 8 + (i % 2) * 2 : hurt ? 6 : state === 'read' ? 2 : 1 + (i % 4 === 1 ? 1 : 0);
   const cx = X + 2, cy = Y - 70 + bob;
-  return px(W, H, b => {
+  return pxPad(W, H, PAD, b => {
     // feet positions (front pair to the right). Walking shuffles them.
     const step = walk ? i : 0;
     const off = k => walk ? Math.round(Math.sin((step / 8 + k / 4) * Math.PI * 2) * 5) : 0;
@@ -219,4 +220,4 @@ BOSSES.scrivener = (g, world, st, t) => {
 };
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
-sheet('scrivener', { group: 'boss', file: import.meta.url, hook: 'scrivener', ...spriteSheet((s, i) => frame(s, i), Object.fromEntries(STATES.map(s => [s, 8])), { anchor: { x: 74, y: 136, base: 'feet', dy: -53 } }) });
+sheet('scrivener', { group: 'boss', file: import.meta.url, hook: 'scrivener', ...spriteSheet((s, i) => frame(s, i), Object.fromEntries(STATES.map(s => [s, 8])), { anchor: { x: 74, y: ANCHOR_Y, base: 'feet', dy: -53 } }) });

@@ -8,8 +8,8 @@ import { FOES, sheet, spriteSheet } from '../actors.js';
 import { ink, gold, milk, fire, ice, put, box } from '../astra/cast.js';
 import { B3_RAMPS, mask, sculptLayer, bankSculpt, compositeSculpt } from '../astra/sculpt.js';
 
-const W = 104, H = 80;
-const AX = 52, AY = 78; // feet-centre anchor (2px margin below for underside ink + floor sparks)
+const W = 120, H = 92;
+const AX = 52, AY = 90; // feet-centre anchor (2px margin below for underside ink + floor sparks)
 
 export const FRAME_COUNTS = {
   patrol: 6,
