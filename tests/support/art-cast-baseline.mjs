@@ -4,6 +4,8 @@
 // entry here, which makes its current art metrics explicit instead of silently loosening a rule.
 // Fields: rules (frames per lint rule), maxColours, maxSemi, maxNonInk (outline pixels not ink),
 // maxBright (outline pixels not dark), edgeFrames, groundDrift, hit {ratioW, ratioH, overflow}.
+// The redrawn Carrier, Flayer and Piston and the new Revenant, Oculist and Crucible (main, 2026-12-16)
+// were measured as they arrived; the sprite-art wave tightens them like the rest.
 export const BASELINE = {
   "abbess": {"rules":{"ink":11,"outline":11},"maxColours":42,"maxSemi":0,"maxNonInk":7,"maxBright":1,"edgeFrames":0,"groundDrift":5,"hit":{"ratioW":2.1,"ratioH":1.46,"overflow":{"left":11,"right":25,"top":37,"bottom":10}}},
   "clerk": {"rules":{"ink":25,"outline":25,"edge":3},"maxColours":21,"maxSemi":0,"maxNonInk":6,"maxBright":6,"edgeFrames":3,"groundDrift":1,"hit":{"ratioW":2.53,"ratioH":2.53,"overflow":{"left":26,"right":26,"top":34,"bottom":19}}},
@@ -22,12 +24,13 @@ export const BASELINE = {
   "wk_ab_cog": {"rules":{},"maxColours":7,"maxSemi":0,"maxNonInk":0,"maxBright":0,"edgeFrames":4,"groundDrift":0,"hit":null},
   "wk_ab_cog_returned": {"rules":{},"maxColours":6,"maxSemi":0,"maxNonInk":0,"maxBright":0,"edgeFrames":4,"groundDrift":0,"hit":null},
   "wk_cantor": {"rules":{"ink":32,"outline":32},"maxColours":17,"maxSemi":0,"maxNonInk":527,"maxBright":13,"edgeFrames":0,"groundDrift":0,"hit":{"ratioW":3.38,"ratioH":2.17,"overflow":{"left":28,"right":29,"top":47,"bottom":0}}},
-  "wk_carrier": {"rules":{},"maxColours":13,"maxSemi":0,"maxNonInk":0,"maxBright":0,"edgeFrames":0,"groundDrift":3,"hit":{"ratioW":1.83,"ratioH":2.08,"overflow":{"left":5,"right":5,"top":5,"bottom":8}}},
+  "wk_carrier": {"rules":{"edge":9,"ink":9,"outline":9},"maxColours":13,"maxSemi":0,"maxNonInk":10,"maxBright":10,"edgeFrames":9,"groundDrift":0,"hit":{"ratioW":2,"ratioH":2.33,"overflow":{"left":6,"right":6,"top":6,"bottom":10}}},
   "wk_censer": {"rules":{"ink":40,"outline":40,"edge":1},"maxColours":18,"maxSemi":0,"maxNonInk":529,"maxBright":18,"edgeFrames":1,"groundDrift":1,"hit":{"ratioW":3.04,"ratioH":2.26,"overflow":{"left":29,"right":37,"top":50,"bottom":0}}},
   "wk_choir": {"rules":{"ink":7,"outline":6},"maxColours":16,"maxSemi":0,"maxNonInk":2,"maxBright":1,"edgeFrames":0,"groundDrift":0,"hit":{"ratioW":1.71,"ratioH":1.71,"overflow":{"left":5,"right":5,"top":12,"bottom":0}}},
   "wk_clerk_face": {"rules":{"ink":4,"outline":4},"maxColours":9,"maxSemi":0,"maxNonInk":2,"maxBright":1,"edgeFrames":4,"groundDrift":1,"hit":null},
   "wk_crier": {"rules":{"alpha":14,"edge":15,"ink":15,"outline":15},"maxColours":11,"maxSemi":220,"maxNonInk":8,"maxBright":8,"edgeFrames":15,"groundDrift":0,"hit":{"ratioW":1.63,"ratioH":1.31,"overflow":{"left":5,"right":5,"top":8,"bottom":0}}},
-  "wk_flayer": {"rules":{"ink":1,"outline":1},"maxColours":17,"maxSemi":0,"maxNonInk":8,"maxBright":7,"edgeFrames":0,"groundDrift":5,"hit":{"ratioW":3.1,"ratioH":2.7,"overflow":{"left":10,"right":11,"top":2,"bottom":15}}},
+  "wk_crucible": {"rules":{"ink":38,"palette":74,"outline":31,"edge":12},"maxColours":25,"maxSemi":0,"maxNonInk":15,"maxBright":11,"edgeFrames":12,"groundDrift":4,"hit":{"ratioW":4.18,"ratioH":2.22,"overflow":{"left":40,"right":41,"top":42,"bottom":2}}},
+  "wk_flayer": {"rules":{"edge":10,"ink":11,"outline":11},"maxColours":15,"maxSemi":0,"maxNonInk":10,"maxBright":10,"edgeFrames":10,"groundDrift":0,"hit":{"ratioW":3.6,"ratioH":3.2,"overflow":{"left":13,"right":13,"top":10,"bottom":12}}},
   "wk_hanged": {"rules":{"edge":9,"ink":9,"outline":9},"maxColours":14,"maxSemi":0,"maxNonInk":9,"maxBright":9,"edgeFrames":9,"groundDrift":1,"hit":{"ratioW":1.5,"ratioH":2.69,"overflow":{"left":3,"right":4,"top":10,"bottom":17}}},
   "wk_hound": {"rules":{"ink":30,"outline":30},"maxColours":20,"maxSemi":0,"maxNonInk":328,"maxBright":20,"edgeFrames":0,"groundDrift":5,"hit":{"ratioW":2.6,"ratioH":2.41,"overflow":{"left":27,"right":21,"top":32,"bottom":0}}},
   "wk_kiln": {"rules":{"ink":40,"outline":40,"edge":8},"maxColours":23,"maxSemi":0,"maxNonInk":555,"maxBright":21,"edgeFrames":8,"groundDrift":4,"hit":{"ratioW":2.79,"ratioH":2.21,"overflow":{"left":29,"right":38,"top":38,"bottom":7}}},
@@ -42,12 +45,15 @@ export const BASELINE = {
   "wk_mt_needle_returned": {"rules":{"ink":4,"outline":4,"palette":4},"maxColours":7,"maxSemi":0,"maxNonInk":1,"maxBright":1,"edgeFrames":4,"groundDrift":0,"hit":null},
   "wk_nautilus_glob": {"rules":{"ink":4,"palette":4},"maxColours":8,"maxSemi":0,"maxNonInk":46,"maxBright":0,"edgeFrames":4,"groundDrift":0,"hit":null},
   "wk_nautilus_glob_returned": {"rules":{"ink":4,"palette":4},"maxColours":5,"maxSemi":0,"maxNonInk":46,"maxBright":0,"edgeFrames":4,"groundDrift":0,"hit":null},
+  "wk_oculist": {"rules":{"palette":28},"maxColours":24,"maxSemi":0,"maxNonInk":0,"maxBright":0,"edgeFrames":0,"groundDrift":0,"hit":{"ratioW":2.93,"ratioH":2.54,"overflow":{"left":27,"right":27,"top":26,"bottom":19}}},
   "wk_pallbearer": {"rules":{"ink":32,"outline":32,"edge":2},"maxColours":20,"maxSemi":0,"maxNonInk":506,"maxBright":12,"edgeFrames":2,"groundDrift":0,"hit":{"ratioW":2.59,"ratioH":2.38,"overflow":{"left":35,"right":35,"top":56,"bottom":-1}}},
+  "wk_piston": {"rules":{"ink":11,"outline":11,"edge":3},"maxColours":22,"maxSemi":0,"maxNonInk":16,"maxBright":15,"edgeFrames":3,"groundDrift":0,"hit":{"ratioW":3,"ratioH":3.33,"overflow":{"left":17,"right":17,"top":28,"bottom":0}}},
   "wk_reaver": {"rules":{"ink":40,"outline":40,"edge":8},"maxColours":18,"maxSemi":0,"maxNonInk":434,"maxBright":14,"edgeFrames":8,"groundDrift":1,"hit":{"ratioW":2.77,"ratioH":1.79,"overflow":{"left":18,"right":43,"top":27,"bottom":6}}},
   "wk_reaver_crescent": {"rules":{"ink":4,"outline":4},"maxColours":6,"maxSemi":0,"maxNonInk":82,"maxBright":4,"edgeFrames":4,"groundDrift":0,"hit":null},
   "wk_reaver_crescent_returned": {"rules":{"ink":4,"outline":4},"maxColours":5,"maxSemi":0,"maxNonInk":82,"maxBright":4,"edgeFrames":4,"groundDrift":0,"hit":null},
   "wk_reg_face": {"rules":{"ink":1,"outline":1},"maxColours":9,"maxSemi":0,"maxNonInk":1,"maxBright":1,"edgeFrames":4,"groundDrift":2,"hit":null},
   "wk_reg_face_returned": {"rules":{"ink":1,"outline":1},"maxColours":8,"maxSemi":0,"maxNonInk":1,"maxBright":1,"edgeFrames":4,"groundDrift":2,"hit":null},
+  "wk_revenant": {"rules":{"ink":88,"outline":88,"edge":21},"maxColours":13,"maxSemi":0,"maxNonInk":46,"maxBright":44,"edgeFrames":21,"groundDrift":0,"hit":{"ratioW":6.79,"ratioH":2.4,"overflow":{"left":38,"right":43,"top":42,"bottom":0}}},
   "wk_salvager": {"rules":{"ink":18,"outline":18,"edge":5},"maxColours":15,"maxSemi":0,"maxNonInk":19,"maxBright":19,"edgeFrames":5,"groundDrift":0,"hit":{"ratioW":3.92,"ratioH":4.44,"overflow":{"left":19,"right":16,"top":31,"bottom":0}}},
   "wk_sc_blot": {"rules":{"palette":4},"maxColours":6,"maxSemi":0,"maxNonInk":0,"maxBright":0,"edgeFrames":3,"groundDrift":1,"hit":null},
   "wk_sc_blot_returned": {"rules":{},"maxColours":6,"maxSemi":0,"maxNonInk":0,"maxBright":0,"edgeFrames":3,"groundDrift":1,"hit":null},

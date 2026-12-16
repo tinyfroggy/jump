@@ -93,6 +93,7 @@ export function updateHostiles(world, dt) {
       if (hit) {
         o.dead = true;
         o.x = hit.x; o.y = hit.y;
+        if (o.onHit) o.onHit(world, o, hit); // e.g. a slag glob leaves a burning puddle where it lands
         const cols = o.owner === 'enemy' ? (o.burstColors || ['#ff5fa0']) : ['#7fe8ff', '#fffbd5'];
         for (let k = 0; k < (o.burstColors ? 7 : 4); k++) {
           world.effects.particle(o.x, o.y, rand(-55, 55), rand(-55, 55), 0.24, cols[k % cols.length], 0);
@@ -148,6 +149,7 @@ export function renderHostiles(g, world) {
         }
       }
     }
+    if (o.draw) { o.draw(g, o); continue; } // a foe's own projectile look (js/works/foes/smart.js)
     const opts = o.rotate ? { ang: Math.atan2(o.vy, o.vx) } : { flip: o.vx < 0 };
     if (o.sprite && o.owner === 'enemy' && ART[o.sprite]) { drawSprite(g, frameOf(o.sprite, o.animT, 12), o.x, o.y, opts); continue; }
     // A returned sprite projectile keeps its own art when it has a '<sprite>_returned' set.

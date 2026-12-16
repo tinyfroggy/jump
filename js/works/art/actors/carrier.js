@@ -1,4 +1,4 @@
-// A porter with no body left between their wrists. The palms part to offer the spring.
+// The Carrier (a, wk_carrier): a harmless launcher. Pop it with the sword and the burst throws you.
 import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
 import { FOES as rules } from '../../../chapter/enemies.js';
 import { paint, box, P, poses, show, remains } from '../astra/cast.js';
@@ -12,22 +12,33 @@ function cable(g, level, x, y) {
   for (let j = top; j < y - 3; j += 7) box(g, P.s, x - 1, j, 3, 3);
   box(g, P.b, x - 2, y - 2, 5, 2);
 }
+// A ribcage on a hook with a heart still burning inside it: the one thing in the Works that is on
+// your side. It beats (4 swell levels); when you are close enough for the burst to throw you, the
+// ribs spread open and the heart goes milk (gold/milk = touch me). Harmless: no fire anywhere.
 function porter(i) {
-  const ready = i >= 4, swell = i % 4;
-  return paint(24, 26, b => {
-    b.rect(10, 2, 4, 6, P.b).rect(11, 3, 1, 4, P.x);
-    b.oval(12, 12, 6, 5 + swell, P.o).oval(12, 11, 5, 4 + swell, P.g);
-    b.stamp(8, 8, ['...mm...', '..mxxm..', '.mxxxxm.', 'mxxmmxxm', 'xxmggmxx', '.mg..gm.']);
-    for (const side of [-1, 1]) {
-      const x = side < 0 ? 3 - Number(ready) : 15 + Number(ready);
-      b.stamp(x, 5 + swell, ['.wa...', '.pa.wa', '.pa.pa', '.pr.pa', 'war.pr', 'papxpr', '.apprv', '.waarv', '..parr', '...prv'], P, side > 0);
-      b.line(12 + side * 5, 13 + swell, 12 + side * 2, 18 + swell, P.p, 2);
+  const ready = i >= 4, swell = i % 4, open = ready ? 2 : 0;
+  return paint(24, 28, b => {
+    // the hook and the ring it hangs from
+    b.rect(11, 0, 2, 3, P.b).set(11, 0, P.c);
+    b.rect(10, 3, 4, 2, P.s).rect(10, 3, 4, 1, P.c);
+    // the heart, swelling with each beat
+    const hr = 3 + (swell >> 1), hy = 13;
+    b.oval(12, hy, hr + 1, hr + 2, P.t).oval(12, hy, hr, hr + 1, P.u).oval(11, hy - 1, hr - 1, hr - 1, P.r);
+    b.oval(11, hy - 2, 1, 1, P.p);
+    b.oval(12, hy + 1, Math.max(1, hr - 2), Math.max(1, hr - 2), ready ? P.m : P.g).set(12, hy + 1, ready ? P.w : P.h);
+    b.line(9, hy - hr, 8, hy - hr - 3, P.u).line(14, hy - hr, 16, hy - hr - 2, P.t); // the torn vessels
+    // the sternum and the ribs, in front of the heart
+    b.line(12, 5, 12, 23, P.q, 2).line(12, 5, 12, 23, P.w);
+    for (let j = 0; j < 4; j++) {
+      const y = 6 + j * 4, out = 7 + (j === 1 || j === 2 ? 2 : 0) + open + (j % 2 ? swell >> 2 : 0);
+      for (const d of [-1, 1]) {
+        const x0 = 12 + d, x1 = 12 + d * out, x2 = 12 + d * (out - 2 - open);
+        b.line(x0, y, x1, y + 1, P.q, 2).line(x1, y + 1, x2, y + 4, P.q, 2);
+        b.line(x0, y - 1 + 1, x1, y, P.w).set(x1, y + 1, P.e).set(x2, y + 4, ready ? P.g : P.w);
+      }
     }
-    b.rect(10, 14 + swell, 4, 1, P.x).rect(11, 16 + swell, 2, 1, P.x);
-    b.rect(9, 18 + swell, 6, 2, P.b).rect(10, 18 + swell, 3, 1, P.l);
-    b.line(12, 19 + swell, 11, 21 + swell, P.k);
-    b.rect(9, 21 + swell, 4, 1, P.q);
-    if (ready) b.rect(8, 6, 8, 2, P.m).rect(7, 9, 2, 3, P.w).rect(15, 9, 2, 3, P.w).rect(6, 8, 2, 1, P.g).rect(16, 8, 2, 1, P.g);
+    // a gold drop at the bottom where the burst comes out
+    b.rect(11, 23, 2, 2, P.e).set(11, 25, P.g).set(12, 26, ready ? P.m : P.g);
   });
 }
 let frames;

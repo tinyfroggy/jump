@@ -2,6 +2,8 @@
 // FRAMES, HERO) and bakes its sprites in an onInit callback. Import every actor module below.
 import './salvager.js';
 import './carrier.js';
+import './piston.js';
+import './revenant.js';
 import './tracker.js';
 import './choir.js';
 import './registrar.js';
@@ -25,6 +27,8 @@ import './kiln.js';
 import './lantern.js';
 // Art without a fight yet (the bestiary shows it): registered here so the art tools see its sheet.
 import './pallbearer.js';
+import './oculist.js';
+import './crucible.js';
 // The mini-boss cast (one optional arena per district).
 import './weighmaster.js';
 import './matron.js';

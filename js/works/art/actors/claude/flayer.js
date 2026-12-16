@@ -1,137 +1,126 @@
-// THE FLAYER (f, wk_flayer; js/works/foes/extra.js: 10x10, 2 HP, drifts after you, stares, lunges,
-// sags spent). Drawn by Claude (MV-04) as the Tracker; kept as its own foe when the user chose the
-// Astra cast as the default. The loupe burns while it stares and lunges; spent = the stun pose.
+// THE FLAYER (f, wk_flayer; js/works/foes/extra.js: 10x10, drifts after you, stares, lunges, sags
+// spent; js/works/foes/smart2.js adds the bone-needle throw, the leading lunge and the second strike).
+// Redrawn: the head with rib wings is gone.
 //
-// Who: the line inspector, the one who walked the galleries with a loupe and a pencil and found
-// fault. The task: watch. The body: everything below the collarbones was taken as not needed. What
-// is left is the head and the upper spine; the ribs were opened out and the skin between them
-// stretched, so they beat like a moth's wings to keep him up. The rest of the spine trails behind.
-// His right eye is a steel loupe screwed into the socket. It turns to follow you, and when you
-// come within reach its glass catches fire: that is the active part. The other eye never closes.
-// What remains: the collar and the tie, still knotted at the stump of the neck.
+// Who: the line inspector, the one who walked the galleries and found fault. The body: his face was
+// taken off whole and stretched over a cross of his own bones, like a kite, and it flies. The eye
+// holes burn; the mouth was sewn shut and tears open when it screams into the lunge. Barbed hooks
+// hang from the crossbar's ends (the needles it throws are its own ribs). The rest of the spine
+// trails behind it, drawn live.
 //
-// States: drift (4-frame wingbeat), watch (the loupe's pupil turns toward the player; fire when
-// the player is within the aggro radius), hurt (milk flash), stun (wings folded, the head sags, the
-// loupe goes dark). The spine tail is drawn live, trailing away from the motion.
+// Frames (40x36, the face's centre = the body's centre):
+//   beat 0-3 (the skin flexes, the crossbar beats)  stare  lunge (folded back, mouth torn open)
+//   spent (sagging, eyes out)  needles (the crossbar spread, the rib tips lit)  hurt (milk flash)
 import { FOES, onInit, sheet, listSheet, span } from '../../actors.js';
-import { P, paint, flashed, put, box, ink, fire } from '../kit.js';
+import { P, paint, flashed, put, box, ink } from '../kit.js';
 
-const W = 34, H = 28, CX = 16, CY = 8; // CY: head centre = hitbox centre
+const W = 40, H = 36, CX = 20, CY = 15;
 
-// the loupe glass (3x3) sits at (GX, GY) relative to the head centre
-const GX = 1, GY = -2;
-
-// The head, gaunt: brow, sunken cheeks, the jaw slack on a row of teeth, the steel loupe screwed
-// into the right socket and standing proud of the face; a collar and tie still at the neck.
-function head(b, cx, cy, sag) {
-  b.oval(cx, cy, 5, 6, P.a);
-  b.oval(cx + 2, cy + 1, 4, 5, P.p, true);
-  b.oval(cx - 2, cy - 3, 2, 2, P.w, true);
-  b.line(cx - 4, cy - 2, cx + 3, cy - 2, P.v, 1); // the brow
-  // the crown was opened and sewn shut again
-  b.line(cx - 4, cy - 4, cx + 2, cy - 5, P.r, 1);
-  for (let i = -3; i <= 1; i += 2) b.set(cx + i, cy - 5 + (i > -1 ? 0 : 1), ink);
-  b.line(cx - 4, cy + 1, cx - 3, cy + 3, P.v, 1).line(cx + 3, cy + 2, cx + 4, cy + 3, P.r, 1); // cheek hollows
-  // the left eye, never closed (rolled up when stunned)
-  b.rect(cx - 4, cy - 1, 3, 2, P.w).set(sag ? cx - 3 : cx - 2, sag ? cy - 1 : cy, ink);
-  b.set(cx - 4, cy - 1, P.v);
-  // nose shadow and the mouth: a dark slot on a row of teeth, the jaw slack
-  b.set(cx - 1, cy + 1, P.p).set(cx - 1, cy + 2, P.r);
-  const mo = sag ? 2 : 1;
-  b.rect(cx - 3, cy + 3, 5, 1 + mo, P.d).set(cx - 2, cy + 3, P.w).set(cx, cy + 3, P.w).set(cx + 1, cy + 3 + mo, P.w);
-  // the loupe
-  b.rect(cx + GX - 1, cy + GY - 1, 5, 5, P.b).rect(cx + GX - 1, cy + GY - 1, 5, 1, P.l).set(cx + GX - 1, cy + GY, P.l);
-  b.rect(cx + GX + 4, cy + GY, 1, 3, P.c).set(cx + GX + 4, cy + GY + 2, P.s);
-  b.rect(cx + GX, cy + GY, 3, 3, P.k);
-  // collar and tie at the stump of the neck
-  b.rect(cx - 3, cy + 6, 7, 2, P.q).set(cx + 3, cy + 7, P.e).rect(cx - 1, cy + 6, 2, 1, P.n).set(cx - 1, cy + 7, P.n).set(cx, cy + 8, P.n);
-}
-
-// th: wing angle (degrees, up = positive), fold: stunned
-function tracker(th, fold) {
+// o: { f: crossbar tip lift (+ = down), fold: 0..1 swept back, mouth: 0 sewn .. 3 torn, eyes: 'dim'|'hot'|'out', tips: lit rib tips }
+function kite(o) {
   return paint(W, H, b => {
-    // the opened ribcage: three pairs from the upper spine, skin stretched between them
-    const ribs = [];
-    for (let i = 0; i < 3; i++) {
-      const by = CY + 8 + i * 2, len = [12, 10, 7][i], a = ((fold ? -70 : th) - i * 12) * Math.PI / 180;
-      for (const u of [-1, 1]) ribs.push({ i, u, bx: CX + u * 2, by, tx: CX + u * (2 + Math.round(Math.cos(a) * len)), ty: by - Math.round(Math.sin(a) * len) });
+    const f = o.f, sw = Math.round(o.fold * 8);
+    const L = [4 + sw, CY - 3 + f], R = [W - 5 - sw, CY - 3 + f], T = [CX, 1 + Math.round(o.fold * 2)], B = [CX, H - 6];
+    // The bone cross behind the skin.
+    b.line(T[0], T[1], B[0], B[1], P.x, 3).line(L[0], L[1], R[0], R[1] , P.x, 3);
+    // The skin: a stretched face, ragged at the edges.
+    const skin = [T[0], T[1] + 1, R[0] - 1, R[1], CX + 9 - sw, CY + 9, B[0], B[1] - 1, CX - 9 + sw, CY + 9, L[0] + 1, L[1]];
+    b.poly(skin, P.r);
+    b.poly([T[0], T[1] + 3, R[0] - 4, R[1], CX + 7 - sw, CY + 7, B[0], B[1] - 4, CX - 7 + sw, CY + 7, L[0] + 4, L[1]], P.p);
+    b.poly([CX, T[1] + 5, CX + 6 - sw, CY - 2 + (f >> 1), CX + 3, CY + 3, CX - 3, CY + 3, CX - 6 + sw, CY - 2 + (f >> 1)], P.a);
+    // Bruised hollows and the stretch lines pulling to each tip.
+    for (const [x, y] of [L, R, T]) b.line(CX + Math.sign(x - CX) * 3, CY - 1, x, y, P.u);
+    b.line(CX - 8 + sw, CY + 7, CX - 3, CY + 3, P.v).line(CX + 8 - sw, CY + 7, CX + 3, CY + 3, P.v);
+    // Torn notches and the stitches that hold it to the frame.
+    for (const [x, y] of [[L[0] + 3, L[1] + 2], [R[0] - 3, R[1] + 2], [CX - 6 + sw, CY + 8], [CX + 5 - sw, CY + 9]]) b.set(x, y, null).set(x, y + 1, null);
+    for (let j = 0; j < 6; j++) {
+      b.set(Math.round(L[0] + (T[0] - L[0]) * (j + 0.5) / 6), Math.round(L[1] + (T[1] - L[1]) * (j + 0.5) / 6) + 1, ink);
+      b.set(Math.round(R[0] + (T[0] - R[0]) * (j + 0.5) / 6), Math.round(R[1] + (T[1] - R[1]) * (j + 0.5) / 6) + 1, ink);
     }
-    for (const u of [-1, 1]) {
-      const R = ribs.filter(r => r.u === u);
-      for (let i = 0; i < 2; i++) b.poly([R[i].bx, R[i].by, R[i].tx, R[i].ty, R[i + 1].tx, R[i + 1].ty, R[i + 1].bx, R[i + 1].by], u < 0 ? P.u : P.t);
-      for (const r of R) {
-        const mx = Math.round((r.bx + r.tx) / 2), my = Math.round((r.by + r.ty) / 2) - 1;
-        b.line(r.bx, r.by, mx, my, r.u < 0 ? P.p : P.r, 1).line(mx, my, r.tx, r.ty, r.u < 0 ? P.a : P.p, 1);
-        b.set(r.tx, r.ty, r.u < 0 ? P.w : P.a);
-      }
+    // The bone ends showing past the skin: the crossbar tips, the spine at top.
+    for (const [x, y] of [L, R]) b.rect(x - 1, y - 1, 3, 3, P.w).set(x, y, P.q);
+    b.rect(T[0] - 1, T[1] - 1, 3, 2, P.w);
+    if (o.tips) for (const [x, y] of [L, R, T]) b.set(x, y, P.f).set(x + 1, y, P.h);
+    // The eyes: holes with something burning at the back.
+    for (const d of [-1, 1]) {
+      const ex = CX + d * 4, ey = CY - 2;
+      b.oval(ex, ey, 2, 2, ink);
+      if (o.eyes === 'hot') b.rect(ex - 1, ey - 1, 2, 2, P.f).set(ex, ey - 1, P.m);
+      else if (o.eyes === 'dim') b.set(ex, ey, P.u).set(ex - 1, ey, P.t);
+      b.line(ex - 2, ey - 3, ex + 2, ey - 3 - (d < 0 ? 0 : 1), P.v); // the brow, stretched
     }
-    // the upper spine under the jaw
-    b.rect(CX - 1, CY + 8, 3, 4, P.r).rect(CX - 1, CY + 8, 1, 4, P.a);
-    for (let j = 0; j < 2; j++) b.set(CX, CY + 9 + j * 2, P.w);
-    head(b, CX, CY + (fold ? 1 : 0), fold);
+    b.line(CX, CY - 1, CX, CY + 2, P.r).set(CX - 1, CY + 2, P.v).set(CX + 1, CY + 2, P.v); // the nose, flattened
+    // The mouth: sewn shut, or torn open on teeth.
+    const my = CY + 5;
+    if (o.mouth === 0) {
+      b.line(CX - 4, my, CX + 4, my, P.v);
+      for (let x = CX - 4; x <= CX + 4; x += 2) b.set(x, my - 1, ink).set(x, my + 1, ink);
+    } else {
+      const m = o.mouth;
+      b.oval(CX, my + m / 2, 4, m / 2 + 0.6, ink).oval(CX, my + m / 2 + 0.5, 3, Math.max(0.4, m / 2 - 0.4), P.t);
+      for (let x = CX - 3; x <= CX + 3; x += 2) b.set(x, my, P.w).set(x + 1, my + m, P.w);
+      b.set(CX - 4, my - 1, P.q).set(CX + 4, my - 1, P.q); // the torn stitch ends
+    }
+    // Barbed hooks on short chains from the crossbar's ends.
+    for (const [x, y] of [L, R]) {
+      const hy = y + 4 + (o.fold > 0.5 ? -1 : 0);
+      b.line(x, y + 2, x, hy, P.b).set(x, hy + 1, P.c).set(x + (x < CX ? 1 : -1), hy + 2, P.l).set(x + (x < CX ? 1 : -1) * 2, hy + 1, P.c);
+    }
     b.outline(ink);
     b.underside(ink);
   });
 }
 
-const BEAT = [40, 15, -20, 10]; // wing angle per frame
+const BEAT = [-2, 0, 3, 1];
 let F = null;
 onInit(() => {
-  const base = BEAT.map(th => tracker(th, false));
-  F = { beat: base.map(b => b.canvas()), stun: tracker(0, true).canvas(), hurt: flashed(base[1]).canvas() };
+  const beat = BEAT.map(f => kite({ f, fold: 0, mouth: 0, eyes: 'dim' }));
+  F = {
+    beat: beat.map(b => b.canvas()),
+    stare: [0, 1].map(k => kite({ f: -1, fold: 0, mouth: 1 + k, eyes: 'hot' }).canvas()),
+    lunge: kite({ f: -4, fold: 1, mouth: 3, eyes: 'hot' }).canvas(),
+    spent: kite({ f: 5, fold: 0.2, mouth: 1, eyes: 'out' }).canvas(),
+    needles: [0, 1].map(k => kite({ f: -4 - k, fold: 0, mouth: 1, eyes: 'hot', tips: true }).canvas()),
+    hurt: flashed(beat[1]).canvas(),
+  };
 });
 
-// EXTRA.flayer.aggro (js/works/foes/extra.js), copied so the art never imports the simulation
-const AGGRO = 140;
-
-// The spine tail: six vertebrae trailing away from the motion, swaying.
+// The spine tail: vertebrae trailing away from the motion, swaying, a hook at the end.
 function tail(g, e, x, y, t) {
   const sp = Math.hypot(e.vx, e.vy);
   let dx = 0, dy = 1;
   if (sp > 6) { dx = -e.vx / sp; dy = -e.vy / sp; dy = Math.max(dy, 0.2); const n = Math.hypot(dx, dy); dx /= n; dy /= n; }
-  let px = x, py = y + 12;
-  for (let i = 0; i < 6; i++) {
-    const sway = Math.sin(t * 5 - i * 0.9) * (0.4 + i * 0.35);
-    px += dx * 2.4 - dy * sway * 0.6;
-    py += dy * 2.4 + dx * sway * 0.6;
-    const s = i < 2 ? 3 : i < 4 ? 2 : 1;
-    box(g, ink, px - 1 - (s >> 1), py - 1 - (s >> 1), s + 2, s + 2);
+  let px = x, py = y + H - CY - 7;
+  const pts = [];
+  for (let i = 0; i < 8; i++) {
+    const sway = Math.sin(t * 5 - i * 0.9) * (0.4 + i * 0.4);
+    px += dx * 2.6 - dy * sway * 0.6;
+    py += dy * 2.6 + dx * sway * 0.6;
+    pts.push([px, py, i < 3 ? 3 : i < 6 ? 2 : 1]);
   }
-  px = x; py = y + 12;
-  for (let i = 0; i < 6; i++) {
-    const sway = Math.sin(t * 5 - i * 0.9) * (0.4 + i * 0.35);
-    px += dx * 2.4 - dy * sway * 0.6;
-    py += dy * 2.4 + dx * sway * 0.6;
-    const s = i < 2 ? 3 : i < 4 ? 2 : 1;
+  for (const [px, py, s] of pts) box(g, ink, px - 1 - (s >> 1), py - 1 - (s >> 1), s + 2, s + 2);
+  pts.forEach(([px, py, s], i) => {
     box(g, i & 1 ? P.a : P.r, px - (s >> 1), py - (s >> 1), s, s);
     if (s > 1) box(g, P.w, px - (s >> 1), py - (s >> 1), 1, 1);
-  }
+  });
+  const [ex, ey] = pts[pts.length - 1];
+  box(g, P.c, ex - 1, ey + 1, 1, 2); box(g, P.l, ex, ey + 3, 2, 1);
 }
 
 FOES.wk_flayer = (g, e, world) => {
   if (!F) return false;
-  const x = e.x + e.w / 2, y = e.y + e.h / 2, t = e.animT;
-  const stun = (e.stunT > 0 || e.state === 'spent') && e.hurtT <= 0;
+  const x = e.x + e.w / 2, y = e.y + e.h / 2, t = e.animT || 0;
   tail(g, e, x, y, t);
-  const img = e.hurtT > 0 ? F.hurt : stun ? F.stun : F.beat[Math.floor(t * 8) % 4];
-  put(g, img, x, y, false, CX, CY);
-  if (e.hurtT > 0) return true;
-  // the loupe: a pupil that turns to the player, on fire within the aggro radius
-  const p = world && world.player;
-  const gx = Math.round(x) + GX, gy = Math.round(y) + GY + (stun ? 1 : 0);
-  box(g, P.k, gx, gy, 3, 3);
-  if (stun) { box(g, P.s, gx + 1, gy + 2, 1, 1); return true; }
-  let ux = 0, uy = 0, hot = false;
-  if (p) {
-    const dx = p.x + p.w / 2 - x, dy = p.y + p.h / 2 - y, d = Math.hypot(dx, dy);
-    if (d > 4) { ux = Math.round(dx / d * 1.2); uy = Math.round(dy / d * 1.2); }
-    hot = d < AGGRO || e.state === 'stare' || e.state === 'lunge';
-  }
-  box(g, P.l, gx, gy, 1, 1);
-  box(g, hot ? fire : P.c, gx + 1 + ux, gy + 1 + uy, 1, 1);
-  if (hot && Math.floor(t * 6) % 3) box(g, P.h, gx + 1 + ux, gy + 1 + uy, 1, 1);
+  let img;
+  if (e.hurtT > 0) img = F.hurt;
+  else if (e.sm === 'needles') img = F.needles[Math.floor(t * 12) % 2];
+  else if (e.stunT > 0 || e.state === 'spent') img = F.spent;
+  else if (e.state === 'lunge') img = F.lunge;
+  else if (e.state === 'stare') img = F.stare[Math.floor(t * 16) % 2];
+  else img = F.beat[Math.floor(t * 8) % 4];
+  put(g, img, x, y, e.dir < 0, CX, CY);
   return true;
 };
 
 // The sprite sheet for the art tools (SHEETS in ../../actors.js).
-sheet('wk_flayer', { group: 'foe', file: import.meta.url, hook: 'wk_flayer', ...listSheet(() => F && [...F.beat, F.stun, F.hurt], { beat: span(0, 3), stun: [4], hurt: [5] }, { anchor: { x: 16, y: 8, base: 'center' } }) });
+sheet('wk_flayer', { group: 'foe', file: import.meta.url, hook: 'wk_flayer', ...listSheet(() => F && [...F.beat, ...F.stare, F.lunge, F.spent, ...F.needles, F.hurt], { beat: span(0, 3), stare: span(4, 5), lunge: [6], spent: [7], needles: span(8, 9), hurt: [10] }, { anchor: { x: 20, y: 15, base: 'center' } }) });
