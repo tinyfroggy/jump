@@ -124,10 +124,14 @@ function create(world, run, info, cfg = REG) {
   // Hover low enough that the camera can frame the core and a hero on the floor together
   // (view 270 px; js/render/camera.js applyFocus). The core has no contact damage.
   const hy = Math.max(A.ky, A.floorY - R.hoverAbove);
+  // PLAY-6: start the dormant core fully off-stage to the right of its home anchor, so at the
+  // hall's entry framing (camera at the left edge, C8) it is not a clipped red sliver at the
+  // edge of the view. The intro hover eases it from there to home when the fight wakes.
+  const idleX = Math.min(A.right - R.core.w / 2, A.kx + 24);
   const st = {
     name: R.name, cfg: R, info, A, levels: levelsOf(world, A), active: false, defeated: false,
     phase: 1, hp: R.hp[0], max: R.hp[0], state: 'dormant', t: 0, time: 0, step: 0,
-    iframe: 0, flash: 0, open: false, windowDmg: 0, home: { x: A.kx, y: hy }, cx: A.kx, cy: hy,
+    iframe: 0, flash: 0, open: false, windowDmg: 0, home: { x: A.kx, y: hy }, cx: idleX, cy: hy,
     ceilY: ceilingAbove(world.level, A), log: [], hitsBy: {}, damage: 0, shots: 0, deathT: 0,
     curtainShift: false, mark: null, safe: null, beamX: 0, beamDir: 1, tierKind: null, openAt: null, facesWithCurtain: false,
   };

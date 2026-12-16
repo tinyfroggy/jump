@@ -239,11 +239,19 @@ registerEnemyKind('cw_weight', {
 // --- lifecycle --------------------------------------------------------------------------------
 function create(world, run, info) {
   const A = arenaOf(world, info);
+  // PLAY-2: the K anchor can sit far above the arena floor (B6 is 34 rows tall, K at row 8).
+  // Hang the counterweight low enough that a grounded hero can see the foreman and weight:
+  // floorY - 14 tiles puts the body and dangling weight in the upper half of the 270 px view
+  // while leaving room for the sweep and crush descents. Nudge it 8 px right of K so the body
+  // clears the left edge of the camera's rightmost framing at the arena's entry door.
+  const homeX = Math.max(A.kx, Math.min(A.kx + 8, A.right - 64 - CW.weight.w / 2));
+  const homeY = Math.max(A.ky, A.floorY - 14 * TILE);
   const st = {
     name: 'counterweight', info, A, active: false, defeated: false, phase: 1, hp: CW.hp, max: CW.hp,
     state: 'dormant', t: 0, time: 0, step: 0, iframe: 0, flash: 0, open: false, windowDmg: 0,
-    home: { x: A.kx, y: A.ky }, bx: A.kx, by: A.ky, wx: A.kx + 64, wy: A.ky + 34, hot: false,
+    home: { x: homeX, y: homeY }, bx: homeX, by: homeY, wx: homeX + 64, wy: homeY + 34, hot: false,
     target: null, locked: false, side: 1, shots: 0, deathT: 0, log: [], hitsBy: {}, damage: 0,
+    cx: homeX, cy: homeY,
   };
   st.body = addPart(world, 'cw_body', st.bx, st.by, { boss: st });
   st.weight = addPart(world, 'cw_weight', st.wx, st.wy, { boss: st });
@@ -595,7 +603,7 @@ function restTravel(world, st, dt, k) {
   }
   restWeight(st, dt, k);
 }
-function syncParts(st) { place(st.body, st.bx, st.by); place(st.weight, st.wx, st.wy); }
+function syncParts(st) { place(st.body, st.bx, st.by); place(st.weight, st.wx, st.wy); st.cx = st.bx; st.cy = st.by; }
 
 // A landed weight is a physical block (P6-4): while it falls or sweeps it hurts
 // on contact and the knockback clears the player, and while it travels (rise,
