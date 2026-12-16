@@ -956,8 +956,9 @@ export function defineCustomFoeShapes(kind, spec) {
     if (!Array.isArray(rows) || !rows.length) return null;
     const imgW = rows[0].length * size, imgH = rows.length * size;
     const fi = spec.frame(e);
+    // A blank / fully transparent frame is still a drawing: return a part with no rectangles so
+    // hurt and attack shapes are empty. Returning null here would fall back to the movement box.
     const rects = rasterRects(sprite, fi, size);
-    if (!rects.length) return null;
     const ax = Math.round(e.x + e.w / 2);
     const ay = Math.round(spec.air ? e.y + e.h / 2 : e.y + e.h - imgH / 2 + 1);
     const flip = spec.air ? false : (e.dir > 0 === !!sprite.facesLeft);
