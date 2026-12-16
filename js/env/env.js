@@ -5,7 +5,7 @@
 //   - caches are built lazily on the first frame a room is drawn, never in the simulation step
 //   - nothing is drawn in front of the play space (back planes and low floor details only)
 import { TILE, VIEW_W, VIEW_H } from '../config.js';
-import { makeCanvas } from '../core/art.js';
+import { makeCanvas, canvasBytes } from '../core/art.js';
 import { direction } from './direction.js';
 import { zoneOf, ZONES } from './zones.js';
 import { envArt, hasEnvArt } from './kit.js';
@@ -57,6 +57,37 @@ export function gridOf(level) {
 const rooms = new Map();
 const LRU = 3;
 
+// --- shared byte budget for the chapter env caches (R7-7) ---------------------------------------
+// rooms (3 entries) and prebuilt (6 built scenes awaiting entry) were count-capped only:
+// a large scene room's entry is ~13 MiB of canvases (built planes + back/front/rim), so
+// the count caps alone retained ~64 MiB, on top of the kit cache's own 32 MiB budget.
+// Both caches now share one measured budget: trimEnvCaches() re-measures the retained
+// canvases (canvasBytes, deduped across the two maps) whenever new plates are built —
+// entries gain canvases lazily (built/back/front/rim/mask), so an insert-time snapshot
+// would under-count exactly like the Works plate caches did (R7-4) — and evicts oldest
+// first: speculative prebuilt scenes first, then rooms other than the one being drawn.
+// The count caps stay as backstops for entries whose plates are not built yet. A single
+// entry larger than the budget is kept while it is the only one (evicting it would
+// repaint/rebuild the room on screen every frame), as with the plate caches.
+export const ENV_CACHE_BUDGET_BYTES = 32 * 1024 * 1024;
+let currentEnvKey = null; // key of the room most recently returned by roomEnv()
+export function envCacheBytes() {
+  const seen = new Set();
+  let n = 0;
+  for (const st of rooms.values()) n += canvasBytes(st, seen);
+  for (const built of prebuilt.values()) n += canvasBytes(built, seen);
+  return n;
+}
+function trimEnvCaches(protectKey = currentEnvKey) {
+  while (envCacheBytes() > ENV_CACHE_BUDGET_BYTES) {
+    let victim = null;
+    for (const key of prebuilt.keys()) if (key !== protectKey) { victim = ['prebuilt', key]; break; }
+    if (!victim) for (const key of rooms.keys()) if (key !== protectKey) { victim = ['rooms', key]; break; }
+    if (!victim) break;
+    (victim[0] === 'prebuilt' ? prebuilt : rooms).delete(victim[1]);
+  }
+}
+
 export function roomEnv(level) {
   const dir = direction(), key = `${levelId(level)}|${dir.id}|${ENV_OPTS.detail}|${ENV_OPTS.highContrast ? 1 : 0}|${ENV_OPTS.parallax}`;
   // Hits promote their entry (R4-5): without it, cycling detail -> highContrast -> parallax
@@ -64,7 +95,7 @@ export function roomEnv(level) {
   // to it rebuilt the room instead of hitting the cache.
   const promote = s => { if (rooms.has(key)) { rooms.delete(key); rooms.set(key, s); } };
   let st = level.__env;
-  if (st && st.key === key) { promote(st); return st; }
+  if (st && st.key === key) { promote(st); currentEnvKey = key; return st; }
   st = rooms.get(key);
   if (st) promote(st);
   if (!st || st.cols !== level.cols || st.rows !== level.rows) {
@@ -80,6 +111,7 @@ export function roomEnv(level) {
     while (rooms.size > LRU) rooms.delete(rooms.keys().next().value);
   }
   Object.defineProperty(level, '__env', { value: st, writable: true, configurable: true, enumerable: false });
+  currentEnvKey = key;
   return st;
 }
 
@@ -92,6 +124,7 @@ function sceneOf(st, level) {
     if (pre) { prebuilt.delete(st.key); sceneStats.hits++; }
     else sceneStats.sync++;
     st.built = pre || buildScene(st.scene, gridOf(level), st.zone, st.dir, ENV_OPTS);
+    trimEnvCaches(st.key); // R7-7: built planes are room-sized; bound the shared total now
     prefetchAround(levelId(level));
   }
   return st.built;
@@ -125,6 +158,7 @@ function sceneWorker() {
       prebuilt.set(m.key, sceneFromData(scene, m.data));
       sceneStats.built++;
       while (prebuilt.size > PREBUILT_MAX) prebuilt.delete(prebuilt.keys().next().value);
+      trimEnvCaches(); // R7-7: a prefetched scene is room-sized too
     };
     worker.onerror = () => { workerOff = true; worker = null; pending.clear(); };
   } catch { workerOff = true; worker = null; }
@@ -170,6 +204,7 @@ export function plainSolid(level) {
 export function clearEnvCache() {
   rooms.clear();
   prebuilt.clear();
+  currentEnvKey = null;
   pending.clear();
   gen++;
   layerCache.clear();
@@ -412,7 +447,7 @@ function inView(x, y, w, h, cam, pad = 8) {
 export function drawEnvWorldBack(g, world, cam) {
   const level = world.level, st = roomEnv(level), { comp, zone, dir } = st;
   sceneOf(st, level);
-  if (!st.back) st.back = buildBack(st);
+  if (!st.back) { st.back = buildBack(st); trimEnvCaches(st.key); }
   // Only the visible part of the back cache.
   const sx = Math.max(0, Math.floor(cam.x)), sy = Math.max(0, Math.floor(cam.y));
   const sw = Math.min(st.back.width - sx, VIEW_W + 1), sh = Math.min(st.back.height - sy, VIEW_H + 1);
@@ -450,20 +485,22 @@ export function drawEnvWorldBack(g, world, cam) {
 // World space, right after the terrain: front-plane floor details.
 export function drawEnvWorldFront(g, world, cam) {
   const st = roomEnv(world.level);
-  if (!st.front) st.front = buildFront(st);
+  let builtPlate = false;
+  if (!st.front) { st.front = buildFront(st); builtPlate = true; }
   const sx = Math.max(0, Math.floor(cam.x)), sy = Math.max(0, Math.floor(cam.y));
   const sw = Math.min(st.front.width - sx, VIEW_W + 1), sh = Math.min(st.front.height - sy, VIEW_H + 1);
   if (sw > 0 && sh > 0) g.drawImage(st.front, sx, sy, sw, sh, sx, sy, sw, sh);
   const built = st.built;
   if (built) {
     const solidAt = plainSolid(world.level);
-    if (!st.rim) st.rim = buildRim(world.level, st.zone, st.dir, built.lights, solidAt, ENV_OPTS);
+    if (!st.rim) { st.rim = buildRim(world.level, st.zone, st.dir, built.lights, solidAt, ENV_OPTS); builtPlate = true; }
     if (sw > 0 && sh > 0) g.drawImage(st.rim, sx, sy, sw, sh, sx, sy, sw, sh);
     if (built.fg) {
-      if (!st.mask) st.mask = buildInteriorMask(world.level, solidAt);
+      if (!st.mask) { st.mask = buildInteriorMask(world.level, solidAt); builtPlate = true; }
       drawSceneFg(g, built, st.mask, cam);
     }
   }
+  if (builtPlate) trimEnvCaches(st.key); // R7-7
 }
 
 // --- ambience: stateless particles (a pure function of time; nothing to update or reset) ---------
