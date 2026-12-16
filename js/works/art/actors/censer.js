@@ -308,11 +308,10 @@ export function censerSprite(state, i) {
 
 // The wind-up hoists the censer over EXTRA.censer.windup and the swing sweeps over its swing time,
 // both from their first frame (pose-clock.js); stalking and swaying loop on animT.
-export const CENSER_ANIM = anim('censer', { fps: { watch: 6, _: 11 }, once: { windup: 'windup', swing: 'swing' } });
-export function censerPose(e) {
-  const state = e.stunT > 0 || e.grabbed ? 'recover' : (e.state || 'watch');
-  return { state, frame: poseFrame(e, state, CENSER_ANIM) };
-}
+// The anim spec and pose picker live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor
+// imports (R-ART-ACTORS-11).
+import { CENSER_ANIM, censerPose } from '../../../entities/actor-poses.js';
+export { CENSER_ANIM, censerPose };
 FOES.wk_censer = (g, e) => {
   const { state, frame: i } = censerPose(e);
   const cx = Math.round(e.x + e.w / 2),

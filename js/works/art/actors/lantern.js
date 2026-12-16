@@ -235,11 +235,10 @@ FRAMES.wk_lantern_bolt = lazyFrames(4, i => boltFrame(i, false));
 FRAMES.wk_lantern_bolt_returned = lazyFrames(4, i => boltFrame(i, true));
 
 // The toll and the flare play once over EXTRA.lantern.toll / .flare from their first frame.
-export const LANTERN_ANIM = anim('lantern', { fps: { watch: 6, _: 12 }, once: { toll: 'toll', flare: 'flare' } });
-export function lanternPose(e) {
-  const state = e.stunT > 0 || e.grabbed ? 'dim' : (e.state || 'watch');
-  return { state, frame: poseFrame(e, state, LANTERN_ANIM) };
-}
+// The anim spec and pose picker live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor
+// imports (R-ART-ACTORS-11).
+import { LANTERN_ANIM, lanternPose } from '../../../entities/actor-poses.js';
+export { LANTERN_ANIM, lanternPose };
 FOES.wk_lantern = (g, e) => {
   const { state, frame: i } = lanternPose(e);
   const x = Math.round(e.x + e.w / 2),

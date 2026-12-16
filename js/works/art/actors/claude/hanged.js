@@ -85,12 +85,9 @@ onInit(() => {
 });
 
 // The sheet state/frame the Hanged draws (shared with the combat hurtbox, hitboxes.js).
-export function hangedPose(e, opts = ENV_OPTS) {
-  if (e.hurtT > 0) return { state: 'hurt', frame: 0 };
-  const s = Math.sin(posTime(e.animT) * 2.4), k = clampIndex(Math.round((s + 1) * 1.5), 4);
-  const ready = e.state === 'shiver' || e.state === 'fall' || e.state === 'low';
-  return ready ? { state: 'ready', frame: k } : { state: 'idle', frame: k };
-}
+// The pose picker lives in ../../../../entities/actor-poses.js so hitboxes.js does not depend on actor imports (R-ART-ACTORS-11).
+import { hangedPose } from '../../../../entities/actor-poses.js';
+export { hangedPose };
 FOES.wk_hanged = (g, e, world) => {
   if (!F) return false;
   const x = e.x + e.w / 2, y = e.y + e.h / 2;

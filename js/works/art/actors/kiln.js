@@ -428,11 +428,10 @@ export function kilnSprite(state, i) {
 }
 
 // The stoking and the eruption play once over EXTRA.kiln.stoker / .erupt from their first frame.
-export const KILN_ANIM = anim('kiln', { fps: { scuttle: 11, _: 7 }, once: { stoker: 'stoker', erupt: 'erupt' } });
-export function kilnPose(e) {
-  const s = e.stunT > 0 || e.grabbed ? 'vent' : (e.state || 'watch');
-  return { state: s, frame: poseFrame(e, s, KILN_ANIM) };
-}
+// The anim spec and pose picker live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor
+// imports (R-ART-ACTORS-11).
+import { KILN_ANIM, kilnPose } from '../../../entities/actor-poses.js';
+export { KILN_ANIM, kilnPose };
 FOES.wk_kiln = (g, e) => {
   const { state: s, frame: idx } = kilnPose(e);
   const x = Math.round(e.x + e.w / 2);

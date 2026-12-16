@@ -46,13 +46,9 @@ function porter(i) {
   });
 }
 // The sheet state/frame the Carrier draws (shared with the combat hurtbox, hitboxes.js).
-export function carrierPose(e, world, opts = ENV_OPTS) {
-  if (showHit(e, opts)) return { state: 'hit', frame: 0 };
-  const x = e.x + e.w / 2, y = e.y + e.h / 2, p = world && world.player;
-  const near = p && Math.hypot(p.x + p.w / 2 - x, p.y + p.h / 2 - y) <= rules.pod.reach;
-  const i = opts.reduceMotion ? 0 : clampIndex(Math.round(1.5 + 1.5 * Math.sin(posTime(e.animT) * 2.4)), 4);
-  return { state: near ? 'ready' : 'breathe', frame: i };
-}
+// The pose picker lives in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor imports (R-ART-ACTORS-11).
+import { carrierPose } from '../../../entities/actor-poses.js';
+export { carrierPose };
 let frames;
 FOES.wk_carrier = (g, e, world, t, life) => {
   const x = e.x + e.w / 2, y = e.y + e.h / 2;

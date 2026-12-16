@@ -142,25 +142,9 @@ function stoker(i) {
 let frames;
 // The frame index the Piston draws (shared with the combat hurtbox); Reduce Motion/Reduce Flashes
 // hold the wind-up key frame steady.
-export function pistonPose(e, opts = ENV_OPTS) {
-  if (e.stunT > 0 && e.state !== 'stunned') return 7;
-  if (e.state === 'stunned') return 7;
-  if (e.sm === 'up') return (e.smT || 0) > 0.42 ? 9 : 8;
-  if (e.sm === 'upRec') return (e.smT || 0) < 0.18 ? 9 : 8;
-  if (e.state === 'charge') return 6;
-  if (e.state === 'windup') return opts.reduceMotion || opts.reduceFlashes ? 4 : 4 + wrapIndex(posTime(e.animT) * 14, 2);
-  if (Math.abs(e.vx || 0) > 2) return wrapIndex(posTime(e.animT) * 8, 4);
-  return 0;
-}
-export function pistonSheetPose(e, world, opts = ENV_OPTS) {
-  if (showHit(e, opts)) return { state: 'hit', frame: 0 };
-  const i = pistonPose(e, opts);
-  if (i < 4) return { state: 'walk', frame: i };
-  if (i <= 5) return { state: 'windup', frame: i - 4 };
-  if (i === 6) return { state: 'charge', frame: 0 };
-  if (i === 7) return { state: 'stunned', frame: 0 };
-  return { state: 'up', frame: i - 8 };
-}
+// The pose pickers live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor imports (R-ART-ACTORS-11).
+import { pistonPose, pistonSheetPose } from '../../../entities/actor-poses.js';
+export { pistonPose, pistonSheetPose };
 const pistonIndex = p => p.state === 'walk' ? p.frame : p.state === 'windup' ? 4 + p.frame : p.state === 'charge' ? 6
   : p.state === 'stunned' ? 7 : 8 + p.frame;
 FOES.wk_piston = (g, e, world, t, life) => {

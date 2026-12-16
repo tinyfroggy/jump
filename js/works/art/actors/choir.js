@@ -38,22 +38,9 @@ function procession(i) {
   });
 }
 // The sheet state/frame the Choir draws (shared with the combat hurtbox, hitboxes.js).
-export function choirPose(e, world, opts = ENV_OPTS) {
-  if (showHit(e, opts)) return { state: 'hit', frame: 0 };
-  const t = world && Number.isFinite(world.t) ? world.t : 0;
-  let i;
-  if (e.clangT > 0) i = 10;
-  else if (e.turnT < 0) i = 11;
-  else if (e.stunT > 0) i = 9;
-  else if (e.turnT > rules.bulwark.turnDelay * .55) i = 9;
-  else if (e.turnT > 0) i = 8;
-  else if (Math.abs(e.vx) > 1) i = wrapIndex(posTime(e.animT) * 20, 8);
-  else i = wrapIndex(t * 2, 2);
-  if (i < 8) return { state: 'advance', frame: i };
-  if (i === 8 || i === 9) return { state: 'look', frame: i - 8 };
-  if (i === 10) return { state: 'clang', frame: 0 };
-  return { state: 'yank', frame: 0 };
-}
+// The pose picker lives in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor imports (R-ART-ACTORS-11).
+import { choirPose } from '../../../entities/actor-poses.js';
+export { choirPose };
 const choirIndex = p => p.state === 'advance' ? p.frame : p.state === 'look' ? 8 + p.frame : p.state === 'clang' ? 10 : 11;
 let frames;
 FOES.wk_choir = (g, e, world, t, life) => {

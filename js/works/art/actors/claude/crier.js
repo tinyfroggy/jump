@@ -70,18 +70,9 @@ onInit(() => {
 const CRIER_CALL_FRAMES = 48; // 4 mouths x 2 hand phases x 6 bubble heights
 // The sheet state/frame the Crier draws (shared with the combat hurtbox, hitboxes.js). All 48
 // breathing/call combinations are registered as the sheet's 'all' state.
-export function crierPose(e, opts = ENV_OPTS) {
-  if (e.hurtT > 0) return { state: 'hurt', frame: 0 };
-  const tele = EXTRA.crier.telegraph;
-  const warn = Number.isFinite(e.fireT) && e.fireT < tele && !(e.stunT > 0);
-  const wt = warn ? posTime(tele - e.fireT) : 0;
-  const at = posTime(e.animT);
-  const ph = (Number.isFinite(e.spawnX) ? e.spawnX : Number.isFinite(e.x) ? e.x : 0) * 0.013;
-  const m = warn ? loopFrame(wt, 14, 4) : loopFrame(at + ph / 2.5, 2.5, 4);
-  const h = warn ? 1 : loopFrame(at + ph / 0.5, 0.5, 2);
-  const bub = loopFrame(at + ph / 3, 3, 6);
-  return { state: 'all', frame: m * 12 + h * 6 + bub, warn, wt };
-}
+// The pose picker lives in ../../../../entities/actor-poses.js so hitboxes.js does not depend on actor imports (R-ART-ACTORS-11).
+import { crierPose } from '../../../../entities/actor-poses.js';
+export { crierPose };
 FOES.wk_crier = (g, e, world, t) => {
   if (!C) return false;
   const x = Math.round(e.x + e.w / 2), y = Math.round(e.y + e.h);

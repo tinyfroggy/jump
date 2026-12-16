@@ -324,11 +324,10 @@ FRAMES.wk_reaver_crescent = lazyFrames(4, i => crescentFrame(i, false));
 FRAMES.wk_reaver_crescent_returned = lazyFrames(4, i => crescentFrame(i, true));
 
 // The poise and the cleave play once over EXTRA.reaver.poise / .cleave from their first frame.
-export const REAVER_ANIM = anim('reaver', { fps: { stalk: 13, _: 7 }, once: { poise: 'poise', cleave: 'cleave' } });
-export function reaverPose(e) {
-  const state = e.stunT > 0 || e.grabbed ? 'recover' : (e.state || 'watch');
-  return { state, frame: poseFrame(e, state, REAVER_ANIM) };
-}
+// The anim spec and pose picker live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor
+// imports (R-ART-ACTORS-11).
+import { REAVER_ANIM, reaverPose } from '../../../entities/actor-poses.js';
+export { REAVER_ANIM, reaverPose };
 FOES.wk_reaver = (g, e) => {
   const { state, frame: i } = reaverPose(e);
   const cx = Math.round(e.x + e.w / 2),

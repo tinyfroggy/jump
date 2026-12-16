@@ -203,18 +203,10 @@ export function mimicSprite(state, i) {
 }
 // The rattle and the burst play once over EXTRA.mimic.rattle / .burst from their first frame; the
 // shell closes over the last CLOSE seconds of EXTRA.mimic.open.
-export const MIMIC_ANIM = anim('mimic', { fps: { _: 7 }, once: { rattle: 'rattle', burst: 'burst' } });
-const CLOSE = 0.2;
-export function mimicPose(e, opts = ENV_OPTS) {
-  let state = e.state || 'sealed';
-  let frame = poseFrame(e, state, MIMIC_ANIM);
-  const closeAt = EXTRA.mimic.open - CLOSE;
-  if (state === 'open' && (e.t || 0) >= closeAt && !opts.reduceMotion) {
-    state = 'closing';
-    frame = onceFrame((e.t || 0) - closeAt, CLOSE, FOE_FRAMES);
-  }
-  return { state, frame };
-}
+// The anim spec and pose picker live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor
+// imports (R-ART-ACTORS-11).
+import { MIMIC_ANIM, mimicPose } from '../../../entities/actor-poses.js';
+export { MIMIC_ANIM, mimicPose };
 FOES.wk_mimic = (g, e) => {
   const { state, frame: i } = mimicPose(e);
   const x = Math.round(e.x + e.w / 2),

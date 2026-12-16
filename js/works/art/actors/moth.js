@@ -316,11 +316,10 @@ FRAMES.wk_nautilus_glob = lazyFrames(4, i => globFrame(i, false));
 FRAMES.wk_nautilus_glob_returned = lazyFrames(4, i => globFrame(i, true));
 
 // The seal and the burst play once over EXTRA.moth.seal / .burst from their first frame.
-export const MOTH_ANIM = anim('moth', { fps: { watch: 7, _: 13 }, once: { seal: 'seal', burst: 'burst' } });
-export function mothPose(e) {
-  const state = e.stunT > 0 || e.grabbed ? 'spent' : (e.state || 'watch');
-  return { state, frame: poseFrame(e, state, MOTH_ANIM) };
-}
+// The anim spec and pose picker live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor
+// imports (R-ART-ACTORS-11).
+import { MOTH_ANIM, mothPose } from '../../../entities/actor-poses.js';
+export { MOTH_ANIM, mothPose };
 FOES.wk_moth = (g, e) => {
   const { state, frame: i } = mothPose(e);
   const x = Math.round(e.x + e.w / 2),

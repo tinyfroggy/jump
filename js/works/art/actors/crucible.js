@@ -14,24 +14,10 @@ import { posTime } from './pose-clock.js';
 const W = 120, H = 92;
 const AX = 52, AY = 90; // feet-centre anchor (2px margin below for underside ink + floor sparks)
 
-export const FRAME_COUNTS = {
-  patrol: 6,
-  guard: 4,
-  bash: 4,
-  cleaveWind: 4,
-  cleave: 6,
-  upperWind: 3,
-  upper: 5,
-  leapWind: 3,
-  leap: 4,
-  plunge: 4,
-  waveSlashWind: 4,
-  waveSlash: 5,
-  slamWind: 5,
-  slam: 5,
-  recover: 6,
-  dead: 6,
-};
+// Frame counts and the pose picker live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor
+// imports (R-ART-ACTORS-11).
+import { FRAME_COUNTS, cruciblePose } from '../../../entities/actor-poses.js';
+export { FRAME_COUNTS, cruciblePose };
 
 const cache = new Map();
 
@@ -972,50 +958,7 @@ export function crucibleSprite(state, i = 0, flash = false, hot = false) {
   return cache.get(key);
 }
 
-function frameIndex(e, state, still) {
-  if (still) {
-    switch (state) {
-      case 'guard': return 2;
-      case 'bash': return 2;
-      case 'cleaveWind': return 3;
-      case 'cleave': return 2;
-      case 'upperWind': return 2;
-      case 'upper': return 2;
-      case 'leapWind': return 2;
-      case 'leap': return 2;
-      case 'plunge': return e.impact ? 2 : 0;
-      case 'waveSlashWind': return 3;
-      case 'waveSlash': return 2;
-      case 'slamWind': return 4;
-      case 'slam': return 2;
-      case 'recover': return 2;
-      default: return 0;
-    }
-  }
-  const t = posTime(e.stateT), d = (v, fallback) => posTime(v) || fallback;
-  switch (state) {
-    case 'guard': return clampIndex(Math.floor(t * 10), 4);
-    case 'bash': return clampIndex(Math.floor((t / d(e.bashT, 0.24)) * 4), 4);
-    case 'cleaveWind': return clampIndex(Math.floor((t / d(e.windT, 0.26)) * 4), 4);
-    case 'cleave': return clampIndex(Math.floor((t / d(e.cleaveT, 0.23)) * 6), 6);
-    case 'upperWind': return clampIndex(Math.floor((t / d(e.windT, 0.22)) * 3), 3);
-    case 'upper': return clampIndex(Math.floor((t / d(e.upperT, 0.28)) * 5), 5);
-    case 'leapWind': return clampIndex(Math.floor((t / d(e.windT, 0.24)) * 3), 3);
-    case 'leap': return clampIndex(Math.floor(t * 10), 4);
-    case 'plunge': return !e.impact ? 0 : clampIndex(1 + Math.floor((posTime(e.plungeLandT) / 0.20) * 3), 4);
-    case 'waveSlashWind': return clampIndex(Math.floor((t / d(e.windT, 0.34)) * 4), 4);
-    case 'waveSlash': return clampIndex(Math.floor((t / d(e.waveT, 0.30)) * 5), 5);
-    case 'slamWind': return clampIndex(Math.floor((t / d(e.windT, 0.40)) * 5), 5);
-    case 'slam': return clampIndex(Math.floor((t / d(e.slamT, 0.28)) * 5), 5);
-    case 'recover': return wrapIndex(Math.floor(t * 10), 6);
-    default: return Math.abs(e.vx || 0) > 4 ? wrapIndex(posTime(e.animT) * 9, 6) : 0;
-  }
-}
-// The sheet state/frame the Crucible draws (shared with the combat hurtbox, hitboxes.js).
-export function cruciblePose(e, opts = ENV_OPTS) {
-  const state = FRAME_COUNTS[e.state] && e.state !== 'dead' ? e.state : 'patrol';
-  return { state, frame: frameIndex(e, state, !!opts.reduceMotion) };
-}
+
 
 FOES.wk_crucible = (g, e, world, t, life) => {
   const still = ENV_OPTS.reduceMotion;

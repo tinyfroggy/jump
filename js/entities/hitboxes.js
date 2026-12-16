@@ -21,15 +21,59 @@
 // same state always yields the same rectangles at 30, 60 or 144 Hz and in Node tests.
 import { heroState } from './hero-state.js';
 import { choose } from './hero-pose.js';
+import { ENV_OPTS } from '../env/env.js';
+import {
+  salvagerSheetPose, trackerSheetPose, choirPose, carrierPose, pistonSheetPose, revenantSheetPose,
+  hangedPose, flayerPose, crierPose, cantorPose, censerPose, mimicPose, veilPose, spindlePose,
+  reaverPose, mothPose, kilnPose, lanternPose, oculistPose, cruciblePose, pallbearerPose,
+} from './actor-poses.js';
+import { eyeSheetPose, houndPose } from './foe-motion.js';
+import { abbessPoseOf, matronPoseOf, weighmasterPoseOf, scrivenerPoseOf, registrarPose, clerkPose } from './boss-pose.js';
+import { counterweightBodyPose, counterweightWeightPose } from './counterweight-pose.js';
 
-// Actor pose providers: the Works actor modules register the same pose functions their drawings
-// call (one source of truth). The engine never imports js/works (js/README.md), so the registration
-// direction is Works -> engine.
+// Actor pose providers: the pure pose/frame pickers that mirror the actors' drawings live in
+// js/entities (one source of truth) and are always available here, so hitboxes work for every
+// built-in kind regardless of import order (R-ART-ACTORS-11). Works actor modules may still
+// register the same functions explicitly through registerActorPose; that table is an override.
+const bossPose = fn => (e, world) => { const f = fn(e.boss, (world && world.t) || 0); return { state: f.pose, frame: f.i }; };
+const BUILTIN_POSES = new Map([
+  ['wk_salvager', (e) => salvagerSheetPose(e)],
+  ['wk_tracker', (e, world) => trackerSheetPose(e, world)],
+  ['wk_choir', (e, world) => choirPose(e, world)],
+  ['wk_carrier', (e, world) => carrierPose(e, world)],
+  ['wk_piston', (e, world) => pistonSheetPose(e, world)],
+  ['wk_revenant', (e) => revenantSheetPose(e)],
+  ['wk_hanged', (e) => hangedPose(e)],
+  ['wk_flayer', (e) => flayerPose(e)],
+  ['wk_crier', (e) => crierPose(e)],
+  ['wk_cantor', (e) => cantorPose(e)],
+  ['wk_censer', (e) => censerPose(e)],
+  ['wk_mimic', (e) => mimicPose(e)],
+  ['wk_veil', (e) => veilPose(e)],
+  ['wk_hound', (e) => houndPose(e, ENV_OPTS.reduceMotion)],
+  ['wk_spindle', (e) => spindlePose(e)],
+  ['wk_reaver', (e) => reaverPose(e)],
+  ['wk_moth', (e) => mothPose(e)],
+  ['wk_kiln', (e) => kilnPose(e)],
+  ['wk_lantern', (e) => lanternPose(e)],
+  ['wk_oculist', (e) => oculistPose(e)],
+  ['wk_crucible', (e) => cruciblePose(e)],
+  ['wk_pallbearer', (e) => pallbearerPose(e)],
+  ['wk_eye', (e) => ({ state: 'pose', frame: eyeSheetPose(e) })],
+  ['cw', (e) => ({ body: counterweightBodyPose(e.boss), weight: counterweightWeightPose(e.boss) })],
+  ['ab_body', bossPose(abbessPoseOf)],
+  ['mt_body', bossPose(matronPoseOf)],
+  ['wm_body', bossPose(weighmasterPoseOf)],
+  ['sc_body', bossPose(scrivenerPoseOf)],
+  ['sc_head', bossPose(scrivenerPoseOf)],
+  ['registrar', (e, world) => registrarPose(e.boss, (world && world.t) || 0)],
+  ['clerk', (e, world) => clerkPose(e.boss, (world && world.t) || 0)],
+]);
 const ACTOR_POSES = new Map();
 export function registerActorPose(kind, fn) { ACTOR_POSES.set(kind, fn); }
 function actorPose(kind, e, world) {
-  const fn = ACTOR_POSES.get(kind);
-  if (!fn) throw new Error(`hitboxes: no pose registered for ${kind}`);
+  const fn = ACTOR_POSES.get(kind) || BUILTIN_POSES.get(kind);
+  if (!fn) throw new Error(`hitboxes: no pose for ${kind}`);
   return fn(e, world);
 }
 
