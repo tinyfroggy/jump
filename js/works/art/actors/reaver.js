@@ -1,7 +1,7 @@
 // The Ink Reaver (District C — The Registry). A grounded verdigris-bronze spectral archivist-executioner
 // wielding a barbed Quill-Glaive that unleashes lunging cleaves and staggered Ink-Crescent waves.
 import { FOES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
-import { paint, put, box, cord, P, ink } from '../astra/cast.js';
+import { paint, paintPad, put, box, cord, P, ink } from '../astra/cast.js';
 import { drawSprite } from '../../../core/art.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { anim, poseFrame, stateProgress } from './pose-clock.js';
@@ -25,7 +25,7 @@ const wax = '#b82e45';
 const W = 108,
   H = 92,
   X = 52,
-  Y = 86; // feet anchor at (X, Y), facing RIGHT by default
+  Y = 86, PAD = { right: 8 }; // feet anchor at (X, Y), facing RIGHT by default
 const wave = [0, 1, 2, 1, 0, -1, -2, -1];
 const stride = [-4, -2, 0, 2, 4, 2, 0, -2];
 
@@ -276,7 +276,7 @@ function reaverFrame(state, i) {
   const lean = cleave ? 9 : poise ? -6 : rec ? 6 : stalk ? 3 : 0;
   const cy = Y - (rec ? -3 : cleave ? 1 : 0) + (stalk ? Math.round(Math.abs(wv) * 0.5) : 0);
 
-  return paint(W, H, (b) => {
+  return paintPad(W, H, PAD, (b) => {
     archivistHalo(b, X + lean - 2, cy - 42, hot, rec, i);
     ledgerCloak(b, X, cy, lean, hot, rec, i);
     armoredLegs(b, X, cy, lean, state, i);

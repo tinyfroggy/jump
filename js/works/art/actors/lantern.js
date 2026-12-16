@@ -1,7 +1,7 @@
 // The Spine Lantern (District B — The Vertebrae). A floating forged-iron and bone catacomb
 // lantern buoyed by an internal roaring eye-flame, unleashing twin-phase + / x Pinwheel Novas.
 import { FOES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
-import { paint, put, box, cord, P, ink } from '../astra/cast.js';
+import { paint, paintPad, put, box, cord, P, ink } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { anim, poseFrame, stateProgress } from './pose-clock.js';
 
@@ -25,7 +25,7 @@ const clay = '#996452',
 const W = 96,
   H = 92,
   X = 48,
-  Y = 46;
+  Y = 46, PAD = { top: 8 }, ANCHOR_Y = Y + PAD.top;
 const wave = [0, 1, 2, 1, 0, -1, -2, -1];
 
 // Rising thermal flame-draft & bone-ash embers beneath the lantern (proves how it floats!).
@@ -194,7 +194,7 @@ function lanternFrame(state, i) {
   const wv = wave[i];
   const cy = Y + (dim ? 3 : Math.round(wv * (state === 'drift' ? 1.5 : 0.8)));
 
-  return paint(W, H, (b) => {
+  return paintPad(W, H, PAD, (b) => {
     thermalDraft(b, X, cy, hot, dim, i);
     lanternBase(b, X, cy, hot, dim, i);
     innerEyeFlame(b, X, cy, hot, dim, i);
@@ -253,7 +253,7 @@ FOES.wk_lantern = (g, e) => {
   const i = poseFrame(e, state, LANTERN_ANIM);
   const x = Math.round(e.x + e.w / 2),
     y = Math.round(e.y + e.h / 2);
-  put(g, lanternSprite(state, i), x, y, false, X, Y);
+  put(g, lanternSprite(state, i), x, y, false, X, ANCHOR_Y);
   if (e.hurtT > 0) {
     for (const d of [-1, 1]) cord(g, P.m, x + d * 8, y - 6, x + d * 3, y - 2, 2);
   }
@@ -330,12 +330,12 @@ FOES.wk_lantern.dead = (g, e, world, t, { deadT }) => {
     fall = ENV_OPTS.reduceMotion ? 0 : k;
   const x = Math.round(e.x + e.w / 2),
     y = Math.round(e.y + e.h / 2);
-  const img = lanternSprite('dim', 0);
+  const img = lanternSprite('dim', 0), DH = img.height;
   g.save();
   g.globalAlpha *= 1 - k * k;
   for (const d of [-1, 1]) {
     const u = d < 0 ? 0 : X;
-    g.drawImage(img, u, 0, X, H, x - X + u + d * Math.round(14 * fall), y - Y + Math.round(20 * fall * fall), X, H);
+    g.drawImage(img, u, 0, X, DH, x - X + u + d * Math.round(14 * fall), y - ANCHOR_Y + Math.round(20 * fall * fall), X, DH);
   }
   for (let j = 0; j < 14; j++) {
     const a = (j * Math.PI) / 7,
@@ -347,4 +347,4 @@ FOES.wk_lantern.dead = (g, e, world, t, { deadT }) => {
 };
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
-sheet('wk_lantern', { group: 'foe', file: import.meta.url, hook: 'wk_lantern', ...spriteSheet(lanternSprite, { watch: 8, drift: 8, toll: 8, flare: 8, dim: 8 }, { anchor: { x: 48, y: 46, base: 'center' } }) });
+sheet('wk_lantern', { group: 'foe', file: import.meta.url, hook: 'wk_lantern', ...spriteSheet(lanternSprite, { watch: 8, drift: 8, toll: 8, flare: 8, dim: 8 }, { anchor: { x: X, y: ANCHOR_Y, base: 'center' } }) });

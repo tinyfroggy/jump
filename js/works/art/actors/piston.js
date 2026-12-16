@@ -15,9 +15,9 @@
 //   8 punch wind (crouched, rod up)  9 punch (rod thrown straight up)
 import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
-import { paint, P, poses, show, box, remains } from '../astra/cast.js';
+import { paintPad, P, poses, show, box, remains } from '../astra/cast.js';
 
-const W = 50, H = 40;
+const W = 50, H = 40, PAD = { left: 6, right: 6, top: 10, bottom: 0 }, DH = H + PAD.top + PAD.bottom;
 
 function limb(b, a, k, f, thick) {
   b.line(a[0], a[1], k[0], k[1], P.x, thick + 2).line(k[0], k[1], f[0], f[1], P.x, thick + 1);
@@ -31,7 +31,7 @@ function stoker(i) {
   const bob = walk ? [0, -1, 0, -1][i] : 0;
   const bx = 21 - (wind ? 2 : 0) + (charge ? 1 : 0);
   const by = 26 + bob + (stun ? 4 : 0) + (upW ? 2 : 0) + (wind ? -1 : 0);
-  return paint(W, H, b => {
+  return paintPad(W, H, PAD, b => {
     // Chains from the shackles, dragging.
     for (let j = 0; j < 7; j++) {
       const x = bx - 13 - j, y = by + 4 + Math.min(j, 4) + (j > 4 ? 0 : 0);
@@ -149,11 +149,11 @@ export function pistonPose(e) {
 }
 FOES.wk_piston = (g, e, world, t, life) => {
   if (!frames) return false;
-  return show(g, frames, pistonPose(e), e, e.y + e.h, H, life);
+  return show(g, frames, pistonPose(e), e, e.y + e.h, DH, life);
 };
 onInit(() => {
   frames = poses(10, stoker);
-  FOES.wk_piston.dead = remains(frames[7], 30);
+  FOES.wk_piston.dead = remains(frames[7], 40);
 });
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).

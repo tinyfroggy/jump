@@ -3,7 +3,7 @@
 // shoulders. Its upper gaunt flesh-arms echo A6's giant hopper hands, wrenching blazing skull-relics
 // from its back-chute to hurl in a three-arc volley while its lower arms brace a branded iron crook.
 import { FOES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
-import { paint, put, box, cord, P, ink } from '../astra/cast.js';
+import { paint, paintPad, put, box, cord, P, ink } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { anim, poseFrame, stateProgress } from './pose-clock.js';
 
@@ -331,7 +331,7 @@ function titheFrame(state, i) {
   const gy = 85;
   const cy = 54 + crouch + Math.round(sw * 0.4);
 
-  return paint(104, 92, (b) => {
+  return paintPad(W, H, { right: 4 }, (b) => {
     // 1. Far upper flesh-arm (behind hopper/head).
     if (stoker) {
       fleshArm(b, cx - 2, cy - 8, cx - 12, cy - 22, cx - 16, cy - 30 + sw, true, 0.4, false);

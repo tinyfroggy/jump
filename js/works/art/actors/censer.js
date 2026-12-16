@@ -1,6 +1,6 @@
 // The Censer Warden. A penitent reliquary knight swinging a brazier-thurible on a heavy chain.
 import { FOES, sheet, spriteSheet } from '../actors.js';
-import { paint, put, box, cord, P, ink } from '../astra/cast.js';
+import { paint, paintPad, put, box, cord, P, ink } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { anim, poseFrame, stateProgress } from './pose-clock.js';
 
@@ -23,7 +23,7 @@ const clay = '#9a6353',
 
 const W = 104,
   H = 88,
-  X = 52;
+  X = 52, PAD = { top: 4 }, DH = H + PAD.top;
 const wave = [0, 1, 2, 1, 0, -1, -2, -1];
 const strideWave = [0, 2, 4, 2, 0, -2, -4, -2];
 
@@ -283,7 +283,7 @@ function censerFrame(state, i) {
     cenX = cx + 20 + wv * 2; cenY = 67 + Math.abs(wv);
   }
 
-  return paint(W, H, (b) => {
+  return paintPad(W, H, PAD, (b) => {
     yoke(b, cx - 2, bodyY - 6, hot, i);
     // Far arm holding the chain behind the body.
     arm(b, cx + 10, bodyY - 5, Math.round((cx + 10 + bhx) / 2) + 3, Math.round((bodyY - 5 + bhy) / 2) + 3, bhx, bhy, true);
@@ -361,7 +361,7 @@ FOES.wk_censer.dead = (g, e, world, t, { deadT }) => {
   g.globalAlpha *= 1 - k * k;
   const drop = ENV_OPTS.reduceMotion ? 0 : Math.round(28 * k * k);
   g.beginPath();
-  g.rect(cx - X, bottom - H, W, H);
+  g.rect(cx - X, bottom - DH, W, DH);
   g.clip();
   put(g, img, cx, bottom + drop, e.dir < 0);
   for (let j = 0; j < 10; j++) {

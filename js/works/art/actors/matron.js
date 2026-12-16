@@ -7,7 +7,7 @@
 // entering the loft never stalls. Also draws the telegraphs (renderFx) and the needles she throws.
 import { BOSSES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
 import { put, flashed } from './kit.js';
-import { px, bake, ink, gold, milk, fire, IRON, BRASS, CRIM, SKIN, WOOD, TEAL, VIOL, NIGHT, BONE, FIRE, ICE } from './kit2.js';
+import { px, pxPad, bake, ink, gold, milk, fire, IRON, BRASS, CRIM, SKIN, WOOD, TEAL, VIOL, NIGHT, BONE, FIRE, ICE } from './kit2.js';
 import { makeFrameWarmer } from './warm.js';
 import { renderFx, poseOf } from '../../bosses/matron.js';
 import { ENV_OPTS } from '../../../env/env.js';
@@ -163,7 +163,7 @@ function matronFrame(state, i) {
   const w = wave[i];
   const lean = state === 'lunge' ? 9 : state === 'thread' ? -4 : state === 'creep' ? 2 + Math.abs(w) : spent ? 6 : 0;
   const tips = [];
-  const frame = px(W, H, b => {
+  const frame = pxPad(W, H, { right: 12 }, b => {
     const sp = [X - 9 + Math.round(lean / 2), Y - 76 + (spent ? 4 : 0)];
     b.part(t => spool(t, sp[0], sp[1], state === 'thread' ? i * 2 : i, hot));
     b.part(t => skirt(t, X, state === 'creep' ? i : 0, hot));

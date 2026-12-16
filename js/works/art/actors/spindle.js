@@ -1,6 +1,6 @@
 // The Spindle Weaver. A porcelain-masked arachnid reliquary that weaves three-lane needle volleys.
 import { FOES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
-import { paint, put, box, cord, P, ink } from '../astra/cast.js';
+import { paint, paintPad, put, box, cord, P, ink } from '../astra/cast.js';
 import { drawSprite } from '../../../core/art.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { wrapIndex } from '../../../core/frames.js';
@@ -26,7 +26,7 @@ const clay = '#9b6454',
 const W = 96,
   H = 88,
   X = 48,
-  Y = 44;
+  Y = 44, PAD = { right: 4 };
 const wave = [0, 1, 2, 1, 0, -1, -2, -1];
 
 // 96-step pierced brass loom nimbus with fine warp threads and needle-rays.
@@ -231,7 +231,7 @@ function spindleFrame(state, i) {
   const lift = aim ? 0.85 : volley ? -0.35 : weave ? 0.2 : 0;
   const fold = spent ? 0.92 : volley ? 0.25 : 0;
 
-  return paint(W, H, (b) => {
+  return paintPad(W, H, PAD, (b) => {
     loomNimbus(b, X, cy - 11, hot, spent, i);
     shroud(b, X, cy, hot, spent, i);
     for (let idx = 0; idx < 3; idx++) {

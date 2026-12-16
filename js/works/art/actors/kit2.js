@@ -98,6 +98,53 @@ export class Px extends Bits {
 }
 const maskOf = t => { const m = new Set(); for (let i = 0; i < t.px.length; i++) if (t.px[i]) m.add(i); return m; };
 export const px = (w, h, fn) => { const b = new Px(w, h); fn(b); return b; };
+
+// Draw through a margin-extended canvas with the actor's original coordinate system: every
+// coordinate-taking Bits/Px method is shifted by (left, top), and `w`/`h` still read as the old
+// logical size. Returns the real (larger) buffer so outline()/canvas() fill the margins too.
+const COORD_METHODS = new Set(['set', 'get', 'over', 'rect', 'line', 'oval', 'stamp', 'poly', 'paste', 'outline',
+  'underside', 'glint', 'maskPoly', 'spoly', 'maskOval', 'soval', 'tube', 'limb', 'ball', 'chain', 'shadeMask', 'rim']);
+const shiftPts = (pts, ox, oy) => pts.map((v, i) => v + (i % 2 ? oy : ox));
+function offsetView(target, ox, oy, lw, lh, pxKit) {
+  let view;
+  const translate = (name, args) => {
+    const a = args;
+    const add = (i, dx) => { if (typeof a[i] === 'number') a[i] += dx; };
+    if (name === 'set' || name === 'get' || name === 'over' || name === 'glint') { add(0, ox); add(1, oy); }
+    else if (name === 'rect' || name === 'oval' || name === 'stamp') { add(0, ox); add(1, oy); }
+    else if (name === 'line') { add(0, ox); add(1, oy); add(2, ox); add(3, oy); }
+    else if (name === 'poly' || name === 'maskPoly' || name === 'spoly') a[0] = shiftPts(a[0], ox, oy);
+    else if (name === 'paste') { add(1, ox); add(2, oy); }
+    else if (name === 'tube') { add(0, ox); add(1, oy); add(2, ox); add(3, oy); }
+    else if (name === 'limb') a[0] = a[0].map((v, i) => v + (i % 3 === 0 ? ox : i % 3 === 1 ? oy : 0));
+    else if (name === 'ball' || name === 'maskOval' || name === 'soval') { add(0, ox); add(1, oy); }
+    else if (name === 'chain') { add(0, ox); add(1, oy); add(2, ox); add(3, oy); }
+    return a;
+  };
+  view = new Proxy(target, {
+    get(t, k) {
+      if (k === 'w') return lw;
+      if (k === 'h') return lh;
+      if (k === '__raw') return t;
+      if (k === 'part' && typeof t.part === 'function')
+        return (fn, c) => { const r = t.part(x => fn(offsetView(x, ox, oy, lw, lh, pxKit)), c); return r === t ? view : r; };
+      const v = t[k];
+      if (typeof v !== 'function') return v;
+      if (COORD_METHODS.has(k)) return (...args) => { const r = v.apply(t, translate(k, args)); return r === t ? view : r; };
+      if (k === 'clone') return (...args) => v.apply(t, args);
+      return (...args) => { const r = v.apply(t, args); return r === t ? view : r; };
+    },
+    set(t, k, v) { t[k] = v; return true; },
+  });
+  return view;
+}
+
+export function pxPad(w, h, m, fn) {
+  const left = m.left || 0, top = m.top || 0, right = m.right || 0, bottom = m.bottom || 0;
+  const t = new Px(w + left + right, h + top + bottom);
+  fn(offsetView(t, left, top, w, h, true));
+  return t;
+}
 // hit flash used by the game: everything but ink turns milk
 
 // A buffer to a canvas in one ImageData write (a big sprite has ~20k pixels; fillRect per pixel is

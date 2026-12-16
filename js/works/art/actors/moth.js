@@ -2,7 +2,7 @@
 // chambered verdigris-and-bone spiral shell, pulsing brass ink-siphon, cyclopean astrolabe eye,
 // and six sinuous tentacles tipped with gilded calligraphy nibs.
 import { FOES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
-import { paint, put, box, cord, P, ink } from '../astra/cast.js';
+import { paint, paintPad, put, box, cord, P, ink } from '../astra/cast.js';
 import { drawSprite } from '../../../core/art.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { anim, poseFrame, stateProgress } from './pose-clock.js';
@@ -28,7 +28,7 @@ const clay = '#9e6b54',
 const W = 108,
   H = 92,
   X = 54,
-  Y = 44;
+  Y = 44, PAD = { top: 4 }, ANCHOR_Y = Y + PAD.top;
 const wave = [0, 1, 2, 1, 0, -1, -2, -1];
 
 // Pulsing brass propulsion siphon at the rear of the shell + drifting phosphor-jade ink-mist rings.
@@ -255,7 +255,7 @@ function nautilusFrame(state, i) {
   const bob = wave[i];
   const cy = Y + (spent ? 4 : Math.round(bob * (flutter ? 1.5 : 0.8)));
 
-  return paint(W, H, (b) => {
+  return paintPad(W, H, PAD, (b) => {
     // 1. Rear brass siphon + buoyant ink-vapor rings behind the shell.
     brassSiphon(b, X - 16, cy - 2, hot, spent, i);
     // 2. Back 3 tentacles emerging from under the shell.
@@ -334,7 +334,7 @@ FOES.wk_moth = (g, e) => {
   const i = poseFrame(e, state, MOTH_ANIM);
   const x = Math.round(e.x + e.w / 2),
     y = Math.round(e.y + e.h / 2);
-  put(g, mothSprite(state, i), x, y, (e.dir || 1) < 0, X, Y);
+  put(g, mothSprite(state, i), x, y, (e.dir || 1) < 0, X, ANCHOR_Y);
   if (e.hurtT > 0) {
     for (const d of [-1, 1]) cord(g, P.m, x + d * 9, y - 8, x + d * 3, y - 4, 2);
   }
@@ -450,12 +450,12 @@ FOES.wk_moth.dead = (g, e, world, t, { deadT }) => {
     fall = ENV_OPTS.reduceMotion ? 0 : k;
   const x = Math.round(e.x + e.w / 2),
     y = Math.round(e.y + e.h / 2);
-  const img = mothSprite('spent', 0);
+  const img = mothSprite('spent', 0), DH = img.height;
   g.save();
   g.globalAlpha *= 1 - k * k;
   for (const d of [-1, 1]) {
     const u = d < 0 ? 0 : X;
-    g.drawImage(img, u, 0, X, H, x - X + u + d * Math.round(16 * fall), y - Y + Math.round(22 * fall * fall), X, H);
+    g.drawImage(img, u, 0, X, DH, x - X + u + d * Math.round(16 * fall), y - ANCHOR_Y + Math.round(22 * fall * fall), X, DH);
   }
   for (let j = 0; j < 14; j++) {
     const a = (j * Math.PI) / 7,
@@ -467,4 +467,4 @@ FOES.wk_moth.dead = (g, e, world, t, { deadT }) => {
 };
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
-sheet('wk_moth', { group: 'foe', file: import.meta.url, hook: 'wk_moth', ...spriteSheet(mothSprite, { watch: 8, flutter: 8, seal: 8, burst: 8, spent: 8 }, { anchor: { x: 54, y: 44, base: 'center' } }) });
+sheet('wk_moth', { group: 'foe', file: import.meta.url, hook: 'wk_moth', ...spriteSheet(mothSprite, { watch: 8, flutter: 8, seal: 8, burst: 8, spent: 8 }, { anchor: { x: X, y: ANCHOR_Y, base: 'center' } }) });
