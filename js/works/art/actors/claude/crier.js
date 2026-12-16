@@ -5,6 +5,9 @@
 // flash whitens it.
 import { FOES, onInit } from '../../actors.js';
 import { P, paint, put, flashed, ink } from '../kit.js';
+import { ENV_OPTS } from '../../../../env/env.js';
+import { loopFrame } from '../../../../core/frames.js';
+import { EXTRA } from '../../../foes/extra-tuning.js';
 
 // --- the Voice in the Conduit ---------------------------------------------------------------------
 // The glass is translucent (the niche shows through it); what is inside is not, and it is cold: a
@@ -61,17 +64,21 @@ onInit(() => {
   C.hurt = flashed(conduit({ m: 2, h: 1, bub: 5 })).canvas();
 });
 
-const TELE = 0.6; // EXTRA.crier.telegraph (js/works/foes/extra.js)
-
 FOES.wk_crier = (g, e, world, t) => {
   if (!C) return false;
   const x = Math.round(e.x + e.w / 2), y = Math.round(e.y + e.h);
   if (e.hurtT > 0) { put(g, C.hurt, x, y, false, 13, 34); return true; }
-  const warn = Number.isFinite(e.fireT) && e.fireT < TELE && !(e.stunT > 0);
-  const ph = e.spawnX * 0.013, at = e.animT;
-  const m = warn ? Math.floor(at * 14) % 4 : Math.floor(at * 2.5 + ph) % 4;
-  const h = warn ? 1 : Math.floor(at * 0.5 + ph) % 2, bub = Math.floor(at * 3 + ph) % 6;
-  const dx = warn ? (Math.floor(at * 30) % 2 ? 1 : -1) : 0;
+  // The warning runs for the sim's own telegraph (EXTRA.crier.telegraph, ANIM-8), its frames on the
+  // telegraph's own clock so it always starts on its first frame (ANIM-1).
+  const tele = EXTRA.crier.telegraph;
+  const warn = Number.isFinite(e.fireT) && e.fireT < tele && !(e.stunT > 0);
+  const wt = tele - e.fireT, at = e.animT;
+  // The phase offset keeps a row of criers out of step; a crier made without a spawn point (an
+  // editor or test foe) still draws (SPRITE-9).
+  const ph = (Number.isFinite(e.spawnX) ? e.spawnX : Number.isFinite(e.x) ? e.x : 0) * 0.013;
+  const m = warn ? loopFrame(wt, 14, 4) : loopFrame(at + ph / 2.5, 2.5, 4);
+  const h = warn ? 1 : loopFrame(at + ph / 0.5, 0.5, 2), bub = loopFrame(at + ph / 3, 3, 6);
+  const dx = warn && !ENV_OPTS.reduceMotion && !ENV_OPTS.reduceFlashes ? (loopFrame(wt, 30, 2) ? 1 : -1) : 0;
   put(g, C.f[m * 12 + h * 6 + bub], x + dx, y, false, 13, 34);
   return true;
 };

@@ -3,6 +3,8 @@ import { FOES, FRAMES, onInit } from '../actors.js';
 import { paint, put, box, cord, P } from '../astra/cast.js';
 import { drawSprite } from '../../../core/art.js';
 import { ENV_OPTS } from '../../../env/env.js';
+import { wrapIndex } from '../../../core/frames.js';
+import { anim, poseFrame, stateProgress } from './pose-clock.js';
 
 const ink = '#120d21',
   plum = '#2b142d',
@@ -309,10 +311,11 @@ function drawSuspensionWeb(g, e, world, x, y, state) {
   box(g, hot ? P.m : gilt, topX - 1, topY, 3, 1);
 }
 
+// The aim and the volley play once over EXTRA.spindle.aim / .volley from their first frame.
+export const SPINDLE_ANIM = anim('spindle', { fps: { watch: 6, _: 11 }, once: { aim: 'aim', volley: 'volley' } });
 FOES.wk_spindle = (g, e, world) => {
   const state = e.stunT > 0 || e.grabbed ? 'spent' : e.state;
-  const fps = state === 'volley' ? 20 : state === 'aim' ? 14 : state === 'watch' ? 6 : 11;
-  const i = ENV_OPTS.reduceMotion ? 0 : Math.floor(e.animT * fps) % 8;
+  const i = poseFrame(e, state, SPINDLE_ANIM);
   const x = Math.round(e.x + e.w / 2),
     y = Math.round(e.y + e.h / 2);
   drawSuspensionWeb(g, e, world, x, y, state);
@@ -421,6 +424,7 @@ function drawSnapFlash(g, x, y, a, dt, crown) {
 }
 
 // Keep the Silk Snare, orbiting poised Loom Needles, and snap bursts visible even if the body is reskinned.
+FOES.wk_spindle.anim = SPINDLE_ANIM;
 FOES.wk_spindle.warning = (g, e) => {
   if ((e.state !== 'aim' && e.state !== 'volley') || e.stunT > 0 || e.grabbed) return;
   const still = ENV_OPTS.reduceMotion;
@@ -430,10 +434,10 @@ FOES.wk_spindle.warning = (g, e) => {
     ty = Math.round(e.aimY ?? cy + 32);
   const needles = e.needles || [];
   const frames = getNeedleFrames().enemy;
-  const nf = frames[still ? 0 : Math.floor(e.animT * 14) % frames.length];
+  const nf = frames[still ? 0 : wrapIndex(e.animT * 14, frames.length)];
 
   if (e.state === 'aim') {
-    const k = still ? 0.65 : Math.min(1, e.t / 0.56);
+    const k = still ? 0.65 : stateProgress(e, SPINDLE_ANIM);
     const u = still ? 1 : Math.min(1, e.t / 0.16);
     const ease = 1 - Math.pow(1 - u, 3);
     const drawK = still ? 0.6 : Math.max(0, (k - 0.25) / 0.75);

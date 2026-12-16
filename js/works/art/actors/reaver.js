@@ -4,6 +4,7 @@ import { FOES, FRAMES, onInit } from '../actors.js';
 import { paint, put, box, cord, P } from '../astra/cast.js';
 import { drawSprite } from '../../../core/art.js';
 import { ENV_OPTS } from '../../../env/env.js';
+import { anim, poseFrame, stateProgress } from './pose-clock.js';
 
 // Distinct District C Registry palette: abyssal ink, deep archive slate, verdigris jade, parchment bone, wax-seal crimson, brass/gold.
 const ink = '#0e141f',
@@ -335,10 +336,11 @@ onInit(() => {
   FRAMES.wk_reaver_crescent_returned = f.returned;
 });
 
+// The poise and the cleave play once over EXTRA.reaver.poise / .cleave from their first frame.
+export const REAVER_ANIM = anim('reaver', { fps: { stalk: 13, _: 7 }, once: { poise: 'poise', cleave: 'cleave' } });
 FOES.wk_reaver = (g, e) => {
   const state = e.stunT > 0 || e.grabbed ? 'recover' : e.state;
-  const fps = state === 'cleave' ? 20 : state === 'poise' ? 14 : state === 'stalk' ? 13 : 7;
-  const i = ENV_OPTS.reduceMotion ? 0 : Math.floor(e.animT * fps) % 8;
+  const i = poseFrame(e, state, REAVER_ANIM);
   const cx = Math.round(e.x + e.w / 2),
     bottom = Math.round(e.y + e.h);
   put(g, reaverSprite(state, i), cx, bottom, e.dir < 0, X, Y);
@@ -348,6 +350,7 @@ FOES.wk_reaver = (g, e) => {
   return true;
 };
 
+FOES.wk_reaver.anim = REAVER_ANIM;
 // Silky-smooth cubic ease-out Archivist Seal-Arc telegraph + Cleave slash arc (persists even if reskinned).
 FOES.wk_reaver.warning = (g, e) => {
   if ((e.state !== 'poise' && e.state !== 'cleave') || e.stunT > 0 || e.grabbed) return;
@@ -357,7 +360,7 @@ FOES.wk_reaver.warning = (g, e) => {
     bottom = Math.round(e.y + e.h);
 
   if (e.state === 'poise') {
-    const k = still ? 0.65 : Math.min(1, e.t / 0.55);
+    const k = still ? 0.65 : stateProgress(e, REAVER_ANIM);
     const u = still ? 1 : Math.min(1, e.t / 0.16);
     const ease = 1 - Math.pow(1 - u, 3);
     const hot = k > 0.74;
@@ -401,9 +404,10 @@ FOES.wk_reaver.warning = (g, e) => {
     box(g, ink, gx - 2, gy - 2, 5, 5);
     box(g, hot ? P.m : mist, gx - 1, gy - 1, 3, 3);
     g.restore();
-  } else if (e.state === 'cleave' && e.t < 0.22) {
-    // Blinding razor Ink-Crescent cleave arc sweeping in front of the Reaver!
-    const k = e.t / 0.22;
+  } else if (e.state === 'cleave') {
+    // Blinding razor Ink-Crescent cleave arc sweeping in front of the Reaver, for as long as the
+    // cleave can hit (EXTRA.reaver.cleave, ANIM-8).
+    const k = stateProgress(e, REAVER_ANIM);
     const r = Math.round(28 + k * 14);
     g.save();
     g.globalAlpha *= 1 - k * 0.85;

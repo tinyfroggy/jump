@@ -1,19 +1,26 @@
 import { FOES } from '../../../chapter/enemies.js';
+import { EXTRA } from '../../foes/extra-tuning.js';
+import { wrapIndex, onceFrame } from '../../../core/frames.js';
 
 const positive = value => Number.isFinite(value) && value > 0 ? value : 0;
 
+export const SALVAGER_WINDUP = [11, 12];
+export const SALVAGER_IDLE = [10, 13];
 export function salvagerPose(e, reduced = false) {
   if (positive(e.hurtT) || positive(e.stunT)) return 8;
   // The Works hunter's tells (js/chapter/enemies.js): the alert snap-round and the locked
   // windup hold still-body frames; the lunge itself uses the tucked airborne frame.
   if (e.state === 'charge') return 9;
-  if (e.state === 'windup') return reduced ? 11 : 11 + Math.floor(positive(e.animT) * 10) % 2;
+  // The windup shakes between 11 and 12 on its own state clock (stateT restarts with the state),
+  // so it always opens on 11 (ANIM-1). Frames 11 and 12 belong to the windup alone: a salvager
+  // that merely stops breathes on 10 and 13, so stopping never looks like the tell (ANIM-10).
+  if (e.state === 'windup') return reduced ? 11 : 11 + wrapIndex(positive(e.stateT) * 10, 2);
   if (e.state === 'alert') return 10;
   if (!e.grounded) return 9;
   if (Math.abs(e.vx || 0) > 2) {
-    return reduced ? 0 : Math.floor(positive(e.animT) * 14) % 8;
+    return reduced ? 0 : wrapIndex(positive(e.animT) * 14, 8);
   }
-  return reduced ? 10 : 10 + Math.floor(positive(e.animT) * 2) % 4;
+  return reduced ? 10 : SALVAGER_IDLE[wrapIndex(positive(e.animT) * 2, SALVAGER_IDLE.length)];
 }
 
 export function trackerPose(e, player, reduced = false) {
@@ -26,7 +33,7 @@ export function trackerPose(e, player, reduced = false) {
   const chase = !!player && Math.hypot(dx, dy) < rules.aggro
     && Math.hypot(e.x - homeX, e.y - homeY) < rules.leash;
   const start = chase ? 8 : 0;
-  return start + (reduced ? 0 : Math.floor(positive(e.animT) * (chase ? 14 : 8)) % 8);
+  return start + (reduced ? 0 : wrapIndex(positive(e.animT) * (chase ? 14 : 8), 8));
 }
 
 // The sentry's real timing (js/chapter/enemies.js): `fireT` starts at 0.6 * interval and only counts
@@ -55,14 +62,15 @@ export function eyePose(e, reduced = false) {
 // cycle; one gallop cycle covers its gather/extend pair of plants).
 export const HOUND_WALK_STRIDE = 18; // px per full 6-frame diagonal cycle
 export const HOUND_GALLOP_STRIDE = 36; // px per full 4-frame gallop cycle
-export const HOUND_CROUCH_TIME = 0.55; // mirrors EXTRA.hound.crouch in js/works/foes/extra.js
+// The crouch telegraph lasts the sim's own EXTRA.hound.crouch (read when drawn, never copied: ANIM-8).
+export const houndCrouchTime = () => EXTRA.hound.crouch;
 const HOUND_MOVE_EPS = 4; // px/s below this the feet are planted
 
 const houndTravel = e => {
   const cx = (Number.isFinite(e.x) ? e.x : 0) + (Number.isFinite(e.w) ? e.w : 30) / 2;
   return (e.dir < 0 ? -1 : 1) * cx;
 };
-const strideFrame = (travel, stride, frames) => ((Math.floor(travel / (stride / frames)) % frames) + frames) % frames;
+const strideFrame = (travel, stride, frames) => wrapIndex(travel / (stride / frames), frames);
 
 // Returns { state, frame } for actors/hound.js houndSprite. Reduced motion keeps the pose family
 // (idle, gallop extension, deep crouch, falling leap) and freezes only the phase.
@@ -71,8 +79,7 @@ export function houndPose(e, reduced = false) {
   if (positive(e.stunT) > 0 || e.grabbed) return { state: 'recover', frame: 0 };
   if (e.state === 'crouch') {
     if (reduced) return { state: 'crouch', frame: 3 };
-    const p = Math.min(1, Math.max(0, positive(e.t) / HOUND_CROUCH_TIME));
-    return { state: 'crouch', frame: Math.min(7, Math.floor(p * 8)) };
+    return { state: 'crouch', frame: onceFrame(positive(e.t), houndCrouchTime(), 8) };
   }
   if (e.state === 'rush') {
     return { state: 'gallop', frame: reduced ? 2 : strideFrame(houndTravel(e), HOUND_GALLOP_STRIDE, 4) };
@@ -81,10 +88,11 @@ export function houndPose(e, reduced = false) {
     return { state: 'leap', frame: reduced ? 1 : (e.vy || 0) < 0 ? 0 : 1 };
   }
   if (e.state === 'recover') {
-    return { state: 'recover', frame: reduced ? 0 : Math.floor(positive(e.animT) * 2) % 4 };
+    // On the recovery's own clock: it always gets up from its first frame (ANIM-1).
+    return { state: 'recover', frame: reduced ? 0 : wrapIndex(positive(e.t) * 2, 4) };
   }
   if (Math.abs(e.vx || 0) > HOUND_MOVE_EPS) {
     return { state: 'walk', frame: reduced ? 0 : strideFrame(houndTravel(e), HOUND_WALK_STRIDE, 6) };
   }
-  return { state: 'idle', frame: reduced ? 0 : Math.floor(positive(e.animT) * 2) % 4 };
+  return { state: 'idle', frame: reduced ? 0 : wrapIndex(positive(e.animT) * 2, 4) };
 }

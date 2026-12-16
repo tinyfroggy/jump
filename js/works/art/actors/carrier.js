@@ -1,6 +1,8 @@
 // A porter with no body left between their wrists. The palms part to offer the spring.
 import { FOES, onInit } from '../actors.js';
 import { FOES as rules } from '../../../chapter/enemies.js';
+import { ENV_OPTS } from '../../../env/env.js';
+import { clampIndex } from '../../../core/frames.js';
 import { paint, box, P, poses, show, remains } from '../astra/cast.js';
 
 function cable(g, level, x, y) {
@@ -35,7 +37,8 @@ FOES.wk_carrier = (g, e, world, t, life) => {
   const x = e.x + e.w / 2, y = e.y + e.h / 2, p = world.player;
   cable(g, world.level, Math.round(x), Math.round(y) - 9);
   const near = p && Math.hypot(p.x + p.w / 2 - x, p.y + p.h / 2 - y) <= rules.pod.reach;
-  return show(g, frames, (near ? 4 : 0) + Math.round(1.5 + 1.5 * Math.sin(e.animT * 2.4)), e, y, 12, life, false);
+  const i = ENV_OPTS.reduceMotion ? 0 : clampIndex(Math.round(1.5 + 1.5 * Math.sin(e.animT * 2.4)), 4);
+  return show(g, frames, (near ? 4 : 0) + i, e, y, 12, life, false);
 };
 onInit(() => {
   frames = poses(8, porter);

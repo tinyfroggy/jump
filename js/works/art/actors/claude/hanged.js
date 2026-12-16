@@ -18,6 +18,7 @@
 // skips dead foes): see the hook request in dist/mv04/notes/actors.md.
 import { FOES, onInit } from '../../actors.js';
 import { P, paint, flashed, put, box, ink, gold, milk } from '../kit.js';
+import { clampIndex } from '../../../../core/frames.js';
 
 const W = 28, H = 46, CX = 14, CY = 18; // CY: sack centre = hitbox centre
 
@@ -98,7 +99,7 @@ FOES.wk_hanged = (g, e, world) => {
     }
   }
   // swell follows the sim's own breathing (y = spawnY + sin(animT*2.4)*1.5)
-  const s = Math.sin(e.animT * 2.4), k = Math.max(0, Math.min(3, Math.round((s + 1) * 1.5)));
+  const s = Math.sin(e.animT * 2.4), k = clampIndex(Math.round((s + 1) * 1.5), 4);
   const ready = e.state === 'shiver' || e.state === 'fall' || e.state === 'low';
   const img = e.hurtT > 0 ? F.hurt : (ready ? F.ready : F.idle)[k];
   put(g, img, x, y, false, CX, CY);

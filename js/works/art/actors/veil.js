@@ -3,6 +3,7 @@
 import { FOES } from '../actors.js';
 import { paint, P, put, box, cord } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
+import { anim, poseFrame, stateProgress } from './pose-clock.js';
 
 const ink = '#110e21', plum = '#2b172e', wine = '#541f39', red = '#96334a', rose = '#df6657';
 const tar = '#152235', teal = '#235062', glass = '#438587', frost = '#95c2aa';
@@ -153,14 +154,17 @@ export function veilSprite(state, i) {
   return frames.get(key);
 }
 
+// The mark plays once over EXTRA.veil.mark from its first frame; the dive (it ends where it lands)
+// loops on its own clock from its first frame.
+export const VEIL_ANIM = anim('veil', { fps: { watch: 6, _: 12 }, once: { mark: 'mark' }, local: { dive: 12 } });
 FOES.wk_veil = (g,e,world,t) => {
   const still = ENV_OPTS.reduceMotion, stunned = e.stunT > 0 || e.grabbed;
   const state = stunned ? 'spent' : e.state;
-  const i = still ? 0 : Math.floor(e.animT * (state === 'watch' ? 6 : 12)) % 8;
+  const i = poseFrame(e, state, VEIL_ANIM);
   const x = Math.round(e.x+e.w/2), y = Math.round(e.y+e.h/2);
   if (state === 'mark') {
     const tx = Math.round(e.targetX), ty = Math.round(e.targetY);
-    const k = still ? 0 : Math.max(0,1-e.t/.65);
+    const k = still ? 0 : 1 - stateProgress(e, VEIL_ANIM);
     const r = Math.round(6+8*k);
     cord(g, '#ff723c86', x, y, tx, ty);
     // Inward-pointing thorns converge on the fixed intercept, never on the hero.
@@ -188,6 +192,7 @@ FOES.wk_veil = (g,e,world,t) => {
   return true;
 };
 
+FOES.wk_veil.anim = VEIL_ANIM;
 // The frame splits at the sternum. Both halves fall away from the empty halo.
 FOES.wk_veil.dead = (g, e, world, t, { deadT }) => {
   if (deadT >= .38) return true;

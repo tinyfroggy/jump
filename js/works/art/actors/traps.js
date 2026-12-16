@@ -11,6 +11,7 @@ import { px, bake, ink, IRON, BRASS, WOOD, NIGHT, FIRE, VIOL, gold, milk, fire, 
 import { TILE } from '../../../config.js';
 import { TRAP_RULES, bandHeight, metronomeAngle, lanternPos } from '../../world/traps.js';
 import { ENV_OPTS } from '../../../env/env.js';
+import { wrapIndex } from '../../../core/frames.js';
 
 const GLASS = ['#1b2c3a', '#2c4a5c', '#4f7d8c', '#8fc3c6', '#d9f4ee'];
 const BRONZE = ['#1e1222', '#3b2230', '#6a3c34', '#9c6438', '#cf9a4c', '#f6d98e'];
@@ -184,7 +185,7 @@ PROPS.trap = (g, world, tr, t) => {
       g.beginPath(); g.moveTo(s.x + 0.5, s.y); g.lineTo(p.x + 0.5, p.y); g.stroke();
       g.fillStyle = BRASS[3];
       g.fillRect(Math.round(s.x) - 2, s.y - 1, 5, 3);
-      put(g, fr.lantern[Math.floor(T * 8) % N.lantern], p.x, p.y, false, 10, 0);
+      put(g, fr.lantern[wrapIndex(T * 8, N.lantern)], p.x, p.y, false, 10, 0);
     }
     if (s.kind === 'bell') {
       // the chain from the ceiling, then the bell; it swings when it tolls

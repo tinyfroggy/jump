@@ -2,6 +2,7 @@
 import { FOES } from '../actors.js';
 import { paint, put, box, cord, P } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
+import { anim, poseFrame, stateProgress } from './pose-clock.js';
 
 const ink = '#130e22',
   iron = '#242e3e',
@@ -305,10 +306,12 @@ export function censerSprite(state, i) {
   return cache.get(key);
 }
 
+// The wind-up hoists the censer over EXTRA.censer.windup and the swing sweeps over its swing time,
+// both from their first frame (pose-clock.js); stalking and swaying loop on animT.
+export const CENSER_ANIM = anim('censer', { fps: { watch: 6, _: 11 }, once: { windup: 'windup', swing: 'swing' } });
 FOES.wk_censer = (g, e) => {
   const state = e.stunT > 0 || e.grabbed ? 'recover' : e.state;
-  const fps = state === 'swing' ? 24 : state === 'windup' ? 14 : state === 'watch' ? 6 : 11;
-  const i = ENV_OPTS.reduceMotion ? 0 : Math.floor(e.animT * fps) % 8;
+  const i = poseFrame(e, state, CENSER_ANIM);
   const cx = Math.round(e.x + e.w / 2),
     bottom = Math.round(e.y + e.h);
   put(g, censerSprite(state, i), cx, bottom, e.dir < 0);
@@ -318,13 +321,14 @@ FOES.wk_censer = (g, e) => {
   return true;
 };
 
+FOES.wk_censer.anim = CENSER_ANIM;
 // Keep the sweep-arc & twin-orb telegraph visible even over a custom editor reskin.
 FOES.wk_censer.warning = (g, e) => {
   if (e.state !== 'windup' || e.stunT > 0 || e.grabbed) return;
   const d = e.dir,
     cx = Math.round(e.x + e.w / 2),
     bottom = Math.round(e.y + e.h);
-  const k = ENV_OPTS.reduceMotion ? 0.5 : Math.min(1, e.t / 0.65);
+  const k = ENV_OPTS.reduceMotion ? 0.5 : stateProgress(e, CENSER_ANIM);
   // Sweeping danger-arc outline in front of the Warden.
   for (let j = 0; j < 5; j++) {
     const a = -1.15 + j * 0.42;

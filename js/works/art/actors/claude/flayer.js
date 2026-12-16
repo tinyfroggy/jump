@@ -15,6 +15,8 @@
 // loupe goes dark). The spine tail is drawn live, trailing away from the motion.
 import { FOES, onInit } from '../../actors.js';
 import { P, paint, flashed, put, box, ink, fire } from '../kit.js';
+import { wrapIndex } from '../../../../core/frames.js';
+import { EXTRA } from '../../../foes/extra-tuning.js';
 
 const W = 34, H = 28, CX = 16, CY = 8; // CY: head centre = hitbox centre
 
@@ -81,8 +83,8 @@ onInit(() => {
   F = { beat: base.map(b => b.canvas()), stun: tracker(0, true).canvas(), hurt: flashed(base[1]).canvas() };
 });
 
-// EXTRA.flayer.aggro (js/works/foes/extra.js), copied so the art never imports the simulation
-const AGGRO = 140;
+// EXTRA.flayer.aggro (js/works/foes/extra.js), read from the simulation's own tuning (ANIM-8).
+const aggro = () => EXTRA.flayer.aggro;
 
 // The spine tail: six vertebrae trailing away from the motion, swaying.
 function tail(g, e, x, y, t) {
@@ -113,7 +115,7 @@ FOES.wk_flayer = (g, e, world) => {
   const x = e.x + e.w / 2, y = e.y + e.h / 2, t = e.animT;
   const stun = (e.stunT > 0 || e.state === 'spent') && e.hurtT <= 0;
   tail(g, e, x, y, t);
-  const img = e.hurtT > 0 ? F.hurt : stun ? F.stun : F.beat[Math.floor(t * 8) % 4];
+  const img = e.hurtT > 0 ? F.hurt : stun ? F.stun : F.beat[wrapIndex(t * 8, 4)];
   put(g, img, x, y, false, CX, CY);
   if (e.hurtT > 0) return true;
   // the loupe: a pupil that turns to the player, on fire within the aggro radius
@@ -125,10 +127,10 @@ FOES.wk_flayer = (g, e, world) => {
   if (p) {
     const dx = p.x + p.w / 2 - x, dy = p.y + p.h / 2 - y, d = Math.hypot(dx, dy);
     if (d > 4) { ux = Math.round(dx / d * 1.2); uy = Math.round(dy / d * 1.2); }
-    hot = d < AGGRO || e.state === 'stare' || e.state === 'lunge';
+    hot = d < aggro() || e.state === 'stare' || e.state === 'lunge';
   }
   box(g, P.l, gx, gy, 1, 1);
   box(g, hot ? fire : P.c, gx + 1 + ux, gy + 1 + uy, 1, 1);
-  if (hot && Math.floor(t * 6) % 3) box(g, P.h, gx + 1 + ux, gy + 1 + uy, 1, 1);
+  if (hot && wrapIndex(t * 6, 3)) box(g, P.h, gx + 1 + ux, gy + 1 + uy, 1, 1);
   return true;
 };
