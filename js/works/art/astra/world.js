@@ -186,6 +186,32 @@ function drawSliced(g, img, destX, destY, viewX, viewY, viewW = 480, viewH = 270
   if (ex > sx && ey > sy) g.drawImage(img, sx, sy, ex - sx, ey - sy, destX + sx, destY + sy, ex - sx, ey - sy);
 }
 
+// Foreground scenery sprites for the generic astra room front(): each lintel corner and roof
+// icicle is painted once into a small transparent canvas (opaque pen strokes) and blitted at its
+// integer room position every frame instead of issuing hundreds of fillRects per frame (PLAY-5).
+let FRONT_ART = null;
+function frontArt() {
+  if (FRONT_ART) return FRONT_ART;
+  const shade = '#090c1d';
+  const corner = makeCanvas(48, 48);
+  {
+    const { line, box } = pen(corner.getContext('2d'));
+    line(shade, 8, 8, 39, 39, 8);
+    line('#242540', 2, 8, 35, 35, 8);
+    box(shade, 14, 14, 19, 19);
+    box('#303049', 17, 17, 12, 12);
+    box(shade, 19, 19, 8, 8);
+  }
+  const roof = makeCanvas(28, 14);
+  {
+    const { shape, box } = pen(roof.getContext('2d'));
+    shape('#090d1c', 0, 0, 26, 0, 18, 10, 10, 13, 0, 10);
+    box('#27253a', 4, 4, 13, 2);
+  }
+  FRONT_ART = { corner, roof };
+  return FRONT_ART;
+}
+
 function foundry({ box, oval, line, shape }, w, h, r, seed) {
   box(r[0], 0, 0, w, h);
   for (let x = ((seed * 31) % 111) - 114; x < w + 127; x += 236) {
@@ -663,22 +689,15 @@ export function room(draw, animate, sky, bridge, opaqueWall = null) {
     },
     front(g, f, { corners }) {
       if (f.opts.detail === 'low' || detailedIntake(f)) return;
-      const { box, shape, line } = pen(g),
+      const { box } = pen(g),
         { width: w, height: h } = f.level;
+      const art = frontArt();
       for (const [x, y] of corners) {
         if (x < f.cam.x - 48 || x > f.cam.x + 480 || y < f.cam.y - 48 || y > f.cam.y + 270) continue;
-        const shade = '#090c1d';
-        line(shade, 8, x + 8, y + 39, x + 39, y + 8);
-        line('#242540', 2, x + 8, y + 35, x + 35, y + 8);
-        box(shade, x + 14, y + 14, 19, 19);
-        box('#303049', x + 17, y + 17, 12, 12);
-        box(shade, x + 19, y + 19, 8, 8);
+        g.drawImage(art.corner, x, y);
       }
       for (let i = 0; i < w; i += 96)
-        if (f.grid.solid(i / 16, 0) && f.grid.solid(i / 16 + 1, 0)) {
-          shape('#090d1c', i, 0, i + 26, 0, i + 18, 10, i + 10, 13, i, 10);
-          box('#27253a', i + 4, 4, 13, 2);
-        }
+        if (f.grid.solid(i / 16, 0) && f.grid.solid(i / 16 + 1, 0)) g.drawImage(art.roof, i, 0);
       for (let i = 0; i < w; i += 48) if (f.grid.solid(i / 16, f.grid.rows - 1)) box('#090d1c', i, h - 6, 16, 6);
     },
   };
