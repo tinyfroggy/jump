@@ -292,6 +292,7 @@ A task gets one role. The **Lead** may split a large task into several role task
 
 ### Artist (drawings and visual direction)
 
+- **Skill:** read `.agents/skills/jump-enemy-art/SKILL.md` before drawing or exporting cast art; its offline exporter covers every actor's states and frames (JSON + PNGs + Art Editor import).
 - **Owns:**
   - drawings made in the Art editor (saved into `custom-data.js`);
   - sprite code in `js/sprites/` and `js/works/b3/`.

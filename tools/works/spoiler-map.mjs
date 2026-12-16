@@ -1,6 +1,6 @@
 // The Unending Works: spoiler map (every room, every item, every gate) and a spoiler-free outline.
 //
-//   PORT=8081 node tools/serve.mjs &   (only used as a canvas: nothing is loaded from the game)
+//   PORT=8080 node tools/serve.mjs &   (only used as a canvas: nothing is loaded from the game)
 //   PLAYWRIGHT_CORE=/path/to/playwright-core node tools/works/spoiler-map.mjs [--scale 6]
 //
 // Drawn from the game's own data, nothing hand-placed: the tile maps (js/works/room-maps.js MAPS)

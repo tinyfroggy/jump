@@ -12,7 +12,7 @@ write simulation state.
 | District painters, palettes and motifs | `districts/<name>.js` | imported by the rooms |
 | Enemies, NPCs, Registrar, props | `actors/*.js`, registered in `actors.js` | `FOES`, `BOSSES`, `PROPS`, `FRAMES` |
 | Tile access | `grid.js` | `f.grid` |
-| Wiring (do not edit casually) | `../look.js`, `../../render/renderer.js` | |
+| Wiring (do not edit casually) | `../view/look.js`, `../../render/renderer.js` | |
 
 A room whose module is `null` keeps its pre-MV-04 environment. B6 (`rooms/B6.js`) routes to B3
 and must stay pixel-identical.
@@ -101,9 +101,9 @@ file documents its full API at the top.
 ## Seeing your work
 
 ```
-PORT=8081 node tools/serve.mjs &     # once, from the worktree root
+PORT=8080 node tools/serve.mjs &     # once, from the worktree root (same default as npm start)
 PLAYWRIGHT_CORE=/path/to/node_modules/playwright-core \
   node tools/works/art/shots.mjs A1,A2 --out dist/mv04/shots/<you>
 ```
 
-This writes the native 480x270 frame and a x3 enlargement of every camera cell, plus `whole.png`, the room stitched at native scale. Pass `--hud` for HUD screenshots. To see the room in the browser, open `http://127.0.0.1:8081/?works=new&noscene&room=A2`.
+This writes the native 480x270 frame and a x3 enlargement of every camera cell, plus `whole.png`, the room stitched at native scale. Pass `--hud` for HUD screenshots. To see the room in the browser, open `http://127.0.0.1:8080/?works=new&noscene&room=A2`. For actor sheets use `node tools/works/art/sprite-sheet.mjs <actor>` (strips, sheets, GIFs, hitbox overlay, lint; no browser needed) and `node tools/works/art/lint.mjs` for the cast lint.

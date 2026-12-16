@@ -4,6 +4,7 @@ When adding a new enemy `<stem>` with kind `wk_<stem>` and room glyph `<ch>` (pi
 
 1. **Sprite & render module**: `js/works/art/actors/<stem>.js`
    - Export `<stem>Sprite(state, i)` backed by a `Map` cache.
+   - Register its sprite sheet for the art tools (`sheet('wk_<stem>', { group: 'foe', file: import.meta.url, hook: 'wk_<stem>', ...spriteSheet(<stem>Sprite, STATES) })` from `../actors.js`) so `tools/works/art/sprite-sheet.mjs`, `lint.mjs` and the exporter see every state.
    - Register `FOES.wk_<stem> = (g, e, world, t) => { ... return true; }`.
    - Register `FOES.wk_<stem>.warning = (g, e) => { ... }` if it draws world-space telegraphs.
    - Register `FOES.wk_<stem>.dead = (g, e, world, t, { deadT }) => { ... return true; }`.
@@ -19,7 +20,7 @@ When adding a new enemy `<stem>` with kind `wk_<stem>` and room glyph `<ch>` (pi
 3. **Room glyph & editor registration**:
    - `js/works/foes/roles.js`: add `<ch>: 'wk_<stem>'` to `FOE_OF`, add `'wk_<stem>'` to `EXTRA_KINDS` (and `<ch>` to `AIR_FOES` + `AIR_CENTRED` if aerial).
    - `js/sprites/works.js`: add compact fallback/editor icon `window.SPRITES.wk_<stem>`.
-   - `editor/common.js`: add `wk_<stem>: '<Display Name>'` to `FOE_KINDS` and `<ch>: { name, group: 'foe', sprite: 'wk_<stem>', color, air? }` to `GLYPHS`.
+   - `editor/shared/common.js`: add `wk_<stem>: '<Display Name>'` to `FOE_KINDS` and `<ch>: { name, group: 'foe', sprite: 'wk_<stem>', color, air? }` to `GLYPHS`.
    - `tools/works/custom-apply.mjs`: append `<ch>` to `BASE_GLYPHS` and add `<ch>: [w, h]` to `GROUND_BODIES` (or `AIR_BODIES`).
    - `tools/works/author-works.mjs`: add room placement in `AUTHORED` and regenerate `js/works/room-maps.js`.
 

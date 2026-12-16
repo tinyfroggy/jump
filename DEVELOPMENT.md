@@ -15,7 +15,7 @@ Since 2026-12-13, `main` is **JUMP · The Unending Works**, the Metroidvania, wi
 
 - `main` keeps the original game's history: the merge 7e1393f has both lines as parents and takes the Works' files.
 - A fix the original game also needs is cherry-picked onto a branch made from `original` (`git cherry-pick -x`), never merged.
-- Remote: `origin` is the private GitHub repository. Tags, experiment branches, delivery ZIPs and review media stay local.
+- Remote: `origin` is the public GitHub repository (https://github.com/tinyfroggy/jump). Tags, experiment branches, delivery ZIPs and review media stay local.
 
 ## Run
 
@@ -31,7 +31,7 @@ Each port is its own origin, so saves and settings never mix. In the Works, all 
 
 ## Developer tools
 
-With the dev server running, open http://127.0.0.1:8080/editor/ (or your port). That is **JUMP Studio**: every editor in one window, with a rail of workspaces on the left (Alt+1 to Alt+7), one search for everything (Ctrl+K), one save light and one Play button, which opens the game beside the editors and reloads it on every save. How it is built is in `editor/README.md`.
+With the dev server running, open http://127.0.0.1:8080/editor/ (or your port). That is **JUMP Studio**: every editor in one window, with a rail of workspaces on the left (Alt+1 to Alt+7), one search for everything (Ctrl+K), one save light and one Play button, which opens the game beside the editors and reloads it on every save. How it is built is in `editor/README.md`. Every tool tree and entry point (current and historical) is listed in `tools/README.md`.
 
 - **Home**: what to make, what you have made, recent work, sharing.
 - **Library** (`editor/library/`): everything in the game (its enemies, bosses and mini bosses, trap machines and hazard tiles, people, hero poses, blocks, items, room pieces, weapons and other art) and everything you made, with the rooms each is used in. Pick one to place it in a room, make your own copy, or redraw it in the game.
@@ -45,6 +45,7 @@ With the dev server running, open http://127.0.0.1:8080/editor/ (or your port). 
   - **Animation by state:** frames can be tagged `idle`, `move`, `windup`, `attack` and `hurt` (`tags: { move: [1, 3] }`), and each frame can have its own time in ms (`durations`). The game picks the run from what the enemy or boss is doing (`js/works/custom/art-anim.js`). A drawing without tags plays exactly as before.
   - **Tools:** select, move, copy and paste (S, Ctrl+C/X/V), a shade brush (D), pixel-perfect lines, an ink outline, Shift+fill to recolour everywhere, edit all frames at once, a silhouette check (H), onion skin both ways, colour ramps and the B3 palette. The pure drawing logic is `editor/art/art-logic.js`.
   - **Preview:** at game scale beside the hero, on the game's backgrounds, with the enemy's body box.
+  - **Cast art skill:** `.agents/skills/jump-enemy-art/` explains the cast drawing workshop, wiring checklist and `scripts/export.mjs` (exports any actor's states/frames as Art Editor JSON + PNGs offline, no browser or server needed).
 - **Characters › Enemies, Bosses, Hero** (`editor/enemies/`, `editor/bosses/`, and the Art editor's hero kit): how a drawn enemy moves and fights, boss phases and moves, and every pose of the player on one page.
 - **Writing** (`editor/texts/`): every sign, lore plate and line, previewed in the game's own text box.
 - **Play data** (`editor/play-data/`): see *Play data* below.
@@ -84,8 +85,10 @@ New drawings start at the game's own sizes (`KINDS` in `editor/shared/common.js`
 ## Test
 
 ```
-npm run check                            # everything below, on a clean copy of the last commit (run before every push)
+npm run check                            # everything below, on a clean copy of the last commit (run before every push); prints the slowest test files with their durations
 npm test                                 # the whole suite (tests/README.md says where each test lives)
+npm run test:fast                        # inner loop: every test except the six slow files; NOT a substitute for npm run check
+npm run test:editor                      # one area lane; also test:engine and test:works
 node --test tests/works/foes/            # one area; or one file: node --test tests/works/foes/hound.test.mjs
 node tools/works/door-audit.mjs          # Works: every boss gate and shutter sealed while shut (exit 0)
 node tools/works/room-ids.mjs            # no new room id is on main or added by an older open PR
@@ -93,11 +96,12 @@ node tools/works/room-ids.mjs            # no new room id is on main or added by
 
 Browser checks run in headless Chromium. Set `PLAYWRIGHT_CORE=/path/to/node_modules/playwright-core` and start the game's server first:
 
-- **Works (`main`):** these use http://127.0.0.1:8081/ (`PORT=8081 node tools/serve.mjs`). Set `JUMP_URL` to use another address.
+- **Works (`main`):** these use http://127.0.0.1:8080/ (`PORT=8080 node tools/serve.mjs`, same as `npm start`). Set `JUMP_URL` to use another address. `record.mjs` needs ffmpeg for video (first-time setup in `AGENTS.md` lists it; `--gif` writes a GIF with the built-in encoder).
   - `node tools/works/browser-smoke.mjs` loads the page as a player gets it.
   - `node tools/works/run-routes.mjs` runs the route bots from a fresh save.
   - `node tools/works/reach.mjs` runs reachability with the real physics.
   - `node tools/works/perf.mjs` measures frame cost per room.
+  - `node tools/works/pr-pictures.mjs <room|actor|kind> [--clip <name>]` renders before/after PR pictures (and optional GIF) in one command.
 - **The original game (`original`):** `node tools/chapter/browser-smoke.mjs` uses http://127.0.0.1:8080/.
 
 Generated output goes to `dist/`, which is ignored by git. Do not commit generated media or ZIPs.
@@ -144,5 +148,5 @@ Art Lab code is never merged into a production branch. Production-relevant parts
 
 - **The original game (`original`)** keeps its M4 / M4.1 visual identity and HUD C.
 - **The Unending Works** uses **B3 · The Lower Jaw** wherever finished B3 art exists: the hero, the Runner, the Palm/Lookout, orbs, rivets, levers, and the Counterweight chamber (B6) with its boss. Everything else keeps the Works art. See `js/works/b3/README.md`.
-- **New drawing by agents is done by Astra 6.3** (Codex `gpt-6.3-astra`, medium effort), never Sol 6.2. Contributors may also draw by hand in the Art editor. Rolling B3 out to more rooms or enemies is new art and needs its own brief.
+- **B3 rollout / protected B3 art is Astra 6.3 work.** Rolling B3 out to more rooms or enemies, or replacing protected B3 art, is new art drawn by Astra 6.3 (Codex `gpt-6.3-astra`, medium effort), never Sol 6.2, under its own brief. Any agent or contributor may draw new actors, reskins and Art editor drawings in this style (with owner review; see AGENTS.md), and may export/review cast art with `.agents/skills/jump-enemy-art/`.
 - Nothing from the Works (B3, rooms, systems, HUD, title) is added to the original game on `original`.

@@ -1,8 +1,9 @@
 # Tests: where they live
 
 `npm test` runs every `*.test.mjs` under `tests/` with `node --test` (no framework, no install).
-Run one area while you work: `node --test tests/works/foes/`, or one file: `node --test tests/works/foes/hound.test.mjs`.
-`npm run check` runs all of them on a clean copy of your last commit (see `AGENTS.md` › Workflow).
+Run one area while you work: `node --test tests/works/foes/`, `npm run test:editor`, or one file: `node --test tests/works/foes/hound.test.mjs`.
+`npm run test:fast` is the inner loop (all tests except the six slow files; not a gate).
+`npm run check` runs all of them on a clean copy of your last commit (see `AGENTS.md` › Workflow) and prints the slowest files with their durations.
 
 ```
 tests/
@@ -31,7 +32,7 @@ tests/
 
 - **A test goes where the code it tests lives.** A Works foe's test is `tests/works/foes/<name>.test.mjs`,
   a room's is `tests/works/world/…` (or `art/` for its animation), an editor page's is `tests/editor/`.
-- **Name it for what it tests, not for the folder:** `foes/hound.test.mjs`, not `foes/hound.test.mjs`.
+- **Name it for what it tests, not for the folder:** `foes/hound.test.mjs`, not `foes/foes.test.mjs`.
 - **Helpers live in `support/`** and end in `.mjs`, not `.test.mjs`. Import them as
   `../../support/works-kit.mjs` (from `tests/works/<area>/`) or `../support/harness.mjs` (from `tests/engine/`).
 - **Imports reach the game with `../../../js/…`** from `tests/works/<area>/`, `../../js/…` from
