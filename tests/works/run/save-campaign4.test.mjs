@@ -104,7 +104,10 @@ test('S4-2: a rest standing on a crumbling tile is rejected like a mid-air rest'
   const t = makeSim('flat');
   const run = works.startWorks(t.world, 'continue', { skipScene: true });
   assert.equal(run.roomId, 'A1', 'the crumble rest falls back to the wake point');
-  assert.equal(run.rest.room, 'A1', 'the rejected rest is healed in the saved record too');
+  // S7-1: a rest this world cannot mint is dropped at load (rest: null means the wake
+  // point on every spawn path), so the rejected rest is gone from the saved record too.
+  assert.equal(run.rest, null, 'the rejected rest is dropped, so respawns use the wake point');
+  assert.equal(JSON.parse(LS.getItem(KEY)).rest, null, 'the rejected rest is not re-persisted');
   t.step(300);
   assert.equal(run.deaths, 0, 'no death at the rejected rest');
   assert.equal(run.hits, 0, 'no heart lost standing still (the crumble never breaks underfoot)');

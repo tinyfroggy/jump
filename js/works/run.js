@@ -37,7 +37,7 @@ import { FOE_OF, AIR_FOES, AIR_CENTRED, foeHurts } from './foes/roles.js';
 import { MODULES, MODULE_IDS, MODULE_TUNING, CAPACITY, canEquip, loadoutCost } from './abilities/modules.js';
 import { NPCS, BANNERS, SCENES, LORE } from './lore.js';
 import { createHookAbility, resetHook, updateHookInput, updateHookWorld, hookPulling } from './abilities/hook.js';
-import { loadSave, loadSaveState, writeSave, clearSave, preserveUnsupportedSave, saveToken } from './save.js';
+import { loadSave, loadSaveState, writeSave, clearSave, preserveUnsupportedSave, saveToken, restSpotKey } from './save.js';
 import { track, flushAnalytics } from './playdata/analytics.js';
 import { BOSSES } from './bosses/registry.js';
 import './bosses/counterweight.js'; import './bosses/registrar.js'; // register B6 / C8 / C9
@@ -99,15 +99,16 @@ const BY_ID = Object.fromEntries(WEAPONS.map(w => [w.id, w]));
 // world's room list and every room definition are the same objects (the editors replace them).
 const IDS_MEMO = new Map();
 const idsOf = w => {
-  const roomIds = WORLDS[worldIdOf(w)].rooms;
+  const resolved = worldIdOf(w);
+  const roomIds = WORLDS[resolved].rooms;
   const memo = IDS_MEMO.get(roomIds);
   if (memo && memo.defs.length === roomIds.length && memo.defs.every((d, i) => d === ROOMS[roomIds[i]])) return memo.ids;
-  const ids = collectIds(roomIds);
+  const ids = collectIds(roomIds, resolved);
   IDS_MEMO.set(roomIds, { defs: roomIds.map(id => ROOMS[id]), ids });
   return ids;
 };
-const collectIds = roomIds => {
-  const pickups = new Set(), bosses = new Set(), bossFlags = new Set(), mintedFlags = new Set();
+const collectIds = (roomIds, w) => {
+  const pickups = new Set(), bosses = new Set(), bossFlags = new Set(), mintedFlags = new Set(), restSpots = new Set();
   for (const id of roomIds) {
     const def = ROOMS[id];
     if (def && def.boss) { bosses.add(def.boss); const f = bossFlag(id, def); if (f) bossFlags.add(f); }
@@ -122,12 +123,17 @@ const collectIds = roomIds => {
     try {
       for (const e of parseRoom(id).ents) {
         if (e.type === 'pickup') pickups.add(e.id);
+        // The exact rest tuples this world can mint (S7-1), plus the legacy id-less shape at
+        // the same real position (records written before rests carried an id).
+        else if (e.type === 'rest') { restSpots.add(restSpotKey({ room: id, x: e.x, bottom: e.bottom, id: e.id })); restSpots.add(restSpotKey({ room: id, x: e.x, bottom: e.bottom, id: null })); }
         else if (e.type === 'lever' && typeof e.flag === 'string') mintedFlags.add(e.flag);
         else if (e.type === 'enemy' && !REVIVES.has(e.spawn.kind)) { mintedFlags.add(killKey(id, e.spawn)); mintedFlags.add(legacyKillKey(id, e.spawn)); }
       }
     } catch { /* an unparseable room contributes no pickups */ }
   }
-  return { rooms: new Set(roomIds), weapons: WEAPON_IDS, modules: MODULE_SET, pickups, bosses, bossFlags, mintedFlags };
+  // The wake point is a rest this world mints too (sanitize healing writes it with id null).
+  try { restSpots.add(restSpotKey(wakePoint(w))); } catch { /* an unparseable start room mints no wake rest */ }
+  return { rooms: new Set(roomIds), weapons: WEAPON_IDS, modules: MODULE_SET, pickups, bosses, bossFlags, mintedFlags, restSpots };
 };
 
 // --- room parsing ------------------------------------------------------------------------
@@ -452,6 +458,9 @@ export function startWorks(world, mode = 'continue', opts = {}) {
   return run;
 }
 
+// Geometry only: whether a saved rest is one this world can mint is decided at load
+// (validateSave's restSpots, S7-1); rests minted in memory (rest(), the wake healing
+// below, dev placement) are trusted here and only checked for a safe floor.
 function sanitize(cp, w, flags = null) {
   try {
     const info = parseRoom(cp.room);

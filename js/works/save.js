@@ -13,6 +13,9 @@ export const SAVE_KEY = 'jump.works.v1';
 export const saveKey = (world = 'main') => (world && world !== 'main' ? `${SAVE_KEY}@${world}` : SAVE_KEY);
 const VERSION = 1;
 
+// The exact tuple of a rest record this world can mint (S7-1): room, position and id.
+// save.js (validateSave) and run.js (collectIds) must agree on the encoding, so it lives here.
+export const restSpotKey = r => `${r.room}|${r.x}|${r.bottom}|${typeof r.id === 'string' ? r.id : ''}`;
 const strList = v => Array.isArray(v) ? [...new Set(v.filter(x => typeof x === 'string'))] : [];
 const num = (v, min = 0) => typeof v === 'number' && Number.isFinite(v) && v >= min;
 const int = v => Number.isInteger(v) && v >= 0 ? v : 0;
@@ -44,13 +47,19 @@ function flagOk(f, rooms, bosses, bossFlags, mintedFlags) {
 }
 
 // rooms / weapons / modules: Sets of valid ids. pickups (the world's real pickup ids), bosses
-// (its boss names) and bossFlags (its exact boss flags) are optional: when a set is not passed
-// (older callers and tests) the matching check is skipped rather than dropping progress.
+// (its boss names), bossFlags (its exact boss flags) and restSpots (the exact rest tuples it
+// can mint, S7-1) are optional: when a set is not passed (older callers and tests) the matching
+// check is skipped rather than dropping progress.
 export function validateSave(d, ids = {}) {
   if (!d || typeof d !== 'object' || d.v !== VERSION) return null;
-  const { rooms, weapons, modules, pickups, bosses, bossFlags, mintedFlags } = ids || {};
-  const rest = d.rest && typeof d.rest === 'object' && inSet(rooms, d.rest.room) && num(d.rest.x) && num(d.rest.bottom)
+  const { rooms, weapons, modules, pickups, bosses, bossFlags, mintedFlags, restSpots } = ids || {};
+  const rest0 = d.rest && typeof d.rest === 'object' && inSet(rooms, d.rest.room) && num(d.rest.x) && num(d.rest.bottom)
     ? { room: d.rest.room, x: d.rest.x, bottom: d.rest.bottom, id: typeof d.rest.id === 'string' ? d.rest.id : null } : null;
+  // S7-1: a rest on any safe floor teleports past every lock, so (like the minted flags and
+  // vessel ids above) the record must be one this world can mint — a real rest entity's exact
+  // tuple (or its legacy id-less shape), or the wake point sanitize itself mints. Anything
+  // else heals to the wake point on load (rest: null makes startWorks wake there).
+  const rest = rest0 && inSet(restSpots, restSpotKey(rest0)) ? rest0 : null;
   const modulesOwned = strList(d.modules).filter(m => inSet(modules, m));
   // Owned, unique and within capacity (a hand-edited save never fits more than the capacity).
   let used = 0;
