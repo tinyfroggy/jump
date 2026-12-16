@@ -34,6 +34,7 @@ function titleActions(over = {}) {
     worksSaved: () => false, worksInfo: () => null,
     worksContinue: rec('worksContinue'), worksNew: rec('worksNew'),
     trialContinue: rec('trialContinue'), trialNew: rec('trialNew'), test: rec('test'), tutorial: rec('tutorial'),
+    showMe: target => calls.push(`showMe:${target.key}`),
     exportAnalytics: rec('export'), title: rec('title'), worksMap: rec('worksMap'), worksRetry: rec('worksRetry'),
     switchLabel: () => 'ASSISTED', isFullscreen: () => false,
     ...over,
@@ -48,14 +49,14 @@ test('ui: the whole-game title lists New Game first without a save, Continue fir
   const s = worksSim('ZF');
   const a = titleActions();
   const m = worksTitle();
-  assert.deepEqual(labels(m, s.world, a), ['New Game', 'Training', 'Settings', 'Credits']);
+  assert.deepEqual(labels(m, s.world, a), ['New Game', 'Show me', 'Training', 'Settings', 'Credits']);
   go(m, s.world, a, 'confirm');
   assert.deepEqual(a.calls, ['worksNew'], 'no save: New Game starts at once');
   assert.equal(m.open, false);
 
   const b = titleActions({ worksSaved: () => true });
   const m2 = worksTitle();
-  assert.deepEqual(labels(m2, s.world, b), ['Continue', 'New Game', 'Training', 'Settings', 'Credits']);
+  assert.deepEqual(labels(m2, s.world, b), ['Continue', 'New Game', 'Show me', 'Training', 'Settings', 'Credits']);
   go(m2, s.world, b, 'confirm');
   assert.deepEqual(b.calls, ['worksContinue']);
 });
@@ -86,11 +87,32 @@ test('ui: without a root the title is the legacy chapter title (unchanged)', () 
   assert.deepEqual(labels(m, s.world, titleActions()), ['New Run', 'Training Room', 'Tutorial', 'Settings', 'Credits']);
 });
 
-test('ui: Training holds the original modes; back returns to the title on Training', () => {
+test('ui: title Show me lists every target for a 1v1, scrolls its page, and back returns to the title', () => {
   const s = worksSim('ZF');
   const a = titleActions();
   const m = worksTitle();
   go(m, s.world, a, 'down', 'confirm');
+  assert.equal(m.screen, 'showme');
+  const roster = labels(m, s.world, a);
+  assert.equal(roster[0], 'The Counterweight');
+  assert.ok(roster.includes('The Registrar') && roster.includes('The Weighmaster') && roster.includes('Bell Hound'), roster.join(', '));
+  // A full window of target rows keeps the cursor in view as it walks down the list.
+  for (let i = 0; i < 9; i++) go(m, s.world, a, 'down');
+  assert.ok(m.top > 0, 'the list scrolls past the first page');
+  assert.equal(m.cursor, 9);
+  go(m, s.world, a, 'back');
+  assert.equal(m.screen, 'title');
+  assert.equal(labels(m, s.world, a)[m.cursor], 'Show me');
+  go(m, s.world, a, 'confirm', 'down', 'down', 'confirm'); // Counterweight -> Registrar -> Weighmaster
+  assert.equal(m.open, false, 'choosing a target closes the title to start the 1v1');
+  assert.deepEqual(a.calls, ['showMe:boss:weighmaster']);
+});
+
+test('ui: Training holds the original modes; back returns to the title on Training', () => {
+  const s = worksSim('ZF');
+  const a = titleActions();
+  const m = worksTitle();
+  go(m, s.world, a, 'down', 'down', 'confirm');
   assert.equal(m.screen, 'training');
   assert.deepEqual(labels(m, s.world, a), ['Tutorial', 'Sandbox', 'The First Trial']);
   const saved = titleActions({ trialSaved: () => true, trialPlayed: () => true });
@@ -103,7 +125,7 @@ test('ui: Training holds the original modes; back returns to the title on Traini
   assert.equal(m.open, false);
   // The First Trial's New Run over its save asks first, under the Training screen.
   const m2 = worksTitle();
-  go(m2, s.world, saved, 'down', 'confirm', 'down', 'down', 'down', 'confirm');
+  go(m2, s.world, saved, 'down', 'down', 'confirm', 'down', 'down', 'down', 'confirm');
   assert.equal(m2.screen, 'confirm');
   assert.equal(m2.confirm.from, 'training');
 });
@@ -446,7 +468,7 @@ test('ui: every Works overlay, the world layer and the title draw on a fake canv
     const s = worksSim('ZP', { grant: { guns: ['pistol', 'sniper'], hook: true } });
     s.run.modules.add('sense'); s.run.modules.add('plate');
     s.run.equipped = ['sense'];
-    const screen = { ctx: deep(), scale: 3, offX: 0, offY: 0 };
+    const screen = { ctx: deep(), canvas: { width: 1440, height: 810 }, scale: 3, offX: 0, offY: 0 };
     const cam = s.world.cam;
     const g = deep();
     const draw = label => {
@@ -472,8 +494,12 @@ test('ui: every Works overlay, the world layer and the title draw on a fake canv
     for (const t of [0, 1.5, 40]) assert.doesNotThrow(() => drawWorksTitle(deep(), t), `title ${t}`);
     const m = worksTitle();
     assert.doesNotThrow(() => menuMod.drawMenu(screen, m, s.world, false));
-    go(m, s.world, titleActions(), 'down', 'confirm');
+    go(m, s.world, titleActions(), 'down', 'down', 'confirm');
     assert.doesNotThrow(() => menuMod.drawMenu(screen, m, s.world, false));
+    const ms = worksTitle();
+    go(ms, s.world, titleActions(), 'down', 'confirm');
+    assert.equal(ms.screen, 'showme');
+    assert.doesNotThrow(() => menuMod.drawMenu(screen, ms, s.world, false), 'Show me roster draws');
   } finally {
     globalThis.document.createElement = realCreate;
     resetStorage();
@@ -484,7 +510,7 @@ test('S5-2 ui: New Game over a newer-version save asks first instead of starting
   const s = worksSim('ZF');
   const a = titleActions({ worksUnsupported: () => true });
   const m = worksTitle();
-  assert.deepEqual(labels(m, s.world, a), ['New Game', 'Training', 'Settings', 'Credits'], 'no Continue for a save this build cannot load');
+  assert.deepEqual(labels(m, s.world, a), ['New Game', 'Show me', 'Training', 'Settings', 'Credits'], 'no Continue for a save this build cannot load');
   go(m, s.world, a, 'confirm');
   assert.equal(m.screen, 'confirm', 'one click does not silently replace the newer save');
   assert.match(m.confirm.item.confirm, /newer version/i);
@@ -495,7 +521,7 @@ test('S5-2 ui: New Game over a newer-version save asks first instead of starting
   // Sibling: a separate map whose slot holds a newer-version save asks the same way.
   const b = titleActions({ worksMaps: () => [{ id: 'm1', name: 'My Map', saved: false, complete: false, bestTime: null }], worksMapUnsupported: () => true });
   const m2 = worksTitle();
-  go(m2, s.world, b, 'down', 'confirm'); // Training
+  go(m2, s.world, b, 'down', 'confirm'); // Your maps (a title item before Show me and Training)
   assert.deepEqual(labels(m2, s.world, b), ['My Map']);
   go(m2, s.world, b, 'confirm');
   assert.equal(m2.screen, 'confirm', 'starting the map over its newer save asks first');

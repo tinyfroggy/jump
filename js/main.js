@@ -19,6 +19,7 @@ import { fmtTime } from './chapter/render.js';
 import { startWorks, persistWorks, worksMaps, hasSave as worksHasSave, hasUnsupportedSave as worksHasUnsupportedSave, hasCorruptSave as worksHasCorruptSave, hasUnreadableSave as worksHasUnreadableSave, saveSummary as worksSaveSummary, devEnterRoom as worksEnterRoom, openUi as worksOpenUi, MODE as WORKS_MODE, WORKS_ROOMS, GUN_IDS } from './works/run.js';
 import './works/view/ui.js'; // The Unending Works: keyboard / mouse / controller input for its screens
 import { installBestiary } from './works/world/bestiary.js';
+import { installShowMeArena } from './works/world/showme.js';
 import { setDirection, DIRECTIONS } from './env/direction.js';
 import { ENV_OPTS, clearEnvCache, sceneStats } from './env/env.js';
 import { clearKitCache } from './env/kit.js';
@@ -181,6 +182,14 @@ const menuActions = {
   restart: () => respawn(world),
   tutorial: () => { leaveTraining(); loadLevel(world, 'tutorial'); },
   test: () => loadLevel(world, 'test'),
+  // Show me: a 1v1 test arena for any foe, mini boss or boss (js/works/world/showme.js). A dev run:
+  // every gun and the Hook, never saved, and the arena room exists only for this session.
+  showMe: target => {
+    leaveTraining();
+    const room = installShowMeArena(target);
+    startWorks(world, 'new', { skipScene: true, dev: true });
+    worksEnterRoom(world, room, null, { guns: [...GUN_IDS], hook: true });
+  },
   trialNew: () => { leaveTraining(); startChapter(world, 'new'); },
   trialContinue: () => { leaveTraining(); startChapter(world, 'continue'); },
   trialRetry: () => chapterRetry(world),

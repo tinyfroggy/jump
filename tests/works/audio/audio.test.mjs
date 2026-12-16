@@ -234,6 +234,16 @@ test('music director: danger never waits, borders wait for agreement, calm comes
   assert.deepEqual(got.filter(c => c.type === 'cue').map(c => [c.name, c.when]), [['cw1', 'now']]);
   got = cmds(D, snap({ district: 'B', room: 'B6', boss: { ...boss, phase: 2 } }), t + 0.01);
   assert.deepEqual(got.filter(c => c.type === 'cue').map(c => [c.name, c.when]), [['cw2', 'now']]);
+  // A boss with no cue of its own (the optional mini bosses) never asks for an undefined cue:
+  // its room's music keeps playing instead (Show me's 1v1 arenas and their real halls).
+  for (const name of ['weighmaster', 'matron', 'abbess', 'scrivener']) {
+    const Dm = createDirector();
+    for (let u = 0; u < 1; u += 0.1) Dm.update(snap(), u);
+    const before = Dm.cue;
+    const gotMini = Dm.update(snap({ boss: { name, active: true, defeated: false, phase: 1 } }), 2);
+    assert.ok(!gotMini.some(c => c.type === 'cue'), `${name}: no cue change`);
+    assert.equal(Dm.cue, before, `${name}: keeps the room cue`);
+  }
   // Threat: up at once, down only after FALL s of calm.
   got = cmds(D, snap({ threat: 0.9, district: 'B', room: 'B6', boss: { ...boss, phase: 2 } }), t + 0.02);
   assert.equal(D.level, 'combat');
