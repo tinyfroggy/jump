@@ -36,6 +36,7 @@ const SLICE_MS = 8;
 const HEAVY_BOSS = ['scrivener', 'abbess', 'weighmaster', 'matron', 'clerk', 'registrar'];
 function castPriority(id, tier) {
   const sh = SHEETS[id];
+  if (sh && sh.group === 'hero') return tier * 100 - 20; // ahead of the heavy bosses on boot (R-ANIM-7)
   if (sh && sh.group === 'boss') {
     const k = HEAVY_BOSS.indexOf(id);
     return tier * 100 + (k >= 0 ? k : 50);
@@ -77,7 +78,13 @@ export function scheduleAllCastWarm() {
   }
   if (typeof requestIdleCallback !== 'function') return; // no idle-time warmer here; try again later
   allCastScheduled = true;
-  scheduleCastWarm(Object.keys(SHEETS).filter(id => SHEETS[id].group === 'foe' || SHEETS[id].group === 'boss'), 1);
+  const ids = Object.keys(SHEETS);
+  // Hero sheets (run, jump, slash, ghosts) are drawn from the first step of play: queue them
+  // ahead of the heavy bosses so the first live run/jump/slash never bakes (R-ANIM-7). Small
+  // prop/npc/trap sheets follow the foe/boss cast so they warm once the important cast is done.
+  scheduleCastWarm(ids.filter(id => SHEETS[id].group === 'hero'), 1);
+  scheduleCastWarm(ids.filter(id => SHEETS[id].group === 'foe' || SHEETS[id].group === 'boss'), 1);
+  scheduleCastWarm(ids.filter(id => ['prop', 'npc', 'trap'].includes(SHEETS[id].group)), 2);
 }
 // tier 0: the next-door cast (scheduled by the neighbour warm); tier 1: the rest of the cast on
 // boot. Lower priority numbers warm first.
