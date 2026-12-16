@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { existsSync } from 'node:fs';
+import { constants, existsSync } from 'node:fs';
 import { cp, lstat, mkdtemp, readFile, readlink, realpath, writeFile, mkdir, rename, copyFile, readdir, rm, stat, unlink } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -234,13 +234,21 @@ const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace('T', '
 async function backup(tag = '') {
   const dir = join(WORK, 'backups');
   await mkdir(dir, { recursive: true });
-  const old = (await readdir(dir)).filter(n => /^my-work-\d{8}-\d{6}\.json$/.test(n)).sort(); // plain backups only; tagged ones are pruned per tag below
+  const old = (await readdir(dir)).filter(n => /^my-work-\d{8}-\d{6}(-\d+)?\.json$/.test(n)).sort(); // plain backups only; tagged ones are pruned per tag below
   if (!tag && old.length) { const last = await stat(join(dir, old[old.length - 1])); if (Date.now() - last.mtimeMs < 10 * 60e3) return false; }
-  const dest = join(dir, `my-work-${stamp()}${tag}.json`);
   try {
     const src = await stat(WORK_FILE);
     if (!src.isFile()) return false;
-    await copyFile(WORK_FILE, dest);
+    // Tagged backups are unthrottled, so two restarts in the same second must not
+    // overwrite each other: suffix -2, -3, ... on a name collision (the same guard
+    // the analytics rotator uses, D7-1), claimed exclusively so a race cannot slip past.
+    const base = `my-work-${stamp()}${tag}`;
+    let dest;
+    for (let n = 1; ; n++) {
+      dest = join(dir, n === 1 ? `${base}.json` : `${base}-${n}.json`);
+      try { await copyFile(WORK_FILE, dest, constants.COPYFILE_EXCL); break; }
+      catch (e) { if (e.code !== 'EEXIST') throw e; }
+    }
     if ((await stat(dest)).size !== src.size) { await unlink(dest).catch(() => {}); return false; }
   } catch (e) { if (e.code === 'ENOENT') return false; throw e; }
   // Plain retention is the newest 30: count the just-written file only when
@@ -249,7 +257,7 @@ async function backup(tag = '') {
   // Tagged backups (-unread / -did-not-fit) are kept like the plain ones: the newest 30
   // per tag, so a state that repeats every restart cannot accumulate without bound (E5-10).
   if (tag) {
-    const tagged = (await readdir(dir)).filter(n => n.endsWith(`${tag}.json`)).sort();
+    const tagged = (await readdir(dir)).filter(n => new RegExp(`^my-work-\\d{8}-\\d{6}${tag}(-\\d+)?\\.json$`).test(n)).sort();
     for (const n of tagged.slice(0, Math.max(0, tagged.length - 30))) await unlink(join(dir, n)).catch(() => {});
   }
   return true;
