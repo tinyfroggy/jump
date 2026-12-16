@@ -5,7 +5,7 @@ import { TILE, VIEW_W, VIEW_H } from '../config.js';
 import { blinkOn, flashesReduced } from '../core/flash.js';
 import { wrapIndex } from '../core/frames.js';
 import { ART, makeCanvas, drawSprite, frameOf } from '../core/art.js';
-import { COLORS, setFont, fontSize } from '../ui/theme.js';
+import { setFont, fontSize } from '../ui/theme.js';
 import { T, CRUMBLE } from './room-level.js';
 import { renderBoss, drawBossBar } from './boss.js';
 import { envActive, drawTerrainCell, terrainKitFor, zoneOfLevel } from '../env/env.js';

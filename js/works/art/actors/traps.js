@@ -7,7 +7,7 @@
 // Frames bake once, on the first frame the room is drawn (they are small).
 import { PROPS, sheet } from '../actors.js';
 import { put } from './kit.js';
-import { px, bake, ink, IRON, BRASS, WOOD, NIGHT, FIRE, VIOL, gold, milk, fire, ice } from './kit2.js';
+import { px, bake, ink, IRON, BRASS, WOOD, NIGHT, FIRE, gold, milk, fire } from './kit2.js';
 import { TILE } from '../../../config.js';
 import { TRAP_RULES, bandHeight, metronomeAngle, lanternPos } from '../../world/traps.js';
 import { ENV_OPTS } from '../../../env/env.js';

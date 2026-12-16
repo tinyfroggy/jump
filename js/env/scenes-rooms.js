@@ -13,7 +13,7 @@
 //    player, threats and interactions (furnace mouths and windows are capped below them).
 import { I, R, H, bayer } from './paint.js';
 import * as A from './arch.js';
-import { farPlane, interiorFar, wallMass, falloff, tx, ty, lancets, midHall, midLoading } from './scene-kit.js';
+import { farPlane, interiorFar, wallMass, falloff, tx, ty, midHall, midLoading } from './scene-kit.js';
 
 // ================================================================ THE GATE ==========================
 const r01 = {

@@ -28,7 +28,6 @@ import { fireHostile } from '../../entities/hostile.js';
 import { registerBoss } from './registry.js';
 import { milk } from '../../core/palette.js';
 import { ENV_OPTS } from '../../env/env.js';
-import { loopFrame } from '../../core/frames.js';
 import {
   arenaOf, wellInside, addPart, place, overlaps, burst, clang, clearEnemyShots, banner, drawBossBar,
 } from './counterweight.js';

@@ -6,7 +6,7 @@
 import { registerActorPose } from '../../../entities/hitboxes.js';
 import {  BOSSES, FRAMES, lazyFrames, sheet, spriteSheet  } from '../actors.js';
 import { put, flashed } from './kit.js';
-import { px, pxPad, bake, ink, IRON, BRASS, BONE, CRIM, PORC, HEART, NIGHT, VIOL, gold, milk, fire, ICE } from './kit2.js';
+import { px, pxPad, bake, ink, IRON, BRASS, BONE, CRIM, PORC, HEART, VIOL, gold, milk, fire, ICE } from './kit2.js';
 import { makeFrameWarmer } from './warm.js';
 import { renderFx, poseOf } from '../../bosses/scrivener.js';
 import { drawLookEcho } from '../../view/look.js';

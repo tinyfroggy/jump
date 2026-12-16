@@ -13,7 +13,7 @@ import { ENV_OPTS } from '../../../env/env.js';
 import { paint, flashed, put, box } from '../astra/cast.js';
 import { heroLocator } from '../../b3/b3.js';
 import { SWORD } from '../../../tuning.js';
-import { clampIndex, wrapIndex, loopFrame, onceFrame } from '../../../core/frames.js';
+import { clampIndex } from '../../../core/frames.js';
 import { POSES, BRACE, choose } from '../../../entities/hero-pose.js';
 export { POSES, BRACE, choose };
 

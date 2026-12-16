@@ -16,7 +16,7 @@
 import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
-import { paintPad, P, poses, show, box, remains } from '../astra/cast.js';
+import { paintPad, P, poses, show, remains } from '../astra/cast.js';
 import { showHit, posTime } from './pose-clock.js';
 import { wrapIndex } from '../../../core/frames.js';
 

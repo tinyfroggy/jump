@@ -18,7 +18,6 @@
 // rebuilds) restarts the fight from phase 1 through create().
 //
 // The art is js/works/art/actors/weighmaster.js (BOSSES.weighmaster), which also draws renderFx.
-import { TILE } from '../../config.js';
 import { center, norm, rand } from '../../core/math.js';
 import { ART } from '../../core/art.js';
 import { play } from '../../core/audio.js';
@@ -29,9 +28,8 @@ import { registerBoss } from './registry.js';
 import { fire, gold, milk } from '../../core/palette.js';
 import { ENV_OPTS } from '../../env/env.js';
 import { POSE_TUNING } from './pose-tuning.js';
-import { loopFrame, onceFrame } from '../../core/frames.js';
 import {
-  arenaOf, wellInside, addPart, place, overlaps, burst, clang, spawnAdds, tendAdds, dropAdds,
+  arenaOf, wellInside, addPart, place, burst, clang, spawnAdds, tendAdds, dropAdds,
   clearEnemyShots, banner, drawBossBar,
 } from './counterweight.js';
 

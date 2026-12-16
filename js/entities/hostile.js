@@ -13,7 +13,7 @@ import { play } from '../core/audio.js';
 import { shotHit } from '../world/level.js';
 import { inSlashArc, deflectWindowOpen, onDeflect } from '../abilities/sword.js';
 import { damageEnemy, pushEnemy } from './enemy.js';
-import { playerHurtBoxes, pointInBoxes, hurtBoxes, pointHitsEnemy } from './hitboxes.js';
+import { playerHurtBoxes, pointInBoxes, pointHitsEnemy } from './hitboxes.js';
 import { milk, ice, fire } from '../core/palette.js';
 
 const SUBSTEP = 2;

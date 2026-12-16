@@ -10,7 +10,7 @@
 // arrow + bar (works without colour). With reduced motion nothing moves (steam and embers freeze,
 // the hero holds frame 0); with parallax off the layers do not drift.
 import { VIEW_W, VIEW_H } from '../config.js';
-import { I, R, H } from '../env/paint.js';
+import { R, H } from '../env/paint.js';
 import * as A from '../env/arch.js';
 import { buildScene, PARALLAX_MARGIN as M } from '../env/scene.js';
 import { direction } from '../env/direction.js';
