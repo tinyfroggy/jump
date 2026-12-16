@@ -219,12 +219,16 @@ test('tools QA7: pack refuses imports that reach outside the packed tree (D7-4)'
     }
   } finally { a.cleanup(); }
 
-  // Case B: a plain ../ import that leaves the extracted tree.
+  // Case B: a plain ../ import that leaves the extracted tree. The packer
+  // extracts into a temp folder under tmpdir(), so ../../ from js/main.js
+  // lands in tmpdir() itself — the outside file lives there, uniquely named.
   const b = makePackRepo();
+  const lexicalName = `jump-qa7-lexical-${process.pid}-${Date.now()}.js`;
+  const lexical = join(tmpdir(), lexicalName);
   try {
-    writeFileSync(join(b.dir, 'outside-lexical.js'), 'globalThis.SECRET_LEXICAL_QA7 = 1;\n');
+    writeFileSync(lexical, 'globalThis.SECRET_LEXICAL_QA7 = 1;\n');
     writeFileSync(join(b.repo, 'index.html'), '<!doctype html><html><head><title>x</title></head><body><script type="module" src="js/main.js"></script></body></html>\n');
-    writeFileSync(join(b.repo, 'js/main.js'), "import '../../outside-lexical.js';\nglobalThis.MAIN_OK = 1;\n");
+    writeFileSync(join(b.repo, 'js/main.js'), `import '../../${lexicalName}';\nglobalThis.MAIN_OK = 1;\n`);
     writeFileSync(join(b.repo, 'js/works/custom-data.js'), 'export default {"version":1};\n');
     b.ok('init', '-q', '-b', 'main'); b.ok('config', 'user.email', 'qa7@example.invalid'); b.ok('config', 'user.name', 'QA7');
     b.commit();
@@ -235,7 +239,7 @@ test('tools QA7: pack refuses imports that reach outside the packed tree (D7-4)'
     for (const f of shareFiles(b.repo)) {
       assert.doesNotMatch(readFileSync(f, 'utf8'), /SECRET_LEXICAL_QA7/, `secret not in ${f}`);
     }
-  } finally { b.cleanup(); }
+  } finally { b.cleanup(); rmSync(lexical, { force: true }); }
 });
 
 test('tools QA7: pack --dev scrubs personal strings in yaml/xml/csv/toml files too (D7-5)', () => {

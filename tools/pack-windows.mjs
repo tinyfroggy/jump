@@ -14,9 +14,9 @@
 // The scene worker is skipped on file:// (js/env/env.js) and the game bakes rooms itself; the Works
 // music renders on the page too (js/works/audio/engine.js). import.meta.url becomes the page's URL.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, lstatSync, realpathSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readlinkSync, writeFileSync, rmSync, readdirSync, lstatSync, realpathSync, existsSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
-import { join, dirname, extname, isAbsolute, relative, sep } from 'node:path';
+import { join, dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scrubPersonal } from './works/personal.mjs';
 
@@ -44,7 +44,6 @@ if (dev) args.splice(devAt, 1);
 for (const a of args) if (a.startsWith('-')) usage(`unknown option "${a}"`);
 if (args.length > 1) usage('expected at most one ref');
 const DEV_PATHS = ['index.html', 'js', 'editor', 'tools', 'tests', 'package.json', 'DEVELOPMENT.md', '.gitignore'];
-const TEXT = /\.(m?js|json|html|css|md|txt|py|sh|svg|bat)$/i;
 const ref = args[0] || 'main';
 const git = (...a) => execFileSync('git', ['-C', ROOT, ...a]);
 let commit;
@@ -76,6 +75,61 @@ function insideTree(base, p, label) {
   return real;
 }
 
+// A symlink anywhere in the extracted tree whose target leaves it (D7-4): the
+// bundler would follow it and ship outside code, so refuse before any build —
+// a link to a file inside the tree still packs fine (checked by real path).
+function refuseEscapingLinks(base) {
+  const baseReal = realpathSync(base);
+  const walkLinks = d => {
+    for (const n of readdirSync(d)) {
+      const f = join(d, n), st = lstatSync(f);
+      if (st.isSymbolicLink()) {
+        let target;
+        try { target = realpathSync(f); } catch { target = resolve(dirname(f), readlinkSync(f)); }
+        const rel = relative(baseReal, target);
+        if (!rel || rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel))
+          throw new Error(`symlink "${f.slice(base.length)}" escapes the packed tree: refusing to bundle code from outside it`);
+      } else if (st.isDirectory()) walkLinks(f);
+    }
+  };
+  walkLinks(base);
+}
+
+// Every module the entry points and workers reach must stay inside the
+// extracted tree (D7-4): esbuild follows relative imports — symlinked or
+// written with ../ — out of the tree unless something checks. This walk is
+// the pre-build guard (it also stops a bundler that ignores --metafile);
+// checkMetafile below re-checks esbuild's own resolution after a real build.
+function checkImportGraph(base, entries) {
+  const baseReal = realpathSync(base);
+  const inside = p => { const rel = relative(baseReal, p); return !!rel && rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel); };
+  const queue = [...entries], seen = new Set();
+  while (queue.length) {
+    const file = queue.pop();
+    let real;
+    try { real = realpathSync(file); } catch { continue; }
+    if (seen.has(real)) continue;
+    seen.add(real);
+    if (!inside(real)) throw new Error(`script "${file.slice(base.length)}" escapes the packed tree: refusing to bundle code from outside it`);
+    const text = readFileSync(real, 'utf8');
+    for (const m of text.matchAll(/(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]|import\s*['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)|require\s*\(\s*['"]([^'"]+)['"]\s*\)/g)) {
+      const spec = m[1] || m[2] || m[3] || m[4];
+      if (!spec || (!spec.startsWith('.') && !isAbsolute(spec))) continue;
+      const wanted = isAbsolute(spec) ? spec : resolve(dirname(real), spec);
+      let found = null;
+      for (const c of [wanted, `${wanted}.js`, `${wanted}.mjs`, `${wanted}.json`, join(wanted, 'index.js')]) {
+        try { lstatSync(c); found = c; break; } catch {}
+      }
+      if (!found) continue; // a missing import is the bundler's own error to name
+      let freal;
+      try { freal = realpathSync(found); } catch { freal = found; }
+      if (!inside(freal)) throw new Error(`script "${file.slice(base.length)}" imports "${spec}", which escapes the packed tree: refusing to bundle code from outside it`);
+      if (!/\.(m?js)$/i.test(found)) continue;
+      queue.push(found);
+    }
+  }
+}
+
 // The source for the editors, with home folders in text files written as ~/ (the copy is shared).
 function packDev(dir) {
   const into = join(dir, 'JUMP-dev');
@@ -90,14 +144,24 @@ function packDev(dir) {
     if (st.isDirectory()) return walk(f);
     return st.isFile() ? [f] : [];
   });
+  // Run the refusing walk BEFORE reading anything from the tree (D7-6):
+  // defining it does not execute it, and reading the snapshot source first
+  // followed a symlinked custom-data.js and left outside-derived output behind.
+  const files = walk(into);
   // The copy's own editor data: the dev server compares your work with it (tools/serve.mjs, JUMP_WORK).
   const own = readFileSync(join(into, 'js/works/custom-data.js'), 'utf8');
-  writeFileSync(join(into, 'js/works/custom-data.shipped.json'), JSON.stringify(JSON.parse(own.slice(own.indexOf('{', own.indexOf('export default')), own.lastIndexOf('}') + 1)), null, 1));
-  // Extensionless text files (`.gitignore` and kin) are scrubbed too: shipped
-  // and unscanned/unscrubbed is how a personal path would ride along.
-  for (const f of walk(into)) if (TEXT.test(f) || !extname(f)) {
+  const shipped = join(into, 'js/works/custom-data.shipped.json');
+  writeFileSync(shipped, JSON.stringify(JSON.parse(own.slice(own.indexOf('{', own.indexOf('export default')), own.lastIndexOf('}') + 1)), null, 1));
+  // Every file that decodes as text is scrubbed (D7-5) — an extension allowlist
+  // shipped .yaml/.xml/.csv and friends unscanned, home paths and all. Binary
+  // files (undecodable, or holding a NUL byte) are left exactly as packed.
+  for (const f of [...files, shipped]) {
     const real = insideTree(into, f, `file ${f.slice(into.length)}`);
-    const t = readFileSync(real, 'utf8'), u = scrubPersonal(t);
+    const buf = readFileSync(real);
+    if (buf.includes(0)) continue;
+    let t;
+    try { t = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { continue; }
+    const u = scrubPersonal(t);
     if (u !== t) writeFileSync(real, u);
   }
   writeFileSync(join(dir, 'START-EDITOR.bat'), [
@@ -132,14 +196,46 @@ try {
   const html = readFileSync(join(tmp, 'index.html'), 'utf8');
   const classic = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
   const entry = /<script type="module" src="([^"]+)"><\/script>/.exec(html)[1];
-  const build = file => execFileSync(findEsbuild(), [insideTree(tmp, join(tmp, file), `script "${file}"`), '--bundle', '--format=iife', '--target=es2020', '--minify', '--log-level=error', '--legal-comments=none', '--define:import.meta.url=location.href'], { maxBuffer: 64 << 20 }).toString();
+  const workerSpecs = [['audio', 'js/works/audio/worker.js'], ['scene', 'js/env/scene-worker.js']];
+  // Nothing the bundler reaches may come from outside the extracted tree
+  // (D7-4): escaping symlinks anywhere in it, and every import the entry
+  // points and workers pull in, are refused before esbuild runs at all.
+  refuseEscapingLinks(tmp);
+  checkImportGraph(tmp, [entry, ...workerSpecs.map(([, f]) => f).filter(f => existsSync(join(tmp, f)))].map(f => join(tmp, f)));
+  let buildN = 0;
+  const build = file => {
+    const n = buildN++;
+    const metaPath = join(tmp, `.metafile-${process.pid}-${n}.json`);
+    const outPath = join(tmp, `.bundle-${process.pid}-${n}.js`);
+    try {
+      // --outfile is required for --metafile (esbuild refuses a metafile with
+      // stdout output); a stand-in bundler that ignores it keeps printing the
+      // bundle to stdout, which is used when no outfile appears.
+      const stdout = execFileSync(findEsbuild(), [insideTree(tmp, join(tmp, file), `script "${file}"`), '--bundle', '--format=iife', '--target=es2020', '--minify', '--log-level=error', '--legal-comments=none', '--define:import.meta.url=location.href', `--metafile=${metaPath}`, `--outfile=${outPath}`], { maxBuffer: 64 << 20 }).toString();
+      const bundled = existsSync(outPath) ? readFileSync(outPath, 'utf8') : stdout;
+      // Re-check esbuild's own resolution (D7-4): every input it bundled must
+      // really live inside the tree. A stand-in bundler that writes no metafile
+      // is covered by the pre-build import walk above instead.
+      if (existsSync(metaPath)) {
+        const baseReal = realpathSync(tmp);
+        for (const input of Object.keys(JSON.parse(readFileSync(metaPath, 'utf8')).inputs || {})) {
+          let real;
+          try { real = realpathSync(resolve(process.cwd(), input)); } catch { continue; }
+          const rel = relative(baseReal, real);
+          if (!rel || rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel))
+            throw new Error(`script "${file}" imports a file outside the packed tree: ${input}`);
+        }
+      }
+      return bundled;
+    } finally { rmSync(metaPath, { force: true }); rmSync(outPath, { force: true }); }
+  };
   const bundle = build(entry);
   const safe = s => s.replace(/<\/script/gi, '<\\/script');
   // Workers: a page opened from a file cannot load a worker file, so their code goes in as text and
   // runs from a blob: URL (js/core/inline-worker.js). Without them the music is made on the game's
   // own thread and stutters.
   const workers = {};
-  for (const [name, file] of [['audio', 'js/works/audio/worker.js'], ['scene', 'js/env/scene-worker.js']]) if (existsSync(join(tmp, file))) workers[name] = build(file);
+  for (const [name, file] of workerSpecs) if (existsSync(join(tmp, file))) workers[name] = build(file);
   let out = html
     .replace(/<title>[^<]*<\/title>/, '<title>JUMP</title>')
     .replace(/\s*<div id="file-notice">[\s\S]*?<\/div>\n?/, '\n')
@@ -201,7 +297,8 @@ try {
     `Build: ${ref} ${commit}`,
     '',
   ].join('\r\n'));
-  if (dev) packDev(dir);
+  // A refused --dev pack leaves no partial share folder behind to send by hand (D7-6).
+  if (dev) { try { packDev(dir); } catch (e) { rmSync(dir, { recursive: true, force: true }); throw e; } }
   const zip = join(ROOT, 'dist/share', `${name}.zip`);
   rmSync(zip, { force: true });
   execFileSync('python3', ['-c', 'import shutil,sys; shutil.make_archive(sys.argv[1], "zip", sys.argv[2], sys.argv[3])', zip.slice(0, -4), join(ROOT, 'dist/share'), name]);
