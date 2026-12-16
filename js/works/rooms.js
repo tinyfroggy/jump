@@ -79,7 +79,7 @@ export const ROOM_ORDER = Object.keys(META);
 // The maps: The Unending Works ('main') and the editors' separate maps (js/works/custom/custom.js), each
 // with its start room and its rooms. A run plays one map; its rooms are the only ones it can save.
 export const WORLDS = { [MAIN_WORLD]: { id: MAIN_WORLD, name: 'The Unending Works', start: START_ROOM, rooms: ROOM_ORDER.filter(id => worldOf(id) === MAIN_WORLD) } };
-for (const w of customWorlds()) if (ROOMS[w.start]) WORLDS[w.id] = { ...w, rooms: ROOM_ORDER.filter(id => worldOf(id) === w.id) };
+for (const w of customWorlds()) if (Object.hasOwn(ROOMS, w.start)) WORLDS[w.id] = { ...w, rooms: ROOM_ORDER.filter(id => worldOf(id) === w.id) };
 export const worldIdOf = w => (Object.hasOwn(WORLDS, w) ? w : MAIN_WORLD);
 
 // Rooms with a rest (an 'r' in the map). Read from the maps so authoring can never desync.
