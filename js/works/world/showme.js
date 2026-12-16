@@ -1,4 +1,4 @@
-// Show me: a 1v1 test arena for any foe, mini boss or boss, opened from the title screen.
+// 1v1: a test arena for any foe, mini boss or boss, opened from the title screen.
 //
 // The roster is built from the game's own lists: FOE_OF (every Works foe, including foes made
 // in the Enemy editor), the editor-made boss foes, and the boss registry (the shipped bosses
@@ -86,7 +86,7 @@ function arenaMap(item) {
 export function installShowMeArena(item) {
   const id = item.boss ? `ZSM_B_${item.boss}` : `ZSM_F_${item.kind.replace(/[^a-z0-9]/gi, '')}`;
   const def = {
-    name: `Show me · ${item.label}`, district: 'A', zone: '1v1', zoneId: 'wk_intake', world: 'main',
+    name: `1v1 · ${item.label}`, district: 'A', zone: '1v1', zoneId: 'wk_intake', world: 'main',
     map: arenaMap(item), ...(item.boss ? { boss: item.boss, custom: true } : {}),
   };
   ROOMS[id] = def;

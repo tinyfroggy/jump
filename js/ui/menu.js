@@ -9,6 +9,7 @@ import { ink, gold, milk, fire } from '../works/art/palette.js';
 import { page as optionsPage } from './pages.js';
 import { fmtTime } from '../chapter/render.js';
 import { showMeRoster, SHOWME_PAGE } from '../works/world/showme.js';
+import { showMeThumb } from '../works/world/showme-art.js';
 
 // Weapon switching: three player choices, saved (js/weapons/arsenal.js setSwitchMode).
 const SWITCH_LABELS = { manual: 'MANUAL', assisted: 'ASSISTED', sequence: 'SEQUENCE' };
@@ -68,7 +69,7 @@ const WORKS_TITLE_ITEMS = [
   { label: 'New Game', action: 'worksNew', when: (w, a) => !!(a.worksUnreadable && a.worksUnreadable()), confirm: 'Start a new game? Your saved progress could not be read, so it cannot be checked first. It will be left untouched, and this run will not be saved while that lasts. Settings, Training and The First Trial are kept.' },
   { label: 'New Game', action: 'worksNew', when: (w, a) => !!(a.worksSaved && a.worksSaved()), confirm: 'Start a new game? The saved journey through the Works (map, tools, modules, shortcuts) is erased. Settings, Training and The First Trial are kept.' },
   { label: 'Your maps', action: 'yourMaps', when: (w, a) => !!(a.worksMaps && a.worksMaps().length) },
-  { label: 'Show me', action: 'showme', help: 'A 1v1 against any enemy, mini boss or boss. Every gun and the Hook, nothing saved.' },
+  { label: '1v1', action: 'showme', help: 'Pick any enemy, mini boss or boss by its picture and fight it 1v1. Every gun and the Hook, nothing saved.' },
   { label: 'Training', action: 'training' },
   { label: 'Settings', action: 'settings' },
   { label: 'Credits', action: 'credits' },
@@ -320,36 +321,27 @@ function updateLoadout(menu, input, world) {
   }
 }
 
-// Show me: the roster of every foe, mini boss and boss. Up / Down moves through it (a window of
-// SHOWME_PAGE rows keeps the cursor in view), the wheel scrolls the window, confirm / click starts
-// the 1v1, back returns to the title on Show me.
-function showMeTop(menu, n) {
-  const max = Math.max(0, n - SHOWME_PAGE);
-  let top = Math.max(0, Math.min(max, menu.top || 0));
-  const cur = Math.max(0, Math.min(n - 1, menu.cursor));
-  if (cur < top) top = cur;
-  if (cur >= top + SHOWME_PAGE) top = cur - SHOWME_PAGE + 1;
-  return Math.max(0, Math.min(max, top));
-}
+// 1v1: the roster of every foe, mini boss and boss as a grid of pictures (4 x 2 a page).
+// Arrows / D-pad move through the tiles, the wheel turns the page, confirm / click starts the 1v1,
+// back returns to the title on 1v1.
+const SHOWME_COLS = 4;
 
 function updateShowMe(menu, input, world, actions) {
   const roster = showMeRoster(), n = roster.length;
   if (!n) { Object.assign(menu, { screen: 'title', hits: [] }); return; }
   menu.cursor = Math.max(0, Math.min(n - 1, menu.cursor));
-  let top = showMeTop(menu, n);
   const wheel = input.takeWheel ? input.takeWheel() : 0;
   if (wheel) {
-    top = Math.max(0, Math.min(Math.max(0, n - SHOWME_PAGE), top + Math.sign(wheel) * SHOWME_PAGE));
-    menu.cursor = Math.max(top, Math.min(top + SHOWME_PAGE - 1, menu.cursor));
-    menu.top = top;
+    menu.cursor = (menu.cursor + Math.sign(wheel) * SHOWME_PAGE + n) % n;
     play('menuMove');
   }
-  if (input.pressed('up')) { menu.cursor = (menu.cursor + n - 1) % n; play('menuMove'); }
-  if (input.pressed('down')) { menu.cursor = (menu.cursor + 1) % n; play('menuMove'); }
-  menu.top = showMeTop(menu, n);
+  if (input.pressed('right')) { menu.cursor = (menu.cursor + 1) % n; play('menuMove'); }
+  if (input.pressed('left')) { menu.cursor = (menu.cursor + n - 1) % n; play('menuMove'); }
+  if (input.pressed('down')) { menu.cursor = (menu.cursor + SHOWME_COLS) % n; play('menuMove'); }
+  if (input.pressed('up')) { menu.cursor = (menu.cursor - SHOWME_COLS + n * 2) % n; play('menuMove'); }
   const hit = hitAt(menu, input);
   if (input.mouseMoved && hit && hit.index >= 0 && hit.index < n) menu.cursor = hit.index;
-  menu.top = showMeTop(menu, n);
+  menu.top = Math.floor(menu.cursor / SHOWME_PAGE) * SHOWME_PAGE;
   const pick = input.pressed('click') && hit ? hit.index : input.pressed('confirm') ? menu.cursor : -1;
   if (pick >= 0 && pick < n) {
     play('menuSelect');
@@ -842,13 +834,39 @@ function drawTraining(ctx, screen, menu, world, size, actions) {
 function drawShowMe(ctx, screen, menu, world, size, actions) {
   const roster = showMeRoster(), n = roster.length;
   if (!n) return;
-  const top = showMeTop(menu, n), rows = roster.slice(top, top + SHOWME_PAGE).map(i => ({ text: i.label, value: i.tag }));
-  const cur = Math.max(0, Math.min(n - 1, menu.cursor)), real = menu.cursor;
-  menu.cursor = cur - top;
-  const box = list(ctx, screen, menu, `SHOW ME · 1v1 · ${cur + 1}/${n}`, rows, size, { wide: 236 });
-  for (const h of menu.hits) h.index += top;
-  menu.cursor = real;
-  underOrBeside(ctx, screen, box, 'Pick any enemy, mini boss or boss for a 1v1. Every gun and the Hook are yours; nothing is saved.', size);
+  const S = screen.scale, cur = Math.max(0, Math.min(n - 1, menu.cursor));
+  const top = Math.floor(cur / SHOWME_PAGE) * SHOWME_PAGE;
+  const cols = SHOWME_COLS, rows = SHOWME_PAGE / cols;
+  const width = Math.round(Math.min(360, VIEW_W - 2 * MARGIN) * S), pad = 6 * S, gap = 3 * S;
+  const head = headH(S, size), tileW = Math.floor((width - pad * 2 - gap * (cols - 1)) / cols), tileH = Math.round(78 * S);
+  const height = head + pad + rows * (tileH + gap) - gap + pad;
+  const x = Math.round(screen.offX + (VIEW_W * S - width) / 2);
+  const y = Math.round(screen.offY + (VIEW_H * S - height) / 2 - 5 * S);
+  frame(ctx, S, x, y, width, height);
+  titleBand(ctx, S, x, y, width, `1V1 · ${cur + 1}/${n}`, size);
+  menu.hits = [];
+  const items = roster.slice(top, top + SHOWME_PAGE);
+  items.forEach((item, i) => {
+    const r = Math.floor(i / cols), c = i % cols;
+    const tx = x + pad + c * (tileW + gap), ty = y + head + pad + r * (tileH + gap);
+    const selected = cur === top + i;
+    plate(ctx, S, tx, ty, tileW, tileH, { lip: selected });
+    if (selected) selection(ctx, S, tx + 3 * S, ty + 3 * S, tileW - 6 * S, tileH - 6 * S);
+    const img = showMeThumb(item), ip = 5 * S;
+    if (img) {
+      const k = Math.min((tileW - ip * 2) / img.width, (tileH - ip * 2) / img.height);
+      const dw = Math.max(1, Math.round(img.width * k)), dh = Math.max(1, Math.round(img.height * k));
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(img, Math.round(tx + (tileW - dw) / 2), Math.round(ty + (tileH - dh) / 2), dw, dh);
+    }
+    menu.hits.push({ index: top + i, x: tx, y: ty, w: tileW, h: tileH });
+  });
+  const help = 'Pick a picture to fight it 1v1. Every gun and the Hook are yours; nothing is saved.';
+  const lines = wrapText(ctx, help, width - 24 * S), lh = Math.round(size * 1.35), bh = lines.length * lh + 12 * S;
+  const hy = y + height - 2 * S;
+  plate(ctx, S, x, hy, width, bh, { lip: false });
+  ctx.fillStyle = UI.ink;
+  lines.forEach((line, i) => ctx.fillText(line, x + 12 * S, hy + 6 * S + i * lh));
 }
 
 // A save card: a plate with the place (emblem, name, district) over a ruled list of facts.
@@ -909,7 +927,7 @@ function homeColumn(screen, nRows, size) {
 // Footer: how to choose and how to go back, on every menu screen.
 const FOOTER = {
   root: { keys: 'Enter: choose', pad: 'A: choose' },
-  showme: { keys: 'Enter: 1v1 · Up / Down: choose · Esc: back', pad: 'A: 1v1 · D-pad: choose · B: back' },
+  showme: { keys: 'Enter: 1v1 · Arrows: choose · Esc: back', pad: 'A: 1v1 · D-pad: choose · B: back' },
   pause: { keys: 'Enter: choose · Esc: resume', pad: 'A: choose · B / Start: resume' },
   page: { keys: 'Enter: choose · Left / Right: change · Esc: back', pad: 'A: choose · Left / Right: change · B: back' },
   list: { keys: 'Enter: choose · Esc: back', pad: 'A: choose · B: back' },

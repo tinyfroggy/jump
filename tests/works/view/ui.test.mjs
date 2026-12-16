@@ -49,14 +49,14 @@ test('ui: the whole-game title lists New Game first without a save, Continue fir
   const s = worksSim('ZF');
   const a = titleActions();
   const m = worksTitle();
-  assert.deepEqual(labels(m, s.world, a), ['New Game', 'Show me', 'Training', 'Settings', 'Credits']);
+  assert.deepEqual(labels(m, s.world, a), ['New Game', '1v1', 'Training', 'Settings', 'Credits']);
   go(m, s.world, a, 'confirm');
   assert.deepEqual(a.calls, ['worksNew'], 'no save: New Game starts at once');
   assert.equal(m.open, false);
 
   const b = titleActions({ worksSaved: () => true });
   const m2 = worksTitle();
-  assert.deepEqual(labels(m2, s.world, b), ['Continue', 'New Game', 'Show me', 'Training', 'Settings', 'Credits']);
+  assert.deepEqual(labels(m2, s.world, b), ['Continue', 'New Game', '1v1', 'Training', 'Settings', 'Credits']);
   go(m2, s.world, b, 'confirm');
   assert.deepEqual(b.calls, ['worksContinue']);
 });
@@ -87,7 +87,7 @@ test('ui: without a root the title is the legacy chapter title (unchanged)', () 
   assert.deepEqual(labels(m, s.world, titleActions()), ['New Run', 'Training Room', 'Tutorial', 'Settings', 'Credits']);
 });
 
-test('ui: title Show me lists every target for a 1v1, scrolls its page, and back returns to the title', () => {
+test('ui: title 1v1 lists every target as pictures, turns its page, and back returns to the title', () => {
   const s = worksSim('ZF');
   const a = titleActions();
   const m = worksTitle();
@@ -96,14 +96,16 @@ test('ui: title Show me lists every target for a 1v1, scrolls its page, and back
   const roster = labels(m, s.world, a);
   assert.equal(roster[0], 'The Counterweight');
   assert.ok(roster.includes('The Registrar') && roster.includes('The Weighmaster') && roster.includes('Bell Hound'), roster.join(', '));
-  // A full window of target rows keeps the cursor in view as it walks down the list.
+  // A 4 x 2 grid: Down steps four tiles, and the page turns with the cursor.
   for (let i = 0; i < 9; i++) go(m, s.world, a, 'down');
-  assert.ok(m.top > 0, 'the list scrolls past the first page');
   assert.equal(m.cursor, 9);
+  assert.ok(m.top > 0, 'the grid turns past the first page');
+  go(m, s.world, a, 'left', 'up', 'right', 'down');
+  assert.equal(m.cursor, 9, 'the grid wraps by column and row');
   go(m, s.world, a, 'back');
   assert.equal(m.screen, 'title');
-  assert.equal(labels(m, s.world, a)[m.cursor], 'Show me');
-  go(m, s.world, a, 'confirm', 'down', 'down', 'confirm'); // Counterweight -> Registrar -> Weighmaster
+  assert.equal(labels(m, s.world, a)[m.cursor], '1v1');
+  go(m, s.world, a, 'confirm', 'right', 'right', 'confirm'); // Counterweight -> Registrar -> Weighmaster
   assert.equal(m.open, false, 'choosing a target closes the title to start the 1v1');
   assert.deepEqual(a.calls, ['showMe:boss:weighmaster']);
 });
@@ -499,7 +501,7 @@ test('ui: every Works overlay, the world layer and the title draw on a fake canv
     const ms = worksTitle();
     go(ms, s.world, titleActions(), 'down', 'confirm');
     assert.equal(ms.screen, 'showme');
-    assert.doesNotThrow(() => menuMod.drawMenu(screen, ms, s.world, false), 'Show me roster draws');
+    assert.doesNotThrow(() => menuMod.drawMenu(screen, ms, s.world, false), '1v1 picture grid draws');
   } finally {
     globalThis.document.createElement = realCreate;
     resetStorage();
@@ -510,7 +512,7 @@ test('S5-2 ui: New Game over a newer-version save asks first instead of starting
   const s = worksSim('ZF');
   const a = titleActions({ worksUnsupported: () => true });
   const m = worksTitle();
-  assert.deepEqual(labels(m, s.world, a), ['New Game', 'Show me', 'Training', 'Settings', 'Credits'], 'no Continue for a save this build cannot load');
+  assert.deepEqual(labels(m, s.world, a), ['New Game', '1v1', 'Training', 'Settings', 'Credits'], 'no Continue for a save this build cannot load');
   go(m, s.world, a, 'confirm');
   assert.equal(m.screen, 'confirm', 'one click does not silently replace the newer save');
   assert.match(m.confirm.item.confirm, /newer version/i);

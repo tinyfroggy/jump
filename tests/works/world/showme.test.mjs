@@ -1,4 +1,4 @@
-// Show me (js/works/world/showme.js): the 1v1 roster and test arena, reached from the title.
+// 1v1 (js/works/world/showme.js): the roster and test arena, reached from the title.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { worksSim, works } from '../../support/works-kit.mjs';
@@ -19,7 +19,7 @@ function enter(item) {
   return { s, room };
 }
 
-test('Show me roster: every foe and every boss, grouped, with no duplicates', () => {
+test('1v1 roster: every foe and every boss, grouped, with no duplicates', () => {
   const roster = showMeRoster();
   const keys = roster.map(r => r.key);
   assert.equal(new Set(keys).size, keys.length, 'no target twice');
@@ -32,7 +32,7 @@ test('Show me roster: every foe and every boss, grouped, with no duplicates', ()
   assert.ok(SHOWME_PAGE >= 4 && roster.length > SHOWME_PAGE, 'the list needs more than one page');
 });
 
-test('Show me arena: regular foe 1v1 starts a dev run with every gun and the Hook, and is no real room', () => {
+test('1v1 arena: regular foe 1v1 starts a dev run with every gun and the Hook, and is no real room', () => {
   const item = showMeRoster().find(r => r.kind === 'wk_hound');
   const { s, room } = enter(item);
   assert.equal(s.world.works.roomId, room);
@@ -47,7 +47,7 @@ test('Show me arena: regular foe 1v1 starts a dev run with every gun and the Hoo
   assert.ok(foes[0].x < 44 * 16 && !Number.isNaN(foes[0].y), 'the foe acts');
 });
 
-test('Show me arena: every target installs, enters, and wakes its boss (or spawns its foe) without errors', () => {
+test('1v1 arena: every target installs, enters, and wakes its boss (or spawns its foe) without errors', () => {
   for (const item of showMeRoster()) {
     const { s, room } = enter(item);
     assert.equal(s.world.works.roomId, room, item.label);
@@ -66,7 +66,7 @@ test('Show me arena: every target installs, enters, and wakes its boss (or spawn
   }
 });
 
-test('Show me arena: a defeated Registrar does not end the session (it is a test fight)', () => {
+test('1v1 arena: a defeated Registrar does not end the session (it is a test fight)', () => {
   const item = showMeRoster().find(r => r.boss === 'registrar');
   const { s } = enter(item);
   s.step(60);
