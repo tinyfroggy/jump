@@ -18,6 +18,10 @@ export const FRAME_COUNTS = {
   bash: 4,
   cleaveWind: 4,
   cleave: 6,
+  returnWind: 4,
+  returnCut: 6,
+  finishWind: 4,
+  finishCut: 6,
   upperWind: 3,
   upper: 5,
   leapWind: 3,
@@ -133,40 +137,42 @@ function poseOf(state, i) {
     p.visor = 'hot';
     p.furnace = 'hot';
 
-  } else if (state === 'cleaveWind') {
+  } else if (state === 'cleaveWind' || state === 'returnWind' || state === 'finishWind') {
+    const low = state === 'returnWind', high = state === 'finishWind';
     const k = i / 3;
-    p.hipX = AX - Math.round(3 * k);
-    p.hipY = AY - 14 + Math.round(2 * k);
-    p.lean = -4 - Math.round(3 * k);
-    p.headDx = 1;
-    p.headDy = 2;
-    p.farFoot = [-10, 0];
-    p.nearFoot = [7, 0];
-    p.cloak = [-18 - Math.round(4 * k), -3];
-    p.shield = [AX + 6 - Math.round(4 * k), AY - 21, 0.4, false];
-    p.hand = [AX - 9 - Math.round(5 * k), AY - 22 - Math.round(2 * k)];
-    p.swordAng = 152 + Math.round(20 * k);
+    p.hipX = AX + [2, 0, -3, -4][i];
+    p.hipY = AY - (high ? 17 : low ? 11 : 14);
+    p.lean = low ? 5 : 1 - i * 2;
+    p.headDx = 3;
+    p.headDy = low ? 3 : 1;
+    p.farFoot = [-11, 0];
+    p.nearFoot = [12, 0];
+    p.cloak = [-18 + i, -2];
+    p.shield = [AX + (low ? -6 : 7), AY - 21, 0.5, false];
+    p.hand = low ? [AX + 13 - i * 3, AY - 13 + i]
+      : high ? [AX + 5 - i * 3, AY - 35] : [AX - i * 3, AY - 23 - i * 3];
+    p.swordAng = low ? [18, 17, 14, 12][i] : high ? [-68, -91, -110, -120][i] : [-56, -105, -146, -158][i];
     p.heat = 1 + k;
     p.visor = 'hot';
     p.furnace = 'hot';
 
-  } else if (state === 'cleave') {
-    const angs = [-145, -42, -8, 12, 24, 30];
-    const leans = [-2, 4, 7, 8, 6, 4];
-    const hxs = [-6, 4, 12, 14, 11, 7];
-    const hys = [-24, -24, -21, -18, -17, -18];
-    p.hipX = AX + [0, 3, 5, 6, 4, 2][i];
-    p.hipY = AY - 15 + [1, 0, 0, 1, 1, 0][i];
-    p.lean = leans[i];
-    p.headDx = 3;
-    p.headDy = 1;
-    p.farFoot = [-11, 0];
-    p.nearFoot = [8 + Math.min(3, i), 0];
-    p.cloak = [-21 - Math.min(4, i), -4];
-    p.shield = [AX - 2, AY - 22, 0.55, false];
-    p.hand = [AX + hxs[i], AY + hys[i]];
-    p.swordAng = angs[i];
-    p.swordLen = i >= 1 && i <= 3 ? 36 : 33;
+  } else if (state === 'cleave' || state === 'returnCut' || state === 'finishCut') {
+    const low = state === 'returnCut', high = state === 'finishCut';
+    p.hipX = AX + [0, 4, 7, 8, 6, 3][i];
+    p.hipY = AY - (low ? [11, 13, 15, 18, 18, 16] : [17, 16, 13, 10, 11, 13])[i];
+    p.lean = (low ? [5, 8, 7, 3, 0, -2] : [2, 7, 9, 10, 8, 5])[i];
+    p.headDx = 2;
+    p.headDy = low ? 0 : 2;
+    p.farFoot = [-12, 0];
+    p.nearFoot = [i ? 15 : 11, 0];
+    p.cloak = [-24 - Math.min(6, i * 3), -8 + i];
+    p.shield = [AX - 4, AY - 21, 0.65, false];
+    const hx = (low ? [7, 13, 14, 10, 6, 4] : [2, 12, 15, 15, 14, 12])[i];
+    const hy = (low ? [12, 16, 24, 32, 34, 34] : [34, 27, 20, 15, 14, 14])[i];
+    p.hand = [AX + hx, AY - hy];
+    p.swordAng = (low ? [15, 1, -27, -58, -76, -70]
+      : high ? [-89, -39, -4, 21, 22, 19] : [-103, -32, -3, 16, 20, 18])[i];
+    p.swordLen = 31;
     p.heat = i <= 3 ? 2 : 1.2;
     p.visor = 'hot';
     p.furnace = 'hot';
@@ -184,7 +190,7 @@ function poseOf(state, i) {
     p.cloak = [-17 - Math.round(2 * k), 2];
     p.shield = [AX - 7, AY - 18, 0.5, false];
     p.hand = [AX + 2 + Math.round(5 * k), AY - 12 + Math.round(2 * k)];
-    p.swordAng = 28 + Math.round(20 * k);
+    p.swordAng = 16 - Math.round(4 * k);
     p.swordLen = 34;
     p.heat = 1.3 + 0.7 * k;
     p.visor = 'hot';
@@ -759,6 +765,15 @@ export function crucibleSprite(state, i = 0, flash = false, hot = false) {
   return cache.get(key);
 }
 
+// Snap through contact, hold the weight of the blow, then settle.
+function strikeFrame(k) {
+  if (k < 0.065) return 0;
+  if (k < 0.14) return 1;
+  if (k < 0.25) return 2;
+  if (k < 0.52) return 3;
+  return k < 0.74 ? 4 : 5;
+}
+
 function frameIndex(e, state, still) {
   if (still) {
     switch (state) {
@@ -784,14 +799,14 @@ function frameIndex(e, state, still) {
     case 'guard': return Math.min(3, Math.floor(t * 10));
     case 'bash': return Math.min(3, Math.floor((t / (e.bashT || 0.24)) * 4));
     case 'cleaveWind': return Math.min(3, Math.floor((t / (e.windT || 0.26)) * 4));
-    case 'cleave': return Math.min(5, Math.floor((t / (e.cleaveT || 0.23)) * 6));
+    case 'cleave': return strikeFrame(t / (e.cleaveT || 0.23));
     case 'upperWind': return Math.min(2, Math.floor((t / (e.windT || 0.22)) * 3));
-    case 'upper': return Math.min(4, Math.floor((t / (e.upperT || 0.28)) * 5));
+    case 'upper': return Math.min(4, strikeFrame(t / (e.upperT || 0.28)));
     case 'leapWind': return Math.min(2, Math.floor((t / (e.windT || 0.24)) * 3));
     case 'leap': return Math.min(3, Math.floor(t * 10));
     case 'plunge': return !e.impact ? 0 : Math.min(3, 1 + Math.floor(((e.plungeLandT || 0) / 0.20) * 3));
     case 'waveSlashWind': return Math.min(3, Math.floor((t / (e.windT || 0.34)) * 4));
-    case 'waveSlash': return Math.min(4, Math.floor((t / (e.waveT || 0.30)) * 5));
+    case 'waveSlash': return Math.min(4, strikeFrame(t / (e.waveT || 0.30)));
     case 'slamWind': return Math.min(4, Math.floor((t / (e.windT || 0.40)) * 5));
     case 'slam': return Math.min(4, Math.floor((t / (e.slamT || 0.28)) * 5));
     case 'recover': return Math.floor(t * 10) % 6;
@@ -803,14 +818,17 @@ FOES.wk_crucible = (g, e, world, t, life) => {
   const still = ENV_OPTS.reduceMotion;
   const state = e.state === 'crownWind' ? 'slamWind' : e.state === 'crown' ? 'slam' : FRAME_COUNTS[e.state] && e.state !== 'dead' ? e.state : 'patrol';
   const idx = frameIndex(e, state, still);
+  let pose = state;
+  if (state === 'cleave' && e.combo) pose = e.combo === 1 ? 'returnCut' : 'finishCut';
+  if (state === 'cleaveWind' && e.combo) pose = e.combo === 1 ? 'returnWind' : 'finishWind';
   const flash = (e.hurtT > 0.12 || e.hitFlash > 0) && !ENV_OPTS.reduceFlashes;
   const x = Math.round(e.x + e.w / 2);
   const y = Math.round(e.y + e.h);
   if (e.hot && state !== 'recover') eclipseHalo(g, x, y, t || 0);
-  put(g, crucibleSprite(state, idx, flash, !!e.hot), x, y, e.dir < 0, AX, AY);
+  put(g, crucibleSprite(pose, idx, flash, !!e.hot), x, y, e.dir < 0, AX, AY);
 
   if (state === 'cleave' || state === 'upper' || state === 'waveSlash') {
-    bladeCut(g, x - e.dir * AX, y - AY, e.dir, state, idx, poseOf(state, idx));
+    bladeCut(g, x - e.dir * AX, y - AY, e.dir, pose, idx, poseOf(pose, idx));
   }
 
   // Reduced-flashes hurt indicator (matches cast.js show())

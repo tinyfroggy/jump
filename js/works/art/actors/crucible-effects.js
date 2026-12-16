@@ -83,30 +83,33 @@ export function eclipseHalo(g, x, y, t) {
   }
 }
 
-// The tip is calculated by the same pose that paints the sword. The cut splits
-// into a bright seam and two long, broken reflections behind the moving edge.
+// Sweep around the grip, tapering toward the previous blade angle.
 export function bladeCut(g, x, y, dir, state, i, pose) {
-  const up = state === 'upper';
-  if (!i || i > 4) return;
-  const a = pose.swordAng * Math.PI / 180;
-  const tx = x + dir * (pose.hand[0] + Math.cos(a) * (pose.swordLen + 4));
-  const ty = y + pose.hand[1] + Math.sin(a) * (pose.swordLen + 4);
-  const len = [0, 33, 55, 46, 24][i];
-  for (let j = len; j >= 0; j--) {
-    const t = j / len;
-    const u = up ? t * 24 - 34 * t * t : -t * t * 35;
-    const v = up ? j : -j * 0.84;
-    const r = Math.round(8 * Math.sin(Math.PI * Math.pow(t, 0.72)));
-    const px = tx + dir * u, py = ty + v;
-    for (let k = -r; k <= r; k++) {
-      const c = k === r ? gold : k >= r - 2 ? ivory : k >= r - 4 ? rose
-        : k < -r + 2 ? ruby : k < -r + 4 ? wine : night;
-      dot(g, px + dir * k, py, c);
+  if (i < 1 || i > 3) return;
+  const rising = state === 'upper' || state === 'returnCut';
+  const angle = pose.swordAng * Math.PI / 180;
+  const sweep = state === 'returnCut' ? [0, 0.32, 1.05, 1.14][i]
+    : (rising ? 1 : -1) * [0, 0.84, 1.65, 1.14][i];
+  const reach = pose.swordLen + 4;
+  const hx = x + dir * pose.hand[0], hy = y + pose.hand[1];
+  for (let j = 96; j >= 0; j--) {
+    const t = j / 96, a = angle + sweep * t;
+    const u = dir * Math.cos(a), v = Math.sin(a);
+    const r = reach + 2 * Math.sin(t * Math.PI) - 7 * t * t;
+    const width = Math.round((i === 2 ? 8 : 4) * (1 - t) ** 2);
+    for (let k = 0; k <= width; k++) {
+      const c = t > 0.7 ? ruby : k < 2 ? ivory : k < 4 ? gold : k === width ? wine : ruby;
+      dot(g, hx + u * (r - k), hy + v * (r - k), c);
     }
-    if (t > 0.16 && t < 0.78) dot(g, px - dir * (r + 4), py, ruby);
-    if (j % 9 === 3) line(g, px + dir * (r + 3), py, -dir * 2, up ? 3 : -3, gold);
+    if (j > 8 && j < 62) dot(g, hx + u * (r + 3), hy + v * (r + 3), rose);
+    if (j < 48 && j % 14 < 7) dot(g, hx + u * (r - width - 4), hy + v * (r - width - 4), gold);
   }
-  star(g, tx, ty, i === 2 ? 6 : 3);
+  if (i === 2) {
+    const tx = hx + dir * Math.cos(angle) * reach, ty = hy + Math.sin(angle) * reach;
+    const u = dir * Math.cos(angle), v = Math.sin(angle);
+    line(g, tx - u * 24, ty - v * 24, u * 33, v * 33, ivory);
+    star(g, tx, ty, 4);
+  }
 }
 
 function floorSeal(g, x, y, radius, t) {

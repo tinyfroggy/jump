@@ -201,3 +201,22 @@ test('Forge Crown draws the locked warning and eruption at the damage location',
   assert.ok(pixels.has('146,156'), 'centre blade reaches the marked height');
   assert.ok(!pixels.has('86,156'), 'the effect did not follow the dodge');
 });
+
+test('Crucible combo shows distinct contact poses when damage starts', () => {
+  const g = document.createElement('canvas').getContext('2d');
+  const e = createEnemy({ kind: 'wk_crucible', x: 260, bottom: 208 });
+  e.state = 'cleave';
+  e.cleaveT = CRUCIBLE.cleaveDur;
+  e.stateT = e.cleaveT * 0.14;
+  e.hot = true;
+  const frames = [];
+  g.drawImage = image => frames.push(image);
+  for (const combo of [0, 1, 2]) {
+    e.combo = combo;
+    FOES.wk_crucible(g, e, {}, 0);
+  }
+  assert.equal(new Set(frames).size, 3);
+  for (const [i, pose] of ['cleave', 'returnCut', 'finishCut'].entries()) {
+    assert.equal(frames[i], crucibleSprite(pose, 2, false, true));
+  }
+});
