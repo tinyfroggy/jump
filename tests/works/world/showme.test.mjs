@@ -29,6 +29,10 @@ test('1v1 roster: every foe and every boss, grouped, with no duplicates', () => 
   assert.ok(roster.some(r => r.boss === 'registrar' && r.group === 'boss'));
   assert.ok(roster.some(r => r.kind === 'wk_hound' && r.group === 'enemy' && r.tag === 'ENEMY'));
   assert.ok(roster.some(r => r.kind === 'wk_custom1' && r.group === 'enemy'), 'editor-made foes join too');
+  assert.ok(roster.some(r => r.kind === 'wk_revenant' && r.group === 'enemy'), 'Revenant Engine joins dynamically');
+  assert.ok(roster.some(r => r.kind === 'wk_crucible' && r.group === 'enemy'), 'Crucible Knight joins dynamically');
+  assert.ok(roster.some(r => r.kind === 'wk_oculist' && r.group === 'enemy' && r.air), 'Astrolabe Oculist joins dynamically as air foe');
+  assert.ok(!roster.some(r => r.kind === 'wk_pallbearer'), 'harmless art-only preview stays out of 1v1');
   assert.ok(SHOWME_PAGE >= 4 && roster.length > SHOWME_PAGE, 'the list needs more than one page');
 });
 
