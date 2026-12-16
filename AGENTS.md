@@ -143,6 +143,10 @@ Fill in every section of `.github/pull_request_template.md`:
 
 A PR whose `npm run check` fails, that is out of date with `main`, or that has unanswered review comments is not ready.
 
+### Show new characters before opening a PR
+
+**Before you open a PR for any new or changed character, enemy, boss, drawing or animation, show the person you work for pictures and a short video or GIF of the actual art, animations and attack effects first.** Wait for their OK and make the changes they ask for. Only open the PR after they approve the look — a PR is not the first look. This applies to every agent and contributor doing art work for the owner.
+
 ### Pictures in a PR
 
 The owner reviews by looking. So **every PR that changes something you can see has before and after pictures in its description,** shown as images, not described in words.
@@ -348,6 +352,7 @@ A task gets one role. The **Lead** may split a large task into several role task
 - [ ] `npm run check` passes on a branch up to date with `main`.
 - [ ] No test was changed just to update a count because of content added elsewhere (see *Tests that grow with the game*).
 - [ ] New behaviour has a test, and visible changes have before and after pictures in the PR.
+- [ ] New or changed characters, enemies, bosses, drawings and animations were shown as pictures and a short video/GIF, with attack effects, and approved by the person before the PR was opened.
 - [ ] Nothing generated, personal or secret is in the diff.
 - [ ] The PR template is filled in.
 - [ ] Review comments are answered. The owner merges.
