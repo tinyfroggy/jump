@@ -38,7 +38,7 @@ Many contributors here never touch git. They tell their agent what they want in 
 1. **Tools:** Git, Node.js LTS (22 or newer) and the GitHub CLI (`gh`).
    - On Windows: `winget install Git.Git OpenJS.NodeJS.LTS GitHub.cli`, then open a new terminal.
    - Elsewhere: use the system package manager.
-   - Nothing else is needed. GIF previews and the art tools are plain Node. Only `tools/record.mjs` without `--gif` (video clips) uses an ffmpeg that is already installed; it says so and stops if there is none.
+   - Nothing else is needed. GIF previews and the art tools are plain Node. `tools/record.mjs` always needs an ffmpeg that is already installed for its `.webm` clip (`--gif` only adds a GIF encoded by our own encoder; it does not remove the ffmpeg prerequisite); it says so and stops if there is none.
 2. **Log in:** `gh auth login --web`. The person finishes the login in their browser.
 3. **Accept the invitation:** the owner adds each contributor as a collaborator, and the person accepts the invitation in their GitHub email or at https://github.com/tinyfroggy/jump/invitations. Without it, pushing a branch fails with "permission denied". Until it's accepted, work on a fork: `gh repo fork tinyfroggy/jump --clone`, then open the PR from the fork.
 4. **Get the code:** `gh repo clone tinyfroggy/jump`, then `cd jump`.

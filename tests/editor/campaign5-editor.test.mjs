@@ -369,7 +369,9 @@ async function spawnServeOnce(env, dir) {
   const port = await freePort();
   const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port), ...env }, stdio: 'pipe' });
   let up = false;
-  for (let i = 0; i < 80 && !up && srv.exitCode === null; i++) {
+  // Under the full parallel suite on a loaded machine node tools/serve.mjs can take longer than
+  // 8 s to answer its first ping; wait up to 40 s so a slow machine is not a flaky failure.
+  for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
     try { up = (await httpReq(port, '/__dev/ping')).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
   }
   srv.kill();

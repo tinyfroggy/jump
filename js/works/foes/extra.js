@@ -1,4 +1,4 @@
-// The Unending Works: three extra foes (MV-04, after the user chose the Astra cast as the default
+// The Unending Works: the extra foes (MV-04, after the user chose the Astra cast as the default
 // and kept the Claude cast's Carrier, Tracker and Conduit voice as new enemies). Each has its own
 // small behaviour, built from the same parts as the proven chapter kinds (moveBody, fireHostile,
 // the shared hit / pogo / hook / deflection rules), so every weapon works on it without special
