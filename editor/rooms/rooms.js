@@ -30,7 +30,7 @@ import { createLiveChecks } from './live-checks.js';
 import { createPlayPanel } from './play-inside.js';
 import { rememberRecent } from '../shared/recent.js';
 import { maybeStartTour, startTour } from './tour.js';
-import { downloadShareFile, parseShareFile } from '../shared/share.js';
+import { downloadShareFile, parseShareFile, roomReplacementErrors } from '../shared/share.js';
 import { initPlayData, drawPlayData, togglePlayData, mapTintForRoom, refreshPlayData } from './play-data.js';
 import { levelChecklist, checklistProgress } from './level-checklist.js';
 import { GAME_BOSSES, GAME_BOSS_INFO, bossLabel, bossRoomAdvice, GAME_TRAPS, TRAP_KINDS, trapTemplate, SHIPPED_TRAPS, NEW_ROOM_PIECES, PIECE_CHOICES, PIECE_SETTING, syncPieceParams } from '../shared/game-things.js';
@@ -1592,11 +1592,16 @@ async function importJson() {
   const d = parsed.data;
   const dlg = $('#dlg'), close = () => dlg.close();
   const n = k => Object.keys(d[k] || {}).length;
+  // Replace keeps your drawings/enemies/blocks (E7-6): if the file's rooms need its own,
+  // the preview says so now and Replace is not offered, instead of leaving an unsaveable
+  // state (or your enemy under their tile) after the swap.
+  const replaceErrs = roomReplacementErrors(data, d, { shippedRooms: shippedIds() });
   dlg.replaceChildren(h('h3', { 'data-icon': 'upload' }, 'Import editor work'),
     h('p', { class: 'hint', style: 'max-width:520px' }, `In the file: ${n('rooms')} new rooms, ${n('overrides')} changed rooms, ${(d.doors || []).length} doors, ${n('sprites')} drawings, ${n('foes')} enemies, ${n('blocks')} blocks, art layers in ${n('scenery')} rooms.`),
+    ...(replaceErrs.length ? [h('p', { class: 'err', style: 'max-width:520px' }, `Replace is not available for this file yet:\n${replaceErrs.join('\n')}`)] : []),
     h('div', { class: 'list' },
       h('button', { class: 'primary', 'data-icon': 'plus', onclick: () => { close(); addWork(d); } }, 'Add it to my work (a friend\'s my-work.json or export): nothing of mine is lost'),
-      h('button', { 'data-icon': 'swap', onclick: () => { close(); replaceWork(d); } }, 'Replace my rooms, doors and art layers with the file\'s')),
+      h('button', { 'data-icon': 'swap', ...(replaceErrs.length ? { disabled: true } : {}), onclick: () => { close(); replaceWork(d); } }, 'Replace my rooms, doors and art layers with the file\'s')),
     h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { onclick: close }, 'Cancel')));
   dlg.showModal();
 }
@@ -1623,6 +1628,10 @@ async function addWork(d) {
   setTimeout(() => location.reload(), 1800);
 }
 function replaceWork(d) {
+  // Re-checked here as well as at the preview (E7-6): never swap in rooms that need the
+  // file's own drawings/enemies/blocks, which Replace does not import.
+  const errs = roomReplacementErrors(data, d, { shippedRooms: shippedIds() });
+  if (errs.length) return toast(`Replace is not available for this file yet:\n${errs.join('\n')}`, 6000);
   // Say plainly what goes: anything of yours in these sections that the file does not have is removed.
   const n = k => Object.keys(d[k] || {}).length;
   if (!confirm(`Replace your rooms, room edits, doors and art layers with the file's?\n\nThe file has ${n('rooms')} new rooms, ${n('overrides')} changed rooms, ${(d.doors || []).length} doors and art layers in ${n('scenery')} rooms. Anything of yours in those sections that is not in the file will be removed (the autosave then saves this). Drawings, enemies and blocks are imported in the Art editor.`)) return;

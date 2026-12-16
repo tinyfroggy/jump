@@ -560,6 +560,56 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
   return errors;
 }
 
+// The Room editor's Replace takes only rooms/overrides/doors/scenery from a file (E7-6):
+// its drawings, enemies and blocks stay behind. Those room sections may still name the
+// file's own enemy digits (in room maps), drawings (scenery pictures) or blocks (scenery
+// tiles) — or different ones under the same name, which Replace would silently substitute.
+// [] means replacing on top of `mine` saves cleanly and places what the file placed.
+export function roomReplacementErrors(mine, file, { shippedRooms } = {}) {
+  const cur = isObj(mine) ? mine : {}, inc = isObj(file) ? file : {};
+  const candidate = { ...cur, rooms: inc.rooms || {}, overrides: inc.overrides || {}, doors: inc.doors || [], scenery: inc.scenery || {} };
+  const errors = validateShareData(candidate, {
+    shippedRooms,
+    knownSprites: Object.keys(cur.sprites || {}),
+    knownBlocks: Object.keys(cur.blocks || {}),
+    knownFoes: Object.keys(cur.foes || {}),
+  });
+  const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const seen = new Set();
+  const named = (kind, name, label) => {
+    const k = `${kind}:${name}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    errors.push(`${label} is in the file, but Replace does not import ${kind === 'enemy' ? 'enemies' : kind === 'block' ? 'blocks' : 'drawings'}: import ${kind === 'drawing' ? 'drawings and enemies' : 'it'} in the Art editor first, or use “Add it to my work”.`);
+  };
+  const differs = (mineMap, fileMap, name) => isObj(fileMap) && Object.hasOwn(fileMap, name) && !sameJson(mineMap?.[name], fileMap[name]);
+  // Enemy digits painted in the file's rooms and room edits.
+  const mapRows = section => (isObj(section) ? Object.values(section) : [])
+    .filter(isObj).flatMap(r => (Array.isArray(r.map) ? r.map : []));
+  for (const row of [...mapRows(inc.rooms), ...mapRows(inc.overrides)]) {
+    if (typeof row !== 'string') continue;
+    for (const ch of row) if (/^[1-9]$/.test(ch) && differs(cur.foes, inc.foes, ch))
+      named('enemy', ch, `Enemy ${ch}${inc.foes[ch]?.name ? ` (${inc.foes[ch].name})` : ''}`);
+  }
+  // Drawings and blocks named by the file's art layers.
+  if (isObj(inc.scenery)) for (const sc of Object.values(inc.scenery)) {
+    if (!isObj(sc)) continue;
+    if (Array.isArray(sc.items)) for (const it of sc.items) {
+      if (isObj(it) && typeof it.art === 'string' && it.art && differs(cur.sprites, inc.sprites, it.art))
+        named('drawing', it.art, `Drawing '${it.art}'`);
+    }
+    if (isObj(sc.tiles)) for (const name of Object.values(sc.tiles)) {
+      if (typeof name !== 'string' || !differs(cur.blocks, inc.blocks, name)) continue;
+      named('block', name, `Block '${name}'`);
+      // The file's block may itself draw with a drawing of the file's under the same name.
+      const artName = inc.blocks[name]?.art;
+      if (typeof artName === 'string' && artName && differs(cur.sprites, inc.sprites, artName))
+        named('drawing', artName, `Drawing '${artName}'`);
+    }
+  }
+  return errors;
+}
+
 function cleanHeader(header, data) {
   const h = isObj(header) ? header : {};
   const out = {
