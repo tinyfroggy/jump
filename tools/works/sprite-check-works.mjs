@@ -2,6 +2,26 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
 import { deflateSync } from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+
+// One plain named line for any failure, never a stack trace with this copy's
+// absolute path (D7-7). Inlined from tools/works/cli.mjs so this checker stays
+// runnable as a standalone copy, like pack-windows inlines its own guard.
+{
+  const root = fileURLToPath(new URL('../..', import.meta.url));
+  const plainMessage = e => {
+    const stderr = e && e.stderr ? String(e.stderr).trim() : '';
+    let msg = stderr || String((e && e.message) || e);
+    const lines = msg.split('\n').filter(l => l.trim() && !/^\s+at\s/.test(l) && !/^Command failed:/.test(l) && !/^Node\.js v/.test(l));
+    msg = (lines[0] || msg.split('\n')[0].replace(/^Command failed:\s*\S+(?:\s+\S+)*\s*/, '') || 'internal error').trim();
+    if (root) msg = msg.split(root).join('');
+    msg = msg.replace(/\s+imported from \S+$/, '').replace(/^file:\/\//, '');
+    return msg || 'internal error';
+  };
+  const handler = e => { console.error(`sprite-check-works: ${plainMessage(e)}`); process.exit(1); };
+  process.on('uncaughtException', handler);
+  process.on('unhandledRejection', handler);
+}
 
 // The sprite list is derived from the game itself (D2-14): every sprite in
 // js/sprites/works.js is checked structurally — palette, transparency, and every frame
