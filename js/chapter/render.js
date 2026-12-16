@@ -2,6 +2,8 @@
 // the hearts HUD, banners, fades and the completion screen. Pure presentation: nothing here
 // changes the simulation.
 import { TILE, VIEW_W, VIEW_H } from '../config.js';
+import { blinkOn, flashesReduced } from '../core/flash.js';
+import { wrapIndex } from '../core/frames.js';
 import { ART, makeCanvas, drawSprite, frameOf } from '../core/art.js';
 import { COLORS, setFont, fontSize } from '../ui/theme.js';
 import { T, CRUMBLE } from './room-level.js';
@@ -101,7 +103,7 @@ export function drawChapterWorld(g, world) {
   const level = world.level, run = world.chapter, t = world.t;
   if (level.slagTops) {
     const frames = ART.ch_slag;
-    for (const s of level.slagTops) g.drawImage(frames[(Math.floor(t * 3) + s.c) % frames.length], s.c * TILE, s.r * TILE);
+    for (const s of level.slagTops) g.drawImage(frames[wrapIndex(t * 3 + s.c, frames.length)], s.c * TILE, s.r * TILE);
   }
   // MV-04: the Works' art draws its own crumbling blocks and arena gates (js/works/art/actors.js).
   const prop = world.works ? drawLookProp : null;
@@ -183,7 +185,7 @@ export function drawChapterHud(screen, world) {
   for (let i = 0; i < run.maxHp; i++) {
     const img = (i < run.hp ? ART.ch_heart_full : ART.ch_heart_empty)[0];
     const x = right - 6 * S - (run.maxHp - i) * (hw + gap);
-    const lowPulse = run.hp === 1 && i === 0 && Math.floor(world.t * 4) % 2 === 0;
+    const lowPulse = run.hp === 1 && i === 0 && !flashesReduced() && blinkOn(world.t, 4);
     ctx.globalAlpha = lowPulse ? 0.55 : 1;
     ctx.drawImage(img, x, top + 6 * S, hw, 8 * S);
   }

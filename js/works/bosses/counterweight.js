@@ -17,6 +17,8 @@
 // The small arena kit below (arenaOf, wellInside, addPart, place, bar drawing) is shared with
 // js/works/bosses/registrar.js.
 import { TILE, VIEW_W, VIEW_H } from '../../config.js';
+import { blinkOn } from '../../core/flash.js';
+import { ENV_OPTS } from '../../env/env.js';
 import { center, norm, rand, pick } from '../../core/math.js';
 import { ART, drawSprite } from '../../core/art.js';
 import { play } from '../../core/audio.js';
@@ -633,7 +635,7 @@ function pushPlayerOutOfWeight(world, st) {
 // --- drawing (world space) ----------------------------------------------------------------------
 function render(g, world, st) {
   const t = world.t || 0, A = st.A, ph = st.phase - 1;
-  const blink = (hz) => Math.floor(t * hz) % 2 === 0;
+  const blink = (hz) => blinkOn(t, hz); // steady when flashes are reduced (ANIM-5)
   // Telegraphs first (under the parts).
   if (st.state === 'sweep_tele' || st.state === 'sweep') {
     const y = Math.round(A.floorY - CW.sweep.lift), k = st.state === 'sweep' ? 1 : Math.min(1, st.t / CW.sweep.tele[ph]);
@@ -679,7 +681,7 @@ function render(g, world, st) {
   if (st.state === 'rivet_tele' || st.state === 'sweep_tele' || st.state === 'crush_tele') f = 1;
   else if (st.state === 'rivet_fire' || st.state === 'sweep' || st.state === 'crush_fall') f = 2;
   else if (st.state === 'stuck' || st.state === 'dying' || st.state === 'dead') f = 3;
-  if (st.flash > 0) f = 4;
+  if (st.flash > 0 && !ENV_OPTS.reduceFlashes) f = 4;
   if (dead) g.globalAlpha = 0.55;
   sprite(g, 'wk_cw_body', f, st.bx, st.by - 2, { flip: st.state === 'stuck' && st.side < 0 });
   g.globalAlpha = 1;

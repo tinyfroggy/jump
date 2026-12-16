@@ -10,6 +10,8 @@
 //   bulwark  6 HP  frontal shield blocks light hits      go over / behind it, or use heavy hits; shield hit = air bounce
 //   pod      1 HP  harmless, respawns                    pop it with the sword to be launched away from it
 import { MOVE, TILE } from '../config.js';
+import { flicker, flashesReduced } from '../core/flash.js';
+import { wrapIndex } from '../core/frames.js';
 import { T as TILES } from './room-level.js';
 import { approach, center, norm, rand, pick } from '../core/math.js';
 import { ART, drawSprite } from '../core/art.js';
@@ -284,7 +286,7 @@ registerEnemyKind('crawler', {
     gravityStep(world, e, dt);
   },
   render(g, e) {
-    drawFacing(g, e, hurtFlash(e) ? ART.en_crawler[2] : ART.en_crawler[Math.floor(e.animT * 6) % 2], 1);
+    drawFacing(g, e, hurtFlash(e) ? ART.en_crawler[2] : ART.en_crawler[wrapIndex(e.animT * 6, 2)], 1);
   },
   onDeath(world, e) { burst(world, e); play('hurt', { e, ev: 'death' }); },
 });
@@ -341,7 +343,7 @@ registerEnemyKind('drifter', {
     if (Math.abs(e.vx) > 2) e.dir = Math.sign(e.vx);
   },
   render(g, e) {
-    const img = hurtFlash(e) ? ART.en_drifter[2] : ART.en_drifter[Math.floor(e.animT * 4) % 2];
+    const img = hurtFlash(e) ? ART.en_drifter[2] : ART.en_drifter[wrapIndex(e.animT * 4, 2)];
     drawSprite(g, img, e.x + e.w / 2, e.y + e.h / 2, { flip: e.dir < 0 });
   },
   onDeath(world, e) { burst(world, e, ['#f6cf75', '#d39953', '#ffffff'], 10); play('hurt', { e, ev: 'death' }); },
@@ -485,8 +487,13 @@ registerEnemyKind('charger', {
   },
   render(g, e) {
     const A = ART.en_charger;
-    let img = A[Math.floor(e.animT * 6) % 2];
-    if (e.state === 'windup') img = Math.floor(e.animT * 16) % 2 ? A[2] : A[0];
+    let img = A[wrapIndex(e.animT * 6, 2)];
+    if (e.state === 'windup') {
+      // State-local telegraph clock: the wind-up flicker starts on its first frame and never
+      // wraps by spawn phase (ANIM-1), and holds steady when flashes are reduced (ANIM-5).
+      const wt = Math.max(0, FOES.charger.windup - (e.stateT || 0));
+      img = flashesReduced() || flicker(wt, 16) ? A[2] : A[0];
+    }
     if (e.state === 'charge') img = A[3];
     if (e.state === 'stunned') img = A[4];
     if (hurtFlash(e)) img = A[5];
@@ -564,7 +571,7 @@ registerEnemyKind('bulwark', {
   },
   render(g, e) {
     const A = ART.en_bulwark;
-    let img = A[Math.abs(e.vx) > 2 ? Math.floor(e.animT * 4) % 2 : 0];
+    let img = A[Math.abs(e.vx) > 2 ? wrapIndex(e.animT * 4, 2) : 0];
     if (e.clangT > 0) img = A[3];
     if (hurtFlash(e)) img = A[2];
     drawFacing(g, e, img, 1);
@@ -584,7 +591,7 @@ registerEnemyKind('pod', {
     e.grabbed = false;
   },
   render(g, e) {
-    drawSprite(g, ART.en_puffer[Math.floor(e.animT * 2.4) % 2], e.x + e.w / 2, e.y + e.h / 2);
+    drawSprite(g, ART.en_puffer[wrapIndex(e.animT * 2.4, 2)], e.x + e.w / 2, e.y + e.h / 2);
   },
   onDeath(world, e) {
     const p = world.player, c = center(e), pc = center(p);

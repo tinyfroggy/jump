@@ -17,6 +17,8 @@
 // Death (the room rebuilds) restarts the fight from phase 1 through create(). Nothing is random:
 // the gap side and safe tier follow a fixed script relative to where you stand.
 import { TILE } from '../../config.js';
+import { blinkOn, flicker } from '../../core/flash.js';
+import { ENV_OPTS } from '../../env/env.js';
 import { center, norm, rand } from '../../core/math.js';
 import { play } from '../../core/audio.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
@@ -435,7 +437,7 @@ function hover(st, dt, k = 4) { approachCore(st, st.home.x + Math.sin(st.time * 
 // --- drawing (world space) ----------------------------------------------------------------------
 function render(g, world, st) {
   const t = world.t || 0, A = st.A, ph = st.phase - 1;
-  const blink = hz => Math.floor(t * hz) % 2 === 0;
+  const blink = hz => blinkOn(t, hz); // steady when flashes are reduced (ANIM-5)
   // Curtain: warning lines, then burning beams.
   if (st.state === 'curtain_tele' || st.state === 'curtain_on' || st.state === 'curtain_fade') {
     for (const x of curtainBeams(st)) {
@@ -490,7 +492,7 @@ function render(g, world, st) {
   if (/_tele$/.test(st.state) || st.state === 'curtain_on' || st.state === 'scan_go' || st.state === 'faces_fire') f = 1;
   if (st.open || st.state === 'open_drop') f = 2;
   if (st.state === 'transition' || st.state === 'dying' || st.state === 'dead') f = 3;
-  if (st.flash > 0) f = 4;
+  if (st.flash > 0 && !ENV_OPTS.reduceFlashes) f = 4;
   if (st.state === 'dead') g.globalAlpha = 0.5;
   sprite(g, 'wk_reg_core', f, st.cx, st.cy - 4);
   g.globalAlpha = 1;
@@ -509,7 +511,7 @@ function render(g, world, st) {
 // A scan beam: wk_scan segments tiled over the rectangle.
 function beam(g, x, y, w, h, t) {
   if (h <= 0) return;
-  const fr = Math.floor(t * 12) % 2;
+  const fr = flicker(t, 12);
   for (let yy = y; yy < y + h; yy += 8) for (let xx = x; xx < x + w; xx += 8) sprite(g, 'wk_scan', fr, xx + 4, yy + 4);
 }
 
