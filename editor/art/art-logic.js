@@ -203,7 +203,12 @@ export function adoptPiece(piece, fromPal, toPal) {
   const byHex = Object.fromEntries(Object.entries(palette).filter(([, v]) => v).map(([k, v]) => [v.toLowerCase(), k]));
   for (const ch of new Set(piece.join(''))) {
     if (ch === '.') continue;
-    const hex = (fromPal[ch] || '#000000').toLowerCase();
+    const src = fromPal[ch];
+    // The gates allow a null colour on any key and the editor and game paint it transparent
+    // (rgba(null) is null): keep it transparent, never opaque black (R-ART-5). A missing key
+    // keeps the historical black fallback that the adoptPiece property test pins.
+    if (src === null || src === '') { map[ch] = '.'; continue; }
+    const hex = (src || '#000000').toLowerCase();
     if (byHex[hex]) { map[ch] = byHex[hex]; continue; }
     const free = [...CHARS].find(c => !(c in palette));
     if (free) { palette[free] = hex; byHex[hex] = free; map[ch] = free; continue; }

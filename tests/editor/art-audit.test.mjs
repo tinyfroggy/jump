@@ -100,6 +100,22 @@ test('ART-1/ART-6: the hero palette union is one palette, preserves pixels, repo
   assert.match(art, /r\.lost\.length && !confirm\(/, 'sharePalette asks before overflowing colours are replaced');
 });
 
+// --- R-ART-5: a null palette colour stays transparent when adopted --------------------------
+test('R-ART-5: adoptPiece and sharedPalette keep a null palette colour transparent, never opaque black', () => {
+  const pal = { '.': null, a: null, b: '#ff0000' };
+  const adopted = L.adoptPiece(['ab', 'ba'], pal, { '.': null });
+  assert.deepEqual(adopted.piece, ['.a', 'a.'], 'the null-colour pixels become transparent');
+  assert.deepEqual(adopted.palette, { '.': null, a: '#ff0000' });
+  assert.ok(!Object.values(adopted.palette).includes('#000000'), 'no black invented for the null colour');
+  const shared = L.sharedPalette({ p: { palette: pal, frames: [['ab']] } });
+  assert.deepEqual(shared.palette, { '.': null, a: '#ff0000' }, 'shared palette has no black entry');
+  assert.deepEqual(shared.sprites.p.frames, [['.a']], 'the null-colour pixel stays transparent');
+  // A null key that already exists in the target palette is not painted either.
+  const keep = L.adoptPiece(['a'], { a: null }, { '.': null, a: '#ff0000' });
+  assert.deepEqual(keep.piece, ['.']);
+  assert.equal(keep.palette.a, '#ff0000');
+});
+
 // --- ART-3 / ART-10: lazy undo and undoable fps/facesLeft ------------------------------------
 test('ART-3: lazy history is wired into the editor and no-op frame moves are noops in the pure logic', () => {
   const art = srcOf('editor/art/art.js');
