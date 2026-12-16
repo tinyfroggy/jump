@@ -17,6 +17,7 @@
 // Sword deflection works on every new projectile except the puddles. Deterministic (no randomness).
 import { ink as INK, gold as GOLD, milk as MILK, fire as FIRE, ice as ICE } from '../../core/palette.js';
 import { blinkOn, flicker, flashesReduced } from '../../core/flash.js';
+import { ENV_OPTS } from '../../env/env.js';
 import { MOVE, TILE } from '../../config.js';
 import { center, norm, approach } from '../../core/math.js';
 import { play } from '../../core/audio.js';
@@ -436,7 +437,8 @@ function hangedSmart(world, e, dt, base) {
   e.spitCool = Math.max(0, (e.spitCool ?? K.firstCool) - dt);
   if (!world.works) { base(world, e, dt); return; }
   const p = world.player, pc = center(p), c = hangedCentre(e);
-  const shake = () => (Math.floor(e.t * 30) % 2 ? 1 : -1);
+  // Reduce Motion holds the body still through the telegraph (R-ANIM-9).
+  const shake = () => (ENV_OPTS.reduceMotion ? 0 : (Math.floor(e.t * 30) % 2 ? 1 : -1));
   if ((e.state === 'spit' || e.state === 'yank') && e.stunT > 0) { e.state = 'high'; e.t = 0; }
   if (e.state === 'spit') {
     e.t += dt;

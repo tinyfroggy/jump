@@ -13,7 +13,7 @@
 //   spent (sagging, eyes out)  needles (the crossbar spread, the rib tips lit)  hurt (milk flash)
 import { registerActorPose } from '../../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../../actors.js';
-import { P, paintPad, flashed, put, box, ink } from '../kit.js';
+import { P, paintPad, flashed, put, box, ink, milk } from '../kit.js';
 import { wrapIndex } from '../../../../core/frames.js';
 import { ENV_OPTS } from '../../../../env/env.js';
 import { posTime } from '../pose-clock.js';
@@ -113,7 +113,7 @@ function tail(g, e, x, y, t) {
 
 // The sheet state/frame the Flayer draws (shared with the combat hurtbox, hitboxes.js).
 export function flayerPose(e, opts = ENV_OPTS) {
-  if (e.hurtT > 0) return { state: 'hurt', frame: 0 };
+  if (e.hurtT > 0 && !opts.reduceFlashes) return { state: 'hurt', frame: 0 };
   const t = posTime(e.animT);
   if (e.sm === 'needles') return { state: 'needles', frame: wrapIndex(t * 12, 2) };
   if (e.stunT > 0 || e.state === 'spent') return { state: 'spent', frame: 0 };
@@ -133,6 +133,13 @@ FOES.wk_flayer = (g, e, world) => {
     : pose.state === 'stare' ? F.stare[pose.frame]
     : F.beat[pose.frame];
   put(g, img, x, y, e.dir < 0, CX, CY + 3);
+  // Reduced-flashes hurt indicator (matches astra/cast.js show()): the full-body milk hurt frame
+  // only draws without the setting; with it, the normal body plus this small mark.
+  if (e.hurtT > 0 && ENV_OPTS.reduceFlashes) {
+    const rx = Math.round(x), top = Math.round(e.y) - 3;
+    box(g, milk, rx - 3, top, 6, 1);
+    box(g, milk, rx - 1, top - 1, 2, 3);
+  }
   return true;
 };
 

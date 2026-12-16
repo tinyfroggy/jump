@@ -5,6 +5,7 @@ import { play } from '../../core/audio.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
 import { EXTRA } from './extra-tuning.js';
 import { GORE, burst, look } from './extra-common.js';
+import { ENV_OPTS } from '../../env/env.js';
 
 // --- the Hanged ---------------------------------------------------------------------------------
 function chainRoom(world, e, standable) {
@@ -67,7 +68,7 @@ registerEnemyKind('wk_hanged', {
       e.drop = Math.min(e.room, e.drop + e.fallV * dt);
       if (e.drop >= e.room) { e.state = 'low'; e.t = 0; world.effects.addShake(1.5); }
     } else if (e.state === 'low' && e.t >= H.low) { e.state = 'high'; e.t = 0; }
-    e.x = e.spawnX + (e.state === 'shiver' ? (Math.floor(e.t * 30) % 2 ? 1 : -1) : 0);
+    e.x = e.spawnX + (e.state === 'shiver' && !ENV_OPTS.reduceMotion ? (Math.floor(e.t * 30) % 2 ? 1 : -1) : 0);
     e.y = e.spawnY + Math.round(e.drop);
     e.vx = 0; e.vy = e.state === 'fall' ? e.fallV : 0;
     e.grabbed = false;
