@@ -10,6 +10,7 @@ import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
 import { TRAP_RULES } from '../../js/works/world/traps.js';
 import { EFFECTS } from '../../js/works/art/astra/library.js';
 import { animErrors } from '../../js/works/custom/art-anim.js';
+import { drawingKeyErrors } from '../../js/works/custom/drawing-check.js';
 
 // Malformed editor data (a section of the wrong type, a room that is not an object) is a
 // named error here, never a stack trace: every consumer below guards its section first.
@@ -222,6 +223,8 @@ export function checkArt(R, errors) {
       else if (framesBad(s.frames)) errors.push(`drawing ${name}: needs frames of one size, every row the same non-zero length`);
       if (!isObj(s.palette) || Object.values(s.palette).some(v => v !== null && !isHex(v))) errors.push(`drawing ${name}: palette colours must be null (transparent) or hex colours`);
       if (s.fps != null && !(Number.isFinite(s.fps) && s.fps > 0)) errors.push(`drawing ${name}: fps must be a number`);
+      // One-character palette keys, a see-through '.', no pixel without a colour (ART-2).
+      errors.push(...drawingKeyErrors(name, s));
     }
     errors.push(...animErrors(name, s));
   }

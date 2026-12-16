@@ -2,11 +2,13 @@
 // A frame is an array of strings, one per row, one character per pixel: a palette key or '.' for
 // transparent. Functions here never change their arguments; they return new frames.
 
-export const CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+// The palette keys (js/works/custom/drawing-check.js: one list for the editor and every gate).
+export const CHARS = PALETTE_CHARS;
 export const MAX_COLOURS = CHARS.length; // 62, plus '.' transparent
 
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
 import { stripPersonal } from '../shared/share.js';
+import { drawingKeyErrors, PALETTE_CHARS } from '../../js/works/custom/drawing-check.js';
 
 // The game's art direction (js/works/b3/README.md): the ink outline, the accents, and ramps around
 // them. A new drawing starts with these.
@@ -59,11 +61,15 @@ export function ellipseCells(x0, y0, x1, y1, filled) {
     if (In(x, y) && (filled || !In(x + 1, y) || !In(x - 1, y) || !In(x, y + 1) || !In(x, y - 1))) out.push([x, y]);
   return out;
 }
-// A square brush of size x size pixels around (x, y).
-export function brushCells(x, y, size = 1) {
+// A square brush of size x size pixels around (x, y). An odd brush is centred on the pixel. An
+// even brush has no centre pixel, so it is centred on the pixel corner nearest the pointer (ART-12):
+// (fx, fy) is where in the pixel the pointer is, 0..1 (0.5, 0.5 when unknown), so a 2 x 2 brush
+// grows towards the side of the pixel the pointer is on instead of always down and right.
+export function brushCells(x, y, size = 1, fx = 0.5, fy = 0.5) {
   if (size <= 1) return [[x, y]];
-  const out = [], o = Math.floor((size - 1) / 2);
-  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) out.push([x - o + i, y - o + j]);
+  const start = (p, f) => size % 2 ? p - (size - 1) / 2 : Math.round(p + (Number.isFinite(f) ? f : 0.5) - size / 2);
+  const x0 = start(x, fx), y0 = start(y, fy), out = [];
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) out.push([x0 + i, y0 + j]);
   return out;
 }
 
@@ -112,6 +118,28 @@ export function outline(rows, ch, corners = false) {
     if (dirs.some(([dx, dy]) => inside(rows, x + dx, y + dy) && rows[y + dy][x + dx] !== '.' && rows[y + dy][x + dx] !== ch)) g[y][x] = ch;
   }
   return join(g);
+}
+
+// The sides of the drawing an opaque pixel touches, in any of the frames: there the outline has no
+// transparent pixel to go on (ART-18). { left, right, top, bottom } (booleans).
+export function edgesTouched(frames) {
+  const out = { left: false, right: false, top: false, bottom: false };
+  for (const f of frames || []) {
+    if (!f || !f.length) continue;
+    const w = f[0].length, hh = f.length;
+    if ([...f[0]].some(c => c !== '.')) out.top = true;
+    if ([...f[hh - 1]].some(c => c !== '.')) out.bottom = true;
+    if (f.some(r => r[0] !== '.')) out.left = true;
+    if (f.some(r => r[w - 1] !== '.')) out.right = true;
+  }
+  return out;
+}
+// Rows grown by one transparent pixel on the given sides ({ left, right, top, bottom }).
+export function padRows(rows, sides) {
+  const w = rows[0] ? rows[0].length : 0, l = sides.left ? 1 : 0, r = sides.right ? 1 : 0;
+  const line = '.'.repeat(w + l + r);
+  const body = rows.map(row => '.'.repeat(l) + row + '.'.repeat(r));
+  return [...(sides.top ? [line] : []), ...body, ...(sides.bottom ? [line] : [])];
 }
 
 export const flipH = rows => rows.map(r => [...r].reverse().join(''));
@@ -170,7 +198,7 @@ export function stamp(rows, piece, x, y) {
 // colours that are missing. Returns { piece, palette, full } (full: no room for some colours, which
 // became the nearest one there is).
 export function adoptPiece(piece, fromPal, toPal) {
-  const palette = { ...toPal }, map = { '.': '.' };
+  const palette = { ...toPal }, map = { '.': '.' }, lost = [];
   let full = false;
   const byHex = Object.fromEntries(Object.entries(palette).filter(([, v]) => v).map(([k, v]) => [v.toLowerCase(), k]));
   for (const ch of new Set(piece.join(''))) {
@@ -180,8 +208,25 @@ export function adoptPiece(piece, fromPal, toPal) {
     const free = [...CHARS].find(c => !(c in palette));
     if (free) { palette[free] = hex; byHex[hex] = free; map[ch] = free; continue; }
     full = true; map[ch] = nearestKey(palette, hex);
+    if (!lost.includes(hex)) lost.push(hex);
   }
-  return { piece: piece.map(r => [...r].map(c => map[c] || '.').join('')), palette, full };
+  // lost: the colours that did not fit and became their nearest (ART-6: callers must say so).
+  return { piece: piece.map(r => [...r].map(c => map[c] || '.').join('')), palette, full, lost };
+}
+// One palette for several drawings (the hero's poses): every colour any of them uses, one key
+// each, and their pixels moved to those keys. lost: colours that did not fit in 62 and would
+// become their nearest; a caller must ask before using such a result (ART-6). Pure.
+export function sharedPalette(sprites) {
+  let palette = { '.': null };
+  const lost = [];
+  for (const s of Object.values(sprites)) for (const f of s.frames) {
+    const r = adoptPiece(f, s.palette, palette);
+    palette = r.palette;
+    for (const hx of r.lost) if (!lost.includes(hx)) lost.push(hx);
+  }
+  const out = {};
+  for (const [n, s] of Object.entries(sprites)) out[n] = { ...JSON.parse(JSON.stringify(s)), palette: { ...palette }, frames: s.frames.map(f => adoptPiece(f, s.palette, palette).piece) };
+  return { sprites: out, palette, lost };
 }
 
 // --- colour ------------------------------------------------------------------------------------
@@ -243,6 +288,12 @@ export function shadeKey(pal, ch, dir) {
 // closer than `merge` become one (anti-aliased edges, JPEG noise); if there are still too many, the
 // least used ones go to their nearest kept colour. Returns { palette, keyOf: hex -> key, merged }.
 export function quantize(pixels, { maxColours = MAX_COLOURS, merge = 12 } = {}) {
+  // One colour is one colour whatever its case (ART-14), and the palette holds 1 to 62 colours:
+  // 0 would leave every pixel without a key, more than 62 runs out of key characters.
+  const mc = Math.floor(Number(maxColours));
+  maxColours = Number.isFinite(mc) ? Math.max(1, Math.min(MAX_COLOURS, mc)) : MAX_COLOURS;
+  const spellings = new Set(Array.from(pixels || []).filter(Boolean).map(String));
+  pixels = Array.from(pixels || [], p => p ? String(p).toLowerCase() : p);
   const count = new Map();
   for (const p of pixels) if (p) count.set(p, (count.get(p) || 0) + 1);
   const byUse = [...count.keys()].sort((a, b) => count.get(b) - count.get(a) || (a < b ? -1 : 1));
@@ -261,15 +312,22 @@ export function quantize(pixels, { maxColours = MAX_COLOURS, merge = 12 } = {}) 
   final.forEach((c, i) => { palette[CHARS[i]] = c; });
   const keyByHex = Object.fromEntries(final.map((c, i) => [c, CHARS[i]]));
   for (const [src, dst] of to) keyOf[src] = keyByHex[dst];
+  // Every spelling the caller passed resolves too ('#FF0000' and '#ff0000' alike).
+  for (const sp of spellings) if (!(sp in keyOf)) keyOf[sp] = keyOf[sp.toLowerCase()];
   return { palette, keyOf, merged: count.size - final.length };
 }
 
 // --- animation tags ------------------------------------------------------------------------------
 // The tags with frame i removed (or inserted at i), so runs keep pointing at the same pictures.
+// A broken run (inverted, not whole numbers, or not two numbers) from hand-edited data is left
+// as it is for the save gate to name, never a crash in a frame button (ART-13).
+const validRun = run => Array.isArray(run) && run.length >= 2 && Number.isInteger(run[0]) && Number.isInteger(run[1]) && run[0] <= run[1];
 export function tagsAfterDelete(tags, i) {
   if (!tags) return tags;
   const out = {};
-  for (const [k, [a, b]] of Object.entries(tags)) {
+  for (const [k, run] of Object.entries(tags)) {
+    if (!validRun(run)) { out[k] = run; continue; }
+    const [a, b] = run;
     if (a === i && b === i) continue;
     out[k] = [a > i ? a - 1 : a, b >= i ? b - 1 : b];
   }
@@ -278,8 +336,30 @@ export function tagsAfterDelete(tags, i) {
 export function tagsAfterInsert(tags, i) {
   if (!tags) return tags;
   const out = {};
-  for (const [k, [a, b]] of Object.entries(tags)) out[k] = [a >= i ? a + 1 : a, b >= i ? b + 1 : b];
+  for (const [k, run] of Object.entries(tags)) {
+    if (!validRun(run)) { out[k] = run; continue; }
+    const [a, b] = run;
+    out[k] = [a >= i ? a + 1 : a, b >= i ? b + 1 : b];
+  }
   return out;
+}
+// A new BLANK frame inserted at i (ART-4). Runs move with their pictures as in tagsAfterInsert,
+// but a blank frame never joins a run: if it lands strictly inside one, the run keeps the larger
+// of its two halves (the earlier on a tie) and `split` names the runs that changed, so the
+// editor can say so. A duplicated frame is a copy of a tagged picture and uses tagsAfterInsert.
+export function tagsAfterInsertBlank(tags, i) {
+  if (!tags) return { tags, split: [] };
+  const out = {}, split = [];
+  for (const [k, run] of Object.entries(tags)) {
+    if (!validRun(run)) { out[k] = run; continue; }
+    const [a, b] = run;
+    if (a < i && i <= b) {
+      const before = [a, i - 1], after = [i + 1, b + 1];
+      out[k] = before[1] - before[0] >= after[1] - after[0] ? before : after;
+      split.push(k);
+    } else out[k] = [a >= i ? a + 1 : a, b >= i ? b + 1 : b];
+  }
+  return { tags: out, split };
 }
 // Frames i and j swapped: a run follows its pictures wherever they land. When both swapped
 // frames are in (or out of) the run, or the moved frame lands beside the run, its pictures are
@@ -290,7 +370,9 @@ export function tagsAfterInsert(tags, i) {
 export function tagsAfterSwap(tags, i, j) {
   if (!tags) return tags;
   const out = {};
-  for (const [k, [a, b]] of Object.entries(tags)) {
+  for (const [k, run] of Object.entries(tags)) {
+    if (!validRun(run)) { out[k] = run; continue; }
+    const [a, b] = run;
     const frames = [];
     for (let p = a; p <= b; p++) frames.push(p === i ? j : p === j ? i : p);
     frames.sort((x, y) => x - y);
@@ -306,11 +388,53 @@ export function tagsAfterSwap(tags, i, j) {
   }
   return out;
 }
-export const durationsAfterDelete = (d, i) => { if (!d) return d; const out = d.slice(); out.splice(i, 1); return out.some(x => x != null) ? out : undefined; };
-export const durationsAfterInsert = (d, i) => { if (!d) return d; const out = d.slice(); out.splice(i, 0, null); return out; };
-export const durationsAfterSwap = (d, i, j) => { if (!d) return d; const out = d.slice(); [out[i], out[j]] = [out[j] ?? null, out[i] ?? null]; return out; };
+export const durationsAfterDelete = (d, i) => { if (!Array.isArray(d)) return d; const out = d.slice(); out.splice(i, 1); return out.some(x => x != null) ? out : undefined; };
+export const durationsAfterInsert = (d, i) => { if (!Array.isArray(d)) return d; const out = d.slice(); out.splice(i, 0, null); return out; };
+// n: the number of frames; a swap with a frame that does not exist changes nothing (ART-13), so
+// the list never grows past the frames. Within the frames, a swap past a short list extends it
+// with nulls (the default time), and the list keeps its length and trailing nulls exactly: the
+// editor's setDuration trims trailing nulls when the person edits a time, not a frame move.
+export const durationsAfterSwap = (d, i, j, n = Infinity) => {
+  if (!Array.isArray(d)) return d;
+  const ok = k => Number.isInteger(k) && k >= 0 && k < n;
+  if (!ok(i) || !ok(j)) return d;
+  const out = d.slice(); [out[i], out[j]] = [out[j] ?? null, out[i] ?? null];
+  return out;
+};
+// A frame button (art.js frameOp) on a drawing, without changing it: returns
+//   { sprite, frame, noop, crossed, split }
+// sprite: the new drawing; frame: the frame shown after it; noop: nothing to do (move left on the
+// first frame, delete the only frame); crossed: a move took a frame out of its run; split: runs a
+// new blank frame cut in two (tagsAfterInsertBlank). targets: the frames flip and clear work on.
+export function applyFrameOp(sprite, frame, op, targets = [frame]) {
+  const s = JSON.parse(JSON.stringify(sprite)), fr = s.frames, n = fr.length;
+  const w = fr[0][0].length, hh = fr[0].length;
+  const res = { sprite: s, frame, noop: false, crossed: false, split: [] };
+  if ((op === 'del' && n < 2) || (op === 'left' && frame <= 0) || (op === 'right' && frame >= n - 1)) return { ...res, sprite, noop: true };
+  const done = () => { if (!s.tags) delete s.tags; if (!s.durations) delete s.durations; return res; };
+  const swap = (i, j) => {
+    res.crossed = !!s.tags && Object.values(s.tags).some(([a, b]) => a < b && (i >= a && i <= b) !== (j >= a && j <= b));
+    [fr[i], fr[j]] = [fr[j], fr[i]]; s.tags = tagsAfterSwap(s.tags, i, j); s.durations = durationsAfterSwap(s.durations, i, j, n);
+  };
+  if (op === 'add') {
+    const t = tagsAfterInsertBlank(s.tags, frame + 1);
+    s.tags = t.tags; res.split = t.split; s.durations = durationsAfterInsert(s.durations, frame + 1);
+    fr.splice(frame + 1, 0, blank(w, hh)); res.frame = frame + 1;
+  } else if (op === 'dup') {
+    s.tags = tagsAfterInsert(s.tags, frame + 1); s.durations = durationsAfterInsert(s.durations, frame + 1);
+    fr.splice(frame + 1, 0, fr[frame].slice()); res.frame = frame + 1;
+  } else if (op === 'del') {
+    s.tags = tagsAfterDelete(s.tags, frame); s.durations = durationsAfterDelete(s.durations, frame);
+    fr.splice(frame, 1); res.frame = Math.min(frame, fr.length - 1);
+  } else if (op === 'left') { swap(frame - 1, frame); res.frame = frame - 1; }
+  else if (op === 'right') { swap(frame + 1, frame); res.frame = frame + 1; }
+  else if (op === 'flipH' || op === 'flipV' || op === 'clear') {
+    for (const i of targets) if (fr[i]) fr[i] = op === 'flipH' ? flipH(fr[i]) : op === 'flipV' ? flipV(fr[i]) : blank(w, hh);
+  } else return { ...res, sprite, noop: true };
+  return done();
+}
 // The tags a frame belongs to.
-export const tagsOfFrame = (tags, i) => Object.entries(tags || {}).filter(([, [a, b]]) => i >= a && i <= b).map(([k]) => k);
+export const tagsOfFrame = (tags, i) => Object.entries(tags || {}).filter(([, run]) => validRun(run) && i >= run[0] && i <= run[1]).map(([k]) => k);
 
 // --- the body (hit box) of an enemy ---------------------------------------------------------------
 // js/chapter/enemies.js: each behaviour's body, multiplied by the enemy's size.
@@ -441,6 +565,14 @@ export function importArtSections(current, incoming) {
   for (const [k, s] of Object.entries(isObj(spritesIn) ? spritesIn : {})) {
     if (k === '__proto__') { notes.push('drawing "__proto__" was left out: that name cannot be used'); continue; }
     if (!isSprite(s)) { notes.push(`drawing "${k}" was left out: it is broken`); continue; }
+    // Palette keys and pixel characters (ART-2): a coloured '.', a two-letter key or a pixel with
+    // no colour would load, then paint wrongly or grow rows. Say exactly what is wrong.
+    const keyErr = drawingKeyErrors(k, s);
+    if (keyErr.length) {
+      const prefix = `drawing ${k}: `;
+      notes.push(`drawing "${k}" was left out: ${keyErr[0].startsWith(prefix) ? keyErr[0].slice(prefix.length) : keyErr[0]}`);
+      continue;
+    }
     const copy = {};
     for (const f of ['palette', 'frames', 'fps', 'facesLeft', 'kind', 'tags', 'durations']) if (s[f] !== undefined) copy[f] = cloneJson(s[f]);
     // `kind` is free text shown as a label, and the single-drawing import path hands this
@@ -615,10 +747,62 @@ export function applyDrawingRename(data, oldName, newName) {
 // A game sprite as a drawing of your own: a deep copy (palette, frames, fps). A game enemy's last
 // frame is its white hit flash, and drawings of your own blink when hit instead, so a last frame
 // that is all white is dropped (`flash` says so).
-export function copyForEditing(src) {
+export function copyForEditing(src, { allowGameFlash = false } = {}) {
   const sprite = JSON.parse(JSON.stringify({ palette: src.palette, frames: src.frames, fps: src.fps || 6 }));
   const last = sprite.frames[sprite.frames.length - 1];
-  const flash = sprite.frames.length > 1 && last.join('').split('').filter(c => sprite.palette[c]).every(c => /^#fff(fff)?$/i.test(sprite.palette[c]));
+  // The flash is a white opaque frame: at least one pixel, and every pixel a palette colour that
+  // is white (ART-5). A transparent '.' or a character with no colour is not white, so an
+  // all-transparent spacer, a partly transparent pose or an unknown-char frame is kept.
+  // allowGameFlash: a game sprite's hit-flash frame is a white silhouette over the transparent
+  // background (the Art/Enemy editors copy game enemies with this), which is the one case where
+  // transparent pixels around white ones still count as the flash.
+  const cells = last.join('').split(''), opaque = cells.filter(c => c !== '.');
+  const white = c => c !== '.' && Object.hasOwn(sprite.palette, c) && typeof sprite.palette[c] === 'string' && /^#fff(fff)?$/i.test(sprite.palette[c]);
+  const flash = sprite.frames.length > 1 && opaque.length > 0 && opaque.every(white) && (allowGameFlash ? true : opaque.length === cells.length);
   if (flash) sprite.frames.pop();
   return { sprite, flash };
+}
+
+// --- PNG import: how a sheet splits into frames (ART-8) ---------------------------------------------
+// answer: what the person typed for "how many frames side by side" (null = Cancel). Returns
+//   { cancel: true }                      Cancel: import nothing
+//   { error }                              nothing sensible to import; say why
+//   { nf, fw, cut }                        nf frames fw pixels wide; cut: columns left over at the
+//                                          right that a frame count dividing the width would keep
+export function pngFramePlan(width, height, answer, maxPx = 512) {
+  if (answer === null || answer === undefined) return { cancel: true };
+  const text = String(answer).trim();
+  if (!width || !height) return { error: 'That image has no pixels.' };
+  const nf = text === '' ? 1 : Number(text);
+  if (!Number.isInteger(nf) || nf < 1 || nf > 16) return { error: 'The number of frames should be a whole number from 1 to 16.' };
+  if (nf > width) return { error: `${width} pixels wide cannot hold ${nf} frames: each would be less than 1 pixel wide.` };
+  const fw = Math.floor(width / nf);
+  if (fw > maxPx) return { error: `Each frame may be at most ${maxPx} pixels wide.` };
+  const cut = width - fw * nf;
+  return { nf, fw, cut };
+}
+// Frame counts from 1 to 16 that split `width` exactly, to suggest when one does not.
+export const frameCountsFor = width => Array.from({ length: 16 }, (_, i) => i + 1).filter(n => n <= width && width % n === 0);
+
+// --- the js/sprites*.js export and its import (ART-11) ------------------------------------------
+// Everything the game reads from a drawing, in the order art-anim.js documents it.
+const SPRITE_FIELDS = ['palette', 'frames', 'fps', 'facesLeft', 'kind', 'tags', 'durations'];
+// A game sprite file: Object.assign(window.SPRITES, {...}) whose object is plain JSON (one row
+// per line), so it both runs as a classic script and reads back with parseSpriteSnippet.
+export function spriteSnippet(n, s) {
+  const out = {};
+  for (const f of SPRITE_FIELDS) if (s[f] !== undefined && s[f] !== null) out[f] = s[f];
+  const field = (k, v) => {
+    if (k === 'frames') return `    "frames": [\n${v.map(f => `      [\n${f.map(r => `        ${JSON.stringify(r)}`).join(',\n')}\n      ]`).join(',\n')}\n    ]`;
+    return `    ${JSON.stringify(k)}: ${JSON.stringify(v)}`;
+  };
+  const body = Object.entries(out).map(([k, v]) => field(k, v)).join(',\n');
+  return `// ${n}: made with the JUMP art editor (editor/art/)\nObject.assign(window.SPRITES, {\n  ${JSON.stringify(n)}: {\n${body}\n  }\n});\n`;
+}
+// The drawings of a file made by spriteSnippet, as { name: drawing }, or null when the text is
+// not one. Read as JSON, never run.
+export function parseSpriteSnippet(text) {
+  const m = /Object\.assign\(\s*window\.SPRITES\s*,\s*([\s\S]*)\)\s*;?\s*$/.exec(String(text || '').replace(/^﻿/, '').trim());
+  if (!m) return null;
+  try { const o = JSON.parse(m[1]); return isObj(o) ? o : null; } catch { return null; }
 }

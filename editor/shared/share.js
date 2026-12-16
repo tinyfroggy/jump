@@ -13,6 +13,7 @@
 // a file the whole of which then fails to save (E4-4).
 import { FOE_BASES, BLOCK_BASES, GAME_BOSSES, WORLD_RE } from '../../js/works/custom/custom.js';
 import { animErrors } from '../../js/works/custom/art-anim.js';
+import { drawingKeyErrors } from '../../js/works/custom/drawing-check.js';
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
 import { roomSoundErrors } from '../../js/works/world/room-sound.js';
 import { RECTS } from '../../js/works/world/layout.js';
@@ -496,6 +497,8 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
     if (s.fps !== undefined && !(Number.isFinite(s.fps) && s.fps > 0))
       errors.push(`Drawing “${n}” has a broken speed (fps): it should be a number.`);
     errors.push(...animErrors(n, s));
+    // One-character palette keys, a see-through '.', no pixel without a colour (ART-2).
+    errors.push(...drawingKeyErrors(n, s));
   }
   if (isObj(data.blocks)) for (const [n, b] of Object.entries(data.blocks)) {
     if (n === '__proto__') continue;
