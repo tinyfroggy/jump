@@ -7,6 +7,7 @@
 // thrown saw and the cogs she rings out.
 import { BOSSES, FRAMES, onInit } from '../actors.js';
 import { put, flashed } from './kit.js';
+import { wrapIndex } from '../../../core/frames.js';
 import { px, bake, ink, gold, milk, fire, IRON, BRASS, CRIM, PORC, NIGHT, BONE, FIRE, ICE } from './kit2.js';
 import { makeFrameWarmer } from './warm.js';
 import { AB, renderFx, poseOf } from '../../bosses/abbess.js';
@@ -183,7 +184,7 @@ BOSSES.abbess = (g, world, st, t) => {
   if (st.state === 'dead') g.globalAlpha = 0.55;
   put(g, frame(pose, i, st.flash > 0 && !calm), st.bx, st.A.floorY - AB.hover + 4, st.face < 0, X, Y);
   g.globalAlpha = 1;
-  if (st.saw) put(g, SAW[((Math.floor(st.spin) % 8) + 8) % 8], st.saw.x, st.saw.y + SS / 2, false, SS / 2, SS);
+  if (st.saw) put(g, SAW[wrapIndex(st.spin, 8)], st.saw.x, st.saw.y + SS / 2, false, SS / 2, SS);
   renderFx(g, world, st, 'over');
   return true;
 };

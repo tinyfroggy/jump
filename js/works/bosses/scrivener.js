@@ -26,6 +26,7 @@ import { registerEnemyKind } from '../../entities/enemy.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { registerBoss } from './registry.js';
 import { ENV_OPTS } from '../../env/env.js';
+import { loopFrame } from '../../core/frames.js';
 import {
   arenaOf, wellInside, addPart, place, overlaps, burst, clang, clearEnemyShots, banner, drawBossBar,
 } from './counterweight.js';
@@ -348,15 +349,18 @@ function syncParts(st) {
   place(st.head, h.x, h.y);
 }
 
-// The art state for a frame: { pose, i } with pose one of the actor art's states.
+// The art state for a frame: { pose, i } with pose one of the actor art's states. Every pose runs
+// from its state-local clock (st.t), so telegraphs and attacks start on frame 0 (ANIM-1).
 export function poseOf(st, t) {
-  const i = Math.floor(t * 8) & 7;
+  const local = Number.isFinite(st.t) ? st.t : Number.isFinite(t) ? t : 0;
+  const i = loopFrame(local, 8, 8), i10 = loopFrame(local, 10, 8);
   switch (st.state) {
     case 'walk': return { pose: 'walk', i };
     case 'write_tele': case 'write': return { pose: 'write', i };
-    case 'cast': case 'blot_tele': case 'blot': return { pose: 'cast', i: Math.floor(st.t * 10) & 7 };
-    case 'replay': return { pose: st.blotT !== undefined ? 'cast' : 'read', i };
-    case 'reel': case 'dying': case 'dead': return { pose: 'hurt', i: st.state === 'dead' ? 0 : i };
+    case 'cast': case 'blot_tele': case 'blot': return { pose: 'cast', i: i10 };
+    case 'replay': return { pose: st.blotT !== undefined ? 'cast' : 'read', i: st.blotT !== undefined ? i10 : i };
+    case 'reel': case 'dying': return { pose: 'hurt', i };
+    case 'dead': return { pose: 'hurt', i: 0 };
     default: return { pose: 'read', i };
   }
 }
@@ -425,7 +429,7 @@ function render(g, world, st) {
   const b = st.body, h = st.head, L = legsBox(st);
   g.fillStyle = '#4b6172';
   for (const dx of [4, 30, 66, 92]) g.fillRect(Math.round(L.x + dx), Math.round(L.y + 10), 2, L.h - 10);
-  g.fillStyle = st.flash > 0 ? '#fffbd5' : '#621b34';
+  g.fillStyle = st.flash > 0 && !ENV_OPTS.reduceFlashes ? '#fffbd5' : '#621b34';
   g.fillRect(Math.round(b.x), Math.round(b.y), b.w, b.h);
   g.fillStyle = '#4f7d8c';
   g.fillRect(Math.round(h.x), Math.round(h.y), h.w, h.h);

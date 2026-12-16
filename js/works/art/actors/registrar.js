@@ -3,6 +3,8 @@
 import { BOSSES, FRAMES, onInit } from '../actors.js';
 import { REG, curtainBeams, scanGap, bandOf } from '../../bosses/registrar.js';
 import { ENV_OPTS } from '../../../env/env.js';
+import { blinkOn } from '../../../core/flash.js';
+import { wrapIndex, clampIndex } from '../../../core/frames.js';
 import { P, paint, flashed, put, box, cord, brackets, ink, fire, milk, ice } from '../astra/cast.js';
 
 const R = { wings: [], core: {}, faces: [] };
@@ -127,7 +129,7 @@ function drawCore(g, st, t) {
   const s = st.state, p = st.phase, fallen = s === 'dead' || s === 'dying';
   const hot = s.endsWith('_tele') || ['faces_fire', 'curtain_on', 'tier_crush', 'tier_sweep', 'scan_go'].includes(s);
   const open = st.open && (st.windowDmg ?? 0) < REG.windowCap;
-  const flex = ENV_OPTS.reduceMotion ? 1 : Math.round(1 + Math.sin(t * (hot ? 8 : 3)));
+  const flex = ENV_OPTS.reduceMotion ? 1 : clampIndex(Math.round(1 + Math.sin(t * (hot ? 8 : 3))), 3);
   const spread = s === 'transition' && !ENV_OPTS.reduceMotion ? Math.round(8 * Math.sin(st.t * Math.PI / REG.transition)) : 0;
   for (const side of [-1, 1]) {
     const h = x + side * (21 + spread), crown = y - 33 - (p - 1) * 2;
@@ -166,7 +168,7 @@ const FIRE = '255,76,38', MILK = '255,251,213', ICE = '136,255,250', INK = '23,2
 // A burning beam: fire edges, ember body, a milk core and scan rows running down (8 fps).
 function beam(g, x, y, w, h, t) {
   if (h <= 0) return;
-  const fr = ENV_OPTS.reduceFlashes || ENV_OPTS.reduceMotion ? 0 : Math.floor(t * 8) % 2;
+  const fr = ENV_OPTS.reduceFlashes || ENV_OPTS.reduceMotion ? 0 : wrapIndex(t * 8, 2);
   box(g, fire, x, y, w, h);
   box(g, P.h, x + 1, y, w - 2, h);
   const cw = w >= 16 ? 6 : 2;
@@ -179,7 +181,7 @@ BOSSES.registrar = (g, world, st, t) => {
   if (!R.core.look || !st || !st.A) return false;
   t = world.t || t || 0;
   const A = st.A, ph = st.phase - 1, calm = !!ENV_OPTS.reduceFlashes;
-  const blink = hz => calm || Math.floor(t * Math.min(5, hz)) % 2 === 0;
+  const blink = hz => blinkOn(t, Math.min(5, hz));
   drawCore(g, st, t);
   if (st.flash > 0 && calm) brackets(g, Math.round(st.cx), Math.round(st.cy), 18, 17, milk, 4);
   // CURTAIN: dashed warning edges that brighten, then the beams burn (and fade)

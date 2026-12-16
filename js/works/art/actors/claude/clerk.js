@@ -28,6 +28,8 @@
 // the heart of the ledger, lined with ice. Hurt is the shared milk flash; transition and dying
 // convulse with rolled eyes; dead is the closed book gone to ash.
 import { BOSSES, FRAMES, onInit } from '../../actors.js';
+import { flicker } from '../../../../core/flash.js';
+import { wrapIndex } from '../../../../core/frames.js';
 import { REG, curtainBeams, scanGap, bandOf } from '../../../bosses/registrar.js';
 import { ENV_OPTS } from '../../../../env/env.js';
 import { P, paint, flashed, put, box, cord, brackets, ink, fire, milk, ice, gold } from '../kit.js';
@@ -305,7 +307,7 @@ const FIRE = '255,76,38', MILK = '255,251,213', ICE = '136,255,250', INK = '23,2
 // A burning beam: fire edges, ember body, a milk core and scan rows running down (12 fps).
 function beam(g, x, y, w, h, t) {
   if (h <= 0) return;
-  const fr = Math.floor(t * 12) % 2;
+  const fr = flicker(t, 12);
   box(g, fire, x, y, w, h);
   box(g, P.h, x + 1, y, w - 2, h);
   const cw = w >= 16 ? 6 : 2;
@@ -420,13 +422,17 @@ function drawCore(g, st, t) {
   if (s === 'transition' || s === 'dying') eye = 'roll';
   const open = st.open || s === 'open_drop';
   let dx = 0;
-  if (s === 'transition' || s === 'dying') dx = Math.floor(t * 30) % 2 ? 1 : -1; // convulsing
+  if (s === 'transition' || s === 'dying') {
+    // Convulsing: a steady stance when motion or flashes are reduced (ANIM-5).
+    const calm = ENV_OPTS.reduceFlashes || ENV_OPTS.reduceMotion;
+    if (!calm) dx = wrapIndex(t * 30, 2) ? 1 : -1;
+  }
   const X = x + dx;
   // the writing arm (faster while an attack is written)
   if (!open && !landed) {
-    const qf = Math.floor(t * (eye === 'hot' ? 14 : 4)) % 3;
+    const qf = wrapIndex(t * (eye === 'hot' ? 14 : 4), 3);
     put(g, R.quill[qf], X, y + (BB - CY) + 2, false, 14, 0);
   }
-  if (st.flash > 0) { put(g, R.flash[ph][open ? 1 : 0], X, y, false, CX, CY); return; }
+  if (st.flash > 0 && !ENV_OPTS.reduceFlashes) { put(g, R.flash[ph][open ? 1 : 0], X, y, false, CX, CY); return; }
   put(g, open ? R.open[ph] : R.closed[ph][eye], X, y, false, CX, CY);
 }

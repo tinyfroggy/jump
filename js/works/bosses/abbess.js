@@ -26,6 +26,7 @@ import { registerEnemyKind } from '../../entities/enemy.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { registerBoss } from './registry.js';
 import { ENV_OPTS } from '../../env/env.js';
+import { loopFrame, onceFrame } from '../../core/frames.js';
 import {
   arenaOf, wellInside, addPart, place, overlaps, burst, clang, spawnAdds, tendAdds, dropAdds,
   clearEnemyShots, banner, drawBossBar,
@@ -68,7 +69,7 @@ function create(world, run, info) {
   const st = {
     name: 'abbess', info, A, active: false, defeated: false, phase: 1, hp: AB.hp, max: AB.hp,
     state: 'dormant', t: 0, time: 0, step: 0, iframe: 0, flash: 0, open: false, windowDmg: 0,
-    bx: A.kx, face: -1, hug: 0, deathT: 0, censer: 0, chimes: 0, saw: null, spin: 0,
+    bx: A.kx, face: -1, hug: 0, deathT: 0, censer: 0, chimes: 0, saw: null, spin: 0, castT: 0,
     log: [], hitsBy: {}, damage: 0,
   };
   st.body = addPart(world, 'ab_body', st.bx, bodyY(st), { boss: st });
@@ -143,6 +144,9 @@ function update(world, st, dt) {
   const A = st.A, p = world.player, pc = center(p);
   tendAdds(world, st);
   st.t += dt;
+  // The cast animation runs through the whole chime/censer attack (telegraph and strike) on its
+  // own clock, so frames 3..7 (halo thrown, bare-headed) actually play (ANIM-9).
+  if (st.state === 'chime' || st.state === 'censer_tele' || st.state === 'censer') st.castT += dt;
   st.iframe = Math.max(0, st.iframe - dt);
   st.flash = Math.max(0, st.flash - dt);
   if (st.state === 'dying' || st.state === 'dead') { updateDeath(world, st, dt); return; }
@@ -205,7 +209,7 @@ function update(world, st, dt) {
       break;
     // CHIME: the chest gear glows, then a ring of cogs flies out.
     case 'chime_tele':
-      if (st.t > AB.chime.tele[ph]) { fireChime(world, st); setState(st, 'chime'); }
+      if (st.t > AB.chime.tele[ph]) { fireChime(world, st); setState(st, 'chime'); st.castT = 0; }
       break;
     case 'chime':
       if (st.t > AB.chime.after) setState(st, 'rest');
@@ -339,6 +343,7 @@ function nextAttack(world, st) {
 function startCenser(world, st) {
   const ph = st.phase - 1;
   st.hug = 0;
+  st.castT = 0;
   play('enemyCharge', { boss: 'cw', kind: 'sweep', dur: AB.censer.tele[ph] });
   tele(st, 'censer', AB.censer.tele[ph]);
   setState(st, 'censer_tele');
@@ -382,16 +387,23 @@ function clampX(A, x, m = 34) { return Math.max(A.left + m, Math.min(A.right - m
 function faceTo(st, x) { if (Math.abs(x - st.bx) > 6) st.face = Math.sign(x - st.bx); }
 function syncBody(st) { place(st.body, st.bx, bodyY(st) + AB.body.h / 2); }
 
-// The art state for a frame: { pose, i } with pose one of the actor art's states.
+// The art state for a frame: { pose, i } with pose one of the actor art's states. Every state
+// animates from its own state-local clock (st.t / st.castT), never world.t, so each pose starts on
+// its first frame (ANIM-1). The cast plays all 8 frames over the whole attack so its bare-headed
+// frames 3..7 are reachable (ANIM-9).
 export function poseOf(st, t) {
-  const i = Math.floor(t * 8) & 7;
+  const ph = Math.max(0, Math.min(1, (st.phase || 1) - 1));
+  const local = Number.isFinite(st.t) ? st.t : Number.isFinite(t) ? t : 0;
+  const castT = Number.isFinite(st.castT) ? st.castT : local;
   switch (st.state) {
-    case 'drift': return { pose: 'drift', i };
-    case 'halo_tele': case 'chime_tele': return { pose: 'toll', i: Math.floor(st.t * 12) & 7 };
-    case 'chime': case 'censer_tele': case 'censer': return { pose: 'cast', i: Math.min(2, Math.floor(st.t * 10)) };
-    case 'bare': return { pose: 'bare', i };
-    case 'dying': case 'dead': return { pose: 'spent', i: st.state === 'dead' ? 0 : i };
-    default: return { pose: 'hover', i };
+    case 'drift': return { pose: 'drift', i: loopFrame(local, 8, 8) };
+    case 'halo_tele': case 'chime_tele': return { pose: 'toll', i: loopFrame(local, 12, 8) };
+    case 'chime': return { pose: 'cast', i: onceFrame(castT, AB.chime.after, 8) };
+    case 'censer_tele': case 'censer': return { pose: 'cast', i: onceFrame(castT, AB.censer.tele[ph] + AB.censer.hot + AB.censer.after, 8) };
+    case 'bare': return { pose: 'bare', i: loopFrame(local, 8, 8) };
+    case 'dying': return { pose: 'spent', i: loopFrame(local, 8, 8) };
+    case 'dead': return { pose: 'spent', i: 0 };
+    default: return { pose: 'hover', i: loopFrame(local, 8, 8) };
   }
 }
 
@@ -464,7 +476,7 @@ function render(g, world, st) {
   const dead = st.state === 'dead';
   if (dead) g.globalAlpha = 0.55;
   const b = st.body;
-  g.fillStyle = st.flash > 0 ? '#fffbd5' : '#2b2848';
+  g.fillStyle = st.flash > 0 && !ENV_OPTS.reduceFlashes ? '#fffbd5' : '#2b2848';
   g.fillRect(Math.round(b.x), Math.round(b.y), b.w, b.h);
   g.fillStyle = '#e8e0d6';
   g.fillRect(Math.round(st.bx - 8), Math.round(b.y + 2), 16, 18);

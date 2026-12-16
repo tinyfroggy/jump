@@ -9,6 +9,7 @@ import { BOSSES, FRAMES, onInit } from '../actors.js';
 import { put, flashed } from './kit.js';
 import { px, bake, ink, gold, milk, fire, IRON, BRASS, BONE, CRIM, PORC, FIRE, HEART, ICE } from './kit2.js';
 import { makeFrameWarmer } from './warm.js';
+import { wrapIndex } from '../../../core/frames.js';
 import { renderFx, poseOf } from '../../bosses/weighmaster.js';
 import { ENV_OPTS } from '../../../env/env.js';
 
@@ -293,7 +294,7 @@ BOSSES.weighmaster = (g, world, st, t) => {
   if (st.state === 'dead') g.globalAlpha = 0.55;
   put(g, frame(pose, i, st.flash > 0 && !calm), st.bx, A.floorY, st.face < 0, X, Y);
   g.globalAlpha = 1;
-  for (const w of st.waves) put(g, waves[Math.floor(t * 12 + w.x / 40) & 3], w.x, A.floorY + 1, w.dir < 0, 20, 30);
+  for (const w of st.waves) put(g, waves[wrapIndex(t * 12 + w.x / 40, 4)], w.x, A.floorY + 1, w.dir < 0, 20, 30);
   renderFx(g, world, st, 'over');
   return true;
 };

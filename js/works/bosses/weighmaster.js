@@ -26,6 +26,7 @@ import { registerEnemyKind } from '../../entities/enemy.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { registerBoss } from './registry.js';
 import { ENV_OPTS } from '../../env/env.js';
+import { loopFrame, onceFrame } from '../../core/frames.js';
 import {
   arenaOf, wellInside, addPart, place, overlaps, burst, clang, spawnAdds, tendAdds, dropAdds,
   clearEnemyShots, banner, drawBossBar,
@@ -307,19 +308,22 @@ function clampX(A, x, m = 30) { return Math.max(A.left + m, Math.min(A.right - m
 function faceTo(st, x) { if (Math.abs(x - st.bx) > 6) st.face = Math.sign(x - st.bx); }
 function syncBody(st) { place(st.body, st.bx, st.A.floorY - WM.body.h / 2 + (st.open ? 6 : 0)); }
 
-// The art state for a frame: { pose, i } with pose one of the actor art's states.
+// The art state for a frame: { pose, i } with pose one of the actor art's states. Every pose runs
+// from its state-local clock (st.t), so telegraphs start on frame 0 (ANIM-1), and the slam plays
+// all 8 frames (0..7) across its strike (ANIM-9).
 export function poseOf(st, t) {
-  const i = Math.floor(t * 10) & 7;
+  const local = Number.isFinite(st.t) ? st.t : Number.isFinite(t) ? t : 0;
   switch (st.state) {
-    case 'walk': return { pose: 'walk', i: Math.floor(st.t * 10) & 7 };
-    case 'tithe_tele': case 'skull_tele': return { pose: 'weigh', i };
-    case 'slam': return { pose: 'slam', i: Math.min(7, Math.floor(st.t / WM.tithe.slam * 4)) };
-    case 'spent': case 'dying': case 'dead': return { pose: 'spent', i: st.state === 'dead' ? 0 : i };
-    case 'rise': return { pose: 'idle', i };
+    case 'walk': return { pose: 'walk', i: loopFrame(local, 10, 8) };
+    case 'tithe_tele': case 'skull_tele': return { pose: 'weigh', i: loopFrame(local, 10, 8) };
+    case 'slam': return { pose: 'slam', i: onceFrame(local, WM.tithe.slam, 8) };
+    case 'spent': case 'dying': return { pose: 'spent', i: loopFrame(local, 10, 8) };
+    case 'dead': return { pose: 'spent', i: 0 };
+    case 'rise': return { pose: 'idle', i: loopFrame(local, 10, 8) };
     case 'stomp_tele': return { pose: 'walk', i: 2 };
-    case 'stomp': return { pose: 'slam', i: 0 };
-    case 'skull_fire': return { pose: 'idle', i };
-    default: return { pose: 'idle', i };
+    case 'stomp': return { pose: 'slam', i: onceFrame(local, WM.stomp.hot, 8) };
+    case 'skull_fire': return { pose: 'idle', i: loopFrame(local, 10, 8) };
+    default: return { pose: 'idle', i: loopFrame(local, 10, 8) };
   }
 }
 
@@ -374,7 +378,7 @@ function render(g, world, st) {
   const A = st.A, dead = st.state === 'dead';
   if (dead) g.globalAlpha = 0.55;
   const b = st.body;
-  g.fillStyle = st.flash > 0 ? '#fffbd5' : '#93283c';
+  g.fillStyle = st.flash > 0 && !ENV_OPTS.reduceFlashes ? '#fffbd5' : '#93283c';
   g.fillRect(Math.round(b.x), Math.round(b.y), b.w, b.h);
   g.fillStyle = '#cc8a37';
   const s = skullPan(st), px = st.state === 'spent' || st.state === 'slam' ? panX(st) : st.bx + st.face * 40;
