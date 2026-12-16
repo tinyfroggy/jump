@@ -163,7 +163,8 @@ export function drawSprite(g, img, x, y, { flip = false, ang = 0 } = {}) {
   g.translate(Math.round(x), Math.round(y));
   if (ang) g.rotate(ang);
   if (flip) g.scale(-1, 1);
-  g.drawImage(img, -img.width / 2, -img.height / 2);
+  // Whole-pixel blit for odd and even sizes: never a half-pixel destination.
+  g.drawImage(img, Math.round(-img.width / 2), Math.round(-img.height / 2));
   g.restore();
 }
 
@@ -172,6 +173,6 @@ export function drawPivoted(g, img, x, y, ang, flipY, dx, dy) {
   g.translate(Math.round(x), Math.round(y));
   g.rotate(ang);
   if (flipY) g.scale(1, -1);
-  g.drawImage(img, dx, dy);
+  g.drawImage(img, Math.round(dx), Math.round(dy));
   g.restore();
 }

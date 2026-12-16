@@ -7,13 +7,13 @@
 // entering the hall never stalls. Also draws the telegraphs (renderFx), the rolling tithe waves and the skulls.
 import { BOSSES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
 import { put, flashed } from './kit.js';
-import { px, bake, ink, gold, milk, fire, IRON, BRASS, BONE, CRIM, PORC, FIRE, HEART, ICE } from './kit2.js';
+import { px, pxPad, bake, ink, gold, milk, fire, IRON, BRASS, BONE, CRIM, PORC, FIRE, HEART, ICE } from './kit2.js';
 import { makeFrameWarmer } from './warm.js';
 import { wrapIndex } from '../../../core/frames.js';
 import { renderFx, poseOf } from '../../bosses/weighmaster.js';
 import { ENV_OPTS } from '../../../env/env.js';
 
-const W = 150, H = 134, X = 70, Y = 130;
+const W = 150, H = 134, X = 70, Y = 130, PAD = { top: 8 }, AY = Y + PAD.top;
 const wave = [0, 1, 2, 1, 0, -1, -2, -1];
 const dim = r => r.slice(0, -1);
 
@@ -207,7 +207,7 @@ function weighFrame(state, i) {
   const stride = state === 'walk' ? [-6, -3, 0, 3, 6, 3, 0, -3][i] : slam ? 8 : state === 'weigh' ? -3 : 0;
   const lift = state === 'walk' ? Math.max(0, Math.round(Math.sin((i / 8) * Math.PI * 2) * 4)) : 0;
   const liftB = state === 'walk' ? Math.max(0, Math.round(-Math.sin((i / 8) * Math.PI * 2) * 4)) : 0;
-  return px(W, H, b => {
+  return pxPad(W, H, PAD, b => {
     b.part(t => mantle(t, X + lean, cy, i, hot));
     const ends = b.part(t => yoke(t, X, cy, tilt, hot, slam, spent, lean, i, false));
     b.part(t => legs(t, X - 4, cy - 42, X - 12 - stride, false, liftB, -0.12));
@@ -295,7 +295,7 @@ BOSSES.weighmaster = (g, world, st, t) => {
   renderFx(g, world, st, 'under');
   const { pose, i } = poseOf(st, t);
   if (st.state === 'dead') g.globalAlpha = 0.55;
-  put(g, frame(pose, i, st.flash > 0 && !calm), st.bx, A.floorY, st.face < 0, X, Y);
+  put(g, frame(pose, i, st.flash > 0 && !calm), st.bx, A.floorY, st.face < 0, X, AY);
   g.globalAlpha = 1;
   for (const w of st.waves) put(g, waves[wrapIndex(t * 12 + w.x / 40, 4)], w.x, A.floorY + 1, w.dir < 0, 20, 30);
   renderFx(g, world, st, 'over');
@@ -303,4 +303,4 @@ BOSSES.weighmaster = (g, world, st, t) => {
 };
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
-sheet('weighmaster', { group: 'boss', file: import.meta.url, hook: 'weighmaster', ...spriteSheet((s, i) => frame(s, i), Object.fromEntries(STATES.map(s => [s, 8])), { anchor: { x: 70, y: 130, base: 'feet' }, warmExtra: (s, i) => frame(s, i, true) }) });
+sheet('weighmaster', { group: 'boss', file: import.meta.url, hook: 'weighmaster', ...spriteSheet((s, i) => frame(s, i), Object.fromEntries(STATES.map(s => [s, 8])), { anchor: { x: 70, y: AY, base: 'feet' }, warmExtra: (s, i) => frame(s, i, true) }) });

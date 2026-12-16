@@ -2,7 +2,7 @@
 import { PROPS, onInit, sheet, listSheet, span } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { wrapIndex } from '../../../core/frames.js';
-import { P, paint, put } from '../astra/cast.js';
+import { P, paintPad, put } from '../astra/cast.js';
 
 function keeper(b, i, near) {
   // A keeper stooped over a wick. The candle goes inside the coat when a visitor comes.
@@ -90,7 +90,7 @@ function conduit(b, i, near) {
 const people = { keeper, attendant, technician, conduit }, frames = {};
 onInit(() => {
   for (const [id, draw] of Object.entries(people)) {
-    frames[id] = Array.from({ length: 8 }, (_, i) => paint(34, 40, b => {
+    frames[id] = Array.from({ length: 8 }, (_, i) => paintPad(34, 40, { left: 1 }, b => {
       draw(b, i % 4, i >= 4);
       b.outline();
     }).canvas());
@@ -103,9 +103,9 @@ PROPS.npc = (g, world, n, t) => {
   const close = Math.abs(dx) < 44 && (!p?.h || Math.abs(p.y + p.h - n.bottom) < 36);
   const speed = n.npc === 'conduit' ? (close ? 7 : 3) : n.npc === 'attendant' ? .65 : 2;
   const i = ENV_OPTS.reduceMotion ? 0 : wrapIndex(t * speed + n.x * .02, 4);
-  put(g, row[i + (close ? 4 : 0)], n.x, n.bottom, dx < 0 && n.npc !== 'conduit', 15, 40);
+  put(g, row[i + (close ? 4 : 0)], n.x, n.bottom, dx < 0 && n.npc !== 'conduit', 16, 40);
   return true;
 };
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
-for (const id of Object.keys(people)) sheet(`npc-${id}`, { group: 'npc', file: import.meta.url, hook: 'npc', ...listSheet(() => frames[id], { idle: span(0, 3), near: span(4, 7) }, { anchor: { x: 15, y: 40, base: 'feet' } }) });
+for (const id of Object.keys(people)) sheet(`npc-${id}`, { group: 'npc', file: import.meta.url, hook: 'npc', ...listSheet(() => frames[id], { idle: span(0, 3), near: span(4, 7) }, { anchor: { x: 16, y: 40, base: 'feet' } }) });

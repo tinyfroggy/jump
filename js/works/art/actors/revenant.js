@@ -22,11 +22,12 @@
 // The weapon: a great cleaver about as long as the machine is tall, riveted plates, a toothed back
 // and an ember channel that goes milk-hot as it swings.
 import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
-import { paint, P, poses, show, remains } from '../astra/cast.js';
+import { paint, paintPad, P, poses, show, remains } from '../astra/cast.js';
 
 // Big enough for the great blade: raised overhead it towers above the skull, swung it reaches ~40 px
 // in front. The body keeps its size and stays centred on the feet.
 const W = 100, H = 72, OY = 24, FLOOR = H - 1, CX = 50;
+const PAD = { left: 12, right: 12, top: 12, bottom: 0 }, DH = H + PAD.top + PAD.bottom;
 const OX = CX - 22;
 const BLADE = 30;   // the great blade's length in pixels: about as long as the machine is tall
 
@@ -405,7 +406,7 @@ function shoulder(b, x, y, hot, far) {
 
 function draw(i, hot = false) {
   const c = cfg(i);
-  const b0 = paint(W, H, b => {
+  const b0 = paintPad(W, H, PAD, b => {
     const hy = c.hy, cx = CX + c.lean, cy = hy - 8;
     const hipP = [CX - 1, hy], neck = [cx + 2, cy - 7];
     const sR = [neck[0] + 2, neck[1] + 3], sL = [neck[0] - 4, neck[1] + 3];
@@ -509,23 +510,23 @@ function rim(b) {
 
 // The blink: horizontal slices of the machine slip sideways, rows drop out, scanlines open.
 function glitch(b, i) {
-  const out = new Array(b.px.length).fill(null), hard = i === 6;
+  const out = new Array(b.px.length).fill(null), hard = i === 6, pw = b.w, ox = PAD.left, oy = PAD.top;
   const SHIFT = [0, 2, -3, 1, 4, -2, 0, 3, -1, -4, 2];
-  for (let y = 0; y < b.h; y++) {
+  for (let y = 0; y < H; y++) {
     const band = Math.floor(y / 3);
     const gap = hard ? (y % 3 === 2 || band % 4 === 1 || (y > 24 + OY && band % 3 === 0)) : (y % 6 === 5 || band % 7 === 3);
     if (gap) {
       // A thin ember scanline remains where a row was lost.
-      if (hard && y % 6 === 2) for (let x = 14 + OX; x < 30 + OX; x++) if (b.get(x, y + 1)) out[y * b.w + x] = x % 3 ? null : P.f;
+      if (hard && y % 6 === 2) for (let x = 14 + OX; x < 30 + OX; x++) if (b.get(x + ox, y + 1 + oy)) out[(y + oy) * pw + x + ox] = x % 3 ? null : P.f;
       continue;
     }
     const s = SHIFT[(band * 3 + i) % SHIFT.length] * (hard ? 1 : (band % 2 ? 1 : 0));
-    for (let x = 0; x < b.w; x++) {
-      const c = b.get(x, y);
+    for (let x = 0; x < W; x++) {
+      const c = b.get(x + ox, y + oy);
       if (!c) continue;
       if (hard && band % 3 === 0 && x > CX + 2) continue;
       const nx = x + s;
-      if (nx >= 0 && nx < b.w) out[y * b.w + nx] = c;
+      if (nx >= 0 && nx < W) out[(y + oy) * pw + nx + ox] = c;
     }
   }
   b.px = out;
@@ -553,13 +554,13 @@ export function revenantPose(e) {
 }
 FOES.wk_revenant = (g, e, world, t, life) => {
   if (!frames) return false;
-  return show(g, e.hot ? hot : frames, revenantPose(e), e, e.y + e.h, H, life);
+  return show(g, e.hot ? hot : frames, revenantPose(e), e, e.y + e.h, DH, life);
 };
 onInit(() => {
   frames = poses(FRAMES, i => draw(i));
   hot = poses(FRAMES, i => draw(i, true));
   // The remains anchor: the sprite top sits 33 + OY px above the body centre (the feet are 15 below it).
-  FOES.wk_revenant.dead = remains(frames[12], 33 + OY);
+  FOES.wk_revenant.dead = remains(frames[12], 33 + OY + PAD.top);
 });
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).

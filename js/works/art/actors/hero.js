@@ -29,7 +29,7 @@ export const C = {
   // ice: deep, mid, bright, white-hot
   d: '#1a6a78', O: '#2fb8c4', o: '#88fffa', w: '#effffe',
 };
-const W = 60, H = 42, FX = 30;
+const W = 60, H = 50, FX = 30; // an 8 px top margin keeps the whole sheathed hilt and its ink inside the canvas
 // The rigs below are written on a small 40x32 grid (feet on row 31); K scales them up to this one.
 const K = 1.6;
 const gx = u => Math.round(FX + (u - 20) * K), gy = v => H - 1 - Math.floor((31 - v) * K);
@@ -374,13 +374,25 @@ const cache = new Map();
 // heroSprite(state, i) / heroSprite(state, i, 'flash' | 'ghost'): the baked canvas. 'flash' is
 // the shared hit flash (ink stays, everything else milk); 'ghost' an ice silhouette for afterimages.
 // armed: the sword in his hand and the scabbard empty (while he slashes).
+// Bake the 60x44 design at the drawn size (30x22) once, sampling every second pixel (the same
+// pixels the old 0.5x draw sampled with smoothing off), then re-ink the drawn silhouette so the
+// half-scale sampling never drops the 1 px outline. The hero is drawn 1:1 from this canvas.
+export const HERO_W = 30, HERO_H = 26; // rows 0..24 sample the design; row 25 holds the restored sole outline
+function drawnBits(b, kind) {
+  const d = paint(HERO_W, HERO_H, () => {});
+  for (let y = 0; y < 25; y++) for (let x = 0; x < HERO_W; x++) {
+    const c = b.get(x * 2, y * 2);
+    if (c) d.set(x, y, c);
+  }
+  return d.outline(kind === 'ghost' ? '#14697d' : ink);
+}
 export function heroSprite(state, i = 0, kind = '', armed = state === 'cut') {
   const key = `${state}|${i}|${kind}|${armed ? 1 : 0}`;
   let cv = cache.get(key);
   if (!cv) {
     const b = heroBits(state, i, armed);
     const out = kind === 'flash' ? flashed(b) : kind === 'ghost' ? b.clone().map(c => (c === ink ? '#14697d' : C.O)) : b;
-    cv = out.canvas();
+    cv = drawnBits(out, kind).canvas();
     cv.meta = b.meta;
     cache.set(key, cv);
   }
@@ -523,17 +535,12 @@ function trail(g, x, y, h, pose, dir) {
 }
 HERO.blade = true;   // the hero draws his own sword; renderSword skips its generic blade
 
-// Draw scale so the 36 px-tall Hooded Stalker renders at the same ~18 px height as the original
-// hero (17 px B3 surveyor / classic sprite) while keeping the full 60x42 baked design unchanged.
+// The design is 60x44 on paper and baked at half that (30x22) as the drawn size: the same ~18 px
+// Hooded Stalker as the original hero. HERO_SCALE still converts design-space effect anchors to
+// drawn pixels; the sprite itself is blitted 1:1 (no per-draw scale).
 export const HERO_SCALE = 0.5;
 
-function putScaled(g, cv, x, y, flip) {
-  g.save();
-  g.translate(x, y);
-  g.scale(HERO_SCALE, HERO_SCALE);
-  put(g, cv, 0, 0, flip);
-  g.restore();
-}
+function putScaled(g, cv, x, y, flip) { put(g, cv, x, y, flip); }
 
 HERO.draw = (g, world, h) => {
   const run = world.works || {}, live = run.roomId != null, t = world.t || 0;
@@ -606,6 +613,6 @@ HERO.death = (g, world, h, t, freeze) => {
 };
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
-const HERO_ANCHOR = { x: 30, y: 42, base: 'feet', drawScale: 0.5 };
+const HERO_ANCHOR = { x: 15, y: 26, base: 'feet', drawScale: 1 };
 sheet('hero', { group: 'hero', file: import.meta.url, hook: 'draw', states: POSES, anchor: HERO_ANCHOR, frame: (s, i) => heroSprite(s, i) });
 sheet('hero-armed', { group: 'hero', file: import.meta.url, hook: 'draw', states: POSES, anchor: HERO_ANCHOR, frame: (s, i) => heroSprite(s, i, '', true) });

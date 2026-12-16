@@ -84,9 +84,9 @@ class Bits {
     const add = [];
     for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {
       if (this.get(x, y)) continue;
-      const n = this.get(x - 1, y) || this.get(x + 1, y) || this.get(x, y - 1) || this.get(x, y + 1)
-        || (diag && (this.get(x - 1, y - 1) || this.get(x + 1, y - 1) || this.get(x - 1, y + 1) || this.get(x + 1, y + 1)));
-      if (n && n !== c) add.push(x, y);
+      const side = (nx, ny) => { const n = this.get(nx, ny); return n && n !== c; };
+      if (side(x - 1, y) || side(x + 1, y) || side(x, y - 1) || side(x, y + 1)
+        || (diag && (side(x - 1, y - 1) || side(x + 1, y - 1) || side(x - 1, y + 1) || side(x + 1, y + 1)))) add.push(x, y);
     }
     for (let i = 0; i < add.length; i += 2) this.set(add[i], add[i + 1], c);
     return this;
@@ -121,20 +121,87 @@ class Bits {
 }
 
 // The hit flash every actor shares (B3): the ink silhouette stays, everything else turns milk.
-export const flashed = b => b.clone().map(c => (c === ink ? ink : milk));
+// `inkColour` is the actor's own ink when it has one; a near-black silhouette pixel (the old
+// kit2 per-actor inks, or a future deliberate ink) is kept too, so a hurt flash never eats it.
+const inkLum = c => {
+  if (typeof c !== 'string' || !/^#[0-9a-f]{6}$/i.test(c)) return Infinity;
+  const n = parseInt(c.slice(1), 16);
+  return 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
+};
+export function flashed(b, inkColour = ink) {
+  const out = b.clone();
+  for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) {
+    const i = y * b.w + x, c = b.px[i];
+    if (!c) continue;
+    let keep = c === ink || c === inkColour;
+    if (!keep && inkLum(c) <= 32) {
+      const nb = b.get(x - 1, y) || b.get(x + 1, y) || b.get(x, y - 1) || b.get(x, y + 1);
+      keep = !b.get(x - 1, y) || !b.get(x + 1, y) || !b.get(x, y - 1) || !b.get(x, y + 1) || nb === null;
+    }
+    out.px[i] = keep ? c : milk;
+  }
+  return out;
+}
 // Paint into a new buffer and return it.
 export function paint(w, h, fn) { const b = new Bits(w, h); fn(b); return b; }
+
+// Draw through a margin-extended canvas with the actor's original coordinate system: every
+// coordinate-taking Bits/Px method is shifted by (left, top), and `w`/`h` still read as the old
+// logical size. Returns the real (larger) buffer so outline()/canvas() fill the margins too.
+const COORD_METHODS = new Set(['set', 'get', 'over', 'rect', 'line', 'oval', 'stamp', 'poly', 'paste', 'outline',
+  'underside', 'glint', 'maskPoly', 'spoly', 'maskOval', 'soval', 'tube', 'limb', 'ball', 'chain', 'shadeMask', 'rim']);
+const shiftPts = (pts, ox, oy) => pts.map((v, i) => v + (i % 2 ? oy : ox));
+function offsetView(target, ox, oy, lw, lh, pxKit) {
+  let view;
+  const translate = (name, args) => {
+    const a = args;
+    const add = (i, dx) => { if (typeof a[i] === 'number') a[i] += dx; };
+    if (name === 'set' || name === 'get' || name === 'over' || name === 'glint') { add(0, ox); add(1, oy); }
+    else if (name === 'rect' || name === 'oval' || name === 'stamp') { add(0, ox); add(1, oy); }
+    else if (name === 'line') { add(0, ox); add(1, oy); add(2, ox); add(3, oy); }
+    else if (name === 'poly' || name === 'maskPoly' || name === 'spoly') a[0] = shiftPts(a[0], ox, oy);
+    else if (name === 'paste') { add(1, ox); add(2, oy); }
+    else if (name === 'tube') { add(0, ox); add(1, oy); add(2, ox); add(3, oy); }
+    else if (name === 'limb') a[0] = a[0].map((v, i) => v + (i % 3 === 0 ? ox : i % 3 === 1 ? oy : 0));
+    else if (name === 'ball' || name === 'maskOval' || name === 'soval') { add(0, ox); add(1, oy); }
+    else if (name === 'chain') { add(0, ox); add(1, oy); add(2, ox); add(3, oy); }
+    return a;
+  };
+  view = new Proxy(target, {
+    get(t, k) {
+      if (k === 'w') return lw;
+      if (k === 'h') return lh;
+      if (k === '__raw') return t;
+      if (k === 'part' && typeof t.part === 'function')
+        return (fn, c) => { const r = t.part(x => fn(offsetView(x, ox, oy, lw, lh, pxKit)), c); return r === t ? view : r; };
+      const v = t[k];
+      if (typeof v !== 'function') return v;
+      if (COORD_METHODS.has(k)) return (...args) => { const r = v.apply(t, translate(k, args)); return r === t ? view : r; };
+      if (k === 'clone') return (...args) => v.apply(t, args);
+      return (...args) => { const r = v.apply(t, args); return r === t ? view : r; };
+    },
+    set(t, k, v) { t[k] = v; return true; },
+  });
+  return view;
+}
+
+export function paintPad(w, h, m, fn) {
+  const left = m.left || 0, top = m.top || 0, right = m.right || 0, bottom = m.bottom || 0;
+  const t = new Bits(w + left + right, h + top + bottom);
+  fn(offsetView(t, left, top, w, h, false));
+  return t;
+}
 
 // Bottom-centre anchored draw of a baked canvas: x = centre, y = feet line, `ox`/`oy` = anchor
 // inside the canvas (default: horizontal centre, bottom row).
 export function put(g, cv, x, y, flip = false, ox = cv.width >> 1, oy = cv.height) {
   if (!cv || !cv.width) return;
-  const X = Math.round(x), Y = Math.round(y);
-  if (!flip) { g.drawImage(cv, X - ox, Y - oy); return; }
+  const X = Math.round(x), Y = Math.round(y), OX = Math.round(ox), OY = Math.round(oy);
+  if (!flip) { g.drawImage(cv, X - OX, Y - OY); return; }
   g.save();
   g.translate(X, Y);
   g.scale(-1, 1);
-  g.drawImage(cv, -ox, -oy);
+  g.drawImage(cv, -OX, -OY);
   g.restore();
 }
 
@@ -198,7 +265,7 @@ export function show(g, frames, i, e, y, oy, life, flip = e.dir < 0) {
   const x = Math.round(e.x + e.w / 2);
   const img = frames[Number.isInteger(i) && i >= 0 && i < frames.length ? i : 0] || frames[0];
   if (!img) return true;
-  put(g, e.hurtT > .15 && !ENV_OPTS.reduceFlashes ? frames.hit : img, x, y, flip, img.width / 2, oy);
+  put(g, e.hurtT > .15 && !ENV_OPTS.reduceFlashes ? frames.hit : img, x, y, flip, img.width >> 1, oy);
   if (e.hurtT > 0 && ENV_OPTS.reduceFlashes) {
     const top = Math.round(e.y) - 3;
     box(g, milk, x - 3, top, 6, 1);

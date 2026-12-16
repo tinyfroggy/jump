@@ -1,12 +1,11 @@
 // Marrow Cantor. A reliquary organ grown through the shoulders of its player.
 import { FOES, sheet, spriteSheet } from '../actors.js';
-import { paint, put, box, cord, P } from '../astra/cast.js';
+import { paint, put, box, cord, P, ink } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { anim, poseFrame, stateProgress } from './pose-clock.js';
 import { wrapIndex } from '../../../core/frames.js';
 
-const ink = '#160e22',
-  deep = '#281529',
+const deep = '#281529',
   cloth = '#452044',
   fold = '#743451',
   trim = '#b34c58';
