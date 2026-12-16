@@ -5,7 +5,6 @@ import { ENV_OPTS } from '../../../env/env.js';
 import { paintPad, P, poses, show, box, cord, remains } from '../astra/cast.js';
 
 import { salvagerPose } from '../astra/foe-motion.js';
-import { showHit } from './pose-clock.js';
 
 // Each finger plants before the next lifts. The furnace travels with the shoulder.
 function crawl(i) {

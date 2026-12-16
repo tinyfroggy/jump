@@ -1,11 +1,11 @@
 // The Ink Reaver (District C — The Registry). A grounded verdigris-bronze spectral archivist-executioner
 // wielding a barbed Quill-Glaive that unleashes lunging cleaves and staggered Ink-Crescent waves.
 import { registerActorPose } from '../../../entities/hitboxes.js';
-import {  FOES, FRAMES, lazyFrames, sheet, spriteSheet  } from '../actors.js';
+import { FOES, FRAMES, lazyFrames, sheet, spriteSheet } from '../actors.js';
 import { paint, paintPad, put, box, cord, P, ink, ice } from '../astra/cast.js';
 import { drawSprite } from '../../../core/art.js';
 import { ENV_OPTS } from '../../../env/env.js';
-import { anim, poseFrame, stateProgress } from './pose-clock.js';
+import { anim, stateProgress } from './pose-clock.js';
 
 // Distinct District C Registry palette: abyssal ink, deep archive slate, verdigris jade, parchment bone, wax-seal crimson, brass/gold.
 const abyss = '#182433',

@@ -14,9 +14,6 @@
 import { registerActorPose } from '../../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../../actors.js';
 import { P, paintPad, flashed, put, box, ink } from '../kit.js';
-import { wrapIndex } from '../../../../core/frames.js';
-import { ENV_OPTS } from '../../../../env/env.js';
-import { posTime } from '../pose-clock.js';
 
 const W = 40, H = 36, CX = 20, CY = 15;
 

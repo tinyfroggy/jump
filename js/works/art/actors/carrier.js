@@ -1,11 +1,7 @@
 // The Carrier (a, wk_carrier): a harmless launcher. Pop it with the sword and the burst throws you.
 import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
-import { FOES as rules } from '../../../chapter/enemy-tuning.js';
-import { ENV_OPTS } from '../../../env/env.js';
-import { clampIndex } from '../../../core/frames.js';
 import { paintPad, box, P, poses, show, remains } from '../astra/cast.js';
-import { showHit, posTime } from './pose-clock.js';
 
 function cable(g, level, x, y) {
   let top = y;

@@ -19,9 +19,6 @@
 import { registerActorPose } from '../../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../../actors.js';
 import { P, paintPad, flashed, put, box, ink, gold, milk } from '../kit.js';
-import { clampIndex } from '../../../../core/frames.js';
-import { ENV_OPTS } from '../../../../env/env.js';
-import { posTime } from '../pose-clock.js';
 
 const W = 28, H = 46, CX = 14, CY = 18; // CY: sack centre = hitbox centre
 

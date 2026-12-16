@@ -3,7 +3,7 @@ import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, sheet, spriteSheet } from '../actors.js';
 import { paint, paintPad, put, box, cord, P, ink } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
-import { anim, poseFrame, stateProgress } from './pose-clock.js';
+import { anim, stateProgress } from './pose-clock.js';
 
 const iron = '#242e3e',
   steel = '#3f5362',

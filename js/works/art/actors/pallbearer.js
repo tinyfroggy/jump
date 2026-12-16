@@ -2,8 +2,6 @@
 import { registerActorPose } from '../../../entities/hitboxes.js';
 import { paint, paintPad, P, ink } from '../astra/cast.js';
 import { sheet, spriteSheet } from '../actors.js';
-import { clampIndex, wrapIndex } from '../../../core/frames.js';
-import { posTime } from './pose-clock.js';
 
 const coal = '#25172d', slate = '#41334a', dust = '#746079';
 const wine = '#52172c', blood = '#992436', silk = '#d44538', coral = '#ff8061';

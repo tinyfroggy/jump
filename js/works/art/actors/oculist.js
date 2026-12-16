@@ -14,7 +14,6 @@ import { makeCanvas } from '../../../core/art.js';
 import { FOES, sheet, spriteSheet } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { ink, gold, milk, fire, ice } from '../../../core/palette.js';
-import { clampIndex } from '../../../core/frames.js';
 
 const SW = 88, SH = 88, SCX = 44, SCY = 44;
 const BANK_COUNT = 7;

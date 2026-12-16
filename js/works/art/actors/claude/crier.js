@@ -6,10 +6,7 @@
 import { registerActorPose } from '../../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../../actors.js';
 import { P, paintPad, put, flashed, ink } from '../kit.js';
-import { loopFrame } from '../../../../core/frames.js';
 import { EXTRA } from '../../../foes/extra-tuning.js';
-import { ENV_OPTS } from '../../../../env/env.js';
-import { posTime } from '../pose-clock.js';
 
 // --- the Voice in the Conduit ---------------------------------------------------------------------
 // The glass is translucent (the niche shows through it); what is inside is not, and it is cold: a

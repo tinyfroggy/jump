@@ -24,9 +24,6 @@
 import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, sheet, listSheet, span } from '../actors.js';
 import { paint, paintPad, P, lazyPoses, show, remains } from '../astra/cast.js';
-import { ENV_OPTS } from '../../../env/env.js';
-import { showHit, posTime } from './pose-clock.js';
-import { clampIndex, wrapIndex } from '../../../core/frames.js';
 
 // Big enough for the great blade: raised overhead it towers above the skull, swung it reaches ~40 px
 // in front. The body keeps its size and stays centred on the feet.

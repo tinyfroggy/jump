@@ -1,11 +1,11 @@
 // The Spindle Weaver. A porcelain-masked arachnid reliquary that weaves three-lane needle volleys.
 import { registerActorPose } from '../../../entities/hitboxes.js';
-import {  FOES, FRAMES, lazyFrames, sheet, spriteSheet  } from '../actors.js';
+import { FOES, FRAMES, lazyFrames, sheet, spriteSheet } from '../actors.js';
 import { paint, paintPad, put, box, cord, P, ink, ice } from '../astra/cast.js';
 import { drawSprite } from '../../../core/art.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { wrapIndex } from '../../../core/frames.js';
-import { anim, poseFrame, stateProgress } from './pose-clock.js';
+import { anim, stateProgress } from './pose-clock.js';
 
 const plum = '#2b142d',
   wine = '#581c3a',

@@ -3,7 +3,7 @@ import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, sheet, spriteSheet } from '../actors.js';
 import { paint, put, box, cord, P, ink } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
-import { anim, poseFrame, stateProgress } from './pose-clock.js';
+import { anim, stateProgress } from './pose-clock.js';
 import { wrapIndex } from '../../../core/frames.js';
 
 const deep = '#281529',

@@ -1,10 +1,10 @@
 // The Spine Lantern (District B — The Vertebrae). A floating forged-iron and bone catacomb
 // lantern buoyed by an internal roaring eye-flame, unleashing twin-phase + / x Pinwheel Novas.
 import { registerActorPose } from '../../../entities/hitboxes.js';
-import {  FOES, FRAMES, lazyFrames, sheet, spriteSheet  } from '../actors.js';
+import { FOES, FRAMES, lazyFrames, sheet, spriteSheet } from '../actors.js';
 import { paint, paintPad, put, box, cord, P, ink, ice } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
-import { anim, poseFrame, stateProgress } from './pose-clock.js';
+import { anim, stateProgress } from './pose-clock.js';
 
 // District B Vertebrae palette: deep plum ink, forged bone-iron, crimson flame, marrow bone, gilded brass.
 const plum = '#29142c',

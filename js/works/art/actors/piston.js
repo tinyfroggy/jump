@@ -15,10 +15,7 @@
 //   8 punch wind (crouched, rod up)  9 punch (rod thrown straight up)
 import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
-import { ENV_OPTS } from '../../../env/env.js';
 import { paintPad, P, poses, show, box, remains } from '../astra/cast.js';
-import { showHit, posTime } from './pose-clock.js';
-import { wrapIndex } from '../../../core/frames.js';
 
 const W = 50, H = 40, PAD = { left: 6, right: 6, top: 10, bottom: 0 }, DH = H + PAD.top + PAD.bottom;
 

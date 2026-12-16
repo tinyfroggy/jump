@@ -3,10 +3,10 @@
 // shoulders. Its upper gaunt flesh-arms echo A6's giant hopper hands, wrenching blazing skull-relics
 // from its back-chute to hurl in a three-arc volley while its lower arms brace a branded iron crook.
 import { registerActorPose } from '../../../entities/hitboxes.js';
-import {  FOES, FRAMES, lazyFrames, sheet, spriteSheet  } from '../actors.js';
+import { FOES, FRAMES, lazyFrames, sheet, spriteSheet } from '../actors.js';
 import { paint, paintPad, put, box, cord, P, ink, ice } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
-import { anim, poseFrame, stateProgress } from './pose-clock.js';
+import { anim, stateProgress } from './pose-clock.js';
 
 const W = 104, H = 92, X = 52, Y = 85;
 

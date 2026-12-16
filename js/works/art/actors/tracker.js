@@ -1,10 +1,7 @@
 // At rest the ear unfurls to listen. The rim folds backwards in pursuit.
 import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
-import { ENV_OPTS } from '../../../env/env.js';
 import { paint, P, poses, show, remains } from '../astra/cast.js';
-import { trackerPose } from '../astra/foe-motion.js';
-import { showHit } from './pose-clock.js';
 
 // The waxy ear folds around a brass listening horn. Three nerves trail in its wake.
 function ear(i) {

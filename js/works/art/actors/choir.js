@@ -1,11 +1,7 @@
 // Three shift callers bricked into a single riot shield. The bearer is the fourth.
 import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
-import { FOES as rules } from '../../../chapter/enemy-tuning.js';
-import { ENV_OPTS } from '../../../env/env.js';
-import { wrapIndex } from '../../../core/frames.js';
 import { paint, P, poses, show, remains } from '../astra/cast.js';
-import { showHit, posTime } from './pose-clock.js';
 
 function procession(i) {
   const clang = i === 10, yank = i === 11, look = i === 8 || i === 9;

@@ -4,7 +4,7 @@ import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, sheet, spriteSheet } from '../actors.js';
 import { paint, paintPad, P, put, box, cord, ink } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
-import { anim, poseFrame, stateProgress } from './pose-clock.js';
+import { anim, stateProgress } from './pose-clock.js';
 
 const plum = '#2b172e', wine = '#541f39', red = '#96334a', rose = '#df6657';
 const tar = '#152235', teal = '#235062', glass = '#438587', frost = '#95c2aa';

@@ -8,8 +8,6 @@ import { ENV_OPTS } from '../../../env/env.js';
 import { FOES, sheet, spriteSheet } from '../actors.js';
 import { ink, gold, milk, fire, ice, put, box } from '../astra/cast.js';
 import { B3_RAMPS, mask, sculptLayer, bankSculpt, compositeSculpt } from '../astra/sculpt.js';
-import { clampIndex, wrapIndex } from '../../../core/frames.js';
-import { posTime } from './pose-clock.js';
 
 const W = 120, H = 92;
 const AX = 52, AY = 90; // feet-centre anchor (2px margin below for underside ink + floor sparks)

@@ -3,8 +3,7 @@ import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, sheet, spriteSheet } from '../actors.js';
 import { paint, put, box, cord, P, ink } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
-import { anim, poseFrame, stateProgress, FOE_FRAMES } from './pose-clock.js';
-import { onceFrame } from '../../../core/frames.js';
+import { anim, stateProgress } from './pose-clock.js';
 import { EXTRA } from '../../foes/extra-tuning.js';
 
 const stone = '#233445',
