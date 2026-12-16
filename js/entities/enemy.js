@@ -39,6 +39,7 @@ const KINDS = {
 };
 
 export const isTarget = e => !!KINDS[e.kind].target;
+export const enemyKinds = () => Object.keys(KINDS);
 
 // Max HP of a foe: its own maxHp (custom boss fights) or its kind's hp. Infinity (targets,
 // turrets) stays Infinity.
