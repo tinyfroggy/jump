@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Export a cast actor's sheets as Art Editor JSON plus one PNG per frame (DEVX-1..3).
 //   node .agents/skills/jump-enemy-art/scripts/export.mjs <actor> [state[:count[:fps]] ...] [--out DIR]
-//   node .agents/skills/jump-enemy-art/scripts/export.mjs hound watch:8:6 crouch:8:12
+//   node .agents/skills/jump-enemy-art/scripts/export.mjs hound watch:4:6 crouch:8:12
 //   node .agents/skills/jump-enemy-art/scripts/export.mjs carrier      (every state, all frames)
 // No browser or dev server is needed: the cast is baked in Node on the software canvas
 // (tools/works/art/cast.mjs). The actor may be a sheet id (wk_hound, npc-keeper), a short name

@@ -60,7 +60,7 @@ JUMP_URL=http://127.0.0.1:8080/                         # override the default p
 ### Art tools (`tools/works/art/`) — use these instead of the old exporter/reel scripts
 | Tool | Purpose |
 |---|---|
-| `sprite-sheet.mjs` | **The unified cast sheet tool** (IMP-1): registry-driven PNG strips, full sheets (all states × frames, both facings), animated GIF previews (built-in GIF89a/LZW encoder, no ffmpeg), lint checks and hitbox overlays. Works in Node with no server. `node tools/works/art/sprite-sheet.mjs hound --states crouch,rush --hitbox --gif`. |
+| `sprite-sheet.mjs` | **The unified cast sheet tool** (IMP-1): registry-driven PNG strips, full sheets (all states × frames, both facings), animated GIF previews (built-in GIF89a/LZW encoder, no ffmpeg), lint checks and hitbox overlays. Works in Node with no server. `node tools/works/art/sprite-sheet.mjs hound --states crouch,gallop --hitbox --gif`. |
 | `lint.mjs` | Palette/outline/edge/clipping/colour/hitbox lint over the whole cast (`--strict` makes warnings fail). |
 | `cast.mjs`, `pixel-canvas.mjs`, `png.mjs`, `gif.mjs` | Libraries behind the art tools: Node cast loader (bakes every actor on a software canvas), canvas stub, PNG codec, GIF89a/LZW codec. |
 | `shots.mjs` | Room screenshots (cells and stitched whole-room) at 1×/3× for art review. |

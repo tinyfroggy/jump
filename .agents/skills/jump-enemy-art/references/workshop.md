@@ -45,7 +45,7 @@ Run these from the repository root. The exporter bakes the actor in Node on the 
 ```sh
 p=.agents/skills/jump-enemy-art/scripts/export.mjs
 node "$p" veil watch:8:6 stalk:8:12 mark:8:12 dive:8:12 spent:8:12
-node "$p" hound watch:8:6 stalk:8:12 crouch:8:12 rush:8:20 recover:8:12
+node "$p" hound watch:4:6 stalk:6:12 crouch:8:12 rush:4:20 recover:4:12
 node "$p" cantor watch:8:6 chant:8:12 release:8:12 rest:8:12
 node "$p" mimic sealed:8:7 rattle:8:18 burst:8:32 open:8:7 closing:8:40
 node "$p" carrier          # no state specs: every state, all its frames
