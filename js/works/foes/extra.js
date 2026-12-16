@@ -1597,13 +1597,27 @@ function kilnErupt(world, e) {
   const cx = e.x + e.w / 2 + d * 6, topY = e.y - 4;
   // Predictive pressure (ai.js leadTarget): the whole fan leans a little along the
   // player's current motion, so a runner is pressured but the fan's shape is unchanged.
+  const pc = center(world.player);
   const lt = leadTarget({ x: cx, y: topY }, world.player, 220, 0.28);
-  const bias = Math.max(-22, Math.min(22, (lt.x - center(world.player).x) * 0.18));
-  const shots = [
-    { vx: d * 95 + bias, vy: -210 },
-    { vx: d * 165 + bias, vy: -235 },
-    { vx: d * 235 + bias, vy: -255 },
-  ];
+  const bias = Math.max(-22, Math.min(22, (lt.x - pc.x) * 0.18));
+  // Solve each bomb's vx for a landing spot scaled to the player's distance (W7-2):
+  // fixed velocities landed at ~104/+211/+335 px while the kiln holds at 159-165 px,
+  // in the gap between bombs. Now the mid bomb lands on the player wherever in its
+  // band they stand (near/far flank it), with the same high arcs as before.
+  const dist = Math.max(55, Math.min(200, Math.abs(pc.x - cx)));
+  const feetY = pc.y + world.player.h / 2;
+  // Aim only at a roughly level player (its held band, or across a pit). A player far
+  // above (e.g. arriving on A6's top plank) keeps the original fixed fan, whose arcs
+  // pass under them: aiming up there would mortar an arrival inside the entry-fairness
+  // window (tests/works/world/entry-fairness.test.mjs).
+  const levelAim = Math.abs(pc.y - (e.y + e.h / 2)) <= K.band;
+  const shots = [-210, -235, -255].map((vy, i) => {
+    const disc = vy * vy + 2 * K.grav * (feetY - topY);
+    const t = disc > 0 ? (-vy + Math.sqrt(disc)) / K.grav : 1.3;
+    const target = dist * [0.72, 1, 1.32][i];
+    const fixed = [95, 165, 235][i];
+    return { vx: d * (levelAim ? target / t : fixed) + bias, vy };
+  });
   for (const s of shots) {
     if (!lv.isSolidAt(cx, topY)) {
       fireHostile(world, e, cx, topY, s.vx, s.vy, K.life, {
