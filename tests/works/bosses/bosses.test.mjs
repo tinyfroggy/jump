@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeSim, resetStorage, STEP } from '../../support/harness.mjs';
+import { shotToGuard } from '../../../tools/works/guard.mjs';
 import { startWorks, devEnterRoom } from '../../../js/works/run.js';
 import { CW } from '../../../js/works/bosses/counterweight.js';
 import { REG, levelIndexAt, curtainBeams } from '../../../js/works/bosses/registrar.js';
@@ -101,10 +102,14 @@ export function registrarBot(sim) {
   const spanUnder = (L, x) => L.spans.find(s => x >= s.x0 - 2 && x <= s.x1 + 2);
   const deflect = () => {
     const pv = B.pivot();
+    let struck = false;
     for (const o of w.hostiles) {
       if (o.owner !== 'enemy' || !o.face) continue;
-      if (Math.hypot(o.x - pv.x, o.y - pv.y) < 24 && w.sword.cooldown <= 0) { B.strikeAt(o.x, o.y); break; }
+      if (Math.hypot(o.x - pv.x, o.y - pv.y) < 24 && w.sword.cooldown <= 0) { B.strikeAt(o.x, o.y); struck = true; break; }
     }
+    // The adds shoot too (tracker shrieks): slash a shot about to arrive back, like a player.
+    const shot = !struck && shotToGuard(w);
+    if (shot) B.strikeAt(shot.x, shot.y);
     slashAdds(sim, B);
   };
   const step = () => {
