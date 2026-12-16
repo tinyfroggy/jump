@@ -295,6 +295,7 @@ test('tools QA5: check validates --pr up front and room-ids rejects 1e3 (D5-15)'
     mkdirSync(join(repo, 'tools/works'), { recursive: true });
     mkdirSync(join(repo, 'tests'), { recursive: true });
     cpSync(join(ROOT, 'tools/check.mjs'), join(repo, 'tools/check.mjs'));
+    cpSync(join(ROOT, 'tools/git-env.mjs'), join(repo, 'tools/git-env.mjs')); // check.mjs's own helper
     cpSync(join(ROOT, 'tools/works/personal.mjs'), join(repo, 'tools/works/personal.mjs'));
     writeFileSync(join(repo, 'tools/works/room-ids.mjs'), 'console.log("ROOMIDS-ARGV:" + process.argv.slice(2).join(" "));\n');
     writeFileSync(join(repo, 'tools/works/door-audit.mjs'), '');

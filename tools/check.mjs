@@ -24,6 +24,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { personalInCommit } from './works/personal.mjs';
+import { childEnv } from './git-env.mjs';
+
+// Steps run without the hook's GIT_DIR & co, so a test's fixture repository never acts on
+// the repository being pushed (tools/git-env.mjs).
+const CHILD_ENV = childEnv(process.env);
 
 const opt = name => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -164,7 +169,7 @@ async function main() {
   // Children run detached (their own process group) and tracked, so a signal can take the
   // whole tree — the test runner's own children included — down with this process.
   const run = (args, quiet, cwd = dir) => new Promise(done => {
-    const c = spawn(process.execPath, args, { cwd, detached: true, stdio: quiet ? 'pipe' : 'inherit' });
+    const c = spawn(process.execPath, args, { cwd, detached: true, stdio: quiet ? 'pipe' : 'inherit', env: CHILD_ENV });
     child = c;
     let stdout = '', stderr = '';
     if (quiet) { c.stdout.on('data', d => stdout += d); c.stderr.on('data', d => stderr += d); }
