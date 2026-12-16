@@ -5,9 +5,11 @@ import { swapSlots, toggleSkip, isSkipped, switchMode, SWITCH_MODES } from '../w
 import { COLORS, fontSize, setFont } from './theme.js';
 import { pickText, wrapText } from './text.js';
 import { frame, plate, rule, selection, chevron, glyph, glyphRow, gu, footer, hintLine, shadowText, emblem, emblemFor, UI, skin, useSkin, skinFor } from './chrome.js';
-import { ink, gold, milk, fire } from '../works/art/palette.js';
+import { ink, gold, milk, fire, ice } from '../works/art/palette.js';
 import { page as optionsPage } from './pages.js';
 import { fmtTime } from '../chapter/render.js';
+import { showMeRoster, SHOWME_PAGE } from '../works/world/showme.js';
+import { showMeThumb } from '../works/world/showme-art.js';
 
 // Weapon switching: three player choices, saved (js/weapons/arsenal.js setSwitchMode).
 const SWITCH_LABELS = { manual: 'MANUAL', assisted: 'ASSISTED', sequence: 'SEQUENCE' };
@@ -67,6 +69,7 @@ const WORKS_TITLE_ITEMS = [
   { label: 'New Game', action: 'worksNew', when: (w, a) => !!(a.worksUnreadable && a.worksUnreadable()), confirm: 'Start a new game? Your saved progress could not be read, so it cannot be checked first. It will be left untouched, and this run will not be saved while that lasts. Settings, Training and The First Trial are kept.' },
   { label: 'New Game', action: 'worksNew', when: (w, a) => !!(a.worksSaved && a.worksSaved()), confirm: 'Start a new game? The saved journey through the Works (map, tools, modules, shortcuts) is erased. Settings, Training and The First Trial are kept.' },
   { label: 'Your maps', action: 'yourMaps', when: (w, a) => !!(a.worksMaps && a.worksMaps().length) },
+  { label: '1v1', action: 'showme', help: 'Pick any enemy, mini boss or boss by its picture and fight it 1v1. Every gun and the Hook, nothing saved.' },
   { label: 'Training', action: 'training' },
   { label: 'Settings', action: 'settings' },
   { label: 'Credits', action: 'credits' },
@@ -196,6 +199,10 @@ function activate(menu, world, actions, item) {
     Object.assign(menu, { screen: 'training', sub: item.action === 'yourMaps' ? 'maps' : null, cursor: 0, hits: [] });
     return;
   }
+  if (item.action === 'showme') {
+    Object.assign(menu, { screen: 'showme', cursor: 0, top: 0, hits: [] });
+    return;
+  }
   if (item.action === 'loadout') {
     Object.assign(menu, { loadoutBack: menu.screen === 'opts' ? { page: menu.page, cursor: menu.cursor } : null, screen: 'loadout', slot: world.arsenal.index, holding: false, hits: [] });
     return;
@@ -311,6 +318,40 @@ function updateLoadout(menu, input, world) {
   } else if (input.pressed('confirm')) {
     menu.holding = !menu.holding;
     play('menuSelect');
+  }
+}
+
+// 1v1: the roster of every foe, mini boss and boss as a grid of pictures (4 x 2 a page).
+// Arrows / D-pad move through the tiles, the wheel turns the page, confirm / click starts the 1v1,
+// back returns to the title on 1v1.
+const SHOWME_COLS = 4;
+
+function updateShowMe(menu, input, world, actions) {
+  const roster = showMeRoster(), n = roster.length;
+  if (!n) { Object.assign(menu, { screen: 'title', hits: [] }); return; }
+  menu.cursor = Math.max(0, Math.min(n - 1, menu.cursor));
+  const wheel = input.takeWheel ? input.takeWheel() : 0;
+  if (wheel) {
+    menu.cursor = (menu.cursor + Math.sign(wheel) * SHOWME_PAGE + n) % n;
+    play('menuMove');
+  }
+  if (input.pressed('right')) { menu.cursor = (menu.cursor + 1) % n; play('menuMove'); }
+  if (input.pressed('left')) { menu.cursor = (menu.cursor + n - 1) % n; play('menuMove'); }
+  if (input.pressed('down')) { menu.cursor = (menu.cursor + SHOWME_COLS) % n; play('menuMove'); }
+  if (input.pressed('up')) { menu.cursor = (menu.cursor - SHOWME_COLS + n * 2) % n; play('menuMove'); }
+  const hit = hitAt(menu, input);
+  if (input.mouseMoved && hit && hit.index >= 0 && hit.index < n) menu.cursor = hit.index;
+  menu.top = Math.floor(menu.cursor / SHOWME_PAGE) * SHOWME_PAGE;
+  const pick = input.pressed('click') && hit ? hit.index : input.pressed('confirm') ? menu.cursor : -1;
+  if (pick >= 0 && pick < n) {
+    play('menuSelect');
+    const target = roster[pick];
+    closeMenu(menu);
+    menu.home = false;
+    actions.showMe(target);
+  } else if (input.pressed('back') || input.pressed('menu')) {
+    play('menuMove');
+    Object.assign(menu, { screen: 'title', cursor: Math.max(0, titleItems(world, actions, menu).findIndex(i => i.action === 'showme')), hits: [], top: 0 });
   }
 }
 
@@ -433,6 +474,7 @@ function updateConfirm(menu, input, world, actions) {
 export function updateMenu(menu, input, world, actions) {
   menu.actions = menu.actions || actions;
   if (menu.screen === 'title') updateTitle(menu, input, world, actions);
+  else if (menu.screen === 'showme') updateShowMe(menu, input, world, actions);
   else if (menu.screen === 'training') updateTraining(menu, input, world, actions);
   else if (menu.screen === 'confirm') updateConfirm(menu, input, world, actions);
   else if (menu.screen === 'loadout') updateLoadout(menu, input, world);
@@ -446,6 +488,7 @@ export function updateMenu(menu, input, world, actions) {
 // Labels of the rows on the current screen (tests and capture tooling navigate by label).
 export function menuLabels(menu, world, actions = menu.actions) {
   if (menu.screen === 'title') return titleItems(world, actions, menu).map(i => i.label);
+  if (menu.screen === 'showme') return showMeRoster().map(i => i.label);
   if (menu.screen === 'training') return trainingItems(world, actions, menu).map(i => i.label);
   if (menu.screen === 'main') return mainItems(world, actions).map(i => i.label);
   if (menu.screen === 'opts' || menu.screen === 'rebind') return optionsPage(menu.page, { world, actions, menu }).rows.map(r => r.label);
@@ -709,50 +752,126 @@ function drawSwitching(ctx, screen, menu, world, size) {
 function drawLoadout(ctx, screen, menu, world, size, padActive) {
   const S = screen.scale, u = S, slots = world.arsenal.slots, lh = Math.round(size * 1.35);
   const rowWidth = Math.max(1, slots.length) * (SLOT + SLOT_GAP) * S - SLOT_GAP * S;
-  const width = Math.max(rowWidth + 24 * S, 230 * S);
-  const hint = wrapText(ctx, pickText(LOADOUT_HINT, padActive), width - 24 * S);
-  const height = 34 * S + (SLOT + LIFT + 6) * S + lh * 4 + hint.length * lh + 10 * S;
+  const width = Math.max(rowWidth + 44 * S, 276 * S);
+  const cardH = Math.max(18 * S, Math.round(size * 2.0));
+  const cardGap = 6 * S;
+  const bodyH = slots.length > 0 ? 18 * S + cardH * 2 + cardGap + 24 * S : 26 * S;
+  const height = 30 * S + (SLOT + LIFT + 10) * S + bodyH;
   const { x, y } = panel(ctx, screen, width, height);
   titleBand(ctx, S, x, y, width, 'LOADOUT · slot number = weapon key', size);
-  const top = y + 28 * S + LIFT * S, left = x + Math.round((width - rowWidth) / 2);
+  const top = y + 30 * S + LIFT * S, left = x + Math.round((width - rowWidth) / 2);
   if (slots.length === 0) {
     ctx.fillStyle = UI.ink;
-    ctx.fillText('No weapons yet. Find them in the tutorial!', x + 12 * S, top);
+    ctx.fillText('No weapons yet. Find them in the tutorial!', x + 14 * S, top);
   }
   menu.hits = slots.map((w, i) => {
     const selected = i === menu.slot, held = selected && menu.holding;
     const bx = left + i * (SLOT + SLOT_GAP) * S, by = top - (held ? LIFT * S : 0);
     // Each slot a small plate; the chosen one has a gold lip, the held one is lifted and fully gold-rimmed.
     plate(ctx, S, bx, by, SLOT * S, SLOT * S, { lip: selected });
-    if (held) { ctx.fillStyle = gold; ctx.fillRect(bx, by, SLOT * S, u); ctx.fillRect(bx, by + SLOT * S - u, SLOT * S, u); ctx.fillRect(bx, by, u, SLOT * S); ctx.fillRect(bx + SLOT * S - u, by, u, SLOT * S); }
+    if (held) {
+      ctx.fillStyle = gold;
+      ctx.fillRect(bx, by, SLOT * S, u); ctx.fillRect(bx, by + SLOT * S - u, SLOT * S, u);
+      ctx.fillRect(bx, by, u, SLOT * S); ctx.fillRect(bx + SLOT * S - u, by, u, SLOT * S);
+    }
     ctx.drawImage(ART[w.icon][0], bx + 4 * S, by + 4 * S, 20 * S, 20 * S);
     ctx.fillStyle = selected ? UI.gold : UI.dim;
     ctx.fillText(String(i + 1), bx + 3 * S, by + 3 * S);
-    if (isSkipped(world, w, 'cycle')) { ctx.fillStyle = '#d04040'; ctx.fillText('X', bx + 19 * S, by + 3 * S); }
-    if (isSkipped(world, w, 'sequence')) { ctx.fillStyle = '#d04040'; ctx.fillText('-', bx + 19 * S, by + 19 * S); }
-    if (selected) chevron(ctx, S, bx + (SLOT * S) / 2 - 2 * u, by + SLOT * S + 2 * u);
+    if (isSkipped(world, w, 'cycle')) { ctx.fillStyle = '#ff6b57'; ctx.fillText('x', bx + 20 * S, by + 2 * S); }
+    if (isSkipped(world, w, 'sequence')) { ctx.fillStyle = '#d49a52'; ctx.fillText('-', bx + 20 * S, by + 18 * S); }
+    if (selected) chevron(ctx, S, bx + (SLOT * S) / 2 - 2 * u, by + SLOT * S + 3 * u);
     return { index: i, x: bx, y: top - LIFT * S, w: SLOT * S, h: (SLOT + LIFT) * S };
   });
+
   const current = slots[menu.slot];
-  const tags = !current ? '' : (isSkipped(world, current, 'cycle') ? ' [X: skipped when cycling]' : '') + (isSkipped(world, current, 'sequence') ? ' [-: out of sequence]' : '');
-  const status = !current ? '' : menu.holding ? `Moving ${current.name}…` : current.name + tags;
-  ctx.fillStyle = UI.gold;
-  ctx.fillText(status, x + 12 * S, top + (SLOT + 10) * S);
+  const divY = top + (SLOT + 9) * S;
+  rule(ctx, S, x + 12 * S, divY, width - 24 * S);
+  const nameY = divY + 7 * S;
   menu.toggles = [];
-  if (current && !menu.holding) {
-    [['cycle', 'Use in Q / E / wheel switching'], ['sequence', 'Use in sequence mode']].forEach(([kind, label], r) => {
-      const on = !isSkipped(world, current, kind), ty = top + (SLOT + 10) * S + lh * (r + 1.2), bw = 24 * S, bh = lh;
-      ctx.fillStyle = on ? '#3a7a3a' : '#7a3a3a';
-      ctx.fillRect(x + 12 * S, ty - 2 * S, bw, bh);
-      ctx.fillStyle = '#fff';
-      ctx.fillText(on ? 'ON' : 'OFF', x + 14 * S, ty);
-      ctx.fillStyle = UI.ink;
-      ctx.fillText(`${label}  (${kind === 'cycle' ? 'W' : 'S'})`, x + 12 * S + bw + 6 * S, ty);
-      menu.toggles.push({ kind, x: x + 12 * S, y: ty - 2 * S, w: width - 24 * S, h: bh });
-    });
+  if (current) {
+    setFont(ctx, Math.round(size * 1.05));
+    shadowText(ctx, S, current.name.toUpperCase(), x + 14 * S, nameY, UI.gold);
+    setFont(ctx, Math.max(6 * S, Math.round(size * 0.85)), 'normal');
+    const stateLabel = menu.holding ? 'MOVING · pick destination slot' : `Slot ${menu.slot + 1} of ${slots.length}`;
+    const stateW = ctx.measureText(stateLabel).width;
+    ctx.fillStyle = menu.holding ? ice : UI.dim;
+    ctx.fillText(stateLabel, x + width - 14 * S - stateW, nameY + S);
+    setFont(ctx, size);
+
+    if (!menu.holding) {
+      const cardsY = nameY + Math.round(size * 1.55);
+      const cardX = x + 12 * S, cardW = width - 24 * S;
+      const rows = [
+        ['cycle', 'Q / E / wheel switching', padActive ? 'Y' : 'W'],
+        ['sequence', 'Sequence mode', padActive ? 'X' : 'S'],
+      ];
+      rows.forEach(([kind, label, key], r) => {
+        const on = !isSkipped(world, current, kind);
+        const cy = cardsY + r * (cardH + cardGap);
+        // Sleek B3 dark card with crisp border and left accent bar
+        ctx.fillStyle = on ? '#151b2e' : '#111322';
+        ctx.fillRect(cardX, cy, cardW, cardH);
+        ctx.fillStyle = on ? 'rgba(136,255,250,0.45)' : '#2b3048';
+        ctx.fillRect(cardX, cy, cardW, u);
+        ctx.fillRect(cardX, cy + cardH - u, cardW, u);
+        ctx.fillRect(cardX, cy, u, cardH);
+        ctx.fillRect(cardX + cardW - u, cy, u, cardH);
+        ctx.fillStyle = on ? ice : '#3b415e';
+        ctx.fillRect(cardX, cy, 2 * u, cardH);
+
+        // Keycap badge + label
+        const textY = cy + Math.round((cardH - size) / 2);
+        const keyW = 14 * S, keyH = Math.round(size * 1.25);
+        const keyY = cy + Math.round((cardH - keyH) / 2);
+        ctx.fillStyle = '#1e243a';
+        ctx.fillRect(cardX + 7 * S, keyY, keyW, keyH);
+        ctx.fillStyle = UI.gold;
+        ctx.fillRect(cardX + 7 * S, keyY + keyH - u, keyW, u);
+        const kw = ctx.measureText(key).width;
+        ctx.fillStyle = UI.ink;
+        ctx.fillText(key, cardX + 7 * S + Math.round((keyW - kw) / 2), textY);
+
+        ctx.fillStyle = on ? UI.ink : UI.dim;
+        ctx.fillText(label, cardX + 27 * S, textY);
+
+        // Crisp B3 pill toggle switch on the right
+        const pw = 34 * S, ph = 11 * S;
+        const px = cardX + cardW - pw - 8 * S;
+        const py = cy + Math.round((cardH - ph) / 2);
+        ctx.fillStyle = on ? '#1d4d57' : '#202438';
+        ctx.fillRect(px, py, pw, ph);
+        ctx.fillStyle = on ? ice : '#464d6b';
+        ctx.fillRect(px, py, pw, u);
+        ctx.fillRect(px, py + ph - u, pw, u);
+        ctx.fillRect(px, py, u, ph);
+        ctx.fillRect(px + pw - u, py, u, ph);
+        // Sliding thumb
+        const tw = 9 * S, tx = on ? px + pw - tw - 2 * u : px + 2 * u;
+        ctx.fillStyle = on ? '#fffbd5' : '#6c7494';
+        ctx.fillRect(tx, py + 2 * u, tw, ph - 4 * u);
+        // Compact ON / OFF label inside track
+        setFont(ctx, Math.max(6 * S, Math.round(size * 0.78)));
+        ctx.fillStyle = on ? ice : UI.dim;
+        const tag = on ? 'ON' : 'OFF';
+        const tagX = on ? px + 4 * S : px + tw + 5 * S;
+        ctx.fillText(tag, tagX, py + Math.round((ph - Math.max(6 * S, Math.round(size * 0.78))) / 2));
+        setFont(ctx, size);
+
+        menu.toggles.push({ kind, x: cardX, y: cy, w: cardW, h: cardH });
+      });
+    }
   }
+
+  // Clean, compact footer bar
+  const footY = y + height - 15 * S;
+  setFont(ctx, Math.max(6 * S, Math.round(size * 0.82)), 'normal');
+  const foot = padActive
+    ? 'D-pad: choose  ·  A: move  ·  Y/X: toggle  ·  B: back'
+    : 'A/D: choose  ·  Space: move  ·  W/S or Click: toggle  ·  Esc: back';
+  const fw = ctx.measureText(foot).width;
   ctx.fillStyle = UI.dim;
-  hint.forEach((line, i) => ctx.fillText(line, x + 12 * S, top + (SLOT + 10) * S + lh * (i + 3.4)));
+  ctx.fillText(foot, x + Math.round((width - fw) / 2), footY);
+  setFont(ctx, size);
 }
 
 // Title: the home scene is already in the view (js/ui/home.js); the menu sits left, under the logo;
@@ -786,6 +905,44 @@ function drawTraining(ctx, screen, menu, world, size, actions) {
   const info = actions.trialInfo && actions.trialInfo();
   if (sel && sel.action === 'trialContinue' && info && !info.complete) drawSavePreview(ctx, screen, info, size);
   if (sel && sel.help && menu.screen === 'training') underOrBeside(ctx, screen, box, sel.help, size);
+}
+
+function drawShowMe(ctx, screen, menu, world, size, actions) {
+  const roster = showMeRoster(), n = roster.length;
+  if (!n) return;
+  const S = screen.scale, cur = Math.max(0, Math.min(n - 1, menu.cursor));
+  const top = Math.floor(cur / SHOWME_PAGE) * SHOWME_PAGE;
+  const cols = SHOWME_COLS, rows = SHOWME_PAGE / cols;
+  const width = Math.round(Math.min(360, VIEW_W - 2 * MARGIN) * S), pad = 6 * S, gap = 3 * S;
+  const head = headH(S, size), tileW = Math.floor((width - pad * 2 - gap * (cols - 1)) / cols), tileH = Math.round(78 * S);
+  const height = head + pad + rows * (tileH + gap) - gap + pad;
+  const x = Math.round(screen.offX + (VIEW_W * S - width) / 2);
+  const y = Math.round(screen.offY + (VIEW_H * S - height) / 2 - 5 * S);
+  frame(ctx, S, x, y, width, height);
+  titleBand(ctx, S, x, y, width, `1V1 · ${cur + 1}/${n}`, size);
+  menu.hits = [];
+  const items = roster.slice(top, top + SHOWME_PAGE);
+  items.forEach((item, i) => {
+    const r = Math.floor(i / cols), c = i % cols;
+    const tx = x + pad + c * (tileW + gap), ty = y + head + pad + r * (tileH + gap);
+    const selected = cur === top + i;
+    plate(ctx, S, tx, ty, tileW, tileH, { lip: selected });
+    if (selected) selection(ctx, S, tx + 3 * S, ty + 3 * S, tileW - 6 * S, tileH - 6 * S);
+    const img = showMeThumb(item), ip = 5 * S;
+    if (img) {
+      const k = Math.min((tileW - ip * 2) / img.width, (tileH - ip * 2) / img.height);
+      const dw = Math.max(1, Math.round(img.width * k)), dh = Math.max(1, Math.round(img.height * k));
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(img, Math.round(tx + (tileW - dw) / 2), Math.round(ty + (tileH - dh) / 2), dw, dh);
+    }
+    menu.hits.push({ index: top + i, x: tx, y: ty, w: tileW, h: tileH });
+  });
+  const help = 'Pick a picture to fight it 1v1. Every gun and the Hook are yours; nothing is saved.';
+  const lines = wrapText(ctx, help, width - 24 * S), lh = Math.round(size * 1.35), bh = lines.length * lh + 12 * S;
+  const hy = y + height - 2 * S;
+  plate(ctx, S, x, hy, width, bh, { lip: false });
+  ctx.fillStyle = UI.ink;
+  lines.forEach((line, i) => ctx.fillText(line, x + 12 * S, hy + 6 * S + i * lh));
 }
 
 // A save card: a plate with the place (emblem, name, district) over a ruled list of facts.
@@ -846,6 +1003,7 @@ function homeColumn(screen, nRows, size) {
 // Footer: how to choose and how to go back, on every menu screen.
 const FOOTER = {
   root: { keys: 'Enter: choose', pad: 'A: choose' },
+  showme: { keys: 'Enter: 1v1 · Arrows: choose · Esc: back', pad: 'A: 1v1 · D-pad: choose · B: back' },
   pause: { keys: 'Enter: choose · Esc: resume', pad: 'A: choose · B / Start: resume' },
   page: { keys: 'Enter: choose · Left / Right: change · Esc: back', pad: 'A: choose · Left / Right: change · B: back' },
   list: { keys: 'Enter: choose · Esc: back', pad: 'A: choose · B: back' },
@@ -854,7 +1012,7 @@ function drawFooter(ctx, screen, menu, size, padActive, world, actions) {
   if (menu.screen === 'loadout' || menu.screen === 'rebind') return; // these carry their own hint
   // 'Left / Right: change' only where a row on the page can actually be changed.
   const adjustable = menu.screen === 'opts' && optionsPage(menu.page, { world, actions, menu }).rows.some(r => r.adjust);
-  const kind = menu.screen === 'title' ? 'root' : menu.screen === 'main' ? 'pause' : adjustable ? 'page' : 'list';
+  const kind = menu.screen === 'title' ? 'root' : menu.screen === 'showme' ? 'showme' : menu.screen === 'main' ? 'pause' : adjustable ? 'page' : 'list';
   const text = pickText(FOOTER[kind],padActive);
   const S = screen.scale;
   if (menu.screen === 'opts' && menu.page === 'controls' && size > 12*S) {
@@ -984,6 +1142,7 @@ export function drawMenu(screen, menu, world, padActive) {
   } else if (menu.screen === 'loadout') drawLoadout(ctx, screen, menu, world, size, padActive);
   else if (menu.screen === 'stations') drawStations(ctx, screen, menu, world, size, actions);
   else if (menu.screen === 'switching') drawSwitching(ctx, screen, menu, world, size);
+  else if (menu.screen === 'showme') drawShowMe(ctx, screen, menu, world, size, actions);
   else if (menu.screen === 'opts') drawOptions(ctx, screen, menu, world, size, actions);
   else if (menu.screen === 'rebind') drawRebind(ctx, screen, menu, world, size, actions);
   else if (menu.screen !== 'title' && menu.screen !== 'training') drawMain(ctx, screen, menu, world, size, actions);

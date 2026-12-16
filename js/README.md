@@ -40,7 +40,7 @@ works/
   foes/              roles.js (the six enemy roles), extra.js (the foes added after them)
   abilities/         hook.js (the Hook), modules.js (equipable modules)
   world/             layout.js (the world map), traps.js (spikes, bridges, bells), room-sound.js, progress.js (doors and locks: can it be finished?),
-                     bestiary.js (the ?bestiary dev room)
+                     bestiary.js (the ?bestiary dev room), showme.js (the 1v1 test arena), showme-art.js (its pictures)
   view/              render.js (world drawing), ui.js (input for dialog, map, rests), title.js, look.js (B3 look)
   custom/            custom.js (read the editors' data), art.js (their drawings in the game), art-anim.js,
                      drawing-check.js (palette keys and pixels: one rule for every gate)

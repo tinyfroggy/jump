@@ -1448,7 +1448,7 @@ function mapSidebarBlocks(ctx, m, room, district, sw, size, S) {
     h += Math.round(size * 0.2);
   }
   if (district) {
-    const lines = mapLines(ctx, district.name, '', size, 'normal', sw);
+    const lines = mapLines(ctx, room.zone === '1v1' ? '1v1 Arena' : district.name, '', size, 'normal', sw);
     add({ kind: 'district', lines, color: (MAP_TINT[room.district] || MAP_TINT.A).name }, lines.length * lineH);
     h += Math.round(size * 0.5);
   }
@@ -1560,7 +1560,10 @@ function drawMap(screen, world, ui, size, padActive) {
   const ctx = screen.ctx, S = screen.scale, run = world.works, t = world.t;
   ctx.fillStyle = 'rgba(12,13,26,0.96)';
   ctx.fillRect(screen.offX, screen.offY, VIEW_W * S, VIEW_H * S);
-  const m = mapModel(run), goals = objectives(run);
+  const m = mapModel(run);
+  // The 1v1 arena has no objectives (main, PR #88).
+  const here = run.roomId && ROOMS[run.roomId];
+  const goals = here && here.zone === '1v1' ? [] : objectives(run);
   const L = planMapScreen(ctx, screen, run, size, m, goals);
   const G = mapGrid(run.world), W = G.w, H = G.h, GRID_W = G.cw, GRID_H = G.ch;
   const { mapX, mapTop, mapW, mapH, sideX, sideW } = L;
@@ -1757,6 +1760,70 @@ function drawFinished(screen, world, ui, size, padActive) {
   footerHint(ctx, screen, hint(padActive, 'Enter: back to the title', 'A: back to the title'), size, padActive);
 }
 
+// --- 1v1 result screen (Victory / Defeat -> Play again or 1v1 menu) --------------------------------------
+function drawShowMeResult(screen, world, ui, size, padActive) {
+  const ctx = screen.ctx, S = screen.scale, u = S;
+  ctx.fillStyle = 'rgba(12,13,26,0.78)';
+  ctx.fillRect(screen.offX, screen.offY, VIEW_W * S, VIEW_H * S);
+  const won = !!ui.won;
+  const heading = won ? 'VICTORY' : 'DEFEAT';
+  const accent = won ? gold : '#ff4c26';
+  const opp = ((ui.target && ui.target.label) || '1v1').toUpperCase();
+  const rows = [
+    ['Time', `${(ui.time || 0).toFixed(1)}s`],
+    ['Hits taken', String(ui.hits || 0)],
+  ];
+  const big = Math.round(size * 1.8), lh = Math.round(size * 1.45);
+  setFont(ctx, big);
+  const headW = ctx.measureText(heading).width;
+  setFont(ctx, size);
+  const oppW = ctx.measureText(opp).width;
+  const W = Math.round(Math.max(headW + 48 * S, oppW + 48 * S, 210 * S));
+  const btnH = Math.max(18 * S, Math.round(size * 2.0)), btnGap = 6 * S;
+  const H = 26 * S + big + Math.round(size * 1.5) + 14 * S + rows.length * lh + 10 * S + btnH * 2 + btnGap + 18 * S;
+  const { x, y } = panelBox(screen, W, H);
+  plate(ctx, S, x, y, W, H);
+  headerBand(ctx, S, x, y, W, 24 * S);
+  let yy = y + 14 * S;
+  setFont(ctx, big);
+  shadowText(ctx, S, heading, x + (W - headW) / 2, yy, accent);
+  yy += big + 4 * S;
+  setFont(ctx, size);
+  shadowText(ctx, S, opp, x + (W - oppW) / 2, yy, won ? ice : UI.ink);
+  yy += Math.round(size * 1.5) + 4 * S;
+  divider(ctx, S, x + W / 2, yy);
+  yy += 10 * S;
+  for (const [label, value] of rows) {
+    setFont(ctx, size, 'normal');
+    shadowText(ctx, S, label, x + 20 * S, yy, UI.dim);
+    setFont(ctx, size);
+    shadowText(ctx, S, value, x + W - 20 * S - ctx.measureText(value).width, yy, UI.ink);
+    yy += lh;
+  }
+  yy += 6 * S;
+  const sel = ui.sel === 1 ? 1 : 0;
+  const btns = ['Play again', '1v1 menu'];
+  const bx = x + 16 * S, bw = W - 32 * S;
+  UI_HITS.kind = 'showmeResult';
+  UI_HITS.list = btns.map((label, i) => {
+    const by = yy + i * (btnH + btnGap);
+    const active = i === sel;
+    ctx.fillStyle = active ? '#1b2038' : '#111322';
+    ctx.fillRect(bx, by, bw, btnH);
+    ctx.fillStyle = active ? accent : '#2e344e';
+    ctx.fillRect(bx, by, bw, u);
+    ctx.fillRect(bx, by + btnH - u, bw, u);
+    ctx.fillRect(bx, by, u, btnH);
+    ctx.fillRect(bx + bw - u, by, u, btnH);
+    if (active) { ctx.fillStyle = accent; ctx.fillRect(bx, by, 3 * u, btnH); }
+    setFont(ctx, size);
+    const lw = ctx.measureText(label).width;
+    shadowText(ctx, S, label, bx + Math.round((bw - lw) / 2), by + Math.round((btnH - size) / 2), active ? (won ? gold : UI.ink) : UI.dim);
+    return { index: i, x: bx, y: by, w: bw, h: btnH };
+  });
+  footerHint(ctx, screen, hint(padActive, 'Enter: choose  ·  Arrows: select  ·  Esc: 1v1 menu', 'A: choose  ·  D-pad: select  ·  B: 1v1 menu'), size, padActive);
+}
+
 // --- completion -----------------------------------------------------------------------------------------
 const doneMemo = new WeakMap();
 const fmt = s => { const m = Math.floor(s / 60), h = Math.floor(m / 60); return h ? `${h}:${String(m % 60).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}` : `${m}:${String(Math.floor(s % 60)).padStart(2, '0')}`; };
@@ -1868,6 +1935,7 @@ export function drawWorksHud(screen, world, cam, padActive, { menuOpen = false, 
     else if (ui.kind === 'rest') drawRestMenu(screen, world, ui, size, padActive);
     else if (ui.kind === 'map') drawMap(screen, world, ui, size, padActive);
     else if (ui.kind === 'finished') drawFinished(screen, world, ui, size, padActive);
+    else if (ui.kind === 'showmeResult') drawShowMeResult(screen, world, ui, size, padActive);
   }
   if (run.complete) completionCard(screen, world, size);
   setFont(ctx, size);
