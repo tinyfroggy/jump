@@ -7,6 +7,7 @@ import { startTracking, etrack } from '../shared/track.js';
 import { readRecent } from '../shared/recent.js';
 import { parseShareFile, downloadShareFile } from '../shared/share.js';
 import { mergeWork } from '../shared/merge.js';
+import { conflictText } from '../shared/save-merge.js';
 import { openView } from '../shared/embed.js';
 import { WORKSPACES } from '../studio/workspaces.js';
 
@@ -172,7 +173,9 @@ function previewDialog(parsed) {
       addBtn.disabled = false;
       return;
     }
-    const r = await saveSections(merged.data);
+    // Base is the snapshot the merged work was built from: other editors' newer saves made
+    // while the dialog was open are merged instead of overwritten (R-ART-7).
+    const r = await saveSections(merged.data, { base: mine });
     etrack('open_shared', { ok: !!r.ok, rooms: summary.roomCount, conflicts: merged.conflicts.length, notes: merged.notes.length });
     if (!r.ok) {
       msg.replaceChildren(h('span', { class: 'err' }, ['Nothing was added: the combined work does not pass the checks.', ...(r.errors || [])].join('\n')));
@@ -183,6 +186,7 @@ function previewDialog(parsed) {
     if (merged.conflicts.length) notes.push(tookTheirs
       ? `Rooms you both changed (${merged.conflicts.join(', ')}) took the shared file's version.`
       : `Rooms you both changed (${merged.conflicts.join(', ')}) kept yours.`);
+    if (r.conflicts && r.conflicts.length) notes.push(conflictText(r.conflicts));
     msg.replaceChildren(h('span', { class: 'ok' }, ['Added and saved.', ...notes].filter(Boolean).join('\n')));
     toast('Added to your work. Reloading…');
     setTimeout(() => location.reload(), 1500);

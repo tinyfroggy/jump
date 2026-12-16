@@ -64,7 +64,7 @@ export async function saveSections(sections, { check = false, editor = null, bas
 // saver.took(section, key, value): an entry taken from the saved data outside a save (the Art
 // editor picking up drawings made in another editor), so the base knows it too.
 export function sectionSaver(names, get) {
-  const pick = d => Object.fromEntries(names.map(n => [n, d[n] || {}]));
+  const pick = d => Object.fromEntries(names.map(n => [n, d[n] ?? {}]));
   let base = clone(pick(get()));
   return {
     get base() { return base; },
@@ -72,11 +72,22 @@ export function sectionSaver(names, get) {
     took(section, key, value) { if (base[section]) base[section][key] = clone(value); },
     async save(extra = {}, opts = {}) {
       const sent = clone(pick(get()));
-      const r = await saveSections({ ...sent, ...extra }, { ...opts, base });
+      // extra sections derived from the newest saved data (the Art editor's scenery after a
+      // rename) carry that snapshot as their base too, so another editor's change made
+      // meanwhile is merged instead of replaced (R-ART-7).
+      const sentBase = opts.extraBase ? { ...clone(base), ...clone(opts.extraBase) } : base;
+      const r = await saveSections({ ...sent, ...extra }, { check: !!opts.check, editor: opts.editor || null, base: sentBase });
       if (r.ok && r.sections && !opts.check) {
-        const saved = pick(r.sections);
-        applyInPlace(get(), adoptSaved(pick(get()), sent, saved));
-        base = clone(saved);
+        if (opts.adopt === false) {
+          // The Room editor keeps live state tied to its own copy (the open room's grid): its
+          // next base is what this save sent. Entries another editor added meanwhile stay
+          // absent from both ours and base, so later merges keep them.
+          base = clone({ ...sent, ...extra });
+        } else {
+          const saved = pick(r.sections);
+          applyInPlace(get(), adoptSaved(pick(get()), sent, saved));
+          base = clone(saved);
+        }
       }
       return { ...r, conflictText: conflictText(r.conflicts) };
     },
