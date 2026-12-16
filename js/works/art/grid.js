@@ -51,9 +51,13 @@ const CRUMBLE_KIND = 3, GATE_KIND = 8;
 // crumble and gate cell (R2-6) — a painter that paints those cells must never reuse a plate
 // across the flip. Pass liveCells (linear cell indices) to hash only those cells' live state
 // instead; richGrid does, for the cells a custom '%'/G-base block is painted on, because
-// every shipped painter draws crumble and gate cells as air either way and hashing all of
-// them would repaint identical plates on every crumble cycle or gate opening. Cells with no
-// live solid array count as solid.
+// every shipped painter draws crumble cells as air either way and hashing all of them would
+// repaint identical plates on every crumble cycle. Cells with no live solid array count as
+// solid. The gatesOpen boolean itself is always mixed (R7-5): the cache validation below
+// already treated it as an input, so leaving it out of the hash made a gate flip recompute
+// the identical signature — stale for any painter that reads grid.gateOpen() (which reads
+// gatesOpen first), and a wasted rehash. It is one boolean, so a gate flip costs one plate
+// repaint, never a per-cycle storm like the crumble flags would.
 // Per-level signature cache (R4-3): richGrid() runs once per rendered frame, and hashing every
 // glyph char + kind byte of B1 (90x170) cost ~0.3 ms of its ~1.2 ms frame. The cache is
 // validated by the cheap signals that cover every mutation the Works performs on a level:
@@ -94,6 +98,7 @@ export function gridSignature(level, liveCells = null) {
   let h = 5381;
   const mix = n => { h = (((h << 5) + h) ^ n) >>> 0; };
   mix(level.cols || 0); mix(level.rows || 0);
+  mix(level.gatesOpen === undefined ? 3 : level.gatesOpen ? 1 : 7); // R7-5: see above
   const map = level.glyph;
   for (let r = 0; r < map.length; r++) {
     const row = map[r];

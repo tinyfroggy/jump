@@ -16,6 +16,8 @@
 // of keeping its stale position (the old Map.set trap), and the just-inserted entry
 // is never the victim of its own insert. A single plate larger than every budget is
 // still kept while it is the only entry — evicting it would repaint it every frame.
+// Sizes are re-measured on get (plateGet): a bake state mutated after insert — the
+// Astra lazy far plate (R7-4) — must not stay accounted at its insert-time bytes.
 import { canvasBytes } from '../../core/art.js';
 
 export const PLATE_PER_CACHE_BYTES = 32 * 1024 * 1024;
@@ -39,7 +41,25 @@ export function plateGet(cache, key) {
   const v = cache.map.get(key);
   if (v !== undefined) {
     const e = cache.sizes.get(key);
-    if (e) e.seq = ++cache.budget.seq;
+    if (e) {
+      e.seq = ++cache.budget.seq;
+      // A cached state can grow after insert: the Astra bake returns
+      // { far: null, farPaint, wall } for opaque-wall rooms and back() paints the
+      // far plate lazily into the same object (world.js, R7-4). Re-measure on get
+      // and adjust both totals, evicting the oldest other plate if the grown
+      // entry busts a budget — otherwise the shared cap under-reports retained
+      // canvases by one far plate per such state. The walk is over the state's
+      // own canvases/refs only (canvasBytes skips plane-helper f/g), and the
+      // common unchanged case costs one comparison.
+      const now = canvasBytes(v);
+      if (now !== e.bytes) {
+        const delta = now - e.bytes;
+        e.bytes = now;
+        cache.bytes += delta;
+        cache.budget.bytes += delta;
+        enforceBudgets(cache, key);
+      }
+    }
   }
   return v;
 }
@@ -73,6 +93,22 @@ function oldestEntry(budget, excludeCache, excludeKey, onlyCache = null) {
   return best;
 }
 
+// Evict oldest-first (never excludeKey's own entry) until this cache and the
+// shared global budget are back within their caps; a lone entry over every cap
+// is kept, as evicting it would repaint it every frame.
+function enforceBudgets(cache, excludeKey) {
+  const budget = cache.budget;
+  for (;;) {
+    const cacheOver = cache.bytes > cache.perCacheBytes || cache.map.size > PLATE_MAX_ENTRIES;
+    const globalOver = budget.bytes > budget.globalBytes;
+    if (!cacheOver && !globalOver) break;
+    const victim = (cacheOver && oldestEntry(budget, cache, excludeKey, cache))
+      || (globalOver && oldestEntry(budget, cache, excludeKey));
+    if (!victim) break;
+    removeEntry(victim.cache, victim.key);
+  }
+}
+
 export function plateSet(cache, key, v) {
   const budget = cache.budget;
   if (cache.sizes.has(key)) removeEntry(cache, key);
@@ -81,13 +117,5 @@ export function plateSet(cache, key, v) {
   cache.sizes.set(key, { bytes, seq: ++budget.seq });
   cache.bytes += bytes;
   budget.bytes += bytes;
-  for (;;) {
-    const cacheOver = cache.bytes > cache.perCacheBytes || cache.map.size > PLATE_MAX_ENTRIES;
-    const globalOver = budget.bytes > budget.globalBytes;
-    if (!cacheOver && !globalOver) break;
-    const victim = (cacheOver && oldestEntry(budget, cache, key, cache))
-      || (globalOver && oldestEntry(budget, cache, key));
-    if (!victim) break;
-    removeEntry(victim.cache, victim.key);
-  }
+  enforceBudgets(cache, key);
 }
