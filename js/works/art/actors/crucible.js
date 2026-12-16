@@ -800,45 +800,30 @@ function renderLiving(state, i, flash, hot = false) {
       }
     }
 
-    // Rising flame uppercut: tall blazing vertical fire crescent sweeping overhead
-    if (p.upperArc > 0) {
-      const k = p.upperArc; // 1..4
-      const cx = AX + 6, cy = AY - 28;
-      const aStart = 0.55 - (k - 1) * 0.35;
-      const aEnd = -2.05 - (k - 1) * 0.15;
-      for (let s = 0; s <= 30; s++) {
-        const a = aStart + ((aEnd - aStart) * s) / 30;
-        const rx = 24;
-        const ry = 38;
-        const ax = cx + Math.cos(a) * rx;
-        const ay = cy + Math.sin(a) * ry;
-        rect(ax - 1, ay - 1, 3, 3, fire);
-        rect(ax, ay, 2, 2, s > 15 ? milk : gold);
+    // Sweep back from the actual blade tip. The outer edge stays white-hot
+    // while the broken inner edge cools into isolated cinders.
+    if (p.arc || p.upperArc) {
+      const frame = p.arc || p.upperArc;
+      const [tx, ty] = sword.tip;
+      const angle = Math.atan2(ty - handY, tx - handX);
+      const span = [0, 1.52, 1.9, 1.38, 0.72][frame] * (p.upperArc ? 1 : -1);
+      const reach = Math.hypot(tx - handX, ty - handY);
+      for (let j = 120; j >= 0; j--) {
+        const t = j / 120;
+        const a = angle + span * t;
+        const ux = Math.cos(a), uy = Math.sin(a);
+        const radius = reach - 9 * t * t;
+        const width = (1 - t) * (7 + 7 * Math.sin(t * Math.PI));
+        const point = (d, color) => set(handX + ux * (radius - d), handY + uy * (radius - d), color);
+        for (let d = 0; d <= width; d++) {
+          point(d, d === 0 || d > width * 0.82 ? '#b32a32'
+            : d <= 2 && t < 0.65 ? milk : d < width * 0.55 ? gold : fire);
+        }
+        if (j % 19 < 10) point(width + 3, fire);
+        if (j % 13 === 0) point(-2 - (j % 5), gold);
       }
-      // Rising flame licks at top of the crescent
-      for (let s = 0; s < 6; s++) {
-        const fx0 = cx - 10 + s * 6;
-        const fy0 = Math.max(2, cy - 34 + (s % 3) * 4 - k * 2);
-        line(fx0, fy0 + 5, fx0, fy0, s % 2 ? milk : fire);
-      }
-    }
-
-    // Molten cleave crescent arc
-    if (p.arc) {
-      const k = p.arc;
-      const cx = AX + 10, cy = AY - 21;
-      const aStart = -1.6 + (k - 1) * 0.35;
-      const aEnd = -0.2 + (k - 1) * 0.35;
-      for (let s = 0; s <= 24; s++) {
-        const a = aStart + ((aEnd - aStart) * s) / 24;
-        const r = 28 + (s % 2);
-        const ax = cx + Math.cos(a) * r, ay = cy + Math.sin(a) * (r * 0.72);
-        rect(ax - 1, ay - 1, 3, 3, fire);
-        rect(ax, ay, 2, 2, s > 14 ? milk : gold);
-      }
-      for (let s = 0; s < 6; s++) {
-        set(cx + 22 + ((s * 5 + k * 3) % 14), cy - 10 + ((s * 7 + k * 2) % 22), s % 2 ? milk : fire);
-      }
+      line(tx - 3, ty, tx + 3, ty, milk);
+      line(tx, ty - 4, tx, ty + 4, milk);
     }
 
     // Molten floor crater at blade tip during slam / plunge

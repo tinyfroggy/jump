@@ -734,19 +734,6 @@ function fx(g, e) {
     }
   }
 
-  if (e.state === 'cleave' || e.state === 'upper') {
-    const rising = e.state === 'upper';
-    const k = e.stateT / (rising ? e.upperT : K.cleaveDur);
-    for (let i = 0; i < 48; i++) {
-      const a = (rising ? -1 : 1) * (k * 2.7 - 1.35 - i * 0.025);
-      const x = c.x + e.dir * Math.cos(a) * (rising ? 26 : 46);
-      const y = c.y + Math.sin(a) * (rising ? 48 : 23);
-      const r = 3 - Math.floor(i / 16);
-      box(FIRE, x - r, y - r, r * 2, r * 2);
-      box(i < 14 ? MILK : GOLD, x, y, r, r);
-    }
-  }
-
   // Cleave windup: B3 fire brackets + floor reach marks
   if (e.state === 'cleaveWind') {
     const blink = Math.floor(e.stateT * 24) % 2 === 0;
