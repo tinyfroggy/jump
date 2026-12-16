@@ -214,33 +214,7 @@ export function heroLocator(g, world, h) {
   }
 }
 const foes = {
-  wk_piston(g, e, world, t) {
-    const wind = e.state === 'windup';
-    const i =
-      e.hurtT > .15 && !ENV_OPTS.reduceFlashes
-        ? 5
-        : wind
-          ? 2
-          : e.state === 'charge'
-            ? 3
-            : e.state === 'stunned'
-              ? 4
-              : Math.floor(e.animT * 6) % 2;
-    const x = e.x + e.w / 2,
-      y = e.y + e.h;
-    drawSprite(g, cast.runner[i], x + (wind && !ENV_OPTS.reduceMotion ? Math.floor(t * 12) % 2 : 0), y - 11, {
-      flip: e.dir < 0,
-    });
-    if (wind) {
-      const reach = 12 + Math.round(12 * (1 - e.stateT / rules.charger.windup));
-      const tip = x + reach * e.dir;
-      box(g, ink, x + 9 * e.dir, y - 8, (reach - 8) * e.dir, 4);
-      box(g, fire, x + 10 * e.dir, y - 7, (reach - 9) * e.dir, 2);
-      for (let j = -3; j <= 3; j++) box(g, milk, tip - Math.abs(j) * e.dir, y - 7 + j, 2);
-    }
-    if (e.hurtT > 0) box(g, '#f3b290', x - 4, y - 19, 7);
-    return true;
-  },
+  // wk_piston: redrawn (js/works/art/actors/piston.js, the Stoker); no longer B3 art.
   wk_eye(g, e) {
     const x = e.x + e.w / 2, y = e.y + e.h / 2;
     const pose = eyePose(e, ENV_OPTS.reduceMotion);
@@ -288,7 +262,6 @@ function collapse(g, e, world, t, { deadT }) {
   return true;
 }
 foes.wk_eye.dead = collapse;
-foes.wk_piston.dead = collapse;
 
 export { foes, drawBoss, drawHero };
 
