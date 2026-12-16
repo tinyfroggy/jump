@@ -4,7 +4,9 @@
 // Drawing only: nothing here reads input or changes the simulation. js/works/view/look.js decides where
 // each part applies.
 import { drawSprite } from '../../core/art.js';
+import { flicker } from '../../core/flash.js';
 import { ENV_OPTS } from '../../env/env.js';
+import { loopFrame, wrapIndex, MIN_POSE_TIME } from '../../core/frames.js';
 import { FOES as rules } from '../../chapter/enemies.js';
 import { CW } from '../bosses/counterweight.js';
 import { eyePose } from '../art/astra/foe-motion.js';
@@ -58,14 +60,14 @@ function signals(g, s, t) {
   const { state, A, target, locked } = s,
     ph = s.phase - 1,
     floor = A.floorY;
-  const pulse = Math.floor(t * 12) % 2 ? milk : gold;
+  const pulse = flicker(t, 12) ? milk : gold;
   if (state === 'sweep_tele' || state === 'sweep') {
     const k = state === 'sweep' ? 1 : Math.min(1, s.t / CW.sweep.tele[ph]);
     g.save();
     g.translate(s.sweepDir === 1 ? A.left : A.right, floor - CW.sweep.lift - 12);
     g.scale(s.sweepDir, 1);
     box(g, '#f9362638', 0, 12 - 12 * k, A.width, 24 * k);
-    for (let x = (Math.floor(t * 90) % 48) - 48; x < A.width; x += 48) g.drawImage(sweep, x, 0);
+    for (let x = wrapIndex(t * 90, 48) - 48; x < A.width; x += 48) g.drawImage(sweep, x, 0);
     g.restore();
   }
   if (state === 'crush_tele' || state === 'crush_fall') {
@@ -77,7 +79,7 @@ function signals(g, s, t) {
       box(g, ink, x + u - 1, top, 3, floor - top);
       box(g, color, x + u, top, 1, floor - top);
     }
-    for (let y = top + (Math.floor(t * 85) % 24); y < floor - 9; y += 24)
+    for (let y = top + wrapIndex(t * 85, 24); y < floor - 9; y += 24)
       for (let i = -5; i <= 5; i++) {
         box(g, ink, x + i, y - Math.abs(i), 1, 5);
         box(g, color, x + i, y + 1 - Math.abs(i), 1, 2);
@@ -113,7 +115,7 @@ function drawBoss(g, world, s, t) {
   }
   signals(g, s, t);
   const frame =
-    s.flash > 0
+    s.flash > 0 && !ENV_OPTS.reduceFlashes
       ? 4
       : s.open
         ? 3
@@ -127,15 +129,16 @@ function drawBoss(g, world, s, t) {
   g.save();
   if (dead) g.globalAlpha = 0.55;
   drawSprite(g, cast.weight[+s.hot], wx, wy);
+  const shake = state === 'dying' && !ENV_OPTS.reduceMotion ? Math.round(2 * Math.sin(t * 80)) : 0;
   drawSprite(
     g,
     cast.body[frame],
-    bx + (state === 'dying' ? Math.round(2 * Math.sin(t * 80)) : 0),
+    bx + shake,
     by,
   );
   g.restore();
   if (s.open) {
-    const r = Math.floor(t * 7) % 2;
+    const r = flicker(t, 7);
     brackets(g, bx, by, 13 + r, 16 + r, r ? milk : ice);
     box(g, ink, bx - 11, by - 20, 22, 3);
     box(g, ice, bx - 10, by - 19, 20 * (1 - s.t / CW.crush.stuck[s.phase - 1]), 1);
@@ -185,14 +188,19 @@ function drawHero(g, world, h) {
   scuff(g, h.launch, false);
   scuff(g, h.landing, true);
   let pose = h.pose;
+  // Same pose rules as the Stalker (art/actors/hero.js choose): the cut owns the body while the
+  // slash runs, braces last MIN_POSE_TIME, every phase from a simulation clock, any index safe.
   if (h.hurt > .87) pose = h.hurt > .955 && !ENV_OPTS.reduceFlashes ? 'hit' : 'recoil';
-  else if (pose === 'dash') pose = h.t < .025 ? 'brace' : 'dash';
-  else if (h.slash) pose = h.slash.t < .04 ? 'brace' : 'cut';
+  else if (h.slash) {
+    const st = h.slash.t || 0;
+    pose = st < MIN_POSE_TIME ? 'brace' : 'cut';
+  }
+  else if (pose === 'dash') pose = h.t < MIN_POSE_TIME ? 'brace' : 'dash';
   else if (h.landT < .1 && h.grounded) pose = h.landT < .058 ? 'land' : 'recover';
   else if (pose === 'jump' && h.airT < .065) pose = 'push';
   else if ((pose === 'jump' || pose === 'fall') && Math.abs(h.vy) < 48) pose = 'apex';
-  const frames = cast.hero[pose];
-  const i = Math.floor(h.t * (pose === 'run' ? 14 : 2)) % frames.length;
+  const frames = cast.hero[pose] || cast.hero.idle;
+  const i = loopFrame(h.t, pose === 'run' ? 14 : 2, frames.length);
   drawSprite(g, frames[i], h.x, h.bottom - 12, { flip: h.flip });
   heroLocator(g, world, h);
   return true;
@@ -225,10 +233,13 @@ const foes = {
             ? 3
             : e.state === 'stunned'
               ? 4
-              : Math.floor(e.animT * 6) % 2;
+              : wrapIndex(e.animT * 6, 2);
     const x = e.x + e.w / 2,
       y = e.y + e.h;
-    drawSprite(g, cast.runner[i], x + (wind && !ENV_OPTS.reduceMotion ? Math.floor(t * 12) % 2 : 0), y - 11, {
+    // The wind-up tremble runs from the state's own start (e.stateT counts down from windup).
+    const windT = Math.max(0, rules.charger.windup - (e.stateT || 0));
+    const tremble = wind && !ENV_OPTS.reduceMotion && !ENV_OPTS.reduceFlashes ? wrapIndex(windT * 12, 2) : 0;
+    drawSprite(g, cast.runner[i], x + tremble, y - 11, {
       flip: e.dir < 0,
     });
     if (wind) {

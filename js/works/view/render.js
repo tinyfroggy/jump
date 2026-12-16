@@ -6,6 +6,8 @@
 // Pure presentation: everything here reads world.works and never writes simulation state. The only
 // state kept is render-side (hit boxes for mouse input in UI_HITS, small caches in WeakMaps).
 import { TILE, VIEW_W, VIEW_H } from '../../config.js';
+import { blinkOn } from '../../core/flash.js';
+import { wrapIndex } from '../../core/frames.js';
 import { ART, drawSprite, makeCanvas } from '../../core/art.js';
 import { FX } from '../../core/fx.js';
 import { bindingOf, codeName } from '../../core/input.js';
@@ -50,7 +52,7 @@ export const SHORTCUT_FLAGS = ['shutter:B1', 'shutter:C2', 'ladder:A2', 'ladder:
 export const UI_HITS = { kind: null, list: [] };
 
 const art = key => ART[key] && ART[key].length ? ART[key] : null;
-const blink = (t, hz = 2) => Math.floor(t * hz * 2) % 2 === 0;
+const blink = (t, hz = 2) => blinkOn(t, hz * 2); // steady when flashes are reduced (ANIM-5)
 
 // The key / button name of an action, for prompts ("S", "D-pad down", "Right click").
 export function keyName(action, padActive) {
@@ -138,7 +140,7 @@ function drawNpc(g, world, n, t) {
   if (drawLookProp('npc', g, world, n, t)) return;
   const def = NPCS[n.npc], frames = def && art(def.sprite);
   if (!frames) return;
-  const img = frames[Math.floor(t * 1.3 + n.x * 0.01) % frames.length];
+  const img = frames[wrapIndex(t * 1.3 + n.x * 0.01, frames.length)];
   const wall = n.npc === 'conduit'; // a grille in the wall faces the room, never turns
   const p = world.player, flip = !wall && p.x + p.w / 2 < n.x;
   if (wall) glow(g, n.x, n.bottom - 10, 16, '#c8d0d0', 0.08);
@@ -187,7 +189,7 @@ function drawHeartPiece(g, pk, t, seg) {
 function drawGoal(g, world, gt, t) {
   const frames = art('wk_goal');
   if (!frames) return;
-  const img = frames[still() ? 0 : Math.floor(t * 1.6) % frames.length];
+  const img = frames[still() ? 0 : wrapIndex(t * 1.6, frames.length)];
   glow(g, gt.x, gt.bottom - img.height / 2, 24, '#ffca42', 0.16 + (still() ? 0 : 0.05 * Math.sin(t * 3)));
   drawSprite(g, img, gt.x, gt.bottom - img.height / 2);
 }
@@ -875,7 +877,7 @@ export function drawDialog(screen, world, ui, size, padActive) {
     ctx.fillRect(px0 + S, py0 + ph - 5 * S, portrait - 2 * S, 4 * S);
     ctx.fillStyle = skin().lip;
     ctx.fillRect(px0 + 6 * S, py0 + ph - 5 * S, portrait - 12 * S, S);
-    const img = frames[still() ? 0 : Math.floor(t * 1.3) % frames.length], k = img.height * 2 * S > ph - 4 * S ? 1 : 2;
+    const img = frames[still() ? 0 : wrapIndex(t * 1.3, frames.length)], k = img.height * 2 * S > ph - 4 * S ? 1 : 2;
     ctx.drawImage(img, Math.round(px0 + (portrait - img.width * S * k) / 2), Math.round(py0 + ph - img.height * S * k - 4 * S), img.width * S * k, img.height * S * k);
   } else {
     // A lore plate: the plate itself, enlarged, in the district's metal.

@@ -62,7 +62,12 @@ function dashVector(p, aim) {
   return { dir: { x: aim.x, y: aim.y }, scale: 1 };
 }
 
-function createDash(world, dir, scale) {
+// The horizontal side a strike is drawn on (ANIM-2): its own locked facing from the aim, or the
+// hero's facing at activation for a straight up/down aim. The slash and dash both keep it, so the
+// drawn hero, blade and hitbox never disagree if the player turns while the strike runs.
+function dirFace(p, dir) { return dir && Math.abs(dir.x) > 1e-6 ? Math.sign(dir.x) : p.facing < 0 ? -1 : 1; }
+
+function createDash(world, dir, scale, face) {
   const p = world.player, sw = world.sword;
   const base = SWORD.dashSpeed * scale;
   const along = p.vx * dir.x + p.vy * dir.y;
@@ -71,13 +76,13 @@ function createDash(world, dir, scale) {
   // braking to dashSpeed. Speed is never added on top, so chaining cannot accelerate.
   const carry = SWORD.momentumMode === 'aware' && along > base;
   const speed = carry ? along : base;
-  let t = SWORD.dashTime, age = 0;
+  let t = SWORD.dashTime, age = 0, ghosts = 0;
   const exit = () => {
     if (carry) { p.vx = dir.x * speed; p.vy = dir.y * speed; }
     else { p.vx *= SWORD.dashKeep; p.vy *= SWORD.dashKeep; }
   };
   const dash = {
-    kind: 'swordDash', pose: 'player_jump', dir, speed, carry,
+    kind: 'swordDash', pose: 'player_jump', dir, face, speed, carry,
     // Any end (natural, wall, jump, pogo, recoil override, respawn) ends the
     // invulnerability that the dash granted.
     cancel() {
@@ -102,8 +107,12 @@ function createDash(world, dir, scale) {
         p.ability = null;
         dash.cancel();
       }
-      if (Math.random() < SWORD.ghostChance) {
-        const s = playerSprite(p);
+      // A ghost on ghostChance of the steps, evenly spaced (ANIM-7: no Math.random in the step, so a
+      // replay or a test sees the same trail every time).
+      ghosts += SWORD.ghostChance;
+      if (ghosts >= 1) {
+        ghosts -= 1;
+        const s = playerSprite(p, w.sword && w.sword.slash);
         w.effects.ghost(s.img, p.x + p.w / 2, p.y + p.h, s.flip);
       }
       return true;
@@ -117,8 +126,9 @@ function activate(world) {
   sw.cooldown = SWORD.cooldown;
   sw.bufferT = 0;
   sw.activations++;
+  const face = dirFace(p, a);
   sw.slash = {
-    t: 0, ang: Math.atan2(a.y, a.x), flip: a.x < 0, dir: a,
+    t: 0, ang: Math.atan2(a.y, a.x), flip: a.x < 0, dir: a, face,
     hit: new Set(), rewarded: false, deflects: 0, dashed: false,
   };
   play('slash');
@@ -127,7 +137,7 @@ function activate(world) {
   const free = p.grounded && !SWORD.groundDashUsesCharge;
   if (!free) spendCharge(p, SWORD_ID);
   endAbility(p); // a sword dash cleanly cancels a hook pull (and its hook)
-  sw.dash = createDash(world, v.dir, v.scale);
+  sw.dash = createDash(world, v.dir, v.scale, face);
   startAbility(p, sw.dash);
   sw.slash.dashed = true;
   p.invulnT = SWORD.invulnTime;
