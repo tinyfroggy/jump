@@ -29,6 +29,7 @@ let clip = null; // { piece, palette } copied from any frame of any drawing
 const hist = {}; // per sprite: { undo: [json], redo: [json] }, at most UNDO_BYTES each
 const UNDO_BYTES = 24e6;
 const renamed = {}; // old name -> new name since the last save (room art layers follow on save)
+const renamedBlocks = {}; // same-name blocks that moved with a drawing rename (E7-2): their tiles follow
 const gone = new Set(); // drawings deleted or renamed here since the last save
 // Drawings saved by someone else meanwhile (the Room editor cuts pieces of game art into drawings):
 // take them in, so this editor's next save keeps them. Returns how many came in.
@@ -987,14 +988,14 @@ async function save(isAuto) {
   if (Object.keys(renamed).length) {
     // Renamed drawings: the room art layers (the Room editor's) follow, from the newest saved data:
     // scenery pictures by art and scenery tiles by their (same-name) block alike (E4-9).
-    L.followRenamesInScenery(latest.scenery || {}, renamed);
+    L.followRenamesInScenery(latest.scenery || {}, renamed, renamedBlocks);
     sections.scenery = latest.scenery;
   }
   const r = await saveSections(sections);
   etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
   showResult(r, isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. In the Room editor, ↻ Newest gets new drawings.` : 'Saved into the game. Reload the Room editor to use new enemies, blocks and drawings there.');
   if (got) renderList();
-  if (r.ok) { setDirty(edits !== mark); gone.clear(); for (const k of Object.keys(renamed)) delete renamed[k]; data.scenery = sections.scenery || data.scenery; renderList(); if (!isAuto) toast('Saved.'); }
+  if (r.ok) { setDirty(edits !== mark); gone.clear(); for (const k of Object.keys(renamed)) delete renamed[k]; for (const k of Object.keys(renamedBlocks)) delete renamedBlocks[k]; data.scenery = sections.scenery || data.scenery; renderList(); if (!isAuto) toast('Saved.'); }
   else $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
   return r.ok;
 }
@@ -1109,11 +1110,17 @@ async function boot() {
   $('#rename').onclick = () => {
     if (!name) return;
     const n = askName(name); if (!n) return;
+    // A block already has that name (E7-2): renaming onto it would land the drawing's
+    // same-name block on another block, so choose a different name instead.
+    if (data.blocks && Object.hasOwn(data.blocks, n)) return toast(`A block called "${n}" already exists. Choose another name for the drawing.`, 4000);
     // Every reference follows (E4-9): foes, reskins, blocks under any name whose art this is,
-    // the same-name block itself, and scenery already in memory.
+    // the same-name block itself when it uses this drawing, and scenery already in memory.
+    const blockMoves = L.blockFollowsDrawingRename(data, name, n);
+    const blockStays = !blockMoves && data.blocks && Object.hasOwn(data.blocks, name);
     L.applyDrawingRename(data, name, n);
     for (const [from, to] of Object.entries(renamed)) if (to === name) renamed[from] = n;
-    renamed[name] = n; gone.add(name); gone.delete(n);
+    for (const [from, to] of Object.entries(renamedBlocks)) if (to === name) renamedBlocks[from] = n;
+    renamed[name] = n; if (!blockStays) renamedBlocks[name] = n; else delete renamedBlocks[name]; gone.add(name); gone.delete(n);
     if (Object.hasOwn(hist, name)) { hist[n] = hist[name]; delete hist[name]; }
     setDirty(true); select(n);
   };

@@ -550,19 +550,32 @@ export function blocksUsingArt(data, n) {
 
 // Renames may leave saved scenery pointing at the old name (E4-9): scenery pictures named by
 // their art, and scenery tiles named by their block (a same-name block follows its drawing).
-export function followRenamesInScenery(scenery, renamed) {
+// `tileRenamed` (optional) is the block-name rename map for tiles when it differs from the
+// drawing rename map (E7-2: a block that keeps its name keeps its tiles too).
+export function followRenamesInScenery(scenery, renamed, tileRenamed) {
   if (!isObj(scenery) || !renamed || typeof renamed !== 'object') return scenery;
   // Own-property lookup only (a Map works too): a drawing/block called "constructor" is legal,
   // and renamed['constructor'] on a plain object would be the inherited Object function (E6-4).
-  const to = name => typeof name !== 'string' ? null
-    : renamed instanceof Map ? (renamed.has(name) ? renamed.get(name) : null)
-    : Object.hasOwn(renamed, name) ? renamed[name] : null;
+  const lookup = map => name => typeof name !== 'string' ? null
+    : map instanceof Map ? (map.has(name) ? map.get(name) : null)
+    : Object.hasOwn(map, name) ? map[name] : null;
+  const to = lookup(renamed), toTile = lookup(tileRenamed === undefined ? renamed : tileRenamed);
   for (const sc of Object.values(scenery)) {
     if (!isObj(sc)) continue;
     if (Array.isArray(sc.items)) for (const it of sc.items) { const n = isObj(it) ? to(it.art) : null; if (typeof n === 'string' && n) it.art = n; }
-    if (isObj(sc.tiles)) for (const k of Object.keys(sc.tiles)) { const n = to(sc.tiles[k]); if (typeof n === 'string' && n) sc.tiles[k] = n; }
+    if (isObj(sc.tiles)) for (const k of Object.keys(sc.tiles)) { const n = toTile(sc.tiles[k]); if (typeof n === 'string' && n) sc.tiles[k] = n; }
   }
   return scenery;
+}
+
+// Whether the block sharing the drawing's name moves with a rename (E7-2): only when that
+// block actually uses the drawing as its art, and its new name is not already a block (a
+// rename never overwrites another block). A same-named block using different art keeps its
+// name and its art; blocks using the drawing under any name still follow via their art.
+export function blockFollowsDrawingRename(data, oldName, newName) {
+  return isObj(data) && isObj(data.blocks) && Object.hasOwn(data.blocks, oldName)
+    && isObj(data.blocks[oldName]) && data.blocks[oldName].art === oldName
+    && !Object.hasOwn(data.blocks, newName);
 }
 
 // Renames drawing `oldName` to `newName` in place (E4-9): the drawing itself, every foe/reskin
@@ -575,16 +588,22 @@ export function applyDrawingRename(data, oldName, newName) {
     delete data.sprites[oldName];
   }
   if (isObj(data.foes)) for (const f of Object.values(data.foes)) if (isObj(f) && f.sprite === oldName) f.sprite = newName;
+  // Decided before the loop rewrites arts (E7-2): the same-name block moves only when it
+  // uses this drawing and the new name is free; otherwise it stays put, and tiles naming
+  // that kept block stay with it. With no same-name block, tiles follow the drawing rename
+  // as they always have (E4-9/E6-4).
+  const blockMoves = blockFollowsDrawingRename(data, oldName, newName);
+  const blockStays = isObj(data.blocks) && Object.hasOwn(data.blocks, oldName) && !blockMoves;
   if (isObj(data.blocks)) {
     const sameName = Object.hasOwn(data.blocks, oldName) ? data.blocks[oldName] : undefined;
     for (const b of Object.values(data.blocks)) if (isObj(b) && b.art === oldName) b.art = newName;
-    if (sameName) {
+    if (blockMoves) {
       delete data.blocks[oldName];
       data.blocks[newName] = { ...sameName, art: newName };
     }
   }
   if (isObj(data.reskins)) for (const k of Object.keys(data.reskins)) if (data.reskins[k] === oldName) data.reskins[k] = newName;
-  if (isObj(data.scenery)) followRenamesInScenery(data.scenery, { [oldName]: newName });
+  if (isObj(data.scenery)) followRenamesInScenery(data.scenery, { [oldName]: newName }, blockStays ? {} : { [oldName]: newName });
   return data;
 }
 
