@@ -223,7 +223,10 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
     const n2 = uniqueName(desired, new Set([...takenB, ...assignedBlocks.keys()])); takenB.add(n2); assignedBlocks.set(n2, b); blockTo.set(n, n2); claimedBlocks.add(n2); notes.push(`block ${n} (theirs) is now ${n2}`);
   }
   th.blocks = Object.fromEntries(Object.entries(th.blocks).map(([n, b]) => [blockTo.has(n) ? blockTo.get(n) : sp(n), b]));
-  for (const sc of Object.values(th.scenery)) if (isObj(sc) && isObj(sc.tiles)) for (const k of Object.keys(sc.tiles)) { const v = sc.tiles[k]; sc.tiles[k] = (typeof v === 'string' && blockTo.has(v)) ? blockTo.get(v) : sp(v); }
+  // A tile names a block. Every block of theirs is in blockTo; a name that is not is one of yours
+  // (theirs may paint your blocks) and stays as it is: following their drawing rename there sent
+  // it to a block that does not exist (NEW-rooms-data-1).
+  for (const sc of Object.values(th.scenery)) if (isObj(sc) && isObj(sc.tiles)) for (const k of Object.keys(sc.tiles)) { const v = sc.tiles[k]; if (typeof v === 'string' && blockTo.has(v)) sc.tiles[k] = blockTo.get(v); }
 
   // 2. enemies (digits 1-9 in the room maps)
   const glyphTo = new Map(), claimedFoes = new Set(), reservedFoes = new Set();

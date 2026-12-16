@@ -373,3 +373,20 @@ test('their removed list never deletes anything of yours', () => {
   assert.ok(data.rooms.A9);
   assert.equal(data.removed, undefined);
 });
+
+test('NEW-rooms-data-1: their art layers painting your block keep its name when their drawing of that name is renamed', () => {
+  // Theirs paints mine's block `tree` (theirs has no block of that name) and has its own,
+  // different drawing `tree`, which is renamed tree_2. The tile names a block, not a drawing:
+  // it must stay `tree`, the block that exists, not follow to a block tree_2 nobody has.
+  const mine = base(); mine.blocks = { tree: { art: 'tree', base: '#' } };
+  const theirs = { sprites: { tree: art('#ff0000') }, scenery: { A1: { items: [{ art: 'tree', layer: 'back', x: 0, y: 0 }], tiles: { '1,1': 'tree' } } } };
+  const { data } = mergeWork(mine, theirs, { shipped: ['A1'] });
+  assert.equal(data.scenery.A1.items[0].art, 'tree_2', 'the picture follows their drawing');
+  assert.equal(data.scenery.A1.tiles['1,1'], 'tree', 'the tile still names your block');
+  for (const b of Object.values(data.scenery.A1.tiles)) assert.ok(Object.hasOwn(data.blocks, b), `block ${b} exists`);
+  // Their own block of that name still follows its rename.
+  const theirs2 = { sprites: { tree: art('#ff0000') }, blocks: { tree: { art: 'tree', base: '=' } }, scenery: { A1: { items: [], tiles: { '1,1': 'tree' } } } };
+  const m2 = mergeWork(mine, theirs2, { shipped: ['A1'] });
+  const t = m2.data.scenery.A1.tiles['1,1'];
+  assert.notEqual(t, 'tree'); assert.deepEqual(m2.data.blocks[t], { art: 'tree_2', base: '=' });
+});
