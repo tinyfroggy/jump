@@ -7,12 +7,11 @@
 // telegraph; leap covers the nav-jump arc (rising tucked, falling reaching). Canonical states:
 // idle (alias watch), walk (alias stalk), gallop (alias rush), crouch, leap, recover.
 import { FOES, sheet, spriteSheet } from '../actors.js';
-import { paint, P, put, cord, box } from '../astra/cast.js';
+import { paint, P, put, cord, box, ink } from '../astra/cast.js';
 import { houndPose, houndCrouchTime } from '../astra/foe-motion.js';
 import { ENV_OPTS } from '../../../env/env.js';
 
-const ink = '#140f23',
-  fur = '#292135',
+const fur = '#292135',
   slate = '#47415a',
   ash = '#82768b';
 const rust = '#633039',

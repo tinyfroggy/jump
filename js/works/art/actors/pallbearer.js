@@ -1,8 +1,8 @@
 // The Pallbearer. The shrine grows out of the spine. Its congregation shares one eye.
-import { paint, P } from '../astra/cast.js';
+import { paint, P, ink } from '../astra/cast.js';
 import { sheet, spriteSheet } from '../actors.js';
 
-const ink = '#120e20', coal = '#25172d', slate = '#41334a', dust = '#746079';
+const coal = '#25172d', slate = '#41334a', dust = '#746079';
 const wine = '#52172c', blood = '#992436', silk = '#d44538', coral = '#ff8061';
 const rust = '#613039', brass = '#a75a37', gilt = '#eaab51', sun = '#ffdf8a';
 const shade = '#89514a', ivory = '#d9ae80', bone = '#ffe5b0', white = '#fff8d7';

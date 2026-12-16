@@ -1,14 +1,13 @@
 // The Ink Reaver (District C — The Registry). A grounded verdigris-bronze spectral archivist-executioner
 // wielding a barbed Quill-Glaive that unleashes lunging cleaves and staggered Ink-Crescent waves.
 import { FOES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
-import { paint, put, box, cord, P } from '../astra/cast.js';
+import { paint, put, box, cord, P, ink } from '../astra/cast.js';
 import { drawSprite } from '../../../core/art.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { anim, poseFrame, stateProgress } from './pose-clock.js';
 
 // Distinct District C Registry palette: abyssal ink, deep archive slate, verdigris jade, parchment bone, wax-seal crimson, brass/gold.
-const ink = '#0e141f',
-  abyss = '#182433',
+const abyss = '#182433',
   slate = '#263c4b',
   teal = '#3c6068',
   jade = '#538b7d',
@@ -372,14 +371,14 @@ FOES.wk_reaver.warning = (g, e) => {
     // 1. Floor lunge corridor + twin ink-wave trajectory rays (low horizontal + rising diagonal).
     const yLow = bottom - 12;
     const xEnd = cx + d * (14 + reach);
-    cord(g, '#0e141fbb', cx + d * 12, yLow, xEnd, yLow, 3);
+    cord(g, '#171931bb', cx + d * 12, yLow, xEnd, yLow, 3);
     cord(g, hot ? P.f : mist, cx + d * 12, yLow, xEnd, yLow, 1);
 
     // Rising diagonal ray (-0.30 rad) showing the 2nd anti-jump Ink-Crescent lane.
     const a2 = d > 0 ? -0.30 : Math.PI + 0.30;
     const rx = cx + Math.round(Math.cos(a2) * (14 + reach * 0.92));
     const ry = bottom - 20 + Math.round(Math.sin(a2) * (14 + reach * 0.92));
-    cord(g, '#0e141fbb', cx + d * 10, bottom - 20, rx, ry, 3);
+    cord(g, '#171931bb', cx + d * 10, bottom - 20, rx, ry, 3);
     cord(g, hot ? P.m : gold, cx + d * 10, bottom - 20, rx, ry, 1);
 
     // 2. Converging Archivist chevron runes racing forward along the lunge lane.
@@ -388,7 +387,7 @@ FOES.wk_reaver.warning = (g, e) => {
       const ax = cx + d * (22 + j * 18 + shift);
       if (d * (ax - xEnd) > 2) continue;
       for (const s of [-1, 1]) {
-        cord(g, '#0e141fcc', ax, yLow, ax - d * 5, yLow + s * 5, 3);
+        cord(g, '#171931cc', ax, yLow, ax - d * 5, yLow + s * 5, 3);
         cord(g, j === 0 && hot ? P.m : hot ? P.f : mint, ax, yLow, ax - d * 5, yLow + s * 5, 1);
       }
       box(g, hot ? P.m : gilt, ax, yLow, 1, 1);
@@ -398,7 +397,7 @@ FOES.wk_reaver.warning = (g, e) => {
     const gx = cx - d * 16, gy = bottom - 48;
     const sr = Math.round((4 + 5 * k) * ease);
     for (const [dx, dy] of [[0, -sr], [sr, 0], [0, sr], [-sr, 0]]) {
-      cord(g, '#0e141fcc', gx, gy, gx + dx, gy + dy, 3);
+      cord(g, '#171931cc', gx, gy, gx + dx, gy + dy, 3);
       cord(g, hot ? P.m : P.f, gx, gy, gx + dx, gy + dy, 1);
     }
     box(g, ink, gx - 2, gy - 2, 5, 5);
@@ -416,7 +415,7 @@ FOES.wk_reaver.warning = (g, e) => {
       const a1 = (d > 0 ? 0 : Math.PI) + (s + 1) * 0.16;
       const x0 = cx + Math.round(Math.cos(a0) * r), y0 = bottom - 22 + Math.round(Math.sin(a0) * r * 0.82);
       const x1 = cx + Math.round(Math.cos(a1) * r), y1 = bottom - 22 + Math.round(Math.sin(a1) * r * 0.82);
-      cord(g, '#0e141fcc', x0, y0, x1, y1, 5);
+      cord(g, '#171931cc', x0, y0, x1, y1, 5);
       cord(g, s % 2 === 0 ? mist : P.f, x0, y0, x1, y1, 3);
       cord(g, P.m, x0, y0, x1, y1, 1);
     }

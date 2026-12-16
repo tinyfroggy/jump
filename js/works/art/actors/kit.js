@@ -93,9 +93,9 @@ export class Bits {
     const add = [];
     for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {
       if (this.get(x, y)) continue;
-      const n = this.get(x - 1, y) || this.get(x + 1, y) || this.get(x, y - 1) || this.get(x, y + 1)
-        || (diag && (this.get(x - 1, y - 1) || this.get(x + 1, y - 1) || this.get(x - 1, y + 1) || this.get(x + 1, y + 1)));
-      if (n && n !== c) add.push(x, y);
+      const side = (nx, ny) => { const n = this.get(nx, ny); return n && n !== c; };
+      if (side(x - 1, y) || side(x + 1, y) || side(x, y - 1) || side(x, y + 1)
+        || (diag && (side(x - 1, y - 1) || side(x + 1, y - 1) || side(x - 1, y + 1) || side(x + 1, y + 1)))) add.push(x, y);
     }
     for (let i = 0; i < add.length; i += 2) this.set(add[i], add[i + 1], c);
     return this;
@@ -126,7 +126,27 @@ export class Bits {
 }
 
 // The hit flash every actor shares (B3): the ink silhouette stays, everything else turns milk.
-export const flashed = b => b.clone().map(c => (c === ink ? ink : milk));
+// `inkColour` is the actor's own ink when it has one; a near-black silhouette pixel (the old
+// kit2 per-actor inks, or a future deliberate ink) is kept too, so a hurt flash never eats it.
+const inkLum = c => {
+  if (typeof c !== 'string' || !/^#[0-9a-f]{6}$/i.test(c)) return Infinity;
+  const n = parseInt(c.slice(1), 16);
+  return 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
+};
+export function flashed(b, inkColour = ink) {
+  const out = b.clone();
+  for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) {
+    const i = y * b.w + x, c = b.px[i];
+    if (!c) continue;
+    let keep = c === ink || c === inkColour;
+    if (!keep && inkLum(c) <= 32) {
+      const nb = b.get(x - 1, y) || b.get(x + 1, y) || b.get(x, y - 1) || b.get(x, y + 1);
+      keep = !b.get(x - 1, y) || !b.get(x + 1, y) || !b.get(x, y - 1) || !b.get(x, y + 1) || nb === null;
+    }
+    out.px[i] = keep ? c : milk;
+  }
+  return out;
+}
 // A pale "stunned" wash: light tones step to milk, darks stay (reads as a dazed white-out).
 export function tint(b, table) { return b.clone().map(c => table[c] || c); }
 

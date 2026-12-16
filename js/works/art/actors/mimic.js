@@ -1,13 +1,12 @@
 // The carved face splits along the centre of the reliquary. The real mouth is behind it.
 import { FOES, sheet, spriteSheet } from '../actors.js';
-import { paint, put, box, cord, P } from '../astra/cast.js';
+import { paint, put, box, cord, P, ink } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { anim, poseFrame, stateProgress, FOE_FRAMES } from './pose-clock.js';
 import { onceFrame } from '../../../core/frames.js';
 import { EXTRA } from '../../foes/extra-tuning.js';
 
-const ink = '#120f23',
-  stone = '#233445',
+const stone = '#233445',
   moss = '#375359',
   green = '#63877a',
   mint = '#afc1a0';

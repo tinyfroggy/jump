@@ -1,11 +1,10 @@
 // The Censer Warden. A penitent reliquary knight swinging a brazier-thurible on a heavy chain.
 import { FOES, sheet, spriteSheet } from '../actors.js';
-import { paint, put, box, cord, P } from '../astra/cast.js';
+import { paint, put, box, cord, P, ink } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { anim, poseFrame, stateProgress } from './pose-clock.js';
 
-const ink = '#130e22',
-  iron = '#242e3e',
+const iron = '#242e3e',
   steel = '#3f5362',
   patina = '#688c82',
   glint = '#a6c7b1';

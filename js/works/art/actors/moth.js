@@ -2,14 +2,13 @@
 // chambered verdigris-and-bone spiral shell, pulsing brass ink-siphon, cyclopean astrolabe eye,
 // and six sinuous tentacles tipped with gilded calligraphy nibs.
 import { FOES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
-import { paint, put, box, cord, P } from '../astra/cast.js';
+import { paint, put, box, cord, P, ink } from '../astra/cast.js';
 import { drawSprite } from '../../../core/art.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { anim, poseFrame, stateProgress } from './pose-clock.js';
 
 // District C Registry palette: abyssal ink, verdigris slate/jade, crimson-plum flesh, calcified bone, gilded brass.
-const ink = '#0e141f',
-  abyss = '#152233',
+const abyss = '#152233',
   slate = '#214554',
   teal = '#366f73',
   jade = '#5ca38e',
@@ -355,7 +354,7 @@ function drawInkVortex(g, mx, my, r, rot, hot, alpha) {
       const rad = r * f;
       const nx = mx + Math.round(Math.cos(a) * rad);
       const ny = my + Math.round(Math.sin(a) * rad);
-      cord(g, '#0e141fbb', px, py, nx, ny, 3);
+      cord(g, '#171931bb', px, py, nx, ny, 3);
       cord(g, s < 3 ? (hot ? P.m : mist) : hot ? P.f : jade, px, py, nx, ny, 1);
       px = nx; py = ny;
     }
@@ -379,7 +378,7 @@ function drawParabolicPreview(g, mx, my, vx, vy, grav, ease, shift, isCenter, ho
     const x = Math.round(mx + vx * t);
     const y = Math.round(my + vy * t + 0.5 * grav * t * t);
     if (s > 1 && isCenter) {
-      cord(g, '#0e141f88', px, py, x, y, 2);
+      cord(g, '#17193188', px, py, x, y, 2);
       cord(g, hot ? '#ff4c26aa' : '#5ca38eaa', px, py, x, y, 1);
     }
     const sz = isCenter ? 3 : 2;
@@ -434,7 +433,7 @@ FOES.wk_moth.warning = (g, e) => {
       for (const off of [-0.42, -0.18, 0, 0.18, 0.42]) {
         const ex = Math.round(mx + Math.cos(a + off) * r);
         const ey = Math.round(my + Math.sin(a + off) * r);
-        cord(g, '#0e141fcc', mx, my, ex, ey, 3);
+        cord(g, '#171931cc', mx, my, ex, ey, 3);
         cord(g, off === 0 ? P.m : Math.abs(off) < 0.25 ? P.f : mist, mx, my, ex, ey, 1);
       }
       box(g, ink, mx - 3, my - 3, 7, 7);
