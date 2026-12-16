@@ -16,7 +16,7 @@ import { extraHurts } from './extra.js';
 import { CUSTOM, customFoes, customKind, foeSpeed, foeDamage, spriteCanvas, AIR_BASES } from '../custom/custom.js';
 import { drawCustomFoe } from '../custom/art.js';
 import { sanitizeFight, createFightState, stepFight } from '../bosses/fight.js';
-import { foeFrame } from '../custom/art-anim.js';
+import { foeDrawFrame } from '../custom/art-anim.js';
 
 export const FOE_OF = { c: 'wk_salvager', e: 'wk_eye', a: 'wk_carrier', p: 'wk_piston', t: 'wk_tracker', q: 'wk_choir', h: 'wk_hanged', f: 'wk_flayer', w: 'wk_crier', b: 'wk_cantor', z: 'wk_veil', d: 'wk_hound', y: 'wk_mimic', x: 'wk_censer', s: 'wk_spindle', R: 'wk_reaver', M: 'wk_moth', B: 'wk_kiln', L: 'wk_lantern' };
 export const AIR_FOES = new Set(['e', 'a', 't', 'h', 'f', 'z', 's', 'M', 'L']);
@@ -94,8 +94,8 @@ export function customFoeDef(f) {
       if (!frames && sprite) frames = sprite.frames.map((_, i) => spriteCanvas(sprite, i, size)).filter(Boolean);
       if (!frames || !frames.length) { if (def.render) def.render(g, e, world); return; }
       // Its animation for what it is doing (tags from the Art editor; none = all frames in a loop).
-      const fr = foeFrame(sprite, e), img = frames[fr.i] || frames[0];
-      if (fr.blink && Math.floor(e.hurtT * 30) % 2) return; // hurt blink
+      const fr = foeDrawFrame(sprite, e), img = frames[fr.i] || frames[0];
+      if (fr.hide) return; // hurt blink
       if (air) mid(g, e, img); else feet(g, e, img, e.dir > 0 === !!sprite.facesLeft);
     },
     renderDead() {},

@@ -42,7 +42,8 @@ works/
   world/             layout.js (the world map), traps.js (spikes, bridges, bells), room-sound.js, progress.js (doors and locks: can it be finished?),
                      bestiary.js (the ?bestiary dev room)
   view/              render.js (world drawing), ui.js (input for dialog, map, rests), title.js, look.js (B3 look)
-  custom/            custom.js (read the editors' data), art.js (their drawings in the game), art-anim.js
+  custom/            custom.js (read the editors' data), art.js (their drawings in the game), art-anim.js,
+                     drawing-check.js (palette keys and pixels: one rule for every gate)
   playdata/          analytics.js (local logs), observe.js (what the player does, per frame)
   art/               the Astra art: actors, districts, rooms (art/README.md, art/BIBLE.md)
   audio/             the Works audio engine, score, instruments, ambience (audio/index.js is the way in)

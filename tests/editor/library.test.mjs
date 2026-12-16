@@ -111,7 +111,10 @@ test('make a level: steps tick off as the room grows', () => {
 
 test('copy a game drawing: a deep copy, the white hit flash frame dropped', () => {
   const src = { palette: { a: '#123456', w: '#ffffff' }, frames: [['aa', 'a.'], ['.a', 'aa'], ['ww', 'w.']], fps: 8 };
-  const { sprite, flash } = copyForEditing(src);
+  // A game enemy's flash frame is a white silhouette over transparency (ART-5): the game-copy
+  // path opts into dropping it; copyForEditing's default keeps partly transparent frames.
+  assert.equal(copyForEditing(src).flash, false, 'default copyForEditing does not call a partly transparent white frame a flash');
+  const { sprite, flash } = copyForEditing(src, { allowGameFlash: true });
   assert.equal(flash, true);
   assert.equal(sprite.frames.length, 2);
   assert.equal(sprite.fps, 8);

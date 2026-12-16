@@ -126,6 +126,10 @@ export function pruneSnapshots(snapshots, now = Date.now(), { keep = HISTORY_KEE
   const firstDay = firstDate.getTime();
   const seenDays = new Set();
   for (const s of list) {
+    // A snapshot from the future (a clock that ran ahead) is never a day's keeper: it would take
+    // that day's place and push out the real newest one (ART-15). The newest-`keep` rule above
+    // still keeps it when it is among the newest.
+    if (s.time > now) continue;
     const day = dayKey(s.time);
     if (seenDays.has(day)) continue;
     seenDays.add(day);

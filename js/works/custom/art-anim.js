@@ -121,6 +121,17 @@ export function foeFrame(sprite, e) {
   return { i: r.i, blink: r.blink && e.hurtT > 0 };
 }
 
+// The one answer to "which frame does the game draw for this foe now, and is it hidden by the
+// hurt blink?" The game (js/works/foes/roles.js) and every editor preview (Art, Enemies, Bosses)
+// ask it, so a preview plays exactly what the game plays (ART-7).
+//   { i, hide }  hide: an odd blink of a hit with no hurt frames (the foe is not drawn).
+export function foeDrawFrame(sprite, e) {
+  const n = sprite && Array.isArray(sprite.frames) ? sprite.frames.length : 0;
+  if (!n || !e) return { i: 0, hide: false };
+  const fr = foeFrame(sprite, e), i = Math.max(0, Math.min(n - 1, fr.i | 0));
+  return { i, hide: !!fr.blink && Math.floor((e.hurtT || 0) * 30) % 2 === 1 };
+}
+
 // Problems with a drawing's tags and durations, in plain words (tools/works/custom-apply.mjs).
 export function animErrors(name, s) {
   const out = [], n = s && Array.isArray(s.frames) ? s.frames.length : 0;
