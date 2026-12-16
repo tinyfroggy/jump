@@ -101,6 +101,18 @@ export async function fitAll() {
         const cv = sh.frame(state, i);
         const W = cv.width, H = cv.height, mask = new Uint8Array(W * H);
         for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (cv.data[(y * W + x) * 4 + 3]) mask[y * W + x] = 1;
+        // The hero's thin sword-hilt/scabbard tip pokes up from the back (a 4px-wide stalk above
+        // the head in most poses). It is equipment, not body: leave that tip out of the hero's
+        // hurtbox so the body-sized box matches the visible Hooded Stalker body.
+        if (id === 'hero' || id === 'hero-armed') {
+          for (let y = 0; y < H; y++) {
+            let n = 0;
+            for (let x = 0; x < W; x++) if (mask[y * W + x]) n++;
+            if (!n) continue;
+            if (n <= 4) { for (let x = 0; x < W; x++) mask[y * W + x] = 0; continue; }
+            break;
+          }
+        }
         const rects = fitRects(mask, W, H);
         const st = stats(rects, mask, W, H);
         summary.frames++;
