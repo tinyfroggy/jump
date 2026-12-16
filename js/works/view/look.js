@@ -23,7 +23,7 @@ import { richGrid, gridSignature, gridSnapshot, gridDirtyCells } from '../art/gr
 import { HERO, FOES, BOSSES, PROPS, FRAMES, initActors } from '../art/actors.js';
 import '../art/actors/index.js';
 import { drawLayer, paintBlocks, reskinFrames, sceneryOf, heroRedrawn } from '../custom/art.js';
-import { makePlateCache, plateGet, plateSet, plateRemove, worksPlateBudget, PLATE_GLOBAL_BUDGET_BYTES, PLATE_PER_CACHE_BYTES } from '../art/plate-cache.js';
+import { makePlateCache, plateGet, plateSet, plateRemove, worksPlateBudget, PLATE_PER_CACHE_BYTES } from '../art/plate-cache.js';
 
 // Rooms drawn by an art module (B6 is the lab's B3 boss chamber, mirrored).
 export const SCENES = Object.fromEntries(Object.entries(ROOM_ART).filter(([, m]) => m));

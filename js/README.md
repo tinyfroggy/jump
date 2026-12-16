@@ -76,8 +76,10 @@ works/
 - **New enemy wiring:** register a foe in every place `.agents/skills/jump-enemy-art/references/wiring.md`
   lists. `tests/works/foes/wiring.test.mjs` checks all of them (`FOES` actor hook + `actors/index.js`
   import, `registerEnemyKind` + `EXTRA` tuning, `FOES`/`EXTRA_KINDS`/`AIR_FOES` roles, editor
-  `FOE_KINDS`/`GLYPHS`, `custom-apply.mjs` `BASE_GLYPHS`/`GROUND_BODIES`/`AIR_BODIES`, `AUTHORED`) and
-  prints the missing file and line to add.
+  `FOE_KINDS`/`GLYPHS`, `custom-apply.mjs` `BASE_GLYPHS`/`GROUND_BODIES`/`AIR_BODIES`, `AUTHORED`,
+  a `registerActorPose('wk_<stem>', ...)` provider, a `visualParts` case in `entities/hitboxes.js`
+  and `fit-hitboxes.mjs` shape data) and prints the missing file and line to add. Run
+  `node tools/works/art/fit-hitboxes.mjs` after adding the sheet and `--check` to confirm `SHAPE_DATA` is current.
 - **Logic that needs no browser** stays free of `document` and `window`, so Node tests can import it.
 - `tests/architecture.test.mjs` fails when an import points at nothing, when a sprite script is
   missing from `index.html`, when the harness sprite list drifts from `index.html`, when a reserved

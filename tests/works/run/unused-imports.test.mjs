@@ -1,30 +1,70 @@
-// R-DEVX-4: after the run.js / render.js splits, unused named imports were left behind. Guard the
-// files cleaned by the split so a dead binding cannot creep back in.
+// R-DEVX-4 + R-DEVX-8: after the run.js / render.js splits and the round-1 pose extraction,
+// unused named imports were left behind. Guard every hand-written js module so a dead binding
+// cannot creep back in anywhere.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
-const CLEAN_FILES = ['js/works/run.js', 'js/works/view/render.js', 'js/works/foes/roles.js'];
+const JS_DIR = join(ROOT, 'js');
 
-test('R-DEVX-4: split Works modules have no unused named imports', () => {
-  const problems = [];
-  for (const file of CLEAN_FILES) {
-    const source = readFileSync(`${ROOT}/${file}`, 'utf8');
-    const lines = source.split('\n');
-    const body = lines.filter(l => !l.trimStart().startsWith('import ')).join('\n');
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      if (!line.trimStart().startsWith('import ')) continue;
-      const m = /\{([^}]*)\}/.exec(line);
-      if (!m) continue;
-      for (const raw of m[1].split(',')) {
-        const name = raw.trim().split(/\s+as\s+/).pop().trim();
-        if (!name || name.startsWith('...')) continue;
-        if (!new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(body)) problems.push(`${file}:${i + 1}: unused import ${name}`);
-      }
+function jsFiles(dir, out = []) {
+  for (const name of readdirSync(dir).sort()) {
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) jsFiles(full, out);
+    else if (name.endsWith('.js')) out.push(full);
+  }
+  return out;
+}
+
+// Matches one whole import declaration at the start of a line, including multi-line named import
+// lists and side-effect imports (`import './x.js';`, which have no binding clause).
+const IMPORT_RE = /^import\s+(?:([^'"]+?)\s+from\s+)?['"]([^'"]+)['"]\s*;?/gm;
+
+function importedNames(clause) {
+  const names = [];
+  const stripComments = s => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '').replace(/^\s*\/\/.*$/gm, '');
+  const braced = /\{([\s\S]*?)\}/.exec(clause);
+  if (braced) {
+    for (const raw of stripComments(braced[1]).split(',')) {
+      const t = raw.trim();
+      if (!t) continue;
+      const n = t.split(/\s+as\s+/).pop().trim();
+      if (/^[A-Za-z_$][\w$]*$/.test(n)) names.push(n);
     }
+  }
+  const star = /\*\s+as\s+([A-Za-z_$][\w$]*)/.exec(clause);
+  if (star) names.push(star[1]);
+  const rest = clause.replace(/\{[\s\S]*?\}/, '').replace(/\*\s+as\s+[A-Za-z_$][\w$]*/, '').trim().replace(/,$/, '').trim();
+  if (rest && /^[A-Za-z_$][\w$]*$/.test(rest)) names.push(rest);
+  return names;
+}
+
+function unusedImports(source) {
+  const problems = [];
+  let body = source;
+  const imports = [];
+  for (const m of source.matchAll(IMPORT_RE)) imports.push(m);
+  for (const m of imports) body = body.replace(m[0], '');
+  for (const m of imports) {
+    const clause = m[1];
+    if (!clause) continue; // side-effect import
+    for (const name of importedNames(clause)) {
+      const re = new RegExp(`(?<![\\w$])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w$])`);
+      if (!re.test(body)) problems.push(`unused import ${name} from ${m[2]}`);
+    }
+  }
+  return problems;
+}
+
+test('R-DEVX-4 / R-DEVX-8: every js module has no unused named imports', () => {
+  assert.ok(jsFiles(JS_DIR).length > 0, 'found js modules to scan');
+  const problems = [];
+  for (const file of jsFiles(JS_DIR)) {
+    const source = readFileSync(file, 'utf8');
+    for (const problem of unusedImports(source)) problems.push(`${relative(ROOT, file)}: ${problem}`);
   }
   assert.deepEqual(problems, []);
 });

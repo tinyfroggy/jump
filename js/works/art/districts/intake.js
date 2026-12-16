@@ -26,7 +26,7 @@
 //     shafts: [{ pts: [x0, y0, ...], edge: px of 50% dither band, level: 1.. }]
 //   shaft(x0, x1, y0, y1, slope)              the polygon of a light shaft falling from a slot
 //                                 (x0..x1 at y0) to y1, leaning slope px per px of drop
-import { room as makeRoom, box, line, poly, oval, band, dither, hash, mix, plate, spikeTeeth, anchorRing, hairline, motes, ink, milk, gold, fire, TILE } from './common.js';
+import { room as makeRoom, box, poly, band, dither, hash, plate, spikeTeeth, anchorRing, hairline, motes, ink, milk, gold, fire, TILE } from './common.js';
 import { intake as pal } from '../palette.js';
 export { pal };
 

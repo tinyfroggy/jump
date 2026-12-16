@@ -23,7 +23,7 @@
 // and an ember channel that goes milk-hot as it swings.
 import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, sheet, listSheet, span } from '../actors.js';
-import { paint, paintPad, P, lazyPoses, show, remains } from '../astra/cast.js';
+import { paintPad, P, lazyPoses, show, remains } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { showHit, posTime } from './pose-clock.js';
 import { clampIndex, wrapIndex } from '../../../core/frames.js';

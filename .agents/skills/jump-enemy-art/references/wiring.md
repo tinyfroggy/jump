@@ -11,6 +11,7 @@ When adding a new enemy `<stem>` with kind `wk_<stem>` and room glyph `<ch>` (pi
    - Register `FOES.wk_<stem> = (g, e, world, t) => { ... return true; }`.
    - Register `FOES.wk_<stem>.warning = (g, e) => { ... }` if it draws world-space telegraphs.
    - Register `FOES.wk_<stem>.dead = (g, e, world, t, { deadT }) => { ... return true; }`.
+   - Register its pose provider: `registerActorPose('wk_<stem>', (e, world) => ...)` from `js/entities/hitboxes.js`, sharing the same pose function the drawing calls (see `pose-clock.js`; bosses share `boss-pose.js`). Add `case 'wk_<stem>':` to `visualParts()` in `js/entities/hitboxes.js` with the sheet id and anchor/offset, then run `node tools/works/art/fit-hitboxes.mjs` to generate its `SHAPE_DATA`. Add an `ATTACK_RULES` entry in `js/entities/hitboxes.js` if it deals contact damage.
    - Import `'./<stem>.js'` in `js/works/art/actors/index.js`.
 
 2. **Behavior & stats**: `js/works/foes/<stem>.js` (import it in order from the thin registry `js/works/foes/extra.js`)
@@ -28,7 +29,8 @@ When adding a new enemy `<stem>` with kind `wk_<stem>` and room glyph `<ch>` (pi
    - `tools/works/author-works.mjs`: add room placement in `AUTHORED` and regenerate `js/works/room-maps.js`.
 
 4. **Tests**:
-   - `node --test tests/works/foes/wiring.test.mjs` must pass: it checks the actor file + index import, foes registry, roles, editor `FOE_KINDS`/`GLYPHS`, `custom-apply.mjs` lists and `AUTHORED` entries, and names the missing file and line to add.
+   - `node --test tests/works/foes/wiring.test.mjs` must pass: it checks the actor file + index import, foes registry, roles, editor `FOE_KINDS`/`GLYPHS`, `custom-apply.mjs` lists and `AUTHORED` entries, plus the `registerActorPose` provider, `visualParts` case and `fit-hitboxes.mjs` `SHAPE_DATA` for every foe and boss kind, and names the missing file and line to add.
+   - `node tools/works/art/fit-hitboxes.mjs --check` must pass: `SHAPE_DATA` in `js/entities/hitboxes.js` is current with the sheets.
    - `tests/works/foes/<stem>.test.mjs`: deterministic simulation tests using `tests/support/works-kit.mjs` (`worksSim`) covering sight/aggro, telegraph lock (never retargets), attack execution, counterplay/dodge/deflect/interrupt, stun & Hook behavior, contact damage rules, and death/respawn.
    - `tests/works/foes/<stem>-editor.test.mjs`: verify glyph validation, room editor placement, custom reskin compatibility, and `checkGroundBodies` / `checkAirBodies`.
 

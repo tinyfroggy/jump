@@ -16,7 +16,7 @@
 // built once per room (LRU in env.js), never reads or writes simulation state, no Math.random.
 import { TILE, VIEW_W, VIEW_H } from '../config.js';
 import { makeCanvas } from '../core/art.js';
-import { Pix, I, bayer } from './paint.js';
+import { Pix, bayer } from './paint.js';
 import { zonePalette, hexToRgb, rgbToHex } from './direction.js';
 import { ZONES } from './zones.js';
 import { SCENES } from './scenes.js';

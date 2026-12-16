@@ -2,7 +2,7 @@
 // The torn outer silk is decorative. Only the illuminated centre strikes.
 import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, sheet, spriteSheet } from '../actors.js';
-import { paint, paintPad, P, put, box, cord, ink } from '../astra/cast.js';
+import { paintPad, P, put, box, cord, ink } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { anim, poseFrame, stateProgress } from './pose-clock.js';
 

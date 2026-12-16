@@ -5,7 +5,7 @@ import {  BOSSES, FRAMES, lazyFrames, lazyProp, sheet, listSheet, span  } from '
 import { REG, curtainBeams, scanGap, bandOf } from '../../bosses/registrar.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { blinkOn } from '../../../core/flash.js';
-import { wrapIndex, clampIndex } from '../../../core/frames.js';
+import { wrapIndex } from '../../../core/frames.js';
 import { P, paint, paintPad, flashed, put, box, cord, brackets, ink, fire, milk, ice } from '../astra/cast.js';
 import { registrarPose } from './boss-pose.js';
 

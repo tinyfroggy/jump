@@ -16,7 +16,7 @@
 //
 // The small arena kit below (arenaOf, wellInside, addPart, place, bar drawing) is shared with
 // js/works/bosses/registrar.js.
-import { TILE, VIEW_W, VIEW_H } from '../../config.js';
+import { TILE, VIEW_W } from '../../config.js';
 import { blinkOn } from '../../core/flash.js';
 import { ENV_OPTS } from '../../env/env.js';
 import { center, norm, rand, pick } from '../../core/math.js';
@@ -26,7 +26,7 @@ import { registerEnemyKind, createEnemy } from '../../entities/enemy.js';
 import { playerOverlapsBox } from '../../entities/hitboxes.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { fire, ice, gold } from '../../core/palette.js';
-import { COLORS, fontSize, setFont } from '../../ui/theme.js';
+import { fontSize, setFont } from '../../ui/theme.js';
 import { T } from '../../chapter/room-level.js';
 import { registerBoss } from './registry.js';
 

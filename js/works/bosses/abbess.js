@@ -29,9 +29,8 @@ import { registerBoss } from './registry.js';
 import { fire, gold, milk } from '../../core/palette.js';
 import { ENV_OPTS } from '../../env/env.js';
 import { POSE_TUNING } from './pose-tuning.js';
-import { loopFrame, onceFrame } from '../../core/frames.js';
 import {
-  arenaOf, wellInside, addPart, place, overlaps, burst, clang, spawnAdds, tendAdds, dropAdds,
+  arenaOf, wellInside, addPart, place, burst, clang, spawnAdds, tendAdds, dropAdds,
   clearEnemyShots, banner, drawBossBar,
 } from './counterweight.js';
 

@@ -1,6 +1,6 @@
 // The Pallbearer. The shrine grows out of the spine. Its congregation shares one eye.
 import { registerActorPose } from '../../../entities/hitboxes.js';
-import { paint, paintPad, P, ink } from '../astra/cast.js';
+import { paintPad, P, ink } from '../astra/cast.js';
 import { sheet, spriteSheet } from '../actors.js';
 import { clampIndex, wrapIndex } from '../../../core/frames.js';
 import { posTime } from './pose-clock.js';

@@ -27,7 +27,7 @@ import { playerOverlapsBox } from '../../entities/hitboxes.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { T } from '../../chapter/room-level.js';
 import { registerBoss } from './registry.js';
-import { arenaOf, wellInside, addPart, place, overlaps, burst, clang, clearEnemyShots, banner, drawBossBar, sprite, spawnAdds, tendAdds, dropAdds } from './counterweight.js';
+import { arenaOf, wellInside, addPart, place, burst, clang, clearEnemyShots, banner, drawBossBar, sprite, spawnAdds, tendAdds, dropAdds } from './counterweight.js';
 
 export const REG = {
   hp: [28, 32, 36], faceDmg: 2, hitIframe: 0, windowCap: POSE_TUNING.registrar.windowCap, maxHit: Infinity,

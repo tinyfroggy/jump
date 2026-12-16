@@ -30,10 +30,9 @@
 import { registerActorPose } from '../../../../entities/hitboxes.js';
 import {  BOSSES, FRAMES, lazyFrames, lazyProp, sheet, listSheet, span  } from '../../actors.js';
 import { flicker } from '../../../../core/flash.js';
-import { wrapIndex } from '../../../../core/frames.js';
 import { REG, curtainBeams, scanGap, bandOf } from '../../../bosses/registrar.js';
 import { ENV_OPTS } from '../../../../env/env.js';
-import { P, paint, paintPad, flashed, put, box, cord, brackets, ink, fire, milk, ice, gold } from '../kit.js';
+import { P, paint, paintPad, flashed, put, box, brackets, ink, fire, milk, ice, gold } from '../kit.js';
 import { clerkPose } from '../boss-pose.js';
 
 const W = 100, H = 112, CX = 50, CY = 50; // CY: core (hitbox) centre in the plate

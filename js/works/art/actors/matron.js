@@ -8,7 +8,7 @@
 import { registerActorPose } from '../../../entities/hitboxes.js';
 import {  BOSSES, FRAMES, lazyFrames, sheet, spriteSheet  } from '../actors.js';
 import { put, flashed } from './kit.js';
-import { px, pxPad, bake, ink, gold, milk, fire, IRON, BRASS, CRIM, SKIN, WOOD, TEAL, VIOL, NIGHT, BONE, FIRE, ICE } from './kit2.js';
+import { px, pxPad, bake, ink, milk, fire, IRON, BRASS, CRIM, SKIN, WOOD, TEAL, VIOL, NIGHT, BONE, FIRE, ICE } from './kit2.js';
 import { makeFrameWarmer } from './warm.js';
 import { renderFx, poseOf } from '../../bosses/matron.js';
 import { ENV_OPTS } from '../../../env/env.js';

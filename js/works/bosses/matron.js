@@ -28,10 +28,9 @@ import { fireHostile } from '../../entities/hostile.js';
 import { registerBoss } from './registry.js';
 import { milk } from '../../core/palette.js';
 import { ENV_OPTS } from '../../env/env.js';
-import { loopFrame } from '../../core/frames.js';
 import { T } from '../../chapter/room-level.js';
 import {
-  arenaOf, wellInside, addPart, place, overlaps, burst, clang, spawnAdds, tendAdds, dropAdds,
+  arenaOf, wellInside, addPart, place, burst, clang, spawnAdds, tendAdds, dropAdds,
   clearEnemyShots, banner, drawBossBar,
 } from './counterweight.js';
 

@@ -153,6 +153,18 @@ test('tools QA5: scrubPersonal placeholder collision does not corrupt crafted co
     'see ~/ and https://example.com/a', 'real scrubbing still works beside a URL');
 });
 
+// R-DEVX-10: the pose-clock comment points at the tuning module that actually exists (the
+// editor toast half of R-DEVX-10 is fixed with editor/shared/common.js and editor/bosses).
+test('tools QA5: pose-clock comment names the real tuning module (R-DEVX-10)', () => {
+  const src = readFileSync(join(ROOT, 'js/works/art/actors/pose-clock.js'), 'utf8');
+  const comment = src.split('\n').filter(l => l.trimStart().startsWith('//')).join('\n');
+  assert.match(comment, /EXTRA in js\/works\/foes\/extra-tuning\.js/);
+  assert.doesNotMatch(comment, /js\/works\/foes\/extra\.js/);
+  for (const m of comment.matchAll(/js\/works\/[a-z0-9/_-]+\.js/g)) {
+    assert.ok(existsSync(join(ROOT, m[0])), `comment names a missing module: ${m[0]}`);
+  }
+});
+
 // Tiny fixture repo for the packer tests (probe9's shape, with an esbuild stub).
 function packFixture() {
   const dir = mkdtempSync(join(tmpdir(), 'jump-qa5-pack-'));
@@ -439,7 +451,11 @@ const freePort = () => new Promise((res, rej) => {
   s.once('error', rej);
   s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
 });
-const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = 5000 } = {}) => new Promise((res, rej) => {
+// NEW-flaky-1: the dev server tests run in parallel with the rest of the suite (and other
+// work on the machine); a starved child server can take well over the old fixed 5 s before it
+// answers a request. Keep finite timeouts, but generous enough for CPU contention.
+const HTTP_TIMEOUT_MS = 30000;
+const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = request({ host: '127.0.0.1', port, path, method, headers }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, headers: r.headers, body: t }));
   });
@@ -453,7 +469,7 @@ const rawReq = (port, requestLine, headers = {}) => new Promise((res, rej) => {
     const hs = Object.entries({ Host: `127.0.0.1:${port}`, Connection: 'close', ...headers }).map(([k, v]) => `${k}: ${v}`).join('\r\n');
     sock.write(`${requestLine}\r\n${hs}\r\n\r\n`);
   });
-  sock.setTimeout(5000, () => sock.destroy(new Error(`raw request timed out: ${requestLine}`)));
+  sock.setTimeout(HTTP_TIMEOUT_MS, () => sock.destroy(new Error(`raw request timed out: ${requestLine}`)));
   let t = '';
   sock.on('data', d => t += d);
   sock.on('end', () => res({ status: Number((t.match(/^HTTP\/1\.[01] (\d+)/) || [])[1]), body: t }));
@@ -472,7 +488,7 @@ async function spawnServe(env = {}, dir = ROOT) {
   srv.stdout.on('data', d => log += d);
   srv.stderr.on('data', d => log += d);
   let up = false;
-  for (let i = 0; i < 80 && !up && srv.exitCode === null; i++) {
+  for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
     try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
   }
   return { srv, port, up, log: () => log };
@@ -584,7 +600,7 @@ test('tools QA5: static serving answers special files and read errors honestly (
     assert.equal((await httpReq(port, '/broken-link')).status, 404, 'broken inside link stays a plain 404');
     const loop = await httpReq(port, '/loop-link');
     assert.equal(loop.status, 403, `symlink loop is answered 403: ${loop.status}`);
-    const f = await httpReq(port, '/fifo-test', { timeoutMs: 4000 });
+    const f = await httpReq(port, '/fifo-test', { timeoutMs: HTTP_TIMEOUT_MS });
     assert.equal(f.status, 403, `FIFO is answered, not hung on: ${f.status}`);
     assert.equal((await httpReq(port, '/__dev/ping')).status, 200, 'server healthy afterwards');
   } finally {

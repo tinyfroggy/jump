@@ -16,7 +16,7 @@ import { ART, frameAt, drawPivoted } from '../core/art.js';
 import { play } from '../core/audio.js';
 import { endAbility, startAbility, spendCharge, setChargeRule, weaponPivot, playerSprite } from '../entities/player.js';
 import { damageEnemy, pushEnemy } from '../entities/enemy.js';
-import { hurtBoxes, pointInBoxes } from '../entities/hitboxes.js';
+import { hurtBoxes } from '../entities/hitboxes.js';
 import { moveBody } from '../world/physics.js';
 import { addHitstop } from '../world/hitstop.js';
 
