@@ -5,6 +5,7 @@
 // no game state is written. Every script checks its own outcome and throws if it was not reached.
 import { counterweightBot, registrarBot, weighmasterBot, matronBot, abbessBot, scrivenerBot } from './boss-bots.mjs';
 import { canFire, currentWeapon } from '../../js/weapons/arsenal.js';
+import { shotToGuard } from './guard.mjs';
 
 const T = 16;
 
@@ -49,6 +50,9 @@ export function driver(sim, api) {
       }
       I.release('left'); I.release('right'); I.release('jump');
     },
+    // Slash a deflectable shot that is about to arrive back at its foe (./guard.mjs). Never claims
+    // the step: walking goes on. Returns false so D.walk keeps its own state machine.
+    guard() { const o = shotToGuard(w); if (o) D.aimAt(o.x, o.y), I.tap('sword'); return false; },
     jump(n = 10) { I.hold('jump'); sim.step(n); I.release('jump'); },
     // A full jump then a double jump at the apex.
     doubleJump() {
@@ -115,7 +119,8 @@ export const CLIPS = {
       expect(y0 - top > 4 * T, `pistol climb gained ${((y0 - top) / T).toFixed(1)} tiles`);
       api.mark('landed');
       D.wait(30);
-      D.walk(99, { until: () => D.run().roomId !== 'A5', label: 'A5 -> A7' });
+      // On the way out the A5 tracker shrieks: slash its shots back (./guard.mjs), like a player.
+      D.walk(99, { until: () => D.run().roomId !== 'A5', label: 'A5 -> A7', each: () => D.guard() });
       D.wait(60);
     },
   },
