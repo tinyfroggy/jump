@@ -8,7 +8,14 @@
 // blinks it, exactly as before tags existed. Presentation only: nothing here changes how a foe moves,
 // fights or collides.
 
+import { wrapIndex } from '../../core/frames.js';
+
 export const ANIM_STATES = ['idle', 'move', 'windup', 'attack', 'hurt'];
+// Simulation timings this pure module needs, wired in by the module that owns them so there is
+// one source of truth (ANIM-8): js/works/foes/roles.js sets sentryTelegraph from the sentry's own
+// tuning (FOES.sentry.telegraph in js/chapter/enemies.js). The value here is only the default
+// for the editor, which runs no simulation.
+export const ANIM_TIMING = { sentryTelegraph: 0.5 };
 export const ANIM_LABEL = {
   idle: 'Idle: standing still',
   move: 'Move: walking or flying',
@@ -73,7 +80,8 @@ export function frameIn(sprite, frames, t, once = false) {
   let x = Math.max(0, t);
   if (once && x >= total) return frames[frames.length - 1];
   // Same frame as the old fixed-fps formula when every frame has the same time.
-  if (!sprite.durations) return frames[Math.floor(x * fpsOf(sprite)) % frames.length];
+  if (!sprite.durations) return frames[wrapIndex(x * fpsOf(sprite), frames.length)];
+  if (!Number.isFinite(x)) return frames[0]; // ANIM-4: an Infinity or NaN clock still gives a frame
   x %= total;
   for (let k = 0; k < frames.length; k++) { if (x < times[k]) return frames[k]; x -= times[k]; }
   return frames[frames.length - 1];
@@ -103,21 +111,28 @@ export function foeAnimState(e) {
       if (kind !== 'hunt' && kind !== 'wait') return 'attack';
     }
   }
-  if (e.kind === 'sentry' && Number.isFinite(e.fireT) && e.fireT < 0.5 && !(e.stunT > 0)) return 'windup';
+  if (e.kind === 'sentry' && Number.isFinite(e.fireT) && e.fireT < ANIM_TIMING.sentryTelegraph && !(e.stunT > 0)) return 'windup';
   if (Math.abs(e.vx || 0) > 1 || Math.abs(e.vy || 0) > 1) return 'move';
   return 'idle';
 }
 
 // The frame to draw for a foe now. The time a state began is kept per foe (by object, so it goes
-// when the foe goes), counted on the foe's own animT clock.
+// when the foe goes), counted on the foe's own animT clock. It is stamped by trackFoe after every
+// simulation step (ANIM-3: js/works/foes/roles.js), so the moment a state began never depends on
+// when, or how often, the foe happened to be drawn. foeFrame stamps too, for the editor's previews,
+// which run no simulation; after a step that has already stamped, that is a no-op.
 const since = new WeakMap();
+export function trackFoe(e) {
+  const t = e.animT || 0, state = foeAnimState(e);
+  let s = since.get(e);
+  if (!s || s.state !== state || t < s.t) { s = { state, t }; since.set(e, s); }
+  return s;
+}
 export function foeFrame(sprite, e) {
   const t = e.animT || 0;
   if (!hasTags(sprite)) return { i: frameIn(sprite, stateFrames(sprite, 'move'), t), blink: e.hurtT > 0 };
-  const state = foeAnimState(e);
-  let s = since.get(e);
-  if (!s || s.state !== state || t < s.t) { s = { state, t }; since.set(e, s); }
-  const r = pickFrame(sprite, state, t - s.t);
+  const s = trackFoe(e);
+  const r = pickFrame(sprite, s.state, t - s.t);
   return { i: r.i, blink: r.blink && e.hurtT > 0 };
 }
 

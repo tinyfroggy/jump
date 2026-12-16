@@ -19,6 +19,7 @@ import { bakeBase } from './env/env.js';
 import tutorial from './levels/tutorial.js';
 import testRoom from './levels/test-room.js';
 import { chapterHold, chapterAfterMove, chapterAfterStep, chapterRetry, leaveChapter } from './chapter/chapter.js';
+import { simStepped } from './core/step-hooks.js';
 
 export const LEVELS = { tutorial, test: testRoom };
 export const DONE_KEY = 'jump.tutorialDone';
@@ -275,7 +276,15 @@ function recordTrail(world) {
   if (trail.length > TRAIL_LENGTH) trail.shift();
 }
 
+// One simulation step. Then, if the step advanced the clock, the presentation observers note what
+// changed in it (js/core/step-hooks.js): pose clocks stamped by the simulation, never by a render.
 export function stepGame(world, rawInput, dt) {
+  const t0 = world.t;
+  stepSim(world, rawInput, dt);
+  if (world.t !== t0) simStepped(world);
+}
+
+function stepSim(world, rawInput, dt) {
   const player = world.player, ch = world.chapter, md = world.mode;
   devTools(world, rawInput);
   if (!md && rawInput.pressed('help')) world.showHelp = !world.showHelp; // the Works has no help overlay

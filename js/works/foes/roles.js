@@ -8,7 +8,9 @@
 //   tracker  (t)  hovering tracker      slow pursuit                    <- drifter
 //   choir    (q)  guarded choir unit    frontal guard, go over/behind   <- bulwark
 // Extras (./foes-extra.js, own behaviours on the same parts): hanged (h), flayer (f), crier (w), cantor (b), veil (z), hound (d), mimic (y), censer (x), spindle (s).
-import '../../chapter/enemies.js';
+import { FOES as CHAPTER_FOES } from '../../chapter/enemies.js';
+import { blinkOn } from '../../core/flash.js';
+const SENTRY = CHAPTER_FOES.sentry;
 import { registerEnemyKind, enemyKindDef } from '../../entities/enemy.js';
 import { ART, drawSprite } from '../../core/art.js';
 import { drawLookFoe, drawLookFoeDead } from '../view/look.js';
@@ -16,7 +18,12 @@ import { extraHurts } from './extra.js';
 import { CUSTOM, customFoes, customKind, foeSpeed, foeDamage, spriteCanvas, AIR_BASES } from '../custom/custom.js';
 import { drawCustomFoe } from '../custom/art.js';
 import { sanitizeFight, createFightState, stepFight } from '../bosses/fight.js';
-import { foeFrame } from '../custom/art-anim.js';
+import { foeFrame, trackFoe, ANIM_TIMING } from '../custom/art-anim.js';
+import { onSimStep } from '../../core/step-hooks.js';
+ANIM_TIMING.sentryTelegraph = SENTRY.telegraph;
+// Editor drawings with animation tags: the moment each foe's state began is stamped on the sim step
+// (ANIM-3), so the frame shown never depends on the render rate.
+onSimStep(world => { for (const e of world.enemies || []) trackFoe(e); });
 
 export const FOE_OF = { c: 'wk_salvager', e: 'wk_eye', a: 'wk_carrier', p: 'wk_piston', t: 'wk_tracker', q: 'wk_choir', h: 'wk_hanged', f: 'wk_flayer', w: 'wk_crier', b: 'wk_cantor', z: 'wk_veil', d: 'wk_hound', y: 'wk_mimic', x: 'wk_censer', s: 'wk_spindle', R: 'wk_reaver', M: 'wk_moth', B: 'wk_kiln', L: 'wk_lantern' };
 export const AIR_FOES = new Set(['e', 'a', 't', 'h', 'f', 'z', 's', 'M', 'L']);
@@ -46,7 +53,7 @@ function mid(g, e, img, dy = 0) {
 const RENDER = {
   wk_salvager(g, e) { return feet(g, e, art('wk_salvager', hurt(e) ? 2 : Math.floor(e.animT * 6) % 2), e.dir < 0); },
   wk_eye(g, e, world) {
-    const warn = e.fireT !== undefined && e.fireT < 0.5;
+    const warn = e.fireT !== undefined && e.fireT < SENTRY.telegraph; // the sim's own telegraph (ANIM-8)
     return mid(g, e, art('wk_eye', hurt(e) ? 2 : warn ? 1 : 0));
   },
   wk_carrier(g, e) { return mid(g, e, art('wk_carrier', hurt(e) ? 2 : Math.floor(e.animT * 2.4) % 2)); },
@@ -95,7 +102,7 @@ export function customFoeDef(f) {
       if (!frames || !frames.length) { if (def.render) def.render(g, e, world); return; }
       // Its animation for what it is doing (tags from the Art editor; none = all frames in a loop).
       const fr = foeFrame(sprite, e), img = frames[fr.i] || frames[0];
-      if (fr.blink && Math.floor(e.hurtT * 30) % 2) return; // hurt blink
+      if (fr.blink && !blinkOn(e.hurtT, 30)) return; // hurt blink (none when flashes are reduced)
       if (air) mid(g, e, img); else feet(g, e, img, e.dir > 0 === !!sprite.facesLeft);
     },
     renderDead() {},
