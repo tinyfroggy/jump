@@ -417,6 +417,10 @@ registerEnemyKind('charger', {
             { action: 'advance' },
             { action: 'patrol' },
           ], ctx);
+          // Advance means close on the noticed player: turn toward them (W7-1).
+          // Behind, attack scores -20 and advance wins, but the pick was discarded
+          // and patrol kept walking away forever; turning makes behind transient.
+          if (pick.action === 'advance') e.dir = Math.sign(dx) || e.dir;
           go = pick.action === 'attack' && claimAttackToken(world, e, 'melee', T.windup + 2 + 0.6);
         }
         if (go) {
