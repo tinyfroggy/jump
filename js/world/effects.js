@@ -69,27 +69,34 @@ export class Effects {
   }
 
   addShake(amount) {
-    this.shake = Math.max(this.shake, amount);
+    // A non-finite amount poisons shake forever (Math.max(NaN, x) is NaN, and
+    // Infinity never decays): ignore it, like line()/particle() ignore bad life (R7-6).
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    this.shake = Math.max(Number.isFinite(this.shake) ? this.shake : 0, amount);
   }
 
   update(dt) {
-    // Nullish entries pushed directly into a list (R6-1 sibling): skip them here and
-    // let the compactions below drop them, exactly like dead entries.
-    for (const a of this.anims) if (a) a.t += dt;
-    compactInPlace(this.anims, a => !!a && a.t < a.dur);
+    // A non-finite dt ages every entry into NaN and poisons shake the same way: hold still.
+    const step = Number.isFinite(dt) ? dt : 0;
+    // Nullish and primitive entries pushed directly into a list (R6-1/R7-6): skip them
+    // here and let the compactions below drop them, exactly like dead entries. Truthy
+    // primitives pass a plain `if (a)` but writing a.t/life on them throws in strict mode.
+    for (const a of this.anims) if (a && typeof a === 'object') a.t += step;
+    compactInPlace(this.anims, a => !!a && typeof a === 'object' && a.t < a.dur);
     for (const p of this.particles) {
-      if (!p) continue;
-      p.life -= dt;
-      p.vy += p.grav * dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
+      if (!p || typeof p !== 'object') continue;
+      p.life -= step;
+      p.vy += p.grav * step;
+      p.x += p.vx * step;
+      p.y += p.vy * step;
     }
-    compactInPlace(this.particles, p => !!p && p.life > 0);
-    for (const l of this.lines) if (l) l.life -= dt;
-    compactInPlace(this.lines, l => !!l && l.life > 0);
-    for (const gh of this.ghosts) if (gh) gh.life -= dt;
-    compactInPlace(this.ghosts, gh => !!gh && gh.life > 0);
-    this.shake = Math.max(0, this.shake - dt * CAMERA.shakeDecay);
+    compactInPlace(this.particles, p => !!p && typeof p === 'object' && p.life > 0);
+    for (const l of this.lines) if (l && typeof l === 'object') l.life -= step;
+    compactInPlace(this.lines, l => !!l && typeof l === 'object' && l.life > 0);
+    for (const gh of this.ghosts) if (gh && typeof gh === 'object') gh.life -= step;
+    compactInPlace(this.ghosts, gh => !!gh && typeof gh === 'object' && gh.life > 0);
+    // Heal a shake poisoned by direct assignment instead of propagating NaN forever.
+    this.shake = Number.isFinite(this.shake) ? Math.max(0, this.shake - step * CAMERA.shakeDecay) : 0;
   }
 
   renderGhosts(g) {
