@@ -153,17 +153,18 @@ const tileSize = rects => validRects(rects)
 const rectsOverlap = (ra, rb) => Array.isArray(ra) && Array.isArray(rb)
   && ra.some(([x, y, w, h]) => rb.some(([X, Y, W, H]) => x < X + W && x + w > X && y < Y + H && y + h > Y));
 // The shared wall of two rooms' rects, as the author tool computes it (orient 'V'|'H' only
-// that kind); null when they share none.
+// that kind); null when they share none. Only the length is kept (`count`): materialising
+// every cell along the wall froze the import preview for seconds on a crafted file with
+// enormous rects (E7-9), and the callers only ever need the count.
 function sharedWallOf(ra, rb, orient) {
-  const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i);
   for (const [ax, ay, aw, ah] of ra) for (const [bx, by, bw, bh] of rb) {
     if (orient !== 'H' && (ax + aw === bx || bx + bw === ax)) {
       const y0 = Math.max(ay, by), y1 = Math.min(ay + ah, by + bh);
-      if (y1 > y0) return { orient: 'V', cells: range(y0, y1) };
+      if (y1 > y0) return { orient: 'V', count: y1 - y0 };
     }
     if (orient !== 'V' && (ay + ah === by || by + bh === ay)) {
       const x0 = Math.max(ax, bx), x1 = Math.min(ax + aw, bx + bw);
-      if (x1 > x0) return { orient: 'H', cells: range(x0, x1) };
+      if (x1 > x0) return { orient: 'H', count: x1 - x0 };
     }
   }
   return null;
@@ -337,10 +338,10 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
           if (!w) errors.push(`Door ${i + 1} is broken: ${d[0]} and ${d[1]} do not share a wall.`);
           else {
             const vert = w.orient === 'V', size = o.size != null ? o.size : 4;
-            const cellIdx = o.cell != null ? o.cell : (vert ? w.cells.length - 1 : 0);
+            const cellIdx = o.cell != null ? o.cell : (vert ? w.count - 1 : 0);
             const off = o.off != null ? o.off : (vert ? 12 : 13);
             const cellLen = vert ? 17 : 30;
-            if (Number.isInteger(cellIdx) && (cellIdx < 0 || cellIdx >= w.cells.length))
+            if (Number.isInteger(cellIdx) && (cellIdx < 0 || cellIdx >= w.count))
               errors.push(`Door ${i + 1} is broken: its cell ${cellIdx} is not a screen along the shared wall.`);
             else if (Number.isInteger(off) && Number.isInteger(size) && size >= 1 && (off < 1 || off > cellLen - size - 1))
               errors.push(`Door ${i + 1} is broken: its off ${off} puts the opening outside its screen along the wall.`);

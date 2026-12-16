@@ -59,22 +59,23 @@ DOOR_SPECS.push(...customDoors(R, customErrors));
 if (customErrors.length) { console.error(customErrors.join('\n')); console.error(`${customErrors.length} errors`); process.exit(1); }
 
 function sharedWall(a, b, orient) {
-  // Returns { orient: 'V' (a left|right of b) | 'H' (a above|below b), cells: [...world cell index along the wall], line }
+  // Returns { orient: 'V' (a left|right of b) | 'H' (a above|below b), first + count: the world
+  // cell indices along the wall are first .. first+count-1, line } — length arithmetic only,
+  // never a materialised range (E7-9, as in editor/shared/share.js).
   // orient: only consider walls of that kind (two rooms can share both a side wall and a floor).
   for (const ra of RECTS[a]) for (const rb of RECTS[b]) {
     const [ax, ay, aw, ah] = ra, [bx, by, bw, bh] = rb;
     if (orient !== 'H' && (ax + aw === bx || bx + bw === ax)) {
       const y0 = Math.max(ay, by), y1 = Math.min(ay + ah, by + bh);
-      if (y1 > y0) return { orient: 'V', line: ax + aw === bx ? bx : ax, aLeft: ax + aw === bx, cells: range(y0, y1) };
+      if (y1 > y0) return { orient: 'V', line: ax + aw === bx ? bx : ax, aLeft: ax + aw === bx, first: y0, count: y1 - y0 };
     }
     if (orient !== 'V' && (ay + ah === by || by + bh === ay)) {
       const x0 = Math.max(ax, bx), x1 = Math.min(ax + aw, bx + bw);
-      if (x1 > x0) return { orient: 'H', line: ay + ah === by ? by : ay, aTop: ay + ah === by, cells: range(x0, x1) };
+      if (x1 > x0) return { orient: 'H', line: ay + ah === by ? by : ay, aTop: ay + ah === by, first: x0, count: x1 - x0 };
     }
   }
   return null;
 }
-const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i);
 
 const doors = []; // { a, b, sideA, sideB, from (world tile), to (world tile, inclusive) }
 const doorErrors = [];
@@ -88,13 +89,13 @@ for (const [a, b, o0] of DOOR_SPECS) {
   // named door error here instead of null geometry in the generated tables (E3).
   const vert = w.orient === 'V';
   const size = o.size != null ? o.size : 4;
-  const cellIdx = o.cell != null ? o.cell : (vert ? w.cells.length - 1 : 0);
+  const cellIdx = o.cell != null ? o.cell : (vert ? w.count - 1 : 0);
   const off = o.off != null ? o.off : (vert ? CH - 5 : 13);
   const cellLen = vert ? CH : CW;
   if (!Number.isInteger(size) || size < 1) { doorErrors.push(`door ${a}-${b}: size must be a whole number of at least 1 tile`); continue; }
-  if (!Number.isInteger(cellIdx) || cellIdx < 0 || cellIdx >= w.cells.length) { doorErrors.push(`door ${a}-${b}: cell ${cellIdx} is not a screen along the shared wall (0 to ${w.cells.length - 1})`); continue; }
+  if (!Number.isInteger(cellIdx) || cellIdx < 0 || cellIdx >= w.count) { doorErrors.push(`door ${a}-${b}: cell ${cellIdx} is not a screen along the shared wall (0 to ${w.count - 1})`); continue; }
   if (!Number.isInteger(off) || off < 1 || off > cellLen - size - 1) { doorErrors.push(`door ${a}-${b}: off ${off} with size ${size} puts the opening outside its screen along the wall`); continue; }
-  const from = w.cells[cellIdx] * cellLen + off;
+  const from = (w.first + cellIdx) * cellLen + off;
   doors.push({
     a, b,
     sideA: vert ? (w.aLeft ? 'R' : 'L') : (w.aTop ? 'B' : 'T'),
