@@ -312,30 +312,58 @@ export class Input {
   }
 
   poll() {
-    let pads = [];
-    try { pads = navigator.getGamepads ? [...(navigator.getGamepads() || [])] : []; } catch { pads = []; }
-    const gp = pads.find(p => p && p.connected);
-    if (!gp) {
-      // No pad (B3-1: unplugged/died mid-hold, or getGamepads threw/empty): drop every
-      // pad code previously added to down/justPressed, or it stays stuck forever until
-      // a pad is reconnected. Last stick aim is kept (see controller tests).
+    // B7-1 / B6-2: sample every pad property inside the try. A pad object from
+    // the host may throw from any accessor (connected, axes, buttons, button
+    // pressed/value, id, ...), from an array element, or from an axis value's
+    // coercion; poll() runs before the simulation step, so letting any of
+    // those escape would abort the step every frame and freeze keyboard
+    // control too. On any throw the pad degrades to "no pad" for this poll
+    // (as when getGamepads itself throws); the next poll retries, so replacing
+    // the pad recovers play without a reload. Nothing from the host object is
+    // read after sampling: processing below works only on the plain snapshot.
+    let sample = null;
+    try {
+      const pads = navigator.getGamepads ? [...(navigator.getGamepads() || [])] : [];
+      const gp = pads.find(p => p && p.connected);
+      if (gp) {
+        // B6-2: a non-conforming pad may report axes/buttons missing or as a non-iterable
+        // object. Treat anything that is not an array as empty (like short axes/buttons,
+        // already harmless): the pad then just contributes no codes, and codes from an
+        // earlier healthy pad are cleared below.
+        const rawAxes = Array.isArray(gp.axes) ? gp.axes : [];
+        const rawButtons = Array.isArray(gp.buttons) ? gp.buttons : [];
+        // Coerce each axis to a number once, here (`v || 0` matches the reads
+        // below): a throwing valueOf then degrades instead of escaping later.
+        const axes = [];
+        for (let i = 0; i < rawAxes.length; i++) {
+          const v = rawAxes[i] || 0;
+          axes.push(typeof v === 'number' ? v : Number(v));
+        }
+        // Only the indices PAD_BUTTONS uses are read, with the same
+        // pressed-then-value short-circuit as before.
+        const buttonDown = [];
+        for (const i of Object.keys(PAD_BUTTONS)) {
+          const b = rawButtons[i];
+          buttonDown[i] = !!(b && (b.pressed || b.value > 0.5));
+        }
+        sample = { axes, buttonDown, id: gp.id, mapping: gp.mapping, index: gp.index, timestamp: gp.timestamp };
+      }
+    } catch { sample = null; }
+    if (!sample) {
+      // No usable pad (B3-1: unplugged/died mid-hold, getGamepads threw/empty, or
+      // sampling threw above): drop every pad code previously added to
+      // down/justPressed, or it stays stuck forever until a pad is reconnected.
+      // Last stick aim is kept (see controller tests).
       for (const code of PAD_CODES) { this.down.delete(code); this.justPressed.delete(code); }
       this.pad = null; return;
     }
+    const { axes } = sample;
     const t = this.now();
     const legacy = this.stick.cfg.legacy;
-    const layout = legacy ? padLayout(null) : padLayout(gp, LAYOUT_OVERRIDES[this.layoutOverride]);
-    // B6-2: a non-conforming pad may report axes/buttons missing or as a non-iterable
-    // object. poll() runs before the simulation step, so indexing/spreading those raw
-    // would throw every frame and freeze keyboard control too. Treat anything that is
-    // not an array as empty (like short axes/buttons, already harmless): the pad then
-    // just contributes no codes, and codes from an earlier healthy pad are cleared below.
-    const axes = Array.isArray(gp.axes) ? gp.axes : [];
-    const buttons = Array.isArray(gp.buttons) ? gp.buttons : [];
+    const layout = legacy ? padLayout(null) : padLayout({ mapping: sample.mapping, axes }, LAYOUT_OVERRIDES[this.layoutOverride]);
     const now = new Set();
     for (const [i, code] of Object.entries(PAD_BUTTONS)) {
-      const b = buttons[i];
-      if (b && (b.pressed || b.value > 0.5)) now.add(code);
+      if (sample.buttonDown[i]) now.add(code);
     }
     if (layout.triggers) {
       // Analog triggers reported as axes resting at -1 (0 before first use on some browsers).
@@ -365,7 +393,7 @@ export class Input {
       || Math.hypot(rx - ref.x, ry - ref.y) >= STICK_INTENT;
     if (legacy ? (now.size || aiming) : (fresh || (aiming && moved))) this.setAimDevice('pad');
     this.pad = {
-      t, id: gp.id, mapping: gp.mapping || '(none)', index: gp.index, timestamp: gp.timestamp,
+      t, id: sample.id, mapping: sample.mapping || '(none)', index: sample.index, timestamp: sample.timestamp,
       axes: [...axes], layout, buttons: [...now],
     };
   }
