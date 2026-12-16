@@ -184,3 +184,94 @@ test('R7-2 unit: paintEdgeShadows can paint only the given tiles (the intake pat
       `shadow box (${x},${y},${w},${h}) stays within the tile's spill bounds`);
   }
 });
+
+// --- R7-3: boss sprite warming must not bake a frame per drawn frame ----------
+// Each mini-boss actor baked one whole sprite frame (~12 ms) on every drawn
+// frame until all STATES×8 were baked, so the first ~40 frames of a fight ran
+// at 13-16 ms. Warming now happens only in idle callbacks; the draw path bakes
+// at most the frame it actually displays.
+
+test('R7-3 unit: frame warmer bakes only in idle time, with a reserve and progress guarantee', async () => {
+  const { makeFrameWarmer } = await import('../../../js/works/art/actors/warm.js');
+  const ricQueue = [];
+  const prevRic = globalThis.requestIdleCallback;
+  globalThis.requestIdleCallback = cb => { ricQueue.push(cb); return ricQueue.length; };
+  try {
+    // No idle time yet: nothing bakes synchronously on schedule().
+    const baked1 = [];
+    const w1 = makeFrameWarmer([['a', 0], ['a', 1], ['b', 0]], (s, i) => baked1.push(s + i));
+    assert.equal(w1.schedule(), true, 'warm scheduled');
+    assert.deepEqual(baked1, [], 'schedule() bakes nothing synchronously');
+    assert.equal(w1.pending, 3);
+    // Idle with plenty of time: everything bakes, nothing reschedules.
+    ricQueue.shift()({ didTimeout: false, timeRemaining: () => 1000 });
+    assert.deepEqual(baked1, ['a0', 'a1', 'b0'], 'idle pass bakes all frames while time remains');
+    assert.equal(w1.pending, 0);
+    assert.equal(ricQueue.length, 0, 'no reschedule once done');
+    assert.equal(w1.schedule(), false, 'schedule() is a no-op once done');
+
+    // Idle with no time left: bake nothing, reschedule; a forced (timed-out)
+    // pass bakes exactly one frame so progress is guaranteed.
+    const baked2 = [];
+    const w2 = makeFrameWarmer([['a', 0], ['a', 1], ['b', 0]], (s, i) => baked2.push(s + i));
+    w2.schedule();
+    ricQueue.shift()({ didTimeout: false, timeRemaining: () => 0 });
+    assert.deepEqual(baked2, [], 'no bake when no idle time remains');
+    assert.equal(ricQueue.length, 1, 'rescheduled after an empty idle pass');
+    ricQueue.shift()({ didTimeout: true, timeRemaining: () => 0 });
+    assert.deepEqual(baked2, ['a0'], 'timed-out pass bakes exactly one frame');
+    assert.equal(ricQueue.length, 1, 'rescheduled after the forced frame');
+
+    // No idle API (Node tests, older Safari): never scheduled, never baked here.
+    delete globalThis.requestIdleCallback;
+    const baked3 = [];
+    const w3 = makeFrameWarmer([['a', 0]], (s, i) => baked3.push(s + i));
+    assert.equal(w3.schedule(), false, 'no requestIdleCallback, no schedule');
+    assert.deepEqual(baked3, [], 'nothing baked without idle time (on-demand frames still bake in frame())');
+  } finally {
+    if (prevRic === undefined) delete globalThis.requestIdleCallback;
+    else globalThis.requestIdleCallback = prevRic;
+  }
+});
+
+test('R7-3: drawing the Scrivener creates no warm-bake canvases after the displayed frame', async () => {
+  const { BOSSES } = await import('../../../js/works/art/actors.js');
+  assert.equal(typeof BOSSES.scrivener, 'function', 'scrivener actor registered');
+  const prevCreate = globalThis.document.createElement;
+  const prevRic = globalThis.requestIdleCallback;
+  let creations = 0;
+  const ricQueue = [];
+  globalThis.document.createElement = tag => tag === 'canvas' ? (() => {
+    creations++;
+    const c = {
+      width: 0, height: 0,
+      getContext: () => (c.__ctx ??= {
+        fillStyle: '', globalAlpha: 1, globalCompositeOperation: 'source-over',
+        save() {}, restore() {}, translate() {}, scale() {}, setTransform() {},
+        fillRect() {}, drawImage() {}, clearRect() {}, putImageData() {},
+        createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
+      }),
+    };
+    return c;
+  })() : { style: {}, getContext: () => ({}) };
+  globalThis.requestIdleCallback = cb => { ricQueue.push(cb); return ricQueue.length; };
+  try {
+    const g = {
+      fillStyle: '', globalAlpha: 1, save() {}, restore() {}, translate() {}, scale() {},
+      drawImage() {}, fillRect() {}, setTransform() {},
+    };
+    const world = { t: 0, player: { w: 12, h: 16 } };
+    const st = { A: { floorY: 100 }, bx: 0, face: 1, state: 'read', flash: 0, phase: 2 };
+    assert.equal(BOSSES.scrivener(g, world, st, 0), true, 'scrivener drawn');
+    const afterFirst = creations;
+    assert.ok(afterFirst > 0, 'the displayed pose frame was baked on demand');
+    for (let i = 0; i < 4; i++) BOSSES.scrivener(g, world, st, 0);
+    assert.equal(creations, afterFirst,
+      'no canvas baked per drawn frame (the warm bake moved to idle callbacks)');
+    assert.ok(ricQueue.length >= 1, 'the remaining warm frames were scheduled for idle time');
+  } finally {
+    globalThis.document.createElement = prevCreate;
+    if (prevRic === undefined) delete globalThis.requestIdleCallback;
+    else globalThis.requestIdleCallback = prevRic;
+  }
+});

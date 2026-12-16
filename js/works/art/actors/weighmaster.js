@@ -3,11 +3,12 @@
 // yoke with a pan of burning coal in front and a pan of skulls behind, a porcelain mask with one
 // slit eye under a crown of graduated weights, a ribcage with a heart-weight swinging in an iron
 // cage. Drawn facing right (flipped to face left), 150 x 134, feet at (70, 130).
-// Frames bake lazily (one sprite takes a few ms) and warm up one per drawn frame, so entering the
-// hall never stalls. Also draws the telegraphs (renderFx), the rolling tithe waves and the skulls.
+// Frames bake lazily and warm up in idle time (warm.js, R7-3), never on the drawn frame, so
+// entering the hall never stalls. Also draws the telegraphs (renderFx), the rolling tithe waves and the skulls.
 import { BOSSES, FRAMES, onInit } from '../actors.js';
 import { put, flashed } from './kit.js';
 import { px, bake, ink, gold, milk, fire, IRON, BRASS, BONE, CRIM, PORC, FIRE, HEART, ICE } from './kit2.js';
+import { makeFrameWarmer } from './warm.js';
 import { renderFx, poseOf } from '../../bosses/weighmaster.js';
 import { ENV_OPTS } from '../../../env/env.js';
 
@@ -263,7 +264,6 @@ const icy = b => { const m = new Map(BONE.map((c, i) => [c, ICE[Math.min(ICE.len
 const cache = new Map();
 const WARM = [];
 for (const s of STATES) for (let i = 0; i < 8; i++) WARM.push([s, i]);
-let warmed = 0;
 const key = (s, i) => s + i;
 function frame(s, i, hit) {
   let f = cache.get(key(s, i));
@@ -272,6 +272,8 @@ function frame(s, i, hit) {
   if (!f.hit) f.hit = bake(flashed(f.b));
   return f.hit;
 }
+// Remaining frames bake in idle time, never on the drawn frame (R7-3).
+const warmer = makeFrameWarmer(WARM, (s, i) => frame(s, i));
 const waves = [];
 
 onInit(() => {
@@ -283,8 +285,7 @@ onInit(() => {
 BOSSES.weighmaster = (g, world, st, t) => {
   if (!st || !st.A) return false;
   t = world.t || t || 0;
-  // One more frame baked per drawn frame until every pose is ready.
-  if (warmed < WARM.length) { frame(...WARM[warmed]); warmed++; }
+  warmer.schedule();
   if (!waves.length) for (let i = 0; i < 4; i++) waves.push(bake(waveFrame(i)));
   const A = st.A, calm = !!ENV_OPTS.reduceFlashes;
   renderFx(g, world, st, 'under');
