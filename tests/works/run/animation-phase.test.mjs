@@ -7,8 +7,9 @@ import assert from 'node:assert/strict';
 import { worksSim, runFrames } from '../../support/works-kit.mjs';
 import { STEP } from '../../support/harness.mjs';
 import { heroState } from '../../../js/works/view/look.js';
-import { choose } from '../../../js/works/art/actors/hero.js';
+import * as heroArt from '../../../js/works/art/actors/hero.js';
 import { SWORD } from '../../../js/tuning.js';
+const choose = (...args) => heroArt.choose(...args);
 
 const framesFor = (rateHz, seconds) => {
   const out = [];
@@ -30,27 +31,36 @@ function sampleAtStep(rateHz, targetStep) {
     if (jumpStep < 0 && prevGrounded && !s.p.grounded) jumpStep = step;
     prevGrounded = s.p.grounded;
   }, stepsDone => {
-    if (sample || stepsDone < targetStep) return;
+    if (sample) return;
+    if (stepsDone < targetStep) { heroState(s.world); return; } // draw every frame, like the game
     const h = heroState(s.world);
-    const [pose, i, kind] = choose(s.world, h);
-    sample = { stepsDone, pose, i, kind, t: h.t, facing: h.facing, flip: h.flip, jumpStep };
+    sample = { stepsDone, t: h.t, facing: h.facing, flip: h.flip, pose: h.pose };
+    if (typeof heroArt.choose === 'function') {
+      const [pose, i, kind] = heroArt.choose(s.world, h);
+      sample.drawnPose = pose; sample.i = i; sample.kind = kind;
+    }
   });
   return sample;
 }
 
 test('hero animation phase is identical at the same simulation step at 30/60/144 Hz (ANIM-3, ANIM-11)', () => {
-  const ref = sampleAtStep(60, 160);
-  assert.ok(ref, 'sampled the reference run');
-  assert.ok(ref.pose === 'run' || ref.pose === 'idle' || ref.pose === 'jump' || ref.pose === 'fall', 'hero is moving');
-  for (const hz of [30, 144]) {
-    const r = sampleAtStep(hz, 160);
-    assert.ok(r, `${hz} Hz sampled the same step`);
-    assert.equal(r.pose, ref.pose, `${hz} Hz pose at step ${r.stepsDone}`);
-    assert.equal(r.i, ref.i, `${hz} Hz frame at step ${r.stepsDone} (t ${r.t} vs ${ref.t})`);
-    assert.equal(r.kind, ref.kind);
-    assert.equal(r.facing, ref.facing);
-    assert.equal(r.flip, ref.flip);
-    assert.ok(Math.abs(r.t - ref.t) < 1e-9, `${hz} Hz pose clock ${r.t} vs ${ref.t}`);
+  for (const target of [52, 160]) {
+    const ref = sampleAtStep(60, target);
+    assert.ok(ref, `sampled the reference run at step ${target}`);
+    const runs = [[60, ref], ...[30, 144].map(hz => [hz, sampleAtStep(hz, target)])];
+    for (const [hz, r] of runs) if (hz !== 60) {
+      assert.ok(r, `${hz} Hz sampled step ${target}`);
+      assert.ok(Math.abs(r.t - ref.t) < 1e-9, `step ${target}: ${hz} Hz pose clock ${r.t} vs ${ref.t}`);
+      assert.equal(r.pose, ref.pose, `step ${target}: ${hz} Hz pose`);
+      assert.equal(r.facing, ref.facing);
+      assert.equal(r.flip, ref.flip);
+    }
+    assert.equal(typeof heroArt.choose, 'function', 'choose exposes the hero frame selection');
+    for (const [hz, r] of runs) {
+      assert.equal(r.drawnPose, ref.drawnPose, `step ${target}: ${hz} Hz drawn pose`);
+      assert.equal(r.i, ref.i, `step ${target}: ${hz} Hz frame (t ${r.t} vs ${ref.t})`);
+      assert.equal(r.kind, ref.kind);
+    }
   }
 });
 
