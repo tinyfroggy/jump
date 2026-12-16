@@ -12,7 +12,9 @@ import { resetStorage } from '../../support/harness.mjs';
 import { objectives } from '../../../js/works/run.js';
 const render = await import('../../../js/works/view/render.js');
 
-const SIZES = [[1280, 720], [1920, 1080], [800, 600], [390, 844], [844, 390], [480, 270], [320, 240], [1021, 574]];
+// 120x120 device px is the smallest canvas the game's screen layout supports (tests/works/view/
+// screen-layout.test.mjs); also cover the small device canvases below ~320x240 from R-PLAY-3.
+const SIZES = [[1280, 720], [1920, 1080], [800, 600], [390, 844], [844, 390], [480, 270], [320, 240], [300, 240], [200, 150], [120, 120], [1021, 574]];
 const DPRS = [1, 1.25, 1.5, 2];
 
 // A recording 2D context with deterministic monospace metrics (0.602 em per glyph).
@@ -67,11 +69,13 @@ test('PLAY-1: map text stays inside the view at every window size, DPR and scali
     assert.ok(plan.sideX + plan.sideW <= vx1 + 0.01, `${tag}: sidebar fits horizontally`);
     assert.ok(plan.mapTop + plan.side.h <= plan.sideLimit + 0.01, `${tag}: sidebar ends above the footer`);
     assert.ok(plan.objTop + plan.obj.h <= plan.bottomLimit + 0.01, `${tag}: objectives fit the view`);
-    // Every wrapped line fits its column in the real metrics.
+    assert.ok(plan.size >= 1 && plan.size <= size, `${tag}: map type never grows past the UI font (${plan.size} vs ${size})`);
+    // Every wrapped line fits its column in the real metrics, using the plan's (possibly shrunken)
+    // font size on tiny device canvases.
     for (const b of plan.side.blocks) {
       const limit = b.kind === 'legend' ? b.colW - b.indent : plan.sideW - (b.indent || 0);
       for (const lines of b.lines ? [b.lines] : b.items.map(it => it.lines)) for (const l of lines) {
-        ctx.font = `normal ${size}px ui-monospace, monospace`;
+        ctx.font = `normal ${plan.size}px ui-monospace, monospace`;
         assert.ok(ctx.measureText(l).width <= limit + 0.01, `${tag}: sidebar line "${l}" fits (${ctx.measureText(l).width.toFixed(1)} > ${limit.toFixed(1)})`);
       }
     }
