@@ -56,3 +56,16 @@ test('docs: every documented art-tool example command runs (R-DEVX-2)', () => {
     });
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('docs: the record.mjs ffmpeg lines match how --gif actually runs (R-DEVX-6)', () => {
+  const agents = read('AGENTS.md');
+  const dev = read('DEVELOPMENT.md');
+  const idx = read('tools/README.md');
+  assert.match(agents, /`tools\/record\.mjs` always needs an ffmpeg/);
+  assert.match(agents, /`--gif` only adds a GIF encoded by our own encoder; it does not remove the ffmpeg prerequisite/);
+  assert.doesNotMatch(agents, /record\.mjs` without `--gif`/);
+  assert.match(dev, /`record\.mjs` always needs ffmpeg for its `\.webm` clip/);
+  assert.match(dev, /`--gif` adds a GIF written by the built-in encoder, so it still needs ffmpeg/);
+  assert.doesNotMatch(dev, /`--gif` writes a GIF with the built-in encoder\)/);
+  assert.match(idx, /Always needs ffmpeg for its `\.webm` clip \(even with `--gif`\)/);
+});

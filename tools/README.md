@@ -54,7 +54,7 @@ JUMP_URL=http://127.0.0.1:8080/                         # override the default p
 | `run-routes.mjs`, `routes.mjs` | Real-input route bots from a fresh save. |
 | `reach.mjs`, `reach-capture.mjs` | Inventory-aware reachability with the real physics. |
 | `spoiler-map.mjs` | Spoiler map / spoiler-free outline (uses headless Chromium only as a canvas). |
-| `record.mjs`, `replay.mjs`, `clip-scripts.mjs` | Scripted-input gameplay clips (`.webm`, optional `--mp4`, `--gif` using our own encoder). Needs ffmpeg for video; fails fast if ffmpeg is missing. |
+| `record.mjs`, `replay.mjs`, `clip-scripts.mjs` | Scripted-input gameplay clips (`.webm`, optional `--mp4`, `--gif` using our own encoder). Always needs ffmpeg for its `.webm` clip (even with `--gif`); fails fast if ffmpeg is missing. |
 | `browser-kit.mjs`, `cli.mjs`, `boss-bots.mjs` | Shared browser plumbing (default `JUMP_URL` 8080, plain failure lines), plain CLI error guard, boss bot exports. |
 
 ### Art tools (`tools/works/art/`) — use these instead of the old exporter/reel scripts
