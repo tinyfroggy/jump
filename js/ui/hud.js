@@ -230,14 +230,14 @@ function drawWeaponInfo(ctx, S, x, y0, weapon, player) {
     ctx.fillText(`${left}/${max}`, x + (AMMO_BAR + 3) * S, y0 + 7 * S);
     return;
   }
-  const progress = chargeProgress(player, weapon.id);
+  const progress = Math.min(1, chargeProgress(player, weapon.id));
   for (let i = 0; i < max; i++) {
     const px = x + i * PIP_GAP * S, py = y0 + 9 * S;
     ctx.fillStyle = i < left ? COLORS.accent : COLORS.border;
     ctx.fillRect(px, py, PIP * S, PIP * S);
-    if (i === left && progress > 0) {
+    if (i === left && left < max && progress > 0) {
       ctx.fillStyle = COLORS.accent;
-      ctx.fillRect(px, py + PIP * S, PIP * S, -Math.round(PIP * S * progress));
+      ctx.fillRect(px, py, Math.round(PIP * S * progress), PIP * S);
     }
   }
 }

@@ -538,7 +538,8 @@ function drawModulePips(ctx, S, x0, y0, run, t) {
 
 // A gun in a small recessed plate: the current one larger, rimmed in gold; the others rimmed in
 // metal. Under it: readiness (gold), an empty gun's recharge (fire track, gold progress), and the
-// machine gun's magazine (milk).
+// machine gun's magazine (milk). A gun with 2..6 rounds instead shows its rounds in one row of
+// bullets (gold = loaded, fire = empty/reloading, gold fill = the round reloading).
 function drawGunBox(ctx, S, x, y, w, world, current) {
   const p = world.player, n = current ? 16 : 12, size = n * S, empty = isEmpty(p, w), k = skin();
   // Open brackets keep the carried tools distinct from the one in hand.
@@ -556,27 +557,45 @@ function drawGunBox(ctx, S, x, y, w, world, current) {
   if (icon) ctx.drawImage(icon, x + (current ? 2 : 1) * S, y + (current ? 2 : 1) * S, (current ? 12 : 10) * S, (current ? 12 : 10) * S);
   ctx.globalAlpha = 1;
   const barY = y + size + S;
-  if (empty) {
-    ctx.fillStyle = fire;
-    ctx.fillRect(x, barY, size, S);
-    ctx.fillStyle = gold;
-    ctx.fillRect(x, barY, Math.round(size * Math.min(1, chargeProgress(p, w.id))), S);
-  } else {
-    const f = cooldownFraction(world.arsenal, w);
-    if (f > 0) { ctx.fillStyle = current ? gold : UI.dim; ctx.fillRect(x, barY, Math.round(size * f), S); }
-  }
-  if (current && w.rounds > 6) {
-    const left = p.charges[w.id] || 0;
-    ctx.fillStyle = ink;
-    ctx.fillRect(x, barY + 2 * S, size, S);
-    ctx.fillStyle = milk;
-    ctx.fillRect(x, barY + 2 * S, Math.round(size * left / w.rounds), S);
-  } else if (current && w.rounds > 1) {
+  if (w.rounds > 1 && w.rounds <= 6) {
+    // One row of bullets replaces the recharge/cooldown bar and the old pip line: each round is
+    // a bullet pip, 3*S tall, whose front (rightmost) column is only the middle S -- a whole
+    // pixel shorter at top and bottom, so the tip reads rounded (a pip only S wide has no
+    // separate tip column and is drawn whole). Gold = loaded, fire = empty, and the round
+    // reloading fills gold left to right over its fire track, clipped to the bullet shape.
     const left = p.charges[w.id] || 0;
     const gap = S, pipW = Math.floor((size - gap * (w.rounds - 1)) / w.rounds);
+    const tipW = pipW > S ? S : 0, bodyW = pipW - tipW, bulletH = 3 * S;
     for (let i = 0; i < w.rounds; i++) {
-      ctx.fillStyle = i < left ? milk : ink;
-      ctx.fillRect(x + i * (pipW + gap), barY + 2 * S, pipW, S);
+      const px = x + i * (pipW + gap);
+      ctx.fillStyle = i < left ? gold : fire;
+      ctx.fillRect(px, barY, bodyW, bulletH);
+      if (tipW) ctx.fillRect(px + bodyW, barY + S, tipW, S);
+      if (i === left && left < w.rounds) {
+        const fillW = Math.round(pipW * Math.min(1, chargeProgress(p, w.id)));
+        if (fillW > 0) {
+          ctx.fillStyle = gold;
+          ctx.fillRect(px, barY, Math.min(fillW, bodyW), bulletH);
+          if (tipW && fillW > bodyW) ctx.fillRect(px + bodyW, barY + S, Math.min(tipW, fillW - bodyW), S);
+        }
+      }
+    }
+  } else {
+    if (empty) {
+      ctx.fillStyle = fire;
+      ctx.fillRect(x, barY, size, S);
+      ctx.fillStyle = gold;
+      ctx.fillRect(x, barY, Math.round(size * Math.min(1, chargeProgress(p, w.id))), S);
+    } else {
+      const f = cooldownFraction(world.arsenal, w);
+      if (f > 0) { ctx.fillStyle = current ? gold : UI.dim; ctx.fillRect(x, barY, Math.round(size * f), S); }
+    }
+    if (current && w.rounds > 6) {
+      const left = p.charges[w.id] || 0;
+      ctx.fillStyle = ink;
+      ctx.fillRect(x, barY + 2 * S, size, S);
+      ctx.fillStyle = milk;
+      ctx.fillRect(x, barY + 2 * S, Math.round(size * left / w.rounds), S);
     }
   }
 }
