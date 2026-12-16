@@ -39,26 +39,33 @@ const EMAIL_RE = /(?:[\p{L}\p{M}\p{N}._%+~'-]+|"[^"\r\n]+")@[\p{L}\p{M}\p{N}_-]+
 const PATH_RE = /(?:[A-Za-z]:[/\\]*Users[/\\][^\s"'<>]+|[A-Za-z]:\\[^\s"'<>]+|[/\\](?:home|Users|tmp|var|etc)[/\\][^\s"'<>]+|(?<![\w./\\-])(?:home|Users)[/\\][^\s"'<>]+|\\\\[^\s"'<>]+|(?<![\w./\\-])[A-Za-z0-9_.\-]+(?:\\[A-Za-z0-9_.\-]+){2,}|(?<![\w./\\-])Documents[/\\][^\s"'<>]+)/g;
 
 // Remove anything personal from a value: e-mail addresses and file paths in strings go,
-// and keys that look like paths / addresses are dropped entirely.
+// and keys that look like paths / addresses are dropped entirely. Nesting past 60 levels
+// (no real editor data goes anywhere near that) is dropped instead of recursing until
+// the stack gives out (E7-3).
+const STRIP_MAX_DEPTH = 60;
 export function stripPersonal(value) {
-  if (typeof value === 'string') {
-    // Only text that really held an address or a path is touched: tile rows and drawing rows
-    // (where spaces can matter) pass through exactly as they are.
-    const s = value.replace(EMAIL_RE, '').replace(PATH_RE, '');
-    return s === value ? value : s.replace(/\s{2,}/g, ' ').trim();
-  }
-  if (Array.isArray(value)) return value.map(stripPersonal);
-  if (isObj(value)) {
-    const out = {};
-    for (const [k, v] of Object.entries(value)) {
-      // Only keys that can only mean an address or a file path; room ids and drawing names
-      // (a drawing may well be called "home" or "file") are never dropped.
-      if (/^(filepath|email|authoremail|owneremail)$/i.test(k)) continue;
-      out[k] = stripPersonal(v);
+  const strip = (v, depth) => {
+    if (typeof v === 'string') {
+      // Only text that really held an address or a path is touched: tile rows and drawing rows
+      // (where spaces can matter) pass through exactly as they are.
+      const s = v.replace(EMAIL_RE, '').replace(PATH_RE, '');
+      return s === v ? v : s.replace(/\s{2,}/g, ' ').trim();
     }
-    return out;
-  }
-  return value;
+    if (Array.isArray(v)) return depth >= STRIP_MAX_DEPTH ? [] : v.map(x => strip(x, depth + 1));
+    if (isObj(v)) {
+      if (depth >= STRIP_MAX_DEPTH) return {};
+      const out = {};
+      for (const [k, x] of Object.entries(v)) {
+        // Only keys that can only mean an address or a file path; room ids and drawing names
+        // (a drawing may well be called "home" or "file") are never dropped.
+        if (/^(filepath|email|authoremail|owneremail)$/i.test(k)) continue;
+        out[k] = strip(x, depth + 1);
+      }
+      return out;
+    }
+    return v;
+  };
+  return strip(value, 0);
 }
 
 export function cleanAuthor(author) {
@@ -233,8 +240,15 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
   const errors = [];
   if (!isObj(data)) return ['That file does not hold editor work.'];
   // A "__proto__" key anywhere (a hand-made file) must be refused, never stored.
+  let deepReported = false;
   const scanProto = (v, depth) => {
-    if (errors.length > 40 || depth > 30 || !v || typeof v !== 'object') return;
+    if (errors.length > 40 || !v || typeof v !== 'object') return;
+    // Past 30 levels the later walks (stripPersonal and friends) would recurse without
+    // bound and throw (E7-3): name it as a plain error instead of stopping silently.
+    if (depth > 30) {
+      if (!deepReported) { deepReported = true; errors.push('That file is nested too deeply (over 30 levels), so it cannot be opened.'); }
+      return;
+    }
     for (const [k, x] of Object.entries(v)) {
       if (k === '__proto__') errors.push('A name called "__proto__" cannot be used. Remove it and try again.');
       else scanProto(x, depth + 1);
@@ -589,16 +603,22 @@ export function parseShareFile(text, opts = {}) {
     return fail('That file is not a shared map. Choose a file that ends in .jump-map.json, or an editor export.');
   }
 
-  const errors = validateShareData(rawData, opts);
-  if (errors.length) return fail([`That shared map is broken, so nothing was added:`, ...errors.slice(0, 8)]);
-  // A file holding nothing at all must not preview as a successful "0 rooms" import
-  // (and, in the Room editor, must never be able to Replace your rooms with empty ones).
-  const count = SECTIONS.reduce((n, k) => n + (isObj(rawData[k]) ? Object.keys(rawData[k]).length : 0), 0)
-    + (Array.isArray(rawData.doors) ? rawData.doors.length : 0);
-  if (!count) return fail('That file holds no editor work (no rooms, drawings, enemies or blocks), so nothing was added.');
-  const data = stripPersonal(normalizeData(rawData));
-  const clean = cleanHeader(header, data);
-  return { ok: true, data, header: clean, summary: summarizeData(data) };
+  // Never throws (the contract above): validation and cleaning walk the file, so any
+  // surprise deep in a hand-made file becomes a plain refusal its callers can show (E7-3).
+  try {
+    const errors = validateShareData(rawData, opts);
+    if (errors.length) return fail([`That shared map is broken, so nothing was added:`, ...errors.slice(0, 8)]);
+    // A file holding nothing at all must not preview as a successful "0 rooms" import
+    // (and, in the Room editor, must never be able to Replace your rooms with empty ones).
+    const count = SECTIONS.reduce((n, k) => n + (isObj(rawData[k]) ? Object.keys(rawData[k]).length : 0), 0)
+      + (Array.isArray(rawData.doors) ? rawData.doors.length : 0);
+    if (!count) return fail('That file holds no editor work (no rooms, drawings, enemies or blocks), so nothing was added.');
+    const data = stripPersonal(normalizeData(rawData));
+    const clean = cleanHeader(header, data);
+    return { ok: true, data, header: clean, summary: summarizeData(data) };
+  } catch {
+    return fail('That shared map is broken, so nothing was added: its contents could not be read.');
+  }
 }
 
 // What is in a piece of editor data, for the preview: counts, names and room maps.
