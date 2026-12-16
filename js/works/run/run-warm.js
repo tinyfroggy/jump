@@ -89,10 +89,10 @@ export function scheduleAllCastWarm() {
   const ids = Object.keys(SHEETS);
   // Hero sheets (run, jump, slash, ghosts) are drawn from the first step of play: queue them
   // ahead of the heavy bosses so the first live run/jump/slash never bakes (R-ANIM-7). Small
-  // prop/npc/trap sheets follow the foe/boss cast so they warm once the important cast is done.
+  // prop/npc/trap sheets are left to bake on first use: the boot idle work stays on the hero
+  // and foe/boss cast so the first Works frames are not slowed by extra slices.
   scheduleCastWarm(ids.filter(id => SHEETS[id].group === 'hero'), 1);
   scheduleCastWarm(ids.filter(id => SHEETS[id].group === 'foe' || SHEETS[id].group === 'boss'), 1);
-  scheduleCastWarm(ids.filter(id => ['prop', 'npc', 'trap'].includes(SHEETS[id].group)), 2);
 }
 // tier 0: the next-door cast (scheduled by the neighbour warm); tier 1: the rest of the cast on
 // boot. Lower priority numbers warm first.
