@@ -44,24 +44,32 @@ function castPriority(id, tier) {
   return tier * 100 + 60;
 }
 let castIdleScheduled = false;
+let castTimerNext = false;
 function pumpCastWarm() {
-  if (castIdleScheduled || !castQueue.length || typeof requestIdleCallback !== 'function' || !actorsReady()) return;
+  if (castIdleScheduled || !castQueue.length || !actorsReady()) return;
+  const useTimer = castTimerNext && typeof setTimeout === 'function';
+  if (!useTimer && typeof requestIdleCallback !== 'function') return;
   castIdleScheduled = true;
-  requestIdleCallback(deadline => {
+  const run = deadline => {
     castIdleScheduled = false;
     const start = performance.now();
+    const forced = !!(deadline && deadline.didTimeout);
     while (castQueue.length) {
       const id = castQueue[0];
       if (sheetWarmed(id)) { castQueue.shift(); castQueued.delete(id); castRank.delete(id); continue; }
       const left = performance.now() - start;
       if (left >= SLICE_MS) break;
-      const forced = !!(deadline && deadline.didTimeout);
       const done = warmSheetSlice(id, deadline, SLICE_MS - left);
       if (done) { castQueue.shift(); castQueued.delete(id); castRank.delete(id); }
-      else if (forced || performance.now() - start >= SLICE_MS) break;
+      else if (performance.now() - start >= SLICE_MS) break;
     }
+    // After a timed-out idle callback the page is busy; keep warming on short timers (each a
+    // forced slice with its own real-time budget, R-PLAY-6) instead of waiting 2 s per pass.
+    castTimerNext = forced && castQueue.length > 0;
     if (castQueue.length) pumpCastWarm();
-  }, { timeout: 2000 });
+  };
+  if (useTimer) setTimeout(() => run({ didTimeout: true, timeRemaining: () => 0 }), 16);
+  else requestIdleCallback(run, { timeout: 2000 });
 }
 let allCastScheduled = false, allCastWanted = false, allCastWaitHooked = false;
 export function scheduleAllCastWarm() {

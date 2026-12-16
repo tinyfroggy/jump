@@ -173,10 +173,13 @@ export function warmSheet(id) {
   return true;
 }
 // Advance sheet `id` in idle time: stop when either the deadline or the optional real-time
-// budget (ms) runs out, and after one job in a timed-out (forced) pass so a busy page still makes
-// progress without a long stall. Returns true once the whole sheet is baked. A slice always
-// bakes at least one job when there is one left, so a zero/negative remaining budget still makes
-// progress and a huge sheet advances one frame per idle pass instead of baking whole in one frame.
+// budget (ms) runs out. A timed-out (forced) callback gets no idle time but still uses the same
+// small real-time budget (or a default 8 ms slice without an explicit budget), so a busy page
+// advances several frame jobs per timeout instead of one (R-PLAY-6). Returns true once the
+// whole sheet is baked. A slice always bakes at least one job when there is one left, so a
+// zero/negative remaining budget still makes progress and a huge sheet advances in slices
+// instead of baking whole in one frame.
+const FORCED_SLICE_MS = 8;
 export function warmSheetSlice(id, deadline = null, budgetMs = Infinity) {
   const sh = SHEETS[id];
   if (!sh || warmed.has(id)) return true;
@@ -184,18 +187,19 @@ export function warmSheetSlice(id, deadline = null, budgetMs = Infinity) {
   if (!p) { p = { jobs: jobsFor(sh), k: 0 }; pending.set(id, p); }
   let ran = 0;
   const t0 = performance.now();
+  const budget = Number.isFinite(budgetMs) ? budgetMs : (deadline && deadline.didTimeout ? FORCED_SLICE_MS : Infinity);
   while (p.k < p.jobs.length) {
     if (ran > 0) {
-      // With an explicit real-time budget, use it rather than trusting deadline.timeRemaining():
+      // With a real-time budget, use it rather than trusting deadline.timeRemaining():
       // Chrome hands out tiny/zero idle remainders between animation frames, which used to stop
-      // warming after one frame per pass. Without a budget, keep the old deadline behaviour.
-      if (Number.isFinite(budgetMs)) { if (performance.now() - t0 >= budgetMs) break; }
+      // warming after one frame per pass. Without a budget and without a timed-out deadline,
+      // keep the old deadline behaviour.
+      if (Number.isFinite(budget)) { if (performance.now() - t0 >= budget) break; }
       else if (deadline && !deadline.didTimeout && typeof deadline.timeRemaining === 'function' && deadline.timeRemaining() <= 0) break;
     }
     const { state, i } = p.jobs[p.k++];
     runJob(sh, state, i);
     ran++;
-    if (deadline && deadline.didTimeout) break;
   }
   if (p.k >= p.jobs.length) { pending.delete(id); warmed.add(id); return true; }
   return false;
