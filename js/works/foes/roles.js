@@ -17,6 +17,11 @@ import { CUSTOM, customFoes, customKind, foeSpeed, foeDamage, spriteCanvas, AIR_
 import { drawCustomFoe } from '../custom/art.js';
 import { sanitizeFight, createFightState, stepFight } from '../bosses/fight.js';
 import { foeFrame } from '../custom/art-anim.js';
+import { installSmartFoes } from './smart.js';
+import { installSmartFoes2 } from './smart2.js';
+import './revenant.js'; // the Revenant Engine: a dev-preview foe (Foe Lab and Bestiary only)
+import './oculist.js';
+import './crucible.js';
 
 export const FOE_OF = { c: 'wk_salvager', e: 'wk_eye', a: 'wk_carrier', p: 'wk_piston', t: 'wk_tracker', q: 'wk_choir', h: 'wk_hanged', f: 'wk_flayer', w: 'wk_crier', b: 'wk_cantor', z: 'wk_veil', d: 'wk_hound', y: 'wk_mimic', x: 'wk_censer', s: 'wk_spindle', R: 'wk_reaver', M: 'wk_moth', B: 'wk_kiln', L: 'wk_lantern' };
 export const AIR_FOES = new Set(['e', 'a', 't', 'h', 'f', 'z', 's', 'M', 'L']);
@@ -148,6 +153,8 @@ export function registerCustomFoe(glyph, f) {
   return kind;
 }
 registerFoes();
+installSmartFoes2(); // the Lookout, Piston, Flayer and Carrier: new attacks (./smart2.js)
+installSmartFoes(); // smarter Salvager, Tracker and Hanged: new attacks on top of their movement (./smart.js)
 
 // Contact damage rule (same as the chapter's, on the Works kinds).
 export function foeHurts(e) {

@@ -20,6 +20,7 @@ import { startWorks, persistWorks, worksMaps, hasSave as worksHasSave, hasUnsupp
 import './works/view/ui.js'; // The Unending Works: keyboard / mouse / controller input for its screens
 import { installBestiary } from './works/world/bestiary.js';
 import { installShowMeArena } from './works/world/showme.js';
+import { installFoeLab } from './works/world/foe-lab.js';
 import { setDirection, DIRECTIONS } from './env/direction.js';
 import { ENV_OPTS, clearEnvCache, sceneStats } from './env/env.js';
 import { clearKitCache } from './env/kit.js';
@@ -391,6 +392,13 @@ else if (['new', 'continue'].includes(params.get('trial'))) {
   // The Bestiary (js/works/world/bestiary.js): every foe in a pen of its own, to test them. A dev run:
   // never saved, every gun and the Hook.
   const room = installBestiary();
+  loadLevel(world, 'test');
+  startWorks(world, 'new', { skipScene: true, dev: true });
+  worksEnterRoom(world, room, null, { guns: [...GUN_IDS], hook: true });
+} else if (params.has('foelab')) {
+  // The Foe Lab (js/works/world/foe-lab.js): the smarter Salvager, Tracker and Hanged. A dev run:
+  // never saved, every gun and the Hook.
+  const room = installFoeLab();
   loadLevel(world, 'test');
   startWorks(world, 'new', { skipScene: true, dev: true });
   worksEnterRoom(world, room, null, { guns: [...GUN_IDS], hook: true });

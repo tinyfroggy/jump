@@ -22,6 +22,7 @@ import { FAMILIES } from './reach-capture.mjs';
 import { makeRandom, SEED } from './replay.mjs';
 import { MOVE } from '../../js/config.js';
 import { SWORD } from '../../js/tuning.js';
+import { shotToGuard } from './guard.mjs';
 
 const T = TILE;
 export const MAX_FRAME = 0.1; // js/main.js: a frame longer than this is clamped
@@ -840,6 +841,23 @@ function defaultCost(e, k, c0) {
   return x;
 }
 
+// --- the guard reflex ---------------------------------------------------------------------------
+// On top of whatever the route is doing, when a deflectable shot is about to reach the bot and the
+// sword is ready, the bot aims at it and slashes this step, like a player (see ./guard.mjs).
+// Keyboard driver only, like the boss fights.
+function guard(w, drv, trace) {
+  if (trace.guardHeld) { trace.guardHeld = false; drv.release('sword'); }
+  const run = w.works;
+  if (!run || run.ui || run.fade) return;
+  const o = shotToGuard(w);
+  if (!o) return;
+  const pv = playerMod.weaponPivot(w.player);
+  drv.aim(o.x - pv.x, o.y - pv.y);
+  drv.press('sword');
+  trace.guardHeld = true;
+  trace.guards = (trace.guards || 0) + 1;
+}
+
 // --- running ------------------------------------------------------------------------------------------
 // opts: { input: 'keys' | 'pad', adv, verbose, log, fightBoss(sim, ctx) -> generator | null,
 //         frame: () => seconds (frame-rate run), decide: 'step' | 'frame', maxSteps }
@@ -894,7 +912,7 @@ async function runRouteSeeded(name, opts) {
     if (fk && fk !== seen.fade && fk === 'hazard') { trace.steps.push({ t, ev: 'hazard', room: r.roomId, at }); if (opts.verbose) log(`  [${t}s] hazard in ${r.roomId} at ${at}`); }
     seen.fade = fk;
   };
-  const adv = () => { if (done) return; watch(); if (gen.next().done) done = true; };
+  const adv = () => { if (done) return; watch(); if (gen.next().done) done = true; else if (drv.kind === 'keys') guard(W, drv, trace); };
   if (opts.frame) {
     // The browser loop (js/main.js frame(), like tests/support/works-kit.mjs runFrames): real frame time
     // into an accumulator clamped at MAX_FRAME, drained in fixed STEP steps. decide 'step': the
