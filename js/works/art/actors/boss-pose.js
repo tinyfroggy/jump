@@ -110,8 +110,12 @@ export function clerkPose(st, t = 0, opts = ENV_OPTS) {
   const base = (ph - 1) * 7;
   const eyeIdx = { shut: 0, look: 1, hot: 2, roll: 3 }[eye] ?? 1;
   const flash = st.flash > 0 && !opts.reduceFlashes;
-  const frame = flash ? base + (open ? 6 : 5) : base + (open ? 4 : eyeIdx);
+  // Local index inside the phase's 7-frame sheet state (4 closed eyes, open, 2 flash frames).
+  // The drawer picks its plate from the same eye/open/flash choice; the hitbox uses localFrame
+  // so phase 2/3 never clamp a global frame index onto the open-book last frame (R-ART-ACTORS-8).
+  const localFrame = flash ? (open ? 6 : 5) : (open ? 4 : eyeIdx);
+  const frame = base + localFrame;
   const quill = !open && !landed;
   const qf = quill ? wrapIndex(tt * (eye === 'hot' ? 14 : 4), 3) : 0;
-  return { dead: false, x: X, y, landed, ph, s, eye, open, dx, base, eyeIdx, frame, quill, qf, flash };
+  return { dead: false, x: X, y, landed, ph, s, eye, open, dx, base, eyeIdx, localFrame, frame, quill, qf, flash };
 }

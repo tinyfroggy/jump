@@ -463,7 +463,7 @@ function bossClerk(e, world) {
   const st = e.boss;
   const q = actorPose('clerk', e, world);
   if (q.dead) return [part('clerk', 'dead', 0, q.x, q.y, 50, 50, false)];
-  const parts = [part('clerk', `phase${q.ph}`, q.frame, q.x, q.y, 50, 50, false)];
+  const parts = [part('clerk', `phase${q.ph}`, q.localFrame, q.x, q.y, 50, 50, false)];
   if (q.quill) parts.push(part('clerk', 'quill', q.qf, q.x, q.y + (79 - 50) + 2, 14, 2, false));
   return parts;
 }
