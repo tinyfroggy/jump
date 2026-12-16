@@ -30,7 +30,8 @@ const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
 // and combining marks, a quoted local part, and underscore domain labels --
 // an ASCII-only class left a Unicode prefix of the address behind. The final
 // domain label must hold a letter so data tokens like score velocities
-// (`N@N.NN`, e.g. 8@0.55) are not mistaken for addresses (R-PLAY-4).
+// (digits before and after the at-sign, for example 8@0.55) are not mistaken
+// for addresses (R-PLAY-4).
 const EMAIL_RE = /(?:[\p{L}\p{M}\p{N}._%+~'-]+|"[^"\r\n]+")@[\p{L}\p{M}\p{N}_-]+(?:\.[\p{L}\p{M}\p{N}_-]+)*\.(?=[\p{L}\p{M}\p{N}_-]*\p{L})[\p{L}\p{M}\p{N}_-]{2,}/gu;
 // Home paths in either slash direction (a backslash or drive-relative form counts
 // too, D5-17's sibling here), plus a relative home-or-Users path at a word boundary.

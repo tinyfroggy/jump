@@ -1,6 +1,6 @@
 // R-PLAY-4: the share-build scrubber and the editor's share-file stripper must remove only
-// real e-mails and home paths. Audio score velocity tokens look like addresses (`N@N.NN`, e.g.
-// 8@0.55); the old e-mail regex matched them, so every packed JUMP.html had its score rewritten
+// real e-mails and home paths. Audio score velocity tokens put digits before and after the
+// at-sign (for example 8@0.55); the old e-mail regex matched them, so every packed JUMP.html had its score rewritten
 // to [email] and crashed before the title screen. These tests exercise the real game source, the
 // editor share stripper, and a real packed build (byte-identical to an unscrubbed build, and it
 // boots to the title and into A2 in Chromium when PLAYWRIGHT_CORE is set).

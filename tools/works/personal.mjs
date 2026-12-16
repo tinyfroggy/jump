@@ -44,9 +44,9 @@ import { execFileSync } from 'node:child_process';
 // only a suffix of such an address and left the rest behind when scrubbing.
 //
 // The final label must hold at least one letter: audio score velocity tokens
-// look like an address (`N@N.NN`, e.g. 8@0.55), and a numeric-only TLD is not
-// a real address. Without this, scrubPersonal and isPersonalLine rewrote and
-// flagged the game's own score data (R-PLAY-4).
+// put digits before and after the at-sign (for example 8@0.55), and a
+// numeric-only TLD is not a real address. Without this, scrubPersonal and
+// isPersonalLine rewrote and flagged the game's own score data (R-PLAY-4).
 const EMAIL = String.raw`(?:[\p{L}\p{M}\p{N}._%+~\-]+(?:['\u2019][\p{L}\p{M}\p{N}._%+~\-]+)*|"[^"\r\n]+")@[\p{L}\p{M}\p{N}_\-]+(?:\.[\p{L}\p{M}\p{N}_\-]+)*\.(?=[\p{L}\p{M}\p{N}_\-]*\p{L})[\p{L}\p{M}\p{N}_\-]{2,}`;
 export const EMAIL_RE = new RegExp(EMAIL, 'u');
 // Case-insensitive with repeated slashes: an upper-case home segment or a
