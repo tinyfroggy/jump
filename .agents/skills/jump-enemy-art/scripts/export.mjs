@@ -23,7 +23,8 @@ export const USAGE = `Usage: node .agents/skills/jump-enemy-art/scripts/export.m
   state[:count[:fps]]  export these states (default: every state at all its frames, 12 fps)
   --out DIR     output folder (default dist/review/<stem> in the current folder)
   --help        show this text
-Exit codes: 0 ok, 1 frame/palette validation failed, 2 bad arguments or unknown actor/state.`;
+States with more than 62 colours keep the 62 most-used and merge the rest into the nearest colour
+(the count is reported). Exit codes: 0 ok, 1 frame/palette validation failed, 2 bad arguments or unknown actor/state.`;
 
 export class UsageError extends Error {}
 export class ExportError extends Error {}
@@ -105,10 +106,23 @@ export function statePlan(sheet, specs, targetId) {
 const KEYS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const hex2 = v => v.toString(16).padStart(2, '0');
 
+// Colour distance for merging a palette-overflow state to the Art Editor's 62 keys. Alpha is
+// part of the colour so translucent glass stays apart from opaque colours.
+function colourDist(a, b) {
+  const ca = a.slice(1), cb = b.slice(1);
+  const ch = (s, i) => parseInt(s.slice(i, i + 2), 16);
+  const wa = ca.length === 8 ? ch(ca, 6) : 255, wb = cb.length === 8 ? ch(cb, 6) : 255;
+  return Math.hypot(ch(ca, 0) - ch(cb, 0), ch(ca, 2) - ch(cb, 2), ch(ca, 4) - ch(cb, 4), wa - wb);
+}
+
 // Build the Art Editor sprite object for one state of one sheet; validates every frame.
+// The Art Editor palette holds 62 colours. A state with more (the Stitch Matron's thread/lunge
+// frames have 64) keeps its 62 most-used colours and merges the least-used into their nearest kept
+// colour, reporting `merged` so the result is exact, importable and never a silent fallback.
 export function exportState(sheet, plan, frameCanvas, label) {
-  const palette = { '.': null }, codes = new Map(), frames = [];
+  const raw = [];
   let w = 0, h = 0;
+  const counts = new Map();
   for (let i = 0; i < plan.count; i++) {
     const where = `${label} ${plan.state} frame ${i}`;
     const img = sheet.frame(plan.frameState || plan.state, i);
@@ -117,32 +131,68 @@ export function exportState(sheet, plan, frameCanvas, label) {
     if (!i) { w = img.width; h = img.height; }
     else if (img.width !== w || img.height !== h)
       throw new ExportError(`${where}: ${img.width}x${img.height}, expected ${w}x${h}`);
-    const px = img.data, rows = [];
+    raw.push(img);
+    for (let a = 0; a < img.data.length; a += 4) {
+      if (!img.data[a + 3]) continue;
+      const px = img.data;
+      const color = '#' + hex2(px[a]) + hex2(px[a + 1]) + hex2(px[a + 2]) + (px[a + 3] === 255 ? '' : hex2(px[a + 3]));
+      counts.set(color, (counts.get(color) || 0) + 1);
+    }
+  }
+  const mergeTo = new Map();
+  if (counts.size > KEYS.length) {
+    const byUse = [...counts.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    const kept = byUse.slice(0, KEYS.length).map(([c]) => c);
+    for (const [c] of byUse.slice(KEYS.length)) {
+      let best = kept[0], d = Infinity;
+      for (const k of kept) { const x = colourDist(k, c); if (x < d) { d = x; best = k; } }
+      mergeTo.set(c, best);
+    }
+  }
+  const palette = { '.': null }, codes = new Map(), frames = [];
+  const keyFor = color => {
+    const c = mergeTo.get(color) || color;
+    if (!codes.has(c)) {
+      const k = KEYS[codes.size]; codes.set(c, k); palette[k] = c;
+    }
+    return codes.get(c);
+  };
+  const rgbaOf = c => {
+    const s = c.slice(1);
+    const ch = i => parseInt(s.slice(i, i + 2), 16);
+    return [ch(0), ch(2), ch(4), s.length === 8 ? ch(6) : 255];
+  };
+  for (let i = 0; i < raw.length; i++) {
+    const where = `${label} ${plan.state} frame ${i}`;
+    const img = raw[i], px = img.data, rows = [];
     for (let y = 0; y < h; y++) {
       let row = '';
       for (let x = 0; x < w; x++) {
         const a = (y * w + x) * 4;
         if (!px[a + 3]) { row += '.'; continue; }
         const color = '#' + hex2(px[a]) + hex2(px[a + 1]) + hex2(px[a + 2]) + (px[a + 3] === 255 ? '' : hex2(px[a + 3]));
-        if (!codes.has(color)) {
-          if (codes.size >= KEYS.length) throw new ExportError(`${label} ${plan.state}: more than ${KEYS.length} colours (palette overflow)`);
-          const k = KEYS[codes.size]; codes.set(color, k); palette[k] = color;
-        }
-        row += codes.get(color);
+        row += keyFor(color);
       }
       rows.push(row);
     }
     frames.push(rows);
-    // Verify the rows/palette reproduce the exact RGBA pixels through the Art Editor's own renderer.
+    // Verify the rows/palette reproduce the expected RGBA pixels through the Art Editor's own renderer.
     const back = frameCanvas({ palette, frames }, i);
     const got = back.getContext('2d').getImageData(0, 0, w, h).data;
     if (got.length !== px.length) throw new ExportError(`${where}: frameCanvas returned ${got.length} bytes, expected ${px.length}`);
-    for (let j = 0; j < px.length; j++) if (got[j] !== px[j]) {
+    const expected = new Uint8ClampedArray(px.length);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const p = y * w + x, ch = rows[y][x];
+      if (ch === '.') continue;
+      const rgba = rgbaOf(palette[ch]);
+      expected[p * 4] = rgba[0]; expected[p * 4 + 1] = rgba[1]; expected[p * 4 + 2] = rgba[2]; expected[p * 4 + 3] = rgba[3];
+    }
+    for (let j = 0; j < px.length; j++) if (got[j] !== expected[j]) {
       const p = Math.floor(j / 4), cx = p % w, cy = Math.floor(p / w);
-      throw new ExportError(`${where}: frameCanvas differs at ${cx},${cy} (channel ${j % 4}: ${got[j]} != ${px[j]})`);
+      throw new ExportError(`${where}: frameCanvas differs at ${cx},${cy} (channel ${j % 4}: ${got[j]} != ${expected[j]})`);
     }
   }
-  return { frames, palette };
+  return { frames, palette, merged: counts.size - (counts.size > KEYS.length ? KEYS.length : counts.size) };
 }
 
 export async function run(argv) {
@@ -173,11 +223,13 @@ export async function run(argv) {
   installDom();
   const { frameCanvas } = await import(pathToFileURL(path.join(ROOT, 'editor/shared/common.js')).href);
   const sprites = {}, pngs = {};
+  let mergedColours = 0;
   try {
     for (const { target, plan } of plans) {
       for (const p of plan) {
         const key = `${spritePrefix(target)}_${p.state}`;
         const sprite = exportState(target.sheet, p, frameCanvas, target.id);
+        mergedColours += sprite.merged || 0;
         sprites[key] = { frames: sprite.frames, palette: sprite.palette, kind: 'enemy', fps: p.fps };
         for (let i = 0; i < p.count; i++) {
           const img = target.sheet.frame(p.frameState || p.state, i);
@@ -199,7 +251,7 @@ export async function run(argv) {
   } catch (e) {
     return { code: 1, error: `cannot write ${o.out || `dist/review/${stem}`}: ${e.message}` };
   }
-  return { code: 0, outDir, stem, frames: Object.keys(pngs).length, sprites: Object.keys(sprites).length };
+  return { code: 0, outDir, stem, frames: Object.keys(pngs).length, sprites: Object.keys(sprites).length, mergedColours };
 }
 
 const isMain = (() => {
@@ -213,7 +265,8 @@ if (isMain) {
     else if (r.code !== 0) { console.error('export: ' + r.error); process.exitCode = r.code; }
     else {
       const rel = path.relative(process.cwd(), r.outDir) || '.';
-      console.log(`export: ${r.frames} frames verified (${r.sprites} sprite${r.sprites === 1 ? '' : 's'}) -> ${rel}/ (${r.stem}.json + PNGs)`);
+      const mergedNote = r.mergedColours ? `, ${r.mergedColours} over-62 colour${r.mergedColours === 1 ? '' : 's'} merged into nearest` : '';
+      console.log(`export: ${r.frames} frames verified (${r.sprites} sprite${r.sprites === 1 ? '' : 's'})${mergedNote} -> ${rel}/ (${r.stem}.json + PNGs)`);
     }
   } catch (e) {
     console.error('export: ' + String(e && e.message || e).split('\n')[0]);
