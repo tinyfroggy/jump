@@ -30,7 +30,7 @@ export const DEFAULT_DIRECTION = 'A';
 let current = DEFAULT_DIRECTION;
 export const direction = () => DIRECTIONS[current];
 export function setDirection(id) {
-  if (DIRECTIONS[id]) current = id;
+  if (Object.hasOwn(DIRECTIONS, id)) current = id;
   return DIRECTIONS[current];
 }
 

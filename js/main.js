@@ -89,7 +89,7 @@ if (CAMERA_MODES.includes(params.get('cam'))) setCameraMode(world, params.get('c
 if (HUD_MODES.includes(params.get('hud'))) HUD.mode = params.get('hud');
 if (['release', 'empty'].includes(params.get('mgseq'))) TUNING.ARSENAL.sequenceMg = params.get('mgseq');
 // ?artdir=A|B|C: M4 art-direction comparison (presentation only, never saved).
-if (DIRECTIONS[params.get('artdir')]) setDirection(params.get('artdir'));
+if (Object.hasOwn(DIRECTIONS, params.get('artdir'))) setDirection(params.get('artdir'));
 // ?scene=<variant>: M4.1 scene-treatment comparison (presentation only, never saved).
 if (/^[a-z0-9_-]{1,24}$/.test(params.get('scene') || '')) SCENE_OPTS.variant = params.get('scene');
 // ?home=<variant>: M4.1 title hero-scene comparison (presentation only, never saved).
@@ -97,7 +97,7 @@ if (/^[a-z0-9_-]{1,24}$/.test(params.get('home') || '')) HOME_OPTS.variant = par
 
 function startingLevel() {
   const asked = params.get('level');
-  if (LEVELS[asked]) return asked;
+  if (Object.hasOwn(LEVELS, asked)) return asked;
   return storageGet(DONE_KEY) ? 'test' : 'tutorial';
 }
 
@@ -139,9 +139,10 @@ function sendPlayData() {
 }
 // Hiding or closing the tab must not lose Works progress that only lives in memory between
 // saves (hits, elapsed time, a just-made ending choice): persist the run on hide/pagehide.
-// A dev (play-test) run persists nothing.
+// pagehide is delivered to the window (a document listener never fires, B7-2), while
+// visibilitychange belongs on the document. A dev (play-test) run persists nothing.
 document.addEventListener('visibilitychange', () => { if (document.hidden) { persistWorks(world); sendPlayData(); } });
-document.addEventListener('pagehide', () => { persistWorks(world); });
+window.addEventListener('pagehide', () => { persistWorks(world); });
 function backToEditor() {
   const to = `editor/#rooms/room=${encodeURIComponent(PLAYTEST || 'A1')}`; // the Studio, on that room
   if (window.opener && !window.opener.closed) { try { window.opener.focus(); } catch { /* other origin */ } window.close(); }
@@ -364,7 +365,7 @@ function step(dt) {
 // Startup: the title screen (The First Trial / Tutorial / Sandbox), unless a URL asks for a
 // level (?level=tutorial|test, developer and capture tooling) or the chapter
 // (?trial=new|continue, optional &room=<id> developer room select, flagged 'dev' in analytics).
-if (params.has('level') && LEVELS[params.get('level')]) loadLevel(world, startingLevel());
+if (params.has('level') && Object.hasOwn(LEVELS, params.get('level'))) loadLevel(world, startingLevel());
 else if (['new', 'continue'].includes(params.get('trial'))) {
   loadLevel(world, 'test');
   startChapter(world, params.get('trial'));
@@ -376,7 +377,7 @@ else if (['new', 'continue'].includes(params.get('trial'))) {
   loadLevel(world, 'test');
   startWorks(world, params.get('works'), { skipScene: params.has('noscene'), dev: params.has('room'), map: params.get('map') || undefined });
   const room = params.get('room');
-  if (room && WORKS_ROOMS[room]) worksEnterRoom(world, room);
+  if (room && Object.hasOwn(WORKS_ROOMS, room)) worksEnterRoom(world, room);
 } else if (params.has('bestiary')) {
   // The Bestiary (js/works/world/bestiary.js): every foe in a pen of its own, to test them. A dev run:
   // never saved, every gun and the Hook.
@@ -391,7 +392,7 @@ else if (['new', 'continue'].includes(params.get('trial'))) {
   startWorks(world, 'new', { skipScene: true, dev: true });
   const room = params.get('playtest'), from = params.get('from');
   const grant = params.get('grant') === 'none' ? null : { guns: [...GUN_IDS], hook: true };
-  worksEnterRoom(world, WORKS_ROOMS[room] ? room : 'A1', WORKS_ROOMS[from] ? from : null, grant);
+  worksEnterRoom(world, Object.hasOwn(WORKS_ROOMS, room) ? room : 'A1', Object.hasOwn(WORKS_ROOMS, from) ? from : null, grant);
 } else toTitle();
 // ?switch=manual|assisted|sequence: session override, the saved preference is untouched.
 if (SWITCH_MODES.includes(params.get('switch'))) setSwitchMode(world, params.get('switch'), { save: false });
