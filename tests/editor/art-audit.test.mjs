@@ -100,6 +100,49 @@ test('ART-1/ART-6: the hero palette union is one palette, preserves pixels, repo
   assert.match(art, /r\.lost\.length && !confirm\(/, 'sharePalette asks before overflowing colours are replaced');
 });
 
+// --- R-ART-4: 4-digit #rgba colours pass every gate and count as white when opaque ---------
+test('R-ART-4: 4-digit #rgba passes the import, share and save gates and copyForEditing recognises white', () => {
+  for (const hex of ['#f808', '#0000', '#ABCD', '#12345678']) {
+    const drawing = sprite({ '.': null, a: hex }, [['aa']]);
+    const imp = L.importArtSections({ sprites: {}, foes: {}, blocks: {}, reskins: {} }, { sprites: { s4b: drawing } });
+    assert.equal(imp.imported, 1, `import accepts ${hex}: ${JSON.stringify(imp.notes)}`);
+    assert.deepEqual(validateShareData({ ...empty(), sprites: { s4b: structuredClone(drawing) } }, {}), [], `share accepts ${hex}`);
+    const old = CUSTOM.sprites;
+    try {
+      CUSTOM.sprites = { s4b: structuredClone(drawing) };
+      const errors = [];
+      checkArt({}, errors);
+      assert.deepEqual(errors.filter(e => /s4b/.test(e)), [], `save accepts ${hex}: ${JSON.stringify(errors)}`);
+    } finally { CUSTOM.sprites = old; }
+  }
+  for (const bad of ['#f8', '#12345', '#123456789', '#gggg', '#12345678a']) {
+    const drawing = sprite({ '.': null, a: bad }, [['aa']]);
+    assert.equal(L.importArtSections({ sprites: {}, foes: {}, blocks: {}, reskins: {} }, { sprites: { s4b: drawing } }).imported, 0, `import still refuses ${bad}`);
+    assert.ok(validateShareData({ ...empty(), sprites: { s4b: drawing } }, {}).length, `share still refuses ${bad}`);
+  }
+  // copyForEditing's white-flash check: #ffff and #ffffffff are white, #fff0 is transparent.
+  const pal = { '.': null, a: '#ffff', b: '#ff0000' };
+  assert.equal(L.copyForEditing({ palette: pal, frames: [['bb'], ['aa']], fps: 6 }).flash, true, '#ffff is opaque white');
+  assert.equal(L.copyForEditing({ palette: { ...pal, a: '#FFFFFFFF' }, frames: [['bb'], ['aa']], fps: 6 }).flash, true, '#ffffffff is opaque white');
+  assert.equal(L.copyForEditing({ palette: { ...pal, a: '#fff0' }, frames: [['bb'], ['aa']], fps: 6 }).flash, false, '#fff0 is transparent, not a white flash');
+});
+
+// --- R-ART-5: a null palette colour stays transparent when adopted --------------------------
+test('R-ART-5: adoptPiece and sharedPalette keep a null palette colour transparent, never opaque black', () => {
+  const pal = { '.': null, a: null, b: '#ff0000' };
+  const adopted = L.adoptPiece(['ab', 'ba'], pal, { '.': null });
+  assert.deepEqual(adopted.piece, ['.a', 'a.'], 'the null-colour pixels become transparent');
+  assert.deepEqual(adopted.palette, { '.': null, a: '#ff0000' });
+  assert.ok(!Object.values(adopted.palette).includes('#000000'), 'no black invented for the null colour');
+  const shared = L.sharedPalette({ p: { palette: pal, frames: [['ab']] } });
+  assert.deepEqual(shared.palette, { '.': null, a: '#ff0000' }, 'shared palette has no black entry');
+  assert.deepEqual(shared.sprites.p.frames, [['.a']], 'the null-colour pixel stays transparent');
+  // A null key that already exists in the target palette is not painted either.
+  const keep = L.adoptPiece(['a'], { a: null }, { '.': null, a: '#ff0000' });
+  assert.deepEqual(keep.piece, ['.']);
+  assert.equal(keep.palette.a, '#ff0000');
+});
+
 // --- ART-3 / ART-10: lazy undo and undoable fps/facesLeft ------------------------------------
 test('ART-3: lazy history is wired into the editor and no-op frame moves are noops in the pure logic', () => {
   const art = srcOf('editor/art/art.js');
@@ -189,6 +232,16 @@ test('ART-11: sprite snippets keep fps, tags, durations, facesLeft and kind and 
   const r = L.importArtSections({ sprites: {}, foes: {}, blocks: {}, reskins: {} }, { sprites: parsed });
   assert.equal(r.imported, 1);
   assert.deepEqual(r.sprites.mine, drawing);
+});
+
+// --- R-ART-1: plain .json import is not treated as a .sprites.js file ------------------------
+test('R-ART-1: the .json menu item imports plain JSON and only the .sprites.js item parses a snippet', () => {
+  const art = srcOf('editor/art/art.js');
+  assert.match(art, /importJson\(false\)/, 'the .json menu item selects plain JSON mode');
+  assert.match(art, /importJson\(true\)/, 'the .sprites.js menu item selects sprite-file mode');
+  assert.doesNotMatch(art, /accept\.startsWith\('\.js'\)/, 'the mode is never sniffed from the accept string');
+  assert.match(art, /async function importJson\(spriteFile = false\)[\s\S]{0,420}const fromJs = spriteFile \? L\.parseSpriteSnippet\(text\) : null;/, 'only sprite mode parses a snippet');
+  assert.match(art, /const text = await pickFile\(spriteFile \? '\.js,text\/javascript' : '\.json,application\/json'\)/, 'the file chooser still filters by the chosen kind');
 });
 
 // --- ART-12: even brushes centre on the pointer's quadrant -----------------------------------

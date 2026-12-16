@@ -12,6 +12,7 @@ import { EFFECTS, effectCanvas } from '../../js/works/art/astra/library.js';
 import { pen } from '../../js/works/art/astra/engraving.js';
 import { roomMid } from '../../js/works/custom/art.js';
 import { LIKE } from '../../js/works/custom/custom.js';
+import { isHexColour } from '../../js/works/custom/drawing-check.js';
 import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds, clampScreens, screenSize, thumbHash } from './room-preview.js';
 import { startIcons, infoTip, icon as uiIcon } from '../shared/icons.js';
 import { mergeWork } from '../shared/merge.js';
@@ -1782,7 +1783,7 @@ function drawArt(g) {
   // sky
   if (sc.hideSky) {
     // A bogus saved stop throws in addColorStop (E3-2): fall back to hex colours first.
-    const okC = v => typeof v === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v);
+    const okC = isHexColour;
     const [topRaw, bottomRaw] = Array.isArray(sc.sky) ? sc.sky : [];
     const top = okC(topRaw) ? topRaw : '#0b0d1e', bottom = okC(bottomRaw) ? bottomRaw : top;
     const grad = g.createLinearGradient && g.createLinearGradient(0, 0, 0, hh);

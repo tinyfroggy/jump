@@ -170,6 +170,16 @@ async function authorInCopy(text, check) {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }
+// The atomic three-way merge for POST /__dev/custom { sections, base, check } (R-ART-2): read the
+// saved data and merge the editor's sections against it inside the save queue, so two editors
+// saving at once can never overwrite one another's entries with a stale copy. Imported on
+// demand: the playable package has no editor folder and never sends this request.
+async function mergeSaved(sections, base) {
+  const latest = await readFile(CUSTOM_FILE, 'utf8').then(parseData, () => ({}));
+  if (base == null) return { sections, conflicts: [], latest };
+  const { mergeSections } = await import(new URL('../editor/shared/save-merge.js', import.meta.url).href);
+  return { ...mergeSections(latest, sections, base), latest };
+}
 async function saveCustom(full, check) {
   const text = dataFile(full);
   const r = await authorInCopy(text, check);
@@ -486,17 +496,37 @@ async function devApi(req, res) {
   if (!isJsonReq(req)) return json(res, 415, { ok: false, errors: ['send JSON'] });
   let body;
   try { body = JSON.parse(await readBody(req)); } catch (e) { const [c, m] = bodyError(e); return json(res, c, { ok: false, errors: [m] }); }
+  const mergedReq = !!(body && body.sections !== undefined);
   const data = body && body.data;
-  const shapeError = customDataError(data);
-  if (shapeError) return json(res, 400, { ok: false, errors: [shapeError] });
+  if (mergedReq) {
+    const shapeError = customDataError(body.sections);
+    if (shapeError) return json(res, 400, { ok: false, errors: [shapeError] });
+    if (body.base !== undefined && body.base !== null) {
+      const baseError = customDataError(body.base);
+      if (baseError) return json(res, 400, { ok: false, errors: [`base: ${baseError}`] });
+    }
+  } else {
+    const shapeError = customDataError(data);
+    if (shapeError) return json(res, 400, { ok: false, errors: [shapeError] });
+  }
   const run = busy.then(async () => {
-    const full = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {}, ...data };
+    let full, merged = null;
+    if (mergedReq) {
+      merged = await mergeSaved(body.sections, body.base);
+      full = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {}, ...merged.latest, ...merged.sections };
+    } else {
+      full = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {}, ...data };
+    }
     const r = await saveCustom(full, !!body.check);
     if (r.ok && !body.check && WORK) await keepWork(full).catch(e => console.error(`Could not write ${WORK_FILE}: ${e.message}`));
-    return r;
+    return merged ? { ...r, sections: merged.sections, conflicts: merged.conflicts, data: full } : r;
   });
   busy = run.catch(() => {});
-  try { const r = await run; json(res, r.ok ? 200 : 422, { ok: r.ok, saved: r.ok && !body.check, out: r.out, errors: r.errors }); }
+  try {
+    const r = await run;
+    const extra = r.sections !== undefined ? { sections: r.sections, conflicts: r.conflicts, data: r.data } : {};
+    json(res, r.ok ? 200 : 422, { ok: r.ok, saved: r.ok && !body.check, out: r.out, errors: r.errors, ...extra });
+  }
   catch (e) { json(res, 500, { ok: false, errors: [publicError(e)] }); }
 }
 

@@ -6,7 +6,7 @@
 // export / import the same data as JSON.
 
 import { recordSnapshot } from './history-store.js';
-import { mergeSections, adoptSaved, applyInPlace, conflictText } from './save-merge.js';
+import { adoptSaved, applyInPlace, conflictText } from './save-merge.js';
 
 export const EMPTY = () => ({ version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} });
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -30,27 +30,28 @@ export async function serverUp() {
 // Every successful real save also keeps a copy in this browser's history (editor/shared/history-store.js);
 // a history failure must never fail the save itself.
 //
-// base (optional): the sections as this editor last loaded or saved them. With it, each section is
-// merged entry by entry with what is saved now (editor/shared/save-merge.js), so another editor's
-// newer work in a shared section (foes, sprites, ...) is kept instead of overwritten by this
-// editor's older copy (ART-9). The result then also has `sections` (exactly what was saved, for
-// the editor to adopt and use as its next base) and `conflicts` (entries changed on both sides).
+// base (optional): the sections as this editor last loaded or saved them. With it, the editor
+// sends { sections, base } and the dev server merges each section entry by entry against the file
+// as it is inside its save queue (editor/shared/save-merge.js), so another editor's newer work in
+// a shared section (foes, sprites, ...) is kept and two overlapping saves cannot overwrite one
+// another with stale copies (ART-9, R-ART-2). Without a base the sent sections still replace only
+// those sections on the server, leaving every other section from the newest saved file intact.
+// The result has `sections` (exactly what was saved, for the editor to adopt and use as its next
+// base) and `conflicts` (entries changed on both sides).
 export async function saveSections(sections, { check = false, editor = null, base = null } = {}) {
   if (!(await serverUp())) return { ok: false, errors: ['The dev server is not running: start it with  PORT=8081 node tools/serve.mjs  (or use Export JSON).'] };
-  const latest = await loadData();
-  const merged = base ? mergeSections(latest, clone(sections), base) : { sections: clone(sections), conflicts: [] };
-  const data = { ...latest, ...merged.sections };
+  const payload = base ? { sections: clone(sections), base: clone(base), check } : { sections: clone(sections), check };
   try {
-    const r = await fetch('/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data, check }) });
+    const r = await fetch('/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const result = await r.json();
     if (result.ok && !check && result.saved !== false) {
       try {
         const which = editor || (typeof location !== 'undefined' && location.pathname.includes('/art/') ? 'Art editor' : location.pathname.includes('/enemies/') ? 'Enemy editor' : location.pathname.includes('/bosses/') ? 'Boss editor' : location.pathname.includes('/texts/') ? 'Text editor' : 'Room editor');
-        await recordSnapshot(data, which);
+        await recordSnapshot(result.data || await loadData(), which);
       } catch (e) { console.warn('history snapshot failed', e); }
       tellStudio({ type: 'studio:saved', sections: Object.keys(sections) });
     }
-    return base ? { ...result, sections: merged.sections, conflicts: merged.conflicts } : result;
+    return base ? { ...result, sections: result.sections ?? clone(sections), conflicts: result.conflicts || [] } : result;
   } catch (e) { return { ok: false, errors: [`save failed: ${e.message}`] }; }
 }
 

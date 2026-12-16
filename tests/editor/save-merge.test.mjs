@@ -113,7 +113,10 @@ test('ART-9: adoptSaved brings in saved entries while keeping edits made during 
 test('ART-9: Art, Enemies and Boss editors save through the merged sectionSaver and saveSections accepts a base', () => {
   const common = srcOf('editor/shared/common.js');
   assert.match(common, /export async function saveSections\(sections, \{ check = false, editor = null, base = null \} = \{\}\)/, 'saveSections takes the base');
-  assert.match(common, /const merged = base \? mergeSections\(latest, clone\(sections\), base\)/, 'saveSections merges against the newest saved data');
+  assert.match(common, /const payload = base \? \{ sections: clone\(sections\), base: clone\(base\), check \} : \{ sections: clone\(sections\), check \};/, 'saveSections sends sections (+ base) for the server-side atomic merge (R-ART-2)');
+  assert.match(common, /return base \? \{ \.\.\.result, sections: result\.sections \?\? clone\(sections\), conflicts: result\.conflicts \|\| \[\] \} : result;/, 'saveSections returns the server merged sections and conflicts');
+  assert.match(srcOf('tools/serve.mjs'), /async function mergeSaved\(sections, base\)[\s\S]{0,500}mergeSections\(latest, sections, base\)/, 'the dev server merges inside its serialised save queue (R-ART-2)');
+  assert.match(srcOf('tools/serve.mjs'), /merged = await mergeSaved\(body\.sections, body\.base\)/, 'the merge runs inside the busy save step');
   assert.match(common, /export function sectionSaver\(names, get\)/, 'sectionSaver is shared');
   assert.match(srcOf('editor/art/art.js'), /sectionSaver\(\['sprites', 'foes', 'blocks', 'reskins'\], \(\) => data\)/, 'Art editor merges its sections');
   assert.match(srcOf('editor/art/art.js'), /const r = await saver\.save\(extra\)/, 'Art editor saves through its saver');

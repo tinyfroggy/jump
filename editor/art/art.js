@@ -950,18 +950,19 @@ function importDialog() {
   dlg.replaceChildren(h('h3', {}, 'Import'),
     h('div', { class: 'list' },
       h('button', { onclick: () => { close(); importPng(); } }, 'A PNG image (pixel art; frames side by side) → a new drawing'),
-      h('button', { onclick: () => { close(); importJson(); } }, 'A .json file (one character, or the editor data) → drawings, enemies and blocks'),
-      h('button', { onclick: () => { close(); importJson('.js,text/javascript'); } }, 'A .sprites.js file (exported from here) → its drawing, with its speed and animation')),
+      h('button', { onclick: () => { close(); importJson(false); } }, 'A .json file (one character, or the editor data) → drawings, enemies and blocks'),
+      h('button', { onclick: () => { close(); importJson(true); } }, 'A .sprites.js file (exported from here) → its drawing, with its speed and animation')),
     h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { onclick: close }, 'Close')));
   dlg.showModal();
 }
-async function importJson(accept = '.json,application/json') {
-  const text = await pickFile(accept);
+async function importJson(spriteFile = false) {
+  const text = await pickFile(spriteFile ? '.js,text/javascript' : '.json,application/json');
   if (!text) return;
   // A game sprite file exported from here (ART-11): read as data, never run, then imported like
-  // a .json of drawings (the same checks on every drawing).
-  const fromJs = L.parseSpriteSnippet(text);
-  if (accept.startsWith('.js') && !fromJs) return toast('That is not a sprite file exported from the Art editor (Object.assign(window.SPRITES, {...})).', 6000);
+  // a .json of drawings (the same checks on every drawing). The menu item says which kind it is:
+  // never sniff the accept string ('.json,...'.startsWith('.js') is true, R-ART-1).
+  const fromJs = spriteFile ? L.parseSpriteSnippet(text) : null;
+  if (spriteFile && !fromJs) return toast('That is not a sprite file exported from the Art editor (Object.assign(window.SPRITES, {...})).', 6000);
   // Editor data (a plain export or a shared-map wrapper) goes through the shared parser, so a
   // broken or unrelated file is refused with a plain message and imports nothing. A single
   // drawing file (one palette + frames) still imports as before.
