@@ -1,0 +1,112 @@
+// R-ART-2: simultaneous saves from two editors must never lose one editor's entry. The editors
+// send { sections, base } and tools/serve.mjs merges them against the saved file inside its busy
+// queue; this runs a real server in a throwaway copy of js/ + tools/ and fires overlapping saves.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
+import { request as httpRequest } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const clone = o => JSON.parse(JSON.stringify(o));
+const parseData = text => JSON.parse(text.slice(text.indexOf('{', text.indexOf('export default')), text.lastIndexOf('}') + 1));
+
+const freePort = () => new Promise((res, rej) => {
+  const s = createServer();
+  s.once('error', rej);
+  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
+});
+const httpReq = (port, path, { method = 'GET', body = null, headers = {} } = {}) => new Promise((res, rej) => {
+  const q = httpRequest({ host: '127.0.0.1', port, path, method, headers }, r => {
+    let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t }));
+  });
+  q.on('error', rej);
+  q.end(body);
+});
+
+function serveSandbox() {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-r2-serve-'));
+  cpSync(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
+  cpSync(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
+  mkdirSync(join(dir, 'editor/shared'), { recursive: true });
+  cpSync(join(ROOT, 'editor/shared/save-merge.js'), join(dir, 'editor/shared/save-merge.js'));
+  return dir;
+}
+
+test('R-ART-2: overlapping saves from the Art and Enemy editors both keep their entries at the server', async () => {
+  const dir = serveSandbox(), port = await freePort();
+  const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port) }, stdio: 'pipe' });
+  const post = body => httpReq(port, '/__dev/custom', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const disk = () => parseData(readFileSync(join(dir, 'js/works/custom-data.js'), 'utf8'));
+  try {
+    let up = false;
+    for (let i = 0; i < 80 && !up && srv.exitCode === null; i++) {
+      try { up = (await httpReq(port, '/__dev/ping')).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
+    }
+    assert.ok(up, 'server starts');
+
+    const initial = disk();
+    assert.ok(initial.sprites.bell_flayed, 'sandbox starts with the shipped drawing');
+    assert.equal(initial.foes['1'] !== undefined, true, 'sandbox starts with the shipped enemy');
+    const glyphs = ['2', '3', '4', '5'];
+    for (const g of glyphs) assert.equal(initial.foes[g], undefined, `enemy slot ${g} is free`);
+
+    // Four rounds, each with an Art-editor save and an Enemy-editor save fired together from the
+    // same base (the order the server handles them is whatever the event loop gives us).
+    for (let i = 0; i < glyphs.length; i++) {
+      const cur = disk();
+      const base = clone({ sprites: cur.sprites, foes: cur.foes, blocks: cur.blocks, reskins: cur.reskins });
+      const artName = `race_art_${i}`;
+      const artSections = clone(base);
+      artSections.sprites[artName] = { palette: { '.': null, a: '#445566' }, frames: [['aa']], fps: 6 };
+      // The Enemies editor saves only foes, with a new enemy; its sprites copy is not sent.
+      const enemySections = { foes: { ...clone(base.foes), [glyphs[i]]: { name: `Race Foe ${i}`, base: 'crawler', hp: 3, sprite: 'bell_flayed' } } };
+      const [a, e] = await Promise.all([
+        post({ sections: artSections, base, check: false }),
+        post({ sections: enemySections, base, check: false }),
+      ]);
+      const ar = JSON.parse(a.body), er = JSON.parse(e.body);
+      assert.equal(a.status, 200, `Art save ${i} succeeds: ${a.body.slice(0, 300)}`);
+      assert.equal(e.status, 200, `Enemy save ${i} succeeds: ${e.body.slice(0, 300)}`);
+      assert.equal(ar.ok && ar.saved, true);
+      assert.equal(er.ok && er.saved, true);
+      assert.deepEqual(ar.conflicts, [], 'different entries do not conflict');
+      assert.deepEqual(er.conflicts, [], 'different entries do not conflict');
+      assert.equal(ar.sections.sprites[artName].palette.a, '#445566', 'Art response carries its merged drawing');
+      assert.ok(er.sections.foes[glyphs[i]], 'Enemy response carries its new enemy');
+
+      const saved = disk();
+      for (let j = 0; j <= i; j++) {
+        assert.equal(saved.sprites[`race_art_${j}`]?.palette?.a, '#445566', `round ${i}: drawing race_art_${j} kept`);
+        assert.equal(saved.foes[glyphs[j]]?.name, `Race Foe ${j}`, `round ${i}: enemy ${glyphs[j]} kept`);
+      }
+      assert.ok(saved.sprites.bell_flayed && saved.foes['1'], `round ${i}: shipped entries still there`);
+    }
+
+    // A whole-section save without a base (as the Room editor does: rooms, overrides, doors,
+    // scenery) overlapped with an Art save must not put back the old sprites either.
+    const cur = disk();
+    const artName = 'race_art_room';
+    const artSections = clone({ sprites: cur.sprites, foes: cur.foes, blocks: cur.blocks, reskins: cur.reskins });
+    artSections.sprites[artName] = { palette: { '.': null, a: '#778899' }, frames: [['aa']], fps: 6 };
+    const roomSections = clone({ rooms: cur.rooms, overrides: cur.overrides, doors: cur.doors, scenery: cur.scenery });
+    const [a, room] = await Promise.all([
+      post({ sections: artSections, base: clone({ sprites: cur.sprites, foes: cur.foes, blocks: cur.blocks, reskins: cur.reskins }), check: false }),
+      post({ sections: roomSections, check: false }),
+    ]);
+    assert.equal(a.status, 200, `Art save succeeds: ${a.body.slice(0, 300)}`);
+    assert.equal(room.status, 200, `Room save succeeds: ${room.body.slice(0, 300)}`);
+    const saved = disk();
+    assert.equal(saved.sprites[artName]?.palette?.a, '#778899', 'the drawing saved alongside a whole-section save is kept');
+    assert.ok(saved.foes['1'] && saved.foes['5'], 'enemies from earlier rounds are kept');
+  } finally {
+    srv.kill();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
