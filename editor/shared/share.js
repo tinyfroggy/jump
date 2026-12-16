@@ -41,17 +41,20 @@ const PATH_RE = /(?:[A-Za-z]:[/\\]*Users[/\\][^\s"'<>]+|[A-Za-z]:\\[^\s"'<>]+|[/
 // Remove anything personal from a value: e-mail addresses and file paths in strings go,
 // and keys that look like paths / addresses are dropped entirely. Nesting past 60 levels
 // (no real editor data goes anywhere near that) is dropped instead of recursing until
-// the stack gives out (E7-3).
+// the stack gives out (E7-3). Tile rows and drawing rows pass through exactly as they are
+// (E7-10): the `frames`/`map` subtrees are handed down with rawRows set, because a row is
+// pixel data, not prose -- a row that merely looks like a path (the palette may use '/' as
+// a key) used to be blanked, leaving uneven frames that then refused to reopen.
 const STRIP_MAX_DEPTH = 60;
-export function stripPersonal(value) {
-  const strip = (v, depth) => {
+export function stripPersonal(value, rawRows = false) {
+  const strip = (v, depth, raw) => {
     if (typeof v === 'string') {
-      // Only text that really held an address or a path is touched: tile rows and drawing rows
-      // (where spaces can matter) pass through exactly as they are.
+      if (raw) return v;
+      // Only text that really held an address or a path is touched.
       const s = v.replace(EMAIL_RE, '').replace(PATH_RE, '');
       return s === v ? v : s.replace(/\s{2,}/g, ' ').trim();
     }
-    if (Array.isArray(v)) return depth >= STRIP_MAX_DEPTH ? [] : v.map(x => strip(x, depth + 1));
+    if (Array.isArray(v)) return depth >= STRIP_MAX_DEPTH ? [] : v.map(x => strip(x, depth + 1, raw));
     if (isObj(v)) {
       if (depth >= STRIP_MAX_DEPTH) return {};
       const out = {};
@@ -59,13 +62,13 @@ export function stripPersonal(value) {
         // Only keys that can only mean an address or a file path; room ids and drawing names
         // (a drawing may well be called "home" or "file") are never dropped.
         if (/^(filepath|email|authoremail|owneremail)$/i.test(k)) continue;
-        out[k] = strip(x, depth + 1);
+        out[k] = strip(x, depth + 1, raw || k === 'frames' || k === 'map');
       }
       return out;
     }
     return v;
   };
-  return strip(value, 0);
+  return strip(value, 0, rawRows);
 }
 
 export function cleanAuthor(author) {
