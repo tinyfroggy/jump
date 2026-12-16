@@ -146,6 +146,24 @@ test('salvager: wind-up frames are state-local and never overlap the stopped idl
   assert.deepEqual(SALVAGER_WINDUP, [11, 12]);
 });
 
+test('Flayer loupe aggro reads the simulation tuning (NEW-animation-1)', () => {
+  initActors();
+  const drawAt = distance => {
+    let hot = false;
+    const g = new Proxy({}, {
+      get: (t, p) => (p === 'fillRect' ? (x, y, w, h) => { if (t.fillStyle === '#ff4c26') hot = true; } : p in t ? t[p] : () => {}),
+      set: (t, p, v) => { t[p] = v; return true; },
+    });
+    const e = { x: 10, y: 100, w: 10, h: 10, animT: 0, hurtT: 0, stunT: 0, state: 'drift', vx: 0, vy: 0 };
+    const world = { player: { x: 10 + 5 + distance - 5, y: 100, w: 10, h: 10 } };
+    FOES.wk_flayer(g, e, world);
+    return hot;
+  };
+  assert.equal(drawAt(160), 160 < EXTRA.flayer.aggro, 'loupe burns exactly inside EXTRA.flayer.aggro');
+  assert.ok(drawAt(160), '160 px is inside the real 185 px aggro radius (the old copy said 140)');
+  assert.equal(drawAt(EXTRA.flayer.aggro + 20), false);
+});
+
 test('Crier draws its pipe even without a spawnX (SPRITE-9)', () => {
   initActors();
   const draw = e => {
