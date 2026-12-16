@@ -155,3 +155,20 @@ test('B7-2: js/main.js registers the pagehide persistence listener on window', (
   assert.ok(!/document\.addEventListener\('pagehide'/.test(main), 'a document pagehide listener never fires in Chromium');
   assert.ok(/document\.addEventListener\('visibilitychange'/.test(main), 'visibilitychange correctly stays on document');
 });
+
+test('S7-1 follow-up: a real rest saved before its room moved the rest resumes at the rest, not the wake point', () => {
+  // A room edit that moves a rest must not send every player who rested there back to the
+  // start: the record still names this world's real rest (by id, or the legacy id-less shape
+  // in a room that has one), so it is kept and moved to where that rest stands now. Forged
+  // records (wrong id, a room with no rest) still heal to the wake point (tests above).
+  const ent = restEntOf('A4');
+  for (const id of [ent.id, null]) {
+    reset();
+    seed({ rest: { room: 'A4', x: ent.x + 37, bottom: ent.bottom - 16, id } });
+    const { t, run } = continueRun();
+    assert.equal(run.roomId, 'A4', `rest id ${JSON.stringify(id)} at an old position still resumes in A4`);
+    assert.ok(Math.abs(t.p.x + t.p.w / 2 - ent.x) < 1 && Math.abs(t.p.y + t.p.h - ent.bottom) < 1, 'at the rest where it stands now');
+    assert.deepEqual(run.rest, { room: 'A4', x: ent.x, bottom: ent.bottom, id: ent.id }, 'the record is healed to the real rest');
+    works.leaveWorks(t.world);
+  }
+});

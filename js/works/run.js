@@ -108,7 +108,7 @@ const idsOf = w => {
   return ids;
 };
 const collectIds = (roomIds, w) => {
-  const pickups = new Set(), bosses = new Set(), bossFlags = new Set(), mintedFlags = new Set(), restSpots = new Set();
+  const pickups = new Set(), bosses = new Set(), bossFlags = new Set(), mintedFlags = new Set(), restSpots = new Set(), restOf = new Map();
   for (const id of roomIds) {
     const def = ROOMS[id];
     if (def && def.boss) { bosses.add(def.boss); const f = bossFlag(id, def); if (f) bossFlags.add(f); }
@@ -125,7 +125,7 @@ const collectIds = (roomIds, w) => {
         if (e.type === 'pickup') pickups.add(e.id);
         // The exact rest tuples this world can mint (S7-1), plus the legacy id-less shape at
         // the same real position (records written before rests carried an id).
-        else if (e.type === 'rest') { restSpots.add(restSpotKey({ room: id, x: e.x, bottom: e.bottom, id: e.id })); restSpots.add(restSpotKey({ room: id, x: e.x, bottom: e.bottom, id: null })); }
+        else if (e.type === 'rest') { restSpots.add(restSpotKey({ room: id, x: e.x, bottom: e.bottom, id: e.id })); restSpots.add(restSpotKey({ room: id, x: e.x, bottom: e.bottom, id: null })); if (!restOf.has(id)) restOf.set(id, { x: e.x, bottom: e.bottom, id: e.id }); }
         else if (e.type === 'lever' && typeof e.flag === 'string') mintedFlags.add(e.flag);
         else if (e.type === 'enemy' && !REVIVES.has(e.spawn.kind)) { mintedFlags.add(killKey(id, e.spawn)); mintedFlags.add(legacyKillKey(id, e.spawn)); }
       }
@@ -133,7 +133,7 @@ const collectIds = (roomIds, w) => {
   }
   // The wake point is a rest this world mints too (sanitize healing writes it with id null).
   try { restSpots.add(restSpotKey(wakePoint(w))); } catch { /* an unparseable start room mints no wake rest */ }
-  return { rooms: new Set(roomIds), weapons: WEAPON_IDS, modules: MODULE_SET, pickups, bosses, bossFlags, mintedFlags, restSpots };
+  return { rooms: new Set(roomIds), weapons: WEAPON_IDS, modules: MODULE_SET, pickups, bosses, bossFlags, mintedFlags, restSpots, restOf };
 };
 
 // --- room parsing ------------------------------------------------------------------------

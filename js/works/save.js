@@ -47,19 +47,28 @@ function flagOk(f, rooms, bosses, bossFlags, mintedFlags) {
 }
 
 // rooms / weapons / modules: Sets of valid ids. pickups (the world's real pickup ids), bosses
-// (its boss names), bossFlags (its exact boss flags) and restSpots (the exact rest tuples it
-// can mint, S7-1) are optional: when a set is not passed (older callers and tests) the matching
-// check is skipped rather than dropping progress.
+// (its boss names), bossFlags (its exact boss flags), restSpots (the exact rest tuples it
+// can mint, S7-1) and restOf (room -> its real rest, to heal a moved rest) are optional:
+// when one is not passed (older callers and tests) the matching check is skipped rather
+// than dropping progress.
 export function validateSave(d, ids = {}) {
   if (!d || typeof d !== 'object' || d.v !== VERSION) return null;
-  const { rooms, weapons, modules, pickups, bosses, bossFlags, mintedFlags, restSpots } = ids || {};
+  const { rooms, weapons, modules, pickups, bosses, bossFlags, mintedFlags, restSpots, restOf } = ids || {};
   const rest0 = d.rest && typeof d.rest === 'object' && inSet(rooms, d.rest.room) && num(d.rest.x) && num(d.rest.bottom)
     ? { room: d.rest.room, x: d.rest.x, bottom: d.rest.bottom, id: typeof d.rest.id === 'string' ? d.rest.id : null } : null;
   // S7-1: a rest on any safe floor teleports past every lock, so (like the minted flags and
   // vessel ids above) the record must be one this world can mint — a real rest entity's exact
   // tuple (or its legacy id-less shape), or the wake point sanitize itself mints. Anything
   // else heals to the wake point on load (rest: null makes startWorks wake there).
-  const rest = rest0 && inSet(restSpots, restSpotKey(rest0)) ? rest0 : null;
+  // A record that names its room's real rest (by id, or the legacy id-less shape) at a
+  // position that is no longer the rest's (a room edit moved it) is kept and moved to where
+  // the rest stands now, so moving a rest never sends the players who rested there back to
+  // the start. It can only ever name a rest this world mints, so it opens no new spot.
+  const real = rest0 && restOf instanceof Map ? restOf.get(rest0.room) : null;
+  const rest = !rest0 ? null
+    : inSet(restSpots, restSpotKey(rest0)) ? rest0
+    : real && (rest0.id === null || rest0.id === real.id) ? { room: rest0.room, x: real.x, bottom: real.bottom, id: real.id }
+    : null;
   const modulesOwned = strList(d.modules).filter(m => inSet(modules, m));
   // Owned, unique and within capacity (a hand-edited save never fits more than the capacity).
   let used = 0;
