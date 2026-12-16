@@ -13,6 +13,7 @@
 // Frames (facing right, 46x40, feet on the bottom row):
 //   0-3 walk  4-5 windup (rears back, venting)  6 charge (rod rammed out)  7 stunned
 //   8 punch wind (crouched, rod up)  9 punch (rod thrown straight up)
+import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { paintPad, P, poses, show, box, remains } from '../astra/cast.js';
@@ -174,3 +175,6 @@ onInit(() => {
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 sheet('wk_piston', { group: 'foe', file: import.meta.url, hook: 'wk_piston', ...listSheet(() => frames, { walk: span(0, 3), windup: [4, 5], charge: [6], stunned: [7], up: [8, 9], hit: ['hit'] }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_piston', (e, world) => pistonSheetPose(e, world));

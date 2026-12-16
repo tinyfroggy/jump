@@ -3,6 +3,7 @@
 // archive/art-lab-b3) without the lab's variant registry, review sheets and lab-only rooms.
 // Drawing only: nothing here reads input or changes the simulation. js/works/view/look.js decides where
 // each part applies.
+import { registerActorPose } from '../../entities/hitboxes.js';
 import { drawSprite } from '../../core/art.js';
 import { flicker } from '../../core/flash.js';
 import { ENV_OPTS } from '../../env/env.js';
@@ -303,3 +304,7 @@ export function drawLight(g, world, cam, opts) {
       1,
     );
 }
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_eye', (e) => ({ state: 'pose', frame: eyeSheetPose(e) }));
+registerActorPose('cw', (e) => ({ body: counterweightBodyPose(e.boss), weight: counterweightWeightPose(e.boss) }));

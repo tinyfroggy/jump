@@ -1,4 +1,5 @@
 // The last sorter. Four overgrown fingers carry a jaw that still tests every scrap.
+import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { paintPad, P, poses, show, box, cord, remains } from '../astra/cast.js';
@@ -125,3 +126,6 @@ onInit(() => {
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 // salvagerPose (../astra/foe-motion.js) picks these indices.
 sheet('wk_salvager', { group: 'foe', file: import.meta.url, hook: 'wk_salvager', ...listSheet(() => frames, { crawl: span(0, 7), hurt: [8], air: [9], alert: [10], idle: span(10, 13), windup: [11, 12], hit: ['hit'] }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_salvager', (e) => salvagerSheetPose(e));

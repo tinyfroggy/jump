@@ -5,6 +5,7 @@
 // 150 x 148, hem at (74, 138). Frames bake lazily and warm up in idle time (warm.js, R7-3), never
 // on the drawn frame, so entering the chapel never stalls. Also draws the telegraphs (renderFx), the
 // thrown saw and the cogs she rings out.
+import { registerActorPose } from '../../../entities/hitboxes.js';
 import { BOSSES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
 import { put, flashed } from './kit.js';
 import { wrapIndex } from '../../../core/frames.js';
@@ -193,3 +194,6 @@ BOSSES.abbess = (g, world, st, t) => {
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 sheet('abbess', { group: 'boss', file: import.meta.url, hook: 'abbess', ...spriteSheet((s, i) => frame(s, i), Object.fromEntries(STATES.map(s => [s, 8])), { anchor: { x: 74, y: 142, base: 'feet', dy: -4 }, warmExtra: (s, i) => frame(s, i, true) }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('ab_body', (e, world) => { const f = poseOf(e.boss, (world && world.t) || 0); return { state: f.pose, frame: f.i }; });

@@ -1,4 +1,5 @@
 // The Pallbearer. The shrine grows out of the spine. Its congregation shares one eye.
+import { registerActorPose } from '../../../entities/hitboxes.js';
 import { paint, paintPad, P, ink } from '../astra/cast.js';
 import { sheet, spriteSheet } from '../actors.js';
 import { clampIndex, wrapIndex } from '../../../core/frames.js';
@@ -217,3 +218,6 @@ export function pallbearerSprite(state,i) {
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 // Art without a fight yet: the bestiary (js/works/world/bestiary.js) stands it in its gallery.
 sheet('wk_pallbearer', { group: 'foe', file: import.meta.url, hook: 'wk_pallbearer', ...spriteSheet(pallbearerSprite, { rest: 8, awaken: 8, cry: 8, sink: 8 }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_pallbearer', (e) => pallbearerPose(e));

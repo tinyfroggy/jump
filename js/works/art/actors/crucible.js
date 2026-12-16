@@ -3,6 +3,7 @@
 // greatsword carries a molten slag core. Built with sculpt.js (chamfer distance-field 3D shading,
 // Bayer-4 dithering, 2.5D banking, and crisp B3 ink outlines).
 // Presentation only: never touches simulation state or Math.random.
+import { registerActorPose } from '../../../entities/hitboxes.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { FOES, sheet, spriteSheet } from '../actors.js';
 import { ink, gold, milk, fire, ice, put, box } from '../astra/cast.js';
@@ -1063,3 +1064,6 @@ function warmCrucibleExtra(state, i) {
   if (state !== 'recover') { crucibleSprite(state, i, false, true); crucibleSprite(state, i, true, true); }
 }
 sheet('wk_crucible', { group: 'foe', file: import.meta.url, hook: 'wk_crucible', ...spriteSheet((s, i) => crucibleSprite(s, i), FRAME_COUNTS, { anchor: { x: AX, y: AY, base: 'feet' }, warmExtra: warmCrucibleExtra }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_crucible', (e) => cruciblePose(e));

@@ -27,6 +27,7 @@
 // (the chest the player may strike) is the book flung open, the face split across both covers, on
 // the heart of the ledger, lined with ice. Hurt is the shared milk flash; transition and dying
 // convulse with rolled eyes; dead is the closed book gone to ash.
+import { registerActorPose } from '../../../../entities/hitboxes.js';
 import { BOSSES, FRAMES, onInit, sheet, listSheet, span } from '../../actors.js';
 import { flicker } from '../../../../core/flash.js';
 import { wrapIndex } from '../../../../core/frames.js';
@@ -424,3 +425,6 @@ const CLERK_EYES = ['shut', 'look', 'hot', 'roll'];
 sheet('clerk', { group: 'boss', file: import.meta.url, hook: 'clerk', ...listSheet(() => R && [1, 2, 3].flatMap(ph => [...CLERK_EYES.map(e => R.closed[ph][e]), R.open[ph], ...R.flash[ph]]).concat([R.dead, ...R.quill]), {
   phase1: span(0, 6), phase2: span(7, 13), phase3: span(14, 20), dead: [21], quill: [22, 23, 24],
 }, { anchor: { x: 50, y: 50, base: 'center' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('clerk', (e, world) => clerkPose(e.boss, (world && world.t) || 0));

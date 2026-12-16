@@ -1,7 +1,7 @@
 // The hero's drawing state (pose clock, landing/take-off stamps, locked facing), stamped by the
 // simulation step (ANIM-3) and read by both the hero drawing and the combat hurtbox. Presentation
 // only: it never changes the player or the simulation.
-import { onSimStep } from '../../../core/step-hooks.js';
+import { onSimStep } from '../core/step-hooks.js';
 
 const HERO_TRACK = { hero: null };
 export function resetHeroTrack() { HERO_TRACK.hero = null; }

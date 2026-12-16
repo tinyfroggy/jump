@@ -1,4 +1,5 @@
 // Marrow Cantor. A reliquary organ grown through the shoulders of its player.
+import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, sheet, spriteSheet } from '../actors.js';
 import { paint, put, box, cord, P, ink } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
@@ -239,3 +240,6 @@ FOES.wk_cantor.dead = (g, e, world, t, { deadT }) => {
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 sheet('wk_cantor', { group: 'foe', file: import.meta.url, hook: 'wk_cantor', ...spriteSheet(cantorSprite, { watch: 8, chant: 8, release: 8, rest: 8 }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_cantor', (e) => cantorPose(e));

@@ -4,9 +4,9 @@
 // brace poses last BRACE, long enough that a frame drawn at 30 fps or faster always shows them.
 // A sword press dashes and cuts at once: the cut owns the body while the slash runs (the dash's
 // motion and ghosts still show it), so the three cut frames play in full (ANIM-6).
-import { ENV_OPTS } from '../../../env/env.js';
-import { SWORD } from '../../../tuning.js';
-import { clampIndex, wrapIndex, loopFrame, onceFrame, MIN_POSE_TIME } from '../../../core/frames.js';
+import { ENV_OPTS } from '../env/env.js';
+import { SWORD } from '../tuning.js';
+import { clampIndex, wrapIndex, loopFrame, onceFrame, MIN_POSE_TIME } from '../core/frames.js';
 
 export const POSES = {
   idle: 8, run: 8, push: 1, jump: 2, apex: 1, fall: 2, land: 1, recover: 1, wall: 2, hook: 2,

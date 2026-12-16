@@ -9,6 +9,7 @@
 //   4. Map-cached composite canvases (plus cached milk-white hit-flash silhouettes)
 //   5. Lightweight per-frame overlays: solid rotating bronze astrolabe halo, furnace vents,
 //      recessed furnace-lens / exposed ice-blue cooling core, and sinuous cooling steam plumes.
+import { registerActorPose } from '../../../entities/hitboxes.js';
 import { makeCanvas } from '../../../core/art.js';
 import { FOES, sheet, spriteSheet } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
@@ -982,3 +983,6 @@ FOES.wk_oculist.dead = (g, e, world, t, life) => {
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 // One frame per bank angle (0 = banked left, 3 = level, 6 = banked right).
 sheet('wk_oculist', { group: 'foe', file: import.meta.url, hook: 'wk_oculist', ...spriteSheet((s, i) => oculistSprite(s, i), { hover: BANK_COUNT, warn: BANK_COUNT, attack: BANK_COUNT, recover: BANK_COUNT }, { anchor: { x: SCX, y: SCY, base: 'center' }, warmExtra: (s, i) => bakeComposite(s, i, true) }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_oculist', (e) => oculistPose(e));

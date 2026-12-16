@@ -1,4 +1,5 @@
 // The Spindle Weaver. A porcelain-masked arachnid reliquary that weaves three-lane needle volleys.
+import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
 import { paint, paintPad, put, box, cord, P, ink, ice } from '../astra/cast.js';
 import { drawSprite } from '../../../core/art.js';
@@ -538,3 +539,6 @@ FOES.wk_spindle.dead = (g, e, world, t, { deadT }) => {
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 sheet('wk_spindle', { group: 'foe', file: import.meta.url, hook: 'wk_spindle', ...spriteSheet(spindleSprite, { watch: 8, weave: 8, aim: 8, volley: 8, spent: 8 }, { anchor: { x: 48, y: 44, base: 'center' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_spindle', (e) => spindlePose(e));

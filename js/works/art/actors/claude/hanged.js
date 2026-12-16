@@ -16,6 +16,7 @@
 // eyes (milk) and the seam brightens to milk: a burst now will throw you. States: breathe (4
 // swell levels), ready (in reach), hurt (milk flash). Dead/regrowing is not drawable (renderEnemy
 // skips dead foes): see the hook request in dist/mv04/notes/actors.md.
+import { registerActorPose } from '../../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../../actors.js';
 import { P, paintPad, flashed, put, box, ink, gold, milk } from '../kit.js';
 import { clampIndex } from '../../../../core/frames.js';
@@ -116,3 +117,6 @@ FOES.wk_hanged = (g, e, world) => {
 
 // The sprite sheet for the art tools (SHEETS in ../../actors.js).
 sheet('wk_hanged', { group: 'foe', file: import.meta.url, hook: 'wk_hanged', ...listSheet(() => F && [...F.idle, ...F.ready, F.hurt], { idle: span(0, 3), ready: span(4, 7), hurt: [8] }, { anchor: { x: 14, y: 20, base: 'center' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_hanged', (e) => hangedPose(e));

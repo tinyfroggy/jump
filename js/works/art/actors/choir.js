@@ -1,4 +1,5 @@
 // Three shift callers bricked into a single riot shield. The bearer is the fourth.
+import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
 import { FOES as rules } from '../../../chapter/enemy-tuning.js';
 import { ENV_OPTS } from '../../../env/env.js';
@@ -66,3 +67,6 @@ onInit(() => {
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 sheet('wk_choir', { group: 'foe', file: import.meta.url, hook: 'wk_choir', ...listSheet(() => frames, { advance: span(0, 7), look: [8, 9], clang: [10], yank: [11], hit: ['hit'] }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_choir', (e, world) => choirPose(e, world));

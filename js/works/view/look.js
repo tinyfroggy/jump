@@ -14,7 +14,7 @@
 import { ART, makeCanvas } from '../../core/art.js';
 import { ENV_OPTS } from '../../env/env.js';
 import { onSimStep } from '../../core/step-hooks.js';
-import { trackHero, heroState, resetHeroTrack } from '../art/actors/hero-state.js';
+import { trackHero, heroState, resetHeroTrack } from '../../entities/hero-state.js';
 export { trackHero, heroState };
 import * as B3 from '../b3/b3.js';
 import { ROOM_ART } from '../art/rooms/index.js';

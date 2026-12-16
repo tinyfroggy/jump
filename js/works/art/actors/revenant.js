@@ -21,6 +21,7 @@
 //   10 aim (cross lens)  11 beam (lens blazing, recoil)  12 hurt
 // The weapon: a great cleaver about as long as the machine is tall, riveted plates, a toothed back
 // and an ember channel that goes milk-hot as it swings.
+import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
 import { paint, paintPad, P, poses, show, remains } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
@@ -576,3 +577,6 @@ onInit(() => {
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 const cut = c => [...CUT_FRAMES[c].wind, ...CUT_FRAMES[c].swing, ...CUT_FRAMES[c].after];
 sheet('wk_revenant', { group: 'foe', file: import.meta.url, hook: 'wk_revenant', ...listSheet(() => frames, { walk: span(0, 3), all: span(0, FRAMES - 1), cleave: cut('cleave'), rise: cut('rise'), thrust: cut('thrust'), sweep: cut('sweep'), rend: cut('rend'), hit: ['hit'] }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_revenant', (e) => revenantSheetPose(e));

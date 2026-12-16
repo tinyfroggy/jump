@@ -2,6 +2,7 @@
 // A four-armed Intake reliquary penitent carrying a bone-and-iron sorting hopper on its hunched
 // shoulders. Its upper gaunt flesh-arms echo A6's giant hopper hands, wrenching blazing skull-relics
 // from its back-chute to hurl in a three-arc volley while its lower arms brace a branded iron crook.
+import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
 import { paint, paintPad, put, box, cord, P, ink, ice } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
@@ -556,3 +557,6 @@ FOES.wk_kiln.dead = (g, e, world, t, { deadT }) => {
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 sheet('wk_kiln', { group: 'foe', file: import.meta.url, hook: 'wk_kiln', ...spriteSheet(kilnSprite, { watch: 8, scuttle: 8, stoker: 8, erupt: 8, vent: 8 }, { anchor: { x: 52, y: 85, base: 'feet' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_kiln', (e) => kilnPose(e));

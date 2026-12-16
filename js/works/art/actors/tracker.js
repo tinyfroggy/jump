@@ -1,4 +1,5 @@
 // At rest the ear unfurls to listen. The rim folds backwards in pursuit.
+import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { paint, P, poses, show, remains } from '../astra/cast.js';
@@ -68,3 +69,6 @@ onInit(() => {
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 sheet('wk_tracker', { group: 'foe', file: import.meta.url, hook: 'wk_tracker', ...listSheet(() => frames, { idle: span(0, 7), chase: span(8, 15), shut: [16], hit: ['hit'] }, { anchor: { x: 24, y: 22, base: 'center' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_tracker', (e, world) => trackerSheetPose(e, world));

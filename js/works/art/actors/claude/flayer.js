@@ -11,6 +11,7 @@
 // Frames (40x36, the face's centre = the body's centre):
 //   beat 0-3 (the skin flexes, the crossbar beats)  stare  lunge (folded back, mouth torn open)
 //   spent (sagging, eyes out)  needles (the crossbar spread, the rib tips lit)  hurt (milk flash)
+import { registerActorPose } from '../../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../../actors.js';
 import { P, paintPad, flashed, put, box, ink } from '../kit.js';
 import { wrapIndex } from '../../../../core/frames.js';
@@ -137,3 +138,6 @@ FOES.wk_flayer = (g, e, world) => {
 
 // The sprite sheet for the art tools (SHEETS in ../../actors.js).
 sheet('wk_flayer', { group: 'foe', file: import.meta.url, hook: 'wk_flayer', ...listSheet(() => F && [...F.beat, ...F.stare, F.lunge, F.spent, ...F.needles, F.hurt], { beat: span(0, 3), stare: span(4, 5), lunge: [6], spent: [7], needles: span(8, 9), hurt: [10] }, { anchor: { x: 20, y: 18, base: 'center' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_flayer', (e) => flayerPose(e));

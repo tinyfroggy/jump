@@ -1,4 +1,5 @@
 // The Carrier (a, wk_carrier): a harmless launcher. Pop it with the sword and the burst throws you.
+import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
 import { FOES as rules } from '../../../chapter/enemy-tuning.js';
 import { ENV_OPTS } from '../../../env/env.js';
@@ -67,3 +68,6 @@ onInit(() => {
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 sheet('wk_carrier', { group: 'foe', file: import.meta.url, hook: 'wk_carrier', ...listSheet(() => frames, { breathe: span(0, 3), ready: span(4, 7), hit: ['hit'] }, { anchor: { x: 16, y: 16, base: 'center' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_carrier', (e, world) => carrierPose(e, world));

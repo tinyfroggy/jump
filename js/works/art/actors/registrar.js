@@ -1,5 +1,6 @@
 // The appeals desk. Two clerks read the same eye, each turning the other one's
 // pages. Their filing hands unfold with the binding and finally let go.
+import { registerActorPose } from '../../../entities/hitboxes.js';
 import { BOSSES, FRAMES, onInit, sheet, listSheet, span } from '../actors.js';
 import { REG, curtainBeams, scanGap, bandOf } from '../../bosses/registrar.js';
 import { ENV_OPTS } from '../../../env/env.js';
@@ -267,3 +268,6 @@ function press(g, A, y, a) {
 sheet('registrar', { group: 'boss', file: import.meta.url, hook: 'registrar', ...listSheet(() => R.core.flash && [...R.wings[1], ...R.wings[2], ...R.wings[3], R.core.shut, R.core.look, R.core.hot, R.core.open, R.core.dead, R.core.flash, ...R.faces], {
   wings1: span(0, 2), wings2: span(3, 5), wings3: span(6, 8), core: span(9, 14), faces: [15, 16],
 }, { anchor: { x: 24, y: 24, base: 'center' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('registrar', (e, world) => registrarPose(e.boss, (world && world.t) || 0));

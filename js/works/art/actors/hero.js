@@ -14,7 +14,7 @@ import { paint, flashed, put, box } from '../astra/cast.js';
 import { heroLocator } from '../../b3/b3.js';
 import { SWORD } from '../../../tuning.js';
 import { clampIndex, wrapIndex, loopFrame, onceFrame } from '../../../core/frames.js';
-import { POSES, BRACE, choose } from './hero-pose.js';
+import { POSES, BRACE, choose } from '../../../entities/hero-pose.js';
 export { POSES, BRACE, choose };
 
 import { ink, milk, ice } from '../../../core/palette.js';
@@ -414,7 +414,7 @@ const fxOff = () => ENV_OPTS.reduceMotion || ENV_OPTS.particles === 'off' || ENV
 // A repeatable hash of a time step and a salt (no Math.random in drawing).
 const hash = (n, s) => { let v = (n * 374761393 + s * 668265263) | 0; v = (v ^ (v >>> 13)) * 1274126177; return ((v ^ (v >>> 16)) >>> 0) / 4294967296; };
 
-// choose (which baked frame the hero state shows) lives in ./hero-pose.js so the combat hurtbox
+// choose (which baked frame the hero state shows) lives in js/entities/hero-pose.js so the combat hurtbox
 // reads the same pose and frame as the drawing.
 
 // Small live effects around the baked frame.
