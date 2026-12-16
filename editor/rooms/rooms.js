@@ -16,6 +16,7 @@ import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds,
 import { startIcons, infoTip, icon as uiIcon } from '../shared/icons.js';
 import { mergeWork } from '../shared/merge.js';
 import { wallBetween, moveRoom, whyNotHere, shiftedRects, deleteRoomData } from './room-move.js';
+import { setOverrideMap, roomDataSnapshot, roomContentDirty } from './room-edits.js';
 import { COLLAPSED_GROUPS_KEY, filterBrushGroups, glyphSpriteName, parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel } from './brush-palette.js';
 import { resizeRoom, resizeWhy, cutOffContent, outsideScenery } from './room-resize.js';
 import { attachWorldMap } from './world-map.js';
@@ -42,6 +43,7 @@ const savedNew = new Set(); // new rooms already in the generated maps (saved)
 let cur = null;             // { id, isNew, grid: [[ch]], w, h, cells, hist, redo }
 const open = {};            // per-room editing state, kept while switching rooms
 let dirty = false;
+let savedSnapshot = ''; // roomDataSnapshot() at the last load or save; dirty = content differs
 let brush = '#', brushBlock = null, tool = 'pencil', brushSize = 1, showGrid = true;
 let brushQuery = ''; // the brush search box's text (filterBrushGroups in brush-palette.js)
 const collapsedGroups = (() => { try { return parseCollapsedGroups(localStorage.getItem(COLLAPSED_GROUPS_KEY)); } catch { return new Set(); } })();
@@ -369,16 +371,21 @@ function commit() {
     const r = data.rooms[cur.id];
     r.map = map;
     r.params = syncPieceParams(r.params, map).params; // one setting per NPC, gun, module and lore plate
-  } else if (map.join('\n') === (MAPS[cur.id] || []).join('\n') && !(data.overrides[cur.id])) return;
-  else data.overrides[cur.id] = { ...(data.overrides[cur.id] || {}), map };
+  } else {
+    // A shipped room back at the shipped map has no change to store: drop the map claim (keeping
+    // any params-only override), so undo leaves no redundant override behind (ROOMDATA-2).
+    setOverrideMap(data.overrides, cur.id, map, MAPS[cur.id] || []);
+  }
   setDirty(true);
   renderParams();
   if (data.rooms[cur.id] && (data.rooms[cur.id].start || data.rooms[cur.id].boss)) renderProps(); // the Goal and boss hints follow what is painted
 }
-let auto = null, edits = 0;
+let auto = null;
 let liveChecks = null, saveCalls = 0; // live problem checks (editor/rooms/live-checks.js); saves in flight
+const roomSnapshot = () => roomDataSnapshot(data);
 function setDirty(v) {
-  dirty = v; if (v) edits++;
+  if (v) v = roomContentDirty(savedSnapshot, data, cur, MAPS); // unsaved only when the content differs from the last save (ROOMDATA-2)
+  dirty = v;
   guideSoon();
   $('#state').innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>';
   if (v && auto) auto.poke();
@@ -406,7 +413,8 @@ function restore(from, to) {
   doorDrag = null; doorGhostAdd = null;
   if (sel >= ((sc && sc.items) || []).length) sel = -1;
   for (let r = 0; r < cur.h; r++) for (let c = 0; c < cur.w; c++) paintTile(lg, cur.grid[r][c], c * T, r * T, c, r);
-  setDirty(true); commit(); renderArt(); renderProps(); renderDoors(); drawMap(); draw();
+  commit(); // updates the override (or drops it) and recomputes dirty from content (ROOMDATA-2)
+  renderArt(); renderProps(); renderDoors(); drawMap(); draw();
 }
 function setTile(c, r, ch, block = null) {
   if (c < 0 || r < 0 || c >= cur.w || r >= cur.h || !inCells(c, r)) return;
@@ -1499,9 +1507,10 @@ function deleteRoom(id) {
 function revert(id) {
   if (!confirm(`Throw away your changes to ${id}? It goes back to the shipped map when you save.`)) return;
   delete data.overrides[id]; delete open[id];
-  setDirty(true);
   openRoom(id);
-  toast('Reverted. Save to apply.');
+  setDirty(true);
+  refreshUi();
+  toast(dirty ? 'Reverted. Save to apply.' : 'Reverted to the shipped map.');
 }
 
 // --- save, validate, play-test, files ------------------------------------------------------------
@@ -1533,9 +1542,9 @@ async function validate() {
 // Save; a manual save reloads the page so the maps and doors come back from the build. An
 // auto-save keeps working in place (the editor works from its own data, so nothing goes stale).
 async function save(isAuto) {
-  const mark = edits;
   $('#msg').textContent = isAuto ? 'Auto-saving…' : 'Saving…';
   const sections = mine();
+  const sentSnapshot = roomSnapshot(); // what this save actually contains; edits during the request stay unsaved
   saveCalls++;
   let r;
   try { r = await saveSections(sections); } finally { saveCalls--; }
@@ -1543,7 +1552,8 @@ async function save(isAuto) {
   etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
   showResult(r, isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : 'Saved into the game.');
   if (r.ok) {
-    setDirty(edits !== mark);
+    savedSnapshot = sentSnapshot;
+    setDirty(true); // now compares the current content with the snapshot that was just saved
     // While the play panel is open the editor must stay put (undo history, view, the game):
     // no page reload, and the game reloads at the same room instead (hot reload, debounced).
     if (playPanel.isOpen()) playPanel.notifySaved();
@@ -2120,6 +2130,7 @@ async function boot() {
   startIcons();
   startTracking('rooms', () => ({ room: cur && cur.id, mode }));
   [data, SPR] = await Promise.all([loadData(), loadGameSprites()]);
+  savedSnapshot = roomSnapshot();
   for (const id of Object.keys(data.rooms)) if (MAPS[id]) savedNew.add(id);
   initPlayData({ roomId: () => cur && cur.id, tileAt: (c, r) => (cur && cur.grid[r] ? cur.grid[r][c] : undefined), redraw: () => { draw(); drawMap(); }, openRoom: id => openRoom(id) }); // play data overlay (editor/rooms/play-data.js)
   buildTools();
