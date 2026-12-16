@@ -1536,7 +1536,13 @@ async function validate() {
   let r;
   try { r = await saveSections(sections, { check: true }); } finally { saveCalls--; }
   if (liveChecks) liveChecks.applyResult(r, liveChecks.fingerprint(sections));
-  showResult(r, 'All checks passed. Save to put it in the game.');
+  const okText = 'All checks passed. Save to put it in the game.';
+  showResult(r, okText);
+  // The Checks panel is below the fold in a normal window: scroll its result into view and mirror
+  // the outcome in a toast so clicking Validate always answers visibly (ROOMDATA-6).
+  const errors = (r.errors || []).length;
+  toast(r.ok ? okText : `Checks found ${errors || 1} problem${errors === 1 ? '' : 's'} — see the Checks panel.`, 4500);
+  $('#msg').scrollIntoView({ block: 'nearest', inline: 'nearest' });
   return r.ok;
 }
 // Save; a manual save reloads the page so the maps and doors come back from the build. An

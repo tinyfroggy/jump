@@ -3,14 +3,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { setOverrideMap, sameMapRows, roomDataSnapshot, roomContentDirty } from '../../editor/rooms/room-edits.js';
 
 const SHIPPED = ['###', '#.#', '###'];
 const PAINTED = ['###', '#..', '###'];
 const gridOf = rows => rows.map(l => [...l]);
 const data = () => ({ version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} });
 
-test('ROOMDATA-2: painting a shipped room stores the override; painting it back drops it', () => {
+test('ROOMDATA-2: painting a shipped room stores the override; painting it back drops it', async () => {
+  const { setOverrideMap, roomDataSnapshot, roomContentDirty } = await import('../../editor/rooms/room-edits.js');
   const d = data();
   const saved = roomDataSnapshot(d);
   const cur = { id: 'A1', isNew: false, grid: gridOf(PAINTED) };
@@ -28,7 +28,8 @@ test('ROOMDATA-2: painting a shipped room stores the override; painting it back 
   assert.equal(roomContentDirty(saved, d, cur, { A1: SHIPPED }), false);
 });
 
-test('ROOMDATA-2: a params-only override survives when the map returns to the shipped map', () => {
+test('ROOMDATA-2: a params-only override survives when the map returns to the shipped map', async () => {
+  const { setOverrideMap, roomDataSnapshot, roomContentDirty } = await import('../../editor/rooms/room-edits.js');
   for (const params of [{ S: ['a sign'] }, { j: [{ to: 'A7' }], g: ['pistol'] }]) {
     const d = data();
     d.overrides.A1 = { map: PAINTED, params };
@@ -49,7 +50,8 @@ test('ROOMDATA-2: a params-only override survives when the map returns to the sh
   assert.equal(roomContentDirty(roomDataSnapshot(d), d, { id: 'A1', isNew: false, grid: gridOf(SHIPPED) }, { A1: SHIPPED }), false);
 });
 
-test('ROOMDATA-2: undo to an older saved override is still unsaved; differing maps and key order compare correctly', () => {
+test('ROOMDATA-2: undo to an older saved override is still unsaved; differing maps and key order compare correctly', async () => {
+  const { setOverrideMap, sameMapRows, roomDataSnapshot, roomContentDirty } = await import('../../editor/rooms/room-edits.js');
   const d = data();
   d.overrides.A1 = { map: PAINTED };
   const savedWithOverride = roomDataSnapshot(d);
@@ -78,4 +80,12 @@ test('ROOMDATA-2: the Room editor wires the helper into commit, undo, revert and
   assert.doesNotMatch(restore, /setDirty\(true\)/, 'undo recomputes dirty in commit instead of forcing unsaved');
   const revert = src.slice(src.indexOf('function revert(id)'), src.indexOf('// --- save, validate'));
   assert.match(revert, /openRoom\(id\);\s*setDirty\(true\);/, 'revert recomputes dirty once the shipped map is open');
+});
+
+test('ROOMDATA-6: Validate mirrors its result in a toast and scrolls the Checks result into view', () => {
+  const src = readFileSync(new URL('../../editor/rooms/rooms.js', import.meta.url), 'utf8');
+  const validate = src.slice(src.indexOf('async function validate()'), src.indexOf('// Save; a manual save'));
+  assert.match(validate, /showResult\(r, okText\)/);
+  assert.match(validate, /toast\(r\.ok \? okText : `Checks found \$\{errors \|\| 1\} problem/, 'Validate mirrors its result in a toast');
+  assert.match(validate, /\$\('#msg'\)\.scrollIntoView\(\{ block: 'nearest'/, 'Validate scrolls the Checks result into view');
 });
