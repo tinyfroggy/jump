@@ -131,7 +131,8 @@ const cellOf = (p, level) => {
 };
 const liveBroken = (w) => new Set(w.level.cracked.filter(x => x.broken).map(x => x.r * w.level.cols + x.c));
 
-// Yields once per simulation step (the driver steps the game between yields).
+// Yields once per simulation step in step-decided runs; in frame-decided runs it resumes once
+// per drawn frame (k fixed steps) — see waitSteps below.
 function* botMain(ctx) {
   const { sim, drv, goals, log } = ctx, w = sim.world, run = () => w.works, p = w.player;
   const items = () => [...run().guns, ...(run().hook.owned ? ['hook'] : [])];
@@ -151,6 +152,11 @@ function* botMain(ctx) {
   let lastAliveRoom = null;
   const tr = ctx.trace;
   const now = () => sim.steps;
+  // Waits n simulation steps. In frame-decided mode the generator resumes once per drawn frame
+  // (k fixed steps), so a bare `yield` is k steps; counting yields as steps made every combat and
+  // settle delay run k times too long (NEW-gameplay-1: 30 Hz/jitter bots took extra hits in C5).
+  // Measuring against now() keeps one-step yields identical in step-decided mode.
+  function* waitSteps(n) { const t0 = now(); while (now() - t0 < n) yield; }
   let stuck = 0;
 
   // waits out dialogs, scenes and fades (skipping text)
@@ -166,7 +172,8 @@ function* botMain(ctx) {
   }
   function* waitLand(max = 900) {
     drv.releaseAll();
-    for (let i = 0; i < max && !(p.grounded && !p.ability); i++) { if (run().ui || run().fade) return; yield; }
+    const t0 = now();
+    while (now() - t0 < max && !(p.grounded && !p.ability)) { if (run().ui || run().fade) return; yield; }
   }
   // walks so the body center reaches x (tol px) and stops (|vx| < vtol)
   // after coming up through a floor opening the game throws the body upward (vy <= -320) inside
@@ -178,7 +185,8 @@ function* botMain(ctx) {
     for (const a of ['fire', 'sword', 'release', 'interact']) drv.release(a);
     if (ctx.verbose) log(`    steer from ${(p.x + p.w / 2).toFixed(1)},${(p.y + p.h).toFixed(1)} vy ${p.vy.toFixed(0)} to entry ${e.x},${e.bottom}`);
     let dj = false;
-    for (let i = 0; i < 600 && !(p.grounded && !p.ability); i++) {
+    const t0 = now();
+    while (now() - t0 < 600 && !(p.grounded && !p.ability)) {
       if (run().ui || run().fade) return;
       const dx = e.x - (p.x + p.w / 2);
       drv.release(dx > 0 ? 'left' : 'right');
@@ -191,7 +199,8 @@ function* botMain(ctx) {
   }
   function* walkTo(x, tol = 3, vtol = 8, max = 600) {
     const room = run().roomId;
-    for (let i = 0; i < max; i++) {
+    const t0 = now();
+    while (now() - t0 < max) {
       if (run().roomId !== room || run().fade || run().ui) return false;
       const cx = p.x + p.w / 2, dx = x - cx, v = p.vx;
       if (Math.abs(dx) <= tol && Math.abs(v) <= vtol) { drv.release('left'); drv.release('right'); return true; }
@@ -240,12 +249,13 @@ function* botMain(ctx) {
     drv.hold(dir > 0 ? 'right' : 'left');
     drv.press('jump');
     let dj = false;
-    for (let i = 0; i < 300; i++) {
+    const t0 = now();
+    while (now() - t0 < 300) {
       if (run().roomId !== startRoom || run().fade || run().ui) break;
       if (p.vy >= 0 && !dj) drv.release('jump');
       if (!dj && p.vy > 0 && p.airJumps > 0) { drv.press('jump'); dj = true; }
       yield;
-      if (dj && p.grounded && !p.ability && i > 10) break;
+      if (dj && p.grounded && !p.ability && now() - t0 > 10) break;
     }
     drv.releaseAll();
     yield* waitLand();
@@ -281,7 +291,7 @@ function* botMain(ctx) {
       drv.press('sword');
       yield;
       drv.release('sword');
-      for (let i = 0; i < 18; i++) yield;
+      yield* waitSteps(18);
       tr.attacks++;
       yield* waitLand(240);
       noteAttack(foe, hp0);
@@ -298,14 +308,14 @@ function* botMain(ctx) {
       let fc = center(e);
       drv.aim(fc.x - c.x, fc.y - c.y);
       drv.press('jump');
-      for (let i = 0; i < 6; i++) yield;
+      yield* waitSteps(6);
       fc = center(e);
       drv.aim(fc.x - c.x, fc.y - c.y);
       drv.press('sword');
       yield;
       drv.release('sword');
       drv.release('jump');
-      for (let i = 0; i < 12; i++) yield;
+      yield* waitSteps(12);
       tr.attacks++;
       yield* waitLand(240);
       noteAttack(e, hp0);
@@ -341,7 +351,7 @@ function* botMain(ctx) {
     drv.press('fire');
     yield;
     drv.release('fire');
-    for (let i = 0; i < 6; i++) yield;
+    yield* waitSteps(6);
     tr.attacks++;
     yield* waitLand(240);
     noteAttack(target, hp0);
@@ -372,15 +382,15 @@ function* botMain(ctx) {
       if (!p.grounded) { yield* waitLand(); continue; }
       const it = run().prompt;
       if (it && it.kind === 'rest') {
-        drv.releaseAll(); drv.tap('interact'); yield; yield;
+        drv.releaseAll(); drv.tap('interact'); yield* waitSteps(2);
         didRest = !!(run().rest && run().rest.room === room);
-        for (let i = 0; i < 200 && run().ui; i++) yield;
+        { const t0 = now(); while (now() - t0 < 200 && run().ui) yield; }
         yield* calm();
         continue;
       }
       if (Math.abs(ent.x - center(p).x) < 48 && Math.abs(ent.bottom - (p.y + p.h)) < 4) { yield* walkTo(ent.x, 2, 4, 400); continue; }
       const res = yield* move(goal);
-      if (res === 'noplan') { if (++noplans > 3) break; for (let i = 0; i < 30; i++) yield; }
+      if (res === 'noplan') { if (++noplans > 3) break; yield* waitSteps(30); }
     }
     const ok = didRest;
     ctx.goalDone = saved;
@@ -474,7 +484,7 @@ function* botMain(ctx) {
       // a one-decision nudge moves about accel*(k*STEP)^2/2 + friction tail: the reachable precision
       const k = ctx.k || 1, tol = Math.max(0.2, 0.06 * k * k);
       if (!(yield* walkTo(x0, tol, 0.3, 900))) return false;
-      for (let i = 0; i < 2; i++) yield; // settle one step like the capture
+      yield* waitSteps(2); // settle two steps like the capture
       return Math.abs(p.x + p.w / 2 - x0) <= tol + 0.3 && p.grounded;
     }
     // run / walk-off: run up from behind and start when the center crosses the start x
@@ -488,7 +498,7 @@ function* botMain(ctx) {
     if (k > 1 && tries > 0 && behindFree) back -= s * ((tries * 0.37 * k) % (k * 0.92));
     if (!(yield* walkTo(back, 1, 2, 600))) return false;
     drv.hold(s > 0 ? 'right' : 'left');
-    for (let i = 0; i < 120; i++) {
+    { const t0 = now(); while (now() - t0 < 120) {
       const d = s * (p.x + p.w / 2 - xs), k = ctx.k || 1;
       if (d >= 0) return true;
       // deciding once per frame (k steps): start on the frame boundary nearest the start x, not
@@ -497,7 +507,7 @@ function* botMain(ctx) {
       yield;
       if (run().fade || run().ui) return false;
       if (kind === 'run' && !p.grounded) return false;
-    }
+    } }
     return false;
   }
 
@@ -510,13 +520,13 @@ function* botMain(ctx) {
     const a = w.arsenal, H = run().hook;
     const need = new Set(), needHook = !!f && f.plan.some(([, x]) => x === 'hook');
     if (f) for (const [, x] of f.plan) { const m = /^(?:fire|hold):(\w+):/.exec(x); if (m) need.add(m[1]); }
-    for (let i = 0; i < max; i++) {
+    { const t0 = now(); while (now() - t0 < max) {
       const full = [...need].every(id => !(p.chargeMax[id] > 0) || p.charges[id] >= p.chargeMax[id]);
       const cds = [...need].every(id => !(a.cd && a.cd[id] > 1e-6));
       if (w.sword.cooldown <= 1e-6 && full && cds && p.airJumps >= MOVE.airJumps && !(needHook && H.owned && (H.spent || H.st.hook || H.cd > 0))) return true;
       if (run().fade || run().ui || !p.grounded) return false;
       yield;
-    }
+    } }
     return false;
   }
 
@@ -533,9 +543,19 @@ function* botMain(ctx) {
   function* move(goal) {
     const room = run().roomId, cell = cellOf(p, w.level);
     const pen = (e) => banned.get(`${room}|${cell}|${e.tid}|${e.traj}`) || 0;
+    const foeNear = (c, r) => {
+      if (!ctx.frameMode || (ctx.maxFrameK || 1) <= 1) return 0;
+      const fx = c * T + T / 2, fy = r * T + T / 2;
+      let n = 0;
+      for (const e of w.enemies) if (!e.dead && e.hp > 0 && Math.hypot(e.x + e.w / 2 - fx, e.y + e.h / 2 - fy) < 42) n++;
+      return n;
+    };
     const cost = (e, k, c0, r0) => {
       let x = defaultCost(e, k, c0, r0);
       if (e.tid >= 0) x += 40 * (banned.get(`${room}|${c0},${r0}|${e.tid}|${e.traj}`) || 0);
+      // Frame-decided input lands up to one frame late; keep off cells next to live foes so an
+      // off-nominal landing is not right inside an enemy (NEW-gameplay-1).
+      if (e.ok === R.O_NODE) x += 6 * foeNear(e.c, e.r);
       return x;
     };
     void pen;
@@ -553,7 +573,7 @@ function* botMain(ctx) {
             const x = cracks.find(q => Math.abs(q.c - cell[0]) <= 1 && q.r >= cell[1] - 1 && q.r <= cell[1]);
             drv.aim((x.c + 0.5) * T - center(p).x, (x.r + 0.5) * T - center(p).y);
             drv.press('sword'); yield; drv.release('sword');
-            for (let i = 0; i < 30; i++) yield;
+            yield* waitSteps(30);
             tr.cracks++;
             yield* waitLand(240);
             return 'slash';
@@ -581,11 +601,11 @@ function* botMain(ctx) {
       const e = steps[j].edge;
       if (e.ok === R.O_EXIT) {
         drv.hold(e.c > cell[0] ? 'right' : 'left');
-        for (let i = 0; i < 240 && run().roomId === room; i++) yield;
+        { const t0 = now(); while (now() - t0 < 240 && run().roomId === room) yield; }
         drv.releaseAll();
         return 'exit';
       }
-      for (let i = 0; i < 30; i++) yield;
+      yield* waitSteps(30);
       return 'touch';
     }
     if (j >= steps.length) return 'walked';
@@ -606,7 +626,7 @@ function* botMain(ctx) {
       // starts from a free body on the wall)
       if (res === 'wall') {
         const side = s2.edge.a === NWR ? 'touchR' : 'touchL';
-        for (let q = 0; q < 30 && p.ability && p[side] && !p.grounded; q++) { drv.release('sword'); drv.release('fire'); yield; }
+        { const t0 = now(); while (now() - t0 < 30 && p.ability && p[side] && !p.grounded) { drv.release('sword'); drv.release('fire'); yield; } }
         if (!p[side] || p.grounded) break;
       }
       k++;
@@ -698,7 +718,7 @@ function* botMain(ctx) {
           const n = (detourNoplan.get(sub.text) || 0) + 1;
           detourNoplan.set(sub.text, n);
           if (n >= 2) badExits.set(sub.text, run().flags.size);
-          for (let i = 0; i < 30; i++) yield;
+          yield* waitSteps(30);
         } else detourNoplan.delete(sub.text);
         // RB-2: an exit whose moves stop making progress toward its door (the B5 shaft hook
         // moves kept landing back at their start cell) is as unusable as a no-plan exit:
@@ -735,8 +755,8 @@ function* botMain(ctx) {
         const it = run().prompt, ent = goalEnt(goal, w);
         const want = goal.kind === 'use' ? goal.what : goal.kind;
         if (it && it.kind === want && (goal.kind !== 'lever' || it.ent.flag === goal.flag)) {
-          drv.releaseAll(); drv.tap('interact'); yield; yield;
-          for (let i = 0; i < 200 && !ctx.goalDone() && !run().ui; i++) yield;
+          drv.releaseAll(); drv.tap('interact'); yield* waitSteps(2);
+          { const t0 = now(); while (now() - t0 < 200 && !ctx.goalDone() && !run().ui) yield; }
           yield* calm();
           continue;
         }
@@ -749,7 +769,7 @@ function* botMain(ctx) {
       }
       const res = yield* move(goal);
       moves++;
-      if (res === 'noplan') { noplan++; if (noplan > 3) { tr.result = `no plan in ${run().roomId} at ${cellOf(p, w.level)} for ${gs}`; return; } for (let i = 0; i < 30; i++) yield; } else noplan = 0;
+      if (res === 'noplan') { noplan++; if (noplan > 3) { tr.result = `no plan in ${run().roomId} at ${cellOf(p, w.level)} for ${gs}`; return; } yield* waitSteps(30); } else noplan = 0;
       // A death sends the bot back to its last rest: the walk back is not a failed attempt, so the
       // move budget starts again (at most 4 deaths per goal).
       if (run().deaths !== deathsSeen) { deathsSeen = run().deaths; moves = 0; }
@@ -873,7 +893,7 @@ async function runRouteSeeded(name, opts) {
   // per-goal time budget: climbing B1 from its floor with pistol fights and the walk back
   // from A1 after each death legitimately takes over four minutes of game time; the moves
   // cap (160, reset per death) and the 5-deaths-per-goal cap still bound a runaway goal
-  const ctx = { sim, drv, goals: spec.goals, log, adv: !!opts.adv, verbose: !!opts.verbose, trace, maxMoves: opts.maxMoves || 160, maxGoalSteps: opts.maxGoalSteps || 120 * 900 };
+  const ctx = { sim, drv, goals: spec.goals, log, adv: !!opts.adv, verbose: !!opts.verbose, trace, maxMoves: opts.maxMoves || 160, maxGoalSteps: opts.maxGoalSteps || 120 * 900, frameMode: !!(opts.frame && opts.decide === 'frame') };
   const gen = botMain(ctx);
   const maxSteps = opts.maxSteps || 120 * 60 * 30;
   const t0 = Date.now();
@@ -908,7 +928,12 @@ async function runRouteSeeded(name, opts) {
       acc += Math.min(MAX_FRAME, opts.frame());
       trace.frames++;
       // the bot sees the last frame's length (like a player feels the frame rate), not this one's
-      if (decideFrame && acc >= STEP) { adv(); ctx.k = Math.max(1, Math.floor(acc / STEP + 1e-9)); }
+      if (decideFrame && acc >= STEP) {
+        const kNow = Math.max(1, Math.floor(acc / STEP + 1e-9));
+        ctx.maxFrameK = Math.max(ctx.maxFrameK || 1, kNow);
+        adv();
+        ctx.k = kNow;
+      }
       while (acc >= STEP) {
         if (!decideFrame) adv();
         if (done) break;
