@@ -6,6 +6,7 @@
 // export / import the same data as JSON.
 
 import { recordSnapshot } from './history-store.js';
+import { mergeSections, adoptSaved, applyInPlace, conflictText } from './save-merge.js';
 
 export const EMPTY = () => ({ version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} });
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -28,9 +29,17 @@ export async function serverUp() {
 // editors open at once never undo each other's work. Returns { ok, saved, errors, out }.
 // Every successful real save also keeps a copy in this browser's history (editor/shared/history-store.js);
 // a history failure must never fail the save itself.
-export async function saveSections(sections, { check = false, editor = null } = {}) {
+//
+// base (optional): the sections as this editor last loaded or saved them. With it, each section is
+// merged entry by entry with what is saved now (editor/shared/save-merge.js), so another editor's
+// newer work in a shared section (foes, sprites, ...) is kept instead of overwritten by this
+// editor's older copy (ART-9). The result then also has `sections` (exactly what was saved, for
+// the editor to adopt and use as its next base) and `conflicts` (entries changed on both sides).
+export async function saveSections(sections, { check = false, editor = null, base = null } = {}) {
   if (!(await serverUp())) return { ok: false, errors: ['The dev server is not running: start it with  PORT=8081 node tools/serve.mjs  (or use Export JSON).'] };
-  const data = { ...(await loadData()), ...clone(sections) };
+  const latest = await loadData();
+  const merged = base ? mergeSections(latest, clone(sections), base) : { sections: clone(sections), conflicts: [] };
+  const data = { ...latest, ...merged.sections };
   try {
     const r = await fetch('/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data, check }) });
     const result = await r.json();
@@ -41,8 +50,36 @@ export async function saveSections(sections, { check = false, editor = null } = 
       } catch (e) { console.warn('history snapshot failed', e); }
       tellStudio({ type: 'studio:saved', sections: Object.keys(sections) });
     }
-    return result;
+    return base ? { ...result, sections: merged.sections, conflicts: merged.conflicts } : result;
   } catch (e) { return { ok: false, errors: [`save failed: ${e.message}`] }; }
+}
+
+// An editor's saves of shared sections, merged with what other editors saved since (ART-9).
+//   const saver = sectionSaver(['foes'], () => data);  after loading data
+//   const r = await saver.save(extra?, opts?)          saves those sections (plus `extra`, whole)
+// It keeps the base (the sections as last loaded or saved), and after a good save brings the
+// editor's data up to what was saved (other editors' entries in, the person's newer edits kept).
+// r.conflictText says, in plain words, which entries were changed on both sides ('' if none).
+// saver.took(section, key, value): an entry taken from the saved data outside a save (the Art
+// editor picking up drawings made in another editor), so the base knows it too.
+export function sectionSaver(names, get) {
+  const pick = d => Object.fromEntries(names.map(n => [n, d[n] || {}]));
+  let base = clone(pick(get()));
+  return {
+    get base() { return base; },
+    reset() { base = clone(pick(get())); },
+    took(section, key, value) { if (base[section]) base[section][key] = clone(value); },
+    async save(extra = {}, opts = {}) {
+      const sent = clone(pick(get()));
+      const r = await saveSections({ ...sent, ...extra }, { ...opts, base });
+      if (r.ok && r.sections && !opts.check) {
+        const saved = pick(r.sections);
+        applyInPlace(get(), adoptSaved(pick(get()), sent, saved));
+        base = clone(saved);
+      }
+      return { ...r, conflictText: conflictText(r.conflicts) };
+    },
+  };
 }
 
 // Inside the Studio (editor/index.html), tell it: the other editors are now behind this save.
@@ -146,13 +183,13 @@ export async function loadGameSprites() {
   return window.SPRITES;
 }
 
-// '#rgb', '#rrggbb' or '#rrggbbaa' as [r, g, b, a] (0-255); null for transparent.
+// '#rgb', '#rgba', '#rrggbb' or '#rrggbbaa' as [r, g, b, a] (0-255); null for transparent, and
+// null for anything else: a 7- or 9-digit typo, or a non-hex digit, is not a colour (SPRITE-7).
 export function rgba(col) {
-  if (!col || typeof col !== 'string' || col[0] !== '#') return null;
+  if (typeof col !== 'string' || !/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(col)) return null;
   let x = col.slice(1);
   if (x.length === 3 || x.length === 4) x = [...x].map(c => c + c).join('');
-  const n = x.length >= 6 ? [0, 2, 4, 6].map(i => parseInt(x.slice(i, i + 2) || 'ff', 16)) : null;
-  return n && n.every(v => v >= 0) ? n : null;
+  return [0, 2, 4, 6].map(i => parseInt(x.slice(i, i + 2) || 'ff', 16));
 }
 // Rows of palette characters painted into `into` (a canvas of the same size) or a new canvas, fast
 // enough for big drawings (one ImageData write instead of a fillRect per pixel).
