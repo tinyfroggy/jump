@@ -14,7 +14,7 @@ import { sheetHurtBoxes } from '../../js/entities/hitboxes.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const cast = await loadCast();
-const sheets = allSheets(cast);
+const sheets = { ...allSheets(cast), ...cast.b3Sheets };
 const registered = Object.values(cast.SHEETS);
 
 test('art sheets: every actor file registers at least one sheet', () => {

@@ -24,7 +24,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadCast, allSheets, resolveSheet, sheetFile, sheetBoxes, sheetShapeBoxes, sheetAnchor, ROOT } from './cast.mjs';
+import { loadCast, allArtSheets, resolveSheet, sheetFile, sheetBoxes, sheetShapeBoxes, sheetAnchor, ROOT } from './cast.mjs';
 import { encodePng } from './png.mjs';
 import { encodeGif } from './gif.mjs';
 import { lintSheet, summarise, bodyRect, INK } from './lint.mjs';
@@ -262,7 +262,7 @@ async function main(argv) {
   catch (e) { console.error(`sprite-sheet: ${e.message}\n\n${USAGE}`); return 2; }
   if (o.help) { console.log(USAGE); return 0; }
   const cast = await loadCast();
-  const sheets = allSheets(cast);
+  const sheets = allArtSheets(cast);
   if (o.list) { console.log(Object.keys(sheets).join('\n')); return 0; }
   const id = resolveSheet(sheets, o.actor);
   if (!id) {

@@ -12,7 +12,7 @@
 // Plain Node, no dependencies; safe after any art change (the art-sheet tests verify the result).
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadCast, allSheets, ROOT } from './cast.mjs';
+import { loadCast, allArtSheets, ROOT } from './cast.mjs';
 
 const MAXK = 12, PEN = 0.8, TARGET = 0.98;
 const START = '// ---- generated shape data';
@@ -89,7 +89,7 @@ function stats(rects, mask, W, H) {
 
 export async function fitAll() {
   const cast = await loadCast();
-  const sheets = allSheets(cast);
+  const sheets = allArtSheets(cast);
   const data = {};
   const summary = { sheets: 0, states: 0, frames: 0, rects: 0, minCov: 1, avgCov: 0, maxTp: 0, avgTp: 0 };
   for (const [id, sh] of Object.entries(sheets)) {
