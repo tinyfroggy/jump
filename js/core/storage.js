@@ -134,6 +134,26 @@ export function storageToken(key) {
   return `${st.status}:${st.value ?? ''}`;
 }
 
+// Per-slot write sequences (S7-3): every ssetJson write takes the next number for its key and
+// records it beside the slot it lands in ('<key>~seq' for main, '<key>~stage~seq' for the stage
+// copy). A reader can then tell a complete newer staged copy (a write interrupted or faulted
+// after the stage copy landed) from a stale stage leftover (an older write whose stage removal
+// failed), which the record text alone cannot. Sequence writes are best-effort: quota may refuse
+// them, degrading to the long-standing main-first precedence below, never losing the record.
+const seqOf = slotKey => { const v = sget(slotKey); const n = v === null ? NaN : Number(v); return Number.isInteger(n) && n >= 0 ? n : null; };
+const seqMainKey = key => `${key}~seq`;
+const seqStageKey = key => `${key}~stage~seq`;
+function nextSeq(key) {
+  // The counter is its own key, never the main slot's sequence: the main sequence may only
+  // advance once the main record itself has landed, or an interrupted write would tie with
+  // its own staged copy and the recovery compare above could not tell them apart.
+  const counterKey = `${key}~seq~next`;
+  const cur = seqOf(counterKey);
+  const seq = (cur === null ? 0 : cur) + 1;
+  sset(counterKey, String(seq)); // best effort: the in-memory value still orders this write's slots
+  return seq;
+}
+
 // Atomic-enough write for a JSON record: serialise first (a throw leaves the old record), write a
 // staging copy, then the record, then drop the staging copy. A reader that finds a parse failure in
 // the record falls back to the staging copy (sgetJson). When storage cannot fit two copies the
@@ -168,39 +188,53 @@ export function ssetJson(key, value, expectedToken = undefined) {
     return storageToken(key) === expectedToken || tornMainOfStage();
   };
   if (!tokenOk()) return false;
+  const seq = nextSeq(key);
+  const dropStage = () => { sremove(`${key}~stage`); sremove(seqStageKey(key)); };
   if (sset(`${key}~stage`, text)) {
-    if (!tokenOk()) { sremove(`${key}~stage`); return false; }
+    sset(seqStageKey(key), String(seq)); // after the record: a crash before this only loses recovery, never orders a stale copy first
+    if (!tokenOk()) { dropStage(); return false; }
     let ok = sset(key, text);
     // Only drop the staging copy once the main record is known-good: if the main write died
     // part-way, the stage copy is the complete new record and must survive for recovery.
-    if (ok) { sremove(`${key}~stage`); return true; }
+    if (ok) { sset(seqMainKey(key), String(seq)); dropStage(); return true; }
     // Check before freeing the stage copy (S6-3): if the main write just tore, the main
     // slot is a prefix of the stage text — our own torn write, not another tab's record —
     // and the retry (or the stage restore below) must still be allowed to recover it.
     const retryOk = tokenOk();
-    sremove(`${key}~stage`); // free the quota the stage copy holds, then retry main alone
+    dropStage(); // free the quota the stage copy holds, then retry main alone
     if (!retryOk) return false;
     ok = sset(key, text);
-    if (ok) return true;
-    sset(`${key}~stage`, text); // best effort: restore the complete copy for torn-main recovery
+    if (ok) { sset(seqMainKey(key), String(seq)); return true; }
+    sset(`${key}~stage`, text); sset(seqStageKey(key), String(seq)); // best effort: restore the complete copy for torn-main recovery
     return false;
   }
   if (!tokenOk()) return false;
   const ok = sset(key, text);
-  if (ok) sremove(`${key}~stage`); // clear any partial stage copy; best effort
-  else sset(`${key}~stage`, text); // best effort (S5-5): a torn direct write may have shrunk
+  if (ok) { sset(seqMainKey(key), String(seq)); dropStage(); } // clear any partial stage copy; best effort
+  else { sset(`${key}~stage`, text); sset(seqStageKey(key), String(seq)); } // best effort (S5-5): a torn direct write may have shrunk
   // the main slot enough for the complete copy to fit in stage, where the reader recovers it.
   return ok;
 }
 
 // Reads a JSON record with an optional acceptance test (a parsed value the test rejects — or
 // that does not parse — falls through to the staging copy). A tombstoned main record is
-// definitive: the stage copy of a removed record never resurrects it. Status is 'ok',
-// 'absent', 'invalid' (present but unusable everywhere) or 'unavailable' (a read threw and
-// nothing usable was found).
+// definitive: the stage copy of a removed record never resurrects it. One exception to
+// main-before-stage order (S7-3): a complete staged copy whose write sequence is higher
+// than main's is a newer write that was interrupted after staging, so it is recovered
+// instead of rolling back to the older main record (same record version only). Status is
+// 'ok', 'absent', 'invalid' (present but unusable everywhere) or 'unavailable' (a read
+// threw and nothing usable was found).
 export function sgetJsonState(key, accept = null) {
   let unavailable = false, invalid = false, sawOwn = false;
   const slots = jsonSlots(key);
+  const parseSlot = slot => {
+    const st = slotState(slot);
+    if (st.status !== 'present') return null;
+    let v;
+    try { v = JSON.parse(st.value); } catch { return null; }
+    if (accept) { try { if (!accept(v)) return null; } catch { return null; } }
+    return v;
+  };
   for (const [i, slot] of slots.entries()) {
     // The legacy slots are a one-time upgrade seed, not a permanent fallback: once any
     // namespaced slot has been seen (a present or torn main record, a stage copy or its
@@ -221,6 +255,14 @@ export function sgetJsonState(key, accept = null) {
     let ok = true;
     if (accept) { try { ok = !!accept(v); } catch { ok = false; } }
     if (!ok) { invalid = true; continue; }
+    if (i === 0 && slots.length > 1) {
+      const ms = seqOf(seqMainKey(key)), ss = seqOf(seqStageKey(key));
+      if (ms !== null && ss !== null && ss > ms) {
+        const staged = parseSlot(slots[1]);
+        const ver = x => (x && typeof x === 'object' ? x.v : undefined);
+        if (staged !== null && ver(staged) === ver(v)) return { status: 'ok', value: staged };
+      }
+    }
     return { status: 'ok', value: v };
   }
   if (unavailable) return { status: 'unavailable', value: null };
