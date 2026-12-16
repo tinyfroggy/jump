@@ -164,6 +164,59 @@ test('custom hitboxes: sparse drawings and checkerboards keep boxes tight (R-GAM
   }
 });
 
+test('custom hitboxes: Bell-Flayed and sparse/large drawings stay under 10% transparent area (NEW-s2-1)', () => {
+  const alphaOf = col => {
+    if (typeof col !== 'string') return 0;
+    const m = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(col);
+    if (!m) return 0;
+    const h = m[1];
+    return h.length === 4 ? parseInt(h[3] + h[3], 16) : h.length === 8 ? parseInt(h.slice(6, 8), 16) : 255;
+  };
+  const maskRows = sprite => {
+    const pal = sprite.palette || {};
+    return sprite.frames.map(rows => rows.map(row => [...row].map(ch => alphaOf(pal[ch]) > 0 ? 'a' : '.').join('')));
+  };
+  const check = (name, rows, size) => {
+    const sprite = { palette: { '.': null, a: '#ffca42' }, frames: [rows], fps: 6 };
+    const kind = 's7_tight_' + name;
+    defineCustomFoeShapes(kind, { sprite, size, air: false, frame: () => 0, threat: () => true });
+    const e = enemy(kind);
+    const boxes = hurtBoxes(e, world);
+    const st = gridStats(e, sprite, size, boxes);
+    assert.ok(boxes.length > 0 && boxes.length <= 192, `${name}: rectangle count stays bounded (got ${boxes.length})`);
+    assert.equal(st.coverage, 1, `${name}: every visible pixel is covered`);
+    assert.ok(st.transparent <= 0.10 + 1e-9, `${name}: total box area is ${(st.transparent * 100).toFixed(1)}% transparent (max 10%)`);
+    assert.ok(st.maxRectTransparent <= 0.10 + 1e-9, `${name}: worst rect is ${(st.maxRectTransparent * 100).toFixed(1)}% transparent (max 10%)`);
+  };
+  // The shipped editor foe The Bell-Flayed: all four drawn frames.
+  const bell = CUSTOM.sprites.bell_flayed;
+  assert.ok(bell, 'the shipped Bell-Flayed drawing exists');
+  const bellFrames = maskRows(bell);
+  bellFrames.forEach((rows, fi) => check(`bell_frame${fi}`, rows, 1));
+
+  // Sparse 25 isolated pixels on a 25x25 grid, size 2.
+  const sparse = Array.from({ length: 25 }, () => '.'.repeat(25));
+  for (let gy = 0; gy < 5; gy++) for (let gx = 0; gx < 5; gx++) {
+    const x = gx * 5, y = gy * 5;
+    sparse[y] = sparse[y].slice(0, x) + 'a' + sparse[y].slice(x + 1);
+  }
+  check('sparse25', sparse, 2);
+
+  // Large 256x256 drawing: Bell-Flayed frame 0 upscaled 2x plus 18 isolated detail dots.
+  const grid = Array.from({ length: 256 }, () => Array.from({ length: 256 }, () => '.'));
+  const OX = 16, OY = 20, b0 = bellFrames[0];
+  for (let y = 0; y < b0.length; y++) for (let x = 0; x < b0[y].length; x++) {
+    if (b0[y][x] !== 'a') continue;
+    for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
+      const xx = OX + x * 2 + dx, yy = OY + y * 2 + dy;
+      if (xx < 256 && yy < 256) grid[yy][xx] = 'a';
+    }
+  }
+  const dots = [[4, 6], [10, 240], [250, 8], [245, 248], [120, 250], [140, 4], [220, 130], [235, 60], [30, 5], [5, 120], [252, 180], [180, 252], [60, 250], [230, 20], [8, 180], [248, 120], [200, 5], [15, 200]];
+  for (const [x, y] of dots) grid[y][x] = 'a';
+  check('large256', grid.map(r => r.join('')), 1);
+});
+
 test('custom hitboxes: random small drawings stay covered, bounded and tight (R-GAMEPLAY-6)', () => {
   let seed = 123456789;
   const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x80000000;
