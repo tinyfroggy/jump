@@ -1,7 +1,7 @@
 // Gameplay clips of The Unending Works from legitimate scripted-input runs, rendered by the real
 // game in headless Chromium.
 //
-//   PORT=8081 node tools/serve.mjs &
+//   PORT=8080 node tools/serve.mjs &
 //   PLAYWRIGHT_CORE=/path/to/playwright-core node tools/works/record.mjs [clip ...] [--list]
 //       [--out dist/works/clips] [--mp4] [--jobs 2]
 //

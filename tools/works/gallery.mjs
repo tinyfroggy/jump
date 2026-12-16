@@ -1,7 +1,7 @@
 // The Unending Works: composed screenshots of every room and every menu / UI state, and the offline
 // gallery page that shows them with the clips and the spoiler map.
 //
-//   PORT=8081 node tools/serve.mjs &
+//   PORT=8080 node tools/serve.mjs &
 //   PLAYWRIGHT_CORE=/path/to/playwright-core node tools/works/gallery.mjs [--only rooms,menus,play] [--html-only]
 //
 // Everything is drawn by the real game in headless Chromium (1440x810: integer scale 3, no letterbox),

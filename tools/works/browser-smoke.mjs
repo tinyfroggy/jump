@@ -1,5 +1,5 @@
 // Browser smoke test of The Unending Works, driven with real key presses (and a MOCKED gamepad) in
-// headless Chromium, the page as a player gets it at http://localhost:8081/ (no URL parameters for
+// headless Chromium, the page as a player gets it at http://127.0.0.1:8080/ (no URL parameters for
 // the main flow):
 //   fresh profile -> title (New Game first, no Continue) -> New Game -> awakening scene paged with
 //   Enter -> A1 walked with real keys (D, Space, Shift + mouse aim to cut the cracked wall) -> A2
@@ -11,7 +11,7 @@
 // first (sentinels) and must read back byte-identical; every localStorage write, remove and clear
 // the page makes is logged and must use the 'jump-mv:' namespace (no clear at all).
 //
-//   PORT=8081 node tools/serve.mjs &
+//   PORT=8080 node tools/serve.mjs &
 //   PLAYWRIGHT_CORE=/path/to/playwright-core node tools/works/browser-smoke.mjs [--json dist/works/evidence/smoke.json]
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
