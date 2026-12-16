@@ -8,7 +8,7 @@ export const MAX_COLOURS = CHARS.length; // 62, plus '.' transparent
 
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
 import { stripPersonal } from '../shared/share.js';
-import { drawingKeyErrors, PALETTE_CHARS } from '../../js/works/custom/drawing-check.js';
+import { drawingKeyErrors, PALETTE_CHARS, isHexColour, isWhiteColour } from '../../js/works/custom/drawing-check.js';
 
 // The game's art direction (js/works/b3/README.md): the ink outline, the accents, and ramps around
 // them. A new drawing starts with these.
@@ -475,7 +475,6 @@ export function uniqueSpriteName(sprites, base) {
 
 const NAME_RE = /^[a-z][a-z0-9_]{0,31}$/;
 const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
-const HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 // The catalogues and ranges the author gate enforces (js/works/custom/custom.js,
 // tools/works/custom-apply.mjs): an imported foe/block/reskin the gate would refuse is
 // left out here with a note, never imported silently into an unsaveable editor (E4-6).
@@ -531,7 +530,7 @@ const animOk = s => {
   return true;
 };
 const isSprite = s => isObj(s) && isObj(s.palette)
-  && Object.values(s.palette).every(v => v === null || (typeof v === 'string' && HEX_RE.test(v)))
+  && Object.values(s.palette).every(v => v === null || isHexColour(v))
   && (s.fps === undefined || (Number.isFinite(s.fps) && s.fps > 0))
   && animOk(s)
   && Array.isArray(s.frames) && s.frames.length > 0
@@ -762,7 +761,7 @@ export function copyForEditing(src, { allowGameFlash = false } = {}) {
   // background (the Art/Enemy editors copy game enemies with this), which is the one case where
   // transparent pixels around white ones still count as the flash.
   const cells = last.join('').split(''), opaque = cells.filter(c => c !== '.');
-  const white = c => c !== '.' && Object.hasOwn(sprite.palette, c) && typeof sprite.palette[c] === 'string' && /^#fff(fff)?$/i.test(sprite.palette[c]);
+  const white = c => c !== '.' && Object.hasOwn(sprite.palette, c) && isWhiteColour(sprite.palette[c]);
   const flash = sprite.frames.length > 1 && opaque.length > 0 && opaque.every(white) && (allowGameFlash ? true : opaque.length === cells.length);
   if (flash) sprite.frames.pop();
   return { sprite, flash };

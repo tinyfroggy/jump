@@ -100,6 +100,33 @@ test('ART-1/ART-6: the hero palette union is one palette, preserves pixels, repo
   assert.match(art, /r\.lost\.length && !confirm\(/, 'sharePalette asks before overflowing colours are replaced');
 });
 
+// --- R-ART-4: 4-digit #rgba colours pass every gate and count as white when opaque ---------
+test('R-ART-4: 4-digit #rgba passes the import, share and save gates and copyForEditing recognises white', () => {
+  for (const hex of ['#f808', '#0000', '#ABCD', '#12345678']) {
+    const drawing = sprite({ '.': null, a: hex }, [['aa']]);
+    const imp = L.importArtSections({ sprites: {}, foes: {}, blocks: {}, reskins: {} }, { sprites: { s4b: drawing } });
+    assert.equal(imp.imported, 1, `import accepts ${hex}: ${JSON.stringify(imp.notes)}`);
+    assert.deepEqual(validateShareData({ ...empty(), sprites: { s4b: structuredClone(drawing) } }, {}), [], `share accepts ${hex}`);
+    const old = CUSTOM.sprites;
+    try {
+      CUSTOM.sprites = { s4b: structuredClone(drawing) };
+      const errors = [];
+      checkArt({}, errors);
+      assert.deepEqual(errors.filter(e => /s4b/.test(e)), [], `save accepts ${hex}: ${JSON.stringify(errors)}`);
+    } finally { CUSTOM.sprites = old; }
+  }
+  for (const bad of ['#f8', '#12345', '#123456789', '#gggg', '#12345678a']) {
+    const drawing = sprite({ '.': null, a: bad }, [['aa']]);
+    assert.equal(L.importArtSections({ sprites: {}, foes: {}, blocks: {}, reskins: {} }, { sprites: { s4b: drawing } }).imported, 0, `import still refuses ${bad}`);
+    assert.ok(validateShareData({ ...empty(), sprites: { s4b: drawing } }, {}).length, `share still refuses ${bad}`);
+  }
+  // copyForEditing's white-flash check: #ffff and #ffffffff are white, #fff0 is transparent.
+  const pal = { '.': null, a: '#ffff', b: '#ff0000' };
+  assert.equal(L.copyForEditing({ palette: pal, frames: [['bb'], ['aa']], fps: 6 }).flash, true, '#ffff is opaque white');
+  assert.equal(L.copyForEditing({ palette: { ...pal, a: '#FFFFFFFF' }, frames: [['bb'], ['aa']], fps: 6 }).flash, true, '#ffffffff is opaque white');
+  assert.equal(L.copyForEditing({ palette: { ...pal, a: '#fff0' }, frames: [['bb'], ['aa']], fps: 6 }).flash, false, '#fff0 is transparent, not a white flash');
+});
+
 // --- R-ART-5: a null palette colour stays transparent when adopted --------------------------
 test('R-ART-5: adoptPiece and sharedPalette keep a null palette colour transparent, never opaque black', () => {
   const pal = { '.': null, a: null, b: '#ff0000' };

@@ -10,7 +10,7 @@ import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
 import { TRAP_RULES } from '../../js/works/world/traps.js';
 import { EFFECTS } from '../../js/works/art/astra/library.js';
 import { animErrors } from '../../js/works/custom/art-anim.js';
-import { drawingKeyErrors } from '../../js/works/custom/drawing-check.js';
+import { drawingKeyErrors, isHexColour } from '../../js/works/custom/drawing-check.js';
 
 // Malformed editor data (a section of the wrong type, a room that is not an object) is a
 // named error here, never a stack trace: every consumer below guards its section first.
@@ -189,8 +189,7 @@ const LAYERS = ['sky', 'back', 'front'];
 // cannot be linked to, searched or saved back by the editors, and a non-hex palette or sky
 // colour silently misdraws (or, for sky stops, throws every frame — E3-2).
 const DRAWING_NAME_RE = /^[a-z][a-z0-9_]{0,31}$/;
-const HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-const isHex = v => typeof v === 'string' && HEX_RE.test(v);
+const isHex = isHexColour;
 // Frames must be paintable grids (E3-3): non-empty, one non-zero row length per frame, one
 // size for the whole drawing.
 const framesBad = frames => !Array.isArray(frames) || !frames.length
