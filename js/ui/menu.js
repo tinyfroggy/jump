@@ -8,6 +8,8 @@ import { frame, plate, rule, selection, chevron, glyph, glyphRow, gu, footer, hi
 import { ink, gold, milk, fire } from '../works/art/palette.js';
 import { page as optionsPage } from './pages.js';
 import { fmtTime } from '../chapter/render.js';
+import { showMeRoster, SHOWME_PAGE } from '../works/world/showme.js';
+import { showMeThumb } from '../works/world/showme-art.js';
 
 // Weapon switching: three player choices, saved (js/weapons/arsenal.js setSwitchMode).
 const SWITCH_LABELS = { manual: 'MANUAL', assisted: 'ASSISTED', sequence: 'SEQUENCE' };
@@ -67,6 +69,7 @@ const WORKS_TITLE_ITEMS = [
   { label: 'New Game', action: 'worksNew', when: (w, a) => !!(a.worksUnreadable && a.worksUnreadable()), confirm: 'Start a new game? Your saved progress could not be read, so it cannot be checked first. It will be left untouched, and this run will not be saved while that lasts. Settings, Training and The First Trial are kept.' },
   { label: 'New Game', action: 'worksNew', when: (w, a) => !!(a.worksSaved && a.worksSaved()), confirm: 'Start a new game? The saved journey through the Works (map, tools, modules, shortcuts) is erased. Settings, Training and The First Trial are kept.' },
   { label: 'Your maps', action: 'yourMaps', when: (w, a) => !!(a.worksMaps && a.worksMaps().length) },
+  { label: '1v1', action: 'showme', help: 'Pick any enemy, mini boss or boss by its picture and fight it 1v1. Every gun and the Hook, nothing saved.' },
   { label: 'Training', action: 'training' },
   { label: 'Settings', action: 'settings' },
   { label: 'Credits', action: 'credits' },
@@ -196,6 +199,10 @@ function activate(menu, world, actions, item) {
     Object.assign(menu, { screen: 'training', sub: item.action === 'yourMaps' ? 'maps' : null, cursor: 0, hits: [] });
     return;
   }
+  if (item.action === 'showme') {
+    Object.assign(menu, { screen: 'showme', cursor: 0, top: 0, hits: [] });
+    return;
+  }
   if (item.action === 'loadout') {
     Object.assign(menu, { loadoutBack: menu.screen === 'opts' ? { page: menu.page, cursor: menu.cursor } : null, screen: 'loadout', slot: world.arsenal.index, holding: false, hits: [] });
     return;
@@ -311,6 +318,40 @@ function updateLoadout(menu, input, world) {
   } else if (input.pressed('confirm')) {
     menu.holding = !menu.holding;
     play('menuSelect');
+  }
+}
+
+// 1v1: the roster of every foe, mini boss and boss as a grid of pictures (4 x 2 a page).
+// Arrows / D-pad move through the tiles, the wheel turns the page, confirm / click starts the 1v1,
+// back returns to the title on 1v1.
+const SHOWME_COLS = 4;
+
+function updateShowMe(menu, input, world, actions) {
+  const roster = showMeRoster(), n = roster.length;
+  if (!n) { Object.assign(menu, { screen: 'title', hits: [] }); return; }
+  menu.cursor = Math.max(0, Math.min(n - 1, menu.cursor));
+  const wheel = input.takeWheel ? input.takeWheel() : 0;
+  if (wheel) {
+    menu.cursor = (menu.cursor + Math.sign(wheel) * SHOWME_PAGE + n) % n;
+    play('menuMove');
+  }
+  if (input.pressed('right')) { menu.cursor = (menu.cursor + 1) % n; play('menuMove'); }
+  if (input.pressed('left')) { menu.cursor = (menu.cursor + n - 1) % n; play('menuMove'); }
+  if (input.pressed('down')) { menu.cursor = (menu.cursor + SHOWME_COLS) % n; play('menuMove'); }
+  if (input.pressed('up')) { menu.cursor = (menu.cursor - SHOWME_COLS + n * 2) % n; play('menuMove'); }
+  const hit = hitAt(menu, input);
+  if (input.mouseMoved && hit && hit.index >= 0 && hit.index < n) menu.cursor = hit.index;
+  menu.top = Math.floor(menu.cursor / SHOWME_PAGE) * SHOWME_PAGE;
+  const pick = input.pressed('click') && hit ? hit.index : input.pressed('confirm') ? menu.cursor : -1;
+  if (pick >= 0 && pick < n) {
+    play('menuSelect');
+    const target = roster[pick];
+    closeMenu(menu);
+    menu.home = false;
+    actions.showMe(target);
+  } else if (input.pressed('back') || input.pressed('menu')) {
+    play('menuMove');
+    Object.assign(menu, { screen: 'title', cursor: Math.max(0, titleItems(world, actions, menu).findIndex(i => i.action === 'showme')), hits: [], top: 0 });
   }
 }
 
@@ -433,6 +474,7 @@ function updateConfirm(menu, input, world, actions) {
 export function updateMenu(menu, input, world, actions) {
   menu.actions = menu.actions || actions;
   if (menu.screen === 'title') updateTitle(menu, input, world, actions);
+  else if (menu.screen === 'showme') updateShowMe(menu, input, world, actions);
   else if (menu.screen === 'training') updateTraining(menu, input, world, actions);
   else if (menu.screen === 'confirm') updateConfirm(menu, input, world, actions);
   else if (menu.screen === 'loadout') updateLoadout(menu, input, world);
@@ -446,6 +488,7 @@ export function updateMenu(menu, input, world, actions) {
 // Labels of the rows on the current screen (tests and capture tooling navigate by label).
 export function menuLabels(menu, world, actions = menu.actions) {
   if (menu.screen === 'title') return titleItems(world, actions, menu).map(i => i.label);
+  if (menu.screen === 'showme') return showMeRoster().map(i => i.label);
   if (menu.screen === 'training') return trainingItems(world, actions, menu).map(i => i.label);
   if (menu.screen === 'main') return mainItems(world, actions).map(i => i.label);
   if (menu.screen === 'opts' || menu.screen === 'rebind') return optionsPage(menu.page, { world, actions, menu }).rows.map(r => r.label);
@@ -788,6 +831,44 @@ function drawTraining(ctx, screen, menu, world, size, actions) {
   if (sel && sel.help && menu.screen === 'training') underOrBeside(ctx, screen, box, sel.help, size);
 }
 
+function drawShowMe(ctx, screen, menu, world, size, actions) {
+  const roster = showMeRoster(), n = roster.length;
+  if (!n) return;
+  const S = screen.scale, cur = Math.max(0, Math.min(n - 1, menu.cursor));
+  const top = Math.floor(cur / SHOWME_PAGE) * SHOWME_PAGE;
+  const cols = SHOWME_COLS, rows = SHOWME_PAGE / cols;
+  const width = Math.round(Math.min(360, VIEW_W - 2 * MARGIN) * S), pad = 6 * S, gap = 3 * S;
+  const head = headH(S, size), tileW = Math.floor((width - pad * 2 - gap * (cols - 1)) / cols), tileH = Math.round(78 * S);
+  const height = head + pad + rows * (tileH + gap) - gap + pad;
+  const x = Math.round(screen.offX + (VIEW_W * S - width) / 2);
+  const y = Math.round(screen.offY + (VIEW_H * S - height) / 2 - 5 * S);
+  frame(ctx, S, x, y, width, height);
+  titleBand(ctx, S, x, y, width, `1V1 · ${cur + 1}/${n}`, size);
+  menu.hits = [];
+  const items = roster.slice(top, top + SHOWME_PAGE);
+  items.forEach((item, i) => {
+    const r = Math.floor(i / cols), c = i % cols;
+    const tx = x + pad + c * (tileW + gap), ty = y + head + pad + r * (tileH + gap);
+    const selected = cur === top + i;
+    plate(ctx, S, tx, ty, tileW, tileH, { lip: selected });
+    if (selected) selection(ctx, S, tx + 3 * S, ty + 3 * S, tileW - 6 * S, tileH - 6 * S);
+    const img = showMeThumb(item), ip = 5 * S;
+    if (img) {
+      const k = Math.min((tileW - ip * 2) / img.width, (tileH - ip * 2) / img.height);
+      const dw = Math.max(1, Math.round(img.width * k)), dh = Math.max(1, Math.round(img.height * k));
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(img, Math.round(tx + (tileW - dw) / 2), Math.round(ty + (tileH - dh) / 2), dw, dh);
+    }
+    menu.hits.push({ index: top + i, x: tx, y: ty, w: tileW, h: tileH });
+  });
+  const help = 'Pick a picture to fight it 1v1. Every gun and the Hook are yours; nothing is saved.';
+  const lines = wrapText(ctx, help, width - 24 * S), lh = Math.round(size * 1.35), bh = lines.length * lh + 12 * S;
+  const hy = y + height - 2 * S;
+  plate(ctx, S, x, hy, width, bh, { lip: false });
+  ctx.fillStyle = UI.ink;
+  lines.forEach((line, i) => ctx.fillText(line, x + 12 * S, hy + 6 * S + i * lh));
+}
+
 // A save card: a plate with the place (emblem, name, district) over a ruled list of facts.
 function saveCard(ctx, screen, width, nRows, size) {
   const S = screen.scale, lh = Math.round(size * 1.6), ry = Math.max(26 * S, 8 * S + Math.round(size * 2.3)), height = ry + 12 * S + lh * nRows;
@@ -846,6 +927,7 @@ function homeColumn(screen, nRows, size) {
 // Footer: how to choose and how to go back, on every menu screen.
 const FOOTER = {
   root: { keys: 'Enter: choose', pad: 'A: choose' },
+  showme: { keys: 'Enter: 1v1 · Arrows: choose · Esc: back', pad: 'A: 1v1 · D-pad: choose · B: back' },
   pause: { keys: 'Enter: choose · Esc: resume', pad: 'A: choose · B / Start: resume' },
   page: { keys: 'Enter: choose · Left / Right: change · Esc: back', pad: 'A: choose · Left / Right: change · B: back' },
   list: { keys: 'Enter: choose · Esc: back', pad: 'A: choose · B: back' },
@@ -854,7 +936,7 @@ function drawFooter(ctx, screen, menu, size, padActive, world, actions) {
   if (menu.screen === 'loadout' || menu.screen === 'rebind') return; // these carry their own hint
   // 'Left / Right: change' only where a row on the page can actually be changed.
   const adjustable = menu.screen === 'opts' && optionsPage(menu.page, { world, actions, menu }).rows.some(r => r.adjust);
-  const kind = menu.screen === 'title' ? 'root' : menu.screen === 'main' ? 'pause' : adjustable ? 'page' : 'list';
+  const kind = menu.screen === 'title' ? 'root' : menu.screen === 'showme' ? 'showme' : menu.screen === 'main' ? 'pause' : adjustable ? 'page' : 'list';
   const text = pickText(FOOTER[kind],padActive);
   const S = screen.scale;
   if (menu.screen === 'opts' && menu.page === 'controls' && size > 12*S) {
@@ -984,6 +1066,7 @@ export function drawMenu(screen, menu, world, padActive) {
   } else if (menu.screen === 'loadout') drawLoadout(ctx, screen, menu, world, size, padActive);
   else if (menu.screen === 'stations') drawStations(ctx, screen, menu, world, size, actions);
   else if (menu.screen === 'switching') drawSwitching(ctx, screen, menu, world, size);
+  else if (menu.screen === 'showme') drawShowMe(ctx, screen, menu, world, size, actions);
   else if (menu.screen === 'opts') drawOptions(ctx, screen, menu, world, size, actions);
   else if (menu.screen === 'rebind') drawRebind(ctx, screen, menu, world, size, actions);
   else if (menu.screen !== 'title' && menu.screen !== 'training') drawMain(ctx, screen, menu, world, size, actions);

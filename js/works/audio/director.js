@@ -39,7 +39,9 @@ export function createDirector() {
     const B = s.boss;
     if (B && B.active && !B.defeated) {
       const list = BOSS_CUES[B.name] || [];
-      return { cue: list[Math.min(list.length, B.phase) - 1] || list[0], danger: true, fade: 0.35 };
+      const cue = list[Math.min(list.length, B.phase) - 1] || list[0];
+      if (cue) return { cue, danger: true, fade: 0.35 };
+      // A boss without a cue of its own (the optional mini bosses) keeps the room's music.
     }
     if (s.ui === 'rest') return { cue: 'rest', when: 'bar', fade: 2 };
     if (s.scene === 'awakening') return { cue: null };
