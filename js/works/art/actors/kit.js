@@ -157,12 +157,12 @@ export function paint(w, h, fn) { const b = new Bits(w, h); fn(b); return b; }
 // inside the canvas (default: horizontal centre, bottom row).
 export function put(g, cv, x, y, flip = false, ox = cv.width >> 1, oy = cv.height) {
   if (!cv || !cv.width) return;
-  const X = Math.round(x), Y = Math.round(y);
-  if (!flip) { g.drawImage(cv, X - ox, Y - oy); return; }
+  const X = Math.round(x), Y = Math.round(y), OX = Math.round(ox), OY = Math.round(oy);
+  if (!flip) { g.drawImage(cv, X - OX, Y - OY); return; }
   g.save();
   g.translate(X, Y);
   g.scale(-1, 1);
-  g.drawImage(cv, -ox, -oy);
+  g.drawImage(cv, -OX, -OY);
   g.restore();
 }
 

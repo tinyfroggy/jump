@@ -144,12 +144,12 @@ export function paint(w, h, fn) { const b = new Bits(w, h); fn(b); return b; }
 // inside the canvas (default: horizontal centre, bottom row).
 export function put(g, cv, x, y, flip = false, ox = cv.width >> 1, oy = cv.height) {
   if (!cv || !cv.width) return;
-  const X = Math.round(x), Y = Math.round(y);
-  if (!flip) { g.drawImage(cv, X - ox, Y - oy); return; }
+  const X = Math.round(x), Y = Math.round(y), OX = Math.round(ox), OY = Math.round(oy);
+  if (!flip) { g.drawImage(cv, X - OX, Y - OY); return; }
   g.save();
   g.translate(X, Y);
   g.scale(-1, 1);
-  g.drawImage(cv, -ox, -oy);
+  g.drawImage(cv, -OX, -OY);
   g.restore();
 }
 
@@ -213,7 +213,7 @@ export function show(g, frames, i, e, y, oy, life, flip = e.dir < 0) {
   const x = Math.round(e.x + e.w / 2);
   const img = frames[Number.isInteger(i) && i >= 0 && i < frames.length ? i : 0] || frames[0];
   if (!img) return true;
-  put(g, e.hurtT > .15 && !ENV_OPTS.reduceFlashes ? frames.hit : img, x, y, flip, img.width / 2, oy);
+  put(g, e.hurtT > .15 && !ENV_OPTS.reduceFlashes ? frames.hit : img, x, y, flip, img.width >> 1, oy);
   if (e.hurtT > 0 && ENV_OPTS.reduceFlashes) {
     const top = Math.round(e.y) - 3;
     box(g, milk, x - 3, top, 6, 1);
