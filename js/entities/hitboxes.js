@@ -813,6 +813,7 @@ function boxesFor(e, world, role) {
   if (!parts) return [{ x: e.x, y: e.y, w: e.w, h: e.h }];
   const out = [];
   for (const p of parts) {
+    if (role === 'attack' && p.threat === false) continue;
     const rects = p.rects ? p.rects : role === 'hurt' ? sheetHurtBoxes(p.sheet, p.state, p.frame) : sheetAttackBoxes(p.sheet, p.state, p.frame);
     for (const r of rects) out.push(placeRect(r, p));
   }
@@ -945,7 +946,7 @@ function rasterRects(sprite, frameIndex, size) {
   return rects;
 }
 // Register/refresh an editor-made foe's shape provider (js/works/foes/roles.js customFoeDef).
-// spec: { sprite, size, air, frame(e) -> frame index, w, h }.
+// spec: { sprite, size, air, frame(e) -> frame index, threat(e) -> bool (false = harmless state) }.
 export function defineCustomFoeShapes(kind, spec) {
   CUSTOM_PROVIDERS.set(kind, (e) => {
     const sprite = spec.sprite;
@@ -960,7 +961,8 @@ export function defineCustomFoeShapes(kind, spec) {
     const ax = Math.round(e.x + e.w / 2);
     const ay = Math.round(spec.air ? e.y + e.h / 2 : e.y + e.h - imgH / 2 + 1);
     const flip = spec.air ? false : (e.dir > 0 === !!sprite.facesLeft);
-    return [{ rects, ax, ay, ox: imgW / 2, oy: imgH / 2, flip, scale: 1 }];
+    const threat = spec.threat ? !!spec.threat(e) : true;
+    return [{ rects, ax, ay, ox: imgW / 2, oy: imgH / 2, flip, scale: 1, threat }];
   });
 }
 
@@ -972,6 +974,44 @@ export function pointInBoxes(boxes, x, y, pad = 0) {
 export function boxesOverlap(a, b, pad = 0) {
   for (const p of a) for (const q of b) if (p.x - pad < q.x + q.w && p.x + p.w + pad > q.x && p.y - pad < q.y + q.h && p.y + p.h + pad > q.y) return true;
   return false;
+}
+function pointBoxDist(px, py, b) {
+  const dx = Math.max(b.x - px, 0, px - (b.x + b.w));
+  const dy = Math.max(b.y - py, 0, py - (b.y + b.h));
+  return Math.hypot(dx, dy);
+}
+function pointSegDist(px, py, ax, ay, bx, by) {
+  const vx = bx - ax, vy = by - ay, l2 = vx * vx + vy * vy;
+  const t = l2 ? Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / l2)) : 0;
+  return Math.hypot(px - (ax + vx * t), py - (ay + vy * t));
+}
+function segHitsBox(ax, ay, bx, by, b) {
+  const dx = bx - ax, dy = by - ay;
+  let t0 = 0, t1 = 1;
+  const clip = (p, q) => {
+    if (p === 0) return q >= 0;
+    const r = q / p;
+    if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
+    else { if (r < t0) return false; if (r < t1) t1 = r; }
+    return true;
+  };
+  return clip(-dx, ax - b.x) && clip(dx, b.x + b.w - ax) && clip(-dy, ay - b.y) && clip(dy, b.y + b.h - ay);
+}
+function segBoxDist(ax, ay, bx, by, b) {
+  if (segHitsBox(ax, ay, bx, by, b)) return 0;
+  let d = Math.min(pointBoxDist(ax, ay, b), pointBoxDist(bx, by, b));
+  for (const [cx, cy] of [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]]) {
+    d = Math.min(d, pointSegDist(cx, cy, ax, ay, bx, by));
+  }
+  return d;
+}
+// Does any hurt rect come within `radius` of a point or a beam segment? Used by the ranged
+// enemy attacks (Oculist/Revenant beams and pulses) against the hero's visible body.
+export function boxesNearPoint(boxes, x, y, radius) {
+  return boxes.some(b => pointBoxDist(x, y, b) <= radius);
+}
+export function boxesNearSegment(boxes, ax, ay, bx, by, radius) {
+  return boxes.some(b => segBoxDist(ax, ay, bx, by, b) <= radius);
 }
 export function pointHitsEnemy(e, world, x, y, pad = 0) {
   return pointInBoxes(hurtBoxes(e, world), x, y, pad);

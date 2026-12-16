@@ -26,6 +26,7 @@ import { moveBody } from '../../world/physics.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
 import { claimAttackToken, releaseAttackToken } from '../../entities/ai.js';
 import { fireHostile } from '../../entities/hostile.js';
+import { playerOverlapsBox } from '../../entities/hitboxes.js';
 import { drawLookFoe, drawLookFoeDead } from '../view/look.js';
 
 export const CRUCIBLE_GLYPH = '\u2694';
@@ -183,12 +184,9 @@ function updateWaves(world, e, dt) {
     if (Math.floor(w.life * 36) % 2 === 0 && world.effects && typeof world.effects.particle === 'function') {
       world.effects.particle(w.x - w.dir * 4, w.y - 4, -w.dir * 30, -55, 0.22, FIRE, 220);
     }
-    if (!w.hitDone && p) {
-      const pc = center(p);
-      if (Math.abs(pc.x - w.x) < K.waveHalfW + p.w / 2 && p.y + p.h > w.y - K.waveH && p.y < w.y + 2) {
-        w.hitDone = true;
-        if (world.damagePlayer) world.damagePlayer(1, w.x, w.y - 10, 'wk_crucible');
-      }
+    if (!w.hitDone && p && playerOverlapsBox(p, world, w.x - K.waveHalfW, w.y - K.waveH, K.waveHalfW * 2, K.waveH + 2)) {
+      w.hitDone = true;
+      if (world.damagePlayer) world.damagePlayer(1, w.x, w.y - 10, 'wk_crucible');
     }
     next.push(w);
   }
@@ -386,7 +384,7 @@ function update(world, e, dt) {
     if (!e.hitDone && k >= 0.15 && k <= 0.78) {
       const x0 = Math.min(c.x, c.x + e.dir * K.bashReach);
       const x1 = Math.max(c.x, c.x + e.dir * K.bashReach);
-      if (p.x < x1 && p.x + p.w > x0 && p.y < e.y + e.h + 2 && p.y + p.h > e.y - 4) {
+      if (playerOverlapsBox(p, world, x0, e.y - 4, x1 - x0, e.h + 6)) {
         e.hitDone = true;
         if (world.damagePlayer) world.damagePlayer(1, c.x + e.dir * 20, c.y, 'wk_crucible');
         p.vx = e.dir * K.bashKnockX;
@@ -420,7 +418,7 @@ function update(world, e, dt) {
     if (!e.hitDone && k >= 0.14 && k <= 0.74) {
       const x0 = Math.min(c.x, c.x + e.dir * K.cleaveReach);
       const x1 = Math.max(c.x, c.x + e.dir * K.cleaveReach);
-      if (p.x < x1 && p.x + p.w > x0 && p.y < e.y + e.h + 4 && p.y + p.h > e.y - K.cleaveHigh) {
+      if (playerOverlapsBox(p, world, x0, e.y - K.cleaveHigh, x1 - x0, e.h + 4 + K.cleaveHigh)) {
         e.hitDone = true;
         if (world.damagePlayer) world.damagePlayer(1, c.x + e.dir * 28, c.y, 'wk_crucible');
       }
@@ -472,7 +470,7 @@ function update(world, e, dt) {
     }
     if (!e.hitDone && k >= 0.12 && k <= 0.78) {
       const cx = c.x + e.dir * 10;
-      if (Math.abs(pc.x - cx) < K.upperReachX + p.w / 2 && p.y + p.h > e.y - K.upperReachUp && p.y < e.y + e.h) {
+      if (playerOverlapsBox(p, world, cx - K.upperReachX, e.y - K.upperReachUp, K.upperReachX * 2, K.upperReachUp + e.h)) {
         e.hitDone = true;
         if (world.damagePlayer) world.damagePlayer(1, cx, e.y - 24, 'wk_crucible');
         p.vy = Math.min(p.vy || 0, -210);
@@ -530,7 +528,7 @@ function update(world, e, dt) {
         if (world.effects && world.effects.addShake) world.effects.addShake(3);
         play('turretFire', { x: fx0, y: fy0 });
         // Molten impact crater damage within 42 px
-        if (!e.hitDone && Math.abs(pc.x - fx0) <= K.plungeRadius + p.w / 2 && p.y + p.h > fy0 - 34 && p.y < fy0 + 6) {
+        if (!e.hitDone && playerOverlapsBox(p, world, fx0 - K.plungeRadius, fy0 - 34, K.plungeRadius * 2, 40)) {
           e.hitDone = true;
           if (world.damagePlayer) world.damagePlayer(1, fx0, fy0 - 12, 'wk_crucible');
         }
@@ -601,7 +599,7 @@ function update(world, e, dt) {
     if (!e.hitDone && k >= 0.22 && k <= 0.65) {
       const x0 = Math.min(c.x, c.x + e.dir * K.slamReach);
       const x1 = Math.max(c.x, c.x + e.dir * K.slamReach);
-      if (p.x < x1 && p.x + p.w > x0 && p.y < e.y + e.h + 4 && p.y + p.h > e.y - 6) {
+      if (playerOverlapsBox(p, world, x0, e.y - 6, x1 - x0, e.h + 10)) {
         e.hitDone = true;
         if (world.damagePlayer) world.damagePlayer(1, c.x + e.dir * 22, c.y + 6, 'wk_crucible');
       }

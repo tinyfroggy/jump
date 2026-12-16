@@ -167,6 +167,7 @@ export function registerCustomFoe(glyph, f) {
     defineCustomFoeShapes(kind, {
       sprite, size: Math.max(1, Math.min(4, Math.round(f.size) || 1)), air: f.air ?? AIR_BASES.has(f.base),
       frame: e => foeDrawFrame(sprite, e).i,
+      threat: e => foeHurts(e),
     });
   }
   return kind;

@@ -8,7 +8,7 @@ import { createEnemy, enemyAt } from '../../../js/entities/enemy.js';
 import { updateHostiles } from '../../../js/entities/hostile.js';
 import {
   hurtBoxes, attackBoxes, playerHurtBoxes, sheetHurtBoxes, sheetAttackBoxes,
-  boxesOverlap, pointInBoxes,
+  boxesOverlap, pointInBoxes, boxesNearPoint, boxesNearSegment,
 } from '../../../js/entities/hitboxes.js';
 import { ROOMS } from '../../../js/works/rooms.js';
 import { RECTS } from '../../../js/works/world/layout.js';
@@ -176,4 +176,40 @@ test('hitboxes: boss bodies, parts and editor-made foes all have fitted hurtboxe
   } finally {
     if (prev === undefined) delete CUSTOM.sprites.test_big_foe; else CUSTOM.sprites.test_big_foe = prev;
   }
+  // A custom foe keeps the borrowed behaviour's contact rule: a floating pod is harmless, and a
+  // stunned charger is not a contact threat, so their attack shapes are empty in those states.
+  const sprite = { palette: { a: '#ffca42', '.': null }, frames: [['aaaaa', 'a...a', 'aaaaa']] };
+  CUSTOM.sprites.test_float_foe = sprite;
+  CUSTOM.sprites.test_ram_foe = sprite;
+  try {
+    registerCustomFoe('8', { name: 'Float sprite', base: 'pod', hp: 1, sprite: 'test_float_foe', size: 2, air: true });
+    const float = createEnemy({ kind: 'wk_custom8', x: 100, bottom: 200 });
+    assert.ok(hurtBoxes(float, { player: null, t: 0 }).length > 0, 'floating custom foe still has hurtboxes');
+    assert.equal(attackBoxes(float, { player: null, t: 0 }).length, 0, 'floating custom foe has no contact attack boxes');
+    registerCustomFoe('7', { name: 'Ram sprite', base: 'charger', hp: 2, sprite: 'test_ram_foe', size: 1, air: false });
+    const ram = createEnemy({ kind: 'wk_custom7', x: 100, bottom: 200 });
+    ram.state = 'charge';
+    assert.ok(attackBoxes(ram, { player: null, t: 0 }).length > 0, 'charging custom foe has contact shapes');
+    ram.state = 'stunned';
+    assert.equal(attackBoxes(ram, { player: null, t: 0 }).length, 0, 'stunned custom foe has no contact shapes');
+  } finally {
+    delete CUSTOM.sprites.test_float_foe;
+    delete CUSTOM.sprites.test_ram_foe;
+  }
+});
+
+test('hitboxes: ranged enemy attacks test the hero visible body, not its movement box', () => {
+  const s = worksSim('ZF');
+  s.step(1);
+  const p = s.p;
+  p.animT = 0; p.grounded = true; p.vx = 0; p.vy = 0;
+  const hero = playerHurtBoxes(p, s.world), move = [{ x: p.x, y: p.y, w: p.w, h: p.h }];
+  // A point just above the movement box, inside the drawn head/hood hurtbox.
+  const hb = hero.find(b => b.y < p.y);
+  assert.ok(hb, 'visible hero hurtbox extends above the 8x14 movement box');
+  const px = hb.x + hb.w / 2, py = hb.y + 0.01;
+  assert.equal(boxesNearPoint(move, px, py, 3), false, 'old movement box + radius misses it');
+  assert.equal(boxesNearPoint(hero, px, py, 3), true, 'hero visible hurtbox catches the beam/pulse');
+  assert.equal(boxesNearSegment(move, px - 40, py, px + 40, py, 3), false, 'old movement segment misses it');
+  assert.equal(boxesNearSegment(hero, px - 40, py, px + 40, py, 3), true, 'beam segment hits the visible body');
 });
