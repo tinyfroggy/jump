@@ -16,7 +16,7 @@
 // Phase 3 FINAL ENTRY: everything combined, quicker, the core opening after every tier attack.
 // Death (the room rebuilds) restarts the fight from phase 1 through create(). Nothing is random:
 // the gap side and safe tier follow a fixed script relative to where you stand.
-import { TILE } from '../../config.js';
+import { TILE, VIEW_W } from '../../config.js';
 import { center, norm, rand } from '../../core/math.js';
 import { play } from '../../core/audio.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
@@ -124,10 +124,15 @@ function create(world, run, info, cfg = REG) {
   // Hover low enough that the camera can frame the core and a hero on the floor together
   // (view 270 px; js/render/camera.js applyFocus). The core has no contact damage.
   const hy = Math.max(A.ky, A.floorY - R.hoverAbove);
-  // PLAY-6: start the dormant core fully off-stage to the right of its home anchor, so at the
-  // hall's entry framing (camera at the left edge, C8) it is not a clipped red sliver at the
-  // edge of the view. The intro hover eases it from there to home when the fight wakes.
-  const idleX = Math.min(A.right - R.core.w / 2, A.kx + 24);
+  // PLAY-6: a dormant core whose rect straddles the right edge of a left-aligned view (C8:
+  // home x 488, core x 471..505 against the 480-wide entry view) starts fully off-stage to the
+  // right instead of showing as a clipped red sliver. The intro hover eases it back to home
+  // when the fight wakes. A core already wholly in view (C9) or off-stage stays at its anchor.
+  const coreLeft = A.kx - R.core.w / 2, coreRight = A.kx + R.core.w / 2;
+  const straddlesRightEdge = coreLeft < VIEW_W && coreRight > VIEW_W;
+  const idleX = straddlesRightEdge
+    ? Math.min(A.right - R.core.w / 2, Math.max(A.kx + 24, VIEW_W + R.core.w / 2 + 12))
+    : A.kx;
   const st = {
     name: R.name, cfg: R, info, A, levels: levelsOf(world, A), active: false, defeated: false,
     phase: 1, hp: R.hp[0], max: R.hp[0], state: 'dormant', t: 0, time: 0, step: 0,
