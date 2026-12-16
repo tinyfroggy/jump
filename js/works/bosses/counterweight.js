@@ -321,7 +321,7 @@ function update(world, st, dt) {
   if (st.state === 'dying' || st.state === 'dead') { updateDeath(world, st, dt); return; }
   if (!st.active) {
     st.by = st.home.y + Math.sin(st.t * 1.3) * 2;
-    restWeight(st, dt, 4);
+    restTravel(world, st, dt, 4);
     if (wellInside(world, st.info, A, CW.wake)) {
       st.active = true;
       setState(st, 'intro');
@@ -339,26 +339,27 @@ function update(world, st, dt) {
   switch (st.state) {
     case 'intro':
       homeBody(st, dt);
-      restWeight(st, dt, 4);
+      restTravel(world, st, dt, 4);
       if (st.t > CW.intro) setState(st, 'rest');
       break;
     case 'transition':
       homeBody(st, dt, 6);
-      restWeight(st, dt, 5);
+      restTravel(world, st, dt, 5);
       if (st.t > CW.transition) setState(st, 'rest');
       break;
     case 'rest':
       homeBody(st, dt);
-      restWeight(st, dt, 5);
+      restTravel(world, st, dt, 5);
       if (st.t > CW.rest[ph]) nextAttack(world, st);
       break;
     // SWEEP: the weight goes to one wall (high, then down: never through the player), sweeps across.
     case 'sweep_tele': {
       homeBody(st, dt);
-      const k = st.t / CW.sweep.tele[ph], sx = st.sweepFrom;
-      if (k < 0.5) approachPt(st, sx, st.home.y + 30, dt * 7);
-      else approachPt(st, sx, A.floorY - CW.sweep.lift, dt * 10);
-      if (st.t > CW.sweep.tele[ph]) { st.wx = sx; st.wy = A.floorY - CW.sweep.lift; st.shots = 0; setState(st, 'sweep'); }
+      const sx = st.sweepFrom;
+      // Travel a routed path around the arena's side blocks (W7-3), not a straight
+      // interpolation through them; the route was computed in nextAttack.
+      followRoute(st, dt, st.routeSpeed || 900);
+      if (st.t > CW.sweep.tele[ph]) { st.wx = sx; st.wy = A.floorY - CW.sweep.lift; st.route = []; st.shots = 0; setState(st, 'sweep'); }
       break;
     }
     case 'sweep': {
@@ -370,23 +371,30 @@ function update(world, st, dt) {
         const k = (st.wx - st.sweepFrom) / (st.sweepTo - st.sweepFrom);
         if (st.shots < CW.rivet.during.length && k >= CW.rivet.during[st.shots]) { fireRivet(world, st, CW.rivet.speed[ph]); st.shots++; }
       }
-      if ((st.sweepDir > 0 && st.wx >= st.sweepTo) || (st.sweepDir < 0 && st.wx <= st.sweepTo)) { st.hot = false; setState(st, 'recover'); }
+      if ((st.sweepDir > 0 && st.wx >= st.sweepTo) || (st.sweepDir < 0 && st.wx <= st.sweepTo)) {
+        st.hot = false;
+        // Route the return to rest around the blocks too (W7-3); recover/rest follow it.
+        st.route = weightRoute(world, st, st.home.x + 64, st.home.y + 34);
+        st.routeSpeed = 1100;
+        setState(st, 'recover');
+      }
       break;
     }
     case 'recover':
       homeBody(st, dt);
-      approachPt(st, st.wx, st.home.y + 30, dt * 6);
+      if (st.route?.length) followRoute(st, dt, st.routeSpeed || 1100);
+      else approachPt(st, st.wx, st.home.y + 30, dt * 6);
       if (st.t > 0.35) setState(st, 'rest');
       break;
     // RIVETS: wind-up glow, then a volley aimed at the player.
     case 'rivet_tele':
       homeBody(st, dt);
-      restWeight(st, dt, 5);
+      restTravel(world, st, dt, 5);
       if (st.t > CW.rivet.tele[ph]) { st.shots = 0; setState(st, 'rivet_fire'); st.t = CW.rivet.gap[ph]; }
       break;
     case 'rivet_fire':
       homeBody(st, dt);
-      restWeight(st, dt, 5);
+      restTravel(world, st, dt, 5);
       if (st.shots < CW.rivet.n[ph] && st.t >= CW.rivet.gap[ph]) { st.t = 0; fireRivet(world, st, CW.rivet.speed[ph]); st.shots++; }
       if (st.shots >= CW.rivet.n[ph] && st.t > CW.rivet.after) setState(st, 'rest');
       break;
@@ -430,7 +438,7 @@ function update(world, st, dt) {
     }
     case 'rise':
       homeBody(st, dt, 5);
-      restWeight(st, dt, 4);
+      restTravel(world, st, dt, 4);
       if (st.t > CW.crush.rise) setState(st, 'rest');
       break;
   }
@@ -461,6 +469,8 @@ function nextAttack(world, st) {
     st.sweepTo = fromLeft ? A.right - CW.weight.w / 2 - 2 : A.left + CW.weight.w / 2 + 2;
     st.sweepDir = fromLeft ? 1 : -1;
     st.rivetsInSweep = kind === 'sweepRivets';
+    st.route = weightRoute(world, st, st.sweepFrom, A.floorY - CW.sweep.lift);
+    st.routeSpeed = Math.max(600, routeLen(st.route, st.wx, st.wy) / Math.max(0.1, CW.sweep.tele[ph] * 0.9));
     play('enemyCharge', { boss: 'cw', kind, dur: CW.sweep.tele[ph] });
     tele(st, kind, CW.sweep.tele[ph]);
     setState(st, 'sweep_tele');
@@ -469,6 +479,7 @@ function nextAttack(world, st) {
     tele(st, 'rivets', CW.rivet.tele[ph]);
     setState(st, 'rivet_tele');
   } else {
+    st.route = []; // crush travel is the hover path below, not a stale return route
     st.target = clampX(A, pc.x, CW.weight.w / 2 + 4);
     play('enemyCharge', { boss: 'cw', kind: 'crush', dur: CW.crush.tele[ph] });
     tele(st, 'crush', CW.crush.tele[ph] - CW.crush.track[ph]); // the locked part of the telegraph
@@ -505,6 +516,85 @@ function approachPt(st, x, y, k) { k = Math.min(1, k); st.wx += (x - st.wx) * k;
 function approachBody(st, x, y, k) { k = Math.min(1, k); st.bx += (x - st.bx) * k; st.by += (y - st.by) * k; }
 function homeBody(st, dt, k = 5) { approachBody(st, st.home.x, st.home.y + Math.sin(st.time * 1.6) * 2, dt * k); }
 function restWeight(st, dt, k) { approachPt(st, st.home.x + 64, st.home.y + 34, dt * k); }
+
+// Collision-free travel for the weight (W7-3): the weight is placed manually, and a
+// straight interpolation from its rest spot to a sweep start runs through B6's side
+// rock blocks. Route on an 8 px grid of weight-centre positions whose rectangle is
+// clear of solid tiles (BFS), then follow the simplified waypoints at a fixed speed,
+// so the rectangle never overlaps rock on the way (axis segments between clear nodes
+// stay clear). Falls back to the direct goal when no route exists.
+function weightRoute(world, st, gx, gy) {
+  const A = st.A, w = CW.weight.w, h = CW.weight.h, step = 8;
+  const x0 = Math.ceil((A.left + w / 2) / step) * step, x1 = Math.floor((A.right - w / 2) / step) * step;
+  const y0 = Math.ceil((h / 2) / step) * step, y1 = Math.floor((A.floorY - h / 2) / step) * step;
+  const cols = Math.floor((x1 - x0) / step) + 1, rows = Math.floor((y1 - y0) / step) + 1;
+  if (cols <= 0 || rows <= 0) return [{ x: gx, y: gy }];
+  const blocked = new Uint8Array(cols * rows);
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const x = x0 + c * step, y = y0 + r * step;
+    if (world.level.rectHitsSolid(x - w / 2, y - h / 2, w, h)) blocked[r * cols + c] = 1;
+  }
+  const nearFree = (tx, ty) => {
+    let best = -1, bd = Infinity;
+    for (let i = 0; i < blocked.length; i++) {
+      if (blocked[i]) continue;
+      const x = x0 + (i % cols) * step, y = y0 + Math.floor(i / cols) * step;
+      const d = (x - tx) * (x - tx) + (y - ty) * (y - ty);
+      if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+  };
+  const start = nearFree(st.wx, st.wy), goal = nearFree(gx, gy);
+  if (start < 0 || goal < 0) return [{ x: gx, y: gy }];
+  const prev = new Int32Array(blocked.length).fill(-2);
+  prev[start] = -1;
+  const queue = [start];
+  for (let qi = 0; qi < queue.length && prev[goal] === -2; qi++) {
+    const cur = queue[qi], c = cur % cols, r = Math.floor(cur / cols);
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nc = c + dc, nr = r + dr;
+      if (nc < 0 || nr < 0 || nc >= cols || nr >= rows) continue;
+      const ni = nr * cols + nc;
+      if (blocked[ni] || prev[ni] !== -2) continue;
+      prev[ni] = cur; queue.push(ni);
+    }
+  }
+  if (prev[goal] === -2) return [{ x: gx, y: gy }];
+  const pts = [];
+  for (let cur = goal; cur !== -1; cur = prev[cur]) pts.push({ x: x0 + (cur % cols) * step, y: y0 + Math.floor(cur / cols) * step });
+  pts.reverse();
+  const simp = [];
+  for (const p of pts) {
+    if (simp.length >= 2) {
+      const a = simp[simp.length - 2], b = simp[simp.length - 1];
+      if ((b.x - a.x) * (p.y - b.y) === (b.y - a.y) * (p.x - b.x)) { simp[simp.length - 1] = p; continue; }
+    }
+    simp.push(p);
+  }
+  const last = simp[simp.length - 1];
+  if (!last || last.x !== gx || last.y !== gy) simp.push({ x: gx, y: gy });
+  return simp;
+}
+function routeLen(pts, x0, y0) {
+  let len = 0, x = x0, y = y0;
+  for (const p of pts) { len += Math.hypot(p.x - x, p.y - y); x = p.x; y = p.y; }
+  return len;
+}
+function followRoute(st, dt, speed) {
+  if (!st.route?.length) return true;
+  const p = st.route[0];
+  const dx = p.x - st.wx, dy = p.y - st.wy, d = Math.hypot(dx, dy), move = speed * dt;
+  if (d <= move) { st.wx = p.x; st.wy = p.y; st.route.shift(); }
+  else { st.wx += dx / d * move; st.wy += dy / d * move; }
+  return !st.route.length;
+}
+function restTravel(world, st, dt, k) {
+  if (st.route?.length) {
+    followRoute(st, dt, st.routeSpeed || 1100);
+    if (st.route.length) return;
+  }
+  restWeight(st, dt, k);
+}
 function syncParts(st) { place(st.body, st.bx, st.by); place(st.weight, st.wx, st.wy); }
 
 // A landed weight is a physical block (P6-4): while it falls or sweeps it hurts
