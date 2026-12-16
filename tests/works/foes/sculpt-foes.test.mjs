@@ -84,7 +84,7 @@ test('Crucible Knight: art cache, frontal Aegis guard, bash riposte, uppercut, p
   assert.equal(typeof FOES.wk_crucible.dead, 'function');
 
   // Sprite caching check across key states
-  for (const st of ['patrol', 'guard', 'bash', 'cleaveWind', 'cleave', 'upperWind', 'upper', 'leapWind', 'leap', 'plunge', 'waveSlashWind', 'waveSlash', 'slamWind', 'slam', 'recover', 'dead']) {
+  for (const st of ['patrol', 'guard', 'bash', 'cleaveWind', 'cleave', 'upperWind', 'upper', 'leapWind', 'leap', 'plunge', 'waveSlashWind', 'waveSlash', 'slamWind', 'slam', 'returnWind', 'returnCut', 'finishWind', 'finishCut', 'dead']) {
     const a = crucibleSprite(st, 0, false, false);
     const b = crucibleSprite(st, 0, false, false);
     assert.equal(a, b, `crucibleSprite caches ${st}`);
@@ -175,7 +175,7 @@ test('Forge Crown locks the warning, allows a dodge and hits at most once', () =
     assert.equal(e.crownX, 146);
     assert.equal(world.hits.length, 0);
     for (let i = 0; i < 48; i++) tick();
-    assert.equal(e.state, 'recover');
+    assert.equal(e.state, 'patrol');
     assert.equal(world.hits.length, dodge ? 0 : 1);
   }
 });
@@ -218,5 +218,25 @@ test('Crucible combo shows distinct contact poses when damage starts', () => {
   assert.equal(new Set(frames).size, 3);
   for (const [i, pose] of ['cleave', 'returnCut', 'finishCut'].entries()) {
     assert.equal(frames[i], crucibleSprite(pose, 2, false, true));
+  }
+});
+
+test('Crucible Knight resumes pursuit immediately after every former rest point', () => {
+  const def = enemyKindDef('wk_crucible');
+  for (const hot of [false, true]) {
+    for (const state of ['cleave', 'plunge', 'slam', 'crown']) {
+      const world = makeWorld(flatLevel(), 140, 188);
+      const e = createEnemy({ kind: 'wk_crucible', x: 260, bottom: 208 });
+      world.enemies.push(e);
+      Object.assign(e, {
+        state, hot, grounded: true, impact: true, hitDone: true,
+        combo: hot ? 2 : 1, stateT: 0.36, plungeLandT: CRUCIBLE.plungeLandDur,
+      });
+      def.update(world, e, 1 / 120);
+      assert.equal(e.state, 'patrol', state);
+      assert.equal(e.cool, hot ? CRUCIBLE.hotCool : CRUCIBLE.cool);
+      def.update(world, e, 1 / 120);
+      assert.ok(e.vx < 0, state + ' should allow pursuit during cooldown');
+    }
   }
 });

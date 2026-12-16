@@ -19,7 +19,7 @@
 //                                         shockwave (both directions when Overclocked).
 //   7. FORGE CROWN                       marks the floor, then erupts in five molten spires.
 //   OVERCLOCK (<50% HP)                   faster march, tighter cooldowns, 3-hit cleave, dual
-//                                         slam waves, twin blade-waves, 0.16 s snappy recover.
+//                                         slam waves and twin blade-waves.
 import { drawEclipseBolt, knightEffects } from '../art/actors/crucible-effects.js';
 import { MOVE } from '../../config.js';
 import { center, approach } from '../../core/math.js';
@@ -32,7 +32,7 @@ import { drawLookFoe, drawLookFoeDead } from '../view/look.js';
 
 export const CRUCIBLE_GLYPH = '\u2694';
 
-const INK = '#171931', FIRE = '#ff4c26', GOLD = '#ffca42', MILK = '#fffbd5', ICE = '#88fffa', BRONZE = '#ad633a';
+const INK = '#171931', FIRE = '#ff4c26', GOLD = '#ffca42', MILK = '#fffbd5', BRONZE = '#ad633a';
 
 export const CRUCIBLE = {
   w: 22, h: 36, hp: 10,
@@ -51,7 +51,6 @@ export const CRUCIBLE = {
   waveSlashDur: 0.30, hotWaveSlashDur: 0.42, crescentSpeed: 265, hotCrescentSpeed: 305,
   slamMin: 55, slamMax: 195, slamWind: 0.40, hotSlamWind: 0.30, slamDur: 0.28, slamReach: 40,
   waveSpeed: 215, hotWaveSpeed: 265, waveLife: 0.95, waveHalfW: 10, waveH: 22,
-  recover: 0.26, hotRecover: 0.16,
   hunt: 3.5,
   hotAt: 0.5,
 };
@@ -229,6 +228,12 @@ function crownHeight(i, t) {
   return Math.round(crownHeights[i] * clamp(Math.min(t / 0.08, (0.36 - t) / 0.16), 0, 1));
 }
 
+function finishAttack(world, e) {
+  releaseAttackToken(world, e);
+  to(e, 'patrol');
+  e.cool = hot(e, K.cool, K.hotCool);
+}
+
 function update(world, e, dt) {
   const p = world.player, c = center(e), pc = center(p);
   e.stateT += dt;
@@ -257,7 +262,7 @@ function update(world, e, dt) {
   };
   if (e.grabbed) { cancel(); moveBody(world.level, e, dt); return; }
   if (e.stunT > 0) {
-    if (e.state !== 'patrol' && e.state !== 'recover') cancel();
+    if (e.state !== 'patrol') cancel();
     e.vx = approach(e.vx, 0, 800 * dt);
     gravity();
     moveBody(world.level, e, dt);
@@ -416,9 +421,7 @@ function update(world, e, dt) {
       }
     }
     if (e.stateT >= (e.bashT || K.bashDur)) {
-      releaseAttackToken(world, e);
-      to(e, 'patrol');
-      e.cool = hot(e, K.cool, K.hotCool);
+      finishAttack(world, e);
     }
 
   // 3. CLEAVE WINDUP
@@ -458,13 +461,8 @@ function update(world, e, dt) {
         to(e, 'cleaveWind');
         e.vx = 0;
         play('enemyCharge', { e, dur: e.windT });
-      } else if (e.combo >= maxHits) {
-        e.combo = 0;
-        to(e, 'recover');
       } else {
-        releaseAttackToken(world, e);
-        to(e, 'patrol');
-        e.cool = hot(e, K.cool, K.hotCool);
+        finishAttack(world, e);
         e.combo = 0;
       }
     }
@@ -500,9 +498,7 @@ function update(world, e, dt) {
       }
     }
     if (e.stateT >= (e.upperT || K.upperDur)) {
-      releaseAttackToken(world, e);
-      to(e, 'patrol');
-      e.cool = hot(e, K.cool, K.hotCool);
+      finishAttack(world, e);
     }
 
   // 7. LEAPING PLUNGE DIVE — WINDUP
@@ -561,7 +557,7 @@ function update(world, e, dt) {
     } else {
       e.plungeLandT = (e.plungeLandT || 0) + dt;
       if (e.plungeLandT >= K.plungeLandDur) {
-        to(e, 'recover');
+        finishAttack(world, e);
       }
     }
 
@@ -591,9 +587,7 @@ function update(world, e, dt) {
       fireCrescent(world, e, pc);
     }
     if (e.stateT >= (e.waveT || K.waveSlashDur)) {
-      releaseAttackToken(world, e);
-      to(e, 'patrol');
-      e.cool = hot(e, K.cool, K.hotCool);
+      finishAttack(world, e);
     }
 
   // 12. FURNACE GROUND-SLAM WINDUP
@@ -627,7 +621,7 @@ function update(world, e, dt) {
       }
     }
     if (e.stateT >= (e.slamT || K.slamDur)) {
-      to(e, 'recover');
+      finishAttack(world, e);
     }
 
   } else if (e.state === 'crownWind') {
@@ -645,19 +639,7 @@ function update(world, e, dt) {
         world.damagePlayer?.(1, x, e.crownY - h, 'wk_crucible');
       }
     }
-    if (e.stateT >= 0.36) to(e, 'recover');
-
-  // 14. SNAPPY OVERHEAT RECOVER (brief steam vent, zero guard)
-  } else if (e.state === 'recover') {
-    e.vx = approach(e.vx, 0, 800 * dt);
-    if (Math.floor(e.stateT * 16) % 2 === 0 && world.effects && typeof world.effects.particle === 'function') {
-      world.effects.particle(c.x + e.dir * 5, e.y + 4, e.dir * 8, -32, 0.28, ICE, 0);
-    }
-    if (e.stateT >= hot(e, K.recover, K.hotRecover)) {
-      releaseAttackToken(world, e);
-      to(e, 'patrol');
-      e.cool = hot(e, K.cool, K.hotCool);
-    }
+    if (e.stateT >= 0.36) finishAttack(world, e);
   }
 
   gravity();
@@ -691,7 +673,7 @@ function block(world, e) {
 function fallback(g, e) {
   g.fillStyle = INK; g.fillRect(Math.round(e.x) - 1, Math.round(e.y) - 1, e.w + 2, e.h + 2);
   g.fillStyle = '#47415a'; g.fillRect(Math.round(e.x), Math.round(e.y), e.w, e.h);
-  g.fillStyle = e.state === 'recover' ? ICE : FIRE;
+  g.fillStyle = FIRE;
   g.fillRect(Math.round(e.x + e.w / 2 + e.dir * 4) - 2, Math.round(e.y) + 6, 4, 3);
 }
 

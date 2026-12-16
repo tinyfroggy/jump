@@ -6,7 +6,7 @@
 import { bladeCut, eclipseHalo } from './crucible-effects.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { FOES } from '../actors.js';
-import { ink, gold, milk, fire, ice, put, box } from '../astra/cast.js';
+import { ink, gold, milk, fire, put, box } from '../astra/cast.js';
 import { B3_RAMPS, mask, sculptLayer, bankSculpt, compositeSculpt } from '../astra/sculpt.js';
 
 const W = 104, H = 80;
@@ -31,7 +31,6 @@ export const FRAME_COUNTS = {
   waveSlash: 5,
   slamWind: 5,
   slam: 5,
-  recover: 6,
   dead: 6,
 };
 
@@ -50,7 +49,7 @@ function taperedSeg(m, x0, y0, x1, y1, r0, r1) {
   ]);
 }
 
-// Helper: paint raw accent pixels (glowing visor, furnace grates, molten arcs, steam, sparks).
+// Helper: paint raw accent pixels (glowing visor, furnace grates, sparks).
 function accentLayer(fn) {
   const px = new Array(W * H).fill(null);
   const set = (x, y, c) => {
@@ -84,9 +83,8 @@ function poseOf(state, i) {
     swordAng: 38,
     swordLen: 33,
     heat: 0,
-    visor: 'ember',   // 'ember' | 'hot' | 'ice'
-    furnace: 'ember', // 'ember' | 'hot' | 'ice'
-    steam: 0,         // ice-blue cooling steam phase (1..6)
+    visor: 'ember',   // 'ember' | 'hot'
+    furnace: 'ember', // 'ember' | 'hot'
     plungeDive: false,// vertical plunge dive speedlines
   };
 
@@ -375,25 +373,6 @@ function poseOf(state, i) {
     p.heat = i <= 2 ? 2 : 1.3;
     p.visor = 'hot';
     p.furnace = 'hot';
-
-  } else if (state === 'recover') {
-    const heave = [0, 1, 2, 1, 0, 1][i];
-    p.hipX = AX + 2;
-    p.hipY = AY - 12 + heave;
-    p.lean = 7;
-    p.headDx = 5;
-    p.headDy = 5 + heave;
-    p.farFoot = [-8, 0];
-    p.nearFoot = [7, 0];
-    p.cloak = [-14, 2];
-    p.shield = [AX - 6, AY - 18 + heave, 0.45, false];
-    p.hand = [AX + 12, AY - 16 + heave];
-    p.swordAng = 76; // blade wedged upright into the stone floor
-    p.swordLen = 32;
-    p.heat = 0;
-    p.visor = 'ice';
-    p.furnace = 'ice';
-    p.steam = i + 1;
   }
   return p;
 }
@@ -439,7 +418,7 @@ function buildShield(cx, cy, bankAngle) {
 }
 
 // Sculpted molten-core greatsword.
-function buildSword(hx, hy, angDeg, len, heat, cooling) {
+function buildSword(hx, hy, angDeg, len, heat) {
   const rad = (angDeg * Math.PI) / 180;
   const ux = Math.cos(rad), uy = Math.sin(rad);
   const nx = -uy, ny = ux;
@@ -470,9 +449,9 @@ function buildSword(hx, hy, angDeg, len, heat, cooling) {
   const bladeL = sculptLayer(bladeM, W, H, B3_RAMPS.obsidian, {
     rim: 0.3, ridge: 0.25, bias: heat > 1 ? 0.1 : 0, dither: 0.25,
   });
-  const coreRamp = cooling ? B3_RAMPS.ice : B3_RAMPS.ember;
+  const coreRamp = B3_RAMPS.ember;
   const coreL = sculptLayer(coreM, W, H, coreRamp, {
-    bias: cooling ? 0.05 : -0.15 + heat * 0.26, ridge: 0.3, dither: 0.2,
+    bias: -0.15 + heat * 0.26, ridge: 0.3, dither: 0.2,
   });
   const guardL = sculptLayer(guardM, W, H, B3_RAMPS.bronze, { rim: 0.25, ridge: 0.2, dither: 0.2 });
   return [bladeL, coreL, guardL];
@@ -481,7 +460,7 @@ function buildSword(hx, hy, angDeg, len, heat, cooling) {
 // Render the living knight frame with layered sculpt.js armor and B3 accents.
 function renderLiving(state, i, flash, hot = false) {
   const p = poseOf(state, i);
-  if (hot && state !== 'recover') {
+  if (hot) {
     if (p.visor === 'ember') p.visor = 'hot';
     if (p.furnace === 'ember') p.furnace = 'hot';
     p.heat = Math.max(p.heat, 1.15);
@@ -617,28 +596,24 @@ function renderLiving(state, i, flash, hot = false) {
   // 7. Shield & Greatsword
   const [sx, sy, sBank, shieldFront] = p.shield;
   const shieldLayers = buildShield(sx, sy, sBank);
-  const sword = buildSword(handX, handY, p.swordAng, p.swordLen, p.heat, state === 'recover');
+  const sword = buildSword(handX, handY, p.swordAng, p.swordLen, p.heat);
 
   // 8. Emissive B3 accents
   const fxL = accentLayer(({ set, rect }) => {
     // Furnace chest grate slats
-    const fCol = p.furnace === 'ice' ? ice : p.furnace === 'hot' ? milk : fire;
-    const fRim = p.furnace === 'ice' ? '#3eb8c9' : p.furnace === 'hot' ? gold : '#a72a39';
+    const fCol = p.furnace === 'hot' ? milk : fire;
+    const fRim = p.furnace === 'hot' ? gold : '#a72a39';
     rect(shX + 1, shY + 4, 4, 1, fCol);
     rect(shX + 1, shY + 6, 4, 1, fRim);
     rect(shX + 2, shY + 8, 3, 1, fCol);
-    if (hot && state !== 'recover') {
+    if (hot) {
       // Extra overclock chest furnace flare
       rect(shX + 2, shY + 5, 2, 1, milk);
       set(shX + 5, shY + 6, fire);
     }
 
     // Visor slit
-    if (p.visor === 'ice') {
-      rect(hdX + 1, hdY - 1, 5, 3, '#1f7085');
-      rect(hdX + 2, hdY, 4, 2, ice);
-      rect(hdX + 3, hdY, 2, 1, '#effffe');
-    } else if (p.visor === 'hot') {
+    if (p.visor === 'hot') {
       rect(hdX + 1, hdY, 5, 2, fire);
       rect(hdX + 2, hdY, 3, 1, milk);
       set(hdX + 6, hdY, gold);
@@ -650,22 +625,6 @@ function renderLiving(state, i, flash, hot = false) {
     } else {
       rect(hdX + 2, hdY, 4, 1, fire);
       set(hdX + 4, hdY, gold);
-    }
-
-    // Rising #88fffa ice-blue cooling steam plumes in recover
-    if (p.steam > 0) {
-      const ph = p.steam;
-      for (let k = 0; k < 5; k++) {
-        const rise = ((k * 4 + ph * 3) % 18);
-        const sx0 = hdX + 4 + Math.round(Math.sin((rise + k) * 0.55) * 3) + (k % 2 ? 2 : -1);
-        const sy0 = hdY - 2 - rise;
-        const sz = rise < 8 ? 3 : rise < 14 ? 2 : 1;
-        rect(sx0, sy0, sz, sz, rise < 6 ? '#effffe' : rise < 12 ? ice : '#3eb8c9');
-      }
-      for (let k = 0; k < 3; k++) {
-        const rise = ((k * 5 + ph * 2) % 12);
-        rect(shX + 4 + (k % 2), shY + 3 - rise, 2, 1, rise < 6 ? ice : '#3eb8c9');
-      }
     }
   });
 
@@ -757,7 +716,7 @@ export function crucibleSprite(state, i = 0, flash = false, hot = false) {
   const st = FRAME_COUNTS[state] ? state : 'patrol';
   const n = FRAME_COUNTS[st];
   const idx = ((Math.floor(i) % n) + n) % n;
-  const hFlag = hot && st !== 'recover' && st !== 'dead' ? 1 : 0;
+  const hFlag = hot && st !== 'dead' ? 1 : 0;
   const key = `${st}:${idx}:${flash ? 1 : 0}:${hFlag}`;
   if (!cache.has(key)) {
     cache.set(key, st === 'dead' ? renderDead(idx, flash) : renderLiving(st, idx, flash, !!hFlag));
@@ -790,7 +749,6 @@ function frameIndex(e, state, still) {
       case 'waveSlash': return 2;
       case 'slamWind': return 4;
       case 'slam': return 2;
-      case 'recover': return 2;
       default: return 0;
     }
   }
@@ -809,7 +767,6 @@ function frameIndex(e, state, still) {
     case 'waveSlash': return Math.min(4, strikeFrame(t / (e.waveT || 0.30)));
     case 'slamWind': return Math.min(4, Math.floor((t / (e.windT || 0.40)) * 5));
     case 'slam': return Math.min(4, Math.floor((t / (e.slamT || 0.28)) * 5));
-    case 'recover': return Math.floor(t * 10) % 6;
     default: return Math.abs(e.vx || 0) > 4 ? Math.floor((e.animT || 0) * 9) % 6 : 0;
   }
 }
@@ -824,7 +781,7 @@ FOES.wk_crucible = (g, e, world, t, life) => {
   const flash = (e.hurtT > 0.12 || e.hitFlash > 0) && !ENV_OPTS.reduceFlashes;
   const x = Math.round(e.x + e.w / 2);
   const y = Math.round(e.y + e.h);
-  if (e.hot && state !== 'recover') eclipseHalo(g, x, y, t || 0);
+  if (e.hot) eclipseHalo(g, x, y, t || 0);
   put(g, crucibleSprite(pose, idx, flash, !!e.hot), x, y, e.dir < 0, AX, AY);
 
   if (state === 'cleave' || state === 'upper' || state === 'waveSlash') {
