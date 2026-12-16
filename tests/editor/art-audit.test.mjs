@@ -191,6 +191,16 @@ test('ART-11: sprite snippets keep fps, tags, durations, facesLeft and kind and 
   assert.deepEqual(r.sprites.mine, drawing);
 });
 
+// --- R-ART-1: plain .json import is not treated as a .sprites.js file ------------------------
+test('R-ART-1: the .json menu item imports plain JSON and only the .sprites.js item parses a snippet', () => {
+  const art = srcOf('editor/art/art.js');
+  assert.match(art, /importJson\(false\)/, 'the .json menu item selects plain JSON mode');
+  assert.match(art, /importJson\(true\)/, 'the .sprites.js menu item selects sprite-file mode');
+  assert.doesNotMatch(art, /accept\.startsWith\('\.js'\)/, 'the mode is never sniffed from the accept string');
+  assert.match(art, /async function importJson\(spriteFile = false\)[\s\S]{0,420}const fromJs = spriteFile \? L\.parseSpriteSnippet\(text\) : null;/, 'only sprite mode parses a snippet');
+  assert.match(art, /const text = await pickFile\(spriteFile \? '\.js,text\/javascript' : '\.json,application\/json'\)/, 'the file chooser still filters by the chosen kind');
+});
+
 // --- ART-12: even brushes centre on the pointer's quadrant -----------------------------------
 test('ART-12: odd brushes centre on the pixel and even brushes grow towards the pointer side', () => {
   assert.deepEqual(L.brushCells(5, 5, 3).sort(), [[4, 4], [4, 5], [4, 6], [5, 4], [5, 5], [5, 6], [6, 4], [6, 5], [6, 6]].sort());
