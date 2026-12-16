@@ -256,7 +256,11 @@ export function checkArt(R, errors) {
       for (const k of ['fps', 'scale', 'alpha', 'depth', 'repeat'])
         if (it[k] != null && !Number.isFinite(it[k])) errors.push(`${where}: ${k} must be a number`);
     });
-    if (s.edgeShadows != null && typeof s.edgeShadows !== 'boolean') errors.push(`scenery ${id}: edgeShadows must be true or false`);
+    // All three look flags are booleans at both gates (E7-7: the preview gate already refused
+    // non-boolean hideSky/hideWall, but this gate let "yes"/1 through, so an author-valid
+    // shared file was refused at preview for a file the save accepted).
+    for (const flag of ['hideSky', 'hideWall', 'edgeShadows'])
+      if (s[flag] !== undefined && typeof s[flag] !== 'boolean') errors.push(`scenery ${id}: ${flag} must be true or false`);
     if (s.tiles !== undefined && !isObj(s.tiles)) errors.push(`scenery ${id}: tiles must be a list of named blocks`);
     for (const [at, name] of Object.entries(isObj(s.tiles) ? s.tiles : {})) {
       const m = /^(\d+),(\d+)$/.exec(at);
