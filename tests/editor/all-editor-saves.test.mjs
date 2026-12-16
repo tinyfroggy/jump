@@ -179,19 +179,23 @@ const httpReq = (port, path, { method = 'GET', body = null, headers = {} } = {})
   q.end(body);
 });
 
-// A tiny sandbox for the overlap matrix: the real tools/serve.mjs and editor/shared/save-merge.js,
-// with a fast stand-in for author-works.mjs (the full author gate is exercised by a separate test
-// below and by tests/editor/concurrent-save.test.mjs). Saves never touch the real data files.
+// A tiny sandbox for the overlap matrix: the real tools/serve.mjs save queue, mergeSaved and
+// editor/shared/save-merge.js. Only the author-tool child process is skipped in this copy (the
+// real map author gate is exercised by the fixture test below and by
+// tests/editor/concurrent-save.test.mjs), so hundreds of overlapping saves stay quick.
 function fastSandbox() {
   const dir = mkdtempSync(join(tmpdir(), 'jump-all-editor-'));
   mkdirSync(join(dir, 'js/works'), { recursive: true });
-  mkdirSync(join(dir, 'tools/works'), { recursive: true });
+  mkdirSync(join(dir, 'tools'), { recursive: true });
   mkdirSync(join(dir, 'editor/shared'), { recursive: true });
-  cpSync(join(ROOT, 'tools/serve.mjs'), join(dir, 'tools/serve.mjs'));
+  const needle = 'async function authorInCopy(text, check) {';
+  let serve = readFileSync(join(ROOT, 'tools/serve.mjs'), 'utf8');
+  assert.ok(serve.includes(needle), 'serve.mjs still has authorInCopy');
+  serve = serve.replace(needle, `${needle} return { ok: true, out: '', errors: [], maps: check ? null : 'export const MAPS = {};\\nexport const DOOR_TABLE = {};\\n' };`);
+  writeFileSync(join(dir, 'tools/serve.mjs'), serve);
   cpSync(join(ROOT, 'editor/shared/save-merge.js'), join(dir, 'editor/shared/save-merge.js'));
   writeFileSync(join(dir, 'js/works/custom-data.js'), dataFile(baseline()));
   writeFileSync(join(dir, 'js/works/room-maps.js'), 'export const MAPS = {};\nexport const DOOR_TABLE = {};\n');
-  writeFileSync(join(dir, 'tools/works/author-works.mjs'), `import { writeFileSync } from 'node:fs';\nimport { fileURLToPath } from 'node:url';\nconst dir = fileURLToPath(new URL('../..', import.meta.url));\nif (!process.argv.includes('--check')) writeFileSync(dir + 'js/works/room-maps.js', 'export const MAPS = {};\\nexport const DOOR_TABLE = {};\\n');\n`);
   return dir;
 }
 
