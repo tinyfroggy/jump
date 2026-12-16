@@ -9,7 +9,7 @@ import { filterNames, filterGroups, KIND_EXAMPLES } from './art-search.js';
 import { rememberRecent } from '../shared/recent.js';
 import { openHistory } from '../shared/history.js';
 import * as L from './art-logic.js';
-import { parseShareFile } from '../shared/share.js';
+import { parseShareFile, stripPersonal } from '../shared/share.js';
 import { ANIM_STATES, ANIM_LABEL, pickFrame, tagFrames, MIN_MS, MAX_MS } from '../../js/works/custom/art-anim.js';
 import { MAPS } from '../../js/works/room-maps.js';
 
@@ -926,7 +926,9 @@ async function importJson() {
     try { raw = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { /* handled below */ }
     const looksLikeDrawing = raw && typeof raw === 'object' && !Array.isArray(raw)
       && (Array.isArray(raw.frames) || Object.values(raw).some(v => v && typeof v === 'object' && Array.isArray(v.frames)));
-    if (looksLikeDrawing) d = raw;
+    // The fallback imports raw file content, so it gets the same personal-data strip the
+    // shared-map path applies (E7-11); frame rows pass through untouched (E7-10).
+    if (looksLikeDrawing) d = stripPersonal(raw);
     else return toast(parsed.errors.join('\n'), 6000);
   }
   // Renames are followed by imported foes/blocks/reskins (art-logic), and anything left out is

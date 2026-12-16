@@ -6,6 +6,7 @@ export const CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ012345
 export const MAX_COLOURS = CHARS.length; // 62, plus '.' transparent
 
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
+import { stripPersonal } from '../shared/share.js';
 
 // The game's art direction (js/works/b3/README.md): the ink outline, the accents, and ramps around
 // them. A new drawing starts with these.
@@ -442,6 +443,10 @@ export function importArtSections(current, incoming) {
     if (!isSprite(s)) { notes.push(`drawing "${k}" was left out: it is broken`); continue; }
     const copy = {};
     for (const f of ['palette', 'frames', 'fps', 'facesLeft', 'kind', 'tags', 'durations']) if (s[f] !== undefined) copy[f] = cloneJson(s[f]);
+    // `kind` is free text shown as a label, and the single-drawing import path hands this
+    // function raw file content: strip addresses/paths from it like every other shared
+    // string, so a crafted file cannot land them in saved work (E7-11).
+    if (typeof copy.kind === 'string') copy.kind = stripPersonal(copy.kind);
     const baseName = NAME_RE.test(k) ? k : 'imported';
     // Re-importing the same file is a no-op for drawings (E6-5): an identical drawing already
     // here — under this name, or under the _2/_3 name an earlier import chose for it — is
