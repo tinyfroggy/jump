@@ -2,6 +2,7 @@
 // FRAMES, HERO) and bakes its sprites in an onInit callback. Import every actor module below.
 import './salvager.js';
 import './carrier.js';
+import './piston.js';
 import './tracker.js';
 import './choir.js';
 import './registrar.js';
