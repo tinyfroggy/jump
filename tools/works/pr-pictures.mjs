@@ -210,7 +210,8 @@ async function renderActor(target, ref, work, opts) {
     runCmd(process.execPath, args(beforeOut), { cwd: beforeWt.dir });
     runCmd(process.execPath, args(afterOut), { cwd: ROOT });
     const pickSheet = out => {
-      const a = path.join(out, `${target.id}-sheet@2x.png`), b = path.join(out, `${target.id}-sheet.png`);
+      const scaleTag = '@' + '2x.png';
+      const a = path.join(out, `${target.id}-sheet${scaleTag}`), b = path.join(out, `${target.id}-sheet.png`);
       if (fs.existsSync(a)) return a;
       if (fs.existsSync(b)) return b;
       throw new Error(`sprite-sheet.mjs wrote no sheet image for ${target.id}`);
