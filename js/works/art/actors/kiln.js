@@ -3,7 +3,7 @@
 // shoulders. Its upper gaunt flesh-arms echo A6's giant hopper hands, wrenching blazing skull-relics
 // from its back-chute to hurl in a three-arc volley while its lower arms brace a branded iron crook.
 import { registerActorPose } from '../../../entities/hitboxes.js';
-import { FOES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
+import {  FOES, FRAMES, lazyFrames, sheet, spriteSheet  } from '../actors.js';
 import { paint, paintPad, put, box, cord, P, ink, ice } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { anim, poseFrame, stateProgress } from './pose-clock.js';
@@ -411,17 +411,8 @@ function skullRelicSprite(idx, returned) {
   }).outline(ink).canvas();
 }
 
-let slagImgs = null;
-onInit(() => {
-  if (!slagImgs) {
-    slagImgs = {
-      enemy: [0, 1, 2, 3].map((i) => skullRelicSprite(i, false)),
-      returned: [0, 1, 2, 3].map((i) => skullRelicSprite(i, true)),
-    };
-  }
-  FRAMES.wk_kiln_slag = slagImgs.enemy;
-  FRAMES.wk_kiln_slag_returned = slagImgs.returned;
-});
+FRAMES.wk_kiln_slag = lazyFrames(4, i => skullRelicSprite(i, false));
+FRAMES.wk_kiln_slag_returned = lazyFrames(4, i => skullRelicSprite(i, true));
 
 const cache = new Map();
 export function kilnSprite(state, i) {

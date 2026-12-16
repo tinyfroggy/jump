@@ -1,6 +1,6 @@
 // Salvage issue. Every tool is presented by the same pair of brass hands.
 // The rest light is held by a much older, larger version of that fixture.
-import { PROPS, onInit, sheet, listSheet, span } from '../actors.js';
+import { PROPS, lazyFrames, sheet, listSheet, span } from '../actors.js';
 import { ART, drawSprite } from '../../../core/art.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { MODULES } from '../../abilities/modules.js';
@@ -308,14 +308,20 @@ PROPS.crumble = (g, world, cr, t) => {
   return true;
 };
 
-onInit(() => {
-  S.issue = [false, true].map(h => offering(h).canvas());
-  S.lamp = [false, true].flatMap(lit => [-1, 0, 1].map(i => lamp(lit, i).canvas()));
-  S.cage = [0, 1].map(o => cage(o).canvas());
-  S.hatch = hatchArt().canvas();
-  S.plate = [0, 1].map(n => plate(n).canvas());
-  S.block = { A: [0, 1, 2].map(f => block(intake, f).canvas()), B: [0, 1, 2].map(f => block(vertebrae, f).canvas()), C: [0, 1, 2].map(f => block(registry, f).canvas()) };
-});
+// Each prop asset bakes on first use (R-PLAY-1): the first Works frame only paints the piece it
+// draws, not every pickup/rest/hatch/crumble variant in the game. warmSheet('props') still bakes
+// the whole set for the art tools and tests.
+S.issue = lazyFrames(2, h => offering(h).canvas());
+S.lamp = lazyFrames(6, idx => lamp(idx >= 3, [-1, 0, 1][idx % 3]).canvas());
+S.cage = lazyFrames(2, o => cage(o).canvas());
+let hatchCv = null;
+Object.defineProperty(S, 'hatch', { enumerable: true, get() { return hatchCv || (hatchCv = hatchArt().canvas()); } });
+S.plate = lazyFrames(2, n => plate(n).canvas());
+S.block = {
+  A: lazyFrames(3, f => block(intake, f).canvas()),
+  B: lazyFrames(3, f => block(vertebrae, f).canvas()),
+  C: lazyFrames(3, f => block(registry, f).canvas()),
+};
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 sheet('props', { group: 'prop', file: import.meta.url, hook: 'pickup rest lift hatch lore crumble', ...listSheet(() => S.issue && [...S.issue, ...S.lamp, ...S.cage, S.hatch, ...S.plate, ...S.block.A, ...S.block.B, ...S.block.C], {

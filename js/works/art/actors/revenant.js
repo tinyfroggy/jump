@@ -22,8 +22,8 @@
 // The weapon: a great cleaver about as long as the machine is tall, riveted plates, a toothed back
 // and an ember channel that goes milk-hot as it swings.
 import { registerActorPose } from '../../../entities/hitboxes.js';
-import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
-import { paint, paintPad, P, poses, show, remains } from '../astra/cast.js';
+import { FOES, sheet, listSheet, span } from '../actors.js';
+import { paint, paintPad, P, lazyPoses, show, remains } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { showHit, posTime } from './pose-clock.js';
 import { clampIndex, wrapIndex } from '../../../core/frames.js';
@@ -537,7 +537,10 @@ function glitch(b, i) {
   return b;
 }
 
-let frames, hot;
+// Frames bake one at a time on first use (R-PLAY-1/R-PLAY-2): this is the largest foe sheet, so
+// the Works idle warmer advances it slice by slice instead of painting all 44 frames at once.
+const frames = lazyPoses(FRAMES, i => draw(i));
+const hot = lazyPoses(FRAMES, i => draw(i, true));
 export function revenantPose(e) {
   if (e.stunT > 0) return 12;
   const t = posTime(e.stateT);
@@ -563,20 +566,17 @@ export function revenantSheetPose(e, opts = ENV_OPTS) {
   return { state: 'all', frame: revenantPose(e) };
 }
 FOES.wk_revenant = (g, e, world, t, life) => {
-  if (!frames) return false;
   const p = revenantSheetPose(e);
   return show(g, e.hot ? hot : frames, p.state === 'hit' ? 0 : p.frame, e, e.y + e.h, DH, life);
 };
-onInit(() => {
-  frames = poses(FRAMES, i => draw(i));
-  hot = poses(FRAMES, i => draw(i, true));
-  // The remains anchor: the sprite top sits 33 + OY px above the body centre (the feet are 15 below it).
-  FOES.wk_revenant.dead = remains(frames[12], 33 + OY + PAD.top);
-});
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_revenant', (e) => revenantSheetPose(e));
+// The remains anchor: the sprite top sits 33 + OY px above the body centre (the feet are 15 below it).
+let deadHook = null;
+FOES.wk_revenant.dead = (g, e, world, t, life) =>
+  (deadHook || (deadHook = remains(frames[12], 33 + OY + PAD.top)))(g, e, world, t, life);
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
 const cut = c => [...CUT_FRAMES[c].wind, ...CUT_FRAMES[c].swing, ...CUT_FRAMES[c].after];
-sheet('wk_revenant', { group: 'foe', file: import.meta.url, hook: 'wk_revenant', ...listSheet(() => frames, { walk: span(0, 3), all: span(0, FRAMES - 1), cleave: cut('cleave'), rise: cut('rise'), thrust: cut('thrust'), sweep: cut('sweep'), rend: cut('rend'), hit: ['hit'] }) });
-
-// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
-registerActorPose('wk_revenant', (e) => revenantSheetPose(e));
+const REV_SLICES = { walk: span(0, 3), all: span(0, FRAMES - 1), cleave: cut('cleave'), rise: cut('rise'), thrust: cut('thrust'), sweep: cut('sweep'), rend: cut('rend'), hit: ['hit'] };
+sheet('wk_revenant', { group: 'foe', file: import.meta.url, hook: 'wk_revenant', ...listSheet(() => frames, REV_SLICES, { warmExtra: (s, i) => hot[REV_SLICES[s][i]] }) });

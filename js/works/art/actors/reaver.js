@@ -1,7 +1,7 @@
 // The Ink Reaver (District C — The Registry). A grounded verdigris-bronze spectral archivist-executioner
 // wielding a barbed Quill-Glaive that unleashes lunging cleaves and staggered Ink-Crescent waves.
 import { registerActorPose } from '../../../entities/hitboxes.js';
-import { FOES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
+import {  FOES, FRAMES, lazyFrames, sheet, spriteSheet  } from '../actors.js';
 import { paint, paintPad, put, box, cord, P, ink, ice } from '../astra/cast.js';
 import { drawSprite } from '../../../core/art.js';
 import { ENV_OPTS } from '../../../env/env.js';
@@ -320,21 +320,8 @@ function crescentFrame(i, returned) {
     .canvas();
 }
 
-let crescentImgs = null;
-function getCrescentFrames() {
-  if (!crescentImgs) {
-    crescentImgs = {
-      enemy: [0, 1, 2, 3].map((i) => crescentFrame(i, false)),
-      returned: [0, 1, 2, 3].map((i) => crescentFrame(i, true)),
-    };
-  }
-  return crescentImgs;
-}
-onInit(() => {
-  const f = getCrescentFrames();
-  FRAMES.wk_reaver_crescent = f.enemy;
-  FRAMES.wk_reaver_crescent_returned = f.returned;
-});
+FRAMES.wk_reaver_crescent = lazyFrames(4, i => crescentFrame(i, false));
+FRAMES.wk_reaver_crescent_returned = lazyFrames(4, i => crescentFrame(i, true));
 
 // The poise and the cleave play once over EXTRA.reaver.poise / .cleave from their first frame.
 export const REAVER_ANIM = anim('reaver', { fps: { stalk: 13, _: 7 }, once: { poise: 'poise', cleave: 'cleave' } });

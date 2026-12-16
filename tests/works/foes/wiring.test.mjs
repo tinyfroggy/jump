@@ -142,7 +142,9 @@ for (const kind of [...kinds].sort()) {
     problems.push(`${kind}: custom-apply: add '${glyph}' to BASE_GLYPHS in tools/works/custom-apply.mjs:${lineOf(customApplySource, 'const BASE_GLYPHS')}`);
   }
   const def = enemyKindDef(kind);
-  if (def && def.w > 16) {
+  // A body bigger than one tile in EITHER dimension needs a check entry, including tall narrow
+  // grounded foes (Crier 16x26, Choir 14x17) whose width alone would miss the old w > 16 test.
+  if (def && (def.w > 16 || def.h > 16)) {
     const air = AIR_FOES.has(glyph);
     const bodies = air ? AIR_BODIES : GROUND_BODIES;
     const listName = air ? 'AIR_BODIES' : 'GROUND_BODIES';

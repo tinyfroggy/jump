@@ -3,12 +3,15 @@
 import { MAPS } from '../../js/works/room-maps.js';
 import { RECTS, CW, CH, roomBox } from '../../js/works/world/layout.js';
 import { DOOR_TABLE } from '../../js/works/room-maps.js';
+import { FOE_OF } from '../../js/works/foes/roles.js';
 
 export const SOLID = new Set(['#', 'X', 'Y', 'H', 'G']);
 export const FLOOR = new Set(['#', '=', 'X', 'Y']);
 export const HAZ = new Set(['^', 'v', '>', '<', '~']);
 export const ITEM = new Set(['g', 'm', 'k', 'i']);
-export const FOE = new Set(['c', 'e', 'a', 'p', 't', 'q']);
+// Every foe glyph the game registers (built-in and editor-made), never a hand-kept list:
+// a new foe is avoided as a placement hazard the moment it joins FOE_OF (R-DEVX-1).
+export const FOE = new Set(Object.keys(FOE_OF));
 export const INTEREST = { K: 6, g: 3, m: 3, k: 3, n: 3, r: 3, l: 2, j: 2, u: 2, i: 1 };
 
 export function cellsOf(id) {
@@ -45,11 +48,14 @@ export function composeCell(id, cell) {
 
 
 // ROOMDATA-4: the only cells whose composition finds no safe standing tile are hazard/boss-arena
-// cells with no clear 3-tile headroom (checked when the gallery runs). Like the reachability
-// exceptions in the work kit, list them here instead of letting them fluctuate as problems; a
-// new no-spot cell fails tests/editor/gallery-rooms.test.mjs until it is understood.
+// cells with no clear 3-tile headroom, or cells so full of foes that every standing tile is within
+// the no-foe placement radius (checked when the gallery runs). Like the reachability exceptions in
+// the work kit, list them here instead of letting them fluctuate as problems; a new no-spot cell
+// fails tests/editor/gallery-rooms.test.mjs until it is understood.
 export const KNOWN_NO_SPOT = new Set([
+  'A6:2,11', // Hopper Gallery cell: every floor tile is within 6 tiles of the Tithe-Bearer (B) or a Hermit (a)
   'A8:3,12', // boss arena cell of A8: no clear 3-tile headroom tile
+  'C4:4,6',  // Hanging Rail cell: five foes spread across the cell cover every standing tile within 6 tiles
   'C8:8,6',  // Registar hall cell: the centre tiers leave no clear floor tile
   'C9:8,4',  // Clerk hall cell: the arena layout leaves no clear floor tile
 ]);

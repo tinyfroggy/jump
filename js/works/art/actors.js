@@ -34,20 +34,91 @@
 //                                             false to let the B3 surveyor draw instead.
 //   HERO.death(g, world, h, t, freeze)        optional: the death freeze, t in [0, freeze); the
 //                                             player is otherwise hidden 0.04 s into it.
-export const HERO = {};
-export const FOES = {};
-export const BOSSES = {};
-export const PROPS = {};
+// A module file key is the path from /js/works/art/actors/ on, so the stack text, import.meta.url
+// and sheet.file agree in Node (file://) and the browser (http://) alike.
+const fileKey = u => {
+  const s = String(u || '');
+  const i = s.indexOf('/js/works/art/actors/');
+  return i >= 0 ? s.slice(i) : s;
+};
+function callerKey() {
+  const stack = String(new Error().stack || '');
+  for (const line of stack.split('\n')) {
+    const m = line.match(/((?:file|https?):\/\/[^\s()]+?\/js\/works\/art\/actors\/[^\s():]+\.js)(?=:\d+(?::\d+)?)/);
+    if (m) return fileKey(m[1]);
+    const p = line.match(/([^\s()]*\/js\/works\/art\/actors\/[^\s():]+\.js)(?=:\d+(?::\d+)?)/);
+    if (p) return fileKey(p[1]);
+  }
+  return '';
+}
+
+// Actor modules register an init that paints/bakes their sprites. It runs on the first use of one
+// of the module's sheets or draw hooks, not all together on the first Works frame: that frame used
+// to bake every actor in the game (R-PLAY-1). Shared FRAMES projectile arrays are lazyFrames
+// proxies assigned at module load, so they need no init and bake one frame on first draw.
+const fileInits = new Map();
+const ensured = new Set();
+const readyHooks = [];
+function ensureFile(key) {
+  if (!key || ensured.has(key)) return;
+  ensured.add(key);
+  const list = fileInits.get(key);
+  if (!list) return;
+  fileInits.delete(key);
+  for (const fn of list) fn();
+}
+export function onActorsReady(fn) { if (ready) fn(); else readyHooks.push(fn); }
+export function onInit(fn) {
+  const key = callerKey();
+  const list = fileInits.get(key) || [];
+  list.push(fn);
+  fileInits.set(key, list);
+  if (ready) ensureFile(key);
+}
+
+// The draw hooks are wrapped so reading a hook (FOES[kind], HERO.draw, ...), calling one, or
+// asking for a lazily-created property such as .dead first runs the module's init. Plain property
+// writes from the module (.anim, .dead) are stored without triggering anything.
+function hookTable() {
+  const wrap = (fn, key) => {
+    const invoke = function (...args) { ensureFile(key); return fn.apply(this, args); };
+    return new Proxy(invoke, {
+      apply(t, thisArg, args) { ensureFile(key); return fn.apply(thisArg, args); },
+      get(t, prop, recv) {
+        if (!(prop in t)) ensureFile(key);
+        return Reflect.get(t, prop, recv);
+      },
+      set(t, prop, v) { t[prop] = v; return true; },
+    });
+  };
+  const target = {};
+  return new Proxy(target, {
+    set(t, prop, value) {
+      const key = callerKey();
+      if (typeof value === 'function') {
+        const wrapped = wrap(value, key);
+        // Replacements in tests or tools may carry properties already (e.g. .warning / .anim);
+        // preserve them on the wrapper.
+        for (const k of Object.keys(value)) wrapped[k] = value[k];
+        t[prop] = wrapped;
+      } else t[prop] = value;
+      return true;
+    },
+  });
+}
+export const HERO = hookTable();
+export const FOES = hookTable();
+export const BOSSES = hookTable();
+export const PROPS = hookTable();
 export const FRAMES = {};
 
 let ready = false;
-const inits = [];
-// Actor modules register an init (baking sprites) that runs on the first Works frame.
-export function onInit(fn) { inits.push(fn); if (ready) fn(); }
 export function initActors() {
   if (ready) return;
   ready = true;
-  for (const fn of inits) fn();
+  // No actor art is baked here: every module initialises on first use / in the idle warm, so the
+  // first Works frame stays as cheap as the base game (R-PLAY-1).
+  for (const fn of readyHooks.splice(0)) fn();
 }
 export const actorsReady = () => ready;
 
@@ -66,7 +137,11 @@ export const actorsReady = () => ready;
 export const SHEETS = {};
 export function sheet(id, spec) {
   if (SHEETS[id]) throw new Error(`sheet "${id}" is registered twice`);
-  SHEETS[id] = Object.freeze({ id, ...spec });
+  const key = fileKey(spec.file);
+  const wrapped = fn => typeof fn === 'function' ? (...args) => { ensureFile(key); return fn(...args); } : fn;
+  const out = { id, ...spec, frame: wrapped(spec.frame) };
+  if (out.warmExtra) out.warmExtra = wrapped(out.warmExtra);
+  SHEETS[id] = Object.freeze(out);
 }
 // Frame warming (SPRITE-1): every sheet is warmed once — every state × frame is requested (which
 // bakes the lazy per-actor frame caches) and, when the actor's draw hook can also select a flash /
@@ -104,17 +179,26 @@ export function warmSheet(id) {
   warmed.add(id);
   return true;
 }
-// Advance sheet `id` in idle time: stop when the deadline has no time left, and after one job in a
-// timed-out (forced) pass so a busy page still makes progress without a long stall. Returns true
-// once the whole sheet is baked.
-export function warmSheetSlice(id, deadline = null) {
+// Advance sheet `id` in idle time: stop when either the deadline or the optional real-time
+// budget (ms) runs out, and after one job in a timed-out (forced) pass so a busy page still makes
+// progress without a long stall. Returns true once the whole sheet is baked. A slice always
+// bakes at least one job when there is one left, so a zero/negative remaining budget still makes
+// progress and a huge sheet advances one frame per idle pass instead of baking whole in one frame.
+export function warmSheetSlice(id, deadline = null, budgetMs = Infinity) {
   const sh = SHEETS[id];
   if (!sh || warmed.has(id)) return true;
   let p = pending.get(id);
   if (!p) { p = { jobs: jobsFor(sh), k: 0 }; pending.set(id, p); }
   let ran = 0;
+  const t0 = performance.now();
   while (p.k < p.jobs.length) {
-    if (deadline && !deadline.didTimeout && typeof deadline.timeRemaining === 'function' && deadline.timeRemaining() <= 0) break;
+    if (ran > 0) {
+      // With an explicit real-time budget, use it rather than trusting deadline.timeRemaining():
+      // Chrome hands out tiny/zero idle remainders between animation frames, which used to stop
+      // warming after one frame per pass. Without a budget, keep the old deadline behaviour.
+      if (Number.isFinite(budgetMs)) { if (performance.now() - t0 >= budgetMs) break; }
+      else if (deadline && !deadline.didTimeout && typeof deadline.timeRemaining === 'function' && deadline.timeRemaining() <= 0) break;
+    }
     const { state, i } = p.jobs[p.k++];
     runJob(sh, state, i);
     ran++;
@@ -133,6 +217,30 @@ export function listSheet(list, slices, extra = {}) {
   };
 }
 export const span = (a, b) => Array.from({ length: b - a + 1 }, (_, k) => a + k);
+// A lazily-computed property on an object (the scalar sibling of lazyFrames/lazyPoses): the getter
+// runs `make` once on first read and caches the value. Used for boss art plates that used to bake
+// every pose/phase in onInit on the first Works frame (R-PLAY-1).
+export function lazyProp(obj, key, make) {
+  let value, done = false;
+  Object.defineProperty(obj, key, { enumerable: true, configurable: true, get() { if (!done) { value = make(); done = true; } return value; } });
+  return obj;
+}
+// A lazy frame list for shared FRAMES projectiles: Array-compatible (length, indexing, map), but
+// each frame bakes only when first read, so the first Works frame does not need to paint every
+// boss projectile up front (R-PLAY-1).
+export function lazyFrames(n, make) {
+  const cache = new Array(n), arr = new Array(n);
+  return new Proxy(arr, {
+    get(t, prop, recv) {
+      if (typeof prop === 'string' && /^(0|[1-9]\d*)$/.test(prop)) {
+        const i = +prop;
+        if (i < n) return cache[i] || (cache[i] = make(i));
+      }
+      return Reflect.get(t, prop, recv);
+    },
+    set(t, prop, v) { return Reflect.set(t, prop, v); },
+  });
+}
 // A sheet over a (state, i) => canvas sprite function with a fixed frame count per state.
 export function spriteSheet(sprite, states, extra = {}) {
   return { states: { ...states }, frame: (s, i) => sprite(s, i), ...extra };

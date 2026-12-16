@@ -96,7 +96,7 @@ node tools/works/room-ids.mjs            # no new room id is on main or added by
 
 Browser checks run in headless Chromium. Set `PLAYWRIGHT_CORE=/path/to/node_modules/playwright-core` and start the game's server first:
 
-- **Works (`main`):** these use http://127.0.0.1:8080/ (`PORT=8080 node tools/serve.mjs`, same as `npm start`). Set `JUMP_URL` to use another address. `record.mjs` needs ffmpeg for video (first-time setup in `AGENTS.md` lists it; `--gif` writes a GIF with the built-in encoder).
+- **Works (`main`):** these use http://127.0.0.1:8080/ (`PORT=8080 node tools/serve.mjs`, same as `npm start`). Set `JUMP_URL` to use another address. `record.mjs` always needs ffmpeg for its `.webm` clip (first-time setup in `AGENTS.md` lists it; `--gif` adds a GIF written by the built-in encoder, so it still needs ffmpeg).
   - `node tools/works/browser-smoke.mjs` loads the page as a player gets it.
   - `node tools/works/run-routes.mjs` runs the route bots from a fresh save.
   - `node tools/works/reach.mjs` runs reachability with the real physics.

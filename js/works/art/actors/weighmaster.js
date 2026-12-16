@@ -6,7 +6,7 @@
 // Frames bake lazily and warm up in idle time (warm.js, R7-3), never on the drawn frame, so
 // entering the hall never stalls. Also draws the telegraphs (renderFx), the rolling tithe waves and the skulls.
 import { registerActorPose } from '../../../entities/hitboxes.js';
-import { BOSSES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
+import {  BOSSES, FRAMES, lazyFrames, sheet, spriteSheet  } from '../actors.js';
 import { put, flashed } from './kit.js';
 import { px, pxPad, bake, ink, gold, milk, fire, IRON, BRASS, BONE, CRIM, PORC, FIRE, HEART, ICE } from './kit2.js';
 import { makeFrameWarmer } from './warm.js';
@@ -276,22 +276,20 @@ function frame(s, i, hit) {
 }
 // Remaining frames bake in idle time, never on the drawn frame (R7-3).
 const warmer = makeFrameWarmer(WARM, (s, i) => frame(s, i));
-const waves = [];
+// The steam waves are drawn live by the boss hook; each frame bakes on first use, and the boss
+// sheet's warmExtra bakes them during the idle/entry warm so the first draw of the fight never
+// paints them (SPRITE-1) and the first Works frame does not bake them either (R-PLAY-1).
+const waves = lazyFrames(4, i => bake(waveFrame(i)));
 
-onInit(() => {
-  const s = skull();
-  FRAMES.wk_wm_skull = [0, 1, 2, 3].map(k => bake(turn(s, k)));
-  FRAMES.wk_wm_skull_returned = [0, 1, 2, 3].map(k => bake(icy(turn(s, k))));
-  // The steam waves are drawn live by the boss hook; bake them with the rest of the cast so the
-  // first draw of the fight never paints them (SPRITE-1).
-  for (let i = 0; i < 4; i++) waves.push(bake(waveFrame(i)));
-});
+let wmSkull = null;
+const skullBits = () => wmSkull || (wmSkull = skull());
+FRAMES.wk_wm_skull = lazyFrames(4, k => bake(turn(skullBits(), k)));
+FRAMES.wk_wm_skull_returned = lazyFrames(4, k => bake(icy(turn(skullBits(), k))));
 
 BOSSES.weighmaster = (g, world, st, t) => {
   if (!st || !st.A) return false;
   t = world.t || t || 0;
   warmer.schedule();
-  if (!waves.length) for (let i = 0; i < 4; i++) waves.push(bake(waveFrame(i)));
   const A = st.A, calm = !!ENV_OPTS.reduceFlashes;
   renderFx(g, world, st, 'under');
   const { pose, i } = poseOf(st, t);
@@ -304,7 +302,7 @@ BOSSES.weighmaster = (g, world, st, t) => {
 };
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
-sheet('weighmaster', { group: 'boss', file: import.meta.url, hook: 'weighmaster', ...spriteSheet((s, i) => frame(s, i), Object.fromEntries(STATES.map(s => [s, 8])), { anchor: { x: 70, y: AY, base: 'feet' }, warmExtra: (s, i) => frame(s, i, true) }) });
+sheet('weighmaster', { group: 'boss', file: import.meta.url, hook: 'weighmaster', ...spriteSheet((s, i) => frame(s, i), Object.fromEntries(STATES.map(s => [s, 8])), { anchor: { x: 70, y: AY, base: 'feet' }, warmExtra: (s, i) => { frame(s, i, true); if (i < 4) waves[i]; } }) });
 
 // Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
 registerActorPose('wm_body', (e, world) => { const f = poseOf(e.boss, (world && world.t) || 0); return { state: f.pose, frame: f.i }; });

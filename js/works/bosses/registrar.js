@@ -128,14 +128,16 @@ function create(world, run, info, cfg = REG) {
   // Hover low enough that the camera can frame the core and a hero on the floor together
   // (view 270 px; js/render/camera.js applyFocus). The core has no contact damage.
   const hy = Math.max(A.ky, A.floorY - R.hoverAbove);
-  // PLAY-6: a dormant core whose rect straddles the right edge of a left-aligned view (C8:
+  // PLAY-6: a dormant boss whose rect straddles the right edge of a left-aligned view (C8:
   // home x 488, core x 471..505 against the 480-wide entry view) starts fully off-stage to the
-  // right instead of showing as a clipped red sliver. The intro hover eases it back to home
-  // when the fight wakes. A core already wholly in view (C9) or off-stage stays at its anchor.
+  // right instead of showing as a clipped red sliver. The framing must clear the whole drawn
+  // sprite, not just the core rect: the Registrar's 80x90 wing plates are drawn out to 80 px from
+  // cx, so the dormant cx sits at least one full wing width past the entry view edge (R-PLAY-6).
+  const DORMANT_CLEAR = 88; // held wing plate width (80) + margin
   const coreLeft = A.kx - R.core.w / 2, coreRight = A.kx + R.core.w / 2;
   const straddlesRightEdge = coreLeft < VIEW_W && coreRight > VIEW_W;
   const idleX = straddlesRightEdge
-    ? Math.min(A.right - R.core.w / 2, Math.max(A.kx + 24, VIEW_W + R.core.w / 2 + 12))
+    ? Math.min(A.right - R.core.w / 2, Math.max(A.kx + 24, VIEW_W + DORMANT_CLEAR))
     : A.kx;
   const st = {
     name: R.name, cfg: R, info, A, levels: levelsOf(world, A), active: false, defeated: false,

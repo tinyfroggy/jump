@@ -1,5 +1,5 @@
 // People who still answer. Each has a small repetitive job that stops when addressed.
-import { PROPS, onInit, sheet, listSheet, span } from '../actors.js';
+import { PROPS, lazyFrames, sheet, listSheet, span } from '../actors.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { wrapIndex } from '../../../core/frames.js';
 import { P, paintPad, put } from '../astra/cast.js';
@@ -87,15 +87,11 @@ function conduit(b, i, near) {
   b.rect(5, 8, 2, 22, P.b).rect(5, 16, 2, 4, P.l);
   b.line(9, 28, 12, 27 - gap, P.a);
 }
-const people = { keeper, attendant, technician, conduit }, frames = {};
-onInit(() => {
-  for (const [id, draw] of Object.entries(people)) {
-    frames[id] = Array.from({ length: 8 }, (_, i) => paintPad(34, 40, { left: 1 }, b => {
-      draw(b, i % 4, i >= 4);
-      b.outline();
-    }).canvas());
-  }
-});
+const people = { keeper, attendant, technician, conduit };
+// One frame bakes on first use (R-PLAY-1): the first Works frame paints the NPC frame it draws,
+// not all four people × eight frames. warmSheet('npc-<id>') still bakes the whole set.
+const frames = Object.fromEntries(Object.entries(people).map(([id, draw]) => [id, lazyFrames(8, i =>
+  paintPad(34, 40, { left: 1 }, b => { draw(b, i % 4, i >= 4); b.outline(); }).canvas())]));
 PROPS.npc = (g, world, n, t) => {
   const p = world.player, row = frames[n.npc];
   if (!row) return false;

@@ -9,10 +9,41 @@
 //   node tools/works/art/fit-hitboxes.mjs           # rewrite the data block in js/entities/hitboxes.js
 //   node tools/works/art/fit-hitboxes.mjs --check   # exit 1 if the data block is stale
 //   node tools/works/art/fit-hitboxes.mjs --stats   # print coverage / transparency stats only
+//   node tools/works/art/fit-hitboxes.mjs --help    # usage; unknown options exit 2 and never write
 // Plain Node, no dependencies; safe after any art change (the art-sheet tests verify the result).
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadCast, allArtSheets, ROOT } from './cast.mjs';
+
+export const USAGE = `Usage: node tools/works/art/fit-hitboxes.mjs [--check | --stats] [--help]
+
+Fits SHAPE_DATA in js/entities/hitboxes.js to the baked cast art.
+  (no options)  rewrite the generated data block in js/entities/hitboxes.js
+  --check       exit 1 if the data block is stale; never write
+  --stats       print coverage / transparency stats only; never write
+  --help, -h    show this text
+Exit codes: 0 ok / current, 1 stale or error, 2 bad arguments.`;
+
+export function parseArgs(argv) {
+  const o = { check: false, statsOnly: false, help: false };
+  for (const a of argv) {
+    if (a === '--check') {
+      if (o.check) throw new Error('--check given more than once');
+      o.check = true;
+    } else if (a === '--stats') {
+      if (o.statsOnly) throw new Error('--stats given more than once');
+      o.statsOnly = true;
+    } else if (a === '--help' || a === '-h') {
+      o.help = true;
+    } else if (a.startsWith('-')) {
+      throw new Error(`unknown option "${a}"`);
+    } else {
+      throw new Error(`unexpected argument "${a}"`);
+    }
+  }
+  if (o.check && o.statsOnly) throw new Error('--check and --stats cannot be combined');
+  return o;
+}
 
 const MAXK = 12, PEN = 0.8, TARGET = 0.98;
 const START = '// ---- generated shape data';
@@ -151,7 +182,11 @@ function encodeBlock(data) {
 }
 
 async function main(argv) {
-  const check = argv.includes('--check'), statsOnly = argv.includes('--stats');
+  let opt;
+  try { opt = parseArgs(argv); }
+  catch (e) { console.error(`fit-hitboxes: ${e.message}\n${USAGE}`); process.exitCode = 2; return; }
+  if (opt.help) { console.log(USAGE); return; }
+  const { check, statsOnly } = opt;
   const { data, summary } = await fitAll();
   const file = path.join(ROOT, 'js/entities/hitboxes.js');
   const src = fs.readFileSync(file, 'utf8');
