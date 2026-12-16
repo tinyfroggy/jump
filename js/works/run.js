@@ -886,7 +886,16 @@ function die(world, cause) {
   track('death', { room: run.roomId, cause, x: Math.round(c.x / TILE), y: Math.round(c.y / TILE), boss: run.boss ? run.boss.name : null });
   for (let i = 0; i < 24; i++) world.effects.particle(c.x, c.y, rand(-160, 160), rand(-200, 40), rand(0.3, 0.6), pick(['#5fb0ff', '#ffffff', '#ff5fa0']), 300);
   play('explosion', { ev: 'death' });
-  run.fade = { kind: 'death', t: 0, mid: HEALTH.deathFreeze, end: HEALTH.deathFreeze + HEALTH.deathFadeIn, hide: true, act: () => respawnAtRest(world) };
+  run.fade = {
+    kind: 'death', t: 0, mid: HEALTH.deathFreeze, end: HEALTH.deathFreeze + HEALTH.deathFadeIn, hide: true,
+    act: () => {
+      if (run.showMe) {
+        openUi(world, { kind: 'showmeResult', won: false, target: run.showMe, time: run.time, hits: run.hits, sel: 0 });
+      } else {
+        respawnAtRest(world);
+      }
+    },
+  };
   persist(run);
 }
 
@@ -1390,6 +1399,19 @@ function afterStep(world, dt) {
   updateHookWorld(world, run.hook, dt, track);
   if (run.ui || !run.info) return;
   if (run.fade) { noteBossDefeat(world); return; }
+  // 1v1 arena victory check (only when launched from the 1v1 menu with run.showMe set).
+  if (run.showMe) {
+    const won = run.boss
+      ? run.boss.impl.defeated(run.boss.st)
+      : (world.enemies.length > 0 && world.enemies.every(e => e.dead));
+    if (won) {
+      run.showMeWinT = (run.showMeWinT || 0) + dt;
+      if (run.showMeWinT >= 0.55) {
+        openUi(world, { kind: 'showmeResult', won: true, target: run.showMe, time: run.time, hits: run.hits, sel: 0 });
+        return;
+      }
+    }
+  }
   // Deflection modules (read the shared stats counter: no change to the sword).
   const d = world.stats.deflects || 0;
   if (run.lastDeflects !== undefined && d > run.lastDeflects) {

@@ -1380,112 +1380,133 @@ function drawMap(screen, world, ui, size, padActive) {
   ctx.fillStyle = 'rgba(12,13,26,0.96)';
   ctx.fillRect(screen.offX, screen.offY, VIEW_W * S, VIEW_H * S);
   const m = mapModel(run);
-  // Frame the explored part (the map never shows the full grid's extent: no spoilers by outline).
+  // Reserve a guaranteed right sidebar so MAP / count / legend / NEXT never overlap or clip.
   const G = mapGrid(run.world), W = G.w, H = G.h, GRID_W = G.cw, GRID_H = G.ch;
-  const px0 = Math.round(screen.offX + 12 * S), py0 = Math.round(screen.offY + 30 * S);
-  const fw = W + 16, fh = H + 12;
-  plate(ctx, S, px0 - 8 * S, py0 - 6 * S, fw * S, fh * S);
+  const SIDE_W = 128;
+  const plateX = Math.round(screen.offX + 6 * S);
+  const plateY = Math.round(screen.offY + 12 * S);
+  const plateW = Math.round((VIEW_W - SIDE_W - 22) * S);
+  const plateH = Math.round((VIEW_H - 26) * S);
+  plate(ctx, S, plateX, plateY, plateW, plateH);
+  const padX = 8 * S, padY = 6 * S;
+  const availW = Math.max(16 * S, plateW - padX * 2);
+  const availH = Math.max(16 * S, plateH - padY * 2);
+  const ms = Math.min(availW / (W * S), availH / (H * S), 1);
+  const M = S * ms;
+  const drawW = Math.round(W * M), drawH = Math.round(H * M);
+  const px0 = Math.round(plateX + (plateW - drawW) / 2);
+  const py0 = Math.round(plateY + (plateH - drawH) / 2);
   ctx.fillStyle = '#0d0e1c';
-  ctx.fillRect(px0, py0, W * S, H * S);
+  ctx.fillRect(px0, py0, drawW, drawH);
   // Survey registration crosses on uncharted paper. They say nothing
   // about whether a cell is occupied.
   ctx.fillStyle = '#232b3c';
   for (let x=1;x<GRID_W;x++) for (let y=1;y<GRID_H;y++) {
-    const u = px0+x*CW*S, v = py0+y*CH*S;
+    const u = Math.round(px0+x*CW*M), v = Math.round(py0+y*CH*M);
     ctx.fillRect(u-S,v,3*S,S); ctx.fillRect(u,v-S,S,3*S);
   }
   // Faint cell grid.
   ctx.fillStyle = 'rgba(236,234,210,0.04)';
-  for (let x = 0; x <= GRID_W; x++) ctx.fillRect(px0 + x * CW * S, py0, S, H * S);
-  for (let y = 0; y <= GRID_H; y++) ctx.fillRect(px0, py0 + y * CH * S, W * S, S);
+  for (let x = 0; x <= GRID_W; x++) ctx.fillRect(Math.round(px0 + x * CW * M), py0, S, drawH);
+  for (let y = 0; y <= GRID_H; y++) ctx.fillRect(px0, Math.round(py0 + y * CH * M), drawW, S);
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(mapCanvas(run), px0, py0, W * S, H * S);
-  for (const r of m.rooms) rectEdges(ctx, S, px0, py0, r.rects, r.current ? gold : MAP_TINT[r.district].edge, 1);
+  ctx.drawImage(mapCanvas(run), px0, py0, drawW, drawH);
+  for (const r of m.rooms) rectEdges(ctx, M, px0, py0, r.rects, r.current ? gold : MAP_TINT[r.district].edge, 1);
   for (const l of m.links) {
-    if (l.kind === 'shaft') dashed(ctx, S, px0, py0, l.a, l.b, UI.ink);
-    else if (l.kind === 'arch') dashed(ctx, S, px0, py0, l.a, l.b, UI.dim);
+    if (l.kind === 'shaft') dashed(ctx, M, px0, py0, l.a, l.b, UI.ink);
+    else if (l.kind === 'arch') dashed(ctx, M, px0, py0, l.a, l.b, UI.dim);
   }
-  for (const l of m.links) if (l.kind === 'lift') mapIcon(ctx, S, px0, py0, l.open ? MAP_ICON.shortcut : MAP_ICON.blocked, l.x, l.y);
-  for (const s of m.shortcuts) mapIcon(ctx, S, px0, py0, MAP_ICON.shortcut, s.x, s.y);
+  for (const l of m.links) if (l.kind === 'lift') mapIcon(ctx, S, px0, py0, l.open ? MAP_ICON.shortcut : MAP_ICON.blocked, l.x * ms, l.y * ms);
+  for (const s of m.shortcuts) mapIcon(ctx, S, px0, py0, MAP_ICON.shortcut, s.x * ms, s.y * ms);
   for (const e of m.exits) {
-    if (e.locked) { mapIcon(ctx, S, px0, py0, MAP_ICON.blocked, e.x, e.y); continue; }
+    if (e.locked) { mapIcon(ctx, S, px0, py0, MAP_ICON.blocked, e.x * ms, e.y * ms); continue; }
     if (e.sensed) {
       // Survey Lens: unexplored exits glow ice (pulsing unless motion is reduced) with a ring.
       const a = calm() ? 0.8 : 0.55 + 0.45 * Math.sin(t * 5);
       ctx.fillStyle = `rgba(136,255,250,${(0.25 * a).toFixed(3)})`;
-      ctx.fillRect(Math.round(px0 + (e.x - 5) * S), Math.round(py0 + (e.y - 5) * S), 10 * S, 10 * S);
+      ctx.fillRect(Math.round(px0 + e.x * M - 5 * S), Math.round(py0 + e.y * M - 5 * S), 10 * S, 10 * S);
       ctx.fillStyle = ice;
-      ctx.fillRect(Math.round(px0 + (e.x - 1.5) * S), Math.round(py0 + (e.y - 1.5) * S), 3 * S, 3 * S);
+      ctx.fillRect(Math.round(px0 + e.x * M - 1.5 * S), Math.round(py0 + e.y * M - 1.5 * S), 3 * S, 3 * S);
     } else {
       ctx.fillStyle = 'rgba(236,234,210,0.7)';
-      ctx.fillRect(Math.round(px0 + (e.x - 1) * S), Math.round(py0 + (e.y - 1) * S), 2 * S, 2 * S);
+      ctx.fillRect(Math.round(px0 + e.x * M - S), Math.round(py0 + e.y * M - S), 2 * S, 2 * S);
     }
   }
   // Where to go next: the objective's room pulses gold (only rooms already walked).
-  const goals = objectives(run);
+  const room = run.roomId && ROOMS[run.roomId];
+  const is1v1 = !!(room && room.zone === '1v1');
+  const goals = is1v1 ? [] : objectives(run);
   for (const o of goals) {
     const r = o.room && m.rooms.find(q => q.id === o.room);
     if (!r) continue;
     const a = calm() ? 0.75 : 0.5 + 0.5 * Math.sin(t * 4);
     ctx.globalAlpha = o.optional ? a * 0.6 : a;
-    rectEdges(ctx, S, px0, py0, r.rects, gold, 2);
+    rectEdges(ctx, M, px0, py0, r.rects, gold, 2);
     ctx.globalAlpha = 1;
   }
-  for (const b of m.bosses) mapIcon(ctx, S, px0, py0, MAP_ICON.boss, b.x, b.y, 0.85);
-  for (const n of m.npcs) mapIcon(ctx, S, px0, py0, MAP_ICON.npc, n.x, n.y);
+  for (const b of m.bosses) mapIcon(ctx, S, px0, py0, MAP_ICON.boss, b.x * ms, b.y * ms, 0.85);
+  for (const n of m.npcs) mapIcon(ctx, S, px0, py0, MAP_ICON.npc, n.x * ms, n.y * ms);
   for (const r of m.rests) {
-    if (r.active) { ctx.fillStyle = 'rgba(255,202,66,0.3)'; ctx.fillRect(Math.round(px0 + (r.x - 5) * S), Math.round(py0 + (r.y - 5) * S), 10 * S, 10 * S); }
-    mapIcon(ctx, S, px0, py0, MAP_ICON.rest, r.x, r.y);
+    if (r.active) { ctx.fillStyle = 'rgba(255,202,66,0.3)'; ctx.fillRect(Math.round(px0 + r.x * M - 5 * S), Math.round(py0 + r.y * M - 5 * S), 10 * S, 10 * S); }
+    mapIcon(ctx, S, px0, py0, MAP_ICON.rest, r.x * ms, r.y * ms);
   }
   if (run.info) {
     const p = world.player, at = worldPos(run.roomId, p.x + p.w / 2, p.y + p.h / 2);
-    mapIcon(ctx, S, px0, py0, MAP_ICON.player, at.x, at.y, cue(t,1.5) ? 1 : 0.8);
+    mapIcon(ctx, S, px0, py0, MAP_ICON.player, at.x * ms, at.y * ms, cue(t,1.5) ? 1 : 0.8);
   }
-  // Side column: where you are, the key, the districts you have walked.
-  const sx = px0 + (W + 18) * S, sw = Math.round(screen.offX + VIEW_W * S - 10 * S - sx);
-  let sy = py0+Math.max(0,Math.round(size*1.35)-15*S);
-  const room = run.roomId && ROOMS[run.roomId];
-  setFont(ctx, Math.round(size * 1.2));
-  shadowText(ctx, S, 'MAP', sx, screen.offY + 10 * S, gold);
+  // Side column: guaranteed width so header, room name, legend, and NEXT never clip or collide.
+  const sx = plateX + plateW + 8 * S;
+  const sw = Math.round(screen.offX + VIEW_W * S - 8 * S - sx);
+  const maxY = Math.round(screen.offY + (VIEW_H - 22) * S);
+  const headY = plateY;
+  setFont(ctx, Math.round(size * 1.15));
+  shadowText(ctx, S, 'MAP', sx, headY, gold);
   const count = `${String(m.rooms.length).padStart(2,'0')}/${WORLDS[worldIdOf(run.world)].rooms.length}`;
+  const countW = ctx.measureText(count).width;
   ctx.fillStyle = UI.dim;
-  ctx.fillText(count,sx+sw-ctx.measureText(count).width,screen.offY+10*S);
-  const keyX = Math.round(sx+sw-ctx.measureText(count).width-10*S);
-  ctx.fillRect(keyX,screen.offY+13*S,7*S,6*S);
-  ctx.fillStyle = ink;
-  ctx.fillRect(keyX+S,screen.offY+14*S,5*S,4*S);
-  rule(ctx, S, sx, screen.offY + 10 * S + Math.round(size * 1.35), sw);
+  ctx.fillText(count, sx + sw - countW, headY);
+  const keyX = Math.round(sx + sw - countW - 9 * S);
+  if (keyX > sx + ctx.measureText('MAP').width + 4 * S) {
+    ctx.fillRect(keyX, headY + 2 * S, 6 * S, 5 * S);
+    ctx.fillStyle = ink;
+    ctx.fillRect(keyX + S, headY + 3 * S, 4 * S, 3 * S);
+  }
+  const ruleY = headY + Math.round(size * 1.45);
+  rule(ctx, S, sx, ruleY, sw);
+  let sy = ruleY + 6 * S;
   setFont(ctx, size);
   if (room) {
     const d = DISTRICTS[room.district];
     for (const l of wrapText(ctx, room.name, sw)) { shadowText(ctx, S, l, sx, sy, UI.ink); sy += Math.round(size * 1.25); }
     setFont(ctx, size, 'normal');
     ctx.fillStyle = MAP_TINT[room.district].name;
-    ctx.fillText(d.name, sx, sy);
-    sy += Math.round(size * 1.8);
+    ctx.fillText(is1v1 ? '1v1 Arena' : d.name, sx, sy);
+    sy += Math.round(size * 1.65);
   }
   setFont(ctx, size, 'normal');
   const legend = [[MAP_ICON.player, 'You'], [MAP_ICON.rest, 'Rest'], [MAP_ICON.npc, 'Someone met'], [MAP_ICON.shortcut, 'Opened way'], [MAP_ICON.blocked, 'Shut']];
   if (m.bosses.length) legend.push([MAP_ICON.boss, 'Danger']);
   // A legend line is at least as tall as its icon (7 view px), so the icons never overlap.
-  const llh = Math.max(Math.min(size>12*S ? 14*S : 15*S, Math.round(size * 1.35)), 9 * S), mid = l => l + Math.round(size / 2);
+  const llh = Math.max(Math.min(size>12*S ? 13*S : 14*S, Math.round(size * 1.3)), 9 * S), mid = l => l + Math.round(size / 2);
   for (const [i, label] of legend) {
+    if (sy + llh > maxY) break;
     const cy = Math.round(sy + llh / 2) - Math.round(size / 2);
     mapIcon(ctx, S, sx + 4 * S, screen.offY, i, 0, (mid(cy) - screen.offY) / S);
     ctx.fillStyle = UI.ink;
     ctx.fillText(label, sx + 12 * S, cy);
     sy += llh;
   }
-  {
+  if (sy + llh <= maxY) {
     const cy = Math.round(sy + llh / 2) - Math.round(size / 2), my = mid(cy);
     ctx.fillStyle = 'rgba(236,234,210,0.7)';
     ctx.fillRect(sx + 3 * S, my - S, 2 * S, 2 * S);
     if (m.sense) { ctx.fillStyle = ice; ctx.fillRect(sx + 2 * S, my - 2 * S, 3 * S, 3 * S); }
     ctx.fillStyle = UI.ink;
     ctx.fillText(m.sense ? 'Unwalked exit' : 'Exit not taken', sx + 12 * S, cy);
-    sy += llh + Math.round(size * 0.6);
+    sy += llh + Math.round(size * 0.5);
   }
   for (const k of m.districts) {
+    if (sy + llh > maxY) break;
     const cy = Math.round(sy + llh / 2) - Math.round(size / 2), top = mid(cy) - Math.round(3.5 * S);
     ctx.fillStyle = ink;
     ctx.fillRect(sx, top, 7 * S, 7 * S);
@@ -1497,15 +1518,23 @@ function drawMap(screen, world, ui, size, padActive) {
     ctx.fillText(DISTRICTS[k].name, sx + 12 * S, cy);
     sy += llh;
   }
-  // The objective lines under the key.
-  sy += Math.round(size * 0.6);
+  // The objective lines under the key, strictly bounded above the bottom close pill.
+  sy += Math.round(size * 0.45);
+  const subSize = Math.max(6 * S, Math.round(size * 0.85));
+  const subStep = Math.round(size * 1.05);
   for (const o of goals) {
+    if (sy + Math.round(size * 1.25) + subStep > maxY) break;
     setFont(ctx, size);
     shadowText(ctx, S, o.optional ? 'OPTIONAL' : 'NEXT', sx, sy, gold);
     sy += Math.round(size * 1.25);
-    setFont(ctx, Math.max(6 * S, Math.round(size * 0.85)), 'normal');
-    for (const l of wrapText(ctx, o.text, sw)) { ctx.fillStyle = UI.ink; ctx.fillText(l, sx, sy); sy += Math.round(size * 1.05); }
-    sy += Math.round(size * 0.5);
+    setFont(ctx, subSize, 'normal');
+    for (const l of wrapText(ctx, o.text, sw)) {
+      if (sy + subStep > maxY) break;
+      ctx.fillStyle = UI.ink;
+      ctx.fillText(l, sx, sy);
+      sy += subStep;
+    }
+    sy += Math.round(size * 0.4);
   }
   setFont(ctx, size);
   UI_HITS.kind = 'map';
@@ -1555,6 +1584,70 @@ function drawFinished(screen, world, ui, size, padActive) {
   UI_HITS.kind = 'finished';
   UI_HITS.list = [{ index: 0, x, y, w: W, h: H }];
   footerHint(ctx, screen, hint(padActive, 'Enter: back to the title', 'A: back to the title'), size, padActive);
+}
+
+// --- 1v1 result screen (Victory / Defeat -> Play again or 1v1 menu) --------------------------------------
+function drawShowMeResult(screen, world, ui, size, padActive) {
+  const ctx = screen.ctx, S = screen.scale, u = S;
+  ctx.fillStyle = 'rgba(12,13,26,0.78)';
+  ctx.fillRect(screen.offX, screen.offY, VIEW_W * S, VIEW_H * S);
+  const won = !!ui.won;
+  const heading = won ? 'VICTORY' : 'DEFEAT';
+  const accent = won ? gold : '#ff4c26';
+  const opp = ((ui.target && ui.target.label) || '1v1').toUpperCase();
+  const rows = [
+    ['Time', `${(ui.time || 0).toFixed(1)}s`],
+    ['Hits taken', String(ui.hits || 0)],
+  ];
+  const big = Math.round(size * 1.8), lh = Math.round(size * 1.45);
+  setFont(ctx, big);
+  const headW = ctx.measureText(heading).width;
+  setFont(ctx, size);
+  const oppW = ctx.measureText(opp).width;
+  const W = Math.round(Math.max(headW + 48 * S, oppW + 48 * S, 210 * S));
+  const btnH = Math.max(18 * S, Math.round(size * 2.0)), btnGap = 6 * S;
+  const H = 26 * S + big + Math.round(size * 1.5) + 14 * S + rows.length * lh + 10 * S + btnH * 2 + btnGap + 18 * S;
+  const { x, y } = panelBox(screen, W, H);
+  plate(ctx, S, x, y, W, H);
+  headerBand(ctx, S, x, y, W, 24 * S);
+  let yy = y + 14 * S;
+  setFont(ctx, big);
+  shadowText(ctx, S, heading, x + (W - headW) / 2, yy, accent);
+  yy += big + 4 * S;
+  setFont(ctx, size);
+  shadowText(ctx, S, opp, x + (W - oppW) / 2, yy, won ? ice : UI.ink);
+  yy += Math.round(size * 1.5) + 4 * S;
+  divider(ctx, S, x + W / 2, yy);
+  yy += 10 * S;
+  for (const [label, value] of rows) {
+    setFont(ctx, size, 'normal');
+    shadowText(ctx, S, label, x + 20 * S, yy, UI.dim);
+    setFont(ctx, size);
+    shadowText(ctx, S, value, x + W - 20 * S - ctx.measureText(value).width, yy, UI.ink);
+    yy += lh;
+  }
+  yy += 6 * S;
+  const sel = ui.sel === 1 ? 1 : 0;
+  const btns = ['Play again', '1v1 menu'];
+  const bx = x + 16 * S, bw = W - 32 * S;
+  UI_HITS.kind = 'showmeResult';
+  UI_HITS.list = btns.map((label, i) => {
+    const by = yy + i * (btnH + btnGap);
+    const active = i === sel;
+    ctx.fillStyle = active ? '#1b2038' : '#111322';
+    ctx.fillRect(bx, by, bw, btnH);
+    ctx.fillStyle = active ? accent : '#2e344e';
+    ctx.fillRect(bx, by, bw, u);
+    ctx.fillRect(bx, by + btnH - u, bw, u);
+    ctx.fillRect(bx, by, u, btnH);
+    ctx.fillRect(bx + bw - u, by, u, btnH);
+    if (active) { ctx.fillStyle = accent; ctx.fillRect(bx, by, 3 * u, btnH); }
+    setFont(ctx, size);
+    const lw = ctx.measureText(label).width;
+    shadowText(ctx, S, label, bx + Math.round((bw - lw) / 2), by + Math.round((btnH - size) / 2), active ? (won ? gold : UI.ink) : UI.dim);
+    return { index: i, x: bx, y: by, w: bw, h: btnH };
+  });
+  footerHint(ctx, screen, hint(padActive, 'Enter: choose  ·  Arrows: select  ·  Esc: 1v1 menu', 'A: choose  ·  D-pad: select  ·  B: 1v1 menu'), size, padActive);
 }
 
 // --- completion -----------------------------------------------------------------------------------------
@@ -1668,6 +1761,7 @@ export function drawWorksHud(screen, world, cam, padActive, { menuOpen = false, 
     else if (ui.kind === 'rest') drawRestMenu(screen, world, ui, size, padActive);
     else if (ui.kind === 'map') drawMap(screen, world, ui, size, padActive);
     else if (ui.kind === 'finished') drawFinished(screen, world, ui, size, padActive);
+    else if (ui.kind === 'showmeResult') drawShowMeResult(screen, world, ui, size, padActive);
   }
   if (run.complete) completionCard(screen, world, size);
   setFont(ctx, size);

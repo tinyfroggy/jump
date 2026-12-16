@@ -5,7 +5,7 @@ import { swapSlots, toggleSkip, isSkipped, switchMode, SWITCH_MODES } from '../w
 import { COLORS, fontSize, setFont } from './theme.js';
 import { pickText, wrapText } from './text.js';
 import { frame, plate, rule, selection, chevron, glyph, glyphRow, gu, footer, hintLine, shadowText, emblem, emblemFor, UI, skin, useSkin, skinFor } from './chrome.js';
-import { ink, gold, milk, fire } from '../works/art/palette.js';
+import { ink, gold, milk, fire, ice } from '../works/art/palette.js';
 import { page as optionsPage } from './pages.js';
 import { fmtTime } from '../chapter/render.js';
 import { showMeRoster, SHOWME_PAGE } from '../works/world/showme.js';
@@ -752,50 +752,126 @@ function drawSwitching(ctx, screen, menu, world, size) {
 function drawLoadout(ctx, screen, menu, world, size, padActive) {
   const S = screen.scale, u = S, slots = world.arsenal.slots, lh = Math.round(size * 1.35);
   const rowWidth = Math.max(1, slots.length) * (SLOT + SLOT_GAP) * S - SLOT_GAP * S;
-  const width = Math.max(rowWidth + 24 * S, 230 * S);
-  const hint = wrapText(ctx, pickText(LOADOUT_HINT, padActive), width - 24 * S);
-  const height = 34 * S + (SLOT + LIFT + 6) * S + lh * 4 + hint.length * lh + 10 * S;
+  const width = Math.max(rowWidth + 44 * S, 276 * S);
+  const cardH = Math.max(18 * S, Math.round(size * 2.0));
+  const cardGap = 6 * S;
+  const bodyH = slots.length > 0 ? 18 * S + cardH * 2 + cardGap + 24 * S : 26 * S;
+  const height = 30 * S + (SLOT + LIFT + 10) * S + bodyH;
   const { x, y } = panel(ctx, screen, width, height);
   titleBand(ctx, S, x, y, width, 'LOADOUT · slot number = weapon key', size);
-  const top = y + 28 * S + LIFT * S, left = x + Math.round((width - rowWidth) / 2);
+  const top = y + 30 * S + LIFT * S, left = x + Math.round((width - rowWidth) / 2);
   if (slots.length === 0) {
     ctx.fillStyle = UI.ink;
-    ctx.fillText('No weapons yet. Find them in the tutorial!', x + 12 * S, top);
+    ctx.fillText('No weapons yet. Find them in the tutorial!', x + 14 * S, top);
   }
   menu.hits = slots.map((w, i) => {
     const selected = i === menu.slot, held = selected && menu.holding;
     const bx = left + i * (SLOT + SLOT_GAP) * S, by = top - (held ? LIFT * S : 0);
     // Each slot a small plate; the chosen one has a gold lip, the held one is lifted and fully gold-rimmed.
     plate(ctx, S, bx, by, SLOT * S, SLOT * S, { lip: selected });
-    if (held) { ctx.fillStyle = gold; ctx.fillRect(bx, by, SLOT * S, u); ctx.fillRect(bx, by + SLOT * S - u, SLOT * S, u); ctx.fillRect(bx, by, u, SLOT * S); ctx.fillRect(bx + SLOT * S - u, by, u, SLOT * S); }
+    if (held) {
+      ctx.fillStyle = gold;
+      ctx.fillRect(bx, by, SLOT * S, u); ctx.fillRect(bx, by + SLOT * S - u, SLOT * S, u);
+      ctx.fillRect(bx, by, u, SLOT * S); ctx.fillRect(bx + SLOT * S - u, by, u, SLOT * S);
+    }
     ctx.drawImage(ART[w.icon][0], bx + 4 * S, by + 4 * S, 20 * S, 20 * S);
     ctx.fillStyle = selected ? UI.gold : UI.dim;
     ctx.fillText(String(i + 1), bx + 3 * S, by + 3 * S);
-    if (isSkipped(world, w, 'cycle')) { ctx.fillStyle = '#d04040'; ctx.fillText('X', bx + 19 * S, by + 3 * S); }
-    if (isSkipped(world, w, 'sequence')) { ctx.fillStyle = '#d04040'; ctx.fillText('-', bx + 19 * S, by + 19 * S); }
-    if (selected) chevron(ctx, S, bx + (SLOT * S) / 2 - 2 * u, by + SLOT * S + 2 * u);
+    if (isSkipped(world, w, 'cycle')) { ctx.fillStyle = '#ff6b57'; ctx.fillText('x', bx + 20 * S, by + 2 * S); }
+    if (isSkipped(world, w, 'sequence')) { ctx.fillStyle = '#d49a52'; ctx.fillText('-', bx + 20 * S, by + 18 * S); }
+    if (selected) chevron(ctx, S, bx + (SLOT * S) / 2 - 2 * u, by + SLOT * S + 3 * u);
     return { index: i, x: bx, y: top - LIFT * S, w: SLOT * S, h: (SLOT + LIFT) * S };
   });
+
   const current = slots[menu.slot];
-  const tags = !current ? '' : (isSkipped(world, current, 'cycle') ? ' [X: skipped when cycling]' : '') + (isSkipped(world, current, 'sequence') ? ' [-: out of sequence]' : '');
-  const status = !current ? '' : menu.holding ? `Moving ${current.name}…` : current.name + tags;
-  ctx.fillStyle = UI.gold;
-  ctx.fillText(status, x + 12 * S, top + (SLOT + 10) * S);
+  const divY = top + (SLOT + 9) * S;
+  rule(ctx, S, x + 12 * S, divY, width - 24 * S);
+  const nameY = divY + 7 * S;
   menu.toggles = [];
-  if (current && !menu.holding) {
-    [['cycle', 'Use in Q / E / wheel switching'], ['sequence', 'Use in sequence mode']].forEach(([kind, label], r) => {
-      const on = !isSkipped(world, current, kind), ty = top + (SLOT + 10) * S + lh * (r + 1.2), bw = 24 * S, bh = lh;
-      ctx.fillStyle = on ? '#3a7a3a' : '#7a3a3a';
-      ctx.fillRect(x + 12 * S, ty - 2 * S, bw, bh);
-      ctx.fillStyle = '#fff';
-      ctx.fillText(on ? 'ON' : 'OFF', x + 14 * S, ty);
-      ctx.fillStyle = UI.ink;
-      ctx.fillText(`${label}  (${kind === 'cycle' ? 'W' : 'S'})`, x + 12 * S + bw + 6 * S, ty);
-      menu.toggles.push({ kind, x: x + 12 * S, y: ty - 2 * S, w: width - 24 * S, h: bh });
-    });
+  if (current) {
+    setFont(ctx, Math.round(size * 1.05));
+    shadowText(ctx, S, current.name.toUpperCase(), x + 14 * S, nameY, UI.gold);
+    setFont(ctx, Math.max(6 * S, Math.round(size * 0.85)), 'normal');
+    const stateLabel = menu.holding ? 'MOVING · pick destination slot' : `Slot ${menu.slot + 1} of ${slots.length}`;
+    const stateW = ctx.measureText(stateLabel).width;
+    ctx.fillStyle = menu.holding ? ice : UI.dim;
+    ctx.fillText(stateLabel, x + width - 14 * S - stateW, nameY + S);
+    setFont(ctx, size);
+
+    if (!menu.holding) {
+      const cardsY = nameY + Math.round(size * 1.55);
+      const cardX = x + 12 * S, cardW = width - 24 * S;
+      const rows = [
+        ['cycle', 'Q / E / wheel switching', padActive ? 'Y' : 'W'],
+        ['sequence', 'Sequence mode', padActive ? 'X' : 'S'],
+      ];
+      rows.forEach(([kind, label, key], r) => {
+        const on = !isSkipped(world, current, kind);
+        const cy = cardsY + r * (cardH + cardGap);
+        // Sleek B3 dark card with crisp border and left accent bar
+        ctx.fillStyle = on ? '#151b2e' : '#111322';
+        ctx.fillRect(cardX, cy, cardW, cardH);
+        ctx.fillStyle = on ? 'rgba(136,255,250,0.45)' : '#2b3048';
+        ctx.fillRect(cardX, cy, cardW, u);
+        ctx.fillRect(cardX, cy + cardH - u, cardW, u);
+        ctx.fillRect(cardX, cy, u, cardH);
+        ctx.fillRect(cardX + cardW - u, cy, u, cardH);
+        ctx.fillStyle = on ? ice : '#3b415e';
+        ctx.fillRect(cardX, cy, 2 * u, cardH);
+
+        // Keycap badge + label
+        const textY = cy + Math.round((cardH - size) / 2);
+        const keyW = 14 * S, keyH = Math.round(size * 1.25);
+        const keyY = cy + Math.round((cardH - keyH) / 2);
+        ctx.fillStyle = '#1e243a';
+        ctx.fillRect(cardX + 7 * S, keyY, keyW, keyH);
+        ctx.fillStyle = UI.gold;
+        ctx.fillRect(cardX + 7 * S, keyY + keyH - u, keyW, u);
+        const kw = ctx.measureText(key).width;
+        ctx.fillStyle = UI.ink;
+        ctx.fillText(key, cardX + 7 * S + Math.round((keyW - kw) / 2), textY);
+
+        ctx.fillStyle = on ? UI.ink : UI.dim;
+        ctx.fillText(label, cardX + 27 * S, textY);
+
+        // Crisp B3 pill toggle switch on the right
+        const pw = 34 * S, ph = 11 * S;
+        const px = cardX + cardW - pw - 8 * S;
+        const py = cy + Math.round((cardH - ph) / 2);
+        ctx.fillStyle = on ? '#1d4d57' : '#202438';
+        ctx.fillRect(px, py, pw, ph);
+        ctx.fillStyle = on ? ice : '#464d6b';
+        ctx.fillRect(px, py, pw, u);
+        ctx.fillRect(px, py + ph - u, pw, u);
+        ctx.fillRect(px, py, u, ph);
+        ctx.fillRect(px + pw - u, py, u, ph);
+        // Sliding thumb
+        const tw = 9 * S, tx = on ? px + pw - tw - 2 * u : px + 2 * u;
+        ctx.fillStyle = on ? '#fffbd5' : '#6c7494';
+        ctx.fillRect(tx, py + 2 * u, tw, ph - 4 * u);
+        // Compact ON / OFF label inside track
+        setFont(ctx, Math.max(6 * S, Math.round(size * 0.78)));
+        ctx.fillStyle = on ? ice : UI.dim;
+        const tag = on ? 'ON' : 'OFF';
+        const tagX = on ? px + 4 * S : px + tw + 5 * S;
+        ctx.fillText(tag, tagX, py + Math.round((ph - Math.max(6 * S, Math.round(size * 0.78))) / 2));
+        setFont(ctx, size);
+
+        menu.toggles.push({ kind, x: cardX, y: cy, w: cardW, h: cardH });
+      });
+    }
   }
+
+  // Clean, compact footer bar
+  const footY = y + height - 15 * S;
+  setFont(ctx, Math.max(6 * S, Math.round(size * 0.82)), 'normal');
+  const foot = padActive
+    ? 'D-pad: choose  ·  A: move  ·  Y/X: toggle  ·  B: back'
+    : 'A/D: choose  ·  Space: move  ·  W/S or Click: toggle  ·  Esc: back';
+  const fw = ctx.measureText(foot).width;
   ctx.fillStyle = UI.dim;
-  hint.forEach((line, i) => ctx.fillText(line, x + 12 * S, top + (SLOT + 10) * S + lh * (i + 3.4)));
+  ctx.fillText(foot, x + Math.round((width - fw) / 2), footY);
+  setFont(ctx, size);
 }
 
 // Title: the home scene is already in the view (js/ui/home.js); the menu sits left, under the logo;

@@ -6,7 +6,7 @@ import { ROOMS, ROOM_ORDER, WORLDS } from '../../../js/works/rooms.js';
 import { MAPS } from '../../../js/works/room-maps.js';
 import { FOE_OF } from '../../../js/works/foes/roles.js';
 import { BOSSES } from '../../../js/works/bosses/registry.js';
-import { enemyKindDef } from '../../../js/entities/enemy.js';
+import { enemyKindDef, damageEnemy } from '../../../js/entities/enemy.js';
 import { showMeRoster, installShowMeArena, SHOWME_PAGE } from '../../../js/works/world/showme.js';
 import { roomKeys } from '../../../js/works/audio/bank.js';
 import { spotSchedule } from '../../../js/works/audio/ambience.js';
@@ -83,4 +83,25 @@ test('1v1 arena: a defeated Registrar does not end the session (it is a test fig
   assert.equal(s.run.flags.has(s.run.boss.flag), true, 'the fight counts as won in this dev room');
   assert.equal(s.run.complete, false, 'the real game is not completed');
   assert.equal(s.run.ui, null, 'no ending scene');
+});
+
+test('1v1 result screen: winning or losing in a showMe fight opens Play again / 1v1 menu', () => {
+  const item = showMeRoster().find(r => r.kind === 'wk_hound');
+  const { s } = enter(item);
+  s.run.showMe = item;
+  // Kill the foe -> victory overlay opens after the brief victory beat
+  for (const e of s.world.enemies) damageEnemy(s.world, e, 999, 'sword');
+  s.step(90);
+  assert.ok(s.run.ui && s.run.ui.kind === 'showmeResult', 'victory opens showmeResult UI');
+  assert.equal(s.run.ui.won, true);
+  assert.equal(s.run.ui.sel, 0, 'defaults to Play again');
+
+  // Losing (player death) opens defeat overlay instead of respawning at a rest lamp
+  const lose = enter(item);
+  lose.s.run.showMe = item;
+  lose.s.run.hp = 1;
+  lose.s.world.damagePlayer(1, lose.s.player.x, lose.s.player.y, 'wk_hound');
+  lose.s.step(90);
+  assert.ok(lose.s.run.ui && lose.s.run.ui.kind === 'showmeResult', 'defeat opens showmeResult UI');
+  assert.equal(lose.s.run.ui.won, false);
 });

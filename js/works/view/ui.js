@@ -83,6 +83,20 @@ export const WORKS_UI_INPUT = {
   finished(world, ui, input) {
     if (any(input, 'confirm', 'interact', 'jump', 'click')) { world.works.toTitle = true; closeUi(world); }
   },
+
+  showmeResult(world, ui, input) {
+    ui.sel = ui.sel === 1 ? 1 : 0;
+    if (any(input, 'back', 'menu')) { world.works.showMeAction = 'menu'; closeUi(world); return; }
+    if (any(input, 'up', 'down', 'menuLeft', 'menuRight')) ui.sel = ui.sel === 0 ? 1 : 0;
+    const hit = hitAt(input, 'showmeResult');
+    if (hit && input.mouseMoved) ui.sel = hit.index;
+    const clicked = input.pressed('click') && hit;
+    if (input.pressed('confirm') || clicked) {
+      if (clicked) ui.sel = hit.index;
+      world.works.showMeAction = ui.sel === 0 ? 'again' : 'menu';
+      closeUi(world);
+    }
+  },
 };
 
 function next(world, ui) {
