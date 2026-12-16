@@ -4,6 +4,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defineCustomFoeShapes, hurtBoxes, attackBoxes, pointInBoxes } from '../../../js/entities/hitboxes.js';
+import { CUSTOM } from '../../../js/works/custom/custom.js';
+import { registerCustomFoe } from '../../../js/works/foes/roles.js';
+import { foeDrawFrame } from '../../../js/works/custom/art-anim.js';
 
 const world = { player: null, t: 0 };
 const enemy = (kind, dir = 1) => ({ kind, x: 100, y: 200, w: 10, h: 10, dir });
@@ -94,5 +97,55 @@ test('custom hitboxes: a detailed shape merges leftover pixels instead of droppi
   for (const [x, y] of pixels) {
     const c = cellCenter(e, sprite, 2, x, y);
     assert.ok(pointInBoxes(boxes, c.x, c.y, 0), `visible pixel (${x},${y}) is inside a hurtbox`);
+  }
+});
+
+test('custom hitboxes: hidden hit-blink frames have no hurtbox or attack box (R-ART-ACTORS-9)', () => {
+  // The drawer hides the drawing on odd hurt-blink ticks when the drawing has no hurt frames
+  // (js/works/foes/roles.js render + foeDrawFrame). The hitbox provider must follow the same
+  // frame answer: no invisible hurt/attack box while the foe is not drawn.
+  const sprite = { palette: { '.': null, a: '#ffca42' }, frames: [['aaaa', 'aaaa', 'aaaa']], fps: 6 };
+  let hidden = false;
+  defineCustomFoeShapes('r2_hidden_hook', {
+    sprite, size: 1, air: false, frame: () => 0, hide: () => hidden, threat: () => true,
+  });
+  const direct = enemy('r2_hidden_hook');
+  assert.ok(hurtBoxes(direct, world).length > 0, 'drawn frame has a hurtbox');
+  hidden = true;
+  assert.deepEqual(hurtBoxes(direct, world), [], 'hidden frame has no hurtbox');
+  assert.deepEqual(attackBoxes(direct, world), [], 'hidden frame has no attack box (not a movement-box fallback)');
+
+  // The real registration path (registerCustomFoe) reads the same foeDrawFrame the renderer uses.
+  const plain = { palette: { '.': null, a: '#ffca42' }, frames: [['aaaa', 'aaaa', 'aaaa']], fps: 6 };
+  const tagged = {
+    palette: { '.': null, a: '#ffca42' },
+    frames: [['aaaa', 'aaaa', 'aaaa'], ['aa..', 'aa..', 'aa..']],
+    tags: { idle: [0, 0], hurt: [1, 1] },
+    fps: 6,
+  };
+  CUSTOM.sprites.r2_blink_foe = plain;
+  CUSTOM.sprites.r2_blink_tagged = tagged;
+  try {
+    registerCustomFoe('4', { name: 'Blink foe', base: 'crawler', hp: 3, sprite: 'r2_blink_foe', size: 1, air: false });
+    const e = { kind: 'wk_custom4', x: 100, y: 200, w: 10, h: 10, dir: 1, animT: 0, state: 'idle', vx: 0, vy: 0 };
+    for (let tick = 0; tick < 4; tick++) {
+      e.hurtT = tick * 0.025 + 0.01; // 0.01 drawn, 0.035 hidden, 0.06 drawn, 0.085 hidden
+      const fr = foeDrawFrame(plain, e);
+      const hurt = hurtBoxes(e, world), atk = attackBoxes(e, world);
+      if (fr.hide) {
+        assert.deepEqual(hurt, [], `hurtT=${e.hurtT}: hidden blink frame has no hurtbox`);
+        assert.deepEqual(atk, [], `hurtT=${e.hurtT}: hidden blink frame has no attack box`);
+      } else {
+        assert.ok(hurt.length > 0, `hurtT=${e.hurtT}: drawn frame has a hurtbox`);
+        assert.ok(atk.length > 0, `hurtT=${e.hurtT}: drawn frame has an attack box`);
+      }
+    }
+    registerCustomFoe('3', { name: 'Tagged foe', base: 'crawler', hp: 3, sprite: 'r2_blink_tagged', size: 1, air: false });
+    const t = { kind: 'wk_custom3', x: 100, y: 200, w: 10, h: 10, dir: 1, animT: 5, state: 'idle', vx: 0, vy: 0, hurtT: 0.035 };
+    assert.equal(foeDrawFrame(tagged, t).hide, false, 'a drawing with hurt frames is never blinked away');
+    assert.ok(hurtBoxes(t, world).length > 0, 'the hurt frame keeps its hurtbox');
+  } finally {
+    delete CUSTOM.sprites.r2_blink_foe;
+    delete CUSTOM.sprites.r2_blink_tagged;
   }
 });

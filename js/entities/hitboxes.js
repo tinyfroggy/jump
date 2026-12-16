@@ -21,6 +21,7 @@
 // same state always yields the same rectangles at 30, 60 or 144 Hz and in Node tests.
 import { heroState } from './hero-state.js';
 import { choose } from './hero-pose.js';
+import { blinkOn } from '../core/flash.js';
 
 // Actor pose providers: the Works actor modules register the same pose functions their drawings
 // call (one source of truth). The engine never imports js/works (js/README.md), so the registration
@@ -625,8 +626,25 @@ function rasterRects(sprite, frameIndex, size) {
   bySprite.set(key, rects);
   return rects;
 }
+// True when the drawing is hidden on a hurt-blink tick. The game passes spec.hide from the shared
+// foeDrawFrame (js/works/custom/art-anim.js), so the hitbox reads the exact same answer as the
+// drawer. Direct callers that only supply frame() get the same yes/no rule (no hurt run in a hurt
+// or stunned state, blinking on the same 30 Hz clock through blinkOn/Reduce Flashes).
+function customFrameHidden(spec, e) {
+  if (spec.hide) return !!spec.hide(e);
+  const sprite = spec.sprite;
+  if (!e || !sprite || !(e.hurtT > 0 || e.state === 'stunned')) return false;
+  const n = Array.isArray(sprite.frames) ? sprite.frames.length : 0;
+  const t = sprite.tags && sprite.tags.hurt;
+  let hasHurtRun = false;
+  if (n > 0 && Array.isArray(t) && t.length === 2) {
+    const a = Math.max(0, Math.min(n - 1, t[0] | 0)), b = Math.max(0, Math.min(n - 1, t[1] | 0));
+    hasHurtRun = b >= a;
+  }
+  return !hasHurtRun && !blinkOn(e.hurtT || 0, 30);
+}
 // Register/refresh an editor-made foe's shape provider (js/works/foes/roles.js customFoeDef).
-// spec: { sprite, size, air, frame(e) -> frame index, threat(e) -> bool (false = harmless state) }.
+// spec: { sprite, size, air, frame(e) -> frame index, hide(e)? -> bool (not drawn), threat(e) -> bool }.
 export function defineCustomFoeShapes(kind, spec) {
   CUSTOM_PROVIDERS.set(kind, (e) => {
     const sprite = spec.sprite;
@@ -635,10 +653,13 @@ export function defineCustomFoeShapes(kind, spec) {
     const rows = sprite.frames && sprite.frames[0];
     if (!Array.isArray(rows) || !rows.length) return null;
     const imgW = rows[0].length * size, imgH = rows.length * size;
-    const fi = spec.frame(e);
+    // The drawer hides the drawing on some hurt-blink frames (roles.js render + foeDrawFrame):
+    // an invisible frame has no hurt or attack box either, and must not fall back to the movement
+    // box (return a part with no rectangles, like a blank frame). spec.hide mirrors the drawer.
+    const hidden = customFrameHidden(spec, e);
     // A blank / fully transparent frame is still a drawing: return a part with no rectangles so
     // hurt and attack shapes are empty. Returning null here would fall back to the movement box.
-    const rects = rasterRects(sprite, fi, size);
+    const rects = hidden ? [] : rasterRects(sprite, spec.frame(e), size);
     const ax = Math.round(e.x + e.w / 2);
     const ay = Math.round(spec.air ? e.y + e.h / 2 : e.y + e.h - imgH / 2 + 1);
     const flip = spec.air ? false : (e.dir > 0 === !!sprite.facesLeft);
