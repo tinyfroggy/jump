@@ -234,6 +234,35 @@ test('R7-3 unit: frame warmer bakes only in idle time, with a reserve and progre
   }
 });
 
+test('R7-3 follow-up: warming still progresses when idle slots are real but shorter than a bake', async () => {
+  // In play the browser renders every frame, so idle slots are at most a few ms to
+  // ~12 ms, while the reserve for a boss-frame bake starts at 14 ms. Without a
+  // progress rule the warmer reschedules forever without baking (its callback runs,
+  // so the timeout fallback never fires), and every pose bakes inside a fight frame.
+  const { makeFrameWarmer } = await import('../../../js/works/art/actors/warm.js');
+  const ricQueue = [];
+  const prevRic = globalThis.requestIdleCallback;
+  globalThis.requestIdleCallback = cb => { ricQueue.push(cb); return ricQueue.length; };
+  try {
+    const baked = [];
+    const w = makeFrameWarmer([['a', 0], ['a', 1], ['b', 0]], (s, i) => baked.push(s + i));
+    w.schedule();
+    let passes = 0;
+    while (ricQueue.length && passes < 40) { passes++; ricQueue.shift()({ didTimeout: false, timeRemaining: () => 10 }); }
+    assert.equal(w.pending, 0, `all frames warm through 10 ms idle slots (baked ${baked.length} in ${passes} passes)`);
+    assert.ok(passes <= 12, `warming finishes within a few passes per frame (${passes})`);
+    // A slot with no time at all never forces a bake.
+    const baked2 = [];
+    const w2 = makeFrameWarmer([['a', 0]], (s, i) => baked2.push(s + i));
+    w2.schedule();
+    for (let i = 0; i < 10; i++) ricQueue.shift()({ didTimeout: false, timeRemaining: () => 0 });
+    assert.deepEqual(baked2, [], 'zero-time idle slots never bake');
+  } finally {
+    if (prevRic === undefined) delete globalThis.requestIdleCallback;
+    else globalThis.requestIdleCallback = prevRic;
+  }
+});
+
 test('R7-3: drawing the Scrivener creates no warm-bake canvases after the displayed frame', async () => {
   const { BOSSES } = await import('../../../js/works/art/actors.js');
   assert.equal(typeof BOSSES.scrivener, 'function', 'scrivener actor registered');
