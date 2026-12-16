@@ -5,7 +5,6 @@
 // flash whitens it.
 import { FOES, onInit, sheet, listSheet, span } from '../../actors.js';
 import { P, paintPad, put, flashed, ink } from '../kit.js';
-import { ENV_OPTS } from '../../../../env/env.js';
 import { loopFrame } from '../../../../core/frames.js';
 import { EXTRA } from '../../../foes/extra-tuning.js';
 
@@ -79,8 +78,7 @@ FOES.wk_crier = (g, e, world, t) => {
   const ph = (Number.isFinite(e.spawnX) ? e.spawnX : Number.isFinite(e.x) ? e.x : 0) * 0.013;
   const m = warn ? loopFrame(wt, 14, 4) : loopFrame(at + ph / 2.5, 2.5, 4);
   const h = warn ? 1 : loopFrame(at + ph / 0.5, 0.5, 2), bub = loopFrame(at + ph / 3, 3, 6);
-  const dx = warn && !ENV_OPTS.reduceMotion && !ENV_OPTS.reduceFlashes ? (loopFrame(wt, 30, 2) ? 1 : -1) : 0;
-  put(g, C.f[m * 12 + h * 6 + bub], x + dx, y, false, 14, 35);
+  put(g, C.f[m * 12 + h * 6 + bub], x, y, false, 14, 35);
   return true;
 };
 
