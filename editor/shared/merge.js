@@ -326,6 +326,10 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
     if (clash) conflicts.push(id);
     const take = !clash || takeTheirs;
     for (const k of parts) if (has(th[k], id) && take) out[k][id] = th[k][id];
+    // Taking their whole room (E7-4): a part of yours they do not have goes too, so their
+    // tiles never end up under your scenery (or the reverse). Keeping yours already keeps
+    // every part, and parts neither side changed are untouched.
+    if (clash && takeTheirs) for (const k of parts) if (!has(th[k], id)) delete out[k][id];
   }
 
   // 5. the rest: add what is new, keep yours on a clash
