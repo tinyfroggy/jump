@@ -28,8 +28,8 @@ test('enemy-trap catalog: real cast art for sheet actors, fallback icons labelle
     assert.ok(img, 'Bell Hound card has a PNG image');
     const png = decodePng(Buffer.from(img[1], 'base64'));
     assert.equal(png.width, 88); assert.equal(png.height, 64);
-    // The Veil Saint card too (96x80 cast art rather than a 15x15 fallback).
-    assert.match(html, /Veil Saint[\s\S]{0,800}96×80px cast art/);
+    // The Veil Saint card too (its padded 102x80 cast sheet rather than a 15x15 fallback).
+    assert.match(html, /Veil Saint[\s\S]{0,800}102×80px cast art/);
     // A foe without a sheet (Eye) uses the fallback but says so.
     const eye = html.match(/<figure class="card[^"]*">(?:(?!<\/figure>).)*?<b>Eye<\/b>.*?<\/figure>/s);
     assert.ok(eye, 'Eye card exists');
