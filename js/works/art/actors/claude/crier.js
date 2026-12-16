@@ -5,7 +5,7 @@
 // flash whitens it.
 import { registerActorPose } from '../../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../../actors.js';
-import { P, paintPad, put, flashed, ink } from '../kit.js';
+import { P, paintPad, put, flashed, ink, milk, box } from '../kit.js';
 import { loopFrame } from '../../../../core/frames.js';
 import { EXTRA } from '../../../foes/extra-tuning.js';
 import { ENV_OPTS } from '../../../../env/env.js';
@@ -71,7 +71,7 @@ const CRIER_CALL_FRAMES = 48; // 4 mouths x 2 hand phases x 6 bubble heights
 // The sheet state/frame the Crier draws (shared with the combat hurtbox, hitboxes.js). All 48
 // breathing/call combinations are registered as the sheet's 'all' state.
 export function crierPose(e, opts = ENV_OPTS) {
-  if (e.hurtT > 0) return { state: 'hurt', frame: 0 };
+  if (e.hurtT > 0 && !opts.reduceFlashes) return { state: 'hurt', frame: 0 };
   const tele = EXTRA.crier.telegraph;
   const warn = Number.isFinite(e.fireT) && e.fireT < tele && !(e.stunT > 0);
   const wt = warn ? posTime(tele - e.fireT) : 0;
@@ -85,11 +85,17 @@ export function crierPose(e, opts = ENV_OPTS) {
 FOES.wk_crier = (g, e, world, t) => {
   if (!C) return false;
   const x = Math.round(e.x + e.w / 2), y = Math.round(e.y + e.h);
-  if (e.hurtT > 0) { put(g, C.hurt, x, y, false, 14, 35); return true; }
   // The warning runs for the sim's own telegraph (EXTRA.crier.telegraph, ANIM-8), its frames on the
   // telegraph's own clock so it always starts on its first frame (ANIM-1).
   const p = crierPose(e);
-  put(g, C.f[p.frame], x, y, false, 14, 35);
+  put(g, p.state === 'hurt' ? C.hurt : C.f[p.frame], x, y, false, 14, 35);
+  // Reduce Flashes keeps the normal body above and marks the hit with the milk indicator
+  // (matches astra/cast.js show()); the full-body milk hurt frame only draws without it.
+  if (e.hurtT > 0 && ENV_OPTS.reduceFlashes) {
+    const top = Math.round(e.y) - 3;
+    box(g, milk, x - 3, top, 6, 1);
+    box(g, milk, x - 1, top - 1, 2, 3);
+  }
   return true;
 };
 

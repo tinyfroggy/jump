@@ -86,7 +86,7 @@ onInit(() => {
 
 // The sheet state/frame the Hanged draws (shared with the combat hurtbox, hitboxes.js).
 export function hangedPose(e, opts = ENV_OPTS) {
-  if (e.hurtT > 0) return { state: 'hurt', frame: 0 };
+  if (e.hurtT > 0 && !opts.reduceFlashes) return { state: 'hurt', frame: 0 };
   const s = Math.sin(posTime(e.animT) * 2.4), k = clampIndex(Math.round((s + 1) * 1.5), 4);
   const ready = e.state === 'shiver' || e.state === 'fall' || e.state === 'low';
   return ready ? { state: 'ready', frame: k } : { state: 'idle', frame: k };
@@ -112,6 +112,13 @@ FOES.wk_hanged = (g, e, world) => {
   const p = hangedPose(e);
   const img = p.state === 'hurt' ? F.hurt : (p.state === 'ready' ? F.ready : F.idle)[p.frame];
   put(g, img, x, y, false, CX, CY + 2);
+  // Reduced-flashes hurt indicator (matches astra/cast.js show()): the full-body milk hurt frame
+  // only draws without the setting; with it, the normal body plus this small mark.
+  if (e.hurtT > 0 && ENV_OPTS.reduceFlashes) {
+    const rx = Math.round(x), top = Math.round(e.y) - 3;
+    box(g, milk, rx - 3, top, 6, 1);
+    box(g, milk, rx - 1, top - 1, 2, 3);
+  }
   return true;
 };
 
