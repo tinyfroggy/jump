@@ -23,6 +23,12 @@ const has = (o, k) => !!o && Object.hasOwn(o, k);
 // or block may still be called "constructor": rename maps below are Maps and every lookup is an
 // own-property check, so that name is kept safely instead of matching the inherited one.
 const BAD_ROOM_IDS = new Set(['__proto__', 'constructor', 'prototype', '']);
+// A room id both gates accept: a district letter A-C and 1-99 (customRoomIds in
+// js/works/custom/custom.js, ROOM_ID_RE in editor/shared/share.js). Anything else
+// (A100, D5, a9, XYZ) could never be saved, so norm() leaves it out instead of
+// carrying it into the output (E7-8).
+const ROOM_ID_RE = /^[ABC][0-9]{1,2}$/;
+const validRect = r => Array.isArray(r) && r.length >= 4 && r.slice(0, 4).every(Number.isInteger) && r[0] >= 0 && r[1] >= 0 && r[2] >= 1 && r[3] >= 1;
 const SECTION_LABEL = { rooms: 'new room', overrides: 'changed room', foes: 'enemy', sprites: 'drawing', scenery: 'art layers for room', blocks: 'block', reskins: 'redrawn game art' };
 
 function stripProtoKeys(value) {
@@ -46,14 +52,17 @@ function norm(d, dropped) {
   let o;
   try { o = clone(d); } catch { return empty; }
   if (!isObj(o)) return empty;
-  const out = { ...o };
+  // Only the editor-data keys are carried through: an extra top-level key on either
+  // side (a `removed` list, a stray note) would make every later save fail the dev
+  // server's shape check, so the output is always the plain editor-data shape (E7-8).
+  const out = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
   const drop = (section, key) => { if (dropped) dropped.push(`${SECTION_LABEL[section]} ${key} (theirs) is broken and was left out`); };
   for (const k of MAPS) {
     const raw = isObj(o[k]) ? o[k] : {};
     const clean = {};
     for (const [key, val] of Object.entries(raw)) {
       if (key === '__proto__') { drop(k, key); continue; }
-      if ((k === 'rooms' || k === 'overrides' || k === 'scenery') && BAD_ROOM_IDS.has(key)) { drop(k, key); continue; }
+      if ((k === 'rooms' || k === 'overrides' || k === 'scenery') && (BAD_ROOM_IDS.has(key) || !ROOM_ID_RE.test(key))) { drop(k, key); continue; }
       if (k === 'reskins') { // the one section whose values are names, not objects
         // Lower-case targets only: the game looks reskins up by exact lower-case key,
         // so an upper-case target could never take effect (E6-9 sibling).
@@ -63,6 +72,17 @@ function norm(d, dropped) {
         continue;
       }
       if (!isObj(val)) { drop(k, key); continue; }
+      if (k === 'rooms' && Array.isArray(val.rects)) {
+        // Broken rect entries (null, short, fractional) are left out with a note: the
+        // overlap checks below destructured them and threw (E7-8). A room left with no
+        // usable place at all is a broken entry and is left out whole.
+        const usable = val.rects.filter(validRect);
+        if (usable.length !== val.rects.length) {
+          if (!usable.length) { drop(k, key); continue; }
+          if (dropped) dropped.push(`new room ${key} (theirs): some broken places on the map were left out`);
+          val.rects = usable;
+        }
+      }
       if (k === 'scenery') {
         // A non-list pictures section reads as no pictures, but never silently (E6-7):
         // theirs is named in the dropped notes, exactly like a broken entry.
@@ -86,7 +106,7 @@ function norm(d, dropped) {
   out.doors = [];
   for (const door of Array.isArray(o.doors) ? o.doors : []) {
     if (Array.isArray(door) && door.length >= 2 && typeof door[0] === 'string' && typeof door[1] === 'string'
-      && !BAD_ROOM_IDS.has(door[0]) && !BAD_ROOM_IDS.has(door[1])) out.doors.push(door);
+      && ROOM_ID_RE.test(door[0]) && ROOM_ID_RE.test(door[1])) out.doors.push(door);
     else if (dropped) dropped.push('a door (theirs) is broken and was left out');
   }
   // Any "__proto__" nested inside an entry (or a door's settings) goes too: it can never be
@@ -240,8 +260,10 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
   const worldOfRoom = r => (isObj(r) && typeof r.world === 'string' && r.world ? r.world : 'main');
   const samePlace = (a, b) => isObj(a) && isObj(b) && same(a.rects, b.rects) && worldOfRoom(a) === worldOfRoom(b);
   const placeKey = r => JSON.stringify([worldOfRoom(r), r && r.rects]);
+  // Index access with an array guard per entry (never destructuring): a null or
+  // non-array rect entry reads as no overlap instead of throwing (E7-8).
   const rectsOverlap = (ra, rb) => Array.isArray(ra) && Array.isArray(rb)
-    && ra.some(([x, y, w, h]) => rb.some(([X, Y, W, H]) => x < X + W && x + w > X && y < Y + H && y + h > Y));
+    && ra.some(a => Array.isArray(a) && rb.some(b => Array.isArray(b) && a[0] < b[0] + b[2] && a[0] + a[2] > b[0] && a[1] < b[1] + b[3] && a[1] + a[3] > b[1]));
   const overlapsPlace = (a, b) => isObj(a) && isObj(b) && worldOfRoom(a) === worldOfRoom(b) && rectsOverlap(a.rects, b.rects);
   const ids = new Set([...shipped, ...Object.keys(mine.rooms), ...Object.keys(th.rooms)]);
   const takenIds = new Set([...shipped, ...Object.keys(mine.rooms)]); // ids a kept room may not take
