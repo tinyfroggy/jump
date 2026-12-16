@@ -20,6 +20,7 @@
 //   7. FORGE CROWN                       marks the floor, then erupts in five molten spires.
 //   OVERCLOCK (<50% HP)                   faster march, tighter cooldowns, 3-hit cleave, dual
 //                                         slam waves, twin blade-waves, 0.16 s snappy recover.
+import { drawEclipseBolt, knightEffects } from '../art/actors/crucible-effects.js';
 import { MOVE } from '../../config.js';
 import { center, approach } from '../../core/math.js';
 import { play } from '../../core/audio.js';
@@ -216,7 +217,7 @@ function fireCrescent(world, e, pc) {
     r: 6,
     damage: 1,
     deflectable: true,
-    trail: { core: FIRE, back: INK, len: 22 },
+    draw: drawEclipseBolt,
     burstColors: [FIRE, GOLD, MILK],
   });
   sparks(world, ox, oy, 8, [MILK, GOLD, FIRE], 110);
@@ -687,175 +688,6 @@ function block(world, e) {
 }
 
 // --- World-space telegraphs & molten shockwave VFX (never touches simulation) --------------------
-function fx(g, e) {
-  if (e.dead) return;
-  const box = (c, x, y, w, h) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
-  const c = center(e);
-
-  // B3 corner brackets helper
-  const drawBrackets = (x, y, hw, hh, col) => {
-    for (const u of [-1, 1]) for (const v of [-1, 1]) {
-      box(INK, x + hw * u - 1, y + hh * v - 1, -7 * u, 3);
-      box(INK, x + hw * u - 1, y + hh * v - 1, 3, -7 * v);
-      box(col, x + hw * u, y + hh * v, -6 * u, 2);
-      box(col, x + hw * u, y + hh * v, 2, -6 * v);
-    }
-  };
-
-  if (e.state === 'crownWind') {
-    const x = e.crownX, y = e.crownY, k = e.stateT / e.windT;
-    box(INK, x - 21, y - 4, 42, 5);
-    box(FIRE, x - 20, y - 3, 40, 3);
-    box(MILK, x - 20 * k, y - 2, 40 * k, 1);
-    for (let i = -2; i <= 2; i++) {
-      const tip = y - 6 - (3 - Math.abs(i)) * k * 4;
-      box(GOLD, x + i * 8 - 1, tip, 3, 3);
-      box(MILK, x + i * 8, tip - 2, 1, 6);
-    }
-  }
-
-  if (e.state === 'crown') {
-    const t = e.stateT / 0.36;
-    for (let i = 0; i < 22; i++) {
-      const x = e.crownX + (i % 2 ? 1 : -1) * (6 + (i * 13 % 34) * t);
-      const y = e.crownY - (40 + i * 17 % 52) * t * (2 - t) + 34 * t * t;
-      box(i % 3 ? FIRE : GOLD, x, y, 1, 1 + Math.round(4 * (1 - t)));
-    }
-    for (let i = 0; i < crownHeights.length; i++) {
-      const h = crownHeight(i, e.stateT);
-      for (let j = 0; j < h; j++) {
-        const x = e.crownX + (i - 2) * 8, y = e.crownY - j - 1;
-        const r = Math.min(4, Math.ceil((h - j) / 3));
-        box(INK, x - r - 1, y, 2 * r + 2, 1);
-        box(FIRE, x - r, y, 2 * r, 1);
-        box(GOLD, x - r + 1, y, r, 1);
-        if (r > 2) box(MILK, x - 1, y, 2, 1);
-      }
-    }
-  }
-
-  // Cleave windup: B3 fire brackets + floor reach marks
-  if (e.state === 'cleaveWind') {
-    const blink = Math.floor(e.stateT * 24) % 2 === 0;
-    drawBrackets(c.x, c.y - 2, 15, 20, blink ? MILK : FIRE);
-    const fy = e.y + e.h - 1;
-    for (let i = 10; i <= K.cleaveReach; i += 6) {
-      box(INK, c.x + e.dir * i - 2, fy - 1, 5, 3);
-      box(blink ? MILK : FIRE, c.x + e.dir * i - 1, fy, 3, 1);
-    }
-  }
-
-  // Uppercut windup: B3 fire brackets + overhead rising arc preview
-  if (e.state === 'upperWind') {
-    const blink = Math.floor(e.stateT * 26) % 2 === 0;
-    drawBrackets(c.x, c.y - 2, 15, 20, blink ? MILK : FIRE);
-    const cx = c.x + e.dir * 8, cy = e.y + 4;
-    for (let s = 0; s <= 10; s++) {
-      const a = 0.25 - (s / 10) * 1.9;
-      const ax = cx + Math.cos(a) * 26 * e.dir;
-      const ay = cy + Math.sin(a) * 52;
-      box(INK, ax - 2, ay - 2, 4, 4);
-      box(blink && s % 2 === 0 ? MILK : s > 6 ? GOLD : FIRE, ax - 1, ay - 1, 2, 2);
-    }
-  }
-
-  // Leap windup: floor ignition brackets + upward launch chevrons
-  if (e.state === 'leapWind') {
-    const blink = Math.floor(e.stateT * 24) % 2 === 0;
-    drawBrackets(c.x, c.y, 16, 18, blink ? GOLD : FIRE);
-    const fy = e.y + e.h - 2;
-    for (let s = -1; s <= 1; s += 2) {
-      box(INK, c.x + s * 10 - 2, fy - 2, 5, 4);
-      box(blink ? MILK : GOLD, c.x + s * 10 - 1, fy - 1, 3, 2);
-    }
-  }
-
-  // Leap & airborne plunge: pulsing plunge target reticle on the floor below
-  if (e.state === 'leap' || (e.state === 'plunge' && !e.impact)) {
-    const fy = (e.plungeFloorY !== undefined ? e.plungeFloorY : e.y + e.h + 48) - 1;
-    const blink = Math.floor(e.stateT * 26) % 2 === 0;
-    const col = blink ? MILK : FIRE;
-    // Vertical drop guide dashes
-    for (let y = e.y + e.h + 4; y < fy - 4; y += 10) {
-      box(INK, c.x - 1, y - 1, 3, 6);
-      box(GOLD, c.x, y, 1, 4);
-    }
-    // Floor impact reticle & 42 px crater bounds
-    box(INK, c.x - 10, fy - 2, 20, 4);
-    box(col, c.x - 9, fy - 1, 18, 2);
-    for (const s of [-1, 1]) {
-      const ex = c.x + s * K.plungeRadius;
-      box(INK, ex - 2, fy - 4, 4, 6);
-      box(blink ? GOLD : FIRE, ex - 1, fy - 3, 2, 4);
-    }
-  }
-
-  // Wave-slash windup: B3 brackets + blade gleam star + forward trajectory dashes
-  if (e.state === 'waveSlashWind') {
-    const blink = Math.floor(e.stateT * 24) % 2 === 0;
-    drawBrackets(c.x, c.y - 3, 16, 22, blink ? GOLD : FIRE);
-    const gx = c.x - e.dir * 8, gy = e.y - 12;
-    box(INK, gx - 6, gy - 2, 12, 4);
-    box(INK, gx - 2, gy - 6, 4, 12);
-    box(blink ? MILK : GOLD, gx - 5, gy - 1, 10, 2);
-    box(blink ? MILK : FIRE, gx - 1, gy - 5, 2, 10);
-    for (let d = 22; d <= 78; d += 14) {
-      const px = c.x + e.dir * d;
-      box(INK, px - 3, c.y - 3, 6, 4);
-      box(blink ? MILK : FIRE, px - 2, c.y - 2, 4, 2);
-    }
-  }
-
-  // Shield-bash world-space gold shock flash
-  if (e.state === 'bash' && e.stateT < 0.18) {
-    const rx = c.x + e.dir * 22, ry = c.y - 2;
-    box(GOLD, rx - 2, ry - 12, 4, 24);
-    box(MILK, rx - 1, ry - 8, 2, 16);
-  }
-
-  // Slam windup: overhead furnace flare + B3 brackets + locked floor warning line(s)
-  if (e.state === 'slamWind') {
-    const blink = Math.floor(e.stateT * 22) % 2 === 0;
-    drawBrackets(c.x, c.y - 4, 16, 22, blink ? GOLD : FIRE);
-    const fx0 = c.x, fy0 = e.y - 16;
-    box(INK, fx0 - 4, fy0 - 4, 9, 9);
-    box(FIRE, fx0 - 3, fy0 - 3, 7, 7);
-    box(blink ? MILK : GOLD, fx0 - 2, fy0 - 2, 5, 5);
-    if (Array.isArray(e.slamWarns)) {
-      const fy = e.y + e.h - 1;
-      for (const warn of e.slamWarns) {
-        const dist = Math.abs(warn.x1 - warn.x0);
-        for (let d = 0; d < dist; d += 8) {
-          const px = warn.x0 + warn.dir * d;
-          box(INK, px - 2, fy - 1, 5, 3);
-          box(blink ? MILK : FIRE, px - 1, fy, 3, 1);
-        }
-      }
-    }
-  }
-
-  // All active racing ground-hugging molten shockwave pillars
-  if (Array.isArray(e.waves)) {
-    for (const w of e.waves) {
-      const wx = Math.round(w.x), wy = Math.round(w.y);
-      const pulse = Math.floor(w.life * 28) % 2;
-      const hMain = K.waveH + (pulse ? 3 : 0);
-      for (let t = 1; t <= 3; t++) {
-        const tx = wx - w.dir * (t * 8);
-        const th = Math.max(4, hMain - t * 6);
-        box(INK, tx - 4, wy - th - 1, 8, th + 1);
-        box(FIRE, tx - 3, wy - th, 6, th);
-        box(GOLD, tx - 1, wy - Math.max(2, th - 4), 2, Math.max(2, th - 4));
-      }
-      box(INK, wx - 8, wy - hMain - 2, 16, hMain + 2);
-      box(FIRE, wx - 7, wy - hMain - 1, 14, hMain + 1);
-      box(GOLD, wx - 4, wy - hMain + 2, 8, hMain - 2);
-      box(MILK, wx - 2, wy - hMain + 4, 4, Math.max(4, hMain - 8));
-      box(MILK, wx + w.dir * 5, wy - hMain + 1, 3, 3);
-    }
-  }
-}
-
 function fallback(g, e) {
   g.fillStyle = INK; g.fillRect(Math.round(e.x) - 1, Math.round(e.y) - 1, e.w + 2, e.h + 2);
   g.fillStyle = '#47415a'; g.fillRect(Math.round(e.x), Math.round(e.y), e.w, e.h);
@@ -875,7 +707,7 @@ registerEnemyKind('wk_crucible', {
   block,
   render(g, e, world) {
     if (!drawLookFoe(g, e, world, 'wk_crucible')) fallback(g, e);
-    fx(g, e);
+    if (!e.dead) knightEffects(g, e, K, crownHeights, crownHeight);
   },
   renderDead(g, e, world) { drawLookFoeDead(g, e, world, 'wk_crucible'); },
   onDeath(world, e) {

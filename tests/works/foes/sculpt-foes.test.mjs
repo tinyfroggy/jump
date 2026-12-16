@@ -179,3 +179,25 @@ test('Forge Crown locks the warning, allows a dodge and hits at most once', () =
     assert.equal(world.hits.length, dodge ? 0 : 1);
   }
 });
+
+test('Forge Crown draws the locked warning and eruption at the damage location', () => {
+  const def = enemyKindDef('wk_crucible');
+  const world = makeWorld(flatLevel(), 140, 188);
+  const e = createEnemy({ kind: 'wk_crucible', x: 260, bottom: 208 });
+  world.enemies.push(e);
+  e.grounded = true;
+  e.cool = 0;
+  const g = document.createElement('canvas').getContext('2d');
+  const pixels = new Set();
+  g.fillRect = (x, y) => pixels.add(x + ',' + y);
+  def.update(world, e, 1 / 120);
+  world.player.x -= 60;
+  def.render(g, e, world);
+  assert.ok(pixels.has('146,156'), 'warning marks the peak before the eruption');
+  assert.ok(pixels.has('126,206') && pixels.has('166,206'), 'both edges are visible');
+  pixels.clear();
+  for (let i = 0; i < 100; i++) def.update(world, e, 1 / 120);
+  def.render(g, e, world);
+  assert.ok(pixels.has('146,156'), 'centre blade reaches the marked height');
+  assert.ok(!pixels.has('86,156'), 'the effect did not follow the dodge');
+});
