@@ -27,7 +27,7 @@
 // (the chest the player may strike) is the book flung open, the face split across both covers, on
 // the heart of the ledger, lined with ice. Hurt is the shared milk flash; transition and dying
 // convulse with rolled eyes; dead is the closed book gone to ash.
-import { BOSSES, FRAMES, onInit, sheet, listSheet, span } from '../../actors.js';
+import { BOSSES, FRAMES, lazyFrames, lazyProp, sheet, listSheet, span } from '../../actors.js';
 import { flicker } from '../../../../core/flash.js';
 import { wrapIndex } from '../../../../core/frames.js';
 import { REG, curtainBeams, scanGap, bandOf } from '../../../bosses/registrar.js';
@@ -285,20 +285,23 @@ function drone(i) {
   });
 }
 
-let R = null;
-onInit(() => {
+// Every Clerk plate bakes on first use (R-PLAY-1/R-PLAY-2), so a C9 entry / Play-test paints only
+// the frames it draws while warmSheet('clerk') still bakes the full sheet in idle time.
+const R = { closed: {}, open: {}, flash: {}, quill: lazyFrames(3, i => quill(i).canvas()), dead: null };
+{
   const eyes = ['shut', 'look', 'hot', 'roll'];
-  R = { closed: [], open: [], flash: [], quill: [0, 1, 2].map(i => quill(i).canvas()) };
   for (let ph = 1; ph <= 3; ph++) {
     R.closed[ph] = {};
-    for (const e of eyes) R.closed[ph][e] = registrar({ phase: ph, eye: e }).canvas();
-    const op = registrar({ phase: ph, eye: 'roll', open: true });
-    R.open[ph] = op.canvas();
-    R.flash[ph] = [flashed(registrar({ phase: ph, eye: 'roll' })).canvas(), flashed(op).canvas()];
+    for (const e of eyes) lazyProp(R.closed[ph], e, () => registrar({ phase: ph, eye: e }).canvas());
+    lazyProp(R.open, ph, () => registrar({ phase: ph, eye: 'roll', open: true }).canvas());
+    R.flash[ph] = lazyFrames(2, which => {
+      const op = registrar({ phase: ph, eye: 'roll', open: which === 1 });
+      return flashed(op).canvas();
+    });
   }
-  R.dead = registrar({ phase: 3, eye: 'shut', dead: true }).canvas();
-  FRAMES.wk_clerk_face = [0, 1, 2, 3].map(i => drone(i).canvas());
-});
+  lazyProp(R, 'dead', () => registrar({ phase: 3, eye: 'shut', dead: true }).canvas());
+}
+FRAMES.wk_clerk_face = lazyFrames(4, i => drone(i).canvas());
 
 // --- telegraphs and beams (geometry and timing from boss-registrar.js) ---------------------------
 const rgba = (c, a) => `rgba(${c},${Math.max(0, Math.min(1, a)).toFixed(3)})`;

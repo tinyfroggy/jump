@@ -5,7 +5,7 @@
 // 150 x 148, hem at (74, 138). Frames bake lazily and warm up in idle time (warm.js, R7-3), never
 // on the drawn frame, so entering the chapel never stalls. Also draws the telegraphs (renderFx), the
 // thrown saw and the cogs she rings out.
-import { BOSSES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
+import { BOSSES, FRAMES, lazyFrames, sheet, spriteSheet } from '../actors.js';
 import { put, flashed } from './kit.js';
 import { wrapIndex } from '../../../core/frames.js';
 import { px, bake, ink, gold, milk, fire, IRON, BRASS, CRIM, PORC, NIGHT, BONE, FIRE, ICE } from './kit2.js';
@@ -166,19 +166,15 @@ function frame(s, i, hit) {
 }
 // Remaining frames bake in idle time, never on the drawn frame (R7-3).
 const warmer = makeFrameWarmer(WARM, (s, i) => frame(s, i));
-let SAW = null;
-
-onInit(() => {
-  FRAMES.wk_ab_cog = [0, 1, 2, 3].map(i => bake(cog(i, BRASS)));
-  FRAMES.wk_ab_cog_returned = [0, 1, 2, 3].map(i => bake(cog(i, ICE)));
-  // The thrown halo (8 rotation frames) used to bake on the first boss draw (SPRITE-1).
-  if (!SAW) SAW = [0, 1, 2, 3, 4, 5, 6, 7].map(i => bake(sawFrame(i)));
-});
+FRAMES.wk_ab_cog = lazyFrames(4, i => bake(cog(i, BRASS)));
+FRAMES.wk_ab_cog_returned = lazyFrames(4, i => bake(cog(i, ICE)));
+// The thrown halo (8 rotation frames) used to bake on the first boss draw (SPRITE-1); it is baked
+// by the boss sheet's warmExtra (idle/entry warm) or on first use, never on the first Works frame.
+const SAW = lazyFrames(8, i => bake(sawFrame(i)));
 
 BOSSES.abbess = (g, world, st, t) => {
   if (!st || !st.A) return false;
   t = world.t || t || 0;
-  if (!SAW) SAW = [0, 1, 2, 3, 4, 5, 6, 7].map(i => bake(sawFrame(i)));
   warmer.schedule();
   const calm = !!ENV_OPTS.reduceFlashes;
   renderFx(g, world, st, 'under');
@@ -192,4 +188,4 @@ BOSSES.abbess = (g, world, st, t) => {
 };
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
-sheet('abbess', { group: 'boss', file: import.meta.url, hook: 'abbess', ...spriteSheet((s, i) => frame(s, i), Object.fromEntries(STATES.map(s => [s, 8])), { anchor: { x: 74, y: 142, base: 'feet', dy: -4 }, warmExtra: (s, i) => frame(s, i, true) }) });
+sheet('abbess', { group: 'boss', file: import.meta.url, hook: 'abbess', ...spriteSheet((s, i) => frame(s, i), Object.fromEntries(STATES.map(s => [s, 8])), { anchor: { x: 74, y: 142, base: 'feet', dy: -4 }, warmExtra: (s, i) => { frame(s, i, true); SAW[i]; } }) });

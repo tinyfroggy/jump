@@ -5,7 +5,7 @@
 // two hooked hands. Drawn facing right (flipped to face left), 150 x 128, feet at (62, 124).
 // Frames bake lazily and warm up in idle time (warm.js, R7-3), never on the drawn frame, so
 // entering the loft never stalls. Also draws the telegraphs (renderFx) and the needles she throws.
-import { BOSSES, FRAMES, onInit, sheet, spriteSheet } from '../actors.js';
+import { BOSSES, FRAMES, lazyFrames, sheet, spriteSheet } from '../actors.js';
 import { put, flashed } from './kit.js';
 import { px, pxPad, bake, ink, gold, milk, fire, IRON, BRASS, CRIM, SKIN, WOOD, TEAL, VIOL, NIGHT, BONE, FIRE, ICE } from './kit2.js';
 import { makeFrameWarmer } from './warm.js';
@@ -208,10 +208,8 @@ function frame(s, i, hit) {
 // Remaining frames bake in idle time, never on the drawn frame (R7-3).
 const warmer = makeFrameWarmer(WARM, (s, i) => frame(s, i));
 
-onInit(() => {
-  FRAMES.wk_mt_needle = [0, 1, 2, 3].map(i => bake(needle(i, IRON, [THREAD[3], THREAD[4]])));
-  FRAMES.wk_mt_needle_returned = [0, 1, 2, 3].map(i => bake(needle(i, ICE, [ICE[2], ICE[3]])));
-});
+FRAMES.wk_mt_needle = lazyFrames(4, i => bake(needle(i, IRON, [THREAD[3], THREAD[4]])));
+FRAMES.wk_mt_needle_returned = lazyFrames(4, i => bake(needle(i, ICE, [ICE[2], ICE[3]])));
 
 BOSSES.matron = (g, world, st, t) => {
   if (!st || !st.A) return false;

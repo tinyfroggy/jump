@@ -480,8 +480,8 @@ function enterRoom(world, id, how) {
   snapCamera(world);
   persist(run);
   warmRoomCastSync(id); // every foe/boss frame in this room before its first draw (SPRITE-1)
+  scheduleNeighbourWarm(world); // idle-time neighbour plate + cast warm, queued ahead of the rest (R5-3/R-PLAY-2)
   scheduleAllCastWarm(); // the rest of the cast bakes in idle slices before it is ever met
-  scheduleNeighbourWarm(world); // idle-time neighbour plate + cast warm (R5-3; no-op off-browser/idle-less)
 }
 
 function buildLevel(world, info) {
@@ -531,7 +531,7 @@ registerPlateWarmer((world, id) => {
   const cam = { x: 0, y: 0 };
   sceneTerrain(level, fake, cam, scene);
   drawSceneBack(makeCanvas(1, 1).getContext('2d'), fake, cam, scene);
-  scheduleCastWarm(roomCastSheets(id)); // the neighbour's foes/boss bake in idle slices too
+  scheduleCastWarm(roomCastSheets(id), 0); // the neighbour's foes/boss bake first, in idle slices
 });
 
 // Rebuild the current room's tiles in place (a lever changed a shutter or a ladder here).

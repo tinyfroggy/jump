@@ -1,7 +1,7 @@
 // Cast frame warming (SPRITE-1): bake a room's foes/boss before first draw, neighbours in idle time.
 import { parseRoom } from './run-room.js';
 import { TRIALS } from './run-trials.js';
-import { SHEETS, actorsReady, sheetWarmed, warmSheet, warmSheetSlice } from '../art/actors.js';
+import { SHEETS, actorsReady, onActorsReady, sheetWarmed, warmSheet, warmSheetSlice } from '../art/actors.js';
 
 // --- cast frame warming (SPRITE-1) -----------------------------------------------------------
 // Every foe/boss frame a room can draw is baked before it is first drawn. A sheet id is the foe
@@ -25,35 +25,71 @@ export function warmRoomCastSync(id) {
   if (!actorsReady()) return; // art modules not initialised yet (headless simulation only)
   for (const sheetId of roomCastSheets(id)) warmSheet(sheetId);
 }
+// The idle cast queue is ordered by priority: next-door casts first, then the heavy boss sheets
+// (the ones a cold boss-room entry would otherwise bake synchronously), then the rest. A single
+// idle pass is sliced by a real millisecond budget so a big sheet advances a frame or two per
+// pass instead of stalling one callback for hundreds of milliseconds (R-PLAY-2).
 const castQueue = [];
 const castQueued = new Set();
+const castRank = new Map();
+const SLICE_MS = 8;
+const HEAVY_BOSS = ['scrivener', 'abbess', 'weighmaster', 'matron', 'clerk', 'registrar'];
+function castPriority(id, tier) {
+  const sh = SHEETS[id];
+  if (sh && sh.group === 'boss') {
+    const k = HEAVY_BOSS.indexOf(id);
+    return tier * 100 + (k >= 0 ? k : 50);
+  }
+  return tier * 100 + 60;
+}
 let castIdleScheduled = false;
 function pumpCastWarm() {
-  if (castIdleScheduled || !castQueue.length || typeof requestIdleCallback !== 'function') return;
+  if (castIdleScheduled || !castQueue.length || typeof requestIdleCallback !== 'function' || !actorsReady()) return;
   castIdleScheduled = true;
   requestIdleCallback(deadline => {
     castIdleScheduled = false;
+    const start = performance.now();
     while (castQueue.length) {
       const id = castQueue[0];
-      if (sheetWarmed(id)) { castQueue.shift(); castQueued.delete(id); continue; }
-      warmSheetSlice(id, deadline);
-      if (sheetWarmed(id)) { castQueue.shift(); castQueued.delete(id); continue; }
-      const noTime = deadline && !deadline.didTimeout && typeof deadline.timeRemaining === 'function' && deadline.timeRemaining() <= 0;
-      if (noTime || (deadline && deadline.didTimeout)) break;
+      if (sheetWarmed(id)) { castQueue.shift(); castQueued.delete(id); castRank.delete(id); continue; }
+      const left = performance.now() - start;
+      if (left >= SLICE_MS) break;
+      const forced = !!(deadline && deadline.didTimeout);
+      const done = warmSheetSlice(id, deadline, SLICE_MS - left);
+      if (done) { castQueue.shift(); castQueued.delete(id); castRank.delete(id); }
+      else if (forced || performance.now() - start >= SLICE_MS) break;
     }
     if (castQueue.length) pumpCastWarm();
   }, { timeout: 2000 });
 }
-let allCastScheduled = false;
+let allCastScheduled = false, allCastWanted = false, allCastWaitHooked = false;
 export function scheduleAllCastWarm() {
+  allCastWanted = true;
   if (allCastScheduled) return;
-  allCastScheduled = true;
-  scheduleCastWarm(Object.keys(SHEETS).filter(id => SHEETS[id].group === 'foe' || SHEETS[id].group === 'boss'));
-}
-export function scheduleCastWarm(ids) {
-  if (!actorsReady() || typeof requestIdleCallback !== 'function') return;
-  for (const id of ids) {
-    if (SHEETS[id] && !sheetWarmed(id) && !castQueued.has(id)) { castQueued.add(id); castQueue.push(id); }
+  if (!actorsReady()) {
+    // Do not latch before the actor modules are ready: the first real boot enterRoom runs before
+    // initActors, and latching here used to lose the all-cast queue forever (R-PLAY-2).
+    if (!allCastWaitHooked) {
+      allCastWaitHooked = true;
+      onActorsReady(() => { if (allCastWanted) scheduleAllCastWarm(); });
+    }
+    return;
   }
-  pumpCastWarm();
+  if (typeof requestIdleCallback !== 'function') return; // no idle-time warmer here; try again later
+  allCastScheduled = true;
+  scheduleCastWarm(Object.keys(SHEETS).filter(id => SHEETS[id].group === 'foe' || SHEETS[id].group === 'boss'), 1);
+}
+// tier 0: the next-door cast (scheduled by the neighbour warm); tier 1: the rest of the cast on
+// boot. Lower priority numbers warm first.
+export function scheduleCastWarm(ids, tier = 1) {
+  if (typeof requestIdleCallback !== 'function') return;
+  let changed = false;
+  for (const id of ids) {
+    if (!SHEETS[id] || sheetWarmed(id)) continue;
+    const rank = castPriority(id, tier);
+    if (!castQueued.has(id)) { castQueued.add(id); castQueue.push(id); castRank.set(id, rank); changed = true; }
+    else if (rank < (castRank.get(id) ?? Infinity)) { castRank.set(id, rank); changed = true; }
+  }
+  if (changed) castQueue.sort((a, b) => (castRank.get(a) ?? 999) - (castRank.get(b) ?? 999));
+  if (actorsReady()) pumpCastWarm();
 }
