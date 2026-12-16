@@ -1,4 +1,4 @@
-// The tuning table of the extra Works foes (js/works/foes/extra.js). Kept in its own leaf module
+// The tuning table of the extra Works foes (js/works/foes/<foe>.js, registered by extra.js). Kept in its own leaf module
 // with no imports so the animation code (foes/art actors, pose-clock.js) can read the same
 // simulation durations without importing the simulation (ANIM-8) or creating an import cycle
 // No per-kind respawn here: in the Works a killed foe stays dead for the whole run

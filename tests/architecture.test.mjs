@@ -169,6 +169,23 @@ test('palette lint catches a planted duplicate constant definition', () => {
   assert.deepEqual(reservedPaletteDefinitions("const ramp = ['#1a6a78', '#88fffa']; const label = 'good';"), []);
 });
 
+test('extra foes live one per file and extra.js is a thin registry', () => {
+  const EXTRA_FOES = ['hanged', 'flayer', 'crier', 'cantor', 'veil', 'hound', 'mimic',
+    'censer', 'spindle', 'reaver', 'moth', 'kiln', 'lantern'];
+  const registry = read('js/works/foes/extra.js');
+  const imports = [...registry.matchAll(/^import '\.\/([a-z0-9-]+)\.js';$/gm)].map(m => m[1]);
+  assert.deepEqual(imports, EXTRA_FOES, 'extra.js imports every extra foe in stable one-per-line order');
+  for (const stem of EXTRA_FOES) {
+    const file = `js/works/foes/${stem}.js`;
+    assert.ok(existsSync(join(ROOT, file)), `${file} exists`);
+    const src = read(file);
+    assert.match(src, new RegExp(`registerEnemyKind\\('wk_${stem}'`), `${file} registers wk_${stem}`);
+    assert.match(src, /\.\.\.look\('wk_/, `${file} draws through the shared look() helper`);
+  }
+  assert.match(registry, /export function extraHurts\(e\)/, 'extra.js keeps the shared contact rule');
+  assert.match(registry, /export \{ EXTRA \};/, 'extra.js still exports EXTRA for its callers');
+});
+
 test('the engine imports from js/works only in the places listed in js/README.md', () => {
   const allowed = new Set(['js/main.js', 'js/chapter/render.js', 'js/render/renderer.js', 'js/ui/chrome.js', 'js/ui/menu.js', 'js/ui/pages.js']);
   const re = /(?:from\s*|import\s*\(?\s*)(['"])(\.{1,2}\/[^'"\n]+)\1/g;

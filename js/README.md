@@ -37,7 +37,9 @@ works/
 
   bosses/            registry.js (registerBoss), one file per boss (abbess, counterweight, matron,
                      registrar, scrivener, weighmaster), fight.js and moves.js (the runner for editor-made bosses)
-  foes/              roles.js (the six enemy roles), extra.js (the foes added after them)
+  foes/              roles.js (the six enemy roles), extra.js (the thin registry that imports the
+                     extra foes one per file: hanged, flayer, crier, cantor, veil, hound, mimic,
+                     censer, spindle, reaver, moth, kiln, lantern), extra-tuning.js, smart*.js
   abilities/         hook.js (the Hook), modules.js (equipable modules)
   world/             layout.js (the world map), traps.js (spikes, bridges, bells), room-sound.js, progress.js (doors and locks: can it be finished?),
                      bestiary.js (the ?bestiary dev room), showme.js (the 1v1 test arena), showme-art.js (its pictures)

@@ -169,7 +169,7 @@ for (const kind of PREVIEW_FOES) {
   const stem = kind.replace(/^wk_/, '');
   checkActorWiring(kind, problems);
   if (!rolesSource.includes(`import './${stem}.js'`) && !rolesSource.includes(`from './${stem}.js'`)) {
-    problems.push(`${kind}: roles: import './${stem}.js' in js/works/foes/roles.js so the preview foe registers`);
+    problems.push(`${kind}: roles: add the ./${stem}.js module to the imports in js/works/foes/roles.js so the preview foe registers`);
   }
 }
 
