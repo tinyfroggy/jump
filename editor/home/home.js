@@ -160,12 +160,12 @@ function previewDialog(parsed) {
     try { mine = await loadData(); } catch (e) { msg.textContent = `Could not read your work: ${e.message}`; addBtn.disabled = false; return; }
     let shipped = [];
     try { shipped = Object.keys((await import('../../js/works/world/layout.js')).RECTS).filter(id => !(mine.rooms || {})[id]); } catch { shipped = []; }
-    let merged;
+    let merged, tookTheirs = false;
     try {
       merged = mergeWork(mine, parsed.data, { shipped });
       if (merged.conflicts.length) {
         const take = confirm(`You both changed these rooms: ${merged.conflicts.join(', ')}.\n\nOK = use the shared file's version of them\nCancel = keep yours (the rest is still added)`);
-        if (take) merged = mergeWork(mine, parsed.data, { shipped, takeTheirs: true });
+        if (take) { merged = mergeWork(mine, parsed.data, { shipped, takeTheirs: true }); tookTheirs = true; }
       }
     } catch (e) {
       msg.textContent = `That file could not be added: ${e.message}. Nothing was changed.`;
@@ -180,7 +180,9 @@ function previewDialog(parsed) {
       return;
     }
     const notes = [...merged.notes];
-    if (merged.conflicts.length) notes.push(`Rooms you both changed (${merged.conflicts.join(', ')}) kept yours.`);
+    if (merged.conflicts.length) notes.push(tookTheirs
+      ? `Rooms you both changed (${merged.conflicts.join(', ')}) took the shared file's version.`
+      : `Rooms you both changed (${merged.conflicts.join(', ')}) kept yours.`);
     msg.replaceChildren(h('span', { class: 'ok' }, ['Added and saved.', ...notes].filter(Boolean).join('\n')));
     toast('Added to your work. Reloading…');
     setTimeout(() => location.reload(), 1500);
