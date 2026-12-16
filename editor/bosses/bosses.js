@@ -332,7 +332,7 @@ const frameCache = new WeakMap();
 function cachedFrame(spr, i) {
   if (!spr) return null;
   let frames = frameCache.get(spr);
-  if (!frames) { frames = spr.frames.map((_, k) => frameCanvas(spr, k)); frameCache.set(spr, frames); }
+  if (!frames) { frames = (Array.isArray(spr.frames) ? spr.frames : []).map((_, k) => frameCanvas(spr, k)); frameCache.set(spr, frames); }
   return frames[i] || frames[0] || null;
 }
 function resetPreview() {

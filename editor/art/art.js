@@ -462,7 +462,7 @@ function renderList() {
   list.replaceChildren(...names.map(n => {
     const s = data.sprites[n], c = thumb(s, 48);
     const badges = uses(n).map(u => h('span', { class: 'badge' }, u));
-    return h('div', { class: 'item ae-drawing' + (n === name ? ' on' : ''), onclick: () => select(n), title: `${s.frames[0][0].length} x ${s.frames[0].length}` },
+    return h('div', { class: 'item ae-drawing' + (n === name ? ' on' : ''), onclick: () => select(n), title: s.frames && s.frames[0] ? `${s.frames[0][0].length} x ${s.frames[0].length}` : 'This drawing has no pictures' },
       h('span', { class: 'ae-drawing-thumb' }, c),
       h('span', { class: 'ae-drawing-meta' }, h('span', { class: 'ae-drawing-name' }, n), badges.length ? h('span', { class: 'ae-drawing-badges' }, ...badges) : ''));
   }));

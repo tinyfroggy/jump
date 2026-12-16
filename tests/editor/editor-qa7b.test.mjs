@@ -176,7 +176,7 @@ test('E7-12: frameCanvas returns a blank canvas for a frameless/broken drawing i
     }
     const good = frameCanvas({ palette: { '.': null, a: '#111111' }, frames: [['aa', 'aa']] }, 0);
     assert.equal(good.width, 2);
-    assert.equal(good.height, 1);
+    assert.equal(good.height, 2);
   } finally {
     if (prev === undefined) delete globalThis.document; else globalThis.document = prev;
   }
