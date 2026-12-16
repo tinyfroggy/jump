@@ -26,6 +26,7 @@ import './oculist.js';
 import './crucible.js';
 import { trackFoe, ANIM_TIMING } from '../custom/art-anim.js';
 import { onSimStep } from '../../core/step-hooks.js';
+import { defineCustomFoeShapes } from '../../entities/hitboxes.js';
 ANIM_TIMING.sentryTelegraph = SENTRY.telegraph;
 // Editor drawings with animation tags: the moment each foe's state began is stamped on the sim step
 // (ANIM-3), so the frame shown never depends on the render rate.
@@ -157,7 +158,18 @@ export function registerFoes() {
 export function registerCustomFoe(glyph, f) {
   if (!enemyKindDef(f.base)) return null;
   const kind = customKind(glyph);
-  registerEnemyKind(kind, customFoeDef(f));
+  const def = customFoeDef(f);
+  registerEnemyKind(kind, def);
+  // Its visible sprite is its hurtbox: derive shapes from the custom drawing's frames and the
+  // size it is drawn at (a custom foe without a drawing falls back to its movement box).
+  const sprite = CUSTOM.sprites && CUSTOM.sprites[f.sprite];
+  if (sprite) {
+    defineCustomFoeShapes(kind, {
+      sprite, size: Math.max(1, Math.min(4, Math.round(f.size) || 1)), air: f.air ?? AIR_BASES.has(f.base),
+      frame: e => foeDrawFrame(sprite, e).i,
+      threat: e => foeHurts(e),
+    });
+  }
   return kind;
 }
 registerFoes();

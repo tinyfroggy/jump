@@ -9,11 +9,12 @@
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { installDom, isPixelCanvas } from './pixel-canvas.mjs';
+import { sheetHurtBoxes, sheetAttackBoxes } from '../../../js/entities/hitboxes.js';
 
 export const ROOT = path.resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 const mod = rel => import(pathToFileURL(path.join(ROOT, rel)).href);
 
-let loaded = null;
+let loaded = null, B3_CACHE = null;
 export async function loadCast() {
   if (loaded) return loaded;
   installDom();
@@ -26,7 +27,22 @@ export async function loadCast() {
   for (const b of ['counterweight', 'registrar', 'weighmaster', 'matron', 'abbess', 'scrivener'])
     await mod(`js/works/bosses/${b}.js`);
   actors.initActors();
-  loaded = { ...actors, roles, enemy };
+  // B3 baked figures are part of the Works cast too (the Lookout palm and the Counterweight's
+  // foreman and fist) but are not registered by any actor module's sheet(): expose them here so
+  // the art tools, lint, overlays and hitbox data know them like every other artwork sheet.
+  let b3Sheets = {};
+  if (!B3_CACHE) {
+    const { bake } = await mod('js/works/b3/figures.js');
+    const fig = bake({});
+    const file = pathToFileURL(path.join(ROOT, 'js/works/b3/figures.js')).href;
+    B3_CACHE = {
+      wk_eye: { id: 'wk_eye', group: 'foe', file, hook: 'wk_eye', states: { pose: 7 }, frame: (s, i) => fig.palm[Math.max(0, Math.min(6, i | 0))], anchor: { x: 26, y: 26, base: 'center' } },
+      'counterweight-body': { id: 'counterweight-body', group: 'boss', file, hook: 'counterweight', states: { body: 5 }, frame: (s, i) => fig.body[Math.max(0, Math.min(4, i | 0))], anchor: { x: 16, y: 19, base: 'center' } },
+      'counterweight-weight': { id: 'counterweight-weight', group: 'boss', file, hook: 'counterweight', states: { weight: 2 }, frame: (s, i) => fig.weight[Math.max(0, Math.min(1, i | 0))], anchor: { x: 20, y: 14, base: 'center' } },
+    };
+  }
+  b3Sheets = B3_CACHE;
+  loaded = { ...actors, roles, enemy, b3Sheets };
   return loaded;
 }
 
@@ -63,6 +79,8 @@ export const sheetFile = sh => (sh.file ? path.relative(ROOT, fileURLToPath(sh.f
 // The simulation enemy kind behind a sheet's body box (for the hitbox overlay and lint).
 const BOSS_BODY_KIND = { abbess: 'ab_body', matron: 'mt_body', weighmaster: 'wm_body', scrivener: 'sc_body', registrar: 'reg_core', clerk: 'reg_core' };
 export function bodyKindOf(sheet) {
+  if (sheet.id === 'counterweight-weight') return 'cw_weight';
+  if (sheet.id === 'counterweight-body') return 'cw_body';
   if (sheet.group === 'foe') return sheet.hook;
   if (sheet.group === 'boss') return BOSS_BODY_KIND[sheet.hook] || null;
   return null;
@@ -95,3 +113,21 @@ export function sheetAnchor(sheet, w, h) {
   const y = a.y != null ? a.y : base === 'feet' ? h : h / 2;
   return { x, y, base, dx: a.dx || 0, dy: a.dy || 0, drawScale: a.drawScale || 1 };
 }
+
+// The shared combat shapes of one sheet frame in canvas pixels: the hurt boxes (what weapons
+// hit) and the attack boxes (what hurts on contact in that drawn state). Used by the hitbox
+// overlays and the art-sheet regression tests (js/entities/hitboxes.js).
+export function sheetHurtRects(sheet, state, i) { return sheetHurtBoxes(sheet.id, state, i); }
+export function sheetAttackRects(sheet, state, i) { return sheetAttackBoxes(sheet.id, state, i); }
+export function sheetShapeBoxes(sheet, state, i) {
+  return [
+    ...sheetHurtBoxes(sheet.id, state, i).map(b => ({ role: 'hurtbox', ...b })),
+    ...sheetAttackBoxes(sheet.id, state, i).map(b => ({ role: 'attack', ...b })),
+  ];
+}
+
+// B3 baked figures (the Lookout's palm, the Counterweight's foreman and fist): part of the Works
+// cast for the art tools, hitbox overlays and tests, kept separate from the actor-module SHEETS
+// registry that the enemy catalog and FOES-hook checks read.
+export function b3Sheets(cast) { return cast.b3Sheets || {}; }
+export function allArtSheets(cast) { return { ...allSheets(cast), ...b3Sheets(cast) }; }

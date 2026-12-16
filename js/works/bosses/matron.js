@@ -23,6 +23,7 @@ import { center, norm, rand } from '../../core/math.js';
 import { ART } from '../../core/art.js';
 import { play } from '../../core/audio.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
+import { playerOverlapsBox } from '../../entities/hitboxes.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { registerBoss } from './registry.js';
 import { ENV_OPTS } from '../../env/env.js';
@@ -239,12 +240,12 @@ function update(world, st, dt) {
   if (st.lance > 0) {
     st.lance = Math.max(0, st.lance - dt);
     const b = lanceBox(st);
-    if (overlaps(p, b.x, b.y, b.w, b.h, 1) && world.damagePlayer) world.damagePlayer(1, st.bx + st.face * 40, b.y + b.h / 2, 'mt_lunge');
+    if (playerOverlapsBox(p, world, b.x, b.y, b.w, b.h, 1) && world.damagePlayer) world.damagePlayer(1, st.bx + st.face * 40, b.y + b.h / 2, 'mt_lunge');
   }
   // The seams hurt from when their needles reach the floor until they are pulled up again.
   if (st.state === 'seam' && st.t > MT.seam.fall && st.t < MT.seam.fall + MT.seam.hot) {
     if (st.t - dt <= MT.seam.fall) { world.effects.addShake(3); for (const s of st.seams) burst(world, s.x, A.floorY - 2, 8, ['#c3d9d6', '#e2564a'], 90, 0.35); }
-    for (const s of st.seams) if (overlaps(p, s.x - MT.seam.w / 2, s.top, MT.seam.w, A.floorY - s.top, 1) && world.damagePlayer) world.damagePlayer(1, s.x, pc.y, 'mt_seam');
+    for (const s of st.seams) if (playerOverlapsBox(p, world, s.x - MT.seam.w / 2, s.top, MT.seam.w, A.floorY - s.top, 1) && world.damagePlayer) world.damagePlayer(1, s.x, pc.y, 'mt_seam');
   }
   // Needles the player returned home in on her pincushion heart (they always connect once deflected).
   const h = heart(st);

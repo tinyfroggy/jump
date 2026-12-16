@@ -22,6 +22,7 @@ import { ENV_OPTS } from '../../env/env.js';
 import { center, norm, rand } from '../../core/math.js';
 import { play } from '../../core/audio.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
+import { playerOverlapsBox } from '../../entities/hitboxes.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { T } from '../../chapter/room-level.js';
 import { registerBoss } from './registry.js';
@@ -258,7 +259,7 @@ function update(world, st, dt) {
     case 'curtain_on':
       hover(st, dt);
       for (const x of curtainBeams(st)) {
-        if (overlaps(p, x - R.curtain.beamW / 2, st.ceilY, R.curtain.beamW, A.floorY - st.ceilY, 1)) { hurt(world, x, pc.y, 'scan'); break; }
+        if (playerOverlapsBox(p, world, x - R.curtain.beamW / 2, st.ceilY, R.curtain.beamW, A.floorY - st.ceilY, 1)) { hurt(world, x, pc.y, 'scan'); break; }
       }
       if (st.facesWithCurtain && st.shots < R.faces.n[ph] && st.t > 0.1 * st.shots) { releaseFace(world, st); st.shots++; }
       if (st.t > R.curtain.on) setState(st, 'curtain_fade');
@@ -276,7 +277,7 @@ function update(world, st, dt) {
       hover(st, dt);
       st.beamX += st.beamDir * R.scan.speed[ph] * dt;
       const gap = scanGap(st.levels[st.safe]), w = R.scan.w, x = st.beamX - w / 2;
-      if (overlaps(p, x, st.ceilY, w, gap.y0 - st.ceilY, 1) || overlaps(p, x, gap.y1, w, A.floorY - gap.y1, 1)) hurt(world, st.beamX, pc.y, 'scan');
+      if (playerOverlapsBox(p, world, x, st.ceilY, w, gap.y0 - st.ceilY, 1) || playerOverlapsBox(p, world, x, gap.y1, w, A.floorY - gap.y1, 1)) hurt(world, st.beamX, pc.y, 'scan');
       if ((st.beamDir > 0 && st.beamX > A.right) || (st.beamDir < 0 && st.beamX < A.left)) { st.safe = null; setState(st, 'rest'); }
       break;
     }
@@ -307,7 +308,7 @@ function update(world, st, dt) {
     case 'tier_crush': {
       hover(st, dt);
       const b = bandOf(st.mark);
-      if (overlaps(p, A.left, b.y0, A.width, b.y1 - b.y0, 1)) hurt(world, pc.x, b.y0, 'audit');
+      if (playerOverlapsBox(p, world, A.left, b.y0, A.width, b.y1 - b.y0, 1)) hurt(world, pc.x, b.y0, 'audit');
       if (st.t > R.tier.crushOn) { st.mark = null; setState(st, 'rest'); }
       break;
     }
@@ -315,7 +316,7 @@ function update(world, st, dt) {
       hover(st, dt);
       const b = bandOf(st.mark);
       st.beamX += st.beamDir * R.tier.sweepSpeed * dt;
-      if (overlaps(p, st.beamX - R.tier.sweepW / 2, b.y0, R.tier.sweepW, b.y1 - b.y0, 1)) hurt(world, st.beamX, b.y0, 'audit');
+      if (playerOverlapsBox(p, world, st.beamX - R.tier.sweepW / 2, b.y0, R.tier.sweepW, b.y1 - b.y0, 1)) hurt(world, st.beamX, b.y0, 'audit');
       if ((st.beamDir > 0 && st.beamX > A.right) || (st.beamDir < 0 && st.beamX < A.left)) { st.mark = null; setState(st, 'rest'); }
       break;
     }

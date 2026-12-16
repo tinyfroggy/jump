@@ -23,6 +23,7 @@ import { center, norm, rand } from '../../core/math.js';
 import { ART } from '../../core/art.js';
 import { play } from '../../core/audio.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
+import { playerOverlapsBox } from '../../entities/hitboxes.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { registerBoss } from './registry.js';
 import { ENV_OPTS } from '../../env/env.js';
@@ -193,7 +194,7 @@ function update(world, st, dt) {
         play('explosion', { boss: 'cw', ev: 'crush' });
         world.effects.addShake(6);
         burst(world, x, A.floorY - 2, 18, ['#ff4c26', '#ffca42', '#3a2026'], 150, 0.5);
-        if (overlaps(p, x - WM.tithe.pan.w / 2, A.floorY - WM.tithe.pan.h, WM.tithe.pan.w, WM.tithe.pan.h, 2) && world.damagePlayer) world.damagePlayer(1, x, A.floorY - 8, 'wm_slam');
+        if (playerOverlapsBox(p, world, x - WM.tithe.pan.w / 2, A.floorY - WM.tithe.pan.h, WM.tithe.pan.w, WM.tithe.pan.h, 2) && world.damagePlayer) world.damagePlayer(1, x, A.floorY - 8, 'wm_slam');
         st.waves.push({ x: x + st.face * 6, dir: st.face, v: WM.tithe.speed[ph], t: 0 });
         if (WM.tithe.back[ph]) st.waves.push({ x: st.bx - st.face * 14, dir: -st.face, v: WM.tithe.speed[ph] * 0.85, t: 0 });
         st.mark = null;
@@ -235,14 +236,14 @@ function update(world, st, dt) {
   if (st.shock > 0) {
     st.shock = Math.max(0, st.shock - dt);
     const R = WM.stomp.reach;
-    if (overlaps(p, st.bx - R, A.floorY - WM.stomp.h, R * 2, WM.stomp.h, 1) && world.damagePlayer) world.damagePlayer(1, st.bx, A.floorY - 6, 'wm_stomp');
+    if (playerOverlapsBox(p, world, st.bx - R, A.floorY - WM.stomp.h, R * 2, WM.stomp.h, 1) && world.damagePlayer) world.damagePlayer(1, st.bx, A.floorY - 6, 'wm_stomp');
   }
   // Tithe waves roll along the floor until they reach a wall.
   for (const w of st.waves) {
     w.t += dt;
     w.x += w.dir * w.v * dt;
     if (w.x < A.left + WM.wave.w / 2 - 4 || w.x > A.right - WM.wave.w / 2 + 4) { w.done = true; burst(world, w.x, A.floorY - 6, 10, ['#ff4c26', '#ffca42'], 90, 0.35); continue; }
-    if (overlaps(p, w.x - WM.wave.w / 2, A.floorY - WM.wave.h, WM.wave.w, WM.wave.h, 2) && world.damagePlayer) world.damagePlayer(1, w.x, A.floorY - 8, 'wm_wave');
+    if (playerOverlapsBox(p, world, w.x - WM.wave.w / 2, A.floorY - WM.wave.h, WM.wave.w, WM.wave.h, 2) && world.damagePlayer) world.damagePlayer(1, w.x, A.floorY - 8, 'wm_wave');
   }
   st.waves = st.waves.filter(w => !w.done);
   // Skulls the player returned home in on his body (they always connect once deflected).

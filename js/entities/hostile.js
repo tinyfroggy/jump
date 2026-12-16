@@ -13,6 +13,7 @@ import { play } from '../core/audio.js';
 import { shotHit } from '../world/level.js';
 import { inSlashArc, deflectWindowOpen, onDeflect } from '../abilities/sword.js';
 import { damageEnemy, pushEnemy } from './enemy.js';
+import { playerHurtBoxes, pointInBoxes, hurtBoxes, pointHitsEnemy } from './hitboxes.js';
 
 const SUBSTEP = 2;
 const EPS = 1e-9;
@@ -25,8 +26,8 @@ export function fireHostile(world, source, x, y, vx, vy, life = 4, extra = null)
   return o;
 }
 
-function hitsPlayer(p, x, y, r) {
-  return x >= p.x - r && x <= p.x + p.w + r && y >= p.y - r && y <= p.y + p.h + r;
+function hitsPlayer(p, world, x, y, r) {
+  return pointInBoxes(playerHurtBoxes(p, world), x, y, r);
 }
 
 function deflect(world, o) {
@@ -71,8 +72,7 @@ function hitEnemy(world, o, e) {
 }
 
 function enemyTouching(world, x, y, r, except) {
-  return world.enemies.find(e => !e.dead && e !== except
-    && x >= e.x - r && x <= e.x + e.w + r && y >= e.y - r && y <= e.y + e.h + r);
+  return world.enemies.find(e => !e.dead && e !== except && pointHitsEnemy(e, world, x, y, r));
 }
 
 export function updateHostiles(world, dt) {
@@ -107,7 +107,7 @@ export function updateHostiles(world, dt) {
           deflect(world, o);
           break; // new velocity applies from the next step
         }
-        if (hitsPlayer(p, o.x, o.y, r)) {
+        if (hitsPlayer(p, world, o.x, o.y, r)) {
           if (p.iframeT > EPS && !o.ignoredPlayer) {
             o.ignoredPlayer = true; // chapter damage i-frames: passes through, not an evasion
           } else if (p.invulnT > EPS || o.ignoredPlayer) {
