@@ -21,6 +21,35 @@ export function wallBetween(rectsA, rectsB, orient) {
 }
 
 const overlap = ([ax, ay, aw, ah], [bx, by, bw, bh]) => ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+const isObjRoom = o => !!o && typeof o === 'object' && !Array.isArray(o);
+
+// The world (separate map) a room belongs to: its own `world` for a new room, 'main' for a
+// shipped room (E5-3: each map has its own grid, so overlap and door logic is per-world).
+export const worldOfRoomId = (data, i) => {
+  const r = data && data.rooms && data.rooms[i];
+  return r && typeof r.world === 'string' && r.world ? r.world : 'main';
+};
+const sameWorldIds = (data, shipped, id) => {
+  const w = worldOfRoomId(data, id);
+  return [...Object.keys(shipped || {}).filter(i => !(data.rooms || {})[i]), ...Object.keys(data.rooms || {})]
+    .filter(o => worldOfRoomId(data, o) === w);
+};
+
+// Deletes new room `id` from editor data (E4-11): the room, its art layers and any override
+// entry under the same id, and every door naming it. Leaving the scenery behind orphaned the
+// room id in the saved data, and the author gate then refused every later save. Other rooms'
+// entries naming it go too (E5-9): a dangling entry key fails every save with no editor fix.
+export function deleteRoomData(data, id) {
+  if (!data || !id) return data;
+  if (isObjRoom(data.rooms)) {
+    delete data.rooms[id];
+    for (const r of Object.values(data.rooms)) if (isObjRoom(r) && isObjRoom(r.entries)) delete r.entries[id];
+  }
+  if (isObjRoom(data.scenery)) delete data.scenery[id];
+  if (isObjRoom(data.overrides)) delete data.overrides[id];
+  if (Array.isArray(data.doors)) data.doors = data.doors.filter(d => Array.isArray(d) && d[0] !== id && d[1] !== id);
+  return data;
+}
 
 // The rectangles of room `id` with its top-left corner at x, y.
 export function shiftedRects(rects, x, y) {
@@ -36,7 +65,7 @@ export function whyNotHere(data, shipped, id, x, y) {
   const moved = shiftedRects(room.rects, x, y);
   if (moved.some(([rx, ry]) => rx < 0 || ry < 0)) return 'That spot is off the map.';
   const rectsOf = i => (data.rooms[i] ? data.rooms[i].rects : shipped[i]) || [];
-  const ids = [...Object.keys(shipped).filter(i => !data.rooms[i]), ...Object.keys(data.rooms)];
+  const ids = sameWorldIds(data, shipped, id);
   const hit = ids.find(o => o !== id && rectsOf(o).some(r => moved.some(m => overlap(m, r))));
   return hit ? `That spot overlaps ${hit}.` : null;
 }
@@ -50,14 +79,16 @@ export function moveRoom(data, shipped, id, x, y) {
   const why = whyNotHere(data, shipped, id, x, y);
   if (why) return { ok: false, why };
   const rectsOf = i => (data.rooms[i] ? data.rooms[i].rects : shipped[i]) || [];
-  const ids = [...Object.keys(shipped).filter(i => !data.rooms[i]), ...Object.keys(data.rooms)];
+  const ids = sameWorldIds(data, shipped, id);
   const mineDoor = d => d[0] === id || d[1] === id;
   const before = new Map((data.doors || []).filter(mineDoor).map(d => [d, JSON.stringify(wallBetween(rectsOf(d[0]), rectsOf(d[1])))]));
   data.rooms[id].rects = shiftedRects(data.rooms[id].rects, x, y);
   const dropped = [], kept = [];
   data.doors = (data.doors || []).filter(d => {
     if (!mineDoor(d)) return true;
-    const other = d[0] === id ? d[1] : d[0], wall = wallBetween(rectsOf(d[0]), rectsOf(d[1]));
+    const other = d[0] === id ? d[1] : d[0];
+    if (worldOfRoomId(data, other) !== worldOfRoomId(data, id)) { dropped.push(other); return false; }
+    const wall = wallBetween(rectsOf(d[0]), rectsOf(d[1]));
     if (!wall) { dropped.push(other); return false; }
     if (JSON.stringify(wall) !== before.get(d)) {
       const o = d[2] || {}, keep = {};

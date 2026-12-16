@@ -49,6 +49,35 @@ export function makeCanvas(w, h) {
   return c;
 }
 
+const isCanvas = v => !!v && typeof v === 'object' && Number.isFinite(v.width) && Number.isFinite(v.height) && v.width > 0 && v.height > 0 && typeof v.getContext === 'function';
+// Estimated backing-store bytes of every canvas reachable from v: a canvas itself, or a plain
+// object/array/Map/Set holding canvases (room bake state). Every reachable canvas is counted
+// exactly once (the seen set dedupes aliases and cycles), including a second canvas stored
+// beside a .canvas and canvases held in a Map/Set, which Object.values() cannot see (R6-2).
+// The one deliberate blind spot is a plane helper's frame/context refs: district plane helpers
+// (js/works/art/districts/common.js) carry their canvas plus `f` (the frame, which references
+// the whole world) and `g` (its 2d context, which points back at the same canvas), so those two
+// keys are never walked into. Their canvas is still counted through the .canvas entry.
+// Used to cap plate caches by bytes rather than by entry count.
+export function canvasBytes(v, seen = new Set()) {
+  if (!v || typeof v !== 'object' || seen.has(v)) return 0;
+  seen.add(v);
+  let n = isCanvas(v) ? v.width * v.height * 4 : 0;
+  let children;
+  if (Array.isArray(v)) children = v;
+  else if (v instanceof Map) children = [...v.keys(), ...v.values()];
+  else if (v instanceof Set) children = v.values();
+  else {
+    children = [];
+    for (const [k, child] of Object.entries(v)) {
+      if (k === 'f' || k === 'g') continue; // plane-helper frame/context refs: see above
+      children.push(child);
+    }
+  }
+  for (const child of children) n += canvasBytes(child, seen);
+  return n;
+}
+
 function rowsToCanvas(rows, palette) {
   const h = rows.length, w = rows[0].length;
   const c = makeCanvas(w, h), g = c.getContext('2d');
@@ -110,13 +139,20 @@ export function bakeArt(source = window.SPRITES || {}) {
   if (missing.length) console.info('Using placeholders for:', missing.join(', '));
 }
 
+// Unknown keys and empty frame lists return undefined instead of throwing on
+// frames.length (R6-1): callers that guard !img (Effects.render) stay safe, and a
+// sprite removed from ART_DEFAULTS degrades to "draw nothing" here rather than
+// crashing every frame that asks for it. A NaN progress/time indexes to undefined
+// the same way, so degenerate entries pushed directly into effect lists skip.
 export function frameOf(key, t, fps) {
   const frames = ART[key];
+  if (!frames?.length) return undefined;
   return frames[Math.floor(t * fps) % frames.length];
 }
 
 export function frameAt(key, progress) {
   const frames = ART[key];
+  if (!frames?.length) return undefined;
   return frames[Math.min(frames.length - 1, Math.floor(progress * frames.length))];
 }
 

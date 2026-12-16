@@ -14,10 +14,38 @@
 // The owner's own PR merges with `--admin` (it needs no approval), contributors' PRs without it. See AGENTS.md.
 import { execFileSync, spawnSync } from 'node:child_process';
 
+// One plain named line when gh/git fails (a PR that does not exist, no gh on PATH, no
+// network label from GitHub itself), never an execFileSync stack trace (D3-11).
+const plain = e => {
+  const s = e && e.stderr ? String(e.stderr).trim() : String((e && e.message) || e);
+  const l = s.split('\n').filter(x => x.trim() && !/^\s+at\s/.test(x) && !/^Command failed:/.test(x));
+  return l[0] || 'internal error';
+};
+const guardFail = e => { console.error(`merge-pr: ${plain(e)}`); process.exit(1); };
+process.on('uncaughtException', guardFail);
+process.on('unhandledRejection', guardFail);
+
 const n = process.argv[2];
 const dry = process.argv.includes('--dry-run');
 const reviewed = process.argv.includes('--reviewed');
-if (!/^\d+$/.test(n ?? '')) { console.error('usage: node tools/merge-pr.mjs <pr-number> [--dry-run] [--reviewed]'); process.exit(2); }
+// PR 0 slipped past the digits test into a gh call (D7-3): a PR number is a
+// positive safe integer, validated here like check/room-ids validate --pr.
+if (!/^\d+$/.test(n ?? '') || !Number.isSafeInteger(Number(n)) || Number(n) < 1) { console.error('usage: node tools/merge-pr.mjs <pr-number> [--dry-run] [--reviewed]'); process.exit(2); }
+// Anything past the PR number that is not a known flag is named before any
+// gh work — a typo'd --dryrun used to merge for real (D6-3 sibling).
+const seenFlags = new Set();
+for (const a of process.argv.slice(3)) {
+  if (a === '--dry-run' || a === '--reviewed') {
+    if (seenFlags.has(a)) {
+      console.error(`merge-pr: ${a} given more than once (usage: node tools/merge-pr.mjs <pr-number> [--dry-run] [--reviewed])`);
+      process.exit(2);
+    }
+    seenFlags.add(a);
+    continue;
+  }
+  console.error(`merge-pr: unknown option "${a}" (usage: node tools/merge-pr.mjs <pr-number> [--dry-run] [--reviewed])`);
+  process.exit(2);
+}
 
 const sh = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const git = (...a) => sh('git', a);

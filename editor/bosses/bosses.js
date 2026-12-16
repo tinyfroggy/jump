@@ -84,7 +84,7 @@ function thumbCanvas(f) {
   cv.width = 56; cv.height = 40;
   const g = cv.getContext('2d');
   g.imageSmoothingEnabled = false;
-  const spr = f && data.sprites[f.sprite];
+  const spr = f && Object.hasOwn(data.sprites, f.sprite) ? data.sprites[f.sprite] : null;
   const img = spr && frameCanvas(spr, 0);
   if (img && img.width > 1) {
     const s = Math.max(1, Math.floor(Math.min(cv.width / img.width, cv.height / img.height)));
@@ -332,7 +332,7 @@ const frameCache = new WeakMap();
 function cachedFrame(spr, i) {
   if (!spr) return null;
   let frames = frameCache.get(spr);
-  if (!frames) { frames = spr.frames.map((_, k) => frameCanvas(spr, k)); frameCache.set(spr, frames); }
+  if (!frames) { frames = (Array.isArray(spr.frames) ? spr.frames : []).map((_, k) => frameCanvas(spr, k)); frameCache.set(spr, frames); }
   return frames[i] || frames[0] || null;
 }
 function resetPreview() {
@@ -437,8 +437,8 @@ function drawArena() {
   }
   if (heroFlash > 0) { g.globalAlpha = heroFlash * 0.5; g.fillStyle = '#ff4c26'; g.fillRect(player.x - 2, player.y - 2, player.w + 4, player.h + 4); g.globalAlpha = 1; }
   // the boss drawing (scaled exactly as the game scales it)
-  const f = foe(), spr = f && data.sprites[f.sprite];
-  const bImg = spr && cachedFrame(spr, Math.floor(ent.animT * (spr.fps || 6)) % Math.max(1, spr.frames.length));
+  const f = foe(), spr = f && Object.hasOwn(data.sprites, f.sprite) ? data.sprites[f.sprite] : null;
+  const bImg = spr && cachedFrame(spr, Math.floor(ent.animT * (Number(spr.fps) > 0 ? Number(spr.fps) : 6)) % Math.max(1, spr.frames.length));
   if (bImg && bImg.width > 1) {
     const dw = bImg.width * ent.size, dh = bImg.height * ent.size;
     const flip = ent.dir > 0 === !!spr.facesLeft;
@@ -557,7 +557,7 @@ async function boot() {
     $('#server').innerHTML = up ? '<span style="color:var(--green)">Dev server found: saving is on.</span>'
       : '<span style="color:var(--red)">No dev server: start it with PORT=8081 node tools/serve.mjs</span>';
   });
-  const wantBoss = () => { const w = /boss=([^&]+)/.exec(location.hash); const gl = w && decodeURIComponent(w[1]); return gl && bossGlyphs().includes(gl) ? gl : null; };
+  const wantBoss = () => { const w = /boss=([^&]+)/.exec(location.hash); let gl = null; try { gl = w && decodeURIComponent(w[1]); } catch { gl = w && w[1]; } return gl && bossGlyphs().includes(gl) ? gl : null; };
   selGlyph = wantBoss() || bossGlyphs()[0] || null;
   // The Studio (or a link) asks for another boss: #boss=7.
   addEventListener('hashchange', () => { const gl = wantBoss(); if (gl && gl !== selGlyph) selectBoss(gl); });

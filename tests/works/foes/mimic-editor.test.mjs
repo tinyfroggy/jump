@@ -28,11 +28,11 @@ test('the editors list the Ossuary Mimic as a ground foe with a reskin slot; the
   assert.ok(GLYPHS.b && GLYPHS.d && FOE_KINDS.wk_cantor && FOE_KINDS.wk_hound, 'the cantor and hound are still there');
 });
 
-test('the shipped map has exactly one mimic: B7 col 28 row 15, on rock and clear of the door gap', () => {
+test('the shipped map has exactly one mimic: B7 col 33 row 15, on rock and clear of the door gap', () => {
   const found = [];
   for (const [id, rows] of Object.entries(MAPS)) rows.forEach((l, r) => [...l].forEach((ch, c) => { if (ch === 'y') found.push(`${id}:${c},${r}`); }));
-  assert.deepEqual(found, ['B7:28,15']);
-  assert.equal(MAPS.B7[16].slice(27, 30), '###', 'rock under the whole 32 px body');
+  assert.deepEqual(found, ['B7:33,15']);
+  assert.equal(MAPS.B7[16].slice(32, 35), '###', 'rock under the whole 32 px body (cols 32-34)');
   const errors = check(Object.fromEntries(Object.entries(MAPS).map(([id, rows]) => [id, { w: rows[0].length, h: rows.length, at: (c, r) => rows[r][c] }])));
   assert.deepEqual(errors, [], 'every shipped grounded body is valid');
 });

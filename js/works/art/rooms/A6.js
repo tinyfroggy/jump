@@ -247,19 +247,60 @@ function gallery(p) {
 }
 
 let clogged, burden;
+
+// Baked petal/comb frames (F3): the pose parameters are already quantized to small integers
+// (drop, spread, per-tendon sway), so each distinct pose is drawn once to a sprite and
+// blitted per frame instead of scan-converting hundreds of fillRects every frame. Sprites
+// are drawn in hopper-local coordinates (origin at PETAL_OX/PETAL_OY) with the same pen
+// calls as the old live path, so the pixels are identical.
+const PETAL_W = 72, PETAL_H = 44, PETAL_OX = 36, PETAL_OY = 12;
+const petalCache = new Map();
+const combCache = new Map();
+function drawPetals(p, hx, hy, count, drop, spread, sws) {
+  // Dark hollow gullet cavity behind the flexing flesh-petals.
+  p.shape(voidColor, hx - 22, hy - 4, hx + 22, hy - 4, hx + 16 + spread, hy + 10 + drop, hx - 16 - spread, hy + 10 + drop);
+  for (let i = -count; i <= count; i++) {
+    const a = hx + i * (count > 3 ? 6 : 7);
+    const len = 11 + ((Math.abs(i) * 3) % 5) + drop - Math.abs(i);
+    const tipX = a - Math.sign(i) * (3 + Math.round(spread * 0.5)) + sws[i + count];
+    p.tendon(i % 2 ? gut : skin, a, hy - 3, 4, a + Math.sign(i) * 2, hy + Math.round(len * 0.55), 3, tipX, hy + len, 1);
+  }
+}
+function petalSprite(count, drop, spread, sws) {
+  const key = `${count}|${drop}|${spread}|${sws.join(',')}`;
+  let c = petalCache.get(key);
+  if (!c) {
+    c = sprite(PETAL_W, PETAL_H, p => drawPetals(p, PETAL_OX, PETAL_OY, count, drop, spread, sws));
+    petalCache.set(key, c);
+    while (petalCache.size > 256) petalCache.delete(petalCache.keys().next().value);
+  }
+  return c;
+}
+// Comb rollers for one phase (0..15): the strip x=96..336, y=226..238 behind the spike bed.
+function combSprite(phase) {
+  let c = combCache.get(phase);
+  if (!c) {
+    c = sprite(240, 12, p => {
+      for (let x = 100 - phase; x < 332; x += 16) {
+        if (x < 96) continue;
+        p.box(iron[1], x - 96, 0, 8, 12);
+        p.box(iron[3], x - 96, 0, 6, 2);
+      }
+    });
+    combCache.set(phase, c);
+  }
+  return c;
+}
+
 function animate(p, t, f) {
   if (sceneryOf(f.id)?.hideWall) return;
-  const { g, box, line, oval, tendon } = p;
+  const { g, box, line, oval } = p;
   const m = hopperMotion(f.world?.works?.roomT ?? t, f.opts.reduceMotion);
 
   // Rotating iron comb rollers turning slowly behind the fire-tipped spike bed.
   if (f.cam.x < 380) {
     const phase = Math.floor(m.comb) % 16;
-    for (let x = 100 - phase; x < 332; x += 16) {
-      if (x < 96) continue;
-      box(iron[1], x, 226, 8, 12);
-      box(iron[3], x, 226, 6, 2);
-    }
+    g.drawImage(combSprite(phase), 96, 226);
   }
 
   // Animated curved organic sphincter-petals & dripping sinew fangs beneath each hopper throat.
@@ -274,15 +315,9 @@ function animate(p, t, f) {
     const localBreath = f.opts.reduceMotion ? 0 : 0.5 + 0.5 * Math.sin(m.breath * Math.PI + offset);
     const drop = Math.round(localBreath * 6);
     const spread = Math.round(localBreath * 4);
-    // Dark hollow gullet cavity behind the flexing flesh-petals.
-    p.shape(voidColor, hx - 22, hy - 4, hx + 22, hy - 4, hx + 16 + spread, hy + 10 + drop, hx - 16 - spread, hy + 10 + drop);
-    for (let i = -count; i <= count; i++) {
-      const a = hx + i * (count > 3 ? 6 : 7);
-      const sw = Math.round(m.sway * 2 + Math.sin(offset + i * 1.1) * localBreath * 2);
-      const len = 11 + ((Math.abs(i) * 3) % 5) + drop - Math.abs(i);
-      const tipX = a - Math.sign(i) * (3 + Math.round(spread * 0.5)) + sw;
-      tendon(i % 2 ? gut : skin, a, hy - 3, 4, a + Math.sign(i) * 2, hy + Math.round(len * 0.55), 3, tipX, hy + len, 1);
-    }
+    const sws = [];
+    for (let i = -count; i <= count; i++) sws.push(Math.round(m.sway * 2 + Math.sin(offset + i * 1.1) * localBreath * 2));
+    g.drawImage(petalSprite(count, drop, spread, sws), hx - PETAL_OX, hy - PETAL_OY);
     // Wet dripping ichor drop falling when a hopper exhales.
     if (m.drip >= 0 && f.opts.particles !== 'off' && f.opts.detail !== 'low') {
       const dy = Math.round(m.drip * m.drip * 78);

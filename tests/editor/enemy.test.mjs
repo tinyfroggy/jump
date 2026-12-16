@@ -80,12 +80,13 @@ test('enemy editor: settings are clamped the way the page offers them', () => {
   assert.equal(clampSpeed(undefined), 1);
   assert.equal(clampSpeed(0), 0.5);
   assert.equal(clampSpeed(3), 2);
-  assert.equal(clampSpeed(1.26), 1.3);
+  assert.equal(clampSpeed(1.26), 1.26, 'speed keeps its precision (the gate allows any finite 0.5 to 2)');
   assert.equal(clampDamage(0), 1);
   assert.equal(clampDamage(5), 3);
   assert.equal(clampDamage(2.4), 2);
-  assert.equal(clampHealth(500, false), 99);
+  assert.equal(clampHealth(500, false), 500, 'plain health keeps gate-valid values up to 999');
   assert.equal(clampHealth(500, true), 500);
+  assert.equal(clampHealth(5000, false), 999);
   assert.equal(clampHealth('x', false), 3);
   assert.equal(nextFreeDigit({ 1: {}, 2: {}, 4: {} }), '3');
   assert.equal(nextFreeDigit({ 1: {}, 2: {}, 3: {}, 4: {}, 5: {}, 6: {}, 7: {}, 8: {}, 9: {} }), null);

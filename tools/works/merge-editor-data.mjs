@@ -6,7 +6,8 @@
 //   node tools/works/merge-editor-data.mjs <work> --dry-run        only report what would happen
 //
 // <work> is any of: a custom-data.js (for example `git show my-branch:js/works/custom-data.js > ../mine.js`),
-// a my-work.json from Documents\JUMP-work, or an editor export (jump-editor-data.json).
+// a my-work.json from Documents\JUMP-work, an editor export (jump-editor-data.json), or a shared
+// map (.jump-map.json, unwrapped as Home unwraps it). Anything else is refused, nothing written.
 //
 // The data already in js/works/custom-data.js is the base and is never lost. New things from <work>
 // are added. A clashing drawing name, enemy digit or new room id from <work> is renamed, and
@@ -18,10 +19,23 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mergeWork } from '../../editor/shared/merge.js';
-import { RECTS } from '../../js/works/world/layout.js';
+import { guardCli, plainMessage } from './cli.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
+// The plain-line guard is registered BEFORE the editor/game modules load
+// (D6-13): static imports resolve before any handler can run, so a missing
+// depended-on file (custom-data.js, reached through custom.js) used to die
+// with a full Node stack trace naming absolute paths.
+guardCli('merge-editor-data', ROOT);
+let mergeWork, parseShareFile, validateShareData, RECTS;
+try {
+  ({ mergeWork } = await import('../../editor/shared/merge.js'));
+  ({ parseShareFile, validateShareData } = await import('../../editor/shared/share.js'));
+  ({ RECTS } = await import('../../js/works/world/layout.js'));
+} catch (e) {
+  console.error(`merge-editor-data: ${plainMessage(e, ROOT)}`);
+  process.exit(1);
+}
 const DATA = join(ROOT, 'js/works/custom-data.js'), MAPS = join(ROOT, 'js/works/room-maps.js');
 // The exact layout tools/serve.mjs writes, so the editors and this tool produce identical files.
 const HEAD = '// The developer editors\' data (editor/). Written by the dev server (tools/serve.mjs, POST /__dev/custom)\n' +
@@ -29,26 +43,83 @@ const HEAD = '// The developer editors\' data (editor/). Written by the dev serv
 const KEYS = ['version', 'rooms', 'overrides', 'doors', 'foes', 'sprites', 'scenery', 'blocks', 'reskins'];
 
 const args = process.argv.slice(2);
-const file = args.find(a => !a.startsWith('--'));
+// Unknown flags are refused before anything is read or written (D5-11): a
+// typo'd --dryrun used to merge for real.
+const KNOWN_FLAGS = new Set(['--prefer-added', '--dry-run', '--help']);
+for (const a of args) if (a.startsWith('--') && !KNOWN_FLAGS.has(a)) {
+  console.error(`merge-editor-data: unknown option "${a}" (try --help)`);
+  process.exit(2);
+}
+const positional = args.filter(a => !a.startsWith('--'));
+// One work file only (E6-2, D6-3): a second positional used to be silently ignored, so a
+// merge could appear to accept both files while adding only the first.
+if (positional.length > 1) {
+  console.error(`merge-editor-data: unexpected argument "${positional[1]}" (only one work file can be added at a time; run it once per file. Usage: merge-editor-data <work> [--prefer-added] [--dry-run])`);
+  process.exit(2);
+}
+const file = positional[0];
 if (!file || args.includes('--help')) {
   console.log(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').filter(l => l.startsWith('//')).map(l => l.slice(3)).join('\n'));
   process.exit(file ? 0 : 2);
 }
 const parse = text => {
-  const t = text.trim();
+  const t = String(text).replace(/^\uFEFF/, '').trim();
   if (t.startsWith('{')) return JSON.parse(t);
   const at = t.indexOf('export default');
   if (at < 0) throw new Error('neither JSON nor a custom-data.js');
   return JSON.parse(t.slice(t.indexOf('{', at), t.lastIndexOf('}') + 1));
 };
+const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
+
+// The added work must actually be editor work. A shared-map file (.jump-map.json) is unwrapped
+// exactly as Home unwraps it; anything else goes through the same structural checks, so
+// unrelated JSON, wrong-typed sections and "__proto__" ids are refused (exit 2, nothing
+// written) instead of merging nothing while reporting success.
+const readAdded = text => {
+  const body = String(text).replace(/^\uFEFF/, '');
+  // The shipped rooms and this copy's own rooms are known here, so doors, overrides and art
+  // layers naming rooms that are neither are refused up front (E3-11), not at save time.
+  const shippedTrue = Object.keys(RECTS).filter(id => !(base.rooms || {})[id]);
+  // What this copy already has (E6-1): added work may place this copy's own enemies or add
+  // rooms to a separate map this copy already started, exactly as the browser imports in
+  // the Room and Home editors allow. The merged result is checked by the author tool below.
+  const knownFoes = Object.keys(base.foes || {});
+  const knownWorldStarts = Object.values(base.rooms || {}).filter(r => r && r.start === true && typeof r.world === 'string' && r.world !== 'main').map(r => r.world);
+  const knownOpts = { shippedRooms: shippedTrue, knownRooms: [...shippedTrue, ...Object.keys(base.rooms || {})], knownSprites: Object.keys(base.sprites || {}), knownBlocks: Object.keys(base.blocks || {}), knownFoes, knownWorldStarts };
+  const knownCheck = candidate => {
+    const errs = validateShareData(candidate, knownOpts);
+    if (errs.length) throw new Error(errs.join('\n'));
+  };
+  // A shared-map wrapper is validated with the same known context (E6-1 sibling): without
+  // it parseShareFile itself would refuse a valid wrapped file before knownCheck sees it.
+  const shared = parseShareFile(body, knownOpts);
+  if (shared.ok) { knownCheck(shared.data); return shared.data; }
+  let parsed;
+  try { parsed = parse(body); } catch (e) { throw new Error(e.message); }
+  const wrapper = isObj(parsed) && (parsed.kind !== undefined || parsed.format !== undefined || 'data' in parsed || 'header' in parsed);
+  if (wrapper) throw new Error(shared.errors.join('\n'));
+  const hasSection = isObj(parsed) && (KEYS.slice(1).some(k => k in parsed));
+  if (!hasSection) throw new Error('that is not editor data: it has no rooms, drawings, enemies, blocks or doors to add');
+  if (parsed.version !== undefined && parsed.version !== 1) throw new Error(shared.errors[0] || 'that file version is broken');
+  const errors = validateShareData(parsed, { knownBlocks: Object.keys(base.blocks || {}), knownFoes, knownWorldStarts });
+  if (errors.length) throw new Error(errors.join('\n'));
+  // Sections present but holding nothing ({"rooms":{}}) add no work: refuse them plainly
+  // instead of reporting a successful empty merge (E3-11), as parseShareFile does.
+  const count = KEYS.slice(1).reduce((n, k) => n + (k === 'doors' ? (Array.isArray(parsed[k]) ? parsed[k].length : 0) : (isObj(parsed[k]) ? Object.keys(parsed[k]).length : 0)), 0);
+  if (!count) throw new Error('that file holds no editor work (no rooms, drawings, enemies or blocks), so nothing was added');
+  knownCheck(parsed);
+  return parsed;
+};
 
 const beforeData = readFileSync(DATA, 'utf8'), beforeMaps = readFileSync(MAPS, 'utf8');
 const base = parse(beforeData);
 let added;
-try { added = parse(readFileSync(file, 'utf8')); } catch (e) { console.error(`Cannot read ${file}: ${e.message}`); process.exit(2); }
+try { added = readAdded(readFileSync(file, 'utf8')); } catch (e) { console.error(`Cannot read ${file}: ${e.message}`); process.exit(2); }
 
 const shipped = Object.keys(RECTS).filter(id => !(base.rooms || {})[id]);
-const m = mergeWork(base, added, { shipped, takeTheirs: args.includes('--prefer-added') });
+let m;
+try { m = mergeWork(base, added, { shipped, takeTheirs: args.includes('--prefer-added') }); }
+catch (e) { console.error(`That work could not be added: ${e.message}. Nothing was changed.`); process.exit(2); }
 for (const n of m.notes) console.log(`- ${n}`);
 if (m.conflicts.length) console.log(`Rooms changed on both sides (${args.includes('--prefer-added') ? 'took the added work' : 'kept the base'}): ${m.conflicts.join(', ')}`);
 if (args.includes('--dry-run')) { console.log('Dry run: nothing written.'); process.exit(0); }

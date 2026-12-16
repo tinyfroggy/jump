@@ -211,6 +211,10 @@ export const ROOMS = {
 // default (../room-sound.js resolveAmbience).
 for (const id of customRoomIds()) if (!ROOMS[id]) ROOMS[id] = ROOMS[resolveAmbience(id, CUSTOM.rooms[id], likeOf(id))] || ROOMS.A2;
 export const ROOM_IDS = Object.keys(ROOMS);
+// Rooms added at runtime (the Bestiary, ZT) register here when they are installed; until they
+// do, hasAmbience is false and the audio layer treats the room as silence instead of throwing
+// inside the audio frame (W6-4).
+export const hasAmbience = room => !!ROOMS[room];
 
 // Render a room's bed as a seamless stereo loop of BED_SEC seconds. Periodic layers line up with
 // the loop (their periods divide it), noise layers are folded with an equal-power crossfade.
@@ -273,6 +277,7 @@ export const SPOT_VARIANTS = 3;
 // Seeded by room and visit number, never by wall-clock or Math.random.
 export function spotSchedule(room, visit, sec) {
   const def = ROOMS[room], out = [];
+  if (!def) return out; // no ambience entry (a runtime room that has not registered one): no spots
   def.spots.forEach(([kind, [lo, hi], , , [pl, ph]], index) => {
     const r = makeRng(hash32(`sched:${room}:${kind}`, visit));
     let t = r.range(lo * 0.3, hi * 0.8);

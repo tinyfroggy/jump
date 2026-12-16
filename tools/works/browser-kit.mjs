@@ -20,7 +20,9 @@ export async function chromium() {
   try {
     return (await import(PW.startsWith('/') ? join(PW, 'index.mjs') : PW)).chromium;
   } catch (e) {
-    throw new Error(`playwright-core not found (${PW}); set PLAYWRIGHT_CORE=/path/to/node_modules/playwright-core\n${e.message}`);
+    // One plain line: the import error's own detail, without its "imported from <abs path>" tail.
+    const detail = String(e.message).split('\n')[0].replace(/\s+imported from \S+$/, '');
+    throw new Error(`playwright-core not found (${PW}); set PLAYWRIGHT_CORE=/path/to/node_modules/playwright-core (${detail})`);
   }
 }
 

@@ -6,6 +6,7 @@ import { worksSim, works, bosses, col, FEET } from '../../support/works-kit.mjs'
 import { ROOMS } from '../../../js/works/rooms.js';
 import { RECTS } from '../../../js/works/world/layout.js';
 import { TILE } from '../../support/harness.mjs';
+import { createEnemy } from '../../../js/entities/enemy.js';
 
 const { HEALTH } = works;
 
@@ -161,6 +162,48 @@ test('hazard (spike directions): floor, ceiling and wall spikes cost 1 heart and
   }
 });
 
+test('P4-3: flipped gravity knocks away from a floating ^ strip approached from below (and keeps v ceiling knockback)', () => {
+  const rows = [];
+  for (let r = 0; r < 17; r++) rows.push(r === 0 || r === 16 ? '#'.repeat(60) : `#${'.'.repeat(58)}#`);
+  const g = rows.map(l => l.split(''));
+  g[15][4] = 'P';
+  for (let c = 18; c <= 24; c++) g[6][c] = '^'; // floating strip: spike box y 105..112, centre 108.5
+  for (let c = 30; c <= 36; c++) g[1][c] = 'v'; // ceiling strip: spike box y 16..23, centre 19.5
+  ROOMS.ZP4 = { name: 'Flipped spikes test', district: 'A', zone: 'Test', zoneId: 'wk_intake', custom: true, map: g.map(r => r.join('')) };
+  RECTS.ZP4 = [[100, 40, 2, 1]];
+  const hitVy = (setup) => {
+    const s = worksSim('ZP4');
+    s.idle();
+    setup(s);
+    for (let i = 0; i < 240; i++) {
+      const hp = s.run.hp;
+      s.step(1);
+      if (s.run.hp < hp) return { s, vy: s.p.vy };
+    }
+    return { s, vy: null };
+  };
+  // Flipped: rise from below into the floating ^ strip. Away is world-down (+170), not into the strip.
+  {
+    const { s, vy } = hitVy(x => {
+      x.p.gravSign = -1; x.p.grounded = false; x.p.facing = 1;
+      x.place(21 * TILE + 8, 8 * TILE); // top just below the spike box (y 128), centre well below its centre
+      x.p.vx = 0; x.p.vy = -50;
+    });
+    assert.equal(s.run.hp, 2, 'the ^ strip bit');
+    assert.ok(vy > 0, `flipped ^ approached from below knocks world-down, away from the strip (vy=${vy})`);
+  }
+  // Shipped B14 shape, preserved: flipped player below ceiling v spikes is knocked down off them.
+  {
+    const { s, vy } = hitVy(x => {
+      x.p.gravSign = -1; x.p.grounded = false; x.p.facing = 1;
+      x.place(33 * TILE + 8, 2 * TILE + 8); // top just below the v box (y 40 > 23)
+      x.p.vx = 0; x.p.vy = -50;
+    });
+    assert.equal(s.run.hp, 2, 'the v strip bit');
+    assert.ok(vy > 0, `flipped v ceiling spikes knock world-down (vy=${vy})`);
+  }
+});
+
 test('hazard (spikes): a downward slash pogoes off floor spikes without hurting the player', () => {
   const s = worksSim('ZH');
   s.at(10); s.step(10);
@@ -289,6 +332,21 @@ test('boss attempt: a spike hit stays inside the arena and never clears the figh
   assert.equal(s.world.level.gatesOpen, false, 'the gates are still closed');
 });
 
+test('boss gates P2: closing waits for a foe standing in the gate, not only the player', () => {
+  const s = worksSim('ZB');
+  // A foe standing in the gate column (col 8): the gates must not shut onto it.
+  const foe = createEnemy({ kind: 'wk_salvager', x: 8 * TILE + 8, bottom: FEET });
+  s.world.enemies.push(foe);
+  const pin = () => { foe.x = 8 * TILE + 2; foe.y = FEET - foe.h; foe.vx = 0; foe.vy = 0; };
+  s.at(18); // past col 12: the fake boss activates and wants the gates shut
+  for (let i = 0; i < 10; i++) { pin(); s.step(1); }
+  assert.ok(s.run.boss && s.run.boss.st.active, 'the fight started');
+  assert.equal(s.world.level.gatesOpen, true, 'the gate waits while a foe stands in it');
+  foe.x = 20 * TILE; foe.y = FEET - foe.h; foe.vx = 0; foe.vy = 0;
+  s.step(3);
+  assert.equal(s.world.level.gatesOpen, false, 'the gate shuts once the doorway is clear');
+});
+
 test('boss attempt started mid-air from outside the arena: the foothold moves into the arena', () => {
   const s = worksSim('ZB');
   s.at(2); s.step(20);
@@ -328,3 +386,24 @@ test('R retry: back to the rest without healing, no death counted', () => {
 });
 
 test('FEET constant matches the test rooms', () => assert.equal(FEET, 256));
+
+test('P3-3: hurt knockback is mirrored under flipped gravity (away from the ceiling)', () => {
+  const s = worksSim('ZF');
+  const p = s.p;
+  // Normal gravity control on the floor: hurt from the right knocks left and up.
+  s.at(10); s.step(20);
+  assert.ok(p.grounded && p.gravSign === 1, 'standing on the floor');
+  let c = s.center();
+  assert.equal(s.world.damagePlayer(1, c.x + 10, c.y, 'test'), true);
+  assert.equal(p.vx, -HEALTH.knockX);
+  assert.equal(p.vy, -HEALTH.knockY, 'normal gravity: knocked up, away from the floor');
+  // Flipped: stand on the ceiling, then the same hit must knock left and world-down.
+  p.gravSign = -1; p.y = TILE; p.vx = 0; p.vy = 0; p.grounded = false; p.iframeT = 0; p.invulnT = 0;
+  s.until(x => x.p.grounded, 300);
+  assert.ok(p.grounded && p.gravSign === -1, `hanging on the ceiling (y=${p.y})`);
+  s.run.hp = HEALTH.max;
+  c = s.center();
+  assert.equal(s.world.damagePlayer(1, c.x + 10, c.y, 'test'), true);
+  assert.equal(p.vx, -HEALTH.knockX);
+  assert.equal(p.vy, HEALTH.knockY, 'flipped gravity: knocked world-down, away from the ceiling');
+});

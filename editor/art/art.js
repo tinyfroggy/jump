@@ -9,7 +9,9 @@ import { filterNames, filterGroups, KIND_EXAMPLES } from './art-search.js';
 import { rememberRecent } from '../shared/recent.js';
 import { openHistory } from '../shared/history.js';
 import * as L from './art-logic.js';
+import { parseShareFile, stripPersonal } from '../shared/share.js';
 import { ANIM_STATES, ANIM_LABEL, pickFrame, tagFrames, MIN_MS, MAX_MS } from '../../js/works/custom/art-anim.js';
+import { MAPS } from '../../js/works/room-maps.js';
 
 const CHARS = L.CHARS;
 const MAXPX = 512;
@@ -27,18 +29,29 @@ let clip = null; // { piece, palette } copied from any frame of any drawing
 const hist = {}; // per sprite: { undo: [json], redo: [json] }, at most UNDO_BYTES each
 const UNDO_BYTES = 24e6;
 const renamed = {}; // old name -> new name since the last save (room art layers follow on save)
+const renamedBlocks = {}; // same-name blocks that moved with a drawing rename (E7-2): their tiles follow
 const gone = new Set(); // drawings deleted or renamed here since the last save
 // Drawings saved by someone else meanwhile (the Room editor cuts pieces of game art into drawings):
 // take them in, so this editor's next save keeps them. Returns how many came in.
 function adoptNew(latest) {
   let n = 0;
-  for (const [k, v] of Object.entries(latest.sprites || {})) if (!data.sprites[k] && !gone.has(k)) { data.sprites[k] = v; n++; }
+  for (const [k, v] of Object.entries(latest.sprites || {})) if (!Object.hasOwn(data.sprites, k) && !gone.has(k)) { data.sprites[k] = v; n++; }
   return n;
 }
 const view = { zoom: 16, x: 0, y: 0 };
 let hover = null, drag = null, spaceDown = false;
 
 const spr = () => data.sprites[name];
+// Own-property check: a drawing may be called "constructor", and the inherited Object
+// constructor must not make that (or any absent) name look taken.
+const hasSprite = n => !!n && Object.hasOwn(data.sprites, n);
+// The drawing a #sprite= link names, percent-decoded (_names that need encoding in a link,
+// E3-12, never truncate at the encoded character the way [a-z0-9_]+ did).
+const hashSprite = hash => {
+  const m = /sprite=([^&#]+)/.exec(hash || '');
+  if (!m) return null;
+  try { return decodeURIComponent(m[1]); } catch { return m[1]; }
+};
 const rows = (f = frame) => spr().frames[f];
 const W = () => rows(0)[0].length, H = () => rows(0).length;
 const getPx = (x, y, f = frame) => rows(f)[y] && rows(f)[y][x];
@@ -90,7 +103,7 @@ function newDialog() {
     h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => {
       const n = nm.value.trim().toLowerCase();
       if (!NAME_RE.test(n)) return toast('Name: lower case letters, digits and _, starting with a letter.');
-      if (data.sprites[n]) return toast(`"${n}" already exists.`);
+      if (hasSprite(n)) return toast(`"${n}" already exists.`);
       const ww = Math.max(1, Math.min(MAXPX, +w.value | 0)), h2 = Math.max(1, Math.min(MAXPX, +hh.value | 0));
       dlg.close(); addSprite(n, newSprite(ww, h2, kindValue));
       etrack('new_drawing', { kind: kindValue, w: ww, h: h2, like: like.value || undefined });
@@ -106,12 +119,12 @@ function setDirty(v) {
   if (v && auto) auto.poke();
 }
 function snapshot() {
-  const hh = hist[name] || (hist[name] = { undo: [], redo: [] });
+  const hh = Object.hasOwn(hist, name) ? hist[name] : (hist[name] = { undo: [], redo: [] });
   hh.undo.push(JSON.stringify(spr())); L.trimHistory(hh.undo, UNDO_BYTES); hh.redo.length = 0;
 }
 function changed() { setDirty(true); renderFrames(); renderPalette(); renderList(); renderAnim(); draw(); }
 function undoRedo(redo) {
-  const hh = hist[name]; if (!hh) return;
+  const hh = Object.hasOwn(hist, name) ? hist[name] : null; if (!hh) return;
   const from = redo ? hh.redo : hh.undo, to = redo ? hh.undo : hh.redo;
   if (!from.length) return;
   to.push(JSON.stringify(spr()));
@@ -136,6 +149,7 @@ function draw() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; drawNow
 const layer = document.createElement('canvas'), ghost = document.createElement('canvas');
 let checker = null;
 function checkerFor(w, hh) {
+  if (!(w > 0) || !(hh > 0)) { w = 1; hh = 1; } // a zero-size drawing must not throw in createImageData (E3-3)
   if (checker && checker.width === w && checker.height === hh) return checker;
   checker = document.createElement('canvas'); checker.width = w; checker.height = hh;
   const cg = checker.getContext('2d'), img = cg.createImageData(w, hh);
@@ -448,7 +462,7 @@ function renderList() {
   list.replaceChildren(...names.map(n => {
     const s = data.sprites[n], c = thumb(s, 48);
     const badges = uses(n).map(u => h('span', { class: 'badge' }, u));
-    return h('div', { class: 'item ae-drawing' + (n === name ? ' on' : ''), onclick: () => select(n), title: `${s.frames[0][0].length} x ${s.frames[0].length}` },
+    return h('div', { class: 'item ae-drawing' + (n === name ? ' on' : ''), onclick: () => select(n), title: s.frames && s.frames[0] ? `${s.frames[0][0].length} x ${s.frames[0].length}` : 'This drawing has no pictures' },
       h('span', { class: 'ae-drawing-thumb' }, c),
       h('span', { class: 'ae-drawing-meta' }, h('span', { class: 'ae-drawing-name' }, n), badges.length ? h('span', { class: 'ae-drawing-badges' }, ...badges) : ''));
   }));
@@ -465,7 +479,7 @@ function thumb(sprite, px = 48) {
 function uses(n) {
   const out = [];
   for (const [gl, f] of Object.entries(data.foes)) if (f.sprite === n) out.push(f.boss ? `boss ${gl}` : `enemy ${gl}`);
-  if (data.blocks[n]) out.push('block');
+  if (L.blocksUsingArt(data, n).length) out.push('block'); // any block whose art this drawing is (E4-10)
   if (Object.values(data.reskins).includes(n)) out.push('redraw');
   const rooms = Object.entries(data.scenery || {}).filter(([, sc]) => (sc.items || []).some(it => it.art === n)).map(([id]) => id);
   if (rooms.length) out.push(`in ${rooms.slice(0, 2).join(' ')}${rooms.length > 2 ? '…' : ''}`);
@@ -496,7 +510,7 @@ function renderFrames() {
       c, h('div', {}, String(i + 1), ms ? h('span', { class: 'fr-ms' }, `${ms}`) : ''),
       h('div', { class: 'fr-tags' }, ...tags.map(t => h('span', { class: `fr-tag t-${t}`, title: t })))); 
   }));
-  $('#fps').value = s.fps || 6;
+  $('#fps').value = fpsOf(s);
   $('#faces').checked = !!s.facesLeft;
 }
 function renderSize() { if (!name) return; $('#w').value = W(); $('#h').value = H(); }
@@ -570,10 +584,17 @@ function editFoe(gl, fresh) {
     h('div', { class: 'row' }, h('label', {}, 'Floats'), air, infoTip('drawn centred in its tile, not standing on the floor')),
     h('div', { class: 'row' }, h('label', {}, 'Looks'), look),
     h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => {
+      // Renumbering a placed enemy would leave its rooms naming a foe that no longer
+      // exists there, and every save would fail (E5-5, as in the Enemies editor).
+      if (!fresh && slot.value !== gl) {
+        const where = L.roomsUsingGlyph(L.allMaps(data, MAPS), gl);
+        if (where.length) return toast(`Enemy ${gl} is placed in ${where.join(', ')}: erase it there first, then change its number.`, 5000);
+      }
       const keep = fresh ? {} : data.foes[gl] || {};
       if (!fresh && slot.value !== gl) delete data.foes[gl];
       const top = boss.checked ? 999 : 99;
-      data.foes[slot.value] = { name: nm.value.trim() || 'Enemy', base: base.value, hp: Math.max(1, Math.min(top, Math.round(+hp.value) || 3)), sprite: look.value, air: air.checked, size: +size.value, boss: boss.checked || undefined, ...(keep.speed != null ? { speed: keep.speed } : {}), ...(keep.damage != null ? { damage: keep.damage } : {}) };
+      // Over the old foe, so its fight plan (a boss's) and speed/damage survive the edit (E4-1).
+      data.foes[slot.value] = L.buildArtFoe(keep, { name: nm.value.trim() || 'Enemy', base: base.value, hp: Math.max(1, Math.min(top, Math.round(+hp.value) || 3)), sprite: look.value, air: air.checked, size: +size.value, boss: boss.checked });
       if (+hp.value > top) toast(`Health capped at ${top} (tick Boss for up to 999).`, 4000);
       setDirty(true); dlg.close(); renderUse(); renderList();
       toast(`Enemy ${slot.value} ready: Save, then place it in the Room editor.`);
@@ -587,12 +608,15 @@ function editFoe(gl, fresh) {
 const an = $('#anim'), ag = an.getContext('2d');
 let animStart = performance.now(), animState = 'all', animBg = 'night', animHero = true, animBody = true;
 const BGS = { night: ['#14121b', '#2c2840', '#6d6488'], sky: ['#3d5a8a', '#2b2d52', '#8a8cb8'], works: ['#1d1a16', '#3a2f22', '#d99528'], light: ['#d8d2c0', '#a39f7d', '#fffbd5'] };
-const heroSprite = () => { const r = data.reskins.player_idle; return (r && data.sprites[r]) || GAME.player_idle || null; };
+const heroSprite = () => { const r = data.reskins.player_idle; return (r && hasSprite(r) && data.sprites[r]) || GAME.player_idle || null; };
 const foeOf = n => Object.values(data.foes).find(f => f.sprite === n) || null;
+// A drawing's speed as a usable number: a hand-made file's string fps (E3-12) must not turn
+// every preview index into NaN.
+function fpsOf(s) { const f = Number(s && s.fps); return Number.isFinite(f) && f > 0 ? f : 6; }
 function animFrame(s, t) {
-  if (animState === 'all') return Math.floor(t * (s.fps || 6)) % s.frames.length;
+  if (animState === 'all') return Math.floor(t * fpsOf(s)) % s.frames.length;
   const run = tagFrames(s, animState) || [];
-  const len = run.reduce((a, i) => a + (s.durations && s.durations[i] ? s.durations[i] / 1000 : 1 / (s.fps || 6)), 0);
+  const len = run.reduce((a, i) => a + (s.durations && s.durations[i] ? s.durations[i] / 1000 : 1 / fpsOf(s)), 0);
   // Idle and move loop; the others play once, rest a moment, again.
   const loop = animState === 'idle' || animState === 'move' ? Infinity : len + 0.6;
   return pickFrame(s, animState, loop === Infinity ? t : t % loop).i;
@@ -607,7 +631,7 @@ function animLoop(t) {
   const s = spr(), secs = (t - animStart) / 1000, i = animFrame(s, secs);
   const foe = foeOf(name), size = foe ? foe.size || 1 : 1, air = foe ? foe.air ?? AIR.has(foe.base) : false;
   const img = frameCanvas(s, i), hero = animHero ? heroSprite() : null;
-  const heroImg = hero && hero.frames && hero.frames[0] ? frameCanvas(hero, Math.floor(secs * (hero.fps || 6)) % hero.frames.length) : null;
+  const heroImg = hero && hero.frames && hero.frames[0] ? frameCanvas(hero, Math.floor(secs * fpsOf(hero)) % hero.frames.length) : null;
   // One scale for both, whole pixels: the sizes compare as in the game.
   const dw = img.width * size, dh = img.height * size;
   const needW = dw + (heroImg ? heroImg.width + 10 : 0), needH = Math.max(dh, heroImg ? heroImg.height : 0);
@@ -647,7 +671,7 @@ function renderAnim() {
     }));
   const ms = s.durations && s.durations[frame];
   $('#dur').value = ms || '';
-  $('#dur').placeholder = `${Math.round(1000 / (s.fps || 6))}`;
+  $('#dur').placeholder = `${Math.round(1000 / fpsOf(s))}`;
   $('#animState').value = animState;
   const stHas = animState === 'all' || (s.tags && s.tags[animState]);
   $('#animNote').textContent = stHas ? '' : `No "${animState}" run yet: the game shows ${animState === 'hurt' ? 'a blink' : 'a near one'}.`;
@@ -689,10 +713,14 @@ function askName(def) {
   const n = (prompt('Name (lower case letters, digits, _):', def) || '').trim().toLowerCase();
   if (!n) return null;
   if (!NAME_RE.test(n)) { toast('Use lower case letters, digits and _, starting with a letter.'); return null; }
-  if (data.sprites[n]) { toast(`"${n}" already exists.`); return null; }
+  if (hasSprite(n)) { toast(`"${n}" already exists.`); return null; }
   return n;
 }
-function uniqueName(base) { let n = base, i = 2; while (data.sprites[n]) n = `${base}_${i++}`; return n; }
+function uniqueName(base) {
+  // Own-property based (art-logic): "constructor" is a free name until a drawing actually
+  // has it, and suffixes stay inside the 32-char limit (NAME_RE).
+  return L.uniqueSpriteName(data.sprites, base);
+}
 function addSprite(n, s) { data.sprites[n] = s; setDirty(true); select(n); }
 function resizeSprite() {
   const w = Math.max(1, Math.min(MAXPX, +$('#w').value | 0)), hh = Math.max(1, Math.min(MAXPX, +$('#h').value | 0));
@@ -710,7 +738,13 @@ function frameOp(op) {
   if (op === 'del' && fr.length < 2) return toast('A drawing needs at least one frame.');
   snapshot();
   const insert = at => { s.tags = L.tagsAfterInsert(s.tags, at); s.durations = L.durationsAfterInsert(s.durations, at); };
-  const swap = (i, j) => { [fr[i], fr[j]] = [fr[j], fr[i]]; s.tags = L.tagsAfterSwap(s.tags, i, j); s.durations = L.durationsAfterSwap(s.durations, i, j); };
+  const swap = (i, j) => {
+    // Crossing a multi-frame run's boundary: the run keeps the frames that stayed together and
+    // the moved frame stops belonging to it, so say so instead of silently changing its meaning.
+    const crossed = s.tags && Object.values(s.tags).some(([a, b]) => a < b && (i >= a && i <= b) !== (j >= a && j <= b));
+    [fr[i], fr[j]] = [fr[j], fr[i]]; s.tags = L.tagsAfterSwap(s.tags, i, j); s.durations = L.durationsAfterSwap(s.durations, i, j);
+    if (crossed) toast('That swap moved a frame out of its animation run: the run now covers only the frames that stayed together. Tag the moved frame again if it should be in a run.', 6000);
+  };
   if (op === 'add') { insert(frame + 1); fr.splice(frame + 1, 0, blank(W(), H())); frame++; }
   if (op === 'dup') { insert(frame + 1); fr.splice(frame + 1, 0, fr[frame].slice()); frame++; }
   if (op === 'del') { s.tags = L.tagsAfterDelete(s.tags, frame); s.durations = L.durationsAfterDelete(s.durations, frame); fr.splice(frame, 1); frame = Math.min(frame, fr.length - 1); }
@@ -770,14 +804,14 @@ function changeColour(e) {
 // game's own picture.
 const HERO_POSES = { player_idle: 'Standing', player_run: 'Running', player_jump: 'Jumping', player_fall: 'Falling', player_wall: 'On a wall', player_dash: 'Dashing' };
 const heroPoses = () => [...new Set([...Object.keys(HERO_POSES), ...Object.keys(GAME).filter(k => k.startsWith('player_')).sort()])];
-const heroPoseDrawings = () => heroPoses().map(k => data.reskins[k]).filter(n => n && data.sprites[n]);
+const heroPoseDrawings = () => heroPoses().map(k => data.reskins[k]).filter(n => hasSprite(n));
 function openHeroKit() {
   const dlg = $('#dlg');
   if (location.hash.replace(/^#/, '') !== 'herokit') location.hash = 'herokit'; // the Studio follows (editor/shared/embed.js)
   const poses = heroPoses();
-  const done = poses.filter(k => data.reskins[k] && data.sprites[data.reskins[k]]);
+  const done = poses.filter(k => hasSprite(data.reskins[k]));
   const card = k => {
-    const mine = data.reskins[k] && data.sprites[data.reskins[k]] ? data.reskins[k] : null, game = GAME[k];
+    const mine = hasSprite(data.reskins[k]) ? data.reskins[k] : null, game = GAME[k];
     const pic = sp => sp && sp.frames && sp.frames[0] ? thumb(sp, 64) : h('span', { class: 'hk-none' }, '?');
     return h('div', { class: `hk-card${mine ? ' done' : ''}` },
       h('div', { class: 'hk-title' }, h('b', {}, HERO_POSES[k] || k.replace(/^player_/, '').replace(/_/g, ' ')), h('span', { class: 'hint' }, k)),
@@ -881,19 +915,32 @@ function importDialog() {
 async function importJson() {
   const text = await pickFile('.json,application/json');
   if (!text) return;
-  let d; try { d = JSON.parse(text); } catch (e) { return toast(`Not JSON: ${e.message}`); }
-  const sprites = d.sprites || (d.frames ? { imported: d } : d), foes = d.sprites ? d.foes || {} : {};
-  if (d.sprites) { for (const [k, b] of Object.entries(d.blocks || {})) if (!data.blocks[k] && d.sprites[k]) data.blocks[k] = b; for (const [k, v] of Object.entries(d.reskins || {})) if (!data.reskins[k]) data.reskins[k] = v; }
-  let n = 0;
-  for (const [k, s] of Object.entries(sprites)) {
-    if (!s || !Array.isArray(s.frames) || !s.palette || !s.frames.length) continue;
-    const nm = uniqueName(NAME_RE.test(k) ? k : 'imported');
-    data.sprites[nm] = { palette: s.palette, frames: s.frames, fps: s.fps, facesLeft: s.facesLeft, kind: s.kind, tags: s.tags, durations: s.durations }; n++;
+  // Editor data (a plain export or a shared-map wrapper) goes through the shared parser, so a
+  // broken or unrelated file is refused with a plain message and imports nothing. A single
+  // drawing file (one palette + frames) still imports as before.
+  let d;
+  const parsed = parseShareFile(text, { knownSprites: Object.keys(data.sprites || {}), knownBlocks: Object.keys(data.blocks || {}), knownFoes: Object.keys(data.foes || {}), knownWorldStarts: Object.values(data.rooms || {}).filter(r => r && r.start === true && typeof r.world === 'string' && r.world !== 'main').map(r => r.world) });
+  if (parsed.ok) d = parsed.data;
+  else {
+    let raw = null;
+    try { raw = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { /* handled below */ }
+    const looksLikeDrawing = raw && typeof raw === 'object' && !Array.isArray(raw)
+      && (Array.isArray(raw.frames) || Object.values(raw).some(v => v && typeof v === 'object' && Array.isArray(v.frames)));
+    // The fallback imports raw file content, so it gets the same personal-data strip the
+    // shared-map path applies (E7-11); frame rows pass through untouched (E7-10).
+    if (looksLikeDrawing) d = stripPersonal(raw);
+    else return toast(parsed.errors.join('\n'), 6000);
   }
-  for (const [gl, f] of Object.entries(foes)) if (/^[1-9]$/.test(gl) && !data.foes[gl]) data.foes[gl] = f;
-  if (!n) return toast('No drawings found in that file.');
+  // Renames are followed by imported foes/blocks/reskins (art-logic), and anything left out is
+  // named, never silently pointed at your older drawing of the same name.
+  const r = L.importArtSections({ sprites: data.sprites, foes: data.foes, blocks: data.blocks, reskins: data.reskins }, d);
+  // A file holding only enemies/blocks/redrawn art (for drawings already yours) imports those
+  // even though no drawing came in (E3-9): only a file that added nothing at all is refused.
+  const addedSections = ['foes', 'blocks', 'reskins'].filter(k => Object.keys(r[k]).length !== Object.keys(data[k] || {}).length);
+  if (!r.imported && !addedSections.length) return toast(['No drawings found in that file.', ...r.notes].join('\n'), 6000);
+  data.sprites = r.sprites; data.foes = r.foes; data.blocks = r.blocks; data.reskins = r.reskins;
   setDirty(true); select(Object.keys(data.sprites).sort().pop());
-  toast(`Imported ${n} drawing${n > 1 ? 's' : ''}.`);
+  toast([r.imported ? `Imported ${r.imported} drawing${r.imported > 1 ? 's' : ''}.` : 'Imported enemies and blocks.', ...r.notes].join('\n'), r.notes.length ? 8000 : 3000);
 }
 async function importPng() {
   const url = await pickFile('image/png,image/gif,image/webp', 'url');
@@ -941,15 +988,16 @@ async function save(isAuto) {
   const latest = await loadData(), got = adoptNew(latest);
   const sections = { sprites: data.sprites, foes: data.foes, blocks: data.blocks, reskins: data.reskins };
   if (Object.keys(renamed).length) {
-    // Renamed drawings: the room art layers (the Room editor's) follow, from the newest saved data.
-    for (const sc of Object.values(latest.scenery || {})) for (const it of sc.items || []) if (renamed[it.art]) it.art = renamed[it.art];
+    // Renamed drawings: the room art layers (the Room editor's) follow, from the newest saved data:
+    // scenery pictures by art and scenery tiles by their (same-name) block alike (E4-9).
+    L.followRenamesInScenery(latest.scenery || {}, renamed, renamedBlocks);
     sections.scenery = latest.scenery;
   }
   const r = await saveSections(sections);
   etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
   showResult(r, isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. In the Room editor, ↻ Newest gets new drawings.` : 'Saved into the game. Reload the Room editor to use new enemies, blocks and drawings there.');
   if (got) renderList();
-  if (r.ok) { setDirty(edits !== mark); gone.clear(); for (const k of Object.keys(renamed)) delete renamed[k]; data.scenery = sections.scenery || data.scenery; renderList(); if (!isAuto) toast('Saved.'); }
+  if (r.ok) { setDirty(edits !== mark); gone.clear(); for (const k of Object.keys(renamed)) delete renamed[k]; for (const k of Object.keys(renamedBlocks)) delete renamedBlocks[k]; data.scenery = sections.scenery || data.scenery; renderList(); if (!isAuto) toast('Saved.'); }
   else $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
   return r.ok;
 }
@@ -982,7 +1030,7 @@ function copyGameSprite(k) {
 function redrawGameSprite(k) {
   if (!GAME[k]) return toast(`${k} is not a game sprite.`);
   const old = data.reskins[k];
-  if (old && data.sprites[old]) { select(old); return toast(`"${old}" already replaces ${k} in the game: draw over it.`, 4000); }
+  if (hasSprite(old)) { select(old); return toast(`"${old}" already replaces ${k} in the game: draw over it.`, 4000); }
   if (/^player_/.test(k)) return drawPose(k);
   copyGameSprite(k);
   if (!name) return;
@@ -1064,13 +1112,18 @@ async function boot() {
   $('#rename').onclick = () => {
     if (!name) return;
     const n = askName(name); if (!n) return;
-    data.sprites[n] = spr(); delete data.sprites[name];
-    for (const f of Object.values(data.foes)) if (f.sprite === name) f.sprite = n;
-    if (data.blocks[name]) { data.blocks[n] = { ...data.blocks[name], art: n }; delete data.blocks[name]; }
-    for (const k of Object.keys(data.reskins)) if (data.reskins[k] === name) data.reskins[k] = n;
+    // A block already has that name (E7-2): renaming onto it would land the drawing's
+    // same-name block on another block, so choose a different name instead.
+    if (data.blocks && Object.hasOwn(data.blocks, n)) return toast(`A block called "${n}" already exists. Choose another name for the drawing.`, 4000);
+    // Every reference follows (E4-9): foes, reskins, blocks under any name whose art this is,
+    // the same-name block itself when it uses this drawing, and scenery already in memory.
+    const blockMoves = L.blockFollowsDrawingRename(data, name, n);
+    const blockStays = !blockMoves && data.blocks && Object.hasOwn(data.blocks, name);
+    L.applyDrawingRename(data, name, n);
     for (const [from, to] of Object.entries(renamed)) if (to === name) renamed[from] = n;
-    renamed[name] = n; gone.add(name); gone.delete(n);
-    hist[n] = hist[name]; delete hist[name];
+    for (const [from, to] of Object.entries(renamedBlocks)) if (to === name) renamedBlocks[from] = n;
+    renamed[name] = n; if (!blockStays) renamedBlocks[name] = n; else delete renamedBlocks[name]; gone.add(name); gone.delete(n);
+    if (Object.hasOwn(hist, name)) { hist[n] = hist[name]; delete hist[name]; }
     setDirty(true); select(n);
   };
   $('#del').onclick = () => {
@@ -1079,6 +1132,8 @@ async function boot() {
     if (used.length) return toast(`Enemy ${used.map(u => u[0]).join(', ')} uses it: remove the enemy first.`);
     const where = uses(name).filter(u => u.startsWith('in '));
     if (where.length) return toast(`Rooms show it (${where.join(', ')}): remove it there with the Room editor › Art layers first.`, 5000);
+    const otherBlocks = L.blocksUsingArt(data, name).filter(b => b !== name);
+    if (otherBlocks.length) return toast(`Block${otherBlocks.length > 1 ? 's' : ''} ${otherBlocks.join(', ')} use${otherBlocks.length > 1 ? '' : 's'} this drawing as ${otherBlocks.length > 1 ? 'their' : 'its'} art: remove the block${otherBlocks.length > 1 ? 's' : ''} first, or the game would have a block with no drawing.`, 5000);
     if (blockUsed(name)) return toast('Rooms are painted with this block: paint them over first, or untick "block" to keep the rooms plain.', 5000);
     if (!confirm(`Delete "${name}"?`)) return;
     delete data.blocks[name];
@@ -1121,8 +1176,8 @@ async function boot() {
   });
   resize();
   $('#brush').onchange = e => { brush = Math.max(1, Math.min(16, +e.target.value | 0)); draw(); };
-  const first = location.hash, want = /sprite=([a-z0-9_]+)/.exec(first);
-  select(want && data.sprites[want[1]] ? want[1] : Object.keys(data.sprites).sort()[0] || null);
+  const first = location.hash, want = hashSprite(first);
+  select(want && hasSprite(want) ? want : Object.keys(data.sprites).sort()[0] || null);
   if (/herokit/.test(first)) openHeroKit();
   askedFor(first);
   // The Studio (or a link) asks for another drawing (#sprite=x) or the hero kit (#herokit).
@@ -1130,8 +1185,8 @@ async function boot() {
     if (askedFor(location.hash)) return;
     if (/herokit/.test(location.hash)) { if (!$('#dlg').open) openHeroKit(); return; }
     if ($('#dlg').open && $('#dlg').querySelector('.hk')) { $('#dlg').close(); return; }
-    const w = /sprite=([a-z0-9_]+)/.exec(location.hash);
-    if (w && w[1] !== name && data.sprites[w[1]]) select(w[1]);
+    const w = hashSprite(location.hash);
+    if (w && w !== name && hasSprite(w)) select(w);
   });
 }
 boot();

@@ -87,7 +87,7 @@ function writeHash() {
 function readHash() {
   const c = /(?:^|[#&])cat=([a-z]+)/.exec(location.hash), it = /(?:^|[#&])item=([^&]+)/.exec(location.hash);
   cat = c && CATEGORIES.some(x => x.id === c[1]) ? c[1] : 'all';
-  selId = it ? decodeURIComponent(it[1]) : selId;
+  try { selId = it ? decodeURIComponent(it[1]) : selId; } catch { selId = it ? it[1] : selId; }
 }
 function setCat(c) { cat = c; renderCats(); renderGrid(); writeHash(); $('#grid').scrollTop = 0; }
 function select(id, scroll = false) {

@@ -7,10 +7,28 @@ const MAX_EVENTS = 12000;
 let session = null, dirty = 0;
 const FLUSH_ON = new Set(['room_enter', 'death', 'pickup', 'module', 'rest', 'boss_start', 'boss_defeat', 'start', 'shortcut', 'complete']);
 
+const isPlain = v => !!v && typeof v === 'object' && !Array.isArray(v);
+// Only finite numbers survive, nested as plain objects: a poisoned heat/roomStats
+// ('x', 5, arrays...) becomes an empty map instead of throwing on the next add.
+function cleanStats(v, depth = 0) {
+  if (!isPlain(v) || depth > 3) return {};
+  const out = {};
+  for (const [k, val] of Object.entries(v)) {
+    if (typeof val === 'number' && Number.isFinite(val)) out[k] = val;
+    else if (isPlain(val)) { const c = cleanStats(val, depth + 1); if (Object.keys(c).length) out[k] = c; }
+  }
+  return out;
+}
 function load() {
   try {
     const a = JSON.parse(sget(ANALYTICS_KEY) || 'null');
-    if (a && Array.isArray(a.events)) return { heat: {}, roomStats: {}, ...a };
+    if (a && Array.isArray(a.events)) return {
+      v: 1,
+      created: typeof a.created === 'number' && Number.isFinite(a.created) ? a.created : Date.now(),
+      events: a.events.filter(e => isPlain(e)),
+      heat: cleanStats(a.heat),
+      roomStats: cleanStats(a.roomStats),
+    };
   } catch { /* corrupt: start over */ }
   return fresh();
 }
@@ -19,6 +37,7 @@ function persist() { if (session) sset(ANALYTICS_KEY, JSON.stringify(session)); 
 
 export function track(type, data = {}) {
   if (!session) session = load();
+  if (!Array.isArray(session.events)) session.events = [];
   session.events.push({ type, ...data, at: Date.now() });
   if (session.events.length > MAX_EVENTS) session.events.splice(0, session.events.length - MAX_EVENTS);
   if (++dirty >= 50 || FLUSH_ON.has(type)) { persist(); dirty = 0; }
@@ -30,13 +49,17 @@ export function clearAnalytics() { session = fresh(); persist(); }
 // own counters (shots per weapon, hits, pogos, deflects, switches...). Kept beside the events.
 export function heatAdd(room, cell, s = 1) {
   if (!session) session = load();
-  const h = session.heat[room] || (session.heat[room] = {});
-  h[cell] = +((h[cell] || 0) + s).toFixed(2);
+  if (!isPlain(session.heat)) session.heat = {};
+  if (!isPlain(session.heat[room])) session.heat[room] = {};
+  const h = session.heat[room], cur = h[cell];
+  h[cell] = +(((typeof cur === 'number' && Number.isFinite(cur) ? cur : 0) + s)).toFixed(2);
 }
 export function roomStatsAdd(room, delta) {
   if (!session) session = load();
-  const add = (into, d) => { for (const [k, v] of Object.entries(d)) { if (typeof v === 'number') into[k] = (into[k] || 0) + v; else if (v && typeof v === 'object') add(into[k] || (into[k] = {}), v); } };
-  add(session.roomStats[room] || (session.roomStats[room] = {}), delta);
+  if (!isPlain(session.roomStats)) session.roomStats = {};
+  if (!isPlain(session.roomStats[room])) session.roomStats[room] = {};
+  const add = (into, d) => { for (const [k, v] of Object.entries(d)) { if (typeof v === 'number' && Number.isFinite(v)) into[k] = (typeof into[k] === 'number' && Number.isFinite(into[k]) ? into[k] : 0) + v; else if (isPlain(v)) add(isPlain(into[k]) ? into[k] : (into[k] = {}), v); } };
+  add(session.roomStats[room], delta);
 }
 export function created() { if (!session) session = load(); return session.created; }
 

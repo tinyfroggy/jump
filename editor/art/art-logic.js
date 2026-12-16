@@ -5,6 +5,9 @@
 export const CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 export const MAX_COLOURS = CHARS.length; // 62, plus '.' transparent
 
+import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
+import { stripPersonal } from '../shared/share.js';
+
 // The game's art direction (js/works/b3/README.md): the ink outline, the accents, and ramps around
 // them. A new drawing starts with these.
 export const INK = '#171931';
@@ -27,7 +30,7 @@ export const blank = (w, h) => Array.from({ length: h }, () => '.'.repeat(w));
 export const sizeOf = rows => [rows[0] ? rows[0].length : 0, rows.length];
 const grid = rows => rows.map(r => [...r]);
 const join = g => g.map(r => r.join(''));
-const inside = (rows, x, y) => y >= 0 && y < rows.length && x >= 0 && x < rows[0].length;
+const inside = (rows, x, y) => y >= 0 && y < rows.length && x >= 0 && x < rows[y].length;
 
 // Set pixels: cells [[x, y], ...] to ch. Cells outside are ignored.
 export function paint(rows, cells, ch) {
@@ -87,10 +90,10 @@ export function flood(rows, x, y, ch) {
   if (!inside(rows, x, y)) return rows;
   const from = rows[y][x];
   if (from === ch) return rows;
-  const g = grid(rows), w = rows[0].length, h = rows.length, st = [x, y];
+  const g = grid(rows), st = [x, y];
   while (st.length) {
     const b = st.pop(), a = st.pop();
-    if (a < 0 || b < 0 || a >= w || b >= h || g[b][a] !== from) continue;
+    if (a < 0 || b < 0 || b >= g.length || a >= g[b].length || g[b][a] !== from) continue;
     g[b][a] = ch;
     st.push(a + 1, b, a - 1, b, a, b + 1, a, b - 1);
   }
@@ -102,9 +105,9 @@ export const replaceColour = (rows, from, to) => from === to ? rows : rows.map(r
 // An outline of ch around every opaque pixel, outside the drawing (only transparent pixels change).
 //   corners: also the diagonal neighbours (a thicker, rounder outline)
 export function outline(rows, ch, corners = false) {
-  const g = grid(rows), w = rows[0].length, h = rows.length;
+  const g = grid(rows);
   const dirs = corners ? [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] : [[1, 0], [-1, 0], [0, 1], [0, -1]];
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+  for (let y = 0; y < rows.length; y++) for (let x = 0; x < rows[y].length; x++) {
     if (rows[y][x] !== '.') continue;
     if (dirs.some(([dx, dy]) => inside(rows, x + dx, y + dy) && rows[y + dy][x + dx] !== '.' && rows[y + dy][x + dx] !== ch)) g[y][x] = ch;
   }
@@ -115,8 +118,14 @@ export const flipH = rows => rows.map(r => [...r].reverse().join(''));
 export const flipV = rows => rows.slice().reverse();
 // Move the picture by (dx, dy), wrapping round the edges.
 export function shift(rows, dx, dy) {
-  const w = rows[0].length, h = rows.length;
-  return Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => rows[((y - dy) % h + h) % h][((x - dx) % w + w) % w]).join(''));
+  if (!rows.length) return [];
+  const h = rows.length;
+  // Rotate the rows, then each row by its own width (identical on a rectangular frame, and
+  // safe on an empty or ragged one: no row is read through another row's width).
+  return rows.map((_, y) => rows[((y - dy) % h + h) % h]).map(r => {
+    const w = r.length;
+    return w ? Array.from({ length: w }, (_, x) => r[((x - dx) % w + w) % w]).join('') : r;
+  });
 }
 // A new size, keeping the feet (bottom), the centre or the top left in place.
 export function resizeRows(rows, w, h, anchor = 'bottom') {
@@ -133,11 +142,23 @@ export function rectOf(a, b, w, h) {
   if (x1 < x0 || y1 < y0) return null;
   return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }
-// The pixels inside a rectangle, as rows of their own.
-export const extract = (rows, r) => rows.slice(r.y, r.y + r.h).map(s => s.slice(r.x, r.x + r.w));
-// The rectangle made transparent.
+// The pixels inside a rectangle, as rows of their own. Pixels outside the frame (or past a short
+// row) are transparent, so the piece always has the rectangle's size.
+export function extract(rows, r) {
+  const x = Math.trunc(r.x) || 0, y = Math.trunc(r.y) || 0, w = Math.max(0, Math.trunc(r.w) || 0), h = Math.max(0, Math.trunc(r.h) || 0);
+  return Array.from({ length: h }, (_, j) => {
+    const row = rows[y + j] || '';
+    return Array.from({ length: w }, (_, i) => { const c = row[x + i]; return c === undefined ? '.' : c; }).join('');
+  });
+}
+// The rectangle made transparent, clamped to the frame: row lengths never change.
 export function clearRect(rows, r) {
-  return rows.map((s, y) => y < r.y || y >= r.y + r.h ? s : s.slice(0, r.x) + '.'.repeat(Math.max(0, Math.min(r.w, s.length - r.x))) + s.slice(r.x + r.w));
+  const x = Math.trunc(r.x) || 0, y = Math.trunc(r.y) || 0, w = Math.trunc(r.w) || 0, h = Math.trunc(r.h) || 0;
+  return rows.map((s, ry) => {
+    if (ry < y || ry >= y + h) return s;
+    const a = Math.max(0, x), b = Math.min(s.length, x + w);
+    return b <= a ? s : s.slice(0, a) + '.'.repeat(b - a) + s.slice(b);
+  });
 }
 // A piece laid on a frame at (x, y). Transparent pixels of the piece leave the frame as it is.
 export function stamp(rows, piece, x, y) {
@@ -260,11 +281,29 @@ export function tagsAfterInsert(tags, i) {
   for (const [k, [a, b]] of Object.entries(tags)) out[k] = [a >= i ? a + 1 : a, b >= i ? b + 1 : b];
   return out;
 }
-// Frames i and j swapped: a run that is exactly one of them follows it.
+// Frames i and j swapped: a run follows its pictures wherever they land. When both swapped
+// frames are in (or out of) the run, or the moved frame lands beside the run, its pictures are
+// still one contiguous range and the run is exactly that range. Otherwise no single range can
+// hold them without also tagging the frames in between, so the run keeps the largest contiguous
+// piece of its pictures and the moved frame becomes untagged -- never mis-tagging the picture
+// that took its place.
 export function tagsAfterSwap(tags, i, j) {
   if (!tags) return tags;
   const out = {};
-  for (const [k, [a, b]] of Object.entries(tags)) out[k] = a === b && a === i ? [j, j] : a === b && a === j ? [i, i] : [a, b];
+  for (const [k, [a, b]] of Object.entries(tags)) {
+    const frames = [];
+    for (let p = a; p <= b; p++) frames.push(p === i ? j : p === j ? i : p);
+    frames.sort((x, y) => x - y);
+    if (frames[frames.length - 1] - frames[0] === frames.length - 1) { out[k] = [frames[0], frames[frames.length - 1]]; continue; }
+    const landed = i >= a && i <= b ? j : j >= a && j <= b ? i : null;
+    let best = null;
+    for (let s = 0, e = 0; s < frames.length; s = ++e) {
+      while (e + 1 < frames.length && frames[e + 1] === frames[e] + 1) e++;
+      const piece = [frames[s], frames[e]], len = e - s + 1, hasLanded = landed !== null && landed >= piece[0] && landed <= piece[1];
+      if (!best || len > best.len || (len === best.len && best.hasLanded && !hasLanded)) best = { piece, len, hasLanded };
+    }
+    out[k] = best.piece;
+  }
   return out;
 }
 export const durationsAfterDelete = (d, i) => { if (!d) return d; const out = d.slice(); out.splice(i, 1); return out.some(x => x != null) ? out : undefined; };
@@ -292,6 +331,285 @@ export function trimHistory(list, maxBytes) {
   }
   if (keep > 0) list.splice(0, keep);
   return list;
+}
+
+// --- importing drawings (the Art editor's JSON import) ------------------------------------------
+// A name free in `sprites`, or the next _2/_3... (kept inside the 32-char limit). Own-property
+// checks only: a drawing may be called "constructor", and the inherited Object constructor must
+// not make that name look taken.
+export function uniqueSpriteName(sprites, base) {
+  const has = n => !!sprites && Object.hasOwn(sprites, n);
+  if (!has(base)) return base;
+  const stem = base.replace(/_\d+$/, '');
+  for (let i = 2; ; i++) { const suf = `_${i}`; const n = stem.slice(0, Math.max(0, 32 - suf.length)) + suf; if (!has(n)) return n; }
+}
+
+const NAME_RE = /^[a-z][a-z0-9_]{0,31}$/;
+const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
+const HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+// The catalogues and ranges the author gate enforces (js/works/custom/custom.js,
+// tools/works/custom-apply.mjs): an imported foe/block/reskin the gate would refuse is
+// left out here with a note, never imported silently into an unsaveable editor (E4-6).
+const FOE_BASES = ['crawler', 'sentry', 'pod', 'charger', 'drifter', 'bulwark'];
+const BLOCK_BASES = ['#', '=', 'X', 'Y', '^', 'v', '<', '>', '~', '.'];
+// Lower-case only (no /i): the game only looks reskins up by exact lower-case key (E6-9).
+const RESKIN_TARGET_RE = /^[a-z][a-z0-9_]*$/;
+const foeRangeBad = f => !FOE_BASES.includes(f.base)
+  || (f.name != null && typeof f.name !== 'string')
+  || (f.size != null && !(Number.isInteger(f.size) && f.size >= 1 && f.size <= 4))
+  || (f.hp != null && !(Number.isFinite(f.hp) && f.hp >= 1 && f.hp <= 999))
+  || (f.speed != null && !(Number.isFinite(f.speed) && f.speed >= 0.5 && f.speed <= 2))
+  || (f.damage != null && !(Number.isInteger(f.damage) && f.damage >= 1 && f.damage <= 3));
+const fightBad = f => {
+  if (f.fight == null) return false;
+  if (!f.boss) return true;
+  const ph = f.fight && f.fight.phases;
+  if (!isObj(f.fight) || !Array.isArray(ph) || ph.length < 1 || ph.length > BOSS_FIGHT_LIMITS.maxPhases) return true;
+  let prev = Infinity;
+  for (let i = 0; i < ph.length; i++) {
+    const p = ph[i];
+    if (!isObj(p) || !Number.isFinite(p.from) || (i === 0 && p.from !== 1)
+      || (i > 0 && !(p.from >= BOSS_FIGHT_LIMITS.minFrom && p.from <= BOSS_FIGHT_LIMITS.maxFrom)) || !(p.from < prev)) return true;
+    prev = p.from;
+    if (!Array.isArray(p.moves) || !p.moves.length || p.moves.length > BOSS_FIGHT_LIMITS.maxMoves) return true;
+    // Move counts follow the same catalogue the author gate enforces (E5-6): a move with
+    // a count takes it only in its range, a move without one takes none.
+    if (p.moves.some(m => {
+      if (!isObj(m) || !Object.hasOwn(BOSS_MOVES, m.move)) return true;
+      const spec = BOSS_MOVES[m.move];
+      if (m.wait != null && !(Number.isFinite(m.wait) && m.wait >= 0 && m.wait <= BOSS_FIGHT_LIMITS.maxPause)) return true;
+      if (spec.nLabel) return m.n != null && (!(spec.integer ? Number.isInteger(m.n) : Number.isFinite(m.n)) || m.n < spec.min || m.n > spec.max);
+      return m.n != null;
+    })) return true;
+  }
+  return false;
+};
+// A drawing the game and this editor can both paint: frames are non-empty grids of one size
+// (E3-3: a zero-width row made createImageData throw every frame), palette colours are hex or
+// transparent, and fps is a usable number when named (E3-12).
+const ANIM_STATES = ['idle', 'move', 'windup', 'attack', 'hurt'];
+const animOk = s => {
+  const n = Array.isArray(s.frames) ? s.frames.length : 0;
+  if (s.tags != null) {
+    if (!isObj(s.tags)) return false;
+    for (const [k, v] of Object.entries(s.tags))
+      if (!ANIM_STATES.includes(k) || !Array.isArray(v) || v.length !== 2 || !v.every(Number.isInteger) || v[0] < 0 || v[1] < v[0] || v[1] >= n) return false;
+  }
+  if (s.durations != null) {
+    if (!Array.isArray(s.durations) || s.durations.length > n) return false;
+    if (s.durations.some(d => d != null && !(Number.isInteger(d) && d >= 20 && d <= 5000))) return false;
+  }
+  return true;
+};
+const isSprite = s => isObj(s) && isObj(s.palette)
+  && Object.values(s.palette).every(v => v === null || (typeof v === 'string' && HEX_RE.test(v)))
+  && (s.fps === undefined || (Number.isFinite(s.fps) && s.fps > 0))
+  && animOk(s)
+  && Array.isArray(s.frames) && s.frames.length > 0
+  && s.frames.every(f => Array.isArray(f) && f.length > 0 && f.every(r => typeof r === 'string' && r.length > 0 && r.length === f[0].length))
+  && s.frames.every(f => f[0].length === s.frames[0][0].length && f.length === s.frames[0].length)
+  // The documented 512 x 512 drawing limit (E6-8); the checks above have already
+  // established non-empty string rows, so f[0] is safe here.
+  && s.frames.every(f => f.length <= 512 && f[0].length <= 512);
+const cloneJson = o => JSON.parse(JSON.stringify(o));
+// Deep equality ignoring object key order (a saved drawing may list its fields in a
+// different order than the copy built here).
+const sameJson = (a, b) => {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameJson(v, b[i]));
+  if (isObj(a) && isObj(b)) {
+    const ka = Object.keys(a), kb = Object.keys(b);
+    return ka.length === kb.length && ka.every(k => Object.hasOwn(b, k) && sameJson(a[k], b[k]));
+  }
+  return false;
+};
+
+// Add an imported file's drawings, enemies, blocks and reskins to the current sections, without
+// changing either input. A drawing whose name is taken lands under the next free name, and every
+// imported foe/block/reskin that named it follows the rename (never silently pointing at your
+// older drawing of the same name). A block is imported by its own art: it must name a drawing
+// that is either already yours or was imported here. Anything left out is named in `notes`.
+export function importArtSections(current, incoming) {
+  const cur = isObj(current) ? current : {}, d = isObj(incoming) ? incoming : {};
+  const spritesIn = isObj(d.sprites) ? d.sprites : (d.frames !== undefined ? { imported: d } : d);
+  const sprites = { ...(isObj(cur.sprites) ? cur.sprites : {}) };
+  const foes = { ...(isObj(cur.foes) ? cur.foes : {}) };
+  const blocks = { ...(isObj(cur.blocks) ? cur.blocks : {}) };
+  const reskins = { ...(isObj(cur.reskins) ? cur.reskins : {}) };
+  const notes = [], rename = new Map();
+  let imported = 0;
+  for (const [k, s] of Object.entries(isObj(spritesIn) ? spritesIn : {})) {
+    if (k === '__proto__') { notes.push('drawing "__proto__" was left out: that name cannot be used'); continue; }
+    if (!isSprite(s)) { notes.push(`drawing "${k}" was left out: it is broken`); continue; }
+    const copy = {};
+    for (const f of ['palette', 'frames', 'fps', 'facesLeft', 'kind', 'tags', 'durations']) if (s[f] !== undefined) copy[f] = cloneJson(s[f]);
+    // `kind` is free text shown as a label, and the single-drawing import path hands this
+    // function raw file content: strip addresses/paths from it like every other shared
+    // string, so a crafted file cannot land them in saved work (E7-11).
+    if (typeof copy.kind === 'string') copy.kind = stripPersonal(copy.kind);
+    const baseName = NAME_RE.test(k) ? k : 'imported';
+    // Re-importing the same file is a no-op for drawings (E6-5): an identical drawing already
+    // here — under this name, or under the _2/_3 name an earlier import chose for it — is
+    // recognised instead of minting a fresh duplicate each time. References follow to it.
+    let existing = null;
+    if (Object.hasOwn(sprites, baseName) && sameJson(sprites[baseName], copy)) existing = baseName;
+    else if (Object.hasOwn(sprites, baseName)) {
+      const stem = baseName.replace(/_\d+$/, '');
+      for (let i = 2; ; i++) {
+        const suf = `_${i}`, cand = stem.slice(0, Math.max(0, 32 - suf.length)) + suf;
+        if (!Object.hasOwn(sprites, cand)) break;
+        if (sameJson(sprites[cand], copy)) { existing = cand; break; }
+      }
+    }
+    if (existing) {
+      rename.set(k, existing);
+      if (existing !== k) notes.push(`drawing "${k}" is already here as "${existing}"`);
+      continue;
+    }
+    const nm = uniqueSpriteName(sprites, baseName);
+    sprites[nm] = copy;
+    if (nm !== k) notes.push(`drawing "${k}" was imported as "${nm}"`);
+    rename.set(k, nm);
+    imported++;
+  }
+  // What an imported name for a drawing becomes here: its renamed self, a drawing you already
+  // had, or null when the file's drawing was broken/left out and the name would silently come
+  // to mean your older drawing instead.
+  const follows = name => {
+    if (typeof name !== 'string') return null;
+    if (rename.has(name)) return rename.get(name);
+    if (isObj(spritesIn) && Object.hasOwn(spritesIn, name)) return null;
+    return Object.hasOwn(sprites, name) ? name : null;
+  };
+  if (isObj(d.sprites)) {
+    for (const [k, b] of Object.entries(isObj(d.blocks) ? d.blocks : {})) {
+      if (k === '__proto__') { notes.push('block "__proto__" was left out: that name cannot be used'); continue; }
+      if (!isObj(b) || typeof b.art !== 'string') { notes.push(`block "${k}" was left out: it is broken`); continue; }
+      if (!NAME_RE.test(k)) { notes.push(`block "${k}" was left out: that name cannot be used`); continue; }
+      if (!BLOCK_BASES.includes(b.base)) { notes.push(`block "${k}" was left out: it acts like '${b.base}', which is not a known tile`); continue; }
+      if (Object.hasOwn(blocks, k)) { notes.push(`block "${k}" was left out: you already have a block with that name`); continue; }
+      const art = follows(b.art);
+      if (!art || !Object.hasOwn(sprites, art)) { notes.push(`block "${k}" was left out: its drawing "${b.art}" was not imported`); continue; }
+      blocks[k] = { ...cloneJson(b), art };
+    }
+    for (const [k, v] of Object.entries(isObj(d.reskins) ? d.reskins : {})) {
+      if (k === '__proto__') { notes.push(`redrawn game art "${k}" was left out: that name cannot be used`); continue; }
+      if (typeof v !== 'string') { notes.push(`redrawn game art "${k}" was left out: it is broken`); continue; }
+      if (!RESKIN_TARGET_RE.test(k)) { notes.push(`redrawn game art "${k}" was left out: that is not a game picture or enemy name`); continue; }
+      if (Object.hasOwn(reskins, k)) { notes.push(`redrawn game art "${k}" was left out: you already redraw that`); continue; }
+      const art = follows(v);
+      if (!art) { notes.push(`redrawn game art "${k}" was left out: its drawing "${v}" was not imported`); continue; }
+      reskins[k] = art;
+    }
+    for (const [gl, f] of Object.entries(isObj(d.foes) ? d.foes : {})) {
+      if (!/^[1-9]$/.test(gl) || !isObj(f)) { notes.push(`enemy ${gl} was left out: it is broken`); continue; }
+      if (Object.hasOwn(foes, gl)) { notes.push(`enemy ${gl} (${f.name || 'theirs'}) was left out: you already have an enemy in slot ${gl}`); continue; }
+      if (foeRangeBad(f)) { notes.push(`enemy ${gl} (${f.name || 'theirs'}) was left out: its behaviour, health, size, speed or damage would not pass the checks`); continue; }
+      if (fightBad(f)) { notes.push(`enemy ${gl} (${f.name || 'theirs'}) was left out: its boss fight plan would not pass the checks`); continue; }
+      const copy = cloneJson(f);
+      if (copy.sprite != null && typeof copy.sprite !== 'string') { notes.push(`enemy ${gl} (${f.name || 'theirs'}) was left out: its drawing should be a name`); continue; }
+      if (copy.sprite === '') delete copy.sprite; // "" means keep the base art: no drawing named (E4-6)
+      else if (typeof copy.sprite === 'string') {
+        const art = follows(copy.sprite);
+        if (!art) { notes.push(`enemy ${gl} (${f.name || 'theirs'}) was left out: its drawing "${copy.sprite}" was not imported`); continue; }
+        copy.sprite = art;
+      }
+      foes[gl] = copy;
+    }
+  }
+  return { sprites, foes, blocks, reskins, imported, notes, rename: Object.fromEntries(rename) };
+}
+
+// The foe the Art editor's Edit-foe dialog saves (E4-1): the dialog's fields over the old foe,
+// so fields it does not offer (speed/damage, and a boss's fight plan) survive the edit. A fight
+// plan belongs to a boss only: unticking Boss drops it, exactly as foeToSave does (E4-2).
+export function buildArtFoe(keep, fields) {
+  const out = { ...(isObj(keep) ? keep : {}), ...(fields || {}) };
+  if (out.boss) out.boss = true;
+  else { delete out.boss; delete out.fight; }
+  return out;
+}
+
+// Rooms (new, repainted and shipped) whose map places a foe digit (E5-5): the same check
+// the Enemies editor makes before a number changes, so the Art editor cannot renumber a
+// placed enemy into a state no save can pass.
+export function allMaps(data, shipped) {
+  const out = { ...(shipped || {}) };
+  for (const [id, r] of Object.entries((data && data.rooms) || {})) if (r && r.map) out[id] = r.map;
+  for (const [id, o] of Object.entries((data && data.overrides) || {})) if (o && o.map) out[id] = o.map;
+  return out;
+}
+export function roomsUsingGlyph(maps, glyph) {
+  return Object.entries(maps || {})
+    .filter(([, rows]) => Array.isArray(rows) && rows.some(r => String(r).includes(glyph)))
+    .map(([id]) => id).sort();
+}
+
+// Blocks whose picture is the drawing `n` (E4-10): any block, whatever it is called, whose art
+// is this drawing. (The same-name block is included; the delete guard treats it separately,
+// since deleting the drawing already deletes that block.)
+export function blocksUsingArt(data, n) {
+  const blocks = (data && isObj(data.blocks)) ? data.blocks : {};
+  return Object.keys(blocks).filter(k => isObj(blocks[k]) && blocks[k].art === n);
+}
+
+// Renames may leave saved scenery pointing at the old name (E4-9): scenery pictures named by
+// their art, and scenery tiles named by their block (a same-name block follows its drawing).
+// `tileRenamed` (optional) is the block-name rename map for tiles when it differs from the
+// drawing rename map (E7-2: a block that keeps its name keeps its tiles too).
+export function followRenamesInScenery(scenery, renamed, tileRenamed) {
+  if (!isObj(scenery) || !renamed || typeof renamed !== 'object') return scenery;
+  // Own-property lookup only (a Map works too): a drawing/block called "constructor" is legal,
+  // and renamed['constructor'] on a plain object would be the inherited Object function (E6-4).
+  const lookup = map => name => typeof name !== 'string' ? null
+    : map instanceof Map ? (map.has(name) ? map.get(name) : null)
+    : Object.hasOwn(map, name) ? map[name] : null;
+  const to = lookup(renamed), toTile = lookup(tileRenamed === undefined ? renamed : tileRenamed);
+  for (const sc of Object.values(scenery)) {
+    if (!isObj(sc)) continue;
+    if (Array.isArray(sc.items)) for (const it of sc.items) { const n = isObj(it) ? to(it.art) : null; if (typeof n === 'string' && n) it.art = n; }
+    if (isObj(sc.tiles)) for (const k of Object.keys(sc.tiles)) { const n = toTile(sc.tiles[k]); if (typeof n === 'string' && n) sc.tiles[k] = n; }
+  }
+  return scenery;
+}
+
+// Whether the block sharing the drawing's name moves with a rename (E7-2): only when that
+// block actually uses the drawing as its art, and its new name is not already a block (a
+// rename never overwrites another block). A same-named block using different art keeps its
+// name and its art; blocks using the drawing under any name still follow via their art.
+export function blockFollowsDrawingRename(data, oldName, newName) {
+  return isObj(data) && isObj(data.blocks) && Object.hasOwn(data.blocks, oldName)
+    && isObj(data.blocks[oldName]) && data.blocks[oldName].art === oldName
+    && !Object.hasOwn(data.blocks, newName);
+}
+
+// Renames drawing `oldName` to `newName` in place (E4-9): the drawing itself, every foe/reskin
+// using it, every block whose art is it (a block named like the drawing keeps its place under
+// the new name, as before), and any scenery already in memory.
+export function applyDrawingRename(data, oldName, newName) {
+  if (!isObj(data) || !oldName || !newName || oldName === newName) return data;
+  if (isObj(data.sprites) && Object.hasOwn(data.sprites, oldName)) {
+    data.sprites[newName] = data.sprites[oldName];
+    delete data.sprites[oldName];
+  }
+  if (isObj(data.foes)) for (const f of Object.values(data.foes)) if (isObj(f) && f.sprite === oldName) f.sprite = newName;
+  // Decided before the loop rewrites arts (E7-2): the same-name block moves only when it
+  // uses this drawing and the new name is free; otherwise it stays put, and tiles naming
+  // that kept block stay with it. With no same-name block, tiles follow the drawing rename
+  // as they always have (E4-9/E6-4).
+  const blockMoves = blockFollowsDrawingRename(data, oldName, newName);
+  const blockStays = isObj(data.blocks) && Object.hasOwn(data.blocks, oldName) && !blockMoves;
+  if (isObj(data.blocks)) {
+    const sameName = Object.hasOwn(data.blocks, oldName) ? data.blocks[oldName] : undefined;
+    for (const b of Object.values(data.blocks)) if (isObj(b) && b.art === oldName) b.art = newName;
+    if (blockMoves) {
+      delete data.blocks[oldName];
+      data.blocks[newName] = { ...sameName, art: newName };
+    }
+  }
+  if (isObj(data.reskins)) for (const k of Object.keys(data.reskins)) if (data.reskins[k] === oldName) data.reskins[k] = newName;
+  if (isObj(data.scenery)) followRenamesInScenery(data.scenery, { [oldName]: newName }, blockStays ? {} : { [oldName]: newName });
+  return data;
 }
 
 // A game sprite as a drawing of your own: a deep copy (palette, frames, fps). A game enemy's last

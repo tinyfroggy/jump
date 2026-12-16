@@ -1,4 +1,5 @@
 import { rand } from '../core/math.js';
+import { MAX_SPEED } from '../config.js';
 import { endAbility } from '../entities/player.js';
 
 // The pistol's movement architecture, shared with the sniper.
@@ -13,12 +14,16 @@ export function directionalRecoil(world, dir, speed, t) {
   const px = p.vx - dir.x * (p.vx * dir.x + p.vy * dir.y), py = p.vy - dir.y * (p.vx * dir.x + p.vy * dir.y);
   p.vx = dir.x * along + px * t.perpKeep;
   p.vy = dir.y * along + py * t.perpKeep;
+  // Recoil is applied after movement: a kept faster along-speed (plus any
+  // perpendicular part) must not leave the step above MAX_SPEED.
+  const mag = Math.hypot(p.vx, p.vy);
+  if (mag > MAX_SPEED) { p.vx *= MAX_SPEED / mag; p.vy *= MAX_SPEED / mag; }
   endAbility(p);
   p.lowGravT = t.dashTime;
   p.lowGravScale = t.dashGravity;
   p.jumping = false;
   p.wallLockT = t.wallLock;
-  return along;
+  return p.vx * dir.x + p.vy * dir.y;
 }
 
 export function recoilPuff(world, dir, count = 5) {

@@ -1,4 +1,4 @@
-// The Ledger Moth (wk_moth, glyph M): a winged Registry seraph, 26x26, 5 HP, placed in C2 col 20 row 11.
+// The Ledger Moth (wk_moth, glyph M): a winged Registry seraph, 26x26, 5 HP, placed in C2 col 11 row 7.
 // Contact never hurts; its 2-flap 4-wingtip Wax-Seal barrage is its entire attack.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -50,7 +50,7 @@ test('glyph M spawns a winged 26x26 5-HP Ledger Moth in C2', () => {
   assert.equal(def.w, 26);
   assert.equal(def.h, 26);
   assert.equal(def.hp, 5);
-  const { e } = start('C2', 4, { alone: true });
+  const { e } = start('C2', 24, { alone: true }); // far east player: out of its sight, so it stays watching
   assert.equal(e.state, 'watch');
 });
 

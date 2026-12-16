@@ -3,13 +3,17 @@
 // generated grid after the density pass and the Vessels (their doors are carved again on top, so an
 // editor can never block a door). Every problem is pushed to `errors` in the author tool's words.
 import { room } from './world.mjs';
-import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, worldOf, WORLD_RE, MAIN_WORLD, GAME_BOSSES } from '../../js/works/custom/custom.js';
-import { RECTS } from '../../js/works/world/layout.js';
+import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, FOE_BASES, worldOf, WORLD_RE, MAIN_WORLD, GAME_BOSSES } from '../../js/works/custom/custom.js';
+import { RECTS, validRects } from '../../js/works/world/layout.js';
 import { roomSoundErrors } from '../../js/works/world/room-sound.js';
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
 import { TRAP_RULES } from '../../js/works/world/traps.js';
 import { EFFECTS } from '../../js/works/art/astra/library.js';
 import { animErrors } from '../../js/works/custom/art-anim.js';
+
+// Malformed editor data (a section of the wrong type, a room that is not an object) is a
+// named error here, never a stack trace: every consumer below guards its section first.
+const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
 
 // Glyphs an editor may place: collision tiles, entities and the editors' own foes (digits).
 const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwzdbyxsRMBLKPF';
@@ -80,7 +84,7 @@ function copyMap(id, g, map, errors) {
 }
 
 // The start room of a separate map (js/works/custom/custom.js): the player wakes at its P.
-const isStart = id => !!(CUSTOM.rooms[id] && CUSTOM.rooms[id].start === true && worldOf(id) !== MAIN_WORLD);
+const isStart = id => !!(CUSTOM.rooms && CUSTOM.rooms[id] && CUSTOM.rooms[id].start === true && worldOf(id) !== MAIN_WORLD);
 
 // Separate maps: a valid id, exactly one start room each with exactly one P, and no two rooms of
 // one map on the same cells. (Rooms of different maps may share cells: each map has its own grid.)
@@ -88,6 +92,7 @@ function checkWorlds(errors) {
   const starts = {};
   for (const id of customRoomIds()) {
     const r = CUSTOM.rooms[id];
+    if (!isObj(r)) continue; // buildCustomRooms names it ("not a room")
     if (r.world !== undefined && (typeof r.world !== 'string' || !WORLD_RE.test(r.world))) errors.push(`${id}: map id '${r.world}' must be lower-case letters, digits and dashes`);
     if (r.start === true && worldOf(id) === MAIN_WORLD) errors.push(`${id}: only a separate map has a start room (The Unending Works starts in A1)`);
     if (r.start === true && worldOf(id) !== MAIN_WORLD) (starts[worldOf(id)] || (starts[worldOf(id)] = [])).push(id);
@@ -96,7 +101,8 @@ function checkWorlds(errors) {
   for (const w of worlds) {
     const list = starts[w] || [];
     if (list.length !== 1) { errors.push(`map ${w}: it needs exactly one start room (has ${list.length ? list.join(', ') : 'none'})`); continue; }
-    const map = CUSTOM.rooms[list[0]].map || [];
+    const rawMap = CUSTOM.rooms[list[0]].map;
+    const map = Array.isArray(rawMap) ? rawMap : [];
     const ps = map.reduce((n, l) => n + (typeof l === 'string' ? l.split('P').length - 1 : 0), 0);
     if (ps !== 1) errors.push(`${list[0]}: the start room of map ${w} needs exactly one player start P (has ${ps})`);
   }
@@ -110,29 +116,58 @@ function checkWorlds(errors) {
 
 // New rooms: a grid per room from its painted map. Call before the doors are carved.
 export function buildCustomRooms(R, errors) {
+  if (!isObj(CUSTOM.rooms)) { errors.push('rooms: must be an object of rooms'); return; }
   checkWorlds(errors);
   for (const id of customRoomIds()) {
     if (R[id]) { errors.push(`${id}: a shipped room already has this id`); continue; }
-    copyMap(id, room(id), CUSTOM.rooms[id].map, errors);
+    const def = CUSTOM.rooms[id];
+    if (!isObj(def)) { errors.push(`${id}: not a room`); continue; }
+    if (!validRects(def.rects)) { errors.push(`${id}: its place on the map (rects) must be one or more whole map cells like [[1, 11, 1, 1]]`); continue; }
+    copyMap(id, room(id), def.map, errors);
   }
   for (const id of Object.keys(CUSTOM.rooms)) if (!customRoomIds().includes(id)) errors.push(`${id}: a new room id is a district letter A, B or C and a number (A9, B12)`);
 }
 
-// Extra doors: [a, b, opts], appended to the author tool's DOOR_SPECS.
+// Extra doors: [a, b, opts], appended to the author tool's DOOR_SPECS. The option values are
+// checked here for shape (whole numbers, size at least 1) and in author-works.mjs against the
+// shared wall itself (cell index, opening inside its screen), so a bad door can never carve
+// null or fractional geometry into the generated maps (E3).
 export function customDoors(R, errors) {
   const out = [];
-  for (const d of CUSTOM.doors || []) {
-    const [a, b, o] = d || [];
-    if (!R[a] || !R[b]) { errors.push(`door ${a}-${b}: unknown room`); continue; }
-    if (worldOf(a) !== worldOf(b)) { errors.push(`door ${a}-${b}: the rooms are on different maps`); continue; }
-    out.push([a, b, { ...(o && typeof o === 'object' ? { cell: o.cell, off: o.off, size: o.size } : {}), deep: true }]);
-  }
+  if (!Array.isArray(CUSTOM.doors)) { errors.push('doors: must be a list of doors'); return out; }
+  CUSTOM.doors.forEach((d, i) => {
+    if (!Array.isArray(d) || d.length < 2 || typeof d[0] !== 'string' || typeof d[1] !== 'string') {
+      errors.push(`door ${i + 1}: not a door (must be [room, room, options])`); return;
+    }
+    const [a, b, o] = d;
+    if (o != null && !isObj(o)) { errors.push(`door ${a}-${b}: options must be an object`); return; }
+    let bad = false;
+    for (const k of ['cell', 'off', 'size']) {
+      const v = o && o[k];
+      if (v == null) continue;
+      if (!Number.isInteger(v)) { errors.push(`door ${a}-${b}: ${k} must be a whole number`); bad = true; }
+      else if (k === 'size' && v < 1) { errors.push(`door ${a}-${b}: size must be at least 1 tile`); bad = true; }
+      else if (k === 'cell' && v < 0) { errors.push(`door ${a}-${b}: cell must be 0 or more`); bad = true; }
+      else if (k === 'off' && v < 0) { errors.push(`door ${a}-${b}: off must be 0 or more`); bad = true; }
+    }
+    if (bad) return;
+    if (a === b) { errors.push(`door ${a}-${b}: a room cannot have a door to itself`); return; }
+    if (!R[a] || !R[b]) { errors.push(`door ${a}-${b}: unknown room`); return; }
+    if (worldOf(a) !== worldOf(b)) { errors.push(`door ${a}-${b}: the rooms are on different maps`); return; }
+    // orient ('V'/'H') chooses which shared wall is carved when the rooms share both a side
+    // wall and a floor/ceiling: the editor preview honours it (editor/rooms/rooms.js,
+    // editor/shared/share.js), so the author tool must keep it too (E6-6) or the same door
+    // is refused here — or carved in the other wall than the one shown.
+    out.push([a, b, { ...(o ? { cell: o.cell, off: o.off, size: o.size, ...(o.orient === 'V' || o.orient === 'H' ? { orient: o.orient } : {}) } : {}), deep: true }]);
+  });
   return out;
 }
 
 // Repainted shipped rooms. Call after the density pass and stampVessels, before validation.
 export function applyOverrides(R, table, errors) {
-  for (const [id, o] of Object.entries(CUSTOM.overrides || {})) {
+  if (!isObj(CUSTOM.overrides)) { errors.push('overrides: must be an object of repainted rooms'); return; }
+  for (const [id, o] of Object.entries(CUSTOM.overrides)) {
+    if (!isObj(o)) { errors.push(`${id}: not a repainted room`); continue; }
     if (!R[id] || customRoomIds().includes(id)) { errors.push(`${id}: an override needs a shipped room`); continue; }
     const g = R[id];
     if (!copyMap(id, g, o.map, errors)) continue;
@@ -149,19 +184,63 @@ export function applyOverrides(R, table, errors) {
 // The art side: scenery, blocks and reskins only change pictures, so these checks only make sure
 // every name they use exists (a missing drawing would be silently invisible in the game).
 const LAYERS = ['sky', 'back', 'front'];
+// A drawing/export name the editors accept, and a hex colour (E3-12): a name outside this
+// cannot be linked to, searched or saved back by the editors, and a non-hex palette or sky
+// colour silently misdraws (or, for sky stops, throws every frame — E3-2).
+const DRAWING_NAME_RE = /^[a-z][a-z0-9_]{0,31}$/;
+const HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+const isHex = v => typeof v === 'string' && HEX_RE.test(v);
+// Frames must be paintable grids (E3-3): non-empty, one non-zero row length per frame, one
+// size for the whole drawing.
+const framesBad = frames => !Array.isArray(frames) || !frames.length
+  || frames.some(f => !Array.isArray(f) || !f.length || f.some(r => typeof r !== 'string' || !r.length || r.length !== f[0].length))
+  || frames.some(f => f[0].length !== frames[0][0].length || f.length !== frames[0].length);
+// The documented 512 x 512 drawing limit (E6-8), on well-formed frames only.
+const MAX_DRAWING_PX = 512;
+const framesTooBig = frames => Array.isArray(frames) && frames.length > 0
+  && frames.every(f => Array.isArray(f) && f.length > 0 && typeof f[0] === 'string' && f[0].length > 0)
+  && frames.some(f => f.length > MAX_DRAWING_PX || f[0].length > MAX_DRAWING_PX);
 export function checkArt(R, errors) {
-  const art = CUSTOM.sprites || {};
+  // Version 1 is the only custom-data file version this copy understands; anything else is
+  // a named error here too, so a hand-edited version can never be stamped into the maps (D3-3).
+  if (CUSTOM.version !== 1) errors.push(`version: this copy understands version 1 (got ${JSON.stringify(CUSTOM.version)})`);
+  // Each section must be the map the editors write; a wrong-typed section is named once here
+  // and read as empty, instead of throwing or silently dropping the entries it should hold.
+  const section = (name, v) => { if (!isObj(v)) { errors.push(`${name}: must be an object`); return {}; } return v; };
+  const art = section('sprites', CUSTOM.sprites);
+  const blocks = section('blocks', CUSTOM.blocks);
+  const scenery = section('scenery', CUSTOM.scenery);
+  const reskins = section('reskins', CUSTOM.reskins);
+  const foes = section('foes', CUSTOM.foes);
   const sprite = (where, name) => { if (!art[name]) errors.push(`${where}: no drawing called '${name}'`); };
   // Animation tags and frame times (editor/art/, js/works/custom/art-anim.js).
-  for (const [name, s] of Object.entries(art)) errors.push(...animErrors(name, s));
-  for (const [name, b] of Object.entries(CUSTOM.blocks || {})) {
+  for (const [name, s] of Object.entries(art)) {
+    if (!DRAWING_NAME_RE.test(name)) errors.push(`drawing ${name}: name must be lower-case letters, digits and _ (starting with a letter, at most 32 characters)`);
+    if (!isObj(s)) errors.push(`drawing ${name}: not a drawing`);
+    else {
+      if (framesTooBig(s.frames)) errors.push(`drawing ${name}: pictures must be at most ${MAX_DRAWING_PX} x ${MAX_DRAWING_PX}`);
+      else if (framesBad(s.frames)) errors.push(`drawing ${name}: needs frames of one size, every row the same non-zero length`);
+      if (!isObj(s.palette) || Object.values(s.palette).some(v => v !== null && !isHex(v))) errors.push(`drawing ${name}: palette colours must be null (transparent) or hex colours`);
+      if (s.fps != null && !(Number.isFinite(s.fps) && s.fps > 0)) errors.push(`drawing ${name}: fps must be a number`);
+    }
+    errors.push(...animErrors(name, s));
+  }
+  for (const [name, b] of Object.entries(blocks)) {
+    if (!DRAWING_NAME_RE.test(name)) errors.push(`block ${name}: name must be lower-case letters, digits and _ (starting with a letter, at most 32 characters)`);
     if (!b || typeof b !== 'object') { errors.push(`block ${name}: not a block`); continue; }
     sprite(`block ${name}`, b.art);
     if (!BLOCK_BASES.includes(b.base)) errors.push(`block ${name}: unknown behaviour '${b.base}'`);
   }
-  for (const [id, s] of Object.entries(CUSTOM.scenery || {})) {
+  for (const [id, s] of Object.entries(scenery)) {
     if (!R[id]) { errors.push(`scenery ${id}: unknown room`); continue; }
     if (!s || typeof s !== 'object') { errors.push(`scenery ${id}: not an object`); continue; }
+    // Sky stops reach canvas addColorStop unchecked in the game (E3-2): a bogus colour saved
+    // here threw every frame, so the stops must be hex colours (one or two) at this gate.
+    if (s.sky != null && !(Array.isArray(s.sky) && s.sky.length >= 1 && s.sky.length <= 2 && s.sky.every(isHex)))
+      errors.push(`scenery ${id}: sky must be one or two hex colours like ['#0b0d1e', '#2a2140']`);
+    // A non-list items/tiles section used to read as empty here while the preview gate
+    // refused it, so art layers vanished at save with no error (E6-7).
+    if (s.items !== undefined && !Array.isArray(s.items)) errors.push(`scenery ${id}: items must be a list of pictures`);
     (Array.isArray(s.items) ? s.items : []).forEach((it, i) => {
       if (!it || typeof it !== 'object') { errors.push(`scenery ${id} #${i + 1}: not an item`); return; }
       const where = `scenery ${id} #${i + 1}`;
@@ -172,17 +251,37 @@ export function checkArt(R, errors) {
       } else sprite(where, it.art);
       if (!LAYERS.includes(it.layer)) errors.push(`scenery ${id} #${i + 1}: layer must be sky, back or front`);
       if (!Number.isFinite(it.x) || !Number.isFinite(it.y)) errors.push(`scenery ${id} #${i + 1}: needs a position`);
+      // An item's own fps reaches the frame maths unchecked (E3-4: a string indexed frames[NaN]
+      // and threw every frame); the other numeric settings are "must be a number" for the same reason.
+      for (const k of ['fps', 'scale', 'alpha', 'depth', 'repeat'])
+        if (it[k] != null && !Number.isFinite(it[k])) errors.push(`${where}: ${k} must be a number`);
     });
-    if (s.edgeShadows != null && typeof s.edgeShadows !== 'boolean') errors.push(`scenery ${id}: edgeShadows must be true or false`);
-    for (const [at, name] of Object.entries(s.tiles || {})) {
+    // All three look flags are booleans at both gates (E7-7: the preview gate already refused
+    // non-boolean hideSky/hideWall, but this gate let "yes"/1 through, so an author-valid
+    // shared file was refused at preview for a file the save accepted).
+    for (const flag of ['hideSky', 'hideWall', 'edgeShadows'])
+      if (s[flag] !== undefined && typeof s[flag] !== 'boolean') errors.push(`scenery ${id}: ${flag} must be true or false`);
+    if (s.tiles !== undefined && !isObj(s.tiles)) errors.push(`scenery ${id}: tiles must be a list of named blocks`);
+    for (const [at, name] of Object.entries(isObj(s.tiles) ? s.tiles : {})) {
       const m = /^(\d+),(\d+)$/.exec(at);
       if (!m || +m[1] >= R[id].w || +m[2] >= R[id].h) errors.push(`scenery ${id}: block '${name}' outside the room at ${at}`);
-      if (!(CUSTOM.blocks || {})[name]) errors.push(`scenery ${id}: no block called '${name}' at ${at}`);
+      if (!blocks[name]) errors.push(`scenery ${id}: no block called '${name}' at ${at}`);
     }
   }
-  for (const [target, name] of Object.entries(CUSTOM.reskins || {})) {
-    if (!/^[a-z][a-z0-9_]*$/i.test(target)) errors.push(`reskin ${target}: not a sprite or enemy name`);
+  for (const [target, name] of Object.entries(reskins)) {
+    // Lower-case only (no /i): the game looks reskins up by exact lower-case key (E6-9).
+    if (!/^[a-z][a-z0-9_]*$/.test(target)) errors.push(`reskin ${target}: not a sprite or enemy name`);
     sprite(`reskin ${target}`, name);
+  }
+  // Every raw foe entry must be usable by the game (customFoes() silently drops the rest):
+  // a digit glyph 1-9, a proven behaviour, and a drawing that exists when one is named. A foe
+  // with no drawing named keeps the base behaviour's art, exactly as the Enemy editor saves it.
+  for (const [glyph, f] of Object.entries(foes)) {
+    if (!/^[1-9]$/.test(glyph)) { errors.push(`enemy ${glyph}: glyph must be a digit 1 to 9`); continue; }
+    if (!isObj(f)) { errors.push(`enemy ${glyph}: not an enemy`); continue; }
+    if (f.name != null && typeof f.name !== 'string') errors.push(`enemy ${glyph}: name must be text`);
+    if (!FOE_BASES.includes(f.base)) errors.push(`enemy ${glyph}: unknown behaviour '${f.base}' (${FOE_BASES.join(', ')})`);
+    if (f.sprite != null && f.sprite !== '' && (typeof f.sprite !== 'string' || !art[f.sprite])) errors.push(`enemy ${glyph}: no drawing called '${f.sprite}'`);
   }
   for (const f of customFoes()) {
     if (f.size != null && !(Number.isInteger(f.size) && f.size >= 1 && f.size <= 4)) errors.push(`enemy ${f.glyph}: size must be 1 to 4`);
@@ -193,12 +292,45 @@ export function checkArt(R, errors) {
   }
   // A new room's own music and ambience (the editor's Sound section): known game tracks and
   // room sounds only, so a typo can never reach the game as a silent or wrong room.
-  for (const [id, def] of Object.entries(CUSTOM.rooms || {})) {
+  for (const [id, def] of Object.entries(isObj(CUSTOM.rooms) ? CUSTOM.rooms : {})) {
     errors.push(...roomSoundErrors(id, def));
     // One of the game's bosses in a new room (the Room editor's Boss setting).
     if (def && def.boss != null && !GAME_BOSSES.includes(def.boss)) errors.push(`${id}: unknown boss '${def.boss}'`);
     if (def && def.traps != null) errors.push(...trapErrors(id, def.traps, R[id]));
+    if (def && def.entries != null) errors.push(...entryErrors(id, def, R));
+    if (def) errors.push(...paramErrors(id, def));
   }
+  for (const [id, def] of Object.entries(isObj(CUSTOM.overrides) ? CUSTOM.overrides : {}))
+    if (def) errors.push(...paramErrors(id, def));
+}
+
+// A room's params lists (one setting per glyph in reading order, js/works/run.js): every
+// named value is a list. A bare string or object here made the game's spawn/read code and
+// the Text editor read it as characters or keys instead of entries (E4-7).
+export function paramErrors(id, def) {
+  const out = [];
+  if (def.params == null) return out;
+  if (!isObj(def.params)) return [`${id}: params must be an object of named lists`];
+  for (const [k, v] of Object.entries(def.params))
+    if (k.length === 1 && v !== undefined && !Array.isArray(v)) out.push(`${id}: params.${k} must be a list (one setting per ${k} in reading order)`);
+  return out;
+}
+
+// A new room's entries (where the player lands entering from another room): [col, row] of
+// whole tiles inside the room, keyed by a room on the same map (E4-5). Anything else was
+// stored unchecked and spawned the player outside the room (or at NaN).
+export function entryErrors(id, def, R) {
+  const out = [];
+  if (!isObj(def.entries)) return [`${id}: entries must be an object like { A2: [18, 114] }`];
+  const g = R && R[id];
+  for (const [from, ex] of Object.entries(def.entries)) {
+    const where = `${id}: entries[${from}]`;
+    if (!RECTS[from]) { out.push(`${where}: unknown room '${from}'`); continue; }
+    if (worldOf(from) !== worldOf(id)) { out.push(`${where}: '${from}' is on a different map`); continue; }
+    if (!Array.isArray(ex) || ex.length !== 2 || !ex.every(Number.isInteger)) { out.push(`${where}: must be [col, row] whole tiles`); continue; }
+    if (g && (ex[0] < 0 || ex[1] < 0 || ex[0] >= g.w || ex[1] >= g.h)) out.push(`${where}: [${ex[0]}, ${ex[1]}] is outside the room (${g.w} x ${g.h})`);
+  }
+  return out;
 }
 
 // A new room's trap machines (the Room editor's Traps settings; js/works/world/traps.js reads this

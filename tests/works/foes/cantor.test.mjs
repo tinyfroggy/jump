@@ -1,4 +1,4 @@
-// The Cantor (wk_cantor, glyph b): a ground-anchored caster, 24x40, 5 HP, placed in B2 at col 67, row 11. Never hurts on touch.
+// The Cantor (wk_cantor, glyph b): a ground-anchored caster, 24x40, 5 HP, placed in B2 at col 55, row 11. Never hurts on touch.
 //   watch    harmless. The player within ~185 px and in line of sight for 0.5 s (seen continuously) -> chant.
 //   chant    0.8 s, frozen. e.notes = [{ x, y, bottom }] is fixed when it starts: one column above the player, and a
 //            second one ahead of a player who moves sideways faster than ~35 px/s. A column with rock in its path, no
@@ -77,9 +77,9 @@ test('cantor: glyph b, anchored 24x40, 5 HP, a floor foe that never hurts on tou
   assert.equal(foeHurts(e), false);
 });
 
-test('cantor: B2 has exactly one, at col 67, row 11, standing on the ledge below', () => {
+test('cantor: B2 has exactly one, at col 55, row 11, standing on the ledge below', () => {
   const at = ROOMS.B2.map.flatMap((row, r) => [...row].map((ch, c) => (ch === 'b' ? `${c},${r}` : null)).filter(Boolean));
-  assert.deepEqual(at, ['67,11']);
+  assert.deepEqual(at, ['55,11']);
   const { s, e } = start('B2', 3, { alone: true });
   assert.equal(e.hp, 5);
   assert.equal(e.state, 'watch');

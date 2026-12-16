@@ -9,6 +9,7 @@
 //   action  { id, label, icon, view, inner, hint }  opens that Studio view at that place
 //             (editor/studio/workspaces.js; the pages act on #brush=, #boss=, #copy=, #redraw=)
 import { GLYPHS, BLOCK_BASES } from '../shared/common.js';
+import { paramList } from '../texts/texts-core.js';
 import { GAME_ENEMIES, GAME_BOSS_INFO, GAME_BOSSES, GAME_TRAPS, TRAP_KINDS, GAME_NPCS, GAME_GUNS, GAME_MODULES, GAME_LORE, NEW_ROOM_PIECES } from '../shared/game-things.js';
 
 export const CATEGORIES = [
@@ -59,7 +60,7 @@ export function currentMaps(data, shipped) {
 // Each room's params and boss, the shipped ones with your changes on top.
 export function currentMeta(data, rooms) {
   const out = {};
-  for (const [id, m] of Object.entries(rooms || {})) out[id] = { name: m.name, boss: m.boss, traps: m.traps, params: m.params || {} };
+  for (const [id, m] of Object.entries(rooms || {})) { const mm = m && typeof m === 'object' ? m : {}; out[id] = { name: mm.name, boss: mm.boss, traps: mm.traps, params: mm.params || {} }; }
   for (const [id, o] of Object.entries((data && data.overrides) || {})) if (out[id] && o && o.params) out[id] = { ...out[id], params: o.params };
   for (const [id, r] of Object.entries((data && data.rooms) || {})) if (r) out[id] = { name: r.name || id, boss: r.boss, traps: r.traps, params: r.params || {} };
   return out;
@@ -68,18 +69,23 @@ const byRoom = (a, b) => {
   const pa = /^([A-Z])(\d+)$/.exec(a), pb = /^([A-Z])(\d+)$/.exec(b);
   return pa && pb ? (pa[1] === pb[1] ? +pa[2] - +pb[2] : pa[1].localeCompare(pb[1])) : a.localeCompare(b);
 };
-export const roomsWithGlyph = (maps, ch) => Object.entries(maps || {}).filter(([, rows]) => (rows || []).some(r => String(r).includes(ch))).map(([id]) => id).sort(byRoom);
-export const roomsWithParam = (meta, ch, value) => Object.entries(meta || {}).filter(([, m]) => (m.params[ch] || []).includes(value)).map(([id]) => id).sort(byRoom);
-export const roomsWithBoss = (meta, boss) => Object.entries(meta || {}).filter(([, m]) => m.boss === boss).map(([id]) => id).sort(byRoom);
-export const roomsWithTrap = (meta, kind) => Object.entries(meta || {}).filter(([, m]) => Array.isArray(m.traps) && m.traps.some(t => t && t.kind === kind)).map(([id]) => id).sort(byRoom);
+export const roomsWithGlyph = (maps, ch) => Object.entries(maps || {}).filter(([, rows]) => {
+  if (Array.isArray(rows)) return rows.some(r => String(r).includes(ch));
+  return typeof rows === 'string' && rows.includes(ch);
+}).map(([id]) => id).sort(byRoom);
+// Params as the game and Text editor read them (paramList, E4-7): a bare string is one
+// entry and a numeric-keyed object is a list — never a substring test or a throw (E5-7).
+export const roomsWithParam = (meta, ch, value) => Object.entries(meta || {}).filter(([, m]) => !!m && paramList(m.params || {}, ch).includes(value)).map(([id]) => id).sort(byRoom);
+export const roomsWithBoss = (meta, boss) => Object.entries(meta || {}).filter(([, m]) => !!m && m.boss === boss).map(([id]) => id).sort(byRoom);
+export const roomsWithTrap = (meta, kind) => Object.entries(meta || {}).filter(([, m]) => !!m && Array.isArray(m.traps) && m.traps.some(t => t && t.kind === kind)).map(([id]) => id).sort(byRoom);
 // Rooms whose art layers or painted blocks show a drawing.
 export function roomsShowingDrawing(data, name) {
   const out = new Set();
   const blocks = Object.entries((data && data.blocks) || {}).filter(([, b]) => b && b.art === name).map(([n]) => n);
   for (const [id, sc] of Object.entries((data && data.scenery) || {})) {
-    if (!sc) continue;
-    if ((sc.items || []).some(it => it && it.art === name)) out.add(id);
-    if (Object.values(sc.tiles || {}).some(b => blocks.includes(b))) out.add(id);
+    if (!sc || typeof sc !== 'object') continue;
+    if (Array.isArray(sc.items) && sc.items.some(it => it && it.art === name)) out.add(id);
+    if (sc.tiles && typeof sc.tiles === 'object' && Object.values(sc.tiles).some(b => blocks.includes(b))) out.add(id);
   }
   return [...out].sort(byRoom);
 }
@@ -101,7 +107,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
   const M = currentMaps(D, maps), META = currentMeta(D, rooms), out = [], covered = new Set();
   const has = k => !!(k && game[k]);
   const size = k => { const f = has(k) && game[k].frames && game[k].frames[0]; return f && f.length ? `${f[0].length} x ${f.length}` : ''; };
-  const redrawnAs = k => (D.reskins[k] && D.sprites[D.reskins[k]] ? D.reskins[k] : null);
+  const redrawnAs = k => (D.reskins[k] && Object.hasOwn(D.sprites, D.reskins[k]) ? D.reskins[k] : null);
   const art = (key, from = 'game') => ({ key: key || null, from });
   const push = e => { out.push({ usedIn: [], usedBy: [], stats: [], actions: [], mine: false, words: '', ...e }); };
   const cover = (...keys) => keys.forEach(k => k && covered.add(k));
@@ -121,11 +127,11 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
     const boss = !!f.boss, nph = f.fight && f.fight.phases ? f.fight.phases.length : 0;
     push({ id: `foe:${gl}`, cat: boss ? 'bosses' : 'enemies', mine: true, label: f.name || (boss ? 'Boss' : 'Enemy'), sub: `Yours · ${f.hp || '?'} health · number ${gl}`,
       blurb: `Your ${boss ? 'boss' : 'enemy'}: it moves like a ${f.base || 'crawler'}${boss ? (nph ? `, with a ${nph}-phase fight` : ', with no fight planned yet') : ''}.`,
-      art: art(f.sprite && D.sprites[f.sprite] ? f.sprite : null, 'mine'),
+      art: art(f.sprite && Object.hasOwn(D.sprites, f.sprite) ? f.sprite : null, 'mine'),
       stats: [['Health', f.hp || '?'], ['Number', gl], ['Moves like', f.base || 'crawler'], ...(f.size > 1 ? [['Size', `${f.size}x`]] : []), ...(f.speed && f.speed !== 1 ? [['Speed', `${f.speed}x`]] : []), ...(f.damage > 1 ? [['Damage', f.damage]] : [])],
       usedIn: roomsWithGlyph(M, gl),
       actions: [place(gl, 'it'), act('open', boss ? 'Open in Bosses' : 'Open in Enemies', 'pencil', boss ? 'bosses' : 'enemies', boss ? `boss=${encodeURIComponent(gl)}` : `enemy=${gl}`, 'Change its settings.'),
-        ...(f.sprite && D.sprites[f.sprite] ? [act('draw', 'Edit its drawing', 'image', 'art', `sprite=${f.sprite}`, 'Open its drawing in Art.')] : [])],
+        ...(f.sprite && Object.hasOwn(D.sprites, f.sprite) ? [act('draw', 'Edit its drawing', 'image', 'art', `sprite=${encodeURIComponent(f.sprite)}`, 'Open its drawing in Art.')] : [])],
       words: `${f.name || ''} ${f.base || ''} ${f.sprite || ''} mine yours ${boss ? 'boss' : 'enemy'}` });
   }
 
@@ -196,9 +202,9 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
   for (const [n, b] of Object.entries(D.blocks).sort(([a], [b2]) => a.localeCompare(b2))) {
     if (!b) continue;
     push({ id: `block:${n}`, cat: 'blocks', mine: true, label: n, sub: `Yours · behaves like ${BLOCK_BASES[b.base] || b.base}`, blurb: `Your block: painted over ${BLOCK_BASES[b.base] || b.base} tiles.`,
-      art: art(D.sprites[b.art] ? b.art : null, 'mine'), stats: [['Behaves like', BLOCK_BASES[b.base] || b.base], ['Drawing', b.art]],
+      art: art(Object.hasOwn(D.sprites, b.art) ? b.art : null, 'mine'), stats: [['Behaves like', BLOCK_BASES[b.base] || b.base], ['Drawing', b.art]],
       usedIn: roomsShowingDrawing(D, b.art),
-      actions: [place(`blk:${n}`, 'it'), act('draw', 'Edit its drawing', 'image', 'art', `sprite=${b.art}`, 'Open its drawing in Art.')], words: `${n} block mine yours ${b.art}` });
+      actions: [place(`blk:${n}`, 'it'), act('draw', 'Edit its drawing', 'image', 'art', `sprite=${encodeURIComponent(b.art)}`, 'Open its drawing in Art.')], words: `${n} block mine yours ${b.art}` });
   }
 
   // Items: pickups and props, each gun and module.
@@ -250,7 +256,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
       blurb: usedBy.length ? `Used: ${usedBy.join('; ')}.` : 'Not used anywhere yet: make it an enemy, a block, or put it on a room\'s art layers.',
       art: art(n, 'mine'), stats: [['Size', sz], ['Frames', (s.frames || []).length], ...(s.kind ? [['Kind', s.kind]] : [])],
       usedIn: roomsShowingDrawing(D, n), usedBy,
-      actions: [act('open', 'Open in Art', 'image', 'art', `sprite=${n}`, 'Draw on it.')], words: `${n} ${s.kind || ''} drawing mine yours` });
+      actions: [act('open', 'Open in Art', 'image', 'art', `sprite=${encodeURIComponent(n)}`, 'Draw on it.')], words: `${n} ${s.kind || ''} drawing mine yours` });
   }
 
   // Everything else the game draws.

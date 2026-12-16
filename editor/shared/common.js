@@ -158,7 +158,7 @@ export function rgba(col) {
 // enough for big drawings (one ImageData write instead of a fillRect per pixel).
 export function rowsCanvas(rows, palette, into = null) {
   const c = into || document.createElement('canvas');
-  if (!rows || !rows.length) { if (!into) c.width = c.height = 1; return c; }
+  if (!rows || !rows.length || typeof rows[0] !== 'string' || !rows[0].length) { if (!into) c.width = c.height = 1; return c; }
   const w = rows[0].length, hh = rows.length;
   if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; }
   const g = c.getContext('2d'), img = g.createImageData(w, hh), px = img.data;
@@ -176,9 +176,13 @@ export function rowsCanvas(rows, palette, into = null) {
   g.putImageData(img, 0, 0);
   return c;
 }
-// A sprite frame ({ palette, frames }) drawn into a new canvas.
+// A sprite frame ({ palette, frames }) drawn into a new canvas. A drawing with no
+// frames (only reachable from hand-edited data, which the gates would never save)
+// draws as a blank 1x1 canvas instead of throwing (E7-12: the Studio finder died
+// on every keystroke over such a drawing).
 export function frameCanvas(sprite, i = 0) {
-  return rowsCanvas(sprite && (sprite.frames[i] || sprite.frames[0]), sprite && sprite.palette);
+  const frames = sprite && Array.isArray(sprite.frames) ? sprite.frames : [];
+  return rowsCanvas(frames[i] || frames[0], sprite && sprite.palette);
 }
 
 // What a drawing is for (only a label and a starting size; any drawing can be used for anything).

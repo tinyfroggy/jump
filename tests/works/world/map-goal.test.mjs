@@ -44,7 +44,7 @@ const GOAL_MAP = () => ({
 
 test('goal: a save keeps a valid best time and drops a bad one', () => {
   const ids = { rooms: new Set(['A1']), weapons: new Set(), modules: new Set() };
-  assert.equal(validateSave({ v: 1, bestTime: 12.5 }, ids).bestTime, 12.5);
+  assert.equal(validateSave({ v: 1, complete: true, bestTime: 12.5 }, ids).bestTime, 12.5, 'bestTime is minted together with complete (S2-10)');
   assert.equal(validateSave({ v: 1, bestTime: -3 }, ids).bestTime, null);
   assert.equal(validateSave({ v: 1, bestTime: 'fast' }, ids).bestTime, null);
   assert.equal(validateSave({ v: 1 }, ids).bestTime, null, 'an old save without the field still loads');

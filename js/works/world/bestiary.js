@@ -14,6 +14,7 @@ import { RECTS } from './layout.js';
 import { FOE_OF, AIR_FOES } from '../foes/roles.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
 import { pallbearerSprite } from '../art/actors/pallbearer.js';
+import { ROOMS as AMBIENCE_ROOMS } from '../audio/ambience.js';
 
 export const BESTIARY = 'ZT';
 const PALLBEARER = '♰'; // a glyph no real map uses, so the preview never reaches a real room
@@ -37,7 +38,7 @@ const FLOOR = H - 2, WALL = 3, AIR_ROW = FLOOR - 5;
 const STATES = { rest: 6, awaken: 10, cry: 10, sink: 10 }; // frames per second; 8 frames each
 const NEAR = 120, FAR = 170; // px between centres: wakes inside NEAR, sinks beyond FAR
 registerEnemyKind('wk_pallbearer', {
-  w: 44, h: 40, hp: 12, anchored: true, contact: false, respawn: 3,
+  w: 44, h: 40, hp: 12, anchored: true, contact: false,
   init(e) { e.contact = false; e.pb = { state: 'rest', t: 0 }; },
   update(world, e, dt) {
     e.x = e.spawnX; e.y = e.spawnY; e.vx = e.vy = 0; e.grabbed = false;
@@ -94,6 +95,10 @@ export function installBestiary() {
     name: 'The Bestiary', district: 'A', zone: 'Test', zoneId: 'wk_intake',
     map: g.map(row => row.join('')), params: { S: signs },
   };
+  // The ambience table is built at import time, before this runtime room exists, so register
+  // ZT there too (borrowing the district-A default bed, A2) or the audio frame throws on the
+  // missing entry when the bestiary is entered (W6-4).
+  if (!AMBIENCE_ROOMS[BESTIARY]) AMBIENCE_ROOMS[BESTIARY] = AMBIENCE_ROOMS.A2;
   RECTS[BESTIARY] = [[200, 200, cols / CELL, 1]];
   return BESTIARY;
 }

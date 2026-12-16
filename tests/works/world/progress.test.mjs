@@ -94,6 +94,59 @@ test('progress: a sole hook gate with no hook pickup is stuck and names the hook
   assert.equal(finishCheck(tinyWorld(true)).finishable, true);
 });
 
+test('progress: C6 back-outs are open with the sword, the way on needs the hook', () => {
+  // Physics facts (tools/works/reach.mjs leaveCheck, comfortable tier; pinned in
+  // works/world/reach.test.mjs): entering C6 from C5/C7/C9 with the sword alone, the
+  // only way out is back the way you came; with the hook, all three exits open.
+  // The door model must not report C6->C5 / C6->C7 as hook-blocked for a sword-only
+  // player who reached C6 (each is somebody's way back out), while C6->C9 stays gated.
+  for (const items of [['sword'], ['sword', 'pistol'], ['sword', 'pistol', 'machinegun', 'rpg', 'sniper']]) {
+    const r = analyze(shipped, { items });
+    assert.ok(r.rooms.has('C6'), `C6 reached with ${items.join('+')}`);
+    const blocked = r.blockedDoors.map(b => `${b.from}>${b.to}`);
+    assert.ok(!blocked.includes('C6>C5'), `C6->C5 is a back-out, not hook-blocked (${items.join('+')}): ${blocked.join(' ')}`);
+    assert.ok(!blocked.includes('C6>C7'), `C6->C7 is a back-out, not hook-blocked (${items.join('+')}): ${blocked.join(' ')}`);
+    assert.ok(blocked.includes('C6>C9'), `C6->C9 (the clerk) needs the hook (${items.join('+')}): ${blocked.join(' ')}`);
+  }
+  const hooked = analyze(shipped, { items: ['sword', 'hook'] });
+  assert.ok(!hooked.blockedDoors.some(b => b.from === 'C6'), 'with the hook no C6 exit is blocked');
+});
+
+test('progress: a backOut need opens only back the way the room was entered', () => {
+  // Synthetic per-entrance room modelled on C6: X entered from A, so X->A is open with
+  // the sword (back-out) while X->B needs the hook; entered from B instead, X->B opens
+  // and X->A is the gated one. The shipped world reaches X both ways, so neither shows
+  // blocked there; here each world reaches it only one way.
+  const mk = entry => ({
+    start: 'A1', finalRoom: 'Z9',
+    rooms: {
+      A1: { id: 'A1', name: 'A1', district: 'A', rects: [], boss: null, trial: false, cond: {}, pickups: [], levers: [], links: [{ to: 'X1', kind: 'door' }] },
+      X1: {
+        id: 'X1', name: 'X1', district: 'A', rects: [], boss: null, trial: false, cond: {}, pickups: [], levers: [],
+        links: [
+          { to: 'A1', kind: 'door', needsAny: [{ item: 'hook', backOut: true }] },
+          { to: 'B2', kind: 'door', needsAny: [{ item: 'hook', backOut: true }] },
+          { to: 'Z9', kind: 'door', needsAny: [{ item: 'hook', backOut: true }] },
+        ],
+      },
+      B2: { id: 'B2', name: 'B2', district: 'A', rects: [], boss: null, trial: false, cond: {}, pickups: [], levers: [], links: entry === 'B2' ? [{ to: 'X1', kind: 'door' }] : [] },
+      Z9: { id: 'Z9', name: 'Z9', district: 'A', rects: [], boss: 'registrar', trial: false, cond: {}, pickups: [], levers: [], links: [] },
+    },
+  });
+  const fromA = analyze(mk('A1'), { items: ['sword'] });
+  assert.ok(fromA.rooms.has('X1'));
+  assert.ok(!fromA.blockedDoors.some(b => b.from === 'X1' && b.to === 'A1'), 'back out to A1 is open');
+  assert.ok(fromA.blockedDoors.some(b => b.from === 'X1' && b.to === 'B2'), 'onward to B2 needs the hook');
+  if (fromA.rooms.has('B2')) { /* B2 is only linked from somewhere reachable through X1 */ }
+  const worldFromB = mk('B2');
+  worldFromB.rooms.A1.links = [];
+  worldFromB.start = 'B2';
+  const fromB = analyze(worldFromB, { items: ['sword'] });
+  assert.ok(fromB.rooms.has('X1'));
+  assert.ok(!fromB.blockedDoors.some(b => b.from === 'X1' && b.to === 'B2'), 'back out to B2 is open');
+  assert.ok(fromB.blockedDoors.some(b => b.from === 'X1' && b.to === 'A1'), 'onward to A1 needs the hook');
+});
+
 test('progress: shutter, lift and lever flags gate their links', () => {
   const room = (id, extra = {}) => ({ id, name: id, district: 'A', rects: [[0, 0, 1, 1]], boss: null, trial: false, cond: {}, pickups: [], levers: [], links: [], ...extra });
   const world = {

@@ -143,7 +143,10 @@ function ceilingAbove(level, A) {
 
 const defeated = st => st.defeated;
 function setState(st, s) { st.state = s; st.t = 0; }
-function tele(st, kind, secs) { st.log.push({ kind, tele: +secs.toFixed(3), at: +st.time.toFixed(2), phase: st.phase }); }
+function tele(st, kind, secs) {
+  st.log.push({ kind, tele: +secs.toFixed(3), at: +st.time.toFixed(2), phase: st.phase });
+  if (st.log.length > 256) st.log.splice(0, st.log.length - 256); // bounded: keep the newest telegraphs
+}
 
 function takeHit(world, st, amount, reflected) {
   if (!st.active || st.defeated || st.state === 'transition' || st.iframe > 0) { if (st.active) play('deflect', { boss: 'reg' }); return false; }

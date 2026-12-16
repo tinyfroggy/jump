@@ -20,8 +20,8 @@ export class Level {
   }
 
   isSolidTile(c, r) {
-    if (c < 0 || r < 0 || c >= this.cols) return true;
     if (r >= this.rows) return false;
+    if (c < 0 || r < 0 || c >= this.cols) return true;
     return this.solid[r * this.cols + c] === 1;
   }
 
@@ -36,13 +36,46 @@ export class Level {
     return false;
   }
 
-  raycast(x0, y0, x1, y1) {
-    const dx = x1 - x0, dy = y1 - y0, n = Math.max(1, Math.ceil(Math.hypot(dx, dy)));
-    for (let i = 0; i <= n; i++) {
-      const x = x0 + dx * i / n, y = y0 + dy * i / n;
-      if (this.isSolidAt(x, y)) return { x, y };
+  // The first solid tile the segment (x0,y0)->(x1,y1) enters, as a point on
+  // the segment (or the start point when the start tile itself is solid), or
+  // null. Grid traversal (DDA): every tile the segment passes through is
+  // tested, so a shot that clips a tile for a fraction of a pixel still hits.
+  // Crossing a grid corner - the vertical and horizontal boundaries within
+  // 1px of path travel - also tests the two side tiles: a segment through a
+  // convex corner touches those tiles at a point, which point sampling
+  // straddles (P3-2).
+  segmentHit(x0, y0, x1, y1) {
+    const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy);
+    let cx = Math.floor(x0 / TILE), cy = Math.floor(y0 / TILE);
+    if (this.isSolidTile(cx, cy)) return { x: x0, y: y0 };
+    if (len === 0) return null;
+    const stepX = dx > 0 ? 1 : -1, stepY = dy > 0 ? 1 : -1;
+    const tDeltaX = dx !== 0 ? Math.abs(TILE / dx) : Infinity;
+    const tDeltaY = dy !== 0 ? Math.abs(TILE / dy) : Infinity;
+    let tMaxX = dx !== 0 ? (((dx > 0 ? (cx + 1) * TILE : cx * TILE) - x0) / dx) : Infinity;
+    let tMaxY = dy !== 0 ? (((dy > 0 ? (cy + 1) * TILE : cy * TILE) - y0) / dy) : Infinity;
+    const tolT = 1 / len; // t is a 0..1 fraction: path distance = t * len
+    const maxSteps = Math.ceil(Math.abs(dx) / TILE) + Math.ceil(Math.abs(dy) / TILE) + 4;
+    for (let s = 0; s < maxSteps; s++) {
+      if (Math.min(tMaxX, tMaxY) > 1) return null;
+      if (Math.abs(tMaxX - tMaxY) <= tolT) {
+        const bx = dx > 0 ? (cx + 1) * TILE : cx * TILE;
+        const by = dy > 0 ? (cy + 1) * TILE : cy * TILE;
+        if (this.isSolidTile(cx + stepX, cy) || this.isSolidTile(cx, cy + stepY) || this.isSolidTile(cx + stepX, cy + stepY)) return { x: bx, y: by };
+        cx += stepX; cy += stepY; tMaxX += tDeltaX; tMaxY += tDeltaY;
+        continue;
+      }
+      let t;
+      if (tMaxX < tMaxY) { t = tMaxX; cx += stepX; tMaxX += tDeltaX; }
+      else { t = tMaxY; cy += stepY; tMaxY += tDeltaY; }
+      if (t > 1) return null;
+      if (this.isSolidTile(cx, cy)) return { x: x0 + dx * t, y: y0 + dy * t };
     }
     return null;
+  }
+
+  raycast(x0, y0, x1, y1) {
+    return this.segmentHit(x0, y0, x1, y1);
   }
 
   isBelowWorld(y) {

@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { works, saveMod, analytics, col, FEET, spyStorage } from '../../support/works-kit.mjs';
 import { makeSim } from '../../support/harness.mjs';
-import { setStorageNs, storageNs, DEFAULT_NS, sget, sset, sremove } from '../../../js/core/storage.js';
+import { setStorageNs, storageNs, DEFAULT_NS, sget, sset, sremove, sgetJson, ssetJson, sgetState, sgetJsonState } from '../../../js/core/storage.js';
 import { loadSettings, saveSettings, setSetting, controlsChanged, SETTINGS, SETTINGS_KEY } from '../../../js/core/settings.js';
 import { rebind, resetBindings, bindingOf } from '../../../js/core/input.js';
 import { swapSlots, setSwitchMode, loadSwitchMode } from '../../../js/weapons/arsenal.js';
@@ -158,4 +158,56 @@ test('storage: no shipped module calls localStorage directly or clears it', asyn
     if (!f.replace(/\\/g, '/').endsWith('core/storage.js') && /localStorage\s*\.\s*(setItem|removeItem|getItem|clear)/.test(src)) bad.push(`${f}: direct localStorage`);
   }
   assert.deepEqual(bad, []);
+});
+
+test('storage: sgetJson with a validator falls back to the stage copy when main is parseable but unusable (S8)', () => {
+  globalThis.localStorage.clear();
+  const isSave = v => !!v && typeof v === 'object' && !Array.isArray(v) && 'v' in v;
+  globalThis.localStorage.setItem('wk.s8~stage', JSON.stringify({ v: 1, guns: ['pistol'] }));
+  for (const main of ['42', '"x"', '[]', '{}', 'true', 'null']) {
+    globalThis.localStorage.setItem('wk.s8', main);
+    assert.deepEqual(sgetJson('wk.s8', isSave), { v: 1, guns: ['pistol'] }, `main ${main} falls back to stage`);
+  }
+  // A usable main record still wins over the stage copy.
+  globalThis.localStorage.setItem('wk.s8', JSON.stringify({ v: 1, guns: ['sniper'] }));
+  assert.deepEqual(sgetJson('wk.s8', isSave), { v: 1, guns: ['sniper'] });
+  // Without a validator the first parseable value is returned (unchanged generic behaviour).
+  globalThis.localStorage.setItem('wk.s8', '42');
+  assert.equal(sgetJson('wk.s8'), 42);
+});
+
+test('storage: reads distinguish absent, present, tombstone and unavailable (S1)', () => {
+  globalThis.localStorage.clear();
+  assert.deepEqual(sgetState('wk.absent'), { status: 'absent', value: null });
+  globalThis.localStorage.setItem('wk.present', 'yes');
+  assert.deepEqual(sgetState('wk.present'), { status: 'present', value: 'yes' });
+  const st = globalThis.localStorage, get = st.getItem.bind(st);
+  st.getItem = () => { throw new Error('blocked'); };
+  try {
+    assert.equal(sgetState('wk.present').status, 'unavailable', 'a throwing getItem is unavailable, not absent');
+    assert.equal(sgetJsonState('wk.present').status, 'unavailable');
+    assert.equal(sget('wk.present'), null, 'legacy sget still returns null');
+  } finally { st.getItem = get; }
+  setStorageNs(DEFAULT_NS);
+  try {
+    sset('wk.tomb', 'gone');
+    sremove('wk.tomb');
+    assert.equal(sgetState('wk.tomb').status, 'tombstone');
+    // A tombstoned main record never resurrects a leftover stage copy.
+    globalThis.localStorage.setItem(`${DEFAULT_NS}wk.tomb~stage`, '{"a":1}');
+    assert.equal(sgetJsonState('wk.tomb').status, 'absent');
+    assert.equal(sgetJson('wk.tomb'), null);
+  } finally { setStorageNs(''); globalThis.localStorage.clear(); }
+});
+
+test('storage: ssetJson keeps the stage copy when the main write fails (S9)', () => {
+  globalThis.localStorage.clear();
+  const st = globalThis.localStorage, set = st.setItem.bind(st);
+  globalThis.localStorage.setItem('wk.s9', JSON.stringify({ a: 1 }));
+  st.setItem = (k, v) => { if (k === 'wk.s9') { set(k, '{"a":'); throw new Error('partial'); } set(k, v); };
+  try {
+    assert.equal(ssetJson('wk.s9', { a: 2 }), false);
+  } finally { st.setItem = set; }
+  assert.equal(globalThis.localStorage.getItem('wk.s9~stage'), '{"a":2}', 'the complete new record survives in stage');
+  assert.deepEqual(sgetJson('wk.s9'), { a: 2 }, 'and the reader recovers it');
 });

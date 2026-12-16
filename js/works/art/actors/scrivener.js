@@ -1,11 +1,12 @@
 // THE SCRIVENER (B15, BOSSES.scrivener; the Vertebrae's optional mini boss, js/works/bosses/scrivener.js).
 // A ledger that walks on four quill pens. Its head is an inkwell with one eye swimming in the ink;
 // its body is an open book whose pages are teeth. Drawn facing right (flipped to face left),
-// 156 x 140, feet at (74, 136). Frames bake lazily (one per drawn frame), so entering the
-// Scriptorium never stalls. Also draws the telegraphs and the Ink Echo (renderFx, drawLookEcho).
+// 156 x 140, feet at (74, 136). Frames bake lazily and warm up in idle time (warm.js, R7-3),
+// never on the drawn frame, so entering the Scriptorium never stalls. Also draws the telegraphs and the Ink Echo (renderFx, drawLookEcho).
 import { BOSSES, FRAMES, onInit } from '../actors.js';
 import { put, flashed } from './kit.js';
 import { px, bake, ink, IRON, BRASS, BONE, CRIM, PORC, HEART, NIGHT, VIOL, gold, milk, fire, ICE } from './kit2.js';
+import { makeFrameWarmer } from './warm.js';
 import { renderFx, poseOf } from '../../bosses/scrivener.js';
 import { drawLookEcho } from '../../view/look.js';
 import { ENV_OPTS } from '../../../env/env.js';
@@ -187,7 +188,6 @@ function blot(i, ramp) {
 const cache = new Map();
 const WARM = [];
 for (const s of STATES) for (let i = 0; i < 8; i++) WARM.push([s, i]);
-let warmed = 0;
 function frame(s, i, hit) {
   const k = s + i;
   let f = cache.get(k);
@@ -196,6 +196,8 @@ function frame(s, i, hit) {
   if (!f.hit) f.hit = bake(flashed(f.b));
   return f.hit;
 }
+// Remaining frames bake in idle time, never on the drawn frame (R7-3).
+const warmer = makeFrameWarmer(WARM, (s, i) => frame(s, i));
 
 onInit(() => {
   FRAMES.wk_sc_blot = [0, 1, 2, 3].map(i => bake(blot(i, INKR)));
@@ -205,7 +207,7 @@ onInit(() => {
 BOSSES.scrivener = (g, world, st, t) => {
   if (!st || !st.A) return false;
   t = world.t || t || 0;
-  if (warmed < WARM.length) { frame(...WARM[warmed]); warmed++; }
+  warmer.schedule();
   const calm = !!ENV_OPTS.reduceFlashes;
   renderFx(g, world, st, 'under');
   const { pose, i } = poseOf(st, t);

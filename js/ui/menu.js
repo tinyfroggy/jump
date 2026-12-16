@@ -61,7 +61,10 @@ const TITLE_ITEMS = [
 // is the M4 chapter title above (tests and the legacy flow rely on it).
 const WORKS_TITLE_ITEMS = [
   { label: 'Continue', action: 'worksContinue', when: (w, a) => !!(a.worksSaved && a.worksSaved()) },
-  { label: 'New Game', action: 'worksNew', when: (w, a) => !(a.worksSaved && a.worksSaved()) },
+  { label: 'New Game', action: 'worksNew', when: (w, a) => !(a.worksSaved && a.worksSaved()) && !(a.worksUnsupported && a.worksUnsupported()) && !(a.worksCorrupt && a.worksCorrupt()) && !(a.worksUnreadable && a.worksUnreadable()) },
+  { label: 'New Game', action: 'worksNew', when: (w, a) => !!(a.worksUnsupported && a.worksUnsupported()), confirm: 'Start a new game? A save from a newer version of the game is in the slot. It is kept as a backup copy, but the new game takes its place. Settings, Training and The First Trial are kept.' },
+  { label: 'New Game', action: 'worksNew', when: (w, a) => !!(a.worksCorrupt && a.worksCorrupt()), confirm: 'Start a new game? The save in the slot is damaged and cannot be read. It is kept as a backup copy, but the new game takes its place. Settings, Training and The First Trial are kept.' },
+  { label: 'New Game', action: 'worksNew', when: (w, a) => !!(a.worksUnreadable && a.worksUnreadable()), confirm: 'Start a new game? Your saved progress could not be read, so it cannot be checked first. It will be left untouched, and this run will not be saved while that lasts. Settings, Training and The First Trial are kept.' },
   { label: 'New Game', action: 'worksNew', when: (w, a) => !!(a.worksSaved && a.worksSaved()), confirm: 'Start a new game? The saved journey through the Works (map, tools, modules, shortcuts) is erased. Settings, Training and The First Trial are kept.' },
   { label: 'Your maps', action: 'yourMaps', when: (w, a) => !!(a.worksMaps && a.worksMaps().length) },
   { label: 'Training', action: 'training' },
@@ -93,8 +96,11 @@ function mapItems(actions) {
   for (const m of (actions.worksMaps && actions.worksMaps()) || []) {
     const done = m.complete ? (m.bestTime != null ? `Finished! Best time ${worksTime(m.bestTime)}.` : 'Finished!') : null;
     if (m.saved) out.push({ label: `${m.complete ? '✓ ' : ''}${m.name} · Continue`, action: 'mapPlay', args: [m.id, 'continue'], help: done || `Continue your run of ${m.name}.` });
+    const unsupported = !!(actions.worksMapUnsupported && actions.worksMapUnsupported(m.id));
+    const corrupt = !!(actions.worksMapCorrupt && actions.worksMapCorrupt(m.id));
+    const unreadable = !!(actions.worksMapUnreadable && actions.worksMapUnreadable(m.id));
     out.push({ label: m.saved ? `${m.name} · New Game` : m.name, action: 'mapPlay', args: [m.id, 'new'], help: m.saved ? (done ? `${done} Start this map again from its start room.` : 'Start this map again from its start room.') : 'A map made in the editors. You start in its start room with the sword.',
-      ...(m.saved ? { confirm: `Start ${m.name} again? Its saved run is erased. The Unending Works and your other maps are kept.` } : {}) });
+      ...(unsupported ? { confirm: `Start ${m.name} again? A save from a newer version of the game is in its slot. It is kept as a backup copy, but the new game takes its place.` } : corrupt ? { confirm: `Start ${m.name} again? The save in its slot is damaged and cannot be read. It is kept as a backup copy, but the new game takes its place.` } : unreadable ? { confirm: `Start ${m.name} again? Its saved progress could not be read, so it cannot be checked first. It will be left untouched, and this run will not be saved while that lasts.` } : m.saved ? { confirm: `Start ${m.name} again? Its saved run is erased. The Unending Works and your other maps are kept.` } : {}) });
   }
   return out;
 }
@@ -147,6 +153,14 @@ function openPage(menu, name) {
   Object.assign(menu, { screen: 'opts', page: name, cursor: 0, hits: [], note: null });
 }
 
+// A settings change that could not be saved (a stale tab's record moved, a newer
+// version's record is in the slot, storage refused the write) lives only for this
+// session (B5-2): the row handlers return false for it, and the player must be told
+// instead of watching the change silently revert on reload. Shown like the rebind
+// notes, in place of the row's help text.
+const NOT_SAVED_NOTE = 'Not saved — this change lasts only for this session';
+const noteSave = (menu, ok) => { if (ok === false) menu.note = NOT_SAVED_NOTE; };
+
 function activate(menu, world, actions, item) {
   play('menuSelect');
   if (item.confirm && !menu.confirm) {
@@ -155,7 +169,7 @@ function activate(menu, world, actions, item) {
   }
   menu.confirm = null;
   if (item.run) { // options rows
-    item.run();
+    noteSave(menu, item.run());
     return;
   }
   if (item.page) {
@@ -343,12 +357,16 @@ function updateOptions(menu, input, world, actions) {
   // fine value such as the stick deadzone (steps of 0.01) never needs a click per step.
   const isHeld = a => (input.held ? input.held(a) : input.pressed(a));
   const dirHeld = isHeld('menuLeft') ? -1 : isHeld('menuRight') ? 1 : 0;
-  if (!dirHeld || input.pressed('menuLeft') || input.pressed('menuRight')) menu.repeat = dirHeld ? { dir: dirHeld, t: 0 } : null;
+  // A tap shorter than one step lands in justPressed but is no longer held at the step:
+  // like menu navigation (press edges), it must still step the value once.
+  const dirPressed = input.pressed('menuLeft') ? -1 : input.pressed('menuRight') ? 1 : 0;
+  const dir = dirHeld || dirPressed;
+  if (!dir || input.pressed('menuLeft') || input.pressed('menuRight')) menu.repeat = dir ? { dir, t: 0 } : null;
   else if (menu.repeat) menu.repeat.t++;
-  if (row.adjust && menu.repeat && dirHeld) {
+  if (row.adjust && menu.repeat && dir) {
     const t = menu.repeat.t;
     if (t === 0 || (t >= 22 && (t - 22) % 3 === 0)) {
-      row.adjust(dirHeld, t >= 70 ? 5 : 1);
+      noteSave(menu, row.adjust(dir, t >= 70 ? 5 : 1));
       play('menuMove');
     }
     if (t === 0) return;
@@ -361,7 +379,8 @@ function updateOptions(menu, input, world, actions) {
     if (h && h.meter && r && (r.set || r.setFrac)) {
       const dpr = typeof devicePixelRatio === 'number' ? devicePixelRatio : 1;
       const f = Math.max(0, Math.min(1, (input.mouseX * dpr - h.meter.x) / h.meter.w));
-      if (r.setFrac ? r.setFrac(f) : r.set(Math.round(f * 10))) play('menuMove');
+      if (r.setFrac) { if (r.setFrac(f)) play('menuMove'); }
+      else { const res = r.set(Math.round(f * 10)); if (res === true) play('menuMove'); noteSave(menu, res); }
     }
     return;
   }
@@ -370,7 +389,7 @@ function updateOptions(menu, input, world, actions) {
     if (clicked) menu.cursor = hit.index;
     const r = rows[menu.cursor];
     if (r.page || r.run || r.action || r.confirm) activate(menu, world, actions, r);
-    else if (r.adjust) { r.adjust(1); play('menuSelect'); }
+    else if (r.adjust) { noteSave(menu, r.adjust(1)); play('menuSelect'); }
     if (menu.backRequested) goBack();
   }
 }
@@ -389,7 +408,7 @@ function updateRebind(menu, input, world, actions) {
   const code = codes.find(c => !c.startsWith('Mouse') && !c.startsWith('PadStick'));
   if (!code) return;
   const res = actions.rebind(rb.action, code.startsWith('Pad') ? 'pad' : 'keys', 0, code);
-  menu.note = res.ok ? (res.swappedWith ? `Swapped with ${res.swappedWithLabel}` : 'Saved') : 'That key is reserved for menus';
+  menu.note = !res.ok ? 'That key is reserved for menus' : res.saved === false ? NOT_SAVED_NOTE : (res.swappedWith ? `Swapped with ${res.swappedWithLabel}` : 'Saved');
   play(res.ok ? 'menuSelect' : 'dry');
   Object.assign(menu, { screen: 'opts', rebind: null });
 }

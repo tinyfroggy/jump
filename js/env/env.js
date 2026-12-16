@@ -5,7 +5,7 @@
 //   - caches are built lazily on the first frame a room is drawn, never in the simulation step
 //   - nothing is drawn in front of the play space (back planes and low floor details only)
 import { TILE, VIEW_W, VIEW_H } from '../config.js';
-import { makeCanvas } from '../core/art.js';
+import { makeCanvas, canvasBytes } from '../core/art.js';
 import { direction } from './direction.js';
 import { zoneOf, ZONES } from './zones.js';
 import { envArt, hasEnvArt } from './kit.js';
@@ -57,11 +57,47 @@ export function gridOf(level) {
 const rooms = new Map();
 const LRU = 3;
 
+// --- shared byte budget for the chapter env caches (R7-7) ---------------------------------------
+// rooms (3 entries) and prebuilt (6 built scenes awaiting entry) were count-capped only:
+// a large scene room's entry is ~13 MiB of canvases (built planes + back/front/rim), so
+// the count caps alone retained ~64 MiB, on top of the kit cache's own 32 MiB budget.
+// Both caches now share one measured budget: trimEnvCaches() re-measures the retained
+// canvases (canvasBytes, deduped across the two maps) whenever new plates are built —
+// entries gain canvases lazily (built/back/front/rim/mask), so an insert-time snapshot
+// would under-count exactly like the Works plate caches did (R7-4) — and evicts oldest
+// first: speculative prebuilt scenes first, then rooms other than the one being drawn.
+// The count caps stay as backstops for entries whose plates are not built yet. A single
+// entry larger than the budget is kept while it is the only one (evicting it would
+// repaint/rebuild the room on screen every frame), as with the plate caches.
+export const ENV_CACHE_BUDGET_BYTES = 32 * 1024 * 1024;
+let currentEnvKey = null; // key of the room most recently returned by roomEnv()
+export function envCacheBytes() {
+  const seen = new Set();
+  let n = 0;
+  for (const st of rooms.values()) n += canvasBytes(st, seen);
+  for (const built of prebuilt.values()) n += canvasBytes(built, seen);
+  return n;
+}
+function trimEnvCaches(protectKey = currentEnvKey) {
+  while (envCacheBytes() > ENV_CACHE_BUDGET_BYTES) {
+    let victim = null;
+    for (const key of prebuilt.keys()) if (key !== protectKey) { victim = ['prebuilt', key]; break; }
+    if (!victim) for (const key of rooms.keys()) if (key !== protectKey) { victim = ['rooms', key]; break; }
+    if (!victim) break;
+    (victim[0] === 'prebuilt' ? prebuilt : rooms).delete(victim[1]);
+  }
+}
+
 export function roomEnv(level) {
   const dir = direction(), key = `${levelId(level)}|${dir.id}|${ENV_OPTS.detail}|${ENV_OPTS.highContrast ? 1 : 0}|${ENV_OPTS.parallax}`;
+  // Hits promote their entry (R4-5): without it, cycling detail -> highContrast -> parallax
+  // and back evicted the base variant (oldest inserted, however often used), so returning
+  // to it rebuilt the room instead of hitting the cache.
+  const promote = s => { if (rooms.has(key)) { rooms.delete(key); rooms.set(key, s); } };
   let st = level.__env;
-  if (st && st.key === key) return st;
+  if (st && st.key === key) { promote(st); currentEnvKey = key; return st; }
   st = rooms.get(key);
+  if (st) promote(st);
   if (!st || st.cols !== level.cols || st.rows !== level.rows) {
     const zone = zoneOf(levelId(level));
     // M4.1: a room with an authored scene (js/env/scenes.js) keeps only the composer's small props,
@@ -75,6 +111,7 @@ export function roomEnv(level) {
     while (rooms.size > LRU) rooms.delete(rooms.keys().next().value);
   }
   Object.defineProperty(level, '__env', { value: st, writable: true, configurable: true, enumerable: false });
+  currentEnvKey = key;
   return st;
 }
 
@@ -87,6 +124,7 @@ function sceneOf(st, level) {
     if (pre) { prebuilt.delete(st.key); sceneStats.hits++; }
     else sceneStats.sync++;
     st.built = pre || buildScene(st.scene, gridOf(level), st.zone, st.dir, ENV_OPTS);
+    trimEnvCaches(st.key); // R7-7: built planes are room-sized; bound the shared total now
     prefetchAround(levelId(level));
   }
   return st.built;
@@ -120,6 +158,7 @@ function sceneWorker() {
       prebuilt.set(m.key, sceneFromData(scene, m.data));
       sceneStats.built++;
       while (prebuilt.size > PREBUILT_MAX) prebuilt.delete(prebuilt.keys().next().value);
+      trimEnvCaches(); // R7-7: a prefetched scene is room-sized too
     };
     worker.onerror = () => { workerOff = true; worker = null; pending.clear(); };
   } catch { workerOff = true; worker = null; }
@@ -165,6 +204,7 @@ export function plainSolid(level) {
 export function clearEnvCache() {
   rooms.clear();
   prebuilt.clear();
+  currentEnvKey = null;
   pending.clear();
   gen++;
   layerCache.clear();
@@ -407,7 +447,7 @@ function inView(x, y, w, h, cam, pad = 8) {
 export function drawEnvWorldBack(g, world, cam) {
   const level = world.level, st = roomEnv(level), { comp, zone, dir } = st;
   sceneOf(st, level);
-  if (!st.back) st.back = buildBack(st);
+  if (!st.back) { st.back = buildBack(st); trimEnvCaches(st.key); }
   // Only the visible part of the back cache.
   const sx = Math.max(0, Math.floor(cam.x)), sy = Math.max(0, Math.floor(cam.y));
   const sw = Math.min(st.back.width - sx, VIEW_W + 1), sh = Math.min(st.back.height - sy, VIEW_H + 1);
@@ -445,20 +485,22 @@ export function drawEnvWorldBack(g, world, cam) {
 // World space, right after the terrain: front-plane floor details.
 export function drawEnvWorldFront(g, world, cam) {
   const st = roomEnv(world.level);
-  if (!st.front) st.front = buildFront(st);
+  let builtPlate = false;
+  if (!st.front) { st.front = buildFront(st); builtPlate = true; }
   const sx = Math.max(0, Math.floor(cam.x)), sy = Math.max(0, Math.floor(cam.y));
   const sw = Math.min(st.front.width - sx, VIEW_W + 1), sh = Math.min(st.front.height - sy, VIEW_H + 1);
   if (sw > 0 && sh > 0) g.drawImage(st.front, sx, sy, sw, sh, sx, sy, sw, sh);
   const built = st.built;
   if (built) {
     const solidAt = plainSolid(world.level);
-    if (!st.rim) st.rim = buildRim(world.level, st.zone, st.dir, built.lights, solidAt, ENV_OPTS);
+    if (!st.rim) { st.rim = buildRim(world.level, st.zone, st.dir, built.lights, solidAt, ENV_OPTS); builtPlate = true; }
     if (sw > 0 && sh > 0) g.drawImage(st.rim, sx, sy, sw, sh, sx, sy, sw, sh);
     if (built.fg) {
-      if (!st.mask) st.mask = buildInteriorMask(world.level, solidAt);
+      if (!st.mask) { st.mask = buildInteriorMask(world.level, solidAt); builtPlate = true; }
       drawSceneFg(g, built, st.mask, cam);
     }
   }
+  if (builtPlate) trimEnvCaches(st.key); // R7-7
 }
 
 // --- ambience: stateless particles (a pure function of time; nothing to update or reset) ---------
@@ -502,32 +544,79 @@ function drawAmbient(g, st, t, cam) {
 }
 
 // --- vignette (screen space, low-res view, after the world) -------------------------------------
+// Elliptical falloff, not the old circle: normalised distance d is 0 at the centre, 1 at every
+// edge midpoint and ~1.41 at the corners, so darkening can start late (d=0.7) and still reach
+// most of its strength in the corners while edge midpoints — where doors, incoming foes and
+// floor hazards appear — stay under a 0.085 alpha cap in every direction (0.07 in the default
+// A; see tests/works/view/lighting-vignette.test.mjs). The old circle (inner r 0.45*H, outer
+// r 0.62*W) put 0.22 alpha on the left/right edges in A and measurably cut baked-hazard
+// contrast (A6/A8 spikes lost ~40%). Gameplay sprites are drawn after this (renderer.js), so
+// they are never darkened at any strength; only backdrop and baked terrain sit under it.
+export const VIGNETTE_SHAPE = { start: 0.7, end: 1.6 };
+export function vignetteAlphaAt(x, y, w, h, k) {
+  if (!(k > 0) || !(w > 0) || !(h > 0)) return 0;
+  const nx = (x - w / 2) / (w / 2), ny = (y - h / 2) / (h / 2);
+  const d = Math.sqrt(nx * nx + ny * ny);
+  const t = Math.min(1, Math.max(0, (d - VIGNETTE_SHAPE.start) / (VIGNETTE_SHAPE.end - VIGNETTE_SHAPE.start)));
+  return k * t * t * (3 - 2 * t); // smoothstep: no visible band where the falloff starts
+}
 let vignetteCache = null;
-export function drawVignette(g) {
-  if (!ENV_OPTS.vignette) return;
-  const k = direction().vignette;
-  if (k <= 0) return;
-  const id = `${VIEW_W}x${VIEW_H}|${k}`;
-  if (!vignetteCache || vignetteCache.id !== id) {
-    const c = makeCanvas(VIEW_W, VIEW_H), vg = c.getContext('2d');
-    if (vg.createRadialGradient) {
-      const grad = vg.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.45, VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.62);
+function bakeVignette(k) {
+  const c = makeCanvas(VIEW_W, VIEW_H), vg = c.getContext('2d');
+  let baked = false;
+  if (typeof ImageData !== 'undefined' && vg && typeof vg.putImageData === 'function') {
+    try {
+      const img = new ImageData(VIEW_W, VIEW_H), data = img.data;
+      for (let y = 0; y < VIEW_H; y++) for (let x = 0; x < VIEW_W; x++) {
+        // RGB stay 0 (fresh ImageData); only the alpha channel carries the falloff.
+        data[(y * VIEW_W + x) * 4 + 3] = Math.round(255 * vignetteAlphaAt(x, y, VIEW_W, VIEW_H, k));
+      }
+      vg.putImageData(img, 0, 0);
+      baked = true;
+    } catch { baked = false; }
+  }
+  if (!baked) {
+    // Fallback for contexts without ImageData (the Node test harness, some tooling canvases):
+    // a radial gradient whose radii approximate the same caps — edge midpoints (r=240 at
+    // 480x270) sit at ~26% of the strength, corners (r=275) at ~89%, top/bottom at 0.
+    // Guard the returned gradient too: canvas-like contexts without gradient support hand
+    // back undefined instead of throwing.
+    const grad = vg.createRadialGradient && vg.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.47, VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.585);
+    if (grad && grad.addColorStop) {
       grad.addColorStop(0, 'rgba(0,0,0,0)');
       grad.addColorStop(1, `rgba(0,0,0,${k})`);
       vg.fillStyle = grad;
       vg.fillRect(0, 0, VIEW_W, VIEW_H);
     }
-    vignetteCache = { id, c };
   }
+  return c;
+}
+export function drawVignette(g) {
+  if (!ENV_OPTS.vignette) return;
+  const k = direction().vignette;
+  if (k <= 0) return;
+  const id = `${VIEW_W}x${VIEW_H}|${k}`;
+  if (!vignetteCache || vignetteCache.id !== id) vignetteCache = { id, c: bakeVignette(k) };
   g.drawImage(vignetteCache.c, 0, 0);
 }
 
 // --- terrain bake (called from the room bakes) ----------------------------------------------------
+// The zone's terrain kit resolved once: a room bake draws thousands of cells, so the three
+// envArt lookups and the palette must not repeat per cell. Bake loops resolve this once and
+// pass it to drawTerrainCell; single calls resolve it themselves.
+export function terrainKitFor(zone, dir = direction()) {
+  return {
+    top: envArt(`t_${zone}_top`, zone, 'front', dir),
+    wall: envArt(`t_${zone}_wall`, zone, 'front', dir),
+    under: envArt(`t_${zone}_under`, zone, 'front', dir),
+    k: zonePalette(zone, dir).k,
+  };
+}
 // Draws a solid cell with the zone's terrain kit. open: which sides face air (for the top, the
 // underside and a 1 px outline that separates terrain from the back wall).
-export function drawTerrainCell(g, zone, cc, r, open, kind = 'solid') {
+export function drawTerrainCell(g, zone, cc, r, open, kind = 'solid', kit = null) {
   const x = cc * TILE, y = r * TILE;
-  const top = envArt(`t_${zone}_top`, zone, 'front'), wall = envArt(`t_${zone}_wall`, zone, 'front'), under = envArt(`t_${zone}_under`, zone, 'front');
+  const { top, wall, under, k } = kit || terrainKitFor(zone);
   if (!top || !wall) return false;
   let img;
   if (open.t) img = top[hash32(cc, r, 1) % top.length];
@@ -535,8 +624,7 @@ export function drawTerrainCell(g, zone, cc, r, open, kind = 'solid') {
   else img = wall[hash32(cc, r, 2) % wall.length];
   g.drawImage(img, x, y);
   if (kind === 'solid') {
-    const pal = zonePalette(zone, direction());
-    g.fillStyle = pal.k;
+    g.fillStyle = k;
     if (open.l) g.fillRect(x, y, 1, TILE);
     if (open.r) g.fillRect(x + TILE - 1, y, 1, TILE);
     if (open.b) g.fillRect(x, y + TILE - 1, TILE, 1);
@@ -555,10 +643,11 @@ export function bakeBase(level) {
   const zone = zoneOfLevel(level);
   level.canvas = makeCanvas(level.width, level.height);
   const g = level.canvas.getContext('2d');
+  const kit = terrainKitFor(zone);
   const S = (c, r) => (c < 0 || c >= level.cols || r < 0) ? true : r >= level.rows ? false : level.solid[r * level.cols + c] === 1;
   for (let r = 0; r < level.rows; r++) for (let c = 0; c < level.cols; c++) {
     if (S(c, r)) {
-      drawTerrainCell(g, zone, c, r, { t: !S(c, r - 1), b: r < level.rows - 1 && !S(c, r + 1), l: c > 0 && !S(c - 1, r), r: c < level.cols - 1 && !S(c + 1, r) });
+      drawTerrainCell(g, zone, c, r, { t: !S(c, r - 1), b: r < level.rows - 1 && !S(c, r + 1), l: c > 0 && !S(c - 1, r), r: c < level.cols - 1 && !S(c + 1, r) }, 'solid', kit);
     } else if (S(c, r - 1)) {
       g.fillStyle = 'rgba(0,0,0,0.35)';
       g.fillRect(c * TILE, r * TILE, TILE, 3);

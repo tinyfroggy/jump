@@ -50,7 +50,15 @@ export const RECTS = {
   B15: [[13, 7, 1, 1]], // the Scriptorium, an optional mini-boss arena at the end of the Tolling Walk
 };
 // New rooms drawn in the room editor (./custom.js): their cell rectangles join the world grid.
-for (const id of customRoomIds()) if (!RECTS[id]) RECTS[id] = CUSTOM.rooms[id].rects;
+// A malformed room (not an object, or rects that are not whole cells on the map) adds nothing
+// here: the author tool reports it by name (tools/works/custom-apply.mjs) instead of this
+// module crashing on it at import time.
+export const validRects = rects => Array.isArray(rects) && rects.length > 0
+  && rects.every(r => Array.isArray(r) && r.length >= 4 && r.slice(0, 4).every(Number.isInteger) && r[0] >= 0 && r[1] >= 0 && r[2] >= 1 && r[3] >= 1);
+for (const id of customRoomIds()) {
+  const room = CUSTOM.rooms && CUSTOM.rooms[id];
+  if (!RECTS[id] && room && validRects(room.rects)) RECTS[id] = room.rects;
+}
 export const SHAFT = [[6, 7, 1, 2]]; // the A7-C7 lift shaft (no room; drawn on the map)
 
 // Bounding box of a room in cells and its tile origin in world tiles.

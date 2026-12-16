@@ -32,9 +32,14 @@ export const BASES = MOVEMENTS.map(m => m.base);
 export const AIR_BASES = ['sentry', 'pod', 'drifter'];
 const isAirBase = base => AIR_BASES.includes(base);
 
-export const clampSpeed = v => { const s = Number(v); return Number.isFinite(s) ? Math.round(Math.max(0.5, Math.min(2, s)) * 10) / 10 : 1; };
+// The clamp* ranges are exactly the author gate's ranges (health 1-999 for every foe,
+// speed 0.5-2 at any precision; tools/works/custom-apply.mjs), because normalizeFoe runs
+// on every commit: narrower editor-side clamps (plain health 99, speed rounded to the
+// slider's 0.1 step) silently rewrote gate-valid imported foes when any unrelated field
+// was edited (E6-11). The speed slider itself still steps by 0.1 when dragged.
+export const clampSpeed = v => { const s = Number(v); return Number.isFinite(s) ? Math.max(0.5, Math.min(2, s)) : 1; };
 export const clampDamage = v => { const d = Math.round(Number(v)); return Number.isFinite(d) ? Math.max(1, Math.min(3, d)) : 1; };
-export const clampHealth = (v, boss) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(1, Math.min(boss ? 999 : 99, n)) : 3; };
+export const clampHealth = v => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(1, Math.min(999, n)) : 3; };
 export const clampSize = v => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(1, Math.min(4, n)) : 1; };
 export const nextFreeDigit = foes => [...'123456789'].find(d => !(foes || {})[d]) || null;
 
@@ -42,7 +47,7 @@ export const nextFreeDigit = foes => [...'123456789'].find(d => !(foes || {})[d]
 export function normalizeFoe(raw) {
   const f = raw || {}, base = BASES.includes(f.base) ? f.base : 'crawler';
   return {
-    name: String(f.name || 'Enemy'), base, hp: clampHealth(f.hp, f.boss),
+    name: String(f.name || 'Enemy'), base, hp: clampHealth(f.hp),
     sprite: typeof f.sprite === 'string' ? f.sprite : '', air: f.air ?? isAirBase(base),
     size: clampSize(f.size), boss: !!f.boss, speed: clampSpeed(f.speed), damage: clampDamage(f.damage),
   };
@@ -57,7 +62,7 @@ export function foeToSave(old, f) {
   if (n.sprite) out.sprite = n.sprite; else delete out.sprite;
   out.air = n.air;
   out.size = n.size;
-  if (n.boss) out.boss = true; else delete out.boss;
+  if (n.boss) out.boss = true; else { delete out.boss; delete out.fight; } // a fight plan is a boss's only (E4-2)
   if (n.speed === 1) delete out.speed; else out.speed = n.speed;
   if (n.damage === 1) delete out.damage; else out.damage = n.damage;
   return out;
@@ -116,7 +121,7 @@ function thumb(canvas, px = 40) {
   return canvas;
 }
 function spriteFrames(name) {
-  if (!name || !data.sprites[name]) return null;
+  if (!name || !Object.hasOwn(data.sprites, name)) return null;
   return data.sprites[name];
 }
 const spriteIds = new WeakMap(); let spriteSeq = 0;
@@ -191,7 +196,7 @@ function renderSettings() {
     return h('button', { class: 'moveCard' + (m.base === f.base ? ' on' : ''), title: m.label, onclick: () => { commit({ base: m.base, air: isAirBase(m.base) }); etrack('movement', { base: m.base }); renderSettings(); renderList(); spawnPreview(); } },
       pic.firstChild, h('span', { class: 'mvLabel' }, m.label), h('span', { class: 'mvBlurb' }, m.blurb));
   }));
-  const hpIn = h('input', { type: 'number', id: 'foeHp', min: 1, max: f.boss ? 999 : 99, value: f.hp, title: 'How many hits to beat it (a sword hit does 1)' });
+  const hpIn = h('input', { type: 'number', id: 'foeHp', min: 1, max: 999, value: f.hp, title: 'How many hits to beat it (a sword hit does 1)' });
   hpIn.addEventListener('change', () => { commit({ hp: hpIn.value }); hpIn.value = data.foes[glyph].hp; renderList(); });
   const bossIn = h('input', { type: 'checkbox', id: 'foeBoss', title: 'A health bar with its name while it is on screen; up to 999 health' });
   bossIn.checked = f.boss;
@@ -225,7 +230,7 @@ function renderSettings() {
     h('div', { class: 'row' }, h('label', {}, 'Damage'), h('div', { class: 'seg' }, ...dmgBtns), infoTip('How much health you lose when it touches you (and, for a shooter, when its shot hits).')),
     pod ? h('div', { class: 'hint' }, 'This one floats and never hurts you on touch: hit it to bounce.') : '',
     h('h2', { 'data-icon': 'skull' }, 'Health and size'),
-    h('div', { class: 'row' }, h('label', {}, 'Health'), hpIn, infoTip('A sword hit does 1. Plain enemies: 1 to 99. A boss: up to 999.')),
+    h('div', { class: 'row' }, h('label', {}, 'Health'), hpIn, infoTip('A sword hit does 1. Health: 1 to 999.')),
     h('div', { class: 'row' }, h('label', {}, 'Size'), sizeSel, h('label', { class: 'tog' }, bossIn, 'Boss'), h('label', { class: 'tog' }, airIn, 'Floats in air')),
     h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { class: 'danger', 'data-icon': 'trash', title: 'Remove this enemy from the game', onclick: deleteEnemy }, 'Delete this enemy')));
 }
@@ -265,7 +270,7 @@ function showErr(text) {
 async function refreshDrawings() {
   const latest = await loadData();
   let n = 0;
-  for (const [k, v] of Object.entries(latest.sprites || {})) if (!data.sprites[k]) { data.sprites[k] = v; n++; }
+  for (const [k, v] of Object.entries(latest.sprites || {})) if (!Object.hasOwn(data.sprites, k)) { data.sprites[k] = v; n++; }
   frameCache.clear();
   if (n) toast(`${n} new drawing${n > 1 ? 's' : ''} loaded.`);
   renderSettings(); renderList(); spawnPreview();
@@ -292,7 +297,7 @@ async function copyFromGame(gl) {
   if (src && src.frames && src.frames[0]) {
     const latest = await loadData();
     let n = `my_${g.sprite.replace(/^wk_/, '')}`, i = 2;
-    while (latest.sprites[n] || data.sprites[n]) n = `my_${g.sprite.replace(/^wk_/, '')}_${i++}`;
+    while (Object.hasOwn(latest.sprites, n) || Object.hasOwn(data.sprites, n)) n = `my_${g.sprite.replace(/^wk_/, '')}_${i++}`;
     const { sprite: copy } = copyForEditing(src);
     copy.kind = 'enemy';
     latest.sprites[n] = copy;
@@ -379,7 +384,7 @@ function drawFoe() {
   const sprite = spriteFrames(f.sprite) || GAME[BASE_GAME_SPRITE[f.base]];
   const facesLeft = sprite ? !!sprite.facesLeft : false;
   if (sprite && sprite.frames && sprite.frames[0]) {
-    const i = Math.floor(e.animT * (sprite.fps || 6)) % sprite.frames.length;
+    const i = Math.floor(e.animT * (Number(sprite.fps) > 0 ? Number(sprite.fps) : 6)) % sprite.frames.length;
     const img = frameOf(sprite, i);
     const wantH = Math.max(34, e.h * 2);
     if (f.air) {

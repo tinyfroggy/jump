@@ -85,8 +85,14 @@ export function updateHostiles(world, dt) {
     const n = Math.max(1, Math.ceil(Math.hypot(o.vx, o.vy) * dt / SUBSTEP));
     for (let i = 0; i < n && !o.dead; i++) {
       const nx = o.x + o.vx * dt / n, ny = o.y + o.vy * dt / n;
-      if (world.level.isSolidAt(nx, ny) && !o.ghost) {
+      // Swept segment test, not a point sample at the substep end: a shot
+      // clipping a tile corner between samples must still hit it (P3-2 sibling).
+      const hit = !o.ghost && (typeof world.level.segmentHit === 'function'
+        ? world.level.segmentHit(o.x, o.y, nx, ny)
+        : (world.level.isSolidAt(nx, ny) ? { x: nx, y: ny } : null));
+      if (hit) {
         o.dead = true;
+        o.x = hit.x; o.y = hit.y;
         const cols = o.owner === 'enemy' ? (o.burstColors || ['#ff5fa0']) : ['#7fe8ff', '#fffbd5'];
         for (let k = 0; k < (o.burstColors ? 7 : 4); k++) {
           world.effects.particle(o.x, o.y, rand(-55, 55), rand(-55, 55), 0.24, cols[k % cols.length], 0);

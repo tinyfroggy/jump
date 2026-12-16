@@ -25,11 +25,13 @@ export const MODULE_TUNING = {
   ringRadius: 70,     // px: incoming deflectable shots inside this show a window ring (ring)
 };
 
-export const loadoutCost = list => list.reduce((s, id) => s + (MODULES[id] ? MODULES[id].cost : 0), 0);
+// Own-property lookups only (S5-6): '__proto__'/'constructor' are inherited values with
+// no cost, and must never read as a module (an undefined cost would make the sum NaN).
+export const loadoutCost = list => list.reduce((s, id) => s + (Object.hasOwn(MODULES, id) ? MODULES[id].cost : 0), 0);
 
 // Returns { ok, reason } for equipping `id` on top of `equipped`.
 export function canEquip(equipped, id, owned) {
-  if (!MODULES[id]) return { ok: false, reason: 'Unknown module' };
+  if (!Object.hasOwn(MODULES, id)) return { ok: false, reason: 'Unknown module' };
   if (!owned.includes(id)) return { ok: false, reason: 'Not found yet' };
   if (equipped.includes(id)) return { ok: false, reason: 'Already fitted' };
   const need = loadoutCost(equipped) + MODULES[id].cost;

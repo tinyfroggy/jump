@@ -15,22 +15,52 @@ import { ART, makeCanvas } from '../../core/art.js';
 import { ENV_OPTS } from '../../env/env.js';
 import * as B3 from '../b3/b3.js';
 import { ROOM_ART } from '../art/rooms/index.js';
-import { richGrid } from '../art/grid.js';
+import { richGrid, gridSignature, gridSnapshot, gridDirtyCells } from '../art/grid.js';
 import { HERO, FOES, BOSSES, PROPS, FRAMES, initActors } from '../art/actors.js';
 import '../art/actors/index.js';
 import { drawLayer, paintBlocks, reskinFrames, sceneryOf, heroRedrawn } from '../custom/art.js';
+import { makePlateCache, plateGet, plateSet, plateRemove, worksPlateBudget, PLATE_GLOBAL_BUDGET_BYTES, PLATE_PER_CACHE_BYTES } from '../art/plate-cache.js';
 
 // Rooms drawn by an art module (B6 is the lab's B3 boss chamber, mirrored).
 export const SCENES = Object.fromEntries(Object.entries(ROOM_ART).filter(([, m]) => m));
 
-const LOOK = { on: false, saved: null, terrain: new WeakMap(), hero: null, state: new Map() };
+// Plate caches are capped by estimated backing bytes, not by room count (R2-1): most rooms'
+// plates are ~1 MB, B1's ~15 MB, so a count cap of 4 evicted cheap plates and repainted on
+// every entry outside the last four rooms, while this budget keeps a whole district chain
+// (and backtracks within it) warm and bounds total plate memory; the budget also holds both
+// contrast variants of the largest room's terrain (~15 MB each). Entry count is a backstop
+// in case a canvas reports no size. The terrain/state caches share the one global Works
+// plate budget with the Astra intake/edge caches (js/works/art/plate-cache.js, R5-1), so
+// the four caches together stay under the 96 MiB global budget instead of four
+// independent 32 MiB budgets (96 MiB holds the measured ~72 MiB B1..B5 chain, R7-1).
+export const PLATE_BUDGET_BYTES = PLATE_PER_CACHE_BYTES;
+const LOOK = {
+  on: false, saved: null, hero: null,
+  terrain: makePlateCache(worksPlateBudget),
+  state: makePlateCache(worksPlateBudget),
+};
 
+// Swapping the ART table around a scene draw (per frame) must not re-enumerate it every
+// time: the [key, frames, …] entry list is computed once per frames object (stable in
+// practice — B3.sceneArt or a room's sceneArt()) and cached; per call only the displaced
+// ART values are saved (as a plain array, restored by index).
+const swapEntries = new WeakMap();
 function swapIn(frames) {
-  const saved = {};
-  for (const [k, v] of Object.entries(frames)) if (v && v.length) { saved[k] = ART[k]; ART[k] = v; }
-  return saved;
+  const cacheable = frames && (typeof frames === 'object' || typeof frames === 'function');
+  let entries = cacheable && swapEntries.get(frames);
+  if (!entries) {
+    entries = [];
+    for (const [k, v] of Object.entries(frames)) if (v && v.length) entries.push(k, v);
+    if (cacheable) swapEntries.set(frames, entries);
+  }
+  const prev = new Array(entries.length / 2);
+  for (let i = 0; i < entries.length; i += 2) { prev[i / 2] = ART[entries[i]]; ART[entries[i]] = entries[i + 1]; }
+  return { entries, prev };
 }
-function restore(saved) { for (const [k, v] of Object.entries(saved)) ART[k] = v; }
+function restore(saved) {
+  const { entries, prev } = saved;
+  for (let i = 0; i < entries.length; i += 2) ART[entries[i]] = prev[i / 2];
+}
 
 // Called at the top of every rendered frame: the Works' ART frames are in place exactly while the
 // frame being drawn is a Works frame. Returns the look for this frame, or null outside the Works.
@@ -56,15 +86,42 @@ function frameOf(world, cam) {
     view: { w: 480, h: 270 }, noHud: !!(typeof window !== 'undefined' && window.JUMP && window.JUMP.noHud),
   };
 }
-// A room's baked state (scene.bake), kept for the last 4 rooms and rebuilt if the options change.
+// The frame context for one rendered frame (F6): the renderer builds it once and passes it
+// to every drawScene* hook instead of each rebuilding frameOf + richGrid (4-5x per frame).
+export function sceneFrame(world, cam) { return frameOf(world, cam); }
+// A room's baked state (scene.bake), kept within the plate byte budget and rebuilt only if
+// an option a bake actually reads changes.
 function stateOf(scene, f) {
   if (!scene.bake) return null;
-  const key = `${f.id}|${f.opts.detail}|${f.opts.highContrast ? 1 : 0}|${f.opts.parallax}|${f.opts.reduceMotion ? 1 : 0}`;
-  let st = LOOK.state.get(key);
+  // The grid signature is in the key only for bakes that declare they read the
+  // live grid: a bake may read it (clamps, open-rect checks), so a shutter
+  // opening or a wall break must not reuse corners painted for the old grid.
+  // Scenes whose bake cannot read the live grid declare bakeGridSensitive: false
+  // (the Astra bake paints far/wall/span from the pen alone and clamps from the
+  // authored map; B6's bake ignores the frame) and keep their state across grid
+  // changes — keying them by the signature rebaked whole rooms on every wall
+  // break (R7-2). A scene that declares nothing keeps the old signature key.
+  // Room size is always keyed, so an editor resize never reuses a stale plate.
+  // Detail/parallax are keyed only for bakes that declare they read them (R4-5, the
+  // bakeReads sibling of terrainContrastSensitive): the district bake reads both, the
+  // Astra bake parallax only, B6's none — keying detail for the Astra bake rebaked its
+  // far/wall/span plates (~9 MiB in B1) on a toggle nothing in the bake reads, while the
+  // terrain plate (keyed separately below) still repaints where it reads detail. A scene
+  // that declares nothing keeps the old both-keyed behaviour. No bake reads reduceMotion
+  // (live hooks freeze their time) or highContrast (back() veils it live over the bake),
+  // so keying them rebaked whole rooms on every toggle in the settings menu (R2-2).
+  const reads = typeof scene.bakeReads === 'function' ? scene.bakeReads(f.id) : scene.bakeReads;
+  const detailKey = !reads || reads.includes('detail') ? f.opts.detail : '';
+  const parallaxKey = !reads || reads.includes('parallax') ? f.opts.parallax : '';
+  const gridSensitive = typeof scene.bakeGridSensitive === 'function'
+    ? scene.bakeGridSensitive(f.id) : scene.bakeGridSensitive !== false;
+  const sigKey = gridSensitive ? (f.grid?.sig ?? f.grid?.version ?? 0) : '';
+  const dims = f.level ? `${f.level.width}x${f.level.height}` : '';
+  const key = `${f.id}|${dims}|${sigKey}|${detailKey}|${parallaxKey}`;
+  let st = plateGet(LOOK.state, key);
   if (!st) {
     st = scene.bake(f);
-    LOOK.state.set(key, st);
-    while (LOOK.state.size > 4) LOOK.state.delete(LOOK.state.keys().next().value);
+    plateSet(LOOK.state, key, st);
   }
   return st;
 }
@@ -73,41 +130,148 @@ function stateOf(scene, f) {
 // space back layer after the terrain, and the foreground after every actor.
 // The art editor's layers (./custom-art.js): 'sky' after the sky (room() scenes draw it themselves,
 // between their sky and back wall), 'back' over the back wall, 'front' over everything.
-export function drawSceneBack(g, world, cam, scene) {
-  const f = frameOf(world, cam);
+export function drawSceneBack(g, world, cam, scene, frame = null) {
+  const f = frame || frameOf(world, cam);
   scene.back(g, f, stateOf(scene, f));
   if (!sceneryOf(f.id)) return;
   const t = f.opts.reduceMotion ? 0 : f.t;
   if (!scene.customSky) drawLayer(g, f.id, 'sky', cam, f.level, t, f.opts.parallax);
   drawLayer(g, f.id, 'back', cam, f.level, t, f.opts.parallax);
 }
-export function sceneTerrain(level, world, cam, scene) {
-  scene = scene || SCENES[level.def && level.def.id];
-  const f = world ? frameOf(world, cam) : { id: level.def.id, level, grid: richGrid(level), opts: ENV_OPTS, view: { w: 480, h: 270 } };
-  const key = `${f.grid.version}|${f.opts.highContrast ? 1 : 0}|${f.opts.detail}`;
-  let c = LOOK.terrain.get(level);
-  if (!c || c.key !== key) {
-    c = { key, canvas: paintBlocks(scene.terrain(f, stateOf(scene, f)), f.id, f.grid) };
-    LOOK.terrain.set(level, c);
-  }
-  return c.canvas;
+// Latest painted signature + grid snapshot per terrain base key (room + size +
+// opts + scenery tiles), for the patch path below. Only the key/snapshot are
+// kept, never the canvas: the previous plate is fetched from the terrain cache
+// by its key, so an evicted plate simply falls back to a full repaint.
+const terrainMemo = new Map();
+function haloCells(changed, cols, rows) {
+  const set = new Set();
+  for (const [c, r] of changed)
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+      const nc = c + dc, nr = r + dr;
+      if (nc >= 0 && nr >= 0 && nc < cols && nr < rows) set.add(nc + ',' + nr);
+    }
+  return [...set].map(s => s.split(',').map(Number));
 }
-export function drawSceneLight(g, world, cam, scene) {
+export function sceneTerrain(level, world, cam, scene, frame = null) {
+  scene = scene || SCENES[level.def && level.def.id];
+  const f = frame || (world ? frameOf(world, cam) : { id: level.def.id, level, grid: richGrid(level), opts: ENV_OPTS, view: { w: 480, h: 270 } });
+  // Keyed by room + grid signature + opts (not by level instance: a new level is built on
+  // every entry, so an instance key would repaint the whole room on every door crossing).
+  // The signature covers the live map (shutter/ladder flags) and broken cracked walls; the
+  // scenery tiles fingerprint covers custom blocks painted over the terrain.
+  // highContrast/detail are keyed only for scenes whose terrain reads them (R2-2: the Astra
+  // intake painter drops its detailed tiles under either; every other terrain painter, B6's
+  // included, ignores both, and contrast is veiled live in back()).
+  // On a signature change with a scene that can patch its terrain (the Astra
+  // painter), the previous plate is patched in place — only the dirty tiles
+  // (changed cells plus a one-tile halo — a tile's painting reads its
+  // neighbours) are repainted — and re-keyed to the new signature, instead of
+  // repainting the whole room in the reveal frame (R7-2). Grid changes in play
+  // are one-way (walls stay broken, shutters stay open), and the memo snapshot
+  // always describes what the canvas currently shows, so patching back (tools,
+  // editor play-tests) repaints the same dirty tiles again correctly.
+  const tiles = sceneryOf(f.id)?.tiles;
+  const contrast = scene && (typeof scene.terrainContrastSensitive === 'function' ? scene.terrainContrastSensitive(f.id) : scene.terrainContrastSensitive);
+  const sig = f.grid?.sig ?? gridSignature(f.level);
+  const baseKey = `${f.id}|${f.level.width}x${f.level.height}|${contrast ? `${f.opts.highContrast ? 1 : 0}|${f.opts.detail}` : ''}|${tiles ? JSON.stringify(tiles) : ''}`;
+  const key = `${baseKey}|${sig}`;
+  let c = plateGet(LOOK.terrain, key);
+  if (c) {
+    if (terrainMemo.get(baseKey)?.key !== key)
+      terrainMemo.set(baseKey, { key, snap: gridSnapshot(f.level) });
+    return c;
+  }
+  if (scene && typeof scene.terrainPatch === 'function') {
+    const prev = terrainMemo.get(baseKey);
+    if (prev && prev.key !== key) {
+      const prevCanvas = plateGet(LOOK.terrain, prev.key);
+      const dirty = prev.snap ? gridDirtyCells(prev.snap, f.level) : null;
+      if (prevCanvas && dirty && dirty.length && prevCanvas.getContext) {
+        plateRemove(LOOK.terrain, prev.key);
+        const cells = haloCells(dirty, f.grid.cols, f.grid.rows);
+        const painted = scene.terrainPatch(f, prevCanvas, cells) || cells;
+        paintBlocks(prevCanvas, f.id, f.grid, new Set(painted.map(([cc, rr]) => cc + ',' + rr)));
+        plateSet(LOOK.terrain, key, prevCanvas);
+        terrainMemo.set(baseKey, { key, snap: gridSnapshot(f.level) });
+        return prevCanvas;
+      }
+    }
+  }
+  c = paintBlocks(scene.terrain(f, stateOf(scene, f)), f.id, f.grid);
+  plateSet(LOOK.terrain, key, c);
+  terrainMemo.set(baseKey, { key, snap: gridSnapshot(f.level) });
+  return c;
+}
+export function drawSceneLight(g, world, cam, scene, frame = null) {
   scene = scene || SCENES[world.works.roomId];
   if (!scene || !scene.light) return;
-  const f = frameOf(world, cam);
+  const f = frame || frameOf(world, cam);
   scene.light(g, f, stateOf(scene, f));
 }
-export function drawSceneWorld(g, world, cam, scene) {
+export function drawSceneWorld(g, world, cam, scene, frame = null) {
   if (!scene || !scene.world) return;
-  const f = frameOf(world, cam);
+  const f = frame || frameOf(world, cam);
   scene.world(g, f, stateOf(scene, f));
 }
-export function drawSceneFront(g, world, cam, scene) {
+export function drawSceneFront(g, world, cam, scene, frame = null) {
   if (!scene) return;
-  const f = frameOf(world, cam);
+  const f = frame || frameOf(world, cam);
   if (scene.front) scene.front(g, f, stateOf(scene, f));
   if (sceneryOf(f.id)) drawLayer(g, f.id, 'front', cam, f.level, f.opts.reduceMotion ? 0 : f.t, f.opts.parallax);
+}
+
+// --- neighbour prefetch (R5-3) ------------------------------------------------------------------
+// Scene plates used to bake lazily on the first frame after entering a room: B1's
+// cold entry concentrated terrain+state+light painting (~40 MB) into one synchronous
+// draw (~172 ms in the QA perf run). The chapter env scenes prefetch neighbours in a
+// worker; the Works painters need a DOM canvas, so they cannot run there. Instead,
+// entering a room schedules an idle-time warm of its door neighbours' plates here:
+// the bake happens between frames while the player is in the previous room, and the
+// door crossing itself becomes a cache hit. Where idle scheduling does not exist
+// (Node tests, older Safari) nothing is scheduled and entry is exactly as before.
+//
+// The warmer itself is registered by js/works/run.js, which owns room building:
+// it builds the neighbour's level exactly as entry would (live map, broken-wall
+// flags), so the warmed plates land under the same cache keys entry will use.
+let plateWarmer = null;
+export function registerPlateWarmer(fn) { plateWarmer = fn; }
+const warmedPlates = new Map(); // warm key -> Date.now() of the warm (dedupe window)
+const WARM_SKIP_MS = 60000;
+function warmKey(id) {
+  const o = ENV_OPTS;
+  return `${id}|${o.detail}|${o.parallax}|${o.highContrast ? 1 : 0}`;
+}
+export function warmScenePlates(world, id) {
+  if (!plateWarmer || !SCENES[id]) return false;
+  const key = warmKey(id), at = warmedPlates.get(key);
+  if (at !== undefined && Date.now() - at < WARM_SKIP_MS) return true;
+  // Do not start a neighbour bake whose plates would push the shared budget over
+  // and evict the room the player is standing in.
+  if (worksPlateBudget.bytes > PLATE_GLOBAL_BUDGET_BYTES - 16 * 1024 * 1024) return false;
+  try { plateWarmer(world, id); } catch { return false; } // a failed warm must never break play
+  warmedPlates.set(key, Date.now());
+  return true;
+}
+export function scheduleNeighbourWarm(world) {
+  const run = world?.works;
+  if (!run?.info || typeof requestIdleCallback !== 'function') return;
+  const sourceId = run.roomId;
+  const neighbours = [...new Set(run.info.doors.map(d => d.to))].filter(id => SCENES[id] && id !== sourceId);
+  if (!neighbours.length) return;
+  const attempt = deadline => {
+    if (!world.works || world.works.roomId !== sourceId) return; // the player moved on
+    for (const id of neighbours) {
+      if (!deadline.didTimeout && deadline.timeRemaining() <= 0) {
+        // No idle time this pass: try again later instead of dropping the warm
+        // (a busy frame reports ~0 ms remaining; the timeout still forces a pass
+        // within 2 s, and warmed neighbours are deduped on the retry).
+        requestIdleCallback(attempt, { timeout: 2000 });
+        return;
+      }
+      warmScenePlates(world, id);
+    }
+  };
+  requestIdleCallback(attempt, { timeout: 2000 });
 }
 // Gates and spikes in a scene room are drawn with the room's frames (B3's in B6).
 export function withSceneArt(fn, scene) {

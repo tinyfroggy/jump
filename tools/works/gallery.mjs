@@ -24,7 +24,10 @@
 // sections, the B and C districts, the bosses and the ending, are collapsed and load on open).
 import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { chromium, openPage, ready, BASE, DIST, out } from './browser-kit.mjs';
+import { chromium, openPage, ready, BASE, DIST, out, ROOT } from './browser-kit.mjs';
+import { guardCli } from './cli.mjs';
+
+guardCli('gallery', ROOT);
 import { recordWorks, installWorksReplay, ACTIONS } from './replay.mjs';
 import { CLIPS } from './clip-scripts.mjs';
 import { MAPS, DOOR_TABLE } from '../../js/works/room-maps.js';
@@ -32,13 +35,51 @@ import { ROOMS, ROOM_ORDER } from '../../js/works/rooms.js';
 import { RECTS, CW, CH, roomBox, DISTRICTS } from '../../js/works/world/layout.js';
 
 const args = process.argv.slice(2);
+// --only=value reaches the spaced form (D5-14), never silently all groups.
+for (let i = args.length - 1; i >= 0; i--) {
+  const a = args[i];
+  if (a.startsWith('--only=')) args.splice(i, 1, '--only', a.slice('--only='.length));
+}
 const opt = k => { const i = args.indexOf(`--${k}`); return i < 0 ? null : (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true); };
-const ONLY = opt('only') ? String(opt('only')).split(',') : ['rooms', 'menus', 'play'];
+// Unknown flags and stray positionals are a usage error before any browser
+// launch (D6-3 sibling).
+let onlySeen = false;
+for (let i = 0; i < args.length; i++) {
+  const a = args[i];
+  if (a === '--only') {
+    if (onlySeen) {
+      console.error('gallery: --only given more than once (usage: gallery [--only rooms,menus,play] [--html-only])');
+      process.exit(2);
+    }
+    onlySeen = true;
+    i++; continue;
+  }
+  if (a === '--html-only') continue;
+  console.error(`gallery: unknown option "${a}" (usage: gallery [--only rooms,menus,play] [--html-only])`);
+  process.exit(2);
+}
+// A valueless --only used to become the group "true": nothing matched, zero
+// shots were taken and the run still succeeded (D4-12).
+if (opt('only') === true) { console.error('gallery: --only needs a value (for example --only rooms,menus,play)'); process.exit(1); }
+const ONLY = opt('only') ? String(opt('only')).split(',').map(s => s.trim()).filter(Boolean) : ['rooms', 'menus', 'play'];
+// An empty selection (`--only ,`) shot nothing and exited 0 (D5-10).
+if (opt('only') !== null && opt('only') !== true && !ONLY.length) {
+  console.error('gallery: --only needs at least one group (rooms, menus, play)');
+  process.exit(1);
+}
+for (const g of ONLY) if (!['rooms', 'menus', 'play'].includes(g)) {
+  console.error(`gallery: --only "${g}" is not a group (groups: rooms, menus, play)`);
+  process.exit(1);
+}
 const GAL = out('gallery'), IMG = join(GAL, 'img');
 const VIEW = { width: 1440, height: 810 };
 const T = 16;
 const shotsPath = join(GAL, 'shots.json');
-const shots = existsSync(shotsPath) ? JSON.parse(readFileSync(shotsPath, 'utf8')).shots.filter(s => !ONLY.includes(s.group)) : [];
+let shots = [];
+if (existsSync(shotsPath)) {
+  try { shots = JSON.parse(readFileSync(shotsPath, 'utf8')).shots.filter(s => !ONLY.includes(s.group)); }
+  catch (e) { console.error(`gallery: dist/works/gallery/shots.json is not valid JSON (${e.message}); fix it or delete it and re-run`); process.exit(1); }
+}
 const problems = [];
 const save = (group, file, buf, meta) => {
   const p = join(IMG, file);
@@ -170,6 +211,24 @@ async function titleShot(page, file, title, caption, extra = {}) {
 // A scene page fades in over 0.6 s counted from the first frame that draws it (render.js pageAge);
 // in manual mode nothing draws on its own, so draw once, let the fade run, then shoot.
 const settleScene = page => page.evaluate(() => { window.JUMP.renderView(); window.JUMP.advance(100); });
+// Works UI + pause-menu state, for sequencing by state instead of by fixed press counts (D6-1).
+const worksState = page => page.evaluate(async () => {
+  const run = window.JUMP.world.works, ui = run && run.ui;
+  let done = true;
+  if (ui && (ui.kind === 'scene' || ui.kind === 'dialog')) { const m = await import('/js/works/run.js'); done = m.typeDone(ui); }
+  return { kind: ui && ui.kind, page: ui && ui.page, done, menuOpen: window.JUMP.menu.open, screen: window.JUMP.menu.screen };
+});
+// A press while the typewriter is still typing only shows the whole page; the
+// press after that pages on. Finish the current page's text, never paging past it.
+const finishTyping = async page => {
+  for (let i = 0; i < 4; i++) { const s = await worksState(page); if (!s.kind || s.done) return s; await press(page, 'Enter', 6); }
+  return worksState(page);
+};
+// Press until no Works UI is open (finish typing counts as one of the presses).
+const closeWorksUi = async page => {
+  for (let i = 0; i < 6; i++) { const s = await worksState(page); if (!s.kind) return s; await press(page, 'Enter', 6); }
+  return worksState(page);
+};
 const inGame = async (page, file, title, caption, extra = {}) => { await page.evaluate(() => window.JUMP.renderView()); save('menus', file, await grab(page), { title, caption, spoiler: false, ...extra }); };
 
 // Hero next to an entity of the current room (entity glyph), facing it.
@@ -200,15 +259,25 @@ async function captureMenus() {
     await titleShot(page, 'menus/01-title.png', 'Title (no save)', 'First start: New Game, Training, Settings, Credits');
     await pick(page, 'New Game'); await press(page, 'Enter', 30); // a Works screen ignores input for its first 0.12 s
     await settleScene(page);
+    await finishTyping(page); // page 1 fully shown (the opening Enter only opened the scene)
     await inGame(page, 'menus/10-scene-awakening-1.png', 'Scene: Awakening, page 1', 'New Game opens the awakening scene (Enter / A pages it)');
-    await press(page, 'Enter', 30);
+    await press(page, 'Enter', 30); // page 1 is fully shown, so this pages on
     await settleScene(page);
+    await finishTyping(page);
     await inGame(page, 'menus/11-scene-awakening-2.png', 'Scene: Awakening, page 2', 'Second and last page');
-    await press(page, 'Enter', 4);
+    // The last page's Enter first finishes its text; press until the scene is really closed
+    // (a fixed one Enter left it open, so the district shot was the scene and Escape closed
+    // the scene instead of opening pause — D6-1).
+    const closed = await closeWorksUi(page);
+    if (closed.kind) throw new Error(`gallery: awakening scene did not close (ui ${closed.kind} page ${closed.page})`);
     await step(page, 80);
     await inGame(page, 'menus/12-district-card.png', 'District card: The Intake', 'Entering a district for the first time: its card over the first room');
     await step(page, 400);
-    await press(page, 'Escape', 4);
+    // Escape opens pause only when no Works UI is active (js/main.js): confirm it opened
+    // before shooting/picking, retrying the press if a UI screen took the first one (D6-1).
+    for (let i = 0; i < 3; i++) { const s = await worksState(page); if (s.menuOpen && s.screen === 'main') break; await press(page, 'Escape', 4); }
+    const paused = await worksState(page);
+    if (!paused.menuOpen || paused.screen !== 'main') throw new Error(`gallery: pause menu did not open (menu open=${paused.menuOpen} screen=${paused.screen} ui=${paused.kind})`);
     await inGame(page, 'menus/20-pause.png', 'Pause menu', 'Esc / Start in play');
     await pick(page, 'Map'); await press(page, 'Enter', 6);
     await inGame(page, 'menus/21-map-first-room.png', 'Map: first room', 'The map after waking: one room, its unexplored exit');

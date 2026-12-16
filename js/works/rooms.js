@@ -56,12 +56,12 @@ const META = {
 
 // The room editor's additions (./custom.js): new rooms, and new params for repainted shipped rooms.
 for (const id of customRoomIds()) if (!META[id]) {
-  const c = CUSTOM.rooms[id];
+  const c = (CUSTOM.rooms && CUSTOM.rooms[id]) || {};
   META[id] = { name: c.name || id, custom: true, ...(c.params ? { params: c.params } : {}), ...(c.entries ? { entries: c.entries } : {}), ...(c.cond ? { cond: c.cond } : {}),
     ...(Array.isArray(c.traps) && c.traps.length ? { traps: c.traps } : {}),
     ...(GAME_BOSSES.includes(c.boss) ? { boss: c.boss } : {}) };
 }
-for (const [id, o] of Object.entries(CUSTOM.overrides)) if (META[id] && o && o.params) META[id] = { ...META[id], params: o.params };
+for (const [id, o] of Object.entries(CUSTOM.overrides && typeof CUSTOM.overrides === 'object' ? CUSTOM.overrides : {})) if (META[id] && o && o.params) META[id] = { ...META[id], params: o.params };
 
 // The save flag set when a room's boss is beaten. A shipped room keeps the old 'boss:<name>'; a new
 // room holding a game boss gets its own 'boss:<name>@<room>', so the two never stand in for each other.
@@ -79,8 +79,8 @@ export const ROOM_ORDER = Object.keys(META);
 // The maps: The Unending Works ('main') and the editors' separate maps (js/works/custom/custom.js), each
 // with its start room and its rooms. A run plays one map; its rooms are the only ones it can save.
 export const WORLDS = { [MAIN_WORLD]: { id: MAIN_WORLD, name: 'The Unending Works', start: START_ROOM, rooms: ROOM_ORDER.filter(id => worldOf(id) === MAIN_WORLD) } };
-for (const w of customWorlds()) if (ROOMS[w.start]) WORLDS[w.id] = { ...w, rooms: ROOM_ORDER.filter(id => worldOf(id) === w.id) };
-export const worldIdOf = w => (WORLDS[w] ? w : MAIN_WORLD);
+for (const w of customWorlds()) if (Object.hasOwn(ROOMS, w.start)) WORLDS[w.id] = { ...w, rooms: ROOM_ORDER.filter(id => worldOf(id) === w.id) };
+export const worldIdOf = w => (Object.hasOwn(WORLDS, w) ? w : MAIN_WORLD);
 
 // Rooms with a rest (an 'r' in the map). Read from the maps so authoring can never desync.
 export const REST_ROOMS = ROOM_ORDER.filter(id => MAPS[id] && MAPS[id].some(l => l.includes('r')));

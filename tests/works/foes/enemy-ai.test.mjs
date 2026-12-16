@@ -8,6 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { worksSim, col, FEET } from '../../support/works-kit.mjs';
+import { createEnemy, pushEnemy } from '../../../js/entities/enemy.js';
 import { ROOMS } from '../../../js/works/rooms.js';
 import { RECTS } from '../../../js/works/world/layout.js';
 
@@ -89,6 +90,22 @@ const rooms = {
   ZAI18: hall('d', 44, 15),
   // Solid floor flowing into a one-way plank run at the same height (cols14-17): touching segments.
   ZAI19: hall('d', 8, 15, g => { for (let c = 14; c <= 17; c++) g[16][c] = '='; }),
+  // Salvager standing on a one-way plank ledge (row 12, cols 18-34) above the floor (B5's lower foe).
+  ZAI20: hall('c', 26, 11, g => { for (let c = 18; c <= 34; c++) g[12][c] = '='; }),
+  // QA W2-2 (B5): a short plank (row 12, cols 21-30, west edge x336) over a bottomless pit
+  // (row 16 open cols18-34). The player stands on a higher plank to the west (row 9,
+  // cols 14-19): the salvager lunges west at her and the plank ends mid-lunge.
+  ZAI21: hall('c', 26, 11, g => {
+    for (let c = 21; c <= 30; c++) g[12][c] = '=';
+    for (let c = 14; c <= 19; c++) g[9][c] = '=';
+    for (let c = 18; c <= 34; c++) g[16][c] = '.';
+  }),
+  // Piston (charger) standing on a long one-way plank (row 12, cols 10-45).
+  ZAI22: hall('p', 30, 11, g => { for (let c = 10; c <= 45; c++) g[12][c] = '='; }),
+  // QA W4-1: a WIDE hazard strip in shipped form — slag row 15 over solid row 16 (as in A8/B14),
+  // cols 25-40, and the same strip as floor spikes. Tests place ground foes INSIDE the strip.
+  ZAI23: hall('c', 10, 15, g => { for (let c = 25; c <= 40; c++) g[15][c] = '~'; }),
+  ZAI24: hall('c', 10, 15, g => { for (let c = 25; c <= 40; c++) g[15][c] = '^'; }),
 };
 let cell = 3000;
 for (const [id, map] of Object.entries(rooms)) {
@@ -672,4 +689,213 @@ test('ai nav: touching same-height segments (solid into plank) connect — the h
   assert.ok(step, 'a nav route exists across the solid/plank seam');
   const { out } = trace(s, e, 900);
   assert.ok(out.some(t => t.x > 18 * TILE - e.w && t.y + e.h === FEET), 'it walked across the plank seam onto the far floor');
+});
+
+// QA (T2): every Salvager hit on the sword-only route came from its chase WALK, never the lunge:
+// in chase it kept advancing inside lunge range (cooldown running) and simply walked into a
+// standing player, so the telegraphed windup was not the threat. Inside .atkMin it now holds
+// or gives ground instead; contact still hurts, but the lunge is what closes the distance.
+test('salvager: chasing, it never walks into a standing player — only the telegraphed lunge closes in', () => {
+  reseed();
+  const s = worksSim('ZAI15'); s.idle();
+  const e = foeOf(s, 'wk_salvager');
+  s.at(30);
+  const gap = () => Math.abs((s.p.x + s.p.w / 2) - (e.x + e.w / 2));
+  // Bodies touch at a centre gap under (her width + its width) / 2.
+  const touch = (s.p.w + e.w) / 2;
+  let chased = 0, lunges = 0, walkedIn = 0, last = e.state;
+  for (let i = 0; i < 1800; i++) {
+    s.p.invulnT = 999;
+    s.step(1);
+    if (e.state === 'chase') {
+      chased++;
+      if (gap() < touch) walkedIn++;
+    }
+    if (e.state === 'charge' && last !== 'charge') lunges++;
+    last = e.state;
+  }
+  assert.ok(chased > 60, `it hunted her (${chased} chase steps)`);
+  assert.equal(walkedIn, 0, `chase steps with its body inside hers: ${walkedIn}`);
+  assert.ok(lunges >= 2, `it keeps lunging at her (${lunges} lunges)`);
+});
+
+// QA (T2): blockedAhead read only solid tiles as floor, so a Salvager on a one-way plank ledge
+// saw a drop on both sides and stood frozen (B5's lower foe, parked on the player's landing).
+test('salvager: on a plank ledge it patrols and paces the planks instead of standing frozen', () => {
+  reseed();
+  const s = worksSim('ZAI20'); s.idle();
+  const e = foeOf(s, 'wk_salvager');
+  const unseen = trace(s, e, 600);
+  assert.ok(unseen.span > 40, `it patrols the plank ledge unseen (span ${unseen.span.toFixed(0)} px)`);
+  s.at(26); // on the floor right below it, in sight: it hunts (a nav drop) or paces, but it moves
+  const seen = trace(s, e, 900);
+  assert.ok(seen.out.some(t => t.state === 'chase' || t.state === 'alert'), 'it spotted her');
+  assert.ok(seen.span > 40, `it paces or hunts across the planks, never a statue (span ${seen.span.toFixed(0)} px)`);
+});
+
+// QA W3-1: a salvager that patrols into a wall/ledge flipped its direction in the ledge branch
+// and then AGAIN at mid-pause, pointing back into the obstacle — a zero-progress pause/walk
+// cycle that froze it at the boundary forever (until the player came into sight).
+test('salvager: patrolling into a wall it pauses, turns and walks away — never frozen at the boundary (W3-1)', () => {
+  reseed();
+  const s = worksSim('ZF'); s.idle();
+  s.world.enemies.length = 0;
+  const e = createEnemy({ kind: 'wk_salvager', x: col(5), bottom: FEET });
+  s.world.enemies.push(e); e.worksKey = null;
+  s.place(col(56)); // far east, well outside its 300 px sight while it patrols the west end
+  // Walk west to the wall (col 1): e.x bottoms out at one tile in.
+  let reachedWall = false;
+  for (let i = 0; i < 1200 && !reachedWall; i++) {
+    s.p.invulnT = 999; s.place(col(56)); s.step(1);
+    reachedWall = e.x <= TILE + 1;
+  }
+  assert.ok(reachedWall, `it patrolled west to the wall (x ${e.x.toFixed(1)})`);
+  assert.equal(e.state, 'patrol', 'still patrolling with the player out of sight');
+  const wallX = e.x;
+  let maxX = e.x;
+  for (let i = 0; i < 600; i++) {
+    s.p.invulnT = 999; s.place(col(56)); s.step(1);
+    maxX = Math.max(maxX, e.x);
+  }
+  assert.ok(maxX - wallX > 30, `after the wall it turned and walked away (wall x ${wallX.toFixed(1)} -> max x ${maxX.toFixed(1)} in 5 s)`);
+  assert.equal(e.dead, false);
+  // And it keeps patrolling (not a one-off): over the next 10 s it covers ground again.
+  let lo = e.x, hi = e.x;
+  for (let i = 0; i < 1200; i++) {
+    s.p.invulnT = 999; s.place(col(56)); s.step(1);
+    lo = Math.min(lo, e.x); hi = Math.max(hi, e.x);
+  }
+  assert.ok(hi - lo > 40, `it keeps patrolling the west end (span ${(hi - lo).toFixed(0)} px in 10 s)`);
+});
+
+// QA W2-2: in B5 a salvager lunging west on a short plank reached the plank's end mid-charge,
+// switched to recover keeping its full lunge velocity, braked too late, sailed off the edge
+// into the bottomless drain and died permanently without the player ever hitting it.
+test('salvager: a lunge that reaches the plank end stops dead — it never carries off the edge into the pit', () => {
+  reseed();
+  const s = worksSim('ZAI21'); s.idle();
+  const e = foeOf(s, 'wk_salvager');
+  const PLANK_WEST = 21 * TILE; // 336
+  let lunged = false, minX = Infinity;
+  for (let i = 0; i < 1800; i++) {
+    // Pinned player on the higher west plank, in sight, never attacking.
+    s.place(col(19), 9 * TILE); s.p.grounded = false; s.p.invulnT = 999;
+    s.step(1);
+    if (e.state === 'charge') lunged = true;
+    minX = Math.min(minX, e.x);
+    assert.equal(e.dead, false, `the salvager died (step ${i}, state ${e.state}, x ${e.x.toFixed(0)})`);
+    assert.ok(e.x >= PLANK_WEST - 1, `the salvager crossed the plank's west edge (x ${e.x.toFixed(1)}, step ${i})`);
+  }
+  assert.ok(lunged, 'it actually lunged at her (charge state seen)');
+  assert.ok(minX < PLANK_WEST + 40, `the lunge carried it up to the edge (min x ${minX.toFixed(0)})`);
+});
+
+// Sibling of W2-2's floor rule: the piston charger's ledge check read only solid tiles as
+// floor, so on a one-way plank every charge was cancelled on its first frame (vx=0, stun)
+// and the piston could never charge from a plank at all.
+test('piston: on a one-way plank it winds up and really charges toward the hero', () => {
+  reseed();
+  const s = worksSim('ZAI22'); s.idle();
+  const e = foeOf(s, 'wk_piston');
+  assert.equal(e.y + e.h, 12 * TILE, 'the piston starts standing on the plank');
+  let charged = false, minDx = 0, xAtCharge = null;
+  for (let i = 0; i < 900; i++) {
+    s.place(col(20), 12 * TILE); s.p.grounded = false; s.p.invulnT = 999;
+    s.step(1);
+    if (e.state === 'charge') {
+      charged = true;
+      if (xAtCharge === null) xAtCharge = e.x;
+      minDx = Math.min(minDx, e.x - xAtCharge);
+    }
+    assert.equal(e.dead, false);
+  }
+  assert.ok(charged, 'it entered its charge on the plank');
+  assert.ok(minDx < -40, `the charge actually travelled toward her on the plank (${minDx.toFixed(0)} px)`);
+});
+
+// QA W4-1: a ground foe KNOCKED into a slag/spike strip (or placed in one) froze there forever:
+// the hazard probe ahead read "blocked" in BOTH directions once inside, pinning patrol/chase/watch
+// velocity to 0. It must walk back out (or at minimum keep moving) instead of standing in the
+// hazard alive forever. Approaching a strip from SAFE ground must still turn at its edge
+// (pinned by the ZAI7/ZAI11/ZAI17 tests above).
+test('ground foes inside a slag/spike strip walk out instead of freezing there forever (W4-1)', () => {
+  reseed();
+  const STRIP = [25 * TILE, 41 * TILE]; // cols 25..40
+  const runCase = (room, kind, exits) => {
+    const s = worksSim(room); s.idle();
+    s.world.enemies.length = 0;
+    const e = createEnemy({ kind, x: col(32), bottom: FEET });
+    s.world.enemies.push(e); e.worksKey = null;
+    let minX = e.x, maxX = e.x;
+    for (let i = 0; i < 1200; i++) {
+      s.p.x = col(10) - s.p.w / 2; s.p.y = FEET - s.p.h; s.p.vx = 0; s.p.vy = 0; s.p.invulnT = 999;
+      s.step(1);
+      minX = Math.min(minX, e.x); maxX = Math.max(maxX, e.x);
+      assert.equal(e.dead, false, `${kind} in ${room} died at step ${i}`);
+    }
+    const span = maxX - minX, c0 = e.x + e.w / 2;
+    assert.ok(span > 80, `${kind} in ${room} is not frozen (span ${span.toFixed(0)} px over 10 s)`);
+    if (exits) assert.ok(c0 < STRIP[0] || c0 > STRIP[1], `${kind} in ${room} walked out of the strip (end centre x ${c0.toFixed(0)})`);
+    return { s, e };
+  };
+  runCase('ZAI23', 'wk_salvager', true);
+  runCase('ZAI23', 'wk_piston', true);
+  runCase('ZAI23', 'wk_choir', true);
+  runCase('ZAI23', 'wk_hound', false); // leash-paced: kept moving across the strip is the contract
+  runCase('ZAI23', 'wk_censer', false);
+  runCase('ZAI24', 'wk_salvager', true);
+  runCase('ZAI24', 'wk_hound', false);
+  // Natural trigger: a blast-scale shove eastward carries a salvager into the slag; the player
+  // stands west of the strip, so it must walk back out the way it came.
+  const s = worksSim('ZAI23'); s.idle();
+  s.world.enemies.length = 0;
+  const e = createEnemy({ kind: 'wk_salvager', x: col(22), bottom: FEET });
+  s.world.enemies.push(e); e.worksKey = null;
+  s.step(30);
+  pushEnemy(e, 260, -60);
+  let entered = false;
+  for (let i = 0; i < 1200; i++) {
+    s.p.x = col(8) - s.p.w / 2; s.p.y = FEET - s.p.h; s.p.vx = 0; s.p.vy = 0; s.p.invulnT = 999;
+    s.step(1);
+    const cc = e.x + e.w / 2;
+    if (cc >= STRIP[0] && cc <= STRIP[1]) entered = true;
+  }
+  assert.ok(entered, 'the shove really carried it into the slag strip');
+  assert.ok(e.x + e.w / 2 < STRIP[0], `it walked back out west (end centre x ${(e.x + e.w / 2).toFixed(0)})`);
+});
+
+// QA W4-2: re-claiming a held token under a DIFFERENT kind mutated the token's kind with no cap
+// check for the new kind (2 melee + 3 ranged holders, one melee holder re-claiming 'ranged'
+// produced 4 ranged holders over the cap of 3). A kind change must be cap-checked like a fresh
+// claim; a same-kind re-claim (the Bulwark's every-frame refresh) must still just refresh.
+test('ai tokens: re-claiming under a different kind is cap-checked (W4-2)', () => {
+  const world = { t: 0, level: {}, levelId: 'fake-w42', enemies: [], player: null };
+  const mk = () => ({ dead: false, x: 0, y: 0, w: 10, h: 10 });
+  const [a, b, c, d, f] = [mk(), mk(), mk(), mk(), mk()];
+  assert.equal(claimAttackToken(world, a, 'melee', 100), true);
+  assert.equal(claimAttackToken(world, b, 'melee', 100), true);
+  assert.equal(claimAttackToken(world, c, 'ranged', 100), true);
+  assert.equal(claimAttackToken(world, d, 'ranged', 100), true);
+  assert.equal(claimAttackToken(world, f, 'ranged', 100), true);
+  assert.equal(attackTokenCount(world, 'melee'), 2);
+  assert.equal(attackTokenCount(world, 'ranged'), 3);
+  // Same-kind refresh still works and changes no counts.
+  assert.equal(claimAttackToken(world, a, 'melee', 100), true, 'same-kind re-claim refreshes');
+  assert.equal(attackTokenCount(world, 'melee'), 2);
+  // Kind change into a FULL pool is refused and leaves the held melee token intact.
+  assert.equal(claimAttackToken(world, a, 'ranged', 100), false, 'kind change into a full ranged pool is refused');
+  assert.equal(attackTokenCount(world, 'melee'), 2, 'the melee token is still held');
+  assert.equal(attackTokenCount(world, 'ranged'), 3, 'the ranged cap still holds');
+  assert.equal(hasAttackToken(world, a), true);
+  // Once a ranged slot frees, the same kind change succeeds.
+  releaseAttackToken(world, c);
+  assert.equal(claimAttackToken(world, a, 'ranged', 100), true, 'kind change succeeds when a slot is free');
+  assert.equal(attackTokenCount(world, 'melee'), 1);
+  assert.equal(attackTokenCount(world, 'ranged'), 3);
+  // And the reverse direction is capped too: b (melee) cannot become a second... melee is 1/2
+  // after a leaves, so fill it first, then c (now tokenless after release) joining melee is fine,
+  // while a switching back to melee while full is refused.
+  assert.equal(claimAttackToken(world, c, 'melee', 100), true);
+  assert.equal(claimAttackToken(world, a, 'melee', 100), false, 'switching back into a full melee pool is refused');
+  assert.equal(attackTokenCount(world, 'ranged'), 3);
 });

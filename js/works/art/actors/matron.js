@@ -3,11 +3,12 @@
 // red thread on a harness, a hooded gaunt face with one brass button eye sewn on, a pincushion heart
 // bristling with pins, a patched skirt hemmed with pins, a long needle in one hand and the thread in
 // two hooked hands. Drawn facing right (flipped to face left), 150 x 128, feet at (62, 124).
-// Frames bake lazily (one sprite takes a few ms) and warm up one per drawn frame, so entering the
-// loft never stalls. Also draws the telegraphs (renderFx) and the needles she throws.
+// Frames bake lazily and warm up in idle time (warm.js, R7-3), never on the drawn frame, so
+// entering the loft never stalls. Also draws the telegraphs (renderFx) and the needles she throws.
 import { BOSSES, FRAMES, onInit } from '../actors.js';
 import { put, flashed } from './kit.js';
 import { px, bake, ink, gold, milk, fire, IRON, BRASS, CRIM, SKIN, WOOD, TEAL, VIOL, NIGHT, BONE, FIRE, ICE } from './kit2.js';
+import { makeFrameWarmer } from './warm.js';
 import { renderFx, poseOf } from '../../bosses/matron.js';
 import { ENV_OPTS } from '../../../env/env.js';
 
@@ -196,7 +197,6 @@ function needle(i, ramp, trail) {
 const cache = new Map();
 const WARM = [];
 for (const s of STATES) for (let i = 0; i < 8; i++) WARM.push([s, i]);
-let warmed = 0;
 function frame(s, i, hit) {
   const k = s + i;
   let f = cache.get(k);
@@ -205,6 +205,8 @@ function frame(s, i, hit) {
   if (!f.hit) f.hit = bake(flashed(f.b));
   return f.hit;
 }
+// Remaining frames bake in idle time, never on the drawn frame (R7-3).
+const warmer = makeFrameWarmer(WARM, (s, i) => frame(s, i));
 
 onInit(() => {
   FRAMES.wk_mt_needle = [0, 1, 2, 3].map(i => bake(needle(i, IRON, [THREAD[3], THREAD[4]])));
@@ -214,8 +216,7 @@ onInit(() => {
 BOSSES.matron = (g, world, st, t) => {
   if (!st || !st.A) return false;
   t = world.t || t || 0;
-  // One more frame baked per drawn frame until every pose is ready.
-  if (warmed < WARM.length) { frame(...WARM[warmed]); warmed++; }
+  warmer.schedule();
   const calm = !!ENV_OPTS.reduceFlashes;
   renderFx(g, world, st, 'under');
   const { pose, i } = poseOf(st, t);

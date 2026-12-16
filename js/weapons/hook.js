@@ -21,11 +21,14 @@ function snapToAnchor(level, p, anchor) {
 
 function climbLip(level, p, side) {
   if (!side || !level.rectHitsSolid(p.x + side, p.y, p.w, p.h)) return;
+  // Climbing onto the ledge is local up: world-up normally, world-down under
+  // flipped gravity (onto the underside of a ceiling-side ledge).
+  const gs = p.gravSign === -1 ? -1 : 1;
   for (let k = 1; k <= TUNING.lipReach; k++) {
-    if (level.rectHitsSolid(p.x, p.y - k, p.w, p.h)) return;
+    if (level.rectHitsSolid(p.x, p.y - gs * k, p.w, p.h)) return;
     const x = p.x + side * TUNING.lipStep;
-    if (!level.rectHitsSolid(x, p.y - k, p.w, p.h)) {
-      p.y -= k;
+    if (!level.rectHitsSolid(x, p.y - gs * k, p.w, p.h)) {
+      p.y -= gs * k;
       p.x = x;
       return;
     }
@@ -50,7 +53,10 @@ function createPull(st) {
       if (p.bufferT > 0) {
         p.ability = null;
         dropHook(st);
-        p.vy = Math.min(p.vy, -MOVE.jumpV * TUNING.slingshot);
+        // Slingshot away from the gravity ground (local up): world-up normally,
+        // world-down toward/away from the ceiling when gravity is flipped.
+        const gs = p.gravSign === -1 ? -1 : 1;
+        p.vy = gs * Math.min(p.vy * gs, -MOVE.jumpV * TUNING.slingshot);
         p.bufferT = 0;
         return false;
       }
@@ -101,7 +107,12 @@ function fly(world, st, dt) {
   const h = st.hook, n = Math.ceil(Math.hypot(h.vx, h.vy) * dt / TUNING.substep);
   for (let i = 0; i < n; i++) {
     const nx = h.x + h.vx * dt / n, ny = h.y + h.vy * dt / n;
-    if (world.level.isSolidAt(nx, ny)) { latch(world, st, h.x, h.y); return; }
+    // Swept segment test, not a point sample at the substep end: aiming
+    // exactly at a ledge corner must latch it (P3-2).
+    const hit = typeof world.level.segmentHit === 'function'
+      ? world.level.segmentHit(h.x, h.y, nx, ny)
+      : (world.level.isSolidAt(nx, ny) ? { x: nx, y: ny } : null);
+    if (hit) { latch(world, st, hit.x, hit.y); return; }
     h.x = nx;
     h.y = ny;
     const e = enemyAt(world, h.x, h.y, TUNING.grabPad);
@@ -122,6 +133,10 @@ function fly(world, st, dt) {
     if (e) {
       h.state = 'grab';
       h.target = e;
+      h.reelT = 0;
+      h.reelStuck = 0;
+      h.lastX = e.x;
+      h.lastY = e.y;
       e.grabbed = true;
       e.hurtT = TUNING.grabFlash;
       play('hookGrab');
@@ -141,10 +156,24 @@ function retract(world, st, dt) {
   h.ang = Math.atan2(-d.y, -d.x);
 }
 
-function reelEnemy(world, st) {
+function reelEnemy(world, st, dt) {
   const h = st.hook, e = h.target, ec = center(e), c = center(world.player);
   const d = norm(c.x - ec.x, c.y - ec.y);
-  if (d.len < TUNING.dropDist || e.dead) {
+  // Like the player pull (createPull), a reel that stops making progress ends:
+  // an enemy reeled into a wall face rests flush while moveBody zeroes the
+  // blocked axis, and without a limit it stayed pinned (and stun-locked) for as
+  // long as the player held the hook (P6-2). The stuck count measures how far
+  // the enemy actually moved since the last reel step against full reel speed;
+  // the total-time cap also ends a grab the player keeps alive by kiting away,
+  // which would otherwise drag the enemy across a whole room.
+  h.reelT = (h.reelT || 0) + (dt || 0);
+  if (dt > 0 && h.lastX !== undefined) {
+    const moved = Math.hypot(e.x - h.lastX, e.y - h.lastY);
+    h.reelStuck = moved < TUNING.pullEnemy * dt * TUNING.stuckRatio ? (h.reelStuck || 0) + 1 : 0;
+  }
+  h.lastX = e.x;
+  h.lastY = e.y;
+  if (d.len < TUNING.dropDist || e.dead || h.reelT > TUNING.maxReelTime || h.reelStuck >= TUNING.reelStuckFrames) {
     e.grabbed = false;
     e.stunT = TUNING.dropStun;
     e.vx = d.x * TUNING.dropToss;
@@ -195,7 +224,7 @@ export default {
     if (!st.hook) return;
     if (st.hook.state === 'fly') fly(world, st, dt);
     else if (st.hook.state === 'retract') retract(world, st, dt);
-    else if (st.hook.state === 'grab') reelEnemy(world, st);
+    else if (st.hook.state === 'grab') reelEnemy(world, st, dt);
   },
   renderWorld(g, world, st, view) {
     if (!st.hook) return;

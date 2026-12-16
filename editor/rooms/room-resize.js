@@ -9,7 +9,7 @@
 // Shrinking only cuts the map; plain air on the new right or bottom edge becomes rock, so the
 // room keeps a border, and anything else on that edge is kept as it was.
 import { CW, CH } from '../../js/works/world/layout.js';
-import { wallBetween } from './room-move.js';
+import { wallBetween, worldOfRoomId } from './room-move.js';
 
 export const TILE = 16; // room pixels per tile (the editor's T)
 export const MIN_SCREENS = 1, MAX_SCREENS = 6;
@@ -101,7 +101,9 @@ export function resizeWhy(data, shipped, id, newW, newH) {
     return `A room can be ${MIN_SCREENS} to ${MAX_SCREENS} screens wide and tall.`;
   const mine = resizedRects(data.rooms[id].rects, newW, newH);
   const rectsOf = i => (data.rooms[i] ? data.rooms[i].rects : shipped[i]) || [];
-  const hit = [...Object.keys(shipped).filter(i => !data.rooms[i]), ...Object.keys(data.rooms)]
+  const w = worldOfRoomId(data, id);
+  const hit = [...Object.keys(shipped || {}).filter(i => !data.rooms[i]), ...Object.keys(data.rooms)]
+    .filter(o => worldOfRoomId(data, o) === w)
     .find(o => o !== id && rectsOf(o).some(r => mine.some(m => overlap(m, r))));
   return hit ? `That would overlap ${hit}.` : null;
 }
@@ -126,7 +128,9 @@ export function resizeRoom(data, shipped, id, newW, newH) {
   const dropped = [], kept = [];
   data.doors = (data.doors || []).filter(d => {
     if (!mineDoor(d)) return true;
-    const other = d[0] === id ? d[1] : d[0], wall = wallBetween(rectsOf(d[0]), rectsOf(d[1]));
+    const other = d[0] === id ? d[1] : d[0];
+    if (worldOfRoomId(data, other) !== worldOfRoomId(data, id)) { dropped.push(other); return false; }
+    const wall = wallBetween(rectsOf(d[0]), rectsOf(d[1]));
     if (!wall) { dropped.push(other); return false; }
     if (JSON.stringify(wall) !== before.get(d)) {
       const o = d[2] || {}, keep = {};

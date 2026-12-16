@@ -15,9 +15,38 @@
 //   PLAYWRIGHT_CORE=/path/to/playwright-core node tools/works/browser-smoke.mjs [--json dist/works/evidence/smoke.json]
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { chromium, openPage, ready, BASE, LEGACY, out } from './browser-kit.mjs';
+import { chromium, openPage, ready, BASE, LEGACY, out, ROOT } from './browser-kit.mjs';
+import { guardCli } from './cli.mjs';
 
+guardCli('browser-smoke', ROOT);
 const args = process.argv.slice(2);
+// --json=value reaches the spaced form (D5-14).
+for (let i = args.length - 1; i >= 0; i--) {
+  const a = args[i];
+  if (a.startsWith('--json=')) args.splice(i, 1, '--json', a.slice('--json='.length));
+}
+// A following flag is a missing value too (D5-9): it used to become a file
+// literally named like the flag, written after the whole smoke run.
+if (args.includes('--json') && (!args[args.indexOf('--json') + 1] || args[args.indexOf('--json') + 1].startsWith('-'))) {
+  console.error('browser-smoke: --json needs a path (for example --json dist/works/evidence/smoke.json)');
+  process.exit(1);
+}
+// Unknown flags and stray positionals are a usage error before any browser
+// launch (D6-3 sibling of perf/gallery).
+let jsonSeen = false;
+for (let i = 0; i < args.length; i++) {
+  const a = args[i];
+  if (a === '--json') {
+    if (jsonSeen) {
+      console.error('browser-smoke: --json given more than once (usage: browser-smoke [--json path])');
+      process.exit(2);
+    }
+    jsonSeen = true;
+    i++; continue;
+  }
+  console.error(`browser-smoke: unknown option "${a}" (usage: browser-smoke [--json path])`);
+  process.exit(2);
+}
 const jsonOut = args.includes('--json') ? args[args.indexOf('--json') + 1] : join(out('evidence'), 'smoke.json');
 const checks = [], pages = [];
 const check = (name, ok, detail = '') => { checks.push({ name, ok: !!ok, detail: typeof detail === 'string' ? detail : JSON.stringify(detail) }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' (' + (typeof detail === 'string' ? detail : JSON.stringify(detail)) + ')' : ''}`); };

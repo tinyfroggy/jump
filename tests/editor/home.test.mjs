@@ -10,8 +10,8 @@ import { TOUR_STEPS } from '../../editor/rooms/tour.js';
 const art = c => ({ palette: { '.': null, a: c }, frames: [['aa', 'aa']], fps: 6 });
 const sample = () => ({
   version: 1,
-  rooms: { A9: { name: 'My Room', rects: [[7, 10, 1, 1]], map: ['####', '#..#', '####'] } },
-  overrides: { A1: { map: ['####', '#1.#'] } },
+  rooms: { A9: { name: 'My Room', rects: [[7, 10, 1, 1]], map: Array.from({ length: 17 }, (_, r) => Array.from({ length: 30 }, (_, c) => (r === 0 || r === 16 || c === 0 || c === 29 ? '#' : '.')).join('')) } },
+  overrides: { A1: { map: Array.from({ length: 17 }, (_, r) => Array.from({ length: 30 }, (_, c) => (r === 0 || r === 16 || c === 0 || c === 29 ? '#' : '.')).join('')) } },
   doors: [['A9', 'A7', {}]],
   foes: { 1: { name: 'Bob', base: 'crawler', hp: 3, sprite: 'tree' } },
   sprites: { tree: art('#111111') },
@@ -87,6 +87,58 @@ test('broken shared files are refused with a clear message', () => {
   assert.match(badMap.errors.join(), /broken room picture/);
 });
 
+test('E2-8: a BOM-prefixed file opens, and empty or wrong-version files are refused', () => {
+  const bom = parseShareFile('\uFEFF' + JSON.stringify(sample()));
+  assert.equal(bom.ok, true, `BOM file opens: ${bom.errors}`);
+  assert.equal(bom.data.rooms.A9.name, 'My Room');
+  const bomWrap = parseShareFile('\uFEFF' + JSON.stringify(buildShareFile(sample(), { name: 'W' })));
+  assert.equal(bomWrap.ok, true, `BOM wrapper opens: ${bomWrap.errors}`);
+  for (const [label, text] of [
+    ['empty object', '{}'],
+    ['version only', '{"version":999}'],
+    ['all sections empty', JSON.stringify({ version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} })],
+    ['empty wrapper data', JSON.stringify({ kind: 'jump-shared-map', format: 1, header: {}, data: { version: 1 } })],
+  ]) {
+    const r = parseShareFile(text);
+    assert.equal(r.ok, false, `${label} refused: ${JSON.stringify(r)}`);
+    assert.match(r.errors.join(), /empty|no rooms|nothing|not a shared map|editor work|newer file version/i);
+  }
+  assert.equal(parseShareFile('{"version":999,"sprites":{"tree":{"palette":{},"frames":[["aa"]]}}}').ok, false, 'a newer plain-export version is refused, not opened empty');
+  const fmt = parseShareFile(JSON.stringify({ kind: 'jump-shared-map', format: '1', data: sample() }));
+  assert.equal(fmt.ok, false);
+  assert.match(fmt.errors.join(), /version/);
+  assert.doesNotMatch(fmt.errors.join(), /newer/);
+});
+
+test('E2-2/E2-4: shared files with broken blocks, scenery and drawings are refused up front', () => {
+  const cases = [
+    [{ blocks: { ghost: null } }, /block/i],
+    [{ scenery: { A2: null } }, /scenery|art layers/i],
+    [{ scenery: { A2: { items: 'nope', tiles: [] } } }, /art layers|scenery/i],
+    [{ scenery: { A2: { items: [null], tiles: { '1,1': 5 } } } }, /art layers|scenery/i],
+    [{ sprites: { x: {} } }, /Drawing “x”/],
+    [{ sprites: { x: null } }, /Drawing “x”/],
+    [{ reskins: { wk_eye: 5 } }, /redrawn|reskin/i],
+    [{ blocks: { stone: { art: 5, base: '#' } } }, /block/i],
+    [{ doors: [['A9', 'A3', 'opts']] }, /Door 1/],
+    [{ foes: { 10: { name: 'X', base: 'crawler' } } }, /Enemy 10/],
+  ];
+  for (const [extra, want] of cases) {
+    const r = parseShareFile(JSON.stringify({ ...sample(), ...extra }));
+    // a case that only renames a section still carries the rest of sample(); broken entries must fail the whole file
+    assert.equal(r.ok, false, `${JSON.stringify(extra)} refused`);
+    assert.match(r.errors.join('\n'), want, JSON.stringify(extra));
+  }
+  const proto = parseShareFile('{"sprites":{"__proto__":{"palette":{},"frames":[["aa"]]}}}');
+  assert.equal(proto.ok, false, '__proto__ drawing refused');
+  assert.match(proto.errors.join(), /__proto__/);
+  const ctorRoom = parseShareFile(JSON.stringify({ rooms: { constructor: { name: 'C', rects: [[1, 1, 1, 1]], map: ['#'] } } }));
+  assert.equal(ctorRoom.ok, false, 'constructor is not a room id');
+  const ctorSprite = parseShareFile(JSON.stringify({ sprites: { constructor: art('#ff0000') } }));
+  assert.equal(ctorSprite.ok, true, 'constructor IS a drawing name and opens');
+  assert.ok(Object.hasOwn(ctorSprite.data.sprites, 'constructor'));
+});
+
 test('summarizeData counts rooms, drawings and enemies for the preview', () => {
   const s = summarizeData(sample());
   assert.equal(s.roomCount, 2);
@@ -128,13 +180,14 @@ test('the tour has 6 steps and every step points at a real part of the Room edit
 });
 
 test('sharing keeps tile rows, drawing rows and drawing names exactly', () => {
+  const roomMap = ['##..##' + '.'.repeat(24), '#....#' + '.'.repeat(24), ...Array.from({ length: 15 }, () => '.'.repeat(30))];
   const data = {
-    rooms: { A9: { rect: [1, 1, 1, 1], map: ['##..##', '#....#'] } },
+    rooms: { A9: { rects: [[1, 1, 1, 1]], map: roomMap } },
     sprites: { home: { palette: { a: '#ffca42', ' ': null }, frames: [['  aa  ', ' a  a ']] }, file: { palette: { a: '#171931' }, frames: [['a']] } },
   };
   const back = parseShareFile(JSON.stringify(buildShareFile(data, { name: 'Rows' })));
   const d = back.data || back;
   assert.deepEqual(d.sprites.home.frames, [['  aa  ', ' a  a ']]);
   assert.ok(d.sprites.file, 'a drawing called "file" is kept');
-  assert.deepEqual(d.rooms.A9.map, ['##..##', '#....#']);
+  assert.deepEqual(d.rooms.A9.map, roomMap);
 });

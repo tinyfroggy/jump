@@ -20,7 +20,7 @@
 //               { kind: 'lantern', c, r, panes: { c0, c1, r, w } } | { kind: 'bell', c, r }].
 //               The Room editor's Traps settings write these; without them a new room has none.
 //   overrides { [id]: { map: [rows], params? } }   a shipped room repainted in the editor (same size).
-//   doors     [[a, b, { cell?, off?, size? }]]     extra doors (at least one room is new); the author
+//   doors     [[a, b, { cell?, off?, size?, orient? }]]  extra doors (at least one room is new); orient 'V'|'H' picks the shared wall when both kinds exist; the author
 //               tool carves them like the shipped ones (tools/works/author-works.mjs).
 //   foes      { [glyph]: { name, base, hp, sprite, air } }   new enemy types; glyph is a digit 1-9;
 //               base is a proven behaviour (crawler, sentry, pod, charger, drifter, bulwark).
@@ -65,13 +65,16 @@ export const LIKE = { A: 'A2', B: 'B2', C: 'C5' };
 // Separate maps. 'main' is The Unending Works; a map id is lower-case letters, digits and dashes.
 export const MAIN_WORLD = 'main';
 export const WORLD_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+// A section with the wrong type (hand-edited data) reads as empty here instead of crashing
+// the game at import; the author tool names the bad section when the editors save.
+const asObject = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const roomWorld = r => (r && typeof r.world === 'string' && WORLD_RE.test(r.world) && r.world !== MAIN_WORLD ? r.world : MAIN_WORLD);
-export const worldOf = id => roomWorld(CUSTOM.rooms[id]);
+export const worldOf = id => roomWorld(asObject(CUSTOM.rooms)[id]);
 // The separate maps: [{ id, name, start }], one per start room, in id order.
 export function customWorlds() {
   const out = new Map();
-  for (const id of Object.keys(CUSTOM.rooms).filter(i => /^[ABC][0-9]{1,2}$/.test(i)).sort()) {
-    const r = CUSTOM.rooms[id], w = roomWorld(r);
+  for (const id of customRoomIds().sort()) {
+    const r = asObject(CUSTOM.rooms)[id], w = roomWorld(r);
     if (w === MAIN_WORLD || r.start !== true || out.has(w)) continue;
     out.set(w, { id: w, name: typeof r.worldName === 'string' && r.worldName.trim() ? r.worldName.trim().slice(0, 40) : w, start: id });
   }
@@ -83,11 +86,11 @@ export const customKind = glyph => `wk_custom${glyph}`;
 // anything missing or unusable means exactly the base behaviour.
 export const foeSpeed = f => { const s = Number(f && f.speed); return Number.isFinite(s) ? Math.max(0.5, Math.min(2, s)) : 1; };
 export const foeDamage = f => { const d = Math.round(Number(f && f.damage)); return Number.isFinite(d) ? Math.max(1, Math.min(3, d)) : 1; };
-export const customFoes = () => Object.entries(CUSTOM.foes)
-  .filter(([g, f]) => FOE_GLYPHS.includes(g) && g.length === 1 && f && FOE_BASES.includes(f.base))
+export const customFoes = () => Object.entries(asObject(CUSTOM.foes))
+  .filter(([g, f]) => FOE_GLYPHS.includes(g) && g.length === 1 && f && typeof f === 'object' && FOE_BASES.includes(f.base))
   .map(([glyph, f]) => ({ glyph, kind: customKind(glyph), ...f, air: f.air ?? AIR_BASES.has(f.base) }));
-export const customRoomIds = () => Object.keys(CUSTOM.rooms).filter(id => /^[ABC][0-9]{1,2}$/.test(id));
-export const likeOf = id => (CUSTOM.rooms[id] && CUSTOM.rooms[id].like) || LIKE[id[0]] || 'A2';
+export const customRoomIds = () => Object.keys(asObject(CUSTOM.rooms)).filter(id => /^[ABC][0-9]{1,2}$/.test(id));
+export const likeOf = id => (asObject(CUSTOM.rooms)[id] && asObject(CUSTOM.rooms)[id].like) || LIKE[id[0]] || 'A2';
 
 // '#rgb', '#rrggbb' or '#rrggbbaa' as [r, g, b, a]; null for transparent.
 function rgba(col) {
@@ -105,7 +108,8 @@ export const BLOCK_BASES = ['#', '=', 'X', 'Y', '^', 'v', '<', '>', '~', '.'];
 export function spriteCanvas(sprite, frame = 0, scale = 1) {
   if (!sprite || typeof document === 'undefined') return null;
   const rows = sprite.frames[frame] || sprite.frames[0];
-  if (!rows || !rows.length) return null;
+  // A zero-width (or non-text) first row would make createImageData throw (E3-3): no picture.
+  if (!rows || !rows.length || typeof rows[0] !== 'string' || !rows[0].length) return null;
   const c = document.createElement('canvas');
   const w = c.width = rows[0].length, h = c.height = rows.length;
   const g = c.getContext('2d'), img = g.createImageData(w, h), px = img.data, lut = {};

@@ -70,7 +70,7 @@ async function renderRecent() {
       pic = map ? tileCanvas(map) : document.createElement('canvas');
       if (!map) { pic.width = 60; pic.height = 34; }
     } else {
-      const spr = data && data.sprites[entry.id];
+      const spr = data && Object.hasOwn(data.sprites, entry.id) ? data.sprites[entry.id] : null;
       pic = spr && spr.frames ? frameCanvas(spr, 0) : document.createElement('canvas');
       if (!spr) { pic.width = 60; pic.height = 34; }
       label = entry.id;
@@ -160,10 +160,17 @@ function previewDialog(parsed) {
     try { mine = await loadData(); } catch (e) { msg.textContent = `Could not read your work: ${e.message}`; addBtn.disabled = false; return; }
     let shipped = [];
     try { shipped = Object.keys((await import('../../js/works/world/layout.js')).RECTS).filter(id => !(mine.rooms || {})[id]); } catch { shipped = []; }
-    let merged = mergeWork(mine, parsed.data, { shipped });
-    if (merged.conflicts.length) {
-      const take = confirm(`You both changed these rooms: ${merged.conflicts.join(', ')}.\n\nOK = use the shared file's version of them\nCancel = keep yours (the rest is still added)`);
-      if (take) merged = mergeWork(mine, parsed.data, { shipped, takeTheirs: true });
+    let merged, tookTheirs = false;
+    try {
+      merged = mergeWork(mine, parsed.data, { shipped });
+      if (merged.conflicts.length) {
+        const take = confirm(`You both changed these rooms: ${merged.conflicts.join(', ')}.\n\nOK = use the shared file's version of them\nCancel = keep yours (the rest is still added)`);
+        if (take) { merged = mergeWork(mine, parsed.data, { shipped, takeTheirs: true }); tookTheirs = true; }
+      }
+    } catch (e) {
+      msg.textContent = `That file could not be added: ${e.message}. Nothing was changed.`;
+      addBtn.disabled = false;
+      return;
     }
     const r = await saveSections(merged.data);
     etrack('open_shared', { ok: !!r.ok, rooms: summary.roomCount, conflicts: merged.conflicts.length, notes: merged.notes.length });
@@ -173,7 +180,9 @@ function previewDialog(parsed) {
       return;
     }
     const notes = [...merged.notes];
-    if (merged.conflicts.length) notes.push(`Rooms you both changed (${merged.conflicts.join(', ')}) kept yours.`);
+    if (merged.conflicts.length) notes.push(tookTheirs
+      ? `Rooms you both changed (${merged.conflicts.join(', ')}) took the shared file's version.`
+      : `Rooms you both changed (${merged.conflicts.join(', ')}) kept yours.`);
     msg.replaceChildren(h('span', { class: 'ok' }, ['Added and saved.', ...notes].filter(Boolean).join('\n')));
     toast('Added to your work. Reloading…');
     setTimeout(() => location.reload(), 1500);
@@ -185,7 +194,19 @@ function previewDialog(parsed) {
 async function openSharedMap() {
   const text = await pickFile('.jump-map.json,.json,application/json');
   if (!text) return;
-  const parsed = parseShareFile(text);
+  // With this copy's own rooms, drawings and blocks known, the preview refuses what the
+  // save checks would refuse (E4-4), instead of showing a fine preview for a broken file.
+  let mine = null, shippedRooms = null;
+  try { mine = await loadData(); } catch { /* preview still works with the game's own rooms */ }
+  try { shippedRooms = Object.keys((await import('../../js/works/world/layout.js')).RECTS).filter(id => !(mine && mine.rooms && mine.rooms[id])); } catch { shippedRooms = null; }
+  const parsed = parseShareFile(text, {
+    shippedRooms: shippedRooms || undefined,
+    knownRooms: [...(shippedRooms || []), ...Object.keys((mine && mine.rooms) || {})],
+    knownSprites: Object.keys((mine && mine.sprites) || {}),
+    knownBlocks: Object.keys((mine && mine.blocks) || {}),
+    knownFoes: Object.keys((mine && mine.foes) || {}),
+    knownWorldStarts: Object.values((mine && mine.rooms) || {}).filter(r => r && r.start === true && typeof r.world === 'string' && r.world !== 'main').map(r => r.world),
+  });
   if (!parsed.ok) {
     const dlg = document.createElement('dialog');
     dlg.append(h('h3', {}, 'Open a shared map'),

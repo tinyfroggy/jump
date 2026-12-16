@@ -13,14 +13,55 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { runRoute, ROUTE_PLANS } from './routes.mjs';
+import { guardCli } from './cli.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+guardCli('run-routes', ROOT);
 const OUT = ROOT + 'dist/works/routes/';
 const argv = process.argv.slice(2);
+// --routes=value reaches the spaced form (D5-14), never silently all routes.
+for (let i = argv.length - 1; i >= 0; i--) {
+  const a = argv[i];
+  if (a.startsWith('--routes=')) argv.splice(i, 1, '--routes', a.slice('--routes='.length));
+}
+// Unknown flags and stray positionals are a usage error up front, never a
+// silent full route run (D6-3 sibling).
+{
+  const bools = new Set(['--no-boss', '--no-pad', '--no-rates', '--adv', '--verbose']);
+  let routesSeen = false;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--routes') {
+      if (routesSeen) {
+        console.error('run-routes: --routes given more than once (usage: run-routes [--routes a,b] [--no-boss] [--no-pad] [--no-rates] [--adv] [--verbose])');
+        process.exit(2);
+      }
+      routesSeen = true;
+      i++; continue;
+    }
+    if (bools.has(a)) continue;
+    console.error(`run-routes: unknown option "${a}" (usage: run-routes [--routes a,b] [--no-boss] [--no-pad] [--no-rates] [--adv] [--verbose])`);
+    process.exit(2);
+  }
+}
 const flag = f => argv.includes(f);
 const val = (f, d) => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] : d; };
 const verbose = flag('--verbose'), adv = flag('--adv');
-const routes = val('--routes', Object.keys(ROUTE_PLANS).join(',')).split(',');
+// A valueless --routes or an unknown route name is a usage error up front,
+// never a stack trace from inside the route runner (D4-9).
+for (const f of ['--routes']) {
+  const i = argv.indexOf(f);
+  if (i >= 0 && (argv[i + 1] === undefined || argv[i + 1].startsWith('--'))) {
+    console.error(`run-routes: ${f} needs a value (for example ${f} ${Object.keys(ROUTE_PLANS).join(',')})`);
+    process.exit(1);
+  }
+}
+const routes = val('--routes', Object.keys(ROUTE_PLANS).join(',')).split(',').map(s => s.trim()).filter(Boolean);
+for (const r of routes) if (!ROUTE_PLANS[r]) {
+  console.error(`run-routes: unknown route ${r} (routes: ${Object.keys(ROUTE_PLANS).join(', ')})`);
+  process.exit(1);
+}
+if (!routes.length) { console.error('run-routes: --routes needs at least one route name'); process.exit(1); }
 const log = m => console.log(m);
 
 let fightBoss = null;
@@ -37,7 +78,7 @@ const summary = [];
 const line = (name, t) => {
   const b = t.boss && typeof t.boss === 'object' ? ` | boss ${t.boss.won ? 'WON' : 'lost'} in ${t.boss.fightSec}s (deaths ${t.boss.deaths}, hits ${t.boss.hits})` : '';
   return `${name.padEnd(30)} ${String(t.result).padEnd(9)} ${String(t.final.time).padStart(7)} s game, ${String(t.final.steps).padStart(6)} steps, ${String(t.moves).padStart(3)} moves, rooms ${t.rooms.length}, ` +
-    `deaths ${t.final.deaths}, hits ${t.final.hits}, off-landings ${t.offLanding}, guns [${t.final.guns.join(' ')}] hook ${t.final.hook}${b}`;
+    `deaths ${t.final.deaths}, hits ${t.final.hits}, off-landings ${t.offLanding}, guns [${t.final.guns.join(' ')}] hook ${t.final.hook}${b}${t.skipped && t.skipped.length ? `\n  SKIPPED goals (detour ran out of moves, the bot moved on): ${t.skipped.join(', ')}` : ''}`;
 };
 async function go(name, goals, opts, file) {
   const t0 = Date.now();
@@ -46,7 +87,7 @@ async function go(name, goals, opts, file) {
   trace.wallSec = +((Date.now() - t0) / 1000).toFixed(1);
   writeFileSync(OUT + file, JSON.stringify(trace, null, 1));
   console.log(line(name, trace));
-  summary.push({ name, file, result: trace.result, time: trace.final.time, steps: trace.final.steps, moves: trace.moves, deaths: trace.final.deaths, hits: trace.final.hits, offLanding: trace.offLanding, boss: trace.boss, detours: trace.detours, input: trace.input, rate: opts.rateName || '120 Hz fixed step', decide: opts.decide || 'step' });
+  summary.push({ name, file, result: trace.result, time: trace.final.time, steps: trace.final.steps, moves: trace.moves, deaths: trace.final.deaths, hits: trace.final.hits, offLanding: trace.offLanding, boss: trace.boss, detours: trace.detours, skipped: trace.skipped || [], input: trace.input, rate: opts.rateName || '120 Hz fixed step', decide: opts.decide || 'step' });
   return trace;
 }
 
@@ -85,5 +126,7 @@ writeFileSync(OUT + 'summary.json', JSON.stringify(summary, null, 1));
 const bad = summary.filter(s => s.result !== 'reached'), req = s => s.decide !== 'frame';
 const badReq = summary.filter(s => req(s) && (s.result !== 'reached' || s.sameAsFixed === false));
 console.log(`${summary.length - bad.length}/${summary.length} runs reached their goal${bad.length ? `; not reached: ${bad.map(b => b.name).join(', ')}` : ''}`);
+const skippedRuns = summary.filter(s => s.skipped.length);
+if (skippedRuns.length) console.log(`goals skipped on the way (not failures of the run, but the planned route was not followed): ${skippedRuns.map(s => `${s.name} [${s.skipped.join(' ')}]`).join('; ')}`);
 console.log(badReq.length ? `REQUIRED RUNS FAILED: ${badReq.map(b => b.name).join(', ')}` : 'all required runs passed (frame-decided runs are informational)');
 process.exitCode = badReq.length ? 1 : 0;

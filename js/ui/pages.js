@@ -15,7 +15,8 @@ function setting(key, label, help, fmt) {
   const d = SCHEMA[key];
   const show = fmt || (d.type === 'bool' ? ON : d.type === 'level' ? bar : UP);
   const row = { label, value: show(SETTINGS[key]), adjust: dir => stepSetting(key, dir), help };
-  if (d.type === 'level') row.set = v => SETTINGS[key] !== v && setSetting(key, v);
+  // set: null when nothing changed (no save attempted), else setSetting's saved/not-saved (B5-2).
+  if (d.type === 'level') row.set = v => SETTINGS[key] !== v ? setSetting(key, v) : null;
   return row;
 }
 
@@ -42,7 +43,7 @@ const GROUPS = {
 };
 
 function restore(label, keys, extra) {
-  return { label, confirm: `${label}? This cannot be undone.`, run: () => { resetSettings(keys); if (extra) extra(); }, help: 'Puts every option on this page back to its default.' };
+  return { label, confirm: `${label}? This cannot be undone.`, run: () => { const ok = resetSettings(keys); if (extra) extra(); return ok; }, help: 'Puts every option on this page back to its default.' };
 }
 
 // Stick deadzone as a bar: click or drag sets it anywhere in 5%..60%, hold left / right to nudge.
@@ -116,7 +117,7 @@ const PAGES = {
         };
       }),
       deadzoneRow(actions),
-      { label: 'Restore control defaults', confirm: 'Restore all key and button bindings and the stick deadzone?', run: () => { resetControls(); actions.resetStick(); }, help: 'Default keys, buttons and stick settings.' },
+      { label: 'Restore control defaults', confirm: 'Restore all key and button bindings and the stick deadzone?', run: () => { const ok = resetControls(); actions.resetStick(); return ok; }, help: 'Default keys, buttons and stick settings.' },
     ],
   }),
   access: () => ({

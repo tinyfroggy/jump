@@ -1,12 +1,28 @@
 import { createServer } from 'node:http';
-import { readFile, writeFile, mkdir, rename, copyFile, readdir, stat, unlink } from 'node:fs/promises';
+import { constants, existsSync } from 'node:fs';
+import { cp, lstat, mkdtemp, readFile, readlink, realpath, writeFile, mkdir, rename, copyFile, readdir, rm, stat, unlink } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
-import { extname, join, normalize, resolve, sep } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PORT = Number(process.env.PORT) || 8080;
+// An invalid PORT is one plain line and an exit, never a stack trace (and never a silent
+// fall-back to 8080, which would serve the game on a port the player did not ask for).
+function envPort() {
+  const raw = process.env.PORT;
+  if (raw == null || raw === '') return 8080;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > 65535) {
+    console.error(`Invalid PORT "${raw}": expected a whole number from 1 to 65535 (for example PORT=8080).`);
+    process.exit(1);
+  }
+  return n;
+}
+const PORT = envPort();
 const HOST = process.env.HOST || '127.0.0.1';
+const ROOT_REAL = await realpath(ROOT).catch(() => ROOT);
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -20,17 +36,104 @@ const TYPES = {
   '.ogg': 'audio/ogg',
 };
 
+const ROOT_PREFIX = ROOT.endsWith(sep) ? ROOT : ROOT + sep;
+// Throws URIError on malformed percent-encoding (the request handler answers 400); returns
+// null for paths outside ROOT and for dot-paths (.git/…, .agents/…), which are never served.
 function resolvePath(url) {
   const pathname = decodeURIComponent(new URL(url, 'http://localhost').pathname);
+  // A decoded NUL (%00) can never name a file: refuse it as the malformed
+  // encoding it is (400) instead of letting fs calls answer ERR_INVALID_ARG_VALUE (500, D6-4).
+  if (pathname.includes('\0')) throw new URIError('path contains a NUL byte');
   const file = normalize(join(ROOT, pathname.endsWith('/') ? pathname + 'index.html' : pathname));
-  return file.startsWith(ROOT.endsWith(sep) ? ROOT : ROOT + sep) ? file : null;
+  if (!file.startsWith(ROOT_PREFIX)) return null;
+  if (file.slice(ROOT_PREFIX.length).split(sep).some(s => s.startsWith('.'))) return null;
+  return file;
 }
+// The lexical check above is not enough: a symlink planted inside the game folder must not
+// serve files outside ROOT (or inside a dot folder such as .git). Resolve the real path and
+// re-check containment and dot-segments on it. A missing file keeps the lexical path, so the
+// read below still answers 404 (or the folder redirect) exactly as before.
+async function servedFile(file) {
+  let real;
+  try { real = await realpath(file); } catch {
+    // Missing file, broken link or loop: containment is decided by the
+    // nearest existing ancestor (and by a symlink's own target when the file
+    // itself is a link), so a link to an outside directory is 403 even when
+    // the requested index.html inside it does not exist, while a broken link
+    // to a missing inside file stays a plain 404 (D5-16).
+    try {
+      const lst = await lstat(file).catch(() => null);
+      if (lst?.isSymbolicLink()) {
+        const target = resolve(dirname(file), await readlink(file));
+        let treal;
+        try { treal = await realpath(target); } catch { treal = target; }
+        const trel = relative(ROOT_REAL, treal);
+        if (!trel || trel === '..' || trel.startsWith('..' + sep) || isAbsolute(trel)) return null;
+        if (trel.split(sep).some(s => s.startsWith('.'))) return null;
+        return file;
+      }
+    } catch { /* fall through to the ancestor walk */ }
+    let dir = dirname(file);
+    for (;;) {
+      try {
+        const rdir = await realpath(dir);
+        const rel = relative(ROOT_REAL, rdir);
+        if (rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) return null;
+        if (rel && rel.split(sep).some(s => s.startsWith('.'))) return null;
+        return file;
+      } catch {
+        const parent = dirname(dir);
+        if (parent === dir) return file;
+        dir = parent;
+      }
+    }
+  }
+  const rel = relative(ROOT_REAL, real);
+  if (!rel || rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) return null;
+  if (rel.split(sep).some(s => s.startsWith('.'))) return null;
+  // Non-regular files (FIFO, device, socket) are never read: readFile on a
+  // FIFO blocks until a writer appears, pinning the connection (D5-16).
+  try { const st = await stat(real); if (!st.isFile() && !st.isDirectory()) return null; } catch { return file; }
+  return real;
+}
+// An error safe to show in the browser: no absolute path of this copy, no stack frames.
+function cleanLines(text) {
+  const lines = String(text).split('\n'), out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (/^\s+(at\s|\^+)/.test(l)) continue; // stack frames and carets
+    const t = l.trim();
+    // A pure location line (Node's `file://…:line:col` header over a syntax
+    // error): drop it, plus the source line and caret under it when they
+    // follow. Every other line is kept with its paths redacted (D5-7) —
+    // dropping any line that merely mentions this checkout (and the two
+    // after it) silently swallowed real author errors, once all of them.
+    if (!/\s/.test(t) && /:\d+(?::\d+)?$/.test(t) && (t.startsWith('file://') || t.startsWith('/'))) {
+      if (/^\s*\^+\s*$/.test(lines[i + 1] || '')) i += 1;
+      else if (/^\s*\^+\s*$/.test(lines[i + 2] || '')) i += 2;
+      continue;
+    }
+    // The throwaway validation copy (tmpdir()/jump-custom-…, authorInCopy below)
+    // is not this checkout, but naming it leaks the editor user's temp folder
+    // (on Windows: their profile path) into the browser error (D4-10).
+    // WORK is replaced whole by a token (D5-7): hollowing it out turned
+    // `<work>/backups` into a misleading absolute-looking `/backups`.
+    let c = l;
+    if (WORK) c = c.split(`file://${WORK}`).join('JUMP_WORK').split(WORK).join('JUMP_WORK');
+    c = c.split(`file://${ROOT_PREFIX}`).join('').split(ROOT_PREFIX).join('').split(ROOT).join('')
+      .replace(/[^\s"']*jump-custom-[A-Za-z0-9]+/g, '');
+    if (c.trim() && !/^\d+ errors$/.test(c.trim()) && !/^Node\.js v/.test(c.trim())) out.push(c);
+  }
+  return out;
+}
+const publicError = e => cleanLines((e && e.message) || String(e)).join('\n') || 'internal error';
 
 // --- developer editors (editor/) -----------------------------------------------------------------
 // POST /__dev/custom { data, check }: writes js/works/custom-data.js and runs the map author tool
-// (tools/works/author-works.mjs, which validates and regenerates js/works/room-maps.js). With
-// `check`, or when the author tool fails, the previous data is put back. Loopback only, same origin
-// only (a web page elsewhere cannot write here), one request at a time.
+// (tools/works/author-works.mjs, which validates and regenerates js/works/room-maps.js). The
+// candidate is validated in a throwaway copy first and swapped in atomically on success (see
+// saveCustom), so a failed check changes nothing — not even while it runs. Loopback only, same
+// origin only (a web page elsewhere cannot write here), one request at a time.
 const CUSTOM_FILE = join(ROOT, 'js/works/custom-data.js');
 const CUSTOM_KEYS = ['version', 'rooms', 'overrides', 'doors', 'foes', 'sprites', 'scenery', 'blocks', 'reskins'];
 const HEAD = '// The developer editors\' data (editor/). Written by the dev server (tools/serve.mjs, POST /__dev/custom)\n' +
@@ -38,6 +141,52 @@ const HEAD = '// The developer editors\' data (editor/). Written by the dev serv
 let busy = Promise.resolve();
 const dataFile = d => `${HEAD}export default ${JSON.stringify(d, null, 1)};\n`;
 const parseData = text => JSON.parse(text.slice(text.indexOf('{', text.indexOf('export default')), text.lastIndexOf('}') + 1));
+const MAPS_FILE = join(ROOT, 'js/works/room-maps.js');
+
+// A failed check changes nothing — including while it runs. Candidate data is validated in a
+// throwaway copy of js/ + tools/ (the author tool reads js/works/custom-data.js from its own
+// tree), so the served file is the previous, known-good data for the whole validation window,
+// and is only swapped for the validated candidate (with the maps the author generated from
+// it) by atomic renames on success. A check-mode save touches no served file at all.
+async function putFileAtomic(file, text) {
+  const tmp = join(dirname(file), `.${basename(file)}.${process.pid}-${randomUUID()}.tmp`);
+  try {
+    await writeFile(tmp, text);
+    await rename(tmp, file);
+  } catch (e) { await unlink(tmp).catch(() => {}); throw e; }
+}
+async function authorInCopy(text, check) {
+  const dir = await mkdtemp(join(tmpdir(), 'jump-custom-'));
+  try {
+    await cp(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
+    await cp(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
+    await writeFile(join(dir, 'js/works/custom-data.js'), text);
+    const r = await new Promise(done => execFile(process.execPath, ['tools/works/author-works.mjs', ...(check ? ['--check'] : [])],
+      { cwd: dir, timeout: 60000 }, (err, stdout, stderr) => done({ ok: !err, out: String(stdout), errors: cleanLines(stderr) })));
+    let maps = null;
+    if (r.ok && !check) { try { maps = await readFile(join(dir, 'js/works/room-maps.js'), 'utf8'); } catch { /* handled below */ } }
+    return { ...r, maps };
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+async function saveCustom(full, check) {
+  const text = dataFile(full);
+  const r = await authorInCopy(text, check);
+  if (!r.ok || check) return r;
+  const beforeData = await readFile(CUSTOM_FILE, 'utf8').catch(() => null);
+  const beforeMaps = await readFile(MAPS_FILE, 'utf8').catch(() => null);
+  try {
+    if (r.maps == null) throw new Error('the map author produced no room maps');
+    await putFileAtomic(CUSTOM_FILE, text);
+    await putFileAtomic(MAPS_FILE, r.maps);
+  } catch (e) {
+    if (beforeData != null) await putFileAtomic(CUSTOM_FILE, beforeData).catch(() => {});
+    if (beforeMaps != null) await putFileAtomic(MAPS_FILE, beforeMaps).catch(() => {});
+    throw e;
+  }
+  return r;
+}
 
 // --- your work outside this copy (JUMP_WORK) ------------------------------------------------------
 // With JUMP_WORK=<folder> (START-EDITOR.bat in a shared build sets it), what you make in the editors
@@ -45,8 +194,8 @@ const parseData = text => JSON.parse(text.slice(text.indexOf('{', text.indexOf('
 // and changed things, and the names of shipped things you removed. A newer copy of the game started
 // with the same JUMP_WORK takes your work back in on start, on top of its own data. Older my-work.json
 // files are kept in <folder>/backups (one every 10 minutes at most, the newest 30).
-const WORK = process.env.JUMP_WORK ? resolve(process.env.JUMP_WORK) : null;
-const WORK_FILE = WORK && join(WORK, 'my-work.json');
+let WORK = process.env.JUMP_WORK ? resolve(process.env.JUMP_WORK) : null;
+let WORK_FILE = WORK && join(WORK, 'my-work.json');
 const SHIPPED_FILE = join(ROOT, 'js/works/custom-data.shipped.json');
 const MAPS = ['rooms', 'overrides', 'foes', 'sprites', 'scenery', 'blocks', 'reskins'];
 let SHIPPED = null; // this copy's own data, before your work was added
@@ -78,108 +227,277 @@ function withWork(base, work) {
   return out;
 }
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+// Copies my-work.json into backups/ and returns true only when a verified
+// copy landed there (D6-10): the log may claim "a copy is kept in backups"
+// only on true. A directory where the file should be is never copied --
+// copyFile on a directory leaves an empty destination on some platforms.
 async function backup(tag = '') {
   const dir = join(WORK, 'backups');
   await mkdir(dir, { recursive: true });
-  const old = (await readdir(dir)).filter(n => /^my-work-\d{8}-\d{6}\.json$/.test(n)).sort(); // the -did-not-fit / -unread ones are never removed
-  if (!tag && old.length) { const last = await stat(join(dir, old[old.length - 1])); if (Date.now() - last.mtimeMs < 10 * 60e3) return; }
-  try { await copyFile(WORK_FILE, join(dir, `my-work-${stamp()}${tag}.json`)); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-  for (const n of old.slice(0, Math.max(0, old.length + 1 - 30))) await unlink(join(dir, n)).catch(() => {});
+  const old = (await readdir(dir)).filter(n => /^my-work-\d{8}-\d{6}(-\d+)?\.json$/.test(n)).sort(); // plain backups only; tagged ones are pruned per tag below
+  if (!tag && old.length) { const last = await stat(join(dir, old[old.length - 1])); if (Date.now() - last.mtimeMs < 10 * 60e3) return false; }
+  try {
+    const src = await stat(WORK_FILE);
+    if (!src.isFile()) return false;
+    // Tagged backups are unthrottled, so two restarts in the same second must not
+    // overwrite each other: suffix -2, -3, ... on a name collision (the same guard
+    // the analytics rotator uses, D7-1), claimed exclusively so a race cannot slip past.
+    const base = `my-work-${stamp()}${tag}`;
+    let dest;
+    for (let n = 1; ; n++) {
+      dest = join(dir, n === 1 ? `${base}.json` : `${base}-${n}.json`);
+      try { await copyFile(WORK_FILE, dest, constants.COPYFILE_EXCL); break; }
+      catch (e) { if (e.code !== 'EEXIST') throw e; }
+    }
+    if ((await stat(dest)).size !== src.size) { await unlink(dest).catch(() => {}); return false; }
+  } catch (e) { if (e.code === 'ENOENT') return false; throw e; }
+  // Plain retention is the newest 30: count the just-written file only when
+  // it is plain (a tagged backup adds no plain file, D6-10).
+  for (const n of old.slice(0, Math.max(0, (tag ? old.length : old.length + 1) - 30))) await unlink(join(dir, n)).catch(() => {});
+  // Tagged backups (-unread / -did-not-fit) are kept like the plain ones: the newest 30
+  // per tag, so a state that repeats every restart cannot accumulate without bound (E5-10).
+  if (tag) {
+    const tagged = (await readdir(dir)).filter(n => new RegExp(`^my-work-\\d{8}-\\d{6}${tag}(-\\d+)?\\.json$`).test(n)).sort();
+    for (const n of tagged.slice(0, Math.max(0, tagged.length - 30))) await unlink(join(dir, n)).catch(() => {});
+  }
+  return true;
 }
 async function keepWork(data) {
   await mkdir(WORK, { recursive: true });
   await backup();
-  const tmp = `${WORK_FILE}.tmp`;
-  await writeFile(tmp, JSON.stringify(workOf(data, SHIPPED), null, 1));
-  await rename(tmp, WORK_FILE);
+  const tmp = `${WORK_FILE}.${process.pid}-${randomUUID()}.tmp`;
+  try {
+    await writeFile(tmp, JSON.stringify(workOf(data, SHIPPED), null, 1));
+    await rename(tmp, WORK_FILE);
+  } catch (e) { await unlink(tmp).catch(() => {}); throw e; }
 }
 async function loadWork() {
   // This copy's own data: custom-data.shipped.json (written by tools/pack-windows.mjs, replaced with
   // each new copy), else the data file as it is on the first start with JUMP_WORK.
   try { SHIPPED = JSON.parse(await readFile(SHIPPED_FILE, 'utf8')); }
-  catch { SHIPPED = parseData(await readFile(CUSTOM_FILE, 'utf8')); await writeFile(SHIPPED_FILE, JSON.stringify(SHIPPED, null, 1)); }
+  catch { SHIPPED = parseData(await readFile(CUSTOM_FILE, 'utf8')); await putFileAtomic(SHIPPED_FILE, JSON.stringify(SHIPPED, null, 1)); }
   const here = parseData(await readFile(CUSTOM_FILE, 'utf8'));
   let work;
-  try { work = JSON.parse(await readFile(WORK_FILE, 'utf8')); } catch (e) {
-    if (e.code !== 'ENOENT') { console.error(`${WORK_FILE} could not be read (${e.message}): a copy is kept in backups.`); await backup('-unread'); }
+  try {
+    work = JSON.parse(await readFile(WORK_FILE, 'utf8'));
+    // A my-work.json from another file version (or not an object at all) is never loaded
+    // back in: the merge/import tools refuse version != 1, and so does this copy (D3-3).
+    // Thrown here, it takes the unread-file path below: kept in backups, editors start clean.
+    if (!work || typeof work !== 'object' || Array.isArray(work)) throw new Error('that file does not hold editor work (it is not an object)');
+    if (work.version !== undefined && work.version !== 1) throw new Error(`that file uses file version ${JSON.stringify(work.version)}, this copy understands version 1`);
+  } catch (e) {
+    const unreadable = e.code !== 'ENOENT';
+    if (unreadable) { const kept = await backup('-unread'); console.error(`${WORK_FILE} could not be read (${e.message}): ${kept ? 'a copy is kept in backups.' : 'no copy could be kept in backups.'}`); }
     // No work file (yet): what this copy already holds beyond its own data becomes your work.
-    if (!same(here, SHIPPED)) await keepWork(here);
+    // An unreadable file is rewritten with that valid work too (E5-10): leaving the garbage
+    // in place in a shipped-equal copy added another -unread backup on every restart.
+    if (unreadable || !same(here, SHIPPED)) await keepWork(here);
     return console.log(`Your editor work is kept in ${WORK_FILE}`);
   }
-  await writeFile(CUSTOM_FILE, dataFile(withWork(SHIPPED, work)));
-  const r = await author([]);
+  // The same shape gate as a POST save (E3-6): a "__proto__" sprite in my-work.json used to
+  // sail through (saveCustom runs only the author check, which cannot even see the entry in
+  // the generated object literal) and then silently vanish. Refuse it to the did-not-fit
+  // fallback below, with the work kept in a backup.
+  const merged = withWork(SHIPPED, work);
+  const shapeError = customDataError(merged) || (badDataKey(work) ? `data contains the forbidden key "${badDataKey(work)}"` : null);
+  const r = shapeError
+    ? { ok: false, errors: [shapeError] }
+    : await saveCustom(merged, false);
   if (r.ok) return console.log(`Your editor work is back in (from ${WORK_FILE}).`);
   // It does not fit this version (a room now overlaps, say): keep it safe and start from this copy's data.
-  await writeFile(CUSTOM_FILE, dataFile(SHIPPED));
-  await author([]);
-  await backup('-did-not-fit');
-  console.error(`Your editor work does not fit this version of the game, so the editors start from its own data.\n${r.errors.join('\n')}\nYour work is kept in ${join(WORK, 'backups')} (the file ending in -did-not-fit): send it to the game's developer.`);
+  // The failed candidate never touched the served files, so only the fallback needs saving.
+  await saveCustom(SHIPPED, false).catch(() => {});
+  const kept = await backup('-did-not-fit');
+  console.error(`Your editor work does not fit this version of the game, so the editors start from its own data.\n${r.errors.join('\n')}\n${kept ? `Your work is kept in ${join(WORK, 'backups')} (the file ending in -did-not-fit): send it to the game's developer.` : `Your work could not be copied to backups; it is still in ${WORK_FILE}: send that file to the game's developer.`}`);
 }
 
+// Host allowlist for every route, static tree included (D3-7): a page on another origin
+// whose name resolves to loopback (DNS rebinding) must not read the served tree, and the
+// dev API must not answer it either. Only the loopback names (and this HOST, if the server
+// was bound to a specific name/address) with this server's port are accepted; an explicit
+// HOST=0.0.0.0/:: bind is the operator opting into LAN serving, so any name with the right
+// port is accepted there. An absolute-form target's own host is the authority.
+const hostOk = req => {
+  const bindsAll = HOST === '0.0.0.0' || HOST === '::';
+  let host = req.headers.host || '';
+  if (/^https?:\/\//i.test(req.url || '')) {
+    try { host = new URL(req.url).host; } catch { return false; }
+  }
+  if (!host) return bindsAll;
+  host = host.toLowerCase();
+  let name = host, portPart = null;
+  if (name.startsWith('[')) {
+    const end = name.indexOf(']');
+    if (end < 0) return false;
+    if (name[end + 1] === ':') portPart = name.slice(end + 2);
+    name = name.slice(1, end);
+  } else if ((name.match(/:/g) || []).length === 1) {
+    const i = name.lastIndexOf(':');
+    portPart = name.slice(i + 1);
+    name = name.slice(0, i);
+  }
+  name = name.replace(/\.$/, '');
+  if (portPart != null && Number(portPart) !== PORT) return false;
+  if (bindsAll) return true;
+  if (portPart == null && PORT !== 80) return false;
+  const bound = HOST.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  return ['127.0.0.1', 'localhost', '::1', bound].includes(name);
+};
 const loopback = req => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
-const sameOrigin = req => !req.headers.origin || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.origin) && req.headers.origin.endsWith(`:${PORT}`);
-const json = (res, code, body) => res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
-const author = args => new Promise(done => execFile(process.execPath, ['tools/works/author-works.mjs', ...args], { cwd: ROOT, timeout: 60000 },
-  (err, stdout, stderr) => done({ ok: !err, out: String(stdout), errors: String(stderr).split('\n').filter(l => l && !/^\d+ errors$/.test(l)) })));
+const sameOrigin = req => !req.headers.origin || /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(req.headers.origin) && req.headers.origin.endsWith(`:${PORT}`);
+const json = (res, code, body, extra = {}) => res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...extra }).end(JSON.stringify(body));
+// Strict media type shared by the JSON dev routes: parameters after ';' and case are fine
+// ("application/json; charset=utf-8", "Application/JSON"); anything merely containing the substring is not.
+const isJsonReq = req => (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase() === 'application/json';
 
+// Reads the whole body, discarding (not storing) anything past the limit so an oversized
+// save is drained and answered 413 JSON instead of resetting the connection (E13).
 function readBody(req, limit = 8 << 20) {
   return new Promise((ok, fail) => {
-    let n = 0; const parts = [];
-    req.on('data', b => { n += b.length; if (n > limit) { fail(new Error('too large')); req.destroy(); } else parts.push(b); });
-    req.on('end', () => ok(Buffer.concat(parts).toString('utf8')));
+    let n = 0, tooLarge = false; const parts = [];
+    req.on('data', b => { n += b.length; if (n > limit) tooLarge = true; else if (!tooLarge) parts.push(b); });
+    req.on('end', () => {
+      if (!tooLarge) return ok(Buffer.concat(parts).toString('utf8'));
+      const e = new Error('too large'); e.code = 'TOO_LARGE'; fail(e);
+    });
     req.on('error', fail);
   });
 }
+const bodyError = e => e && e.code === 'TOO_LARGE'
+  ? [413, 'request too large']
+  : [400, `bad JSON: ${publicError(e)}`];
 
 // POST /__dev/analytics { kind: 'game' | 'editor', data }: the browser's local play / editor log,
 // copied into JUMP_WORK/play-data/<kind>.json (only with JUMP_WORK). A log started afresh (another
 // browser, cleared data) does not overwrite the old one: that is kept as <kind>-<its start>.json.
+let analyticsBusy = Promise.resolve();
 async function playData(req, res) {
   if (!WORK) return json(res, 200, { ok: true, saved: false });
   let body;
-  try { body = JSON.parse(await readBody(req, 32 << 20)); } catch (e) { return json(res, 400, { ok: false, errors: [`bad JSON: ${e.message}`] }); }
+  try { body = JSON.parse(await readBody(req, 32 << 20)); } catch (e) { const [c, m] = bodyError(e); return json(res, c, { ok: false, errors: [m] }); }
   const kind = body && body.kind, data = body && body.data;
   if (!['game', 'editor'].includes(kind) || !data || typeof data !== 'object' || !Array.isArray(data.events))
     return json(res, 400, { ok: false, errors: ['kind must be game or editor, data an exported log'] });
-  try {
+  // Serialized like custom saves (busy): concurrent posts (two tabs, page-hide plus the
+  // periodic copy) queue instead of interleaving their read-rename-replace, and each tmp
+  // name is unique, so no post fails with ENOENT and no payload is lost to a collision.
+  const run = analyticsBusy.then(async () => {
     const dir = join(WORK, 'play-data'), file = join(dir, `${kind}.json`);
     await mkdir(dir, { recursive: true });
     let had = null;
     try { had = JSON.parse(await readFile(file, 'utf8')); } catch { /* none yet */ }
     if (had && had.created && had.created !== data.created) {
+      // The digit tag can repeat (two starts in the same second, or created values that
+      // differ only past digit 14): never rename onto an existing log and destroy it (D3-9).
       const tag = String(had.created).replace(/[^0-9]/g, '').slice(0, 14) || stamp();
-      await rename(file, join(dir, `${kind}-${tag}.json`));
+      let name = `${kind}-${tag}.json`, n = 2;
+      while (existsSync(join(dir, name))) name = `${kind}-${tag}-${n++}.json`;
+      await rename(file, join(dir, name));
     }
-    const tmp = `${file}.${process.pid}-${Date.now()}.tmp`;
-    await writeFile(tmp, JSON.stringify(data));
-    await rename(tmp, file);
-    json(res, 200, { ok: true, saved: true });
-  } catch (e) { json(res, 500, { ok: false, errors: [e.message] }); }
+    const tmp = `${file}.${process.pid}-${Date.now()}-${randomUUID()}.tmp`;
+    try {
+      await writeFile(tmp, JSON.stringify(data));
+      await rename(tmp, file);
+    } catch (e) { await unlink(tmp).catch(() => {}); throw e; }
+  });
+  analyticsBusy = run.catch(() => {});
+  try { await run; json(res, 200, { ok: true, saved: true }); }
+  catch (e) { json(res, 500, { ok: false, errors: [publicError(e)] }); }
+}
+
+// Every section present must have its promised type (E5): maps are plain objects, doors a
+// list, version a number. A wrong-typed section ({"rooms":[]}) must never be written, where
+// it would silently reset the other sections to their empty defaults.
+const SECTION_TYPES = { version: 'number', rooms: 'object', overrides: 'object', doors: 'array', foes: 'object', sprites: 'object', scenery: 'object', blocks: 'object', reskins: 'object' };
+// The one key that must never appear at any depth: written into custom-data.js as an object
+// literal, "__proto__" would set the prototype instead of becoming an entry (and silently
+// vanish). "constructor"/"prototype" are legal drawing and block names end to end (the Art
+// editor accepts them, merge keeps them safely with own-property checks, the game renders
+// them): they are refused only where they are actually invalid — as room ids, by the author
+// tool's room-id pattern — not by this blanket shape ban (E3-5 made the two disagree, so a
+// legal drawing could never be saved through the browser editors).
+const BAD_DATA_KEYS = new Set(['__proto__']);
+// Iterative, not recursive: JSON.parse accepts nesting thousands of levels deep, and a
+// recursive walk answered those with a plaintext 500 stack overflow instead of a 400 (D3-4).
+function badDataKey(v) {
+  const seen = new Set(), stack = [v];
+  while (stack.length) {
+    const cur = stack.pop();
+    if (!cur || typeof cur !== 'object' || seen.has(cur)) continue;
+    seen.add(cur);
+    for (const k of Object.keys(cur)) {
+      if (BAD_DATA_KEYS.has(k)) return k;
+      stack.push(cur[k]);
+    }
+  }
+  return null;
+}
+// Editor data nests a handful of levels (rooms -> room -> map rows); anything past 100 is
+// not editor data, and refusing it here keeps every later walk (stringify included) shallow.
+function dataTooDeep(v, limit = 100) {
+  const seen = new Set(), stack = [[v, 0]];
+  while (stack.length) {
+    const [cur, depth] = stack.pop();
+    if (!cur || typeof cur !== 'object' || seen.has(cur)) continue;
+    if (depth > limit) return true;
+    seen.add(cur);
+    for (const k of Object.keys(cur)) stack.push([cur[k], depth + 1]);
+  }
+  return false;
+}
+function customDataError(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return `data must be an object with only: ${CUSTOM_KEYS.join(', ')}`;
+  for (const k of Object.keys(data)) if (!CUSTOM_KEYS.includes(k)) return `data must be an object with only: ${CUSTOM_KEYS.join(', ')}`;
+  for (const [k, t] of Object.entries(SECTION_TYPES)) {
+    if (!(k in data)) continue;
+    const v = data[k];
+    if (t === 'number' && !(typeof v === 'number' && Number.isFinite(v))) return `data.${k} must be a number`;
+    if (t === 'array' && !Array.isArray(v)) return `data.${k} must be a list`;
+    if (t === 'object' && (!v || typeof v !== 'object' || Array.isArray(v))) return `data.${k} must be an object`;
+  }
+  // Version 1 is the only file version this copy understands (the merge/import tools refuse
+  // anything else): never write a version the game's own importers would refuse (D3-3).
+  if ('version' in data && data.version !== 1) return `data.version must be 1 (got ${data.version})`;
+  if (dataTooDeep(data)) return 'data is nested too deeply';
+  const badKey = badDataKey(data);
+  if (badKey) return `data contains the forbidden key "${badKey}"`;
+  return null;
 }
 
 async function devApi(req, res) {
   if (!loopback(req) || !sameOrigin(req)) return json(res, 403, { ok: false, errors: ['loopback and same origin only'] });
-  if (req.url === '/__dev/ping') return json(res, 200, { ok: true, editor: 1, work: !!WORK });
-  if (req.url === '/__dev/analytics' && req.method === 'POST') return playData(req, res);
-  if (req.url !== '/__dev/custom' || req.method !== 'POST') return json(res, 404, { ok: false, errors: ['unknown'] });
-  if (!/application\/json/.test(req.headers['content-type'] || '')) return json(res, 415, { ok: false, errors: ['send JSON'] });
+  // Route on the pathname alone: a query string (cache-buster, proxy) must not turn a
+  // working ping/custom/analytics call into a 404 "no dev server". Decoded, like
+  // static routing (D5-13): /__dev/%70ing is the ping route.
+  const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+  if (path.includes('\0')) return json(res, 400, { ok: false, errors: ['bad path'] });
+  // Ping is a read: GET only (405 otherwise, like static serving), not every method (D6-5).
+  if (path === '/__dev/ping') {
+    if (req.method !== 'GET') return json(res, 405, { ok: false, errors: ['method not allowed'] }, { Allow: 'GET' });
+    return json(res, 200, { ok: true, editor: 1, work: !!WORK });
+  }
+  // Analytics takes the same strict media-type gate as custom (D6-5): the game's senders
+  // always post application/json, so a text/plain or typeless body is refused before anything saves.
+  if (path === '/__dev/analytics' && req.method === 'POST') {
+    if (!isJsonReq(req)) return json(res, 415, { ok: false, errors: ['send JSON'] });
+    return playData(req, res);
+  }
+  if (path !== '/__dev/custom' || req.method !== 'POST') return json(res, 404, { ok: false, errors: ['unknown'] });
+  if (!isJsonReq(req)) return json(res, 415, { ok: false, errors: ['send JSON'] });
   let body;
-  try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, errors: [`bad JSON: ${e.message}`] }); }
+  try { body = JSON.parse(await readBody(req)); } catch (e) { const [c, m] = bodyError(e); return json(res, c, { ok: false, errors: [m] }); }
   const data = body && body.data;
-  if (!data || typeof data !== 'object' || Array.isArray(data) || Object.keys(data).some(k => !CUSTOM_KEYS.includes(k)))
-    return json(res, 400, { ok: false, errors: [`data must be an object with only: ${CUSTOM_KEYS.join(', ')}`] });
+  const shapeError = customDataError(data);
+  if (shapeError) return json(res, 400, { ok: false, errors: [shapeError] });
   const run = busy.then(async () => {
-    const before = await readFile(CUSTOM_FILE, 'utf8');
     const full = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {}, ...data };
-    await writeFile(CUSTOM_FILE, dataFile(full));
-    const r = await author(body.check ? ['--check'] : []);
-    if (body.check || !r.ok) await writeFile(CUSTOM_FILE, before);
-    else if (WORK) await keepWork(full).catch(e => console.error(`Could not write ${WORK_FILE}: ${e.message}`));
+    const r = await saveCustom(full, !!body.check);
+    if (r.ok && !body.check && WORK) await keepWork(full).catch(e => console.error(`Could not write ${WORK_FILE}: ${e.message}`));
     return r;
   });
   busy = run.catch(() => {});
   try { const r = await run; json(res, r.ok ? 200 : 422, { ok: r.ok, saved: r.ok && !body.check, out: r.out, errors: r.errors }); }
-  catch (e) { json(res, 500, { ok: false, errors: [e.message] }); }
+  catch (e) { json(res, 500, { ok: false, errors: [publicError(e)] }); }
 }
 
 // The editors moved into one folder each and into the Studio (editor/index.html): old bookmarks
@@ -190,29 +508,81 @@ const OLD_EDITOR_PAGES = {
   '/editor/analytics.html': '/editor/play-data/', '/editor/index.html': '/editor/',
 };
 
+// No request handler error may kill the process (E1): a malformed URL is a 400, anything
+// unexpected is a 500, and the server keeps serving.
 const server = createServer(async (req, res) => {
-  if (req.url.startsWith('/__dev/')) return devApi(req, res);
-  const moved = OLD_EDITOR_PAGES[new URL(req.url, 'http://localhost').pathname];
-  if (moved) { res.writeHead(301, { Location: moved + new URL(req.url, 'http://localhost').search }).end(); return; }
-  const file = resolvePath(req.url);
-  if (!file) {
-    res.writeHead(403).end('Forbidden');
-    return;
-  }
   try {
-    const body = await readFile(file);
-    res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
-    res.end(body);
-  } catch (e) {
-    // A folder without its trailing slash (/editor): send the browser to /editor/ so relative links work.
-    if (e.code === 'EISDIR') {
-      const u = new URL(req.url, 'http://localhost');
-      res.writeHead(301, { Location: `${u.pathname}/${u.search}` }).end();
+    if (!hostOk(req)) { res.writeHead(403).end('Forbidden'); return; }
+    // "//" (or "///") is not a host, it is the root with extra slashes: collapse the leading
+    // run before any URL parsing, which otherwise throws Invalid URL for an empty host (D3-5).
+    if ((req.url || '').startsWith('//')) req.url = '/' + req.url.replace(/^\/+/, '');
+    // Route on the decoded pathname parsed as a URL (D5-13): an absolute-form
+    // target (`GET http://localhost:8080/__dev/ping`) and percent-encoded
+    // spellings reach the dev API exactly as static routing reads them.
+    // A malformed encoding throws URIError into the 400 below.
+    const requestPath = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+    if (requestPath.startsWith('/__dev/')) return await devApi(req, res);
+    // Static paths are reads: anything but GET/HEAD is a 405, never a 200 with the body (D3-6).
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { Allow: 'GET, HEAD' }).end('Method not allowed');
       return;
     }
-    res.writeHead(404).end('Not found');
+    const moved = OLD_EDITOR_PAGES[requestPath];
+    if (moved) { res.writeHead(301, { Location: moved + new URL(req.url, 'http://localhost').search }).end(); return; }
+    const file = resolvePath(req.url);
+    if (!file) {
+      res.writeHead(403).end('Forbidden');
+      return;
+    }
+    const real = await servedFile(file);
+    if (!real) {
+      res.writeHead(403).end('Forbidden');
+      return;
+    }
+    try {
+      const body = await readFile(real);
+      // Extensions are keyed case-insensitively: UPPER.JS is JavaScript, not octet-stream (D6-6).
+      res.writeHead(200, { 'Content-Type': TYPES[extname(real).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+      res.end(body);
+    } catch (e) {
+      // A folder without its trailing slash (/editor): send the browser to /editor/ so relative links work.
+      if (e.code === 'EISDIR') {
+        const u = new URL(req.url, 'http://localhost');
+        res.writeHead(301, { Location: `${u.pathname}/${u.search}` }).end();
+        return;
+      }
+      // Honest errors (D5-16): missing is 404, unreadable/looping is 403,
+      // anything else is a 500 — not every failure masked as "Not found".
+      if (e.code === 'EACCES' || e.code === 'EPERM' || e.code === 'ELOOP') { res.writeHead(403).end('Forbidden'); return; }
+      if (e.code === 'ENOENT' || e.code === 'ENOTDIR') { res.writeHead(404).end('Not found'); return; }
+      // A path no fs call can accept (a decoded NUL that slipped past resolvePath) is the client's bad path, not our 500 (D6-4).
+      if (e.code === 'ERR_INVALID_ARG_VALUE') { res.writeHead(400).end('Bad request'); return; }
+      console.error(`${req.method} ${requestPath}: ${e.code || e.message}`);
+      res.writeHead(500).end('Internal error');
+    }
+  } catch (e) {
+    if (e instanceof URIError || (e instanceof TypeError && e.code === 'ERR_INVALID_URL')) { if (!res.headersSent) res.writeHead(400).end('Bad request'); return; }
+    console.error(e);
+    if (!res.headersSent) res.writeHead(500).end('Internal error');
+    else if (!res.writableEnded) res.end();
   }
 });
 
-if (WORK) await loadWork();
+// A listen failure (port in use, a privileged port, a bad HOST) is one plain line and an
+// exit, never an unhandled 'error' stack trace (D3-11, serve part).
+server.on('error', e => {
+  console.error(`Jump dev server could not listen on ${HOST}:${PORT}: ${publicError(e)}`);
+  process.exit(1);
+});
+
+// A broken JUMP_WORK (a file where the folder should be, my-work.json as a directory, an
+// unwritable copy) must not stop the game: one plain line, work persistence off, server up.
+if (WORK) {
+  try { await loadWork(); }
+  catch (e) {
+    console.error(`Your saved editor work could not be used (${publicError(e)}). Starting without it: the game and editors work, but new work is not kept outside this copy.`);
+    WORK = null;
+    WORK_FILE = null;
+  }
+}
 server.listen(PORT, HOST, () => console.log(`Jump running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`));

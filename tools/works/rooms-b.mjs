@@ -281,4 +281,4 @@ R.B4.set(23, 30, 'i');
 // MV-04 extra foes (js/works/foes/extra.js), placed after authoring: h THE HANGED (on a chain under
 // the ceiling), f THE FLAYER (drifts, stares, lunges), w THE CRIER (a turret that shouts three shots).
 R.B2.set(104, 5, 'h').set(40, 1, 'h');
-R.B8.set(25, 7, 'f').set(66, 10, 'w');
+R.B8.set(56, 6, 'f').set(66, 10, 'w'); // the flayer guards the mid-room gap, clear of the B7 entry plank (it used to drift up under it and hit an idle player)

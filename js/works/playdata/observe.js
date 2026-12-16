@@ -111,7 +111,10 @@ export function observe(world, input, menu) {
   if (!room || menu.open || run.ui || run.fade) return;
   // kills
   for (const e of world.enemies || []) {
-    if (!e.dead || st.kills.has(e)) continue;
+    // A foe seen alive again (a respawned carrier is the same object) re-arms its kill
+    // count, so every death transition is recorded once, not every object once.
+    if (!e.dead) { st.kills.delete(e); continue; }
+    if (st.kills.has(e)) continue;
     st.kills.add(e);
     track('kill', { room, kind: e.kind, by: e.lastHitBy || null, x: Math.round((e.x + e.w / 2) / TILE), y: Math.round((e.y + e.h) / TILE), boss: !!(run.boss && run.boss.st && run.boss.st.active) });
   }

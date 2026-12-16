@@ -3,13 +3,13 @@
 // small behaviour, built from the same parts as the proven chapter kinds (moveBody, fireHostile,
 // the shared hit / pogo / hook / deflection rules), so every weapon works on it without special
 // cases. Every attack is telegraphed.
-//   hanged (h)  THE HANGED    sewn into a sack on a chain under the ceiling. Stand under it and it
-//                             shivers (its eyes open) for 0.4 s, then drops on its chain to the
+//   hanged (h)  THE HANGED    sewn into a sack on a chain under the ceiling. Stand under it —
+//                             down to the floor it hangs over, however far below — and it
 //                             floor (or its chain's length), hangs there, and is winched back up.
-//                             Contact hurts; 2 HP; regrows after 4.5 s. A pogo target when low.
+//                             Contact hurts; 3 HP; stays dead once killed (the Works rule). A pogo target when low.
 //   flayer (f)  THE FLAYER    a flying head on an opened ribcage. Drifts after you like a tracker,
 //                             then holds still and stares (0.5 s), lunges in a straight line, and
-//                             sags spent for 0.8 s: harmless and open while spent. 2 HP; regrows.
+//                             sags spent for 0.8 s: harmless and open while spent. 3 HP; stays dead once killed.
 //   crier  (w)  THE CRIER     a face and many hands in a length of glass pipe. With a line of sight
 //                             inside its range its mouth works faster (0.6 s), then it shouts a
 //                             fan of three slow, deflectable shots. 4 HP; does not regrow.
@@ -31,7 +31,7 @@
 //                             diagonal perch, skitters back when rushed, aims a locked 3-needle silk
 //                             fan (0.70 s), looses 3 deflectable needles, then hangs spent (0.95 s).
 // Deterministic: no randomness (positions, timers and directions only).
-import { MOVE } from '../../config.js';
+import { MOVE, TILE } from '../../config.js';
 import { center, norm, approach } from '../../core/math.js';
 import { play } from '../../core/audio.js';
 import { ART, drawSprite } from '../../core/art.js';
@@ -47,9 +47,12 @@ import {
   updatePerception, leadTarget, utilityContext, pickUtilityAction, recordUtilityAction,
 } from '../../entities/ai.js';
 
+// No per-kind respawn here: in the Works a killed foe stays dead for the whole run
+// (run.js noteKills; only wk_carrier revives), so a respawn value would be a dead field
+// promising regrowth that never happens (W5-2). damageEnemy makes these permanent itself.
 export const EXTRA = {
-  hanged: { w: 14, h: 16, hp: 3, respawn: 4.5, band: 20, below: 150, shiver: 0.4, fall: 900, maxFall: 320, maxDrop: 112, low: 0.9, winch: 46 },
-  flayer: { w: 10, h: 10, hp: 3, respawn: 5, aggro: 185, leash: 130, speed: 34, near: 104, stare: 0.5, lunge: 0.42, lungeSpeed: 175, spent: 0.8, cool: 1.3 },
+  hanged: { w: 14, h: 16, hp: 3, band: 20, below: 150, shiver: 0.4, fall: 900, maxFall: 320, maxDrop: 112, low: 0.9, winch: 46 },
+  flayer: { w: 10, h: 10, hp: 3, aggro: 185, leash: 130, speed: 34, near: 104, stare: 0.5, lunge: 0.42, lungeSpeed: 175, spent: 0.8, cool: 1.3 },
   crier: { w: 16, h: 26, hp: 5, range: 210, interval: 2.6, telegraph: 0.6, speed: 92, spread: 0.3, n: 3 },
   cantor: {
     w: 24, h: 40, hp: 5,
@@ -61,7 +64,7 @@ export const EXTRA = {
     speed: 155, tail: 16, headroom: 14, clear: 8, // orb speed (px/s), px an orb flies below the marked feet, free px above the start, min gap to the body
   },
   veil: {
-    w: 22, h: 32, hp: 5, respawn: 6,
+    w: 22, h: 32, hp: 5,
     sight: 205,    // watch -> stalk: the player this close (centre to centre) and in line of sight
     lose: 265,     // stalk -> watch: the player farther than this, or out of sight for `lostFor`
     lostFor: 1.2,
@@ -72,7 +75,7 @@ export const EXTRA = {
     spent: 0.9, cool: 1.4, cancelCool: 0.8,
   },
   hound: {
-    w: 30, h: 22, hp: 4, respawn: 5,
+    w: 30, h: 22, hp: 4,
     sight: 560,    // watch -> stalk: any player in line of sight this far (a whole screen: it never stands frozen at a post while you are visible and reachable)
     lose: 640,     // stalk -> watch: the player farther than this, or out of sight for `lostFor`
     lostFor: 2.0,  // keeps prowling a beat after sight breaks around a corner instead of snapping home
@@ -99,7 +102,7 @@ export const EXTRA = {
     speed: 145, life: 3, muzzle: 3, // orb speed (px/s), seconds it lives, free px probed beyond the body's edge before it may fire
   },
   censer: {
-    w: 26, h: 38, hp: 5, respawn: 6,
+    w: 26, h: 38, hp: 5,
     sight: 220, lose: 285, lostFor: 1.6, leash: 145, band: 56,
     gapMax: 175, prowl: 38, // it also swings at a player seen across a gap it cannot cross (never frozen at the ledge)
     speed: 44, back: 56,
@@ -108,7 +111,7 @@ export const EXTRA = {
     lowY: 14, highY: 30, speedLow: 150, speedHighX: 125, speedHighY: -55, life: 2.4, muzzle: 6,
   },
   spindle: {
-    w: 24, h: 32, hp: 5, respawn: 6,
+    w: 24, h: 32, hp: 5,
     sight: 215, lose: 280, lostFor: 1.3, leash: 200,
     speed: 118, back: 168, rush: 74, flank: 96, up: 56,
     weaveMin: 0.42, atkMin: 52, atkMax: 185, cornered: 0.35,
@@ -116,7 +119,7 @@ export const EXTRA = {
     orbSpeed: 265, crownScale: 1.22, life: 2.4, recoil: 54, lead: 0.20,
   },
   reaver: {
-    w: 26, h: 38, hp: 6, respawn: 6,
+    w: 26, h: 38, hp: 6,
     sight: 240, lose: 305, lostFor: 1.6, leash: 165, band: 72,
     gapMax: 190, prowl: 78, // gap pressure: poise/cleave at a player seen across a pit it cannot cross
     speed: 96, back: 138,
@@ -126,7 +129,7 @@ export const EXTRA = {
     lungeSpeed: 250, speedLow: 255, speedHigh: 235, highAng: 0.30, life: 2.2, muzzle: 6,
   },
   moth: {
-    w: 26, h: 26, hp: 5, respawn: 6,
+    w: 26, h: 26, hp: 5,
     sight: 220, lose: 290, lostFor: 1.3, leash: 195,
     speed: 112, back: 162, rush: 72, flank: 92, up: 54,
     flutterMin: 0.44, atkMin: 50, atkMax: 185, cornered: 0.35,
@@ -134,7 +137,7 @@ export const EXTRA = {
     globSpeed: 215, grav: 210, life: 2.6, recoil: 26, lead: 0.22,
   },
   kiln: {
-    w: 28, h: 34, hp: 6, respawn: 6,
+    w: 28, h: 34, hp: 6,
     sight: 240, lose: 310, lostFor: 1.6, leash: 150, band: 80,
     gapMax: 195, prowl: 74, // gap pressure: stoker/erupt at a player seen across a pit it cannot cross
     speed: 92, back: 122,
@@ -143,7 +146,7 @@ export const EXTRA = {
     grav: 320, life: 2.8,
   },
   lantern: {
-    w: 26, h: 34, hp: 5, respawn: 6,
+    w: 26, h: 34, hp: 5,
     sight: 225, lose: 290, lostFor: 1.3, leash: 190,
     speed: 106, back: 156, rush: 70, flank: 84, up: 32,
     driftMin: 0.45, atkMin: 48, atkMax: 190, cornered: 0.35,
@@ -190,24 +193,58 @@ const look = (kind, key, frame) => ({
 });
 
 // --- the Hanged ---------------------------------------------------------------------------------
-function chainRoom(world, e, H) {
-  // How far the body can drop before it would touch solid ground (probed per 4 px, once).
+function chainRoom(world, e, standable) {
+  // How far the ground below the body is (probed per 4 px, once). With standable=false it
+  // is solid rock only — the drop's limit, capped at the chain's length by the caller.
+  // With standable=true a one-way plank counts too: that is the first surface a player
+  // can stand under the foe on (triggerReach decides whether the band must reach it).
+  // Probes stop at the world bottom, where
+  // isSolidTile is never solid.
   const lv = world.level, x0 = e.spawnX + 2, x1 = e.spawnX + e.w - 2;
+  const at = (x, y) => lv.isSolidAt(x, y)
+    || (standable && lv.kindAt && lv.kindAt(Math.floor(x / TILE), Math.floor(y / TILE)) === 2);
   let d = 0;
-  while (d < H.maxDrop && !lv.isSolidAt(x0, e.spawnY + e.h + d + 4) && !lv.isSolidAt(x1, e.spawnY + e.h + d + 4)) d += 4;
+  const toBottom = Math.max(0, lv.height - (e.spawnY + e.h));
+  while (d < toBottom && !at(x0, e.spawnY + e.h + d + 4) && !at(x1, e.spawnY + e.h + d + 4)) d += 4;
   return d;
 }
+function standTop(world, x, y) {
+  // Top of the first solid or plank surface at or below y in the column at x, or null.
+  const lv = world.level;
+  for (let yy = y + 4; yy < lv.height; yy += 4) {
+    if (lv.isSolidAt(x, yy) || (lv.kindAt && lv.kindAt(Math.floor(x / TILE), Math.floor(yy / TILE)) === 2)) return Math.floor(yy / TILE) * TILE;
+  }
+  return null;
+}
+function triggerReach(world, e, H) {
+  // How far below its centre a player may be and still be "under" the foe. Normally the
+  // fixed band — but a Hanged with no standable surface in its own or a neighbouring
+  // column within that band (the tall B1/C4 shafts, W5-1) could never be triggered by
+  // standing under it at all, so for those the reach extends to the floor in its column.
+  // Foes that already trigger from a nearby ledge keep the old band exactly: reaching
+  // past their ledge to a lower floor would drop them early, onto the climbing player.
+  const lv = world.level, cy = e.spawnY + e.h / 2, cx = e.spawnX + e.w / 2, halfP = (world.player.h || 26) / 2;
+  const gc = Math.floor(cx / TILE);
+  for (const cc of [gc - 1, gc, gc + 1]) {
+    if (cc < 0 || cc >= lv.cols) continue;
+    const top = standTop(world, cc * TILE + TILE / 2, cy);
+    if (top === null) continue;
+    const dy = top - halfP - cy;
+    if (dy > 0 && dy < H.below) return H.below;
+  }
+  return Math.max(H.below, (e.floor || 0) + e.h);
+}
 registerEnemyKind('wk_hanged', {
-  w: EXTRA.hanged.w, h: EXTRA.hanged.h, hp: EXTRA.hanged.hp, anchored: true, respawn: EXTRA.hanged.respawn,
-  init(e) { e.state = 'high'; e.t = 0; e.drop = 0; e.fallV = 0; e.room = null; },
+  w: EXTRA.hanged.w, h: EXTRA.hanged.h, hp: EXTRA.hanged.hp, anchored: true,
+  init(e) { e.state = 'high'; e.t = 0; e.drop = 0; e.fallV = 0; e.room = null; e.floor = null; e.reach = null; },
   update(world, e, dt) {
     const H = EXTRA.hanged;
-    if (e.room === null) e.room = chainRoom(world, e, H);
+    if (e.room === null) { e.floor = chainRoom(world, e, true); e.room = Math.min(H.maxDrop, chainRoom(world, e, false)); e.reach = triggerReach(world, e, H); }
     e.t += dt;
     const c = { x: e.spawnX + e.w / 2, y: e.spawnY + e.h / 2 }, pc = center(world.player);
     if (e.state === 'high') {
       e.drop = Math.max(0, e.drop - H.winch * dt);
-      const under = Math.abs(pc.x - c.x) < H.band && pc.y > c.y && pc.y - c.y < H.below;
+      const under = Math.abs(pc.x - c.x) < H.band && pc.y > c.y && pc.y - c.y < e.reach;
       if (e.drop === 0 && under && e.stunT <= 0 && e.room > 8) { e.state = 'shiver'; e.t = 0; play('enemyCharge', { e }); }
     } else if (e.state === 'shiver') {
       if (e.t >= H.shiver) { e.state = 'fall'; e.t = 0; e.fallV = 0; }
@@ -227,9 +264,12 @@ registerEnemyKind('wk_hanged', {
 
 // --- the Flayer ---------------------------------------------------------------------------------
 registerEnemyKind('wk_flayer', {
-  w: EXTRA.flayer.w, h: EXTRA.flayer.h, hp: EXTRA.flayer.hp, anchored: false, respawn: EXTRA.flayer.respawn,
+  w: EXTRA.flayer.w, h: EXTRA.flayer.h, hp: EXTRA.flayer.hp, anchored: false,
   init(e) { e.homeX = e.spawnX; e.homeY = e.spawnY; e.vx = 0; e.vy = 0; e.state = 'drift'; e.t = 0; e.cool = 0; e.lx = 0; e.ly = 0; },
   update(world, e, dt) {
+    // Below the room (knocked through a pit): lost, like the ground foes above. Without this
+    // its leash steering only slides it along the underside of the floor forever (W6-3).
+    if (e.y > world.level.height) { e.dead = true; e.respawnT = Infinity; return; }
     const F = EXTRA.flayer, c = center(e), pc = center(world.player);
     const d = norm(pc.x - c.x, pc.y - c.y), home = norm(e.homeX - e.x, e.homeY - e.y);
     e.t += dt;
@@ -456,7 +496,7 @@ function intercept(world, e, c, pc) {
 }
 function veilTo(e, state) { e.state = state; e.t = 0; }
 registerEnemyKind('wk_veil', {
-  w: EXTRA.veil.w, h: EXTRA.veil.h, hp: EXTRA.veil.hp, anchored: false, respawn: EXTRA.veil.respawn,
+  w: EXTRA.veil.w, h: EXTRA.veil.h, hp: EXTRA.veil.hp, anchored: false,
   init(e) {
     e.homeX = e.spawnX + e.w / 2; e.homeY = e.spawnY + e.h / 2; e.vx = 0; e.vy = 0;
     e.state = 'watch'; e.t = 0; e.cool = 0; e.side = 1; e.lostT = 0; e.pinT = 0; e.sideT = 0;
@@ -596,15 +636,27 @@ registerEnemyKind('wk_veil', {
 //   recover  .85 s, harmless and open: the skid decays first, then it stands exposed; then stalk with a cooldown.
 // A Hook-drop stun cancels a crouch (-> stalk, cooldown) or a rush (-> recover); the Hook reeling it does
 // the same and moves it only by the Hook. Landed hits do not (4 HP: poise). While stunned or grabbed it never hurts.
+// Is the foe already inside a floor-hazard strip — hazard past BOTH edges (spikes/slag), e.g.
+// knocked or blasted deep into one? There hazard ahead reads blocked either way and every walk
+// probe refuses: the foe froze there forever (W4-1). While inside, houndRoom ignores the hazard
+// term (floor and walls still stop it) so the foe walks back out; approaching from safe ground —
+// or with only a toe over the edge — the far side is clear, so the edge still stops it as before.
+const hazardUnder = (world, e) => {
+  const lv = world.level, hz = lv.hazardAt;
+  if (!hz) return false;
+  const atEdge = x => hz.call(lv, x, e.y + e.h - 2, 2, 4);
+  return !!(atEdge(e.x + e.w) && atEdge(e.x - 2));
+};
 const houndRoom = (world, e, dir, max, step = 4) => {
   // Free floor ahead in px (up to max): floor under, no wall, no hazard, probed along the front edge.
   const lv = world.level, hz = lv.hazardAt;
+  const inHazard = hazardUnder(world, e);
   let d = 0;
   while (d < max) {
     const x = dir > 0 ? e.x + e.w + d + step : e.x - d - step;
     // Floor = stone, or a one-way plank (tile kind 2) under the feet; a plank is not solid, so isSolidAt alone misses it.
     const fy = e.y + e.h + 2, floor = lv.isSolidAt(x, fy) || (lv.oneways > 0 && lv.kindAt(Math.floor(x / 16), Math.floor(fy / 16)) === 2);
-    if (!floor || lv.isSolidAt(x, e.y + e.h / 2) || lv.isSolidAt(x, e.y + 3) || (hz && hz.call(lv, x - dir, e.y + e.h - 2, 2, 4))) break;
+    if (!floor || lv.isSolidAt(x, e.y + e.h / 2) || lv.isSolidAt(x, e.y + 3) || (!inHazard && hz && hz.call(lv, x - dir, e.y + e.h - 2, 2, 4))) break;
     d += step;
   }
   return d;
@@ -633,7 +685,7 @@ function navStepFor(world, e, K, targetX, targetY) {
   });
 }
 registerEnemyKind('wk_hound', {
-  w: EXTRA.hound.w, h: EXTRA.hound.h, hp: EXTRA.hound.hp, anchored: false, respawn: EXTRA.hound.respawn,
+  w: EXTRA.hound.w, h: EXTRA.hound.h, hp: EXTRA.hound.hp, anchored: false,
   init(e) {
     e.homeX = e.spawnX + e.w / 2; e.vx = 0; e.vy = 0; e.dir = -1;
     e.state = 'watch'; e.t = 0; e.cool = 0; e.lostT = 0; e.pinT = 0; e.landT = 0; e.rushD = 0; e.pdir = -1;
@@ -666,7 +718,7 @@ registerEnemyKind('wk_hound', {
     // Mid nav-leap/drop (platform graph): ride the validated arc to its landing.
     if (e._navLeap) {
       stepNavLeap(world, e, dt);
-      if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = K.respawn; }
+      if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = Infinity; }
       return;
     }
     const dx = pc.x - c.x, adx = Math.abs(dx), face = dx >= 0 ? 1 : -1;
@@ -707,7 +759,10 @@ registerEnemyKind('wk_hound', {
       }
       else {
         const home = e.homeX - c.x;
-        if (Math.abs(home) > 4 && walk(Math.sign(home), 40)) e.dir = Math.sign(home);
+        // Hazard escape before return-home: home itself may be inside the strip, and the ±4 px
+        // deadband would otherwise oscillate against the escape walk forever (W4-1).
+        if (hazardUnder(world, e)) { if (!patrolStep(e, walk, K.prowl, face)) e.vx = approach(e.vx, 0, 700 * dt); }
+        else if (Math.abs(home) > 4 && walk(Math.sign(home), 40)) e.dir = Math.sign(home);
         else { e.vx = approach(e.vx, 0, 700 * dt); if (seen && adx > 6) e.dir = face; }
       }
     } else if (e.state === 'stalk') {
@@ -809,7 +864,7 @@ registerEnemyKind('wk_hound', {
     }
     grav();
     moveBody(world.level, e, dt);
-    if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = K.respawn; }
+    if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = Infinity; }
   },
   ...look('wk_hound', 'wk_salvager', e => (e.hurtT > 0 ? 2 : Math.floor(e.animT * 6) % 2)),
   onDeath(world, e) { burst(world, e, ['#c9b9ae', '#ffca42', '#7a4a2a', '#171931'], 14); play('hurt', { e, ev: 'death' }); },
@@ -898,7 +953,7 @@ function censerFire(world, e) {
   if (clear(yHigh)) fireHostile(world, e, cx + e.dir * (e.w / 2 + 1), yHigh, e.dir * K.speedHighX, K.speedHighY, K.life);
 }
 registerEnemyKind('wk_censer', {
-  w: EXTRA.censer.w, h: EXTRA.censer.h, hp: EXTRA.censer.hp, anchored: false, respawn: EXTRA.censer.respawn,
+  w: EXTRA.censer.w, h: EXTRA.censer.h, hp: EXTRA.censer.hp, anchored: false,
   init(e) {
     e.homeX = e.spawnX + e.w / 2; e.vx = 0; e.vy = 0; e.dir = -1;
     e.state = 'watch'; e.t = 0; e.cool = 0; e.lostT = 0; e.pinT = 0; e.pdir = -1;
@@ -940,7 +995,9 @@ registerEnemyKind('wk_censer', {
       else if (aware) { if (!patrolStep(e, walk, K.prowl, face)) e.vx = approach(e.vx, 0, 700 * dt); } // visible across a gap: patrol, never freeze at the edge
       else {
         const home = e.homeX - c.x;
-        if (Math.abs(home) > 4 && walk(Math.sign(home), 34)) e.dir = Math.sign(home);
+        // Hazard escape before return-home, as on the Hound (W4-1).
+        if (hazardUnder(world, e)) { if (!patrolStep(e, walk, K.prowl, face)) e.vx = approach(e.vx, 0, 700 * dt); }
+        else if (Math.abs(home) > 4 && walk(Math.sign(home), 34)) e.dir = Math.sign(home);
         else { e.vx = approach(e.vx, 0, 700 * dt); if (seen && adx > 6) e.dir = face; }
       }
     } else if (e.state === 'stalk') {
@@ -1003,7 +1060,7 @@ registerEnemyKind('wk_censer', {
     }
     grav();
     moveBody(world.level, e, dt);
-    if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = K.respawn; }
+    if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = Infinity; }
   },
   ...look('wk_censer', 'wk_choir', e => (e.hurtT > 0 ? 3 : e.state === 'windup' || e.state === 'swing' ? 1 : 0)),
   onDeath(world, e) { burst(world, e, ['#f0b64d', '#ff4c26', '#688c82', '#130e22'], 16); play('explosion', { e, ev: 'death' }); world.effects.addShake(2); },
@@ -1058,7 +1115,7 @@ function spindleFireNeedle(world, e, n) {
   }
 }
 registerEnemyKind('wk_spindle', {
-  w: EXTRA.spindle.w, h: EXTRA.spindle.h, hp: EXTRA.spindle.hp, anchored: false, respawn: EXTRA.spindle.respawn,
+  w: EXTRA.spindle.w, h: EXTRA.spindle.h, hp: EXTRA.spindle.hp, anchored: false,
   init(e) {
     e.homeX = e.spawnX + e.w / 2; e.homeY = e.spawnY + e.h / 2; e.vx = 0; e.vy = 0;
     e.state = 'watch'; e.t = 0; e.cool = 0; e.side = 1; e.lostT = 0; e.pinT = 0;
@@ -1223,7 +1280,7 @@ function reaverFire(world, e, high) {
   }
 }
 registerEnemyKind('wk_reaver', {
-  w: EXTRA.reaver.w, h: EXTRA.reaver.h, hp: EXTRA.reaver.hp, anchored: false, respawn: EXTRA.reaver.respawn,
+  w: EXTRA.reaver.w, h: EXTRA.reaver.h, hp: EXTRA.reaver.hp, anchored: false,
   init(e) {
     e.homeX = e.spawnX + e.w / 2; e.vx = 0; e.vy = 0; e.dir = -1;
     e.state = 'watch'; e.t = 0; e.cool = 0; e.lostT = 0; e.pinT = 0; e.firedHigh = false; e.pdir = -1;
@@ -1252,7 +1309,7 @@ registerEnemyKind('wk_reaver', {
     // Mid nav-leap/drop (see the Hound): ride the validated arc.
     if (e._navLeap) {
       stepNavLeap(world, e, dt);
-      if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = K.respawn; }
+      if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = Infinity; }
       return;
     }
     const dx = pc.x - c.x, adx = Math.abs(dx), face = dx >= 0 ? 1 : -1;
@@ -1274,7 +1331,9 @@ registerEnemyKind('wk_reaver', {
       else if (aware) { if (!patrolStep(e, walk, K.prowl, face)) e.vx = approach(e.vx, 0, 720 * dt); } // visible across a gap: patrol, never freeze at the edge
       else {
         const home = e.homeX - c.x;
-        if (Math.abs(home) > 4 && walk(Math.sign(home), 48)) e.dir = Math.sign(home);
+        // Hazard escape before return-home, as on the Hound (W4-1).
+        if (hazardUnder(world, e)) { if (!patrolStep(e, walk, K.prowl, face)) e.vx = approach(e.vx, 0, 720 * dt); }
+        else if (Math.abs(home) > 4 && walk(Math.sign(home), 48)) e.dir = Math.sign(home);
         else { e.vx = approach(e.vx, 0, 720 * dt); if (seen && adx > 6) e.dir = face; }
       }
     } else if (e.state === 'stalk') {
@@ -1348,7 +1407,7 @@ registerEnemyKind('wk_reaver', {
     }
     grav();
     moveBody(world.level, e, dt);
-    if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = K.respawn; }
+    if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = Infinity; }
   },
   ...look('wk_reaver', 'wk_choir', e => (e.hurtT > 0 ? 3 : e.state === 'poise' || e.state === 'cleave' ? 1 : 0)),
   onDeath(world, e) { burst(world, e, ['#c4ebd2', '#83bca0', '#e5ac47', '#182433'], 18); play('hurt', { e, ev: 'death' }); world.effects.addShake(2); },
@@ -1395,7 +1454,7 @@ function nautilusSpray(world, e, j, idx) {
   }
 }
 registerEnemyKind('wk_moth', {
-  w: EXTRA.moth.w, h: EXTRA.moth.h, hp: EXTRA.moth.hp, anchored: false, respawn: EXTRA.moth.respawn,
+  w: EXTRA.moth.w, h: EXTRA.moth.h, hp: EXTRA.moth.hp, anchored: false,
   init(e) {
     e.homeX = e.spawnX + e.w / 2; e.homeY = e.spawnY + e.h / 2; e.vx = 0; e.vy = 0; e.dir = -1;
     e.state = 'watch'; e.t = 0; e.cool = 0; e.side = 1; e.lostT = 0; e.pinT = 0;
@@ -1538,13 +1597,27 @@ function kilnErupt(world, e) {
   const cx = e.x + e.w / 2 + d * 6, topY = e.y - 4;
   // Predictive pressure (ai.js leadTarget): the whole fan leans a little along the
   // player's current motion, so a runner is pressured but the fan's shape is unchanged.
+  const pc = center(world.player);
   const lt = leadTarget({ x: cx, y: topY }, world.player, 220, 0.28);
-  const bias = Math.max(-22, Math.min(22, (lt.x - center(world.player).x) * 0.18));
-  const shots = [
-    { vx: d * 95 + bias, vy: -210 },
-    { vx: d * 165 + bias, vy: -235 },
-    { vx: d * 235 + bias, vy: -255 },
-  ];
+  const bias = Math.max(-22, Math.min(22, (lt.x - pc.x) * 0.18));
+  // Solve each bomb's vx for a landing spot scaled to the player's distance (W7-2):
+  // fixed velocities landed at ~104/+211/+335 px while the kiln holds at 159-165 px,
+  // in the gap between bombs. Now the mid bomb lands on the player wherever in its
+  // band they stand (near/far flank it), with the same high arcs as before.
+  const dist = Math.max(55, Math.min(200, Math.abs(pc.x - cx)));
+  const feetY = pc.y + world.player.h / 2;
+  // Aim only at a roughly level player (its held band, or across a pit). A player far
+  // above (e.g. arriving on A6's top plank) keeps the original fixed fan, whose arcs
+  // pass under them: aiming up there would mortar an arrival inside the entry-fairness
+  // window (tests/works/world/entry-fairness.test.mjs).
+  const levelAim = Math.abs(pc.y - (e.y + e.h / 2)) <= K.band;
+  const shots = [-210, -235, -255].map((vy, i) => {
+    const disc = vy * vy + 2 * K.grav * (feetY - topY);
+    const t = disc > 0 ? (-vy + Math.sqrt(disc)) / K.grav : 1.3;
+    const target = dist * [0.72, 1, 1.32][i];
+    const fixed = [95, 165, 235][i];
+    return { vx: d * (levelAim ? target / t : fixed) + bias, vy };
+  });
   for (const s of shots) {
     if (!lv.isSolidAt(cx, topY)) {
       fireHostile(world, e, cx, topY, s.vx, s.vy, K.life, {
@@ -1566,7 +1639,7 @@ function kilnErupt(world, e) {
   world.effects.addShake(1.8);
 }
 registerEnemyKind('wk_kiln', {
-  w: EXTRA.kiln.w, h: EXTRA.kiln.h, hp: EXTRA.kiln.hp, anchored: false, respawn: EXTRA.kiln.respawn,
+  w: EXTRA.kiln.w, h: EXTRA.kiln.h, hp: EXTRA.kiln.hp, anchored: false,
   init(e) {
     e.homeX = e.spawnX + e.w / 2; e.vx = 0; e.vy = 0; e.dir = -1;
     e.state = 'watch'; e.t = 0; e.cool = 0; e.lostT = 0; e.pinT = 0; e.pdir = -1;
@@ -1608,7 +1681,9 @@ registerEnemyKind('wk_kiln', {
       else if (aware) { if (!patrolStep(e, walk, K.prowl, face)) e.vx = approach(e.vx, 0, 720 * dt); } // visible across a gap: patrol, never freeze at the edge
       else {
         const home = e.homeX - c.x;
-        if (Math.abs(home) > 4 && walk(Math.sign(home), 42)) e.dir = Math.sign(home);
+        // Hazard escape before return-home, as on the Hound (W4-1).
+        if (hazardUnder(world, e)) { if (!patrolStep(e, walk, K.prowl, face)) e.vx = approach(e.vx, 0, 720 * dt); }
+        else if (Math.abs(home) > 4 && walk(Math.sign(home), 42)) e.dir = Math.sign(home);
         else { e.vx = approach(e.vx, 0, 720 * dt); if (seen && adx > 6) e.dir = face; }
       }
     } else if (e.state === 'scuttle') {
@@ -1664,7 +1739,7 @@ registerEnemyKind('wk_kiln', {
     }
     grav();
     moveBody(world.level, e, dt);
-    if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = K.respawn; }
+    if (world.level.isBelowWorld(e.y)) { e.dead = true; e.respawnT = Infinity; }
   },
   ...look('wk_kiln', 'wk_choir', e => (e.hurtT > 0 ? 3 : e.state === 'stoker' || e.state === 'erupt' ? 1 : 0)),
   onDeath(world, e) { burst(world, e, ['#ff4c26', '#e09a43', '#ffe28a', '#353a4a'], 18); play('explosion', { e, ev: 'death' }); world.effects.addShake(2); },
@@ -1705,7 +1780,7 @@ function lanternPulse(world, e, diag) {
   world.effects.addShake(1.4);
 }
 registerEnemyKind('wk_lantern', {
-  w: EXTRA.lantern.w, h: EXTRA.lantern.h, hp: EXTRA.lantern.hp, anchored: false, respawn: EXTRA.lantern.respawn,
+  w: EXTRA.lantern.w, h: EXTRA.lantern.h, hp: EXTRA.lantern.hp, anchored: false,
   init(e) {
     e.homeX = e.spawnX + e.w / 2; e.homeY = e.spawnY + e.h / 2; e.vx = 0; e.vy = 0; e.dir = -1;
     e.state = 'watch'; e.t = 0; e.cool = 0; e.side = 1; e.lostT = 0; e.pinT = 0; e.pulse2 = false;

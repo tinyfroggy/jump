@@ -19,8 +19,26 @@ import zlib from 'node:zlib';
 import { GAME_ENEMIES, GAME_BOSS_INFO, GAME_BOSSES, GAME_TRAPS, TRAP_KINDS } from '../../editor/shared/game-things.js';
 import { GLYPHS as EDITOR_GLYPHS } from '../../editor/shared/common.js';
 import { CUSTOM, customFoes } from '../../js/works/custom/custom.js';
+import { guardCli } from './cli.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+guardCli('enemy-trap-catalog', root);
+// The one optional positional is the output page: a flag-like token (--help
+// used to create a file literally named "--help") or a second output is a
+// usage error, never a surprise file (D6-3).
+{
+  const argv = process.argv.slice(2);
+  for (const a of argv) {
+    if (a.startsWith('-')) {
+      console.error(`enemy-trap-catalog: unknown option "${a}" (usage: enemy-trap-catalog [output.html])`);
+      process.exit(2);
+    }
+  }
+  if (argv.length > 1) {
+    console.error(`enemy-trap-catalog: unexpected argument "${argv[1]}" (usage: enemy-trap-catalog [output.html])`);
+    process.exit(2);
+  }
+}
 // --- the game's sprites (classic scripts filling window.SPRITES, in the editors' load order) --
 const sandbox = { window: { SPRITES: {} }, console };
 vm.createContext(sandbox);
@@ -177,6 +195,7 @@ ${sections.map(s => `<h2>${esc(s.title)}</h2><p class="intro">${esc(s.intro)}</p
 `;
 
 const out = process.argv[2] || join(root, 'enemies-traps.html');
-writeFileSync(out, html);
+try { writeFileSync(out, html); }
+catch (e) { console.error(`enemy-trap-catalog: cannot write ${out}: ${e.message}`); process.exit(1); }
 const n = sections.reduce((a, s) => a + s.cards.length, 0);
 console.log(`wrote ${out} — ${sections.length} sections, ${n} pictures (${(html.length / 1024).toFixed(0)} KB)`);

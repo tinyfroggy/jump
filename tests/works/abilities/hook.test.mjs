@@ -116,6 +116,21 @@ test('hook: a hit interrupts the pull and does not refund the latch', () => {
   assert.equal(s.H.stats.fired, fired, 'still spent in the air');
 });
 
+test('P4-1: a flipped-gravity landing on a stone ceiling refreshes the spent Hook', () => {
+  const s = worksSim('ZF', { grant: { hook: true } });
+  s.at(4); s.step(2);
+  const H = s.run.hook, p = s.p, lvl = s.world.level;
+  H.spent = 1; H.spentSeq = H.landSeq; H.wasGrounded = false;
+  p.gravSign = -1; p.grounded = false;
+  p.x = col(10) - p.w / 2; p.y = 16 + 4; p.vx = 0; p.vy = 0; // just below the stone ceiling (row 0 underside y=16)
+  assert.equal(lvl.standingFirm({ ...p, grounded: true, y: 16 }), true, 'standingFirm recognises the stone ceiling when flipped');
+  const n = s.until(x => x.p.grounded, 240);
+  assert.ok(n >= 0, 'landed on the ceiling');
+  s.step(2);
+  assert.equal(p.y, 16, 'head flush with the ceiling underside');
+  assert.equal(H.spent, 0, 'the flipped ceiling landing refreshes the Hook');
+});
+
 test('hook: a stable landing refreshes; a grounded latch does not refresh on the same contact', () => {
   const s = hookSim('ZH', 5);
   // Grounded latch along the floor into the block at col 12.

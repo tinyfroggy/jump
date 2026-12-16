@@ -8,7 +8,7 @@
 //   0 - invulnTime       dash invulnerability (only when a dash actually started)
 //   0 - dashTime         dash movement
 //   0 - slashTime        slash can hit enemies
-import { MOVE, TILE } from '../config.js';
+import { MOVE, TILE, MAX_SPEED } from '../config.js';
 import { SWORD, HITSTOP } from '../tuning.js';
 import { T } from '../chapter/room-level.js';
 import { center, norm, rand, pick } from '../core/math.js';
@@ -49,10 +49,13 @@ export function dashAvailable(world) {
 }
 
 // Direction the dash will actually travel, or null for a slash without movement.
-// On the ground, a downward aim is projected onto the floor (never into it), so a
-// shallow down-right aim slides right and a straight-down aim only slashes.
+// On the ground, an aim into the ground stood on is projected onto it (never into
+// it), so a shallow down-right aim slides right and a straight-down aim only
+// slashes. "Down" is the gravity side: flipped gravity (gravSign -1) stands on
+// the ceiling, so there an upward aim is the one projected.
 function dashVector(p, aim) {
-  if (p.grounded && aim.y > 0 && SWORD.groundDownProject) {
+  const gs = p.gravSign === -1 ? -1 : 1;
+  if (p.grounded && aim.y * gs > 0 && SWORD.groundDownProject) {
     if (Math.abs(aim.x) < 0.05) return null;
     return { dir: { x: Math.sign(aim.x), y: 0 }, scale: Math.abs(aim.x) };
   }
@@ -170,7 +173,13 @@ function pogo(world, sl) {
   const fromDash = !!(sw.dash && p.ability === sw.dash);
   if (fromDash) endAbility(p); // cancel the conflicting downward dash
   if (fromDash) p.vx *= SWORD.pogoKeepX;
-  p.vy = -SWORD.pogoV;
+  // Bounce away from the ground (local up): world-up normally, world-down when
+  // gravity is flipped. Like recoil/rpg, cap here: pogo runs after movement, so
+  // MAX_SPEED must hold at the step boundary, not just inside moveBody.
+  const gs = p.gravSign === -1 ? -1 : 1;
+  p.vy = -gs * SWORD.pogoV;
+  const speed = Math.hypot(p.vx, p.vy);
+  if (speed > MAX_SPEED) { p.vx *= MAX_SPEED / speed; p.vy *= MAX_SPEED / speed; }
   p.jumping = false;
   p.lowGravT = 0;
   addHitstop(world, HITSTOP.pogo);
@@ -197,7 +206,7 @@ function strike(world, sl, e) {
   }
   refreshAirResources(world);
   rewardCooldown(world, sl);
-  if (a.y > SWORD.pogoAimY) pogo(world, sl);
+  if (a.y * (p.gravSign === -1 ? -1 : 1) > SWORD.pogoAimY) pogo(world, sl); // aimed at the gravity-side ground
   else addHitstop(world, HITSTOP.hit);
 }
 
@@ -205,7 +214,7 @@ function strike(world, sl, e) {
 // off an enemy (air refresh + bounce). Returns true if it bounced.
 export function terrainPogo(world) {
   const sl = world.sword.slash, p = world.player;
-  if (!sl || sl.terrainPogo || p.grounded || sl.dir.y <= SWORD.pogoAimY) return false;
+  if (!sl || sl.terrainPogo || p.grounded || sl.dir.y * (p.gravSign === -1 ? -1 : 1) <= SWORD.pogoAimY) return false;
   sl.terrainPogo = true;
   refreshAirResources(world);
   rewardCooldown(world, sl);

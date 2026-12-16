@@ -186,7 +186,7 @@ def main():
         own = subprocess.check_output(['git', '-C', ROOT, 'config', 'user.email']).decode().strip().lower()
     except Exception:
         pass
-    email = re.compile(rb'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}')
+    email = re.compile(rb'(?:[A-Za-z0-9._%+\-\x80-\xff\']+|"[^"\r\n]+")@[A-Za-z0-9._%+\-\x80-\xff]+\.[A-Za-z\x80-\xff]{2,}')
     allowed = {b'noreply@anthropic.com'}
     patterns = [rb'-----BEGIN [A-Z ]*PRIVATE KEY', rb'gh[pousr]_[A-Za-z0-9]{20,}', rb'sk-[A-Za-z0-9-]{20,}', rb'AKIA[0-9A-Z]{16}',
                 rb'/home/[a-z]', rb'/Users/[A-Za-z]', rb'/tmp/' + rb'claude']  # split so this file does not match itself

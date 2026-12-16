@@ -508,38 +508,49 @@ export const intakeLights = {
 };
 
 export function paintIntakeLight(p, { id, grid }) {
-  intakeLights[id](p);
+  paintIntakePools(p, id);
   paintEdgeShadows(p, grid);
 }
 
-export function paintEdgeShadows(p, grid) {
+// The fixed light pools alone (no edge shadows): they depend only on the room
+// id, so a grid change (wall break, shutter) never repaints them — the intake
+// plate patch in world.js repaints pools clipped to the dirty region instead.
+export function paintIntakePools(p, id) {
+  intakeLights[id]?.(p);
+}
+
+// Edge shadows for the whole grid, or only for the given [c, r] tiles when
+// `tiles` is given (the intake plate patch paints just the tiles whose shadows
+// a grid change can affect, R7-2).
+export function paintEdgeShadows(p, grid, tiles = null) {
   const { box } = p;
   const { cols, rows, tile, solid, kind } = grid;
   const spine = grid.id === 'B1';
-  // Only exposed edges cast shadows. A broken wall leaves its opening clear.
-  for (let r = 0; r < rows; r++) {
-    for (let c = spine && r < 152 ? 59 : 0; c < cols; c++) {
-      const x = c * tile, y = r * tile;
-      const plank = kind(c, r) === 'oneway';
-      if (!plank && !solid(c, r)) continue;
-      if (!solid(c, r - 1)) {
-        for (const height of [23, 17, 12, 8, 5, 3])
-          box('#06081c20', x, y - height, tile, height);
-      }
-      if (plank) {
-        box('#06081d75', x + 3, y + 5, tile, 6);
-        continue;
-      }
-      if (!solid(c, r + 1)) {
-        box('#08082060', x + 4, y + tile, tile, 14);
-        box('#08082058', x, y + tile, tile, 5);
-      }
-      for (const d of [-1, 1]) {
-        if (solid(c + d, r)) continue;
-        const edge = d < 0 ? x : x + tile;
-        box('#06081c38', edge, y, d * 12, tile);
-        box('#06081c48', edge, y, d * 4, tile);
-      }
+  const paintTile = (c, r) => {
+    const x = c * tile, y = r * tile;
+    const plank = kind(c, r) === 'oneway';
+    if (!plank && !solid(c, r)) return;
+    if (!solid(c, r - 1)) {
+      for (const height of [23, 17, 12, 8, 5, 3])
+        box('#06081c20', x, y - height, tile, height);
     }
-  }
+    if (plank) {
+      box('#06081d75', x + 3, y + 5, tile, 6);
+      return;
+    }
+    if (!solid(c, r + 1)) {
+      box('#08082060', x + 4, y + tile, tile, 14);
+      box('#08082058', x, y + tile, tile, 5);
+    }
+    for (const d of [-1, 1]) {
+      if (solid(c + d, r)) continue;
+      const edge = d < 0 ? x : x + tile;
+      box('#06081c38', edge, y, d * 12, tile);
+      box('#06081c48', edge, y, d * 4, tile);
+    }
+  };
+  // Only exposed edges cast shadows. A broken wall leaves its opening clear.
+  if (tiles) { for (const [c, r] of tiles) paintTile(c, r); return; }
+  for (let r = 0; r < rows; r++)
+    for (let c = spine && r < 152 ? 59 : 0; c < cols; c++) paintTile(c, r);
 }

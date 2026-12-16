@@ -5,7 +5,7 @@
 //       [--clips a5-pistol,b6-counterweight] [--no-rates] [--no-rooms] [--json path] [--md path]
 //
 // 1. Rooms (method of tools/m41/perf.mjs): Chromium + SwiftShader software GL, 1920x1080 viewport,
-//    manual mode. Every one of the 24 rooms is entered through the developer entry (JUMP.works.enter,
+//    manual mode. Every room is entered through the developer entry (JUMP.works.enter,
 //    a dev run that never touches the save) in one fresh page per run; after 60 warm-up steps and
 //    30 warm-up frames, N frames timed one per requestAnimationFrame: draw only (JUMP.advance(0))
 //    and step + draw (JUMP.advance(1)). The hero stands at the room's default entry (foes are live).
@@ -21,15 +21,74 @@
 // Writes dist/works/evidence/perf.json and perf.md.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { chromium, out, BASE } from './browser-kit.mjs';
+import { chromium, out, BASE, ROOT } from './browser-kit.mjs';
 import { recordWorks, installWorksReplay, ACTIONS } from './replay.mjs';
 import { CLIPS } from './clip-scripts.mjs';
 import { ROOM_ORDER as ROOM_IDS } from '../../js/works/rooms.js';
+import { guardCli } from './cli.mjs';
 
+guardCli('perf', ROOT);
 const args = process.argv.slice(2);
+// --flag=value reaches the spaced form (D5-14), never silently the default.
+for (let i = args.length - 1; i >= 0; i--) {
+  const a = args[i], eq = a.indexOf('=');
+  if (eq > 0 && ['--runs', '--frames', '--clips', '--json', '--md'].includes(a.slice(0, eq))) args.splice(i, 1, a.slice(0, eq), a.slice(eq + 1));
+}
 const opt = (k, d = null) => { const i = args.indexOf(`--${k}`); return i < 0 ? d : (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true); };
+// Unknown flags and stray positionals are a usage error before any browser
+// launch — --bogus used to sail through to the playwright check (D6-3).
+{
+  const valued = new Set(['--runs', '--frames', '--clips', '--json', '--md']);
+  const seen = new Set();
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (valued.has(a)) {
+      if (seen.has(a)) {
+        console.error(`perf: ${a} given more than once (usage: perf [--runs n] [--frames n] [--clips a,b] [--json path] [--md path] [--no-rooms] [--no-rates])`);
+        process.exit(2);
+      }
+      seen.add(a);
+      i++; continue;
+    }
+    if (a === '--no-rates' || a === '--no-rooms') continue;
+    console.error(`perf: unknown option "${a}" (usage: perf [--runs n] [--frames n] [--clips a,b] [--json path] [--md path] [--no-rooms] [--no-rates])`);
+    process.exit(2);
+  }
+}
+// --runs abc used to run zero tours and crash inside stat() on an empty sample (D3-11).
+for (const [k, d] of [['runs', 2], ['frames', 240]]) {
+  const v = opt(k, d);
+  if (v === true || !/^\d+$/.test(String(v)) || +v < 1 || +v > 1000) {
+    console.error(`perf: --${k} needs a whole number from 1 to 1000 (got ${JSON.stringify(v === true ? 'no value' : v)})`);
+    process.exit(1);
+  }
+}
+// --json/--md/--clips are valued flags too: a valueless one used to burn the
+// whole rooms tour and die writing `true` as a path at the end (D4-12).
+for (const k of ['json', 'md', 'clips']) {
+  if (opt(k) === true) {
+    console.error(`perf: --${k} needs a value (for example --${k} ${k === 'clips' ? 'a5-pistol,b6-counterweight' : 'dist/works/evidence/perf.' + k})`);
+    process.exit(1);
+  }
+}
 const RUNS = +opt('runs', 2), N = +opt('frames', 240);
 const CLIP_NAMES = String(opt('clips', 'a5-pistol,b6-counterweight')).split(',').filter(Boolean);
+for (const name of CLIP_NAMES) if (!CLIPS[name]) {
+  console.error(`perf: unknown clip ${name} (clips: ${Object.keys(CLIPS).join(', ')})`);
+  process.exit(1);
+}
+// An empty selection (`--clips ,`) ran zero clips and passed vacuously (D5-10).
+if (opt('clips') !== null && !CLIP_NAMES.length) {
+  console.error('perf: --clips needs at least one clip name (for example --clips a5-pistol,b6-counterweight)');
+  process.exit(1);
+}
+// Both sections off (--no-rooms --no-rates) used to write an empty report
+// and exit 0, indistinguishable from a real run (D6-12) -- like an empty
+// --clips selection, it is a usage error, caught before the browser loads.
+if (opt('no-rooms') && opt('no-rates')) {
+  console.error('perf: --no-rooms and --no-rates together leave nothing to run (omit one of them)');
+  process.exit(1);
+}
 const JSON_OUT = opt('json', join(out('evidence'), 'perf.json'));
 const MD_OUT = opt('md', join(out('evidence'), 'perf.md'));
 const ROOMS = ROOM_IDS;

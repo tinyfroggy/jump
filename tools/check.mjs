@@ -9,64 +9,231 @@
 //   1. Node 22 or newer
 //   2. the whole test suite (npm test)
 //   3. the door audit (every boss gate and shutter sealed while shut)
-//   4. room ids: no room this branch adds is on main or added by an older open PR
-//   5. no generated or personal files (AGENTS.md rule 7)
+//   4. the foes plan is what the deterministic planner produces from the maps
+//   5. room ids: no room this branch adds is on main or added by an older open PR
+//   6. no generated or personal files (AGENTS.md rule 7)
 // and warns when the branch is behind main. Exit 0 only when all pass. See AGENTS.md › Workflow.
-import { spawnSync, execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+//
+// A bad --at sha or a missing origin/main is a named FAIL step, never a stack trace, and the
+// remaining steps and summary still print. Ctrl-C / SIGTERM stops the running suite (its whole
+// process group) and removes the temporary worktree, so an interrupted check orphans nothing;
+// the same holds when the output pipe closes early (EPIPE, e.g. `npm run check | head`).
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { personalInCommit } from './works/personal.mjs';
+import { childEnv } from './git-env.mjs';
+
+// Steps run without the hook's GIT_DIR & co, so a test's fixture repository never acts on
+// the repository being pushed (tools/git-env.mjs).
+const CHILD_ENV = childEnv(process.env);
 
 const opt = name => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-const root = git('rev-parse', '--show-toplevel');
-const sha = git('rev-parse', `${opt('--at') || 'HEAD'}^{commit}`);
-const branch = opt('--branch') ?? git('branch', '--show-current');
-const pr = opt('--pr');
-const results = [];
-const step = (name, ok, detail = '') => { results.push({ name, ok, detail }); console.log(`${ok ? 'ok  ' : 'FAIL'}  ${name}${detail ? ` - ${detail}` : ''}`); };
 
-console.log(`check: ${sha.slice(0, 10)}${branch ? ` (${branch})` : ''}${pr ? `, PR #${pr}` : ''}`);
-try { git('fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main'); } catch { console.log('check: could not fetch main, using the last one fetched'); }
+async function main() {
+  // --flag=value reaches the spaced form (D5-14): expand the valued flags
+  // before parsing, so `--at=...` / `--pr=...` are validated, never ignored.
+  for (let i = process.argv.length - 1; i >= 2; i--) {
+    const a = process.argv[i], eq = a.indexOf('=');
+    if (eq > 0 && ['--at', '--branch', '--pr'].includes(a.slice(0, eq))) process.argv.splice(i, 1, a.slice(0, eq), a.slice(eq + 1));
+  }
+  // A closed output pipe (EPIPE) is an interruption like SIGTERM, not a crash: without a
+  // handler, the stream 'error' event kills the process before the finally below can
+  // remove the temporary worktree, orphaning its registration (D3-12). Handle it from
+  // the first line, through the cleanup hooks assigned once they exist.
+  let cleanupWorktree = () => {}, killRunningChild = () => {}, piping = false;
+  const onPipeError = () => {
+    if (piping) return;
+    piping = true;
+    try { killRunningChild(); } catch { /* already gone */ }
+    try { cleanupWorktree(); } catch { /* already gone */ }
+    process.exit(1);
+  };
+  process.stdout.on('error', onPipeError);
+  process.stderr.on('error', onPipeError);
+  let root;
+  try { root = git('rev-parse', '--show-toplevel'); }
+  catch { console.log('FAIL  check repository - not inside a git repository'); console.log('check: FAILED (check repository)'); process.exit(1); }
+  // Unknown flags and stray positionals are a named usage error at once —
+  // a typo'd --ta used to check HEAD and could report green (D6-3). Kept in
+  // check's FAIL style; exit 2 is the usage-error code (tools/pack-windows.mjs).
+  {
+    const valued = new Set(['--at', '--branch', '--pr']);
+    const seen = new Set();
+    for (let i = 2; i < process.argv.length; i++) {
+      const a = process.argv[i];
+      if (valued.has(a)) {
+        // A repeated valued flag used to be silently dropped (first wins via
+        // indexOf), so `--at good --at other` checked a commit never named
+        // last (D7-3).
+        if (seen.has(a)) {
+          console.log(`FAIL  check commit - ${a} given more than once`);
+          console.log('check: FAILED (check commit)');
+          process.exit(2);
+        }
+        seen.add(a);
+        i++; continue;
+      }
+      console.log(`FAIL  check commit - unknown option "${a}"`);
+      console.log('check: FAILED (check commit)');
+      process.exit(2);
+    }
+  }
+  // A valued flag with no value (trailing, or followed by another flag) is a
+  // usage error named at once — never silently "the next flag, or HEAD" (D4-11).
+  for (const flag of ['--at', '--branch', '--pr']) {
+    const i = process.argv.indexOf(flag);
+    // Any dash-leading value counts as no value (D5-3): `-h` used to slip
+    // through, rev-parse echoed it back as a fake sha, and the suite then
+    // "passed" vacuously in an empty temp dir before dying with a stack.
+    if (i > 0 && (process.argv[i + 1] === undefined || process.argv[i + 1] === '' || process.argv[i + 1].startsWith('-'))) {
+      console.log(`FAIL  check commit - ${flag} needs a value`);
+      console.log('check: FAILED (check commit)');
+      process.exit(1);
+    }
+  }
+  // --pr is validated up front (D5-15): a bad shape used to burn the whole
+  // suite (~50 s) before the room-ids step named it. Digits only — Number()
+  // coercion (`1e3` is PR #1000) is a usage error here and in room-ids.
+  const prArg = opt('--pr');
+  if (prArg !== undefined && (!/^\d+$/.test(prArg) || !Number.isSafeInteger(+prArg) || +prArg < 1)) {
+    console.log(`FAIL  check commit - --pr needs a positive whole number (got "${prArg}")`);
+    console.log('check: FAILED (check commit)');
+    process.exit(1);
+  }
+  const at = opt('--at') || 'HEAD';
+  let sha;
+  try { sha = git('rev-parse', '--verify', '-q', '--end-of-options', `${at}^{commit}`); }
+  catch {
+    console.log(`FAIL  check commit - cannot resolve "${at}" to a commit`);
+    console.log('check: FAILED (check commit)');
+    process.exit(1);
+  }
+  let branch = opt('--branch');
+  if (branch == null) { try { branch = git('branch', '--show-current'); } catch { branch = ''; } }
+  const pr = opt('--pr');
+  // A syntactically valid PR that gh can positively say does not exist is
+  // named here, before the suite (D5-15). Any other gh failure (missing,
+  // logged out, offline) falls through: the room-ids step names it later.
+  if (pr) {
+    try { execFileSync('gh', ['pr', 'view', pr, '--json', 'number'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 }); }
+    catch (e) {
+      const txt = `${(e && e.stdout) || ''}${(e && e.stderr) || ''}`;
+      if (/could not resolve|not found|not open|no pull/i.test(txt)) {
+        console.log(`FAIL  check commit - PR #${pr} is not open`);
+        console.log('check: FAILED (check commit)');
+        process.exit(1);
+      }
+    }
+  }
+  const results = [];
+  const step = (name, ok, detail = '') => { results.push({ name, ok, detail }); console.log(`${ok ? 'ok  ' : 'FAIL'}  ${name}${detail ? ` - ${detail}` : ''}`); };
 
-const dir = mkdtempSync(join(tmpdir(), 'jump-check-'));
-try {
-  git('worktree', 'add', '-q', '--detach', dir, sha);
-  const run = (args, quiet) => spawnSync(process.execPath, args, { cwd: dir, encoding: 'utf8', stdio: quiet ? 'pipe' : 'inherit' });
+  console.log(`check: ${sha.slice(0, 10)}${branch ? ` (${branch})` : ''}${pr ? `, PR #${pr}` : ''}`);
+  try { git('fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main'); } catch { console.log('check: could not fetch main, using the last one fetched'); }
 
-  const major = Number(process.versions.node.split('.')[0]);
-  step('Node 22 or newer', major >= 22, `node ${process.versions.node}`);
+  let dir;
+  try { dir = mkdtempSync(join(tmpdir(), 'jump-check-')); }
+  catch (e) {
+    console.log(`FAIL  check temporary directory - cannot create one in ${tmpdir()} (${String(e.message || e).split('\n')[0]})`);
+    console.log('check: FAILED (check temporary directory)');
+    process.exit(1);
+  }
+  let child = null;
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    try { git('worktree', 'remove', '--force', dir); } catch { rmSync(dir, { recursive: true, force: true }); try { git('worktree', 'prune'); } catch { /* already gone */ } }
+  };
+  const killChild = () => {
+    if (!child || child.exitCode !== null || child.pid == null) return;
+    try { process.kill(-child.pid, 'SIGTERM'); } catch { try { child.kill('SIGTERM'); } catch { /* already gone */ } }
+  };
+  cleanupWorktree = cleanup;
+  killRunningChild = killChild;
+  let signalled = null;
+  const onSignal = sig => {
+    if (signalled) return;
+    signalled = sig;
+    killChild();
+    cleanup();
+    process.exit(sig === 'SIGINT' ? 130 : 143);
+  };
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
 
-  const t0 = Date.now();
-  const tests = run(['--test', '--test-reporter=dot', 'tests/**/*.test.mjs']);
-  step('test suite', tests.status === 0, `${Math.round((Date.now() - t0) / 1000)} s`);
+  // Children run detached (their own process group) and tracked, so a signal can take the
+  // whole tree — the test runner's own children included — down with this process.
+  const run = (args, quiet, cwd = dir) => new Promise(done => {
+    const c = spawn(process.execPath, args, { cwd, detached: true, stdio: quiet ? 'pipe' : 'inherit', env: CHILD_ENV });
+    child = c;
+    let stdout = '', stderr = '';
+    if (quiet) { c.stdout.on('data', d => stdout += d); c.stderr.on('data', d => stderr += d); }
+    c.on('error', () => { if (child === c) child = null; done({ status: 1, stdout, stderr }); });
+    c.on('close', code => { if (child === c) child = null; done({ status: code ?? 1, stdout, stderr }); });
+  });
 
-  const door = run(['tools/works/door-audit.mjs'], true);
-  if (door.status !== 0) process.stdout.write(door.stdout + door.stderr);
-  step('door audit', door.status === 0);
+  try {
+    git('worktree', 'add', '-q', '--detach', dir, sha);
+    const major = Number(process.versions.node.split('.')[0]);
+    step('Node 22 or newer', major >= 22, `node ${process.versions.node}`);
 
-  // Room ids run from the real repository (they fetch open PRs into it), on the tested commit.
-  const ids = spawnSync(process.execPath, [join(root, 'tools/works/room-ids.mjs'), ...(pr ? ['--pr', pr] : ['--head', sha, '--branch', branch])],
-    { cwd: root, encoding: 'utf8', stdio: 'pipe' });
-  process.stdout.write((ids.stdout + ids.stderr).split('\n').filter(Boolean).map(l => `      ${l}\n`).join(''));
-  step('room ids', ids.status === 0);
+    const t0 = Date.now();
+    const tests = await run(['--test', '--test-reporter=dot', 'tests/**/*.test.mjs'], false);
+    step('test suite', tests.status === 0, `${Math.round((Date.now() - t0) / 1000)} s`);
 
-  const base = git('merge-base', sha, 'origin/main');
-  const added = git('diff', '--name-only', '--diff-filter=AR', base, sha).split('\n').filter(Boolean);
-  const bad = added.filter(f => /^dist\/|\.(zip|mp4|webm|mov)$|custom-data\.shipped\.json$|^(BIT-TASKS|JUMP-CURRENT-STATE|MASTER-PLAN|M4)\.md$/.test(f));
-  let personal = '';
-  try { personal = git('grep', '-nIE', '/home/[a-z0-9_-]+/|C:\\\\Users\\\\[A-Za-z0-9_ -]+\\\\', sha, '--', ':!reports/'); } catch { /* no match */ }
-  if (bad.length) console.log(`      generated or personal files added: ${bad.join(', ')}`);
-  if (personal) console.log(personal.split('\n').map(l => `      personal path: ${l}`).join('\n') + '\n      use relative paths, ~/ or /path/to/');
-  step('no generated or personal files', !bad.length && !personal);
+    const door = await run(['tools/works/door-audit.mjs'], true);
+    if (door.status !== 0) process.stdout.write(door.stdout + door.stderr);
+    step('door audit', door.status === 0);
 
-  let behind = false;
-  try { git('merge-base', '--is-ancestor', 'origin/main', sha); } catch { behind = true; }
-  if (behind) console.log('note  behind main: rebase before asking for review (git fetch origin && git rebase origin/main)');
-} finally {
-  try { git('worktree', 'remove', '--force', dir); } catch { rmSync(dir, { recursive: true, force: true }); git('worktree', 'prune'); }
+    // The committed foes plan must be what the deterministic planner produces from the
+    // committed maps (D3-8): --check writes nothing and fails by name on drift.
+    const foes = await run(['tools/works/foes-plan.mjs', '--check'], true);
+    if (foes.status !== 0) process.stdout.write(foes.stdout + foes.stderr);
+    step('foes plan up to date', foes.status === 0);
+
+    // Room ids run from the real repository (they fetch open PRs into it), but the
+    // script itself is the tested commit's copy: an uncommitted weakening of the
+    // working-tree room-ids.mjs must not green-light a push (D4-2).
+    // An empty branch (detached HEAD) is omitted, not passed as `--branch ''`:
+    // room-ids rightly refuses an empty flag value (D5-15 follow-up).
+    const ids = await run([join(dir, 'tools/works/room-ids.mjs'), ...(pr ? ['--pr', pr] : ['--head', sha, ...(branch ? ['--branch', branch] : [])])], true, root);
+    process.stdout.write((ids.stdout + ids.stderr).split('\n').filter(Boolean).map(l => `      ${l}\n`).join(''));
+    step('room ids', ids.status === 0);
+
+    // Generated or personal files (tools/works/personal.mjs): a missing origin/main fails
+    // this step by name and the summary below still prints.
+    const files = personalInCommit(root, sha);
+    if (files.error) step('no generated or personal files', false, files.error);
+    else {
+      if (files.bad.length) console.log(`      generated or personal files added: ${files.bad.join(', ')}`);
+      if (files.personal.length) console.log(files.personal.map(l => `      personal path: ${l}`).join('\n') + '\n      use relative paths, ~/ or /path/to/');
+      step('no generated or personal files', files.ok);
+    }
+
+    let behind = false;
+    try {
+      git('rev-parse', '-q', '--verify', 'origin/main');
+      try { git('merge-base', '--is-ancestor', 'origin/main', sha); } catch { behind = true; }
+    } catch { /* no origin/main fetched: the files step above already said so */ }
+    if (behind) console.log('note  behind main: rebase before asking for review (git fetch origin && git rebase origin/main)');
+  } finally {
+    process.removeListener('SIGINT', onSignal);
+    process.removeListener('SIGTERM', onSignal);
+    cleanup();
+  }
+
+  const failed = results.filter(r => !r.ok);
+  console.log(failed.length ? `check: FAILED (${failed.map(r => r.name).join(', ')})` : 'check: all passed');
+  process.exit(failed.length ? 1 : 0);
 }
 
-const failed = results.filter(r => !r.ok);
-console.log(failed.length ? `check: FAILED (${failed.map(r => r.name).join(', ')})` : 'check: all passed');
-process.exit(failed.length ? 1 : 0);
+const isMain = (() => {
+  try { return !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); }
+  catch { return false; }
+})();
+if (isMain) await main();

@@ -93,15 +93,25 @@ test('doors: walking through any door lands inside the neighbour, at the matchin
     if (lv.rectHitsSolid(p.x, p.y, p.w, p.h)) fails.push(`${tag}: inside rock at ${p.x | 0},${p.y | 0}`);
     if (p.x < 0 || p.y + p.h < 0 || p.x + p.w > lv.width || p.y > lv.height) fails.push(`${tag}: outside the room`);
     // World-aligned arrival: within 2 tiles of the last position before the crossing (no teleport).
-    const wx = p.x + p.w / 2 + nb.ox * TILE, wy = p.y + p.h / 2 + nb.oy * TILE;
-    const jump = Math.hypot(wx - last.x, wy - last.y);
-    if (jump > 2 * TILE) fails.push(`${tag}: arrived ${jump | 0}px away from where it left`);
-    // At the matching opening of the neighbour.
+    // Exception: an upward crossing (destination side B) arrives on the entry ledge beside the
+    // hole (entrySpawn, the spot the run already records as run.entry), because the pop over
+    // the hole cannot reach it unsteered and the player falls straight back through.
     const e = DOOR_TABLE[d.to].find(x => x.to === room), vert = e.side === 'L' || e.side === 'R';
-    const along = vert ? (p.y + p.h) / TILE : (p.x + p.w / 2) / TILE;
-    if (along < e.a - 1 || along > e.b + 2) fails.push(`${tag}: ${along.toFixed(1)} outside the opening ${e.a}..${e.b}`);
-    // Not bounced straight back: a few steps later still in the neighbour (no input).
-    s.step(8);
+    if (e.side === 'B') {
+      const sp = s.run.entry;
+      const atLedge = sp && Math.hypot(p.x + p.w / 2 - sp.x, p.y + p.h - sp.bottom) <= TILE;
+      if (!atLedge) fails.push(`${tag}: upward arrival not on the entry ledge beside the hole`);
+    } else {
+      const wx = p.x + p.w / 2 + nb.ox * TILE, wy = p.y + p.h / 2 + nb.oy * TILE;
+      const jump = Math.hypot(wx - last.x, wy - last.y);
+      if (jump > 2 * TILE) fails.push(`${tag}: arrived ${jump | 0}px away from where it left`);
+      // At the matching opening of the neighbour.
+      const along = vert ? (p.y + p.h) / TILE : (p.x + p.w / 2) / TILE;
+      if (along < e.a - 1 || along > e.b + 2) fails.push(`${tag}: ${along.toFixed(1)} outside the opening ${e.a}..${e.b}`);
+    }
+    // Not bounced straight back: 90 steps later (no input) still in the neighbour. The old
+    // 8-step wait missed the fall back through the hole, which happens at ~42 steps.
+    s.step(90);
     if (s.run.roomId !== d.to) fails.push(`${tag}: bounced back to ${s.run.roomId}`);
     if (!s.run.visited.has(d.to)) fails.push(`${tag}: neighbour not marked visited`);
   }

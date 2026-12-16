@@ -176,7 +176,7 @@ function renderFinder() {
   results.forEach((r, i) => {
     if (!q && r.kind !== lastKind) rows.push(h('div', { class: 'finder-group' }, r.kind === 'action' ? 'Make or do' : 'Go to'));
     lastKind = r.kind;
-    const pic = r.sprite && index.data && index.data.sprites[r.sprite] ? thumb(index.data.sprites[r.sprite]) : icon(KIND_ICON[r.kind] || 'dot');
+    const pic = r.sprite && index.data && Object.hasOwn(index.data.sprites, r.sprite) ? thumb(index.data.sprites[r.sprite]) : icon(KIND_ICON[r.kind] || 'dot');
     rows.push(h('div', { class: `finder-row${i === pick ? ' on' : ''}`, role: 'option', 'aria-selected': String(i === pick), onclick: () => choose(r), onpointermove: () => { if (pick !== i) { pick = i; markPick(); } } },
       h('span', { class: 'finder-pic' }, pic),
       h('span', { class: 'finder-text' }, h('span', { class: 'finder-label' }, r.label), r.sub ? h('span', { class: 'finder-sub' }, r.sub) : ''),
@@ -233,7 +233,8 @@ function openKeys() {
 // in the Room editor, else the room you last opened. Work still unsaved saves by itself within a
 // few seconds, and the game reloads then.
 let dock = null;
-const roomOf = f => { const m = /(?:^|[#&])room=([^&]+)/.exec((f && f.hash) || ''); return m ? decodeURIComponent(m[1]) : null; };
+const safeDecode = s => { try { return decodeURIComponent(s); } catch { return s; } };
+const roomOf = f => { const m = /(?:^|[#&])room=([^&]+)/.exec((f && f.hash) || ''); return m ? safeDecode(m[1]) : null; };
 async function dockRooms() {
   const [shipped, data] = await Promise.all([roomNames(), loadData().catch(() => ({ rooms: {} }))]);
   const mine = Object.entries(data.rooms || {}).filter(([id]) => !(id in shipped)).map(([id, r]) => [id, (r && r.name) || 'yours']);

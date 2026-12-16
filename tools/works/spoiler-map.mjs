@@ -3,29 +3,38 @@
 //   PORT=8081 node tools/serve.mjs &   (only used as a canvas: nothing is loaded from the game)
 //   PLAYWRIGHT_CORE=/path/to/playwright-core node tools/works/spoiler-map.mjs [--scale 6]
 //
-// Drawn from the game's own data, nothing hand-placed: the 24 tile maps (js/works/room-maps.js MAPS)
+// Drawn from the game's own data, nothing hand-placed: the tile maps (js/works/room-maps.js MAPS)
 // at their world-grid positions (js/works/world/layout.js RECTS, one map pixel block per tile), district
 // colours (js/works/view/render.js DISTRICT_TINT), door openings (DOOR_GEOM), shutters / ladders and the
 // flag that opens them (rooms.js cond), levers and the flag each sets, the A7-C7 lift and the
 // B3-C3 maintenance arch, items (weapons, modules, the Hook), rests, NPCs, lore, bosses.
 // Writes dist/works/map/spoiler-map.png, spoiler-map.json (the same facts as data) and
 // district-outline.png (no tiles, no items: room outlines and district names only).
-import { writeFileSync } from 'node:fs';
+import { writeFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { chromium, out } from './browser-kit.mjs';
 import { MAPS, DOOR_GEOM } from '../../js/works/room-maps.js';
 import { ROOMS, ROOM_ORDER } from '../../js/works/rooms.js';
 import { RECTS, SHAFT, CW, CH, DISTRICTS, roomBox } from '../../js/works/world/layout.js';
 import { DISTRICT_TINT } from '../../js/works/view/render.js';
 import { MODULES } from '../../js/works/abilities/modules.js';
+import { FOE_OF } from '../../js/works/foes/roles.js';
+import { guardCli } from './cli.mjs';
 
 const args = process.argv.slice(2);
+// --scale=value reaches the spaced form (D6-3), never silently the default scale.
+for (let i = args.length - 1; i >= 0; i--) {
+  if (args[i].startsWith('--scale=')) args.splice(i, 1, '--scale', args[i].slice('--scale='.length));
+}
 const S = +(args[args.indexOf('--scale') + 1] || 6) || 6;
 const DIR = out('map');
 
 // ---- data ----
-const GLYPH = { P: 'spawn', r: 'rest', n: 'npc', g: 'gun', m: 'module', k: 'hook', l: 'lever', j: 'lift', u: 'hatch', i: 'lore', S: 'sign', K: 'boss', c: 'foe', e: 'foe', a: 'foe', p: 'foe', t: 'foe', q: 'foe' };
-const FOE = { c: 'salvager', e: 'eye', a: 'carrier', p: 'piston', t: 'tracker', q: 'choir' };
+// Every foe glyph comes from FOE_OF (js/works/foes/roles.js): the six base roles and every
+// extra kind, plus editor-made foes, so a new foe joins the spoiler map with no edit here.
+export const FOE = Object.fromEntries(Object.entries(FOE_OF).map(([g, kind]) => [g, kind.replace(/^wk_/, '')]));
+export const GLYPH = { P: 'spawn', r: 'rest', n: 'npc', g: 'gun', m: 'module', k: 'hook', l: 'lever', j: 'lift', u: 'hatch', i: 'lore', S: 'sign', K: 'boss', ...Object.fromEntries(Object.keys(FOE).map(g => [g, 'foe'])) };
 const TILE = { '#': 'solid', '%': 'crumble', X: 'cracked', Y: 'reinforced', '=': 'plank', '^': 'spike', v: 'spike', '>': 'spike', '<': 'spike', '~': 'slag', A: 'anchor', G: 'gate', H: 'shutter', ':': 'ladder' };
 const GUN = { pistol: 'Pistol', sniper: 'Sniper', machinegun: 'Machine gun', rpg: 'RPG' };
 const rooms = ROOM_ORDER.map(id => {
@@ -53,7 +62,7 @@ const rooms = ROOM_ORDER.map(id => {
 });
 // Levers: which flag they set, and which rooms that flag changes.
 const opens = flag => rooms.filter(r => r.cond.H === flag || r.cond[':'] === flag).map(r => r.id);
-const facts = {
+export const facts = {
   rooms: rooms.map(r => ({ id: r.id, name: r.name, district: r.district, cells: r.rects, tiles: `${r.box.cols}x${r.box.rows}`,
     items: r.ents.filter(e => ['gun', 'module', 'hook'].includes(e.type)).map(e => e.label),
     rest: r.ents.some(e => e.type === 'rest'), npcs: r.ents.filter(e => e.type === 'npc').map(e => e.label),
@@ -250,18 +259,51 @@ function draw({ rooms, doors, shaft, tint, S, CW, CH, W, H, spoiler, districts }
   return cv.toDataURL('image/png');
 }
 
-const C = await chromium();
-const browser = await C.launch();
-const page = await (await browser.newContext({ viewport: { width: 800, height: 600 } })).newPage();
-await page.setContent('<!doctype html><title>map</title>');
-const W = Math.max(...Object.values(RECTS).flat().map(r => r[0] + r[2])) * CW, H = Math.max(...Object.values(RECTS).flat().map(r => r[1] + r[3])) * CH;
-const base = { rooms, doors: DOOR_GEOM, shaft: SHAFT, tint: DISTRICT_TINT, S, CW, CH, W, H, districts: DISTRICTS };
-const files = [['spoiler-map.png', true], ['district-outline.png', false]];
-for (const [name, spoiler] of files) {
-  const url = await page.evaluate(draw, { ...base, spoiler });
-  writeFileSync(join(DIR, name), Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'));
-  console.log(`wrote ${join(DIR, name)}`);
+// The drawing run itself, only when executed as the tool (tests import the data tables above).
+// Real paths on both sides: a symlink or an encoded path must still run (D3-1).
+const isMain = (() => {
+  try { return !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); }
+  catch { return false; }
+})();
+if (isMain) {
+  guardCli('spoiler-map', fileURLToPath(new URL('../..', import.meta.url)));
+  // Unknown flags and stray positionals are a usage error before any browser launch (D6-3).
+  let scaleSeen = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '--scale') {
+      if (scaleSeen) {
+        console.error('spoiler-map: --scale given more than once (usage: spoiler-map [--scale n])');
+        process.exit(2);
+      }
+      scaleSeen = true;
+      i++; continue;
+    }
+    console.error(`spoiler-map: unknown option "${a}" (usage: spoiler-map [--scale n])`);
+    process.exit(2);
+  }
+  // --scale -3 used to reach the canvas and fail there with an IndexSizeError stack (D3-11).
+  const scaleAt = args.indexOf('--scale');
+  if (scaleAt >= 0) {
+    const raw = args[scaleAt + 1];
+    if (raw === undefined || !Number.isFinite(+raw) || +raw <= 0 || +raw > 50) {
+      console.error(`spoiler-map: --scale needs a number bigger than 0 and at most 50 (got ${JSON.stringify(raw ?? 'no value')})`);
+      process.exit(1);
+    }
+  }
+  const C = await chromium();
+  const browser = await C.launch();
+  const page = await (await browser.newContext({ viewport: { width: 800, height: 600 } })).newPage();
+  await page.setContent('<!doctype html><title>map</title>');
+  const W = Math.max(...Object.values(RECTS).flat().map(r => r[0] + r[2])) * CW, H = Math.max(...Object.values(RECTS).flat().map(r => r[1] + r[3])) * CH;
+  const base = { rooms, doors: DOOR_GEOM, shaft: SHAFT, tint: DISTRICT_TINT, S, CW, CH, W, H, districts: DISTRICTS };
+  const files = [['spoiler-map.png', true], ['district-outline.png', false]];
+  for (const [name, spoiler] of files) {
+    const url = await page.evaluate(draw, { ...base, spoiler });
+    writeFileSync(join(DIR, name), Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'));
+    console.log(`wrote ${join(DIR, name)}`);
+  }
+  writeFileSync(join(DIR, 'spoiler-map.json'), JSON.stringify(facts, null, 1));
+  console.log(`wrote ${join(DIR, 'spoiler-map.json')}`);
+  await browser.close();
 }
-writeFileSync(join(DIR, 'spoiler-map.json'), JSON.stringify(facts, null, 1));
-console.log(`wrote ${join(DIR, 'spoiler-map.json')}`);
-await browser.close();

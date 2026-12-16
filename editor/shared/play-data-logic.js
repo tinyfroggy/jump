@@ -13,6 +13,9 @@
 
 export const GAME_LOG_KEYS = ['jump-mv:jump.works.analytics.v1', 'jump.works.analytics.v1'];
 const SESSION_GAP_MS = 30 * 60e3;
+// A record is a plain object; anything else in a hand-edited or truncated log is skipped (E4-8).
+const isRecord = e => !!e && typeof e === 'object' && !Array.isArray(e);
+const recordsOf = events => (Array.isArray(events) ? events.filter(isRecord) : []);
 
 // 'game' | 'editor' | null for a parsed log object (the viewer's rule, shared).
 export function logKind(d) {
@@ -26,29 +29,45 @@ export function parseGameLog(input) {
     try { d = JSON.parse(input); } catch { return null; }
   }
   if (logKind(d) !== 'game') return null;
-  return { events: [...d.events], heat: d.heat || {}, roomStats: d.roomStats || {}, created: d.created };
+  const events = recordsOf(d.events);
+  if (d.events.length && !events.length) return null; // only garbage records: not a game log (E4-8)
+  return { events, heat: isRecord(d.heat) ? d.heat : {}, roomStats: isRecord(d.roomStats) ? d.roomStats : {}, created: d.created };
 }
 
 function addInto(into, d) {
   for (const [k, v] of Object.entries(d || {})) {
-    if (typeof v === 'number') into[k] = (into[k] || 0) + v;
-    else if (v && typeof v === 'object') addInto(into[k] || (into[k] = {}), v);
+    // A crafted log keyed "__proto__" must never land on Object.prototype (E5-2);
+    // own-property reads keep "constructor" counting as data, not the inherited function.
+    if (k === '__proto__') continue;
+    if (typeof v === 'number') into[k] = (Object.hasOwn(into, k) ? into[k] : 0) + v;
+    else if (v && typeof v === 'object') {
+      const cur = Object.hasOwn(into, k) ? into[k] : null;
+      addInto(cur && typeof cur === 'object' ? cur : (into[k] = {}), v);
+    }
   }
   return into;
 }
 
 // Several game logs as one: identical records once, in time order; heat and room counters added
-// (exactly what the Play data viewer did inline).
+// (exactly what the Play data viewer did inline). The identical log supplied twice (the browser
+// log and its own export) is recognised as a whole, so its heat and counters are added only once
+// too — not just its events.
 export function mergeGameLogs(logs) {
-  const seen = new Set(), events = [], heat = {}, roomStats = {};
+  const seen = new Set(), seenLogs = new Set(), events = [], heat = {}, roomStats = {};
   for (const f of logs || []) {
     const d = f && Array.isArray(f.events) ? f : null;
     if (!d) continue;
-    for (const e of d.events) {
+    const whole = JSON.stringify({ events: d.events, heat: d.heat || {}, roomStats: d.roomStats || {} });
+    if (seenLogs.has(whole)) continue;
+    seenLogs.add(whole);
+    for (const e of recordsOf(d.events)) {
       const k = JSON.stringify(e);
       if (!seen.has(k)) { seen.add(k); events.push(e); }
     }
-    for (const [r, cells] of Object.entries(d.heat || {})) addInto(heat[r] || (heat[r] = {}), cells);
+    for (const [r, cells] of Object.entries(d.heat || {})) {
+      if (r === '__proto__') continue;
+      addInto(Object.hasOwn(heat, r) && heat[r] && typeof heat[r] === 'object' ? heat[r] : (heat[r] = {}), cells);
+    }
     addInto(roomStats, d.roomStats || {});
   }
   events.sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
@@ -60,7 +79,7 @@ export function mergeGameLogs(logs) {
 export function splitSessions(events) {
   const out = [];
   let cur = null;
-  for (const e of [...(events || [])].sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0))) {
+  for (const e of recordsOf(events).sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0))) {
     const at = Number(e.at) || 0;
     if (!cur || e.type === 'session' || at - cur.end > SESSION_GAP_MS) {
       cur = { start: at, end: at, events: [], playtest: null, isPlaytest: false };
@@ -111,24 +130,26 @@ export function causeLabel(cause, tileChar) {
 // filtered view each room's heat is scaled by that filter's share of the room's time (or visits),
 // keeping the shape but matching the sessions shown.
 export function aggregate(log, mode = 'all') {
-  const merged = Array.isArray(log) ? mergeGameLogs(log) : (log && Array.isArray(log.events) ? log : { events: [], heat: {} });
+  const raw = Array.isArray(log) ? mergeGameLogs(log) : (isRecord(log) && Array.isArray(log.events) ? log : { events: [], heat: {} });
+  const merged = { ...raw, events: recordsOf(raw.events), heat: isRecord(raw.heat) ? raw.heat : {} };
   const allSessions = splitSessions(merged.events);
   const picked = filterSessions(allSessions, FILTERS.includes(mode) ? mode : 'all');
   const pickedEvents = picked.flatMap(s => s.events);
 
   const allTime = {}, allEntries = {};
   for (const e of merged.events) {
-    if (e.type === 'room_exit') allTime[e.room] = (allTime[e.room] || 0) + (Number(e.dur) || 0);
-    else if (e.type === 'room_enter') allEntries[e.room] = (allEntries[e.room] || 0) + 1;
+    if (e.room === '__proto__') continue;
+    if (e.type === 'room_exit') allTime[e.room] = (Object.hasOwn(allTime, e.room) ? allTime[e.room] : 0) + (Number(e.dur) || 0);
+    else if (e.type === 'room_enter') allEntries[e.room] = (Object.hasOwn(allEntries, e.room) ? allEntries[e.room] : 0) + 1;
   }
 
   const rooms = {};
-  const of = id => rooms[id] || (rooms[id] = {
+  const of = id => Object.hasOwn(rooms, id) ? rooms[id] : (rooms[id] = {
     id, entries: 0, timeSec: 0, avgSec: 0, deaths: 0, kills: 0,
     deathTiles: {}, hottest: null, deathCauses: {}, heat: {}, heatTotal: 0, heatMax: 0,
   });
   for (const e of pickedEvents) {
-    if (!e.room) continue;
+    if (!e.room || e.room === '__proto__') continue;
     if (e.type === 'room_enter') of(e.room).entries++;
     else if (e.type === 'room_exit') of(e.room).timeSec += Number(e.dur) || 0;
     else if (e.type === 'kill') of(e.room).kills++;
@@ -136,29 +157,30 @@ export function aggregate(log, mode = 'all') {
       const r = of(e.room);
       r.deaths++;
       const cause = e.cause || 'unknown';
-      r.deathCauses[cause] = (r.deathCauses[cause] || 0) + 1;
+      r.deathCauses[cause] = (Object.hasOwn(r.deathCauses, cause) ? r.deathCauses[cause] : 0) + 1;
       if (Number.isFinite(Number(e.x)) && Number.isFinite(Number(e.y))) {
         const x = Math.round(Number(e.x)), y = Math.round(Number(e.y)), key = `${x},${y}`;
-        const t = r.deathTiles[key] || (r.deathTiles[key] = { x, y, count: 0, causes: {} });
+        const t = Object.hasOwn(r.deathTiles, key) ? r.deathTiles[key] : (r.deathTiles[key] = { x, y, count: 0, causes: {} });
         t.count++;
-        t.causes[cause] = (t.causes[cause] || 0) + 1;
+        t.causes[cause] = (Object.hasOwn(t.causes, cause) ? t.causes[cause] : 0) + 1;
       }
     }
   }
 
   // time-spent heat, scaled to the picked sessions (see the note above)
   for (const [id, cells] of Object.entries(merged.heat || {})) {
+    if (id === '__proto__') continue;
     const r = of(id);
     let scale = 1;
     if (mode !== 'all') {
-      if ((allTime[id] || 0) > 0) scale = Math.min(1, (r.timeSec || 0) / allTime[id]);
-      else if ((allEntries[id] || 0) > 0) scale = r.entries ? Math.min(1, r.entries / allEntries[id]) : 0;
+      if ((Object.hasOwn(allTime, id) ? allTime[id] : 0) > 0) scale = Math.min(1, (r.timeSec || 0) / allTime[id]);
+      else if ((Object.hasOwn(allEntries, id) ? allEntries[id] : 0) > 0) scale = r.entries ? Math.min(1, r.entries / allEntries[id]) : 0;
       else scale = r.entries ? 1 : 0;
     }
     if (!scale) continue;
     for (const [k, v] of Object.entries(cells || {})) {
       const sec = (Number(v) || 0) * scale;
-      if (sec > 0) { r.heat[k] = (r.heat[k] || 0) + sec; r.heatTotal += sec; r.heatMax = Math.max(r.heatMax, r.heat[k]); }
+      if (sec > 0) { r.heat[k] = (Object.hasOwn(r.heat, k) ? r.heat[k] : 0) + sec; r.heatTotal += sec; r.heatMax = Math.max(r.heatMax, r.heat[k]); }
     }
   }
 
@@ -201,7 +223,7 @@ export function topDeadliest(agg, n = 3) {
 
 // Heat cells of a room as a list, brightest first: { cx, cy, sec } in 2x2-tile cells.
 export function heatCells(agg, roomId) {
-  const r = agg && agg.rooms[roomId];
+  const r = agg && agg.rooms && Object.hasOwn(agg.rooms, roomId) ? agg.rooms[roomId] : null;
   if (!r) return [];
   return Object.entries(r.heat).map(([k, sec]) => {
     const [cx, cy] = k.split(',').map(Number);
@@ -211,7 +233,7 @@ export function heatCells(agg, roomId) {
 
 // Death tiles of a room as a list: { x, y, count, cause }.
 export function deathTiles(agg, roomId) {
-  const r = agg && agg.rooms[roomId];
+  const r = agg && agg.rooms && Object.hasOwn(agg.rooms, roomId) ? agg.rooms[roomId] : null;
   if (!r) return [];
   return Object.values(r.deathTiles).sort((a, b) => b.count - a.count || a.y - b.y || a.x - b.x);
 }
@@ -219,7 +241,7 @@ export function deathTiles(agg, roomId) {
 // The summary sentence for one room, e.g.
 // "12 deaths here · most at 34,9 (spikes) ×5 · average time in this room 0:41 · from 5 play sessions"
 export function formatSummary(agg, roomId, tileChar) {
-  const r = agg && agg.rooms[roomId];
+  const r = agg && agg.rooms && Object.hasOwn(agg.rooms, roomId) ? agg.rooms[roomId] : null;
   const sessions = agg ? agg.sessionCount : 0;
   const from = sessions ? ` · from ${sessions} play session${sessions === 1 ? '' : 's'}` : '';
   if (!r || !r.deaths) return `0 deaths here${from}`;

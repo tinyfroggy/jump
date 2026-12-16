@@ -50,10 +50,10 @@ addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'
 // --- helpers ---------------------------------------------------------------------------------
 const fmtDur = s => { s = Math.round(s || 0); if (s < 60) return `${s}s`; const m = Math.floor(s / 60); if (m < 60) return `${m}m ${s % 60}s`; return `${Math.floor(m / 60)}h ${m % 60}m`; };
 const fmtWhen = ms => new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-const count = (list, key) => { const o = {}; for (const e of list) { const k = typeof key === 'function' ? key(e) : e[key]; if (k !== undefined && k !== null && k !== '') o[k] = (o[k] || 0) + 1; } return o; };
+const count = (list, key) => { const o = {}; for (const e of list) { const k = typeof key === 'function' ? key(e) : e[key]; if (k !== undefined && k !== null && k !== '') o[k] = (Object.hasOwn(o, k) ? o[k] : 0) + 1; } return o; };
 const top = (o, n = 99) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n);
 const sum = o => Object.values(o || {}).reduce((a, v) => a + (typeof v === 'number' ? v : sum(v)), 0);
-function addInto(into, d) { for (const [k, v] of Object.entries(d || {})) { if (typeof v === 'number') into[k] = (into[k] || 0) + v; else if (v && typeof v === 'object') addInto(into[k] || (into[k] = {}), v); } return into; }
+function addInto(into, d) { for (const [k, v] of Object.entries(d || {})) { if (k === '__proto__') continue; if (typeof v === 'number') into[k] = (Object.hasOwn(into, k) ? into[k] : 0) + v; else if (v && typeof v === 'object') { const cur = Object.hasOwn(into, k) ? into[k] : null; addInto(cur && typeof cur === 'object' ? cur : (into[k] = {}), v); } } return into; }
 const tile = (label, value) => h('div', { class: 'tile' }, h('b', {}, String(value)), h('span', {}, label));
 const box = (title, ...kids) => h('div', { class: 'box' }, h('h3', {}, title), ...kids);
 const none = text => h('p', { class: 'empty' }, text || 'nothing yet');
@@ -83,14 +83,17 @@ function gameData() {
 }
 const sessions = splitSessions;
 function rooms(events, roomStats, heat) {
-  const r = {}, of = id => r[id] || (r[id] = { id, entries: 0, time: 0, deaths: 0, damage: 0, hazards: 0, kills: 0, shots: 0, idle: 0, causes: {}, killed: {} });
+  const r = {}, of = id => (id === '__proto__' || id == null)
+    ? { id, entries: 0, time: 0, deaths: 0, damage: 0, hazards: 0, kills: 0, shots: 0, idle: 0, causes: {}, killed: {} }
+    : (Object.hasOwn(r, id) ? r[id] : (r[id] = { id, entries: 0, time: 0, deaths: 0, damage: 0, hazards: 0, kills: 0, shots: 0, idle: 0, causes: {}, killed: {} }));
   for (const e of events) {
+    if (!e || typeof e !== 'object') continue;
     if (e.type === 'room_enter') of(e.room).entries++;
     else if (e.type === 'room_exit') of(e.room).time += e.dur || 0;
     else if (e.type === 'death') of(e.room).deaths++;
-    else if (e.type === 'damage') { const x = of(e.room); x.damage++; x.causes[e.cause] = (x.causes[e.cause] || 0) + 1; }
-    else if (e.type === 'hazard') { const x = of(e.room); x.hazards++; x.causes[e.cause] = (x.causes[e.cause] || 0) + 1; }
-    else if (e.type === 'kill') { const x = of(e.room); x.kills++; x.killed[e.kind] = (x.killed[e.kind] || 0) + 1; }
+    else if (e.type === 'damage') { const x = of(e.room); x.damage++; x.causes[e.cause] = (Object.hasOwn(x.causes, e.cause) ? x.causes[e.cause] : 0) + 1; }
+    else if (e.type === 'hazard') { const x = of(e.room); x.hazards++; x.causes[e.cause] = (Object.hasOwn(x.causes, e.cause) ? x.causes[e.cause] : 0) + 1; }
+    else if (e.type === 'kill') { const x = of(e.room); x.kills++; x.killed[e.kind] = (Object.hasOwn(x.killed, e.kind) ? x.killed[e.kind] : 0) + 1; }
     else if (e.type === 'idle' && e.room) of(e.room).idle++;
   }
   for (const [id, s] of Object.entries(roomStats)) { const x = of(id); x.shots = sum(s.fired || {}); x.stats = s; }
@@ -195,8 +198,8 @@ function showGame(G, out) {
   if (picked) pick(picked); else renderTable();
 
   // everything else
-  const ui = {}; for (const e of ev.filter(e => e.type === 'ui_close')) ui[e.kind] = (ui[e.kind] || 0) + (e.dur || 0);
-  const bosses = {}; for (const e of ev) if (e.type === 'boss_start' || e.type === 'boss_defeat') { const b = bosses[e.boss] || (bosses[e.boss] = { tries: 0, wins: 0 }); if (e.type === 'boss_start') b.tries++; else b.wins++; }
+  const ui = {}; for (const e of ev.filter(e => e.type === 'ui_close')) ui[e.kind] = (Object.hasOwn(ui, e.kind) ? ui[e.kind] : 0) + (e.dur || 0);
+  const bosses = {}; for (const e of ev) if ((e.type === 'boss_start' || e.type === 'boss_defeat') && e.boss !== '__proto__') { const b = Object.hasOwn(bosses, e.boss) ? bosses[e.boss] : (bosses[e.boss] = { tries: 0, wins: 0 }); if (e.type === 'boss_start') b.tries++; else b.wins++; }
   const bossDeaths = count(deaths.filter(e => e.boss), 'boss');
   const hook = count(ev.filter(e => /^hook_/.test(e.type)), e => e.type.slice(5));
   const perf = ev.filter(e => e.type === 'perf');
@@ -232,7 +235,7 @@ function showEditor(out) {
   ev.sort((a, b) => a.t - b.t);
   const of = t => ev.filter(e => e.type === t);
   const saves = of('save'), failed = saves.filter(e => !e.ok);
-  const days = {}; for (const [k, v] of Object.entries(minutes)) { const [day, page] = k.split(' '); (days[day] || (days[day] = {}))[page] = v; }
+  const days = {}; for (const [k, v] of Object.entries(minutes)) { const [day, page] = k.split(' '); if (day === '__proto__') continue; (Object.hasOwn(days, day) ? days[day] : (days[day] = {}))[page] = v; }
   out.append(
     h('h2', { 'data-icon': 'tiles' }, 'The editors'),
     h('div', { class: 'tiles' },

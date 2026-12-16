@@ -6,7 +6,7 @@ import { makeSim, resetStorage, arsenal, STEP } from '../support/harness.mjs';
 
 const ch = await import('../../js/chapter/chapter.js');
 const { ROOMS, DOORS, ROOM_ORDER, START_ROOM } = await import('../../js/chapter/rooms.js');
-const { SAVE_KEY, validateSave } = await import('../../js/chapter/save.js');
+const { SAVE_KEY, validateSave, loadSave: chapterLoadSave } = await import('../../js/chapter/save.js');
 const { ANALYTICS_KEY } = await import('../../js/chapter/analytics.js');
 const { createBot, seedRandom } = await import('../../tools/chapter/bot.mjs');
 const { ROUTES } = await import('../../tools/chapter/routes.mjs');
@@ -243,6 +243,17 @@ test('a checkpoint inside stone or outside its room falls back to a safe entry',
   }
 });
 
+test('S3-4 sibling: a checkpoint straddling a wall falls back, not just one inside stone (chapter)', () => {
+  resetStorage();
+  const cp = { room: 'r01', x: 17, bottom: 80, key: 'x' }; // centre column open, box reaches into the west wall
+  localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, checkpoint: cp, owned: [], relics: [], broken: [], bells: [], pedestals: [], visited: ['r01'], flags: [], time: 1, deaths: 0, hits: 0, bossDone: false, complete: false }));
+  const sim = trial('continue');
+  const r = run(sim), p = sim.world.player;
+  assert.equal(r.roomId, 'r01');
+  assert.notDeepEqual([r.checkpoint.x, r.checkpoint.bottom], [cp.x, cp.bottom], 'the straddling checkpoint is not used');
+  assert.ok(!sim.world.level.isSolidAt(p.x + p.w / 2, p.y + p.h / 2), 'spawned in open space');
+});
+
 test('dying to the boss restarts only the boss (arena checkpoint, phase 1, weapons kept)', () => {
   resetStorage();
   const sim = trial();
@@ -362,4 +373,34 @@ test('title screen offers the local play-data export only once there is play dat
   updateMenu(menu, press(['up']), world, actions);
   updateMenu(menu, press(['confirm']), world, actions); // last item is now Credits (no export without play data)
   assert.equal(exported, 1);
+});
+
+test('chapter save: loadSave returns independent lists; mutating one cannot poison the cache (S13)', () => {
+  resetStorage();
+  const data = { v: 1, checkpoint: { room: 'r01', x: 16, bottom: 16, key: 'k' }, owned: ['pistol'], relics: ['s1'], broken: ['b1'], bells: [], pedestals: [], visited: ['r01'], flags: ['f1'], time: 1, deaths: 0, hits: 0 };
+  localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+  const rooms = new Set(['r01']), weapons = new Set(['pistol']);
+  const a = chapterLoadSave(rooms, weapons);
+  a.relics.push('POISON'); a.owned.push('rpg'); a.flags.push('POISON'); a.broken.push('POISON'); a.checkpoint.x = 999;
+  const b = chapterLoadSave(rooms, weapons);
+  assert.deepEqual(b.relics, ['s1'], 'relics are not aliased to the memo');
+  assert.deepEqual(b.owned, ['pistol'], 'owned is not aliased (the weapons set already rejected rpg once)');
+  assert.deepEqual(b.flags, ['f1']);
+  assert.deepEqual(b.broken, ['b1']);
+  assert.equal(b.checkpoint.x, 16);
+  // validateSave copies its input lists too.
+  const v = validateSave(data, rooms, weapons);
+  data.relics.push('LATE');
+  assert.deepEqual(v.relics, ['s1']);
+});
+
+test('chapter save: writes are staged, so a torn record recovers the stage copy (S14 sibling)', () => {
+  resetStorage();
+  const good = { v: 1, checkpoint: { room: 'r01', x: 16, bottom: 16, key: 'k' }, owned: ['pistol'], relics: [], broken: [], bells: [], pedestals: [], visited: ['r01'], flags: [], time: 3, deaths: 0, hits: 0 };
+  localStorage.setItem(`${SAVE_KEY}~stage`, JSON.stringify(good));
+  localStorage.setItem(SAVE_KEY, '{"v":1,"checkpoint":');
+  const s = chapterLoadSave(new Set(['r01']), new Set(['pistol']));
+  assert.ok(s, 'the staged chapter save loads');
+  assert.deepEqual(s.owned, ['pistol']);
+  assert.equal(s.time, 3);
 });

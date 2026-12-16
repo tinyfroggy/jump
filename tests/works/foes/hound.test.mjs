@@ -1,4 +1,4 @@
-// The Bell Hound (wk_hound, glyph d): a grounded predator, 30x22, 4 HP, placed in A7 at col 22, row 15.
+// The Bell Hound (wk_hound, glyph d): a grounded predator, 30x22, 4 HP, placed in A7 at col 27, row 29.
 //
 //   watch    stands near its home, harmless.                                              (harmless)
 //   stalk    in sight and level with you it closes the distance on the floor. While you are
@@ -57,6 +57,9 @@ const rooms = {
   ZD3: hall(g => { wall(36)(g); g[15][30] = 'd'; }),
   ZD4: hall(g => { pit(34, 37)(g); g[15][28] = 'd'; }),
   ZD5: hall(g => { pit(20, 23)(g); g[15][26] = 'd'; }),
+  // ZD6 the old A7 shaft mouth rebuilt: rock floor, a 3-tile gap at cols 16-18 (x 256..304),
+  // planks at the same level west of the gap (cols 11-15), the hound on the rock at col 22.
+  ZD6: hall(g => { pit(16, 18)(g); for (let c = 11; c <= 15; c++) g[16][c] = '='; g[15][22] = 'd'; }),
 };
 let cell = 120;
 for (const [id, map] of Object.entries(rooms)) {
@@ -186,27 +189,30 @@ test('hound: glyph d, 30x22, 4 HP, a floor foe', () => {
   assert.equal(foeHurts(e), false);
 });
 
-test('hound: A7 Freight Lift has one Bell Hound, on the rock floor at col 22, row 15', () => {
+test('hound: A7 Freight Lift has one Bell Hound, on the row-30 ledge at col 27, row 29', () => {
   const hounds = ROOMS.A7.map.flatMap((row, r) => [...row].map((ch, c) => (ch === 'd' ? `${c},${r}` : null)).filter(Boolean));
-  assert.deepEqual(hounds, ['22,15']);
-  assert.equal(ROOMS.A7.map[16][22], '#', 'rock under it');
-  const { s, e } = start('A7', 3, { alone: true });
+  assert.deepEqual(hounds, ['27,29']);
+  assert.equal(ROOMS.A7.map[30][27], '#', 'rock under it (the row-30 ledge, cols 19-29)');
+  const { s, e } = start('A7', 3, { alone: true }); // player on the upper west floor, far above the ledge
   const all = s.world.enemies.filter(x => x.kind === KIND);
   assert.equal(all.length, 1);
   assert.equal(e.hp, 4);
   assert.equal(e.dead, false);
   assert.equal(s.world.level.rectHitsSolid(e.x, e.y, e.w, e.h), false, 'it does not start inside rock');
-  assert.equal(e.y + e.h, 16 * TILE, 'its feet are on the floor at y 256');
-  assert.ok(Math.abs(e.x + e.w / 2 - (22 * TILE + TILE / 2)) < 1, 'centred on its glyph tile (within a frame of engagement)');
-  // Contract change (feat/hunter-ai-salvager-hound): the player at col 3 is ~300 px away but in
-  // clear line of sight across the room, so the hound no longer sits frozen at its post — it
-  // engages at once and stalks west toward her (over the shaft mouth, onto the planks). What
-  // stays true: the stalk itself is harmless, and nothing hurts the player from across the room.
+  assert.equal(e.y + e.h, 30 * TILE, 'its feet are on the ledge at y 480');
+  assert.ok(Math.abs(e.x + e.w / 2 - (27 * TILE + TILE / 2)) < 1, 'centred on its glyph tile (within a frame of engagement)');
+  // Contract change (feat/hunter-ai-salvager-hound): a visible player engages it at once. The
+  // player now stands at the east end of the ledge (col 28, centre x 456, point-blank east of the
+  // hound), too close for a rush, so it backs west for runway — the same westward engagement the
+  // old upper-floor spot showed toward a distant player. The window is 120 steps (the east wall
+  // is only ~90 px of rush away, reached at step ~174); what stays true, as before: the stalk
+  // itself is harmless and nothing hurts the player in it.
+  s.at(28, 30 * TILE); open(s); // onto the ledge, east end
   const home = e.x, hp = s.run.hp;
   let stalked = false;
-  for (let i = 0; i < 200; i++) { s.step(1); if (e.state === PH.stalk) stalked = true; assert.equal(foeHurts(e), false); }
-  assert.ok(stalked, 'a visible player across the room puts it in stalk');
-  assert.ok(e.x < home - 40, `it hunted toward the distant player (x ${home.toFixed(0)} -> ${e.x.toFixed(0)})`);
+  for (let i = 0; i < 120; i++) { s.step(1); if (e.state === PH.stalk) stalked = true; assert.equal(foeHurts(e), false); }
+  assert.ok(stalked, 'a visible player on its ledge puts it in stalk');
+  assert.ok(e.x < home - 40, `it backed west for runway (x ${home.toFixed(0)} -> ${e.x.toFixed(0)})`);
   assert.equal(e.dead, false);
   assert.equal(s.run.hp, hp);
 });
@@ -283,16 +289,18 @@ test('hound: stalk, crouch 0.55 s, rush ~90 px at ~235 px/s, recover 0.85 s; onl
   checkAttack(wholeAttack(s, e), 'ZD1');
 });
 
-test('hound: the same attack in the real A7, on the rock floor', () => {
-  const { s, e } = start('A7', 27, { alone: true });
+test('hound: the same attack in the real A7, on the rock ledge', () => {
+  const { s, e } = start('A7', 22, { alone: true });
+  s.at(22, 30 * TILE); open(s); // west of the hound on its row-30 ledge (centre x 360, 80 px away)
   assert.ok(gapX(s, e) < 104, 'the player stands in front of it');
   checkAttack(wholeAttack(s, e, { guard: true }), 'A7', false);
   assert.equal(e.dead, false);
-  assert.equal(e.y + e.h, 16 * TILE, 'still on its floor');
+  assert.equal(e.y + e.h, 30 * TILE, 'still on its ledge');
 });
 
 test('hound: in A7 the rush hurts a player who stands in its way, and nothing before it does', () => {
-  const { s, e } = start('A7', 27, { alone: true });
+  const { s, e } = start('A7', 22, { alone: true });
+  s.at(22, 30 * TILE); open(s); // west of the hound on its row-30 ledge, in the rush's way
   const a = wholeAttack(s, e, { untilHit: true });
   const last = a.r[a.r.length - 1];
   assert.ok(last.hp < a.hp0, 'the player was hit');
@@ -421,8 +429,13 @@ test('hound: stalking a player across a narrow pit it leaps it — never falling
 // Contract change (smart-enemy-ai): the 3-tile shaft mouth at A7 is inside the hound's
 // leap profile, so it leaps onto the planks (same top level y256) and hunts there.
 // Rushes still stop at ledges — see the ZD4 rush test above.
-test('hound: A7 across the shaft mouth: it leaps onto the planks and hunts you there', () => {
-  const { s, e } = start('A7', 15, { alone: true }); // the player on the planks, across the gap
+// Since the owner-approved entry-fairness move the real A7 hound stands on the row-30
+// ledge (feet y480), 224 px below that shaft mouth, with no same-level mouth-and-planks
+// beside it (a player on the row-34 planks below the ledge only gets watched). The
+// scenario is therefore kept in ZD6, which rebuilds the old mouth geometry exactly:
+// rock, 3-tile gap, planks at the same level. Every assertion below is unchanged.
+test('hound: across the shaft mouth onto the planks: it leaps the gap and hunts you there', () => {
+  const { s, e } = start('ZD6', 15); // the player on the planks, across the gap
   safe(s);
   let sawStalk = false, onPlanks = false;
   for (let i = 0; i < 1800; i++) { // fifteen seconds
@@ -471,8 +484,9 @@ test('hound: backing away it stops at a ledge behind it instead of going over', 
 });
 
 test('hound: A7, a player right at its side: it backs toward the ledge and stops there', () => {
-  const LEDGE = 19 * TILE;
-  const { s, e } = start('A7', 24, { alone: true }); // 32 px from its centre, the gap 41 px behind it
+  const LEDGE = 19 * TILE; // west end of the row-30 ledge (x 304)
+  const { s, e } = start('A7', 28, { alone: true });
+  s.at(28, 30 * TILE); open(s); // right at its east side (centre x 456, 16 px from its centre), the ledge end 121 px behind it to the west
   safe(s);
   const x0 = e.x;
   let minX = x0;
@@ -480,7 +494,7 @@ test('hound: A7, a player right at its side: it backs toward the ledge and stops
     safe(s); s.step(1);
     minX = Math.min(minX, e.x);
     assert.equal(e.dead, false, `alive at step ${i}`);
-    assert.equal(e.y + e.h, 16 * TILE, `on its floor at step ${i}`);
+    assert.equal(e.y + e.h, 30 * TILE, `on its ledge at step ${i}`);
     assert.ok(e.x >= LEDGE - 0.5, `over the floor at step ${i} (left edge ${e.x})`);
   }
   assert.ok(x0 - minX >= 10, `it did back away (${(x0 - minX).toFixed(0)} px)`);

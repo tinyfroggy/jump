@@ -10,7 +10,13 @@ let session = null;
 function load() {
   try {
     const a = JSON.parse(sget(ANALYTICS_KEY) || 'null');
-    if (a && Array.isArray(a.events)) return a;
+    // Same poisoned-record guard as the Works analytics (S2-5): only plain-object
+    // events survive, so summary/export can never throw on a corrupt record.
+    if (a && Array.isArray(a.events)) return {
+      v: 1,
+      created: typeof a.created === 'number' && Number.isFinite(a.created) ? a.created : Date.now(),
+      events: a.events.filter(e => !!e && typeof e === 'object' && !Array.isArray(e)),
+    };
   } catch { /* corrupt: start over */ }
   return { v: 1, created: Date.now(), events: [] };
 }

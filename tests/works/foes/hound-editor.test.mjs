@@ -29,12 +29,12 @@ test('the editors list the Bell Hound like the Veil Saint', () => {
   assert.ok(GLYPHS.z && FOE_KINDS.wk_veil, 'the Veil Saint is still there');
 });
 
-test('the shipped map has exactly one hound: A7 col 22 row 15, rock floor at y 256', () => {
+test('the shipped map has exactly one hound: A7 col 27 row 29, rock floor at y 480', () => {
   const found = [];
   for (const [id, rows] of Object.entries(MAPS)) rows.forEach((l, r) => [...l].forEach((ch, c) => { if (ch === 'd') found.push(`${id}:${c},${r}`); }));
-  assert.deepEqual(found, ['A7:22,15']);
-  assert.equal(MAPS.A7[16][22], '#');
-  assert.equal((15 + 1) * 16, 256);
+  assert.deepEqual(found, ['A7:27,29']);
+  assert.equal(MAPS.A7[30][27], '#');
+  assert.equal((29 + 1) * 16, 480);
 });
 
 test('a hound on a floor with open air for its 3 x 2 tile body is valid', () => {

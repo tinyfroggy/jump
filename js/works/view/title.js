@@ -3,7 +3,7 @@
 import { VIEW_W, VIEW_H } from '../../config.js';
 import { ART, drawSprite, makeCanvas } from '../../core/art.js';
 import { hash01, makeRng } from '../../env/rng.js';
-import { ENV_OPTS } from '../../env/env.js';
+import { ENV_OPTS, drawVignette } from '../../env/env.js';
 
 export const TITLE_SCENE = {
   ledge: { x: 285, y: 224, w: 195 },
@@ -355,8 +355,21 @@ function bake() {
 
 export function drawWorksTitle(g, t) {
   const tt = ENV_OPTS.reduceMotion ? 0 : t;
-  baked ??= bake();
+  // The bake is made at the current view size; switching camera mode (480x270 <->
+  // 384x216) must rebake or the smaller canvas leaves the rest of the view black
+  // (and the reverse crops). Painting coordinates stay the 480x270 composition,
+  // clipped by the canvas at smaller view sizes, exactly as a fresh A-mode bake was.
+  if (!baked || baked.width !== VIEW_W || baked.height !== VIEW_H) baked = bake();
   g.drawImage(baked, 0, 0);
+  // High contrast darkens the backdrop behind play in rooms (the veil in each room's back());
+  // the title gets the same veil over its baked backdrop, applied live so toggling the
+  // setting needs no rebake. The hero and lamp drawn after it stay at full contrast, like
+  // actors over a room's veil (R2-3).
+  if (ENV_OPTS.highContrast) { g.fillStyle = '#090c20a6'; g.fillRect(0, 0, VIEW_W, VIEW_H); }
+  // The vignette setting frames the title backdrop too (it did nothing here before: paired
+  // on/off title captures were pixel-identical). Over the baked backdrop only — the hero and
+  // lamp drawn below stay at full contrast, like actors over a room's vignette.
+  drawVignette(g);
   const { box } = pen(g),
     { hero, lamp, ledge, shaft } = TITLE_SCENE;
   for (let j = 0; j < 10; j++) {

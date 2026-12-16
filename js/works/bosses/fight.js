@@ -12,7 +12,8 @@
 // hover), so a boss does not also run its base AI. A grabbed or stunned boss holds still and the
 // timeline pauses, like the sentry and charger do. On a phase change the boss's own shots are
 // dropped and the step counter restarts, as the shipped bosses do.
-import { MOVE } from '../../config.js';
+import { MOVE, TILE } from '../../config.js';
+import { T as TILES } from '../../chapter/room-level.js';
 import { approach, center, norm, rand } from '../../core/math.js';
 import { play } from '../../core/audio.js';
 import { enemyKindDef } from '../../entities/enemy.js';
@@ -44,10 +45,13 @@ export function sanitizeFight(fight) {
   for (const p of fight.phases.slice(0, BOSS_FIGHT_LIMITS.maxPhases)) {
     if (!p || typeof p !== 'object' || !Array.isArray(p.moves) || !p.moves.length) continue;
     const moves = p.moves.slice(0, BOSS_FIGHT_LIMITS.maxMoves).map(mv => {
-      const spec = mv && BOSS_MOVES[mv.move] ? BOSS_MOVES[mv.move] : BOSS_MOVES.wait;
-      const out = { move: mv && BOSS_MOVES[mv.move] ? mv.move : 'wait' };
+      // Own-property lookup only: BOSS_MOVES['constructor'] etc. would otherwise inherit
+      // Object.prototype names as if they were catalogue moves (with no pause/n defaults).
+      const known = mv && Object.hasOwn(BOSS_MOVES, mv.move) ? mv.move : null;
+      const spec = known ? BOSS_MOVES[known] : BOSS_MOVES.wait;
+      const out = { move: known || 'wait' };
       if (spec.nLabel) {
-        const n = spec.integer ? Math.round(+mv.n) || spec.def : +mv.n;
+        const n = spec.integer ? Math.round(+(mv?.n)) || spec.def : +(mv?.n);
         out.n = Math.max(spec.min, Math.min(spec.max, Number.isFinite(n) ? n : spec.def));
       }
       const wait = +((mv && mv.wait) ?? spec.pause);
@@ -60,9 +64,18 @@ export function sanitizeFight(fight) {
   if (!phases.length) return null;
   phases.sort((a, b) => b.from - a.from);
   phases[0].from = 1;
-  // Strictly decreasing starts, so each phase owns a slice of the health bar.
-  for (let i = 1; i < phases.length; i++) phases[i].from = Math.min(phases[i].from, phases[i - 1].from - 0.05);
-  return { phases };
+  // Strictly decreasing starts, so each phase owns a slice of the health bar. A later phase
+  // must also stay at/above the catalogue floor (minFrom): at or below it stepFight could
+  // never reach the phase while the boss lives, so phases that no longer fit above the
+  // floor are dropped instead of being clamped onto it.
+  const kept = [phases[0]];
+  for (let i = 1; i < phases.length; i++) {
+    const from = Math.min(phases[i].from, kept[kept.length - 1].from - BOSS_FIGHT_LIMITS.minFrom);
+    if (from < BOSS_FIGHT_LIMITS.minFrom) continue;
+    phases[i].from = from;
+    kept.push(phases[i]);
+  }
+  return { phases: kept };
 }
 
 export function createFightState(fight) {
@@ -110,7 +123,11 @@ function floorAhead(world, e) {
   const lvl = world.level;
   if (!lvl.isSolidAt) return true;
   const ax = e.dir > 0 ? e.x + e.w + 1 : e.x - 1;
-  return lvl.isSolidAt(ax, e.y + e.h + 2);
+  const ay = e.y + e.h + 2;
+  // A one-way plank is floor too (the same rule as enemies.js floorAt), or a boss standing
+  // on planks reads a ledge under its front foot and can neither charge nor hunt.
+  return lvl.isSolidAt(ax, ay)
+    || !!(lvl.oneways && lvl.kindAt && lvl.kindAt(Math.floor(ax / TILE), Math.floor(ay / TILE)) === TILES.ONEWAY);
 }
 
 // A charging / diving / hunting boss hurts on touch, like the shipped bosses' hot parts
@@ -247,11 +264,17 @@ export function stepFight(world, e, dt) {
         if (st.t >= TUNE.chargeWindup) { st.sub = 'go'; st.t = 0; st.dir = pc.x >= c.x ? 1 : -1; e.dir = st.dir; play('rocketFire', { e }); }
       } else {
         e.dir = st.dir;
-        if (e.air) { e.vx = st.dir * (TUNE.chargeSpeed + 30); e.vy = approach(e.vy, 0, 400 * dt); }
-        else e.vx = st.dir * TUNE.chargeSpeed;
-        physics(world, e, dt);
-        hotTouch(world, e, 'custom_charge');
+        // Ledge checked BEFORE moving (and velocity zeroed): checking after the physics step
+        // let a charge starting at the edge inch past it a frame at a time, cycle after cycle,
+        // and keeping the speed into the pause skid carried it clean off (W2-2 pattern).
         const ledge = !e.air && !floorAhead(world, e);
+        if (ledge) e.vx = 0;
+        else {
+          if (e.air) { e.vx = st.dir * (TUNE.chargeSpeed + 30); e.vy = approach(e.vy, 0, 400 * dt); }
+          else e.vx = st.dir * TUNE.chargeSpeed;
+          physics(world, e, dt);
+          hotTouch(world, e, 'custom_charge');
+        }
         if (e.hitX || ledge || st.t > (e.air ? TUNE.chargeAirMax : TUNE.chargeMax)) {
           if (e.hitX && world.effects && world.effects.addShake) world.effects.addShake(2);
           done();

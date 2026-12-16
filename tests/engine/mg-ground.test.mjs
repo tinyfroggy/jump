@@ -197,6 +197,48 @@ test('high fall speed: cushions without rebound beyond a few pixels', () => {
   assert.ok(regain < 12, `rebound ${regain}`);
 });
 
+test('P2-6: slow-fall and ground support engage under flipped gravity (aim at the ceiling ground)', () => {
+  // Continuous fall toward the ceiling, aiming up at it: the fall must ease to the
+  // slow-fall speed, mirrored from the normal aim-down case.
+  const s = sim('ground', 10);
+  s.p.gravSign = -1;
+  s.p.x = 30 * TILE; s.p.y = 320; s.p.vx = 0; s.p.vy = -430; s.p.grounded = false;
+  s.aimDeg(-90);
+  s.input.hold('fire');
+  s.step(Math.round(0.5 / STEP));
+  s.input.release('fire');
+  assert.ok(Math.abs(s.p.vy) < 150 && Math.abs(s.p.vy) > 40, `flipped slow-fall vy=${s.p.vy.toFixed(1)}`);
+  assert.ok(!s.p.grounded, 'still falling toward the ceiling, not stuck to it');
+  // Ground support probes the gravity-side surface: head 32px under the ceiling
+  // (row 0 underside at y=16) reads as close ground.
+  const t = sim('ground', 10);
+  t.p.gravSign = -1;
+  t.p.x = 10 * TILE; t.p.y = 16 + 32; t.p.vx = 0; t.p.vy = 0;
+  assert.ok(groundSupport(t.world).s > 0.5, `flipped groundSupport s=${groundSupport(t.world).s.toFixed(2)}`);
+});
+
+test('P2-6 guard: under flipped gravity aiming away from the ceiling does not slow the fall', () => {
+  const s = sim('ground', 10);
+  s.p.gravSign = -1;
+  s.p.x = 30 * TILE; s.p.y = 320; s.p.vx = 0; s.p.vy = -430; s.p.grounded = false;
+  s.aimDeg(90); // world down = away from the ceiling ground (local up)
+  s.input.hold('fire');
+  s.step(Math.round(0.5 / STEP));
+  s.input.release('fire');
+  assert.ok(Math.abs(s.p.vy) > 400, `still falling fast vy=${s.p.vy.toFixed(1)}`);
+});
+
+test('mg down-thrust (suspicion): aiming up near the speed cap never leaves a step above MAX_SPEED', () => {
+  const s = sim('ground', 10);
+  s.p.x = 30 * TILE; s.p.y = 200; s.p.vx = 890; s.p.vy = 80; s.p.grounded = false;
+  s.aimDeg(-90);
+  s.input.hold('fire');
+  let max = 0;
+  for (let i = 0; i < 10; i++) { s.step(1); max = Math.max(max, Math.hypot(s.p.vx, s.p.vy)); }
+  s.input.release('fire');
+  assert.ok(max <= 900 + 1e-9, `max step-boundary speed ${max.toFixed(1)}`);
+});
+
 test('groundSupport is 0 when the gun is not firing (and frozen in other modes)', () => {
   const s = sim('ground', 2);
   assert.ok(groundSupport(s.world).s > 0, 'terrain is close');

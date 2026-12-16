@@ -1,6 +1,6 @@
 import { sget, sset, sremove } from './storage.js';
 import { unlockAudio } from './audio.js';
-import { STICK_DEFAULTS, STICK_LEGACY, createStick, feedStick, padLayout, LAYOUT_OVERRIDES } from './stick.js';
+import { STICK_DEFAULTS, STICK_LEGACY, createStick, feedStick, padLayout, LAYOUT_OVERRIDES, sanitizeStickCfg } from './stick.js';
 
 const PAD = { dead: 0.3, menuDead: 0.6, triggerPress: 0.3 };
 // Mouse must travel this many CSS px within MOUSE_WINDOW ms to take aim back from the
@@ -15,7 +15,7 @@ const STICK_KEY = 'jump.stick';
 function loadStickCfg() {
   try {
     const saved = JSON.parse(sget(STICK_KEY) || 'null');
-    if (saved && typeof saved.deadzone === 'number') return { ...STICK_DEFAULTS, ...saved };
+    if (saved) return sanitizeStickCfg(saved); // range-checked field by field (S2-9)
   } catch {
     // storage unavailable or corrupt: defaults
   }
@@ -200,12 +200,22 @@ export class Input {
     this.now = opts.now || (() => performance.now());
 
     addEventListener('keydown', e => {
+      // Ctrl/Meta/Alt combos belong to the browser (Ctrl+S save page, Ctrl+F find):
+      // leave them to it instead of also acting on the unmodified code (B5-1).
+      // Shift alone is exempt — ShiftLeft/ShiftRight are the sword binding.
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       unlockAudio(); // M4: a key press is a user gesture too (keyboard / pad players get sound)
       this.press(e.code);
       if (BLOCKED_KEYS.has(e.code)) e.preventDefault();
     });
     addEventListener('keyup', e => this.down.delete(e.code));
-    addEventListener('blur', () => this.down.clear());
+    addEventListener('blur', () => this.clearHeld());
+    // A tab switch hides the document without blurring the window, and the keyup / mouseup
+    // goes to the other tab: drop held keys and mouse buttons here too, or the hero keeps
+    // running / firing on return. Gamepad codes need nothing: poll() re-derives them.
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', () => { if (document.hidden) this.clearHeld(); });
+    }
     addEventListener('mouseup', e => this.down.delete(`Mouse${e.button}`));
     canvas.addEventListener('mousemove', e => this.mouseMove(e.clientX, e.clientY));
     canvas.addEventListener('mousedown', e => {
@@ -254,6 +264,18 @@ export class Input {
     this.down.add(code);
   }
 
+  // Forget every held key / mouse button (window blur, tab hidden). A pad button still
+  // physically held is re-added by the next poll(), so pad state needs nothing here.
+  // Also drop not-yet-consumed presses/wheel/mouse-move (B3-2): justPressed is normally
+  // cleared per step, but no steps run while hidden, so a press made just before the
+  // blur/hide would otherwise fire however long later the player returns.
+  clearHeld() {
+    this.down.clear();
+    this.justPressed.clear();
+    this.wheel = 0;
+    this.mouseMoved = false;
+  }
+
   held(action) {
     return BINDINGS[action].some(code => this.down.has(code));
   }
@@ -269,10 +291,11 @@ export class Input {
   }
 
   setStickCfg(cfg) {
-    this.stick.cfg = { ...cfg };
+    const clean = sanitizeStickCfg(cfg);
+    this.stick.cfg = clean;
     try {
-      if (cfg.legacy) return;
-      sset(STICK_KEY, JSON.stringify(cfg));
+      if (clean.legacy) return;
+      sset(STICK_KEY, JSON.stringify(clean));
     } catch {
       // not persisted
     }
@@ -289,23 +312,65 @@ export class Input {
   }
 
   poll() {
-    const pads = navigator.getGamepads ? [...navigator.getGamepads()] : [];
-    const gp = pads.find(p => p && p.connected);
-    if (!gp) { this.pad = null; return; }
+    // B7-1 / B6-2: sample every pad property inside the try. A pad object from
+    // the host may throw from any accessor (connected, axes, buttons, button
+    // pressed/value, id, ...), from an array element, or from an axis value's
+    // coercion; poll() runs before the simulation step, so letting any of
+    // those escape would abort the step every frame and freeze keyboard
+    // control too. On any throw the pad degrades to "no pad" for this poll
+    // (as when getGamepads itself throws); the next poll retries, so replacing
+    // the pad recovers play without a reload. Nothing from the host object is
+    // read after sampling: processing below works only on the plain snapshot.
+    let sample = null;
+    try {
+      const pads = navigator.getGamepads ? [...(navigator.getGamepads() || [])] : [];
+      const gp = pads.find(p => p && p.connected);
+      if (gp) {
+        // B6-2: a non-conforming pad may report axes/buttons missing or as a non-iterable
+        // object. Treat anything that is not an array as empty (like short axes/buttons,
+        // already harmless): the pad then just contributes no codes, and codes from an
+        // earlier healthy pad are cleared below.
+        const rawAxes = Array.isArray(gp.axes) ? gp.axes : [];
+        const rawButtons = Array.isArray(gp.buttons) ? gp.buttons : [];
+        // Coerce each axis to a number once, here (`v || 0` matches the reads
+        // below): a throwing valueOf then degrades instead of escaping later.
+        const axes = [];
+        for (let i = 0; i < rawAxes.length; i++) {
+          const v = rawAxes[i] || 0;
+          axes.push(typeof v === 'number' ? v : Number(v));
+        }
+        // Only the indices PAD_BUTTONS uses are read, with the same
+        // pressed-then-value short-circuit as before.
+        const buttonDown = [];
+        for (const i of Object.keys(PAD_BUTTONS)) {
+          const b = rawButtons[i];
+          buttonDown[i] = !!(b && (b.pressed || b.value > 0.5));
+        }
+        sample = { axes, buttonDown, id: gp.id, mapping: gp.mapping, index: gp.index, timestamp: gp.timestamp };
+      }
+    } catch { sample = null; }
+    if (!sample) {
+      // No usable pad (B3-1: unplugged/died mid-hold, getGamepads threw/empty, or
+      // sampling threw above): drop every pad code previously added to
+      // down/justPressed, or it stays stuck forever until a pad is reconnected.
+      // Last stick aim is kept (see controller tests).
+      for (const code of PAD_CODES) { this.down.delete(code); this.justPressed.delete(code); }
+      this.pad = null; return;
+    }
+    const { axes } = sample;
     const t = this.now();
     const legacy = this.stick.cfg.legacy;
-    const layout = legacy ? padLayout(null) : padLayout(gp, LAYOUT_OVERRIDES[this.layoutOverride]);
+    const layout = legacy ? padLayout(null) : padLayout({ mapping: sample.mapping, axes }, LAYOUT_OVERRIDES[this.layoutOverride]);
     const now = new Set();
     for (const [i, code] of Object.entries(PAD_BUTTONS)) {
-      const b = gp.buttons[i];
-      if (b && (b.pressed || b.value > 0.5)) now.add(code);
+      if (sample.buttonDown[i]) now.add(code);
     }
     if (layout.triggers) {
       // Analog triggers reported as axes resting at -1 (0 before first use on some browsers).
-      if ((gp.axes[layout.triggers[0]] ?? -1) > PAD.triggerPress) now.add('PadLT');
-      if ((gp.axes[layout.triggers[1]] ?? -1) > PAD.triggerPress) now.add('PadRT');
+      if ((axes[layout.triggers[0]] ?? -1) > PAD.triggerPress) now.add('PadLT');
+      if ((axes[layout.triggers[1]] ?? -1) > PAD.triggerPress) now.add('PadRT');
     }
-    const lx = gp.axes[0] || 0, ly = gp.axes[1] || 0;
+    const lx = axes[0] || 0, ly = axes[1] || 0;
     if (lx < -PAD.dead) now.add('PadStickLeft');
     if (lx > PAD.dead) now.add('PadStickRight');
     if (ly < -PAD.menuDead) now.add('PadStickUp');
@@ -318,7 +383,7 @@ export class Input {
       } else this.down.delete(code);
     }
     if (fresh) unlockAudio(); // MV-04: a pad press wakes audio too (where the browser allows it)
-    const rx = gp.axes[layout.rx] || 0, ry = gp.axes[layout.ry] || 0;
+    const rx = axes[layout.rx] || 0, ry = axes[layout.ry] || 0;
     const aiming = feedStick(this.stick, rx, ry, t);
     // Only deliberate pad input takes aim: a new press, or the stick leaving its deadzone
     // (if it was stuck outside it when the mouse took over: moving STICK_INTENT away).
@@ -328,8 +393,8 @@ export class Input {
       || Math.hypot(rx - ref.x, ry - ref.y) >= STICK_INTENT;
     if (legacy ? (now.size || aiming) : (fresh || (aiming && moved))) this.setAimDevice('pad');
     this.pad = {
-      t, id: gp.id, mapping: gp.mapping || '(none)', index: gp.index, timestamp: gp.timestamp,
-      axes: [...gp.axes], layout, buttons: [...now],
+      t, id: sample.id, mapping: sample.mapping || '(none)', index: sample.index, timestamp: sample.timestamp,
+      axes: [...axes], layout, buttons: [...now],
     };
   }
 

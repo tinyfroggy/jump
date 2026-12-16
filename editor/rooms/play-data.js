@@ -112,7 +112,8 @@ export function drawPlayData(g, s) {
     for (const c of heatCells(agg, id)) {
       const a = 0.08 + 0.50 * Math.sqrt(Math.min(1, c.sec / r.heatMax));
       const cx = (c.cx * 2 + 1) * s, cy = (c.cy * 2 + 1) * s, rad = 1.6 * s;
-      const grad = g.createRadialGradient(cx, cy, 0, cx, cy, rad);
+      const grad = g.createRadialGradient && g.createRadialGradient(cx, cy, 0, cx, cy, rad);
+      if (!grad || !grad.addColorStop) continue;
       grad.addColorStop(0, `rgba(255,196,64,${a.toFixed(3)})`);
       grad.addColorStop(1, 'rgba(255,196,64,0)');
       g.fillStyle = grad;
@@ -124,7 +125,8 @@ export function drawPlayData(g, s) {
   for (const t of tiles) {
     if (t.count < 3) continue;
     const cx = (t.x + 0.5) * s, cy = (t.y + 0.5) * s, rad = Math.min(s * 3.4, s * (1.1 + 0.45 * Math.sqrt(t.count)));
-    const grad = g.createRadialGradient(cx, cy, 0, cx, cy, rad);
+    const grad = g.createRadialGradient && g.createRadialGradient(cx, cy, 0, cx, cy, rad);
+    if (!grad || !grad.addColorStop) continue;
     grad.addColorStop(0, 'rgba(255,36,36,0.62)');
     grad.addColorStop(0.6, 'rgba(255,36,36,0.30)');
     grad.addColorStop(1, 'rgba(255,36,36,0)');

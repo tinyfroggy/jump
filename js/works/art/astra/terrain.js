@@ -744,6 +744,19 @@ const fittings = {
   },
 };
 
+// The world-pixel rects the fittings below can paint into (braces as authored;
+// drains are drawn centred at x with a 37-wide, 58/40-high body). The terrain
+// patch expands its dirty tiles to cover a fitting rect it touches, so a
+// fitting that appears or vanishes after a grid change is repainted correctly.
+export function fittingRects(id) {
+  const f = fittings[id];
+  if (!f) return [];
+  const out = [];
+  for (const [x, y, w, h] of f.braces) out.push({ x, y, w, h });
+  for (const [x, y, , long = true] of f.drains) out.push({ x: x - 18, y, w: 37, h: long ? 58 : 40 });
+  return out;
+}
+
 export function intakeFittings(p, { grid, id }) {
   const m = metal[id];
   function clear(x, y, w, h) {

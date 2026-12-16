@@ -6,7 +6,7 @@ import { ART, makeCanvas, drawSprite, frameOf } from '../core/art.js';
 import { COLORS, setFont, fontSize } from '../ui/theme.js';
 import { T, CRUMBLE } from './room-level.js';
 import { renderBoss, drawBossBar } from './boss.js';
-import { envActive, drawTerrainCell, zoneOfLevel } from '../env/env.js';
+import { envActive, drawTerrainCell, terrainKitFor, zoneOfLevel } from '../env/env.js';
 import { FX } from '../core/fx.js';
 import { frame, emblem, emblemFor, divider, shadowText, UI } from '../ui/chrome.js';
 import { ZONES } from '../env/zones.js';
@@ -31,10 +31,11 @@ export function bakeRoom(level) {
   // M4: with the environment kit loaded, the back wall and parallax are drawn by js/env/env.js
   // and the terrain uses the zone's tiles; otherwise (Node tests, missing kit) the M3 look.
   const env = envActive(), zone = env ? zoneOfLevel(level) : null;
+  const kit = env ? terrainKitFor(zone) : null; // resolved once for the whole bake, not per cell
   const air = (cc, rr) => !solidish(cc, rr) && level.kindAt(cc, rr) !== T.GATE && level.kindAt(cc, rr) !== T.CRUMBLE;
-  const openOf = (cc, rr) => ({ t: rr > 0 && air(cc, rr - 1), b: rr < level.rows - 1 && air(cc, rr + 1), l: cc > 0 && air(cc - 1, rr), r: cc < level.cols - 1 && air(cc + 1, rr) });
+  const openOf = (cc, rr) => ({ t: rr > 0 && air(cc, rr - 1), b: rr < level.rows - 1 && air(cc, rr + 1), l: cc > 0 && air(cc - 1, rr), r: cc < level.cols - 1 && air(cc, rr + 1) });
   const wallTile = (cc, rr) => {
-    if (env && drawTerrainCell(g, zone, cc, rr, { t: false, b: false, l: false, r: false }, 'plain')) return;
+    if (env && drawTerrainCell(g, zone, cc, rr, { t: false, b: false, l: false, r: false }, 'plain', kit)) return;
     g.drawImage(wall[hash(cc, rr) % wall.length], cc * TILE, rr * TILE);
   };
   if (!env) {
@@ -49,7 +50,7 @@ export function bakeRoom(level) {
     const k = level.kindAt(cc, r), x = cc * TILE, y = r * TILE, ch = level.glyph[r][cc];
     if (k === T.SOLID || k === T.ANCHOR) {
       const open = r > 0 && !solidish(cc, r - 1) && level.kindAt(cc, r - 1) !== T.GATE;
-      if (!(env && drawTerrainCell(g, zone, cc, r, openOf(cc, r))))
+      if (!(env && drawTerrainCell(g, zone, cc, r, openOf(cc, r), 'solid', kit)))
         g.drawImage(open ? top : wall[hash(cc, r) % wall.length], x, y);
       if (k === T.ANCHOR) drawSprite(g, ART.ch_anchor[0], x + 8, y + 8);
     } else if (k === T.CRACKED) {
@@ -298,7 +299,10 @@ function drawZoneCard(screen, b, k, size) {
 function drawDeathRim(screen, p) {
   const ctx = screen.ctx, S = screen.scale, W = VIEW_W * S, H = VIEW_H * S;
   const x = screen.offX, y = screen.offY;
-  const g = ctx.createRadialGradient(x + W / 2, y + H / 2, Math.min(W, H) * (0.6 - 0.3 * p), x + W / 2, y + H / 2, Math.max(W, H) * 0.7);
+  // Gradient-less contexts (the Node test harness's stub ctx) hand back undefined:
+  // skip the rim there, like drawVignette does (R5-5).
+  const g = ctx.createRadialGradient && ctx.createRadialGradient(x + W / 2, y + H / 2, Math.min(W, H) * (0.6 - 0.3 * p), x + W / 2, y + H / 2, Math.max(W, H) * 0.7);
+  if (!g || !g.addColorStop) return;
   g.addColorStop(0, 'rgba(120,20,10,0)');
   g.addColorStop(1, `rgba(150,30,12,${(0.5 * (1 - p * 0.5) * FX.flashes).toFixed(3)})`);
   ctx.fillStyle = g;

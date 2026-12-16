@@ -148,7 +148,10 @@ export function createObserver(seed = 0x5eed) {
   // The player's body: footsteps by surface, landings, the wall-slide loop.
   function body(world, p, lv, emit) {
     const pos = centre(p);
-    const fall = s.vy;
+    // Fall/slide are judged in the gravity frame: under flipped gravity the
+    // world-up speed is the fall toward the ceiling (P3-5 sibling).
+    const gs = p.gravSign === -1 ? -1 : 1;
+    const fall = s.vy * gs;
     if (p.grounded && !s.grounded) {
       if (fall > LAND_HARD) emit({ name: 'land_hard', x: pos.x, y: p.y + p.h });
       else if (fall > LAND_SOFT) emit({ name: 'land_soft', x: pos.x, y: p.y + p.h, gain: Math.min(1, 0.5 + fall / LAND_HARD / 2) });
@@ -161,7 +164,7 @@ export function createObserver(seed = 0x5eed) {
         emit({ name: `step_${surface(lv, p, world.works.roomId)}`, x: pos.x, y: p.y + p.h, gain: Math.min(1, 0.55 + Math.abs(p.vx) / 300) });
       }
     } else if (p.grounded) s.stride = Math.min(s.stride, STRIDE * 0.5);
-    const sliding = !p.grounded && p.vy > 0 && (p.touchL || p.touchR);
+    const sliding = !p.grounded && p.vy * gs > 0 && (p.touchL || p.touchR);
     if (sliding !== s.sliding) {
       s.sliding = sliding;
       emit(sliding ? { name: 'loop', key: 'slide', sfx: 'slide', x: pos.x, y: pos.y } : { name: 'stopLoop', key: 'slide' });

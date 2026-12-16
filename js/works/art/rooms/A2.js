@@ -410,4 +410,6 @@ function animate(p, t, f) {
   g.restore();
 }
 
-export default room(foundry, animate);
+// hall() floods its canvas with box(…, 0, 0, 960, 272) first: the wall plate is
+// 100% opaque at the shipped size, so the far plate under it can never show (R5-4).
+export default room(foundry, animate, undefined, undefined, [960, 272]);

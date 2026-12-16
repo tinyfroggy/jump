@@ -16,6 +16,21 @@
 
 const clone = o => (o === undefined ? undefined : JSON.parse(JSON.stringify(o)));
 
+// A params list as the game reads it (E4-7): hand-saved data may hold a bare string (its first
+// sign's words) or an object with numeric keys instead of a list. A string is its first entry,
+// a numeric-keyed object becomes a list by index, anything else is no entries.
+export function paramList(params, glyph) {
+  const v = params && params[glyph];
+  if (Array.isArray(v)) return [...v];
+  if (typeof v === 'string') return v ? [v] : [];
+  if (v && typeof v === 'object') {
+    const out = [];
+    for (const k of Object.keys(v).filter(k => /^\d+$/.test(k)).sort((a, b) => a - b)) out[+k] = v[k];
+    return out;
+  }
+  return [];
+}
+
 // The sizes the game draws in, in game units (a 480 x 270 view at scale 1).
 // Signs: js/ui/hud.js MESSAGE_WIDTH 280, MESSAGE_TOP 30; drawTextPanel pads by 0.6 * size.
 // Dialog (lore plates and NPC talk): js/works/view/render.js drawDialog, W 380, portrait 46, pad 10.
@@ -38,7 +53,7 @@ export function normalizeSign(param) {
   if (param && typeof param === 'object') {
     const keys = param.keys ?? param.text ?? '';
     const pad = param.pad ?? keys;
-    return { keys: String(keys), pad: String(pad), variant: 'pad' in param || 'keys' in param };
+    return { keys: String(keys), pad: String(pad), variant: Object.hasOwn(param, 'pad') || Object.hasOwn(param, 'keys') };
   }
   return { keys: '', pad: '', variant: false };
 }
@@ -64,6 +79,14 @@ const sourceOf = (id, data) => {
 // shippedMaps/shippedMeta: the game's own maps and room params ({ [id]: { name, params } }).
 // lore/npcs: js/works/lore.js LORE and NPCS. data: the editor data (js/works/custom-data.js shape).
 export function collectTexts({ shippedMaps = {}, shippedMeta = {}, lore = {}, npcs = {}, data = {}, roomOrder = null } = {}) {
+  // Malformed or missing inputs read as empty instead of throwing (E6-10): this runs at
+  // page boot on whatever is on disk, so a hand-edited custom-data.js with a null section
+  // or a non-string map row must list what it can, never kill the Writing page.
+  shippedMaps = shippedMaps || {};
+  shippedMeta = shippedMeta || {};
+  lore = lore || {};
+  npcs = npcs || {};
+  data = data || {};
   const ids = [];
   const seen = new Set();
   const add = id => { if (id && !seen.has(id)) { seen.add(id); ids.push(id); } };
@@ -77,19 +100,26 @@ export function collectTexts({ shippedMaps = {}, shippedMeta = {}, lore = {}, np
   for (const room of ids) {
     const map = effectiveMap(room, shippedMaps, data);
     if (!map) continue;
-    const meta = { name: room, ...(shippedMeta[room] || {}), ...((data.rooms || {})[room] || {}) };
-    const roomName = meta.name || room;
+    const metaObj = o => (o && typeof o === 'object') ? o : {};
+    const meta = { name: room, ...metaObj(shippedMeta[room]), ...metaObj(data.rooms && data.rooms[room]) };
+    const roomName = typeof meta.name === 'string' && meta.name ? meta.name : room;
     const params = effectiveParams(room, shippedMeta, data);
     const source = sourceOf(room, data);
     const counters = {};
     const nth = ch => { counters[ch] = (counters[ch] || 0) + 1; return counters[ch] - 1; };
     const base = { room, roomName, source, sourceLabel: SOURCE_LABEL[source] };
-    for (let r = 0; r < map.length; r++) {
-      const row = map[r];
+    // A map that is not a list of rows has no writing to list; a non-string row is
+    // skipped (an array row of single characters still reads as its characters).
+    const rows = Array.isArray(map) ? map : [];
+    for (let r = 0; r < rows.length; r++) {
+      const rawRow = rows[r];
+      const row = typeof rawRow === 'string' ? rawRow
+        : Array.isArray(rawRow) ? rawRow.map(v => typeof v === 'string' ? v : '').join('') : null;
+      if (row === null) continue;
       for (let c = 0; c < row.length; c++) {
         const ch = row[c];
         if (ch === 'S') {
-          const index = nth('S'), s = normalizeSign((params.S || [])[index]);
+          const index = nth('S'), s = normalizeSign(paramList(params, 'S')[index]);
           out.push({
             ...base, key: `${room}|S|${index}`, kind: 'sign', glyph: 'S', index, col: c, row: r,
             label: `Sign ${index + 1}`, speaker: 'Sign',
@@ -97,18 +127,18 @@ export function collectTexts({ shippedMaps = {}, shippedMeta = {}, lore = {}, np
             editable: source !== 'shipped',
           });
         } else if (ch === 'i') {
-          const index = nth('i'), param = (params.i || [])[index];
-          const isId = typeof param === 'string' && param in lore;
+          const index = nth('i'), param = paramList(params, 'i')[index];
+          const isId = typeof param === 'string' && Object.hasOwn(lore, param);
           out.push({
             ...base, key: `${room}|i|${index}`, kind: 'lore', glyph: 'i', index, col: c, row: r,
             label: `Lore plate ${index + 1}`, speaker: 'Plate',
-            text: param === undefined || param === null ? '' : String(lore[param] ?? param),
+            text: param === undefined || param === null ? '' : String(isId ? lore[param] : param),
             loreId: isId ? param : null, rawParam: param ?? null,
             editable: source !== 'shipped',
           });
         } else if (ch === 'n') {
-          const index = nth('n'), npcId = (params.n || [])[index];
-          const def = npcId && npcs[npcId];
+          const index = nth('n'), npcId = paramList(params, 'n')[index];
+          const def = npcId && Object.hasOwn(npcs, npcId) ? npcs[npcId] : null;
           if (!def) {
             out.push({
               ...base, key: `${room}|n|${index}`, kind: 'npc', glyph: 'n', index, col: c, row: r,
@@ -118,14 +148,14 @@ export function collectTexts({ shippedMaps = {}, shippedMeta = {}, lore = {}, np
             continue;
           }
           let n = 0;
-          (def.talk || []).forEach((page, p) => (page || []).forEach((line, l) => {
+          (Array.isArray(def.talk) ? def.talk : []).forEach((page, p) => (Array.isArray(page) ? page : []).forEach((line, l) => {
             out.push({
               ...base, key: `${room}|n|${index}|talk|${p}|${l}`, kind: 'npc', glyph: 'n', index, col: c, row: r,
               label: def.name, speaker: def.name, npcId, text: String(line),
               lineLabel: `line ${++n} of ${def.name}`, editable: false,
             });
           }));
-          (def.react || []).forEach((re, p) => (re.lines || []).forEach((line, l) => {
+          (Array.isArray(def.react) ? def.react : []).forEach((re, p) => (re && Array.isArray(re.lines) ? re.lines : []).forEach((line, l) => {
             out.push({
               ...base, key: `${room}|n|${index}|react|${p}|${l}`, kind: 'npc', glyph: 'n', index, col: c, row: r,
               label: def.name, speaker: def.name, npcId, text: String(line),
@@ -239,8 +269,9 @@ export function applyEdits(data, edits, { shippedMeta = {}, lore = {} } = {}) {
       holder = out.overrides[room]; section = 'overrides';
       if (!holder.params) holder.params = clone((shippedMeta[room] && shippedMeta[room].params) || {});
     } else { skipped.push(edit); continue; }
-    holder.params = holder.params || {};
-    const arr = holder.params[glyph] || (holder.params[glyph] = []);
+    if (!holder.params || typeof holder.params !== 'object' || Array.isArray(holder.params)) holder.params = {};
+    const arr = paramList(holder.params, glyph);
+    holder.params[glyph] = arr;
     while (arr.length <= index) arr.push('');
     if (kind === 'sign') {
       const orig = arr[index];
@@ -253,7 +284,7 @@ export function applyEdits(data, edits, { shippedMeta = {}, lore = {} } = {}) {
     } else {
       // Keep a shipped lore id as the id while the words are unchanged; store literal words
       // when they were changed (the game shows LORE[id] || id, so literal text displays).
-      if (!(typeof arr[index] === 'string' && lore[arr[index]] === String(edit.text ?? ''))) arr[index] = String(edit.text ?? '');
+      if (!(typeof arr[index] === 'string' && Object.hasOwn(lore, arr[index]) && lore[arr[index]] === String(edit.text ?? ''))) arr[index] = String(edit.text ?? '');
     }
     changed[section] = true;
   }

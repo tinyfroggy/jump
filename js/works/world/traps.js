@@ -95,10 +95,12 @@ function updateLantern(world, l, t) {
   for (const pn of l.panes) {
     const c = paneCenter(pn), want = inLight(l, t, c.x, c.y);
     if (want === pn.on) continue;
-    // A pane never lights up through a body: it waits until the player is clear of it.
+    // A pane never lights up through a body: it waits until every live body (the
+    // player, foes and boss parts, as updateCrumbles sees them) is clear of it.
     if (want) {
       const x0 = pn.c0 * TILE, x1 = (pn.c1 + 1) * TILE, y0 = pn.r * TILE, y1 = y0 + TILE;
-      if (p.x < x1 && p.x + p.w > x0 && p.y < y1 && p.y + p.h > y0) continue;
+      const bodies = [p, ...(world.enemies || []).filter(e => !e.dead)];
+      if (bodies.some(b => b.x < x1 && b.x + b.w > x0 && b.y < y1 && b.y + b.h > y0)) continue;
     }
     pn.on = want;
     for (let cc = pn.c0; cc <= pn.c1; cc++) level.solid[pn.r * level.cols + cc] = want ? 1 : 0;

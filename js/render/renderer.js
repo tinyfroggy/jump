@@ -16,9 +16,24 @@ import { drawHome, homeVisible } from '../ui/home.js';
 import { drawFps } from '../ui/fps.js';
 import { drawWorksWorld, drawWorksFront, drawWorksHud, worksHidePlayer } from '../works/view/render.js';
 import { drawWorksTitle } from '../works/view/title.js';
-import { worksLook, drawSceneBack, sceneTerrain, drawSceneLight, drawSceneWorld, drawSceneFront, withSceneArt, drawLookHero, drawLookHeroDeath, drawLookTrail, heroOwnsBlade } from '../works/view/look.js';
+import { worksLook, sceneFrame, drawSceneBack, sceneTerrain, drawSceneLight, drawSceneWorld, drawSceneFront, withSceneArt, drawLookHero, drawLookHeroDeath, drawLookTrail, heroOwnsBlade } from '../works/view/look.js';
 
 const PAD_RETICLE = 40;
+
+// Draw only the visible part of a full-room plate (same slicing as js/env/env.js):
+// (destX,destY) is the plate origin in current space, (viewX,viewY) the view's top-left
+// there. 1:1 whole-rect blit of the visible sub-rect — identical pixels, no megapixel
+// source declared per frame. Unknown-size images (tooling fakes) fall back to a whole draw.
+function drawSliced(g, img, destX, destY, viewX, viewY) {
+  if (!img) return;
+  if (!Number.isFinite(img.width) || !Number.isFinite(img.height) || img.width <= 0 || img.height <= 0) {
+    g.drawImage(img, destX, destY);
+    return;
+  }
+  const sx = Math.max(0, Math.floor(viewX - destX)), sy = Math.max(0, Math.floor(viewY - destY));
+  const ex = Math.min(img.width, Math.ceil(viewX + VIEW_W - destX)), ey = Math.min(img.height, Math.ceil(viewY + VIEW_H - destY));
+  if (ex > sx && ey > sy) g.drawImage(img, sx, sy, ex - sx, ey - sy, destX + sx, destY + sy, ex - sx, ey - sy);
+}
 
 function drawPlayer(g, world) {
   const p = world.player, s = playerSprite(p);
@@ -70,8 +85,9 @@ export function render(screen, world, input, menu) {
   // The Works' B3 look (js/works/view/look.js): its art everywhere in the Works, and in a scene room
   // (B6) its backdrop, terrain and dust in place of the M4 environment.
   const look = worksLook(world, cam), scene = look && look.scene;
+  const sf = scene ? sceneFrame(world, cam) : null; // one frame context for every scene hook this render
   // M4 environment (presentation only): parallax, composed back wall, machinery, light, ambience.
-  if (scene) drawSceneBack(g, world, cam, scene);
+  if (scene) drawSceneBack(g, world, cam, scene, sf);
   else if (env) drawEnvBack(g, world, cam);
   else {
     g.fillStyle = '#0d0a12';
@@ -81,15 +97,23 @@ export function render(screen, world, input, menu) {
   g.save();
   g.translate(-cam.x, -cam.y);
   if (scene) {
-    g.drawImage(sceneTerrain(world.level, world, cam, scene), 0, 0);
+    drawSliced(g, sceneTerrain(world.level, world, cam, scene, sf), 0, 0, cam.x, cam.y);
     g.save();
     g.setTransform(1, 0, 0, 1, 0, 0);
-    drawSceneLight(g, world, cam, scene);
+    drawSceneLight(g, world, cam, scene, sf);
     g.restore();
-    drawSceneWorld(g, world, cam, scene);
+    drawSceneWorld(g, world, cam, scene, sf);
+    // Vignette over the scene room (R4-2): the same place as the env branch below — over
+    // backdrop, terrain and dressing, before the animated tiles and sprites drawn next,
+    // so gameplay sprites are never darkened. Every Works room is a scene room, so without
+    // this the Video > Vignette setting did nothing anywhere in the Works.
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    drawVignette(g);
+    g.restore();
   } else {
     if (env) drawEnvWorldBack(g, world, cam);
-    g.drawImage(world.level.canvas, 0, 0);
+    drawSliced(g, world.level.canvas, 0, 0, cam.x, cam.y);
     if (env) {
       drawEnvWorldFront(g, world, cam);
       // Vignette over the environment only: gameplay sprites drawn after it are never darkened.
@@ -127,7 +151,7 @@ export function render(screen, world, input, menu) {
   if (wk) drawWorksFront(g, world);
   world.effects.render(g);
   // MV-04 scene foreground (occluders in front of the play space; kept sparse and see-through).
-  if (scene) drawSceneFront(g, world, cam, scene);
+  if (scene) drawSceneFront(g, world, cam, scene, sf);
   if (world.debug.on) drawDebugWorld(g, world);
   // No crosshair while a menu, a finished chapter or a Works screen (dialog, rest, map, scene, fade) is up.
   const wkBusy = wk && (wk.ui || wk.fade);

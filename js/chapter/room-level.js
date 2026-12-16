@@ -72,12 +72,34 @@ export class RoomLevel extends Level {
     return this.kind[r * this.cols + c];
   }
 
+  isOnewayTile(c, r) {
+    return this.kindAt(c, r) === T.ONEWAY;
+  }
+
   // --- one-way planks ---------------------------------------------------------------------
   // Lands a body moving down whose feet crossed a plank top this step. Returns true if landed.
+  // Under flipped gravity (gravSign -1, the Gravity Bell) the mirror holds: a body moving
+  // up whose head crossed a plank's underside lands hanging from it.
   landOneway(b, prevBottom) {
-    if (!this.oneways || b.vy < 0) return false;
-    const bottom = b.y + b.h;
+    if (!this.oneways) return false;
     const c0 = Math.floor(b.x / TILE), c1 = Math.floor((b.x + b.w - 0.001) / TILE);
+    if (b.gravSign === -1) {
+      if (b.vy >= 0) return false;
+      const top = b.y, prevTop = prevBottom - b.h;
+      const r1 = Math.floor(prevTop / TILE), r0 = Math.floor(top / TILE) - 1;
+      for (let r = r1; r >= r0; r--) {
+        const underside = (r + 1) * TILE;
+        if (prevTop < underside - 0.01 || top > underside) continue;
+        for (let c = c0; c <= c1; c++) {
+          if (this.kindAt(c, r) !== T.ONEWAY) continue;
+          b.y = underside;
+          return true;
+        }
+      }
+      return false;
+    }
+    if (b.vy < 0) return false;
+    const bottom = b.y + b.h;
     const r0 = Math.floor((prevBottom - 0.01) / TILE) + 1, r1 = Math.floor(bottom / TILE);
     for (let r = Math.max(0, r0); r <= r1; r++) {
       const top = r * TILE;
@@ -93,9 +115,15 @@ export class RoomLevel extends Level {
 
   standingOnOneway(b) {
     if (!this.oneways) return false;
+    const c0 = Math.floor(b.x / TILE), c1 = Math.floor((b.x + b.w - 0.001) / TILE);
+    if (b.gravSign === -1) {
+      const r = Math.round(b.y / TILE) - 1;
+      if (Math.abs(b.y - (r + 1) * TILE) > 0.6) return false;
+      for (let c = c0; c <= c1; c++) if (this.kindAt(c, r) === T.ONEWAY) return true;
+      return false;
+    }
     const bottom = b.y + b.h, r = Math.round(bottom / TILE);
     if (Math.abs(bottom - r * TILE) > 0.6) return false;
-    const c0 = Math.floor(b.x / TILE), c1 = Math.floor((b.x + b.w - 0.001) / TILE);
     for (let c = c0; c <= c1; c++) if (this.kindAt(c, r) === T.ONEWAY) return true;
     return false;
   }
@@ -142,7 +170,12 @@ export class RoomLevel extends Level {
   touchCrumbles(b) {
     if (!this.crumbles.size) return;
     const c0 = Math.floor((b.x - 1) / TILE), c1 = Math.floor((b.x + b.w + 1) / TILE);
-    const r0 = Math.floor(b.y / TILE), r1 = Math.floor((b.y + b.h + 1) / TILE);
+    // The 1px probe reaches toward the gravity surface: below the feet normally,
+    // above the head when gravity is flipped (the ceiling crumble, P5-1) — the
+    // mirror of firmUnder/firmOver.
+    const flipped = b.gravSign === -1;
+    const r0 = Math.floor((flipped ? b.y - 1 : b.y) / TILE);
+    const r1 = Math.floor((flipped ? b.y + b.h - 0.001 : b.y + b.h + 1) / TILE);
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
       const cr = this.crumbles.get(r * this.cols + c);
       if (cr && cr.state === 'idle') { cr.state = 'cracking'; cr.t = CRUMBLE.delay; }
@@ -163,9 +196,12 @@ export class RoomLevel extends Level {
   }
 
   // Gates: `open` true removes every gate tile, false restores them (never onto a body).
+  // The tiles are (re)synced even when `open` already equals gatesOpen: a level
+  // rebuilt and handed this state must not keep stale solid tiles behind a
+  // gatesOpen boolean that claims the opposite (and then early-return forever).
   setGates(open, bodies = []) {
-    if (open === this.gatesOpen) return true;
-    if (!open && this.gates.some(g => bodies.some(b => b.x < g.c * TILE + TILE && b.x + b.w > g.c * TILE && b.y < g.r * TILE + TILE && b.y + b.h > g.r * TILE))) return false;
+    const blocked = !open && this.gates.some(g => bodies.some(b => b.x < g.c * TILE + TILE && b.x + b.w > g.c * TILE && b.y < g.r * TILE + TILE && b.y + b.h > g.r * TILE));
+    if (blocked) return false;
     this.gatesOpen = open;
     for (const g of this.gates) this.solid[g.r * this.cols + g.c] = open ? 0 : 1;
     return true;
@@ -177,6 +213,16 @@ export class RoomLevel extends Level {
     if (Math.abs(b.y + b.h - r * TILE) > 0.6) return false;
     const c0 = Math.floor(b.x / TILE), c1 = Math.floor((b.x + b.w - 0.001) / TILE);
     for (let c = c0; c <= c1; c++) if (this.kindAt(c, r) !== T.SOLID) return false;
+    return true;
+  }
+
+  // The flipped-gravity mirror of firmUnder: head flush against plain stone overhead
+  // (the ceiling is the walkable surface when gravSign is -1).
+  firmOver(b) {
+    const r = Math.round(b.y / TILE);
+    if (Math.abs(b.y - r * TILE) > 0.6) return false;
+    const c0 = Math.floor(b.x / TILE), c1 = Math.floor((b.x + b.w - 0.001) / TILE);
+    for (let c = c0; c <= c1; c++) if (this.kindAt(c, r - 1) !== T.SOLID) return false;
     return true;
   }
 

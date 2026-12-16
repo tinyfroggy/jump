@@ -15,7 +15,7 @@ import { LIKE } from '../../js/works/custom/custom.js';
 import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds, clampScreens, screenSize, thumbHash } from './room-preview.js';
 import { startIcons, infoTip, icon as uiIcon } from '../shared/icons.js';
 import { mergeWork } from '../shared/merge.js';
-import { wallBetween, moveRoom, whyNotHere, shiftedRects } from './room-move.js';
+import { wallBetween, moveRoom, whyNotHere, shiftedRects, deleteRoomData } from './room-move.js';
 import { COLLAPSED_GROUPS_KEY, filterBrushGroups, glyphSpriteName, parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel } from './brush-palette.js';
 import { resizeRoom, resizeWhy, cutOffContent, outsideScenery } from './room-resize.js';
 import { attachWorldMap } from './world-map.js';
@@ -30,7 +30,7 @@ import { createLiveChecks } from './live-checks.js';
 import { createPlayPanel } from './play-inside.js';
 import { rememberRecent } from '../shared/recent.js';
 import { maybeStartTour, startTour } from './tour.js';
-import { downloadShareFile } from '../shared/share.js';
+import { downloadShareFile, parseShareFile, roomReplacementErrors } from '../shared/share.js';
 import { initPlayData, drawPlayData, togglePlayData, mapTintForRoom, refreshPlayData } from './play-data.js';
 import { levelChecklist, checklistProgress } from './level-checklist.js';
 import { GAME_BOSSES, GAME_BOSS_INFO, bossLabel, bossRoomAdvice, GAME_TRAPS, TRAP_KINDS, trapTemplate, SHIPPED_TRAPS, NEW_ROOM_PIECES, PIECE_CHOICES, PIECE_SETTING, syncPieceParams } from '../shared/game-things.js';
@@ -180,7 +180,7 @@ const pasteBlocked = (c, r) => !inCells(c, r) || isDoorTile(c, r) || cur.cells.s
 const artCache = new Map();
 function artCanvas(name, i = 0) {
   const key = `${name}|${i}`;
-  if (!artCache.has(key)) artCache.set(key, data.sprites[name] ? frameCanvas(data.sprites[name], i) : null);
+  if (!artCache.has(key)) artCache.set(key, Object.hasOwn(data.sprites, name) ? frameCanvas(data.sprites[name], i) : null);
   return artCache.get(key);
 }
 // The room's art layer data; with create, made when missing.
@@ -217,7 +217,7 @@ function icon(g, ch, x, y) {
   // The game's own sprite for the glyph (or a custom enemy's drawing), scaled into the tile;
   // the letter circle below stays for glyphs that have no sprite.
   const sprName = glyphSpriteName(ch, foe && foe.sprite);
-  const spr = sprName && (data.sprites[sprName] || SPR[sprName]);
+  const spr = sprName && ((Object.hasOwn(data.sprites, sprName) && data.sprites[sprName]) || (Object.hasOwn(SPR, sprName) && SPR[sprName]));
   const img = spr && cachedFrame(spr, 0);
   if (img && !(img.width === 1 && img.height === 1)) {
     const s = Math.min(1, 15 / Math.max(img.width, img.height));
@@ -290,7 +290,7 @@ function brushTileCanvas(ch) {
   if (ch.startsWith('blk:')) { const b = data.blocks[ch.slice(4)]; img = b && artCanvas(b.art); }
   else {
     const foe = data.foes[ch], sprName = glyphSpriteName(ch, foe && foe.sprite);
-    const spr = sprName && (data.sprites[sprName] || SPR[sprName]);
+    const spr = sprName && ((Object.hasOwn(data.sprites, sprName) && data.sprites[sprName]) || (Object.hasOwn(SPR, sprName) && SPR[sprName]));
     img = spr && cachedFrame(spr, 0);
     if (img && img.width === 1 && img.height === 1) img = null;
   }
@@ -840,7 +840,7 @@ function buildBrushes() {
   const groups = [];
   for (const [grp, title] of defs) {
     if (grp === 'blocks') {
-      const names = Object.keys(data.blocks).filter(n => data.sprites[data.blocks[n].art]).sort();
+      const names = Object.keys(data.blocks).filter(n => Object.hasOwn(data.sprites, data.blocks[n].art)).sort();
       groups.push({ id: grp, title, gi: GI[grp], items: names.map(n => { const b = data.blocks[n];
         return { ch: `blk:${n}`, glyph: b.base, name: n, label: n, key: b.base, title: `${n} · block ${b.base} · ${BLOCK_BASES[b.base] || b.base}` }; }),
         emptyHint: names.length ? null : () => ['None yet. Draw a 16 x 16 block in the ', h('a', { href: '../art/' }, 'Art editor'), ' and choose "Make it a block".'] });
@@ -1085,8 +1085,9 @@ function renderParams() {
   const id = cur.id, out = [];
   if (data.rooms[id]) {
     const r = data.rooms[id], signs = readingOrder('S');
-    r.params = r.params || {};
-    r.params.S = (r.params.S || []).slice(0, signs.length);
+    r.params = (r.params && typeof r.params === 'object' && !Array.isArray(r.params)) ? r.params : {};
+    // A hand-saved non-list S (E4-7) reads as its first sign's words, never a string to push onto.
+    r.params.S = (Array.isArray(r.params.S) ? r.params.S : (typeof r.params.S === 'string' && r.params.S ? [r.params.S] : [])).slice(0, signs.length);
     while (r.params.S.length < signs.length) r.params.S.push('');
     if (!signs.length) out.push(h('div', { class: 'hint' }, 'Place a Sign (S) to write a message for the player.'));
     signs.forEach(([c, rr], i) => out.push(h('div', { class: 'item' }, h('div', { class: 'hint' }, `Sign ${i + 1} at ${c}, ${rr}`),
@@ -1489,8 +1490,8 @@ async function playMap(world) {
 function deleteRoom(id) {
   if (!confirm(`Delete ${id} (${data.rooms[id].name}) and its doors?`)) return;
   const w = worldOfId(id);
-  delete data.rooms[id]; delete open[id];
-  data.doors = data.doors.filter(([a, b]) => a !== id && b !== id);
+  deleteRoomData(data, id); // the room, its art layers and doors together (E4-11)
+  delete open[id];
   setDirty(true);
   const m = editorMaps().find(x => x.id === w);
   openRoom(m ? m.start : shippedIds()[0]);
@@ -1580,16 +1581,27 @@ async function exportJson() {
 async function importJson() {
   const text = await pickFile('.json,application/json');
   if (!text) return;
-  let d;
-  try { d = JSON.parse(text); } catch (e) { return toast(`Not JSON: ${e.message}`); }
-  if (!d || typeof d !== 'object') return toast('Not editor data.');
+  // Shared-map wrappers are unwrapped and every shape is validated (editor/shared/share.js):
+  // a file that is not editor work — or holds nothing at all — is refused here with a plain
+  // message, so "Replace" can never autosave your rooms away on the word of a miscounted file.
+  // The shipped rooms are known here, so doors/overrides/art layers naming rooms that are
+  // neither shipped nor in the file are refused at this gate — before Replace can swap any
+  // in-memory rooms (E3-11).
+  const parsed = parseShareFile(text, { shippedRooms: shippedIds(), knownRooms: allIds(), knownSprites: Object.keys(data.sprites || {}), knownBlocks: Object.keys(data.blocks || {}), knownFoes: Object.keys(data.foes || {}), knownWorldStarts: Object.values(data.rooms || {}).filter(r => r && r.start === true && typeof r.world === 'string' && r.world !== 'main').map(r => r.world) });
+  if (!parsed.ok) return toast(parsed.errors.join('\n'), 6000);
+  const d = parsed.data;
   const dlg = $('#dlg'), close = () => dlg.close();
   const n = k => Object.keys(d[k] || {}).length;
+  // Replace keeps your drawings/enemies/blocks (E7-6): if the file's rooms need its own,
+  // the preview says so now and Replace is not offered, instead of leaving an unsaveable
+  // state (or your enemy under their tile) after the swap.
+  const replaceErrs = roomReplacementErrors(data, d, { shippedRooms: shippedIds() });
   dlg.replaceChildren(h('h3', { 'data-icon': 'upload' }, 'Import editor work'),
     h('p', { class: 'hint', style: 'max-width:520px' }, `In the file: ${n('rooms')} new rooms, ${n('overrides')} changed rooms, ${(d.doors || []).length} doors, ${n('sprites')} drawings, ${n('foes')} enemies, ${n('blocks')} blocks, art layers in ${n('scenery')} rooms.`),
+    ...(replaceErrs.length ? [h('p', { class: 'err', style: 'max-width:520px' }, `Replace is not available for this file yet:\n${replaceErrs.join('\n')}`)] : []),
     h('div', { class: 'list' },
       h('button', { class: 'primary', 'data-icon': 'plus', onclick: () => { close(); addWork(d); } }, 'Add it to my work (a friend\'s my-work.json or export): nothing of mine is lost'),
-      h('button', { 'data-icon': 'swap', onclick: () => { close(); replaceWork(d); } }, 'Replace my rooms, doors and art layers with the file\'s')),
+      h('button', { 'data-icon': 'swap', ...(replaceErrs.length ? { disabled: true } : {}), onclick: () => { close(); replaceWork(d); } }, 'Replace my rooms, doors and art layers with the file\'s')),
     h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { onclick: close }, 'Cancel')));
   dlg.showModal();
 }
@@ -1598,11 +1610,14 @@ async function addWork(d) {
   if (!(await serverUp())) return toast('Adding work saves it, so it needs the dev server (node tools/serve.mjs).', 3500);
   if (dirty && !(await save(true))) return toast('Your own changes do not pass the checks yet: fix them (see Checks), then import.', 4000);
   const shipped = Object.keys(RECTS).filter(id => !data.rooms[id]);
-  let m = mergeWork(await loadData(), d, { shipped });
-  if (m.conflicts.length) {
-    const take = confirm(`You both changed these rooms: ${m.conflicts.join(', ')}.\n\nOK = use your friend's version of them\nCancel = keep yours (the rest of their work is still added)`);
-    if (take) m = mergeWork(await loadData(), d, { shipped, takeTheirs: true });
-  }
+  let m;
+  try {
+    m = mergeWork(await loadData(), d, { shipped });
+    if (m.conflicts.length) {
+      const take = confirm(`You both changed these rooms: ${m.conflicts.join(', ')}.\n\nOK = use your friend's version of them\nCancel = keep yours (the rest of their work is still added)`);
+      if (take) m = mergeWork(await loadData(), d, { shipped, takeTheirs: true });
+    }
+  } catch (e) { return toast(`That file could not be added: ${e.message}. Nothing was changed.`, 6000); }
   $('#msg').textContent = 'Adding the work…';
   const r = await saveSections(m.data);
   etrack('import', { how: 'add', ok: !!r.ok, conflicts: m.conflicts.length, notes: m.notes.length });
@@ -1613,7 +1628,13 @@ async function addWork(d) {
   setTimeout(() => location.reload(), 1800);
 }
 function replaceWork(d) {
-  if (!confirm('Replace the rooms, room edits, doors and art layers with the file\'s? (Drawings, enemies and blocks are imported in the Art editor.)')) return;
+  // Re-checked here as well as at the preview (E7-6): never swap in rooms that need the
+  // file's own drawings/enemies/blocks, which Replace does not import.
+  const errs = roomReplacementErrors(data, d, { shippedRooms: shippedIds() });
+  if (errs.length) return toast(`Replace is not available for this file yet:\n${errs.join('\n')}`, 6000);
+  // Say plainly what goes: anything of yours in these sections that the file does not have is removed.
+  const n = k => Object.keys(d[k] || {}).length;
+  if (!confirm(`Replace your rooms, room edits, doors and art layers with the file's?\n\nThe file has ${n('rooms')} new rooms, ${n('overrides')} changed rooms, ${(d.doors || []).length} doors and art layers in ${n('scenery')} rooms. Anything of yours in those sections that is not in the file will be removed (the autosave then saves this). Drawings, enemies and blocks are imported in the Art editor.`)) return;
   etrack('import', { how: 'replace' });
   data.rooms = d.rooms || {}; data.overrides = d.overrides || {}; data.doors = d.doors || []; data.scenery = d.scenery || {};
   for (const k of Object.keys(open)) delete open[k];
@@ -1692,6 +1713,7 @@ async function bakeRoomArt(id, gridRows, cols, rows) {
   try {
     const st = scene.bake ? scene.bake(f) : null;
     const out = { id, version: gridRows.map(l => l.join('')).join(''), far: null, wall: null, terrain: null, mid };
+    if (st && st.wall && !st.far && st.farPaint) st.far = st.farPaint(); // opaque-wall rooms skip the far plate in game (R5-4); the preview still wants it
     if (st && st.far && st.wall) {
       out.far = { img: st.far, x: Math.round(mid.x * (1 - st.k)), y: Math.round(mid.y * (1 - st.k)) };
       const wall = document.createElement('canvas'); wall.width = w; wall.height = hh;
@@ -1743,9 +1765,14 @@ function drawArt(g) {
   g.save(); g.beginPath(); g.rect(0, 0, w, hh); g.clip();
   // sky
   if (sc.hideSky) {
-    const [top, bottom] = sc.sky || ['#0b0d1e', '#2a2140'];
-    const grad = g.createLinearGradient(0, 0, 0, hh); grad.addColorStop(0, top); grad.addColorStop(1, bottom || top);
-    g.fillStyle = grad; g.fillRect(0, 0, w, hh);
+    // A bogus saved stop throws in addColorStop (E3-2): fall back to hex colours first.
+    const okC = v => typeof v === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v);
+    const [topRaw, bottomRaw] = Array.isArray(sc.sky) ? sc.sky : [];
+    const top = okC(topRaw) ? topRaw : '#0b0d1e', bottom = okC(bottomRaw) ? bottomRaw : top;
+    const grad = g.createLinearGradient && g.createLinearGradient(0, 0, 0, hh);
+    if (grad && grad.addColorStop) { grad.addColorStop(0, top); grad.addColorStop(1, bottom); g.fillStyle = grad; }
+    else g.fillStyle = top;
+    g.fillRect(0, 0, w, hh);
   } else if (ga && ga.far) { g.fillStyle = '#0b0d1e'; g.fillRect(0, 0, w, hh); g.drawImage(ga.far.img, ga.far.x, ga.far.y); }
   else { g.fillStyle = '#14121f'; g.fillRect(0, 0, w, hh); }
   const list = items();
@@ -1820,7 +1847,7 @@ function artDown(e, mx, my) {
   }
   const i = e.button === 2 ? -1 : hitItem(x, y);
   if (i >= 0) { sel = i; snapshot(); const it = items()[i]; drag = { art: true, dx: x - it.x, dy: y - it.y, moved: false }; renderArt(); draw(); return; }
-  if (e.button === 0 && artPick && data.sprites[artPick]) {
+  if (e.button === 0 && artPick && Object.hasOwn(data.sprites, artPick)) {
     const img = artCanvas(artPick), layerName = $('#newLayer').value;
     snapshot();
     const it = { art: artPick, layer: layerName, x: Math.round(x - img.width / 2), y: Math.round(y - img.height / 2), depth: defaultDepth(layerName) };
@@ -1936,11 +1963,11 @@ async function cutPiece(d) {
   if (!sprite.frames[0].some(r => /[^.]/.test(r))) return toast('Nothing there to cut: that part of the room is empty for this choice.', 3000);
   const fresh = await loadData();
   const base = `${cur.id.toLowerCase()}_piece`;
-  let def = base, n = 1; while (fresh.sprites[def]) def = `${base}${++n}`;
+  let def = base, n = 1; while (Object.hasOwn(fresh.sprites, def)) def = `${base}${++n}`;
   let nm = prompt(`Name for the new drawing (${b.w} x ${b.h})`, def);
   if (nm === null) return;
   nm = nm.trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^[^a-z]+/, '').slice(0, 32) || def;
-  if (fresh.sprites[nm] && !confirm(`There is already a drawing called ${nm}. Replace it?`)) return;
+  if (Object.hasOwn(fresh.sprites, nm) && !confirm(`There is already a drawing called ${nm}. Replace it?`)) return;
   const colours = sprite.colours; delete sprite.colours;
   const sprites = { ...fresh.sprites, [nm]: sprite };
   const r = await saveSections({ sprites });
@@ -2038,7 +2065,9 @@ function renderArt() {
   // room look
   const sc = data.scenery[cur.id] || {};
   const setLook = (k, v) => { snapshot(); const s2 = scOf(cur.id, true); if (v === undefined || v === false) delete s2[k]; else s2[k] = v; setDirty(true); renderArt(); draw(); };
-  const sky = sc.sky || ['#0b0d1e', '#2a2140'];
+  const okSky = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+  const skyIn = Array.isArray(sc.sky) ? sc.sky : [];
+  const sky = [okSky(skyIn[0]) ? skyIn[0] : '#0b0d1e', okSky(skyIn[1]) ? skyIn[1] : '#2a2140'];
   const col = i => h('input', { type: 'color', value: sky[i], onchange: e => { const v = sky.slice(); v[i] = e.target.value; setLook('sky', v); } });
   $('#look').replaceChildren(
     !intakeLights[cur.id] && cur.id !== 'B6' ? h('div', { class: 'row' },
@@ -2072,7 +2101,7 @@ function renderItemProps() {
       DEPTHS.map(([d, label]) => h('option', { value: d, selected: d === depth }, `${d}: ${label}`)))),
     !spec && num('alpha', 'See-through', 0.1, 1, 0, 1, '1 = solid, 0.5 = half see-through, 0 = invisible'),
     num('repeat', 'Repeat every', 8, 0, 0, 4096, 'Repeat the picture sideways every this many pixels (0 = only once). Good for skylines and fences.'),
-    !spec && num('fps', 'Animation', 1, data.sprites[it.art] && data.sprites[it.art].fps || 6, 1, 30, 'Animation speed in frames a second'),
+    !spec && num('fps', 'Animation', 1, Number(data.sprites[it.art]?.fps) > 0 ? Number(data.sprites[it.art].fps) : 6, 1, 30, 'Animation speed in frames a second'),
     h('div', { class: 'row' }, h('label', { style: 'min-width:0' }, h('input', { type: 'checkbox', checked: !!it.flip, onchange: e => change('flip', e.target.checked || undefined) }), ' mirrored')),
     h('div', { class: 'row' }, h('button', { onclick: copyItem, title: 'Ctrl+C' }, 'Copy'), h('button', { onclick: dupItem, title: 'Ctrl+D' }, 'Duplicate'), h('button', { onclick: () => order(-1), title: 'Send back: behind the other pictures ([)' }, 'Send back'), h('button', { onclick: () => order(1), title: 'Bring forward: in front of the other pictures (])' }, 'Bring forward'), h('button', { class: 'danger', onclick: delItem, title: 'Delete' }, 'Delete')),
   ].flat().filter(Boolean));
@@ -2190,7 +2219,8 @@ function askedFor(hash) {
   const b = /(?:^|[#&])brush=([^&]+)/.exec(hash), k = /(?:^|[#&])boss=([a-z]+)/.exec(hash), tr = /(?:^|[#&])trap=([a-z]+)/.exec(hash);
   if (!b && !k && !tr) return;
   if (b) {
-    const ch = decodeURIComponent(b[1]);
+    let ch = b[1];
+    try { ch = decodeURIComponent(b[1]); } catch { /* keep the raw brush name */ }
     if (useBrush(ch)) toast(`Brush: ${ch.startsWith('blk:') ? ch.slice(4) : data.foes[ch] ? data.foes[ch].name : GLYPHS[ch].name}. Paint it into ${cur.id}, or open another room first.`, 4500);
     else toast('That piece is not a brush here.', 3500);
   }

@@ -19,6 +19,8 @@ const ui = await import('../../../js/works/view/ui.js');
 const render = await import('../../../js/works/view/render.js');
 const { drawWorksTitle } = await import('../../../js/works/view/title.js');
 const { UI_INPUT } = works;
+const coreSettings = await import('../../../js/core/settings.js');
+const audioSettings = await import('../../../js/works/audio/settings.js');
 
 // A scripted menu input (same shape as tests/engine/m4.test.mjs).
 const press = (names) => ({ pressed: a => names.includes(a), mouseMoved: false, mouseX: -1, mouseY: -1, justPressed: new Set() });
@@ -475,6 +477,61 @@ test('ui: every Works overlay, the world layer and the title draw on a fake canv
   } finally {
     globalThis.document.createElement = realCreate;
     resetStorage();
+  }
+});
+
+test('S5-2 ui: New Game over a newer-version save asks first instead of starting at once', () => {
+  const s = worksSim('ZF');
+  const a = titleActions({ worksUnsupported: () => true });
+  const m = worksTitle();
+  assert.deepEqual(labels(m, s.world, a), ['New Game', 'Training', 'Settings', 'Credits'], 'no Continue for a save this build cannot load');
+  go(m, s.world, a, 'confirm');
+  assert.equal(m.screen, 'confirm', 'one click does not silently replace the newer save');
+  assert.match(m.confirm.item.confirm, /newer version/i);
+  go(m, s.world, a, 'confirm'); // No (the default)
+  assert.deepEqual(a.calls, []);
+  go(m, s.world, a, 'confirm', 'up', 'confirm'); // Yes
+  assert.deepEqual(a.calls, ['worksNew']);
+  // Sibling: a separate map whose slot holds a newer-version save asks the same way.
+  const b = titleActions({ worksMaps: () => [{ id: 'm1', name: 'My Map', saved: false, complete: false, bestTime: null }], worksMapUnsupported: () => true });
+  const m2 = worksTitle();
+  go(m2, s.world, b, 'down', 'confirm'); // Training
+  assert.deepEqual(labels(m2, s.world, b), ['My Map']);
+  go(m2, s.world, b, 'confirm');
+  assert.equal(m2.screen, 'confirm', 'starting the map over its newer save asks first');
+  assert.match(m2.confirm.item.confirm, /newer version/i);
+});
+
+test('B5-2 ui: a settings change a stale tab cannot save is told to the player', () => {
+  const s = worksSim('ZF');
+  const LS = globalThis.localStorage;
+  try {
+    // Works audio page: this tab loads master=10, another tab then stores master=2.
+    LS.clear();
+    audioSettings.setAudioOwner(true);
+    audioSettings.loadWorksAudio();
+    LS.setItem(audioSettings.AUDIO_KEY, JSON.stringify({ v: 1, levels: { master: 2 }, mutes: {} }));
+    const m = menuMod.createMenu();
+    Object.assign(m, { open: true, screen: 'opts', page: 'audio', cursor: 0, hits: [], note: null, stack: [] });
+    go(m, s.world, titleActions(), 'menuLeft');
+    assert.equal(audioSettings.AUDIO.levels.master, 9, 'the change applies for this session');
+    assert.equal(JSON.parse(LS.getItem(audioSettings.AUDIO_KEY)).levels.master, 2, 'but the newer stored record is not overwritten');
+    assert.match(m.note || '', /Not saved/, 'the menu says the change will not persist');
+    // Core settings page (the original-modes audio page): same stale-token guard, same note.
+    audioSettings.setAudioOwner(false);
+    LS.clear();
+    coreSettings.loadSettings();
+    LS.setItem(coreSettings.SETTINGS_KEY, JSON.stringify({ v: 1, values: { master: 3 }, controls: {} }));
+    const m2 = menuMod.createMenu();
+    Object.assign(m2, { open: true, screen: 'opts', page: 'audio', cursor: 0, hits: [], note: null, stack: [] });
+    go(m2, s.world, titleActions(), 'menuLeft');
+    assert.equal(JSON.parse(LS.getItem(coreSettings.SETTINGS_KEY)).values.master, 3, 'core settings: stored record untouched');
+    assert.match(m2.note || '', /Not saved/, 'core settings: the menu says the change will not persist');
+  } finally {
+    audioSettings.setAudioOwner(false);
+    LS.clear();
+    coreSettings.loadSettings();
+    audioSettings.loadWorksAudio();
   }
 });
 

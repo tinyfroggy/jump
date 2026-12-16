@@ -26,11 +26,11 @@ test('the editors list the Marrow Cantor as a ground foe and the hound is untouc
   assert.ok(GLYPHS.d && FOE_KINDS.wk_hound, 'the Bell Hound is still there');
 });
 
-test('the shipped map has exactly one cantor: B2 col 67 row 11, on a plank', () => {
+test('the shipped map has exactly one cantor: B2 col 55 row 11, on a plank', () => {
   const found = [];
   for (const [id, rows] of Object.entries(MAPS)) rows.forEach((l, r) => [...l].forEach((ch, c) => { if (ch === 'b') found.push(`${id}:${c},${r}`); }));
-  assert.deepEqual(found, ['B2:67,11']);
-  assert.equal(MAPS.B2[12][67], '=');
+  assert.deepEqual(found, ['B2:55,11']);
+  assert.equal(MAPS.B2[12][55], '=');
   const errors = check(Object.fromEntries(Object.entries(MAPS).map(([id, rows]) => [id, { w: rows[0].length, h: rows.length, at: (c, r) => rows[r][c] }])));
   assert.deepEqual(errors, [], 'every shipped grounded body is valid');
 });

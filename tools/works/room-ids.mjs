@@ -15,15 +15,43 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { guardCli } from './cli.mjs';
+
+guardCli('room-ids', join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
 
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts }).trim();
 const git = (...args) => run('git', args);
 const fail = msg => { console.error(`room-ids: ${msg}`); process.exit(2); };
 
 const opt = name => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
-const prNumber = opt('--pr') ? Number(opt('--pr')) : null;
+// --flag=value reaches the spaced form (D5-14), never silently the default.
+for (let i = process.argv.length - 1; i >= 2; i--) {
+  const a = process.argv[i], eq = a.indexOf('=');
+  if (eq > 0 && ['--pr', '--head', '--branch'].includes(a.slice(0, eq))) process.argv.splice(i, 1, a.slice(0, eq), a.slice(eq + 1));
+}
+for (const flag of ['--pr', '--head', '--branch']) {
+  const i = process.argv.indexOf(flag);
+  if (i > 0 && (process.argv[i + 1] === undefined || process.argv[i + 1] === '' || process.argv[i + 1].startsWith('-'))) fail(`usage: ${flag} needs a value (room-ids.mjs [--pr <number> | --head <sha> --branch <name>])`);
+}
+// Unknown flags and stray positionals are a usage error, not a silent default run (D6-3).
+{
+  const valued = new Set(['--pr', '--head', '--branch']);
+  const seen = new Set();
+  for (let i = 2; i < process.argv.length; i++) {
+    const a = process.argv[i];
+    if (valued.has(a)) {
+      if (seen.has(a)) fail(`usage: ${a} given more than once (room-ids.mjs [--pr <number> | --head <sha> --branch <name>])`);
+      seen.add(a);
+      i++; continue;
+    }
+    fail(`usage: unknown option "${a}" (room-ids.mjs [--pr <number> | --head <sha> --branch <name>])`);
+  }
+}
+// Digits only (D5-15): Number('1e3') used to read as PR #1000.
+const prRaw = opt('--pr');
+const prNumber = prRaw == null ? null : (/^\d+$/.test(prRaw) && Number.isSafeInteger(+prRaw) && +prRaw > 0 ? +prRaw : NaN);
 if (prNumber !== null && !(prNumber > 0)) fail('usage: room-ids.mjs [--pr <number> | --head <sha> --branch <name>]');
 
 let open;

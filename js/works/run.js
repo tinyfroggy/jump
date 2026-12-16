@@ -1,6 +1,6 @@
 // JUMP — The Unending Works: the metroidvania mode.
 //
-// 25 rooms (js/works/rooms.js) joined by edge doors, a lift and an arch hatch. Each room is its own
+// The rooms of js/works/rooms.js (ROOM_ORDER) joined by edge doors, a lift and an arch hatch. Each room is its own
 // WorksLevel; walking through an opening loads the neighbour and keeps momentum. Everything here
 // runs only while world.mode is this mode (js/game.js calls hold / beforeMove / afterMove / busy /
 // afterStep / retry / leave / flagDev); the Tutorial, the Sandbox and The First Trial never see it.
@@ -37,7 +37,7 @@ import { FOE_OF, AIR_FOES, AIR_CENTRED, foeHurts } from './foes/roles.js';
 import { MODULES, MODULE_IDS, MODULE_TUNING, CAPACITY, canEquip, loadoutCost } from './abilities/modules.js';
 import { NPCS, BANNERS, SCENES, LORE } from './lore.js';
 import { createHookAbility, resetHook, updateHookInput, updateHookWorld, hookPulling } from './abilities/hook.js';
-import { loadSave, writeSave, clearSave } from './save.js';
+import { loadSave, loadSaveState, writeSave, clearSave, preserveUnsupportedSave, saveToken, restSpotKey } from './save.js';
 import { track, flushAnalytics } from './playdata/analytics.js';
 import { BOSSES } from './bosses/registry.js';
 import './bosses/counterweight.js'; import './bosses/registrar.js'; // register B6 / C8 / C9
@@ -48,6 +48,8 @@ import './bosses/scrivener.js'; // registers B15
 import { makeTraps, updateTraps, trapHazardHit, trapUnsafe, settleTraps } from './world/traps.js';
 import { addPart, burst } from './bosses/counterweight.js';
 import { crossedSortingJam } from './art/astra/sorting.js';
+import { makeCanvas } from '../core/art.js';
+import { SCENES as LOOK_SCENES, sceneTerrain, drawSceneBack, registerPlateWarmer, scheduleNeighbourWarm } from './view/look.js';
 
 export const HEALTH = {
   max: 3,
@@ -90,14 +92,60 @@ const smallFodder = e => {
 const WEAPON_IDS = new Set(GUN_IDS);
 const MODULE_SET = new Set(MODULE_IDS);
 const BY_ID = Object.fromEntries(WEAPONS.map(w => [w.id, w]));
-// What a save of map `w` may name: its own rooms only (each map has its own save, js/works/save.js).
-const idsOf = w => ({ rooms: new Set(WORLDS[worldIdOf(w)].rooms), weapons: WEAPON_IDS, modules: MODULE_SET });
+// What a save of map `w` may name: its own rooms only (each map has its own save, js/works/save.js),
+// that world's real pickup ids (so fabricated vessel: ids grant no hearts), its boss names and
+// the exact boss flags its rooms mint.
+// Memoized per world: the title menu asks hasSave() several times a frame. The memo holds while the
+// world's room list and every room definition are the same objects (the editors replace them).
+const IDS_MEMO = new Map();
+const idsOf = w => {
+  const resolved = worldIdOf(w);
+  const roomIds = WORLDS[resolved].rooms;
+  const memo = IDS_MEMO.get(roomIds);
+  if (memo && memo.defs.length === roomIds.length && memo.defs.every((d, i) => d === ROOMS[roomIds[i]])) return memo.ids;
+  const ids = collectIds(roomIds, resolved);
+  IDS_MEMO.set(roomIds, { defs: roomIds.map(id => ROOMS[id]), ids });
+  return ids;
+};
+const collectIds = (roomIds, w) => {
+  const pickups = new Set(), bosses = new Set(), bossFlags = new Set(), mintedFlags = new Set(), restSpots = new Set(), restOf = new Map();
+  for (const id of roomIds) {
+    const def = ROOMS[id];
+    if (def && def.boss) { bosses.add(def.boss); const f = bossFlag(id, def); if (f) bossFlags.add(f); }
+    // The exact event-minted flags this world can ever produce (S6-5): lever flags,
+    // trial clears, kills (current and legacy keys; carriers revive, so never minted)
+    // and cracked-wall breaks at their real tiles.
+    if (TRIALS[id]) mintedFlags.add(`trial:${id}`);
+    if (def && def.map) for (let r = 0; r < def.map.length; r++) for (let c = 0; c < def.map[r].length; c++) {
+      const ch = def.map[r][c];
+      if (ch === 'X' || ch === 'Y') mintedFlags.add(`wall:${id}:${c},${r}`);
+    }
+    try {
+      for (const e of parseRoom(id).ents) {
+        if (e.type === 'pickup') pickups.add(e.id);
+        // The exact rest tuples this world can mint (S7-1), plus the legacy id-less shape at
+        // the same real position (records written before rests carried an id).
+        else if (e.type === 'rest') { restSpots.add(restSpotKey({ room: id, x: e.x, bottom: e.bottom, id: e.id })); restSpots.add(restSpotKey({ room: id, x: e.x, bottom: e.bottom, id: null })); if (!restOf.has(id)) restOf.set(id, { x: e.x, bottom: e.bottom, id: e.id }); }
+        else if (e.type === 'lever' && typeof e.flag === 'string') mintedFlags.add(e.flag);
+        else if (e.type === 'enemy' && !REVIVES.has(e.spawn.kind)) { mintedFlags.add(killKey(id, e.spawn)); mintedFlags.add(legacyKillKey(id, e.spawn)); }
+      }
+    } catch { /* an unparseable room contributes no pickups */ }
+  }
+  // The wake point is a rest this world mints too (sanitize healing writes it with id null).
+  try { restSpots.add(restSpotKey(wakePoint(w))); } catch { /* an unparseable start room mints no wake rest */ }
+  return { rooms: new Set(roomIds), weapons: WEAPON_IDS, modules: MODULE_SET, pickups, bosses, bossFlags, mintedFlags, restSpots, restOf };
+};
 
 // --- room parsing ------------------------------------------------------------------------
 // Doors come from the author tool (DOOR_TABLE): per room { to, side, wall, a, b }. `wall` is the
 // local column (L/R) or row (T/B) of the opening tiles; a..b the span along it. Walls can be inside
 // an L-shaped room's bounding box, so doors are crossed by position, not by leaving the bounds.
 const SOLIDS = new Set(['#', '%', 'X', 'Y', 'A', 'G', 'H']);
+// Floor a saved rest may stand on forever: stone, cracked stone, an anchor block, a closed
+// shutter (liveMap has already turned 'H' into '#' or '.') or a plank. '%' crumbles away
+// 0.45 s after it is stood on (js/chapter/room-level.js CRUMBLE) and 'G' gates open —
+// neither can hold a respawn point (S4-2).
+const PERMANENT_FLOOR = new Set(['#', 'X', 'Y', 'A', 'H', '=']);
 
 const parsed = new Map();
 export function parseRoom(id) {
@@ -112,19 +160,26 @@ export function parseRoom(id) {
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     const ch = map[r][c], x = c * TILE + TILE / 2, bottom = (r + 1) * TILE, cy = r * TILE + TILE / 2, at = `${id}:${c},${r}`;
     if (ch === 'P') spawn = { x, bottom };
-    else if (FOE_OF[ch]) ents.push({ type: 'enemy', spawn: { kind: FOE_OF[ch], x, bottom: AIR_CENTRED[ch] ? cy + AIR_CENTRED[ch] : AIR_FOES.has(ch) ? cy + 5 : bottom } });
+    // The Hanged (h) is centred on its glyph tile (bottom = cy + 8, half its 16 px body), so its
+    // box top is flush under the ceiling tile above the glyph instead of 3 px inside it. Its
+    // chain art probes up to that ceiling (art/actors/claude/hanged.js), so it still reaches.
+    else if (FOE_OF[ch]) ents.push({ type: 'enemy', spawn: { kind: FOE_OF[ch], x, bottom: AIR_CENTRED[ch] ? cy + AIR_CENTRED[ch] : ch === 'h' ? cy + 8 : AIR_FOES.has(ch) ? cy + 5 : bottom } });
     else if (ch === 'r') ents.push({ type: 'rest', id: `rest:${id}`, x, bottom });
-    else if (ch === 'n') ents.push({ type: 'npc', npc: param('n'), x, bottom });
-    else if (ch === 'g') { const w = param('g'); ents.push({ type: 'pickup', item: `gun:${w}`, gun: w, id: `gun:${w}`, x, bottom }); }
-    else if (ch === 'm') { const m = param('m'); ents.push({ type: 'pickup', item: `module:${m}`, module: m, id: `module:${m}`, x, bottom }); }
+    // A glyph whose params entry is missing (or, for guns/modules, names nothing real)
+    // produces no entity at all: kept, a gun/module would be a silent dud that collect()
+    // consumes for nothing (S3-10), and the others crash or mislead at use. The param
+    // counter still advances per glyph, so later glyphs keep their own params.
+    else if (ch === 'n') { const v = param('n'); if (v !== undefined) ents.push({ type: 'npc', npc: v, x, bottom }); }
+    else if (ch === 'g') { const w = param('g'); if (WEAPON_IDS.has(w)) ents.push({ type: 'pickup', item: `gun:${w}`, gun: w, id: `gun:${w}`, x, bottom }); }
+    else if (ch === 'm') { const m = param('m'); if (MODULE_SET.has(m)) ents.push({ type: 'pickup', item: `module:${m}`, module: m, id: `module:${m}`, x, bottom }); }
     else if (ch === 'k') ents.push({ type: 'pickup', item: 'hook', id: 'hook', x, bottom });
     else if (ch === 'o') ents.push({ type: 'pickup', item: 'vessel', id: `vessel:${id}:${c},${r}`, x, bottom });
-    else if (ch === 'l') ents.push({ type: 'lever', flag: param('l'), id: at, x, bottom });
-    else if (ch === 'j') ents.push({ type: 'lift', to: (param('j') || {}).to, x, bottom });
-    else if (ch === 'u') ents.push({ type: 'hatch', to: (param('u') || {}).to, x, bottom });
-    else if (ch === 'i') ents.push({ type: 'lore', lore: param('i'), x, bottom });
+    else if (ch === 'l') { const v = param('l'); if (v !== undefined) ents.push({ type: 'lever', flag: v, id: at, x, bottom }); }
+    else if (ch === 'j') { const to = (param('j') || {}).to; if (to) ents.push({ type: 'lift', to, x, bottom }); }
+    else if (ch === 'u') { const to = (param('u') || {}).to; if (to) ents.push({ type: 'hatch', to, x, bottom }); }
+    else if (ch === 'i') { const v = param('i'); if (v !== undefined) ents.push({ type: 'lore', lore: v, x, bottom }); }
     else if (ch === 'F') ents.push({ type: 'goal', x, bottom }); // the finish of a separate map (never in the Works)
-    else if (ch === 'S') { const s = param('S'); ents.push({ type: 'sign', text: s && (s.text || s), x, bottom }); }
+    else if (ch === 'S') { const s = param('S'); const text = s && (s.text || s); if (text) ents.push({ type: 'sign', text, x, bottom }); }
     else if (ch === 'K') ents.push({ type: 'boss', x, y: cy });
   }
   const doors = (DOOR_TABLE[id] || []).map(d => ({ ...d }));
@@ -145,8 +200,13 @@ export function liveMap(info, flags) {
 
 export class WorksLevel extends RoomLevel {
   // A stable walkable landing (the Hook refresh and safe footholds): stone or plank under the feet.
+  // Under flipped gravity the walkable surface is overhead, so stone above the head counts
+  // instead of stone below the feet (standingOnOneway is already gravSign-aware).
   standingFirm(p) {
-    return !!p.grounded && (this.firmUnder(p) || this.standingOnOneway(p));
+    if (!p.grounded) return false;
+    return p.gravSign === -1
+      ? (this.firmOver(p) || this.standingOnOneway(p))
+      : (this.firmUnder(p) || this.standingOnOneway(p));
   }
 }
 
@@ -154,7 +214,12 @@ export class WorksLevel extends RoomLevel {
 // def.entries[from] = [col, row] (the feet cell), else the first floor just inside the opening.
 export function entrySpawn(info, from) {
   const ex = info.def.entries && info.def.entries[from];
-  if (ex) return { x: ex[0] * TILE + TILE / 2, bottom: (ex[1] + 1) * TILE };
+  // A saved entry is [col, row] of whole tiles inside the room; anything else (hand-saved
+  // data the gates did not see) falls through to the door's own landing instead of
+  // spawning the player outside the room or at NaN (E4-5).
+  if (Array.isArray(ex) && ex.length >= 2 && Number.isInteger(ex[0]) && Number.isInteger(ex[1])
+    && ex[0] >= 0 && ex[1] >= 0 && ex[0] < info.cols && ex[1] < info.rows)
+    return { x: ex[0] * TILE + TILE / 2, bottom: (ex[1] + 1) * TILE };
   const d = info.links[from], map = info.def.map;
   if (!d) return null;
   const solid = (c, r) => r < 0 || c < 0 || r >= info.rows || c >= info.cols || SOLIDS.has(map[r][c]) || '^v<>~'.includes(map[r][c]);
@@ -183,7 +248,16 @@ export function entrySpawn(info, from) {
 
 // --- run state ---------------------------------------------------------------------------
 const REVIVES = new Set(['wk_carrier']);
-export const killKey = (room, spawn) => `kill:${room}:${Math.floor(spawn.x / TILE)},${Math.floor((spawn.bottom - 1) / TILE)}`;
+const legacyKillKey = (room, spawn) => `kill:${room}:${Math.floor(spawn.x / TILE)},${Math.floor((spawn.bottom - 1) / TILE)}`;
+// Air-centred foes (AIR_CENTRED glyphs in foes/roles.js: veil, spindle, moth, lantern) spawn
+// centred below their glyph tile, so the tile key lands in the row UNDER the glyph — exactly the
+// key of a foe glyph stacked there, and killing the air foe silently removed the other (W4-3).
+// They key by their exact spawn bottom (one key per glyph); every other foe keeps the tile key,
+// so existing saves keep matching.
+const AIR_CENTRED_KINDS = new Set(Object.keys(AIR_CENTRED).map(g => FOE_OF[g]));
+export const killKey = (room, spawn) => (AIR_CENTRED_KINDS.has(spawn.kind)
+  ? `kill:${room}:${Math.floor(spawn.x / TILE)},${spawn.bottom}`
+  : legacyKillKey(room, spawn));
 // A foe that has just died is recorded and never respawns (in the room or on re-entry).
 function noteKills(world) {
   const run = world.works;
@@ -195,10 +269,13 @@ function noteKills(world) {
   }
   if (any) persist(run);
 }
-// Where a new run of map `w` wakes: its start room's P.
+// Where a new run of map `w` wakes: its start room's P, else a door entry into that
+// room, else its centre floor — the same fallback chain devEnterRoom uses, so a custom
+// map whose start room has no P is unstartable no longer (S3-9).
 function wakePoint(w) {
   const start = WORLDS[worldIdOf(w)].start, info = parseRoom(start);
-  return { room: start, x: info.spawn.x, bottom: info.spawn.bottom, id: null };
+  const sp = info.spawn || info.doors.map(d => entrySpawn(info, d.to)).find(Boolean) || { x: info.cols * TILE / 2, bottom: (info.rows - 1) * TILE };
+  return { room: start, x: sp.x, bottom: sp.bottom, id: null };
 }
 
 // Runs only in afterMove (active play), so UI, fades and hitstop freeze it. Monotonic, so
@@ -219,6 +296,19 @@ function freshData() {
 // map: 'main' (The Unending Works) or one of the editors' separate maps (WORLDS in ./rooms.js).
 export function hasSave(map = 'main') { return !!loadSave(idsOf(map), worldIdOf(map)); }
 
+// A record from a newer version of the game sits in the slot (S5-2): this build cannot
+// load it, but a New Game would replace it (after backing it up), so the title must not
+// treat it as "no save" and start over on a single click.
+export function hasUnsupportedSave(map = 'main') { const w = worldIdOf(map); return loadSaveState(idsOf(w), w).status === 'unsupported'; }
+
+// A damaged record sits in the slot (S6-8): the title must not treat it as "no save" —
+// New Game over it asks first, and the corrupt bytes are backed up before replacement.
+export function hasCorruptSave(map = 'main') { const w = worldIdOf(map); return loadSaveState(idsOf(w), w).status === 'invalid'; }
+
+// The record could not be read at all (S6-1): unreadable is not absent, so the title
+// asks before a New Game, and startWorks runs no-save rather than clearing blind.
+export function hasUnreadableSave(map = 'main') { const w = worldIdOf(map); return loadSaveState(idsOf(w), w).status === 'unavailable'; }
+
 // The editors' separate maps, for the title's "Your maps": [{ id, name, saved, complete, bestTime }].
 export function worksMaps() {
   return Object.values(WORLDS).filter(w => w.id !== 'main').map(w => {
@@ -234,13 +324,42 @@ export function saveSummary(map = 'main') {
   return { room: ROOMS[at.room].name, roomId: at.room, zone: ROOMS[at.room].zone, guns: [...s.guns], hook: s.hook, modules: s.modules.length, time: s.time, deaths: s.deaths, visited: s.visited.length, complete: s.complete, bestTime: s.bestTime };
 }
 
+// The captured main-slot token, or undefined when storage could not be read at capture
+// time (S6-2, the settings siblings' S5-4 rule): an 'unavailable:' token never matches
+// the recovered slot and would lock saving out for the whole session after one
+// transient read failure. Undefined disarms the guard for the next write, which
+// re-captures a live token below.
+const liveSavedToken = w => { const t = saveToken(w); return t.startsWith('unavailable:') ? undefined : t; };
+
 function persist(run) {
-  if (run.dev) return; // developer-assisted runs never touch the player's save
-  writeSave({
+  if (run.dev) return false; // developer-assisted runs never touch the player's save
+  // Two tabs share one save record: if the stored record moved since this run loaded
+  // (or last wrote), this tab is stale — refuse rather than overwrite newer progress
+  // with a whole stale snapshot. The run keeps playing session-only until it reloads.
+  // A momentarily unreadable slot is not a conflict (S6-2): the token guard in
+  // ssetJson refuses that write on its own, with the generic retry banner.
+  const current = saveToken(run.world);
+  const conflict = run.savedToken !== undefined && !current.startsWith('unavailable:') && current !== run.savedToken;
+  const ok = !conflict && writeSave({
     rest: run.rest, guns: [...run.guns], hook: run.hook.owned, modules: [...run.modules], equipped: [...run.equipped],
     taken: [...run.taken], flags: [...run.flags], visited: [...run.visited], rests: [...run.rests], seenExits: [...run.seenExits],
     time: run.time, deaths: run.deaths, hits: run.hits, shieldUsed: run.shieldUsed, complete: run.complete, bestTime: run.bestTime,
-  }, run.world);
+  }, run.world, run.savedToken);
+  if (ok) { run.savedToken = liveSavedToken(run.world); run.saveWarned = false; }
+  else if (!run.saveWarned) {
+    // Once per failure streak: the player must know this session's progress is not being
+    // saved. Later persists keep retrying silently until a write lands again.
+    run.saveWarned = true;
+    banner(run, 'COULD NOT SAVE', conflict ? 'Another tab saved newer progress. This tab will not overwrite it' : 'Progress is kept only for this session. Saving will retry', 4);
+    track('save_failed', { room: run.roomId, conflict });
+  }
+  return ok;
+}
+
+// Persist the live run without leaving it (js/main.js calls this when the tab is hidden or
+// closed, so hits/time — and a just-made ending choice — survive an abrupt close).
+export function persistWorks(world) {
+  if (world && world.works) persist(world.works);
 }
 
 // mode: 'continue' (the save, or a new run if none) | 'new' (wipe the run)
@@ -248,22 +367,52 @@ function persist(run) {
 // A separate map starts in its start room with the sword only, and keeps its own save.
 export function startWorks(world, mode = 'continue', opts = {}) {
   const w = worldIdOf(opts.map);
-  let data = mode === 'continue' ? loadSave(idsOf(w), w) : null;
+  let data = null, readFailed = false, unsupported = false, backupFailed = false, clearFailed = false, replacedUnsupported = false, corrupt = false, corruptFailed = false;
+  if (mode === 'continue') {
+    const st = loadSaveState(idsOf(w), w);
+    if (st.status === 'ok') { data = st.value; if (st.backupFailed) backupFailed = true; } // a newer stage copy could not be backed up (S4-1): go no-save like a New Game over an unbacked record
+    else if (st.status === 'unavailable') readFailed = true;
+    else if (st.status === 'unsupported') unsupported = true; // already backed up by loadSaveState
+    else if (st.status === 'invalid') { corrupt = true; corruptFailed = !!st.backupFailed; } // damaged bytes backed up by loadSaveState (S6-8)
+  } else if (!opts.dev) {
+    // An explicit New Game: probe the record before touching it (S6-1/B6-3). Unreadable
+    // is not absent — clear nothing and run no-save, exactly like Continue. A damaged
+    // record is backed up first (S6-8); a newer version's likewise (loadSaveState and
+    // preserveUnsupportedSave both back up before anything may replace them).
+    const st = loadSaveState(idsOf(w), w);
+    if (st.status === 'unavailable') readFailed = true;
+    else if (st.status === 'invalid') { corrupt = true; corruptFailed = !!st.backupFailed; }
+    else if (st.status === 'unsupported') { backupFailed = !!st.backupFailed; replacedUnsupported = !backupFailed; }
+    else { const preserved = preserveUnsupportedSave(w); backupFailed = preserved === false; replacedUnsupported = preserved === true; }
+  }
   const fresh = !data;
   // A developer run (the debug overlay, the editors' play-test) starts fresh in memory and never
-  // clears the player's save.
-  if (!data) { if (!opts.dev) clearSave(w); data = freshData(); }
+  // clears the player's save. Neither may a Continue whose record could not be read, or that a
+  // newer version wrote: those run without saving (dev below) and leave the record untouched.
+  // A New Game whose backup of a newer record failed likewise leaves that record in place.
+  // So does a clear whose tombstone would not land (quota, S3-6): the old save would
+  // resurface on relaunch, so this run goes no-save instead of pretending it is gone.
+  if (!data && !opts.dev && !readFailed && !unsupported && !backupFailed && !corruptFailed) clearFailed = !clearSave(w);
+  if (!data) data = freshData();
   const pieces = heartPieces(data.taken);
   const maxHp = HEALTH.max + Math.floor(pieces / PIECES_PER_HEART);
   const run = {
     hp: maxHp, maxHp, pieces, pieceFx: null,
     rest: data.rest, guns: new Set(data.guns), modules: new Set(data.modules), equipped: [...data.equipped],
     taken: new Set(data.taken), flags: new Set(data.flags), visited: new Set(data.visited), rests: new Set(data.rests),
-    seenExits: new Set(data.seenExits), time: data.time, deaths: data.deaths, hits: data.hits, shieldUsed: data.shieldUsed, complete: data.complete, bestTime: data.bestTime != null ? data.bestTime : null,
+    seenExits: new Set(data.seenExits), time: data.time, deaths: data.deaths, hits: data.hits,
+    // Continue spawns at the saved rest (or wake point) with full HP, exactly like a
+    // death respawn there — which recharges the plate (respawnAtRest). A spent plate
+    // therefore never carries across a reload (S6-6).
+    shieldUsed: false, complete: data.complete, bestTime: data.bestTime != null ? data.bestTime : null,
     hook: createHookAbility(),
     roomId: null, info: null, roomT: 0, safe: null, fade: null, banner: null, ui: null, boss: null, props: null,
     cradleTime: CRADLE_SETTLE_TIME,
-    prompt: null, toastT: 0, dev: !!opts.dev, attempt: 0, world: w,
+    prompt: null, toastT: 0, dev: !!opts.dev || readFailed || unsupported || backupFailed || clearFailed || corruptFailed, attempt: 0, world: w,
+    // The stored record as this run loaded it (after any New-Game clear): persist compares
+    // against it so a stale tab cannot overwrite a newer tab's progress (see persist).
+    savedToken: liveSavedToken(w),
+    saveWarned: false, saveReadFailed: readFailed, saveUnsupported: unsupported, saveBackupFailed: backupFailed, saveClearFailed: clearFailed, saveCorrupt: corrupt,
   };
   run.hook.owned = data.hook;
   world.works = run;
@@ -279,19 +428,65 @@ export function startWorks(world, mode = 'continue', opts = {}) {
   world.hitstop = 0;
   world.player.aim = { x: 1, y: 0 };
   track('start', { mode: fresh ? 'new' : 'continue', guns: [...run.guns], hook: run.hook.owned });
-  const at = run.rest ? sanitize(run.rest, w) : wakePoint(w);
+  const at = run.rest ? sanitize(run.rest, w, run.flags) : wakePoint(w);
+  if (run.rest && at !== run.rest) run.rest = at; // a rejected rest heals to the wake point in the saved record too
   enterRoom(world, at.room, { spawn: at, freshCradle: fresh && w === 'main' && at.room === START_ROOM });
   // The awakening is the Works' own story; a separate map starts without it.
   if (fresh && w === 'main' && !run.flags.has('scene:awakening') && !opts.skipScene) openScene(world, 'awakening');
+  if (readFailed) {
+    banner(run, 'SAVE UNAVAILABLE', 'Your saved progress could not be read. This run will not be saved', 5);
+    track('save_unavailable', { map: w });
+  } else if (corrupt) {
+    banner(run, 'SAVE COULD NOT BE READ', corruptFailed ? 'A damaged save could not be copied yet. This run will not be saved over it' : 'A damaged save was kept as a backup copy. This run starts fresh', 5);
+    track('save_corrupt', { map: w, backupFailed: corruptFailed });
+  } else if (backupFailed) {
+    banner(run, 'SAVE FROM A NEWER VERSION', 'That save could not be copied yet. This run will not be saved over it', 5);
+    track('save_unsupported', { map: w, backupFailed: true });
+  } else if (clearFailed) {
+    banner(run, 'SAVE COULD NOT BE CLEARED', 'Your saved progress could not be removed yet. This run will not be saved', 5);
+    track('save_clear_failed', { map: w });
+  } else if (unsupported) {
+    banner(run, 'SAVE FROM A NEWER VERSION', 'That save was kept safe. This run will not be saved', 5);
+    track('save_unsupported', { map: w });
+  } else if (replacedUnsupported) {
+    // An explicit New Game replaced a newer version's record (backed up first, possibly
+    // after the title's confirmation): say so, instead of replacing it silently (S5-2).
+    banner(run, 'SAVE FROM A NEWER VERSION', 'That save was kept as a backup copy. This new game takes its place', 5);
+    track('save_unsupported', { map: w, replaced: true });
+  }
   persist(run);
   return run;
 }
 
-function sanitize(cp, w) {
+// Geometry only: whether a saved rest is one this world can mint is decided at load
+// (validateSave's restSpots, S7-1); rests minted in memory (rest(), the wake healing
+// below, dev placement) are trusted here and only checked for a safe floor.
+function sanitize(cp, w, flags = null) {
   try {
-    const info = parseRoom(cp.room), c = Math.floor(cp.x / TILE), r = Math.floor((cp.bottom - 1) / TILE), map = info.def.map;
-    const ok = (cc, rr) => cc >= 0 && rr >= 0 && cc < info.cols && rr < info.rows && !SOLIDS.has(map[rr][cc]);
-    if (ok(c, r) && ok(c, r - 1)) return cp;
+    const info = parseRoom(cp.room);
+    const map = flags ? liveMap(info, flags) : info.def.map;
+    const cell = (cc, rr) => (cc >= 0 && rr >= 0 && cc < info.cols && rr < info.rows && typeof map[rr][cc] === 'string') ? map[rr][cc] : null;
+    // The whole 8x14 player box (js/entities/player.js createPlayer) must be clear, not
+    // just the centre column: an off-centre rest a few px into a neighbouring spike or
+    // wall column otherwise spawns overlapping it and costs a heart on every load (S3-4).
+    const PW = 8, PH = 14;
+    if (!Number.isFinite(cp.x) || !Number.isFinite(cp.bottom)) return wakePoint(w);
+    const c0 = Math.floor((cp.x - PW / 2) / TILE), c1 = Math.floor((cp.x + PW / 2 - 0.001) / TILE);
+    const r0 = Math.floor((cp.bottom - PH) / TILE), r1 = Math.floor((cp.bottom - 1) / TILE);
+    if (c1 - c0 > 1 || r1 - r0 > 1) return wakePoint(w); // a real box spans at most 2x2 tiles
+    // Neither solid nor hazard in any overlapped tile: a rest saved on spikes/slag (or
+    // under ceiling spikes) must not spawn the player into the hazard.
+    const ok = (cc, rr) => { const t = cell(cc, rr); return t !== null && !SOLIDS.has(t) && !'^v<>~'.includes(t); };
+    for (let rr = r0; rr <= r1; rr++) for (let cc = c0; cc <= c1; cc++) if (!ok(cc, rr)) return wakePoint(w);
+    // And there must be permanent floor directly under both feet (stone or plank, never a
+    // crumble or a gate): a rest saved over open air — its floor removed by a later
+    // redesign — would otherwise spawn the player into a fall (possibly onto a hazard two
+    // rows down) on every respawn, forever (S4-2).
+    for (let cc = c0; cc <= c1; cc++) {
+      const under = cell(cc, r1 + 1);
+      if (under === null || !PERMANENT_FLOOR.has(under)) return wakePoint(w);
+    }
+    return cp;
   } catch { /* fall through */ }
   return wakePoint(w);
 }
@@ -325,12 +520,27 @@ function enterRoom(world, id, how) {
   world.camFocus = null;
   // Foes killed stay dead for the rest of the run (play-test: rooms refilling on re-entry was
   // annoying). Carriers are harmless pogo launchers, a tool rather than a fight: they keep
-  // coming back. A kill is keyed by room and spawn tile, so adding foes later never revives others.
+  // coming back. A kill is keyed by room and spawn (tile, or exact bottom for air-centred
+  // foes), so adding foes later never revives others and killing one never removes another.
   world.enemies = [];
+  // Pre-fix saves recorded air-centred kills under the tile key below the glyph. Where that key
+  // named one foe only (every shipped room) the kill migrates to the new exact key on entry, so
+  // it stays dead; where two glyphs shared it (an editor stack) the old flag is ambiguous — both
+  // foes spawn and future kills key per glyph (W4-3).
+  const legacyCounts = new Map();
+  for (const e of info.ents) {
+    if (e.type !== 'enemy' || REVIVES.has(e.spawn.kind)) continue;
+    const l = legacyKillKey(id, e.spawn);
+    legacyCounts.set(l, (legacyCounts.get(l) || 0) + 1);
+  }
   for (const e of info.ents) {
     if (e.type !== 'enemy') continue;
     const key = REVIVES.has(e.spawn.kind) ? null : killKey(id, e.spawn);
     if (key && run.flags.has(key)) continue;
+    const legacy = key && legacyKillKey(id, e.spawn);
+    if (legacy && legacy !== key && run.flags.has(legacy) && legacyCounts.get(legacy) === 1) {
+      run.flags.delete(legacy); run.flags.add(key); continue;
+    }
     const foe = createEnemy(e.spawn);
     foe.worksKey = key;
     world.enemies.push(foe);
@@ -345,7 +555,7 @@ function enterRoom(world, id, how) {
   run.props = {
     rests: info.ents.filter(e => e.type === 'rest').map(e => ({ ...e })),
     npcs: info.ents.filter(e => e.type === 'npc').map(e => ({ ...e })),
-    pickups: info.ents.filter(e => e.type === 'pickup').map(e => ({ ...e, taken: run.taken.has(e.id) || (e.gun && run.guns.has(e.gun)) || (e.item === 'hook' && run.hook.owned) })),
+    pickups: info.ents.filter(e => e.type === 'pickup').map(e => ({ ...e, taken: run.taken.has(e.id) || (e.gun && run.guns.has(e.gun)) || (e.module && run.modules.has(e.module)) || (e.item === 'hook' && run.hook.owned) })),
     levers: info.ents.filter(e => e.type === 'lever').map(e => ({ ...e, on: run.flags.has(e.flag) })),
     lifts: info.ents.filter(e => e.type === 'lift').map(e => ({ ...e })),
     hatches: info.ents.filter(e => e.type === 'hatch').map(e => ({ ...e })),
@@ -376,12 +586,22 @@ function enterRoom(world, id, how) {
     const { from: src, door: d } = how.door;
     p.x += (src.box.ox - info.box.ox) * TILE;
     p.y += (src.box.oy - info.box.oy) * TILE;
+    p.iframeT = Math.max(p.iframeT || 0, HEALTH.entryIframes);
+    const named = entrySpawn(info, src.id);
+    const sp = named || { x: p.x + p.w / 2, bottom: Math.min(level.height - TILE, p.y + p.h) };
     if (d.side === 'L') p.x = (d.wall + 1) * TILE + 2 - p.w / 2;
     else if (d.side === 'R') p.x = d.wall * TILE - 2 - p.w / 2;
-    else if (d.side === 'B') { p.y = d.wall * TILE + 4 - p.h / 2; p.vy = Math.min(p.vy, -320); }
+    else if (d.side === 'B') {
+      // Upward crossing (jumped/hooked up through the source ceiling): land on the entry ledge
+      // beside the hole instead of popping up over the hole itself. The old pop (-320, cut to
+      // ~-140 when jump was released) could not reach the ledge, so an unsteered player fell
+      // straight back through ~42 steps later. The source-side climb to the hole is unchanged,
+      // so Hook-gated ceiling doors (e.g. A2->B5) still gate on reaching the hole.
+      if (named && !level.rectHitsSolid(sp.x - p.w / 2, sp.bottom - p.h, p.w, p.h)) {
+        p.x = sp.x - p.w / 2; p.y = sp.bottom - p.h; p.vx = 0; p.vy = 0; p.jumping = false;
+      } else { p.y = d.wall * TILE + 4 - p.h / 2; p.vy = Math.min(p.vy, -320); }
+    }
     else if (d.side === 'T') p.y = (d.wall + 1) * TILE + 2 - p.h / 2;
-    p.iframeT = Math.max(p.iframeT || 0, HEALTH.entryIframes);
-    const sp = entrySpawn(info, src.id) || { x: p.x + p.w / 2, bottom: Math.min(level.height - TILE, p.y + p.h) };
     run.safe = { x: sp.x, bottom: sp.bottom };
     run.entry = { x: sp.x, bottom: sp.bottom };
   }
@@ -394,12 +614,23 @@ function enterRoom(world, id, how) {
   track('room_enter', { room: id, from: prev, how: how.spawn ? 'spawn' : how.at ? 'travel' : `door:${how.door.from.id}`, hp: run.hp });
   snapCamera(world);
   persist(run);
+  scheduleNeighbourWarm(world); // idle-time neighbour plate warm (R5-3; no-op off-browser/idle-less)
 }
 
 function buildLevel(world, info) {
   const run = world.works;
   const level = new WorksLevel({ ...info.def, id: info.id, map: liveMap(info, run.flags) });
-  level.bakeWith = bakeRoom;
+  if (LOOK_SCENES[info.id]) {
+    // Scene room: the renderer draws the scene terrain plate and never presents
+    // level.canvas, so the bakeRoom tile bake (and its full-room canvas) is skipped on
+    // every entry. Keep the slag-surface list the live slag pass reads; bake() stays a
+    // cheap no-op that only clears dirty (wall breaks re-bake through here too).
+    level.slagTops = [];
+    for (let r = 0; r < level.rows; r++) for (let cc = 0; cc < level.cols; cc++) {
+      if (level.kindAt(cc, r) === T.SLAG && level.kindAt(cc, r - 1) !== T.SLAG) level.slagTops.push({ c: cc, r });
+    }
+    level.bakeWith = () => true;
+  } else level.bakeWith = bakeRoom;
   level.onBreak = w => {
     play('explosion', { ev: 'wall', x: w.c * TILE + 8, y: w.r * TILE + 8, reinforced: !!w.reinforced });
     world.effects.addShake(3);
@@ -413,12 +644,80 @@ function buildLevel(world, info) {
   return level;
 }
 
+// Idle neighbour warming (R5-3): build the neighbour's level exactly as entry
+// would — live map from the run's flags, broken walls applied — then bake its
+// terrain plate (which also bakes its scene state) and run one back() pass onto a
+// throwaway canvas so its intake/edge light plate is baked too. The warmed plates
+// land under the same cache keys the real entry will look up. Nothing here touches
+// the live world: the prefetched level is discarded after warming.
+registerPlateWarmer((world, id) => {
+  const scene = LOOK_SCENES[id];
+  if (!scene) return;
+  const level = buildLevel(world, parseRoom(id));
+  const fake = { ...world, level, works: { ...world.works, roomId: id } };
+  const cam = { x: 0, y: 0 };
+  sceneTerrain(level, fake, cam, scene);
+  drawSceneBack(makeCanvas(1, 1).getContext('2d'), fake, cam, scene);
+});
+
 // Rebuild the current room's tiles in place (a lever changed a shutter or a ladder here).
 function refreshLevel(world) {
-  const run = world.works, old = world.level;
+  const run = world.works, old = world.level, p = world.player;
   const level = buildLevel(world, run.info);
-  level.gatesOpen = old.gatesOpen;
   world.level = level;
+  // The fresh level starts with gate tiles solid and pane tiles empty, so the
+  // live state must be applied to the tiles, not just copied as booleans:
+  // setGates(old.gatesOpen) opens/closes the new tiles to match, and each lit
+  // lantern pane (run.traps survives the rebuild with pn.on set) goes solid
+  // again. Without this a level whose gatesOpen copy says "open" keeps solid
+  // gate tiles forever (setGates early-returns), and a lit pane falls through.
+  level.setGates(old.gatesOpen, [p, ...world.enemies.filter(e => !e.dead)]);
+  if (run.traps) for (const s of run.traps.list) {
+    if (s.kind !== 'lantern') continue;
+    for (const pn of s.panes) for (let c = pn.c0; c <= pn.c1; c++) level.solid[pn.r * level.cols + c] = pn.on ? 1 : 0;
+  }
+  // Crumbles are rebuilt idle/solid: carry each one's live state and timer
+  // across, so a lever pull never instantly restores a broken block (and a
+  // gone block never re-solidifies onto a body inside it) (P3-4).
+  if (old.crumbles) for (const [i, cr] of old.crumbles) {
+    const ncr = level.crumbles.get(i);
+    if (!ncr) continue;
+    ncr.state = cr.state;
+    ncr.t = cr.t;
+    level.solid[i] = cr.state === 'gone' ? 0 : 1;
+  }
+  // The rebuild may have opened the floor under the recorded footholds (an H
+  // shutter floor, say): a hazard return to a point with no floor repeats
+  // forever. Revalidate safe/entry against the new tiles and fall back to the
+  // other point, else the nearest clear foothold, so a return always lands.
+  const solidAt = (c, r) => c >= 0 && r >= 0 && c < level.cols && r < level.rows && (level.solid[r * level.cols + c] === 1 || level.kindAt(c, r) === T.ONEWAY);
+  const validPoint = pt => {
+    if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.bottom)) return false;
+    const r = Math.round(pt.bottom / TILE);
+    if (Math.abs(pt.bottom - r * TILE) > 0.6 || r < 1 || r >= level.rows) return false;
+    const x0 = pt.x - p.w / 2;
+    if (level.rectHitsSolid(x0, pt.bottom - p.h, p.w, p.h)) return false;
+    if (level.hazardAt(x0 - 8, pt.bottom - p.h - 4, p.w + 16, p.h + 4)) return false;
+    const c0 = Math.floor(x0 / TILE), c1 = Math.floor((x0 + p.w - 0.001) / TILE);
+    for (let c = c0; c <= c1; c++) if (!solidAt(c, r)) return false;
+    return true;
+  };
+  const safeOk = validPoint(run.safe), entryOk = validPoint(run.entry);
+  if (!safeOk && entryOk) run.safe = { ...run.entry };
+  else if (!entryOk && safeOk) run.entry = { ...run.safe };
+  else if (!safeOk && !entryOk) {
+    let best = null, bestD = Infinity;
+    const pcx = p.x + p.w / 2, pBottom = p.y + p.h;
+    for (let r = 1; r < level.rows; r++) for (let c = 0; c < level.cols; c++) {
+      if (!solidAt(c, r)) continue;
+      const x = c * TILE + TILE / 2, bottom = r * TILE;
+      if (level.rectHitsSolid(x - p.w / 2, bottom - p.h, p.w, p.h)) continue;
+      if (level.hazardAt(x - p.w / 2 - 8, bottom - p.h - 4, p.w + 16, p.h + 4)) continue;
+      const d = Math.hypot(x - pcx, bottom - pBottom);
+      if (d < bestD) { bestD = d; best = { x, bottom }; }
+    }
+    if (best) { run.safe = best; run.entry = { ...best }; }
+  }
 }
 
 // Exits the player has seen (for the map: blocked exits, and the A8 module's unexplored marks).
@@ -507,7 +806,10 @@ function hurt(world, amount, x, y, cause, opts = {}) {
   if (p.ability) endAbility(p);
   resetHook(world, run.hook); // a hit interrupts the hook (the charge is not refunded once latched)
   p.vx = dir * HEALTH.knockX;
-  p.vy = opts.vy !== undefined ? opts.vy : -HEALTH.knockY;
+  // The default knockback is away from the gravity ground (local up): world-up
+  // normally, world-down under flipped gravity, never into the surface stood on.
+  const gs = p.gravSign === -1 ? -1 : 1;
+  p.vy = opts.vy !== undefined ? opts.vy : -gs * HEALTH.knockY;
   p.jumping = false;
   p.wallLockT = 0.1;
   addHitstop(world, HEALTH.hitstop);
@@ -537,7 +839,16 @@ function hazard(world, cause, hit = {}) {
     if (hit.tile && world.sword && world.sword.slash && world.sword.slash.terrainPogo) return false;
     if (run.ui || (p.iframeT || 0) > 0 || p.invulnT > 0) return false; // the same gates as hurt()
     track('hazard', { room: run.roomId, cause, hp: run.hp - 1, x: Math.round(c.x / TILE), y: Math.round(c.y / TILE), boss: !!(run.boss && run.boss.st.active) });
-    const vy = hit.ch === 'v' ? HEALTH.knockY : -HEALTH.knockY;
+    // Vertical spikes knock away from the spike box, toward the side the player is on:
+    // the glyph alone points into a floating strip approached from its base side (a flipped
+    // player rising into a ^ strip from below, say), while a simple gravity flip of the
+    // glyph would break ceiling 'v' spikes under flipped gravity, which knock down correctly.
+    // Side spikes keep hurt()'s gravSign-aware default (local up).
+    let vy;
+    if (hit.ch === '^' || hit.ch === 'v') {
+      const dy = hit.cy !== undefined ? c.y - hit.cy : 0;
+      vy = dy !== 0 ? Math.sign(dy) * HEALTH.knockY : (hit.ch === 'v' ? HEALTH.knockY : -HEALTH.knockY);
+    }
     return hurt(world, 1, hit.cx !== undefined ? hit.cx : c.x, hit.cy !== undefined ? hit.cy : c.y, cause, { environmental: true, vy });
   }
   run.hp = Math.max(0, run.hp - 1);
@@ -582,7 +893,8 @@ function die(world, cause) {
 function respawnAtRest(world, keepHp = false) {
   const run = world.works;
   if (!keepHp) { run.hp = run.maxHp; run.shieldUsed = false; }
-  const at = run.rest ? sanitize(run.rest, run.world) : wakePoint(run.world);
+  const at = run.rest ? sanitize(run.rest, run.world, run.flags) : wakePoint(run.world);
+  if (run.rest && at !== run.rest) run.rest = at; // rejected rest: respawn at (and keep) the wake point
   enterRoom(world, at.room, { spawn: at });
   run.hook.spent = 0;
   world.player.iframeT = HEALTH.entryIframes;
@@ -987,6 +1299,10 @@ function crossedDoor(world) {
   return false;
 }
 
+// Scratch actor list for updateCrumbles, refilled each step (the callee only reads it
+// synchronously): avoids a filter + spread allocation pair at 120 steps/s.
+const crumbleActors = [];
+
 function afterMove(world, dt) {
   const run = world.works, p = world.player, level = world.level;
   run.time += dt;
@@ -995,13 +1311,13 @@ function afterMove(world, dt) {
   advanceCradle(run, dt); // active play only: hold (UI / fade) and hitstop never reach here
   if (run.roomId === 'A2' && crossedSortingJam(prevRoomT, run.roomT)) play('dry', { ev: 'sorting-jam' });
   p.iframeT = Math.max(0, (p.iframeT || 0) - dt);
-  const c = center(p);
+  const cx = p.x + p.w / 2; // player centre, inlined: afterMove runs every step
   if (crossedDoor(world)) return;
   if (p.y > level.height + 8) { hazard(world, 'pit'); return; }
   const sl = world.sword.slash;
   if (sl) {
     if (!sl.terrainPogo && sl.dir.y > SWORD.pogoAimY && !p.grounded) {
-      const pv = { x: c.x, y: p.y + 6 };
+      const pv = { x: cx, y: p.y + 6 };
       for (const s of level.spikes) {
         if (s.ch !== '^') continue;
         const qx = Math.max(s.x, Math.min(pv.x, s.x + s.w)), qy = Math.max(s.y, Math.min(pv.y, s.y + s.h));
@@ -1011,7 +1327,7 @@ function afterMove(world, dt) {
     if (level.cracked.length && sl.t < 0.1) {
       for (const w of level.cracked) {
         if (w.broken || w.reinforced) continue;
-        const qx = Math.max(w.c * TILE, Math.min(c.x, w.c * TILE + TILE)), qy = Math.max(w.r * TILE, Math.min(p.y + 6, w.r * TILE + TILE));
+        const qx = Math.max(w.c * TILE, Math.min(cx, w.c * TILE + TILE)), qy = Math.max(w.r * TILE, Math.min(p.y + 6, w.r * TILE + TILE));
         if (inSlashArc(world, qx, qy, 1)) level.breakWall(w);
       }
     }
@@ -1028,24 +1344,52 @@ function afterMove(world, dt) {
     if (hazard(world, hz.cause, hz)) return;
   }
   if (p.grounded || p.touchL || p.touchR) level.touchCrumbles(p);
-  level.updateCrumbles(dt, [p, ...world.enemies.filter(e => !e.dead)]);
+  crumbleActors.length = 0;
+  crumbleActors.push(p);
+  for (const e of world.enemies) if (!e.dead) crumbleActors.push(e);
+  level.updateCrumbles(dt, crumbleActors);
   if (level.dirty) level.bake();
   // Stable foothold: plain stone under both feet and FOOT_MARGIN beyond them (never the very lip of
   // a pit), no hazard around, no contact foe close.
   if (p.grounded && level.firmUnder({ x: p.x - FOOT_MARGIN, y: p.y, w: p.w + 2 * FOOT_MARGIN, h: p.h }) && !level.hazardAt(p.x - 8, p.y - 4, p.w + 16, p.h + 10) && !(run.traps && trapUnsafe(world))) {
-    const close = world.enemies.some(e => foeHurts(e) && Math.hypot(center(e).x - c.x, center(e).y - c.y) < SAFE_CLEAR);
-    if (!close) run.safe = { x: c.x, bottom: p.y + p.h };
+    const cy = p.y + p.h / 2;
+    const close = world.enemies.some(e => foeHurts(e) && Math.hypot(e.x + e.w / 2 - cx, e.y + e.h / 2 - cy) < SAFE_CLEAR);
+    if (!close) run.safe = { x: cx, bottom: p.y + p.h };
   }
 }
 
 const busy = world => !!world.works.fade || !!world.works.ui;
+
+// A killing blow that has landed counts even when the player dies on the same step: the
+// death fade must not skip recording the defeat (the respawn rebuilds the room, and only
+// this flag keeps the rebuilt boss defeated). Called from the boss block below and from
+// both fade early-returns in afterStep (a fade set by this step's contact loop, or already
+// set by a hostile/enemy update earlier in the step).
+function noteBossDefeat(world) {
+  const run = world.works, B = run.boss;
+  if (!B || !B.impl.defeated(B.st) || run.flags.has(B.flag)) return;
+  run.flags.add(B.flag);
+  track('boss_defeat', { boss: B.name, attempt: run.attempt, hp: run.hp });
+  banner(run, B.impl.title || 'DEFEATED', B.impl.subtitle || '', 4);
+  world.level.setGates(true);
+  persist(run);
+  // The Registrar in its own hall ends the game; one in a room from the editor is just a fight.
+  const ending = B.name === 'registrar' && !B.custom;
+  if (!ending) nextBanner(run, 0.5);
+  if (ending) {
+    run.complete = true;
+    persist(run);
+    openScene(world, 'registrar');
+  }
+}
 
 function afterStep(world, dt) {
   if (world.podLaunch) { world.podLaunch(); world.podLaunch = null; }
   const run = world.works, p = world.player;
   noteKills(world);
   updateHookWorld(world, run.hook, dt, track);
-  if (run.fade || run.ui || !run.info) return;
+  if (run.ui || !run.info) return;
+  if (run.fade) { noteBossDefeat(world); return; }
   // Deflection modules (read the shared stats counter: no change to the sword).
   const d = world.stats.deflects || 0;
   if (run.lastDeflects !== undefined && d > run.lastDeflects) {
@@ -1064,10 +1408,10 @@ function afterStep(world, dt) {
     if (e.swordSafeT > 0) { e.swordSafeT -= dt; continue; }
     if (!foeHurts(e)) continue;
     if (p.x < e.x + e.w - 1 && p.x + p.w > e.x + 1 && p.y < e.y + e.h - 1 && p.y + p.h > e.y + 1) {
-      if (hurt(world, e.damage || 1, center(e).x, center(e).y, e.kind)) break;
+      if (hurt(world, e.damage || 1, e.x + e.w / 2, e.y + e.h / 2, e.kind)) break;
     }
   }
-  if (run.fade) return;
+  if (run.fade) { noteBossDefeat(world); return; }
   const bossLocked = run.boss && !run.flags.has(run.boss.flag);
   if (run.trial) updateTrial(world, run.trial, dt);
   for (const pk of run.props.pickups) {
@@ -1085,24 +1429,10 @@ function afterStep(world, dt) {
     const wasActive = !!st.active;
     B.impl.update(world, st, dt);
     if (st.active && !wasActive) { run.attempt++; track('boss_start', { boss: B.name, attempt: run.attempt }); }
-    world.level.setGates(!(st.active && !B.impl.defeated(st)), [p]);
+    world.level.setGates(!(st.active && !B.impl.defeated(st)), [p, ...world.enemies.filter(e => !e.dead)]);
     // Once the gates are shut for this attempt, the hazard foothold must be inside the arena.
     if (st.active && !world.level.gatesOpen && run.arenaChecked !== run.attempt) { run.arenaChecked = run.attempt; arenaFoothold(world); }
-    if (B.impl.defeated(st) && !run.flags.has(B.flag)) {
-      run.flags.add(B.flag);
-      track('boss_defeat', { boss: B.name, attempt: run.attempt, hp: run.hp });
-      banner(run, B.impl.title || 'DEFEATED', B.impl.subtitle || '', 4);
-      world.level.setGates(true);
-      persist(run);
-      // The Registrar in its own hall ends the game; one in a room from the editor is just a fight.
-      const ending = B.name === 'registrar' && !B.custom;
-      if (!ending) nextBanner(run, 0.5);
-      if (ending) {
-        run.complete = true;
-        persist(run);
-        openScene(world, 'registrar');
-      }
-    }
+    noteBossDefeat(world);
   }
 }
 
@@ -1139,7 +1469,7 @@ function updateTrial(world, st, dt) {
   if (run.flags.has(`trial:${st.id}`)) return;
   if (!st.active) {
     if (center(p).x >= st.def.inside * TILE) return;
-    if (!level.setGates(false, [p])) return;
+    if (!level.setGates(false, [p, ...world.enemies.filter(e => !e.dead)])) return;
     st.active = true;
     st.wave = -1;
     st.t = 0.9;

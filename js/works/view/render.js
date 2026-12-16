@@ -111,7 +111,10 @@ function drawShortcuts(g, world, run, t) {
 }
 
 function glow(g, x, y, r, color, a) {
-  const grad = g.createRadialGradient(x, y, 0, x, y, r);
+  // Gradient-less contexts (the Node test harness's stub ctx) hand back undefined
+  // instead of a gradient: skip the glow there, like drawVignette does (R5-5).
+  const grad = g.createRadialGradient && g.createRadialGradient(x, y, 0, x, y, r);
+  if (!grad || !grad.addColorStop) return;
   grad.addColorStop(0, color);
   grad.addColorStop(1, 'rgba(0,0,0,0)');
   g.globalAlpha = a;
@@ -516,7 +519,7 @@ function drawModulePips(ctx, S, x0, y0, run, t) {
   for (let i = 0; i < CAPACITY; i++) { socket(ctx, S, x, y0 + 3 * S, i < used); x += 6 * S; }
   x += 2 * S;
   for (const id of run.equipped) {
-    const m = MODULES[id];
+    const m = Object.hasOwn(MODULES, id) ? MODULES[id] : null; // S5-6 sibling
     if (!m) continue;
     const spent = id === 'plate' && run.shieldUsed;
     ctx.globalAlpha = spent ? 0.45 : 1;

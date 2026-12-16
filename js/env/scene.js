@@ -384,7 +384,9 @@ export function buildInteriorMask(level, solidAt, inset = 4) {
 let fgTemp = null;
 export function drawSceneFg(g, built, mask, cam) {
   if (!built.fg || !mask) return;
-  if (!fgTemp) fgTemp = makeCanvas(VIEW_W, VIEW_H);
+  // Recreate at the current view size: a camera-mode switch must not leave the
+  // mask composite running on a stale-sized scratch canvas (R5-6 sibling).
+  if (!fgTemp || fgTemp.width !== VIEW_W || fgTemp.height !== VIEW_H) fgTemp = makeCanvas(VIEW_W, VIEW_H);
   const t = fgTemp.getContext('2d');
   t.globalCompositeOperation = 'source-over';
   t.clearRect(0, 0, VIEW_W, VIEW_H);

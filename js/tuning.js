@@ -107,6 +107,7 @@ export const HOOK = {
   pullPlayer: 430, maxPullTime: 1.2, arriveDist: 8, stuckFrames: 2, stuckRatio: 0.3, slingshot: 0.8,
   snapSteps: 12, hugSteps: 4, lipReach: 16, lipStep: 8,
   grabPad: 2, grabFlash: 0.15, pullEnemy: 380, dropDist: 18, dropStun: 0.6, dropToss: 60,
+  maxReelTime: 1.2, reelStuckFrames: 12, // enemy reel ends like the player pull: timeout or stuck (P6-2)
 };
 
 // Sandbox training turret (development-stage enemy).

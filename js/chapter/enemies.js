@@ -9,7 +9,8 @@
 //   charger  4 HP  telegraphed charge, stuns on walls    lure it into cracked walls; stunned = x2 damage
 //   bulwark  6 HP  frontal shield blocks light hits      go over / behind it, or use heavy hits; shield hit = air bounce
 //   pod      1 HP  harmless, respawns                    pop it with the sword to be launched away from it
-import { MOVE } from '../config.js';
+import { MOVE, TILE } from '../config.js';
+import { T as TILES } from './room-level.js';
 import { approach, center, norm, rand, pick } from '../core/math.js';
 import { ART, drawSprite } from '../core/art.js';
 import { play } from '../core/audio.js';
@@ -51,11 +52,32 @@ function gravityStep(world, e, dt) {
 }
 
 // Is the step in `dir` blocked by a ledge, a wall, or a floor hazard (spikes/slag)?
+// Floor under (x, y): solid rock, or in the Works a one-way plank too (a foe standing on planks
+// must see them as floor, or both directions read as a drop and it freezes in place). The
+// chapter / First Trial modes keep their exact legacy rule: solid tiles only.
+function floorAt(world, x, y) {
+  const level = world.level;
+  if (level.isSolidAt(x, y)) return true;
+  return !!(world.works && level.oneways && level.kindAt(Math.floor(x / TILE), Math.floor(y / TILE)) === TILES.ONEWAY);
+}
+// Floor hazard (spikes/slag) just past the foe's leading edge in `dir`, and “already inside a
+// strip”: hazard past BOTH edges, e.g. knocked or blasted deep into a strip. There, hazard ahead
+// reads true either way, so treating it as blocked pins patrol/chase velocity to 0 forever
+// (W4-1). The hazard term is therefore ignored only when the opposite direction is hazardous too
+// (walls and ledges still block, and the foe walks back out); approaching a strip from safe
+// ground — or with only a toe over its edge — the far side is clear, so the edge still blocks
+// and turns the foe exactly as before.
+function hazardAhead(world, e, dir) {
+  const level = world.level;
+  const aheadX = dir > 0 ? e.x + e.w + 1 : e.x - 1;
+  return !!(level.hazardAt && level.hazardAt(aheadX - 1, e.y + e.h - 2, 2, 4));
+}
+function hazardUnder(world, e) { return hazardAhead(world, e, 1) && hazardAhead(world, e, -1); }
 function blockedAhead(world, e, dir) {
   const aheadX = dir > 0 ? e.x + e.w + 1 : e.x - 1;
   const level = world.level;
-  return !level.isSolidAt(aheadX, e.y + e.h + 2) || level.isSolidAt(aheadX, e.y + e.h / 2)
-    || (level.hazardAt && level.hazardAt(aheadX - 1, e.y + e.h - 2, 2, 4));
+  return !floorAt(world, aheadX, e.y + e.h + 2) || level.isSolidAt(aheadX, e.y + e.h / 2)
+    || (hazardAhead(world, e, dir) && !hazardAhead(world, e, -dir));
 }
 function ledgeOrWall(world, e) { return blockedAhead(world, e, e.dir); }
 
@@ -103,6 +125,8 @@ function updateSalvagerWorks(world, e, dt) {
     e._navLeap = null;
     if (e.state === 'windup' || e.state === 'charge') { salvagerTo(e, 'recover'); releaseAttackToken(world, e); }
     brake(e.grounded ? 500 : 60);
+    // A stun called off a lunge keeps its momentum: never let it slide off a ledge (W2-2 pattern).
+    if (e.grounded && e.vx !== 0 && blockedAhead(world, e, Math.sign(e.vx))) e.vx = 0;
     gravityStep(world, e, dt);
     return;
   }
@@ -131,11 +155,18 @@ function updateSalvagerWorks(world, e, dt) {
       e.walkT = (e.walkT || 0) + dt;
       const vary = ((e.patCycle = (e.patCycle || 0) + (ledgeOrWall(world, e) || e.walkT >= S.walkDur ? 1 : 0)), (e.patCycle % 3) * 0.25);
       if (ledgeOrWall(world, e)) {
-        e.dir *= -1; e.walkT = 0; e.pauseFlip = false;
+        // Already turned away from the obstacle here: pauseFlip=true so the pause
+        // branch does not flip back into it (W3-1 froze the salvager at the boundary).
+        e.dir *= -1; e.walkT = 0; e.pauseFlip = true;
         e.pauseDur = S.edgePause + vary; e.pauseT = e.pauseDur;
       } else if (e.walkT >= S.walkDur) {
-        e.walkT = 0; e.pauseFlip = false;
-        e.pauseDur = S.pauseDur + vary; e.pauseT = e.pauseDur;
+        // Inside a hazard strip (W4-1): keep walking the same way out instead of pausing and
+        // flipping mid-strip, which would pace back and forth inside it forever.
+        if (hazardUnder(world, e)) e.walkT = 0;
+        else {
+          e.walkT = 0; e.pauseFlip = false;
+          e.pauseDur = S.pauseDur + vary; e.pauseT = e.pauseDur;
+        }
       }
     }
   } else if (e.state === 'alert') {
@@ -168,10 +199,13 @@ function updateSalvagerWorks(world, e, dt) {
       }
       if (!lunging) {
         let moved = false;
+        // Inside lunge range with her level and in sight: hold, or give ground for the next
+        // lunge. Walking on would make plain contact (not the telegraphed lunge) the threat.
+        const close = seen && adx < S.atkMin && Math.abs(pc.y - c.y) < 24;
         // Nav graph whenever walking at you is blocked or you are on another ledge:
         // step up, leap a safe gap or drop down. No route (spikes, wide pit, too far
         // past territory) -> pace this ledge, turning at its bounds, never into hazards.
-        if (e.grounded) {
+        if (e.grounded && !close) {
           const nav = getPlatformNav(world.level);
           const here = segmentAt(nav, c.x, e.y + e.h), there = segmentUnder(nav, tgt.x, tgt.y);
           if (blockedAhead(world, e, face) || !here || !there || there !== here) {
@@ -185,6 +219,11 @@ function updateSalvagerWorks(world, e, dt) {
               walkToward(step.dir, S.chaseSpeed); e.pacing = false; moved = true;
             }
           }
+        }
+        if (!moved && close) {
+          if (e.grounded && !blockedAhead(world, e, -face)) { walkToward(-face, S.chaseSpeed * 0.6); e.dir = face; }
+          else brake(e.grounded ? 500 : 60);
+          e.pacing = false; moved = true;
         }
         if (!moved) {
           const homeD = c.x - e.homeX;
@@ -205,11 +244,20 @@ function updateSalvagerWorks(world, e, dt) {
       brake(900); // facing locked: the telegraph never retargets
       if (e.stateT >= S.windup) { salvagerTo(e, 'charge'); play('rocketFire', { e }); }
     } else if (e.state === 'charge') {
-      if (!e.grounded || blockedAhead(world, e, e.dir)) { salvagerTo(e, 'recover'); }
+      // QA W2-2: a lunge that reaches a ledge/wall while still grounded stops dead (like the
+      // piston charger, enemies.js charger) instead of keeping its momentum into recover,
+      // braking too late and sailing off the edge into a pit or the drain. Already airborne
+      // (crossing a gap mid-lunge) the velocity is kept so it can reach the far landing.
+      if (!e.grounded || blockedAhead(world, e, e.dir)) {
+        salvagerTo(e, 'recover');
+        if (e.grounded) e.vx = 0;
+      }
       else e.vx = e.dir * S.lungeSpeed * speed;
       if (e.state === 'charge' && e.stateT >= S.lunge) { salvagerTo(e, 'recover'); e.vx *= 0.3; }
     } else if (e.state === 'recover') {
       brake(700);
+      // Momentum left from a timed-out lunge must not carry it off a ledge either.
+      if (e.grounded && e.vx !== 0 && blockedAhead(world, e, Math.sign(e.vx))) e.vx = 0;
       if (e.stateT >= S.recover) { salvagerTo(e, 'chase'); e.cool = S.cool; releaseAttackToken(world, e); }
     }
   }
@@ -246,6 +294,10 @@ registerEnemyKind('drifter', {
   w: 10, h: 10, hp: 1, anchored: false, respawn: FOES.drifter.respawn,
   init(e) { e.homeX = e.spawnX; e.homeY = e.spawnY; e.vx = 0; e.vy = 0; },
   update(world, e, dt) {
+    // Below the room (knocked through a pit): lost, like a ground foe in gravityStep. Without
+    // this its leash steering only slides it along the underside of the floor forever,
+    // alive but unreachable (W6-3; the Works tracker runs this same update).
+    if (e.y > world.level.height) { e.dead = true; e.respawnT = Infinity; return; }
     const T = FOES.drifter, c = center(e), pc = center(world.player);
     const d = norm(pc.x - c.x, pc.y - c.y);
     const hc = { x: e.homeX + e.w / 2, y: e.homeY + e.h / 2 };
@@ -346,8 +398,16 @@ registerEnemyKind('charger', {
   update(world, e, dt) {
     const T = FOES.charger, p = world.player, c = center(e), pc = center(p);
     e.stateT -= dt;
+    // A Hook grab or a hook-drop stun stops a poised charger (W7-4): windup and
+    // charge are called off open, as on the Works salvager, instead of the timers
+    // running on and the charge resuming at full speed through the player.
+    if ((e.grabbed || e.stunT > 0) && (e.state === 'windup' || e.state === 'charge')) {
+      e.state = 'patrol'; e.stateT = 0;
+      if (world.works) releaseAttackToken(world, e);
+    }
     if (e.grabbed) { moveBody(world.level, e, dt); return; }
     if (e.state === 'patrol') {
+      e.turnT = Math.max(0, (e.turnT || 0) - dt);
       if (e.stunT > 0 || !e.grounded) e.vx = approach(e.vx, 0, 500 * dt);
       else {
         e.vx = approach(e.vx, e.dir * T.walk * (e.speedMul || 1), 400 * dt);
@@ -365,7 +425,18 @@ registerEnemyKind('charger', {
             { action: 'advance' },
             { action: 'patrol' },
           ], ctx);
-          go = pick.action === 'attack' && claimAttackToken(world, e, 'melee', T.windup + 2 + 0.6);
+          // Advance means close on the noticed player: turn toward them (W7-1).
+          // Behind, attack scores -20 and advance wins, but the pick was discarded
+          // and patrol kept walking away forever; turning makes behind transient.
+          // Turning to face a threat takes a beat before it can wind up (turnT,
+          // like the bulwark's turn delay), so a player coming up behind gets the
+          // same readable windup as one in front instead of an instant charge.
+          if (pick.action === 'advance') {
+            const face = Math.sign(dx) || e.dir;
+            if (face !== e.dir) e.turnT = 0.45;
+            e.dir = face;
+          }
+          go = pick.action === 'attack' && !(e.turnT > 0) && claimAttackToken(world, e, 'melee', T.windup + 2 + 0.6);
         }
         if (go) {
           e.state = 'windup';
@@ -380,7 +451,13 @@ registerEnemyKind('charger', {
     } else if (e.state === 'charge') {
       e.vx = e.dir * T.speed * (e.speedMul || 1);
       const aheadX = e.dir > 0 ? e.x + e.w + 1 : e.x - 1;
-      if (!world.level.isSolidAt(aheadX, e.y + e.h + 2)) { e.vx = 0; e.state = 'patrol'; e.stunT = 0.4; if (world.works) releaseAttackToken(world, e); }
+      // floorAt, not raw isSolidAt: in the Works a one-way plank is floor too, or a charge
+      // starting on planks would be cancelled on its first frame as if it faced a ledge.
+      // A hazard strip ahead stops the charge like a ledge (unless already inside it, W4-1:
+      // hazard behind too — then the charge carries the piston back out the far side instead
+      // of stopping in it).
+      if (!floorAt(world, aheadX, e.y + e.h + 2)
+        || (hazardAhead(world, e, e.dir) && !hazardAhead(world, e, -e.dir))) { e.vx = 0; e.state = 'patrol'; e.stunT = 0.4; if (world.works) releaseAttackToken(world, e); }
       else if (e.stateT <= 0) { e.state = 'patrol'; if (world.works) releaseAttackToken(world, e); }
       if (Math.random() < 0.5) world.effects.particle(e.dir > 0 ? e.x : e.x + e.w, e.y + e.h - 1, -e.dir * rand(20, 60), rand(-30, -5), 0.3, '#c8bca8', 200);
     } else if (e.state === 'stunned') {

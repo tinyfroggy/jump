@@ -110,7 +110,10 @@ test('animation runs follow their frames when frames are added, removed or moved
   assert.deepEqual(L.tagsAfterDelete(tags, 5), { idle: [0, 1], move: [2, 4] });
   assert.deepEqual(L.tagsAfterDelete(tags, 3), { idle: [0, 1], move: [2, 3], hurt: [4, 4] });
   assert.equal(L.tagsAfterDelete({ hurt: [0, 0] }, 0), undefined);
-  assert.deepEqual(L.tagsAfterSwap(tags, 5, 4), { idle: [0, 1], move: [2, 4], hurt: [4, 4] });
+  // Swapping frames 5 and 4 crosses move's right end: move shrinks to [2, 3] instead of keeping
+  // [2, 4] (which tagged the hurt picture now at 4 as move). The old expectation here encoded
+  // exactly that mis-tagging bug (E8), so it is corrected, not removed.
+  assert.deepEqual(L.tagsAfterSwap(tags, 5, 4), { idle: [0, 1], move: [2, 3], hurt: [4, 4] });
   assert.equal(L.tagsAfterInsert(undefined, 0), undefined);
   assert.deepEqual(L.tagsOfFrame(tags, 1), ['idle']);
   assert.deepEqual(L.durationsAfterDelete([100, null], 0), undefined);
@@ -118,10 +121,101 @@ test('animation runs follow their frames when frames are added, removed or moved
   assert.deepEqual(L.durationsAfterSwap([100], 0, 1), [null, 100]);
 });
 
+test('swapping across a multi-frame run boundary never mis-tags a frame (E8)', () => {
+  // move [2,4] swapped at its right end (4<->5): the move picture now at 5 cannot stay in a
+  // single contiguous run with 2,3, so the run shrinks instead of tagging the hurt picture at 4.
+  assert.deepEqual(L.tagsAfterSwap({ move: [2, 4], hurt: [5, 5] }, 4, 5), { move: [2, 3], hurt: [4, 4] });
+  assert.deepEqual(L.tagsOfFrame({ move: [2, 3], hurt: [4, 4] }, 4), ['hurt'], 'frame 4 keeps only its own run');
+  assert.deepEqual(L.tagsOfFrame({ move: [2, 3], hurt: [4, 4] }, 5), [], 'the moved move picture is untagged, not mis-tagged');
+  // Left end of a run, and two multi-frame runs swapping across their shared boundary:
+  assert.deepEqual(L.tagsAfterSwap({ move: [2, 4] }, 1, 2), { move: [3, 4] });
+  assert.deepEqual(L.tagsAfterSwap({ move: [2, 4], hurt: [5, 7] }, 4, 5), { move: [2, 3], hurt: [6, 7] });
+  // Both frames in the same run, or neither: the run is unchanged. A single frame still follows.
+  assert.deepEqual(L.tagsAfterSwap({ move: [2, 4] }, 2, 3), { move: [2, 4] });
+  assert.deepEqual(L.tagsAfterSwap({ move: [2, 4] }, 0, 6), { move: [2, 4] });
+  assert.deepEqual(L.tagsAfterSwap({ hurt: [5, 5] }, 4, 5), { hurt: [4, 4] });
+  // A non-adjacent swap out of the middle keeps the larger piece of the run (never the wrong frames):
+  assert.deepEqual(L.tagsAfterSwap({ move: [2, 6] }, 3, 9), { move: [4, 6] });
+  // ...unless the moved frame lands beside the run, where the run's pictures are contiguous
+  // again and the run follows them exactly:
+  assert.deepEqual(L.tagsAfterSwap({ move: [0, 1] }, 0, 2), { move: [1, 2] });
+  assert.deepEqual(L.tagsAfterSwap({ move: [2, 4] }, 2, 5), { move: [3, 5] });
+});
+
+test('empty and ragged frames do not throw or change row lengths (E11)', () => {
+  assert.deepEqual(L.outline([], 'k'), []);
+  assert.deepEqual(L.outline(['', ''], 'k'), ['', '']);
+  assert.deepEqual(L.shift([], 1, 1), []);
+  assert.deepEqual(L.shift(['', ''], 1, 1), ['', '']);
+  assert.deepEqual(L.flood([], 0, 0, 'a'), []);
+  assert.deepEqual(L.paint([], [[0, 0]], 'a'), []);
+  // A cell outside its own (short) row is ignored, and a cell inside a long row paints,
+  // whatever the first row's length is:
+  assert.deepEqual(L.paint(['ab', 'a'], [[1, 1]], 'x'), ['ab', 'a']);
+  assert.deepEqual(L.paint(['a', 'abcd'], [[3, 1]], 'x'), ['a', 'abcx']);
+  assert.deepEqual(L.stamp(['ab', 'a'], ['xy'], 1, 1), ['ab', 'a'], 'stamp does not extend a short row');
+  // Outline and flood see every row at its own width:
+  assert.deepEqual(L.outline(['a', '.b.'], 'k'), ['a', 'kbk']);
+  assert.deepEqual(L.flood(['a', 'aaa'], 2, 1, 'b'), ['b', 'bbb']);
+  // Shift rotates each row by its own width (a one-pixel row shifted by one stays itself):
+  assert.deepEqual(L.shift(['ab', 'a'], 1, 0), ['ba', 'a']);
+  assert.deepEqual(L.shift(['a', 'abcd'], 1, 0), ['a', 'dabc']);
+});
+
+test('selection rectangles are clamped to the frame, padded when lifted (E11)', () => {
+  assert.deepEqual(L.clearRect(['abcd', 'efgh'], { x: -1, y: 0, w: 2, h: 1 }), ['.bcd', 'efgh'], 'negative x clears only the part inside');
+  assert.deepEqual(L.clearRect(['ab', 'cd'], { x: 5, y: 0, w: 2, h: 1 }), ['ab', 'cd'], 'fully outside: nothing, and no longer rows');
+  assert.deepEqual(L.clearRect(['ab', 'cd'], { x: 1, y: -1, w: 1, h: 2 }), ['a.', 'cd'], 'negative y clears only the part inside');
+  assert.deepEqual(L.clearRect(['abcd', 'ef'], { x: 3, y: 0, w: 1, h: 2 }), ['abc.', 'ef'], 'a short row keeps its length');
+  assert.deepEqual(L.extract(['ab'], { x: 5, y: 0, w: 2, h: 1 }), ['..'], 'outside the frame is transparent, at the rectangle\'s size');
+  assert.deepEqual(L.extract(['ab', 'cd'], { x: -1, y: -1, w: 2, h: 2 }), ['..', '.a']);
+  assert.deepEqual(L.extract(['abcd', 'ef'], { x: 2, y: 0, w: 2, h: 2 }), ['cd', '..'], 'missing pixels of a short row are transparent');
+  const lifted = L.extract(['ab'], { x: 0, y: 1, w: 2, h: 2 });
+  assert.deepEqual(lifted, ['..', '..'], 'rows below the frame are transparent too');
+});
+
 test('an enemy\'s body follows its behaviour and size', () => {
   assert.deepEqual(L.bodyBox('charger', 1), { w: 16, h: 12 });
   assert.deepEqual(L.bodyBox('crawler', 2), { w: 24, h: 18 });
   assert.equal(L.bodyBox('nothing'), null);
+});
+
+test('E2-9: a drawing may be named constructor; only a real drawing of that name blocks it', () => {
+  assert.equal(L.uniqueSpriteName({}, 'constructor'), 'constructor');
+  assert.equal(L.uniqueSpriteName({ constructor: {} }, 'constructor'), 'constructor_2');
+  assert.equal(L.uniqueSpriteName({ tree: {}, tree_2: {} }, 'tree'), 'tree_3');
+  assert.equal(L.uniqueSpriteName({}, 'tree'), 'tree');
+});
+
+test('E2-10: importing editor art follows a renamed drawing in foes, blocks and reskins', () => {
+  const art = c => ({ palette: { '.': null, a: c }, frames: [['aa', 'aa']] });
+  const current = {
+    sprites: { bell_flayed: art('#110a17') },
+    foes: {}, blocks: {}, reskins: {},
+  };
+  const incoming = {
+    sprites: { bell_flayed: art('#ff0000'), newpine: art('#00ff00') },
+    foes: { 2: { name: 'ImportedFoe', base: 'crawler', hp: 3, sprite: 'bell_flayed' } },
+    blocks: {
+      bell_flayed: { art: 'bell_flayed', base: '~' },
+      stone: { art: 'newpine', base: '#' },
+      broken: { art: 'no_such_drawing', base: '#' },
+    },
+    reskins: { wk_eye: 'bell_flayed' },
+  };
+  const r = L.importArtSections(current, incoming);
+  assert.equal(r.imported, 2);
+  assert.equal(r.sprites.bell_flayed.palette.a, '#110a17', 'mine kept');
+  assert.equal(r.sprites.bell_flayed_2.palette.a, '#ff0000', 'theirs renamed');
+  assert.equal(r.foes[2].sprite, 'bell_flayed_2', 'imported foe follows the rename');
+  assert.deepEqual(r.blocks.bell_flayed, { art: 'bell_flayed_2', base: '~' }, 'imported block follows the rename');
+  assert.deepEqual(r.blocks.stone, { art: 'newpine', base: '#' }, 'a block imports by its own art, whatever it is called');
+  assert.equal(r.reskins.wk_eye, 'bell_flayed_2', 'imported reskin follows the rename');
+  assert.equal(r.blocks.broken, undefined, 'a block whose drawing is not there is left out');
+  assert.match(r.notes.join('\n'), /broken/);
+  assert.match(r.notes.join('\n'), /no_such_drawing/);
+  assert.equal(current.sprites.bell_flayed_2, undefined, 'the current sections are not mutated');
+  assert.equal(incoming.foes[2].sprite, 'bell_flayed', 'nor is the incoming file');
 });
 
 test('undo keeps the newest steps within its budget, and always one', () => {

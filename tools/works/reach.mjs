@@ -36,11 +36,12 @@
 // crosses the opening's middle, 4 px earlier); pickups are touched when the hurt box enters their
 // tile; foes are ignored except as advanced pogo platforms; crumbling blocks count as solid; the
 // machine gun's ground effect is not modelled; the Hook is captured against isolated blocks.
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { captureAll, B, ITEM_BITS } from './reach-capture.mjs';
 import { ROOMS, ROOM_ORDER, START_ROOM, bossFlag } from '../../js/works/rooms.js';
 import { parseRoom, liveMap, entrySpawn } from '../../js/works/run.js';
+import { guardCli } from './cli.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const TILE = 16, PW = 8, PH = 14;
@@ -785,13 +786,13 @@ export function analyze({ log = () => {}, rooms = ROOM_ORDER, parts = ['a', 'b',
   return out;
 }
 
-function printReport(R, quiet) {
+export function printReport(R, quiet) {
   const P = s => console.log(s);
   if (R.a) {
     P('\n(a) Reachable from A1 with a FIXED gear set (pickups touched are listed, not used)');
     for (const [k, v] of Object.entries(R.a)) {
       const missing = ROOM_ORDER.filter(r => !v.rooms.includes(r));
-      P(`  ${k.padEnd(30)} rooms ${String(v.rooms.length).padStart(2)}/24  missing: ${missing.join(' ') || '-'}`);
+      P(`  ${k.padEnd(30)} rooms ${String(v.rooms.length).padStart(2)}/${ROOM_ORDER.length}  missing: ${missing.join(' ') || '-'}`);
       if (!quiet) P(`  ${''.padEnd(30)} pickups: ${v.pickups.join(' ') || '-'}   levers: ${v.levers.join(' ') || '-'}`);
     }
   }
@@ -827,13 +828,57 @@ function printReport(R, quiet) {
   P(`\n${R.trajectories} captured trajectories, analysis ${R.seconds} s`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+// Real paths on both sides: a symlink or an encoded path must still run (D3-1).
+const isMain = (() => {
+  try { return !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); }
+  catch { return false; }
+})();
+if (isMain) {
+  guardCli('reach', ROOT);
   const args = process.argv.slice(2);
-  const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
+  // --flag=value reaches the spaced form (D6-2), never silently the default/all rooms.
+  for (let i = args.length - 1; i >= 0; i--) {
+    const a = args[i], eq = a.indexOf('=');
+    if (eq > 0 && ['--rooms', '--parts'].includes(a.slice(0, eq))) args.splice(i, 1, a.slice(0, eq), a.slice(eq + 1));
+  }
+  // Unknown flags and stray positionals are a usage error, never a silent full-world analysis (D6-3 sibling).
+  {
+    const valued = new Set(['--rooms', '--parts']);
+    const seen = new Set();
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i];
+      if (valued.has(a)) {
+        if (seen.has(a)) {
+          console.error(`reach: ${a} given more than once (usage: reach [--rooms A1,A2] [--parts abcd] [--quiet])`);
+          process.exit(2);
+        }
+        seen.add(a);
+        i++; continue;
+      }
+      if (a === '--quiet') continue;
+      console.error(`reach: unknown option "${a}" (usage: reach [--rooms A1,A2] [--parts abcd] [--quiet])`);
+      process.exit(2); // unknown option is the usage-error code (D6-3); reach's valued-flag errors stay exit 1
+    }
+  }
   const quiet = args.includes('--quiet');
-  const rooms = opt('--rooms', null);
-  const parts = opt('--parts', 'abcd').split('');
-  const R = analyze({ log: m => console.error(m), rooms: rooms ? rooms.split(',') : ROOM_ORDER, parts });
+  // A valued flag at the end (or before another flag) has no value: name it instead of
+  // crashing on undefined.split or silently analysing every room (D3-11).
+  const valueOf = k => {
+    const i = args.indexOf(k);
+    if (i < 0) return undefined;
+    const v = args[i + 1];
+    if (v === undefined || v === '' || v.startsWith('--')) { console.error(`reach: ${k} needs a value (for example ${k} ${k === '--parts' ? 'abcd' : 'A1,A2'})`); process.exit(1); }
+    return v;
+  };
+  const roomsRaw = valueOf('--rooms');
+  const roomIds = roomsRaw !== undefined ? roomsRaw.split(',').map(s => s.trim()).filter(Boolean) : ROOM_ORDER;
+  // An empty selection (`--rooms ,`) must not write a vacuous report over the whole world (D6-2).
+  if (!roomIds.length) { console.error('reach: --rooms needs at least one room (for example --rooms A1,A2)'); process.exit(1); }
+  for (const id of roomIds) if (!ROOM_ORDER.includes(id)) { console.error(`reach: unknown room ${id} (rooms: ${ROOM_ORDER.join(' ')})`); process.exit(1); }
+  const partsRaw = valueOf('--parts') ?? 'abcd';
+  if (!/^[a-d]+$/.test(partsRaw)) { console.error(`reach: --parts "${partsRaw}" must be a combination of a, b, c, d (for example --parts abcd)`); process.exit(1); }
+  const parts = partsRaw.split('');
+  const R = analyze({ log: m => console.error(m), rooms: roomIds, parts });
   printReport(R, quiet);
   mkdirSync(ROOT + 'dist/works', { recursive: true });
   writeFileSync(ROOT + 'dist/works/reach.json', JSON.stringify(R, null, 1));

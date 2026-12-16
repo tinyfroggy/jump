@@ -230,6 +230,48 @@ test('settings pages: controller-style navigation, value changes, nested back st
   resetStorage();
 });
 
+test('settings adjust: a sub-step tap (pressed but no longer held at the step) still steps once', () => {
+  // A tap shorter than one 120 Hz step: keydown+keyup land between steps, so at the step the
+  // key is in justPressed but no longer in down. Menu navigation uses press edges; adjusting
+  // a value must too, or such a tap silently does nothing.
+  resetStorage();
+  settings.loadSettings();
+  const sim = makeSim('flat');
+  const menu = menuMod.createMenu();
+  menuMod.openTitle(menu);
+  const actions = titleActions();
+  Object.assign(menu, { screen: 'opts', page: 'video', cursor: 0, stack: [{ page: 'settings', cursor: 0 }], rootAction: 'settings' });
+  menu.cursor = labels(menu, sim.world, actions).indexOf('Background parallax');
+  assert.ok(menu.cursor >= 0);
+  assert.equal(settings.SETTINGS.parallax, 'full');
+  const tap = name => ({
+    pressed: a => a === name,
+    held: () => false, // released again before the step ran
+    down: new Set(), mouseMoved: false, mouseX: -1, mouseY: -1, justPressed: new Set(),
+  });
+  const none = {
+    pressed: () => false, held: () => false,
+    down: new Set(), mouseMoved: false, mouseX: -1, mouseY: -1, justPressed: new Set(),
+  };
+  menuMod.updateMenu(menu, tap('menuRight'), sim.world, actions);
+  assert.equal(settings.SETTINGS.parallax, 'reduced', 'sub-step right tap steps the value once');
+  menuMod.updateMenu(menu, none, sim.world, actions);
+  assert.equal(settings.SETTINGS.parallax, 'reduced', 'no repeat after the tap is gone');
+  menuMod.updateMenu(menu, tap('menuLeft'), sim.world, actions);
+  assert.equal(settings.SETTINGS.parallax, 'full', 'sub-step left tap steps back once');
+  // A genuinely held key still steps on its press step (and not again on the next step).
+  const heldRight = {
+    pressed: a => a === 'menuRight', held: a => a === 'menuRight',
+    down: new Set(['ArrowRight']), mouseMoved: false, mouseX: -1, mouseY: -1, justPressed: new Set(),
+  };
+  menuMod.updateMenu(menu, heldRight, sim.world, actions);
+  assert.equal(settings.SETTINGS.parallax, 'reduced', 'held press steps once');
+  menuMod.updateMenu(menu, { ...heldRight, pressed: () => false }, sim.world, actions);
+  assert.equal(settings.SETTINGS.parallax, 'reduced', 'held key does not repeat before the repeat delay');
+  settings.resetSettings();
+  resetStorage();
+});
+
 test('settings > controls: rebind prompt binds a key, Escape cancels, reserved keys are refused', () => {
   resetStorage();
   settings.loadSettings();
@@ -413,6 +455,27 @@ test('environment: every room bakes and draws all layers in Node with no gamepla
   assert.equal(n, 0, 'presentation code never draws from the gameplay RNG');
 });
 
+test('R4-5: roomEnv LRU promotes cache hits, so toggling options away and back reuses the base variant', async () => {
+  const env = await import('../../js/env/env.js');
+  const prev = { ...ENV_OPTS };
+  try {
+    Object.assign(ENV_OPTS, { detail: 'high', highContrast: false, parallax: 'full' });
+    env.clearEnvCache();
+    const id = 'r08';
+    const level = { def: { id }, glyph: ROOMS[id].map, cols: ROOMS[id].map[0].length, rows: ROOMS[id].map.length, solid: new Uint8Array(ROOMS[id].map[0].length * ROOMS[id].map.length) };
+    const base = env.roomEnv(level);
+    ENV_OPTS.detail = 'low'; env.roomEnv(level);
+    ENV_OPTS.detail = 'high';
+    assert.equal(env.roomEnv(level), base, 'detail round-trip hits the base variant');
+    ENV_OPTS.highContrast = true; env.roomEnv(level);
+    ENV_OPTS.highContrast = false;
+    assert.equal(env.roomEnv(level), base, 'highContrast round-trip hits the base variant');
+    ENV_OPTS.parallax = 'off'; env.roomEnv(level);
+    ENV_OPTS.parallax = 'full';
+    assert.equal(env.roomEnv(level), base, 'parallax round-trip hits the base variant (a 4th variant must not evict it)');
+  } finally { Object.assign(ENV_OPTS, prev); env.clearEnvCache(); }
+});
+
 test('environment: the room cache stays bounded and clears', async () => {
   const env = await import('../../js/env/env.js');
   for (const id of ['r01', 'r02', 'r03', 'r04', 'r05']) env.roomEnv({ def: { id }, glyph: ROOMS[id].map, cols: ROOMS[id].map[0].length, rows: ROOMS[id].map.length });
@@ -452,3 +515,22 @@ test('analytics stay untouched by menus, settings and rendering', () => {
 
 test.after(() => { globalThis.document.createElement = realCreate; });
 void STEP;
+
+test('settings: writes are staged, so a torn record recovers the staged copy (S14)', () => {
+  resetStorage();
+  settings.loadSettings();
+  assert.ok(settings.setSetting('music', 3));
+  assert.equal(localStorage.getItem(`${settings.SETTINGS_KEY}~stage`), null, 'no stage copy left after a good write');
+  localStorage.setItem(`${settings.SETTINGS_KEY}~stage`, JSON.stringify({ v: 1, values: { music: 4, parallax: 'off' }, controls: {} }));
+  localStorage.setItem(settings.SETTINGS_KEY, '{"v":1,"values":{"music":');
+  settings.loadSettings();
+  assert.equal(settings.SETTINGS.music, 4, 'the staged settings survive a torn main record');
+  assert.equal(settings.SETTINGS.parallax, 'off');
+  // A legacy (unstaged, older-build) record still loads field by field.
+  resetStorage();
+  localStorage.setItem(settings.SETTINGS_KEY, JSON.stringify({ v: 1, values: { music: 2 }, controls: {} }));
+  settings.loadSettings();
+  assert.equal(settings.SETTINGS.music, 2);
+  resetStorage();
+  settings.loadSettings();
+});
