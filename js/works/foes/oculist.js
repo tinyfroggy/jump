@@ -13,6 +13,7 @@
 //      detonates at 58 px while recoil-dashing upward/away to reset space.
 // Below 50% HP, it Overclocks (e.hot = true) with faster hover/dash/halo, tighter windows, and
 // a 4-orb volley.
+import { ink as INK, gold as GOLD, milk as MILK, fire as FIRE, ice as ICE } from '../../core/palette.js';
 import { center, approach } from '../../core/math.js';
 import { play } from '../../core/audio.js';
 import { moveBody } from '../../world/physics.js';
@@ -24,12 +25,7 @@ import { drawLookFoe, drawLookFoeDead } from '../view/look.js';
 
 export const OCULIST_GLYPH = '\u2609';
 
-const INK = '#171931';
-const FIRE = '#ff4c26';
-const GOLD = '#ffca42';
-const MILK = '#fffbd5';
 const BRONZE = '#ebac52';
-const ICE = '#88fffa';
 
 export const OCULIST = {
   w: 28, h: 28, hp: 6,

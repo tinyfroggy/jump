@@ -5,8 +5,9 @@
 import { makeCanvas } from '../../../core/art.js';
 import { bakeBits } from '../pixel-bake.js';
 
-// The B3 accents and ink (js/works/b3/masonry.js), shared by the whole cast.
-export const ink = '#171931', gold = '#ffca42', milk = '#fffbd5', fire = '#ff4c26', ice = '#88fffa';
+// The B3 accents and ink live in one place (js/core/palette.js), shared by the whole game.
+import { ink, gold, milk, fire, ice } from '../../../core/palette.js';
+export { ink, gold, milk, fire, ice };
 
 // The cast palette. Flesh is the B3 "bone" ramp (Runner, Palm, Foreman) so every actor belongs to
 // the same body; metal is cold and sits back; the accents stay reserved (fire = active threat,

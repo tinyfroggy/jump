@@ -106,6 +106,69 @@ test('js/works/ holds only its folders and the files the editors and tools depen
     'put a new Works file in the folder for its job (bosses, foes, abilities, world, view, custom, playdata)');
 });
 
+// One definition of the reserved B3 accents (js/works/b3/README.md) lives in
+// js/core/palette.js. Everything else imports them; a new const/let/var bound straight to one of
+// the five hex strings is a duplicate definition. Returns [{ name, hex }] found in `source`.
+const RESERVED_PALETTE_HEX = new Set(['#171931', '#ffca42', '#fffbd5', '#ff4c26', '#88fffa']);
+function reservedPaletteDefinitions(source) {
+  const tokens = [];
+  for (let i = 0; i < source.length;) {
+    const ch = source[i], next = source[i + 1];
+    if (/\s/.test(ch)) { i++; continue; }
+    if (ch === '/' && next === '/') { const e = source.indexOf('\n', i); i = e < 0 ? source.length : e + 1; continue; }
+    if (ch === '/' && next === '*') { const e = source.indexOf('*/', i + 2); i = e < 0 ? source.length : e + 2; continue; }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const quote = ch; let j = i + 1, value = '';
+      while (j < source.length) {
+        const c = source[j];
+        if (c === '\\') { value += source[j + 1]; j += 2; continue; }
+        if (c === quote) break;
+        value += c; j++;
+      }
+      tokens.push({ type: 'string', value });
+      i = j + 1; continue;
+    }
+    if (/[A-Za-z_$]/.test(ch)) {
+      let j = i + 1; while (j < source.length && /[\w$]/.test(source[j])) j++;
+      tokens.push({ type: 'word', value: source.slice(i, j) }); i = j; continue;
+    }
+    tokens.push({ type: 'punct', value: ch }); i++;
+  }
+  const found = [];
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i].type !== 'word' || !['const', 'let', 'var'].includes(tokens[i].value)) continue;
+    let j = i + 1;
+    while (j < tokens.length) {
+      if (tokens[j].type !== 'word' || !tokens[j + 1] || tokens[j + 1].value !== '=') break;
+      const name = tokens[j].value, val = tokens[j + 2];
+      if (!val || val.type !== 'string') break;
+      const hex = val.value.toLowerCase();
+      if (RESERVED_PALETTE_HEX.has(hex)) found.push({ name, hex: val.value });
+      j += 3;
+      if (tokens[j] && tokens[j].value === ',') { j++; continue; }
+      break;
+    }
+  }
+  return found;
+}
+
+test('palette: reserved B3 accents are only defined in js/core/palette.js', () => {
+  const palette = read('js/core/palette.js').toLowerCase();
+  for (const hex of RESERVED_PALETTE_HEX) assert.ok(palette.includes(`'${hex}'`), `js/core/palette.js defines ${hex}`);
+  const offenders = [];
+  for (const f of walk('js').filter(f => f.endsWith('.js') && f !== 'js/core/palette.js')) {
+    for (const hit of reservedPaletteDefinitions(read(f))) {
+      offenders.push(`${f}: ${hit.name} = '${hit.hex}' (import it from js/core/palette.js instead)`);
+    }
+  }
+  assert.deepEqual(offenders, []);
+});
+
+test('palette lint catches a planted duplicate constant definition', () => {
+  assert.deepEqual(reservedPaletteDefinitions("const INK = '#171931', ok = '#123456';"), [{ name: 'INK', hex: '#171931' }]);
+  assert.deepEqual(reservedPaletteDefinitions("const ramp = ['#1a6a78', '#88fffa']; const label = 'good';"), []);
+});
+
 test('the engine imports from js/works only in the places listed in js/README.md', () => {
   const allowed = new Set(['js/main.js', 'js/chapter/render.js', 'js/render/renderer.js', 'js/ui/chrome.js', 'js/ui/menu.js', 'js/ui/pages.js']);
   const re = /(?:from\s*|import\s*\(?\s*)(['"])(\.{1,2}\/[^'"\n]+)\1/g;

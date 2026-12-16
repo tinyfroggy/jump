@@ -1,6 +1,7 @@
 import { room } from '../astra/world.js';
+import { ink } from '../../../core/palette.js';
 
-const ink = '#171931', stone = [ink, '#203046', '#345262', '#588084'];
+const stone = [ink, '#203046', '#345262', '#588084'];
 const bronze = [ink, '#36424b', '#7f705b', '#c39f6b'];
 const glass = ['#264358', '#34646a', '#54887e', '#8fb090'];
 
@@ -66,7 +67,7 @@ function chapel(p) {
     wheel(bronze, x + d * 68, 64, 11);
     choir(p, d);
   }
-  box('#17193177', 0, 193, 480, 79);
+  box(ink + '77', 0, 193, 480, 79);
   for (let i = 0; i < 4; i++) box('#74a89419', 0, 197 + i * 13, 480, 59 - i * 13);
   // Deep scalloped casting. A fracture runs the full length of its skirt.
   wheel(bronze, x, 31, 14);

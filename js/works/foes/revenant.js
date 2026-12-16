@@ -21,6 +21,7 @@
 //          faster, and a blink-slash is followed by a second blink.
 // Touching it never hurts: only the blade and the beam do. Every first attack waits 1.8 s, so
 // entering a room stays fair. Rendering never changes the simulation.
+import { ink as INK, fire as FIRE, milk as MILK } from '../../core/palette.js';
 import { MOVE } from '../../config.js';
 import { center, approach } from '../../core/math.js';
 import { play } from '../../core/audio.js';
@@ -33,7 +34,7 @@ import { drawLookFoe, drawLookFoeDead } from '../view/look.js';
 // The preview glyph: no real map uses it, so the foe never reaches a real room by accident.
 export const REVENANT_GLYPH = '\u2699';
 
-const INK = '#171931', FIRE = '#ff4c26', MILK = '#fffbd5', EMBER = '#ff9b63', STEEL = '#8a90a8';
+const EMBER = '#ff9b63', STEEL = '#8a90a8';
 
 export const REVENANT = {
   w: 14, h: 30, hp: 6,

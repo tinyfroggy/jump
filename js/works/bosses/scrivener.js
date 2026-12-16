@@ -26,6 +26,7 @@ import { registerEnemyKind } from '../../entities/enemy.js';
 import { playerOverlapsBox } from '../../entities/hitboxes.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { registerBoss } from './registry.js';
+import { milk } from '../../core/palette.js';
 import { ENV_OPTS } from '../../env/env.js';
 import { loopFrame } from '../../core/frames.js';
 import {
@@ -390,7 +391,7 @@ export function renderFx(g, world, st, layer, drawEcho) {
     if (st.state === 'write_tele' || st.state === 'write') {
       // the nib glows while it writes
       const q = quillTip(st);
-      g.fillStyle = blink(8) ? '#836396' : '#fffbd5';
+      g.fillStyle = blink(8) ? '#836396' : milk;
       g.fillRect(Math.round(q.x - 1), Math.round(q.y - 1), 3, 3);
     }
     if (st.state === 'blot_tele' || st.blotT !== undefined) {
@@ -430,7 +431,7 @@ function render(g, world, st) {
   const b = st.body, h = st.head, L = legsBox(st);
   g.fillStyle = '#4b6172';
   for (const dx of [4, 30, 66, 92]) g.fillRect(Math.round(L.x + dx), Math.round(L.y + 10), 2, L.h - 10);
-  g.fillStyle = st.flash > 0 && !ENV_OPTS.reduceFlashes ? '#fffbd5' : '#621b34';
+  g.fillStyle = st.flash > 0 && !ENV_OPTS.reduceFlashes ? milk : '#621b34';
   g.fillRect(Math.round(b.x), Math.round(b.y), b.w, b.h);
   g.fillStyle = '#4f7d8c';
   g.fillRect(Math.round(h.x), Math.round(h.y), h.w, h.h);

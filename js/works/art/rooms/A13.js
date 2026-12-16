@@ -1,7 +1,8 @@
 import { room } from '../astra/world.js';
 import { salt, sack } from '../astra/engraving.js';
+import { ink } from '../../../core/palette.js';
 
-const ink = '#171931', brass = [ink, '#513748', '#98614c', '#d3a369'];
+const brass = [ink, '#513748', '#98614c', '#d3a369'];
 const iron = [ink, '#303148', '#454e64', '#778997'];
 
 // The suspended intake balance. A shift of workers on one side, their fuel on the other.

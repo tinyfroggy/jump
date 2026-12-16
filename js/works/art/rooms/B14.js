@@ -1,6 +1,7 @@
 import { room } from '../astra/world.js';
+import { ink } from '../../../core/palette.js';
 
-const ink = '#171931', iron = [ink, '#2b2037', '#47314a', '#795063'];
+const iron = [ink, '#2b2037', '#47314a', '#795063'];
 const copper = [ink, '#50283d', '#894449', '#bb7252'];
 
 // Furnace light rises through a bank of flues. Keep the glass bridge and

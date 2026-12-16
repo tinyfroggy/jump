@@ -26,6 +26,7 @@ import { registerEnemyKind } from '../../entities/enemy.js';
 import { playerOverlapsBox } from '../../entities/hitboxes.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { registerBoss } from './registry.js';
+import { fire, gold, milk } from '../../core/palette.js';
 import { ENV_OPTS } from '../../env/env.js';
 import { loopFrame, onceFrame } from '../../core/frames.js';
 import {
@@ -382,7 +383,7 @@ function render(g, world, st) {
   const A = st.A, dead = st.state === 'dead';
   if (dead) g.globalAlpha = 0.55;
   const b = st.body;
-  g.fillStyle = st.flash > 0 && !ENV_OPTS.reduceFlashes ? '#fffbd5' : '#93283c';
+  g.fillStyle = st.flash > 0 && !ENV_OPTS.reduceFlashes ? milk : '#93283c';
   g.fillRect(Math.round(b.x), Math.round(b.y), b.w, b.h);
   g.fillStyle = '#cc8a37';
   const s = skullPan(st), px = st.state === 'spent' || st.state === 'slam' ? panX(st) : st.bx + st.face * 40;
@@ -391,9 +392,9 @@ function render(g, world, st) {
   g.fillRect(Math.round(px - 10), st.state === 'spent' ? A.floorY - 4 : Math.round(b.y + 34), 20, 4);
   g.globalAlpha = 1;
   for (const w of st.waves) {
-    g.fillStyle = '#ff4c26';
+    g.fillStyle = fire;
     g.fillRect(Math.round(w.x - WM.wave.w / 2), A.floorY - WM.wave.h, WM.wave.w, WM.wave.h);
-    g.fillStyle = '#ffca42';
+    g.fillStyle = gold;
     g.fillRect(Math.round(w.x - 4), A.floorY - WM.wave.h + 4, 8, 6);
   }
   renderFx(g, world, st, 'over');

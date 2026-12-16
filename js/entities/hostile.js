@@ -14,6 +14,7 @@ import { shotHit } from '../world/level.js';
 import { inSlashArc, deflectWindowOpen, onDeflect } from '../abilities/sword.js';
 import { damageEnemy, pushEnemy } from './enemy.js';
 import { playerHurtBoxes, pointInBoxes, hurtBoxes, pointHitsEnemy } from './hitboxes.js';
+import { milk, ice, fire } from '../core/palette.js';
 
 const SUBSTEP = 2;
 const EPS = 1e-9;
@@ -94,7 +95,7 @@ export function updateHostiles(world, dt) {
         o.dead = true;
         o.x = hit.x; o.y = hit.y;
         if (o.onHit) o.onHit(world, o, hit); // e.g. a slag glob leaves a burning puddle where it lands
-        const cols = o.owner === 'enemy' ? (o.burstColors || ['#ff5fa0']) : ['#7fe8ff', '#fffbd5'];
+        const cols = o.owner === 'enemy' ? (o.burstColors || ['#ff5fa0']) : ['#7fe8ff', milk];
         for (let k = 0; k < (o.burstColors ? 7 : 4); k++) {
           world.effects.particle(o.x, o.y, rand(-55, 55), rand(-55, 55), 0.24, cols[k % cols.length], 0);
         }
@@ -142,7 +143,7 @@ export function renderHostiles(g, world) {
           g.strokeStyle = o.trail.back || '#120d21bb';
           g.lineWidth = 3;
           g.beginPath(); g.moveTo(sx, sy); g.lineTo(tx, ty); g.stroke();
-          g.strokeStyle = isRet ? '#88fffa' : (o.trail.core || '#ff4c26');
+          g.strokeStyle = isRet ? ice : (o.trail.core || fire);
           g.lineWidth = 1;
           g.beginPath(); g.moveTo(sx, sy); g.lineTo(tx, ty); g.stroke();
           g.restore();

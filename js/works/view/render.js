@@ -170,7 +170,7 @@ function drawPickup(g, world, pk, t) {
 function drawHeartPiece(g, pk, t, seg) {
   const bob = Math.round(Math.sin(t * 2.2 + pk.x * 0.05) * 2), y = pk.bottom - 11 + bob;
   const pulse = still() ? 0.5 : 0.5 + 0.5 * Math.sin(t * 3);
-  glow(g, pk.x, y, 18, '#88fffa', 0.1 + 0.08 * pulse);
+  glow(g, pk.x, y, 18, ice, 0.1 + 0.08 * pulse);
   const ghost = flashArt(-1), shard = shardArt(seg);
   const w = ghost.width * 2, hh = ghost.height * 2, x0 = Math.round(pk.x - w / 2), y0 = Math.round(y - hh / 2);
   g.imageSmoothingEnabled = false;
@@ -190,7 +190,7 @@ function drawGoal(g, world, gt, t) {
   const frames = art('wk_goal');
   if (!frames) return;
   const img = frames[still() ? 0 : wrapIndex(t * 1.6, frames.length)];
-  glow(g, gt.x, gt.bottom - img.height / 2, 24, '#ffca42', 0.16 + (still() ? 0 : 0.05 * Math.sin(t * 3)));
+  glow(g, gt.x, gt.bottom - img.height / 2, 24, gold, 0.16 + (still() ? 0 : 0.05 * Math.sin(t * 3)));
   drawSprite(g, img, gt.x, gt.bottom - img.height / 2);
 }
 
@@ -1767,7 +1767,7 @@ function drawShowMeResult(screen, world, ui, size, padActive) {
   ctx.fillRect(screen.offX, screen.offY, VIEW_W * S, VIEW_H * S);
   const won = !!ui.won;
   const heading = won ? 'VICTORY' : 'DEFEAT';
-  const accent = won ? gold : '#ff4c26';
+  const accent = won ? gold : fire;
   const opp = ((ui.target && ui.target.label) || '1v1').toUpperCase();
   const rows = [
     ['Time', `${(ui.time || 0).toFixed(1)}s`],

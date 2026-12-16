@@ -1,6 +1,7 @@
 import { room } from '../astra/world.js';
+import { ink } from '../../../core/palette.js';
 
-const ink = '#171931', wood = [ink, '#372138', '#603043', '#92514d'];
+const wood = [ink, '#372138', '#603043', '#92514d'];
 const vellum = [ink, '#533044', '#8f5353', '#bd805e'];
 const wax = [ink, '#562039', '#922944', '#c75551'];
 

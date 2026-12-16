@@ -15,7 +15,8 @@ import { heroLocator } from '../../b3/b3.js';
 import { SWORD } from '../../../tuning.js';
 import { clampIndex, wrapIndex, loopFrame, onceFrame, MIN_POSE_TIME } from '../../../core/frames.js';
 
-export const ink = '#171931';
+import { ink, milk, ice } from '../../../core/palette.js';
+export { ink };
 // The palette: violet-black cloth, gunmetal steel, grey bandages, one dried stain, and ice, the
 // hero's own colour (eyes, core, cable lights). Fire never appears on him.
 export const C = {
@@ -27,7 +28,7 @@ export const C = {
   // bandages and the stain on them
   b0: '#4a4458', b1: '#6e6680', st: '#4a1a2e',
   // ice: deep, mid, bright, white-hot
-  d: '#1a6a78', O: '#2fb8c4', o: '#88fffa', w: '#effffe',
+  d: '#1a6a78', O: '#2fb8c4', o: ice, w: '#effffe',
 };
 const W = 60, H = 50, FX = 30; // an 8 px top margin keeps the whole sheathed hilt and its ink inside the canvas
 // The rigs below are written on a small 40x32 grid (feet on row 31); K scales them up to this one.
@@ -452,7 +453,7 @@ function sparks(g, x, y, t, n, dir = 1) {
     const vx = (hash(seed, 1) * 2 - 1) * 6 + dir * 3, vy = -2 - hash(seed, 2) * 5;
     const px = x + vx * age * 2, py = y + vy * age * 2 + 12 * age * age;
     box(g, ink, px - 1, py - 1, 3, 3);
-    box(g, age < .4 ? '#fffbd5' : C.o, px, py);
+    box(g, age < .4 ? milk : C.o, px, py);
   }
 }
 function scuff(g, mark, landing) {

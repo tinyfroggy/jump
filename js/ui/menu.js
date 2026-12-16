@@ -5,7 +5,7 @@ import { swapSlots, toggleSkip, isSkipped, switchMode, SWITCH_MODES } from '../w
 import { COLORS, fontSize, setFont } from './theme.js';
 import { pickText, wrapText } from './text.js';
 import { frame, plate, rule, selection, chevron, glyph, glyphRow, gu, footer, hintLine, shadowText, emblem, emblemFor, UI, skin, useSkin, skinFor } from './chrome.js';
-import { ink, gold, milk, fire, ice } from '../works/art/palette.js';
+import { ink, gold, milk, fire, ice } from '../core/palette.js';
 import { page as optionsPage } from './pages.js';
 import { fmtTime } from '../chapter/render.js';
 import { showMeRoster, SHOWME_PAGE } from '../works/world/showme.js';
@@ -847,7 +847,7 @@ function drawLoadout(ctx, screen, menu, world, size, padActive) {
         ctx.fillRect(px + pw - u, py, u, ph);
         // Sliding thumb
         const tw = 9 * S, tx = on ? px + pw - tw - 2 * u : px + 2 * u;
-        ctx.fillStyle = on ? '#fffbd5' : '#6c7494';
+        ctx.fillStyle = on ? milk : '#6c7494';
         ctx.fillRect(tx, py + 2 * u, tw, ph - 4 * u);
         // Compact ON / OFF label inside track
         setFont(ctx, Math.max(6 * S, Math.round(size * 0.78)));

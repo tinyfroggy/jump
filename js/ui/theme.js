@@ -3,9 +3,10 @@
 // text, gold for what can be chosen, fire for danger, ice for the player's own side, on the
 // nearly black core of the Works' masonry.
 import { FX } from '../core/fx.js';
+import { gold, fire, ice } from '../core/palette.js';
 
 export const COLORS = {
-  accent: '#ffca42',   // gold: titles, selection, interactables
+  accent: gold,        // gold: titles, selection, interactables
   dim: '#acb9bd',      // secondary text (cool iron grey)
   border: '#b98b60',   // light rim metal
   text: '#ecead2',     // cream type (the Intake's lip colour)
@@ -13,9 +14,9 @@ export const COLORS = {
   panelSolid: 'rgba(14,19,32,0.92)',
   active: 'rgba(255,202,66,0.16)',
   shade: 'rgba(12,13,26,0.62)',
-  empty: '#ff4c26',    // fire: out of something, danger
-  reload: '#ffca42',
-  dash: '#88fffa',     // ice: the player's own abilities
+  empty: fire,         // fire: out of something, danger
+  reload: gold,
+  dash: ice,           // ice: the player's own abilities
 };
 
 export function fontSize(screen) {

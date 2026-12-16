@@ -26,6 +26,7 @@ import { registerEnemyKind } from '../../entities/enemy.js';
 import { playerOverlapsBox } from '../../entities/hitboxes.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { registerBoss } from './registry.js';
+import { milk } from '../../core/palette.js';
 import { ENV_OPTS } from '../../env/env.js';
 import { loopFrame } from '../../core/frames.js';
 import { T } from '../../chapter/room-level.js';
@@ -415,9 +416,9 @@ export function renderFx(g, world, st, layer) {
       if (tip <= s.top + 2) continue;
       g.fillStyle = '#b8303c';
       g.fillRect(Math.round(s.x), s.top, 1, Math.round(tip - s.top));
-      g.fillStyle = st.t > f && st.t < f + hot ? (blink(20) ? '#fffbd5' : '#c3d9d6') : '#7b96a0';
+      g.fillStyle = st.t > f && st.t < f + hot ? (blink(20) ? milk : '#c3d9d6') : '#7b96a0';
       g.fillRect(Math.round(s.x - 1), Math.round(tip - 22), 3, 22);
-      g.fillStyle = '#fffbd5';
+      g.fillStyle = milk;
       g.fillRect(Math.round(s.x), Math.round(tip - 2), 1, 2);
     }
   }
@@ -429,7 +430,7 @@ function render(g, world, st) {
   const dead = st.state === 'dead';
   if (dead) g.globalAlpha = 0.55;
   const b = st.body;
-  g.fillStyle = st.flash > 0 && !ENV_OPTS.reduceFlashes ? '#fffbd5' : '#3f2a4d';
+  g.fillStyle = st.flash > 0 && !ENV_OPTS.reduceFlashes ? milk : '#3f2a4d';
   g.fillRect(Math.round(b.x), Math.round(b.y), b.w, b.h);
   g.fillStyle = '#b8303c';
   g.fillRect(Math.round(st.bx - st.face * 22 - 10), Math.round(b.y + 4), 20, 30);
