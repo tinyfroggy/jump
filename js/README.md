@@ -28,6 +28,8 @@ js/
 ```
 works/
   run.js             the mode itself: state, the update loop, doors, pickups, rests, the map, the ending
+  run/               helpers for run.js: room parsing (run-room), cast warming (run-warm), trials,
+                     objectives, saving (run-persist), pieces, banner, UI states and collect (run-ui)
   save.js            progress save, one record per map
   lore.js            words: dialogue, reactions, lore plates, the two scenes (data)
 
@@ -57,6 +59,9 @@ works/
 - **A feature's files live in its folder.** A new boss goes in `works/bosses/`, a new foe in
   `works/foes/`, a new room's art in `works/art/rooms/<id>.js` (see `AGENTS.md` › Avoiding conflicts).
 - **Prefer a new file to a longer shared one.** Register it in the shared list, one entry per line.
+  No hand-written `js/` module may exceed 1200 lines: `tests/architecture.test.mjs` enforces the
+  ceiling (classic sprite scripts, generated `room-maps.js` and editor data are excluded). Split
+  along a clean seam instead of growing a giant file; the ceiling may only go down.
 - **Dependencies point down.** `works/*` may import the engine folders (`core`, `world`, `entities`,
   `abilities`, `weapons`, `render`, `env`, `ui`, `chapter`). The engine does not import from `works/`,
   except five files that already do: `chapter/render.js`, `render/renderer.js`, `ui/chrome.js`,
