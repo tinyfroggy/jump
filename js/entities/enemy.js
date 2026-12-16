@@ -108,9 +108,9 @@ export function registerEnemyKind(kind, def) {
 // same room play out differently each time it was loaded. FNV-1a over the spawn's identity.
 export function animSeed(kind, x, y) {
   let h = 2166136261;
-  const s = `${kind}|${Math.round((Number(x) || 0) * 16)}|${Math.round((Number(y) || 0) * 16)}`;
+  const s = `${Math.round((Number(y) || 0) * 16)}|${Math.round((Number(x) || 0) * 16)}|${kind}`;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
-  return (Math.imul(h >>> 0, 2654435761) >>> 0) / 4294967296;
+  return (h >>> 0) / 4294967296;
 }
 
 export function createEnemy(spawn) {
