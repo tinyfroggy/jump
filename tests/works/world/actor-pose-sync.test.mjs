@@ -253,13 +253,13 @@ test('boss poses and hitboxes share the same frame and Reduce Motion/Flashes cho
   } finally { Object.assign(ENV_OPTS, saved); }
 });
 
-test('hero hurtbox follows the drawn pose/frame and keeps its 1px fitted parts over random sim steps (R-HERO-HURT)', () => {
+test('hero hurtbox follows the drawn pose/frame with the uniform 0.5 px inset over random sim steps (R-HERO-HURT, R-GAMEPLAY-4)', () => {
   const saved = { reduceMotion: ENV_OPTS.reduceMotion, reduceFlashes: ENV_OPTS.reduceFlashes };
   const expected = (world, p, h, pose, i, flip, armed) => {
     const ax = Math.round(h.x), ay = Math.round(h.bottom), ox = 15, oy = 26;
     return sheetHurtBoxes(armed ? 'hero-armed' : 'hero', pose, i)
       .map(r => placeRects([r], ax, ay, ox, oy, flip)[0])
-      .map(r => { const ix = r.w > 1 ? 0.5 : 0, iy = r.h > 1 ? 0.5 : 0; return { x: r.x + ix, y: r.y + iy, w: r.w - 2 * ix, h: r.h - 2 * iy }; })
+      .map(r => ({ x: r.x + 0.5, y: r.y + 0.5, w: r.w - 1, h: r.h - 1 }))
       .filter(r => r.w > 0 && r.h > 0);
   };
   try {
@@ -286,11 +286,12 @@ test('hero hurtbox follows the drawn pose/frame and keeps its 1px fitted parts o
       assert.ok(playerHurtBoxes(s.p, s.world).length > 0, `step ${n}: hero hurtbox never empty`);
     }
     assert.equal(mismatches, 0);
-    // The fitted 1px parts (hilt/cloak/foot tips) are kept, not deleted by the inset.
+    // The uniform 0.5 px inset trims every part; a 1 px fitted part collapses (R-GAMEPLAY-4).
     const idle = worksSim('ZF'); idle.idle(300);
     const ih = heroState(idle.world), [pose, i] = choose(idle.world, ih);
     const exp = expected(idle.world, idle.p, ih, pose, i, ih.flip, false);
-    assert.ok(exp.some(b => b.w === 1 || b.h === 1), 'idle hero has 1px fitted parts');
+    assert.ok(sheetHurtBoxes('hero', pose, i).some(b => b.w === 1 || b.h === 1), 'idle fitted shapes include 1px extreme parts');
+    assert.ok(exp.every(b => b.w > 0 && b.h > 0), 'uniform inset drops 1 px parts');
     assert.deepEqual(playerHurtBoxes(idle.p, idle.world), exp);
   } finally { Object.assign(ENV_OPTS, saved); }
 });
