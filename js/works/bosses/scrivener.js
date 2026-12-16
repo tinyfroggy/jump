@@ -23,6 +23,7 @@ import { center, norm, rand } from '../../core/math.js';
 import { ART } from '../../core/art.js';
 import { play } from '../../core/audio.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
+import { playerOverlapsBox } from '../../entities/hitboxes.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { registerBoss } from './registry.js';
 import { ENV_OPTS } from '../../env/env.js';
@@ -262,7 +263,7 @@ function updateEcho(world, st, dt) {
   // the crash: the echo walks into the quill legs
   const L = legsBox(st);
   if (overlaps({ x: e.x, y: e.y, w: p.w, h: p.h }, L.x, L.y, L.w, L.h, 0)) { crash(world, st); return; }
-  if (overlaps(p, e.x + 1, e.y + 1, p.w - 2, p.h - 2, 0) && world.damagePlayer) world.damagePlayer(1, e.x + p.w / 2, e.y + p.h / 2, 'sc_echo');
+  if (playerOverlapsBox(p, world, e.x + 1, e.y + 1, p.w - 2, p.h - 2, 0) && world.damagePlayer) world.damagePlayer(1, e.x + p.w / 2, e.y + p.h / 2, 'sc_echo');
   if (done) e.fade = SC.echo.fade;
 }
 

@@ -24,7 +24,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadCast, allSheets, resolveSheet, sheetFile, sheetBoxes, sheetAnchor, ROOT } from './cast.mjs';
+import { loadCast, allArtSheets, resolveSheet, sheetFile, sheetBoxes, sheetShapeBoxes, sheetAnchor, ROOT } from './cast.mjs';
 import { encodePng } from './png.mjs';
 import { encodeGif } from './gif.mjs';
 import { lintSheet, summarise, bodyRect, INK } from './lint.mjs';
@@ -154,7 +154,7 @@ export function scaleImage(img, n) {
   }
   return out;
 }
-function drawBox(img, r, colour) {
+function drawBox(img, r, colour, phase = 0) {
   const [R, G, B] = colour;
   const x0 = Math.round(r.x), y0 = Math.round(r.y), x1 = Math.round(r.x + r.w - 1), y1 = Math.round(r.y + r.h - 1);
   const put = (x, y) => {
@@ -162,19 +162,21 @@ function drawBox(img, r, colour) {
     const i = (y * img.width + x) * 4;
     img.data[i] = R; img.data[i + 1] = G; img.data[i + 2] = B; img.data[i + 3] = 255;
   };
-  for (let x = x0; x <= x1; x++) if ((x & 1) === 0) { put(x, y0); if ((x & 1) === 0) put(x, y1); }
-  for (let y = y0; y <= y1; y++) if ((y & 1) === 0) { put(x0, y); put(x1, y); }
+  for (let x = x0; x <= x1; x++) if (((x + phase) & 1) === 0) { put(x, y0); put(x, y1); }
+  for (let y = y0; y <= y1; y++) if (((y + phase) & 1) === 0) { put(x0, y); put(x1, y); }
 }
 
 const BOX_COLOURS = { body: [0x88, 0xff, 0xfa], hurtbox: [0xff, 0xca, 0x42], attack: [0xff, 0x4c, 0x26] };
 
 // A frame's boxes in canvas pixels (movement body, hurtbox, attack boxes if exposed), from the
 // game's registers and the sheet anchor.
-export function frameBoxes(cast, sheet, img) {
+export function frameBoxes(cast, sheet, img, state, i = 0) {
   const boxes = sheetBoxes(cast, sheet);
   if (!boxes.length) return [];
   const a = sheetAnchor(sheet, img.width, img.height);
-  return boxes.map(b => ({ role: b.role, ...bodyRect(a, b, img.width, img.height) }));
+  const out = boxes.map(b => ({ role: b.role, ...bodyRect(a, b, img.width, img.height) }));
+  if (state !== undefined) out.push(...sheetShapeBoxes(sheet, state, i));
+  return out;
 }
 
 function paintBackground(img, bg) {
@@ -205,10 +207,10 @@ export function composeStrip(frames, { bg = BG_DEFAULT, facing = 'both', scale =
       if (f === 'left' && hitbox) {
         const flipped = fr.boxes ? fr.boxes.map(b => ({ role: b.role, x: img.width - b.x - b.w, y: b.y, w: b.w, h: b.h })) : [];
         paste(out, img, cellX + ox, cellY + oy);
-        if (hitbox) for (const b of flipped) drawBox(out, { x: cellX + ox + b.x, y: cellY + oy + b.y, w: b.w, h: b.h }, BOX_COLOURS[b.role] || BOX_COLOURS.body);
+        if (hitbox) for (const b of flipped) drawBox(out, { x: cellX + ox + b.x, y: cellY + oy + b.y, w: b.w, h: b.h }, BOX_COLOURS[b.role] || BOX_COLOURS.body, b.role === 'attack' ? 1 : 0);
       } else {
         paste(out, img, cellX + ox, cellY + oy);
-        if (hitbox && fr.boxes) for (const b of fr.boxes) drawBox(out, { x: cellX + ox + b.x, y: cellY + oy + b.y, w: b.w, h: b.h }, BOX_COLOURS[b.role] || BOX_COLOURS.body);
+        if (hitbox && fr.boxes) for (const b of fr.boxes) drawBox(out, { x: cellX + ox + b.x, y: cellY + oy + b.y, w: b.w, h: b.h }, BOX_COLOURS[b.role] || BOX_COLOURS.body, b.role === 'attack' ? 1 : 0);
       }
     }
   }
@@ -233,7 +235,7 @@ export function composeGrid(rows, { bg = BG_DEFAULT, scale = 1, hitbox = false, 
       const fr = row.frames[k], x = k * (row.cw + gap);
       const ox = Math.floor((row.cw - fr.img.width) / 2), oy = row.ch - fr.img.height;
       paste(out, fr.img, x + ox, y + oy);
-      if (hitbox && fr.boxes) for (const b of fr.boxes) drawBox(out, { x: x + ox + b.x, y: y + oy + b.y, w: b.w, h: b.h }, BOX_COLOURS[b.role] || BOX_COLOURS.body);
+      if (hitbox && fr.boxes) for (const b of fr.boxes) drawBox(out, { x: x + ox + b.x, y: y + oy + b.y, w: b.w, h: b.h }, BOX_COLOURS[b.role] || BOX_COLOURS.body, b.role === 'attack' ? 1 : 0);
     }
     y += row.h + gap;
   }
@@ -260,7 +262,7 @@ async function main(argv) {
   catch (e) { console.error(`sprite-sheet: ${e.message}\n\n${USAGE}`); return 2; }
   if (o.help) { console.log(USAGE); return 0; }
   const cast = await loadCast();
-  const sheets = allSheets(cast);
+  const sheets = allArtSheets(cast);
   if (o.list) { console.log(Object.keys(sheets).join('\n')); return 0; }
   const id = resolveSheet(sheets, o.actor);
   if (!id) {
@@ -289,7 +291,7 @@ async function main(argv) {
   const gridRows = [];
   for (const state of states) {
     const imgs = checkFrames(sh, state, sh.states[state]);
-    const frames = imgs.map(img => ({ img, boxes: o.hitbox ? frameBoxes(cast, sh, img) : null }));
+    const frames = imgs.map((img, i) => ({ img, boxes: o.hitbox ? frameBoxes(cast, sh, img, state, i) : null }));
     const stem = `${id}-${state}`;
     const stripOpts = { bg: o.bg, facing: o.facing, scale: 1, hitbox: o.hitbox };
     const strip = composeStrip(frames, stripOpts);
@@ -306,7 +308,7 @@ async function main(argv) {
           if (o.hitbox) {
             const copy = { width: img.width, height: img.height, data: new Uint8ClampedArray(img.data) };
             const boxes = f === 'left' ? fr.boxes && fr.boxes.map(b => ({ ...b, x: fr.img.width - b.x - b.w })) : fr.boxes;
-            if (boxes) for (const b of boxes) drawBox(copy, b, BOX_COLOURS[b.role] || BOX_COLOURS.body);
+            if (boxes) for (const b of boxes) drawBox(copy, b, BOX_COLOURS[b.role] || BOX_COLOURS.body, b.role === 'attack' ? 1 : 0);
             img = copy;
           }
           const scaled = scaleImage(img, o.scale);

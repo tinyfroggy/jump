@@ -213,7 +213,7 @@ BOSSES.scrivener = (g, world, st, t) => {
   renderFx(g, world, st, 'under');
   const { pose, i } = poseOf(st, t);
   if (st.state === 'dead') g.globalAlpha = 0.55;
-  put(g, frame(pose, i, st.flash > 0 && !calm), st.bx, st.A.floorY, st.face < 0, X, Y);
+  put(g, frame(pose, i, st.flash > 0 && !calm), st.bx, st.A.floorY, st.face < 0, X, ANCHOR_Y);
   g.globalAlpha = 1;
   renderFx(g, world, st, 'over', drawLookEcho);
   return true;

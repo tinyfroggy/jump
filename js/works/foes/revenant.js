@@ -27,6 +27,7 @@ import { play } from '../../core/audio.js';
 import { moveBody } from '../../world/physics.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
 import { claimAttackToken, releaseAttackToken, hasAttackToken as hasToken } from '../../entities/ai.js';
+import { playerOverlapsBox, boxesNearSegment, playerHurtBoxes } from '../../entities/hitboxes.js';
 import { drawLookFoe, drawLookFoeDead } from '../view/look.js';
 
 // The preview glyph: no real map uses it, so the foe never reaches a real room by accident.
@@ -89,13 +90,6 @@ function beamEnd(level, o, a) {
   let d = 0;
   for (; d < K.beamRange; d += 3) if (solidAt(level, o.x + ux * d, o.y + uy * d)) break;
   return { x: o.x + ux * d, y: o.y + uy * d };
-}
-
-// Distance from point to segment.
-function segDist(px, py, a, b) {
-  const vx = b.x - a.x, vy = b.y - a.y, l2 = vx * vx + vy * vy || 1;
-  const t = Math.max(0, Math.min(1, ((px - a.x) * vx + (py - a.y) * vy) / l2));
-  return Math.hypot(px - (a.x + vx * t), py - (a.y + vy * t));
 }
 
 function sees(world, a, b) {
@@ -194,7 +188,7 @@ function updateWaves(world, e, dt) {
     const nx = w.x + w.dir * WAVE.speed * dt;
     if (solidAt(world.level, nx + w.dir * 4, w.y - 6) || !solidAt(world.level, nx, w.y + 2)) w.t = WAVE.life;
     else w.x = nx;
-    if (!w.hit && w.t < WAVE.life && p.x < w.x + WAVE.w / 2 && p.x + p.w > w.x - WAVE.w / 2 && p.y + p.h > w.y - WAVE.h && p.y < w.y) {
+    if (!w.hit && w.t < WAVE.life && playerOverlapsBox(p, world, w.x - WAVE.w / 2, w.y - WAVE.h, WAVE.w, WAVE.h)) {
       w.hit = true;
       if (world.damagePlayer) world.damagePlayer(1, w.x, w.y - 6, 'wk_revenant');
     }
@@ -363,7 +357,7 @@ function update(world, e, dt) {
     if (!e.hitDone && k >= C.hitAt) {
       const x0 = C.both ? c.x - C.reach : Math.min(c.x, c.x + e.dir * C.reach), x1 = C.both ? c.x + C.reach : Math.max(c.x, c.x + e.dir * C.reach);
       const top = e.y - C.up, bot = e.y + e.h + (e.air ? 14 : 0) - (C.up < 0 ? 4 : 0);
-      if (p.x < x1 && p.x + p.w > x0 && p.y < bot && p.y + p.h > top) {
+      if (playerOverlapsBox(p, world, x0, top, x1 - x0, bot - top)) {
         e.hitDone = true;
         if (world.damagePlayer) world.damagePlayer(1, c.x + Math.sign(dx || e.dir) * C.reach * 0.6, c.y, 'wk_revenant');
       }
@@ -419,7 +413,7 @@ function update(world, e, dt) {
   } else if (e.state === 'beam') {
     const o = eye(e);
     e.beamEnd = beamEnd(world.level, o, e.aimA);
-    if (!e.hitDone && segDist(pc.x, pc.y, o, e.beamEnd) < K.beamHalf + Math.min(p.w, p.h) / 2) {
+    if (!e.hitDone && boxesNearSegment(playerHurtBoxes(p, world), o.x, o.y, e.beamEnd.x, e.beamEnd.y, K.beamHalf)) {
       e.hitDone = true;
       if (world.damagePlayer) world.damagePlayer(1, e.beamEnd.x, e.beamEnd.y, 'wk_revenant');
     }

@@ -16,6 +16,7 @@ import { ART, frameAt, drawPivoted } from '../core/art.js';
 import { play } from '../core/audio.js';
 import { endAbility, startAbility, spendCharge, setChargeRule, weaponPivot, playerSprite } from '../entities/player.js';
 import { damageEnemy, pushEnemy } from '../entities/enemy.js';
+import { hurtBoxes, pointInBoxes } from '../entities/hitboxes.js';
 import { moveBody } from '../world/physics.js';
 import { addHitstop } from '../world/hitstop.js';
 
@@ -300,21 +301,41 @@ export function onDeflect(world, x, y) {
   }
 }
 
+// Does the slash reach one hurtbox rectangle with a clear air probe? Each visible hurt box is
+// tested by a small grid of points (corners, edge midpoints, centre): a wing or blade that
+// enters the arc around a corner is struck, while terrain or a plank blocks the probe in full.
+function slashHitsBox(world, sl, pv, b) {
+  // The pivot itself inside a hurt box is a point-blank cut.
+  if (pv.x >= b.x && pv.x <= b.x + b.w && pv.y >= b.y && pv.y <= b.y + b.h) return true;
+  // Sample a grid across the hurt box (about 8 px apart): any point in the arc, within reach
+  // and with a clear probe to the pivot is struck.
+  const nx = Math.max(1, Math.ceil(b.w / 8)), ny = Math.max(1, Math.ceil(b.h / 8));
+  for (let j = 0; j <= ny; j++) {
+    const y = b.y + (b.h * j) / ny;
+    for (let i = 0; i <= nx; i++) {
+      const x = b.x + (b.w * i) / nx;
+      const d = norm(x - pv.x, y - pv.y);
+      if (d.len > SWORD.reach) continue;
+      if (d.len >= 1 && d.x * sl.dir.x + d.y * sl.dir.y < SWORD.arcDot) continue;
+      if (pathBlocked(world.level, pv.x, pv.y, x, y, true)) continue;
+      return true;
+    }
+  }
+  return false;
+}
+
 // Called once per simulation step after movement: slash vs enemies.
 export function updateSwordHits(world) {
   const sl = world.sword.slash;
   if (!sl) return;
   const pv = weaponPivot(world.player);
+  const seenBoss = new Set();
   for (const e of world.enemies) {
     if (e.dead || sl.hit.has(e)) continue;
-    const ec = center(e), d = norm(ec.x - pv.x, ec.y - pv.y);
-    if (d.len > SWORD.reach + e.w / 2 || d.x * sl.dir.x + d.y * sl.dir.y < SWORD.arcDot) continue;
-    // Occlusion to the enemy's near edge (not its centre): solid terrain blocks in
-    // full, and so does a one-way plank between the pivot and the enemy — but an
-    // enemy whose edge peeks around a corner with a clear probe still takes the hit.
-    const qx = Math.max(e.x, Math.min(pv.x, e.x + e.w));
-    const qy = Math.max(e.y, Math.min(pv.y, e.y + e.h));
-    if (pathBlocked(world.level, pv.x, pv.y, qx, qy, true)) continue;
+    if (e.boss && seenBoss.has(e.boss)) continue;
+    const boxes = hurtBoxes(e, world);
+    if (!boxes.some(b => slashHitsBox(world, sl, pv, b))) continue;
+    if (e.boss) seenBoss.add(e.boss);
     strike(world, sl, e);
   }
 }

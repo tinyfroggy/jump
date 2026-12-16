@@ -19,6 +19,7 @@ import { moveBody } from '../../world/physics.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
 import { claimAttackToken, releaseAttackToken } from '../../entities/ai.js';
 import { fireHostile } from '../../entities/hostile.js';
+import { boxesNearPoint, boxesNearSegment, playerHurtBoxes } from '../../entities/hitboxes.js';
 import { drawLookFoe, drawLookFoeDead } from '../view/look.js';
 
 export const OCULIST_GLYPH = '\u2609';
@@ -109,13 +110,6 @@ function beamEnd(level, o, a) {
     if (solidAt(level, o.x + ux * d, o.y + uy * d)) break;
   }
   return { x: o.x + ux * d, y: o.y + uy * d };
-}
-
-function segDist(px, py, a, b) {
-  const vx = b.x - a.x, vy = b.y - a.y;
-  const l2 = vx * vx + vy * vy || 1;
-  const t = Math.max(0, Math.min(1, ((px - a.x) * vx + (py - a.y) * vy) / l2));
-  return Math.hypot(px - (a.x + vx * t), py - (a.y + vy * t));
 }
 
 function sees(world, a, b) {
@@ -450,7 +444,7 @@ function update(world, e, dt) {
     e.beamEnd = beamEnd(lv, lo, e.aimA);
     targetBank = -Math.cos(e.aimA) * 0.8;
 
-    if (!e.hitDone && segDist(pc.x, pc.y, lo, e.beamEnd) < K.beamHalf + Math.min(p.w, p.h) / 2) {
+    if (!e.hitDone && boxesNearSegment(playerHurtBoxes(p, world), lo.x, lo.y, e.beamEnd.x, e.beamEnd.y, K.beamHalf)) {
       e.hitDone = true;
       if (world.damagePlayer) world.damagePlayer(1, e.beamEnd.x, e.beamEnd.y, 'wk_oculist');
     }
@@ -531,7 +525,7 @@ function update(world, e, dt) {
       sparks(world, c.x, c.y, 16, [FIRE, GOLD, MILK], 140);
       shake(world, 2.8);
       play('explosion', { x: c.x, y: c.y });
-      if (dist <= K.pulseRadius + Math.min(p.w, p.h) / 2) {
+      if (boxesNearPoint(playerHurtBoxes(p, world), c.x, c.y, K.pulseRadius)) {
         e.hitDone = true;
         if (world.damagePlayer) world.damagePlayer(1, c.x, c.y, 'wk_oculist');
       }
@@ -540,10 +534,10 @@ function update(world, e, dt) {
     rate = 320;
     targetBank = clamp(e.vx / 110, -1, 1);
     if (!e.hitDone && e.stateT < 0.09) {
-      const pd = Math.hypot(pc.x - (e.pulseX ?? c.x), pc.y - (e.pulseY ?? c.y));
-      if (pd <= K.pulseRadius + Math.min(p.w, p.h) / 2) {
+      const px = e.pulseX ?? c.x, py = e.pulseY ?? c.y;
+      if (boxesNearPoint(playerHurtBoxes(p, world), px, py, K.pulseRadius)) {
         e.hitDone = true;
-        if (world.damagePlayer) world.damagePlayer(1, e.pulseX ?? c.x, e.pulseY ?? c.y, 'wk_oculist');
+        if (world.damagePlayer) world.damagePlayer(1, px, py, 'wk_oculist');
       }
     }
     if (e.stateT >= K.pulseDur) {
