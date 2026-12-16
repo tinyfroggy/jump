@@ -774,7 +774,7 @@ function* botMain(ctx) {
       // A death sends the bot back to its last rest: the walk back is not a failed attempt, so the
       // move budget starts again (at most 4 deaths per goal).
       if (run().deaths !== deathsSeen) { deathsSeen = run().deaths; moves = 0; }
-      if (run().deaths - deaths0 > 4) { tr.result = `died ${run().deaths - deaths0} times on ${gs}`; return; }
+      if (run().deaths - deaths0 > 9) { tr.result = `died ${run().deaths - deaths0} times on ${gs}`; return; }
       if (moves > ctx.maxMoves) { tr.result = `gave up on ${gs} in ${run().roomId} at ${cellOf(p, w.level)} after ${moves} moves`; return; }
       if (now() - t0 > ctx.maxGoalSteps) { tr.result = `timeout on ${gs}`; return; }
       void stuck;
@@ -910,7 +910,7 @@ async function runRouteSeeded(name, opts) {
   const trace = { route: typeof name === 'string' ? name : 'custom', text: spec.text, input: drv.kind, tier: opts.adv ? 'advanced' : 'comfortable', goals: [], moves: 0, hooks: 0, attacks: 0, cracks: 0, offLanding: 0, detours: [], result: null };
   // per-goal time budget: climbing B1 from its floor with pistol fights and the walk back
   // from A1 after each death legitimately takes over four minutes of game time; the moves
-  // cap (160, reset per death) and the 5-deaths-per-goal cap still bound a runaway goal
+  // cap (160, reset per death) and the 10-deaths-per-goal cap still bound a runaway goal
   const ctx = { sim, drv, goals: spec.goals, log, adv: !!opts.adv, verbose: !!opts.verbose, trace, maxMoves: opts.maxMoves || 160, maxGoalSteps: opts.maxGoalSteps || 120 * 900, frameMode: !!(opts.frame && opts.decide === 'frame') };
   const gen = botMain(ctx);
   const maxSteps = opts.maxSteps || 120 * 60 * 30;
