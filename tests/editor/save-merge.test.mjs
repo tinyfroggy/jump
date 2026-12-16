@@ -1,0 +1,124 @@
+// Two editors saving at once (ART-9): editor/shared/save-merge.js merges shared sections entry
+// by entry (base = what this editor last loaded/saved, ours = its copy, latest = saved now), and
+// the Art, Enemies and Boss editors save through common.js's sectionSaver.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { mergeSection, mergeSections, adoptSaved, applyInPlace, conflictText, sameValue } from '../../editor/shared/save-merge.js';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const srcOf = rel => readFileSync(join(ROOT, rel), 'utf8');
+const clone = o => JSON.parse(JSON.stringify(o));
+
+test('ART-9: mergeSection keeps another editor\'s additions/edits/deletions, ours for our own edits, reports true conflicts', () => {
+  const base = { 1: { hp: 3 }, 2: { hp: 3 }, 3: { hp: 3 }, 4: { hp: 3 } };
+  const latest = { 1: { hp: 3 }, 2: { hp: 4 }, 3: { hp: 5 }, 5: { hp: 6 } }; // deleted 4, added 5
+  const ours = { 1: { hp: 7 }, 2: { hp: 3 }, 3: { hp: 5 }, 4: { hp: 3 } }; // changed 1, coincidentally same 3
+  const r = mergeSection(latest, ours, base);
+  assert.deepEqual(r.value, {
+    1: { hp: 7 }, // changed only here
+    2: { hp: 4 }, // changed only there
+    3: { hp: 5 }, // both changed to the same thing: no conflict
+    5: { hp: 6 }, // added there
+  });
+  assert.deepEqual(r.conflicts, [], 'no conflict for one-sided or identical changes');
+
+  // Both changed one entry differently: ours is what the person is looking at; kids/saved reported.
+  const both = mergeSection(latest, { ...ours, 2: { hp: 9 } }, base);
+  assert.equal(both.value[2].hp, 9, 'ours wins a real conflict');
+  assert.deepEqual(both.conflicts, [{ key: '2', kept: 'ours' }]);
+
+});
+
+test('ART-9: deleted-here but changed-there keeps the saved entry and says so; deleted-there stays deleted', () => {
+  const base = { 1: { hp: 3 }, 2: { hp: 3 } };
+  const latest = { 1: { hp: 9 } }; // 2 deleted there; 1 changed there
+  const ours = { 2: { hp: 3 } }; // 1 deleted here; 2 unchanged here
+  const r = mergeSection(latest, ours, base);
+  assert.deepEqual(r.value, { 1: { hp: 9 } }, '2 is deleted there; 1 deleted here but changed there is kept');
+  assert.deepEqual(r.conflicts, [{ key: '1', kept: 'theirs' }], 'deletion here vs change there is reported; deletion there vs unchanged here is not');
+
+  const changedThereDeletedHere = mergeSection({ 1: { hp: 9 } }, {}, { 1: { hp: 3 } });
+  assert.deepEqual(changedThereDeletedHere.value, { 1: { hp: 9 } }, 'the changed one is kept');
+  assert.deepEqual(changedThereDeletedHere.conflicts, [{ key: '1', kept: 'theirs' }]);
+
+  const changedHereDeletedThere = mergeSection({}, { 1: { hp: 7 } }, { 1: { hp: 3 } });
+  assert.deepEqual(changedHereDeletedThere.value, { 1: { hp: 7 } }, 'our newer edit is kept');
+  assert.deepEqual(changedHereDeletedThere.conflicts, [{ key: '1', kept: 'ours' }]);
+});
+
+test('ART-9: mergeSections leaves sections with no base whole and prefixes conflicts by section', () => {
+  const base = { foes: { 1: { hp: 1 } }, sprites: { tree: { frames: [['a']] } } };
+  const ours = { foes: { 1: { hp: 2 } }, sprites: { tree: { frames: [['b']] } }, scenery: { A9: { items: [] } } };
+  const latest = { foes: { 1: { hp: 3 }, 2: { hp: 1 } }, sprites: { tree: { frames: [['c']] } }, scenery: { A1: { items: [] } } };
+  const r = mergeSections(latest, ours, base);
+  assert.equal(r.sections.foes[1].hp, 2);
+  assert.equal(r.sections.foes[2].hp, 1, 'newer foe from the other editor kept');
+  assert.equal(r.sections.sprites.tree.frames[0][0], 'b');
+  assert.deepEqual(r.sections.scenery, { A9: { items: [] } }, 'a section without a base is still saved whole');
+  assert.deepEqual(r.conflicts, [
+    { section: 'foes', key: '1', kept: 'ours' },
+    { section: 'sprites', key: 'tree', kept: 'ours' },
+  ]);
+  assert.match(conflictText(r.conflicts), /enemy 1.*drawing tree/s);
+  assert.match(conflictText([{ section: 'foes', key: '2', kept: 'theirs' }]), /enemy 2.*changed in another editor/);
+  assert.equal(conflictText([]), '');
+});
+
+test('ART-9: the real two-editor race — Art editor saves stale foes after Enemies/Bosses saved newer ones', () => {
+  const enemies = { foes: { 1: { name: 'Old', hp: 3 } }, sprites: { mine: { palette: { a: '#ff0000' }, frames: [['aa']] } }, blocks: {}, reskins: {} };
+  const artBase = clone(enemies); // Art opened here
+  const latest = clone(enemies); // Enemies editor saved a new enemy meanwhile
+  latest.foes[2] = { name: 'New Foe', hp: 4 };
+  latest.foes[1].hp = 5;
+  const artOurs = clone(artBase); // Art edited its drawing only
+  artOurs.sprites.mine.palette.a = '#00ff00';
+  const merged = mergeSections(latest, artOurs, artBase);
+  assert.equal(merged.sections.foes[2].name, 'New Foe', 'the other editor\'s new enemy is not overwritten');
+  assert.equal(merged.sections.foes[1].hp, 5, 'the other editor\'s enemy edit is kept too');
+  assert.equal(merged.sections.sprites.mine.palette.a, '#00ff00', 'the Art editor\'s own edit is saved');
+  assert.deepEqual(merged.conflicts, [], 'nothing conflicted: different entries');
+
+  // If both changed the same enemy, the Art editor keeps its version and warns.
+  const both = clone(artBase); both.foes[1].hp = 9;
+  const conflict = mergeSections(latest, both, artBase);
+  assert.equal(conflict.sections.foes[1].hp, 9);
+  assert.equal(conflict.sections.foes[2].name, 'New Foe');
+  assert.deepEqual(conflict.conflicts, [{ section: 'foes', key: '1', kept: 'ours' }]);
+});
+
+test('ART-9: adoptSaved brings in saved entries while keeping edits made during the save; applyInPlace keeps entry objects', () => {
+  const sent = { foes: { 1: { hp: 1 }, 2: { hp: 1 } }, sprites: { a: { frames: [['a']] } } };
+  const saved = { foes: { 1: { hp: 2 }, 2: { hp: 1 }, 3: { hp: 1 } }, sprites: { a: { frames: [['b']] }, b: { frames: [['b']] } } };
+  const mine = { foes: { 1: { hp: 9 }, 2: { hp: 1 } }, sprites: { a: { frames: [['a']] } } };
+  const adopted = adoptSaved(mine, sent, saved);
+  assert.equal(adopted.foes[1].hp, 9, 'edited here while the save was in flight');
+  assert.equal(adopted.foes[3].hp, 1, 'added there while the save was in flight');
+  assert.equal(adopted.sprites.a.frames[0][0], 'b', 'changed there, untouched here');
+  assert.equal(adopted.sprites.b.frames[0][0], 'b', 'added there');
+  assert.equal(sameValue({ a: 1, b: [2, { c: 3, d: 4 }] }, { b: [2, { d: 4, c: 3 }], a: 1 }), true, 'object key order does not matter');
+
+  const data = { foes: { 1: { hp: 1 } }, sprites: { keep: { x: 1 }, gone: { x: 1 } }, scenery: { A9: { items: [] } } };
+  const keepRef = data.sprites.keep, sceneryRef = data.scenery;
+  applyInPlace(data, { foes: { 1: { hp: 1 } }, sprites: { keep: { x: 1 }, added: { x: 2 } }, scenery: { A9: { items: [] } } });
+  assert.equal(data.sprites.keep, keepRef, 'unchanged entry keeps the same object');
+  assert.equal(data.sprites.keep, keepRef, 'unchanged entry untouched');
+  assert.equal(data.scenery, sceneryRef, 'section object kept');
+  assert.equal(data.sprites.gone, undefined, 'deleted entry removed');
+  assert.deepEqual(data.sprites.added, { x: 2 }, 'new entry added');
+});
+
+test('ART-9: Art, Enemies and Boss editors save through the merged sectionSaver and saveSections accepts a base', () => {
+  const common = srcOf('editor/shared/common.js');
+  assert.match(common, /export async function saveSections\(sections, \{ check = false, editor = null, base = null \} = \{\}\)/, 'saveSections takes the base');
+  assert.match(common, /const merged = base \? mergeSections\(latest, clone\(sections\), base\)/, 'saveSections merges against the newest saved data');
+  assert.match(common, /export function sectionSaver\(names, get\)/, 'sectionSaver is shared');
+  assert.match(srcOf('editor/art/art.js'), /sectionSaver\(\['sprites', 'foes', 'blocks', 'reskins'\], \(\) => data\)/, 'Art editor merges its sections');
+  assert.match(srcOf('editor/art/art.js'), /const r = await saver\.save\(extra\)/, 'Art editor saves through its saver');
+  assert.match(srcOf('editor/enemies/enemies.js'), /sectionSaver\(\['foes'\], \(\) => data\)/, 'Enemies editor merges foes');
+  assert.match(srcOf('editor/enemies/enemies.js'), /const r = await saver\.save\(\)/, 'Enemies editor saves through its saver');
+  assert.match(srcOf('editor/bosses/bosses.js'), /sectionSaver\(\['foes'\], \(\) => data\)/, 'Boss editor merges foes');
+  assert.match(srcOf('editor/bosses/bosses.js'), /const r = await saver\.save\(\)/, 'Boss editor saves through its saver');
+});
