@@ -4,10 +4,12 @@
 // all room-sized canvases. Each cache used to carry its own independent 32 MiB
 // budget — four budgets, a 128 MiB ceiling, and nothing bounding the sum (a full
 // tour retained ~90 MB of heap). The caches now share one global budget on top of
-// their per-cache caps: 64 MiB in total. That still holds the largest room's whole
-// working set (B1 terrain+state+intake ≈ 38 MiB) plus its B2/B5 neighbours, so the
-// district backtracks R2-1/R3-2 fixed do not repaint, while a full tour cannot grow
-// the plate caches past the global cap however the four caches interleave.
+// their per-cache caps: 96 MiB in total. That holds the whole B1..B5 chain's
+// working set (measured ~72 MiB across terrain+state+intake: B1 alone ~38 MiB,
+// B2/B5 ~12 MiB each), so a chain walk and the backtrack to B1 stay cache hits
+// instead of repainting B1 in the door frame (R7-1: at 64 MiB the chain itself
+// evicted B1). A full tour still cannot grow the plate caches past the global
+// cap however the four caches interleave.
 //
 // Eviction is by a per-entry sequence number (set = newest, get promotes), so the
 // globally oldest plate goes first across caches, a re-set key is promoted instead
@@ -17,7 +19,7 @@
 import { canvasBytes } from '../../core/art.js';
 
 export const PLATE_PER_CACHE_BYTES = 32 * 1024 * 1024;
-export const PLATE_GLOBAL_BUDGET_BYTES = 64 * 1024 * 1024;
+export const PLATE_GLOBAL_BUDGET_BYTES = 96 * 1024 * 1024;
 export const PLATE_MAX_ENTRIES = 32;
 
 export function makePlateBudget(globalBytes = PLATE_GLOBAL_BUDGET_BYTES) {

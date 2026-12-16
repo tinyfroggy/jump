@@ -31,7 +31,8 @@ export const SCENES = Object.fromEntries(Object.entries(ROOM_ART).filter(([, m])
 // contrast variants of the largest room's terrain (~15 MB each). Entry count is a backstop
 // in case a canvas reports no size. The terrain/state caches share the one global Works
 // plate budget with the Astra intake/edge caches (js/works/art/plate-cache.js, R5-1), so
-// the four caches together stay under 64 MiB instead of four independent 32 MiB budgets.
+// the four caches together stay under the 96 MiB global budget instead of four
+// independent 32 MiB budgets (96 MiB holds the measured ~72 MiB B1..B5 chain, R7-1).
 export const PLATE_BUDGET_BYTES = PLATE_PER_CACHE_BYTES;
 const LOOK = {
   on: false, saved: null, hero: null,

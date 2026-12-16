@@ -28,9 +28,10 @@ const intakeRooms = new Set(['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B1
 // crossings ping-pong: repainting B1's light plate (1440x2720 = 14.94 MiB) on every
 // B1<->B2/B5 crossing (3.49 MiB each) cost ~20-30 ms on the door frame (R3-2). Both
 // light caches keep the 32 MiB per-cache budget that holds B1 + several neighbours,
-// and all four Works plate caches additionally share the 64 MiB global budget in
-// js/works/art/plate-cache.js (R5-1), which still holds B1's whole terrain+state+
-// light working set plus B2/B5. The edge-shadow plates are the same full-room
+// and all four Works plate caches additionally share the 96 MiB global budget in
+// js/works/art/plate-cache.js (R5-1, sized in R7-1), which holds the whole
+// B1..B5 chain's terrain+state+light working set (~72 MiB measured). The
+// edge-shadow plates are the same full-room
 // canvases, so they get the same budget (the old 8 MiB could not even hold B1's
 // plate plus any neighbour).
 const intakePlates = makePlateCache(worksPlateBudget);
