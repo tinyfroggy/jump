@@ -407,6 +407,7 @@ registerEnemyKind('charger', {
     }
     if (e.grabbed) { moveBody(world.level, e, dt); return; }
     if (e.state === 'patrol') {
+      e.turnT = Math.max(0, (e.turnT || 0) - dt);
       if (e.stunT > 0 || !e.grounded) e.vx = approach(e.vx, 0, 500 * dt);
       else {
         e.vx = approach(e.vx, e.dir * T.walk * (e.speedMul || 1), 400 * dt);
@@ -427,8 +428,15 @@ registerEnemyKind('charger', {
           // Advance means close on the noticed player: turn toward them (W7-1).
           // Behind, attack scores -20 and advance wins, but the pick was discarded
           // and patrol kept walking away forever; turning makes behind transient.
-          if (pick.action === 'advance') e.dir = Math.sign(dx) || e.dir;
-          go = pick.action === 'attack' && claimAttackToken(world, e, 'melee', T.windup + 2 + 0.6);
+          // Turning to face a threat takes a beat before it can wind up (turnT,
+          // like the bulwark's turn delay), so a player coming up behind gets the
+          // same readable windup as one in front instead of an instant charge.
+          if (pick.action === 'advance') {
+            const face = Math.sign(dx) || e.dir;
+            if (face !== e.dir) e.turnT = 0.45;
+            e.dir = face;
+          }
+          go = pick.action === 'attack' && !(e.turnT > 0) && claimAttackToken(world, e, 'melee', T.windup + 2 + 0.6);
         }
         if (go) {
           e.state = 'windup';
