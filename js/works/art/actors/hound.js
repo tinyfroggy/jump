@@ -349,4 +349,4 @@ FOES.wk_hound.dead = (g, e, world, t, { deadT }) => {
 };
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
-sheet('wk_hound', { group: 'foe', file: import.meta.url, hook: 'wk_hound', ...spriteSheet(houndSprite, STATE_FRAMES) });
+sheet('wk_hound', { group: 'foe', file: import.meta.url, hook: 'wk_hound', ...spriteSheet(houndSprite, STATE_FRAMES, { aliases: STATE_ALIAS }) });
