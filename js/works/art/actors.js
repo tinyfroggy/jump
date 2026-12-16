@@ -34,58 +34,49 @@
 //                                             false to let the B3 surveyor draw instead.
 //   HERO.death(g, world, h, t, freeze)        optional: the death freeze, t in [0, freeze); the
 //                                             player is otherwise hidden 0.04 s into it.
-// A module file key is the path from /js/works/art/actors/ on, so the stack text, import.meta.url
-// and sheet.file agree in Node (file://) and the browser (http://) alike.
-const fileKey = u => {
-  const s = String(u || '');
-  const i = s.indexOf('/js/works/art/actors/');
-  return i >= 0 ? s.slice(i) : s;
-};
-function callerKey() {
-  const stack = String(new Error().stack || '');
-  for (const line of stack.split('\n')) {
-    const m = line.match(/((?:file|https?):\/\/[^\s()]+?\/js\/works\/art\/actors\/[^\s():]+\.js)(?=:\d+(?::\d+)?)/);
-    if (m) return fileKey(m[1]);
-    const p = line.match(/([^\s()]*\/js\/works\/art\/actors\/[^\s():]+\.js)(?=:\d+(?::\d+)?)/);
-    if (p) return fileKey(p[1]);
-  }
-  return '';
-}
-
 // Actor modules register an init that paints/bakes their sprites. It runs on the first use of one
 // of the module's sheets or draw hooks, not all together on the first Works frame: that frame used
 // to bake every actor in the game (R-PLAY-1). Shared FRAMES projectile arrays are lazyFrames
 // proxies assigned at module load, so they need no init and bake one frame on first draw.
-const fileInits = new Map();
+//
+// The module key is passed explicitly by the module's registration lines (`onInit('salvager', fn)`
+// and `sheet(..., { init: 'salvager' })`) rather than read from import.meta.url or Error stacks:
+// both change in the single-file share bundle (esbuild inlines and minifies everything under one
+// page URL), which left the eight onInit-driven foes uninitialised there (R-PLAY-5).
+const moduleInits = new Map();
 const ensured = new Set();
 const readyHooks = [];
-function ensureFile(key) {
+function ensureInit(key) {
   if (!key || ensured.has(key)) return;
   ensured.add(key);
-  const list = fileInits.get(key);
+  const list = moduleInits.get(key);
   if (!list) return;
-  fileInits.delete(key);
+  moduleInits.delete(key);
   for (const fn of list) fn();
 }
 export function onActorsReady(fn) { if (ready) fn(); else readyHooks.push(fn); }
-export function onInit(fn) {
-  const key = callerKey();
-  const list = fileInits.get(key) || [];
+export function onInit(key, fn) {
+  if (typeof key !== 'string' || !key) throw new Error('onInit needs an explicit module key');
+  if (typeof fn !== 'function') throw new Error(`onInit("${key}") needs a function`);
+  const list = moduleInits.get(key) || [];
   list.push(fn);
-  fileInits.set(key, list);
-  if (ready) ensureFile(key);
+  moduleInits.set(key, list);
+  if (ready) ensureInit(key);
 }
 
 // The draw hooks are wrapped so reading a hook (FOES[kind], HERO.draw, ...), calling one, or
-// asking for a lazily-created property such as .dead first runs the module's init. Plain property
-// writes from the module (.anim, .dead) are stored without triggering anything.
+// asking for a lazily-created property such as .dead first runs the module's init. The hook id is
+// matched to the module key registered by the sheet that carries the same hook name. Plain
+// property writes from the module (.anim, .dead) are stored without triggering anything.
+const hookInitKeys = new Map();
+const ensureHook = name => { const key = hookInitKeys.get(name); if (key) ensureInit(key); };
 function hookTable() {
-  const wrap = (fn, key) => {
-    const invoke = function (...args) { ensureFile(key); return fn.apply(this, args); };
+  const wrap = (fn, name) => {
+    const invoke = function (...args) { ensureHook(name); return fn.apply(this, args); };
     return new Proxy(invoke, {
-      apply(t, thisArg, args) { ensureFile(key); return fn.apply(thisArg, args); },
+      apply(t, thisArg, args) { ensureHook(name); return fn.apply(thisArg, args); },
       get(t, prop, recv) {
-        if (!(prop in t)) ensureFile(key);
+        if (!(prop in t)) ensureHook(name);
         return Reflect.get(t, prop, recv);
       },
       set(t, prop, v) { t[prop] = v; return true; },
@@ -94,9 +85,8 @@ function hookTable() {
   const target = {};
   return new Proxy(target, {
     set(t, prop, value) {
-      const key = callerKey();
       if (typeof value === 'function') {
-        const wrapped = wrap(value, key);
+        const wrapped = wrap(value, prop);
         // Replacements in tests or tools may carry properties already (e.g. .warning / .anim);
         // preserve them on the wrapper.
         for (const k of Object.keys(value)) wrapped[k] = value[k];
@@ -125,10 +115,12 @@ export const actorsReady = () => ready;
 // SHEETS: every actor module also registers the sprite sheets it bakes, for the art tools
 // (tools/works/art/sprite-sheet.mjs, the jump-enemy-art exporter, tools/works/reel.mjs, the lint
 // test). The game never reads them. One entry per drawn thing:
-//   sheet(id, { group, file, hook, states, frame })
+//   sheet(id, { group, file, hook, states, frame, init? })
 //     group   'foe' | 'boss' | 'hero' | 'npc' | 'prop' | 'trap' | 'shot'
-//     file    import.meta.url of the module that draws it
+//     file    import.meta.url of the module that draws it (metadata for the art tools)
 //     hook    the FOES/BOSSES/PROPS/FRAMES key it draws ('wk_carrier', 'weighmaster', 'npc', ...)
+//     init?   explicit module key (matching onInit(key, fn)) this sheet's frame/warmExtra and
+//             hook id depend on; runs the module's init before first use. No path/stack guessing.
 //     states  { state: frameCount }, in play order
 //     frame   (state, i) => canvas, valid after initActors()
 //     anchor? { x, y, base: 'feet'|'center', dx?, dy?, drawScale? } where the body sits
@@ -137,8 +129,9 @@ export const actorsReady = () => ready;
 export const SHEETS = {};
 export function sheet(id, spec) {
   if (SHEETS[id]) throw new Error(`sheet "${id}" is registered twice`);
-  const key = fileKey(spec.file);
-  const wrapped = fn => typeof fn === 'function' ? (...args) => { ensureFile(key); return fn(...args); } : fn;
+  const key = typeof spec.init === 'string' ? spec.init : '';
+  if (key) for (const hook of String(spec.hook || '').split(/\s+/).filter(Boolean)) hookInitKeys.set(hook, key);
+  const wrapped = fn => typeof fn === 'function' ? (...args) => { ensureInit(key); return fn(...args); } : fn;
   const out = { id, ...spec, frame: wrapped(spec.frame) };
   if (out.warmExtra) out.warmExtra = wrapped(out.warmExtra);
   SHEETS[id] = Object.freeze(out);
@@ -180,10 +173,13 @@ export function warmSheet(id) {
   return true;
 }
 // Advance sheet `id` in idle time: stop when either the deadline or the optional real-time
-// budget (ms) runs out, and after one job in a timed-out (forced) pass so a busy page still makes
-// progress without a long stall. Returns true once the whole sheet is baked. A slice always
-// bakes at least one job when there is one left, so a zero/negative remaining budget still makes
-// progress and a huge sheet advances one frame per idle pass instead of baking whole in one frame.
+// budget (ms) runs out. A timed-out (forced) callback gets no idle time but still uses the same
+// small real-time budget (or a default 8 ms slice without an explicit budget), so a busy page
+// advances several frame jobs per timeout instead of one (R-PLAY-6). Returns true once the
+// whole sheet is baked. A slice always bakes at least one job when there is one left, so a
+// zero/negative remaining budget still makes progress and a huge sheet advances in slices
+// instead of baking whole in one frame.
+const FORCED_SLICE_MS = 8;
 export function warmSheetSlice(id, deadline = null, budgetMs = Infinity) {
   const sh = SHEETS[id];
   if (!sh || warmed.has(id)) return true;
@@ -191,18 +187,19 @@ export function warmSheetSlice(id, deadline = null, budgetMs = Infinity) {
   if (!p) { p = { jobs: jobsFor(sh), k: 0 }; pending.set(id, p); }
   let ran = 0;
   const t0 = performance.now();
+  const budget = Number.isFinite(budgetMs) ? budgetMs : (deadline && deadline.didTimeout ? FORCED_SLICE_MS : Infinity);
   while (p.k < p.jobs.length) {
     if (ran > 0) {
-      // With an explicit real-time budget, use it rather than trusting deadline.timeRemaining():
+      // With a real-time budget, use it rather than trusting deadline.timeRemaining():
       // Chrome hands out tiny/zero idle remainders between animation frames, which used to stop
-      // warming after one frame per pass. Without a budget, keep the old deadline behaviour.
-      if (Number.isFinite(budgetMs)) { if (performance.now() - t0 >= budgetMs) break; }
+      // warming after one frame per pass. Without a budget and without a timed-out deadline,
+      // keep the old deadline behaviour.
+      if (Number.isFinite(budget)) { if (performance.now() - t0 >= budget) break; }
       else if (deadline && !deadline.didTimeout && typeof deadline.timeRemaining === 'function' && deadline.timeRemaining() <= 0) break;
     }
     const { state, i } = p.jobs[p.k++];
     runJob(sh, state, i);
     ran++;
-    if (deadline && deadline.didTimeout) break;
   }
   if (p.k >= p.jobs.length) { pending.delete(id); warmed.add(id); return true; }
   return false;

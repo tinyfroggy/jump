@@ -57,13 +57,13 @@ FOES.wk_tracker = (g, e, world, t, life) => {
   const p = trackerSheetPose(e, world);
   return show(g, frames, p.state === 'hit' ? 0 : trackerIndex(p), e, e.y + e.h / 2, 22, life);
 };
-onInit(() => {
+onInit('tracker', () => {
   frames = poses(17, ear);
   FOES.wk_tracker.dead = remains(frames[0], 22);
 });
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
-sheet('wk_tracker', { group: 'foe', file: import.meta.url, hook: 'wk_tracker', ...listSheet(() => frames, { idle: span(0, 7), chase: span(8, 15), shut: [16], hit: ['hit'] }, { anchor: { x: 24, y: 22, base: 'center' } }) });
+sheet('wk_tracker', { group: 'foe', init: 'tracker', file: import.meta.url, hook: 'wk_tracker', ...listSheet(() => frames, { idle: span(0, 7), chase: span(8, 15), shut: [16], hit: ['hit'] }, { anchor: { x: 24, y: 22, base: 'center' } }) });
 
 // Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
 registerActorPose('wk_tracker', (e, world) => trackerSheetPose(e, world));

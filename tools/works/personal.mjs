@@ -42,7 +42,12 @@ import { execFileSync } from 'node:child_process';
 // quoted local part (which may hold spaces), and underscores in domain
 // labels all name the same personal address. An ASCII-only class matched
 // only a suffix of such an address and left the rest behind when scrubbing.
-const EMAIL = String.raw`(?:[\p{L}\p{M}\p{N}._%+~\-]+(?:['\u2019][\p{L}\p{M}\p{N}._%+~\-]+)*|"[^"\r\n]+")@[\p{L}\p{M}\p{N}_\-]+(?:\.[\p{L}\p{M}\p{N}_\-]+)*\.[\p{L}\p{M}\p{N}]{2,}`;
+//
+// The final label must hold at least one letter: audio score velocity tokens
+// put digits before and after the at-sign (for example 8@0.55), and a
+// numeric-only TLD is not a real address. Without this, scrubPersonal and
+// isPersonalLine rewrote and flagged the game's own score data (R-PLAY-4).
+const EMAIL = String.raw`(?:[\p{L}\p{M}\p{N}._%+~\-]+(?:['\u2019][\p{L}\p{M}\p{N}._%+~\-]+)*|"[^"\r\n]+")@[\p{L}\p{M}\p{N}_\-]+(?:\.[\p{L}\p{M}\p{N}_\-]+)*\.(?=[\p{L}\p{M}\p{N}_\-]*\p{L})[\p{L}\p{M}\p{N}_\-]{2,}`;
 export const EMAIL_RE = new RegExp(EMAIL, 'u');
 // Case-insensitive with repeated slashes: an upper-case home segment or a
 // doubled slash names the same home path (D4-6). No literal example path in

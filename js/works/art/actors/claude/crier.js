@@ -59,7 +59,7 @@ function conduit(o) {
 }
 
 let C = null;
-onInit(() => {
+onInit('crier', () => {
   C = { f: [], hurt: null };
   for (let m = 0; m < 4; m++) for (const h of [0, 1]) for (let bub = 0; bub < 6; bub++) C.f[m * 12 + h * 6 + bub] = conduit({ m, h, bub }).canvas();
   C.hurt = flashed(conduit({ m: 2, h: 1, bub: 5 })).canvas();
@@ -90,7 +90,7 @@ FOES.wk_crier = (g, e, world, t) => {
 
 // The sprite sheet for the art tools (SHEETS in ../../actors.js).
 // C.f[m * 12 + h * 6 + bub]: mouth m 0-3, head h 0-1, bubbles 0-5.
-sheet('wk_crier', { group: 'foe', file: import.meta.url, hook: 'wk_crier', ...listSheet(() => C && [...C.f, C.hurt], { all: span(0, CRIER_CALL_FRAMES - 1), call: [0, 12, 24, 36], warn: [6, 18, 30, 42], bubble: span(0, 5), hurt: [48] }, { anchor: { x: 14, y: 35, base: 'feet' } }) });
+sheet('wk_crier', { group: 'foe', init: 'crier', file: import.meta.url, hook: 'wk_crier', ...listSheet(() => C && [...C.f, C.hurt], { all: span(0, CRIER_CALL_FRAMES - 1), call: [0, 12, 24, 36], warn: [6, 18, 30, 42], bubble: span(0, 5), hurt: [48] }, { anchor: { x: 14, y: 35, base: 'feet' } }) });
 
 // Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
 registerActorPose('wk_crier', (e) => crierPose(e));

@@ -1,0 +1,183 @@
+// R-PLAY-4: the share-build scrubber and the editor's share-file stripper must remove only
+// real e-mails and home paths. Audio score velocity tokens put digits before and after the
+// at-sign (for example 8@0.55); the old e-mail regex matched them, so every packed JUMP.html had its score rewritten
+// to [email] and crashed before the title screen. These tests exercise the real game source, the
+// editor share stripper, and a real packed build (byte-identical to an unscrubbed build, and it
+// boots to the title and into A2 in Chromium when PLAYWRIGHT_CORE is set).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { scrubPersonal, isPersonalLine } from '../../tools/works/personal.mjs';
+import { stripPersonal } from '../../editor/shared/share.js';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+
+const walk = d => readdirSync(d).flatMap(n => {
+  const f = join(d, n);
+  return statSync(f).isDirectory() ? walk(f) : [f];
+});
+
+test('R-PLAY-4: personal scrubbers keep audio score velocity tokens and leave game code unchanged', () => {
+  const score = readFileSync(join(ROOT, 'js/works/audio/score.js'), 'utf8');
+  const tokens = [...score.matchAll(/[A-G][#b]?\d+(?:\+[A-G][#b]?\d+)*:\d+@0\.\d+/g)].map(m => m[0]);
+  assert.ok(tokens.length > 50, `score has velocity tokens to protect (${tokens.length})`);
+  for (const tok of tokens) {
+    assert.equal(isPersonalLine(tok), false, `not personal line: ${tok}`);
+    assert.equal(scrubPersonal(tok), tok, `scrubPersonal keeps token: ${tok}`);
+  }
+  assert.equal(isPersonalLine('D3+F3+A3:8@0.55'), false, 'a score token is not an e-mail');
+  assert.equal(scrubPersonal("['base','reed','D3+F3+A3:8@0.55']"), "['base','reed','D3+F3+A3:8@0.55']");
+  assert.equal(scrubPersonal(score), score, 'scrubPersonal changes nothing in the whole score file');
+  // Every game source file is byte-identical after the scrubber (nothing in game code/data is personal).
+  for (const f of walk(join(ROOT, 'js'))) {
+    const text = readFileSync(f, 'utf8');
+    assert.equal(scrubPersonal(text), text, `scrubPersonal leaves ${f.slice(ROOT.length + 1)} byte-identical`);
+  }
+  // Real addresses are still personal and still scrubbed.
+  assert.equal(isPersonalLine('contact alice@example.com for details'), true);
+  assert.equal(scrubPersonal('alice@example.com'), '[email]');
+  assert.equal(scrubPersonal('josé@example.org'), '[email]');
+  // The editor share-file stripper uses the same address shape; keep score-like data tokens there too.
+  assert.equal(stripPersonal('tempo 8@0.55'), 'tempo 8@0.55', 'share stripper keeps score velocity tokens');
+  assert.equal(stripPersonal('8@0.55 10@0.45'), '8@0.55 10@0.45');
+  assert.equal(stripPersonal('by bob@example.com'), 'by', 'share stripper still removes real addresses');
+});
+
+function findEsbuild() {
+  const home = homedir();
+  const candidates = [process.env.JUMP_ESBUILD, join(home, 'node_modules/.bin/esbuild'), 'esbuild'].filter(Boolean);
+  const cache = join(home, '.bun/install/cache');
+  if (existsSync(cache)) {
+    try {
+      for (const a of readdirSync(cache)) {
+        const pa = join(cache, a);
+        let st;
+        try { st = statSync(pa); } catch { continue; }
+        if (!st.isDirectory()) continue;
+        if (a.startsWith('@')) {
+          for (const b of readdirSync(pa)) candidates.push(join(pa, b, 'bin/esbuild'));
+        } else {
+          candidates.push(join(pa, 'bin/esbuild'));
+        }
+      }
+    } catch { /* no readable bun cache */ }
+  }
+  for (const c of candidates) {
+    try {
+      const r = spawnSync(c, ['--version'], { encoding: 'utf8' });
+      if (r.status === 0) return c;
+    } catch { /* try next */ }
+  }
+  return null;
+}
+
+function cloneHead() {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-pack-share-'));
+  const repo = join(dir, 'repo');
+  execFileSync('git', ['clone', '-q', '--no-local', ROOT, repo], { encoding: 'utf8' });
+  // Pack with this working tree's packer/personal module, not a stale committed copy.
+  cpSync(join(ROOT, 'tools/pack-windows.mjs'), join(repo, 'tools/pack-windows.mjs'));
+  cpSync(join(ROOT, 'tools/works/personal.mjs'), join(repo, 'tools/works/personal.mjs'));
+  return { dir, repo, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+function pack(repo, esbuild) {
+  execFileSync(process.execPath, ['tools/pack-windows.mjs', 'HEAD', '--esbuild', esbuild], {
+    cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000,
+  });
+  const share = join(repo, 'dist/share');
+  const built = readdirSync(share).find(n => n.startsWith('JUMP-') && existsSync(join(share, n, 'JUMP.html')));
+  assert.ok(built, `pack output exists (${readdirSync(share).join(', ')})`);
+  const dir = join(share, built);
+  return { dir, html: readFileSync(join(dir, 'JUMP.html'), 'utf8') };
+}
+
+test('R-PLAY-4: the packed JUMP.html is byte-identical to an unscrubbed build (no game code or data changed)', t => {
+  const esbuild = findEsbuild();
+  if (!esbuild) { t.skip('esbuild not found (set JUMP_ESBUILD or install esbuild)'); return; }
+  const fx = cloneHead();
+  try {
+    const scrubbed = pack(fx.repo, esbuild);
+    assert.match(scrubbed.html, /D3\+F3\+A3:8@0\.55/, 'packed score keeps its velocity tokens');
+    assert.doesNotMatch(scrubbed.html, /D3\+F3\+A3:\[email\]/);
+    assert.equal((scrubbed.html.match(/\[email\]/g) || []).length, 0, 'no [email] replacements in the packed build');
+    // Pack a second time with scrubPersonal made an identity function: if the real scrubber only
+    // removes personal spans (and the game has none), the two JUMP.html files are byte-identical.
+    writeFileSync(join(fx.repo, 'tools/works/personal.mjs'), 'export function scrubPersonal(text) { return String(text); }\n');
+    const clean = pack(fx.repo, esbuild);
+    assert.equal(scrubbed.html.length, clean.html.length, 'same packed HTML length');
+    assert.equal(scrubbed.html, clean.html, 'packed game code and data are byte-identical outside scrubbed personal spans');
+  } finally { fx.cleanup(); }
+});
+
+async function sampleCanvas(page) {
+  return page.evaluate(() => {
+    const c = document.getElementById('screen');
+    if (!c) return 0;
+    const g = c.getContext('2d');
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    let sum = 0;
+    for (let i = 0; i < d.length; i += 4 * 97) sum += d[i] + d[i + 1] + d[i + 2];
+    return sum;
+  });
+}
+
+test('R-PLAY-4: the packed JUMP.html boots to the title and into A2 in Chromium', { timeout: 120000 }, async t => {
+  if (!process.env.PLAYWRIGHT_CORE) { t.skip('PLAYWRIGHT_CORE not set'); return; }
+  const esbuild = findEsbuild();
+  if (!esbuild) { t.skip('esbuild not found (set JUMP_ESBUILD or install esbuild)'); return; }
+  const fx = cloneHead();
+  let browser = null;
+  try {
+    const { dir, html } = pack(fx.repo, esbuild);
+    assert.match(html, /D3\+F3\+A3:8@0\.55/);
+    const fileUrl = pathToFileURL(join(dir, 'JUMP.html')).href;
+    const PW = process.env.PLAYWRIGHT_CORE;
+    const { chromium } = await import(PW.startsWith('/') ? join(PW, 'index.mjs') : PW);
+    browser = await chromium.launch();
+    const errors = [];
+    const open = async url => {
+      const page = await browser.newPage({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });
+      page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
+      page.on('console', m => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
+      await page.goto(url);
+      return page;
+    };
+    // Title screen (no URL query).
+    const titlePage = await open(fileUrl);
+    await titlePage.waitForFunction(() => window.JUMP && window.JUMP.world && window.JUMP.menu, null, { timeout: 15000 });
+    await titlePage.waitForTimeout(500);
+    const title = await titlePage.evaluate(() => ({
+      hasJump: !!window.JUMP,
+      open: window.JUMP.menu.open,
+      screen: window.JUMP.menu.screen,
+    }));
+    assert.equal(title.hasJump, true, 'window.JUMP exists on the title screen');
+    assert.equal(title.open, true, 'the title menu is open');
+    assert.equal(title.screen, 'title', 'the title screen is showing');
+    assert.ok(await sampleCanvas(titlePage) > 0, 'the title screen drew pixels');
+    await titlePage.close();
+    // Into A2 (the room that was black when actor init failed).
+    const roomPage = await open(`${fileUrl}?works=new&noscene&room=A2`);
+    await roomPage.waitForFunction(() => window.JUMP && window.JUMP.world && window.JUMP.world.works && window.JUMP.world.works.roomId === 'A2', null, { timeout: 15000 });
+    await roomPage.waitForTimeout(800);
+    const state = await roomPage.evaluate(() => ({
+      room: window.JUMP.world.works.roomId,
+      foes: (window.JUMP.world.enemies || []).length,
+      lastError: localStorage.getItem('jump-mv:lastError'),
+    }));
+    assert.equal(state.room, 'A2', 'entered A2');
+    assert.ok(state.foes >= 1, `A2 has its foes (${state.foes})`);
+    assert.equal(state.lastError, null, `no frame error stored: ${state.lastError}`);
+    assert.ok(await sampleCanvas(roomPage) > 1000, 'A2 drew its room and actors');
+    await roomPage.close();
+    assert.deepEqual(errors, [], `no page or console errors in the packed build:\n${errors.join('\n')}`);
+  } finally {
+    if (browser) await browser.close();
+    fx.cleanup();
+  }
+});

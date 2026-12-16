@@ -43,13 +43,13 @@ FOES.wk_choir = (g, e, world, t, life) => {
   const p = choirPose(e, world);
   return show(g, frames, p.state === 'hit' ? 0 : choirIndex(p), e, e.y + e.h, 30, life);
 };
-onInit(() => {
+onInit('choir', () => {
   frames = poses(12, procession);
   FOES.wk_choir.dead = remains(frames[0], 21);
 });
 
 // The sprite sheet for the art tools (SHEETS in ../actors.js).
-sheet('wk_choir', { group: 'foe', file: import.meta.url, hook: 'wk_choir', ...listSheet(() => frames, { advance: span(0, 7), look: [8, 9], clang: [10], yank: [11], hit: ['hit'] }) });
+sheet('wk_choir', { group: 'foe', init: 'choir', file: import.meta.url, hook: 'wk_choir', ...listSheet(() => frames, { advance: span(0, 7), look: [8, 9], clang: [10], yank: [11], hit: ['hit'] }) });
 
 // Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
 registerActorPose('wk_choir', (e, world) => choirPose(e, world));
