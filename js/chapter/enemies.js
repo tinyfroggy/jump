@@ -398,6 +398,13 @@ registerEnemyKind('charger', {
   update(world, e, dt) {
     const T = FOES.charger, p = world.player, c = center(e), pc = center(p);
     e.stateT -= dt;
+    // A Hook grab or a hook-drop stun stops a poised charger (W7-4): windup and
+    // charge are called off open, as on the Works salvager, instead of the timers
+    // running on and the charge resuming at full speed through the player.
+    if ((e.grabbed || e.stunT > 0) && (e.state === 'windup' || e.state === 'charge')) {
+      e.state = 'patrol'; e.stateT = 0;
+      if (world.works) releaseAttackToken(world, e);
+    }
     if (e.grabbed) { moveBody(world.level, e, dt); return; }
     if (e.state === 'patrol') {
       if (e.stunT > 0 || !e.grounded) e.vx = approach(e.vx, 0, 500 * dt);

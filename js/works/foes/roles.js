@@ -156,5 +156,7 @@ export function foeHurts(e) {
   const base = BASE[e.kind] || (enemyKindDef(e.kind) || {}).base;
   if (!base || base === 'pod') return false;
   if (base === 'charger' && e.state === 'stunned') return false;
+  // A grabbed or drop-stunned piston is stopped, not a contact threat (W7-4).
+  if (base === 'charger' && (e.grabbed || e.stunT > 0)) return false;
   return true;
 }
