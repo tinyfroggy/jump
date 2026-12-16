@@ -68,9 +68,15 @@ const CRUMBLE_KIND = 3, GATE_KIND = 8;
 // on every room entry) starts uncached.
 const sigCache = new WeakMap();
 function brokenKeyOf(level) {
+  // Index + position per broken wall, mirroring exactly what the hash mixes below
+  // (R7-5 sibling): indices alone let a replaced wall list with the same broken
+  // indices validate as unchanged though the hashed c/r differ.
   let s = '';
   const cracked = level.cracked || [];
-  for (let i = 0; i < cracked.length; i++) if (cracked[i] && cracked[i].broken) s += i + ',';
+  for (let i = 0; i < cracked.length; i++) {
+    const w = cracked[i];
+    if (w && w.broken) s += i + ',' + (w.c || 0) + ',' + (w.r || 0) + ';';
+  }
   return s;
 }
 function solidKeyOf(level, cells) {

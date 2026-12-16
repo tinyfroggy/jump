@@ -71,6 +71,13 @@ test('R7-5: full gridSignature changes on a gatesOpen flip alone', () => {
   assert.notEqual(gridSignature(level), closed, 'full mode mixes gatesOpen too, not only gate-cell solid flags');
 });
 
+test('R7-5 sibling: signature validation keys broken-wall positions, not only list indices', () => {
+  const level = mkLevel({ cracked: [{ c: 3, r: 2, broken: true }] });
+  const before = richGrid(level).sig;
+  level.cracked = [{ c: 1, r: 1, broken: true }]; // same broken indices, different wall
+  assert.notEqual(richGrid(level).sig, before, 'the hash mixes broken-wall c/r, so the validation key must too');
+});
+
 test('R7-5 sibling: painted signature still ignores unpainted crumble flips (R2-6 optimization preserved)', () => {
   const level = mkLevel();
   const up = richGrid(level).sig;
