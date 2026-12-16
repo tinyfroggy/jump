@@ -4,18 +4,13 @@
 // pixel-verified Art Editor import instead of failing on palette overflow.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { loadCast, allSheets } from '../../tools/works/art/cast.mjs';
 import { installDom } from '../../tools/works/art/pixel-canvas.mjs';
 import { decodePng } from '../../tools/works/art/png.mjs';
-import { exportState } from '../../.agents/skills/jump-enemy-art/scripts/export.mjs';
-
-const ROOT = fileURLToPath(new URL('../..', import.meta.url));
-const CLI = join(ROOT, '.agents/skills/jump-enemy-art/scripts/export.mjs');
+import { exportState, run as runExport } from '../../.agents/skills/jump-enemy-art/scripts/export.mjs';
 
 test('enemy export: every sheet and state exports within 62 colours, merging overflow (R-DEVX-3)', async () => {
   const cast = await loadCast();
@@ -37,13 +32,14 @@ test('enemy export: every sheet and state exports within 62 colours, merging ove
   assert.equal(matronThread.merged, 2, 'matron thread reports its two merged colours');
 });
 
-test('enemy export: matron exports from the CLI with a valid JSON + PNGs (R-DEVX-3)', () => {
+test('enemy export: matron exports as a valid JSON + PNGs and reports the merge (R-DEVX-3)', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'jump-export-matron-'));
   try {
-    const r = spawnSync(process.execPath, [CLI, 'matron', '--out', dir], { cwd: ROOT, encoding: 'utf8', timeout: 120000 });
-    assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
-    assert.match(r.stdout, /40 frames verified \(5 sprites\)/);
-    assert.match(r.stdout, /merged into nearest/);
+    const r = await runExport(['matron', '--out', dir]);
+    assert.equal(r.code, 0, r.error || 'matron export failed');
+    assert.equal(r.frames, 40);
+    assert.equal(r.sprites, 5);
+    assert.equal(r.mergedColours, 4, 'two merged colours in each overflowing state are reported');
     const files = readdirSync(dir);
     assert.ok(files.includes('matron.json'));
     assert.ok(files.includes('thread0.png'));

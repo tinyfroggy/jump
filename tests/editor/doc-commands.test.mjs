@@ -8,6 +8,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { run as runExport } from '../../.agents/skills/jump-enemy-art/scripts/export.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const read = rel => readFileSync(join(ROOT, rel), 'utf8');
@@ -16,8 +17,12 @@ const run = (args, label) => {
   assert.equal(r.status, 0, `${label} must run:\n${r.stdout}${r.stderr}`);
   return r;
 };
+const runExportCmd = async (args, label) => {
+  const r = await runExport(args);
+  assert.equal(r.code, 0, `${label} must run: ${r.error || ''}`);
+};
 
-test('docs: every documented art-tool example command runs (R-DEVX-2)', () => {
+test('docs: every documented art-tool example command runs (R-DEVX-2)', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'jump-doc-cmds-'));
   try {
     // export.mjs header examples (skip the usage line with <placeholders>).
@@ -26,24 +31,24 @@ test('docs: every documented art-tool example command runs (R-DEVX-2)', () => {
     const headerCmds = [...header.matchAll(/\/\/\s+(node \.agents\/skills\/jump-enemy-art\/scripts\/export\.mjs [^\n]+)/g)]
       .map(m => m[1].replace(/\s+\(.*$/, '').trim()).filter(c => !c.includes('<'));
     assert.ok(headerCmds.length >= 1, 'export.mjs header documents a runnable example');
-    headerCmds.forEach((cmd, i) => {
-      const [bin, ...args] = cmd.split(/\s+/);
+    for (const [i, cmd] of headerCmds.entries()) {
+      const [bin, script, ...args] = cmd.split(/\s+/);
       assert.equal(bin, 'node');
-      run([...args, '--out', join(dir, `header-${i}`)], `export.mjs header example: ${cmd}`);
-    });
+      assert.equal(script, '.agents/skills/jump-enemy-art/scripts/export.mjs');
+      await runExportCmd([...args, '--out', join(dir, `header-${i}`)], `export.mjs header example: ${cmd}`);
+    }
 
     // The drawing workshop reference-frame block.
     const workshop = read('.agents/skills/jump-enemy-art/references/workshop.md');
     const block = /## Reproduce the reference frames[\s\S]*?```sh\n([\s\S]*?)```/.exec(workshop);
     assert.ok(block, 'workshop.md has the reference-frame command block');
-    const p = '.agents/skills/jump-enemy-art/scripts/export.mjs';
     const wsCmds = block[1].split('\n').map(l => /^node "\$p"\s+(.*?)(?:\s+#.*)?$/.exec(l.trim()))
       .filter(Boolean).map(m => m[1].trim());
     assert.ok(wsCmds.length >= 4, 'workshop examples were extracted');
-    wsCmds.forEach((args, i) => {
+    for (const [i, args] of wsCmds.entries()) {
       const list = args.split(/\s+/);
-      run([p, ...list, '--out', join(dir, `ws-${i}`)], `workshop example: node "$p" ${args}`);
-    });
+      await runExportCmd([...list, '--out', join(dir, `ws-${i}`)], `workshop example: node "$p" ${args}`);
+    }
 
     // Inline tool examples in tools/README.md.
     const idx = read('tools/README.md');
