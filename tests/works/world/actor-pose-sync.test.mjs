@@ -15,7 +15,7 @@ import { salvagerSheetPose } from '../../../js/works/art/actors/salvager.js';
 import { trackerSheetPose } from '../../../js/works/art/actors/tracker.js';
 import { choirPose } from '../../../js/works/art/actors/choir.js';
 import { carrierPose } from '../../../js/works/art/actors/carrier.js';
-import { pistonSheetPose } from '../../../js/works/art/actors/piston.js';
+import { pistonSheetPose, pistonPose } from '../../../js/works/art/actors/piston.js';
 import { revenantSheetPose } from '../../../js/works/art/actors/revenant.js';
 import { hangedPose } from '../../../js/works/art/actors/claude/hanged.js';
 import { flayerPose } from '../../../js/works/art/actors/claude/flayer.js';
@@ -145,7 +145,7 @@ test('tracker hit flash uses the drawn hit silhouette; Reduce Flashes keeps the 
 });
 
 test('live tuning and Reduce Motion move the foe drawing and its hitbox together (R-ANIM-4, R-ART-ACTORS-6)', () => {
-  const savedRM = ENV_OPTS.reduceMotion, savedWind = EXTRA.censer.windup, savedCrouch = EXTRA.hound.crouch;
+  const savedRM = ENV_OPTS.reduceMotion, savedRF = ENV_OPTS.reduceFlashes, savedWind = EXTRA.censer.windup, savedCrouch = EXTRA.hound.crouch;
   try {
     ENV_OPTS.reduceMotion = false;
     EXTRA.censer.windup = 0.11;
@@ -153,6 +153,17 @@ test('live tuning and Reduce Motion move the foe drawing and its hitbox together
     const cf = censerPose(e);
     assert.deepEqual(cf, { state: 'windup', frame: 7 });
     assert.equal(keyBoxes(hurtBoxes(e, { t: 0 })), keyBoxes(placeRects(sheetHurtBoxes('wk_censer', 'windup', 7), 113, 138, 52, 92, false)));
+    ENV_OPTS.reduceMotion = true;
+    // Piston wind-up: Reduce Flashes holds frame 4 (r3) and the hurtbox follows the drawn frame.
+    for (const [rf, wantFrame] of [[false, 5], [true, 4]]) {
+      ENV_OPTS.reduceFlashes = rf; ENV_OPTS.reduceMotion = false;
+      const pe = { kind: 'wk_piston', x: 100, y: 100, w: 16, h: 12, state: 'windup', animT: 0.072, hurtT: 0, stunT: 0, grounded: true, vx: 0, vy: 0, dir: 1, sm: null };
+      assert.equal(pistonPose(pe), wantFrame, `Piston wind-up drawn frame (reduceFlashes=${rf})`);
+      const ps = pistonSheetPose(pe, {});
+      assert.deepEqual(ps, { state: 'windup', frame: wantFrame - 4 });
+      assert.equal(keyBoxes(hurtBoxes(pe, { t: 0 })), keyBoxes(placeRects(sheetHurtBoxes('wk_piston', ps.state, ps.frame), 108, 112, 31, 50, false)));
+    }
+    ENV_OPTS.reduceFlashes = false;
     ENV_OPTS.reduceMotion = true;
     e = { kind: 'wk_hound', x: 100, y: 100, w: 30, h: 22, state: 'crouch', t: 0.3, animT: 0.4, hurtT: 0, stunT: 0, grabbed: false, grounded: true, vx: 0, vy: 0, dir: 1 };
     const hf = houndPose(e, true);
@@ -165,7 +176,7 @@ test('live tuning and Reduce Motion move the foe drawing and its hitbox together
     e = { kind: 'wk_pallbearer', x: 100, y: 100, w: 44, h: 40, state: 'rest', t: 0, animT: 0.4, hurtT: 0.2, stunT: 0, dir: 1, pb: { state: 'rest', t: 0.2 } };
     assert.deepEqual(pallbearerPose(e), { state: 'cry', frame: 3 });
     assert.equal(keyBoxes(hurtBoxes(e, { t: 0 })), keyBoxes(placeRects(sheetHurtBoxes('wk_pallbearer', 'cry', 3), 122, 140, 60, 100, false)));
-  } finally { ENV_OPTS.reduceMotion = savedRM; EXTRA.censer.windup = savedWind; EXTRA.hound.crouch = savedCrouch; }
+  } finally { ENV_OPTS.reduceMotion = savedRM; ENV_OPTS.reduceFlashes = savedRF; EXTRA.censer.windup = savedWind; EXTRA.hound.crouch = savedCrouch; }
 });
 
 test('Cantor note gap follows EXTRA.cantor.chant (R-ANIM-4)', () => {
