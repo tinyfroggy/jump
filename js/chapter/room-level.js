@@ -72,6 +72,10 @@ export class RoomLevel extends Level {
     return this.kind[r * this.cols + c];
   }
 
+  isOnewayTile(c, r) {
+    return this.kindAt(c, r) === T.ONEWAY;
+  }
+
   // --- one-way planks ---------------------------------------------------------------------
   // Lands a body moving down whose feet crossed a plank top this step. Returns true if landed.
   // Under flipped gravity (gravSign -1, the Gravity Bell) the mirror holds: a body moving

@@ -1,4 +1,4 @@
-import { MOVE, STEP, MAX_SPEED } from '../config.js';
+import { MOVE, STEP, MAX_SPEED, TILE } from '../config.js';
 import { MACHINEGUN as TUNING } from '../tuning.js';
 import { approach, norm, rand } from '../core/math.js';
 import { play } from '../core/audio.js';
@@ -27,11 +27,39 @@ export function downness(aimY) {
 // stops or the magazine runs dry.
 // Clearance (px) from the feet straight down to the first solid, or Infinity beyond `range`.
 // A ray starting inside a solid is ignored, and each ray stops at the first solid, so the
-// effect never sees terrain through a floor or a wall.
+// effect never sees terrain through a floor or a wall. One-way planks count as ground
+// from the gravity side too (P7-2): their top below the feet (normal gravity) or their
+// underside above the head (flipped) is a landing surface, so the nearer of the solid
+// raycast and the first plank in range is the clearance. A plank the feet/head are
+// already inside or past gives a negative distance and is skipped, exactly as a body
+// falling through it is not landed by it.
+function plankClearanceBelow(level, x, feet, range) {
+  if (!level.oneways || typeof level.isOnewayTile !== 'function') return Infinity;
+  const c = Math.floor(x / TILE);
+  for (let r = Math.floor(feet / TILE) - 1; r <= Math.floor((feet + range) / TILE) + 1; r++) {
+    const d = r * TILE - feet;
+    if (d < 0 || d > range) continue;
+    if (level.isOnewayTile(c, r)) return d;
+  }
+  return Infinity;
+}
+
+function plankClearanceAbove(level, x, head, range) {
+  if (!level.oneways || typeof level.isOnewayTile !== 'function') return Infinity;
+  const c = Math.floor(x / TILE);
+  for (let r = Math.floor(head / TILE) + 1; r >= Math.floor((head - range) / TILE) - 1; r--) {
+    const d = head - (r + 1) * TILE;
+    if (d < 0 || d > range) continue;
+    if (level.isOnewayTile(c, r)) return d;
+  }
+  return Infinity;
+}
+
 export function clearanceBelow(level, x, feet, range) {
   if (level.isSolidAt(x, feet - 1)) return Infinity;
   const hit = level.raycast(x, feet, x, feet + range);
-  return hit ? hit.y - feet : Infinity;
+  const solid = hit ? hit.y - feet : Infinity;
+  return Math.min(solid, plankClearanceBelow(level, x, feet, range));
 }
 
 // The mirror ray, for flipped gravity: clearance (px) from the head straight up
@@ -39,7 +67,8 @@ export function clearanceBelow(level, x, feet, range) {
 export function clearanceAbove(level, x, head, range) {
   if (level.isSolidAt(x, head + 1)) return Infinity;
   const hit = level.raycast(x, head, x, head - range);
-  return hit ? head - hit.y : Infinity;
+  const solid = hit ? head - hit.y : Infinity;
+  return Math.min(solid, plankClearanceAbove(level, x, head, range));
 }
 
 // 0..1 proximity strength of the ground under the player: average of three rays so that

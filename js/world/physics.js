@@ -5,8 +5,10 @@ import { TILE, MAX_SPEED } from '../config.js';
 // side of the tile it overlaps and wedged inside it. Push it out first, along
 // the smallest displacement that leaves it free: the exits that clear the
 // overlapped tiles, extended tile by tile while the wall continues that way.
-// In-bounds pure-axis exits win first, then in-bounds diagonals (a corner wedge
-// no single axis can clear), then any exit at all as a last resort.
+// The nearest free exit in bounds wins, whether it is pure-axis or diagonal
+// (P7-1: a corner wedge freed 4px diagonally must not be teleported 28px down
+// through the wall arm just because a pure-axis exit exists), then any exit at
+// all as a last resort.
 // A body that starts free is untouched, so no normal trajectory changes.
 function ejectFromSolid(level, b) {
   if (!level.rectHitsSolid(b.x, b.y, b.w, b.h) || typeof level.isSolidTile !== 'function') return;
@@ -40,12 +42,17 @@ function ejectFromSolid(level, b) {
     pure.push({ dx, dy, d: Math.abs(dx) + Math.abs(dy) });
   }
   pure.sort(byDist);
-  const tryList = (list, insideOnly) => {
+  const firstFree = (list, insideOnly) => {
     for (const cand of list) {
       if (insideOnly && !(b.x + cand.dx >= 0 && b.y + cand.dy >= 0 && b.x + cand.dx + b.w <= width && b.y + cand.dy + b.h <= height)) continue;
-      if (!level.rectHitsSolid(b.x + cand.dx, b.y + cand.dy, b.w, b.h)) { b.x += cand.dx; b.y += cand.dy; return true; }
+      if (!level.rectHitsSolid(b.x + cand.dx, b.y + cand.dy, b.w, b.h)) return cand;
     }
-    return false;
+    return null;
+  };
+  const tryList = (list, insideOnly) => {
+    const cand = firstFree(list, insideOnly);
+    if (!cand) return false;
+    b.x += cand.dx; b.y += cand.dy; return true;
   };
   // In-bounds exits first: the shortest exit must never be the one out through the
   // level's bottom (or another wall face), which is how a body fully inside a floor
@@ -54,10 +61,13 @@ function ejectFromSolid(level, b) {
   // for bodies legitimately straddling an open door edge).
   const width = level.width > 0 ? level.width : (level.cols > 0 ? level.cols * TILE : Infinity);
   const height = level.height > 0 ? level.height : (level.rows > 0 ? level.rows * TILE : Infinity);
-  if (tryList(pure, true)) return;
-  // No pure-axis exit is free in bounds (a body wedged where a horizontal and a
-  // vertical border meet): try diagonal combinations of the horizontal and
-  // vertical exits, nearest first, still inside the level.
+  // The nearest free pure-axis exit in bounds, held back until the diagonal
+  // search below has had the chance to beat it (P7-1). At equal distance the
+  // pure exit keeps winning, as before.
+  const pureBest = firstFree(pure, true);
+  // Diagonal combinations of the horizontal and vertical exits, nearest first,
+  // still inside the level. They cover the corner wedge no single axis can
+  // clear, and (P7-1) any diagonal nearer than the best pure-axis exit.
   // The combinations are walked lazily in increasing |dx|+|dy| order (a heap over
   // the sorted horizontal/vertical options) instead of building and sorting every
   // combination up front: reach is O(cols+rows), so the full list is O(reach^2)
@@ -65,11 +75,16 @@ function ejectFromSolid(level, b) {
   // often only 32px away — exit was even tried (P5-3). The nearest free exit is
   // the same; ties keep the original generation order. Pure candidates above are
   // unaffected (they are O(reach)).
-  const axisOpts = (list, vertical) => {
+  // Diagonal axis options start from the NEAREST alignment that clears one
+  // overlapped tile, then step tile by tile outward (P7-1): e.g. A8's body
+  // overlaps tiles in rows 11-12, so dy=-6 (clearing row 12 alone) is an
+  // option, not only the bounding-box exit dy=-22. Stepping from the nearest
+  // alignment still reaches every farther tile-boundary alignment on that
+  // side, including the bounding-box exits used for the pure list.
+  const axisOpts = bases => {
     const opts = [], seen = new Set();
     for (let k = 0; k <= reach; k++) for (let side = 0; side < 2; side++) {
-      const e = vertical ? list[2 + side] : list[side];
-      const d0 = vertical ? e.dy : e.dx;
+      const d0 = bases[side];
       const v = d0 !== 0 ? d0 + Math.sign(d0) * k * TILE : 0;
       if (v === 0 || seen.has(v)) continue;
       seen.add(v);
@@ -78,7 +93,8 @@ function ejectFromSolid(level, b) {
     opts.sort((a, b) => a.d - b.d || a.k - b.k || a.side - b.side);
     return opts;
   };
-  const dxOpts = axisOpts(exits, false), dyOpts = axisOpts(exits, true);
+  const dxOpts = axisOpts([maxC * TILE - (b.x + b.w), (minC + 1) * TILE - b.x]);
+  const dyOpts = axisOpts([maxR * TILE - (b.y + b.h), (minR + 1) * TILE - b.y]);
   // Bound the diagonal walk (P6-3): when no in-bounds free spot exists at all
   // (a body embedded in a fully solid region), every pair is a miss and the
   // heap would enumerate the whole pair space (~200k pops, tens of ms — many
@@ -91,7 +107,7 @@ function ejectFromSolid(level, b) {
   // enumerated combinations, for stable tie-breaking at equal distance.
   const pairGen = (xo, yo) => ((xo.k * 2 + xo.side) * (reach + 1) + yo.k) * 2 + yo.side;
   const heapLess = (a, b) => a.s < b.s || (a.s === b.s && a.g < b.g);
-  const tryDiag = insideOnly => {
+  const tryDiag = (insideOnly, maxDist = Infinity) => {
     const heap = [], visited = new Set();
     const push = (i, j) => {
       if (i >= dxOpts.length || j >= dyOpts.length) return;
@@ -126,6 +142,10 @@ function ejectFromSolid(level, b) {
     push(0, 0);
     let pops = 0;
     while (heap.length) {
+      // P7-1: the heap yields pairs in increasing |dx|+|dy|, so once the nearest
+      // remaining pair cannot beat the best pure-axis exit, none can. Stop
+      // there instead of accepting a farther diagonal over that pure exit.
+      if (heap[0].s >= maxDist) return false;
       if (++pops > DIAG_POP_LIMIT) return false;
       const { i, j } = pop();
       push(i + 1, j); push(i, j + 1);
@@ -135,7 +155,10 @@ function ejectFromSolid(level, b) {
     }
     return false;
   };
-  if (tryDiag(true)) return;
+  if (tryDiag(true, pureBest ? pureBest.d : Infinity)) return;
+  // No diagonal beat the nearest pure-axis exit: take that exit (P7-1), still
+  // in bounds. Only when there is none do the out-of-bounds last resorts run.
+  if (pureBest) { b.x += pureBest.dx; b.y += pureBest.dy; return; }
   if (tryList(pure, false)) return;
   tryDiag(false);
 }
