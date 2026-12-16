@@ -113,19 +113,26 @@ export class RoomLevel extends Level {
     return false;
   }
 
-  standingOnOneway(b) {
-    if (!this.oneways) return false;
+  // The feet line of the plank the body stands on (within 0.6 px of its top, or of its
+  // underside under flipped gravity), or null. moveBody snaps the body onto it whenever it
+  // reports grounded, so grounded always means feet on the plank (GAMEPLAY-4).
+  onewaySurface(b) {
+    if (!this.oneways) return null;
     const c0 = Math.floor(b.x / TILE), c1 = Math.floor((b.x + b.w - 0.001) / TILE);
     if (b.gravSign === -1) {
       const r = Math.round(b.y / TILE) - 1;
-      if (Math.abs(b.y - (r + 1) * TILE) > 0.6) return false;
-      for (let c = c0; c <= c1; c++) if (this.kindAt(c, r) === T.ONEWAY) return true;
-      return false;
+      if (Math.abs(b.y - (r + 1) * TILE) > 0.6) return null;
+      for (let c = c0; c <= c1; c++) if (this.kindAt(c, r) === T.ONEWAY) return (r + 1) * TILE;
+      return null;
     }
     const bottom = b.y + b.h, r = Math.round(bottom / TILE);
-    if (Math.abs(bottom - r * TILE) > 0.6) return false;
-    for (let c = c0; c <= c1; c++) if (this.kindAt(c, r) === T.ONEWAY) return true;
-    return false;
+    if (Math.abs(bottom - r * TILE) > 0.6) return null;
+    for (let c = c0; c <= c1; c++) if (this.kindAt(c, r) === T.ONEWAY) return r * TILE;
+    return null;
+  }
+
+  standingOnOneway(b) {
+    return this.onewaySurface(b) !== null;
   }
 
   // --- hazards ----------------------------------------------------------------------------

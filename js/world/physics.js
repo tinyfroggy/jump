@@ -202,7 +202,28 @@ export function moveBody(level, b, dt) {
     }
   }
 
-  // gravSign -1 (the Gravity Bell, js/works/world/traps.js): the body stands on the ceiling.
-  if (b.gravSign === -1) b.grounded = b.vy <= 0 && (level.rectHitsSolid(b.x, b.y - 0.5, b.w, b.h) || (level.oneways > 0 && level.standingOnOneway(b)));
-  else b.grounded = b.vy >= 0 && (level.rectHitsSolid(b.x, b.y + 0.5, b.w, b.h) || (level.oneways > 0 && level.standingOnOneway(b)));
+  b.grounded = settle(level, b);
+}
+
+// Grounded means the feet are ON the surface (GAMEPLAY-4). The probe reaches a little past
+// the feet (0.5 px for stone, 0.6 px for a plank); a falling body whose feet stopped inside
+// that band used to report grounded a step before the landing snap, still a fraction of a
+// pixel in the air. It is now snapped onto the surface it found, so grounded and the
+// landing position always agree. gravSign -1 (the Gravity Bell, js/works/world/traps.js):
+// the body stands on the ceiling, so the probe and the snap mirror upward.
+function settle(level, b) {
+  const flip = b.gravSign === -1;
+  if (flip ? b.vy > 0 : b.vy < 0) return false;
+  if (flip ? level.rectHitsSolid(b.x, b.y - 0.5, b.w, b.h) : level.rectHitsSolid(b.x, b.y + 0.5, b.w, b.h)) {
+    const y = flip ? Math.floor((b.y + 1e-6) / TILE) * TILE : Math.ceil((b.y + b.h - 1e-6) / TILE) * TILE - b.h;
+    if (y !== b.y && Math.abs(y - b.y) <= 0.5 && !level.rectHitsSolid(b.x, y, b.w, b.h)) b.y = y;
+    return true;
+  }
+  if (!(level.oneways > 0)) return false;
+  if (typeof level.onewaySurface !== 'function') return level.standingOnOneway(b);
+  const surface = level.onewaySurface(b);
+  if (surface === null) return false;
+  const y = flip ? surface : surface - b.h;
+  if (y !== b.y && !level.rectHitsSolid(b.x, y, b.w, b.h)) b.y = y;
+  return true;
 }
