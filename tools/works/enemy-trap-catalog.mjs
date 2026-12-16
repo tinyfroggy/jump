@@ -20,6 +20,8 @@ import { GAME_ENEMIES, GAME_BOSS_INFO, GAME_BOSSES, GAME_TRAPS, TRAP_KINDS } fro
 import { GLYPHS as EDITOR_GLYPHS } from '../../editor/shared/common.js';
 import { CUSTOM, customFoes } from '../../js/works/custom/custom.js';
 import { guardCli } from './cli.mjs';
+import { loadCast, allSheets } from './art/cast.mjs';
+import { encodePng } from './art/png.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 guardCli('enemy-trap-catalog', root);
@@ -47,6 +49,31 @@ for (const f of ['sprites/base.js', 'sprites/chapter.js', 'sprites/works.js', 's
   catch (e) { console.warn(`catalogue: ${f} did not load (${e.message})`); }
 }
 const SPRITES = sandbox.window.SPRITES || {};
+
+// The real cast art, baked by the game's own actor modules on the software canvas (Node, no browser).
+const cast = await loadCast();
+const castSheets = allSheets(cast);
+function castPicture(sheetId, state = null, frameI = 0) {
+  const sh = castSheets[sheetId];
+  if (!sh) return null;
+  const st = state || Object.keys(sh.states)[0];
+  if (!Object.hasOwn(sh.states, st)) return null;
+  const cv = sh.frame(st, frameI);
+  if (!cv || !cv.width || !cv.height || !cv.data) return null;
+  const png = encodePng(cv.width, cv.height, cv.data);
+  return { uri: `data:image/png;base64,${png.toString('base64')}`, w: cv.width, h: cv.height };
+}
+// Which state/frame reads best on a boss card.
+const BOSS_CARD_FRAME = { registrar: ['core', 3], clerk: ['phase1', 0] };
+function bossCastPicture(k) {
+  const b = GAME_BOSS_INFO[k] || {};
+  const sh = castSheets[k] || castSheets[b.sprite] || (b.parts || []).map(p => castSheets[p]).find(Boolean);
+  if (!sh) return null;
+  let state = Object.keys(sh.states)[0], i = 0;
+  if (BOSS_CARD_FRAME[k]) [state, i] = BOSS_CARD_FRAME[k];
+  return castPicture(sh.id, state, i);
+}
+const TRAP_SHEET_STATE = { metronome: 'metro', lantern: 'lantern', bell: 'bell' };
 
 // --- tiny PNG writer (the page embeds its pictures) ----------------------------------------------
 const CRC = [];
@@ -105,21 +132,27 @@ function bossShot(id) {
 const sections = [];
 { // bosses and mini bosses
   const cards = GAME_BOSSES.map(k => {
-    const b = GAME_BOSS_INFO[k] || {}, shot = bossShot(k), p = shot ? null : picture(b.sprite, 170), p2 = shot ? null : (b.parts && b.parts[1] ? picture(b.parts[1]) : null);
+    const b = GAME_BOSS_INFO[k] || {}, shot = bossShot(k);
+    const art = shot ? null : bossCastPicture(k);
+    const p = shot || art ? null : picture(b.sprite, 170);
+    const p2 = shot || art ? null : (b.parts && b.parts[1] ? picture(b.parts[1]) : null);
+    const sub = `${b.mini ? 'Mini boss · ' : 'Boss · '}${b.hp} health · ${b.phases} phases · its room ${b.room} · id ${k}`
+      + (art ? ` · ${art.w}×${art.h}px cast art` : (!shot ? ' · editor icon — real art is drawn live' : ''));
     return card({
-      big: true,
-      title: b.name || k, sub: `${b.mini ? 'Mini boss · ' : 'Boss · '}${b.hp} health · ${b.phases} phases · its room ${b.room} · id ${k}`,
-      blurb: b.blurb || '', img: shot || (p && p.uri), img2: p2 && p2.uri, img2label: p2 ? b.parts[1] : '',
+      big: true, title: b.name || k, sub,
+      blurb: b.blurb || '', img: shot || (art ? art.uri : p && p.uri), img2: p2 && p2.uri, img2label: p2 ? b.parts[1] : '',
     });
   });
   sections.push({ title: `Bosses and mini bosses (${GAME_BOSSES.length})`, intro: 'Every boss in the game can also fight in a room you make (Room editor › Boss). The mini bosses are the optional vessel fights.', cards });
 }
 { // the Works' enemies, small and big
   const cards = Object.entries(GAME_ENEMIES).map(([ch, g]) => {
-    const p = picture(g.sprite, 140);
+    const art = castPicture(g.sprite);
+    const p = art ? null : picture(g.sprite, 140);
+    const note = art ? `${art.w}×${art.h}px cast art` : 'editor icon — real art is drawn live';
     return card({
-      title: g.name, sub: `Enemy · ${g.hp} health · glyph ${ch}${g.air ? ' · floats' : ''} · ${picSize(g.sprite)}`,
-      blurb: g.blurb || '', img: p && p.uri,
+      title: g.name, sub: `Enemy · ${g.hp} health · glyph ${ch}${g.air ? ' · floats' : ''} · ${note}`,
+      blurb: g.blurb || '', img: art ? art.uri : p && p.uri,
     });
   });
   for (const f of customFoes()) {
@@ -138,10 +171,13 @@ const sections = [];
     '~': 'Molten slag: it hurts on touch.', '%': 'A floor that crumbles after you step on it, then comes back.',
   };
   const cards = TRAP_KINDS.map(kind => {
-    const t = GAME_TRAPS[kind], p = picture(t.sprite, 150);
+    const t = GAME_TRAPS[kind];
+    const art = castPicture('traps', TRAP_SHEET_STATE[kind] || null, 0);
+    const p = art ? null : picture(t.sprite, 150);
+    const note = art ? `${art.w}×${art.h}px cast art` : 'editor icon — real art is drawn live';
     return card({
-      title: t.name, sub: `Trap machine · ${kind} · Tolling Walk (B14), and rooms of your own`,
-      blurb: t.blurb || '', img: p && p.uri,
+      title: t.name, sub: `Trap machine · ${kind} · Tolling Walk (B14), and rooms of your own · ${note}`,
+      blurb: t.blurb || '', img: art ? art.uri : p && p.uri,
     });
   });
   for (const ch of Object.keys(hazardArt)) {
@@ -187,8 +223,8 @@ const html = `<!doctype html>
 <header><h1>JUMP · The Unending Works — every enemy, boss and trap</h1>
 <p class="intro">One page with everything that can be put in a room and fight, hunt or hurt the player:
 the bosses and mini bosses, every enemy big and small, the trap machines and hazard tiles, and the
-first game's enemy art. Pictures are the editor's small pictures of each thing (the game draws most
-of them larger and more detailed). Made by <code>tools/works/enemy-trap-catalog.mjs</code>.</p></header>
+first game's enemy art. Pictures are the game's real cast art where the actor has a sheet; the rest
+are the editor's small icons, labelled as such. Made by <code>tools/works/enemy-trap-catalog.mjs</code>.</p></header>
 <main>
 ${sections.map(s => `<h2>${esc(s.title)}</h2><p class="intro">${esc(s.intro)}</p><div class="grid">${s.cards.join('')}</div>`).join('\n')}
 </main></body></html>
