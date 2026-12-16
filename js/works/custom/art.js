@@ -118,13 +118,17 @@ export function drawSky(g, sc) {
 // under it still is the block's base (a broken cracked wall loses its drawing, and so does a
 // '%'-base block while its crumble is gone or a G-base block while its gate is open — the
 // plate key tracks that live state, R2-6).
-export function paintBlocks(canvas, id, grid) {
+// `cells` (a Set of "c,r") restricts painting to those tiles: the terrain
+// patch in look.js repaints only the dirty tiles of a plate copy, so blocks on
+// untouched tiles keep the copy's pixels and only dirty-tile blocks repaint.
+export function paintBlocks(canvas, id, grid, cells = null) {
   const sc = sceneryOf(id);
   if (!sc || !sc.tiles || !canvas || typeof canvas.getContext !== 'function') return canvas;
   const g = canvas.getContext('2d');
   g.save();
   g.imageSmoothingEnabled = false;
   for (const [at, name] of Object.entries(sc.tiles)) {
+    if (cells && !cells.has(at)) continue;
     const b = CUSTOM.blocks && Object.hasOwn(CUSTOM.blocks, name) ? CUSTOM.blocks[name] : null, a = b && artOf(b.art);
     if (!a) continue;
     const [c, r] = at.split(',').map(Number);

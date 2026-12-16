@@ -15,11 +15,11 @@ import { ART, makeCanvas } from '../../core/art.js';
 import { ENV_OPTS } from '../../env/env.js';
 import * as B3 from '../b3/b3.js';
 import { ROOM_ART } from '../art/rooms/index.js';
-import { richGrid, gridSignature } from '../art/grid.js';
+import { richGrid, gridSignature, gridSnapshot, gridDirtyCells } from '../art/grid.js';
 import { HERO, FOES, BOSSES, PROPS, FRAMES, initActors } from '../art/actors.js';
 import '../art/actors/index.js';
 import { drawLayer, paintBlocks, reskinFrames, sceneryOf, heroRedrawn } from '../custom/art.js';
-import { makePlateCache, plateGet, plateSet, worksPlateBudget, PLATE_GLOBAL_BUDGET_BYTES, PLATE_PER_CACHE_BYTES } from '../art/plate-cache.js';
+import { makePlateCache, plateGet, plateSet, plateRemove, worksPlateBudget, PLATE_GLOBAL_BUDGET_BYTES, PLATE_PER_CACHE_BYTES } from '../art/plate-cache.js';
 
 // Rooms drawn by an art module (B6 is the lab's B3 boss chamber, mirrored).
 export const SCENES = Object.fromEntries(Object.entries(ROOM_ART).filter(([, m]) => m));
@@ -93,8 +93,15 @@ export function sceneFrame(world, cam) { return frameOf(world, cam); }
 // an option a bake actually reads changes.
 function stateOf(scene, f) {
   if (!scene.bake) return null;
-  // The grid signature is in the key: a bake may read the grid (clamps, open-rect checks),
-  // so a shutter opening or a wall break must not reuse corners painted for the old grid.
+  // The grid signature is in the key only for bakes that declare they read the
+  // live grid: a bake may read it (clamps, open-rect checks), so a shutter
+  // opening or a wall break must not reuse corners painted for the old grid.
+  // Scenes whose bake cannot read the live grid declare bakeGridSensitive: false
+  // (the Astra bake paints far/wall/span from the pen alone and clamps from the
+  // authored map; B6's bake ignores the frame) and keep their state across grid
+  // changes — keying them by the signature rebaked whole rooms on every wall
+  // break (R7-2). A scene that declares nothing keeps the old signature key.
+  // Room size is always keyed, so an editor resize never reuses a stale plate.
   // Detail/parallax are keyed only for bakes that declare they read them (R4-5, the
   // bakeReads sibling of terrainContrastSensitive): the district bake reads both, the
   // Astra bake parallax only, B6's none — keying detail for the Astra bake rebaked its
@@ -106,7 +113,11 @@ function stateOf(scene, f) {
   const reads = typeof scene.bakeReads === 'function' ? scene.bakeReads(f.id) : scene.bakeReads;
   const detailKey = !reads || reads.includes('detail') ? f.opts.detail : '';
   const parallaxKey = !reads || reads.includes('parallax') ? f.opts.parallax : '';
-  const key = `${f.id}|${f.grid?.sig ?? f.grid?.version ?? 0}|${detailKey}|${parallaxKey}`;
+  const gridSensitive = typeof scene.bakeGridSensitive === 'function'
+    ? scene.bakeGridSensitive(f.id) : scene.bakeGridSensitive !== false;
+  const sigKey = gridSensitive ? (f.grid?.sig ?? f.grid?.version ?? 0) : '';
+  const dims = f.level ? `${f.level.width}x${f.level.height}` : '';
+  const key = `${f.id}|${dims}|${sigKey}|${detailKey}|${parallaxKey}`;
   let st = plateGet(LOOK.state, key);
   if (!st) {
     st = scene.bake(f);
@@ -127,6 +138,20 @@ export function drawSceneBack(g, world, cam, scene, frame = null) {
   if (!scene.customSky) drawLayer(g, f.id, 'sky', cam, f.level, t, f.opts.parallax);
   drawLayer(g, f.id, 'back', cam, f.level, t, f.opts.parallax);
 }
+// Latest painted signature + grid snapshot per terrain base key (room + size +
+// opts + scenery tiles), for the patch path below. Only the key/snapshot are
+// kept, never the canvas: the previous plate is fetched from the terrain cache
+// by its key, so an evicted plate simply falls back to a full repaint.
+const terrainMemo = new Map();
+function haloCells(changed, cols, rows) {
+  const set = new Set();
+  for (const [c, r] of changed)
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+      const nc = c + dc, nr = r + dr;
+      if (nc >= 0 && nr >= 0 && nc < cols && nr < rows) set.add(nc + ',' + nr);
+    }
+  return [...set].map(s => s.split(',').map(Number));
+}
 export function sceneTerrain(level, world, cam, scene, frame = null) {
   scene = scene || SCENES[level.def && level.def.id];
   const f = frame || (world ? frameOf(world, cam) : { id: level.def.id, level, grid: richGrid(level), opts: ENV_OPTS, view: { w: 480, h: 270 } });
@@ -137,14 +162,44 @@ export function sceneTerrain(level, world, cam, scene, frame = null) {
   // highContrast/detail are keyed only for scenes whose terrain reads them (R2-2: the Astra
   // intake painter drops its detailed tiles under either; every other terrain painter, B6's
   // included, ignores both, and contrast is veiled live in back()).
+  // On a signature change with a scene that can patch its terrain (the Astra
+  // painter), the previous plate is patched in place — only the dirty tiles
+  // (changed cells plus a one-tile halo — a tile's painting reads its
+  // neighbours) are repainted — and re-keyed to the new signature, instead of
+  // repainting the whole room in the reveal frame (R7-2). Grid changes in play
+  // are one-way (walls stay broken, shutters stay open), and the memo snapshot
+  // always describes what the canvas currently shows, so patching back (tools,
+  // editor play-tests) repaints the same dirty tiles again correctly.
   const tiles = sceneryOf(f.id)?.tiles;
   const contrast = scene && (typeof scene.terrainContrastSensitive === 'function' ? scene.terrainContrastSensitive(f.id) : scene.terrainContrastSensitive);
-  const key = `${f.id}|${f.grid?.sig ?? gridSignature(f.level)}|${contrast ? `${f.opts.highContrast ? 1 : 0}|${f.opts.detail}` : ''}|${tiles ? JSON.stringify(tiles) : ''}`;
+  const sig = f.grid?.sig ?? gridSignature(f.level);
+  const baseKey = `${f.id}|${f.level.width}x${f.level.height}|${contrast ? `${f.opts.highContrast ? 1 : 0}|${f.opts.detail}` : ''}|${tiles ? JSON.stringify(tiles) : ''}`;
+  const key = `${baseKey}|${sig}`;
   let c = plateGet(LOOK.terrain, key);
-  if (!c) {
-    c = paintBlocks(scene.terrain(f, stateOf(scene, f)), f.id, f.grid);
-    plateSet(LOOK.terrain, key, c);
+  if (c) {
+    if (terrainMemo.get(baseKey)?.key !== key)
+      terrainMemo.set(baseKey, { key, snap: gridSnapshot(f.level) });
+    return c;
   }
+  if (scene && typeof scene.terrainPatch === 'function') {
+    const prev = terrainMemo.get(baseKey);
+    if (prev && prev.key !== key) {
+      const prevCanvas = plateGet(LOOK.terrain, prev.key);
+      const dirty = prev.snap ? gridDirtyCells(prev.snap, f.level) : null;
+      if (prevCanvas && dirty && dirty.length && prevCanvas.getContext) {
+        plateRemove(LOOK.terrain, prev.key);
+        const cells = haloCells(dirty, f.grid.cols, f.grid.rows);
+        const painted = scene.terrainPatch(f, prevCanvas, cells) || cells;
+        paintBlocks(prevCanvas, f.id, f.grid, new Set(painted.map(([cc, rr]) => cc + ',' + rr)));
+        plateSet(LOOK.terrain, key, prevCanvas);
+        terrainMemo.set(baseKey, { key, snap: gridSnapshot(f.level) });
+        return prevCanvas;
+      }
+    }
+  }
+  c = paintBlocks(scene.terrain(f, stateOf(scene, f)), f.id, f.grid);
+  plateSet(LOOK.terrain, key, c);
+  terrainMemo.set(baseKey, { key, snap: gridSnapshot(f.level) });
   return c;
 }
 export function drawSceneLight(g, world, cam, scene, frame = null) {

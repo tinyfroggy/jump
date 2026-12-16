@@ -44,6 +44,13 @@ export function plateGet(cache, key) {
   return v;
 }
 
+// Drop an entry (subtracting its bytes): a plate patched in place for a new
+// grid signature is removed under its old key and re-set under the new one, so
+// its bytes are counted exactly once (R7-2).
+export function plateRemove(cache, key) {
+  removeEntry(cache, key);
+}
+
 function removeEntry(cache, key) {
   const e = cache.sizes.get(key);
   if (!e) return;

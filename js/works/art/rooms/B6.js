@@ -55,6 +55,7 @@ let shadows;
 export default {
   protected: 'b3',
   bakeReads: [], // the shadow plates are static; no presentation option rebakes them (R4-5)
+  bakeGridSensitive: false, // the bake ignores the frame entirely (static plates, R7-2)
   bake() {
     shadows ??= bake({}).body.slice(0, 4).map(frame => plate(32, 38, g => {
       g.drawImage(frame, 0, 0);

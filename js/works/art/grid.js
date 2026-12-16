@@ -122,6 +122,53 @@ export function gridSignature(level, liveCells = null) {
   });
   return sig;
 }
+// A snapshot of the painted tile state (glyph rows, tile kinds, which cracked
+// walls are broken), taken when a room plate is painted. When the grid signature
+// later changes (a wall break, a shutter flip), gridDirtyCells diffs a snapshot
+// against the live level to find the cells whose painting can differ, so the
+// caller can patch just those tiles (plus their neighbours, whose exposed-edge
+// painting reads them) into a copy of the old plate instead of repainting the
+// whole room (R7-2). Returns null when patching is impossible (no snapshot, a
+// resize, or a state the snapshot cannot describe); callers then repaint fully.
+export function gridSnapshot(level) {
+  if (!level || !level.glyph) return null;
+  const broken = new Set();
+  const cracked = level.cracked || [];
+  for (let i = 0; i < cracked.length; i++) if (cracked[i] && cracked[i].broken) broken.add(i);
+  return {
+    cols: level.cols || 0, rows: level.rows || 0,
+    glyph: level.glyph.map(row => typeof row === 'string' ? row : row ? [...row].join('') : ''),
+    kind: level.kind ? Uint8Array.from(level.kind) : null,
+    broken,
+    cracked: cracked.map(w => (w && Number.isFinite(w.c) && Number.isFinite(w.r)) ? [w.c, w.r] : null),
+  };
+}
+export function gridDirtyCells(snap, level) {
+  if (!snap || !level || !level.glyph || snap.cols !== level.cols || snap.rows !== level.rows) return null;
+  if (!!snap.kind !== !!level.kind) return null;
+  const out = [], seen = new Set();
+  const push = (c, r) => { const k = c + ',' + r; if (!seen.has(k)) { seen.add(k); out.push([c, r]); } };
+  const kind = level.kind, snapKind = snap.kind;
+  for (let r = 0; r < snap.rows; r++) {
+    const a = snap.glyph[r] || '', row = level.glyph[r];
+    const b = typeof row === 'string' ? row : row ? [...row].join('') : '';
+    const n = Math.max(a.length, b.length);
+    for (let c = 0; c < n; c++) {
+      const i = r * snap.cols + c;
+      if (a[c] !== b[c] || (snapKind && snapKind[i] !== kind[i])) push(c, r);
+    }
+  }
+  // Broken-flag flips whose kind did not change (hand-built levels): the cell
+  // comes from the snapshot's cracked list, or patching is impossible.
+  const cracked = level.cracked || [];
+  for (let i = 0; i < snap.cracked.length; i++) {
+    if (snap.broken.has(i) === !!(cracked[i] && cracked[i].broken)) continue;
+    const cell = snap.cracked[i];
+    if (!cell) return null;
+    push(cell[0], cell[1]);
+  }
+  return out;
+}
 function liveCellIndices(level) {
   const out = [], cols = level.cols || 0, kind = level.kind, map = level.glyph;
   const at = (c, r) => { const row = map && map[r]; return row ? row[c] : undefined; };
