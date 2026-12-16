@@ -43,9 +43,17 @@ for (let i = args.length - 1; i >= 0; i--) {
 const opt = k => { const i = args.indexOf(`--${k}`); return i < 0 ? null : (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true); };
 // Unknown flags and stray positionals are a usage error before any browser
 // launch (D6-3 sibling).
+let onlySeen = false;
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
-  if (a === '--only') { i++; continue; }
+  if (a === '--only') {
+    if (onlySeen) {
+      console.error('gallery: --only given more than once (usage: gallery [--only rooms,menus,play] [--html-only])');
+      process.exit(2);
+    }
+    onlySeen = true;
+    i++; continue;
+  }
   if (a === '--html-only') continue;
   console.error(`gallery: unknown option "${a}" (usage: gallery [--only rooms,menus,play] [--html-only])`);
   process.exit(2);

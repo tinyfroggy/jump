@@ -268,9 +268,17 @@ const isMain = (() => {
 if (isMain) {
   guardCli('spoiler-map', fileURLToPath(new URL('../..', import.meta.url)));
   // Unknown flags and stray positionals are a usage error before any browser launch (D6-3).
+  let scaleSeen = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (a === '--scale') { i++; continue; }
+    if (a === '--scale') {
+      if (scaleSeen) {
+        console.error('spoiler-map: --scale given more than once (usage: spoiler-map [--scale n])');
+        process.exit(2);
+      }
+      scaleSeen = true;
+      i++; continue;
+    }
     console.error(`spoiler-map: unknown option "${a}" (usage: spoiler-map [--scale n])`);
     process.exit(2);
   }

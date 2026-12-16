@@ -33,9 +33,17 @@ if (args.includes('--json') && (!args[args.indexOf('--json') + 1] || args[args.i
 }
 // Unknown flags and stray positionals are a usage error before any browser
 // launch (D6-3 sibling of perf/gallery).
+let jsonSeen = false;
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
-  if (a === '--json') { i++; continue; }
+  if (a === '--json') {
+    if (jsonSeen) {
+      console.error('browser-smoke: --json given more than once (usage: browser-smoke [--json path])');
+      process.exit(2);
+    }
+    jsonSeen = true;
+    i++; continue;
+  }
   console.error(`browser-smoke: unknown option "${a}" (usage: browser-smoke [--json path])`);
   process.exit(2);
 }

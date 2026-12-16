@@ -33,9 +33,17 @@ const opt = k => { const i = args.indexOf(`--${k}`); return i < 0 ? null : (args
 // positional clip names stay validated by the unknown-clip check below.
 {
   const valued = new Set(['--out', '--jobs']);
+  const seen = new Set();
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (valued.has(a)) { i++; continue; }
+    if (valued.has(a)) {
+      if (seen.has(a)) {
+        console.error(`record: ${a} given more than once (usage: record [clip ...] [--list] [--out path] [--mp4] [--jobs n])`);
+        process.exit(2);
+      }
+      seen.add(a);
+      i++; continue;
+    }
     if (a === '--list' || a === '--mp4' || !a.startsWith('--')) continue;
     console.error(`record: unknown option "${a}" (usage: record [clip ...] [--list] [--out path] [--mp4] [--jobs n])`);
     process.exit(2);

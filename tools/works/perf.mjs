@@ -39,9 +39,17 @@ const opt = (k, d = null) => { const i = args.indexOf(`--${k}`); return i < 0 ? 
 // launch — --bogus used to sail through to the playwright check (D6-3).
 {
   const valued = new Set(['--runs', '--frames', '--clips', '--json', '--md']);
+  const seen = new Set();
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (valued.has(a)) { i++; continue; }
+    if (valued.has(a)) {
+      if (seen.has(a)) {
+        console.error(`perf: ${a} given more than once (usage: perf [--runs n] [--frames n] [--clips a,b] [--json path] [--md path] [--no-rooms] [--no-rates])`);
+        process.exit(2);
+      }
+      seen.add(a);
+      i++; continue;
+    }
     if (a === '--no-rates' || a === '--no-rooms') continue;
     console.error(`perf: unknown option "${a}" (usage: perf [--runs n] [--frames n] [--clips a,b] [--json path] [--md path] [--no-rooms] [--no-rates])`);
     process.exit(2);

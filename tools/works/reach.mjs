@@ -844,9 +844,17 @@ if (isMain) {
   // Unknown flags and stray positionals are a usage error, never a silent full-world analysis (D6-3 sibling).
   {
     const valued = new Set(['--rooms', '--parts']);
+    const seen = new Set();
     for (let i = 0; i < args.length; i++) {
       const a = args[i];
-      if (valued.has(a)) { i++; continue; }
+      if (valued.has(a)) {
+        if (seen.has(a)) {
+          console.error(`reach: ${a} given more than once (usage: reach [--rooms A1,A2] [--parts abcd] [--quiet])`);
+          process.exit(2);
+        }
+        seen.add(a);
+        i++; continue;
+      }
       if (a === '--quiet') continue;
       console.error(`reach: unknown option "${a}" (usage: reach [--rooms A1,A2] [--parts abcd] [--quiet])`);
       process.exit(2); // unknown option is the usage-error code (D6-3); reach's valued-flag errors stay exit 1

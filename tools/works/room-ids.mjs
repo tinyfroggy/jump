@@ -38,9 +38,14 @@ for (const flag of ['--pr', '--head', '--branch']) {
 // Unknown flags and stray positionals are a usage error, not a silent default run (D6-3).
 {
   const valued = new Set(['--pr', '--head', '--branch']);
+  const seen = new Set();
   for (let i = 2; i < process.argv.length; i++) {
     const a = process.argv[i];
-    if (valued.has(a)) { i++; continue; }
+    if (valued.has(a)) {
+      if (seen.has(a)) fail(`usage: ${a} given more than once (room-ids.mjs [--pr <number> | --head <sha> --branch <name>])`);
+      seen.add(a);
+      i++; continue;
+    }
     fail(`usage: unknown option "${a}" (room-ids.mjs [--pr <number> | --head <sha> --branch <name>])`);
   }
 }

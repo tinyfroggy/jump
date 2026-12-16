@@ -33,7 +33,10 @@ process.on('uncaughtException', guardFail);
 process.on('unhandledRejection', guardFail);
 const args = process.argv.slice(2);
 const usage = msg => { console.error(`pack-windows: ${msg}\nusage: node tools/pack-windows.mjs [ref] [--dev] [--esbuild <path>]`); process.exit(2); };
-if (args.includes('--esbuild') && !args[args.indexOf('--esbuild') + 1]) usage('--esbuild needs a path');
+// A repeated flag used to be silently dropped, and `--esbuild --dev` consumed
+// --dev as the esbuild path without a word (D7-3): both are usage errors here.
+for (const f of ['--esbuild', '--dev']) if (args.filter(a => a === f).length > 1) usage(`${f} given more than once`);
+if (args.includes('--esbuild') && (!args[args.indexOf('--esbuild') + 1] || args[args.indexOf('--esbuild') + 1].startsWith('-'))) usage('--esbuild needs a path');
 const flag = (k) => { const i = args.indexOf(k); return i >= 0 ? args.splice(i, 2)[1] : null; };
 const esbuildArg = flag('--esbuild');
 const devAt = args.indexOf('--dev'), dev = devAt >= 0;

@@ -38,9 +38,17 @@ for (let i = args.length - 1; i >= 0; i--) {
 // Unknown flags and stray positionals are a usage error before any browser launch (D6-3).
 {
   const valued = new Set(['--round', '--base', '--only']);
+  const seen = new Set();
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (valued.has(a)) { i++; continue; }
+    if (valued.has(a)) {
+      if (seen.has(a)) {
+        console.error(`ui-shots: ${a} given more than once (usage: ui-shots [--round r1] [--base url] [--only menus,...] [--quick] [--extra])`);
+        process.exit(2);
+      }
+      seen.add(a);
+      i++; continue;
+    }
     if (a === '--quick' || a === '--extra') continue;
     console.error(`ui-shots: unknown option "${a}" (usage: ui-shots [--round r1] [--base url] [--only menus,...] [--quick] [--extra])`);
     process.exit(2);

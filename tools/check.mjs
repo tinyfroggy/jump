@@ -57,9 +57,21 @@ async function main() {
   // check's FAIL style; exit 2 is the usage-error code (tools/pack-windows.mjs).
   {
     const valued = new Set(['--at', '--branch', '--pr']);
+    const seen = new Set();
     for (let i = 2; i < process.argv.length; i++) {
       const a = process.argv[i];
-      if (valued.has(a)) { i++; continue; }
+      if (valued.has(a)) {
+        // A repeated valued flag used to be silently dropped (first wins via
+        // indexOf), so `--at good --at other` checked a commit never named
+        // last (D7-3).
+        if (seen.has(a)) {
+          console.log(`FAIL  check commit - ${a} given more than once`);
+          console.log('check: FAILED (check commit)');
+          process.exit(2);
+        }
+        seen.add(a);
+        i++; continue;
+      }
       console.log(`FAIL  check commit - unknown option "${a}"`);
       console.log('check: FAILED (check commit)');
       process.exit(2);

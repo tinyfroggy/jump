@@ -28,9 +28,17 @@ for (let i = argv.length - 1; i >= 0; i--) {
 // silent full route run (D6-3 sibling).
 {
   const bools = new Set(['--no-boss', '--no-pad', '--no-rates', '--adv', '--verbose']);
+  let routesSeen = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--routes') { i++; continue; }
+    if (a === '--routes') {
+      if (routesSeen) {
+        console.error('run-routes: --routes given more than once (usage: run-routes [--routes a,b] [--no-boss] [--no-pad] [--no-rates] [--adv] [--verbose])');
+        process.exit(2);
+      }
+      routesSeen = true;
+      i++; continue;
+    }
     if (bools.has(a)) continue;
     console.error(`run-routes: unknown option "${a}" (usage: run-routes [--routes a,b] [--no-boss] [--no-pad] [--no-rates] [--adv] [--verbose])`);
     process.exit(2);
