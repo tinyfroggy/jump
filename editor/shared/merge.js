@@ -6,12 +6,14 @@
 // New things of theirs are added. A name both of you used for different things is renamed on their
 // side (drawing `tree` -> `tree_2`, enemy 3 -> a free digit, new room A9 -> the next free A number),
 // and every reference of theirs follows (enemies' drawings, blocks, reskins, art layers, room maps,
-// doors). A room both of you changed (the same shipped room, or the same new room in the same place)
+// and every place that names a room: ./room-refs.js). A room both of you changed (the same shipped room, or the same new room in the same place)
 // is a conflict: listed in `conflicts`, kept as yours unless `takeTheirs` (its tiles and art layers
 // then come from theirs). Their `removed` list (my-work.json) is ignored: nothing of yours is deleted.
 // Merging the same work twice is safe: content already present under a renamed name (a drawing, an
 // enemy, a block or a room from an earlier merge) is recognised, so the second merge changes nothing.
 // Pure data in, data out (also used by tests in Node).
+
+import { remapRoomRefs } from './room-refs.js';
 
 const MAPS = ['rooms', 'overrides', 'foes', 'sprites', 'scenery', 'blocks', 'reskins'];
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -322,21 +324,14 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
   }
   if (roomTo.size) {
     for (const id of droppedRooms) { delete th.rooms[id]; delete th.scenery[id]; delete th.overrides[id]; }
-    const rid = id => (typeof id === 'string' && roomTo.has(id)) ? roomTo.get(id) : id;
-    const remap = obj => Object.fromEntries(Object.entries(obj).map(([id, v]) => [rid(id), v]).filter(([k]) => k !== null));
-    th.rooms = remap(th.rooms);
-    th.scenery = remap(th.scenery);
-    th.overrides = remap(th.overrides);
+    // Every reference of theirs to a renamed or dropped room follows it (ROOMDATA-1): section
+    // keys, doors, entries, `like`, lift and hatch targets, room flags. room-refs.js is the one
+    // list of those places, so a new reference field cannot be missed here.
+    const moved = remapRoomRefs(th, roomTo);
     // A door whose ends land on the same room after the rename (one end was recognised as
     // the room at that place, the other already named it) would be a self-door no save can
-    // accept (E7-1): drop it with a note, exactly like a door to a room mapped to null.
-    th.doors = th.doors.flatMap(([a, b, o]) => {
-      if (roomTo.get(a) === null || roomTo.get(b) === null) return [];
-      const na = rid(a), nb = rid(b);
-      if (na === nb) { notes.push(`door ${a}-${b} (theirs): both ends are now ${na}, so it was left out`); return []; }
-      return [[na, nb, o]];
-    });
-    for (const r of Object.values(th.rooms)) if (r.entries && typeof r.entries === 'object' && !Array.isArray(r.entries)) r.entries = Object.fromEntries(Object.entries(r.entries).map(([k, v]) => [rid(k), v]).filter(([k]) => k !== null));
+    // accept (E7-1): left out with a note, exactly like a door to a room mapped to null.
+    for (const [a, b, na] of moved.selfDoors) notes.push(`door ${a}-${b} (theirs): both ends are now ${na}, so it was left out`);
   }
 
   // 4. rooms both of you changed: conflicts (a room = its tiles and its art layers)
