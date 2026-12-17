@@ -49,24 +49,29 @@ const isMain = (() => {
   try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); }
   catch { return false; }
 })();
-if (isMain) {
-  const argv = process.argv.slice(2);
+// Exit codes go through process.exitCode, never process.exit(): exiting straight after a
+// large console.log can drop the end of the output when stdout is a busy pipe (the
+// --list output lost its excluded files under load in the merge check).
+function main(argv) {
   for (const a of argv) {
-    if (a === '--help' || a === '-h') { console.log(USAGE); process.exit(0); }
+    if (a === '--help' || a === '-h') { console.log(USAGE); return 0; }
     if (a === '--list') {
       const s = selectFast();
-      console.log(`selected (${s.selected.length}):`);
-      for (const f of s.selected) console.log(`  ${f}`);
-      console.log(`excluded (${s.excluded.length} slow):`);
-      for (const f of s.excluded) console.log(`  ${f}`);
-      process.exit(0);
+      console.log([
+        `selected (${s.selected.length}):`,
+        ...s.selected.map(f => `  ${f}`),
+        `excluded (${s.excluded.length} slow):`,
+        ...s.excluded.map(f => `  ${f}`),
+      ].join('\n'));
+      return 0;
     }
     console.error(`test-fast: unknown option "${a}"\n\n${USAGE}`);
-    process.exit(2);
+    return 2;
   }
   const s = selectFast();
   console.log(`test-fast: ${s.selected.length} files (excluding ${s.excluded.length} slow: ${s.excluded.join(', ')})`);
   console.log('test-fast: inner loop only — run npm run check or npm test before pushing');
   const r = spawnSync(process.execPath, ['--test', ...s.selected], { cwd: ROOT, stdio: 'inherit' });
-  process.exit(r.status ?? 1);
+  return r.status ?? 1;
 }
+if (isMain) process.exitCode = main(process.argv.slice(2));
