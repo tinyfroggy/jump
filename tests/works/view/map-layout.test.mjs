@@ -81,7 +81,15 @@ test('PLAY-1: map text stays inside the view at every window size, DPR and scali
     }
     for (const b of plan.obj.blocks) for (const l of b.lines) {
       ctx.font = `normal ${plan.obj.objSize}px ui-monospace, monospace`;
-      assert.ok(ctx.measureText(l).width <= plan.mapW + 0.01, `${tag}: objective line fits the map width`);
+      assert.ok(ctx.measureText(l).width <= plan.objW + 0.01, `${tag}: objective line fits its column`);
+    }
+    if (plan.objPlace === 'side') {
+      assert.equal(plan.objX, plan.sideX, `${tag}: side objectives start at the side column`);
+      assert.ok(plan.objTop >= plan.mapTop + plan.side.h, `${tag}: side objectives sit under the key`);
+      assert.ok(plan.objTop + plan.obj.h <= plan.sideLimit + 0.01, `${tag}: side objectives end above the footer`);
+    } else {
+      assert.equal(plan.objPlace, 'under', `${tag}: objectives are placed`);
+      assert.ok(plan.objTop >= plan.mapTop + plan.mapH, `${tag}: under-map objectives sit below the map`);
     }
     // Draw the whole map HUD and check every recorded glyph lies inside the view.
     try {
@@ -94,6 +102,42 @@ test('PLAY-1: map text stays inside the view at every window size, DPR and scali
       assert.ok(t.x >= vx0 - 0.01 && t.x + t.w <= vx1 + 0.01, `${tag}: text "${t.text}" x ${t.x.toFixed(1)}..${(t.x + t.w).toFixed(1)} outside ${vx0}..${vx1}`);
       assert.ok(t.y >= vy0 - 0.01 && t.y + t.px <= vy1 + 0.01, `${tag}: text "${t.text}" y ${t.y.toFixed(1)}..${(t.y + t.px).toFixed(1)} outside ${vy0}..${vy1}`);
     }
+  }
+  resetStorage();
+});
+
+// The map screen always takes the largest map that fits (the planner once kept shrinking the
+// map after the first fit, so a 960x540 window got a small map in the top-left corner with
+// half the screen empty). Normal and large windows keep the full-size map with the key and
+// the objectives in the side column, as on main.
+test('map screen: normal and large windows keep the full-size map', () => {
+  const s = fullMapSim(), run = s.run;
+  const m = render.mapModel(run), goals = objectives(run);
+  for (const mode of ['fill', 'pixel']) for (const [w, h] of [[960, 540], [1280, 720], [1920, 1080], [1021, 574]]) for (const dpr of [1, 2]) {
+    const L = screenLayout(Math.round(w * dpr), Math.round(h * dpr), mode);
+    const S = L.scale, size = fontSize({ scale: S });
+    const tag = `${mode} ${w}x${h}@${dpr} scale=${S}`;
+    const ctx = recCtx([]);
+    const plan = render.planMapScreen(ctx, { scale: S, offX: L.offX, offY: L.offY, ctx }, run, size, m, goals);
+    assert.ok(plan.mapW >= 0.6 * 480 * S, `${tag}: map is full size (${plan.mapW} px of ${480 * S})`);
+    assert.equal(plan.objPlace, 'side', `${tag}: objectives sit in the side column`);
+    assert.equal(plan.size, size, `${tag}: map text keeps the UI font size`);
+  }
+  resetStorage();
+});
+
+// The planner keeps the largest map: fewer objectives can only leave it as big or bigger.
+test('map screen: fewer objectives never shrink the map', () => {
+  const s = fullMapSim(), run = s.run;
+  const m = render.mapModel(run), goals = objectives(run);
+  for (const [w, h] of SIZES) {
+    const L = screenLayout(w, h, 'fill');
+    const S = L.scale, size = fontSize({ scale: S });
+    const ctx = recCtx([]);
+    const screen = { scale: S, offX: L.offX, offY: L.offY, ctx };
+    const plan = render.planMapScreen(ctx, screen, run, size, m, goals);
+    const small = render.planMapScreen(ctx, screen, run, size, m, goals.slice(0, 1));
+    assert.ok(small.mapW >= plan.mapW, `${w}x${h}: fewer objectives never shrink the map`);
   }
   resetStorage();
 });
