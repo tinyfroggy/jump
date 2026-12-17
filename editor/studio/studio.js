@@ -41,9 +41,9 @@ function send(f, msg) {
 // view, dismissible, above the page (never over its controls). The Room editor keeps its own
 // guided tour (editor/rooms/tour.js); these are the 3-step equivalent for a first look around.
 const FIRST_VISIT = {
-  art: { key: 'jump-studio:first-art', text: 'First time in Art? Draw with the pencil, pick a colour on the left, and use Frames (bottom) to make it move. “New drawing” (top) starts blank — Save puts your drawing in the game.' },
+  art: { key: 'jump-studio:first-art2', text: 'First time in Art? Draw with the pencil, pick a colour on the right, and use Frames (right side) to make it move. “New drawing” (top) starts blank — Save puts your drawing in the game.' },
   hero: { key: 'jump-studio:first-hero', text: 'First time at the hero? Every pose of the player is on this page. Pick a pose, redraw it, and Save — the new look appears everywhere in the game.' },
-  enemies: { key: 'jump-studio:first-enemies', text: 'First time making an enemy? Pick its drawing, choose how it moves (the picture cards), set its name and toughness, then Save. Paint it into any room with its number key.' },
+  enemies: { key: 'jump-studio:first-enemies2', text: 'First time making an enemy? Pick its drawing, choose how it moves (the picture cards), set its name and toughness, then Save. Paint it into any room with its paint key — a number (1–9) or a letter.' },
   library: { key: 'jump-studio:first-library', text: 'First time in the Library? Everything in the game and everything you made is here. Pick a thing and the panel on the right says what it is, where it is used, and how to place it in your room.' },
 };
 function maybeFirstVisit(viewId) {

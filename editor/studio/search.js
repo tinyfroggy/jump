@@ -7,7 +7,7 @@
 //   click  a button in that page to press once it shows (#new: New room, New drawing, …)
 
 import { VIEWS, WORKSPACES } from './workspaces.js';
-import { roomLabel } from '../shared/words.js'; // plain words first (BEG-6)
+import { roomLabel, humanSpriteName } from '../shared/words.js'; // plain words first (BEG-6)
 import { foeTier } from '../shared/foe-core.js'; // enemy / mini-boss / boss (ADR-1)
 
 export const KIND_LABEL = { action: 'Do', view: 'Go to', room: 'Room', drawing: 'Drawing', enemy: 'Enemy', boss: 'Boss' };
@@ -57,7 +57,7 @@ export function buildIndex(data = {}, rooms = {}) {
   for (const [gl, f] of Object.entries(data.foes || {}).sort(([a], [b]) => a.localeCompare(b))) {
     if (!f) continue;
     const tier = foeTier(f), boss = tier !== 'enemy';
-    out.push({ kind: boss ? 'boss' : 'enemy', id: gl, label: `${f.name || (boss ? 'Boss' : 'Enemy')} (your ${tier === 'mini' ? 'mini-boss' : tier} ${gl})`, sub: `${f.base || ''}, ${f.hp || '?'} health${f.sprite ? `, looks like ${f.sprite}` : ''}`, words: `${f.name || ''} ${f.base || ''} ${f.sprite || ''} ${gl} ${tier}`, view: boss ? 'bosses' : 'enemies', inner: boss ? `boss=${encodeURIComponent(gl)}` : `enemy=${encodeURIComponent(gl)}`, sprite: f.sprite });
+    out.push({ kind: boss ? 'boss' : 'enemy', id: gl, label: `${f.name || (boss ? 'Boss' : 'Enemy')} (your ${tier === 'mini' ? 'mini-boss' : tier} ${gl})`, sub: `${f.base || ''}, ${f.hp || '?'} health${f.sprite ? `, looks like ${humanSpriteName(f.sprite)} (${f.sprite})` : ''}`, words: `${f.name || ''} ${f.base || ''} ${f.sprite || ''} ${gl} ${tier}`, view: boss ? 'bosses' : 'enemies', inner: boss ? `boss=${encodeURIComponent(gl)}` : `enemy=${encodeURIComponent(gl)}`, sprite: f.sprite });
   }
   return out;
 }

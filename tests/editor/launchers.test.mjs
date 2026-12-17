@@ -29,7 +29,8 @@ test('BEG-2: launchers exist for every OS at the repo root, scripts executable',
   const bat = read('START-EDITOR.bat');
   assert.match(bat, /where node/, 'bat checks for Node');
   assert.match(bat, /tools\\serve\.mjs/, 'bat runs the dev server');
-  assert.match(bat, /8080\/editor\//, 'bat opens the Studio');
+  assert.match(bat, /%PORT%\/editor\//, 'bat opens the Studio on its port');
+  assert.match(bat, /if not defined PORT set PORT=8080/, 'bat defaults to 8080 but honours a preset PORT');
   const desktop = read('START-EDITOR.desktop');
   assert.match(desktop, /\[Desktop Entry\]/);
   assert.match(desktop, /Type=Application/);
@@ -55,6 +56,9 @@ test('BEG-2: the share pack generates .sh/.command/.desktop launchers too, execu
   assert.match(pack, /START-EDITOR\.command/, 'pack writes the macOS launcher');
   assert.match(pack, /START-EDITOR\.desktop/, 'pack writes the Linux desktop entry');
   assert.match(pack, /chmodSync\(join\(dir, 'START-EDITOR\.sh'\), 0o755\)/, 'exec bits set so the ZIP keeps them');
+  assert.match(pack, /PORT=\$\{PORT:?-8080\}|PORT=\$\{PORT:-8080\}/, 'V1-studio-6: the packed sh honours a PORT override like the repo one');
+  assert.match(pack, /127\.0\.0\.1:\$PORT\//, 'the packed sh opens the browser on the chosen port');
+  assert.match(read('START-EDITOR.bat'), /if not defined PORT set PORT=8080/, 'the repo bat honours a preset PORT too');
   assert.match(pack, /JUMP_WORK/, 'the pack launchers keep work in Documents/JUMP-work like the bat');
 });
 

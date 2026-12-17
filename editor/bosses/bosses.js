@@ -183,12 +183,12 @@ function renderSettings() {
       const old = selGlyph; selGlyph = next;
       location.hash = `boss=${encodeURIComponent(next)}`;
       touched(); renderSettings();
-      toast(`Its glyph is now ${next} (was ${old}).`);
+      toast(`Its paint key is now ${next} (was ${old}).`);
     } }, [...FOE_GLYPH_POOL].filter(g => g === selGlyph || !data.foes[g]).map(g => h('option', { value: g, selected: g === selGlyph ? '' : false }, g)));
   const placed = foePlacement(data, selGlyph, MAPS);
   const placedLine = placed.length
     ? h('div', { class: 'row' }, h('label', {}, 'Placed in'), ...placed.slice(0, 6).map(id => h('a', { class: 'chip', href: `../rooms/#room=${id}`, title: `Open ${id} in the Room editor` }, id)), placed.length > 6 ? h('span', { class: 'hint' }, `+${placed.length - 6} more`) : '')
-    : h('div', { class: 'hint' }, 'Not placed in any room yet: paint glyph ' + selGlyph + ' in the Room editor.');
+    : h('div', { class: 'hint' }, `Not placed in any room yet: ${glyphKeyText(selGlyph)} in the Room editor.`);
   const fightRow = f.fight
     ? h('div', { class: 'row' }, h('button', { class: 'danger', 'data-icon': 'trash', title: 'Remove the fight plan for good (this is the only way a fight plan is deleted)', onclick: () => { if (confirm('Remove its fight plan for good? The boss keeps its body style, as before. This cannot be undone.')) { delete f.fight; draft = null; touched(); renderSettings(); renderPhases(); } } }, 'Remove fight plan'))
     : '';
@@ -202,7 +202,8 @@ function renderSettings() {
     h('div', { class: 'row' }, h('label', {}, 'Name'), nm, infoTip('shows on the boss health bar')),
     h('div', { class: 'row' }, h('label', {}, 'Kind'), tierSel, infoTip('Enemy: no bar. Mini-boss: bar, optional reward. Boss: bar and a fight plan. Switching kind never loses a fight plan, health over the cap, or a reward — they wait dormant.')),
     rewardSel ? h('div', { class: 'row' }, h('label', {}, 'Reward'), rewardSel, infoTip('a heart piece appears where this mini-boss falls')) : '',
-    h('div', { class: 'row' }, h('label', {}, 'Number'), numSel, infoTip('the glyph used to place it in rooms; changing it is refused while rooms use the old glyph')),
+    h('div', { class: 'row' }, h('label', {}, 'Number'), numSel, infoTip('the key that paints it in rooms (a number or a letter); changing it is refused while rooms use the old key')),
+    h('div', { class: 'hint' }, `This is the key that paints it in the Room editor — ${glyphKeyText(selGlyph)}. You can have up to ${FOE_GLYPH_POOL.length} of your own (numbers and letters).`),
     placedLine,
     h('div', { class: 'row' }, h('label', {}, 'Drawing'), sprSel, infoTip('boss drawings are about 48 × 40 (Art editor, New → Boss)')),
     h('div', { class: 'row' }, h('label', {}, 'Health'), hp, infoTip(`a sword hit does 1; a boss is usually 40 to 150 (up to ${cap} as a ${tier})`)),

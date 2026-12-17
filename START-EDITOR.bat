@@ -15,11 +15,12 @@ if not exist tools\serve.mjs (
   pause
   exit /b 1
 )
-set PORT=8080
-echo JUMP Studio: http://127.0.0.1:8080/editor/
+if not defined PORT set PORT=8080
+echo JUMP Studio: http://127.0.0.1:%PORT%/editor/
 echo Keep this window open while you play or edit. Close it to stop.
-start "" powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep 1; Start-Process 'http://127.0.0.1:8080/editor/'"
+echo If another program already uses port %PORT%, set PORT=8090 and double-click again.
+start "" powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep 1; Start-Process 'http://127.0.0.1:%PORT%/editor/'"
 node tools\serve.mjs
 echo.
-echo The server stopped. If it says the address is in use, another program has port 8080.
+echo The server stopped. If it says the address is in use, another program has port %PORT%.
 pause

@@ -197,6 +197,18 @@ test('studio: the Library has its place, Search and Home point to it', () => {
   assert.ok(ACTIONS.some(a => a.id === 'make-level' && a.view === 'rooms' && a.click === '#new'));
 });
 
+test('V1-studio-2: Other game art cards carry plain names, never a bare sprite key', () => {
+  const cat = buildCatalog({ data: {}, maps: MAPS, rooms: ROOMS, game: GAME });
+  const art = cat.filter(e => e.cat === 'art');
+  assert.ok(art.length > 0, 'the Other game art kind has cards');
+  for (const e of art) {
+    const key = e.id.replace(/^art:/, '');
+    assert.notEqual(e.label, key, `${key} is humanized, not shown raw`);
+    assert.doesNotMatch(e.label, /^[a-z]+_[a-z_]+$/, `${key} label "${e.label}" is not a snake_case key`);
+    assert.ok(e.sub.includes(key), `${key} stays findable as subtext ("${e.sub}")`);
+  }
+});
+
 test('studio play panel: the game starts in the room, embedded, newest maps', () => {
   assert.equal(dockUrl('A4', { v: 3 }), '../?playtest=A4&embed=1&v=3');
   assert.equal(dockUrl('A9', { grant: 'none', v: 1 }), '../?playtest=A9&grant=none&embed=1&v=1');

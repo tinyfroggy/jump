@@ -17,7 +17,7 @@ export const TOUR_STEPS = [
 ];
 
 let tourEl = null, step = 0;
-let onKey = null, onResize = null;
+let onKey = null, onResize = null, tourObs = null;
 
 function seen() {
   try { return localStorage.getItem(TOUR_KEY) === 'done'; } catch { return true; }
@@ -76,6 +76,13 @@ export function bubbleSpot(bw, bh, rect, vw, vh, pad = 12) {
 
 function placeBubble() {
   if (!tourEl) return;
+  // On the Make-a-level arrival path the new-room modal opens over the page while the tour
+  // is already showing: the bubble would sit dimmed and unreadable behind the backdrop
+  // (V1-studio-5). Hide it while any modal dialog is open; the observer in startTour
+  // re-runs this when the dialog closes.
+  const dlg = document.querySelector('#dlg');
+  if (dlg && dlg.open) { tourEl.style.visibility = 'hidden'; return; }
+  tourEl.style.visibility = '';
   const found = targetRect();
   document.querySelectorAll('.tour-target').forEach(e => e.classList.remove('tour-target'));
   if (!found) return;
@@ -115,6 +122,7 @@ export function endTour() {
   if (tourEl) { tourEl.remove(); tourEl = null; }
   if (onKey) removeEventListener('keydown', onKey, true);
   if (onResize) removeEventListener('resize', onResize, true);
+  if (tourObs) { tourObs.disconnect(); tourObs = null; }
   onKey = onResize = null;
   markSeen();
 }
@@ -135,6 +143,13 @@ export function startTour() {
   onResize = () => placeBubble();
   addEventListener('keydown', onKey, true);
   addEventListener('resize', onResize);
+  // Opening a modal (the new-room dialog on Studio arrival) fires no event, so watch the
+  // dialog's open attribute and re-place (which hides/shows the bubble) as it changes.
+  const dlg = document.querySelector('#dlg');
+  if (dlg && typeof MutationObserver !== 'undefined') {
+    tourObs = new MutationObserver(() => placeBubble());
+    tourObs.observe(dlg, { attributes: true, attributeFilter: ['open'] });
+  }
   renderStep();
 }
 

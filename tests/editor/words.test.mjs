@@ -3,7 +3,7 @@
 // secondary text). Pure module, checked here without a browser.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { roomLabel, sizeText, glyphKeyText, enemySlotText, depthName, floatsText, DEPTH_CHOICES, SCREEN_TILES } from '../../editor/shared/words.js';
+import { roomLabel, sizeText, glyphKeyText, enemySlotText, depthName, floatsText, DEPTH_CHOICES, SCREEN_TILES, humanSpriteName, sideName } from '../../editor/shared/words.js';
 
 test('BEG-6: room labels put the name first and the id second', () => {
   assert.equal(roomLabel('A9', 'Beginner Test Room'), 'Beginner Test Room (room A9)');
@@ -28,12 +28,38 @@ test('BEG-6: glyphs become "press X to paint it", with the name when known', () 
   assert.equal(glyphKeyText(null, 'Rock'), 'Rock');
 });
 
-test('BEG-6: the enemy number keys are explained, including at the cap', () => {
+test('V1-studio-1: paint keys are explained as number-or-letter keys, including at the cap', () => {
   assert.match(enemySlotText(1), /^8 more you can make/);
   assert.match(enemySlotText(0), /^9 more you can make/);
-  assert.match(enemySlotText(9), /no free number keys left/);
-  assert.match(enemySlotText(12), /no free number keys left/);
+  assert.match(enemySlotText(1), /its own key \(a number or a letter\)/);
+  assert.doesNotMatch(enemySlotText(1), /number key/, 'never "number key" alone: the pool has letters too');
+  assert.match(enemySlotText(9), /no free paint keys left/);
+  assert.match(enemySlotText(12), /no free paint keys left/);
   assert.match(enemySlotText(3, 5), /^2 more you can make/, 'the caller\'s real maximum is honoured');
+  assert.match(enemySlotText(21, 22), /^1 more you can make/, 'the real 22-key pool: the 22nd enemy is paintable');
+});
+
+test('V1-studio-2: sprite keys read as plain names (raw key stays for subtext)', () => {
+  assert.equal(humanSpriteName('wk_eye'), 'Eye');
+  assert.equal(humanSpriteName('wk_salvager'), 'Salvager');
+  assert.equal(humanSpriteName('boss_hand'), 'Hand');
+  assert.equal(humanSpriteName('ch_tile_bg'), 'Tile bg');
+  assert.equal(humanSpriteName('fx_explosion'), 'Explosion');
+  assert.equal(humanSpriteName('enemy_training_dummy'), 'Training dummy');
+  assert.equal(humanSpriteName('wk_custom1'), 'Custom1');
+  assert.equal(humanSpriteName('bell_flayed'), 'Bell flayed');
+  for (const k of ['wk_eye', 'en_bulwark', 'ch_bell', 'obj_sign', 'player_run']) {
+    assert.notEqual(humanSpriteName(k), k, `${k} is not shown raw`);
+    assert.doesNotMatch(humanSpriteName(k), /_/, 'no underscores in the plain name');
+  }
+});
+
+test('V1-studio-8 (J4): door sides read as walls, not bare letters', () => {
+  assert.equal(sideName('L'), 'left wall');
+  assert.equal(sideName('R'), 'right wall');
+  assert.equal(sideName('T'), 'top wall');
+  assert.equal(sideName('B'), 'bottom wall');
+  assert.equal(sideName('X'), 'side X');
 });
 
 test('BEG-6: depths have plain names; the number is only subtext', () => {

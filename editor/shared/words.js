@@ -6,7 +6,8 @@
 //   roomLabel(id, name)       "Beginner Test Room (room A9)" — name first, id second
 //   sizeText(w, h)            "2 screens wide, 1 screen tall (60 x 17 tiles)"
 //   glyphKeyText(ch, name)    "Salvager — press c to paint it"
-//   enemySlotText(used, max)  the honest explainer for the own-enemy number keys
+//   enemySlotText(used, max)  the honest explainer for the own-enemy paint keys (numbers AND letters: the pool grew past 9, V1-studio-1)
+//   humanSpriteName(key)      "wk_eye" -> "Eye": a sprite key as a plain name, key kept as subtext by callers
 //   DEPTH_CHOICES/depthName   named depths ("Far away (0.2)"), never a bare number
 //   floatsText(air)           "Floats in the air" / "Walks on the ground"
 //
@@ -39,13 +40,28 @@ export function glyphKeyText(ch, name) {
   return n;
 }
 
-// The own-enemy number keys, explained where the limit bites (Home stats). The current game
-// paints your enemies with keys 1-9; the caller passes the real maximum so the words stay
-// true if that ceiling ever moves.
+// The own-enemy paint keys, explained where the limit bites (Home stats). The pool is not
+// just digits any more (it grew to 22 keys: 1-9 then spare letters), so the words say "key
+// (a number or a letter)" — never "number key" (V1-studio-1). The caller passes the real
+// pool size so the count stays true if the pool ever moves again.
 export function enemySlotText(used, max = 9) {
   const free = Math.max(0, max - Math.max(0, Math.round(Number(used) || 0)));
-  if (!free) return 'no free number keys left: each of your enemies is painted with its own number key';
-  return `${free} more you can make — each enemy is painted with its number key in a room`;
+  if (!free) return 'no free paint keys left: each of your enemies is painted with its own key (a number or a letter)';
+  return `${free} more you can make — each enemy is painted with its own key (a number or a letter) in a room`;
+}
+
+// A sprite key as a plain name (V1-studio-2): strip the coding prefixes (wk_, ch_, en_, …),
+// underscores become spaces, first letter capitalised. Callers keep the raw key as small
+// subtext so nothing is unfindable: "Eye (wk_eye)". One definition, used by the Library's
+// Other-game-art cards, the finder and the share preview.
+const SPRITE_PREFIXES = ['player_', 'weapon_', 'enemy_', 'boss_', 'hero_', 'proj_', 'icon_', 'tile_', 'obj_', 'wk_', 'ch_', 'en_', 'fx_'];
+export function humanSpriteName(key) {
+  let s = String(key ?? '');
+  // Exactly one coding prefix comes off ("ch_tile_bg" is a chapter tile background, not "bg").
+  for (const p of SPRITE_PREFIXES) if (s.startsWith(p)) { s = s.slice(p.length); break; }
+  s = s.replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!s) return String(key ?? '');
+  return s[0].toUpperCase() + s.slice(1);
 }
 
 // Depth (parallax) as named choices: plain name first, the number as small subtext. The values
@@ -74,3 +90,6 @@ export function depthName(d) {
 
 // "Floats no" in the Library becomes a sentence about how the thing moves.
 export const floatsText = air => (air ? 'Floats in the air' : 'Walks on the ground');
+
+// A door's wall side as words, not the bare letter (L/R/T/B) the Doors panel used to print.
+export const sideName = side => ({ L: 'left wall', R: 'right wall', T: 'top wall', B: 'bottom wall' })[side] || `side ${side}`;

@@ -11,7 +11,7 @@
 import { GLYPHS, BLOCK_BASES } from '../shared/common.js';
 import { paramList } from '../texts/texts-core.js';
 import { GAME_ENEMIES, GAME_BOSS_INFO, GAME_BOSSES, GAME_TRAPS, TRAP_KINDS, GAME_NPCS, GAME_GUNS, GAME_MODULES, GAME_LORE, NEW_ROOM_PIECES, HERO_INFO } from '../shared/game-things.js';
-import { glyphKeyText, floatsText } from '../shared/words.js'; // plain words first (BEG-6)
+import { glyphKeyText, floatsText, humanSpriteName } from '../shared/words.js'; // plain words first (BEG-6, V1-studio-2)
 import { foeTier, tunedPlacements } from '../shared/foe-core.js';
 
 export const CATEGORIES = [
@@ -278,7 +278,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
   // Everything else the game draws.
   for (const k of Object.keys(game).sort()) {
     if (covered.has(k)) continue;
-    push({ id: `art:${k}`, cat: 'art', label: k, sub: `${artGroup(k)} · ${size(k)}`, blurb: 'Part of the game\'s art. Redraw it and yours shows wherever the game draws it.',
+    push({ id: `art:${k}`, cat: 'art', label: humanSpriteName(k), sub: `${artGroup(k)} · ${size(k)} · ${k}`, blurb: 'Part of the game\'s art. Redraw it and yours shows wherever the game draws it.',
       art: art(redrawnAs(k) || k, redrawnAs(k) ? 'mine' : 'game'), stats: [['Size', size(k)], ['Frames', (game[k].frames || []).length], ...redrawnStat(k)],
       actions: [redraw(k), copyArt(k)], words: `${k} ${artGroup(k)}` });
   }

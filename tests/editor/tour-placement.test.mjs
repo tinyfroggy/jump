@@ -4,6 +4,7 @@
 // target rects so the rule is exercised across the window, not at one lucky position.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { TOUR_STEPS, bubbleSpot } from '../../editor/rooms/tour.js';
 
 // Deterministic pseudo-random stream (no Math.random: the test must replay identically).
@@ -40,6 +41,14 @@ test('BEG-15: even a target filling most of the window gets the least-covering s
   // which the margin strip (86px) cannot do fully — assert only that it chose an edge spot.
   assert.ok(x < 200 || y < 200 || x > 800 || y > 500, `edge spot chosen (x=${x}, y=${y})`);
   assert.ok(overlap > 0);
+});
+
+test('V1-studio-5: the bubble hides while a modal dialog is open (Make-a-level arrival)', () => {
+  const src = readFileSync(new URL('../../editor/rooms/tour.js', import.meta.url), 'utf8');
+  assert.match(src, /dlg\.open/, 'placement checks for an open modal');
+  assert.match(src, /visibility = 'hidden'/, 'the bubble hides instead of dimming behind the backdrop');
+  assert.match(src, /MutationObserver/, 'dialog open changes re-place the bubble (no open event exists)');
+  assert.match(src, /attributeFilter: \['open'\]/, 'watches the open attribute');
 });
 
 test('BEG-15: a tiny window still gets a clamped on-screen bubble', () => {

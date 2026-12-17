@@ -38,7 +38,7 @@ import { normalizeDoor, checkDoor, alongToCell, doorWorldSpan, doorHitRects, dra
 import { createLiveChecks } from './live-checks.js';
 import { createPlayPanel } from './play-inside.js';
 import { markBooted } from '../shared/embed.js'; // Studio presses (#new, #historyBtn) wait for boot (BEG-1)
-import { DEPTH_CHOICES, depthName, glyphKeyText } from '../shared/words.js'; // plain depth/brush words (BEG-6)
+import { DEPTH_CHOICES, depthName, glyphKeyText, sideName } from '../shared/words.js'; // plain depth/brush/door words (BEG-6)
 import { rememberRecent } from '../shared/recent.js';
 import { maybeStartTour, startTour } from './tour.js';
 import { downloadShareFile, parseShareFile, roomReplacementErrors } from '../shared/share.js';
@@ -1352,13 +1352,13 @@ function addDoorFromPanel(to) {
 }
 function renderDoors() {
   const id = cur.id, out = [];
-  for (const d of shippedDoors(id)) out.push(h('div', { class: 'item' }, `→ ${d.to} `, h('span', { class: 'hint' }, `side ${d.side}, shipped (locked)`)));
+  for (const d of shippedDoors(id)) out.push(h('div', { class: 'item' }, `→ ${d.to} `, h('span', { class: 'hint' }, `${sideName(d.side)}, shipped (locked)`)));
   for (const d of editorDoors(id)) {
     const o = data.doors[d.k][2] || (data.doors[d.k][2] = {});
     const vert = d.w.orient === 'V', max = maxOff(d.w.orient, o.size || DEFAULT_SIZE);
     const def = defaultOff(d.w.orient);
     out.push(h('div', { class: 'item' + (d.k === doorSel ? ' doorsel' : '') },
-      h('div', { class: 'row' }, h('b', { class: 'doorname' }, `→ ${d.to}`), h('span', { class: 'hint' }, `side ${d.side}`), h('span', { class: 'grow' }),
+      h('div', { class: 'row' }, h('b', { class: 'doorname' }, `→ ${d.to}`), h('span', { class: 'hint' }, sideName(d.side)), h('span', { class: 'grow' }),
         h('button', { class: 'danger', title: 'Delete', onclick: () => removeDoorAt(d.k) }, 'Remove')),
       d.w.cells.length > 1 ? h('div', { class: 'row' }, h('label', {}, 'Screen'), h('select', { onchange: e => { beginHist('door position'); o.cell = +e.target.value; commitHist(); setDirty(true); refreshUi(); } },
         d.w.cells.map((_, i) => h('option', { value: i, selected: (o.cell ?? (vert ? d.w.cells.length - 1 : 0)) === i }, `${i + 1} of ${d.w.cells.length}`)))) : '',

@@ -9,7 +9,7 @@ import { parseShareFile, downloadShareFile } from '../shared/share.js';
 import { planWorkAddition, saveWorkAddition } from '../shared/save-paths.js';
 import { conflictText } from '../shared/save-merge.js';
 import { openView, markBooted } from '../shared/embed.js'; // markBooted: Find presses (#shareWork…) wait for boot (BEG-1)
-import { roomLabel, enemySlotText } from '../shared/words.js'; // plain words first (BEG-6)
+import { roomLabel, enemySlotText, humanSpriteName } from '../shared/words.js'; // plain words first (BEG-6)
 import { FOE_GLYPH_POOL, foeTier } from '../shared/foe-core.js'; // the real paint-key pool + tiers (entities ADR-1)
 import { WORKSPACES } from '../studio/workspaces.js';
 
@@ -144,7 +144,7 @@ function previewDialog(parsed) {
         h('span', {}, h('b', {}, `${r.id} · ${r.name}`), h('div', { class: 'hint' }, meta))));
     }
   } else roomList.append(h('p', { class: 'hint' }, 'No rooms in this file.'));
-  if (summary.drawings.length) roomList.append(h('p', { class: 'preview-names' }, `Drawings: ${summary.drawings.join(', ')}`));
+  if (summary.drawings.length) roomList.append(h('p', { class: 'preview-names' }, `Drawings: ${summary.drawings.map(humanSpriteName).join(', ')}`));
   if (summary.enemies.length) roomList.append(h('p', { class: 'preview-names' }, `Enemies: ${summary.enemies.map(e => `${e.glyph} ${e.name}`).join(', ')}`));
   if (summary.blocks.length) roomList.append(h('p', { class: 'preview-names' }, `Blocks: ${summary.blocks.join(', ')}`));
 

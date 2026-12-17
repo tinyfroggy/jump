@@ -17,12 +17,12 @@ export function sampleGameLog() {
   const push = (type, min, data = {}) => events.push({ type, at: AT + min * MIN, ...data });
   push('session', 0, { w: 1280, h: 720, playtest: null });
   push('room_enter', 0, { room: 'A1' });
-  push('damage', 1, { room: 'A1', cause: 'wk_eye', x: 6, y: 9 });
-  push('kill', 1, { room: 'A1', kind: 'wk_eye', by: 'sword', x: 7, y: 9 });
+  push('damage', 1, { room: 'A1', cause: 'Eye', x: 6, y: 9 });
+  push('kill', 1, { room: 'A1', kind: 'Eye', by: 'sword', x: 7, y: 9 });
   push('pickup', 2, { room: 'A1', item: 'vessel' });
   push('room_exit', 2, { room: 'A1', dur: 95 });
   push('room_enter', 2, { room: 'A2' });
-  push('kill', 3, { room: 'A2', kind: 'wk_salvager', by: 'pistol', x: 12, y: 5 });
+  push('kill', 3, { room: 'A2', kind: 'Salvager', by: 'pistol', x: 12, y: 5 });
   push('death', 4, { room: 'A2', cause: 'spikes', x: 20, y: 12 });
   push('death', 5, { room: 'A2', cause: 'spikes', x: 20, y: 12 });
   push('damage', 6, { room: 'A2', cause: 'spikes', x: 20, y: 12 });
