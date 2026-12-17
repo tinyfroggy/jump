@@ -97,3 +97,19 @@ test('serve-kit: a foreign server answering /__dev/ping on the lost port is not 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('serve-kit: an output mode the helper cannot read is refused, so a foreign listener is never accepted (R-ART-ACTORS-1 r8)', async () => {
+  // With 'inherit' (or an array or stream) the child's startup and EADDRINUSE lines never reach
+  // the helper, so a 200 ping from another process on the picked port would count as ours.
+  let picks = 0;
+  const portPicker = async () => { picks++; return await freePort(); };
+  for (const stdio of ['inherit', ['ignore', 'inherit', 'inherit'], 'overlapped']) {
+    let result;
+    try { result = await startServe({ cwd: ROOT, stdio, portPicker, attempts: 1, readyTries: 1 }); } catch (err) { result = err; }
+    // A helper that wrongly accepts the mode must not leave its server running.
+    if (result && result.srv && result.srv.exitCode === null && result.srv.signalCode === null) result.srv.kill();
+    assert.ok(result instanceof TypeError, `${JSON.stringify(stdio)} is refused (got ${result && result.constructor && result.constructor.name})`);
+    assert.match(result.message, /stdio must be 'pipe' or 'ignore'/);
+  }
+  assert.equal(picks, 0, 'refused before any port is picked or server spawned');
+});
