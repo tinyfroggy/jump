@@ -351,6 +351,7 @@ function spawnPreview() {
   registerEnemyKind('editor_preview_foe', { ...def, speedMul: f.speed, damage: f.damage, w: def.w * f.size, h: def.h * f.size, hp: f.hp });
   const airy = f.air;
   const e = createEnemy({ kind: 'editor_preview_foe', x: 180, bottom: airy ? PREV_FLOOR - 84 : PREV_FLOOR });
+  e.base = f.base; // its tagged runs name states by behaviour (art-anim.js foeAnimState, ART-1)
   pvWorld = {
     level: makePreviewLevel(),
     player: previewPlayer(),
@@ -396,8 +397,11 @@ function drawFoe() {
     const img = frameOf(sprite, fr.i);
     const wantH = Math.max(34, e.h * 2);
     if (f.air) {
+      // Air foes flip with their facing, as in the game (ART-7).
       const k = Math.max(1, Math.round(wantH / Math.max(1, img.height)));
-      g.drawImage(img, Math.round(cx - img.width * k / 2), Math.round(midY - img.height * k / 2), img.width * k, img.height * k);
+      const w = img.width * k, hh = img.height * k, x = Math.round(cx - w / 2), y = Math.round(midY - hh / 2);
+      if (e.dir > 0 === facesLeft) { g.save(); g.translate(x + w, y); g.scale(-1, 1); g.drawImage(img, 0, 0, w, hh); g.restore(); }
+      else g.drawImage(img, x, y, w, hh);
     } else drawSpriteFit(img, cx, feet + 1, e.dir > 0 === facesLeft, wantH);
     return;
   }
