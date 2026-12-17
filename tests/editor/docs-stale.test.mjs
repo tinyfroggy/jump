@@ -93,3 +93,13 @@ test('R-DEVX-11: enemy checklist, wiring test message and art README name the re
   const table = read('js/chapter/extra-tuning.js');
   assert.match(table, /export const EXTRA = \{/);
 });
+
+
+test('R-DEVX-12: the route bot comment names the restored per-goal death cap', () => {
+  const src = read('tools/works/routes.mjs');
+  const cap = /const MAX_GOAL_DEATHS = (\d+)/.exec(src)?.[1];
+  assert.ok(cap, 'routes.mjs defines MAX_GOAL_DEATHS');
+  const comment = src.split('\n').filter(l => /deaths-per-goal/i.test(l));
+  assert.ok(comment.length > 0, 'routes.mjs documents the per-goal death cap');
+  for (const line of comment) assert.match(line, new RegExp(`\\b${cap}-deaths-per-goal cap`), `comment matches MAX_GOAL_DEATHS=${cap}: ${line}`);
+});
