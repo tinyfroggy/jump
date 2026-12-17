@@ -224,11 +224,12 @@ async function playPreview(rowEl, playBtn, kind, id, roomId) {
 // One picker row: the label and its ▶ Play / ■ Stop buttons on one line, the choice list full
 // width under them (the panel is narrow, so a choice list beside the buttons would cut the
 // names off), and — while "Same as the district" is picked — a line naming that district sound.
-function soundRow({ kind, label, roomId, def, fallbackId, fallbackLabel, options, onChange }) {
+function soundRow({ kind, label, roomId, def, fallbackId, fallbackLabel, options, onChange, onBeforeChange }) {
   const play = h('button', { class: 'sound-play', title: `Hear the first ${PREVIEW_SEC} seconds`, 'aria-label': `Play ${label}` }, '▶ Play');
   const stop = h('button', { class: 'sound-stop', title: 'Stop', 'aria-label': `Stop ${label}`, disabled: true, onclick: () => stopSoundPreview() }, '■ Stop');
   const now = h('div', { class: 'hint sound-now' }, fallbackLabel);
   const sel = h('select', { class: 'sound-select', title: label, onchange: e => {
+    if (onBeforeChange) onBeforeChange(); // the Room editor begins its undo step before the change
     if (kind === 'music') def.music = e.target.value || undefined;
     else def.ambience = e.target.value || undefined;
     now.hidden = !!e.target.value;
@@ -245,7 +246,7 @@ function soundRow({ kind, label, roomId, def, fallbackId, fallbackLabel, options
 
 // The Sound section for the Room panel. `def` is a new room's editor data (null for a shipped
 // room, which only reads its current sounds out loud); `onChange` marks the editor dirty.
-export function buildSoundSection({ roomId, def, onChange }) {
+export function buildSoundSection({ roomId, def, onChange, onBeforeChange = null }) {
   if (current && current.roomId !== roomId) stopSoundPreview(0.08);
   const root = h('div', { class: 'sound-sec' }, h('div', { class: 'sound-title' }, 'Sound'));
   if (!def) {
@@ -258,7 +259,7 @@ export function buildSoundSection({ roomId, def, onChange }) {
   const bedFallback = resolveAmbience(roomId, {}, def.like);
   root.append(
     soundRow({
-      kind: 'music', label: 'Music', roomId, def, fallbackId: districtMusic(roomId), onChange,
+      kind: 'music', label: 'Music', roomId, def, fallbackId: districtMusic(roomId), onChange, onBeforeChange,
       fallbackLabel: `Same as the district — ${musicName(districtMusic(roomId))}`,
       options: [
         { id: '', label: 'Same as the district' },
@@ -266,7 +267,7 @@ export function buildSoundSection({ roomId, def, onChange }) {
       ],
     }),
     soundRow({
-      kind: 'ambience', label: 'Ambience', roomId, def, fallbackId: bedFallback, onChange,
+      kind: 'ambience', label: 'Ambience', roomId, def, fallbackId: bedFallback, onChange, onBeforeChange,
       fallbackLabel: `Same as the district — ${bedFallback} · ${ambienceName(bedFallback)}`,
       options: [
         { id: '', label: 'Same as the district' },

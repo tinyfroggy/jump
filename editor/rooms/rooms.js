@@ -5,7 +5,7 @@
 import { MAPS, DOOR_TABLE } from '../../js/works/room-maps.js';
 import { RECTS, CW, CH } from '../../js/works/world/layout.js';
 import { ROOMS } from '../../js/works/rooms.js';
-import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY, BLOCK_BASES, keepInView, autoSaver, isPlayKey, openPlay, rememberRoom, lastRoom } from '../shared/common.js';
+import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY, BLOCK_BASES, keepInView, autoSaver, isPlayKey, isTyping, openPlay, rememberRoom, lastRoom } from '../shared/common.js';
 import { roomSaver, saveRoomsEditor, saveCutPiece, planWorkAddition, saveWorkAddition } from '../shared/save-paths.js';
 import { conflictText } from '../shared/save-merge.js';
 import { worldFromGame, finishCheck } from '../../js/works/world/progress.js';
@@ -19,7 +19,8 @@ import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds,
 import { startIcons, infoTip, icon as uiIcon } from '../shared/icons.js';
 import { wallBetween, moveRoom, whyNotHere, shiftedRects, deleteRoomData } from './room-move.js';
 import { setOverrideMap, roomDataSnapshot, roomContentDirty } from './room-edits.js';
-import { COLLAPSED_GROUPS_KEY, filterBrushGroups, glyphSpriteName, parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel } from './brush-palette.js';
+import { COLLAPSED_GROUPS_KEY, brushFootprint, filterBrushGroups, glyphSpriteName, parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel } from './brush-palette.js';
+import { createRoomHistory, restoreDoorsStep } from './undo-logic.js';
 import { resizeRoom, resizeWhy, cutOffContent, outsideScenery } from './room-resize.js';
 import { attachWorldMap } from './world-map.js';
 import { openHistory } from '../shared/history.js';
@@ -56,6 +57,7 @@ let hover = null, drag = null, spaceDown = false, placing = null, flash = null;
 let bossForNewRoom = null; // a game boss asked for (#boss=) while a game room was open: it goes in the next new room
 let cutting = false;         // Art layers: cutting a piece out of the room's painted art
 let doorDrag = null, doorSel = -1, doorGhostAdd = null, doorHits = []; // draggable doors on the canvas (door-drag.js)
+let editSeq = 0, doorSelStamp = 0; // whose selection came last: a door click or a tile selection (RUX-11)
 
 const isNewId = id => !!data.rooms[id];
 const shippedIds = () => Object.keys(RECTS).filter(id => !data.rooms[id] && !savedNew.has(id));
@@ -159,18 +161,20 @@ function doorsOnWall(w, excludeK = -1) {
   return out;
 }
 const checkCandidate = (cand, w, otherId, side, others) => checkDoor(cand, w, { others, inward: [inwardAt(cur.id, side, w, cand), inwardAt(otherId, doorOppSide(side), w, cand)] });
-// Adding/removing doors on the canvas, with undo (snapshot also keeps the doors now).
+// Adding/removing doors on the canvas, with undo (the per-room history in undo-logic.js).
 function removeDoorAt(k) {
   if (k < 0 || k >= (data.doors || []).length) return;
-  snapshot();
+  beginHist('remove door');
   data.doors.splice(k, 1);
   if (doorSel === k) doorSel = -1; else if (doorSel > k) doorSel--;
   doorDrag = null; doorGhostAdd = null;
+  commitHist();
   setDirty(true); refreshUi();
 }
 function addDoorAt(to, cand) {
-  snapshot();
+  beginHist('add door');
   data.doors.push([cur.id, to, { cell: cand.cell, off: cand.off, size: cand.size }]);
+  commitHist();
   doorSel = data.doors.length - 1;
   setDirty(true); refreshUi();
   toast(`Door to ${to} added. Drag it to move it, drag its ends to resize it.`);
@@ -332,7 +336,9 @@ const cp = createCopyPaste({
   grid: () => cur.grid,
   skinAt,
   canPaste: (c, r) => !pasteBlocked(c, r),
-  snapshot, commit, setTile,
+  beginHistory: label => beginHist(label), endHistory: () => commitHist(),
+  stamp: () => ++editSeq,
+  commit, setTile,
   paintPiece: (g2, piece, x, y) => paintPieceTo(g2, piece, x, y),
   draw: () => draw(),
 });
@@ -343,7 +349,7 @@ function openRoom(id) {
     const src = data.rooms[id] ? data.rooms[id].map : (data.overrides[id] && data.overrides[id].map) || MAPS[id];
     const b = boxOf(id);
     const grid = src ? src.map(l => [...l]) : Array.from({ length: b.rows }, () => Array(b.cols).fill('#'));
-    open[id] = { id, grid, w: b.cols, h: b.rows, hist: [], redo: [], view: null };
+    open[id] = { id, grid, w: b.cols, h: b.rows, view: null };
   }
   cur = open[id];
   if (cp) cp.onRoomChanged(); // a selection belongs to its room; clipboard and paste carry over
@@ -356,7 +362,7 @@ function openRoom(id) {
   if (cur.view) Object.assign(view, cur.view); else fit();
   location.hash = `room=${id}${mode === 'art' ? '&mode=art' : ''}`;
   rememberRoom(id);
-  sel = -1; gameArt = null; doorSel = -1; doorDrag = null; doorGhostAdd = null;
+  setSel(-1); gameArt = null; doorSel = -1; doorDrag = null; doorGhostAdd = null;
   refreshPlayData(); // play data summary card follows the room (editor/rooms/play-data.js)
   refreshUi();
   if (liveChecks) liveChecks.roomChanged();
@@ -394,30 +400,106 @@ function setDirty(v) {
   if (v && auto) auto.poke();
   if (v && liveChecks) liveChecks.poke();
 }
-// Undo steps hold the map, the room's art layers and the doors together. For a new room they
-// also hold its place and size on the world map, so undoing a map drag, resize or move (below)
-// puts that back too.
-const state = () => ({ map: cur.grid.map(l => l.join('')), sc: JSON.stringify(data.scenery[cur.id] || null), doors: JSON.stringify(data.doors || []),
-  ...(cur.isNew ? { rects: JSON.parse(JSON.stringify(data.rooms[cur.id].rects)) } : {}) });
-function snapshot() { cur.hist.push(state()); if (cur.hist.length > 200) cur.hist.shift(); cur.redo.length = 0; }
-function restore(from, to) {
-  if (!from.length) return;
-  to.push(state());
-  const s = from.pop();
-  if (s.rects && data.rooms[cur.id]) data.rooms[cur.id].rects = JSON.parse(JSON.stringify(s.rects)); // undoing a world-map move or resize (the doors come back below)
-  cur.grid = s.map.map(l => [...l]);
-  cur.w = cur.grid[0].length; cur.h = cur.grid.length;
-  cur.cells = cellsOf(cur.id);
+// Undo (editor/rooms/undo-logic.js): one history per room, holding the room's parts — its
+// tile map, its art layers, its room record (params, traps, name, boss, sounds, rects) or
+// shipped-room override, and only the doors touching it. A gesture begins before it changes
+// anything and commits after; a gesture that changed nothing keeps no step and leaves redo
+// alone (RUX-4), and a step restores only the parts its gesture changed, so undoing a paint
+// in one room can never delete another room's door (RUX-1) or lose typed sign text (RUX-2).
+const UNDO_CAP = 400;
+const capNotified = new Set(); // rooms whose oldest-step drop was already announced (RUX-6)
+const clonePart = v => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
+function captureRoomParts(id) {
+  const src = (id === (cur && cur.id) ? cur.grid : (open[id] && open[id].grid) || (data.rooms[id] && data.rooms[id].map)
+    || (data.overrides[id] && data.overrides[id].map) || MAPS[id] || []);
+  let room = null;
+  if (data.rooms[id]) { room = clonePart(data.rooms[id]); delete room.map; }
+  else if (data.overrides[id]) { room = clonePart(data.overrides[id]); delete room.map; }
+  return {
+    map: src.map(l => (Array.isArray(l) ? l.join('') : String(l))),
+    sc: data.scenery[id] ? clonePart(data.scenery[id]) : null,
+    room,
+    doors: (data.doors || []).filter(([a, b]) => a === id || b === id).map(clonePart),
+  };
+}
+function applyRoomParts(id, parts, changed, fromParts) {
+  const has = k => changed.includes(k);
+  if (has('room')) {
+    if (data.rooms[id]) {
+      if (parts.room) data.rooms[id] = { ...clonePart(parts.room), map: data.rooms[id].map };
+      else delete data.rooms[id];
+    } else {
+      const prevMap = data.overrides[id] && data.overrides[id].map;
+      if (parts.room) data.overrides[id] = { ...clonePart(parts.room), ...(prevMap ? { map: prevMap } : {}) };
+      else if (prevMap) data.overrides[id] = { map: prevMap };
+      else delete data.overrides[id];
+    }
+    if (id === (cur && cur.id)) cur.cells = cellsOf(id); // a world-map move/resize changed the rects
+  }
+  if (has('sc')) { if (parts.sc) data.scenery[id] = clonePart(parts.sc); else delete data.scenery[id]; }
+  if (has('map')) {
+    const rows = (parts.map || []).map(l => [...l]);
+    const entry = id === (cur && cur.id) ? cur : open[id];
+    if (entry) { entry.grid = rows; entry.w = rows[0] ? rows[0].length : entry.w; entry.h = rows.length; entry.cells = cellsOf(id); }
+    else if (data.rooms[id]) data.rooms[id].map = (parts.map || []).slice();
+  }
+  if (has('doors')) {
+    data.doors = fromParts && fromParts.doors !== undefined
+      ? restoreDoorsStep(data.doors || [], parts.doors || [], fromParts.doors || [], id)
+      : restoreDoorsStep(data.doors || [], parts.doors || [], parts.doors || [], id);
+  }
+}
+const roomHist = createRoomHistory({
+  capture: captureRoomParts, apply: applyRoomParts, cap: UNDO_CAP,
+  onDrop: id => {
+    if (capNotified.has(id)) return;
+    capNotified.add(id);
+    toast(`Undo history is full (${UNDO_CAP} steps for ${id}): the oldest steps were let go. Ctrl+Z still undoes the recent ones.`, 6000);
+  },
+});
+function beginHist(label) { if (cur) roomHist.begin(cur.id, label); }
+function commitHist(label) {
+  const did = roomHist.commit(label);
+  if (did) refreshUndoUi();
+  return did;
+}
+function repaintLayer() {
+  if (!layer || !cur) return;
   layer.width = cur.w * T; layer.height = cur.h * T;
-  const sc = JSON.parse(s.sc);
-  if (sc) data.scenery[cur.id] = sc; else delete data.scenery[cur.id];
-  if (s.doors !== undefined) data.doors = JSON.parse(s.doors);
+  for (let r = 0; r < cur.h; r++) for (let c = 0; c < cur.w; c++) paintTile(lg, cur.grid[r][c], c * T, r * T, c, r);
+}
+function refreshUndoUi() {
+  const undoBtn = $('#undo'), redoBtn = $('#redo');
+  if (!undoBtn || !cur) return;
+  const d = roomHist.depth(cur.id);
+  undoBtn.disabled = !d.undo;
+  redoBtn.disabled = !d.redo;
+  undoBtn.title = d.undo ? `Undo: ${d.undoLabel} (Ctrl+Z)` : 'Nothing to undo (Ctrl+Z)';
+  redoBtn.title = d.redo ? `Redo: ${d.redoLabel} (Ctrl+Y)` : 'Nothing to redo (Ctrl+Y)';
+  const el = $('#undoDepth');
+  if (el) el.textContent = d.undo || d.redo ? `undo ${d.undo} · redo ${d.redo}` : '';
+}
+// One Ctrl+Z / Ctrl+Y: the newest step of the open room, every part it changed.
+function undoRoom(asRedo = false) {
+  if (!cur) return;
+  const label = asRedo ? roomHist.redo(cur.id) : roomHist.undo(cur.id);
+  if (!label) { toast(asRedo ? 'Nothing to redo.' : 'Nothing to undo.'); refreshUndoUi(); return; }
   if (doorSel >= (data.doors || []).length) doorSel = -1;
   doorDrag = null; doorGhostAdd = null;
-  if (sel >= ((sc && sc.items) || []).length) sel = -1;
-  for (let r = 0; r < cur.h; r++) for (let c = 0; c < cur.w; c++) paintTile(lg, cur.grid[r][c], c * T, r * T, c, r);
-  commit(); // updates the override (or drops it) and recomputes dirty from content (ROOMDATA-2)
-  renderArt(); renderProps(); renderDoors(); drawMap(); draw();
+  pruneSel();
+  cur.cells = cellsOf(cur.id);
+  repaintLayer();
+  commit(); // syncs the restored grid into the room/override and the params to its signs
+  renderArt(); renderProps(); renderDoors(); drawMap(); draw(); refreshUndoUi();
+}
+// Esc mid-drag (RUX-9): put the tiles/drag back as they were at pointerdown, keep no step.
+function cancelCanvasDrag() {
+  drag = null; cv.style.cursor = '';
+  if (roomHist.pendingId === cur.id) roomHist.abort();
+  repaintLayer();
+  if (cur) commit();
+  $('#what').textContent = 'Drag cancelled.';
+  draw();
 }
 function setTile(c, r, ch, block = null) {
   if (c < 0 || r < 0 || c >= cur.w || r >= cur.h || !inCells(c, r)) return;
@@ -431,7 +513,7 @@ function setTile(c, r, ch, block = null) {
   repaint(c, r);
 }
 function stamp(c, r, ch, block) {
-  const n = GLYPHS[ch] && GLYPHS[ch].group !== 'terrain' && GLYPHS[ch].group !== 'hazard' || data.foes[ch] ? 1 : brushSize;
+  const n = brushFootprint(ch, brushSize, data.foes);
   for (let dr = 0; dr < n; dr++) for (let dc = 0; dc < n; dc++) setTile(c + dc, r + dr, ch, block);
 }
 function lineCells(c0, r0, c1, r1) {
@@ -513,7 +595,7 @@ function drawNow() {
   const pv = preview();
   if (pv) { g.fillStyle = '#f2c46d55'; for (const [c, r] of pv) g.fillRect(c * s, r * s, s, s); }
   if (hover && hover[0] >= 0 && hover[1] >= 0 && hover[0] < cur.w && hover[1] < cur.h) {
-    const n = brushSize;
+    const n = brushFootprint(brush, brushSize, data.foes);
     g.strokeStyle = '#f2c46d'; g.lineWidth = 1.5; g.strokeRect(hover[0] * s + .5, hover[1] * s + .5, s * n - 1, s * n - 1);
   }
   // selection outline (marching ants) and the see-through paste preview following the mouse
@@ -537,6 +619,7 @@ cv.addEventListener('contextmenu', e => e.preventDefault());
 // --- draggable doors on the canvas (geometry in door-drag.js) ----------------------------------
 const inRect = (mx, my, r) => r && mx >= r.x && my >= r.y && mx < r.x + r.w && my < r.y + r.h;
 function doorHitAt(mx, my) {
+  if (layerLocks.doors) return null;
   for (let i = doorHits.length - 1; i >= 0; i--) {
     const ht = doorHits[i];
     if (inRect(mx, my, ht.x)) return { ...ht, type: 'x' };
@@ -549,6 +632,7 @@ function doorHitAt(mx, my) {
 // A new door where the pointer is: on a wall this room shares with a neighbour, at the tile
 // under the pointer (the build's default size). Null when the pointer is not on such a wall.
 function doorAddAt(c, r) {
+  if (layerLocks.doors) return null;
   const bx = boxOf(cur.id);
   for (const other of neighbours(cur.id)) {
     if (!data.rooms[cur.id] && !data.rooms[other]) continue; // as in the Doors panel: one side must be a new room
@@ -573,6 +657,7 @@ function startDoorDrag(hit, mx, my) {
   const orig = normalizeDoor(data.doors[hit.k][2], w), span = doorWorldSpan(orig, w);
   const alongFloat = vert ? (my - view.y) / (T * view.zoom) : (mx - view.x) / (T * view.zoom);
   doorSel = hit.k;
+  doorSelStamp = ++editSeq;
   doorDrag = {
     k: hit.k, to: d.to, w, side: d.side, wall: d.wall, vert, mode: hit.type,
     origOpts: JSON.parse(JSON.stringify(data.doors[hit.k][2] || {})), orig,
@@ -618,6 +703,7 @@ function endDoorDrag() {
     setDirty(true); renderDoors();
     if (dd.reason) toast(dd.reason, 3200);
   }
+  commitHist(); // an invalid drag ends where it began: no step, redo kept (RUX-4)
   draw();
 }
 cv.addEventListener('pointerdown', e => {
@@ -634,7 +720,7 @@ cv.addEventListener('pointerdown', e => {
     if (hit) {
       if (hit.type === 'x') { removeDoorAt(hit.k); return; }
       if (hit.shipped) { toast(`The door to ${hit.to} is part of the built game, so it cannot be moved. Your own doors are gold.`); return; }
-      snapshot(); startDoorDrag(hit, mx, my);
+      beginHist('move door'); startDoorDrag(hit, mx, my);
       cv.style.cursor = hit.type === 'body' ? 'grabbing' : (hit.door.w.orient === 'V' ? 'ns-resize' : 'ew-resize');
       renderDoors(); draw(); return;
     }
@@ -645,10 +731,10 @@ cv.addEventListener('pointerdown', e => {
     }
   }
   const ch = e.button === 2 ? '.' : brush, block = e.button === 2 ? null : brushBlock;
-  snapshot();
+  beginHist(e.button === 2 ? 'erase' : tool === 'fill' ? 'fill' : tool === 'rect' ? 'fill rectangle' : tool === 'box' ? 'box outline' : tool === 'line' ? 'draw line' : 'paint');
   drag = { tool, ch, block, start: [c, rr], last: [c, rr] };
   if (tool === 'pencil') stamp(c, rr, ch, block);
-  else if (tool === 'fill') { flood(c, rr, ch, block); drag = null; commit(); }
+  else if (tool === 'fill') { flood(c, rr, ch, block); drag = null; commitHist(); commit(); }
   draw();
 });
 cv.addEventListener('pointermove', e => {
@@ -682,17 +768,23 @@ cv.addEventListener('pointermove', e => {
 cv.addEventListener('pointerup', () => {
   if (doorDrag) { endDoorDrag(); return; }
   if (mode === 'tiles' && cp.handleUp()) { draw(); return; } // finished dragging a selection
-  if (mode === 'art' && drag && drag.cut) { const d = drag; drag = null; cutPiece(d); draw(); return; }
-  if (mode === 'art' && drag && !drag.pan) { drag = null; renderArt(); draw(); return; }
+  if (mode === 'art' && drag && drag.cut) { const d = drag; drag = null; roomHist.cancel(); cutPiece(d); draw(); return; }
+  if (mode === 'art' && drag && !drag.pan) { drag = null; commitHist(); renderArt(); draw(); return; }
   if (drag && !drag.pan) {
     const pv = preview();
     if (pv) for (const [c, r] of pv) setTile(c, r, drag.ch, drag.block);
+    commitHist();
     commit();
   }
   if (drag && !drag.pan) cur.view = { ...view };
   drag = null; draw();
 });
-cv.addEventListener('pointercancel', () => { if (doorDrag) endDoorDrag(); drag = null; draw(); });
+cv.addEventListener('pointercancel', () => {
+  if (doorDrag) { endDoorDrag(); return; }
+  if (drag && !drag.pan && mode === 'tiles') { cancelCanvasDrag(); return; }
+  if (drag && drag.art) { roomHist.abort(); drag = null; renderArt(); draw(); return; }
+  drag = null; draw();
+});
 cv.addEventListener('pointerleave', () => { hover = null; doorGhostAdd = null; draw(); });
 // Zoom by `f` around a point of the stage (its centre by default). Touchpads send many small wheel
 // steps, so the wheel zooms in proportion to how far it turned.
@@ -742,7 +834,9 @@ function useBrush(ch) {
 function setRoomBoss(k) {
   const r = data.rooms[cur.id];
   if (!r) return;
+  beginHist('boss in room');
   if (k && GAME_BOSSES.includes(k)) r.boss = k; else delete r.boss;
+  commitHist();
   etrack('room_boss', { boss: k || 'none' });
   setDirty(true); renderProps();
   if (!k) return;
@@ -761,9 +855,10 @@ function trapsOf(id) {
 function addTrap(kind) {
   const r = data.rooms[cur.id];
   if (!r || !GAME_TRAPS[kind]) return false;
-  snapshot();
+  beginHist('add trap');
   const b = boxOf(cur.id);
   (r.traps = r.traps || []).push(trapTemplate(kind, b.cols, b.rows));
+  commitHist();
   etrack('room_trap_add', { kind });
   setDirty(true); renderProps(); draw();
   toast(`${GAME_TRAPS[kind].name} added to ${cur.id}. Move it under Traps, then Play-test the room.`, 4500);
@@ -772,9 +867,10 @@ function addTrap(kind) {
 function removeTrap(i) {
   const r = data.rooms[cur.id];
   if (!r || !Array.isArray(r.traps)) return;
-  snapshot();
+  beginHist('remove trap');
   r.traps.splice(i, 1);
   if (!r.traps.length) delete r.traps;
+  commitHist();
   setDirty(true); renderProps(); draw();
 }
 // The trap marks on the canvas: the machine's place, its spike bands or panes, in gold.
@@ -801,18 +897,28 @@ function drawTrapMarks(g, s) {
 }
 addEventListener('keydown', e => {
   if (isPlayKey(e)) { e.preventDefault(); if (e.shiftKey) playtestTab(); else playHere(); return; }
-  if (e.target.closest('input, textarea, select, dialog')) return;
+  // Typing keeps its keys (text undo in a sign box, arrows in a number field, an open dialog).
+  // A dropdown, checkbox or button that kept the focus after a click does NOT swallow
+  // Ctrl+Z/Y/S/C/X/V — only its plain keys, so first-letter jumps in a select still work (RUX-3).
+  if (e.target.closest?.('dialog') || isTyping(e.target)) return;
+  if (e.target.closest?.('select') && !e.ctrlKey && !e.metaKey) return;
   const k = e.key.toLowerCase();
-  if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); e.shiftKey ? restore(cur.redo, cur.hist) : restore(cur.hist, cur.redo); return; }
-  if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); restore(cur.redo, cur.hist); return; }
+  if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); if (e.shiftKey) undoRoom(true); else undoRoom(false); return; }
+  if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); undoRoom(true); return; }
   if ((e.ctrlKey || e.metaKey) && k === 's') { e.preventDefault(); save(); return; }
   if ((e.ctrlKey || e.metaKey) && mode === 'tiles' && cp.copyKey(k)) { e.preventDefault(); return; } // Ctrl+C / X / V
   if (e.key === 'Tab') { e.preventDefault(); setMode(mode === 'art' ? 'tiles' : 'art'); return; }
   if (k === ' ') { spaceDown = true; e.preventDefault(); return; }
   if (k === 'd' && !e.ctrlKey && !e.metaKey && !e.altKey) { togglePlayData(); return; } // play data on/off (D is free in both modes)
   if (mode === 'art') { artKey(e, k); return; }
-  if ((e.key === 'Delete' || e.key === 'Backspace') && doorSel >= 0) { e.preventDefault(); removeDoorAt(doorSel); return; }
-  if (e.key === 'Escape' && doorSel >= 0) { doorSel = -1; doorGhostAdd = null; renderDoors(); draw(); return; }
+  // Delete/Esc go to whichever was selected last, the gold door or the tile selection (RUX-11).
+  const doorFirst = doorSel >= 0 && (!cp.selection || doorSelStamp >= cp.selectionStamp);
+  if (e.key === 'Escape' && doorDrag) {
+    roomHist.abort(); doorDrag = null; cv.style.cursor = ''; renderDoors(); draw(); return;
+  }
+  if (e.key === 'Escape' && drag && !drag.pan) { cancelCanvasDrag(); return; } // rect/box/line/pencil drag (RUX-9)
+  if ((e.key === 'Delete' || e.key === 'Backspace') && doorFirst) { e.preventDefault(); removeDoorAt(doorSel); return; }
+  if (e.key === 'Escape' && doorFirst) { doorSel = -1; doorGhostAdd = null; renderDoors(); draw(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (cp.handleKey(e, k)) return; // Esc, Delete, and H / V flips while pasting
   const t = TOOLS.find(x => x[2].toLowerCase() === k);
@@ -826,7 +932,11 @@ addEventListener('keydown', e => {
   if (k === '+' || k === '=') zoomBy(1.25);
   if (k === '-') zoomBy(1 / 1.25);
 });
-addEventListener('keyup', e => { if (e.key === ' ') spaceDown = false; });
+let nudgeT = 0; // a held arrow key is one undo step, committed when the burst ends (RUX-5)
+addEventListener('keyup', e => {
+  if (e.key === ' ') spaceDown = false;
+  if (e.key.startsWith('Arrow')) { clearTimeout(nudgeT); nudgeT = 0; commitHist(); }
+});
 addEventListener('resize', resize);
 addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 
@@ -926,7 +1036,7 @@ function refreshUi() {
   renderWorldPicker();
   const from = $('#from');
   from.replaceChildren(h('option', { value: '' }, 'arrive: default'), ...doorsOf(cur.id).map(d => h('option', { value: d.to }, `from ${d.to}`)));
-  buildBrushes(); renderProps(); renderDoors(); renderParams(); renderArt(); renderGuide(); drawMap(); draw();
+  buildBrushes(); renderProps(); renderDoors(); renderParams(); renderArt(); renderGuide(); drawMap(); draw(); refreshUndoUi();
 }
 // --- make a level (editor/rooms/level-checklist.js) -------------------------------------------------
 // The steps from an empty room of yours to one worth playing, ticked off as you paint. Each open
@@ -978,11 +1088,12 @@ function paintTemplatePreview(canvas, map, scale) {
 const isStarterMap = () => cur.grid.map(l => l.join('')).join('\n') ===
   Array.from({ length: cur.h }, (_, r) => Array.from({ length: cur.w }, (_, c) => (r === 0 || c === 0 || c === cur.w - 1 || r >= cur.h - 2) ? '#' : '.').join('')).join('\n');
 function applyRoomTemplate(map, tpl) {
-  snapshot();
+  beginHist('apply template');
   cur.grid = map.map(l => [...l]);
   const sc = data.scenery[cur.id];
   if (sc) sc.tiles = {};
   for (let r = 0; r < cur.h; r++) for (let c = 0; c < cur.w; c++) paintTile(lg, cur.grid[r][c], c * T, r * T, c, r);
+  commitHist();
   commit();
   draw();
   toast(`${tpl.name} template applied. Press Ctrl+Z to undo.`);
@@ -991,7 +1102,7 @@ function applyRoomTemplate(map, tpl) {
 // and marked in gold on the canvas. A shipped room's traps are listed read-only.
 function trapSettings(r, b) {
   const out = [];
-  const num = (label, val, set, step = 1) => h('label', {}, label, h('input', { type: 'number', step, value: val, style: 'width:56px', onchange: e => { snapshot(); set(Number(e.target.value)); setDirty(true); renderProps(); draw(); } }));
+  const num = (label, val, set, step = 1) => h('label', {}, label, h('input', { type: 'number', step, value: val, style: 'width:56px', onchange: e => { beginHist('trap setting'); set(Number(e.target.value)); commitHist(); setDirty(true); renderProps(); draw(); } }));
   const list = Array.isArray(r.traps) ? r.traps : [];
   out.push(h('div', { class: 'row' }, h('label', {}, 'Traps'), h('span', { class: 'hint' }, list.length ? `${list.length} in this room` : 'none yet')));
   list.forEach((t, i) => {
@@ -1007,7 +1118,7 @@ function trapSettings(r, b) {
         h('input', { value: (t.bands || []).map(([a, c]) => `${a}-${c}`).join(', '), style: 'width:150px', onchange: e => {
           const bands = [...String(e.target.value).matchAll(/(\d+)\s*-\s*(\d+)/g)].map(m => [+m[1], +m[2]]).filter(([a, c]) => c > a);
           if (!bands.length) { toast('Bands look like 8-12, 15-19: columns where the spikes rise.', 4000); renderProps(); return; }
-          snapshot(); t.bands = bands; setDirty(true); renderProps(); draw();
+          beginHist('trap setting'); t.bands = bands; commitHist(); setDirty(true); renderProps(); draw();
         }})));
     }
     if (t.kind === 'lantern' && t.panes) {
@@ -1029,10 +1140,13 @@ function renderProps() {
   if (data.rooms[id]) {
     const r = data.rooms[id];
     out.push(h('div', { class: 'row' }, h('label', {}, 'Id'), h('b', {}, id), h('span', { class: 'badge' }, 'new')));
-    out.push(h('div', { class: 'row' }, h('label', {}, 'Name'), h('input', { value: r.name || '', oninput: e => { r.name = e.target.value; setDirty(true); }, onchange: refreshUi })));
-    out.push(h('div', { class: 'row' }, h('label', {}, 'Sounds'), h('select', { onchange: e => { r.like = e.target.value || undefined; setDirty(true); refreshUi(); } },
+    let nameTyping = false; // one undo step per typing burst in Name (RUX-2)
+    out.push(h('div', { class: 'row' }, h('label', {}, 'Name'), h('input', { value: r.name || '',
+      oninput: e => { if (!nameTyping) { beginHist('room name'); nameTyping = true; } r.name = e.target.value; setDirty(true); },
+      onchange: () => { nameTyping = false; commitHist(); refreshUi(); } })));
+    out.push(h('div', { class: 'row' }, h('label', {}, 'Sounds'), h('select', { onchange: e => { beginHist('room sounds'); r.like = e.target.value || undefined; commitHist(); setDirty(true); refreshUi(); } },
       h('option', { value: '' }, 'district default'), ...shippedIds().map(s => h('option', { value: s, selected: r.like === s }, `like ${s} ${ROOMS[s] ? ROOMS[s].name : ''}`)))));
-    out.push(buildSoundSection({ roomId: id, def: r, onChange: () => setDirty(true) }));
+    out.push(buildSoundSection({ roomId: id, def: r, onBeforeChange: () => beginHist('room sound'), onChange: () => { commitHist(); setDirty(true); } }));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Size'), `${b.w} x ${b.h} screens (${b.cols} x ${b.rows} tiles)`));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Boss'),
       h('select', { id: 'roomBoss', title: 'One of the game\'s bosses fights in this room', onchange: e => setRoomBoss(e.target.value) },
@@ -1043,8 +1157,10 @@ function renderProps() {
     out.push(...trapSettings(r, b));
     out.push(h('div', { class: 'row' }, h('button', { onclick: () => openRoomTemplates({ dlg: $('#dlg'), roomId: id, cols: b.cols, rows: b.rows, cells: cellsOf(id), doors: doorsOf(id), isEmpty: isStarterMap(), paintPreview: paintTemplatePreview, apply: applyRoomTemplate }) }, 'Start from a template…')));
     if (r.start) {
+      let mapTyping = false;
       out.push(h('div', { class: 'row' }, h('label', {}, 'Map'), h('input', { value: r.worldName || '', title: 'The map\'s name, shown on the title screen under Your maps',
-        oninput: e => { r.worldName = e.target.value; setDirty(true); }, onchange: refreshUi }), h('span', { class: 'badge' }, 'start')));
+        oninput: e => { if (!mapTyping) { beginHist('map name'); mapTyping = true; } r.worldName = e.target.value; setDirty(true); },
+        onchange: () => { mapTyping = false; commitHist(); refreshUi(); } }), h('span', { class: 'badge' }, 'start')));
       out.push(h('div', { class: 'hint' }, 'The player wakes here at P with the sword only. Add rooms with New room: they join this map.'));
       if (!mapHasGoal(r.world)) out.push(h('div', { class: 'hint' }, 'Add a Goal tile so players can finish this map.'));
       out.push(h('div', { class: 'row' }, h('button', { onclick: () => playMap(r.world) }, 'Play this map from the start')));
@@ -1078,15 +1194,15 @@ function renderDoors() {
     out.push(h('div', { class: 'item' + (d.k === doorSel ? ' doorsel' : '') },
       h('div', { class: 'row' }, h('b', { class: 'doorname' }, `→ ${d.to}`), h('span', { class: 'hint' }, `side ${d.side}`), h('span', { class: 'grow' }),
         h('button', { class: 'danger', title: 'Delete', onclick: () => removeDoorAt(d.k) }, 'Remove')),
-      d.w.cells.length > 1 ? h('div', { class: 'row' }, h('label', {}, 'Screen'), h('select', { onchange: e => { snapshot(); o.cell = +e.target.value; setDirty(true); refreshUi(); } },
+      d.w.cells.length > 1 ? h('div', { class: 'row' }, h('label', {}, 'Screen'), h('select', { onchange: e => { beginHist('door position'); o.cell = +e.target.value; commitHist(); setDirty(true); refreshUi(); } },
         d.w.cells.map((_, i) => h('option', { value: i, selected: (o.cell ?? (vert ? d.w.cells.length - 1 : 0)) === i }, `${i + 1} of ${d.w.cells.length}`)))) : '',
-      h('div', { class: 'row' }, h('label', {}, vert ? 'From top' : 'From left'), h('input', { type: 'number', min: 1, max, value: o.off ?? def, onchange: e => { snapshot(); o.off = Math.max(1, Math.min(max, +e.target.value)); setDirty(true); refreshUi(); } }),
-        h('label', { style: 'min-width:0' }, 'Size'), h('input', { type: 'number', min: 2, max: 8, value: o.size || 4, onchange: e => { snapshot(); o.size = Math.max(2, Math.min(8, +e.target.value)); o.off = Math.max(1, Math.min(maxOff(d.w.orient, o.size), o.off ?? def)); setDirty(true); refreshUi(); } }))));
+      h('div', { class: 'row' }, h('label', {}, vert ? 'From top' : 'From left'), h('input', { type: 'number', min: 1, max, value: o.off ?? def, onchange: e => { beginHist('door position'); o.off = Math.max(1, Math.min(max, +e.target.value)); commitHist(); setDirty(true); refreshUi(); } }),
+        h('label', { style: 'min-width:0' }, 'Size'), h('input', { type: 'number', min: 2, max: 8, value: o.size || 4, onchange: e => { beginHist('door size'); o.size = Math.max(2, Math.min(8, +e.target.value)); o.off = Math.max(1, Math.min(maxOff(d.w.orient, o.size), o.off ?? def)); commitHist(); setDirty(true); refreshUi(); } }))));
   }
   const linked = new Set(doorsOf(id).map(d => d.to));
   const can = neighbours(id).filter(n => !linked.has(n) && (data.rooms[id] || data.rooms[n]));
   if (can.length) out.push(h('div', { class: 'row' }, h('select', { id: 'addto' }, can.map(n => h('option', { value: n }, `${n} ${data.rooms[n] ? data.rooms[n].name : ROOMS[n] ? ROOMS[n].name : ''}`))),
-    h('button', { onclick: () => { snapshot(); data.doors.push([id, $('#addto').value, {}]); doorSel = data.doors.length - 1; setDirty(true); refreshUi(); } }, '+ Add door')));
+    h('button', { onclick: () => { beginHist('add door'); data.doors.push([id, $('#addto').value, {}]); commitHist(); doorSel = data.doors.length - 1; setDirty(true); refreshUi(); } }, '+ Add door')));
   else if (data.rooms[id]) out.push(h('div', { class: 'hint' }, 'No free neighbour. A door needs a room next to this one on the world map.'));
   out.push(h('div', { class: 'hint', 'data-fold': '' }, 'Drag a gold door on the room to move it; drag its ends to resize it. Click a wall shared with a neighbour to add a door there. A new door also tunnels through up to 6 tiles of rock behind it on both sides.'));
   $('#doors').replaceChildren(...out);
@@ -1101,14 +1217,19 @@ function renderParams() {
     r.params.S = (Array.isArray(r.params.S) ? r.params.S : (typeof r.params.S === 'string' && r.params.S ? [r.params.S] : [])).slice(0, signs.length);
     while (r.params.S.length < signs.length) r.params.S.push('');
     if (!signs.length) out.push(h('div', { class: 'hint' }, 'Place a Sign (S) to write a message for the player.'));
-    signs.forEach(([c, rr], i) => out.push(h('div', { class: 'item' }, h('div', { class: 'hint' }, `Sign ${i + 1} at ${c}, ${rr}`),
-      h('textarea', { rows: 2, oninput: e => { r.params.S[i] = e.target.value; setDirty(true); } }, r.params.S[i]))));
+    signs.forEach(([c, rr], i) => {
+      let typing = false; // one undo step per typing burst; Ctrl+Z then restores the words, not the sign (RUX-2)
+      out.push(h('div', { class: 'item' }, h('div', { class: 'hint' }, `Sign ${i + 1} at ${c}, ${rr}`),
+        h('textarea', { rows: 2,
+          oninput: e => { if (!typing) { beginHist('type sign text'); typing = true; } r.params.S[i] = e.target.value; setDirty(true); },
+          onchange: () => { typing = false; commitHist(); } }, r.params.S[i])));
+    });
     // NPCs, guns, modules and lore plates: which one each is, in reading order (js/works/run.js).
     const synced = syncPieceParams(r.params, cur.grid.map(l => l.join('')));
     if (synced.changed) Object.assign(r, { params: synced.params });
     for (const ch of Object.keys(PIECE_CHOICES)) readingOrder(ch).forEach(([c, rr], i) => out.push(h('div', { class: 'row' },
       h('label', { title: `${GLYPHS[ch].name} at ${c}, ${rr}` }, `${shortBrushLabel(GLYPHS[ch].name)} ${i + 1}`),
-      h('select', { title: `${PIECE_SETTING[ch]} (the ${GLYPHS[ch].name.toLowerCase()} at ${c}, ${rr})`, onchange: e => { r.params[ch][i] = e.target.value; setDirty(true); } },
+      h('select', { title: `${PIECE_SETTING[ch]} (the ${GLYPHS[ch].name.toLowerCase()} at ${c}, ${rr})`, onchange: e => { beginHist('text setting'); r.params[ch][i] = e.target.value; commitHist(); setDirty(true); } },
         PIECE_CHOICES[ch].map(o => h('option', { value: o.id, selected: o.id === r.params[ch][i] }, o.label))),
       h('button', { class: 'ghost', title: 'Show it on the map', onclick: () => focusTile(c, rr) }, 'Show'))));
     if (['g', 'm', 'k'].some(ch => readingOrder(ch).length)) out.push(h('div', { class: 'hint' }, 'A gun, a module or the Hook is picked up once per save: a player who already has it finds nothing there.'));
@@ -1128,7 +1249,7 @@ function renderParams() {
 // --- world map -------------------------------------------------------------------------------
 // The panel itself (draw, drag to move, drag an edge to resize, pan, zoom, hover) is
 // editor/rooms/world-map.js; this page supplies the rooms and what each drop does. Undo: one history
-// step per move or resize (see pushMapSnapshot), so Ctrl+Z puts the room back.
+// step per move or resize (see beginMapSnapshot), so Ctrl+Z puts the room back.
 const mapCv = $('#map');
 const MAP_HINT = 'Drag your new rooms to move them. Drag a right or bottom edge to resize. Click a room to open it.';
 let worldMap = null;
@@ -1151,19 +1272,15 @@ function canPlace(x, y, w, hh) {
   for (const id of worldIds()) for (const [rx, ry, rw, rh] of rectsOf(id)) if (x < rx + rw && x + w > rx && y < ry + rh && y + hh > ry) return false;
   return true;
 }
-// One undo step for room `id` before a world-map move or resize changes it. For the open room
-// that is the usual snapshot; for another room the step waits in its own history, ready when it
-// is opened.
-function pushMapSnapshot(id) {
+// One undo step for room `id` around a world-map move or resize: begin before the change,
+// commit after (a refused move that changed nothing keeps no step). The step lives in that
+// room's own history whether or not it is open, holding only its parts and its doors.
+function beginMapSnapshot(id, label) {
   if (!data.rooms[id]) return;
-  if (cur && id === cur.id) { snapshot(); return; }
-  const room = data.rooms[id];
-  const entry = open[id] || (open[id] = { id, grid: (room.map || []).map(l => [...l]), w: (room.map[0] || '').length, h: (room.map || []).length, hist: [], redo: [], view: null });
-  entry.hist.push({ map: (entry.grid && entry.grid.length ? entry.grid : room.map).map(l => Array.isArray(l) ? l.join('') : l),
-    sc: JSON.stringify(data.scenery[id] || null),
-    rects: JSON.parse(JSON.stringify(room.rects)), doors: JSON.stringify(data.doors || []) });
-  if (entry.hist.length > 200) entry.hist.shift();
-  entry.redo.length = 0;
+  roomHist.begin(id, label);
+}
+function commitMapSnapshot(id) {
+  if (roomHist.pendingId === id) commitHist();
 }
 // Move and resize check overlaps and doors against the main world map, so rooms in a
 // separate map of yours stay where they are for now.
@@ -1173,8 +1290,9 @@ function applyMove(id, x, y) {
   if (JSON.stringify(shiftedRects(rectsOf(id), x, y)) === JSON.stringify(rectsOf(id))) return { ok: true, unchanged: true };
   const why = whyNotHere(data, RECTS, id, x, y);
   if (why) { toast(why); return { ok: false, why }; }
-  pushMapSnapshot(id);
+  beginMapSnapshot(id, 'move room on the map');
   const r = moveRoom(data, RECTS, id, x, y);
+  commitMapSnapshot(id);
   if (!r.ok) return r;
   if (placing && placing.move === id) { placing = null; $('#maphint').textContent = MAP_HINT; }
   etrack('move_room', { id, x, y, dropped: r.dropped.length, added: !!r.added });
@@ -1198,15 +1316,16 @@ function applyResize(id, newW, newH) {
   const lost = [cut.length ? `${cut.length} tile${cut.length === 1 ? '' : 's'}` : '', scOut.tiles ? `${scOut.tiles} block tile${scOut.tiles === 1 ? '' : 's'}` : '', scOut.items ? `${scOut.items} picture${scOut.items === 1 ? '' : 's'}` : ''].filter(Boolean);
   const lostN = cut.length + scOut.tiles + scOut.items;
   if (lost.length && !confirm(`Make ${id} ${newW} x ${newH} screens?\n\nThis cuts off ${lost.join(', ')}, which ${lostN === 1 ? 'is' : 'are'} not just rock or air. Ctrl+Z brings it back.`)) return { ok: false, cancelled: true };
-  pushMapSnapshot(id);
+  beginMapSnapshot(id, 'resize room');
   const r = resizeRoom(data, RECTS, id, newW, newH);
+  commitMapSnapshot(id);
   if (!r.ok) { toast(r.why); return r; }
   const entry = open[id];
   if (entry) { entry.grid = room.map.map(l => [...l]); entry.w = cols; entry.h = rows; entry.cells = cellsOf(id); }
   if (cur && id === cur.id && entry) {
     layer.width = cur.w * T; layer.height = cur.h * T;
     for (let rr = 0; rr < cur.h; rr++) for (let cc = 0; cc < cur.w; cc++) paintTile(lg, cur.grid[rr][cc], cc * T, rr * T, cc, rr);
-    sel = -1; fit();
+    setSel(-1); fit();
   }
   etrack('resize_room', { id, w: newW, h: newH, dropped: r.dropped.length });
   setDirty(true); refreshUi();
@@ -1486,7 +1605,7 @@ function createMap({ name, district, w, h: hh }) {
 function deleteMap(world) {
   const ids = worldIds(world);
   if (!confirm(`Delete the map "${mapName(world)}" and all its rooms (${ids.join(', ')})?`)) return;
-  for (const id of ids) { delete data.rooms[id]; delete open[id]; delete data.scenery[id]; }
+  for (const id of ids) { delete data.rooms[id]; delete open[id]; delete data.scenery[id]; roomHist.forget(id); }
   data.doors = data.doors.filter(([a, b]) => !ids.includes(a) && !ids.includes(b));
   setDirty(true);
   openRoom('A1');
@@ -1503,6 +1622,7 @@ function deleteRoom(id) {
   const w = worldOfId(id);
   deleteRoomData(data, id); // the room, its art layers and doors together (E4-11)
   delete open[id];
+  roomHist.forget(id);
   setDirty(true);
   const m = editorMaps().find(x => x.id === w);
   openRoom(m ? m.start : shippedIds()[0]);
@@ -1510,6 +1630,7 @@ function deleteRoom(id) {
 function revert(id) {
   if (!confirm(`Throw away your changes to ${id}? It goes back to the shipped map when you save.`)) return;
   delete data.overrides[id]; delete open[id];
+  roomHist.forget(id);
   openRoom(id);
   setDirty(true);
   refreshUi();
@@ -1669,6 +1790,7 @@ function replaceWork(d) {
   etrack('import', { how: 'replace' });
   data.rooms = d.rooms || {}; data.overrides = d.overrides || {}; data.doors = d.doors || []; data.scenery = d.scenery || {};
   for (const k of Object.keys(open)) delete open[k];
+  roomHist.clear();
   setDirty(true);
   openRoom(cur.id in RECTS || data.rooms[cur.id] ? cur.id : shippedIds()[0]);
   toast('Imported. Validate, then Save.');
@@ -1679,8 +1801,8 @@ function help() {
     ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['Ctrl+O', 'browse rooms as pictures'], ['P', 'play this room here in the editor (saves first; also works after using a dropdown)'], ['Shift+P', 'play this room in a new tab'], ['Esc Esc', 'in the game: back to editing (or use the panel button)'], ['D', 'play data on/off'], ['Tab', 'Tiles / Art layers'],
     ['Doors: drag a gold door', 'move it along its wall (snaps to tiles)'], ['Doors: drag its ends', 'make it wider or narrower'], ['Doors: click a shared wall', 'add a door to the room on the other side'], ['Delete (door selected)', 'remove the selected door (or click its ×)'],
     ['World map', 'drag a new room to move it; drag its right or bottom edge to resize (1-6 screens); drag empty space to pan, wheel to zoom, Fit map resets'],
-    ['S drag', 'select a rectangle of tiles (gold marching ants)'], ['Ctrl+C / Ctrl+X', 'copy / cut the selection'], ['Ctrl+V', 'paste: the piece follows the mouse, click to drop it'], ['H / V while pasting', 'flip the piece sideways / up and down'], ['Delete', 'clear the selection to air'], ['Esc', 'drop the selection, or cancel a paste'], ['Pieces panel', 'Save as piece… keeps a favourite rectangle; click a piece to paste it (saved in this browser; Export / Import pieces share them as a file)'],
-    ['Art: Ctrl+C / Ctrl+V', 'copy a light or picture between rooms'], ['Art: click', 'select a picture, or place the picked drawing'], ['Art: drag', 'move (Shift: in steps of 8)'], ['Art: arrows', 'nudge 1 pixel (Shift: 8)'], ['Art: Delete, Ctrl+D', 'remove, duplicate'], ['Art: [ ]', 'send back / bring forward']];
+    ['S drag', 'select a rectangle of tiles (gold marching ants)'], ['Shift + drag', 'add another selected area; Copy/Cut/Delete then act on all of them'], ['Ctrl+C / Ctrl+X', 'copy / cut the selection'], ['Ctrl+V', 'paste: the piece follows the mouse, click to drop it'], ['H / V while pasting', 'flip the piece sideways / up and down'], ['Delete', 'clear the selection to air (or remove a selected door)'], ['Esc', 'drop the selection, cancel a paste, or cancel a drag in progress'], ['Pieces panel', 'Save as piece… keeps a favourite rectangle; click a piece to paste it (saved in this browser; Export / Import pieces share them as a file)'],
+    ['Art: Ctrl+C / Ctrl+V', 'copy lights or pictures between rooms'], ['Art: click', 'select a picture, or place the picked drawing on top of what is there'], ['Art: Shift+click / tick boxes', 'select several pictures; drag, arrows, Delete and Ctrl+D then act on them all'], ['Lock sky/back/front', 'a locked layer\u2019s pictures cannot be dragged on the canvas (the list below still selects them)'], ['Lock doors', 'gold doors cannot be dragged or added while this is on (Tiles mode)'], ['Art: drag', 'move (Shift: in steps of 8)'], ['Art: arrows', 'nudge 1 pixel (Shift: 8)'], ['Art: Delete, Ctrl+D', 'remove, duplicate'], ['Art: [ ]', 'send back / bring forward']];
   const dlg = $('#dlg');
   dlg.replaceChildren(h('h3', {}, 'Room editor'),
     h('table', { class: 'help' }, rows.map(([a, b]) => h('tr', {}, h('td', {}, h('span', { class: 'kbd' }, a)), h('td', {}, b)))),
@@ -1694,6 +1816,34 @@ function help() {
 // middle of the room (js/works/custom/art.js). The editor draws them all at those positions.
 let sel = -1, artPick = null, effectPick = null, gameArt = null;
 let itemClipboard = null;
+let itemClipboardList = null; // several pictures copied at once (RUX-12)
+// Several pictures can be selected at once (Shift+click, or the tick boxes in the list):
+// `sel` stays the main one for the inspector, `selSet` holds them all.
+const selSet = new Set();
+const selList = () => [...selSet].sort((a, b) => a - b);
+function setSel(i, { additive = false } = {}) {
+  if (i < 0) { sel = -1; selSet.clear(); return; }
+  if (additive) {
+    if (selSet.has(i)) selSet.delete(i); else selSet.add(i);
+    sel = selSet.has(i) ? i : (selSet.size ? Math.max(...selSet) : -1);
+    if (sel >= 0 && selSet.has(sel)) { /* the main one is selected */ }
+  } else { selSet.clear(); selSet.add(i); sel = i; }
+}
+function pruneSel() {
+  const n = items().length;
+  for (const i of [...selSet]) if (i < 0 || i >= n) selSet.delete(i);
+  if (sel < 0 || sel >= n || !selSet.has(sel)) sel = selSet.size ? Math.max(...selSet) : -1;
+  if (sel >= 0) selSet.add(sel);
+}
+// Layer locks (RUX-12): a locked sky/back/front layer's pictures cannot be dragged on the
+// canvas (the list still selects them for looking), and locked doors cannot be dragged or
+// added. Remembered in this browser with the other view settings.
+const LOCK_KEY = 'jump-editor:layer-locks';
+const layerLocks = (() => {
+  const d = { sky: false, back: false, front: false, doors: false };
+  try { return { ...d, ...JSON.parse(localStorage.getItem(LOCK_KEY) || '{}') }; } catch { return d; }
+})();
+function saveLocks() { try { localStorage.setItem(LOCK_KEY, JSON.stringify(layerLocks)); } catch { /* private window */ } }
 const LAYERS = ['sky', 'back', 'front'];
 const LAYER_NAME = { sky: 'Sky', back: 'Back', front: 'Front' };
 const DEPTHS = [[0, 'stays on the screen (moon, stars)'], [0.1, 'very far'], [0.2, 'far (city, mountains)'], [0.5, 'middle distance'], [1, 'moves with the room'], [1.3, 'close to the camera']];
@@ -1807,7 +1957,7 @@ function drawArt(g) {
   } else if (ga && ga.far) { g.fillStyle = '#0b0d1e'; g.fillRect(0, 0, w, hh); g.drawImage(ga.far.img, ga.far.x, ga.far.y); }
   else { g.fillStyle = '#14121f'; g.fillRect(0, 0, w, hh); }
   const list = items();
-  if (show('vSky')) list.forEach(it => it.layer === 'sky' && drawItemAt(g, it));
+  if (show('vSky')) list.forEach(it => it.layer === 'sky' && drawItemAt(g, it, layerLocks.sky));
   if (ga && ga.wall && !sc.hideWall) g.drawImage(ga.wall, 0, 0);
   if (ga && (intakeLights[cur.id] ? !sc.hideWall && !sc.hideSky : sc.edgeShadows)) {
     if (!ga.light) {
@@ -1818,7 +1968,7 @@ function drawArt(g) {
     }
     g.drawImage(ga.light, 0, 0);
   }
-  if (show('vBack')) list.forEach(it => it.layer === 'back' && drawItemAt(g, it));
+  if (show('vBack')) list.forEach(it => it.layer === 'back' && drawItemAt(g, it, layerLocks.back));
   if (effectPick && hover && previewPoint && !drag && show('vBack')) {
     const img = effectCanvas({ effect: effectPick });
     const [x, y] = roomXY(...previewPoint);
@@ -1828,7 +1978,7 @@ function drawArt(g) {
   // drawn blocks (the game paints them over its terrain)
   if (ga) for (const [k, n] of Object.entries(sc.tiles || {})) { const b = data.blocks[n], img = b && artCanvas(b.art), [c, r] = k.split(',').map(Number); if (img && cur.grid[r] && cur.grid[r][c] === b.base) g.drawImage(img, c * T, r * T, T, T); }
   if (!ga || show('vTiles')) { g.globalAlpha = ga ? .5 : .55; g.drawImage(layer, 0, 0); g.globalAlpha = 1; }
-  if (show('vFront')) list.forEach(it => it.layer === 'front' && drawItemAt(g, it));
+  if (show('vFront')) list.forEach(it => it.layer === 'front' && drawItemAt(g, it, layerLocks.front));
   g.restore();
   // locked cells, screens, the middle view, the selection
   g.fillStyle = '#000000a0';
@@ -1841,8 +1991,13 @@ function drawArt(g) {
   g.stroke();
   if (w > 480 || hh > 272) { const m = roomMid(w, hh); g.strokeStyle = '#7fb8e8a0'; g.lineWidth = 2 * px; g.strokeRect(m.x, m.y, 480, 270); g.fillStyle = '#7fb8e8'; g.font = `${12 * px}px monospace`; g.fillText('the screen, camera in the middle', m.x + 4 * px, m.y + 14 * px); }
   g.setLineDash([]);
-  const it = list[sel], img = it && itemImage(it);
-  if (img) { const k = +it.scale || 1; g.strokeStyle = '#f2c46d'; g.lineWidth = 2 * px; g.strokeRect(it.x, it.y, img.width * k, img.height * k); }
+  for (const idx of selList()) {
+    const it = list[idx], img = it && itemImage(it);
+    if (!img) continue;
+    const k = +it.scale || 1;
+    g.strokeStyle = '#f2c46d'; g.lineWidth = (idx === sel ? 2 : 1) * px;
+    g.strokeRect(it.x, it.y, img.width * k, img.height * k);
+  }
   if (drag && drag.cut) {
     const b = cutBox(drag);
     g.fillStyle = '#7fe8a420'; g.fillRect(b.x, b.y, b.w, b.h);
@@ -1856,6 +2011,7 @@ const roomXY = (mx, my) => [(mx - view.x) / view.zoom, (my - view.y) / view.zoom
 function hitItem(x, y) {
   const list = items();
   for (const layer of ['front', 'back', 'sky']) {
+    if (layerLocks[layer]) continue; // a locked layer keeps its pictures out of the way (RUX-12)
     if (!$(`#v${layer[0].toUpperCase()}${layer.slice(1)}`).checked) continue;
     for (let i = list.length - 1; i >= 0; i--) {
       const it = list[i], img = it.layer === layer && itemImage(it);
@@ -1869,25 +2025,37 @@ function hitItem(x, y) {
 function artDown(e, mx, my) {
   const [x, y] = roomXY(mx, my);
   if (cutting) { if (e.button === 0) drag = { cut: true, x0: x, y0: y, x1: x, y1: y }; else setCutting(false); draw(); return; }
+  // A picked picture or light places on this click, even on top of an existing picture:
+  // placement first, dragging second, for both kinds (RUX-10).
   if (e.button === 0 && effectPick) {
-    snapshot();
+    beginHist('place light');
     const img = effectCanvas({ effect: effectPick });
     const it = { effect: effectPick, x: Math.round(x - img.width / 2), y: Math.round(y - img.height / 2), layer: 'back', depth: 1 };
     scOf(cur.id, true).items.push(it);
-    sel = items().length - 1; effectPick = null; setDirty(true); renderArt(); draw(); return;
+    commitHist();
+    setSel(items().length - 1); effectPick = null; setDirty(true); renderArt(); draw(); return;
   }
-  const i = e.button === 2 ? -1 : hitItem(x, y);
-  if (i >= 0) { sel = i; snapshot(); const it = items()[i]; drag = { art: true, dx: x - it.x, dy: y - it.y, moved: false }; renderArt(); draw(); return; }
   if (e.button === 0 && artPick && Object.hasOwn(data.sprites, artPick)) {
     const img = artCanvas(artPick), layerName = $('#newLayer').value;
-    snapshot();
+    beginHist('place picture');
     const it = { art: artPick, layer: layerName, x: Math.round(x - img.width / 2), y: Math.round(y - img.height / 2), depth: defaultDepth(layerName) };
     scOf(cur.id, true).items.push(it);
-    sel = items().length - 1; setDirty(true);
-    drag = { art: true, dx: x - it.x, dy: y - it.y, moved: false };
+    setSel(items().length - 1); setDirty(true);
+    drag = { art: true, dx: x - it.x, dy: y - it.y, moved: false, origins: [{ idx: sel, x: it.x, y: it.y }] };
     renderArt(); draw(); return;
   }
-  sel = -1; renderArt(); draw();
+  const i = e.button === 2 ? -1 : hitItem(x, y);
+  if (i >= 0) {
+    setSel(i, { additive: e.shiftKey });
+    const it = items()[i];
+    beginHist('move picture'); // selecting alone is no step; pointer-up commits only a real move
+    drag = {
+      art: true, dx: x - it.x, dy: y - it.y, moved: false,
+      origins: selList().map(idx => ({ idx, x: items()[idx].x, y: items()[idx].y })),
+    };
+    renderArt(); draw(); return;
+  }
+  setSel(-1); renderArt(); draw();
 }
 function artMove(e, mx, my) {
   previewPoint = [mx, my];
@@ -1900,8 +2068,14 @@ function artMove(e, mx, my) {
   if (drag && drag.cut) { drag.x1 = x; drag.y1 = y; const b = cutBox(drag); $('#what').textContent = `cut ${b.w} x ${b.h}${b.big ? ' (512 at most)' : ''}`; draw(); return; }
   if (cutting) $('#what').textContent = 'drag a box to cut out';
   if (drag && drag.art && items()[sel]) {
-    const it = items()[sel], snap = e.shiftKey ? 8 : 1;
-    it.x = Math.round((x - drag.dx) / snap) * snap; it.y = Math.round((y - drag.dy) / snap) * snap;
+    const snap = e.shiftKey ? 8 : 1;
+    const nx = Math.round((x - drag.dx) / snap) * snap, ny = Math.round((y - drag.dy) / snap) * snap;
+    const primary = (drag.origins || []).find(o => o.idx === sel) || { x: items()[sel].x, y: items()[sel].y };
+    const ddx = nx - primary.x, ddy = ny - primary.y;
+    for (const o of drag.origins || [{ idx: sel, x: primary.x, y: primary.y }]) {
+      const it = items()[o.idx];
+      if (it) { it.x = o.x + ddx; it.y = o.y + ddy; }
+    }
     drag.moved = true; setDirty(true); renderItemProps(); draw();
   }
 }
@@ -1913,27 +2087,92 @@ function artKey(e, k) {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (k === '0') { fit(); draw(); return; }
   if (k === 'c') { setCutting(!cutting); return; }
-  if (k === 'escape') { sel = -1; artPick = null; effectPick = null; setCutting(false); renderArt(); draw(); return; }
+  if (k === 'escape') {
+    if (drag && drag.art) { roomHist.abort(); drag = null; renderArt(); draw(); return; } // cancel the move (RUX-9)
+    setSel(-1); artPick = null; effectPick = null; setCutting(false); renderArt(); draw(); return;
+  }
   if (!it) return;
   const arrows = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
-  if (arrows[k]) { e.preventDefault(); snapshot(); const n = e.shiftKey ? 8 : 1; it.x += arrows[k][0] * n; it.y += arrows[k][1] * n; setDirty(true); renderItemProps(); draw(); return; }
+  if (arrows[k]) {
+    e.preventDefault();
+    beginHist('nudge picture'); // repeats keep the earliest capture: one step per hold (RUX-5)
+    const n = e.shiftKey ? 8 : 1;
+    for (const idx of selList()) { const t = list[idx]; if (t) { t.x += arrows[k][0] * n; t.y += arrows[k][1] * n; } }
+    clearTimeout(nudgeT); nudgeT = setTimeout(() => commitHist(), 600);
+    setDirty(true); renderItemProps(); draw(); return;
+  }
   if (k === 'delete' || k === 'backspace') { e.preventDefault(); delItem(); return; }
   if (k === '[' || k === ']') { order(k === ']' ? 1 : -1); }
 }
-function dupItem() { const list = items(), it = list[sel]; snapshot(); list.splice(sel + 1, 0, { ...it, x: it.x + 8, y: it.y + 8 }); sel++; setDirty(true); renderArt(); draw(); }
-function copyItem() { const it = items()[sel]; if (it) itemClipboard = { ...it }; }
-function pasteItem() {
-  if (!itemClipboard) return;
-  const pasted = { ...itemClipboard };
-  snapshot(); scOf(cur.id, true).items.push(pasted); sel = items().length - 1;
+function dupItem() {
+  const idxs = selList();
+  if (!idxs.length) return;
+  const list = items();
+  beginHist(idxs.length > 1 ? 'duplicate pictures' : 'duplicate picture');
+  for (const i of [...idxs].sort((a, b) => b - a)) list.splice(i + 1, 0, { ...list[i], x: list[i].x + 8, y: list[i].y + 8 });
+  commitHist();
+  selSet.clear();
+  idxs.forEach((idx, n) => selSet.add(idx + 1 + n));
+  sel = Math.max(...selSet);
   setDirty(true); renderArt(); draw();
 }
-function delItem() { snapshot(); items().splice(sel, 1); sel = -1; setDirty(true); renderArt(); draw(); }
-function order(d) { const list = items(), j = sel + d; if (j < 0 || j >= list.length) return; snapshot(); [list[sel], list[j]] = [list[j], list[sel]]; sel = j; setDirty(true); renderArt(); draw(); }
+function copyItem() {
+  const idxs = selList();
+  if (!idxs.length) return;
+  itemClipboardList = idxs.map(i => ({ ...items()[i] }));
+  itemClipboard = { ...itemClipboardList[0] };
+}
+function pasteItem() {
+  const copies = itemClipboardList && itemClipboardList.length ? itemClipboardList.map(it => ({ ...it })) : (itemClipboard ? [{ ...itemClipboard }] : []);
+  if (!copies.length) return;
+  beginHist(copies.length > 1 ? 'paste pictures' : 'paste picture');
+  const list = scOf(cur.id, true).items;
+  const first = list.length;
+  for (const c of copies) list.push(c);
+  commitHist();
+  selSet.clear();
+  copies.forEach((_, n) => selSet.add(first + n));
+  sel = first + copies.length - 1;
+  setDirty(true); renderArt(); draw();
+}
+function delItem() {
+  const idxs = selList();
+  if (!idxs.length) return;
+  beginHist(idxs.length > 1 ? 'delete pictures' : 'delete picture');
+  const list = items();
+  for (const i of [...idxs].sort((a, b) => b - a)) list.splice(i, 1);
+  commitHist();
+  setSel(-1);
+  setDirty(true); renderArt(); draw();
+}
+function order(d) {
+  const list = items(), idxs = selList();
+  if (!idxs.length) return;
+  if (idxs.length === 1) {
+    const j = idxs[0] + d;
+    if (j < 0 || j >= list.length) return;
+    beginHist(d > 0 ? 'bring forward' : 'send back');
+    [list[idxs[0]], list[j]] = [list[j], list[idxs[0]]];
+    commitHist();
+    setSel(j);
+  } else {
+    beginHist(d > 0 ? 'bring pictures forward' : 'send pictures back');
+    const picked = idxs.map(i => list[i]);
+    const rest = list.filter((_, i) => !selSet.has(i));
+    const joined = d > 0 ? [...rest, ...picked] : [...picked, ...rest];
+    list.splice(0, list.length, ...joined);
+    commitHist();
+    const base = d > 0 ? rest.length : 0;
+    selSet.clear();
+    picked.forEach((_, n) => selSet.add(base + n));
+    sel = base + picked.length - 1;
+  }
+  setDirty(true); renderArt(); draw();
+}
 
 // --- reuse the game's art: cut a piece of the painted room into a drawing ---------------------
 function setCutting(on) {
-  cutting = on; if (on) { artPick = null; effectPick = null; sel = -1; if ($('#vGame').checked) ensureGameArt(); }
+  cutting = on; if (on) { artPick = null; effectPick = null; setSel(-1); if ($('#vGame').checked) ensureGameArt(); }
   $('#cutArt').classList.toggle('on', on); cv.style.cursor = on ? 'crosshair' : '';
   if (on) toast('Drag a box over the room to cut that piece out (Esc to stop).');
   renderArt(); draw();
@@ -2066,14 +2305,14 @@ function effectControls(it, spec, change) {
     let editing = false;
     const output = h('output', {}, format(attrs.value));
     const input = h('input', { ...attrs, oninput: e => {
-      if (!editing) snapshot();
+      if (!editing) beginHist('adjust picture');
       editing = true;
       const v = e.target.type === 'range' ? e.target.valueAsNumber : e.target.value;
       it[key] = v;
       output.textContent = format(v);
       setDirty(true);
       draw();
-    }, onchange: () => { editing = false; } });
+    }, onchange: () => { editing = false; commitHist(); } });
     return h('div', { class: 'effectControl' }, h('label', { for: attrs.id }, attrs['aria-label']), input, output);
   }
   return [
@@ -2097,7 +2336,7 @@ function renderArt() {
   }) : [h('div', { class: 'hint' }, 'No drawings yet: make some in the ', h('a', { href: '../art/' }, 'Art editor'), ', Save there, then ↻.')]));
   // room look
   const sc = data.scenery[cur.id] || {};
-  const setLook = (k, v) => { snapshot(); const s2 = scOf(cur.id, true); if (v === undefined || v === false) delete s2[k]; else s2[k] = v; setDirty(true); renderArt(); draw(); };
+  const setLook = (k, v) => { beginHist('room look'); const s2 = scOf(cur.id, true); if (v === undefined || v === false) delete s2[k]; else s2[k] = v; commitHist(); setDirty(true); renderArt(); draw(); };
   const okSky = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
   const skyIn = Array.isArray(sc.sky) ? sc.sky : [];
   const sky = [okSky(skyIn[0]) ? skyIn[0] : '#0b0d1e', okSky(skyIn[1]) ? skyIn[1] : '#2a2140'];
@@ -2111,17 +2350,34 @@ function renderArt() {
     sc.hideSky ? h('div', { class: 'row' }, h('label', {}, 'top'), col(0), h('label', { style: 'min-width:0' }, 'bottom'), col(1)) : '',
     h('div', { class: 'row' }, h('label', { style: 'min-width:0' }, h('input', { type: 'checkbox', checked: !!sc.hideWall, onchange: e => setLook('hideWall', e.target.checked || undefined) }), ' hide the painted back wall'),
       infoTip('The tiles (rock, planks) always stay; this only changes the pictures behind them.')));
-  // the list of pictures
-  $('#items').replaceChildren(...(items().length ? items().map((it, i) => h('div', { class: 'brush' + (i === sel ? ' on' : ''), onclick: () => { sel = i; renderArt(); draw(); } },
+  // the list of pictures: tick several to move, delete or duplicate them together (RUX-12)
+  $('#items').replaceChildren(...(items().length ? items().map((it, i) => h('div', { class: 'brush' + (selSet.has(i) ? ' on' : ''), onclick: e => { setSel(i, { additive: e.shiftKey }); renderArt(); draw(); } },
+    h('input', { type: 'checkbox', checked: selSet.has(i) || undefined, title: 'Select this picture with the others', 'aria-label': `Select ${itemLabel(it)}`, onclick: e => { e.stopPropagation(); setSel(i, { additive: true }); renderArt(); draw(); } }),
     h('span', {}, `${i + 1}. ${itemLabel(it)}`), h('span', { class: 'k' }, `${LAYER_NAME[it.layer] || it.layer}${it.depth !== undefined && it.depth !== 1 ? ` · depth ${it.depth}` : ''}`))) : [h('div', { class: 'hint' }, 'None yet.')]));
   renderItemProps();
 }
 function renderItemProps() {
   const it = items()[sel], box = $('#itemProps');
   if (!it) { box.replaceChildren(h('div', { class: 'hint' }, 'Click a picture to change it.')); return; }
+  if (selSet.size > 1) {
+    // Several pictures selected: one batch panel (move/delete/duplicate act on them all).
+    const idxs = selList();
+    box.replaceChildren(
+      h('div', { class: 'row' }, h('b', {}, `${idxs.length} pictures selected`)),
+      h('div', { class: 'hint' }, idxs.map(i => `${itemLabel(items()[i])} · ${LAYER_NAME[items()[i].layer] || items()[i].layer}`).join(', ')),
+      h('div', { class: 'row' }, h('label', {}, 'Layer'), h('select', { onchange: e => {
+        beginHist('picture layer');
+        for (const i of idxs) items()[i].layer = e.target.value;
+        commitHist(); setDirty(true); renderArt(); draw();
+      } }, LAYERS.map(l => h('option', { value: l, selected: items()[idxs[0]].layer === l }, LAYER_NAME[l])))),
+      h('div', { class: 'row' }, h('button', { onclick: dupItem, title: 'Ctrl+D' }, 'Duplicate all'), h('button', { class: 'danger', onclick: delItem, title: 'Delete' }, 'Delete all')),
+      h('div', { class: 'row' }, h('button', { onclick: () => order(-1), title: 'Send back: behind the other pictures' }, 'Send back'), h('button', { onclick: () => order(1), title: 'Bring forward: in front of the other pictures' }, 'Bring forward')),
+      h('div', { class: 'hint' }, 'Drag on the canvas or use the arrow keys to move them all together.'));
+    return;
+  }
   const num = (key, label, step, def, min, max, hint) => h('div', { class: 'row', title: hint }, h('label', {}, label),
-    h('input', { type: 'number', step, min, max, value: it[key] ?? def, onchange: e => { snapshot(); const v = +e.target.value; if (Number.isFinite(v)) it[key] = Math.max(min ?? -1e6, Math.min(max ?? 1e6, v)); setDirty(true); renderArt(); draw(); } }));
-  const change = (k, v) => { snapshot(); if (v === undefined) delete it[k]; else it[k] = v; setDirty(true); renderArt(); draw(); };
+    h('input', { type: 'number', step, min, max, value: it[key] ?? def, onchange: e => { beginHist('picture setting'); const v = +e.target.value; if (Number.isFinite(v)) it[key] = Math.max(min ?? -1e6, Math.min(max ?? 1e6, v)); commitHist(); setDirty(true); renderArt(); draw(); } }));
+  const change = (k, v) => { beginHist('picture setting'); if (v === undefined) delete it[k]; else it[k] = v; commitHist(); setDirty(true); renderArt(); draw(); };
   const depth = it.depth ?? defaultDepth(it.layer);
   const spec = Object.hasOwn(EFFECTS, it.effect) && EFFECTS[it.effect];
   box.replaceChildren(...[
@@ -2159,11 +2415,21 @@ async function boot() {
   initPlayData({ roomId: () => cur && cur.id, tileAt: (c, r) => (cur && cur.grid[r] ? cur.grid[r][c] : undefined), redraw: () => { draw(); drawMap(); }, openRoom: id => openRoom(id) }); // play data overlay (editor/rooms/play-data.js)
   buildTools();
   // The brush search filters the panel as you type; the editor's shortcut keys stay quiet while
-  // it has focus (the keydown handler ignores inputs). Esc clears the search.
+  // it has focus (the keydown handler ignores inputs). Esc clears the search AND gives the focus
+  // back, so G/J/B work again straight away (RUX-3).
   const brushSearch = $('#brushSearch');
   if (brushSearch) {
     brushSearch.oninput = e => { brushQuery = e.target.value; buildBrushes(); };
-    brushSearch.onkeydown = e => { if (e.key === 'Escape' && brushSearch.value) { brushSearch.value = ''; brushQuery = ''; buildBrushes(); } };
+    brushSearch.onkeydown = e => {
+      if (e.key === 'Escape') { brushSearch.value = ''; brushQuery = ''; buildBrushes(); brushSearch.blur(); }
+    };
+  }
+  // Layer locks (sky/back/front pictures, and doors): ticked means "hands off on the canvas".
+  for (const [id, key] of [['lockSky', 'sky'], ['lockBack', 'back'], ['lockFront', 'front'], ['lockDoors', 'doors']]) {
+    const el = $(`#${id}`);
+    if (!el) continue;
+    el.checked = !!layerLocks[key];
+    el.onchange = () => { layerLocks[key] = el.checked; saveLocks(); draw(); };
   }
   cp.renderPieces(); // saved pieces panel, now that drawings and blocks are loaded
   worldMap = attachWorldMap(mapCv, {
@@ -2180,12 +2446,12 @@ async function boot() {
     roomTint: id => mapTintForRoom(id), // play data: deadlier rooms redder (editor/rooms/play-data.js)
     drawBadge: (g, id, rect, s) => { if (liveChecks) liveChecks.drawMapBadge(g, id, rect, s); }, // live-check problem counts
   });
-  $('#room').onchange = e => openRoom(e.target.value);
+  $('#room').onchange = e => { openRoom(e.target.value); e.target.blur(); };
   $('#roomsBtn').onclick = roomsBrowserDialog;
-  $('#world').onchange = e => pickWorld(e.target.value);
+  $('#world').onchange = e => { pickWorld(e.target.value); e.target.blur(); };
   $('#new').onclick = newRoomDialog;
-  $('#undo').onclick = () => restore(cur.hist, cur.redo);
-  $('#redo').onclick = () => restore(cur.redo, cur.hist);
+  $('#undo').onclick = () => undoRoom(false);
+  $('#redo').onclick = () => undoRoom(true);
   $('#validate').onclick = validate;
   $('#save').onclick = () => save();
   $('#zin').onclick = () => zoomBy(1.25);

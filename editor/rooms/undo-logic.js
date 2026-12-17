@@ -1,0 +1,188 @@
+// JUMP room editor: per-room undo, pure (no DOM), so tests drive it exactly as rooms.js does
+// (tests/editor/room-undo.test.mjs). The pattern mirrors editor/art/art-history.js (begin /
+// commit), scoped to one room at a time.
+//
+// A gesture works in two steps:
+//   begin(roomId, label)  before it changes anything: remember the room's parts now
+//   commit()              after it: if any part really changed, that is one undo step for that
+//                         room (and its redo is gone); if nothing changed (a click on a tile
+//                         that is already right, selecting a picture, a drag that ends where
+//                         it started), nothing is kept and redo survives (RUX-4).
+// `capture(roomId)` returns the room's parts as plain values:
+//   { map: [rows], sc: <scenery|null>, room: <room record or override|null>, doors: [[a,b,o]] }
+// `room` excludes the map (the `map` part owns it) and `doors` holds only the doors touching
+// this room. `apply(roomId, parts, changed, fromParts)` writes back only the parts in
+// `changed` (`fromParts` holds the values the step was taken from, for the door rule), so an
+// undo step restores exactly what its gesture changed: undoing a paint never touches doors
+// another room gained in the meantime, and undoing a door drag never repaints tiles (RUX-1/2).
+// When a step does restore doors, restoreDoorsStep re-resolves them by identity.
+//
+// Held keys and sliders: begin() while a gesture on the same room is already pending keeps the
+// earliest capture, so a burst of arrow-key repeats (RUX-5) or a slider drag is one step;
+// commit() ends the burst. abort() puts the pending capture back (Esc mid-drag, RUX-9).
+
+const canonical = v => (Array.isArray(v)
+  ? v.map(canonical)
+  : v && typeof v === 'object'
+    ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canonical(v[k])]))
+    : v);
+
+export const encodePart = v => (v === undefined ? 'null' : JSON.stringify(canonical(v)));
+export const decodePart = s => (s === null || s === undefined ? null : JSON.parse(s));
+
+const encodeParts = parts => Object.fromEntries(Object.keys(parts || {}).map(k => [k, encodePart(parts[k])]));
+
+// The parts whose encoded value differs between two captures.
+export function diffParts(before, after) {
+  const a = encodeParts(before), b = encodeParts(after);
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(k => a[k] !== b[k]);
+}
+
+const doorClone = d => JSON.parse(JSON.stringify(d));
+const pairKey = d => [d[0], d[1]].sort().join('\u0000');
+
+// One room's doors taken from the state a gesture left (`afterDoors`) back to the state
+// before it (`beforeDoors`), inside the global list, without touching other rooms' doors.
+// The gesture's own changes are undone — a door it added goes, a door it dragged returns to
+// its old place/size, a door it removed comes back — while doors other rooms added or changed
+// since the gesture are kept (they are in neither list, or changed to a third value on a pair
+// the gesture never touched). Doors are matched by exact value first, then by room pair.
+export function restoreDoorsStep(currentDoors, beforeDoors, afterDoors, roomId) {
+  const cur = (currentDoors || []).map(doorClone);
+  const before = (beforeDoors || []).map(doorClone);
+  const after = (afterDoors || []).map(doorClone);
+  const touching = d => d[0] === roomId || d[1] === roomId;
+  const beforeUsed = new Array(before.length).fill(false);
+  const afterUsed = new Array(after.length).fill(false);
+  const findIn = (list, used, d, byPair) => list.findIndex((x, i) => !used[i] && touching(x)
+    && (byPair ? pairKey(x) === pairKey(d) : encodePart(x) === encodePart(d)));
+  const out = [];
+  for (const d of cur) {
+    if (!touching(d)) { out.push(d); continue; }
+    const biExact = findIn(before, beforeUsed, d, false);
+    if (biExact >= 0) { beforeUsed[biExact] = true; out.push(doorClone(d)); continue; }
+    const biPair = findIn(before, beforeUsed, d, true);
+    const aiPair = findIn(after, afterUsed, d, true);
+    if (biPair >= 0 && aiPair >= 0) { // the gesture changed this door: put the old one back
+      beforeUsed[biPair] = true; afterUsed[aiPair] = true; out.push(doorClone(before[biPair])); continue;
+    }
+    const aiExact = findIn(after, afterUsed, d, false);
+    if (aiExact >= 0) { afterUsed[aiExact] = true; continue; } // the gesture added it: it goes
+    if (biPair >= 0) { beforeUsed[biPair] = true; out.push(d); continue; } // another room's version: keep
+    if (aiPair >= 0) { afterUsed[aiPair] = true; continue; } // added by the gesture, changed since: it goes
+    out.push(d); // added by another room since: keep it
+  }
+  // Doors the gesture removed (in `before`, not accounted for above) come back — counted by
+  // exact value, since two doors between the same pair are told apart only by their options.
+  const beforeCount = new Map(), resultCount = new Map();
+  for (const b of before) if (touching(b)) beforeCount.set(encodePart(b), (beforeCount.get(encodePart(b)) || 0) + 1);
+  for (const d of out) if (touching(d)) resultCount.set(encodePart(d), (resultCount.get(encodePart(d)) || 0) + 1);
+  before.forEach((b, i) => {
+    if (beforeUsed[i] || !touching(b)) return;
+    const k = encodePart(b);
+    if ((resultCount.get(k) || 0) < (beforeCount.get(k) || 0)) {
+      resultCount.set(k, (resultCount.get(k) || 0) + 1);
+      out.push(doorClone(b));
+    }
+  });
+  return out;
+}
+
+// Restoring a door snapshot with no gesture context (after = before): additions since the
+// snapshot are kept, deletions come back, drags revert. Used only as a fallback.
+export const scopedDoorRestore = (currentDoors, snapshotDoors, roomId) =>
+  restoreDoorsStep(currentDoors, snapshotDoors, snapshotDoors, roomId);
+
+export function createRoomHistory({ capture, apply, cap = 400, onDrop = null } = {}) {
+  const stacks = new Map(); // roomId -> { undo: [], redo: [] }
+  let pending = null;       // { id, label, before: { part: encoded } }
+  const stackOf = id => {
+    let st = stacks.get(id);
+    if (!st) stacks.set(id, st = { undo: [], redo: [] });
+    return st;
+  };
+  const api = {
+    // Start a gesture on `id`. A gesture already pending on another room is committed first;
+    // one pending on the same room keeps its earliest capture (a held-key burst is one step).
+    begin(id, label = 'edit') {
+      if (!id || !capture) return;
+      if (pending && pending.id !== id) api.commit();
+      // A different kind of gesture on the same room ends the pending one first (typing a
+      // sign, then painting, is two steps) — the same kind keeps its earliest capture.
+      if (pending && label && pending.label !== 'edit' && label !== pending.label) api.commit();
+      if (!pending) pending = { id, label, before: encodeParts(capture(id)) };
+      else if (label && pending.label === 'edit') pending.label = label;
+    },
+    get pendingId() { return pending ? pending.id : null; },
+    // End the gesture: one undo step if a part really changed. Returns whether it did.
+    commit(label) {
+      if (!pending) return false;
+      const p = pending;
+      pending = null;
+      const now = encodeParts(capture(p.id));
+      const changed = Object.keys(p.before).filter(k => p.before[k] !== now[k]);
+      if (!changed.length) return false;
+      const parts = {}, fromParts = {};
+      for (const k of changed) { parts[k] = p.before[k]; fromParts[k] = now[k]; }
+      const st = stackOf(p.id);
+      st.undo.push({ label: label || p.label, parts, fromParts, changed });
+      while (st.undo.length > cap) { st.undo.shift(); if (onDrop) onDrop(p.id); }
+      st.redo.length = 0;
+      return true;
+    },
+    // Forget the pending gesture (nothing is restored).
+    cancel() { pending = null; },
+    // Put the pending gesture's capture back (Esc cancels a drag): only the parts that
+    // actually moved are written, so an untouched room is not rewritten at all.
+    abort() {
+      if (!pending) return false;
+      const p = pending;
+      pending = null;
+      const now = capture(p.id);
+      const changed = Object.keys(p.before).filter(k => p.before[k] !== encodePart(now[k]));
+      if (!changed.length) return true;
+      const parts = {}, fromParts = {};
+      for (const k of changed) { parts[k] = decodePart(p.before[k]); fromParts[k] = now[k]; }
+      if (apply) apply(p.id, parts, changed, fromParts);
+      return true;
+    },
+    // Undo (redo = false) or redo the newest step of `id`. Returns the step's label, or null
+    // when there was nothing to undo or redo.
+    step(id, redo = false) {
+      api.commit();
+      const st = stacks.get(id);
+      if (!st) return null;
+      const from = redo ? st.redo : st.undo, to = redo ? st.undo : st.redo;
+      if (!from.length) return null;
+      const entry = from.pop();
+      const now = encodeParts(capture(id));
+      const back = {};
+      for (const k of entry.changed) back[k] = now[k];
+      to.push({ label: entry.label, parts: back, fromParts: entry.parts, changed: entry.changed });
+      const parts = {}, fromParts = {};
+      for (const k of entry.changed) {
+        parts[k] = decodePart(entry.parts[k]);
+        fromParts[k] = entry.fromParts ? decodePart(entry.fromParts[k]) : decodePart(now[k]);
+      }
+      if (apply) apply(id, parts, entry.changed, fromParts);
+      return entry.label;
+    },
+    undo: id => api.step(id, false),
+    redo: id => api.step(id, true),
+    depth(id) {
+      const st = stacks.get(id);
+      return {
+        undo: st ? st.undo.length : 0,
+        redo: st ? st.redo.length : 0,
+        undoLabel: st && st.undo.length ? st.undo[st.undo.length - 1].label : null,
+        redoLabel: st && st.redo.length ? st.redo[st.redo.length - 1].label : null,
+      };
+    },
+    forget(id) {
+      if (pending && pending.id === id) pending = null;
+      stacks.delete(id);
+    },
+    clear() { pending = null; stacks.clear(); },
+  };
+  return api;
+}

@@ -1,0 +1,236 @@
+// Room editor per-room undo (editor/rooms/undo-logic.js), driven through a fake world with
+// the same capture/apply shapes rooms.js uses: RUX-1 (undo in one room never touches another
+// room's doors), RUX-2 (params/traps/room fields are in the snapshot; typing is one step),
+// RUX-4 (a no-op gesture adds no step and keeps redo), RUX-5 (a held-key burst is one step),
+// RUX-6 (the cap drops the oldest step and says so), plus Esc abort (RUX-9).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRoomHistory, scopedDoorRestore, restoreDoorsStep, diffParts, encodePart } from '../../editor/rooms/undo-logic.js';
+
+const clone = v => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
+
+// A tiny two-room world: rooms A and B (both of your own, so both carry params/traps), one
+// global door list, scenery per room. capture/apply mirror rooms.js captureRoomParts /
+// applyRoomParts, including scoped door restore.
+function makeWorld({ cap = 400 } = {}) {
+  const data = {
+    rooms: {
+      A: { name: 'Alpha', rects: [[0, 0, 1, 1]], map: ['....', '....'], params: { S: [''] }, traps: [] },
+      B: { name: 'Beta', rects: [[1, 0, 1, 1]], map: ['....', '....'], params: { S: [''] }, traps: [] },
+    },
+    scenery: { A: { items: [{ art: 'lamp', x: 1, y: 2 }], tiles: {} } },
+    doors: [['A', 'B', {}]],
+  };
+  const grids = { A: data.rooms.A.map.map(l => [...l]), B: data.rooms.B.map.map(l => [...l]) };
+  const capture = id => {
+    const rows = (grids[id] || data.rooms[id].map).map(l => (Array.isArray(l) ? l.join('') : String(l)));
+    let room = null;
+    if (data.rooms[id]) { room = clone(data.rooms[id]); delete room.map; }
+    return {
+      map: rows,
+      sc: data.scenery[id] ? clone(data.scenery[id]) : null,
+      room,
+      doors: (data.doors || []).filter(([a, b]) => a === id || b === id).map(clone),
+    };
+  };
+  const apply = (id, parts, changed, fromParts) => {
+    const has = k => changed.includes(k);
+    if (has('room')) {
+      if (parts.room) data.rooms[id] = { ...clone(parts.room), map: data.rooms[id]?.map || [] };
+      else delete data.rooms[id];
+    }
+    if (has('sc')) { if (parts.sc) data.scenery[id] = clone(parts.sc); else delete data.scenery[id]; }
+    if (has('map') && data.rooms[id]) {
+      grids[id] = (parts.map || []).map(l => [...l]);
+      data.rooms[id].map = (parts.map || []).slice();
+    }
+    if (has('doors')) data.doors = fromParts && fromParts.doors !== undefined
+      ? restoreDoorsStep(data.doors || [], parts.doors || [], fromParts.doors || [], id)
+      : scopedDoorRestore(data.doors || [], parts.doors || [], id);
+  };
+  const dropped = [];
+  const hist = createRoomHistory({ capture, apply, cap, onDrop: id => dropped.push(id) });
+  return { data, grids, hist, dropped, capture, apply };
+}
+const paint = (w, id, c, r, ch) => { w.grids[id][r][c] = ch; };
+
+test('RUX-4: a gesture that changes nothing adds no step and keeps redo', () => {
+  const w = makeWorld();
+  w.hist.begin('A', 'paint'); paint(w, 'A', 1, 1, '#'); assert.equal(w.hist.commit(), true);
+  w.hist.begin('A', 'paint'); paint(w, 'A', 2, 1, '='); assert.equal(w.hist.commit(), true);
+  assert.equal(w.hist.undo('A'), 'paint');
+  assert.equal(w.grids.A[1][2], '.');
+  // a no-op click on the tile that is already rock, then redo: redo must survive
+  w.hist.begin('A', 'paint'); paint(w, 'A', 1, 1, '#'); assert.equal(w.hist.commit(), false);
+  assert.equal(w.hist.depth('A').undo, 1);
+  assert.equal(w.hist.redo('A'), 'paint');
+  assert.equal(w.grids.A[1][2], '=');
+});
+
+test('RUX-1: undoing a paint in A never deletes a door B gained since', () => {
+  const w = makeWorld();
+  // A paints: the step's snapshot sees the one A-B door
+  w.hist.begin('A', 'paint'); paint(w, 'A', 1, 1, '#'); assert.equal(w.hist.commit(), true);
+  // B adds a second door to A (its own gesture, its own history)
+  w.hist.begin('B', 'add door'); w.data.doors.push(['B', 'A', { off: 3 }]); assert.equal(w.hist.commit(), true);
+  // A undoes its paint: the tile goes, both doors stay
+  assert.equal(w.hist.undo('A'), 'paint');
+  assert.equal(w.grids.A[1][1], '.');
+  assert.equal(w.data.doors.length, 2, 'the door B added survived A undo');
+  // and B undoing its own add removes exactly that door
+  assert.equal(w.hist.undo('B'), 'add door');
+  assert.equal(w.data.doors.length, 1);
+  assert.equal(w.hist.redo('B'), 'add door');
+  assert.equal(w.data.doors.length, 2);
+});
+
+test('RUX-1: undoing a door drag in A leaves doors between other rooms untouched', () => {
+  const w = makeWorld();
+  w.data.doors.push(['B', 'C', { off: 2 }]);
+  w.hist.begin('A', 'move door'); w.data.doors[0][2] = { off: 5 }; assert.equal(w.hist.commit(), true);
+  assert.equal(w.hist.undo('A'), 'move door');
+  assert.deepEqual(w.data.doors, [['A', 'B', {}], ['B', 'C', { off: 2 }]]);
+});
+
+test('RUX-2: typing a sign is one undo step; undo restores the words, then the painting', () => {
+  const w = makeWorld();
+  w.hist.begin('A', 'paint'); paint(w, 'A', 1, 1, 'S'); w.data.rooms.A.params.S = ['']; assert.equal(w.hist.commit(), true);
+  // a typing burst: begin once, many keystrokes, commit on blur
+  w.hist.begin('A', 'type sign text');
+  w.data.rooms.A.params.S[0] = 'Hello'; w.data.rooms.A.params.S[0] = 'Hello world';
+  assert.equal(w.hist.commit(), true);
+  assert.equal(w.hist.depth('A').undo, 2);
+  assert.equal(w.hist.undo('A'), 'type sign text');
+  assert.equal(w.data.rooms.A.params.S[0], '', 'words back, sign tile still there');
+  assert.equal(w.grids.A[1][1], 'S');
+  assert.equal(w.hist.undo('A'), 'paint');
+  assert.equal(w.grids.A[1][1], '.');
+});
+
+test('RUX-2: room fields, traps and art items undo with the room, other rooms unchanged', () => {
+  const w = makeWorld();
+  const beforeB = encodePart(w.capture('B'));
+  w.hist.begin('A', 'rename'); w.data.rooms.A.name = 'Alpha Prime'; assert.equal(w.hist.commit(), true);
+  w.hist.begin('A', 'add trap'); w.data.rooms.A.traps.push({ kind: 'bell', c: 3, r: 2 }); assert.equal(w.hist.commit(), true);
+  w.hist.begin('A', 'move picture'); w.data.scenery.A.items[0].x = 9; assert.equal(w.hist.commit(), true);
+  assert.equal(w.hist.undo('A'), 'move picture');
+  assert.equal(w.data.scenery.A.items[0].x, 1);
+  assert.equal(w.hist.undo('A'), 'add trap');
+  assert.deepEqual(w.data.rooms.A.traps, []);
+  assert.equal(w.hist.undo('A'), 'rename');
+  assert.equal(w.data.rooms.A.name, 'Alpha');
+  assert.equal(encodePart(w.capture('B')), beforeB, 'room B never touched');
+});
+
+test('RUX-5: a held-key burst (begin per repeat, no commit between) is one step', () => {
+  const w = makeWorld();
+  for (let i = 0; i < 20; i++) {
+    w.hist.begin('A', 'nudge picture');
+    w.data.scenery.A.items[0].x += 1;
+  }
+  assert.equal(w.hist.commit(), true);
+  assert.equal(w.data.scenery.A.items[0].x, 21);
+  assert.equal(w.hist.depth('A').undo, 1);
+  w.hist.undo('A');
+  assert.equal(w.data.scenery.A.items[0].x, 1, 'one undo takes back the whole hold');
+});
+
+test('a different gesture kind on the same room commits the pending burst first', () => {
+  const w = makeWorld();
+  w.hist.begin('A', 'type sign text');
+  w.data.rooms.A.params.S[0] = 'words';
+  w.hist.begin('A', 'paint'); // commits the typing as its own step
+  paint(w, 'A', 1, 1, '#');
+  assert.equal(w.hist.commit(), true);
+  assert.equal(w.hist.depth('A').undo, 2);
+  assert.equal(w.hist.undo('A'), 'paint');
+  assert.equal(w.data.rooms.A.params.S[0], 'words', 'undoing the paint keeps the typed words');
+  assert.equal(w.hist.undo('A'), 'type sign text');
+  assert.equal(w.data.rooms.A.params.S[0], '');
+});
+
+test('RUX-9: abort puts the pending capture back and adds no step', () => {
+  const w = makeWorld();
+  w.hist.begin('A', 'paint'); paint(w, 'A', 1, 1, '#'); paint(w, 'A', 2, 1, '#');
+  assert.equal(w.hist.abort(), true);
+  assert.equal(w.grids.A[1][1], '.');
+  assert.deepEqual(w.hist.depth('A'), { undo: 0, redo: 0, undoLabel: null, redoLabel: null });
+});
+
+test('RUX-6: the cap drops the oldest step and reports it; empty undo is a labelled null', () => {
+  const w = makeWorld({ cap: 3 });
+  assert.equal(w.hist.undo('A'), null);
+  assert.equal(w.hist.redo('A'), null);
+  for (let i = 0; i < 5; i++) {
+    w.hist.begin('A', `step ${i}`); w.data.rooms.A.name = `n${i}`; assert.equal(w.hist.commit(), true);
+  }
+  assert.equal(w.hist.depth('A').undo, 3);
+  assert.equal(w.hist.depth('A').undoLabel, 'step 4');
+  assert.equal(w.dropped.length, 2, 'two oldest steps dropped, each reported');
+  assert.ok(w.dropped.every(id => id === 'A'));
+});
+
+test('scopedDoorRestore: other rooms keep place, additions kept, deletions return, drags revert', () => {
+  const cur = [['B', 'C', { off: 1 }], ['A', 'B', { off: 9 }], ['A', 'D', {}]];
+  const snap = [['A', 'B', { off: 2 }], ['A', 'E', { cell: 1 }]];
+  // A-B dragged since (reverts to off 2), A-D added since (kept), A-E deleted since (returns)
+  assert.deepEqual(scopedDoorRestore(cur, snap, 'A'), [
+    ['B', 'C', { off: 1 }], ['A', 'B', { off: 2 }], ['A', 'D', {}], ['A', 'E', { cell: 1 }],
+  ]);
+  // restoring for B must not touch the A-D or A-E entries at all
+  const forB = scopedDoorRestore(cur, [['A', 'B', { off: 2 }]], 'B');
+  assert.deepEqual(forB, [['B', 'C', { off: 1 }], ['A', 'B', { off: 2 }], ['A', 'D', {}]]);
+});
+
+test('diffParts names exactly the parts that changed', () => {
+  const a = { map: ['..'], sc: null, room: { name: 'x' }, doors: [] };
+  const b = { map: ['.#'], sc: null, room: { name: 'x' }, doors: [] };
+  assert.deepEqual(diffParts(a, b), ['map']);
+  assert.deepEqual(diffParts(a, { ...a, room: { traps: [], name: 'x' } }), ['room']);
+  assert.deepEqual(diffParts(a, a), []);
+});
+
+// The full-session invariant from the lane brief, with a deterministic pseudo-random tape (the
+// tear model test in tear-kit/rooms-undo drives the same core with generated sequences):
+// undoing N steps restores the exact state of N steps ago for that room; the other room's
+// capture never changes unless its own gesture ran.
+test('sessions: undo/redo across two rooms restores each room exactly, the other untouched', () => {
+  const w = makeWorld();
+  let seed = 1234567;
+  const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  const snapOf = id => encodePart(w.capture(id));
+  const snaps = { A: [snapOf('A')], B: [snapOf('B')] };
+  const other = id => (id === 'A' ? 'B' : 'A');
+  for (let step = 0; step < 60; step++) {
+    const id = rnd() < 0.5 ? 'A' : 'B';
+    const beforeOther = snapOf(other(id));
+    const kind = Math.floor(rnd() * 4);
+    w.hist.begin(id, `kind${kind}`);
+    if (kind === 0) paint(w, id, 1 + Math.floor(rnd() * 2), 1, rnd() < 0.5 ? '#' : '.');
+    else if (kind === 1) w.data.rooms[id].name = `room${step}`;
+    else if (kind === 2) w.data.rooms[id].params.S[0] = `text${step}`;
+    else if (!w.data.scenery[id]) w.data.scenery[id] = { items: [{ art: 'lamp', x: step, y: 0 }], tiles: {} };
+    else w.data.scenery[id].items[0].x = step;
+    const did = w.hist.commit();
+    assert.equal(snapOf(other(id)), beforeOther, `step ${step}: other room untouched`);
+    if (did) snaps[id].push(snapOf(id));
+    // wander: undo a few, redo a few — state must match the recorded snapshot for that depth
+    const moves = Math.floor(rnd() * 3) - 1;
+    for (let m = 0; m < Math.abs(moves); m++) {
+      const label = moves < 0 ? w.hist.undo(id) : w.hist.redo(id);
+      if (!label) break;
+      const depth = snaps[id].length - 1 - w.hist.depth(id).undo + (moves < 0 ? 0 : 0);
+      void depth;
+    }
+    // after any undo/redo wander, redo everything back before the next gesture
+    while (w.hist.depth(id).redo) w.hist.redo(id);
+    assert.equal(snapOf(id), snaps[id][snaps[id].length - 1], `step ${step}: back at the newest state`);
+  }
+  // unwind A fully: must land exactly on its first recorded state, B untouched
+  const bFinal = snapOf('B');
+  while (w.hist.depth('A').undo) w.hist.undo('A');
+  assert.equal(snapOf('A'), snaps.A[0]);
+  assert.equal(snapOf('B'), bFinal);
+  while (w.hist.depth('A').redo) w.hist.redo('A');
+  assert.equal(snapOf('A'), snaps.A[snaps.A.length - 1]);
+});

@@ -52,7 +52,8 @@
         <h2 data-icon="pencil">Tools</h2>
         <div class="tools" id="tools"></div>
         <div class="row" style="margin-top:6px"><label class="ic" data-icon="dot" title="Brush size in tiles" style="min-width:0;color:var(--dim)">Brush</label><select id="size" title="Brush size in tiles"><option>1</option><option>2</option><option>3</option></select>
-          <label class="tog ic" data-icon="grid" title="Show the tile grid"><input type="checkbox" id="grid" checked>grid</label></div>
+          <label class="tog ic" data-icon="grid" title="Show the tile grid"><input type="checkbox" id="grid" checked>grid</label>
+          <label class="tog ic" data-icon="door" title="Lock doors: gold doors cannot be dragged or added while this is on"><input type="checkbox" id="lockDoors">lock doors</label></div>
         <h2 data-icon="copy">Pieces</h2>
         <div id="pieces"></div>
         <div class="brush-search"><input id="brushSearch" type="search" placeholder="Search brushes…" aria-label="Search brushes" title="Filter the brushes below by name (Esc clears)"></div>
@@ -65,6 +66,9 @@
           <label class="tog ic" data-icon="moon" title="Show the sky layer"><input type="checkbox" id="vSky" checked>sky</label>
           <label class="tog ic" data-icon="building" title="Show the back layer"><input type="checkbox" id="vBack" checked>back</label>
           <label class="tog ic" data-icon="leaf" title="Show the front layer"><input type="checkbox" id="vFront" checked>front</label></div>
+        <div class="row"><label class="tog" title="Lock the Sky layer: its pictures cannot be dragged on the canvas (the list below still selects them)"><input type="checkbox" id="lockSky">lock sky</label>
+          <label class="tog" title="Lock the Back layer: its pictures cannot be dragged on the canvas (the list below still selects them)"><input type="checkbox" id="lockBack">lock back</label>
+          <label class="tog" title="Lock the Front layer: its pictures cannot be dragged on the canvas (the list below still selects them)"><input type="checkbox" id="lockFront">lock front</label></div>
         <h2 data-icon="sparkle">Room library</h2>
         <div id="libraryTabs" aria-label="Library categories"></div>
         <div id="libraryCards"></div>
@@ -116,7 +120,7 @@
   </main>
   <footer>
     <span>tile <b id="at">-</b></span><span><b id="what">-</b></span><span>zoom <b id="zoomv">-</b></span>
-    <span id="state"></span><button id="liveChip" class="live-chip" type="button" title="Problems found by the live check. Click to list them.">Checks not run yet</button><label class="tog" data-icon="save" title="Auto-save: saves into the game a few seconds after each change (and at least once a minute)"><input type="checkbox" id="autosave" checked>auto-save</label><span class="grow"></span><span id="server"></span>
+    <span id="state"></span><span id="undoDepth" title="How many undo and redo steps this room remembers"></span><button id="liveChip" class="live-chip" type="button" title="Problems found by the live check. Click to list them.">Checks not run yet</button><label class="tog" data-icon="save" title="Auto-save: saves into the game a few seconds after each change (and at least once a minute)"><input type="checkbox" id="autosave" checked>auto-save</label><span class="grow"></span><span id="server"></span>
   </footer>
   <dialog id="dlg"></dialog>
   <script type="module" src="rooms.js"></script>

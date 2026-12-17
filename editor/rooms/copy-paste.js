@@ -1,16 +1,17 @@
-// JUMP room editor: select a rectangle, copy / cut / paste it (also across rooms), flip it while
-// pasting, clear it, and keep favourite pieces in the Pieces panel (localStorage, export/import).
+// JUMP room editor: select one or more rectangles (Shift+drag adds another area), copy / cut /
+// paste them (also across rooms), flip a paste while it follows the mouse, clear them, and keep
+// favourite pieces in the Pieces panel (localStorage, export/import).
 // The room editor (rooms.js) owns the tiles and the canvas; this module owns the selection, the
 // clipboard and the saved pieces, and talks to the room through the small api object it is given:
-//   getTool(), setTool(t), roomSize(), grid(), skinAt(c,r), canPaste(c,r), snapshot(), commit(),
-//   setTile(c,r,ch,skin), paintPiece(g, piece, x, y), draw()
+//   getTool(), setTool(t), roomSize(), grid(), skinAt(c,r), canPaste(c,r), beginHistory(label),
+//   endHistory(), stamp(), commit(), setTile(c,r,ch,skin), paintPiece(g, piece, x, y), draw()
 // canPaste is the room editor's safety rule: tiles outside the room's cells, door openings and
 // the outer rock ring are never overwritten, so a paste can never break the game's checks.
 import { $, h, toast, download, pickFile } from '../shared/common.js';
 import { etrack } from '../shared/track.js';
 import {
   PIECES_KEY, memoryStorage, loadPieces, savePieces, serializePieces, parsePieces,
-  normalizePieces, copyRect, flipH, flipV, pasteCells, rectFromCorners, rectW, rectH,
+  normalizePieces, copyRect, copyRects, cellsOfRects, flipH, flipV, pasteCells, rectFromCorners, rectW, rectH,
 } from './copy-paste-logic.js';
 
 const T = 16; // layer pixels per tile, as in rooms.js
@@ -26,8 +27,9 @@ function safeStorage() {
 export function createCopyPaste(api) {
   const storage = safeStorage();
   let pieces = loadPieces(storage);
-  let selection = null;      // { c0, r0, c1, r1 } inclusive, in the open room
-  let selectDrag = null;     // { start: [c, r] } while the mouse is down with the Select tool
+  let selections = [];       // [{ c0, r0, c1, r1 }] inclusive areas, in the open room (RUX-12)
+  let selectDrag = null;     // { start: [c, r], index } while the mouse is down with the Select tool
+  let selectionStamp = 0;    // when the tile selection last changed, on the room editor's clock
   let clipboard = null;      // last copied / cut piece
   let pasting = null;        // { piece, name, canvas } — follows the mouse until click / Esc
   let pasteHover = null;     // tile under the mouse while pasting
@@ -45,7 +47,24 @@ export function createCopyPaste(api) {
     }
     return skins;
   };
-  const copyOfSelection = name => (selection ? copyRect(api.grid(), selection, skinsIn(selection), name) : null);
+  const stampSelection = () => { selectionStamp = api.stamp ? api.stamp() : selectionStamp + 1; };
+  const boundingBox = () => ({
+    c0: Math.min(...selections.map(r => r.c0)), r0: Math.min(...selections.map(r => r.r0)),
+    c1: Math.max(...selections.map(r => r.c1)), r1: Math.max(...selections.map(r => r.r1)),
+  });
+  // One area copies as itself; several areas copy as their bounding box with air between them.
+  const copyOfSelection = name => {
+    if (!selections.length) return null;
+    return selections.length === 1
+      ? copyRect(api.grid(), selections[0], skinsIn(selections[0]), name)
+      : copyRects(api.grid(), selections, skinsIn(boundingBox()), name);
+  };
+  const describeSelection = () => {
+    if (!selections.length) return '';
+    const cells = cellsOfRects(selections);
+    const filled = cells.filter(([c, r]) => api.grid()[r]?.[c] !== '.').length;
+    return `${selections.length} ${selections.length === 1 ? 'area' : 'areas'}, ${cells.length} tiles${filled ? `, ${filled} filled` : ''}`;
+  };
   const persist = () => {
     try { pieces = savePieces(storage, pieces); }
     catch { toast('Pieces could not be saved in this browser.', 3500); }
@@ -54,15 +73,24 @@ export function createCopyPaste(api) {
 
   // --- selection ------------------------------------------------------------------------------
   function clearSelection() {
-    selection = null; selectDrag = null;
+    selections = []; selectDrag = null;
+    stampSelection();
     const b = saveBtn(); if (b) b.disabled = true;
+    renderPieces();
     api.draw();
   }
   function onRoomChanged() {
     // A selection belongs to the room it was dragged in; the clipboard and a paste in progress
     // follow you to the next room on purpose.
-    selection = null; selectDrag = null; pasteHover = null; blockedCache = null;
+    selections = []; selectDrag = null; pasteHover = null; blockedCache = null;
     const b = saveBtn(); if (b) b.disabled = true;
+  }
+  // After a drag ends: stamp it (newer than any door click before it), show the action buttons.
+  function finishSelectionDrag() {
+    stampSelection();
+    const el = $('#what');
+    if (el && selections.length) el.textContent = `Selection: ${describeSelection()} · Delete clears, Ctrl+C copies, Shift+drag adds an area`;
+    renderPieces();
   }
   function cancelPaste() {
     if (!pasting) return;
@@ -73,7 +101,7 @@ export function createCopyPaste(api) {
 
   function copySelection(cut) {
     const piece = copyOfSelection(cut ? 'Cut piece' : 'Copied piece');
-    if (!piece) return toast('Drag a rectangle with the Select tool first, then copy.');
+    if (!piece) return toast('Drag a rectangle with the Select tool first, then copy. Shift+drag adds another area.');
     clipboard = piece;
     if (cut) clearTiles('cut');
     else toast(`Copied ${piece.w} x ${piece.h}. Press Ctrl+V, then click to drop it.`);
@@ -81,21 +109,24 @@ export function createCopyPaste(api) {
     api.draw();
   }
 
-  // Fill the selection with air (cut / Delete). Door openings, the outer rock ring and tiles
-  // outside the room's cells are left alone, one undo step covers the whole clear.
+  // Fill every selected area with air (cut / Delete). Door openings, the outer rock ring and
+  // tiles outside the room's cells are left alone, one undo step covers the whole clear.
   function clearTiles(how) {
-    if (!selection) return;
-    const cells = [];
-    for (let r = selection.r0; r <= selection.r1; r++) for (let c = selection.c0; c <= selection.c1; c++) {
-      if (!api.canPaste(c, r)) continue;
-      if (api.grid()[r]?.[c] !== '.' || api.skinAt(c, r)) cells.push([c, r]);
-    }
+    if (!selections.length) return;
+    const cells = cellsOfRects(selections).filter(([c, r]) => api.canPaste(c, r) && (api.grid()[r]?.[c] !== '.' || api.skinAt(c, r)));
     if (!cells.length) return toast('That selection is already empty air.', 2500);
-    api.snapshot();
+    api.beginHistory('clear tiles');
     for (const [c, r] of cells) api.setTile(c, r, '.', null);
+    api.endHistory();
     api.commit();
     if (how === 'cut') toast('Cut. Press Ctrl+V, then click to drop the piece.');
     else toast('Cleared to air. Ctrl+Z brings it back.');
+  }
+  // Duplicate the selection: it follows the mouse like a paste, ready to drop anywhere.
+  function duplicateSelection() {
+    const piece = copyOfSelection('Copy of selection');
+    if (!piece) return toast('Drag a rectangle with the Select tool first, then duplicate.');
+    startPaste(piece, 'Duplicate');
   }
 
   // --- pasting ----------------------------------------------------------------------------------
@@ -130,8 +161,9 @@ export function createCopyPaste(api) {
       toast('That piece does not fit there: it is all outside the room, on a door, or on the rock border. Move the mouse to a clear spot inside the room.', 4000);
       return;
     }
-    api.snapshot();
+    api.beginHistory('paste piece');
     for (const { c, r, ch, skin } of cells) api.setTile(c, r, ch, skin);
+    api.endHistory();
     api.commit();
     const name = pasting.name;
     etrack('paste_piece', { w: pasting.piece.w, h: pasting.piece.h, cells: cells.length });
@@ -159,7 +191,7 @@ export function createCopyPaste(api) {
 
   function saveAsPiece() {
     const piece = copyOfSelection('New piece');
-    if (!piece) return toast('Drag a rectangle with the Select tool first, then save it as a piece.');
+    if (!piece) return toast('Drag a rectangle with the Select tool first, then save it as a piece. Shift+drag adds another area.');
     const name = prompt(`Name for this saved piece (${piece.w} x ${piece.h}):`, `Piece ${pieces.length + 1}`);
     if (name === null) return;
     if (!name.trim()) return toast('Give the piece a name, or press Cancel.');
@@ -204,7 +236,13 @@ export function createCopyPaste(api) {
   function renderPieces() {
     const box = $('#pieces');
     if (!box) return;
-    const saveB = h('button', { id: 'savePiece', 'data-icon': 'plus', title: 'Save the selected rectangle as a piece you can paste any time', disabled: !selection || undefined, onclick: saveAsPiece }, 'Save as piece…');
+    const saveB = h('button', { id: 'savePiece', 'data-icon': 'plus', title: 'Save the selected area as a piece you can paste any time', disabled: !selections.length || undefined, onclick: saveAsPiece }, 'Save as piece…');
+    const selRow = selections.length ? h('div', { class: 'row pieceActions' },
+      h('span', { class: 'hint' }, describeSelection()),
+      h('button', { title: 'Copy the selected tiles (Ctrl+C)', onclick: () => copySelection(false) }, 'Copy'),
+      h('button', { title: 'Cut the selected tiles (Ctrl+X)', onclick: () => copySelection(true) }, 'Cut'),
+      h('button', { title: 'Duplicate the selected tiles: click where to drop the copy', onclick: duplicateSelection }, 'Duplicate…'),
+      h('button', { class: 'danger', title: 'Clear the selected tiles to air (Delete)', onclick: () => clearTiles('delete') }, 'Delete')) : '';
     const item = p => h('div', { class: 'pieceItem' + (pasting && pasting.piece.id === p.id ? ' on' : '') },
       h('button', { class: 'pieceMain', title: `Paste "${p.name}" — click in the room to drop it`, onclick: () => startPaste(p) },
         thumb(p),
@@ -215,6 +253,7 @@ export function createCopyPaste(api) {
         h('button', { class: 'ic', 'data-icon': 'rename', title: 'Rename this piece', 'aria-label': `Rename ${p.name}`, onclick: () => renamePiece(p) }, 'Rename'),
         h('button', { class: 'ic danger', 'data-icon': 'trash', title: 'Delete this piece', 'aria-label': `Delete ${p.name}`, onclick: () => deletePiece(p) }, 'Delete')));
     box.replaceChildren(
+      selRow,
       ...(pieces.length ? pieces.map(item) : [h('div', { class: 'hint' }, 'No saved pieces yet. Drag a rectangle with the Select tool, then choose Save as piece.…')]),
       h('div', { class: 'row pieceActions' }, saveB),
       h('div', { class: 'row pieceActions' },
@@ -235,7 +274,9 @@ export function createCopyPaste(api) {
     if (e.button === 2) { clearSelection(); return true; }
     if (e.button !== 0) return false;
     selectDrag = { start: clampTile(tile) };
-    selection = rectFromCorners(selectDrag.start, selectDrag.start);
+    const rect = rectFromCorners(selectDrag.start, selectDrag.start);
+    if (e.shiftKey && selections.length) { selections = [...selections, rect]; selectDrag.index = selections.length - 1; }
+    else { selections = [rect]; selectDrag.index = 0; }
     const b = saveBtn(); if (b) b.disabled = false;
     return true;
   }
@@ -247,7 +288,7 @@ export function createCopyPaste(api) {
       return true;
     }
     if (selectDrag) {
-      selection = rectFromCorners(selectDrag.start, clampTile(tile));
+      selections[selectDrag.index] = rectFromCorners(selectDrag.start, clampTile(tile));
       return true;
     }
     return false;
@@ -256,6 +297,7 @@ export function createCopyPaste(api) {
     if (!selectDrag) return false;
     selectDrag = null;
     const b = saveBtn(); if (b) b.disabled = false;
+    finishSelectionDrag();
     return true;
   }
   function handleKey(e, k) {
@@ -265,8 +307,8 @@ export function createCopyPaste(api) {
       if (k === 'v') { e.preventDefault(); flipPaste('v'); return true; }
       return false;
     }
-    if (selection && k === 'escape') { e.preventDefault(); clearSelection(); return true; }
-    if (selection && (k === 'delete' || k === 'backspace')) {
+    if (selections.length && k === 'escape') { e.preventDefault(); clearSelection(); return true; }
+    if (selections.length && (k === 'delete' || k === 'backspace')) {
       e.preventDefault();
       clearTiles('delete');
       return true;
@@ -289,7 +331,7 @@ export function createCopyPaste(api) {
   // units rooms.js uses for its door boxes). Returns true while the marching ants need a redraw.
   function drawOverlay(g, s) {
     let anim = false;
-    if (selection) {
+    for (const selection of selections) {
       const x = selection.c0 * s, y = selection.r0 * s, w = rectW(selection) * s, hh = rectH(selection) * s;
       g.fillStyle = '#f2c46d18'; g.fillRect(x, y, w, hh);
       g.strokeStyle = '#f2c46d'; g.lineWidth = Math.max(1.5, s * 0.06);
@@ -339,7 +381,9 @@ export function createCopyPaste(api) {
   return {
     handleDown, handleMove, handleUp, handleKey, copyKey, drawOverlay,
     clearSelection, cancelPaste, cancelSelectionDrag, onRoomChanged, renderPieces,
-    get selection() { return selection; },
+    get selection() { return selections[0] || null; },
+    get selections() { return selections.slice(); },
+    get selectionStamp() { return selectionStamp; },
     get pasting() { return !!pasting; },
     get pieces() { return pieces; },
   };

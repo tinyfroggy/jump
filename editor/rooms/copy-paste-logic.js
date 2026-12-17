@@ -119,6 +119,43 @@ export function copyRect(grid, rect, skins = {}, name = 'Copied piece') {
   return normalizePiece({ name, rows, tiles }, new Set());
 }
 
+// Several selected rectangles copied as one piece: the bounding box of them all, with air
+// (and no skin) wherever no rectangle covers. Rectangles may overlap or be out of bounds.
+export function copyRects(grid, rects, skins = {}, name = 'Copied piece') {
+  const list = (rects || []).filter(r => r && Number.isFinite(r.c0));
+  if (!list.length) return null;
+  const box = {
+    c0: Math.min(...list.map(r => Math.min(r.c0, r.c1))), r0: Math.min(...list.map(r => Math.min(r.r0, r.r1))),
+    c1: Math.max(...list.map(r => Math.max(r.c0, r.c1))), r1: Math.max(...list.map(r => Math.max(r.r0, r.r1))),
+  };
+  const covered = (c, r) => list.some(rc => c >= Math.min(rc.c0, rc.c1) && c <= Math.max(rc.c0, rc.c1) && r >= Math.min(rc.r0, rc.r1) && r <= Math.max(rc.r0, rc.r1));
+  const rowsOf = (Array.isArray(grid) ? grid : []).map(l => (typeof l === 'string' ? l : [...l].join('')));
+  const rows = [];
+  for (let r = box.r0; r <= box.r1; r++) {
+    let row = '';
+    for (let c = box.c0; c <= box.c1; c++) row += covered(c, r) ? (rowsOf[r] || '')[c] || '.' : '.';
+    rows.push(row);
+  }
+  const tiles = {};
+  for (let r = box.r0; r <= box.r1; r++) for (let c = box.c0; c <= box.c1; c++) {
+    const skin = covered(c, r) && skins[`${c},${r}`];
+    if (skin) tiles[`${c - box.c0},${r - box.r0}`] = skin;
+  }
+  return normalizePiece({ name, rows, tiles }, new Set());
+}
+
+// The distinct cells covered by a list of rectangles, row by row.
+export function cellsOfRects(rects) {
+  const seen = new Set(), out = [];
+  for (const r of rects || []) {
+    for (let y = Math.min(r.r0, r.r1); y <= Math.max(r.r0, r.r1); y++) for (let x = Math.min(r.c0, r.c1); x <= Math.max(r.c0, r.c1); x++) {
+      const k = `${x},${y}`;
+      if (!seen.has(k)) { seen.add(k); out.push([x, y]); }
+    }
+  }
+  return out.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+}
+
 export function flipH(piece) {
   const p = normalizePiece(piece, new Set());
   if (!p) return null;
