@@ -730,9 +730,10 @@ export function renameEditorDrawing(data, name, n, renamed, renamedBlocks, gone)
 // The server merges scenery entry by entry against that base, so the base must be the scenery
 // before following the renames, never the same mutated object as both sides (R-ROOMDATA-5).
 export function renameSceneryForSave(scenery, renamed, tileRenamed) {
+  const base = cloneJson(scenery || {});
   const next = cloneJson(scenery || {});
   followRenamesInScenery(next, renamed, tileRenamed);
-  return { scenery: next, base: next };
+  return { scenery: next, base };
 }
 
 // Whether the block sharing the drawing's name moves with a rename (E7-2): only when that
