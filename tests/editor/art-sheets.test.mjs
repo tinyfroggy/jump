@@ -10,7 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { loadCast, allSheets, sheetFile, sheetBoxes } from '../../tools/works/art/cast.mjs';
 import { lintSheet } from '../../tools/works/art/lint.mjs';
 import { BASELINE } from '../support/art-cast-baseline.mjs';
-import { sheetHurtBoxes } from '../../js/entities/hitboxes.js';
+import { sheetHurtBoxes, sheetAttackBoxes } from '../../js/entities/hitboxes.js';
+import { MAX_RECTS, MAX_TRANSPARENT } from '../../tools/works/art/fit-hitboxes.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const cast = await loadCast();
@@ -118,21 +119,25 @@ test('art sheets: the cast matches its recorded art baseline and never drifts ba
 
 
 // The shared hurtbox cover: every body frame's hurt rectangles cover the visible body and do
-// not cover transparent space (R-ART-ACTORS-14, owner's rule). Every rectangle is at most 10%
-// transparent cells (the fit uses a 97% opaque density), every opaque pixel at least 2 px from
-// transparency (its 3x3 neighbourhood fully opaque) is covered, the frame's hurtbox union has
-// at most 10% transparent cells, and most opaque pixels stay covered. Shapes hug the visible
-// silhouette (wings, limbs, weapons included), not one enlarged box over empty space.
-test('art sheets: every body frame hurtbox hugs the visible pixels and stays opaque-only (R-ART-ACTORS-14)', () => {
+// not cover transparent space (R-ART-ACTORS-14, R-GAMEPLAY-8, owner's rule). Every rectangle is
+// at most 3% transparent cells (the fit's MAX_TRANSPARENT / 97% opaque density, the same limit
+// the tool enforces), every opaque pixel at least 2 px from transparency (its 3x3 neighbourhood
+// fully opaque) is covered, every opaque pixel of every foe/boss frame is covered (100% cover;
+// R-GAMEPLAY-8), the frame's hurtbox union stays tight, and the rect count stays within the
+// tool's MAX_RECTS bound. Shapes hug the silhouette (wings, limbs, weapons included), not one
+// enlarged box over empty space. The hero keeps its opaque-only >=2 px fit from R-GAMEPLAY-4/5
+// (1 px slivers collapse under its uniform 0.5 px inset), so its coverage floor is unchanged.
+test('art sheets: every body frame hurtbox hugs the visible pixels and stays opaque-only (R-ART-ACTORS-14, R-GAMEPLAY-8)', () => {
   for (const [id, sh] of Object.entries(sheets)) {
     if (!['foe', 'boss', 'hero'].includes(sh.group)) continue;
     for (const [state, count] of Object.entries(sh.states)) {
       for (let i = 0; i < count; i++) {
         const cv = sh.frame(state, i);
         const rects = sheetHurtBoxes(id, state, i);
-        // The hero keeps its opaque-only fit (max 16 parts); foes/bosses use the denser cover
-        // which needs more small rectangles to keep every rectangle <=10% transparent.
-        const maxRects = id === 'hero' || id === 'hero-armed' ? 16 : 80;
+        // The hero keeps its opaque-only fit (max 16 parts); foes/bosses use the tool's
+        // complete dense cover (rect bound = the tool's MAX_RECTS, transparent ceiling = 3%).
+        const heroSheet = id === 'hero' || id === 'hero-armed';
+        const maxRects = heroSheet ? 16 : MAX_RECTS;
         assert.ok(rects.length > 0 && rects.length <= maxRects, `${id}.${state}[${i}]: 1..${maxRects} hurt rectangles (got ${rects.length})`);
         const W = cv.width, H = cv.height;
         for (const r of rects) {
@@ -154,7 +159,7 @@ test('art sheets: every body frame hurtbox hugs the visible pixels and stays opa
             if (mask[y * W + x]) rectOp++;
           }
           const rectTp = (rectArea - rectOp) / rectArea;
-          assert.ok(rectTp <= 0.10 + 1e-9, `${id}.${state}[${i}]: rect ${JSON.stringify(r)} has ${(rectTp * 100).toFixed(1)}% transparent cells (max 10%)`);
+          assert.ok(rectTp <= MAX_TRANSPARENT + 1e-9, `${id}.${state}[${i}]: rect ${JSON.stringify(r)} has ${(rectTp * 100).toFixed(1)}% transparent cells (max ${(MAX_TRANSPARENT * 100).toFixed(0)}%)`);
         }
         let area = 0, interior = 0, interiorCovered = 0;
         for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -170,10 +175,59 @@ test('art sheets: every body frame hurtbox hugs the visible pixels and stays opa
           if (insideRect) interiorCovered++;
         }
         const coverage = covered / opaque, transparency = (area - inside) / area;
-        assert.ok(coverage >= 0.88, `${id}.${state}[${i}]: hurtbox covers ${(coverage * 100).toFixed(1)}% of opaque pixels (min 88%)`);
+        if (heroSheet) {
+          assert.ok(coverage >= 0.88, `${id}.${state}[${i}]: hurtbox covers ${(coverage * 100).toFixed(1)}% of opaque pixels (min 88%)`);
+        } else {
+          // R-GAMEPLAY-8: every visible (opaque) pixel of every built-in foe/boss frame is covered.
+          assert.equal(covered, opaque, `${id}.${state}[${i}]: hurtbox covers every opaque pixel (${covered}/${opaque})`);
+        }
         assert.ok(transparency <= 0.10 + 1e-9, `${id}.${state}[${i}]: hurtbox has ${(transparency * 100).toFixed(1)}% transparent cells inside (max 10%)`);
         assert.equal(interiorCovered, interior, `${id}.${state}[${i}]: every opaque pixel >=2 px from transparency is covered (${interiorCovered}/${interior})`);
       }
     }
   }
+});
+
+
+// R-GAMEPLAY-8 / row 158: attack boxes are derived from the same hurt shapes (clipped for core
+// / trailing cloth). Every attack rect must still stay on drawn pixels: inside the frame, a
+// subset of the hurt shape it was clipped from, with at least one opaque pixel, at most 5%
+// transparent cells after clipping, and the overall attack area within the tool's 3% ceiling.
+test('art sheets: enemy attack boxes derive from hurt shapes and only reach drawn pixels (R-GAMEPLAY-8)', () => {
+  let attackFrames = 0, attackRects = 0, atkArea = 0, atkOpaque = 0;
+  for (const [id, sh] of Object.entries(sheets)) {
+    if (!['foe', 'boss'].includes(sh.group)) continue;
+    for (const [state, count] of Object.entries(sh.states)) {
+      for (let i = 0; i < count; i++) {
+        const atk = sheetAttackBoxes(id, state, i);
+        if (!atk.length) continue;
+        const cv = sh.frame(state, i), W = cv.width, H = cv.height;
+        const hurt = sheetHurtBoxes(id, state, i);
+        const opaque = (x, y) => !!cv.data[(y * W + x) * 4 + 3];
+        const inHurt = (x, y) => hurt.some(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+        attackFrames++;
+        for (const r of atk) {
+          attackRects++;
+          assert.ok(Number.isInteger(r.x) && Number.isInteger(r.y) && Number.isInteger(r.w) && Number.isInteger(r.h), `${id}.${state}[${i}]: integer attack rect`);
+          assert.ok(r.w > 0 && r.h > 0 && r.x >= 0 && r.y >= 0 && r.x + r.w <= W && r.y + r.h <= H, `${id}.${state}[${i}]: attack rect inside the frame ${JSON.stringify(r)}`);
+          let op = 0, area = 0;
+          for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
+            area++;
+            if (opaque(x, y)) op++;
+            assert.ok(inHurt(x, y), `${id}.${state}[${i}]: attack cell (${x},${y}) lies outside the hurt shape`);
+          }
+          assert.ok(op > 0, `${id}.${state}[${i}]: attack rect ${JSON.stringify(r)} is on transparent pixels only`);
+          // Attack boxes are the hurt shapes (<=3% transparent) sliced by the core clip or the
+          // trailing-cloth back clip; slicing can leave a few transparent edge cells in one
+          // small rect (worst measured 23/24 opaque = 4.17%), never an empty lobe. The overall
+          // attack area stays within the tool's 3% ceiling.
+          const tp = (area - op) / area;
+          assert.ok(tp <= 0.05 + 1e-9, `${id}.${state}[${i}]: attack rect ${JSON.stringify(r)} has ${(tp * 100).toFixed(1)}% transparent cells (max 5% after clipping)`);
+          atkArea += area; atkOpaque += op;
+        }
+      }
+    }
+  }
+  assert.ok(attackFrames > 0 && attackRects > 0, 'the cast has attack shapes');
+  assert.ok((atkArea - atkOpaque) / atkArea <= MAX_TRANSPARENT + 1e-9, `attack boxes overall ${(((atkArea - atkOpaque) / atkArea) * 100).toFixed(2)}% transparent (max ${(MAX_TRANSPARENT * 100).toFixed(0)}%)`);
 });

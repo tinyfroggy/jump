@@ -5,11 +5,11 @@
 // and bodies get separate boxes instead of one large box over transparent space.
 //
 // The owner's rule is that hurt rects represent the visible body, not transparent area
-// (R-ART-ACTORS-14): every chosen rectangle is at most 3% transparent cells (well inside the
-// 10% target), every opaque pixel at least 2 px from transparency is covered, and the cover
-// still reaches high overall opaque coverage. The hero (and armed variant) additionally uses an
-// opaque-only fit (0% transparent) because playerHurtBoxes applies a uniform 0.5 px inset
-// (R-GAMEPLAY-4/5, R-ART-ACTORS-12).
+// (R-ART-ACTORS-14, R-GAMEPLAY-8): every chosen rectangle is at most 3% transparent cells, and
+// EVERY opaque pixel of every built-in foe/boss frame is covered (100% cover, so visible
+// outlines, chains, claws and robe edges never miss a slash or shot). The hero (and armed
+// variant) additionally uses an opaque-only fit (0% transparent) because playerHurtBoxes
+// applies a uniform 0.5 px inset (R-GAMEPLAY-4/5, R-ART-ACTORS-12).
 //
 //   node tools/works/art/fit-hitboxes.mjs           # rewrite the data block in js/entities/hitboxes.js
 //   node tools/works/art/fit-hitboxes.mjs --check   # exit 1 if the data block is stale
@@ -50,19 +50,41 @@ export function parseArgs(argv) {
   return o;
 }
 
-// Built-in foes and bosses (R-ART-ACTORS-14): a rectangle may cover at most 10% transparent
-// cells; 97% minimum opaque density keeps a 3% margin. Greedy selection: for each column span we
-// want the longest row interval covering the most remaining target pixels whose summed density
-// B(y) = 100 * opaque - DENSE_MIN_PCT * width stays >= 0. Because the target score per row is
-// non-negative, the best interval ending at a row is the earliest start whose prefix density is
-// <= the end prefix: a prefix-min binary search per span, O(W^2 H) per rectangle.
-const DENSE_MIN_PCT = 97;   // chosen rect opaque area / rect area >= 97% (transparent <= 3%)
-const COVER_TARGET = 0.92;  // overall opaque coverage reached after the interior is covered
-const MAX_RECTS = 80;       // hard bound per frame (tight fit needs more small rects than 12)
+// Built-in foes and bosses (R-ART-ACTORS-14, R-GAMEPLAY-8): a rectangle may cover at most 3%
+// transparent cells (97% minimum opaque density), and the fit covers every opaque pixel.
+// Greedy selection: for each column span we want the longest row interval covering the most
+// remaining target pixels whose summed density B(y) = 100 * opaque - DENSE_MIN_PCT * width stays
+// >= 0. Because the target score per row is non-negative, the best interval ending at a row is
+// the earliest start whose prefix density is <= the end prefix: a prefix-min binary search per
+// span, O(W^2 H) per rectangle. Phase 1 covers every interior opaque pixel (a fully opaque 3x3
+// neighbourhood) and phase 2 dense rectangles over the outline up to the round-3 coverage point,
+// keeping those dense rectangles stable (the route bot aims at the largest hurt rect and the art
+// baseline pins the shape bbox); phase 3 then adds opaque-only rectangles for every remaining
+// visible pixel until the cover is 100%. When the rect limit is reached before the cover is
+// complete, a named FitLimitError is thrown (never an over-limit or silent partial cover;
+// R-DEVX-14).
+export const DENSE_MIN_PCT = 97;   // chosen rect opaque area / rect area >= 97% (transparent <= 3%)
+export const MAX_TRANSPARENT = (100 - DENSE_MIN_PCT) / 100; // per-rect transparent ceiling
+export const MAX_RECTS = 1024;     // hard bound per frame (measured cast max << 1024)
+// Dense phase stops where the round-3 t2 fit stopped, so its interior rectangles (kept stable for
+// the route bot's largest-rect aim and the recorded art baseline) are unchanged; the completion
+// phase below adds opaque-only rectangles for every remaining visible pixel (no new transparent
+// cells in the frame union).
+const DENSE_PHASE_TARGET = 0.92;
 const START = '// ---- generated shape data';
 const END = '// ---- end shape data';
 
-export function fitDenseRects(mask, W, H, MAXK = MAX_RECTS, TARGET = COVER_TARGET, MIN_DENSITY = DENSE_MIN_PCT) {
+export class FitLimitError extends Error {
+  constructor(maxRects, covered, total) {
+    super(`fitDenseRects: rect limit ${maxRects} reached with ${total - covered}/${total} opaque pixels still uncovered`);
+    this.name = 'FitLimitError';
+    this.maxRects = maxRects;
+    this.covered = covered;
+    this.total = total;
+  }
+}
+
+export function fitDenseRects(mask, W, H, MAXK = MAX_RECTS, MIN_DENSITY = DENSE_MIN_PCT) {
   const rem = mask.slice();
   let total = 0, minX = W, maxX = -1, minY = H, maxY = -1;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (mask[y * W + x]) {
@@ -86,7 +108,7 @@ export function fitDenseRects(mask, W, H, MAXK = MAX_RECTS, TARGET = COVER_TARGE
   const BH = maxY - minY + 1;
   const colOp = new Int32Array(H), colRem = new Int32Array(H), colInt = new Int32Array(H);
   const prefB = new Int32Array(BH + 1), prefMin = new Int32Array(BH + 1), prefV = new Int32Array(BH + 1);
-  const pick = targetInt => {
+  const pick = (targetInt, minDensity) => {
     let best = { score: 0, area: Infinity, x0: 0, x1: 0, y0: 0, y1: 0 };
     for (let x0 = minX; x0 <= maxX; x0++) {
       colOp.fill(0); colRem.fill(0); colInt.fill(0);
@@ -101,7 +123,7 @@ export function fitDenseRects(mask, W, H, MAXK = MAX_RECTS, TARGET = COVER_TARGE
         prefB[0] = 0; prefMin[0] = 0; prefV[0] = 0;
         for (let k = 0; k < BH; k++) {
           const y = minY + k;
-          prefB[k + 1] = prefB[k] + (100 * colOp[y] - MIN_DENSITY * w);
+          prefB[k + 1] = prefB[k] + (100 * colOp[y] - minDensity * w);
           prefMin[k + 1] = Math.min(prefMin[k], prefB[k + 1]);
           prefV[k + 1] = prefV[k] + (targetInt ? colInt[y] : colRem[y]);
         }
@@ -137,46 +159,30 @@ export function fitDenseRects(mask, W, H, MAXK = MAX_RECTS, TARGET = COVER_TARGE
     }
   };
   // Phase 1: cover every interior opaque pixel with dense rectangles.
-  while (rects.length < MAXK && interiorLeft > 0) {
-    const best = pick(true);
+  while (interiorLeft > 0) {
+    if (rects.length >= MAXK) throw new FitLimitError(MAXK, covered, total);
+    const best = pick(true, MIN_DENSITY);
+    if (!best) throw new Error(`fitDenseRects: cannot cover ${interiorLeft} interior opaque pixels at ${100 - MIN_DENSITY}% minimum opaque density`);
+    take(best);
+  }
+  // Phase 2: dense rectangles over the outline up to the round-3 coverage point (kept stable).
+  const denseStop = total * DENSE_PHASE_TARGET;
+  while (covered < denseStop) {
+    if (rects.length >= MAXK) throw new FitLimitError(MAXK, covered, total);
+    const best = pick(false, MIN_DENSITY);
     if (!best) break;
     take(best);
   }
-  // Hard guarantee: if the cap were ever reached with interior pixels left, 1x1 opaque rects
-  // cover them (never a rectangle over transparent cells).
-  if (interiorLeft > 0) {
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const k = y * W + x;
-      if (!remInt[k]) continue;
-      rects.push({ x, y, w: 1, h: 1 });
-      remInt[k] = 0; interiorLeft--;
-      if (rem[k]) { rem[k] = 0; covered++; }
-    }
-  }
-  // Phase 2: cover more of the outline/thin opaque pixels up to the overall coverage target.
-  while (rects.length < MAXK && covered < total * TARGET) {
-    const best = pick(false);
-    if (!best) break;
+  // Phase 3: complete the cover of every remaining opaque pixel (outline, chains, claws, robe
+  // edges, ...) with opaque-only rectangles (100% dense), so no new transparent cell is added to
+  // the frame union. Every 1x1 opaque rect is valid, so a rectangle is always available while
+  // pixels remain; the only stop is the explicit rect cap.
+  while (covered < total) {
+    if (rects.length >= MAXK) throw new FitLimitError(MAXK, covered, total);
+    const best = pick(false, 100);
+    if (!best) throw new Error(`fitDenseRects: cannot cover ${total - covered}/${total} opaque pixels with opaque-only rectangles`);
     take(best);
   }
-  // Make sure all four outer sprite extents are represented by a rectangle (so the
-  // sprite-vs-hurtbox overflow metric sees a hurtbox that touches the silhouette bounds): add a
-  // 1x1 rect on an extreme opaque pixel when the cover missed that side.
-  const reach = { minX: false, maxX: false, minY: false, maxY: false };
-  for (const r of rects) {
-    if (r.x <= minX) reach.minX = true;
-    if (r.x + r.w - 1 >= maxX) reach.maxX = true;
-    if (r.y <= minY) reach.minY = true;
-    if (r.y + r.h - 1 >= maxY) reach.maxY = true;
-  }
-  const addExtreme = (test, pick) => {
-    if (test || rects.length >= MAXK) return;
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (mask[y * W + x] && pick(x, y)) { rects.push({ x, y, w: 1, h: 1 }); return; }
-  };
-  addExtreme(reach.minX, x => x === minX);
-  addExtreme(reach.maxX, x => x === maxX);
-  addExtreme(reach.minY, (x, y) => y === minY);
-  addExtreme(reach.maxY, (x, y) => y === maxY);
   return rects;
 }
 
