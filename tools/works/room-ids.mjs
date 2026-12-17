@@ -21,7 +21,7 @@ import { guardCli } from './cli.mjs';
 
 guardCli('room-ids', join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
 
-const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts }).trim();
+const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, ...opts }).trim();
 const git = (...args) => run('git', args);
 const fail = msg => { console.error(`room-ids: ${msg}`); process.exit(2); };
 
@@ -74,8 +74,8 @@ function roomsAt(ref) {
   if (cache.has(sha)) return cache.get(sha);
   const dir = join(tmp, sha);
   mkdirSync(dir);
-  const tar = execFileSync('git', ['archive', '--format=tar', sha, 'js'], { maxBuffer: 1 << 30 });
-  execFileSync('tar', ['-x'], { cwd: dir, input: tar });
+  const tar = execFileSync('git', ['archive', '--format=tar', sha, 'js'], { maxBuffer: 1 << 30, windowsHide: true });
+  execFileSync('tar', ['-x'], { cwd: dir, input: tar, windowsHide: true });
   const file = join(dir, 'js/works/rooms.js');
   let ids = [];
   if (existsSync(file)) {

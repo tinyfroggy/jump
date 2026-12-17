@@ -31,7 +31,8 @@ import { childEnv } from './git-env.mjs';
 const CHILD_ENV = childEnv(process.env);
 
 const opt = name => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
-const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const WINDOWS = process.platform === 'win32';
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).trim();
 
 async function main() {
   // --flag=value reaches the spaced form (D5-14): expand the valued flags
@@ -119,7 +120,7 @@ async function main() {
   // named here, before the suite (D5-15). Any other gh failure (missing,
   // logged out, offline) falls through: the room-ids step names it later.
   if (pr) {
-    try { execFileSync('gh', ['pr', 'view', pr, '--json', 'number'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 }); }
+    try { execFileSync('gh', ['pr', 'view', pr, '--json', 'number'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000, windowsHide: true }); }
     catch (e) {
       const txt = `${(e && e.stdout) || ''}${(e && e.stderr) || ''}`;
       if (/could not resolve|not found|not open|no pull/i.test(txt)) {
@@ -151,6 +152,8 @@ async function main() {
   };
   const killChild = () => {
     if (!child || child.exitCode !== null || child.pid == null) return;
+    // Windows has no process groups: taskkill /T takes the runner and its test files down.
+    if (WINDOWS) { try { execFileSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); return; } catch { /* fall through */ } }
     try { process.kill(-child.pid, 'SIGTERM'); } catch { try { child.kill('SIGTERM'); } catch { /* already gone */ } }
   };
   cleanupWorktree = cleanup;
@@ -168,8 +171,11 @@ async function main() {
 
   // Children run detached (their own process group) and tracked, so a signal can take the
   // whole tree — the test runner's own children included — down with this process.
+  // Never detached on Windows: there it means "no console", so every test file the runner
+  // starts (one node process each) opened its own console window — a hundred-plus windows
+  // flashing during a check. windowsHide keeps any console the child does get out of sight.
   const run = (args, quiet, cwd = dir) => new Promise(done => {
-    const c = spawn(process.execPath, args, { cwd, detached: true, stdio: quiet ? 'pipe' : 'inherit', env: CHILD_ENV });
+    const c = spawn(process.execPath, args, { cwd, detached: !WINDOWS, windowsHide: true, stdio: quiet ? 'pipe' : 'inherit', env: CHILD_ENV });
     child = c;
     let stdout = '', stderr = '';
     if (quiet) { c.stdout.on('data', d => stdout += d); c.stderr.on('data', d => stderr += d); }
