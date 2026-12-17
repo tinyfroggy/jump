@@ -129,7 +129,7 @@ function renderChrome() {
 function renderSavePill() {
   const pill = $('#savePill'), dirty = [...frames.values()].filter(f => f.dirty);
   let cls = 'ok', text = 'All saved';
-  if (serverOn === false) { cls = 'off'; text = 'Server off: nothing saves'; }
+  if (serverOn === false) { cls = 'off'; text = 'Server stopped — work kept here'; }
   else if (dirty.length) { cls = 'dirty'; text = `Unsaved: ${dirty.map(f => (viewForPage(f.page) || {}).label || f.page).join(', ')}`; }
   else if (serverOn === null) { cls = ''; text = 'Checking the server…'; }
   pill.className = `savepill ${cls}`;
