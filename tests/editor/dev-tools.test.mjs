@@ -121,9 +121,9 @@ test('tools QA: invalid custom foes are refused instead of silently dropped (E9)
   const cases = [
     [{ 1: foe({ base: 'bogus' }) }, /enemy 1: unknown behaviour 'bogus'/],
     [{ 1: foe({ sprite: 'nope' }) }, /enemy 1: no drawing called 'nope'/],
-    [{ 0: foe({}) }, /enemy 0: glyph must be a digit 1 to 9/],
-    [{ 10: foe({}) }, /enemy 10: glyph must be a digit 1 to 9/],
-    [{ x: foe({}) }, /enemy x: glyph must be a digit 1 to 9/],
+    [{ 0: foe({}) }, /enemy 0: glyph must be one of/],
+    [{ 10: foe({}) }, /enemy 10: glyph must be one of/],
+    [{ x: foe({}) }, /enemy x: glyph must be one of/],
     [{ 1: null }, /enemy 1: not an enemy/],
     [{ 1: 5 }, /enemy 1: not an enemy/],
   ];

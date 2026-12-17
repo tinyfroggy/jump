@@ -422,7 +422,7 @@ test('R-ROOMDATA-3/-4/-5/-6, R-ART-7: every editor save uses its shared real sav
   const enemies = srcOf('editor/enemies/enemies.js');
   assert.match(enemies, /enemiesSaver\(\(\) => data\)/, 'Enemies editor merges foes');
   assert.match(enemies, /saveEnemiesEditor\(saver\)/, 'Enemies editor saves through its real save path');
-  assert.match(enemies, /saveCopiedDrawing\(latest, n, copy\)/, 'Enemies editor copied drawing uses the shared save path');
+  assert.match(enemies, /saveCopiedFoeAndDrawing\(saver, latest && latest\.sprites, data\.sprites\)/, 'Enemies editor copied foe+ drawing save together (ENT-16)');
   const bosses = srcOf('editor/bosses/bosses.js');
   assert.match(bosses, /bossesSaver\(\(\) => data\)/, 'Boss editor merges foes');
   assert.match(bosses, /saveBossesEditor\(saver\)/, 'Boss editor saves through its real save path');

@@ -22,12 +22,17 @@
 //   overrides { [id]: { map: [rows], params? } }   a shipped room repainted in the editor (same size).
 //   doors     [[a, b, { cell?, off?, size?, orient? }]]  extra doors (at least one room is new); orient 'V'|'H' picks the shared wall when both kinds exist; the author
 //               tool carves them like the shipped ones (tools/works/author-works.mjs).
-//   foes      { [glyph]: { name, base, hp, sprite, air } }   new enemy types; glyph is a digit 1-9;
+//   foes      { [glyph]: { name, base, hp, sprite, air } }   new enemy types; glyph is one of
+//               FOE_GLYPH_POOL (the digits 1-9 first, then spare letters like C, D, E: ENT-4).
 //               base is a proven behaviour (crawler, sentry, pod, charger, drifter, bulwark).
 //               Optional speed (0.5-2, a multiplier) and damage (1-3, touch and shot damage);
 //               missing means exactly the base behaviour.
-//   foes also: size (1-4: drawn and hit box scale), boss (a name plate and health bar while it is near;
-//               never returns once beaten).
+//   foes also: size (1-4: drawn and hit box scale), tier ('enemy' | 'mini' | 'boss'; the legacy
+//               boss:true means 'boss', and mini/boss also write boss:true so older copies still
+//               show the name plate and health bar; never returns once beaten), and for a mini-boss
+//               an optional reward ('vessel': a heart piece appears where it falls).
+//               Health caps by tier (ENT-1): enemy 99, mini/boss 999 — editors, gate and runtime
+//               all read foeHpCap, so what is saved is what is played.
 //   foes boss also: fight { phases: [{ from: 0-1 (health fraction the phase starts at), moves:
 //               [{ move, n?, wait? }] }] } — the Boss editor's attack timeline, 1-3 phases of at
 //               most 12 moves each; move ids and numbers are in ./boss-moves.js, run by
@@ -58,7 +63,31 @@ export const CUSTOM = {
 export const GAME_BOSSES = ['counterweight', 'registrar', 'clerk', 'weighmaster', 'matron', 'abbess', 'scrivener'];
 export const FOE_BASES = ['crawler', 'sentry', 'pod', 'charger', 'drifter', 'bulwark'];
 export const AIR_BASES = new Set(['sentry', 'pod', 'drifter']);
-export const FOE_GLYPHS = '123456789';
+// Editor-foe glyphs (ENT-4): the digits 1-9 first (existing work keeps working, and keys 1-9 still
+// quickly pick the first nine), then the capital letters no shipped room or tile uses (lower-case is
+// all taken by the game's own foes and pieces). One character each, case-sensitive, like every map
+// glyph. The author gate (tools/works/custom-apply.mjs) allows exactly the defined foes' glyphs.
+export const FOE_GLYPH_POOL = '123456789CDEIJNOQTUVWZ';
+export const FOE_GLYPHS = FOE_GLYPH_POOL;
+// Tiers (ENT-8): an enemy has no bar; a mini-boss gets the bar and may keep a reward; a boss gets
+// the bar and runs its fight plan. Legacy boss:true reads as 'boss' (and writes back as boss:true
+// beside tier, so an older copy of the game still shows its bar).
+export const FOE_TIERS = ['enemy', 'mini', 'boss'];
+export const foeTier = f => {
+  const t = FOE_TIERS.includes(f && f.tier) ? f.tier : null;
+  if (t && f.boss !== undefined) {
+    // A stale pair (a patch that flipped only the legacy boolean) follows the boolean: boss:false
+    // means plain enemy, boss:true with tier enemy means boss. UI patches always write both in step.
+    if ((t !== 'enemy') !== !!f.boss) return f.boss ? 'boss' : 'enemy';
+    return t;
+  }
+  if (t) return t;
+  return f && f.boss ? 'boss' : 'enemy';
+};
+// The one health cap (ENT-1): the same number in the editors, the author gate and the game.
+export const foeHpCap = f => (foeTier(f) === 'enemy' ? 99 : 999);
+// A mini-boss's optional reward: only a vessel (a heart piece where it falls) exists today.
+export const foeReward = f => (foeTier(f) === 'mini' && f && f.reward === 'vessel' ? 'vessel' : null);
 export const BASE_SOUND = { crawler: 'salvager', sentry: 'eye', pod: 'carrier', charger: 'piston', drifter: 'tracker', bulwark: 'choir' };
 export const LIKE = { A: 'A2', B: 'B2', C: 'C5' };
 
@@ -87,8 +116,23 @@ export const customKind = glyph => `wk_custom${glyph}`;
 export const foeSpeed = f => { const s = Number(f && f.speed); return Number.isFinite(s) ? Math.max(0.5, Math.min(2, s)) : 1; };
 export const foeDamage = f => { const d = Math.round(Number(f && f.damage)); return Number.isFinite(d) ? Math.max(1, Math.min(3, d)) : 1; };
 export const customFoes = () => Object.entries(asObject(CUSTOM.foes))
-  .filter(([g, f]) => FOE_GLYPHS.includes(g) && g.length === 1 && f && typeof f === 'object' && FOE_BASES.includes(f.base))
+  .filter(([g, f]) => FOE_GLYPH_POOL.includes(g) && g.length === 1 && f && typeof f === 'object' && FOE_BASES.includes(f.base))
   .map(([glyph, f]) => ({ glyph, kind: customKind(glyph), ...f, air: f.air ?? AIR_BASES.has(f.base) }));
+// The one foe descriptor contract (ADR-1, ENT-9/ENT-13): every foe, shipped or editor-made,
+// materializes the same shape for the room brushes, the Library, search, the Bestiary, Show-me
+// and the author gate. Editor-made foes are built here; shipped foes are built by the same shape
+// in editor/shared/foe-core.js (gameFoeDescriptor) from the game's own tables.
+export function customFoeDescriptor(f) {
+  const tier = foeTier(f);
+  return {
+    id: `custom:${f.glyph}`, glyph: f.glyph, name: f.name || (tier === 'enemy' ? 'Enemy' : 'Boss'),
+    tier, source: 'custom', behaviour: f.base, sprite: { drawing: typeof f.sprite === 'string' && f.sprite ? f.sprite : null },
+    hp: Math.max(1, Math.min(foeHpCap(f), Math.round(f.hp) || 3)), speed: foeSpeed(f), damage: foeDamage(f),
+    size: Math.max(1, Math.min(4, Math.round(f.size) || 1)), air: f.air ?? AIR_BASES.has(f.base),
+    fight: tier === 'boss' ? (f.fight || null) : null, reward: foeReward(f), ownBehaviour: false,
+    sound: BASE_SOUND[f.base] || 'salvager', blurb: '',
+  };
+}
 export const customRoomIds = () => Object.keys(asObject(CUSTOM.rooms)).filter(id => /^[ABC][0-9]{1,2}$/.test(id));
 export const likeOf = id => (asObject(CUSTOM.rooms)[id] && asObject(CUSTOM.rooms)[id].like) || LIKE[id[0]] || 'A2';
 

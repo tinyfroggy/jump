@@ -14,7 +14,7 @@ import { registerEnemyKind, enemyKindDef } from '../../entities/enemy.js';
 import { ART, drawSprite } from '../../core/art.js';
 import { drawLookFoe, drawLookFoeDead } from '../view/look.js';
 import { extraHurts } from './extra.js';
-import { CUSTOM, customFoes, customKind, foeSpeed, foeDamage, spriteCanvas, AIR_BASES } from '../custom/custom.js';
+import { CUSTOM, customFoes, customKind, foeSpeed, foeDamage, foeTier, foeHpCap, foeReward, spriteCanvas, AIR_BASES } from '../custom/custom.js';
 import { drawCustomFoe, drawCustomFoeDead } from '../custom/art.js';
 import { EXTRA } from './extra-tuning.js';
 import { sanitizeFight, createFightState, stepFight } from '../bosses/fight.js';
@@ -91,8 +91,13 @@ export function customFoeDef(f) {
   const def = enemyKindDef(f.base), sprite = CUSTOM.sprites[f.sprite];
   const size = Math.max(1, Math.min(4, Math.round(f.size) || 1));
   const air = f.air ?? AIR_BASES.has(f.base);
-  const hp = Math.max(1, Math.min(f.boss ? 999 : 99, Math.round(f.hp) || def.hp));
-  const fight = f.boss ? sanitizeFight(f.fight) : null;
+  // One contract (ENT-1/8): the tier decides the bar, the fight and the health cap, through the
+  // same foeTier/foeHpCap the editors and the author gate read. A fight plan on a non-boss is
+  // dormant data: kept in the save, never run here.
+  const tier = foeTier(f);
+  const hp = Math.max(1, Math.min(foeHpCap(f), Math.round(f.hp) || def.hp));
+  const fight = tier === 'boss' ? sanitizeFight(f.fight) : null;
+  const reward = foeReward(f);
   let frames = null;
   const out = {
     ...def,
@@ -104,7 +109,8 @@ export function customFoeDef(f) {
     // A bigger foe has a bigger body (hit box), standing on the same floor.
     w: def.w * size, h: def.h * size,
     hp,
-    boss: !!f.boss, label: f.name || 'Enemy',
+    boss: tier !== 'enemy', tier, reward, label: f.name || 'Enemy',
+    init(e, s) { if (def.init) def.init(e, s); e.tier = tier; e.reward = reward; e.air = air; },
     render(g, e, world) {
       if (!frames && sprite) frames = sprite.frames.map((_, i) => spriteCanvas(sprite, i, size)).filter(Boolean);
       if (!frames || !frames.length) { if (def.render) def.render(g, e, world); return; }
@@ -131,6 +137,7 @@ export function customFoeDef(f) {
   out.init = (e, s) => {
     if (def.init) def.init(e, s);
     e.base = f.base;
+    e.tier = tier; e.reward = reward;
     e.air = air;
     if (fight) {
       e.fightPhases = fight;

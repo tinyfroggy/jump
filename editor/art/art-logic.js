@@ -11,6 +11,7 @@ import { ANIM_STATES } from '../../js/works/custom/art-anim.js';
 export { ANIM_STATES };
 import { stripPersonal } from '../shared/share.js';
 import { drawingKeyErrors, PALETTE_CHARS, isHexColour, isWhiteColour } from '../../js/works/custom/drawing-check.js';
+import { foeToSave as foeCoreToSave, foeHpCap, isFoeGlyph, allMaps as foeAllMaps, roomsUsingGlyph as foeRoomsUsingGlyph } from '../shared/foe-core.js';
 
 // The game's art direction (js/works/b3/README.md): the ink outline, the accents, and ramps around
 // them. A new drawing starts with these.
@@ -532,12 +533,13 @@ const RESKIN_TARGET_RE = /^[a-z][a-z0-9_]*$/;
 const foeRangeBad = f => !FOE_BASES.includes(f.base)
   || (f.name != null && typeof f.name !== 'string')
   || (f.size != null && !(Number.isInteger(f.size) && f.size >= 1 && f.size <= 4))
-  || (f.hp != null && !(Number.isFinite(f.hp) && f.hp >= 1 && f.hp <= 999))
+  || (f.hp != null && !(Number.isFinite(f.hp) && f.hp >= 1 && f.hp <= foeHpCap(f)))
   || (f.speed != null && !(Number.isFinite(f.speed) && f.speed >= 0.5 && f.speed <= 2))
   || (f.damage != null && !(Number.isInteger(f.damage) && f.damage >= 1 && f.damage <= 3));
 const fightBad = f => {
   if (f.fight == null) return false;
-  if (!f.boss) return true;
+  // A fight plan on an enemy/mini-boss is dormant, not broken (ENT-2): kept, unused by the game,
+  // and only its shape is judged — exactly as the author gate now judges it.
   const ph = f.fight && f.fight.phases;
   if (!isObj(f.fight) || !Array.isArray(ph) || ph.length < 1 || ph.length > BOSS_FIGHT_LIMITS.maxPhases) return true;
   let prev = Infinity;
@@ -684,7 +686,7 @@ export function importArtSections(current, incoming) {
       reskins[k] = art;
     }
     for (const [gl, f] of Object.entries(isObj(d.foes) ? d.foes : {})) {
-      if (!/^[1-9]$/.test(gl) || !isObj(f)) { notes.push(`enemy ${gl} was left out: it is broken`); continue; }
+      if (!isFoeGlyph(gl) || !isObj(f)) { notes.push(`enemy ${gl} was left out: it is broken`); continue; }
       if (Object.hasOwn(foes, gl)) { notes.push(`enemy ${gl} (${f.name || 'theirs'}) was left out: you already have an enemy in slot ${gl}`); continue; }
       if (foeRangeBad(f)) { notes.push(`enemy ${gl} (${f.name || 'theirs'}) was left out: its behaviour, health, size, speed or damage would not pass the checks`); continue; }
       if (fightBad(f)) { notes.push(`enemy ${gl} (${f.name || 'theirs'}) was left out: its boss fight plan would not pass the checks`); continue; }
@@ -702,30 +704,18 @@ export function importArtSections(current, incoming) {
   return { sprites, foes, blocks, reskins, imported, notes, rename: Object.fromEntries(rename) };
 }
 
-// The foe the Art editor's Edit-foe dialog saves (E4-1): the dialog's fields over the old foe,
-// so fields it does not offer (speed/damage, and a boss's fight plan) survive the edit. A fight
-// plan belongs to a boss only: unticking Boss drops it, exactly as foeToSave does (E4-2).
+// The foe the Art editor's Edit-foe dialog saves: the dialog's fields over the old foe, through
+// the one foe contract (ENT-9, editor/shared/foe-core.js), so fields it does not offer
+// (speed/damage, a fight plan) survive the edit — dormant if the tier is no longer boss.
 export function buildArtFoe(keep, fields) {
-  const out = { ...(isObj(keep) ? keep : {}), ...(fields || {}) };
-  if (out.boss) out.boss = true;
-  else { delete out.boss; delete out.fight; }
-  return out;
+  return foeCoreToSave(isObj(keep) ? keep : {}, { ...(isObj(keep) ? keep : {}), ...(fields || {}) });
 }
 
 // Rooms (new, repainted and shipped) whose map places a foe digit (E5-5): the same check
 // the Enemies editor makes before a number changes, so the Art editor cannot renumber a
 // placed enemy into a state no save can pass.
-export function allMaps(data, shipped) {
-  const out = { ...(shipped || {}) };
-  for (const [id, r] of Object.entries((data && data.rooms) || {})) if (r && r.map) out[id] = r.map;
-  for (const [id, o] of Object.entries((data && data.overrides) || {})) if (o && o.map) out[id] = o.map;
-  return out;
-}
-export function roomsUsingGlyph(maps, glyph) {
-  return Object.entries(maps || {})
-    .filter(([, rows]) => Array.isArray(rows) && rows.some(r => String(r).includes(glyph)))
-    .map(([id]) => id).sort();
-}
+export const allMaps = foeAllMaps;
+export const roomsUsingGlyph = foeRoomsUsingGlyph;
 
 // What deleting drawing `n` also removes (ART-12), for the confirm text: blocks under other
 // names whose art it is, every game sprite it redraws, and whether the same-name block goes too.

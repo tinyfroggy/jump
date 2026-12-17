@@ -50,6 +50,12 @@ export function saveBossesEditor(saver) { return saver.save(); }
 export function saveCopiedDrawing(latest, name, sprite) {
   return saveSections({ sprites: { ...latest.sprites, [name]: sprite } }, { base: { sprites: latest.sprites } });
 }
+// The Enemy editor copying a game enemy (ENT-16): its copied drawing and its new foe save in ONE
+// save through its foes saver (the drawing rides as an extra section over the newest sprites as
+// base), so the pair can never split — drawing saved, foe lost on a quick tab close.
+export function saveCopiedFoeAndDrawing(saver, latestSprites, sprites) {
+  return saver.save({ sprites }, { extraBase: { sprites: latestSprites || {} } });
+}
 
 // --- Room editor ------------------------------------------------------------------------------
 export function saveRoomsEditor(saver) { return saver.save({}, { adopt: false }); }
