@@ -166,7 +166,10 @@ export function screenRects(it, imgW, imgH, levelW, levelH, cam = {}, parallax =
     y: Math.round(r.y - cy * d - mid.y * (1 - d)),
     w: r.w, h: r.h,
   });
-  const onScreen = r => r.x + r.w > 0 && r.x < VIEW_W && r.y + r.h > 0 && r.y < VIEW_H;
+  // The game's long-standing cull (drawItem before layer-fit): a rect merely touching the
+  // screen edge is still drawn (it paints nothing, but the call and its position are the
+  // same as they always were — the mid-camera contract P1 pins exactly this edge).
+  const onScreen = r => r.x + r.w >= 0 && r.x <= VIEW_W && r.y + r.h >= 0 && r.y <= VIEW_H;
   if (fit === 'once') {
     const x = Number.isFinite(+it.x) ? +it.x : 0, y = Number.isFinite(+it.y) ? +it.y : 0;
     const base = toScreen({ x, y, w: bw, h: bh });
