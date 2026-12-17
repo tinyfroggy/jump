@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url';
 import { loadCast, allArtSheets, resolveSheet, sheetFile, sheetBoxes, sheetShapeBoxes, sheetAnchor, ROOT } from './cast.mjs';
 import { encodePng } from './png.mjs';
 import { encodeGif } from './gif.mjs';
-import { lintSheet, summarise, bodyRect, INK } from './lint.mjs';
+import { lintSheet, summarise, bodyRect } from './lint.mjs';
 import { parseColour } from './pixel-canvas.mjs';
 
 export const USAGE = `Usage: node tools/works/art/sprite-sheet.mjs <actor|kind> [options]

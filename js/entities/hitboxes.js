@@ -594,11 +594,44 @@ function paletteAlpha(v) {
   return h.length === 8 ? parseInt(h.slice(6, 8), 16) : 255;
 }
 const rasterCache = new WeakMap();
-const CUSTOM_MAX_RECTS = 128;      // hard cap: bounded shape count per custom frame
-const CUSTOM_MIN_OPAQUE_PCT = 65;  // a rectangle may be at most 35% transparent cells
+const CUSTOM_MAX_RECTS = 192;      // hard cap for the exact run cover (Bell-Flayed needs 121-147 rects)
+const CUSTOM_FALLBACK_RECTS = 128; // greedy fallback cap for very complex drawings (keeps R-ART-8 cost)
+const CUSTOM_MIN_OPAQUE_PCT = 65;  // fallback rectangle may be at most 35% transparent cells
 const CUSTOM_COVER_PEN = 0.55;     // greedy preference among dense rectangles (few large boxes)
 const CUSTOM_TIGHT_PEN = 1.86;     // positive score guarantees >65% opaque (fallback scan)
 const customSize = v => Math.max(1, Math.min(4, Math.round(v) || 1));
+// Exact tight cover for ordinary drawings: scan each row into horizontal runs and merge runs
+// with the same [x0, x1] span vertically. Every opaque cell is covered, no transparent cell is
+// inside a rectangle (0% transparent area), and the cost is O(W*H). Returns null as soon as
+// the rectangle count exceeds `limit` so dense noise drawings fall back to the greedy cover
+// (NEW-s2-1).
+function runCoverRects(mask, W, H, limit) {
+  const rects = [];
+  let active = new Map();
+  for (let y = 0; y < H; y++) {
+    const next = new Map();
+    const row = y * W;
+    let x = 0;
+    while (x < W) {
+      while (x < W && !mask[row + x]) x++;
+      if (x >= W) break;
+      const x0 = x;
+      while (x < W && mask[row + x]) x++;
+      const x1 = x - 1;
+      const key = x0 * W + x1;
+      let r = active.get(key);
+      if (r) r.y1 = y;
+      else {
+        r = { x0, y0: y, x1, y1: y };
+        rects.push(r);
+        if (rects.length > limit) return null;
+      }
+      next.set(key, r);
+    }
+    active = next;
+  }
+  return rects;
+}
 // One weighted maximal-rectangle search over a part's remaining-cell grid (bw x bh). The
 // right column grows while each row's count is updated in the same pass that finds the best
 // vertical run, so a column pair costs one loop over the part's height. Returns {score,x0,x1,y0,y1}.
@@ -645,134 +678,141 @@ function rasterRects(sprite, frameIndex, size) {
     }
   }
   if (!total) { bySprite.set(key, []); return []; }
-  // Cover each 4-connected drawn part separately, so sparse drawings do not pay the greedy
-  // cost over empty rows and columns. Inside a part: greedy maximal-rectangle cover of the
-  // drawn cells (the same weighted Kadane pass as fit-hitboxes.mjs), then any leftover is its
-  // own tight local rectangle up to the hard cap — never a bounding-box expansion over empty
-  // space (R-GAMEPLAY-6 / R-ART-ACTORS-10). Every chosen rectangle is checked to be at least
-  // 65% opaque (at most 35% transparent cells). Only if a drawing has more than 128 separate
-  // tight clusters (impossible to keep both bounded and tight) are the remaining cells merged
-  // into the nearest rectangle, preferring merges that still respect the density bound.
-  const rem = mask.slice();
-  const visited = new Uint8Array(W0 * H0);
-  const rects = [];
-  const stack = new Int32Array(total);
-  const cells = new Int32Array(total);
-  outer: for (let sy = 0; sy < H0; sy++) for (let sx = 0; sx < W0; sx++) {
-    const si = sy * W0 + sx;
-    if (!rem[si] || visited[si]) continue;
-    if (rects.length >= CUSTOM_MAX_RECTS) break outer;
-    // Flood fill one 4-connected visible component.
-    let top = 0, count = 0;
-    stack[top++] = si; visited[si] = 1;
-    let minx = W0, maxx = -1, miny = H0, maxy = -1;
-    while (top) {
-      const i = stack[--top];
-      cells[count++] = i;
-      const y = (i / W0) | 0, x = i - y * W0;
-      if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
-      if (x > 0) { const j = i - 1; if (rem[j] && !visited[j]) { visited[j] = 1; stack[top++] = j; } }
-      if (x + 1 < W0) { const j = i + 1; if (rem[j] && !visited[j]) { visited[j] = 1; stack[top++] = j; } }
-      if (y > 0) { const j = i - W0; if (rem[j] && !visited[j]) { visited[j] = 1; stack[top++] = j; } }
-      if (y + 1 < H0) { const j = i + W0; if (rem[j] && !visited[j]) { visited[j] = 1; stack[top++] = j; } }
-    }
-    if (count === 1) {
-      const i = cells[0], y = (i / W0) | 0, x = i - y * W0;
-      rects.push({ x0: x, y0: y, x1: x, y1: y });
-      rem[i] = 0;
-      continue;
-    }
-    const bw = maxx - minx + 1, bh = maxy - miny + 1;
-    const loc = new Uint8Array(bw * bh);
-    for (let k = 0; k < count; k++) {
-      const i = cells[k], y = (i / W0) | 0, x = i - y * W0;
-      loc[(y - miny) * bw + (x - minx)] = 1;
-    }
-    let left = count;
-    const colCount = new Int32Array(bh);
-    while (left > 0 && rects.length < CUSTOM_MAX_RECTS) {
-      // Shrink the scan to the bounding box of the part's remaining cells.
-      let tminx = bw, tmaxx = -1, tminy = bh, tmaxy = -1;
-      for (let yy = 0; yy < bh; yy++) {
-        const row = yy * bw;
-        for (let xx = 0; xx < bw; xx++) if (loc[row + xx]) {
-          if (xx < tminx) tminx = xx; if (xx > tmaxx) tmaxx = xx;
-          if (yy < tminy) tminy = yy; if (yy > tmaxy) tmaxy = yy;
+  // Ordinary drawings use the exact row-run cover: every opaque cell is covered by tight
+  // rectangles with 0% transparent area (NEW-s2-1; Bell-Flayed frames take 121-147 rects).
+  // Very complex drawings that exceed the rectangle bound fall back to the legacy greedy
+  // component cover, which keeps the R-ART-8 cost and its bounded rectangle count.
+  let rects = runCoverRects(mask, W0, H0, CUSTOM_MAX_RECTS);
+  if (!rects) {
+    // Cover each 4-connected drawn part separately, so sparse drawings do not pay the greedy
+    // cost over empty rows and columns. Inside a part: greedy maximal-rectangle cover of the
+    // drawn cells (the same weighted Kadane pass as fit-hitboxes.mjs), then any leftover is its
+    // own tight local rectangle up to the hard cap — never a bounding-box expansion over empty
+    // space (R-GAMEPLAY-6 / R-ART-ACTORS-10). Every chosen rectangle is checked to be at least
+    // 65% opaque (at most 35% transparent cells). Only if a drawing has more than 128 separate
+    // tight clusters (impossible to keep both bounded and tight) are the remaining cells merged
+    // into the nearest rectangle, preferring merges that still respect the density bound.
+    const rem = mask.slice();
+    const visited = new Uint8Array(W0 * H0);
+    rects = [];
+    const stack = new Int32Array(total);
+    const cells = new Int32Array(total);
+    outer: for (let sy = 0; sy < H0; sy++) for (let sx = 0; sx < W0; sx++) {
+      const si = sy * W0 + sx;
+      if (!rem[si] || visited[si]) continue;
+      if (rects.length >= CUSTOM_FALLBACK_RECTS) break outer;
+      // Flood fill one 4-connected visible component.
+      let top = 0, count = 0;
+      stack[top++] = si; visited[si] = 1;
+      let minx = W0, maxx = -1, miny = H0, maxy = -1;
+      while (top) {
+        const i = stack[--top];
+        cells[count++] = i;
+        const y = (i / W0) | 0, x = i - y * W0;
+        if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
+        if (x > 0) { const j = i - 1; if (rem[j] && !visited[j]) { visited[j] = 1; stack[top++] = j; } }
+        if (x + 1 < W0) { const j = i + 1; if (rem[j] && !visited[j]) { visited[j] = 1; stack[top++] = j; } }
+        if (y > 0) { const j = i - W0; if (rem[j] && !visited[j]) { visited[j] = 1; stack[top++] = j; } }
+        if (y + 1 < H0) { const j = i + W0; if (rem[j] && !visited[j]) { visited[j] = 1; stack[top++] = j; } }
+      }
+      if (count === 1) {
+        const i = cells[0], y = (i / W0) | 0, x = i - y * W0;
+        rects.push({ x0: x, y0: y, x1: x, y1: y });
+        rem[i] = 0;
+        continue;
+      }
+      const bw = maxx - minx + 1, bh = maxy - miny + 1;
+      const loc = new Uint8Array(bw * bh);
+      for (let k = 0; k < count; k++) {
+        const i = cells[k], y = (i / W0) | 0, x = i - y * W0;
+        loc[(y - miny) * bw + (x - minx)] = 1;
+      }
+      let left = count;
+      const colCount = new Int32Array(bh);
+      while (left > 0 && rects.length < CUSTOM_FALLBACK_RECTS) {
+        // Shrink the scan to the bounding box of the part's remaining cells.
+        let tminx = bw, tmaxx = -1, tminy = bh, tmaxy = -1;
+        for (let yy = 0; yy < bh; yy++) {
+          const row = yy * bw;
+          for (let xx = 0; xx < bw; xx++) if (loc[row + xx]) {
+            if (xx < tminx) tminx = xx; if (xx > tmaxx) tmaxx = xx;
+            if (yy < tminy) tminy = yy; if (yy > tmaxy) tmaxy = yy;
+          }
         }
-      }
-      if (tmaxx < tminx || tmaxy < tminy) break;
-      let best = scanBestRect(loc, bw, tminx, tmaxx, tminy, tmaxy, colCount, CUSTOM_COVER_PEN);
-      if (best.score <= 0.5) break;
-      let bx0 = best.x0, bx1 = best.x1, by0 = best.y0, by1 = best.y1;
-      let area = (bx1 - bx0 + 1) * (by1 - by0 + 1), opaque = 0;
-      for (let yy = by0; yy <= by1; yy++) {
-        const row = yy * bw;
-        for (let xx = bx0; xx <= bx1; xx++) if (loc[row + xx]) opaque++;
-      }
-      if (opaque * 100 < CUSTOM_MIN_OPAQUE_PCT * area) {
-        best = scanBestRect(loc, bw, tminx, tmaxx, tminy, tmaxy, colCount, CUSTOM_TIGHT_PEN);
+        if (tmaxx < tminx || tmaxy < tminy) break;
+        let best = scanBestRect(loc, bw, tminx, tmaxx, tminy, tmaxy, colCount, CUSTOM_COVER_PEN);
         if (best.score <= 0.5) break;
-        bx0 = best.x0; bx1 = best.x1; by0 = best.y0; by1 = best.y1;
-        area = (bx1 - bx0 + 1) * (by1 - by0 + 1); opaque = 0;
+        let bx0 = best.x0, bx1 = best.x1, by0 = best.y0, by1 = best.y1;
+        let area = (bx1 - bx0 + 1) * (by1 - by0 + 1), opaque = 0;
         for (let yy = by0; yy <= by1; yy++) {
           const row = yy * bw;
           for (let xx = bx0; xx <= bx1; xx++) if (loc[row + xx]) opaque++;
         }
-      }
-      let removed = 0;
-      for (let yy = by0; yy <= by1; yy++) {
-        const row = yy * bw;
-        for (let xx = bx0; xx <= bx1; xx++) if (loc[row + xx]) { loc[row + xx] = 0; removed++; }
-      }
-      if (!removed) break;
-      left -= removed;
-      const rx0 = bx0 + minx, ry0 = by0 + miny, rx1 = bx1 + minx, ry1 = by1 + miny;
-      rects.push({ x0: rx0, y0: ry0, x1: rx1, y1: ry1 });
-      for (let gy = ry0; gy <= ry1; gy++) {
-        let gi = gy * W0 + rx0;
-        for (let gx = rx0; gx <= rx1; gx++, gi++) if (rem[gi]) rem[gi] = 0;
-      }
-    }
-  }
-  // Leftover visible cells only happen once the hard rectangle cap is reached.
-  let leftover = 0;
-  for (let i = 0; i < rem.length; i++) leftover += rem[i];
-  if (leftover) {
-    if (!rects.length) {
-      const i = mask.indexOf(1), y = (i / W0) | 0, x = i - y * W0;
-      rects.push({ x0: x, y0: y, x1: x, y1: y });
-    } else {
-      // Prefix sums of the opaque mask give each candidate grown rectangle's density in O(1).
-      const PW = W0 + 1, pref = new Int32Array(PW * (H0 + 1));
-      for (let y = 0; y < H0; y++) {
-        let rowSum = 0, gi = y * W0, rb = (y + 1) * PW, pb = y * PW;
-        for (let x = 0; x < W0; x++) {
-          if (mask[gi + x]) rowSum++;
-          pref[rb + x + 1] = pref[pb + x + 1] + rowSum;
-        }
-      }
-      const opaqueIn = (x0, y0, x1, y1) => pref[(y1 + 1) * PW + (x1 + 1)] - pref[y0 * PW + (x1 + 1)] - pref[(y1 + 1) * PW + x0] + pref[y0 * PW + x0];
-      for (let y = 0; y < H0; y++) for (let x = 0; x < W0; x++) {
-        const i = y * W0 + x;
-        if (!rem[i]) continue;
-        let pick = null, bestGrow = Infinity, bestValid = null, bestValidGrow = Infinity;
-        for (const r of rects) {
-          const nx0 = r.x0 < x ? r.x0 : x, nx1 = r.x1 > x ? r.x1 : x;
-          const ny0 = r.y0 < y ? r.y0 : y, ny1 = r.y1 > y ? r.y1 : y;
-          if (nx0 === r.x0 && nx1 === r.x1 && ny0 === r.y0 && ny1 === r.y1) { pick = r; bestGrow = 0; bestValid = r; bestValidGrow = 0; break; }
-          const grow = (nx1 - nx0 + 1) * (ny1 - ny0 + 1) - (r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1);
-          if (grow < bestGrow) { bestGrow = grow; pick = r; }
-          if (grow < bestValidGrow) {
-            const na = (nx1 - nx0 + 1) * (ny1 - ny0 + 1);
-            if (opaqueIn(nx0, ny0, nx1, ny1) * 100 >= CUSTOM_MIN_OPAQUE_PCT * na) { bestValidGrow = grow; bestValid = r; }
+        if (opaque * 100 < CUSTOM_MIN_OPAQUE_PCT * area) {
+          best = scanBestRect(loc, bw, tminx, tmaxx, tminy, tmaxy, colCount, CUSTOM_TIGHT_PEN);
+          if (best.score <= 0.5) break;
+          bx0 = best.x0; bx1 = best.x1; by0 = best.y0; by1 = best.y1;
+          area = (bx1 - bx0 + 1) * (by1 - by0 + 1); opaque = 0;
+          for (let yy = by0; yy <= by1; yy++) {
+            const row = yy * bw;
+            for (let xx = bx0; xx <= bx1; xx++) if (loc[row + xx]) opaque++;
           }
         }
-        const use = bestValid || pick;
-        use.x0 = Math.min(use.x0, x); use.x1 = Math.max(use.x1, x);
-        use.y0 = Math.min(use.y0, y); use.y1 = Math.max(use.y1, y);
-        for (let yy = use.y0; yy <= use.y1; yy++) {
-          let gi = yy * W0 + use.x0;
-          for (let xx = use.x0; xx <= use.x1; xx++, gi++) rem[gi] = 0;
+        let removed = 0;
+        for (let yy = by0; yy <= by1; yy++) {
+          const row = yy * bw;
+          for (let xx = bx0; xx <= bx1; xx++) if (loc[row + xx]) { loc[row + xx] = 0; removed++; }
+        }
+        if (!removed) break;
+        left -= removed;
+        const rx0 = bx0 + minx, ry0 = by0 + miny, rx1 = bx1 + minx, ry1 = by1 + miny;
+        rects.push({ x0: rx0, y0: ry0, x1: rx1, y1: ry1 });
+        for (let gy = ry0; gy <= ry1; gy++) {
+          let gi = gy * W0 + rx0;
+          for (let gx = rx0; gx <= rx1; gx++, gi++) if (rem[gi]) rem[gi] = 0;
+        }
+      }
+    }
+    // Leftover visible cells only happen once the hard rectangle cap is reached.
+    let leftover = 0;
+    for (let i = 0; i < rem.length; i++) leftover += rem[i];
+    if (leftover) {
+      if (!rects.length) {
+        const i = mask.indexOf(1), y = (i / W0) | 0, x = i - y * W0;
+        rects.push({ x0: x, y0: y, x1: x, y1: y });
+      } else {
+        // Prefix sums of the opaque mask give each candidate grown rectangle's density in O(1).
+        const PW = W0 + 1, pref = new Int32Array(PW * (H0 + 1));
+        for (let y = 0; y < H0; y++) {
+          let rowSum = 0, gi = y * W0, rb = (y + 1) * PW, pb = y * PW;
+          for (let x = 0; x < W0; x++) {
+            if (mask[gi + x]) rowSum++;
+            pref[rb + x + 1] = pref[pb + x + 1] + rowSum;
+          }
+        }
+        const opaqueIn = (x0, y0, x1, y1) => pref[(y1 + 1) * PW + (x1 + 1)] - pref[y0 * PW + (x1 + 1)] - pref[(y1 + 1) * PW + x0] + pref[y0 * PW + x0];
+        for (let y = 0; y < H0; y++) for (let x = 0; x < W0; x++) {
+          const i = y * W0 + x;
+          if (!rem[i]) continue;
+          let pick = null, bestGrow = Infinity, bestValid = null, bestValidGrow = Infinity;
+          for (const r of rects) {
+            const nx0 = r.x0 < x ? r.x0 : x, nx1 = r.x1 > x ? r.x1 : x;
+            const ny0 = r.y0 < y ? r.y0 : y, ny1 = r.y1 > y ? r.y1 : y;
+            if (nx0 === r.x0 && nx1 === r.x1 && ny0 === r.y0 && ny1 === r.y1) { pick = r; bestGrow = 0; bestValid = r; bestValidGrow = 0; break; }
+            const grow = (nx1 - nx0 + 1) * (ny1 - ny0 + 1) - (r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1);
+            if (grow < bestGrow) { bestGrow = grow; pick = r; }
+            if (grow < bestValidGrow) {
+              const na = (nx1 - nx0 + 1) * (ny1 - ny0 + 1);
+              if (opaqueIn(nx0, ny0, nx1, ny1) * 100 >= CUSTOM_MIN_OPAQUE_PCT * na) { bestValidGrow = grow; bestValid = r; }
+            }
+          }
+          const use = bestValid || pick;
+          use.x0 = Math.min(use.x0, x); use.x1 = Math.max(use.x1, x);
+          use.y0 = Math.min(use.y0, y); use.y1 = Math.max(use.y1, y);
+          for (let yy = use.y0; yy <= use.y1; yy++) {
+            let gi = yy * W0 + use.x0;
+            for (let xx = use.x0; xx <= use.x1; xx++, gi++) rem[gi] = 0;
+          }
         }
       }
     }

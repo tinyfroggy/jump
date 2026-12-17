@@ -14,7 +14,7 @@
 //  - depth: no input, a scripted camera pan through rooms (presentation only: the camera is set
 //           directly, the simulation steps 4 x 1/120 s per frame). Then the same pans with parallax off.
 // Every encoded frame carries a label that says what drove it. None of this is human play.
-import { mkdirSync, writeFileSync, rmSync, readdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';

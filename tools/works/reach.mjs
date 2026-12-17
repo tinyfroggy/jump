@@ -39,7 +39,7 @@
 import { writeFileSync, mkdirSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { captureAll, B, ITEM_BITS } from './reach-capture.mjs';
-import { ROOMS, ROOM_ORDER, START_ROOM, bossFlag } from '../../js/works/rooms.js';
+import { ROOM_ORDER, START_ROOM, bossFlag } from '../../js/works/rooms.js';
 import { parseRoom, liveMap, entrySpawn } from '../../js/works/run.js';
 import { guardCli } from './cli.mjs';
 
