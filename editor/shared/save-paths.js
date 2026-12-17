@@ -19,9 +19,11 @@ export function textsSaver(getData) { return sectionSaver(['rooms', 'overrides']
 // --- Art editor -------------------------------------------------------------------------------
 // Drawings, foes, blocks and redrawn sprites save through its saver; a drawing rename also
 // rewrites room art layers from the newest saved data. `latest` is the snapshot loaded right
-// before saving; `renamed`/`renamedBlocks` are the renames since this editor last saved.
-// Returns { r, extra } so the editor can adopt the scenery the save carried.
-export async function saveArtEditor(saver, latest, renamed, renamedBlocks) {
+// before saving; `renamed`/`renamedBlocks` are the renames since this editor last saved;
+// `recreated` names drawings deleted (or renamed away) and drawn again under the same name since
+// then: new drawings, so the server's rename history never points an old name at them
+// (R-ROOMDATA-14). Returns { r, extra } so the editor can adopt the scenery the save carried.
+export async function saveArtEditor(saver, latest, renamed, renamedBlocks, recreated = []) {
   const extra = {};
   let opts = {};
   if (renamed && Object.keys(renamed).length) {
@@ -35,6 +37,7 @@ export async function saveArtEditor(saver, latest, renamed, renamedBlocks) {
       renamedBlocks: { ...(renamedBlocks || {}) },
     };
   }
+  if (recreated && recreated.length) opts = { ...opts, recreated: [...recreated] };
   const r = await saver.save(extra, opts);
   return { r, extra };
 }

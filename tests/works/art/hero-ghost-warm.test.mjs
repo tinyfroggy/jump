@@ -74,3 +74,33 @@ test('R-ART-ACTORS-1 (r7): a hurt dash draws only warmed hit/recoil ghosts', asy
   }
   assert.ok(sawHurtDash, 'the scenario reaches a dash while still hurt');
 });
+
+// R-ANIM-21 (round 7): choose() picks the rest pose before anything else while the rest menu is
+// open, so a dash still running then draws rest ghosts (armed when a slash is live). Those were
+// never warmed either.
+test('R-ANIM-21: a dash under the rest menu draws only warmed rest ghosts', async () => {
+  const { heroSprite, choose } = await import('../../../js/works/art/actors/hero.js');
+  initActors();
+  warmSheet('hero');
+  warmSheet('hero-armed');
+  for (let i = 0; i < 4; i++) for (const armed of [false, true]) {
+    assert.equal(countCanvases(() => { heroSprite('rest', i, 'ghost', armed); }), 0, `rest[${i}] ghost armed=${armed} is warmed`);
+  }
+  const s = worksSim('A1');
+  s.step(30);
+  const w = s.world;
+  w.works.ui = { kind: 'rest' };
+  const drawn = new Set();
+  for (let k = 0; k < 24; k++) {
+    w.t = k * 0.11;
+    for (const slash of [null, { ang: 0, t: 0 }]) {
+      const h = { ...heroState(w), pose: 'dash', grounded: true, hurt: 0, slash };
+      const [pose, frame] = choose(w, h);
+      assert.equal(pose, 'rest', 'the rest menu owns the drawn pose');
+      drawn.add(`${frame}:${slash ? 'armed' : 'bare'}`);
+      assert.equal(countCanvases(() => { HERO.draw(fakeG(), w, h); }), 0, `rest dash t=${w.t.toFixed(2)} armed=${!!slash} baked nothing`);
+    }
+  }
+  w.works.ui = null;
+  assert.equal(drawn.size, 8, `every rest frame drawn armed and bare (${[...drawn].sort()})`);
+});

@@ -1054,7 +1054,9 @@ async function save(isAuto) {
   // Drawings, enemies, blocks and redrawn sprites are merged entry by entry with what other
   // editors saved since this one loaded (ART-9): the Enemy and Boss editors' newer enemies stay.
   // Renamed drawings' room art layers follow from the newest saved data (E4-9, R-ROOMDATA-5).
-  const { r, extra } = await saveArtEditor(saver, latest, renamed, renamedBlocks);
+  // Names deleted or renamed away here and drawn again since the last save (R-ROOMDATA-14).
+  const recreated = [...gone].filter(k => Object.hasOwn(data.sprites, k));
+  const { r, extra } = await saveArtEditor(saver, latest, renamed, renamedBlocks, recreated);
   etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
   showResult(r, isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. In the Room editor, ↻ Newest gets new drawings.` : 'Saved into the game. Reload the Room editor to use new enemies, blocks and drawings there.');
   if (got) renderList();

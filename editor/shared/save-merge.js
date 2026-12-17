@@ -177,13 +177,23 @@ function mergePrepared(latest, ours, base) {
 // renamed or deleted old and new does not exist in the saved data. Applying the map to base as
 // if old still lived there would make ours look unchanged and silently drop the request; report
 // these superseded renames so the server can refuse the save with a clear message.
-function supersededRenames(section, map, latest, ours, base) {
+// R-DEVX-26: the same when `old` is in latest but is no longer base's entry: another editor
+// renamed base's entry away (latest holds it, unchanged, under another name) or the server's
+// history says the name was renamed away and given to a new entry (`reused`). Moving latest[old]
+// would rename, and could overwrite, that unrelated new entry.
+function supersededRenames(section, map, latest, ours, base, reused) {
   const out = [];
   const l = isObj(latest) && isObj(latest[section]) ? latest[section] : {};
   const o = isObj(ours) && isObj(ours[section]) ? ours[section] : {};
   const b = isObj(base) && isObj(base[section]) ? base[section] : {};
+  const wasReused = new Set(isObj(reused) && Array.isArray(reused[section]) ? reused[section] : []);
   for (const [old, to] of Object.entries(map)) {
     if (!Object.hasOwn(b, old)) continue;
+    if (Object.hasOwn(l, old) && !sameValue(l[old], b[old])
+      && (wasReused.has(old) || Object.keys(l).some(k => k !== old && sameValue(l[k], b[old])))) {
+      out.push({ section, old, new: to });
+      continue;
+    }
     if (Object.hasOwn(l, old) || Object.hasOwn(l, to)) continue;
     if (!Object.hasOwn(o, to) || Object.hasOwn(b, to)) continue;
     out.push({ section, old, new: to });
@@ -204,9 +214,10 @@ export function mergeSections(latest, ours, base, opts = {}) {
   const drawMap = flattenRenameMap(renames);
   const blockMap = renamedBlocks === undefined ? drawMap : flattenRenameMap(renamedBlocks);
   if (!Object.keys(drawMap).length && !Object.keys(blockMap).length) return mergePrepared(latest, ours, base);
+  const reused = isObj(opts) && isObj(opts.reused) ? opts.reused : null;
   const renameConflicts = [
-    ...supersededRenames('sprites', drawMap, latest, ours, base),
-    ...supersededRenames('blocks', blockMap, latest, ours, base),
+    ...supersededRenames('sprites', drawMap, latest, ours, base, reused),
+    ...supersededRenames('blocks', blockMap, latest, ours, base, reused),
   ];
   // A name this request deliberately creates again becomes a new drawing/block, not the renamed
   // one: references to it in the request stay on the new entry.

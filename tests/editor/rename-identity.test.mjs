@@ -1,0 +1,409 @@
+// Round-7 rename history identity (rows 225/226):
+// - R-ROOMDATA-14: a remembered rename link is bound to the drawing it was made for, not only to
+//   its name. A target deleted and drawn again in one save, a drawing renamed onto a freed target
+//   name, or a target replaced in custom-data.js outside the server (running or across a restart)
+//   drops the link, so a stale save naming the old name is refused instead of silently using the
+//   unrelated drawing. An edit in place (or through the link) keeps it.
+// - R-DEVX-26: a stale rename of a drawing whose name was renamed away and reused for a new drawing
+//   is a rename conflict (422), never a move or overwrite of the new drawing.
+// - R-ROOMDATA-15: a rename log that could not be written stays dirty: the save says so, and the
+//   next save writes it, so the history survives a restart.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
+import { request as httpRequest } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { mergeSections } from '../../editor/shared/save-merge.js';
+import * as L from '../../editor/art/art-logic.js';
+import { artSaver, saveArtEditor, roomSaver, saveRoomsEditor } from '../../editor/shared/save-paths.js';
+import {
+  aliasLogJson, continuedNames, entryPrint, nextAliasHistory, parseAliasLog, resolvedAliases,
+} from '../../tools/works/rename-log.mjs';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const clone = o => JSON.parse(JSON.stringify(o));
+const parseData = text => JSON.parse(text.slice(text.indexOf('{', text.indexOf('export default')), text.lastIndexOf('}') + 1));
+const dataFile = d => `// editor data\nexport default ${JSON.stringify(d, null, 1)};\n`;
+const art = c => ({ palette: { '.': null, a: c }, frames: [['aa', 'aa']], fps: 6 });
+const item = (x, y, name) => ({ art: name, layer: 'back', x, y });
+const RENAME_LOG = 'js/works/.custom-data-renames.json';
+
+// --- pure history: identity, not only names ---------------------------------------------------
+
+test('R-ROOMDATA-14: the reported tear counterexample (create, rename, replace the target in one save) drops the alias', () => {
+  // Replay token tpbt1_VFBCVAEA2vlcQ1y6GvMNAAEAABQAABQAABQAAQIAARQAABQAABQAAQIAAxQAABQAABQAAAIACAAADQEADQIABAQBAwIEBAQFAwIIBAQJA0BLyG0
+  // shrank to [[0,0,0],[1,0,0],[3,0,0]]: create ra, rename ra -> rb, one save puts a new drawing at rb.
+  let h = nextAliasHistory(new Map(), null, { ra: 1 });
+  h = nextAliasHistory(h, { ra: 'rb' }, { rb: 1 });
+  assert.deepEqual([...h], [['ra', 'rb']]);
+  h = nextAliasHistory(h, null, { rb: 2 });
+  assert.deepEqual([...h], [], 'the new rb is not the drawing ra was renamed to');
+});
+
+test('R-ROOMDATA-14: same-save recreate, same-save takeover and out-of-band replacement drop the link; edits keep it', () => {
+  const start = nextAliasHistory(new Map(), { a: 'b' }, { b: art('#111111'), x: art('#222222') });
+  assert.equal(start.prints.get('b'), entryPrint(art('#111111')), 'the link remembers its target');
+
+  // The Art editor deleted b and drew a new b in one save, with the same pixels even.
+  const recreated = nextAliasHistory(start, null, { b: art('#111111'), x: art('#222222') }, { recreated: ['b'] });
+  assert.deepEqual([...recreated], [], 'recreated target: link dropped');
+  assert.deepEqual(resolvedAliases(recreated, { b: 1 }), {});
+
+  // b deleted and x renamed onto b in one save: b is x's drawing now.
+  const takeover = nextAliasHistory(start, { x: 'b' }, { b: art('#222222') });
+  assert.deepEqual([...takeover], [['x', 'b']], 'only x follows to b; a does not');
+
+  // custom-data.js rewritten outside the server: b now holds something else.
+  assert.deepEqual([...nextAliasHistory(start, null, { b: art('#abcdef'), x: art('#222222') })], [], 'replaced target: link dropped');
+  assert.deepEqual([...nextAliasHistory(start, null, { b: art('#111111'), x: art('#222222') })], [['a', 'b']], 'untouched target: link kept');
+
+  // A save that edits b in place (b in base and saved, not recreated) keeps the link and moves
+  // the fingerprint on; so does a stale save that edited b through the link (base named a).
+  const editedNames = { b: art('#00ff00'), x: art('#222222') };
+  for (const [label, base, map] of [['in place', { b: art('#111111') }, null], ['through the link', { a: art('#111111') }, { a: 'b' }]]) {
+    const continued = continuedNames(base, editedNames, map, []);
+    assert.ok(continued.has('b'), `${label}: b continues`);
+    const edited = nextAliasHistory(start, null, editedNames, { continued });
+    assert.deepEqual([...edited], [['a', 'b']], `${label}: edit keeps the link`);
+    assert.equal(edited.prints.get('b'), entryPrint(art('#00ff00')), `${label}: fingerprint follows the edit`);
+  }
+  // continuedNames never vouches for a recreated name or a takeover target that was not renamed.
+  assert.equal(continuedNames({ b: 1 }, { b: 2 }, null, ['b']).has('b'), false);
+});
+
+test('R-ROOMDATA-14: the log keeps fingerprints and reused names; a restart drops links to replaced targets', () => {
+  let h = nextAliasHistory(new Map(), { a: 'b' }, { b: art('#111111') });
+  h = nextAliasHistory(h, null, { a: art('#999999'), b: art('#111111') }); // a reused
+  const blocks = nextAliasHistory(new Map(), { k: 'k2' }, { k2: { art: 'b', base: '#' } });
+  const log = JSON.parse(JSON.stringify(aliasLogJson({ drawings: h, blocks })));
+  assert.deepEqual(log.drawings, {});
+  assert.deepEqual(log.reused.drawings, ['a']);
+  const h2 = nextAliasHistory(new Map(), { a: 'b' }, { b: art('#111111') });
+  const log2 = JSON.parse(JSON.stringify(aliasLogJson({ drawings: h2, blocks })));
+  assert.deepEqual(log2.prints.drawings, { b: entryPrint(art('#111111')) });
+  const same = parseAliasLog(log2, { sprites: { b: art('#111111') }, blocks: { k2: { art: 'b', base: '#' } } });
+  assert.deepEqual([...same.drawings], [['a', 'b']], 'unchanged target survives a restart');
+  assert.deepEqual([...same.blocks], [['k', 'k2']]);
+  const replaced = parseAliasLog(log2, { sprites: { b: art('#abcdef') }, blocks: { k2: { art: 'b', base: '#' } } });
+  assert.deepEqual([...replaced.drawings], [], 'a target replaced while the server was stopped is dropped on load');
+  // A legacy log without fingerprints keeps working and gains them.
+  const legacy = parseAliasLog({ version: 1, drawings: { a: 'b' }, blocks: {} }, { sprites: { b: art('#111111') }, blocks: {} });
+  assert.deepEqual([...legacy.drawings], [['a', 'b']]);
+  assert.equal(legacy.drawings.prints.get('b'), entryPrint(art('#111111')));
+  // Key order never changes a fingerprint (a file read back prints the same).
+  assert.equal(entryPrint({ fps: 6, frames: [['aa']], palette: { a: '#1', '.': null } }), entryPrint({ palette: { '.': null, a: '#1' }, frames: [['aa']], fps: 6 }));
+});
+
+// Deterministic sequences over create / rename / delete / same-save recreate / same-save takeover
+// / edit in place / out-of-band replacement, against an identity model: every link must point at
+// the very drawing its old name stood for.
+test('R-ROOMDATA-14 property: links never follow a name to a different drawing identity', () => {
+  const pool = ['ra', 'rb', 'rc', 'rd', 're'];
+  let seed = 0x3c6ef372;
+  const rnd = n => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed % n; };
+  let checks = 0;
+  for (let run = 0; run < 300; run++) {
+    const existing = new Map(); // name -> { id, v }
+    const expected = new Map(); // stale name -> id
+    let nextId = 1, hist = new Map();
+    const names = () => Object.fromEntries([...existing].map(([n, e]) => [n, { id: e.id, v: e.v }]));
+    for (let step = 0; step < 20; step++) {
+      const live = [...existing.keys()], free = pool.filter(n => !existing.has(n));
+      const op = rnd(7);
+      if (op === 0 && free.length) {
+        const n = free[rnd(free.length)];
+        existing.set(n, { id: nextId++, v: 0 }); expected.delete(n);
+        hist = nextAliasHistory(hist, null, names());
+      } else if (op === 1 && live.length && free.length) {
+        const from = live[rnd(live.length)], to = free[rnd(free.length)];
+        const e = existing.get(from); existing.delete(from); existing.set(to, e);
+        expected.delete(to); expected.set(from, e.id);
+        const base = names();
+        hist = nextAliasHistory(hist, { [from]: to }, names(), { continued: continuedNames({ ...base, [from]: 1 }, names(), { [from]: to }, []) });
+      } else if (op === 2 && live.length) {
+        const n = live[rnd(live.length)];
+        existing.delete(n); expected.delete(n);
+        hist = nextAliasHistory(hist, null, names());
+      } else if (op === 3 && live.length) { // one Art save: delete n, draw a new n (maybe same pixels)
+        const n = live[rnd(live.length)];
+        existing.set(n, { id: nextId++, v: existing.get(n).v }); expected.delete(n);
+        hist = nextAliasHistory(hist, null, names(), { recreated: [n] });
+      } else if (op === 4 && live.length >= 2) { // one save: delete n, rename another onto n
+        const n = live[rnd(live.length)], others = live.filter(x => x !== n), from = others[rnd(others.length)];
+        const e = existing.get(from); existing.delete(from); existing.set(n, e);
+        expected.delete(n); expected.set(from, e.id);
+        hist = nextAliasHistory(hist, { [from]: n }, names());
+      } else if (op === 5 && live.length) { // edit in place through the server
+        const n = live[rnd(live.length)], before = names();
+        existing.get(n).v++;
+        hist = nextAliasHistory(hist, null, names(), { continued: continuedNames(before, names(), null, []) });
+      } else if (op === 6 && live.length) { // out-of-band: the file now has another drawing at n
+        const n = live[rnd(live.length)];
+        existing.set(n, { id: nextId++, v: 0 }); expected.delete(n);
+        hist = nextAliasHistory(hist, null, names());
+      }
+      const now = names();
+      for (const [old, dest] of hist) {
+        assert.equal(Object.hasOwn(now, old), false, `run ${run} step ${step}: source ${old} is current`);
+        assert.ok(expected.has(old), `run ${run} step ${step}: link ${old} -> ${dest} has no drawing behind it`);
+        assert.equal(existing.get(dest)?.id, expected.get(old), `run ${run} step ${step}: ${old} -> ${dest} points at another drawing`);
+      }
+      for (const [old, id] of expected) {
+        const live2 = [...existing].find(([, e]) => e.id === id);
+        if (live2 && !existing.has(old)) assert.equal(hist.get(old), live2[0], `run ${run} step ${step}: stale ${old} follows its drawing to ${live2[0]}`);
+      }
+      checks++;
+    }
+  }
+  assert.ok(checks >= 6000, `covered ${checks} states`);
+});
+
+test('R-DEVX-26: a stale rename of a reused name is a rename conflict and never moves the new drawing', () => {
+  // Pure repro from the report (tear token tpbt1_VFBCVAEAKYZGmRFxS9YDAgQAAAQAAQIAAwAAAQABAQACAeL-GPY).
+  const base = { sprites: { a: art('#111111'), keep: art('#333333') }, foes: {}, blocks: {}, reskins: {}, scenery: {} };
+  const latest = { sprites: { b: art('#111111'), a: art('#999999'), keep: art('#333333') }, foes: {}, blocks: {}, reskins: {}, scenery: {} };
+  for (const editColor of ['#111111', '#222222']) {
+    const ours = { sprites: { c: art(editColor), keep: art('#333333') }, foes: {}, blocks: {}, reskins: {}, scenery: {} };
+    const r = mergeSections(latest, ours, base, { renames: { a: 'c' } });
+    assert.deepEqual(r.renameConflicts, [{ section: 'sprites', old: 'a', new: 'c' }], `edit ${editColor}: conflict reported`);
+  }
+  // b also edited after the rename: only the server's reused list can tell, and it does.
+  const latestEdited = { ...latest, sprites: { ...latest.sprites, b: art('#444444') } };
+  const ours = { sprites: { c: art('#111111'), keep: art('#333333') }, foes: {}, blocks: {}, reskins: {}, scenery: {} };
+  assert.equal(mergeSections(latestEdited, ours, base, { renames: { a: 'c' } }).renameConflicts, undefined, 'without history the pure merge cannot know');
+  assert.deepEqual(mergeSections(latestEdited, ours, base, { renames: { a: 'c' }, reused: { sprites: ['a'] } }).renameConflicts,
+    [{ section: 'sprites', old: 'a', new: 'c' }], 'with the reused list it refuses');
+  // A plain concurrent edit of a (never renamed away) still merges onto the renamed drawing.
+  const latestPlain = { ...base, sprites: { a: art('#555555'), keep: art('#333333') } };
+  const plain = mergeSections(latestPlain, ours, base, { renames: { a: 'c' } });
+  assert.equal(plain.renameConflicts, undefined);
+  assert.equal(plain.sections.sprites.c.palette.a, '#555555', 'the concurrent edit lands on c');
+});
+
+// --- the real dev server ----------------------------------------------------------------------
+
+const freePort = () => new Promise((res, rej) => {
+  const s = createServer();
+  s.once('error', rej);
+  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
+});
+const HTTP_TIMEOUT_MS = 30000;
+const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
+  const q = httpRequest({ host: '127.0.0.1', port, path, method, headers }, r => {
+    let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t }));
+  });
+  q.setTimeout(timeoutMs, () => q.destroy(new Error(`request timed out: ${path}`)));
+  q.on('error', rej);
+  q.end(body);
+});
+
+function seedData() {
+  const shipped = parseData(readFileSync(join(ROOT, 'js/works/custom-data.js'), 'utf8'));
+  return {
+    version: 1, rooms: {}, overrides: {}, doors: [],
+    foes: clone(shipped.foes || {}),
+    sprites: { ...clone(shipped.sprites || {}), ren_a: art('#aabbcc'), ren_b: art('#ccbbaa') },
+    scenery: { A1: { items: [], tiles: {} } },
+    blocks: {}, reskins: {},
+  };
+}
+
+async function openSandbox(seed) {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-rename-identity-'));
+  cpSync(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
+  cpSync(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
+  mkdirSync(join(dir, 'editor/shared'), { recursive: true });
+  cpSync(join(ROOT, 'editor/shared/save-merge.js'), join(dir, 'editor/shared/save-merge.js'));
+  const port = await freePort();
+  const native = globalThis.fetch, warn = console.warn;
+  globalThis.fetch = (url, init) => native(new URL(String(url), `http://127.0.0.1:${port}`), init);
+  console.warn = (...a) => { if (/history snapshot failed/.test(String(a[0]))) return; warn(...a); };
+  let srv = null, srvErr = '';
+  const readDisk = () => parseData(readFileSync(join(dir, 'js/works/custom-data.js'), 'utf8'));
+  const readLog = () => { try { return JSON.parse(readFileSync(join(dir, RENAME_LOG), 'utf8')); } catch { return null; } };
+  const stop = async () => {
+    if (!srv) return;
+    const s = srv; srv = null;
+    if (s.exitCode === null) await new Promise(r => { s.once('exit', r); s.kill(); setTimeout(r, 1000); });
+  };
+  const start = async () => {
+    srvErr = '';
+    srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port) }, stdio: 'pipe' });
+    srv.stderr.on('data', d => srvErr += d);
+    let up = false;
+    for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
+      try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
+    }
+    assert.ok(up, `sandbox server starts${srvErr ? `: ${srvErr.slice(0, 300)}` : ''}`);
+  };
+  const fresh = async d => {
+    await stop();
+    writeFileSync(join(dir, 'js/works/custom-data.js'), dataFile(d));
+    rmSync(join(dir, RENAME_LOG), { recursive: true, force: true });
+    await start();
+  };
+  const errors = r => (r.errors || []).filter(l => !/MODULE_TYPELESS|Reparsing|To eliminate|trace-warnings/.test(l)).join('; ');
+  // The Art editor, as art.js does it: loaded from disk now, with its own pending maps.
+  const artEditor = () => {
+    const data = readDisk(), saver = artSaver(() => data), renamed = {}, renamedBlocks = {}, gone = new Set();
+    return {
+      data,
+      rename: (from, to) => L.renameEditorDrawing(data, from, to, renamed, renamedBlocks, gone),
+      del: n => { delete data.blocks[n]; gone.add(n); delete data.sprites[n]; },
+      draw: (n, c) => { data.sprites[n] = art(c); },
+      save: async () => (await saveArtEditor(saver, readDisk(), renamed, renamedBlocks, [...gone].filter(k => Object.hasOwn(data.sprites, k)))).r,
+    };
+  };
+  const saveOk = async (ed, what) => { const r = await ed.save(); assert.equal(r.ok && r.saved, true, `${what} saves (${errors(r)})`); return r; };
+  // A Room editor loaded from `seed` (before every rename) adding an art item naming `name`.
+  const staleRoomItem = async (name, x) => {
+    const roomData = clone(seed), room = roomSaver(() => roomData);
+    roomData.scenery.A1.items.push(item(x, 4, name));
+    const r = await saveRoomsEditor(room);
+    const it = r.ok ? (readDisk().scenery.A1.items || []).find(i => i.x === x) : null;
+    return { r, art: it && it.art };
+  };
+  await start();
+  return {
+    dir, readDisk, readLog, stop, start, fresh, errors, artEditor, saveOk, staleRoomItem,
+    get srvErr() { return srvErr; },
+    cleanup: async () => { await stop(); globalThis.fetch = native; console.warn = warn; rmSync(dir, { recursive: true, force: true }); },
+  };
+}
+
+test('R-ROOMDATA-14: at the real server, stale saves never attach to a recreated, taken-over or replaced target', async () => {
+  const seed = seedData();
+  const sb = await openSandbox(seed);
+  try {
+    await sb.fresh(seed);
+    // Control: a rename, then an edit of the renamed drawing (in place, then through the link by a
+    // stale editor): the stale Room save still follows.
+    let ed = sb.artEditor(); ed.rename('ren_a', 'ren_a2'); await sb.saveOk(ed, 'rename');
+    const stale = clone(seed), staleSaver = artSaver(() => stale);
+    stale.sprites.ren_a.palette.a = '#040506';
+    const rStale = (await saveArtEditor(staleSaver, sb.readDisk(), {}, {})).r;
+    assert.equal(rStale.ok && rStale.saved, true, `stale edit through the link saves (${sb.errors(rStale)})`);
+    assert.equal(sb.readDisk().sprites.ren_a2.palette.a, '#040506');
+    assert.equal(sb.readLog().drawings.ren_a, 'ren_a2', 'an edit through the link keeps it');
+    ed = sb.artEditor(); ed.data.sprites.ren_a2.palette.a = '#010203'; await sb.saveOk(ed, 'edit in place');
+    assert.equal(sb.readLog().drawings.ren_a, 'ren_a2', 'an edit in place keeps it');
+    let res = await sb.staleRoomItem('ren_a', 5);
+    assert.equal(res.art, 'ren_a2', 'edited target keeps the link');
+    await sb.stop(); await sb.start();
+    res = await sb.staleRoomItem('ren_a', 6);
+    assert.equal(res.art, 'ren_a2', 'edited target keeps the link after a restart');
+
+    // (1) one Art save deletes ren_a2 and draws an unrelated ren_a2.
+    await sb.fresh(seed);
+    ed = sb.artEditor(); ed.rename('ren_a', 'ren_a2'); await sb.saveOk(ed, 'rename');
+    ed = sb.artEditor(); ed.del('ren_a2'); ed.draw('ren_a2', '#654321'); await sb.saveOk(ed, 'delete + draw again');
+    assert.equal(Object.hasOwn(sb.readLog().drawings, 'ren_a'), false, 'recreate: link gone from the log');
+    res = await sb.staleRoomItem('ren_a', 7);
+    assert.equal(res.r.ok, false, 'recreate: a stale save naming ren_a is refused, not attached to the new ren_a2');
+    assert.match(sb.errors(res.r), /no drawing called 'ren_a'/);
+    await sb.stop(); await sb.start();
+    assert.equal((await sb.staleRoomItem('ren_a', 8)).r.ok, false, 'recreate: still refused after a restart');
+    assert.equal(sb.readDisk().sprites.ren_a2.palette.a, '#654321', 'the new drawing is untouched');
+
+    // (2) one Art save deletes ren_a2 and renames ren_b onto it.
+    await sb.fresh(seed);
+    ed = sb.artEditor(); ed.rename('ren_a', 'ren_a2'); await sb.saveOk(ed, 'rename');
+    ed = sb.artEditor(); ed.del('ren_a2'); ed.rename('ren_b', 'ren_a2'); await sb.saveOk(ed, 'delete + rename onto');
+    assert.deepEqual(sb.readLog().drawings, { ren_b: 'ren_a2' }, 'takeover: only ren_b points at ren_a2');
+    assert.equal((await sb.staleRoomItem('ren_a', 9)).r.ok, false, 'takeover: stale ren_a refused');
+    assert.equal((await sb.staleRoomItem('ren_b', 10)).art, 'ren_a2', 'takeover: stale ren_b follows its drawing');
+
+    // (3) custom-data.js replaced outside the server, running and across a restart.
+    await sb.fresh(seed);
+    ed = sb.artEditor(); ed.rename('ren_a', 'ren_a2'); await sb.saveOk(ed, 'rename');
+    const same = readFileSync(join(sb.dir, 'js/works/custom-data.js'), 'utf8');
+    writeFileSync(join(sb.dir, 'js/works/custom-data.js'), same); // rewritten, same content
+    assert.equal((await sb.staleRoomItem('ren_a', 11)).art, 'ren_a2', 'an untouched target keeps the link');
+    const swapped = sb.readDisk(); swapped.sprites.ren_a2 = art('#abcdef');
+    writeFileSync(join(sb.dir, 'js/works/custom-data.js'), dataFile(swapped));
+    res = await sb.staleRoomItem('ren_a', 12);
+    assert.equal(res.r.ok, false, 'out of band, running: stale ren_a refused');
+    assert.equal(Object.hasOwn(sb.readLog().drawings, 'ren_a'), false, 'out of band, running: the log drops the link');
+    await sb.fresh(seed);
+    ed = sb.artEditor(); ed.rename('ren_a', 'ren_a2'); await sb.saveOk(ed, 'rename');
+    await sb.stop();
+    const swapped2 = sb.readDisk(); swapped2.sprites.ren_a2 = art('#abcdef');
+    writeFileSync(join(sb.dir, 'js/works/custom-data.js'), dataFile(swapped2));
+    await sb.start();
+    assert.equal(Object.hasOwn(sb.readLog().drawings, 'ren_a'), false, 'out of band, stopped: the log is pruned at boot');
+    assert.equal((await sb.staleRoomItem('ren_a', 13)).r.ok, false, 'out of band, stopped: stale ren_a refused');
+  } finally { await sb.cleanup(); }
+});
+
+test('R-DEVX-26: at the real server a stale rename of a reused name is refused 422 and the new drawing stays', async () => {
+  const seed = seedData();
+  const sb = await openSandbox(seed);
+  try {
+    for (const [label, editStale, editRenamed] of [['plain', false, false], ['stale edit', true, false], ['renamed drawing edited', true, true]]) {
+      await sb.fresh(seed);
+      const stale = sb.artEditor(); // loaded before everything below
+      let ed = sb.artEditor(); ed.rename('ren_a', 'ren_old'); await sb.saveOk(ed, `${label}: rename`);
+      if (editRenamed) { ed = sb.artEditor(); ed.data.sprites.ren_old.palette.a = '#444444'; await sb.saveOk(ed, `${label}: edit renamed`); }
+      ed = sb.artEditor(); ed.draw('ren_a', '#999999'); await sb.saveOk(ed, `${label}: new ren_a`);
+      stale.rename('ren_a', 'ren_c');
+      if (editStale) stale.data.sprites.ren_c.palette.a = '#222222';
+      const r = await stale.save();
+      assert.equal(r.ok, false, `${label}: stale rename refused`);
+      assert.deepEqual(r.conflicts, [{ section: 'sprites', old: 'ren_a', new: 'ren_c' }]);
+      assert.match(sb.errors(r), /ren_a.*renamed or deleted in another editor/);
+      const d = sb.readDisk();
+      assert.equal(d.sprites.ren_a.palette.a, '#999999', `${label}: the new ren_a is kept`);
+      assert.equal(Object.hasOwn(d.sprites, 'ren_c'), false, `${label}: nothing saved as ren_c`);
+      assert.equal(d.sprites.ren_old.palette.a, editRenamed ? '#444444' : '#aabbcc', `${label}: the renamed drawing is untouched`);
+    }
+  } finally { await sb.cleanup(); }
+});
+
+test('R-ROOMDATA-15: a rename log that cannot be written is retried by the next save and survives a restart', async () => {
+  const seed = seedData();
+  const sb = await openSandbox(seed);
+  try {
+    await sb.fresh(seed);
+    mkdirSync(join(sb.dir, RENAME_LOG)); // a directory where the log goes: every write fails
+    let ed = sb.artEditor(); ed.rename('ren_a', 'ren_a2');
+    const r = await ed.save();
+    assert.equal(r.ok && r.saved, true, `the rename itself saves (${sb.errors(r)})`);
+    assert.match((r.warnings || []).join(' '), /rename history could not be written/, 'the save says the history was not written');
+    assert.match(sb.srvErr, /Could not write rename history/);
+    assert.equal((await sb.staleRoomItem('ren_a', 5)).art, 'ren_a2', 'the history works in memory meanwhile');
+    rmSync(join(sb.dir, RENAME_LOG), { recursive: true, force: true });
+    // A plain save that changes no rename still writes the history that is behind.
+    ed = sb.artEditor(); ed.data.sprites.ren_b.palette.a = '#0a0b0c';
+    const r2 = await sb.saveOk(ed, 'plain edit');
+    assert.equal(r2.warnings, undefined, 'no warning once the log is written');
+    assert.ok(existsSync(join(sb.dir, RENAME_LOG)), 'the next save wrote the log');
+    assert.equal(sb.readLog().drawings.ren_a, 'ren_a2');
+    await sb.stop(); await sb.start();
+    assert.equal((await sb.staleRoomItem('ren_a', 6)).art, 'ren_a2', 'after a restart the rename history is there');
+  } finally { await sb.cleanup(); }
+});
+
+test('the save path sends drawings drawn again, and the server refuses a malformed list', async () => {
+  const seed = seedData();
+  const sb = await openSandbox(seed);
+  try {
+    const post = body => fetch('/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async r => ({ status: r.status, body: await r.json() }));
+    const sections = { sprites: clone(seed.sprites) };
+    for (const body of [{ sections, base: sections, recreated: 'ren_a' }, { sections, base: sections, recreated: ['Bad Name'] }, { sections, recreated: ['ren_a'] }]) {
+      const r = await post(body);
+      assert.equal(r.status, 400, `malformed or base-less recreated list refused: ${JSON.stringify(r.body).slice(0, 200)}`);
+    }
+    const sent = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (url, init) => { if (init && init.body) sent.push(JSON.parse(init.body)); return realFetch(url, init); };
+    try {
+      const ed = sb.artEditor(); ed.del('ren_b'); ed.draw('ren_b', '#123456');
+      await sb.saveOk(ed, 'delete + draw again');
+    } finally { globalThis.fetch = realFetch; }
+    assert.deepEqual(sent.find(b => b.sections)?.recreated, ['ren_b'], 'the Art editor names ren_b as drawn again');
+  } finally { await sb.cleanup(); }
+});

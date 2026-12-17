@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DRAWING_NAME_RE, RENAME_LOG_NAME, composeRenames, nextAliasHistory, parseAliasLog, resolvedAliases } from './works/rename-log.mjs';
+import { DRAWING_NAME_RE, RENAME_LOG_NAME, aliasLogJson, composeRenames, continuedNames, nextAliasHistory, parseAliasLog, resolvedAliases, sameAliasHistory } from './works/rename-log.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 // An invalid PORT is one plain line and an exit, never a stack trace (and never a silent
@@ -261,13 +261,30 @@ async function loadSaveMerge() {
 const APP_RENAME_LOG_FILE = join(ROOT, 'js/works', RENAME_LOG_NAME);
 const RENAME_ALIASES = { drawings: new Map(), blocks: new Map() };
 const renameLogFile = () => WORK ? join(WORK, RENAME_LOG_NAME) : APP_RENAME_LOG_FILE;
-const sameAliasMap = (a, b) => a.size === b.size && [...a].every(([k, v]) => b.get(k) === v);
+// R-ROOMDATA-15: true while the log on disk is behind RENAME_ALIASES (a write failed). Every later
+// save retries the write until it lands, instead of only when the history changes again.
+let renameLogDirty = false;
 async function saveRenameLog(aliases) {
   const file = renameLogFile();
-  const out = { version: 1, drawings: {}, blocks: {} };
-  for (const label of ['drawings', 'blocks']) for (const [from, to] of aliases[label]) out[label][from] = to;
   await mkdir(dirname(file), { recursive: true });
-  await putFileAtomic(file, `${JSON.stringify(out, null, 1)}\n`);
+  await putFileAtomic(file, `${JSON.stringify(aliasLogJson(aliases), null, 1)}\n`);
+}
+// Set the history and write it; a failed write leaves the log dirty for the next save to retry.
+// Returns an error message, or null when the log is current.
+async function keepRenameLog(next) {
+  const changed = !sameAliasHistory(next.drawings, RENAME_ALIASES.drawings) || !sameAliasHistory(next.blocks, RENAME_ALIASES.blocks);
+  RENAME_ALIASES.drawings = next.drawings;
+  RENAME_ALIASES.blocks = next.blocks;
+  if (!changed && !renameLogDirty) return null;
+  try {
+    await saveRenameLog(RENAME_ALIASES);
+    renameLogDirty = false;
+    return null;
+  } catch (e) {
+    renameLogDirty = true;
+    console.error(`Could not write rename history: ${e.message}`);
+    return `The rename history could not be written (${e.message}): it is kept in memory and written again on the next save.`;
+  }
 }
 async function loadRenameLog() {
   let file = renameLogFile();
@@ -291,7 +308,13 @@ async function loadRenameLog() {
   const parsed = parseAliasLog(saved, existing);
   RENAME_ALIASES.drawings = parsed.drawings;
   RENAME_ALIASES.blocks = parsed.blocks;
-  if (migrate) await saveRenameLog(RENAME_ALIASES).catch(e => console.error(`Could not write rename history: ${e.message}`));
+  // R-ROOMDATA-14: links dropped on load (a target replaced while the server was stopped) are
+  // written back at once, so the stale link cannot return.
+  const raw = parseAliasLog(saved, null);
+  const pruned = !!saved && (!sameAliasHistory(raw.drawings, parsed.drawings) || !sameAliasHistory(raw.blocks, parsed.blocks));
+  if (migrate || pruned) {
+    await saveRenameLog(RENAME_ALIASES).catch(e => { renameLogDirty = true; console.error(`Could not write rename history: ${e.message}`); });
+  }
 }
 function renameMapError(label, map) {
   if (map === undefined || map === null) return null;
@@ -302,9 +325,17 @@ function renameMapError(label, map) {
   }
   return null;
 }
+const plainSection = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 async function mergeSaved(sections, base, renames, renamedBlocks) {
   const latest = await readFile(CUSTOM_FILE, 'utf8').then(parseData, () => ({}));
   const api = await loadSaveMerge();
+  // R-ROOMDATA-14: every save through here moves the fingerprints on, so a target whose entry in
+  // the file no longer matches was replaced outside the server (a checkout, a merge tool, a
+  // restore): its links are dropped before any stale save could follow them to the new drawing.
+  await keepRenameLog({
+    drawings: nextAliasHistory(RENAME_ALIASES.drawings, null, plainSection(latest.sprites)),
+    blocks: nextAliasHistory(RENAME_ALIASES.blocks, null, plainSection(latest.blocks)),
+  });
   if (base == null) return { sections, conflicts: [], latest };
   // Remembered aliases let a stale save follow renames already saved (even after a restart);
   // explicit maps from the editor doing the rename are applied too, so another editor stale for
@@ -326,7 +357,11 @@ async function mergeSaved(sections, base, renames, renamedBlocks) {
     if (renamedBlocks === undefined && !Object.keys(blockAliases).length) optsBlocks = undefined;
     else optsBlocks = composeRenames(blockAliases, renamedBlocks);
   }
-  return { ...api.mergeSections(latest, sections, base, { renames: optsRenames, renamedBlocks: optsBlocks }), latest };
+  // R-DEVX-26: names renamed away and then given to a new entry; a stale rename of the old entry
+  // must not move the new one.
+  const reused = { sprites: [...(RENAME_ALIASES.drawings.reused || [])], blocks: [...(RENAME_ALIASES.blocks.reused || [])] };
+  return { ...api.mergeSections(latest, sections, base, { renames: optsRenames, renamedBlocks: optsBlocks, reused }), latest,
+    applied: { renames: optsRenames || null, renamedBlocks: optsBlocks === undefined ? (optsRenames || null) : optsBlocks } };
 }
 async function saveCustom(full, check) {
   const text = dataFile(full);
@@ -659,7 +694,9 @@ async function devApi(req, res) {
   }
   const renameError = renameMapError('renames', body && body.renames) || renameMapError('renamedBlocks', body && body.renamedBlocks);
   if (renameError) return json(res, 400, { ok: false, errors: [renameError] });
-  if (body && (body.renames !== undefined || body.renamedBlocks !== undefined) && (!mergedReq || body.base === undefined || body.base === null))
+  if (body && body.recreated !== undefined && (!Array.isArray(body.recreated) || !body.recreated.every(n => typeof n === 'string' && DRAWING_NAME_RE.test(n))))
+    return json(res, 400, { ok: false, errors: ['recreated must be a list of drawing names'] });
+  if (body && (body.renames !== undefined || body.renamedBlocks !== undefined || body.recreated !== undefined) && (!mergedReq || body.base === undefined || body.base === null))
     return json(res, 400, { ok: false, errors: ['renames requires sections and base'] });
   const run = busy.then(async () => {
     let full, merged = null;
@@ -678,15 +715,24 @@ async function devApi(req, res) {
     if (r.ok && !body.check) {
       const sprites = full.sprites && typeof full.sprites === 'object' && !Array.isArray(full.sprites) ? full.sprites : {};
       const blocks = full.blocks && typeof full.blocks === 'object' && !Array.isArray(full.blocks) ? full.blocks : {};
+      // R-ROOMDATA-14: what this save did to each name's identity. A merged save's base tells
+      // edits in place (same drawing) from names the Art editor deleted and drew again; a whole
+      // data save says nothing, so every changed target there counts as a new drawing.
+      // A stale save that followed a remembered rename edits that same drawing under its new
+      // name: the renames the merge applied (explicit and remembered) carry the identity on.
+      const recreated = mergedReq && Array.isArray(body.recreated) ? body.recreated : [];
+      const baseSec = sec => (mergedReq && body.base ? plainSection(body.base[sec]) : {});
+      const applied = (merged && merged.applied) || {};
       const next = {
-        drawings: nextAliasHistory(RENAME_ALIASES.drawings, mergedReq ? body.renames : null, sprites),
-        blocks: nextAliasHistory(RENAME_ALIASES.blocks, mergedReq ? body.renamedBlocks : null, blocks),
+        drawings: nextAliasHistory(RENAME_ALIASES.drawings, mergedReq ? body.renames : null, sprites, {
+          recreated, continued: mergedReq ? continuedNames(baseSec('sprites'), sprites, applied.renames, recreated) : [],
+        }),
+        blocks: nextAliasHistory(RENAME_ALIASES.blocks, mergedReq ? body.renamedBlocks : null, blocks, {
+          recreated, continued: mergedReq ? continuedNames(baseSec('blocks'), blocks, applied.renamedBlocks, recreated) : [],
+        }),
       };
-      if (!sameAliasMap(next.drawings, RENAME_ALIASES.drawings) || !sameAliasMap(next.blocks, RENAME_ALIASES.blocks)) {
-        RENAME_ALIASES.drawings = next.drawings;
-        RENAME_ALIASES.blocks = next.blocks;
-        await saveRenameLog(RENAME_ALIASES).catch(e => console.error(`Could not write rename history: ${e.message}`));
-      }
+      const logError = await keepRenameLog(next);
+      if (logError) r.warnings = [...(r.warnings || []), logError];
     }
     if (r.ok && !body.check && WORK) await keepWork(full).catch(e => console.error(`Could not write ${WORK_FILE}: ${e.message}`));
     return merged ? { ...r, sections: merged.sections, conflicts: merged.conflicts, data: full } : r;
@@ -696,7 +742,7 @@ async function devApi(req, res) {
     const r = await run;
     const extra = r.sections !== undefined ? { sections: r.sections, conflicts: r.conflicts, data: r.data }
       : (r.conflicts !== undefined ? { conflicts: r.conflicts } : {});
-    json(res, r.ok ? 200 : 422, { ok: r.ok, saved: r.ok && !body.check, out: r.out, errors: r.errors, ...extra });
+    json(res, r.ok ? 200 : 422, { ok: r.ok, saved: r.ok && !body.check, out: r.out, errors: r.errors, ...(r.warnings ? { warnings: r.warnings } : {}), ...extra });
   }
   catch (e) { json(res, 500, { ok: false, errors: [publicError(e)] }); }
 }
