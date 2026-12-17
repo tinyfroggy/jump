@@ -502,6 +502,108 @@ test('custom hitboxes: forced idle shape-warm pass drains within a time budget a
   }
 });
 
+test('custom hitboxes: placed rects are cached per enemy, role and placement (R-GAMEPLAY-9 / R-ART-13)', () => {
+  const sprite = {
+    palette: { '.': null, a: '#ffca42' },
+    frames: [
+      ['aa..', 'aaaa', '.aa.'],
+      ['..a.', '.aaa', 'aa..'],
+    ],
+    fps: 6,
+  };
+  defineCustomFoeShapes('r4_cache_foe', { sprite, size: 2, air: false, frame: e => e.fi || 0, threat: () => true });
+  const e = { kind: 'r4_cache_foe', fi: 0, x: 100, y: 200, w: 10, h: 10, dir: 1 };
+  const h1 = hurtBoxes(e, world);
+  assert.ok(h1.length > 0, 'the drawing has hurtboxes');
+  const h2 = hurtBoxes(e, world);
+  assert.equal(h2, h1, 'repeated hurtBoxes at the same placement reuses the cached placed rect array');
+  const a1 = attackBoxes(e, world), a2 = attackBoxes(e, world);
+  assert.equal(a2, a1, 'repeated attackBoxes at the same placement reuses the cached placed rect array');
+  assert.deepEqual(a1, h1, 'a threatening custom foe has the same attack and hurt shapes');
+  // A second enemy object has its own placement entry.
+  const other = hurtBoxes({ ...e }, world);
+  assert.notEqual(other, h1, 'another enemy does not share the first enemy cache slot');
+  assert.deepEqual(other, h1);
+
+  // Moving the enemy must not return stale rects.
+  const before = h1.map(b => ({ x: b.x, y: b.y, w: b.w, h: b.h }));
+  e.x += 6;
+  const moved = hurtBoxes(e, world);
+  assert.notEqual(moved, h1, 'a moved enemy gets freshly placed rects');
+  assert.deepEqual(moved, before.map(b => ({ ...b, x: b.x + 6 })), 'moved rects are the old shape shifted by 6 px');
+  // A facing change mirrors the placement instead of reusing the old direction.
+  e.dir = -1;
+  const flipped = hurtBoxes(e, world);
+  assert.notEqual(flipped, moved, 'a facing change gets a new placement');
+  const area = arr => arr.reduce((n, b) => n + b.w * b.h, 0);
+  assert.equal(area(flipped), area(before), 'the mirrored shape keeps the same area');
+  assert.notDeepEqual(flipped, moved, 'the mirrored placement is not the unflipped rects');
+  // A frame change uses the new frame drawing, not the cached shape of the old frame.
+  e.dir = 1;
+  const frame0 = hurtBoxes(e, world);
+  e.fi = 1;
+  const frame1 = hurtBoxes(e, world);
+  assert.notEqual(frame1, frame0, 'a frame change places the new frame');
+  assert.notDeepEqual(frame1, frame0, 'the two frames have different shapes');
+  // The cached array stays a plain rect array with the grid index under it.
+  assert.equal(pointInBoxes(h1, before[0].x + 1, before[0].y + 1, 0), true, 'cached boxes still answer grid queries');
+});
+
+test('custom hitboxes: cold build and cached queries stay bounded on 256x256 and 512x512 noise drawings (R-GAMEPLAY-9 / R-ART-13)', () => {
+  const noise = (size, seed) => {
+    let s = seed;
+    const rnd = () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x80000000;
+    return Array.from({ length: size }, () => Array.from({ length: size }, () => rnd() < 0.25 ? 'a' : '.').join(''));
+  };
+  for (const [size, seed] of [[256, 7], [512, 11]]) {
+    const rows = noise(size, seed);
+    const sprite = { palette: { '.': null, a: '#ffca42' }, frames: [rows], fps: 6 };
+    const kind = `r4_cold_noise_${size}`;
+    defineCustomFoeShapes(kind, { sprite, size: 1, air: false, frame: () => 0, threat: () => true });
+    const e = { kind, x: 100, y: 200, w: 10, h: 10, dir: 1 };
+    const c0 = process.cpuUsage();
+    const boxes = hurtBoxes(e, world);
+    const c1 = process.cpuUsage();
+    const coldMs = ((c1.user + c1.system) - (c0.user + c0.system)) / 1000;
+    assert.ok(boxes.length > 0 && boxes.length <= size * size, `${size}: exact cover count is bounded by the drawing (got ${boxes.length})`);
+    // Exact cover at both sizes: every opaque cell covered exactly once, no transparent cell.
+    const imgW = size, imgH = size;
+    const ax = Math.round(e.x + e.w / 2), ay = Math.round(e.y + e.h - imgH / 2 + 1);
+    const left = ax - imgW / 2, top = ay - imgH / 2;
+    const cover = new Uint8Array(size * size);
+    for (const b of boxes) {
+      const gx = Math.round(b.x - left), gy = Math.round(b.y - top);
+      assert.ok(Math.abs(b.x - left - gx) < 1e-9 && Math.abs(b.y - top - gy) < 1e-9, `${size}: rect on drawing grid`);
+      assert.ok(b.w > 0 && b.h > 0, `${size}: positive rect`);
+      const gw = Math.round(b.w), gh = Math.round(b.h);
+      assert.equal(gw, b.w, `${size}: integer rect width`);
+      assert.equal(gh, b.h, `${size}: integer rect height`);
+      assert.ok(gx >= 0 && gy >= 0 && gx + gw <= size && gy + gh <= size, `${size}: rect inside the drawing`);
+      for (let y = gy; y < gy + gh; y++) for (let x = gx; x < gx + gw; x++) {
+        assert.equal(rows[y][x], 'a', `${size}: rect covers an opaque cell only (${x},${y})`);
+        assert.equal(cover[y * size + x], 0, `${size}: no cell is covered twice (${x},${y})`);
+        cover[y * size + x] = 1;
+      }
+    }
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      assert.equal(cover[y * size + x], rows[y][x] === 'a' ? 1 : 0, `${size}: exact coverage at (${x},${y})`);
+    }
+    // Cold build is linear O(W*H + rects); generous CPU ceilings that still catch a superlinear
+    // build or a return to the old greedy fallback (the 256 ceiling matches the existing 400 ms
+    // test in spirit, tightened after the compact flat-run build; 512 is a 4x larger drawing).
+    const coldLimit = size === 256 ? 200 : 400;
+    assert.ok(coldMs < coldLimit, `${size}: cold first hurtBoxes used ${coldMs.toFixed(0)} ms CPU (max ${coldLimit})`);
+    // Repeated queries reuse the cached placed rect array and do not re-place 11k / 44k rects.
+    assert.equal(hurtBoxes(e, world), boxes, `${size}: repeated hurtBoxes reuses the cached array`);
+    assert.equal(attackBoxes(e, world), attackBoxes(e, world), `${size}: repeated attackBoxes reuses the cached array`);
+    const c2 = process.cpuUsage();
+    for (let i = 0; i < 2000; i++) hurtBoxes(e, world);
+    const c3 = process.cpuUsage();
+    const repMs = ((c3.user + c3.system) - (c2.user + c2.system)) / 1000;
+    assert.ok(repMs < 100, `${size}: 2000 cached hurtBoxes used ${repMs.toFixed(1)} ms CPU (max 100; old code re-placed every rect each call)`);
+  }
+});
+
 test('custom hitboxes: hidden hit-blink frames have no hurtbox or attack box (R-ART-ACTORS-9)', () => {
   // The drawer hides the drawing on odd hurt-blink ticks when the drawing has no hurt frames
   // (js/works/foes/roles.js render + foeDrawFrame). The hitbox provider must follow the same

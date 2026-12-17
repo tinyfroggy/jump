@@ -538,10 +538,50 @@ const _cache = new WeakMap();
 // boxesOverlap query the per-frame opaque mask directly, so a noise drawing that needs thousands
 // of exact rectangles stays cheap to hit-test (R-ART-9 / R-GAMEPLAY-7 / R-ART-ACTORS-13).
 const BOX_GRIDS = Symbol('hitboxRasterGrids');
+// Place a custom raster shape's exact runs into world space. The shape stores tight [x,y,w,h]
+// runs in a flat Int32Array; placed rect objects are created only when the placement changes.
+function placeRaster(shape, p) {
+  const runs = shape.runs;
+  const n = runs.length >> 2;
+  const out = new Array(n);
+  const s = p.scale || 1;
+  const ax = p.ax, ay = p.ay, ox = p.ox, oy = p.oy, flip = !!p.flip;
+  for (let i = 0, j = 0; i < n; i++, j += 4) {
+    const x0 = (runs[j] - ox) * s, x1 = (runs[j] + runs[j + 2] - ox) * s;
+    const y0 = (runs[j + 1] - oy) * s, y1 = (runs[j + 1] + runs[j + 3] - oy) * s;
+    out[i] = { x: flip ? ax - x1 : ax + x0, y: ay + y0, w: x1 - x0, h: y1 - y0 };
+  }
+  return out;
+}
 function boxesFor(e, world, role) {
   if (!e) return [];
   const parts = partsWorld(e, world);
   if (!parts) return [{ x: e.x, y: e.y, w: e.w, h: e.h }];
+  // Editor-made (custom) foes are one raster part. Cache its placed rectangles per enemy, role and
+  // placement (shape/frame, rounded anchor, facing, scale) so repeated per-step queries do not
+  // allocate thousands of rect objects every call (R-GAMEPLAY-9 / R-ART-13). Only the last
+  // placement for each role is kept, so a moving enemy never grows the cache.
+  if (parts.length === 1 && parts[0] && parts[0].rasterId !== undefined) {
+    const p = parts[0];
+    const skipped = role === 'attack' && p.threat === false;
+    const key = skipped ? 'skip' : `${p.rasterId}|${p.ax}|${p.ay}|${p.ox}|${p.oy}|${p.flip ? 1 : 0}|${p.scale}`;
+    const slot = role === 'attack' ? 'attack' : 'hurt';
+    let rec = _cache.get(e);
+    if (rec && rec[slot] && rec[slot].key === key) return rec[slot].boxes;
+    let out;
+    if (skipped || !p.raster || !p.raster.mask) out = [];
+    else {
+      out = placeRaster(p.raster, p);
+      const s = p.scale || 1;
+      Object.defineProperty(out, BOX_GRIDS, {
+        value: [{ left: p.ax - p.ox * s, top: p.ay - p.oy * s, size: p.raster.size * s, W: p.raster.W, H: p.raster.H, mask: p.raster.mask, flip: !!p.flip }],
+        enumerable: false,
+      });
+    }
+    if (!rec) { rec = {}; _cache.set(e, rec); }
+    rec[slot] = { key, boxes: out };
+    return out;
+  }
   const out = [];
   const grids = [];
   let any = false, allRaster = true;
@@ -617,14 +657,17 @@ function paletteAlpha(v) {
 }
 const rasterCache = new WeakMap();
 const customSize = v => Math.max(1, Math.min(4, Math.round(v) || 1));
-const EMPTY_RASTER = { rects: [], W: 0, H: 0, size: 1, mask: null };
+const EMPTY_RUNS = new Int32Array(0);
+const emptyRaster = size => ({ W: 0, H: 0, size, mask: null, runs: EMPTY_RUNS, id: 0 });
+let rasterShapeSeq = 0;
 // Exact tight cover for any drawing (R-ART-9 / R-GAMEPLAY-7 / R-ART-ACTORS-13): scan each row
 // into horizontal runs and merge runs with the same [x0, x1] span vertically. Every opaque cell
 // is covered exactly once, every rectangle is 100% opaque (0% transparent area, no overlap), and
 // the cost is O(W*H). There is no rectangle cap and no fallback that would grow boxes over empty
 // space: dense noise drawings keep their exact shape and are queried through the raster grid.
-function runCoverRects(mask, W, H) {
-  const rects = [];
+// Runs are stored flat and scaled in one pass so the cold build allocates no per-rectangle objects.
+function runCoverRects(mask, W, H, size) {
+  const flat = [];
   let active = new Map();
   for (let y = 0; y < H; y++) {
     const next = new Map();
@@ -637,17 +680,21 @@ function runCoverRects(mask, W, H) {
       while (x < W && mask[row + x]) x++;
       const x1 = x - 1;
       const key = x0 * W + x1;
-      let r = active.get(key);
-      if (r) r.y1 = y;
-      else { r = { x0, y0: y, x1, y1: y }; rects.push(r); }
-      next.set(key, r);
+      const slot = active.get(key);
+      if (slot !== undefined) {
+        flat[slot + 3] += size;
+        next.set(key, slot);
+      } else {
+        next.set(key, flat.length);
+        flat.push(x0 * size, y * size, (x1 - x0 + 1) * size, size);
+      }
     }
     active = next;
   }
-  return rects;
+  return flat;
 }
 function rasterShape(sprite, frameIndex, size) {
-  if (!sprite || !Array.isArray(sprite.frames) || !sprite.frames.length) return EMPTY_RASTER;
+  if (!sprite || !Array.isArray(sprite.frames) || !sprite.frames.length) return emptyRaster(size);
   let bySprite = rasterCache.get(sprite);
   if (!bySprite) { bySprite = new Map(); rasterCache.set(sprite, bySprite); }
   const n = sprite.frames.length, fi = Math.max(0, Math.min(n - 1, Math.floor(Number(frameIndex) || 0)));
@@ -656,25 +703,35 @@ function rasterShape(sprite, frameIndex, size) {
   const rows = sprite.frames[fi];
   const pal = sprite.palette || {};
   const H0 = Array.isArray(rows) ? rows.length : 0, W0 = H0 && typeof rows[0] === 'string' ? rows[0].length : 0;
-  if (!W0 || !H0) { const empty = { rects: [], W: 0, H: 0, size, mask: null }; bySprite.set(key, empty); return empty; }
+  if (!W0 || !H0) { const empty = emptyRaster(size); bySprite.set(key, empty); return empty; }
+  // Visibility table for single-code-unit ASCII palette keys (the editor's drawings); rare wider
+  // keys go through the fallback map. '.' and ' ' are always transparent, as before.
+  const vis = new Uint8Array(128);
+  let wide = null;
+  for (const k of Object.keys(pal)) {
+    if (k.length !== 1) continue;
+    const c = k.charCodeAt(0);
+    if (c === 46 || c === 32) continue;
+    const v = paletteAlpha(pal[k]) > 0 ? 1 : 0;
+    if (c < 128) vis[c] = v;
+    else { if (!wide) wide = new Map(); wide.set(k, v); }
+  }
   const mask = new Uint8Array(W0 * H0);
-  const visible = new Map();
   let total = 0;
   for (let y = 0; y < H0; y++) {
     const row = rows[y];
+    if (typeof row !== 'string') continue;
+    const base = y * W0;
     for (let x = 0; x < W0; x++) {
-      const ch = row[x];
-      if (ch === undefined || ch === '.' || ch === ' ') continue;
-      let vis = visible.get(ch);
-      if (vis === undefined) { vis = paletteAlpha(pal[ch]) > 0; visible.set(ch, vis); }
-      if (vis) { mask[y * W0 + x] = 1; total++; }
+      const c = row.charCodeAt(x);
+      if (c === 46 || c === 32) continue;
+      const v = c < 128 ? vis[c] : (wide ? wide.get(row[x]) : 0);
+      if (v) { mask[base + x] = 1; total++; }
     }
   }
-  if (!total) { const empty = { rects: [], W: 0, H: 0, size, mask: null }; bySprite.set(key, empty); return empty; }
-  const rects = runCoverRects(mask, W0, H0).map(r => ({
-    x: r.x0 * size, y: r.y0 * size, w: (r.x1 - r.x0 + 1) * size, h: (r.y1 - r.y0 + 1) * size,
-  }));
-  const shape = { rects, W: W0, H: H0, size, mask };
+  if (!total) { const empty = emptyRaster(size); bySprite.set(key, empty); return empty; }
+  const flat = runCoverRects(mask, W0, H0, size);
+  const shape = { W: W0, H: H0, size, mask, runs: Int32Array.from(flat), id: ++rasterShapeSeq };
   bySprite.set(key, shape);
   return shape;
 }
@@ -783,12 +840,11 @@ export function defineCustomFoeShapes(kind, spec) {
     // A blank / fully transparent frame is still a drawing: return a part with no rectangles so
     // hurt and attack shapes are empty. Returning null here would fall back to the movement box.
     const shape = hidden ? null : rasterShape(sprite, spec.frame(e), size);
-    const rects = shape ? shape.rects : [];
     const ax = Math.round(e.x + e.w / 2);
     const ay = Math.round(spec.air ? e.y + e.h / 2 : e.y + e.h - imgH / 2 + 1);
     const flip = spec.air ? false : (e.dir > 0 === !!sprite.facesLeft);
     const threat = spec.threat ? !!spec.threat(e) : true;
-    const part = { rects, ax, ay, ox: imgW / 2, oy: imgH / 2, flip, scale: 1, threat };
+    const part = { rasterId: shape ? shape.id : 0, rects: null, ax, ay, ox: imgW / 2, oy: imgH / 2, flip, scale: 1, threat };
     if (shape && shape.mask) part.raster = shape;
     return [part];
   });
@@ -829,7 +885,10 @@ function gridHitsRect(g, r, pad) {
   return gridOpaqueIn(g, c0, c1, r0, r1);
 }
 export function pointInBoxes(boxes, x, y, pad = 0) {
-  const grids = boxes && boxes[BOX_GRIDS];
+  // The opaque-mask grid is only exact for pad >= 0 (dilation distributes over the union of the
+  // exact cells). A negative pad shrinks each merged rectangle as a whole, so fall back to the
+  // rectangle list for it (R-ART-11).
+  const grids = pad >= 0 && boxes && boxes[BOX_GRIDS];
   if (grids) {
     for (const g of grids) if (gridPointIn(g, x, y, pad)) return true;
     return false;
@@ -838,7 +897,7 @@ export function pointInBoxes(boxes, x, y, pad = 0) {
   return false;
 }
 export function boxesOverlap(a, b, pad = 0) {
-  const ag = a && a[BOX_GRIDS], bg = b && b[BOX_GRIDS];
+  const ag = pad >= 0 && a && a[BOX_GRIDS], bg = pad >= 0 && b && b[BOX_GRIDS];
   if (ag && bg) {
     if (a.length <= b.length) {
       for (const p of a) for (const g of bg) if (gridHitsRect(g, p, pad)) return true;
