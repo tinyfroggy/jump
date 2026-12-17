@@ -1,7 +1,7 @@
 // The Vesper Regent. The mask and robe take hits, the wings are harmless.
 // Every cast locks its geometry once. The painter reads those same lanes.
 import { play } from '../../core/audio.js';
-import { center, approach } from '../../core/math.js';
+import { center } from '../../core/math.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { registerBoss } from './registry.js';
@@ -18,6 +18,8 @@ const health = 120;
 const clamp = (x, a, b) => Math.max(a, Math.min(x, b));
 
 function enter(s, state) {
+  s.startX = s.x;
+  s.startY = s.y;
   s.state = state;
   s.t = 0;
 }
@@ -26,7 +28,7 @@ function create(world, run, info) {
   const A = arenaOf(world, info);
   const s = {
     name: 'vesper', info, A, x: A.kx, y: A.floorY - 60,
-    active: false, defeated: false, hp: health, max: health, phase: 1,
+    bank: 0, facing: -1, active: false, defeated: false, hp: health, max: health, phase: 1,
     state: 'dormant', time: 0, t: 0, flash: 0, step: 0, move: null,
   };
   s.body = addPart(world, 'vs_regent', s.x, s.y, { boss: s });
@@ -34,7 +36,7 @@ function create(world, run, info) {
 }
 
 registerEnemyKind('vs_regent', {
-  w: 30, h: 66, hp: Infinity, anchored: true,
+  w: 20, h: 42, hp: Infinity, anchored: true,
   init(e) { e.contact = false; },
   update() {},
   render() {},
@@ -74,6 +76,7 @@ function lock(s, pc) {
   s.move = order[s.step++ % order.length];
   s.wind = 0.86 - 0.09 * (s.phase - 1);
   s.from = s.x;
+  s.castY = s.y;
   s.target = clamp(pc.x, left + 12, right - 12);
   s.end = clamp(pc.x + (pc.x < s.x ? -72 : 72), left + 84, right - 84);
   // If the wall blocks the charge, cross back into the arena instead.
@@ -126,7 +129,8 @@ function strike(world, s) {
   let hit = false;
   if (s.move === 'rush') {
     const k = Math.min(1, s.t / s.duration);
-    s.x = s.from + (s.end - s.from) * k * (2 - k);
+    s.x = s.from + (s.end - s.from) * ease(k);
+    s.y = floor - 26 - 8 * k ** 4;
     hit = overlaps(p, s.x - 16, floor - 40, 32, 40);
   } else if (s.move === 'shears') {
     hit = s.lanes.some(x => overlaps(p, x - 8, floor - 210, 16, 210));
@@ -141,6 +145,40 @@ function strike(world, s) {
     enter(s, 'hunt');
     s.move = null;
   }
+}
+
+function ease(k) {
+  return k * k * (3 - 2 * k);
+}
+
+// Commit to a curved pass so crossing under the Regent never flips its path mid-flight.
+function hunt(s, pc) {
+  const { left, right, floorY, kx } = s.A;
+  const duration = 0.82 - 0.1 * s.phase;
+  const k = Math.min(1, s.t / duration);
+  if (s.goalX == null) {
+    const side = Math.sign(pc.x - s.x) || 1;
+    let goal = pc.x - side * 65;
+    if (Math.abs(goal - s.x) < 56) goal = pc.x + side * 66;
+    if (goal < left + 84 || goal > right - 84) goal = pc.x + (pc.x < kx ? 110 : -110);
+    s.goalX = clamp(s.x + clamp(goal - s.x, -154, 154), left + 84, right - 84);
+    s.goalY = clamp(pc.y - 31, floorY - 125, floorY - 38);
+  }
+  s.x = s.startX + (s.goalX - s.startX) * ease(k);
+  s.y = s.startY + (s.goalY - s.startY) * ease(k) - 31 * Math.sin(Math.PI * k) ** 2;
+  if (k === 1) {
+    s.goalX = null;
+    lock(s, pc);
+  }
+}
+
+function gather(s) {
+  const k = Math.min(1, s.t / s.wind);
+  const floor = s.A.floorY;
+  const height = { rush: 26, rain: 98, shears: 84, tide: 31, eclipse: 69 }[s.move];
+  const endY = height ? floor - height : s.castY;
+  const lift = s.move === 'rush' || s.move === 'tide' ? 26 : 13;
+  s.y = s.castY + (endY - s.castY) * ease(k) - lift * Math.sin(Math.PI * k) ** 2;
 }
 
 function update(world, s, dt) {
@@ -159,21 +197,23 @@ function update(world, s, dt) {
     banner(world, 'THE VESPER REGENT', 'Strike the mask. Return the seeds.', 1.7);
     play('portal', { e: s.body });
   }
+  const prevX = s.x;
   if (s.state === 'intro' || s.state === 'molt') {
-    if (s.t >= 1.05) enter(s, 'hunt');
-  } else if (s.state === 'hunt') {
-    const dx = pc.x - s.x;
-    const speed = 105 + 24 * s.phase;
-    const side = Math.sign(dx) || 1;
-    const target = clamp(pc.x - side * 76, s.A.left + 84, s.A.right - 84);
-    s.x = approach(s.x, target, speed * dt);
-    s.y = approach(s.y, clamp(pc.y - 41 + Math.sin(s.time * 4) * 5, s.A.floorY - 160, s.A.floorY - 47), 100 * dt);
-    if (s.t >= 0.82 - 0.1 * s.phase) lock(s, pc);
-  } else if (s.state === 'wind') {
-    if (s.move === 'rush') s.y = approach(s.y, s.A.floorY - 36, 220 * dt);
-    if (s.move === 'rain' || s.move === 'shears') s.y = approach(s.y, s.A.floorY - 92, 120 * dt);
+    const k = Math.min(1, s.t / 1.05);
+    s.y = s.startY + (s.A.floorY - 62 - s.startY) * ease(k) - 33 * Math.sin(Math.PI * k) ** 2;
+    if (k === 1) enter(s, 'hunt');
+  } else if (s.state === 'hunt') hunt(s, pc);
+  else if (s.state === 'wind') {
+    gather(s);
     if (s.t >= s.wind) fire(world, s);
-  } else if (s.state === 'strike') strike(world, s);
+  } else if (s.state === 'strike') {
+    if (s.move !== 'rush') s.y = s.startY - 9 * Math.sin(Math.PI * Math.min(1, s.t / s.duration));
+    strike(world, s);
+  }
+  const velocity = (s.x - prevX) / Math.max(dt, 0.001);
+  const turn = Math.abs(velocity) > 55 ? velocity : pc.x - s.x;
+  s.facing += (clamp(turn / 35, -1, 1) - s.facing) * (1 - Math.exp(-10 * dt));
+  s.bank += (clamp(velocity / 620, -0.54, 0.54) - s.bank) * (1 - Math.exp(-16 * dt));
   place(s.body, s.x, s.y);
 }
 

@@ -17,6 +17,24 @@ function arena() {
   return { sim, world: sim.world, st, impl };
 }
 
+test('Regent banks through a committed arc and keeps the smaller body centered', () => {
+  const { world, st, impl } = arena();
+  const goal = st.goalX;
+  world.player.x = goal < st.x ? st.A.right - 30 : st.A.left + 30;
+  let peak = st.y, bank = 0;
+  while (st.state === 'hunt' && st.t < 1) {
+    impl.update(world, st, 1 / 120);
+    peak = Math.min(peak, st.y);
+    bank = Math.max(bank, Math.abs(st.bank));
+    assert.equal(st.body.x + st.body.w / 2, st.x);
+    assert.equal(st.body.y + st.body.h / 2, st.y);
+  }
+  assert.deepEqual([st.body.w, st.body.h], [20, 42]);
+  assert.equal(st.x, goal);
+  assert.ok(peak < st.y - 15);
+  assert.ok(bank > 0.1);
+});
+
 test('Vesper Regent locks each cast, telegraphs all seven moves and keeps its wing clearance', () => {
   const { world, st, impl } = arena();
   const seen = new Set();
@@ -51,7 +69,7 @@ test('Vesper Regent locks each cast, telegraphs all seven moves and keeps its wi
     }
   }
   assert.deepEqual(seen, new Set(['rain', 'fan', 'bloom', 'tide', 'rush', 'shears', 'eclipse']));
-  assert.equal(vesperSprite(2), vesperSprite(2));
+  assert.equal(vesperSprite('head'), vesperSprite('head'));
 });
 
 test('Vesper Regent rewards deflections, clears the arena and can be fought again', () => {

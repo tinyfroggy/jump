@@ -62,48 +62,62 @@ function wing(fold) {
   });
 }
 
-export function vesperSprite(pose, flash = false) {
-  return bake('regent' + pose + flash, 96, 112, layer => {
-    const lift = pose * 5;
+export function vesperSprite(part, flash = false) {
+  return bake('regent' + part + flash, 96, 112, layer => {
+
     for (const d of [-1, 1]) {
       const x = u => 48 + u * d;
       const poly = (m, ...p) => m.poly(p.map((v, j) => j % 2 ? v : x(v)));
-      layer(silk, m => {
-        poly(m, 0,42, 15,44, 19,68, 28,87, 18,82, 22,97, 11,90, 8,104, 0,94);
-        poly(m, 12,44, 25,53, 26,77, 34,88, 22,80);
-      });
-      layer(glass, m => {
-        poly(m, 0,55, 8,53, 14,68, 13,80, 19,92, 6,85, 0,100);
-        m.line(x(13),47,x(24),64,5).line(x(24),64,x(34),54 - lift,4);
-      });
-      layer(gilt, m => {
-        m.line(x(5),63,x(10),78,2).line(x(10),78,x(17),88,1);
-        m.line(x(16),52,x(24),64,1).oval(x(24),64,3,3);
-        poly(m, 27,60 - lift / 2, 30,48 - lift, 41,39 - lift, 36,55 - lift, 31,59 - lift);
-        for (let i = 0; i < 3; i++) m.line(x(34 + i * 2),51 - lift,x(36 + i * 3),43 - lift + i,1);
-      });
-      layer(glass, m => {
-        poly(m, 3,48, 10,35, 28,31, 21,42, 24,48, 14,54);
-        poly(m, 9,50, 19,48, 24,54, 13,57);
-      });
-      layer(gilt, m => {
-        poly(m, 7,46, 15,37, 29,29, 22,39, 13,40);
-        m.line(x(10),50,x(22),46,1).oval(x(16),44,3,3);
-        // Bifurcated antlers rise above the enamel funeral mask.
-        poly(m, 4,33, 10,19, 21,13, 25,4, 24,17, 15,23, 11,34);
-        poly(m, 8,26, 11,6, 15,19, 19,23);
-      });
-      layer(silk, m => m.oval(x(16),44,1,2));
+      if (part === 'robe') {
+        layer(silk, m => {
+          poly(m, 0,42, 15,44, 19,68, 28,87, 18,82, 22,97, 11,90, 8,104, 0,94);
+          poly(m, 12,44, 25,53, 26,77, 34,88, 22,80);
+        });
+        layer(glass, m => {
+          poly(m, 0,55, 8,53, 14,68, 13,80, 19,92, 6,85, 0,100);
+        });
+        layer(gilt, m => {
+          m.line(x(5),63,x(10),78,2).line(x(10),78,x(17),88,1);
+        });
+      } else if (part === 'arm' && d === 1) {
+        layer(glass, m => {
+          m.line(x(13),47,x(24),64,5).line(x(24),64,x(34),54,4);
+        });
+        layer(gilt, m => {
+          m.line(x(16),52,x(24),64,1).oval(x(24),64,3,3);
+          poly(m, 27,60, 30,48, 41,39, 36,55, 31,59);
+          for (let i = 0; i < 3; i++) m.line(x(34 + i * 2),51,x(36 + i * 3),43 + i,1);
+        });
+      } else if (part === 'head') {
+        layer(gilt, m => {
+          // Bifurcated antlers rise above the enamel funeral mask.
+          poly(m, 4,33, 10,19, 21,13, 25,4, 24,17, 15,23, 11,34);
+          poly(m, 8,26, 11,6, 15,19, 19,23);
+        });
+      } else if (part === 'chest') {
+        layer(glass, m => {
+          poly(m, 3,48, 10,35, 28,31, 21,42, 24,48, 14,54);
+          poly(m, 9,50, 19,48, 24,54, 13,57);
+        });
+        layer(gilt, m => {
+          poly(m, 7,46, 15,37, 29,29, 22,39, 13,40);
+          m.line(x(10),50,x(22),46,1).oval(x(16),44,3,3);
+        });
+        layer(silk, m => m.oval(x(16),44,1,2));
+      }
     }
-    layer(gilt, m => m.poly([34,44, 48,49, 62,44, 57,62, 48,73, 39,62]));
-    layer(glass, m => m.poly([36,47, 48,52, 60,47, 56,60, 48,69, 40,60]));
-    layer(silk, m => m.poly([48,46, 55,55, 48,66, 41,55]));
-    layer(gilt, m => m.poly([48,51, 51,56, 48,62, 45,56]));
-    layer(B3_RAMPS.cloth, m => m.oval(48,34,13,16));
-    layer(B3_RAMPS.bone, m => m.poly([36,23, 48,28, 60,23, 57,39, 48,49, 39,39]));
-    layer(glass, m => m.poly([35,26, 48,32, 61,26, 56,36, 48,42, 40,36]));
-    layer(gilt, m => m.poly([48,3, 52,17, 58,19, 51,29, 48,45, 45,29, 38,19, 44,17]));
-    layer(silk, m => m.oval(48,21,3,6));
+    if (part === 'chest') {
+      layer(gilt, m => m.poly([34,44, 48,49, 62,44, 57,62, 48,73, 39,62]));
+      layer(glass, m => m.poly([36,47, 48,52, 60,47, 56,60, 48,69, 40,60]));
+      layer(silk, m => m.poly([48,46, 55,55, 48,66, 41,55]));
+      layer(gilt, m => m.poly([48,51, 51,56, 48,62, 45,56]));
+    } else if (part === 'head') {
+      layer(B3_RAMPS.cloth, m => m.oval(48,34,13,16));
+      layer(B3_RAMPS.bone, m => m.poly([36,23, 48,28, 60,23, 57,39, 48,49, 39,39]));
+      layer(glass, m => m.poly([35,26, 48,32, 61,26, 56,36, 48,42, 40,36]));
+      layer(gilt, m => m.poly([48,3, 52,17, 58,19, 51,29, 48,45, 45,29, 38,19, 44,17]));
+      layer(silk, m => m.oval(48,21,3,6));
+    }
   }, flash);
 }
 
@@ -219,10 +233,43 @@ export function renderVesper(g, world, s) {
   const k = Math.min(1, s.t / (wind ? s.wind : strike ? s.duration : 1));
   const x = Math.round(s.x), y = Math.round(s.y);
   if (wind || (strike && s.move === 'rush')) lanes(g, s, k);
-  const fold = dying ? 7 : molt ? Math.round(7 * (1 - k)) : strike ? 0
-    : wind ? Math.round(2 + 5 * k) : Math.round(2 + 2 * Math.sin(5 * t));
+  const bank = still ? 0 : s.bank, face = s.facing;
+  const beat = Math.sin(t * 9 + 0.45 * Math.sin(t * 9));
+  const gather = wind ? k * k : strike ? Math.max(0, 1 - k * 4) : 0;
+  const fold = dying ? 7 : molt ? Math.round(7 * (1 - k))
+    : Math.round(2 + beat * 2 + gather * 3);
+  const flash = s.flash > 0 && !ENV_OPTS.reduceFlashes;
   g.save();
   if (dying) g.globalAlpha *= Math.max(0, 1 - k * 1.8);
+  g.translate(x, y);
+  g.scale(0.62, 0.62);
+  g.rotate(bank);
+  drawRegent(g, s, t, k, beat, gather, fold, flash, face, bank);
+  g.restore();
+  if (wind && s.angles.length) {
+    for (const a of s.angles) {
+      const u = Math.cos(a), v = Math.sin(a);
+      const r = 51 - k * 21;
+      cord(g, coral, x + u * r, y + v * r, x + u * (r + 12), y + v * (r + 12));
+      star(g, x + r * u, y + r * v, 2, gold);
+    }
+  }
+  star(g, x, y, wind ? 2 + k * 5 : 2, coral);
+  if (strike && s.move !== 'rush') lanes(g, s, k);
+  if (dying || molt || strike) {
+    const r = 12 + k * (strike ? 47 : 91);
+    for (let i = 0; i < 16; i++) {
+      const a = tau * i / 16 + t * 0.5;
+      const px = x + r * Math.cos(a), py = y + r * Math.sin(a);
+      if (i % 2) star(g, px, py, 3 * (1 - k), jade);
+      else cord(g, gold, px, py, px + Math.sin(a) * 6, py - Math.cos(a) * 6);
+    }
+  }
+}
+
+function drawRegent(g, s, t, k, beat, gather, fold, flash, face, bank) {
+  const wind = s.state === 'wind', strike = s.state === 'strike', dying = s.state === 'dying';
+  const x = 0, y = 0;
   if (s.phase > 1) coronet(g, x, y - 22, t, s.phase);
   for (let i = 0; i < s.phase; i++) orbit(g, x, y - 22, 29 + i * 6, t * (i % 2 ? -1 : 1), i ? teal : brass);
   for (const d of [-1, 1]) {
@@ -236,55 +283,40 @@ export function renderVesper(g, world, s) {
         }
       }
     }
-    put(g, wing(fold), x + d * (9 + (dying ? k * 55 : 0)), y - 8, d < 0, 3, 52);
-    const a = 0.45 * Math.sin(t * 3);
-    for (let j = 0; j < 3; j++) {
-      const px = x + d * (29 + j * 9 + a * j * 4), py = y + 24 - j * 7;
-      cord(g, brass, px, py - 15, px + d * a * 4, py);
-      box(g, jade, px + d * a * 4 - 1, py, 3, 3);
-    }
+    g.save();
+    g.translate(d * (9 + (dying ? k * 55 : 0)), -8);
+    g.rotate(d * (0.41 * beat - 0.18 - gather * 0.42) - bank * 0.5);
+    g.scale(1 - Math.max(0, face * d) * 0.21, 1);
+    put(g, wing(fold), 0, 0, d < 0, 3, 52);
+    g.restore();
   }
-  const pose = strike ? 3 : wind ? Math.round(2 * k) : molt ? 2 : 0;
-  if (strike && s.move === 'rush') {
-    const d = Math.sign(s.end - s.from);
-    for (let i = 1; i <= 3; i++) {
-      g.save();
-      g.globalAlpha *= 0.24 / i;
-      put(g, vesperSprite(3), x - d * 16 * i, y, false, 48, 56);
-      g.restore();
-    }
-  }
-  put(g, vesperSprite(pose, s.flash > 0 && !ENV_OPTS.reduceFlashes), x, y, false, 48, 56);
-  for (const d of [-1, 1]) {
-    cord(g, gold, x + d * 3, y - 21, x + d * 8, y - 24);
-    box(g, milk, x + d * 5, y - 23, 2, 2);
-    if (wind || strike) star(g, x + d * 39, y - 14 - pose * 5, 2 + k * 4, jade);
-  }
-  if (wind && (s.move === 'shears' || s.move === 'eclipse')) {
-    for (const d of [-1, 1]) {
-      const px = x + d * 39, py = y - 14 - pose * 5;
-      orbit(g, px, py, 7 + k * 9, d * t * 3, coral);
-      orbit(g, px, py, 9 + k * 10, -d * t * 3, jade);
-    }
-  }
-  if (wind && s.angles.length) {
-    for (const a of s.angles) {
-      const u = Math.cos(a), v = Math.sin(a);
-      const r = 51 - k * 21;
-      cord(g, coral, x + u * r, y + v * r, x + u * (r + 12), y + v * (r + 12));
-      star(g, x + r * u, y + r * v, 2, gold);
-    }
-  }
-  star(g, x, y, wind ? 2 + k * 5 : 2, coral);
+
+  // The train trails a turn while the mask leads it.
+  g.save();
+  g.rotate(bank * 0.78 + Math.sin(t * 6) * 0.16);
+  put(g, vesperSprite('robe', flash), 0, 0, false, 48, 56);
   g.restore();
-  if (strike && s.move !== 'rush') lanes(g, s, k);
-  if (dying || molt || strike) {
-    const r = 12 + k * (strike ? 47 : 91);
-    for (let i = 0; i < 16; i++) {
-      const a = tau * i / 16 + t * 0.5;
-      const px = x + r * Math.cos(a), py = y + r * Math.sin(a);
-      if (i % 2) star(g, px, py, 3 * (1 - k), jade);
-      else cord(g, gold, px, py, px + Math.sin(a) * 6, py - Math.cos(a) * 6);
+  const lift = gather + (strike ? Math.sin(k * Math.PI) : 0);
+  for (const d of [-1, 1]) {
+    g.save();
+    g.translate(13 * d, -9);
+    g.scale(d, 1);
+    const reach = s.move === 'rush' ? d * Math.sign(s.end - s.from) : 1;
+    g.rotate(0.42 + 0.19 * Math.sin(t * 5 + d) - lift * reach * 1.25);
+    put(g, vesperSprite('arm', flash), 0, 0, false, 61, 47);
+    if (wind || strike) star(g, 26, -5, 2 + k * 4, jade);
+    if (wind && (s.move === 'shears' || s.move === 'eclipse')) {
+      orbit(g, 26, -5, 7 + k * 9, d * t * 3, coral);
+      orbit(g, 26, -5, 9 + k * 10, -d * t * 3, jade);
     }
+    g.restore();
+  }
+  put(g, vesperSprite('chest', flash), 0, 0, false, 48, 56);
+  g.translate(5 * face, 2 * beat + 4 * gather);
+  g.rotate(-bank * 0.6 + face * 0.09);
+  put(g, vesperSprite('head', flash), 0, 0, false, 48, 56);
+  for (const d of [-1, 1]) {
+    cord(g, gold, d * 3, -21, d * 8, -24);
+    box(g, milk, d * 5, -23, 2, 2);
   }
 }
