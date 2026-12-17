@@ -474,6 +474,7 @@ function* botMain(ctx) {
       }
     };
     let wasAir = !p.grounded, prevVy = p.vy;
+    const sl0 = w.sword && w.sword.slash, hit0 = sl0 ? sl0.hit.size : 0;
     const room = run().roomId;
     const want = step.edge;
     for (let i = 0; i < 700; i++) {
@@ -489,6 +490,14 @@ function* botMain(ctx) {
       }
       yield;
       if (run().roomId !== room || run().fade || run().ui) return 'left';
+      // Traversal families are recorded without foes. The 100%-visible hurt shapes let a dash
+      // slash catch a foe it used to miss, and the hit's hitstop/knockback invalidates the rest
+      // of the timed inputs: land and re-plan instead of continuing off the captured trajectory
+      // (a pogo edge pops on its hit on purpose, so only non-pogo families stop here).
+      if (want.a !== NP) {
+        const sl = w.sword && w.sword.slash;
+        if (sl && sl.hit.size > 0 && (sl !== sl0 || sl.hit.size > hit0)) return 'hit';
+      }
       const hs = hookSt();
       if (hs && hs.state === 'latched') latched = true;
       const touched = run().taken.size;

@@ -10,7 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { loadCast, allSheets, sheetFile, sheetBoxes } from '../../tools/works/art/cast.mjs';
 import { lintSheet } from '../../tools/works/art/lint.mjs';
 import { BASELINE } from '../support/art-cast-baseline.mjs';
-import { sheetHurtBoxes } from '../../js/entities/hitboxes.js';
+import { sheetHurtBoxes, sheetDenseHurtBoxes, sheetAttackBoxes, clipAttackRects } from '../../js/entities/hitboxes.js';
+import { MAX_RECTS, MAX_TRANSPARENT } from '../../tools/works/art/fit-hitboxes.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const cast = await loadCast();
@@ -118,21 +119,25 @@ test('art sheets: the cast matches its recorded art baseline and never drifts ba
 
 
 // The shared hurtbox cover: every body frame's hurt rectangles cover the visible body and do
-// not cover transparent space (R-ART-ACTORS-14, owner's rule). Every rectangle is at most 10%
-// transparent cells (the fit uses a 97% opaque density), every opaque pixel at least 2 px from
-// transparency (its 3x3 neighbourhood fully opaque) is covered, the frame's hurtbox union has
-// at most 10% transparent cells, and most opaque pixels stay covered. Shapes hug the visible
-// silhouette (wings, limbs, weapons included), not one enlarged box over empty space.
-test('art sheets: every body frame hurtbox hugs the visible pixels and stays opaque-only (R-ART-ACTORS-14)', () => {
+// not cover transparent space (R-ART-ACTORS-14, R-GAMEPLAY-8, owner's rule). Every rectangle is
+// at most 3% transparent cells (the fit's MAX_TRANSPARENT / 97% opaque density, the same limit
+// the tool enforces), every opaque pixel at least 2 px from transparency (its 3x3 neighbourhood
+// fully opaque) is covered, every opaque pixel of every foe/boss frame is covered (100% cover;
+// R-GAMEPLAY-8), the frame's hurtbox union stays tight, and the rect count stays within the
+// tool's MAX_RECTS bound. Shapes hug the silhouette (wings, limbs, weapons included), not one
+// enlarged box over empty space. The hero keeps its opaque-only >=2 px fit from R-GAMEPLAY-4/5
+// (1 px slivers collapse under its uniform 0.5 px inset), so its coverage floor is unchanged.
+test('art sheets: every body frame hurtbox hugs the visible pixels and stays opaque-only (R-ART-ACTORS-14, R-GAMEPLAY-8)', () => {
   for (const [id, sh] of Object.entries(sheets)) {
     if (!['foe', 'boss', 'hero'].includes(sh.group)) continue;
     for (const [state, count] of Object.entries(sh.states)) {
       for (let i = 0; i < count; i++) {
         const cv = sh.frame(state, i);
         const rects = sheetHurtBoxes(id, state, i);
-        // The hero keeps its opaque-only fit (max 16 parts); foes/bosses use the denser cover
-        // which needs more small rectangles to keep every rectangle <=10% transparent.
-        const maxRects = id === 'hero' || id === 'hero-armed' ? 16 : 80;
+        // The hero keeps its opaque-only fit (max 16 parts); foes/bosses use the tool's
+        // complete dense cover (rect bound = the tool's MAX_RECTS, transparent ceiling = 3%).
+        const heroSheet = id === 'hero' || id === 'hero-armed';
+        const maxRects = heroSheet ? 16 : MAX_RECTS;
         assert.ok(rects.length > 0 && rects.length <= maxRects, `${id}.${state}[${i}]: 1..${maxRects} hurt rectangles (got ${rects.length})`);
         const W = cv.width, H = cv.height;
         for (const r of rects) {
@@ -154,7 +159,7 @@ test('art sheets: every body frame hurtbox hugs the visible pixels and stays opa
             if (mask[y * W + x]) rectOp++;
           }
           const rectTp = (rectArea - rectOp) / rectArea;
-          assert.ok(rectTp <= 0.10 + 1e-9, `${id}.${state}[${i}]: rect ${JSON.stringify(r)} has ${(rectTp * 100).toFixed(1)}% transparent cells (max 10%)`);
+          assert.ok(rectTp <= MAX_TRANSPARENT + 1e-9, `${id}.${state}[${i}]: rect ${JSON.stringify(r)} has ${(rectTp * 100).toFixed(1)}% transparent cells (max ${(MAX_TRANSPARENT * 100).toFixed(0)}%)`);
         }
         let area = 0, interior = 0, interiorCovered = 0;
         for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -170,10 +175,84 @@ test('art sheets: every body frame hurtbox hugs the visible pixels and stays opa
           if (insideRect) interiorCovered++;
         }
         const coverage = covered / opaque, transparency = (area - inside) / area;
-        assert.ok(coverage >= 0.88, `${id}.${state}[${i}]: hurtbox covers ${(coverage * 100).toFixed(1)}% of opaque pixels (min 88%)`);
+        if (heroSheet) {
+          assert.ok(coverage >= 0.88, `${id}.${state}[${i}]: hurtbox covers ${(coverage * 100).toFixed(1)}% of opaque pixels (min 88%)`);
+        } else {
+          // R-GAMEPLAY-8: every visible (opaque) pixel of every built-in foe/boss frame is covered.
+          assert.equal(covered, opaque, `${id}.${state}[${i}]: hurtbox covers every opaque pixel (${covered}/${opaque})`);
+        }
         assert.ok(transparency <= 0.10 + 1e-9, `${id}.${state}[${i}]: hurtbox has ${(transparency * 100).toFixed(1)}% transparent cells inside (max 10%)`);
         assert.equal(interiorCovered, interior, `${id}.${state}[${i}]: every opaque pixel >=2 px from transparency is covered (${interiorCovered}/${interior})`);
       }
     }
   }
+});
+
+
+// R-GAMEPLAY-8 / row 158: attack boxes are derived from the ROUND-3 DENSE PREFIX of the hurt
+// shapes only (never the completion rects that bring the hurt cover to 100%), clipped by the
+// attack rules as before. Every attack rect must stay on drawn pixels, be at most 3% transparent,
+// be contained in the hurt union, and cover exactly the opaque pixels the dense-prefix attack
+// shapes covered (no larger area). This fails if sheetAttackBoxes ever uses the completion rects.
+test('art sheets: enemy attack boxes use the dense prefix only and stay on drawn pixels (R-GAMEPLAY-8)', () => {
+  let attackFrames = 0, attackRects = 0, atkArea = 0, atkOpaque = 0, missingCompletion = 0;
+  for (const [id, sh] of Object.entries(sheets)) {
+    if (!['foe', 'boss'].includes(sh.group)) continue;
+    for (const [state, count] of Object.entries(sh.states)) {
+      for (let i = 0; i < count; i++) {
+        const atk = sheetAttackBoxes(id, state, i);
+        const denseRaw = clipAttackRects(id, state, sheetDenseHurtBoxes(id, state, i));
+        if (!atk.length) {
+          assert.equal(denseRaw.length, 0, `${id}.${state}[${i}]: no attack boxes when the dense attack rules give none`);
+          continue;
+        }
+        assert.ok(denseRaw.length > 0, `${id}.${state}[${i}]: attack boxes exist only when the dense prefix attacks`);
+        const cv = sh.frame(state, i), W = cv.width, H = cv.height;
+        const opaque = (x, y) => !!cv.data[(y * W + x) * 4 + 3];
+        const hurt = sheetHurtBoxes(id, state, i);
+        const hurtCov = new Uint8Array(W * H);
+        for (const r of hurt) for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) hurtCov[y * W + x] = 1;
+        const rawCov = new Uint8Array(W * H), atkCov = new Uint8Array(W * H);
+        for (const r of denseRaw) for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) rawCov[y * W + x] = 1;
+        attackFrames++;
+        for (const r of atk) {
+          attackRects++;
+          assert.ok(Number.isInteger(r.x) && Number.isInteger(r.y) && Number.isInteger(r.w) && Number.isInteger(r.h), `${id}.${state}[${i}]: integer attack rect`);
+          assert.ok(r.w > 0 && r.h > 0 && r.x >= 0 && r.y >= 0 && r.x + r.w <= W && r.y + r.h <= H, `${id}.${state}[${i}]: attack rect inside the frame ${JSON.stringify(r)}`);
+          let op = 0, area = 0;
+          for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
+            area++;
+            if (opaque(x, y)) op++;
+            assert.ok(hurtCov[y * W + x], `${id}.${state}[${i}]: attack cell (${x},${y}) lies outside the hurt shape`);
+            atkCov[y * W + x] = 1;
+          }
+          assert.ok(op > 0, `${id}.${state}[${i}]: attack rect ${JSON.stringify(r)} is on transparent pixels only`);
+          const tp = (area - op) / area;
+          assert.ok(tp <= MAX_TRANSPARENT + 1e-9, `${id}.${state}[${i}]: attack rect ${JSON.stringify(r)} has ${(tp * 100).toFixed(1)}% transparent cells (max ${(MAX_TRANSPARENT * 100).toFixed(0)}%)`);
+          assert.equal(op, area, `${id}.${state}[${i}]: attack rect ${JSON.stringify(r)} covers drawn pixels only (${op}/${area} opaque)`);
+          atkArea += area; atkOpaque += op;
+        }
+        // Opaque pixels covered by the attack boxes must equal the opaque pixels the clipped
+        // dense prefix covered (if the completion rects were used, extra opaque pixels appear).
+        let rawOpaque = 0, atkOpaquePx = 0, overlapOpaque = 0, rawArea = 0, atkAreaPx = 0;
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+          const k = y * W + x;
+          if (rawCov[k]) { rawArea++; if (opaque(x, y)) rawOpaque++; }
+          if (atkCov[k]) { atkAreaPx++; if (opaque(x, y)) atkOpaquePx++; }
+          if (rawCov[k] && atkCov[k] && opaque(x, y)) overlapOpaque++;
+        }
+        assert.equal(atkOpaquePx, rawOpaque, `${id}.${state}[${i}]: attack boxes cover the same opaque pixels as the clipped dense prefix (${atkOpaquePx} vs ${rawOpaque}); completion rects must not be used`);
+        assert.equal(overlapOpaque, rawOpaque, `${id}.${state}[${i}]: attack opaque pixels lie inside the clipped dense prefix`);
+        assert.ok(atkAreaPx <= rawArea, `${id}.${state}[${i}]: attack union area ${atkAreaPx} is no larger than the clipped dense prefix area ${rawArea}`);
+        // Count frames where the attack boxes deliberately miss opaque pixels the completion
+        // rects added (proves attack boxes are not the full hurt cover).
+        let hurtOpaque = 0;
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (opaque(x, y) && hurtCov[y * W + x]) hurtOpaque++;
+        if (atkOpaquePx < hurtOpaque) missingCompletion++;
+      }
+    }
+  }
+  assert.ok(attackFrames > 0 && attackRects > 0, 'the cast has attack shapes');
+  assert.ok(missingCompletion > 0, 'attack boxes exclude completion-only opaque pixels (dense prefix only)');
+  assert.ok((atkArea - atkOpaque) / atkArea <= MAX_TRANSPARENT + 1e-9, `attack boxes overall ${(((atkArea - atkOpaque) / atkArea) * 100).toFixed(2)}% transparent (max ${(MAX_TRANSPARENT * 100).toFixed(0)}%)`);
 });
