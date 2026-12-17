@@ -131,8 +131,14 @@ export function nextAliasHistory(previous, explicit, existing, opts = {}) {
   const continued = toSet(opts && opts.continued);
   // Where this save's renames end: a name that is such an end without being renamed itself was
   // taken over by another drawing in this save (its old entry was deleted or renamed away first).
-  const expEnds = new Set();
-  for (const from of exp.keys()) { const end = follow(exp, from); if (end != null) expEnds.add(end); }
+  // R-ROOMDATA-17: a rename onto a name ends every link to the drawing that name held before,
+  // whatever its pixels: an identical copy renamed onto a freed name is still another drawing.
+  // Only a rename this history already followed (an editor sending its map again) is no takeover.
+  const takenOver = new Set();
+  for (const from of exp.keys()) {
+    const end = follow(exp, from);
+    if (end != null && end !== from && follow(prevRaw, from) !== end) takenOver.add(end);
+  }
   const sameIdentity = (before, after) => {
     if (recreated.has(after)) return false;
     if (continued.has(after) || !prevPrints.has(before)) return true;
@@ -145,11 +151,9 @@ export function nextAliasHistory(previous, explicit, existing, opts = {}) {
     if (before == null) continue;
     let dest = before;
     if (exp.has(before)) dest = follow(exp, before);
-    // R-ROOMDATA-14: another drawing was renamed onto the name in this save (its old entry was
-    // deleted or renamed away first). Only the fingerprint can tell it from a rename this history
-    // already followed, so `continued` (which covers the renamed drawing) does not count here.
-    else if (expEnds.has(before) && !(prevPrints.has(before) && Object.hasOwn(names, before)
-      && entryPrint(names[before]) === prevPrints.get(before))) continue;
+    // R-ROOMDATA-14/-17: another drawing was renamed onto the name in this save (its old entry
+    // was deleted or renamed away first): the links to the old drawing end here.
+    else if (takenOver.has(before)) continue;
     if (dest == null || dest === old) continue;
     if (!sameIdentity(before, dest)) continue; // R-ROOMDATA-14: same name, different drawing
     candidates.set(old, dest);

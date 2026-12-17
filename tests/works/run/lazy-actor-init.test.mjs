@@ -122,7 +122,11 @@ for (const id of REAL_ROOMS) {
   if (info.ents.some(e => e.type === 'enemy' && FOE_KINDS.includes(e.spawn.kind))) roomsWithTargets.push(id);
 }
 
-test('R-PLAY-5: a minified single-file bundle initialises the 8 foes and renders A2 and every room with them', { timeout: 240000 }, async t => {
+// A room is ready in about a second; a machine under heavy load (the full check beside other
+// work) took over 15 s once (R-PLAY-22, re-audit 8). Generous, finite, and the same for every room.
+const ROOM_READY_MS = 60000;
+
+test('R-PLAY-5: a minified single-file bundle initialises the 8 foes and renders A2 and every room with them', { timeout: 600000 }, async t => {
   if (!process.env.PLAYWRIGHT_CORE) { t.skip('PLAYWRIGHT_CORE not set'); return; }
   const esbuild = findEsbuild();
   if (!esbuild) { t.skip('esbuild not found (set JUMP_ESBUILD or install esbuild)'); return; }
@@ -142,7 +146,7 @@ test('R-PLAY-5: a minified single-file bundle initialises the 8 foes and renders
     for (const room of rooms) {
       errors.length = 0;
       await page.goto(`${url}?works=new&noscene&room=${room}`);
-      await page.waitForFunction(r => window.JUMP && window.JUMP.world && window.JUMP.world.works && window.JUMP.world.works.roomId === r, room, { timeout: 15000 });
+      await page.waitForFunction(r => window.JUMP && window.JUMP.world && window.JUMP.world.works && window.JUMP.world.works.roomId === r, room, { timeout: ROOM_READY_MS });
       await page.waitForTimeout(700);
       const state = await page.evaluate(() => {
         const c = document.getElementById('screen');

@@ -711,18 +711,33 @@ export function followRenamesInScenery(scenery, renamed, tileRenamed) {
 
 // The Art editor's Rename button: rename drawing `name` to `n` and every reference in the
 // editor's data, recording the pending renames room art layers follow on save (E4-9, E7-2).
-// `renamed`/`renamedBlocks` are old name -> new name maps since the last save; `gone` holds
-// drawings deleted or renamed since then. Returns { blockMoves, blockStays }.
+// `renamed`/`renamedBlocks` are old name -> new name maps since the last save: the name each
+// drawing was loaded under -> its name now. `gone` holds drawings deleted or renamed since then.
+// Returns { blockMoves, blockStays }.
+// R-ART-24 (r8): a drawing deleted and drawn again under `name` since the last save is a new
+// drawing, not the one loaded as `name`: renaming it records no move of that loaded drawing.
+// A drawing renamed in already carries its loaded name (`from -> name`), so only that entry moves.
 export function renameEditorDrawing(data, name, n, renamed, renamedBlocks, gone) {
   const blockMoves = blockFollowsDrawingRename(data, name, n);
   const blockStays = !blockMoves && isObj(data.blocks) && Object.hasOwn(data.blocks, name);
+  const loadedHere = !(gone && gone.has(name));
   applyDrawingRename(data, name, n);
-  for (const [from, to] of Object.entries(renamed || {})) if (to === name) renamed[from] = n;
-  for (const [from, to] of Object.entries(renamedBlocks || {})) if (to === name) renamedBlocks[from] = n;
-  if (renamed) renamed[name] = n;
-  if (renamedBlocks) { if (!blockStays) renamedBlocks[name] = n; else delete renamedBlocks[name]; }
+  let followed = false, followedBlock = false;
+  for (const [from, to] of Object.entries(renamed || {})) if (to === name) { renamed[from] = n; followed = true; }
+  for (const [from, to] of Object.entries(renamedBlocks || {})) if (to === name) { renamedBlocks[from] = n; followedBlock = true; }
+  if (renamed && !followed && loadedHere) renamed[name] = n;
+  if (renamedBlocks) { if (!blockStays && !followedBlock && loadedHere) renamedBlocks[name] = n; else if (blockStays) delete renamedBlocks[name]; }
   if (gone) { gone.add(name); gone.delete(n); }
   return { blockMoves, blockStays };
+}
+
+// R-ART-23 / R-DEVX-31 (r8): whether renaming `name` to `n` would give `n` to another drawing
+// while the drawing loaded as `n` was renamed away in this same unsaved session (the middle step
+// of a swap through a temporary name, or a takeover). One save's rename map cannot say both
+// "n moved away" and "another drawing moved to n", so the editor saves between the two steps.
+// Renaming a drawing back to the name it was loaded under needs no save.
+export function renameNeedsSaveFirst(renamed, name, n) {
+  return !!renamed && Object.hasOwn(renamed, n) && renamed[n] !== n && renamed[n] !== name;
 }
 
 // Room art layers to save after drawing renames (E4-9): computed from the newest saved scenery
