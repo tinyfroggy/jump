@@ -542,3 +542,117 @@ test('R-ROOMDATA-16: /__dev/names is a GET read, saves return the new generation
     b.del('ren_a'); await sb.saveOk(b, 'second delete of the same drawing');
   } finally { await sb.cleanup(); }
 });
+
+// --- re-audit 8, second batch: swaps in one save, redraw + rename, stale edits of reused names ---
+
+test('R-ART-23 / R-ART-24 (r8): the Art editor records only moves of loaded drawings and saves between the steps of a swap', () => {
+  const data = { sprites: { a: art('#111111'), b: art('#222222') }, blocks: {}, foes: {}, reskins: {}, scenery: {} };
+  const renamed = {}, renamedBlocks = {}, gone = new Set();
+  L.renameEditorDrawing(data, 'a', 'tmp', renamed, renamedBlocks, gone);
+  assert.equal(L.renameNeedsSaveFirst(renamed, 'b', 'a'), true, 'giving a\'s old name to b waits for a save');
+  assert.equal(L.renameNeedsSaveFirst(renamed, 'tmp', 'a'), false, 'renaming a back to its own name does not');
+  assert.equal(L.renameNeedsSaveFirst(renamed, 'b', 'c'), false, 'a fresh name does not');
+  L.renameEditorDrawing(data, 'tmp', 'a', renamed, renamedBlocks, gone);
+  assert.deepEqual(renamed, { a: 'a' }, 'renamed back: no move, and no stray tmp entry');
+
+  // Deleted, drawn again, renamed: the new drawing never moved from the loaded name.
+  const d2 = { sprites: { z: art('#111111') }, blocks: {}, foes: {}, reskins: {}, scenery: {} };
+  const r2 = {}, rb2 = {}, g2 = new Set();
+  delete d2.sprites.z; g2.add('z');
+  d2.sprites.z = art('#654321');
+  L.renameEditorDrawing(d2, 'z', 'w', r2, rb2, g2);
+  assert.deepEqual(r2, {}, 'no z -> w move: the drawing loaded as z was deleted');
+  assert.deepEqual(rb2, {});
+
+  // A drawing renamed twice carries only its loaded name.
+  const d3 = { sprites: { a: art('#111111') }, blocks: {}, foes: {}, reskins: {}, scenery: {} };
+  const r3 = {}, g3 = new Set();
+  L.renameEditorDrawing(d3, 'a', 'b', r3, {}, g3);
+  L.renameEditorDrawing(d3, 'b', 'c', r3, {}, g3);
+  assert.deepEqual(r3, { a: 'c' });
+});
+
+test('R-ART-23 / R-DEVX-31 (r8): a one-save swap map is refused and keeps the history; the swap saved step by step is followed', async () => {
+  const seed = seedData();
+  const sb = await openSandbox(seed);
+  try {
+    await sb.fresh(seed);
+    const g0 = await sb.names();
+    let ed = sb.artEditor(await sb.names()); ed.rename('ren_a', 'ren_z'); await sb.saveOk(ed, 'a -> z');
+    assert.equal(sb.readLog().drawings.ren_a, 'ren_z');
+
+    // An editor page from before this fix sends the swap as one circular map.
+    const old = sb.artEditor(await sb.names());
+    old.rename('ren_z', 'ren_q'); old.rename('ren_b', 'ren_z'); old.rename('ren_q', 'ren_b');
+    const r = await old.save();
+    assert.equal(r.ok, false, 'the circular map is refused');
+    assert.match(sb.errors(r), /swap names in one save.*Reload the editor/);
+    let d = sb.readDisk();
+    assert.deepEqual([colour(d, 'ren_z'), colour(d, 'ren_b')], ['#aabbcc', '#ccbbaa'], 'nothing was saved');
+    assert.equal(sb.readLog().drawings.ren_a, 'ren_z', 'the earlier rename is still in the history');
+
+    // The editor now saves between the steps (art.js does this when renameNeedsSaveFirst says so).
+    ed = sb.artEditor(await sb.names()); ed.rename('ren_z', 'ren_q'); await sb.saveOk(ed, 'z -> q');
+    ed = sb.artEditor(await sb.names()); ed.rename('ren_b', 'ren_z'); await sb.saveOk(ed, 'b -> z');
+    ed = sb.artEditor(await sb.names()); ed.rename('ren_q', 'ren_b'); await sb.saveOk(ed, 'q -> b');
+    d = sb.readDisk();
+    assert.deepEqual([colour(d, 'ren_z'), colour(d, 'ren_b')], ['#ccbbaa', '#aabbcc'], 'swapped');
+    // A Room editor loaded before everything names ren_a: that drawing is at ren_b now.
+    assert.equal((await sb.staleRoomItem('ren_a', 5, g0)).art, 'ren_b', 'with generations: follows to ren_b');
+    assert.equal((await sb.staleRoomItem('ren_a', 6)).art, 'ren_b', 'without: the history follows too');
+  } finally { await sb.cleanup(); }
+});
+
+test('R-ART-24 (r8): delete, draw again and rename in one save never sends the old name to the new drawing', async () => {
+  const seed = seedData();
+  const sb = await openSandbox(seed);
+  try {
+    await sb.fresh(seed);
+    const g0 = await sb.names();
+    let ed = sb.artEditor(await sb.names()); ed.rename('ren_a', 'ren_z'); await sb.saveOk(ed, 'a -> z');
+    ed = sb.artEditor(await sb.names());
+    ed.del('ren_z'); ed.draw('ren_z', '#654321'); ed.rename('ren_z', 'ren_w');
+    await sb.saveOk(ed, 'delete + draw again + rename');
+    const d = sb.readDisk();
+    assert.equal(colour(d, 'ren_w'), '#654321');
+    assert.equal(Object.hasOwn(d.sprites, 'ren_z'), false);
+    assert.equal(Object.values((sb.readLog() || {}).drawings || {}).includes('ren_w'), false, 'no link leads to the new drawing');
+    for (const [gens, x] of [[g0, 5], [null, 6]]) {
+      const res = await sb.staleRoomItem('ren_a', x, gens);
+      assert.equal(res.r.ok, false, `stale ren_a refused (${gens ? 'generations' : 'none'})`);
+      assert.equal((sb.readDisk().scenery.A1.items || []).some(i => i.x === x), false);
+    }
+  } finally { await sb.cleanup(); }
+});
+
+test('R-DEVX-30 / R-GAMEPLAY-15 (r8): stale edits of a reused name are refused; a fresh rename of it after a concurrent edit saves', async () => {
+  const seed = seedData();
+  const sb = await openSandbox(seed);
+  try {
+    for (const withGens of [true, false]) {
+      const label = withGens ? 'generations' : 'none';
+      const gens = async () => (withGens ? sb.names() : null);
+      await sb.fresh(seed);
+      const stale = sb.artEditor(await gens()); // loaded before the rename and the new drawing
+      let ed = sb.artEditor(await gens()); ed.rename('ren_a', 'ren_old'); await sb.saveOk(ed, `${label}: rename`);
+      ed = sb.artEditor(await gens()); ed.draw('ren_a', '#999999'); await sb.saveOk(ed, `${label}: new ren_a`);
+      stale.data.sprites.ren_a.palette.a = '#00ff00';
+      const r = await stale.save();
+      assert.equal(r.ok, false, `${label}: the stale edit of the old ren_a is refused`);
+      assert.match(sb.errors(r), /ren_a.*Reload the editor/);
+      let d = sb.readDisk();
+      assert.equal(colour(d, 'ren_a'), '#999999', `${label}: the new ren_a is kept`);
+      assert.equal(colour(d, 'ren_old'), '#aabbcc', `${label}: the renamed drawing is untouched`);
+
+      if (!withGens) continue; // without generations the name-only history refuses this too (safe)
+      const renamer = sb.artEditor(await gens()); // loaded the new ren_a
+      ed = sb.artEditor(await gens()); ed.data.sprites.ren_a.palette.a = '#888888'; await sb.saveOk(ed, 'concurrent edit');
+      renamer.rename('ren_a', 'ren_c');
+      await sb.saveOk(renamer, 'rename of the edited reused ren_a');
+      d = sb.readDisk();
+      assert.equal(colour(d, 'ren_c'), '#888888', 'the edited drawing moved to ren_c');
+      assert.equal(Object.hasOwn(d.sprites, 'ren_a'), false);
+      assert.equal(colour(d, 'ren_old'), '#aabbcc');
+    }
+  } finally { await sb.cleanup(); }
+});

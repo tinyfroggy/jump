@@ -237,8 +237,11 @@ function supersededRenames(section, map, latest, ours, base, reused, identityChe
   const wasReused = new Set(isObj(reused) && Array.isArray(reused[section]) ? reused[section] : []);
   for (const [old, to] of Object.entries(map)) {
     if (!Object.hasOwn(b, old)) continue;
+    // R-GAMEPLAY-15 (r8): the name-only `reused` list cannot tell whether this editor loaded the
+    // old drawing or the new one; an editor whose generations were checked loaded the drawing
+    // that still lives under `old` (edited since, perhaps), so its rename goes ahead.
     if (Object.hasOwn(l, old) && !sameValue(l[old], b[old])
-      && (wasReused.has(old) || Object.keys(l).some(k => k !== old && sameValue(l[k], b[old])))) {
+      && ((!identityChecked && wasReused.has(old)) || Object.keys(l).some(k => k !== old && sameValue(l[k], b[old])))) {
       out.push({ section, old, new: to });
       continue;
     }
@@ -254,21 +257,48 @@ function supersededRenames(section, map, latest, ours, base, reused, identityChe
   return out;
 }
 
+// R-DEVX-30 (r8): without the editor's generations, an edit in place to a name the history says
+// was renamed away and given to a new drawing (`reused`) may come from an editor that loaded the
+// old drawing: when the saved entry is no longer the one this editor loaded, merging would write
+// the stale edit over the new drawing. Such edits are refused (reload) instead.
+function reusedEditConflicts(section, latest, ours, base, reused) {
+  const out = [];
+  const wasReused = isObj(reused) && Array.isArray(reused[section]) ? reused[section] : [];
+  const l = isObj(latest) && isObj(latest[section]) ? latest[section] : {};
+  const o = isObj(ours) && isObj(ours[section]) ? ours[section] : null;
+  const b = isObj(base) && isObj(base[section]) ? base[section] : {};
+  if (!o) return out;
+  for (const k of wasReused) {
+    if (!Object.hasOwn(b, k) || !Object.hasOwn(l, k) || sameValue(l[k], b[k])) continue;
+    if (!Object.hasOwn(o, k)) continue; // deleted here: the merge keeps the saved drawing anyway
+    if (sameValue(o[k], b[k]) || sameValue(o[k], l[k])) continue; // not edited here, or already the saved one
+    out.push({ section, key: k });
+  }
+  return out;
+}
+
 // Every section of `ours` over `latest`. A section with no base (this editor never loaded it), or
 // one that is not an object/list of entries, is saved whole, as before.
 // opts.renames / opts.renamedBlocks (R-ROOMDATA-7): an Art editor save carrying drawing/block
 // renames, or the server's remembered aliases for a stale save. Each side is brought to the
 // post-rename names before merging: concurrent scenery/foes that reference the old names follow
 // the rename, and a concurrent pixel edit to the old-named drawing merges onto the new name.
-// Returns { sections, conflicts: [{ section, key, kept }], renameConflicts?: [{ section, old, new }] }.
+// Returns { sections, conflicts: [{ section, key, kept }], renameConflicts?: [{ section, old, new }],
+// editConflicts?: [{ section, key }] }.
 export function mergeSections(latest, ours, base, opts = {}) {
   const renames = isObj(opts) && isObj(opts.renames) ? opts.renames : null;
   const renamedBlocks = isObj(opts) && opts.renamedBlocks !== undefined ? opts.renamedBlocks : undefined;
   const drawMap = flattenRenameMap(renames);
   const blockMap = renamedBlocks === undefined ? drawMap : flattenRenameMap(renamedBlocks);
-  if (!Object.keys(drawMap).length && !Object.keys(blockMap).length) return mergePrepared(latest, ours, base);
   const reused = isObj(opts) && isObj(opts.reused) ? opts.reused : null;
   const identityChecked = !!(isObj(opts) && opts.identityChecked);
+  const editConflicts = identityChecked || !reused ? []
+    : [...reusedEditConflicts('sprites', latest, ours, base, reused), ...reusedEditConflicts('blocks', latest, ours, base, reused)];
+  if (!Object.keys(drawMap).length && !Object.keys(blockMap).length) {
+    const plain = mergePrepared(latest, ours, base);
+    if (editConflicts.length) plain.editConflicts = editConflicts;
+    return plain;
+  }
   const renameConflicts = [
     ...supersededRenames('sprites', drawMap, latest, ours, base, reused, identityChecked),
     ...supersededRenames('blocks', blockMap, latest, ours, base, reused, identityChecked),
@@ -291,6 +321,7 @@ export function mergeSections(latest, ours, base, opts = {}) {
   const B = renameSide(base, 'base', base, drawMap, blockMap, recreatedDraw, recreatedBlocks);
   const result = mergePrepared(L, O, B);
   if (renameConflicts.length) result.renameConflicts = renameConflicts;
+  if (editConflicts.length) result.editConflicts = editConflicts;
   return result;
 }
 

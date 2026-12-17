@@ -1183,12 +1183,21 @@ async function boot() {
   $('#drawsearch').addEventListener('input', e => { drawSearch = e.target.value; renderList(); });
   $('#new').onclick = newDialog;
   $('#dup').onclick = () => { if (!name) return; const n = askName(uniqueName(name)); if (n) addSprite(n, JSON.parse(JSON.stringify(spr()))); };
-  $('#rename').onclick = () => {
+  $('#rename').onclick = async () => {
     if (!name) return;
     const n = askName(name); if (!n) return;
     // A block already has that name (E7-2): renaming onto it would land the drawing's
     // same-name block on another block, so choose a different name instead.
     if (data.blocks && Object.hasOwn(data.blocks, n)) return toast(`A block called "${n}" already exists. Choose another name for the drawing.`, 4000);
+    // The name was freed by renaming its drawing away since the last save (a swap through a
+    // temporary name): save that rename first, so other editors can follow both drawings
+    // (R-ART-23, R-DEVX-31).
+    if (L.renameNeedsSaveFirst(renamed, name, n) || L.renameNeedsSaveFirst(renamedBlocks, name, n)) {
+      const from = name;
+      toast(`Saving first: "${n}" was renamed a moment ago, and the game must record that before the name is used again.`, 4000);
+      if (!(await save())) return toast(`Not renamed: the save before it failed (see Checks). "${from}" keeps its name.`, 6000);
+      if (name !== from || !Object.hasOwn(data.sprites, from) || Object.hasOwn(data.sprites, n)) return toast(`Not renamed: the drawings changed while saving. Rename "${from}" again.`, 5000);
+    }
     // Every reference follows (E4-9): foes, reskins, blocks under any name whose art this is,
     // the same-name block itself when it uses this drawing, and scenery already in memory.
     L.renameEditorDrawing(data, name, n, renamed, renamedBlocks, gone);

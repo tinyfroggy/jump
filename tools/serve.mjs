@@ -337,6 +337,20 @@ function renameMapError(label, map) {
     if (!DRAWING_NAME_RE.test(k)) return `${label}: invalid old name '${k}'`;
     if (typeof v !== 'string' || !DRAWING_NAME_RE.test(v)) return `${label}: invalid new name for '${k}'`;
   }
+  // R-ART-23 / R-DEVX-31 (r8): a map whose names go round in a circle (a swap through a temporary
+  // name in one save) cannot be read as a history of renames: every rename in the circle was
+  // dropped, and the log with it. The Art editor saves between the steps of a swap; an editor
+  // page from before that change is asked to reload.
+  for (const k of Object.keys(map)) {
+    const seen = new Set([k]);
+    let cur = map[k];
+    while (cur !== k && Object.hasOwn(map, cur) && map[cur] !== cur) {
+      if (seen.has(cur)) break;
+      seen.add(cur);
+      cur = map[cur];
+    }
+    if (cur === k && map[k] !== k) return `${label}: '${k}' and '${map[k]}' swap names in one save, which cannot be followed. Reload the editor and rename again (it saves between the steps of a swap).`;
+  }
   return null;
 }
 function clientGensError(g) {
@@ -767,6 +781,11 @@ async function devApi(req, res) {
         const errors = merged.identityConflicts.map(c =>
           `${c.label === 'blocks' ? 'Block' : 'Drawing'} '${c.name}' was ${c.why === 'deleted' ? 'deleted' : c.why === 'taken' ? 'renamed, and its name given to another one,' : 'replaced by another one'} in another editor after this editor loaded it: nothing was saved. Reload the editor and make the change again.`);
         return { ok: false, saved: false, errors, identityConflicts: merged.identityConflicts };
+      }
+      if (merged.editConflicts && merged.editConflicts.length) {
+        const errors = merged.editConflicts.map(c =>
+          `${c.section === 'blocks' ? 'Block' : 'Drawing'} '${c.key}' was renamed in another editor and its name given to a new one: this editor's change to it was not saved. Reload the editor and make the change again.`);
+        return { ok: false, saved: false, errors, conflicts: merged.editConflicts };
       }
       if (merged.renameConflicts && merged.renameConflicts.length) {
         const errors = merged.renameConflicts.map(c =>
