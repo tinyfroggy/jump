@@ -23,7 +23,7 @@ function sandbox(data) {
     try { return { ok: true, out: execFileSync(process.execPath, args, { cwd: dir, encoding: 'utf8', stdio: 'pipe' }) }; }
     catch (e) { return { ok: false, out: `${e.stdout}${e.stderr}` }; }
   };
-  return { dir, author: (...a) => node('tools/works/author-works.mjs', ...a), script: (name, body) => { writeFileSync(join(dir, name), body); return node(name); }, done: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, author: (...a) => node('tools/works/author-works.mjs', ...a), script: (name, body) => { writeFileSync(join(dir, name), body); return node(name); }, done: () => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) };
 }
 function oneCell(extra = []) {
   const g = Array.from({ length: CH }, (_, r) => Array.from({ length: CW }, (_, c) => (r === 0 || c === 0 || c === CW - 1 || r >= CH - 2 ? '#' : '.')));

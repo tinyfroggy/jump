@@ -128,7 +128,7 @@ test('tools QA2: personalInCommit flags crafted commits and passes clean ones (D
     assert.equal(r.ok, false, 'missing origin/main fails the step');
     assert.match(r.error || '', /origin\/main/, `names the missing ref: ${JSON.stringify(r)}`);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });
 
@@ -179,7 +179,7 @@ test('tools QA2: pack-windows ships no personal strings in JUMP.html or JUMP-dev
     try {
       execFileSync(process.execPath, ['tools/pack-windows.mjs', 'probe-pack', '--dev', '--esbuild', stub], { cwd: dir, encoding: 'utf8', stdio: 'pipe' });
     } finally {
-      rmSync(stubDir, { recursive: true, force: true });
+      rmSync(stubDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
     }
     const share = join(dir, 'dist/share');
     const built = readdirSync(share).find(n => n.startsWith('JUMP-probe-pack-') && !n.endsWith('.zip'));
@@ -197,6 +197,6 @@ test('tools QA2: pack-windows ships no personal strings in JUMP.html or JUMP-dev
       for (const pat of banned) assert.doesNotMatch(text, pat, `${f} must not contain ${pat}`);
     }
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });

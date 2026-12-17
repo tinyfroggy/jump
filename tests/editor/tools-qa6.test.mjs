@@ -73,7 +73,7 @@ test('tools QA6: dev server answers 400 for %00 paths and mime-types upper-case 
     assert.match((await httpReq(port, '/tools/serve.mjs')).headers['content-type'] || '', /^text\/javascript/, 'lower-case .mjs unchanged');
   } finally {
     srv.kill();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });
 
@@ -176,7 +176,7 @@ test('tools QA6: foes-plan --chek writes nothing, merge-editor-data refuses a se
       assert.equal(readFileSync(planFile, 'utf8'), marked, `foes-plan ${args.join(' ')} wrote nothing (hand edit intact)`);
       noStack(s);
     }
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
   // merge-editor-data: two work files — the second must be named, not ignored.
   const dir2 = mkdtempSync(join(tmpdir(), 'jump-qa6-merge-'));
   try {
@@ -194,7 +194,7 @@ test('tools QA6: foes-plan --chek writes nothing, merge-editor-data refuses a se
     assert.match(s, /unexpected argument/, `merge-editor-data names the extra file:\n${s.slice(0, 400)}`);
     assert.equal(readFileSync(dataFile, 'utf8'), before, 'merge-editor-data wrote nothing');
     noStack(s);
-  } finally { rmSync(dir2, { recursive: true, force: true }); }
+  } finally { rmSync(dir2, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
   // enemy-trap-catalog: --help is not an output path; two outputs are refused.
   const dir3 = mkdtempSync(join(tmpdir(), 'jump-qa6-catalog-'));
   try {
@@ -208,7 +208,7 @@ test('tools QA6: foes-plan --chek writes nothing, merge-editor-data refuses a se
     }
     assert.equal(existsSync(join(dir3, '--help')), false, 'no file literally named --help was created');
     assert.equal(existsSync(join(dir3, 'a.html')), false, 'no catalog page was written');
-  } finally { rmSync(dir3, { recursive: true, force: true }); }
+  } finally { rmSync(dir3, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
   // author-works: an unknown room positional is named before anything is written.
   const dir4 = mkdtempSync(join(tmpdir(), 'jump-qa6-author-'));
   try {
@@ -222,7 +222,7 @@ test('tools QA6: foes-plan --chek writes nothing, merge-editor-data refuses a se
     assert.match(s, /author-works: unknown room "NOPE42"/, `author-works names the room:\n${s.slice(0, 400)}`);
     assert.equal(readFileSync(mapsFile, 'utf8'), beforeMaps, 'author-works wrote no maps for an unknown room');
     noStack(s);
-  } finally { rmSync(dir4, { recursive: true, force: true }); }
+  } finally { rmSync(dir4, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 // D6-1: the gallery menus capture must reach the pause menu and the map.
@@ -290,7 +290,7 @@ test('tools QA6: ping is GET-only and analytics requires application/json (D6-5)
     assert.equal(goodParams.status, 200, 'analytics media-type parameters/case tolerated, like custom');
   } finally {
     srv.kill();
-    rmSync(dir, { recursive: true, force: true });
-    rmSync(work, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });

@@ -42,7 +42,7 @@ test('tools QA2: SIGTERM stops check, kills its suite and removes the temp workt
     // Clean up after a failing (pre-fix) run so the repo is not left with a stale worktree.
     if (tempDir) {
       try { execFileSync('git', ['-C', ROOT, 'worktree', 'remove', '--force', tempDir], { stdio: 'pipe' }); }
-      catch { rmSync(tempDir, { recursive: true, force: true }); try { execFileSync('git', ['-C', ROOT, 'worktree', 'prune'], { stdio: 'pipe' }); } catch { /* already gone */ } }
+      catch { rmSync(tempDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); try { execFileSync('git', ['-C', ROOT, 'worktree', 'prune'], { stdio: 'pipe' }); } catch { /* already gone */ } }
     }
   }
 });
@@ -75,7 +75,7 @@ test('tools QA3: closing stdout (EPIPE) stops check and removes the temp worktre
     if (child.exitCode === null) child.kill('SIGKILL');
     if (tempDir) {
       try { execFileSync('git', ['-C', ROOT, 'worktree', 'remove', '--force', tempDir], { stdio: 'pipe' }); }
-      catch { rmSync(tempDir, { recursive: true, force: true }); try { execFileSync('git', ['-C', ROOT, 'worktree', 'prune'], { stdio: 'pipe' }); } catch { /* already gone */ } }
+      catch { rmSync(tempDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); try { execFileSync('git', ['-C', ROOT, 'worktree', 'prune'], { stdio: 'pipe' }); } catch { /* already gone */ } }
     }
   }
 });

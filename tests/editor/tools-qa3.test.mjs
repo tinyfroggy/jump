@@ -50,7 +50,7 @@ test('tools QA3: tools run when invoked via a symlink or an encoded path (D3-1)'
     assert.notEqual(spoiler.status, 0, 'spoiler-map via symlink attempts its main block');
     assert.match(out(spoiler), /playwright-core not found/, `spoiler-map attempted chromium:\n${out(spoiler).slice(0, 400)}`);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });
 
@@ -189,8 +189,8 @@ test('tools QA3: JUMP_WORK reload refuses version != 1 and analytics rotation ne
     for (const marker of ['AAA111', 'BBB222', 'CCC333']) assert.match(all, new RegExp(marker), `${marker} preserved after rotation`);
   } finally {
     srv.kill();
-    rmSync(work, { recursive: true, force: true });
-    rmSync(sandboxDir, { recursive: true, force: true });
+    rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    rmSync(sandboxDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });
 
@@ -207,7 +207,7 @@ test('tools QA3: the map author refuses custom data with version != 1 (D3-3 sibl
     assert.match(s, /version/, `message names the version:\n${s}`);
     noStack(s);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });
 
@@ -260,7 +260,7 @@ test('tools QA3: pre-push runs the pushed commit\'s checker, and refuses loudly 
     assert.equal(r.status, 1, 'main target blocked');
     assert.match(`${r.stdout}${r.stderr}`, /not allowed/, 'main refusal is named');
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });
 

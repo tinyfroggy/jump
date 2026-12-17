@@ -25,7 +25,7 @@ function personalRepo() {
   const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   const ok = (...a) => { const r = git(...a); assert.equal(r.status, 0, `git ${a.join(' ')}: ${r.stderr}`); return r.stdout.trim(); };
   ok('init', '-q', '-b', 'main'); ok('config', 'user.email', 'qa5@example.invalid'); ok('config', 'user.name', 'QA5');
-  return { dir, git, ok, sha: () => ok('rev-parse', 'HEAD'), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, git, ok, sha: () => ok('rev-parse', 'HEAD'), cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) };
 }
 function sealMain(repo) {
   repo.ok('add', '-A'); repo.ok('commit', '-qm', 'main');
@@ -181,7 +181,7 @@ function packFixture() {
   writeFileSync(stub, "if (process.argv[2] === '--version') { console.log('0.0.0-stub'); process.exit(0); }\nconsole.log('console.log(\"stub-bundle\");');\n");
   const pack = (...a) => spawnSync(process.execPath, ['tools/pack-windows.mjs', ...a, '--esbuild', stub],
     { cwd: repo, encoding: 'utf8', timeout: 60000 });
-  return { dir, repo, git, ok, pack, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, repo, git, ok, pack, cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) };
 }
 
 // D5-1: pack --dev must not follow symlinks out of the extracted tree — the
@@ -279,7 +279,7 @@ test('tools QA5: check validates --pr up front and room-ids rejects 1e3 (D5-15)'
     assert.match(s, /FAIL\s+check commit/, `nonexistent PR named before the suite:\n${s.slice(0, 400)}`);
     assert.doesNotMatch(s, /ok\s+test suite/, 'suite did not run first');
     noStack(s);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
   for (const args of [['--pr', '1e3'], ['--pr=1e3']]) {
     const r = run('tools/works/room-ids.mjs', args, { timeout: 30000 });
     const s = out(r);
@@ -310,7 +310,7 @@ test('tools QA5: check validates --pr up front and room-ids rejects 1e3 (D5-15)'
     assert.doesNotMatch(s, /--branch needs a value/, `detached HEAD does not pass an empty --branch:\n${s.slice(0, 600)}`);
     assert.match(s, /ROOMIDS-ARGV:--head [0-9a-f]{40}( )?\n|ROOMIDS-ARGV:--head [0-9a-f]{40}$/m, `room-ids got the head and no branch flag:\n${s.slice(0, 600)}`);
     assert.match(s, /ok\s+room ids/, `room ids step passes detached:\n${s.slice(0, 600)}`);
-  } finally { rmSync(dir2, { recursive: true, force: true }); }
+  } finally { rmSync(dir2, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 // D5-8: the --jobs range check must actually run (it was inside test(...)).
@@ -396,7 +396,7 @@ test('tools QA5: merge-editor-data rejects unknown flags and writes nothing (D5-
       assert.equal(readFileSync(dataFile, 'utf8'), beforeData, `${flag}: custom-data.js untouched`);
       assert.equal(readFileSync(mapsFile, 'utf8'), beforeMaps, `${flag}: room-maps.js untouched`);
     }
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 // D5-12: a boss gate more than 4 tiles inside its doorway is still its guard
@@ -499,7 +499,7 @@ test('tools QA5: dev API routing accepts absolute-form and percent-encoded paths
     assert.equal(moved.headers.location, '/editor/rooms/');
   } finally {
     srv.kill();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });
 
@@ -536,7 +536,7 @@ test('tools QA5: dev server error cleaning keeps author errors and WORK paths re
     assert.equal(joined.includes(dir), false, 'the checkout path itself is still redacted');
   } finally {
     srv.kill();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
   // JUMP_WORK pointed at a regular file: the log must name the backups folder
   // under a token, not a hollowed-out `/backups`.
@@ -552,8 +552,8 @@ test('tools QA5: dev server error cleaning keeps author errors and WORK paths re
     noStack(log);
   } finally {
     s2.srv.kill();
-    rmSync(dir2, { recursive: true, force: true });
-    rmSync(join(workFile, '..'), { recursive: true, force: true });
+    rmSync(dir2, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    rmSync(join(workFile, '..'), { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });
 
@@ -590,7 +590,7 @@ test('tools QA5: static serving answers special files and read errors honestly (
     assert.equal((await httpReq(port, '/__dev/ping')).status, 200, 'server healthy afterwards');
   } finally {
     srv.kill();
-    rmSync(dir, { recursive: true, force: true });
-    rmSync(outside, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    rmSync(outside, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });

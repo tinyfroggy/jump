@@ -204,7 +204,7 @@ test('S6-7: a tombstone that failed under quota does not let the legacy save res
     assert.equal(run('clear', '1'), 'sremove=false', 'the tombstone is refused under quota (in-session the run already goes no-save)');
     assert.equal(run('reload', '0'), 'status=absent', 'after a same-tab reload the legacy seed does not resurface as a save');
     assert.ok(JSON.parse(readFileSync(lsFile, 'utf8'))['jump.works.v1'].includes('"deaths":9'), 'the legacy slot itself is untouched');
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 test('S6-8: a corrupt record is backed up before it is replaced, and the player is told', () => {

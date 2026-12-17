@@ -195,7 +195,7 @@ function authorSandbox(data) {
     try { execFileSync(process.execPath, ['tools/works/author-works.mjs', '--check'], { cwd: dir, encoding: 'utf8', stdio: 'pipe' }); return { ok: true, out: '' }; }
     catch (e) { return { ok: false, out: `${e.stdout || ''}${e.stderr || ''}` }; }
   };
-  return { run, done: () => rmSync(dir, { recursive: true, force: true }) };
+  return { run, done: () => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) };
 }
 
 test('E4-5/E4-7: the author gate refuses malformed entries and non-list params', () => {

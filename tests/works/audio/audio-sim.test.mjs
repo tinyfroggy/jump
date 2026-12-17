@@ -200,6 +200,6 @@ test('the original modes sound exactly as in the MV-04 baseline (every legacy so
     // music.js (the legacy score) is untouched.
     const music = execFileSync('git', ['show', `${BASELINE}:js/core/music.js`], { cwd: ROOT, encoding: 'utf8' });
     assert.equal(fs.readFileSync(path.join(ROOT, 'js/core/music.js'), 'utf8'), music, 'js/core/music.js differs from the baseline');
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   });
 });

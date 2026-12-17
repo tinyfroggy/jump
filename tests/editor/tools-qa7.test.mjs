@@ -64,8 +64,8 @@ test('tools QA7: same-second tagged JUMP_WORK backups do not overwrite each othe
     assert.ok(contents.some(c => c.includes('"version":2')), 'the unreadable work itself is kept in a backup');
   } finally {
     if (srv) srv.kill();
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-    if (workRoot) rmSync(workRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    if (workRoot) rmSync(workRoot, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });
 
@@ -138,11 +138,11 @@ function makePackRepo() {
     mkdirSync(join(repo, 'tests'), { recursive: true });
     cpSync(join(ROOT, 'tools/pack-windows.mjs'), join(repo, 'tools/pack-windows.mjs'));
     cpSync(join(ROOT, 'tools/works/personal.mjs'), join(repo, 'tools/works/personal.mjs'));
-  } catch (e) { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); throw e; }
+  } catch (e) { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); throw e; }
   const git = (...a) => spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
   const ok = (...a) => { const r = git(...a); assert.equal(r.status, 0, `git ${a.join(' ')}: ${r.stderr}`); return r.stdout.trim(); };
   return { dir, repo, git, ok, commit: () => { ok('add', '-A'); ok('commit', '-qm', 'fixture'); },
-    cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) };
+    cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) };
 }
 // Stand-ins are .mjs files: pack-windows runs a .js/.mjs bundler through node, so they
 // work on Windows too, where a shell script cannot be started.
@@ -151,7 +151,7 @@ function shellStub(dir) {
   writeFileSync(stub, "if (process.argv[2] === '--version') { console.log('0.0.0-stub'); process.exit(0); }\nconsole.log('console.log(\"stub-bundle\");');\n");
   return stub;
 }
-// Windows refuses symlinks without Developer Mode (EPE{ recursive: true, force: true, maxRetries: 10, retryDelay: 100 }): those cases skip, by name.
+// Windows refuses symlinks without Developer Mode (EPE{ recursive: true, force: true, maxRetries: 20, retryDelay: 250 }): those cases skip, by name.
 function linkOrSkip(t, target, path) {
   try { symlinkSync(target, path); return true; }
   catch (e) { if (process.platform !== 'win32') throw e; t.skip(`symlinks unavailable here (${e.code || e.message})`); return false; }
@@ -246,7 +246,7 @@ test('tools QA7: pack refuses imports that reach outside the packed tree (D7-4)'
     for (const f of shareFiles(b.repo)) {
       assert.doesNotMatch(readFileSync(f, 'utf8'), /SECRET_LEXICAL_QA7/, `secret not in ${f}`);
     }
-  } finally { b.cleanup(); rmSync(lexical, { force: true, maxRetries: 10, retryDelay: 100 }); }
+  } finally { b.cleanup(); rmSync(lexical, { force: true }); }
 });
 
 test('tools QA7: pack --dev scrubs personal strings in yaml/xml/csv/toml files too (D7-5)', () => {
@@ -329,7 +329,7 @@ test('tools QA7: sprite checkers report failures as one plain line, no stack or 
     assert.match(s2, /^sprite-check-works: /m, `plain line for an assert failure:\n${s2.slice(0, 400)}`);
     assert.doesNotMatch(s2, new RegExp(dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'no absolute checkout path');
     noStack(s2);
-  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 
   // sprite-sheet with chapter.js missing, then present.
   const dir2 = mkdtempSync(join(tmpdir(), 'jump-qa7-sheet-'));
@@ -349,5 +349,5 @@ test('tools QA7: sprite checkers report failures as one plain line, no stack or 
     cpSync(join(ROOT, 'js/sprites/chapter.js'), join(dir2, 'js/sprites/chapter.js'));
     const good = runSheet();
     assert.equal(good.status, 0, `sheet still builds with both files:\n${out(good).slice(0, 400)}`);
-  } finally { rmSync(dir2, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+  } finally { rmSync(dir2, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });

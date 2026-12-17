@@ -34,7 +34,7 @@ function authorCheck(data) {
       const out = execFileSync(process.execPath, ['tools/works/author-works.mjs', '--check'], { cwd: dir, encoding: 'utf8', stdio: 'pipe' });
       return { ok: true, out };
     } catch (e) { return { ok: false, out: `${e.stdout || ''}${e.stderr || ''}` }; }
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 }
 
 test('E6-7: non-array scenery items are refused by the author gate, not silently dropped (and mergeWork names them)', () => {
