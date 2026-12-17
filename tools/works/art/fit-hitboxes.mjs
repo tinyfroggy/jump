@@ -19,6 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadCast, allArtSheets, ROOT } from './cast.mjs';
+import { clipAttackRects } from '../../../js/entities/hitboxes.js';
 
 export const USAGE = `Usage: node tools/works/art/fit-hitboxes.mjs [--check | --stats] [--help]
 
@@ -84,14 +85,14 @@ export class FitLimitError extends Error {
   }
 }
 
-export function fitDenseRects(mask, W, H, MAXK = MAX_RECTS, MIN_DENSITY = DENSE_MIN_PCT) {
+export function fitDenseParts(mask, W, H, MAXK = MAX_RECTS, MIN_DENSITY = DENSE_MIN_PCT) {
   const rem = mask.slice();
   let total = 0, minX = W, maxX = -1, minY = H, maxY = -1;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (mask[y * W + x]) {
     total++;
     if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
   }
-  if (!total) return [];
+  if (!total) return { rects: [], denseCount: 0 };
   // Interior = opaque pixels whose whole 3x3 neighbourhood is opaque (>=2 px from transparency).
   const interior = new Uint8Array(W * H);
   let interiorLeft = 0;
@@ -173,6 +174,33 @@ export function fitDenseRects(mask, W, H, MAXK = MAX_RECTS, MIN_DENSITY = DENSE_
     if (!best) break;
     take(best);
   }
+  // Keep the round-3 silhouette-extreme 1x1 helper rects in the dense prefix: the round-3 shapes
+  // appended one at each outer side not already reached (so the sprite-vs-hurtbox bbox metric
+  // sees the silhouette bounds). They are opaque pixels already inside the frame mask, so the
+  // dense prefix is exactly the round-3 hurt/attack shape list and the completion phase below
+  // still adds only the remaining opaque pixels.
+  {
+    let mnX = W, mxX = -1, mnY = H, mxY = -1;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (mask[y * W + x]) {
+      if (x < mnX) mnX = x; if (x > mxX) mxX = x; if (y < mnY) mnY = y; if (y > mxY) mxY = y;
+    }
+    const reach = { minX: false, maxX: false, minY: false, maxY: false };
+    for (const r of rects) {
+      if (r.x <= mnX) reach.minX = true;
+      if (r.x + r.w - 1 >= mxX) reach.maxX = true;
+      if (r.y <= mnY) reach.minY = true;
+      if (r.y + r.h - 1 >= mxY) reach.maxY = true;
+    }
+    const addExtreme = (test, pred) => {
+      if (test || rects.length >= MAXK) return;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (mask[y * W + x] && pred(x, y)) { rects.push({ x, y, w: 1, h: 1 }); return; }
+    };
+    addExtreme(reach.minX, x => x === mnX);
+    addExtreme(reach.maxX, x => x === mxX);
+    addExtreme(reach.minY, (x, y) => y === mnY);
+    addExtreme(reach.maxY, (x, y) => y === mxY);
+  }
+  const denseCount = rects.length;
   // Phase 3: complete the cover of every remaining opaque pixel (outline, chains, claws, robe
   // edges, ...) with opaque-only rectangles (100% dense), so no new transparent cell is added to
   // the frame union. Every 1x1 opaque rect is valid, so a rectangle is always available while
@@ -183,7 +211,37 @@ export function fitDenseRects(mask, W, H, MAXK = MAX_RECTS, MIN_DENSITY = DENSE_
     if (!best) throw new Error(`fitDenseRects: cannot cover ${total - covered}/${total} opaque pixels with opaque-only rectangles`);
     take(best);
   }
-  return rects;
+  return { rects, denseCount };
+}
+
+// Complete 100% hurt cover for one frame; the dense prefix is the first denseCount rectangles.
+export function fitDenseRects(mask, W, H, MAXK = MAX_RECTS, MIN_DENSITY = DENSE_MIN_PCT) {
+  return fitDenseParts(mask, W, H, MAXK, MIN_DENSITY).rects;
+}
+
+// Attack shapes are the clipped dense prefix only (never the completion rects). Clipping a dense
+// rect at the core/trailing-cloth boundary can leave it above the 3% transparent ceiling (the
+// round-3 data had six such attack rects); for those, split it into opaque-only row runs inside the
+// clipped rect: every opaque cell the round-3 attack rect covered stays covered, no transparent
+// cell is added, every attack rect is <= 3% transparent and the union area is no larger.
+function normalizeAttackRects(rects, mask, W, H) {
+  const out = [];
+  for (const r of rects) {
+    let area = r.w * r.h, op = 0;
+    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (mask[y * W + x]) op++;
+    if (100 * op >= DENSE_MIN_PCT * area) { out.push({ x: r.x, y: r.y, w: r.w, h: r.h }); continue; }
+    for (let y = r.y; y < r.y + r.h; y++) {
+      let x = r.x;
+      while (x < r.x + r.w) {
+        if (!mask[y * W + x]) { x++; continue; }
+        let x1 = x;
+        while (x1 + 1 < r.x + r.w && mask[y * W + x1 + 1]) x1++;
+        out.push({ x, y, w: x1 - x + 1, h: 1 });
+        x = x1 + 1;
+      }
+    }
+  }
+  return out;
 }
 
 // Opaque-only cover for the hero hurtbox (R-GAMEPLAY-5, R-ART-ACTORS-12): greedy rectangles
@@ -297,7 +355,18 @@ export async function fitAll() {
         // other visible pixel (R-ART-ACTORS-12), and the uniform 0.5 px inset in playerHurtBoxes
         // trims every part so 1 px ink slivers never register a hit (R-GAMEPLAY-4).
         const heroSheet = id === 'hero' || id === 'hero-armed';
-        const rects = heroSheet ? fitOpaqueRects(mask, W, H) : fitDenseRects(mask, W, H);
+        let rects, denseCount, attackStr = '';
+        if (heroSheet) {
+          rects = fitOpaqueRects(mask, W, H);
+          denseCount = rects.length;
+        } else {
+          const shape = fitDenseParts(mask, W, H);
+          rects = shape.rects;
+          denseCount = shape.denseCount;
+          const dense = rects.slice(0, denseCount);
+          const atk = normalizeAttackRects(clipAttackRects(id, state, dense), mask, W, H);
+          attackStr = atk.map(r => `${r.x},${r.y},${r.w},${r.h}`).join(' ');
+        }
         const st = stats(rects, mask, W, H);
         summary.frames++;
         summary.rects += rects.length;
@@ -307,7 +376,7 @@ export async function fitAll() {
         summary.avgTp += st.transparency;
         summary.maxRectTp = Math.max(summary.maxRectTp, st.maxRectTp);
         summary.avgRectTp += st.avgRectTp;
-        list.push(rects.map(r => `${r.x},${r.y},${r.w},${r.h}`).join(' '));
+        list.push(`${denseCount}|${rects.map(r => `${r.x},${r.y},${r.w},${r.h}`).join(' ')}|${attackStr}`);
       }
       out[state] = list;
       summary.states++;
