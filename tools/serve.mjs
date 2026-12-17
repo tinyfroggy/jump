@@ -379,7 +379,10 @@ function clientGensError(g) {
 }
 const plainSection = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 async function mergeSaved(sections, base, renames, renamedBlocks, { gens = null, recreated = null } = {}) {
-  const latest = await readFile(CUSTOM_FILE, 'utf8').then(parseData, () => ({}));
+  // V1-PER-3: remember the exact text merged against, so saveCustom can re-check it at
+  // rename time (an outside writer like the merge CLI may have saved meanwhile).
+  let latestText = null;
+  const latest = await readFile(CUSTOM_FILE, 'utf8').then(t => { latestText = t; return parseData(t); }, () => ({}));
   const api = await loadSaveMerge();
   syncGens(NAME_GENS, latest);
   // R-ROOMDATA-14: every save through here moves the fingerprints on, so a target whose entry in
@@ -389,7 +392,7 @@ async function mergeSaved(sections, base, renames, renamedBlocks, { gens = null,
     drawings: nextAliasHistory(RENAME_ALIASES.drawings, null, plainSection(latest.sprites)),
     blocks: nextAliasHistory(RENAME_ALIASES.blocks, null, plainSection(latest.blocks)),
   });
-  if (base == null) return { sections, conflicts: [], latest };
+  if (base == null) return { sections, conflicts: [], latest, latestText };
   // Remembered aliases let a stale save follow renames already saved (even after a restart);
   // explicit maps from the editor doing the rename are applied too, so another editor stale for
   // an older rename still follows it.
@@ -435,7 +438,7 @@ async function mergeSaved(sections, base, renames, renamedBlocks, { gens = null,
   // R-DEVX-26: names renamed away and then given to a new entry; a stale rename of the old entry
   // must not move the new one.
   const reused = { sprites: [...(RENAME_ALIASES.drawings.reused || [])], blocks: [...(RENAME_ALIASES.blocks.reused || [])] };
-  return { ...api.mergeSections(latest, sections, base, { renames: optsRenames, renamedBlocks: optsBlocks, reused, identityChecked }), latest,
+  return { ...api.mergeSections(latest, sections, base, { renames: optsRenames, renamedBlocks: optsBlocks, reused, identityChecked }), latest, latestText,
     applied: { renames: optsRenames || null, renamedBlocks: optsBlocks === undefined ? (optsRenames || null) : optsBlocks } };
 }
 // PER-6: the custom-data.js / room-maps.js pair is written by two renames, so a crash
@@ -445,10 +448,22 @@ async function mergeSaved(sections, base, renames, renamedBlocks, { gens = null,
 // left alone until the next save stamps both.
 const genOf = t => { const m = /\/\/ jump-generation: ([0-9a-f-]{36})/.exec(t || ''); return m && m[1]; };
 const stampPair = (t, gen) => `${String(t).replace(/\n*$/, '\n')}// jump-generation: ${gen}\n`;
-async function saveCustom(full, check) {
+async function saveCustom(full, check, expectedText = null) {
   const text = dataFile(full);
   const r = await authorInCopy(text, check);
   if (!r.ok || check) return r;
+  // V1-PER-3: re-check the exact data text this save merged against, at rename time. An
+  // outside writer (the merge CLI) may have saved during the author run above; renaming
+  // then would silently clobber its acknowledged work. The caller retries the merge over
+  // the fresh text (merged saves) or fails plainly (whole-data saves).
+  if (expectedText != null) {
+    const nowText = await readFile(CUSTOM_FILE, 'utf8').catch(() => null);
+    if (nowText !== expectedText) {
+      const e = new Error('the editor data changed while this save was being checked (another writer saved meanwhile)');
+      e.code = 'STALE_PAIR';
+      throw e;
+    }
+  }
   const beforeData = await readFile(CUSTOM_FILE, 'utf8').catch(() => null);
   const beforeMaps = await readFile(MAPS_FILE, 'utf8').catch(() => null);
   const gen = randomUUID();
@@ -923,32 +938,57 @@ async function devApi(req, res) {
   if (body && (body.renames !== undefined || body.renamedBlocks !== undefined || body.recreated !== undefined) && (!mergedReq || body.base === undefined || body.base === null))
     return json(res, 400, { ok: false, errors: ['renames requires sections and base'] });
   const run = busy.then(async () => {
-    let full, merged = null;
+    let full, merged = null, r;
     if (mergedReq) {
-      merged = await mergeSaved(body.sections, body.base, body.renames, body.renamedBlocks, {
-        gens: body.base != null && body.gens ? body.gens : null, recreated: Array.isArray(body.recreated) ? body.recreated : null,
-      });
-      if (merged.identityConflicts) {
-        const errors = merged.identityConflicts.map(c =>
-          `${c.label === 'blocks' ? 'Block' : 'Drawing'} '${c.name}' was ${c.why === 'deleted' ? 'deleted' : c.why === 'taken' ? 'renamed, and its name given to another one,' : 'replaced by another one'} in another editor after this editor loaded it: nothing was saved. Reload the editor and make the change again.`);
-        return { ok: false, saved: false, errors, identityConflicts: merged.identityConflicts };
+      // V1-PER-3: merge, check, and rename against the exact text read inside this queue;
+      // if an outside writer (the merge CLI) saved during the author run, merge again
+      // over the fresh text instead of clobbering its acknowledged work.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        merged = await mergeSaved(body.sections, body.base, body.renames, body.renamedBlocks, {
+          gens: body.base != null && body.gens ? body.gens : null, recreated: Array.isArray(body.recreated) ? body.recreated : null,
+        });
+        if (merged.identityConflicts) {
+          const errors = merged.identityConflicts.map(c =>
+            `${c.label === 'blocks' ? 'Block' : 'Drawing'} '${c.name}' was ${c.why === 'deleted' ? 'deleted' : c.why === 'taken' ? 'renamed, and its name given to another one,' : 'replaced by another one'} in another editor after this editor loaded it: nothing was saved. Reload the editor and make the change again.`);
+          return { ok: false, saved: false, errors, identityConflicts: merged.identityConflicts };
+        }
+        if (merged.editConflicts && merged.editConflicts.length) {
+          const errors = merged.editConflicts.map(c =>
+            `${c.section === 'blocks' ? 'Block' : 'Drawing'} '${c.key}' was renamed in another editor and its name given to a new one: this editor's change to it was not saved. Reload the editor and make the change again.`);
+          return { ok: false, saved: false, errors, conflicts: merged.editConflicts };
+        }
+        if (merged.renameConflicts && merged.renameConflicts.length) {
+          const errors = merged.renameConflicts.map(c =>
+            `${c.section === 'blocks' ? 'Block' : 'Drawing'} '${c.old}' was renamed or deleted in another editor: the rename to '${c.new}' was not saved. Reload the newest data and try again.`);
+          return { ok: false, saved: false, errors, conflicts: merged.renameConflicts };
+        }
+        full = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {}, ...merged.latest, ...merged.sections };
+        try {
+          r = await saveCustom(full, !!body.check, merged.latestText ?? null);
+          break;
+        } catch (e) {
+          if (e.code !== 'STALE_PAIR') throw e;
+          if (body.check || attempt === 2) return { ok: false, saved: false, errors: [`${publicError(e)}: nothing was saved; try saving again.`] };
+          // otherwise loop: re-merge over the freshest saved data and try the renames again
+        }
       }
-      if (merged.editConflicts && merged.editConflicts.length) {
-        const errors = merged.editConflicts.map(c =>
-          `${c.section === 'blocks' ? 'Block' : 'Drawing'} '${c.key}' was renamed in another editor and its name given to a new one: this editor's change to it was not saved. Reload the editor and make the change again.`);
-        return { ok: false, saved: false, errors, conflicts: merged.editConflicts };
-      }
-      if (merged.renameConflicts && merged.renameConflicts.length) {
-        const errors = merged.renameConflicts.map(c =>
-          `${c.section === 'blocks' ? 'Block' : 'Drawing'} '${c.old}' was renamed or deleted in another editor: the rename to '${c.new}' was not saved. Reload the newest data and try again.`);
-        return { ok: false, saved: false, errors, conflicts: merged.renameConflicts };
-      }
-      full = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {}, ...merged.latest, ...merged.sections };
     } else {
       full = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {}, ...data };
-      if (!body.check) syncGens(NAME_GENS, await readFile(CUSTOM_FILE, 'utf8').then(parseData, () => ({})));
+      let expectedText = null;
+      if (!body.check) {
+        const nowText = await readFile(CUSTOM_FILE, 'utf8').catch(() => null);
+        expectedText = nowText;
+        let nowData = {};
+        try { nowData = nowText != null ? parseData(nowText) : {}; } catch { nowData = {}; }
+        syncGens(NAME_GENS, nowData);
+      }
+      try {
+        r = await saveCustom(full, !!body.check, expectedText);
+      } catch (e) {
+        if (e.code !== 'STALE_PAIR') throw e;
+        return { ok: false, saved: false, errors: [`${publicError(e)}: nothing was saved; try saving again.`] };
+      }
     }
-    const r = await saveCustom(full, !!body.check);
     if (r.ok && !body.check) {
       const sprites = full.sprites && typeof full.sprites === 'object' && !Array.isArray(full.sprites) ? full.sprites : {};
       const blocks = full.blocks && typeof full.blocks === 'object' && !Array.isArray(full.blocks) ? full.blocks : {};

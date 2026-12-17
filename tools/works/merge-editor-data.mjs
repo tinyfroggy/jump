@@ -124,50 +124,78 @@ const base = parse(beforeData);
 let added;
 try { added = readAdded(readFileSync(file, 'utf8')); } catch (e) { console.error(`Cannot read ${file}: ${e.message}`); process.exit(2); }
 
-const shipped = Object.keys(RECTS).filter(id => !(base.rooms || {})[id]);
+const shippedOf = b => Object.keys(RECTS).filter(id => !((b && b.rooms) || {})[id]);
 let m;
-try { m = mergeWork(base, added, { shipped, takeTheirs: args.includes('--prefer-added') }); }
+try { m = mergeWork(base, added, { shipped: shippedOf(base), takeTheirs: args.includes('--prefer-added') }); }
 catch (e) { console.error(`That work could not be added: ${e.message}. Nothing was changed.`); process.exit(2); }
-for (const n of m.notes) console.log(`- ${n}`);
-if (m.conflicts.length) console.log(`Rooms changed on both sides (${args.includes('--prefer-added') ? 'took the added work' : 'kept the base'}): ${m.conflicts.join(', ')}`);
-if (args.includes('--dry-run')) { console.log('Dry run: nothing written.'); process.exit(0); }
+if (args.includes('--dry-run')) {
+  for (const n of m.notes) console.log(`- ${n}`);
+  if (m.conflicts.length) console.log(`Rooms changed on both sides (${args.includes('--prefer-added') ? 'took the added work' : 'kept the base'}): ${m.conflicts.join(', ')}`);
+  console.log('Dry run: nothing written.');
+  process.exit(0);
+}
 
-const full = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
-for (const k of KEYS) if (k in m.data) full[k] = m.data[k];
-const text = `${HEAD}export default ${JSON.stringify(full, null, 1)};\n`;
 // PER-6: validate (and generate the maps) in a throwaway copy first, as the dev server
 // does, so a failing merge — or a crash during the author run — never leaves half-written
 // live files behind. Only a passing candidate is swapped in, by two renames carrying the
 // server's generation stamp (on failure of the second, both files are put back).
-let mapsText;
-try {
+// V1-PER-3: a live dev server in this copy may save while validation runs (seconds). The
+// data file is re-read immediately before the renames; if it changed since the merge
+// base, the merge is recomputed over the freshest data and validated again (up to 3
+// tries), so neither writer's acknowledged work is ever clobbered by the other's renames.
+const validateInCopy = text => {
   const dir = mkdtempSync(join(tmpdir(), 'jump-merge-'));
   try {
     cpSync(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
     cpSync(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
     writeFileSync(join(dir, 'js/works/custom-data.js'), text);
     execFileSync(process.execPath, [join(dir, 'tools/works/author-works.mjs')], { cwd: dir, stdio: ['ignore', 'ignore', 'pipe'] });
-    mapsText = readFileSync(join(dir, 'js/works/room-maps.js'), 'utf8');
+    return readFileSync(join(dir, 'js/works/room-maps.js'), 'utf8');
   } finally { rmSync(dir, { recursive: true, force: true }); }
-} catch (e) {
-  console.error(String(e.stderr || e.message).trim());
-  console.error('The combined work does not pass the checks, so nothing was changed.');
-  process.exit(1);
-}
-const gen = randomUUID();
-const stamp = t => `${String(t).replace(/\n*$/, '\n')}// jump-generation: ${gen}\n`;
+};
 const putAtomic = (file, content) => {
   const tmp = `${file}.${process.pid}-${randomUUID()}.tmp`;
   try { writeFileSync(tmp, content); renameSync(tmp, file); }
   catch (e) { try { rmSync(tmp, { force: true }); } catch { /* best effort */ } throw e; }
 };
-try {
-  putAtomic(DATA, stamp(text));
-  putAtomic(MAPS, stamp(mapsText));
-} catch (e) {
-  try { putAtomic(DATA, beforeData); } catch { /* best effort */ }
-  try { putAtomic(MAPS, beforeMaps); } catch { /* best effort */ }
-  console.error(`The merged work could not be written (${e.message}), so the files were put back as they were.`);
-  process.exit(1);
+let baseText = beforeData, mapsBaseline = beforeMaps, finalM = m, written = false;
+for (let attempt = 0; attempt < 3 && !written; attempt++) {
+  const baseNow = parse(baseText);
+  try { finalM = mergeWork(baseNow, added, { shipped: shippedOf(baseNow), takeTheirs: args.includes('--prefer-added') }); }
+  catch (e) { console.error(`That work could not be added: ${e.message}. Nothing was changed.`); process.exit(2); }
+  const full = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
+  for (const k of KEYS) if (k in finalM.data) full[k] = finalM.data[k];
+  const text = `${HEAD}export default ${JSON.stringify(full, null, 1)};\n`;
+  let mapsText;
+  try { mapsText = validateInCopy(text); }
+  catch (e) {
+    console.error(String(e.stderr || e.message).trim());
+    console.error('The combined work does not pass the checks, so nothing was changed.');
+    process.exit(1);
+  }
+  const nowText = readFileSync(DATA, 'utf8');
+  if (nowText !== baseText) {
+    if (attempt === 2) {
+      console.error('The editors saved while I was checking, more than once, so nothing was written and no work was lost. Run me again to add your work on top of the newest data.');
+      process.exit(1);
+    }
+    baseText = nowText;
+    mapsBaseline = readFileSync(MAPS, 'utf8');
+    continue;
+  }
+  const gen = randomUUID();
+  const stamp = t => `${String(t).replace(/\n*$/, '\n')}// jump-generation: ${gen}\n`;
+  try {
+    putAtomic(DATA, stamp(text));
+    putAtomic(MAPS, stamp(mapsText));
+    written = true;
+  } catch (e) {
+    try { putAtomic(DATA, baseText); } catch { /* best effort */ }
+    try { putAtomic(MAPS, mapsBaseline); } catch { /* best effort */ }
+    console.error(`The merged work could not be written (${e.message}), so the files were put back as they were.`);
+    process.exit(1);
+  }
 }
+for (const n of finalM.notes) console.log(`- ${n}`);
+if (finalM.conflicts.length) console.log(`Rooms changed on both sides (${args.includes('--prefer-added') ? 'took the added work' : 'kept the base'}): ${finalM.conflicts.join(', ')}`);
 console.log('Merged and checked: js/works/custom-data.js and js/works/room-maps.js are updated. Commit both together.');
