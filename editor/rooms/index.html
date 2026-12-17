@@ -46,7 +46,7 @@
     <a href="../progress/" data-icon="target" title="Which rooms can be reached with which items, and can the game be finished?">Progress</a>
     <button id="help" class="ic" data-icon="help" title="Help and keys">Help</button>
   </header>
-  <main>
+  <main style="grid-template-columns:252px 1fr 340px">
     <aside>
       <div id="tileSide">
         <h2 data-icon="pencil">Tools</h2>
@@ -94,9 +94,10 @@
       </div>
       <h2 data-icon="map">World map</h2>
       <div class="row"><select id="world" title="Which map you are building: the game's own, or a separate map of yours that starts from one room" style="width:100%"></select></div>
-      <canvas id="map" width="270" height="300" style="width:270px;height:300px;image-rendering:pixelated;cursor:grab;background:#08070c;border:1px solid var(--line)"></canvas>
-      <div class="row"><button id="mapFit" data-icon="fit" title="Fit the whole world map on screen">Fit map</button><span class="hint">Wheel zooms, drag empty space pans.</span></div>
-      <div class="hint" id="maphint">Drag your new rooms to move them. Drag a right or bottom edge to resize. Click a room to open it.</div>
+      <canvas id="map" width="320" height="340" style="width:320px;height:340px;image-rendering:pixelated;cursor:grab;background:#08070c;border:1px solid var(--line)"></canvas>
+      <div class="row"><button id="mapFit" data-icon="fit" title="Fit the whole world map on screen">Fit map</button><button id="mapZoomOut" class="ic" data-icon="minus" title="Zoom the world map out">Zoom out</button><button id="mapZoomIn" class="ic" data-icon="plus" title="Zoom the world map in">Zoom in</button></div>
+      <div class="hint" id="mapSel"></div>
+      <div class="hint" id="maphint">Drag your new rooms to move them. Drag a right or bottom edge (the gold grips) to resize. Click a room to open it.</div>
       <div class="hint" style="margin-top:2px"><a href="../progress/" id="progressChip">Progress: checking…</a></div>
       <div id="levelGuideBox" hidden>
         <h2 data-icon="target">Make a level <span class="hint" id="levelGuideCount"></span></h2>
