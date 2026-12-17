@@ -11,6 +11,7 @@ import { TRAP_RULES } from '../../js/works/world/traps.js';
 import { EFFECTS } from '../../js/works/art/astra/library.js';
 import { animErrors } from '../../js/works/custom/art-anim.js';
 import { drawingKeyErrors, isHexColour } from '../../js/works/custom/drawing-check.js';
+import { FIT_MODES, REPEAT_MAX, itemOutsideRoom } from '../../js/works/view/layer-fit.js';
 
 // Malformed editor data (a section of the wrong type, a room that is not an object) is a
 // named error here, never a stack trace: every consumer below guards its section first.
@@ -257,8 +258,27 @@ export function checkArt(R, errors) {
       if (!Number.isFinite(it.x) || !Number.isFinite(it.y)) errors.push(`scenery ${id} #${i + 1}: needs a position`);
       // An item's own fps reaches the frame maths unchecked (E3-4: a string indexed frames[NaN]
       // and threw every frame); the other numeric settings are "must be a number" for the same reason.
-      for (const k of ['fps', 'scale', 'alpha', 'depth', 'repeat'])
+      for (const k of ['fps', 'scale', 'alpha', 'depth', 'repeat', 'repeatY'])
         if (it[k] != null && !Number.isFinite(it[k])) errors.push(`${where}: ${k} must be a number`);
+      // Repeat spacing has one floor everywhere (BGL-7: 0 = only once, otherwise 1..4096 px);
+      // below 1 the editor and the game stamped at different spacings and tiny values flooded
+      // the frame. The fit mode is an enum for the same reason (BGL-2).
+      if (it.fit != null && !FIT_MODES.includes(it.fit)) errors.push(`${where}: fit must be once, stretch, cover or tile`);
+      for (const k of ['repeat', 'repeatY']) {
+        const v = it[k];
+        if (v != null && Number.isFinite(v) && (v < 0 || (v > 0 && v < 1) || v > REPEAT_MAX))
+          errors.push(`${where}: ${k} must be 0 (only once) or between 1 and ${REPEAT_MAX}`);
+      }
+      // A picture that lies entirely outside the room can never be seen or found again in the
+      // editor (BGL-8): judged by its copies (roomRects), so overhang, repeats and room-fitting
+      // pictures stay legal. Only when the picture's size is known (a drawing or effect).
+      if (Number.isFinite(it.x) && Number.isFinite(it.y) && R[id]) {
+        let iw = 0, ih = 0;
+        if (typeof it.effect === 'string' && Object.hasOwn(EFFECTS, it.effect)) { iw = EFFECTS[it.effect].w; ih = EFFECTS[it.effect].h; }
+        else if (typeof it.art === 'string' && art[it.art] && !framesBad(art[it.art].frames)) { iw = art[it.art].frames[0][0].length; ih = art[it.art].frames[0].length; }
+        if (iw && ih && itemOutsideRoom(it, iw, ih, R[id].w * TILE, R[id].h * TILE))
+          errors.push(`${where}: the picture at ${it.x},${it.y} is outside the room — bring it inside or remove it`);
+      }
     });
     // All three look flags are booleans at both gates (E7-7: the preview gate already refused
     // non-boolean hideSky/hideWall, but this gate let "yes"/1 through, so an author-valid

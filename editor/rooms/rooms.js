@@ -13,6 +13,7 @@ import { intakeLights, paintIntakeLight, paintEdgeShadows } from '../../js/works
 import { EFFECTS, effectCanvas } from '../../js/works/art/astra/library.js';
 import { pen } from '../../js/works/art/astra/engraving.js';
 import { roomMid } from '../../js/works/custom/art.js';
+import { roomRects as layerRoomRects, screenRects as layerScreenRects, stampInfo, clampedPos, itemOutsideRoom, normalizeFit, defaultDepthForLayer, MAX_ITEM_STAMPS } from '../../js/works/view/layer-fit.js';
 import { LIKE } from '../../js/works/custom/custom.js';
 import { isHexColour } from '../../js/works/custom/drawing-check.js';
 import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds, clampScreens, screenSize, thumbHash } from './room-preview.js';
@@ -505,7 +506,7 @@ function drawNow() {
   g.fillStyle = '#08070c'; g.fillRect(0, 0, cv.width, cv.height);
   g.imageSmoothingEnabled = false;
   g.setTransform(z, 0, 0, z, view.x * d, view.y * d);
-  if (mode === 'art') { drawArt(g); g.setTransform(1, 0, 0, 1, view.x * d, view.y * d); drawPlayData(g, s); g.setTransform(1, 0, 0, 1, 0, 0); $('#zoomv').textContent = `${Math.round(view.zoom * 100)}%`; return; }
+  if (mode === 'art') { (gameCam ? drawArtGameCam : drawArt)(g); g.setTransform(1, 0, 0, 1, view.x * d, view.y * d); drawPlayData(g, s); g.setTransform(1, 0, 0, 1, 0, 0); $('#zoomv').textContent = `${Math.round(view.zoom * 100)}%`; return; }
   g.drawImage(layer, 0, 0);
   drawJumpGuides(g, { rows: cur.grid, roomId: cur.id, hover, scale: z }); // jump guide arcs (J), tiles mode only
   // outside the room's cells: locked rock
@@ -1492,11 +1493,14 @@ function newRoomDialog() {
     const cv = h('canvas', { width: 240, height: 135, class: 'district-thumb', 'aria-hidden': 'true' });
     paintCover(cv, thumbCanvasFor(like), false); // the tile map at once; the painted room follows
     districtArt(info.district).then(src => { if (src && cv.isConnected) paintCover(cv, src, true); });
-    return h('div', { class: 'district-card', role: 'radio', 'aria-checked': 'false', 'data-district': info.district, tabindex: -1, title: `${info.district} · ${info.name} (${info.desc}) — looks like ${like}`, onclick: () => selectDistrict(info.district) },
+    // BGL-5: the card used to promise the pictured room's whole look. A new room borrows only
+    // its sky, terrain mood and sound from that room; its back wall starts blank to paint in
+    // Art layers. Say exactly that, on the card itself.
+    return h('div', { class: 'district-card', role: 'radio', 'aria-checked': 'false', 'data-district': info.district, tabindex: -1, title: `${info.district} · ${info.name} (${info.desc}) — sky, terrain mood and sound like ${like}; the back wall starts blank`, onclick: () => selectDistrict(info.district) },
       cv,
       h('span', { class: 'd-name' }, `${info.district} · ${info.name}`),
       h('span', { class: 'd-desc' }, info.desc),
-      h('span', { class: 'd-like' }, `looks like ${like}`));
+      h('span', { class: 'd-like' }, `sky, terrain & sound like ${like} — back wall starts blank`));
   });
   function selectDistrict(d, focus = false) {
     district = d;
@@ -1519,7 +1523,7 @@ function newRoomDialog() {
   } }, cards);
   selectDistrict('A');
   dlg.replaceChildren(h('h3', {}, 'New room'),
-    h('div', { class: 'row' }, h('label', {}, 'District:'), h('span', { class: 'hint' }, 'pick the look you want (arrow keys, Enter to continue)')),
+    h('div', { class: 'row' }, h('label', {}, 'District:'), h('span', { class: 'hint' }, 'the pictured room lends its sky, terrain mood and sound — the back wall starts blank (arrow keys, Enter to continue)')),
     pickCards,
     h('div', { class: 'row' }, h('label', {}, 'Name'), name),
     h('div', { class: 'row' }, h('label', {}, 'Width'), w, infoTip('screens (30 tiles each)')),
@@ -1956,6 +1960,7 @@ function setMode(m) {
   $('#tileRight').hidden = m === 'art'; $('#artRight').hidden = m !== 'art';
   location.hash = `room=${cur.id}${m === 'art' ? '&mode=art' : ''}`;
   if (m === 'art') cp.cancelPaste(); // pasting is a Tiles-mode thing; the clipboard is kept
+  if (m !== 'art' && gameCam) { gameCam = false; $('#gameCam')?.classList.remove('on'); }
   drag = null; doorDrag = null; doorGhostAdd = null; if (m !== 'art' && cutting) setCutting(false); renderArt(); draw();
 }
 function pickEffect(key) {
@@ -1974,7 +1979,7 @@ function loadArtMods() {
     try {
       const [rooms, world, grid, env, custom] = await Promise.all([import('../../js/works/art/rooms/index.js'), import('../../js/works/art/astra/world.js'), import('../../js/works/art/grid.js'), import('../../js/env/env.js'), import('../../js/works/custom/custom.js')]);
       custom.CUSTOM.scenery = {}; // the game's copy of the art layers stays out of the preview
-      ART_MODS = { ROOM_ART: rooms.ROOM_ART, room: world.room, richGrid: grid.richGrid, opts: { ...env.ENV_OPTS } };
+      ART_MODS = { ROOM_ART: rooms.ROOM_ART, room: world.room, richGrid: grid.richGrid, opts: { ...env.ENV_OPTS }, bridgeX: world.BRIDGE_X, bridgeY: world.BRIDGE_Y };
     } catch (e) { console.warn('room art preview', e); ART_MODS = { failed: e }; }
     return ART_MODS;
   })();
@@ -1993,9 +1998,9 @@ async function bakeRoomArt(id, gridRows, cols, rows) {
     const out = { id, version: gridRows.map(l => l.join('')).join(''), far: null, wall: null, terrain: null, mid };
     if (st && st.wall && !st.far && st.farPaint) st.far = st.farPaint(); // opaque-wall rooms skip the far plate in game (R5-4); the preview still wants it
     if (st && st.far && st.wall) {
-      out.far = { img: st.far, x: Math.round(mid.x * (1 - st.k)), y: Math.round(mid.y * (1 - st.k)) };
+      out.far = { img: st.far, x: Math.round(mid.x * (1 - st.k)), y: Math.round(mid.y * (1 - st.k)), k: st.k };
       const wall = document.createElement('canvas'); wall.width = w; wall.height = hh;
-      const wg = wall.getContext('2d'); wg.drawImage(st.wall, st.span ? 960 : 0, 0); if (st.span) wg.drawImage(st.span, 0, 2448);
+      const wg = wall.getContext('2d'); wg.drawImage(st.wall, st.span ? ART_MODS.bridgeX : 0, 0); if (st.span) wg.drawImage(st.span, 0, ART_MODS.bridgeY);
       out.wall = wall;
     } else {
       // Not a plain room scene (B6): its whole backdrop, one screen at a time.
@@ -2025,13 +2030,39 @@ function ensureGameArt() {
 function drawItemAt(g, it, ghost) {
   const img = itemImage(it);
   if (!img) return;
-  const k = +it.scale || 1, w = img.width * k, hh = img.height * k, { w: RW } = roomPx();
+  const { w: RW, h: RH } = roomPx();
   g.save();
   g.globalAlpha = (Number.isFinite(it.alpha) ? it.alpha : 1) * (ghost ? .35 : 1);
-  const one = x => { if (it.flip) { g.save(); g.translate(x + w, it.y); g.scale(-1, 1); g.drawImage(img, 0, 0, w, hh); g.restore(); } else g.drawImage(img, x, it.y, w, hh); };
-  const rep = +it.repeat > 0 ? +it.repeat : 0;
-  if (rep) { for (let x = it.x; x > -w; x -= rep) one(x); for (let x = it.x + rep; x < RW; x += rep) one(x); } else one(it.x);
+  // The shared fit geometry (js/works/view/layer-fit.js): the same rects the game draws.
+  for (const r of layerRoomRects(it, img.width, img.height, RW, RH)) {
+    if (it.flip) { g.save(); g.translate(r.x + r.w, r.y); g.scale(-1, 1); g.drawImage(img, 0, 0, r.w, r.h); g.restore(); }
+    else g.drawImage(img, r.x, r.y, r.w, r.h);
+  }
   g.restore();
+}
+// The item's rects in screen space at camera `cam`, for the game-camera preview: drawn with
+// the runtime's own placement maths, so depth/repeat/fit look exactly as they will in play.
+function drawItemOnScreen(g, it, cam) {
+  const img = itemImage(it);
+  if (!img) return;
+  const { w: RW, h: RH } = roomPx();
+  g.save();
+  g.globalAlpha = Number.isFinite(it.alpha) ? it.alpha : 1;
+  for (const r of layerScreenRects(it, img.width, img.height, RW, RH, cam)) {
+    if (it.flip) { g.save(); g.translate(r.x + r.w, r.y); g.scale(-1, 1); g.drawImage(img, 0, 0, r.w, r.h); g.restore(); }
+    else g.drawImage(img, r.x, r.y, r.w, r.h);
+  }
+  g.restore();
+}
+// The cached intake-light / edge-shadow plate for the current room art (built once per room).
+function gameLightPlate(ga, w, hh) {
+  if (!ga.light) {
+    ga.light = h('canvas', { width: w, height: hh });
+    const p = pen(ga.light.getContext('2d'));
+    if (intakeLights[cur.id]) paintIntakeLight(p, { id: cur.id, grid: ga.grid });
+    else paintEdgeShadows(p, ga.grid);
+  }
+  return ga.light;
 }
 function itemImage(it) { return it.effect ? effectCanvas(it) : artCanvas(it.art); }
 function itemLabel(it) { return it.effect ? EFFECTS[it.effect]?.label || it.effect : it.art; }
@@ -2051,22 +2082,36 @@ function drawArt(g) {
     if (grad && grad.addColorStop) { grad.addColorStop(0, top); grad.addColorStop(1, bottom); g.fillStyle = grad; }
     else g.fillStyle = top;
     g.fillRect(0, 0, w, hh);
-  } else if (ga && ga.far) { g.fillStyle = '#0b0d1e'; g.fillRect(0, 0, w, hh); g.drawImage(ga.far.img, ga.far.x, ga.far.y); }
+  } else if (ga && ga.far) {
+    g.fillStyle = '#0b0d1e'; g.fillRect(0, 0, w, hh); g.drawImage(ga.far.img, ga.far.x, ga.far.y);
+    // BGL-3: outside the far plate's centred rect the whole-room composite used to show fake
+    // near-black bands that no game camera ever shows (in play the far plate moves with the
+    // camera and covers the screen). Hatch the uncovered strips and say so, instead of
+    // painting them as if they were the room's colours.
+    const fx = ga.far.x, fy = ga.far.y, fw = ga.far.img.width, fh = ga.far.img.height;
+    if (fx > 0 || fy > 0 || fx + fw < w || fy + fh < hh) {
+      if (!drawArt.hatch) {
+        const p = h('canvas', { width: 9, height: 9 }), pg = p.getContext('2d');
+        pg.strokeStyle = '#7fb8e8'; pg.globalAlpha = .85; pg.lineWidth = 2; pg.beginPath(); pg.moveTo(-2, 9); pg.lineTo(9, -2); pg.moveTo(-1, 11); pg.lineTo(11, -1); pg.stroke();
+        drawArt.hatch = pg.createPattern(p, 'repeat');
+      }
+      g.save(); g.fillStyle = drawArt.hatch;
+      if (fx > 0) g.fillRect(0, 0, fx, hh);
+      if (fx + fw < w) g.fillRect(fx + fw, 0, w - fx - fw, hh);
+      if (fy > 0) g.fillRect(Math.max(0, fx), 0, Math.min(w, fx + fw) - Math.max(0, fx), fy);
+      if (fy + fh < hh) g.fillRect(Math.max(0, fx), fy + fh, Math.min(w, fx + fw) - Math.max(0, fx), hh - fy - fh);
+      g.restore();
+    }
+  }
   else { g.fillStyle = '#14121f'; g.fillRect(0, 0, w, hh); }
   const list = items();
   if (show('vSky')) list.forEach(it => it.layer === 'sky' && drawItemAt(g, it));
   if (ga && ga.wall && !sc.hideWall) g.drawImage(ga.wall, 0, 0);
-  if (ga && (intakeLights[cur.id] ? !sc.hideWall && !sc.hideSky : sc.edgeShadows)) {
-    if (!ga.light) {
-      ga.light = h('canvas', { width: w, height: hh });
-      const p = pen(ga.light.getContext('2d'));
-      if (intakeLights[cur.id]) paintIntakeLight(p, { id: cur.id, grid: ga.grid });
-      else paintEdgeShadows(p, ga.grid);
-    }
-    g.drawImage(ga.light, 0, 0);
-  }
+  if (ga && (intakeLights[cur.id] ? !sc.hideWall && !sc.hideSky : sc.edgeShadows)) g.drawImage(gameLightPlate(ga, w, hh), 0, 0);
   if (show('vBack')) list.forEach(it => it.layer === 'back' && drawItemAt(g, it));
-  if (effectPick && hover && previewPoint && !drag && show('vBack')) {
+  // BGL-9: the placement ghost follows the layer select (lights used to preview/land on Back
+  // whatever layer was picked).
+  if (effectPick && hover && previewPoint && !drag && show(`v${$('#newLayer').value[0].toUpperCase()}${$('#newLayer').value.slice(1)}`)) {
     const img = effectCanvas({ effect: effectPick });
     const [x, y] = roomXY(...previewPoint);
     g.drawImage(img, Math.round(x - img.width / 2), Math.round(y - img.height / 2));
@@ -2087,9 +2132,17 @@ function drawArt(g) {
   for (let r = 0; r <= cur.h; r += CH) { g.moveTo(0, r * T); g.lineTo(w, r * T); }
   g.stroke();
   if (w > 480 || hh > 272) { const m = roomMid(w, hh); g.strokeStyle = '#7fb8e8a0'; g.lineWidth = 2 * px; g.strokeRect(m.x, m.y, 480, 270); g.fillStyle = '#7fb8e8'; g.font = `${12 * px}px monospace`; g.fillText('the screen, camera in the middle', m.x + 4 * px, m.y + 14 * px); }
+  if (ga && ga.far) { g.fillStyle = '#7fb8e8'; g.font = `${11 * px}px monospace`; g.fillText('hatched = the game sky fills this at every camera', 6 * px, hh - 6 * px); }
   g.setLineDash([]);
   const it = list[sel], img = it && itemImage(it);
-  if (img) { const k = +it.scale || 1; g.strokeStyle = '#f2c46d'; g.lineWidth = 2 * px; g.strokeRect(it.x, it.y, img.width * k, img.height * k); }
+  if (img) {
+    const rects = layerRoomRects(it, img.width, img.height, w, hh);
+    if (rects.length) {
+      const bx = Math.max(0, Math.min(...rects.map(r => r.x))), by = Math.max(0, Math.min(...rects.map(r => r.y)));
+      const bx2 = Math.min(w, Math.max(...rects.map(r => r.x + r.w))), by2 = Math.min(hh, Math.max(...rects.map(r => r.y + r.h)));
+      g.strokeStyle = '#f2c46d'; g.lineWidth = 2 * px; g.strokeRect(bx, by, Math.max(0, bx2 - bx), Math.max(0, by2 - by));
+    }
+  }
   if (drag && drag.cut) {
     const b = cutBox(drag);
     g.fillStyle = '#7fe8a420'; g.fillRect(b.x, b.y, b.w, b.h);
@@ -2099,19 +2152,76 @@ function drawArt(g) {
   if (!ga && show('vGame') && baking) { g.fillStyle = '#f2c46d'; g.font = `${14 * px}px monospace`; g.fillText('painting the room art…', 8 * px, 20 * px); }
 }
 
+// BGL-3: the truthful preview. The whole-room view above is for arranging; this shows the
+// actual 480x270 game screen at the camera under the mouse, drawn with the runtime's maths
+// (layerScreenRects + the baked plates sliced as the game slices them), so parallax drift,
+// repeats and fit modes look exactly as they will in play. Esc or the button leaves it.
+let gameCam = false;
+function drawArtGameCam(g) {
+  const { w, h: hh } = roomPx(), sc = data.scenery[cur.id] || {}, show = id => $(`#${id}`).checked;
+  if (show('vGame')) ensureGameArt();
+  const ga = show('vGame') && gameArt && gameArt.id === cur.id && !gameArt.none ? gameArt : null;
+  const [px, py] = previewPoint ? roomXY(...previewPoint) : [w / 2, hh / 2];
+  const cam = { x: Math.min(Math.max(0, px - 240), Math.max(0, w - 480)), y: Math.min(Math.max(0, py - 135), Math.max(0, hh - 270)) };
+  if (!drawArtGameCam.screen) drawArtGameCam.screen = h('canvas', { width: 480, height: 270 });
+  const off = drawArtGameCam.screen, cg = off.getContext('2d');
+  cg.save(); cg.imageSmoothingEnabled = false;
+  if (sc.hideSky) {
+    const okC = isHexColour;
+    const [topRaw, bottomRaw] = Array.isArray(sc.sky) ? sc.sky : [];
+    const top = okC(topRaw) ? topRaw : '#0b0d1e', bottom = okC(bottomRaw) ? bottomRaw : top;
+    const grad = cg.createLinearGradient && cg.createLinearGradient(0, 0, 0, 270);
+    if (grad && grad.addColorStop) { grad.addColorStop(0, top); grad.addColorStop(1, bottom); cg.fillStyle = grad; } else cg.fillStyle = top;
+    cg.fillRect(0, 0, 480, 270);
+  } else if (ga && ga.far) cg.drawImage(ga.far.img, -Math.round(cam.x * (ga.far.k ?? 0)), -Math.round(cam.y * (ga.far.k ?? 0)));
+  else { cg.fillStyle = '#14121f'; cg.fillRect(0, 0, 480, 270); }
+  const list = items();
+  if (show('vSky')) list.forEach(it => it.layer === 'sky' && drawItemOnScreen(cg, it, cam));
+  if (ga && ga.wall && !sc.hideWall) cg.drawImage(ga.wall, -cam.x, -cam.y);
+  if (ga && (intakeLights[cur.id] ? !sc.hideWall && !sc.hideSky : sc.edgeShadows)) cg.drawImage(gameLightPlate(ga, w, hh), -cam.x, -cam.y);
+  if (show('vBack')) list.forEach(it => it.layer === 'back' && drawItemOnScreen(cg, it, cam));
+  if (ga && ga.terrain) cg.drawImage(ga.terrain, -cam.x, -cam.y);
+  if (ga) for (const [k, n] of Object.entries(sc.tiles || {})) { const b = data.blocks[n], img = b && artCanvas(b.art), [c, r] = k.split(',').map(Number); if (img && cur.grid[r] && cur.grid[r][c] === b.base) cg.drawImage(img, c * T - cam.x, r * T - cam.y, T, T); }
+  if (!ga || show('vTiles')) { cg.globalAlpha = ga ? .5 : .55; cg.drawImage(layer, -cam.x, -cam.y); cg.globalAlpha = 1; }
+  if (show('vFront')) list.forEach(it => it.layer === 'front' && drawItemOnScreen(cg, it, cam));
+  const selIt = list[sel], selImg = selIt && itemImage(selIt);
+  if (selImg) {
+    const r = layerScreenRects(selIt, selImg.width, selImg.height, w, hh, cam)[0];
+    if (r) { cg.strokeStyle = '#f2c46d'; cg.lineWidth = 2; cg.strokeRect(r.x, r.y, r.w, r.h); }
+  }
+  cg.restore();
+  const z = view.zoom * devicePixelRatio, px2 = 1 / z;
+  g.save(); g.beginPath(); g.rect(0, 0, w, hh); g.clip();
+  g.fillStyle = 'rgba(3,4,10,0.78)'; g.fillRect(0, 0, w, hh);
+  g.drawImage(off, cam.x, cam.y);
+  g.strokeStyle = '#f2c46d'; g.lineWidth = 2 * px2; g.strokeRect(cam.x, cam.y, 480, 270);
+  g.fillStyle = '#f2c46d'; g.font = `${12 * px2}px monospace`;
+  g.fillText('the game screen here — move the mouse', cam.x + 4 * px2, cam.y + 14 * px2);
+  g.restore();
+  if (!ga && show('vGame') && baking) { g.fillStyle = '#f2c46d'; g.font = `${14 * px2}px monospace`; g.fillText('painting the room art…', 8 * px2, 20 * px2); }
+}
+
 const roomXY = (mx, my) => [(mx - view.x) / view.zoom, (my - view.y) / view.zoom];
 function hitItem(x, y) {
-  const list = items();
+  const list = items(), { w: RW, h: RH } = roomPx();
   for (const layer of ['front', 'back', 'sky']) {
     if (!$(`#v${layer[0].toUpperCase()}${layer.slice(1)}`).checked) continue;
     for (let i = list.length - 1; i >= 0; i--) {
       const it = list[i], img = it.layer === layer && itemImage(it);
       if (!img) continue;
-      const k = +it.scale || 1;
-      if (x >= it.x && y >= it.y && x < it.x + img.width * k && y < it.y + img.height * k) return i;
+      if (layerRoomRects(it, img.width, img.height, RW, RH).some(r => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h)) return i;
     }
   }
   return -1;
+}
+// BGL-8: keep a picture where the editor can find it again (clampedPos in layer-fit.js): a
+// dragged/typed/pasted picture may overhang an edge by less than its own size, never vanish.
+function clampItem(it) {
+  const img = itemImage(it);
+  if (!img) return it;
+  const { w: RW, h: RH } = roomPx();
+  Object.assign(it, clampedPos(it, img.width, img.height, RW, RH));
+  return it;
 }
 function artDown(e, mx, my) {
   const [x, y] = roomXY(mx, my);
@@ -2119,7 +2229,10 @@ function artDown(e, mx, my) {
   if (e.button === 0 && effectPick) {
     snapshot();
     const img = effectCanvas({ effect: effectPick });
-    const it = { effect: effectPick, x: Math.round(x - img.width / 2), y: Math.round(y - img.height / 2), layer: 'back', depth: 1 };
+    // BGL-9: lights land on the layer the select names (default still Back), at that layer's
+    // depth, instead of always on Back.
+    const layerName = $('#newLayer').value;
+    const it = clampItem({ effect: effectPick, x: Math.round(x - img.width / 2), y: Math.round(y - img.height / 2), layer: layerName, depth: defaultDepthForLayer(layerName) });
     scOf(cur.id, true).items.push(it);
     sel = items().length - 1; effectPick = null; setDirty(true); renderArt(); draw(); return;
   }
@@ -2128,7 +2241,12 @@ function artDown(e, mx, my) {
   if (e.button === 0 && artPick && Object.hasOwn(data.sprites, artPick)) {
     const img = artCanvas(artPick), layerName = $('#newLayer').value;
     snapshot();
-    const it = { art: artPick, layer: layerName, x: Math.round(x - img.width / 2), y: Math.round(y - img.height / 2), depth: defaultDepth(layerName) };
+    // BGL-2: a backdrop-sized painting (one screen, 480x270) dropped on the sky or back layer
+    // starts stretched over the whole room, so a beginner's background keeps covering the
+    // room after a resize instead of covering one patch. Other drawings land as drawn.
+    const backdrop = img.width === 480 && img.height === 270 && layerName !== 'front';
+    const it = clampItem({ art: artPick, layer: layerName, x: backdrop ? 0 : Math.round(x - img.width / 2), y: backdrop ? 0 : Math.round(y - img.height / 2), depth: defaultDepth(layerName), ...(backdrop ? { fit: 'stretch' } : {}) });
+    if (backdrop) toast(`"${artPick}" stretched to fill the room — change its fit under Selected if you meant one screen only.`, 4000);
     scOf(cur.id, true).items.push(it);
     sel = items().length - 1; setDirty(true);
     drag = { art: true, dx: x - it.x, dy: y - it.y, moved: false };
@@ -2138,7 +2256,7 @@ function artDown(e, mx, my) {
 }
 function artMove(e, mx, my) {
   previewPoint = [mx, my];
-  if (effectPick && !drag) draw();
+  if ((effectPick || gameCam) && !drag) draw();
   const [x, y] = roomXY(mx, my);
   $('#at').textContent = `${Math.floor(x)}, ${Math.floor(y)} px`;
   const hit = hitItem(x, y);
@@ -2149,6 +2267,7 @@ function artMove(e, mx, my) {
   if (drag && drag.art && items()[sel]) {
     const it = items()[sel], snap = e.shiftKey ? 8 : 1;
     it.x = Math.round((x - drag.dx) / snap) * snap; it.y = Math.round((y - drag.dy) / snap) * snap;
+    clampItem(it);
     drag.moved = true; setDirty(true); renderItemProps(); draw();
   }
 }
@@ -2160,18 +2279,18 @@ function artKey(e, k) {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (k === '0') { fit(); draw(); return; }
   if (k === 'c') { setCutting(!cutting); return; }
-  if (k === 'escape') { sel = -1; artPick = null; effectPick = null; setCutting(false); renderArt(); draw(); return; }
+  if (k === 'escape') { sel = -1; artPick = null; effectPick = null; setCutting(false); if (gameCam) { gameCam = false; $('#gameCam')?.classList.remove('on'); } renderArt(); draw(); return; }
   if (!it) return;
   const arrows = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
-  if (arrows[k]) { e.preventDefault(); snapshot(); const n = e.shiftKey ? 8 : 1; it.x += arrows[k][0] * n; it.y += arrows[k][1] * n; setDirty(true); renderItemProps(); draw(); return; }
+  if (arrows[k]) { e.preventDefault(); snapshot(); const n = e.shiftKey ? 8 : 1; it.x += arrows[k][0] * n; it.y += arrows[k][1] * n; clampItem(it); setDirty(true); renderItemProps(); draw(); return; }
   if (k === 'delete' || k === 'backspace') { e.preventDefault(); delItem(); return; }
   if (k === '[' || k === ']') { order(k === ']' ? 1 : -1); }
 }
-function dupItem() { const list = items(), it = list[sel]; snapshot(); list.splice(sel + 1, 0, { ...it, x: it.x + 8, y: it.y + 8 }); sel++; setDirty(true); renderArt(); draw(); }
+function dupItem() { const list = items(), it = list[sel]; snapshot(); const copy = clampItem({ ...it, x: it.x + 8, y: it.y + 8 }); list.splice(sel + 1, 0, copy); sel++; setDirty(true); renderArt(); draw(); }
 function copyItem() { const it = items()[sel]; if (it) itemClipboard = { ...it }; }
 function pasteItem() {
   if (!itemClipboard) return;
-  const pasted = { ...itemClipboard };
+  const pasted = clampItem({ ...itemClipboard });
   snapshot(); scOf(cur.id, true).items.push(pasted); sel = items().length - 1;
   setDirty(true); renderArt(); draw();
 }
@@ -2323,13 +2442,24 @@ function effectControls(it, spec, change) {
     }, onchange: () => { editing = false; } });
     return h('div', { class: 'effectControl' }, h('label', { for: attrs.id }, attrs['aria-label']), input, output);
   }
+  // BGL-9: a whole-arrangement wash (no colour of its own) can be fitted to this room in one
+  // click, instead of hunting the Size slider for the percentage that happens to match.
+  const isWash = spec.light && !spec.color;
+  const { w: RW, h: RH } = roomPx();
+  const fitScale = Math.max(4, it.scale || 1, isWash ? Math.max(Math.ceil(RW / spec.w), Math.ceil(RH / spec.h)) : 0);
   return [
     h('div', { class: 'effectName' }, spec.label, h('small', {}, spec.w + ' × ' + spec.h)),
     spec.color && live('tint', { type: 'color', id: 'effectTint', 'aria-label': 'Colour', value: it.tint || spec.color }),
     live('alpha', { type: 'range', id: 'effectAlpha', 'aria-label': spec.light ? 'Intensity' : 'Opacity', min: 0, max: 1, step: .01, value: it.alpha ?? 1 }, v => Math.round(v * 100) + '%'),
-    live('scale', { type: 'range', id: 'effectScale', 'aria-label': 'Size', min: .25, max: Math.max(4, it.scale || 1), step: .05, value: it.scale ?? 1 }, v => Math.round(v * 100) + '%'),
+    live('scale', { type: 'range', id: 'effectScale', 'aria-label': 'Size', min: .25, max: fitScale, step: .05, value: it.scale ?? 1 }, v => Math.round(v * 100) + '%'),
     spec.color && h('button', { onclick: () => change('tint', undefined) }, 'Original colour'),
-  ];
+    isWash && h('div', { class: 'row' },
+      h('button', { title: 'Scale the wash so its width matches the room width', onclick: () => change('scale', Math.round((RW / spec.w) * 100) / 100) }, 'Fit width to room'),
+      h('button', { title: 'Scale the wash so its height matches the room height', onclick: () => change('scale', Math.round((RH / spec.h) * 100) / 100) }, 'Fit height to room')),
+    isWash && h('div', { class: 'row' },
+      h('button', { title: 'Stretch the wash over the whole room (it stays stretched after a resize)', onclick: () => change('fit', 'stretch') }, 'Stretch to fill the room'),
+      it.fit === 'stretch' && h('button', { title: 'Back to the wash at its drawn size', onclick: () => change('fit', undefined) }, 'Unstretch')),
+  ].flat().filter(Boolean);
 }
 
 function renderArt() {
@@ -2358,29 +2488,100 @@ function renderArt() {
     sc.hideSky ? h('div', { class: 'row' }, h('label', {}, 'top'), col(0), h('label', { style: 'min-width:0' }, 'bottom'), col(1)) : '',
     h('div', { class: 'row' }, h('label', { style: 'min-width:0' }, h('input', { type: 'checkbox', checked: !!sc.hideWall, onchange: e => setLook('hideWall', e.target.checked || undefined) }), ' hide the painted back wall'),
       infoTip('The tiles (rock, planks) always stay; this only changes the pictures behind them.')));
-  // the list of pictures
-  $('#items').replaceChildren(...(items().length ? items().map((it, i) => h('div', { class: 'brush' + (i === sel ? ' on' : ''), onclick: () => { sel = i; renderArt(); draw(); } },
-    h('span', {}, `${i + 1}. ${itemLabel(it)}`), h('span', { class: 'k' }, `${LAYER_NAME[it.layer] || it.layer}${it.depth !== undefined && it.depth !== 1 ? ` · depth ${it.depth}` : ''}`))) : [h('div', { class: 'hint' }, 'None yet.')]));
+  // the list of pictures (BGL-8: one dragged/typed/pasted outside the room used to vanish
+  // silently — the list now says so and offers the way back in)
+  $('#items').replaceChildren(...(items().length ? items().map((it, i) => {
+    const img = itemImage(it), { w: RW, h: RH } = roomPx();
+    const outside = img && itemOutsideRoom(it, img.width, img.height, RW, RH);
+    return h('div', { class: 'brush' + (i === sel ? ' on' : ''), onclick: () => { sel = i; renderArt(); draw(); } },
+      h('span', {}, `${i + 1}. ${itemLabel(it)}`),
+      outside ? h('span', { class: 'k', title: 'This picture lies outside the room, so it cannot be seen or clicked there.' }, 'outside the room ',
+        h('button', { title: 'Bring it back inside the room', onclick: e => { e.stopPropagation(); snapshot(); clampItem(it); setDirty(true); renderArt(); draw(); } }, 'Bring in')) :
+        h('span', { class: 'k' }, `${LAYER_NAME[it.layer] || it.layer}${it.depth !== undefined && it.depth !== 1 ? ` · depth ${it.depth}` : ''}`));
+  }) : [h('div', { class: 'hint' }, 'None yet.')]));
   renderItemProps();
 }
+// Depth explained by a picture (BGL-2): how far a picture drifts across the screen while the
+// camera walks past it. The moon barely moves, the far hills creep, the room's own wall racing
+// past is 1:1 with the world. The Depth select below names the same three behaviours.
+function depthPicture() {
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (name, attrs = {}) => { const n = document.createElementNS(NS, name); for (const k in attrs) n.setAttribute(k, attrs[k]); return n; };
+  const svg = el('svg', { viewBox: '0 0 210 54', width: '100%', role: 'img', 'aria-label': 'Depth: sky pictures stay put, far pictures drift a little, room pictures move with the camera' });
+  svg.append(el('title', {})); svg.firstChild.textContent = 'Depth: sky stays put, far drifts a little, room moves with you';
+  const drift = (cx, len) => {
+    svg.append(el('line', { x1: cx - len / 2, y1: 34, x2: cx + len / 2, y2: 34, stroke: '#ffca42', 'stroke-width': 1.6 }));
+    svg.append(el('polygon', { points: `${cx - len / 2},34 ${cx - len / 2 + 5},31.5 ${cx - len / 2 + 5},36.5`, fill: '#ffca42' }));
+    svg.append(el('polygon', { points: `${cx + len / 2},34 ${cx + len / 2 - 5},31.5 ${cx + len / 2 - 5},36.5`, fill: '#ffca42' }));
+  };
+  const label = (x, y, text, size = 8) => { const t = el('text', { x, y, 'text-anchor': 'middle', 'font-size': size, fill: '#9aa0b5' }); t.textContent = text; svg.append(t); };
+  for (const x of [70, 140]) svg.append(el('line', { x1: x, y1: 2, x2: x, y2: 42, stroke: '#ffffff2a', 'stroke-width': 1 }));
+  label(35, 9, 'SKY', 7); label(105, 9, 'FAR', 7); label(175, 9, 'ROOM', 7);
+  // Sky: a moon and stars, drifting almost not at all.
+  svg.append(el('circle', { cx: 35, cy: 17, r: 7, fill: '#fffbd5' }));
+  for (const [sx, sy] of [[14, 13], [56, 15], [48, 25], [18, 27]]) svg.append(el('circle', { cx: sx, cy: sy, r: 1.3, fill: '#88fffa' }));
+  drift(35, 12); label(35, 50, 'stays put');
+  // Far: hills creeping slowly.
+  svg.append(el('polygon', { points: '82,30 96,14 108,24 118,16 132,30', fill: '#6f87ad' }));
+  drift(105, 26); label(105, 50, 'drifts a little');
+  // Room: the wall itself, moving with the camera.
+  svg.append(el('rect', { x: 151, y: 12, width: 15, height: 20, fill: '#a06a42' }));
+  svg.append(el('rect', { x: 169, y: 12, width: 15, height: 20, fill: '#8a5a36' }));
+  svg.append(el('rect', { x: 187, y: 12, width: 12, height: 20, fill: '#a06a42' }));
+  drift(175, 46); label(175, 50, 'moves with you');
+  return svg;
+}
+
 function renderItemProps() {
   const it = items()[sel], box = $('#itemProps');
   if (!it) { box.replaceChildren(h('div', { class: 'hint' }, 'Click a picture to change it.')); return; }
+  const img = itemImage(it), { w: RW, h: RH } = roomPx();
   const num = (key, label, step, def, min, max, hint) => h('div', { class: 'row', title: hint }, h('label', {}, label),
-    h('input', { type: 'number', step, min, max, value: it[key] ?? def, onchange: e => { snapshot(); const v = +e.target.value; if (Number.isFinite(v)) it[key] = Math.max(min ?? -1e6, Math.min(max ?? 1e6, v)); setDirty(true); renderArt(); draw(); } }));
+    h('input', { type: 'number', step, min, max, value: it[key] ?? def, onchange: e => {
+      snapshot(); const v = +e.target.value;
+      if (Number.isFinite(v)) {
+        let val = Math.max(min ?? -1e6, Math.min(max ?? 1e6, v));
+        // BGL-7: one repeat floor everywhere — a typed 0.5 becomes 1 px, never a flood.
+        if ((key === 'repeat' || key === 'repeatY') && val > 0 && val < 1) val = 1;
+        it[key] = val;
+        if (key === 'x' || key === 'y') clampItem(it);
+      }
+      setDirty(true); renderArt(); draw();
+    } }));
   const change = (k, v) => { snapshot(); if (v === undefined) delete it[k]; else it[k] = v; setDirty(true); renderArt(); draw(); };
   const depth = it.depth ?? defaultDepth(it.layer);
   const spec = Object.hasOwn(EFFECTS, it.effect) && EFFECTS[it.effect];
+  const fit = normalizeFit(it), fitsRoom = fit === 'stretch' || fit === 'cover';
+  const stamps = img ? stampInfo(it, img.width, img.height, RW, RH) : { count: 1, capped: false };
+  const FIT_LABELS = [['once', 'As drawn (one place)'], ['stretch', 'Stretch to fill the room'], ['cover', 'Cover the room (crop)'], ['tile', 'Tile across the whole room']];
+  // BGL-9: changing layer keeps the picture's drift behaviour unless it was only the old
+  // layer's default — then it takes the new layer's, so a sky picture moved to Front stops
+  // floating like a sky picture.
+  const changeLayer = v => {
+    if (v === it.layer) return;
+    snapshot();
+    const oldDef = defaultDepth(it.layer);
+    it.layer = v;
+    if ((it.depth ?? oldDef) === oldDef) { const nd = defaultDepthForLayer(v); if (nd === 1) delete it.depth; else it.depth = nd; }
+    setDirty(true); renderArt(); draw();
+  };
   box.replaceChildren(...[
     spec ? effectControls(it, spec, change) : h('div', { class: 'row' }, h('label', {}, 'Drawing'), h('select', { onchange: e => change('art', e.target.value) }, Object.keys(data.sprites).sort().map(n => h('option', { value: n, selected: n === it.art }, n)))),
-    h('div', { class: 'row' }, h('label', {}, 'Layer'), h('select', { onchange: e => change('layer', e.target.value) }, LAYERS.map(l => h('option', { value: l, selected: l === it.layer }, LAYER_NAME[l])))),
-    num('x', 'x', 1, 0), num('y', 'y', 1, 0),
-    !spec && num('scale', 'Size', 0.5, 1, 0.25, 16, 'How many times bigger: 1 = as drawn, 2 = twice as big'),
+    h('div', { class: 'row' }, h('label', {}, 'Layer'), h('select', { onchange: e => changeLayer(e.target.value) }, LAYERS.map(l => h('option', { value: l, selected: l === it.layer }, LAYER_NAME[l])))),
+    !spec && h('div', { class: 'row', title: 'How the picture fills the room. Stretch and Cover (and Tile) keep filling it after any resize; As drawn keeps the size you place it at.' }, h('label', {}, 'Fit'), h('select', { onchange: e => change('fit', e.target.value === 'once' ? undefined : e.target.value) },
+      FIT_LABELS.map(([v, label]) => h('option', { value: v, selected: v === fit }, label)))),
+    fitsRoom ? h('div', { class: 'hint' }, 'Fills the whole room — its place and size come from the fit, at any room size and every camera.') : num('x', fit === 'tile' ? 'tile from x' : 'x', 1, 0),
+    !fitsRoom && num('y', fit === 'tile' ? 'tile from y' : 'y', 1, 0),
+    !spec && fit !== 'stretch' && num('scale', fit === 'cover' ? 'Size (zoom)' : 'Size', 0.5, 1, 0.25, 16, 'How many times bigger: 1 = as drawn, 2 = twice as big'),
     h('div', { class: 'row', title: 'How the picture moves when the camera moves: 0 stays put on the screen, 1 moves with the room' }, h('label', {}, 'Depth'), h('select', { onchange: e => change('depth', +e.target.value) },
       ...(DEPTHS.some(([d]) => d === depth) ? [] : [h('option', { value: depth, selected: true }, `${depth}`)]),
       DEPTHS.map(([d, label]) => h('option', { value: d, selected: d === depth }, `${d}: ${label}`)))),
+    h('div', { class: 'row', title: 'Depth, as a picture: how far the picture drifts while the camera walks past' }, depthPicture()),
     !spec && num('alpha', 'See-through', 0.1, 1, 0, 1, '1 = solid, 0.5 = half see-through, 0 = invisible'),
-    num('repeat', 'Repeat every', 8, 0, 0, 4096, 'Repeat the picture sideways every this many pixels (0 = only once). Good for skylines and fences.'),
+    fit === 'once' && num('repeat', 'Repeat sideways', 8, 0, 0, 4096, 'Repeat the picture sideways every this many pixels (0 = only once, at least 1). Good for skylines and fences.'),
+    fit === 'once' && num('repeatY', 'Repeat down', 8, 0, 0, 4096, 'Repeat the picture downwards every this many pixels (0 = only once, at least 1).'),
+    stamps.capped ? h('div', { class: 'hint' }, `Very many copies in this room (over ${MAX_ITEM_STAMPS}) — the editor and game draw at most that many, top-left first. Raise the repeat or size so it stays smooth.`)
+      : stamps.count > 1 ? h('div', { class: 'hint' }, `≈ ${stamps.count} copies in this room.`) : '',
     !spec && num('fps', 'Animation', 1, Number(data.sprites[it.art]?.fps) > 0 ? Number(data.sprites[it.art].fps) : 6, 1, 30, 'Animation speed in frames a second'),
     h('div', { class: 'row' }, h('label', { style: 'min-width:0' }, h('input', { type: 'checkbox', checked: !!it.flip, onchange: e => change('flip', e.target.checked || undefined) }), ' mirrored')),
     h('div', { class: 'row' }, h('button', { onclick: copyItem, title: 'Ctrl+C' }, 'Copy'), h('button', { onclick: dupItem, title: 'Ctrl+D' }, 'Duplicate'), h('button', { onclick: () => order(-1), title: 'Send back: behind the other pictures ([)' }, 'Send back'), h('button', { onclick: () => order(1), title: 'Bring forward: in front of the other pictures (])' }, 'Bring forward'), h('button', { class: 'danger', onclick: delItem, title: 'Delete' }, 'Delete')),
@@ -2449,6 +2650,7 @@ async function boot() {
   $('#mTiles').onclick = () => setMode('tiles');
   $('#mArt').onclick = () => setMode('art');
   for (const id of ['vGame', 'vTiles', 'vSky', 'vBack', 'vFront']) $(`#${id}`).onchange = () => draw();
+  $('#gameCam').onclick = () => { gameCam = !gameCam; $('#gameCam').classList.toggle('on', gameCam); draw(); };
   $('#pasteArt').onclick = pasteItem;
   $('#reloadArt').onclick = reloadArt;
   $('#cutArt').onclick = () => setCutting(!cutting);
