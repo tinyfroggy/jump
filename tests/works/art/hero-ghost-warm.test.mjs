@@ -44,3 +44,33 @@ test('R-ANIM-5: HERO.draw during a warmed sword slash+dash bakes no canvas', () 
     assert.equal(countCanvases(() => { HERO.draw(fakeG(), s.world, hh); }), 0, `slash frame +${k} baked nothing`);
   }
 });
+
+// R-ART-ACTORS-1 (round 7): choose() checks the hurt before the slash, so a hero hurt during a
+// dash (or one who starts a sword dash during the i-frames) draws hit/recoil ghost silhouettes,
+// armed or not. Those were never warmed, so the first such frame baked a canvas mid-draw.
+test('R-ART-ACTORS-1 (r7): a hurt dash draws only warmed hit/recoil ghosts', async () => {
+  const { heroSprite } = await import('../../../js/works/art/actors/hero.js');
+  initActors();
+  warmSheet('hero');
+  warmSheet('hero-armed');
+  for (const [pose, n] of [['hit', 1], ['recoil', 2]]) {
+    for (let i = 0; i < n; i++) for (const armed of [false, true]) {
+      assert.equal(countCanvases(() => { heroSprite(pose, i, 'ghost', armed); }), 0, `${pose}[${i}] ghost armed=${armed} is warmed`);
+    }
+  }
+  // In play: take a hit, then start a sword dash during the i-frames, drawing every step.
+  const s = worksSim('A1');
+  s.step(30);
+  const w = s.world, p = w.player;
+  w.damagePlayer(1, p.x - 4, p.y, 'test');
+  for (let k = 0; k < 20 && w.hitstop > 0; k++) s.step(1);
+  s.input.tap('sword');
+  let sawHurtDash = false;
+  for (let k = 0; k < 16; k++) {
+    s.step(1);
+    const h = heroState(w);
+    if (h.pose === 'dash' && h.hurt > .87) sawHurtDash = true;
+    assert.equal(countCanvases(() => { HERO.draw(fakeG(), w, h); }), 0, `hurt dash step ${k} (pose ${h.pose}, hurt ${(+h.hurt).toFixed(3)}) baked nothing`);
+  }
+  assert.ok(sawHurtDash, 'the scenario reaches a dash while still hurt');
+});
