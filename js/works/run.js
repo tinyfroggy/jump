@@ -44,6 +44,7 @@ import './bosses/counterweight.js'; import './bosses/registrar.js'; // register 
 import './bosses/weighmaster.js'; // registers A13
 import './bosses/matron.js'; // registers B13
 import './bosses/abbess.js'; // registers C13
+import './bosses/vesper.js'; // The Vesper Regent, 1v1 arena
 import './bosses/scrivener.js'; // registers B15
 import { makeTraps, updateTraps, trapHazardHit, trapUnsafe, settleTraps } from './world/traps.js';
 import { crossedSortingJam } from './art/astra/sorting.js';

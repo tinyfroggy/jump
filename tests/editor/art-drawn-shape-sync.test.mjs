@@ -283,29 +283,41 @@ foeInputs.wk_revenant = () => {
 foeInputs.wk_crucible = () => {
   const out = [];
   const add = over => out.push({ e: baseFoe('wk_crucible', over), world: W0 });
-  const spanN = (state, n, durField, dur) => {
+  const spanN = (state, n, durField, dur, extra = {}) => {
     for (let i = 0; i < n; i++) {
       const k = (i + 0.5) / n;
-      add({ state, ...(durField ? { [durField]: dur } : {}), stateT: dur * k });
+      add({ state, ...extra, ...(durField ? { [durField]: dur } : {}), stateT: dur * k });
     }
+  };
+  // Strike poses run on uneven timing (cruciblePose's strikeFrame): one sample inside each frame's band.
+  const strikeK = [0.03, 0.1, 0.2, 0.4, 0.6, 0.9];
+  const strike = (state, n, durField, dur, extra = {}) => {
+    for (const k of strikeK.slice(0, n)) add({ state, ...extra, [durField]: dur, stateT: dur * k });
   };
   for (let i = 0; i < 6; i++) add({ state: 'patrol', vx: 30, animT: (i + 0.5) / 9 });
   for (let i = 0; i < 4; i++) add({ state: 'guard', stateT: (i + 0.5) / 10 });
   spanN('bash', 4, 'bashT', 0.24);
   spanN('cleaveWind', 4, 'windT', 0.26);
-  spanN('cleave', 6, 'cleaveT', 0.23);
+  strike('cleave', 6, 'cleaveT', 0.23);
+  // The cleave combo's second and third cuts draw their own poses (returnWind/returnCut, finishWind/finishCut).
+  for (const combo of [1, 2]) {
+    spanN('cleaveWind', 4, 'windT', 0.26, { combo });
+    strike('cleave', 6, 'cleaveT', 0.23, { combo });
+  }
   spanN('upperWind', 3, 'windT', 0.22);
-  spanN('upper', 5, 'upperT', 0.28);
+  strike('upper', 5, 'upperT', 0.28);
   spanN('leapWind', 3, 'windT', 0.24);
   for (let i = 0; i < 4; i++) add({ state: 'leap', stateT: (i + 0.5) / 10 });
   add({ state: 'plunge', impact: false });
   for (let i = 1; i < 4; i++) add({ state: 'plunge', impact: true, plungeLandT: (i - 1 + 0.5) / 15 });
   add({ state: 'plunge', impact: true, plungeLandT: 0.25 });
   spanN('waveSlashWind', 4, 'windT', 0.34);
-  spanN('waveSlash', 5, 'waveT', 0.30);
+  strike('waveSlash', 5, 'waveT', 0.30);
   spanN('slamWind', 5, 'windT', 0.40);
   spanN('slam', 5, 'slamT', 0.28);
-  for (let i = 0; i < 6; i++) add({ state: 'recover', stateT: (i + 0.5) / 10 });
+  // The Forge Crown reuses the slam poses.
+  spanN('crownWind', 5, 'windT', 0.40);
+  spanN('crown', 5, 'slamT', 0.28);
   return out;
 };
 {

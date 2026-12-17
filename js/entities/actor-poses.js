@@ -200,12 +200,19 @@ export function oculistPose(e) {
 }
 
 // --- Crucible: frame counts and state/frame picker ---------------------------------------------
+// The cleave combo has its own sheet poses (returnWind/returnCut, finishWind/finishCut), picked by
+// e.combo; the Forge Crown reuses the slam poses. cruciblePose returns the sheet pose in `state`
+// (what the drawing blits and the hurtboxes measure) and the Knight's own state in `logical`.
 export const FRAME_COUNTS = {
   patrol: 6,
   guard: 4,
   bash: 4,
   cleaveWind: 4,
   cleave: 6,
+  returnWind: 4,
+  returnCut: 6,
+  finishWind: 4,
+  finishCut: 6,
   upperWind: 3,
   upper: 5,
   leapWind: 3,
@@ -215,9 +222,16 @@ export const FRAME_COUNTS = {
   waveSlash: 5,
   slamWind: 5,
   slam: 5,
-  recover: 6,
   dead: 6,
 };
+// Strike timing: a short anticipation, the cut held on its hit frames, then the follow-through.
+function strikeFrame(k) {
+  if (k < 0.065) return 0;
+  if (k < 0.14) return 1;
+  if (k < 0.25) return 2;
+  if (k < 0.52) return 3;
+  return k < 0.74 ? 4 : 5;
+}
 function frameIndex(e, state, still) {
   if (still) {
     switch (state) {
@@ -234,7 +248,6 @@ function frameIndex(e, state, still) {
       case 'waveSlash': return 2;
       case 'slamWind': return 4;
       case 'slam': return 2;
-      case 'recover': return 2;
       default: return 0;
     }
   }
@@ -243,23 +256,27 @@ function frameIndex(e, state, still) {
     case 'guard': return clampIndex(Math.floor(t * 10), 4);
     case 'bash': return clampIndex(Math.floor((t / d(e.bashT, 0.24)) * 4), 4);
     case 'cleaveWind': return clampIndex(Math.floor((t / d(e.windT, 0.26)) * 4), 4);
-    case 'cleave': return clampIndex(Math.floor((t / d(e.cleaveT, 0.23)) * 6), 6);
+    case 'cleave': return strikeFrame(t / d(e.cleaveT, 0.23));
     case 'upperWind': return clampIndex(Math.floor((t / d(e.windT, 0.22)) * 3), 3);
-    case 'upper': return clampIndex(Math.floor((t / d(e.upperT, 0.28)) * 5), 5);
+    case 'upper': return clampIndex(strikeFrame(t / d(e.upperT, 0.28)), 5);
     case 'leapWind': return clampIndex(Math.floor((t / d(e.windT, 0.24)) * 3), 3);
     case 'leap': return clampIndex(Math.floor(t * 10), 4);
     case 'plunge': return !e.impact ? 0 : clampIndex(1 + Math.floor((posTime(e.plungeLandT) / 0.20) * 3), 4);
     case 'waveSlashWind': return clampIndex(Math.floor((t / d(e.windT, 0.34)) * 4), 4);
-    case 'waveSlash': return clampIndex(Math.floor((t / d(e.waveT, 0.30)) * 5), 5);
+    case 'waveSlash': return clampIndex(strikeFrame(t / d(e.waveT, 0.30)), 5);
     case 'slamWind': return clampIndex(Math.floor((t / d(e.windT, 0.40)) * 5), 5);
     case 'slam': return clampIndex(Math.floor((t / d(e.slamT, 0.28)) * 5), 5);
-    case 'recover': return wrapIndex(Math.floor(t * 10), 6);
     default: return Math.abs(e.vx || 0) > 4 ? wrapIndex(posTime(e.animT) * 9, 6) : 0;
   }
 }
 export function cruciblePose(e, opts = ENV_OPTS) {
-  const state = FRAME_COUNTS[e.state] && e.state !== 'dead' ? e.state : 'patrol';
-  return { state, frame: frameIndex(e, state, !!opts.reduceMotion) };
+  const logical = e.state === 'crownWind' ? 'slamWind'
+    : e.state === 'crown' ? 'slam'
+      : FRAME_COUNTS[e.state] && e.state !== 'dead' ? e.state : 'patrol';
+  let state = logical;
+  if (logical === 'cleave' && e.combo) state = e.combo === 1 ? 'returnCut' : 'finishCut';
+  if (logical === 'cleaveWind' && e.combo) state = e.combo === 1 ? 'returnWind' : 'finishWind';
+  return { state, logical, frame: frameIndex(e, logical, !!opts.reduceMotion) };
 }
 
 // --- Pallbearer ---------------------------------------------------------------------------------

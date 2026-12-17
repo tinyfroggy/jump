@@ -7,6 +7,7 @@ import { FOES, BOSSES, initActors } from '../art/actors.js';
 import '../art/actors/index.js';
 import * as B3 from '../b3/b3.js';
 import { drawCustomFoe } from '../custom/art.js';
+import { renderVesper } from '../art/actors/vesper.js';
 
 const SIZE = 240, FLOOR = 200, CX = 120;
 const thumbs = new Map();
@@ -52,6 +53,12 @@ function bossPicture(g, item) {
   const A = { floorY: FLOOR, left: 0, right: SIZE, width: SIZE, kx: CX, ky: 70 };
   const world = { t: 0.6, player: { x: CX + 90, y: FLOOR - 80, w: 12, h: 16, grounded: true } };
   if (item.boss === 'counterweight') return counterweightPicture(g);
+  if (item.boss === 'vesper') {
+    renderVesper(g, world, {
+      state: 'dormant', phase: 1, x: CX, y: 120, bank: 0, facing: 0, time: 0, t: 0, flash: 0,
+    });
+    return true;
+  }
   if (item.boss === 'registrar' || item.boss === 'clerk') {
     const st = {
       name: item.boss, active: false, defeated: false, phase: 1, state: 'dormant', t: 0.2, open: false, flash: 0,
