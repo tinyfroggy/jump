@@ -1,10 +1,15 @@
 #!/usr/bin/env node
 // Fits the shared combat hurt/attack shapes (js/entities/hitboxes.js SHAPE_DATA) to the baked
 // pixels of every artwork sheet the art tools know (cast.mjs: the Works cast, the hero and the B3
-// figures). One rectangle cover per state frame: greedy maximal solid rectangles up to 12, each
-// chosen to cover opaque pixels while penalising transparent cells, until 98% of the frame's
-// opaque pixels are inside the shapes. Rectangles hug the drawn silhouette: wings, limbs and
-// bodies get separate boxes instead of one large box over transparent space.
+// figures). One rectangle cover per state frame. Rectangles hug the drawn silhouette: wings, limbs
+// and bodies get separate boxes instead of one large box over transparent space.
+//
+// The owner's rule is that hurt rects represent the visible body, not transparent area
+// (R-ART-ACTORS-14): every chosen rectangle is at most 3% transparent cells (well inside the
+// 10% target), every opaque pixel at least 2 px from transparency is covered, and the cover
+// still reaches high overall opaque coverage. The hero (and armed variant) additionally uses an
+// opaque-only fit (0% transparent) because playerHurtBoxes applies a uniform 0.5 px inset
+// (R-GAMEPLAY-4/5, R-ART-ACTORS-12).
 //
 //   node tools/works/art/fit-hitboxes.mjs           # rewrite the data block in js/entities/hitboxes.js
 //   node tools/works/art/fit-hitboxes.mjs --check   # exit 1 if the data block is stale
@@ -45,50 +50,118 @@ export function parseArgs(argv) {
   return o;
 }
 
-const MAXK = 12, PEN = 0.8, TARGET = 0.98;
+// Built-in foes and bosses (R-ART-ACTORS-14): a rectangle may cover at most 10% transparent
+// cells; 97% minimum opaque density keeps a 3% margin. Greedy selection: for each column span we
+// want the longest row interval covering the most remaining target pixels whose summed density
+// B(y) = 100 * opaque - DENSE_MIN_PCT * width stays >= 0. Because the target score per row is
+// non-negative, the best interval ending at a row is the earliest start whose prefix density is
+// <= the end prefix: a prefix-min binary search per span, O(W^2 H) per rectangle.
+const DENSE_MIN_PCT = 97;   // chosen rect opaque area / rect area >= 97% (transparent <= 3%)
+const COVER_TARGET = 0.92;  // overall opaque coverage reached after the interior is covered
+const MAX_RECTS = 80;       // hard bound per frame (tight fit needs more small rects than 12)
 const START = '// ---- generated shape data';
 const END = '// ---- end shape data';
 
-function fitRects(mask, W, H) {
+export function fitDenseRects(mask, W, H, MAXK = MAX_RECTS, TARGET = COVER_TARGET, MIN_DENSITY = DENSE_MIN_PCT) {
   const rem = mask.slice();
-  let total = 0;
-  for (let i = 0; i < rem.length; i++) total += rem[i];
+  let total = 0, minX = W, maxX = -1, minY = H, maxY = -1;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (mask[y * W + x]) {
+    total++;
+    if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+  }
   if (!total) return [];
+  // Interior = opaque pixels whose whole 3x3 neighbourhood is opaque (>=2 px from transparency).
+  const interior = new Uint8Array(W * H);
+  let interiorLeft = 0;
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const k = y * W + x;
+    if (!mask[k]) continue;
+    let ok = true;
+    for (let dy = -1; dy <= 1 && ok; dy++) for (let dx = -1; dx <= 1; dx++) if (!mask[(y + dy) * W + (x + dx)]) { ok = false; break; }
+    if (ok) { interior[k] = 1; interiorLeft++; }
+  }
+  const remInt = interior.slice();
   let covered = 0;
-  const rects = [], col = new Array(H);
-  for (let step = 0; step < MAXK; step++) {
-    let best = { score: 0 };
-    for (let x0 = 0; x0 < W; x0++) {
-      col.fill(0);
-      for (let x1 = x0; x1 < W; x1++) {
-        for (let y = 0; y < H; y++) col[y] += rem[y * W + x1] ? 1 : 0;
-        let cur = 0, start = 0;
+  const rects = [];
+  const BH = maxY - minY + 1;
+  const colOp = new Int32Array(H), colRem = new Int32Array(H), colInt = new Int32Array(H);
+  const prefB = new Int32Array(BH + 1), prefMin = new Int32Array(BH + 1), prefV = new Int32Array(BH + 1);
+  const pick = targetInt => {
+    let best = { score: 0, area: Infinity, x0: 0, x1: 0, y0: 0, y1: 0 };
+    for (let x0 = minX; x0 <= maxX; x0++) {
+      colOp.fill(0); colRem.fill(0); colInt.fill(0);
+      for (let x1 = x0; x1 <= maxX; x1++) {
+        for (let y = minY; y <= maxY; y++) {
+          const i = y * W + x1;
+          colOp[y] += mask[i] ? 1 : 0;
+          colRem[y] += rem[i] ? 1 : 0;
+          colInt[y] += remInt[i] ? 1 : 0;
+        }
         const w = x1 - x0 + 1;
-        for (let y = 0; y < H; y++) {
-          const val = col[y] - PEN * (w - col[y]);
-          if (cur + val > 0) cur += val; else { cur = 0; start = y + 1; }
-          if (cur > best.score) best = { score: cur, x0, x1, y0: start, y1: y };
+        prefB[0] = 0; prefMin[0] = 0; prefV[0] = 0;
+        for (let k = 0; k < BH; k++) {
+          const y = minY + k;
+          prefB[k + 1] = prefB[k] + (100 * colOp[y] - MIN_DENSITY * w);
+          prefMin[k + 1] = Math.min(prefMin[k], prefB[k + 1]);
+          prefV[k + 1] = prefV[k] + (targetInt ? colInt[y] : colRem[y]);
+        }
+        for (let k = 0; k < BH; k++) {
+          const limit = prefB[k + 1];
+          if (prefMin[k] > limit) continue;
+          let lo = 0, hi = k;
+          while (lo < hi) { const mid = (lo + hi) >> 1; if (prefMin[mid] <= limit) hi = mid; else lo = mid + 1; }
+          const iMin = lo;
+          if (prefB[iMin] > limit) continue;
+          const score = prefV[k + 1] - prefV[iMin];
+          if (score <= 0) continue;
+          // Trim leading rows with no remaining target (same score, smaller area / less overlap).
+          const vRow = targetInt ? colInt : colRem;
+          let j = iMin;
+          while (j <= k && vRow[minY + j] === 0) j++;
+          let i = iMin;
+          for (let q = j; q >= iMin; q--) if (prefB[q] <= limit) { i = q; break; }
+          const area = (x1 - x0 + 1) * (k - i + 1);
+          if (score > best.score || (score === best.score && area < best.area)) best = { score, area, x0, x1, y0: minY + i, y1: minY + k };
         }
       }
     }
-    if (best.score <= 0.5) break;
-    const r = { x: best.x0, y: best.y0, w: best.x1 - best.x0 + 1, h: best.y1 - best.y0 + 1 };
+    return best.score > 0 ? best : null;
+  };
+  const take = b => {
+    const r = { x: b.x0, y: b.y0, w: b.x1 - b.x0 + 1, h: b.y1 - b.y0 + 1 };
     rects.push(r);
-    let newPx = 0;
     for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
       const i = y * W + x;
-      if (rem[i]) { rem[i] = 0; newPx++; }
+      if (rem[i]) { rem[i] = 0; covered++; }
+      if (remInt[i]) { remInt[i] = 0; interiorLeft--; }
     }
-    covered += newPx;
-    if (covered / total >= TARGET) break;
+  };
+  // Phase 1: cover every interior opaque pixel with dense rectangles.
+  while (rects.length < MAXK && interiorLeft > 0) {
+    const best = pick(true);
+    if (!best) break;
+    take(best);
+  }
+  // Hard guarantee: if the cap were ever reached with interior pixels left, 1x1 opaque rects
+  // cover them (never a rectangle over transparent cells).
+  if (interiorLeft > 0) {
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const k = y * W + x;
+      if (!remInt[k]) continue;
+      rects.push({ x, y, w: 1, h: 1 });
+      remInt[k] = 0; interiorLeft--;
+      if (rem[k]) { rem[k] = 0; covered++; }
+    }
+  }
+  // Phase 2: cover more of the outline/thin opaque pixels up to the overall coverage target.
+  while (rects.length < MAXK && covered < total * TARGET) {
+    const best = pick(false);
+    if (!best) break;
+    take(best);
   }
   // Make sure all four outer sprite extents are represented by a rectangle (so the
   // sprite-vs-hurtbox overflow metric sees a hurtbox that touches the silhouette bounds): add a
-  // 1x1 rect on an extreme opaque pixel when the greedy cover missed that side.
-  let minX = W, maxX = -1, minY = H, maxY = -1;
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (mask[y * W + x]) {
-    if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
-  }
+  // 1x1 rect on an extreme opaque pixel when the cover missed that side.
   const reach = { minX: false, maxX: false, minY: false, maxY: false };
   for (const r of rects) {
     if (r.x <= minX) reach.minX = true;
@@ -96,14 +169,14 @@ function fitRects(mask, W, H) {
     if (r.y <= minY) reach.minY = true;
     if (r.y + r.h - 1 >= maxY) reach.maxY = true;
   }
-  const addExtreme = (wantX, wantY, test, pick) => {
-    if (test) return;
+  const addExtreme = (test, pick) => {
+    if (test || rects.length >= MAXK) return;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (mask[y * W + x] && pick(x, y)) { rects.push({ x, y, w: 1, h: 1 }); return; }
   };
-  addExtreme(minX, 0, reach.minX, (x, y) => x === minX);
-  addExtreme(maxX, 0, reach.maxX, (x, y) => x === maxX);
-  addExtreme(0, minY, reach.minY, (x, y) => y === minY);
-  addExtreme(0, maxY, reach.maxY, (x, y) => y === maxY);
+  addExtreme(reach.minX, x => x === minX);
+  addExtreme(reach.maxX, x => x === maxX);
+  addExtreme(reach.minY, (x, y) => y === minY);
+  addExtreme(reach.maxY, (x, y) => y === maxY);
   return rects;
 }
 
@@ -177,19 +250,33 @@ function fitOpaqueRects(mask, W, H, MAXK = 16) {
 function stats(rects, mask, W, H) {
   const cov = new Uint8Array(W * H);
   let area = 0, op = 0, inOp = 0;
-  for (const r of rects) for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
-    const i = y * W + x;
-    if (!cov[i]) { cov[i] = 1; area++; }
+  let maxRectTp = 0, sumRectTp = 0;
+  for (const r of rects) {
+    let rectArea = 0, rectOp = 0;
+    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
+      const i = y * W + x;
+      rectArea++;
+      if (mask[i]) rectOp++;
+      if (!cov[i]) { cov[i] = 1; area++; }
+    }
+    const tp = rectArea ? (rectArea - rectOp) / rectArea : 0;
+    if (tp > maxRectTp) maxRectTp = tp;
+    sumRectTp += tp;
   }
   for (let i = 0; i < W * H; i++) if (mask[i]) { op++; if (cov[i]) inOp++; }
-  return { coverage: op ? inOp / op : 1, transparency: area ? (area - inOp) / area : 0 };
+  return {
+    coverage: op ? inOp / op : 1,
+    transparency: area ? (area - inOp) / area : 0,
+    maxRectTp,
+    avgRectTp: rects.length ? sumRectTp / rects.length : 0,
+  };
 }
 
 export async function fitAll() {
   const cast = await loadCast();
   const sheets = allArtSheets(cast);
   const data = {};
-  const summary = { sheets: 0, states: 0, frames: 0, rects: 0, minCov: 1, avgCov: 0, maxTp: 0, avgTp: 0 };
+  const summary = { sheets: 0, states: 0, frames: 0, rects: 0, minCov: 1, avgCov: 0, maxTp: 0, avgTp: 0, maxRectTp: 0, avgRectTp: 0 };
   for (const [id, sh] of Object.entries(sheets)) {
     if (!['foe', 'boss', 'hero'].includes(sh.group)) continue;
     const out = {};
@@ -204,7 +291,7 @@ export async function fitAll() {
         // other visible pixel (R-ART-ACTORS-12), and the uniform 0.5 px inset in playerHurtBoxes
         // trims every part so 1 px ink slivers never register a hit (R-GAMEPLAY-4).
         const heroSheet = id === 'hero' || id === 'hero-armed';
-        const rects = heroSheet ? fitOpaqueRects(mask, W, H) : fitRects(mask, W, H);
+        const rects = heroSheet ? fitOpaqueRects(mask, W, H) : fitDenseRects(mask, W, H);
         const st = stats(rects, mask, W, H);
         summary.frames++;
         summary.rects += rects.length;
@@ -212,6 +299,8 @@ export async function fitAll() {
         summary.avgCov += st.coverage;
         summary.maxTp = Math.max(summary.maxTp, st.transparency);
         summary.avgTp += st.transparency;
+        summary.maxRectTp = Math.max(summary.maxRectTp, st.maxRectTp);
+        summary.avgRectTp += st.avgRectTp;
         list.push(rects.map(r => `${r.x},${r.y},${r.w},${r.h}`).join(' '));
       }
       out[state] = list;
@@ -224,6 +313,8 @@ export async function fitAll() {
   summary.avgTp = +(summary.avgTp / summary.frames).toFixed(4);
   summary.minCov = +summary.minCov.toFixed(4);
   summary.maxTp = +summary.maxTp.toFixed(4);
+  summary.maxRectTp = +summary.maxRectTp.toFixed(4);
+  summary.avgRectTp = +(summary.avgRectTp / summary.frames).toFixed(4);
   summary.avgRects = +(summary.rects / summary.frames).toFixed(2);
   return { data, summary };
 }
@@ -255,7 +346,7 @@ async function main(argv) {
   const eol = src.indexOf('\n', e0), b = eol < 0 ? src.length : eol;
   const block = encodeBlock(data);
   const current = src.slice(a, b);
-  console.log(`fit-hitboxes: ${summary.sheets} sheets, ${summary.states} states, ${summary.frames} frames, ${summary.avgRects} rects/frame; coverage avg ${summary.avgCov} min ${summary.minCov}; transparent inside avg ${summary.avgTp} max ${summary.maxTp}`);
+  console.log(`fit-hitboxes: ${summary.sheets} sheets, ${summary.states} states, ${summary.frames} frames, ${summary.avgRects} rects/frame; coverage avg ${summary.avgCov} min ${summary.minCov}; transparent inside avg ${summary.avgTp} max ${summary.maxTp}; per-rect transparent avg ${summary.avgRectTp} max ${summary.maxRectTp}`);
   if (statsOnly) return;
   if (check) {
     if (current.replace(/\s+/g, '') !== block.replace(/\s+/g, '')) { console.error('fit-hitboxes: SHAPE_DATA is stale; run node tools/works/art/fit-hitboxes.mjs'); process.exitCode = 1; }

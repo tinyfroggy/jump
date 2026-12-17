@@ -117,18 +117,23 @@ test('art sheets: the cast matches its recorded art baseline and never drifts ba
 });
 
 
-// The shared hurtbox cover: every body frame's hurt rectangles cover almost all of the drawn
-// pixels (opaque pixels inside some rectangle) and contain few transparent pixels, over every
-// state and frame. This is the sprite-vs-hitbox contract from the owner's brief: shapes hug the
-// visible silhouette (wings, limbs, weapons included), not one enlarged box over empty space.
-test('art sheets: every body frame hurtbox hugs the visible pixels (cover most, few holes)', () => {
+// The shared hurtbox cover: every body frame's hurt rectangles cover the visible body and do
+// not cover transparent space (R-ART-ACTORS-14, owner's rule). Every rectangle is at most 10%
+// transparent cells (the fit uses a 97% opaque density), every opaque pixel at least 2 px from
+// transparency (its 3x3 neighbourhood fully opaque) is covered, the frame's hurtbox union has
+// at most 10% transparent cells, and most opaque pixels stay covered. Shapes hug the visible
+// silhouette (wings, limbs, weapons included), not one enlarged box over empty space.
+test('art sheets: every body frame hurtbox hugs the visible pixels and stays opaque-only (R-ART-ACTORS-14)', () => {
   for (const [id, sh] of Object.entries(sheets)) {
     if (!['foe', 'boss', 'hero'].includes(sh.group)) continue;
     for (const [state, count] of Object.entries(sh.states)) {
       for (let i = 0; i < count; i++) {
         const cv = sh.frame(state, i);
         const rects = sheetHurtBoxes(id, state, i);
-        assert.ok(rects.length > 0 && rects.length <= 16, `${id}.${state}[${i}]: 1..16 hurt rectangles (got ${rects.length})`);
+        // The hero keeps its opaque-only fit (max 16 parts); foes/bosses use the denser cover
+        // which needs more small rectangles to keep every rectangle <=10% transparent.
+        const maxRects = id === 'hero' || id === 'hero-armed' ? 16 : 80;
+        assert.ok(rects.length > 0 && rects.length <= maxRects, `${id}.${state}[${i}]: 1..${maxRects} hurt rectangles (got ${rects.length})`);
         const W = cv.width, H = cv.height;
         for (const r of rects) {
           assert.ok(Number.isInteger(r.x) && Number.isInteger(r.y) && Number.isInteger(r.w) && Number.isInteger(r.h), `${id}.${state}[${i}]: integer hurt rect`);
@@ -142,15 +147,32 @@ test('art sheets: every body frame hurtbox hugs the visible pixels (cover most, 
           if (mask[at]) opaque++;
         }
         const inRect = (x, y) => rects.some(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
-        let area = 0;
+        for (const r of rects) {
+          let rectArea = 0, rectOp = 0;
+          for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
+            rectArea++;
+            if (mask[y * W + x]) rectOp++;
+          }
+          const rectTp = (rectArea - rectOp) / rectArea;
+          assert.ok(rectTp <= 0.10 + 1e-9, `${id}.${state}[${i}]: rect ${JSON.stringify(r)} has ${(rectTp * 100).toFixed(1)}% transparent cells (max 10%)`);
+        }
+        let area = 0, interior = 0, interiorCovered = 0;
         for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
           const insideRect = inRect(x, y);
           if (insideRect) { area++; if (mask[y * W + x]) inside++; }
           if (mask[y * W + x] && insideRect) covered++;
+          if (!mask[y * W + x]) continue;
+          // Interior: the opaque pixel and all eight neighbours are drawn (>=2 px from transparency).
+          let int = x > 0 && y > 0 && x < W - 1 && y < H - 1;
+          for (let dy = -1; dy <= 1 && int; dy++) for (let dx = -1; dx <= 1; dx++) if (!mask[(y + dy) * W + (x + dx)]) { int = false; break; }
+          if (!int) continue;
+          interior++;
+          if (insideRect) interiorCovered++;
         }
         const coverage = covered / opaque, transparency = (area - inside) / area;
         assert.ok(coverage >= 0.88, `${id}.${state}[${i}]: hurtbox covers ${(coverage * 100).toFixed(1)}% of opaque pixels (min 88%)`);
-        assert.ok(transparency <= 0.35, `${id}.${state}[${i}]: hurtbox has ${(transparency * 100).toFixed(1)}% transparent pixels inside (max 35%)`);
+        assert.ok(transparency <= 0.10 + 1e-9, `${id}.${state}[${i}]: hurtbox has ${(transparency * 100).toFixed(1)}% transparent cells inside (max 10%)`);
+        assert.equal(interiorCovered, interior, `${id}.${state}[${i}]: every opaque pixel >=2 px from transparency is covered (${interiorCovered}/${interior})`);
       }
     }
   }
