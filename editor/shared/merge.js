@@ -288,6 +288,18 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
     const remap = rows => (Array.isArray(rows) ? rows : []).map(r => typeof r === 'string' ? [...r].map(c => (glyphTo.has(c) ? (glyphTo.get(c) || '.') : c)).join('') : r);
     for (const r of Object.values(th.rooms)) if (isObj(r)) r.map = remap(r.map);
     for (const o of Object.values(th.overrides)) if (isObj(o)) o.map = remap(o.map);
+    // ENT-7: per-placement tunings are keyed by glyph — they follow the same remap as the maps.
+    const remapFoeParams = def => {
+      if (!isObj(def) || !isObj(def.foeParams)) return;
+      const out = {};
+      for (const [g, list] of Object.entries(def.foeParams)) {
+        const to = glyphTo.has(g) ? glyphTo.get(g) : g;
+        if (to) out[to] = list;
+      }
+      def.foeParams = out;
+    };
+    for (const r of Object.values(th.rooms)) remapFoeParams(r);
+    for (const o of Object.values(th.overrides)) remapFoeParams(o);
   }
 
   // 3. new rooms: the same id in a different place is a different room -> the next free number.

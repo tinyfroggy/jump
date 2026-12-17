@@ -3,7 +3,7 @@
 // generated grid after the density pass and the Vessels (their doors are carved again on top, so an
 // editor can never block a door). Every problem is pushed to `errors` in the author tool's words.
 import { room } from './world.mjs';
-import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, FOE_BASES, FOE_GLYPH_POOL, foeTier, foeHpCap, worldOf, WORLD_RE, MAIN_WORLD, GAME_BOSSES } from '../../js/works/custom/custom.js';
+import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, FOE_BASES, FOE_GLYPH_POOL, foeHpCap, worldOf, WORLD_RE, MAIN_WORLD, GAME_BOSSES } from '../../js/works/custom/custom.js';
 import { RECTS, validRects, SOLID_TILE_SET } from '../../js/works/world/layout.js';
 import { roomSoundErrors } from '../../js/works/world/room-sound.js';
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
@@ -315,7 +315,8 @@ export function checkArt(R, errors) {
     if (f.hp != null && !(Number.isFinite(f.hp) && f.hp >= 1 && f.hp <= cap)) errors.push(`enemy ${f.glyph}: health must be 1 to ${cap}${cap === 99 ? ' for an enemy (a mini-boss or boss can have 1 to 999)' : ''}`);
     if (f.tier != null && !['enemy', 'mini', 'boss'].includes(f.tier)) errors.push(`enemy ${f.glyph}: kind must be enemy, mini or boss`);
     if (f.reward != null && f.reward !== 'vessel') errors.push(`enemy ${f.glyph}: reward must be a heart piece (vessel)`);
-    if (f.reward === 'vessel' && foeTier(f) !== 'mini') errors.push(`enemy ${f.glyph}: only a mini-boss keeps a reward`);
+    // A vessel reward on a non-mini is dormant data (V1-entities-2): kept, unused until mini.
+    if (f.hpDormant != null && !(Number.isInteger(f.hpDormant) && f.hpDormant >= 1 && f.hpDormant <= 999)) errors.push(`enemy ${f.glyph}: dormant health must be 1 to 999`);
     if (f.speed != null && !(Number.isFinite(f.speed) && f.speed >= 0.5 && f.speed <= 2)) errors.push(`enemy ${f.glyph}: speed must be 0.5 to 2`);
     if (f.damage != null && !(Number.isInteger(f.damage) && f.damage >= 1 && f.damage <= 3)) errors.push(`enemy ${f.glyph}: damage must be 1 to 3`);
     if (f.fight != null) checkFight(f, errors);
@@ -328,10 +329,13 @@ export function checkArt(R, errors) {
     if (def && def.boss != null && !GAME_BOSSES.includes(def.boss)) errors.push(`${id}: unknown boss '${def.boss}'`);
     if (def && def.traps != null) errors.push(...trapErrors(id, def.traps, R[id]));
     if (def && def.entries != null) errors.push(...entryErrors(id, def, R));
+    if (def && def.foeParams != null) errors.push(...foeParamErrors(id, def, R[id]));
     if (def) errors.push(...paramErrors(id, def), ...travelErrors(id, def, R));
   }
-  for (const [id, def] of Object.entries(isObj(CUSTOM.overrides) ? CUSTOM.overrides : {}))
+  for (const [id, def] of Object.entries(isObj(CUSTOM.overrides) ? CUSTOM.overrides : {})) {
     if (def) errors.push(...paramErrors(id, def), ...travelErrors(id, def, R));
+    if (def && def.foeParams != null) errors.push(...foeParamErrors(id, def, R[id]));
+  }
 }
 
 // Lifts and hatches (params j / u, { to: room }) must go to a room that exists, on the same map:
@@ -457,4 +461,34 @@ export function checkFight(f, errors) {
       }
     });
   });
+}
+
+// Per-placement foe tunings (ENT-7 data half): rooms[id].foeParams[glyph] is a list with one
+// {hp?, speed?, damage?} per placement of that glyph in reading order. Shape and ranges are the
+// runtime's (roles.js applies only valid fields); the list length is checked against the room's
+// painted placements when the grid is known.
+export function foeParamErrors(id, def, grid) {
+  const out = [];
+  if (!isObj(def) || def.foeParams == null) return out;
+  if (!isObj(def.foeParams)) return [`${id}: foeParams must be an object of per-enemy settings lists`];
+  for (const [glyph, list] of Object.entries(def.foeParams)) {
+    const where = `${id}: foeParams.${glyph}`;
+    if (!FOE_GLYPH_POOL.includes(glyph) || glyph.length !== 1) { out.push(`${where}: not an editor enemy glyph`); continue; }
+    // (Whether the glyph's foe is defined is the map check's job — allowedGlyphs/copyMap.)
+    if (!Array.isArray(list)) { out.push(`${where}: must be a list (one setting per ${glyph} in reading order)`); continue; }
+    list.forEach((p, i) => {
+      if (!isObj(p)) { out.push(`${where}[${i}]: must be a settings object like {hp: 10, speed: 1.5}`); return; }
+      for (const k of Object.keys(p)) if (!['hp', 'speed', 'damage'].includes(k)) out.push(`${where}[${i}]: unknown setting '${k}' (hp, speed, damage)`);
+      if (p.hp != null && !(Number.isInteger(p.hp) && p.hp >= 1 && p.hp <= 999)) out.push(`${where}[${i}]: health must be 1 to 999`);
+      if (p.speed != null && !(Number.isFinite(p.speed) && p.speed >= 0.5 && p.speed <= 2)) out.push(`${where}[${i}]: speed must be 0.5 to 2`);
+      if (p.damage != null && !(Number.isInteger(p.damage) && p.damage >= 1 && p.damage <= 3)) out.push(`${where}[${i}]: damage must be 1 to 3`);
+    });
+    if (grid) {
+      let placed = 0;
+      for (let r = 0; r < grid.h; r++) for (let c = 0; c < grid.w; c++) if (grid.at(c, r) === glyph) placed++;
+      if (placed === 0) out.push(`${where}: the room places no ${glyph} to tune`);
+      else if (list.length !== placed) out.push(`${where}: has ${list.length} settings for ${placed} placed ${glyph} (one per placement, in reading order)`);
+    }
+  }
+  return out;
 }

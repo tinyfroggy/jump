@@ -127,7 +127,8 @@ export function customFoeDescriptor(f) {
   return {
     id: `custom:${f.glyph}`, glyph: f.glyph, name: f.name || (tier === 'enemy' ? 'Enemy' : 'Boss'),
     tier, source: 'custom', behaviour: f.base, sprite: { drawing: typeof f.sprite === 'string' && f.sprite ? f.sprite : null },
-    hp: Math.max(1, Math.min(foeHpCap(f), Math.round(f.hp) || 3)), speed: foeSpeed(f), damage: foeDamage(f),
+    hp: Math.max(1, Math.min(foeHpCap(f), Math.round(f.hp) || 3)),
+    hpDormant: ((Math.round(f.hpDormant) || Math.round(f.hp) || 0) > foeHpCap(f) ? Math.min(999, Math.round(f.hpDormant) || Math.round(f.hp)) : null), speed: foeSpeed(f), damage: foeDamage(f),
     size: Math.max(1, Math.min(4, Math.round(f.size) || 1)), air: f.air ?? AIR_BASES.has(f.base),
     fight: tier === 'boss' ? (f.fight || null) : null, reward: foeReward(f), ownBehaviour: false,
     sound: BASE_SOUND[f.base] || 'salvager', blurb: '',

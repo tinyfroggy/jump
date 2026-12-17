@@ -12,6 +12,7 @@
 // refuse what the author gate would refuse at save, instead of showing a fine preview for
 // a file the whole of which then fails to save (E4-4).
 import { FOE_BASES, BLOCK_BASES, FOE_GLYPH_POOL, foeHpCap, foeTier, GAME_BOSSES, WORLD_RE } from '../../js/works/custom/custom.js';
+import { foeParamOk } from './foe-core.js';
 import { animErrors } from '../../js/works/custom/art-anim.js';
 import { drawingKeyErrors, isHexColour } from '../../js/works/custom/drawing-check.js';
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
@@ -210,6 +211,24 @@ function fightErrors(f, glyph) {
         out.push(`${mat} pause must be 0 to ${BOSS_FIGHT_LIMITS.maxPause} seconds.`);
     });
   });
+  return out;
+}
+// Per-placement foe tunings (ENT-7), as foeParamErrors in custom-apply.mjs judges them.
+function foeParamShareErrors(id, def) {
+  const out = [];
+  if (!def || def.foeParams == null) return out;
+  if (!isObj(def.foeParams)) return [`Room ${id} is broken: its per-enemy settings (foeParams) should be named lists.`];
+  for (const [g, list] of Object.entries(def.foeParams)) {
+    const where = `Room ${id} enemy ${g}`;
+    if (!FOE_GLYPH_POOL.includes(g) || g.length !== 1) { out.push(`${where}: not an editor enemy glyph.`); continue; }
+    if (!Array.isArray(list)) { out.push(`${where}: its settings should be a list (one per placement).`); continue; }
+    list.forEach((prm, i) => { if (!foeParamOk(prm)) out.push(`${where} placement ${i + 1}: settings should be {hp, speed, damage} in range.`); });
+    if (Array.isArray(def.map)) {
+      const placed = def.map.reduce((n, row) => n + (typeof row === 'string' ? row.split(g).length - 1 : 0), 0);
+      if (placed === 0) out.push(`${where}: the room places no ${g} to tune.`);
+      else if (list.length !== placed) out.push(`${where}: has ${list.length} settings for ${placed} placed ${g}.`);
+    }
+  }
   return out;
 }
 // A new room's trap machines, as trapErrors in tools/works/custom-apply.mjs judges them.
@@ -413,6 +432,7 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
       else if (size && (ex[0] < 0 || ex[1] < 0 || ex[0] >= size.cols || ex[1] >= size.rows))
         errors.push(`${where} is broken: [${ex[0]}, ${ex[1]}] is outside the room.`);
     }
+    errors.push(...foeParamShareErrors(id, r));
     if (r.params !== undefined && !isObj(r.params)) errors.push(`New room ${id} is broken: its settings (params) should be named values.`);
     else if (isObj(r.params)) for (const [k, v] of Object.entries(r.params))
       if (k.length === 1 && v !== undefined && !Array.isArray(v)) errors.push(`New room ${id} is broken: its settings (params.${k}) should be a list.`);
@@ -459,6 +479,7 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
   if (isObj(data.overrides)) for (const [id, r] of Object.entries(data.overrides)) {
     checkMap(r, `Changed room ${id}`);
     if (isObj(data.rooms) && Object.hasOwn(data.rooms, id)) errors.push(`Changed room ${id} is not a shipped room: only the game's own rooms can be repainted.`);
+    if (isObj(r)) errors.push(...foeParamShareErrors(id, r));
     if (isObj(r) && r.params !== undefined && !isObj(r.params)) errors.push(`Changed room ${id} is broken: its settings (params) should be named values.`);
     else if (isObj(r) && isObj(r.params)) for (const [k, v] of Object.entries(r.params))
       if (k.length === 1 && v !== undefined && !Array.isArray(v)) errors.push(`Changed room ${id} is broken: its settings (params.${k}) should be a list.`);
@@ -486,7 +507,7 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
     else if (f.hp != null && !(Number.isFinite(f.hp) && f.hp >= 1 && f.hp <= foeHpCap(f))) errors.push(`Enemy ${g} is broken: its health should be 1 to ${foeHpCap(f)}${foeTier(f) === 'enemy' ? ' for an enemy (mini-boss/boss: up to 999)' : ''}.`);
     else if (f.tier != null && !['enemy', 'mini', 'boss'].includes(f.tier)) errors.push(`Enemy ${g} is broken: its kind should be enemy, mini-boss or boss.`);
     else if (f.reward != null && f.reward !== 'vessel') errors.push(`Enemy ${g} is broken: its reward should be a heart piece.`);
-    else if (f.reward === 'vessel' && foeTier(f) !== 'mini') errors.push(`Enemy ${g} is broken: only a mini-boss keeps a reward.`);
+    else if (f.hpDormant != null && !(Number.isInteger(f.hpDormant) && f.hpDormant >= 1 && f.hpDormant <= 999)) errors.push(`Enemy ${g} is broken: its dormant health should be 1 to 999.`);
     else if (f.speed != null && !(Number.isFinite(f.speed) && f.speed >= 0.5 && f.speed <= 2)) errors.push(`Enemy ${g} is broken: its speed should be 0.5 to 2.`);
     else if (f.damage != null && !(Number.isInteger(f.damage) && f.damage >= 1 && f.damage <= 3)) errors.push(`Enemy ${g} is broken: its damage should be 1 to 3.`);
     else if (f.fight != null) errors.push(...fightErrors(f, g));

@@ -197,3 +197,123 @@ test('runtime agreement: a data-only foe (no code registration) plays from its d
   assert.equal(e.tier, 'mini', 'the registered mini carries its tier onto the foe');
   assert.ok(enemyKindDef('wk_customC'));
 });
+
+// --- Wave 3 (V1 verifier findings) -------------------------------------------------------------
+
+test('V1-entities-2: tier round trips keep authored hp above 99 and a mini reward (dormant, not lost)', () => {
+  let cur = foeToSave({}, { name: 'Boss500', base: 'charger', hp: 500, tier: 'boss', boss: true, reward: undefined });
+  cur = foeToSave(cur, { ...normalizeFoe(cur), tier: 'enemy', boss: false });
+  assert.equal(cur.hp, 99, 'as a plain enemy it plays at the 99 cap');
+  assert.equal(cur.hpDormant, 500, 'the authored 500 is kept dormant');
+  cur = foeToSave(cur, { ...normalizeFoe(cur), tier: 'boss', boss: true });
+  assert.equal(cur.hp, 500, 'back to boss, the authored health is its health again');
+  assert.ok(!('hpDormant' in cur), 'and the dormant copy clears');
+  // An explicit health edit replaces the authored value (and clears dormant).
+  cur = foeToSave(cur, { ...normalizeFoe(cur), tier: 'enemy', boss: false });
+  cur = foeToSave(cur, { ...normalizeFoe(cur), hp: 40 });
+  assert.equal(cur.hp, 40);
+  assert.ok(!('hpDormant' in cur), 'typing a new health clears the dormant 500');
+  cur = foeToSave(cur, { ...normalizeFoe(cur), tier: 'boss', boss: true });
+  assert.equal(cur.hp, 40, 'the explicit edit is what resurfaces');
+  // Reward: dormant off-mini, restored on mini; explicit clear wins.
+  let m = foeToSave({}, { name: 'Mini', base: 'crawler', hp: 30, tier: 'mini', boss: true, reward: 'vessel' });
+  assert.equal(m.reward, 'vessel');
+  m = foeToSave(m, { ...normalizeFoe(m), tier: 'enemy', boss: false });
+  assert.equal(m.reward, 'vessel', 'reward kept dormant on a plain enemy');
+  assert.equal(foeReward(m), null, 'but the runtime only grants it to a mini');
+  m = foeToSave(m, { ...normalizeFoe(m), tier: 'mini', boss: true });
+  assert.equal(m.reward, 'vessel', 'and it is back on a mini-boss');
+  m = foeToSave(m, { ...normalizeFoe(m), reward: undefined });
+  assert.ok(!('reward' in m), 'an explicit no-reward edit clears it');
+});
+
+test('V1-entities-1: the erase-delete save carries the erased rooms over the newest data as base', async () => {
+  const { saveFoeEraseFromRooms } = await import('../../editor/shared/save-paths.js');
+  const fresh = {
+    rooms: { A9: { name: 'R', map: ['....', '.2..', '####'] } },
+    overrides: {},
+    foes: { 2: { name: 'Two', base: 'crawler', hp: 3 } },
+  };
+  let sent = null, sentOpts = null;
+  const fakeSaver = { save: async (extra, opts) => { sent = extra; sentOpts = opts; return { ok: true, sections: { ...extra } }; } };
+  const { r, where } = await saveFoeEraseFromRooms(fakeSaver, fresh, '2', {});
+  assert.ok(r.ok);
+  assert.deepEqual(where, ['A9']);
+  assert.equal(sent.rooms.A9.map[1], '....', 'the erased room section is IN the save payload');
+  assert.equal(sentOpts.extraBase.rooms.A9.map[1], '.2..', 'over the newest saved rooms as merge base');
+  assert.equal(fresh.rooms.A9.map[1], '.2..', 'the caller\'s fresh snapshot was not mutated');
+});
+
+function foeRoom2(id, glyphCols, extra = {}) {
+  const g = [];
+  for (let r = 0; r < 17; r++) g.push((r === 0 || r === 16 ? '#'.repeat(60) : `#${'.'.repeat(58)}#`).split(''));
+  g[15][4] = 'P';
+  for (const [ch, c] of glyphCols) g[15][c] = ch;
+  ROOMS[id] = { name: `Foe ${id}`, district: 'A', zone: 'Test', zoneId: 'wk_intake', map: g.map(r => r.join('')), ...extra };
+  RECTS[id] = [[1300, 40, 2, 1]];
+}
+foeRoom2('ZENT2', [['C', 30], ['C', 38]]);
+
+test('V1-entities-3: the same mini glyph placed twice drops ONE heart piece per save (not per placement)', () => {
+  const s = worksSim('ZENT2'); s.idle();
+  const minis = s.world.enemies.filter(x => x.kind === 'wk_customC');
+  assert.equal(minis.length, 2, 'both placements spawn and fight');
+  const pieces0 = s.run.pieces;
+  for (const m of minis) damageEnemy(s.world, m, 99, 'sword');
+  s.step(2);
+  const vessels = s.run.props.pickups.filter(p => p.item === 'vessel');
+  assert.equal(vessels.length, 1, 'one vessel for the kind, however many times it is painted');
+  s.place(vessels[0].x, vessels[0].bottom); s.step(4);
+  assert.equal(s.run.pieces, pieces0 + 1, 'exactly one heart piece granted');
+  works.devEnterRoom(s.world, 'ZF'); works.devEnterRoom(s.world, 'ZENT2');
+  assert.ok(!s.run.props.pickups.some(p => p.item === 'vessel'), 'and it never re-drops');
+});
+
+// --- ENT-7 data/runtime/validation half ---------------------------------------------------------
+foeRoom2('ZENT3', [['C', 30], ['C', 38]], { foeParams: { C: [{ hp: 9, speed: 2, damage: 3 }, {}] } });
+
+test('ENT-7: a per-placement tuning changes only that placed copy in the real game', () => {
+  const s = worksSim('ZENT3'); s.idle();
+  const minis = s.world.enemies.filter(x => x.kind === 'wk_customC').sort((a, b) => a.x - b.x);
+  assert.equal(minis.length, 2);
+  const [tuned, plain] = minis;
+  assert.equal(tuned.hp, 9, 'first placement plays at its tuned health');
+  assert.equal(tuned.speedMul, 2, 'and its tuned speed');
+  assert.equal(tuned.damage, 3, 'and its tuned damage');
+  assert.equal(plain.hp, 5, 'the second placement keeps the foe\'s own health');
+  assert.equal(plain.speedMul, 1);
+  assert.equal(plain.damage, 1);
+});
+
+test('ENT-7: syncFoeParams keeps one entry per placement in reading order', async () => {
+  const { syncFoeParams, foeParamOk, tunedPlacements } = await import('../../editor/shared/foe-core.js');
+  const map = ['.C..C.', '......', 'C.....'];
+  const first = syncFoeParams({}, map, ['C']);
+  assert.deepEqual(first.foeParams, { C: [{}, {}, {}] });
+  assert.equal(first.changed, true);
+  const chosen = { C: [{ hp: 9 }, {}, { speed: 1.5 }] };
+  assert.equal(syncFoeParams(chosen, map, ['C']).changed, false, 'valid tunings stay put');
+  const grown = syncFoeParams(chosen, [...map, 'C.....'], ['C']);
+  assert.deepEqual(grown.foeParams.C, [{ hp: 9 }, {}, { speed: 1.5 }, {}], 'a new placement appends untuned');
+  const shrunk = syncFoeParams(grown.foeParams, ['.C..C.'], ['C']);
+  assert.deepEqual(shrunk.foeParams.C, [{ hp: 9 }, {}], 'removed placements drop their tunings');
+  assert.ok(foeParamOk({ hp: 9, speed: 2, damage: 3 }) && foeParamOk({}) && !foeParamOk({ hp: 0 }) && !foeParamOk({ fly: 1 }) && !foeParamOk('x'));
+  assert.equal(tunedPlacements({ A9: { foeParams: { C: [{ hp: 9 }, {}] } }, B2: { foeParams: { C: [{ speed: 2 }] } } }, 'C'), 2);
+  assert.equal(tunedPlacements({}, 'C'), 0);
+});
+
+test('ENT-7: the author gate and share gate judge foeParams shape, ranges and counts', async () => {
+  const { foeParamErrors } = await import('../../tools/works/custom-apply.mjs');
+  const grid = { w: 4, h: 2, at: (c, r) => ['.C..', '.C..'][r][c] };
+  assert.deepEqual(foeParamErrors('A9', { foeParams: { C: [{ hp: 9 }, {}] } }, grid), []);
+  assert.ok(foeParamErrors('A9', { foeParams: { C: [{ hp: 9 }] } }, grid).some(e => /settings for 2 placed/.test(e)), 'count mismatch named');
+  assert.ok(foeParamErrors('A9', { foeParams: { C: [{ hp: 0 }, { zzz: 1 }] } }, grid).length >= 2, 'bad ranges/keys named');
+  assert.ok(foeParamErrors('A9', { foeParams: { x: [] } }, grid).some(e => /not an editor enemy glyph/.test(e)));
+  assert.ok(foeParamErrors('A9', { foeParams: 'nope' }, grid).length);
+  // Share gate mirrors it on raw maps.
+  const shareBase = { version: 1, rooms: { A9: { name: 'R', rects: [[1, 11, 1, 1]], map: ['.C..', '.C..'], foeParams: { C: [{ hp: 9 }, {}] } } }, overrides: {}, doors: [], foes: { C: { name: 'M', base: 'charger', hp: 5, tier: 'mini', boss: true, reward: 'vessel' } }, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
+  const errs = validateShareData(shareBase, { shippedRooms: [], knownRooms: ['A9'] });
+  assert.ok(!errs.some(e => /foeParams|enemy C/.test(e)), `valid foeParams pass share (got ${errs.join('; ')})`);
+  const bad = structuredClone(shareBase); bad.rooms.A9.foeParams.C = [{ hp: 0 }];
+  assert.ok(validateShareData(bad, { shippedRooms: [], knownRooms: ['A9'] }).some(e => /enemy C/.test(e)), 'bad foeParam refused at share');
+});

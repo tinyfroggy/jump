@@ -137,7 +137,7 @@ const collectIds = (roomIds, w) => {
         else if (e.type === 'rest') { restSpots.add(restSpotKey({ room: id, x: e.x, bottom: e.bottom, id: e.id })); restSpots.add(restSpotKey({ room: id, x: e.x, bottom: e.bottom, id: null })); if (!restOf.has(id)) restOf.set(id, { x: e.x, bottom: e.bottom, id: e.id }); }
         else if (e.type === 'lever' && typeof e.flag === 'string') mintedFlags.add(e.flag);
         else if (e.type === 'enemy' && !REVIVES.has(e.spawn.kind)) { mintedFlags.add(killKey(id, e.spawn)); mintedFlags.add(legacyKillKey(id, e.spawn));
-          if (enemyKindDef(e.spawn.kind)?.reward === 'vessel') pickups.add(rewardPickupId(id, killKey(id, e.spawn))); } // ENT-8 reward id
+          if (enemyKindDef(e.spawn.kind)?.reward === 'vessel') pickups.add(rewardPickupId(e.spawn.kind)); } // ENT-8 reward id, once per kind (V1-entities-3)
       }
     } catch { /* an unparseable room contributes no pickups */ }
   }
@@ -159,7 +159,7 @@ export const killKey = (room, spawn) => (AIR_CENTRED_KINDS.has(spawn.kind)
   ? `kill:${room}:${Math.floor(spawn.x / TILE)},${spawn.bottom}`
   : legacyKillKey(room, spawn));
 // A foe that has just died never respawns (also why a placed custom boss stays beaten, ENT-10).
-export const rewardPickupId = (room, key) => `vessel:reward:${room}:${key}`;
+export const rewardPickupId = kind => `vessel:reward:${kind}`; // V1-entities-3: one reward per mini kind per save, not per placement
 function noteKills(world) {
   const run = world.works;
   let any = false;
@@ -168,7 +168,7 @@ function noteKills(world) {
     e.respawnT = Infinity;
     if (!run.flags.has(e.worksKey)) { run.flags.add(e.worksKey); any = true; }
     if (e.reward === 'vessel' && run.props && run.props.pickups) { // ENT-8: heart piece where it falls, once
-      const id = rewardPickupId(run.roomId, e.worksKey), taken = run.taken.has(id);
+      const id = rewardPickupId(e.kind), taken = run.taken.has(id);
       if (!run.props.pickups.some(pk => pk.id === id)) run.props.pickups.push({ type: 'pickup', item: 'vessel', id, x: e.x + e.w / 2, bottom: e.y + e.h, taken });
     }
   }
@@ -410,7 +410,7 @@ function enterRoom(world, id, how) {
     if (e.type !== 'enemy') continue;
     const key = REVIVES.has(e.spawn.kind) ? null : killKey(id, e.spawn);
     if (key && run.flags.has(key)) {
-      if (enemyKindDef(e.spawn.kind)?.reward === 'vessel') rewardDrops.push({ x: e.spawn.x, bottom: e.spawn.bottom, key }); // untaken reward waits
+      if (enemyKindDef(e.spawn.kind)?.reward === 'vessel') rewardDrops.push({ x: e.spawn.x, bottom: e.spawn.bottom, kind: e.spawn.kind }); // untaken reward waits
       continue;
     }
     const legacy = key && legacyKillKey(id, e.spawn);
@@ -432,7 +432,7 @@ function enterRoom(world, id, how) {
     rests: info.ents.filter(e => e.type === 'rest').map(e => ({ ...e })),
     npcs: info.ents.filter(e => e.type === 'npc').map(e => ({ ...e })),
     pickups: [...info.ents.filter(e => e.type === 'pickup').map(e => ({ ...e, taken: run.taken.has(e.id) || (e.gun && run.guns.has(e.gun)) || (e.module && run.modules.has(e.module)) || (e.item === 'hook' && run.hook.owned) })),
-      ...rewardDrops.filter(d => !run.taken.has(rewardPickupId(id, d.key))).map(d => ({ type: 'pickup', item: 'vessel', id: rewardPickupId(id, d.key), x: d.x, bottom: d.bottom, taken: false }))],
+      ...rewardDrops.filter((d, i, a) => !run.taken.has(rewardPickupId(d.kind)) && a.findIndex(x => x.kind === d.kind) === i).map(d => ({ type: 'pickup', item: 'vessel', id: rewardPickupId(d.kind), x: d.x, bottom: d.bottom, taken: false }))],
     levers: info.ents.filter(e => e.type === 'lever').map(e => ({ ...e, on: run.flags.has(e.flag) })),
     lifts: info.ents.filter(e => e.type === 'lift').map(e => ({ ...e })),
     hatches: info.ents.filter(e => e.type === 'hatch').map(e => ({ ...e })),

@@ -4,7 +4,7 @@
 // Saved as `fight` on the boss foe (js/works/custom/custom.js) through saveSections({ foes }), like the
 // Art editor; a boss with no fight keeps its borrowed base behaviour in the game.
 import { $, h, toast, download, loadData, serverUp, loadGameSprites, frameCanvas, BEHAVIOURS, EMPTY, autoSaver } from '../shared/common.js';
-import { bossesSaver, saveBossesEditor } from '../shared/save-paths.js';
+import { bossesSaver, saveBossesEditor, saveFoeEraseFromRooms, adoptSavedFoeSections } from '../shared/save-paths.js';
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { GAME_BOSSES, GAME_BOSS_INFO } from '../shared/game-things.js';
@@ -133,7 +133,7 @@ function renderGameBosses() {
     return h('div', { class: 'item game-boss', title: b.blurb }, cv,
       h('span', {}, h('b', {}, b.name), h('div', { class: 'sub' }, `${b.mini ? 'Mini boss · ' : ''}${b.hp} health · ${b.phases} phases · in ${b.room}`), h('div', { class: 'sub' }, b.blurb),
         h('div', { class: 'acts' },
-          h('button', { 'data-icon': 'tiles', title: 'Make it fight in the room you have open in the Room editor (one of yours)', onclick: () => openView('rooms', { inner: `boss=${k}` }) }, 'Put in my room'),
+          h('button', { 'data-icon': 'tiles', title: 'Make it fight in the room you have open in the Room editor (one of yours). This sets the same Boss choice as Room editor › Room › Boss — one way, reached from here too.', onclick: () => openView('rooms', { inner: `boss=${k}` }) }, 'Put in my room'),
           h('button', { 'data-icon': 'pencil', title: 'Draw over its picture: yours replaces it in the game', onclick: () => openView('art', { inner: `redraw=${b.sprite}` }) }, 'Redraw'),
           h('button', { 'data-icon': 'eye', title: `Open ${b.room}, its room`, onclick: () => openView('rooms', { inner: `room=${b.room}` }) }, `Open ${b.room}`))));
   }));
@@ -162,7 +162,7 @@ function renderSettings() {
   // it stays dormant until the tier is Boss again. A mini-boss may keep a heart-piece reward.
   const tierSel = h('select', { onchange: () => {
       const t = tierSel.value;
-      const saved = foeToSave(f, { ...normalizeFoe(f), tier: t, boss: t !== 'enemy', hp: Math.min(f.hp || 60, foeHpCap({ tier: t })) });
+      const saved = foeToSave(f, { ...normalizeFoe(f), tier: t, boss: t !== 'enemy' }); // hp untouched: above-cap health rides as hpDormant (V1-entities-2)
       data.foes[selGlyph] = saved;
       if (t === 'enemy') { draft = null; selGlyph = bossGlyphs()[0] || null; toast('Now a plain enemy: its fight plan is kept but unused (make it a Boss again any time to wake it). Find it in the Enemies editor.'); }
       else if (t === 'mini') toast('Now a mini-boss: health bar' + (saved.fight ? ', fight plan kept but unused' : '') + '.');
@@ -200,7 +200,7 @@ function renderSettings() {
   fly.checked = airOf(f);
   box.replaceChildren(
     h('div', { class: 'row' }, h('label', {}, 'Name'), nm, infoTip('shows on the boss health bar')),
-    h('div', { class: 'row' }, h('label', {}, 'Kind'), tierSel, infoTip('Enemy: no bar. Mini-boss: bar, optional reward. Boss: bar and a fight plan. Switching kind never loses a fight plan.')),
+    h('div', { class: 'row' }, h('label', {}, 'Kind'), tierSel, infoTip('Enemy: no bar. Mini-boss: bar, optional reward. Boss: bar and a fight plan. Switching kind never loses a fight plan, health over the cap, or a reward — they wait dormant.')),
     rewardSel ? h('div', { class: 'row' }, h('label', {}, 'Reward'), rewardSel, infoTip('a heart piece appears where this mini-boss falls')) : '',
     h('div', { class: 'row' }, h('label', {}, 'Number'), numSel, infoTip('the glyph used to place it in rooms; changing it is refused while rooms use the old glyph')),
     placedLine,
@@ -233,14 +233,35 @@ function confirmDelete() {
     : [h('p', {}, `“${f.name || 'Boss'}” (glyph ${gone0}) is not placed in any room. It will be gone. This cannot be undone.`)];
   dlg.replaceChildren(h('h3', {}, 'Delete this boss?'), ...kidRows,
     h('div', { class: 'row' },
-      h('button', { class: 'danger', onclick: () => {
+      h('button', { class: 'danger', onclick: async () => {
         dlg.close();
-        if (where.length) deleteFoeWithErase(data, gone0, MAPS); else delete data.foes[gone0];
+        if (!where.length) {
+          delete data.foes[gone0];
+          draft = null;
+          selGlyph = bossGlyphs()[0] || null; selPhase = 0; previewPhase = 0;
+          etrack('delete_boss', { glyph: gone0 });
+          markDirty(); renderList(); renderSettings(); renderPhases(); renderPhasePick(); resetPreview();
+          toast('Boss deleted.');
+          return;
+        }
+        // V1-entities-1: erased rooms + deletion in ONE save (the foes saver alone would be refused).
+        const fresh = await loadData().catch(() => null);
+        deleteFoeWithErase(data, gone0, MAPS);
         draft = null;
-        selGlyph = bossGlyphs()[0] || null; selPhase = 0; previewPhase = 0;
-        etrack('delete_boss', { glyph: gone0, erased: where.join(',') || undefined });
-        markDirty(); renderList(); renderSettings(); renderPhases(); renderPhasePick(); resetPreview();
-        toast(where.length ? `Boss deleted, and erased from ${where.join(', ')}.` : 'Boss deleted.');
+        const r = fresh && saver ? (await saveFoeEraseFromRooms(saver, fresh, gone0, MAPS)).r : null;
+        if (r && r.ok) {
+          adoptSavedFoeSections(data, r);
+          selGlyph = bossGlyphs()[0] || null; selPhase = 0; previewPhase = 0;
+          etrack('delete_boss', { glyph: gone0, erased: where.join(',') });
+          setSaved(); renderList(); renderSettings(); renderPhases(); renderPhasePick(); resetPreview();
+          toast(`Boss deleted, and erased from ${where.join(', ')}. Saved.`);
+        } else {
+          if (fresh) { data.foes = fresh.foes; data.rooms = fresh.rooms; data.overrides = fresh.overrides; }
+          selGlyph = gone0;
+          renderList(); renderSettings(); renderPhases(); renderPhasePick(); resetPreview();
+          const msg = $('#msg'); if (msg) msg.replaceChildren(h('div', { class: 'err' }, `Erase-and-delete did not save (${(r && r.errors && r.errors[0]) || 'no server'}). Nothing was changed — the boss is back. Check the dev server, then try again.`));
+          toast('Erase-and-delete did not save: nothing was changed.', 6000);
+        }
       } }, where.length ? `Erase from ${where.join(', ')} and delete` : 'Delete boss'),
       h('button', { onclick: () => dlg.close() }, 'Keep it')));
   dlg.showModal();
