@@ -1,5 +1,6 @@
 // The Vesper Regent. The mask and robe take hits, the wings are harmless.
 // Every cast locks its geometry once. The painter reads those same lanes.
+import { TILE } from '../../config.js';
 import { play } from '../../core/audio.js';
 import { center } from '../../core/math.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
@@ -10,14 +11,17 @@ import { renderVesper, drawSeed } from '../art/actors/vesper.js';
 
 const phases = [
   { name: 'Silk', order: ['fan', 'rush', 'rain', 'bloom'] },
-  { name: 'Glass', order: ['shears', 'bloom', 'rush', 'tide', 'rain'] },
+  { name: 'Glass', order: ['shears', 'eclipse', 'rush', 'tide', 'rain', 'bloom'] },
   { name: 'Coronation', order: ['eclipse', 'tide', 'fan', 'shears', 'rush', 'rain', 'bloom'] },
 ];
 const colors = ['#95c2aa', '#df6657', '#ffe295', '#438587'];
 const health = 120;
+const guns = new Set(['pistol', 'sniper', 'machinegun', 'rpg']);
+const gunBudget = 4;
 const clamp = (x, a, b) => Math.max(a, Math.min(x, b));
 
 function enter(s, state) {
+  if (state === 'hunt') s.gunLeft = gunBudget;
   s.startX = s.x;
   s.startY = s.y;
   s.state = state;
@@ -26,7 +30,12 @@ function enter(s, state) {
 
 function create(world, run, info) {
   const A = arenaOf(world, info);
+  let row = 0;
+  const column = Math.floor(A.kx / TILE);
+  while (row < A.floorRow - 1 && world.level.isSolidTile(column, row)) row++;
+  A.ceiling = row * TILE;
   const s = {
+    gunLeft: gunBudget,
     name: 'vesper', info, A, x: A.kx, y: A.floorY - 60,
     bank: 0, facing: -1, active: false, defeated: false, hp: health, max: health, phase: 1,
     state: 'dormant', time: 0, t: 0, flash: 0, step: 0, move: null,
@@ -40,11 +49,17 @@ registerEnemyKind('vs_regent', {
   init(e) { e.contact = false; },
   update() {},
   render() {},
-  block(world, e, amount) {
+  block(world, e, amount, source) {
     const s = e.boss;
     if (!s?.active || s.state === 'molt' || s.state === 'intro' || !(amount > 0)) return true;
     const floor = health * (3 - s.phase) / 3;
-    s.hp = Math.max(floor, s.hp - (e.hitBy === 'reflect' ? 5 : amount));
+    // Switching guns shares one allowance per attack. Save recoil for the climb.
+    if (guns.has(source)) {
+      amount = Math.min(s.gunLeft, amount * (world.player.grounded ? 0.35 : 0.65));
+      if (amount <= 0) return true;
+      s.gunLeft -= amount;
+    }
+    s.hp = Math.max(floor, s.hp - (source === 'reflect' ? 5 : amount));
     s.flash = 0.055;
     if (s.hp > floor) return false;
 
@@ -65,7 +80,7 @@ registerEnemyKind('vs_regent', {
       s.step = 0;
       enter(s, 'molt');
       play('portal', { e });
-      banner(world, 'THE VESPER REGENT', s.phase === 2 ? 'Glass · Slip between the seams' : 'Coronation · Jump the horizon', 1.35);
+      banner(world, 'THE VESPER REGENT', s.phase === 2 ? 'Glass · Dash up or fire down' : 'Coronation · Dash up or fire down', 1.35);
     }
     return false;
   },
@@ -99,7 +114,9 @@ function lock(s, pc) {
       if (x > left && x < right) s.lanes.push(x);
     }
   } else if (s.move === 'eclipse') {
-    s.lineY = clamp(pc.y, floorY - 190, floorY - 9);
+    s.wind = 1.1;
+    s.depth = Math.min(100, (floorY - s.A.ceiling) / 2);
+    s.lineY = floorY - s.depth;
   }
   enter(s, 'wind');
   play('enemyCharge', { e: s.body, dur: s.wind });
@@ -122,7 +139,7 @@ function fire(world, s) {
     seed(delay, s.x, s.y, v * Math.cos(a), v * Math.sin(a));
   });
   if (s.move === 'rain') {
-    for (const x of s.lanes) seed(Math.abs(x - s.target) / 840, x, s.A.floorY - 212, 0, 98, 470);
+    for (const x of s.lanes) seed(Math.abs(x - s.target) / 840, x, s.A.ceiling + 4, 0, 98, 470);
   } else if (s.move === 'tide') {
     for (const d of [-1, 1]) {
       for (let j = 0; j < 3; j++) seed(0, s.x, s.A.floorY - 6 - j * 9, d * (speed + 44 - j * 14), -j * 29, j * 91);
@@ -142,7 +159,11 @@ function release(world, s) {
     const i = s.volley.findIndex(shot => shot.delay <= s.t);
     if (i < 0) break;
     const [shot] = s.volley.splice(i, 1);
-    fireHostile(world, s.body, shot.x, shot.y, shot.vx, shot.vy, 4, {
+    const rain = s.move === 'rain';
+    // Rain crosses intermediate ledges and expires at the arena floor.
+    const life = rain ? (Math.sqrt(shot.vy ** 2 + 2 * shot.grav * (s.A.floorY - shot.y)) - shot.vy) / shot.grav : 4;
+    fireHostile(world, s.body, shot.x, shot.y, shot.vx, shot.vy, life, {
+      ghost: rain,
       r: 4, damage: 1, draw: drawSeed, burstColors: colors, grav: shot.grav, form: s.move,
     });
   }
@@ -158,9 +179,9 @@ function strike(world, s) {
     s.y = floor - 26 - 8 * k ** 4;
     hit = overlaps(p, s.x - 16, floor - 40, 32, 40);
   } else if (s.move === 'shears') {
-    hit = s.lanes.some(x => overlaps(p, x - 8, floor - 210, 16, 210));
+    hit = s.lanes.some(x => overlaps(p, x - 8, s.A.ceiling, 16, floor - s.A.ceiling));
   } else if (s.move === 'eclipse') {
-    hit = overlaps(p, s.A.left, s.lineY - 6, s.A.width, 12);
+    hit = overlaps(p, s.A.left, s.lineY, s.A.width, floor - s.lineY);
   }
   if (hit && !s.hit) {
     s.hit = true;

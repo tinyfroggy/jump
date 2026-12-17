@@ -228,7 +228,14 @@ function eclipse(g, s, k, hot) {
     const r = radius + 8 + (i % 2 ? 0 : 6);
     shard(g, x + Math.cos(a) * r, y + Math.sin(a) * r, a, r - radius, 2, jade);
   }
-  beam(g, left, s.lineY, width, false, 6, hot, k);
+  g.save();
+  g.globalAlpha = hot ? 0.65 : 0.12 + 0.16 * k;
+  box(g, wine, left, s.lineY, width, s.depth);
+  for (let i = 12; i < s.depth; i += 12) {
+    box(g, coral, left, s.lineY + i, width, hot ? 3 : 1);
+  }
+  g.restore();
+  beam(g, left, s.lineY + 6, width, false, 6, hot, k);
 }
 
 function coronet(g, x, y, t, phase) {
@@ -250,16 +257,16 @@ function coronet(g, x, y, t, phase) {
 }
 
 function lanes(g, s, k) {
-  const { floorY: floor } = s.A;
+  const { floorY: floor, ceiling } = s.A;
   const hot = s.state === 'strike';
   if (s.move === 'shears' || s.move === 'rain') {
     for (const x of s.lanes) {
-      if (s.move === 'shears') beam(g, x, floor - 210, 210, true, 8, hot, k);
+      if (s.move === 'shears') beam(g, x, ceiling, floor - ceiling, true, 8, hot, k);
       else if (!hot) {
-        for (let i = 0; i < 210; i += 12) box(g, coral, x, floor - i, 1, 3);
-        shard(g, x, floor - 210 + 12 * k, Math.PI / 2, 21, 5, coral);
-        orbit(g, x, floor - 210, 11, k, jade, 0.36);
-        star(g, x, floor - 210, 2 + k * 3, gold);
+        for (let i = 0; i < floor - ceiling; i += 12) box(g, coral, x, floor - i, 1, 3);
+        shard(g, x, ceiling + 12 * k, Math.PI / 2, 21, 5, coral);
+        orbit(g, x, ceiling, 11, k, jade, 0.36);
+        star(g, x, ceiling, 2 + k * 3, gold);
       }
       if (!hot) orbit(g, x, floor - 2, 10, k, brass, 0.25);
     }

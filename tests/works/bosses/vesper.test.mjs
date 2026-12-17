@@ -1,3 +1,4 @@
+import { updateHostiles } from '../../../js/entities/hostile.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { worksSim, works } from '../../support/works-kit.mjs';
@@ -5,11 +6,11 @@ import { damageEnemy } from '../../../js/entities/enemy.js';
 import { installShowMeArena, showMeRoster } from '../../../js/works/world/showme.js';
 import { vesperSprite } from '../../../js/works/art/actors/vesper.js';
 
-function arena() {
+function arena(grant) {
   const sim = worksSim(null);
   const item = showMeRoster().find(r => r.boss === 'vesper');
   assert.equal(item.group, 'boss');
-  works.devEnterRoom(sim.world, installShowMeArena(item));
+  works.devEnterRoom(sim.world, installShowMeArena(item), null, grant);
   sim.run.showMe = item;
   sim.step(150);
   const { st, impl } = sim.run.boss;
@@ -189,4 +190,67 @@ test('Vesper Regent can be beaten through player inputs in 1v1', () => {
   }
   assert.equal(sim.run.ui?.won, true);
   assert.equal(sim.run.deaths, 0);
+});
+
+test('Regent shears and rain reach the top of the tall arena', () => {
+  for (const [phase, step] of [[2, 0], [1, 2]]) {
+    const { world, st, impl } = arena();
+    Object.assign(st, { phase, step });
+    const p = world.player;
+    p.y = 32;
+    let hits = 0;
+    world.damagePlayer = () => hits++;
+    const tick = () => impl.update(world, st, 1 / 120);
+    for (let i = 0; i < 220 && st.state !== 'strike'; i++) tick();
+    assert.equal(st.A.ceiling, 16);
+    if (phase === 2) {
+      tick();
+      assert.equal(hits, 1);
+    } else {
+      const feather = world.hostiles[0];
+      assert.equal(feather.y - feather.r, st.A.ceiling);
+      p.y = st.A.floorY - p.h;
+      for (let i = 0; i < 180; i++) updateHostiles(world, 1 / 120);
+      assert.equal(hits, 1);
+    }
+  }
+});
+
+test('Gun swaps share a cap until the next hunt, while sword and returns still land', () => {
+  const { world, st, impl } = arena();
+  const hit = (source, amount) => damageEnemy(world, st.body, amount, source);
+  world.player.grounded = true;
+  hit('sniper', 5);
+  assert.equal(st.hp, st.max - 1.75);
+  world.player.grounded = false;
+  hit('pistol', 3);
+  assert.equal(st.hp, st.max - 3.7);
+  hit('rpg', 2);
+  for (let i = 0; i < 50; i++) hit('machinegun', 0.14);
+  assert.equal(st.hp, st.max - 4);
+  hit('sword', 1);
+  hit('reflect', 2);
+  assert.equal(st.hp, st.max - 10);
+  for (let i = 0; i < 240 && !st.gunLeft; i++) impl.update(world, st, 1 / 120);
+  hit('sniper', 5);
+  assert.equal(st.hp, st.max - 13.25);
+});
+
+test('Eclipse requires extra height from the flat floor', () => {
+  for (const action of ['jump', 'sword', 'fire']) {
+    const { sim, world, st } = arena({ guns: ['pistol'] });
+    Object.assign(st, { phase: 3, step: 0 });
+    world.player.x = st.A.kx;
+    for (let i = 0; i < 100 && st.state !== 'wind'; i++) sim.step();
+    assert.equal(st.move, 'eclipse');
+    sim.aim(0, action === 'sword' ? -1 : 1);
+    for (let i = 0; i < 170; i++) {
+      if (i === 65) sim.input.hold('jump');
+      if (i === 98) sim.input.release('jump');
+      if (i === 100) sim.input.hold('jump');
+      if (i === 113 && action !== 'jump') sim.input.tap(action);
+      sim.step();
+    }
+    assert.equal(st.hit, action === 'jump', action);
+  }
 });
