@@ -320,7 +320,7 @@ test('ART-17: pointerdown records the press cell before a select/pick/shape can 
 
 test('ART-7: editors and the game share one animation-timing implementation', () => {
   const art = srcOf('editor/art/art.js');
-  assert.match(art, /import \{[^}]*previewFrame[^}]*frameIn[^}]*fpsOf[^}]*\} from '\.\.\/\.\.\/js\/works\/custom\/art-anim\.js'/, 'Art editor imports the shared timing (previewFrame is the game hold answer, wave 2 ART-2)');
+  assert.match(art, /import \{[^}]*frameIn[^}]*fpsOf[^}]*previewFrame[^}]*\} from '\.\.\/\.\.\/js\/works\/custom\/art-anim\.js'/, 'Art editor imports the shared timing (previewFrame is the game hold answer, wave 2 ART-2)');
   assert.doesNotMatch(art, /function fpsOf\(/, 'no local fpsOf copy');
   for (const [file, label] of [['editor/enemies/enemies.js', 'Enemies editor'], ['editor/bosses/bosses.js', 'Boss editor'], ['js/works/foes/roles.js', 'game']]) {
     const src = srcOf(file);
