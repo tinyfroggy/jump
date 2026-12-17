@@ -9,6 +9,7 @@ import { parseShareFile, downloadShareFile } from '../shared/share.js';
 import { planWorkAddition, saveWorkAddition } from '../shared/save-paths.js';
 import { conflictText } from '../shared/save-merge.js';
 import { openView, markBooted } from '../shared/embed.js'; // markBooted: Find presses (#shareWork…) wait for boot (BEG-1)
+import { roomLabel, enemySlotText } from '../shared/words.js'; // plain words first (BEG-6)
 import { WORKSPACES } from '../studio/workspaces.js';
 
 // The big buttons: each opens its view and starts the thing (presses that page's button).
@@ -67,7 +68,7 @@ async function renderRecent() {
       const roomData = data && data.rooms[entry.id];
       const over = data && data.overrides[entry.id] && data.overrides[entry.id].map;
       const map = (roomData && roomData.map) || over || maps[entry.id];
-      label = entry.id + ((roomData && roomData.name) || (roomsMeta[entry.id] && roomsMeta[entry.id].name) ? ` · ${(roomData && roomData.name) || roomsMeta[entry.id].name}` : '');
+      label = roomLabel(entry.id, (roomData && roomData.name) || (roomsMeta[entry.id] && roomsMeta[entry.id].name) || '');
       pic = map ? tileCanvas(map) : document.createElement('canvas');
       if (!map) { pic.width = 60; pic.height = 34; }
     } else {
@@ -97,7 +98,7 @@ function renderStats(data) {
   const tiles = [
     { label: 'new rooms', value: n(data.rooms), sub: `${n(data.overrides)} shipped rooms changed`, view: 'rooms' },
     { label: 'drawings', value: n(data.sprites), sub: `${Object.values(data.sprites || {}).filter(s => s && s.tags).length} animated by state`, view: 'art' },
-    { label: 'enemies', value: foes.filter(f => f && !f.boss).length, sub: `of 9 slots, ${9 - n(data.foes)} free`, view: 'enemies' },
+    { label: 'enemies', value: foes.filter(f => f && !f.boss).length, sub: enemySlotText(n(data.foes)), view: 'enemies' },
     { label: 'bosses', value: foes.filter(f => f && f.boss).length, sub: `${foes.filter(f => f && f.boss && f.fight).length} with a fight plan`, view: 'bosses' },
     { label: 'hero poses', value: `${poses}/${HERO.length}`, sub: poses ? 'redrawn' : 'all the game\'s own', view: 'hero' },
     { label: 'blocks', value: n(data.blocks), sub: `${n(data.reskins)} game pictures replaced`, view: 'art' },

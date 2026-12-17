@@ -32,6 +32,7 @@ import { normalizeDoor, checkDoor, alongToCell, doorWorldSpan, doorHitRects, dra
 import { createLiveChecks } from './live-checks.js';
 import { createPlayPanel } from './play-inside.js';
 import { markBooted } from '../shared/embed.js'; // Studio presses (#new, #historyBtn) wait for boot (BEG-1)
+import { DEPTH_CHOICES, depthName, glyphKeyText } from '../shared/words.js'; // plain depth/brush words (BEG-6)
 import { rememberRecent } from '../shared/recent.js';
 import { maybeStartTour, startTour } from './tour.js';
 import { downloadShareFile, parseShareFile, roomReplacementErrors } from '../shared/share.js';
@@ -867,7 +868,7 @@ function buildBrushes() {
       const G = GLYPHS[ch] || {}, f = data.foes[ch];
       const name = f ? f.name : G.name;
       return { ch, glyph: ch, name, label: f ? f.name : shortBrushLabel(G.name), key: G.key || ch,
-        title: f ? `${f.name} · ${f.base} · ${f.hp} hp · glyph ${ch}` : `${G.name} · glyph ${ch}${G.key ? ` · key ${G.key}` : ''}` };
+        title: f ? `${f.name} · ${f.base} · ${f.hp} hp · ${glyphKeyText(ch, f.name)}` : `${G.name} · press ${G.key || ch} to paint it` };
     }),
     emptyHint: grp === 'custom' && !list.length ? () => ['None yet. Draw one in the ', h('a', { href: '../art/' }, 'Art editor'), ' and make it an enemy or boss.'] : null });
   }
@@ -1697,7 +1698,7 @@ let sel = -1, artPick = null, effectPick = null, gameArt = null;
 let itemClipboard = null;
 const LAYERS = ['sky', 'back', 'front'];
 const LAYER_NAME = { sky: 'Sky', back: 'Back', front: 'Front' };
-const DEPTHS = [[0, 'stays on the screen (moon, stars)'], [0.1, 'very far'], [0.2, 'far (city, mountains)'], [0.5, 'middle distance'], [1, 'moves with the room'], [1.3, 'close to the camera']];
+const DEPTHS = DEPTH_CHOICES.map(c => [c.value, `${c.label} — ${c.sub}`]); // named depths, plain first (words.js)
 const defaultDepth = layer => layer === 'sky' ? 0.2 : 1;
 const items = () => (data.scenery[cur.id] && data.scenery[cur.id].items) || [];
 const roomPx = () => ({ w: cur.w * T, h: cur.h * T });
@@ -2114,7 +2115,7 @@ function renderArt() {
       infoTip('The tiles (rock, planks) always stay; this only changes the pictures behind them.')));
   // the list of pictures
   $('#items').replaceChildren(...(items().length ? items().map((it, i) => h('div', { class: 'brush' + (i === sel ? ' on' : ''), onclick: () => { sel = i; renderArt(); draw(); } },
-    h('span', {}, `${i + 1}. ${itemLabel(it)}`), h('span', { class: 'k' }, `${LAYER_NAME[it.layer] || it.layer}${it.depth !== undefined && it.depth !== 1 ? ` · depth ${it.depth}` : ''}`))) : [h('div', { class: 'hint' }, 'None yet.')]));
+    h('span', {}, `${i + 1}. ${itemLabel(it)}`), h('span', { class: 'k' }, `${LAYER_NAME[it.layer] || it.layer}${it.depth !== undefined && it.depth !== 1 ? ` · ${depthName(it.depth)}` : ''}`))) : [h('div', { class: 'hint' }, 'None yet.')]));
   renderItemProps();
 }
 function renderItemProps() {
@@ -2132,7 +2133,7 @@ function renderItemProps() {
     !spec && num('scale', 'Size', 0.5, 1, 0.25, 16, 'How many times bigger: 1 = as drawn, 2 = twice as big'),
     h('div', { class: 'row', title: 'How the picture moves when the camera moves: 0 stays put on the screen, 1 moves with the room' }, h('label', {}, 'Depth'), h('select', { onchange: e => change('depth', +e.target.value) },
       ...(DEPTHS.some(([d]) => d === depth) ? [] : [h('option', { value: depth, selected: true }, `${depth}`)]),
-      DEPTHS.map(([d, label]) => h('option', { value: d, selected: d === depth }, `${d}: ${label}`)))),
+      DEPTHS.map(([d, label]) => h('option', { value: d, selected: d === depth }, `${label} (${d})`)))),
     !spec && num('alpha', 'See-through', 0.1, 1, 0, 1, '1 = solid, 0.5 = half see-through, 0 = invisible'),
     num('repeat', 'Repeat every', 8, 0, 0, 4096, 'Repeat the picture sideways every this many pixels (0 = only once). Good for skylines and fences.'),
     !spec && num('fps', 'Animation', 1, Number(data.sprites[it.art]?.fps) > 0 ? Number(data.sprites[it.art].fps) : 6, 1, 30, 'Animation speed in frames a second'),
