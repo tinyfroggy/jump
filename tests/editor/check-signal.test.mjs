@@ -4,36 +4,21 @@
 // early (EPIPE, e.g. `node tools/check.mjs | head`) instead of a signal arriving.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { listOwnWorktrees, removeOwnWorktrees, removeWorktree } from '../support/check-worktrees.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
-// Remove one of our temporary worktrees whatever state it is in: an interrupted
-// `git worktree add` leaves it locked ("initializing"), which a single --force
-// refuses. Double --force (or unlock first) always clears our own tree, and the
-// fallback prunes it so a failed run leaves nothing registered.
-function removeWorktree(path) {
-  const git = args => execFileSync('git', ['-C', ROOT, ...args], { stdio: 'pipe' });
-  try { git(['worktree', 'remove', '--force', '--force', path]); return; } catch { /* locked or gone */ }
-  try { git(['worktree', 'unlock', path]); } catch { /* not locked or gone */ }
-  try { git(['worktree', 'remove', '--force', '--force', path]); return; } catch { /* fall through */ }
-  rmSync(path, { recursive: true, force: true });
-  try { git(['worktree', 'prune', '--expire', 'now']); } catch { /* already gone */ }
-}
 // Worktree registrations are shared by every checkout. A second check can start
 // after our baseline: never signal success or remove a tree on its account.
+// Only worktrees directly under our private TMPDIR are ours.
 function nestedCheck(t) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'jump-signal-')));
-  const dirs = () => execFileSync('git', ['-C', ROOT, 'worktree', 'list', '--porcelain', '-z'], { encoding: 'utf8' })
-    .split('\0').filter(s => s.startsWith('worktree ')).map(s => s.slice('worktree '.length))
-    .filter(path => dirname(path) === dir);
-  t.after(() => {
-    for (const path of dirs()) removeWorktree(path);
-    rmSync(dir, { recursive: true, force: true });
-  });
+  const dirs = () => listOwnWorktrees(dir, { root: ROOT });
+  t.after(() => removeOwnWorktrees(dir, ROOT));
   const env = { ...process.env, TMPDIR: dir, TEMP: dir, TMP: dir };
   const child = spawn(process.execPath, ['tools/check.mjs'], { cwd: ROOT, stdio: 'pipe', env });
   // Drain the child's output so a slow/large nested suite can never block on a full pipe.
@@ -101,4 +86,95 @@ test('tools QA3: closing stdout (EPIPE) stops check and removes the temp worktre
   } finally {
     await stopChild(child);
   }
+});
+
+test('R-DEVX-28: worktree lookup ignores a foreign registration removed mid-scan and cleanup still removes its temp dir', { timeout: 120000 }, () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'jump-signal-race-')));
+  try {
+    const repo = join(base, 'repo');
+    mkdirSync(repo);
+    const git = (...args) => execFileSync('git', ['-C', repo, ...args], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    });
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 'test@example.invalid');
+    git('config', 'user.name', 'test');
+    git('config', 'commit.gpgsign', 'false');
+    writeFileSync(join(repo, 'a.txt'), 'a\n');
+    git('add', 'a.txt');
+    git('commit', '-q', '-m', 'a');
+    const ownDir = join(base, 'own');
+    mkdirSync(ownDir);
+    const own = join(ownDir, 'jump-check-own');
+    const foreign = join(base, 'other-jump-check-foreign');
+    git('worktree', 'add', '-q', '--detach', own, 'HEAD');
+    git('worktree', 'add', '-q', '--detach', foreign, 'HEAD');
+    assert.deepEqual(listOwnWorktrees(ownDir, { root: repo }), [own], 'only worktrees under the private TMPDIR are listed');
+    // Another concurrent check removes its worktree after our readdir snapshot and before its
+    // entry is read. `git worktree list` exits 128 on shared admin dirs; the private scan skips it.
+    const racedReaddir = admin => {
+      const names = readdirSync(admin);
+      for (const name of names) {
+        try {
+          const gd = readFileSync(join(admin, name, 'gitdir'), 'utf8').trim();
+          if (dirname(gd) !== own) rmSync(join(admin, name), { recursive: true, force: true });
+        } catch { /* already gone */ }
+      }
+      return names;
+    };
+    assert.deepEqual(listOwnWorktrees(ownDir, { root: repo, readdir: racedReaddir }), [own], 'a foreign worktree vanished mid-scan');
+    // A transient git failure on remove is retried, and cleanup removes the temp dir even when
+    // listing throws.
+    let removeTries = 0;
+    assert.equal(removeWorktree(join(base, 'missing-wt'), repo, {
+      run: args => (args[1] === 'remove' ? ++removeTries >= 2 : false),
+      sleep: () => {},
+    }), true, 'transient worktree removal failure is retried');
+    assert.equal(removeTries, 2);
+    const leftover = join(base, 'leftover-parent');
+    mkdirSync(leftover);
+    writeFileSync(join(leftover, 'x'), 'x');
+    removeOwnWorktrees(leftover, repo, { list: () => { throw new Error('git worktree list failed'); } });
+    assert.equal(existsSync(leftover), false, 'cleanup removed its temp dir after a listing failure');
+  } finally { rmSync(base, { recursive: true, force: true }); }
+});
+
+test('R-DEVX-28: QA2 worktree polling tolerates a failing git worktree list (concurrent worktree removal)', { timeout: 120000 }, () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'jump-signal-shim-')));
+  try {
+    const bin = join(base, 'bin');
+    mkdirSync(bin);
+    const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    writeFileSync(join(bin, 'git'), `#!/bin/sh
+prev=
+for a in "$@"; do
+  if [ "$prev" = "worktree" ] && [ "$a" = "list" ]; then
+    echo "fatal: failed to read worktrees/commondir during concurrent removal" >&2
+    exit 128
+  fi
+  prev="$a"
+done
+exec "$REAL_GIT" "$@"
+`);
+    chmodSync(join(bin, 'git'), 0o755);
+    const childTmp = join(base, 'tmp');
+    mkdirSync(childTmp);
+    const childEnv = { ...process.env };
+    delete childEnv.NODE_TEST_CONTEXT;
+    const r = spawnSync(process.execPath, [
+      '--test', '--test-reporter=tap', '--test-name-pattern', 'tools QA2',
+      'tests/editor/check-signal.test.mjs',
+    ], {
+      cwd: ROOT, encoding: 'utf8', timeout: 120000,
+      env: {
+        ...childEnv, PATH: `${bin}:${process.env.PATH}`, REAL_GIT: realGit,
+        TMPDIR: childTmp, TEMP: childTmp, TMP: childTmp,
+      },
+    });
+    assert.equal(r.error, undefined, `child test failed to run: ${r.error}`);
+    assert.equal(r.status, 0, `QA2 passes when git worktree list fails:\n${r.stdout}${r.stderr}`);
+    assert.match(r.stdout, /^# pass 1$/m, 'the QA2 test ran and passed');
+    assert.deepEqual(readdirSync(childTmp).filter(n => n.startsWith('jump-signal-')), [], 'QA2 removed its private TMPDIR');
+  } finally { rmSync(base, { recursive: true, force: true }); }
 });
