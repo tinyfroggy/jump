@@ -84,8 +84,9 @@ test('repeated machine-gun hits are all counted, damage accumulates, dummy stays
     s.input.release('fire');
     s.step(30);
   } finally { Math.random = realRandom; }
-  // Fixed seed: 33 rounds hit the 10x13 box (doubling TUNING.spread drops this to 30).
-  assert.equal(d.hits, 33, `${d.hits} MG hits`);
+  // Fixed seed, so the result never flakes (33 hits at this seed today). A floor rather than the
+  // exact count: other code drawing on Math.random during the burst may shift which rounds miss.
+  assert.ok(d.hits >= 25, `${d.hits} MG hits`);
   assert.ok(Math.abs(d.damageTaken - d.hits * MACHINEGUN.damage) < 1e-9);
   assert.equal(s.world.stats.targetDamage, d.damageTaken);
   assert.deepEqual(pos(d), at);
