@@ -22,6 +22,7 @@
 import { heroState } from './hero-state.js';
 import { choose } from './hero-pose.js';
 import { blinkOn } from '../core/flash.js';
+import { warmSliceBudget, warmSliceSpent } from '../core/idle-warm.js';
 import { ENV_OPTS } from '../env/env.js';
 import {
   salvagerSheetPose, trackerSheetPose, choirPose, carrierPose, pistonSheetPose, revenantSheetPose,
@@ -695,12 +696,15 @@ function customFrameHidden(spec, e) {
   return !hasHurtRun && !blinkOn(e.hurtT || 0, 30);
 }
 // Custom-foe shape warming (R-ART-8): the raster cover is precomputed into rasterCache instead of
-// running on the first sword/contact query in combat. Registration queues an idle-time pass (one
-// frame per slice, like the sprite warmers); tools and tests can call warmCustomFoeShapes(kind)
-// synchronously. A drawing that is warmed never touches its pixel rows on a hitbox query.
+// running on the first sword/contact query in combat. Registration queues an idle-time pass
+// (bounded by an 8 ms slice, with a 16 ms timer continuation after a forced timeout, like the cast
+// warm); tools and tests can call warmCustomFoeShapes(kind) synchronously. A drawing that is
+// warmed never touches its pixel rows on a hitbox query.
 const CUSTOM_SPECS = new Map();
 const customWarmQueue = [];
+const CUSTOM_WARM_SLICE_MS = 8;
 let customWarmScheduled = false;
+let customWarmTimerNext = false;
 function warmSpec(spec) {
   const sprite = spec && spec.sprite;
   if (!sprite || !Array.isArray(sprite.frames) || !sprite.frames.length) return 0;
@@ -708,28 +712,36 @@ function warmSpec(spec) {
   for (let fi = 0; fi < sprite.frames.length; fi++) rasterShape(sprite, fi, size);
   return sprite.frames.length;
 }
+// Idle warm pass (R-ANIM-11 / R-PLAY-7): like the cast warm (run-warm.js pumpCastWarm), a
+// timed-out (forced) idle callback gets no idle time, so it keeps baking within an 8 ms real-time
+// slice (shared warmSliceBudget/warmSliceSpent helper) instead of yielding after one frame, and
+// continues on a 16 ms timer while the page is busy so the queue never waits 2 s per frame.
 function pumpCustomFoeWarm() {
-  if (customWarmScheduled || !customWarmQueue.length || typeof requestIdleCallback !== 'function') return;
+  if (customWarmScheduled || !customWarmQueue.length) return;
+  const useTimer = customWarmTimerNext && typeof setTimeout === 'function';
+  if (!useTimer && typeof requestIdleCallback !== 'function') return;
   customWarmScheduled = true;
-  requestIdleCallback((deadline) => {
+  const run = deadline => {
     customWarmScheduled = false;
     const t0 = performance.now();
+    const budget = warmSliceBudget(deadline, CUSTOM_WARM_SLICE_MS);
     let did = 0;
     while (customWarmQueue.length) {
-      if (did > 0) {
-        if (deadline && deadline.didTimeout) break; // a forced pass yields after one frame
-        const left = deadline && typeof deadline.timeRemaining === 'function' ? deadline.timeRemaining() : Infinity;
-        if (left <= 0 || performance.now() - t0 >= 8) break;
-      }
       const job = customWarmQueue[0];
       const spec = CUSTOM_SPECS.get(job.kind);
       const frames = spec && spec.sprite && Array.isArray(spec.sprite.frames) ? spec.sprite.frames.length : 0;
       if (!frames || job.next >= frames) { customWarmQueue.shift(); continue; }
+      if (did > 0 && warmSliceSpent(deadline, t0, budget)) break;
       rasterShape(spec.sprite, job.next++, customSize(spec.size));
       did++;
+      if (job.next >= frames) customWarmQueue.shift();
     }
+    const forced = !!(deadline && deadline.didTimeout);
+    customWarmTimerNext = forced && customWarmQueue.length > 0;
     if (customWarmQueue.length) pumpCustomFoeWarm();
-  }, { timeout: 2000 });
+  };
+  if (useTimer) setTimeout(() => run({ didTimeout: true, timeRemaining: () => 0 }), 16);
+  else requestIdleCallback(run, { timeout: 2000 });
 }
 function scheduleCustomFoeWarm(kind) {
   if (typeof requestIdleCallback !== 'function') return;
@@ -744,11 +756,13 @@ export function warmCustomFoeShapes(kind) {
   if (kind != null) {
     const i = customWarmQueue.findIndex(j => j.kind === kind);
     if (i >= 0) customWarmQueue.splice(i, 1);
+    if (!customWarmQueue.length) customWarmTimerNext = false;
     return warmSpec(CUSTOM_SPECS.get(kind));
   }
   let frames = 0;
   for (const spec of CUSTOM_SPECS.values()) frames += warmSpec(spec);
   customWarmQueue.length = 0;
+  customWarmTimerNext = false;
   return frames;
 }
 // Register/refresh an editor-made foe's shape provider (js/works/foes/roles.js customFoeDef).

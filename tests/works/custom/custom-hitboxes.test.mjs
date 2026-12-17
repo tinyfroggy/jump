@@ -448,6 +448,60 @@ test('custom hitboxes: exact cover for any drawing has 0% transparent area, no o
   assert.ok(checked >= 100, `checked enough random drawings (got ${checked})`);
 });
 
+test('custom hitboxes: forced idle shape-warm pass drains within a time budget and continues on a short timer (R-ANIM-11 / R-PLAY-7)', () => {
+  const prevIdle = globalThis.requestIdleCallback;
+  const prevTimeout = globalThis.setTimeout;
+  const nowDesc = Object.getOwnPropertyDescriptor(performance, 'now');
+  let now = 0;
+  Object.defineProperty(performance, 'now', { value: () => now, configurable: true });
+  const idle = [], timers = [];
+  let reads = 0;
+  const tick = () => { now += 2; };
+  const frames = new Proxy(Array.from({ length: 12 }, () => ['aa', 'aa']), {
+    get(t, prop, recv) {
+      if (typeof prop === 'string' && /^(0|[1-9]\d*)$/.test(prop)) { reads++; tick(); }
+      return Reflect.get(t, prop, recv);
+    },
+  });
+  globalThis.requestIdleCallback = (cb, opts) => { idle.push({ cb, opts }); return idle.length; };
+  globalThis.setTimeout = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
+  try {
+    const sprite = { palette: { '.': null, a: '#ffca42' }, frames, fps: 6 };
+    defineCustomFoeShapes('r3_warm_budget', { sprite, size: 1, air: false, frame: () => 0, threat: () => true });
+    assert.equal(idle.length, 1, 'registration schedules one idle warm pass');
+    assert.equal(idle[0].opts && idle[0].opts.timeout, 2000, 'the idle callback keeps its 2 s timeout');
+    // Each frame costs 2 ms of fake time. A forced (didTimeout) pass has no idle time but drains
+    // within the same 8 ms real-time budget as the cast warm: 4 frames, not 1.
+    idle.shift().cb({ didTimeout: true, timeRemaining: () => 0 });
+    assert.equal(reads, 4, `one forced idle pass baked ${reads} frames within the 8 ms budget (old code baked 1)`);
+    assert.equal(idle.length, 0, 'no 2 s idle callback is queued after a forced pass');
+    assert.equal(timers.length, 1, 'a second pass is scheduled on a short timer instead of waiting 2 s');
+    assert.equal(timers[0].ms, 16, 'timer fallback slice is 16 ms');
+    timers.shift().fn();
+    assert.equal(reads, 8, 'the short timer pass bakes the next frames within its own budget');
+    assert.equal(timers.length, 1, 'another short timer is queued while frames remain');
+    timers.shift().fn();
+    assert.equal(reads, 12, 'all 12 frames are warmed');
+    assert.equal(timers.length, 0, 'no timer is left once the warm queue is drained');
+    // A query on a warmed frame hits the raster cache (only the frame-0 dimension read remains).
+    const before = reads;
+    const boxes = hurtBoxes({ kind: 'r3_warm_budget', x: 100, y: 200, w: 10, h: 10, dir: 1 }, world);
+    assert.ok(boxes.length > 0, 'the warmed drawing has hurtboxes');
+    assert.equal(reads, before + 1, 'a warmed frame query reads no pixel rows');
+    // A normal idle pass still follows the idle deadline and bakes within its 8 ms slice.
+    defineCustomFoeShapes('r3_warm_idle_budget', { sprite: { palette: { '.': null, a: '#ffca42' }, frames: [['aa', 'aa'], ['aa', 'aa']], fps: 6 }, size: 1, air: false, frame: () => 0, threat: () => true });
+    assert.equal(idle.length, 1, 'the normal idle schedule uses requestIdleCallback');
+    idle.shift().cb({ didTimeout: false, timeRemaining: () => 100 });
+    assert.equal(timers.length, 0, 'a normal idle pass needs no timer fallback');
+  } finally {
+    warmCustomFoeShapes('r3_warm_budget');
+    warmCustomFoeShapes('r3_warm_idle_budget');
+    globalThis.setTimeout = prevTimeout;
+    if (prevIdle === undefined) delete globalThis.requestIdleCallback; else globalThis.requestIdleCallback = prevIdle;
+    if (nowDesc) Object.defineProperty(performance, 'now', nowDesc); else delete performance.now;
+  }
+});
+
 test('custom hitboxes: hidden hit-blink frames have no hurtbox or attack box (R-ART-ACTORS-9)', () => {
   // The drawer hides the drawing on odd hurt-blink ticks when the drawing has no hurt frames
   // (js/works/foes/roles.js render + foeDrawFrame). The hitbox provider must follow the same
