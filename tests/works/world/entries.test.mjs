@@ -36,9 +36,9 @@ test('entries: every wk_hanged spawns clear of solid rock', () => {
 test('entries: the perf-suspected rooms stay put at the default dev entry for 330 steps', () => {
   // W6 investigation: tools/works/perf.mjs measures at the default dev entry for
   // 60 + 30 + 240 = 330 steps. In A7/B7 a patrolling foe reaches the idle hero only
-  // after that window (first hit at step 474 / 389 in the Node sim, then knockback
-  // through the entry door) — normal patrol behaviour past the 1 s walk window, not
-  // a spawn bug. C2/C3 never cross idle (C3 has no foes at all). Pin the window here
+  // after that window (normal patrol behaviour past the 1 s walk window, not a spawn bug),
+  // and a late hit now leaves the hero at the doorway instead of knocking them through it.
+  // C2/C3 never cross idle (C3 has no foes at all). Pin the window here
   // so a future entry-spawn change that breaks it is caught.
   for (const id of ['C2', 'C3', 'A7', 'B7']) {
     const s = worksSim(id);
@@ -48,6 +48,53 @@ test('entries: the perf-suspected rooms stay put at the default dev entry for 33
     assert.equal(s.run.roomId, id, `${id}: idle hero stays in the room for the perf window`);
     assert.equal(s.run.hp, hp0, `${id}: idle hero is unhurt for the perf window`);
   }
+});
+
+test('entries: a hit on an idle hero in A2 does not knock them back through the A1 door', () => {
+  // The idle arrival at A2's west floor (from A1) is hit by the Salvager's first slag glob
+  // around 3.9 s and knocked left. Before the doorway held hurt knockback, the hero crossed
+  // the opening back to A1 at 4.08 s (step 490). This is the Node reproduction of the packed
+  // JUMP.html browser boot test that saw roomId A1 800 ms after entering A2 under load.
+  const s = worksSim('A2');
+  works.devEnterRoom(s.world, 'A2', 'A1');
+  s.run.dev = false;
+  const hp0 = s.run.hp;
+  let hitAt = -1;
+  for (let i = 0; i < 540; i++) {
+    s.step(1);
+    if (hitAt < 0 && s.run.hp < hp0) hitAt = i + 1;
+    assert.equal(s.run.roomId, 'A2', `still in A2 at step ${i + 1} (hit at ${hitAt}, x ${s.p.x.toFixed(1)})`);
+  }
+  assert.ok(hitAt > 0, 'the Salvager hit the idle hero inside 4.5 s');
+  assert.equal(s.run.hp, hp0 - 1, 'the hit still costs its heart');
+});
+
+test('entries: steering into a door while hurt still crosses it', () => {
+  // Only knockback is held at the doorway; a player pressing toward the opening passes through.
+  const s = worksSim('A2');
+  works.devEnterRoom(s.world, 'A2', 'A1');
+  s.run.dev = false;
+  s.p.hurtT = 0.8;
+  s.input.hold('left');
+  const n = s.until(x => x.run.roomId !== 'A2', 90);
+  s.input.release('left');
+  assert.ok(n >= 0, 'the hurt hero crossed the A1 door while holding left');
+  assert.equal(s.run.roomId, 'A1');
+});
+
+test('entries: a hurt hero still falls through a floor opening (only side doors hold knockback)', () => {
+  // A2's floor opening to A6 spans tile columns 24-27 at wall row 16. A hero hit while falling
+  // through a shaft must keep falling, not hang at the threshold until the hurt flash ends.
+  const s = worksSim('A2');
+  s.run.dev = false;
+  s.p.x = 26 * TILE - s.p.w / 2;
+  s.p.y = 14 * TILE;
+  s.p.vx = 0;
+  s.p.vy = 0;
+  s.p.hurtT = 0.8;
+  const n = s.until(x => x.run.roomId !== 'A2', 60);
+  assert.ok(n >= 0, 'the hurt hero fell through the A6 opening within 0.5 s');
+  assert.equal(s.run.roomId, 'A6');
 });
 
 test('entries: B2 (104,5) hanged hangs on a long chain from the row-0 ceiling', () => {

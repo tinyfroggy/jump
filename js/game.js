@@ -315,7 +315,7 @@ function stepSim(world, rawInput, dt) {
     chapterAfterMove(world, dt); // doors, hazards, pits, crumbles, terrain pogo, cracked walls
     if (ch.fade) { world.effects.update(dt); return; }
   } else if (md) {
-    md.afterMove(world, dt);
+    md.afterMove(world, dt, input);
     if (md.busy(world)) { world.effects.update(dt); return; }
   } else if (world.level.isBelowWorld(player.y)) respawn(world);
   updateProps(world, dt, world.hooks || (world.hooks = propHooks(world)));

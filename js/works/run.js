@@ -975,7 +975,10 @@ function touches(p, x, bottom, w, h) {
   return p.x < x + w / 2 && p.x + p.w > x - w / 2 && p.y < bottom && p.y + p.h > bottom - h;
 }
 // Crossing an opening's wall tile (past its middle) moves to the neighbour.
-function crossedDoor(world) {
+// A hit's knockback never carries the hero out through a doorway: while hurt, the opening only
+// lets them through when they are steering into it, and otherwise holds them at the threshold
+// (an idle arrival in A2 was hit by the Salvager's first spit and flung back to A1 at ~4.1 s).
+function crossedDoor(world, input) {
   const run = world.works, info = run.info, p = world.player, c = center(p);
   if (run.boss && run.boss.st.active && !run.boss.impl.defeated(run.boss.st)) return false;
   for (const d of info.doors) {
@@ -985,6 +988,16 @@ function crossedDoor(world) {
     const mid = (d.wall + 0.5) * TILE;
     const crossed = d.side === 'L' ? c.x < mid : d.side === 'R' ? c.x > mid : d.side === 'T' ? c.y < mid : c.y > mid;
     if (!crossed) continue;
+    // Knockback is sideways, so only side doors hold a hurt hero; falling or rising through a
+    // floor/ceiling opening while hurt is unchanged (holding them there would hang them mid-air).
+    if (p.hurtT > 0 && (d.side === 'L' || d.side === 'R')) {
+      const steer = input && input.held(d.side === 'L' ? 'left' : 'right');
+      if (!steer) {
+        p.x = mid - p.w / 2;
+        if ((d.side === 'L' && p.vx < 0) || (d.side === 'R' && p.vx > 0)) p.vx = 0;
+        continue;
+      }
+    }
     const dst = parseRoom(d.to);
     enterRoom(world, d.to, { door: { from: info, door: dst.links[info.id] } });
     return true;
@@ -996,7 +1009,7 @@ function crossedDoor(world) {
 // synchronously): avoids a filter + spread allocation pair at 120 steps/s.
 const crumbleActors = [];
 
-function afterMove(world, dt) {
+function afterMove(world, dt, input) {
   const run = world.works, p = world.player, level = world.level;
   run.time += dt;
   const prevRoomT = run.roomT;
@@ -1005,7 +1018,7 @@ function afterMove(world, dt) {
   if (run.roomId === 'A2' && crossedSortingJam(prevRoomT, run.roomT)) play('dry', { ev: 'sorting-jam' });
   p.iframeT = Math.max(0, (p.iframeT || 0) - dt);
   const cx = p.x + p.w / 2; // player centre, inlined: afterMove runs every step
-  if (crossedDoor(world)) return;
+  if (crossedDoor(world, input)) return;
   if (p.y > level.height + 8) { hazard(world, 'pit'); return; }
   const sl = world.sword.slash;
   if (sl) {

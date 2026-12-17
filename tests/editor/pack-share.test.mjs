@@ -161,19 +161,38 @@ test('R-PLAY-4: the packed JUMP.html boots to the title and into A2 in Chromium'
     assert.equal(title.screen, 'title', 'the title screen is showing');
     assert.ok(await sampleCanvas(titlePage) > 0, 'the title screen drew pixels');
     await titlePage.close();
-    // Into A2 (the room that was black when actor init failed).
+    // Into A2 (the room that was black when actor init failed). Snapshot the A2 state atomically
+    // from waitForFunction: under heavy CPU load the first poll can arrive seconds of game time
+    // after boot, and an idle hero is eventually hit by A2's Salvager. The boot check is that the
+    // packed build entered A2 with its foes and drew it; it also stays in A2 (the doorway holds
+    // hit knockback) and stores no frame error during the settle wait.
     const roomPage = await open(`${fileUrl}?works=new&noscene&room=A2`);
-    await roomPage.waitForFunction(() => window.JUMP && window.JUMP.world && window.JUMP.world.works && window.JUMP.world.works.roomId === 'A2', null, { timeout: 15000 });
+    const entered = await roomPage.waitForFunction(() => {
+      const w = window.JUMP && window.JUMP.world;
+      const run = w && w.works;
+      if (!run || run.roomId !== 'A2' || !(w.enemies || []).length) return null;
+      const c = document.getElementById('screen');
+      if (!c) return null;
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let sum = 0;
+      for (let i = 0; i < d.length; i += 4 * 97) sum += d[i] + d[i + 1] + d[i + 2];
+      if (sum <= 1000) return null;
+      return { room: run.roomId, foes: w.enemies.length, drawn: sum, lastError: localStorage.getItem('jump-mv:lastError') };
+    }, null, { timeout: 15000 });
+    const state = await entered.jsonValue();
     await roomPage.waitForTimeout(800);
-    const state = await roomPage.evaluate(() => ({
+    const after = await roomPage.evaluate(() => ({
       room: window.JUMP.world.works.roomId,
       foes: (window.JUMP.world.enemies || []).length,
       lastError: localStorage.getItem('jump-mv:lastError'),
     }));
     assert.equal(state.room, 'A2', 'entered A2');
     assert.ok(state.foes >= 1, `A2 has its foes (${state.foes})`);
-    assert.equal(state.lastError, null, `no frame error stored: ${state.lastError}`);
-    assert.ok(await sampleCanvas(roomPage) > 1000, 'A2 drew its room and actors');
+    assert.ok(state.drawn > 1000, 'A2 drew its room and actors');
+    assert.equal(state.lastError, null, `no frame error stored on entry: ${state.lastError}`);
+    assert.equal(after.room, 'A2', 'still in A2 after the settle wait');
+    assert.ok(after.foes >= 1, `A2 still has its foes (${after.foes})`);
+    assert.equal(after.lastError, null, `no frame error stored: ${after.lastError}`);
     await roomPage.close();
     assert.deepEqual(errors, [], `no page or console errors in the packed build:\n${errors.join('\n')}`);
   } finally {
