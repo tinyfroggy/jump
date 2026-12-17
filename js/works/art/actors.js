@@ -43,6 +43,8 @@
 // and `sheet(..., { init: 'salvager' })`) rather than read from import.meta.url or Error stacks:
 // both change in the single-file share bundle (esbuild inlines and minifies everything under one
 // page URL), which left the eight onInit-driven foes uninitialised there (R-PLAY-5).
+import { warmSliceBudget, warmSliceSpent } from '../../core/idle-warm.js';
+
 const moduleInits = new Map();
 const ensured = new Set();
 const readyHooks = [];
@@ -179,10 +181,10 @@ export function warmSheet(id) {
 // whole sheet is baked. A slice always bakes at least one job when there is one left, so a
 // zero/negative remaining budget still makes progress and a huge sheet advances in slices
 // instead of baking whole in one frame.
-const FORCED_SLICE_MS = 8;
-// The same slice budget is shared with the custom-foe shape warmer (js/entities/hitboxes.js)
-// through js/core/idle-warm.js; re-exported here for callers that already use this module.
-export { warmSliceBudget, warmSliceSpent } from '../../core/idle-warm.js';
+// The slice budget and stop rule are shared with the custom-foe shape warmer
+// (js/entities/hitboxes.js) through js/core/idle-warm.js; re-exported here for callers that
+// already use this module.
+export { warmSliceBudget, warmSliceSpent };
 export function warmSheetSlice(id, deadline = null, budgetMs = Infinity) {
   const sh = SHEETS[id];
   if (!sh || warmed.has(id)) return true;
@@ -190,16 +192,9 @@ export function warmSheetSlice(id, deadline = null, budgetMs = Infinity) {
   if (!p) { p = { jobs: jobsFor(sh), k: 0 }; pending.set(id, p); }
   let ran = 0;
   const t0 = performance.now();
-  const budget = Number.isFinite(budgetMs) ? budgetMs : (deadline && deadline.didTimeout ? FORCED_SLICE_MS : Infinity);
+  const budget = warmSliceBudget(deadline, budgetMs);
   while (p.k < p.jobs.length) {
-    if (ran > 0) {
-      // With a real-time budget, use it rather than trusting deadline.timeRemaining():
-      // Chrome hands out tiny/zero idle remainders between animation frames, which used to stop
-      // warming after one frame per pass. Without a budget and without a timed-out deadline,
-      // keep the old deadline behaviour.
-      if (Number.isFinite(budget)) { if (performance.now() - t0 >= budget) break; }
-      else if (deadline && !deadline.didTimeout && typeof deadline.timeRemaining === 'function' && deadline.timeRemaining() <= 0) break;
-    }
+    if (ran > 0 && warmSliceSpent(deadline, t0, budget)) break;
     const { state, i } = p.jobs[p.k++];
     runJob(sh, state, i);
     ran++;

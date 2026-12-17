@@ -123,3 +123,17 @@ test('R-PLAY-6: pumpCastWarm forced pass bakes several jobs and keeps going on a
     delete SHEETS[id];
   }
 });
+
+test('R-ANIM-obs: warmSheetSlice uses the shared idle-warm budget helpers (no duplicated deadline logic)', () => {
+  const src = readFileSync(new URL('../../../js/works/art/actors.js', import.meta.url), 'utf8');
+  const start = src.indexOf('export function warmSheetSlice');
+  assert.ok(start >= 0, 'warmSheetSlice exists');
+  const end = src.indexOf('\n}', start);
+  assert.ok(end > start, 'warmSheetSlice has a body');
+  const body = src.slice(start, end);
+  assert.match(body, /\bwarmSliceBudget\s*\(\s*deadline\s*,\s*budgetMs\s*\)/, 'warmSheetSlice asks warmSliceBudget for its budget');
+  assert.match(body, /\bwarmSliceSpent\s*\(\s*deadline\s*,\s*t0\s*,\s*budget\s*\)/, 'warmSheetSlice asks warmSliceSpent when a slice is spent');
+  assert.doesNotMatch(body, /didTimeout|Number\.isFinite\s*\(\s*budgetMs/, 'warmSheetSlice does not duplicate the deadline budget rule');
+  assert.equal(actors.warmSliceBudget, idle.warmSliceBudget, 'warmSliceBudget is the shared helper');
+  assert.equal(actors.warmSliceSpent, idle.warmSliceSpent, 'warmSliceSpent is the shared helper');
+});
