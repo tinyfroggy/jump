@@ -95,7 +95,7 @@ function fullSandbox(seed) {
   return dir;
 }
 
-test('R-ROOMDATA-7: merged scenery and reference sections follow the rename map; metadata covers the pure merge', () => {
+test('R-ROOMDATA-7: merged scenery and reference sections follow the rename map', () => {
   const base = {
     scenery: {
       A1: { items: [item(1, 1, 'ren_a'), item(2, 2, 'ren_b')], tiles: { '3,3': 'ren_a' } },
@@ -124,11 +124,11 @@ test('R-ROOMDATA-7: merged scenery and reference sections follow the rename map;
   assert.equal(merged.sections.blocks.b1.art, 'ren_a2', 'block art follows the drawing rename');
   assert.equal(merged.sections.reskins.wk_salvager, 'ren_b', 'unrenamed reskin stays');
 
-  // The same pure merge gets the rename map from renameSceneryForSave's recorded metadata.
+  // Without the rename map (an ordinary save), the merge does not invent renames.
   const latest2 = clone(base);
   latest2.scenery.A4 = { items: [item(9, 9, 'ren_a')], tiles: {} };
-  const viaMeta = mergeSections(latest2, { scenery: renamedScenery }, { scenery: sceneryBase }).sections.scenery;
-  assert.equal(viaMeta.A4.items[0].art, 'ren_a2', 'metadata on renameSceneryForSave scenery makes a 3-arg merge follow the rename');
+  const plain = mergeSections(latest2, { scenery: renamedScenery }, { scenery: sceneryBase }).sections.scenery;
+  assert.equal(plain.A4.items[0].art, 'ren_a', 'a merge without renames leaves other rooms as saved');
 
   // applyRenamesToData itself updates every reference section, including tiles' block map.
   const data = clone(base);

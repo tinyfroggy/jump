@@ -8,7 +8,6 @@ export const MAX_COLOURS = CHARS.length; // 62, plus '.' transparent
 
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
 import { stripPersonal } from '../shared/share.js';
-import { noteSceneryRenames } from '../shared/save-merge.js';
 import { drawingKeyErrors, PALETTE_CHARS, isHexColour, isWhiteColour } from '../../js/works/custom/drawing-check.js';
 
 // The game's art direction (js/works/b3/README.md): the ink outline, the accents, and ramps around
@@ -734,7 +733,6 @@ export function renameSceneryForSave(scenery, renamed, tileRenamed) {
   const base = cloneJson(scenery || {});
   const next = cloneJson(scenery || {});
   followRenamesInScenery(next, renamed, tileRenamed);
-  noteSceneryRenames(next, renamed, tileRenamed);
   return { scenery: next, base };
 }
 

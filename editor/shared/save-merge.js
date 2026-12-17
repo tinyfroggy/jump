@@ -28,18 +28,8 @@ const own = (o, k) => isObj(o) && Object.hasOwn(o, k);
 const cloneJson = v => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 
 // R-ROOMDATA-7: a drawing/block rename is a change to names used by other sections (scenery
-// pictures and tiles, foes, blocks, reskins). renameSceneryForSave records its rename map on the
-// returned scenery object so a pure in-process merge (tests, a future caller) follows it without
-// a separate argument; the dev server gets the same maps in the POST body and passes them
-// explicitly, because JSON over HTTP loses object identity.
-const SCENERY_RENAMES = new WeakMap();
-export function noteSceneryRenames(scenery, renames, renamedBlocks) {
-  if (isObj(scenery)) SCENERY_RENAMES.set(scenery, {
-    renames: isObj(renames) ? { ...renames } : {},
-    renamedBlocks: isObj(renamedBlocks) ? { ...renamedBlocks } : (renamedBlocks === undefined ? undefined : {}),
-  });
-  return scenery;
-}
+// pictures and tiles, foes, blocks, reskins). The Art editor sends its rename maps with the save;
+// mergeSections gets them as opts.renames / opts.renamedBlocks.
 const renameValue = (map, v) => typeof v === 'string' && isObj(map) && Object.hasOwn(map, v) ? map[v] : v;
 
 // Apply a drawing rename map (and block rename map for scenery tiles) to scenery in place.
@@ -113,13 +103,8 @@ function mergeList(latest, ours, base) {
 // that references a renamed drawing/block follows too.
 // Returns { sections, conflicts: [{ section, key, kept }] }.
 export function mergeSections(latest, ours, base, opts = {}) {
-  let renames = isObj(opts) && isObj(opts.renames) ? opts.renames : null;
-  let renamedBlocks = isObj(opts) && opts.renamedBlocks !== undefined ? opts.renamedBlocks : undefined;
-  if (!renames && renamedBlocks === undefined && isObj(ours) && isObj(ours.scenery) && SCENERY_RENAMES.has(ours.scenery)) {
-    const meta = SCENERY_RENAMES.get(ours.scenery);
-    renames = meta.renames;
-    renamedBlocks = meta.renamedBlocks;
-  }
+  const renames = isObj(opts) && isObj(opts.renames) ? opts.renames : null;
+  const renamedBlocks = isObj(opts) && opts.renamedBlocks !== undefined ? opts.renamedBlocks : undefined;
   const hasRenames = (isObj(renames) && Object.keys(renames).length > 0)
     || (isObj(renamedBlocks) && Object.keys(renamedBlocks).length > 0);
   const sections = {}, conflicts = [];
