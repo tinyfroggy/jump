@@ -1,10 +1,11 @@
 // JUMP developer tool: the Text editor. Every sign, lore plate and NPC line in the game, grouped
 // by room, with a live preview drawn by the game's own text functions. Editing writes params
 // (your rooms, or shipped rooms you already repainted) through saveSections like the other editors.
-import { $, h, toast, loadData, sectionSaver, serverUp, autoSaver, loadGameSprites, EMPTY } from '../shared/common.js';
+import { $, h, toast, loadData, serverUp, autoSaver, loadGameSprites, EMPTY } from '../shared/common.js';
+import { textsSaver, textsSavePlan } from '../shared/save-paths.js';
 import { startIcons } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
-import { collectTexts, searchTexts, spellHints, assessText, applyEdits, KIND_LABEL, FONT_SIZE, SIGN_BOX } from './texts-core.js';
+import { collectTexts, searchTexts, spellHints, assessText, KIND_LABEL, FONT_SIZE, SIGN_BOX } from './texts-core.js';
 import { ROOMS, ROOM_ORDER } from '../../js/works/rooms.js';
 import { MAPS } from '../../js/works/room-maps.js';
 import { LORE, NPCS } from '../../js/works/lore.js';
@@ -187,26 +188,13 @@ function selectEntry(key) {
 // --- save ------------------------------------------------------------------------------------------------
 async function save(isAuto = false) {
   if (!edits.size) { if (!isAuto) showMsg('No changes to save.'); return true; }
-  const list = [];
-  for (const e of entries) {
-    const x = edits.get(e.key);
-    if (!x) continue;
-    list.push({
-      room: e.room, kind: e.kind, index: e.index,
-      text: x.text !== undefined ? x.text : e.text,
-      padText: e.kind === 'sign' && (x.padText !== undefined || e.hasPadVariant) ? (x.padText !== undefined ? x.padText : e.padText) : undefined,
-    });
-  }
-  const r = applyEdits(data, list, { shippedMeta, lore: LORE });
-  const sections = {};
-  if (r.changed.rooms) sections.rooms = r.data.rooms;
-  if (r.changed.overrides) sections.overrides = r.data.overrides;
-  if (!Object.keys(sections).length) { showMsg('Those texts cannot be changed here (see the note by the text).', false); return false; }
+  const plan = textsSavePlan(data, entries, edits, { shippedMeta, lore: LORE });
+  if (!Object.keys(plan.sections).length) { showMsg('Those texts cannot be changed here (see the note by the text).', false); return false; }
   showMsg(isAuto ? 'Auto-saving…' : 'Saving…');
   const before = data;
-  data = r.data; // the save path sends the edited rooms/overrides over the loaded snapshot
+  data = plan.data; // the save path sends the edited rooms/overrides over the loaded snapshot
   const res = await saver.save();
-  etrack('save', { auto: !!isAuto, ok: !!res.ok, texts: list.length, errors: (res.errors || []).length });
+  etrack('save', { auto: !!isAuto, ok: !!res.ok, texts: plan.count, errors: (res.errors || []).length });
   if (!res.ok) {
     data = before;
     $('#msg').replaceChildren(...(res.errors || ['Save failed.']).slice(0, 20).map(line => h('div', { class: 'err' }, line)));
@@ -235,7 +223,7 @@ try {
 } catch (err) { console.warn('dialog preview unavailable', err); }
 
 data = { ...EMPTY(), ...(await loadData()) };
-saver = sectionSaver(['rooms', 'overrides'], () => data);
+saver = textsSaver(() => data);
 recollect();
 renderList(); renderEditor(); drawPreview();
 

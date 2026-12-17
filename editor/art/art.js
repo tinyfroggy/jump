@@ -2,7 +2,8 @@
 // sprite format (js/sprites*.js), saved into js/works/custom-data.js. Any drawing can become a new
 // enemy or boss (a digit glyph 1-9 placed with the room editor), a block painted in rooms, a picture
 // on a room's art layers (placed with the room editor), or the new look of a game sprite or enemy.
-import { $, h, toast, download, downloadUrl, pickFile, loadData, sectionSaver, serverUp, loadGameSprites, frameCanvas, rowsCanvas, BEHAVIOURS, EMPTY, KINDS, BLOCK_BASES, FOE_KINDS, keepInView, autoSaver, isPlayKey, openPlay, lastRoom } from '../shared/common.js';
+import { $, h, toast, download, downloadUrl, pickFile, loadData, serverUp, loadGameSprites, frameCanvas, rowsCanvas, BEHAVIOURS, EMPTY, KINDS, BLOCK_BASES, FOE_KINDS, keepInView, autoSaver, isPlayKey, openPlay, lastRoom } from '../shared/common.js';
+import { artSaver, saveArtEditor } from '../shared/save-paths.js';
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { filterNames, filterGroups, KIND_EXAMPLES } from './art-search.js';
@@ -1050,17 +1051,10 @@ async function save(isAuto) {
   const mark = edits;
   $('#msg').textContent = isAuto ? 'Auto-saving…' : 'Saving…';
   const latest = await loadData(), got = adoptNew(latest);
-  const extra = {};
-  if (Object.keys(renamed).length) {
-    // Renamed drawings: the room art layers (the Room editor's) follow, from the newest saved data:
-    // scenery pictures by art and scenery tiles by their (same-name) block alike (E4-9).
-    L.followRenamesInScenery(latest.scenery || {}, renamed, renamedBlocks);
-    extra.scenery = latest.scenery;
-  }
   // Drawings, enemies, blocks and redrawn sprites are merged entry by entry with what other
   // editors saved since this one loaded (ART-9): the Enemy and Boss editors' newer enemies stay.
-  // Scenery rewritten by a rename uses the newest scenery it was computed from as its base too.
-  const r = await saver.save(extra, extra.scenery ? { extraBase: { scenery: latest.scenery } } : {});
+  // Renamed drawings' room art layers follow from the newest saved data (E4-9, R-ROOMDATA-5).
+  const { r, extra } = await saveArtEditor(saver, latest, renamed, renamedBlocks);
   etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
   showResult(r, isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. In the Room editor, ↻ Newest gets new drawings.` : 'Saved into the game. Reload the Room editor to use new enemies, blocks and drawings there.');
   if (got) renderList();
@@ -1150,7 +1144,7 @@ async function boot() {
   startTracking('sprites', () => ({ art: name, tool }));
   [data, GAME] = await Promise.all([loadData(), loadGameSprites()]);
   GAME = { ...GAME };
-  saver = sectionSaver(['sprites', 'foes', 'blocks', 'reskins'], () => data);
+  saver = artSaver(() => data);
   $('#tools').replaceChildren(...TOOLS.map(([t, nm, key]) => h('button', { class: 'tool ic', 'data-t': t, 'data-icon': TOOL_ICON[t], title: `${nm} (${key})`, onclick: () => setTool(t) }, nm)));
   setTool('pencil');
   const groups = { 'Works foes and people': k => k.startsWith('wk_'), 'Hero': k => k.startsWith('player_') || k.startsWith('hero_'), 'Weapons and shots': k => /^(weapon_|proj_|icon_)/.test(k), 'Chapter': k => k.startsWith('en_') || k.startsWith('ch_') || k.startsWith('boss_'), 'Others': () => true };
@@ -1195,12 +1189,7 @@ async function boot() {
     if (data.blocks && Object.hasOwn(data.blocks, n)) return toast(`A block called "${n}" already exists. Choose another name for the drawing.`, 4000);
     // Every reference follows (E4-9): foes, reskins, blocks under any name whose art this is,
     // the same-name block itself when it uses this drawing, and scenery already in memory.
-    const blockMoves = L.blockFollowsDrawingRename(data, name, n);
-    const blockStays = !blockMoves && data.blocks && Object.hasOwn(data.blocks, name);
-    L.applyDrawingRename(data, name, n);
-    for (const [from, to] of Object.entries(renamed)) if (to === name) renamed[from] = n;
-    for (const [from, to] of Object.entries(renamedBlocks)) if (to === name) renamedBlocks[from] = n;
-    renamed[name] = n; if (!blockStays) renamedBlocks[name] = n; else delete renamedBlocks[name]; gone.add(name); gone.delete(n);
+    L.renameEditorDrawing(data, name, n, renamed, renamedBlocks, gone);
     hist.rename(name, n);
     setDirty(true); select(n);
   };

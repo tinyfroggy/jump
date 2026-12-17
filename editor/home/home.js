@@ -1,12 +1,12 @@
 // JUMP Studio › Home (editor/home/): what to make, what you have made, your recent work, sharing,
 // and where everything is. Inside the Studio (editor/index.html) its buttons open the other views;
 // opened alone (?solo) they open the pages.
-import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, frameCanvas, lastRoom } from '../shared/common.js';
+import { $, h, toast, download, pickFile, loadData, serverUp, frameCanvas, lastRoom } from '../shared/common.js';
 import { startIcons, icon } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { readRecent } from '../shared/recent.js';
 import { parseShareFile, downloadShareFile } from '../shared/share.js';
-import { mergeWork } from '../shared/merge.js';
+import { planWorkAddition, saveWorkAddition } from '../shared/save-paths.js';
 import { conflictText } from '../shared/save-merge.js';
 import { openView } from '../shared/embed.js';
 import { WORKSPACES } from '../studio/workspaces.js';
@@ -161,12 +161,13 @@ function previewDialog(parsed) {
     try { mine = await loadData(); } catch (e) { msg.textContent = `Could not read your work: ${e.message}`; addBtn.disabled = false; return; }
     let shipped = [];
     try { shipped = Object.keys((await import('../../js/works/world/layout.js')).RECTS).filter(id => !(mine.rooms || {})[id]); } catch { shipped = []; }
-    let merged, tookTheirs = false;
+    let plan, merged, tookTheirs = false;
     try {
-      merged = mergeWork(mine, parsed.data, { shipped });
+      plan = planWorkAddition(mine, parsed.data, { shipped });
+      merged = plan.merged;
       if (merged.conflicts.length) {
         const take = confirm(`You both changed these rooms: ${merged.conflicts.join(', ')}.\n\nOK = use the shared file's version of them\nCancel = keep yours (the rest is still added)`);
-        if (take) { merged = mergeWork(mine, parsed.data, { shipped, takeTheirs: true }); tookTheirs = true; }
+        if (take) { plan = planWorkAddition(mine, parsed.data, { shipped, takeTheirs: true }); merged = plan.merged; tookTheirs = true; }
       }
     } catch (e) {
       msg.textContent = `That file could not be added: ${e.message}. Nothing was changed.`;
@@ -175,7 +176,7 @@ function previewDialog(parsed) {
     }
     // Base is the snapshot the merged work was built from: other editors' newer saves made
     // while the dialog was open are merged instead of overwritten (R-ART-7).
-    const r = await saveSections(merged.data, { base: mine });
+    const r = await saveWorkAddition(plan);
     etrack('open_shared', { ok: !!r.ok, rooms: summary.roomCount, conflicts: merged.conflicts.length, notes: merged.notes.length });
     if (!r.ok) {
       msg.replaceChildren(h('span', { class: 'err' }, ['Nothing was added: the combined work does not pass the checks.', ...(r.errors || [])].join('\n')));
