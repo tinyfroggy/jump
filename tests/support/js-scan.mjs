@@ -12,16 +12,22 @@
 // Regex vs division is decided from the previous significant token: after a value (identifier,
 // literal, call `)`, `]`, expression `}`, postfix ++/--) `/` divides; after an operator or
 // keyword that expects an expression, a control-flow `)`, or a statement block `}` it starts a
-// regex. Property names after `.`/`?.` are values, never keywords. Braces are tracked with the
-// context that opened them (statement block, object literal, function/arrow/class body in
-// statement or expression position, template interpolation), so a function expression or object
-// literal closes as a value while a declaration/statement block closes as a statement; a `=>`
-// block is a value only when the arrow itself is in expression position. Template literals keep
-// their own `${...}` stack level with fresh expression state. (R-ART-12, R-ART-15, R-ART-17,
-// R-DEVX-15, R-DEVX-18, R-DEVX-21, R-ANIM-20, R-GAMEPLAY-13)
+// regex. Property/private names after `.`/`?.`/`#` are values, never keywords; `of` is a keyword
+// only as the for-of operator (`for (const x of /re/)`), and `yield`/`await` only inside a
+// generator/async function, so bare identifiers named `of`/`yield`/`await` divide. Braces are
+// tracked with the context that opened them (statement block, object literal, function/arrow/
+// class body or method in statement or expression position, template interpolation), so a
+// function expression or object literal closes as a value while a declaration/statement block
+// closes as a statement; a `=>` block is a value only when the arrow itself is in expression
+// position. Template literals keep their own `${...}` stack level with fresh expression state.
+// (R-ART-12, R-ART-15, R-ART-17, R-DEVX-15, R-DEVX-18, R-DEVX-21, R-DEVX-27, R-ANIM-20,
+// R-GAMEPLAY-13)
 const space = ch => (ch === '\n' ? '\n' : ' ');
 const CONTROL_KEYWORDS = /^(if|while|for|with|switch|catch)$/;
-const REGEX_WORDS = /^(return|throw|case|delete|void|typeof|instanceof|in|of|new|yield|await|else|do)$/;
+const REGEX_WORDS = /^(return|throw|case|delete|void|typeof|instanceof|in|new|else|do)$/;
+// Words that never finish a binding/expression, so an `of` directly after one is not a for-of
+// operator (`for (const of of xs)` has its first `of` after `const` as a binding name).
+const NON_VALUE_WORD = /^(return|throw|case|delete|void|typeof|instanceof|in|new|yield|await|else|do|const|let|var|async|class|function|extends|import|export|default|if|while|for|with|switch|catch|try|finally)$/;
 const BLOCK_PREFIX_WORDS = /^(else|do|try|finally|catch)$/;
 const KEY_MODIFIERS = /^(static|get|set|async)$/;
 
@@ -31,15 +37,21 @@ function newState() {
     lastWord: '',
     lastPunct: '',
     pendingControl: false, // the previous word was if/while/for/with/switch/catch (or for await)
+    pendingControlWord: '', // which control keyword opened the pending paren (for for-of tracking)
+    lastWordRegex: false, // the last word was a keyword/operator that expects an expression (`/` regex)
     colonBlockNext: false, // a label / case colon directly before a statement `{`
     pendingClasses: [], // { depth, decl } while reading a class header before its body `{`
-    funcPending: null, // { decl } between `function` and its parameter `(`
-    pendingBody: null, // 'function-decl' | 'function-expr' waiting for the body `{`
-    pendingArrow: null, // { stmtStart } between `=>` and a block body `{`
+    funcPending: null, // { decl, async, generator } between `function` and its parameter `(`
+    pendingBody: null, // { kind, async, generator } waiting for the function/method body `{`
+    pendingArrow: null, // { stmtStart, async } between `=>` and a block body `{`
+    pendingMethod: null, // { async, generator } modifiers before a method name in a class/object body
+    methodNameReady: null, // { async, generator } method name seen, waiting for its `(`
     stmtStart: true, // the next token may begin a statement (used for arrow body position)
     lastParenStmtStart: false, // the last `)` closed a paren opened at statement start
+    lastParenAsync: false, // the last `)` closed a paren whose prefix was `async`
     lastWordStmtStart: false, // the last word token started at statement start
     lastWordDeclPrefix: false, // the last word was `async` in declaration position
+    lastWordAfterAsync: false, // the last word directly followed the word `async` (e.g. `async x =>`)
   };
 }
 
@@ -56,11 +68,38 @@ export function scanJs(source) {
   const literal = s => { for (const ch of s) { code += space(ch); noComments += ch; } };
   const blank = s => { for (const ch of s) { code += space(ch); noComments += space(ch); } };
   const top = () => ctx[ctx.length - 1];
+  const currentFunc = () => {
+    for (let k = ctx.length - 1; k >= 0; k--) {
+      const frame = ctx[k];
+      if (frame.type === 'brace' && frame.funcInfo) return frame.funcInfo;
+    }
+    return null;
+  };
   const regexOk = () => st.last === '' || st.last === 'op' ||
-    (st.last === 'word' && REGEX_WORDS.test(st.lastWord));
-  const isProperty = () => st.lastPunct === '.' || st.lastPunct === '?.';
+    (st.last === 'word' && st.lastWordRegex);
+  // A name after `.`, `?.` or `#` is always a property/private name, never a keyword: `/` after
+  // it divides (`obj.of / 2`, `this.#return / 2`).
+  const isProperty = () => st.lastPunct === '.' || st.lastPunct === '?.' || st.lastPunct === '#';
+  // Look past whitespace/comments to see whether a method name is followed by its `(` (so a
+  // modifier keyword like `async` followed by `(` is a method named `async`, not an async method).
+  const nextSignificant = from => {
+    let k = from;
+    while (k < source.length) {
+      if (/\s/.test(source[k])) { k++; continue; }
+      if (source[k] === '/' && source[k + 1] === '/') { while (k < source.length && source[k] !== '\n') k++; continue; }
+      if (source[k] === '/' && source[k + 1] === '*') {
+        k += 2;
+        while (k < source.length && !(source[k] === '*' && source[k + 1] === '/')) k++;
+        k += 2;
+        continue;
+      }
+      break;
+    }
+    return source[k] || '';
+  };
   const setValue = () => {
-    st.last = 'value'; st.lastWord = ''; st.lastPunct = '';
+    st.last = 'value'; st.lastWord = ''; st.lastPunct = ''; st.lastWordRegex = false;
+    st.pendingMethod = null; st.methodNameReady = null; st.lastWordAfterAsync = false;
     st.colonBlockNext = false; st.pendingControl = false;
     st.stmtStart = false; st.lastWordStmtStart = false; st.lastWordDeclPrefix = false;
   };
@@ -94,9 +133,10 @@ export function scanJs(source) {
       }
       literal(ch); i++;
     }
-    owner.last = 'value'; owner.lastWord = ''; owner.lastPunct = '';
+    owner.last = 'value'; owner.lastWord = ''; owner.lastPunct = ''; owner.lastWordRegex = false;
     owner.colonBlockNext = false; owner.pendingControl = false;
     owner.pendingBody = null; owner.pendingArrow = null; owner.funcPending = null;
+    owner.pendingMethod = null; owner.methodNameReady = null; owner.lastWordAfterAsync = false;
     owner.stmtStart = false; owner.lastWordStmtStart = false; owner.lastWordDeclPrefix = false;
   }
 
@@ -120,6 +160,13 @@ export function scanJs(source) {
       if (c === '}' && top().type === 'template-brace') {
         literal('}'); i++; ctx.pop();
         return;
+      }
+
+      // Only a method's `*`, `(`, or name word continues a method header; any other token
+      // (operator, comma, colon, literal, private name) ends it.
+      if (!(c === '*' || c === '(' || /[A-Za-z_$]/.test(c))) {
+        st.pendingMethod = null;
+        st.methodNameReady = null;
       }
 
       // Pending brace openers only survive comments/whitespace; any other token consumes/clears.
@@ -159,6 +206,7 @@ export function scanJs(source) {
       if (/[A-Za-z_$]/.test(c)) {
         const prop = isProperty();
         const atStmtStart = st.stmtStart;
+        const afterAsync = st.last === 'word' && st.lastWord === 'async';
         const boundary = st.last === '' ||
           (st.last === 'op' && (st.lastPunct === ';' || st.lastPunct === '{' || st.lastPunct === '}')) ||
           (st.last === 'word' && /^(export|default|else)$/.test(st.lastWord)) ||
@@ -173,19 +221,65 @@ export function scanJs(source) {
           (st.lastPunct === '}' && st.last === 'op') ||
           (st.last === 'word' && KEY_MODIFIERS.test(st.lastWord)));
         const keyword = !prop && !keyPos;
+        // `of` is only an operator-like keyword in a `for (... of ...)` head, between the
+        // binding/left-hand side (which ends in a value) and the right-hand expression. A bare
+        // variable named `of` (`const of = 4; of / 2`), a nested/earlier clause `for (let of = 4;
+        // of / 2; of++)` and the right-hand side's own `of` variable (`for (const x of of / 2)`)
+        // are ordinary identifiers, so `/` after them divides.
+        const forOf = keyword && w === 'of' && frame.type === 'paren' &&
+          frame.controlling === 'for' && !frame.sawSemi && !frame.forOfSeen &&
+          (st.last === 'value' || (st.last === 'word' && !NON_VALUE_WORD.test(st.lastWord)));
+        if (forOf) frame.forOfSeen = true;
+        // `yield` only expects an expression inside a generator function; `await` inside an
+        // async function. Outside such a function they are contextual identifiers (sloppy-script
+        // `var yield = 4; yield / 2`, `var await = 4; await / 2`).
+        const fn = currentFunc();
+        const arrowAsyncExpr = !!(pendingArrow && pendingArrow.async);
+        const contextualRegex = (w === 'yield' && !!(fn && fn.generator)) ||
+          (w === 'await' && (!!(fn && fn.async) || arrowAsyncExpr));
+        const regexWord = keyword && (REGEX_WORDS.test(w) || forOf || contextualRegex);
         if (keyword && w === 'class') {
           st.pendingClasses.push({ depth: groupDepth, decl: boundary });
         } else if (keyword && w === 'function') {
-          st.funcPending = { decl: boundary };
+          st.funcPending = { decl: boundary, async: afterAsync, generator: false };
         }
+        const controlWord = keyword && CONTROL_KEYWORDS.test(w);
         if (!(st.pendingControl && keyword && w === 'await')) {
-          st.pendingControl = keyword && CONTROL_KEYWORDS.test(w);
+          st.pendingControl = controlWord;
+          st.pendingControlWord = controlWord ? w : '';
+        }
+        // Class/Object method header: modifiers (`async`, `get`, `set`, `static`) may precede
+        // the method name; the name waits for its `(`.
+        const memberStart = inKeyBody && !prop && (
+          st.lastPunct === '{' || st.lastPunct === ',' || st.lastPunct === ';' ||
+          (st.lastPunct === '}' && st.last === 'op') || st.pendingMethod !== null);
+        if (memberStart) {
+          const modifierWord = /^(static|get|set|async)$/.test(w);
+          const beforeParen = nextSignificant(i) === '(';
+          if (modifierWord && !beforeParen) {
+            st.pendingMethod = {
+              async: w === 'async' || !!(st.pendingMethod && st.pendingMethod.async),
+              generator: !!(st.pendingMethod && st.pendingMethod.generator),
+            };
+            st.methodNameReady = null;
+          } else {
+            st.methodNameReady = {
+              async: !!(st.pendingMethod && st.pendingMethod.async),
+              generator: !!(st.pendingMethod && st.pendingMethod.generator),
+            };
+            st.pendingMethod = null;
+          }
+        } else {
+          st.pendingMethod = null;
+          st.methodNameReady = null;
         }
         st.lastWordDeclPrefix = keyword && w === 'async' ? boundary : false;
         st.lastWordStmtStart = atStmtStart && !prop;
         st.stmtStart = keyword && w === 'async' && atStmtStart; // keep for `async () =>` / `async x =>`
         st.last = prop ? 'value' : 'word';
         st.lastWord = w;
+        st.lastWordRegex = regexWord;
+        st.lastWordAfterAsync = afterAsync && !prop;
         st.lastPunct = '';
         st.colonBlockNext = false;
         continue;
@@ -208,10 +302,13 @@ export function scanJs(source) {
         let arrowStmtStart = false;
         if (st.lastPunct === ')') arrowStmtStart = st.lastParenStmtStart;
         else if (st.last === 'word') arrowStmtStart = st.lastWordStmtStart;
+        const arrowAsync = st.lastPunct === ')' ? st.lastParenAsync
+          : (st.last === 'word' && st.lastWordAfterAsync);
         emit('=>'); i += 2;
         st.last = 'op'; st.lastWord = ''; st.lastPunct = '=>'; st.colonBlockNext = false; st.pendingControl = false;
-        st.pendingArrow = { stmtStart: arrowStmtStart };
+        st.pendingArrow = { stmtStart: arrowStmtStart, async: arrowAsync };
         st.stmtStart = false; st.lastWordStmtStart = false; st.lastWordDeclPrefix = false;
+        st.lastWordRegex = false; st.lastWordAfterAsync = false;
         if (st.funcPending) st.funcPending = null;
         continue;
       }
@@ -261,15 +358,38 @@ export function scanJs(source) {
       if (c === '(') {
         const control = st.pendingControl;
         st.pendingControl = false;
-        const funcBody = st.funcPending
-          ? (st.funcPending.decl ? 'function-decl' : 'function-expr')
+        const frame = top();
+        const inKeyBody = frame.type === 'brace' &&
+          (frame.openKind === 'object' || frame.openKind === 'class-decl' || frame.openKind === 'class-expr');
+        const method = inKeyBody && (st.methodNameReady || st.pendingMethod)
+          ? {
+              kind: 'block',
+              async: !!(st.methodNameReady && st.methodNameReady.async),
+              generator: !!(st.methodNameReady && st.methodNameReady.generator),
+            }
           : null;
+        st.pendingMethod = null;
+        st.methodNameReady = null;
+        const funcBody = st.funcPending
+          ? {
+              kind: st.funcPending.decl ? 'function-decl' : 'function-expr',
+              async: st.funcPending.async,
+              generator: st.funcPending.generator,
+            }
+          : method;
         st.funcPending = null;
-        ctx.push({ type: 'paren', control, funcBody, stmtStartAtOpen: st.stmtStart, ternary: 0 });
+        const asyncPrefix = st.last === 'word' && st.lastWord === 'async';
+        const controlling = control ? st.pendingControlWord : '';
+        st.pendingControlWord = '';
+        ctx.push({
+          type: 'paren', control, controlling, funcBody, asyncPrefix,
+          stmtStartAtOpen: st.stmtStart, ternary: 0, sawSemi: false, forOfSeen: false,
+        });
         groupDepth++;
         emit('('); i++;
         st.last = 'op'; st.lastWord = ''; st.lastPunct = '('; st.colonBlockNext = false;
         st.stmtStart = false; st.lastWordStmtStart = false; st.lastWordDeclPrefix = false;
+        st.lastWordRegex = false; st.lastWordAfterAsync = false;
         continue;
       }
       if (c === ')') {
@@ -278,6 +398,7 @@ export function scanJs(source) {
         groupDepth = Math.max(0, groupDepth - 1);
         if (t && t.funcBody) st.pendingBody = t.funcBody;
         st.lastParenStmtStart = !!(t && t.stmtStartAtOpen);
+        st.lastParenAsync = !!(t && t.asyncPrefix);
         pruneClasses(groupDepth);
         emit(')'); i++;
         // After an if/while/for/with/switch/catch condition `/` starts a regex statement; after a
@@ -308,15 +429,18 @@ export function scanJs(source) {
       if (c === '{') {
         const frame = top();
         let kind;
+        let funcInfo = null;
         const classFrame = st.pendingClasses.length &&
           st.pendingClasses[st.pendingClasses.length - 1].depth === groupDepth;
         if (classFrame) {
           const pending = st.pendingClasses.pop();
           kind = pending.decl ? 'class-decl' : 'class-expr';
         } else if (pendingBody) {
-          kind = pendingBody;
+          kind = pendingBody.kind;
+          funcInfo = { async: pendingBody.async, generator: pendingBody.generator };
         } else if (pendingArrow) {
           kind = pendingArrow.stmtStart ? 'arrow-stmt' : 'arrow-expr';
+          funcInfo = { async: pendingArrow.async, generator: false };
         } else if (frame.type === 'brace' &&
           (frame.openKind === 'class-decl' || frame.openKind === 'class-expr') &&
           st.last === 'word' && st.lastWord === 'static') {
@@ -338,7 +462,7 @@ export function scanJs(source) {
         st.pendingControl = false;
         st.colonBlockNext = false;
         st.funcPending = null;
-        ctx.push({ type: 'brace', openKind: kind, bodyKind, closesAsValue, ternary: 0 });
+        ctx.push({ type: 'brace', openKind: kind, bodyKind, closesAsValue, funcInfo, ternary: 0 });
         emit('{'); i++;
         st.last = 'op'; st.lastWord = ''; st.lastPunct = '{';
         st.stmtStart = stmtBody; st.lastWordStmtStart = false; st.lastWordDeclPrefix = false;
@@ -357,10 +481,23 @@ export function scanJs(source) {
       // Punctuation and operators: `;` and `,` end a class header that turned out to be a key;
       // every other operator expects an expression next.
       if (c === ';' || c === ',') clearCurrentClassPending();
+      if (c === ';' && top().type === 'paren' && top().controlling === 'for') top().sawSemi = true;
+      if (c === '*' && st.funcPending) st.funcPending.generator = true;
+      if (c === '*') {
+        const frame = top();
+        const inKeyBody = frame.type === 'brace' &&
+          (frame.openKind === 'object' || frame.openKind === 'class-decl' || frame.openKind === 'class-expr');
+        const atMemberStart = st.lastPunct === '{' || st.lastPunct === ',' || st.lastPunct === ';' ||
+          (st.lastPunct === '}' && st.last === 'op');
+        if (inKeyBody && (st.pendingMethod !== null || atMemberStart)) {
+          st.pendingMethod = { async: !!(st.pendingMethod && st.pendingMethod.async), generator: true };
+        }
+      }
       if (st.funcPending && c !== '*') st.funcPending = null;
       emit(c); i++;
       st.last = 'op'; st.lastWord = ''; st.lastPunct = c; st.colonBlockNext = false; st.pendingControl = false;
       st.stmtStart = c === ';'; st.lastWordStmtStart = false; st.lastWordDeclPrefix = false;
+      st.lastWordRegex = false; st.lastWordAfterAsync = false;
     }
   }
 

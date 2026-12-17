@@ -137,6 +137,112 @@ test('R-ANIM-20 / R-DEVX-21 / R-PLAY-11: division after keyword-named properties
   assert.deepEqual(unusedImports(planted), ['unused import statSync from node:fs']);
 });
 
+test('R-DEVX-27: bare contextual identifiers named of divide (variable, arrow/function parameter, for clauses) while for-of still reads its regex head', () => {
+  const divisionCases = [
+    ['bare of variable', "const of = 4; const q = of / 1; const zzOfUse = q + 1;", ['of / 1', 'const zzOfUse = q + 1;']],
+    ['arrow parameter of', "const f = of => of / 2; const zzOfUse = f(4) + 1;", ['of => of / 2', 'const zzOfUse = f(4) + 1;']],
+    ['function parameter of', "function f(of){ const q = of / 2; return q + zzOfUse; }", ['of / 2', 'return q + zzOfUse;']],
+    ['object method parameter of', "const q = { m(of){ return of / 2; } }.m(4); const z = y + q;", ['of / 2', 'y + q;']],
+    ['arrow block parameter of', "const f = of => { return of / 2; }; const z = y + f(4);", ['of / 2', 'y + f(4);']],
+    ['newline before division', "const of = 4;\nconst q = of\n/ 2;\nconst z = y + q;", ['/ 2;', 'const z = y + q;']],
+    ['compound division assignment', "const of = 4; of /= 2; const q = y + of;", ['of /= 2', 'y + of;']],
+    ['for test clause of division', "for (let i = 0; i < of / 2; i++) { y += i; }", ['i < of / 2;', 'y += i;']],
+    ['for binding named of', "for (let of = 4; of / 2 < 1; of++) { y += of; }", ['of = 4; of / 2 < 1;', 'y += of;']],
+    ['for init of division', "for (var x = of / 2; x < 1; x++) { y += x; }", ['var x = of / 2;', 'y += x;']],
+    ['for-of right hand side variable of', "const of = 4; for (const x of of / 2) { y += x; }", ['of of / 2', 'y += x;']],
+    ['property .of still divides', "const q = obj.of / x / 2; const z = y + q;", ['obj.of / x / 2', 'y + q;']],
+  ];
+  for (const [label, src, needles] of divisionCases) {
+    const { code, noComments } = scanJs(src);
+    assert.equal(code.length, src.length, `${label}: length preserved`);
+    assert.equal(noComments, src, `${label}: comments/literals kept`);
+    for (const needle of needles) assert.ok(code.includes(needle), `${label}: code lost ${JSON.stringify(needle)}: ${JSON.stringify(code)}`);
+  }
+  const regexHeads = [
+    ['for-of const regex', "for (const x of /zzHiddenA/.exec(s)) { y += x; }", 'zzHiddenA', 'y += x;'],
+    ['for-of assignment regex', "let x; for (x of /zzHiddenB/.test(s)) y += x;", 'zzHiddenB', 'y += x;'],
+    ['for-await-of regex', "async function f(){ for await (const x of /zzHiddenC/.exec(s)) { y += x; } }", 'zzHiddenC', 'y += x;'],
+    ['for-of array pattern regex', "for (const [a, b] of /zzHiddenD/.exec(s)) { y += a + b; }", 'zzHiddenD', 'y += a + b;'],
+    ['for-of object pattern regex', "for (const { a } of /zzHiddenE/.exec(s)) { y += a; }", 'zzHiddenE', 'y += a;'],
+    ['for-of binding named of regex', "for (const of of /zzHiddenF/.exec(s)) { y += of; }", 'zzHiddenF', 'y += of;'],
+    ['generator yield regex', "function* g(){ yield /zzHiddenG/.test(s); }", 'zzHiddenG', 'yield'],
+    ['generator method yield regex', "const o = { *g(){ yield /zzHiddenH/.test(s); } };", 'zzHiddenH', 'yield'],
+    ['async function await regex', "async function f(){ await /zzHiddenI/.test(s); }", 'zzHiddenI', 'await'],
+    ['async method await regex', "class A { static async f(){ await /zzHiddenJ/.test(s); } }", 'zzHiddenJ', 'await'],
+    ['async generator method yield and await regex', "class A { async *g(){ yield /zzHiddenK/.test(s); await /zzHiddenL/.test(s); } }", ['zzHiddenK', 'zzHiddenL'], 'await'],
+    ['async arrow block await regex', "const f = async () => { await /zzHiddenM/.test(s); };", 'zzHiddenM', 'await'],
+    ['async arrow expression await regex', "const f = async x => await /zzHiddenN/.test(s);", 'zzHiddenN', 'await'],
+  ];
+  for (const [label, src, hidden, kept] of regexHeads) {
+    const { code, noComments } = scanJs(src);
+    assert.equal(code.length, src.length, `${label}: length preserved`);
+    assert.equal(noComments, src, `${label}: comments/literals kept`);
+    for (const h of [].concat(hidden)) assert.ok(!code.includes(h), `${label}: regex mention survived in code: ${JSON.stringify(code)}`);
+    assert.ok(code.includes(kept), `${label}: code lost ${JSON.stringify(kept)}: ${JSON.stringify(code)}`);
+  }
+  // A real use on the same line after `of /` is not blanked away, and a dead import is still found.
+  const live = "import { readFileSync } from 'node:fs';\nconst of = 4; const q = of / 1; const use = readFileSync(name) + q;\n";
+  assert.deepEqual(unusedImports(live), [], 'real use after of division stays readable');
+  const dead = "import { deadName } from './x.js';\nconst of = 4; const q = of / 1; const use = q + 1;\n";
+  assert.deepEqual(unusedImports(dead), ['unused import deadName from ./x.js'], 'dead import is still caught');
+  const hiddenDead = "import { zzHiddenA } from './x.js';\nfor (const x of /zzHiddenA/.exec(s)) { y += x; }\n";
+  assert.deepEqual(unusedImports(hiddenDead), ['unused import zzHiddenA from ./x.js'], 'for-of regex mention is not a use');
+});
+
+test('R-DEVX-27: keyword-named private fields are names, never keywords, and other contextual keywords are checked', () => {
+  const privateNames = ['return', 'of', 'in', 'typeof', 'delete', 'new', 'void', 'instanceof', 'if', 'case',
+    'else', 'do', 'throw', 'yield', 'await', 'let', 'static', 'get', 'set', 'async', 'as', 'from'];
+  for (const name of privateNames) {
+    const src = `class A { #${name} = 4; f(){ return this.#${name} / 2; } }\nconst q = new A().f() / 2; const z = y + q;\n`;
+    const { code, noComments } = scanJs(src);
+    assert.equal(code.length, src.length, `#${name}: length preserved`);
+    assert.equal(noComments, src, `#${name}: code kept as written`);
+    assert.ok(code.includes(`this.#${name} / 2`), `#${name}: division after private field stays readable: ${JSON.stringify(code)}`);
+    assert.ok(code.includes('new A().f() / 2; const z = y + q;'), `#${name}: rest of line stays readable: ${JSON.stringify(code)}`);
+  }
+  for (const [label, src, kept] of [
+    ['static private brand and division', "class A { #return = 4; static #in = 2; f(){ return A.#return / this.#in; } }", 'A.#return / this.#in; } }'],
+    ['private brand check in', "class A { #of = 4; f(){ return #of in this ? this.#of / 2 : 0; } }", '#of in this ? this.#of / 2 : 0; } }'],
+    ['private method call division', "class A { #get(){ return 1; } f(){ return this.#get() / 2; } }", 'this.#get() / 2; } }'],
+    ['chained private field division', "class A { #else = 8; f(){ return this.#else / 2 / 2; } }", 'this.#else / 2 / 2; } }'],
+  ]) {
+    const { code } = scanJs(src);
+    assert.equal(code.length, src.length, `${label}: length preserved`);
+    assert.ok(code.includes(kept), `${label}: code lost ${JSON.stringify(kept)}: ${JSON.stringify(code)}`);
+  }
+  const livePrivate = "import { readFileSync } from 'node:fs';\nclass A { #return = 4; f(){ return this.#return / 2 + readFileSync(name); } }\n";
+  assert.deepEqual(unusedImports(livePrivate), [], 'real use after a private-field division stays readable');
+  const deadPrivate = "import { deadName } from './x.js';\nclass A { #return = 4; f(){ return this.#return / 2; } }\n";
+  assert.deepEqual(unusedImports(deadPrivate), ['unused import deadName from ./x.js'], 'dead import after private-field division is still caught');
+
+  const contextual = [
+    ['async variable', "const async = 4; const q = async / 2; const z = y + q;", 'async / 2', 'y + q;'],
+    ['get variable', "const get = 4; const q = get / 2; const z = y + q;", 'get / 2', 'y + q;'],
+    ['set variable', "const set = 4; const q = set / 2; const z = y + q;", 'set / 2', 'y + q;'],
+    ['as variable', "const as = 4; const q = as / 2; const z = y + q;", 'as / 2', 'y + q;'],
+    ['from variable', "const from = 4; const q = from / 2; const z = y + q;", 'from / 2', 'y + q;'],
+    ['sloppy let variable', "function f(){ var let = 4; return let / 2; }", 'let / 2; }', 'return let / 2;'],
+    ['sloppy static variable', "function f(){ var static = 4; return static / 2; }", 'static / 2; }', 'return static / 2;'],
+    ['yield property', "const q = obj.yield / 2; const z = y + q;", 'obj.yield / 2', 'y + q;'],
+    ['await property', "const q = obj.await / 2; const z = y + q;", 'obj.await / 2', 'y + q;'],
+    ['sloppy yield variable divides', "var yield = 4; var q = yield / 2; const z = y + q;", 'yield / 2', 'const z = y + q;'],
+    ['sloppy await variable divides', "var await = 4; var q = await / 2; const z = y + q;", 'await / 2', 'const z = y + q;'],
+    ['function parameters named yield and await divide', "function f(yield, await){ return yield / await; }", 'yield / await; }', 'return yield / await;'],
+    ['non-async function await variable divides', "function f(){ var await = 4; return await / 2; }", 'await / 2; }', 'return await / 2;'],
+    ['nested normal function await in async divides', "async function f(){ function g(){ var await = 4; return await / 2; } return g(); }", 'await / 2; }', 'return g(); }'],
+    ['nested normal function yield in generator divides', "function* g(){ function h(){ var yield = 4; return yield / 2; } return h(); }", 'yield / 2; }', 'return h(); }'],
+    ['method named async takes await variable', "class A { async(){ var await = 4; return await / 2; } }", 'await / 2; } }', 'return await / 2;'],
+    ['async arrow parameter named async divides', "const f = async => async / 2; const z = y + f(4);", 'async / 2', 'y + f(4);'],
+  ];
+  for (const [label, src, needle, kept] of contextual) {
+    const { code, noComments } = scanJs(src);
+    assert.equal(code.length, src.length, `${label}: length preserved`);
+    assert.equal(noComments, src, `${label}: code kept as written`);
+    assert.ok(code.includes(needle), `${label}: code lost ${JSON.stringify(needle)}: ${JSON.stringify(code)}`);
+    assert.ok(code.includes(kept), `${label}: code lost ${JSON.stringify(kept)}: ${JSON.stringify(code)}`);
+  }
+});
+
 // Deterministic random mixes of the reported constructs: valid JS programs combining template
 // interpolations/tagged templates, property-keyword division, function/class expression blocks,
 // declarations followed by regex statements and ordinary division. Every hidden probe must be
