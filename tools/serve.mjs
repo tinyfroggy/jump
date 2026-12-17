@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
-import { constants, existsSync } from 'node:fs';
-import { cp, lstat, mkdtemp, readFile, readlink, realpath, writeFile, mkdir, rename, copyFile, readdir, rm, stat, unlink } from 'node:fs/promises';
+import { constants, existsSync, rmSync } from 'node:fs';
+import { cp, lstat, mkdtemp, readFile, readlink, realpath, writeFile, mkdir, rename, copyFile, readdir, stat, unlink } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -155,20 +155,55 @@ async function putFileAtomic(file, text) {
     await rename(tmp, file);
   } catch (e) { await unlink(tmp).catch(() => {}); throw e; }
 }
-async function authorInCopy(text, check) {
-  const dir = await mkdtemp(join(tmpdir(), 'jump-custom-'));
-  try {
-    await cp(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
-    await cp(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
-    await writeFile(join(dir, 'js/works/custom-data.js'), text);
-    const r = await new Promise(done => execFile(process.execPath, ['tools/works/author-works.mjs', ...(check ? ['--check'] : [])],
-      { cwd: dir, timeout: 60000 }, (err, stdout, stderr) => done({ ok: !err, out: String(stdout), errors: cleanLines(stderr) })));
-    let maps = null;
-    if (r.ok && !check) { try { maps = await readFile(join(dir, 'js/works/room-maps.js'), 'utf8'); } catch { /* handled below */ } }
-    return { ...r, maps };
-  } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => {});
+// One persistent validation sandbox per server process: every save is serialized by `busy`
+// below, so js/ + tools/ is copied once instead of on each save. Under heavy disk load the
+// repeated full-tree copies made a single save take longer than the editor's HTTP timeout
+// (R-ART-obs6 / R-DEVX-24). Only custom-data.js is rewritten per save; author-works.mjs
+// regenerates room-maps.js itself and its result is read back only when it succeeds.
+let authorSandboxDir = null;
+let authorSandboxReady = null;
+function cleanAuthorSandbox() {
+  const dir = authorSandboxDir;
+  authorSandboxDir = null;
+  authorSandboxReady = null;
+  if (dir) rmSync(dir, { recursive: true, force: true });
+}
+process.on('exit', () => { try { cleanAuthorSandbox(); } catch { /* best effort */ } });
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.on(sig, () => {
+    try { cleanAuthorSandbox(); } catch { /* best effort */ }
+    process.removeAllListeners(sig);
+    try { process.kill(process.pid, sig); } catch { process.exit(1); }
+  });
+}
+function authorSandbox() {
+  if (!authorSandboxReady) {
+    const ready = (async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'jump-custom-'));
+      authorSandboxDir = dir;
+      try {
+        await cp(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
+        await cp(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
+        return dir;
+      } catch (e) {
+        rmSync(dir, { recursive: true, force: true });
+        if (authorSandboxDir === dir) authorSandboxDir = null;
+        throw e;
+      }
+    })();
+    authorSandboxReady = ready;
+    ready.catch(() => { if (authorSandboxReady === ready) authorSandboxReady = null; });
   }
+  return authorSandboxReady;
+}
+async function authorInCopy(text, check) {
+  const dir = await authorSandbox();
+  await writeFile(join(dir, 'js/works/custom-data.js'), text);
+  const r = await new Promise(done => execFile(process.execPath, ['tools/works/author-works.mjs', ...(check ? ['--check'] : [])],
+    { cwd: dir, timeout: 60000 }, (err, stdout, stderr) => done({ ok: !err, out: String(stdout), errors: cleanLines(stderr) })));
+  let maps = null;
+  if (r.ok && !check) { try { maps = await readFile(join(dir, 'js/works/room-maps.js'), 'utf8'); } catch { /* handled below */ } }
+  return { ...r, maps };
 }
 // The atomic three-way merge for POST /__dev/custom { sections, base, check } (R-ART-2): read the
 // saved data and merge the editor's sections against it inside the save queue, so two editors
