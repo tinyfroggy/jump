@@ -105,6 +105,10 @@ export function watchServerUp() {
     if (last === null || last === undefined) { last = nowUp; return; }
     if (nowUp !== last) { last = nowUp; paintServerState(nowUp); }
   };
+  // Baseline from the probe already in flight when the watcher started, so the first
+  // later change (server back, or server stopped) is painted instead of being silently
+  // taken as the starting point.
+  serverUp().then(v => { if (last === null || last === undefined) last = v; }).catch(() => {});
   const timer = setInterval(() => { check().catch(() => {}); }, 15000);
   if (timer && typeof timer.unref === 'function') timer.unref();
   try { document.addEventListener('visibilitychange', () => { if (!document.hidden) check().catch(() => {}); }); } catch { /* older/stub documents */ }
