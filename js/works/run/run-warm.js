@@ -43,6 +43,45 @@ function castPriority(id, tier) {
   }
   return tier * 100 + 60;
 }
+// Hero sheets (R-ANIM-10): they are drawn from the first live step (run/jump/fall/slash), so a
+// busy page must not leave them to requestIdleCallback, which can wait seconds for idle time.
+// The title screen warms them over short timer slices (a few ms each, between title frames), and
+// the player's New Game/Continue action (and direct boot URLs) finish them synchronously before
+// the first Works frame, so the first input never lazily bakes hero art. The boot idle cast queue
+// still keeps its hero ordering (R-ANIM-7) for callers that never show the title (tests/tools).
+function heroSheetIds() {
+  return Object.keys(SHEETS).filter(id => SHEETS[id] && SHEETS[id].group === 'hero');
+}
+export function heroSheetsWarmed() {
+  const ids = heroSheetIds();
+  return ids.length > 0 && ids.every(id => sheetWarmed(id));
+}
+export function warmHeroSheetsSync() {
+  const wasWarm = heroSheetsWarmed();
+  for (const id of heroSheetIds()) warmSheet(id);
+  return !wasWarm;
+}
+const TITLE_HERO_SLICE_MS = 8; // same small budget as the cast warm slice
+let titleHeroRunning = false;
+export function warmHeroOnTitle() {
+  if (heroSheetsWarmed() || titleHeroRunning) return;
+  if (typeof setTimeout !== 'function') { warmHeroSheetsSync(); return; }
+  titleHeroRunning = true;
+  const slice = () => {
+    if (heroSheetsWarmed()) { titleHeroRunning = false; return; }
+    for (const id of heroSheetIds()) {
+      if (sheetWarmed(id)) continue;
+      const done = warmSheetSlice(id, { didTimeout: true, timeRemaining: () => 0 }, TITLE_HERO_SLICE_MS);
+      if (!done) {
+        if (typeof setTimeout === 'function') setTimeout(slice, 0);
+        else { titleHeroRunning = false; warmHeroSheetsSync(); }
+        return;
+      }
+    }
+    titleHeroRunning = false;
+  };
+  setTimeout(slice, 0);
+}
 let castIdleScheduled = false;
 let castTimerNext = false;
 function pumpCastWarm() {

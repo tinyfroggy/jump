@@ -4,7 +4,6 @@ import { FOES, sheet, spriteSheet } from '../actors.js';
 import { paint, put, box, cord, P, ink } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { anim, stateProgress } from './pose-clock.js';
-import { EXTRA } from '../../foes/extra-tuning.js';
 
 const stone = '#233445',
   moss = '#375359',

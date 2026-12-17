@@ -153,15 +153,20 @@ test('tools QA5: scrubPersonal placeholder collision does not corrupt crafted co
     'see ~/ and https://example.com/a', 'real scrubbing still works beside a URL');
 });
 
-// R-DEVX-10: the pose-clock comment points at the tuning module that actually exists (the
-// editor toast half of R-DEVX-10 is fixed with editor/shared/common.js and editor/bosses).
-test('tools QA5: pose-clock comment names the real tuning module (R-DEVX-10)', () => {
-  const src = readFileSync(join(ROOT, 'js/works/art/actors/pose-clock.js'), 'utf8');
-  const comment = src.split('\n').filter(l => l.trimStart().startsWith('//')).join('\n');
-  assert.match(comment, /EXTRA in js\/works\/foes\/extra-tuning\.js/);
-  assert.doesNotMatch(comment, /js\/works\/foes\/extra\.js/);
-  for (const m of comment.matchAll(/js\/works\/[a-z0-9/_-]+\.js/g)) {
-    assert.ok(existsSync(join(ROOT, m[0])), `comment names a missing module: ${m[0]}`);
+// R-DEVX-10 + R-DEVX-11: both pose-clock comments (the Works shim and the engine implementation)
+// point at the real tuning table js/chapter/extra-tuning.js, never the re-export shim or the
+// pre-move extra.js path (the editor toast half of R-DEVX-10 is fixed with editor/shared/common.js
+// and editor/bosses).
+test('tools QA5: pose-clock comments name the real tuning module (R-DEVX-10, R-DEVX-11)', () => {
+  for (const rel of ['js/works/art/actors/pose-clock.js', 'js/entities/pose-clock.js']) {
+    const src = readFileSync(join(ROOT, rel), 'utf8');
+    const comment = src.split('\n').filter(l => l.trimStart().startsWith('//')).join('\n');
+    assert.match(comment, /EXTRA in js\/chapter\/extra-tuning\.js/, `${rel} names the real tuning table`);
+    assert.doesNotMatch(comment, /js\/works\/foes\/extra-tuning\.js/, `${rel} does not name the re-export shim`);
+    assert.doesNotMatch(comment, /js\/works\/foes\/extra\.js/, `${rel} does not name the old extra.js path`);
+    for (const m of comment.matchAll(/js\/[a-z0-9/_-]+\.js/g)) {
+      assert.ok(existsSync(join(ROOT, m[0])), `${rel} comment names a missing module: ${m[0]}`);
+    }
   }
 });
 

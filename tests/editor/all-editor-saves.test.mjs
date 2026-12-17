@@ -225,10 +225,15 @@ const freePort = () => new Promise((res, rej) => {
   s.once('error', rej);
   s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
 });
-const httpReq = (port, path, { method = 'GET', body = null, headers = {} } = {}) => new Promise((res, rej) => {
+// R-ART-10: tests spawn tools/serve.mjs alongside the whole suite and other jobs; a starved
+// child can take well over 8 s to answer its first ping. Keep finite but load-tolerant limits:
+// 400 readiness polls (40 s+) and a 30 s per-request timeout.
+const HTTP_TIMEOUT_MS = 30000;
+const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = httpRequest({ host: '127.0.0.1', port, path, method, headers }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t }));
   });
+  q.setTimeout(timeoutMs, () => q.destroy(new Error(`request timed out: ${path}`)));
   q.on('error', rej);
   q.end(body);
 });
@@ -245,8 +250,8 @@ const routeFetch = port => {
 async function startSandbox(dir, port) {
   const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port) }, stdio: 'pipe' });
   let up = false;
-  for (let i = 0; i < 80 && !up && srv.exitCode === null; i++) {
-    try { up = (await httpReq(port, '/__dev/ping')).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
+  for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
+    try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
   }
   assert.ok(up, 'sandbox server starts');
   return srv;

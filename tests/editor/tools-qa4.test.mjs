@@ -291,15 +291,18 @@ test('tools QA4: dev server error cleaning strips the temp author-copy path (D4-
     s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
   });
   const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port) }, stdio: 'pipe' });
-  const req = (path, body) => new Promise((res, rej) => {
+  // R-ART-10: finite, load-tolerant dev-server waits (30 s requests, 400 readiness polls).
+  const HTTP_TIMEOUT_MS = 30000;
+  const req = (path, body, timeoutMs = HTTP_TIMEOUT_MS) => new Promise((res, rej) => {
     const q = request({ host: '127.0.0.1', port, path, method: body ? 'POST' : 'GET', headers: body ? { 'Content-Type': 'application/json' } : {} },
       r => { let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t })); });
+    q.setTimeout(timeoutMs, () => q.destroy(new Error(`request timed out: ${path}`)));
     q.on('error', rej); q.end(body || undefined);
   });
   try {
     let up = false;
-    for (let i = 0; i < 80 && !up; i++) {
-      try { up = (await req('/__dev/ping')).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
+    for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
+      try { up = (await req('/__dev/ping', null, 1000)).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
     }
     assert.ok(up, 'server starts');
     const r = await req('/__dev/custom', JSON.stringify({ data: { version: 1 }, check: false }));

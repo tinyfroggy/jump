@@ -22,7 +22,9 @@ const freePort = () => new Promise((res, rej) => {
   s.once('error', rej);
   s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
 });
-const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = 5000 } = {}) => new Promise((res, rej) => {
+// R-ART-10: finite, load-tolerant dev-server waits (30 s requests, 400 readiness polls).
+const HTTP_TIMEOUT_MS = 30000;
+const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = request({ host: '127.0.0.1', port, path, method, headers }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, headers: r.headers, body: t }));
   });
@@ -43,7 +45,7 @@ async function spawnServe(env = {}, dir = ROOT) {
   srv.stdout.on('data', d => log += d);
   srv.stderr.on('data', d => log += d);
   let up = false;
-  for (let i = 0; i < 80 && !up && srv.exitCode === null; i++) {
+  for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
     try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
   }
   return { srv, port, up, log: () => log };

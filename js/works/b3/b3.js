@@ -8,7 +8,6 @@ import { drawSprite } from '../../core/art.js';
 import { flicker } from '../../core/flash.js';
 import { ENV_OPTS } from '../../env/env.js';
 import { loopFrame, wrapIndex, MIN_POSE_TIME } from '../../core/frames.js';
-import { FOES as rules } from '../../chapter/enemies.js';
 import { CW } from '../bosses/counterweight.js';
 import { eyePose, eyeSheetPose } from '../art/astra/foe-motion.js';
 import { bake } from './figures.js';

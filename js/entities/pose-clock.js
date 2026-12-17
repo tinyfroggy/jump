@@ -5,7 +5,7 @@
 //     evenly over the simulation's own duration for that state, and holds the last one. It never
 //     wraps in the middle of a telegraph, and its last frame lands exactly when the sim's wind-up
 //     ends and the attack starts.
-// The durations are read from the simulation's tuning (EXTRA in js/works/foes/extra-tuning.js) when the
+// The durations are read from the simulation's tuning (EXTRA in js/chapter/extra-tuning.js) when the
 // frame is picked, never copied: retuning a wind-up retimes its drawing and its warning with it.
 //
 // A spec: anim(kind, { fps: { state: framesPerSecond, ..., _: default }, once: { state: 'field' },

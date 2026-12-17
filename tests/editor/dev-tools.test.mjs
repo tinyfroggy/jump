@@ -178,10 +178,13 @@ const freePort = () => new Promise((res, rej) => {
   s.once('error', rej);
   s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
 });
-const httpReq = (port, path, { method = 'GET', body = null, headers = {} } = {}) => new Promise((res, rej) => {
+// R-ART-10: finite, load-tolerant dev-server waits (30 s requests, 400 readiness polls).
+const HTTP_TIMEOUT_MS = 30000;
+const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = request({ host: '127.0.0.1', port, path, method, headers }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t }));
   });
+  q.setTimeout(timeoutMs, () => q.destroy(new Error(`request timed out: ${path}`)));
   q.on('error', rej);
   q.end(body);
 });
@@ -197,8 +200,8 @@ test('tools QA: dev server survives bad URLs, refuses dot-paths and bad saves, a
   try {
     // Wait for the server to answer.
     let up = false;
-    for (let i = 0; i < 50 && !up; i++) {
-      try { up = (await httpReq(port, '/__dev/ping')).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
+    for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
+      try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
     }
     assert.ok(up, 'server starts');
     // E1: malformed percent-encoding is a 400, and the server stays up.
@@ -262,8 +265,8 @@ async function spawnServe(env = {}, dir = ROOT) {
   srv.stdout.on('data', d => log += d);
   srv.stderr.on('data', d => log += d);
   let up = false;
-  for (let i = 0; i < 80 && !up && srv.exitCode === null; i++) {
-    try { up = (await httpReq(port, '/__dev/ping')).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
+  for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
+    try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
   }
   return { srv, port, up, log: () => log };
 }
@@ -460,7 +463,7 @@ test('tools QA2: bad JUMP_WORK and bad PORT are plain messages, not stack traces
     srv.stdout.on('data', d => log += d);
     srv.stderr.on('data', d => log += d);
     const code = await new Promise(res => {
-      const timer = setTimeout(() => { srv.kill('SIGKILL'); res('timeout'); }, 10000);
+      const timer = setTimeout(() => { srv.kill('SIGKILL'); res('timeout'); }, 30000);
       srv.on('exit', c => { clearTimeout(timer); res(c); });
     });
     assert.notEqual(code, 0, `PORT=${bad} exits non-zero (got ${code})`);
