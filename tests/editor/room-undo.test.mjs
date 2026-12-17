@@ -5,7 +5,10 @@
 // RUX-6 (the cap drops the oldest step and says so), plus Esc abort (RUX-9).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRoomHistory, scopedDoorRestore, restoreDoorsStep, diffParts, encodePart } from '../../editor/rooms/undo-logic.js';
+import { readFileSync } from 'node:fs';
+import { createRoomHistory, scopedDoorRestore, restoreDoorsStep, diffParts, encodePart, draftAdoptable } from '../../editor/rooms/undo-logic.js';
+
+const roomsSrc = () => readFileSync(new URL('../../editor/rooms/rooms.js', import.meta.url), 'utf8');
 
 const clone = v => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
 
@@ -249,4 +252,61 @@ test('sessions: undo/redo across two rooms restores each room exactly, the other
   assert.equal(snapOf('B'), bFinal);
   while (w.hist.depth('A').redo) w.hist.redo('A');
   assert.equal(snapOf('A'), snaps.A[snaps.A.length - 1]);
+});
+
+// --- Wave 4: ENT-7 inspector hook, BEG-11 label, ART-14 thumbs, RUX-7 reload draft -----------
+
+test('ENT-7: rooms.js syncs foeParams in commit() and validates tuning in the params panel', () => {
+  const src = roomsSrc();
+  assert.match(src, /syncFoeParams\(r\.foeParams, map, Object\.keys\(data\.foes\)\)/, 'commit() syncs per-placement foe tuning for new rooms');
+  assert.match(src, /foeParamOk\(/, 'the tuning inputs validate with foeParamOk before saving');
+  assert.match(src, /tune placed enemy|reset to the enemy/, 'per-placement rows offer tuning and a reset to the enemy defaults');
+});
+
+test('BEG-11: the Room panel setting is labelled "Boss fight in this room"', () => {
+  assert.match(roomsSrc(), /Boss fight in this room/);
+});
+
+test('ART-14: Room-editor canvas icons and art previews use the idle thumb frame and animate', () => {
+  const src = roomsSrc();
+  assert.match(src, /thumbFrameIndex\(/, 'canvas foe/block icons use thumbFrameIndex, not frame 0');
+  assert.match(src, /sceneryFrameIndex\(/, 'art-layer items preview with the runtime scenery frame');
+});
+
+test('RUX-7: history stacks serialize for the reload draft and import back working', () => {
+  const w = makeWorld();
+  w.hist.begin('A', 'paint'); paint(w, 'A', 1, 1, '#'); assert.equal(w.hist.commit(), true);
+  w.hist.begin('A', 'paint'); paint(w, 'A', 2, 1, '='); assert.equal(w.hist.commit(), true);
+  assert.equal(w.hist.undo('A'), 'paint');
+  const exported = w.hist.exportStacks();
+  const w2 = makeWorld();
+  // the reloaded world starts where w was after the undo: same grid
+  paint(w2, 'A', 1, 1, '#');
+  w2.hist.importStacks(exported);
+  assert.deepEqual(w2.hist.depth('A'), w.hist.depth('A'));
+  assert.equal(w2.hist.redo('A'), 'paint');
+  assert.equal(w2.grids.A[1][2], '=');
+  assert.equal(w2.hist.undo('A'), 'paint');
+  assert.equal(w2.hist.undo('A'), 'paint');
+  assert.equal(w2.grids.A[1][1], '.');
+});
+
+test('RUX-7: exportStacks trims to the newest steps; draftAdoptable guards stale drafts', () => {
+  const w = makeWorld();
+  for (let i = 0; i < 5; i++) { w.hist.begin('A', `s${i}`); w.data.rooms.A.name = `n${i}`; assert.equal(w.hist.commit(), true); }
+  const exported = w.hist.exportStacks(2);
+  assert.equal(exported.A.undo.length, 2);
+  assert.equal(exported.A.undo[1].label, 's4');
+  assert.equal(draftAdoptable({ savedSnapshot: 'x', sections: {} }, 'x'), true);
+  assert.equal(draftAdoptable({ savedSnapshot: 'x', sections: {} }, 'y'), false, 'a draft from before another save is stale');
+  assert.equal(draftAdoptable(null, 'x'), false);
+  assert.equal(draftAdoptable({ savedSnapshot: 'x' }, 'x'), false, 'no sections, nothing to restore');
+});
+
+test('RUX-7: rooms.js keeps a reload draft of unsaved work and adopts it on boot', () => {
+  const src = roomsSrc();
+  assert.match(src, /jump-editor:room-draft/);
+  assert.match(src, /draftAdoptable\(/);
+  assert.match(src, /exportStacks\(/);
+  assert.match(src, /importStacks\(/);
 });

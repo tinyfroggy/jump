@@ -93,6 +93,22 @@ export function restoreDoorsStep(currentDoors, beforeDoors, afterDoors, roomId) 
 export const scopedDoorRestore = (currentDoors, snapshotDoors, roomId) =>
   restoreDoorsStep(currentDoors, snapshotDoors, snapshotDoors, roomId);
 
+const cloneEntries = (list, limit) => list.slice(-Math.max(0, limit)).map(e => ({
+  label: e.label,
+  parts: { ...e.parts },
+  fromParts: e.fromParts ? { ...e.fromParts } : undefined,
+  changed: [...e.changed],
+}));
+
+// A reload draft (RUX-7) may be adopted only when it was taken against exactly the saved
+// data now loaded: if the saved snapshot moved on (a save landed meanwhile), the draft is
+// stale and the newest saved data wins.
+export function draftAdoptable(draft, currentSnapshot) {
+  return !!draft && typeof draft === 'object' && !Array.isArray(draft)
+    && typeof draft.savedSnapshot === 'string' && draft.savedSnapshot === currentSnapshot
+    && !!draft.sections && typeof draft.sections === 'object' && !Array.isArray(draft.sections);
+}
+
 export function createRoomHistory({ capture, apply, cap = 400, onDrop = null } = {}) {
   const stacks = new Map(); // roomId -> { undo: [], redo: [] }
   let pending = null;       // { id, label, before: { part: encoded } }
@@ -181,6 +197,36 @@ export function createRoomHistory({ capture, apply, cap = 400, onDrop = null } =
     forget(id) {
       if (pending && pending.id === id) pending = null;
       stacks.delete(id);
+    },
+    // The stacks as plain JSON (newest `limit` steps per room), for keeping undo across a
+    // page reload (RUX-7): entries are { label, parts, fromParts, changed } with encoded
+    // parts, all JSON-safe. importStacks puts them back; junk entries are skipped.
+    exportStacks(limit = 50) {
+      const out = {};
+      for (const [id, st] of stacks) {
+        out[id] = {
+          undo: cloneEntries(st.undo, limit),
+          redo: cloneEntries(st.redo, limit),
+        };
+      }
+      return out;
+    },
+    importStacks(obj) {
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return 0;
+      let n = 0;
+      for (const [id, st] of Object.entries(obj)) {
+        if (!st || typeof st !== 'object') continue;
+        const clean = list => (Array.isArray(list) ? list.filter(e => e && typeof e === 'object' && e.parts && typeof e.parts === 'object' && Array.isArray(e.changed)).map(e => ({
+          label: String(e.label || 'edit'),
+          parts: { ...e.parts },
+          fromParts: e.fromParts && typeof e.fromParts === 'object' ? { ...e.fromParts } : {},
+          changed: [...e.changed],
+        })) : []);
+        const undo = clean(st.undo), redo = clean(st.redo);
+        stacks.set(id, { undo, redo });
+        n++;
+      }
+      return n;
     },
     // A room renamed: its stacks follow under the new id (any pending gesture is committed
     // first, under the old id). Steps taken before the rename keep working: their room and
