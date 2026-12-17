@@ -49,6 +49,7 @@ registerEnemyKind('vs_regent', {
     if (s.hp > floor) return false;
 
     clearEnemyShots(world);
+    s.volley = [];
     s.move = null;
     burst(world, s.x, s.y, 28, colors, 130);
     world.effects.addShake(3);
@@ -109,22 +110,46 @@ function fire(world, s) {
   s.hit = false;
   s.duration = s.move === 'rush' ? 0.38 : s.move === 'shears' ? 0.34 : 0.25;
   const speed = 112 + s.phase * 17;
-  function seed(x, y, vx, vy) {
-    fireHostile(world, s.body, x, y, vx, vy, 4, { r: 4, damage: 1, draw: drawSeed, burstColors: colors });
+  s.volley = [];
+  function seed(delay, x, y, vx, vy, grav = 0) {
+    s.volley.push({ delay, x, y, vx, vy, grav });
   }
-  for (const a of s.angles) seed(s.x, s.y, speed * Math.cos(a), speed * Math.sin(a));
+  // Keep the origin fixed while the caster recoils between volleys.
+  s.angles.forEach((a, i) => {
+    const bloom = s.move === 'bloom';
+    const delay = bloom ? (i % 2) * 0.16 : Math.abs(i - (s.angles.length - 1) / 2) * 0.045;
+    const v = speed + (bloom ? 0 : 30);
+    seed(delay, s.x, s.y, v * Math.cos(a), v * Math.sin(a));
+  });
   if (s.move === 'rain') {
-    for (const x of s.lanes) seed(x, s.A.floorY - 212, 0, speed + 42);
+    for (const x of s.lanes) seed(Math.abs(x - s.target) / 840, x, s.A.floorY - 212, 0, 98, 470);
   } else if (s.move === 'tide') {
     for (const d of [-1, 1]) {
-      for (let j = 0; j < 3; j++) seed(s.x, s.A.floorY - 6 - j * 9, d * (speed + 44 - j * 14), 0);
+      for (let j = 0; j < 3; j++) seed(0, s.x, s.A.floorY - 6 - j * 9, d * (speed + 44 - j * 14), -j * 29, j * 91);
     }
+  } else if (s.move === 'shears') {
+    for (const x of s.lanes) burst(world, x, s.A.floorY, 14, colors, 110, 0.36);
+  } else if (s.move === 'eclipse') {
+    for (const x of [s.A.left, s.A.right]) burst(world, x, s.lineY, 20, colors, 155, 0.4);
   }
+  release(world, s);
   if (!s.angles.length) play('slash', { e: s.body });
   burst(world, s.x, s.y, 10, colors, 90, 0.28);
 }
 
+function release(world, s) {
+  while (s.volley?.length) {
+    const i = s.volley.findIndex(shot => shot.delay <= s.t);
+    if (i < 0) break;
+    const [shot] = s.volley.splice(i, 1);
+    fireHostile(world, s.body, shot.x, shot.y, shot.vx, shot.vy, 4, {
+      r: 4, damage: 1, draw: drawSeed, burstColors: colors, grav: shot.grav, form: s.move,
+    });
+  }
+}
+
 function strike(world, s) {
+  release(world, s);
   const p = world.player, floor = s.A.floorY;
   let hit = false;
   if (s.move === 'rush') {
@@ -142,6 +167,7 @@ function strike(world, s) {
     world.damagePlayer(1, s.x, s.y, 'vesper');
   }
   if (s.t >= s.duration) {
+    if (s.move === 'rush') burst(world, s.end, floor, 22, colors, 135, 0.34);
     enter(s, 'hunt');
     s.move = null;
   }

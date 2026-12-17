@@ -72,6 +72,51 @@ test('Vesper Regent locks each cast, telegraphs all seven moves and keeps its wi
   assert.equal(vesperSprite('head'), vesperSprite('head'));
 });
 
+test('Regent volleys unfold from the locked origin and stop when the phase breaks', () => {
+  const { world, st, impl } = arena();
+  const tick = () => impl.update(world, st, 1 / 120);
+  for (let i = 0; i < 220 && st.state !== 'strike'; i++) tick();
+  assert.equal(st.move, 'fan');
+  assert.equal(world.hostiles.length, 1);
+  const first = world.hostiles[0];
+  assert.ok(Math.abs(Math.atan2(first.vy, first.vx) - st.angle) < 1e-6);
+  for (let i = 0; i < 6; i++) tick();
+  assert.equal(world.hostiles.length, 3);
+  assert.ok(world.hostiles.every(o => o.x === first.x && o.y === first.y));
+  assert.ok(st.volley.length > 0);
+  damageEnemy(world, st.body, st.max, 'sword');
+  assert.equal(st.volley.length, 0);
+  for (let i = 0; i < 30; i++) tick();
+  assert.equal(world.hostiles.length, 0);
+});
+
+test('Regent alternates bloom petals, accelerates rain and sends mirrored tide crests', () => {
+  for (const [phase, step, move] of [[1, 3, 'bloom'], [3, 5, 'rain'], [2, 3, 'tide']]) {
+    const { world, st, impl } = arena();
+    Object.assign(st, { phase, step });
+    const tick = () => impl.update(world, st, 1 / 120);
+    for (let i = 0; i < 220 && st.state !== 'strike'; i++) tick();
+    assert.equal(st.move, move);
+    const shots = world.hostiles;
+    if (move === 'bloom') {
+      assert.equal(shots.length, st.angles.length / 2);
+      for (let i = 0; i < 20; i++) tick();
+      assert.equal(shots.length, st.angles.length);
+    } else if (move === 'rain') {
+      assert.deepEqual(shots.map(o => o.x), [st.target]);
+      for (let i = 0; i < 26; i++) tick();
+      assert.deepEqual(shots.map(o => o.x).sort((a, b) => a - b), st.lanes);
+      assert.ok(shots.every(o => o.grav > 0 && o.vy > 0));
+    } else {
+      for (const d of [-1, 1]) {
+        const crest = shots.filter(o => o.vx * d > 0);
+        assert.ok(crest.some(o => o.vy < 0 && o.grav > 0));
+        assert.ok(crest.some(o => o.vy === 0 && o.grav === 0));
+      }
+    }
+  }
+});
+
 test('Vesper Regent rewards deflections, clears the arena and can be fought again', () => {
   const { sim, world, st } = arena();
   st.body.hitBy = 'reflect';

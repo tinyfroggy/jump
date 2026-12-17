@@ -141,38 +141,94 @@ function orbit(g, x, y, r, angle, color, squash = 1) {
   }
 }
 
+function shard(g, x, y, angle, length, width, c) {
+  const u = Math.cos(angle), v = Math.sin(angle);
+  for (const d of [-1, 1]) {
+    const px = x - length * u * 0.68 + d * v * width;
+    const py = y - length * v * 0.68 - d * u * width;
+    cord(g, ink, px, py, x, y, 3);
+    cord(g, d > 0 ? gold : c, px, py, x, y, 2);
+    cord(g, c, px, py, x - length * u, y - length * v);
+  }
+  cord(g, milk, x, y, x - length * u * 0.65, y - length * v * 0.65);
+}
+
 export function drawSeed(g, o) {
   const a = Math.atan2(o.vy, o.vx), u = Math.cos(a), v = Math.sin(a);
   const c = o.owner === 'enemy' ? coral : '#88fffa';
-  for (const d of [-1, 1]) {
-    cord(g, c, o.x - u * 11 + v * d * 4, o.y - v * 11 - u * d * 4, o.x, o.y, 2);
+  const t = ENV_OPTS.reduceMotion ? 0 : o.animT;
+  if (o.form === 'bloom') {
+    for (let i = 0; i < 3; i++) {
+      const b = t * 10 + i * tau / 3;
+      shard(g, o.x + Math.cos(b) * 6, o.y + Math.sin(b) * 6, b + 0.6, 7, 2, c);
+    }
+  } else {
+    const rain = o.form === 'rain', tide = o.form === 'tide';
+    const len = rain ? 22 : tide ? 13 : 16;
+    for (let i = 1; i <= 8; i++) {
+      const r = i * len / 4;
+      const sway = rain ? 0 : Math.sin(t * 20 - i * 0.75) * (tide ? 4 : 2);
+      box(g, i < 4 ? c : teal, o.x - u * r + v * sway, o.y - v * r - u * sway, 2, 1);
+    }
+    shard(g, o.x + 4 * u, o.y + 4 * v, a, len, rain ? 3 : 5, c);
   }
-  for (let j = -5; j <= 5; j++) {
-    const r = 5 - Math.abs(j);
-    box(g, ink, o.x - r, o.y + j, r * 2 + 1, 1);
-    if (r) box(g, c, o.x - r + 1, o.y + j, r * 2 - 1, 1);
-  }
-  star(g, o.x, o.y, 2, gold);
+  box(g, c, o.x - 2, o.y - 2, 5, 5);
+  box(g, milk, o.x - 1, o.y - 1, 3, 3);
 }
 
 function beam(g, x, y, length, vertical, radius, hot, k) {
-  const stripe = (c, offset, width, start = 0, len = length) => {
-    if (vertical) box(g, c, x + offset, y + start, width, len);
-    else box(g, c, x + start, y + offset, len, width);
-  };
+  const pulse = ENV_OPTS.reduceMotion ? 0 : k;
+  g.save();
+  g.translate(x, y);
+  if (vertical) g.rotate(Math.PI / 2);
   if (hot) {
-    stripe(wine, -radius, 2 * radius);
-    stripe(coral, 1 - radius, 2 * radius - 2);
-    stripe(gold, -3, 6);
-    stripe(milk, -1, 2);
-  } else {
-    for (const d of [-1, 1]) stripe(coral, d * radius, 1);
-    for (let i = 0; i < length; i += 12) stripe(gold, 0, 1, i, Math.min(3 + k * 8, length - i));
+    box(g, wine, 0, -radius, length, radius * 2);
+    box(g, coral, 0, 1 - radius, length, radius * 2 - 2);
+    box(g, gold, 0, -3, length, 6);
+    box(g, milk, 0, -1, length, 2);
   }
-  for (let j = 16; j < length; j += 34) {
-    const u = Math.sin(j + k * tau) * (hot ? radius + 3 : radius);
-    star(g, x + (vertical ? u : j), y + (vertical ? j : u), hot ? 3 : 1, gold);
+  for (const d of [-1, 1]) {
+    if (!hot) box(g, coral, 0, d * radius, length, 1);
+    for (let i = 0; i < length; i += 4) {
+      const wave = Math.sin(i * 0.14 - pulse * tau * 2);
+      const offset = hot ? radius + 1 + wave * 3 : (radius - 1) * (1 - k) * wave;
+      box(g, hot ? gold : brass, i, d * offset, 4, 1);
+      if (hot && Math.sin(i * 19 + d) > 0.55) {
+        const reach = 4 + 17 * Math.abs(Math.cos(i * 7));
+        const py = d * (radius + reach * pulse);
+        const drift = 7 * Math.sin(i) * pulse;
+        cord(g, i % 8 ? jade : gold, i + drift, py, i + drift * 0.6, py - d * 3);
+      }
+    }
   }
+  if (vertical) {
+    for (const d of [-1, 1]) {
+      const reach = hot ? 30 * (1 - k) : 13 * k;
+      shard(g, length - reach, d * reach * 0.58, Math.PI - d * 0.54, reach, 4, coral);
+    }
+    star(g, length - 3, 0, hot ? 8 : 3, gold);
+  }
+  g.restore();
+}
+
+function eclipse(g, s, k, hot) {
+  const { left, width } = s.A;
+  const x = s.x;
+  const y = Math.min(s.lineY, s.A.floorY - 27);
+  const radius = hot ? 19 * (1 - k) : 6 + 13 * k;
+  // Keep the disc above the floor, with the damaging seam on the locked line.
+  for (let j = -Math.floor(radius); j <= radius; j++) {
+    const w = Math.round(Math.sqrt(radius * radius - j * j));
+    box(g, ink, x - w, y + j, w * 2 + 1, 1);
+    for (const d of [-1, 1]) box(g, d > 0 ? coral : gold, x + d * w, y + j, 2, 1);
+  }
+  orbit(g, x, y, radius + 4, k, teal);
+  for (let i = 0; i < 12; i++) {
+    const a = i * tau / 12 + (ENV_OPTS.reduceMotion ? 0 : k);
+    const r = radius + 8 + (i % 2 ? 0 : 6);
+    shard(g, x + Math.cos(a) * r, y + Math.sin(a) * r, a, r - radius, 2, jade);
+  }
+  beam(g, left, s.lineY, width, false, 6, hot, k);
 }
 
 function coronet(g, x, y, t, phase) {
@@ -194,19 +250,21 @@ function coronet(g, x, y, t, phase) {
 }
 
 function lanes(g, s, k) {
-  const { floorY: floor, left, width } = s.A;
+  const { floorY: floor } = s.A;
   const hot = s.state === 'strike';
   if (s.move === 'shears' || s.move === 'rain') {
     for (const x of s.lanes) {
       if (s.move === 'shears') beam(g, x, floor - 210, 210, true, 8, hot, k);
       else if (!hot) {
         for (let i = 0; i < 210; i += 12) box(g, coral, x, floor - i, 1, 3);
-        star(g, x, floor - 210, 2 + k * 4, gold);
+        shard(g, x, floor - 210 + 12 * k, Math.PI / 2, 21, 5, coral);
+        orbit(g, x, floor - 210, 11, k, jade, 0.36);
+        star(g, x, floor - 210, 2 + k * 3, gold);
       }
       if (!hot) orbit(g, x, floor - 2, 10, k, brass, 0.25);
     }
   } else if (s.move === 'eclipse') {
-    beam(g, left, s.lineY, width, false, 6, hot, k);
+    eclipse(g, s, k, hot);
   } else if (s.move === 'rush') {
     const d = Math.sign(s.end - s.from);
     const a = hot ? s.x : s.from;
@@ -215,17 +273,25 @@ function lanes(g, s, k) {
       cord(g, coral, x, floor - 2, x + d * 6, floor - 5);
     }
     if (hot) {
-      for (let j = 0; j < 8; j++) {
-        const y = floor - 3 - j * 5;
-        cord(g, j % 2 ? gold : coral, s.x - d * (30 + j * 5), y, s.x + d * 14, y - 1);
+      for (let j = -20; j <= 20; j++) {
+        const edge = Math.sqrt(400 - j * j);
+        const px = s.x + d * (edge - 4), py = floor - 20 + j;
+        const span = 2 + 6 * (1 - Math.abs(j) / 20);
+        cord(g, coral, px, py, px - d * span, py, 2);
+        box(g, milk, px, py, 2, 1);
+        if (j % 6 === 0) {
+          const reach = Math.min(Math.abs(s.x - s.from), 64 + j);
+          cord(g, j % 12 ? brass : teal, s.x - d * reach, py + j * 0.25, px - d * 9, py);
+        }
       }
     }
     star(g, s.end, floor - 5, 4, coral);
   } else if (s.move === 'tide' && !hot) {
     for (const d of [-1, 1]) for (let j = 0; j < 6; j++) {
       const x = s.x + d * (18 + j * 13);
-      cord(g, coral, x, floor - 2, x + d * 8, floor - 23);
-      box(g, gold, x + d * 8, floor - 24, 2, 2);
+      const h = 16 + 16 * Math.sin((j + 1) * 0.48);
+      shard(g, x + d * 7, floor - h * k, -Math.PI / 2 + d * 0.42, 12, 3, coral);
+      cord(g, brass, x, floor - 2, x + d * 6, floor - 2);
     }
   }
 }
@@ -264,7 +330,7 @@ export function renderVesper(g, world, s) {
     for (const a of s.angles) {
       const u = Math.cos(a), v = Math.sin(a);
       const r = 51 - k * 21;
-      cord(g, coral, x + u * r, y + v * r, x + u * (r + 12), y + v * (r + 12));
+      shard(g, x + u * (r + 10), y + v * (r + 10), a, 15, 4, coral);
       star(g, x + r * u, y + r * v, 2, gold);
     }
   }
