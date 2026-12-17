@@ -243,6 +243,13 @@ export function checkArt(R, errors) {
     // here threw every frame, so the stops must be hex colours (one or two) at this gate.
     if (s.sky != null && !(Array.isArray(s.sky) && s.sky.length >= 1 && s.sky.length <= 2 && s.sky.every(isHex)))
       errors.push(`scenery ${id}: sky must be one or two hex colours like ['#0b0d1e', '#2a2140']`);
+    // A borrowed back wall (likeWall, BGL-5 wave 4) names another room by reference: it must
+    // be a room id that exists, or the game would silently draw this room's own bare wall.
+    if (s.likeWall != null) {
+      if (typeof s.likeWall !== 'string' || !s.likeWall) errors.push(`scenery ${id}: likeWall must be a room id like 'A2'`);
+      else if (!R[s.likeWall]) errors.push(`scenery ${id}: likeWall '${s.likeWall}' is not a room`);
+    }
+    if (s.likeWallFit != null && !FIT_MODES.includes(s.likeWallFit)) errors.push(`scenery ${id}: likeWallFit must be once, stretch, cover or tile`);
     // A non-list items/tiles section used to read as empty here while the preview gate
     // refused it, so art layers vanished at save with no error (E6-7).
     if (s.items !== undefined && !Array.isArray(s.items)) errors.push(`scenery ${id}: items must be a list of pictures`);

@@ -8,6 +8,7 @@
 //   rooms[id]      like, ambience (a room whose sound is borrowed), entries (keyed by the room the
 //                  player comes from), cond (flags such as 'shutter:B1'), params (below)
 //   overrides[id]  params (below)
+//   scenery[id]    likeWall (a room whose painted back wall is borrowed)
 //   params         j / u: [{ to: room }] (lifts and hatches), l: [flag] (levers)
 //   flags          '<kind>:<room>' ('shutter:B1', 'ladder:A2', 'lift:C7'): a flag minted for one
 //                  room, so a renamed room takes its flags along
@@ -28,7 +29,7 @@ export const ROOM_FIELDS = {
   cond: REF.FLAGS,
 };
 export const OVERRIDE_FIELDS = { map: null, params: REF.PARAMS };
-export const SCENERY_FIELDS = { hideSky: null, hideWall: null, sky: null, edgeShadows: null, items: null, tiles: null };
+export const SCENERY_FIELDS = { hideSky: null, hideWall: null, sky: null, edgeShadows: null, likeWall: REF.ROOM, likeWallFit: null, items: null, tiles: null };
 // params glyphs that hold room references; every other glyph's settings (signs, lore, NPCs,
 // guns, modules) never name a room.
 export const PARAM_REFS = { j: 'to', u: 'to', l: 'flag' };
@@ -93,7 +94,7 @@ export function roomRefs(data) {
   const out = [], finish = [];
   out.finish = () => { for (const f of finish) f(); finish.length = 0; };
   if (!isObj(data)) return out;
-  for (const [section, fields] of [['rooms', ROOM_FIELDS], ['overrides', OVERRIDE_FIELDS]]) {
+  for (const [section, fields] of [['rooms', ROOM_FIELDS], ['overrides', OVERRIDE_FIELDS], ['scenery', SCENERY_FIELDS]]) {
     if (!isObj(data[section])) continue;
     for (const [id, entry] of Object.entries(data[section])) visitEntry(entry, fields, ref => out.push({ where: `${section}.${id}`, ...ref }), finish);
   }

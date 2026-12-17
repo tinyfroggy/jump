@@ -48,3 +48,26 @@ test('BGL-6: hideSky draws the room sky colours and hideWall skips the backdrop 
     works.leaveWorks(s.world);
   }
 });
+
+test('BGL-5: a non-customSky scene (B6) paints a borrowed like wall over its backdrop', () => {
+  const s = worksSim('B6');
+  const prev = CUSTOM.scenery.B6;
+  try {
+    const drawn = [];
+    const g = {
+      fillStyle: '', globalAlpha: 1,
+      save() {}, restore() {}, setTransform() {}, translate() {}, scale() {}, fillRect() {},
+      createLinearGradient() { return { addColorStop() {} }; },
+      drawImage(...a) { drawn.push(a); },
+    };
+    let backCalls = 0;
+    CUSTOM.scenery.B6 = { likeWall: 'A1', likeWallFit: 'stretch', items: [] };
+    drawSceneBack(g, s.world, { x: 0, y: 0 }, { back() { backCalls++; } });
+    assert.equal(backCalls, 1, 'the room backdrop still paints first');
+    const hit = drawn.find(a => a[0] && a[0].width === 480 && a[0].height === 272 && a[3] >= 480 && a[4] >= 270);
+    assert.ok(hit, `A1 wall plate drawn stretched over the screen (drawn: ${drawn.map(a => `${a[0] && a[0].width}x${a[0] && a[0].height}`).join(', ')})`);
+  } finally {
+    if (prev === undefined) delete CUSTOM.scenery.B6; else CUSTOM.scenery.B6 = prev;
+    works.leaveWorks(s.world);
+  }
+});

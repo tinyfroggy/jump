@@ -39,8 +39,10 @@
 //               ./boss-fight.js. Without it a boss behaves like its base, as before.
 //   sprites   { [name]: { palette: { ch: '#rrggbb' | null }, frames: [[rows]], fps?, facesLeft?, kind? } }
 //               pixel art in the js/sprites*.js format (any size up to 512 x 512). kind is only a label.
-//   scenery   { [roomId]: { hideSky?, hideWall?, sky?: [top, bottom], items: [item], tiles: { 'c,r': block } } }
-//               presentation only; edgeShadows? toggles wall edge shading. item: { art? | effect, tint?, layer: 'sky' | 'back' | 'front', x, y, scale?, flip?, depth?,
+//   scenery   { [roomId]: { hideSky?, hideWall?, sky?: [top, bottom], likeWall?, likeWallFit?, items: [item], tiles: { 'c,r': block } } }
+//               presentation only; edgeShadows? toggles wall edge shading. likeWall is a room id whose
+//               painted back wall this room borrows by reference, fitted by likeWallFit (stretch by
+//               default). item: { art? | effect, tint?, layer: 'sky' | 'back' | 'front', x, y, scale?, flip?, depth?,
 //               alpha?, repeat?, fps? }. Effects are known Astra library keys; tint is optional #rrggbb.
 //               On screen an item sits at (x - cam.x * depth, y - cam.y * depth):
 //               depth 0 stays put on the screen (a moon), 0.2 is far away, 1 moves with the room, above 1

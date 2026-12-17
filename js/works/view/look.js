@@ -24,9 +24,48 @@ import { HERO, FOES, BOSSES, PROPS, FRAMES, initActors } from '../art/actors.js'
 import '../art/actors/index.js';
 import { drawLayer, drawSky, paintBlocks, drawAnimatedBlocks, reskinFrames, sceneryOf, heroRedrawn } from '../custom/art.js';
 import { makePlateCache, plateGet, plateSet, plateRemove, worksPlateBudget, PLATE_PER_CACHE_BYTES } from '../art/plate-cache.js';
+import { MAPS } from '../room-maps.js';
+import { registerLikeWallPainter, drawLikeWall, BRIDGE_X, BRIDGE_Y } from '../art/astra/world.js';
 
 // Rooms drawn by an art module (B6 is the lab's B3 boss chamber, mirrored).
 export const SCENES = Object.fromEntries(Object.entries(ROOM_ART).filter(([, m]) => m));
+
+// BGL-5 (wave 4): the borrowed-wall painter astra/world.js calls. Bakes the like room's scene
+// at ITS native size (the bake's own wall/span plates, bridge-composited exactly as the Room
+// editor's preview composites them) and caches the composite — a reference, never a copy in
+// the save: the plate is re-baked from shipped code, so likeWall survives any editor rename
+// of the room that borrows it, and the cache key carries the native size. Rooms whose bake
+// has no wall plate (B6's shadow plates, a bare new room) borrow nothing.
+const likeWallCache = new Map();
+function likeWallImage(id) {
+  const rows = MAPS[id];
+  if (!rows || !rows.length || !SCENES[id] || typeof SCENES[id].bake !== 'function') return null;
+  const cols = rows[0].length, rowsN = rows.length;
+  const key = `${id}|${cols}x${rowsN}`;
+  if (likeWallCache.has(key)) return likeWallCache.get(key);
+  let img = null;
+  try {
+    const level = { def: { id }, cols, rows: rowsN, glyph: rows, width: cols * 16, height: rowsN * 16, cracked: [] };
+    const f = {
+      id, level, grid: richGrid(level), cam: { x: 0, y: 0 }, t: 0, view: { w: 480, h: 270 },
+      opts: { parallax: 'full', detail: 'high', highContrast: false, reduceMotion: false, particles: false },
+      world: { t: 0 }, noHud: true,
+    };
+    const st = SCENES[id].bake(f);
+    if (st && st.wall) {
+      if (st.span) {
+        img = makeCanvas(level.width, level.height);
+        const g = img.getContext('2d');
+        g.drawImage(st.wall, BRIDGE_X, 0);
+        g.drawImage(st.span, 0, BRIDGE_Y);
+      } else img = st.wall;
+    }
+  } catch { img = null; }
+  if (likeWallCache.size >= 4) likeWallCache.delete(likeWallCache.keys().next().value);
+  likeWallCache.set(key, img);
+  return img;
+}
+registerLikeWallPainter(likeWallImage);
 
 // Plate caches are capped by estimated backing bytes, not by room count (R2-1): most rooms'
 // plates are ~1 MB, B1's ~15 MB, so a count cap of 4 evicted cheap plates and repainted on
@@ -143,6 +182,9 @@ export function drawSceneBack(g, world, cam, scene, frame = null) {
   const ownScenery = sceneryOf(f.id);
   if (ownScenery?.hideSky && !scene.customSky) drawSky(g, ownScenery);
   if (!(ownScenery?.hideWall && !scene.customSky)) scene.back(g, f, stateOf(scene, f));
+  // A borrowed wall on a scene that paints its own backdrop (B6): fitted over it, in the
+  // wall's place. customSky scenes draw it inside their back() instead (astra/world.js).
+  if (!scene.customSky) drawLikeWall(g, ownScenery, cam, f.level);
   if (!sceneryOf(f.id)) return;
   const t = f.opts.reduceMotion ? 0 : f.t;
   if (!scene.customSky) drawLayer(g, f.id, 'sky', cam, f.level, t, f.opts.parallax);
