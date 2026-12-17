@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
-import { request as httpRequest } from 'node:http';
+import { request as httpRequest, createServer as createHttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,14 +21,58 @@ const freePort = () => new Promise((res, rej) => {
   s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
 });
 // R-ART-10: finite, load-tolerant dev-server waits (30 s requests, 400 readiness polls).
+// R-ART-obs6 / R-DEVX-24: the server serializes saves in one queue, so a request can wait for
+// every save ahead of it. A fixed per-request wall-clock timer charged that queue wait to the
+// waiting request and timed out under host load even though the server was still answering the
+// earlier saves. The timeout now means "no response from the server for timeoutMs": any
+// completed response is progress for every waiting request. When the event loop itself was
+// starved, the verdict is deferred one poll turn so an already-arrived response wins.
 const HTTP_TIMEOUT_MS = 30000;
+let lastActivity = Date.now();
+const noteActivity = () => { lastActivity = Date.now(); };
 const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
+  let done = false;
+  const finish = (fn, value) => { if (done) return; done = true; fn(value); };
   const q = httpRequest({ host: '127.0.0.1', port, path, method, headers }, r => {
-    let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t }));
+    let t = ''; r.on('data', d => { noteActivity(); t += d; }); r.on('end', () => { noteActivity(); finish(res, { status: r.statusCode, body: t }); });
   });
-  q.setTimeout(timeoutMs, () => q.destroy(new Error(`request timed out: ${path}`)));
-  q.on('error', rej);
+  const onIdle = () => {
+    if (done) return;
+    const idle = Date.now() - lastActivity;
+    if (idle < timeoutMs) { q.setTimeout(Math.max(1, timeoutMs - idle), onIdle); return; }
+    setImmediate(() => {
+      if (done) return;
+      const late = Date.now() - lastActivity;
+      if (late < timeoutMs) { q.setTimeout(Math.max(1, timeoutMs - late), onIdle); return; }
+      q.destroy(new Error(`request timed out: ${path}`));
+    });
+  };
+  q.setTimeout(timeoutMs, onIdle);
+  q.on('error', e => finish(rej, e));
   q.end(body);
+});
+// The helper itself: a single slow response must fail, while a second request waiting behind a
+// first that completes within the window is still making progress and must pass.
+test('R-ART-obs6: httpReq timeout measures server inactivity, not accumulated queue wait', async () => {
+  const srv = createHttpServer((req, res) => {
+    if (req.url === '/hang') return; // never answers
+    if (req.url === '/first') return void setTimeout(() => { res.writeHead(200); res.end('one'); }, 600);
+    if (req.url === '/second') return void setTimeout(() => { res.writeHead(200); res.end('two'); }, 1200);
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const port = srv.address().port;
+  try {
+    const started = Date.now();
+    const both = await Promise.all([
+      httpReq(port, '/first', { timeoutMs: 1000 }),
+      httpReq(port, '/second', { timeoutMs: 1000 }),
+    ]);
+    assert.deepEqual(both.map(r => r.body), ['one', 'two']);
+    assert.ok(Date.now() - started >= 1100, 'the second response arrived past the first deadline');
+    await assert.rejects(httpReq(port, '/hang', { timeoutMs: 300 }), /request timed out: \/hang/);
+  } finally {
+    await new Promise(r => srv.close(r));
+  }
 });
 
 function serveSandbox() {

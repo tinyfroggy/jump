@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
-import { constants, existsSync } from 'node:fs';
-import { cp, lstat, mkdtemp, readFile, readlink, realpath, writeFile, mkdir, rename, copyFile, readdir, rm, stat, unlink } from 'node:fs/promises';
+import { constants, existsSync, rmSync } from 'node:fs';
+import { cp, lstat, mkdtemp, readFile, readlink, realpath, writeFile, mkdir, rename, copyFile, readdir, stat, unlink } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -156,20 +156,83 @@ async function putFileAtomic(file, text) {
     await rename(tmp, file);
   } catch (e) { await unlink(tmp).catch(() => {}); throw e; }
 }
-async function authorInCopy(text, check) {
-  const dir = await mkdtemp(join(tmpdir(), 'jump-custom-'));
-  try {
-    await cp(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
-    await cp(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
-    await writeFile(join(dir, 'js/works/custom-data.js'), text);
-    const r = await new Promise(done => execFile(process.execPath, ['tools/works/author-works.mjs', ...(check ? ['--check'] : [])],
-      { cwd: dir, timeout: 60000 }, (err, stdout, stderr) => done({ ok: !err, out: String(stdout), errors: cleanLines(stderr) })));
-    let maps = null;
-    if (r.ok && !check) { try { maps = await readFile(join(dir, 'js/works/room-maps.js'), 'utf8'); } catch { /* handled below */ } }
-    return { ...r, maps };
-  } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => {});
+// One persistent validation sandbox per server process: every save is serialized by `busy`
+// below, so js/ + tools/ is copied once instead of on each save. Under heavy disk load the
+// repeated full-tree copies made a single save take longer than the editor's HTTP timeout
+// (R-ART-obs6 / R-DEVX-24). Only custom-data.js is rewritten per save; author-works.mjs
+// regenerates room-maps.js itself and its result is read back only when it succeeds.
+// The sandbox must validate against the code as it is NOW: a contributor may switch branch, pull,
+// or add a room/enemy in js/ while the server keeps running. Each save compares a cheap stamp of
+// js/ + tools/ (path, size, mtime of every file) with the one the sandbox was copied from and
+// copies the tree afresh when anything changed. The editor data files this server writes itself
+// (custom-data.js, room-maps.js, the local rename history) are left out of the stamp: they are
+// rewritten on every save and the sandbox gets custom-data.js from the save itself.
+let authorSandboxDir = null;
+let authorSandboxReady = null;
+let authorSandboxStamp = null;
+const STAMP_SKIP = new Set(['js/works/custom-data.js', 'js/works/room-maps.js']);
+async function sourceStamp() {
+  const parts = [];
+  const walk = async rel => {
+    let entries;
+    try { entries = await readdir(join(ROOT, rel), { withFileTypes: true }); } catch { parts.push(`${rel}\0missing`); return; }
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const ent of entries) {
+      const r = `${rel}/${ent.name}`;
+      if (ent.isDirectory()) { await walk(r); continue; }
+      if (STAMP_SKIP.has(r) || /^js\/works\/\.custom-data/.test(r)) continue;
+      try { const st = await lstat(join(ROOT, r)); parts.push(`${r}\0${st.size}\0${st.mtimeMs}`); } catch { parts.push(`${r}\0gone`); }
+    }
+  };
+  await walk('js');
+  await walk('tools');
+  return parts.join('\n');
+}
+function cleanAuthorSandbox() {
+  const dir = authorSandboxDir;
+  authorSandboxDir = null;
+  authorSandboxReady = null;
+  authorSandboxStamp = null;
+  if (dir) rmSync(dir, { recursive: true, force: true });
+}
+process.on('exit', () => { try { cleanAuthorSandbox(); } catch { /* best effort */ } });
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.on(sig, () => {
+    try { cleanAuthorSandbox(); } catch { /* best effort */ }
+    process.removeAllListeners(sig);
+    try { process.kill(process.pid, sig); } catch { process.exit(1); }
+  });
+}
+function authorSandbox(stamp) {
+  if (authorSandboxReady && authorSandboxStamp !== stamp) cleanAuthorSandbox(); // the code changed
+  if (!authorSandboxReady) {
+    authorSandboxStamp = stamp;
+    const ready = (async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'jump-custom-'));
+      authorSandboxDir = dir;
+      try {
+        await cp(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
+        await cp(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
+        return dir;
+      } catch (e) {
+        rmSync(dir, { recursive: true, force: true });
+        if (authorSandboxDir === dir) authorSandboxDir = null;
+        throw e;
+      }
+    })();
+    authorSandboxReady = ready;
+    ready.catch(() => { if (authorSandboxReady === ready) { authorSandboxReady = null; authorSandboxStamp = null; } });
   }
+  return authorSandboxReady;
+}
+async function authorInCopy(text, check) {
+  const dir = await authorSandbox(await sourceStamp());
+  await writeFile(join(dir, 'js/works/custom-data.js'), text);
+  const r = await new Promise(done => execFile(process.execPath, ['tools/works/author-works.mjs', ...(check ? ['--check'] : [])],
+    { cwd: dir, timeout: 60000 }, (err, stdout, stderr) => done({ ok: !err, out: String(stdout), errors: cleanLines(stderr) })));
+  let maps = null;
+  if (r.ok && !check) { try { maps = await readFile(join(dir, 'js/works/room-maps.js'), 'utf8'); } catch { /* handled below */ } }
+  return { ...r, maps };
 }
 // The atomic three-way merge for POST /__dev/custom { sections, base, check } (R-ART-2): read the
 // saved data and merge the editor's sections against it inside the save queue, so two editors

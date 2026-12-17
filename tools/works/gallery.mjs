@@ -93,19 +93,49 @@ const grab = async page => {
   return Buffer.from(url.slice(url.indexOf(',') + 1), 'base64');
 };
 const step = (page, n) => page.evaluate(n => window.JUMP.advance(n), n);
-const press = async (page, key, steps = 3) => { await page.keyboard.down(key); await step(page, 2); await page.keyboard.up(key); await step(page, steps); };
+// Playwright key names vs the KeyboardEvent.code our Input stores.
+const KEY_CODES = { Escape: 'Escape', Enter: 'Enter', ArrowUp: 'ArrowUp', ArrowDown: 'ArrowDown', s: 'KeyS' };
+const keyCode = key => KEY_CODES[key] || key;
+// R-PLAY-13: wait for the game's input state, not for a guessed wall-clock delay. Under heavy
+// host load the browser can deliver a keyboard event after the next page.evaluate has already
+// run its two steps, so the press was missed and the pause menu never opened. Waiting until the
+// key is held (and released) in Input before advancing makes presses deterministic under load.
+const waitKey = (page, code, down) => page.waitForFunction(({ code, down }) => {
+  const inp = window.JUMP && window.JUMP.input;
+  if (!inp) return false;
+  return down ? (inp.down.has(code) || inp.justPressed.has(code)) : !inp.down.has(code);
+}, { code, down }, { timeout: 0 });
+const press = async (page, key, steps = 3) => {
+  const code = keyCode(key);
+  await page.keyboard.down(key);
+  await waitKey(page, code, true);
+  await step(page, 2);
+  await page.keyboard.up(key);
+  await waitKey(page, code, false);
+  await step(page, steps);
+};
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const spoilerOf = id => id[0] !== 'A';
 
 const C = await chromium();
-const browser = await C.launch({ headless: true });
+// Under extreme shared-host load browser startup and page readiness can be starved for minutes,
+// so these condition waits have no wall-clock timeout (Playwright timeout 0): they finish as
+// soon as the game state arrives. The test's subprocess bound remains the finite outer limit,
+// and real functional breakage still fails at the explicit check (e.g. pause menu did not open).
+const browser = await C.launch({ headless: true, timeout: 0 });
+async function opened(opts) {
+  const P = await openPage(browser, opts);
+  P.page.setDefaultTimeout(0);
+  P.page.setDefaultNavigationTimeout(0);
+  return P;
+}
 
 // ------------------------------------------------------------------------------------------------
 // Rooms
 // ------------------------------------------------------------------------------------------------
 async function captureRooms() {
   console.log('rooms');
-  const P = await openPage(browser, { viewport: VIEW, legacy: {} });
+  const P = await opened( { viewport: VIEW, legacy: {} });
   const { page } = P;
   await page.goto(`${BASE}?works=new&noscene&room=A1`);
   await ready(page, 'window.JUMP && window.JUMP.world && window.JUMP.world.works');
@@ -218,7 +248,7 @@ async function captureMenus() {
   console.log('menus');
   // 1. A fresh profile: title, New Game, the awakening scene, the first room, pause, map.
   {
-    const P = await openPage(browser, { viewport: VIEW });
+    const P = await opened( { viewport: VIEW });
     const { page } = P;
     await page.goto(BASE);
     await ready(page, 'window.JUMP && window.JUMP.menu && window.JUMP.menu.open');
@@ -272,7 +302,7 @@ async function captureMenus() {
   }
   // 3. Rest, modules, dialog: developer entry into A4 (Keeper's Alcove), real interact presses.
   {
-    const P = await openPage(browser, { viewport: VIEW, legacy: {} });
+    const P = await opened( { viewport: VIEW, legacy: {} });
     const { page } = P;
     await page.goto(`${BASE}?works=new&noscene&room=A4`);
     await ready(page, 'window.JUMP && window.JUMP.world && window.JUMP.world.works');
@@ -295,7 +325,7 @@ async function captureMenus() {
   // 4. Map screens: partial (the Intake and the first rooms beyond) and full (everything, every
   //    shortcut open). The visited set is prepared by this tool on a developer run.
   {
-    const P = await openPage(browser, { viewport: VIEW, legacy: {} });
+    const P = await opened( { viewport: VIEW, legacy: {} });
     const { page } = P;
     await page.goto(`${BASE}?works=new&noscene&room=A4`);
     await ready(page, 'window.JUMP && window.JUMP.world && window.JUMP.world.works');
@@ -331,7 +361,7 @@ async function captureMenus() {
 async function replayStills(clip, stops, probe) {
   const spec = CLIPS[clip];
   const R = recordWorks({ name: clip, start: spec.start, script: spec.script, tail: spec.tail ?? 60, probe });
-  const P = await openPage(browser, { viewport: VIEW, legacy: {} });
+  const P = await opened( { viewport: VIEW, legacy: {} });
   const { page } = P;
   await page.goto(`${BASE}?works=new&noscene`);
   await ready(page, 'window.JUMP && window.JUMP.world && window.JUMP.world.works');
