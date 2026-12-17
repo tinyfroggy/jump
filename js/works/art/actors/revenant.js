@@ -17,7 +17,9 @@
 //   5-6 blink-out (the body glitching apart)  7 blink-in (reassembling, crouched)
 //   13 coil -> 21 raise -> 8 overhead windup (the windup, in that order)
 //   16-20 the swing: five frames from overhead down into the floor, with an ember crescent
-//   9 slash A  14 follow-through (the edge buried in the floor, sparks)  15 recover
+//   14 follow-through (the edge buried in the floor, sparks)  15 recover
+//   9 is a spare early mid-swing frame (same blade angle as swing frame 18); it is aliased to 18
+//   below and never baked or drawn on its own (w7-dead-frames).
 //   10 aim (cross lens)  11 beam (lens blazing, recoil)  12 hurt
 // The weapon: a great cleaver about as long as the machine is tall, riveted plates, a toothed back
 // and an ember channel that goes milk-hot as it swings.
@@ -114,11 +116,6 @@ function cfg(i) {
     c.hy = 36; c.lean = -5; c.hdx = 2; c.hdy = 1; c.tilt = -1; c.near = [5, 0]; c.far = [-6, 0];
     c.blade = armAt(-118, -8, 2);   // raised high behind the head, the tip far above the crest
     c.left = { e: [4, 5], h: [9, 8] }; c.tail = [-12, 7];
-  }
-  if (i === 9) {
-    c.hy = 32; c.lean = 5; c.hdx = 4; c.hdy = 2; c.near = [9, 0]; c.far = [-6, 0];
-    c.blade = armAt(-16, 0, 2);
-    c.left = { e: [-3, 6], h: [-6, 12] }; c.tail = [-16, -3]; c.smear = 'A';
   }
   if (i === 10 || i === 11) {
     c.hy = 31; c.lean = i === 11 ? 0 : 2; c.hdx = i === 11 ? 1 : 3; c.hdy = -1; c.tilt = -1; c.vis = 'cross';
@@ -444,7 +441,6 @@ function draw(i, hot = false) {
     // The blade arm, in front.
     if (!back) arm(b, sR, eR, hR, false);
     const reachR = 11 + c.blade.len;
-    if (c.smear === 'A') smear(b, sR, reachR, -80, -16, 8, hot);
     if (c.smear === 'B') smear(b, sR, reachR, -20, 34, 5, hot, 0);
     if (c.sweep && Math.abs(c.sweep.to - c.sweep.from) > 5) smear(b, sR, reachR, c.sweep.from, c.sweep.to, c.sweep.impact ? 5 : 9, hot, c.sweep.impact || c.sweep.fade ? 0 : 1);
     if (c.ring !== undefined) ring(b, CX, hy - 9, c.ring, hot, true);
@@ -526,8 +522,13 @@ function glitch(b, i) {
 
 // Frames bake one at a time on first use (R-PLAY-1/R-PLAY-2): this is the largest foe sheet, so
 // the Works idle warmer advances it slice by slice instead of painting all 44 frames at once.
-const frames = lazyPoses(FRAMES, i => draw(i));
-const hot = lazyPoses(FRAMES, i => draw(i, true));
+// Frame 9 is a proven spare (an early mid-swing version superseded by the 16-20 swing): reading
+// it resolves to frame 18, so it never bakes a canvas of its own (and neither does its hot twin).
+const aliasSpare = (list, from, to) => new Proxy(list, {
+  get(t, prop, recv) { return prop === String(from) ? t[to] : Reflect.get(t, prop, recv); },
+});
+const frames = aliasSpare(lazyPoses(FRAMES, i => draw(i)), 9, 18);
+const hot = aliasSpare(lazyPoses(FRAMES, i => draw(i, true)), 9, 18);
 // The Revenant cut frames and pose pickers live in ../../../entities/actor-poses.js so hitboxes.js does not depend on
 // actor imports (R-ART-ACTORS-11).
 import { SWING_FIRST, SWING_N, RAISE, CUT_FRAMES, revenantPose, revenantSheetPose } from '../../../entities/actor-poses.js';

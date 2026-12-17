@@ -401,8 +401,13 @@ export function heroSprite(state, i = 0, kind = '', armed = state === 'cut') {
 // afterimage ghosts. The sword cut owns the body while a dash+slash runs (ANIM-6), so the ghost
 // poses must include 'cut' too (R-ANIM-5). Warmed by warmSheet()/idle slices with the body frames.
 function warmHeroExtra(state, i) {
-  if (state === 'brace' || state === 'dash' || state === 'cut')
-    for (const armed of [false, true]) heroSprite(state, i, 'ghost', armed);
+  // Only the ghost pose/armed combinations HERO.draw can request while h.pose is 'dash':
+  // unarmed brace/dash (a dash without a slash) and armed brace/cut (a live slash). An armed
+  // dash or unarmed cut can never be chosen (choose() picks brace/cut whenever h.slash exists),
+  // so they are not baked.
+  if (state === 'brace') for (const armed of [false, true]) heroSprite(state, i, 'ghost', armed);
+  else if (state === 'dash') heroSprite(state, i, 'ghost', false);
+  else if (state === 'cut') heroSprite(state, i, 'ghost', true);
   if (state === 'hit') for (const armed of [false, true]) heroSprite('hit', 0, 'flash', armed);
   if (state === 'idle' && i === 0) blade(); // the held blade bakes with the cast (SPRITE-1)
 }
@@ -582,7 +587,24 @@ HERO.death = (g, world, h, t, freeze) => {
   return true;
 };
 
-// The sprite sheet for the art tools (SHEETS in ../actors.js).
+// The sprite sheet for the art tools (SHEETS in ../actors.js). These state lists are exactly
+// what the hero draw can reach (choose() in js/entities/hero-pose.js), so every baked/warmed
+// frame is one that is shown in play:
+//   hero       every pose drawn without the sword out; 'cut' only exists armed (choose picks it
+//              from a live slash, and a slash always has an angle -> armed), so it lives only in
+//              hero-armed and is not duplicated as a hero-sheet state;
+//   hero-armed brace/cut from a live slash, plus rest/hit/recoil when those override the slash.
+// The other 34 hero-armed poses are genuine spares: never selected by choose(), so never baked
+// or warmed (w7-dead-frames).
+export const HERO_SHEET_STATES = {
+  idle: POSES.idle, run: POSES.run, push: POSES.push, jump: POSES.jump, apex: POSES.apex,
+  fall: POSES.fall, land: POSES.land, recover: POSES.recover, wall: POSES.wall, hook: POSES.hook,
+  dash: POSES.dash, brace: POSES.brace, hit: POSES.hit, recoil: POSES.recoil, rest: POSES.rest,
+  death: POSES.death,
+};
+export const HERO_ARMED_STATES = {
+  brace: POSES.brace, cut: POSES.cut, hit: POSES.hit, recoil: POSES.recoil, rest: POSES.rest,
+};
 const HERO_ANCHOR = { x: 15, y: 26, base: 'feet', drawScale: 1 };
-sheet('hero', { group: 'hero', file: import.meta.url, hook: 'draw', states: POSES, anchor: HERO_ANCHOR, frame: (s, i) => heroSprite(s, i), warmExtra: warmHeroExtra });
-sheet('hero-armed', { group: 'hero', file: import.meta.url, hook: 'draw', states: POSES, anchor: HERO_ANCHOR, frame: (s, i) => heroSprite(s, i, '', true), warmExtra: warmHeroExtra });
+sheet('hero', { group: 'hero', file: import.meta.url, hook: 'draw', states: HERO_SHEET_STATES, anchor: HERO_ANCHOR, frame: (s, i) => heroSprite(s, i), warmExtra: warmHeroExtra });
+sheet('hero-armed', { group: 'hero', file: import.meta.url, hook: 'draw', states: HERO_ARMED_STATES, anchor: HERO_ANCHOR, frame: (s, i) => heroSprite(s, i, '', true), warmExtra: warmHeroExtra });

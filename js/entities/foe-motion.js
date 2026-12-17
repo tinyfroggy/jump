@@ -1,5 +1,6 @@
 import { FOES } from '../chapter/enemy-tuning.js';
 import { EXTRA } from '../chapter/extra-tuning.js';
+import { MOVE } from '../config.js';
 import { wrapIndex, onceFrame } from '../core/frames.js';
 import { ENV_OPTS } from '../env/env.js';
 import { showHit } from './pose-clock.js';
@@ -71,6 +72,24 @@ export const HOUND_GALLOP_STRIDE = 36; // px per full 4-frame gallop cycle
 export const houndCrouchTime = () => EXTRA.hound.crouch;
 const HOUND_MOVE_EPS = 4; // px/s below this the feet are planted
 
+// The 4-frame leap covers the nav-jump arc: 0 early rise (front tucked), 2 late rise, 1 early
+// fall (front reaching), 3 late fall. The arc's elapsed time t and vertical speed vy give the
+// time to apex (t - vy / g) and the apex-speed scale g * (t - vy / g), so no leap timing is
+// copied: rise progress is t / apexT, fall progress is vy / apexSpeed. Reduced Motion keeps
+// its old steady frame 1. A bare airborne foe (no _navLeap clock) still reads frame 0 rising /
+// frame 1 falling.
+const houndLeapFrame = e => {
+  const g = MOVE.gravity > 0 ? MOVE.gravity : 1;
+  const t = e._navLeap && Number.isFinite(e._navLeap.t) && e._navLeap.t > 0 ? e._navLeap.t : 0;
+  const vy = Number.isFinite(e.vy) ? e.vy : 0;
+  if (vy < 0) {
+    const apexT = Math.max(0, t - vy / g);
+    return apexT > 0 && t >= apexT * 0.5 ? 2 : 0;
+  }
+  const apexSpeed = g * Math.max(0, t - vy / g);
+  return apexSpeed > 0 && vy >= apexSpeed * 0.5 ? 3 : 1;
+};
+
 const houndTravel = e => {
   const cx = (Number.isFinite(e.x) ? e.x : 0) + (Number.isFinite(e.w) ? e.w : 30) / 2;
   return (e.dir < 0 ? -1 : 1) * cx;
@@ -90,7 +109,7 @@ export function houndPose(e, reduced = false) {
     return { state: 'gallop', frame: reduced ? 2 : strideFrame(houndTravel(e), HOUND_GALLOP_STRIDE, 4) };
   }
   if (e.grounded === false) {
-    return { state: 'leap', frame: reduced ? 1 : (e.vy || 0) < 0 ? 0 : 1 };
+    return { state: 'leap', frame: reduced ? 1 : houndLeapFrame(e) };
   }
   if (e.state === 'recover') {
     // On the recovery's own clock: it always gets up from its first frame (ANIM-1).

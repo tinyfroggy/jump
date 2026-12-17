@@ -29,6 +29,7 @@ import { registerBoss } from './registry.js';
 import { milk } from '../../core/palette.js';
 import { ENV_OPTS } from '../../env/env.js';
 import { T } from '../../chapter/room-level.js';
+import { POSE_TUNING } from './pose-tuning.js';
 import {
   arenaOf, wellInside, addPart, place, burst, clang, spawnAdds, tendAdds, dropAdds,
   clearEnemyShots, banner, drawBossBar,
@@ -43,7 +44,7 @@ export const MT = {
   // lock: the last part of the telegraph, when the lines stop following you.
   thread: { tele: [0.85, 0.65], lock: 0.25, n: [3, 4], gap: [0.09, 0.07], spread: 0.17, speed: [200, 230], after: 0.5 },
   // the lance: a band `h` tall whose bottom is `lift` px above the floor, from her hand to `reach`.
-  lunge: { tele: [0.75, 0.6], reach: [104, 132], h: 12, lift: 4, hot: 0.2, spent: [1.8, 1.4], rise: 0.45, near: 40, hug: 0.7, creep: 70 },
+  lunge: { tele: [0.75, 0.6], reach: [104, 132], h: 12, lift: 4, hot: POSE_TUNING.matron.lungeHot, spent: [1.8, 1.4], rise: 0.45, near: 40, hug: 0.7, creep: 70 },
   seam: { tele: [0.95, 0.8], w: 14, gap: 72, fall: 0.22, hot: 0.3, after: 0.35 },
   // Attack order per phase (cycles forever). A lunge also interrupts a rest or a creep.
   order: [['thread', 'creep', 'lunge', 'creep', 'thread', 'lunge'], ['seam', 'thread', 'lunge', 'creep', 'seam', 'lunge']],

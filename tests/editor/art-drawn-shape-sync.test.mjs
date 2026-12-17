@@ -19,7 +19,7 @@ import { EXTRA } from '../../js/chapter/extra-tuning.js';
 import { FOES } from '../../js/chapter/enemy-tuning.js';
 import { POSE_TUNING } from '../../js/chapter/pose-tuning.js';
 import { SWORD } from '../../js/tuning.js';
-import { choose, POSES, BRACE } from '../../js/entities/hero-pose.js';
+import { choose, BRACE } from '../../js/entities/hero-pose.js';
 import { crierPose } from '../../js/entities/actor-poses.js';
 import { init as initB3, foes as b3Foes, drawBoss as b3DrawBoss } from '../../js/works/b3/b3.js';
 
@@ -238,8 +238,13 @@ foeInputs.wk_hound = () => [
   ...Array.from({ length: 6 }, (_, i) => ({ e: baseFoe('wk_hound', { state: 'stalk', x: 10 + (i + 0.5) * 3, w: 0, vx: 30, dir: 1 }), world: W0 })),
   ...Array.from({ length: 4 }, (_, i) => ({ e: baseFoe('wk_hound', { state: 'rush', x: 10 + (i + 0.5) * 9, w: 0, vx: 60, dir: 1 }), world: W0 })),
   ...Array.from({ length: 8 }, (_, i) => ({ e: baseFoe('wk_hound', { state: 'crouch', t: EXTRA.hound.crouch * (i + 0.5) / 8 }), world: W0 })),
-  { e: baseFoe('wk_hound', { state: 'stalk', grounded: false, vy: -20 }), world: W0 },
-  { e: baseFoe('wk_hound', { state: 'stalk', grounded: false, vy: 20 }), world: W0 },
+  // All four leap phases of the nav arc: early rise, late rise, early fall, late fall.
+  { e: baseFoe('wk_hound', { state: 'stalk', grounded: false, vy: -180, _navLeap: { mode: 'leap', t: 0.05 } }), world: W0 },
+  { e: baseFoe('wk_hound', { state: 'stalk', grounded: false, vy: -45, _navLeap: { mode: 'leap', t: 0.20 } }), world: W0 },
+  { e: baseFoe('wk_hound', { state: 'stalk', grounded: false, vy: 15, _navLeap: { mode: 'leap', t: 0.27 } }), world: W0 },
+  { e: baseFoe('wk_hound', { state: 'stalk', grounded: false, vy: 150, _navLeap: { mode: 'leap', t: 0.42 } }), world: W0 },
+  { e: baseFoe('wk_hound', { state: 'stalk', grounded: false, vy: -120 }), world: W0 }, // bare rising -> 0
+  { e: baseFoe('wk_hound', { state: 'stalk', grounded: false, vy: 80 }), world: W0 }, // bare falling -> 1
   ...Array.from({ length: 4 }, (_, i) => ({ e: baseFoe('wk_hound', { state: 'recover', t: (i + 0.5) / 2 }), world: W0 })),
 ];
 foeInputs.wk_revenant = () => {
@@ -337,9 +342,8 @@ const UNREACHABLE = {
   },
   wk_revenant: {
     keys: [...aliasStateKeys(sheets.wk_revenant, ['walk', 'cleave', 'rise', 'thrust', 'sweep', 'rend']), 'all[9]'],
-    reason: 'walk/cleave/rise/thrust/sweep/rend are alias slices of all; all[9] is not selected by revenantPose',
+    reason: 'walk/cleave/rise/thrust/sweep/rend are alias slices of all; all[9] is a proven spare (aliased to swing frame 18, never baked on its own)',
   },
-  wk_hound: { keys: ['leap[2]', 'leap[3]'], reason: 'houndPose only selects leap[0] rising / leap[1] falling' },
   wk_crucible: { keys: aliasStateKeys(sheets.wk_crucible, ['dead']), reason: 'dead frames are drawn by the dead hook, not a live pose' },
 };
 
@@ -372,15 +376,14 @@ function checkFoe(kind, inputs) {
   const missing = all.filter(k => !visited.has(k));
   assert.deepEqual(missing.slice().sort(), allowed.slice().sort(),
     `${kind}: visited every sheet frame except the documented unreachable ones (missing ${missing.join(', ')})`);
-  // Every alias/duplicate allowlist frame must resolve to a canvas actually checked in sync (no
-  // unchecked colour-only alias), unless it is explicitly undrawn art (all[9], leap[2..3]).
-  const undrawnUnique = new Set(kind === 'wk_revenant' ? ['all[9]'] : kind === 'wk_hound' ? ['leap[2]', 'leap[3]'] : []);
+  // Every alias/spare allowlist frame must resolve to a canvas actually checked in sync (no
+  // unchecked frame, and no dead spare baked as its own drawing: all[9] is frame 18).
   const deadHookChecked = new Set(kind === 'wk_crucible' ? allowed : []);
   const checkedHashes = new Set(hashes.values());
   for (const k of allowed) {
-    if (undrawnUnique.has(k) || deadHookChecked.has(k)) continue;
+    if (deadHookChecked.has(k)) continue;
     const [st, i] = k.replace(/\]$/, '').split('[');
-    assert.ok(checkedHashes.has(hashCanvas(sh.frame(st, +i))), `${kind} ${k}: alias frame resolves to a checked drawn frame`);
+    assert.ok(checkedHashes.has(hashCanvas(sh.frame(st, +i))), `${kind} ${k}: alias/spare frame resolves to a checked drawn frame`);
   }
   // The diegetic hit poses use the sheet's own hit frame: every sheet frame has fitted shapes.
   for (const k of all) {
@@ -458,7 +461,6 @@ test('every boss: the drawing hook blits the exact sheet frame its shapes select
   const saved = { reduceMotion: ENV_OPTS.reduceMotion, reduceFlashes: ENV_OPTS.reduceFlashes };
   try {
     ENV_OPTS.reduceMotion = false; ENV_OPTS.reduceFlashes = false;
-    UNREACHABLE.matron = { keys: Array.from({ length: 7 }, (_, i) => `lunge[${i + 1}]`), reason: 'matronPoseOf shows lunge frame 0 only' };
     let visited = 0, total = 0;
     const feed = (label, kind, inputs, call) => { const r = checkBoss(label, kind, inputs, call); visited += r.visited; total += r.total; };
     const bossHook = name => (g, ...args) => cast.BOSSES[name](g, ...args);
@@ -481,15 +483,18 @@ test('every boss: the drawing hook blits the exact sheet frame its shapes select
       }
       feed('abbess', 'abbess', inputs, bossHook('abbess'));
     }
-    // Matron
+    // Matron: lunge plays its 8 frames once across the lunge's 0.2 s state (onceFrame like slam).
     {
       const inputs = [];
       for (let i = 0; i < 8; i++) {
-        for (const [state, fps] of [['rest', 10], ['creep', 9], ['thread_tele', 10], ['lunge', 10], ['dying', 10]]) {
+        for (const [state, fps] of [['rest', 10], ['creep', 9], ['thread_tele', 10], ['dying', 10]]) {
           const t = (i + 0.5) / fps;
           const st = baseSt({ state, t });
           inputs.push({ e: { kind: 'mt_body', x: 90, y: 70, w: 24, h: 30, boss: st }, world: { ...bossWorld, t } });
         }
+        const lt = POSE_TUNING.matron.lungeHot * (i + 0.5) / 8;
+        const st = baseSt({ state: 'lunge', t: lt });
+        inputs.push({ e: { kind: 'mt_body', x: 90, y: 70, w: 24, h: 30, boss: st }, world: { ...bossWorld, t: lt } });
       }
       feed('matron', 'matron', inputs, bossHook('matron'));
     }
@@ -649,7 +654,7 @@ test('hero: the drawing hook blits the exact sheet frame its hurtbox shapes use,
   try {
     ENV_OPTS.reduceMotion = false; ENV_OPTS.reduceFlashes = false;
     const inputs = heroInputs();
-    const seen = new Set(), seenArm = new Set();
+    const seenHero = new Set(), seenArm = new Set();
     const hashSeen = new Set();
     for (let n = 0; n < inputs.length; n++) {
       const { h, world, opts } = inputs[n];
@@ -663,8 +668,7 @@ test('hero: the drawing hook blits the exact sheet frame its hurtbox shapes use,
       const res = blitted((g, w, hh) => cast.HERO.draw(g, w, hh), [world, h]);
       assert.equal(res.error, undefined, `hero input ${n} (${pose}[${i}] ${kind}): draws: ${res.error && res.error.message}`);
       assert.ok(matches(res.seen, cv), `hero input ${n}: hook blits the shape sheet frame ${sheetId}.${pose}[${i}]`);
-      seen.add(`${pose}[${i}]`);
-      if (armed) seenArm.add(`${pose}[${i}]`);
+      (armed ? seenArm : seenHero).add(`${pose}[${i}]`);
       hashSeen.add(hashCanvas(cv));
     }
     // Death: HERO.death draws the death sheet frames 0..3 (reduceMotion off).
@@ -675,36 +679,20 @@ test('hero: the drawing hook blits the exact sheet frame its hurtbox shapes use,
       const res = blitted((g, w, hh, tt, fr) => cast.HERO.death(g, w, hh, tt, fr), [{ t: 0, works: {}, player: null, level: null }, h, t, 0.4]);
       assert.equal(res.error, undefined, `hero death[${i}]: draws: ${res.error && res.error.message}`);
       assert.ok(matches(res.seen, cv), `hero death[${i}]: hook blits the death sheet frame`);
-      seen.add(`death[${i}]`);
+      seenHero.add(`death[${i}]`);
       hashSeen.add(hashCanvas(cv));
       assert.ok(sheetHurtBoxes('hero', 'death', i).length > 0, `hero death[${i}]: has fitted shapes`);
     }
-    // Every hero sheet frame is reached exactly once; hero-armed is only reachable in brace, cut,
-    // hit, recoil and rest while a slash is live (choose swaps to slash/brace/cut otherwise).
-    const heroAll = [];
-    for (const [st, cnt] of Object.entries(sheets.hero.states)) for (let i = 0; i < cnt; i++) heroAll.push(`${st}[${i}]`);
-    assert.deepEqual(heroAll.filter(k => !seen.has(k)), [], 'hero: visited every pose and frame');
-    const armedAllow = new Set();
-    for (const st of ['hit', 'recoil', 'rest']) for (let i = 0; i < sheets['hero-armed'].states[st]; i++) armedAllow.add(`${st}[${i}]`);
-    armedAllow.add('brace[0]');
-    for (let i = 0; i < 3; i++) armedAllow.add(`cut[${i}]`);
-    const armedAll = [];
-    for (const [st, cnt] of Object.entries(sheets['hero-armed'].states)) for (let i = 0; i < cnt; i++) armedAll.push(`${st}[${i}]`);
-    assert.deepEqual([...seenArm].sort(), [...armedAllow].sort(), 'hero-armed: visited every reachable armed pose');
-    const armedMissing = armedAll.filter(k => !seenArm.has(k));
-    assert.deepEqual(armedMissing.slice().sort(), armedAll.filter(k => !armedAllow.has(k)).sort(), 'hero-armed: only the documented unreachable poses are absent');
-    for (const k of armedMissing) {
-      const [st, i] = k.replace(/\]$/, '').split('[');
-      assert.ok(sheetHurtBoxes('hero-armed', st, +i).length > 0, `hero-armed ${k}: has fitted shapes`);
+    // Every frame of both hero sheets is reached by its own sheet's drawing (the state lists are
+    // the exact reachable sets; the 34 spare hero-armed poses and unarmed cut are no longer baked).
+    for (const [id, seenKeys] of [['hero', seenHero], ['hero-armed', seenArm]]) {
+      const all = Object.entries(sheets[id].states).flatMap(([st, cnt]) => Array.from({ length: cnt }, (_, i) => `${st}[${i}]`));
+      assert.deepEqual(all.filter(k => !seenKeys.has(k)), [], `${id}: visited every baked pose and frame`);
+      assert.deepEqual([...seenKeys].sort(), all.slice().sort(), `${id}: draws only its baked poses and frames`);
     }
-    // Every hero sheet frame's artwork is either checked above or an unreachable armed variant.
-    for (const [id, seenKeys] of [['hero', seen], ['hero-armed', seenArm]]) {
-      for (const k of Object.entries(sheets[id].states).flatMap(([st, cnt]) => Array.from({ length: cnt }, (_, i) => `${st}[${i}]`))) {
-        if (seenKeys.has(k)) continue;
-        assert.ok(id === 'hero-armed', `${id} ${k}: reached`);
-      }
-    }
-    assert.equal(seen.size, Object.values(POSES).reduce((a, b) => a + b, 0), `hero: every sheet frame reached (${seen.size})`);
+    assert.equal(seenHero.size + seenArm.size,
+      Object.values(sheets.hero.states).reduce((a, b) => a + b, 0) + Object.values(sheets['hero-armed'].states).reduce((a, b) => a + b, 0),
+      `hero: every baked sheet frame reached (${seenHero.size} + ${seenArm.size})`);
   } finally { Object.assign(ENV_OPTS, saved); }
 });
 

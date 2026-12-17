@@ -63,6 +63,11 @@ for (const id of ['hero', 'hero-armed']) {
     assert.equal(uncoveredTotal, inkOutlineTotal);
     assert.ok(uncoveredTotal / opaqueTotal < 0.035,
       `${id}: uncovered ink outline ${uncoveredTotal}/${opaqueTotal} (${(100 * uncoveredTotal / opaqueTotal).toFixed(2)}%) stays under 3.5%`);
-    assert.ok(frames >= 45, `${id}: every pose frame checked (${frames})`);
+    // Every frame the sheet bakes is checked; the exact reachable pose list is pinned by
+    // tests/works/art/dead-frames.test.mjs (row 218 removed the spare armed poses), so this is a
+    // floor against losing the sheet, not a pinned total.
+    const sheetFrames = Object.values(sh.states).reduce((a, n) => a + n, 0);
+    assert.equal(frames, sheetFrames, `${id}: every sheet frame checked`);
+    assert.ok(frames >= { hero: 42, 'hero-armed': 11 }[id], `${id}: every pose frame checked (${frames})`);
   });
 }
