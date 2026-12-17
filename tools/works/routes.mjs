@@ -387,11 +387,20 @@ function* botMain(ctx) {
     // slashes would take five passes. The fast-drifting tracker is left to the sword.
     const target = nearest(w.enemies.filter(e => alive(e) && Number.isFinite(e.hp) && e.hp > 1 && e.kind !== 'wk_tracker' && near2(e, 208, 192) && clear(e)));
     if (!target) return yield* jumpSlash();
-    const aimAt = body(target), hp0 = target.hp;
+    let aimAt = body(target), hp0 = target.hp;
     const a = w.arsenal;
     const pistolReady = () => p.charges.pistol > 0 && !(a.cd && a.cd.pistol > 0) && !(a.cooldown > 1e-6);
-    if (!pistolReady()) return yield* jumpSlash(); // never stand waiting for a reload: foes walk up and hit
+    if (!pistolReady()) {
+      // A round is chambered and only the short shot cooldown is running: keep the live target
+      // covered (bounded) and fire the next round instead of starting a traversal move into it
+      // while the pistol is not ready (B2's piston caught the bot mid-approach). A true reload
+      // (no rounds left) does not wait: foes walk up and hit.
+      let waited = 0;
+      while (waited < 70 && !pistolReady() && p.charges.pistol > 0 && !target.dead && target.hp > 0 && p.grounded && !run().fade && !run().ui) { yield; waited++; }
+      if (!pistolReady()) return yield* jumpSlash();
+    }
     if (!(yield* preselect({ plan: [[0, 'fire:pistol:0']] }))) return false;
+    aimAt = body(target); hp0 = target.hp;
     if (target.dead || !(target.hp > 0) || !(p.charges.pistol > 0)) return false;
     aimAtPoint(aimAt);
     drv.press('fire');
@@ -487,7 +496,6 @@ function* botMain(ctx) {
     };
     let wasAir = !p.grounded, prevVy = p.vy;
     const sl0 = w.sword && w.sword.slash, hit0 = sl0 ? sl0.hit.size : 0;
-    const hp0 = run().hp;
     const room = run().roomId;
     const want = step.edge;
     for (let i = 0; i < 700; i++) {
@@ -511,9 +519,6 @@ function* botMain(ctx) {
         const sl = w.sword && w.sword.slash;
         if (sl && sl.hit.size > 0 && (sl !== sl0 || sl.hit.size > hit0)) return 'hit';
       }
-      // Taking damage also invalidates a recorded traversal family's timed inputs (hitstop and
-      // knockback, like the slash-hit case in NEW-u1-1): stop, land and re-plan from here.
-      if (hp0 !== undefined && run().hp < hp0) return 'hurt';
       const hs = hookSt();
       if (hs && hs.state === 'latched') latched = true;
       const touched = run().taken.size;
@@ -605,15 +610,17 @@ function* botMain(ctx) {
     const foeNear = (c, r) => {
       const fx = c * T + T / 2, fy = r * T + T / 2;
       let n = 0;
-      for (const e of w.enemies) if (!e.dead && e.hp > 0 && Math.hypot(e.x + e.w / 2 - fx, e.y + e.h / 2 - fy) < 42) n++;
+      for (const e of w.enemies) if (!e.dead && e.hp > 0 && Math.hypot(e.x + e.w / 2 - fx, e.y + e.h / 2 - fy) < 64) n++;
       return n;
     };
     const cost = (e, k, c0, r0) => {
       let x = defaultCost(e, k, c0, r0);
       if (e.tid >= 0) x += 40 * (banned.get(`${room}|${c0},${r0}|${e.tid}|${e.traj}`) || 0);
-      // Frame-decided input lands up to one frame late; keep off cells next to live foes so an
-      // off-nominal landing is not right inside an enemy (NEW-gameplay-1).
-      if (e.ok === R.O_NODE) x += 6 * foeNear(e.c, e.r);
+      // Keep off node cells near live foes (64 px, weight 12) in every decide mode: a frame's
+      // late input must not land inside an enemy (NEW-gameplay-1), and in step-decided runs the
+      // wider margin routes the bot away from a charging Piston / hanging eye / spike overflow
+      // instead of stepping into them with no health left (row 192).
+      if (e.ok === R.O_NODE) x += 12 * foeNear(e.c, e.r);
       return x;
     };
     void pen;
