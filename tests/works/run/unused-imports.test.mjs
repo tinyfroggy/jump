@@ -9,10 +9,6 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const SOURCE_ROOTS = ['js', 'editor', 'tools'];
-// s4-warm-bundle is editing these two files in parallel; they are still scanned, but their
-// pending unused imports are recorded under status/s7-tight-custom.md Risks until s4 lands.
-// Remove this exemption once s4 is merged (tools/pack-windows.mjs currently has unused `extname`).
-const S4_IN_FLIGHT = new Set(['tools/pack-windows.mjs', 'tools/works/personal.mjs']);
 
 function sourceFiles(dir, out = []) {
   for (const name of readdirSync(dir).sort()) {
@@ -71,7 +67,7 @@ test('R-DEVX-4 / R-DEVX-8 / NEW-s6-1: every js, editor and tools module has no u
     const rel = relative(ROOT, file);
     const source = readFileSync(file, 'utf8');
     for (const problem of unusedImports(source)) {
-      if (!S4_IN_FLIGHT.has(rel)) problems.push(`${rel}: ${problem}`);
+      problems.push(`${rel}: ${problem}`);
     }
   }
   assert.deepEqual(problems, []);
