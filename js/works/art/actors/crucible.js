@@ -3,9 +3,10 @@
 // greatsword carries a molten slag core. Built with sculpt.js (chamfer distance-field 3D shading,
 // Bayer-4 dithering, 2.5D banking, and crisp B3 ink outlines).
 // Presentation only: never touches simulation state or Math.random.
+import { bladeCut, eclipseHalo } from './crucible-effects.js';
 import { ENV_OPTS } from '../../../env/env.js';
 import { FOES } from '../actors.js';
-import { ink, gold, milk, fire, ice, put, box } from '../astra/cast.js';
+import { ink, gold, milk, fire, put, box } from '../astra/cast.js';
 import { B3_RAMPS, mask, sculptLayer, bankSculpt, compositeSculpt } from '../astra/sculpt.js';
 
 const W = 104, H = 80;
@@ -17,6 +18,10 @@ export const FRAME_COUNTS = {
   bash: 4,
   cleaveWind: 4,
   cleave: 6,
+  returnWind: 4,
+  returnCut: 6,
+  finishWind: 4,
+  finishCut: 6,
   upperWind: 3,
   upper: 5,
   leapWind: 3,
@@ -26,7 +31,6 @@ export const FRAME_COUNTS = {
   waveSlash: 5,
   slamWind: 5,
   slam: 5,
-  recover: 6,
   dead: 6,
 };
 
@@ -45,7 +49,7 @@ function taperedSeg(m, x0, y0, x1, y1, r0, r1) {
   ]);
 }
 
-// Helper: paint raw accent pixels (glowing visor, furnace grates, molten arcs, steam, sparks).
+// Helper: paint raw accent pixels (glowing visor, furnace grates, sparks).
 function accentLayer(fn) {
   const px = new Array(W * H).fill(null);
   const set = (x, y, c) => {
@@ -56,16 +60,7 @@ function accentLayer(fn) {
   const rect = (x, y, w, h, c) => {
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) set(x + i, y + j, c);
   };
-  const line = (x0, y0, x1, y1, c, size = 1) => {
-    const n = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))));
-    const half = Math.floor((size - 1) / 2);
-    for (let i = 0; i <= n; i++) {
-      const x = Math.round(x0 + ((x1 - x0) * i) / n);
-      const y = Math.round(y0 + ((y1 - y0) * i) / n);
-      rect(x - half, y - half, size, size, c);
-    }
-  };
-  fn({ set, rect, line });
+  fn({ set, rect });
   return { px, w: W, h: H };
 }
 
@@ -88,20 +83,9 @@ function poseOf(state, i) {
     swordAng: 38,
     swordLen: 33,
     heat: 0,
-    visor: 'ember',   // 'ember' | 'hot' | 'ice'
-    furnace: 'ember', // 'ember' | 'hot' | 'ice'
-    arc: null,        // molten cleave crescent
-    crater: 0,        // molten floor crater intensity (0..2)
-    steam: 0,         // ice-blue cooling steam phase (1..6)
-    bashRing: 0,      // gold shield-bash impact ring phase (1..3)
-    bootFlare: 0,     // leapWind boot + grate flare phase (1..3)
-    leapTrail: 0,     // airborne leap ember trail phase (1..4)
+    visor: 'ember',   // 'ember' | 'hot'
+    furnace: 'ember', // 'ember' | 'hot'
     plungeDive: false,// vertical plunge dive speedlines
-    plungeSplash: 0,  // twin molten crater splash arcs (1..3)
-    bladeCharge: 0,   // waveSlashWind glowing blade edge charge (1..4)
-    waveArc: 0,       // waveSlash horizontal blazing crescent (1..4)
-    upperCharge: 0,   // upperWind low molten coil (1..3)
-    upperArc: 0,      // upper tall vertical rising flame crescent (1..4)
   };
 
   if (state === 'patrol') {
@@ -150,46 +134,46 @@ function poseOf(state, i) {
     p.heat = 1.2;
     p.visor = 'hot';
     p.furnace = 'hot';
-    if (i >= 1) p.bashRing = i; // 1..3
 
-  } else if (state === 'cleaveWind') {
+  } else if (state === 'cleaveWind' || state === 'returnWind' || state === 'finishWind') {
+    const low = state === 'returnWind', high = state === 'finishWind';
     const k = i / 3;
-    p.hipX = AX - Math.round(3 * k);
-    p.hipY = AY - 14 + Math.round(2 * k);
-    p.lean = -4 - Math.round(3 * k);
-    p.headDx = 1;
-    p.headDy = 2;
-    p.farFoot = [-10, 0];
-    p.nearFoot = [7, 0];
-    p.cloak = [-18 - Math.round(4 * k), -3];
-    p.shield = [AX + 6 - Math.round(4 * k), AY - 21, 0.4, false];
-    p.hand = [AX - 9 - Math.round(5 * k), AY - 22 - Math.round(2 * k)];
-    p.swordAng = 152 + Math.round(20 * k);
+    p.hipX = AX + [2, 0, -3, -4][i];
+    p.hipY = AY - (high ? 17 : low ? 11 : 14);
+    p.lean = low ? 5 : 1 - i * 2;
+    p.headDx = 3;
+    p.headDy = low ? 3 : 1;
+    p.farFoot = [-11, 0];
+    p.nearFoot = [12, 0];
+    p.cloak = [-18 + i, -2];
+    p.shield = [AX + (low ? -6 : 7), AY - 21, 0.5, false];
+    p.hand = low ? [AX + 13 - i * 3, AY - 13 + i]
+      : high ? [AX + 5 - i * 3, AY - 35] : [AX - i * 3, AY - 23 - i * 3];
+    p.swordAng = low ? [18, 17, 14, 12][i] : high ? [-68, -91, -110, -120][i] : [-56, -105, -146, -158][i];
     p.heat = 1 + k;
     p.visor = 'hot';
     p.furnace = 'hot';
 
-  } else if (state === 'cleave') {
-    const angs = [-145, -42, -8, 12, 24, 30];
-    const leans = [-2, 4, 7, 8, 6, 4];
-    const hxs = [-6, 4, 12, 14, 11, 7];
-    const hys = [-24, -24, -21, -18, -17, -18];
-    p.hipX = AX + [0, 3, 5, 6, 4, 2][i];
-    p.hipY = AY - 15 + [1, 0, 0, 1, 1, 0][i];
-    p.lean = leans[i];
-    p.headDx = 3;
-    p.headDy = 1;
-    p.farFoot = [-11, 0];
-    p.nearFoot = [8 + Math.min(3, i), 0];
-    p.cloak = [-21 - Math.min(4, i), -4];
-    p.shield = [AX - 2, AY - 22, 0.55, false];
-    p.hand = [AX + hxs[i], AY + hys[i]];
-    p.swordAng = angs[i];
-    p.swordLen = i >= 1 && i <= 3 ? 36 : 33;
+  } else if (state === 'cleave' || state === 'returnCut' || state === 'finishCut') {
+    const low = state === 'returnCut', high = state === 'finishCut';
+    p.hipX = AX + [0, 4, 7, 8, 6, 3][i];
+    p.hipY = AY - (low ? [11, 13, 15, 18, 18, 16] : [17, 16, 13, 10, 11, 13])[i];
+    p.lean = (low ? [5, 8, 7, 3, 0, -2] : [2, 7, 9, 10, 8, 5])[i];
+    p.headDx = 2;
+    p.headDy = low ? 0 : 2;
+    p.farFoot = [-12, 0];
+    p.nearFoot = [i ? 15 : 11, 0];
+    p.cloak = [-24 - Math.min(6, i * 3), -8 + i];
+    p.shield = [AX - 4, AY - 21, 0.65, false];
+    const hx = (low ? [7, 13, 14, 10, 6, 4] : [2, 12, 15, 15, 14, 12])[i];
+    const hy = (low ? [12, 16, 24, 32, 34, 34] : [34, 27, 20, 15, 14, 14])[i];
+    p.hand = [AX + hx, AY - hy];
+    p.swordAng = (low ? [15, 1, -27, -58, -76, -70]
+      : high ? [-89, -39, -4, 21, 22, 19] : [-103, -32, -3, 16, 20, 18])[i];
+    p.swordLen = 31;
     p.heat = i <= 3 ? 2 : 1.2;
     p.visor = 'hot';
     p.furnace = 'hot';
-    if (i >= 1 && i <= 4) p.arc = i;
 
   } else if (state === 'upperWind') {
     // Coiled low underhand grip ready to erupt into anti-air rising flame uppercut
@@ -204,12 +188,11 @@ function poseOf(state, i) {
     p.cloak = [-17 - Math.round(2 * k), 2];
     p.shield = [AX - 7, AY - 18, 0.5, false];
     p.hand = [AX + 2 + Math.round(5 * k), AY - 12 + Math.round(2 * k)];
-    p.swordAng = 28 + Math.round(20 * k);
+    p.swordAng = 16 - Math.round(4 * k);
     p.swordLen = 34;
     p.heat = 1.3 + 0.7 * k;
     p.visor = 'hot';
     p.furnace = 'hot';
-    p.upperCharge = i + 1;
 
   } else if (state === 'upper') {
     // Explosive anti-air rising flame uppercut sweeping the molten greatsword vertically overhead
@@ -233,7 +216,6 @@ function poseOf(state, i) {
     p.heat = i <= 3 ? 2 : 1.4;
     p.visor = 'hot';
     p.furnace = 'hot';
-    if (i >= 1 && i <= 4) p.upperArc = i;
 
   } else if (state === 'leapWind') {
     // Deep coiled crouch, boots & chest grate flaring bright #ff4c26/#ffca42, cloak bunched
@@ -253,7 +235,6 @@ function poseOf(state, i) {
     p.heat = 1.4 + 0.6 * k;
     p.visor = 'hot';
     p.furnace = 'hot';
-    p.bootFlare = i + 1;
 
   } else if (state === 'leap') {
     // Airborne soaring pose: knees tucked, cloak streaming straight down, blazing greatsword overhead
@@ -274,7 +255,6 @@ function poseOf(state, i) {
     p.heat = 2;
     p.visor = 'hot';
     p.furnace = 'hot';
-    p.leapTrail = i + 1;
 
   } else if (state === 'plunge') {
     // Frame 0: vertical spear-dive; Frames 1-3: heavy crater impact with twin molten splash arcs
@@ -313,8 +293,6 @@ function poseOf(state, i) {
       p.heat = i <= 2 ? 2 : 1.4;
       p.visor = 'hot';
       p.furnace = 'hot';
-      p.crater = i <= 2 ? 2 : 1;
-      p.plungeSplash = i; // 1..3
     }
 
   } else if (state === 'waveSlashWind') {
@@ -335,7 +313,6 @@ function poseOf(state, i) {
     p.heat = 1.2 + 0.8 * k;
     p.visor = 'hot';
     p.furnace = 'hot';
-    p.bladeCharge = i + 1;
 
   } else if (state === 'waveSlash') {
     // Sweeping full-body follow-through launching a blazing horizontal crescent arc
@@ -358,7 +335,6 @@ function poseOf(state, i) {
     p.heat = i <= 3 ? 2 : 1.3;
     p.visor = 'hot';
     p.furnace = 'hot';
-    if (i >= 1 && i <= 4) p.waveArc = i;
 
   } else if (state === 'slamWind') {
     const k = i / 4;
@@ -397,26 +373,6 @@ function poseOf(state, i) {
     p.heat = i <= 2 ? 2 : 1.3;
     p.visor = 'hot';
     p.furnace = 'hot';
-    if (i >= 1) p.crater = i <= 2 ? 2 : 1;
-
-  } else if (state === 'recover') {
-    const heave = [0, 1, 2, 1, 0, 1][i];
-    p.hipX = AX + 2;
-    p.hipY = AY - 12 + heave;
-    p.lean = 7;
-    p.headDx = 5;
-    p.headDy = 5 + heave;
-    p.farFoot = [-8, 0];
-    p.nearFoot = [7, 0];
-    p.cloak = [-14, 2];
-    p.shield = [AX - 6, AY - 18 + heave, 0.45, false];
-    p.hand = [AX + 12, AY - 16 + heave];
-    p.swordAng = 76; // blade wedged upright into the stone floor
-    p.swordLen = 32;
-    p.heat = 0;
-    p.visor = 'ice';
-    p.furnace = 'ice';
-    p.steam = i + 1;
   }
   return p;
 }
@@ -462,7 +418,7 @@ function buildShield(cx, cy, bankAngle) {
 }
 
 // Sculpted molten-core greatsword.
-function buildSword(hx, hy, angDeg, len, heat, cooling) {
+function buildSword(hx, hy, angDeg, len, heat) {
   const rad = (angDeg * Math.PI) / 180;
   const ux = Math.cos(rad), uy = Math.sin(rad);
   const nx = -uy, ny = ux;
@@ -493,18 +449,18 @@ function buildSword(hx, hy, angDeg, len, heat, cooling) {
   const bladeL = sculptLayer(bladeM, W, H, B3_RAMPS.obsidian, {
     rim: 0.3, ridge: 0.25, bias: heat > 1 ? 0.1 : 0, dither: 0.25,
   });
-  const coreRamp = cooling ? B3_RAMPS.ice : B3_RAMPS.ember;
+  const coreRamp = B3_RAMPS.ember;
   const coreL = sculptLayer(coreM, W, H, coreRamp, {
-    bias: cooling ? 0.05 : -0.15 + heat * 0.26, ridge: 0.3, dither: 0.2,
+    bias: -0.15 + heat * 0.26, ridge: 0.3, dither: 0.2,
   });
   const guardL = sculptLayer(guardM, W, H, B3_RAMPS.bronze, { rim: 0.25, ridge: 0.2, dither: 0.2 });
-  return { layers: [bladeL, coreL, guardL], tip: [tx, ty], guard: [gx, gy], dir: [ux, uy] };
+  return [bladeL, coreL, guardL];
 }
 
 // Render the living knight frame with layered sculpt.js armor and B3 accents.
 function renderLiving(state, i, flash, hot = false) {
   const p = poseOf(state, i);
-  if (hot && state !== 'recover') {
+  if (hot) {
     if (p.visor === 'ember') p.visor = 'hot';
     if (p.furnace === 'ember') p.furnace = 'hot';
     p.heat = Math.max(p.heat, 1.15);
@@ -640,28 +596,24 @@ function renderLiving(state, i, flash, hot = false) {
   // 7. Shield & Greatsword
   const [sx, sy, sBank, shieldFront] = p.shield;
   const shieldLayers = buildShield(sx, sy, sBank);
-  const sword = buildSword(handX, handY, p.swordAng, p.swordLen, p.heat, state === 'recover');
+  const sword = buildSword(handX, handY, p.swordAng, p.swordLen, p.heat);
 
   // 8. Emissive B3 accents
-  const fxL = accentLayer(({ set, rect, line }) => {
+  const fxL = accentLayer(({ set, rect }) => {
     // Furnace chest grate slats
-    const fCol = p.furnace === 'ice' ? ice : p.furnace === 'hot' ? milk : fire;
-    const fRim = p.furnace === 'ice' ? '#3eb8c9' : p.furnace === 'hot' ? gold : '#a72a39';
+    const fCol = p.furnace === 'hot' ? milk : fire;
+    const fRim = p.furnace === 'hot' ? gold : '#a72a39';
     rect(shX + 1, shY + 4, 4, 1, fCol);
     rect(shX + 1, shY + 6, 4, 1, fRim);
     rect(shX + 2, shY + 8, 3, 1, fCol);
-    if (hot && state !== 'recover') {
+    if (hot) {
       // Extra overclock chest furnace flare
       rect(shX + 2, shY + 5, 2, 1, milk);
       set(shX + 5, shY + 6, fire);
     }
 
     // Visor slit
-    if (p.visor === 'ice') {
-      rect(hdX + 1, hdY - 1, 5, 3, '#1f7085');
-      rect(hdX + 2, hdY, 4, 2, ice);
-      rect(hdX + 3, hdY, 2, 1, '#effffe');
-    } else if (p.visor === 'hot') {
+    if (p.visor === 'hot') {
       rect(hdX + 1, hdY, 5, 2, fire);
       rect(hdX + 2, hdY, 3, 1, milk);
       set(hdX + 6, hdY, gold);
@@ -673,203 +625,6 @@ function renderLiving(state, i, flash, hot = false) {
     } else {
       rect(hdX + 2, hdY, 4, 1, fire);
       set(hdX + 4, hdY, gold);
-    }
-
-    // Shield-bash glowing gold impact ring
-    if (p.bashRing > 0) {
-      const k = p.bashRing; // 1..3
-      const rx = sx + 7 + k * 2, ry = sy;
-      const radX = 3 + k * 2, radY = 10 + k * 4;
-      for (let s = 0; s < 24; s++) {
-        const a = (s / 24) * Math.PI * 2;
-        const px0 = rx + Math.cos(a) * radX;
-        const py0 = ry + Math.sin(a) * radY;
-        rect(px0 - 1, py0 - 1, 2, 2, k === 1 ? milk : gold);
-        if (s % 2 === 0) set(px0 + Math.cos(a) * 2, py0 + Math.sin(a) * 2, fire);
-      }
-      // Radial shock spikes out front of shield
-      for (let s = -2; s <= 2; s++) {
-        line(rx + 2, ry + s * 4, rx + 6 + k * 2, ry + s * (5 + k), s === 0 ? milk : gold);
-      }
-    }
-
-    // Leap-windup boot & grate flares (#ff4c26 / #ffca42)
-    if (p.bootFlare > 0) {
-      const k = p.bootFlare;
-      for (const [fx, fy] of [[fFx, fFy], [nFx, nFy]]) {
-        rect(fx - 3 - k, fy - 2, 9 + k * 2, 2, fire);
-        rect(fx - 1, fy - 2, 5, 1, k >= 2 ? milk : gold);
-        line(fx - 2, fy - 1, fx - 5 - k * 2, fy - 4 - k, fire);
-        line(fx + 3, fy - 1, fx + 5 + k * 2, fy - 3 - k, gold);
-      }
-      // Flaring furnace chest vents
-      rect(shX, shY + 3, 6, 6, fire);
-      rect(shX + 1, shY + 4, 4, 4, gold);
-      rect(shX + 2, shY + 5, 2, 2, milk);
-    }
-
-    // Airborne leap downward ember streaks & blade blaze
-    if (p.leapTrail > 0) {
-      const k = p.leapTrail;
-      for (let s = 0; s < 4; s++) {
-        const tx = AX - 6 + s * 5;
-        const ty = fFy + 2 + ((s * 3 + k * 2) % 6);
-        line(tx, ty, tx, ty + 6, s % 2 ? fire : gold);
-      }
-      const [tipX, tipY] = sword.tip;
-      rect(tipX - 2, tipY - 2, 4, 4, fire);
-      rect(tipX - 1, tipY - 1, 2, 2, milk);
-    }
-
-    // Plunge vertical dive speedlines
-    if (p.plungeDive) {
-      for (let s = -2; s <= 2; s++) {
-        const lx = AX + s * 7;
-        line(lx, Math.max(2, hdY - 16), lx, Math.max(8, hdY - 4), s === 0 ? milk : fire);
-      }
-      const [tipX, tipY] = sword.tip;
-      rect(tipX - 3, tipY - 2, 6, 4, fire);
-      rect(tipX - 1, tipY - 1, 2, 2, milk);
-    }
-
-    // Twin molten splash arcs on plunge impact
-    if (p.plungeSplash > 0) {
-      const k = p.plungeSplash; // 1..3
-      const cx = AX + 6, fy = AY - 1;
-      for (const dir of [-1, 1]) {
-        for (let s = 0; s <= 14; s++) {
-          const u = s / 14; // 0..1
-          const dist = 4 + u * (16 + k * 8);
-          const height = Math.sin(u * Math.PI) * (16 - k * 2);
-          const px0 = cx + dir * dist;
-          const py0 = fy - height;
-          rect(px0 - 1, py0 - 1, 3, 3, fire);
-          rect(px0, py0, 2, 2, u < 0.55 ? milk : gold);
-        }
-      }
-    }
-
-    // Wave-slash windup: molten crescent energy charging along blade edge
-    if (p.bladeCharge > 0) {
-      const k = p.bladeCharge; // 1..4
-      const [gx, gy] = sword.guard;
-      const [tx, ty] = sword.tip;
-      for (let s = 1; s <= 7; s++) {
-        const u = s / 8;
-        const bx = gx + (tx - gx) * u;
-        const by = gy + (ty - gy) * u;
-        if (s <= k * 2) {
-          rect(bx - 1, by - 1, 3, 3, fire);
-          set(bx, by, k >= 3 ? milk : gold);
-        }
-      }
-      if (k >= 3) {
-        line(tx - 4, ty, tx + 4, ty, milk);
-        line(tx, ty - 4, tx, ty + 4, gold);
-      }
-    }
-
-    // Wave-slash follow-through: blazing horizontal crescent arc launching forward
-    if (p.waveArc > 0) {
-      const k = p.waveArc; // 1..4
-      const cx = AX + 12 + k * 3, cy = AY - 20;
-      const aStart = -1.25 + (k - 1) * 0.14;
-      const aEnd = 1.15 - (k - 1) * 0.12;
-      for (let s = 0; s <= 26; s++) {
-        const a = aStart + ((aEnd - aStart) * s) / 26;
-        const rx = 24 + k * 3;
-        const ry = 18;
-        const ax = cx + Math.cos(a) * rx;
-        const ay = cy + Math.sin(a) * ry;
-        rect(ax - 1, ay - 1, 3, 3, fire);
-        rect(ax, ay, 2, 2, Math.abs(s - 13) < 6 ? milk : gold);
-      }
-      for (let s = 0; s < 5; s++) {
-        set(cx + 22 + k * 3 + (s % 3) * 3, cy - 12 + s * 6, s % 2 ? milk : gold);
-      }
-    }
-
-    // Uppercut windup: low molten coil sparks
-    if (p.upperCharge > 0) {
-      const k = p.upperCharge;
-      const [tx, ty] = sword.tip;
-      rect(tx - 2, ty - 2, 4, 4, fire);
-      rect(tx - 1, ty - 1, 2, 2, k >= 2 ? milk : gold);
-      for (let s = 0; s < 4; s++) {
-        set(tx - 4 + s * 3, ty - 3 - k * 2 - (s % 2) * 3, s % 2 ? gold : fire);
-      }
-    }
-
-    // Rising flame uppercut: tall blazing vertical fire crescent sweeping overhead
-    if (p.upperArc > 0) {
-      const k = p.upperArc; // 1..4
-      const cx = AX + 6, cy = AY - 28;
-      const aStart = 0.55 - (k - 1) * 0.35;
-      const aEnd = -2.05 - (k - 1) * 0.15;
-      for (let s = 0; s <= 30; s++) {
-        const a = aStart + ((aEnd - aStart) * s) / 30;
-        const rx = 24;
-        const ry = 38;
-        const ax = cx + Math.cos(a) * rx;
-        const ay = cy + Math.sin(a) * ry;
-        rect(ax - 1, ay - 1, 3, 3, fire);
-        rect(ax, ay, 2, 2, s > 15 ? milk : gold);
-      }
-      // Rising flame licks at top of the crescent
-      for (let s = 0; s < 6; s++) {
-        const fx0 = cx - 10 + s * 6;
-        const fy0 = Math.max(2, cy - 34 + (s % 3) * 4 - k * 2);
-        line(fx0, fy0 + 5, fx0, fy0, s % 2 ? milk : fire);
-      }
-    }
-
-    // Molten cleave crescent arc
-    if (p.arc) {
-      const k = p.arc;
-      const cx = AX + 10, cy = AY - 21;
-      const aStart = -1.6 + (k - 1) * 0.35;
-      const aEnd = -0.2 + (k - 1) * 0.35;
-      for (let s = 0; s <= 24; s++) {
-        const a = aStart + ((aEnd - aStart) * s) / 24;
-        const r = 28 + (s % 2);
-        const ax = cx + Math.cos(a) * r, ay = cy + Math.sin(a) * (r * 0.72);
-        rect(ax - 1, ay - 1, 3, 3, fire);
-        rect(ax, ay, 2, 2, s > 14 ? milk : gold);
-      }
-      for (let s = 0; s < 6; s++) {
-        set(cx + 22 + ((s * 5 + k * 3) % 14), cy - 10 + ((s * 7 + k * 2) % 22), s % 2 ? milk : fire);
-      }
-    }
-
-    // Molten floor crater at blade tip during slam / plunge
-    if (p.crater > 0) {
-      const [tx] = sword.tip;
-      const fx = Math.min(W - 8, Math.max(8, Math.round(tx)));
-      const fy = AY - 1;
-      const rad = p.crater === 2 ? 12 : 8;
-      rect(fx - rad, fy - 1, rad * 2, 2, fire);
-      rect(fx - rad + 3, fy - 2, (rad - 3) * 2, 2, gold);
-      rect(fx - 3, fy - 2, 6, 1, milk);
-      for (let s = -2; s <= 2; s++) {
-        const h = p.crater === 2 ? 7 - Math.abs(s) * 2 : 4 - Math.abs(s);
-        line(fx + s * 4, fy - 1, fx + s * 5, fy - 1 - h, s === 0 ? milk : fire);
-      }
-    }
-
-    // Rising #88fffa ice-blue cooling steam plumes in recover
-    if (p.steam > 0) {
-      const ph = p.steam;
-      for (let k = 0; k < 5; k++) {
-        const rise = ((k * 4 + ph * 3) % 18);
-        const sx0 = hdX + 4 + Math.round(Math.sin((rise + k) * 0.55) * 3) + (k % 2 ? 2 : -1);
-        const sy0 = hdY - 2 - rise;
-        const sz = rise < 8 ? 3 : rise < 14 ? 2 : 1;
-        rect(sx0, sy0, sz, sz, rise < 6 ? '#effffe' : rise < 12 ? ice : '#3eb8c9');
-      }
-      for (let k = 0; k < 3; k++) {
-        const rise = ((k * 5 + ph * 2) % 12);
-        rect(shX + 4 + (k % 2), shY + 3 - rise, 2, 1, rise < 6 ? ice : '#3eb8c9');
-      }
     }
   });
 
@@ -886,7 +641,7 @@ function renderLiving(state, i, flash, hot = false) {
     helmL,
     faceL,
     boneTrimL,
-    ...sword.layers,
+    ...sword,
     armL,
     pauldronL,
     ...(shieldFront ? shieldLayers : []),
@@ -961,12 +716,21 @@ export function crucibleSprite(state, i = 0, flash = false, hot = false) {
   const st = FRAME_COUNTS[state] ? state : 'patrol';
   const n = FRAME_COUNTS[st];
   const idx = ((Math.floor(i) % n) + n) % n;
-  const hFlag = hot && st !== 'recover' && st !== 'dead' ? 1 : 0;
+  const hFlag = hot && st !== 'dead' ? 1 : 0;
   const key = `${st}:${idx}:${flash ? 1 : 0}:${hFlag}`;
   if (!cache.has(key)) {
     cache.set(key, st === 'dead' ? renderDead(idx, flash) : renderLiving(st, idx, flash, !!hFlag));
   }
   return cache.get(key);
+}
+
+// Snap through contact, hold the weight of the blow, then settle.
+function strikeFrame(k) {
+  if (k < 0.065) return 0;
+  if (k < 0.14) return 1;
+  if (k < 0.25) return 2;
+  if (k < 0.52) return 3;
+  return k < 0.74 ? 4 : 5;
 }
 
 function frameIndex(e, state, still) {
@@ -985,7 +749,6 @@ function frameIndex(e, state, still) {
       case 'waveSlash': return 2;
       case 'slamWind': return 4;
       case 'slam': return 2;
-      case 'recover': return 2;
       default: return 0;
     }
   }
@@ -994,44 +757,42 @@ function frameIndex(e, state, still) {
     case 'guard': return Math.min(3, Math.floor(t * 10));
     case 'bash': return Math.min(3, Math.floor((t / (e.bashT || 0.24)) * 4));
     case 'cleaveWind': return Math.min(3, Math.floor((t / (e.windT || 0.26)) * 4));
-    case 'cleave': return Math.min(5, Math.floor((t / (e.cleaveT || 0.23)) * 6));
+    case 'cleave': return strikeFrame(t / (e.cleaveT || 0.23));
     case 'upperWind': return Math.min(2, Math.floor((t / (e.windT || 0.22)) * 3));
-    case 'upper': return Math.min(4, Math.floor((t / (e.upperT || 0.28)) * 5));
+    case 'upper': return Math.min(4, strikeFrame(t / (e.upperT || 0.28)));
     case 'leapWind': return Math.min(2, Math.floor((t / (e.windT || 0.24)) * 3));
     case 'leap': return Math.min(3, Math.floor(t * 10));
     case 'plunge': return !e.impact ? 0 : Math.min(3, 1 + Math.floor(((e.plungeLandT || 0) / 0.20) * 3));
     case 'waveSlashWind': return Math.min(3, Math.floor((t / (e.windT || 0.34)) * 4));
-    case 'waveSlash': return Math.min(4, Math.floor((t / (e.waveT || 0.30)) * 5));
+    case 'waveSlash': return Math.min(4, strikeFrame(t / (e.waveT || 0.30)));
     case 'slamWind': return Math.min(4, Math.floor((t / (e.windT || 0.40)) * 5));
     case 'slam': return Math.min(4, Math.floor((t / (e.slamT || 0.28)) * 5));
-    case 'recover': return Math.floor(t * 10) % 6;
     default: return Math.abs(e.vx || 0) > 4 ? Math.floor((e.animT || 0) * 9) % 6 : 0;
   }
 }
 
 FOES.wk_crucible = (g, e, world, t, life) => {
   const still = ENV_OPTS.reduceMotion;
-  const state = FRAME_COUNTS[e.state] && e.state !== 'dead' ? e.state : 'patrol';
+  const state = e.state === 'crownWind' ? 'slamWind' : e.state === 'crown' ? 'slam' : FRAME_COUNTS[e.state] && e.state !== 'dead' ? e.state : 'patrol';
   const idx = frameIndex(e, state, still);
+  let pose = state;
+  if (state === 'cleave' && e.combo) pose = e.combo === 1 ? 'returnCut' : 'finishCut';
+  if (state === 'cleaveWind' && e.combo) pose = e.combo === 1 ? 'returnWind' : 'finishWind';
   const flash = (e.hurtT > 0.12 || e.hitFlash > 0) && !ENV_OPTS.reduceFlashes;
   const x = Math.round(e.x + e.w / 2);
   const y = Math.round(e.y + e.h);
-  put(g, crucibleSprite(state, idx, flash, !!e.hot), x, y, e.dir < 0, AX, AY);
+  if (e.hot) eclipseHalo(g, x, y, t || 0);
+  put(g, crucibleSprite(pose, idx, flash, !!e.hot), x, y, e.dir < 0, AX, AY);
+
+  if (state === 'cleave' || state === 'upper' || state === 'waveSlash') {
+    bladeCut(g, x - e.dir * AX, y - AY, e.dir, pose, idx, poseOf(pose, idx));
+  }
 
   // Reduced-flashes hurt indicator (matches cast.js show())
   if (e.hurtT > 0 && ENV_OPTS.reduceFlashes) {
     const top = Math.round(e.y) - 3;
     box(g, milk, x - 3, top, 6, 1);
     box(g, milk, x - 1, top - 1, 2, 3);
-  }
-  // Overclock ember aura flecks when below 50% HP
-  if (e.hot && state !== 'recover' && !still) {
-    const phase = Math.floor((t || 0) * 16);
-    for (let k = 0; k < 4; k++) {
-      const ox = ((k * 11 + phase * 3) % 20) - 10;
-      const oy = 6 + ((k * 9 + phase * 2) % 28);
-      box(g, k === 0 ? milk : k === 1 ? gold : fire, x + ox, y - oy, 1, 1);
-    }
   }
   return true;
 };

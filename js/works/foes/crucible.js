@@ -17,8 +17,10 @@
 //                                         molten crescent projectile (2 staggered when Overclocked).
 //   6. FURNACE GROUND-SLAM                fast overhead slam launching a high-speed floor
 //                                         shockwave (both directions when Overclocked).
+//   7. FORGE CROWN                       marks the floor, then erupts in five molten spires.
 //   OVERCLOCK (<50% HP)                   faster march, tighter cooldowns, 3-hit cleave, dual
-//                                         slam waves, twin blade-waves, 0.16 s snappy recover.
+//                                         slam waves and twin blade-waves.
+import { drawEclipseBolt, knightEffects } from '../art/actors/crucible-effects.js';
 import { MOVE } from '../../config.js';
 import { center, approach } from '../../core/math.js';
 import { play } from '../../core/audio.js';
@@ -30,7 +32,7 @@ import { drawLookFoe, drawLookFoeDead } from '../view/look.js';
 
 export const CRUCIBLE_GLYPH = '\u2694';
 
-const INK = '#171931', FIRE = '#ff4c26', GOLD = '#ffca42', MILK = '#fffbd5', ICE = '#88fffa', BRONZE = '#ad633a';
+const INK = '#171931', FIRE = '#ff4c26', GOLD = '#ffca42', MILK = '#fffbd5', BRONZE = '#ad633a';
 
 export const CRUCIBLE = {
   w: 22, h: 36, hp: 10,
@@ -49,7 +51,6 @@ export const CRUCIBLE = {
   waveSlashDur: 0.30, hotWaveSlashDur: 0.42, crescentSpeed: 265, hotCrescentSpeed: 305,
   slamMin: 55, slamMax: 195, slamWind: 0.40, hotSlamWind: 0.30, slamDur: 0.28, slamReach: 40,
   waveSpeed: 215, hotWaveSpeed: 265, waveLife: 0.95, waveHalfW: 10, waveH: 22,
-  recover: 0.26, hotRecover: 0.16,
   hunt: 3.5,
   hotAt: 0.5,
 };
@@ -215,11 +216,22 @@ function fireCrescent(world, e, pc) {
     r: 6,
     damage: 1,
     deflectable: true,
-    trail: { core: FIRE, back: INK, len: 22 },
+    draw: drawEclipseBolt,
     burstColors: [FIRE, GOLD, MILK],
   });
   sparks(world, ox, oy, 8, [MILK, GOLD, FIRE], 110);
   play('slash', { e });
+}
+
+const crownHeights = [28, 40, 52, 40, 28];
+function crownHeight(i, t) {
+  return Math.round(crownHeights[i] * clamp(Math.min(t / 0.08, (0.36 - t) / 0.16), 0, 1));
+}
+
+function finishAttack(world, e) {
+  releaseAttackToken(world, e);
+  to(e, 'patrol');
+  e.cool = hot(e, K.cool, K.hotCool);
 }
 
 function update(world, e, dt) {
@@ -250,7 +262,7 @@ function update(world, e, dt) {
   };
   if (e.grabbed) { cancel(); moveBody(world.level, e, dt); return; }
   if (e.stunT > 0) {
-    if (e.state !== 'patrol' && e.state !== 'recover') cancel();
+    if (e.state !== 'patrol') cancel();
     e.vx = approach(e.vx, 0, 800 * dt);
     gravity();
     moveBody(world.level, e, dt);
@@ -319,12 +331,25 @@ function update(world, e, dt) {
       } else {
         const candidates = [];
         if ((adx >= K.leapMin && adx <= K.leapMax) || (dy < -32 && adx < 190)) candidates.push('leap');
+        if (adx <= 200 && p.grounded && Math.abs(p.y + p.h - e.y - e.h) < 3 &&
+            Math.abs(floorRunEnd(world.level, c.x, e.y + e.h, Math.sign(dx), adx + 20) - c.x) >= adx + 20) {
+          candidates.push('crown');
+        }
         if (adx >= K.waveSlashMin && adx <= K.waveSlashMax && Math.abs(dy) < 95) candidates.push('waveSlash');
         if (adx >= K.slamMin && adx <= K.slamMax && Math.abs(dy) < 62) candidates.push('slam');
 
         if (candidates.length) {
           const chosen = pickRotated(e, candidates);
-          if (chosen === 'leap' && claimAttackToken(world, e, 'melee', 1.5)) {
+          if (chosen === 'crown' && claimAttackToken(world, e, 'ranged', 1.5)) {
+            e.dir = Math.sign(dx);
+            e.vx = 0;
+            e.crownX = pc.x;
+            e.crownY = e.y + e.h;
+            e.windT = 0.72;
+            to(e, 'crownWind');
+            recordMove(e, 'crown');
+            play('enemyCharge', { e, dur: e.windT });
+          } else if (chosen === 'leap' && claimAttackToken(world, e, 'melee', 1.5)) {
             e.dir = Math.sign(dx) || e.dir;
             e.windT = hot(e, K.leapWind, K.hotLeapWind);
             e.leapTargetX = pc.x;
@@ -396,9 +421,7 @@ function update(world, e, dt) {
       }
     }
     if (e.stateT >= (e.bashT || K.bashDur)) {
-      releaseAttackToken(world, e);
-      to(e, 'patrol');
-      e.cool = hot(e, K.cool, K.hotCool);
+      finishAttack(world, e);
     }
 
   // 3. CLEAVE WINDUP
@@ -438,13 +461,8 @@ function update(world, e, dt) {
         to(e, 'cleaveWind');
         e.vx = 0;
         play('enemyCharge', { e, dur: e.windT });
-      } else if (e.combo >= maxHits) {
-        e.combo = 0;
-        to(e, 'recover');
       } else {
-        releaseAttackToken(world, e);
-        to(e, 'patrol');
-        e.cool = hot(e, K.cool, K.hotCool);
+        finishAttack(world, e);
         e.combo = 0;
       }
     }
@@ -480,9 +498,7 @@ function update(world, e, dt) {
       }
     }
     if (e.stateT >= (e.upperT || K.upperDur)) {
-      releaseAttackToken(world, e);
-      to(e, 'patrol');
-      e.cool = hot(e, K.cool, K.hotCool);
+      finishAttack(world, e);
     }
 
   // 7. LEAPING PLUNGE DIVE — WINDUP
@@ -541,7 +557,7 @@ function update(world, e, dt) {
     } else {
       e.plungeLandT = (e.plungeLandT || 0) + dt;
       if (e.plungeLandT >= K.plungeLandDur) {
-        to(e, 'recover');
+        finishAttack(world, e);
       }
     }
 
@@ -571,9 +587,7 @@ function update(world, e, dt) {
       fireCrescent(world, e, pc);
     }
     if (e.stateT >= (e.waveT || K.waveSlashDur)) {
-      releaseAttackToken(world, e);
-      to(e, 'patrol');
-      e.cool = hot(e, K.cool, K.hotCool);
+      finishAttack(world, e);
     }
 
   // 12. FURNACE GROUND-SLAM WINDUP
@@ -607,20 +621,25 @@ function update(world, e, dt) {
       }
     }
     if (e.stateT >= (e.slamT || K.slamDur)) {
-      to(e, 'recover');
+      finishAttack(world, e);
     }
 
-  // 14. SNAPPY OVERHEAT RECOVER (brief steam vent, zero guard)
-  } else if (e.state === 'recover') {
-    e.vx = approach(e.vx, 0, 800 * dt);
-    if (Math.floor(e.stateT * 16) % 2 === 0 && world.effects && typeof world.effects.particle === 'function') {
-      world.effects.particle(c.x + e.dir * 5, e.y + 4, e.dir * 8, -32, 0.28, ICE, 0);
+  } else if (e.state === 'crownWind') {
+    if (e.stateT >= e.windT) {
+      to(e, 'crown');
+      sparks(world, e.crownX, e.crownY, 24, [GOLD, FIRE, MILK], 145);
+      play('turretFire', { x: e.crownX, y: e.crownY });
     }
-    if (e.stateT >= hot(e, K.recover, K.hotRecover)) {
-      releaseAttackToken(world, e);
-      to(e, 'patrol');
-      e.cool = hot(e, K.cool, K.hotCool);
+  } else if (e.state === 'crown') {
+    for (let i = 0; i < crownHeights.length && !e.hitDone; i++) {
+      const x = e.crownX + (i - 2) * 8;
+      const h = crownHeight(i, e.stateT);
+      if (h && p.x < x + 4 && p.x + p.w > x - 4 && p.y < e.crownY && p.y + p.h > e.crownY - h) {
+        e.hitDone = true;
+        world.damagePlayer?.(1, x, e.crownY - h, 'wk_crucible');
+      }
     }
+    if (e.stateT >= 0.36) finishAttack(world, e);
   }
 
   gravity();
@@ -651,147 +670,10 @@ function block(world, e) {
 }
 
 // --- World-space telegraphs & molten shockwave VFX (never touches simulation) --------------------
-function fx(g, e) {
-  if (e.dead) return;
-  const box = (c, x, y, w, h) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
-  const c = center(e);
-
-  // B3 corner brackets helper
-  const drawBrackets = (x, y, hw, hh, col) => {
-    for (const u of [-1, 1]) for (const v of [-1, 1]) {
-      box(INK, x + hw * u - 1, y + hh * v - 1, -7 * u, 3);
-      box(INK, x + hw * u - 1, y + hh * v - 1, 3, -7 * v);
-      box(col, x + hw * u, y + hh * v, -6 * u, 2);
-      box(col, x + hw * u, y + hh * v, 2, -6 * v);
-    }
-  };
-
-  // Cleave windup: B3 fire brackets + floor reach marks
-  if (e.state === 'cleaveWind') {
-    const blink = Math.floor(e.stateT * 24) % 2 === 0;
-    drawBrackets(c.x, c.y - 2, 15, 20, blink ? MILK : FIRE);
-    const fy = e.y + e.h - 1;
-    for (let i = 10; i <= K.cleaveReach; i += 6) {
-      box(INK, c.x + e.dir * i - 2, fy - 1, 5, 3);
-      box(blink ? MILK : FIRE, c.x + e.dir * i - 1, fy, 3, 1);
-    }
-  }
-
-  // Uppercut windup: B3 fire brackets + overhead rising arc preview
-  if (e.state === 'upperWind') {
-    const blink = Math.floor(e.stateT * 26) % 2 === 0;
-    drawBrackets(c.x, c.y - 2, 15, 20, blink ? MILK : FIRE);
-    const cx = c.x + e.dir * 8, cy = e.y + 4;
-    for (let s = 0; s <= 10; s++) {
-      const a = 0.25 - (s / 10) * 1.9;
-      const ax = cx + Math.cos(a) * 26 * e.dir;
-      const ay = cy + Math.sin(a) * 52;
-      box(INK, ax - 2, ay - 2, 4, 4);
-      box(blink && s % 2 === 0 ? MILK : s > 6 ? GOLD : FIRE, ax - 1, ay - 1, 2, 2);
-    }
-  }
-
-  // Leap windup: floor ignition brackets + upward launch chevrons
-  if (e.state === 'leapWind') {
-    const blink = Math.floor(e.stateT * 24) % 2 === 0;
-    drawBrackets(c.x, c.y, 16, 18, blink ? GOLD : FIRE);
-    const fy = e.y + e.h - 2;
-    for (let s = -1; s <= 1; s += 2) {
-      box(INK, c.x + s * 10 - 2, fy - 2, 5, 4);
-      box(blink ? MILK : GOLD, c.x + s * 10 - 1, fy - 1, 3, 2);
-    }
-  }
-
-  // Leap & airborne plunge: pulsing plunge target reticle on the floor below
-  if (e.state === 'leap' || (e.state === 'plunge' && !e.impact)) {
-    const fy = (e.plungeFloorY !== undefined ? e.plungeFloorY : e.y + e.h + 48) - 1;
-    const blink = Math.floor(e.stateT * 26) % 2 === 0;
-    const col = blink ? MILK : FIRE;
-    // Vertical drop guide dashes
-    for (let y = e.y + e.h + 4; y < fy - 4; y += 10) {
-      box(INK, c.x - 1, y - 1, 3, 6);
-      box(GOLD, c.x, y, 1, 4);
-    }
-    // Floor impact reticle & 42 px crater bounds
-    box(INK, c.x - 10, fy - 2, 20, 4);
-    box(col, c.x - 9, fy - 1, 18, 2);
-    for (const s of [-1, 1]) {
-      const ex = c.x + s * K.plungeRadius;
-      box(INK, ex - 2, fy - 4, 4, 6);
-      box(blink ? GOLD : FIRE, ex - 1, fy - 3, 2, 4);
-    }
-  }
-
-  // Wave-slash windup: B3 brackets + blade gleam star + forward trajectory dashes
-  if (e.state === 'waveSlashWind') {
-    const blink = Math.floor(e.stateT * 24) % 2 === 0;
-    drawBrackets(c.x, c.y - 3, 16, 22, blink ? GOLD : FIRE);
-    const gx = c.x - e.dir * 8, gy = e.y - 12;
-    box(INK, gx - 6, gy - 2, 12, 4);
-    box(INK, gx - 2, gy - 6, 4, 12);
-    box(blink ? MILK : GOLD, gx - 5, gy - 1, 10, 2);
-    box(blink ? MILK : FIRE, gx - 1, gy - 5, 2, 10);
-    for (let d = 22; d <= 78; d += 14) {
-      const px = c.x + e.dir * d;
-      box(INK, px - 3, c.y - 3, 6, 4);
-      box(blink ? MILK : FIRE, px - 2, c.y - 2, 4, 2);
-    }
-  }
-
-  // Shield-bash world-space gold shock flash
-  if (e.state === 'bash' && e.stateT < 0.18) {
-    const rx = c.x + e.dir * 22, ry = c.y - 2;
-    box(GOLD, rx - 2, ry - 12, 4, 24);
-    box(MILK, rx - 1, ry - 8, 2, 16);
-  }
-
-  // Slam windup: overhead furnace flare + B3 brackets + locked floor warning line(s)
-  if (e.state === 'slamWind') {
-    const blink = Math.floor(e.stateT * 22) % 2 === 0;
-    drawBrackets(c.x, c.y - 4, 16, 22, blink ? GOLD : FIRE);
-    const fx0 = c.x, fy0 = e.y - 16;
-    box(INK, fx0 - 4, fy0 - 4, 9, 9);
-    box(FIRE, fx0 - 3, fy0 - 3, 7, 7);
-    box(blink ? MILK : GOLD, fx0 - 2, fy0 - 2, 5, 5);
-    if (Array.isArray(e.slamWarns)) {
-      const fy = e.y + e.h - 1;
-      for (const warn of e.slamWarns) {
-        const dist = Math.abs(warn.x1 - warn.x0);
-        for (let d = 0; d < dist; d += 8) {
-          const px = warn.x0 + warn.dir * d;
-          box(INK, px - 2, fy - 1, 5, 3);
-          box(blink ? MILK : FIRE, px - 1, fy, 3, 1);
-        }
-      }
-    }
-  }
-
-  // All active racing ground-hugging molten shockwave pillars
-  if (Array.isArray(e.waves)) {
-    for (const w of e.waves) {
-      const wx = Math.round(w.x), wy = Math.round(w.y);
-      const pulse = Math.floor(w.life * 28) % 2;
-      const hMain = K.waveH + (pulse ? 3 : 0);
-      for (let t = 1; t <= 3; t++) {
-        const tx = wx - w.dir * (t * 8);
-        const th = Math.max(4, hMain - t * 6);
-        box(INK, tx - 4, wy - th - 1, 8, th + 1);
-        box(FIRE, tx - 3, wy - th, 6, th);
-        box(GOLD, tx - 1, wy - Math.max(2, th - 4), 2, Math.max(2, th - 4));
-      }
-      box(INK, wx - 8, wy - hMain - 2, 16, hMain + 2);
-      box(FIRE, wx - 7, wy - hMain - 1, 14, hMain + 1);
-      box(GOLD, wx - 4, wy - hMain + 2, 8, hMain - 2);
-      box(MILK, wx - 2, wy - hMain + 4, 4, Math.max(4, hMain - 8));
-      box(MILK, wx + w.dir * 5, wy - hMain + 1, 3, 3);
-    }
-  }
-}
-
 function fallback(g, e) {
   g.fillStyle = INK; g.fillRect(Math.round(e.x) - 1, Math.round(e.y) - 1, e.w + 2, e.h + 2);
   g.fillStyle = '#47415a'; g.fillRect(Math.round(e.x), Math.round(e.y), e.w, e.h);
-  g.fillStyle = e.state === 'recover' ? ICE : FIRE;
+  g.fillStyle = FIRE;
   g.fillRect(Math.round(e.x + e.w / 2 + e.dir * 4) - 2, Math.round(e.y) + 6, 4, 3);
 }
 
@@ -807,7 +689,7 @@ registerEnemyKind('wk_crucible', {
   block,
   render(g, e, world) {
     if (!drawLookFoe(g, e, world, 'wk_crucible')) fallback(g, e);
-    fx(g, e);
+    if (!e.dead) knightEffects(g, e, K, crownHeights, crownHeight);
   },
   renderDead(g, e, world) { drawLookFoeDead(g, e, world, 'wk_crucible'); },
   onDeath(world, e) {
