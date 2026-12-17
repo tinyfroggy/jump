@@ -427,7 +427,11 @@ test('R-ROOMDATA-3/-4/-5/-6, R-ART-7: every editor save uses its shared real sav
   assert.match(bosses, /bossesSaver\(\(\) => data\)/, 'Boss editor merges foes');
   assert.match(bosses, /saveBossesEditor\(saver\)/, 'Boss editor saves through its real save path');
   const history = srcOf('editor/shared/history.js');
-  assert.match(history, /saveSections\(target, \{ editor \}\)/, 'History restore stays a deliberate whole-section replacement');
+  // PER-5: restore is a deliberate replacement of what the copy held, but through the merged
+  // path (sections over the newest saved data as base) so work saved meanwhile is merged or
+  // conflicted inside the server queue, never wiped by a baseless whole-data save.
+  assert.match(history, /restoreSave\(target, newest\)/, 'History restore plans its merged save from the newest read');
+  assert.match(history, /saveSections\(plan\.sections, \{ editor, base: plan\.base \}\)/, 'History restore sends sections with base (merged), not a whole-data replace');
 });
 
 test('all editor test fixtures drive the real save paths and pass the real map author gate once combined', async () => {

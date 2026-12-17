@@ -19,11 +19,12 @@ const parseData = text => JSON.parse(text.slice(text.indexOf('{', text.indexOf('
 const genOf = t => { const m = /\/\/ jump-generation: ([0-9a-f-]{36})/.exec(t || ''); return m && m[1]; };
 const art = c => ({ palette: { '.': null, a: c }, frames: [['aa']], fps: 6 });
 
+const HTTP_TIMEOUT_MS = 180000; // finite and load-tolerant (R-ART-10): big saves validate in a sandbox copy
 const httpReq = (port, path, { method = 'GET', body = null, headers = {} } = {}) => new Promise((res, rej) => {
   const q = httpRequest({ host: '127.0.0.1', port, path, method, headers }, r => {
     let t = ''; r.on('data', d => { t += d; }); r.on('end', () => res({ status: r.statusCode, body: t }));
   });
-  q.setTimeout(180000, () => q.destroy(new Error(`request timed out: ${path}`)));
+  q.setTimeout(HTTP_TIMEOUT_MS, () => q.destroy(new Error(`request timed out: ${path}`)));
   q.on('error', rej);
   q.end(body);
 });
