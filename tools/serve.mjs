@@ -188,7 +188,12 @@ async function sourceStamp() {
   await walk('tools');
   return parts.join('\n');
 }
+// R-ART-21: the map author children running in the sandbox are killed before it is removed, so a
+// signal during a save never leaves an orphaned author-works.mjs running in a deleted folder.
+const authorChildren = new Set();
 function cleanAuthorSandbox() {
+  for (const c of authorChildren) { try { c.kill('SIGKILL'); } catch { /* already gone */ } }
+  authorChildren.clear();
   const dir = authorSandboxDir;
   authorSandboxDir = null;
   authorSandboxReady = null;
@@ -228,8 +233,11 @@ function authorSandbox(stamp) {
 async function authorInCopy(text, check) {
   const dir = await authorSandbox(await sourceStamp());
   await writeFile(join(dir, 'js/works/custom-data.js'), text);
-  const r = await new Promise(done => execFile(process.execPath, ['tools/works/author-works.mjs', ...(check ? ['--check'] : [])],
-    { cwd: dir, timeout: 60000 }, (err, stdout, stderr) => done({ ok: !err, out: String(stdout), errors: cleanLines(stderr) })));
+  const r = await new Promise(done => {
+    const c = execFile(process.execPath, ['tools/works/author-works.mjs', ...(check ? ['--check'] : [])],
+      { cwd: dir, timeout: 60000 }, (err, stdout, stderr) => { authorChildren.delete(c); done({ ok: !err, out: String(stdout), errors: cleanLines(stderr) }); });
+    authorChildren.add(c);
+  });
   let maps = null;
   if (r.ok && !check) { try { maps = await readFile(join(dir, 'js/works/room-maps.js'), 'utf8'); } catch { /* handled below */ } }
   return { ...r, maps };
@@ -263,7 +271,11 @@ async function saveRenameLog(aliases) {
 }
 async function loadRenameLog() {
   let file = renameLogFile();
-  if (WORK && !existsSync(file) && existsSync(APP_RENAME_LOG_FILE)) file = APP_RENAME_LOG_FILE;
+  // R-ART-20: an app-copy log from before JUMP_WORK kept the history beside my-work.json is
+  // migrated into JUMP_WORK at once. Reading it only as a fallback left the work log absent until
+  // a rename save, so a fresh copy (no app log) lost the history a stale save needs.
+  let migrate = false;
+  if (WORK && !existsSync(file) && existsSync(APP_RENAME_LOG_FILE)) { file = APP_RENAME_LOG_FILE; migrate = true; }
   let saved = null;
   if (existsSync(file)) {
     try { saved = JSON.parse(await readFile(file, 'utf8')); } catch { saved = null; }
@@ -279,6 +291,7 @@ async function loadRenameLog() {
   const parsed = parseAliasLog(saved, existing);
   RENAME_ALIASES.drawings = parsed.drawings;
   RENAME_ALIASES.blocks = parsed.blocks;
+  if (migrate) await saveRenameLog(RENAME_ALIASES).catch(e => console.error(`Could not write rename history: ${e.message}`));
 }
 function renameMapError(label, map) {
   if (map === undefined || map === null) return null;
