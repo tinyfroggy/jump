@@ -238,8 +238,9 @@ addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(false); }
 });
 const up = await serverUp();
-$('#server').innerHTML = up ? '<span style="color:var(--green)">dev server: saving on</span>' : '<span style="color:var(--red)">dev server not found: you can look, search and copy, but not save</span>';
+$('#server').innerHTML = up ? '<span style="color:var(--green)">dev server: saving on</span>' : '<span style="color:var(--red)">dev server not found yet: you can look, search and copy now; saving starts by itself when the server is back</span>';
 $('#save').disabled = !up;
-if (up) auto = autoSaver(() => save(true));
-else $('#autosave').closest('label').hidden = true;
+// PER-4/BEG-7: autosave exists even when the server is down at boot — it retries until the
+// server answers (common.js watchServerUp re-enables Save when it comes back).
+auto = autoSaver(() => save(true));
 setDirty(false);
