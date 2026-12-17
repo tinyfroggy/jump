@@ -119,12 +119,15 @@ export function animSeed(kind, x, y) {
 export function createEnemy(spawn) {
   const kind = spawn.kind || 'imp', k = KINDS[kind];
   const cx = spawn.x, bottom = spawn.bottom - (k.artBelow || 0);
+  const seed = animSeed(kind, cx, bottom);
   const e = {
     kind, w: k.w, h: k.h, vx: 0, vy: 0, hitX: 0, hitY: 0, grounded: false, anchored: k.anchored,
     straddlesFloor: !!k.straddlesFloor, target: !!k.target, hits: 0, damageTaken: 0,
     dir: -1, hp: k.hp, speedMul: k.speedMul || 1, damage: k.damage || 1, hurtT: 0, stunT: 0, grabbed: false,
     hitFlash: 0, hitFlashDir: 1, hpGhost: k.hp, hpGhostT: 0,
-    dead: false, respawnT: 0, animT: animSeed(kind, cx, bottom),
+    // Animation stamps on the animT clock (js/works/custom/art-anim.js foeAnimState): when this
+    // foe appeared (its spawn run), and when it died (its death run); null until it happens.
+    dead: false, respawnT: 0, animT: seed, spawnAt: seed, deathAt: null,
     spawnX: cx - k.w / 2, spawnY: bottom - k.h, spawn,
   };
   if (k.init) k.init(e, spawn);
@@ -144,7 +147,7 @@ export function createEnemy(spawn) {
 }
 
 export function resetEnemy(e) {
-  Object.assign(e, { dead: false, x: e.spawnX, y: e.spawnY, vx: 0, vy: 0, stunT: 0, hurtT: 0, grabbed: false, hits: 0, damageTaken: 0, hitFlash: 0, hitFlashDir: 1, hpGhostT: 0 });
+  Object.assign(e, { dead: false, x: e.spawnX, y: e.spawnY, vx: 0, vy: 0, stunT: 0, hurtT: 0, grabbed: false, hits: 0, damageTaken: 0, hitFlash: 0, hitFlashDir: 1, hpGhostT: 0, spawnAt: e.animT, deathAt: null });
   e.hp = KINDS[e.kind].hp;
   if (KINDS[e.kind].init) KINDS[e.kind].init(e, e.spawn);
   e.hpGhost = e.hp;
@@ -238,6 +241,7 @@ export function damageEnemy(world, e, amount, source = null) {
   play(e.target ? 'strawHit' : 'hurt', { e, ev: 'hit' });
   if (e.hp > 0) return;
   e.dead = true;
+  e.deathAt = e.animT; // its death run starts on this step (js/works/custom/art-anim.js)
   e.respawnT = k.custom ? (k.respawn || Infinity) : ENEMY.respawnTime;
   e.grabbed = false;
   if (k.onDeath) { k.onDeath(world, e); return; }

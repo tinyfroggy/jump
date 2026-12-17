@@ -7,6 +7,7 @@
 
 import { recordSnapshot } from './history-store.js';
 import { adoptSaved, applyInPlace, conflictText } from './save-merge.js';
+import { heroSource } from '../../js/core/art.js';
 
 export const EMPTY = () => ({ version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} });
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -231,6 +232,9 @@ export function h(tag, props = {}, ...kids) {
 }
 
 // The sprites the game ships (classic scripts that fill window.SPRITES), for icons and as starting points.
+// Returned through heroSource (js/core/art.js), exactly as the game bakes them (ART-5): the hero
+// set in SPRITES_HERO (including player_dash, which only exists there) replaces the base player_*
+// art, so Copy a game sprite, the hero kit and Replace game art start from the art the player sees.
 export async function loadGameSprites() {
   const files = ['sprites/base.js', 'sprites/chapter.js', 'sprites/works.js', 'sprites/hero.js'];
   window.SPRITES = window.SPRITES || {};
@@ -241,7 +245,7 @@ export async function loadGameSprites() {
     s.src = `../../js/${f}`; s.onload = s.onerror = done;
     document.head.append(s);
   });
-  return window.SPRITES;
+  return heroSource(window.SPRITES);
 }
 
 // '#rgb', '#rgba', '#rrggbb' or '#rrggbbaa' as [r, g, b, a] (0-255); null for transparent, and
