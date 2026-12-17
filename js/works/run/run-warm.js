@@ -1,15 +1,18 @@
 // Cast frame warming (SPRITE-1): bake a room's foes/boss before first draw, neighbours in idle time.
 import { parseRoom } from './run-room.js';
 import { TRIALS } from './run-trials.js';
-import { SHEETS, actorsReady, onActorsReady, sheetWarmed, warmSheet, warmSheetSlice } from '../art/actors.js';
+import { SHEETS, actorsReady, initActors, onActorsReady, sheetWarmed, warmSheet, warmSheetSlice } from '../art/actors.js';
+import '../art/actors/index.js';
 
 // --- cast frame warming (SPRITE-1) -----------------------------------------------------------
 // Every foe/boss frame a room can draw is baked before it is first drawn. A sheet id is the foe
 // kind ('wk_hound') or boss name ('weighmaster'); a room's cast is every foe glyph in its map,
 // the boss (and its sheet), and any trial wave foe. Entering a room bakes its own cast
-// synchronously (so the very first draw never bakes); neighbours are warmed ahead in idle time by
-// the same neighbour warm that prefetches their room plates. Frames the actor pre-bakes in onInit
-// are already warm making warmSheet a no-op pass.
+// synchronously once the actors are ready; a room entered before that (cold boot, headless
+// simulation) is remembered and warmed the moment initActors runs, before the first frame draws
+// it (R-ANIM-17). Neighbours are warmed ahead in idle time by the same neighbour warm that
+// prefetches their room plates. Frames the actor pre-bakes in onInit are already warm making
+// warmSheet a no-op pass.
 export function roomCastSheets(id) {
   const info = parseRoom(id);
   if (!info) return [];
@@ -21,9 +24,30 @@ export function roomCastSheets(id) {
   if (trial && trial.waves) for (const wave of trial.waves) for (const [kind] of wave) add(kind);
   return ids;
 }
+// Rooms entered before the actors were ready (cold boot: worksEnterRoom runs before the boot
+// pre-warm or the first Works look; headless simulation: never ready). They are remembered and
+// warmed synchronously the moment initActors runs, before the first frame draws them (R-ANIM-17),
+// instead of returning early and leaving the first frame to bake the cast lazily.
+const pendingRoomCasts = new Set();
+let pendingRoomHook = false;
+function warmRooms(ids) {
+  for (const roomId of ids) for (const sheetId of roomCastSheets(roomId)) warmSheet(sheetId);
+}
 export function warmRoomCastSync(id) {
-  if (!actorsReady()) return; // art modules not initialised yet (headless simulation only)
-  for (const sheetId of roomCastSheets(id)) warmSheet(sheetId);
+  if (!actorsReady()) {
+    pendingRoomCasts.add(id);
+    if (!pendingRoomHook) {
+      pendingRoomHook = true;
+      onActorsReady(() => {
+        pendingRoomHook = false;
+        const ids = [...pendingRoomCasts];
+        pendingRoomCasts.clear();
+        warmRooms(ids);
+      });
+    }
+    return;
+  }
+  warmRooms([id]);
 }
 // The idle cast queue is ordered by priority: next-door casts first, then the heavy boss sheets
 // (the ones a cold boss-room entry would otherwise bake synchronously), then the rest. A single
@@ -57,6 +81,10 @@ export function heroSheetsWarmed() {
   return ids.length > 0 && ids.every(id => sheetWarmed(id));
 }
 export function warmHeroSheetsSync() {
+  // Every Works entry path calls this before play (js/main.js): initialise the actors here,
+  // synchronously and before the first Works frame, so a room entered before the first look has
+  // its pending cast warmed now rather than lazily baked while that frame draws it (R-ANIM-17).
+  initActors();
   const wasWarm = heroSheetsWarmed();
   for (const id of heroSheetIds()) warmSheet(id);
   return !wasWarm;
@@ -64,21 +92,26 @@ export function warmHeroSheetsSync() {
 const TITLE_HERO_SLICE_MS = 8; // same small budget as the cast warm slice
 let titleHeroRunning = false;
 export function warmHeroOnTitle() {
-  if (heroSheetsWarmed() || titleHeroRunning) return;
+  initActors(); // title is still before the first Works frame: pending room casts warm now
+  if (heroSheetsWarmed()) { if (!titleHeroRunning) scheduleAllCastWarm(); return; }
+  if (titleHeroRunning) return;
   if (typeof setTimeout !== 'function') { warmHeroSheetsSync(); return; }
   titleHeroRunning = true;
   const slice = () => {
-    if (heroSheetsWarmed()) { titleHeroRunning = false; return; }
+    if (heroSheetsWarmed()) { titleHeroRunning = false; scheduleAllCastWarm(); return; }
     for (const id of heroSheetIds()) {
       if (sheetWarmed(id)) continue;
       const done = warmSheetSlice(id, { didTimeout: true, timeRemaining: () => 0 }, TITLE_HERO_SLICE_MS);
       if (!done) {
         if (typeof setTimeout === 'function') setTimeout(slice, 0);
-        else { titleHeroRunning = false; warmHeroSheetsSync(); }
+        else { titleHeroRunning = false; warmHeroSheetsSync(); scheduleAllCastWarm(); }
         return;
       }
     }
     titleHeroRunning = false;
+    // The hero sheets are ready; while the title stays up, warm the foe/boss cast in idle slices
+    // too, so New Game/Continue does not bake a saved room's cast inside its first frame.
+    scheduleAllCastWarm();
   };
   setTimeout(slice, 0);
 }
