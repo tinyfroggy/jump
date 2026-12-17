@@ -50,8 +50,8 @@ import { makeTraps, updateTraps, trapHazardHit, trapUnsafe, settleTraps } from '
 import { crossedSortingJam } from './art/astra/sorting.js';
 import { makeCanvas } from '../core/art.js';
 import { SCENES as LOOK_SCENES, sceneTerrain, drawSceneBack, registerPlateWarmer, scheduleNeighbourWarm } from './view/look.js';
-import { GUN_IDS, WEAPON_IDS, MODULE_SET, SOLIDS, PERMANENT_FLOOR, parseRoom, liveMap, WorksLevel, entrySpawn } from './run/run-room.js';
-export { GUN_IDS, parseRoom, liveMap, WorksLevel, entrySpawn } from './run/run-room.js';
+import { GUN_IDS, WEAPON_IDS, MODULE_SET, SOLIDS, PERMANENT_FLOOR, parseRoom, liveMap, WorksLevel, entrySpawn, matchingDoor } from './run/run-room.js';
+export { GUN_IDS, parseRoom, liveMap, WorksLevel, entrySpawn, matchingDoor } from './run/run-room.js';
 import { roomCastSheets, warmRoomCastSync, scheduleAllCastWarm, scheduleCastWarm } from './run/run-warm.js';
 import { TRIALS, trialLocked, updateTrial, arenaFoothold } from './run/run-trials.js';
 export { TRIALS, trialLocked } from './run/run-trials.js';
@@ -173,7 +173,7 @@ function noteKills(world) {
 // map whose start room has no P is unstartable no longer (S3-9).
 function wakePoint(w) {
   const start = WORLDS[worldIdOf(w)].start, info = parseRoom(start);
-  const sp = info.spawn || info.doors.map(d => entrySpawn(info, d.to)).find(Boolean) || { x: info.cols * TILE / 2, bottom: (info.rows - 1) * TILE };
+  const sp = info.spawn || info.doors.map(d => entrySpawn(info, d.to, d)).find(Boolean) || { x: info.cols * TILE / 2, bottom: (info.rows - 1) * TILE };
   return { room: start, x: sp.x, bottom: sp.bottom, id: null };
 }
 
@@ -453,7 +453,7 @@ function enterRoom(world, id, how) {
     p.x += (src.box.ox - info.box.ox) * TILE;
     p.y += (src.box.oy - info.box.oy) * TILE;
     p.iframeT = Math.max(p.iframeT || 0, HEALTH.entryIframes);
-    const named = entrySpawn(info, src.id);
+    const named = entrySpawn(info, src.id, d); // d is the destination door actually crossed
     const sp = named || { x: p.x + p.w / 2, bottom: Math.min(level.height - TILE, p.y + p.h) };
     if (d.side === 'L') p.x = (d.wall + 1) * TILE + 2 - p.w / 2;
     else if (d.side === 'R') p.x = d.wall * TILE - 2 - p.w / 2;
@@ -1000,7 +1000,7 @@ function crossedDoor(world, input) {
       }
     }
     const dst = parseRoom(d.to);
-    enterRoom(world, d.to, { door: { from: info, door: dst.links[info.id] } });
+    enterRoom(world, d.to, { door: { from: info, door: matchingDoor(dst, info, d) } });
     return true;
   }
   return false;
@@ -1172,7 +1172,7 @@ export function devEnterRoom(world, id, key = null, grant = null) {
     if (grant.hook !== undefined) run.hook.owned = !!grant.hook;
     if (grant.flags) for (const f of grant.flags) run.flags.add(f);
   }
-  const sp = (key && entrySpawn(info, key)) || info.spawn || info.doors.map(d => entrySpawn(info, d.to)).find(Boolean) || { x: info.cols * TILE / 2, bottom: (info.rows - 1) * TILE };
+  const sp = (key && entrySpawn(info, key)) || info.spawn || info.doors.map(d => entrySpawn(info, d.to, d)).find(Boolean) || { x: info.cols * TILE / 2, bottom: (info.rows - 1) * TILE };
   run.rest = { room: id, x: sp.x, bottom: sp.bottom, id: null };
   // Only an untouched fresh A1 run keeps cradle 0; any other placement settles it.
   enterRoom(world, id, { spawn: sp, freshCradle: id === START_ROOM && run.cradleTime === 0 });

@@ -345,6 +345,44 @@ const PAINTERS = {
   },
 };
 
+// --- keeping a room's obligations ---------------------------------------------------------------
+// A template replaces the whole grid, and the painters above emit no P, F, K or G. On some
+// rooms that silently deletes something the game then refuses every save over (a separate
+// map's start room holds the only P, RDA-3) or makes a map unfinishable (its only Goal F).
+// preserveTemplateObligations re-plants what the old map had and the new one lacks: the wake
+// spawn P, the Goal F, and in a boss room the anchor K and the gates G (each at its old tile
+// where the template left air there, else at the nearest good landing spot). Returns
+// { map, planted: [glyphs] }.
+export function preserveTemplateObligations(oldMap, newMap, { boss = false } = {}) {
+  const rows = (newMap || []).length, cols = rows ? newMap[0].length : 0;
+  if (!rows || !cols) return { map: newMap, planted: [] };
+  const grid = (newMap || []).map(l => [...l]);
+  const spots = (map, ch) => { const out = []; (map || []).forEach((row, r) => { for (let c = 0; c < String(row).length; c++) if (row[c] === ch) out.push([c, r]); }); return out; };
+  const solidBelow = (c, r) => r + 1 < rows && (ROUTE_BLOCKED.has(grid[r + 1][c]) && !'^v<>~'.includes(grid[r + 1][c]) || grid[r + 1][c] === '=');
+  // A tile these glyphs can sit on: air (or a plank) with something to stand on under it.
+  const plantable = (c, r) => c >= 0 && r >= 0 && c < cols && r < rows && (grid[r][c] === '.' || grid[r][c] === '=') && solidBelow(c, r);
+  const findSpot = oldSpots => {
+    for (const [c, r] of oldSpots) if (plantable(c, r)) return [c, r];
+    for (let r = rows - 1; r >= 0; r--) for (let c = 0; c < cols; c++) if (plantable(c, r)) return [c, r];
+    for (let r = rows - 1; r >= 0; r--) for (let c = 0; c < cols; c++) if (grid[r][c] === '.' || grid[r][c] === '=') return [c, r];
+    return null;
+  };
+  const planted = [];
+  const sure = (ch, { search = true } = {}) => {
+    const before = spots(oldMap, ch), now = spots(grid, ch);
+    if (!before.length || now.length) return;
+    const spot = search ? findSpot(before) : (before.find(([c, r]) => c < cols && r < rows && (grid[r][c] === '.' || grid[r][c] === '=')) || null);
+    if (!spot) return;
+    grid[spot[1]][spot[0]] = ch; planted.push(ch);
+  };
+  sure('P'); // the start room's wake spawn: exactly one, or no save ever passes
+  sure('F'); // the map's Goal, if this room held it
+  if (boss) { sure('K'); // each old gate that still has air at its old tile goes back there
+    for (const [c, r] of spots(oldMap, 'G')) if (c < cols && r < rows && (grid[r][c] === '.' || grid[r][c] === '=')) { grid[r][c] = 'G'; planted.push('G'); }
+  }
+  return { map: grid.map(l => l.join('')), planted };
+}
+
 // --- build --------------------------------------------------------------------------------------
 // opts: { cols, rows } in tiles, or { w, h } in screens; `cells` and `doors` as described above.
 export function buildTemplate(id, opts = {}) {

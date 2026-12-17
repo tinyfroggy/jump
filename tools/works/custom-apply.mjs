@@ -4,7 +4,7 @@
 // editor can never block a door). Every problem is pushed to `errors` in the author tool's words.
 import { room } from './world.mjs';
 import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, FOE_BASES, worldOf, WORLD_RE, MAIN_WORLD, GAME_BOSSES } from '../../js/works/custom/custom.js';
-import { RECTS, validRects } from '../../js/works/world/layout.js';
+import { RECTS, validRects, SOLID_TILE_SET } from '../../js/works/world/layout.js';
 import { roomSoundErrors } from '../../js/works/world/room-sound.js';
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
 import { TRAP_RULES } from '../../js/works/world/traps.js';
@@ -177,7 +177,9 @@ export function applyOverrides(R, table, errors) {
       const c = vert ? t.wall : k, r = vert ? k : t.wall;
       g.set(c, r, t.shutter ? 'H' : '.');
       const ic = c + (t.side === 'L' ? 1 : t.side === 'R' ? -1 : 0), ir = r + (t.side === 'T' ? 1 : t.side === 'B' ? -1 : 0);
-      if ('#%XAG'.includes(g.at(ic, ir))) errors.push(`${id}: rock behind door ${t.side}->${t.to} at ${ic},${ir}`);
+      // The shared solid list (layout.js SOLID_TILE_SET): reinforced Y and shutter H behind
+      // a door block the player exactly like plain rock (RDA-4).
+      if (SOLID_TILE_SET.has(g.at(ic, ir))) errors.push(`${id}: rock behind door ${t.side}->${t.to} at ${ic},${ir}`);
     }
   }
 }

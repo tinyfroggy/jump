@@ -7,7 +7,7 @@
 //   node tools/works/author-works.mjs --check    validate only (the editors' Validate button)
 import { writeFileSync } from 'node:fs';
 import { R, CW, CH } from './world.mjs';
-import { RECTS } from '../../js/works/world/layout.js';
+import { RECTS, SOLID_TILE_SET } from '../../js/works/world/layout.js';
 import './rooms-a.mjs';
 import './rooms-b.mjs';
 import './rooms-c.mjs';
@@ -111,7 +111,11 @@ if (doorErrors.length) { console.error(doorErrors.join('\n')); console.error(`${
 const missing = Object.keys(RECTS).filter(id => !R[id]);
 if (missing.length) { console.error(`rooms not authored: ${missing.join(' ')}`); process.exit(1); }
 const TABLE = {};
-const ROCKY = new Set(['#', '%', 'X', 'A', 'G']);
+// The one shared solid-tile list (js/works/world/layout.js): reinforced Y and shutter H are
+// rock a deep door carves through, exactly as the editor's tunnel check counts them (RDA-4 —
+// the author's old list omitted Y/H, so a door onto reinforced rock passed both gates and
+// stayed solid in the game).
+const ROCKY = SOLID_TILE_SET;
 const errors = [];
 function wallOf(id, side, line) {
   const bx = R[id].box;
@@ -131,8 +135,17 @@ for (const d of doors) {
       const dc = side === 'L' ? 1 : side === 'R' ? -1 : 0, dr = side === 'T' ? 1 : side === 'B' ? -1 : 0;
       const ic = c + dc, ir = r + dr;
       // An editor door (deep) tunnels in up to 6 tiles until it meets air; a shipped one must not need to.
-      if (d.deep) for (let s = 1; s <= 6 && ROCKY.has(g.at(c + dc * s, r + dr * s)); s++) g.set(c + dc * s, r + dr * s, '.');
-      if (ROCKY.has(g.at(ic, ir))) errors.push(`${id}: rock behind door ${side}->${other} at ${ic},${ir}`);
+      // The tunnel's depth is counted first, mirroring the editor's checkDoor: rock thicker
+      // than the tunnel leaves a dead-end pocket behind the opening, which used to pass the
+      // author while the editor's canvas path refused it (RDA-5).
+      let depth = 0;
+      while (ROCKY.has(g.at(c + dc * (depth + 1), r + dr * (depth + 1)))) depth++;
+      // The bottom lane of a side door is the walking surface (the editor's checkDoor exempts
+      // it too): the floor row under the whole room is not tunnel rock, or no floor-level
+      // door — not even the default placement — could ever pass.
+      if (d.deep && depth > 6 && !(vert && k === b)) errors.push(`${id}: rock behind door ${side}->${other} at ${ic},${ir} is ${depth} tiles thick; a door tunnels through at most 6`);
+      if (d.deep) for (let s = 1; s <= Math.min(depth, 6); s++) g.set(c + dc * s, r + dr * s, '.');
+      if (!d.deep && ROCKY.has(g.at(ic, ir))) errors.push(`${id}: rock behind door ${side}->${other} at ${ic},${ir}`);
     }
     (TABLE[id] || (TABLE[id] = [])).push({ to: other, side, wall, a, b, shutter: d.shutter });
   }

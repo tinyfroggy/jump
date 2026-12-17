@@ -121,6 +121,18 @@ export function unknownRoomFields(data) {
 export function remapRoomRefs(data, to) {
   const res = { dropped: [], selfDoors: [] };
   if (!isObj(data) || !to || !to.size) return res;
+  // A rename target must be free: renaming onto a key that stays would silently overwrite
+  // that room in the section re-key below (RDA A6). Refuse before anything changes; the
+  // merge machinery allocates fresh ids, so this only stops a careless direct caller.
+  for (const [from, target] of to) {
+    if (target === null || target === from) continue;
+    for (const section of ROOM_SECTIONS) {
+      if (isObj(data[section]) && Object.hasOwn(data[section], target) && !to.has(target)) {
+        res.errors = [...(res.errors || []), `${section}.${target} already exists (rename ${from} -> ${target})`];
+      }
+    }
+  }
+  if (res.errors) return res;
   const rid = id => (typeof id === 'string' && to.has(id) ? to.get(id) : id);
   // 1. the references inside entries (before the keys move, while every entry is reachable)
   const refs = roomRefs(data);
