@@ -18,6 +18,7 @@ import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
 import { roomSoundErrors } from '../../js/works/world/room-sound.js';
 import { RECTS } from '../../js/works/world/layout.js';
 import { EFFECTS } from '../../js/works/art/astra/library.js';
+import { FIT_MODES, REPEAT_MAX } from '../../js/works/view/layer-fit.js';
 
 export const SHARE_KIND = 'jump-shared-map';
 export const SHARE_FORMAT = 1;
@@ -526,9 +527,16 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
       for (const k of ['x', 'y'])
         if (!Number.isFinite(it[k]))
           errors.push(`${where} are broken: a picture needs a position (x and y numbers).`);
-      for (const k of ['fps', 'scale', 'alpha', 'depth', 'repeat'])
+      for (const k of ['fps', 'scale', 'alpha', 'depth', 'repeat', 'repeatY'])
         if (it[k] !== undefined && !Number.isFinite(it[k]))
           errors.push(`${where} are broken: a picture's ${k} should be a number.`);
+      if (it.fit !== undefined && !FIT_MODES.includes(it.fit))
+        errors.push(`${where} are broken: a picture's fit should be once, stretch, cover or tile.`);
+      for (const k of ['repeat', 'repeatY']) {
+        const v = it[k];
+        if (v !== undefined && Number.isFinite(v) && (v < 0 || (v > 0 && v < 1) || v > REPEAT_MAX))
+          errors.push(`${where} are broken: a picture's ${k} should be 0 (only once) or between 1 and ${REPEAT_MAX}.`);
+      }
       if (it.effect != null) {
         if (typeof it.effect !== 'string' || !Object.hasOwn(EFFECTS, it.effect))
           errors.push(`${where} are broken: unknown effect '${it.effect}'.`);

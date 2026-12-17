@@ -14,6 +14,9 @@ import { effectCanvas, EFFECTS } from '../art/astra/library.js';
 import { ENV_OPTS } from '../../env/env.js';
 import { pickFrame, foeFrame } from './art-anim.js';
 import { isHexColour } from './drawing-check.js';
+import { screenRects, roomMid } from '../view/layer-fit.js';
+
+export { roomMid };
 
 const VW = 480, VH = 270, TILE = 16;
 const cache = new Map();
@@ -45,19 +48,12 @@ const frameAt = (a, t, fps) => {
 export const sceneryOf = id => (CUSTOM.scenery && CUSTOM.scenery[id]) || null;
 export const hasCustomArt = () => Object.keys(CUSTOM.sprites || {}).length > 0;
 
-// The camera position with the view in the middle of a room w x h pixels.
-export const roomMid = (w, h) => ({ x: Math.max(0, (w - VW) / 2), y: Math.max(0, (h - VH) / 2) });
-
-// The player's parallax setting: reduced halves the drift, off pins far layers like the shipped sky.
-function depthOf(it, parallax) {
-  const d = Number.isFinite(it.depth) ? it.depth : it.layer === 'sky' ? 0.2 : 1;
-  if (parallax === 'off') return d < 1 ? 0 : 1;
-  if (parallax === 'reduced') return 1 + (d - 1) * 0.5;
-  return d;
-}
-
 // One item in screen space. g has the identity transform (screen pixels of the 480 x 270 view).
-export function drawItem(g, it, cam, mid, t, parallax = 'full') {
+// All placement maths (depth, fit modes, repeat spacing and its floor, the stamp cap) lives in
+// js/works/view/layer-fit.js, shared with the editor. `level` (the room's {width, height}) is
+// what fit-to-room modes measure against; without it the room size is recovered from `mid`
+// (rooms are at least one screen, so mid pins the size exactly), keeping old callers working.
+export function drawItem(g, it, cam, mid, t, parallax = 'full', level = null) {
   const effectSpec = typeof it.effect === 'string' ? EFFECTS[it.effect] : null;
   if (effectSpec?.light && (ENV_OPTS.highContrast || ENV_OPTS.detail === 'low')) return;
   const effect = effectCanvas(it);
@@ -65,22 +61,18 @@ export function drawItem(g, it, cam, mid, t, parallax = 'full') {
   if (!effect && !a) return;
   const img = effect || frameAt(a, t, it.fps);
   if (!img) return;
-  const s = Math.max(0.05, Math.min(16, +it.scale || 1)), d = depthOf(it, parallax);
-  const w = img.width * s, h = img.height * s;
-  const sx = Math.round(it.x - cam.x * d - mid.x * (1 - d)), sy = Math.round(it.y - cam.y * d - mid.y * (1 - d));
   const alpha = Number.isFinite(it.alpha) ? Math.max(0, Math.min(1, it.alpha)) : 1;
   if (alpha <= 0) return;
+  const W = level ? (level.width || level.w || 0) : 0, H = level ? (level.height || level.h || 0) : 0;
+  const rects = screenRects(it, img.width, img.height,
+    W || VW + 2 * (mid ? mid.x : 0), H || VH + 2 * (mid ? mid.y : 0), cam, parallax);
   g.save();
   g.globalAlpha *= alpha;
   g.imageSmoothingEnabled = false;
-  const one = x => {
-    if (x + w < 0 || x > VW || sy + h < 0 || sy > VH) return;
-    if (it.flip) { g.save(); g.translate(x + w, sy); g.scale(-1, 1); g.drawImage(img, 0, 0, w, h); g.restore(); }
-    else g.drawImage(img, x, sy, w, h);
-  };
-  const rep = +it.repeat > 0 ? Math.max(+it.repeat, 1) : 0;
-  if (rep) { for (let x = ((sx % rep) + rep) % rep - rep * Math.ceil(w / rep); x < VW; x += rep) one(x); }
-  else one(sx);
+  for (const r of rects) {
+    if (it.flip) { g.save(); g.translate(r.x + r.w, r.y); g.scale(-1, 1); g.drawImage(img, 0, 0, r.w, r.h); g.restore(); }
+    else g.drawImage(img, r.x, r.y, r.w, r.h);
+  }
   g.restore();
 }
 
@@ -91,7 +83,7 @@ export function drawLayer(g, id, layer, cam, level, t, parallax) {
   const mid = roomMid(level ? level.width || level.cols * TILE : VW, level ? level.height || level.rows * TILE : VH);
   g.save();
   g.setTransform(1, 0, 0, 1, 0, 0);
-  for (const it of sc.items) if (it && it.layer === layer) drawItem(g, it, cam, mid, t, parallax);
+  for (const it of sc.items) if (it && it.layer === layer) drawItem(g, it, cam, mid, t, parallax, level);
   g.restore();
 }
 
