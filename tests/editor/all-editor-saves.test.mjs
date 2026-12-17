@@ -57,9 +57,28 @@ function baseline() {
   d.rooms.B9 = { name: 'Base B9', rects: [[21, 20, 1, 1]], map: borderedMap() };
   d.overrides.A1 = { map: clone(MAPS.A1), params: { S: ['base sign', 'base sign 2'] } };
   d.overrides.A5 = { map: clone(MAPS.A5), params: { S: ['base sign'] } };
-  d.scenery.A1 = { items: [item(32, 32, 'ren_a')], tiles: {} };
+  // ren_a and ren_b share A1 too, so two concurrent Art renames touch one room's art layers.
+  d.scenery.A1 = { items: [item(32, 32, 'ren_a'), item(12, 12, 'ren_b')], tiles: {} };
   d.scenery.A2 = { items: [item(40, 40, 'ren_b')], tiles: {} };
   return d;
+}
+
+// Every name a section references must exist in the merged data (R-ROOMDATA-7): scenery items
+// name drawings, scenery tiles name blocks, blocks name drawings, foes name drawings, reskins
+// name drawings. A stale reference is exactly what makes the map author gate reject a save (422).
+function referenceProblems(d) {
+  const out = [], sprites = d.sprites || {}, blocks = d.blocks || {};
+  for (const [id, sc] of Object.entries(d.scenery || {})) {
+    if (!sc || typeof sc !== 'object') continue;
+    (Array.isArray(sc.items) ? sc.items : []).forEach((it, i) => {
+      if (it && it.art != null && !Object.hasOwn(sprites, it.art)) out.push(`scenery ${id} #${i + 1}: missing drawing ${it.art}`);
+    });
+    for (const [at, name] of Object.entries(sc.tiles || {})) if (!Object.hasOwn(blocks, name)) out.push(`scenery ${id} tile ${at}: missing block ${name}`);
+  }
+  for (const [name, b] of Object.entries(d.blocks || {})) if (b && b.art != null && !Object.hasOwn(sprites, b.art)) out.push(`block ${name}: missing drawing ${b.art}`);
+  for (const [g, f] of Object.entries(d.foes || {})) if (f && f.sprite && !Object.hasOwn(sprites, f.sprite)) out.push(`enemy ${g}: missing drawing ${f.sprite}`);
+  for (const [target, name] of Object.entries(d.reskins || {})) if (typeof name === 'string' && !Object.hasOwn(sprites, name)) out.push(`reskin ${target}: missing drawing ${name}`);
+  return out;
 }
 
 const foe = (name, glyph, extra = {}) => ({ name, base: 'crawler', hp: 4, sprite: 'bell_flayed', ...extra });
@@ -218,6 +237,30 @@ const ACTIONS = {
       verify: d => d.overrides?.[roomId]?.params?.S?.[0] === text ? [] : [`text override ${roomId}`],
     };
   },
+  // R-ROOMDATA-7: a Room save that adds a new scenery room AND edits the same room's art layer,
+  // both naming a drawing the Art editor renames concurrently (ren_a for side 0, ren_b for side 1).
+  roomscenery: (side) => {
+    const roomId = side ? 'A17' : 'A16', sceneryId = side ? 'A6' : 'A5';
+    const editRoom = side ? 'A2' : 'A1', drawing = side ? 'ren_b' : 'ren_a';
+    const at = side ? [27, 20] : [26, 20], itemX = side ? 7 : 6, editX = side ? 4 : 3;
+    return {
+      prepare: base => {
+        const data = clone(base), saver = roomSaver(() => data);
+        data.rooms[roomId] = { name: `Scenery Room ${side}`, rects: [at.concat(1, 1)], map: borderedMap() };
+        data.scenery[sceneryId] = { items: [item(itemX, 3, drawing)], tiles: {} };
+        data.scenery[editRoom].items.push(item(editX, 9, drawing));
+        return { data, saver };
+      },
+      save: async ed => saveRoomsEditor(ed.saver),
+      verify: d => {
+        const out = [];
+        if (d.rooms?.[roomId]?.name !== `Scenery Room ${side}`) out.push(`scenery room ${roomId}`);
+        if (!d.scenery?.[sceneryId]?.items?.some(it => it.x === itemX)) out.push(`new room scenery ${sceneryId}`);
+        if (!d.scenery?.[editRoom]?.items?.some(it => it.x === editX)) out.push(`same-room art layer edit ${editRoom}`);
+        return out;
+      },
+    };
+  },
 };
 
 const freePort = () => new Promise((res, rej) => {
@@ -315,6 +358,7 @@ test('R-ROOMDATA-3/-4/-5/-6, R-ART-7: overlapping saves from every editor pair o
           const d = readDisk();
           const missing = [...specA.verify(d), ...specB.verify(d)];
           assert.deepEqual(missing, [], `${ta}/${tb} ${label}: every editor's entries survive`);
+          assert.deepEqual(referenceProblems(d), [], `${ta}/${tb} ${label}: merged data keeps referential integrity`);
           assert.ok(d.sprites.bell_flayed && d.foes['1'], `${ta}/${tb} ${label}: baseline entries kept`);
           assert.ok(d.rooms.A9 && d.rooms.B9 && d.overrides.A1 && d.overrides.A5, `${ta}/${tb} ${label}: baseline rooms/overrides kept`);
           assert.ok(d.scenery.A1 && d.scenery.A2, `${ta}/${tb} ${label}: baseline art layers kept`);
@@ -407,6 +451,7 @@ test('all editor test fixtures drive the real save paths and pass the real map a
       }
     }
     combined = readDisk();
+    assert.deepEqual(referenceProblems(combined), [], 'combined fixture keeps referential integrity');
   } finally {
     restoreFetch();
     restoreWarn();

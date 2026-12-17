@@ -174,11 +174,67 @@ async function authorInCopy(text, check) {
 // saved data and merge the editor's sections against it inside the save queue, so two editors
 // saving at once can never overwrite one another's entries with a stale copy. Imported on
 // demand: the playable package has no editor folder and never sends this request.
-async function mergeSaved(sections, base) {
+let saveMergeApi = null;
+async function loadSaveMerge() {
+  if (!saveMergeApi) saveMergeApi = await import(new URL('../editor/shared/save-merge.js', import.meta.url).href);
+  return saveMergeApi;
+}
+// R-ROOMDATA-7: renaming a drawing/block must also reach saves from another editor that loaded
+// its copy before the rename. The rename save carries its maps (validated below), and this
+// process remembers successful renames so a later stale Room/Art save follows them too. An
+// alias is only applied when the old name is no longer a current drawing/block and the new one is.
+const RENAME_ALIASES = { drawings: new Map(), blocks: new Map() };
+const DRAWING_NAME_RE = /^[a-z][a-z0-9_]{0,31}$/;
+function renameMapError(label, map) {
+  if (map === undefined || map === null) return null;
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return `${label} must be an object of old name -> new name`;
+  for (const [k, v] of Object.entries(map)) {
+    if (!DRAWING_NAME_RE.test(k)) return `${label}: invalid old name '${k}'`;
+    if (typeof v !== 'string' || !DRAWING_NAME_RE.test(v)) return `${label}: invalid new name for '${k}'`;
+  }
+  return null;
+}
+function aliasTarget(map, name, existing) {
+  if (!map.has(name)) return null;
+  let cur = name;
+  const seen = new Set();
+  while (map.has(cur) && !seen.has(cur)) { seen.add(cur); cur = map.get(cur); }
+  if (cur === name || Object.hasOwn(existing, name) || !Object.hasOwn(existing, cur)) return null;
+  return cur;
+}
+function applyKnownRenames(full, aliases, applyRenamesToData) {
+  const sprites = full.sprites && typeof full.sprites === 'object' && !Array.isArray(full.sprites) ? full.sprites : {};
+  const blocks = full.blocks && typeof full.blocks === 'object' && !Array.isArray(full.blocks) ? full.blocks : {};
+  const drawMap = {}, blockMap = {};
+  for (const old of aliases.drawings.keys()) { const to = aliasTarget(aliases.drawings, old, sprites); if (to) drawMap[old] = to; }
+  for (const old of aliases.blocks.keys()) { const to = aliasTarget(aliases.blocks, old, blocks); if (to) blockMap[old] = to; }
+  if (!Object.keys(drawMap).length && !Object.keys(blockMap).length) return full;
+  return applyRenamesToData(full, drawMap, blockMap);
+}
+async function mergeSaved(sections, base, renames, renamedBlocks) {
   const latest = await readFile(CUSTOM_FILE, 'utf8').then(parseData, () => ({}));
-  if (base == null) return { sections, conflicts: [], latest };
-  const { mergeSections } = await import(new URL('../editor/shared/save-merge.js', import.meta.url).href);
-  return { ...mergeSections(latest, sections, base), latest };
+  const api = await loadSaveMerge();
+  if (base == null) {
+    const has = (renames && Object.keys(renames).length) || (renamedBlocks && Object.keys(renamedBlocks).length);
+    const out = has
+      ? api.applyRenamesToData(JSON.parse(JSON.stringify(sections || {})), renames || {}, renamedBlocks)
+      : sections;
+    return { sections: out, conflicts: [], latest };
+  }
+  // A rename that already saved in this server process: bring the stale copy this request sent
+  // (and its base, so the same-room comparison sees the renamed saved entry) up to the new
+  // names before the three-way merge. Without a drawing/block present under the old name in
+  // the saved data and the new name present, no alias applies (a reset or later reuse is safe).
+  const sprites = latest.sprites && typeof latest.sprites === 'object' && !Array.isArray(latest.sprites) ? latest.sprites : {};
+  const blocks = latest.blocks && typeof latest.blocks === 'object' && !Array.isArray(latest.blocks) ? latest.blocks : {};
+  const drawMap = {}, blockMap = {};
+  for (const old of RENAME_ALIASES.drawings.keys()) { const to = aliasTarget(RENAME_ALIASES.drawings, old, sprites); if (to) drawMap[old] = to; }
+  for (const old of RENAME_ALIASES.blocks.keys()) { const to = aliasTarget(RENAME_ALIASES.blocks, old, blocks); if (to) blockMap[old] = to; }
+  const preRename = obj => {
+    if (!Object.keys(drawMap).length && !Object.keys(blockMap).length) return obj;
+    return api.applyRenamesToData(JSON.parse(JSON.stringify(obj)), drawMap, blockMap);
+  };
+  return { ...api.mergeSections(latest, preRename(sections), preRename(base), { renames, renamedBlocks }), latest };
 }
 async function saveCustom(full, check) {
   const text = dataFile(full);
@@ -509,15 +565,27 @@ async function devApi(req, res) {
     const shapeError = customDataError(data);
     if (shapeError) return json(res, 400, { ok: false, errors: [shapeError] });
   }
+  const renameError = renameMapError('renames', body && body.renames) || renameMapError('renamedBlocks', body && body.renamedBlocks);
+  if (renameError) return json(res, 400, { ok: false, errors: [renameError] });
+  if ((body && (body.renames !== undefined || body.renamedBlocks !== undefined)) && !mergedReq)
+    return json(res, 400, { ok: false, errors: ['renames requires sections and base'] });
   const run = busy.then(async () => {
-    let full, merged = null;
+    let full, merged = null, nextAliases = RENAME_ALIASES;
     if (mergedReq) {
-      merged = await mergeSaved(body.sections, body.base);
+      if ((body.renames && Object.keys(body.renames).length) || (body.renamedBlocks && Object.keys(body.renamedBlocks).length)) {
+        nextAliases = { drawings: new Map(RENAME_ALIASES.drawings), blocks: new Map(RENAME_ALIASES.blocks) };
+        for (const [from, to] of Object.entries(body.renames || {})) nextAliases.drawings.set(from, to);
+        for (const [from, to] of Object.entries(body.renamedBlocks || {})) nextAliases.blocks.set(from, to);
+      }
+      merged = await mergeSaved(body.sections, body.base, body.renames, body.renamedBlocks);
       full = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {}, ...merged.latest, ...merged.sections };
+      const api = await loadSaveMerge();
+      applyKnownRenames(full, nextAliases, api.applyRenamesToData);
     } else {
       full = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {}, ...data };
     }
     const r = await saveCustom(full, !!body.check);
+    if (r.ok && !body.check && mergedReq) RENAME_ALIASES.drawings = nextAliases.drawings, RENAME_ALIASES.blocks = nextAliases.blocks;
     if (r.ok && !body.check && WORK) await keepWork(full).catch(e => console.error(`Could not write ${WORK_FILE}: ${e.message}`));
     return merged ? { ...r, sections: merged.sections, conflicts: merged.conflicts, data: full } : r;
   });
