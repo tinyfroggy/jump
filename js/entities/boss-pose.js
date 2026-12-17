@@ -28,7 +28,9 @@ export function matronPoseOf(st, t) {
   switch (st.state) {
     case 'creep': case 'lunge_tele': return { pose: 'creep', i: loopFrame(local, 9, 8) };
     case 'thread_tele': case 'thread_fire': case 'seam_tele': return { pose: 'thread', i };
-    case 'lunge': return { pose: 'lunge', i: 0 };
+    // The lunge is a 0.2 s lance: its 8 drawn frames play once across that state (Reduce Motion
+    // keeps the old single steady frame 0).
+    case 'lunge': return { pose: 'lunge', i: ENV_OPTS.reduceMotion ? 0 : onceFrame(local, PT.matron.lungeHot, 8) };
     case 'spent': case 'dying': return { pose: 'spent', i };
     case 'dead': return { pose: 'spent', i: 0 };
     default: return { pose: 'idle', i };
