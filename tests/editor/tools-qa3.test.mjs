@@ -2,13 +2,14 @@
 // developer tools. Each test names the finding it pins; plain node:test only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, connect } from 'node:net';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { freePort, startServe } from '../support/serve-kit.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const run = (script, args = [], env = {}) => spawnSync(process.execPath, [script, ...args],
@@ -54,11 +55,6 @@ test('tools QA3: tools run when invoked via a symlink or an encoded path (D3-1)'
 });
 
 // --- dev server (D3-3..D3-7, D3-9, and the serve.mjs part of D3-11) -------------
-const freePort = () => new Promise((res, rej) => {
-  const s = createServer();
-  s.once('error', rej);
-  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
-});
 // R-ART-10: finite, load-tolerant dev-server waits (30 s requests, 400 readiness polls).
 const HTTP_TIMEOUT_MS = 30000;
 const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
@@ -88,16 +84,7 @@ function serveSandbox() {
   return dir;
 }
 async function spawnServe(env = {}, dir = ROOT) {
-  const port = await freePort();
-  const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port), ...env }, stdio: 'pipe' });
-  let log = '';
-  srv.stdout.on('data', d => log += d);
-  srv.stderr.on('data', d => log += d);
-  let up = false;
-  for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
-    try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
-  }
-  return { srv, port, up, log: () => log };
+  return await startServe({ cwd: dir, env });
 }
 
 test('tools QA3: dev server refuses version != 1 (D3-3), deep JSON is a JSON 400 (D3-4), // is not a 500 (D3-5), static methods are 405 (D3-6), foreign Host is 403 (D3-7)', async () => {

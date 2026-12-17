@@ -7,8 +7,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { mergeSections, applyRenamesToData } from '../../editor/shared/save-merge.js';
 import * as L from '../../editor/art/art-logic.js';
 import { artSaver, saveArtEditor, roomSaver, saveRoomsEditor } from '../../editor/shared/save-paths.js';
+import { startServe } from '../support/serve-kit.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -30,11 +29,6 @@ const borderedMap = () => {
   for (let r = 0; r < 17; r++) { rows[r][0] = '#'; rows[r][29] = '#'; }
   return rows.map(r => r.join(''));
 };
-const freePort = () => new Promise((res, rej) => {
-  const s = createServer();
-  s.once('error', rej);
-  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
-});
 const HTTP_TIMEOUT_MS = 30000;
 const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = httpRequest({ host: '127.0.0.1', port, path, method, headers }, r => {
@@ -141,11 +135,10 @@ test('R-ROOMDATA-7: merged scenery and reference sections follow the rename map'
 
 test('R-ROOMDATA-7: concurrent Art rename and Room scenery saves pass the real map author gate in every order', async () => {
   const seed = seedData();
-  const dir = fullSandbox(seed), port = await freePort();
+  const dir = fullSandbox(seed);
+  const { srv, port, up, log } = await startServe({ cwd: dir });
   const restoreWarn = quietHistoryWarn(), restoreFetch = routeFetch(port);
-  const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port) }, stdio: 'pipe' });
-  let srvErr = '';
-  srv.stderr.on('data', d => srvErr += d);
+  const srvErr = log();
   const readDisk = () => parseData(readFileSync(join(dir, 'js/works/custom-data.js'), 'utf8'));
   const reset = () => writeFileSync(join(dir, 'js/works/custom-data.js'), dataFile(seed));
   const prepareArtRename = (old, next, data = seed) => {
@@ -162,10 +155,6 @@ test('R-ROOMDATA-7: concurrent Art rename and Room scenery saves pass the real m
   };
   const orders = ['both at once', 'room first', 'art first'];
   try {
-    let up = false;
-    for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
-      try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r2 => setTimeout(r2, 100)); }
-    }
     assert.ok(up, `sandbox server starts${srvErr ? `: ${srvErr.slice(0, 300)}` : ''}`);
 
     // (a) New scenery room using the renamed drawing + Room room addition.
@@ -238,15 +227,11 @@ test('R-ROOMDATA-7: concurrent Art rename and Room scenery saves pass the real m
 
 test('R-ROOMDATA-7: the dev server rejects malformed rename maps before writing', async () => {
   const seed = seedData();
-  const dir = fullSandbox(seed), port = await freePort();
-  const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port) }, stdio: 'pipe' });
+  const dir = fullSandbox(seed);
+  const { srv, port, up } = await startServe({ cwd: dir });
   const diskText = () => readFileSync(join(dir, 'js/works/custom-data.js'), 'utf8');
   const post = body => httpReq(port, '/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   try {
-    let up = false;
-    for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
-      try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
-    }
     assert.ok(up, 'sandbox server starts');
     const before = diskText();
     const base = { sprites: clone(seed.sprites), foes: clone(seed.foes), blocks: clone(seed.blocks), reskins: clone(seed.reskins), scenery: clone(seed.scenery) };

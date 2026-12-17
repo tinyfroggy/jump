@@ -4,22 +4,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
 import { request as httpRequest, createServer as createHttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { startServe } from '../support/serve-kit.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const clone = o => JSON.parse(JSON.stringify(o));
 const parseData = text => JSON.parse(text.slice(text.indexOf('{', text.indexOf('export default')), text.lastIndexOf('}') + 1));
 
-const freePort = () => new Promise((res, rej) => {
-  const s = createServer();
-  s.once('error', rej);
-  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
-});
 // R-ART-10: finite, load-tolerant dev-server waits (30 s requests, 400 readiness polls).
 // R-ART-obs6 / R-DEVX-24: the server serializes saves in one queue, so a request can wait for
 // every save ahead of it. A fixed per-request wall-clock timer charged that queue wait to the
@@ -85,17 +79,13 @@ function serveSandbox() {
 }
 
 test('R-ART-2: overlapping saves from the Art and Enemy editors both keep their entries at the server', async () => {
-  const dir = serveSandbox(), port = await freePort();
-  const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port) }, stdio: 'pipe' });
+  const dir = serveSandbox();
+  const { srv, port, up } = await startServe({ cwd: dir });
   const post = body => httpReq(port, '/__dev/custom', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   const disk = () => parseData(readFileSync(join(dir, 'js/works/custom-data.js'), 'utf8'));
   try {
-    let up = false;
-    for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
-      try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
-    }
     assert.ok(up, 'server starts');
 
     const initial = disk();

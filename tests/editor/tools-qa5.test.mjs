@@ -2,9 +2,9 @@
 // developer tools. Each test names the finding it pins; plain node:test only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { createServer, connect } from 'node:net';
+import { connect } from 'node:net';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { auditRoom, auditAll } from '../../tools/works/door-audit.mjs';
 import { badAddedFile, isPersonalLine, personalInCommit, scrubPersonal } from '../../tools/works/personal.mjs';
 import { stripPersonal } from '../../editor/shared/share.js';
+import { startServe } from '../support/serve-kit.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const run = (script, args = [], opts = {}) => spawnSync(process.execPath, [script, ...args],
@@ -451,11 +452,6 @@ test('tools QA5: door audit bypass-checks gates beyond 4 tiles from the doorway 
 });
 
 // --- dev server (D5-7, D5-13, D5-16) ------------------------------------------------------------
-const freePort = () => new Promise((res, rej) => {
-  const s = createServer();
-  s.once('error', rej);
-  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
-});
 // NEW-flaky-1: the dev server tests run in parallel with the rest of the suite (and other
 // work on the machine); a starved child server can take well over the old fixed 5 s before it
 // answers a request. Keep finite timeouts, but generous enough for CPU contention.
@@ -487,16 +483,7 @@ function serveSandbox() {
   return dir;
 }
 async function spawnServe(env = {}, dir = ROOT) {
-  const port = await freePort();
-  const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port), ...env }, stdio: 'pipe' });
-  let log = '';
-  srv.stdout.on('data', d => log += d);
-  srv.stderr.on('data', d => log += d);
-  let up = false;
-  for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
-    try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
-  }
-  return { srv, port, up, log: () => log };
+  return await startServe({ cwd: dir, env });
 }
 
 // D5-13: dev-API routing sees the same paths static routing sees — the
