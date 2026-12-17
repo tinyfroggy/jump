@@ -7,6 +7,8 @@
 //   env.placing()               placement in progress, or null
 //   env.canPlace(x, y, w, h)    can a new room go there
 //   env.neighboursAt(x, y, w, h) optional: rooms a rect there would share a wall with (placement preview)
+//   env.placeDoors(x, y, w, h) optional: { linked, refused } — the doors the build would accept
+//                                  for a new room there (the same gate placement applies, V1-6)
 //   env.whyNotHere(id, x, y)    why room id cannot move there (null = it can)
 //   env.shiftedRects(rects, x, y)
 //   env.onOpen(id)              a plain click on a room
@@ -80,6 +82,15 @@ export function attachWorldMap(canvas, env) {
     }
     if (p.duplicateFrom) return `Copy of ${p.duplicateFrom} here — starts with no doors`;
     if (!env.canPlace(x, y, p.w, p.h)) return 'Too close: overlaps a room';
+    // Promise only the doors the build will accept (V1-rooms-world-6): env.placeDoors runs the
+    // same candidate check placement applies, so thick rock says so here, not after the click.
+    if (env.placeDoors) {
+      const { linked, refused } = env.placeDoors(x, y, p.w, p.h);
+      const bits = [];
+      if (linked.length) bits.push(`door${linked.length === 1 ? '' : 's'} to ${linked.join(', ')}`);
+      if (refused.length) bits.push(`no door to ${refused.join(', ')} (rock behind the wall is too thick)`);
+      return `New room here${bits.length ? ` — ${bits.join('; ')}` : ' — no door (not next to a room)'}`;
+    }
     const near = env.neighboursAt ? env.neighboursAt(x, y, p.w, p.h) : [];
     return near.length ? `New room here — door${near.length === 1 ? '' : 's'} to ${near.join(', ')}` : 'New room here — no door (not next to a room)';
   }

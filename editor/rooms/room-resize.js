@@ -17,6 +17,7 @@
 // repeating item is re-anchored into the new room instead of deleted for its origin.
 import { CW, CH } from '../../js/works/world/layout.js';
 import { TRAP_RULES } from '../../js/works/world/traps.js';
+import { translatedForResize, anchoredForRoom, itemVisibleInRoom, effectiveRepeat, rawDepth } from '../../js/works/view/layer-fit.js';
 import { wallBetween, worldOfRoomId } from './room-move.js';
 
 export const TILE = 16; // room pixels per tile (the editor's T)
@@ -34,52 +35,43 @@ export function cutOffContent(map, newCols, newRows) {
 }
 
 // --- art items: where an item lands after a resize -------------------------------------------
-// The game draws an item at sx = x - cam.x*d - mid.x*(1-d) (js/works/custom/art.js), where
-// mid is roomMid (the camera centred on the room) and d is the item's depth. Keeping sx (and
-// sy) the same for the SAME camera when the room changes size needs
-//   x' = x + (newMid.x - oldMid.x) * (1 - d)   (the same for y),
-// which is the depth<1 sky translation of BGL-1: a depth-1 item does not move, a depth-0 item
-// moves with the room's centre, and a depth above 1 moves the other way. (The BGL-1 tear
-// property P2 compared the CENTRED camera of each size instead of the same camera; the
-// same-camera invariant above is the one the formula satisfies for every depth.)
-const VIEW_W = 480, VIEW_H = 270; // the game view (roomMid in js/works/custom/art.js)
-const midPx = (cols, rows) => ({ x: Math.max(0, (cols * TILE - VIEW_W) / 2), y: Math.max(0, (rows * TILE - VIEW_H) / 2) });
-// An item's effective depth, as the game reads it (raw depth, no parallax setting).
-export const itemDepth = it => (Number.isFinite(it.depth) ? it.depth : it.layer === 'sky' ? 0.2 : 1);
-
-function itemSize(it, sizeOf) {
-  if (!sizeOf) return null;
-  const s = sizeOf(it);
-  if (!s || !Number.isFinite(s.w) || !Number.isFinite(s.h)) return null;
-  const k = Math.max(0.05, Math.min(16, +it.scale || 1));
-  return { w: s.w * k, h: s.h * k };
-}
+// The resize maths is single-sourced in js/works/view/layer-fit.js (the backdrops lane's shared
+// geometry): translatedForResize moves an item by (newMid-oldMid)*(1-depth) so it draws at the
+// same screen spot for the same camera (BGL-1), anchoredForRoom folds/clamps it back inside the
+// new room with the same copies (BGL-4, BGL-8), and itemVisibleInRoom judges copies, not origins.
+// This module only supplies pixel sizes (cols*16) and, when no drawing size is known, the
+// origin fallback the pure tests use.
+export const itemDepth = it => rawDepth(it);
 
 // Where item `it` would sit in a newCols x newRows room, and whether any of it (or any repeat
 // copy) would still be inside: { x, y, visible, moved, reanchored }. Pure; `sizeOf(it)` may
-// give the drawing's natural {w, h} (the editor has the canvases); without it the old
-// origin-inside test applies to non-repeating items.
+// give the drawing's natural {w, h} (the editor has the canvases); without it the translation
+// still applies and repeat anchors fold by the shared effective spacing, with visibility by
+// origin (the old fallback for non-repeating items).
 export function sceneryItemSpot(it, oldCols, oldRows, newCols, newRows, sizeOf = null) {
-  const d = itemDepth(it), om = midPx(oldCols, oldRows), nm = midPx(newCols, newRows);
-  let x = it.x + (nm.x - om.x) * (1 - d), y = it.y + (nm.y - om.y) * (1 - d);
-  if (Number.isInteger(it.x)) x = Math.round(x);
-  if (Number.isInteger(it.y)) y = Math.round(y);
-  const rep = +it.repeat > 0 ? +it.repeat : 0;
-  let reanchored = false;
-  if (rep) { // the copies sit at x + k*repeat for every k: folding the origin into [0, repeat) keeps the same copies (BGL-4)
-    const nx = ((x % rep) + rep) % rep;
-    if (nx !== x) { x = nx; reanchored = true; }
+  const oldW = oldCols * TILE, oldH = oldRows * TILE, newW = newCols * TILE, newH = newRows * TILE;
+  const sz = sizeOf ? sizeOf(it) : null;
+  const imgW = sz && Number.isFinite(sz.w) && sz.w > 0 ? sz.w : 0;
+  const imgH = sz && Number.isFinite(sz.h) && sz.h > 0 ? sz.h : 0;
+  const translated = translatedForResize(it, oldW, oldH, newW, newH);
+  let placed, visible;
+  if (imgW && imgH) {
+    placed = anchoredForRoom(it, imgW, imgH, oldW, oldH, newW, newH);
+    visible = itemVisibleInRoom(placed, imgW, imgH, newW, newH);
+  } else {
+    placed = { ...translated };
+    const rx = effectiveRepeat(it.repeat), ry = effectiveRepeat(it.repeatY);
+    if (rx) placed.x = ((placed.x % rx) + rx) % rx; // same copies, anchor folded into the room's first spacing (BGL-4)
+    if (ry) placed.y = ((placed.y % ry) + ry) % ry;
+    visible = rx || ry ? placed.y < newH || placed.x < newW : !(placed.x >= newW || placed.y >= newH);
+    if (rx && !ry) visible = placed.y < newH;
+    if (ry && !rx) visible = placed.x < newW;
   }
-  const W = newCols * TILE, H = newRows * TILE, sz = itemSize(it, sizeOf);
-  let visible;
-  if (rep) {
-    const w = sz ? sz.w : 0;
-    const horiz = x < W || x - rep + w > 0; // a copy starts at x, the previous one a repeat to its left
-    const vert = sz ? (y < H && y + sz.h > 0) : y < H;
-    visible = horiz && vert;
-  } else if (sz) visible = x + sz.w > 0 && x < W && y + sz.h > 0 && y < H;
-  else visible = !(x >= W || y >= H);
-  return { x, y, visible, moved: x !== it.x || y !== it.y, reanchored };
+  return {
+    x: placed.x, y: placed.y, visible,
+    moved: placed.x !== it.x || placed.y !== it.y,
+    reanchored: placed.x !== translated.x || placed.y !== translated.y,
+  };
 }
 
 // What a resize would do to one room's art layers, without changing anything:

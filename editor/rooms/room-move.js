@@ -4,6 +4,7 @@
 
 import { remapRoomRefs } from '../shared/room-refs.js';
 import { normalizeDoor, checkDoor, CELL_W, CELL_H } from './door-drag.js';
+import { RECTS } from '../../js/works/world/layout.js';
 
 const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i);
 
@@ -71,6 +72,9 @@ export function renameRoomData(data, oldId, newId) {
   if (!data || !isObjRoom(data.rooms) || !data.rooms[oldId]) return { ok: false, why: 'Only your new rooms can be renamed.' };
   if (oldId === newId) return { ok: false, why: `${newId} is already this room's id.` };
   if (!ROOM_ID_RE.test(newId || '')) return { ok: false, why: 'A room id is a letter A, B or C and a number, like A9.' };
+  // A shipped room's id (RECTS) is taken even though it appears in no editor-data section:
+  // accepting it made the author refuse every later save (V1-rooms-world-1).
+  if (Object.hasOwn(RECTS, newId)) return { ok: false, why: `${newId} is already used by a room in the game.` };
   for (const section of ['rooms', 'overrides', 'scenery']) {
     if (isObjRoom(data[section]) && Object.hasOwn(data[section], newId))
       return { ok: false, why: `${newId} is already used by another room.` };
@@ -138,10 +142,49 @@ export function autoDoorOk(data, shipped, id, other, gridOf) {
   return checkDoor(cand, w, { others: [], inward: [inwardFor(linesA, rectsOf(id), side, w, cand), inwardFor(linesB, rectsOf(other), opp, w, cand)] }).ok;
 }
 
+// A brand-new room's default map of w x h screens (rock border and floor, air inside), as
+// createRoom draws it. Used to preview doors for a rect that does not exist yet.
+export function defaultRoomLines(w, h) {
+  const cols = w * CELL_W, rows = h * CELL_H;
+  return Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => (r === 0 || c === 0 || c === cols - 1 || r >= rows - 2) ? '#' : '.').join(''));
+}
+
+// Which doors would the build accept for a hypothetical room with rect [x, y, w, h] on map
+// `world`? Returns { linked: [ids], refused: [ids] } using the same gate autoDoorOk applies
+// on placement (checkDoor on both rooms' tiles; the hypothetical room's tiles are the
+// default new-room map). This is the placement preview's single source (V1-rooms-world-6):
+// the world-map label must promise exactly the doors createRoom will make. `gridOf(roomId)`
+// gives an existing room's tile lines; without it (or null lines) doors are assumed accepted.
+export function doorsForRect(data, shipped, world, rect, gridOf = null) {
+  const linked = [], refused = [];
+  if (!rect || rect.length < 4) return { linked, refused };
+  const rectsOf = i => (data.rooms[i] ? data.rooms[i].rects : shipped[i]) || [];
+  const ids = [...Object.keys(shipped || {}).filter(i => !(data.rooms || {})[i]), ...Object.keys(data.rooms || {})]
+    .filter(o => worldOfRoomId(data, o) === world);
+  const mine = defaultRoomLines(Math.max(1, rect[2]), Math.max(1, rect[3]));
+  for (const other of ids) {
+    const w = wallBetween([rect], rectsOf(other));
+    if (!w) continue;
+    let ok = true;
+    if (gridOf) {
+      const linesB = gridOf(other);
+      if (linesB) {
+        const cand = normalizeDoor({}, w);
+        const side = w.orient === 'V' ? (w.aLeft ? 'R' : 'L') : (w.aTop ? 'B' : 'T');
+        const opp = { L: 'R', R: 'L', T: 'B', B: 'T' }[side];
+        ok = checkDoor(cand, w, { others: [], inward: [inwardFor(mine, [rect], side, w, cand), inwardFor(linesB, rectsOf(other), opp, w, cand)] }).ok;
+      }
+    }
+    (ok ? linked : refused).push(other);
+  }
+  return { linked, refused };
+}
+
 // Moves room `id` (changes `data`). Its map, enemies, items and art layers move with it; they are
 // stored inside the room. Doors to rooms it no longer touches are removed. A door whose wall
-// changed starts again at the default place on the new wall (its size and shutter are kept). With
-// no door left, one is added to every room it now touches, as for a new room (BEG-4).
+// changed starts again at the default place on the new wall (its size and shutter are kept). A
+// door is also added to every room it now touches that has none yet, as for a new room (BEG-4,
+// V1-rooms-world-3: keeping one door must not stop a new neighbour getting its door).
 // Returns { ok, why } or { ok: true, dropped: [ids], kept: [ids], added: id | null,
 //   addedAll: [ids], refused: [ids] } (added is the first of addedAll, kept for existing
 //   callers; refused lists neighbours a door was not auto-added to because the build would
@@ -171,11 +214,14 @@ export function moveRoom(data, shipped, id, x, y, opts = {}) {
     return true;
   });
   let addedAll = [], refused = [];
-  if (!kept.length) {
-    // A door to every room the moved room now shares a wall with (BEG-4), gated by the one
-    // door rule when the caller can supply both rooms' tiles (opts.gridOf).
+  {
+    // A door to every room the moved room now shares a wall with that has none yet (BEG-4) —
+    // whether or not another door was kept (V1-rooms-world-3) — gated by the one door rule
+    // when the caller can supply both rooms' tiles (opts.gridOf).
+    const linked = new Set(kept);
     const touching = ids.filter(o => o !== id && wallBetween(rectsOf(id), rectsOf(o)));
     for (const to of touching) {
+      if (linked.has(to)) continue;
       if (opts.gridOf && !autoDoorOk(data, shipped, id, to, opts.gridOf)) { refused.push(to); continue; }
       addedAll.push(to);
       data.doors.push([id, to, {}]);

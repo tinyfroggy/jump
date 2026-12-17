@@ -67,12 +67,14 @@ export const itemLabel = id => id === 'hook' ? HOOK_LABEL : GUN_LABELS[id] || (M
 // map. Rooms of other maps used to be mixed into the main graph and reported unreachable.
 export function worldFromGame({ rooms = ROOMS, doorTable = DOOR_TABLE, rects = RECTS, world: worldId = 'main', start = null, finalRoom = null } = {}) {
   const inWorld = Object.entries(rooms).filter(([, def]) => def && def.map && (def.world || 'main') === worldId);
-  const startId = start && rooms[start] ? start
-    : worldId !== 'main' && WORLDS[worldId] && inWorld.some(([id]) => id === WORLDS[worldId].start) ? WORLDS[worldId].start
+  const idsHere = new Set(inWorld.map(([id]) => id));
+  // An explicit start counts only inside the requested map (V1-rooms-world-5): a start from
+  // another map is not in this model at all, so the walk would reach nothing.
+  const startId = start && idsHere.has(start) ? start
+    : worldId !== 'main' && WORLDS[worldId] && idsHere.has(WORLDS[worldId].start) ? WORLDS[worldId].start
     : (inWorld.find(([, def]) => def.start === true) || [])[0]
     || (worldId === 'main' && rooms[START_ROOM] ? START_ROOM : (inWorld[0] || [])[0]);
   const world = { id: worldId, world: worldId, start: startId, finalRoom: null, rooms: {} };
-  const idsHere = new Set(inWorld.map(([id]) => id));
   for (const [id, def] of inWorld) {
     const params = def.params || {}, used = {}, pickups = [], levers = [], links = [];
     const param = ch => { const k = (used[ch] = (used[ch] || 0) + 1) - 1; const list = params[ch]; return list ? list[k] : undefined; };
