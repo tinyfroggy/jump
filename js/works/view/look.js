@@ -60,7 +60,7 @@ function likeWallImage(id) {
         g.drawImage(st.span, 0, BRIDGE_Y);
       } else img = st.wall;
     }
-  } catch { img = null; }
+  } catch (e) { console.warn('borrowed wall bake failed for', id, e); img = null; }
   if (likeWallCache.size >= 4) likeWallCache.delete(likeWallCache.keys().next().value);
   likeWallCache.set(key, img);
   return img;
