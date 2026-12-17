@@ -11,7 +11,9 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { RECTS, CW, CH, SOLID_TILE_SET } from '../../js/works/world/layout.js';
 import { resizeMap, resizeRoom, resizeWhy, outsideScenery, resizeImpact } from '../../editor/rooms/room-resize.js';
-import { moveRoom, renameRoomData, deleteRoomsData } from '../../editor/rooms/room-move.js';
+import { moveRoom, renameRoomData, deleteRoomsData, doorsForRect } from '../../editor/rooms/room-move.js';
+import { anchoredForRoom } from '../../js/works/view/layer-fit.js';
+import { sceneryItemSpot } from '../../editor/rooms/room-resize.js';
 import { remapRoomRefs } from '../../editor/shared/room-refs.js';
 import { duplicateRoomData, nextRoomId } from '../../editor/rooms/room-duplicate.js';
 import { buildTemplate, preserveTemplateObligations } from '../../editor/rooms/room-templates.js';
@@ -353,4 +355,102 @@ test('rooms-world: the progress model judges one map at a time (RDA-7)', () => {
   const goalLess = worldFromGame({ rooms: { ...rooms, A10: room('A10', { world: 'my-map' }) }, doorTable, rects, world: 'my-map' });
   assert.equal(goalLess.finalRoom, null);
   assert.equal(finishCheck(goalLess).finishable, null);
+});
+
+// --- wave 3 (v1 verification findings) -----------------------------------------------------------
+test('wave3: rename and duplicate refuse shipped ids, and nextRoomId skips them (V1-1)', () => {
+  const data = {
+    ...EMPTY,
+    rooms: { A9: { name: 'Mine', rects: [[30, 30, 1, 1]], map: blank(), params: {} } },
+    doors: [], scenery: {}, overrides: {},
+  };
+  const before = structuredClone(data);
+  const rr = renameRoomData(data, 'A9', 'A1');
+  assert.equal(rr.ok, false);
+  assert.match(rr.why, /already used by a room in the game/);
+  assert.deepEqual(data, before, 'a refused rename changes nothing');
+  const dr = duplicateRoomData(data, 'A9', 'B1', { x: 31, y: 30 });
+  assert.equal(dr.ok, false);
+  assert.match(dr.why, /already used by a room in the game/);
+  assert.equal(data.rooms.B1, undefined);
+  assert.notEqual(nextRoomId(EMPTY, 'A'), 'A1', 'the offered suggestion is never a shipped id');
+  assert.ok(!RECTS[nextRoomId(EMPTY, 'A')], 'and is free in the game rects');
+});
+
+test('wave3: duplicating a start room strips P (and F into the main map); shape is kept (V1-2, V1-4)', () => {
+  const data = {
+    ...EMPTY,
+    rooms: {
+      A9: {
+        name: 'Start', rects: [[1, 1, 2, 1], [1, 2, 1, 1]], world: 'my-map', start: true, worldName: 'My Map',
+        map: blank(2, 2, [{ c: 3, r: 15, ch: 'P' }, { c: 40, r: 20, ch: 'F' }]), params: {},
+      },
+    },
+    doors: [], scenery: {}, overrides: {},
+  };
+  const same = duplicateRoomData(data, 'A9', 'A11', { x: 5, y: 5, world: 'my-map' });
+  assert.ok(same.ok, same.why);
+  assert.equal([...data.rooms.A11.map.join('')].filter(c => c === 'P').length, 0, 'no P in the copy');
+  assert.equal([...data.rooms.A11.map.join('')].filter(c => c === 'F').length, 1, 'F is legal on a separate map and stays');
+  assert.deepEqual(data.rooms.A11.rects, [[5, 5, 2, 1], [5, 6, 1, 1]], 'the L shape is kept, shifted whole');
+  const main = duplicateRoomData(data, 'A9', 'A12', { x: 30, y: 30, world: 'main' });
+  assert.ok(main.ok, main.why);
+  assert.equal([...data.rooms.A12.map.join('')].filter(c => c === 'F').length, 0, 'no F in a main-map copy');
+  assert.equal(data.rooms.A12.world, undefined);
+});
+
+test('wave3: moving a room that keeps a door still doors newly-touched neighbours (V1-3)', () => {
+  const data = {
+    ...EMPTY,
+    rooms: {
+      A9: { name: 'mover', rects: [[30, 30, 2, 1]], map: blank(2, 1), params: {} },
+      A10: { name: 'south', rects: [[30, 31, 2, 1]], map: blank(2, 1), params: {} },
+      A11: { name: 'east', rects: [[33, 30, 1, 1]], map: blank(), params: {} },
+    },
+    doors: [['A9', 'A10', {}]], scenery: {}, overrides: {},
+  };
+  const r = moveRoom(data, {}, 'A9', 31, 30);
+  assert.ok(r.ok, r.why);
+  assert.deepEqual(r.kept, ['A10']);
+  assert.deepEqual(r.addedAll, ['A11'], 'the newly-touched east neighbour gets its door even though one was kept');
+  assert.ok(data.doors.some(d => d[0] === 'A9' && d[1] === 'A11'));
+  assert.equal(data.doors.filter(d => (d[0] === 'A9' && d[1] === 'A10') || (d[0] === 'A10' && d[1] === 'A9')).length, 1, 'no duplicate door to the kept neighbour');
+});
+
+test('wave3: worldFromGame explicit start must belong to the requested map (V1-5)', () => {
+  const rooms = {
+    A1: { name: 'A1', map: blank(), params: {} },
+    A9: { name: 'A9', map: blank(1, 1, [{ c: 3, r: 15, ch: 'P' }]), world: 'm1', start: true, params: {} },
+  };
+  const w = worldFromGame({ rooms, doorTable: {}, rects: { A1: [[0, 0, 1, 1]], A9: [[1, 1, 1, 1]] }, world: 'm1', start: 'A1' });
+  assert.ok(w.rooms[w.start], `model start ${w.start} is a room of this map`);
+  assert.equal(w.start, 'A9', 'falls back to the map\'s own start room');
+});
+
+test('wave3: doorsForRect previews exactly the gated doors placement will make (V1-6)', () => {
+  const thick = [];
+  for (let c = 1; c <= 10; c++) for (const r of [12, 13, 14]) thick.push({ c, r, ch: '#' });
+  const data = {
+    ...EMPTY,
+    rooms: {
+      B9: { name: 'thick', rects: [[2, 0, 1, 1]], map: blank(1, 1, thick), params: {}, world: 'm1' },
+      B10: { name: 'open', rects: [[0, 2, 1, 1]], map: blank(), params: {}, world: 'm1' },
+    },
+    doors: [], scenery: {}, overrides: {},
+  };
+  const gridOf = id => data.rooms[id]?.map;
+  // Rect at (1,0) touches B9 on its right (10-deep rock: refused); rect at (0,1) touches B10 below (open: linked).
+  assert.deepEqual(doorsForRect(data, {}, 'm1', [1, 0, 1, 1], gridOf), { linked: [], refused: ['B9'] });
+  assert.deepEqual(doorsForRect(data, {}, 'm1', [0, 1, 1, 1], gridOf), { linked: ['B10'], refused: [] });
+  assert.deepEqual(doorsForRect(data, {}, 'm1', [9, 9, 1, 1], gridOf), { linked: [], refused: [] }, 'no neighbour, no promise');
+});
+
+test('wave3: resize item spots come from the shared layer-fit anchoring', () => {
+  const it = { art: 'pic', layer: 'sky', x: 690, y: 10, depth: 0 };
+  const sizeOf = () => ({ w: 20, h: 10 });
+  const spot = sceneryItemSpot(it, 2 * CW, CH, CW, CH, sizeOf);
+  const anchored = anchoredForRoom(it, 20, 10, 2 * CW * 16, CH * 16, CW * 16, CH * 16);
+  assert.equal(spot.x, anchored.x, 'same translated+anchored x as layer-fit');
+  assert.equal(spot.y, anchored.y);
+  assert.ok(spot.visible);
 });

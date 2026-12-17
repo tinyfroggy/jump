@@ -18,7 +18,7 @@ import { LIKE } from '../../js/works/custom/custom.js';
 import { isHexColour } from '../../js/works/custom/drawing-check.js';
 import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds, clampScreens, screenSize, thumbHash } from './room-preview.js';
 import { startIcons, infoTip, icon as uiIcon } from '../shared/icons.js';
-import { wallBetween, moveRoom, whyNotHere, shiftedRects, deleteRoomData, deleteRoomsData, renameRoomData } from './room-move.js';
+import { wallBetween, moveRoom, whyNotHere, shiftedRects, deleteRoomData, deleteRoomsData, renameRoomData, doorsForRect } from './room-move.js';
 import { duplicateRoomData, nextRoomId } from './room-duplicate.js';
 import { setOverrideMap, roomDataSnapshot, roomContentDirty } from './room-edits.js';
 import { COLLAPSED_GROUPS_KEY, brushFootprint, filterBrushGroups, glyphSpriteName, parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel } from './brush-palette.js';
@@ -2893,6 +2893,7 @@ async function boot() {
     placing: () => placing,
     canPlace: (x, y, w, h) => canPlace(x, y, w, h),
     neighboursAt: (x, y, w, h) => neighboursAt(x, y, w, h),
+    placeDoors: (x, y, w, h) => doorsForRect(data, RECTS, curWorld(), [x, y, w, h], rid => gridLinesOf(rid)),
     whyNotHere: (id, x, y) => whyNotHere(data, RECTS, id, x, y),
     shiftedRects: (rects, x, y) => shiftedRects(rects, x, y),
     onOpen: id => openRoom(id),
