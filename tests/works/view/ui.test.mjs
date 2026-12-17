@@ -106,7 +106,10 @@ test('ui: title 1v1 lists every target as pictures, turns its page, and back ret
   go(m, s.world, a, 'back');
   assert.equal(m.screen, 'title');
   assert.equal(labels(m, s.world, a)[m.cursor], '1v1');
-  go(m, s.world, a, 'confirm', 'right', 'right', 'confirm'); // Counterweight -> Registrar -> Weighmaster
+  go(m, s.world, a, 'confirm');
+  for (let i = 0; i < roster.indexOf('The Weighmaster'); i++) go(m, s.world, a, 'right');
+  assert.equal(roster[m.cursor], 'The Weighmaster');
+  go(m, s.world, a, 'confirm');
   assert.equal(m.open, false, 'choosing a target closes the title to start the 1v1');
   assert.deepEqual(a.calls, ['showMe:boss:weighmaster']);
 });
