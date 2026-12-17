@@ -28,18 +28,20 @@ async function fetchGens() {
     return j && j.ok && j.gens && typeof j.gens === 'object' ? j.gens : null;
   } catch { return null; }
 }
+let lastLoadedData = null;
 export async function loadData() {
+  const done = d => { lastLoadedData = clone(d); return d; };
   const importData = async () => {
     const m = await import(`../../js/works/custom-data.js?t=${Date.now()}`);
-    return { ...EMPTY(), ...clone(m.default || {}) };
+    return done({ ...EMPTY(), ...clone(m.default || {}) });
   };
   if (!(await serverUp())) { lastGens = null; return importData(); }
   for (let tries = 0; tries < 4; tries++) {
     const before = await fetchGens();
     const data = await importData();
     const after = before && await fetchGens();
-    if (before && after && JSON.stringify(before) === JSON.stringify(after)) { lastGens = before; return data; }
-    if (!before) { lastGens = null; return data; }
+    if (before && after && JSON.stringify(before) === JSON.stringify(after)) { lastGens = before; return done(data); }
+    if (!before) { lastGens = null; return done(data); }
   }
   lastGens = null; // saves kept landing in between: no generations, the server's history applies
   return importData();
@@ -134,11 +136,24 @@ function editorName(editor) {
 // BEG-7: a save that cannot reach the server is not lost — keep the attempted work as a
 // browser-local History copy ("Kept here — not saved") so it can be looked at, downloaded or
 // put back even if this page is closed before the server returns.
+// V1-PER-2: the backup must not depend on reaching the (dead) server: when loadData's
+// cache-busted import fails, merge over the last data this page successfully loaded, and
+// failing that keep the attempted sections alone (History normalizes partial data) —
+// never throw the attempted work away with only a console line.
+export function backupData(sections, loaded) {
+  return loaded ? { ...clone(loaded), ...clone(sections) } : clone(sections);
+}
 async function keepLocalBackup(sections, editor) {
+  let loaded = null;
+  try { loaded = await loadData(); } catch { loaded = lastLoadedData; }
   try {
-    const cur = await loadData();
-    await recordSnapshot({ ...cur, ...clone(sections) }, editorName(editor), { label: 'Kept here — not saved (server stopped)' });
-  } catch (e) { console.warn('local backup of an unsaved save failed', e); }
+    await recordSnapshot(backupData(sections, loaded), editorName(editor), { label: 'Kept here — not saved (server stopped)' });
+  } catch (e) {
+    console.warn('local backup of an unsaved save failed', e);
+    if (typeof document !== 'undefined') {
+      try { toast('Your work is safe in this editor, but the local backup copy could not be kept. Use Export JSON to keep a copy before closing.', 9000); } catch { /* no toast here */ }
+    }
+  }
 }
 export async function saveSections(sections, { check = false, editor = null, base = null, renames = null, renamedBlocks = null, recreated = null, gens = null } = {}) {
   if (!(await serverUp())) {

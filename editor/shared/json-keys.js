@@ -4,8 +4,10 @@
 //
 // Pure text in, messages out. Used by the share-file parser (editor/shared/share.js), the
 // dev server (tools/serve.mjs, dynamically imported there like save-merge.js) and the
-// merge-editor-data CLI. The scan stops descending past 50 levels: editor data nests a
-// handful, and the shape gates refuse anything deeper anyway.
+// merge-editor-data CLI. Depth (V1-PER-4): the scan descends 200 levels — beyond every
+// shape gate that can accept a file (the dev server's dataTooDeep limit is 100, the share
+// validator's is 30), so nothing a gate lets through can hide a duplicate past the scan;
+// anything deeper is refused by those gates anyway.
 
 export function duplicateJsonKeys(text) {
   const out = [];
@@ -27,7 +29,7 @@ export function duplicateJsonKeys(text) {
     try { return JSON.parse(raw); } catch { return raw.slice(1, -1); }
   };
   const parseValue = (path, depth) => {
-    if (depth > 50) return;
+    if (depth > 200) return; // past every accepting gate's depth limit (see header)
     skipWs();
     const c = text[i];
     if (c === '{') {

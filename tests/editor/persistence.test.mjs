@@ -98,3 +98,20 @@ test('PER-5: a History restore is planned as a merged save over the newest data 
   assert.ok(merged.sections.sprites.late, 'work saved meanwhile survives the restore merge (not wiped)');
   assert.equal(merged.sections.sprites.tree.palette.a, '#111111', 'the restored copy wins the entry it meant to put back');
 });
+
+test('V1-PER-4: duplicate keys are found at depths the save gate allows (scanner cap >= gate depth)', async () => {
+  const { duplicateJsonKeys } = await import('../../editor/shared/json-keys.js');
+  const nest = (inner, n) => { let s = inner; for (let i = 0; i < n; i++) s = `{"n":${s}}`; return s; };
+  assert.equal(duplicateJsonKeys(nest('{"dup":1,"dup":2}', 60)).length, 1, 'duplicate ~60 deep (inside the shape gate\'s depth-100 allowance) must be found');
+  assert.equal(duplicateJsonKeys(nest('{"dup":1,"dup":2}', 120)).length, 1, 'duplicate ~120 deep must be found (the gate refuses beyond ~100 anyway)');
+});
+
+test('V1-PER-2: the server-down local backup merges over the last loaded data, and keeps sections when nothing loaded', async () => {
+  const { backupData } = await import('../../editor/shared/common.js');
+  const sections = { foes: { '1': { name: 'Serverdown Bug' } } };
+  const loaded = { version: 1, rooms: { A9: { name: 'Keep' } }, overrides: {}, doors: [], foes: { '1': { name: 'Old' } }, sprites: { tree: { v: 1 } }, scenery: {}, blocks: {}, reskins: {} };
+  assert.deepEqual(backupData(sections, loaded).foes, sections.foes, 'attempted sections win over the last loaded data');
+  assert.deepEqual(backupData(sections, loaded).sprites, loaded.sprites, 'other sections survive from the last loaded data');
+  assert.deepEqual(backupData(sections, null), sections, 'no loaded data (server dead at boot): the attempted sections alone are kept, not thrown away');
+  assert.deepEqual(backupData(sections, undefined), sections);
+});
