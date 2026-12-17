@@ -168,6 +168,7 @@ test('tools QA4: check runs room-ids from the tested commit, not the working tre
     mkdirSync(join(repo, 'tests'), { recursive: true });
     cpSync(join(ROOT, 'tools/check.mjs'), join(repo, 'tools/check.mjs'));
     cpSync(join(ROOT, 'tools/git-env.mjs'), join(repo, 'tools/git-env.mjs')); // check.mjs's own helper
+    cpSync(join(ROOT, 'tools/worktree-admin.mjs'), join(repo, 'tools/worktree-admin.mjs'));
     cpSync(join(ROOT, 'tools/works/personal.mjs'), join(repo, 'tools/works/personal.mjs'));
     writeFileSync(join(repo, 'tools/works/room-ids.mjs'), 'console.log("COMMITTED-ROOMIDS"); process.exit(5);\n');
     writeFileSync(join(repo, 'tools/works/door-audit.mjs'), '');
@@ -217,6 +218,7 @@ test('tools QA4: check validates TMPDIR first and bounds a black-holed origin fe
     mkdirSync(join(repo, 'tests'), { recursive: true });
     cpSync(join(ROOT, 'tools/check.mjs'), join(repo, 'tools/check.mjs'));
     cpSync(join(ROOT, 'tools/git-env.mjs'), join(repo, 'tools/git-env.mjs'));
+    cpSync(join(ROOT, 'tools/worktree-admin.mjs'), join(repo, 'tools/worktree-admin.mjs'));
     cpSync(join(ROOT, 'tools/works/personal.mjs'), join(repo, 'tools/works/personal.mjs'));
     writeFileSync(join(repo, 'tools/works/room-ids.mjs'), 'process.exit(0);\n');
     writeFileSync(join(repo, 'tools/works/door-audit.mjs'), '');

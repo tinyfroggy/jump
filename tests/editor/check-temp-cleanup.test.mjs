@@ -1,9 +1,10 @@
 // R-ART-22: tools/check.mjs makes its jump-check-* temporary directory before the PR probe and the
 // origin/main fetch. An early exit there (a PR that is not open, a signal during the fetch) used
 // to leave that directory behind in the user's temp folder on every such run.
+// Round 8 (R-ART-27): the same for a signal during the PR probe itself.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -82,3 +83,43 @@ test('R-ART-22: a signal during the origin/main fetch removes the temporary dire
     assert.deepEqual(leftovers(tmp), [], 'no jump-check-* directory is left behind');
   } finally { rmSync(base, { recursive: true, force: true }); }
 });
+
+// R-ART-27 / R-DEVX-32 / R-GAMEPLAY-17: a signal while the PR probe (`gh pr view`) is still
+// running exits at once, stops gh, and removes the temporary directory.
+for (const [sig, want] of [['SIGTERM', 143], ['SIGINT', 130]]) {
+  test(`R-ART-27: ${sig} during a slow gh pr view removes the temporary directory and stops gh`, { timeout: 120000 }, async () => {
+    const base = mkdtempSync(join(tmpdir(), 'jump-r27-gh-'));
+    try {
+      const tmp = join(base, 'tmp'); mkdirSync(tmp);
+      const bin = join(base, 'bin'); mkdirSync(bin);
+      const marker = join(base, 'gh-started');
+      writeFileSync(join(bin, 'gh'), `#!/bin/sh\necho $$ > '${marker}.pid'\ntouch '${marker}'\nexec sleep 30\n`);
+      chmodSync(join(bin, 'gh'), 0o755);
+      const child = spawn(process.execPath, [CHECK, '--pr', '999999999'], {
+        cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp, TEMP: tmp, TMP: tmp },
+      });
+      let out = '';
+      child.stdout.on('data', d => { out += d; });
+      child.stderr.on('data', d => { out += d; });
+      const exited = new Promise(r => child.once('exit', (code, signal) => r({ code, signal })));
+      const deadline = Date.now() + 60000;
+      while (!existsSync(marker) && child.exitCode === null && Date.now() < deadline) await new Promise(r => setTimeout(r, 50));
+      assert.ok(existsSync(marker), `the check reached the PR probe:\n${out}`);
+      assert.equal(leftovers(tmp).length, 1, 'the temporary directory exists during the probe');
+      const t0 = Date.now();
+      child.kill(sig);
+      const { code } = await exited;
+      assert.equal(code, want, `the check exits ${want} on ${sig}:\n${out}`);
+      assert.ok(Date.now() - t0 < 15000, 'it does not wait for gh to finish');
+      assert.deepEqual(leftovers(tmp), [], 'no jump-check-* directory is left behind');
+      const pid = Number(readFileSync(`${marker}.pid`, 'utf8'));
+      let alive = true;
+      for (let k = 0; k < 100 && alive; k++) {
+        try { process.kill(pid, 0); await new Promise(r => setTimeout(r, 50)); } catch { alive = false; }
+      }
+      if (alive) { try { process.kill(pid, 'SIGKILL'); } catch { /* raced */ } }
+      assert.equal(alive, false, 'gh was stopped with the check');
+    } finally { rmSync(base, { recursive: true, force: true }); }
+  });
+}

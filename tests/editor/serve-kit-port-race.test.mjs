@@ -4,7 +4,7 @@
 // helper must retry on a fresh port until /__dev/ping answers.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -112,4 +112,26 @@ test('serve-kit: an output mode the helper cannot read is refused, so a foreign 
     assert.match(result.message, /stdio must be 'pipe' or 'ignore'/);
   }
   assert.equal(picks, 0, 'refused before any port is picked or server spawned');
+});
+
+test('serve-kit: a child that never becomes ready is stopped before up:false is returned (R-ART-28)', { timeout: 60000 }, async () => {
+  // A stand-in dev server that listens and answers the ping, but never prints the startup line.
+  const dir = mkdtempSync(join(tmpdir(), 'jump-serve-kit-unready-'));
+  mkdirSync(join(dir, 'tools'));
+  writeFileSync(join(dir, 'tools/serve.mjs'), `import { createServer } from 'node:http';
+const port = Number(process.env.PORT);
+createServer((q, r) => r.end('ok')).listen(port, '127.0.0.1', () => console.log('Listening on http://127.0.0.1:' + port));
+`);
+  let started = null;
+  try {
+    started = await startServe({ cwd: dir, attempts: 1, readyTries: 3, pingTimeoutMs: 150 });
+    assert.equal(started.up, false, 'never ready');
+    assert.ok(started.srv.exitCode !== null || started.srv.signalCode !== null, 'the child was stopped before the helper returned');
+    let refused = false;
+    try { await get(started.port, '/__dev/ping'); } catch { refused = true; }
+    assert.ok(refused, 'nothing listens on its port any more');
+  } finally {
+    if (started && started.srv && started.srv.exitCode === null && started.srv.signalCode === null) started.srv.kill('SIGKILL');
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -545,3 +545,99 @@ test('R-PLAY-18: the reference check reads regex tokens in parser context (for a
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// Round 8 (R-ART-25, R-DEVX-29, R-GAMEPLAY-16): `await`/`yield` context in concise async arrow
+// bodies, module top-level code and methods with private/string/number/computed names;
+// `export default /re/`; and every line terminator after an arrow block or ending a line comment.
+const R8_REGEX = [
+  ['module top-level await', "import x from 'y';\nconst a = await /zzHide/.test(x);\n"],
+  ['concise async arrow, after an operator', 'const f = async () => 1 + await /zzHide/.test(x);'],
+  ['concise async arrow, in a template', 'const f = async () => `${await /zzHide/}`;'],
+  ['concise async arrow with a parameter list', 'const f = async (x) => x + await /zzHide/;'],
+  ['concise async arrow with a bare parameter', 'const f = async x => x + await /zzHide/;'],
+  ['concise async arrow, in parens', 'const f = async () => (await /zzHide/);'],
+  ['concise async arrow, in an array', 'const f = async () => [await /zzHide/];'],
+  ['concise async arrow, in a ternary', 'const f = async () => c ? await /zzHide/ : 0;'],
+  ['private async method', 'class A { async #m(){ await /zzHide/.test(s); } }'],
+  ['private generator method', 'class A { *#g(){ yield /zzHide/.test(s); } }'],
+  ['static async private method', 'class A { static async #m(){ await /zzHide/.test(s); } }'],
+  ['async private method after a field', 'class A { x = 1; async #m(){ await /zzHide/.test(s); } }'],
+  ['computed async method', 'class A { async [k](){ await /zzHide/.test(s); } }'],
+  ['string-named async method', 'class A { async "x"(){ await /zzHide/.test(s); } }'],
+  ['number-named async method', 'class A { async 0(){ await /zzHide/.test(s); } }'],
+  ['string-named async object method', "const o = { async 'm'(){ await /zzHide/.test(x); } };"],
+  ['computed generator object method', 'const o = { *[m](){ yield /zzHide/; } };'],
+  ['string-named generator method', 'class A { *"m"(){ yield /zzHide/; } }'],
+  ['number-named async object method', 'const o = { async 1(){ await /zzHide/ } };'],
+  ['async generator with a computed name', 'class A { async *[Symbol.iterator](){ yield /zzHide/; await /zzHide/; } }'],
+  ['export default regex', 'export default /zzHide/;\n'],
+  ['arrow block, then CR', 'const f = () => {}\r/zzHide/.test(x);'],
+  ['arrow block, then U+2028', 'const f = () => {}\u2028/zzHide/.test(x);'],
+  ['arrow block, then U+2029', 'const f = () => {}\u2029/zzHide/.test(x);'],
+  ['line comment ended by U+2028', 'const f = () => {} // c\u2028/zzHide/.test(x);'],
+  ['generator, a concise arrow ended by a new line', 'function* g(){ const f = () => 1\n yield /zzHide/.test(s); }'],
+  ['async function, a concise arrow ended by a comma', 'async function g(){ const f = () => 1, h = await /zzHide/; }'],
+];
+// Module-only sources (V8's `new Function` reads scripts), and the cases Node's bundled Acorn cannot
+// parse at all (`yield /re/` in a generator *method*; V8 parses them), checked by V8 instead.
+const R8_MODULE = new Set(['module top-level await', 'export default regex']);
+const R8_ACORN_GAP = new Set(['private generator method', 'computed generator object method', 'string-named generator method', 'async generator with a computed name']);
+const R8_DIVISION = [
+  ['sloppy await variable', 'var await = 4; var q = await / zzKeep / 2;'],
+  ['concise non-async arrow in a script', 'function f(){ var await = 1; const g = () => await / zzKeep; }'],
+  ['concise async arrow ended by a comma', 'function f(){ var await = 1; const g = async () => 1, q = await / zzKeep; }'],
+  ['concise async arrow ended by a ternary colon', 'function f(){ var await = 1; const g = c ? async () => 1 : await / zzKeep; }'],
+  ['concise async arrow ended by its call paren', 'function f(){ var await = 1; h(async () => 1); return await / zzKeep; }'],
+  ['string key, not a method', "const o = { 'a': x / zzKeep / 2 };"],
+  ['computed field', 'class A { [k] = x / zzKeep / 2; }'],
+  ['private field', 'class A { #x = a / zzKeep / 2; }'],
+  ['dynamic import keeps a script a script', "var await = 2; import('x'); var q = await / zzKeep;"],
+  ['default property', 'const q = x.default / zzKeep / 2;'],
+];
+
+test('R-ART-25 / R-DEVX-29 / R-GAMEPLAY-16: regex after await/yield in arrow bodies, module code and any method name; export default and all line terminators', () => {
+  for (const [label, src] of R8_REGEX) {
+    if (!R8_MODULE.has(label)) assert.doesNotThrow(() => new Function(src), `${label}: the fixture is a valid script`);
+    const { code } = scanJs(src);
+    assert.equal(code.length, src.length, `${label}: length preserved`);
+    assert.ok(!code.includes('zzHide'), `${label}: regex body blanked: ${JSON.stringify(code)}`);
+  }
+  for (const [label, src] of R8_DIVISION) {
+    assert.doesNotThrow(() => new Function(src), `${label}: the fixture is a valid script`);
+    assert.ok(scanJs(src).code.includes('zzKeep'), `${label}: still division`);
+  }
+  // A module without import/export is ambiguous; the caller can say which it is.
+  assert.ok(!scanJs('const a = await /zzHide/.test(x);', { module: true }).code.includes('zzHide'), 'module: top-level await regex');
+  assert.ok(scanJs('var await = 4; var q = await / zzKeep;', { module: false }).code.includes('zzKeep'), 'script: await divides');
+  // The guard plants: a dead import used only in such a regex is reported.
+  const plants = [
+    "import { readFileSync as zzDead } from 'node:fs';\nclass P { async #m() { await /zzDead/.test('x'); } }\nexport { P };\n",
+    "import { readFileSync as zzDead } from 'node:fs';\nexport const f = async () => 1 + await /zzDead/.test('x');\n",
+    "import { readFileSync as zzDead } from 'node:fs';\nexport const a = await /zzDead/.test('x');\n",
+    "import { readFileSync as zzDead } from 'node:fs';\nexport default /zzDead/;\n",
+  ];
+  for (const p of plants) assert.deepEqual(unusedImports(p), ['unused import zzDead from node:fs'], p);
+});
+
+test('R-ART-25 / R-DEVX-29 / R-GAMEPLAY-16: the round-8 cases agree with the full-parse reference', { timeout: 60000 }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-js-scan-r8-'));
+  try {
+    mkdirSync(join(dir, 'tests/support'), { recursive: true });
+    copyFileSync(join(ROOT, 'tests/support/js-scan.mjs'), join(dir, 'tests/support/js-scan.mjs'));
+    const all = [...R8_REGEX.filter(([label]) => !R8_ACORN_GAP.has(label)), ...R8_DIVISION];
+    all.forEach(([, src], k) => writeFileSync(join(dir, `case${k}.js`), src));
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    execFileSync('git', ['add', '.'], { cwd: dir });
+    const res = spawnSync(process.execPath, [
+      '--expose-internals', '--input-type=module', '-e',
+      `const report = await (${referenceScanChild.toString()})(); console.log(JSON.stringify(report));`,
+    ], { env: { ...process.env, JS_SCAN_ROOT: dir }, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+    assert.equal(res.status, 0, `reference scan child failed: ${res.stderr || res.stdout}`);
+    const report = JSON.parse(res.stdout.trim());
+    assert.equal(report.error, undefined, report.error);
+    assert.equal(report.files, all.length + 1, 'scanned js-scan.mjs and every case');
+    assert.deepEqual(report.problems, [], `reference and scanner disagree:\n${report.problems.join('\n')}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

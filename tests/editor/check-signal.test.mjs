@@ -178,3 +178,111 @@ exec "$REAL_GIT" "$@"
     assert.deepEqual(readdirSync(childTmp).filter(n => n.startsWith('jump-signal-')), [], 'QA2 removed its private TMPDIR');
   } finally { rmSync(base, { recursive: true, force: true }); }
 });
+
+// R-ART-26: a check killed while `git worktree add` is initializing leaves a locked admin entry
+// with an empty commondir. git's own remove/unlock fail on it and prune skips it, and from then on
+// every `git worktree` command in the repository exits 128.
+function tinyRepo(base) {
+  const repo = join(base, 'repo');
+  mkdirSync(repo);
+  const git = (...args) => spawnSync('git', ['-C', repo, ...args], {
+    encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+  });
+  for (const args of [['init', '-q', '-b', 'topic'], ['config', 'user.email', 'test@example.invalid'],
+    ['config', 'user.name', 'test'], ['config', 'commit.gpgsign', 'false']]) assert.equal(git(...args).status, 0);
+  writeFileSync(join(repo, 'a.txt'), 'a\n');
+  assert.equal(git('add', 'a.txt').status, 0);
+  assert.equal(git('commit', '-q', '-m', 'a').status, 0);
+  return { repo, git };
+}
+// The state an interrupted add leaves (seen in a real run under load, reaudit 8).
+function initializingEntry(repo, checkout) {
+  const admin = join(repo, '.git/worktrees', checkout.split('/').pop());
+  mkdirSync(admin, { recursive: true });
+  writeFileSync(join(admin, 'commondir'), '');
+  writeFileSync(join(admin, 'gitdir'), `${join(checkout, '.git')}\n`);
+  writeFileSync(join(admin, 'locked'), 'initializing\n');
+  return admin;
+}
+
+test('R-ART-26: cleanup removes a locked initializing worktree entry, and git worktree works again', { timeout: 60000 }, () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'jump-r26-helper-')));
+  try {
+    const { repo, git } = tinyRepo(base);
+    const wt = join(base, 'tmp', 'jump-check-interrupted');
+    const admin = initializingEntry(repo, wt);
+    assert.equal(git('worktree', 'list').status, 128, 'the entry breaks git worktree (the reported state)');
+    assert.equal(removeWorktree(wt, repo, { sleep: () => {} }), true, 'cleanup reports success');
+    assert.equal(existsSync(admin), false, 'the locked entry is gone');
+    const list = git('worktree', 'list');
+    assert.equal(list.status, 0, `git worktree list works again: ${list.stderr}`);
+  } finally { rmSync(base, { recursive: true, force: true }); }
+});
+
+test('R-ART-26: a check killed during git worktree add leaves the repository usable, and repairs an earlier leftover', { timeout: 180000 }, async () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'jump-r26-check-')));
+  try {
+    const { repo, git } = tinyRepo(base);
+    const remote = join(base, 'remote.git');
+    assert.equal(spawnSync('git', ['clone', '-q', '--bare', repo, remote]).status, 0);
+    assert.equal(git('remote', 'add', 'origin', remote).status, 0);
+    const tmp = join(base, 'tmp'); mkdirSync(tmp);
+    // A leftover from an earlier interrupted check: its checkout is gone, its entry still locked.
+    const stale = initializingEntry(repo, join(base, 'gone', 'jump-check-earlier'));
+    // A git whose `worktree add` leaves the initializing state, marks itself and hangs, so the
+    // check is signalled in the middle of the add.
+    const bin = join(base, 'bin'); mkdirSync(bin);
+    const marker = join(base, 'adding');
+    const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    writeFileSync(join(bin, 'git'), `#!/bin/sh
+if [ "$1" = "worktree" ] && [ "$2" = "add" ]; then
+  for a in "$@"; do case "$a" in */jump-check-*) wt="$a";; esac; done
+  common=$("$REAL_GIT" rev-parse --git-common-dir)
+  adm="$common/worktrees/$(basename "$wt")"
+  mkdir -p "$adm" && : > "$adm/commondir" && echo "$wt/.git" > "$adm/gitdir" && echo initializing > "$adm/locked"
+  [ -d "${stale}" ] && echo stale-still-there > '${marker}.stale'
+  touch '${marker}'
+  exec sleep 60
+fi
+exec "$REAL_GIT" "$@"
+`);
+    chmodSync(join(bin, 'git'), 0o755);
+    const child = spawn(process.execPath, [join(ROOT, 'tools/check.mjs')], {
+      cwd: repo, stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, REAL_GIT: realGit, TMPDIR: tmp, TEMP: tmp, TMP: tmp, GIT_TERMINAL_PROMPT: '0' },
+    });
+    let out = '';
+    child.stdout.on('data', d => { out += d; });
+    child.stderr.on('data', d => { out += d; });
+    const exited = new Promise(r => child.once('exit', (code, sig) => r({ code, sig })));
+    const deadline = Date.now() + 120000;
+    while (!existsSync(marker) && child.exitCode === null && Date.now() < deadline) await new Promise(r => setTimeout(r, 50));
+    assert.ok(existsSync(marker), `the check reached git worktree add:\n${out}`);
+    assert.equal(existsSync(`${marker}.stale`), false, 'the earlier leftover was repaired before the add');
+    assert.equal(git('worktree', 'list').status, 128, 'mid-add the repository is in the reported state');
+    child.kill('SIGTERM');
+    const { code } = await exited;
+    assert.equal(code, 143, `the check exits 143 on SIGTERM:\n${out}`);
+    const list = git('worktree', 'list');
+    assert.equal(list.status, 0, `git worktree list works after the check: ${list.stderr}`);
+    assert.equal(existsSync(stale), false, 'no leftover entry');
+    assert.deepEqual(readdirSync(tmp).filter(n => n.startsWith('jump-check-')), [], 'no temp checkout is left');
+  } finally { rmSync(base, { recursive: true, force: true }); }
+});
+
+test('R-DEVX-33: worktree lookup compares Windows paths the Windows way (slashes and case)', () => {
+  const dir = 'C:\\Users\\Me\\AppData\\Local\\Temp\\jump-signal-x';
+  const entries = {
+    'jump-check-a': 'C:/Users/me/AppData/Local/Temp/jump-signal-x/jump-check-a/.git',
+    'other': 'C:/Users/Me/AppData/Local/Temp/elsewhere/jump-check-b/.git',
+  };
+  const found = listOwnWorktrees(dir, {
+    root: 'C:\\repo',
+    platform: 'win32',
+    git: () => 'C:\\repo\\.git\n',
+    readdir: () => Object.keys(entries),
+    readFile: p => entries[p.split(/[\\/]/).at(-2)],
+  });
+  assert.equal(found.length, 1, `our worktree is found: ${JSON.stringify(found)}`);
+  assert.match(found[0], /jump-check-a$/);
+});
