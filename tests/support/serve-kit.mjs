@@ -45,29 +45,31 @@ export async function startServe({
   readyTries = READY_TRIES,
   pingTimeoutMs = PING_TIMEOUT_MS,
 } = {}) {
+  // The helper must read the child's own output in every mode: its startup line is what tells
+  // our server from another process answering the ping on the picked port, and its EADDRINUSE
+  // line is what triggers a retry. 'ignore' uses a drained pipe that never reaches the test's
+  // output. Any other mode ('inherit', an array, a stream) would hide both lines, so it is
+  // refused rather than silently accepting any listener (R-ART-ACTORS-1 r8).
+  if (stdio !== 'pipe' && stdio !== 'ignore') {
+    throw new TypeError(`startServe: stdio must be 'pipe' or 'ignore' (got ${JSON.stringify(stdio)})`);
+  }
   let allLog = '';
-  // 'ignore' still needs the child's startup line to tell an EADDRINUSE exit from another
-  // failure, so use a drained pipe internally and never write it to the test's output.
-  const spawnStdio = stdio === 'ignore' ? 'pipe' : stdio;
-  const capture = spawnStdio === 'pipe';
   for (let attempt = 1; attempt <= attempts; attempt++) {
     const port = await portPicker();
     const srv = spawn(process.execPath, ['tools/serve.mjs'], {
       cwd,
       env: { ...process.env, ...env, PORT: String(port) },
-      stdio: spawnStdio,
+      stdio: 'pipe',
     });
     let log = '';
-    if (capture) {
-      srv.stdout.on('data', d => { log += d; allLog += d; });
-      srv.stderr.on('data', d => { log += d; allLog += d; });
-    }
+    srv.stdout.on('data', d => { log += d; allLog += d; });
+    srv.stderr.on('data', d => { log += d; allLog += d; });
     const closed = new Promise(r => srv.once('close', r));
     let up = false;
     for (let i = 0; i < readyTries && !up && srv.exitCode === null && srv.signalCode === null; i++) {
       let answered = false;
       try { answered = (await ping(port, pingTimeoutMs)) === 200; } catch { answered = false; }
-      up = answered && (!capture || LISTENING.test(log));
+      up = answered && LISTENING.test(log);
       if (!up) await new Promise(r => setTimeout(r, READY_DELAY_MS));
     }
     if (up) return { srv, port, up, attempts: attempt, log: () => allLog };
