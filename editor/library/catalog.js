@@ -10,8 +10,9 @@
 //             (editor/studio/workspaces.js; the pages act on #brush=, #boss=, #copy=, #redraw=)
 import { GLYPHS, BLOCK_BASES } from '../shared/common.js';
 import { paramList } from '../texts/texts-core.js';
-import { GAME_ENEMIES, GAME_BOSS_INFO, GAME_BOSSES, GAME_TRAPS, TRAP_KINDS, GAME_NPCS, GAME_GUNS, GAME_MODULES, GAME_LORE, NEW_ROOM_PIECES } from '../shared/game-things.js';
+import { GAME_ENEMIES, GAME_BOSS_INFO, GAME_BOSSES, GAME_TRAPS, TRAP_KINDS, GAME_NPCS, GAME_GUNS, GAME_MODULES, GAME_LORE, NEW_ROOM_PIECES, HERO_INFO } from '../shared/game-things.js';
 import { glyphKeyText, floatsText } from '../shared/words.js'; // plain words first (BEG-6)
+import { foeTier } from '../shared/foe-core.js';
 
 export const CATEGORIES = [
   { id: 'enemies', label: 'Enemies', icon: 'skull', blurb: 'Every enemy, the game\'s and yours.' },
@@ -120,20 +121,23 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
     push({ id: `enemy:${ch}`, cat: 'enemies', label: g.name, sub: `${g.hp} health · ${glyphKeyText(ch)}`, blurb: g.blurb, art: art(redrawnAs(g.sprite) || g.sprite, redrawnAs(g.sprite) ? 'mine' : 'game'),
       stats: [['Health', g.hp], ['Paint key', ch], ['Moves', floatsText(g.air)], ...(size(g.sprite) ? [['Picture size', size(g.sprite)]] : []), ...redrawnStat(g.sprite)],
       usedIn: roomsWithGlyph(M, ch),
-      actions: [place(ch, 'it'), act('copy', 'Make my own', 'plus', 'enemies', `copy=${ch}`, `A new enemy of yours from the ${g.name}: its look, movement and health, ready to change.`), redraw(g.sprite)],
+      actions: [place(ch, 'it'), act('copy', 'Make my own', 'plus', 'enemies', `copy=${ch}`, g.own
+        ? `A new enemy of yours from the ${g.name}: its look and health, moving like a ${g.base} one (the ${g.name}'s own moves are its alone), ready to change.`
+        : `A new enemy of yours from the ${g.name}: its look, movement and health, ready to change.`), redraw(g.sprite)],
       words: `${g.name} enemy foe monster ${g.base} ${g.sprite}` });
   }
   for (const [gl, f] of Object.entries(D.foes).sort(([a], [b]) => a.localeCompare(b))) {
     if (!f) continue;
-    const boss = !!f.boss, nph = f.fight && f.fight.phases ? f.fight.phases.length : 0;
-    push({ id: `foe:${gl}`, cat: boss ? 'bosses' : 'enemies', mine: true, label: f.name || (boss ? 'Boss' : 'Enemy'), sub: `Yours · ${f.hp || '?'} health · number ${gl}`,
-      blurb: `Your ${boss ? 'boss' : 'enemy'}: it moves like a ${f.base || 'crawler'}${boss ? (nph ? `, with a ${nph}-phase fight` : ', with no fight planned yet') : ''}.`,
+    const tier = foeTier(f), boss = tier !== 'enemy', nph = f.fight && f.fight.phases ? f.fight.phases.length : 0;
+    const tierWord = tier === 'mini' ? 'mini-boss' : tier;
+    push({ id: `foe:${gl}`, cat: boss ? 'bosses' : 'enemies', mine: true, label: f.name || (boss ? 'Boss' : 'Enemy'), sub: `Yours · ${tierWord} · ${f.hp || '?'} health · ${glyphKeyText(gl)}`,
+      blurb: `Your ${tierWord}: it moves like a ${f.base || 'crawler'}${tier === 'boss' ? (nph ? `, with a ${nph}-phase fight` : ', with no fight planned yet') : tier === 'mini' ? `, with a health bar${f.reward === 'vessel' ? ' and a heart piece where it falls' : ''}` : ''}${f.fight && tier !== 'boss' ? ' (a fight plan is kept but unused until it is a boss)' : ''}.`,
       art: art(f.sprite && Object.hasOwn(D.sprites, f.sprite) ? f.sprite : null, 'mine'),
-      stats: [['Health', f.hp || '?'], ['Painted with key', gl], ['Moves like', f.base || 'crawler'], ...(f.size > 1 ? [['Size', `${f.size}x`]] : []), ...(f.speed && f.speed !== 1 ? [['Speed', `${f.speed}x`]] : []), ...(f.damage > 1 ? [['Damage', f.damage]] : [])],
+      stats: [['Kind', tier === 'mini' ? 'Mini-boss' : tier === 'boss' ? 'Boss' : 'Enemy'], ['Health', f.hp || '?'], ['Painted with key', gl], ['Moves like', f.base || 'crawler'], ...(f.size > 1 ? [['Size', `${f.size}x`]] : []), ...(f.speed && f.speed !== 1 ? [['Speed', `${f.speed}x`]] : []), ...(f.damage > 1 ? [['Damage', f.damage]] : [])],
       usedIn: roomsWithGlyph(M, gl),
-      actions: [place(gl, 'it'), act('open', boss ? 'Open in Bosses' : 'Open in Enemies', 'pencil', boss ? 'bosses' : 'enemies', boss ? `boss=${encodeURIComponent(gl)}` : `enemy=${gl}`, 'Change its settings.'),
+      actions: [place(gl, 'it'), act('open', boss ? 'Open in Bosses' : 'Open in Enemies', 'pencil', boss ? 'bosses' : 'enemies', boss ? `boss=${encodeURIComponent(gl)}` : `enemy=${encodeURIComponent(gl)}`, 'Change its settings.'),
         ...(f.sprite && Object.hasOwn(D.sprites, f.sprite) ? [act('draw', 'Edit its drawing', 'image', 'art', `sprite=${encodeURIComponent(f.sprite)}`, 'Open its drawing in Art.')] : [])],
-      words: `${f.name || ''} ${f.base || ''} ${f.sprite || ''} mine yours ${boss ? 'boss' : 'enemy'}` });
+      words: `${f.name || ''} ${f.base || ''} ${f.sprite || ''} mine yours ${tier}` });
   }
 
   // Bosses: the game's seven (the story bosses and the four mini bosses).
@@ -176,6 +180,17 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
       usedIn: roomsWithParam(META, 'n', id),
       actions: [place('n', 'an NPC (then pick who it is under Texts and settings)'), redraw(n.sprite), act('texts', 'Their lines', 'text', 'texts', '', 'What they say, in the Text editor.')],
       words: `${n.name} ${id} npc person talk people` });
+  }
+
+  // The hero as a character (ENT-15): one read-only card above its poses.
+  {
+    const poses = Object.keys(game).filter(k => /^player_/.test(k)).length;
+    push({ id: 'hero:card', cat: 'hero', label: HERO_INFO.name, sub: `The player · ${HERO_INFO.hearts} hearts · sword ${HERO_INFO.swordDamage}`,
+      blurb: HERO_INFO.blurb, art: art(has('player_idle') ? 'player_idle' : null),
+      stats: [['Hearts', HERO_INFO.hearts], ['Sword damage', HERO_INFO.swordDamage], ['Poses', poses], ['Numbers', 'in the game code (js/tuning.js)']],
+      actions: [act('kit', 'Redraw the hero', 'hero', 'hero', '', 'Every pose of the hero on one page.'),
+        ...(has('player_idle') ? [redraw('player_idle')] : [])],
+      words: 'hero player character hearts sword' });
   }
 
   // Hero poses and weapons.

@@ -22,7 +22,7 @@ import { DOOR_TABLE } from '../rooms.js';
 import { richGrid, gridSignature, gridSnapshot, gridDirtyCells } from '../art/grid.js';
 import { HERO, FOES, BOSSES, PROPS, FRAMES, initActors } from '../art/actors.js';
 import '../art/actors/index.js';
-import { drawLayer, paintBlocks, reskinFrames, sceneryOf, heroRedrawn } from '../custom/art.js';
+import { drawLayer, drawSky, paintBlocks, reskinFrames, sceneryOf, heroRedrawn } from '../custom/art.js';
 import { makePlateCache, plateGet, plateSet, plateRemove, worksPlateBudget, PLATE_PER_CACHE_BYTES } from '../art/plate-cache.js';
 
 // Rooms drawn by an art module (B6 is the lab's B3 boss chamber, mirrored).
@@ -136,7 +136,13 @@ function stateOf(scene, f) {
 // between their sky and back wall), 'back' over the back wall, 'front' over everything.
 export function drawSceneBack(g, world, cam, scene, frame = null) {
   const f = frame || frameOf(world, cam);
-  scene.back(g, f, stateOf(scene, f));
+  // BGL-6: a scene that does not paint its own sky/wall around the editor's settings (B6, the
+  // only non-customSky scene) used to ignore "my own sky colours" and "hide the painted back
+  // wall" while the editor honoured both. Astra scenes (customSky) already read the same
+  // settings inside their back(), so only they are left alone here.
+  const ownScenery = sceneryOf(f.id);
+  if (ownScenery?.hideSky && !scene.customSky) drawSky(g, ownScenery);
+  if (!(ownScenery?.hideWall && !scene.customSky)) scene.back(g, f, stateOf(scene, f));
   if (!sceneryOf(f.id)) return;
   const t = f.opts.reduceMotion ? 0 : f.t;
   if (!scene.customSky) drawLayer(g, f.id, 'sky', cam, f.level, t, f.opts.parallax);

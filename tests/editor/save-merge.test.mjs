@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mergeSection, mergeSections, adoptSaved, applyInPlace, conflictText, sameValue } from '../../editor/shared/save-merge.js';
+import { mergeSection, mergeSections, adoptSaved, adoptSavedDetailed, applyInPlace, conflictText, sameValue } from '../../editor/shared/save-merge.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const srcOf = rel => readFileSync(join(ROOT, rel), 'utf8');
@@ -108,6 +108,29 @@ test('ART-9: adoptSaved brings in saved entries while keeping edits made during 
   assert.equal(data.scenery, sceneryRef, 'section object kept');
   assert.equal(data.sprites.gone, undefined, 'deleted entry removed');
   assert.deepEqual(data.sprites.added, { x: 2 }, 'new entry added');
+});
+
+test('PER-1: adoptSaved keeps an in-flight deletion (and reports it), instead of resurrecting the saved entry', () => {
+  // sent {1:v0}, another editor saved {1:v1} meanwhile, and this editor deleted 1 while
+  // its save was in flight. The deletion is the newest local intent: it must stay deleted
+  // locally (the saved v1 is safe on disk and in History until the next save merges it).
+  const adopted = adoptSaved({ foes: {} }, { foes: { 1: { v: 0 } } }, { foes: { 1: { v: 1 } } });
+  assert.deepEqual(adopted, { foes: {} }, 'the entry deleted during the save stays deleted in the editor copy');
+  // An in-flight edit likewise wins over the saved change, and untouched entries take saved.
+  const edited = adoptSaved(
+    { foes: { 1: { v: 9 }, 2: { v: 0 } } },
+    { foes: { 1: { v: 0 }, 2: { v: 0 } } },
+    { foes: { 1: { v: 1 }, 2: { v: 5 }, 3: { v: 7 } } },
+  );
+  assert.deepEqual(edited.foes, { 1: { v: 9 }, 2: { v: 5 }, 3: { v: 7 } });
+  // The both-changed cases come back as conflicts the saver can show (kept: ours).
+  const detailed = adoptSavedDetailed(
+    { foes: { 2: { v: 0 } } },
+    { foes: { 1: { v: 0 }, 2: { v: 0 } } },
+    { foes: { 1: { v: 1 }, 2: { v: 5 } } },
+  );
+  assert.deepEqual(detailed.value, { foes: { 2: { v: 5 } } }, 'in-flight deletion kept, untouched entry takes saved');
+  assert.deepEqual(detailed.conflicts, [{ section: 'foes', key: '1', kept: 'ours' }]);
 });
 
 test('ART-9: Art, Enemies and Boss editors save through the merged sectionSaver and saveSections accepts a base', () => {

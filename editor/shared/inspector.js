@@ -3,6 +3,7 @@
 // used and what you can do with it. The Library shows it on the right; the Room editor shows a
 // small one for the brush in hand. Styles: .insp in editor/shared/theme.css.
 import { h } from './common.js';
+import { thumbFrameIndex } from '../../js/works/custom/art-anim.js';
 
 // entry    a catalog entry
 // picture  (entry, px) -> a canvas (or null) of its picture, about px wide
@@ -31,9 +32,10 @@ export function renderInspector(entry, { picture, run, room, compact = false, sk
 }
 
 // A sprite (palette + frames) scaled up by whole pixels to fit about `px` (never past 8x), on a
-// dark square, for cards and the inspector.
+// dark square, for cards and the inspector. The picture is the idle run's first frame (or the
+// first drawn frame), never a blank frame 1 (ART-14).
 export function spriteThumb(sprite, px, frameCanvas) {
-  const img = sprite && sprite.frames && sprite.frames[0] ? frameCanvas(sprite, 0) : null;
+  const img = sprite && sprite.frames && sprite.frames[0] ? frameCanvas(sprite, thumbFrameIndex(sprite)) : null;
   if (!img || img.width < 1) return null;
   const k = Math.min(px / img.width, px / img.height);
   const s = k >= 1 ? Math.min(8, Math.floor(k)) : k;

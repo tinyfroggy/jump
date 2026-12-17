@@ -328,15 +328,39 @@ export function mergeSections(latest, ours, base, opts = {}) {
 // After a save: the editor's own copy, brought up to what was saved, without losing what the
 // person changed while the save was on its way. sent: what was sent (the merge's base here),
 // saved: what the server now has, mine: the editor's copy now. The entries changed since `sent`
-// keep the person's version.
-export function adoptSaved(mine, sent, saved) {
-  const out = {};
+// keep the person's version — deletions included (PER-1): an entry deleted here while the save
+// was in flight stays deleted locally even when the saved side changed it, so the deletion is
+// not silently undone; the next save merges it against the saved entry as a visible conflict.
+// (Reusing mergeSection with the roles swapped got this wrong: its delete-vs-change rule keeps
+// the changed side, which is right for the server merge but resurrects in-flight deletions.)
+// Returns { value, conflicts: [{ section, key, kept: 'ours' }] } for entries both sides changed
+// differently since `sent`; adoptSaved below keeps the old sections-only shape.
+export function adoptSavedDetailed(mine, sent, saved) {
+  const out = {}, conflicts = [];
+  const present = (o, k) => isObj(o) && Object.hasOwn(o, k);
   for (const [name, sec] of Object.entries(saved || {})) {
-    out[name] = isObj(sec) && isObj(sent && sent[name]) && isObj(mine && mine[name])
-      ? mergeSection(sec, mine[name], sent[name]).value
-      : (mine && Object.hasOwn(mine, name) && !sameValue(mine[name], sent && sent[name]) ? mine[name] : sec);
+    if (isObj(sec) && isObj(sent && sent[name]) && isObj(mine && mine[name])) {
+      const value = {};
+      const keys = new Set([...Object.keys(sent[name]), ...Object.keys(sec), ...Object.keys(mine[name])]);
+      for (const k of keys) {
+        const mHas = present(mine[name], k), sHas = present(sent[name], k), vHas = present(sec, k);
+        const m = mHas ? mine[name][k] : undefined, s = sHas ? sent[name][k] : undefined, v = vHas ? sec[k] : undefined;
+        const mineChanged = mHas !== sHas || (mHas && !sameValue(m, s));
+        const savedChanged = vHas !== sHas || (vHas && !sameValue(v, s));
+        if (mineChanged && savedChanged && (mHas !== vHas || (mHas && !sameValue(m, v))))
+          conflicts.push({ section: name, key: k, kept: 'ours' });
+        if (mineChanged) { if (mHas) value[k] = m; }
+        else if (vHas) value[k] = v;
+      }
+      out[name] = value;
+    } else {
+      out[name] = (mine && Object.hasOwn(mine, name) && !sameValue(mine[name], sent && sent[name]) ? mine[name] : sec);
+    }
   }
-  return out;
+  return { value: out, conflicts };
+}
+export function adoptSaved(mine, sent, saved) {
+  return adoptSavedDetailed(mine, sent, saved).value;
 }
 
 // In plain words, for a toast.

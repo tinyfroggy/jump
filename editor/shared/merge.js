@@ -16,6 +16,7 @@
 // Pure data in, data out (also used by tests in Node).
 
 import { remapRoomRefs } from './room-refs.js';
+import { FOE_GLYPH_POOL } from '../../js/works/custom/custom.js';
 
 const MAPS = ['rooms', 'overrides', 'foes', 'sprites', 'scenery', 'blocks', 'reskins'];
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -259,7 +260,7 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
   // it to a block that does not exist (NEW-rooms-data-1).
   for (const sc of Object.values(th.scenery)) if (isObj(sc) && isObj(sc.tiles)) for (const k of Object.keys(sc.tiles)) { const v = sc.tiles[k]; if (typeof v === 'string' && blockTo.has(v)) sc.tiles[k] = blockTo.get(v); }
 
-  // 2. enemies (digits 1-9 in the room maps)
+  // 2. enemies (their glyphs in the room maps: digits 1-9, then spare letters — ENT-4)
   const glyphTo = new Map(), claimedFoes = new Set(), reservedFoes = new Set();
   for (const [g, f] of Object.entries(th.foes)) {
     if (has(mine.foes, g) && same(mine.foes[g], f)) reservedFoes.add(g);
@@ -273,10 +274,10 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
     const candidates = sameDrawingKeys(mine.foes, f, 'sprite');
     const existing = candidates.find(k => !claimedFoes.has(k) && !reservedFoes.has(k) && ![...glyphTo.values()].includes(k));
     if (existing) { glyphTo.set(g, existing); claimedFoes.add(existing); continue; } // already merged under that digit
-    const free = [...'123456789'].find(d => !has(mine.foes, d) && !has(th.foes, d) && ![...glyphTo.values()].includes(d) && !claimedFoes.has(d));
+    const free = [...FOE_GLYPH_POOL].find(d => !has(mine.foes, d) && !has(th.foes, d) && ![...glyphTo.values()].includes(d) && !claimedFoes.has(d));
     if (!free) {
       if (candidates.length) { glyphTo.set(g, candidates[0]); continue; } // identical foe already there: keep the placement
-      notes.push(`enemy ${g} (${f.name}, theirs): all nine enemy slots are used, so it was left out`); glyphTo.set(g, null); continue;
+      notes.push(`enemy ${g} (${f.name}, theirs): all ${FOE_GLYPH_POOL.length} enemy glyphs are used, so it was left out`); glyphTo.set(g, null); continue;
     }
     glyphTo.set(g, free); claimedFoes.add(free); notes.push(`enemy ${g} (${f.name}, theirs) is now enemy ${free}`);
   }

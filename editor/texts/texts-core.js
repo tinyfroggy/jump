@@ -267,6 +267,22 @@ export function copyRoomOverride(data, room, { shippedMaps = {}, shippedMeta = {
   return { data: out, created: true };
 }
 
+// Which of a Texts save's edits are still pending afterwards (PER-2): the edits sent with the
+// save (the `sent` snapshot, a Map of key -> { text?, padText? }) are done; an entry typed over
+// while the save was in flight differs from what was sent and stays pending, so it is saved by
+// the next save instead of being thrown away while the footer says "saved".
+export function pendingEdits(edits, sent) {
+  const same = (a, b) => {
+    if (!a || !b) return a === b;
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    for (const k of keys) if (a[k] !== b[k]) return false;
+    return true;
+  };
+  const out = new Map();
+  for (const [key, value] of edits || []) if (!sent || !same(value, sent.get(key))) out.set(key, value);
+  return out;
+}
+
 // --- saving edits back into params -------------------------------------------------------------------
 // edits: [{ room, kind: 'sign' | 'lore', index, text, padText? }]. Only rooms the user owns
 // (new rooms, or shipped rooms with an override) are written; anything else is skipped and

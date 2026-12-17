@@ -157,12 +157,12 @@ function renderChrome() {
 function renderSavePill() {
   const pill = $('#savePill'), dirty = [...frames.values()].filter(f => f.dirty);
   let cls = 'ok', text = 'All saved';
-  if (serverOn === false) { cls = 'off'; text = 'Server off: nothing saves'; }
+  if (serverOn === false) { cls = 'off'; text = 'Server stopped — work kept here'; }
   else if (dirty.length) { cls = 'dirty'; text = `Unsaved: ${dirty.map(f => (viewForPage(f.page) || {}).label || f.page).join(', ')}`; }
   else if (serverOn === null) { cls = ''; text = 'Checking the server…'; }
   pill.className = `savepill ${cls}`;
   pill.querySelector('.txt').textContent = text;
-  pill.title = serverOn === false ? 'Start the dev server (npm start) so the editors can save into the game.' : dirty.length ? 'Auto-save keeps up within seconds; Ctrl+S saves now.' : 'Everything you made is in the game.';
+  pill.title = serverOn === false ? 'The game server stopped. Your unsaved work is kept in the editors and saves by itself when the server is back: restart it (npm start) and keep this page open.' : dirty.length ? 'Auto-save keeps up within seconds; Ctrl+S saves now.' : 'Everything you made is in the game.';
 }
 function goWorkspace(n) {
   const w = WORKSPACES[n - 1];
@@ -316,6 +316,14 @@ addEventListener('keydown', e => {
   if (e.key === '?' && !e.target.closest('input, textarea, dialog')) { e.preventDefault(); openKeys(); }
 });
 addEventListener('beforeunload', e => { if ([...frames.values()].some(f => f.dirty)) { e.preventDefault(); e.returnValue = ''; } });
+
+// PER-4/BEG-7: the save pill must not keep yesterday's server answer. Re-ping on an
+// interval and whenever the window becomes visible again (and let a page's jump:server
+// event, from common.js's watcher, update it at once).
+async function recheckServer() { serverOn = await serverUp(true); renderSavePill(); }
+addEventListener('jump:server', e => { if (e.detail && typeof e.detail.up === 'boolean') { serverOn = e.detail.up; renderSavePill(); } });
+addEventListener('visibilitychange', () => { if (!document.hidden) recheckServer().catch(() => {}); });
+setInterval(() => { recheckServer().catch(() => {}); }, 15000);
 
 // --- start ------------------------------------------------------------------------------------------
 async function boot() {

@@ -1,0 +1,246 @@
+// Pure geometry for the Room editor's art-layer items (scenery): one rule shared by the game
+// (js/works/custom/art.js), the editor's whole-room view and its game-camera preview, the save
+// validator's bounds, and the tests. No DOM here, so Node can import it.
+//
+// An item is stored as room pixels (x, y = its top-left in the room) plus:
+//   fit     'once' (default, as drawn) | 'stretch' (fill the whole room) |
+//           'cover' (fill the room, cropping the overflow) | 'tile' (repeat to fill the room)
+//   scale   how big the drawing is drawn (1 = as drawn); cover multiplies its fill scale by it
+//   repeat / repeatY  legacy sideways/downward spacing in px for 'once' items (0 = only once)
+//   depth   how far the picture is from the camera (see effectiveDepth)
+//
+// Where an item lands on the 480x270 screen (the game's formula, kept exactly):
+//   sx = x - cam.x * d - mid.x * (1 - d)        (the same for y)
+// mid is the camera position with the view in the middle of the room, so at that camera every
+// depth lands at screen x = it.x - mid.x: exactly where the editor's whole-room view shows it.
+// Depth 1 moves with the room, 0 stays put on the screen, in between is far away, above 1 is
+// close foreground.
+//
+// Resize anchoring (for rooms-world's resizeRoom): an item's screen position at the room's
+// left/top camera (cam = 0) is x - mid.x * (1 - d). Growing a room to the right/bottom keeps
+// that entry view identical when x grows by (newMid - oldMid) * (1 - d) — depth 1 items keep
+// their room x (they are pinned to the terrain), depth 0 items keep their screen position at
+// every camera, and far items move part-way. resizeDelta/translatedForResize/anchoredForRoom
+// below implement exactly that; grow-then-shrink-back is the identity (rounded to whole px).
+
+export const VIEW_W = 480, VIEW_H = 270;
+export const FIT_MODES = ['once', 'stretch', 'cover', 'tile'];
+// Defence in depth against a pathological repeat (BGL-7): one item never stamps more than this
+// many copies, in the game or the editor. stampInfo reports when the cap bites.
+export const MAX_ITEM_STAMPS = 8192;
+export const REPEAT_MAX = 4096;
+
+const num = v => (Number.isFinite(+v) && v !== null && v !== undefined && v !== '' ? +v : NaN);
+const dim = v => { const n = +v; return Number.isFinite(n) && n > 0 ? n : 0; };
+
+// The camera position with the view in the middle of a room w x h pixels.
+export const roomMid = (w, h) => ({ x: Math.max(0, (dim(w) - VIEW_W) / 2), y: Math.max(0, (dim(h) - VIEW_H) / 2) });
+
+// The stored depth, or the layer's default (sky pictures sit far away at 0.2, the rest move
+// with the room at 1).
+export function rawDepth(it) {
+  const d = num(it && it.depth);
+  return Number.isFinite(d) ? d : it && it.layer === 'sky' ? 0.2 : 1;
+}
+export const defaultDepthForLayer = layer => (layer === 'sky' ? 0.2 : 1);
+
+// The depth after the player's parallax setting: off pins far layers to the screen and near
+// ones to the room, reduced halves the drift (the shipped behaviour in custom/art.js).
+export function effectiveDepth(it, parallax = 'full') {
+  const d = rawDepth(it);
+  if (parallax === 'off') return d < 1 ? 0 : 1;
+  if (parallax === 'reduced') return 1 + (d - 1) * 0.5;
+  return d;
+}
+
+// How big the drawing is drawn: the game's clamp (0.05..16), with a missing/zero size meaning 1.
+export function itemScale(it) {
+  const s = +(it && it.scale) || 1;
+  return Math.max(0.05, Math.min(16, s));
+}
+
+// One repeat rule everywhere (BGL-7): 0 (or missing/negative) means "only once"; any positive
+// spacing is at least 1 px and at most REPEAT_MAX, so the editor, the game and the validator
+// all stamp at the same spacing and a saved 0.5 cannot become a flood of half-pixel copies.
+export function effectiveRepeat(v) {
+  const n = +v;
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.max(1, Math.min(REPEAT_MAX, n));
+}
+
+export function normalizeFit(it) {
+  const f = it && it.fit;
+  return FIT_MODES.includes(f) ? f : 'once';
+}
+const fitsToRoom = fit => fit === 'stretch' || fit === 'cover' || fit === 'tile';
+
+// The whole-room rects of one item, in room pixels: what the editor's whole-room view draws and
+// what visibility/stamp counts are judged by. A 'once' item with repeat tiles across the room
+// (anchored at its x/y, as the editor has always drawn it); fitting items fill the room, so a
+// resize can never leave them covering only the patch they were dropped on (BGL-2).
+export function roomRects(it, imgW, imgH, levelW, levelH) {
+  const W = dim(levelW) || VIEW_W, H = dim(levelH) || VIEW_H;
+  const iw = dim(imgW), ih = dim(imgH);
+  if (!it || !iw || !ih) return [];
+  const fit = normalizeFit(it), s = itemScale(it);
+  const bw = iw * s, bh = ih * s;
+  const x = Number.isFinite(+it.x) ? +it.x : 0, y = Number.isFinite(+it.y) ? +it.y : 0;
+  if (fit === 'stretch') return [{ x: 0, y: 0, w: W, h: H }];
+  if (fit === 'cover') {
+    const cs = Math.max(W / iw, H / ih) * s, w = iw * cs, h = ih * cs;
+    return [{ x: (W - w) / 2, y: (H - h) / 2, w, h }];
+  }
+  let xs, ys;
+  if (fit === 'tile') { xs = axisStarts(x, bw, 0, W, bw); ys = axisStarts(y, bh, 0, H, bh); }
+  else {
+    const rx = effectiveRepeat(it.repeat), ry = effectiveRepeat(it.repeatY);
+    xs = rx ? axisStarts(x, rx, 0, W, bw) : [x];
+    ys = ry ? axisStarts(y, ry, 0, H, bh) : [y];
+  }
+  const out = [];
+  outer: for (const yy of ys) for (const xx of xs) {
+    out.push({ x: xx, y: yy, w: bw, h: bh });
+    if (out.length >= MAX_ITEM_STAMPS) break outer;
+  }
+  return out;
+}
+
+// axisStarts(anchor, step, lo, hi, size): every start p = anchor + k*step whose rect
+// [p, p+size] intersects [lo, hi], smallest first, capped at MAX_ITEM_STAMPS entries.
+export function axisStarts(anchor, step, lo, hi, size) {
+  const [k0, k1] = axisRange(anchor, step, lo, hi, size);
+  const out = [];
+  for (let k = k0; k <= k1 && out.length < MAX_ITEM_STAMPS; k++) out.push(anchor + k * step);
+  return out;
+}
+function axisRange(anchor, step, lo, hi, size) {
+  if (!(step > 0) || hi <= lo) return [1, 0];
+  const k0 = Math.floor((lo - size - anchor) / step) + 1;
+  const k1 = Math.ceil((hi - anchor) / step) - 1;
+  return [k0, k1];
+}
+
+// How many copies the whole-room view stamps for this item, without drawing them: { count,
+// capped } where capped means the true count is over MAX_ITEM_STAMPS (the views draw only the
+// first MAX_ITEM_STAMPS copies, top-left first).
+export function stampInfo(it, imgW, imgH, levelW, levelH) {
+  const W = dim(levelW) || VIEW_W, H = dim(levelH) || VIEW_H;
+  const iw = dim(imgW), ih = dim(imgH);
+  if (!it || !iw || !ih) return { count: 0, capped: false };
+  const fit = normalizeFit(it);
+  if (fitsToRoom(fit) && fit !== 'tile') return { count: 1, capped: false };
+  const s = itemScale(it), bw = iw * s, bh = ih * s;
+  const x = Number.isFinite(+it.x) ? +it.x : 0, y = Number.isFinite(+it.y) ? +it.y : 0;
+  let nx = 1, ny = 1;
+  if (fit === 'tile') {
+    const [a, b] = axisRange(x, bw, 0, W, bw), [c, d] = axisRange(y, bh, 0, H, bh);
+    nx = Math.max(0, b - a + 1); ny = Math.max(0, d - c + 1);
+  } else {
+    const rx = effectiveRepeat(it.repeat), ry = effectiveRepeat(it.repeatY);
+    if (rx) { const [a, b] = axisRange(x, rx, 0, W, bw); nx = Math.max(0, b - a + 1); }
+    if (ry) { const [a, b] = axisRange(y, ry, 0, H, bh); ny = Math.max(0, b - a + 1); }
+  }
+  const count = nx * ny;
+  return { count, capped: count > MAX_ITEM_STAMPS };
+}
+
+// The item's rects on the 480 x 270 screen at camera `cam` (room pixels), culled to the view.
+// Fitting items are generated only where they can be seen (a tiled wall in a huge room does not
+// stamp the whole room every frame); 'once' items keep the game's long-standing screen tiling
+// for repeat, so a repeating skyline fills the screen at every camera exactly as before.
+export function screenRects(it, imgW, imgH, levelW, levelH, cam = {}, parallax = 'full') {
+  const W = dim(levelW) || VIEW_W, H = dim(levelH) || VIEW_H;
+  const iw = dim(imgW), ih = dim(imgH);
+  if (!it || !iw || !ih) return [];
+  const fit = normalizeFit(it), s = itemScale(it);
+  const bw = iw * s, bh = ih * s;
+  const d = effectiveDepth(it, parallax), mid = roomMid(W, H);
+  const cx = Number.isFinite(+cam?.x) ? +cam.x : 0, cy = Number.isFinite(+cam?.y) ? +cam.y : 0;
+  const toScreen = r => ({
+    x: Math.round(r.x - cx * d - mid.x * (1 - d)),
+    y: Math.round(r.y - cy * d - mid.y * (1 - d)),
+    w: r.w, h: r.h,
+  });
+  const onScreen = r => r.x + r.w > 0 && r.x < VIEW_W && r.y + r.h > 0 && r.y < VIEW_H;
+  if (fit === 'once') {
+    const x = Number.isFinite(+it.x) ? +it.x : 0, y = Number.isFinite(+it.y) ? +it.y : 0;
+    const base = toScreen({ x, y, w: bw, h: bh });
+    const rx = effectiveRepeat(it.repeat), ry = effectiveRepeat(it.repeatY);
+    if (!rx && !ry) return onScreen(base) ? [base] : [];
+    const xs = rx ? axisStarts(base.x, rx, 0, VIEW_W, bw) : [base.x];
+    const ys = ry ? axisStarts(base.y, ry, 0, VIEW_H, bh) : [base.y];
+    const out = [];
+    outer: for (const yy of ys) for (const xx of xs) {
+      const r = { x: xx, y: yy, w: bw, h: bh };
+      if (onScreen(r)) out.push(r);
+      if (out.length >= MAX_ITEM_STAMPS) break outer;
+    }
+    return out;
+  }
+  if (fit === 'tile') {
+    // The room window the screen can see, in room pixels (inverse of toScreen).
+    const x = Number.isFinite(+it.x) ? +it.x : 0, y = Number.isFinite(+it.y) ? +it.y : 0;
+    const loX = cx * d + mid.x * (1 - d), loY = cy * d + mid.y * (1 - d);
+    const xs = axisStarts(x, bw, Math.max(0, loX), Math.min(W, loX + VIEW_W), bw);
+    const ys = axisStarts(y, bh, Math.max(0, loY), Math.min(H, loY + VIEW_H), bh);
+    const out = [];
+    outer: for (const yy of ys) for (const xx of xs) {
+      out.push(toScreen({ x: xx, y: yy, w: bw, h: bh }));
+      if (out.length >= MAX_ITEM_STAMPS) break outer;
+    }
+    return out;
+  }
+  return roomRects(it, iw, ih, W, H).map(toScreen).filter(onScreen);
+}
+// Is any copy of the item inside the room rect? (Seen by the editor's whole-room view; the
+// shrink-prune in room-resize judges by this, so a repeating item whose origin fell outside
+// but whose copies tile the retained room is kept — BGL-4.)
+export function itemVisibleInRoom(it, imgW, imgH, levelW, levelH) {
+  const W = dim(levelW) || VIEW_W, H = dim(levelH) || VIEW_H;
+  return roomRects(it, imgW, imgH, W, H).some(r => r.x + r.w > 0 && r.x < W && r.y + r.h > 0 && r.y < H);
+}
+// The item would vanish from the room entirely (its only rect, or every copy, is outside).
+export const itemOutsideRoom = (it, imgW, imgH, levelW, levelH) => !itemVisibleInRoom(it, imgW, imgH, levelW, levelH);
+
+// Clamp an item's position so it can be dragged/typed/pasted back into view (BGL-8): a 'once'
+// picture may overhang by up to one picture-width (a backdrop bleeding off an edge stays
+// legal), a repeating/tiled picture's anchor is folded modulo its spacing into the room (the
+// same copies, starting inside), and a room-fitting picture's position is left alone.
+export function clampedPos(it, imgW, imgH, levelW, levelH) {
+  const W = dim(levelW) || VIEW_W, H = dim(levelH) || VIEW_H;
+  const iw = dim(imgW), ih = dim(imgH);
+  const x = Number.isFinite(+it?.x) ? +it.x : 0, y = Number.isFinite(+it?.y) ? +it.y : 0;
+  if (!iw || !ih || fitsToRoom(normalizeFit(it))) return { x, y };
+  const s = itemScale(it), bw = iw * s, bh = ih * s, fit = normalizeFit(it);
+  const fold = (v, step) => ((v % step) + step) % step;
+  const clamp1 = (v, span, size) => Math.max(-(size - 1), Math.min(span - 1, v));
+  const rx = fit === 'tile' ? bw : effectiveRepeat(it.repeat);
+  const ry = fit === 'tile' ? bh : effectiveRepeat(it.repeatY);
+  return {
+    x: rx ? fold(x, rx) : clamp1(x, W, bw),
+    y: ry ? fold(y, ry) : clamp1(y, H, bh),
+  };
+}
+
+// How far a resize from oldW x oldH to newW x newH moves this item (see the header: the
+// screen position at the room's top-left camera is preserved). Whole pixels, like stored x/y.
+export function resizeDelta(it, oldW, oldH, newW, newH) {
+  const d = rawDepth(it), mo = roomMid(oldW, oldH), mn = roomMid(newW, newH);
+  return {
+    dx: Math.round((mn.x - mo.x) * (1 - d)),
+    dy: Math.round((mn.y - mo.y) * (1 - d)),
+  };
+}
+// A copy of the item translated for the resize (the input is not touched).
+export function translatedForResize(it, oldW, oldH, newW, newH) {
+  const { dx, dy } = resizeDelta(it, oldW, oldH, newW, newH);
+  const x = Number.isFinite(+it?.x) ? +it.x : 0, y = Number.isFinite(+it?.y) ? +it?.y : 0;
+  return { ...it, x: x + dx, y: y + dy };
+}
+// The translated copy with its anchor folded/clamped back inside the new room, so a shrink
+// never leaves a kept item stranded outside (its copies are unchanged by folding).
+export function anchoredForRoom(it, imgW, imgH, oldW, oldH, newW, newH) {
+  const moved = translatedForResize(it, oldW, oldH, newW, newH);
+  const { x, y } = clampedPos(moved, imgW, imgH, newW, newH);
+  return { ...moved, x, y };
+}

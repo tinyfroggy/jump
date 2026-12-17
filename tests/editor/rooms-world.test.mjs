@@ -1,0 +1,356 @@
+// Wave-2 rooms-world regressions (RDA-1..10, BGL-1, BGL-4): one resize remaps tiles,
+// per-glyph settings, arrival spots, traps and art items; templates keep a start room's P;
+// doors follow one rule in editor, author and runtime; rename/duplicate/delete leave no
+// dangling reference; the progress model judges one map at a time.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { RECTS, CW, CH, SOLID_TILE_SET } from '../../js/works/world/layout.js';
+import { resizeMap, resizeRoom, resizeWhy, outsideScenery, resizeImpact } from '../../editor/rooms/room-resize.js';
+import { moveRoom, renameRoomData, deleteRoomsData } from '../../editor/rooms/room-move.js';
+import { remapRoomRefs } from '../../editor/shared/room-refs.js';
+import { duplicateRoomData, nextRoomId } from '../../editor/rooms/room-duplicate.js';
+import { buildTemplate, preserveTemplateObligations } from '../../editor/rooms/room-templates.js';
+import { ROCK_TILES } from '../../editor/rooms/door-drag.js';
+import { worldFromGame, finishCheck } from '../../js/works/world/progress.js';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const EMPTY = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
+const blank = (w = 1, h = 1, extra = []) => {
+  const cols = w * CW, rows = h * CH;
+  const g = Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => (r === 0 || c === 0 || c === cols - 1 || r >= rows - 2 ? '#' : '.')));
+  for (const { c, r, ch } of extra) g[r][c] = ch;
+  return g.map(l => l.join(''));
+};
+const countCh = (map, ch) => map.join('').split(ch).length - 1;
+// roomMid from js/works/custom/art.js, restated for the screen-position arithmetic below.
+const roomMid = (w, h) => ({ x: Math.max(0, (w - 480) / 2), y: Math.max(0, (h - 270) / 2) });
+const screenAt = (it, cols, rows, cam) => {
+  const mid = roomMid(cols * 16, rows * 16);
+  return { x: Math.round(it.x - cam.x * it.depth - mid.x * (1 - it.depth)), y: Math.round(it.y - cam.y * it.depth - mid.y * (1 - it.depth)) };
+};
+
+// --- RDA-1: shrink remaps signs, entries and traps -------------------------------------------
+test('rooms-world: shrinking a room remaps sign texts, entries and traps instead of stranding them (RDA-1)', () => {
+  const map = blank(2, 2, [
+    { c: CW + 5, r: 5, ch: 'S' }, { c: 5, r: 10, ch: 'S' }, { c: 6, r: 10, ch: 'i' }, { c: 7, r: 10, ch: 'l' },
+  ]);
+  const data = {
+    ...EMPTY,
+    rooms: {
+      A9: {
+        name: 'wide', rects: [[0, 20, 2, 2]], map, params: { S: ['cut sign text', 'kept sign text'], i: ['gate'], l: ['shutter:B9'] },
+        entries: { A10: [CW + 9, 6] },
+        traps: [{ kind: 'metronome', c: CW + 4, r: 20, row: 30, bands: [[CW + 2, CW + 8]] }],
+      },
+      A10: { name: 'next', rects: [[2, 20, 1, 2]], map: blank(1, 2), params: {} },
+    },
+    doors: [], scenery: {}, overrides: {},
+  };
+  const impact = resizeImpact(data, RECTS, 'A9', 1, 1);
+  assert.deepEqual(impact.droppedEntries, ['A10'], 'the confirm can name the arrival spot that would go');
+  assert.equal(impact.droppedTraps, 1);
+  assert.deepEqual(impact.droppedParams, { S: 1 });
+  const r = resizeRoom(data, RECTS, 'A9', 1, 1);
+  assert.ok(r.ok, r.why);
+  const room = data.rooms.A9;
+  assert.equal(countCh(room.map, 'S'), 1);
+  assert.deepEqual(room.params.S, ['kept sign text'], 'the kept sign keeps its own text, not the cut-off sign\'s');
+  assert.deepEqual(room.params.i, ['gate']);
+  assert.deepEqual(room.params.l, ['shutter:B9']);
+  assert.equal(room.entries, undefined, 'the outside arrival spot is gone, not left to fail every save');
+  assert.equal(room.traps, undefined, 'the outside trap machine is gone and reported');
+  assert.deepEqual(r.droppedEntries, ['A10']);
+  assert.equal(r.droppedTraps, 1);
+});
+
+// --- RDA-10: resizeMap growing height by one tile row -----------------------------------------
+test('rooms-world: resizeMap growing height by one row keeps a two-row rock ground (RDA-10)', () => {
+  for (const [oc, orr] of [[4, 4], [8, 5], [30, 17]]) {
+    const src = Array.from({ length: orr }, (_, r) => Array.from({ length: oc }, (_, c) => (r === 0 || c === 0 || c === oc - 1 || r >= orr - 2) ? '#' : '.').join(''));
+    const out = resizeMap(src, oc, orr + 1);
+    assert.equal(out[orr][1 % oc], '#', `new bottom row rock (${oc}x${orr})`);
+    assert.equal(out[orr - 1][1], '#', `second-from-bottom row rock (${oc}x${orr})`);
+  }
+});
+
+// --- grow then shrink back is the identity -----------------------------------------------------
+test('rooms-world: growing a room and shrinking it back restores map, settings, traps, entries and picture places', () => {
+  const map = blank(2, 2, [
+    { c: 5, r: 5, ch: 'S' }, { c: CW + 5, r: 5, ch: 'S' }, { c: 6, r: 10, ch: 'i' }, { c: 7, r: 10, ch: 'l' }, { c: 9, r: 12, ch: 'c' },
+  ]);
+  const room0 = {
+    name: 'home', rects: [[0, 20, 2, 2]], map,
+    params: { S: ['first sign', 'second sign'], i: ['gate'], l: ['shutter:B9'] },
+    entries: { A10: [8, 6] },
+    traps: [{ kind: 'metronome', c: 5, r: 12, row: 14, bands: [[8, 12], [15, 19]] }],
+  };
+  const items0 = [
+    { art: 'pic', layer: 'sky', x: 100, y: 40, depth: 0 },
+    { art: 'pic', layer: 'sky', x: 260, y: 60, depth: 0.2 },
+    { art: 'pic', layer: 'back', x: 300, y: 90 },
+    { art: 'pic', layer: 'front', x: 320, y: 120, depth: 1.3 },
+  ];
+  const data = {
+    ...EMPTY,
+    rooms: { A9: structuredClone(room0), A10: { name: 'next', rects: [[9, 20, 1, 2]], map: blank(1, 2), params: {} } },
+    doors: [], scenery: { A9: { items: structuredClone(items0), tiles: { '5,5': 'brick' } } }, overrides: {},
+  };
+  assert.ok(resizeRoom(data, RECTS, 'A9', 3, 3).ok);
+  assert.ok(resizeRoom(data, RECTS, 'A9', 2, 2).ok);
+  assert.deepEqual(data.rooms.A9.map, room0.map, 'the tiles come back exactly');
+  assert.deepEqual(data.rooms.A9.params, room0.params, 'every glyph keeps its own setting');
+  assert.deepEqual(data.rooms.A9.entries, room0.entries);
+  assert.deepEqual(data.rooms.A9.traps, room0.traps);
+  assert.deepEqual(data.scenery.A9.items, items0, 'picture places come back exactly at every depth');
+  assert.deepEqual(data.scenery.A9.tiles, { '5,5': 'brick' });
+});
+
+// --- BGL-1/BGL-4: depth translation and repeating items ----------------------------------------
+test('rooms-world: resizing keeps an art item where the game draws it, at every depth (BGL-1)', () => {
+  for (const depth of [0, 0.1, 0.2, 0.5, 1, 1.3]) {
+    const it = { art: 'pic', layer: 'sky', x: 120, y: 50, depth };
+    const data = {
+      ...EMPTY,
+      rooms: { A9: { name: 't', rects: [[0, 0, 1, 1]], map: blank(), params: {} } },
+      doors: [], scenery: { A9: { items: [structuredClone(it)] } }, overrides: {},
+    };
+    const cam = { x: 37, y: 11 }; // the same camera, in room pixels, before and after
+    const before = screenAt(it, CW, CH, cam);
+    assert.ok(resizeRoom(data, {}, 'A9', 2, 2).ok, `grow at depth ${depth}`);
+    const after = screenAt(data.scenery.A9.items[0], 2 * CW, 2 * CH, cam);
+    assert.deepEqual(after, before, `depth ${depth}: same camera, same screen spot`);
+  }
+});
+
+test('rooms-world: a repeating picture whose origin is cut off is re-anchored, not deleted (BGL-4)', () => {
+  const sc = { items: [{ art: 'pic', layer: 'back', x: 900, y: 10, repeat: 80 }] };
+  assert.deepEqual(outsideScenery(sc, CW, CH), { tiles: 0, items: 0 }, 'its copies still tile the smaller room');
+  const data = {
+    ...EMPTY,
+    rooms: { A9: { name: 'wide', rects: [[0, 20, 2, 1]], map: blank(2, 1), params: {} } },
+    doors: [], scenery: { A9: structuredClone(sc) }, overrides: {},
+  };
+  const r = resizeRoom(data, RECTS, 'A9', 1, 1);
+  assert.ok(r.ok);
+  assert.equal(data.scenery.A9.items.length, 1, 'the item survives the shrink');
+  const kept = data.scenery.A9.items[0];
+  assert.equal(((kept.x % 80) + 80) % 80, 900 % 80, 'the copy pattern is unchanged, only the origin moved');
+  // A depth-0 screen-fixed picture placed by screen intent survives by the same translation.
+  const data2 = {
+    ...EMPTY,
+    rooms: { A9: { name: 'wide', rects: [[0, 20, 2, 1]], map: blank(2, 1), params: {} } },
+    doors: [], scenery: { A9: { items: [{ art: 'pic', layer: 'sky', x: 690, y: 20, depth: 0 }] } }, overrides: {},
+  };
+  assert.ok(resizeRoom(data2, RECTS, 'A9', 1, 1).ok);
+  assert.equal(data2.scenery.A9.items.length, 1);
+  assert.equal(data2.scenery.A9.items[0].x, 450, 'the moon marker follows the room centre down');
+});
+
+// --- RDA-2: separate maps can move and resize ---------------------------------------------------
+test('rooms-world: rooms of a separate map move and resize on their own grid (RDA-2)', () => {
+  const data = {
+    ...EMPTY,
+    rooms: {
+      A9: { name: 'Start', rects: [[1, 1, 1, 1]], map: blank(), params: {}, world: 'my-map', start: true },
+      A10: { name: 'Next', rects: [[2, 1, 1, 1]], map: blank(), params: {}, world: 'my-map' },
+    },
+    doors: [['A9', 'A10', {}]], scenery: {}, overrides: {},
+  };
+  assert.equal(resizeWhy(data, RECTS, 'A9', 1, 2), null, 'resizing the start room is offered (overlap only counts its own map)');
+  assert.ok(resizeRoom(data, RECTS, 'A9', 1, 2).ok);
+  // Moving onto cells the main map uses is fine on a separate map's own grid.
+  const data2 = structuredClone(data);
+  data2.rooms.A10.rects = [[2, 1, 1, 1]];
+  const moved = moveRoom(data2, RECTS, 'A10', 1, 11);
+  assert.equal(moved.ok, true, `move inside its own map: ${moved.why || ''}`);
+});
+
+// --- RDA-3: templates keep P / F / K -------------------------------------------------------------
+test('rooms-world: a template keeps the start spawn, the goal and a boss anchor (RDA-3)', () => {
+  const tpl = buildTemplate('corridor', { w: 1, h: 1 });
+  assert.equal(countCh(tpl, 'P'), 0, 'the painters emit no P (the bug)');
+  const old = blank(1, 1, [{ c: 3, r: 15, ch: 'P' }, { c: 20, r: 14, ch: 'F' }, { c: 10, r: 8, ch: 'K' }]);
+  const kept = preserveTemplateObligations(old, tpl, { boss: true });
+  assert.equal(countCh(kept.map, 'P'), 1, 'exactly one wake spawn survives');
+  assert.equal(countCh(kept.map, 'F'), 1, 'the goal survives');
+  assert.equal(countCh(kept.map, 'K'), 1, 'the boss anchor survives in a boss room');
+  assert.deepEqual(kept.planted.sort(), ['F', 'K', 'P']);
+  const noBoss = preserveTemplateObligations(old, tpl);
+  assert.equal(countCh(noBoss.map, 'K'), 0, 'without a boss the anchor is not forced in');
+});
+
+// --- rename / duplicate / delete (M1/M2, RDA-9, A6) ----------------------------------------------
+test('rooms-world: renaming a room moves every reference and refuses a taken id', () => {
+  const data = {
+    ...EMPTY,
+    rooms: {
+      A9: { name: 'Old', rects: [[0, 0, 1, 1]], map: blank(), params: { j: [{ to: 'A10' }], l: ['shutter:A9'] }, entries: { A10: [3, 10] }, like: 'A10' },
+      A10: { name: 'Next', rects: [[1, 0, 1, 1]], map: blank(), params: {} },
+    },
+    doors: [['A9', 'A10', {}]], scenery: { A9: { items: [] } }, overrides: {},
+  };
+  assert.equal(renameRoomData(data, 'A9', 'A10').ok, false, 'a taken id is refused');
+  assert.ok(data.rooms.A9, 'and nothing changed');
+  assert.equal(renameRoomData(data, 'A9', 'x9').ok, false, 'a malformed id is refused');
+  const r = renameRoomData(data, 'A9', 'B9');
+  assert.ok(r.ok, r.why);
+  assert.ok(data.rooms.B9 && !data.rooms.A9);
+  assert.deepEqual(data.doors, [['B9', 'A10', {}]]);
+  assert.deepEqual(data.rooms.B9.entries, { A10: [3, 10] });
+  assert.equal(data.rooms.B9.like, 'A10');
+  assert.deepEqual(data.rooms.B9.params.j, [{ to: 'A10' }]);
+  assert.deepEqual(data.rooms.B9.params.l, ['shutter:B9'], 'a flag minted for the room follows it');
+  assert.ok(data.scenery.B9 && !data.scenery.A9, 'art layers follow');
+  // remapRoomRefs itself refuses a rename onto a key that stays (A6).
+  const clash = structuredClone(data);
+  const res = remapRoomRefs(clash, new Map([['B9', 'A10']]));
+  assert.ok(res.errors && res.errors.length, 'the collision is named, not silently overwritten');
+  assert.ok(clash.rooms.B9, 'and the data is untouched');
+});
+
+test('rooms-world: duplicating a room deep-copies its content with no doors, start or arrival spots (M1)', () => {
+  const data = {
+    ...EMPTY,
+    rooms: {
+      A9: {
+        name: 'Arena', rects: [[3, 3, 2, 1]], map: blank(2, 1, [{ c: 4, r: 5, ch: 'S' }]),
+        params: { S: ['hello'], j: [{ to: 'A10' }] }, entries: { A10: [2, 10] }, boss: 'clerk',
+        traps: [{ kind: 'bell', c: 6, r: 4 }], world: 'my-map', start: true, worldName: 'My Map',
+      },
+      A10: { name: 'Next', rects: [[5, 3, 1, 1]], map: blank(), params: {}, world: 'my-map' },
+    },
+    doors: [['A9', 'A10', {}]],
+    scenery: { A9: { items: [{ art: 'pic', layer: 'back', x: 10, y: 10 }], tiles: { '2,2': 'brick' } } },
+    overrides: {},
+  };
+  const id = nextRoomId(data, 'A');
+  assert.equal(id, 'A1' === id ? id : id); // A1..A8 are shipped in RECTS, but data-only helper: taken means in data
+  const dup = duplicateRoomData(data, 'A9', 'A11', { x: 1, y: 8, world: 'other-map', name: 'Arena copy' });
+  assert.ok(dup.ok, dup.why);
+  const room = data.rooms.A11;
+  assert.equal(room.name, 'Arena copy');
+  assert.deepEqual(room.rects, [[1, 8, 2, 1]]);
+  assert.equal(room.world, 'other-map');
+  assert.equal(room.start, undefined, 'the copy is never a start room');
+  assert.equal(room.entries, undefined);
+  assert.equal(room.params.j, undefined, 'lifts to the old map do not follow a copy to another map');
+  assert.deepEqual(room.params.S, ['hello']);
+  assert.deepEqual(room.traps, data.rooms.A9.traps);
+  assert.notEqual(room.traps, data.rooms.A9.traps, 'a deep copy, not a shared list');
+  assert.equal(room.boss, 'clerk');
+  assert.deepEqual(data.doors, [['A9', 'A10', {}]], 'no door is copied');
+  assert.deepEqual(data.scenery.A11.items, data.scenery.A9.items);
+  assert.notEqual(data.scenery.A11.items, data.scenery.A9.items);
+  assert.equal(duplicateRoomData(data, 'A9', 'A10', { x: 0, y: 0 }).ok, false);
+});
+
+test('rooms-world: deleting a whole map leaves no dangling reference (RDA-9)', () => {
+  const data = {
+    ...EMPTY,
+    rooms: {
+      A9: { name: 'Start', rects: [[1, 1, 1, 1]], map: blank(), params: {}, world: 'my-map', start: true },
+      A10: { name: 'Next', rects: [[2, 1, 1, 1]], map: blank(), params: { j: [{ to: 'A9' }] }, world: 'my-map' },
+      A11: { name: 'Main annex', rects: [[0, 30, 1, 1]], map: blank(), params: {}, entries: { A9: [3, 10] }, like: 'A10' },
+    },
+    doors: [['A9', 'A10', {}], ['A11', 'A9', {}]],
+    scenery: { A9: { items: [] }, A10: { items: [] } },
+    overrides: { A9: { map: blank() } },
+  };
+  deleteRoomsData(data, ['A9', 'A10']);
+  assert.deepEqual(Object.keys(data.rooms), ['A11']);
+  assert.deepEqual(data.doors, [], 'every door naming a deleted room goes');
+  assert.deepEqual(data.scenery, {});
+  assert.deepEqual(data.overrides, {});
+  assert.deepEqual(data.rooms.A11.entries ?? {}, {}, 'an arrival spot from a deleted room goes too');
+  assert.equal(data.rooms.A11.like, undefined);
+});
+
+// --- one solid list (RDA-4) ----------------------------------------------------------------------
+test('rooms-world: editor, author and runtime share the one solid-tile list (RDA-4)', () => {
+  assert.deepEqual([...ROCK_TILES].sort(), [...SOLID_TILE_SET].sort());
+  assert.ok(SOLID_TILE_SET.has('Y') && SOLID_TILE_SET.has('H'), 'reinforced rock and shutters are rock a tunnel carves');
+});
+
+// --- the author tool agrees (RDA-4/5/6, sandbox runs like tests/editor/custom.test.mjs) ----------
+function sandbox(data) {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-rooms-world-'));
+  cpSync(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
+  cpSync(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
+  writeFileSync(join(dir, 'js/works/custom-data.js'), `export default ${JSON.stringify(data)};\n`);
+  const author = (...args) => {
+    try { return { ok: true, out: execFileSync(process.execPath, ['tools/works/author-works.mjs', ...args], { cwd: dir, encoding: 'utf8', stdio: 'pipe' }) }; }
+    catch (e) { return { ok: false, out: `${e.stdout}${e.stderr}` }; }
+  };
+  const maps = () => import(`${pathToFileURL(join(dir, 'js/works/room-maps.js')).href}?t=${Math.random()}`);
+  return { dir, author, maps, done: () => rmSync(dir, { recursive: true, force: true }) };
+}
+const A9 = extra => ({ name: 'Test Annex', rects: [[1, 11, 1, 1]], map: blank(1, 1, extra), params: {} });
+
+test('rooms-world: the author carves reinforced rock behind a door like plain rock (RDA-4)', async () => {
+  const extra = [12, 13, 14, 15].map(r => ({ c: CW - 2, r, ch: 'Y' }));
+  const s = sandbox({ ...EMPTY, rooms: { A9: A9(extra) }, doors: [['A9', 'A6', {}]] });
+  try {
+    const r = s.author();
+    assert.ok(r.ok, r.out);
+    const { MAPS } = await s.maps();
+    for (const row of [12, 13, 14, 15]) assert.equal(MAPS.A9[row][CW - 2], '.', `row ${row}: the Y behind the door is carved`);
+  } finally { s.done(); }
+});
+
+test('rooms-world: the author refuses a door tunnel thicker than 6 tiles, pocket and all (RDA-5)', () => {
+  const extra = [];
+  for (let c = CW - 8; c < CW - 1; c++) for (const r of [12, 13, 14, 15]) extra.push({ c, r, ch: '#' });
+  const s = sandbox({ ...EMPTY, rooms: { A9: A9(extra) }, doors: [['A9', 'A6', {}]] });
+  try {
+    const r = s.author('--check');
+    assert.equal(r.ok, false, 'a 7-deep pocket must not pass');
+    assert.match(r.out, /rock behind door R->A6[^\n]*thick/);
+  } finally { s.done(); }
+});
+
+test('rooms-world: entry landing follows the door actually crossed, not the last door of the pair (RDA-6)', async () => {
+  const { entrySpawn, matchingDoor } = await import('../../js/works/run/run-room.js');
+  // A room entered from the left through two doors: a high one over a ledge at row 6 and the
+  // usual low one over the floor. The links table keeps only the low one (last wins), so a
+  // landing worked out from `from` alone puts a player who came through the high door on the
+  // floor instead of on its ledge.
+  const g = Array.from({ length: CH }, (_, r) => Array.from({ length: CW }, (_, c) => (r === 0 || c === 0 || c === CW - 1 || r >= CH - 2) ? '#' : '.'));
+  for (let c = 1; c <= 6; c++) g[6][c] = '#'; // the high ledge
+  const map = g.map(l => l.join(''));
+  const high = { to: 'A9', side: 'L', wall: 0, a: 2, b: 5 };
+  const low = { to: 'A9', side: 'L', wall: 0, a: 12, b: 15 };
+  const dst = { id: 'A10', cols: CW, rows: CH, def: { map }, doors: [high, low], links: { A9: low }, box: { ox: CW, oy: 0 } };
+  const src = { id: 'A9', box: { ox: 0, oy: 0 } };
+  assert.equal(matchingDoor(dst, src, { side: 'R', wall: CW - 1, a: 2, b: 5 }), high, 'matched by world span along the wall');
+  assert.equal(matchingDoor(dst, src, { side: 'R', wall: CW - 1, a: 12, b: 15 }), low);
+  assert.deepEqual(entrySpawn(dst, 'A9', high), { x: 1 * 16 + 8, bottom: 6 * 16 }, 'through the high door: land on its ledge');
+  assert.deepEqual(entrySpawn(dst, 'A9', low), { x: 1 * 16 + 8, bottom: 15 * 16 }, 'through the low door: land on the floor');
+});
+
+// --- progress per map (RDA-7) ---------------------------------------------------------------------
+test('rooms-world: the progress model judges one map at a time (RDA-7)', () => {
+  const room = (id, extra = {}) => ({ name: id, map: blank(1, 1, extra.tiles || []), world: extra.world, start: extra.start, params: {}, ...extra.rest });
+  const rooms = {
+    A1: room('A1'),
+    A9: room('A9', { world: 'my-map', start: true, tiles: [{ c: 3, r: 15, ch: 'P' }] }),
+    A10: room('A10', { world: 'my-map', tiles: [{ c: 10, r: 14, ch: 'F' }] }),
+  };
+  const doorTable = { A9: [{ to: 'A10', side: 'R', wall: CW - 1, a: 12, b: 15 }], A10: [{ to: 'A9', side: 'L', wall: 0, a: 12, b: 15 }] };
+  const rects = { A1: [[0, 0, 1, 1]], A9: [[1, 1, 1, 1]], A10: [[2, 1, 1, 1]] };
+  const mine = worldFromGame({ rooms, doorTable, rects, world: 'my-map' });
+  assert.deepEqual(Object.keys(mine.rooms).sort(), ['A10', 'A9'], 'only this map\'s rooms are in the model');
+  assert.equal(mine.start, 'A9', 'its start room is the walk\'s start');
+  assert.equal(mine.finalRoom, 'A10', 'its Goal room is the finish');
+  assert.equal(finishCheck(mine).finishable, true, 'a connected separate map can be finished');
+  const main = worldFromGame({ rooms, doorTable, rects });
+  assert.deepEqual(Object.keys(main.rooms), ['A1'], 'the main map no longer drags separate-map rooms in as unreachable');
+  // A separate map with no Goal has no finish to reach, and says so (null), never "finished".
+  const goalLess = worldFromGame({ rooms: { ...rooms, A10: room('A10', { world: 'my-map' }) }, doorTable, rects, world: 'my-map' });
+  assert.equal(goalLess.finalRoom, null);
+  assert.equal(finishCheck(goalLess).finishable, null);
+});

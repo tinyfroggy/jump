@@ -29,6 +29,22 @@ export function clampIndex(v, n) {
 
 export const loopFrame = (t, fps, n) => wrapIndex(t * fps, n);
 
+// A looping index when every frame has its own time (seconds, one per frame): the frame whose
+// stretch of the loop t falls in. Total <= 0 or a non-finite t lands on frame 0 (ANIM-4).
+export function loopTimedFrame(times, t, n) {
+  const len = count(n);
+  if (!Array.isArray(times) || !times.length || !Number.isFinite(t)) return 0;
+  const total = times.reduce((a, b) => a + (Number.isFinite(b) && b > 0 ? b : 0), 0);
+  if (!(total > 0)) return 0;
+  let x = ((t % total) + total) % total;
+  for (let k = 0; k < len; k++) {
+    const d = Number.isFinite(times[k]) && times[k] > 0 ? times[k] : total / len;
+    if (x < d) return k;
+    x -= d;
+  }
+  return len - 1;
+}
+
 export function onceFrame(t, dur, n) {
   const len = count(n);
   if (!(dur > 0)) return len - 1;

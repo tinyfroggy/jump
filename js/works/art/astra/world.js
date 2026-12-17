@@ -18,6 +18,12 @@ function plate(w, h, draw) {
   return canvas;
 }
 
+// The bridge room's (B1) two visible rectangles inside its painter's 960 x 2720 coordinate
+// space: the shaft starts BRIDGE_X across, the bridge span sits at BRIDGE_Y. Single-sourced
+// here (BGL-10) — the bake slices the wall/span plates by these offsets and back() blits them
+// by the same constants, and the Room editor's preview imports them instead of copying 960/2448.
+export const BRIDGE_X = 960, BRIDGE_Y = 2448;
+
 const intakeRooms = new Set(['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B1', 'B2', 'B3', 'B4', 'B5', 'B7', 'B8', 'C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9']);
 // Lighting is fixed by the room id and its grid (the light pools are static per room;
 // only the edge-shadow pass reads solid/kind, so shutters and broken walls change just
@@ -609,13 +615,13 @@ export function room(draw, animate, sky, bridge, opaqueWall = null) {
       if (!wallEntry) {
         const wall = bridge
           ? plate(480, h, (p) => {
-              p.g.translate(-960, 0);
+              p.g.translate(-BRIDGE_X, 0);
               draw(p);
             })
           : plate(w, h, draw);
         const span = bridge
           ? plate(w, 272, (p) => {
-              p.g.translate(0, -2448);
+              p.g.translate(0, -BRIDGE_Y);
               bridge(p);
             })
           : null;
@@ -657,8 +663,8 @@ export function room(draw, animate, sky, bridge, opaqueWall = null) {
       g.fillStyle = '#13132838';
       g.fillRect(x, y, 480, 270);
       if (!(own && own.hideWall)) {
-        drawSliced(g, wall, span ? 960 : 0, 0, x, y);
-        if (span && y + 270 >= 2448) drawSliced(g, span, 0, 2448, x, y);
+        drawSliced(g, wall, span ? BRIDGE_X : 0, 0, x, y);
+        if (span && y + 270 >= BRIDGE_Y) drawSliced(g, span, 0, BRIDGE_Y, x, y);
       }
       if (animate) animate(pen(g), t, f);
       // Static room lighting (reduced motion still draws it): behind the terrain,

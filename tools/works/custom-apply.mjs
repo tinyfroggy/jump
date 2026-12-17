@@ -3,14 +3,15 @@
 // generated grid after the density pass and the Vessels (their doors are carved again on top, so an
 // editor can never block a door). Every problem is pushed to `errors` in the author tool's words.
 import { room } from './world.mjs';
-import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, FOE_BASES, worldOf, WORLD_RE, MAIN_WORLD, GAME_BOSSES } from '../../js/works/custom/custom.js';
-import { RECTS, validRects } from '../../js/works/world/layout.js';
+import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, FOE_BASES, FOE_GLYPH_POOL, foeTier, foeHpCap, worldOf, WORLD_RE, MAIN_WORLD, GAME_BOSSES } from '../../js/works/custom/custom.js';
+import { RECTS, validRects, SOLID_TILE_SET } from '../../js/works/world/layout.js';
 import { roomSoundErrors } from '../../js/works/world/room-sound.js';
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
 import { TRAP_RULES } from '../../js/works/world/traps.js';
 import { EFFECTS } from '../../js/works/art/astra/library.js';
 import { animErrors } from '../../js/works/custom/art-anim.js';
 import { drawingKeyErrors, isHexColour } from '../../js/works/custom/drawing-check.js';
+import { FIT_MODES, REPEAT_MAX, itemOutsideRoom } from '../../js/works/view/layer-fit.js';
 
 // Malformed editor data (a section of the wrong type, a room that is not an object) is a
 // named error here, never a stack trace: every consumer below guards its section first.
@@ -177,7 +178,9 @@ export function applyOverrides(R, table, errors) {
       const c = vert ? t.wall : k, r = vert ? k : t.wall;
       g.set(c, r, t.shutter ? 'H' : '.');
       const ic = c + (t.side === 'L' ? 1 : t.side === 'R' ? -1 : 0), ir = r + (t.side === 'T' ? 1 : t.side === 'B' ? -1 : 0);
-      if ('#%XAG'.includes(g.at(ic, ir))) errors.push(`${id}: rock behind door ${t.side}->${t.to} at ${ic},${ir}`);
+      // The shared solid list (layout.js SOLID_TILE_SET): reinforced Y and shutter H behind
+      // a door block the player exactly like plain rock (RDA-4).
+      if (SOLID_TILE_SET.has(g.at(ic, ir))) errors.push(`${id}: rock behind door ${t.side}->${t.to} at ${ic},${ir}`);
     }
   }
 }
@@ -255,8 +258,27 @@ export function checkArt(R, errors) {
       if (!Number.isFinite(it.x) || !Number.isFinite(it.y)) errors.push(`scenery ${id} #${i + 1}: needs a position`);
       // An item's own fps reaches the frame maths unchecked (E3-4: a string indexed frames[NaN]
       // and threw every frame); the other numeric settings are "must be a number" for the same reason.
-      for (const k of ['fps', 'scale', 'alpha', 'depth', 'repeat'])
+      for (const k of ['fps', 'scale', 'alpha', 'depth', 'repeat', 'repeatY'])
         if (it[k] != null && !Number.isFinite(it[k])) errors.push(`${where}: ${k} must be a number`);
+      // Repeat spacing has one floor everywhere (BGL-7: 0 = only once, otherwise 1..4096 px);
+      // below 1 the editor and the game stamped at different spacings and tiny values flooded
+      // the frame. The fit mode is an enum for the same reason (BGL-2).
+      if (it.fit != null && !FIT_MODES.includes(it.fit)) errors.push(`${where}: fit must be once, stretch, cover or tile`);
+      for (const k of ['repeat', 'repeatY']) {
+        const v = it[k];
+        if (v != null && Number.isFinite(v) && (v < 0 || (v > 0 && v < 1) || v > REPEAT_MAX))
+          errors.push(`${where}: ${k} must be 0 (only once) or between 1 and ${REPEAT_MAX}`);
+      }
+      // A picture that lies entirely outside the room can never be seen or found again in the
+      // editor (BGL-8): judged by its copies (roomRects), so overhang, repeats and room-fitting
+      // pictures stay legal. Only when the picture's size is known (a drawing or effect).
+      if (Number.isFinite(it.x) && Number.isFinite(it.y) && R[id]) {
+        let iw = 0, ih = 0;
+        if (typeof it.effect === 'string' && Object.hasOwn(EFFECTS, it.effect)) { iw = EFFECTS[it.effect].w; ih = EFFECTS[it.effect].h; }
+        else if (typeof it.art === 'string' && art[it.art] && !framesBad(art[it.art].frames)) { iw = art[it.art].frames[0][0].length; ih = art[it.art].frames[0].length; }
+        if (iw && ih && itemOutsideRoom(it, iw, ih, R[id].w * TILE, R[id].h * TILE))
+          errors.push(`${where}: the picture at ${it.x},${it.y} is outside the room — bring it inside or remove it`);
+      }
     });
     // All three look flags are booleans at both gates (E7-7: the preview gate already refused
     // non-boolean hideSky/hideWall, but this gate let "yes"/1 through, so an author-valid
@@ -276,10 +298,11 @@ export function checkArt(R, errors) {
     sprite(`reskin ${target}`, name);
   }
   // Every raw foe entry must be usable by the game (customFoes() silently drops the rest):
-  // a digit glyph 1-9, a proven behaviour, and a drawing that exists when one is named. A foe
-  // with no drawing named keeps the base behaviour's art, exactly as the Enemy editor saves it.
+  // a glyph from the shared pool (digits 1-9, then spare letters; ENT-4), a proven behaviour,
+  // and a drawing that exists when one is named. A foe with no drawing named keeps the base
+  // behaviour's art, exactly as the Enemy editor saves it.
   for (const [glyph, f] of Object.entries(foes)) {
-    if (!/^[1-9]$/.test(glyph)) { errors.push(`enemy ${glyph}: glyph must be a digit 1 to 9`); continue; }
+    if (!FOE_GLYPH_POOL.includes(glyph) || glyph.length !== 1) { errors.push(`enemy ${glyph}: glyph must be one of ${FOE_GLYPH_POOL.split('').join(' ')}`); continue; }
     if (!isObj(f)) { errors.push(`enemy ${glyph}: not an enemy`); continue; }
     if (f.name != null && typeof f.name !== 'string') errors.push(`enemy ${glyph}: name must be text`);
     if (!FOE_BASES.includes(f.base)) errors.push(`enemy ${glyph}: unknown behaviour '${f.base}' (${FOE_BASES.join(', ')})`);
@@ -287,7 +310,12 @@ export function checkArt(R, errors) {
   }
   for (const f of customFoes()) {
     if (f.size != null && !(Number.isInteger(f.size) && f.size >= 1 && f.size <= 4)) errors.push(`enemy ${f.glyph}: size must be 1 to 4`);
-    if (f.hp != null && !(Number.isFinite(f.hp) && f.hp >= 1 && f.hp <= 999)) errors.push(`enemy ${f.glyph}: health must be 1 to 999`);
+    // Health by tier (ENT-1): the same cap the editors offer and the game plays.
+    const cap = foeHpCap(f);
+    if (f.hp != null && !(Number.isFinite(f.hp) && f.hp >= 1 && f.hp <= cap)) errors.push(`enemy ${f.glyph}: health must be 1 to ${cap}${cap === 99 ? ' for an enemy (a mini-boss or boss can have 1 to 999)' : ''}`);
+    if (f.tier != null && !['enemy', 'mini', 'boss'].includes(f.tier)) errors.push(`enemy ${f.glyph}: kind must be enemy, mini or boss`);
+    if (f.reward != null && f.reward !== 'vessel') errors.push(`enemy ${f.glyph}: reward must be a heart piece (vessel)`);
+    if (f.reward === 'vessel' && foeTier(f) !== 'mini') errors.push(`enemy ${f.glyph}: only a mini-boss keeps a reward`);
     if (f.speed != null && !(Number.isFinite(f.speed) && f.speed >= 0.5 && f.speed <= 2)) errors.push(`enemy ${f.glyph}: speed must be 0.5 to 2`);
     if (f.damage != null && !(Number.isInteger(f.damage) && f.damage >= 1 && f.damage <= 3)) errors.push(`enemy ${f.glyph}: damage must be 1 to 3`);
     if (f.fight != null) checkFight(f, errors);
@@ -389,11 +417,11 @@ export function trapErrors(id, traps, rect) {
 
 // A boss's fight plan (editor/bosses/): 1-3 phases, each starting at a health fraction
 // (1, then falling), each with 1-12 moves from the catalogue in js/works/bosses/moves.js, with
-// sane counts and pauses. Only a boss may carry one.
+// sane counts and pauses. A plan on an enemy/mini-boss is dormant (ENT-2): kept in the data,
+// unused by the game until the kind is boss again — its shape is still checked here.
 export function checkFight(f, errors) {
   const where = `enemy ${f.glyph}: boss fight`;
   const fight = f.fight;
-  if (!f.boss) { errors.push(`${where}: only a boss can have a fight plan (tick Boss)`); return; }
   if (!fight || typeof fight !== 'object' || Array.isArray(fight) || !Array.isArray(fight.phases)) {
     errors.push(`${where}: needs phases, a list of 1 to ${BOSS_FIGHT_LIMITS.maxPhases}`); return;
   }

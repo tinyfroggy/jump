@@ -3,6 +3,7 @@
 // tools/works/author-works.mjs: two rooms can have a door when their cell rectangles share a wall.
 
 import { remapRoomRefs } from '../shared/room-refs.js';
+import { normalizeDoor, checkDoor, CELL_W, CELL_H } from './door-drag.js';
 
 const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i);
 
@@ -51,6 +52,38 @@ export function deleteRoomData(data, id) {
   return data;
 }
 
+// Deletes several rooms (a whole separate map) through the one deletion path above, so no
+// reference to any of them is left behind in entries, likes, lifts or overrides (RDA-9: the
+// old hand-rolled deleteMap left those to fail every later save).
+export function deleteRoomsData(data, ids) {
+  for (const id of ids || []) deleteRoomData(data, id);
+  return data;
+}
+
+export const ROOM_ID_RE = /^[ABC][0-9]{1,2}$/;
+
+// Renames a new room's id everywhere (doors, entries, likes, lift/lever flags, art layers)
+// through remapRoomRefs, so nothing points at the old id or at a different room (M2). The new
+// id must look like a room id (A/B/C + number), still be that room, and be free in every
+// section; a rename onto an existing key is refused before anything changes. The room's
+// display name is not touched (the editor edits that separately). Returns { ok, why? }.
+export function renameRoomData(data, oldId, newId) {
+  if (!data || !isObjRoom(data.rooms) || !data.rooms[oldId]) return { ok: false, why: 'Only your new rooms can be renamed.' };
+  if (oldId === newId) return { ok: false, why: `${newId} is already this room's id.` };
+  if (!ROOM_ID_RE.test(newId || '')) return { ok: false, why: 'A room id is a letter A, B or C and a number, like A9.' };
+  for (const section of ['rooms', 'overrides', 'scenery']) {
+    if (isObjRoom(data[section]) && Object.hasOwn(data[section], newId))
+      return { ok: false, why: `${newId} is already used by another room.` };
+  }
+  // An entries key with the new id would be overwritten when the old key moves onto it.
+  for (const r of Object.values(data.rooms)) {
+    if (isObjRoom(r) && isObjRoom(r.entries) && Object.hasOwn(r.entries, newId) && Object.hasOwn(r.entries, oldId))
+      return { ok: false, why: `${newId} already names an arrival spot in a room that also names ${oldId}.` };
+  }
+  remapRoomRefs(data, new Map([[oldId, newId]]));
+  return { ok: true };
+}
+
 // The rectangles of room `id` with its top-left corner at x, y.
 export function shiftedRects(rects, x, y) {
   const x0 = Math.min(...rects.map(r => r[0])), y0 = Math.min(...rects.map(r => r[1]));
@@ -70,12 +103,50 @@ export function whyNotHere(data, shipped, id, x, y) {
   return hit ? `That spot overlaps ${hit}.` : null;
 }
 
+// The inward ray behind a door candidate in one room, for checkDoor (door-drag.js): step
+// tiles inside from the wall, i-th tile of the opening. `lines` may be strings or char rows.
+function inwardFor(lines, rects, side, wall, cand) {
+  const vert = wall.orient === 'V';
+  const bx = Math.min(...rects.map(r => r[0])), by = Math.min(...rects.map(r => r[1]));
+  const wallLocal = vert ? (side === 'R' ? wall.line * CELL_W - bx * CELL_W - 1 : wall.line * CELL_W - bx * CELL_W)
+    : (side === 'B' ? wall.line * CELL_H - by * CELL_H - 1 : wall.line * CELL_H - by * CELL_H);
+  const dc = side === 'L' ? 1 : side === 'R' ? -1 : 0, dr = side === 'T' ? 1 : side === 'B' ? -1 : 0;
+  const cellWorld = wall.cells[cand.cell], len = vert ? CELL_H : CELL_W;
+  return (step, i) => {
+    const along = cellWorld * len + cand.off + i - (vert ? by * CELL_H : bx * CELL_W);
+    const c = vert ? wallLocal + dc * step : along, r = vert ? along : wallLocal + dr * step;
+    const row = lines[r];
+    return row ? row[c] : undefined;
+  };
+}
+
+// Would the build accept a default door between `id` and `other`, given both rooms' tile
+// lines (`gridOf(roomId)`)? The one door rule (editor/rooms/door-drag.js checkDoor, mirrored
+// by the author tool): an auto-added door on move/place must pass it, or the room lands next
+// to a neighbour with a door into a rock pocket (RDA-5/6). Without lines for either room the
+// check cannot run and the door is allowed, as before.
+export function autoDoorOk(data, shipped, id, other, gridOf) {
+  if (!gridOf) return true;
+  const rectsOf = i => (data.rooms[i] ? data.rooms[i].rects : shipped[i]) || [];
+  const w = wallBetween(rectsOf(id), rectsOf(other));
+  if (!w) return false;
+  const linesA = gridOf(id), linesB = gridOf(other);
+  if (!linesA || !linesB) return true;
+  const cand = normalizeDoor({}, w);
+  const side = w.orient === 'V' ? (w.aLeft ? 'R' : 'L') : (w.aTop ? 'B' : 'T');
+  const opp = { L: 'R', R: 'L', T: 'B', B: 'T' }[side];
+  return checkDoor(cand, w, { others: [], inward: [inwardFor(linesA, rectsOf(id), side, w, cand), inwardFor(linesB, rectsOf(other), opp, w, cand)] }).ok;
+}
+
 // Moves room `id` (changes `data`). Its map, enemies, items and art layers move with it; they are
 // stored inside the room. Doors to rooms it no longer touches are removed. A door whose wall
 // changed starts again at the default place on the new wall (its size and shutter are kept). With
-// no door left, one is added to the first room it now touches, as for a new room.
-// Returns { ok, why } or { ok: true, dropped: [ids], kept: [ids], added: id | null }.
-export function moveRoom(data, shipped, id, x, y) {
+// no door left, one is added to every room it now touches, as for a new room (BEG-4).
+// Returns { ok, why } or { ok: true, dropped: [ids], kept: [ids], added: id | null,
+//   addedAll: [ids], refused: [ids] } (added is the first of addedAll, kept for existing
+//   callers; refused lists neighbours a door was not auto-added to because the build would
+//   refuse it — only when opts.gridOf is given).
+export function moveRoom(data, shipped, id, x, y, opts = {}) {
   const why = whyNotHere(data, shipped, id, x, y);
   if (why) return { ok: false, why };
   const rectsOf = i => (data.rooms[i] ? data.rooms[i].rects : shipped[i]) || [];
@@ -99,10 +170,16 @@ export function moveRoom(data, shipped, id, x, y) {
     kept.push(other);
     return true;
   });
-  let added = null;
+  let addedAll = [], refused = [];
   if (!kept.length) {
-    added = ids.find(o => o !== id && wallBetween(rectsOf(id), rectsOf(o))) || null;
-    if (added) data.doors.push([id, added, {}]);
+    // A door to every room the moved room now shares a wall with (BEG-4), gated by the one
+    // door rule when the caller can supply both rooms' tiles (opts.gridOf).
+    const touching = ids.filter(o => o !== id && wallBetween(rectsOf(id), rectsOf(o)));
+    for (const to of touching) {
+      if (opts.gridOf && !autoDoorOk(data, shipped, id, to, opts.gridOf)) { refused.push(to); continue; }
+      addedAll.push(to);
+      data.doors.push([id, to, {}]);
+    }
   }
-  return { ok: true, dropped, kept, added };
+  return { ok: true, dropped, kept, added: addedAll[0] || null, addedAll, refused };
 }
