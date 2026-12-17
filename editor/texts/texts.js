@@ -5,7 +5,7 @@ import { $, h, toast, loadData, serverUp, autoSaver, loadGameSprites, EMPTY } fr
 import { textsSaver, textsSavePlan } from '../shared/save-paths.js';
 import { startIcons } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
-import { collectTexts, searchTexts, spellHints, assessText, KIND_LABEL, FONT_SIZE, SIGN_BOX } from './texts-core.js';
+import { collectTexts, searchTexts, spellHints, assessText, pendingEdits, KIND_LABEL, FONT_SIZE, SIGN_BOX } from './texts-core.js';
 import { ROOMS, ROOM_ORDER } from '../../js/works/rooms.js';
 import { MAPS } from '../../js/works/room-maps.js';
 import { LORE, NPCS } from '../../js/works/lore.js';
@@ -191,6 +191,10 @@ async function save(isAuto = false) {
   const plan = textsSavePlan(data, entries, edits, { shippedMeta, lore: LORE });
   if (!Object.keys(plan.sections).length) { showMsg('Those texts cannot be changed here (see the note by the text).', false); return false; }
   showMsg(isAuto ? 'Auto-saving…' : 'Saving…');
+  // Snapshot what this save sends (PER-2): words typed over while the save is on its way
+  // are not in it, so afterwards only the sent edits are dropped — the rest stay pending
+  // (and unsaved, honestly) for the next save.
+  const sentEdits = new Map([...edits].map(([k, v]) => [k, { ...v }]));
   const before = data;
   data = plan.data; // the save path sends the edited rooms/overrides over the loaded snapshot
   const res = await saver.save();
@@ -201,11 +205,12 @@ async function save(isAuto = false) {
     $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
     return false;
   }
-  edits.clear();
-  setDirty(false);
+  edits = pendingEdits(edits, sentEdits);
+  setDirty(edits.size > 0);
   recollect();
   if (res.conflictText) toast(res.conflictText, 9000);
-  showMsg(isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : 'Saved into the game.');
+  if (edits.size) showMsg('Saved — but words changed while saving are not in yet; they save next. Still here, not lost.');
+  else showMsg(isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : 'Saved into the game.');
   renderList(); renderEditor(); drawPreview();
   return true;
 }
@@ -233,8 +238,9 @@ addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(false); }
 });
 const up = await serverUp();
-$('#server').innerHTML = up ? '<span style="color:var(--green)">dev server: saving on</span>' : '<span style="color:var(--red)">dev server not found: you can look, search and copy, but not save</span>';
+$('#server').innerHTML = up ? '<span style="color:var(--green)">dev server: saving on</span>' : '<span style="color:var(--red)">dev server not found yet: you can look, search and copy now; saving starts by itself when the server is back</span>';
 $('#save').disabled = !up;
-if (up) auto = autoSaver(() => save(true));
-else $('#autosave').closest('label').hidden = true;
+// PER-4/BEG-7: autosave exists even when the server is down at boot — it retries until the
+// server answers (common.js watchServerUp re-enables Save when it comes back).
+auto = autoSaver(() => save(true));
 setDirty(false);

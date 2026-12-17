@@ -14,8 +14,9 @@ import { registerEnemyKind, enemyKindDef } from '../../entities/enemy.js';
 import { ART, drawSprite } from '../../core/art.js';
 import { drawLookFoe, drawLookFoeDead } from '../view/look.js';
 import { extraHurts } from './extra.js';
-import { CUSTOM, customFoes, customKind, foeSpeed, foeDamage, spriteCanvas, AIR_BASES } from '../custom/custom.js';
-import { drawCustomFoe } from '../custom/art.js';
+import { CUSTOM, customFoes, customKind, foeSpeed, foeDamage, foeTier, foeHpCap, foeReward, spriteCanvas, AIR_BASES } from '../custom/custom.js';
+import { drawCustomFoe, drawCustomFoeDead } from '../custom/art.js';
+import { EXTRA } from './extra-tuning.js';
 import { sanitizeFight, createFightState, stepFight } from '../bosses/fight.js';
 import { foeDrawFrame } from '../custom/art-anim.js';
 import { installSmartFoes } from './smart.js';
@@ -23,10 +24,11 @@ import { installSmartFoes2 } from './smart2.js';
 import './revenant.js'; // the Revenant Engine: a dev-preview foe (Foe Lab and Bestiary only)
 import './oculist.js';
 import './crucible.js';
-import { trackFoe, ANIM_TIMING } from '../custom/art-anim.js';
+import { trackFoe, ANIM_TIMING, foeDeathFrame } from '../custom/art-anim.js';
 import { onSimStep } from '../../core/step-hooks.js';
 import { defineCustomFoeShapes } from '../../entities/hitboxes.js';
 ANIM_TIMING.sentryTelegraph = SENTRY.telegraph;
+ANIM_TIMING.crierTelegraph = EXTRA.crier.telegraph; // the Crier's own warning time (art-anim.js ART-1)
 // Editor drawings with animation tags: the moment each foe's state began is stamped on the sim step
 // (ANIM-3), so the frame shown never depends on the render rate.
 onSimStep(world => { for (const e of world.enemies || []) trackFoe(e); });
@@ -50,9 +52,9 @@ function feet(g, e, img, flip) {
   drawSprite(g, img, e.x + e.w / 2, e.y + e.h - img.height / 2 + 1, { flip });
   return true;
 }
-function mid(g, e, img, dy = 0) {
+function mid(g, e, img, dy = 0, flip = false) {
   if (!img) return false;
-  drawSprite(g, img, e.x + e.w / 2, e.y + e.h / 2 + dy);
+  drawSprite(g, img, e.x + e.w / 2, e.y + e.h / 2 + dy, { flip });
   return true;
 }
 
@@ -89,8 +91,13 @@ export function customFoeDef(f) {
   const def = enemyKindDef(f.base), sprite = CUSTOM.sprites[f.sprite];
   const size = Math.max(1, Math.min(4, Math.round(f.size) || 1));
   const air = f.air ?? AIR_BASES.has(f.base);
-  const hp = Math.max(1, Math.min(f.boss ? 999 : 99, Math.round(f.hp) || def.hp));
-  const fight = f.boss ? sanitizeFight(f.fight) : null;
+  // One contract (ENT-1/8): the tier decides the bar, the fight and the health cap, through the
+  // same foeTier/foeHpCap the editors and the author gate read. A fight plan on a non-boss is
+  // dormant data: kept in the save, never run here.
+  const tier = foeTier(f);
+  const hp = Math.max(1, Math.min(foeHpCap(f), Math.round(f.hp) || def.hp));
+  const fight = tier === 'boss' ? sanitizeFight(f.fight) : null;
+  const reward = foeReward(f);
   let frames = null;
   const out = {
     ...def,
@@ -102,27 +109,43 @@ export function customFoeDef(f) {
     // A bigger foe has a bigger body (hit box), standing on the same floor.
     w: def.w * size, h: def.h * size,
     hp,
-    boss: !!f.boss, label: f.name || 'Enemy',
+    boss: tier !== 'enemy', tier, reward, label: f.name || 'Enemy',
+    init(e, s) { if (def.init) def.init(e, s); e.tier = tier; e.reward = reward; e.air = air; },
     render(g, e, world) {
       if (!frames && sprite) frames = sprite.frames.map((_, i) => spriteCanvas(sprite, i, size)).filter(Boolean);
       if (!frames || !frames.length) { if (def.render) def.render(g, e, world); return; }
       // Its animation for what it is doing (tags from the Art editor; none = all frames in a loop).
       const fr = foeDrawFrame(sprite, e), img = frames[fr.i] || frames[0];
       if (fr.hide) return; // hurt blink
-      if (air) mid(g, e, img); else feet(g, e, img, e.dir > 0 === !!sprite.facesLeft);
+      if (air) mid(g, e, img, 0, e.dir > 0 === !!sprite.facesLeft); // air foes flip too (ART-7)
+      else feet(g, e, img, e.dir > 0 === !!sprite.facesLeft);
     },
-    renderDead() {},
+    // Its death run (ART-4), played where it died for as long as the run lasts, then nothing.
+    // A drawing with no death run draws nothing here, exactly as before death runs existed.
+    renderDead(g, e, world) {
+      if (!sprite) return;
+      if (!frames && sprite) frames = sprite.frames.map((_, i) => spriteCanvas(sprite, i, size)).filter(Boolean);
+      const d = foeDeathFrame(sprite, e);
+      if (d.hide || !frames || !frames.length) return;
+      const img = frames[d.i] || frames[0];
+      if (air) mid(g, e, img, 0, e.dir > 0 === !!sprite.facesLeft);
+      else feet(g, e, img, e.dir > 0 === !!sprite.facesLeft);
+    },
   };
-  if (fight) {
-    out.init = (e, s) => {
-      if (def.init) def.init(e, s);
-      e.air = air;
+  // Always stamp the borrowed base on the foe (ART-1): foeAnimState reads it to telegraph a
+  // sentry-made enemy and to name its states, in the game and in every preview.
+  out.init = (e, s) => {
+    if (def.init) def.init(e, s);
+    e.base = f.base;
+    e.tier = tier; e.reward = reward;
+    e.air = air;
+    if (fight) {
       e.fightPhases = fight;
       e.fightSt = createFightState(fight);
       e.maxHp = hp;
-    };
-    out.update = (world, e, dt) => { stepFight(world, e, dt); };
-  }
+    }
+  };
+  if (fight) out.update = (world, e, dt) => { stepFight(world, e, dt); };
   return out;
 }
 
@@ -146,8 +169,9 @@ export function registerFoes() {
         if (drawLookFoe(g, e, world, kind)) return;
         if (!RENDER[kind](g, e, world) && def.render) def.render(g, e, world);
       },
-      // Dead foes draw only through an MV-04 hook (FOES[kind].dead); nothing otherwise.
-      renderDead(g, e, world) { drawLookFoeDead(g, e, world, kind); },
+      // Dead foes: a redrawn foe's own death run first (ART-4), else only through an MV-04 hook
+      // (FOES[kind].dead); nothing otherwise.
+      renderDead(g, e, world) { if (!drawCustomFoeDead(g, e, kind, AIR_KINDS.has(kind))) drawLookFoeDead(g, e, world, kind); },
     });
   }
   for (const f of customFoes()) registerCustomFoe(f.glyph, f);

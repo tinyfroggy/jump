@@ -121,9 +121,9 @@ test('tools QA: invalid custom foes are refused instead of silently dropped (E9)
   const cases = [
     [{ 1: foe({ base: 'bogus' }) }, /enemy 1: unknown behaviour 'bogus'/],
     [{ 1: foe({ sprite: 'nope' }) }, /enemy 1: no drawing called 'nope'/],
-    [{ 0: foe({}) }, /enemy 0: glyph must be a digit 1 to 9/],
-    [{ 10: foe({}) }, /enemy 10: glyph must be a digit 1 to 9/],
-    [{ x: foe({}) }, /enemy x: glyph must be a digit 1 to 9/],
+    [{ 0: foe({}) }, /enemy 0: glyph must be one of/],
+    [{ 10: foe({}) }, /enemy 10: glyph must be one of/],
+    [{ x: foe({}) }, /enemy x: glyph must be one of/],
     [{ 1: null }, /enemy 1: not an enemy/],
     [{ 1: 5 }, /enemy 1: not an enemy/],
   ];
@@ -224,8 +224,9 @@ test('tools QA: dev server survives bad URLs, refuses dot-paths and bad saves, a
     assert.match(r6.body, /A9: not a room/);
     noStack(r6.body);
     assert.doesNotMatch(r6.body, new RegExp(ROOT.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'no absolute checkout path in the reply');
-    // E13: an oversized save is a 413 JSON answer, not a reset connection.
-    const bigBody = JSON.stringify({ data: { sprites: { x: 'A'.repeat(9 << 20) } }, check: true });
+    // E13: an oversized save is a 413 JSON answer, not a reset connection. (PER-7 raised
+    // the editor-data limit to 64 MiB, so the oversize probe is now over that limit.)
+    const bigBody = JSON.stringify({ data: { sprites: { x: 'A'.repeat((64 << 20) + (1 << 20)) } }, check: true });
     const big = await httpReq(port, '/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' } , body: bigBody });
     assert.equal(big.status, 413, `oversized -> ${big.status} ${big.body.slice(0, 120)}`);
     assert.match(big.body, /too large/);

@@ -117,8 +117,8 @@ export function createCopyPaste(api) {
     if (!cells.length) return toast('That selection is already empty air.', 2500);
     api.beginHistory('clear tiles');
     for (const [c, r] of cells) api.setTile(c, r, '.', null);
+    api.commit(); // sync sign texts to the new sign count, then capture the step (see rooms.js)
     api.endHistory();
-    api.commit();
     if (how === 'cut') toast('Cut. Press Ctrl+V, then click to drop the piece.');
     else toast('Cleared to air. Ctrl+Z brings it back.');
   }
@@ -163,8 +163,8 @@ export function createCopyPaste(api) {
     }
     api.beginHistory('paste piece');
     for (const { c, r, ch, skin } of cells) api.setTile(c, r, ch, skin);
-    api.endHistory();
     api.commit();
+    api.endHistory();
     const name = pasting.name;
     etrack('paste_piece', { w: pasting.piece.w, h: pasting.piece.h, cells: cells.length });
     pasting = null; pasteHover = null;

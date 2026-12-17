@@ -152,6 +152,9 @@ test('boss fight: save-time checks accept a good plan and refuse bad ones', () =
   const good = [];
   checkFight(foe(FIGHT), good);
   assert.deepEqual(good, []);
+  const dormant = [];
+  checkFight(foe(FIGHT, false), dormant);
+  assert.deepEqual(dormant, [], 'ENT-2: a dormant fight plan on a non-boss is valid data (kept, unused)');
 
   const cases = [
     [foe({ phases: [{ from: 1, moves: [{ move: 'fly' }] }] }), /unknown move 'fly'/],
@@ -163,7 +166,7 @@ test('boss fight: save-time checks accept a good plan and refuse bad ones', () =
     [foe({ phases: [{ from: 1, moves: [{ move: 'hunt', n: 99 }] }] }), /seconds must be 1 to 4/],
     [foe({ phases: [{ from: 1, moves: [{ move: 'charge', n: 2 }] }] }), /takes no count/],
     [foe({ phases: [{ from: 1, moves: [{ move: 'wait', wait: 9 }] }] }), /pause after must be 0 to 3/],
-    [foe(FIGHT, false), /only a boss can have a fight plan/],
+    [foe({ phases: [{ from: 1, moves: [{ move: 'fly' }] }] }, false), /unknown move 'fly'/], // ENT-2: a dormant plan's shape is still checked
   ];
   for (const [f, want] of cases) {
     const errors = [];

@@ -182,6 +182,16 @@ export function createRoomHistory({ capture, apply, cap = 400, onDrop = null } =
       if (pending && pending.id === id) pending = null;
       stacks.delete(id);
     },
+    // A room renamed: its stacks follow under the new id (any pending gesture is committed
+    // first, under the old id). Steps taken before the rename keep working: their room and
+    // scenery parts hold no id, and their door parts mention the old id, which
+    // restoreDoorsStep can never match against the renamed doors — so a pre-rename door
+    // step simply leaves the renamed door alone instead of resurrecting the old id.
+    rename(from, to) {
+      if (from === to) return;
+      if (pending) api.commit();
+      if (stacks.has(from)) { stacks.set(to, stacks.get(from)); stacks.delete(from); }
+    },
     clear() { pending = null; stacks.clear(); },
   };
   return api;

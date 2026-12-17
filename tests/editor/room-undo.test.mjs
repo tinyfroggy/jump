@@ -149,6 +149,22 @@ test('a different gesture kind on the same room commits the pending burst first'
   assert.equal(w.data.rooms.A.params.S[0], '');
 });
 
+test('rename: the history follows the new id and no step resurrects the old id', () => {
+  const w = makeWorld();
+  // A drags its door, then the room is renamed A -> Z (standing in for the new id).
+  w.hist.begin('A', 'move door'); w.data.doors[0][2] = { off: 5 }; assert.equal(w.hist.commit(), true);
+  w.data.doors = w.data.doors.map(([a, b, o]) => [a === 'A' ? 'Z' : a, b === 'A' ? 'Z' : b, o]);
+  w.data.rooms.Z = w.data.rooms.A; delete w.data.rooms.A;
+  w.grids.Z = w.grids.A; delete w.grids.A;
+  w.hist.rename('A', 'Z');
+  assert.deepEqual(w.hist.depth('A'), { undo: 0, redo: 0, undoLabel: null, redoLabel: null });
+  assert.equal(w.hist.depth('Z').undo, 1, 'the step moved with the room');
+  // Undoing the pre-rename door drag must not resurrect 'A' anywhere.
+  assert.equal(w.hist.undo('Z'), 'move door');
+  assert.equal(JSON.stringify(w.data.doors).includes('"A"'), false, 'no door names the old id');
+  assert.equal(w.data.doors.length, 1);
+});
+
 test('RUX-9: abort puts the pending capture back and adds no step', () => {
   const w = makeWorld();
   w.hist.begin('A', 'paint'); paint(w, 'A', 1, 1, '#'); paint(w, 'A', 2, 1, '#');

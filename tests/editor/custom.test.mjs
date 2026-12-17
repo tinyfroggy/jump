@@ -12,6 +12,7 @@ import { makeSim } from '../support/harness.mjs';
 import { works, saveMod } from '../support/works-kit.mjs';
 import { CUSTOM } from '../../js/works/custom/custom.js';
 import { RECTS } from '../../js/works/world/layout.js';
+import { MAPS } from '../../js/works/room-maps.js';
 import { moveRoom } from '../../editor/rooms/room-move.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -187,10 +188,13 @@ test('editors: a new room placed in the wrong spot can be moved, and its doors f
   assert.equal(moveRoom(data, RECTS, 'A9', -1, 11).ok, false);
   assert.match(moveRoom(data, RECTS, 'A2', 0, 20).why, /Only your new rooms/);
   assert.deepEqual(data.rooms.A9.rects, [[1, 11, 1, 1]], 'a refused move changes nothing');
-  const r = moveRoom(data, RECTS, 'A9', 1, 12);
-  assert.deepEqual(r, { ok: true, dropped: ['A6'], kept: [], added: 'A8' });
+  // With both rooms' tiles known, the auto-door to A8 is refused: A8 has 8 tiles of rock
+  // behind that wall, deeper than any door tunnel (the one door rule, RDA-5/6) — the old
+  // behaviour added it anyway and the build carved a dead-end pocket.
+  const r = moveRoom(data, RECTS, 'A9', 1, 12, { gridOf: id => MAPS[id] || data.rooms[id]?.map });
+  assert.deepEqual(r, { ok: true, dropped: ['A6'], kept: [], added: null, addedAll: [], refused: ['A8'] });
   assert.deepEqual(data.rooms.A9.rects, [[1, 12, 1, 1]]);
-  assert.deepEqual(data.doors, [['A9', 'A8', {}]]);
+  assert.deepEqual(data.doors, []);
   assert.deepEqual(data.rooms.A9.map, map, 'the tiles and enemies move with the room');
   assert.equal(data.scenery.A9.items[0].x, 40, 'and its art layers');
   // The moved room passes the game's own map checks.
@@ -199,10 +203,10 @@ test('editors: a new room placed in the wrong spot can be moved, and its doors f
 
   // A door that stays but lands on another wall starts again at the default place; its size is kept.
   const two = { ...EMPTY, rooms: { A9: { ...A9(), rects: [[0, 20, 1, 1]] }, A10: { ...A9(), rects: [[1, 20, 1, 1]] } }, doors: [['A9', 'A10', { off: 3, size: 3 }]] };
-  assert.deepEqual(moveRoom(two, RECTS, 'A9', 1, 21), { ok: true, dropped: [], kept: ['A10'], added: null });
+  assert.deepEqual(moveRoom(two, RECTS, 'A9', 1, 21), { ok: true, dropped: [], kept: ['A10'], added: null, addedAll: [], refused: [] });
   assert.deepEqual(two.doors, [['A9', 'A10', { size: 3 }]]);
   // Moving off by itself (no neighbour) leaves it without doors until it gets one.
-  assert.deepEqual(moveRoom(two, RECTS, 'A9', 5, 25), { ok: true, dropped: ['A10'], kept: [], added: null });
+  assert.deepEqual(moveRoom(two, RECTS, 'A9', 5, 25), { ok: true, dropped: ['A10'], kept: [], added: null, addedAll: [], refused: [] });
   assert.deepEqual(two.doors, []);
 });
 

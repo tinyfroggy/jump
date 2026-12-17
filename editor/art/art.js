@@ -11,9 +11,12 @@ import { rememberRecent } from '../shared/recent.js';
 import { openHistory } from '../shared/history.js';
 import * as L from './art-logic.js';
 import { parseShareFile, stripPersonal } from '../shared/share.js';
-import { ANIM_STATES, ANIM_LABEL, pickFrame, tagFrames, stateFrames, frameIn, frameTime, fpsOf, MIN_MS, MAX_MS } from '../../js/works/custom/art-anim.js';
+import { ANIM_STATES, ANIM_LABEL, ANIM_TAG_COLORS, frameIn, fpsOf, MIN_MS, MAX_MS, previewFrame, thumbFrameIndex, foeAnimWords } from '../../js/works/custom/art-anim.js';
+// Tag colours generated from the one ANIM_TAG_COLORS list (ART-13), not hand-listed in index.html.
+document.head.append(h('style', { id: 'animTagColors' }, Object.entries(ANIM_TAG_COLORS).map(([s, c]) => `.t-${s} { --tag: ${c}; }`).join('\n')));
 import { createHistory } from './art-history.js';
 import { MAPS } from '../../js/works/room-maps.js';
+import { FOE_GLYPH_POOL, foeTier, foeHpCap, foePlacement, deleteFoeWithErase, duplicateFoe } from '../shared/foe-core.js';
 
 const CHARS = L.CHARS;
 const MAXPX = 512;
@@ -504,9 +507,10 @@ function renderList() {
 }
 // Whole pixels for small drawings, shrunk to fit for big ones.
 const thumbScale = (c, px) => { const m = Math.max(c.width, c.height); return m <= px ? Math.max(1, Math.floor(px / m)) : px / m; };
-// One frame of a sprite as a crisp thumbnail whose longest side is about px pixels.
+// One frame of a sprite as a crisp thumbnail whose longest side is about px pixels: the idle
+// run's first frame (or the first drawn frame), never a blank frame 1 (ART-14).
 function thumb(sprite, px = 48) {
-  const c = frameCanvas(sprite, 0), k = thumbScale(c, px);
+  const c = frameCanvas(sprite, thumbFrameIndex(sprite)), k = thumbScale(c, px);
   c.style.width = `${c.width * k}px`; c.style.height = `${c.height * k}px`;
   return c;
 }
@@ -523,7 +527,7 @@ function uses(n) {
 function renderPalette() {
   if (!name) { $('#pal').replaceChildren(); return; }
   const pal = spr().palette;
-  const sw = Object.entries(pal).map(([ch, col]) => h('div', { class: `sw${col ? '' : ' clear'}${ch === colour ? ' on' : ''}`, style: col ? `background:${col}` : '', title: col ? `${ch} ${col}` : 'transparent', onclick: () => { setColour(ch); if (col) $('#col').value = col; } }, ch === '.' ? '' : ch));
+  const sw = Object.entries(pal).map(([ch, col]) => h('div', { class: `sw${col ? '' : ' clear'}${ch === colour ? ' on' : ''}`, style: col ? `background:${col}` : '', title: col ? `${L.colourName(col)} (${ch}: ${col})` : 'transparent (erase)', 'aria-label': col ? `${L.colourName(col)}, key ${ch}` : 'transparent', onclick: () => { setColour(ch); if (col) $('#col').value = col; } }, ch === '.' ? '' : ch));
   $('#pal').replaceChildren(...sw);
   if (pal[colour]) $('#col').value = pal[colour];
 }
@@ -555,18 +559,20 @@ function renderUse() {
   const sec = (icon, title, tip, ...kids) => out.push(h('div', { class: 'item use' }, h('b', { 'data-icon': icon }, title, tip ? infoTip(tip) : ''), ...kids));
   // Enemy or boss
   const mine = Object.entries(data.foes).filter(([, f]) => f.sprite === name);
-  const free = [...'123456789'].filter(gl => !data.foes[gl]);
-  sec('skull', 'Enemy or boss', 'Placed in rooms with its number (Room editor › Your enemies). It moves and attacks like one of the game\'s enemies; you pick its name, health and size. Tick Boss for a health bar and up to 999 health.',
-    ...mine.map(([gl, f]) => h('div', { class: 'row' }, h('span', {}, `${gl} · ${f.name}`), h('span', { class: 'hint' }, `${f.base}, ${f.hp} hp${f.size > 1 ? `, ${f.size}x big` : ''}${f.boss ? ', boss' : ''}`), h('span', { class: 'grow' }),
+  const free = [...FOE_GLYPH_POOL].filter(gl => !data.foes[gl]);
+  sec('skull', 'Enemy or boss', 'Placed in rooms with its glyph (Room editor › Your enemies). It moves and attacks like one of the game\'s enemies; you pick its name, health and size. Kind: Enemy (no bar), Mini-boss (bar), Boss (bar + fight plan).',
+    ...mine.map(([gl, f]) => h('div', { class: 'row' }, h('span', {}, `${gl} · ${f.name}`), h('span', { class: 'hint' }, `${f.base}, ${f.hp} hp${f.size > 1 ? `, ${f.size}x big` : ''}${foeTier(f) === 'boss' ? ', boss' : foeTier(f) === 'mini' ? ', mini-boss' : ''}`), h('span', { class: 'grow' }),
       h('button', { onclick: () => editFoe(gl) }, 'Edit'),
-      h('button', { class: 'danger', onclick: () => { if (confirm(`Remove enemy ${gl} (${f.name})? Rooms that still place it will fail the checks until you erase it there.`)) { delete data.foes[gl]; setDirty(true); renderUse(); renderList(); } } }, 'Remove'))),
-    mine.length ? '' : free.length ? h('button', { class: 'primary', onclick: () => editFoe(free[0], true) }, 'Make it an enemy or boss') : h('div', { class: 'hint' }, 'All nine enemy slots (1-9) are in use.'));
+      h('button', { onclick: () => { const r = duplicateFoe(data.foes, gl); if (!r) return toast('All enemy glyphs are in use.'); data.foes[r.glyph] = r.foe; setDirty(true); renderUse(); renderList(); toast(`Copied as glyph ${r.glyph}.`); } }, 'Duplicate'),
+      h('button', { class: 'danger', onclick: () => removeFoe(gl, f) }, 'Remove'))),
+    mine.length ? '' : free.length ? h('button', { class: 'primary', onclick: () => editFoe(free[0], true) }, 'Make it an enemy or boss') : h('div', { class: 'hint' }, `All ${FOE_GLYPH_POOL.length} enemy glyphs are in use.`));
   // Block
   const blk = data.blocks[name];
   const baseSel = h('select', { onchange: e => { data.blocks[name].base = e.target.value; setDirty(true); } }, Object.entries(BLOCK_BASES).map(([b, label]) => h('option', { value: b, selected: blk && blk.base === b }, label)));
   sec('tiles', 'Block', 'A block is painted in rooms with the Room editor (Your blocks). It looks like your drawing and behaves like the tile you pick here.',
     blk ? h('div', { class: 'row' }, h('label', {}, 'Acts like'), baseSel) : h('button', { onclick: () => { data.blocks[name] = { art: name, base: '#' }; setDirty(true); renderUse(); renderList(); } }, 'Make it a block'),
     blk ? h('div', { class: 'row' }, h('span', { class: 'grow' }), h('button', { class: 'danger', onclick: () => { if (blockUsed(name) && !confirm('Rooms use this block: they go back to plain tiles. Remove?')) return; delete data.blocks[name]; setDirty(true); renderUse(); renderList(); } }, 'Not a block')) : '',
+    blk ? h('div', { class: 'hint' }, 'In the game a block shows its first frame only: later frames and their times are ignored for blocks. (Enemies, redrawn art and room art do animate.)') : '',
     W() !== 16 || H() !== 16 ? h('div', { class: 'hint', style: 'color:var(--gold)' }, 'A block is 16 x 16: this drawing will be squeezed to fit.') : '');
   // Redraw a game sprite or enemy
   const targets = Object.entries(data.reskins).filter(([, v]) => v === name);
@@ -588,16 +594,35 @@ function renderUse() {
       if (data.reskins[k] && data.reskins[k] !== name && !confirm(`${k} is already replaced by "${data.reskins[k]}". Use "${name}" instead?`)) return;
       data.reskins[k] = name; setDirty(true); renderUse(); renderList();
       toast(`Saved, the game shows "${name}" in place of ${k} (in the Works).`, 4000);
-    } }, 'Replace')), info);
-  sec('building', 'Room art', 'Buildings, moons, machines, signs, anything: place it on a room\'s sky, back or front layer with the Room editor › Art layers. No setting needed here.', h('a', { href: '../rooms/#mode=art', 'data-icon': 'layers' }, 'Room editor › Art layers'));
+    } }, 'Replace')), info,
+    h('div', { class: 'hint' }, 'Your fps and per-frame times play for redrawn art. For an enemy redraw, the run is picked from what the foe is doing (idle, move, wind-up, attack, hurt, death…).'));
+  const artRooms = Object.entries(data.scenery || {}).filter(([, sc]) => (sc.items || []).some(it => it && it.art === name)).map(([id]) => id).sort();
+  sec('building', 'Room art', 'Buildings, moons, machines, signs, anything: place it on a room\'s sky, back or front layer with the Room editor › Art layers. No setting needed here.',
+    h('a', { href: '../rooms/#mode=art', 'data-icon': 'layers' }, 'Room editor › Art layers'),
+    h('div', { class: 'hint' }, artRooms.length ? `Used in your rooms: ${artRooms.join(', ')}.` : 'Not placed in any of your rooms yet.'));
   box.replaceChildren(...out);
 }
 const blockUsed = n => Object.values(data.scenery || {}).some(sc => Object.values(sc.tiles || {}).includes(n));
 let GAME_GROUPS = {};
 const sizeOf = k => { const s = GAME[k]; return s ? `${s.frames[0][0].length}x${s.frames[0].length}` : '?'; };
+// Removing a foe from here obeys the same guard as every foe editor (ENT-3): a placed glyph
+// must be erased from its rooms in the same step, never deleted alone.
+function removeFoe(gl, f) {
+  const where = foePlacement(data, gl, MAPS);
+  if (!where.length) {
+    if (!confirm(`Remove enemy ${gl} (${f.name})?`)) return;
+    delete data.foes[gl]; setDirty(true); renderUse(); renderList(); return;
+  }
+  const dlg = $('#dlg');
+  dlg.replaceChildren(h('h3', {}, `Remove “${f.name || 'Enemy'}”?`),
+    h('p', {}, `Enemy ${gl} is placed in: ${where.join(', ')}. Removing it alone would break those rooms (every save would fail).`),
+    h('div', { class: 'row' },
+      h('button', { class: 'danger', onclick: () => { dlg.close(); deleteFoeWithErase(data, gl, MAPS); setDirty(true); renderUse(); renderList(); toast(`Removed, and erased from ${where.join(', ')}.`); } }, `Erase from ${where.join(', ')} and remove`),
+      h('button', { onclick: () => dlg.close() }, 'Keep it')));
+  dlg.showModal();
+}
 function editFoe(gl, fresh) {
-  const f = fresh ? { name: name[0].toUpperCase() + name.slice(1).replace(/_/g, ' '), base: 'crawler', hp: 3, sprite: name, size: 1, boss: spr().kind === 'boss' } : { size: 1, ...data.foes[gl] };
-  if (fresh && f.boss) f.hp = 60;
+  const f = fresh ? { name: name[0].toUpperCase() + name.slice(1).replace(/_/g, ' '), base: 'crawler', hp: spr().kind === 'boss' ? 60 : 3, sprite: name, size: 1, tier: spr().kind === 'boss' ? 'boss' : 'enemy' } : { size: 1, ...data.foes[gl] };
   const dlg = $('#dlg');
   const nm = h('input', { value: f.name, style: 'width:220px' });
   const base = h('select', {}, Object.keys(BEHAVIOURS).map(b => h('option', { value: b, selected: b === f.base }, b)));
@@ -605,17 +630,18 @@ function editFoe(gl, fresh) {
   base.onchange = () => { desc.textContent = BEHAVIOURS[base.value]; air.checked = AIR.has(base.value); };
   const hp = h('input', { type: 'number', min: 1, max: 999, value: f.hp });
   const air = h('input', { type: 'checkbox' }); air.checked = f.air ?? AIR.has(f.base);
-  const boss = h('input', { type: 'checkbox' }); boss.checked = !!f.boss;
+  const tierSel = h('select', {}, [['enemy', 'Enemy (no health bar)'], ['mini', 'Mini-boss (health bar, optional reward)'], ['boss', 'Boss (health bar + fight plan)']].map(([v, l]) => h('option', { value: v, selected: v === foeTier(f) }, l)));
+  const boss = tierSel; // the tier select carries the old boss checkbox's place
   const size = h('select', {}, [1, 2, 3, 4].map(n => h('option', { value: n, selected: n === (f.size || 1) }, n === 1 ? '1x (as drawn)' : `${n}x bigger`)));
   const look = h('select', {}, Object.keys(data.sprites).sort().map(n => h('option', { value: n, selected: n === f.sprite }, n)));
-  const slot = h('select', {}, [...'123456789'].filter(x => x === gl || !data.foes[x]).map(x => h('option', { value: x, selected: x === gl }, x)));
+  const slot = h('select', {}, [...FOE_GLYPH_POOL].filter(x => x === gl || !data.foes[x]).map(x => h('option', { value: x, selected: x === gl }, x)));
   dlg.replaceChildren(h('h3', {}, fresh ? 'New enemy' : `Enemy ${gl}`),
     h('div', { class: 'row' }, h('label', {}, 'Name'), nm, infoTip('a boss shows it on its health bar')),
     h('div', { class: 'row' }, h('label', {}, 'Number'), slot, infoTip('the key used to place it in rooms')),
     h('div', { class: 'row' }, h('label', {}, 'Behaves'), base), desc,
     h('div', { class: 'row' }, h('label', {}, 'Health'), hp, infoTip('a sword hit does 1; the Salvager has 2, the Piston 5, the Choir 7; a boss 40-150')),
     h('div', { class: 'row' }, h('label', {}, 'Size'), size, infoTip('scales the drawing and its body; leave room around it')),
-    h('div', { class: 'row' }, h('label', {}, 'Boss'), boss, infoTip('a health bar with its name while it is on screen; up to 999 health')),
+    h('div', { class: 'row' }, h('label', {}, 'Kind'), tierSel, infoTip('Enemy: no bar, up to 99 health. Mini-boss: health bar. Boss: health bar and a fight plan (Boss editor). Switching kind never loses a fight plan.')),
     h('div', { class: 'row' }, h('label', {}, 'Floats'), air, infoTip('drawn centred in its tile, not standing on the floor')),
     h('div', { class: 'row' }, h('label', {}, 'Looks'), look),
     h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => {
@@ -627,10 +653,11 @@ function editFoe(gl, fresh) {
       }
       const keep = fresh ? {} : data.foes[gl] || {};
       if (!fresh && slot.value !== gl) delete data.foes[gl];
-      const top = boss.checked ? 999 : 99;
-      // Over the old foe, so its fight plan (a boss's) and speed/damage survive the edit (E4-1).
-      data.foes[slot.value] = L.buildArtFoe(keep, { name: nm.value.trim() || 'Enemy', base: base.value, hp: Math.max(1, Math.min(top, Math.round(+hp.value) || 3)), sprite: look.value, air: air.checked, size: +size.value, boss: boss.checked });
-      if (+hp.value > top) toast(`Health capped at ${top} (tick Boss for up to 999).`, 4000);
+      const top = foeHpCap({ tier: tierSel.value });
+      // Over the old foe, so its fight plan and speed/damage survive the edit; a fight plan on a
+      // non-boss is kept dormant (ENT-2), never silently destroyed by this dialog.
+      data.foes[slot.value] = L.buildArtFoe(keep, { name: nm.value.trim() || 'Enemy', base: base.value, hp: Math.max(1, Math.min(top, Math.round(+hp.value) || 3)), sprite: look.value, air: air.checked, size: +size.value, tier: tierSel.value, boss: tierSel.value !== 'enemy' });
+      if (+hp.value > top) toast(`Health capped at ${top} (make it a Mini-boss or Boss for up to 999).`, 4000);
       setDirty(true); dlg.close(); renderUse(); renderList();
       toast(`Enemy ${slot.value} ready: Save, then place it in the Room editor.`);
     } }, 'OK'), h('button', { onclick: () => dlg.close() }, 'Cancel')));
@@ -644,21 +671,17 @@ const an = $('#anim'), ag = an.getContext('2d');
 let animStart = performance.now(), animState = 'all', animBg = 'night', animHero = true, animBody = true;
 const BGS = { night: ['#14121b', '#2c2840', '#6d6488'], sky: ['#3d5a8a', '#2b2d52', '#8a8cb8'], works: ['#1d1a16', '#3a2f22', '#d99528'], light: ['#d8d2c0', '#a39f7d', '#fffbd5'] };
 const heroSprite = () => { const r = data.reskins.player_idle; return (r && hasSprite(r) && data.sprites[r]) || GAME.player_idle || null; };
-const foeOf = n => Object.values(data.foes).find(f => f.sprite === n) || null;
-// The frame the preview shows t seconds in, timed exactly as the game times it: fpsOf, frame
-// times and runs all come from js/works/custom/art-anim.js (ART-7), never a copy here.
-//   { i, hide }  hide: an odd blink of a hit when the drawing has no hurt frames (as in the game).
+// Every foe use of a drawing (ART-6): the same drawing can be a crawler in one slot and a sentry
+// boss in another, with different bodies and different behaviour→run words. The preview shows the
+// chosen use (Preview as, below the preview); it defaults to the first, as it always has.
+let animFoeGlyph = null;
+const foeUses = n => Object.entries(data.foes).filter(([, f]) => f && f.sprite === n);
+const foeOf = n => { const uses = foeUses(n); const pick = uses.find(([gl]) => gl === animFoeGlyph) || uses[0]; return pick ? pick[1] : null; };
+// The frame the preview shows t seconds in: previewFrame from js/works/custom/art-anim.js, the
+// game's own hold/blink semantics (ART-2) -- one-shot runs hold their last frame here exactly as
+// they do in the game, and ↻ Replay run restarts the clock to watch one again.
 const allOf = s => s.frames.map((_, i) => i);
-function animFrame(s, t) {
-  if (animState === 'all') return { i: frameIn(s, allOf(s), t), hide: false };
-  // The frames that state really plays (its run, or the shared fallback run) time the loop.
-  const run = tagFrames(s, animState) || stateFrames(s, animState) || [];
-  const len = run.reduce((a, i) => a + frameTime(s, i), 0);
-  // Idle and move loop; the others play once, rest a moment, again.
-  const loop = animState === 'idle' || animState === 'move' ? Infinity : len + 0.6;
-  const tt = loop === Infinity ? t : t % loop, r = pickFrame(s, animState, tt);
-  return { i: r.i, hide: r.blink && Math.floor(tt * 30) % 2 === 1 };
-}
+function animFrame(s, t) { return previewFrame(s, animState, t); }
 function animLoop(t) {
   requestAnimationFrame(animLoop);
   const [bg, floor, edge] = BGS[animBg] || BGS.night;
@@ -707,13 +730,37 @@ function renderAnim() {
         h('span', { class: 'tag-run', title: 'Watch this run in the preview', onclick: () => { if (run) { animState = st; $('#animState').value = st; renderAnim(); } } }, run ? (run[0] === run[1] ? `${run[0] + 1}` : `${run[0] + 1}–${run[1] + 1}`) : '—'),
         run ? h('button', { class: 'ic tag-x', 'data-icon': 'x', title: `Forget the "${st}" run`, onclick: () => setTag(st, null) }, 'Forget') : '');
     }));
+  const notes = [];
+  if (n === 1) notes.push('One frame: add frames to animate it.');
+  else if (animState !== 'all' && !(s.tags && s.tags[animState])) notes.push(`No "${animState}" run yet: the game shows ${animState === 'hurt' ? 'a blink' : animState === 'death' ? 'nothing (it vanishes when it dies)' : 'a near one'}.`);
+  // Overlapping runs stay legal, but say so (ART-10): frame N is in idle + move.
+  const overlaps = L.overlappingTags(s.tags);
+  if (overlaps.length) notes.push(overlaps.slice(0, 3).map(o => `Frame ${o.frame + 1} is also in ${o.states.join(' + ')}`).join('; ') + (overlaps.length > 3 ? `; and ${overlaps.length - 3} more frame${overlaps.length > 4 ? 's' : ''}` : '') + '.');
+  // What this drawing's foe calls its warning and its attack (ART-6, "watch it fight" words).
+  const uses = foeUses(name), foe = foeOf(name);
+  if (foe) {
+    const gl = (uses.find(([, f]) => f === foe) || [])[0];
+    const words = foeAnimWords(gl ? `wk_custom${gl}` : '', foe.base);
+    if (words) notes.push(`As ${foe.name || 'your enemy'} (${foe.base}): ${words}.`);
+  }
+  // Preview as (ART-6): only when this drawing is more than one foe.
+  const foeWrap = $('#animFoeWrap');
+  if (foeWrap) {
+    if (uses.length > 1) {
+      const selEl = h('select', { id: 'animFoe', title: 'Preview this drawing as this enemy: its size, body and behaviour words change', onchange: e => { animFoeGlyph = e.target.value; animStart = performance.now(); renderAnim(); } },
+        uses.map(([gl, f]) => h('option', { value: gl, selected: gl === (animFoeGlyph || uses[0][0]) }, `Preview as: enemy ${gl} · ${f.name || 'enemy'} · ${f.base}${f.boss ? ' · boss' : ''}`)));
+      foeWrap.replaceChildren(selEl);
+    } else foeWrap.replaceChildren();
+  }
+  // The picked run's frame time: one common value, or "mixed" said out loud (ART-9).
+  const pickedVals = s.durations ? [a, b].map(i => s.durations[i]).filter(v => v != null) : [];
+  const mixed = frameSel && new Set(pickedVals).size > 1;
   const ms = s.durations && s.durations[frame];
-  $('#dur').value = ms || '';
-  $('#dur').placeholder = `${Math.round(1000 / fpsOf(s))}`;
+  $('#dur').value = mixed ? '' : (ms || '');
+  $('#dur').placeholder = mixed ? 'mixed times' : `${Math.round(1000 / fpsOf(s))}`;
+  if (mixed) notes.push(`Picked frames have mixed times${pickedVals.length ? ` (${[...new Set(pickedVals)].join(', ')} ms)` : ''}: type a time to set them all.`);
   $('#animState').value = animState;
-  const stHas = animState === 'all' || (s.tags && s.tags[animState]);
-  $('#animNote').textContent = stHas ? '' : `No "${animState}" run yet: the game shows ${animState === 'hurt' ? 'a blink' : 'a near one'}.`;
-  if (n === 1) $('#animNote').textContent = 'One frame: add frames to animate it.';
+  $('#animNote').textContent = notes.join(' ');
 }
 function setTag(st, range) {
   const s = spr();
@@ -726,21 +773,26 @@ function setTag(st, range) {
 }
 function setDuration(v) {
   const s = spr(), ms = Math.round(+v);
+  const cleared = v === '' || !Number.isFinite(ms) || ms <= 0;
+  const clamped = !cleared && (ms < MIN_MS || ms > MAX_MS) ? Math.max(MIN_MS, Math.min(MAX_MS, ms)) : null;
   snapshot();
   const d = (s.durations || []).slice();
   while (d.length < s.frames.length) d.push(null);
-  d[frame] = v === '' || !Number.isFinite(ms) || ms <= 0 ? null : Math.max(MIN_MS, Math.min(MAX_MS, ms));
+  d[frame] = cleared ? null : Math.max(MIN_MS, Math.min(MAX_MS, ms));
   // Same time for the whole picked run.
   if (frameSel) for (let i = frameSel[0]; i <= frameSel[1]; i++) d[i] = d[frame];
   while (d.length && d[d.length - 1] == null) d.pop();
   if (d.length) s.durations = d; else delete s.durations;
   changed(); // an undo step and unsaved only when the run or time really changed (ART-3)
+  if (clamped) toast(`Frame time clamped to ${clamped} ms (${MIN_MS} to ${MAX_MS}).`, 3500);
+  else if (cleared && v !== '') toast('That was not a number of milliseconds: the frame uses fps again.', 3500);
+  else if (cleared) toast('Frame time cleared: the frame uses fps again.', 2500);
 }
 
 // --- sprites: new, copy, rename, delete, resize ------------------------------------------------
 function select(n) {
   if (sel) dropSel();
-  name = n; frame = 0; frameSel = null; sel = null;
+  name = n; frame = 0; frameSel = null; sel = null; animFoeGlyph = null;
   if (n) rememberRecent({ type: 'drawing', id: n });
   const keys = n ? Object.keys(spr().palette).filter(c => c !== '.') : [];
   colour = keys[0] || '.';
@@ -877,7 +929,10 @@ function drawPose(k) {
   const g = GAME[k];
   if (!g) return;
   const n = uniqueName(k.replace(/^player_/, 'hero_'));
-  const copy = JSON.parse(JSON.stringify({ palette: g.palette, frames: g.frames, fps: g.fps || 6, kind: 'hero' }));
+  // Every field the game reads (ART-13), then the hero kind label.
+  const picked = {};
+  for (const f of L.SPRITE_FIELDS) if (g[f] !== undefined) picked[f] = g[f];
+  const copy = JSON.parse(JSON.stringify({ fps: 6, ...picked, kind: 'hero' }));
   // The first pose redrawn gives its colours to the next ones, so the hero stays one hero.
   const first = heroPoseDrawings()[0];
   // When the two together have more than 62 colours, the copy keeps its own palette rather than
@@ -992,25 +1047,63 @@ async function importJson(spriteFile = false) {
   setDirty(true); select(Object.keys(data.sprites).sort().pop());
   toast([r.imported ? `Imported ${r.imported} drawing${r.imported > 1 ? 's' : ''}.` : 'Imported enemies and blocks.', ...r.notes].join('\n'), r.notes.length ? 8000 : 3000);
 }
+// Asking about a PNG import in a dialog, not native prompt()s (ART-11): the frame count (with
+// pngFramePlan's plain words live as it is typed, cut columns and all) and the drawing's name in
+// one place. Resolves { nf, name } or null (Cancel imports nothing).
+function askPngPlan(w, hh, guess, animated) {
+  return new Promise(done => {
+    const dlg = $('#dlg');
+    let settled = false;
+    const finish = v => { if (settled) return; settled = true; dlg.close(); done(v); };
+    const count = h('input', { type: 'number', min: 1, max: 16, value: guess, style: 'width:70px' });
+    const nm = h('input', { value: uniqueName('imported'), style: 'width:220px' });
+    const plan = h('div', { class: 'hint' });
+    const warn = h('div', { class: 'hint' });
+    const show = () => {
+      const p = L.pngFramePlan(w, hh, count.value, MAXPX);
+      if (p.error) { plan.textContent = p.error; return null; }
+      const fits = L.frameCountsFor(w).filter(n => n > 1);
+      plan.textContent = `${p.nf} frame${p.nf > 1 ? 's' : ''}, each ${p.fw} pixels wide.`
+        + (p.cut ? ` The last ${p.cut} column${p.cut > 1 ? 's' : ''} on the right will be left out${fits.length ? ` (counts that split it exactly: ${fits.join(', ')})` : ''}.` : ' It splits exactly.')
+        + (w * hh > 300000 ? ' This is a big image: the editor stores every pixel.' : '');
+      return p;
+    };
+    count.addEventListener('input', show);
+    dlg.replaceChildren(h('h3', {}, 'Import a picture'),
+      h('div', { class: 'hint' }, `${w} x ${hh} pixels, frames side by side.`),
+      animated ? h('div', { class: 'hint', style: 'color:var(--gold)' }, 'This is an animated GIF/WebP: only its first picture will be imported. The later pictures are not kept.') : '',
+      h('div', { class: 'row' }, h('label', {}, 'Frames side by side'), count),
+      plan,
+      h('div', { class: 'row' }, h('label', {}, 'Name'), nm, infoTip('lower case letters, digits, _')),
+      warn,
+      h('div', { class: 'row', style: 'margin-top:10px' },
+        h('button', { class: 'primary', onclick: () => {
+          const p = show();
+          if (!p) return;
+          const n = nm.value.trim().toLowerCase() || uniqueName('imported'), why = nameProblem(n);
+          if (why) { warn.textContent = why; nm.focus(); return; }
+          finish({ nf: p.nf, fw: p.fw, name: n });
+        } }, 'Import'),
+        h('button', { onclick: () => finish(null) }, 'Cancel')));
+    dlg.onclose = () => { dlg.onclose = null; if (!settled) { settled = true; done(null); } };
+    show();
+    dlg.showModal();
+    count.focus(); count.select();
+  });
+}
 async function importPng() {
   const url = await pickFile('image/png,image/gif,image/webp', 'url');
   if (!url) return;
+  const animated = /^data:image\/(gif|webp)/.test(url);
   const img = new Image();
   const ok = await new Promise(r => { img.onload = () => r(true); img.onerror = () => r(false); img.src = url; });
   if (!ok || !img.width || !img.height) return toast('That file could not be read as an image.');
   if (img.width > MAXPX * 16 || img.height > MAXPX) return toast(`Too big: at most ${MAXPX} pixels high (use a 1x image, not an upscaled one).`);
-  if (img.width * img.height > 300000 && !confirm(`${img.width} x ${img.height} is a big image: the editor stores every pixel. Go on?`)) return;
   const guess = img.width % img.height === 0 && img.width / img.height <= 16 ? img.width / img.height : 1;
-  // Cancel imports nothing; a count that does not split the width says which columns would be
-  // left out and which counts would not, and asks (ART-8).
-  const plan = L.pngFramePlan(img.width, img.height, prompt(`How many frames side by side? (${img.width} x ${img.height} pixels)`, String(guess)), MAXPX);
-  if (plan.cancel) return;
-  if (plan.error) return toast(plan.error, 5000);
-  const { nf, fw, cut } = plan;
-  if (cut) {
-    const fits = L.frameCountsFor(img.width).filter(n => n > 1);
-    if (!confirm(`${img.width} pixels do not split into ${nf} equal frames: each frame would be ${fw} wide and the last ${cut} column${cut > 1 ? 's' : ''} on the right would be left out.${fits.length ? `\n(Counts that split it exactly: ${fits.join(', ')}.)` : ''}\n\nOK: import without ${cut > 1 ? 'them' : 'it'}.\nCancel: import nothing.`)) return;
-  }
+  // One dialog for the frame count and the name (ART-11); Cancel imports nothing.
+  const got = await askPngPlan(img.width, img.height, guess, animated);
+  if (!got) return;
+  const { nf, fw } = got;
   const c = h('canvas', { width: img.width, height: img.height }), cg = c.getContext('2d');
   cg.drawImage(img, 0, 0);
   const px = cg.getImageData(0, 0, img.width, img.height).data;
@@ -1030,15 +1123,7 @@ async function importPng() {
     }
     frames.push(fr);
   }
-  // Cancel at the name imports nothing; an empty answer takes a free name.
-  let nm = null, ask = 'Name (lower case letters, digits, _):';
-  while (!nm) {
-    const typed = prompt(ask, uniqueName('imported'));
-    if (typed === null) return;
-    const n = typed.trim().toLowerCase() || uniqueName('imported'), why = nameProblem(n);
-    if (why) ask = `${why}\nName (lower case letters, digits, _):`; else nm = n;
-  }
-  addSprite(nm, { palette, frames, fps: 6 });
+  addSprite(got.name, { palette, frames, fps: 6 });
   etrack('import_png', { w: img.width, h: img.height, frames: nf, colours: Object.keys(palette).length - 1, merged });
   if (merged) toast(`${Object.keys(palette).length - 1} colours: ${merged} near-identical or rare ones were merged into the nearest.`, 5000);
 }
@@ -1147,7 +1232,23 @@ async function boot() {
   [data, GAME] = await Promise.all([loadData(), loadGameSprites()]);
   GAME = { ...GAME };
   saver = artSaver(() => data);
-  $('#tools').replaceChildren(...TOOLS.map(([t, nm, key]) => h('button', { class: 'tool ic', 'data-t': t, 'data-icon': TOOL_ICON[t], title: `${nm} (${key})`, onclick: () => setTool(t) }, nm)));
+  // Simple first (BEG-9): pencil, eraser and bucket open the editor; the rest wait behind More tools.
+  $('#tools').replaceChildren(...TOOLS.map(([t, nm, key]) => h('button', { class: `tool ic${['pencil', 'erase', 'fill'].includes(t) ? '' : ' adv'}`, 'data-t': t, 'data-icon': TOOL_ICON[t], title: `${nm} (${key})`, onclick: () => setTool(t) }, nm)));
+  // The preview state list is generated from ANIM_STATES (ART-13), one source with the game.
+  $('#animState').replaceChildren(h('option', { value: 'all' }, 'All frames'),
+    ...ANIM_STATES.map(s => h('option', { value: s }, ANIM_LABEL[s].split(':')[0])));
+  const moreBtn = $('#moreToggle');
+  const setMore = on => {
+    document.body.classList.toggle('art-more', on);
+    if (moreBtn) { moreBtn.textContent = on ? 'Fewer tools' : 'More tools'; moreBtn.setAttribute('aria-pressed', String(on)); }
+    try { localStorage.setItem('jump-art-more', on ? 'on' : 'off'); } catch { /* private mode */ }
+  };
+  let moreOn = false;
+  try { moreOn = localStorage.getItem('jump-art-more') === 'on'; } catch { /* private mode */ }
+  setMore(moreOn);
+  if (moreBtn) moreBtn.onclick = () => setMore(!document.body.classList.contains('art-more'));
+  const replayBtn = $('#animReplay');
+  if (replayBtn) replayBtn.onclick = () => { animStart = performance.now(); };
   setTool('pencil');
   const groups = { 'Works foes and people': k => k.startsWith('wk_'), 'Hero': k => k.startsWith('player_') || k.startsWith('hero_'), 'Weapons and shots': k => /^(weapon_|proj_|icon_)/.test(k), 'Chapter': k => k.startsWith('en_') || k.startsWith('ch_') || k.startsWith('boss_'), 'Others': () => true };
   const seen = new Set();
@@ -1213,8 +1314,14 @@ async function boot() {
     const otherBlocks = L.blocksUsingArt(data, name).filter(b => b !== name);
     if (otherBlocks.length) return toast(`Block${otherBlocks.length > 1 ? 's' : ''} ${otherBlocks.join(', ')} use${otherBlocks.length > 1 ? '' : 's'} this drawing as ${otherBlocks.length > 1 ? 'their' : 'its'} art: remove the block${otherBlocks.length > 1 ? 's' : ''} first, or the game would have a block with no drawing.`, 5000);
     if (blockUsed(name)) return toast('Rooms are painted with this block: paint them over first, or untick "block" to keep the rooms plain.', 5000);
-    if (!confirm(`Delete "${name}"?`)) return;
-    delete data.blocks[name];
+    // Say what else goes with it (ART-12): the same-name block, and every redraw it carries.
+    const collateral = L.drawingDeleteCollateral(data, name);
+    const bits = [];
+    if (collateral.sameNameBlock) bits.push(`its block "${name}"`);
+    if (collateral.blocks.length) bits.push(`block${collateral.blocks.length > 1 ? 's' : ''} ${collateral.blocks.join(', ')} (they use this drawing)`);
+    if (collateral.reskins.length) bits.push(`redraw${collateral.reskins.length > 1 ? 's' : ''} of ${collateral.reskins.join(', ')} (the game shows its own art there again)`);
+    if (!confirm(`Delete "${name}"?${bits.length ? `\n\nThis also removes ${bits.join(' and ')}.` : '\n\nNothing else uses it.'}\n\nOK: delete.\nCancel: keep it.`)) return;
+    if (data.blocks[name] && data.blocks[name].art === name) delete data.blocks[name];
     for (const k of Object.keys(data.reskins)) if (data.reskins[k] === name) delete data.reskins[k];
     gone.add(name); hist.forget(name); delete data.sprites[name]; setDirty(true); select(Object.keys(data.sprites).sort()[0] || null);
   };
@@ -1238,8 +1345,15 @@ async function boot() {
   $('#prune').onclick = () => name && prune();
   for (const [id, op] of [['fadd', 'add'], ['fdup', 'dup'], ['fdel', 'del'], ['fleft', 'left'], ['fright', 'right'], ['flipH', 'flipH'], ['flipV', 'flipV'], ['clear', 'clear']])
     $(`#${id}`).onclick = () => name && frameOp(op);
-  // Speed and facing are part of the drawing: undoable like any edit (ART-10).
-  $('#fps').onchange = e => { if (!name) return; snapshot(); spr().fps = Math.max(1, Math.min(30, +e.target.value | 0)); changed(); };
+  // Speed and facing are part of the drawing: undoable like any edit (ART-10). Clearing the fps
+  // box keeps the current speed and says so; a wild number clamps out loud (ART-9), never a silent 1.
+  $('#fps').onchange = e => {
+    if (!name) return;
+    const prev = fpsOf(spr()), { fps, note } = L.fpsFromInput(e.target.value, prev);
+    if (note === 'kept') { e.target.value = prev; toast(`fps kept at ${prev}: type a whole number from 1 to 30.`, 3500); return; }
+    if (note === 'clamped') toast(`fps clamped to ${fps} (1 to 30 frames a second).`, 3500);
+    snapshot(); spr().fps = fps; changed();
+  };
   $('#faces').onchange = e => { if (!name) return; snapshot(); if (e.target.checked) spr().facesLeft = true; else delete spr().facesLeft; changed(); };
   const up = await serverUp();
   $('#server').innerHTML = up ? '<span style="color:var(--green)">dev server: saving on</span>' : '<span style="color:var(--red)">dev server not found: Export only</span>';

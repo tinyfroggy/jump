@@ -12,7 +12,7 @@ import { blinkOn } from '../../core/flash.js';
 import { drawSprite } from '../../core/art.js';
 import { effectCanvas, EFFECTS } from '../art/astra/library.js';
 import { ENV_OPTS } from '../../env/env.js';
-import { pickFrame, foeFrame } from './art-anim.js';
+import { pickFrame, foeFrame, foeDeathFrame } from './art-anim.js';
 import { isHexColour } from './drawing-check.js';
 
 const VW = 480, VH = 270, TILE = 16;
@@ -32,14 +32,26 @@ export function artOf(name) {
 }
 // The editors change drawings live: forget every cached canvas.
 export function forgetArt() { cache.clear(); }
-// A picture's frame t seconds in: its idle run when it has animation tags, its own frame times.
-// fps: a room item's own speed, which wins over the drawing's.
+// A scenery drawing's frame index t seconds in (ART-3), pure so tests can pin it: its idle run
+// when it has animation tags, its own frame times either way. An item's own fps replaces the
+// drawing's fps for frames without their own time; it no longer drops tags and durations (the
+// old own-fps path looped every frame flat). A non-numeric item fps falls back (E3-4/E3-12).
+export function sceneryFrameIndex(sprite, t, fps) {
+  const n = sprite && Array.isArray(sprite.frames) ? sprite.frames.length : 0;
+  if (!n) return 0;
+  if (n < 2) return 0;
+  const fpsN = Number(fps);
+  const view = Number.isFinite(fpsN) && fpsN > 0 ? { ...sprite, fps: fpsN } : sprite;
+  return pickFrame(view, 'idle', Math.max(0, t)).i;
+}
+// A picture's frame t seconds in, through sceneryFrameIndex.
 const frameAt = (a, t, fps) => {
   if (a.frames.length < 2) return a.frames[0];
-  // A non-numeric item/sprite fps must fall back, never index frames[NaN] (E3-4/E3-12).
-  const fpsN = Number(fps), speed = Number.isFinite(fpsN) && fpsN > 0 ? fpsN : a.fps;
-  if (fps || !a.sprite) return a.frames[Math.floor(Math.max(0, t) * (speed || 6)) % a.frames.length] || a.frames[0];
-  return a.frames[pickFrame(a.sprite, 'idle', Math.max(0, t)).i] || a.frames[0];
+  if (!a.sprite) {
+    const fpsN = Number(fps), speed = Number.isFinite(fpsN) && fpsN > 0 ? fpsN : a.fps;
+    return a.frames[Math.floor(Math.max(0, t) * (speed || 6)) % a.frames.length] || a.frames[0];
+  }
+  return a.frames[sceneryFrameIndex(a.sprite, t, fps)] || a.frames[0];
 };
 
 export const sceneryOf = id => (CUSTOM.scenery && CUSTOM.scenery[id]) || null;
@@ -145,11 +157,19 @@ export function paintBlocks(canvas, id, grid, cells = null) {
 
 // Game sprites the art editor redrew: { ART key: [canvas] } for the Works' frame swap. Every
 // frame of the drawing; a sprite with more frames than the drawing repeats the drawing's last.
+// The drawing's own fps and frame times ride beside the frames (ART-3, js/core/art.js frameOf),
+// so a redrawn hero pose or weapon plays at the speed its drawing says, not a caller's hardcoded
+// one. (Blocks are the one path that still shows frame 1 only: paintBlocks bakes a static plate;
+// the Art editor's Block section says so.)
 export function reskinFrames() {
   const out = {};
   for (const [key, name] of Object.entries(CUSTOM.reskins || {})) {
     const a = artOf(name);
-    if (a && !/^wk_(salvager|eye|carrier|piston|tracker|choir|hanged|flayer|crier|custom\d)$/.test(key)) out[key] = a.frames.slice();
+    if (a && !/^wk_(salvager|eye|carrier|piston|tracker|choir|hanged|flayer|crier|custom\d)$/.test(key)) {
+      const fr = a.frames.slice();
+      fr.timing = { fps: a.fps, durations: a.sprite && Array.isArray(a.sprite.durations) ? a.sprite.durations.slice() : undefined };
+      out[key] = fr;
+    }
   }
   return out;
 }
@@ -163,7 +183,23 @@ export function drawCustomFoe(g, e, kind, air) {
   if (!a) return false;
   const fr = foeFrame(a.sprite, e), img = a.frames[fr.i] || a.frames[0];
   if (fr.blink && !blinkOn(e.hurtT, 30)) return true; // hurt blink (none when flashes are reduced)
-  if (air) drawSprite(g, img, e.x + e.w / 2, e.y + e.h / 2);
+  // Air foes flip with their facing too (ART-7): the ground expression, in the air.
+  if (air) drawSprite(g, img, e.x + e.w / 2, e.y + e.h / 2, { flip: e.dir > 0 === a.facesLeft });
+  else drawSprite(g, img, e.x + e.w / 2, e.y + e.h - img.height / 2 + 1, { flip: e.dir > 0 === a.facesLeft });
+  return true;
+}
+
+// A redrawn foe's death (ART-4): its death run for as long as the run plays, in the same place
+// and facing as drawCustomFoe. False when the drawing has no death run (or it has finished), so
+// the caller falls back to the shipped death look exactly as before.
+export function drawCustomFoeDead(g, e, kind, air) {
+  const name = CUSTOM.reskins && CUSTOM.reskins[kind], a = name && artOf(name);
+  if (!a) return false;
+  const d = foeDeathFrame(a.sprite, e);
+  if (d.hide) return false;
+  const img = a.frames[d.i] || a.frames[0];
+  if (!img) return false;
+  if (air) drawSprite(g, img, e.x + e.w / 2, e.y + e.h / 2, { flip: e.dir > 0 === a.facesLeft });
   else drawSprite(g, img, e.x + e.w / 2, e.y + e.h - img.height / 2 + 1, { flip: e.dir > 0 === a.facesLeft });
   return true;
 }

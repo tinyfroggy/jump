@@ -10,6 +10,7 @@
 //
 // This module has no DOM or editor state, so tests/editor/door-drag.test.mjs can check it
 // against the real author tool on real rooms.
+import { SOLID_TILE_SET } from '../../js/works/world/layout.js';
 
 export const CELL_W = 30; // tiles per screen across (CW in js/works/world/layout.js)
 export const CELL_H = 17; // tiles per screen down (CH in js/works/world/layout.js)
@@ -17,10 +18,10 @@ export const MIN_SIZE = 2; // the Doors panel's limits, kept here so canvas and 
 export const MAX_SIZE = 8;
 export const DEFAULT_SIZE = 4;
 export const TUNNEL_DEPTH = 6; // tiles of rock behind the wall an editor door can tunnel through
-// Solid rock a tunnel must carve or stop at: the room editor's rock set (js collides the same
-// tiles solid). The author tool's own list omits Y and H; the editor is stricter there, so a
-// door never opens onto reinforced wall or a shutter tile that would block the player.
-export const ROCK_TILES = new Set(['#', '%', 'X', 'Y', 'A', 'G', 'H']);
+// Solid rock a tunnel must carve or stop at: the one shared list in js/works/world/layout.js
+// (SOLID_TILE_SET), which the game collides with and the author tool carves with, so editor,
+// author and runtime can never disagree about which tiles are rock (RDA-4).
+export const ROCK_TILES = SOLID_TILE_SET;
 
 export const isRockTile = ch => ROCK_TILES.has(ch);
 export const cellLen = orient => (orient === 'V' ? CELL_H : CELL_W);
@@ -93,6 +94,11 @@ export function checkDoor(door, wall, { others = [], inward = [] } = {}) {
     return no('off', wall.orient === 'V' ? 'Too close to the bottom edge of this screen for a door.' : 'Too close to the right edge of this screen for a door.');
   if (others.some(o => spansOverlap(door, o))) return no('overlap', 'Another door is already there.');
   for (const at of inward) for (let i = 0; i < size; i++) {
+    // The bottom lane of a side (vertical-wall) door is the walking surface: the floor row
+    // runs under the whole room, so counting it as tunnel rock would refuse every door at
+    // floor level (including the build's own default placement). The lanes the player's
+    // body passes through are the ones with a tunnel limit (templates carve the same way).
+    if (wall.orient === 'V' && i === size - 1) continue;
     const t = tunnelDepth(at, i);
     if (t.edge) return no('edge', 'There is no room behind that part of the wall.');
     if (t.depth > TUNNEL_DEPTH) return no('rock', `Rock behind the wall is too thick there: a door tunnels through at most ${TUNNEL_DEPTH} tiles.`);

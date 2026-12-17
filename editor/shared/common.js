@@ -6,7 +6,8 @@
 // export / import the same data as JSON.
 
 import { recordSnapshot } from './history-store.js';
-import { adoptSaved, applyInPlace, conflictText } from './save-merge.js';
+import { adoptSavedDetailed, applyInPlace, conflictText } from './save-merge.js';
+import { heroSource } from '../../js/core/art.js';
 
 export const EMPTY = () => ({ version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} });
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -44,12 +45,74 @@ export async function loadData() {
   return importData();
 }
 
-let up = null;
-export async function serverUp() {
-  if (up !== null) return up;
-  try { const r = await fetch('/__dev/ping', { cache: 'no-store' }); up = r.ok && (await r.json()).ok === true; }
-  catch { up = false; }
-  return up;
+// Server liveness (PER-4, BEG-7): a successful ping is trusted for a short while, a failed
+// one is never cached — so a server started (or restarted) after this page loaded is seen on
+// the next check instead of "not running" for the page's whole life. Concurrent probes share
+// one ping. `serverUp(true)` always re-pings.
+let up = null, upCheckedAt = 0, upProbe = null;
+const UP_CACHE_MS = 30000;
+export const SERVER_DOWN_HINT = 'The dev server is not running: the game server stopped, but your work is still here in this editor and has not been lost. Restart the server (npm start, or PORT=8080 node tools/serve.mjs), keep this page open, and press Save again — saving retries on its own when the server is back. (Export JSON also keeps a copy.)';
+export function noteServerDown() { up = false; upCheckedAt = 0; }
+export async function serverUp(force = false) {
+  if (upProbe) return upProbe;
+  if (!force && up === true && Date.now() - upCheckedAt < UP_CACHE_MS) return true;
+  upProbe = (async () => {
+    try {
+      const r = await fetch('/__dev/ping', { cache: 'no-store' });
+      up = r.ok && (await r.json()).ok === true;
+      upCheckedAt = up ? Date.now() : 0;
+    } catch { up = false; upCheckedAt = 0; }
+    return up;
+  })();
+  watchServerUp();
+  try { return await upProbe; } finally { upProbe = null; }
+}
+
+// The shared "is this editor unsaved?" wording of every editor's #state footer (PER-8:
+// embed.js uses the same reading for its solo-page beforeunload guard).
+export const stateSaysUnsaved = text => /unsaved|not saved/i.test(text || '');
+
+// Watching the server in a browser page (BEG-7): re-ping every 15 s and whenever the page
+// becomes visible again, and when the answer changes, repaint the shared #server footer (and
+// re-enable the Save buttons a down-at-boot page disabled) plus fire a `jump:server` window
+// event the Studio pill listens to. One watcher per page, started by the first serverUp()
+// call in a real browser document; a no-op in Node tests.
+let serverWatchStarted = false;
+function paintServerState(isUp) {
+  try {
+    const el = document.getElementById('server');
+    if (el) el.innerHTML = isUp
+      ? '<span style="color:var(--green)">dev server: saving on</span>'
+      : '<span style="color:var(--red)">dev server stopped: your work is kept here and will save when the server is back (restart it with npm start, keep this page open)</span>';
+    if (isUp) {
+      for (const sel of ['#save', '#validate', '#play']) {
+        const b = document.querySelector(sel);
+        if (b) b.disabled = false;
+      }
+      const a = document.getElementById('autosave');
+      const label = a && a.closest && a.closest('label');
+      if (label) label.hidden = false;
+    }
+    window.dispatchEvent(new CustomEvent('jump:server', { detail: { up: isUp } }));
+  } catch { /* a footer that cannot be painted must never break a save */ }
+}
+export function watchServerUp() {
+  if (serverWatchStarted || typeof document === 'undefined' || typeof window === 'undefined' || typeof setInterval !== 'function') return;
+  if (typeof document.getElementById !== 'function') return;
+  serverWatchStarted = true;
+  let last = up;
+  const check = async () => {
+    const nowUp = await serverUp(true);
+    if (last === null || last === undefined) { last = nowUp; return; }
+    if (nowUp !== last) { last = nowUp; paintServerState(nowUp); }
+  };
+  // Baseline from the probe already in flight when the watcher started, so the first
+  // later change (server back, or server stopped) is painted instead of being silently
+  // taken as the starting point.
+  serverUp().then(v => { if (last === null || last === undefined) last = v; }).catch(() => {});
+  const timer = setInterval(() => { check().catch(() => {}); }, 15000);
+  if (timer && typeof timer.unref === 'function') timer.unref();
+  try { document.addEventListener('visibilitychange', () => { if (!document.hidden) check().catch(() => {}); }); } catch { /* older/stub documents */ }
 }
 
 // Save (or with check: only validate) this editor's sections over the newest saved data, so two
@@ -65,8 +128,23 @@ export async function serverUp() {
 // those sections on the server, leaving every other section from the newest saved file intact.
 // The result has `sections` (exactly what was saved, for the editor to adopt and use as its next
 // base) and `conflicts` (entries changed on both sides).
+function editorName(editor) {
+  return editor || (typeof location !== 'undefined' && location.pathname.includes('/art/') ? 'Art editor' : location.pathname.includes('/enemies/') ? 'Enemy editor' : location.pathname.includes('/bosses/') ? 'Boss editor' : location.pathname.includes('/texts/') ? 'Text editor' : 'Room editor');
+}
+// BEG-7: a save that cannot reach the server is not lost — keep the attempted work as a
+// browser-local History copy ("Kept here — not saved") so it can be looked at, downloaded or
+// put back even if this page is closed before the server returns.
+async function keepLocalBackup(sections, editor) {
+  try {
+    const cur = await loadData();
+    await recordSnapshot({ ...cur, ...clone(sections) }, editorName(editor), { label: 'Kept here — not saved (server stopped)' });
+  } catch (e) { console.warn('local backup of an unsaved save failed', e); }
+}
 export async function saveSections(sections, { check = false, editor = null, base = null, renames = null, renamedBlocks = null, recreated = null, gens = null } = {}) {
-  if (!(await serverUp())) return { ok: false, errors: ['The dev server is not running: start it with npm start, or PORT=8080 node tools/serve.mjs (or use Export JSON).'] };
+  if (!(await serverUp())) {
+    if (!check) await keepLocalBackup(sections, editor);
+    return { ok: false, serverDown: true, errors: [SERVER_DOWN_HINT] };
+  }
   const payload = base ? { sections: clone(sections), base: clone(base), check } : { sections: clone(sections), check };
   // R-ROOMDATA-7: an Art drawing/block rename carries its rename maps so the dev server can
   // update scenery/foes/blocks that another editor saved meanwhile against the old names.
@@ -75,18 +153,35 @@ export async function saveSections(sections, { check = false, editor = null, bas
   // R-ROOMDATA-14: names deleted and drawn again since the last save are new drawings.
   if (base && Array.isArray(recreated) && recreated.length) payload.recreated = [...recreated];
   if (base && gens && typeof gens === 'object') payload.gens = clone(gens);
+  let answered = false;
   try {
     const r = await fetch('/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    answered = true;
     const result = await r.json();
     if (result.ok && !check && result.saved !== false) {
       try {
-        const which = editor || (typeof location !== 'undefined' && location.pathname.includes('/art/') ? 'Art editor' : location.pathname.includes('/enemies/') ? 'Enemy editor' : location.pathname.includes('/bosses/') ? 'Boss editor' : location.pathname.includes('/texts/') ? 'Text editor' : 'Room editor');
-        await recordSnapshot(result.data || await loadData(), which);
+        await recordSnapshot(result.data || await loadData(), editorName(editor));
       } catch (e) { console.warn('history snapshot failed', e); }
       tellStudio({ type: 'studio:saved', sections: Object.keys(sections) });
     }
+    // PER-11: server warnings (rename history / outside-work copy trouble) must reach the
+    // person, in every editor, not ride invisibly on the response. PER-7: an oversize save
+    // says how big and what to do instead of a bare refusal.
+    if (Array.isArray(result.warnings) && result.warnings.length) {
+      console.warn('save warnings', result.warnings);
+      if (typeof document !== 'undefined') { try { toast(result.warnings.join('\n'), 9000); } catch { /* no toast here */ } }
+    }
+    if (result.code === 'too-large' && typeof document !== 'undefined') {
+      try { toast((result.errors || ['Your work is too large to save.'])[0], 9000); } catch { /* no toast here */ }
+    }
     return base ? { ...result, sections: result.sections ?? clone(sections), conflicts: result.conflicts || [] } : result;
-  } catch (e) { return { ok: false, errors: [`save failed: ${e.message}`] }; }
+  } catch (e) {
+    // The server answered but unreadably (a 500 page): that is not "server stopped".
+    if (answered) return { ok: false, errors: [`save failed: the server answered but its answer could not be read (${e.message}). Nothing was saved; try saving again.`] };
+    noteServerDown();
+    if (!check) await keepLocalBackup(sections, editor);
+    return { ok: false, serverDown: true, errors: [`${SERVER_DOWN_HINT} (save failed: ${e.message})`] };
+  }
 }
 
 // An editor's saves of shared sections, merged with what other editors saved since (ART-9).
@@ -124,6 +219,7 @@ export function sectionSaver(names, get) {
         renames: opts.renames || null, renamedBlocks: opts.renamedBlocks || null, recreated: opts.recreated || null,
         gens,
       });
+      let adoptConflicts = [];
       if (r.ok && r.sections && !opts.check) {
         if (opts.adopt === false) {
           // The Room editor keeps live state tied to its own copy (the open room's grid): its
@@ -132,13 +228,20 @@ export function sectionSaver(names, get) {
           base = clone({ ...sent, ...extra });
         } else {
           const saved = pick(r.sections);
-          applyInPlace(get(), adoptSaved(pick(get()), sent, saved));
+          // Entries changed while this save was in flight keep the person's version (PER-1,
+          // deletions included); where the saved side changed the same entry too, say so
+          // instead of dropping the conflict on the floor.
+          const adopted = adoptSavedDetailed(pick(get()), sent, saved);
+          applyInPlace(get(), adopted.value);
+          adoptConflicts = adopted.conflicts;
           base = clone(saved);
           // The editor now holds what was saved: the server's generations for it.
           gens = r.gens && typeof r.gens === 'object' ? clone(r.gens) : null;
         }
       }
-      return { ...r, conflictText: conflictText(r.conflicts) };
+      const conflicts = [...(r.conflicts || []),
+        ...adoptConflicts.filter(c => !(r.conflicts || []).some(s => s.section === c.section && s.key === c.key))];
+      return { ...r, conflicts, conflictText: conflictText(conflicts) };
     },
   };
 }
@@ -162,13 +265,27 @@ export function pickFile(accept, as = 'text') {
   return new Promise(done => {
     const i = document.createElement('input');
     i.type = 'file'; i.accept = accept;
+    // PER-10: cancelling the picker must settle the promise (with null), not leave the
+    // caller's import flow pending forever. `cancel` where supported, plus a window-focus
+    // fallback for engines without it; settling is once-only either way.
+    let settled = false;
+    const onFocus = () => setTimeout(() => { if (!settled && !(i.files && i.files[0])) finish(null); }, 400);
+    const finish = v => {
+      if (settled) return;
+      settled = true;
+      try { window.removeEventListener('focus', onFocus); } catch { /* no window here */ }
+      done(v);
+    };
     i.onchange = () => {
-      const f = i.files[0];
-      if (!f) return done(null);
+      const f = i.files && i.files[0];
+      if (!f) return finish(null);
       const r = new FileReader();
-      r.onload = () => done(r.result);
+      r.onload = () => finish(r.result);
+      r.onerror = () => finish(null);
       if (as === 'url') r.readAsDataURL(f); else r.readAsText(f);
     };
+    i.oncancel = () => finish(null);
+    try { window.addEventListener('focus', onFocus); } catch { /* no window here */ }
     i.click();
   });
 }
@@ -231,6 +348,9 @@ export function h(tag, props = {}, ...kids) {
 }
 
 // The sprites the game ships (classic scripts that fill window.SPRITES), for icons and as starting points.
+// Returned through heroSource (js/core/art.js), exactly as the game bakes them (ART-5): the hero
+// set in SPRITES_HERO (including player_dash, which only exists there) replaces the base player_*
+// art, so Copy a game sprite, the hero kit and Replace game art start from the art the player sees.
 export async function loadGameSprites() {
   const files = ['sprites/base.js', 'sprites/chapter.js', 'sprites/works.js', 'sprites/hero.js'];
   window.SPRITES = window.SPRITES || {};
@@ -241,7 +361,7 @@ export async function loadGameSprites() {
     s.src = `../../js/${f}`; s.onload = s.onerror = done;
     document.head.append(s);
   });
-  return window.SPRITES;
+  return heroSource(window.SPRITES);
 }
 
 // '#rgb', '#rgba', '#rrggbb' or '#rrggbbaa' as [r, g, b, a] (0-255); null for transparent, and
@@ -392,8 +512,13 @@ export function autoSaver(save, { delay = 2500, every = 60000 } = {}) {
     if (held || document.querySelector('dialog[open]')) { t = setTimeout(run, 700); return; }
     if (saving) { again = true; return; }
     saving = true; pending = false; first = 0;
-    try { await save(); } catch { /* shown by save() */ }
+    let ok = true;
+    try { ok = await save(); } catch { ok = false; /* shown by save() */ }
     saving = false;
+    // BEG-7: a save that failed because the server stopped is retried on its own until the
+    // server is back (the person's work stays put); a save the server refused for a real
+    // problem (server up) waits for the next change, as before.
+    if (ok === false && !(await serverUp(true))) { pending = true; clearTimeout(t); t = setTimeout(run, 8000); return; }
     if (again) { again = false; pending = true; poke(); }
   }
   function poke() {

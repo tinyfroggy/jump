@@ -12,6 +12,15 @@ import { CUSTOM, customRoomIds } from '../custom/custom.js';
 
 export const CW = 30, CH = 17;
 
+// The one solid-rock tile list, shared by the game (collision in run/run-room.js), the room
+// editor (door tunnelling in editor/rooms/door-drag.js) and the author tool (door carving in
+// tools/works/author-works.mjs and tools/works/custom-apply.mjs). Four hand-copied lists had
+// drifted (the author's omitted Y and H), so a reinforced tile behind a door passed every
+// gate and then stayed solid in the game (RDA-4). Y is reinforced rock and H is a shutter
+// tile: both are solid, and a door tunnel must carve through them exactly like plain rock.
+export const SOLID_TILES = ['#', '%', 'X', 'Y', 'A', 'G', 'H'];
+export const SOLID_TILE_SET = new Set(SOLID_TILES);
+
 export const DISTRICTS = Object.fromEntries(Object.entries(WORKS_ZONES).map(([id, zone]) => {
   const { name, motto } = ZONES[zone];
   return [id, { name, motto, zone }];

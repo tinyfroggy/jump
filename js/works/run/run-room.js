@@ -2,7 +2,7 @@
 import { TILE } from '../../config.js';
 import { RoomLevel } from '../../chapter/room-level.js';
 import { ROOMS, DOOR_TABLE } from '../rooms.js';
-import { roomBox } from '../world/layout.js';
+import { roomBox, SOLID_TILE_SET } from '../world/layout.js';
 import { FOE_OF, AIR_FOES, AIR_CENTRED } from '../foes/roles.js';
 import { MODULE_IDS } from '../abilities/modules.js';
 
@@ -14,7 +14,10 @@ export const MODULE_SET = new Set(MODULE_IDS);
 // Doors come from the author tool (DOOR_TABLE): per room { to, side, wall, a, b }. `wall` is the
 // local column (L/R) or row (T/B) of the opening tiles; a..b the span along it. Walls can be inside
 // an L-shaped room's bounding box, so doors are crossed by position, not by leaving the bounds.
-export const SOLIDS = new Set(['#', '%', 'X', 'Y', 'A', 'G', 'H']);
+// The shared solid-tile list (js/works/world/layout.js): the editor's door tunnels and the
+// author tool's carving use the same set, so no gate accepts a door onto a tile the game
+// then collides with (RDA-4).
+export const SOLIDS = SOLID_TILE_SET;
 // Floor a saved rest may stand on forever: stone, cracked stone, an anchor block, a closed
 // shutter (liveMap has already turned 'H' into '#' or '.') or a plank. '%' crumbles away
 // 0.45 s after it is stood on (js/chapter/room-level.js CRUMBLE) and 'G' gates open —
@@ -84,9 +87,32 @@ export class WorksLevel extends RoomLevel {
   }
 }
 
+// The door in `dst` that pairs with the door `srcDoor` crossed in `src`: two rooms may share
+// more than one door (in different screens along their wall), and the entry landing must be
+// worked out from the door actually crossed, not whichever door to that room happens to be
+// last in the table (RDA-6). Matched by world span along the wall; falls back to the first
+// door to `src` (the old links lookup) when none matches.
+export function matchingDoor(dst, src, srcDoor) {
+  if (!dst || !srcDoor) return null;
+  const vert = srcDoor.side === 'L' || srcDoor.side === 'R';
+  const span = (info, d) => {
+    const o = info.box.ox, oo = info.box.oy;
+    return { a: (vert ? oo : o) + d.a, b: (vert ? oo : o) + d.b };
+  };
+  const want = span(src, srcDoor);
+  const found = (dst.doors || []).find(d => {
+    if (d.to !== src.id) return false;
+    const s = span(dst, d);
+    return s.a === want.a && s.b === want.b;
+  });
+  return found || (dst.links && dst.links[src.id]) || null;
+}
+
 // Where a player who came through the door from room `from` stands safely: explicit
 // def.entries[from] = [col, row] (the feet cell), else the first floor just inside the opening.
-export function entrySpawn(info, from) {
+// `door` is the destination-side door actually crossed (matchingDoor); without it, the links
+// lookup (last door to `from`) is used, as before.
+export function entrySpawn(info, from, door = null) {
   const ex = info.def.entries && info.def.entries[from];
   // A saved entry is [col, row] of whole tiles inside the room; anything else (hand-saved
   // data the gates did not see) falls through to the door's own landing instead of
@@ -94,7 +120,7 @@ export function entrySpawn(info, from) {
   if (Array.isArray(ex) && ex.length >= 2 && Number.isInteger(ex[0]) && Number.isInteger(ex[1])
     && ex[0] >= 0 && ex[1] >= 0 && ex[0] < info.cols && ex[1] < info.rows)
     return { x: ex[0] * TILE + TILE / 2, bottom: (ex[1] + 1) * TILE };
-  const d = info.links[from], map = info.def.map;
+  const d = door || info.links[from], map = info.def.map;
   if (!d) return null;
   const solid = (c, r) => r < 0 || c < 0 || r >= info.rows || c >= info.cols || SOLIDS.has(map[r][c]) || '^v<>~'.includes(map[r][c]);
   const floorBelow = (c, r0) => {

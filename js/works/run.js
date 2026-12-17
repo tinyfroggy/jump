@@ -50,8 +50,8 @@ import { makeTraps, updateTraps, trapHazardHit, trapUnsafe, settleTraps } from '
 import { crossedSortingJam } from './art/astra/sorting.js';
 import { makeCanvas } from '../core/art.js';
 import { SCENES as LOOK_SCENES, sceneTerrain, drawSceneBack, registerPlateWarmer, scheduleNeighbourWarm } from './view/look.js';
-import { GUN_IDS, WEAPON_IDS, MODULE_SET, SOLIDS, PERMANENT_FLOOR, parseRoom, liveMap, WorksLevel, entrySpawn } from './run/run-room.js';
-export { GUN_IDS, parseRoom, liveMap, WorksLevel, entrySpawn } from './run/run-room.js';
+import { GUN_IDS, WEAPON_IDS, MODULE_SET, SOLIDS, PERMANENT_FLOOR, parseRoom, liveMap, WorksLevel, entrySpawn, matchingDoor } from './run/run-room.js';
+export { GUN_IDS, parseRoom, liveMap, WorksLevel, entrySpawn, matchingDoor } from './run/run-room.js';
 import { roomCastSheets, warmRoomCastSync, scheduleAllCastWarm, scheduleCastWarm } from './run/run-warm.js';
 import { TRIALS, trialLocked, updateTrial, arenaFoothold } from './run/run-trials.js';
 export { TRIALS, trialLocked } from './run/run-trials.js';
@@ -136,7 +136,8 @@ const collectIds = (roomIds, w) => {
         // the same real position (records written before rests carried an id).
         else if (e.type === 'rest') { restSpots.add(restSpotKey({ room: id, x: e.x, bottom: e.bottom, id: e.id })); restSpots.add(restSpotKey({ room: id, x: e.x, bottom: e.bottom, id: null })); if (!restOf.has(id)) restOf.set(id, { x: e.x, bottom: e.bottom, id: e.id }); }
         else if (e.type === 'lever' && typeof e.flag === 'string') mintedFlags.add(e.flag);
-        else if (e.type === 'enemy' && !REVIVES.has(e.spawn.kind)) { mintedFlags.add(killKey(id, e.spawn)); mintedFlags.add(legacyKillKey(id, e.spawn)); }
+        else if (e.type === 'enemy' && !REVIVES.has(e.spawn.kind)) { mintedFlags.add(killKey(id, e.spawn)); mintedFlags.add(legacyKillKey(id, e.spawn));
+          if (enemyKindDef(e.spawn.kind)?.reward === 'vessel') pickups.add(rewardPickupId(id, killKey(id, e.spawn))); } // ENT-8 reward id
       }
     } catch { /* an unparseable room contributes no pickups */ }
   }
@@ -157,7 +158,8 @@ const AIR_CENTRED_KINDS = new Set(Object.keys(AIR_CENTRED).map(g => FOE_OF[g]));
 export const killKey = (room, spawn) => (AIR_CENTRED_KINDS.has(spawn.kind)
   ? `kill:${room}:${Math.floor(spawn.x / TILE)},${spawn.bottom}`
   : legacyKillKey(room, spawn));
-// A foe that has just died is recorded and never respawns (in the room or on re-entry).
+// A foe that has just died never respawns (also why a placed custom boss stays beaten, ENT-10).
+export const rewardPickupId = (room, key) => `vessel:reward:${room}:${key}`;
 function noteKills(world) {
   const run = world.works;
   let any = false;
@@ -165,6 +167,10 @@ function noteKills(world) {
     if (!e.dead || !e.worksKey) continue;
     e.respawnT = Infinity;
     if (!run.flags.has(e.worksKey)) { run.flags.add(e.worksKey); any = true; }
+    if (e.reward === 'vessel' && run.props && run.props.pickups) { // ENT-8: heart piece where it falls, once
+      const id = rewardPickupId(run.roomId, e.worksKey), taken = run.taken.has(id);
+      if (!run.props.pickups.some(pk => pk.id === id)) run.props.pickups.push({ type: 'pickup', item: 'vessel', id, x: e.x + e.w / 2, bottom: e.y + e.h, taken });
+    }
   }
   if (any) persist(run);
 }
@@ -173,7 +179,7 @@ function noteKills(world) {
 // map whose start room has no P is unstartable no longer (S3-9).
 function wakePoint(w) {
   const start = WORLDS[worldIdOf(w)].start, info = parseRoom(start);
-  const sp = info.spawn || info.doors.map(d => entrySpawn(info, d.to)).find(Boolean) || { x: info.cols * TILE / 2, bottom: (info.rows - 1) * TILE };
+  const sp = info.spawn || info.doors.map(d => entrySpawn(info, d.to, d)).find(Boolean) || { x: info.cols * TILE / 2, bottom: (info.rows - 1) * TILE };
   return { room: start, x: sp.x, bottom: sp.bottom, id: null };
 }
 
@@ -399,10 +405,14 @@ function enterRoom(world, id, how) {
     const l = legacyKillKey(id, e.spawn);
     legacyCounts.set(l, (legacyCounts.get(l) || 0) + 1);
   }
+  const rewardDrops = [];
   for (const e of info.ents) {
     if (e.type !== 'enemy') continue;
     const key = REVIVES.has(e.spawn.kind) ? null : killKey(id, e.spawn);
-    if (key && run.flags.has(key)) continue;
+    if (key && run.flags.has(key)) {
+      if (enemyKindDef(e.spawn.kind)?.reward === 'vessel') rewardDrops.push({ x: e.spawn.x, bottom: e.spawn.bottom, key }); // untaken reward waits
+      continue;
+    }
     const legacy = key && legacyKillKey(id, e.spawn);
     if (legacy && legacy !== key && run.flags.has(legacy) && legacyCounts.get(legacy) === 1) {
       run.flags.delete(legacy); run.flags.add(key); continue;
@@ -421,7 +431,8 @@ function enterRoom(world, id, how) {
   run.props = {
     rests: info.ents.filter(e => e.type === 'rest').map(e => ({ ...e })),
     npcs: info.ents.filter(e => e.type === 'npc').map(e => ({ ...e })),
-    pickups: info.ents.filter(e => e.type === 'pickup').map(e => ({ ...e, taken: run.taken.has(e.id) || (e.gun && run.guns.has(e.gun)) || (e.module && run.modules.has(e.module)) || (e.item === 'hook' && run.hook.owned) })),
+    pickups: [...info.ents.filter(e => e.type === 'pickup').map(e => ({ ...e, taken: run.taken.has(e.id) || (e.gun && run.guns.has(e.gun)) || (e.module && run.modules.has(e.module)) || (e.item === 'hook' && run.hook.owned) })),
+      ...rewardDrops.filter(d => !run.taken.has(rewardPickupId(id, d.key))).map(d => ({ type: 'pickup', item: 'vessel', id: rewardPickupId(id, d.key), x: d.x, bottom: d.bottom, taken: false }))],
     levers: info.ents.filter(e => e.type === 'lever').map(e => ({ ...e, on: run.flags.has(e.flag) })),
     lifts: info.ents.filter(e => e.type === 'lift').map(e => ({ ...e })),
     hatches: info.ents.filter(e => e.type === 'hatch').map(e => ({ ...e })),
@@ -453,7 +464,7 @@ function enterRoom(world, id, how) {
     p.x += (src.box.ox - info.box.ox) * TILE;
     p.y += (src.box.oy - info.box.oy) * TILE;
     p.iframeT = Math.max(p.iframeT || 0, HEALTH.entryIframes);
-    const named = entrySpawn(info, src.id);
+    const named = entrySpawn(info, src.id, d); // d is the destination door actually crossed
     const sp = named || { x: p.x + p.w / 2, bottom: Math.min(level.height - TILE, p.y + p.h) };
     if (d.side === 'L') p.x = (d.wall + 1) * TILE + 2 - p.w / 2;
     else if (d.side === 'R') p.x = d.wall * TILE - 2 - p.w / 2;
@@ -1000,7 +1011,7 @@ function crossedDoor(world, input) {
       }
     }
     const dst = parseRoom(d.to);
-    enterRoom(world, d.to, { door: { from: info, door: dst.links[info.id] } });
+    enterRoom(world, d.to, { door: { from: info, door: matchingDoor(dst, info, d) } });
     return true;
   }
   return false;
@@ -1172,7 +1183,7 @@ export function devEnterRoom(world, id, key = null, grant = null) {
     if (grant.hook !== undefined) run.hook.owned = !!grant.hook;
     if (grant.flags) for (const f of grant.flags) run.flags.add(f);
   }
-  const sp = (key && entrySpawn(info, key)) || info.spawn || info.doors.map(d => entrySpawn(info, d.to)).find(Boolean) || { x: info.cols * TILE / 2, bottom: (info.rows - 1) * TILE };
+  const sp = (key && entrySpawn(info, key)) || info.spawn || info.doors.map(d => entrySpawn(info, d.to, d)).find(Boolean) || { x: info.cols * TILE / 2, bottom: (info.rows - 1) * TILE };
   run.rest = { room: id, x: sp.x, bottom: sp.bottom, id: null };
   // Only an untouched fresh A1 run keeps cradle 0; any other placement settles it.
   enterRoom(world, id, { spawn: sp, freshCradle: id === START_ROOM && run.cradleTime === 0 });
