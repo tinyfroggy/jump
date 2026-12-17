@@ -14,7 +14,7 @@ import { EFFECTS, effectCanvas } from '../../js/works/art/astra/library.js';
 import { pen } from '../../js/works/art/astra/engraving.js';
 import { roomMid, sceneryFrameIndex } from '../../js/works/custom/art.js';
 import { thumbFrameIndex } from '../../js/works/custom/art-anim.js';
-import { roomRects as layerRoomRects, screenRects as layerScreenRects, stampInfo, clampedPos, itemOutsideRoom, normalizeFit, defaultDepthForLayer, MAX_ITEM_STAMPS } from '../../js/works/view/layer-fit.js';
+import { roomRects as layerRoomRects, screenRects as layerScreenRects, stampInfo, clampedPos, itemOutsideRoom, normalizeFit, defaultDepthForLayer, MAX_ITEM_STAMPS, FIT_MODES } from '../../js/works/view/layer-fit.js';
 import { LIKE, foeSpeed, foeDamage, foeHpCap } from '../../js/works/custom/custom.js';
 import { isHexColour } from '../../js/works/custom/drawing-check.js';
 import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds, clampScreens, screenSize, thumbHash } from './room-preview.js';
@@ -1319,7 +1319,7 @@ function renderProps() {
       if (worldOfId(id) !== MAIN) out.push(h('div', { class: 'row' }, h('label', {}, 'Map'), mapName(worldOfId(id))));
       out.push(h('div', { class: 'row' }, h('button', { 'data-icon': 'pan', title: 'Pick a new spot for this room on the world map. Its tiles, enemies and art move with it.', onclick: () => startMove(id) }, 'Move on the map'), h('button', { class: 'danger', onclick: () => deleteRoom(id) }, 'Delete room')));
     }
-    out.push(h('div', { class: 'hint', 'data-fold': '' }, 'A new room uses its district\'s sky and terrain look, but its back wall behind the tiles starts blank (plain dark) — the district cannot lend its painted wall. Dress it up in Art layers (Tab): place drawings, or cut a piece of a made room\u2019s painted wall. On the world map, drag this room to move it and drag its right or bottom edge (the gold grips) to resize it.'));
+    out.push(h('div', { class: 'hint', 'data-fold': '' }, 'A new room uses its district\'s sky and terrain look, and (unless you unticked it when making the room) borrows the pictured room\u2019s painted back wall, stretched to fit \u2014 change or remove that under Art layers (Tab) \u203a Room look \u203a Back wall painting. Dress it further in Art layers with your own drawings. On the world map, drag this room to move it and drag its right or bottom edge (the gold grips) to resize it.'));
   } else {
     out.push(h('div', { class: 'row' }, h('label', {}, 'Id'), h('b', {}, id), data.overrides[id] ? h('span', { class: 'badge' }, 'edited') : ''));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Name'), ROOMS[id] ? ROOMS[id].name : id));
@@ -1711,6 +1711,10 @@ function newRoomDialog() {
   const name = h('input', { value: 'New Room', style: 'width:220px' });
   const w = h('input', { type: 'number', min: 1, max: 6, value: 1 }), hh = h('input', { type: 'number', min: 1, max: 6, value: 1 });
   const sizeBoxes = h('div', { class: 'size-boxes' }), sizeText = h('span', {}, '');
+  // BGL-5 (wave 4): start with the pictured room's painted back wall borrowed by reference,
+  // fitted to the new room — the dialog's promise made true. Untick for a blank wall.
+  const likeWallBox = h('input', { type: 'checkbox', checked: true });
+  const likeLabel = h('span', {}, '');
   function renderSize() {
     const s = screenSize(w.value, hh.value), info = DISTRICT_INFO[district];
     sizeBoxes.style.gridTemplateColumns = `repeat(${s.w}, 36px)`;
@@ -1719,7 +1723,8 @@ function newRoomDialog() {
   }
   w.oninput = w.onchange = renderSize; hh.oninput = hh.onchange = renderSize;
   const confirm = () => {
-    placing = { district, name: name.value.trim() || 'New Room', w: clampScreens(w.value), h: clampScreens(hh.value) };
+    placing = { district, name: name.value.trim() || 'New Room', w: clampScreens(w.value), h: clampScreens(hh.value),
+      ...(likeWallBox.checked ? { likeWall: LIKE[district] || DISTRICT_INFO[district].like, likeWallFit: 'stretch' } : {}) };
     $('#maphint').innerHTML = '<b style="color:var(--gold)">Click a free spot on the world map</b> (Esc to cancel).';
     dlg.close(); drawMap();
   };
@@ -1728,14 +1733,14 @@ function newRoomDialog() {
     const cv = h('canvas', { width: 240, height: 135, class: 'district-thumb', 'aria-hidden': 'true' });
     paintCover(cv, thumbCanvasFor(like), false); // the tile map at once; the painted room follows
     districtArt(info.district).then(src => { if (src && cv.isConnected) paintCover(cv, src, true); });
-    // BGL-5: the card used to promise the pictured room's whole look. A new room borrows only
-    // its sky, terrain mood and sound from that room; its back wall starts blank to paint in
-    // Art layers. Say exactly that, on the card itself.
-    return h('div', { class: 'district-card', role: 'radio', 'aria-checked': 'false', 'data-district': info.district, tabindex: -1, title: `${info.district} · ${info.name} (${info.desc}) — sky, terrain mood and sound like ${like}; the back wall starts blank`, onclick: () => selectDistrict(info.district) },
+    // BGL-5: the card promises the pictured room's look — sky, terrain mood, sound and (with
+    // the tick box below on) its painted back wall, borrowed by reference and fitted to the
+    // new room. Unticked, the wall starts blank; say which, on the card itself.
+    return h('div', { class: 'district-card', role: 'radio', 'aria-checked': 'false', 'data-district': info.district, tabindex: -1, title: `${info.district} · ${info.name} (${info.desc}) — sky, terrain mood, sound and wall like ${like}`, onclick: () => selectDistrict(info.district) },
       cv,
       h('span', { class: 'd-name' }, `${info.district} · ${info.name}`),
       h('span', { class: 'd-desc' }, info.desc),
-      h('span', { class: 'd-like' }, `sky, terrain & sound like ${like} — back wall starts blank`));
+      h('span', { class: 'd-like' }, `sky, terrain, sound & wall like ${like}`));
   });
   function selectDistrict(d, focus = false) {
     district = d;
@@ -1744,6 +1749,8 @@ function newRoomDialog() {
       c.classList.toggle('on', on); c.setAttribute('aria-checked', String(on)); c.tabIndex = on ? 0 : -1;
       if (on && focus) c.focus();
     }
+    const like = LIKE[district] || DISTRICT_INFO[district].like;
+    likeLabel.textContent = ` Start with ${like}’s painted back wall, stretched to fit this room`;
     renderSize();
   }
   const pickCards = h('div', { class: 'district-cards', role: 'radiogroup', 'aria-label': 'District', onkeydown: e => {
@@ -1758,13 +1765,14 @@ function newRoomDialog() {
   } }, cards);
   selectDistrict('A');
   dlg.replaceChildren(h('h3', {}, 'New room'),
-    h('div', { class: 'row' }, h('label', {}, 'District:'), h('span', { class: 'hint' }, 'the pictured room lends its sky, terrain mood and sound — the back wall starts blank (arrow keys, Enter to continue)')),
+    h('div', { class: 'row' }, h('label', {}, 'District:'), h('span', { class: 'hint' }, 'the pictured room lends its sky, terrain mood, sound and (ticked below) its painted back wall (arrow keys, Enter to continue)')),
     pickCards,
     h('div', { class: 'row' }, h('label', {}, 'Name'), name),
     h('div', { class: 'row' }, h('label', {}, 'Width'), w, infoTip('screens (30 tiles each)')),
     h('div', { class: 'row' }, h('label', {}, 'Height'), hh, infoTip('screens (17 tiles each)')),
     h('div', { class: 'row' }, h('label', {}, 'Size'), h('div', { class: 'size-preview' }, sizeBoxes, h('span', {}, sizeText), h('span', { class: 'hint' }, 'one box = one screen'))),
-    h('p', { class: 'hint' }, 'The back wall behind your tiles starts blank (plain dark) in every new room — the district pictured above lends its sky, terrain mood and sound only, not its painted wall. To dress the wall: open Art layers (Tab) in the new room, place your drawings there, or cut a piece of a made room\u2019s painted wall (Reuse the game\u2019s art).'),
+    h('div', { class: 'row' }, h('label', { style: 'min-width:0' }, likeWallBox, likeLabel)),
+    h('p', { class: 'hint' }, 'The ticked wall is borrowed by reference and stretched over the whole room \u2014 resize the room any time and it still fills it. Change or remove it later under Art layers (Tab) \u203a Room look \u203a Back wall painting, or untick it here for a blank wall and dress it with your own drawings.'),
     h('p', { class: 'hint' }, 'Next you click a free spot on the world map. The ghost there shows whether it fits and which doors will be made to the rooms it touches.'),
     h('div', { class: 'row' }, h('button', { class: 'primary', onclick: confirm }, 'Place on the map'), h('button', { onclick: () => dlg.close() }, 'Cancel')));
   dlg.showModal();
@@ -1825,13 +1833,15 @@ function startMove(id) {
   $('#maphint').innerHTML = `<b style="color:var(--gold)">Click the new spot for ${id} on the world map</b> (its top-left corner; Esc to cancel). Or drag ${id} on the map.`;
   drawMap();
 }
-function createRoom({ district, name, w, h: hh, x, y }) {
+function createRoom({ district, name, w, h: hh, x, y, likeWall, likeWallFit }) {
   const id = nextId(district);
   if (!id) return toast('No free room id in that district.');
   const cols = w * CW, rows = hh * CH;
   const map = Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => r === 0 || c === 0 || c === cols - 1 || r >= rows - 2 ? '#' : '.').join(''));
   data.rooms[id] = { name, rects: [[x, y, w, hh]], map, params: {} };
   if (curWorld() !== MAIN) data.rooms[id].world = curWorld();
+  // BGL-5 (wave 4): the pictured room's painted wall, borrowed by reference (never copied).
+  if (likeWall) data.scenery[id] = { ...(data.scenery[id] || {}), likeWall, likeWallFit: likeWallFit || 'stretch' };
   etrack('new_room', { id, district, w, h: hh });
   setDirty(true);
   openRoom(id);
@@ -1851,9 +1861,9 @@ function createRoom({ district, name, w, h: hh, x, y }) {
   }
   if (linked.length) { setDirty(true); refreshUi(); }
   const near = neighbours(id);
-  toast(linked.length ? `${id} created with door${linked.length === 1 ? '' : 's'} to ${linked.join(', ')}${refused.length ? ` (no door to ${refused.join(', ')}: rock behind that wall is too thick)` : ''}`
+  toast((linked.length ? `${id} created with door${linked.length === 1 ? '' : 's'} to ${linked.join(', ')}${refused.length ? ` (no door to ${refused.join(', ')}: rock behind that wall is too thick)` : ''}`
     : near.length ? `${id} created next to ${near.join(', ')}, but rock behind those walls is too thick for a door tunnel there`
-    : `${id} created: it has no neighbour yet, so no door`);
+    : `${id} created: it has no neighbour yet, so no door`) + (likeWall ? ` Its back wall is borrowed from ${likeWall}, stretched to fit — change it under Art layers › Room look.` : ''));
   if (bossForNewRoom) { const k = bossForNewRoom; bossForNewRoom = null; setRoomBoss(k); }
 }
 // A separate map: one start room (P on its floor, the default ground) at the top left of its own
@@ -2311,6 +2321,40 @@ function ensureGameArt() {
   bakeGameArt().then(a => { baking = false; gameArt = a || { id: cur.id, version: v, none: true }; draw(); });
 }
 
+// BGL-5 (wave 4): a borrowed back wall's plate, baked at its own room's native size exactly as
+// the game bakes it (bakeRoomArt composites wall+span). B6 is not offered: its backdrop is
+// painted screens, not a wall plate, and the game painter has no wall to borrow from it.
+// Returns the canvas once baked (null while baking, or when the room has no wall), matching
+// the game-art pop-in above.
+const likeWallCache = new Map();
+function likeWallCanvas(id) {
+  if (!id || id === 'B6' || !MAPS[id]) return null;
+  const rows = MAPS[id], cols = rows[0].length, rowsN = rows.length;
+  const key = `${id}|${cols}x${rowsN}`;
+  if (likeWallCache.has(key)) return likeWallCache.get(key);
+  if (likeWallCache.size >= 4) likeWallCache.delete(likeWallCache.keys().next().value);
+  likeWallCache.set(key, null);
+  bakeRoomArt(id, rows.map(r => [...r]), cols, rowsN).then(ga => { likeWallCache.set(key, ga && ga.wall ? ga.wall : null); draw(); });
+  return null;
+}
+const likeWallFitOf = sc => (FIT_MODES.includes(sc.likeWallFit) ? sc.likeWallFit : 'stretch');
+function drawLikeWallRoom(g, sc, W, H) {
+  if (!sc.likeWall || sc.hideWall) return false;
+  const img = likeWallCanvas(sc.likeWall);
+  if (!img) return false;
+  for (const r of layerRoomRects({ fit: likeWallFitOf(sc), layer: 'back', x: 0, y: 0, depth: 1, scale: 1 }, img.width, img.height, W, H))
+    g.drawImage(img, r.x, r.y, r.w, r.h);
+  return true;
+}
+function drawLikeWallScreen(g, sc, cam, W, H) {
+  if (!sc.likeWall || sc.hideWall) return false;
+  const img = likeWallCanvas(sc.likeWall);
+  if (!img) return false;
+  for (const r of layerScreenRects({ fit: likeWallFitOf(sc), layer: 'back', x: 0, y: 0, depth: 1, scale: 1 }, img.width, img.height, W, H, cam))
+    g.drawImage(img, r.x, r.y, r.w, r.h);
+  return true;
+}
+
 function drawItemAt(g, it, ghost) {
   const img = itemImage(it);
   if (!img) return;
@@ -2400,7 +2444,7 @@ function drawArt(g) {
   else { g.fillStyle = '#14121f'; g.fillRect(0, 0, w, hh); }
   const list = items();
   if (show('vSky')) list.forEach(it => it.layer === 'sky' && drawItemAt(g, it, layerLocks.sky));
-  if (ga && ga.wall && !sc.hideWall) g.drawImage(ga.wall, 0, 0);
+  if (!(ga && drawLikeWallRoom(g, sc, w, hh)) && ga && ga.wall && !sc.hideWall) g.drawImage(ga.wall, 0, 0);
   if (ga && (intakeLights[cur.id] ? !sc.hideWall && !sc.hideSky : sc.edgeShadows)) g.drawImage(gameLightPlate(ga, w, hh), 0, 0);
   if (show('vBack')) list.forEach(it => it.layer === 'back' && drawItemAt(g, it, layerLocks.back));
   // BGL-9: the placement ghost follows the layer select (lights used to preview/land on Back
@@ -2472,7 +2516,7 @@ function drawArtGameCam(g) {
   else { cg.fillStyle = '#14121f'; cg.fillRect(0, 0, 480, 270); }
   const list = items();
   if (show('vSky')) list.forEach(it => it.layer === 'sky' && drawItemOnScreen(cg, it, cam));
-  if (ga && ga.wall && !sc.hideWall) cg.drawImage(ga.wall, -cam.x, -cam.y);
+  if (!(ga && drawLikeWallScreen(cg, sc, cam, w, hh)) && ga && ga.wall && !sc.hideWall) cg.drawImage(ga.wall, -cam.x, -cam.y);
   if (ga && (intakeLights[cur.id] ? !sc.hideWall && !sc.hideSky : sc.edgeShadows)) cg.drawImage(gameLightPlate(ga, w, hh), -cam.x, -cam.y);
   if (show('vBack')) list.forEach(it => it.layer === 'back' && drawItemOnScreen(cg, it, cam));
   if (ga && ga.terrain) cg.drawImage(ga.terrain, -cam.x, -cam.y);
@@ -2734,7 +2778,7 @@ async function cutPiece(d) {
   const c = h('canvas', { width: b.w, height: b.h }), g = c.getContext('2d');
   g.translate(-b.x, -b.y);
   if (parts.includes('sky') && ga.far) g.drawImage(ga.far.img, ga.far.x, ga.far.y);
-  if (parts.includes('wall') && ga.wall && !sc.hideWall) g.drawImage(ga.wall, 0, 0);
+  if (parts.includes('wall') && ga.wall && !sc.hideWall && !drawLikeWallRoom(g, sc, cur.w * T, cur.h * T)) g.drawImage(ga.wall, 0, 0);
   if (parts.includes('ground') && ga.terrain) g.drawImage(ga.terrain, 0, 0);
   const sprite = toDrawing(g.getImageData(0, 0, b.w, b.h).data, b.w, b.h);
   if (!sprite.frames[0].some(r => /[^.]/.test(r))) return toast('Nothing there to cut: that part of the room is empty for this choice.', 3000);
@@ -2859,6 +2903,10 @@ function renderArt() {
   const skyIn = Array.isArray(sc.sky) ? sc.sky : [];
   const sky = [okSky(skyIn[0]) ? skyIn[0] : '#0b0d1e', okSky(skyIn[1]) ? skyIn[1] : '#2a2140'];
   const col = i => h('input', { type: 'color', value: sky[i], onchange: e => { const v = sky.slice(); v[i] = e.target.value; setLook('sky', v); } });
+  // BGL-5 (wave 4): shipped rooms whose painted wall can be borrowed (B6's backdrop is painted
+  // screens, not a wall plate). A likeWall kept from imported/older data stays listed.
+  const likeChoices = shippedIds().filter(id => id !== 'B6').sort();
+  if (sc.likeWall && !likeChoices.includes(sc.likeWall)) likeChoices.unshift(sc.likeWall);
   $('#look').replaceChildren(
     !intakeLights[cur.id] && cur.id !== 'B6' ? h('div', { class: 'row' },
       h('label', {}, h('input', { type: 'checkbox', id: 'edgeShadows', checked: !!sc.edgeShadows,
@@ -2867,7 +2915,17 @@ function renderArt() {
     h('div', { class: 'row' }, h('label', { style: 'min-width:0' }, h('input', { type: 'checkbox', checked: !!sc.hideSky, onchange: e => setLook('hideSky', e.target.checked || undefined) }), ' my own sky colours')),
     sc.hideSky ? h('div', { class: 'row' }, h('label', {}, 'top'), col(0), h('label', { style: 'min-width:0' }, 'bottom'), col(1)) : '',
     h('div', { class: 'row' }, h('label', { style: 'min-width:0' }, h('input', { type: 'checkbox', checked: !!sc.hideWall, onchange: e => setLook('hideWall', e.target.checked || undefined) }), ' hide the painted back wall'),
-      infoTip('The tiles (rock, planks) always stay; this only changes the pictures behind them.')));
+      infoTip('The tiles (rock, planks) always stay; this only changes the pictures behind them.')),
+    h('div', { class: 'row', title: 'Show another shipped room’s painted back wall here, fitted to this room’s size. It is only a reference: that room’s own painting never changes, and removing this puts your own wall back.' },
+      h('label', {}, 'Back wall painting'),
+      h('select', { onchange: e => setLook('likeWall', e.target.value || undefined) },
+        h('option', { value: '', selected: !sc.likeWall }, 'This room’s own wall'),
+        likeChoices.map(id => h('option', { value: id, selected: sc.likeWall === id }, `${id} — ${ROOMS[id] ? ROOMS[id].name : id} wall`)))),
+    sc.likeWall ? h('div', { class: 'row', title: 'How the borrowed wall fills this room. Every fit keeps filling it after a resize.' },
+      h('label', {}, 'Wall fit'),
+      h('select', { onchange: e => setLook('likeWallFit', e.target.value) },
+        [['stretch', 'Stretch to fill the room'], ['cover', 'Cover the room (crop)'], ['tile', 'Tile across the room'], ['once', 'As drawn (native size)']].map(([v, label]) => h('option', { value: v, selected: likeWallFitOf(sc) === v }, label)))) : '',
+    sc.likeWall ? h('div', { class: 'hint' }, `Borrowing ${sc.likeWall}’s painted wall. Change or remove it here any time — one undo step (Ctrl+Z) takes it back.`) : '');
   // the list of pictures: tick several to move, delete or duplicate them together (RUX-12);
   // one dragged/typed/pasted outside the room says so and offers the way back in (BGL-8)
   $('#items').replaceChildren(...(items().length ? items().map((it, i) => {
