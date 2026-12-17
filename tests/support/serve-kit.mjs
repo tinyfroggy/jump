@@ -2,7 +2,8 @@
 // Picking a port with listen(0), closing it and then spawning the server leaves a race: under
 // the full parallel suite (or a concurrent check) another process can take the port between
 // close and spawn, and the child exits with EADDRINUSE. This helper retries on that listen
-// failure with a new port until /__dev/ping answers, up to a finite number of attempts.
+// failure with a new port until /__dev/ping answers, up to a finite number of attempts. When it
+// gives up (up: false) no child it started is left running.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { request as httpRequest } from 'node:http';
@@ -77,6 +78,11 @@ export async function startServe({
     if (!alive) {
       await closed;
       if (listenFailed(log) && attempt < attempts) continue;
+    } else {
+      // R-ART-28: a child that runs but never became ready (no startup line, no ping) is stopped
+      // here: the caller only gets up:false and would otherwise leave it listening.
+      srv.kill('SIGKILL');
+      await closed;
     }
     return { srv, port, up: false, attempts: attempt, log: () => allLog };
   }
