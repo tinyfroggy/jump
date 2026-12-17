@@ -308,12 +308,16 @@ const freePort = () => new Promise((res, rej) => {
   s.once('error', rej);
   s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
 });
-const httpReq = (port, path, { method = 'GET', body = null, headers = {} } = {}) => new Promise((res, rej) => {
+// R-ART-10: a starved child tools/serve.mjs can take well over the old ~8 s to start under the
+// full suite. Keep finite, load-tolerant limits: 400 readiness polls and a 30 s request timeout.
+const HTTP_TIMEOUT_MS = 30000;
+const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = httpRequest({ host: '127.0.0.1', port, path, method, headers }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t }));
   });
+  q.setTimeout(timeoutMs, () => q.destroy(new Error(`request timed out: ${path}`)));
   q.on('error', rej);
-  q.end(body);
+  q.end(body || undefined);
 });
 async function spawnServe(env = {}, dir = ROOT) {
   const port = await freePort();
@@ -322,8 +326,8 @@ async function spawnServe(env = {}, dir = ROOT) {
   srv.stdout.on('data', d => log += d);
   srv.stderr.on('data', d => log += d);
   let up = false;
-  for (let i = 0; i < 80 && !up && srv.exitCode === null; i++) {
-    try { up = (await httpReq(port, '/__dev/ping')).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
+  for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
+    try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
   }
   return { srv, port, up, log: () => log };
 }

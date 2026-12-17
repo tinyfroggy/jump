@@ -59,10 +59,13 @@ const freePort = () => new Promise((res, rej) => {
   s.once('error', rej);
   s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
 });
-const httpReq = (port, path, { method = 'GET', body = null, headers = {} } = {}) => new Promise((res, rej) => {
+// R-ART-10: finite, load-tolerant dev-server waits (30 s requests, 400 readiness polls).
+const HTTP_TIMEOUT_MS = 30000;
+const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = request({ host: '127.0.0.1', port, path, method, headers }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, headers: r.headers, body: t }));
   });
+  q.setTimeout(timeoutMs, () => q.destroy(new Error(`request timed out: ${path}`)));
   q.on('error', rej);
   q.end(body);
 });
@@ -72,6 +75,7 @@ const rawReq = (port, requestLine, headers = {}) => new Promise((res, rej) => {
     const hs = Object.entries({ Host: `127.0.0.1:${port}`, Connection: 'close', ...headers }).map(([k, v]) => `${k}: ${v}`).join('\r\n');
     sock.write(`${requestLine}\r\n${hs}\r\n\r\n`); // not end(): the server answers then closes (Connection: close)
   });
+  sock.setTimeout(HTTP_TIMEOUT_MS, () => sock.destroy(new Error(`raw request timed out: ${requestLine}`)));
   let t = '';
   sock.on('data', d => t += d);
   sock.on('end', () => res({ status: Number((t.match(/^HTTP\/1\.[01] (\d+)/) || [])[1]), body: t }));
@@ -90,8 +94,8 @@ async function spawnServe(env = {}, dir = ROOT) {
   srv.stdout.on('data', d => log += d);
   srv.stderr.on('data', d => log += d);
   let up = false;
-  for (let i = 0; i < 80 && !up && srv.exitCode === null; i++) {
-    try { up = (await httpReq(port, '/__dev/ping')).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
+  for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
+    try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
   }
   return { srv, port, up, log: () => log };
 }

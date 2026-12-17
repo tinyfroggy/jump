@@ -21,11 +21,13 @@ const freePort = () => new Promise((res, rej) => {
   s.once('error', rej);
   s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
 });
-const httpReq = port => new Promise((res, rej) => {
+// R-ART-10: finite, load-tolerant dev-server waits (30 s requests, 400 readiness polls).
+const HTTP_TIMEOUT_MS = 30000;
+const httpReq = (port, timeoutMs = HTTP_TIMEOUT_MS) => new Promise((res, rej) => {
   const q = request({ host: '127.0.0.1', port, path: '/__dev/ping', method: 'GET' }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res(r.statusCode));
   });
-  q.setTimeout(5000, () => q.destroy(new Error('request timed out')));
+  q.setTimeout(timeoutMs, () => q.destroy(new Error('request timed out')));
   q.on('error', rej);
   q.end();
 });
@@ -50,8 +52,8 @@ test('tools QA7: same-second tagged JUMP_WORK backups do not overwrite each othe
     const port = await freePort();
     srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port), JUMP_WORK: work }, stdio: 'pipe' });
     let up = false;
-    for (let i = 0; i < 80 && !up && srv.exitCode === null; i++) {
-      try { up = (await httpReq(port)) === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
+    for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
+      try { up = (await httpReq(port, 1000)) === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
     }
     assert.ok(up, 'server starts with the unreadable my-work.json');
     srv.kill();

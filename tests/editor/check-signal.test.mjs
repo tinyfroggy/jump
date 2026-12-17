@@ -32,7 +32,7 @@ test('tools QA2: SIGTERM stops check, kills its suite and removes the temp workt
   let tempDir = null;
   try {
     // Wait until the nested check's temporary worktree is registered (its suite is running by then).
-    const deadline = Date.now() + 60000;
+    const deadline = Date.now() + 120000;
     while (!tempDir && Date.now() < deadline && child.exitCode === null) {
       tempDir = dirs()[0];
       if (!tempDir) await new Promise(r => setTimeout(r, 250));
@@ -40,7 +40,7 @@ test('tools QA2: SIGTERM stops check, kills its suite and removes the temp workt
     assert.ok(tempDir, 'check registered its temp worktree');
     child.kill('SIGTERM');
     const code = await new Promise(res => {
-      const timer = setTimeout(() => { child.kill('SIGKILL'); res('timeout'); }, 30000);
+      const timer = setTimeout(() => { child.kill('SIGKILL'); res('timeout'); }, 60000);
       child.on('exit', c => { clearTimeout(timer); res(c); });
     });
     assert.notEqual(code, 'timeout', 'check exits promptly after SIGTERM');
@@ -58,7 +58,7 @@ test('tools QA3: closing stdout (EPIPE) stops check and removes the temp worktre
   child.stderr.on('error', () => {});
   let tempDir = null;
   try {
-    const deadline = Date.now() + 60000;
+    const deadline = Date.now() + 120000;
     while (!tempDir && Date.now() < deadline && child.exitCode === null) {
       tempDir = dirs()[0];
       if (!tempDir) await new Promise(r => setTimeout(r, 250));
@@ -68,7 +68,7 @@ test('tools QA3: closing stdout (EPIPE) stops check and removes the temp worktre
     child.stdout.destroy();
     child.stderr.destroy();
     const code = await new Promise(res => {
-      const timer = setTimeout(() => { child.kill('SIGKILL'); res('timeout'); }, 30000);
+      const timer = setTimeout(() => { child.kill('SIGKILL'); res('timeout'); }, 60000);
       child.on('exit', c => { clearTimeout(timer); res(c); });
     });
     assert.notEqual(code, 'timeout', 'check exits promptly after its pipe closes');

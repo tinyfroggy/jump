@@ -358,10 +358,13 @@ const freePort = () => new Promise((res, rej) => {
   s.once('error', rej);
   s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
 });
-const httpReq = (port, path) => new Promise((res, rej) => {
+// R-ART-10: finite 30 s request timeout, and a short per-poll timeout in the readiness loop.
+const HTTP_TIMEOUT_MS = 30000;
+const httpReq = (port, path, { timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = request({ host: '127.0.0.1', port, path }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t }));
   });
+  q.setTimeout(timeoutMs, () => q.destroy(new Error(`request timed out: ${path}`)));
   q.on('error', rej);
   q.end();
 });
@@ -372,7 +375,7 @@ async function spawnServeOnce(env, dir) {
   // Under the full parallel suite on a loaded machine node tools/serve.mjs can take longer than
   // 8 s to answer its first ping; wait up to 40 s so a slow machine is not a flaky failure.
   for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
-    try { up = (await httpReq(port, '/__dev/ping')).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
+    try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
   }
   srv.kill();
   return up;
