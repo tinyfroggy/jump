@@ -828,7 +828,11 @@ async function devApi(req, res) {
     return json(res, c, { ok: false, errors: [m], ...(e && e.code === 'TOO_LARGE' ? { code: 'too-large', limit: e.limit, seen: e.seen } : {}) });
   }
   // PER-12: a repeated key anywhere in the save would silently lose its first value.
-  const dupes = (await loadJsonKeys()).duplicateJsonKeys(rawBody);
+  // Fail open if the scanner module is unavailable (a minimal tree without editor/shared
+  // must still save; the editors' own importers run the same scan on what they send).
+  let dupes = [];
+  try { dupes = (await loadJsonKeys()).duplicateJsonKeys(rawBody); }
+  catch (e) { jsonKeysApi = null; console.error(`duplicate-key check unavailable (${publicError(e)}): saves continue without it`); }
   if (dupes.length) return json(res, 400, { ok: false, errors: [`That save has a repeated name, so something in it would be lost: nothing was saved.`, ...dupes.slice(0, 3)] });
   const mergedReq = !!(body && body.sections !== undefined);
   const data = body && body.data;

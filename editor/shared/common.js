@@ -148,8 +148,10 @@ export async function saveSections(sections, { check = false, editor = null, bas
   // R-ROOMDATA-14: names deleted and drawn again since the last save are new drawings.
   if (base && Array.isArray(recreated) && recreated.length) payload.recreated = [...recreated];
   if (base && gens && typeof gens === 'object') payload.gens = clone(gens);
+  let answered = false;
   try {
     const r = await fetch('/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    answered = true;
     const result = await r.json();
     if (result.ok && !check && result.saved !== false) {
       try {
@@ -169,6 +171,8 @@ export async function saveSections(sections, { check = false, editor = null, bas
     }
     return base ? { ...result, sections: result.sections ?? clone(sections), conflicts: result.conflicts || [] } : result;
   } catch (e) {
+    // The server answered but unreadably (a 500 page): that is not "server stopped".
+    if (answered) return { ok: false, errors: [`save failed: the server answered but its answer could not be read (${e.message}). Nothing was saved; try saving again.`] };
     noteServerDown();
     if (!check) await keepLocalBackup(sections, editor);
     return { ok: false, serverDown: true, errors: [`${SERVER_DOWN_HINT} (save failed: ${e.message})`] };
