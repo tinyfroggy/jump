@@ -50,9 +50,14 @@ let commit;
 try { commit = execFileSync('git', ['-C', ROOT, 'rev-parse', '--short', '--verify', `${ref}^{commit}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim(); }
 catch { console.error(`pack-windows: cannot resolve "${ref}" to a commit (pass a branch, tag or sha in this repository)`); process.exit(1); }
 
+// A bundler given as a .js/.mjs/.cjs file runs through this node, so a script stand-in works on
+// Windows too, where a file without .exe cannot be started directly.
+const runEsbuild = (bin, argv, opts) => /\.[cm]?js$/i.test(bin)
+  ? execFileSync(process.execPath, [bin, ...argv], { windowsHide: true, ...opts })
+  : execFileSync(bin, argv, { windowsHide: true, ...opts });
 function findEsbuild() {
   const tries = [esbuildArg, join(ROOT, 'node_modules/.bin/esbuild'), join(homedir(), 'node_modules/.bin/esbuild'), 'esbuild'].filter(Boolean);
-  for (const t of tries) { try { execFileSync(t, ['--version'], { stdio: 'ignore' }); return t; } catch {} }
+  for (const t of tries) { try { runEsbuild(t, ['--version'], { stdio: 'ignore' }); return t; } catch {} }
   throw new Error('esbuild not found: pass --esbuild /path/to/esbuild');
 }
 
@@ -211,7 +216,7 @@ try {
       // --outfile is required for --metafile (esbuild refuses a metafile with
       // stdout output); a stand-in bundler that ignores it keeps printing the
       // bundle to stdout, which is used when no outfile appears.
-      const stdout = execFileSync(findEsbuild(), [insideTree(tmp, join(tmp, file), `script "${file}"`), '--bundle', '--format=iife', '--target=es2020', '--minify', '--log-level=error', '--legal-comments=none', '--define:import.meta.url=location.href', `--metafile=${metaPath}`, `--outfile=${outPath}`], { maxBuffer: 64 << 20 }).toString();
+      const stdout = runEsbuild(findEsbuild(), [insideTree(tmp, join(tmp, file), `script "${file}"`), '--bundle', '--format=iife', '--target=es2020', '--minify', '--log-level=error', '--legal-comments=none', '--define:import.meta.url=location.href', `--metafile=${metaPath}`, `--outfile=${outPath}`], { maxBuffer: 64 << 20 }).toString();
       const bundled = existsSync(outPath) ? readFileSync(outPath, 'utf8') : stdout;
       // Re-check esbuild's own resolution (D7-4): every input it bundled must
       // really live inside the tree. A stand-in bundler that writes no metafile

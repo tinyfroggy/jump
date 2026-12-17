@@ -29,7 +29,7 @@ function sandbox(data) {
     try { return { ok: true, out: execFileSync(process.execPath, ['tools/works/author-works.mjs', ...args], { cwd: dir, encoding: 'utf8', stdio: 'pipe' }) }; }
     catch (e) { return { ok: false, out: `${e.stdout || ''}${e.stderr || ''}` }; }
   };
-  return { dir, author, done: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, author, done: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) };
 }
 function oneCell(extra = []) {
   const g = Array.from({ length: CH }, (_, r) => Array.from({ length: CW }, (_, c) => (r === 0 || c === 0 || c === CW - 1 || r >= CH - 2 ? '#' : '.')));
@@ -378,7 +378,7 @@ test('tools QA2: a real save swaps in validated data, a failed real save changes
     assert.ok(readFileSync(mapsPath).equals(afterMaps), 'failed save leaves room-maps.js untouched');
   } finally {
     srv.kill();
-    rmSync(sandboxDir, { recursive: true, force: true });
+    rmSync(sandboxDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -400,8 +400,8 @@ test('tools QA2: concurrent analytics posts all save (D2-6)', async () => {
     assert.ok(Array.isArray(saved.events) && saved.events.length === 1, 'final game.json is one whole payload');
   } finally {
     srv.kill();
-    rmSync(work, { recursive: true, force: true });
-    rmSync(sandboxDir, { recursive: true, force: true });
+    rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    rmSync(sandboxDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -429,8 +429,8 @@ test('tools QA2: symlinks inside the game folder cannot escape the served root (
     }
   } finally {
     srv.kill();
-    for (const p of [linkDir, linkFile, linkGit]) rmSync(p, { recursive: true, force: true });
-    rmSync(secretDir, { recursive: true, force: true });
+    for (const p of [linkDir, linkFile, linkGit]) rmSync(p, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    rmSync(secretDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -443,7 +443,7 @@ test('tools QA2: bad JUMP_WORK and bad PORT are plain messages, not stack traces
   try {
     assert.ok(a.up, `server starts despite JUMP_WORK being a file (log: ${a.log().slice(0, 200)})`);
     assert.equal(stackLike(a.log()), false, `no stack trace in startup log:\n${a.log()}`);
-  } finally { a.srv.kill(); rmSync(join(fileWork, '..'), { recursive: true, force: true }); rmSync(sandboxA, { recursive: true, force: true }); }
+  } finally { a.srv.kill(); rmSync(join(fileWork, '..'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); rmSync(sandboxA, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
   // my-work.json as a directory: same.
   const dirWork = mkdtempSync(join(tmpdir(), 'jump-workdir-'));
   mkdirSync(join(dirWork, 'my-work.json'));
@@ -452,7 +452,7 @@ test('tools QA2: bad JUMP_WORK and bad PORT are plain messages, not stack traces
   try {
     assert.ok(b.up, `server starts despite my-work.json being a directory (log: ${b.log().slice(0, 200)})`);
     assert.equal(stackLike(b.log()), false, `no stack trace in startup log:\n${b.log()}`);
-  } finally { b.srv.kill(); rmSync(dirWork, { recursive: true, force: true }); rmSync(sandboxB, { recursive: true, force: true }); }
+  } finally { b.srv.kill(); rmSync(dirWork, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); rmSync(sandboxB, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
   // Invalid PORT: plain error, non-zero exit, no stack.
   for (const bad of ['99999', '-1', '8093.5', 'abc']) {
     const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: ROOT, env: { ...process.env, PORT: bad }, stdio: 'pipe' });
