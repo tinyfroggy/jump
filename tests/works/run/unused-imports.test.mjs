@@ -104,6 +104,15 @@ test('R-ANIM-12 / R-ART-12 / R-DEVX-15: the unused-import guard ignores comments
     "import { readFileSync } from 'node:fs';\nswitch (1) { default: { } /readFileSync/.test('x'); }\n",
     "import { readFileSync } from 'node:fs';\nasync function f(){ for await (const x of y) /readFileSync/.test(x); }\n",
     "import { readFileSync } from 'node:fs';\nconst r = true ? /readFileSync/ : /x/;\n",
+    // R-ART-17 / R-DEVX-21 / R-GAMEPLAY-13 / R-PLAY-11: regexes inside template `${...}`
+    // (including tagged and nested templates) are literals, not division, so their names are not uses.
+    "import { readFileSync } from 'node:fs';\nconst s = String.raw`${ /readFileSync/.test('x') }`;\n",
+    "import { readFileSync } from 'node:fs';\nconst s = console.log`a${ /readFileSync/g.test('x') }b`;\n",
+    "import { readFileSync } from 'node:fs';\nconst s = `a${1}${/readFileSync/.test('x')}`;\n",
+    "import { readFileSync } from 'node:fs';\nconst s = `a${ `b${/readFileSync/.test('x')}` }`;\n",
+    "import { readFileSync } from 'node:fs';\nconst s = `${1}${2}${/readFileSync/.test('x')}${3}`;\n",
+    "import { readFileSync } from 'node:fs';\nasync function f(){ const s = `${ await /readFileSync/.test('x') }`; }\n",
+    "import { readFileSync } from 'node:fs';\n() => {}\n/readFileSync/.test('x');\n",
   ]) assert.deepEqual(unusedImports(src), [one], `comment/literal mention is not a use: ${src}`);
   // Real code uses still count, including inside a template expression and after postfix ++.
   for (const src of [
@@ -126,5 +135,14 @@ test('R-ANIM-12 / R-ART-12 / R-DEVX-15: the unused-import guard ignores comments
     "import { y } from './x.js';\nconst q = class {} / 2; export const z = y + q;\n",
     "import { y } from './x.js';\nconst q = true ? 1 : { a: 4 }.a / 2; export const z = y + q;\n",
     "import { y } from './x.js';\nconst q = true ? { a: 4 }.a : 2 / 2; export const z = y + q;\n",
+    // R-ANIM-20 / R-DEVX-21 / R-PLAY-11: property names after `.`/`?.` are never keywords, and
+    // function/arrow expression blocks close as values, so `/` divides and the line stays code.
+    "import { y } from './x.js';\nconst q = obj.return / 2; export const z = y + q;\n",
+    "import { y } from './x.js';\nconst q = obj.of / x / 2; export const z = y + q;\n",
+    "import { y } from './x.js';\nconst q = obj?.return / 2; export const z = y + q;\n",
+    "import { y } from './x.js';\nconst q = function() {} / 2; export const z = y + q;\n",
+    "import { y } from './x.js';\nconst q = async function() {} / 2; export const z = y + q;\n",
+    "import { y } from './x.js';\nconst q = function*() {} / 2; export const z = y + q;\n",
+    "import { y } from './x.js';\nconst q = () => {} / 2; export const z = y + q;\n",
   ]) assert.deepEqual(unusedImports(src), [], `division leaves following code readable: ${src}`);
 });
