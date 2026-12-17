@@ -180,6 +180,9 @@ export function warmSheet(id) {
 // zero/negative remaining budget still makes progress and a huge sheet advances in slices
 // instead of baking whole in one frame.
 const FORCED_SLICE_MS = 8;
+// The same slice budget is shared with the custom-foe shape warmer (js/entities/hitboxes.js)
+// through js/core/idle-warm.js; re-exported here for callers that already use this module.
+export { warmSliceBudget, warmSliceSpent } from '../../core/idle-warm.js';
 export function warmSheetSlice(id, deadline = null, budgetMs = Infinity) {
   const sh = SHEETS[id];
   if (!sh || warmed.has(id)) return true;
