@@ -5,6 +5,7 @@
 // the room module loads.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { worksSim, works } from '../../support/works-kit.mjs';
 import * as actors from '../../../js/works/art/actors.js';
 import * as warm from '../../../js/works/run/run-warm.js';
@@ -45,6 +46,46 @@ test('R-ANIM-10: the title screen warms the hero sheets in short timer slices wi
     globalThis.setTimeout = prevTimeout;
     if (prevIdle === undefined) delete globalThis.requestIdleCallback; else globalThis.requestIdleCallback = prevIdle;
   }
+});
+
+// R-DEVX-16 / R-PLAY-8: the helpers above are only useful if js/main.js actually calls them. The
+// browser entry cannot be imported in Node, so guard its wiring at the source: the title opener
+// must schedule warmHeroOnTitle(), and every Works entry path (menu, Show Me, direct boot URLs,
+// JUMP.works.start) must finish warmHeroSheetsSync() before play.
+test('R-DEVX-16 / R-PLAY-8: js/main.js wires the title hero warm and every Works boot warm', () => {
+  const src = readFileSync(new URL('../../../js/main.js', import.meta.url), 'utf8');
+  assert.match(src, /import\s*\{[^}]*\bwarmHeroOnTitle\b[^}]*\bwarmHeroSheetsSync\b[^}]*\}\s*from\s*['"]\.\/works\/run\/run-warm\.js['"]/,
+    'main.js imports warmHeroOnTitle and warmHeroSheetsSync');
+  const lines = src.split('\n');
+  const titleAt = lines.findIndex(l => /^function openWorksTitle\(\)\s*\{/.test(l));
+  assert.ok(titleAt >= 0, 'openWorksTitle exists');
+  const titleEnd = lines.findIndex((l, i) => i > titleAt && /^\}/.test(l));
+  assert.ok(titleEnd > titleAt, 'openWorksTitle has a body');
+  const titleBody = lines.slice(titleAt, titleEnd + 1).join('\n');
+  assert.match(titleBody, /\bwarmHeroOnTitle\(\)\s*;/, 'openWorksTitle() calls warmHeroOnTitle()');
+
+  const branch = (startMarker, endMarker) => {
+    const a = src.indexOf(startMarker);
+    assert.ok(a >= 0, `main.js names ${startMarker}`);
+    const b = endMarker ? src.indexOf(endMarker, a + startMarker.length) : src.length;
+    assert.ok(b > a, `main.js block ${startMarker} ends`);
+    const body = src.slice(a, b);
+    assert.match(body, /\bwarmHeroSheetsSync\(\)\s*;/, `${startMarker} calls warmHeroSheetsSync()`);
+    return body;
+  };
+  // Menu actions: the sync warm runs after leaveTraining() and before startWorks().
+  for (const marker of ["worksContinue: () =>", "worksNew: () =>", "mapPlay: (map, mode = 'continue') =>"]) {
+    const body = branch(marker, '\n');
+    assert.ok(body.indexOf('warmHeroSheetsSync()') < body.indexOf('startWorks('), `${marker} warms before startWorks`);
+  }
+  const showMe = branch("showMe: target =>", "trialNew:");
+  assert.ok(showMe.indexOf('warmHeroSheetsSync()') < showMe.indexOf('startWorks('), 'showMe warms before startWorks');
+  branch("['new', 'continue'].includes(params.get('works'))", "} else if (params.has('bestiary'))");
+  branch("params.has('bestiary')", "} else if (params.has('foelab'))");
+  branch("params.has('foelab')", "} else if (params.has('playtest'))");
+  branch("params.has('playtest')", "} else toTitle();");
+  const start = branch("start: (mode = 'new', opts = {}) =>", '\n');
+  assert.ok(start.indexOf('warmHeroSheetsSync()') < start.indexOf('startWorks('), 'JUMP.works.start warms before startWorks');
 });
 
 test('R-ANIM-10: A1 live backdrop draw allocates no canvas (beam and jaws pre-baked at load)', () => {
