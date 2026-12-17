@@ -31,6 +31,10 @@ const ping = (port, timeoutMs) => new Promise((res, rej) => {
 });
 
 const listenFailed = log => /EADDRINUSE|address already in use/i.test(log);
+// tools/serve.mjs prints this from its listen callback. A 200 ping on the picked port only
+// counts once our own child has printed it: when another process won the port, that process
+// may answer the ping while our child is still on its way to an EADDRINUSE exit.
+const LISTENING = /Jump running at /;
 
 export async function startServe({
   cwd = process.cwd(),
@@ -61,7 +65,10 @@ export async function startServe({
     const closed = new Promise(r => srv.once('close', r));
     let up = false;
     for (let i = 0; i < readyTries && !up && srv.exitCode === null && srv.signalCode === null; i++) {
-      try { up = (await ping(port, pingTimeoutMs)) === 200; } catch { await new Promise(r => setTimeout(r, READY_DELAY_MS)); }
+      let answered = false;
+      try { answered = (await ping(port, pingTimeoutMs)) === 200; } catch { answered = false; }
+      up = answered && (!capture || LISTENING.test(log));
+      if (!up) await new Promise(r => setTimeout(r, READY_DELAY_MS));
     }
     if (up) return { srv, port, up, attempts: attempt, log: () => allLog };
     const alive = srv.exitCode === null && srv.signalCode === null;
