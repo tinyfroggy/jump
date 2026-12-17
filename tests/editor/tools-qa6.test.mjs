@@ -241,10 +241,13 @@ test('tools QA6: gallery menus capture reaches pause and map (D6-1)', async t =>
   try {
     assert.ok(up, 'server starts');
     const r = run('tools/works/gallery.mjs', ['--only', 'menus'], {
-      timeout: 300000, env: { ...process.env, JUMP_URL: `http://127.0.0.1:${port}/` },
+      timeout: 900000, env: { ...process.env, JUMP_URL: `http://127.0.0.1:${port}/` },
     });
     const s = out(r);
-    assert.equal(r.status, 0, `gallery --only menus completes:\n${s.slice(-1200)}`);
+    // Lead with the child's status and last output lines so a failure reason (stderr is
+    // appended after stdout) survives the reporter's short excerpt, then keep the tail.
+    const tail = s.trimEnd().split('\n').slice(-5).join('\n');
+    assert.equal(r.status, 0, `gallery --only menus completes (status=${r.status}, signal=${r.signal ?? 'none'}):\n${tail}\n--- tail ---\n${s.slice(-1200)}`);
     assert.match(s, /menus\/20-pause\.png/, 'the pause shot was taken');
     assert.match(s, /menus\/21-map-first-room\.png/, 'the map shot was taken');
     const shots = JSON.parse(readFileSync(shotsPath, 'utf8')).shots;

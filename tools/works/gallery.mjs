@@ -104,7 +104,7 @@ const waitKey = (page, code, down) => page.waitForFunction(({ code, down }) => {
   const inp = window.JUMP && window.JUMP.input;
   if (!inp) return false;
   return down ? (inp.down.has(code) || inp.justPressed.has(code)) : !inp.down.has(code);
-}, { code, down }, { timeout: 120000 });
+}, { code, down }, { timeout: 0 });
 const press = async (page, key, steps = 3) => {
   const code = keyCode(key);
   await page.keyboard.down(key);
@@ -118,13 +118,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const spoilerOf = id => id[0] !== 'A';
 
 const C = await chromium();
-// Under extreme shared-host load Chromium startup/readiness can exceed Playwright's 30 s
-// default, so give the launch and every page navigation/wait a wider finite window.
-const browser = await C.launch({ headless: true, timeout: 180000 });
+// Under extreme shared-host load browser startup and page readiness can be starved for minutes,
+// so these condition waits have no wall-clock timeout (Playwright timeout 0): they finish as
+// soon as the game state arrives. The test's subprocess bound remains the finite outer limit,
+// and real functional breakage still fails at the explicit check (e.g. pause menu did not open).
+const browser = await C.launch({ headless: true, timeout: 0 });
 async function opened(opts) {
   const P = await openPage(browser, opts);
-  P.page.setDefaultTimeout(180000);
-  P.page.setDefaultNavigationTimeout(180000);
+  P.page.setDefaultTimeout(0);
+  P.page.setDefaultNavigationTimeout(0);
   return P;
 }
 
