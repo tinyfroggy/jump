@@ -35,6 +35,9 @@ reports/m4.1-artistic-excellence/media/
 # Shared builds: the copy's own editor data, kept next to the live file (tools/serve.mjs, JUMP_WORK).
 js/works/custom-data.shipped.json
 
+# Dev server rename history for stale editor saves (tools/serve.mjs; local, never committed).
+js/works/.custom-data-renames.json
+
 # The generated enemy/boss/trap picture page (tools/works/enemy-trap-catalog.mjs regenerates it).
 enemies-traps.html
 boss-shots/
