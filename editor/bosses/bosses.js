@@ -3,7 +3,8 @@
 // which runs the game's real fight runner (js/works/bosses/fight.js) with the hero standing still.
 // Saved as `fight` on the boss foe (js/works/custom/custom.js) through saveSections({ foes }), like the
 // Art editor; a boss with no fight keeps its borrowed base behaviour in the game.
-import { $, h, toast, download, loadData, sectionSaver, serverUp, loadGameSprites, frameCanvas, BEHAVIOURS, EMPTY, autoSaver } from '../shared/common.js';
+import { $, h, toast, download, loadData, serverUp, loadGameSprites, frameCanvas, BEHAVIOURS, EMPTY, autoSaver } from '../shared/common.js';
+import { bossesSaver, saveBossesEditor } from '../shared/save-paths.js';
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { GAME_BOSSES, GAME_BOSS_INFO } from '../shared/game-things.js';
@@ -509,7 +510,7 @@ async function save(isAuto) {
   commitDraft();
   $('#msg').textContent = isAuto ? 'Auto-saving…' : 'Saving…';
   // Merged boss by boss with what other editors saved since (ART-9).
-  const r = await saver.save();
+  const r = await saveBossesEditor(saver);
   saving = false;
   etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
   showMsg(r, isAuto ? 'Auto-saved into the game.' : 'Saved into the game. Place the boss by its number in the Room editor.');
@@ -542,7 +543,7 @@ async function boot() {
   startTracking('bosses', () => ({ boss: selGlyph }));
   [data, GAME] = await Promise.all([loadData(), loadGameSprites().catch(() => ({}))]);
   GAME = GAME || {};
-  saver = sectionSaver(['foes'], () => data);
+  saver = bossesSaver(() => data);
   auto = autoSaver(() => save(true));
   $('#new').onclick = newBoss;
   $('#save').onclick = () => save(false);

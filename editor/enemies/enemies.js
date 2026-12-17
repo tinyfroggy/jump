@@ -3,7 +3,8 @@
 // Saved into js/works/custom-data.js (the `foes` section) through the dev server, like the
 // Art editor. The preview runs the game's real enemy update code (js/chapter/enemies.js via
 // js/entities/enemy.js) on a little floor, so how it moves here is how it moves in the game.
-import { $, h, toast, loadData, saveSections, sectionSaver, serverUp, loadGameSprites, frameCanvas, EMPTY, autoSaver } from '../shared/common.js';
+import { $, h, toast, loadData, serverUp, loadGameSprites, frameCanvas, EMPTY, autoSaver } from '../shared/common.js';
+import { enemiesSaver, saveEnemiesEditor, saveCopiedDrawing } from '../shared/save-paths.js';
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { GAME_ENEMIES } from '../shared/game-things.js';
@@ -304,7 +305,7 @@ async function copyFromGame(gl) {
     copy.kind = 'enemy';
     // Add just this drawing over what is saved now (ART-9): a drawing another editor saves
     // meanwhile stays, instead of being put back to the copy read just before.
-    const r = await saveSections({ sprites: { ...latest.sprites, [n]: copy } }, { base: { sprites: latest.sprites } });
+    const r = await saveCopiedDrawing(latest, n, copy);
     if (r.ok) {
       for (const [k, v] of Object.entries((r.sections && r.sections.sprites) || {})) data.sprites[k] = v;
       data.sprites[n] = copy; sprite = n;
@@ -451,7 +452,7 @@ async function save(isAuto) {
   const mark = edits;
   const el = $('#msg'); if (el) el.textContent = isAuto ? 'Auto-saving…' : 'Saving…';
   // Merged enemy by enemy with what other editors saved since (ART-9).
-  const r = await saver.save();
+  const r = await saveEnemiesEditor(saver);
   etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
   showResult(r, isAuto ? 'Auto-saved into the game.' : 'Saved into the game. Place it in rooms with the Room editor.');
   if (r.ok) { setDirty(edits !== mark); renderList(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto) toast('Saved.'); }
@@ -474,7 +475,7 @@ async function boot() {
   startTracking('enemies', () => ({ enemy: glyph }));
   [data, GAME] = await Promise.all([loadData(), loadGameSprites()]);
   GAME = { ...GAME };
-  saver = sectionSaver(['foes'], () => data);
+  saver = enemiesSaver(() => data);
   pvCtx = $('#preview').getContext('2d');
   $('#new').onclick = () => newEnemy();
   $('#save').onclick = () => save();

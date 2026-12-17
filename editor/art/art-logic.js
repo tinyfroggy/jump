@@ -709,6 +709,32 @@ export function followRenamesInScenery(scenery, renamed, tileRenamed) {
   return scenery;
 }
 
+// The Art editor's Rename button: rename drawing `name` to `n` and every reference in the
+// editor's data, recording the pending renames room art layers follow on save (E4-9, E7-2).
+// `renamed`/`renamedBlocks` are old name -> new name maps since the last save; `gone` holds
+// drawings deleted or renamed since then. Returns { blockMoves, blockStays }.
+export function renameEditorDrawing(data, name, n, renamed, renamedBlocks, gone) {
+  const blockMoves = blockFollowsDrawingRename(data, name, n);
+  const blockStays = !blockMoves && isObj(data.blocks) && Object.hasOwn(data.blocks, name);
+  applyDrawingRename(data, name, n);
+  for (const [from, to] of Object.entries(renamed || {})) if (to === name) renamed[from] = n;
+  for (const [from, to] of Object.entries(renamedBlocks || {})) if (to === name) renamedBlocks[from] = n;
+  if (renamed) renamed[name] = n;
+  if (renamedBlocks) { if (!blockStays) renamedBlocks[name] = n; else delete renamedBlocks[name]; }
+  if (gone) { gone.add(name); gone.delete(n); }
+  return { blockMoves, blockStays };
+}
+
+// Room art layers to save after drawing renames (E4-9): computed from the newest saved scenery
+// by `followRenamesInScenery`, plus the snapshot they were loaded from as the save's base.
+// The server merges scenery entry by entry against that base, so the base must be the scenery
+// before following the renames, never the same mutated object as both sides (R-ROOMDATA-5).
+export function renameSceneryForSave(scenery, renamed, tileRenamed) {
+  const next = cloneJson(scenery || {});
+  followRenamesInScenery(next, renamed, tileRenamed);
+  return { scenery: next, base: next };
+}
+
 // Whether the block sharing the drawing's name moves with a rename (E7-2): only when that
 // block actually uses the drawing as its art, and its new name is not already a block (a
 // rename never overwrites another block). A same-named block using different art keeps its

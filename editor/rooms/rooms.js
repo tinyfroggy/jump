@@ -5,7 +5,8 @@
 import { MAPS, DOOR_TABLE } from '../../js/works/room-maps.js';
 import { RECTS, CW, CH } from '../../js/works/world/layout.js';
 import { ROOMS } from '../../js/works/rooms.js';
-import { $, h, toast, download, pickFile, loadData, saveSections, sectionSaver, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY, BLOCK_BASES, keepInView, autoSaver, isPlayKey, openPlay, rememberRoom, lastRoom } from '../shared/common.js';
+import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY, BLOCK_BASES, keepInView, autoSaver, isPlayKey, openPlay, rememberRoom, lastRoom } from '../shared/common.js';
+import { roomSaver, saveRoomsEditor, saveCutPiece, planWorkAddition, saveWorkAddition } from '../shared/save-paths.js';
 import { conflictText } from '../shared/save-merge.js';
 import { worldFromGame, finishCheck } from '../../js/works/world/progress.js';
 import { intakeLights, paintIntakeLight, paintEdgeShadows } from '../../js/works/art/astra/lighting.js';
@@ -16,7 +17,6 @@ import { LIKE } from '../../js/works/custom/custom.js';
 import { isHexColour } from '../../js/works/custom/drawing-check.js';
 import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds, clampScreens, screenSize, thumbHash } from './room-preview.js';
 import { startIcons, infoTip, icon as uiIcon } from '../shared/icons.js';
-import { mergeWork } from '../shared/merge.js';
 import { wallBetween, moveRoom, whyNotHere, shiftedRects, deleteRoomData } from './room-move.js';
 import { setOverrideMap, roomDataSnapshot, roomContentDirty } from './room-edits.js';
 import { COLLAPSED_GROUPS_KEY, filterBrushGroups, glyphSpriteName, parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel } from './brush-palette.js';
@@ -1556,7 +1556,7 @@ async function save(isAuto) {
   const sentSnapshot = roomSnapshot(); // what this save actually contains; edits during the request stay unsaved
   saveCalls++;
   let r;
-  try { r = await saver.save({}, { adopt: false }); } finally { saveCalls--; }
+  try { r = await saveRoomsEditor(saver); } finally { saveCalls--; }
   if (liveChecks) liveChecks.applyResult(r, liveChecks.fingerprint(sections));
   etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
   const okText = isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : 'Saved into the game.';
@@ -1630,24 +1630,26 @@ async function importJson() {
 async function addWork(d) {
   if (!(await serverUp())) return toast('Adding work saves it, so it needs the dev server (node tools/serve.mjs).', 3500);
   if (dirty && !(await save(true))) return toast('Your own changes do not pass the checks yet: fix them (see Checks), then import.', 4000);
-  let mine, m;
+  let mine, m, plan;
   try {
     mine = await loadData();
     let shipped = Object.keys(RECTS).filter(id => !mine.rooms[id]);
-    m = mergeWork(mine, d, { shipped });
+    plan = planWorkAddition(mine, d, { shipped });
+    m = plan.merged;
     if (m.conflicts.length) {
-      const take = confirm(`You both changed these rooms: ${m.conflicts.join(', ')}.\n\nOK = use your friend's version of them\nCancel = keep yours (the rest of their work is still added)`);
+      const take = confirm(`You both changed these rooms: ${m.conflicts.join(', ')}\n\nOK = use your friend's version of them\nCancel = keep yours (the rest of their work is still added)`);
       if (take) {
         mine = await loadData();
         shipped = Object.keys(RECTS).filter(id => !mine.rooms[id]);
-        m = mergeWork(mine, d, { shipped, takeTheirs: true });
+        plan = planWorkAddition(mine, d, { shipped, takeTheirs: true });
+        m = plan.merged;
       }
     }
   } catch (e) { return toast(`That file could not be added: ${e.message}. Nothing was changed.`, 6000); }
   $('#msg').textContent = 'Adding the work…';
   // Base is the snapshot the merged work was built from: anything another editor saved since
   // (during the confirm dialog, say) is merged by the server instead of overwritten (R-ART-7).
-  const r = await saveSections(m.data, { base: mine });
+  const r = await saveWorkAddition(plan);
   etrack('import', { how: 'add', ok: !!r.ok, conflicts: m.conflicts.length, notes: m.notes.length });
   const kept = m.conflicts.length ? `Rooms you both changed: ${m.conflicts.join(', ')}.` : '';
   const conflicts = r.ok && r.conflicts && r.conflicts.length ? conflictText(r.conflicts) : '';
@@ -1998,10 +2000,9 @@ async function cutPiece(d) {
   nm = nm.trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^[^a-z]+/, '').slice(0, 32) || def;
   if (Object.hasOwn(fresh.sprites, nm) && !confirm(`There is already a drawing called ${nm}. Replace it?`)) return;
   const colours = sprite.colours; delete sprite.colours;
-  const sprites = { ...fresh.sprites, [nm]: sprite };
   // The snapshot loaded before the name prompt is the base: drawings the Art editor saved
   // meanwhile are kept by the server merge, and the merged section comes back to this editor.
-  const r = await saveSections({ sprites }, { base: { sprites: fresh.sprites } });
+  const { r, sprites } = await saveCutPiece(fresh, nm, sprite);
   if (!r.ok) return showResult(r, '');
   etrack('cut', { w: b.w, h: b.h, from: $('#cutFrom').value });
   data.sprites = (r.sections && r.sections.sprites) || sprites; artCache.clear();
@@ -2152,7 +2153,7 @@ async function boot() {
   startIcons();
   startTracking('rooms', () => ({ room: cur && cur.id, mode }));
   [data, SPR] = await Promise.all([loadData(), loadGameSprites()]);
-  saver = sectionSaver(['rooms', 'overrides', 'doors', 'scenery'], () => data);
+  saver = roomSaver(() => data);
   savedSnapshot = roomSnapshot();
   for (const id of Object.keys(data.rooms)) if (MAPS[id]) savedNew.add(id);
   initPlayData({ roomId: () => cur && cur.id, tileAt: (c, r) => (cur && cur.grid[r] ? cur.grid[r][c] : undefined), redraw: () => { draw(); drawMap(); }, openRoom: id => openRoom(id) }); // play data overlay (editor/rooms/play-data.js)
