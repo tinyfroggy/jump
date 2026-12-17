@@ -4,7 +4,9 @@
 // property names after `.`/`?.` are values, not keywords.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scanJs, stripCode } from '../../support/js-scan.mjs';
@@ -376,15 +378,31 @@ async function referenceScanChild() {
     const rel = relative(root, file);
     const src = readFileSync(file, 'utf8');
     const comments = [];
-    let toks;
-    try {
-      toks = [...acorn.tokenizer(src, {
-        ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true,
-        onComment: comments,
-      })];
-    } catch (err) {
-      problems.push(`${rel}: reference tokenizer failed: ${err.message}`);
-      continue;
+    // Tokens from a full parse: the parser knows statement context, so a regex after
+    // `for await (...)` or `export default function() {}` is labelled as one. The standalone
+    // tokenizer guesses from the previous token alone and would false-fail valid code
+    // (R-PLAY-18). A file that parses neither as a module nor as a classic script falls back to
+    // the tokenizer.
+    let toks = null;
+    for (const sourceType of ['module', 'script']) {
+      const tokens = [], found = [];
+      try {
+        acorn.parse(src, { ecmaVersion: 'latest', sourceType, allowHashBang: true, onToken: tokens, onComment: found });
+        toks = tokens.filter(t => t.type.label !== 'eof');
+        comments.push(...found);
+        break;
+      } catch { /* try the next mode */ }
+    }
+    if (!toks) {
+      try {
+        toks = [...acorn.tokenizer(src, {
+          ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true,
+          onComment: comments,
+        })];
+      } catch (err) {
+        problems.push(`${rel}: reference tokenizer failed: ${err.message}`);
+        continue;
+      }
     }
     if (src.startsWith('#!')) {
       const nl = src.indexOf('\n');
@@ -467,4 +485,63 @@ test('R-ART-17 / R-DEVX-21: scanner agrees with Node-bundled Acorn on every repo
   assert.ok(report.files > 0, 'scanned repo files');
   assert.ok(report.regexTokens > 0 && report.divisionTokens > 0, 'saw both regex and division tokens');
   assert.deepEqual(report.problems, [], `scanner disagreed with reference parse:\n${report.problems.join('\n')}`);
+});
+
+test('R-PLAY-15: a regex statement on the line after an arrow block is a regex; same-line and parenthesized forms still divide', () => {
+  const regexCases = [
+    ['arrow block, next line', 'const f = () => {}\n/readFileSync/.test(x);'],
+    ['async arrow block, next line', 'const f = async () => {}\n/readFileSync/g.exec(x);'],
+    ['arrow with parameter, comment between', 'const f = x => { return x; } // done\n/readFileSync/.test(f);'],
+    ['arrow block, block comment with a line break', 'const f = () => {} /* a\n b */ /readFileSync/.test(x);'],
+  ];
+  for (const [label, src] of regexCases) {
+    const { code } = scanJs(src);
+    assert.equal(code.length, src.length, `${label}: length preserved`);
+    assert.ok(!code.includes('readFileSync'), `${label}: regex body blanked: ${JSON.stringify(code)}`);
+    assert.doesNotThrow(() => new Function(src), `${label}: the fixture is valid JavaScript`);
+  }
+  const divisionCases = [
+    ['parenthesized arrow', 'const q = (() => {}) / readFileSync / 2;'],
+    ['arrow as an argument', 'f(() => {}, a / readFileSync / 2);'],
+    ['arrow in an object', 'const o = { f: () => {}, g: 2 / readFileSync / 3 };'],
+    ['arrow then same-line slash (a syntax error, read as division)', 'const q = () => {} / readFileSync / 2;'],
+  ];
+  for (const [label, src] of divisionCases) {
+    assert.ok(scanJs(src).code.includes('readFileSync'), `${label}: still division`);
+  }
+  // The playtest plant: a dead import used only in that next-line regex fails the guard.
+  const planted = "import { readFileSync } from 'node:fs';\nexport const f = () => {}\n/readFileSync/.test(String(f));\n";
+  assert.deepEqual(unusedImports(planted), ['unused import readFileSync from node:fs']);
+});
+
+test('R-PLAY-18: the reference check reads regex tokens in parser context (for await, export default function/class, arrow block)', { timeout: 60000 }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-js-scan-ref-'));
+  try {
+    mkdirSync(join(dir, 'tests/support'), { recursive: true });
+    copyFileSync(join(ROOT, 'tests/support/js-scan.mjs'), join(dir, 'tests/support/js-scan.mjs'));
+    // Valid code where the standalone tokenizer would call the `/` a division.
+    writeFileSync(join(dir, 'a.mjs'), [
+      'const o = [];',
+      'for await (const k of o) /zzForAwait/.test(k);',
+      'const f = () => {}',
+      '/zzArrow/.test(String(f));',
+      'export default function () {}',
+      '/zzDefaultFn/.test("x");',
+      '',
+    ].join('\n'));
+    writeFileSync(join(dir, 'b.mjs'), 'export default class {}\n/zzDefaultClass/.test("x");\n');
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    execFileSync('git', ['add', '.'], { cwd: dir });
+    const res = spawnSync(process.execPath, [
+      '--expose-internals', '--input-type=module', '-e',
+      `const report = await (${referenceScanChild.toString()})(); console.log(JSON.stringify(report));`,
+    ], { env: { ...process.env, JS_SCAN_ROOT: dir }, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+    assert.equal(res.status, 0, `reference scan child failed: ${res.stderr || res.stdout}`);
+    const report = JSON.parse(res.stdout.trim());
+    assert.equal(report.error, undefined, report.error);
+    assert.equal(report.files, 3, 'scanned js-scan.mjs and both fixtures');
+    assert.deepEqual(report.problems, [], `reference and scanner disagree:\n${report.problems.join('\n')}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

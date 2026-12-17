@@ -21,7 +21,7 @@
 // closes as a statement; a `=>` block is a value only when the arrow itself is in expression
 // position. Template literals keep their own `${...}` stack level with fresh expression state.
 // (R-ART-12, R-ART-15, R-ART-17, R-DEVX-15, R-DEVX-18, R-DEVX-21, R-DEVX-27, R-ANIM-20,
-// R-GAMEPLAY-13)
+// R-GAMEPLAY-13, R-PLAY-15)
 const space = ch => (ch === '\n' ? '\n' : ' ');
 const CONTROL_KEYWORDS = /^(if|while|for|with|switch|catch)$/;
 const REGEX_WORDS = /^(return|throw|case|delete|void|typeof|instanceof|in|new|else|do)$/;
@@ -52,6 +52,8 @@ function newState() {
     lastWordStmtStart: false, // the last word token started at statement start
     lastWordDeclPrefix: false, // the last word was `async` in declaration position
     lastWordAfterAsync: false, // the last word directly followed the word `async` (e.g. `async x =>`)
+    closedArrowBlock: false, // the `}` in lastPunct closed an arrow's block body (R-PLAY-15)
+    closedArrowAt: -1, // source index just after that `}`
   };
 }
 
@@ -76,7 +78,8 @@ export function scanJs(source) {
     return null;
   };
   const regexOk = () => st.last === '' || st.last === 'op' ||
-    (st.last === 'word' && st.lastWordRegex);
+    (st.last === 'word' && st.lastWordRegex) ||
+    (st.lastPunct === '}' && st.closedArrowBlock && source.slice(st.closedArrowAt, i).includes('\n'));
   // A name after `.`, `?.` or `#` is always a property/private name, never a keyword: `/` after
   // it divides (`obj.of / 2`, `this.#return / 2`).
   const isProperty = () => st.lastPunct === '.' || st.lastPunct === '?.' || st.lastPunct === '#';
@@ -474,6 +477,12 @@ export function scanJs(source) {
         emit('}'); i++;
         // A closed statement block can be followed by a regex; an object literal is a value.
         st.last = closesValue ? 'value' : 'op'; st.lastWord = ''; st.lastPunct = '}';
+        // An arrow function with a block body is a whole AssignmentExpression: no operator can
+        // follow it unparenthesized, so a `/` after its `}` on a later line (ASI) starts a regex
+        // statement. On the same line it is a syntax error, left reading as division as before;
+        // `(() => {}) / 2` ends in `)` and still divides (R-PLAY-15).
+        st.closedArrowBlock = !!(t && t.openKind === 'arrow-expr');
+        st.closedArrowAt = i;
         st.colonBlockNext = false; st.pendingControl = false;
         st.stmtStart = !closesValue; st.lastWordStmtStart = false; st.lastWordDeclPrefix = false;
         continue;
