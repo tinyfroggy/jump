@@ -532,15 +532,35 @@ const CUSTOM_PROVIDERS = new Map();
 export function defineKindShapes(kind, fn) { CUSTOM_PROVIDERS.set(kind, fn); }
 
 const _cache = new WeakMap();
+// Raster-shape box lists carry a fast exact grid index (a non-enumerable symbol, so the returned
+// array stays a plain array of rectangles for every caller and for deepEqual): pointInBoxes and
+// boxesOverlap query the per-frame opaque mask directly, so a noise drawing that needs thousands
+// of exact rectangles stays cheap to hit-test (R-ART-9 / R-GAMEPLAY-7 / R-ART-ACTORS-13).
+const BOX_GRIDS = Symbol('hitboxRasterGrids');
 function boxesFor(e, world, role) {
   if (!e) return [];
   const parts = partsWorld(e, world);
   if (!parts) return [{ x: e.x, y: e.y, w: e.w, h: e.h }];
   const out = [];
+  const grids = [];
+  let any = false, allRaster = true;
   for (const p of parts) {
     if (role === 'attack' && p.threat === false) continue;
+    any = true;
     const rects = p.rects ? p.rects : role === 'hurt' ? sheetHurtBoxes(p.sheet, p.state, p.frame) : sheetAttackBoxes(p.sheet, p.state, p.frame);
     for (const r of rects) out.push(placeRect(r, p));
+    if (p.raster && p.raster.mask) {
+      const s = p.scale || 1;
+      grids.push({
+        left: p.ax - p.ox * s,
+        top: p.ay - p.oy * s,
+        size: p.raster.size * s,
+        W: p.raster.W,
+        H: p.raster.H,
+        mask: p.raster.mask,
+        flip: !!p.flip,
+      });
+    } else allRaster = false;
   }
   if (role === 'hurt' && e.kind === 'sc_head') {
     // The Scrivener is one sprite drawn across two sim parts: split its hurt rects between the
@@ -554,6 +574,7 @@ function boxesFor(e, world, role) {
     const hx = head.x + head.w / 2, hy = head.y + head.h / 2;
     return out.filter(b => !(b.x + b.w / 2 >= hx - 22 && b.x + b.w / 2 <= hx + 22 && b.y + b.h / 2 >= hy - 27 && b.y + b.h / 2 <= hy + 27));
   }
+  if (any && allRaster && grids.length) Object.defineProperty(out, BOX_GRIDS, { value: grids, enumerable: false });
   return out;
 }
 
@@ -594,18 +615,14 @@ function paletteAlpha(v) {
   return h.length === 8 ? parseInt(h.slice(6, 8), 16) : 255;
 }
 const rasterCache = new WeakMap();
-const CUSTOM_MAX_RECTS = 192;      // hard cap for the exact run cover (Bell-Flayed needs 121-147 rects)
-const CUSTOM_FALLBACK_RECTS = 128; // greedy fallback cap for very complex drawings (keeps R-ART-8 cost)
-const CUSTOM_MIN_OPAQUE_PCT = 65;  // fallback rectangle may be at most 35% transparent cells
-const CUSTOM_COVER_PEN = 0.55;     // greedy preference among dense rectangles (few large boxes)
-const CUSTOM_TIGHT_PEN = 1.86;     // positive score guarantees >65% opaque (fallback scan)
 const customSize = v => Math.max(1, Math.min(4, Math.round(v) || 1));
-// Exact tight cover for ordinary drawings: scan each row into horizontal runs and merge runs
-// with the same [x0, x1] span vertically. Every opaque cell is covered, no transparent cell is
-// inside a rectangle (0% transparent area), and the cost is O(W*H). Returns null as soon as
-// the rectangle count exceeds `limit` so dense noise drawings fall back to the greedy cover
-// (NEW-s2-1).
-function runCoverRects(mask, W, H, limit) {
+const EMPTY_RASTER = { rects: [], W: 0, H: 0, size: 1, mask: null };
+// Exact tight cover for any drawing (R-ART-9 / R-GAMEPLAY-7 / R-ART-ACTORS-13): scan each row
+// into horizontal runs and merge runs with the same [x0, x1] span vertically. Every opaque cell
+// is covered exactly once, every rectangle is 100% opaque (0% transparent area, no overlap), and
+// the cost is O(W*H). There is no rectangle cap and no fallback that would grow boxes over empty
+// space: dense noise drawings keep their exact shape and are queried through the raster grid.
+function runCoverRects(mask, W, H) {
   const rects = [];
   let active = new Map();
   for (let y = 0; y < H; y++) {
@@ -621,40 +638,15 @@ function runCoverRects(mask, W, H, limit) {
       const key = x0 * W + x1;
       let r = active.get(key);
       if (r) r.y1 = y;
-      else {
-        r = { x0, y0: y, x1, y1: y };
-        rects.push(r);
-        if (rects.length > limit) return null;
-      }
+      else { r = { x0, y0: y, x1, y1: y }; rects.push(r); }
       next.set(key, r);
     }
     active = next;
   }
   return rects;
 }
-// One weighted maximal-rectangle search over a part's remaining-cell grid (bw x bh). The
-// right column grows while each row's count is updated in the same pass that finds the best
-// vertical run, so a column pair costs one loop over the part's height. Returns {score,x0,x1,y0,y1}.
-function scanBestRect(loc, bw, minx, maxx, miny, maxy, col, pen) {
-  let bestScore = 0, bx0 = 0, bx1 = 0, by0 = 0, by1 = 0;
-  const k = 1 + pen;
-  for (let lx0 = minx; lx0 <= maxx; lx0++) {
-    col.fill(0, miny, maxy + 1);
-    for (let lx1 = lx0; lx1 <= maxx; lx1++) {
-      const pw = pen * (lx1 - lx0 + 1);
-      let cur = 0, start = miny, idx = miny * bw + lx1;
-      for (let yy = miny; yy <= maxy; yy++, idx += bw) {
-        const c = (col[yy] += loc[idx]);
-        const val = k * c - pw;
-        if (cur + val > 0) cur += val; else { cur = 0; start = yy + 1; }
-        if (cur > bestScore) { bestScore = cur; bx0 = lx0; bx1 = lx1; by0 = start; by1 = yy; }
-      }
-    }
-  }
-  return { score: bestScore, x0: bx0, x1: bx1, y0: by0, y1: by1 };
-}
-function rasterRects(sprite, frameIndex, size) {
-  if (!sprite || !Array.isArray(sprite.frames) || !sprite.frames.length) return [];
+function rasterShape(sprite, frameIndex, size) {
+  if (!sprite || !Array.isArray(sprite.frames) || !sprite.frames.length) return EMPTY_RASTER;
   let bySprite = rasterCache.get(sprite);
   if (!bySprite) { bySprite = new Map(); rasterCache.set(sprite, bySprite); }
   const n = sprite.frames.length, fi = Math.max(0, Math.min(n - 1, Math.floor(Number(frameIndex) || 0)));
@@ -663,7 +655,7 @@ function rasterRects(sprite, frameIndex, size) {
   const rows = sprite.frames[fi];
   const pal = sprite.palette || {};
   const H0 = Array.isArray(rows) ? rows.length : 0, W0 = H0 && typeof rows[0] === 'string' ? rows[0].length : 0;
-  if (!W0 || !H0) { bySprite.set(key, []); return []; }
+  if (!W0 || !H0) { const empty = { rects: [], W: 0, H: 0, size, mask: null }; bySprite.set(key, empty); return empty; }
   const mask = new Uint8Array(W0 * H0);
   const visible = new Map();
   let total = 0;
@@ -677,154 +669,13 @@ function rasterRects(sprite, frameIndex, size) {
       if (vis) { mask[y * W0 + x] = 1; total++; }
     }
   }
-  if (!total) { bySprite.set(key, []); return []; }
-  // Ordinary drawings use the exact row-run cover: every opaque cell is covered by tight
-  // rectangles with 0% transparent area (NEW-s2-1; Bell-Flayed frames take 121-147 rects).
-  // Very complex drawings that exceed the rectangle bound fall back to the legacy greedy
-  // component cover, which keeps the R-ART-8 cost and its bounded rectangle count.
-  let rects = runCoverRects(mask, W0, H0, CUSTOM_MAX_RECTS);
-  if (!rects) {
-    // Cover each 4-connected drawn part separately, so sparse drawings do not pay the greedy
-    // cost over empty rows and columns. Inside a part: greedy maximal-rectangle cover of the
-    // drawn cells (the same weighted Kadane pass as fit-hitboxes.mjs), then any leftover is its
-    // own tight local rectangle up to the hard cap — never a bounding-box expansion over empty
-    // space (R-GAMEPLAY-6 / R-ART-ACTORS-10). Every chosen rectangle is checked to be at least
-    // 65% opaque (at most 35% transparent cells). Only if a drawing has more than 128 separate
-    // tight clusters (impossible to keep both bounded and tight) are the remaining cells merged
-    // into the nearest rectangle, preferring merges that still respect the density bound.
-    const rem = mask.slice();
-    const visited = new Uint8Array(W0 * H0);
-    rects = [];
-    const stack = new Int32Array(total);
-    const cells = new Int32Array(total);
-    outer: for (let sy = 0; sy < H0; sy++) for (let sx = 0; sx < W0; sx++) {
-      const si = sy * W0 + sx;
-      if (!rem[si] || visited[si]) continue;
-      if (rects.length >= CUSTOM_FALLBACK_RECTS) break outer;
-      // Flood fill one 4-connected visible component.
-      let top = 0, count = 0;
-      stack[top++] = si; visited[si] = 1;
-      let minx = W0, maxx = -1, miny = H0, maxy = -1;
-      while (top) {
-        const i = stack[--top];
-        cells[count++] = i;
-        const y = (i / W0) | 0, x = i - y * W0;
-        if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
-        if (x > 0) { const j = i - 1; if (rem[j] && !visited[j]) { visited[j] = 1; stack[top++] = j; } }
-        if (x + 1 < W0) { const j = i + 1; if (rem[j] && !visited[j]) { visited[j] = 1; stack[top++] = j; } }
-        if (y > 0) { const j = i - W0; if (rem[j] && !visited[j]) { visited[j] = 1; stack[top++] = j; } }
-        if (y + 1 < H0) { const j = i + W0; if (rem[j] && !visited[j]) { visited[j] = 1; stack[top++] = j; } }
-      }
-      if (count === 1) {
-        const i = cells[0], y = (i / W0) | 0, x = i - y * W0;
-        rects.push({ x0: x, y0: y, x1: x, y1: y });
-        rem[i] = 0;
-        continue;
-      }
-      const bw = maxx - minx + 1, bh = maxy - miny + 1;
-      const loc = new Uint8Array(bw * bh);
-      for (let k = 0; k < count; k++) {
-        const i = cells[k], y = (i / W0) | 0, x = i - y * W0;
-        loc[(y - miny) * bw + (x - minx)] = 1;
-      }
-      let left = count;
-      const colCount = new Int32Array(bh);
-      while (left > 0 && rects.length < CUSTOM_FALLBACK_RECTS) {
-        // Shrink the scan to the bounding box of the part's remaining cells.
-        let tminx = bw, tmaxx = -1, tminy = bh, tmaxy = -1;
-        for (let yy = 0; yy < bh; yy++) {
-          const row = yy * bw;
-          for (let xx = 0; xx < bw; xx++) if (loc[row + xx]) {
-            if (xx < tminx) tminx = xx; if (xx > tmaxx) tmaxx = xx;
-            if (yy < tminy) tminy = yy; if (yy > tmaxy) tmaxy = yy;
-          }
-        }
-        if (tmaxx < tminx || tmaxy < tminy) break;
-        let best = scanBestRect(loc, bw, tminx, tmaxx, tminy, tmaxy, colCount, CUSTOM_COVER_PEN);
-        if (best.score <= 0.5) break;
-        let bx0 = best.x0, bx1 = best.x1, by0 = best.y0, by1 = best.y1;
-        let area = (bx1 - bx0 + 1) * (by1 - by0 + 1), opaque = 0;
-        for (let yy = by0; yy <= by1; yy++) {
-          const row = yy * bw;
-          for (let xx = bx0; xx <= bx1; xx++) if (loc[row + xx]) opaque++;
-        }
-        if (opaque * 100 < CUSTOM_MIN_OPAQUE_PCT * area) {
-          best = scanBestRect(loc, bw, tminx, tmaxx, tminy, tmaxy, colCount, CUSTOM_TIGHT_PEN);
-          if (best.score <= 0.5) break;
-          bx0 = best.x0; bx1 = best.x1; by0 = best.y0; by1 = best.y1;
-          area = (bx1 - bx0 + 1) * (by1 - by0 + 1); opaque = 0;
-          for (let yy = by0; yy <= by1; yy++) {
-            const row = yy * bw;
-            for (let xx = bx0; xx <= bx1; xx++) if (loc[row + xx]) opaque++;
-          }
-        }
-        let removed = 0;
-        for (let yy = by0; yy <= by1; yy++) {
-          const row = yy * bw;
-          for (let xx = bx0; xx <= bx1; xx++) if (loc[row + xx]) { loc[row + xx] = 0; removed++; }
-        }
-        if (!removed) break;
-        left -= removed;
-        const rx0 = bx0 + minx, ry0 = by0 + miny, rx1 = bx1 + minx, ry1 = by1 + miny;
-        rects.push({ x0: rx0, y0: ry0, x1: rx1, y1: ry1 });
-        for (let gy = ry0; gy <= ry1; gy++) {
-          let gi = gy * W0 + rx0;
-          for (let gx = rx0; gx <= rx1; gx++, gi++) if (rem[gi]) rem[gi] = 0;
-        }
-      }
-    }
-    // Leftover visible cells only happen once the hard rectangle cap is reached.
-    let leftover = 0;
-    for (let i = 0; i < rem.length; i++) leftover += rem[i];
-    if (leftover) {
-      if (!rects.length) {
-        const i = mask.indexOf(1), y = (i / W0) | 0, x = i - y * W0;
-        rects.push({ x0: x, y0: y, x1: x, y1: y });
-      } else {
-        // Prefix sums of the opaque mask give each candidate grown rectangle's density in O(1).
-        const PW = W0 + 1, pref = new Int32Array(PW * (H0 + 1));
-        for (let y = 0; y < H0; y++) {
-          let rowSum = 0, gi = y * W0, rb = (y + 1) * PW, pb = y * PW;
-          for (let x = 0; x < W0; x++) {
-            if (mask[gi + x]) rowSum++;
-            pref[rb + x + 1] = pref[pb + x + 1] + rowSum;
-          }
-        }
-        const opaqueIn = (x0, y0, x1, y1) => pref[(y1 + 1) * PW + (x1 + 1)] - pref[y0 * PW + (x1 + 1)] - pref[(y1 + 1) * PW + x0] + pref[y0 * PW + x0];
-        for (let y = 0; y < H0; y++) for (let x = 0; x < W0; x++) {
-          const i = y * W0 + x;
-          if (!rem[i]) continue;
-          let pick = null, bestGrow = Infinity, bestValid = null, bestValidGrow = Infinity;
-          for (const r of rects) {
-            const nx0 = r.x0 < x ? r.x0 : x, nx1 = r.x1 > x ? r.x1 : x;
-            const ny0 = r.y0 < y ? r.y0 : y, ny1 = r.y1 > y ? r.y1 : y;
-            if (nx0 === r.x0 && nx1 === r.x1 && ny0 === r.y0 && ny1 === r.y1) { pick = r; bestGrow = 0; bestValid = r; bestValidGrow = 0; break; }
-            const grow = (nx1 - nx0 + 1) * (ny1 - ny0 + 1) - (r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1);
-            if (grow < bestGrow) { bestGrow = grow; pick = r; }
-            if (grow < bestValidGrow) {
-              const na = (nx1 - nx0 + 1) * (ny1 - ny0 + 1);
-              if (opaqueIn(nx0, ny0, nx1, ny1) * 100 >= CUSTOM_MIN_OPAQUE_PCT * na) { bestValidGrow = grow; bestValid = r; }
-            }
-          }
-          const use = bestValid || pick;
-          use.x0 = Math.min(use.x0, x); use.x1 = Math.max(use.x1, x);
-          use.y0 = Math.min(use.y0, y); use.y1 = Math.max(use.y1, y);
-          for (let yy = use.y0; yy <= use.y1; yy++) {
-            let gi = yy * W0 + use.x0;
-            for (let xx = use.x0; xx <= use.x1; xx++, gi++) rem[gi] = 0;
-          }
-        }
-      }
-    }
-  }
-  // Drop rectangles now wholly inside another (the fallback merge can swallow a neighbour).
-  const kept = rects.filter((r, i) => !rects.some((o, j) => j !== i && o.x0 <= r.x0 && o.y0 <= r.y0 && o.x1 >= r.x1 && o.y1 >= r.y1
-    && (o.x0 < r.x0 || o.y0 < r.y0 || o.x1 > r.x1 || o.y1 > r.y1 || j < i)));
-  const out = kept.map(r => ({
+  if (!total) { const empty = { rects: [], W: 0, H: 0, size, mask: null }; bySprite.set(key, empty); return empty; }
+  const rects = runCoverRects(mask, W0, H0).map(r => ({
     x: r.x0 * size, y: r.y0 * size, w: (r.x1 - r.x0 + 1) * size, h: (r.y1 - r.y0 + 1) * size,
   }));
-  bySprite.set(key, out);
-  return out;
+  const shape = { rects, W: W0, H: H0, size, mask };
+  bySprite.set(key, shape);
+  return shape;
 }
 // True when the drawing is hidden on a hurt-blink tick. The game passes spec.hide from the shared
 // foeDrawFrame (js/works/custom/art-anim.js), so the hitbox reads the exact same answer as the
@@ -854,7 +705,7 @@ function warmSpec(spec) {
   const sprite = spec && spec.sprite;
   if (!sprite || !Array.isArray(sprite.frames) || !sprite.frames.length) return 0;
   const size = customSize(spec.size);
-  for (let fi = 0; fi < sprite.frames.length; fi++) rasterRects(sprite, fi, size);
+  for (let fi = 0; fi < sprite.frames.length; fi++) rasterShape(sprite, fi, size);
   return sprite.frames.length;
 }
 function pumpCustomFoeWarm() {
@@ -874,7 +725,7 @@ function pumpCustomFoeWarm() {
       const spec = CUSTOM_SPECS.get(job.kind);
       const frames = spec && spec.sprite && Array.isArray(spec.sprite.frames) ? spec.sprite.frames.length : 0;
       if (!frames || job.next >= frames) { customWarmQueue.shift(); continue; }
-      rasterRects(spec.sprite, job.next++, customSize(spec.size));
+      rasterShape(spec.sprite, job.next++, customSize(spec.size));
       did++;
     }
     if (customWarmQueue.length) pumpCustomFoeWarm();
@@ -917,22 +768,79 @@ export function defineCustomFoeShapes(kind, spec) {
     const hidden = customFrameHidden(spec, e);
     // A blank / fully transparent frame is still a drawing: return a part with no rectangles so
     // hurt and attack shapes are empty. Returning null here would fall back to the movement box.
-    const rects = hidden ? [] : rasterRects(sprite, spec.frame(e), size);
+    const shape = hidden ? null : rasterShape(sprite, spec.frame(e), size);
+    const rects = shape ? shape.rects : [];
     const ax = Math.round(e.x + e.w / 2);
     const ay = Math.round(spec.air ? e.y + e.h / 2 : e.y + e.h - imgH / 2 + 1);
     const flip = spec.air ? false : (e.dir > 0 === !!sprite.facesLeft);
     const threat = spec.threat ? !!spec.threat(e) : true;
-    return [{ rects, ax, ay, ox: imgW / 2, oy: imgH / 2, flip, scale: 1, threat }];
+    const part = { rects, ax, ay, ox: imgW / 2, oy: imgH / 2, flip, scale: 1, threat };
+    if (shape && shape.mask) part.raster = shape;
+    return [part];
   });
   scheduleCustomFoeWarm(kind);
 }
 
 // ---- geometry helpers --------------------------------------------------------------------------
+function gridOpaqueIn(g, c0, c1, r0, r1) {
+  if (c0 < 0) c0 = 0;
+  if (r0 < 0) r0 = 0;
+  if (c1 >= g.W) c1 = g.W - 1;
+  if (r1 >= g.H) r1 = g.H - 1;
+  if (c0 > c1 || r0 > r1) return false;
+  const W = g.W, mask = g.mask, flip = g.flip;
+  for (let r = r0; r <= r1; r++) {
+    const row = r * W;
+    if (flip) { for (let c = c0; c <= c1; c++) if (mask[row + (W - 1 - c)]) return true; }
+    else { for (let c = c0; c <= c1; c++) if (mask[row + c]) return true; }
+  }
+  return false;
+}
+// Closed-interval point test (matches pointInBoxes: a point on a cell edge belongs to both cells).
+function gridPointIn(g, x, y, pad) {
+  const s = g.size;
+  const c0 = Math.ceil((x - pad - g.left) / s) - 1;
+  const c1 = Math.floor((x + pad - g.left) / s);
+  const r0 = Math.ceil((y - pad - g.top) / s) - 1;
+  const r1 = Math.floor((y + pad - g.top) / s);
+  return gridOpaqueIn(g, c0, c1, r0, r1);
+}
+// Strict overlap of a grid with a rectangle, with the same pad expansion as boxesOverlap.
+function gridHitsRect(g, r, pad) {
+  const s = g.size;
+  const c0 = Math.floor((r.x - pad - g.left) / s);
+  const c1 = Math.ceil((r.x + r.w + pad - g.left) / s) - 1;
+  const r0 = Math.floor((r.y - pad - g.top) / s);
+  const r1 = Math.ceil((r.y + r.h + pad - g.top) / s) - 1;
+  return gridOpaqueIn(g, c0, c1, r0, r1);
+}
 export function pointInBoxes(boxes, x, y, pad = 0) {
+  const grids = boxes && boxes[BOX_GRIDS];
+  if (grids) {
+    for (const g of grids) if (gridPointIn(g, x, y, pad)) return true;
+    return false;
+  }
   for (const b of boxes) if (x >= b.x - pad && x <= b.x + b.w + pad && y >= b.y - pad && y <= b.y + b.h + pad) return true;
   return false;
 }
 export function boxesOverlap(a, b, pad = 0) {
+  const ag = a && a[BOX_GRIDS], bg = b && b[BOX_GRIDS];
+  if (ag && bg) {
+    if (a.length <= b.length) {
+      for (const p of a) for (const g of bg) if (gridHitsRect(g, p, pad)) return true;
+      return false;
+    }
+    for (const q of b) for (const g of ag) if (gridHitsRect(g, q, pad)) return true;
+    return false;
+  }
+  if (ag) {
+    for (const q of b) for (const g of ag) if (gridHitsRect(g, q, pad)) return true;
+    return false;
+  }
+  if (bg) {
+    for (const p of a) for (const g of bg) if (gridHitsRect(g, p, pad)) return true;
+    return false;
+  }
   for (const p of a) for (const q of b) if (p.x - pad < q.x + q.w && p.x + p.w + pad > q.x && p.y - pad < q.y + q.h && p.y + p.h + pad > q.y) return true;
   return false;
 }

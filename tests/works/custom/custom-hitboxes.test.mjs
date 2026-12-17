@@ -3,7 +3,7 @@
 // every visible pixel of a drawing must be covered by a bounded number of rectangles.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defineCustomFoeShapes, warmCustomFoeShapes, hurtBoxes, attackBoxes, pointInBoxes } from '../../../js/entities/hitboxes.js';
+import { defineCustomFoeShapes, warmCustomFoeShapes, hurtBoxes, attackBoxes, pointInBoxes, boxesOverlap } from '../../../js/entities/hitboxes.js';
 import { CUSTOM } from '../../../js/works/custom/custom.js';
 import { registerCustomFoe } from '../../../js/works/foes/roles.js';
 import { foeDrawFrame } from '../../../js/works/custom/art-anim.js';
@@ -87,7 +87,7 @@ function gridStats(e, sprite, size, boxes) {
   const ax = Math.round(e.x + e.w / 2), ay = Math.round(e.y + e.h - imgH / 2 + 1);
   const left = ax - imgW / 2, top = ay - imgH / 2;
   const covered = new Uint8Array(W * H);
-  let maxRectTransparent = 0, area = 0;
+  let maxRectTransparent = 0, area = 0, overlapCells = 0;
   for (const b of boxes) {
     const gx0f = (b.x - left) / size, gy0f = (b.y - top) / size, gwf = b.w / size, ghf = b.h / size;
     assert.ok(Math.abs(gx0f - Math.round(gx0f)) < 1e-9 && Math.abs(gy0f - Math.round(gy0f)) < 1e-9
@@ -97,6 +97,7 @@ function gridStats(e, sprite, size, boxes) {
     let opaque = 0;
     for (let y = gy0; y < gy0 + gh; y++) for (let x = gx0; x < gx0 + gw; x++) {
       if (rows[y][x] === 'a') opaque++;
+      if (covered[y * W + x]) overlapCells++;
       covered[y * W + x] = 1;
     }
     const rectArea = gw * gh;
@@ -113,6 +114,7 @@ function gridStats(e, sprite, size, boxes) {
     coverage: coveredOpaque / opaque,
     transparent: (area - coveredOpaque) / Math.max(1, area),
     maxRectTransparent,
+    overlapCells,
   };
 }
 
@@ -241,7 +243,7 @@ test('custom hitboxes: random small drawings stay covered, bounded and tight (R-
   assert.ok(checked >= 60, `checked enough random drawings (got ${checked})`);
 });
 
-test('custom hitboxes: first-query raster cover of a 256x256 drawing is fast (R-ART-8)', () => {
+test('custom hitboxes: first-query raster cover of a 256x256 drawing is fast and exact (R-ART-8, R-ART-9)', () => {
   let s = 7; const rnd = () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x80000000;
   const rows = Array.from({ length: 256 }, () => Array.from({ length: 256 }, () => rnd() < 0.25 ? 'a' : '.').join(''));
   const sprite = { palette: { '.': null, a: '#ffca42' }, frames: [rows], fps: 6 };
@@ -251,11 +253,33 @@ test('custom hitboxes: first-query raster cover of a 256x256 drawing is fast (R-
   const boxes = hurtBoxes(e, world);
   const cpu = process.cpuUsage(c0);
   const cpuMs = (cpu.user + cpu.system) / 1000;
-  assert.ok(boxes.length > 0 && boxes.length <= 128, `bounds the rectangle count (got ${boxes.length})`);
+  // Every opaque cell is covered exactly once (0% transparent, no overlap); dense noise needs
+  // thousands of tight rectangles, so the bound is the drawing itself rather than a merge cap.
+  assert.ok(boxes.length > 0 && boxes.length <= 256 * 256, `exact cover count is bounded by the drawing (got ${boxes.length})`);
+  const st = gridStats(e, sprite, 1, boxes);
+  assert.equal(st.coverage, 1, 'every visible pixel is covered');
+  assert.equal(st.transparent, 0, 'no transparent area inside the exact cover');
+  assert.equal(st.maxRectTransparent, 0, 'every rectangle is 100% opaque');
+  assert.equal(st.overlapCells, 0, 'exact rectangles do not overlap');
   // The old O(16 * W^2 * H) greedy cover took ~700-1055 ms on this machine for one query; the
-  // optimised cover is well under 100 ms, so 400 ms catches a return to the old cost without
+  // optimised exact cover is well under 100 ms, so 400 ms catches a return to the old cost without
   // failing under normal test load.
   assert.ok(cpuMs < 400, `first hurtBoxes query on a 256x256 drawing used ${cpuMs.toFixed(0)} ms CPU (max 400)`);
+  // Per-query cost stays bounded by the raster grid index, not the rectangle count.
+  let hits = 0;
+  const c1 = process.cpuUsage();
+  for (let i = 0; i < 100000; i++) if (pointInBoxes(boxes, -23 + ((i * 37) % 256), -45 + ((i * 53) % 256), 0)) hits++;
+  const pc = process.cpuUsage(c1);
+  const pointMs = (pc.user + pc.system) / 1000;
+  assert.ok(pointMs < 400, `100k pointInBoxes on a dense exact cover used ${pointMs.toFixed(0)} ms CPU (max 400)`);
+  let overlaps = 0;
+  const hero = [{ x: 90, y: 190, w: 8, h: 20 }];
+  const c2 = process.cpuUsage();
+  for (let i = 0; i < 20000; i++) if (boxesOverlap(boxes, hero, 0)) overlaps++;
+  const oc = process.cpuUsage(c2);
+  const overlapMs = (oc.user + oc.system) / 1000;
+  assert.ok(overlapMs < 400, `20k boxesOverlap on a dense exact cover used ${overlapMs.toFixed(0)} ms CPU (max 400)`);
+  assert.ok(hits > 0 && overlaps >= 0);
 });
 
 test('custom hitboxes: custom foe shapes warm at registration idle time and via warmCustomFoeShapes (R-ART-8)', () => {
@@ -311,6 +335,117 @@ test('custom hitboxes: custom foe shapes warm at registration idle time and via 
   } finally {
     if (prevRic === undefined) delete globalThis.requestIdleCallback; else globalThis.requestIdleCallback = prevRic;
   }
+});
+
+test('custom hitboxes: exact cover for any drawing has 0% transparent area, no overlap and full coverage (R-ART-9 / R-GAMEPLAY-7 / R-ART-ACTORS-13)', () => {
+  const alphaOf = col => {
+    if (typeof col !== 'string') return 0;
+    const m = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(col);
+    if (!m) return 0;
+    const h = m[1];
+    return h.length === 4 ? parseInt(h[3] + h[3], 16) : h.length === 8 ? parseInt(h.slice(6, 8), 16) : 255;
+  };
+  const visibleRows = sprite => {
+    const pal = sprite.palette || {};
+    return sprite.frames.map(rows => rows.map(row => [...row].map(ch => alphaOf(pal[ch]) > 0 ? 'a' : '.').join('')));
+  };
+  const checkExact = (name, rows, size) => {
+    const sprite = { palette: { '.': null, a: '#ffca42' }, frames: [rows], fps: 6 };
+    const kind = 'r3_exact_' + name;
+    defineCustomFoeShapes(kind, { sprite, size, air: false, frame: () => 0, threat: () => true });
+    const e = enemy(kind);
+    const boxes = hurtBoxes(e, world);
+    const atk = attackBoxes(e, world);
+    assert.ok(boxes.length > 0 && boxes.length <= rows[0].length * rows.length, `${name}: exact cover rects are bounded by the cells (got ${boxes.length})`);
+    const st = gridStats(e, sprite, size, boxes);
+    assert.equal(st.coverage, 1, `${name}: every visible pixel is covered`);
+    assert.equal(st.transparent, 0, `${name}: exact cover has 0% transparent area (got ${(st.transparent * 100).toFixed(1)}%)`);
+    assert.equal(st.maxRectTransparent, 0, `${name}: every rect is 100% opaque (worst ${(st.maxRectTransparent * 100).toFixed(1)}%)`);
+    assert.equal(st.overlapCells, 0, `${name}: exact rectangles do not overlap (${st.overlapCells} cells covered twice)`);
+    assert.equal(atk.length, boxes.length, `${name}: threatening hurt and attack boxes match`);
+    // Fast grid queries agree with the exact cells (and with the plain rect scan).
+    const H = rows.length, W = rows[0].length, imgW = W * size, imgH = H * size;
+    const ax = Math.round(e.x + e.w / 2), ay = Math.round(e.y + e.h - imgH / 2 + 1);
+    const left = ax - imgW / 2, top = ay - imgH / 2;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const cx = left + (x + 0.5) * size, cy = top + (y + 0.5) * size;
+      const want = rows[y][x] === 'a';
+      assert.equal(pointInBoxes(boxes, cx, cy, 0), want, `${name}: pointInBoxes at cell (${x},${y}) matches the drawing`);
+    }
+    let seed = 99;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x80000000;
+    for (let q = 0; q < 30; q++) {
+      const px = left - 2 + rnd() * (imgW + 4), py = top - 2 + rnd() * (imgH + 4);
+      const pad = q % 3 === 0 ? 0 : rnd() * 2;
+      const brute = boxes.some(b => px >= b.x - pad && px <= b.x + b.w + pad && py >= b.y - pad && py <= b.y + b.h + pad);
+      assert.equal(pointInBoxes(boxes, px, py, pad), brute, `${name}: pointInBoxes matches the rect scan at (${px.toFixed(2)},${py.toFixed(2)}) pad ${pad.toFixed(2)}`);
+      const probe = [{ x: left - 2 + rnd() * (imgW + 4), y: top - 2 + rnd() * (imgH + 4), w: 1 + rnd() * 8, h: 1 + rnd() * 8 }];
+      const bruteO = boxes.some(p => probe.some(q2 => p.x - pad < q2.x + q2.w && p.x + p.w + pad > q2.x && p.y - pad < q2.y + q2.h && p.y + p.h + pad > q2.y));
+      assert.equal(boxesOverlap(boxes, probe, pad), bruteO, `${name}: boxesOverlap matches the rect scan`);
+      assert.equal(boxesOverlap(probe, boxes, pad), bruteO, `${name}: boxesOverlap is symmetric for grid/plain lists`);
+    }
+  };
+  // Checkerboards with more than 192 runs (the old exact-cover cap) and 200 isolated dots.
+  const checker = (W, H) => Array.from({ length: H }, (_, y) => Array.from({ length: W }, (_, x) => ((x + y) % 2 ? 'a' : '.')).join(''));
+  checkExact('checker20', checker(20, 20), 1);
+  checkExact('checker16x25', checker(16, 25), 1);
+  checkExact('checker24', checker(24, 24), 1);
+  {
+    const rows = Array.from({ length: 64 }, () => '.'.repeat(64));
+    let n = 0;
+    for (let y = 1; y < 64 && n < 200; y += 4) for (let x = 1; x < 64 && n < 200; x += 4) { rows[y] = rows[y].slice(0, x) + 'a' + rows[y].slice(x + 1); n++; }
+    checkExact('dots200_64', rows, 1);
+  }
+  // Dense noise drawings (32x32 25%, 40x40 33%, 256x256 25%): every cell opaque-or-empty.
+  {
+    let s = 9; const rnd = () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x80000000;
+    checkExact('noise32', Array.from({ length: 32 }, () => Array.from({ length: 32 }, () => rnd() < 0.25 ? 'a' : '.').join('')), 1);
+  }
+  {
+    let s = 1; const rnd = () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x80000000;
+    checkExact('noise40', Array.from({ length: 40 }, () => Array.from({ length: 40 }, () => rnd() < 0.33 ? 'a' : '.').join('')), 1);
+  }
+  {
+    let s = 7; const rnd = () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x80000000;
+    checkExact('noise256', Array.from({ length: 256 }, () => Array.from({ length: 256 }, () => rnd() < 0.25 ? 'a' : '.').join('')), 1);
+  }
+  // The shipped editor foe Bell-Flayed with 100 extra detail pixels (crossed the old 192 cap).
+  const bell = CUSTOM.sprites.bell_flayed;
+  assert.ok(bell, 'the shipped Bell-Flayed drawing exists');
+  const b0 = visibleRows(bell)[0];
+  {
+    const grid = b0.map(r => [...r]);
+    let added = 0;
+    for (let y = 0; y < grid.length && added < 100; y += 1) for (let x = (y * 7) % 5; x < grid[0].length && added < 100; x += 5) {
+      if (grid[y][x] === '.') { grid[y][x] = 'a'; added++; }
+    }
+    assert.equal(added, 100, 'added 100 detail pixels to Bell-Flayed');
+    checkExact('bell_plus_100', grid.map(r => r.join('')), 1);
+  }
+  // Random drawings: every rectangle is opaque, coverage is exact and overlap-free.
+  let seed = 424242;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x80000000;
+  let checked = 0;
+  for (let t = 0; t < 120; t++) {
+    const W = 1 + Math.floor(rnd() * 16), H = 1 + Math.floor(rnd() * 16);
+    const density = 0.05 + rnd() * 0.9;
+    const rows = Array.from({ length: H }, () => Array.from({ length: W }, () => rnd() < density ? 'a' : '.').join(''));
+    if (!rows.some(r => r.includes('a'))) continue;
+    const size = 1 + Math.floor(rnd() * 4);
+    const sprite = { palette: { '.': null, a: '#ffca42' }, frames: [rows], fps: 6 };
+    const kind = `r3_rand_exact_${t}`;
+    defineCustomFoeShapes(kind, { sprite, size, air: false, frame: () => 0, threat: () => true });
+    const e = { kind, x: 100 + rnd() * 20, y: 200 + rnd() * 20, w: 10 + Math.floor(rnd() * 8), h: 10 + Math.floor(rnd() * 8), dir: 1 };
+    const boxes = hurtBoxes(e, world);
+    const st = gridStats(e, sprite, size, boxes);
+    assert.ok(boxes.length > 0, `random ${t}: has boxes`);
+    assert.equal(st.coverage, 1, `random ${t}: every visible pixel is covered`);
+    assert.equal(st.transparent, 0, `random ${t}: transparent ${(st.transparent * 100).toFixed(1)}%`);
+    assert.equal(st.maxRectTransparent, 0, `random ${t}: worst rect ${(st.maxRectTransparent * 100).toFixed(1)}% transparent`);
+    assert.equal(st.overlapCells, 0, `random ${t}: overlap ${st.overlapCells} cells`);
+    checked++;
+  }
+  assert.ok(checked >= 100, `checked enough random drawings (got ${checked})`);
 });
 
 test('custom hitboxes: hidden hit-blink frames have no hurtbox or attack box (R-ART-ACTORS-9)', () => {
