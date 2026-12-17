@@ -988,12 +988,13 @@ function crossedDoor(world, input) {
     const mid = (d.wall + 0.5) * TILE;
     const crossed = d.side === 'L' ? c.x < mid : d.side === 'R' ? c.x > mid : d.side === 'T' ? c.y < mid : c.y > mid;
     if (!crossed) continue;
-    if (p.hurtT > 0) {
-      const steer = d.side === 'L' ? input && input.held('left') : d.side === 'R' ? input && input.held('right')
-        : d.side === 'T' ? input && (input.held('jump') || input.held('release')) : input && input.held('interact');
+    // Knockback is sideways, so only side doors hold a hurt hero; falling or rising through a
+    // floor/ceiling opening while hurt is unchanged (holding them there would hang them mid-air).
+    if (p.hurtT > 0 && (d.side === 'L' || d.side === 'R')) {
+      const steer = input && input.held(d.side === 'L' ? 'left' : 'right');
       if (!steer) {
-        if (vert) { p.x = mid - p.w / 2; if ((d.side === 'L' && p.vx < 0) || (d.side === 'R' && p.vx > 0)) p.vx = 0; }
-        else { p.y = mid - p.h / 2; if ((d.side === 'T' && p.vy < 0) || (d.side === 'B' && p.vy > 0)) p.vy = 0; }
+        p.x = mid - p.w / 2;
+        if ((d.side === 'L' && p.vx < 0) || (d.side === 'R' && p.vx > 0)) p.vx = 0;
         continue;
       }
     }

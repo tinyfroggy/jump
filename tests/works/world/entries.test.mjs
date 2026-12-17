@@ -82,6 +82,21 @@ test('entries: steering into a door while hurt still crosses it', () => {
   assert.equal(s.run.roomId, 'A1');
 });
 
+test('entries: a hurt hero still falls through a floor opening (only side doors hold knockback)', () => {
+  // A2's floor opening to A6 spans tile columns 24-27 at wall row 16. A hero hit while falling
+  // through a shaft must keep falling, not hang at the threshold until the hurt flash ends.
+  const s = worksSim('A2');
+  s.run.dev = false;
+  s.p.x = 26 * TILE - s.p.w / 2;
+  s.p.y = 14 * TILE;
+  s.p.vx = 0;
+  s.p.vy = 0;
+  s.p.hurtT = 0.8;
+  const n = s.until(x => x.run.roomId !== 'A2', 60);
+  assert.ok(n >= 0, 'the hurt hero fell through the A6 opening within 0.5 s');
+  assert.equal(s.run.roomId, 'A6');
+});
+
 test('entries: B2 (104,5) hanged hangs on a long chain from the row-0 ceiling', () => {
   // Justified exception to "glyph directly under its ceiling": at row 5 the body is within
   // the trigger band (below: 150 px) of a player on the seating step below (row 13), and its
