@@ -12,9 +12,10 @@ import { worldFromGame, finishCheck } from '../../js/works/world/progress.js';
 import { intakeLights, paintIntakeLight, paintEdgeShadows } from '../../js/works/art/astra/lighting.js';
 import { EFFECTS, effectCanvas } from '../../js/works/art/astra/library.js';
 import { pen } from '../../js/works/art/astra/engraving.js';
-import { roomMid } from '../../js/works/custom/art.js';
+import { roomMid, sceneryFrameIndex } from '../../js/works/custom/art.js';
+import { thumbFrameIndex } from '../../js/works/custom/art-anim.js';
 import { roomRects as layerRoomRects, screenRects as layerScreenRects, stampInfo, clampedPos, itemOutsideRoom, normalizeFit, defaultDepthForLayer, MAX_ITEM_STAMPS } from '../../js/works/view/layer-fit.js';
-import { LIKE } from '../../js/works/custom/custom.js';
+import { LIKE, foeSpeed, foeDamage, foeHpCap } from '../../js/works/custom/custom.js';
 import { isHexColour } from '../../js/works/custom/drawing-check.js';
 import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds, clampScreens, screenSize, thumbHash } from './room-preview.js';
 import { startIcons, infoTip, icon as uiIcon } from '../shared/icons.js';
@@ -22,7 +23,8 @@ import { wallBetween, moveRoom, whyNotHere, shiftedRects, deleteRoomData, delete
 import { duplicateRoomData, nextRoomId } from './room-duplicate.js';
 import { setOverrideMap, roomDataSnapshot, roomContentDirty } from './room-edits.js';
 import { COLLAPSED_GROUPS_KEY, brushFootprint, filterBrushGroups, glyphSpriteName, parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel } from './brush-palette.js';
-import { createRoomHistory, restoreDoorsStep } from './undo-logic.js';
+import { createRoomHistory, restoreDoorsStep, draftAdoptable } from './undo-logic.js';
+import { syncFoeParams, foeParamOk } from '../shared/foe-core.js';
 import { resizeRoom, resizeWhy, resizeImpact, outsideScenery } from './room-resize.js';
 import { preserveTemplateObligations } from './room-templates.js';
 import { attachWorldMap } from './world-map.js';
@@ -232,7 +234,7 @@ function icon(g, ch, x, y) {
   // the letter circle below stays for glyphs that have no sprite.
   const sprName = glyphSpriteName(ch, foe && foe.sprite);
   const spr = sprName && ((Object.hasOwn(data.sprites, sprName) && data.sprites[sprName]) || (Object.hasOwn(SPR, sprName) && SPR[sprName]));
-  const img = spr && cachedFrame(spr, 0);
+  const img = spr && cachedFrame(spr, thumbFrameIndex(spr));
   if (img && !(img.width === 1 && img.height === 1)) {
     const s = Math.min(1, 15 / Math.max(img.width, img.height));
     const w = Math.max(1, Math.round(img.width * s)), hh = Math.max(1, Math.round(img.height * s));
@@ -262,7 +264,7 @@ function paintTile(g, ch, x, y, c, r) {
   };
   const skin = c !== undefined && cur.id && skinAt(c, r), blk = skin && data.blocks[skin];
   if (blk && blk.base === ch) {
-    const img = artCanvas(blk.art);
+    const img = artCanvas(blk.art, thumbFrameIndex(data.sprites[blk.art]));
     if (img) { g.imageSmoothingEnabled = false; g.drawImage(img, x, y, T, T); return; }
   }
   switch (ch) {
@@ -305,7 +307,7 @@ function brushTileCanvas(ch) {
   else {
     const foe = data.foes[ch], sprName = glyphSpriteName(ch, foe && foe.sprite);
     const spr = sprName && ((Object.hasOwn(data.sprites, sprName) && data.sprites[sprName]) || (Object.hasOwn(SPR, sprName) && SPR[sprName]));
-    img = spr && cachedFrame(spr, 0);
+    img = spr && cachedFrame(spr, thumbFrameIndex(spr));
     if (img && img.width === 1 && img.height === 1) img = null;
   }
   if (img) {
@@ -385,10 +387,23 @@ function commit() {
     const r = data.rooms[cur.id];
     r.map = map;
     r.params = syncPieceParams(r.params, map).params; // one setting per NPC, gun, module and lore plate
+    r.foeParams = syncFoeParams(r.foeParams, map, Object.keys(data.foes)).foeParams; // one tuning slot per placed foe (ENT-7)
   } else {
     // A shipped room back at the shipped map has no change to store: drop the map claim (keeping
     // any params-only override), so undo leaves no redundant override behind (ROOMDATA-2).
     setOverrideMap(data.overrides, cur.id, map, MAPS[cur.id] || []);
+    // The same per-placement tuning rides on the override (ENT-7), kept only while it tunes
+    // something the shipped map does not already say.
+    const ov = data.overrides[cur.id];
+    const fp = syncFoeParams(ov && ov.foeParams, map, Object.keys(data.foes)).foeParams;
+    const anyTuned = Object.values(fp).some(l => (l || []).some(p => p.hp != null || p.speed != null || p.damage != null));
+    if (Object.keys(fp).length && (anyTuned || (ov && ov.foeParams))) data.overrides[cur.id] = { ...(ov || {}), foeParams: fp };
+    else if (ov && Object.hasOwn(ov, 'foeParams')) {
+      const rest = { ...ov };
+      delete rest.foeParams;
+      if (Object.keys(rest).length) data.overrides[cur.id] = rest;
+      else delete data.overrides[cur.id];
+    }
   }
   setDirty(true);
   renderParams();
@@ -404,6 +419,45 @@ function setDirty(v) {
   $('#state').innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>';
   if (v && auto) auto.poke();
   if (v && liveChecks) liveChecks.poke();
+  if (v) scheduleDraft(); else clearDraft();
+}
+// Reload draft (RUX-7): unsaved room work (and the newest undo steps) kept in this browser
+// only, so a reload with auto-save off — or inside auto-save's quiet seconds — loses
+// nothing. The draft is adopted at boot only when the saved data is still exactly what the
+// draft was taken against (draftAdoptable in undo-logic.js); any save drops it.
+const DRAFT_KEY = 'jump-editor:room-draft:rooms';
+let draftT = 0, draftFailNoted = false;
+function writeDraft() {
+  draftT = 0;
+  if (!dirty || !cur) return;
+  try {
+    const payload = {
+      v: 1, savedSnapshot, ts: Date.now(), curId: cur.id, mode,
+      sections: clonePart({ rooms: data.rooms, overrides: data.overrides, doors: data.doors, scenery: data.scenery }),
+      stacks: roomHist.exportStacks(50),
+    };
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(payload));
+  } catch {
+    if (!draftFailNoted) {
+      draftFailNoted = true;
+      toast('Unsaved work could not be kept in this browser (storage full or blocked): with auto-save off, a reload would lose it.', 7000);
+    }
+  }
+}
+function scheduleDraft() { clearTimeout(draftT); draftT = setTimeout(writeDraft, 700); }
+function clearDraft() { clearTimeout(draftT); draftT = 0; try { localStorage.removeItem(DRAFT_KEY); } catch { /* private window */ } }
+function adoptDraft() {
+  let draft = null;
+  try { draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch { return null; }
+  if (!draftAdoptable(draft, roomSnapshot())) { if (draft) clearDraft(); return null; }
+  const s = draft.sections;
+  if (s.rooms) data.rooms = s.rooms;
+  if (s.overrides) data.overrides = s.overrides;
+  if (Array.isArray(s.doors)) data.doors = s.doors;
+  if (s.scenery) data.scenery = s.scenery;
+  roomHist.importStacks(draft.stacks || {});
+  toast('Restored your unsaved room work from before the reload (it was kept only in this browser). Save to keep it in the game; Ctrl+Z still undoes your last steps.', 8000);
+  return draft;
 }
 // Undo (editor/rooms/undo-logic.js): one history per room, holding the room's parts — its
 // tile map, its art layers, its room record (params, traps, name, boss, sounds, rects) or
@@ -573,7 +627,15 @@ function drawNow() {
   g.fillStyle = '#08070c'; g.fillRect(0, 0, cv.width, cv.height);
   g.imageSmoothingEnabled = false;
   g.setTransform(z, 0, 0, z, view.x * d, view.y * d);
-  if (mode === 'art') { (gameCam ? drawArtGameCam : drawArt)(g); g.setTransform(1, 0, 0, 1, view.x * d, view.y * d); drawPlayData(g, s); g.setTransform(1, 0, 0, 1, 0, 0); $('#zoomv').textContent = `${Math.round(view.zoom * 100)}%`; return; }
+  if (mode === 'art') {
+    (gameCam ? drawArtGameCam : drawArt)(g);
+    g.setTransform(1, 0, 0, 1, view.x * d, view.y * d); drawPlayData(g, s); g.setTransform(1, 0, 0, 1, 0, 0);
+    $('#zoomv').textContent = `${Math.round(view.zoom * 100)}%`;
+    // Animated scenery previews itself (ART-14): keep redrawing while a multi-frame
+    // drawing is placed, throttled well below the frame rate.
+    if (artAnimated()) { const now = performance.now(); if (now - artAnimT > 90) { artAnimT = now; draw(); } }
+    return;
+  }
   g.drawImage(layer, 0, 0);
   drawJumpGuides(g, { rows: cur.grid, roomId: cur.id, hover, scale: z }); // jump guide arcs (J), tiles mode only
   // outside the room's cells: locked rock
@@ -1236,7 +1298,7 @@ function renderProps() {
       h('label', { style: 'min-width:0' }, 'Width'), h('input', { type: 'number', min: 1, max: 6, value: b.w, title: 'Width in screens (1 screen = 30 tiles wide)', onchange: e => applyResize(id, Math.max(1, Math.min(6, Math.round(+e.target.value) || b.w)), b.h) }),
       h('label', { style: 'min-width:0' }, 'Height'), h('input', { type: 'number', min: 1, max: 6, value: b.h, title: 'Height in screens (1 screen = 17 tiles tall)', onchange: e => applyResize(id, b.w, Math.max(1, Math.min(6, Math.round(+e.target.value) || b.h))) }),
       h('span', { class: 'hint' }, `${b.cols} x ${b.rows} tiles`)));
-    out.push(h('div', { class: 'row' }, h('label', {}, 'Boss'),
+    out.push(h('div', { class: 'row' }, h('label', {}, 'Boss fight in this room'),
       h('select', { id: 'roomBoss', title: 'One of the game\'s bosses fights in this room', onchange: e => setRoomBoss(e.target.value) },
         h('option', { value: '' }, 'none'), ...GAME_BOSSES.map(k => h('option', { value: k, selected: r.boss === k }, `${bossLabel(k)} (from ${GAME_BOSS_INFO[k].room})`))),
       infoTip('The boss fights here as in its own room: the Boss gates (G) close while it runs and it hangs at the Boss anchor (K). Beating it here never counts as beating the original, and the Registrar here does not end the game.')));
@@ -1257,11 +1319,11 @@ function renderProps() {
       if (worldOfId(id) !== MAIN) out.push(h('div', { class: 'row' }, h('label', {}, 'Map'), mapName(worldOfId(id))));
       out.push(h('div', { class: 'row' }, h('button', { 'data-icon': 'pan', title: 'Pick a new spot for this room on the world map. Its tiles, enemies and art move with it.', onclick: () => startMove(id) }, 'Move on the map'), h('button', { class: 'danger', onclick: () => deleteRoom(id) }, 'Delete room')));
     }
-    out.push(h('div', { class: 'hint', 'data-fold': '' }, 'A new room uses its district\'s sky and terrain look with a bare back wall: dress it up in Art layers (Tab). On the world map, drag this room to move it and drag its right or bottom edge (the gold grips) to resize it.'));
+    out.push(h('div', { class: 'hint', 'data-fold': '' }, 'A new room uses its district\'s sky and terrain look, but its back wall behind the tiles starts blank (plain dark) — the district cannot lend its painted wall. Dress it up in Art layers (Tab): place drawings, or cut a piece of a made room\u2019s painted wall. On the world map, drag this room to move it and drag its right or bottom edge (the gold grips) to resize it.'));
   } else {
     out.push(h('div', { class: 'row' }, h('label', {}, 'Id'), h('b', {}, id), data.overrides[id] ? h('span', { class: 'badge' }, 'edited') : ''));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Name'), ROOMS[id] ? ROOMS[id].name : id));
-    if (ROOMS[id] && ROOMS[id].boss) out.push(h('div', { class: 'row' }, h('label', {}, 'Boss'), bossLabel(ROOMS[id].boss), infoTip('Put this boss in a room of your own: open the room, then pick it under Boss.')));
+    if (ROOMS[id] && ROOMS[id].boss) out.push(h('div', { class: 'row' }, h('label', {}, 'Boss'), bossLabel(ROOMS[id].boss), infoTip('Put this boss in a room of your own: open the room, then pick it under Boss fight in this room.')));
     if (trapsOf(id).length) out.push(h('div', { class: 'row' }, h('label', {}, 'Traps'), trapsOf(id).map(t => GAME_TRAPS[t.kind] ? GAME_TRAPS[t.kind].name : t.kind).join(' · '), h('span', { class: 'hint' }, 'part of this shipped room; put traps in a room of your own')));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Size'), `${b.w} x ${b.h} screens (${b.cols} x ${b.rows} tiles)`));
     out.push(buildSoundSection({ roomId: id, def: null }));
@@ -1312,6 +1374,69 @@ function renderDoors() {
   $('#doors').replaceChildren(...out);
 }
 function readingOrder(ch) { const out = []; cur.grid.forEach((row, r) => row.forEach((x, c) => { if (x === ch) out.push([c, r]); })); return out; }
+// Per-placement enemy tuning (ENT-7): one row per painted copy of your own enemies, bound to
+// foeParams[glyph][index] in reading order. Blank means the enemy's own value (shown as the
+// grey placeholder); one undo step per change; Reset returns that copy to the defaults.
+function foeTuningRows(getParams, setParams) {
+  const glyphs = Object.keys(data.foes);
+  if (!glyphs.length || !glyphs.some(ch => readingOrder(ch).length)) return [];
+  const synced = syncFoeParams(getParams(), cur.grid.map(l => l.join('')), glyphs);
+  if (synced.changed) setParams(synced.foeParams);
+  const params = getParams() || {};
+  const out = [];
+  for (const ch of glyphs) {
+    const foe = data.foes[ch];
+    readingOrder(ch).forEach(([c, rr], i) => {
+      const prm = (params[ch] || [])[i] || {};
+      const tuned = prm.hp != null || prm.speed != null || prm.damage != null;
+      const num = (key, label, min, max, step, def) => h('input', {
+        type: 'number', min, max, step, value: prm[key] ?? '', placeholder: String(def),
+        style: 'width:54px' + (prm[key] != null ? ';border-color:var(--gold)' : ''),
+        title: `${label} for this one ${foe.name} (blank = the enemy's own ${def})`,
+        'aria-label': `${foe.name} ${i + 1} ${label.toLowerCase()}`,
+        onchange: e => {
+          const raw = e.target.value.trim();
+          beginHist('tune placed enemy');
+          const curParams = getParams() || {};
+          const list = [...(Array.isArray(curParams[ch]) ? curParams[ch] : [])];
+          while (list.length <= i) list.push({});
+          const next = { ...(list[i] || {}) };
+          if (raw === '') delete next[key];
+          else {
+            const v = step === 1 ? Math.round(Number(raw)) : Number(raw);
+            if (!Number.isFinite(v) || v < min || v > max) {
+              toast(`${label} must be ${min} to ${max} (or blank for the enemy's own ${def}).`, 4000);
+              commitHist(); renderParams(); return;
+            }
+            next[key] = v;
+          }
+          if (!foeParamOk(next)) { commitHist(); renderParams(); return; }
+          list[i] = next;
+          setParams({ ...curParams, [ch]: list });
+          commitHist();
+          setDirty(true); renderParams();
+        },
+      });
+      out.push(h('div', { class: 'item' },
+        h('div', { class: 'hint' }, `${foe.name} ${i + 1} at ${c}, ${rr}${tuned ? ' · tuned for this copy only' : ''}`),
+        h('div', { class: 'row' },
+          h('label', {}, 'Health'), num('hp', 'Health', 1, 999, 1, Math.min(foeHpCap(foe), Math.max(1, Math.round(foe.hp) || 9))),
+          h('label', {}, 'Speed'), num('speed', 'Speed', 0.5, 2, 0.1, foeSpeed(foe)),
+          h('label', {}, 'Damage'), num('damage', 'Damage', 1, 3, 1, foeDamage(foe)),
+          h('button', { class: 'ghost', title: 'Show it on the map', onclick: () => focusTile(c, rr) }, 'Show'),
+          tuned ? h('button', { title: 'Reset this copy to the enemy\u2019s defaults', onclick: () => {
+            beginHist('reset placed enemy tuning');
+            const curParams = getParams() || {};
+            const list = [...(Array.isArray(curParams[ch]) ? curParams[ch] : [])];
+            while (list.length <= i) list.push({});
+            list[i] = {};
+            setParams({ ...curParams, [ch]: list });
+            commitHist(); setDirty(true); renderParams();
+          } }, 'Reset to defaults') : '')));
+    });
+  }
+  return out.length ? [h('div', { class: 'hint', 'data-fold': '' }, 'Your placed enemies: tune one copy without changing the enemy everywhere. Blank means the enemy\u2019s own value (the grey number).'), ...out] : [];
+}
 function renderParams() {
   const id = cur.id, out = [];
   if (data.rooms[id]) {
@@ -1337,6 +1462,7 @@ function renderParams() {
         PIECE_CHOICES[ch].map(o => h('option', { value: o.id, selected: o.id === r.params[ch][i] }, o.label))),
       h('button', { class: 'ghost', title: 'Show it on the map', onclick: () => focusTile(c, rr) }, 'Show'))));
     if (['g', 'm', 'k'].some(ch => readingOrder(ch).length)) out.push(h('div', { class: 'hint' }, 'A gun, a module or the Hook is picked up once per save: a player who already has it finds nothing there.'));
+    out.push(...foeTuningRows(() => r.foeParams, v => { r.foeParams = v; }));
   } else {
     const params = (ROOMS[id] && ROOMS[id].params) || {};
     for (const ch of PARAM_GLYPHS) {
@@ -1345,6 +1471,7 @@ function renderParams() {
       const ok = n === want;
       out.push(h('div', { class: ok ? 'hint' : 'msg' }, h('span', { class: ok ? '' : 'warn' }, `${GLYPHS[ch].name}: ${n} on the map, ${want} described${ok ? '' : ' — they must match; extra ones get no settings'}`)));
     }
+    out.push(...foeTuningRows(() => (data.overrides[id] || {}).foeParams, v => { data.overrides[id] = { ...(data.overrides[id] || {}), foeParams: v }; }));
     if (!out.length) out.push(h('div', { class: 'hint' }, 'Nothing here needs settings.'));
   }
   $('#params').replaceChildren(...out);
@@ -1637,6 +1764,7 @@ function newRoomDialog() {
     h('div', { class: 'row' }, h('label', {}, 'Width'), w, infoTip('screens (30 tiles each)')),
     h('div', { class: 'row' }, h('label', {}, 'Height'), hh, infoTip('screens (17 tiles each)')),
     h('div', { class: 'row' }, h('label', {}, 'Size'), h('div', { class: 'size-preview' }, sizeBoxes, h('span', {}, sizeText), h('span', { class: 'hint' }, 'one box = one screen'))),
+    h('p', { class: 'hint' }, 'The back wall behind your tiles starts blank (plain dark) in every new room — the district pictured above lends its sky, terrain mood and sound only, not its painted wall. To dress the wall: open Art layers (Tab) in the new room, place your drawings there, or cut a piece of a made room\u2019s painted wall (Reuse the game\u2019s art).'),
     h('p', { class: 'hint' }, 'Next you click a free spot on the world map. The ghost there shows whether it fits and which doors will be made to the rooms it touches.'),
     h('div', { class: 'row' }, h('button', { class: 'primary', onclick: confirm }, 'Place on the map'), h('button', { onclick: () => dlg.close() }, 'Cancel')));
   dlg.showModal();
@@ -2048,6 +2176,7 @@ function replaceWork(d) {
   for (const k of Object.keys(open)) delete open[k];
   roomHist.clear();
   setDirty(true);
+  writeDraft(); // the replaced work is the draft now, not the pre-replace one
   openRoom(cur.id in RECTS || data.rooms[cur.id] ? cur.id : shippedIds()[0]);
   toast('Imported. Validate, then Save.');
 }
@@ -2219,7 +2348,17 @@ function gameLightPlate(ga, w, hh) {
   }
   return ga.light;
 }
-function itemImage(it) { return it.effect ? effectCanvas(it) : artCanvas(it.art); }
+// The picture's frame right now, through the runtime's own scenery frame choice (ART-14):
+// the editor preview animates exactly as the game draws it (idle run, item fps honoured).
+function itemImage(it) {
+  if (it.effect) return effectCanvas(it);
+  const spr = data.sprites[it.art];
+  return artCanvas(it.art, spr ? sceneryFrameIndex(spr, performance.now() / 1000, it.fps) : 0);
+}
+function artAnimated() {
+  return items().some(it => !it.effect && data.sprites[it.art] && Array.isArray(data.sprites[it.art].frames) && data.sprites[it.art].frames.length > 1);
+}
+let artAnimT = 0;
 function itemLabel(it) { return it.effect ? EFFECTS[it.effect]?.label || it.effect : it.art; }
 let previewPoint;
 function drawArt(g) {
@@ -2709,7 +2848,7 @@ function renderArt() {
   // the drawings to place
   const names = Object.keys(data.sprites).sort();
   $('#artList').replaceChildren(...(names.length ? names.map(n => {
-    const c = h('canvas', { width: 24, height: 24 }), img = artCanvas(n), cg = c.getContext('2d');
+    const c = h('canvas', { width: 24, height: 24 }), img = artCanvas(n, thumbFrameIndex(data.sprites[n])), cg = c.getContext('2d');
     if (img) { const k = Math.min(24 / img.width, 24 / img.height, 3); cg.imageSmoothingEnabled = false; cg.drawImage(img, (24 - img.width * k) / 2, (24 - img.height * k) / 2, img.width * k, img.height * k); }
     return h('div', { class: 'brush' + (n === artPick ? ' on' : ''), title: `${n} (${img ? `${img.width} x ${img.height}` : '?'})`, onclick: () => { effectPick = null; artPick = artPick === n ? null : n; renderArt(); } }, c, h('span', {}, n));
   }) : [h('div', { class: 'hint' }, 'No drawings yet: make some in the ', h('a', { href: '../art/' }, 'Art editor'), ', Save there, then ↻.')]));
@@ -2866,6 +3005,7 @@ async function boot() {
   [data, SPR] = await Promise.all([loadData(), loadGameSprites()]);
   saver = roomSaver(() => data);
   savedSnapshot = roomSnapshot();
+  const adoptedDraft = adoptDraft(); // unsaved work kept across a reload (RUX-7), when still current
   for (const id of Object.keys(data.rooms)) if (MAPS[id]) savedNew.add(id);
   initPlayData({ roomId: () => cur && cur.id, tileAt: (c, r) => (cur && cur.grid[r] ? cur.grid[r][c] : undefined), redraw: () => { draw(); drawMap(); }, openRoom: id => openRoom(id) }); // play data overlay (editor/rooms/play-data.js)
   buildTools();
@@ -2933,9 +3073,9 @@ async function boot() {
   for (const b of ['#validate', '#save', '#play']) $(b).disabled = !up;
   const want = /room=([ABC]\d{1,2})/.exec(location.hash);
   const wantTile = /tile=(\d+),(\d+)/.exec(location.hash); // e.g. from the Text editor: centre this tile
-  const wantArt = /mode=art/.test(location.hash);
+  const wantArt = /mode=art/.test(location.hash) || (adoptedDraft && adoptedDraft.mode === 'art');
   const asked = location.hash; // opening the room rewrites the address: read what was asked for first
-  setDirty(false);
+  setDirty(!!adoptedDraft);
   if (up) auto = autoSaver(() => save(true)); else $('#autosave').closest('label').hidden = true;
   liveChecks = createLiveChecks({
     chip: $('#liveChip'), stage: $('#stage'), canvas: cv, delay: 1500,
@@ -2954,7 +3094,7 @@ async function boot() {
   liveChecks.start();
   resize();
   const known = id => !!id && !!(RECTS[id] || data.rooms[id]);
-  openRoom(want && known(want[1]) ? want[1] : known(lastRoom()) ? lastRoom() : 'A1');
+  openRoom(adoptedDraft && known(adoptedDraft.curId) ? adoptedDraft.curId : want && known(want[1]) ? want[1] : known(lastRoom()) ? lastRoom() : 'A1');
   maybeStartTour();
   updateProgressChip();
   setBrush('#');
@@ -2987,11 +3127,11 @@ function askedFor(hash) {
   if (k) {
     if (!GAME_BOSSES.includes(k[1])) toast('That is not one of the game\'s bosses.');
     else if (!cur.isNew) {
-      // A game room keeps its own boss: make a room for this one (or open one of yours and pick it under Room › Boss).
+      // A game room keeps its own boss: make a room for this one (or open one of yours and pick it under Boss fight in this room).
       bossForNewRoom = k[1];
       newRoomDialog();
       const dlg = $('#dlg');
-      dlg.querySelector('h3').after(h('p', { class: 'hint boss-for', 'data-icon': 'crown' }, `This room is for ${bossLabel(k[1])}. Pick its look, then click a free spot on the map. (To put it in a room you already made, open that room and pick it under Room › Boss.)`));
+      dlg.querySelector('h3').after(h('p', { class: 'hint boss-for', 'data-icon': 'crown' }, `This room is for ${bossLabel(k[1])}. Pick its look, then click a free spot on the map. (To put it in a room you already made, open that room and pick it under Boss fight in this room.)`));
       dlg.addEventListener('close', () => { if (!placing) bossForNewRoom = null; }, { once: true });
     }
     else setRoomBoss(k[1]);
