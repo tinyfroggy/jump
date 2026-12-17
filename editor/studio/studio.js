@@ -36,6 +36,29 @@ function send(f, msg) {
   f.el.contentWindow.postMessage(msg, location.origin);
 }
 
+// First-visit cards for the workspaces the Room tour does not cover (BEG-15): shown once per
+// view, dismissible, above the page (never over its controls). The Room editor keeps its own
+// guided tour (editor/rooms/tour.js); these are the 3-step equivalent for a first look around.
+const FIRST_VISIT = {
+  art: { key: 'jump-studio:first-art', text: 'First time in Art? Draw with the pencil, pick a colour on the left, and use Frames (bottom) to make it move. “New drawing” (top) starts blank — Save puts your drawing in the game.' },
+  hero: { key: 'jump-studio:first-hero', text: 'First time at the hero? Every pose of the player is on this page. Pick a pose, redraw it, and Save — the new look appears everywhere in the game.' },
+  enemies: { key: 'jump-studio:first-enemies', text: 'First time making an enemy? Pick its drawing, choose how it moves (the picture cards), set its name and toughness, then Save. Paint it into any room with its number key.' },
+  library: { key: 'jump-studio:first-library', text: 'First time in the Library? Everything in the game and everything you made is here. Pick a thing and the panel on the right says what it is, where it is used, and how to place it in your room.' },
+};
+function maybeFirstVisit(viewId) {
+  const bar = $('#firstVisit'), fv = FIRST_VISIT[viewId];
+  if (!fv) { bar.hidden = true; return; }
+  let seen = true;
+  try { seen = localStorage.getItem(fv.key) === 'done'; } catch { seen = true; }
+  if (seen) { bar.hidden = true; return; }
+  $('#firstVisitText').textContent = fv.text;
+  bar.hidden = false;
+  $('#firstVisitDismiss').onclick = () => {
+    try { localStorage.setItem(fv.key, 'done'); } catch { /* private window */ }
+    bar.hidden = true;
+  };
+}
+
 function showView(id, inner = '', { press = null, push = true } = {}) {
   const v = viewById(id) || VIEWS[0];
   const want = inner || v.hash || '';
@@ -54,6 +77,7 @@ function showView(id, inner = '', { press = null, push = true } = {}) {
   current = v.id;
   lastViewOf[v.workspace] = v.id;
   renderChrome();
+  maybeFirstVisit(v.id);
   const hash = studioHash(v.id, want && want !== v.hash ? want : (f.page === v.page && !v.hash ? f.hash : ''));
   if (location.hash !== hash) history[push ? 'pushState' : 'replaceState'](null, '', hash);
   document.title = `${v.workspace === 'home' ? 'JUMP Studio' : `${titleOf(v)} · JUMP Studio`}`;

@@ -6,7 +6,9 @@
 
 export const TOUR_KEY = 'jump-editor:tour';
 export const TOUR_STEPS = [
-  { selector: '#brushes .brush', title: 'Pick a brush', text: 'Choose what to paint: rock, planks, spikes, enemies, items, or your own drawings. Number keys 1 to 7 pick the first ones.' },
+  // Step 1 highlights the Rock brush itself (data-ch="#"), not the first brush in the list
+  // (Air): the text talks about painting rock, so the outline must sit on rock (BEG-15).
+  { selector: '#brushes .brush[data-ch="#"]', title: 'Pick a brush', text: 'Choose what to paint: rock (highlighted here), planks, spikes, enemies, items, or your own drawings. Number keys 1 to 7 pick the first ones.' },
   { selector: '#view', title: 'Paint on the room', text: 'Click and drag on the room to paint. Right-drag erases. Alt-click picks up the tile under your mouse.' },
   { selector: '#map', title: 'The world map', text: 'This is the whole world. Click a room here to open it. New rooms are placed here too.' },
   { selector: '#new', title: 'New room', text: 'Make a brand new room here, then click a free spot next to a room on the world map.' },
@@ -46,21 +48,40 @@ function targetRect() {
   return el ? { el, rect: el.getBoundingClientRect() } : null;
 }
 
+// Where the bubble goes: on screen, and (whenever the window allows) not over the thing it
+// points at (BEG-15). Pure so tests can check every placement: candidates hug the target on
+// four sides plus the four viewport corners; the winner is the least overlap with the target
+// (ties keep candidate order), always clamped inside the window.
+export function bubbleSpot(bw, bh, rect, vw, vh, pad = 12) {
+  const clampX = x => Math.max(8, Math.min(Math.max(8, vw - bw - 8), x));
+  const clampY = y => Math.max(8, Math.min(Math.max(8, vh - bh - 8), y));
+  const overlap = (x, y) => {
+    const ox = Math.max(0, Math.min(x + bw, rect.right + 4) - Math.max(x, rect.left - 4));
+    const oy = Math.max(0, Math.min(y + bh, rect.bottom + 4) - Math.max(y, rect.top - 4));
+    return ox * oy;
+  };
+  const candidates = [
+    [rect.left, rect.bottom + pad], [rect.left, rect.top - bh - pad],
+    [rect.right + pad, rect.top], [rect.left - bw - pad, rect.top],
+    [8, 8], [vw - bw - 8, 8], [8, vh - bh - 8], [vw - bw - 8, vh - bh - 8],
+    [rect.right - bw, rect.bottom + pad], [rect.right - bw, rect.top - bh - pad],
+  ].map(([x, y]) => [clampX(x), clampY(y)]);
+  let best = candidates[0], bestOverlap = Infinity;
+  for (const [x, y] of candidates) {
+    const o = overlap(x, y);
+    if (o < bestOverlap) { bestOverlap = o; best = [x, y]; if (o === 0) break; }
+  }
+  return { x: best[0], y: best[1], overlap: bestOverlap };
+}
+
 function placeBubble() {
   if (!tourEl) return;
   const found = targetRect();
   document.querySelectorAll('.tour-target').forEach(e => e.classList.remove('tour-target'));
   if (!found) return;
   found.el.classList.add('tour-target');
-  const bw = tourEl.offsetWidth || 300, bh = tourEl.offsetHeight || 160, r = found.rect, pad = 12;
-  const clampX = x => Math.max(8, Math.min(innerWidth - bw - 8, x));
-  const clampY = y => Math.max(8, Math.min(innerHeight - bh - 8, y));
-  const spots = [
-    [r.left, r.bottom + pad], [r.left, r.top - bh - pad],
-    [r.right + pad, r.top], [r.left - bw - pad, r.top],
-  ].map(([x, y]) => [clampX(x), clampY(y)]);
-  // first spot (kept on screen) that does not cover the thing it points at
-  const [x, y] = spots.find(([sx, sy]) => sx + bw <= r.left - 4 || sx >= r.right + 4 || sy + bh <= r.top - 4 || sy >= r.bottom + 4) || spots[0];
+  const bw = tourEl.offsetWidth || 300, bh = tourEl.offsetHeight || 160;
+  const { x, y } = bubbleSpot(bw, bh, found.rect, innerWidth, innerHeight);
   tourEl.style.left = `${x}px`; tourEl.style.top = `${y}px`;
 }
 

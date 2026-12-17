@@ -22,7 +22,11 @@ body.studio { display: grid; grid-template-columns: 76px 1fr; grid-template-rows
 .rail-btn > svg.ic + span { display: block; }
 
 /* --- the deck: top bar and frames -------------------------------------------------------------- */
-.deck { display: grid; grid-template-rows: auto 1fr; min-width: 0; min-height: 0; }
+.deck { display: grid; grid-template-rows: auto auto 1fr; min-width: 0; min-height: 0; }
+.firstvisit { display: flex; align-items: center; gap: 12px; padding: 7px 14px; background: var(--sel); border-bottom: 1px solid #ffca4240; color: var(--milk); font-size: 12.5px; }
+.firstvisit[hidden] { display: none; }
+.firstvisit span { flex: 1; min-width: 0; }
+.firstvisit button { flex: none; }
 .topbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 440px) minmax(0, 1fr); align-items: center; gap: 12px; padding: 0 12px; height: 50px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .crumbs { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .crumb-ws { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; color: var(--text); white-space: nowrap; }
