@@ -219,27 +219,63 @@ export function fitDenseRects(mask, W, H, MAXK = MAX_RECTS, MIN_DENSITY = DENSE_
   return fitDenseParts(mask, W, H, MAXK, MIN_DENSITY).rects;
 }
 
-// Attack shapes are the clipped dense prefix only (never the completion rects). Clipping a dense
-// rect at the core/trailing-cloth boundary can leave it above the 3% transparent ceiling (the
-// round-3 data had six such attack rects); for those, split it into opaque-only row runs inside the
-// clipped rect: every opaque cell the round-3 attack rect covered stays covered, no transparent
-// cell is added, every attack rect is <= 3% transparent and the union area is no larger.
+// Opaque-only cover of one attack rectangle: every cell inside r must stay on drawn pixels (no
+// transparent corner reaches the hero). Row runs of opaque cells are merged greedily whenever
+// their bounding box is fully opaque, so near-solid rects become a few boxes. The cover keeps
+// every opaque cell the raw attack rect covered; its area is no larger and every rect is 0%
+// transparent (well inside the 3% ceiling).
+function opaqueAttackCover(r, mask, W, H) {
+  const w = r.w, h = r.h;
+  const P = new Int32Array((w + 1) * (h + 1));
+  for (let y = 0; y < h; y++) {
+    let row = 0;
+    for (let x = 0; x < w; x++) {
+      row += mask[(r.y + y) * W + (r.x + x)] ? 1 : 0;
+      P[(y + 1) * (w + 1) + x + 1] = P[y * (w + 1) + x + 1] + row;
+    }
+  }
+  const sum = (x0, y0, x1, y1) => P[(y1 + 1) * (w + 1) + x1 + 1] - P[y0 * (w + 1) + x1 + 1] - P[(y1 + 1) * (w + 1) + x0] + P[y0 * (w + 1) + x0];
+  let rects = [];
+  for (let y = 0; y < h; y++) {
+    let x = 0;
+    while (x < w) {
+      if (!mask[(r.y + y) * W + (r.x + x)]) { x++; continue; }
+      let x1 = x;
+      while (x1 + 1 < w && mask[(r.y + y) * W + (r.x + x1 + 1)]) x1++;
+      rects.push({ x, y, w: x1 - x + 1, h: 1 });
+      x = x1 + 1;
+    }
+  }
+  let changed = true;
+  while (changed && rects.length > 1) {
+    changed = false;
+    let best = null;
+    for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) {
+      const a = rects[i], b = rects[j];
+      const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x + a.w, b.x + b.w);
+      const y0 = Math.min(a.y, b.y), y1 = Math.max(a.y + a.h, b.y + b.h);
+      const area = (x1 - x0) * (y1 - y0);
+      if (sum(x0, y0, x1 - 1, y1 - 1) !== area) continue;
+      const sc = -area;
+      if (!best || sc > best.sc) best = { sc, i, j, u: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } };
+    }
+    if (best) { rects.splice(best.j, 1); rects.splice(best.i, 1, best.u); changed = true; }
+  }
+  return rects.map(q => ({ x: q.x + r.x, y: q.y + r.y, w: q.w, h: q.h }));
+}
+
+// Attack shapes are the clipped dense prefix only (never the completion rects). Every attack rect
+// is kept at or below the 3% transparent ceiling; crucially no attack rect contains transparent
+// cells at all (old round-3 rows had up to 3% transparent corners, and a contact hit could land on
+// just such a transparent cell). A semi-transparent rect is replaced by an opaque-only cover of
+// the same opaque pixels: opaque coverage equals the round-3 attack shapes, area is no larger.
 function normalizeAttackRects(rects, mask, W, H) {
   const out = [];
   for (const r of rects) {
     let area = r.w * r.h, op = 0;
     for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (mask[y * W + x]) op++;
-    if (100 * op >= DENSE_MIN_PCT * area) { out.push({ x: r.x, y: r.y, w: r.w, h: r.h }); continue; }
-    for (let y = r.y; y < r.y + r.h; y++) {
-      let x = r.x;
-      while (x < r.x + r.w) {
-        if (!mask[y * W + x]) { x++; continue; }
-        let x1 = x;
-        while (x1 + 1 < r.x + r.w && mask[y * W + x1 + 1]) x1++;
-        out.push({ x, y, w: x1 - x + 1, h: 1 });
-        x = x1 + 1;
-      }
-    }
+    if (op === area) { out.push({ x: r.x, y: r.y, w: r.w, h: r.h }); continue; }
+    out.push(...opaqueAttackCover(r, mask, W, H));
   }
   return out;
 }

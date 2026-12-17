@@ -229,6 +229,7 @@ test('art sheets: enemy attack boxes use the dense prefix only and stay on drawn
           assert.ok(op > 0, `${id}.${state}[${i}]: attack rect ${JSON.stringify(r)} is on transparent pixels only`);
           const tp = (area - op) / area;
           assert.ok(tp <= MAX_TRANSPARENT + 1e-9, `${id}.${state}[${i}]: attack rect ${JSON.stringify(r)} has ${(tp * 100).toFixed(1)}% transparent cells (max ${(MAX_TRANSPARENT * 100).toFixed(0)}%)`);
+          assert.equal(op, area, `${id}.${state}[${i}]: attack rect ${JSON.stringify(r)} covers drawn pixels only (${op}/${area} opaque)`);
           atkArea += area; atkOpaque += op;
         }
         // Opaque pixels covered by the attack boxes must equal the opaque pixels the clipped
