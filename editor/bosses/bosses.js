@@ -14,6 +14,8 @@ import { sanitizeFight, createFightState, stepFight, fightNow } from '../../js/w
 import { RoomLevel } from '../../js/chapter/room-level.js';
 import { enemyKindDef } from '../../js/entities/enemy.js';
 import { foeDrawFrame } from '../../js/works/custom/art-anim.js';
+import { MAPS } from '../../js/works/room-maps.js';
+import { foeTier, foeHpCap, nextFreeGlyph, FOE_GLYPH_POOL, normalizeFoe, foeToSave, foePlacement, deleteFoeWithErase, duplicateFoe } from '../shared/foe-core.js';
 import { updateHostiles } from '../../js/entities/hostile.js';
 import '../../js/chapter/enemies.js'; // registers the base kinds, for their sizes in the preview
 
@@ -32,7 +34,7 @@ let selGlyph = null, draft = null; // draft: the fight being edited, or null (us
 let selPhase = 0, previewPhase = 0, playing = true, dirty = false, saving = false;
 let auto = null, preview = null, dragMove = null, lastNow = '';
 
-const bossGlyphs = () => Object.keys(data.foes || {}).filter(g => data.foes[g] && data.foes[g].boss).sort();
+const bossGlyphs = () => Object.keys(data.foes || {}).filter(g => data.foes[g] && foeTier(data.foes[g]) !== 'enemy').sort();
 const foe = () => (selGlyph && data.foes[selGlyph]) || null;
 const airOf = f => !!(f.air ?? AIR_BASES.has(f.base));
 const workFight = () => draft || (foe() && foe().fight) || starterFight();
@@ -113,7 +115,7 @@ function renderList() {
     const card = h('button', { class: 'boss-card item' + (gl === selGlyph ? ' on' : ''), 'data-icon': 'skull', title: `${f.name || 'Boss'} — open this boss`, onclick: () => selectBoss(gl) },
       thumbCanvas(f),
       h('span', {}, h('span', { class: 'nm' }, f.name || 'Boss'), h('br'),
-        h('span', { class: 'sub' }, `#${gl} · ${f.hp} health · ${f.size || 1}× big${nph ? ` · ${nph} phase${nph > 1 ? 's' : ''}` : ' · no fight yet'}`)));
+        h('span', { class: 'sub' }, `${foeTier(f) === 'mini' ? 'Mini-boss' : 'Boss'} · glyph ${gl} · ${f.hp} health · ${f.size || 1}× big${foeTier(f) === 'boss' ? (nph ? ` · ${nph} phase${nph > 1 ? 's' : ''}` : ' · no fight yet') : ''}`)));
     return card;
   }));
 }
@@ -146,13 +148,48 @@ function renderSettings() {
   const box = $('#settings'), f = foe();
   if (!f) { box.replaceChildren(h('div', { class: 'hint' }, 'Pick New boss above (or make a boss in the Art editor first).')); return; }
   const touched = () => { markDirty(); renderList(); resetPreview(); };
-  const nm = h('input', { value: f.name || '', style: 'width:118px', onchange: () => { f.name = nm.value.trim() || 'Boss'; renderList(); } });
+  const nm = h('input', { value: f.name || '', style: 'width:118px', onchange: () => { f.name = nm.value.trim() || 'Boss'; touched(); } }); // ENT-5: a rename is an edit, like every sibling control
   const sprNames = Object.keys(data.sprites || {}).sort();
   const sprSel = h('select', { onchange: () => { f.sprite = sprSel.value; touched(); } },
     sprNames.length ? '' : h('option', { value: '' }, '(no drawings yet)'),
     ...sprNames.map(n => h('option', { value: n, selected: f.sprite === n ? '' : false, title: n }, n)));
   if (!sprNames.includes(f.sprite)) sprSel.value = f.sprite || '';
-  const hp = h('input', { type: 'number', min: 1, max: 999, value: f.hp || 60, onchange: () => { f.hp = Math.max(1, Math.min(999, Math.round(+hp.value) || 60)); hp.value = f.hp; touched(); } });
+  const tier = foeTier(f), cap = foeHpCap(f);
+  const hp = h('input', { type: 'number', min: 1, max: cap, value: f.hp || 60, onchange: () => { f.hp = Math.max(1, Math.min(cap, Math.round(+hp.value) || 60)); hp.value = f.hp; touched(); } });
+  // Tier (ENT-8): Enemy / Mini-boss / Boss. Switching never destroys the fight plan (ENT-2) —
+  // it stays dormant until the tier is Boss again. A mini-boss may keep a heart-piece reward.
+  const tierSel = h('select', { onchange: () => {
+      const t = tierSel.value;
+      const saved = foeToSave(f, { ...normalizeFoe(f), tier: t, boss: t !== 'enemy', hp: Math.min(f.hp || 60, foeHpCap({ tier: t })) });
+      data.foes[selGlyph] = saved;
+      if (t === 'enemy') { draft = null; selGlyph = bossGlyphs()[0] || null; toast('Now a plain enemy: its fight plan is kept but unused (make it a Boss again any time to wake it). Find it in the Enemies editor.'); }
+      else if (t === 'mini') toast('Now a mini-boss: health bar' + (saved.fight ? ', fight plan kept but unused' : '') + '.');
+      else toast('Now a boss' + (saved.fight ? ' — its kept fight plan is back.' : '. Add moves below the preview.'));
+      touched(); renderSettings(); renderPhases(); renderPhasePick();
+    } },
+    [['enemy', 'Enemy (no bar)'], ['mini', 'Mini-boss (bar + reward)'], ['boss', 'Boss (bar + fight)']].map(([v, l]) => h('option', { value: v, selected: tier === v ? '' : false }, l)));
+  const rewardSel = tier === 'mini' ? h('select', { onchange: () => { f.reward = rewardSel.value === 'vessel' ? 'vessel' : undefined; if (!f.reward) delete f.reward; touched(); } },
+    h('option', { value: '', selected: !f.reward ? '' : false }, 'No reward'),
+    h('option', { value: 'vessel', selected: f.reward === 'vessel' ? '' : false }, 'Heart piece where it falls')) : null;
+  // Number (renumber, ENT-14): refused while rooms place the old glyph, exactly as in Enemies.
+  const numSel = h('select', { onchange: () => {
+      const next = numSel.value;
+      if (!next || next === selGlyph) return;
+      const where = foePlacement(data, selGlyph, MAPS);
+      if (where.length) { toast(`Glyph ${selGlyph} is placed in ${where.join(', ')}: erase it there first, then change its number.`, 5000); renderSettings(); return; }
+      data.foes[next] = data.foes[selGlyph]; delete data.foes[selGlyph];
+      const old = selGlyph; selGlyph = next;
+      location.hash = `boss=${encodeURIComponent(next)}`;
+      touched(); renderSettings();
+      toast(`Its glyph is now ${next} (was ${old}).`);
+    } }, [...FOE_GLYPH_POOL].filter(g => g === selGlyph || !data.foes[g]).map(g => h('option', { value: g, selected: g === selGlyph ? '' : false }, g)));
+  const placed = foePlacement(data, selGlyph, MAPS);
+  const placedLine = placed.length
+    ? h('div', { class: 'row' }, h('label', {}, 'Placed in'), ...placed.slice(0, 6).map(id => h('a', { class: 'chip', href: `../rooms/#room=${id}`, title: `Open ${id} in the Room editor` }, id)), placed.length > 6 ? h('span', { class: 'hint' }, `+${placed.length - 6} more`) : '')
+    : h('div', { class: 'hint' }, 'Not placed in any room yet: paint glyph ' + selGlyph + ' in the Room editor.');
+  const fightRow = f.fight
+    ? h('div', { class: 'row' }, h('button', { class: 'danger', 'data-icon': 'trash', title: 'Remove the fight plan for good (this is the only way a fight plan is deleted)', onclick: () => { if (confirm('Remove its fight plan for good? The boss keeps its body style, as before. This cannot be undone.')) { delete f.fight; draft = null; touched(); renderSettings(); renderPhases(); } } }, 'Remove fight plan'))
+    : '';
   const size = h('select', { onchange: () => { f.size = +size.value; touched(); } },
     [1, 2, 3, 4].map(n => h('option', { value: n, selected: (f.size || 1) === n ? '' : false }, n === 1 ? '1 — small' : n === 4 ? '4 — huge' : `${n}`)));
   const body = h('select', { onchange: () => { f.base = body.value; f.air = AIR_BASES.has(f.base); touched(); renderSettings(); } },
@@ -161,34 +198,54 @@ function renderSettings() {
   fly.checked = airOf(f);
   box.replaceChildren(
     h('div', { class: 'row' }, h('label', {}, 'Name'), nm, infoTip('shows on the boss health bar')),
+    h('div', { class: 'row' }, h('label', {}, 'Kind'), tierSel, infoTip('Enemy: no bar. Mini-boss: bar, optional reward. Boss: bar and a fight plan. Switching kind never loses a fight plan.')),
+    rewardSel ? h('div', { class: 'row' }, h('label', {}, 'Reward'), rewardSel, infoTip('a heart piece appears where this mini-boss falls')) : '',
+    h('div', { class: 'row' }, h('label', {}, 'Number'), numSel, infoTip('the glyph used to place it in rooms; changing it is refused while rooms use the old glyph')),
+    placedLine,
     h('div', { class: 'row' }, h('label', {}, 'Drawing'), sprSel, infoTip('boss drawings are about 48 × 40 (Art editor, New → Boss)')),
-    h('div', { class: 'row' }, h('label', {}, 'Health'), hp, infoTip('a sword hit does 1; a boss is usually 40 to 150')),
+    h('div', { class: 'row' }, h('label', {}, 'Health'), hp, infoTip(`a sword hit does 1; a boss is usually 40 to 150 (up to ${cap} as a ${tier})`)),
     h('div', { class: 'row' }, h('label', {}, 'Size'), size, infoTip('how big it is drawn and its hit box')),
     h('div', { class: 'row' }, h('label', {}, 'Body'), body, infoTip(BEHAVIOURS[f.base] || ''), ),
     h('div', { class: 'row' }, h('label', { class: 'tog' }, fly, 'Flying'), infoTip('tick if it should hover in the air instead of walking')),
-    h('div', { class: 'row' }, h('button', { class: 'danger', 'data-icon': 'trash', title: 'Delete this boss', onclick: confirmDelete }, 'Delete boss')),
+    fightRow,
+    h('div', { class: 'row' },
+      h('button', { 'data-icon': 'copy', title: 'Make a copy with a new glyph (same drawing and fight)', onclick: () => {
+        const r = duplicateFoe(data.foes, selGlyph);
+        if (!r) return toast(`All ${FOE_GLYPH_POOL.length} glyphs are in use: delete one first.`);
+        data.foes[r.glyph] = r.foe; commitDraft(); selGlyph = r.glyph; draft = null;
+        markDirty(); renderList(); renderSettings(); renderPhases(); renderPhasePick(); resetPreview();
+        toast(`“${r.foe.name}” made as glyph ${r.glyph}.`);
+      } }, 'Duplicate'),
+      h('button', { class: 'danger', 'data-icon': 'trash', title: 'Delete this boss', onclick: confirmDelete }, 'Delete boss')),
   );
 }
+// Deleting (ENT-3): the shared guard (editor/shared/foe-core.js). A placed boss's glyph left
+// painted in a room with no definition blocks EVERY save, so the only destructive path erases
+// it from those rooms in the same step — and says exactly that first.
 function confirmDelete() {
   const f = foe(); if (!f) return;
-  const dlg = $('#dlg');
-  dlg.replaceChildren(h('h3', {}, 'Delete this boss?'),
-    h('p', {}, `“${f.name || 'Boss'}” (number ${selGlyph}) will be gone. Rooms that use its number will lose it — paint something else there. This cannot be undone.`),
+  const dlg = $('#dlg'), gone0 = selGlyph, where = foePlacement(data, gone0, MAPS);
+  const kidRows = where.length
+    ? [h('p', {}, `“${f.name || 'Boss'}” (glyph ${gone0}) is placed in: ${where.join(', ')}. Deleting it alone would break those rooms — every save would fail until the glyph is hunted down.`),
+       h('p', { class: 'hint' }, 'Erase it from those rooms and delete it in one step (the rooms keep everything else), or erase it there yourself in the Room editor first.')]
+    : [h('p', {}, `“${f.name || 'Boss'}” (glyph ${gone0}) is not placed in any room. It will be gone. This cannot be undone.`)];
+  dlg.replaceChildren(h('h3', {}, 'Delete this boss?'), ...kidRows,
     h('div', { class: 'row' },
       h('button', { class: 'danger', onclick: () => {
         dlg.close();
-        delete data.foes[selGlyph]; draft = null;
+        if (where.length) deleteFoeWithErase(data, gone0, MAPS); else delete data.foes[gone0];
+        draft = null;
         selGlyph = bossGlyphs()[0] || null; selPhase = 0; previewPhase = 0;
+        etrack('delete_boss', { glyph: gone0, erased: where.join(',') || undefined });
         markDirty(); renderList(); renderSettings(); renderPhases(); renderPhasePick(); resetPreview();
-        toast('Boss deleted.');
-      } }, 'Delete boss'),
+        toast(where.length ? `Boss deleted, and erased from ${where.join(', ')}.` : 'Boss deleted.');
+      } }, where.length ? `Erase from ${where.join(', ')} and delete` : 'Delete boss'),
       h('button', { onclick: () => dlg.close() }, 'Keep it')));
   dlg.showModal();
 }
 function newBoss() {
-  const used = new Set(Object.keys(data.foes || {}));
-  const gl = [...'123456789'].find(d => !used.has(d));
-  if (!gl) return toast('All nine boss/enemy numbers (1-9) are in use.');
+  const gl = nextFreeGlyph(data.foes || {});
+  if (!gl) return toast(`All ${FOE_GLYPH_POOL.length} boss/enemy glyphs (${FOE_GLYPH_POOL}) are in use: delete one first.`);
   const sprNames = Object.keys(data.sprites || {}).sort();
   const pick = sprNames.find(n => (data.sprites[n] || {}).kind === 'boss') || sprNames[0];
   commitDraft();
@@ -197,7 +254,7 @@ function newBoss() {
     msg.replaceChildren(h('span', {}, 'Draw a boss picture first: open the '), h('a', { href: '../art/' }, 'Art editor'), ', New → Boss, draw it, Save — then come back and click New boss.');
     return toast('Draw a boss picture in the Art editor first.');
   }
-  data.foes[gl] = { name: 'New boss', base: 'charger', hp: 80, sprite: pick, size: 2, boss: true, air: false, fight: starterFight() };
+  data.foes[gl] = { name: 'New boss', base: 'charger', hp: 80, sprite: pick, size: 2, boss: true, tier: 'boss', air: false, fight: starterFight() };
   selGlyph = gl; draft = null; selPhase = 0; previewPhase = 0;
   markDirty(); renderList(); renderSettings(); renderPhases(); renderPhasePick(); resetPreview();
   etrack('new_boss', { glyph: gl });
@@ -249,8 +306,15 @@ function addMove(id) {
 
 function renderPhases() {
   const box = $('#phases'), f = foe();
-  $('#addPhase').disabled = !f || workFight().phases.length >= BOSS_FIGHT_LIMITS.maxPhases;
+  $('#addPhase').disabled = !f || foeTier(f) !== 'boss' || workFight().phases.length >= BOSS_FIGHT_LIMITS.maxPhases;
   if (!f) { box.replaceChildren(h('div', { class: 'hint' }, 'Pick a boss on the left.')); return; }
+  if (foeTier(f) !== 'boss') {
+    box.replaceChildren(h('div', { class: 'hint' },
+      foeTier(f) === 'mini'
+        ? `“${f.name || 'Mini-boss'}” is a mini-boss: it gets the health bar${f.reward === 'vessel' ? ' and keeps a heart piece' : ''}, but no fight plan runs.${f.fight ? ' It has a kept fight plan from when it was a boss — make it a Boss (Kind, left) to use it again.' : ' Make it a Boss to design a fight.'}`
+        : 'This is a plain enemy now; its fight plan is kept but unused. Make it a Boss to design a fight.'));
+    return;
+  }
   const plan = workFight();
   selPhase = Math.min(selPhase, plan.phases.length - 1);
   box.replaceChildren(...plan.phases.map((ph, i) => {
@@ -343,7 +407,10 @@ function resetPreview() {
   const f = foe();
   preview = null;
   if (!f) { drawEmpty(); return; }
-  const plan = sanitizeFight(workFight()) || sanitizeFight(starterFight());
+  // A mini-boss preview stands still (no fight runs for a mini); a boss runs its real plan.
+  const plan = foeTier(f) === 'boss'
+    ? (sanitizeFight(workFight()) || sanitizeFight(starterFight()))
+    : sanitizeFight({ phases: [{ from: 1, moves: [{ move: 'wait', wait: 1 }] }] });
   const base = enemyKindDef(f.base);
   const [bw, bh] = (base && [base.w, base.h]) || BASE_DIMS[f.base] || [14, 12];
   const size = Math.max(1, Math.min(4, Math.round(f.size) || 1));
@@ -550,6 +617,19 @@ async function boot() {
   $('#export').onclick = () => download('jump-editor-data.json', JSON.stringify(data, null, 2));
   $('#help').onclick = help;
   $('#playBtn').onclick = () => { playing = !playing; $('#playBtn').textContent = playing ? 'Pause' : 'Play'; };
+  // Move the preview hero (ENT-12): click the arena to step there, or use the arrow keys.
+  $('#arena').addEventListener('click', ev => {
+    if (!preview) return;
+    const r = ev.currentTarget.getBoundingClientRect();
+    const x = (ev.clientX - r.left) * (ARENA_W / r.width);
+    preview.player.x = Math.max(16, Math.min(ARENA_W - 26, x - preview.player.w / 2));
+  });
+  addEventListener('keydown', ev => {
+    if (!preview || !['ArrowLeft', 'ArrowRight'].includes(ev.key)) return;
+    if (ev.target && ev.target.closest && ev.target.closest('input, select, textarea')) return;
+    ev.preventDefault();
+    preview.player.x = Math.max(16, Math.min(ARENA_W - 26, preview.player.x + (ev.key === 'ArrowLeft' ? -26 : 26)));
+  });
   $('#restartBtn').onclick = () => resetPreview();
   $('#addPhase').onclick = () => {
     if (!foe()) return toast('Make or pick a boss first.');

@@ -3,7 +3,7 @@
 // generated grid after the density pass and the Vessels (their doors are carved again on top, so an
 // editor can never block a door). Every problem is pushed to `errors` in the author tool's words.
 import { room } from './world.mjs';
-import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, FOE_BASES, worldOf, WORLD_RE, MAIN_WORLD, GAME_BOSSES } from '../../js/works/custom/custom.js';
+import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, FOE_BASES, FOE_GLYPH_POOL, foeTier, foeHpCap, worldOf, WORLD_RE, MAIN_WORLD, GAME_BOSSES } from '../../js/works/custom/custom.js';
 import { RECTS, validRects } from '../../js/works/world/layout.js';
 import { roomSoundErrors } from '../../js/works/world/room-sound.js';
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
@@ -276,10 +276,11 @@ export function checkArt(R, errors) {
     sprite(`reskin ${target}`, name);
   }
   // Every raw foe entry must be usable by the game (customFoes() silently drops the rest):
-  // a digit glyph 1-9, a proven behaviour, and a drawing that exists when one is named. A foe
-  // with no drawing named keeps the base behaviour's art, exactly as the Enemy editor saves it.
+  // a glyph from the shared pool (digits 1-9, then spare letters; ENT-4), a proven behaviour,
+  // and a drawing that exists when one is named. A foe with no drawing named keeps the base
+  // behaviour's art, exactly as the Enemy editor saves it.
   for (const [glyph, f] of Object.entries(foes)) {
-    if (!/^[1-9]$/.test(glyph)) { errors.push(`enemy ${glyph}: glyph must be a digit 1 to 9`); continue; }
+    if (!FOE_GLYPH_POOL.includes(glyph) || glyph.length !== 1) { errors.push(`enemy ${glyph}: glyph must be one of ${FOE_GLYPH_POOL.split('').join(' ')}`); continue; }
     if (!isObj(f)) { errors.push(`enemy ${glyph}: not an enemy`); continue; }
     if (f.name != null && typeof f.name !== 'string') errors.push(`enemy ${glyph}: name must be text`);
     if (!FOE_BASES.includes(f.base)) errors.push(`enemy ${glyph}: unknown behaviour '${f.base}' (${FOE_BASES.join(', ')})`);
@@ -287,7 +288,12 @@ export function checkArt(R, errors) {
   }
   for (const f of customFoes()) {
     if (f.size != null && !(Number.isInteger(f.size) && f.size >= 1 && f.size <= 4)) errors.push(`enemy ${f.glyph}: size must be 1 to 4`);
-    if (f.hp != null && !(Number.isFinite(f.hp) && f.hp >= 1 && f.hp <= 999)) errors.push(`enemy ${f.glyph}: health must be 1 to 999`);
+    // Health by tier (ENT-1): the same cap the editors offer and the game plays.
+    const cap = foeHpCap(f);
+    if (f.hp != null && !(Number.isFinite(f.hp) && f.hp >= 1 && f.hp <= cap)) errors.push(`enemy ${f.glyph}: health must be 1 to ${cap}${cap === 99 ? ' for an enemy (a mini-boss or boss can have 1 to 999)' : ''}`);
+    if (f.tier != null && !['enemy', 'mini', 'boss'].includes(f.tier)) errors.push(`enemy ${f.glyph}: kind must be enemy, mini or boss`);
+    if (f.reward != null && f.reward !== 'vessel') errors.push(`enemy ${f.glyph}: reward must be a heart piece (vessel)`);
+    if (f.reward === 'vessel' && foeTier(f) !== 'mini') errors.push(`enemy ${f.glyph}: only a mini-boss keeps a reward`);
     if (f.speed != null && !(Number.isFinite(f.speed) && f.speed >= 0.5 && f.speed <= 2)) errors.push(`enemy ${f.glyph}: speed must be 0.5 to 2`);
     if (f.damage != null && !(Number.isInteger(f.damage) && f.damage >= 1 && f.damage <= 3)) errors.push(`enemy ${f.glyph}: damage must be 1 to 3`);
     if (f.fight != null) checkFight(f, errors);
@@ -389,11 +395,11 @@ export function trapErrors(id, traps, rect) {
 
 // A boss's fight plan (editor/bosses/): 1-3 phases, each starting at a health fraction
 // (1, then falling), each with 1-12 moves from the catalogue in js/works/bosses/moves.js, with
-// sane counts and pauses. Only a boss may carry one.
+// sane counts and pauses. A plan on an enemy/mini-boss is dormant (ENT-2): kept in the data,
+// unused by the game until the kind is boss again — its shape is still checked here.
 export function checkFight(f, errors) {
   const where = `enemy ${f.glyph}: boss fight`;
   const fight = f.fight;
-  if (!f.boss) { errors.push(`${where}: only a boss can have a fight plan (tick Boss)`); return; }
   if (!fight || typeof fight !== 'object' || Array.isArray(fight) || !Array.isArray(fight.phases)) {
     errors.push(`${where}: needs phases, a list of 1 to ${BOSS_FIGHT_LIMITS.maxPhases}`); return;
   }

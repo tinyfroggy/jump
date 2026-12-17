@@ -11,7 +11,7 @@
 // the game's own (js/works/custom/custom.js and friends), read so this preview gate can
 // refuse what the author gate would refuse at save, instead of showing a fine preview for
 // a file the whole of which then fails to save (E4-4).
-import { FOE_BASES, BLOCK_BASES, GAME_BOSSES, WORLD_RE } from '../../js/works/custom/custom.js';
+import { FOE_BASES, BLOCK_BASES, FOE_GLYPH_POOL, foeHpCap, foeTier, GAME_BOSSES, WORLD_RE } from '../../js/works/custom/custom.js';
 import { animErrors } from '../../js/works/custom/art-anim.js';
 import { drawingKeyErrors, isHexColour } from '../../js/works/custom/drawing-check.js';
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
@@ -178,7 +178,7 @@ function sharedWallOf(ra, rb, orient) {
 // A boss fight plan, as checkFight in tools/works/custom-apply.mjs judges it; [] when fine.
 function fightErrors(f, glyph) {
   const out = [], where = `Enemy ${glyph} is broken: its boss fight plan`;
-  if (!f.boss) return [`${where} is only for a boss.`];
+  // Dormant on a non-boss (ENT-2): kept and unused, only its shape is judged — as checkFight does.
   const fight = f.fight;
   if (!isObj(fight) || !Array.isArray(fight.phases) || fight.phases.length < 1 || fight.phases.length > BOSS_FIGHT_LIMITS.maxPhases)
     return [`${where} needs 1 to ${BOSS_FIGHT_LIMITS.maxPhases} phases.`];
@@ -278,7 +278,7 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
   // Enemy digits a room tile may name: this file's foes, plus the recipient's own when the
   // caller says which (a room for a foe only the recipient has defined is fine merged, and
   // broken standalone — the author gate's allowed glyphs are exactly the defined foe digits).
-  const foeDigits = new Set([...(knownFoes || []), ...(isObj(data.foes) ? Object.keys(data.foes) : [])].filter(d => /^[1-9]$/.test(String(d))));
+  const foeDigits = new Set([...(knownFoes || []), ...(isObj(data.foes) ? Object.keys(data.foes) : [])].filter(d => FOE_GLYPH_POOL.includes(String(d)) && String(d).length === 1));
   // Tile placement rules the author gate enforces in copyMap (E5-1): P only in A1 or a
   // separate map's start room, F only outside the main map, digits only for defined foes.
   const glyphErrors = (rowsArr, where, { allowP, mainWorld }) => {
@@ -287,8 +287,8 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
     for (const row of rowsArr) {
       if (typeof row !== 'string') continue;
       for (const ch of row) {
-        if (/^[1-9]$/.test(ch) && !foeDigits.has(ch) && digit === null) digit = ch;
-        else if (!TILE_GLYPHS.has(ch) && bad === null) bad = ch;
+        if (FOE_GLYPH_POOL.includes(ch) && !foeDigits.has(ch) && digit === null) digit = ch;
+        else if (!TILE_GLYPHS.has(ch) && !(FOE_GLYPH_POOL.includes(ch) && foeDigits.has(ch)) && bad === null) bad = ch;
         if (ch === 'P') hasP = true;
         if (ch === 'F') hasF = true;
       }
@@ -474,14 +474,17 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
     }
   }
   if (isObj(data.foes)) for (const [g, f] of Object.entries(data.foes)) {
-    if (!/^[1-9]$/.test(g)) errors.push(`Enemy ${g} is broken: enemy slots are numbered 1 to 9.`);
+    if (!FOE_GLYPH_POOL.includes(g) || g.length !== 1) errors.push(`Enemy ${g} is broken: enemy glyphs are 1 to 9, then spare letters (${FOE_GLYPH_POOL}).`);
     else if (!isObj(f)) errors.push(`Enemy ${g} is broken.`);
     else if (f.sprite !== undefined && typeof f.sprite !== 'string') errors.push(`Enemy ${g} is broken: its drawing should be a name.`);
     else if (f.name !== undefined && typeof f.name !== 'string') errors.push(`Enemy ${g} is broken: its name should be text.`);
     else if (f.sprite && !drawingThere(f.sprite)) errors.push(`Enemy ${g} is broken: no drawing called '${f.sprite}'.`);
     else if (!FOE_BASES.includes(f.base)) errors.push(`Enemy ${g} is broken: unknown behaviour '${f.base}'.`);
     else if (f.size != null && !(Number.isInteger(f.size) && f.size >= 1 && f.size <= 4)) errors.push(`Enemy ${g} is broken: its size should be 1 to 4.`);
-    else if (f.hp != null && !(Number.isFinite(f.hp) && f.hp >= 1 && f.hp <= 999)) errors.push(`Enemy ${g} is broken: its health should be 1 to 999.`);
+    else if (f.hp != null && !(Number.isFinite(f.hp) && f.hp >= 1 && f.hp <= foeHpCap(f))) errors.push(`Enemy ${g} is broken: its health should be 1 to ${foeHpCap(f)}${foeTier(f) === 'enemy' ? ' for an enemy (mini-boss/boss: up to 999)' : ''}.`);
+    else if (f.tier != null && !['enemy', 'mini', 'boss'].includes(f.tier)) errors.push(`Enemy ${g} is broken: its kind should be enemy, mini-boss or boss.`);
+    else if (f.reward != null && f.reward !== 'vessel') errors.push(`Enemy ${g} is broken: its reward should be a heart piece.`);
+    else if (f.reward === 'vessel' && foeTier(f) !== 'mini') errors.push(`Enemy ${g} is broken: only a mini-boss keeps a reward.`);
     else if (f.speed != null && !(Number.isFinite(f.speed) && f.speed >= 0.5 && f.speed <= 2)) errors.push(`Enemy ${g} is broken: its speed should be 0.5 to 2.`);
     else if (f.damage != null && !(Number.isInteger(f.damage) && f.damage >= 1 && f.damage <= 3)) errors.push(`Enemy ${g} is broken: its damage should be 1 to 3.`);
     else if (f.fight != null) errors.push(...fightErrors(f, g));
@@ -597,7 +600,7 @@ export function roomReplacementErrors(mine, file, { shippedRooms } = {}) {
     .filter(isObj).flatMap(r => (Array.isArray(r.map) ? r.map : []));
   for (const row of [...mapRows(inc.rooms), ...mapRows(inc.overrides)]) {
     if (typeof row !== 'string') continue;
-    for (const ch of row) if (/^[1-9]$/.test(ch) && differs(cur.foes, inc.foes, ch))
+    for (const ch of row) if (FOE_GLYPH_POOL.includes(ch) && differs(cur.foes, inc.foes, ch))
       named('enemy', ch, `Enemy ${ch}${inc.foes[ch]?.name ? ` (${inc.foes[ch].name})` : ''}`);
   }
   // Drawings and blocks named by the file's art layers.

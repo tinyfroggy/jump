@@ -14,6 +14,7 @@ import { parseShareFile, stripPersonal } from '../shared/share.js';
 import { ANIM_STATES, ANIM_LABEL, pickFrame, tagFrames, stateFrames, frameIn, frameTime, fpsOf, MIN_MS, MAX_MS } from '../../js/works/custom/art-anim.js';
 import { createHistory } from './art-history.js';
 import { MAPS } from '../../js/works/room-maps.js';
+import { FOE_GLYPH_POOL, foeTier, foeHpCap, foePlacement, deleteFoeWithErase, duplicateFoe } from '../shared/foe-core.js';
 
 const CHARS = L.CHARS;
 const MAXPX = 512;
@@ -555,12 +556,13 @@ function renderUse() {
   const sec = (icon, title, tip, ...kids) => out.push(h('div', { class: 'item use' }, h('b', { 'data-icon': icon }, title, tip ? infoTip(tip) : ''), ...kids));
   // Enemy or boss
   const mine = Object.entries(data.foes).filter(([, f]) => f.sprite === name);
-  const free = [...'123456789'].filter(gl => !data.foes[gl]);
-  sec('skull', 'Enemy or boss', 'Placed in rooms with its number (Room editor › Your enemies). It moves and attacks like one of the game\'s enemies; you pick its name, health and size. Tick Boss for a health bar and up to 999 health.',
-    ...mine.map(([gl, f]) => h('div', { class: 'row' }, h('span', {}, `${gl} · ${f.name}`), h('span', { class: 'hint' }, `${f.base}, ${f.hp} hp${f.size > 1 ? `, ${f.size}x big` : ''}${f.boss ? ', boss' : ''}`), h('span', { class: 'grow' }),
+  const free = [...FOE_GLYPH_POOL].filter(gl => !data.foes[gl]);
+  sec('skull', 'Enemy or boss', 'Placed in rooms with its glyph (Room editor › Your enemies). It moves and attacks like one of the game\'s enemies; you pick its name, health and size. Kind: Enemy (no bar), Mini-boss (bar), Boss (bar + fight plan).',
+    ...mine.map(([gl, f]) => h('div', { class: 'row' }, h('span', {}, `${gl} · ${f.name}`), h('span', { class: 'hint' }, `${f.base}, ${f.hp} hp${f.size > 1 ? `, ${f.size}x big` : ''}${foeTier(f) === 'boss' ? ', boss' : foeTier(f) === 'mini' ? ', mini-boss' : ''}`), h('span', { class: 'grow' }),
       h('button', { onclick: () => editFoe(gl) }, 'Edit'),
-      h('button', { class: 'danger', onclick: () => { if (confirm(`Remove enemy ${gl} (${f.name})? Rooms that still place it will fail the checks until you erase it there.`)) { delete data.foes[gl]; setDirty(true); renderUse(); renderList(); } } }, 'Remove'))),
-    mine.length ? '' : free.length ? h('button', { class: 'primary', onclick: () => editFoe(free[0], true) }, 'Make it an enemy or boss') : h('div', { class: 'hint' }, 'All nine enemy slots (1-9) are in use.'));
+      h('button', { onclick: () => { const r = duplicateFoe(data.foes, gl); if (!r) return toast('All enemy glyphs are in use.'); data.foes[r.glyph] = r.foe; setDirty(true); renderUse(); renderList(); toast(`Copied as glyph ${r.glyph}.`); } }, 'Duplicate'),
+      h('button', { class: 'danger', onclick: () => removeFoe(gl, f) }, 'Remove'))),
+    mine.length ? '' : free.length ? h('button', { class: 'primary', onclick: () => editFoe(free[0], true) }, 'Make it an enemy or boss') : h('div', { class: 'hint' }, `All ${FOE_GLYPH_POOL.length} enemy glyphs are in use.`));
   // Block
   const blk = data.blocks[name];
   const baseSel = h('select', { onchange: e => { data.blocks[name].base = e.target.value; setDirty(true); } }, Object.entries(BLOCK_BASES).map(([b, label]) => h('option', { value: b, selected: blk && blk.base === b }, label)));
@@ -595,9 +597,24 @@ function renderUse() {
 const blockUsed = n => Object.values(data.scenery || {}).some(sc => Object.values(sc.tiles || {}).includes(n));
 let GAME_GROUPS = {};
 const sizeOf = k => { const s = GAME[k]; return s ? `${s.frames[0][0].length}x${s.frames[0].length}` : '?'; };
+// Removing a foe from here obeys the same guard as every foe editor (ENT-3): a placed glyph
+// must be erased from its rooms in the same step, never deleted alone.
+function removeFoe(gl, f) {
+  const where = foePlacement(data, gl, MAPS);
+  if (!where.length) {
+    if (!confirm(`Remove enemy ${gl} (${f.name})?`)) return;
+    delete data.foes[gl]; setDirty(true); renderUse(); renderList(); return;
+  }
+  const dlg = $('#dlg');
+  dlg.replaceChildren(h('h3', {}, `Remove “${f.name || 'Enemy'}”?`),
+    h('p', {}, `Enemy ${gl} is placed in: ${where.join(', ')}. Removing it alone would break those rooms (every save would fail).`),
+    h('div', { class: 'row' },
+      h('button', { class: 'danger', onclick: () => { dlg.close(); deleteFoeWithErase(data, gl, MAPS); setDirty(true); renderUse(); renderList(); toast(`Removed, and erased from ${where.join(', ')}.`); } }, `Erase from ${where.join(', ')} and remove`),
+      h('button', { onclick: () => dlg.close() }, 'Keep it')));
+  dlg.showModal();
+}
 function editFoe(gl, fresh) {
-  const f = fresh ? { name: name[0].toUpperCase() + name.slice(1).replace(/_/g, ' '), base: 'crawler', hp: 3, sprite: name, size: 1, boss: spr().kind === 'boss' } : { size: 1, ...data.foes[gl] };
-  if (fresh && f.boss) f.hp = 60;
+  const f = fresh ? { name: name[0].toUpperCase() + name.slice(1).replace(/_/g, ' '), base: 'crawler', hp: spr().kind === 'boss' ? 60 : 3, sprite: name, size: 1, tier: spr().kind === 'boss' ? 'boss' : 'enemy' } : { size: 1, ...data.foes[gl] };
   const dlg = $('#dlg');
   const nm = h('input', { value: f.name, style: 'width:220px' });
   const base = h('select', {}, Object.keys(BEHAVIOURS).map(b => h('option', { value: b, selected: b === f.base }, b)));
@@ -605,17 +622,18 @@ function editFoe(gl, fresh) {
   base.onchange = () => { desc.textContent = BEHAVIOURS[base.value]; air.checked = AIR.has(base.value); };
   const hp = h('input', { type: 'number', min: 1, max: 999, value: f.hp });
   const air = h('input', { type: 'checkbox' }); air.checked = f.air ?? AIR.has(f.base);
-  const boss = h('input', { type: 'checkbox' }); boss.checked = !!f.boss;
+  const tierSel = h('select', {}, [['enemy', 'Enemy (no health bar)'], ['mini', 'Mini-boss (health bar, optional reward)'], ['boss', 'Boss (health bar + fight plan)']].map(([v, l]) => h('option', { value: v, selected: v === foeTier(f) }, l)));
+  const boss = tierSel; // the tier select carries the old boss checkbox's place
   const size = h('select', {}, [1, 2, 3, 4].map(n => h('option', { value: n, selected: n === (f.size || 1) }, n === 1 ? '1x (as drawn)' : `${n}x bigger`)));
   const look = h('select', {}, Object.keys(data.sprites).sort().map(n => h('option', { value: n, selected: n === f.sprite }, n)));
-  const slot = h('select', {}, [...'123456789'].filter(x => x === gl || !data.foes[x]).map(x => h('option', { value: x, selected: x === gl }, x)));
+  const slot = h('select', {}, [...FOE_GLYPH_POOL].filter(x => x === gl || !data.foes[x]).map(x => h('option', { value: x, selected: x === gl }, x)));
   dlg.replaceChildren(h('h3', {}, fresh ? 'New enemy' : `Enemy ${gl}`),
     h('div', { class: 'row' }, h('label', {}, 'Name'), nm, infoTip('a boss shows it on its health bar')),
     h('div', { class: 'row' }, h('label', {}, 'Number'), slot, infoTip('the key used to place it in rooms')),
     h('div', { class: 'row' }, h('label', {}, 'Behaves'), base), desc,
     h('div', { class: 'row' }, h('label', {}, 'Health'), hp, infoTip('a sword hit does 1; the Salvager has 2, the Piston 5, the Choir 7; a boss 40-150')),
     h('div', { class: 'row' }, h('label', {}, 'Size'), size, infoTip('scales the drawing and its body; leave room around it')),
-    h('div', { class: 'row' }, h('label', {}, 'Boss'), boss, infoTip('a health bar with its name while it is on screen; up to 999 health')),
+    h('div', { class: 'row' }, h('label', {}, 'Kind'), tierSel, infoTip('Enemy: no bar, up to 99 health. Mini-boss: health bar. Boss: health bar and a fight plan (Boss editor). Switching kind never loses a fight plan.')),
     h('div', { class: 'row' }, h('label', {}, 'Floats'), air, infoTip('drawn centred in its tile, not standing on the floor')),
     h('div', { class: 'row' }, h('label', {}, 'Looks'), look),
     h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => {
@@ -627,10 +645,11 @@ function editFoe(gl, fresh) {
       }
       const keep = fresh ? {} : data.foes[gl] || {};
       if (!fresh && slot.value !== gl) delete data.foes[gl];
-      const top = boss.checked ? 999 : 99;
-      // Over the old foe, so its fight plan (a boss's) and speed/damage survive the edit (E4-1).
-      data.foes[slot.value] = L.buildArtFoe(keep, { name: nm.value.trim() || 'Enemy', base: base.value, hp: Math.max(1, Math.min(top, Math.round(+hp.value) || 3)), sprite: look.value, air: air.checked, size: +size.value, boss: boss.checked });
-      if (+hp.value > top) toast(`Health capped at ${top} (tick Boss for up to 999).`, 4000);
+      const top = foeHpCap({ tier: tierSel.value });
+      // Over the old foe, so its fight plan and speed/damage survive the edit; a fight plan on a
+      // non-boss is kept dormant (ENT-2), never silently destroyed by this dialog.
+      data.foes[slot.value] = L.buildArtFoe(keep, { name: nm.value.trim() || 'Enemy', base: base.value, hp: Math.max(1, Math.min(top, Math.round(+hp.value) || 3)), sprite: look.value, air: air.checked, size: +size.value, tier: tierSel.value, boss: tierSel.value !== 'enemy' });
+      if (+hp.value > top) toast(`Health capped at ${top} (make it a Mini-boss or Boss for up to 999).`, 4000);
       setDirty(true); dlg.close(); renderUse(); renderList();
       toast(`Enemy ${slot.value} ready: Save, then place it in the Room editor.`);
     } }, 'OK'), h('button', { onclick: () => dlg.close() }, 'Cancel')));
