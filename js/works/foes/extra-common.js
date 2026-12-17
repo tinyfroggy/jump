@@ -3,7 +3,7 @@
 import { center, norm } from '../../core/math.js';
 import { ART, drawSprite } from '../../core/art.js';
 import { drawLookFoe, drawLookFoeDead } from '../view/look.js';
-import { drawCustomFoe } from '../custom/art.js';
+import { drawCustomFoe, drawCustomFoeDead } from '../custom/art.js';
 import { FOES } from '../art/actors.js';
 import { nextNavStep, getPlatformNav } from '../../entities/ai.js';
 import { EXTRA } from './extra-tuning.js';
@@ -42,7 +42,8 @@ export const look = (kind, key, frame) => ({
     if (kind === 'wk_kiln') FOES.wk_kiln?.warning?.(g, e); // the Kiln Beetle's mortar chimney plumes: likewise
     if (kind === 'wk_lantern') FOES.wk_lantern?.warning?.(g, e); // the Spine Lantern's rotating compass cross: likewise
   },
-  renderDead(g, e, world) { drawLookFoeDead(g, e, world, kind); },
+  // A redrawn foe's own death run first (ART-4); the shipped death look otherwise.
+  renderDead(g, e, world) { if (!drawCustomFoeDead(g, e, kind, !GROUNDED.has(kind))) drawLookFoeDead(g, e, world, kind); },
 });
 export const hits = (world, e, x, y) => world.level.rectHitsSolid(x - e.w / 2, y - e.h / 2, e.w, e.h);
 // How far a body-sized box can slide sideways from the player at height `y` before rock (steps of 8).
