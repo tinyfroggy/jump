@@ -32,6 +32,7 @@ let data = EMPTY(), GAME = {};
 let saver = null; // this editor's saves, merged with other editors' (sectionSaver, ART-9)
 let selGlyph = null, draft = null; // draft: the fight being edited, or null (use the saved one)
 let selPhase = 0, previewPhase = 0, playing = true, dirty = false, saving = false;
+let changeCount = 0; // every markDirty: a save only clears dirty if nothing changed while it flew (PER-9)
 let auto = null, preview = null, dragMove = null, lastNow = '';
 
 const bossGlyphs = () => Object.keys(data.foes || {}).filter(g => data.foes[g] && foeTier(data.foes[g]) !== 'enemy').sort();
@@ -40,7 +41,7 @@ const airOf = f => !!(f.air ?? AIR_BASES.has(f.base));
 const workFight = () => draft || (foe() && foe().fight) || starterFight();
 
 function markDirty() {
-  dirty = true;
+  dirty = true; changeCount++;
   $('#state').innerHTML = '<span style="color:var(--gold)">● unsaved changes</span>';
   if (auto) auto.poke();
 }
@@ -574,14 +575,19 @@ function showMsg(r, okText) {
 async function save(isAuto) {
   if (saving) return false;
   saving = true;
+  const mark = changeCount;
   commitDraft();
   $('#msg').textContent = isAuto ? 'Auto-saving…' : 'Saving…';
   // Merged boss by boss with what other editors saved since (ART-9).
   const r = await saveBossesEditor(saver);
   saving = false;
   etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
-  showMsg(r, isAuto ? 'Auto-saved into the game.' : 'Saved into the game. Place the boss by its number in the Room editor.');
-  if (r.ok) { setSaved(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto) toast('Saved.'); }
+  // PER-9: edits made while this save was in flight are not in it, so dirty stays on
+  // (the Enemies editor's counter pattern) instead of claiming "saved" over newer work.
+  const changedDuring = changeCount !== mark;
+  showMsg(r, changedDuring ? 'Saved — but changes made while saving are not in yet; they save next.'
+    : isAuto ? 'Auto-saved into the game.' : 'Saved into the game. Place the boss by its number in the Room editor.');
+  if (r.ok) { if (!changedDuring) setSaved(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto && !changedDuring) toast('Saved.'); }
   else $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
   renderList();
   return r.ok;

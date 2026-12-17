@@ -29,6 +29,15 @@ if (!studio && page && !solo && window.parent === window) {
 
 const post = msg => { if (studio) studio.postMessage({ ...msg, page }, location.origin); };
 
+// PER-8: an editor opened on its own (?solo, or a deep link) has no Studio parent to warn
+// about unsaved work, so guard it here — every editor page loads this script in its head and
+// writes its unsaved state into #state the same way ("● unsaved changes" / "● not saved…").
+// Inside the Studio the parent guard applies too; a clean ("saved") page never prompts.
+addEventListener('beforeunload', e => {
+  const el = document.getElementById('state');
+  if (el && /unsaved|not saved/i.test(el.textContent || '')) { e.preventDefault(); e.returnValue = ''; }
+});
+
 if (studio) {
   document.documentElement.classList.add('in-studio');
   post({ type: 'studio:hello', hash: location.hash.replace(/^#/, ''), title: document.title });
