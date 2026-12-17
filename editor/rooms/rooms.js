@@ -31,6 +31,7 @@ import { createCopyPaste } from './copy-paste.js';
 import { normalizeDoor, checkDoor, alongToCell, doorWorldSpan, doorHitRects, drawDoorFrames, drawDoorGhost, maxOff, defaultOff, DEFAULT_SIZE } from './door-drag.js';
 import { createLiveChecks } from './live-checks.js';
 import { createPlayPanel } from './play-inside.js';
+import { markBooted } from '../shared/embed.js'; // Studio presses (#new, #historyBtn) wait for boot (BEG-1)
 import { rememberRecent } from '../shared/recent.js';
 import { maybeStartTour, startTour } from './tour.js';
 import { downloadShareFile, parseShareFile, roomReplacementErrors } from '../shared/share.js';
@@ -2237,6 +2238,7 @@ async function boot() {
   if (wantArt) setMode('art');
   if (wantTile) focusTile(+wantTile[1], +wantTile[2]);
   askedFor(asked);
+  markBooted(); // handlers above are bound: a queued Studio press (#new, #historyBtn) may land now
   // The Studio (or a link) asks for another place: #room=A4&mode=art&tile=3,5.
   addEventListener('hashchange', () => {
     const room = /room=([ABC]\d{1,2})/.exec(location.hash), tile = /tile=(\d+),(\d+)/.exec(location.hash);

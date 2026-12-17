@@ -8,7 +8,7 @@ import { readRecent } from '../shared/recent.js';
 import { parseShareFile, downloadShareFile } from '../shared/share.js';
 import { planWorkAddition, saveWorkAddition } from '../shared/save-paths.js';
 import { conflictText } from '../shared/save-merge.js';
-import { openView } from '../shared/embed.js';
+import { openView, markBooted } from '../shared/embed.js'; // markBooted: Find presses (#shareWork…) wait for boot (BEG-1)
 import { WORKSPACES } from '../studio/workspaces.js';
 
 // The big buttons: each opens its view and starts the thing (presses that page's button).
@@ -240,5 +240,6 @@ async function boot() {
   $('#server').innerHTML = up
     ? '<span class="on">● Saving works: the server is on.</span>'
     : '<span class="off">● The server is off: start it with <code>npm start</code>, or nothing you make is saved.</span>';
+  markBooted(); // #shareWork/#openShared are bound above: a queued Find press may land now (BEG-1)
 }
 boot();

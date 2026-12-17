@@ -25,7 +25,7 @@ function frameFor(page, inner) {
   let f = frames.get(page);
   if (f) return f;
   const el = h('iframe', { class: 'page', src: pageUrl(page, inner), title: `${(viewForPage(page) || { label: page }).label} editor`, allow: 'fullscreen' });
-  f = { el, ready: false, dirty: false, stale: false, hash: inner || '', queue: [], page };
+  f = { el, ready: false, booted: false, dirty: false, stale: false, hash: inner || '', queue: [], page };
   frames.set(page, f);
   $('#frames').append(el);
   return f;
@@ -77,9 +77,12 @@ addEventListener('message', e => {
   const m = e.data || {};
   if (m.type === 'studio:hello') {
     f.ready = true; f.hash = m.hash || '';
+    // Queued go/press messages flush now; the page's own press queue (embed.js) holds a press
+    // until the page is booted, so it never lands on a handler-less button (BEG-1).
     for (const q of f.queue.splice(0)) send(f, q);
     if (f.page === pageOfCurrent()) { showLoading(false); syncAddress(f); }
   }
+  if (m.type === 'studio:ready') { f.booted = true; }
   if (m.type === 'studio:hash') {
     f.hash = m.hash || '';
     if (f.page === pageOfCurrent()) {

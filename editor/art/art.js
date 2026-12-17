@@ -14,6 +14,7 @@ import { parseShareFile, stripPersonal } from '../shared/share.js';
 import { ANIM_STATES, ANIM_LABEL, pickFrame, tagFrames, stateFrames, frameIn, frameTime, fpsOf, MIN_MS, MAX_MS } from '../../js/works/custom/art-anim.js';
 import { createHistory } from './art-history.js';
 import { MAPS } from '../../js/works/room-maps.js';
+import { markBooted } from '../shared/embed.js'; // Studio presses (#new) wait for boot (BEG-1)
 
 const CHARS = L.CHARS;
 const MAXPX = 512;
@@ -1259,6 +1260,7 @@ async function boot() {
   select(want && hasSprite(want) ? want : Object.keys(data.sprites).sort()[0] || null);
   if (/herokit/.test(first)) openHeroKit();
   askedFor(first);
+  markBooted(); // #new is bound above: a queued Studio press may land now (BEG-1)
   // The Studio (or a link) asks for another drawing (#sprite=x) or the hero kit (#herokit).
   addEventListener('hashchange', () => {
     if (askedFor(location.hash)) return;

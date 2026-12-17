@@ -8,6 +8,7 @@ import { enemiesSaver, saveEnemiesEditor, saveCopiedDrawing } from '../shared/sa
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { GAME_ENEMIES } from '../shared/game-things.js';
+import { markBooted } from '../shared/embed.js'; // Studio presses (#new) wait for boot (BEG-1)
 import { copyForEditing } from '../art/art-logic.js';
 import { foeDrawFrame } from '../../js/works/custom/art-anim.js';
 import { MAPS } from '../../js/works/room-maps.js';
@@ -494,6 +495,7 @@ async function boot() {
   glyph = first;
   renderList(); renderSettings(); spawnPreview();
   askedFor(location.hash);
+  markBooted(); // #new is bound above: a queued Studio press may land now (BEG-1)
   addEventListener('hashchange', () => {
     if (/copy=/.test(location.hash)) { askedFor(location.hash); return; }
     const w = /enemy=([1-9])/.exec(location.hash);
