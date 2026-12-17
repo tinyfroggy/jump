@@ -339,33 +339,44 @@ export function planMapScreen(ctx, screen, run, size, m, goals) {
     const guSize = Math.max(1, Math.round(fs / 11));
     const footerTop = oy + VH - 4 * S - (fs + 4 * guSize + 11 * S);
     const sideLimit = footerTop - Math.max(2, Math.round(4 * S));
-    for (let mapW = maxMapW; mapW >= minMapW; mapW -= Math.max(1, Math.round(S))) {
-      const mapH = Math.max(1, Math.round(mapW * H / W));
-      const sideX = mapX + mapW + padX + gapX;
-      const sideW = right - sideX;
-      if (sideW < (fs < 7 ? Math.max(8, fs * 4) : Math.round(82 * S))) continue;
-      const side = mapSidebarBlocks(ctx, m, room, district, sideW, fs, S);
-      if (mapTop + side.h > sideLimit) continue;
-      // Every sidebar line must fit its own column (no long word clipped outside the view).
-      let sideFits = true;
-      for (const b of side.blocks) {
-        if (b.kind === 'legend') {
-          for (const it of b.items) if (!fits(it.lines, b.colW - b.indent, fs)) { sideFits = false; break; }
-        } else if (!fits(b.lines, sideW - (b.indent || 0), fs)) { sideFits = false; }
-        if (!sideFits) break;
+    // Two placements for the objectives: in the side column under the key (the classic look,
+    // which leaves the map its full size) or under the map, wrapped to the map's width (what
+    // small windows need). Each placement takes its largest map that fits; the larger map wins,
+    // the side column on a tie.
+    let best = null;
+    for (const place of ['side', 'under']) {
+      for (let mapW = maxMapW; mapW >= minMapW; mapW -= Math.max(1, Math.round(S))) {
+        if (best && mapW <= best.mapW) break;
+        const mapH = Math.max(1, Math.round(mapW * H / W));
+        const sideX = mapX + mapW + padX + gapX;
+        const sideW = right - sideX;
+        if (sideW < (fs < 7 ? Math.max(8, fs * 4) : Math.round(82 * S))) continue;
+        const side = mapSidebarBlocks(ctx, m, room, district, sideW, fs, S);
+        if (mapTop + side.h > sideLimit) continue;
+        // Every sidebar line must fit its own column (no long word clipped outside the view).
+        let sideFits = true;
+        for (const b of side.blocks) {
+          if (b.kind === 'legend') {
+            for (const it of b.items) if (!fits(it.lines, b.colW - b.indent, fs)) { sideFits = false; break; }
+          } else if (!fits(b.lines, sideW - (b.indent || 0), fs)) { sideFits = false; }
+          if (!sideFits) break;
+        }
+        if (!sideFits) continue;
+        const objW = place === 'side' ? sideW : mapW, objX = place === 'side' ? sideX : mapX;
+        const obj = mapObjectiveBlocks(ctx, goals, objW, fs, S);
+        const objTop = place === 'side' ? mapTop + side.h + (obj.blocks.length ? gapY : 0) : mapTop + mapH + padY + gapY;
+        if (objTop + obj.h > (place === 'side' ? sideLimit : bottomLimit)) continue;
+        setFont(ctx, obj.objSize, 'normal');
+        if (obj.blocks.some(b => b.lines.some(l => ctx.measureText(l).width > objW + 0.01))) continue;
+        const titleSize = Math.round(fs * 1.2);
+        setFont(ctx, titleSize);
+        const titleFits = ctx.measureText('MAP').width <= sideW + 0.01;
+        if (!titleFits) continue;
+        best = { mapX, mapTop, mapW, mapH, sideX, sideW, side, obj, objX, objW, objTop, objPlace: place, sideLimit, bottomLimit, size: fs, S };
+        break;
       }
-      if (!sideFits) continue;
-      const obj = mapObjectiveBlocks(ctx, goals, mapW, fs, S);
-      const objTop = mapTop + mapH + padY + gapY;
-      if (objTop + obj.h > bottomLimit) continue;
-      setFont(ctx, obj.objSize, 'normal');
-      if (obj.blocks.some(b => b.lines.some(l => ctx.measureText(l).width > mapW + 0.01))) continue;
-      const titleSize = Math.round(fs * 1.2);
-      setFont(ctx, titleSize);
-      const titleFits = ctx.measureText('MAP').width <= sideW + 0.01;
-      if (!titleFits) continue;
-      chosen = { mapX, mapTop, mapW, mapH, sideX, sideW, side, obj, objTop, sideLimit, bottomLimit, size: fs, S };
     }
+    chosen = best;
   }
   if (!chosen) {
     // Last resort for impossibly tiny canvases: the 1 px layout, still clamped to the view.
@@ -373,7 +384,7 @@ export function planMapScreen(ctx, screen, run, size, m, goals) {
     const sideX = mapX + mapW + padX + gapX, sideW = Math.max(8, right - sideX);
     const side = mapSidebarBlocks(ctx, m, room, district, sideW, fs, S);
     const obj = mapObjectiveBlocks(ctx, goals, mapW, fs, S);
-    chosen = { mapX, mapTop, mapW, mapH, sideX, sideW, side, obj, objTop: mapTop + mapH + padY + gapY, sideLimit: bottomLimit, bottomLimit, size: fs, S };
+    chosen = { mapX, mapTop, mapW, mapH, sideX, sideW, side, obj, objX: mapX, objW: mapW, objTop: mapTop + mapH + padY + gapY, objPlace: 'under', sideLimit: bottomLimit, bottomLimit, size: fs, S };
   }
   mapPlanCache = { key, plan: chosen };
   return chosen;
@@ -517,8 +528,9 @@ export function drawMap(screen, world, ui, size, padActive) {
       b.lines.forEach((l, i) => ctx.fillText(l, sideX + b.indent, y + i * L.side.lineH));
     }
   }
-  // The objectives under the map, wrapped to the map's width so they never reach the footer.
-  const objX = mapX;
+  // The objectives, in the side column under the key or under the map (see planMapScreen),
+  // wrapped to their column so they never reach the footer.
+  const objX = L.objX;
   let oy = L.objTop;
   setFont(ctx, L.obj.objSize, 'normal');
   for (const b of L.obj.blocks) {
