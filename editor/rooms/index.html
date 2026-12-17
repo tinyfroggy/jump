@@ -84,6 +84,11 @@
     <div class="viewbar"><button id="playDataBtn" data-icon="skull" title="Show play data on this room: deaths and time spent (D)">Play data</button><button id="jumpGuide" data-icon="up" title="Show where the hero can jump from the tile under the mouse (J)">Jump guide</button><button id="zout" class="ic" data-icon="minus" title="Zoom out (-)">Zoom out</button><button id="zin" class="ic" data-icon="plus" title="Zoom in (+)">Zoom in</button><button id="fitv" data-icon="fit" title="Fit and centre (0)">Centre</button></div>
     </div>
     <aside class="right">
+      <div id="levelGuideBox" hidden>
+        <h2 data-icon="target">Make a level <span class="hint" id="levelGuideCount"></span></h2>
+        <div class="hint" id="levelGuideNext" role="status"></div>
+        <div id="levelGuide" class="level-guide"></div>
+      </div>
       <div id="artRight" hidden>
         <h2 data-icon="palette">Room look</h2>
         <div id="look"></div>
@@ -98,10 +103,6 @@
       <div class="row"><button id="mapFit" data-icon="fit" title="Fit the whole world map on screen">Fit map</button><span class="hint">Wheel zooms, drag empty space pans.</span></div>
       <div class="hint" id="maphint">Drag your new rooms to move them. Drag a right or bottom edge to resize. Click a room to open it.</div>
       <div class="hint" style="margin-top:2px"><a href="../progress/" id="progressChip">Progress: checking…</a></div>
-      <div id="levelGuideBox" hidden>
-        <h2 data-icon="target">Make a level <span class="hint" id="levelGuideCount"></span></h2>
-        <div id="levelGuide" class="level-guide"></div>
-      </div>
       <h2 data-icon="room">Room</h2>
       <div id="props"></div>
       <div id="tileRight">

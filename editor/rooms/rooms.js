@@ -946,13 +946,15 @@ function renderGuide() {
   if (!box) return;
   box.hidden = !r;
   if (!r) return;
-  const steps = levelChecklist({ map: cur.grid.map(l => l.join('')), doors: doorsOf(cur.id).length, boss: r.boss, played: playedNow(cur.id), saved: !dirty, foeGlyphs: Object.keys(data.foes) });
+  const steps = levelChecklist({ map: cur.grid.map(l => l.join('')), doors: doorsOf(cur.id).length, boss: r.boss, played: playedNow(cur.id), saved: !dirty, foeGlyphs: Object.keys(data.foes), starter: isStarterMap() });
   const p = checklistProgress(steps);
   $('#levelGuideCount').textContent = `${p.done} of ${p.total}`;
-  $('#levelGuide').replaceChildren(...steps.map(s => h('button', { 'data-noicon': '', class: `lg-step${s.done ? ' done' : ''}${s.optional ? ' opt' : ''}${p.next && p.next.id === s.id ? ' next' : ''}`, title: s.done ? `${s.label}: done` : s.hint,
+  const nextEl = $('#levelGuideNext');
+  if (nextEl) nextEl.textContent = p.next ? `Next: ${p.next.label} — click it below.` : 'All the must-do steps are done. Play it and make it yours!';
+  $('#levelGuide').replaceChildren(...steps.map(s => h('button', { 'data-noicon': '', class: `lg-step${s.done ? ' done' : ''}${s.optional ? ' opt' : ''}${p.next && p.next.id === s.id ? ' next' : ''}`, title: s.done ? `${s.label}: ${s.auto ? 'already fine (done for you)' : 'done'} — ${s.hint}` : s.hint,
     onclick: () => guideFix(s) },
     h('span', { class: 'lg-box', 'aria-hidden': 'true' }, s.done ? '✓' : ''),
-    h('span', { class: 'lg-text' }, s.label, s.optional ? h('span', { class: 'lg-opt' }, ' (if you like)') : '', !s.done && p.next && p.next.id === s.id ? h('span', { class: 'lg-hint' }, s.hint) : ''))));
+    h('span', { class: 'lg-text' }, s.label, s.optional ? h('span', { class: 'lg-opt' }, ' (if you like)') : '', s.auto && s.done ? h('span', { class: 'lg-opt' }, ' (already fine)') : '', !s.done && p.next && p.next.id === s.id ? h('span', { class: 'lg-hint' }, s.hint) : ''))));
 }
 const guideSoon = () => { if (!guideT) guideT = setTimeout(renderGuide, 250); };
 function guideFix(s) {
