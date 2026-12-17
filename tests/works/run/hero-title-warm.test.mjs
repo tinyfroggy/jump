@@ -10,6 +10,7 @@ import { worksSim, works } from '../../support/works-kit.mjs';
 import * as actors from '../../../js/works/art/actors.js';
 import * as warm from '../../../js/works/run/run-warm.js';
 import { SCENES, sceneFrame } from '../../../js/works/view/look.js';
+import { scanJs } from '../../support/js-scan.mjs';
 
 test('R-ANIM-10: the title screen warms the hero sheets in short timer slices without idle callbacks', () => {
   assert.equal(typeof warm.warmHeroOnTitle, 'function', 'title hero warm exists');
@@ -48,44 +49,81 @@ test('R-ANIM-10: the title screen warms the hero sheets in short timer slices wi
   }
 });
 
-// R-DEVX-16 / R-PLAY-8: the helpers above are only useful if js/main.js actually calls them. The
-// browser entry cannot be imported in Node, so guard its wiring at the source: the title opener
-// must schedule warmHeroOnTitle(), and every Works entry path (menu, Show Me, direct boot URLs,
-// JUMP.works.start) must finish warmHeroSheetsSync() before play.
-test('R-DEVX-16 / R-PLAY-8: js/main.js wires the title hero warm and every Works boot warm', () => {
-  const src = readFileSync(new URL('../../../js/main.js', import.meta.url), 'utf8');
-  assert.match(src, /import\s*\{[^}]*\bwarmHeroOnTitle\b[^}]*\bwarmHeroSheetsSync\b[^}]*\}\s*from\s*['"]\.\/works\/run\/run-warm\.js['"]/,
+// R-DEVX-16 / R-PLAY-8 / R-ANIM-15 / R-DEVX-20: the helpers above are only useful if js/main.js
+// actually calls them. The browser entry cannot be imported in Node, so guard its wiring at the
+// source: the title opener must schedule warmHeroOnTitle(), and every Works entry path (menu,
+// Show Me, direct boot URLs, JUMP.works.start) must finish warmHeroSheetsSync() before play.
+// Comments and string literals are stripped with the shared JS scanner first, so a commented-out
+// call such as `// warmHeroOnTitle();` does not satisfy the guard.
+function mainWiringProblems(source) {
+  const { code, noComments } = scanJs(source);
+  const problems = [];
+  const want = (ok, msg) => { if (!ok) problems.push(msg); return ok; };
+  want(/import\s*\{[^}]*\bwarmHeroOnTitle\b[^}]*\bwarmHeroSheetsSync\b[^}]*\}\s*from\s*['"]\.\/works\/run\/run-warm\.js['"]/.test(noComments),
     'main.js imports warmHeroOnTitle and warmHeroSheetsSync');
-  const lines = src.split('\n');
-  const titleAt = lines.findIndex(l => /^function openWorksTitle\(\)\s*\{/.test(l));
-  assert.ok(titleAt >= 0, 'openWorksTitle exists');
-  const titleEnd = lines.findIndex((l, i) => i > titleAt && /^\}/.test(l));
-  assert.ok(titleEnd > titleAt, 'openWorksTitle has a body');
-  const titleBody = lines.slice(titleAt, titleEnd + 1).join('\n');
-  assert.match(titleBody, /\bwarmHeroOnTitle\(\)\s*;/, 'openWorksTitle() calls warmHeroOnTitle()');
+  const crLines = code.split('\n');
+  const ncLines = noComments.split('\n');
+  const titleAt = ncLines.findIndex(l => /^function openWorksTitle\(\)\s*\{/.test(l));
+  if (!want(titleAt >= 0, 'openWorksTitle exists')) return problems;
+  const titleEnd = ncLines.findIndex((l, i) => i > titleAt && /^\}/.test(l));
+  if (!want(titleEnd > titleAt, 'openWorksTitle has a body')) return problems;
+  const titleBody = crLines.slice(titleAt, titleEnd + 1).join('\n');
+  want(/\bwarmHeroOnTitle\(\)\s*;/.test(titleBody), 'openWorksTitle() calls warmHeroOnTitle()');
 
   const branch = (startMarker, endMarker) => {
-    const a = src.indexOf(startMarker);
-    assert.ok(a >= 0, `main.js names ${startMarker}`);
-    const b = endMarker ? src.indexOf(endMarker, a + startMarker.length) : src.length;
-    assert.ok(b > a, `main.js block ${startMarker} ends`);
-    const body = src.slice(a, b);
-    assert.match(body, /\bwarmHeroSheetsSync\(\)\s*;/, `${startMarker} calls warmHeroSheetsSync()`);
+    const a = noComments.indexOf(startMarker);
+    if (!want(a >= 0, `main.js names ${startMarker}`)) return '';
+    const b = endMarker ? noComments.indexOf(endMarker, a + startMarker.length) : noComments.length;
+    if (!want(b > a, `main.js block ${startMarker} ends`)) return '';
+    const body = code.slice(a, b);
+    want(/\bwarmHeroSheetsSync\(\)\s*;/.test(body), `${startMarker} calls warmHeroSheetsSync()`);
     return body;
+  };
+  const warmsBeforeStart = (body, label) => {
+    const warmAt = body.search(/\bwarmHeroSheetsSync\s*\(/);
+    const startAt = body.indexOf('startWorks(');
+    want(warmAt >= 0 && startAt > warmAt, `${label} warms before startWorks`);
   };
   // Menu actions: the sync warm runs after leaveTraining() and before startWorks().
   for (const marker of ["worksContinue: () =>", "worksNew: () =>", "mapPlay: (map, mode = 'continue') =>"]) {
-    const body = branch(marker, '\n');
-    assert.ok(body.indexOf('warmHeroSheetsSync()') < body.indexOf('startWorks('), `${marker} warms before startWorks`);
+    warmsBeforeStart(branch(marker, '\n'), marker);
   }
-  const showMe = branch("showMe: target =>", "trialNew:");
-  assert.ok(showMe.indexOf('warmHeroSheetsSync()') < showMe.indexOf('startWorks('), 'showMe warms before startWorks');
+  warmsBeforeStart(branch("showMe: target =>", "trialNew:"), 'showMe');
   branch("['new', 'continue'].includes(params.get('works'))", "} else if (params.has('bestiary'))");
   branch("params.has('bestiary')", "} else if (params.has('foelab'))");
   branch("params.has('foelab')", "} else if (params.has('playtest'))");
   branch("params.has('playtest')", "} else toTitle();");
-  const start = branch("start: (mode = 'new', opts = {}) =>", '\n');
-  assert.ok(start.indexOf('warmHeroSheetsSync()') < start.indexOf('startWorks('), 'JUMP.works.start warms before startWorks');
+  warmsBeforeStart(branch("start: (mode = 'new', opts = {}) =>", '\n'), 'JUMP.works.start');
+  return problems;
+}
+
+test('R-DEVX-16 / R-PLAY-8: js/main.js wires the title hero warm and every Works boot warm', () => {
+  const src = readFileSync(new URL('../../../js/main.js', import.meta.url), 'utf8');
+  assert.deepEqual(mainWiringProblems(src), []);
+});
+
+test('R-ANIM-15 / R-DEVX-20: commented-out (or quoted) wiring calls do not satisfy the guard', () => {
+  const src = readFileSync(new URL('../../../js/main.js', import.meta.url), 'utf8');
+  const plant = (find, replace) => {
+    assert.ok(src.includes(find), `js/main.js contains ${find}`);
+    return src.replace(find, replace);
+  };
+  const cases = [
+    ['line-commented title warm', plant('  warmHeroOnTitle();', '  // disabled for now: warmHeroOnTitle();'), 'openWorksTitle() calls warmHeroOnTitle()'],
+    ['block-commented title warm', plant('  warmHeroOnTitle();', '  /* disabled for now: warmHeroOnTitle(); */'), 'openWorksTitle() calls warmHeroOnTitle()'],
+    ['quoted title warm', plant('  warmHeroOnTitle();', "  const disabled = 'warmHeroOnTitle();';"), 'openWorksTitle() calls warmHeroOnTitle()'],
+    ['commented Continue warm', plant('worksContinue: () => { leaveTraining(); warmHeroSheetsSync(); startWorks(world, \'continue\'); }',
+      'worksContinue: () => { leaveTraining(); /* warmHeroSheetsSync(); */ startWorks(world, \'continue\'); }'), 'worksContinue: () => calls warmHeroSheetsSync()'],
+    ['commented direct-URL warm', plant('  warmHeroSheetsSync(); // R-ANIM-10: hero run/jump/slash ready before the first live input',
+      '  // disabled: warmHeroSheetsSync(); // R-ANIM-10: hero run/jump/slash ready before the first live input'), 'warmHeroSheetsSync()'],
+    ['commented JUMP.works.start warm', plant("start: (mode = 'new', opts = {}) => { menu.open = false; menu.home = false; warmHeroSheetsSync(); return startWorks(world, mode, opts); }",
+      "start: (mode = 'new', opts = {}) => { menu.open = false; menu.home = false; /* warmHeroSheetsSync(); */ return startWorks(world, mode, opts); }"), 'JUMP.works.start'],
+  ];
+  for (const [label, planted, expected] of cases) {
+    const problems = mainWiringProblems(planted);
+    assert.ok(problems.length > 0, `${label}: guard must fail`);
+    assert.ok(problems.some(p => p.includes(expected)), `${label}: expected a problem naming ${expected}, got ${JSON.stringify(problems)}`);
+  }
 });
 
 test('R-ANIM-10: A1 live backdrop draw allocates no canvas (beam and jaws pre-baked at load)', () => {

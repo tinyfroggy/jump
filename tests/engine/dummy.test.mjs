@@ -76,17 +76,31 @@ test('repeated machine-gun hits are all counted, damage accumulates, dummy stays
   const s = sim(), d = ground(s), at = pos(d);
   const realRandom = Math.random;
   Math.random = seededRandom(0x5eed); // R-ANIM-13: deterministic spread; the unseeded tail dipped below 20
+  const angles = [];
+  const seen = new Set();
   try {
     s.select('machinegun');
     s.aimDeg(0);
     s.input.hold('fire');
-    s.step(240);
+    for (let t = 0; t < 240; t++) {
+      s.step(1);
+      for (const b of s.world.arsenal.states.machinegun.bullets) {
+        if (!seen.has(b)) { seen.add(b); angles.push(b.ang); }
+      }
+    }
     s.input.release('fire');
     s.step(30);
   } finally { Math.random = realRandom; }
-  // Fixed seed, so the result never flakes (33 hits at this seed today). A floor rather than the
-  // exact count: other code drawing on Math.random during the burst may shift which rounds miss.
-  assert.ok(d.hits >= 25, `${d.hits} MG hits`);
+  // R-ANIM-14 / R-DEVX-17 / R-GAMEPLAY-11 / R-PLAY-9: the spread is pinned directly from the fired
+  // rounds' angles (seed 0x5eed), so a doubled spread (0.14) fails whatever else draws on
+  // Math.random during the burst. The hit count is a floor (33 at this seed today): an exact count
+  // would break when unrelated code starts consuming random numbers, which is not a gun regression.
+  assert.ok(angles.length >= 40, `machine-gun launched ${angles.length} rounds during the burst`);
+  const maxDev = Math.max(...angles.map(a => Math.abs(a)));
+  assert.ok(maxDev <= MACHINEGUN.spread + 1e-9 && MACHINEGUN.spread <= 0.07 + 1e-9,
+    `MG spread stays within 0.07 rad (configured ${MACHINEGUN.spread}, max fired offset ${maxDev})`);
+  assert.ok(maxDev > 0.035, `rounds actually spread (max offset ${maxDev})`);
+  assert.ok(d.hits >= 25, `seeded MG burst hit ${d.hits} times`);
   assert.ok(Math.abs(d.damageTaken - d.hits * MACHINEGUN.damage) < 1e-9);
   assert.equal(s.world.stats.targetDamage, d.damageTaken);
   assert.deepEqual(pos(d), at);
