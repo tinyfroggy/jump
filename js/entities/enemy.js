@@ -200,7 +200,7 @@ export function damageEnemy(world, e, amount, source = null) {
   if (e.dead) return;
   const hpBefore = e.hp; // before the block hook: a block may itself adjust hp (a stunned charger)
   const push = e.pushDir; // knock direction set by pushEnemy before the hit (recoil + sparks)
-  if (k.block && k.block(world, e, amount)) { e.pushDir = null; return; } // blocked: no damage, no hit feedback
+  if (k.block && k.block(world, e, amount, source)) { e.pushDir = null; return; } // blocked: no damage, no hit feedback
   e.pushDir = null;
   if (e.target) targetHit(world, e, amount);
   // Finite hp stops at 0 (overkill never goes negative); infinite-hp targets/turrets stay infinite.
