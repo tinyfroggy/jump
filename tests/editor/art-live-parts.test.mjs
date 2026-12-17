@@ -1,11 +1,12 @@
-// Row 189 / R-ART-ACTORS-2: live-drawn actor parts (Flayer tail, Piston rod, Carrier cable,
-// Spindle rigging, Oculist ring + lens, Hanged chain, Counterweight tendons, Registrar/Clerk
-// chains) are real combat shapes that follow their live geometry frame by frame.
-//
-// Every physical live part is classified: hurt shape always when attached; the Piston rod is
-// also an attack shape (it visibly strikes in the 'up' contact state); pure FX and separate
-// hazards stay out. Live shapes are exact boxes of the drawn pixels (0% transparent per rect,
-// compact opaque runs) and the actor's drawing hook paints those boxes at the same world coords.
+// Row 189 / R-ART-ACTORS-2 / R-DEVX-25: live-drawn actor parts follow their live geometry frame
+// by frame. Owner decision (2026-12-17): attached body parts and weapons ARE body combat shapes
+// (Flayer tail, Piston rod — also an attack shape while it visibly strikes — and Oculist ring +
+// lens), while long ceiling tethers are drawn live but are NOT hittable (Carrier cable, Hanged
+// chain, Spindle rigging, Counterweight tendons, Registrar/Clerk chains: part.hurt === false,
+// part.attack === false, no live hurt/attack shapes; their ops stay for drawing and geometry).
+// Pure FX and separate hazards stay out. Live shapes are exact boxes of the drawn pixels
+// (0% transparent per rect, compact opaque runs) and the drawing hook paints the ops at the same
+// world coords.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadCast } from '../../tools/works/art/cast.mjs';
@@ -40,6 +41,26 @@ function rectPixels(rects) {
   const set = new Set();
   for (const r of rects) for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) set.add(`${x},${y}`);
   return set;
+}
+function opsBounds(parts) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const part of parts) for (const op of part.ops) {
+    minX = Math.min(minX, op.x); minY = Math.min(minY, op.y);
+    maxX = Math.max(maxX, op.x + op.w); maxY = Math.max(maxY, op.y + op.h);
+  }
+  return { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY };
+}
+// A ceiling tether is never a combat shape: flags false and both shape roles empty, while its
+// ops still draw real pixels for the hooks and geometry checks.
+function assertTetherNoShapes(label, parts) {
+  assert.ok(parts.length > 0, `${label}: draws tether ops`);
+  for (const p of parts) {
+    assert.equal(p.hurt, false, `${label}: tether part ${p.id} is not a hurt shape`);
+    assert.equal(p.attack, false, `${label}: tether part ${p.id} is not an attack shape`);
+  }
+  assert.deepEqual(liveShapeRects(parts, 'hurt'), [], `${label}: no live hurt shape`);
+  assert.deepEqual(liveShapeRects(parts, 'attack'), [], `${label}: no live attack shape`);
+  assert.ok(opsPixels(parts).size > 0, `${label}: ops still hold the drawn pixels`);
 }
 function assertExactLiveShape(label, parts, role) {
   const rects = liveShapeRects(parts, role);
@@ -225,23 +246,27 @@ test('the other live physical parts follow their live geometry (direct geometry 
     const tailB = flayerTailParts({ x: 100, y: 100, w: 10, h: 10, vx: 50, vy: 0, animT: 0.6 });
     assert.notDeepEqual(liveShapeRects(tailA, 'hurt'), liveShapeRects(tailB, 'hurt'));
     assert.equal(liveShapeRects(tailA, 'attack').length, 0, 'tail is not an attack shape');
-    // Carrier cable: probes to the ceiling tile; longer in a taller shaft; hurt only.
+    // Carrier cable: probes to the ceiling tile; longer in a taller shaft; never a hit shape.
     const short = carrierCableParts({ isSolidAt: (x, y) => y <= 150 }, 100, 260);
     const tall = carrierCableParts({ isSolidAt: (x, y) => y <= 20 }, 100, 260);
-    assert.notDeepEqual(liveShapeRects(short, 'hurt'), liveShapeRects(tall, 'hurt'));
-    assert.ok(Math.min(...liveShapeRects(tall, 'hurt').map(r => r.y)) < Math.min(...liveShapeRects(short, 'hurt').map(r => r.y)));
-    // Spindle rigging: follows animT/vx and Reduce Motion; hurt only.
+    assertTetherNoShapes('carrier cable short', short);
+    assertTetherNoShapes('carrier cable tall', tall);
+    assert.notDeepEqual([...opsPixels(short)], [...opsPixels(tall)]);
+    assert.ok(opsBounds(tall).minY < opsBounds(short).minY, 'taller shaft draws a longer cable');
+    // Spindle rigging: follows animT/vx and Reduce Motion; never a hit shape.
     const sp = { x: 100, y: 100, w: 24, h: 32, vx: 40, animT: 0.2 };
     const webA = spindleWebParts(sp, { level: { isSolidAt: (x, y) => y <= 20 } }, 'watch', false);
     const webB = spindleWebParts({ ...sp, animT: 0.8, vx: -40 }, { level: { isSolidAt: (x, y) => y <= 20 } }, 'aim', false);
-    assert.notDeepEqual(liveShapeRects(webA, 'hurt'), liveShapeRects(webB, 'hurt'));
-    assert.equal(liveShapeRects(webA, 'attack').length, 0);
-    // Hanged chain: lengthens as the sack drops; hurt only.
+    assertTetherNoShapes('spindle web A', webA);
+    assertTetherNoShapes('spindle web B', webB);
+    assert.notDeepEqual([...opsPixels(webA)], [...opsPixels(webB)]);
+    // Hanged chain: lengthens as the sack drops; never a hit shape.
     const world = { level: { isSolidAt: (x, y) => y <= 20 } };
     const dropA = hangedChainParts({ x: 100, y: 80, w: 14, h: 16 }, world);
     const dropB = hangedChainParts({ x: 100, y: 140, w: 14, h: 16 }, world);
-    assert.ok(Math.max(...liveShapeRects(dropB, 'hurt').map(r => r.h)) > Math.max(...liveShapeRects(dropA, 'hurt').map(r => r.h)));
-    assert.equal(liveShapeRects(dropA, 'attack').length, 0);
+    assertTetherNoShapes('hanged chain drop A', dropA);
+    assertTetherNoShapes('hanged chain drop B', dropB);
+    assert.ok(opsBounds(dropB).h > opsBounds(dropA).h, 'lower sack draws a longer chain');
   } finally { ENV_OPTS.reduceMotion = saved; }
 });
 
@@ -250,11 +275,10 @@ test('boss live tethers: counterweight tendons and Registrar/Clerk chains follow
   const cw = { state: 'rest', home: { x: 100, y: 60 }, bx: 100, by: 90, wx: 164, wy: 124, phase: 1, t: 0.2, flash: 0, hot: false, open: false };
   const body = counterweightTendonParts(cw, 'body');
   const weight = counterweightTendonParts(cw, 'weight');
-  assertExactLiveShape('cw body tendon', body, 'hurt');
-  assertExactLiveShape('cw weight tendon', weight, 'hurt');
-  assert.equal(liveShapeRects(body, 'attack').length, 0);
-  assert.notDeepEqual(liveShapeRects(counterweightTendonParts({ ...cw, bx: 130 }, 'body'), 'hurt'), liveShapeRects(body, 'hurt'));
-  assert.deepEqual(counterweightTendonParts({ ...cw, state: 'dead' }, 'body'), [], 'no tendon shape when dead/not drawn');
+  assertTetherNoShapes('cw body tendon', body);
+  assertTetherNoShapes('cw weight tendon', weight);
+  assert.notDeepEqual([...opsPixels(counterweightTendonParts({ ...cw, bx: 130 }, 'body'))], [...opsPixels(body)]);
+  assert.deepEqual(counterweightTendonParts({ ...cw, state: 'dead' }, 'body'), [], 'no tendon ops when dead/not drawn');
   // Tethers are not body (owner decision 2026-12-17): the hitbox plumbing never includes them.
   const eBody = { kind: 'cw_body', x: 90, y: 90, w: 20, h: 20, boss: cw };
   const eWeight = { kind: 'cw_weight', x: 90, y: 90, w: 20, h: 20, boss: cw };
@@ -266,17 +290,16 @@ test('boss live tethers: counterweight tendons and Registrar/Clerk chains follow
   // Registrar and Clerk chains follow the pose and ceiling, excluding FX/close-up hazards.
   const regSt = { name: 'registrar', A, cx: 200, cy: 110, ceilY: 24, phase: 1, state: 'rest', active: true, t: 0.2, flash: 0, open: false, levels: [], windowDmg: 0 };
   const reg = registrarChainParts(regSt, 0.3);
-  assertExactLiveShape('registrar chains', reg, 'hurt');
-  assert.equal(liveShapeRects(reg, 'attack').length, 0);
-  assert.notDeepEqual(liveShapeRects(registrarChainParts({ ...regSt, cx: 240 }, 0.3), 'hurt'), liveShapeRects(reg, 'hurt'));
+  assertTetherNoShapes('registrar chains', reg);
+  assert.notDeepEqual([...opsPixels(registrarChainParts({ ...regSt, cx: 240 }, 0.3))], [...opsPixels(reg)]);
   assert.deepEqual(registrarChainParts({ ...regSt, state: 'dead' }, 0.3), [], 'no chains when fallen');
   const eReg = { kind: 'reg_core', x: 188, y: 98, w: 24, h: 24, boss: regSt };
   assert.deepEqual(liveBoxesFor(eReg, worldAt(0.3), 'hurt'), []);
   assertTetherUnhittable('registrar chains', reg, hurtBoxes(eReg, worldAt(0.3)));
   const clkSt = { name: 'clerk', A, cx: 200, cy: 110, ceilY: 24, phase: 1, state: 'rest', active: true, t: 0.2, flash: 0, open: false, windowDmg: 0 };
   const clk = clerkChainParts(clkSt, 0.3);
-  assertExactLiveShape('clerk chains', clk, 'hurt');
-  assert.notDeepEqual(liveShapeRects(clerkChainParts({ ...clkSt, cx: 260 }, 0.3), 'hurt'), liveShapeRects(clk, 'hurt'));
+  assertTetherNoShapes('clerk chains', clk);
+  assert.notDeepEqual([...opsPixels(clerkChainParts({ ...clkSt, cx: 260 }, 0.3))], [...opsPixels(clk)]);
   assert.deepEqual(clerkChainParts({ ...clkSt, state: 'dead' }, 0.3), [], 'no chains when dead');
   const eClk = { kind: 'reg_core', x: 188, y: 98, w: 24, h: 24, boss: clkSt };
   assert.deepEqual(liveBoxesFor(eClk, worldAt(0.3), 'hurt'), []);

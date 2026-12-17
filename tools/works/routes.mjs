@@ -132,30 +132,42 @@ const center = p => ({ x: p.x + p.w / 2, y: p.y + p.h / 2 });
 // keep a tiny movement box near their feet; aiming at that stale box centre puts the pistol line
 // at/below the tight hurt rects and sends the sword dash along the floor instead of into the body
 // (NEW-t2-1 / row 156). Exported for the route-bot tests.
-export function foeAimPoint(e, world) {
-  let boxes = null;
-  try { boxes = hurtBoxes(e, world); } catch { boxes = null; }
-  if (boxes && boxes.length) {
-    // Prefer a substantial body rect over long thin parts (a Flayer tail strip, a Piston rod):
-    // their rect area can exceed the body's, and aiming at a thin part's midpoint aims away from
-    // the foe. Fall back to all rects when the foe has no compact part (row 189).
-    let best = null, area = -1;
+// Pick the aim rectangle from a hurt-box list: prefer a substantial body rect (both sides at
+// least 4 px) over long thin parts (a Flayer tail strip, a Piston rod): their rect area can
+// exceed the body's, and aiming at a thin part's midpoint aims away from the foe. Fall back to
+// the largest rect when the foe has no compact part (row 189). Exported for the route-bot tests.
+export function pickAimBox(boxes) {
+  if (!boxes || !boxes.length) return null;
+  let best = null, area = -1;
+  for (const b of boxes) {
+    if (!(b.w > 0 && b.h > 0)) continue;
+    if (b.w < 4 || b.h < 4) continue;
+    const a = b.w * b.h;
+    if (a > area) { area = a; best = b; }
+  }
+  if (!best) {
     for (const b of boxes) {
       if (!(b.w > 0 && b.h > 0)) continue;
-      if (b.w < 4 || b.h < 4) continue;
       const a = b.w * b.h;
       if (a > area) { area = a; best = b; }
     }
-    if (!best) {
-      best = boxes[0]; area = best.w * best.h;
-      for (let i = 1; i < boxes.length; i++) {
-        const b = boxes[i], a = b.w * b.h;
-        if (a > area) { area = a; best = b; }
-      }
-    }
-    if (best && best.w > 0 && best.h > 0) return { x: best.x + best.w / 2, y: best.y + best.h / 2 };
   }
+  return best;
+}
+export function foeAimPoint(e, world, boxesOverride = null) {
+  let boxes = boxesOverride;
+  if (!boxes) {
+    try { boxes = hurtBoxes(e, world); } catch { boxes = null; }
+  }
+  const best = pickAimBox(boxes);
+  if (best) return { x: best.x + best.w / 2, y: best.y + best.h / 2 };
   return { x: e.x + e.w / 2, y: e.y + e.h / 2 };
+}
+// Foes the route bot will attack: alive, with health if it has any, not currently given up on
+// as futile, and never the harmless Carrier (its live ceiling cable is not a target either).
+// Exported for the route-bot tests (R-DEVX-25).
+export function botAttackTarget(e, ignored = () => false) {
+  return !!e && !e.dead && (e.hp === undefined || e.hp > 0) && !ignored(e) && e.kind !== 'wk_carrier';
 }
 // The node cell of the body: the tile column of its center and the row of its feet; when standing
 // on the lip of a ledge with the center over air, the column of the tile under the feet instead.
@@ -319,7 +331,7 @@ function* botMain(ctx) {
     const c = center(p);
     const pv0 = playerMod.weaponPivot(p);
     const aimAtPoint = (pt) => drv.aim(pt.x - pv0.x, pt.y - pv0.y);
-    const alive = e => !e.dead && (e.hp === undefined || e.hp > 0) && !ignored(e) && e.kind !== 'wk_carrier';
+    const alive = e => botAttackTarget(e, ignored);
     const body = e => foeAimPoint(e, w);
     // Reach/selection follows the visible body, not the old movement-box centre/extent.
     const near2 = (e, dx, dy) => { const b = body(e); return Math.abs(b.x - c.x) < dx && Math.abs(b.y - c.y) < dy; };

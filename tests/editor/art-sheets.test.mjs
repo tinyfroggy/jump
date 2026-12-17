@@ -11,7 +11,7 @@ import { loadCast, allSheets, sheetFile, sheetBoxes } from '../../tools/works/ar
 import { lintSheet } from '../../tools/works/art/lint.mjs';
 import { BASELINE } from '../support/art-cast-baseline.mjs';
 import { sheetHurtBoxes, sheetDenseHurtBoxes, sheetAttackBoxes, clipAttackRects } from '../../js/entities/hitboxes.js';
-import { MAX_RECTS, MAX_TRANSPARENT } from '../../tools/works/art/fit-hitboxes.mjs';
+import { MAX_RECTS, MAX_HERO_RECTS, MAX_TRANSPARENT } from '../../tools/works/art/fit-hitboxes.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const cast = await loadCast();
@@ -134,10 +134,11 @@ test('art sheets: every body frame hurtbox hugs the visible pixels and stays opa
       for (let i = 0; i < count; i++) {
         const cv = sh.frame(state, i);
         const rects = sheetHurtBoxes(id, state, i);
-        // The hero keeps its opaque-only fit (max 16 parts); foes/bosses use the tool's
-        // complete dense cover (rect bound = the tool's MAX_RECTS, transparent ceiling = 3%).
+        // The hero keeps its opaque-only fit (rect bound MAX_HERO_RECTS, raised in round 6 so
+        // every opaque 2x2 body part is covered); foes/bosses use the tool's complete dense cover
+        // (rect bound = the tool's MAX_RECTS, transparent ceiling = 3%).
         const heroSheet = id === 'hero' || id === 'hero-armed';
-        const maxRects = heroSheet ? 16 : MAX_RECTS;
+        const maxRects = heroSheet ? MAX_HERO_RECTS : MAX_RECTS;
         assert.ok(rects.length > 0 && rects.length <= maxRects, `${id}.${state}[${i}]: 1..${maxRects} hurt rectangles (got ${rects.length})`);
         const W = cv.width, H = cv.height;
         for (const r of rects) {
@@ -176,7 +177,24 @@ test('art sheets: every body frame hurtbox hugs the visible pixels and stays opa
         }
         const coverage = covered / opaque, transparency = (area - inside) / area;
         if (heroSheet) {
-          assert.ok(coverage >= 0.88, `${id}.${state}[${i}]: hurtbox covers ${(coverage * 100).toFixed(1)}% of opaque pixels (min 88%)`);
+          // Every opaque pixel that belongs to an opaque 2x2 body block (hands, hair, hilt,
+          // cape, feet; not a single-pixel ink protrusion) is covered; the uniform 0.5 px inset
+          // trims the rest. The overall floor stays well above the old 88%.
+          assert.ok(coverage >= 0.90, `${id}.${state}[${i}]: hurtbox covers ${(coverage * 100).toFixed(2)}% of opaque pixels (min 90%)`);
+          let bodyPx = 0, bodyCovered = 0;
+          for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+            if (!mask[y * W + x]) continue;
+            let in2 = false;
+            for (let dy = -1; dy <= 0 && !in2; dy++) for (let dx = -1; dx <= 0; dx++) {
+              const ax = x + dx, ay = y + dy;
+              if (ax < 0 || ay < 0 || ax + 1 >= W || ay + 1 >= H) continue;
+              if (mask[ay * W + ax] && mask[ay * W + ax + 1] && mask[(ay + 1) * W + ax] && mask[(ay + 1) * W + ax + 1]) { in2 = true; break; }
+            }
+            if (!in2) continue;
+            bodyPx++;
+            if (inRect(x, y)) bodyCovered++;
+          }
+          assert.equal(bodyCovered, bodyPx, `${id}.${state}[${i}]: covers every opaque pixel in an opaque 2x2 body block (${bodyCovered}/${bodyPx})`);
         } else {
           // R-GAMEPLAY-8: every visible (opaque) pixel of every built-in foe/boss frame is covered.
           assert.equal(covered, opaque, `${id}.${state}[${i}]: hurtbox covers every opaque pixel (${covered}/${opaque})`);
