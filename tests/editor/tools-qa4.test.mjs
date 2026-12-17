@@ -194,11 +194,70 @@ test('tools QA4: check --at with no value and a bad TMPDIR are named failures (D
   noStack(s1);
 
   const badTmp = spawnSync(process.execPath, ['tools/check.mjs', '--at', 'HEAD'],
-    { cwd: ROOT, encoding: 'utf8', timeout: 60000, env: { ...process.env, TMPDIR: '/nonexistent-xyz-qa4' } });
+    { cwd: ROOT, encoding: 'utf8', timeout: 120000, env: { ...process.env, TMPDIR: '/nonexistent-xyz-qa4' } });
   const s2 = out(badTmp);
   assert.notEqual(badTmp.status, 0, `bad TMPDIR exits non-zero:\n${s2.slice(0, 300)}`);
   assert.match(s2, /FAIL.*check: FAILED|check: FAILED/, `named FAIL summary:\n${s2.slice(0, 400)}`);
   noStack(s2);
+});
+
+// R-DEVX-13: check.mjs validates TMPDIR before any network call and bounds its origin/main fetch,
+// so a black-holed origin prints a clear message and continues with the last fetched main instead
+// of hanging (and a bad TMPDIR never waits on the network at all).
+test('tools QA4: check validates TMPDIR first and bounds a black-holed origin fetch (R-DEVX-13)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-qa4-fetch-'));
+  const sockets = new Set();
+  const blackHole = createServer(s => { sockets.add(s); s.on('close', () => sockets.delete(s)); });
+  await new Promise(res => blackHole.listen(0, '127.0.0.1', res));
+  const port = blackHole.address().port;
+  try {
+    const repo = join(dir, 'repo');
+    mkdirSync(join(repo, 'tools/works'), { recursive: true });
+    mkdirSync(join(repo, 'tests'), { recursive: true });
+    cpSync(join(ROOT, 'tools/check.mjs'), join(repo, 'tools/check.mjs'));
+    cpSync(join(ROOT, 'tools/git-env.mjs'), join(repo, 'tools/git-env.mjs'));
+    cpSync(join(ROOT, 'tools/works/personal.mjs'), join(repo, 'tools/works/personal.mjs'));
+    writeFileSync(join(repo, 'tools/works/room-ids.mjs'), 'process.exit(0);\n');
+    writeFileSync(join(repo, 'tools/works/door-audit.mjs'), '');
+    writeFileSync(join(repo, 'tools/works/foes-plan.mjs'), 'process.exit(0);\n');
+    writeFileSync(join(repo, 'tests/tiny.test.mjs'), 'import {test} from "node:test"; import assert from "node:assert"; test("tiny",()=>assert.equal(1,1));\n');
+    const git = (...a) => spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
+    git('init', '-q', '-b', 'work'); git('config', 'user.email', 'qa4@example.invalid'); git('config', 'user.name', 'QA4');
+    git('add', '-A'); git('commit', '-qm', 'tiny');
+    const base = git('rev-parse', 'HEAD').stdout.trim();
+    git('update-ref', 'refs/remotes/origin/main', base);
+    git('remote', 'add', 'origin', `http://127.0.0.1:${port}/black-hole.git`);
+
+    // Good TMPDIR: the fetch is attempted against the silent server, times out at 15 s, and check
+    // warns and still passes using the previously fetched origin/main.
+    const goodTmp = join(dir, 'tmp-good');
+    mkdirSync(goodTmp);
+    const t0 = Date.now();
+    const r = spawnSync(process.execPath, ['tools/check.mjs', '--at', 'HEAD'],
+      { cwd: repo, encoding: 'utf8', timeout: 120000, env: { ...process.env, TMPDIR: goodTmp } });
+    const elapsed = Date.now() - t0;
+    const s = out(r);
+    assert.equal(r.status, 0, `check proceeds with the last fetched origin/main:\n${s.slice(0, 1200)}`);
+    assert.match(s, /check: could not fetch main within 15 s, using the last one fetched/, `bounded fetch message:\n${s.slice(0, 800)}`);
+    assert.ok(elapsed < 45000, `bounded fetch finished in ${elapsed} ms`);
+    noStack(s);
+
+    // Bad TMPDIR: named failure at once, before touching the black-holed origin.
+    const t1 = Date.now();
+    const bad = spawnSync(process.execPath, ['tools/check.mjs', '--at', 'HEAD'],
+      { cwd: repo, encoding: 'utf8', timeout: 20000, env: { ...process.env, TMPDIR: '/nonexistent-xyz-qa4' } });
+    const badElapsed = Date.now() - t1;
+    const bs = out(bad);
+    assert.notEqual(bad.status, 0, `bad TMPDIR exits non-zero:\n${bs.slice(0, 400)}`);
+    assert.match(bs, /FAIL\s+check temporary directory/, `bad TMPDIR is named:\n${bs.slice(0, 400)}`);
+    assert.doesNotMatch(bs, /could not fetch main/, 'bad TMPDIR fails before the fetch');
+    assert.ok(badElapsed < 10000, `bad TMPDIR failed fast (${badElapsed} ms)`);
+    noStack(bs);
+  } finally {
+    for (const s of sockets) s.destroy();
+    await new Promise(res => blackHole.close(res));
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // D4-4: the trajectory cache key must cover every physics source the capture
