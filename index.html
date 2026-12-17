@@ -15,8 +15,10 @@
 <body>
   <canvas id="screen"></canvas>
   <div id="file-notice">
-    <p>Browsers block ES modules on file:// pages.</p>
-    <p>Run <code>npm start</code> in the project folder and open <code>localhost:8080</code>.</p>
+    <p>Browsers cannot run this page straight from a file.</p>
+    <p><b>Just playing?</b> Double-click <code>JUMP.html</code> from the share build — the one-file game needs no install and no server.</p>
+    <p><b>Making rooms and art?</b> Open the dev build folder and double-click <code>START-EDITOR.bat</code> (Windows), <code>START-EDITOR.command</code> (macOS) or <code>START-EDITOR.sh</code> (Linux). It starts the editor server and opens the game; keep its window open.</p>
+    <p><b>Already have the project?</b> In its folder run <code>npm start</code>, then open <code>http://127.0.0.1:8080/</code>. No dev build? Ask whoever sent you the game for the editors version.</p>
   </div>
   <script>
     if (location.protocol === 'file:') document.getElementById('file-notice').style.display = 'grid';

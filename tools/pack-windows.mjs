@@ -3,8 +3,9 @@
 //   node tools/pack-windows.mjs [ref=main] [--dev] [--esbuild /path/to/esbuild]
 //
 // --dev adds JUMP-dev/: the ref's source with the developer editors, tools and tests (no reports or
-// media), and START-EDITOR.bat, which runs the dev server with Node.js (the player installs Node.js
-// LTS; nothing is downloaded here) and opens the game, whose title menu then has Editor.
+// media), and START-EDITOR.bat/.sh/.command/.desktop launchers (BEG-2: a no-terminal start on
+// every OS), which run the dev server with Node.js (the player installs Node.js LTS; nothing is
+// downloaded here) and open the game, whose title menu then has Editor.
 //
 // Takes the committed files of `ref` (git archive: no uncommitted work, no history), bundles
 // js/main.js and its imports into one classic script with a local esbuild (MIT; not installed by
@@ -14,7 +15,7 @@
 // The scene worker is skipped on file:// (js/env/env.js) and the game bakes rooms itself; the Works
 // music renders on the page too (js/works/audio/engine.js). import.meta.url becomes the page's URL.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, readlinkSync, writeFileSync, rmSync, readdirSync, lstatSync, realpathSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readlinkSync, writeFileSync, rmSync, readdirSync, lstatSync, realpathSync, existsSync, chmodSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -190,6 +191,60 @@ function packDev(dir) {
     'pause',
     '',
   ].join('\r\n'));
+  // The same no-terminal start on macOS/Linux (BEG-2): .sh and .command are one script under
+  // two names (macOS double-clicks .command), plus a .desktop entry for Linux desktops. The
+  // executable bits are set so they survive the ZIP (python's zipfile keeps st_mode).
+  const shLauncher = [
+    '#!/bin/sh',
+    '# JUMP with the editors — double-click START-EDITOR.command (macOS) or run ./START-EDITOR.sh.',
+    '# Starts the dev server inside JUMP-dev and opens the game (Editor is in its title menu).',
+    '# Keep this window open while you play or edit; close it to stop.',
+    '',
+    'if ! command -v node >/dev/null 2>&1; then',
+    '  echo "Node.js is needed for the editors. Install the LTS version from https://nodejs.org"',
+    '  echo "then double-click START-EDITOR.sh again."',
+    '  case "$(uname -s 2>/dev/null)" in',
+    '    Darwin) command -v open >/dev/null 2>&1 && open https://nodejs.org/ ;;',
+    '    *) command -v xdg-open >/dev/null 2>&1 && xdg-open https://nodejs.org/ ;;',
+    '  esac',
+    '  exit 1',
+    'fi',
+    '',
+    'DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)',
+    'cd "$DIR/JUMP-dev" || exit 1',
+    'PORT=8080',
+    'export PORT',
+    'JUMP_WORK=${JUMP_WORK:-"$HOME/Documents/JUMP-work"}',
+    'export JUMP_WORK',
+    'echo "JUMP with the editors: http://127.0.0.1:8080/   (Editor is in the title menu)"',
+    'echo "Keep this window open while you play or edit. Close it to stop."',
+    'echo "Your work and play logs are kept in Documents/JUMP-work"',
+    '(sleep 1',
+    'case "$(uname -s 2>/dev/null)" in',
+    '  Darwin) command -v open >/dev/null 2>&1 && open "http://127.0.0.1:8080/" ;;',
+    '  *) command -v xdg-open >/dev/null 2>&1 && xdg-open "http://127.0.0.1:8080/" ;;',
+    'esac) >/dev/null 2>&1 &',
+    'exec node tools/serve.mjs',
+    '',
+  ].join('\n');
+  writeFileSync(join(dir, 'START-EDITOR.sh'), shLauncher);
+  writeFileSync(join(dir, 'START-EDITOR.command'), shLauncher);
+  writeFileSync(join(dir, 'START-EDITOR.desktop'), [
+    '[Desktop Entry]',
+    'Type=Application',
+    'Name=Start JUMP Editors',
+    'GenericName=JUMP game editors',
+    'Comment=Start the JUMP editors (game, rooms, art). A server window stays open while you work.',
+    'Exec=bash -c "cd \\"$(dirname \\"%k\\")\\" && ./START-EDITOR.sh"',
+    'Icon=utilities-terminal',
+    'Terminal=true',
+    'Categories=Development;Game;',
+    'StartupNotify=false',
+    '',
+  ].join('\n'));
+  chmodSync(join(dir, 'START-EDITOR.sh'), 0o755);
+  chmodSync(join(dir, 'START-EDITOR.command'), 0o755);
+  chmodSync(join(dir, 'START-EDITOR.desktop'), 0o755);
 }
 
 const tmp = mkdtempSync(join(tmpdir(), 'jump-pack-'));
@@ -276,7 +331,9 @@ try {
     ...(dev ? [
       'The editors (build rooms, draw art, enemies and bosses):',
       '  1. Install Node.js once: https://nodejs.org (the LTS button, then Next, Next, Install).',
-      '  2. Double-click START-EDITOR.bat. A black window opens (keep it open while you work)',
+      '  2. Double-click START-EDITOR.bat (Windows), START-EDITOR.command (macOS), or',
+      '     START-EDITOR.sh / START-EDITOR.desktop (Linux; run chmod +x START-EDITOR.sh first',
+      '     if your folder came by another route). A window opens (keep it open while you work)',
       '     and the game opens in your browser. Choose Editor in the title menu.',
       '     If Windows warns about the file: More info > Run anyway.',
       '  3. Everything you make is saved by itself into your Documents\\JUMP-work folder:',
