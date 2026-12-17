@@ -12,6 +12,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServe } from '../support/serve-kit.mjs';
+import { aliasLogJson, parseAliasLog } from '../../tools/works/rename-log.mjs';
+import { createGens, gensJson } from '../../tools/works/name-gens.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const LOG = '.custom-data-renames.json';
@@ -76,6 +78,29 @@ test('R-ART-20: JUMP_WORK takes over an app-copy rename history at start-up', { 
       assert.ok(disk.sprites.ren_b && disk.sprites.extra_one, 'ren_b kept and the new drawing saved');
       assert.equal(disk.sprites.ren_a, undefined, 'the renamed drawing is not brought back under its old name');
     } finally { await stop(srv2); }
+  } finally { rmSync(base, { recursive: true, force: true }); }
+});
+
+test('R-ROOMDATA-19 (r8): an up-to-date app-copy log (fingerprints and identity) is still moved into JUMP_WORK', { timeout: 300000 }, async () => {
+  // The R-ART-20 case above uses a legacy log, which the server rewrites anyway (it adds
+  // fingerprints and identity numbers). A log already in the current format has nothing to
+  // rewrite, so only the migration itself makes the work log appear.
+  const base = mkdtempSync(join(tmpdir(), 'jump-r19-'));
+  const work = join(base, 'work'); mkdirSync(work);
+  const renamed = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: { ren_b: art('#aabbcc') }, scenery: {}, blocks: {}, reskins: {} };
+  try {
+    const dir = appCopy(base, renamed);
+    const existing = { sprites: renamed.sprites, blocks: {} };
+    const current = aliasLogJson(parseAliasLog({ version: 1, drawings: { ren_a: 'ren_b' }, blocks: {} }, existing));
+    assert.ok(current.prints.drawings.ren_b, 'the app log carries a fingerprint (current format)');
+    const appLog = { ...current, identity: gensJson(createGens(existing)) };
+    writeFileSync(join(dir, 'js/works', LOG), JSON.stringify(appLog));
+    const { srv } = await start(dir, { JUMP_WORK: work });
+    await stop(srv);
+    assert.ok(existsSync(join(work, LOG)), 'the current-format history now lives beside my-work.json');
+    const saved = JSON.parse(readFileSync(join(work, LOG), 'utf8'));
+    assert.equal(saved.drawings.ren_a, 'ren_b', 'the rename link is kept');
+    assert.deepEqual(saved.identity, appLog.identity, 'the identity numbers move with it unchanged');
   } finally { rmSync(base, { recursive: true, force: true }); }
 });
 

@@ -307,6 +307,7 @@ function fastSandbox() {
   writeFileSync(join(dir, 'tools/serve.mjs'), serve);
   mkdirSync(join(dir, 'tools/works'), { recursive: true });
   cpSync(join(ROOT, 'tools/works/rename-log.mjs'), join(dir, 'tools/works/rename-log.mjs'));
+  cpSync(join(ROOT, 'tools/works/name-gens.mjs'), join(dir, 'tools/works/name-gens.mjs'));
   cpSync(join(ROOT, 'editor/shared/save-merge.js'), join(dir, 'editor/shared/save-merge.js'));
   writeFileSync(join(dir, 'js/works/custom-data.js'), dataFile(baseline()));
   writeFileSync(join(dir, 'js/works/room-maps.js'), 'export const MAPS = {};\nexport const DOOR_TABLE = {};\n');

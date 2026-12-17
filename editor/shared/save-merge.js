@@ -57,6 +57,49 @@ export function applyRenamesToData(data, renames, renamedBlocks) {
   return data;
 }
 
+// R-ROOMDATA-16/-18: the drawing and block names a save touches. A name counts when the save edits,
+// adds or deletes its drawing/block, renames it or draws it again, or when an entry the save changed
+// (a room's scenery, an enemy, a block, a reskin) names it. Entries the save left as they were in
+// its base take the saved version anyway, so their names do not count. Returns
+// { drawings: Set, blocks: Set }; the dev server checks these against the generations the editor
+// loaded (tools/works/name-gens.mjs).
+export function touchedNames(ours, base, { renames = null, renamedBlocks = null, recreated = null } = {}) {
+  const drawings = new Set(), blocks = new Set();
+  const draw = v => { if (typeof v === 'string' && v) drawings.add(v); };
+  const block = v => { if (typeof v === 'string' && v) blocks.add(v); };
+  const sec = (side, name) => (isObj(side) && isObj(side[name]) ? side[name] : null);
+  const changed = (name, fn) => {
+    const o = sec(ours, name);
+    if (!o) return;
+    const b = sec(base, name);
+    for (const [k, v] of Object.entries(o)) if (!b || !Object.hasOwn(b, k) || !sameValue(v, b[k])) fn(k, v);
+    if (b) for (const k of Object.keys(b)) if (!Object.hasOwn(o, k)) fn(k, undefined);
+  };
+  changed('sprites', k => draw(k));
+  changed('blocks', (k, v) => { block(k); if (isObj(v)) draw(v.art); });
+  changed('foes', (k, v) => { if (isObj(v)) draw(v.sprite); });
+  changed('reskins', (k, v) => draw(v));
+  // Scenery item by item and tile by tile: the Art editor's rename rewrites a room's scenery from
+  // the newest saved data, and only the items and tiles that differ from base are this save's.
+  const baseScenery = sec(base, 'scenery') || {};
+  changed('scenery', (k, v) => {
+    if (!isObj(v)) return;
+    const bv = isObj(baseScenery[k]) ? baseScenery[k] : {};
+    const left = new Map();
+    for (const it of Array.isArray(bv.items) ? bv.items : []) { const key = JSON.stringify(canon(it)); left.set(key, (left.get(key) || 0) + 1); }
+    if (Array.isArray(v.items)) for (const it of v.items) {
+      const key = JSON.stringify(canon(it)), n = left.get(key) || 0;
+      if (n > 0) left.set(key, n - 1); else if (isObj(it)) draw(it.art);
+    }
+    const bt = isObj(bv.tiles) ? bv.tiles : {};
+    if (isObj(v.tiles)) for (const [t, name] of Object.entries(v.tiles)) if (bt[t] !== name) block(name);
+  });
+  if (isObj(renames)) for (const k of Object.keys(renames)) if (renames[k] !== k) draw(k);
+  if (isObj(renamedBlocks)) for (const k of Object.keys(renamedBlocks)) if (renamedBlocks[k] !== k) block(k);
+  if (Array.isArray(recreated)) for (const n of recreated) { draw(n); }
+  return { drawings, blocks };
+}
+
 // One section (an object of entries). Returns { value, conflicts: [{ key, kept }] } where kept is
 // 'ours' or 'theirs'.
 export function mergeSection(latest, ours, base) {
@@ -181,7 +224,12 @@ function mergePrepared(latest, ours, base) {
 // renamed base's entry away (latest holds it, unchanged, under another name) or the server's
 // history says the name was renamed away and given to a new entry (`reused`). Moving latest[old]
 // would rename, and could overwrite, that unrelated new entry.
-function supersededRenames(section, map, latest, ours, base, reused) {
+// R-ROOMDATA-18: without the editor's generations (identityChecked false), a reused name whose new
+// drawing has the very same content as base's old one cannot be told from it by content. When that
+// content also still lives under another name (where the old drawing went), the rename is refused
+// as ambiguous instead of moving what may be the new drawing. An editor that sent generations was
+// already checked name by name, so this guess is skipped for it.
+function supersededRenames(section, map, latest, ours, base, reused, identityChecked = false) {
   const out = [];
   const l = isObj(latest) && isObj(latest[section]) ? latest[section] : {};
   const o = isObj(ours) && isObj(ours[section]) ? ours[section] : {};
@@ -191,6 +239,11 @@ function supersededRenames(section, map, latest, ours, base, reused) {
     if (!Object.hasOwn(b, old)) continue;
     if (Object.hasOwn(l, old) && !sameValue(l[old], b[old])
       && (wasReused.has(old) || Object.keys(l).some(k => k !== old && sameValue(l[k], b[old])))) {
+      out.push({ section, old, new: to });
+      continue;
+    }
+    if (!identityChecked && Object.hasOwn(l, old) && wasReused.has(old) && sameValue(l[old], b[old])
+      && Object.keys(l).some(k => k !== old && k !== to && sameValue(l[k], b[old]))) {
       out.push({ section, old, new: to });
       continue;
     }
@@ -215,9 +268,10 @@ export function mergeSections(latest, ours, base, opts = {}) {
   const blockMap = renamedBlocks === undefined ? drawMap : flattenRenameMap(renamedBlocks);
   if (!Object.keys(drawMap).length && !Object.keys(blockMap).length) return mergePrepared(latest, ours, base);
   const reused = isObj(opts) && isObj(opts.reused) ? opts.reused : null;
+  const identityChecked = !!(isObj(opts) && opts.identityChecked);
   const renameConflicts = [
-    ...supersededRenames('sprites', drawMap, latest, ours, base, reused),
-    ...supersededRenames('blocks', blockMap, latest, ours, base, reused),
+    ...supersededRenames('sprites', drawMap, latest, ours, base, reused, identityChecked),
+    ...supersededRenames('blocks', blockMap, latest, ours, base, reused, identityChecked),
   ];
   // A name this request deliberately creates again becomes a new drawing/block, not the renamed
   // one: references to it in the request stay on the new entry.

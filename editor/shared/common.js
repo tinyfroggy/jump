@@ -12,9 +12,36 @@ export const EMPTY = () => ({ version: 1, rooms: {}, overrides: {}, doors: [], f
 const clone = o => JSON.parse(JSON.stringify(o));
 
 // The newest saved data, never a cached copy.
+// R-ROOMDATA-16/-17/-18: with the dev server on, the data is read between two equal answers of
+// /__dev/names, so `loadedGens()` says which drawing each name held in exactly this data. A save
+// sends them back and the server refuses one that would put an edit or a reference on a drawing
+// that has changed identity since (renamed away and its name reused, swapped, drawn again).
+let lastGens = null;
+export function loadedGens() { return lastGens ? clone(lastGens) : null; }
+export function setLoadedGens(gens) { lastGens = gens ? clone(gens) : null; }
+async function fetchGens() {
+  try {
+    const r = await fetch('/__dev/names', { cache: 'no-store' });
+    if (!r.ok) return null;
+    const j = await r.json();
+    return j && j.ok && j.gens && typeof j.gens === 'object' ? j.gens : null;
+  } catch { return null; }
+}
 export async function loadData() {
-  const m = await import(`../../js/works/custom-data.js?t=${Date.now()}`);
-  return { ...EMPTY(), ...clone(m.default || {}) };
+  const importData = async () => {
+    const m = await import(`../../js/works/custom-data.js?t=${Date.now()}`);
+    return { ...EMPTY(), ...clone(m.default || {}) };
+  };
+  if (!(await serverUp())) { lastGens = null; return importData(); }
+  for (let tries = 0; tries < 4; tries++) {
+    const before = await fetchGens();
+    const data = await importData();
+    const after = before && await fetchGens();
+    if (before && after && JSON.stringify(before) === JSON.stringify(after)) { lastGens = before; return data; }
+    if (!before) { lastGens = null; return data; }
+  }
+  lastGens = null; // saves kept landing in between: no generations, the server's history applies
+  return importData();
 }
 
 let up = null;
@@ -38,7 +65,7 @@ export async function serverUp() {
 // those sections on the server, leaving every other section from the newest saved file intact.
 // The result has `sections` (exactly what was saved, for the editor to adopt and use as its next
 // base) and `conflicts` (entries changed on both sides).
-export async function saveSections(sections, { check = false, editor = null, base = null, renames = null, renamedBlocks = null, recreated = null } = {}) {
+export async function saveSections(sections, { check = false, editor = null, base = null, renames = null, renamedBlocks = null, recreated = null, gens = null } = {}) {
   if (!(await serverUp())) return { ok: false, errors: ['The dev server is not running: start it with npm start, or PORT=8080 node tools/serve.mjs (or use Export JSON).'] };
   const payload = base ? { sections: clone(sections), base: clone(base), check } : { sections: clone(sections), check };
   // R-ROOMDATA-7: an Art drawing/block rename carries its rename maps so the dev server can
@@ -47,6 +74,7 @@ export async function saveSections(sections, { check = false, editor = null, bas
   if (base && renamedBlocks && typeof renamedBlocks === 'object' && !Array.isArray(renamedBlocks)) payload.renamedBlocks = clone(renamedBlocks);
   // R-ROOMDATA-14: names deleted and drawn again since the last save are new drawings.
   if (base && Array.isArray(recreated) && recreated.length) payload.recreated = [...recreated];
+  if (base && gens && typeof gens === 'object') payload.gens = clone(gens);
   try {
     const r = await fetch('/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const result = await r.json();
@@ -72,10 +100,19 @@ export async function saveSections(sections, { check = false, editor = null, bas
 export function sectionSaver(names, get) {
   const pick = d => Object.fromEntries(names.map(n => [n, d[n] ?? {}]));
   let base = clone(pick(get()));
+  // The generations of the data this base came from (null without the dev server's answer).
+  let gens = loadedGens();
+  const LABEL = { sprites: 'drawings', blocks: 'blocks' };
   return {
     get base() { return base; },
-    reset() { base = clone(pick(get())); },
-    took(section, key, value) { if (base[section]) base[section][key] = clone(value); },
+    get gens() { return gens; },
+    reset() { base = clone(pick(get())); gens = loadedGens(); },
+    // An entry taken from newer saved data (loaded right before) carries that data's generation.
+    took(section, key, value) {
+      if (base[section]) base[section][key] = clone(value);
+      const label = LABEL[section], g = lastGens && label && lastGens[label] ? lastGens[label][key] : undefined;
+      if (gens && label) { gens[label] = { ...(gens[label] || {}) }; if (g) gens[label][key] = g; else delete gens[label][key]; }
+    },
     async save(extra = {}, opts = {}) {
       const sent = clone(pick(get()));
       // extra sections derived from the newest saved data (the Art editor's scenery after a
@@ -85,6 +122,7 @@ export function sectionSaver(names, get) {
       const r = await saveSections({ ...sent, ...extra }, {
         check: !!opts.check, editor: opts.editor || null, base: sentBase,
         renames: opts.renames || null, renamedBlocks: opts.renamedBlocks || null, recreated: opts.recreated || null,
+        gens,
       });
       if (r.ok && r.sections && !opts.check) {
         if (opts.adopt === false) {
@@ -96,6 +134,8 @@ export function sectionSaver(names, get) {
           const saved = pick(r.sections);
           applyInPlace(get(), adoptSaved(pick(get()), sent, saved));
           base = clone(saved);
+          // The editor now holds what was saved: the server's generations for it.
+          gens = r.gens && typeof r.gens === 'object' ? clone(r.gens) : null;
         }
       }
       return { ...r, conflictText: conflictText(r.conflicts) };
