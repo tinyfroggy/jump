@@ -7,12 +7,14 @@
 // FOE_GLYPH_POOL, customFoeDescriptor) and is imported here, never copied: what an editor saves
 // is what the game plays. Pure data helpers: no DOM, so tests import it.
 //
-// A saved foe: { name, base, hp, sprite?, air, size, tier?, boss?, reward?, speed?, damage?,
-// fight? }. tier enemy writes neither tier nor boss (the old plain shape); mini writes
+// A saved foe: { name, base, hp, sprite?, air, size, tier?, boss?, reward?, hpDormant?, speed?,
+// damage?, fight? }. tier enemy writes neither tier nor boss (the old plain shape); mini writes
 // { tier:'mini', boss:true } and boss writes { tier:'boss', boss:true } — boss:true is kept for
-// older copies of the game, which show the health bar from it. A fight plan is kept (dormant)
-// whatever the tier is (ENT-2): the runtime only runs it for tier boss, the gate only checks its
-// shape, and only an explicit "remove fight" in the Boss editor deletes it.
+// older copies of the game, which show the health bar from it.
+// Dormant authored values (V1-entities-2): a fight plan (ENT-2), health above the current tier's
+// cap (hpDormant), and a mini-boss reward are all KEPT when the tier changes, unused until the
+// tier allows them again. Only the effective hp (capped by tier) is played and gated; an
+// explicit health/reward edit replaces the authored value (and clears its dormant copy).
 import { FOE_BASES, AIR_BASES, FOE_GLYPH_POOL, FOE_TIERS, foeTier, foeHpCap, foeReward, foeSpeed, foeDamage, BASE_SOUND } from '../../js/works/custom/custom.js';
 
 export { FOE_BASES, AIR_BASES, FOE_GLYPH_POOL, FOE_TIERS, foeTier, foeHpCap, foeReward, BASE_SOUND };
@@ -41,19 +43,22 @@ export const nextFreeGlyph = foes => FOE_GLYPH_POOL.split('').find(g => !(foes |
 export const nextFreeDigit = nextFreeGlyph;
 export const freeGlyphs = foes => FOE_GLYPH_POOL.split('').filter(g => !(foes || {})[g]);
 
+const roundOr = v => { const n = Math.round(Number(v)); return Number.isFinite(n) ? n : null; };
 // One foe as an editor form shows it: every field filled, tier and the legacy boss boolean in
-// step, health already capped for its tier, and any fight plan carried through (dormant or not).
+// step, hp the EFFECTIVE health for its tier (the authored value above the cap rides along as
+// hpDormant), a vessel reward carried at any tier (dormant unless mini), fight carried through.
 export function normalizeFoe(raw) {
   const f = raw || {}, base = BASES.includes(f.base) ? f.base : 'crawler';
-  const tier = foeTier(f);
+  const tier = foeTier(f), cap = foeHpCap({ tier });
+  const authored = Math.max(roundOr(f.hp) ?? 0, roundOr(f.hpDormant) ?? 0) || null;
   const out = {
     name: String(f.name || 'Enemy'), base, tier, boss: tier !== 'enemy',
-    hp: clampHealth(f.hp, tier),
+    hp: clampHealth(authored ?? f.hp, tier),
     sprite: typeof f.sprite === 'string' ? f.sprite : '', air: f.air ?? isAirBase(base),
     size: clampSize(f.size), speed: clampSpeed(f.speed), damage: clampDamage(f.damage),
   };
-  const reward = foeReward(f);
-  if (reward) out.reward = reward;
+  if (authored && authored > cap) out.hpDormant = Math.min(999, authored);
+  if (f.reward === 'vessel' || foeReward(f)) out.reward = 'vessel';
   if (f.fight && typeof f.fight === 'object') out.fight = clone(f.fight);
   return out;
 }
@@ -64,12 +69,23 @@ export function foeToSave(old, f) {
   const n = normalizeFoe(f), out = { ...(old || {}) };
   out.name = n.name.trim() || 'Enemy';
   out.base = n.base;
-  out.hp = n.hp;
+  // Authored health (V1-entities-2): an explicit hp change in f replaces the authored value;
+  // an unchanged hp (a tier/name edit) keeps the old authored value — above the new tier's cap
+  // it saves as hpDormant beside the capped effective hp, and resurfaces when the tier allows.
+  const rawHp = roundOr(f && f.hp), oldHp = roundOr(old && old.hp);
+  const explicitHp = rawHp !== null && (oldHp === null || rawHp !== oldHp);
+  const authoredHp = explicitHp ? rawHp : Math.max(oldHp ?? 0, roundOr(old && old.hpDormant) ?? 0, roundOr(f && f.hpDormant) ?? 0) || null;
+  const cap = foeHpCap({ tier: n.tier });
+  out.hp = clampHealth(authoredHp ?? f.hp, n.tier);
+  if (authoredHp && authoredHp > cap) out.hpDormant = Math.min(999, authoredHp); else delete out.hpDormant;
   if (n.sprite) out.sprite = n.sprite; else delete out.sprite;
   out.air = n.air;
   out.size = n.size;
-  if (n.tier === 'enemy') { delete out.boss; delete out.tier; delete out.reward; }
-  else { out.boss = true; out.tier = n.tier; if (n.reward) out.reward = n.reward; else delete out.reward; }
+  if (n.tier === 'enemy') { delete out.boss; delete out.tier; }
+  else { out.boss = true; out.tier = n.tier; }
+  // Reward (V1-entities-2): kept dormant at any tier; an explicit non-vessel reward clears it.
+  if (f && 'reward' in f) { if (f.reward === 'vessel') out.reward = 'vessel'; else delete out.reward; }
+  else if (old && old.reward === 'vessel') out.reward = 'vessel'; else delete out.reward;
   if (n.speed === 1) delete out.speed; else out.speed = n.speed;
   if (n.damage === 1) delete out.damage; else out.damage = n.damage;
   const fight = n.fight || (old && old.fight) || null;
@@ -89,7 +105,7 @@ export function duplicateFoe(foes, glyph) {
   const to = nextFreeGlyph(foes);
   if (!to) return null;
   const n = normalizeFoe(src);
-  const foe = foeToSave({}, { ...n, name: `${src.name || n.name} copy` });
+  const foe = foeToSave(src, { ...n, name: `${src.name || n.name} copy` }); // old=src: dormant hp/reward ride along
   return { glyph: to, foe };
 }
 
@@ -149,7 +165,7 @@ export function gameFoeDescriptor(glyph, g) {
   return {
     id: `game:${glyph}`, glyph, name: g.name, tier: 'enemy', source: 'code', behaviour: g.base,
     sprite: { drawing: null, reskinTarget: g.sprite },
-    hp: g.hp, speed: 1, damage: 1, size: 1, air: !!g.air, fight: null, reward: null,
+    hp: g.hp, hpDormant: null, speed: 1, damage: 1, size: 1, air: !!g.air, fight: null, reward: null,
     sound: BASE_SOUND[g.base] || 'salvager', blurb: g.blurb || '', ownBehaviour: !!g.own,
   };
 }
@@ -164,7 +180,7 @@ export function allFoeDescriptors(data, gameEnemies) {
       id: `custom:${glyph}`, glyph, name: String(f.name || (tier === 'enemy' ? 'Enemy' : 'Boss')),
       tier, source: 'custom', behaviour: base,
       sprite: { drawing: typeof f.sprite === 'string' && f.sprite ? f.sprite : null },
-      hp: clampHealth(f.hp, tier), speed: foeSpeed(f), damage: foeDamage(f),
+      hp: clampHealth(f.hp, tier), hpDormant: (roundOr(f.hpDormant) && roundOr(f.hpDormant) > foeHpCap(f) ? Math.min(999, roundOr(f.hpDormant)) : (roundOr(f.hp) && roundOr(f.hp) > foeHpCap(f) ? Math.min(999, roundOr(f.hp)) : null)), speed: foeSpeed(f), damage: foeDamage(f),
       size: clampSize(f.size), air: f.air ?? isAirBase(base),
       fight: tier === 'boss' && f.fight ? clone(f.fight) : null, reward: foeReward(f), ownBehaviour: false,
       sound: BASE_SOUND[base] || 'salvager', blurb: '',
@@ -176,3 +192,41 @@ export function allFoeDescriptors(data, gameEnemies) {
 export const TIER_LABEL = { enemy: 'Enemy', mini: 'Mini-boss', boss: 'Boss' };
 export const tierLabel = f => TIER_LABEL[foeTier(f)] || 'Enemy';
 export const hasBar = f => foeTier(f) !== 'enemy';
+
+// --- per-placement overrides (ENT-7, data half) -------------------------------------------------
+// A room (or repainted room) may carry foeParams: { [glyph]: [{hp?, speed?, damage?}, ...] } with
+// one entry per placement of that glyph in reading order — exactly like params lists for other
+// pieces. An entry tunes only that one placed foe; missing/empty means the foe's own values.
+// The runtime half is in js/works/run/run-room.js (spawn.foeParam) + roles.js customFoeDef init;
+// the Room-editor inspector half is the remaining UI hook (see status/entities.md Wave 3).
+export const foeParamOk = p => !!p && typeof p === 'object' && !Array.isArray(p)
+  && (p.hp == null || (Number.isInteger(p.hp) && p.hp >= 1 && p.hp <= 999))
+  && (p.speed == null || (Number.isFinite(p.speed) && p.speed >= 0.5 && p.speed <= 2))
+  && (p.damage == null || (Number.isInteger(p.damage) && p.damage >= 1 && p.damage <= 3))
+  && Object.keys(p).every(k => ['hp', 'speed', 'damage'].includes(k));
+// The foeParams a map needs: one entry per placement of each editor glyph it paints (keys for
+// glyphs no longer painted drop; entries kept where still valid, new ones start untuned {}).
+// Returns { foeParams, changed } like syncPieceParams in game-things.js.
+export function syncFoeParams(foeParams, map, glyphs) {
+  const out = { ...(foeParams || {}) };
+  let changed = false;
+  const counts = {};
+  for (const row of map || []) for (const ch of String(row)) if ((glyphs || []).includes(ch)) counts[ch] = (counts[ch] || 0) + 1;
+  for (const ch of Object.keys(counts)) {
+    const old = Array.isArray(out[ch]) ? out[ch] : [];
+    const next = Array.from({ length: counts[ch] }, (_, i) => (foeParamOk(old[i]) ? old[i] : {}));
+    if (next.length !== old.length || next.some((v, i) => v !== old[i])) changed = true;
+    out[ch] = next;
+  }
+  for (const ch of Object.keys(out)) if (!counts[ch]) { delete out[ch]; changed = true; }
+  return { foeParams: out, changed };
+}
+// How many placements of `glyph` across these room metas carry any tuning (Library/enemy chips).
+export function tunedPlacements(meta, glyph) {
+  let n = 0;
+  for (const m of Object.values(meta || {})) {
+    const list = m && m.foeParams && Array.isArray(m.foeParams[glyph]) ? m.foeParams[glyph] : [];
+    n += list.filter(p => foeParamOk(p) && (p.hp != null || p.speed != null || p.damage != null)).length;
+  }
+  return n;
+}

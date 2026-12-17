@@ -535,7 +535,9 @@ const foeRangeBad = f => !FOE_BASES.includes(f.base)
   || (f.size != null && !(Number.isInteger(f.size) && f.size >= 1 && f.size <= 4))
   || (f.hp != null && !(Number.isFinite(f.hp) && f.hp >= 1 && f.hp <= foeHpCap(f)))
   || (f.speed != null && !(Number.isFinite(f.speed) && f.speed >= 0.5 && f.speed <= 2))
-  || (f.damage != null && !(Number.isInteger(f.damage) && f.damage >= 1 && f.damage <= 3));
+  || (f.damage != null && !(Number.isInteger(f.damage) && f.damage >= 1 && f.damage <= 3))
+  || (f.hpDormant != null && !(Number.isInteger(f.hpDormant) && f.hpDormant >= 1 && f.hpDormant <= 999))
+  || (f.reward != null && f.reward !== 'vessel');
 const fightBad = f => {
   if (f.fight == null) return false;
   // A fight plan on an enemy/mini-boss is dormant, not broken (ENT-2): kept, unused by the game,

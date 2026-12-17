@@ -12,7 +12,7 @@ import { GLYPHS, BLOCK_BASES } from '../shared/common.js';
 import { paramList } from '../texts/texts-core.js';
 import { GAME_ENEMIES, GAME_BOSS_INFO, GAME_BOSSES, GAME_TRAPS, TRAP_KINDS, GAME_NPCS, GAME_GUNS, GAME_MODULES, GAME_LORE, NEW_ROOM_PIECES, HERO_INFO } from '../shared/game-things.js';
 import { glyphKeyText, floatsText } from '../shared/words.js'; // plain words first (BEG-6)
-import { foeTier } from '../shared/foe-core.js';
+import { foeTier, tunedPlacements } from '../shared/foe-core.js';
 
 export const CATEGORIES = [
   { id: 'enemies', label: 'Enemies', icon: 'skull', blurb: 'Every enemy, the game\'s and yours.' },
@@ -62,9 +62,9 @@ export function currentMaps(data, shipped) {
 // Each room's params and boss, the shipped ones with your changes on top.
 export function currentMeta(data, rooms) {
   const out = {};
-  for (const [id, m] of Object.entries(rooms || {})) { const mm = m && typeof m === 'object' ? m : {}; out[id] = { name: mm.name, boss: mm.boss, traps: mm.traps, params: mm.params || {} }; }
-  for (const [id, o] of Object.entries((data && data.overrides) || {})) if (out[id] && o && o.params) out[id] = { ...out[id], params: o.params };
-  for (const [id, r] of Object.entries((data && data.rooms) || {})) if (r) out[id] = { name: r.name || id, boss: r.boss, traps: r.traps, params: r.params || {} };
+  for (const [id, m] of Object.entries(rooms || {})) { const mm = m && typeof m === 'object' ? m : {}; out[id] = { name: mm.name, boss: mm.boss, traps: mm.traps, params: mm.params || {}, foeParams: mm.foeParams || {} }; }
+  for (const [id, o] of Object.entries((data && data.overrides) || {})) if (out[id] && o && (o.params || o.foeParams)) out[id] = { ...out[id], ...(o.params ? { params: o.params } : {}), ...(o.foeParams ? { foeParams: o.foeParams } : {}) };
+  for (const [id, r] of Object.entries((data && data.rooms) || {})) if (r) out[id] = { name: r.name || id, boss: r.boss, traps: r.traps, params: r.params || {}, foeParams: r.foeParams || {} };
   return out;
 }
 const byRoom = (a, b) => {
@@ -133,7 +133,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
     push({ id: `foe:${gl}`, cat: boss ? 'bosses' : 'enemies', mine: true, label: f.name || (boss ? 'Boss' : 'Enemy'), sub: `Yours · ${tierWord} · ${f.hp || '?'} health · ${glyphKeyText(gl)}`,
       blurb: `Your ${tierWord}: it moves like a ${f.base || 'crawler'}${tier === 'boss' ? (nph ? `, with a ${nph}-phase fight` : ', with no fight planned yet') : tier === 'mini' ? `, with a health bar${f.reward === 'vessel' ? ' and a heart piece where it falls' : ''}` : ''}${f.fight && tier !== 'boss' ? ' (a fight plan is kept but unused until it is a boss)' : ''}.`,
       art: art(f.sprite && Object.hasOwn(D.sprites, f.sprite) ? f.sprite : null, 'mine'),
-      stats: [['Kind', tier === 'mini' ? 'Mini-boss' : tier === 'boss' ? 'Boss' : 'Enemy'], ['Health', f.hp || '?'], ['Painted with key', gl], ['Moves like', f.base || 'crawler'], ...(f.size > 1 ? [['Size', `${f.size}x`]] : []), ...(f.speed && f.speed !== 1 ? [['Speed', `${f.speed}x`]] : []), ...(f.damage > 1 ? [['Damage', f.damage]] : [])],
+      stats: [['Kind', tier === 'mini' ? 'Mini-boss' : tier === 'boss' ? 'Boss' : 'Enemy'], ['Health', f.hp || '?'], ['Painted with key', gl], ['Moves like', f.base || 'crawler'], ...(tunedPlacements(META, gl) ? [['Tuned placements', tunedPlacements(META, gl)]] : []), ...(f.size > 1 ? [['Size', `${f.size}x`]] : []), ...(f.speed && f.speed !== 1 ? [['Speed', `${f.speed}x`]] : []), ...(f.damage > 1 ? [['Damage', f.damage]] : [])],
       usedIn: roomsWithGlyph(M, gl),
       actions: [place(gl, 'it'), act('open', boss ? 'Open in Bosses' : 'Open in Enemies', 'pencil', boss ? 'bosses' : 'enemies', boss ? `boss=${encodeURIComponent(gl)}` : `enemy=${encodeURIComponent(gl)}`, 'Change its settings.'),
         ...(f.sprite && Object.hasOwn(D.sprites, f.sprite) ? [act('draw', 'Edit its drawing', 'image', 'art', `sprite=${encodeURIComponent(f.sprite)}`, 'Open its drawing in Art.')] : [])],
@@ -148,7 +148,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
     push({ id: `boss:${k}`, cat: 'bosses', label: b.name, sub: `${b.mini ? 'Mini boss · ' : ''}${b.hp} health · ${b.phases} phases · ${b.room}`, blurb: b.blurb, art: art(redrawnAs(b.sprite) || b.sprite, redrawnAs(b.sprite) ? 'mine' : 'game'),
       stats: [['Health', b.hp], ['Phases', b.phases], ['Its room', b.room], ['Kind', b.mini ? 'Mini boss (optional, keeps a heart piece)' : 'Boss'], ...redrawnStat(b.sprite)],
       usedIn: where,
-      actions: [act('place', 'Put in my room', 'tiles', 'rooms', `boss=${k}`, 'It fights in the room of yours you have open in the Room editor (Room › Boss).'), redraw(b.sprite), openRoom(b.room)],
+      actions: [act('place', 'Put in my room', 'tiles', 'rooms', `boss=${k}`, 'It fights in the room of yours you have open in the Room editor. This is that room\'s Boss choice (Room › Boss) — the one way to put a game boss in a room, wherever you clicked it from.'), redraw(b.sprite), openRoom(b.room)],
       words: `${b.name} boss fight ${k} ${b.parts.join(' ')}` });
   }
 

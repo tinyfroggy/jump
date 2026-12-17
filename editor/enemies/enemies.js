@@ -4,7 +4,7 @@
 // Art editor. The preview runs the game's real enemy update code (js/chapter/enemies.js via
 // js/entities/enemy.js) on a little floor, so how it moves here is how it moves in the game.
 import { $, h, toast, loadData, serverUp, loadGameSprites, frameCanvas, EMPTY, autoSaver } from '../shared/common.js';
-import { enemiesSaver, saveEnemiesEditor, saveCopiedDrawing, saveCopiedFoeAndDrawing } from '../shared/save-paths.js';
+import { enemiesSaver, saveEnemiesEditor, saveCopiedDrawing, saveCopiedFoeAndDrawing, saveFoeEraseFromRooms, adoptSavedFoeSections } from '../shared/save-paths.js';
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { GAME_ENEMIES } from '../shared/game-things.js';
@@ -200,6 +200,11 @@ function renderSettings() {
   const rewardSel = f.tier === 'mini' ? h('select', { id: 'foeReward', title: 'What it leaves behind when beaten', onchange: () => { commit({ reward: rewardSel.value === 'vessel' ? 'vessel' : undefined }); } },
     h('option', { value: '', selected: !f.reward }, 'No reward'),
     h('option', { value: 'vessel', selected: f.reward === 'vessel' }, 'A heart piece where it falls')) : null;
+  const dormantNote = [
+    f.hpDormant ? h('div', { class: 'hint', style: 'color:var(--gold)' }, `Health ${f.hpDormant} is kept dormant: as a ${f.tier} it plays at ${cap}; make it a mini-boss or boss and ${f.hpDormant} is its health again. Nothing is lost.`) : '',
+    f.reward && f.tier !== 'mini' ? h('div', { class: 'hint', style: 'color:var(--gold)' }, 'Its heart-piece reward is kept dormant until it is a mini-boss again.') : '',
+    f.tier !== 'enemy' ? h('div', { class: 'hint' }, `Place it by painting glyph ${glyph} in a room (Room editor › Your enemies). The game's own bosses are a different door: Room editor › Boss, in the room itself.`) : '',
+  ].filter(Boolean);
   const fightNote = f.fight && f.tier !== 'boss'
     ? h('div', { class: 'hint', style: 'color:var(--gold)' }, `It has a fight plan (${f.fight.phases ? f.fight.phases.length : 0} phase${f.fight.phases && f.fight.phases.length > 1 ? 's' : ''}), kept but unused while it is a ${f.tier}. Make it a Boss to use it again — nothing is lost.`)
     : null;
@@ -231,6 +236,7 @@ function renderSettings() {
     placedLine,
     h('h2', { 'data-icon': 'crown' }, 'Enemy, mini-boss or boss'),
     tierBox,
+    ...dormantNote,
     fightNote || '',
     rewardSel ? h('div', { class: 'row' }, h('label', {}, 'Reward'), rewardSel, infoTip('A mini-boss can keep a heart piece where it falls.')) : '',
     h('h2', { 'data-icon': 'image' }, 'Drawing'),
@@ -292,9 +298,30 @@ function deleteEnemy() {
     const dlg = $('#dlg');
     dlg.replaceChildren(h('h3', {}, `Delete “${nm}”?`),
       h('p', {}, `Enemy ${gone0} is placed in: ${where.join(', ')}. Deleting it alone would leave those rooms broken (every save would fail).`),
-      h('p', { class: 'hint' }, 'You can erase it from those rooms and delete it in one step — the rooms keep everything else. Or erase it there yourself in the Room editor first.'),
+      h('p', { class: 'hint' }, 'You can erase it from those rooms and delete it in one step — the rooms and the deletion save together, so both land or neither does. Or erase it there yourself in the Room editor first.'),
       h('div', { class: 'row' },
-        h('button', { class: 'danger', onclick: () => { dlg.close(); deleteFoeWithErase(data, gone0, MAPS); etrack('delete_enemy_erased', { digit: gone0, rooms: where.join(',') }); finishDelete(); } }, `Erase from ${where.join(', ')} and delete`),
+        h('button', { class: 'danger', onclick: async () => {
+          dlg.close();
+          // V1-entities-1: this editor's saver owns only `foes`, so the erased rooms must ride
+          // in the SAME save (saveFoeEraseFromRooms over the newest saved data) — otherwise the
+          // gate refuses the deletion and the foe resurrects on reload.
+          const fresh = await loadData().catch(() => null);
+          deleteFoeWithErase(data, gone0, MAPS);
+          etrack('delete_enemy_erased', { digit: gone0, rooms: where.join(',') });
+          const r = fresh && saver ? (await saveFoeEraseFromRooms(saver, fresh, gone0, MAPS)).r : null;
+          if (r && r.ok) {
+            adoptSavedFoeSections(data, r);
+            setDirty(false);
+            const next = Object.keys(data.foes).sort()[0] || null;
+            glyph = null; select(next);
+            toast(`Enemy ${gone0} deleted, and erased from ${where.join(', ')}. Saved.`);
+          } else {
+            if (fresh) { data.foes = fresh.foes; data.rooms = fresh.rooms; data.overrides = fresh.overrides; }
+            glyph = gone0; renderList(); renderSettings(); spawnPreview();
+            showErr(`Erase-and-delete did not save (${(r && r.errors && r.errors[0]) || 'no server'}). Nothing was changed — the enemy is back. Check the dev server, then try again.`);
+            toast('Erase-and-delete did not save: nothing was changed.', 6000);
+          }
+        } }, `Erase from ${where.join(', ')} and delete`),
         h('button', { onclick: () => dlg.close() }, 'Keep it')));
     dlg.showModal();
     return;

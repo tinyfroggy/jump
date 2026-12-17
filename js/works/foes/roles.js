@@ -98,6 +98,14 @@ export function customFoeDef(f) {
   const hp = Math.max(1, Math.min(foeHpCap(f), Math.round(f.hp) || def.hp));
   const fight = tier === 'boss' ? sanitizeFight(f.fight) : null;
   const reward = foeReward(f);
+  // ENT-7: one placed copy may be tuned differently (rooms[id].foeParams[glyph][index], spawn.foeParam).
+  const applyFoeParam = (e, s) => {
+    const prm = s && s.foeParam;
+    if (!prm || typeof prm !== 'object') return;
+    if (Number.isInteger(prm.hp) && prm.hp >= 1 && prm.hp <= 999) { e.hp = Math.min(prm.hp, foeHpCap(f)); if (e.maxHp !== undefined) e.maxHp = e.hp; }
+    if (Number.isFinite(prm.speed)) e.speedMul = foeSpeed({ speed: prm.speed });
+    if (Number.isInteger(prm.damage)) e.damage = foeDamage({ damage: prm.damage });
+  };
   let frames = null;
   const out = {
     ...def,
@@ -110,7 +118,7 @@ export function customFoeDef(f) {
     w: def.w * size, h: def.h * size,
     hp,
     boss: tier !== 'enemy', tier, reward, label: f.name || 'Enemy',
-    init(e, s) { if (def.init) def.init(e, s); e.tier = tier; e.reward = reward; e.air = air; },
+    init(e, s) { if (def.init) def.init(e, s); e.tier = tier; e.reward = reward; e.air = air; applyFoeParam(e, s); },
     render(g, e, world) {
       if (!frames && sprite) frames = sprite.frames.map((_, i) => spriteCanvas(sprite, i, size)).filter(Boolean);
       if (!frames || !frames.length) { if (def.render) def.render(g, e, world); return; }
@@ -144,6 +152,7 @@ export function customFoeDef(f) {
       e.fightSt = createFightState(fight);
       e.maxHp = hp;
     }
+    applyFoeParam(e, s);
   };
   if (fight) out.update = (world, e, dt) => { stepFight(world, e, dt); };
   return out;

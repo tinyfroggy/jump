@@ -8,6 +8,7 @@ import { sectionSaver, saveSections } from './common.js';
 import { mergeWork } from './merge.js';
 import { renameSceneryForSave } from '../art/art-logic.js';
 import { applyEdits } from '../texts/texts-core.js';
+import { deleteFoeWithErase } from '../shared/foe-core.js';
 
 // --- each editor's section saver (created at boot) -------------------------------------------
 export function artSaver(getData) { return sectionSaver(['sprites', 'foes', 'blocks', 'reskins'], getData); }
@@ -55,6 +56,28 @@ export function saveCopiedDrawing(latest, name, sprite) {
 // base), so the pair can never split — drawing saved, foe lost on a quick tab close.
 export function saveCopiedFoeAndDrawing(saver, latestSprites, sprites) {
   return saver.save({ sprites }, { extraBase: { sprites: latestSprites || {} } });
+}
+
+// Erase a foe from the rooms that place it AND delete it, in ONE save (V1-entities-1): the foe
+// editors' savers own only `foes`, so the touched rooms/overrides ride as extra sections over the
+// newest saved rooms as base (the saveCopiedFoeAndDrawing pattern). The erase is applied to a
+// clone of that newest data, so another editor's meanwhile room edits merge entry by entry
+// instead of being overwritten by this editor's stale copy. The caller has already deleted the
+// foe in its own data (the saver sends that); on failure the caller restores from `fresh`.
+const cloneJson = o => JSON.parse(JSON.stringify(o ?? {}));
+export async function saveFoeEraseFromRooms(saver, fresh, glyph, shipped) {
+  const base = { rooms: cloneJson(fresh && fresh.rooms), overrides: cloneJson(fresh && fresh.overrides) };
+  const sent = cloneJson(fresh || {});
+  const where = deleteFoeWithErase(sent, glyph, shipped);
+  const r = await saver.save({ rooms: sent.rooms || {}, overrides: sent.overrides || {} }, { extraBase: base });
+  return { r, where };
+}
+// After a good erase save, adopt the server's merged rooms/overrides/foes into the editor's data.
+export function adoptSavedFoeSections(data, r) {
+  if (!r || !r.ok || !r.sections) return;
+  if (r.sections.rooms) data.rooms = r.sections.rooms;
+  if (r.sections.overrides) data.overrides = r.sections.overrides;
+  if (r.sections.foes) data.foes = r.sections.foes;
 }
 
 // --- Room editor ------------------------------------------------------------------------------

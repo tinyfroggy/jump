@@ -3,7 +3,7 @@
 // enemy or boss (a digit glyph 1-9 placed with the room editor), a block painted in rooms, a picture
 // on a room's art layers (placed with the room editor), or the new look of a game sprite or enemy.
 import { $, h, toast, download, downloadUrl, pickFile, loadData, serverUp, loadGameSprites, frameCanvas, rowsCanvas, BEHAVIOURS, EMPTY, KINDS, BLOCK_BASES, FOE_KINDS, keepInView, autoSaver, isPlayKey, openPlay, lastRoom } from '../shared/common.js';
-import { artSaver, saveArtEditor } from '../shared/save-paths.js';
+import { artSaver, saveArtEditor, saveFoeEraseFromRooms, adoptSavedFoeSections } from '../shared/save-paths.js';
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { filterNames, filterGroups, KIND_EXAMPLES } from './art-search.js';
@@ -618,7 +618,20 @@ function removeFoe(gl, f) {
   dlg.replaceChildren(h('h3', {}, `Remove “${f.name || 'Enemy'}”?`),
     h('p', {}, `Enemy ${gl} is placed in: ${where.join(', ')}. Removing it alone would break those rooms (every save would fail).`),
     h('div', { class: 'row' },
-      h('button', { class: 'danger', onclick: () => { dlg.close(); deleteFoeWithErase(data, gl, MAPS); setDirty(true); renderUse(); renderList(); toast(`Removed, and erased from ${where.join(', ')}.`); } }, `Erase from ${where.join(', ')} and remove`),
+      h('button', { class: 'danger', onclick: async () => {
+        dlg.close();
+        // V1-entities-1: erased rooms ride in the SAME save as the deletion (artSaver owns no
+        // rooms section), over the newest saved data — both land or neither does.
+        const fresh = await loadData().catch(() => null);
+        deleteFoeWithErase(data, gl, MAPS);
+        const r = fresh && saver ? (await saveFoeEraseFromRooms(saver, fresh, gl, MAPS)).r : null;
+        if (r && r.ok) { adoptSavedFoeSections(data, r); setDirty(false); renderUse(); renderList(); toast(`Removed, and erased from ${where.join(', ')}. Saved.`); }
+        else {
+          if (fresh) { data.foes = fresh.foes; data.rooms = fresh.rooms; data.overrides = fresh.overrides; }
+          renderUse(); renderList();
+          toast(`Erase-and-remove did not save (${(r && r.errors && r.errors[0]) || 'no server'}): nothing was changed.`, 6000);
+        }
+      } }, `Erase from ${where.join(', ')} and remove`),
       h('button', { onclick: () => dlg.close() }, 'Keep it')));
   dlg.showModal();
 }

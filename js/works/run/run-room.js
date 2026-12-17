@@ -32,6 +32,7 @@ export function parseRoom(id) {
   const map = def.map, rows = map.length, cols = map[0].length;
   const ents = [], counters = {};
   const nth = ch => { counters[ch] = (counters[ch] || 0) + 1; return counters[ch] - 1; };
+  const foeNth = ch => { const k = 'foe:' + ch; counters[k] = (counters[k] || 0) + 1; return counters[k] - 1; }; // ENT-7 per-placement index
   const param = ch => { const list = def.params && def.params[ch]; return list ? list[nth(ch)] : undefined; };
   let spawn = null;
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
@@ -40,7 +41,7 @@ export function parseRoom(id) {
     // The Hanged (h) is centred on its glyph tile (bottom = cy + 8, half its 16 px body), so its
     // box top is flush under the ceiling tile above the glyph instead of 3 px inside it. Its
     // chain art probes up to that ceiling (art/actors/claude/hanged.js), so it still reaches.
-    else if (FOE_OF[ch]) ents.push({ type: 'enemy', spawn: { kind: FOE_OF[ch], x, bottom: AIR_CENTRED[ch] ? cy + AIR_CENTRED[ch] : ch === 'h' ? cy + 8 : AIR_FOES.has(ch) ? cy + 5 : bottom } });
+    else if (FOE_OF[ch]) { const fp = def.foeParams && def.foeParams[ch]; const spawn = { kind: FOE_OF[ch], x, bottom: AIR_CENTRED[ch] ? cy + AIR_CENTRED[ch] : ch === 'h' ? cy + 8 : AIR_FOES.has(ch) ? cy + 5 : bottom }; if (fp) { const prm = fp[foeNth(ch)]; if (prm && typeof prm === 'object') spawn.foeParam = prm; } ents.push({ type: 'enemy', spawn }); } // ENT-7
     else if (ch === 'r') ents.push({ type: 'rest', id: `rest:${id}`, x, bottom });
     // A glyph whose params entry is missing (or, for guns/modules, names nothing real)
     // produces no entity at all: kept, a gun/module would be a silent dud that collect()
