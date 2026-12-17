@@ -1,11 +1,13 @@
 import { createServer } from 'node:http';
-import { constants, existsSync } from 'node:fs';
-import { cp, lstat, mkdtemp, readFile, readlink, realpath, writeFile, mkdir, rename, copyFile, readdir, rm, stat, unlink } from 'node:fs/promises';
+import { constants, existsSync, rmSync } from 'node:fs';
+import { cp, lstat, mkdtemp, readFile, readlink, realpath, writeFile, mkdir, rename, copyFile, readdir, stat, unlink } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DRAWING_NAME_RE, RENAME_LOG_NAME, aliasLogJson, composeRenames, continuedNames, nextAliasHistory, parseAliasLog, resolvedAliases, sameAliasHistory } from './works/rename-log.mjs';
+import { checkSave, createGens, currentGens, gensAfterSave, gensJson, parseGens, syncGens } from './works/name-gens.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 // An invalid PORT is one plain line and an exit, never a stack trace (and never a silent
@@ -155,20 +157,275 @@ async function putFileAtomic(file, text) {
     await rename(tmp, file);
   } catch (e) { await unlink(tmp).catch(() => {}); throw e; }
 }
-async function authorInCopy(text, check) {
-  const dir = await mkdtemp(join(tmpdir(), 'jump-custom-'));
-  try {
-    await cp(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
-    await cp(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
-    await writeFile(join(dir, 'js/works/custom-data.js'), text);
-    const r = await new Promise(done => execFile(process.execPath, ['tools/works/author-works.mjs', ...(check ? ['--check'] : [])],
-      { cwd: dir, timeout: 60000 }, (err, stdout, stderr) => done({ ok: !err, out: String(stdout), errors: cleanLines(stderr) })));
-    let maps = null;
-    if (r.ok && !check) { try { maps = await readFile(join(dir, 'js/works/room-maps.js'), 'utf8'); } catch { /* handled below */ } }
-    return { ...r, maps };
-  } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => {});
+// One persistent validation sandbox per server process: every save is serialized by `busy`
+// below, so js/ + tools/ is copied once instead of on each save. Under heavy disk load the
+// repeated full-tree copies made a single save take longer than the editor's HTTP timeout
+// (R-ART-obs6 / R-DEVX-24). Only custom-data.js is rewritten per save; author-works.mjs
+// regenerates room-maps.js itself and its result is read back only when it succeeds.
+// The sandbox must validate against the code as it is NOW: a contributor may switch branch, pull,
+// or add a room/enemy in js/ while the server keeps running. Each save compares a cheap stamp of
+// js/ + tools/ (path, size, mtime of every file) with the one the sandbox was copied from and
+// copies the tree afresh when anything changed. The editor data files this server writes itself
+// (custom-data.js, room-maps.js, the local rename history) are left out of the stamp: they are
+// rewritten on every save and the sandbox gets custom-data.js from the save itself.
+let authorSandboxDir = null;
+let authorSandboxReady = null;
+let authorSandboxStamp = null;
+const STAMP_SKIP = new Set(['js/works/custom-data.js', 'js/works/room-maps.js']);
+async function sourceStamp() {
+  const parts = [];
+  const walk = async rel => {
+    let entries;
+    try { entries = await readdir(join(ROOT, rel), { withFileTypes: true }); } catch { parts.push(`${rel}\0missing`); return; }
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const ent of entries) {
+      const r = `${rel}/${ent.name}`;
+      if (ent.isDirectory()) { await walk(r); continue; }
+      if (STAMP_SKIP.has(r) || /^js\/works\/\.custom-data/.test(r)) continue;
+      try { const st = await lstat(join(ROOT, r)); parts.push(`${r}\0${st.size}\0${st.mtimeMs}`); } catch { parts.push(`${r}\0gone`); }
+    }
+  };
+  await walk('js');
+  await walk('tools');
+  return parts.join('\n');
+}
+// R-ART-21: the map author children running in the sandbox are killed before it is removed, so a
+// signal during a save never leaves an orphaned author-works.mjs running in a deleted folder.
+const authorChildren = new Set();
+function cleanAuthorSandbox() {
+  for (const c of authorChildren) { try { c.kill('SIGKILL'); } catch { /* already gone */ } }
+  authorChildren.clear();
+  const dir = authorSandboxDir;
+  authorSandboxDir = null;
+  authorSandboxReady = null;
+  authorSandboxStamp = null;
+  if (dir) rmSync(dir, { recursive: true, force: true });
+}
+process.on('exit', () => { try { cleanAuthorSandbox(); } catch { /* best effort */ } });
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.on(sig, () => {
+    try { cleanAuthorSandbox(); } catch { /* best effort */ }
+    process.removeAllListeners(sig);
+    try { process.kill(process.pid, sig); } catch { process.exit(1); }
+  });
+}
+function authorSandbox(stamp) {
+  if (authorSandboxReady && authorSandboxStamp !== stamp) cleanAuthorSandbox(); // the code changed
+  if (!authorSandboxReady) {
+    authorSandboxStamp = stamp;
+    const ready = (async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'jump-custom-'));
+      authorSandboxDir = dir;
+      try {
+        await cp(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
+        await cp(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
+        return dir;
+      } catch (e) {
+        rmSync(dir, { recursive: true, force: true });
+        if (authorSandboxDir === dir) authorSandboxDir = null;
+        throw e;
+      }
+    })();
+    authorSandboxReady = ready;
+    ready.catch(() => { if (authorSandboxReady === ready) { authorSandboxReady = null; authorSandboxStamp = null; } });
   }
+  return authorSandboxReady;
+}
+async function authorInCopy(text, check) {
+  const dir = await authorSandbox(await sourceStamp());
+  await writeFile(join(dir, 'js/works/custom-data.js'), text);
+  const r = await new Promise(done => {
+    const c = execFile(process.execPath, ['tools/works/author-works.mjs', ...(check ? ['--check'] : [])],
+      { cwd: dir, timeout: 60000 }, (err, stdout, stderr) => { authorChildren.delete(c); done({ ok: !err, out: String(stdout), errors: cleanLines(stderr) }); });
+    authorChildren.add(c);
+  });
+  let maps = null;
+  if (r.ok && !check) { try { maps = await readFile(join(dir, 'js/works/room-maps.js'), 'utf8'); } catch { /* handled below */ } }
+  return { ...r, maps };
+}
+// The atomic three-way merge for POST /__dev/custom { sections, base, check } (R-ART-2): read the
+// saved data and merge the editor's sections against it inside the save queue, so two editors
+// saving at once can never overwrite one another's entries with a stale copy. Imported on
+// demand: the playable package has no editor folder and never sends this request.
+let saveMergeApi = null;
+async function loadSaveMerge() {
+  if (!saveMergeApi) saveMergeApi = await import(new URL('../editor/shared/save-merge.js', import.meta.url).href);
+  return saveMergeApi;
+}
+// R-ROOMDATA-7 / R-GAMEPLAY-10 / R-ROOMDATA-11..13: renaming a drawing/block must also reach
+// saves from another editor that loaded its copy before the rename, including after a dev-server
+// restart and across copies sharing JUMP_WORK. The rename save carries its maps (validated below),
+// and successful renames are kept in a tiny gitignored log beside the data file it describes:
+// js/works/.custom-data-renames.json, or <JUMP_WORK>/.custom-data-renames.json with my-work.json.
+// The stored links are flat old -> live target links, pruned whenever a target is deleted or a
+// source name is reused; tools/works/rename-log.mjs holds the pure history rules.
+const APP_RENAME_LOG_FILE = join(ROOT, 'js/works', RENAME_LOG_NAME);
+const RENAME_ALIASES = { drawings: new Map(), blocks: new Map() };
+const renameLogFile = () => WORK ? join(WORK, RENAME_LOG_NAME) : APP_RENAME_LOG_FILE;
+// R-ROOMDATA-15: true while the log on disk is behind RENAME_ALIASES (a write failed). Every later
+// save retries the write until it lands, instead of only when the history changes again.
+let renameLogDirty = false;
+// R-ROOMDATA-16/-17/-18: each drawing/block name's generation (tools/works/name-gens.mjs), kept in
+// the same log. The editors load these and send them back with a save; a save that touches a name
+// whose drawing changed identity since is refused unless its drawing can be followed to a free name.
+let NAME_GENS = createGens({});
+let writtenGens = JSON.stringify(gensJson(NAME_GENS));
+async function saveRenameLog(aliases) {
+  const file = renameLogFile();
+  await mkdir(dirname(file), { recursive: true });
+  const identity = gensJson(NAME_GENS);
+  await putFileAtomic(file, `${JSON.stringify({ ...aliasLogJson(aliases), identity }, null, 1)}\n`);
+  writtenGens = JSON.stringify(identity);
+}
+// Set the history and write it; a failed write leaves the log dirty for the next save to retry.
+// Returns an error message, or null when the log is current.
+async function keepRenameLog(next) {
+  const changed = !sameAliasHistory(next.drawings, RENAME_ALIASES.drawings) || !sameAliasHistory(next.blocks, RENAME_ALIASES.blocks)
+    || JSON.stringify(gensJson(NAME_GENS)) !== writtenGens;
+  RENAME_ALIASES.drawings = next.drawings;
+  RENAME_ALIASES.blocks = next.blocks;
+  if (!changed && !renameLogDirty) return null;
+  try {
+    await saveRenameLog(RENAME_ALIASES);
+    renameLogDirty = false;
+    return null;
+  } catch (e) {
+    renameLogDirty = true;
+    console.error(`Could not write rename history: ${e.message}`);
+    return `The rename history could not be written (${e.message}): it is kept in memory and written again on the next save.`;
+  }
+}
+async function loadRenameLog() {
+  let file = renameLogFile();
+  // R-ART-20: an app-copy log from before JUMP_WORK kept the history beside my-work.json is
+  // migrated into JUMP_WORK at once. Reading it only as a fallback left the work log absent until
+  // a rename save, so a fresh copy (no app log) lost the history a stale save needs.
+  let migrate = false;
+  if (WORK && !existsSync(file) && existsSync(APP_RENAME_LOG_FILE)) { file = APP_RENAME_LOG_FILE; migrate = true; }
+  let saved = null;
+  if (existsSync(file)) {
+    try { saved = JSON.parse(await readFile(file, 'utf8')); } catch { saved = null; }
+  }
+  let existing = null;
+  try {
+    const data = parseData(await readFile(CUSTOM_FILE, 'utf8'));
+    existing = {
+      sprites: data.sprites && typeof data.sprites === 'object' && !Array.isArray(data.sprites) ? data.sprites : {},
+      blocks: data.blocks && typeof data.blocks === 'object' && !Array.isArray(data.blocks) ? data.blocks : {},
+    };
+  } catch { existing = null; }
+  const parsed = parseAliasLog(saved, existing);
+  RENAME_ALIASES.drawings = parsed.drawings;
+  RENAME_ALIASES.blocks = parsed.blocks;
+  // Generations from the log, brought up to the data as it is now (changed while stopped: new
+  // generations). A log without them (older, lost, unreadable) starts fresh from the clock.
+  const savedGens = saved && typeof saved === 'object' ? parseGens(saved.identity) : null;
+  NAME_GENS = savedGens ? syncGens(savedGens, existing || {}) : createGens(existing || {});
+  const gensChanged = !savedGens || JSON.stringify(gensJson(NAME_GENS)) !== JSON.stringify(saved.identity);
+  // R-ROOMDATA-14: links dropped on load (a target replaced while the server was stopped) are
+  // written back at once, so the stale link cannot return.
+  const raw = parseAliasLog(saved, null);
+  const pruned = !!saved && (!sameAliasHistory(raw.drawings, parsed.drawings) || !sameAliasHistory(raw.blocks, parsed.blocks));
+  if (migrate || pruned || (saved && gensChanged)) {
+    await saveRenameLog(RENAME_ALIASES).catch(e => { renameLogDirty = true; console.error(`Could not write rename history: ${e.message}`); });
+  }
+}
+function renameMapError(label, map) {
+  if (map === undefined || map === null) return null;
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return `${label} must be an object of old name -> new name`;
+  for (const [k, v] of Object.entries(map)) {
+    if (!DRAWING_NAME_RE.test(k)) return `${label}: invalid old name '${k}'`;
+    if (typeof v !== 'string' || !DRAWING_NAME_RE.test(v)) return `${label}: invalid new name for '${k}'`;
+  }
+  // R-ART-23 / R-DEVX-31 (r8): a map whose names go round in a circle (a swap through a temporary
+  // name in one save) cannot be read as a history of renames: every rename in the circle was
+  // dropped, and the log with it. The Art editor saves between the steps of a swap; an editor
+  // page from before that change is asked to reload.
+  for (const k of Object.keys(map)) {
+    const seen = new Set([k]);
+    let cur = map[k];
+    while (cur !== k && Object.hasOwn(map, cur) && map[cur] !== cur) {
+      if (seen.has(cur)) break;
+      seen.add(cur);
+      cur = map[cur];
+    }
+    if (cur === k && map[k] !== k) return `${label}: '${k}' and '${map[k]}' swap names in one save, which cannot be followed. Reload the editor and rename again (it saves between the steps of a swap).`;
+  }
+  return null;
+}
+function clientGensError(g) {
+  if (!g || typeof g !== 'object' || Array.isArray(g)) return 'gens must be an object of { drawings, blocks }';
+  for (const label of ['drawings', 'blocks']) {
+    if (g[label] === undefined) continue;
+    const m = g[label];
+    if (!m || typeof m !== 'object' || Array.isArray(m)) return `gens.${label} must be an object of name -> generation`;
+    for (const [k, v] of Object.entries(m)) {
+      if (!DRAWING_NAME_RE.test(k)) return `gens.${label}: invalid name '${k}'`;
+      if (!Number.isSafeInteger(v) || v <= 0) return `gens.${label}: invalid generation for '${k}'`;
+    }
+  }
+  return null;
+}
+const plainSection = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+async function mergeSaved(sections, base, renames, renamedBlocks, { gens = null, recreated = null } = {}) {
+  const latest = await readFile(CUSTOM_FILE, 'utf8').then(parseData, () => ({}));
+  const api = await loadSaveMerge();
+  syncGens(NAME_GENS, latest);
+  // R-ROOMDATA-14: every save through here moves the fingerprints on, so a target whose entry in
+  // the file no longer matches was replaced outside the server (a checkout, a merge tool, a
+  // restore): its links are dropped before any stale save could follow them to the new drawing.
+  await keepRenameLog({
+    drawings: nextAliasHistory(RENAME_ALIASES.drawings, null, plainSection(latest.sprites)),
+    blocks: nextAliasHistory(RENAME_ALIASES.blocks, null, plainSection(latest.blocks)),
+  });
+  if (base == null) return { sections, conflicts: [], latest };
+  // Remembered aliases let a stale save follow renames already saved (even after a restart);
+  // explicit maps from the editor doing the rename are applied too, so another editor stale for
+  // an older rename still follows it.
+  const hasExplicit = !!((renames && Object.keys(renames).length) || (renamedBlocks && Object.keys(renamedBlocks).length));
+  const sprites = latest.sprites && typeof latest.sprites === 'object' && !Array.isArray(latest.sprites) ? latest.sprites : {};
+  const blocks = latest.blocks && typeof latest.blocks === 'object' && !Array.isArray(latest.blocks) ? latest.blocks : {};
+  const drawAliases = resolvedAliases(RENAME_ALIASES.drawings, sprites);
+  const blockAliases = resolvedAliases(RENAME_ALIASES.blocks, blocks);
+  // R-ROOMDATA-16/-17/-18: an editor that sent the generations it loaded is checked name by name.
+  // A touched name whose drawing changed identity since is refused, unless its drawing moved to
+  // another name and the loaded name is free (then the save follows it, as the history would).
+  // Its routes replace the name-only history, which cannot tell swapped or identical drawings apart.
+  let identityChecked = false;
+  if (gens) {
+    const touched = api.touchedNames(sections, base, { renames, renamedBlocks, recreated });
+    const check = checkSave(NAME_GENS, gens, touched, { sprites, blocks });
+    // Deleting a drawing another editor already deleted is no conflict: nothing is lost either way.
+    const refused = check.refused.filter(c => {
+      const sec = c.label === 'blocks' ? 'blocks' : 'sprites';
+      const mine = sections && sections[sec], had = base && base[sec];
+      const deletedHere = mine && typeof mine === 'object' && !Object.hasOwn(mine, c.name) && had && typeof had === 'object' && Object.hasOwn(had, c.name);
+      return !(c.why === 'deleted' && deletedHere);
+    });
+    if (refused.length) return { identityConflicts: refused, latest };
+    identityChecked = true;
+    for (const k of Object.keys(drawAliases)) delete drawAliases[k];
+    for (const k of Object.keys(blockAliases)) delete blockAliases[k];
+    Object.assign(drawAliases, check.routes.drawings);
+    Object.assign(blockAliases, check.routes.blocks);
+  }
+  const hasAliases = !!(Object.keys(drawAliases).length || Object.keys(blockAliases).length);
+  let optsRenames = renames, optsBlocks = renamedBlocks;
+  if (!hasExplicit && hasAliases) {
+    optsRenames = drawAliases;
+    // An explicit block map (possibly empty) keeps tiles on a block that did not move with
+    // its drawing from following the drawing rename.
+    optsBlocks = blockAliases;
+  } else if (hasExplicit) {
+    optsRenames = composeRenames(drawAliases, renames);
+    if (renamedBlocks === undefined && !Object.keys(blockAliases).length) optsBlocks = undefined;
+    else optsBlocks = composeRenames(blockAliases, renamedBlocks);
+  }
+  // R-DEVX-26: names renamed away and then given to a new entry; a stale rename of the old entry
+  // must not move the new one.
+  const reused = { sprites: [...(RENAME_ALIASES.drawings.reused || [])], blocks: [...(RENAME_ALIASES.blocks.reused || [])] };
+  return { ...api.mergeSections(latest, sections, base, { renames: optsRenames, renamedBlocks: optsBlocks, reused, identityChecked }), latest,
+    applied: { renames: optsRenames || null, renamedBlocks: optsBlocks === undefined ? (optsRenames || null) : optsBlocks } };
 }
 async function saveCustom(full, check) {
   const text = dataFile(full);
@@ -476,6 +733,13 @@ async function devApi(req, res) {
     if (req.method !== 'GET') return json(res, 405, { ok: false, errors: ['method not allowed'] }, { Allow: 'GET' });
     return json(res, 200, { ok: true, editor: 1, work: !!WORK });
   }
+  // R-ROOMDATA-16/-17/-18: the generation of every drawing/block name, after any save in progress,
+  // so an editor can load its data between two equal answers and know which drawings it holds.
+  if (path === '/__dev/names') {
+    if (req.method !== 'GET') return json(res, 405, { ok: false, errors: ['method not allowed'] }, { Allow: 'GET' });
+    await busy;
+    return json(res, 200, { ok: true, gens: currentGens(NAME_GENS) });
+  }
   // Analytics takes the same strict media-type gate as custom (D6-5): the game's senders
   // always post application/json, so a text/plain or typeless body is refused before anything saves.
   if (path === '/__dev/analytics' && req.method === 'POST') {
@@ -486,17 +750,96 @@ async function devApi(req, res) {
   if (!isJsonReq(req)) return json(res, 415, { ok: false, errors: ['send JSON'] });
   let body;
   try { body = JSON.parse(await readBody(req)); } catch (e) { const [c, m] = bodyError(e); return json(res, c, { ok: false, errors: [m] }); }
+  const mergedReq = !!(body && body.sections !== undefined);
   const data = body && body.data;
-  const shapeError = customDataError(data);
-  if (shapeError) return json(res, 400, { ok: false, errors: [shapeError] });
+  if (mergedReq) {
+    const shapeError = customDataError(body.sections);
+    if (shapeError) return json(res, 400, { ok: false, errors: [shapeError] });
+    if (body.base !== undefined && body.base !== null) {
+      const baseError = customDataError(body.base);
+      if (baseError) return json(res, 400, { ok: false, errors: [`base: ${baseError}`] });
+    }
+  } else {
+    const shapeError = customDataError(data);
+    if (shapeError) return json(res, 400, { ok: false, errors: [shapeError] });
+  }
+  const renameError = renameMapError('renames', body && body.renames) || renameMapError('renamedBlocks', body && body.renamedBlocks);
+  if (renameError) return json(res, 400, { ok: false, errors: [renameError] });
+  if (body && body.recreated !== undefined && (!Array.isArray(body.recreated) || !body.recreated.every(n => typeof n === 'string' && DRAWING_NAME_RE.test(n))))
+    return json(res, 400, { ok: false, errors: ['recreated must be a list of drawing names'] });
+  const gensError = body && body.gens !== undefined && body.gens !== null ? clientGensError(body.gens) : null;
+  if (gensError) return json(res, 400, { ok: false, errors: [gensError] });
+  if (body && (body.renames !== undefined || body.renamedBlocks !== undefined || body.recreated !== undefined) && (!mergedReq || body.base === undefined || body.base === null))
+    return json(res, 400, { ok: false, errors: ['renames requires sections and base'] });
   const run = busy.then(async () => {
-    const full = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {}, ...data };
+    let full, merged = null;
+    if (mergedReq) {
+      merged = await mergeSaved(body.sections, body.base, body.renames, body.renamedBlocks, {
+        gens: body.base != null && body.gens ? body.gens : null, recreated: Array.isArray(body.recreated) ? body.recreated : null,
+      });
+      if (merged.identityConflicts) {
+        const errors = merged.identityConflicts.map(c =>
+          `${c.label === 'blocks' ? 'Block' : 'Drawing'} '${c.name}' was ${c.why === 'deleted' ? 'deleted' : c.why === 'taken' ? 'renamed, and its name given to another one,' : 'replaced by another one'} in another editor after this editor loaded it: nothing was saved. Reload the editor and make the change again.`);
+        return { ok: false, saved: false, errors, identityConflicts: merged.identityConflicts };
+      }
+      if (merged.editConflicts && merged.editConflicts.length) {
+        const errors = merged.editConflicts.map(c =>
+          `${c.section === 'blocks' ? 'Block' : 'Drawing'} '${c.key}' was renamed in another editor and its name given to a new one: this editor's change to it was not saved. Reload the editor and make the change again.`);
+        return { ok: false, saved: false, errors, conflicts: merged.editConflicts };
+      }
+      if (merged.renameConflicts && merged.renameConflicts.length) {
+        const errors = merged.renameConflicts.map(c =>
+          `${c.section === 'blocks' ? 'Block' : 'Drawing'} '${c.old}' was renamed or deleted in another editor: the rename to '${c.new}' was not saved. Reload the newest data and try again.`);
+        return { ok: false, saved: false, errors, conflicts: merged.renameConflicts };
+      }
+      full = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {}, ...merged.latest, ...merged.sections };
+    } else {
+      full = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {}, ...data };
+      if (!body.check) syncGens(NAME_GENS, await readFile(CUSTOM_FILE, 'utf8').then(parseData, () => ({})));
+    }
     const r = await saveCustom(full, !!body.check);
+    if (r.ok && !body.check) {
+      const sprites = full.sprites && typeof full.sprites === 'object' && !Array.isArray(full.sprites) ? full.sprites : {};
+      const blocks = full.blocks && typeof full.blocks === 'object' && !Array.isArray(full.blocks) ? full.blocks : {};
+      // R-ROOMDATA-14: what this save did to each name's identity. A merged save's base tells
+      // edits in place (same drawing) from names the Art editor deleted and drew again; a whole
+      // data save says nothing, so every changed target there counts as a new drawing.
+      // A stale save that followed a remembered rename edits that same drawing under its new
+      // name: the renames the merge applied (explicit and remembered) carry the identity on.
+      const recreated = mergedReq && Array.isArray(body.recreated) ? body.recreated : [];
+      const baseSec = sec => (mergedReq && body.base ? plainSection(body.base[sec]) : {});
+      const applied = (merged && merged.applied) || {};
+      // Generations: a merged save knows its renames and redrawn names; a whole-data save does not,
+      // so there every changed entry counts as a new drawing.
+      if (merged) {
+        const flat = m => (m && typeof m === 'object' ? m : {});
+        gensAfterSave(NAME_GENS, merged.latest, full,
+          { drawings: flat(body.renames), blocks: body.renamedBlocks !== undefined && body.renamedBlocks !== null ? flat(body.renamedBlocks) : flat(body.renames) },
+          { drawings: recreated });
+      } else syncGens(NAME_GENS, full);
+      r.gens = currentGens(NAME_GENS);
+      const next = {
+        drawings: nextAliasHistory(RENAME_ALIASES.drawings, mergedReq ? body.renames : null, sprites, {
+          recreated, continued: mergedReq ? continuedNames(baseSec('sprites'), sprites, applied.renames, recreated) : [],
+        }),
+        blocks: nextAliasHistory(RENAME_ALIASES.blocks, mergedReq ? body.renamedBlocks : null, blocks, {
+          recreated, continued: mergedReq ? continuedNames(baseSec('blocks'), blocks, applied.renamedBlocks, recreated) : [],
+        }),
+      };
+      const logError = await keepRenameLog(next);
+      if (logError) r.warnings = [...(r.warnings || []), logError];
+    }
     if (r.ok && !body.check && WORK) await keepWork(full).catch(e => console.error(`Could not write ${WORK_FILE}: ${e.message}`));
-    return r;
+    return merged ? { ...r, sections: merged.sections, conflicts: merged.conflicts, data: full } : r;
   });
   busy = run.catch(() => {});
-  try { const r = await run; json(res, r.ok ? 200 : 422, { ok: r.ok, saved: r.ok && !body.check, out: r.out, errors: r.errors }); }
+  try {
+    const r = await run;
+    const extra = r.sections !== undefined ? { sections: r.sections, conflicts: r.conflicts, data: r.data }
+      : (r.conflicts !== undefined ? { conflicts: r.conflicts } : {});
+    if (r.identityConflicts) extra.identityConflicts = r.identityConflicts;
+    json(res, r.ok ? 200 : 422, { ok: r.ok, saved: r.ok && !body.check, out: r.out, errors: r.errors, ...(r.warnings ? { warnings: r.warnings } : {}), ...(r.gens ? { gens: r.gens } : {}), ...extra });
+  }
   catch (e) { json(res, 500, { ok: false, errors: [publicError(e)] }); }
 }
 
@@ -585,4 +928,7 @@ if (WORK) {
     WORK_FILE = null;
   }
 }
+// After the editor data is loaded (and JUMP_WORK work restored): read the flat rename history
+// beside the data file, dropping links whose target is no longer in the saved data.
+try { await loadRenameLog(); } catch { /* unreadable history: start empty */ }
 server.listen(PORT, HOST, () => console.log(`Jump running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`));

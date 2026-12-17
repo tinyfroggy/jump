@@ -5,6 +5,7 @@ import { center, norm, rand, pick } from '../core/math.js';
 import { play } from '../core/audio.js';
 import { endAbility } from '../entities/player.js';
 import { damageEnemy, pushEnemy } from '../entities/enemy.js';
+import { hurtBoxes } from '../entities/hitboxes.js';
 import { launch, stepProjectiles, renderProjectiles } from './projectile.js';
 
 const ID = 'rpg';
@@ -76,14 +77,27 @@ function blastPlayer(world, x, y) {
 
 function blastEnemies(world, x, y) {
   const range = TUNING.radius * TUNING.enemyRange;
+  const hitBoss = new Set();
   for (const e of world.enemies) {
     if (e.dead) continue;
-    if (blastBlocked(world.level, x, y, e)) continue;
-    const c = center(e), d = norm(c.x - x, c.y - y);
-    if (d.len >= range) continue;
-    const t = 1 - d.len / range;
+    if (e.boss && hitBoss.has(e.boss)) continue;
+    const boxes = hurtBoxes(e, world);
+    let best = null;
+    for (const b of boxes) {
+      const qx = Math.max(b.x, Math.min(x, b.x + b.w)), qy = Math.max(b.y, Math.min(y, b.y + b.h));
+      const d = norm(qx - x, qy - y);
+      if (d.len >= range) continue;
+      // The blast is physical: a wall/plank between the blast and this hurt box shadows it.
+      const probe = { x: b.x, y: b.y, w: b.w, h: b.h };
+      if (blastBlocked(world.level, x, y, probe)) continue;
+      if (!best || d.len < best.d.len) best = { d };
+    }
+    if (!best) continue;
+    const d = best.d, t = 1 - d.len / range;
+    if (!d.len) { d.x = 0; d.y = -1; }
     pushEnemy(e, d.x * TUNING.enemyPush * t, d.y * TUNING.enemyPush * t - TUNING.enemyLift * t);
     damageEnemy(world, e, TUNING.enemyDamage, 'rpg');
+    if (e.boss) hitBoss.add(e.boss);
   }
 }
 

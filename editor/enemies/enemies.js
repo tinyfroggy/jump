@@ -3,11 +3,13 @@
 // Saved into js/works/custom-data.js (the `foes` section) through the dev server, like the
 // Art editor. The preview runs the game's real enemy update code (js/chapter/enemies.js via
 // js/entities/enemy.js) on a little floor, so how it moves here is how it moves in the game.
-import { $, h, toast, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, EMPTY, autoSaver } from '../shared/common.js';
+import { $, h, toast, loadData, serverUp, loadGameSprites, frameCanvas, EMPTY, autoSaver } from '../shared/common.js';
+import { enemiesSaver, saveEnemiesEditor, saveCopiedDrawing } from '../shared/save-paths.js';
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { GAME_ENEMIES } from '../shared/game-things.js';
 import { copyForEditing } from '../art/art-logic.js';
+import { foeDrawFrame } from '../../js/works/custom/art-anim.js';
 import { MAPS } from '../../js/works/room-maps.js';
 import { createEnemy, updateEnemy, registerEnemyKind, enemyKindDef } from '../../js/entities/enemy.js';
 import { STEP } from '../../js/config.js';
@@ -110,6 +112,7 @@ const BASE_GAME_SPRITE = { crawler: 'wk_salvager', sentry: 'wk_eye', pod: 'wk_ca
 
 // --- page state -----------------------------------------------------------------------------------
 let data = EMPTY(), GAME = {}, glyph = null, dirty = false, edits = 0, auto = null;
+let saver = null; // this editor's saves, merged with other editors' (sectionSaver, ART-9)
 const frameCache = new Map();
 const cur = () => (glyph && data.foes[glyph] ? normalizeFoe(data.foes[glyph]) : null);
 const mapsNow = () => allMaps(data, MAPS);
@@ -298,12 +301,15 @@ async function copyFromGame(gl) {
     const latest = await loadData();
     let n = `my_${g.sprite.replace(/^wk_/, '')}`, i = 2;
     while (Object.hasOwn(latest.sprites, n) || Object.hasOwn(data.sprites, n)) n = `my_${g.sprite.replace(/^wk_/, '')}_${i++}`;
-    const { sprite: copy } = copyForEditing(src);
+    const { sprite: copy } = copyForEditing(src, { allowGameFlash: true });
     copy.kind = 'enemy';
-    latest.sprites[n] = copy;
-    const r = await saveSections({ sprites: latest.sprites });
-    if (r.ok) { data.sprites[n] = copy; sprite = n; }
-    else toast('Could not save its drawing (is the dev server running?): it borrows another look for now.', 5000);
+    // Add just this drawing over what is saved now (ART-9): a drawing another editor saves
+    // meanwhile stays, instead of being put back to the copy read just before.
+    const r = await saveCopiedDrawing(latest, n, copy);
+    if (r.ok) {
+      for (const [k, v] of Object.entries((r.sections && r.sections.sprites) || {})) data.sprites[k] = v;
+      data.sprites[n] = copy; sprite = n;
+    } else toast('Could not save its drawing (is the dev server running?): it borrows another look for now.', 5000);
   }
   if (!sprite) sprite = Object.keys(data.sprites).sort()[0] || '';
   data.foes[d] = foeToSave({}, { name: `My ${g.name}`, base: g.base, hp: g.hp, sprite, air: !!g.air, size: 1, speed: 1, damage: 1 });
@@ -384,8 +390,10 @@ function drawFoe() {
   const sprite = spriteFrames(f.sprite) || GAME[BASE_GAME_SPRITE[f.base]];
   const facesLeft = sprite ? !!sprite.facesLeft : false;
   if (sprite && sprite.frames && sprite.frames[0]) {
-    const i = Math.floor(e.animT * (Number(sprite.fps) > 0 ? Number(sprite.fps) : 6)) % sprite.frames.length;
-    const img = frameOf(sprite, i);
+    // The frame the game draws now (its tags, frame times and hurt blink): one rule for both (ART-7).
+    const fr = foeDrawFrame(sprite, e);
+    if (fr.hide) return;
+    const img = frameOf(sprite, fr.i);
     const wantH = Math.max(34, e.h * 2);
     if (f.air) {
       const k = Math.max(1, Math.round(wantH / Math.max(1, img.height)));
@@ -443,10 +451,11 @@ function showResult(r, okText) {
 async function save(isAuto) {
   const mark = edits;
   const el = $('#msg'); if (el) el.textContent = isAuto ? 'Auto-saving…' : 'Saving…';
-  const r = await saveSections({ foes: data.foes });
+  // Merged enemy by enemy with what other editors saved since (ART-9).
+  const r = await saveEnemiesEditor(saver);
   etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
   showResult(r, isAuto ? 'Auto-saved into the game.' : 'Saved into the game. Place it in rooms with the Room editor.');
-  if (r.ok) { setDirty(edits !== mark); if (!isAuto) toast('Saved.'); }
+  if (r.ok) { setDirty(edits !== mark); renderList(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto) toast('Saved.'); }
   else { const s = $('#state'); if (s) s.innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>'; }
   return r.ok;
 }
@@ -466,6 +475,7 @@ async function boot() {
   startTracking('enemies', () => ({ enemy: glyph }));
   [data, GAME] = await Promise.all([loadData(), loadGameSprites()]);
   GAME = { ...GAME };
+  saver = enemiesSaver(() => data);
   pvCtx = $('#preview').getContext('2d');
   $('#new').onclick = () => newEnemy();
   $('#save').onclick = () => save();

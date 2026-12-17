@@ -10,8 +10,11 @@ import { DEFLECT, PLAYER_HIT } from '../tuning.js';
 import { ART, frameOf, drawSprite } from '../core/art.js';
 import { center, norm, rand } from '../core/math.js';
 import { play } from '../core/audio.js';
+import { shotHit } from '../world/level.js';
 import { inSlashArc, deflectWindowOpen, onDeflect } from '../abilities/sword.js';
 import { damageEnemy, pushEnemy } from './enemy.js';
+import { playerHurtBoxes, pointInBoxes, pointHitsEnemy } from './hitboxes.js';
+import { milk, ice, fire } from '../core/palette.js';
 
 const SUBSTEP = 2;
 const EPS = 1e-9;
@@ -24,8 +27,8 @@ export function fireHostile(world, source, x, y, vx, vy, life = 4, extra = null)
   return o;
 }
 
-function hitsPlayer(p, x, y, r) {
-  return x >= p.x - r && x <= p.x + p.w + r && y >= p.y - r && y <= p.y + p.h + r;
+function hitsPlayer(p, world, x, y, r) {
+  return pointInBoxes(playerHurtBoxes(p, world), x, y, r);
 }
 
 function deflect(world, o) {
@@ -70,8 +73,7 @@ function hitEnemy(world, o, e) {
 }
 
 function enemyTouching(world, x, y, r, except) {
-  return world.enemies.find(e => !e.dead && e !== except
-    && x >= e.x - r && x <= e.x + e.w + r && y >= e.y - r && y <= e.y + e.h + r);
+  return world.enemies.find(e => !e.dead && e !== except && pointHitsEnemy(e, world, x, y, r));
 }
 
 export function updateHostiles(world, dt) {
@@ -87,14 +89,13 @@ export function updateHostiles(world, dt) {
       const nx = o.x + o.vx * dt / n, ny = o.y + o.vy * dt / n;
       // Swept segment test, not a point sample at the substep end: a shot
       // clipping a tile corner between samples must still hit it (P3-2 sibling).
-      const hit = !o.ghost && (typeof world.level.segmentHit === 'function'
-        ? world.level.segmentHit(o.x, o.y, nx, ny)
-        : (world.level.isSolidAt(nx, ny) ? { x: nx, y: ny } : null));
+      // Below the room is solid for shots (GAMEPLAY-1): see shotHit in world/level.js.
+      const hit = !o.ghost && shotHit(world.level, o.x, o.y, nx, ny);
       if (hit) {
         o.dead = true;
         o.x = hit.x; o.y = hit.y;
         if (o.onHit) o.onHit(world, o, hit); // e.g. a slag glob leaves a burning puddle where it lands
-        const cols = o.owner === 'enemy' ? (o.burstColors || ['#ff5fa0']) : ['#7fe8ff', '#fffbd5'];
+        const cols = o.owner === 'enemy' ? (o.burstColors || ['#ff5fa0']) : ['#7fe8ff', milk];
         for (let k = 0; k < (o.burstColors ? 7 : 4); k++) {
           world.effects.particle(o.x, o.y, rand(-55, 55), rand(-55, 55), 0.24, cols[k % cols.length], 0);
         }
@@ -107,7 +108,7 @@ export function updateHostiles(world, dt) {
           deflect(world, o);
           break; // new velocity applies from the next step
         }
-        if (hitsPlayer(p, o.x, o.y, r)) {
+        if (hitsPlayer(p, world, o.x, o.y, r)) {
           if (p.iframeT > EPS && !o.ignoredPlayer) {
             o.ignoredPlayer = true; // chapter damage i-frames: passes through, not an evasion
           } else if (p.invulnT > EPS || o.ignoredPlayer) {
@@ -142,7 +143,7 @@ export function renderHostiles(g, world) {
           g.strokeStyle = o.trail.back || '#120d21bb';
           g.lineWidth = 3;
           g.beginPath(); g.moveTo(sx, sy); g.lineTo(tx, ty); g.stroke();
-          g.strokeStyle = isRet ? '#88fffa' : (o.trail.core || '#ff4c26');
+          g.strokeStyle = isRet ? ice : (o.trail.core || fire);
           g.lineWidth = 1;
           g.beginPath(); g.moveTo(sx, sy); g.lineTo(tx, ty); g.stroke();
           g.restore();

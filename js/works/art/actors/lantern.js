@@ -1,12 +1,13 @@
 // The Spine Lantern (District B — The Vertebrae). A floating forged-iron and bone catacomb
 // lantern buoyed by an internal roaring eye-flame, unleashing twin-phase + / x Pinwheel Novas.
-import { FOES, FRAMES, onInit } from '../actors.js';
-import { paint, put, box, cord, P } from '../astra/cast.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import { FOES, FRAMES, lazyFrames, sheet, spriteSheet } from '../actors.js';
+import { paint, paintPad, put, box, cord, P, ink, ice } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
+import { anim, stateProgress } from './pose-clock.js';
 
 // District B Vertebrae palette: deep plum ink, forged bone-iron, crimson flame, marrow bone, gilded brass.
-const ink = '#120d21',
-  plum = '#29142c',
+const plum = '#29142c',
   wine = '#541a35',
   crimson = '#9c2640',
   raw = '#db4d48';
@@ -25,7 +26,7 @@ const clay = '#996452',
 const W = 96,
   H = 92,
   X = 48,
-  Y = 46;
+  Y = 46, PAD = { top: 8 }, ANCHOR_Y = Y + PAD.top;
 const wave = [0, 1, 2, 1, 0, -1, -2, -1];
 
 // Rising thermal flame-draft & bone-ash embers beneath the lantern (proves how it floats!).
@@ -194,7 +195,7 @@ function lanternFrame(state, i) {
   const wv = wave[i];
   const cy = Y + (dim ? 3 : Math.round(wv * (state === 'drift' ? 1.5 : 0.8)));
 
-  return paint(W, H, (b) => {
+  return paintPad(W, H, PAD, (b) => {
     thermalDraft(b, X, cy, hot, dim, i);
     lanternBase(b, X, cy, hot, dim, i);
     innerEyeFlame(b, X, cy, hot, dim, i);
@@ -223,36 +224,26 @@ function boltFrame(i, returned) {
     b.line(1, 5 + sw, 7, 5, outer, 2).line(3, 5 + sw, 9, 5, mid);
     // Diamond-faceted blazing bone-flame head (right).
     b.poly([8, 5, 13, 2, 20, 5, 13, 8], mid);
-    b.poly([10, 5, 13, 3, 19, 5, 13, 7], returned ? '#88fffa' : gold);
+    b.poly([10, 5, 13, 3, 19, 5, 13, 7], returned ? ice : gold);
     b.line(11, 5, 19, 5, core).set(19, 5, '#ffffff');
   })
     .outline(ink)
     .canvas();
 }
 
-let boltImgs = null;
-function getBoltFrames() {
-  if (!boltImgs) {
-    boltImgs = {
-      enemy: [0, 1, 2, 3].map((i) => boltFrame(i, false)),
-      returned: [0, 1, 2, 3].map((i) => boltFrame(i, true)),
-    };
-  }
-  return boltImgs;
-}
-onInit(() => {
-  const f = getBoltFrames();
-  FRAMES.wk_lantern_bolt = f.enemy;
-  FRAMES.wk_lantern_bolt_returned = f.returned;
-});
+FRAMES.wk_lantern_bolt = lazyFrames(4, i => boltFrame(i, false));
+FRAMES.wk_lantern_bolt_returned = lazyFrames(4, i => boltFrame(i, true));
 
+// The toll and the flare play once over EXTRA.lantern.toll / .flare from their first frame.
+// The anim spec and pose picker live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor
+// imports (R-ART-ACTORS-11).
+import { LANTERN_ANIM, lanternPose } from '../../../entities/actor-poses.js';
+export { LANTERN_ANIM, lanternPose };
 FOES.wk_lantern = (g, e) => {
-  const state = e.stunT > 0 || e.grabbed ? 'dim' : e.state;
-  const fps = state === 'flare' ? 20 : state === 'toll' ? 14 : state === 'watch' ? 6 : 12;
-  const i = ENV_OPTS.reduceMotion ? 0 : Math.floor(e.animT * fps) % 8;
+  const { state, frame: i } = lanternPose(e);
   const x = Math.round(e.x + e.w / 2),
     y = Math.round(e.y + e.h / 2);
-  put(g, lanternSprite(state, i), x, y, false, X, Y);
+  put(g, lanternSprite(state, i), x, y, false, X, ANCHOR_Y);
   if (e.hurtT > 0) {
     for (const d of [-1, 1]) cord(g, P.m, x + d * 8, y - 6, x + d * 3, y - 2, 2);
   }
@@ -260,6 +251,7 @@ FOES.wk_lantern = (g, e) => {
 };
 
 // Smooth cubic ease-out 360° Rotating Solar-Cross Compass telegraph (+ cardinal, then x diagonal)!
+FOES.wk_lantern.anim = LANTERN_ANIM;
 FOES.wk_lantern.warning = (g, e) => {
   if ((e.state !== 'toll' && e.state !== 'flare') || e.stunT > 0 || e.grabbed) return;
   const still = ENV_OPTS.reduceMotion;
@@ -267,7 +259,7 @@ FOES.wk_lantern.warning = (g, e) => {
     cy = Math.round(e.y + e.h / 2);
 
   if (e.state === 'toll') {
-    const k = still ? 0.65 : Math.min(1, e.t / 0.58);
+    const k = still ? 0.65 : stateProgress(e, LANTERN_ANIM);
     const u = still ? 1 : Math.min(1, e.t / 0.16);
     const ease = 1 - Math.pow(1 - u, 3);
     const hot = k > 0.72;
@@ -282,14 +274,14 @@ FOES.wk_lantern.warning = (g, e) => {
       const a1 = ((s + 1) * Math.PI) / 4 + (still ? 0 : e.t * 1.4);
       const x0 = cx + Math.round(Math.cos(a0) * ringR), y0 = cy + Math.round(Math.sin(a0) * ringR);
       const x1 = cx + Math.round(Math.cos(a1) * ringR), y1 = cy + Math.round(Math.sin(a1) * ringR);
-      cord(g, '#120d21aa', x0, y0, x1, y1, 3);
+      cord(g, ink + 'aa', x0, y0, x1, y1, 3);
       cord(g, hot ? P.f : gold, x0, y0, x1, y1, 1);
     }
     // 2. Primary + cardinal spokes (brighter) & secondary x diagonal spokes (fainter).
     for (let j = 0; j < 4; j++) {
       const a = (j * Math.PI) / 2;
       const ex = cx + Math.round(Math.cos(a) * len), ey = cy + Math.round(Math.sin(a) * len);
-      cord(g, '#120d21bb', cx, cy, ex, ey, 3);
+      cord(g, ink + 'bb', cx, cy, ex, ey, 3);
       cord(g, hot ? P.m : P.f, cx, cy, ex, ey, 1);
       box(g, ink, ex - 2, ey - 2, 5, 5);
       box(g, hot ? P.m : gilt, ex - 1, ey - 1, 3, 3);
@@ -297,7 +289,7 @@ FOES.wk_lantern.warning = (g, e) => {
       const ad = a + Math.PI / 4;
       const dx = cx + Math.round(Math.cos(ad) * Math.round(len * 0.72));
       const dy = cy + Math.round(Math.sin(ad) * Math.round(len * 0.72));
-      cord(g, '#120d2188', cx, cy, dx, dy, 2);
+      cord(g, ink + '88', cx, cy, dx, dy, 2);
       cord(g, '#ebad48aa', cx, cy, dx, dy, 1);
     }
     g.restore();
@@ -313,7 +305,7 @@ FOES.wk_lantern.warning = (g, e) => {
       for (let j = 0; j < 4; j++) {
         const a = base + (j * Math.PI) / 2;
         const ex = cx + Math.round(Math.cos(a) * r), ey = cy + Math.round(Math.sin(a) * r);
-        cord(g, '#120d21cc', cx, cy, ex, ey, 4);
+        cord(g, ink + 'cc', cx, cy, ex, ey, 4);
         cord(g, P.m, cx, cy, ex, ey, 2);
       }
       g.restore();
@@ -328,12 +320,12 @@ FOES.wk_lantern.dead = (g, e, world, t, { deadT }) => {
     fall = ENV_OPTS.reduceMotion ? 0 : k;
   const x = Math.round(e.x + e.w / 2),
     y = Math.round(e.y + e.h / 2);
-  const img = lanternSprite('dim', 0);
+  const img = lanternSprite('dim', 0), DH = img.height;
   g.save();
   g.globalAlpha *= 1 - k * k;
   for (const d of [-1, 1]) {
     const u = d < 0 ? 0 : X;
-    g.drawImage(img, u, 0, X, H, x - X + u + d * Math.round(14 * fall), y - Y + Math.round(20 * fall * fall), X, H);
+    g.drawImage(img, u, 0, X, DH, x - X + u + d * Math.round(14 * fall), y - ANCHOR_Y + Math.round(20 * fall * fall), X, DH);
   }
   for (let j = 0; j < 14; j++) {
     const a = (j * Math.PI) / 7,
@@ -343,3 +335,9 @@ FOES.wk_lantern.dead = (g, e, world, t, { deadT }) => {
   g.restore();
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('wk_lantern', { group: 'foe', file: import.meta.url, hook: 'wk_lantern', ...spriteSheet(lanternSprite, { watch: 8, drift: 8, toll: 8, flare: 8, dim: 8 }, { anchor: { x: X, y: ANCHOR_Y, base: 'center' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_lantern', (e) => lanternPose(e));

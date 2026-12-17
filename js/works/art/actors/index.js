@@ -1,5 +1,7 @@
 // MV-04 actor art: each module here registers its hooks into ../actors.js (FOES, BOSSES, PROPS,
-// FRAMES, HERO) and bakes its sprites in an onInit callback. Import every actor module below.
+// FRAMES, HERO) and bakes its sprites in an onInit('module-key', callback) that its sheet carries
+// as `init: 'module-key'` (explicit keys, never derived from paths or stacks). Import every actor
+// module below.
 import './salvager.js';
 import './carrier.js';
 import './piston.js';
@@ -25,6 +27,8 @@ import './reaver.js';
 import './moth.js';
 import './kiln.js';
 import './lantern.js';
+// Art without a fight yet (the bestiary shows it): registered here so the art tools see its sheet.
+import './pallbearer.js';
 import './oculist.js';
 import './crucible.js';
 // The mini-boss cast (one optional arena per district).

@@ -821,8 +821,8 @@ test('C8 Registrar Hall sim: dormant registrar boss, sealed gates spawn open, do
   assert.equal(s.world.works.flags.has('boss:registrar'), false, 'C8 spawns with boss:registrar unset');
   assert.deepEqual(
     s.world.enemies.map(e => ({ kind: e.kind, x: e.x, y: e.y })),
-    [{ kind: 'reg_core', x: 471, y: 316 }],
-    'C8 spawns its registrar core at x 471, y 316');
+    [{ kind: 'reg_core', x: 551, y: 316 }],
+    'C8 spawns its dormant registrar core off-stage at x 551, y 316 (PLAY-6: clears the drawn 80px wings)');
   assertFoesSpawnCleanly(s, 'C8', { reg_core: 1 });
 });
 

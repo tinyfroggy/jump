@@ -100,7 +100,7 @@ export function resolveAmbience(roomId, def, like) {
 }
 
 // Save-time validation, in the author tool's words (tools/works/custom-apply.mjs pushes these).
-// An absent or empty field is fine; anything else must name a real track or bed.
+// An absent or empty field is fine; anything else must name a real track or bed (`like` too).
 export function roomSoundErrors(id, def) {
   const errors = [];
   if (!def || typeof def !== 'object') return errors;
@@ -109,6 +109,12 @@ export function roomSoundErrors(id, def) {
   }
   if (def.ambience !== undefined && def.ambience !== null && def.ambience !== '' && !isAmbienceBed(def.ambience)) {
     errors.push(`${id}: unknown ambience '${def.ambience}'. Pick a room sound from the game's Sound choices, or remove the ambience.`);
+  }
+  // `like` (the older Sounds choice) borrows a game room's sound: it must name one of those
+  // rooms too. Unchecked, a hand-made or shared `like` naming a room of your own passed every
+  // gate and silently fell back to the district sound (NEW-rooms-data-2).
+  if (def.like !== undefined && def.like !== null && def.like !== '' && !isAmbienceBed(def.like)) {
+    errors.push(`${id}: unknown Sounds room '${def.like}' (like). Pick one of the game's rooms in Sounds, or remove it.`);
   }
   return errors;
 }

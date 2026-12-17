@@ -6,16 +6,19 @@ import { MAPS, DOOR_TABLE } from '../../js/works/room-maps.js';
 import { RECTS, CW, CH } from '../../js/works/world/layout.js';
 import { ROOMS } from '../../js/works/rooms.js';
 import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY, BLOCK_BASES, keepInView, autoSaver, isPlayKey, openPlay, rememberRoom, lastRoom } from '../shared/common.js';
+import { roomSaver, saveRoomsEditor, saveCutPiece, planWorkAddition, saveWorkAddition } from '../shared/save-paths.js';
+import { conflictText } from '../shared/save-merge.js';
 import { worldFromGame, finishCheck } from '../../js/works/world/progress.js';
 import { intakeLights, paintIntakeLight, paintEdgeShadows } from '../../js/works/art/astra/lighting.js';
 import { EFFECTS, effectCanvas } from '../../js/works/art/astra/library.js';
 import { pen } from '../../js/works/art/astra/engraving.js';
 import { roomMid } from '../../js/works/custom/art.js';
 import { LIKE } from '../../js/works/custom/custom.js';
+import { isHexColour } from '../../js/works/custom/drawing-check.js';
 import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds, clampScreens, screenSize, thumbHash } from './room-preview.js';
 import { startIcons, infoTip, icon as uiIcon } from '../shared/icons.js';
-import { mergeWork } from '../shared/merge.js';
 import { wallBetween, moveRoom, whyNotHere, shiftedRects, deleteRoomData } from './room-move.js';
+import { setOverrideMap, roomDataSnapshot, roomContentDirty } from './room-edits.js';
 import { COLLAPSED_GROUPS_KEY, filterBrushGroups, glyphSpriteName, parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel } from './brush-palette.js';
 import { resizeRoom, resizeWhy, cutOffContent, outsideScenery } from './room-resize.js';
 import { attachWorldMap } from './world-map.js';
@@ -38,10 +41,12 @@ import { GAME_BOSSES, GAME_BOSS_INFO, bossLabel, bossRoomAdvice, GAME_TRAPS, TRA
 const T = 16; // layer pixels per tile
 let data = EMPTY();
 let SPR = {};
+let saver = null; // this editor's saves, merged with other editors' (sectionSaver, R-ROOMDATA-4)
 const savedNew = new Set(); // new rooms already in the generated maps (saved)
 let cur = null;             // { id, isNew, grid: [[ch]], w, h, cells, hist, redo }
 const open = {};            // per-room editing state, kept while switching rooms
 let dirty = false;
+let savedSnapshot = ''; // roomDataSnapshot() at the last load or save; dirty = content differs
 let brush = '#', brushBlock = null, tool = 'pencil', brushSize = 1, showGrid = true;
 let brushQuery = ''; // the brush search box's text (filterBrushGroups in brush-palette.js)
 const collapsedGroups = (() => { try { return parseCollapsedGroups(localStorage.getItem(COLLAPSED_GROUPS_KEY)); } catch { return new Set(); } })();
@@ -369,16 +374,21 @@ function commit() {
     const r = data.rooms[cur.id];
     r.map = map;
     r.params = syncPieceParams(r.params, map).params; // one setting per NPC, gun, module and lore plate
-  } else if (map.join('\n') === (MAPS[cur.id] || []).join('\n') && !(data.overrides[cur.id])) return;
-  else data.overrides[cur.id] = { ...(data.overrides[cur.id] || {}), map };
+  } else {
+    // A shipped room back at the shipped map has no change to store: drop the map claim (keeping
+    // any params-only override), so undo leaves no redundant override behind (ROOMDATA-2).
+    setOverrideMap(data.overrides, cur.id, map, MAPS[cur.id] || []);
+  }
   setDirty(true);
   renderParams();
   if (data.rooms[cur.id] && (data.rooms[cur.id].start || data.rooms[cur.id].boss)) renderProps(); // the Goal and boss hints follow what is painted
 }
-let auto = null, edits = 0;
+let auto = null;
 let liveChecks = null, saveCalls = 0; // live problem checks (editor/rooms/live-checks.js); saves in flight
+const roomSnapshot = () => roomDataSnapshot(data);
 function setDirty(v) {
-  dirty = v; if (v) edits++;
+  if (v) v = roomContentDirty(savedSnapshot, data, cur, MAPS); // unsaved only when the content differs from the last save (ROOMDATA-2)
+  dirty = v;
   guideSoon();
   $('#state').innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>';
   if (v && auto) auto.poke();
@@ -406,7 +416,8 @@ function restore(from, to) {
   doorDrag = null; doorGhostAdd = null;
   if (sel >= ((sc && sc.items) || []).length) sel = -1;
   for (let r = 0; r < cur.h; r++) for (let c = 0; c < cur.w; c++) paintTile(lg, cur.grid[r][c], c * T, r * T, c, r);
-  setDirty(true); commit(); renderArt(); renderProps(); renderDoors(); drawMap(); draw();
+  commit(); // updates the override (or drops it) and recomputes dirty from content (ROOMDATA-2)
+  renderArt(); renderProps(); renderDoors(); drawMap(); draw();
 }
 function setTile(c, r, ch, block = null) {
   if (c < 0 || r < 0 || c >= cur.w || r >= cur.h || !inCells(c, r)) return;
@@ -1499,9 +1510,10 @@ function deleteRoom(id) {
 function revert(id) {
   if (!confirm(`Throw away your changes to ${id}? It goes back to the shipped map when you save.`)) return;
   delete data.overrides[id]; delete open[id];
-  setDirty(true);
   openRoom(id);
-  toast('Reverted. Save to apply.');
+  setDirty(true);
+  refreshUi();
+  toast(dirty ? 'Reverted. Save to apply.' : 'Reverted to the shipped map.');
 }
 
 // --- save, validate, play-test, files ------------------------------------------------------------
@@ -1525,25 +1537,34 @@ async function validate() {
   const sections = mine();
   saveCalls++;
   let r;
-  try { r = await saveSections(sections, { check: true }); } finally { saveCalls--; }
+  try { r = await saveSections(sections, { check: true, base: saver ? saver.base : null }); } finally { saveCalls--; }
   if (liveChecks) liveChecks.applyResult(r, liveChecks.fingerprint(sections));
-  showResult(r, 'All checks passed. Save to put it in the game.');
+  const okText = 'All checks passed. Save to put it in the game.';
+  showResult(r, okText);
+  // The Checks panel is below the fold in a normal window: scroll its result into view and mirror
+  // the outcome in a toast so clicking Validate always answers visibly (ROOMDATA-6).
+  const errors = (r.errors || []).length;
+  toast(r.ok ? okText : `Checks found ${errors || 1} problem${errors === 1 ? '' : 's'} — see the Checks panel.`, 4500);
+  $('#msg').scrollIntoView({ block: 'nearest', inline: 'nearest' });
   return r.ok;
 }
 // Save; a manual save reloads the page so the maps and doors come back from the build. An
 // auto-save keeps working in place (the editor works from its own data, so nothing goes stale).
 async function save(isAuto) {
-  const mark = edits;
   $('#msg').textContent = isAuto ? 'Auto-saving…' : 'Saving…';
   const sections = mine();
+  const sentSnapshot = roomSnapshot(); // what this save actually contains; edits during the request stay unsaved
   saveCalls++;
   let r;
-  try { r = await saveSections(sections); } finally { saveCalls--; }
+  try { r = await saveRoomsEditor(saver); } finally { saveCalls--; }
   if (liveChecks) liveChecks.applyResult(r, liveChecks.fingerprint(sections));
   etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
-  showResult(r, isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : 'Saved into the game.');
+  const okText = isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : 'Saved into the game.';
+  showResult(r, r.ok && r.conflictText ? `${okText}\n${r.conflictText}` : okText);
   if (r.ok) {
-    setDirty(edits !== mark);
+    if (r.conflictText) toast(r.conflictText, 9000);
+    savedSnapshot = sentSnapshot;
+    setDirty(true); // now compares the current content with the snapshot that was just saved
     // While the play panel is open the editor must stay put (undo history, view, the game):
     // no page reload, and the game reloads at the same room instead (hot reload, debounced).
     if (playPanel.isOpen()) playPanel.notifySaved();
@@ -1609,20 +1630,30 @@ async function importJson() {
 async function addWork(d) {
   if (!(await serverUp())) return toast('Adding work saves it, so it needs the dev server (node tools/serve.mjs).', 3500);
   if (dirty && !(await save(true))) return toast('Your own changes do not pass the checks yet: fix them (see Checks), then import.', 4000);
-  const shipped = Object.keys(RECTS).filter(id => !data.rooms[id]);
-  let m;
+  let mine, m, plan;
   try {
-    m = mergeWork(await loadData(), d, { shipped });
+    mine = await loadData();
+    let shipped = Object.keys(RECTS).filter(id => !mine.rooms[id]);
+    plan = planWorkAddition(mine, d, { shipped });
+    m = plan.merged;
     if (m.conflicts.length) {
       const take = confirm(`You both changed these rooms: ${m.conflicts.join(', ')}.\n\nOK = use your friend's version of them\nCancel = keep yours (the rest of their work is still added)`);
-      if (take) m = mergeWork(await loadData(), d, { shipped, takeTheirs: true });
+      if (take) {
+        mine = await loadData();
+        shipped = Object.keys(RECTS).filter(id => !mine.rooms[id]);
+        plan = planWorkAddition(mine, d, { shipped, takeTheirs: true });
+        m = plan.merged;
+      }
     }
   } catch (e) { return toast(`That file could not be added: ${e.message}. Nothing was changed.`, 6000); }
   $('#msg').textContent = 'Adding the work…';
-  const r = await saveSections(m.data);
+  // Base is the snapshot the merged work was built from: anything another editor saved since
+  // (during the confirm dialog, say) is merged by the server instead of overwritten (R-ART-7).
+  const r = await saveWorkAddition(plan);
   etrack('import', { how: 'add', ok: !!r.ok, conflicts: m.conflicts.length, notes: m.notes.length });
   const kept = m.conflicts.length ? `Rooms you both changed: ${m.conflicts.join(', ')}.` : '';
-  showResult(r, ['Added and saved.', kept, ...m.notes].filter(Boolean).join('\n'));
+  const conflicts = r.ok && r.conflicts && r.conflicts.length ? conflictText(r.conflicts) : '';
+  showResult(r, ['Added and saved.', kept, ...m.notes, conflicts].filter(Boolean).join('\n'));
   if (!r.ok) return toast('Nothing was added: the combined work does not pass the checks (see Checks).', 5000);
   toast('Added. Reloading…');
   setTimeout(() => location.reload(), 1800);
@@ -1766,7 +1797,7 @@ function drawArt(g) {
   // sky
   if (sc.hideSky) {
     // A bogus saved stop throws in addColorStop (E3-2): fall back to hex colours first.
-    const okC = v => typeof v === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v);
+    const okC = isHexColour;
     const [topRaw, bottomRaw] = Array.isArray(sc.sky) ? sc.sky : [];
     const top = okC(topRaw) ? topRaw : '#0b0d1e', bottom = okC(bottomRaw) ? bottomRaw : top;
     const grad = g.createLinearGradient && g.createLinearGradient(0, 0, 0, hh);
@@ -1969,11 +2000,13 @@ async function cutPiece(d) {
   nm = nm.trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^[^a-z]+/, '').slice(0, 32) || def;
   if (Object.hasOwn(fresh.sprites, nm) && !confirm(`There is already a drawing called ${nm}. Replace it?`)) return;
   const colours = sprite.colours; delete sprite.colours;
-  const sprites = { ...fresh.sprites, [nm]: sprite };
-  const r = await saveSections({ sprites });
+  // The snapshot loaded before the name prompt is the base: drawings the Art editor saved
+  // meanwhile are kept by the server merge, and the merged section comes back to this editor.
+  const { r, sprites } = await saveCutPiece(fresh, nm, sprite);
   if (!r.ok) return showResult(r, '');
   etrack('cut', { w: b.w, h: b.h, from: $('#cutFrom').value });
-  data.sprites = sprites; artCache.clear();
+  data.sprites = (r.sections && r.sections.sprites) || sprites; artCache.clear();
+  if (r.conflicts && r.conflicts.length) toast(conflictText(r.conflicts), 9000);
   setCutting(false); artPick = nm; renderArt(); draw();
   $('#msg').textContent = `Cut out "${nm}" (${b.w} x ${b.h}${colours > 62 ? `, ${colours} colours brought down to 62` : ''}). Click in the room to place it; it is also in the Art editor.`;
   toast(`"${nm}" is ready: click to place it.`, 3000);
@@ -2120,6 +2153,8 @@ async function boot() {
   startIcons();
   startTracking('rooms', () => ({ room: cur && cur.id, mode }));
   [data, SPR] = await Promise.all([loadData(), loadGameSprites()]);
+  saver = roomSaver(() => data);
+  savedSnapshot = roomSnapshot();
   for (const id of Object.keys(data.rooms)) if (MAPS[id]) savedNew.add(id);
   initPlayData({ roomId: () => cur && cur.id, tileAt: (c, r) => (cur && cur.grid[r] ? cur.grid[r][c] : undefined), redraw: () => { draw(); drawMap(); }, openRoom: id => openRoom(id) }); // play data overlay (editor/rooms/play-data.js)
   buildTools();
@@ -2181,7 +2216,7 @@ async function boot() {
   liveChecks = createLiveChecks({
     chip: $('#liveChip'), stage: $('#stage'), canvas: cv, delay: 1500,
     getSections: () => mine(),
-    runCheck: sections => saveSections(sections, { check: true }),
+    runCheck: sections => saveSections(sections, { check: true, base: saver ? saver.base : null }),
     serverUp, isBusy: () => saveCalls > 0,
     getRoomId: () => cur && cur.id,
     toTile: (x, y) => toTile(x, y),

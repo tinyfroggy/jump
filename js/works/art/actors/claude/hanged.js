@@ -16,14 +16,16 @@
 // eyes (milk) and the seam brightens to milk: a burst now will throw you. States: breathe (4
 // swell levels), ready (in reach), hurt (milk flash). Dead/regrowing is not drawable (renderEnemy
 // skips dead foes): see the hook request in dist/mv04/notes/actors.md.
-import { FOES, onInit } from '../../actors.js';
-import { P, paint, flashed, put, box, ink, gold, milk } from '../kit.js';
+import { registerActorPose } from '../../../../entities/hitboxes.js';
+import { FOES, onInit, sheet, listSheet, span } from '../../actors.js';
+import { P, paintPad, flashed, put, box, ink, gold, milk } from '../kit.js';
+import { ENV_OPTS } from '../../../../env/env.js';
 
 const W = 28, H = 46, CX = 14, CY = 18; // CY: sack centre = hitbox centre
 
 // k: swell 0..3, ready: in reach
 function carrier(k, ready) {
-  return paint(W, H, b => {
+  return paintPad(W, H, { top: 2 }, b => {
     const rx = [7.5, 8, 8.5, 9][k], ry = [8, 8.5, 8.5, 9][k], top = 9, bot = CY + Math.round(ry) + 1;
     // hook and rope down to the gathered neck of the sack
     b.rect(CX - 1, 0, 3, 2, P.s).set(CX, 0, P.l).set(CX - 1, 2, P.s).set(CX - 1, 3, P.s);
@@ -67,19 +69,23 @@ function carrier(k, ready) {
     const sc = ready ? milk : gold;
     for (let y = CY + 4; y < bot - 1; y += 2) b.over(CX + 1, y, sc);
     b.rect(CX, CY + 5, 3, 2, sc).set(CX + 1, CY + 5, ink).set(CX + 2, CY + 6, ready ? gold : P.e);
+    // the toe tag hangs on a thread
+    b.set(CX - 2, bot + 11, ink).set(CX - 3, bot + 12, ink).rect(CX - 5, bot + 13, 3, 2, P.q).set(CX - 5, bot + 13, P.e);
     b.outline(ink);
     b.underside(ink);
-    // the toe tag hangs on a thread, outside the ink
-    b.set(CX - 2, bot + 11, ink).set(CX - 3, bot + 12, ink).rect(CX - 5, bot + 13, 3, 2, P.q).set(CX - 5, bot + 13, P.e);
   });
 }
 
 let F = null;
-onInit(() => {
+onInit('hanged', () => {
   F = { idle: [0, 1, 2, 3].map(k => carrier(k, false).canvas()), ready: [0, 1, 2, 3].map(k => carrier(k, true).canvas()) };
   F.hurt = flashed(carrier(3, true)).canvas();
 });
 
+// The sheet state/frame the Hanged draws (shared with the combat hurtbox, hitboxes.js).
+// The pose picker lives in ../../../../entities/actor-poses.js so hitboxes.js does not depend on actor imports (R-ART-ACTORS-11).
+import { hangedPose } from '../../../../entities/actor-poses.js';
+export { hangedPose };
 FOES.wk_hanged = (g, e, world) => {
   if (!F) return false;
   const x = e.x + e.w / 2, y = e.y + e.h / 2;
@@ -97,10 +103,22 @@ FOES.wk_hanged = (g, e, world) => {
       box(g, P.s, x - 2, top, 5, 2);
     }
   }
-  // swell follows the sim's own breathing (y = spawnY + sin(animT*2.4)*1.5)
-  const s = Math.sin(e.animT * 2.4), k = Math.max(0, Math.min(3, Math.round((s + 1) * 1.5)));
-  const ready = e.state === 'shiver' || e.state === 'fall' || e.state === 'low';
-  const img = e.hurtT > 0 ? F.hurt : (ready ? F.ready : F.idle)[k];
-  put(g, img, x, y, false, CX, CY);
+  // The swell follows the sim's own breathing (y = spawnY + sin(animT*2.4)*1.5).
+  const p = hangedPose(e);
+  const img = p.state === 'hurt' ? F.hurt : (p.state === 'ready' ? F.ready : F.idle)[p.frame];
+  put(g, img, x, y, false, CX, CY + 2);
+  // Reduced-flashes hurt indicator (matches astra/cast.js show()): the full-body milk hurt frame
+  // only draws without the setting; with it, the normal body plus this small mark.
+  if (e.hurtT > 0 && ENV_OPTS.reduceFlashes) {
+    const rx = Math.round(x), top = Math.round(e.y) - 3;
+    box(g, milk, rx - 3, top, 6, 1);
+    box(g, milk, rx - 1, top - 1, 2, 3);
+  }
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../../actors.js).
+sheet('wk_hanged', { group: 'foe', init: 'hanged', file: import.meta.url, hook: 'wk_hanged', ...listSheet(() => F && [...F.idle, ...F.ready, F.hurt], { idle: span(0, 3), ready: span(4, 7), hurt: [8] }, { anchor: { x: 14, y: 20, base: 'center' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_hanged', (e) => hangedPose(e));

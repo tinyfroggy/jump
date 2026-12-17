@@ -1,11 +1,13 @@
 // The Spindle Weaver. A porcelain-masked arachnid reliquary that weaves three-lane needle volleys.
-import { FOES, FRAMES, onInit } from '../actors.js';
-import { paint, put, box, cord, P } from '../astra/cast.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import { FOES, FRAMES, lazyFrames, sheet, spriteSheet } from '../actors.js';
+import { paint, paintPad, put, box, cord, P, ink, ice } from '../astra/cast.js';
 import { drawSprite } from '../../../core/art.js';
 import { ENV_OPTS } from '../../../env/env.js';
+import { wrapIndex } from '../../../core/frames.js';
+import { anim, stateProgress } from './pose-clock.js';
 
-const ink = '#120d21',
-  plum = '#2b142d',
+const plum = '#2b142d',
   wine = '#581c3a',
   crimson = '#9c2842',
   raw = '#d94d4c',
@@ -25,7 +27,7 @@ const clay = '#9b6454',
 const W = 96,
   H = 88,
   X = 48,
-  Y = 44;
+  Y = 44, PAD = { right: 4 };
 const wave = [0, 1, 2, 1, 0, -1, -2, -1];
 
 // 96-step pierced brass loom nimbus with fine warp threads and needle-rays.
@@ -230,7 +232,7 @@ function spindleFrame(state, i) {
   const lift = aim ? 0.85 : volley ? -0.35 : weave ? 0.2 : 0;
   const fold = spent ? 0.92 : volley ? 0.25 : 0;
 
-  return paint(W, H, (b) => {
+  return paintPad(W, H, PAD, (b) => {
     loomNimbus(b, X, cy - 11, hot, spent, i);
     shroud(b, X, cy, hot, spent, i);
     for (let idx = 0; idx < 3; idx++) {
@@ -250,72 +252,17 @@ export function spindleSprite(state, i) {
   return cache.get(key);
 }
 
-function ceilingY(world, x, startY) {
-  const lv = world && world.level;
-  if (!lv) return Math.max(0, startY - 120);
-  for (let y = Math.round(startY); y >= 0; y -= 4) {
-    if (lv.isSolidAt(x, y)) return y + 4;
-  }
-  return 0;
-}
-
-// Ceiling silk suspension rigging: main braided lifeline + 2 diagonal stabilizing guy-lines latched to rock above.
-function drawSuspensionWeb(g, e, world, x, y, state) {
-  const still = ENV_OPTS.reduceMotion;
-  const hot = state === 'aim' || state === 'volley';
-  const spent = state === 'spent';
-  const lag = still ? 0 : Math.max(-18, Math.min(18, -(e.vx || 0) * 0.16));
-  const topX = Math.round(x + lag * 0.35);
-  const topY = ceilingY(world, topX, y - 24);
-  const haloY = y - 25;
-
-  // 1. Two diagonal stabilizing silk guy-lines from the Weaver's upper legs up to ceiling anchor knots.
-  for (const d of [-1, 1]) {
-    const lx = x + d * 19;
-    const ly = y - 16;
-    const ax = Math.round(x + d * 46 + lag);
-    const ay = ceilingY(world, ax, ly);
-    cord(g, '#120d2199', lx, ly, ax, ay, 2);
-    cord(g, hot ? '#f1b74ebb' : '#6b3d33bb', lx, ly, ax, ay, 1);
-    // Small silk anchor clutch on the ceiling rock.
-    cord(g, '#120d21aa', ax - 5, ay, ax + 5, ay, 2);
-    box(g, ink, ax - 2, ay - 1, 5, 3);
-    box(g, hot ? gold : brass, ax - 1, ay, 3, 1);
-  }
-
-  // 2. Main braided silk suspension cord from the ceiling anchor down to the Weaver's brass halo.
-  const segs = Math.max(3, Math.ceil((haloY - topY) / 14));
-  let px = topX, py = topY;
-  for (let s = 1; s <= segs; s++) {
-    const f = s / segs;
-    const sway = still ? 0 : Math.sin(f * Math.PI) * (spent ? Math.sin(e.animT * 5 + f * 3) * 3.5 : lag * 0.25);
-    const nx = Math.round(topX + (x - topX) * f + sway);
-    const ny = Math.round(topY + (haloY - topY) * f);
-    cord(g, '#120d21cc', px, py, nx, ny, 3);
-    cord(g, hot ? P.f : spent ? umber : brass, px, py, nx, ny, 1);
-    if (s < segs && s % 2 === 1) {
-      box(g, ink, nx - 1, ny - 1, 3, 3);
-      box(g, hot ? P.m : gilt, nx, ny, 1, 1);
-    }
-    px = nx; py = ny;
-  }
-  // Ceiling web clutch where the main lifeline bolts into the rock.
-  for (const d of [-1, 1]) {
-    cord(g, '#120d21cc', topX, topY + 5, topX + d * 8, topY, 3);
-    cord(g, hot ? gold : brass, topX, topY + 5, topX + d * 8, topY, 1);
-  }
-  box(g, ink, topX - 3, topY - 1, 7, 4);
-  box(g, hot ? P.f : crimson, topX - 2, topY, 5, 2);
-  box(g, hot ? P.m : gilt, topX - 1, topY, 3, 1);
-}
-
+// The aim and the volley play once over EXTRA.spindle.aim / .volley from their first frame.
+// The anim spec and pose picker live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor
+// imports (R-ART-ACTORS-11).
+import { SPINDLE_ANIM, spindlePose } from '../../../entities/actor-poses.js';
+import { spindleWebParts, paintParts } from '../../../entities/live-parts.js';
+export { SPINDLE_ANIM, spindlePose };
 FOES.wk_spindle = (g, e, world) => {
-  const state = e.stunT > 0 || e.grabbed ? 'spent' : e.state;
-  const fps = state === 'volley' ? 20 : state === 'aim' ? 14 : state === 'watch' ? 6 : 11;
-  const i = ENV_OPTS.reduceMotion ? 0 : Math.floor(e.animT * fps) % 8;
+  const { state, frame: i } = spindlePose(e);
   const x = Math.round(e.x + e.w / 2),
     y = Math.round(e.y + e.h / 2);
-  drawSuspensionWeb(g, e, world, x, y, state);
+  paintParts(g, spindleWebParts(e, world, state, !!ENV_OPTS.reduceMotion, { ink, P, gold, brass, crimson, umber, gilt }));
   put(g, spindleSprite(state, i), x, y, false, X, Y);
   if (e.hurtT > 0) {
     for (const d of [-1, 1]) cord(g, P.m, x + d * 8, y - 10, x + d * 3, y - 6, 2);
@@ -330,9 +277,9 @@ function needleFrame(i, returned) {
   return paint(28, 11, (b) => {
     const ribA = returned ? '#38768c' : wine;
     const ribB = returned ? '#62b8c4' : crimson;
-    const ribC = returned ? '#88fffa' : P.f;
+    const ribC = returned ? ice : P.f;
     const hiltA = returned ? '#385161' : umber;
-    const hiltB = returned ? '#88fffa' : gold;
+    const hiltB = returned ? ice : gold;
     const core = returned ? '#ffffff' : pulse ? P.m : gilt;
     // Trailing silk ribbon streaming from the needle's eye.
     b.line(1, 5 + sw, 6, 4 - sw, ribA, 2).line(6, 4 - sw, 11, 5, ribB, 2);
@@ -344,7 +291,7 @@ function needleFrame(i, returned) {
     b.set(13, 3, hiltB).set(13, 7, hiltB);
     // Razor-tapered bone & ivory needle lance blade.
     b.line(16, 4, 23, 5, returned ? '#62b8c4' : clay, 2);
-    b.line(16, 5, 25, 5, returned ? '#88fffa' : bone, 2);
+    b.line(16, 5, 25, 5, returned ? ice : bone, 2);
     b.line(16, 5, 26, 5, returned ? '#e0ffff' : ivory);
     b.set(25, 5, core).set(26, 5, P.m);
   })
@@ -352,21 +299,8 @@ function needleFrame(i, returned) {
     .canvas();
 }
 
-let needleImgs = null;
-function getNeedleFrames() {
-  if (!needleImgs) {
-    needleImgs = {
-      enemy: [0, 1, 2, 3].map((i) => needleFrame(i, false)),
-      returned: [0, 1, 2, 3].map((i) => needleFrame(i, true)),
-    };
-  }
-  return needleImgs;
-}
-onInit(() => {
-  const f = getNeedleFrames();
-  FRAMES.wk_spindle_needle = f.enemy;
-  FRAMES.wk_spindle_needle_returned = f.returned;
-});
+FRAMES.wk_spindle_needle = lazyFrames(4, i => needleFrame(i, false));
+FRAMES.wk_spindle_needle_returned = lazyFrames(4, i => needleFrame(i, true));
 
 function drawWebSigil(g, tx, ty, rOut, rot, hot, alpha) {
   const rIn = Math.max(4, rOut * 0.52);
@@ -381,9 +315,9 @@ function drawWebSigil(g, tx, ty, rOut, rot, hot, alpha) {
     const ix0 = tx + Math.round(Math.cos(a0) * rIn), iy0 = ty + Math.round(Math.sin(a0) * rIn);
     const ix1 = tx + Math.round(Math.cos(a1) * rIn), iy1 = ty + Math.round(Math.sin(a1) * rIn);
     // Ink backing first so the web reads over bright pipes and dark pits alike.
-    cord(g, '#120d21bb', tx, ty, ox0, oy0, 3);
-    cord(g, '#120d21bb', ox0, oy0, ox1, oy1, 3);
-    cord(g, '#120d21bb', ix0, iy0, ix1, iy1, 2);
+    cord(g, ink + 'bb', tx, ty, ox0, oy0, 3);
+    cord(g, ink + 'bb', ox0, oy0, ox1, oy1, 3);
+    cord(g, ink + 'bb', ix0, iy0, ix1, iy1, 2);
     // Glowing silk threads.
     cord(g, hot ? P.f : '#b3763ecc', tx, ty, ox0, oy0, 1);
     cord(g, hot ? gold : '#f1b74ecc', ox0, oy0, ox1, oy1, 1);
@@ -411,7 +345,7 @@ function drawSnapFlash(g, x, y, a, dt, crown) {
   for (const off of [-0.6, 0, 0.6, Math.PI]) {
     const ux = Math.cos(a + off), uy = Math.sin(a + off);
     const ex = Math.round(x + ux * r), ey = Math.round(y + uy * r);
-    cord(g, '#120d21bb', Math.round(x), Math.round(y), ex, ey, 3);
+    cord(g, ink + 'bb', Math.round(x), Math.round(y), ex, ey, 3);
     cord(g, crown ? P.m : gold, Math.round(x), Math.round(y), ex, ey, 1);
   }
   box(g, ink, Math.round(x) - 3, Math.round(y) - 3, 7, 7);
@@ -421,6 +355,7 @@ function drawSnapFlash(g, x, y, a, dt, crown) {
 }
 
 // Keep the Silk Snare, orbiting poised Loom Needles, and snap bursts visible even if the body is reskinned.
+FOES.wk_spindle.anim = SPINDLE_ANIM;
 FOES.wk_spindle.warning = (g, e) => {
   if ((e.state !== 'aim' && e.state !== 'volley') || e.stunT > 0 || e.grabbed) return;
   const still = ENV_OPTS.reduceMotion;
@@ -429,11 +364,11 @@ FOES.wk_spindle.warning = (g, e) => {
   const tx = Math.round(e.aimX ?? cx),
     ty = Math.round(e.aimY ?? cy + 32);
   const needles = e.needles || [];
-  const frames = getNeedleFrames().enemy;
-  const nf = frames[still ? 0 : Math.floor(e.animT * 14) % frames.length];
+  const frames = FRAMES.wk_spindle_needle;
+  const nf = frames[still ? 0 : wrapIndex(e.animT * 14, frames.length)];
 
   if (e.state === 'aim') {
-    const k = still ? 0.65 : Math.min(1, e.t / 0.56);
+    const k = still ? 0.65 : stateProgress(e, SPINDLE_ANIM);
     const u = still ? 1 : Math.min(1, e.t / 0.16);
     const ease = 1 - Math.pow(1 - u, 3);
     const drawK = still ? 0.6 : Math.max(0, (k - 0.25) / 0.75);
@@ -457,10 +392,10 @@ FOES.wk_spindle.warning = (g, e) => {
       // Taut silk bowstring from Weaver's bobbin core to the poised needle's eye.
       g.save();
       g.globalAlpha *= 0.35 + 0.65 * ease;
-      cord(g, '#120d21aa', cx, cy, px, py, 3);
+      cord(g, ink + 'aa', cx, cy, px, py, 3);
       cord(g, hot ? P.m : n.crown ? gold : '#b3763ecc', cx, cy, px, py, 1);
       // Ink-backed convergence sight-thread smoothly shooting out to the snare.
-      cord(g, '#120d2199', px, py, rx, ry, 3);
+      cord(g, ink + '99', px, py, rx, ry, 3);
       cord(g, n.crown ? P.f : '#f1b74ebb', px, py, rx, ry, 1);
       // Travelling silk-spark bead racing down each thread toward the snare once unfurled.
       if (!still && u >= 0.85) {
@@ -490,9 +425,9 @@ FOES.wk_spindle.warning = (g, e) => {
       if (!n.fired) {
         const px = Math.round(n.x - Math.cos(n.a) * 7);
         const py = Math.round(n.y - Math.sin(n.a) * 7);
-        cord(g, '#120d21aa', cx, cy, px, py, 3);
+        cord(g, ink + 'aa', cx, cy, px, py, 3);
         cord(g, P.m, cx, cy, px, py, 1);
-        cord(g, '#120d2199', px, py, tx, ty, 3);
+        cord(g, ink + '99', px, py, tx, ty, 3);
         cord(g, P.f, px, py, tx, ty, 1);
         drawSprite(g, nf, px, py, { ang: n.a });
       } else {
@@ -515,7 +450,7 @@ FOES.wk_spindle.dead = (g, e, world, t, { deadT }) => {
   g.globalAlpha *= 1 - k * k;
   // Snapped silk lifeline whipping back up toward the ceiling anchor.
   const endY = Math.round(topY + (y - 25 - topY) * (1 - fall * 0.85));
-  cord(g, '#120d21aa', x, topY, x + Math.round(Math.sin(fall * 14) * 4), endY, 3);
+  cord(g, ink + 'aa', x, topY, x + Math.round(Math.sin(fall * 14) * 4), endY, 3);
   cord(g, gilt, x, topY, x + Math.round(Math.sin(fall * 14) * 4), endY, 1);
   for (const d of [-1, 1]) {
     const u = d < 0 ? 0 : X;
@@ -529,3 +464,9 @@ FOES.wk_spindle.dead = (g, e, world, t, { deadT }) => {
   g.restore();
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('wk_spindle', { group: 'foe', file: import.meta.url, hook: 'wk_spindle', ...spriteSheet(spindleSprite, { watch: 8, weave: 8, aim: 8, volley: 8, spent: 8 }, { anchor: { x: 48, y: 44, base: 'center' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_spindle', (e) => spindlePose(e));

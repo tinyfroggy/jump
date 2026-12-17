@@ -2,9 +2,9 @@
 // developer tools. Each test names the finding it pins; plain node:test only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { createServer, connect } from 'node:net';
+import { connect } from 'node:net';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { auditRoom, auditAll } from '../../tools/works/door-audit.mjs';
 import { badAddedFile, isPersonalLine, personalInCommit, scrubPersonal } from '../../tools/works/personal.mjs';
 import { stripPersonal } from '../../editor/shared/share.js';
+import { startServe } from '../support/serve-kit.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const run = (script, args = [], opts = {}) => spawnSync(process.execPath, [script, ...args],
@@ -151,6 +152,23 @@ test('tools QA5: scrubPersonal placeholder collision does not corrupt crafted co
   ]) assert.equal(scrubPersonal(input), input, `unchanged: ${JSON.stringify(input)} -> ${JSON.stringify(scrubPersonal(input))}`);
   assert.equal(scrubPersonal('see /home/bob/secret.txt and https://example.com/a'),
     'see ~/ and https://example.com/a', 'real scrubbing still works beside a URL');
+});
+
+// R-DEVX-10 + R-DEVX-11: both pose-clock comments (the Works shim and the engine implementation)
+// point at the real tuning table js/chapter/extra-tuning.js, never the re-export shim or the
+// pre-move extra.js path (the editor toast half of R-DEVX-10 is fixed with editor/shared/common.js
+// and editor/bosses).
+test('tools QA5: pose-clock comments name the real tuning module (R-DEVX-10, R-DEVX-11)', () => {
+  for (const rel of ['js/works/art/actors/pose-clock.js', 'js/entities/pose-clock.js']) {
+    const src = readFileSync(join(ROOT, rel), 'utf8');
+    const comment = src.split('\n').filter(l => l.trimStart().startsWith('//')).join('\n');
+    assert.match(comment, /EXTRA in js\/chapter\/extra-tuning\.js/, `${rel} names the real tuning table`);
+    assert.doesNotMatch(comment, /js\/works\/foes\/extra-tuning\.js/, `${rel} does not name the re-export shim`);
+    assert.doesNotMatch(comment, /js\/works\/foes\/extra\.js/, `${rel} does not name the old extra.js path`);
+    for (const m of comment.matchAll(/js\/[a-z0-9/_-]+\.js/g)) {
+      assert.ok(existsSync(join(ROOT, m[0])), `${rel} comment names a missing module: ${m[0]}`);
+    }
+  }
 });
 
 // Tiny fixture repo for the packer tests (probe9's shape, with an esbuild stub).
@@ -296,6 +314,7 @@ test('tools QA5: check validates --pr up front and room-ids rejects 1e3 (D5-15)'
     mkdirSync(join(repo, 'tests'), { recursive: true });
     cpSync(join(ROOT, 'tools/check.mjs'), join(repo, 'tools/check.mjs'));
     cpSync(join(ROOT, 'tools/git-env.mjs'), join(repo, 'tools/git-env.mjs')); // check.mjs's own helper
+    cpSync(join(ROOT, 'tools/worktree-admin.mjs'), join(repo, 'tools/worktree-admin.mjs'));
     cpSync(join(ROOT, 'tools/works/personal.mjs'), join(repo, 'tools/works/personal.mjs'));
     writeFileSync(join(repo, 'tools/works/room-ids.mjs'), 'console.log("ROOMIDS-ARGV:" + process.argv.slice(2).join(" "));\n');
     writeFileSync(join(repo, 'tools/works/door-audit.mjs'), '');
@@ -434,12 +453,11 @@ test('tools QA5: door audit bypass-checks gates beyond 4 tiles from the doorway 
 });
 
 // --- dev server (D5-7, D5-13, D5-16) ------------------------------------------------------------
-const freePort = () => new Promise((res, rej) => {
-  const s = createServer();
-  s.once('error', rej);
-  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
-});
-const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = 5000 } = {}) => new Promise((res, rej) => {
+// NEW-flaky-1: the dev server tests run in parallel with the rest of the suite (and other
+// work on the machine); a starved child server can take well over the old fixed 5 s before it
+// answers a request. Keep finite timeouts, but generous enough for CPU contention.
+const HTTP_TIMEOUT_MS = 30000;
+const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = request({ host: '127.0.0.1', port, path, method, headers }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, headers: r.headers, body: t }));
   });
@@ -453,7 +471,7 @@ const rawReq = (port, requestLine, headers = {}) => new Promise((res, rej) => {
     const hs = Object.entries({ Host: `127.0.0.1:${port}`, Connection: 'close', ...headers }).map(([k, v]) => `${k}: ${v}`).join('\r\n');
     sock.write(`${requestLine}\r\n${hs}\r\n\r\n`);
   });
-  sock.setTimeout(5000, () => sock.destroy(new Error(`raw request timed out: ${requestLine}`)));
+  sock.setTimeout(HTTP_TIMEOUT_MS, () => sock.destroy(new Error(`raw request timed out: ${requestLine}`)));
   let t = '';
   sock.on('data', d => t += d);
   sock.on('end', () => res({ status: Number((t.match(/^HTTP\/1\.[01] (\d+)/) || [])[1]), body: t }));
@@ -466,16 +484,7 @@ function serveSandbox() {
   return dir;
 }
 async function spawnServe(env = {}, dir = ROOT) {
-  const port = await freePort();
-  const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port), ...env }, stdio: 'pipe' });
-  let log = '';
-  srv.stdout.on('data', d => log += d);
-  srv.stderr.on('data', d => log += d);
-  let up = false;
-  for (let i = 0; i < 80 && !up && srv.exitCode === null; i++) {
-    try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
-  }
-  return { srv, port, up, log: () => log };
+  return await startServe({ cwd: dir, env });
 }
 
 // D5-13: dev-API routing sees the same paths static routing sees — the
@@ -584,7 +593,7 @@ test('tools QA5: static serving answers special files and read errors honestly (
     assert.equal((await httpReq(port, '/broken-link')).status, 404, 'broken inside link stays a plain 404');
     const loop = await httpReq(port, '/loop-link');
     assert.equal(loop.status, 403, `symlink loop is answered 403: ${loop.status}`);
-    const f = await httpReq(port, '/fifo-test', { timeoutMs: 4000 });
+    const f = await httpReq(port, '/fifo-test', { timeoutMs: HTTP_TIMEOUT_MS });
     assert.equal(f.status, 403, `FIFO is answered, not hung on: ${f.status}`);
     assert.equal((await httpReq(port, '/__dev/ping')).status, 200, 'server healthy afterwards');
   } finally {

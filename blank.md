@@ -1,3 +1,5 @@
+> **Status: historical proposal — not a current brief.** This visual review/redesign plan is kept for reference; current art direction is `js/works/b3/README.md` and the rules in `AGENTS.md`.
+
 # JUMP · The Unending Works — visual review and redesign plan
 
 **Start with A1, Wake Cradle.** Make the player feel they have just escaped a machine that still has a job to do. Build one convincing room, compare it with the current version in motion, then decide what deserves to carry into A2–A4.

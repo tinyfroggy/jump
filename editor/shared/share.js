@@ -13,6 +13,7 @@
 // a file the whole of which then fails to save (E4-4).
 import { FOE_BASES, BLOCK_BASES, GAME_BOSSES, WORLD_RE } from '../../js/works/custom/custom.js';
 import { animErrors } from '../../js/works/custom/art-anim.js';
+import { drawingKeyErrors, isHexColour } from '../../js/works/custom/drawing-check.js';
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
 import { roomSoundErrors } from '../../js/works/world/room-sound.js';
 import { RECTS } from '../../js/works/world/layout.js';
@@ -27,8 +28,11 @@ const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
 
 // Same address shapes as tools/works/personal.mjs (D6-7): any-script letters
 // and combining marks, a quoted local part, and underscore domain labels --
-// an ASCII-only class left a Unicode prefix of the address behind.
-const EMAIL_RE = /(?:[\p{L}\p{M}\p{N}._%+~'-]+|"[^"\r\n]+")@[\p{L}\p{M}\p{N}_-]+(?:\.[\p{L}\p{M}\p{N}_-]+)*\.[\p{L}\p{M}\p{N}]{2,}/gu;
+// an ASCII-only class left a Unicode prefix of the address behind. The final
+// domain label must hold a letter so data tokens like score velocities
+// (digits before and after the at-sign, for example 8@0.55) are not mistaken
+// for addresses (R-PLAY-4).
+const EMAIL_RE = /(?:[\p{L}\p{M}\p{N}._%+~'-]+|"[^"\r\n]+")@[\p{L}\p{M}\p{N}_-]+(?:\.[\p{L}\p{M}\p{N}_-]+)*\.(?=[\p{L}\p{M}\p{N}_-]*\p{L})[\p{L}\p{M}\p{N}_-]{2,}/gu;
 // Home paths in either slash direction (a backslash or drive-relative form counts
 // too, D5-17's sibling here), plus a relative home-or-Users path at a word boundary.
 // Also UNC paths (\\server\share\…) and backslash-separated relative Windows paths
@@ -131,10 +135,9 @@ const BAD_ROOM_IDS = new Set(['__proto__', 'constructor', 'prototype', '']);
 // what the Art editor accepts (NAME_RE); sky stops and palette colours are hex.
 const ROOM_ID_RE = /^[ABC][0-9]{1,2}$/;
 const DRAWING_NAME_RE = /^[a-z][a-z0-9_]{0,31}$/;
-const HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const ITEM_LAYERS = ['sky', 'back', 'front'];
 const TILE_GLYPHS = new Set([...'#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwzdbyxsRMBLKPF123456789']);
-const isHexColor = v => typeof v === 'string' && HEX_RE.test(v);
+const isHexColor = isHexColour;
 const validRects = rects => Array.isArray(rects) && rects.length > 0
   && rects.every(r => Array.isArray(r) && r.length >= 4 && r.slice(0, 4).every(Number.isInteger) && r[0] >= 0 && r[1] >= 0 && r[2] >= 1 && r[3] >= 1);
 // One drawing's frames: non-empty grids, every row the same non-zero length, every frame the
@@ -496,6 +499,8 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
     if (s.fps !== undefined && !(Number.isFinite(s.fps) && s.fps > 0))
       errors.push(`Drawing “${n}” has a broken speed (fps): it should be a number.`);
     errors.push(...animErrors(n, s));
+    // One-character palette keys, a see-through '.', no pixel without a colour (ART-2).
+    errors.push(...drawingKeyErrors(n, s));
   }
   if (isObj(data.blocks)) for (const [n, b] of Object.entries(data.blocks)) {
     if (n === '__proto__') continue;

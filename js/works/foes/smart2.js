@@ -16,6 +16,8 @@
 //   carrier        a clearer pop: it bursts in a gold ring with bone shards (still a harmless
 //                                 launcher; it is the rooms' climbing tool).
 // Deterministic (no Math.random in the logic); render-only effects never touch the simulation.
+import { ink as INK, gold as GOLD, milk as MILK, fire as FIRE, ice as ICE } from '../../core/palette.js';
+import { blinkOn, flicker, flashesReduced } from '../../core/flash.js';
 import { center, norm, approach } from '../../core/math.js';
 import { play } from '../../core/audio.js';
 import { moveBody } from '../../world/physics.js';
@@ -24,20 +26,20 @@ import { fireHostile } from '../../entities/hostile.js';
 import { claimAttackToken, releaseAttackToken, leadTarget } from '../../entities/ai.js';
 import { FOES as RULES } from '../../chapter/enemies.js';
 import { EXTRA } from './extra.js';
+import { pistonRodParts, paintParts, PISTON_JET_LIFE } from '../../entities/live-parts.js';
 import { drawWave, gravityStep } from './smart.js';
 
 export const SMART2 = {
   eye: { range: 230, gaze: 0.75, lock: 0.28, rest: 0.55, cool: 1.5, firstCool: 1.8, turn: 2.6, lance: 430, fanN: 5, fanSpeed: 120, fanSpread: 0.2 },
   piston: {
-    upReach: 26, upMin: 14, upMax: 96, upWind: 0.42, upCool: 2.2, firstCool: 1.8, jetSpeed: 460, jetLife: 0.2, rec: 0.45,
+    upReach: 26, upMin: 14, upMax: 96, upWind: 0.42, upCool: 2.2, firstCool: 1.8, jetSpeed: 460, jetLife: PISTON_JET_LIFE, rec: 0.45,
     brakeAfter: 0.22, rewind: 0.3, waveSpeed: 125, waveLife: 0.45,
   },
   flayer: { near: 96, far: 200, wind: 0.55, n: 4, speed: 190, spread: 0.13, cool: 3.2, firstCool: 1.8, lead: 0.55, again: 72 },
 };
 
-const INK = '#171931', GOLD = '#ffca42', MILK = '#fffbd5', FIRE = '#ff4c26', EMBER = '#9c2640', ICE = '#88fffa', BONE = '#ffedc2';
+const EMBER = '#9c2640', BONE = '#ffedc2';
 const sees = (world, a, b) => !world.level.raycast(a.x, a.y, b.x, b.y);
-const blink = (t, hz) => Math.floor(t * hz) % 2 === 0;
 
 // --- projectile looks ---------------------------------------------------------------------------
 function drawLance(g, o) {
@@ -63,7 +65,7 @@ function drawNeedle(g, o) {
   g.restore();
 }
 function drawJet(g, o) {
-  const x = Math.round(o.x), y = Math.round(o.y), k = Math.floor(o.animT * 30) % 2;
+  const x = Math.round(o.x), y = Math.round(o.y), k = flicker(o.animT || 0, 30);
   g.fillStyle = INK; g.fillRect(x - 6, y - 5, 12, 11);
   g.fillStyle = MILK; g.fillRect(x - 5, y - 4, 10, 9);
   g.fillStyle = FIRE; g.fillRect(x - 3 + k, y - 2, 5, 5);
@@ -142,7 +144,7 @@ function eyeFx(g, e, world) {
       for (let r = 16; r <= 34; r += 6) {
         const x = Math.round(c.x + Math.cos(a) * r), y = Math.round(c.y + Math.sin(a) * r);
         g.fillStyle = INK; g.fillRect(x - 2, y - 2, 4, 4);
-        g.fillStyle = lock && blink(e.smT, 24) ? MILK : FIRE; g.fillRect(x - 1, y - 1, 2, 2);
+        g.fillStyle = lock && blinkOn(e.smT, 24) ? MILK : FIRE; g.fillRect(x - 1, y - 1, 2, 2);
       }
     }
     return;
@@ -151,8 +153,9 @@ function eyeFx(g, e, world) {
   const lv = world && world.level;
   let end = 14;
   for (; end < 260; end += 3) if (lv && lv.isSolidAt(c.x + ux * end, c.y + uy * end)) break;
+  const phase = flashesReduced() ? 0 : Math.floor(e.smT * 16);
   for (let r = 12; r < end; r += lock ? 1 : 4) {
-    if (!lock && ((r / 4 + Math.floor(e.smT * 16)) % 3) === 0) continue;
+    if (!lock && ((r / 4 + phase) % 3) === 0) continue;
     const x = Math.round(c.x + ux * r), y = Math.round(c.y + uy * r);
     if (lock) {
       g.fillStyle = INK; g.fillRect(x - 1, y - 1, 3, 3);
@@ -162,7 +165,7 @@ function eyeFx(g, e, world) {
     }
   }
   if (lock) {
-    g.fillStyle = blink(e.smT, 24) ? MILK : FIRE;
+    g.fillStyle = blinkOn(e.smT, 24) ? MILK : FIRE;
     for (let r = 12; r < end; r++) g.fillRect(Math.round(c.x + ux * r), Math.round(c.y + uy * r), 1, 1);
   }
   // A mark where it hits.
@@ -233,29 +236,24 @@ function pistonFx(g, e) {
   if (e.sm === 'up') {
     // The reach of the punch: a fire column, brighter as it comes.
     const k = e.smT / K.upWind, h = Math.round(K.jetSpeed * K.jetLife + 10);
+    const phase = flashesReduced() ? 0 : Math.floor(e.smT * 18);
     for (let y = y0 - 6; y > y0 - h; y -= 5) {
-      if (((y0 - y) / 5 + Math.floor(e.smT * 18)) % 2 === 0) continue;
+      if (((y0 - y) / 5 + phase) % 2 === 0) continue;
       g.fillStyle = INK; g.fillRect(x - 4, y - 1, 9, 3);
-      g.fillStyle = k > 0.65 && blink(e.smT, 20) ? MILK : FIRE; g.fillRect(x - 3, y, 7, 1);
+      g.fillStyle = k > 0.65 && blinkOn(e.smT, 20) ? MILK : FIRE; g.fillRect(x - 3, y, 7, 1);
     }
     // Steam leaking round the rod.
     g.fillStyle = MILK;
-    for (let j = 0; j < 3; j++) g.fillRect(x - 6 + j * 5, y0 - 2 - ((Math.floor(e.smT * 20) + j * 2) % 6), 2, 2);
+    const steamT = flashesReduced() ? 0 : Math.floor(e.smT * 20);
+    for (let j = 0; j < 3; j++) g.fillRect(x - 6 + j * 5, y0 - 2 - ((steamT + j * 2) % 6), 2, 2);
   } else if (e.sm === 'upRec') {
-    const len = Math.round(e.jet && !e.jet.dead ? e.rodLen : e.rodLen * Math.max(0, 1 - (e.smT - K.jetLife) / 0.2));
-    if (len > 2) {
-      g.fillStyle = INK; g.fillRect(x - 2, y0 - len, 5, len);
-      g.fillStyle = '#b9c2c4'; g.fillRect(x - 1, y0 - len, 3, len);
-      g.fillStyle = MILK; g.fillRect(x - 1, y0 - len, 1, len);
-      g.fillStyle = INK; g.fillRect(x - 6, y0 - len - 5, 13, 6);
-      g.fillStyle = '#8492a1'; g.fillRect(x - 5, y0 - len - 4, 11, 4);
-      g.fillStyle = '#b9c2c4'; g.fillRect(x - 5, y0 - len - 4, 11, 1);
-    }
+    paintParts(g, pistonRodParts(e, { ink: INK, shaft: '#b9c2c4', milk: MILK, head: '#8492a1' }));
   } else if (e.state === 'windup') {
     // Chevrons on the floor: the line of the charge.
     const fy = Math.round(e.y + e.h - 3), fx = Math.round(e.x + e.w / 2 + e.dir * 22);
+    const phase = flashesReduced() ? 0 : Math.floor(e.animT * 12);
     for (let j = 0; j < 3; j++) {
-      if (((j + Math.floor(e.animT * 12)) % 3) === 0) continue;
+      if (((j + phase) % 3) === 0) continue;
       const cx = fx + e.dir * j * 9;
       for (let k = -2; k <= 2; k++) {
         g.fillStyle = INK; g.fillRect(cx - e.dir * Math.abs(k) - 1, fy + k - 1, 3, 3);
@@ -315,7 +313,7 @@ function flayerSmart(world, e, dt, base) {
     if (!e.again && dist < K.again && p.hurtT <= 0 && sees(world, c, pc)) { e.again = true; e.state = 'stare'; e.t = F.stare - 0.22; }
     else e.again = false;
   }
-  if (e.state === 'lunge' && Math.floor(e.t * 40) % 2 === 0) {
+  if (e.state === 'lunge' && blinkOn(e.t, 40)) {
     const n = norm(-e.ly, e.lx);
     for (const k of [-3, 0, 3]) world.effects.line(c.x + n.x * k - e.lx * 10, c.y + n.y * k - e.ly * 10, c.x + n.x * k, c.y + n.y * k, 0.14, k ? '#ff9b63' : MILK);
   }
@@ -328,7 +326,7 @@ function flayerFx(g, e) {
     for (let r = 14; r <= 14 + Math.round(24 * k); r += 6) {
       const x = Math.round(c.x + Math.cos(a) * r), y = Math.round(c.y + Math.sin(a) * r);
       g.fillStyle = INK; g.fillRect(x - 2, y - 2, 4, 4);
-      g.fillStyle = k > 0.7 && blink(e.smT, 20) ? MILK : FIRE; g.fillRect(x - 1, y - 1, 2, 2);
+      g.fillStyle = k > 0.7 && blinkOn(e.smT, 20) ? MILK : FIRE; g.fillRect(x - 1, y - 1, 2, 2);
     }
   }
 }

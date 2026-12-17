@@ -5,7 +5,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { worksSim, col, FEET } from '../../support/works-kit.mjs';
 import { createEnemy, registerEnemyKind, enemyKindDef } from '../../../js/entities/enemy.js';
-import { customFoeDef } from '../../../js/works/foes/roles.js';
+import { customFoeDef, registerCustomFoe } from '../../../js/works/foes/roles.js';
+import { CUSTOM } from '../../../js/works/custom/custom.js';
 import { sanitizeFight, fightNow } from '../../../js/works/bosses/fight.js';
 import { BOSS_FIGHT_LIMITS, makeMove } from '../../../js/works/bosses/moves.js';
 import { checkFight } from '../../../tools/works/custom-apply.mjs';
@@ -228,4 +229,41 @@ test('boss fight: a charge that reaches the plank end stops dead instead of skid
   }
   assert.ok(sawChargeGo, 'the boss charged toward the edge');
   assert.ok(startX - minX > 200, `the charge really crossed the plank toward the edge (${Math.round(startX - minX)}px)`);
+});
+
+// R-GAMEPLAY-2: an editor boss whose borrowed body is a floating pod is harmless on ordinary
+// contact, but the fight runner's charge / slam / hunt moves must still hurt on touch. The
+// custom shape provider reports no contact attack shape for a pod, so hotTouch must test the
+// visible body hurtboxes instead.
+test('boss fight: a drawn pod-bodied custom boss hurts on charge, slam and hunt touch', () => {
+  const prev = CUSTOM.sprites.test_pod_boss;
+  CUSTOM.sprites.test_pod_boss = { palette: { a: '#ffca42', '.': null }, frames: [['aaaaa', 'aaaaa', 'aaaaa', 'aaaaa', 'aaaaa']] };
+  try {
+    for (const move of ['charge', 'slam', 'hunt']) {
+      registerCustomFoe('5', {
+        name: 'Pod Boss', base: 'pod', hp: 100, sprite: 'test_pod_boss', size: 2, air: true, boss: true,
+        fight: { phases: [{ from: 1, moves: [{ move, wait: 0.2 }] }] },
+      });
+      const sim = worksSim('ZF');
+      for (const o of sim.world.enemies) { o.dead = true; o.respawnT = Infinity; }
+      const startCol = move === 'slam' ? 23 : 30; // close enough for the slam gather to reach the hero
+      const e = createEnemy({ kind: 'wk_custom5', x: col(startCol), bottom: FEET });
+      sim.world.enemies.push(e);
+      sim.place(col(20), FEET);
+      const causes = [];
+      sim.world.damagePlayer = (amount, x, y, cause) => { causes.push(cause); };
+      let sawMove = false;
+      for (let i = 0; i < 960 && !causes.includes(`custom_${move}`); i++) {
+        sim.place(col(20), FEET);
+        sim.p.iframeT = 0; sim.p.invulnT = 0;
+        sim.step(1);
+        const now = fightNow(e);
+        if (now && now.kind === move && now.mode === 'move') sawMove = true;
+      }
+      assert.ok(sawMove, `${move}: the fight plan reached the ${move} move`);
+      assert.ok(causes.includes(`custom_${move}`), `a pod-bodied custom boss hurts the hero on its ${move} touch`);
+    }
+  } finally {
+    if (prev === undefined) delete CUSTOM.sprites.test_pod_boss; else CUSTOM.sprites.test_pod_boss = prev;
+  }
 });

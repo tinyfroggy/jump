@@ -6,8 +6,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,6 +22,7 @@ import * as L from '../../editor/art/art-logic.js';
 import { buildCatalog, roomsWithParam, roomsWithGlyph, roomsShowingDrawing } from '../../editor/library/catalog.js';
 import { summarizeDiff } from '../../editor/shared/history-logic.js';
 import { collectTexts } from '../../editor/texts/texts-core.js';
+import { startServe } from '../support/serve-kit.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const srcOf = rel => readFileSync(join(ROOT, rel), 'utf8');
@@ -353,25 +352,20 @@ test('E5-9: deleting a room removes other rooms\' entries that pointed at it', (
 
 // --- E5-10 (corrupt my-work.json backups do not accumulate) ------------------------------------
 
-const freePort = () => new Promise((res, rej) => {
-  const s = createServer();
-  s.once('error', rej);
-  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
-});
-const httpReq = (port, path) => new Promise((res, rej) => {
+// R-ART-10: finite 30 s request timeout, and a short per-poll timeout in the readiness loop.
+const HTTP_TIMEOUT_MS = 30000;
+const httpReq = (port, path, { timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = request({ host: '127.0.0.1', port, path }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t }));
   });
+  q.setTimeout(timeoutMs, () => q.destroy(new Error(`request timed out: ${path}`)));
   q.on('error', rej);
   q.end();
 });
 async function spawnServeOnce(env, dir) {
-  const port = await freePort();
-  const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port), ...env }, stdio: 'pipe' });
-  let up = false;
-  for (let i = 0; i < 80 && !up && srv.exitCode === null; i++) {
-    try { up = (await httpReq(port, '/__dev/ping')).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
-  }
+  // Under the full parallel suite on a loaded machine node tools/serve.mjs can take longer than
+  // 8 s to answer its first ping; the shared helper waits up to 40 s and retries a lost port.
+  const { srv, up } = await startServe({ cwd: dir, env });
   srv.kill();
   return up;
 }

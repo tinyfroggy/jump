@@ -33,6 +33,18 @@ function sim() {
   return s;
 }
 
+// R-ANIM-13: a seeded Math.random for the machine-gun spread so the hit count is deterministic.
+function seededRandom(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ t >>> 15, t | 1);
+    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
 test('training dummies have the target capability; imps do not', () => {
   const s = sim();
   assert.ok(isTarget(ground(s)) && isTarget(hung(s)));
@@ -62,13 +74,39 @@ test('every firearm hits the ground dummy, which never moves or dies', () => {
 
 test('repeated machine-gun hits are all counted, damage accumulates, dummy stays put', () => {
   const s = sim(), d = ground(s), at = pos(d);
-  s.select('machinegun');
-  s.aimDeg(0);
-  s.input.hold('fire');
-  s.step(240);
-  s.input.release('fire');
-  s.step(30);
-  assert.ok(d.hits >= 20, `${d.hits} MG hits`); // spread makes some rounds miss a 10x13 box
+  const realRandom = Math.random;
+  Math.random = seededRandom(0x5eed); // R-ANIM-13: deterministic spread; the unseeded tail dipped below 20
+  const angles = [];
+  const seen = new Set();
+  try {
+    s.select('machinegun');
+    s.aimDeg(0);
+    s.input.hold('fire');
+    for (let t = 0; t < 240; t++) {
+      s.step(1);
+      for (const b of s.world.arsenal.states.machinegun.bullets) {
+        if (!seen.has(b)) { seen.add(b); angles.push(b.ang); }
+      }
+    }
+    s.input.release('fire');
+    s.step(30);
+  } finally { Math.random = realRandom; }
+  // R-ANIM-14 / R-DEVX-17 / R-GAMEPLAY-11 / R-PLAY-9 / R-ART-19: pin the spread from BOTH sides.
+  // The configured spread must be exactly 0.07 (a narrowed 0.05 is as much a regression as a
+  // doubled 0.14), and the fired rounds at seed 0x5eed must reach the configured spread while
+  // staying inside it (so a code-level narrow/double change fails even when tuning is untouched).
+  // The hit count is a floor (33 at this seed today): an exact count would break when unrelated
+  // code starts consuming random numbers, which is not a gun regression.
+  assert.ok(angles.length >= 40, `machine-gun launched ${angles.length} rounds during the burst`);
+  const maxDev = Math.max(...angles.map(a => Math.abs(a)));
+  assert.ok(Math.abs(MACHINEGUN.spread - 0.07) < 1e-9,
+    `MG spread is pinned at 0.07 rad, neither narrowed nor widened (configured ${MACHINEGUN.spread})`);
+  assert.ok(maxDev <= MACHINEGUN.spread + 1e-9,
+    `MG spread stays within 0.07 rad (configured ${MACHINEGUN.spread}, max fired offset ${maxDev})`);
+  assert.ok(maxDev >= 0.065 && maxDev <= 0.071,
+    `seeded MG burst reaches the 0.07 rad spread (max fired offset ${maxDev}, seed 0x5eed)`);
+  assert.ok(maxDev > 0, `rounds actually spread (max offset ${maxDev})`);
+  assert.ok(d.hits >= 25, `seeded MG burst hit ${d.hits} times`);
   assert.ok(Math.abs(d.damageTaken - d.hits * MACHINEGUN.damage) < 1e-9);
   assert.equal(s.world.stats.targetDamage, d.damageTaken);
   assert.deepEqual(pos(d), at);

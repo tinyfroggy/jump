@@ -1,7 +1,9 @@
 // The Pallbearer. The shrine grows out of the spine. Its congregation shares one eye.
-import { paint, P } from '../astra/cast.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import { paintPad, P, ink } from '../astra/cast.js';
+import { sheet, spriteSheet } from '../actors.js';
 
-const ink = '#120e20', coal = '#25172d', slate = '#41334a', dust = '#746079';
+const coal = '#25172d', slate = '#41334a', dust = '#746079';
 const wine = '#52172c', blood = '#992436', silk = '#d44538', coral = '#ff8061';
 const rust = '#613039', brass = '#a75a37', gilt = '#eaab51', sun = '#ffdf8a';
 const shade = '#89514a', ivory = '#d9ae80', bone = '#ffe5b0', white = '#fff8d7';
@@ -124,7 +126,7 @@ function frame(state,i) {
   const cry=state==='cry'?[0,4,9,12,10,7,3,0][i]:0;
   const rise=Math.round(16*wake), y=67+pulse-Math.round(rise/3);
   const hx=87+Math.round(5*wake), hy=65+pulse-rise;
-  return paint(120,96,b=>{
+  return paintPad(120, 96, { top: 4 }, b => {
     arm(b,75,y+4,93,true,0);
     arm(b,33,y+5,44,true,0);
     b.poly([3,90,14,83,24,y,41,y-11,67,y-4,hx,hy,hx-2,hy+12,74,y+16,53,89,28,91],coal);
@@ -193,9 +195,21 @@ function frame(state,i) {
   }).outline(ink).canvas();
 }
 
+// States and the pose picker live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor imports
+// (R-ART-ACTORS-11).
+import { STATES, pallbearerPose } from '../../../entities/actor-poses.js';
+export { STATES, pallbearerPose };
+
 const frames=new Map();
 export function pallbearerSprite(state,i) {
   const key=state+i;
   if(!frames.has(key)) frames.set(key,frame(state,i));
   return frames.get(key);
 }
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+// Art without a fight yet: the bestiary (js/works/world/bestiary.js) stands it in its gallery.
+sheet('wk_pallbearer', { group: 'foe', file: import.meta.url, hook: 'wk_pallbearer', ...spriteSheet(pallbearerSprite, { rest: 8, awaken: 8, cry: 8, sink: 8 }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_pallbearer', (e) => pallbearerPose(e));

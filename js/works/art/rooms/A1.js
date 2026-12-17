@@ -145,8 +145,16 @@ function lampBeam() {
   return canvas;
 }
 
-let beam;
+// Baked once when the room art module loads (when a canvas exists), never on a draw frame: the
+// lamp beam and both jaw halves are static canvases (R-ANIM-10: the first live run used to bake
+// the beam lazily). The fallbacks keep a DOM-less module import (pure tools/tests) working.
+let beam = null;
 const jaws = new Map();
+function warmBackdrop() {
+  if (!beam) beam = lampBeam();
+  for (const d of [-1, 1]) if (!jaws.has(d)) jaws.set(d, jaw(d));
+}
+if (typeof document !== 'undefined' && typeof document.createElement === 'function') warmBackdrop();
 function ramp(t, start, duration) {
   const u = Math.max(0, Math.min(1, (t - start) / duration));
   return u * u * (3 - 2 * u);
@@ -181,7 +189,7 @@ function release(p, t, f) {
     box(steel[2], x - 8, 179, 17, 1);
     if (!light) continue;
     g.globalAlpha = light;
-    beam ??= lampBeam();
+    if (!beam) beam = lampBeam();
     g.drawImage(beam, x - 28, 182);
     g.globalAlpha = 1;
   }

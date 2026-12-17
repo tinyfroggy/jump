@@ -16,7 +16,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, readlinkSync, writeFileSync, rmSync, readdirSync, lstatSync, realpathSync, existsSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
-import { join, dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { join, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scrubPersonal } from './works/personal.mjs';
 
@@ -135,6 +135,8 @@ function packDev(dir) {
   const into = join(dir, 'JUMP-dev');
   mkdirSync(into, { recursive: true });
   archiveInto(into, DEV_PATHS);
+  // The local rename history is per-copy and never shipped, even if it was force-added.
+  rmSync(join(into, 'js/works/.custom-data-renames.json'), { force: true });
   // lstat (never stat): a symlink in the tree is refused outright instead of
   // being followed — following it read and rewrote files outside the repo,
   // and a broken or looping link died with a mangled path (D5-1).

@@ -15,6 +15,9 @@
 //                           and, if you are still under it, yanks up and slams again. From its
 //                           perch it spits a bile glob at you when you stand beside it, not under.
 // Sword deflection works on every new projectile except the puddles. Deterministic (no randomness).
+import { ink as INK, gold as GOLD, milk as MILK, fire as FIRE, ice as ICE } from '../../core/palette.js';
+import { blinkOn, flicker, flashesReduced } from '../../core/flash.js';
+import { ENV_OPTS } from '../../env/env.js';
 import { MOVE, TILE } from '../../config.js';
 import { center, norm, approach } from '../../core/math.js';
 import { play } from '../../core/audio.js';
@@ -43,7 +46,7 @@ export const SMART = {
   },
 };
 
-const INK = '#171931', GOLD = '#ffca42', MILK = '#fffbd5', FIRE = '#ff4c26', EMBER = '#9c2640', ICE = '#88fffa', BILE = '#c9d36a';
+const EMBER = '#9c2640', BILE = '#c9d36a';
 
 // --- shared parts -------------------------------------------------------------------------------
 const sees = (world, a, b) => !world.level.raycast(a.x, a.y, b.x, b.y);
@@ -256,7 +259,7 @@ function salvagerSmart(world, e, dt, base) {
   const c = center(e), foot = e.y + e.h;
   if (e.state === 'charge') {
     // The lunge kicks up sparks behind it.
-    world.effects.particle(c.x - e.dir * 8, foot - 2, -e.dir * 60, -40 - (Math.floor(e.stateT * 60) % 3) * 15, 0.25, Math.floor(e.stateT * 40) % 2 ? FIRE : GOLD, 400);
+    world.effects.particle(c.x - e.dir * 8, foot - 2, -e.dir * 60, -40 - (Math.floor(e.stateT * 60) % 3) * 15, 0.25, flicker(e.stateT, 40) ? FIRE : GOLD, 400);
   }
   if (before === 'charge' && e.state === 'recover') {
     // The jaw snaps shut at the end of the lunge.
@@ -273,7 +276,7 @@ function salvagerFx(g, e, world) {
   if (e.sm === 'spit' && e.aimV) {
     const m = salvagerMouth(e), k = e.smT / K.windup;
     drawArc.level = world.level;
-    drawArc(g, m.x, m.y, e.aimV.vx, e.aimV.vy, K.grav, k, k > 0.6 && Math.floor(e.smT * 20) % 2 ? MILK : FIRE); // flashes just before release
+    drawArc(g, m.x, m.y, e.aimV.vx, e.aimV.vy, K.grav, k, k > 0.6 && flicker(e.smT, 20) ? MILK : FIRE); // flashes just before release
     // The jaw glows hotter and hotter.
     const r = 2 + Math.round(k * 2);
     g.fillStyle = INK; g.fillRect(Math.round(m.x) - r - 1, Math.round(m.y) - r - 1, 2 * r + 3, 2 * r + 3);
@@ -282,7 +285,7 @@ function salvagerFx(g, e, world) {
   } else if (e.state === 'windup') {
     // The lunge's crouch: a red bite mark ahead of the jaw.
     const c = center(e), fx = Math.round(c.x + e.dir * 18), y = Math.round(c.y);
-    if (Math.floor(e.stateT * 16) % 2 === 0) {
+    if (blinkOn(e.stateT, 16)) {
       for (let j = -2; j <= 2; j++) { g.fillStyle = INK; g.fillRect(fx + e.dir * (2 - Math.abs(j)) * 2 - 1, y + j * 3 - 1, 4, 3); }
       for (let j = -2; j <= 2; j++) { g.fillStyle = FIRE; g.fillRect(fx + e.dir * (2 - Math.abs(j)) * 2, y + j * 3, 2, 1); }
     }
@@ -393,8 +396,9 @@ function trackerFx(g, e) {
   // The aim line toward where the crescents will fly (not shown for the ring).
   if (!e.ringNext && e.aimAt && k > 0.25) {
     const d = norm(e.aimAt.x - c.x, e.aimAt.y - c.y);
+    const phase = flashesReduced() ? 0 : Math.floor(e.smT * 20);
     for (let i = 3; i < 13; i++) {
-      if ((i + Math.floor(e.smT * 20)) % 3 === 0) continue;
+      if ((i + phase) % 3 === 0) continue;
       const x = Math.round(c.x + d.x * i * 6), y = Math.round(c.y + d.y * i * 6);
       g.fillStyle = INK; g.fillRect(x - 2, y - 2, 4, 4);
       g.fillStyle = k > 0.75 ? MILK : FIRE; g.fillRect(x - 1, y - 1, 2, 2);
@@ -433,7 +437,8 @@ function hangedSmart(world, e, dt, base) {
   e.spitCool = Math.max(0, (e.spitCool ?? K.firstCool) - dt);
   if (!world.works) { base(world, e, dt); return; }
   const p = world.player, pc = center(p), c = hangedCentre(e);
-  const shake = () => (Math.floor(e.t * 30) % 2 ? 1 : -1);
+  // Reduce Motion holds the body still through the telegraph (R-ANIM-9).
+  const shake = () => (ENV_OPTS.reduceMotion ? 0 : (Math.floor(e.t * 30) % 2 ? 1 : -1));
   if ((e.state === 'spit' || e.state === 'yank') && e.stunT > 0) { e.state = 'high'; e.t = 0; }
   if (e.state === 'spit') {
     e.t += dt;
@@ -476,7 +481,7 @@ function hangedFx(g, e, world) {
   if (e.state === 'spit' && e.aimV) {
     const k = e.t / K.spitWind;
     drawArc.level = world.level;
-    drawArc(g, e.x + e.w / 2, e.y + e.h - 2, e.aimV.vx, e.aimV.vy, K.grav, k, k > 0.6 && Math.floor(e.t * 20) % 2 ? MILK : BILE);
+    drawArc(g, e.x + e.w / 2, e.y + e.h - 2, e.aimV.vx, e.aimV.vy, K.grav, k, k > 0.6 && flicker(e.t, 20) ? MILK : BILE);
     // The sack's mouth swells.
     const x = Math.round(e.x + e.w / 2), y = Math.round(e.y + e.h), r = 2 + Math.round(k * 3);
     g.fillStyle = INK; g.fillRect(x - r - 1, y - 1, 2 * r + 3, r + 4);
@@ -488,7 +493,7 @@ function hangedFx(g, e, world) {
   } else if ((e.state === 'shiver' || e.state === 'yank') && e.room) {
     // The floor it will hit: a red bracket, so a sharp player can still step out.
     const x = Math.round(e.spawnX + e.w / 2), y = Math.round(e.spawnY + e.h + e.room);
-    if (Math.floor((e.t || 0) * 16) % 2 === 0) {
+    if (blinkOn(e.t || 0, 16)) {
       g.fillStyle = INK; g.fillRect(x - 10, y - 3, 21, 4);
       g.fillStyle = FIRE; g.fillRect(x - 9, y - 2, 19, 1);
       g.fillRect(x - 9, y - 5, 1, 3); g.fillRect(x + 9, y - 5, 1, 3);

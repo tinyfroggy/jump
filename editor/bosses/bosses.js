@@ -3,7 +3,8 @@
 // which runs the game's real fight runner (js/works/bosses/fight.js) with the hero standing still.
 // Saved as `fight` on the boss foe (js/works/custom/custom.js) through saveSections({ foes }), like the
 // Art editor; a boss with no fight keeps its borrowed base behaviour in the game.
-import { $, h, toast, download, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, rowsCanvas, BEHAVIOURS, EMPTY, autoSaver } from '../shared/common.js';
+import { $, h, toast, download, loadData, serverUp, loadGameSprites, frameCanvas, BEHAVIOURS, EMPTY, autoSaver } from '../shared/common.js';
+import { bossesSaver, saveBossesEditor } from '../shared/save-paths.js';
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { GAME_BOSSES, GAME_BOSS_INFO } from '../shared/game-things.js';
@@ -12,6 +13,7 @@ import { BOSS_MOVES, BOSS_MOVE_IDS, BOSS_FIGHT_LIMITS, makeMove, starterFight } 
 import { sanitizeFight, createFightState, stepFight, fightNow } from '../../js/works/bosses/fight.js';
 import { RoomLevel } from '../../js/chapter/room-level.js';
 import { enemyKindDef } from '../../js/entities/enemy.js';
+import { foeDrawFrame } from '../../js/works/custom/art-anim.js';
 import { updateHostiles } from '../../js/entities/hostile.js';
 import '../../js/chapter/enemies.js'; // registers the base kinds, for their sizes in the preview
 
@@ -25,6 +27,7 @@ const clone = o => JSON.parse(JSON.stringify(o));
 const round2 = n => Math.round(n * 100) / 100;
 
 let data = EMPTY(), GAME = {};
+let saver = null; // this editor's saves, merged with other editors' (sectionSaver, ART-9)
 let selGlyph = null, draft = null; // draft: the fight being edited, or null (use the saved one)
 let selPhase = 0, previewPhase = 0, playing = true, dirty = false, saving = false;
 let auto = null, preview = null, dragMove = null, lastNow = '';
@@ -438,8 +441,11 @@ function drawArena() {
   if (heroFlash > 0) { g.globalAlpha = heroFlash * 0.5; g.fillStyle = '#ff4c26'; g.fillRect(player.x - 2, player.y - 2, player.w + 4, player.h + 4); g.globalAlpha = 1; }
   // the boss drawing (scaled exactly as the game scales it)
   const f = foe(), spr = f && Object.hasOwn(data.sprites, f.sprite) ? data.sprites[f.sprite] : null;
-  const bImg = spr && cachedFrame(spr, Math.floor(ent.animT * (Number(spr.fps) > 0 ? Number(spr.fps) : 6)) % Math.max(1, spr.frames.length));
-  if (bImg && bImg.width > 1) {
+  // The frame the game draws now (its tags, frame times and hurt blink): one rule for both (ART-7).
+  const bFr = spr ? foeDrawFrame(spr, ent) : null;
+  const bImg = spr && !bFr.hide && cachedFrame(spr, bFr.i);
+  if (bFr && bFr.hide) { /* an odd blink of the hurt flash: not drawn, as in the game */ }
+  else if (bImg && bImg.width > 1) {
     const dw = bImg.width * ent.size, dh = bImg.height * ent.size;
     const flip = ent.dir > 0 === !!spr.facesLeft;
     g.save();
@@ -503,11 +509,12 @@ async function save(isAuto) {
   saving = true;
   commitDraft();
   $('#msg').textContent = isAuto ? 'Auto-saving…' : 'Saving…';
-  const r = await saveSections({ foes: data.foes });
+  // Merged boss by boss with what other editors saved since (ART-9).
+  const r = await saveBossesEditor(saver);
   saving = false;
   etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
   showMsg(r, isAuto ? 'Auto-saved into the game.' : 'Saved into the game. Place the boss by its number in the Room editor.');
-  if (r.ok) { setSaved(); if (!isAuto) toast('Saved.'); }
+  if (r.ok) { setSaved(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto) toast('Saved.'); }
   else $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
   renderList();
   return r.ok;
@@ -536,6 +543,7 @@ async function boot() {
   startTracking('bosses', () => ({ boss: selGlyph }));
   [data, GAME] = await Promise.all([loadData(), loadGameSprites().catch(() => ({}))]);
   GAME = GAME || {};
+  saver = bossesSaver(() => data);
   auto = autoSaver(() => save(true));
   $('#new').onclick = newBoss;
   $('#save').onclick = () => save(false);
@@ -555,7 +563,7 @@ async function boot() {
   addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(false); } });
   serverUp().then(up => {
     $('#server').innerHTML = up ? '<span style="color:var(--green)">Dev server found: saving is on.</span>'
-      : '<span style="color:var(--red)">No dev server: start it with PORT=8081 node tools/serve.mjs</span>';
+      : '<span style="color:var(--red)">No dev server: start it with npm start, or PORT=8080 node tools/serve.mjs</span>';
   });
   const wantBoss = () => { const w = /boss=([^&]+)/.exec(location.hash); let gl = null; try { gl = w && decodeURIComponent(w[1]); } catch { gl = w && w[1]; } return gl && bossGlyphs().includes(gl) ? gl : null; };
   selGlyph = wantBoss() || bossGlyphs()[0] || null;

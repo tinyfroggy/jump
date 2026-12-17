@@ -1,7 +1,7 @@
 // M4.1 scene kit: shared building blocks for the per-room scenes (js/env/scenes.js,
 // js/env/scenes-rooms.js). Presentation only.
 import { TILE } from '../config.js';
-import { I, R, H } from './paint.js';
+import { R, H } from './paint.js';
 import * as A from './arch.js';
 
 const T = TILE;

@@ -2,9 +2,12 @@ import { MOVE } from '../config.js';
 import { TURRET } from '../tuning.js';
 import { approach, center, rand, pick } from '../core/math.js';
 import { ART, frameOf, drawSprite, makeCanvas } from '../core/art.js';
+import { ENV_OPTS } from '../env/env.js';
 import { play } from '../core/audio.js';
 import { moveBody } from '../world/physics.js';
 import { fireHostile } from './hostile.js';
+import { pointHitsEnemy } from './hitboxes.js';
+import { ink, gold, milk, fire, ice } from '../core/palette.js';
 
 const ENEMY = {
   w: 10, h: 13, hp: 3, walkSpeed: 25, walkAccel: 400,
@@ -61,16 +64,16 @@ export const foePoised = e => Number.isFinite(foeMaxHp(e)) && foeMaxHp(e) >= 3;
 // the milk trailing chunk on the damaged HP bar. Purely visual: no physics, no stun change —
 // that is what lets a poised foe shrug off the hit yet still read as struck.
 export const HIT_FLASH_TIME = 0.12;
-export const HIT_FLASH_COLOR = '#fffbd5'; // milk (js/works/b3/README.md palette)
+export const HIT_FLASH_COLOR = milk; // milk (js/works/b3/README.md palette)
 const HP_BAR_W = 26, HP_BAR_H = 5; // 1 px ink border around a 24x3 track
-const SPARK_SWORD = ['#fffbd5', '#ffca42', '#88fffa']; // milk + gold + ice (the player's side)
-const SPARK_OTHER = ['#fffbd5', '#ffca42'];
+const SPARK_SWORD = [milk, gold, ice]; // milk + gold + ice (the player's side)
+const SPARK_OTHER = [milk, gold];
 
 // The recoil shudder while a hit-flash runs: ±2 px horizontally, alternating as it decays.
 // Zero once the flash is spent. Rendering only (renderEnemy offsets the draw, never e.x).
 export function enemyHitShake(e) {
   const t = e && e.hitFlash > 0 ? e.hitFlash : 0;
-  if (t <= 0) return 0;
+  if (t <= 0 || ENV_OPTS.reduceMotion) return 0;
   const amp = Math.max(1, Math.round(2 * t / HIT_FLASH_TIME));
   const phase = Math.floor(t * 30) % 2 === 0 ? 1 : -1;
   return (e.hitFlashDir || 1) * amp * phase;
@@ -102,15 +105,26 @@ export function registerEnemyKind(kind, def) {
   KINDS[kind] = { anchored: false, ...def, custom: true };
 }
 
+// The animation clock a foe starts with: a phase in [0, 1) that tells two foes of a room apart (so
+// a row of them does not bob in step), from the foe's kind and spawn point alone (ANIM-7). Never
+// Math.random: animT also drives some movement (bobbing, drifting), so a random start made the
+// same room play out differently each time it was loaded. FNV-1a over the spawn's identity.
+export function animSeed(kind, x, y) {
+  let h = 2166136261;
+  const s = `${Math.round((Number(y) || 0) * 16)}|${Math.round((Number(x) || 0) * 16)}|${kind}`;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0) / 4294967296;
+}
+
 export function createEnemy(spawn) {
   const kind = spawn.kind || 'imp', k = KINDS[kind];
   const cx = spawn.x, bottom = spawn.bottom - (k.artBelow || 0);
   const e = {
     kind, w: k.w, h: k.h, vx: 0, vy: 0, hitX: 0, hitY: 0, grounded: false, anchored: k.anchored,
-    target: !!k.target, hits: 0, damageTaken: 0,
+    straddlesFloor: !!k.straddlesFloor, target: !!k.target, hits: 0, damageTaken: 0,
     dir: -1, hp: k.hp, speedMul: k.speedMul || 1, damage: k.damage || 1, hurtT: 0, stunT: 0, grabbed: false,
     hitFlash: 0, hitFlashDir: 1, hpGhost: k.hp, hpGhostT: 0,
-    dead: false, respawnT: 0, animT: Math.random(),
+    dead: false, respawnT: 0, animT: animSeed(kind, cx, bottom),
     spawnX: cx - k.w / 2, spawnY: bottom - k.h, spawn,
   };
   if (k.init) k.init(e, spawn);
@@ -141,10 +155,11 @@ function respawn(e) {
   resetEnemy(e);
 }
 
+// Point hit test for shots, rockets and the Hook: the shared hurtbox of each live enemy (the
+// visible drawn body, not its movement box); enemies without shapes (chapter cast) fall back to
+// the movement box.
 export function enemyAt(world, x, y, pad = 0) {
-  return world.enemies.find(e => !e.dead
-    && x >= e.x - pad && x <= e.x + e.w + pad
-    && y >= e.y - pad && y <= e.y + e.h + pad);
+  return world.enemies.find(e => !e.dead && pointHitsEnemy(e, world, x, y, pad));
 }
 
 // Knockback entry point for every weapon: anchored entities (targets, turrets) are
@@ -369,14 +384,14 @@ function drawDamagedHpBar(g, e, shakeX) {
   const over = Math.min(52, Math.round(e.h * 1.1));
   const y = Math.round(e.y) - over - HP_BAR_H - 2;
   const frac = v => Math.max(0, Math.min(1, v / max));
-  g.fillStyle = '#171931';
+  g.fillStyle = ink;
   g.fillRect(x, y, HP_BAR_W, HP_BAR_H);
   g.fillStyle = '#0d0a12';
   g.fillRect(x + 1, y + 1, iw, HP_BAR_H - 2);
   const ghostW = Math.round(iw * frac(e.hpGhost ?? e.hp));
   if (ghostW > 0) { g.fillStyle = HIT_FLASH_COLOR; g.fillRect(x + 1, y + 1, ghostW, HP_BAR_H - 2); }
   const hpW = Math.max(e.hp > 0 ? 1 : 0, Math.round(iw * frac(e.hp)));
-  if (hpW > 0) { g.fillStyle = '#ff4c26'; g.fillRect(x + 1, y + 1, hpW, HP_BAR_H - 2); }
+  if (hpW > 0) { g.fillStyle = fire; g.fillRect(x + 1, y + 1, hpW, HP_BAR_H - 2); }
 }
 
 export function renderEnemy(g, e, world) {
@@ -393,7 +408,7 @@ export function renderEnemy(g, e, world) {
     try { drawEnemyKind(gg, e, world, k); } finally { e.x = x0; }
   };
   draw(g);
-  if ((e.hitFlash || 0) > 0) drawHitSilhouette(g, draw, e);
+  if ((e.hitFlash || 0) > 0 && !ENV_OPTS.reduceFlashes) drawHitSilhouette(g, draw, e);
   if (enemyShowsHpBar(e)) drawDamagedHpBar(g, e, shakeX);
 }
 

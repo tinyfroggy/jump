@@ -1,13 +1,15 @@
 // The Veil Saint wears its old procession canopy like a pair of moth wings.
 // The torn outer silk is decorative. Only the illuminated centre strikes.
-import { FOES } from '../actors.js';
-import { paint, P, put, box, cord } from '../astra/cast.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import { FOES, sheet, spriteSheet } from '../actors.js';
+import { paintPad, P, put, box, cord, ink } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
+import { anim, stateProgress } from './pose-clock.js';
 
-const ink = '#110e21', plum = '#2b172e', wine = '#541f39', red = '#96334a', rose = '#df6657';
+const plum = '#2b172e', wine = '#541f39', red = '#96334a', rose = '#df6657';
 const tar = '#152235', teal = '#235062', glass = '#438587', frost = '#95c2aa';
 const brass = '#916039', amber = '#d69c52', gilt = '#ffe295', clay = '#ac7157', bone = '#e8bd8a';
-const W = 96, H = 80, X = 48, Y = 40;
+const W = 96, H = 80, X = 48, Y = 40, PAD = { right: 6 };
 const beat = [0, 2, 5, 7, 6, 3, 1, 0];
 
 // Fold the spars around the shoulder, keeping the eye spots on the fabric.
@@ -77,7 +79,7 @@ function veilFrame(state, frame) {
   const lit = mark || dive, wave = beat[frame];
   const fold = spent ? .86 : dive ? 1 : mark ? 0 : state === 'watch' ? .31 : .12;
   const y = spent ? 33 : dive ? 30 : mark ? 24 : 26 + Math.round(wave/4);
-  return paint(W,H,b => {
+  return paintPad(W,H,PAD,b => {
     for (const d of [-1,1]) canopy(b,d,lit ? -2 : wave*1.7-4,fold,lit);
     nimbus(b,y,lit,spent);
     // Strips of the burial robe and the split vertebral column below the ribs.
@@ -153,14 +155,19 @@ export function veilSprite(state, i) {
   return frames.get(key);
 }
 
+// The mark plays once over EXTRA.veil.mark from its first frame; the dive (it ends where it lands)
+// loops on its own clock from its first frame.
+// The anim spec and pose picker live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor
+// imports (R-ART-ACTORS-11).
+import { VEIL_ANIM, veilPose } from '../../../entities/actor-poses.js';
+export { VEIL_ANIM, veilPose };
 FOES.wk_veil = (g,e,world,t) => {
-  const still = ENV_OPTS.reduceMotion, stunned = e.stunT > 0 || e.grabbed;
-  const state = stunned ? 'spent' : e.state;
-  const i = still ? 0 : Math.floor(e.animT * (state === 'watch' ? 6 : 12)) % 8;
+  const still = ENV_OPTS.reduceMotion;
+  const { state, frame: i } = veilPose(e);
   const x = Math.round(e.x+e.w/2), y = Math.round(e.y+e.h/2);
   if (state === 'mark') {
     const tx = Math.round(e.targetX), ty = Math.round(e.targetY);
-    const k = still ? 0 : Math.max(0,1-e.t/.65);
+    const k = still ? 0 : 1 - stateProgress(e, VEIL_ANIM);
     const r = Math.round(6+8*k);
     cord(g, '#ff723c86', x, y, tx, ty);
     // Inward-pointing thorns converge on the fixed intercept, never on the hero.
@@ -188,6 +195,7 @@ FOES.wk_veil = (g,e,world,t) => {
   return true;
 };
 
+FOES.wk_veil.anim = VEIL_ANIM;
 // The frame splits at the sternum. Both halves fall away from the empty halo.
 FOES.wk_veil.dead = (g, e, world, t, { deadT }) => {
   if (deadT >= .38) return true;
@@ -208,3 +216,9 @@ FOES.wk_veil.dead = (g, e, world, t, { deadT }) => {
   g.restore();
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('wk_veil', { group: 'foe', file: import.meta.url, hook: 'wk_veil', ...spriteSheet(veilSprite, { watch: 8, stalk: 8, mark: 8, dive: 8, spent: 8 }, { anchor: { x: 48, y: 40, base: 'center' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_veil', (e) => veilPose(e));

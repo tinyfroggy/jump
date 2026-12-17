@@ -3,36 +3,20 @@
 // greatsword carries a molten slag core. Built with sculpt.js (chamfer distance-field 3D shading,
 // Bayer-4 dithering, 2.5D banking, and crisp B3 ink outlines).
 // Presentation only: never touches simulation state or Math.random.
+import { registerActorPose } from '../../../entities/hitboxes.js';
 import { bladeCut, eclipseHalo } from './crucible-effects.js';
 import { ENV_OPTS } from '../../../env/env.js';
-import { FOES } from '../actors.js';
+import { FOES, sheet, spriteSheet } from '../actors.js';
 import { ink, gold, milk, fire, put, box } from '../astra/cast.js';
 import { B3_RAMPS, mask, sculptLayer, bankSculpt, compositeSculpt } from '../astra/sculpt.js';
 
-const W = 104, H = 80;
-const AX = 52, AY = 78; // feet-centre anchor (2px margin below for underside ink + floor sparks)
+const W = 120, H = 92;
+const AX = 52, AY = 90; // feet-centre anchor (2px margin below for underside ink + floor sparks)
 
-export const FRAME_COUNTS = {
-  patrol: 6,
-  guard: 4,
-  bash: 4,
-  cleaveWind: 4,
-  cleave: 6,
-  returnWind: 4,
-  returnCut: 6,
-  finishWind: 4,
-  finishCut: 6,
-  upperWind: 3,
-  upper: 5,
-  leapWind: 3,
-  leap: 4,
-  plunge: 4,
-  waveSlashWind: 4,
-  waveSlash: 5,
-  slamWind: 5,
-  slam: 5,
-  dead: 6,
-};
+// Frame counts and the pose picker live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor
+// imports (R-ART-ACTORS-11).
+import { FRAME_COUNTS, cruciblePose } from '../../../entities/actor-poses.js';
+export { FRAME_COUNTS, cruciblePose };
 
 const cache = new Map();
 
@@ -724,60 +708,11 @@ export function crucibleSprite(state, i = 0, flash = false, hot = false) {
   return cache.get(key);
 }
 
-// Snap through contact, hold the weight of the blow, then settle.
-function strikeFrame(k) {
-  if (k < 0.065) return 0;
-  if (k < 0.14) return 1;
-  if (k < 0.25) return 2;
-  if (k < 0.52) return 3;
-  return k < 0.74 ? 4 : 5;
-}
-
-function frameIndex(e, state, still) {
-  if (still) {
-    switch (state) {
-      case 'guard': return 2;
-      case 'bash': return 2;
-      case 'cleaveWind': return 3;
-      case 'cleave': return 2;
-      case 'upperWind': return 2;
-      case 'upper': return 2;
-      case 'leapWind': return 2;
-      case 'leap': return 2;
-      case 'plunge': return e.impact ? 2 : 0;
-      case 'waveSlashWind': return 3;
-      case 'waveSlash': return 2;
-      case 'slamWind': return 4;
-      case 'slam': return 2;
-      default: return 0;
-    }
-  }
-  const t = e.stateT || 0;
-  switch (state) {
-    case 'guard': return Math.min(3, Math.floor(t * 10));
-    case 'bash': return Math.min(3, Math.floor((t / (e.bashT || 0.24)) * 4));
-    case 'cleaveWind': return Math.min(3, Math.floor((t / (e.windT || 0.26)) * 4));
-    case 'cleave': return strikeFrame(t / (e.cleaveT || 0.23));
-    case 'upperWind': return Math.min(2, Math.floor((t / (e.windT || 0.22)) * 3));
-    case 'upper': return Math.min(4, strikeFrame(t / (e.upperT || 0.28)));
-    case 'leapWind': return Math.min(2, Math.floor((t / (e.windT || 0.24)) * 3));
-    case 'leap': return Math.min(3, Math.floor(t * 10));
-    case 'plunge': return !e.impact ? 0 : Math.min(3, 1 + Math.floor(((e.plungeLandT || 0) / 0.20) * 3));
-    case 'waveSlashWind': return Math.min(3, Math.floor((t / (e.windT || 0.34)) * 4));
-    case 'waveSlash': return Math.min(4, strikeFrame(t / (e.waveT || 0.30)));
-    case 'slamWind': return Math.min(4, Math.floor((t / (e.windT || 0.40)) * 5));
-    case 'slam': return Math.min(4, Math.floor((t / (e.slamT || 0.28)) * 5));
-    default: return Math.abs(e.vx || 0) > 4 ? Math.floor((e.animT || 0) * 9) % 6 : 0;
-  }
-}
-
+// The pose picker (combo poses, Forge Crown on the slam poses, strike timing) is cruciblePose in
+// ../../../entities/actor-poses.js, shared with the hurtboxes: `state` is the sheet pose drawn,
+// `logical` the Knight's own state.
 FOES.wk_crucible = (g, e, world, t, life) => {
-  const still = ENV_OPTS.reduceMotion;
-  const state = e.state === 'crownWind' ? 'slamWind' : e.state === 'crown' ? 'slam' : FRAME_COUNTS[e.state] && e.state !== 'dead' ? e.state : 'patrol';
-  const idx = frameIndex(e, state, still);
-  let pose = state;
-  if (state === 'cleave' && e.combo) pose = e.combo === 1 ? 'returnCut' : 'finishCut';
-  if (state === 'cleaveWind' && e.combo) pose = e.combo === 1 ? 'returnWind' : 'finishWind';
+  const { state: pose, logical: state, frame: idx } = cruciblePose(e);
   const flash = (e.hurtT > 0.12 || e.hitFlash > 0) && !ENV_OPTS.reduceFlashes;
   const x = Math.round(e.x + e.w / 2);
   const y = Math.round(e.y + e.h);
@@ -810,3 +745,15 @@ FOES.wk_crucible.dead = (g, e, world, t, life) => {
   g.restore();
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+function warmCrucibleExtra(state, i) {
+  if (state === 'dead') return;
+  crucibleSprite(state, i, true, false);
+  crucibleSprite(state, i, false, true);
+  crucibleSprite(state, i, true, true);
+}
+sheet('wk_crucible', { group: 'foe', file: import.meta.url, hook: 'wk_crucible', ...spriteSheet((s, i) => crucibleSprite(s, i), FRAME_COUNTS, { anchor: { x: AX, y: AY, base: 'feet' }, warmExtra: warmCrucibleExtra }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_crucible', (e) => cruciblePose(e));

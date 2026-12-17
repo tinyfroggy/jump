@@ -1,10 +1,12 @@
 // Marrow Cantor. A reliquary organ grown through the shoulders of its player.
-import { FOES } from '../actors.js';
-import { paint, put, box, cord, P } from '../astra/cast.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import { FOES, sheet, spriteSheet } from '../actors.js';
+import { paint, put, box, cord, P, ink } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
+import { anim, stateProgress } from './pose-clock.js';
+import { wrapIndex } from '../../../core/frames.js';
 
-const ink = '#160e22',
-  deep = '#281529',
+const deep = '#281529',
   cloth = '#452044',
   fold = '#743451',
   trim = '#b34c58';
@@ -175,10 +177,11 @@ export function cantorSprite(state, i) {
   return cache.get(key);
 }
 
-function note(g, { x, y, bottom }, t) {
-  const gap = ENV_OPTS.reduceMotion ? 6 : Math.round(12 - 8 * Math.min(1, t / 0.8));
+function note(g, { x, y, bottom }, e) {
+  const k = stateProgress(e, CANTOR_ANIM);
+  const gap = ENV_OPTS.reduceMotion ? 6 : Math.round(12 - 8 * k);
   box(g, '#24091d88', x - 2, y + 7, 5, bottom - y - 7);
-  const offset = ENV_OPTS.reduceMotion ? 0 : Math.floor(t * 32) % 8;
+  const offset = ENV_OPTS.reduceMotion ? 0 : wrapIndex(e.t * 32, 8);
   for (let v = y + 8 + offset; v < bottom - 4; v += 8) {
     box(g, P.f, x - 1, v, 3, 1);
     box(g, ivory, x, v + 1, 1, 2);
@@ -198,9 +201,13 @@ function note(g, { x, y, bottom }, t) {
   box(g, ivory, x, y - 1, 1, 3);
 }
 
+// The chant and the release play once over EXTRA.cantor.chant / .release from their first frame.
+// The anim spec and pose picker live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor
+// imports (R-ART-ACTORS-11).
+import { CANTOR_ANIM, cantorPose } from '../../../entities/actor-poses.js';
+export { CANTOR_ANIM, cantorPose };
 FOES.wk_cantor = (g, e) => {
-  const state = e.stunT > 0 ? 'rest' : e.state;
-  const i = ENV_OPTS.reduceMotion ? 0 : Math.floor(e.animT * (state === 'watch' ? 6 : 12)) % 8;
+  const { state, frame: i } = cantorPose(e);
   const cx = Math.round(e.x + e.w / 2),
     bottom = Math.round(e.y + e.h);
   put(g, cantorSprite(state, i), cx, bottom, e.dir < 0);
@@ -208,9 +215,10 @@ FOES.wk_cantor = (g, e) => {
   return true;
 };
 
+FOES.wk_cantor.anim = CANTOR_ANIM;
 // Keep the spell visible even when the editor replaces the body.
 FOES.wk_cantor.warning = (g, e) => {
-  if (e.state === 'chant' && !(e.stunT > 0)) for (const n of e.notes) note(g, n, e.t);
+  if (e.state === 'chant' && !(e.stunT > 0)) for (const n of e.notes) note(g, n, e);
 };
 
 FOES.wk_cantor.dead = (g, e, world, t, { deadT }) => {
@@ -228,3 +236,9 @@ FOES.wk_cantor.dead = (g, e, world, t, { deadT }) => {
   g.restore();
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('wk_cantor', { group: 'foe', file: import.meta.url, hook: 'wk_cantor', ...spriteSheet(cantorSprite, { watch: 8, chant: 8, release: 8, rest: 8 }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_cantor', (e) => cantorPose(e));

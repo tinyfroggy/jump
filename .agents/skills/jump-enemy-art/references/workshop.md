@@ -40,15 +40,15 @@ Use shared ink `#171931` or a close dark violet. Reserve fire `#ff4c26` for dang
 
 ## Reproduce the reference frames
 
-Run `npm start` from the game root. In a second shell at the same root, set `PLAYWRIGHT_CORE` as described in `DEVELOPMENT.md`. If using an existing local Chrome binary, set `CHROME_BIN` to its executable path. Point `p` at the installed script when using a checkout without the skill.
+Run these from the repository root. The exporter bakes the actor in Node on the software canvas: it needs no dev server, no browser and no `PLAYWRIGHT_CORE`. Point `p` at the installed script when using a checkout without the skill.
 
 ```sh
-export JUMP_URL=http://127.0.0.1:8080/
 p=.agents/skills/jump-enemy-art/scripts/export.mjs
 node "$p" veil watch:8:6 stalk:8:12 mark:8:12 dive:8:12 spent:8:12
-node "$p" hound watch:8:6 stalk:8:12 crouch:8:12 rush:8:20 recover:8:12
+node "$p" hound watch:4:6 stalk:6:12 crouch:8:12 rush:4:20 recover:4:12
 node "$p" cantor watch:8:6 chant:8:12 release:8:12 rest:8:12
 node "$p" mimic sealed:8:7 rattle:8:18 burst:8:32 open:8:7 closing:8:40
+node "$p" carrier          # no state specs: every state, all its frames
 ```
 
-Each argument gives the state, frame count and review fps. Check state names in the actor first. A misspelling can silently draw its default pose. The exporter replaces matching files under `dist/review/<stem>/`. It writes individual PNGs and an Art Editor import named `<stem>.json`. It checks pixel equality through `frameCanvas`, consistent dimensions, binary alpha and at most 62 opaque colors per state. Inspect motion and pose selection separately. The JSON contains drawings and playback rates. The game owns targeting, timing and world-space warnings.
+Each argument gives the state, frame count and review fps (count and fps are optional; omitted count = all frames of that state, fps = 12). Hound's documented aliases `watch`, `stalk` and `rush` are accepted alongside the canonical `idle`, `walk` and `gallop`. An unknown actor, state, frame count or malformed frame is a named error with a non-zero exit — a misspelling can no longer silently export the idle pose. Use `--out DIR` to choose another output folder (default `dist/review/<stem>`). The exporter replaces matching files there, writes individual PNGs and an Art Editor import named `<stem>.json`, and checks pixel equality through the editor's `frameCanvas`, consistent dimensions, at most 62 colours per state and binary/alpha colours (translucent glass is kept as `#rrggbbaa`). A state with more than 62 colours (the Stitch Matron's `thread`/`lunge` frames have 64) keeps its 62 most-used colours and merges the rest into the nearest kept colour; the exporter reports how many were merged, so every actor still exports to an Art Editor import. Inspect motion and pose selection separately: the JSON contains drawings and playback rates, while the game owns targeting, timing and world-space warnings.

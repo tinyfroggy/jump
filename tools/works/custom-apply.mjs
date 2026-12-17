@@ -10,6 +10,7 @@ import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
 import { TRAP_RULES } from '../../js/works/world/traps.js';
 import { EFFECTS } from '../../js/works/art/astra/library.js';
 import { animErrors } from '../../js/works/custom/art-anim.js';
+import { drawingKeyErrors, isHexColour } from '../../js/works/custom/drawing-check.js';
 
 // Malformed editor data (a section of the wrong type, a room that is not an object) is a
 // named error here, never a stack trace: every consumer below guards its section first.
@@ -46,7 +47,7 @@ export function checkAirBodies(R, errors) {
 // the floor of its glyph's row: centred on the tile's middle, its bottom on the tile's bottom edge
 // (parseRoom in js/works/run.js: bottom = (row + 1) * 16). Its whole box must be open air, and the
 // tile row just under it must hold something to stand on beneath the body's centre tile.
-export const GROUND_BODIES = { d: [30, 22], b: [24, 40], y: [32, 32], x: [26, 38], R: [26, 38], B: [28, 34] }; // d: wk_hound; b: wk_cantor; y: wk_mimic; x: wk_censer; R: wk_reaver; B: wk_kiln (Tithe-Bearer)
+export const GROUND_BODIES = { d: [30, 22], b: [24, 40], y: [32, 32], x: [26, 38], R: [26, 38], B: [28, 34], q: [14, 17], w: [16, 26] }; // d: wk_hound; b: wk_cantor; y: wk_mimic; x: wk_censer; R: wk_reaver; B: wk_kiln (Tithe-Bearer); q: wk_choir; w: wk_crier
 const FLOOR_UNDER = new Set(['#', '%', 'X', 'Y', 'A', 'G', 'H', '=']);
 export function checkGroundBodies(R, errors) {
   for (const [id, g] of Object.entries(R)) for (let r = 0; r < g.h; r++) for (let c = 0; c < g.w; c++) {
@@ -188,8 +189,7 @@ const LAYERS = ['sky', 'back', 'front'];
 // cannot be linked to, searched or saved back by the editors, and a non-hex palette or sky
 // colour silently misdraws (or, for sky stops, throws every frame — E3-2).
 const DRAWING_NAME_RE = /^[a-z][a-z0-9_]{0,31}$/;
-const HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-const isHex = v => typeof v === 'string' && HEX_RE.test(v);
+const isHex = isHexColour;
 // Frames must be paintable grids (E3-3): non-empty, one non-zero row length per frame, one
 // size for the whole drawing.
 const framesBad = frames => !Array.isArray(frames) || !frames.length
@@ -222,6 +222,8 @@ export function checkArt(R, errors) {
       else if (framesBad(s.frames)) errors.push(`drawing ${name}: needs frames of one size, every row the same non-zero length`);
       if (!isObj(s.palette) || Object.values(s.palette).some(v => v !== null && !isHex(v))) errors.push(`drawing ${name}: palette colours must be null (transparent) or hex colours`);
       if (s.fps != null && !(Number.isFinite(s.fps) && s.fps > 0)) errors.push(`drawing ${name}: fps must be a number`);
+      // One-character palette keys, a see-through '.', no pixel without a colour (ART-2).
+      errors.push(...drawingKeyErrors(name, s));
     }
     errors.push(...animErrors(name, s));
   }
@@ -298,10 +300,31 @@ export function checkArt(R, errors) {
     if (def && def.boss != null && !GAME_BOSSES.includes(def.boss)) errors.push(`${id}: unknown boss '${def.boss}'`);
     if (def && def.traps != null) errors.push(...trapErrors(id, def.traps, R[id]));
     if (def && def.entries != null) errors.push(...entryErrors(id, def, R));
-    if (def) errors.push(...paramErrors(id, def));
+    if (def) errors.push(...paramErrors(id, def), ...travelErrors(id, def, R));
   }
   for (const [id, def] of Object.entries(isObj(CUSTOM.overrides) ? CUSTOM.overrides : {}))
-    if (def) errors.push(...paramErrors(id, def));
+    if (def) errors.push(...paramErrors(id, def), ...travelErrors(id, def, R));
+}
+
+// Lifts and hatches (params j / u, { to: room }) must go to a room that exists, on the same map:
+// the game parses the target when the player rides it, and an unknown room threw there
+// (NEW-rooms-data-4). These are the `to` fields editor/shared/room-refs.js lists as room
+// references in params (tests/editor/room-refs.test.mjs keeps the two lists equal; the author
+// tool runs in sandboxes holding only js/ and tools/, so it cannot import that file).
+export const TRAVEL_GLYPHS = { j: 'lift', u: 'hatch' };
+export function travelErrors(id, def, R) {
+  const out = [];
+  if (!isObj(def) || !isObj(def.params)) return out;
+  for (const glyph of Object.keys(TRAVEL_GLYPHS)) {
+    if (!Array.isArray(def.params[glyph])) continue;
+    def.params[glyph].forEach((p, i) => {
+      if (!isObj(p) || p.to === undefined) return;
+      const where = `${id}: params.${glyph}[${i}] (${TRAVEL_GLYPHS[glyph]})`;
+      if (typeof p.to !== 'string' || !R[p.to]) out.push(`${where} goes to unknown room '${p.to}'`);
+      else if (worldOf(p.to) !== worldOf(id)) out.push(`${where} goes to ${p.to}, on a different map`);
+    });
+  }
+  return out;
 }
 
 // A room's params lists (one setting per glyph in reading order, js/works/run.js): every

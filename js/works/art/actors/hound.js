@@ -6,13 +6,13 @@
 // (gathered, front plant, extended suspension, hind drive). Crouch deepens over its 0.55 s
 // telegraph; leap covers the nav-jump arc (rising tucked, falling reaching). Canonical states:
 // idle (alias watch), walk (alias stalk), gallop (alias rush), crouch, leap, recover.
-import { FOES } from '../actors.js';
-import { paint, P, put, cord, box } from '../astra/cast.js';
-import { houndPose, HOUND_CROUCH_TIME } from '../astra/foe-motion.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import { FOES, sheet, spriteSheet } from '../actors.js';
+import { paint, P, put, cord, box, ink } from '../astra/cast.js';
+import { houndPose, houndCrouchTime } from '../astra/foe-motion.js';
 import { ENV_OPTS } from '../../../env/env.js';
 
-const ink = '#140f23',
-  fur = '#292135',
+const fur = '#292135',
   slate = '#47415a',
   ash = '#82768b';
 const rust = '#633039',
@@ -307,7 +307,7 @@ FOES.wk_hound = (g, e) => {
   }
   put(g, houndSprite(pose.state, pose.frame), x, y, e.dir < 0);
   if (pose.state === 'crouch') {
-    const r = ENV_OPTS.reduceMotion ? 12 : Math.round(19 - 9 * Math.min(1, e.t / HOUND_CROUCH_TIME));
+    const r = ENV_OPTS.reduceMotion ? 12 : Math.round(19 - 9 * Math.min(1, e.t / houndCrouchTime()));
     const cx = x - 10 * e.dir;
     const h = y - 45;
     for (const d of [-1, 1]) {
@@ -347,3 +347,9 @@ FOES.wk_hound.dead = (g, e, world, t, { deadT }) => {
   g.restore();
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('wk_hound', { group: 'foe', file: import.meta.url, hook: 'wk_hound', ...spriteSheet(houndSprite, STATE_FRAMES, { aliases: STATE_ALIAS }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_hound', (e) => houndPose(e, ENV_OPTS.reduceMotion));

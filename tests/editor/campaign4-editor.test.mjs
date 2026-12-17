@@ -287,8 +287,9 @@ test('E4-9: renaming a drawing updates blocks under other names and scenery tile
   L.followRenamesInScenery(sc, { tree: 'oak' });
   assert.equal(sc.A9.items[0].art, 'oak');
   assert.equal(sc.A9.tiles['1,1'], 'oak', 'save-time scenery following covers tiles, not just items');
-  assert.match(srcOf('editor/art/art.js'), /applyDrawingRename/, 'art.js rename uses the helper');
-  assert.match(srcOf('editor/art/art.js'), /followRenamesInScenery/, 'art.js save uses the scenery following helper');
+  assert.match(srcOf('editor/art/art.js'), /renameEditorDrawing/, 'art.js rename uses the helper');
+  assert.match(srcOf('editor/art/art-logic.js'), /export function renameEditorDrawing[\s\S]{0,400}applyDrawingRename/, 'the rename helper applies the drawing rename');
+  assert.match(srcOf('editor/art/art-logic.js'), /followRenamesInScenery\(next, renamed, tileRenamed\)/, 'save-time scenery following uses the helper');
 });
 
 test('E4-10: blocks using a drawing as their art are named before deletion', () => {

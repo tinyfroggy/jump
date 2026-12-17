@@ -1,13 +1,13 @@
 // The Ink Reaver (District C — The Registry). A grounded verdigris-bronze spectral archivist-executioner
 // wielding a barbed Quill-Glaive that unleashes lunging cleaves and staggered Ink-Crescent waves.
-import { FOES, FRAMES, onInit } from '../actors.js';
-import { paint, put, box, cord, P } from '../astra/cast.js';
-import { drawSprite } from '../../../core/art.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import { FOES, FRAMES, lazyFrames, sheet, spriteSheet } from '../actors.js';
+import { paint, paintPad, put, box, cord, P, ink, ice } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
+import { anim, stateProgress } from './pose-clock.js';
 
 // Distinct District C Registry palette: abyssal ink, deep archive slate, verdigris jade, parchment bone, wax-seal crimson, brass/gold.
-const ink = '#0e141f',
-  abyss = '#182433',
+const abyss = '#182433',
   slate = '#263c4b',
   teal = '#3c6068',
   jade = '#538b7d',
@@ -25,7 +25,7 @@ const wax = '#b82e45';
 const W = 108,
   H = 92,
   X = 52,
-  Y = 86; // feet anchor at (X, Y), facing RIGHT by default
+  Y = 86, PAD = { right: 8 }; // feet anchor at (X, Y), facing RIGHT by default
 const wave = [0, 1, 2, 1, 0, -1, -2, -1];
 const stride = [-4, -2, 0, 2, 4, 2, 0, -2];
 
@@ -276,7 +276,7 @@ function reaverFrame(state, i) {
   const lean = cleave ? 9 : poise ? -6 : rec ? 6 : stalk ? 3 : 0;
   const cy = Y - (rec ? -3 : cleave ? 1 : 0) + (stalk ? Math.round(Math.abs(wv) * 0.5) : 0);
 
-  return paint(W, H, (b) => {
+  return paintPad(W, H, PAD, (b) => {
     archivistHalo(b, X + lean - 2, cy - 42, hot, rec, i);
     ledgerCloak(b, X, cy, lean, hot, rec, i);
     armoredLegs(b, X, cy, lean, state, i);
@@ -302,7 +302,7 @@ function crescentFrame(i, returned) {
   return paint(24, 28, (b) => {
     const outer = returned ? '#38768c' : teal;
     const mid = returned ? '#62d4e0' : jade;
-    const edge = returned ? '#88fffa' : pulse ? P.f : gold;
+    const edge = returned ? ice : pulse ? P.f : gold;
     const core = returned ? '#ffffff' : P.m;
     // Trailing spectral ink wisps streaming behind the crescent.
     for (const [y0, dx] of [[5, 3], [10, 5], [14, 6], [18, 5], [23, 3]]) {
@@ -319,26 +319,16 @@ function crescentFrame(i, returned) {
     .canvas();
 }
 
-let crescentImgs = null;
-function getCrescentFrames() {
-  if (!crescentImgs) {
-    crescentImgs = {
-      enemy: [0, 1, 2, 3].map((i) => crescentFrame(i, false)),
-      returned: [0, 1, 2, 3].map((i) => crescentFrame(i, true)),
-    };
-  }
-  return crescentImgs;
-}
-onInit(() => {
-  const f = getCrescentFrames();
-  FRAMES.wk_reaver_crescent = f.enemy;
-  FRAMES.wk_reaver_crescent_returned = f.returned;
-});
+FRAMES.wk_reaver_crescent = lazyFrames(4, i => crescentFrame(i, false));
+FRAMES.wk_reaver_crescent_returned = lazyFrames(4, i => crescentFrame(i, true));
 
+// The poise and the cleave play once over EXTRA.reaver.poise / .cleave from their first frame.
+// The anim spec and pose picker live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor
+// imports (R-ART-ACTORS-11).
+import { REAVER_ANIM, reaverPose } from '../../../entities/actor-poses.js';
+export { REAVER_ANIM, reaverPose };
 FOES.wk_reaver = (g, e) => {
-  const state = e.stunT > 0 || e.grabbed ? 'recover' : e.state;
-  const fps = state === 'cleave' ? 20 : state === 'poise' ? 14 : state === 'stalk' ? 13 : 7;
-  const i = ENV_OPTS.reduceMotion ? 0 : Math.floor(e.animT * fps) % 8;
+  const { state, frame: i } = reaverPose(e);
   const cx = Math.round(e.x + e.w / 2),
     bottom = Math.round(e.y + e.h);
   put(g, reaverSprite(state, i), cx, bottom, e.dir < 0, X, Y);
@@ -348,6 +338,7 @@ FOES.wk_reaver = (g, e) => {
   return true;
 };
 
+FOES.wk_reaver.anim = REAVER_ANIM;
 // Silky-smooth cubic ease-out Archivist Seal-Arc telegraph + Cleave slash arc (persists even if reskinned).
 FOES.wk_reaver.warning = (g, e) => {
   if ((e.state !== 'poise' && e.state !== 'cleave') || e.stunT > 0 || e.grabbed) return;
@@ -357,7 +348,7 @@ FOES.wk_reaver.warning = (g, e) => {
     bottom = Math.round(e.y + e.h);
 
   if (e.state === 'poise') {
-    const k = still ? 0.65 : Math.min(1, e.t / 0.55);
+    const k = still ? 0.65 : stateProgress(e, REAVER_ANIM);
     const u = still ? 1 : Math.min(1, e.t / 0.16);
     const ease = 1 - Math.pow(1 - u, 3);
     const hot = k > 0.74;
@@ -369,14 +360,14 @@ FOES.wk_reaver.warning = (g, e) => {
     // 1. Floor lunge corridor + twin ink-wave trajectory rays (low horizontal + rising diagonal).
     const yLow = bottom - 12;
     const xEnd = cx + d * (14 + reach);
-    cord(g, '#0e141fbb', cx + d * 12, yLow, xEnd, yLow, 3);
+    cord(g, ink + 'bb', cx + d * 12, yLow, xEnd, yLow, 3);
     cord(g, hot ? P.f : mist, cx + d * 12, yLow, xEnd, yLow, 1);
 
     // Rising diagonal ray (-0.30 rad) showing the 2nd anti-jump Ink-Crescent lane.
     const a2 = d > 0 ? -0.30 : Math.PI + 0.30;
     const rx = cx + Math.round(Math.cos(a2) * (14 + reach * 0.92));
     const ry = bottom - 20 + Math.round(Math.sin(a2) * (14 + reach * 0.92));
-    cord(g, '#0e141fbb', cx + d * 10, bottom - 20, rx, ry, 3);
+    cord(g, ink + 'bb', cx + d * 10, bottom - 20, rx, ry, 3);
     cord(g, hot ? P.m : gold, cx + d * 10, bottom - 20, rx, ry, 1);
 
     // 2. Converging Archivist chevron runes racing forward along the lunge lane.
@@ -385,7 +376,7 @@ FOES.wk_reaver.warning = (g, e) => {
       const ax = cx + d * (22 + j * 18 + shift);
       if (d * (ax - xEnd) > 2) continue;
       for (const s of [-1, 1]) {
-        cord(g, '#0e141fcc', ax, yLow, ax - d * 5, yLow + s * 5, 3);
+        cord(g, ink + 'cc', ax, yLow, ax - d * 5, yLow + s * 5, 3);
         cord(g, j === 0 && hot ? P.m : hot ? P.f : mint, ax, yLow, ax - d * 5, yLow + s * 5, 1);
       }
       box(g, hot ? P.m : gilt, ax, yLow, 1, 1);
@@ -395,15 +386,16 @@ FOES.wk_reaver.warning = (g, e) => {
     const gx = cx - d * 16, gy = bottom - 48;
     const sr = Math.round((4 + 5 * k) * ease);
     for (const [dx, dy] of [[0, -sr], [sr, 0], [0, sr], [-sr, 0]]) {
-      cord(g, '#0e141fcc', gx, gy, gx + dx, gy + dy, 3);
+      cord(g, ink + 'cc', gx, gy, gx + dx, gy + dy, 3);
       cord(g, hot ? P.m : P.f, gx, gy, gx + dx, gy + dy, 1);
     }
     box(g, ink, gx - 2, gy - 2, 5, 5);
     box(g, hot ? P.m : mist, gx - 1, gy - 1, 3, 3);
     g.restore();
-  } else if (e.state === 'cleave' && e.t < 0.22) {
-    // Blinding razor Ink-Crescent cleave arc sweeping in front of the Reaver!
-    const k = e.t / 0.22;
+  } else if (e.state === 'cleave') {
+    // Blinding razor Ink-Crescent cleave arc sweeping in front of the Reaver, for as long as the
+    // cleave can hit (EXTRA.reaver.cleave, ANIM-8).
+    const k = stateProgress(e, REAVER_ANIM);
     const r = Math.round(28 + k * 14);
     g.save();
     g.globalAlpha *= 1 - k * 0.85;
@@ -412,7 +404,7 @@ FOES.wk_reaver.warning = (g, e) => {
       const a1 = (d > 0 ? 0 : Math.PI) + (s + 1) * 0.16;
       const x0 = cx + Math.round(Math.cos(a0) * r), y0 = bottom - 22 + Math.round(Math.sin(a0) * r * 0.82);
       const x1 = cx + Math.round(Math.cos(a1) * r), y1 = bottom - 22 + Math.round(Math.sin(a1) * r * 0.82);
-      cord(g, '#0e141fcc', x0, y0, x1, y1, 5);
+      cord(g, ink + 'cc', x0, y0, x1, y1, 5);
       cord(g, s % 2 === 0 ? mist : P.f, x0, y0, x1, y1, 3);
       cord(g, P.m, x0, y0, x1, y1, 1);
     }
@@ -442,3 +434,9 @@ FOES.wk_reaver.dead = (g, e, world, t, { deadT }) => {
   g.restore();
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('wk_reaver', { group: 'foe', file: import.meta.url, hook: 'wk_reaver', ...spriteSheet(reaverSprite, { watch: 8, stalk: 8, poise: 8, cleave: 8, recover: 8 }, { anchor: { x: 52, y: 86, base: 'feet' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_reaver', (e) => reaverPose(e));

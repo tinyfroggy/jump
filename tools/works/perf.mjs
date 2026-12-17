@@ -1,6 +1,6 @@
 // The Unending Works: per-room frame cost and display-rate independence, in headless Chromium.
 //
-//   PORT=8081 node tools/serve.mjs &
+//   PORT=8080 node tools/serve.mjs &
 //   PLAYWRIGHT_CORE=/path/to/playwright-core node tools/works/perf.mjs [--runs 2] [--frames 240]
 //       [--clips a5-pistol,b6-counterweight] [--no-rates] [--no-rooms] [--json path] [--md path]
 //

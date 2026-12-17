@@ -17,6 +17,7 @@ import { exportJson as worksExportJson, events as worksEvents, flushAnalytics as
 import { startObserving, observe, settleObserver, trackError } from './works/playdata/observe.js';
 import { fmtTime } from './chapter/render.js';
 import { startWorks, persistWorks, worksMaps, hasSave as worksHasSave, hasUnsupportedSave as worksHasUnsupportedSave, hasCorruptSave as worksHasCorruptSave, hasUnreadableSave as worksHasUnreadableSave, saveSummary as worksSaveSummary, devEnterRoom as worksEnterRoom, openUi as worksOpenUi, MODE as WORKS_MODE, WORKS_ROOMS, GUN_IDS } from './works/run.js';
+import { warmHeroOnTitle, warmHeroSheetsSync } from './works/run/run-warm.js';
 import './works/view/ui.js'; // The Unending Works: keyboard / mouse / controller input for its screens
 import { installBestiary } from './works/world/bestiary.js';
 import { installShowMeArena, showMeRoster, SHOWME_PAGE } from './works/world/showme.js';
@@ -174,9 +175,16 @@ if (PLAYTEST !== null) {
 }
 
 // Behind the opaque title screen a level must exist; the sandbox room is used (never the chapter).
+// The title also warms the hero sheets in small timer slices (R-ANIM-10) so New Game/Continue
+// starts with run/jump/slash ready; the action handlers below finish any remaining bake before
+// play if the player enters immediately.
+function openWorksTitle() {
+  openTitle(menu);
+  warmHeroOnTitle();
+}
 function toTitle() {
   if (world.chapter || world.works || !world.level) loadLevel(world, 'test');
-  openTitle(menu);
+  openWorksTitle();
 }
 
 const menuActions = {
@@ -188,6 +196,7 @@ const menuActions = {
   showMe: target => {
     leaveTraining();
     const room = installShowMeArena(target);
+    warmHeroSheetsSync();
     startWorks(world, 'new', { skipScene: true, dev: true });
     world.works.showMe = target;
     worksEnterRoom(world, room, null, { guns: [...GUN_IDS], hook: true });
@@ -221,11 +230,11 @@ const menuActions = {
   worksMapCorrupt: id => worksHasCorruptSave(id),
   worksMapUnreadable: id => worksHasUnreadableSave(id),
   worksInfo: () => worksSaveSummary(),
-  worksContinue: () => { leaveTraining(); startWorks(world, 'continue'); },
-  worksNew: () => { leaveTraining(); startWorks(world, 'new'); },
+  worksContinue: () => { leaveTraining(); warmHeroSheetsSync(); startWorks(world, 'continue'); },
+  worksNew: () => { leaveTraining(); warmHeroSheetsSync(); startWorks(world, 'new'); },
   // Your maps: the editors' separate maps, each with its own save (js/works/run.js).
   worksMaps: () => worksMaps(),
-  mapPlay: (map, mode = 'continue') => { leaveTraining(); startWorks(world, mode, { map }); },
+  mapPlay: (map, mode = 'continue') => { leaveTraining(); warmHeroSheetsSync(); startWorks(world, mode, { map }); },
   worksMap: () => { if (world.works && !world.works.ui) worksOpenUi(world, { kind: 'map' }); },
   worksRetry: () => { if (world.works && !world.works.fade) WORKS_MODE.retry(world); },
   // Return to title: the Works and the chapter save and leave; the sandbox stands behind the title.
@@ -358,7 +367,7 @@ function step(dt) {
       menuActions.showMe(target);
     } else {
       loadLevel(world, 'test');
-      openTitle(menu);
+      openWorksTitle();
       menu.screen = 'showme';
       if (target) {
         const idx = showMeRoster().findIndex(r => r.key === target.key);
@@ -373,14 +382,14 @@ function step(dt) {
   // A separate map's results screen (its Goal tile): Enter returns to the title.
   if (world.works && world.works.toTitle && !menu.open) {
     loadLevel(world, 'test');
-    openTitle(menu);
+    openWorksTitle();
     clearTransientInput(world);
   } else
   // Results screen: confirm returns to the title (the run is saved as complete).
   if (run && run.finished && !menu.open) {
     if (run.finished.t > 1.2 && (input.pressed('confirm') || input.pressed('click'))) {
       loadLevel(world, 'test');
-      openTitle(menu);
+      openWorksTitle();
       clearTransientInput(world);
     } else stepGame(world, input, dt);
   } else if (menu.open || (input.pressed('menu') && !(world.works && world.works.ui))) stepMenu(); // an open Works screen takes Esc / Start itself (close)
@@ -407,6 +416,7 @@ else if (['new', 'continue'].includes(params.get('trial'))) {
   // which never touches the player's save).
   loadLevel(world, 'test');
   startWorks(world, params.get('works'), { skipScene: params.has('noscene'), dev: params.has('room'), map: params.get('map') || undefined });
+  warmHeroSheetsSync(); // R-ANIM-10: hero run/jump/slash ready before the first live input
   const room = params.get('room');
   if (room && Object.hasOwn(WORKS_ROOMS, room)) worksEnterRoom(world, room);
 } else if (params.has('bestiary')) {
@@ -415,6 +425,7 @@ else if (['new', 'continue'].includes(params.get('trial'))) {
   const room = installBestiary();
   loadLevel(world, 'test');
   startWorks(world, 'new', { skipScene: true, dev: true });
+  warmHeroSheetsSync();
   worksEnterRoom(world, room, null, { guns: [...GUN_IDS], hook: true });
 } else if (params.has('foelab')) {
   // The Foe Lab (js/works/world/foe-lab.js): the smarter Salvager, Tracker and Hanged. A dev run:
@@ -422,12 +433,14 @@ else if (['new', 'continue'].includes(params.get('trial'))) {
   const room = installFoeLab();
   loadLevel(world, 'test');
   startWorks(world, 'new', { skipScene: true, dev: true });
+  warmHeroSheetsSync();
   worksEnterRoom(world, room, null, { guns: [...GUN_IDS], hook: true });
 } else if (params.has('playtest')) {
   // The editors' play-test (editor/): ?playtest=<room>[&from=<neighbour>][&grant=none]. A dev run:
   // never saved, and it never clears the player's save. By default every gun and the Hook.
   loadLevel(world, 'test');
   startWorks(world, 'new', { skipScene: true, dev: true });
+  warmHeroSheetsSync();
   const room = params.get('playtest'), from = params.get('from');
   const grant = params.get('grant') === 'none' ? null : { guns: [...GUN_IDS], hook: true };
   worksEnterRoom(world, Object.hasOwn(WORKS_ROOMS, room) ? room : 'A1', Object.hasOwn(WORKS_ROOMS, from) ? from : null, grant);
@@ -494,7 +507,7 @@ window.JUMP = {
   // The Unending Works tooling: start (mode 'new' | 'continue', opts { dev, skipScene }), enter a
   // room as a dev run (key: the neighbour to arrive from; grant: { guns, hook, flags }).
   works: {
-    start: (mode = 'new', opts = {}) => { menu.open = false; menu.home = false; return startWorks(world, mode, opts); },
+    start: (mode = 'new', opts = {}) => { menu.open = false; menu.home = false; warmHeroSheetsSync(); return startWorks(world, mode, opts); },
     enter: (id, key = null, grant = null) => worksEnterRoom(world, id, key, grant),
     openUi: ui => worksOpenUi(world, ui),
     run: () => world.works,
@@ -538,7 +551,7 @@ window.JUMP = {
   m4: {
     scenes: () => ['settings', 'video', 'audio', 'gameplay', 'controls', 'access', 'credits'],
     scene(id) {
-      openTitle(menu);
+      openWorksTitle();
       Object.assign(menu, { screen: 'opts', page: id, cursor: 0, stack: id === 'settings' ? [] : [{ page: 'settings', cursor: 0 }], rootAction: id === 'credits' ? 'credits' : 'settings', hits: [] });
     },
   },

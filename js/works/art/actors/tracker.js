@@ -1,8 +1,7 @@
 // At rest the ear unfurls to listen. The rim folds backwards in pursuit.
-import { FOES, onInit } from '../actors.js';
-import { ENV_OPTS } from '../../../env/env.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
 import { paint, P, poses, show, remains } from '../astra/cast.js';
-import { trackerPose } from '../astra/foe-motion.js';
 
 // The waxy ear folds around a brass listening horn. Three nerves trail in its wake.
 function ear(i) {
@@ -48,10 +47,23 @@ function ear(i) {
     }
   });
 }
+// The sheet state/frame the Tracker draws (shared with the combat hurtbox, hitboxes.js).
+// The pose picker lives in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor imports (R-ART-ACTORS-11).
+import { trackerSheetPose } from '../../../entities/actor-poses.js';
+export { trackerSheetPose };
+const trackerIndex = p => p.state === 'shut' ? 16 : (p.state === 'chase' ? 8 : 0) + p.frame;
 let frames;
-FOES.wk_tracker = (g, e, world, t, life) =>
-  show(g, frames, trackerPose(e, world.player, ENV_OPTS.reduceMotion), e, e.y + e.h / 2, 22, life);
-onInit(() => {
+FOES.wk_tracker = (g, e, world, t, life) => {
+  const p = trackerSheetPose(e, world);
+  return show(g, frames, p.state === 'hit' ? 0 : trackerIndex(p), e, e.y + e.h / 2, 22, life);
+};
+onInit('tracker', () => {
   frames = poses(17, ear);
   FOES.wk_tracker.dead = remains(frames[0], 22);
 });
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('wk_tracker', { group: 'foe', init: 'tracker', file: import.meta.url, hook: 'wk_tracker', ...listSheet(() => frames, { idle: span(0, 7), chase: span(8, 15), shut: [16], hit: ['hit'] }, { anchor: { x: 24, y: 22, base: 'center' } }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_tracker', (e, world) => trackerSheetPose(e, world));

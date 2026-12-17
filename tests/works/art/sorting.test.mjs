@@ -163,8 +163,11 @@ test('conveyor jam knock: A2 only, once per cycle at the stall, frozen by hitsto
   try {
     const s = worksSim('A2');
     assert.equal(s.run.roomId, 'A2');
-    // Stand on A2's bottom floor at the west end, clear of its salvager's platform.
+    // Stand on A2's bottom floor at the west end, clear of its salvager's platform. The
+    // salvager's smart spit can now graze the hero's visible body from the platform across the
+    // room; keep the hero invulnerable so this audio/clock test isolates the conveyor jam.
     s.place(2 * TILE + TILE / 2, 16 * TILE);
+    s.p.invulnT = 999;
     s.step(240); // 2 s of active play: still short of the 2.5 s jam
     assert.equal(knocks(), 0, `silent before the jam (roomT ${s.run.roomT})`);
     const frozenT = s.run.roomT;

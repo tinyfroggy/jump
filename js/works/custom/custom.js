@@ -92,13 +92,13 @@ export const customFoes = () => Object.entries(asObject(CUSTOM.foes))
 export const customRoomIds = () => Object.keys(asObject(CUSTOM.rooms)).filter(id => /^[ABC][0-9]{1,2}$/.test(id));
 export const likeOf = id => (asObject(CUSTOM.rooms)[id] && asObject(CUSTOM.rooms)[id].like) || LIKE[id[0]] || 'A2';
 
-// '#rgb', '#rrggbb' or '#rrggbbaa' as [r, g, b, a]; null for transparent.
+// '#rgb', '#rgba', '#rrggbb' or '#rrggbbaa' as [r, g, b, a] (0-255); null for transparent, and
+// null for anything else: a 7- or 9-digit typo or a non-hex digit is not a colour (SPRITE-7).
 function rgba(col) {
-  if (!col || typeof col !== 'string' || col[0] !== '#') return null;
+  if (typeof col !== 'string' || !/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(col)) return null;
   let x = col.slice(1);
   if (x.length === 3 || x.length === 4) x = [...x].map(c => c + c).join('');
-  const n = x.length >= 6 ? [0, 2, 4, 6].map(i => parseInt(x.slice(i, i + 2) || 'ff', 16)) : null;
-  return n && n.every(v => v >= 0) ? n : null;
+  return [0, 2, 4, 6].map(i => parseInt(x.slice(i, i + 2) || 'ff', 16));
 }
 
 export const BLOCK_BASES = ['#', '=', 'X', 'Y', '^', 'v', '<', '>', '~', '.'];

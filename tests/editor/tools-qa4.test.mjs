@@ -2,7 +2,7 @@
 // developer tools. Each test names the finding it pins; plain node:test only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { request } from 'node:http';
@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { auditRoom, auditAll } from '../../tools/works/door-audit.mjs';
+import { startServe } from '../support/serve-kit.mjs';
 import { badAddedFile, isPersonalLine, personalInCommit, scrubPersonal } from '../../tools/works/personal.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -167,6 +168,7 @@ test('tools QA4: check runs room-ids from the tested commit, not the working tre
     mkdirSync(join(repo, 'tests'), { recursive: true });
     cpSync(join(ROOT, 'tools/check.mjs'), join(repo, 'tools/check.mjs'));
     cpSync(join(ROOT, 'tools/git-env.mjs'), join(repo, 'tools/git-env.mjs')); // check.mjs's own helper
+    cpSync(join(ROOT, 'tools/worktree-admin.mjs'), join(repo, 'tools/worktree-admin.mjs'));
     cpSync(join(ROOT, 'tools/works/personal.mjs'), join(repo, 'tools/works/personal.mjs'));
     writeFileSync(join(repo, 'tools/works/room-ids.mjs'), 'console.log("COMMITTED-ROOMIDS"); process.exit(5);\n');
     writeFileSync(join(repo, 'tools/works/door-audit.mjs'), '');
@@ -194,11 +196,71 @@ test('tools QA4: check --at with no value and a bad TMPDIR are named failures (D
   noStack(s1);
 
   const badTmp = spawnSync(process.execPath, ['tools/check.mjs', '--at', 'HEAD'],
-    { cwd: ROOT, encoding: 'utf8', timeout: 60000, env: { ...process.env, TMPDIR: '/nonexistent-xyz-qa4' } });
+    { cwd: ROOT, encoding: 'utf8', timeout: 120000, env: { ...process.env, TMPDIR: '/nonexistent-xyz-qa4' } });
   const s2 = out(badTmp);
   assert.notEqual(badTmp.status, 0, `bad TMPDIR exits non-zero:\n${s2.slice(0, 300)}`);
   assert.match(s2, /FAIL.*check: FAILED|check: FAILED/, `named FAIL summary:\n${s2.slice(0, 400)}`);
   noStack(s2);
+});
+
+// R-DEVX-13: check.mjs validates TMPDIR before any network call and bounds its origin/main fetch,
+// so a black-holed origin prints a clear message and continues with the last fetched main instead
+// of hanging (and a bad TMPDIR never waits on the network at all).
+test('tools QA4: check validates TMPDIR first and bounds a black-holed origin fetch (R-DEVX-13)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-qa4-fetch-'));
+  const sockets = new Set();
+  const blackHole = createServer(s => { sockets.add(s); s.on('close', () => sockets.delete(s)); });
+  await new Promise(res => blackHole.listen(0, '127.0.0.1', res));
+  const port = blackHole.address().port;
+  try {
+    const repo = join(dir, 'repo');
+    mkdirSync(join(repo, 'tools/works'), { recursive: true });
+    mkdirSync(join(repo, 'tests'), { recursive: true });
+    cpSync(join(ROOT, 'tools/check.mjs'), join(repo, 'tools/check.mjs'));
+    cpSync(join(ROOT, 'tools/git-env.mjs'), join(repo, 'tools/git-env.mjs'));
+    cpSync(join(ROOT, 'tools/worktree-admin.mjs'), join(repo, 'tools/worktree-admin.mjs'));
+    cpSync(join(ROOT, 'tools/works/personal.mjs'), join(repo, 'tools/works/personal.mjs'));
+    writeFileSync(join(repo, 'tools/works/room-ids.mjs'), 'process.exit(0);\n');
+    writeFileSync(join(repo, 'tools/works/door-audit.mjs'), '');
+    writeFileSync(join(repo, 'tools/works/foes-plan.mjs'), 'process.exit(0);\n');
+    writeFileSync(join(repo, 'tests/tiny.test.mjs'), 'import {test} from "node:test"; import assert from "node:assert"; test("tiny",()=>assert.equal(1,1));\n');
+    const git = (...a) => spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
+    git('init', '-q', '-b', 'work'); git('config', 'user.email', 'qa4@example.invalid'); git('config', 'user.name', 'QA4');
+    git('add', '-A'); git('commit', '-qm', 'tiny');
+    const base = git('rev-parse', 'HEAD').stdout.trim();
+    git('update-ref', 'refs/remotes/origin/main', base);
+    git('remote', 'add', 'origin', `http://127.0.0.1:${port}/black-hole.git`);
+
+    // Good TMPDIR: the fetch is attempted against the silent server, times out at 15 s, and check
+    // warns and still passes using the previously fetched origin/main.
+    const goodTmp = join(dir, 'tmp-good');
+    mkdirSync(goodTmp);
+    const t0 = Date.now();
+    const r = spawnSync(process.execPath, ['tools/check.mjs', '--at', 'HEAD'],
+      { cwd: repo, encoding: 'utf8', timeout: 120000, env: { ...process.env, TMPDIR: goodTmp } });
+    const elapsed = Date.now() - t0;
+    const s = out(r);
+    assert.equal(r.status, 0, `check proceeds with the last fetched origin/main:\n${s.slice(0, 1200)}`);
+    assert.match(s, /check: could not fetch main within 15 s, using the last one fetched/, `bounded fetch message:\n${s.slice(0, 800)}`);
+    assert.ok(elapsed < 45000, `bounded fetch finished in ${elapsed} ms`);
+    noStack(s);
+
+    // Bad TMPDIR: named failure at once, before touching the black-holed origin.
+    const t1 = Date.now();
+    const bad = spawnSync(process.execPath, ['tools/check.mjs', '--at', 'HEAD'],
+      { cwd: repo, encoding: 'utf8', timeout: 20000, env: { ...process.env, TMPDIR: '/nonexistent-xyz-qa4' } });
+    const badElapsed = Date.now() - t1;
+    const bs = out(bad);
+    assert.notEqual(bad.status, 0, `bad TMPDIR exits non-zero:\n${bs.slice(0, 400)}`);
+    assert.match(bs, /FAIL\s+check temporary directory/, `bad TMPDIR is named:\n${bs.slice(0, 400)}`);
+    assert.doesNotMatch(bs, /could not fetch main/, 'bad TMPDIR fails before the fetch');
+    assert.ok(badElapsed < 10000, `bad TMPDIR failed fast (${badElapsed} ms)`);
+    noStack(bs);
+  } finally {
+    for (const s of sockets) s.destroy();
+    await new Promise(res => blackHole.close(res));
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // D4-4: the trajectory cache key must cover every physics source the capture
@@ -286,21 +348,16 @@ test('tools QA4: dev server error cleaning strips the temp author-copy path (D4-
   const mapsPath = join(dir, 'js/works/room-maps.js');
   rmSync(mapsPath, { force: true });
   mkdirSync(mapsPath);
-  const port = await new Promise((res, rej) => {
-    const s = createServer(); s.once('error', rej);
-    s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
-  });
-  const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port) }, stdio: 'pipe' });
-  const req = (path, body) => new Promise((res, rej) => {
+  const { srv, port, up } = await startServe({ cwd: dir });
+  // R-ART-10: finite, load-tolerant dev-server waits (30 s requests, 400 readiness polls).
+  const HTTP_TIMEOUT_MS = 30000;
+  const req = (path, body, timeoutMs = HTTP_TIMEOUT_MS) => new Promise((res, rej) => {
     const q = request({ host: '127.0.0.1', port, path, method: body ? 'POST' : 'GET', headers: body ? { 'Content-Type': 'application/json' } : {} },
       r => { let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t })); });
+    q.setTimeout(timeoutMs, () => q.destroy(new Error(`request timed out: ${path}`)));
     q.on('error', rej); q.end(body || undefined);
   });
   try {
-    let up = false;
-    for (let i = 0; i < 80 && !up; i++) {
-      try { up = (await req('/__dev/ping')).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
-    }
     assert.ok(up, 'server starts');
     const r = await req('/__dev/custom', JSON.stringify({ data: { version: 1 }, check: false }));
     assert.notEqual(r.status, 200, `broken maps file refuses the save:\n${r.body.slice(0, 400)}`);

@@ -23,11 +23,14 @@ import { center, norm, rand } from '../../core/math.js';
 import { ART } from '../../core/art.js';
 import { play } from '../../core/audio.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
+import { playerOverlapsBox } from '../../entities/hitboxes.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { registerBoss } from './registry.js';
+import { fire, gold, milk } from '../../core/palette.js';
 import { ENV_OPTS } from '../../env/env.js';
+import { POSE_TUNING } from './pose-tuning.js';
 import {
-  arenaOf, wellInside, addPart, place, overlaps, burst, clang, spawnAdds, tendAdds, dropAdds,
+  arenaOf, wellInside, addPart, place, burst, clang, spawnAdds, tendAdds, dropAdds,
   clearEnemyShots, banner, drawBossBar,
 } from './counterweight.js';
 
@@ -41,8 +44,8 @@ export const AB = {
   // the saw: radius r (a jump clears it), drop time, roll speed, the stop in the wall (it shakes for
   // the last `warn` of it), the high arc home (phase 1) or the floor roll back and the lift (phase 2)
   halo: { tele: [0.85, 0.7], r: 13, drop: 0.25, speed: [165, 205], stick: [1.3, 0.8], warn: 0.5, arc: 0.9, lift: 0.3, after: 0.35 },
-  chime: { tele: [0.8, 0.65], n: [8, 10], speed: [120, 140], after: 0.5 },
-  censer: { tele: [0.65, 0.55], hot: 0.35, w: 50, h: 40, near: 44, hug: 0.6, after: 0.4 },
+  chime: { tele: [0.8, 0.65], n: [8, 10], speed: [120, 140], after: POSE_TUNING.abbess.chimeAfter },
+  censer: { tele: POSE_TUNING.abbess.censerTele, hot: POSE_TUNING.abbess.censerHot, w: 50, h: 40, near: 44, hug: 0.6, after: POSE_TUNING.abbess.censerAfter },
   // Attack order per phase (cycles forever). A censer also interrupts a rest or a drift.
   order: [['chime', 'drift', 'halo', 'drift', 'chime', 'halo'], ['halo', 'chime', 'drift', 'censer', 'chime', 'halo']],
   adds: [null, ['wk_salvager', 1]], // called in when the phase starts
@@ -68,7 +71,7 @@ function create(world, run, info) {
   const st = {
     name: 'abbess', info, A, active: false, defeated: false, phase: 1, hp: AB.hp, max: AB.hp,
     state: 'dormant', t: 0, time: 0, step: 0, iframe: 0, flash: 0, open: false, windowDmg: 0,
-    bx: A.kx, face: -1, hug: 0, deathT: 0, censer: 0, chimes: 0, saw: null, spin: 0,
+    bx: A.kx, face: -1, hug: 0, deathT: 0, censer: 0, chimes: 0, saw: null, spin: 0, castT: 0,
     log: [], hitsBy: {}, damage: 0,
   };
   st.body = addPart(world, 'ab_body', st.bx, bodyY(st), { boss: st });
@@ -143,6 +146,9 @@ function update(world, st, dt) {
   const A = st.A, p = world.player, pc = center(p);
   tendAdds(world, st);
   st.t += dt;
+  // The cast animation runs through the whole chime/censer attack (telegraph and strike) on its
+  // own clock, so frames 3..7 (halo thrown, bare-headed) actually play (ANIM-9).
+  if (st.state === 'chime' || st.state === 'censer_tele' || st.state === 'censer') st.castT += dt;
   st.iframe = Math.max(0, st.iframe - dt);
   st.flash = Math.max(0, st.flash - dt);
   if (st.state === 'dying' || st.state === 'dead') { updateDeath(world, st, dt); return; }
@@ -205,7 +211,7 @@ function update(world, st, dt) {
       break;
     // CHIME: the chest gear glows, then a ring of cogs flies out.
     case 'chime_tele':
-      if (st.t > AB.chime.tele[ph]) { fireChime(world, st); setState(st, 'chime'); }
+      if (st.t > AB.chime.tele[ph]) { fireChime(world, st); setState(st, 'chime'); st.castT = 0; }
       break;
     case 'chime':
       if (st.t > AB.chime.after) setState(st, 'rest');
@@ -230,7 +236,7 @@ function update(world, st, dt) {
   if (st.censer > 0) {
     st.censer = Math.max(0, st.censer - dt);
     const b = censerBox(st);
-    if (overlaps(p, b.x, b.y, b.w, b.h, 1) && world.damagePlayer) world.damagePlayer(1, st.bx, b.y + b.h / 2, 'ab_censer');
+    if (playerOverlapsBox(p, world, b.x, b.y, b.w, b.h, 1) && world.damagePlayer) world.damagePlayer(1, st.bx, b.y + b.h / 2, 'ab_censer');
   }
   // Cogs the player returned home in on her chest gear (they always connect once deflected).
   const h = heart(st);
@@ -308,7 +314,7 @@ function updateSaw(world, st, dt) {
   }
   // The saw hurts wherever it is.
   const p = world.player;
-  if (st.saw && overlaps(p, s.x - r + 2, s.y - r + 2, 2 * r - 4, 2 * r - 4, 0) && world.damagePlayer) world.damagePlayer(1, s.x, s.y, 'ab_saw');
+  if (st.saw && playerOverlapsBox(p, world, s.x - r + 2, s.y - r + 2, 2 * r - 4, 2 * r - 4, 0) && world.damagePlayer) world.damagePlayer(1, s.x, s.y, 'ab_saw');
 }
 
 function crown(world, st) {
@@ -339,6 +345,7 @@ function nextAttack(world, st) {
 function startCenser(world, st) {
   const ph = st.phase - 1;
   st.hug = 0;
+  st.castT = 0;
   play('enemyCharge', { boss: 'cw', kind: 'sweep', dur: AB.censer.tele[ph] });
   tele(st, 'censer', AB.censer.tele[ph]);
   setState(st, 'censer_tele');
@@ -382,18 +389,11 @@ function clampX(A, x, m = 34) { return Math.max(A.left + m, Math.min(A.right - m
 function faceTo(st, x) { if (Math.abs(x - st.bx) > 6) st.face = Math.sign(x - st.bx); }
 function syncBody(st) { place(st.body, st.bx, bodyY(st) + AB.body.h / 2); }
 
-// The art state for a frame: { pose, i } with pose one of the actor art's states.
-export function poseOf(st, t) {
-  const i = Math.floor(t * 8) & 7;
-  switch (st.state) {
-    case 'drift': return { pose: 'drift', i };
-    case 'halo_tele': case 'chime_tele': return { pose: 'toll', i: Math.floor(st.t * 12) & 7 };
-    case 'chime': case 'censer_tele': case 'censer': return { pose: 'cast', i: Math.min(2, Math.floor(st.t * 10)) };
-    case 'bare': return { pose: 'bare', i };
-    case 'dying': case 'dead': return { pose: 'spent', i: st.state === 'dead' ? 0 : i };
-    default: return { pose: 'hover', i };
-  }
-}
+// The art state for a frame: { pose, i } with pose one of the actor art's states. Every state
+// animates from its own state-local clock (st.t / st.castT), never world.t, so each pose starts on
+// its first frame (ANIM-1). The cast plays all 8 frames over the whole attack so its bare-headed
+// frames 3..7 are reachable (ANIM-9).
+export { abbessPoseOf as poseOf } from '../art/actors/boss-pose.js';
 
 // --- drawing (world space) ----------------------------------------------------------------------
 // Telegraphs under the body ('under'); the censer fire over it ('over'). Shared with the art.
@@ -450,9 +450,9 @@ export function renderFx(g, world, st, layer) {
     const b = censerBox(st), k = st.censer / AB.censer.hot;
     for (let x = 0; x < b.w; x += 3) {
       const hgt = b.h * (0.55 + 0.45 * Math.abs(Math.sin(x * 0.37 + t * 21))) * (0.6 + 0.4 * k);
-      g.fillStyle = x % 6 ? '#ff4c26' : '#ffca42';
+      g.fillStyle = x % 6 ? fire : gold;
       g.fillRect(Math.round(b.x + x), Math.round(A.floorY - hgt), 3, Math.round(hgt));
-      g.fillStyle = '#fffbd5';
+      g.fillStyle = milk;
       g.fillRect(Math.round(b.x + x + 1), Math.round(A.floorY - hgt * 0.4), 1, Math.round(hgt * 0.4));
     }
   }
@@ -464,14 +464,14 @@ function render(g, world, st) {
   const dead = st.state === 'dead';
   if (dead) g.globalAlpha = 0.55;
   const b = st.body;
-  g.fillStyle = st.flash > 0 ? '#fffbd5' : '#2b2848';
+  g.fillStyle = st.flash > 0 && !ENV_OPTS.reduceFlashes ? milk : '#2b2848';
   g.fillRect(Math.round(b.x), Math.round(b.y), b.w, b.h);
   g.fillStyle = '#e8e0d6';
   g.fillRect(Math.round(st.bx - 8), Math.round(b.y + 2), 16, 18);
   const h = heart(st);
   g.fillStyle = '#cc8a37';
   g.fillRect(Math.round(h.x - 4), Math.round(h.y - 4), 8, 8);
-  g.strokeStyle = '#ffca42';
+  g.strokeStyle = gold;
   if (!st.saw && !dead) { const hp = haloPos(st); g.beginPath(); g.arc(hp.x, hp.y, AB.halo.r, 0, Math.PI * 2); g.stroke(); }
   if (st.saw) { g.beginPath(); g.arc(st.saw.x, st.saw.y, AB.halo.r, 0, Math.PI * 2); g.stroke(); }
   g.globalAlpha = 1;

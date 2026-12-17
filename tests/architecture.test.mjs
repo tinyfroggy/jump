@@ -57,12 +57,45 @@ test('every sprite script in js/sprites/ is loaded by index.html', () => {
   assert.deepEqual(notLoaded, [], 'add a <script> tag for it in index.html, in dependency order');
 });
 
+// tests/support/harness.mjs is the Node simulation's copy of the classic sprite script list.
+// index.html scripts it does not load must be named here with a reason, so adding a sprite script
+// to one list (or removing one) fails until the other list is updated on purpose.
+const HARNESS_SKIPPED_SPRITES = new Map([
+  ['env-terrain.js', 'environment room art: the Node simulation does not draw rooms or environments'],
+  ['env-layers.js', 'environment room art: the Node simulation does not draw rooms or environments'],
+  ['env-arch.js', 'environment room art: the Node simulation does not draw rooms or environments'],
+  ['env-story.js', 'environment room art: the Node simulation does not draw rooms or environments'],
+  ['ui.js', 'title/menu/HUD sprites: not part of the js/game.js simulation'],
+]);
+
+test('harness sprite list matches index.html beyond the documented allow-list', () => {
+  const html = read('index.html');
+  const indexScripts = [...html.matchAll(/<script[^>]*\bsrc="js\/sprites\/([\w-]+\.js)"/g)].map(m => m[1]);
+  const harness = read('tests/support/harness.mjs');
+  const harnessScripts = [...harness.matchAll(/js\/sprites\/([\w-]+\.js)/g)].map(m => m[1]);
+  const index = new Set(indexScripts), loaded = new Set(harnessScripts);
+  const problems = [];
+  for (const [file, reason] of HARNESS_SKIPPED_SPRITES) {
+    if (!index.has(file)) problems.push(`allow-list names js/sprites/${file} (${reason}), but index.html does not load it`);
+    if (loaded.has(file)) problems.push(`tests/support/harness.mjs now loads js/sprites/${file}; remove it from HARNESS_SKIPPED_SPRITES`);
+  }
+  for (const file of indexScripts) {
+    if (!loaded.has(file) && !HARNESS_SKIPPED_SPRITES.has(file)) {
+      problems.push(`index.html loads js/sprites/${file} but tests/support/harness.mjs does not: load it there (in order) or add it to HARNESS_SKIPPED_SPRITES with a reason`);
+    }
+  }
+  for (const file of harnessScripts) {
+    if (!index.has(file)) problems.push(`tests/support/harness.mjs loads js/sprites/${file}, but index.html does not: add the <script> tag to index.html in dependency order`);
+  }
+  assert.deepEqual(problems, []);
+});
+
 // --- js/ ---------------------------------------------------------------------------------------
 
 const JS_TOP = ['README.md', 'abilities', 'chapter', 'config.js', 'core', 'entities', 'env', 'game.js', 'levels', 'main.js',
   'render', 'sprites', 'tuning.js', 'ui', 'weapons', 'works', 'world'];
 const WORKS_TOP = ['abilities', 'art', 'audio', 'b3', 'bosses', 'custom', 'custom-data.js', 'foes', 'lore.js',
-  'playdata', 'room-maps.js', 'rooms.js', 'run.js', 'save.js', 'view', 'world'];
+  'playdata', 'room-maps.js', 'rooms.js', 'run', 'run.js', 'save.js', 'view', 'world'];
 
 test('js/ holds only the folders listed in js/README.md', () => {
   assert.deepEqual(entries('js'), [...JS_TOP].sort(), 'a new top-level js/ folder needs a line in js/README.md and here');
@@ -71,6 +104,108 @@ test('js/ holds only the folders listed in js/README.md', () => {
 test('js/works/ holds only its folders and the files the editors and tools depend on', () => {
   assert.deepEqual(entries('js/works'), [...WORKS_TOP].sort(),
     'put a new Works file in the folder for its job (bosses, foes, abilities, world, view, custom, playdata)');
+});
+
+// One definition of the reserved B3 accents (js/works/b3/README.md) lives in
+// js/core/palette.js. Everything else imports them; a new const/let/var bound straight to one of
+// the five hex strings is a duplicate definition. Returns [{ name, hex }] found in `source`.
+const RESERVED_PALETTE_HEX = new Set(['#171931', '#ffca42', '#fffbd5', '#ff4c26', '#88fffa']);
+function reservedPaletteDefinitions(source) {
+  const tokens = [];
+  for (let i = 0; i < source.length;) {
+    const ch = source[i], next = source[i + 1];
+    if (/\s/.test(ch)) { i++; continue; }
+    if (ch === '/' && next === '/') { const e = source.indexOf('\n', i); i = e < 0 ? source.length : e + 1; continue; }
+    if (ch === '/' && next === '*') { const e = source.indexOf('*/', i + 2); i = e < 0 ? source.length : e + 2; continue; }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const quote = ch; let j = i + 1, value = '';
+      while (j < source.length) {
+        const c = source[j];
+        if (c === '\\') { value += source[j + 1]; j += 2; continue; }
+        if (c === quote) break;
+        value += c; j++;
+      }
+      tokens.push({ type: 'string', value });
+      i = j + 1; continue;
+    }
+    if (/[A-Za-z_$]/.test(ch)) {
+      let j = i + 1; while (j < source.length && /[\w$]/.test(source[j])) j++;
+      tokens.push({ type: 'word', value: source.slice(i, j) }); i = j; continue;
+    }
+    tokens.push({ type: 'punct', value: ch }); i++;
+  }
+  const found = [];
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i].type !== 'word' || !['const', 'let', 'var'].includes(tokens[i].value)) continue;
+    let j = i + 1;
+    while (j < tokens.length) {
+      if (tokens[j].type !== 'word' || !tokens[j + 1] || tokens[j + 1].value !== '=') break;
+      const name = tokens[j].value, val = tokens[j + 2];
+      if (!val || val.type !== 'string') break;
+      const hex = val.value.toLowerCase();
+      if (RESERVED_PALETTE_HEX.has(hex)) found.push({ name, hex: val.value });
+      j += 3;
+      if (tokens[j] && tokens[j].value === ',') { j++; continue; }
+      break;
+    }
+  }
+  return found;
+}
+
+test('palette: reserved B3 accents are only defined in js/core/palette.js', () => {
+  const palette = read('js/core/palette.js').toLowerCase();
+  for (const hex of RESERVED_PALETTE_HEX) assert.ok(palette.includes(`'${hex}'`), `js/core/palette.js defines ${hex}`);
+  const offenders = [];
+  for (const f of walk('js').filter(f => f.endsWith('.js') && f !== 'js/core/palette.js')) {
+    for (const hit of reservedPaletteDefinitions(read(f))) {
+      offenders.push(`${f}: ${hit.name} = '${hit.hex}' (import it from js/core/palette.js instead)`);
+    }
+  }
+  assert.deepEqual(offenders, []);
+});
+
+test('palette lint catches a planted duplicate constant definition', () => {
+  assert.deepEqual(reservedPaletteDefinitions("const INK = '#171931', ok = '#123456';"), [{ name: 'INK', hex: '#171931' }]);
+  assert.deepEqual(reservedPaletteDefinitions("const ramp = ['#1a6a78', '#88fffa']; const label = 'good';"), []);
+});
+
+test('extra foes live one per file and extra.js is a thin registry', () => {
+  const EXTRA_FOES = ['hanged', 'flayer', 'crier', 'cantor', 'veil', 'hound', 'mimic',
+    'censer', 'spindle', 'reaver', 'moth', 'kiln', 'lantern'];
+  const registry = read('js/works/foes/extra.js');
+  const imports = [...registry.matchAll(/^import '\.\/([a-z0-9-]+)\.js';$/gm)].map(m => m[1]);
+  assert.deepEqual(imports, EXTRA_FOES, 'extra.js imports every extra foe in stable one-per-line order');
+  for (const stem of EXTRA_FOES) {
+    const file = `js/works/foes/${stem}.js`;
+    assert.ok(existsSync(join(ROOT, file)), `${file} exists`);
+    const src = read(file);
+    assert.match(src, new RegExp(`registerEnemyKind\\('wk_${stem}'`), `${file} registers wk_${stem}`);
+    assert.match(src, /\.\.\.look\('wk_/, `${file} draws through the shared look() helper`);
+  }
+  assert.match(registry, /export function extraHurts\(e\)/, 'extra.js keeps the shared contact rule');
+  assert.match(registry, /export \{ EXTRA \};/, 'extra.js still exports EXTRA for its callers');
+});
+
+test('no hand-written js module is over the line ceiling', () => {
+  // DEVX-13: big modules are hard to read and edit. Keep every hand-written js/ file at or below
+  // this ceiling (currently just above the largest remaining module, js/works/run.js). The
+  // ceiling may only go down; split a file into focused modules instead of raising it.
+  const CEILING = 1200;
+  const allow = new Set([
+    // Classic sprite scripts: loaded by index.html in order, data-heavy and not modules (js/README.md).
+    ...entries('js/sprites').map(f => `js/sprites/${f}`),
+    // Generated by tools/works/author-works.mjs from js/works/custom-data.js: never hand-edited.
+    'js/works/room-maps.js',
+    // Editor-written data (js/works/custom/custom.js): saved by the editors, never hand-edited.
+    'js/works/custom-data.js',
+  ]);
+  const tooLong = [];
+  for (const f of walk('js').filter(f => f.endsWith('.js') && !allow.has(f))) {
+    const src = read(f);
+    const lines = src.endsWith('\n') ? src.split('\n').length - 1 : src.split('\n').length;
+    if (lines > CEILING) tooLong.push(`${f}: ${lines} lines (over ${CEILING}; split it into focused modules)`);
+  }
+  assert.deepEqual(tooLong, []);
 });
 
 test('the engine imports from js/works only in the places listed in js/README.md', () => {

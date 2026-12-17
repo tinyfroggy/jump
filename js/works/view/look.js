@@ -13,13 +13,17 @@
 // (js/works/art/actors.js) draw everything B3 does not.
 import { ART, makeCanvas } from '../../core/art.js';
 import { ENV_OPTS } from '../../env/env.js';
+import { onSimStep } from '../../core/step-hooks.js';
+import { trackHero, heroState, resetHeroTrack } from '../../entities/hero-state.js';
+export { trackHero, heroState };
 import * as B3 from '../b3/b3.js';
 import { ROOM_ART } from '../art/rooms/index.js';
+import { DOOR_TABLE } from '../rooms.js';
 import { richGrid, gridSignature, gridSnapshot, gridDirtyCells } from '../art/grid.js';
 import { HERO, FOES, BOSSES, PROPS, FRAMES, initActors } from '../art/actors.js';
 import '../art/actors/index.js';
 import { drawLayer, paintBlocks, reskinFrames, sceneryOf, heroRedrawn } from '../custom/art.js';
-import { makePlateCache, plateGet, plateSet, plateRemove, worksPlateBudget, PLATE_GLOBAL_BUDGET_BYTES, PLATE_PER_CACHE_BYTES } from '../art/plate-cache.js';
+import { makePlateCache, plateGet, plateSet, plateRemove, worksPlateBudget, PLATE_PER_CACHE_BYTES } from '../art/plate-cache.js';
 
 // Rooms drawn by an art module (B6 is the lab's B3 boss chamber, mirrored).
 export const SCENES = Object.fromEntries(Object.entries(ROOM_ART).filter(([, m]) => m));
@@ -67,7 +71,7 @@ function restore(saved) {
 export function worksLook(world, cam) {
   const on = !!(world && world.works);
   if (on && !LOOK.on) { B3.init(); initActors(); LOOK.saved = swapIn({ ...FRAMES, ...B3.art, ...reskinFrames() }); LOOK.on = true; }
-  else if (!on && LOOK.on) { restore(LOOK.saved); LOOK.saved = null; LOOK.on = false; LOOK.hero = null; }
+  else if (!on && LOOK.on) { restore(LOOK.saved); LOOK.saved = null; LOOK.on = false; LOOK.hero = null; resetHeroTrack(); }
   if (!on) return null;
   if (cam) B3.frame(cam);
   const scene = SCENES[world.works.roomId] || null;
@@ -235,41 +239,54 @@ export function drawSceneFront(g, world, cam, scene, frame = null) {
 // flags), so the warmed plates land under the same cache keys entry will use.
 let plateWarmer = null;
 export function registerPlateWarmer(fn) { plateWarmer = fn; }
-const warmedPlates = new Map(); // warm key -> Date.now() of the warm (dedupe window)
-const WARM_SKIP_MS = 60000;
-function warmKey(id) {
-  const o = ENV_OPTS;
-  return `${id}|${o.detail}|${o.parallax}|${o.highContrast ? 1 : 0}`;
-}
 export function warmScenePlates(world, id) {
   if (!plateWarmer || !SCENES[id]) return false;
-  const key = warmKey(id), at = warmedPlates.get(key);
-  if (at !== undefined && Date.now() - at < WARM_SKIP_MS) return true;
-  // Do not start a neighbour bake whose plates would push the shared budget over
-  // and evict the room the player is standing in.
-  if (worksPlateBudget.bytes > PLATE_GLOBAL_BUDGET_BYTES - 16 * 1024 * 1024) return false;
+  // No time-based dedupe: a warmed plate can be evicted by the shared byte budget before the
+  // player reaches that room, and calling the warmer again is a cheap cache hit when it is still
+  // there, while a skipped re-warm left the entry cold (NEW-perf-1).
   try { plateWarmer(world, id); } catch { return false; } // a failed warm must never break play
-  warmedPlates.set(key, Date.now());
   return true;
+}
+// Neighbour prefetch warms the direct exits. From a dead-end room (a side chapel or boss hall with
+// one door) it also warms the rooms one step further, so leaving the dead end for a room that is
+// two doors from it still finds plates baked. Direct exits of the current room stay the LRU-newest
+// plates; warming the whole radius-2/3 graph at once filled the 96 MiB budget and evicted rooms
+// that were about to be entered (NEW-perf-1).
+function nearbyRooms(startId, maxD) {
+  const out = [], seen = new Set([startId]);
+  let frontier = [startId];
+  for (let d = 1; d <= maxD && frontier.length; d++) {
+    const next = [];
+    for (const id of frontier) for (const e of DOOR_TABLE[id] || []) {
+      const to = e.to;
+      if (!to || seen.has(to)) continue;
+      seen.add(to); out.push(to); next.push(to);
+    }
+    frontier = next;
+  }
+  return out;
 }
 export function scheduleNeighbourWarm(world) {
   const run = world?.works;
   if (!run?.info || typeof requestIdleCallback !== 'function') return;
   const sourceId = run.roomId;
-  const neighbours = [...new Set(run.info.doors.map(d => d.to))].filter(id => SCENES[id] && id !== sourceId);
+  const exits = (DOOR_TABLE[sourceId] || []).length;
+  const neighbours = nearbyRooms(sourceId, exits <= 1 ? 2 : 1).filter(id => SCENES[id]);
   if (!neighbours.length) return;
+  let next = 0;
   const attempt = deadline => {
     if (!world.works || world.works.roomId !== sourceId) return; // the player moved on
-    for (const id of neighbours) {
-      if (!deadline.didTimeout && deadline.timeRemaining() <= 0) {
-        // No idle time this pass: try again later instead of dropping the warm
-        // (a busy frame reports ~0 ms remaining; the timeout still forces a pass
-        // within 2 s, and warmed neighbours are deduped on the retry).
+    // One room plate per idle pass (or more while idle time remains); a forced/timed-out pass
+    // bakes exactly one so a busy page still progresses without a long stall.
+    while (next < neighbours.length) {
+      if (!deadline.didTimeout && typeof deadline.timeRemaining === 'function' && deadline.timeRemaining() <= 0) {
         requestIdleCallback(attempt, { timeout: 2000 });
         return;
       }
-      warmScenePlates(world, id);
+      warmScenePlates(world, neighbours[next++]);
+      if (deadline.didTimeout) break;
     }
+    if (next < neighbours.length) requestIdleCallback(attempt, { timeout: 2000 });
   };
   requestIdleCallback(attempt, { timeout: 2000 });
 }
@@ -334,7 +351,9 @@ export function drawLookTrail(g, world) {
   return true;
 }
 // life: { deadT, bornT } seconds since this foe was last seen dying / coming back (Infinity when
-// not seen), remembered here per foe object, never on the foe. Hooks may ignore it.
+// not seen), remembered here per foe object, never on the foe. Hooks may ignore it. Stamped after
+// every simulation step (ANIM-3: trackLives below), so a death animation starts at the step the foe
+// died, not at the first frame that happened to draw it; drawing at the same world.t changes nothing.
 const LIFE = new WeakMap();
 function lifeOf(e, now) {
   let L = LIFE.get(e);
@@ -345,6 +364,11 @@ function lifeOf(e, now) {
   LIFE.set(e, L);
   return { deadT: now - L.diedAt, bornT: now - L.bornAt };
 }
+export function trackLives(world) {
+  const now = world.t || 0;
+  for (const e of world.enemies || []) lifeOf(e, now);
+}
+onSimStep(trackLives);
 export function drawLookFoe(g, e, world, kind) {
   if (!LOOK.on) return false;
   const f = B3.foes[kind] || FOES[kind], now = world.t || 0;
@@ -387,60 +411,4 @@ export function gridOf(level) {
   return { cols, rows, kind, solid: (c, r) => kind(c, r) === 'solid', id: level.def && level.def.id };
 }
 
-// The player's drawing state for the B3 hero: pose and how long it has lasted, plus the moments an
-// animator needs (take-off, landing, hurt, sword strike, hook pull). Kept here, not on the player.
-//   pose: 'idle'|'run'|'jump'|'fall'|'wall'|'dash'|'hook'
-//   x, bottom: feet centre (world px)   flip: facing left   t: seconds in this pose
-//   landT: seconds since the last landing (Infinity if none)   airT: seconds airborne
-//   launch, landing: { x, y, t } at the feet for 0.15 s after an upward take-off / a landing, else
-//     null; t is seconds since the transition. Launch x, y are the last observed grounded feet
-//     (the first airborne sample may already be well above the floor at low frame rates);
-//     landing x, y are the feet on the first grounded frame.
-//   speed: |vx|   vx, vy   hurt: 0..1 (fresh hit = 1)   slash: the sword slash or null
-//   aim: { x, y } unit   dead: the death fade is running
-export function heroState(world) {
-  const p = world.player, now = world.t || 0;
-  const vy = p.gravSign === -1 ? -p.vy : p.vy; // as the hero feels it (the Gravity Bell turns it over)
-  const sliding = !p.grounded && vy > 0 && (p.touchL || p.touchR) && Math.abs(p.vx) < 1;
-  let pose = 'idle';
-  if (sliding) pose = 'wall';
-  else if (p.ability && p.ability.kind === 'hookPull') pose = 'hook';
-  else if (p.ability && p.ability.pose) pose = 'dash';
-  else if (!p.grounded) pose = vy < 0 ? 'jump' : 'fall';
-  else if (Math.abs(p.vx) > 20) pose = 'run';
-  const level = world.level;
-  const roomId = (world.works && world.works.roomId) || (level && level.def && level.def.id) || null;
-  const feetX = p.x + p.w / 2, feetY = p.y + p.h;
-  let h = LOOK.hero;
-  if (!h || now < h.since || now < h.lastNow || h.level !== level || h.player !== p || h.roomId !== roomId) {
-    h = LOOK.hero = { pose, since: now, grounded: p.grounded, airAt: now,
-      launch: null, landing: null, groundFeet: null,
-      level, player: p, roomId, lastNow: now };
-  }
-  if (p.grounded && !h.grounded) {
-    h.landing = { x: feetX, y: feetY, at: now };
-  }
-  if (!p.grounded && h.grounded) {
-    h.airAt = now;
-    // At low frame rates the first airborne sample may already be far above the floor,
-    // so anchor the launch to the last observed grounded feet; its clock still starts now.
-    if (vy < 0 && h.groundFeet) h.launch = { x: h.groundFeet.x, y: h.groundFeet.y, at: now };
-  }
-  if (p.grounded) h.groundFeet = { x: feetX, y: feetY };
-  h.grounded = p.grounded;
-  h.lastNow = now;
-  if (pose !== h.pose) { h.pose = pose; h.since = now; }
-  const f = world.works && world.works.fade;
-  const launchT = h.launch ? now - h.launch.at : Infinity;
-  const landingT = h.landing ? now - h.landing.at : Infinity;
-  return {
-    pose, t: now - h.since, x: feetX, bottom: feetY, w: p.w, h: p.h,
-    flip: sliding ? !!p.touchL : p.facing < 0, facing: p.facing,
-    landT: landingT, airT: p.grounded ? 0 : now - h.airAt,
-    launch: launchT < 0.15 ? { x: h.launch.x, y: h.launch.y, t: launchT } : null,
-    landing: landingT < 0.15 ? { x: h.landing.x, y: h.landing.y, t: landingT } : null,
-    speed: Math.abs(p.vx), vx: p.vx, vy, grounded: !!p.grounded,
-    hurt: p.iframeT > 0 ? Math.min(1, p.iframeT) : 0, slash: (world.sword && world.sword.slash) || null,
-    aim: p.aim || { x: p.facing, y: 0 }, dead: !!(f && f.hide), anim: p.animT || 0, now,
-  };
-}
+

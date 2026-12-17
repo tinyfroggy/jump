@@ -1,10 +1,11 @@
 // The Censer Warden. A penitent reliquary knight swinging a brazier-thurible on a heavy chain.
-import { FOES } from '../actors.js';
-import { paint, put, box, cord, P } from '../astra/cast.js';
+import { registerActorPose } from '../../../entities/hitboxes.js';
+import { FOES, sheet, spriteSheet } from '../actors.js';
+import { paintPad, put, box, cord, P, ink } from '../astra/cast.js';
 import { ENV_OPTS } from '../../../env/env.js';
+import { anim, stateProgress } from './pose-clock.js';
 
-const ink = '#130e22',
-  iron = '#242e3e',
+const iron = '#242e3e',
   steel = '#3f5362',
   patina = '#688c82',
   glint = '#a6c7b1';
@@ -23,7 +24,7 @@ const clay = '#9a6353',
 
 const W = 104,
   H = 88,
-  X = 52;
+  X = 52, PAD = { top: 4 }, DH = H + PAD.top;
 const wave = [0, 1, 2, 1, 0, -1, -2, -1];
 const strideWave = [0, 2, 4, 2, 0, -2, -4, -2];
 
@@ -283,7 +284,7 @@ function censerFrame(state, i) {
     cenX = cx + 20 + wv * 2; cenY = 67 + Math.abs(wv);
   }
 
-  return paint(W, H, (b) => {
+  return paintPad(W, H, PAD, (b) => {
     yoke(b, cx - 2, bodyY - 6, hot, i);
     // Far arm holding the chain behind the body.
     arm(b, cx + 10, bodyY - 5, Math.round((cx + 10 + bhx) / 2) + 3, Math.round((bodyY - 5 + bhy) / 2) + 3, bhx, bhy, true);
@@ -305,10 +306,14 @@ export function censerSprite(state, i) {
   return cache.get(key);
 }
 
+// The wind-up hoists the censer over EXTRA.censer.windup and the swing sweeps over its swing time,
+// both from their first frame (pose-clock.js); stalking and swaying loop on animT.
+// The anim spec and pose picker live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor
+// imports (R-ART-ACTORS-11).
+import { CENSER_ANIM, censerPose } from '../../../entities/actor-poses.js';
+export { CENSER_ANIM, censerPose };
 FOES.wk_censer = (g, e) => {
-  const state = e.stunT > 0 || e.grabbed ? 'recover' : e.state;
-  const fps = state === 'swing' ? 24 : state === 'windup' ? 14 : state === 'watch' ? 6 : 11;
-  const i = ENV_OPTS.reduceMotion ? 0 : Math.floor(e.animT * fps) % 8;
+  const { state, frame: i } = censerPose(e);
   const cx = Math.round(e.x + e.w / 2),
     bottom = Math.round(e.y + e.h);
   put(g, censerSprite(state, i), cx, bottom, e.dir < 0);
@@ -318,13 +323,14 @@ FOES.wk_censer = (g, e) => {
   return true;
 };
 
+FOES.wk_censer.anim = CENSER_ANIM;
 // Keep the sweep-arc & twin-orb telegraph visible even over a custom editor reskin.
 FOES.wk_censer.warning = (g, e) => {
   if (e.state !== 'windup' || e.stunT > 0 || e.grabbed) return;
   const d = e.dir,
     cx = Math.round(e.x + e.w / 2),
     bottom = Math.round(e.y + e.h);
-  const k = ENV_OPTS.reduceMotion ? 0.5 : Math.min(1, e.t / 0.65);
+  const k = ENV_OPTS.reduceMotion ? 0.5 : stateProgress(e, CENSER_ANIM);
   // Sweeping danger-arc outline in front of the Warden.
   for (let j = 0; j < 5; j++) {
     const a = -1.15 + j * 0.42;
@@ -358,7 +364,7 @@ FOES.wk_censer.dead = (g, e, world, t, { deadT }) => {
   g.globalAlpha *= 1 - k * k;
   const drop = ENV_OPTS.reduceMotion ? 0 : Math.round(28 * k * k);
   g.beginPath();
-  g.rect(cx - X, bottom - H, W, H);
+  g.rect(cx - X, bottom - DH, W, DH);
   g.clip();
   put(g, img, cx, bottom + drop, e.dir < 0);
   for (let j = 0; j < 10; j++) {
@@ -369,3 +375,9 @@ FOES.wk_censer.dead = (g, e, world, t, { deadT }) => {
   g.restore();
   return true;
 };
+
+// The sprite sheet for the art tools (SHEETS in ../actors.js).
+sheet('wk_censer', { group: 'foe', file: import.meta.url, hook: 'wk_censer', ...spriteSheet(censerSprite, { watch: 8, stalk: 8, windup: 8, swing: 8, recover: 8 }) });
+
+// Combat hurtboxes read this same pose function (js/entities/hitboxes.js).
+registerActorPose('wk_censer', (e) => censerPose(e));
