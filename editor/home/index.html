@@ -17,8 +17,8 @@
         <div class="server-line" id="server" role="status">Checking the server…</div>
       </div>
       <div class="hello-actions">
-        <a class="primary big" href="../../" data-icon="play" title="The game in its own tab">Play the game</a>
-        <a class="big" id="playLast" href="../../?playtest=A1" data-icon="room" title="Play-test: all guns and the hook, your save game untouched">Play-test from A1</a>
+        <a class="primary big" href="../../" data-icon="play" title="The whole game in its own tab, from your save">Play the game</a>
+        <a class="big" id="playLast" href="../../?playtest=A1" data-icon="room" title="Play-test one room: starts with Everything (all guns and the Hook), your save game untouched. The Studio Play button (top right) also plays beside the editors">Play-test A1 (Everything)</a>
       </div>
     </section>
 
@@ -51,7 +51,7 @@
     <details class="guide">
       <summary>How it works</summary>
       <ol>
-        <li>Start the dev server with <code>npm start</code>, then open <code>http://127.0.0.1:8080/editor/</code>. Keep the terminal open: the editors save through it.</li>
+        <li>Start the editors without a terminal: double-click <code>START-EDITOR.bat</code> (Windows), <code>START-EDITOR.command</code> (macOS) or <code>START-EDITOR.sh</code> (Linux) next to the game files — or, in a terminal, run <code>npm start</code> in the project folder. Then open <code>http://127.0.0.1:8080/editor/</code>. Keep that window open: the editors save through it.</li>
         <li>Every editor saves by itself a few seconds after a change (<b>Ctrl+S</b> saves now). Saving writes <code>js/works/custom-data.js</code> and rebuilds the room maps with the same checks as the game build. If a check fails, nothing changes and the problem is listed.</li>
         <li><b>Play</b> (top right, or <b>P</b>) opens the room you are working on in the real game in its own tab, with all guns and the hook. A play-test never touches your save game.</li>
         <li><b>Ctrl+K</b> finds anything: a room by its id or name, a drawing, an enemy, or what you want to do ("new boss").</li>

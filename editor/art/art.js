@@ -16,6 +16,7 @@ import { ANIM_STATES, ANIM_LABEL, ANIM_TAG_COLORS, frameIn, fpsOf, MIN_MS, MAX_M
 document.head.append(h('style', { id: 'animTagColors' }, Object.entries(ANIM_TAG_COLORS).map(([s, c]) => `.t-${s} { --tag: ${c}; }`).join('\n')));
 import { createHistory } from './art-history.js';
 import { MAPS } from '../../js/works/room-maps.js';
+import { markBooted } from '../shared/embed.js'; // Studio presses (#new) wait for boot (BEG-1)
 import { FOE_GLYPH_POOL, foeTier, foeHpCap, foePlacement, deleteFoeWithErase, duplicateFoe } from '../shared/foe-core.js';
 
 const CHARS = L.CHARS;
@@ -560,12 +561,12 @@ function renderUse() {
   // Enemy or boss
   const mine = Object.entries(data.foes).filter(([, f]) => f.sprite === name);
   const free = [...FOE_GLYPH_POOL].filter(gl => !data.foes[gl]);
-  sec('skull', 'Enemy or boss', 'Placed in rooms with its glyph (Room editor › Your enemies). It moves and attacks like one of the game\'s enemies; you pick its name, health and size. Kind: Enemy (no bar), Mini-boss (bar), Boss (bar + fight plan).',
+  sec('skull', 'Enemy or boss', 'Placed in rooms with its paint key (Room editor › Your enemies). It moves and attacks like one of the game\'s enemies; you pick its name, health and size. Kind: Enemy (no bar), Mini-boss (bar), Boss (bar + fight plan).',
     ...mine.map(([gl, f]) => h('div', { class: 'row' }, h('span', {}, `${gl} · ${f.name}`), h('span', { class: 'hint' }, `${f.base}, ${f.hp} hp${f.size > 1 ? `, ${f.size}x big` : ''}${foeTier(f) === 'boss' ? ', boss' : foeTier(f) === 'mini' ? ', mini-boss' : ''}`), h('span', { class: 'grow' }),
       h('button', { onclick: () => editFoe(gl) }, 'Edit'),
-      h('button', { onclick: () => { const r = duplicateFoe(data.foes, gl); if (!r) return toast('All enemy glyphs are in use.'); data.foes[r.glyph] = r.foe; setDirty(true); renderUse(); renderList(); toast(`Copied as glyph ${r.glyph}.`); } }, 'Duplicate'),
+      h('button', { onclick: () => { const r = duplicateFoe(data.foes, gl); if (!r) return toast('All enemy paint keys are in use.'); data.foes[r.glyph] = r.foe; setDirty(true); renderUse(); renderList(); toast(`Copied with paint key ${r.glyph}.`); } }, 'Duplicate'),
       h('button', { class: 'danger', onclick: () => removeFoe(gl, f) }, 'Remove'))),
-    mine.length ? '' : free.length ? h('button', { class: 'primary', onclick: () => editFoe(free[0], true) }, 'Make it an enemy or boss') : h('div', { class: 'hint' }, `All ${FOE_GLYPH_POOL.length} enemy glyphs are in use.`));
+    mine.length ? '' : free.length ? h('button', { class: 'primary', onclick: () => editFoe(free[0], true) }, 'Make it an enemy or boss') : h('div', { class: 'hint' }, `All ${FOE_GLYPH_POOL.length} enemy paint keys are in use.`));
   // Block
   const blk = data.blocks[name];
   const baseSel = h('select', { onchange: e => { data.blocks[name].base = e.target.value; setDirty(true); } }, Object.entries(BLOCK_BASES).map(([b, label]) => h('option', { value: b, selected: blk && blk.base === b }, label)));
@@ -748,7 +749,7 @@ function renderAnim() {
   if (foeWrap) {
     if (uses.length > 1) {
       const selEl = h('select', { id: 'animFoe', title: 'Preview this drawing as this enemy: its size, body and behaviour words change', onchange: e => { animFoeGlyph = e.target.value; animStart = performance.now(); renderAnim(); } },
-        uses.map(([gl, f]) => h('option', { value: gl, selected: gl === (animFoeGlyph || uses[0][0]) }, `Preview as: enemy ${gl} · ${f.name || 'enemy'} · ${f.base}${f.boss ? ' · boss' : ''}`)));
+        uses.map(([gl, f]) => h('option', { value: gl, selected: gl === (animFoeGlyph || uses[0][0]) }, `Preview as: enemy ${gl} · ${f.name || 'enemy'} · ${f.base}${foeTier(f) === 'mini' ? ' · mini-boss' : foeTier(f) === 'boss' ? ' · boss' : ''}`)));
       foeWrap.replaceChildren(selEl);
     } else foeWrap.replaceChildren();
   }
@@ -1373,6 +1374,7 @@ async function boot() {
   select(want && hasSprite(want) ? want : Object.keys(data.sprites).sort()[0] || null);
   if (/herokit/.test(first)) openHeroKit();
   askedFor(first);
+  markBooted(); // #new is bound above: a queued Studio press may land now (BEG-1)
   // The Studio (or a link) asks for another drawing (#sprite=x) or the hero kit (#herokit).
   addEventListener('hashchange', () => {
     if (askedFor(location.hash)) return;

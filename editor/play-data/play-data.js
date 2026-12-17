@@ -5,6 +5,7 @@ import { MAPS } from '../../js/works/room-maps.js';
 import { $, h, toast } from '../shared/common.js';
 import { startIcons } from '../shared/icons.js';
 import { logKind, mergeGameLogs, splitSessions } from '../shared/play-data-logic.js';
+import { sampleGameLog, SAMPLE_NAME } from './sample-log.js'; // made-up example log (BEG-14)
 
 startIcons();
 const GAME_KEY = 'jump-mv:jump.works.analytics.v1', EDITOR_KEY = 'jump.editor.analytics.v1';
@@ -41,6 +42,7 @@ $('#mine').onclick = () => {
   if (!n) toast('Nothing logged in this browser yet.');
   show();
 };
+$('#sample').onclick = () => { add(SAMPLE_NAME, sampleGameLog()); show(); };
 $('#clear').onclick = () => { files = []; show(); };
 const drop = $('#drop');
 addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
@@ -260,7 +262,7 @@ function show() {
   const out = $('#out');
   $('#files').replaceChildren(...files.map(f => h('span', { class: 'chip' }, `${f.kind === 'game' ? '▶' : '✎'} ${f.name} · ${f.data.events.length} records`)));
   out.replaceChildren();
-  if (!files.length) return out.append(none('No data open yet.'));
+  if (!files.length) return out.append(none('No data open yet. Open a tester\'s files above, look at this browser\'s own logs, or press “See a sample” for a made-up example.'));
   const G = gameData();
   if (G) showGame(G, out);
   showEditor(out);

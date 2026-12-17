@@ -14,6 +14,7 @@ import { $, h, loadData, serverUp, lastRoom, frameCanvas, toast } from '../share
 import { startIcons, icon } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { createPlayDock } from './play-dock.js';
+import { PLAY_CHOICES, PLAY_WHERE, playTabUrl } from './play-options.js'; // one Play concept (BEG-16)
 
 const frames = new Map(); // page -> { el, ready, dirty, stale, hash, queue: [msg] }
 let current = null;       // the view shown
@@ -25,7 +26,7 @@ function frameFor(page, inner) {
   let f = frames.get(page);
   if (f) return f;
   const el = h('iframe', { class: 'page', src: pageUrl(page, inner), title: `${(viewForPage(page) || { label: page }).label} editor`, allow: 'fullscreen' });
-  f = { el, ready: false, dirty: false, stale: false, hash: inner || '', queue: [], page };
+  f = { el, ready: false, booted: false, dirty: false, stale: false, hash: inner || '', queue: [], page };
   frames.set(page, f);
   $('#frames').append(el);
   return f;
@@ -34,6 +35,29 @@ const pageOfCurrent = () => current && viewById(current).page;
 function send(f, msg) {
   if (!f.ready) { f.queue.push(msg); return; }
   f.el.contentWindow.postMessage(msg, location.origin);
+}
+
+// First-visit cards for the workspaces the Room tour does not cover (BEG-15): shown once per
+// view, dismissible, above the page (never over its controls). The Room editor keeps its own
+// guided tour (editor/rooms/tour.js); these are the 3-step equivalent for a first look around.
+const FIRST_VISIT = {
+  art: { key: 'jump-studio:first-art', text: 'First time in Art? Draw with the pencil, pick a colour on the left, and use Frames (bottom) to make it move. “New drawing” (top) starts blank — Save puts your drawing in the game.' },
+  hero: { key: 'jump-studio:first-hero', text: 'First time at the hero? Every pose of the player is on this page. Pick a pose, redraw it, and Save — the new look appears everywhere in the game.' },
+  enemies: { key: 'jump-studio:first-enemies', text: 'First time making an enemy? Pick its drawing, choose how it moves (the picture cards), set its name and toughness, then Save. Paint it into any room with its number key.' },
+  library: { key: 'jump-studio:first-library', text: 'First time in the Library? Everything in the game and everything you made is here. Pick a thing and the panel on the right says what it is, where it is used, and how to place it in your room.' },
+};
+function maybeFirstVisit(viewId) {
+  const bar = $('#firstVisit'), fv = FIRST_VISIT[viewId];
+  if (!fv) { bar.hidden = true; return; }
+  let seen = true;
+  try { seen = localStorage.getItem(fv.key) === 'done'; } catch { seen = true; }
+  if (seen) { bar.hidden = true; return; }
+  $('#firstVisitText').textContent = fv.text;
+  bar.hidden = false;
+  $('#firstVisitDismiss').onclick = () => {
+    try { localStorage.setItem(fv.key, 'done'); } catch { /* private window */ }
+    bar.hidden = true;
+  };
 }
 
 function showView(id, inner = '', { press = null, push = true } = {}) {
@@ -54,6 +78,7 @@ function showView(id, inner = '', { press = null, push = true } = {}) {
   current = v.id;
   lastViewOf[v.workspace] = v.id;
   renderChrome();
+  maybeFirstVisit(v.id);
   const hash = studioHash(v.id, want && want !== v.hash ? want : (f.page === v.page && !v.hash ? f.hash : ''));
   if (location.hash !== hash) history[push ? 'pushState' : 'replaceState'](null, '', hash);
   document.title = `${v.workspace === 'home' ? 'JUMP Studio' : `${titleOf(v)} · JUMP Studio`}`;
@@ -77,9 +102,12 @@ addEventListener('message', e => {
   const m = e.data || {};
   if (m.type === 'studio:hello') {
     f.ready = true; f.hash = m.hash || '';
+    // Queued go/press messages flush now; the page's own press queue (embed.js) holds a press
+    // until the page is booted, so it never lands on a handler-less button (BEG-1).
     for (const q of f.queue.splice(0)) send(f, q);
     if (f.page === pageOfCurrent()) { showLoading(false); syncAddress(f); }
   }
+  if (m.type === 'studio:ready') { f.booted = true; }
   if (m.type === 'studio:hash') {
     f.hash = m.hash || '';
     if (f.page === pageOfCurrent()) {
@@ -216,8 +244,8 @@ const KEYS = [
   ['Ctrl+K', 'Find anything: a room, a drawing, an enemy, an action'],
   ['Alt+1 … Alt+7', 'Home, Library, World, Art, Characters, Writing, Play data'],
   ['Ctrl+S', 'Save now (the editors also save by themselves a few seconds after a change)'],
-  ['P', 'Play: in the Room editor, plays this room over the map; in the Art editor, the room you last opened'],
-  ['Play button', 'The game beside the editors: change something, it saves, the game reloads. Drag its edge to resize'],
+  ['P', 'Play this room here in the Room editor (over the canvas); Shift+P plays it in a new tab'],
+  ['Play button', 'Choose where to play (beside the editors or a new tab), which room, and start with Everything or Sword only'],
   ['Ctrl+Z / Ctrl+Y', 'Undo / redo, in the Room and Art editors'],
   ['?', 'This list'],
 ];
@@ -240,14 +268,45 @@ async function dockRooms() {
   const mine = Object.entries(data.rooms || {}).filter(([id]) => !(id in shipped)).map(([id, r]) => [id, (r && r.name) || 'yours']);
   return [...Object.entries(shipped), ...mine];
 }
+// One Play concept (BEG-16): the Play button opens a small popover — Where (beside the
+// editors / in a new tab) · Which room · Start with (Everything / Sword only) — instead of
+// three different Play buttons meaning three different things. The Room editor's P key still
+// plays the room being painted over its canvas; the popover says so.
+let playBuilt = false;
+function buildPlayDialog() {
+  if (playBuilt) return;
+  playBuilt = true;
+  $('#playWhere').replaceChildren(...PLAY_WHERE.map(w => h('option', { value: w.id }, w.label)));
+  $('#playChoice').replaceChildren(...PLAY_CHOICES.map(c => h('option', { value: c.id }, c.label)));
+  $('#playGo').onclick = playFromDialog;
+  $('#playCancel').onclick = () => $('#playDlg').close();
+  $('#playCloseDock').onclick = () => { $('#playDlg').close(); if (dock) dock.close(); };
+}
 async function play() {
-  if (!dock) dock = createPlayDock({ host: $('#frames'), rooms: dockRooms });
-  if (dock.isOpen()) { dock.close(); return; }
+  buildPlayDialog();
   const room = (current === 'rooms' && roomOf(frames.get('rooms'))) || lastRoom() || 'A1';
-  await dock.open(room);
+  const sel = $('#playRoom');
+  sel.replaceChildren(...(await dockRooms().catch(() => [[room, '']])).map(([id, name]) =>
+    h('option', { value: id, selected: id === room }, name ? `${id} · ${name}` : id)));
+  $('#playCloseDock').hidden = !(dock && dock.isOpen());
+  $('#playDlg').showModal();
+}
+async function playFromDialog() {
+  const dlg = $('#playDlg');
+  const room = $('#playRoom').value || 'A1';
+  const choice = $('#playChoice').value || 'everything';
+  const where = $('#playWhere').value || 'beside';
+  dlg.close();
+  if (where === 'tab') {
+    window.open(playTabUrl(room, choice), 'jump-playtest');
+    etrack('studio_play', { room, where, choice });
+    return;
+  }
+  if (!dock) dock = createPlayDock({ host: $('#frames'), rooms: dockRooms });
+  await dock.open(room, { choice });
   const dirty = [...frames.values()].filter(f => f.dirty).map(f => (viewForPage(f.page) || {}).label);
   if (dirty.length) toast(`${dirty.join(', ')}: your latest change saves in a moment, and the game reloads then.`, 4000);
-  etrack('studio_play', { room });
+  etrack('studio_play', { room, where, choice });
 }
 
 addEventListener('keydown', e => {

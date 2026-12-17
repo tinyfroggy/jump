@@ -5,7 +5,7 @@ import { $, h, toast, loadData, serverUp, autoSaver, loadGameSprites, EMPTY } fr
 import { textsSaver, textsSavePlan } from '../shared/save-paths.js';
 import { startIcons } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
-import { collectTexts, searchTexts, spellHints, assessText, pendingEdits, KIND_LABEL, FONT_SIZE, SIGN_BOX } from './texts-core.js';
+import { collectTexts, searchTexts, spellHints, assessText, copyRoomOverride, pendingEdits, KIND_LABEL, FONT_SIZE, SIGN_BOX } from './texts-core.js';
 import { ROOMS, ROOM_ORDER } from '../../js/works/rooms.js';
 import { MAPS } from '../../js/works/room-maps.js';
 import { LORE, NPCS } from '../../js/works/lore.js';
@@ -168,10 +168,22 @@ function renderEditor() {
     out.push(h('textarea', { rows: 5, readonly: '' }, e.text));
   }
   if (!e.editable) {
-    out.push(h('div', { class: 'hint' },
-      e.kind === 'npc'
-        ? 'NPC lines come with the game and cannot be changed here. You can still read them, search them, and go to the room to meet them.'
-        : 'This room ships with the game, so its words are read-only here. To change them: repaint the room in the Room editor and Save once, then come back — its signs and plates can be edited here.'));
+    if (e.kind === 'npc') {
+      out.push(h('div', { class: 'hint' }, 'NPC lines come with the game and cannot be changed here. You can still read them, search them, and go to the room to meet them.'));
+    } else {
+      // BEG-12: the copy is made right here — no leaving to repaint the room first. The
+      // override pins this room's own map + words (what a repaint would save); the shipped
+      // room is untouched until the user edits and saves.
+      out.push(h('div', { class: 'hint' }, `This room ships with the game, so its words are read-only here. Make your own copy of this room's words — the game's room stays exactly as shipped, and yours becomes editable here.`));
+      out.push(h('div', { class: 'row' }, h('button', { class: 'primary', 'data-icon': 'copy', title: 'Copy this room\'s map and words into your work, ready to edit (the shipped room is not changed)', onclick: () => {
+        const r = copyRoomOverride(data, e.room, { shippedMaps: MAPS, shippedMeta });
+        if (!r.created) { toast('This room already has your own copy.'); return; }
+        data = r.data;
+        recollect();
+        renderList(); renderEditor(); drawPreview();
+        toast(`Your own copy of ${e.room}'s words is ready to edit. Change the words and press Save — the game's room is untouched.`, 5000);
+      } }, 'Make my own copy of these words')));
+    }
   }
   const links = [h('a', { href: `../rooms/#room=${e.room}&tile=${e.col},${e.row}`, target: '_blank', 'data-icon': 'room', title: 'Open this room in the Room editor, centred on this tile' }, 'Go to the room')];
   if (edits.has(e.key)) links.push(h('button', { onclick: () => { edits.delete(e.key); setDirty(edits.size > 0); renderList(); renderEditor(); drawPreview(); } }, 'Undo my change'));

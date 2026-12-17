@@ -11,8 +11,10 @@
 //
 // Editing therefore only ever writes params, in the sections the Room editor already saves:
 // rooms (your new rooms) and overrides (shipped rooms you already repainted). A shipped room
-// with no override stays read-only: making one from here would pin its whole map into
-// custom-data.js just to change some words.
+// with no override stays read-only until the user clicks "Make my own copy of these words"
+// (BEG-12): copyRoomOverride then pins its map into overrides — the same thing repainting the
+// room saves — because a params-only override fails the author tool's map check. The shipped
+// room itself is never touched; the copy is editable in the same sitting.
 
 const clone = o => (o === undefined ? undefined : JSON.parse(JSON.stringify(o)));
 
@@ -245,6 +247,24 @@ export function searchTexts(entries, query) {
   if (!q) return entries.slice();
   return entries.filter(e =>
     [e.text, e.padText, e.room, e.roomName, e.label, e.speaker, KIND_LABEL[e.kind]].some(v => String(v ?? '').toLowerCase().includes(q)));
+}
+
+// --- make a shipped room's writing your own (BEG-12) -------------------------------------------------
+// A shipped room stays read-only until the user opts in: copyRoomOverride copies the shipped
+// map and params into overrides[room] — exactly the shape repainting the room in the Room
+// editor saves (a params-only override would fail the author tool's map check), so the copy
+// is immediately saveable and the shipped room itself is untouched. Returns a copy of the
+// data (input untouched) and whether an override was made: false when the room is already
+// the user's, already overridden, or has no shipped map to copy.
+export function copyRoomOverride(data, room, { shippedMaps = {}, shippedMeta = {} } = {}) {
+  const out = clone(data) || {};
+  out.rooms = out.rooms || {};
+  out.overrides = out.overrides || {};
+  if (out.rooms[room] || out.overrides[room]) return { data: out, created: false };
+  const map = shippedMaps && shippedMaps[room];
+  if (!Array.isArray(map) || !map.length) return { data: out, created: false };
+  out.overrides[room] = { map: clone(map), params: clone((shippedMeta[room] && shippedMeta[room].params) || {}) };
+  return { data: out, created: true };
 }
 
 // Which of a Texts save's edits are still pending afterwards (PER-2): the edits sent with the

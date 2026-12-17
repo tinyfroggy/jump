@@ -5,6 +5,7 @@
 // to make it wider or narrower; the width is remembered.
 
 import { h, toast } from '../shared/common.js';
+import { playChoiceLabel } from './play-options.js'; // one gear vocabulary everywhere (BEG-16)
 
 // --- pure (tests/editor/studio.test.mjs) ----------------------------------------------------------
 // The game's address from the Studio (editor/index.html): the room to start in, embed=1 (its back
@@ -29,8 +30,8 @@ export function createPlayDock({ host, rooms }) {
   let room = 'A1', v = 0, openNow = false, reloadT = 0;
   const frame = h('iframe', { class: 'dock-frame', title: 'The game', allow: 'autoplay; gamepad; fullscreen', allowfullscreen: '' });
   const pick = h('select', { class: 'dock-room', title: 'The room the game starts in', 'aria-label': 'Start in room', onchange: () => { room = pick.value; load(); } });
-  const grant = h('select', { class: 'dock-grant', title: 'What the hero starts with', 'aria-label': 'Hero starts with', onchange: () => load() },
-    h('option', { value: 'everything' }, 'all gear'), h('option', { value: 'sword' }, 'sword only'));
+  const grant = h('select', { class: 'dock-grant', title: 'Start with: everything (all guns and the Hook) or sword only', 'aria-label': 'Start with', onchange: () => load() },
+    h('option', { value: 'everything' }, playChoiceLabel('everything')), h('option', { value: 'sword' }, playChoiceLabel('sword')));
   const grip = h('div', { class: 'dock-grip', title: 'Drag to make the game wider or narrower', role: 'separator', 'aria-orientation': 'vertical' });
   const panel = h('aside', { class: 'playdock', hidden: true, 'aria-label': 'Play the game' },
     grip,
@@ -71,8 +72,9 @@ export function createPlayDock({ host, rooms }) {
     frame.src = dockUrl(room, { v: ++v, grant: grantNow() });
     setTimeout(() => { try { frame.focus(); frame.contentWindow.focus(); } catch { /* loading */ } }, 300);
   }
-  async function open(at) {
+  async function open(at, { choice = null } = {}) {
     if (at) room = at;
+    if (choice === 'sword' || choice === 'everything') grant.value = choice; // the Play popover's "Start with"
     openNow = true;
     panel.hidden = false; host.classList.add('docked');
     setWidth(Number(localStorage.getItem(WIDTH_KEY)) || 560);

@@ -8,7 +8,9 @@ import { readRecent } from '../shared/recent.js';
 import { parseShareFile, downloadShareFile } from '../shared/share.js';
 import { planWorkAddition, saveWorkAddition } from '../shared/save-paths.js';
 import { conflictText } from '../shared/save-merge.js';
-import { openView } from '../shared/embed.js';
+import { openView, markBooted } from '../shared/embed.js'; // markBooted: Find presses (#shareWork…) wait for boot (BEG-1)
+import { roomLabel, enemySlotText } from '../shared/words.js'; // plain words first (BEG-6)
+import { FOE_GLYPH_POOL, foeTier } from '../shared/foe-core.js'; // the real paint-key pool + tiers (entities ADR-1)
 import { WORKSPACES } from '../studio/workspaces.js';
 
 // The big buttons: each opens its view and starts the thing (presses that page's button).
@@ -67,7 +69,7 @@ async function renderRecent() {
       const roomData = data && data.rooms[entry.id];
       const over = data && data.overrides[entry.id] && data.overrides[entry.id].map;
       const map = (roomData && roomData.map) || over || maps[entry.id];
-      label = entry.id + ((roomData && roomData.name) || (roomsMeta[entry.id] && roomsMeta[entry.id].name) ? ` · ${(roomData && roomData.name) || roomsMeta[entry.id].name}` : '');
+      label = roomLabel(entry.id, (roomData && roomData.name) || (roomsMeta[entry.id] && roomsMeta[entry.id].name) || '');
       pic = map ? tileCanvas(map) : document.createElement('canvas');
       if (!map) { pic.width = 60; pic.height = 34; }
     } else {
@@ -97,8 +99,8 @@ function renderStats(data) {
   const tiles = [
     { label: 'new rooms', value: n(data.rooms), sub: `${n(data.overrides)} shipped rooms changed`, view: 'rooms' },
     { label: 'drawings', value: n(data.sprites), sub: `${Object.values(data.sprites || {}).filter(s => s && s.tags).length} animated by state`, view: 'art' },
-    { label: 'enemies', value: foes.filter(f => f && !f.boss).length, sub: `of 9 slots, ${9 - n(data.foes)} free`, view: 'enemies' },
-    { label: 'bosses', value: foes.filter(f => f && f.boss).length, sub: `${foes.filter(f => f && f.boss && f.fight).length} with a fight plan`, view: 'bosses' },
+    { label: 'enemies', value: foes.filter(f => f && foeTier(f) === 'enemy').length, sub: enemySlotText(n(data.foes), FOE_GLYPH_POOL.length), view: 'enemies' },
+    { label: 'bosses', value: foes.filter(f => f && foeTier(f) !== 'enemy').length, sub: `${foes.filter(f => f && foeTier(f) === 'boss' && f.fight).length} with a fight plan`, view: 'bosses' },
     { label: 'hero poses', value: `${poses}/${HERO.length}`, sub: poses ? 'redrawn' : 'all the game\'s own', view: 'hero' },
     { label: 'blocks', value: n(data.blocks), sub: `${n(data.reskins)} game pictures replaced`, view: 'art' },
   ];
@@ -231,7 +233,7 @@ async function boot() {
   renderMake();
   renderPlaces();
   const room = lastRoom();
-  if (room) { $('#playLast').href = `../../?playtest=${encodeURIComponent(room)}`; $('#playLast').lastChild.textContent = `Play-test from ${room}`; }
+  if (room) { $('#playLast').href = `../../?playtest=${encodeURIComponent(room)}`; $('#playLast').lastChild.textContent = `Play-test ${room} (Everything)`; }
   $('#shareWork').onclick = shareMyWork;
   $('#openShared').onclick = openSharedMap;
   loadData().then(renderStats, () => $('#stats').replaceChildren(h('p', { class: 'hint' }, 'Your work shows here once the server is on.')));
@@ -240,5 +242,6 @@ async function boot() {
   $('#server').innerHTML = up
     ? '<span class="on">● Saving works: the server is on.</span>'
     : '<span class="off">● The server is off: start it with <code>npm start</code>, or nothing you make is saved.</span>';
+  markBooted(); // #shareWork/#openShared are bound above: a queued Find press may land now (BEG-1)
 }
 boot();

@@ -8,6 +8,8 @@ import { enemiesSaver, saveEnemiesEditor, saveCopiedDrawing, saveCopiedFoeAndDra
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { GAME_ENEMIES } from '../shared/game-things.js';
+import { markBooted } from '../shared/embed.js'; // Studio presses (#new) wait for boot (BEG-1)
+import { glyphKeyText } from '../shared/words.js'; // plain paint-key words (BEG-6)
 import { copyForEditing } from '../art/art-logic.js';
 import { foeDrawFrame } from '../../js/works/custom/art-anim.js';
 import { MAPS } from '../../js/works/room-maps.js';
@@ -145,7 +147,7 @@ function renderSettings() {
   const nameIn = h('input', { id: 'foeName', value: f.name, style: 'width:170px', title: 'Its name (a boss shows it on its health bar)' });
   nameIn.addEventListener('input', () => { commit({ name: nameIn.value }); renderList(); });
   nameIn.addEventListener('change', () => { nameIn.value = data.foes[glyph].name; });
-  const digitSel = h('select', { id: 'foeDigit', title: 'The glyph used to place it in rooms (digits 1-9 first, then spare letters)' },
+  const digitSel = h('select', { id: 'foeDigit', title: 'The key that paints this enemy in a room (digits 1-9 first, then spare letters)' },
     [...FOE_GLYPH_POOL].filter(d => d === glyph || !data.foes[d]).map(d => h('option', { value: d, selected: d === glyph }, d)));
   digitSel.addEventListener('change', () => moveDigit(digitSel.value));
   // Drawing picker: thumbnails of the user's drawings, each badged with its pixel size (ENT-11).
@@ -225,7 +227,7 @@ function renderSettings() {
     : h('div', { class: 'hint' }, 'Not placed in any room yet: paint it with the Room editor › Your enemies.');
   box.replaceChildren(
     h('div', { class: 'row' }, h('label', {}, 'Name'), nameIn, infoTip('A boss shows it on its health bar.')),
-    h('div', { class: 'row' }, h('label', {}, 'Number'), digitSel, infoTip('The glyph used to place it in rooms (1-9 are keys; later letters are clicked brushes). It cannot change while rooms use the old glyph.')),
+    h('div', { class: 'row' }, h('label', {}, 'Number'), digitSel, infoTip('The key that paints it in rooms (1-9 are keys; later letters are clicked brushes). It cannot change while rooms use the old key.')),
     placedLine,
     h('h2', { 'data-icon': 'crown' }, 'Enemy, mini-boss or boss'),
     tierBox,
@@ -246,7 +248,7 @@ function renderSettings() {
     h('div', { class: 'row' }, h('label', {}, 'Health'), hpIn, infoTip(`A sword hit does 1. As a ${f.tier === 'enemy' ? 'plain enemy' : f.tier}: 1 to ${cap} health.`)),
     h('div', { class: 'row' }, h('label', {}, 'Size'), sizeSel, h('label', { class: 'tog' }, airIn, 'Floats in air')),
     h('div', { class: 'row', style: 'margin-top:10px' },
-      h('button', { 'data-icon': 'copy', title: 'Make a copy with a new glyph (same drawing and fight)', onclick: () => duplicateEnemy(glyph) }, 'Duplicate'),
+      h('button', { 'data-icon': 'copy', title: 'Make a copy with a new paint key (same drawing and fight)', onclick: () => duplicateEnemy(glyph) }, 'Duplicate'),
       h('button', { class: 'danger', 'data-icon': 'trash', title: 'Remove this enemy from the game', onclick: deleteEnemy }, 'Delete this enemy')));
 }
 function moveDigit(next) {
@@ -259,16 +261,16 @@ function moveDigit(next) {
   }
   data.foes[next] = data.foes[glyph]; delete data.foes[glyph];
   glyph = next; setDirty(true); location.hash = `enemy=${glyph}`;
-  renderList(); renderSettings(); toast(`Its number is now ${glyph}. Place it in rooms with ${glyph}.`);
+  renderList(); renderSettings(); toast(`Its paint key is now ${glyph}. ${glyphKeyText(glyph)}.`);
 }
 function duplicateEnemy(from) {
   const r = duplicateFoe(data.foes, from);
-  if (!r) return toast(`All ${FOE_GLYPH_POOL.length} enemy glyphs are in use: delete one first.`);
+  if (!r) return toast(`All ${FOE_GLYPH_POOL.length} enemy paint keys are in use: delete one first.`);
   data.foes[r.glyph] = r.foe;
   etrack('duplicate_enemy', { from, digit: r.glyph });
   setDirty(true);
   select(r.glyph);
-  toast(`“${r.foe.name}” made as glyph ${r.glyph} — same drawing${r.foe.fight ? ' and fight plan' : ''}, ready to change.`);
+  toast(`“${r.foe.name}” made with paint key ${r.glyph} — same drawing${r.foe.fight ? ' and fight plan' : ''}, ready to change.`);
 }
 // Deleting (ENT-3): a placed foe's glyph must never be left painted in a room with no definition
 // (every save then fails). The only destructive path erases it from those rooms first, in the
@@ -322,7 +324,7 @@ function newEnemy() {
   etrack('new_enemy', { digit: d });
   setDirty(true);
   select(d);
-  toast(`Enemy ${d} made. Pick its drawing and how it moves, then watch it move in the middle. Paint it in rooms with glyph ${d}.`);
+  toast(`Enemy ${d} made. Pick its drawing and how it moves, then watch it move in the middle. Paint it in rooms — ${glyphKeyText(d)}.`);
 }
 // Your own enemy from one of the game's: a copy of its drawing, its behaviour's base, its health
 // and whether it floats. Drawing and foe save together in one save (ENT-16): the old split saved
@@ -516,7 +518,7 @@ function help() {
   const dlg = $('#dlg');
   dlg.replaceChildren(h('h3', {}, 'Enemy editor'),
     h('table', { class: 'help' }, rows.map(([a, b]) => h('tr', {}, h('td', {}, h('span', { class: 'kbd' }, a)), h('td', {}, b)))),
-    h('p', { class: 'hint', style: 'max-width:540px' }, 'Pick a drawing, pick how it moves as a picture card, then set its name, health, speed and damage. The preview in the middle uses the game’s own movement code, with the hero beside it (click the preview or use the arrow keys to move the hero). A boss fight plan runs here too. Save puts it into the game; place it in a room with the Room editor (Your enemies), using its glyph. Drawings are made in the Art editor. An enemy placed in a room cannot be deleted or renumbered here until you erase it there.'),
+    h('p', { class: 'hint', style: 'max-width:540px' }, 'Pick a drawing, pick how it moves as a picture card, then set its name, health, speed and damage. The preview in the middle uses the game’s own movement code, with the hero beside it (click the preview or use the arrow keys to move the hero). A boss fight plan runs here too. Save puts it into the game; place it in a room with the Room editor (Your enemies), using its paint key. Drawings are made in the Art editor. An enemy placed in a room cannot be deleted or renumbered here until you erase it there.'),
     h('div', { class: 'row' }, h('button', { onclick: () => dlg.close() }, 'Close')));
   dlg.showModal();
 }
@@ -563,6 +565,7 @@ async function boot() {
   glyph = first;
   renderList(); renderSettings(); spawnPreview();
   askedFor(location.hash);
+  markBooted(); // #new is bound above: a queued Studio press may land now (BEG-1)
   addEventListener('hashchange', () => {
     if (/copy=/.test(location.hash)) { askedFor(location.hash); return; }
     const w = wantGlyph();

@@ -56,9 +56,9 @@ export function createPlayPanel({ container, getRoom, getFrom, isDirty, saveNow,
     allow: 'autoplay; gamepad; fullscreen', allowfullscreen: '',
   });
   const title = h('span', { class: 'playTitle' }, 'Playing');
-  const grantSelect = h('select', { title: 'What the hero starts with in this play-test' },
-    h('option', { value: 'everything' }, 'everything'),
-    h('option', { value: 'sword' }, 'sword only'));
+  const grantSelect = h('select', { title: 'Start with: Everything (all guns and the Hook) or Sword only' },
+    h('option', { value: 'everything' }, 'Everything'),
+    h('option', { value: 'sword' }, 'Sword only'));
   const restartBtn = h('button', { title: 'Start this room again' }, 'Restart room');
   const tabBtn = h('button', { title: 'Open this play-test in a new browser tab instead (Shift+P in the editor)' }, 'Open in a new tab');
   const backBtn = h('button', { class: 'primary', title: 'Close the game and go back to editing. Inside the game: press Esc twice, quickly' }, 'Back to editing (Esc twice)');
