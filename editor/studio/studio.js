@@ -14,6 +14,7 @@ import { $, h, loadData, serverUp, lastRoom, frameCanvas, toast } from '../share
 import { startIcons, icon } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { createPlayDock } from './play-dock.js';
+import { PLAY_CHOICES, PLAY_WHERE, playTabUrl } from './play-options.js'; // one Play concept (BEG-16)
 
 const frames = new Map(); // page -> { el, ready, dirty, stale, hash, queue: [msg] }
 let current = null;       // the view shown
@@ -243,8 +244,8 @@ const KEYS = [
   ['Ctrl+K', 'Find anything: a room, a drawing, an enemy, an action'],
   ['Alt+1 … Alt+7', 'Home, Library, World, Art, Characters, Writing, Play data'],
   ['Ctrl+S', 'Save now (the editors also save by themselves a few seconds after a change)'],
-  ['P', 'Play: in the Room editor, plays this room over the map; in the Art editor, the room you last opened'],
-  ['Play button', 'The game beside the editors: change something, it saves, the game reloads. Drag its edge to resize'],
+  ['P', 'Play this room here in the Room editor (over the canvas); Shift+P plays it in a new tab'],
+  ['Play button', 'Choose where to play (beside the editors or a new tab), which room, and start with Everything or Sword only'],
   ['Ctrl+Z / Ctrl+Y', 'Undo / redo, in the Room and Art editors'],
   ['?', 'This list'],
 ];
@@ -267,14 +268,45 @@ async function dockRooms() {
   const mine = Object.entries(data.rooms || {}).filter(([id]) => !(id in shipped)).map(([id, r]) => [id, (r && r.name) || 'yours']);
   return [...Object.entries(shipped), ...mine];
 }
+// One Play concept (BEG-16): the Play button opens a small popover — Where (beside the
+// editors / in a new tab) · Which room · Start with (Everything / Sword only) — instead of
+// three different Play buttons meaning three different things. The Room editor's P key still
+// plays the room being painted over its canvas; the popover says so.
+let playBuilt = false;
+function buildPlayDialog() {
+  if (playBuilt) return;
+  playBuilt = true;
+  $('#playWhere').replaceChildren(...PLAY_WHERE.map(w => h('option', { value: w.id }, w.label)));
+  $('#playChoice').replaceChildren(...PLAY_CHOICES.map(c => h('option', { value: c.id }, c.label)));
+  $('#playGo').onclick = playFromDialog;
+  $('#playCancel').onclick = () => $('#playDlg').close();
+  $('#playCloseDock').onclick = () => { $('#playDlg').close(); if (dock) dock.close(); };
+}
 async function play() {
-  if (!dock) dock = createPlayDock({ host: $('#frames'), rooms: dockRooms });
-  if (dock.isOpen()) { dock.close(); return; }
+  buildPlayDialog();
   const room = (current === 'rooms' && roomOf(frames.get('rooms'))) || lastRoom() || 'A1';
-  await dock.open(room);
+  const sel = $('#playRoom');
+  sel.replaceChildren(...(await dockRooms().catch(() => [[room, '']])).map(([id, name]) =>
+    h('option', { value: id, selected: id === room }, name ? `${id} · ${name}` : id)));
+  $('#playCloseDock').hidden = !(dock && dock.isOpen());
+  $('#playDlg').showModal();
+}
+async function playFromDialog() {
+  const dlg = $('#playDlg');
+  const room = $('#playRoom').value || 'A1';
+  const choice = $('#playChoice').value || 'everything';
+  const where = $('#playWhere').value || 'beside';
+  dlg.close();
+  if (where === 'tab') {
+    window.open(playTabUrl(room, choice), 'jump-playtest');
+    etrack('studio_play', { room, where, choice });
+    return;
+  }
+  if (!dock) dock = createPlayDock({ host: $('#frames'), rooms: dockRooms });
+  await dock.open(room, { choice });
   const dirty = [...frames.values()].filter(f => f.dirty).map(f => (viewForPage(f.page) || {}).label);
   if (dirty.length) toast(`${dirty.join(', ')}: your latest change saves in a moment, and the game reloads then.`, 4000);
-  etrack('studio_play', { room });
+  etrack('studio_play', { room, where, choice });
 }
 
 addEventListener('keydown', e => {

@@ -232,7 +232,7 @@ async function boot() {
   renderMake();
   renderPlaces();
   const room = lastRoom();
-  if (room) { $('#playLast').href = `../../?playtest=${encodeURIComponent(room)}`; $('#playLast').lastChild.textContent = `Play-test from ${room}`; }
+  if (room) { $('#playLast').href = `../../?playtest=${encodeURIComponent(room)}`; $('#playLast').lastChild.textContent = `Play-test ${room} (Everything)`; }
   $('#shareWork').onclick = shareMyWork;
   $('#openShared').onclick = openSharedMap;
   loadData().then(renderStats, () => $('#stats').replaceChildren(h('p', { class: 'hint' }, 'Your work shows here once the server is on.')));

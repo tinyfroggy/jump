@@ -88,6 +88,10 @@ dialog.finder { width: min(680px, 94vw); padding: 0; margin-top: 11vh; overflow:
 .finder-foot .kbd { margin-right: 3px; }
 .finder-foot .grow { flex: 1; }
 dialog.keys { width: min(560px, 92vw); }
+dialog.playdlg { width: min(460px, 92vw); }
+dialog.playdlg .row { align-items: center; margin: 8px 0; }
+dialog.playdlg .row label { flex: none; width: 92px; color: var(--dim); }
+dialog.playdlg select { flex: 1; min-width: 0; }
 
 @media (max-width: 860px) {
   .topbar { grid-template-columns: minmax(0, 1fr) auto; }
