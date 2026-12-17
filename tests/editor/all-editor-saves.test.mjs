@@ -314,6 +314,8 @@ function fastSandbox() {
   assert.ok(serve.includes(needle), 'serve.mjs still has authorInCopy');
   serve = serve.replace(needle, `${needle} return { ok: true, out: '', errors: [], maps: check ? null : 'export const MAPS = {};\\nexport const DOOR_TABLE = {};\\n' };`);
   writeFileSync(join(dir, 'tools/serve.mjs'), serve);
+  mkdirSync(join(dir, 'tools/works'), { recursive: true });
+  cpSync(join(ROOT, 'tools/works/rename-log.mjs'), join(dir, 'tools/works/rename-log.mjs'));
   cpSync(join(ROOT, 'editor/shared/save-merge.js'), join(dir, 'editor/shared/save-merge.js'));
   writeFileSync(join(dir, 'js/works/custom-data.js'), dataFile(baseline()));
   writeFileSync(join(dir, 'js/works/room-maps.js'), 'export const MAPS = {};\nexport const DOOR_TABLE = {};\n');
