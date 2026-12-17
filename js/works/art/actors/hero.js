@@ -404,8 +404,10 @@ function warmHeroExtra(state, i) {
   // Only the ghost pose/armed combinations HERO.draw can request while h.pose is 'dash':
   // unarmed brace/dash (a dash without a slash) and armed brace/cut (a live slash). An armed
   // dash or unarmed cut can never be chosen (choose() picks brace/cut whenever h.slash exists),
-  // so they are not baked.
-  if (state === 'brace') for (const armed of [false, true]) heroSprite(state, i, 'ghost', armed);
+  // so they are not baked. choose() checks the hurt (and a hazard fade) before the slash, so a
+  // hit taken mid-dash, or a sword dash started during the i-frames, draws hit/recoil ghosts,
+  // with or without a live slash (R-ART-ACTORS-1, round 7).
+  if (state === 'brace' || state === 'hit' || state === 'recoil') for (const armed of [false, true]) heroSprite(state, i, 'ghost', armed);
   else if (state === 'dash') heroSprite(state, i, 'ghost', false);
   else if (state === 'cut') heroSprite(state, i, 'ghost', true);
   if (state === 'hit') for (const armed of [false, true]) heroSprite('hit', 0, 'flash', armed);

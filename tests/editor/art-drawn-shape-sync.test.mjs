@@ -427,7 +427,12 @@ const baseSt = (over = {}) => ({
 });
 const bossWorld = { t: 0, player: { x: 140, y: 140, w: 8, h: 14 }, level: null };
 
+// R-ART-ACTORS-2 (round 7): every boss sheet checked below is recorded, and the boss test then
+// requires every registered boss-group sheet to be in it, so a newly registered boss sheet cannot
+// pass unvisited.
+const checkedBossSheets = new Set();
 function checkBoss(label, kind, inputs, call) {
+  checkedBossSheets.add(kind);
   const sh = sheets[kind];
   assert.ok(sh && call, `${label}: sheet and drawing hook exist`);
   const visited = new Set();
@@ -603,7 +608,30 @@ test('every boss: the drawing hook blits the exact sheet frame its shapes select
       visited += seen.size; total += all.length;
     }
     assert.ok(visited >= 200, `visited ${visited} boss sheet frames of ${total}`);
+    const bossSheets = Object.entries(sheets).filter(([, sh]) => sh.group === 'boss').map(([id]) => id);
+    assert.ok(bossSheets.length >= 8, `boss sheets registered (${bossSheets.length})`);
+    assert.deepEqual(bossSheets.filter(id => !checkedBossSheets.has(id)), [], 'every registered boss sheet is checked frame by frame');
   } finally { Object.assign(ENV_OPTS, saved); }
+});
+
+// R-ART-ACTORS-2 (round 7): the guard covers foes (registry loop in the foe test), bosses
+// (registry assertion above) and the two hero sheets (the hero test). A new hero sheet or a new
+// sheet group must be added to a guard on purpose instead of passing unchecked.
+const GUARDED_GROUPS = { foe: 'every foe test', boss: 'every boss test', hero: 'hero test' };
+// Groups with no fitted shapes (no SHAPE_DATA entry, so nothing to keep in sync with the drawing).
+// The test below enforces that: giving one of these sheets shapes needs a guard first.
+const UNPAIRED_GROUPS = ['npc', 'prop', 'trap', 'shot'];
+test('drawn/shape sync guard covers every registered sheet group (R-ART-ACTORS-2, round 7)', () => {
+  const groups = [...new Set(Object.values(sheets).map(sh => sh.group))].sort();
+  assert.deepEqual(groups.filter(g => !GUARDED_GROUPS[g] && !UNPAIRED_GROUPS.includes(g)), [], 'every sheet group is guarded or listed as unpaired');
+  const heroSheets = Object.entries(sheets).filter(([, sh]) => sh.group === 'hero').map(([id]) => id).sort();
+  assert.deepEqual(heroSheets, ['hero', 'hero-armed'], 'the hero test checks exactly the registered hero sheets');
+  for (const [id, sh] of Object.entries(sheets)) {
+    if (!UNPAIRED_GROUPS.includes(sh.group)) continue;
+    for (const [st, n] of Object.entries(sh.states)) for (let i = 0; i < n; i++) {
+      assert.equal(sheetHurtBoxes(id, st, i).length, 0, `${sh.group} sheet ${id}.${st}[${i}] has fitted shapes: add it to a drawn/shape sync guard`);
+    }
+  }
 });
 
 // ---- hero -------------------------------------------------------------------------------------
