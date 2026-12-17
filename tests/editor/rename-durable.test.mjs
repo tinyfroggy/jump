@@ -405,3 +405,260 @@ test('R-GAMEPLAY-10 / R-ART-14: rename knowledge survives a server restart; chai
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// --- Round 6 rename-log history (rows 193-196): flatten chains, kill deleted targets, keep
+// the JUMP_WORK log beside my-work.json, and surface conflicting concurrent renames. -----------
+
+async function openSandbox(seed) {
+  const dirs = [fullSandbox(seed)];
+  let dir = dirs[0];
+  const port = await freePort();
+  const restoreWarn = quietHistoryWarn(), restoreFetch = routeFetch(port);
+  let srv = null, srvErr = '';
+  const readDisk = () => parseData(readFileSync(join(dir, 'js/works/custom-data.js'), 'utf8'));
+  const readLog = () => { try { return JSON.parse(readFileSync(join(dir, RENAME_LOG), 'utf8')); } catch { return null; } };
+  const reset = d => {
+    writeFileSync(join(dir, 'js/works/custom-data.js'), dataFile(d));
+    try { unlinkSync(join(dir, RENAME_LOG)); } catch { /* none yet */ }
+  };
+  const stop = async () => {
+    if (!srv) return;
+    const s = srv; srv = null;
+    if (s.exitCode === null) await new Promise(r => { s.once('exit', r); s.kill(); setTimeout(r, 1000); });
+  };
+  const start = async (extraEnv = {}) => {
+    srvErr = '';
+    srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port), ...extraEnv }, stdio: 'pipe' });
+    srv.stderr.on('data', d => srvErr += d);
+    let up = false;
+    for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
+      try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
+    }
+    assert.ok(up, `sandbox server starts${srvErr ? `: ${srvErr.slice(0, 300)}` : ''}`);
+  };
+  const fresh = async (d, extraEnv = {}) => { await stop(); reset(d); await start(extraEnv); };
+  const useDir = next => { dirs.push(next); dir = next; };
+  const post = body => httpReq(port, '/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const errors = r => (r.errors || []).filter(l => !/MODULE_TYPELESS|Reparsing|To eliminate|trace-warnings/.test(l)).join('; ');
+  await start();
+  return {
+    get dir() { return dir; }, port, readDisk, readLog, reset, stop, start, fresh, useDir, post, errors,
+    cleanup: async () => { await stop(); restoreFetch(); restoreWarn(); for (const d of dirs) rmSync(d, { recursive: true, force: true }); },
+  };
+}
+
+function assertAliasLogValid(log, d) {
+  assert.ok(log && typeof log === 'object', 'rename log exists and is an object');
+  for (const [label, names] of [['drawings', d.sprites || {}], ['blocks', d.blocks || {}]]) {
+    const map = log[label] || {};
+    for (const [old, to] of Object.entries(map)) {
+      assert.equal(Object.hasOwn(names, old), false, `${label} alias source ${old} must not be a current name`);
+      assert.equal(Object.hasOwn(names, to), true, `${label} alias ${old} -> ${to} must point at an existing name`);
+    }
+  }
+}
+
+function roomSaveHelpers(sb, seed) {
+  const disk = () => sb.readDisk();
+  const rename = async (oldName, newName) => {
+    const ed = prepareRename(disk(), oldName, newName);
+    const r = (await saveArtEditor(ed.saver, disk(), ed.renamed, ed.renamedBlocks)).r;
+    assert.equal(r.ok && r.saved, true, `rename ${oldName} -> ${newName} saves (${sb.errors(r)})`);
+    return r;
+  };
+  const staleRoomItem = async (artName, x) => {
+    const roomData = clone(seed), room = roomSaver(() => roomData);
+    roomData.scenery.A1.items.push(item(x, 4, artName));
+    const r = await saveRoomsEditor(room);
+    const d = sb.readDisk();
+    const it = r.ok ? (d.scenery.A1.items || []).find(i => i.x === x) : null;
+    return { r, art: it && it.art, d };
+  };
+  return { rename, staleRoomItem };
+}
+
+test('R-ART-16: mergeSections reports a superseded concurrent rename instead of dropping it silently', () => {
+  const oldArt = art('#aabbcc');
+  const base = {
+    sprites: { ren_a: oldArt }, foes: { 2: { name: 'Foe', base: 'crawler', hp: 4, sprite: 'ren_a' } },
+    blocks: {}, reskins: {}, scenery: {},
+  };
+  const latest = clone(base);
+  L.renameEditorDrawing(latest, 'ren_a', 'ren_b', {}, {}, new Set());
+  const ours = clone(base);
+  L.renameEditorDrawing(ours, 'ren_a', 'ren_c', {}, {}, new Set());
+  const merged = mergeSections(latest, ours, base, { renames: { ren_a: 'ren_c' } });
+  assert.ok(Array.isArray(merged.renameConflicts), 'merge result reports superseded renames');
+  assert.ok(merged.renameConflicts.some(c => c.section === 'sprites' && c.old === 'ren_a' && c.new === 'ren_c'),
+    `the conflicting rename ren_a -> ren_c is reported (got ${JSON.stringify(merged.renameConflicts)})`);
+});
+
+test('R-ROOMDATA-11: flattened rename history follows chains after an intermediate name is reused (second save and same save)', async () => {
+  const seed = seedData();
+  const sb = await openSandbox(seed);
+  try {
+    const { rename, staleRoomItem } = roomSaveHelpers(sb, seed);
+    // (a) chain A -> B -> C saved, then B is reused for a brand-new drawing.
+    await sb.fresh(seed);
+    await rename('ren_a', 'ren_b2');
+    await rename('ren_b2', 'ren_c');
+    let log = sb.readLog();
+    assert.equal(log?.drawings?.ren_a, 'ren_c', 'rename history is flattened to the live end after the chain');
+    assertAliasLogValid(log, sb.readDisk());
+    let d = sb.readDisk();
+    assert.equal(d.sprites.ren_c.palette.a, '#aabbcc', 'the renamed drawing lives at ren_c');
+    const nd = clone(d), sv = artSaver(() => nd);
+    nd.sprites.ren_b2 = art('#123456');
+    const rNew = (await saveArtEditor(sv, sb.readDisk(), {}, {})).r;
+    assert.equal(rNew.ok && rNew.saved, true, `reuse of intermediate name saves (${sb.errors(rNew)})`);
+    log = sb.readLog();
+    assert.equal(Object.hasOwn(log?.drawings || {}, 'ren_b2'), false, 'recreated intermediate name is not an alias source');
+    assert.equal(log?.drawings?.ren_a, 'ren_c', 'older alias still points at the live renamed drawing');
+    assertAliasLogValid(log, sb.readDisk());
+    let res = await staleRoomItem('ren_a', 20);
+    assert.equal(res.r.ok && res.r.saved, true, `stale save naming ren_a still saves (${sb.errors(res.r)})`);
+    assert.equal(res.art, 'ren_c', 'stale reference naming ren_a resolves to ren_c, not the new ren_b2');
+    d = sb.readDisk();
+    assert.equal(d.sprites.ren_b2.palette.a, '#123456', 'the new drawing under the reused name is untouched');
+    assert.equal(d.scenery.A1.tiles['4,4'], 'ren_c', 'stale block tile follows the renamed block');
+    assert.deepEqual(referenceProblems(d), []);
+
+    // (b) one save renames B -> C while recreating B with new pixels and a new foe using B.
+    await sb.fresh(seed);
+    await rename('ren_a', 'ren_b2');
+    const ed = prepareRename(sb.readDisk(), 'ren_b2', 'ren_c');
+    ed.data.sprites.ren_b2 = art('#abcdef');
+    ed.data.foes['3'] = { name: 'New Foe', base: 'crawler', hp: 3, sprite: 'ren_b2' };
+    const rSame = (await saveArtEditor(ed.saver, sb.readDisk(), ed.renamed, ed.renamedBlocks)).r;
+    assert.equal(rSame.ok && rSame.saved, true, `same-save rename+reuse saves (${sb.errors(rSame)})`);
+    d = sb.readDisk();
+    assert.equal(d.sprites.ren_c.palette.a, '#aabbcc', 'renamed drawing moved to ren_c');
+    assert.equal(d.sprites.ren_b2.palette.a, '#abcdef', 'recreated intermediate name is the new drawing');
+    assert.equal(d.foes['3'].sprite, 'ren_b2', 'new foe uses the recreated drawing');
+    log = sb.readLog();
+    assert.equal(log?.drawings?.ren_a, 'ren_c', 'older alias follows the same-save rename to ren_c');
+    assert.equal(Object.hasOwn(log?.drawings || {}, 'ren_b2'), false, 'recreated source is not kept as an alias');
+    assertAliasLogValid(log, d);
+    res = await staleRoomItem('ren_a', 24);
+    assert.equal(res.r.ok && res.r.saved, true, `stale save naming ren_a saves after same-save reuse (${sb.errors(res.r)})`);
+    assert.equal(res.art, 'ren_c', 'stale ren_a follows the chain to ren_c, not the recreated B');
+    await sb.stop(); await sb.start();
+    res = await staleRoomItem('ren_a', 26);
+    assert.equal(res.art, 'ren_c', 'flattened history survives a server restart');
+  } finally { await sb.cleanup(); }
+});
+
+test('R-ROOMDATA-12 / R-ART-18: deleting a renamed drawing kills its aliases; a later reuse never captures stale saves', async () => {
+  const seed = seedData();
+  const sb = await openSandbox(seed);
+  try {
+    const { rename, staleRoomItem } = roomSaveHelpers(sb, seed);
+    await rename('ren_a', 'ren_a2');
+    // Delete ren_a2 through a real merged save and rewire every reference to ren_b.
+    const d = sb.readDisk(), gone = clone(d);
+    delete gone.sprites.ren_a2;
+    for (const f of Object.values(gone.foes || {})) if (f && f.sprite === 'ren_a2') f.sprite = 'ren_b';
+    for (const sc of Object.values(gone.scenery || {})) for (const it of sc.items || []) if (it.art === 'ren_a2') it.art = 'ren_b';
+    for (const k of Object.keys(gone.reskins || {})) if (gone.reskins[k] === 'ren_a2') gone.reskins[k] = 'ren_b';
+    for (const b of Object.values(gone.blocks || {})) if (b && b.art === 'ren_a2') b.art = 'ren_b';
+    const rDel = await sb.post({ sections: gone, base: d });
+    assert.equal(rDel.status, 200, `delete save passes the gate (${rDel.body.slice(0, 200)})`);
+    let log = sb.readLog();
+    assert.equal(Object.hasOwn(log?.drawings || {}, 'ren_a'), false, 'deleted target removes the drawing alias');
+    assertAliasLogValid(log, sb.readDisk());
+    // A brand-new unrelated drawing reuses the freed target name.
+    const nd = clone(sb.readDisk()), sv = artSaver(() => nd);
+    nd.sprites.ren_a2 = art('#654321');
+    const rNew = (await saveArtEditor(sv, sb.readDisk(), {}, {})).r;
+    assert.equal(rNew.ok && rNew.saved, true, `recreated target name saves (${sb.errors(rNew)})`);
+    log = sb.readLog();
+    assert.equal(Object.hasOwn(log?.drawings || {}, 'ren_a'), false, 'deleted alias does not reactivate for the reused name');
+    assertAliasLogValid(log, sb.readDisk());
+    // Stale Room save naming the old name must be refused with a clear missing-drawing error.
+    const res = await staleRoomItem('ren_a', 22);
+    assert.equal(res.r.ok, false, 'stale Room reference to the deleted drawing is refused, not captured');
+    assert.match(sb.errors(res.r), /no drawing called 'ren_a'/, 'the error names the missing drawing');
+    // A stale Art pixel edit must not modify the unrelated drawing that reused the target name.
+    const bData = clone(seed), bSaver = artSaver(() => bData);
+    bData.sprites.ren_a.palette.a = '#ff0000';
+    const rEdit = (await saveArtEditor(bSaver, sb.readDisk(), {}, {})).r;
+    const d2 = sb.readDisk();
+    assert.equal(d2.sprites.ren_a2.palette.a, '#654321', 'unrelated recreated drawing keeps its own pixels');
+    assert.ok(!rEdit.ok || (rEdit.conflicts || []).some(c => c.section === 'sprites' && c.key === 'ren_a'),
+      `stale Art edit reports a conflict or is refused (${JSON.stringify({ ok: rEdit.ok, conflicts: rEdit.conflicts })})`);
+  } finally { await sb.cleanup(); }
+});
+
+test('R-ROOMDATA-13: in JUMP_WORK mode the rename log lives beside my-work.json and survives a fresh copy', async () => {
+  const seed = seedData();
+  const sb = await openSandbox(seed);
+  const work = mkdtempSync(join(tmpdir(), 'jump-rename-work-'));
+  try {
+    const { rename, staleRoomItem } = roomSaveHelpers(sb, seed);
+    await sb.stop(); sb.reset(seed); await sb.start({ JUMP_WORK: work });
+    await rename('ren_a', 'ren_a2');
+    assert.ok(existsSync(join(work, 'my-work.json')), 'my-work.json is written in JUMP_WORK');
+    assert.ok(existsSync(join(work, '.custom-data-renames.json')), 'rename log is written beside my-work.json');
+    const log = JSON.parse(readFileSync(join(work, '.custom-data-renames.json'), 'utf8'));
+    assert.equal(log.drawings.ren_a, 'ren_a2', 'work rename log has the drawing alias');
+    // Same copy restart keeps stale saves working.
+    await sb.stop(); await sb.start({ JUMP_WORK: work });
+    let res = await staleRoomItem('ren_a', 30);
+    assert.equal(res.r.ok && res.r.saved, true, `same-copy stale save saves (${sb.errors(res.r)})`);
+    assert.equal(res.art, 'ren_a2', 'same-copy restart follows the rename');
+    // A fresh copy started with the same JUMP_WORK restores the work AND the rename history.
+    await sb.stop();
+    const freshDir = fullSandbox(seed);
+    sb.useDir(freshDir);
+    await sb.start({ JUMP_WORK: work });
+    let d = sb.readDisk();
+    assert.ok(d.sprites.ren_a2 && !d.sprites.ren_a, 'fresh copy restores the renamed drawing from my-work.json');
+    res = await staleRoomItem('ren_a', 32);
+    assert.equal(res.r.ok && res.r.saved, true, `fresh-copy stale save saves (${sb.errors(res.r)})`);
+    assert.equal(res.art, 'ren_a2', 'fresh copy with the same JUMP_WORK follows the restored rename');
+    d = sb.readDisk();
+    assert.equal(d.scenery.A1.tiles['4,4'], 'ren_a2', 'fresh-copy stale block tile follows the restored rename');
+    assert.deepEqual(referenceProblems(d), []);
+  } finally { await sb.cleanup(); rmSync(work, { recursive: true, force: true }); }
+});
+
+test('R-ART-16: two concurrent conflicting renames of one drawing surface a conflict and never poison the log', async () => {
+  const seed = seedData();
+  const sb = await openSandbox(seed);
+  try {
+    const { staleRoomItem } = roomSaveHelpers(sb, seed);
+    const a = prepareRename(sb.readDisk(), 'ren_a', 'ren_a2');
+    const b = prepareRename(seed, 'ren_a', 'ren_a3');
+    const r1 = (await saveArtEditor(a.saver, sb.readDisk(), a.renamed, a.renamedBlocks)).r;
+    assert.equal(r1.ok && r1.saved, true, `first rename saves (${sb.errors(r1)})`);
+    const r2 = (await saveArtEditor(b.saver, sb.readDisk(), b.renamed, b.renamedBlocks)).r;
+    assert.equal(r2.ok, false, 'the conflicting second rename is refused, not silently dropped');
+    assert.equal(r2.saved, false, 'a refused conflicting rename saves nothing');
+    assert.match(sb.errors(r2), /ren_a.*renamed|ren_a.*no longer|another editor/i, `conflict message names the rename (${sb.errors(r2)})`);
+    assert.match(sb.errors(r2), /ren_a3/, 'conflict message names the requested new name');
+    let d = sb.readDisk();
+    assert.ok(d.sprites.ren_a2 && !d.sprites.ren_a3 && !d.sprites.ren_a, 'disk keeps the first rename only');
+    assert.equal(d.sprites.ren_a2.palette.a, '#aabbcc');
+    assert.deepEqual(referenceProblems(d), []);
+    const log = sb.readLog();
+    assert.equal(log?.drawings?.ren_a, 'ren_a2', 'log still points ren_a at the saved rename ren_a2');
+    assert.equal(Object.hasOwn(log?.drawings || {}, 'ren_a3'), false, 'log has no entry for the dropped rename');
+    assertAliasLogValid(log, d);
+    // A stale Room save after both renames still follows the real rename, and a stale pixel edit
+    // edits the renamed drawing without creating a duplicate.
+    let res = await staleRoomItem('ren_a', 20);
+    assert.equal(res.r.ok && res.r.saved, true, `stale Room save follows ren_a -> ren_a2 (${sb.errors(res.r)})`);
+    assert.equal(res.art, 'ren_a2');
+    const bData = clone(seed), bSaver = artSaver(() => bData);
+    bData.sprites.ren_a.palette.a = '#ff0000';
+    const rEdit = (await saveArtEditor(bSaver, sb.readDisk(), {}, {})).r;
+    assert.equal(rEdit.ok && rEdit.saved, true, `stale pixel edit saves (${sb.errors(rEdit)})`);
+    d = sb.readDisk();
+    assert.equal(d.sprites.ren_a2.palette.a, '#ff0000', 'stale edit lands on ren_a2');
+    assert.equal(Object.hasOwn(d.sprites, 'ren_a'), false, 'no duplicate ren_a drawing');
+    assert.equal(Object.hasOwn(d.sprites, 'ren_a3'), false, 'no phantom ren_a3 drawing');
+    await sb.stop(); await sb.start();
+    res = await staleRoomItem('ren_a', 22);
+    assert.equal(res.art, 'ren_a2', 'the valid alias survives a restart');
+  } finally { await sb.cleanup(); }
+});
