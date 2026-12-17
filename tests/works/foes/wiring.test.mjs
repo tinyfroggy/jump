@@ -41,7 +41,7 @@ const actorImportLine = lineOf(actorIndex, "import './");
 const foesFiles = walk('js/works/foes').filter(f => f.endsWith('.js'));
 const foesSource = new Map(foesFiles.map(f => [f, read(f)]));
 const rolesSource = read('js/works/foes/roles.js');
-const extraTuningSource = read('js/works/foes/extra-tuning.js');
+const extraTuningSource = read('js/chapter/extra-tuning.js');
 const commonSource = read('editor/shared/common.js');
 const customApplySource = read('tools/works/custom-apply.mjs');
 const authorWorksSource = read('tools/works/author-works.mjs');
@@ -115,7 +115,7 @@ for (const kind of [...kinds].sort()) {
   const extra = !has(BASE_OF, kind);
   if (extra) {
     if (!has(EXTRA, stem)) {
-      problems.push(`${kind}: tuning: add \`${stem}: { w, h, hp, ... }\` to EXTRA in js/works/foes/extra-tuning.js:${lineOf(extraTuningSource, 'export const EXTRA')}`);
+      problems.push(`${kind}: tuning: add \`${stem}: { w, h, hp, ... }\` to EXTRA in js/chapter/extra-tuning.js:${lineOf(extraTuningSource, 'export const EXTRA')}`);
     }
     const extraRe = new RegExp(`const EXTRA_KINDS = new Set\\(\\[[^\\]]*'${kind}'`);
     if (!extraRe.test(rolesSource)) {

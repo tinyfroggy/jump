@@ -11,11 +11,11 @@ When adding a new enemy `<stem>` with kind `wk_<stem>` and room glyph `<ch>` (pi
    - Register `FOES.wk_<stem> = (g, e, world, t) => { ... return true; }`.
    - Register `FOES.wk_<stem>.warning = (g, e) => { ... }` if it draws world-space telegraphs.
    - Register `FOES.wk_<stem>.dead = (g, e, world, t, { deadT }) => { ... return true; }`.
-   - Register its pose provider: `registerActorPose('wk_<stem>', (e, world) => ...)` from `js/entities/hitboxes.js`, sharing the same pose function the drawing calls (see `pose-clock.js`; bosses share `boss-pose.js`). Add `case 'wk_<stem>':` to `visualParts()` in `js/entities/hitboxes.js` with the sheet id and anchor/offset, then run `node tools/works/art/fit-hitboxes.mjs` to generate its `SHAPE_DATA`. Add an `ATTACK_RULES` entry in `js/entities/hitboxes.js` if it deals contact damage.
+   - Register its pose provider: `registerActorPose('wk_<stem>', (e, world) => ...)` from `js/entities/hitboxes.js`, sharing the same pose function the drawing calls (the shared clock/motion helpers live in `js/entities/actor-poses.js` / `js/entities/foe-motion.js`; bosses share `js/entities/boss-pose.js`). Add `case 'wk_<stem>':` to `visualParts()` in `js/entities/hitboxes.js` with the sheet id and anchor/offset, then run `node tools/works/art/fit-hitboxes.mjs` to generate its `SHAPE_DATA`. Add an `ATTACK_RULES` entry in `js/entities/hitboxes.js` if it deals contact damage.
    - Import `'./<stem>.js'` in `js/works/art/actors/index.js`.
 
 2. **Behavior & stats**: `js/works/foes/<stem>.js` (import it in order from the thin registry `js/works/foes/extra.js`)
-   - Add tuning block `EXTRA.<stem> = { w, h, ... }` to `js/works/foes/extra-tuning.js`.
+   - Add tuning block `EXTRA.<stem> = { w, h, ... }` to `js/chapter/extra-tuning.js` (the table that module exports; `js/works/foes/extra-tuning.js` is only a re-export shim).
    - If grounded, add `'wk_<stem>'` to `GROUNDED` in `js/works/foes/extra-common.js`.
    - If it has `.warning`, invoke `FOES.wk_<stem>?.warning?.(g, e)` inside `look()` in `js/works/foes/extra-common.js`.
    - Call `registerEnemyKind('wk_<stem>', { w, h, hp, anchored, respawn, init, update, ...look(...), onDeath })`.

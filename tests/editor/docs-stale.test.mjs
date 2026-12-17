@@ -75,3 +75,21 @@ test('docs: tools/README.md index and tear adoption proposal exist (DEVX-14, IMP
   assert.match(tear, /rule 5/);
   assert.doesNotMatch(tear, /\/home\/|@[a-z0-9.-]+\.[a-z]{2,}/i, 'no personal paths or emails in committed docs');
 });
+
+
+test('R-DEVX-11: enemy checklist, wiring test message and art README name the real tuning/pose modules', () => {
+  const wiring = read('.agents/skills/jump-enemy-art/references/wiring.md');
+  assert.match(wiring, /EXTRA\.<stem>[^\n]*js\/chapter\/extra-tuning\.js/);
+  assert.doesNotMatch(wiring, /js\/works\/foes\/extra-tuning\.js`\./);
+  assert.match(wiring, /js\/entities\/boss-pose\.js/);
+  const art = read('js/works/art/README.md');
+  assert.doesNotMatch(art, /`actors\/boss-pose\.js` register/);
+  assert.match(art, /`actors\/\*\.js` register pose selectors/);
+  assert.match(art, /entities\/boss-pose\.js/);
+  const wiringTest = read('tests/works/foes/wiring.test.mjs');
+  assert.match(wiringTest, /read\('js\/chapter\/extra-tuning\.js'\)/);
+  assert.match(wiringTest, /EXTRA in js\/chapter\/extra-tuning\.js/);
+  assert.doesNotMatch(wiringTest, /EXTRA in js\/works\/foes\/extra-tuning\.js/);
+  const table = read('js/chapter/extra-tuning.js');
+  assert.match(table, /export const EXTRA = \{/);
+});
