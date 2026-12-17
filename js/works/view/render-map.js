@@ -3,14 +3,14 @@ import { TILE, VIEW_W, VIEW_H } from '../../config.js';
 import { makeCanvas } from '../../core/art.js';
 import { setFont } from '../../ui/theme.js';
 import { wrapText } from '../../ui/text.js';
-import { plate, rule, glyph, footer, shadowText, UI } from '../../ui/chrome.js';
+import { plate, rule, glyph, shadowText, UI } from '../../ui/chrome.js';
 import { ink, gold, ice } from '../art/palette.js';
 import { isSolidChar } from '../../chapter/room-level.js';
 import { RECTS, CW, CH, DISTRICTS } from '../world/layout.js';
 import { ROOMS, WORLDS, worldIdOf, bossFlag } from '../rooms.js';
 import { parseRoom, objectives } from '../run.js';
 import { mapDies } from '../art/astra/ui/records.js';
-import { DISTRICT_TINT, MAP_ICON, SHORTCUT_FLAGS, UI_HITS, keyName, cellRuns, px, still, calm, cue, MAP_TINT, maskArt, enamel, footerHint, hint } from './render-kit.js';
+import { DISTRICT_TINT, MAP_ICON, SHORTCUT_FLAGS, UI_HITS, keyName, cellRuns, px, calm, cue, MAP_TINT, maskArt, enamel, footerHint, hint } from './render-kit.js';
 
 // --- map --------------------------------------------------------------------------------------------------
 // World extent in cells and tiles (1 map pixel = 1 tile).

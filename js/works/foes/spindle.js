@@ -7,7 +7,7 @@ import { registerEnemyKind } from '../../entities/enemy.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { steerAerial, claimAttackToken, releaseAttackToken, updatePerception, leadTarget, utilityContext, pickUtilityAction, recordUtilityAction } from '../../entities/ai.js';
 import { EXTRA } from './extra-tuning.js';
-import { burst, lineOfSight, look, hits, perch } from './extra-common.js';
+import { burst, lineOfSight, look, hits } from './extra-common.js';
 
 // --- the Spindle Weaver -------------------------------------------------------------------------
 // e.state (e.t = seconds in the state, e.aimX/Y = locked Silk Snare center, e.needles = 3 anchors):

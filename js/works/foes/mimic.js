@@ -5,7 +5,7 @@ import { play } from '../../core/audio.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { EXTRA } from './extra-tuning.js';
-import { burst, lineOfSight, look, hits } from './extra-common.js';
+import { burst, lineOfSight, look } from './extra-common.js';
 
 // --- the Ossuary Mimic --------------------------------------------------------------------------
 // e.state (e.t = seconds in the state, e.dir = 1 right / -1 left, e.high = the orb flies high; art reads exactly these):

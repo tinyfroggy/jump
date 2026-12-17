@@ -8,7 +8,7 @@ import { registerEnemyKind } from '../../entities/enemy.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { claimAttackToken, releaseAttackToken, updatePerception, utilityContext, pickUtilityAction, recordUtilityAction } from '../../entities/ai.js';
 import { EXTRA } from './extra-tuning.js';
-import { burst, lineOfSight, look, hits, hazardUnder, houndRoom, patrolStep } from './extra-common.js';
+import { burst, lineOfSight, look, hazardUnder, houndRoom, patrolStep } from './extra-common.js';
 
 // --- the Censer Warden --------------------------------------------------------------------------
 // e.state (e.t = seconds in the state, e.dir = 1 right / -1 left; art reads exactly these):

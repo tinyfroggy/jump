@@ -1,5 +1,5 @@
 // Moved unchanged from js/works/foes/extra.js.
-import { ink, fire } from '../../core/palette.js';
+import { fire } from '../../core/palette.js';
 import { center, norm, approach } from '../../core/math.js';
 import { play } from '../../core/audio.js';
 import { moveBody } from '../../world/physics.js';
@@ -7,7 +7,7 @@ import { registerEnemyKind } from '../../entities/enemy.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { steerAerial, claimAttackToken, releaseAttackToken, updatePerception, leadTarget, utilityContext, pickUtilityAction, recordUtilityAction } from '../../entities/ai.js';
 import { EXTRA } from './extra-tuning.js';
-import { burst, lineOfSight, look, hits, perch } from './extra-common.js';
+import { burst, lineOfSight, look, hits } from './extra-common.js';
 
 // --- the Ink Nautilus (District C — The Registry) -----------------------------------------------
 // e.state (e.t = seconds in the state, e.jets = 5 sweeping gravity-arcing Ink-Globule shots):

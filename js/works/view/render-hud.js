@@ -3,7 +3,7 @@ import { VIEW_W } from '../../config.js';
 import { ART, makeCanvas } from '../../core/art.js';
 import { FX } from '../../core/fx.js';
 import { setFont } from '../../ui/theme.js';
-import { plate, glyph, gu, UI, skin } from '../../ui/chrome.js';
+import { glyph, gu, UI, skin } from '../../ui/chrome.js';
 import { ink, gold, milk, fire, ice } from '../art/palette.js';
 import { chargeProgress } from '../../entities/player.js';
 import { cooldownFraction, isEmpty } from '../../weapons/arsenal.js';

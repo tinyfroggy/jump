@@ -1,5 +1,5 @@
 import { room } from '../astra/world.js';
-import { reed, wax, vein, iron } from '../astra/engraving.js';
+import { reed, wax, vein } from '../astra/engraving.js';
 import { gateMotion } from '../astra/registry789.js';
 import { sceneryOf } from '../../custom/art.js';
 

@@ -7,7 +7,7 @@ import { moveBody } from '../../world/physics.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
 import { startNavJump, stepNavLeap, claimAttackToken, releaseAttackToken, updatePerception, utilityContext, pickUtilityAction, recordUtilityAction } from '../../entities/ai.js';
 import { EXTRA } from './extra-tuning.js';
-import { burst, lineOfSight, look, hits, hazardUnder, houndRoom, patrolStep, navStepFor } from './extra-common.js';
+import { burst, lineOfSight, look, hazardUnder, houndRoom, patrolStep, navStepFor } from './extra-common.js';
 
 // --- the Bell Hound -----------------------------------------------------------------------------
 // e.state (e.t = seconds in the state, e.dir = 1 right / -1 left; art reads exactly these):
