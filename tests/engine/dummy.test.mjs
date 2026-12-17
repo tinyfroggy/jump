@@ -33,6 +33,18 @@ function sim() {
   return s;
 }
 
+// R-ANIM-13: a seeded Math.random for the machine-gun spread so the hit count is deterministic.
+function seededRandom(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ t >>> 15, t | 1);
+    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
 test('training dummies have the target capability; imps do not', () => {
   const s = sim();
   assert.ok(isTarget(ground(s)) && isTarget(hung(s)));
@@ -62,13 +74,19 @@ test('every firearm hits the ground dummy, which never moves or dies', () => {
 
 test('repeated machine-gun hits are all counted, damage accumulates, dummy stays put', () => {
   const s = sim(), d = ground(s), at = pos(d);
-  s.select('machinegun');
-  s.aimDeg(0);
-  s.input.hold('fire');
-  s.step(240);
-  s.input.release('fire');
-  s.step(30);
-  assert.ok(d.hits >= 20, `${d.hits} MG hits`); // spread makes some rounds miss a 10x13 box
+  const realRandom = Math.random;
+  Math.random = seededRandom(0x5eed); // R-ANIM-13: deterministic spread; the unseeded tail dipped below 20
+  try {
+    s.select('machinegun');
+    s.aimDeg(0);
+    s.input.hold('fire');
+    s.step(240);
+    s.input.release('fire');
+    s.step(30);
+  } finally { Math.random = realRandom; }
+  // Fixed seed, so the result never flakes (33 hits at this seed today). A floor rather than the
+  // exact count: other code drawing on Math.random during the burst may shift which rounds miss.
+  assert.ok(d.hits >= 25, `${d.hits} MG hits`);
   assert.ok(Math.abs(d.damageTaken - d.hits * MACHINEGUN.damage) < 1e-9);
   assert.equal(s.world.stats.targetDamage, d.damageTaken);
   assert.deepEqual(pos(d), at);

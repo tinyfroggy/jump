@@ -94,6 +94,8 @@ node tools/works/door-audit.mjs          # Works: every boss gate and shutter se
 node tools/works/room-ids.mjs            # no new room id is on main or added by an older open PR
 ```
 
+`tools/check.mjs` validates `TMPDIR` (creating its temp directory) before any network call, so a bad `TMPDIR` is a named failure at once instead of waiting on a fetch. Its optional `git fetch origin` for `origin/main` is bounded at 15 s: if the fetch times out or fails, check prints `check: could not fetch main … using the last one fetched` and continues with the previously fetched `origin/main` (if none was ever fetched, the "no generated or personal files" step fails by name). It never hangs on an unreachable origin.
+
 Browser checks run in headless Chromium. Set `PLAYWRIGHT_CORE=/path/to/node_modules/playwright-core` and start the game's server first:
 
 - **Works (`main`):** these use http://127.0.0.1:8080/ (`PORT=8080 node tools/serve.mjs`, same as `npm start`). Set `JUMP_URL` to use another address. `record.mjs` always needs ffmpeg for its `.webm` clip (first-time setup in `AGENTS.md` lists it; `--gif` adds a GIF written by the built-in encoder, so it still needs ffmpeg).

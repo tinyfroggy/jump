@@ -31,7 +31,47 @@ import { childEnv } from './git-env.mjs';
 const CHILD_ENV = childEnv(process.env);
 
 const opt = name => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
-const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+// Local git calls are fast; a finite timeout keeps a wedged repository from hanging forever.
+// The optional origin/main fetch gets a shorter bound (R-DEVX-13): an unreachable origin must
+// not block the check, it warns and continues with the last fetched origin/main.
+const GIT_TIMEOUT_MS = 30000;
+const FETCH_TIMEOUT_MS = 15000;
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: GIT_TIMEOUT_MS, killSignal: 'SIGKILL' }).trim();
+// A bounded origin/main fetch (R-DEVX-13). Run git in its own process group so a timeout kills
+// the network helper too (git remote helpers otherwise survive a kill of their parent).
+let activeFetchGroup = null;
+function killFetchGroup() {
+  const pid = activeFetchGroup;
+  activeFetchGroup = null;
+  if (pid == null) return;
+  try { process.kill(-pid, 'SIGKILL'); } catch { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }
+}
+function fetchMain() {
+  return new Promise(resolve => {
+    let child;
+    try {
+      child = spawn('git', ['fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main'], { detached: true, stdio: 'ignore', env: CHILD_ENV });
+    } catch { resolve({ ok: false, timedOut: false }); return; }
+    activeFetchGroup = child.pid ?? null;
+    let settled = false;
+    let timer;
+    const onSignal = sig => { killFetchGroup(); process.exit(sig === 'SIGINT' ? 130 : 143); };
+    const finish = result => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      process.removeListener('SIGINT', onSignal);
+      process.removeListener('SIGTERM', onSignal);
+      if (activeFetchGroup === child.pid) activeFetchGroup = null;
+      resolve(result);
+    };
+    timer = setTimeout(() => { killFetchGroup(); finish({ ok: false, timedOut: true }); }, FETCH_TIMEOUT_MS);
+    process.on('SIGINT', onSignal);
+    process.on('SIGTERM', onSignal);
+    child.on('error', () => finish({ ok: false, timedOut: false }));
+    child.on('close', code => finish({ ok: code === 0, timedOut: false }));
+  });
+}
 
 async function main() {
   // --flag=value reaches the spaced form (D5-14): expand the valued flags
@@ -48,6 +88,7 @@ async function main() {
   const onPipeError = () => {
     if (piping) return;
     piping = true;
+    try { killFetchGroup(); } catch { /* already gone */ }
     try { killRunningChild(); } catch { /* already gone */ }
     try { cleanupWorktree(); } catch { /* already gone */ }
     process.exit(1);
@@ -115,6 +156,19 @@ async function main() {
   let branch = opt('--branch');
   if (branch == null) { try { branch = git('branch', '--show-current'); } catch { branch = ''; } }
   const pr = opt('--pr');
+  const results = [];
+  const step = (name, ok, detail = '') => { results.push({ name, ok, detail }); console.log(`${ok ? 'ok  ' : 'FAIL'}  ${name}${detail ? ` - ${detail}` : ''}`); };
+
+  console.log(`check: ${sha.slice(0, 10)}${branch ? ` (${branch})` : ''}${pr ? `, PR #${pr}` : ''}`);
+  // Validate the temporary directory (and create the worktree path) before any network call
+  // (R-DEVX-13): a bad TMPDIR used to wait through the bounded or unbounded fetch first.
+  let dir;
+  try { dir = mkdtempSync(join(tmpdir(), 'jump-check-')); }
+  catch (e) {
+    console.log(`FAIL  check temporary directory - cannot create one in ${tmpdir()} (${String(e.message || e).split('\n')[0]})`);
+    console.log('check: FAILED (check temporary directory)');
+    process.exit(1);
+  }
   // A syntactically valid PR that gh can positively say does not exist is
   // named here, before the suite (D5-15). Any other gh failure (missing,
   // logged out, offline) falls through: the room-ids step names it later.
@@ -129,19 +183,11 @@ async function main() {
       }
     }
   }
-  const results = [];
-  const step = (name, ok, detail = '') => { results.push({ name, ok, detail }); console.log(`${ok ? 'ok  ' : 'FAIL'}  ${name}${detail ? ` - ${detail}` : ''}`); };
-
-  console.log(`check: ${sha.slice(0, 10)}${branch ? ` (${branch})` : ''}${pr ? `, PR #${pr}` : ''}`);
-  try { git('fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main'); } catch { console.log('check: could not fetch main, using the last one fetched'); }
-
-  let dir;
-  try { dir = mkdtempSync(join(tmpdir(), 'jump-check-')); }
-  catch (e) {
-    console.log(`FAIL  check temporary directory - cannot create one in ${tmpdir()} (${String(e.message || e).split('\n')[0]})`);
-    console.log('check: FAILED (check temporary directory)');
-    process.exit(1);
-  }
+  // The optional origin/main fetch is bounded (R-DEVX-13). On timeout or any other failure it
+  // warns and continues with the last fetched origin/main (see DEVELOPMENT.md › Test); a missing
+  // origin/main is then named by the personal-files step instead of hanging the check.
+  const fetched = await fetchMain();
+  if (!fetched.ok) console.log(`check: could not fetch main${fetched.timedOut ? ` within ${FETCH_TIMEOUT_MS / 1000} s` : ''}, using the last one fetched`);
   let child = null;
   let cleaned = false;
   const cleanup = () => {

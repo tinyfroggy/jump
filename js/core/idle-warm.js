@@ -4,8 +4,12 @@
 // and waiting 2 s again.
 export const FORCED_SLICE_MS = 8;
 
-// Budget in ms for one warm pass: an explicit budget wins; a timed-out (forced) idle deadline uses
-// the 8 ms slice; a normal idle deadline has no fixed budget and stops when timeRemaining runs out.
+// Budget in ms for one warm pass. An explicit budget always wins, for a timed-out (forced) idle
+// callback and a normal one alike: a normal idle callback can arrive with timeRemaining() === 0 and
+// still bakes up to that explicit budget. That is deliberate (R-PLAY-6: Chrome hands out tiny/zero
+// idle remainders, and every production caller passes a bounded 8 ms budget). Without an explicit
+// budget, a timed-out deadline uses the 8 ms slice and a normal idle deadline has no fixed budget
+// (Infinity), so warmSliceSpent stops when timeRemaining runs out.
 export function warmSliceBudget(deadline = null, budgetMs = Infinity) {
   return Number.isFinite(budgetMs) ? budgetMs : (deadline && deadline.didTimeout ? FORCED_SLICE_MS : Infinity);
 }
