@@ -17,6 +17,12 @@
 // in the live-part inventory): telegraphs, warnings, sparks, trails, beams, thrown hazards,
 // flames and steam (pure FX or separate hazards with their own collision).
 
+// Test-only deterministic work probe (never set by the game). It counts the boxes a geometry
+// build pushes and the raster cells/rows a shape build touches so a cost guard can bound the
+// per-query work deterministically instead of timing the wall clock under host load (R-ANIM-18).
+let workProbe = null;
+export function setLiveWorkProbe(probe) { workProbe = probe || null; }
+
 // ---- drawing / shape helpers -------------------------------------------------------------------
 export function pushBox(ops, color, x, y, w = 1, h = 1) {
   x = Math.round(x); y = Math.round(y);
@@ -25,6 +31,7 @@ export function pushBox(ops, color, x, y, w = 1, h = 1) {
   if (w < 0) { x += w; w = -w; }
   if (h < 0) { y += h; h = -h; }
   if (w <= 0 || h <= 0) return;
+  if (workProbe) workProbe.boxes++;
   ops.push({ x, y, w, h, color });
 }
 
@@ -94,11 +101,13 @@ export function liveShapeRects(parts, role = 'hurt') {
   const W = maxX - minX, H = maxY - minY;
   // Very large bespoke bounds (malformed custom coordinates) fall back to the interval walk.
   if (!Number.isFinite(W * H) || W * H > 4e6) return shapeRectsByRows(parts, role);
+  if (workProbe) workProbe.shapeCells += W * H;
   const mask = new Uint8Array(W * H);
   for (const part of parts) {
     if (role === 'hurt' ? !part.hurt : !part.attack) continue;
     for (const op of (part.shapeOps || part.ops)) {
       if (!(op.w > 0 && op.h > 0)) continue;
+      if (workProbe) { workProbe.shapeOps++; workProbe.shapeFill += op.w * op.h; }
       const ox = op.x - minX, y0 = op.y - minY;
       for (let y = 0; y < op.h; y++) mask.fill(1, (y0 + y) * W + ox, (y0 + y) * W + ox + op.w);
     }
@@ -106,6 +115,7 @@ export function liveShapeRects(parts, role = 'hurt') {
   const out = [];
   let prev = [];
   for (let ry = 0; ry < H; ry++) {
+    if (workProbe) workProbe.shapeRows++;
     const row = ry * W;
     let x = 0;
     const cur = [];
@@ -131,7 +141,9 @@ function shapeRectsByRows(parts, role) {
   for (const part of parts) {
     if (role === 'hurt' ? !part.hurt : !part.attack) continue;
     for (const op of (part.shapeOps || part.ops)) {
+      if (workProbe) { workProbe.shapeOps++; workProbe.shapeFill += op.w * op.h; }
       for (let y = op.y; y < op.y + op.h; y++) {
+        if (workProbe) workProbe.shapeRows++;
         let list = rows.get(y);
         if (!list) rows.set(y, list = []);
         list.push(op.x, op.x + op.w);
