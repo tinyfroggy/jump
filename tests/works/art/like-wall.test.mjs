@@ -135,10 +135,10 @@ test('BGL-5: the likeWall reference is sorted for rename and survives duplicate 
   assert.equal(dropped.scenery.A9.likeWall, undefined, 'dropping the like room removes the reference, not the room');
 
   const dup = structuredClone(data);
-  const r = duplicateRoomData(dup, 'A9', 'A10', { x: 40, y: 0 });
+  const r = duplicateRoomData(dup, 'A9', 'A99', { x: 40, y: 0 });
   assert.equal(r.ok, true, JSON.stringify(r));
-  assert.equal(dup.scenery.A10.likeWall, 'A2', 'duplicate carries the wall reference');
-  assert.equal(dup.scenery.A10.likeWallFit, 'cover');
+  assert.equal(dup.scenery.A99.likeWall, 'A2', 'duplicate carries the wall reference');
+  assert.equal(dup.scenery.A99.likeWallFit, 'cover');
 
   const grown = structuredClone(data);
   const rr = resizeRoom(grown, RECTS, 'A9', 2, 1);

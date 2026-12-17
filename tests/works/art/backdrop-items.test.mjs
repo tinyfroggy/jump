@@ -78,7 +78,7 @@ test('BGL-7: repeat spacing floors at 1px in the game, repeatY tiles down, stamp
     const ys = [...new Set(down.map(r => r[1]))].sort((a, b) => a - b);
     assert.ok(ys.length > 3 && ys.every((y, i) => i === 0 || y - ys[i - 1] === 25), `repeatY stamps every 25px down: ${ys.slice(0, 5)}`);
     const flood = drawnRects({ x: 0, y: 0, repeat: 1, repeatY: 1 }, 5760, 3264, { x: 100, y: 100 });
-    assert.ok(flood.length <= 8192, `one item never stamps more than the cap (got ${flood.length})`);
+    assert.ok(flood.length <= 32768, `one repeating item never stamps more than the screen cap (got ${flood.length})`);
   } finally {
     if (prevDoc === undefined) delete globalThis.document; else globalThis.document = prevDoc;
     CUSTOM.sprites = oldSprites; forgetArt(); Object.assign(ENV_OPTS, oldOpts);

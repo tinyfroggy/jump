@@ -2796,6 +2796,9 @@ async function cutPiece(d) {
   if (!r.ok) return showResult(r, '');
   etrack('cut', { w: b.w, h: b.h, from: $('#cutFrom').value });
   data.sprites = (r.sections && r.sections.sprites) || sprites; artCache.clear();
+  // V1-backdrops-3: this cut saved outside the room saver; adopt its generations for the
+  // drawings we now hold, or the next room save is refused for our own cut drawing.
+  if (saver && saver.adoptGens) saver.adoptGens(r);
   if (r.conflicts && r.conflicts.length) toast(conflictText(r.conflicts), 9000);
   setCutting(false); artPick = nm; renderArt(); draw();
   $('#msg').textContent = `Cut out "${nm}" (${b.w} x ${b.h}${colours > 62 ? `, ${colours} colours brought down to 62` : ''}). Click in the room to place it; it is also in the Art editor.`;
@@ -2914,6 +2917,7 @@ function renderArt() {
       infoTip('Cast shadows behind the platforms and walls in this room.')) : '',
     h('div', { class: 'row' }, h('label', { style: 'min-width:0' }, h('input', { type: 'checkbox', checked: !!sc.hideSky, onchange: e => setLook('hideSky', e.target.checked || undefined) }), ' my own sky colours')),
     sc.hideSky ? h('div', { class: 'row' }, h('label', {}, 'top'), col(0), h('label', { style: 'min-width:0' }, 'bottom'), col(1)) : '',
+    cur.id === 'B6' ? h('div', { class: 'hint' }, 'B6: the painted planes are its sky itself — custom colours above show only together with “hide the painted back wall” below (V1-backdrops-2).') : '',
     h('div', { class: 'row' }, h('label', { style: 'min-width:0' }, h('input', { type: 'checkbox', checked: !!sc.hideWall, onchange: e => setLook('hideWall', e.target.checked || undefined) }), ' hide the painted back wall'),
       infoTip('The tiles (rock, planks) always stay; this only changes the pictures behind them.')),
     h('div', { class: 'row', title: 'Show another shipped room’s painted back wall here, fitted to this room’s size. It is only a reference: that room’s own painting never changes, and removing this puts your own wall back.' },
@@ -3030,7 +3034,7 @@ function renderItemProps() {
     h('div', { class: 'row' }, h('label', {}, 'Layer'), h('select', { onchange: e => changeLayer(e.target.value) }, LAYERS.map(l => h('option', { value: l, selected: l === it.layer }, LAYER_NAME[l])))),
     !spec && h('div', { class: 'row', title: 'How the picture fills the room. Stretch and Cover (and Tile) keep filling it after any resize; As drawn keeps the size you place it at.' }, h('label', {}, 'Fit'), h('select', { onchange: e => change('fit', e.target.value === 'once' ? undefined : e.target.value) },
       FIT_LABELS.map(([v, label]) => h('option', { value: v, selected: v === fit }, label)))),
-    fitsRoom ? h('div', { class: 'hint' }, 'Fills the whole room — its place and size come from the fit, at any room size and every camera.') : num('x', fit === 'tile' ? 'tile from x' : 'x', 1, 0),
+    fitsRoom ? h('div', { class: 'hint' }, 'Fills the whole room at any size. At depth 1 or slower (0 to 1 in Depth below) it also covers the screen at every camera; closer-than-room pictures (above 1) can leave an edge showing at the entry camera.') : num('x', fit === 'tile' ? 'tile from x' : 'x', 1, 0),
     !fitsRoom && num('y', fit === 'tile' ? 'tile from y' : 'y', 1, 0),
     !spec && fit !== 'stretch' && num('scale', fit === 'cover' ? 'Size (zoom)' : 'Size', 0.5, 1, 0.25, 16, 'How many times bigger: 1 = as drawn, 2 = twice as big'),
     h('div', { class: 'row', title: 'How the picture moves when the camera moves: 0 stays put on the screen, 1 moves with the room' }, h('label', {}, 'Depth'), h('select', { onchange: e => change('depth', +e.target.value) },
@@ -3040,7 +3044,8 @@ function renderItemProps() {
     !spec && num('alpha', 'See-through', 0.1, 1, 0, 1, '1 = solid, 0.5 = half see-through, 0 = invisible'),
     fit === 'once' && num('repeat', 'Repeat sideways', 8, 0, 0, 4096, 'Repeat the picture sideways every this many pixels (0 = only once, at least 1). Good for skylines and fences.'),
     fit === 'once' && num('repeatY', 'Repeat down', 8, 0, 0, 4096, 'Repeat the picture downwards every this many pixels (0 = only once, at least 1).'),
-    stamps.capped ? h('div', { class: 'hint' }, `Very many copies in this room (over ${MAX_ITEM_STAMPS}) — the editor and game draw at most that many, top-left first. Raise the repeat or size so it stays smooth.`)
+    fit === 'cover' && (+it.scale || 1) < 1 ? h('div', { class: 'hint' }, 'Size is below 1, so the cover is zoomed out past the picture — the room’s edges can show beyond it. Size 1 fills the room.') : '',
+    stamps.capped ? h('div', { class: 'hint' }, `Very many copies in this room (over ${MAX_ITEM_STAMPS}) — this whole-room view draws at most that many, top-left first. The game draws every copy on screen, so only raise the repeat or size if the room feels slow.`)
       : stamps.count > 1 ? h('div', { class: 'hint' }, `≈ ${stamps.count} copies in this room.`) : '',
     !spec && num('fps', 'Animation', 1, Number(data.sprites[it.art]?.fps) > 0 ? Number(data.sprites[it.art].fps) : 6, 1, 30, 'Animation speed in frames a second'),
     h('div', { class: 'row' }, h('label', { style: 'min-width:0' }, h('input', { type: 'checkbox', checked: !!it.flip, onchange: e => change('flip', e.target.checked || undefined) }), ' mirrored')),

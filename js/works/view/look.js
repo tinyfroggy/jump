@@ -182,6 +182,11 @@ export function drawSceneBack(g, world, cam, scene, frame = null) {
   const ownScenery = sceneryOf(f.id);
   if (ownScenery?.hideSky && !scene.customSky) drawSky(g, ownScenery);
   if (!(ownScenery?.hideWall && !scene.customSky)) scene.back(g, f, stateOf(scene, f));
+  // V1-backdrops-2: with the wall hidden there is no shipped sky left to show — paint the
+  // same flat base the editor preview uses instead of leaving a black void for the dust
+  // hooks to streak over. (hideSky alone stays a no-op on B6: its opaque planes ARE its sky;
+  // the editor's look panel says so, and the preview matches.)
+  if (!scene.customSky && ownScenery?.hideWall) { g.fillStyle = '#14121f'; g.fillRect(0, 0, 480, 270); }
   // A borrowed wall on a scene that paints its own backdrop (B6): fitted over it, in the
   // wall's place. customSky scenes draw it inside their back() instead (astra/world.js).
   if (!scene.customSky) drawLikeWall(g, ownScenery, cam, f.level);

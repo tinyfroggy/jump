@@ -6,7 +6,7 @@
 // export / import the same data as JSON.
 
 import { recordSnapshot } from './history-store.js';
-import { adoptSavedDetailed, applyInPlace, conflictText } from './save-merge.js';
+import { adoptSavedDetailed, applyInPlace, conflictText, adoptHeldGens } from './save-merge.js';
 import { heroSource } from '../../js/core/art.js';
 
 export const EMPTY = () => ({ version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} });
@@ -213,9 +213,14 @@ export function sectionSaver(names, get) {
   // The generations of the data this base came from (null without the dev server's answer).
   let gens = loadedGens();
   const LABEL = { sprites: 'drawings', blocks: 'blocks' };
+  // Refresh generations from a save made outside this saver (the Room editor's cut-piece save,
+  // V1-backdrops-3): only names whose saved entry is exactly what this editor holds adopt their
+  // new generation, so the next save of ours is not refused for a drawing WE saved.
+  const adoptGens = r => { if (r && r.gens && typeof r.gens === 'object') gens = adoptHeldGens(gens, r.gens, get(), r.sections || {}); };
   return {
     get base() { return base; },
     get gens() { return gens; },
+    adoptGens,
     reset() { base = clone(pick(get())); gens = loadedGens(); },
     // An entry taken from newer saved data (loaded right before) carries that data's generation.
     took(section, key, value) {
@@ -241,6 +246,10 @@ export function sectionSaver(names, get) {
           // next base is what this save sent. Entries another editor added meanwhile stay
           // absent from both ours and base, so later merges keep them.
           base = clone({ ...sent, ...extra });
+          // Our own save moved the server's generations on (V1-backdrops-3): adopt the ones
+          // for entries we hold exactly as saved, or the NEXT save would be refused for a
+          // drawing this editor itself saved (the cut-piece sequence).
+          adoptGens(r);
         } else {
           const saved = pick(r.sections);
           // Entries changed while this save was in flight keep the person's version (PER-1,
