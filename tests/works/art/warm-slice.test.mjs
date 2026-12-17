@@ -4,8 +4,10 @@
 // bake within a real-time budget (several jobs), and the pump falls back to short timer slices.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as actors from '../../../js/works/art/actors.js';
 import * as warm from '../../../js/works/run/run-warm.js';
+import * as idle from '../../../js/core/idle-warm.js';
 
 const { SHEETS, initActors, sheet, warmSheetSlice, sheetWarmed } = actors;
 
@@ -38,6 +40,50 @@ test('R-PLAY-6: a forced (timed-out) idle slice advances several frame jobs with
       const before = jobs;
       warmSheetSlice(id, { didTimeout: true, timeRemaining: () => 0 });
       assert.ok(jobs - before >= 2, `forced default-budget slice baked ${jobs - before} more jobs`);
+    });
+  } finally { delete SHEETS[id]; }
+});
+
+test('NEW-r4-anim-b: warmSliceBudget explicit budget wins for a zero-remaining normal idle deadline', () => {
+  // The helper comment must describe the real behaviour (an explicit budget applies to every
+  // deadline, so a normal (!didTimeout) idle callback whose timeRemaining() is already 0 still
+  // bakes up to it), not the old "no fixed budget" claim.
+  const src = readFileSync(new URL('../../../js/core/idle-warm.js', import.meta.url), 'utf8');
+  const comment = src.slice(0, src.indexOf('export function warmSliceBudget'));
+  assert.match(comment, /explicit budget always wins/i, 'comment documents that an explicit budget always wins');
+  assert.match(comment, /normal idle callback.*timeRemaining\(\) === 0/i, 'comment documents the zero-remaining normal idle case');
+  assert.doesNotMatch(comment, /a normal idle deadline has no fixed budget and stops when timeRemaining runs out/, 'stale contradictory comment is gone');
+  assert.equal(idle.warmSliceBudget({ didTimeout: false, timeRemaining: () => 0 }, 8), 8);
+  assert.equal(idle.warmSliceBudget({ didTimeout: false, timeRemaining: () => 0 }, 5), 5);
+  assert.equal(idle.warmSliceBudget({ didTimeout: true, timeRemaining: () => 0 }, 5), 5);
+  // Without an explicit budget the default paths differ as documented.
+  assert.equal(idle.warmSliceBudget({ didTimeout: false, timeRemaining: () => 0 }), Infinity);
+  assert.equal(idle.warmSliceBudget({ didTimeout: true, timeRemaining: () => 0 }), idle.FORCED_SLICE_MS);
+  const now = performance.now();
+  assert.equal(idle.warmSliceSpent({ didTimeout: false, timeRemaining: () => 0 }, now, 8), false, 'explicit budget ignores timeRemaining=0');
+  assert.equal(idle.warmSliceSpent({ didTimeout: false, timeRemaining: () => 0 }, now - 9, 8), true, 'explicit budget is spent after 8 ms');
+  assert.equal(idle.warmSliceSpent({ didTimeout: false, timeRemaining: () => 0 }, now, Infinity), true, 'no budget uses timeRemaining');
+});
+
+test('NEW-r4-anim-b: a zero-remaining normal idle callback bakes up to the explicit 8 ms budget (fake clock)', () => {
+  initActors();
+  const id = '__warm_slice_zero_idle';
+  let jobs = 0;
+  let clock = null;
+  sheet(id, { group: 'foe', states: { walk: 12 }, frame: () => { jobs++; clock.tick(); return {}; } });
+  try {
+    withFakeClock(2, c => {
+      clock = c;
+      // Each job costs 2 ms of fake time: with an explicit 8 ms budget the zero-remaining normal
+      // idle callback advances several jobs (not just one).
+      const done = warmSheetSlice(id, { didTimeout: false, timeRemaining: () => 0 }, 8);
+      assert.equal(done, false, 'the sheet is not finished in one slice');
+      assert.ok(jobs >= 2 && jobs <= 6, `zero-remaining idle slice baked ${jobs} jobs within 8 ms`);
+      // Without an explicit budget the same deadline stops after one job (the default path).
+      const before = jobs;
+      const done2 = warmSheetSlice(id, { didTimeout: false, timeRemaining: () => 0 });
+      assert.equal(done2, false);
+      assert.equal(jobs - before, 1, 'no-budget idle deadline stops when timeRemaining is 0');
     });
   } finally { delete SHEETS[id]; }
 });
