@@ -101,8 +101,24 @@ test('js/ holds only the folders listed in js/README.md', () => {
   assert.deepEqual(entries('js'), [...JS_TOP].sort(), 'a new top-level js/ folder needs a line in js/README.md and here');
 });
 
+// Generated sidecars the dev server writes beside js/works/custom-data.js at runtime
+// (tools/serve.mjs): never committed (both names are in .gitignore, asserted below), and
+// allowed to exist here so a folder where a browser has saved does not fail the suite.
+// Anything else new in js/works/ still fails.
+const WORKS_SIDECARS = new Map([
+  ['.custom-data-renames.json', 'the dev server rename history for stale editor saves (tools/serve.mjs)'],
+  ['.custom-data-deletions.json', 'deletions recorded while the outside work copy was unwritable (tools/serve.mjs)'],
+]);
+
 test('js/works/ holds only its folders and the files the editors and tools depend on', () => {
-  assert.deepEqual(entries('js/works'), [...WORKS_TOP].sort(),
+  const problems = [];
+  for (const name of WORKS_SIDECARS.keys()) {
+    if (WORKS_TOP.includes(name)) problems.push(`sidecar ${name} is listed as a committed Works file; it is generated at runtime and must stay gitignored`);
+    if (!read('.gitignore').split('\n').includes(`js/works/${name}`)) problems.push(`sidecar ${name} is missing from .gitignore; a browser save in this folder must never be committable`);
+  }
+  const actual = entries('js/works').filter(f => !WORKS_SIDECARS.has(f));
+  assert.deepEqual(problems, []);
+  assert.deepEqual(actual, [...WORKS_TOP].sort(),
     'put a new Works file in the folder for its job (bosses, foes, abilities, world, view, custom, playdata)');
 });
 

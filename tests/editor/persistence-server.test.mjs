@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -61,6 +61,16 @@ test('PER-12/PER-7/PER-5/PER-6: duplicate keys refused, big save lands, restore 
     assert.equal(dup.status, 400, `duplicate-key save refused: ${dup.body.slice(0, 200)}`);
     assert.match(dup.json.errors.join('\n'), /repeated name|appears twice/);
     assert.equal(diskOf(dir).sprites.dup_one, undefined, 'nothing from the refused save landed');
+
+    // V1-PER-4: a duplicate ~60 levels deep (inside the shape gate's depth-100 allowance)
+    // is refused as a duplicate, not saved last-wins.
+    let deep = '{"dup":1,"dup":2}';
+    for (let i = 0; i < 60; i++) deep = `{"n":${deep}}`;
+    const deepBody = `{"sections":{"sprites":{"deep_one":{"palette":{".":null,"a":"#112233"},"frames":[["aa"]],"fps":6,"extra":${deep}}}},"base":{"sprites":{}},"check":false}`;
+    const deepRes = await post(port, deepBody, true);
+    assert.equal(deepRes.status, 400, `deep duplicate refused: ${deepRes.status} ${deepRes.body.slice(0, 300)}`);
+    assert.match((deepRes.json.errors || []).join('\n'), /appears twice|repeated/, 'the deep refusal names the duplicate');
+    assert.equal(diskOf(dir).sprites.deep_one, undefined, 'the deep duplicate save wrote nothing');
 
     // PER-7: a save over the old ~8 MiB body cap (this body is ~9 MB) now lands.
     const frames = Array.from({ length: 34 }, () => Array.from({ length: 512 }, () => 'a'.repeat(512)));
@@ -140,22 +150,37 @@ test('PER-3: a locked JUMP_WORK folder warns on the save answer and loses nothin
     assert.ok(kept.sprites.jw_one, 'the first save was kept outside the game copy');
 
     // Lock the outside folder, then save again: in this copy it must land and warn.
+    // V1-PER-1: also delete jw_one while locked — that deletion must survive the restart
+    // too (the stale outside copy still holds jw_one).
     chmodSync(work, 0o555);
-    let locked;
-    try { locked = await saveSprite('jw_two'); } finally { chmodSync(work, 0o755); }
+    let locked, lockedDelete;
+    try {
+      locked = await saveSprite('jw_two');
+      const cur = diskOf(dir);
+      const without = { ...cur.sprites }; delete without.jw_one;
+      const delRes = await post(port, { sections: { sprites: without }, base: { sprites: cur.sprites }, check: false });
+      assert.equal(delRes.status, 200, delRes.body.slice(0, 200));
+      lockedDelete = delRes;
+    } finally { chmodSync(work, 0o755); }
     assert.equal(locked.json.saved, true, 'the save still lands in this copy');
     assert.ok(diskOf(dir).sprites.jw_two, 'the second drawing is in this copy');
-    const warnings = locked.json.warnings || [];
-    assert.ok(warnings.some(w => /outside the game/.test(w)), `the answer warns about the outside copy: ${JSON.stringify(warnings)}`);
-    assert.ok(warnings.every(w => !w.includes(dir)), 'no warning leaks an absolute path of this copy');
+    assert.equal(diskOf(dir).sprites.jw_one, undefined, 'the deletion landed in this copy');
+    for (const [label, r] of [['locked save', locked], ['locked delete', lockedDelete]]) {
+      const warnings = r.json.warnings || [];
+      assert.ok(warnings.some(w => /outside the game/.test(w)), `${label}: the answer warns about the outside copy: ${JSON.stringify(warnings)}`);
+      assert.ok(warnings.every(w => !w.includes(dir)), `${label}: no warning leaks an absolute path of this copy`);
+    }
     const stale = JSON.parse(readFileSync(join(work, 'my-work.json'), 'utf8'));
     assert.equal(stale.sprites.jw_two, undefined, 'setup check: the outside copy really did miss the locked save');
+    assert.ok(stale.sprites.jw_one, 'setup check: the outside copy is stale the other way too (still holds the deleted entry)');
 
-    // Restart with the same JUMP_WORK: the on-disk entry the work file missed survives.
+    // Restart with the same JUMP_WORK: the on-disk entry the work file missed survives,
+    // and the entry deleted on disk does NOT come back from the stale work file.
     await stop(srv);
     ({ srv, port } = await start(dir, { JUMP_WORK: work }));
     const after = diskOf(dir);
-    assert.ok(after.sprites.jw_one && after.sprites.jw_two, 'both drawings survive the restart recomposition (nothing on disk dropped)');
+    assert.ok(after.sprites.jw_two, 'PER-3 union: the entry the stale work file missed survives the restart');
+    assert.equal(after.sprites.jw_one, undefined, 'V1-PER-1: an entry deleted while the keep was failing must not resurrect at restart');
   } finally {
     try { chmodSync(work, 0o755); } catch { /* already unlocked */ }
     await stop(srv);
@@ -185,6 +210,58 @@ test('PER-6/PER-12 CLI: merge-editor-data validates before writing (stamped pair
     const dg = genOf(readFileSync(dataFile, 'utf8')), mg = genOf(readFileSync(mapsFile, 'utf8'));
     assert.ok(dg && dg === mg, 'the CLI writes the same generation stamp into both files');
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('V1-PER-3: merge CLI and live dev server in one copy never clobber each other\'s acknowledged writes', { timeout: 420000 }, async () => {
+  const dir = sandbox();
+  let srv = null, port = null;
+  try {
+    ({ srv, port } = await start(dir));
+    const goodFile = join(dir, 'cli-race-work.json');
+    writeFileSync(goodFile, JSON.stringify({ version: 1, sprites: { cli_one: art('#334455') } }));
+    const cli = spawn(process.execPath, ['tools/works/merge-editor-data.mjs', goodFile], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
+    let cliOut = ''; cli.stdout.on('data', d => { cliOut += d; }); cli.stderr.on('data', d => { cliOut += d; });
+    const cliDone = new Promise(r => cli.once('close', code => r(code)));
+    // Deterministic interleaving: wait until the CLI has read its base and entered
+    // validation (its throwaway copy exists), freeze it there, save through the live
+    // server (acknowledged), then let the CLI finish. Timing-only races pass by luck
+    // on an idle machine; this one cannot.
+    const { readdirSync } = await import('node:fs');
+    const { tmpdir: osTmp } = await import('node:os');
+    const probeDir = process.env.TMPDIR || osTmp();
+    const deadline = Date.now() + 60000;
+    let validating = false;
+    while (Date.now() < deadline && !validating) {
+      try { validating = readdirSync(probeDir).some(n => n.startsWith('jump-merge-')); } catch { /* probe dir not ready */ }
+      if (!validating) await new Promise(r => setTimeout(r, 100));
+    }
+    assert.ok(validating, 'CLI reached its validation copy');
+    cli.kill('SIGSTOP');
+    const cur = diskOf(dir);
+    const race = await post(port, { sections: { sprites: { ...cur.sprites, cli_race: art('#654321') } }, base: { sprites: cur.sprites }, check: false });
+    assert.equal(race.status, 200, `server save during CLI validation: ${race.body.slice(0, 200)}`);
+    assert.equal(race.json.saved, true, 'server save acknowledged while the CLI was validating');
+    cli.kill('SIGCONT');
+    const code = await cliDone;
+    const after = diskOf(dir);
+    assert.ok(after.sprites.cli_race, 'the acknowledged server save survived whatever the CLI then wrote');
+    if (code !== 0) {
+      // A plain abort is acceptable only with nothing acknowledged lost: rerunning the
+      // CLI on top of the newest data must then land its drawing too.
+      assert.match(cliOut, /saved while|changed since|run me again/i, `CLI abort is plain about the race: ${cliOut.slice(0, 300)}`);
+      const rerun = spawnSync(process.execPath, ['tools/works/merge-editor-data.mjs', goodFile], { cwd: dir, encoding: 'utf8', timeout: 240000 });
+      assert.equal(rerun.status, 0, `CLI rerun after abort: ${rerun.stdout} ${rerun.stderr}`);
+    }
+    const final = diskOf(dir);
+    assert.ok(final.sprites.cli_one, 'the CLI drawing landed (in its merge or its rerun)');
+    assert.ok(final.sprites.cli_race, 'the server drawing is still there at the end');
+    const dg = genOf(readFileSync(join(dir, 'js/works/custom-data.js'), 'utf8'));
+    const mg = genOf(readFileSync(join(dir, 'js/works/room-maps.js'), 'utf8'));
+    assert.ok(dg && dg === mg, 'pair stamps equal at the end (no half-written pair)');
+  } finally {
+    await stop(srv);
     rmSync(dir, { recursive: true, force: true });
   }
 });

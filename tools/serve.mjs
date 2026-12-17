@@ -550,6 +550,61 @@ function unionWork(a, b) {
   if (goneDoors.length) out.removed.doors = goneDoors;
   return out;
 }
+// V1-PER-1: deletions made while keeping the outside work copy was failing must survive
+// the next startup. workOf cannot express "deleted a custom entry" (absent from both the
+// data and SHIPPED), so the stale work file would union it back in. When a keep fails, the
+// deletions relative to the last kept work are recorded in a gitignored sidecar beside the
+// data file (this copy stays writable when JUMP_WORK is locked); the next startup applies
+// them over the union and re-keeps, which clears the sidecar. A successful keep also clears
+// it (deletions are then recorded by absence in the fresh work file).
+const TOMBSTONE_FILE = join(ROOT, 'js/works', '.custom-data-deletions.json');
+let lastKeptWork = null; // the work diff as last successfully written to WORK_FILE
+const tombstoneOf = (stale, full) => {
+  const out = { sections: {}, doors: [] };
+  if (!stale || !full) return out;
+  for (const k of MAPS) {
+    const ids = Object.keys(stale[k] || {}).filter(id => {
+      const inFull = full[k] && Object.hasOwn(full[k], id);
+      return !inFull || same(full[k][id], (SHIPPED[k] || {})[id]);
+    });
+    if (ids.length) out.sections[k] = ids;
+  }
+  out.doors = (stale.doors || []).filter(d => !(full.doors || []).some(x => same(x, d)));
+  return out;
+};
+const tombstoneCount = t => (t ? MAPS.reduce((n, k) => n + (((t.sections || {})[k] || []).length), 0) + ((t.doors || []).length) : 0);
+async function readTombstones() {
+  try {
+    const t = JSON.parse(await readFile(TOMBSTONE_FILE, 'utf8'));
+    return t && typeof t === 'object' && !Array.isArray(t) ? t : null;
+  } catch { return null; }
+}
+async function writeTombstones(full) {
+  try {
+    const cur = (await readTombstones()) || { sections: {}, doors: [] };
+    const add = tombstoneOf(lastKeptWork, full);
+    const out = { sections: {}, doors: [] };
+    for (const k of MAPS) {
+      const ids = [...new Set([...(((cur.sections || {})[k] || [])), ...((add.sections || {})[k] || [])])];
+      if (ids.length) out.sections[k] = ids;
+    }
+    out.doors = [...new Map([...((cur.doors || [])), ...add.doors].map(d => [JSON.stringify(d), d])).values()];
+    if (tombstoneCount(out)) await putFileAtomic(TOMBSTONE_FILE, `${JSON.stringify(out, null, 1)}\n`);
+  } catch (e) {
+    console.error(`Could not record deletions made while the outside copy was unwritable (${publicError(e)}).`);
+  }
+}
+function applyTombstones(merged, tomb) {
+  if (!tomb) return merged;
+  const secs = tomb.sections && typeof tomb.sections === 'object' ? tomb.sections : {};
+  for (const k of MAPS) for (const id of secs[k] || []) {
+    if (SHIPPED[k] && Object.hasOwn(SHIPPED[k], id)) merged[k][id] = JSON.parse(JSON.stringify(SHIPPED[k][id]));
+    else delete merged[k][id];
+  }
+  const gone = new Set((tomb.doors || []).map(d => JSON.stringify(d)));
+  if (gone.size) merged.doors = (merged.doors || []).filter(d => !gone.has(JSON.stringify(d)));
+  return merged;
+}
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
 // Copies my-work.json into backups/ and returns true only when a verified
 // copy landed there (D6-10): the log may claim "a copy is kept in backups"
@@ -589,11 +644,14 @@ async function backup(tag = '') {
 async function keepWork(data) {
   await mkdir(WORK, { recursive: true });
   await backup();
+  const work = workOf(data, SHIPPED);
   const tmp = `${WORK_FILE}.${process.pid}-${randomUUID()}.tmp`;
   try {
-    await writeFile(tmp, JSON.stringify(workOf(data, SHIPPED), null, 1));
+    await writeFile(tmp, JSON.stringify(work, null, 1));
     await rename(tmp, WORK_FILE);
   } catch (e) { await unlink(tmp).catch(() => {}); throw e; }
+  lastKeptWork = work;
+  try { rmSync(TOMBSTONE_FILE, { force: true }); } catch { /* spent tombstones: absence in the work file now records them */ }
 }
 async function loadWork() {
   // This copy's own data: custom-data.shipped.json (written by tools/pack-windows.mjs, replaced with
@@ -622,15 +680,24 @@ async function loadWork() {
   // sail through (saveCustom runs only the author check, which cannot even see the entry in
   // the generated object literal) and then silently vanish. Refuse it to the did-not-fit
   // fallback below, with the work kept in a backup.
+  lastKeptWork = work;
   // PER-3: never drop what is already on disk in this copy. If keeping the outside copy
   // failed after a save (folder locked, disk full), the data file holds entries the work
   // file lacks; unioning this copy's own diff in keeps them at this startup recomposition.
-  const merged = withWork(SHIPPED, unionWork(work, workOf(here, SHIPPED)));
+  // V1-PER-1: deletions recorded while that keep was failing (tombstone sidecar) win over
+  // the stale work file's copies, so they are not resurrected here.
+  const tomb = await readTombstones();
+  const merged = applyTombstones(withWork(SHIPPED, unionWork(work, workOf(here, SHIPPED))), tomb);
   const shapeError = customDataError(merged) || (badDataKey(work) ? `data contains the forbidden key "${badDataKey(work)}"` : null);
   const r = shapeError
     ? { ok: false, errors: [shapeError] }
     : await saveCustom(merged, false);
-  if (r.ok) return console.log(`Your editor work is back in (from ${WORK_FILE}).`);
+  if (r.ok) {
+    // Refresh the outside copy from the recomposed data (records the tombstoned deletions
+    // by absence and clears the sidecar). Still locked? The sidecar stays for next time.
+    if (tombstoneCount(tomb)) await keepWork(merged).catch(e => console.error(`Your editor work is back in, but the copy kept outside the game could not be refreshed yet (${publicError(e)}).`));
+    return console.log(`Your editor work is back in (from ${WORK_FILE}).`);
+  }
   // It does not fit this version (a room now overlaps, say): keep it safe and start from this copy's data.
   // The failed candidate never touched the served files, so only the fallback needs saving.
   await saveCustom(SHIPPED, false).catch(() => {});
@@ -921,6 +988,7 @@ async function devApi(req, res) {
         // PER-3/PER-11: the save itself succeeded in this copy, but the outside copy is
         // now stale — say so in the answer the editors show, cleaned of personal paths.
         workDirty = true;
+        await writeTombstones(full);
         console.error(`Could not write ${WORK_FILE}: ${e.message}`);
         r.warnings = [...(r.warnings || []), `Saved in this copy, but the copy kept outside the game could not be written (${publicError(e)}). Your newest work is safe in this copy; saving again will try to keep it outside once that folder can be written.`];
       }
