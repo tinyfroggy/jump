@@ -25,41 +25,46 @@ function bake(key, w, h, paint, flash = false) {
   return image;
 }
 
-function wing(fold) {
-  return bake('wing' + fold, 76, 102, layer => {
-    const x = u => 3 + Math.round(u * (1 - fold * 0.065));
-    const y = (u, v) => 52 + Math.round(v + u * fold * 0.089);
-    function poly(m, ...points) {
-      m.poly(points.map((v, i) => i % 2 ? y(points[i - 1], v) : x(v)));
-    }
-    function rib(m, u, v, a, b, width) {
-      m.line(x(u), y(u, v), x(a), y(a, b), width);
-    }
-    layer(silk, m => {
-      poly(m, 0,0, 52,-5, 47,10, 41,6, 36,22, 29,15, 27,32, 20,24, 14,38, 6,14);
-      for (let j = 0; j < 3; j++) rib(m, 12 + j * 10, 14 - j * 5, 10 + j * 12, 39 - j * 10, 2);
-    });
-    layer(glass, m => {
-      poly(m, 0,0, 16,-22, 42,-34, 68,-48, 65,-29, 59,-24, 62,-19, 55,-12,
-        57,-5, 46,1, 34,-2, 24,5, 13,2, 7,9);
-      poly(m, 8,3, 31,1, 47,5, 35,12, 22,11, 16,21);
+// Each blade opens around the wrist of the wing. A brass spine keeps the
+// silhouette readable when the blades close into a single swept edge.
+function feather(index) {
+  return bake('feather' + index, 68, 26, layer => {
+    const tip = 64 - index * 5;
+    layer(index > 3 ? silk : glass, m => {
+      m.poly([3,12, 16,6, 34,6, tip,2, tip - 8,11, 28,17, 12,20]);
+      m.poly([8,15, 32,14, tip - 9,12, 29,19, 14,22]);
     });
     layer(gilt, m => {
-      rib(m, 0,0, 17,-22, 3);
-      rib(m, 17,-22, 42,-34, 2);
-      rib(m, 42,-34, 69,-49, 2);
-      for (const [u,v] of [[66,-44],[61,-21],[56,-6],[44,5],[33,13],[23,22]]) {
-        rib(m, 6,0, u * 0.55, v * 0.55 - 4, 1);
-        rib(m, u * 0.55,v * 0.55 - 4, u,v, 1);
-        m.oval(x(u), y(u,v), 1, 2);
-      }
-      poly(m, 19,-10, 34,-26, 52,-32, 48,-16, 37,-9, 28,-8);
+      m.line(3,12,19,7,2).line(19,7,32,7,1).line(32,7,tip,2,1);
+      m.poly([8,13, 22,8, 32,10, 20,16]);
     });
-    layer(B3_RAMPS.cloth, m => poly(m, 23,-11, 35,-23, 49,-29, 45,-17, 36,-11));
-    layer(silk, m => m.oval(x(38), y(38,-19), 6 - fold * 0.4, 6));
-    layer(gilt, m => m.oval(x(38), y(38,-19), 2, 5));
-    layer(glass, m => m.oval(x(38), y(38,-19), 1, 3));
+    layer(silk, m => m.oval(21,12,6,3));
+    layer(glass, m => m.oval(21,12,3,2));
+    layer(gilt, m => m.line(21,10,21,13,1));
   });
+}
+
+function profile(flash) {
+  return bake('falcon' + flash, 84, 66, layer => {
+    layer(silk, m => {
+      m.poly([50,24, 24,12, 5,13, 21,21, 2,25, 28,30, 12,40, 45,38]);
+      m.poly([42,38, 15,52, 30,52, 19,61, 54,48]);
+    });
+    layer(glass, m => {
+      m.poly([56,23, 30,17, 13,24, 28,31, 22,44, 49,50, 60,37]);
+      m.poly([43,24, 37,11, 55,14, 67,25, 65,41, 54,36]);
+    });
+    layer(gilt, m => {
+      m.poly([60,25, 37,13, 20,3, 26,13, 43,22, 29,23, 50,31]);
+      m.poly([44,32, 53,19, 61,13, 60,21, 76,29, 64,31, 58,42]);
+      m.line(26,40,45,46,2).line(45,46,58,41,2);
+    });
+    layer(B3_RAMPS.bone, m => m.poly([49,27, 67,29, 61,42, 53,36]));
+    layer(glass, m => m.poly([45,27, 67,30, 55,34]));
+    layer(gilt, m => m.poly([15,26, 36,24, 47,32, 33,43, 29,32]));
+    layer(silk, m => m.oval(35,32,5,5));
+    layer(gilt, m => m.oval(36,32,2,3));
+  }, flash);
 }
 
 export function vesperSprite(part, flash = false) {
@@ -236,15 +241,24 @@ export function renderVesper(g, world, s) {
   const bank = still ? 0 : s.bank, face = s.facing;
   const beat = Math.sin(t * 9 + 0.45 * Math.sin(t * 9));
   const gather = wind ? k * k : strike ? Math.max(0, 1 - k * 4) : 0;
-  const fold = dying ? 7 : molt ? Math.round(7 * (1 - k))
-    : Math.round(2 + beat * 2 + gather * 3);
+  const fold = dying ? 1 : molt ? Math.max(0, 1 - k * 1.5) : gather;
+  const rush = s.move === 'rush' && (strike || k > 0.66);
+  const diving = rush || Math.abs(bank) > 0.27;
+  const turn = Math.min(1, Math.abs(bank) / 0.27);
+  const direction = rush ? Math.sign(s.end - s.from) : Math.sign(bank);
   const flash = s.flash > 0 && !ENV_OPTS.reduceFlashes;
   g.save();
   if (dying) g.globalAlpha *= Math.max(0, 1 - k * 1.8);
   g.translate(x, y);
   g.scale(0.62, 0.62);
-  g.rotate(bank);
-  drawRegent(g, s, t, k, beat, gather, fold, flash, face, bank);
+  if (diving) {
+    g.scale(direction, 1.16);
+    g.rotate(rush ? (wind ? 0.28 : -0.09) : -0.35 * Math.cos(s.t * 5));
+    drawDive(g, t, flash, beat, wind, strike);
+  } else {
+    g.scale(1 - turn * 0.25, 1);
+    drawRegent(g, s, t, k, beat, gather, fold, flash, face, bank);
+  }
   g.restore();
   if (wind && s.angles.length) {
     for (const a of s.angles) {
@@ -269,25 +283,28 @@ export function renderVesper(g, world, s) {
 
 function drawRegent(g, s, t, k, beat, gather, fold, flash, face, bank) {
   const wind = s.state === 'wind', strike = s.state === 'strike', dying = s.state === 'dying';
-  const x = 0, y = 0;
-  if (s.phase > 1) coronet(g, x, y - 22, t, s.phase);
-  for (let i = 0; i < s.phase; i++) orbit(g, x, y - 22, 29 + i * 6, t * (i % 2 ? -1 : 1), i ? teal : brass);
+  g.rotate(bank);
+  if (s.phase > 1) coronet(g, 0, -22, t, s.phase);
+  orbit(g, 0, -22, 33, t * 0.6, brass);
+  const spread = strike ? Math.sin(k * Math.PI) : 0;
   for (const d of [-1, 1]) {
-    if (s.phase === 3) {
-      for (let j = 0; j < 3; j++) {
-        const r = 62 + j * 8;
-        for (let i = 0; i < 38; i++) {
-          const a = i / 31 + Math.sin(t * 3) * 0.1;
-          const u = Math.cos(a) * r, v = Math.sin(a) * 45;
-          box(g, i % 7 === 0 ? gold : j === 1 ? coral : teal, x + u * d, y - 37 + v);
-        }
-      }
-    }
     g.save();
-    g.translate(d * (9 + (dying ? k * 55 : 0)), -8);
-    g.rotate(d * (0.41 * beat - 0.18 - gather * 0.42) - bank * 0.5);
-    g.scale(1 - Math.max(0, face * d) * 0.21, 1);
-    put(g, wing(fold), 0, 0, d < 0, 3, 52);
+    g.scale(d, 1);
+    g.translate(12 + (dying ? k * 55 : 0), -14);
+    const flap = 0.31 * beat - 0.43 - spread * 0.32;
+    g.rotate(flap * (1 - fold) + fold * 0.93);
+    cord(g, ink, 0, 0, 16, -6, 9);
+    cord(g, brass, 0, 0, 16, -6, 5);
+    g.translate(16, -6);
+    for (let j = 5; j >= 0; j--) {
+      const lag = Math.sin(t * 9 - j * 0.42);
+      g.save();
+      g.rotate(-0.45 + j * (0.32 + spread * 0.12) * (1 - fold) + lag * 0.14 + fold * 1.02);
+      put(g, feather(j), 0, 0, false, 3, 12);
+      if (j < s.phase) box(g, gold, 60 - j * 5, -10, 2, 2);
+      g.restore();
+    }
+    star(g, 0, 0, 3, jade);
     g.restore();
   }
 
@@ -296,12 +313,12 @@ function drawRegent(g, s, t, k, beat, gather, fold, flash, face, bank) {
   g.rotate(bank * 0.78 + Math.sin(t * 6) * 0.16);
   put(g, vesperSprite('robe', flash), 0, 0, false, 48, 56);
   g.restore();
-  const lift = gather + (strike ? Math.sin(k * Math.PI) : 0);
+  const lift = gather + spread;
   for (const d of [-1, 1]) {
     g.save();
     g.translate(13 * d, -9);
     g.scale(d, 1);
-    const reach = s.move === 'rush' ? d * Math.sign(s.end - s.from) : 1;
+    const reach = { tide: -0.65, bloom: 0.3, eclipse: 0.2, fan: 0.6 * face * d, shears: 1.45 }[s.move] ?? 1;
     g.rotate(0.42 + 0.19 * Math.sin(t * 5 + d) - lift * reach * 1.25);
     put(g, vesperSprite('arm', flash), 0, 0, false, 61, 47);
     if (wind || strike) star(g, 26, -5, 2 + k * 4, jade);
@@ -319,4 +336,45 @@ function drawRegent(g, s, t, k, beat, gather, fold, flash, face, bank) {
     cord(g, gold, d * 3, -21, d * 8, -24);
     box(g, milk, d * 5, -23, 2, 2);
   }
+}
+
+// The dive exposes the side of the helm and pulls the silk behind the spine.
+function drawDive(g, t, flash, beat, wind, strike) {
+  for (let j = 0; j < 3; j++) {
+    let x = -8, y = 4;
+    for (let i = 1; i <= 18; i++) {
+      const u = i / 18;
+      const px = -8 - i * (5 - j);
+      const py = 4 + u * (j * 11 - 8 + 7 * Math.sin(t * 14 - 7 * u + j));
+      cord(g, wine, x, y, px, py, 6 - 4 * u);
+      cord(g, j === 1 ? gold : coral, x, y - 2, px, py - 2);
+      x = px;
+      y = py;
+    }
+  }
+  for (let j = 5; j >= 0; j--) {
+    g.save();
+    g.translate(-4, -9);
+    g.scale(-1, 1);
+    g.rotate((wind ? -1.2 : strike ? -0.2 : -0.63 + beat * 0.39) + j * 0.12);
+    put(g, feather(j), 0, 0, false, 3, 12);
+    g.restore();
+  }
+  put(g, profile(flash), 0, 0, false, 42, 32);
+  // The near wing sweeps across the mantle a half beat behind the far one.
+  for (let j = 3; j >= 0; j--) {
+    g.save();
+    g.translate(-7, 1);
+    g.scale(-0.82, 0.82);
+    g.rotate((wind ? -0.66 : strike ? 0.06 : -0.18 + 0.53 * Math.sin(t * 9 - 1)) + j * 0.19);
+    put(g, feather(j), 0, 0, false, 3, 12);
+    g.restore();
+  }
+  g.save();
+  g.translate(-2, 3);
+  g.rotate(wind ? 1.12 : strike ? 0.29 : 0.64 + beat * 0.24);
+  put(g, vesperSprite('arm', flash), 0, 0, false, 61, 47);
+  g.restore();
+  cord(g, milk, 12, -2, 19, -2);
+  if (strike) cord(g, coral, 12, -2, -29, -5);
 }
