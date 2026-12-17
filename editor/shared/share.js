@@ -18,6 +18,7 @@ import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
 import { roomSoundErrors } from '../../js/works/world/room-sound.js';
 import { RECTS } from '../../js/works/world/layout.js';
 import { EFFECTS } from '../../js/works/art/astra/library.js';
+import { duplicateJsonKeys } from './json-keys.js';
 
 export const SHARE_KIND = 'jump-shared-map';
 export const SHARE_FORMAT = 1;
@@ -640,6 +641,9 @@ export function parseShareFile(text, opts = {}) {
   if (typeof body !== 'string' || !body.trim()) return fail('That file is empty. Choose a shared map file (.jump-map.json).');
   let parsed;
   try { parsed = JSON.parse(body); } catch (e) { return fail(`That file is not a shared map: it is not valid JSON (${e.message}).`); }
+  // PER-12: a repeated key would silently lose its first value in JSON.parse above.
+  const dupes = duplicateJsonKeys(body);
+  if (dupes.length) return fail([`That file has a repeated name, so something in it would be lost:`, ...dupes.slice(0, 3)]);
   if (!isObj(parsed)) return fail('That file is not a shared map: it should be a JUMP map file (.jump-map.json).');
 
   let rawData = null, header = null;

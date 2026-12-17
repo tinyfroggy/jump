@@ -6,7 +6,8 @@
 // "Before restore" copy of the current work, and saves through the normal save path, so the
 // game's own checks run; a copy that fails them is not restored.
 import { $, h, toast, download, loadData, saveSections, frameCanvas, GLYPHS } from './common.js';
-import { groupByDay, normalizeData } from './history-logic.js';
+import { groupByDay, normalizeData, restoreSave } from './history-logic.js';
+import { conflictText } from './save-merge.js';
 import { listSnapshots, recordSnapshot } from './history-store.js';
 
 const timeText = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -127,21 +128,40 @@ export async function openHistory(editor = 'Room editor', { getData = null } = {
     errorEl.textContent = '';
     const target = normalizeData(snap.data);
     msgEl.textContent = 'Checking that copy…';
-    const check = await saveSections(target, { check: true, editor });
+    // PER-5: restore through the merged path, never a whole-data replace. The newest saved
+    // data read now is the merge base; the server merges the copy over whatever is newest
+    // when it processes the save, so another editor's work saved meanwhile is kept or
+    // reported as a conflict instead of being wiped between a check and a blind save.
+    const newest = await loadData().catch(() => null);
+    if (!newest) {
+      msgEl.textContent = '';
+      errorEl.textContent = 'This copy was not restored: the newest saved work could not be read, so nothing was risked.';
+      return;
+    }
+    const plan = restoreSave(target, newest);
+    const check = await saveSections(plan.sections, { check: true, editor, base: plan.base });
     if (!check.ok) {
       msgEl.textContent = '';
       errorEl.textContent = ['This copy did not pass the checks, so nothing was restored:', ...(check.errors || ['Save failed.'])].join('\n');
       return;
     }
     try {
-      const current = getData ? await getData() : await loadData();
+      const current = getData ? await getData() : newest;
       await recordSnapshot(current, editor, { label: 'Before restore', force: true });
     } catch (e) { console.warn('Before-restore copy failed', e); }
     msgEl.textContent = 'Putting that copy back…';
-    const r = await saveSections(target, { editor });
+    const r = await saveSections(plan.sections, { editor, base: plan.base });
     if (!r.ok) {
       msgEl.textContent = '';
       errorEl.textContent = ['This copy could not be saved, so nothing was restored:', ...(r.errors || ['Save failed.'])].join('\n');
+      return;
+    }
+    const conflicts = conflictText(r.conflicts);
+    if (conflicts) {
+      msgEl.textContent = '';
+      errorEl.textContent = ['Restored, and another editor had also changed some of the same things — this copy won for those; the other versions are in History:', conflicts].join('\n');
+      toast('Restored. Reloading the editor…');
+      setTimeout(() => location.reload(), 6000);
       return;
     }
     toast('Restored. Reloading the editor…');

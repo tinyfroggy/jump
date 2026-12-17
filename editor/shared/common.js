@@ -50,7 +50,7 @@ export async function loadData() {
 // one ping. `serverUp(true)` always re-pings.
 let up = null, upCheckedAt = 0, upProbe = null;
 const UP_CACHE_MS = 30000;
-export const SERVER_DOWN_HINT = 'The dev server is not running: the game server stopped, but your work is still here in this editor and has not been lost. Restart the server (for example npm start), keep this page open, and press Save again — saving retries on its own when the server is back. (Export JSON also keeps a copy.)';
+export const SERVER_DOWN_HINT = 'The dev server is not running: the game server stopped, but your work is still here in this editor and has not been lost. Restart the server (npm start, or PORT=8080 node tools/serve.mjs), keep this page open, and press Save again — saving retries on its own when the server is back. (Export JSON also keeps a copy.)';
 export function noteServerDown() { up = false; upCheckedAt = 0; }
 export async function serverUp(force = false) {
   if (upProbe) return upProbe;

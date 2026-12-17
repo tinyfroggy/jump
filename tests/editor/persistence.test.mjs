@@ -69,3 +69,32 @@ test('PER-8/PER-9: solo editors get the unsaved guard from embed.js; Bosses keep
   assert.match(bosses, /const mark = changeCount;/, 'Bosses captures its change counter at save start');
   assert.match(bosses, /changeCount !== mark/, 'Bosses only clears dirty when nothing changed during the save (PER-9)');
 });
+
+test('PER-12: duplicate JSON keys are named instead of silently last-wins (imports and saves)', async () => {
+  const { duplicateJsonKeys } = await import('../../editor/shared/json-keys.js');
+  assert.deepEqual(duplicateJsonKeys('{"a":1,"a":2}').length, 1);
+  assert.match(duplicateJsonKeys('{"a":1,"a":2}')[0], /"a" appears twice/);
+  assert.deepEqual(duplicateJsonKeys('{"a":{"b":1},"c":[{"b":1},{"b":2}]}'), [], 'same key in different objects is fine');
+  assert.equal(duplicateJsonKeys('{"sprites":{"tree":{"v":1},"tree":{"v":2}}}').length, 1, 'a nested duplicate is found');
+  assert.deepEqual(duplicateJsonKeys('{"a":"x\\"y } , { \\"z"}'), [], 'braces inside strings do not confuse the scan');
+  const { parseShareFile } = await import('../../editor/shared/share.js');
+  const dup = parseShareFile('{"version":1,"sprites":{"tree":{"palette":{".":null,"a":"#112233"},"frames":[["aa"]],"fps":6},"tree":{"palette":{".":null,"a":"#445566"},"frames":[["aa"]],"fps":6}}}');
+  assert.equal(dup.ok, false, 'a shared file with a repeated drawing is refused, not merged half-lost');
+  assert.match(dup.errors.join('\n'), /repeated name|appears twice/);
+});
+
+test('PER-5: a History restore is planned as a merged save over the newest data as base', async () => {
+  const { restoreSave } = await import('../../editor/shared/history-logic.js');
+  const { mergeSections } = await import('../../editor/shared/save-merge.js');
+  const art = c => ({ palette: { '.': null, a: c }, frames: [['aa']], fps: 6 });
+  const target = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: { tree: art('#111111') }, scenery: {}, blocks: {}, reskins: {} };
+  const newest = { ...target, sprites: { tree: art('#222222') } };
+  const plan = restoreSave(target, newest);
+  assert.deepEqual(plan.base.sprites, newest.sprites, 'the base is the newest saved data, so the server merges instead of replacing');
+  assert.deepEqual(plan.sections.sprites, target.sprites);
+  // Another editor saves a new drawing after the newest read but before the restore lands:
+  const latest = { sprites: { tree: art('#222222'), late: art('#333333') } };
+  const merged = mergeSections(latest, plan.sections, plan.base);
+  assert.ok(merged.sections.sprites.late, 'work saved meanwhile survives the restore merge (not wiped)');
+  assert.equal(merged.sections.sprites.tree.palette.a, '#111111', 'the restored copy wins the entry it meant to put back');
+});
