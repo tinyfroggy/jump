@@ -20,7 +20,9 @@ import { FOES } from '../../js/chapter/enemy-tuning.js';
 import { POSE_TUNING } from '../../js/chapter/pose-tuning.js';
 import { SWORD } from '../../js/tuning.js';
 import { choose, BRACE } from '../../js/entities/hero-pose.js';
-import { crierPose } from '../../js/entities/actor-poses.js';
+import { crierPose, vesperPose } from '../../js/entities/actor-poses.js';
+import { renderVesper, drawVesperBody } from '../../js/works/art/actors/vesper.js';
+import { affineTarget } from '../../js/works/art/astra/affine-raster.js';
 import { init as initB3, foes as b3Foes, drawBoss as b3DrawBoss } from '../../js/works/b3/b3.js';
 
 const cast = await loadCast();
@@ -283,29 +285,41 @@ foeInputs.wk_revenant = () => {
 foeInputs.wk_crucible = () => {
   const out = [];
   const add = over => out.push({ e: baseFoe('wk_crucible', over), world: W0 });
-  const spanN = (state, n, durField, dur) => {
+  const spanN = (state, n, durField, dur, extra = {}) => {
     for (let i = 0; i < n; i++) {
       const k = (i + 0.5) / n;
-      add({ state, ...(durField ? { [durField]: dur } : {}), stateT: dur * k });
+      add({ state, ...extra, ...(durField ? { [durField]: dur } : {}), stateT: dur * k });
     }
+  };
+  // Strike poses run on uneven timing (cruciblePose's strikeFrame): one sample inside each frame's band.
+  const strikeK = [0.03, 0.1, 0.2, 0.4, 0.6, 0.9];
+  const strike = (state, n, durField, dur, extra = {}) => {
+    for (const k of strikeK.slice(0, n)) add({ state, ...extra, [durField]: dur, stateT: dur * k });
   };
   for (let i = 0; i < 6; i++) add({ state: 'patrol', vx: 30, animT: (i + 0.5) / 9 });
   for (let i = 0; i < 4; i++) add({ state: 'guard', stateT: (i + 0.5) / 10 });
   spanN('bash', 4, 'bashT', 0.24);
   spanN('cleaveWind', 4, 'windT', 0.26);
-  spanN('cleave', 6, 'cleaveT', 0.23);
+  strike('cleave', 6, 'cleaveT', 0.23);
+  // The cleave combo's second and third cuts draw their own poses (returnWind/returnCut, finishWind/finishCut).
+  for (const combo of [1, 2]) {
+    spanN('cleaveWind', 4, 'windT', 0.26, { combo });
+    strike('cleave', 6, 'cleaveT', 0.23, { combo });
+  }
   spanN('upperWind', 3, 'windT', 0.22);
-  spanN('upper', 5, 'upperT', 0.28);
+  strike('upper', 5, 'upperT', 0.28);
   spanN('leapWind', 3, 'windT', 0.24);
   for (let i = 0; i < 4; i++) add({ state: 'leap', stateT: (i + 0.5) / 10 });
   add({ state: 'plunge', impact: false });
   for (let i = 1; i < 4; i++) add({ state: 'plunge', impact: true, plungeLandT: (i - 1 + 0.5) / 15 });
   add({ state: 'plunge', impact: true, plungeLandT: 0.25 });
   spanN('waveSlashWind', 4, 'windT', 0.34);
-  spanN('waveSlash', 5, 'waveT', 0.30);
+  strike('waveSlash', 5, 'waveT', 0.30);
   spanN('slamWind', 5, 'windT', 0.40);
   spanN('slam', 5, 'slamT', 0.28);
-  for (let i = 0; i < 6; i++) add({ state: 'recover', stateT: (i + 0.5) / 10 });
+  // The Forge Crown reuses the slam poses.
+  spanN('crownWind', 5, 'windT', 0.40);
+  spanN('crown', 5, 'slamT', 0.28);
   return out;
 };
 {
@@ -606,6 +620,69 @@ test('every boss: the drawing hook blits the exact sheet frame its shapes select
       for (const [st, cnt] of Object.entries(sheets.wk_eye.states)) for (let i = 0; i < cnt; i++) all.push(`${st}[${i}]`);
       assert.deepEqual(all.filter(k => !seen.has(k)), [], 'eye: visited every sheet frame');
       visited += seen.size; total += all.length;
+    }
+    // Vesper Regent: drawn live under rotations, never blitted from a sheet (its look stays as
+    // drawn), so 'vesper-regent' is a measurement sheet. The sync guard here is pixel by pixel
+    // instead: for poses that reach every sheet frame, the live hittable drawing (drawVesperBody:
+    // the same drawRegent/drawDive code renderVesper runs, without the unhittable effects) must lie
+    // inside the sheet frames the shape provider selects, placed and mirrored as hitboxes.js
+    // places them. A pose map that picks the wrong bucket, or a drawing that moves past what its
+    // bucket baked, fails here.
+    {
+      const kind = 'vesper-regent', sh = sheets[kind];
+      checkedBossSheets.add(kind);
+      const moves = ['fan', 'rush', 'rain', 'bloom', 'shears', 'eclipse', 'tide', 'curtain'];
+      const banks = [0, 0.02, 0.05, 0.08, 0.12, 0.2, 0.25, 0.3].flatMap(b => (b ? [b, -b] : [0]));
+      const pick = new Map(); // 'state[frame]' -> the first deterministic input that selects it
+      const keep = (s, q, key) => { if (!pick.has(key)) pick.set(key, s); };
+      for (const state of ['hunt', 'molt', 'wind', 'strike']) {
+        for (const move of state === 'wind' || state === 'strike' ? moves : [null]) {
+          for (const bank of banks) for (const facing of [1, -1]) {
+            for (let ki = 0; ki <= 24; ki++) for (let ti = 0; ti < 28; ti++) {
+              const s = {
+                state, move, bank, facing, phase: 3, x: 200, y: 120, from: 120, end: 280,
+                wind: 1, duration: 1, t: ki / 24, time: ti * 0.061, flash: 0,
+                A: { floorY: 240, ceiling: 40, left: 40, right: 360, width: 320 },
+                lanes: move === 'curtain' ? [168, 232] : [120, 200, 280], angles: [0.6, 1.4], depth: 60, lineY: 180,
+              };
+              const q = vesperPose(s);
+              if (!q.visible) continue;
+              keep(s, q, `${q.state}[${q.frame}]`);
+              for (const a of q.arms) keep(s, q, `${a.state}[${a.frame}]`);
+            }
+          }
+        }
+      }
+      const all = [];
+      for (const [st, n] of Object.entries(sh.states)) for (let i = 0; i < n; i++) all.push(`${st}[${i}]`);
+      assert.deepEqual(all.filter(k => !pick.has(k)), [], 'vesper-regent: the pose inputs reach every sheet frame');
+      const SIZE = 200, MID = SIZE / 2;
+      const opaque = (cv, c, r) => c >= 0 && r >= 0 && c < cv.width && r < cv.height && cv.data[(r * cv.width + c) * 4 + 3] > 0;
+      for (const [key, s] of pick) {
+        const q = vesperPose(s);
+        const res = blitted((g, w, st) => renderVesper(g, w, st), [{ ...bossWorld, t: s.time }, s]);
+        assert.equal(res.error, undefined, `vesper ${key}: renderVesper draws: ${res.error && res.error.message}`);
+        const parts = shapeParts({ kind: 'vs_regent', x: s.x - 10, y: s.y - 21, w: 20, h: 42, boss: s }, bossWorld);
+        assert.ok(parts.length === 1 + q.arms.length && parts.every(p => p.sheet === kind), `vesper ${key}: the shape provider places the measurement sheet parts`);
+        const frames = [{ state: q.state, frame: q.frame, flip: q.flip }, ...q.arms].map(p => ({ cv: sh.frame(p.state, p.frame), flip: p.flip }));
+        const T = affineTarget(SIZE, SIZE);
+        drawVesperBody(T, s, MID, MID);
+        const ox = q.x - MID, oy = q.y - MID;
+        let drawn = 0, outside = 0;
+        for (let i = 0; i < SIZE * SIZE; i++) {
+          if (!T.color[i]) continue;
+          drawn++;
+          const wx = ox + (i % SIZE), wy = oy + Math.floor(i / SIZE), r = wy - q.y + 80;
+          if (!frames.some(f => opaque(f.cv, f.flip ? q.x + 79 - wx : wx - q.x + 80, r))) outside++;
+        }
+        assert.ok(drawn > 500, `vesper ${key}: draws its hittable body (${drawn} px)`);
+        assert.equal(outside, 0, `vesper ${key}: ${outside} of ${drawn} drawn hittable pixels fall outside the selected sheet frames`);
+      }
+      for (const k of all) {
+        const [st, i] = k.replace(/\]$/, '').split('[');
+        assert.ok(sheetHurtBoxes(kind, st, +i).length > 0, `vesper ${k}: has fitted shapes`);
+      }
+      visited += pick.size; total += all.length;
     }
     assert.ok(visited >= 200, `visited ${visited} boss sheet frames of ${total}`);
     const bossSheets = Object.entries(sheets).filter(([, sh]) => sh.group === 'boss').map(([id]) => id);

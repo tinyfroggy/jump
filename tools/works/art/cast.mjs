@@ -24,7 +24,7 @@ export async function loadCast() {
   await mod('js/works/world/bestiary.js');
   const enemy = await mod('js/entities/enemy.js');
   // The simulation side of the bosses: their body parts are enemy kinds (ab_body, mt_body, ...).
-  for (const b of ['counterweight', 'registrar', 'weighmaster', 'matron', 'abbess', 'scrivener'])
+  for (const b of ['counterweight', 'registrar', 'weighmaster', 'matron', 'abbess', 'scrivener', 'vesper'])
     await mod(`js/works/bosses/${b}.js`);
   actors.initActors();
   // B3 baked figures are part of the Works cast too (the Lookout palm and the Counterweight's
@@ -77,7 +77,7 @@ export function resolveSheet(sheets, name) {
 export const sheetFile = sh => (sh.file ? path.relative(ROOT, fileURLToPath(sh.file)) : '');
 
 // The simulation enemy kind behind a sheet's body box (for the hitbox overlay and lint).
-const BOSS_BODY_KIND = { abbess: 'ab_body', matron: 'mt_body', weighmaster: 'wm_body', scrivener: 'sc_body', registrar: 'reg_core', clerk: 'reg_core' };
+const BOSS_BODY_KIND = { abbess: 'ab_body', matron: 'mt_body', weighmaster: 'wm_body', scrivener: 'sc_body', registrar: 'reg_core', clerk: 'reg_core', vesper: 'vs_regent' };
 export function bodyKindOf(sheet) {
   if (sheet.id === 'counterweight-weight') return 'cw_weight';
   if (sheet.id === 'counterweight-body') return 'cw_body';

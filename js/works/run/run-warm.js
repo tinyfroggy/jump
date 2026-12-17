@@ -164,7 +164,8 @@ export function scheduleAllCastWarm() {
   // prop/npc/trap sheets are left to bake on first use: the boot idle work stays on the hero
   // and foe/boss cast so the first Works frames are not slowed by extra slices.
   scheduleCastWarm(ids.filter(id => SHEETS[id].group === 'hero'), 1);
-  scheduleCastWarm(ids.filter(id => SHEETS[id].group === 'foe' || SHEETS[id].group === 'boss'), 1);
+  // A `measure` sheet only feeds the hurtbox fit (the Vesper Regent's): the game never draws it.
+  scheduleCastWarm(ids.filter(id => (SHEETS[id].group === 'foe' || SHEETS[id].group === 'boss') && !SHEETS[id].measure), 1);
 }
 // tier 0: the next-door cast (scheduled by the neighbour warm); tier 1: the rest of the cast on
 // boot. Lower priority numbers warm first.
