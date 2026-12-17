@@ -8,6 +8,9 @@
 // (js/entities/hitboxes.js), so a body-sized hitbox cannot drift back toward a small movement box.
 // The redrawn Carrier, Flayer and Piston and the new Revenant, Oculist and Crucible (main, 2026-12-16)
 // were measured as they arrived; the sprite-art wave tightens them like the rest.
+// vesper-regent (2026-12-17) is a measurement sheet, not art: each frame is the silhouette of the
+// Regent's hittable parts over a pose bucket (the game draws the Regent live, outlined in kit ink),
+// so its "feet" move with the flight (groundDrift).
 export const BASELINE = {
   "abbess": {"rules":{"ink":11,"outline":11},"maxColours":42,"maxSemi":0,"maxNonInk":7,"maxBright":1,"edgeFrames":0,"groundDrift":5,"hit":{"ratioW":1,"ratioH":1,"overflow":{"left":0,"right":0,"top":0,"bottom":0}}},
   "clerk": {"rules":{},"maxColours":21,"maxSemi":0,"maxNonInk":0,"maxBright":0,"edgeFrames":0,"groundDrift":1,"hit":{"ratioW":1,"ratioH":1,"overflow":{"left":0,"right":0,"top":0,"bottom":0}}},
@@ -24,6 +27,7 @@ export const BASELINE = {
   "registrar": {"rules":{},"maxColours":12,"maxSemi":0,"maxNonInk":0,"maxBright":0,"edgeFrames":0,"groundDrift":4,"hit":{"ratioW":1,"ratioH":1,"overflow":{"left":0,"right":0,"top":0,"bottom":0}}},
   "scrivener": {"rules":{},"maxColours":56,"maxSemi":0,"maxNonInk":0,"maxBright":0,"edgeFrames":0,"groundDrift":1,"hit":{"ratioW":1,"ratioH":1,"overflow":{"left":0,"right":0,"top":0,"bottom":0}}},
   "traps": {"rules":{"ink":16,"outline":15},"maxColours":33,"maxSemi":0,"maxNonInk":7,"maxBright":6,"edgeFrames":18,"groundDrift":2,"hit":null},
+  "vesper-regent": {"rules":{},"maxColours":28,"maxSemi":0,"maxNonInk":0,"maxBright":0,"edgeFrames":0,"groundDrift":17,"hit":{"ratioW":1,"ratioH":1,"overflow":{"left":0,"right":0,"top":0,"bottom":0}}},
   "weighmaster": {"rules":{},"maxColours":44,"maxSemi":0,"maxNonInk":0,"maxBright":0,"edgeFrames":0,"groundDrift":0,"hit":{"ratioW":1,"ratioH":1,"overflow":{"left":0,"right":0,"top":0,"bottom":0}}},
   "wk_ab_cog": {"rules":{},"maxColours":7,"maxSemi":0,"maxNonInk":0,"maxBright":0,"edgeFrames":4,"groundDrift":0,"hit":null},
   "wk_ab_cog_returned": {"rules":{},"maxColours":6,"maxSemi":0,"maxNonInk":0,"maxBright":0,"edgeFrames":4,"groundDrift":0,"hit":null},

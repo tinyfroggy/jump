@@ -6,7 +6,8 @@ import { center } from '../../core/math.js';
 import { registerEnemyKind } from '../../entities/enemy.js';
 import { fireHostile } from '../../entities/hostile.js';
 import { registerBoss } from './registry.js';
-import { addPart, arenaOf, banner, burst, clearEnemyShots, drawBossBar, overlaps, place, wellInside } from './counterweight.js';
+import { addPart, arenaOf, banner, burst, clearEnemyShots, drawBossBar, place, wellInside } from './counterweight.js';
+import { playerOverlapsBox } from '../../entities/hitboxes.js';
 import { renderVesper, drawSeed } from '../art/actors/vesper.js';
 
 const phases = [
@@ -182,14 +183,15 @@ function strike(world, s) {
     const k = Math.min(1, s.t / s.duration);
     s.x = s.from + (s.end - s.from) * ease(k);
     s.y = floor - 26 - 8 * k ** 4;
-    hit = overlaps(p, s.x - 16, floor - 40, 32, 40);
+    hit = playerOverlapsBox(p, world, s.x - 16, floor - 40, 32, 40);
   } else if (s.move === 'shears') {
-    hit = s.lanes.some(x => overlaps(p, x - 8, s.A.ceiling, 16, floor - s.A.ceiling));
+    hit = s.lanes.some(x => playerOverlapsBox(p, world, x - 8, s.A.ceiling, 16, floor - s.A.ceiling));
   } else if (s.move === 'curtain') {
-    const [lo, hi] = s.lanes;
-    hit = p.x < lo || p.x + p.w > hi;
+    // Everything outside the escape gap burns, at any height.
+    const [lo, hi] = s.lanes, far = 1e5;
+    hit = playerOverlapsBox(p, world, lo - far, -far, far, 2 * far) || playerOverlapsBox(p, world, hi, -far, far, 2 * far);
   } else if (s.move === 'eclipse') {
-    hit = overlaps(p, s.A.left, s.lineY, s.A.width, floor - s.lineY);
+    hit = playerOverlapsBox(p, world, s.A.left, s.lineY, s.A.width, floor - s.lineY);
   }
   if (hit && !s.hit) {
     s.hit = true;

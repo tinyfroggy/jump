@@ -318,3 +318,122 @@ export function hangedPose(e, opts = ENV_OPTS) {
   const ready = e.state === 'shiver' || e.state === 'fall' || e.state === 'low';
   return ready ? { state: 'ready', frame: k } : { state: 'idle', frame: k };
 }
+
+// --- Vesper Regent: the drawing's inputs and the hurtbox sheet's pose buckets --------------------
+// The Regent is drawn live under rotations (renderVesper in js/works/art/actors/vesper.js), so its
+// sheet 'vesper-regent' is a measurement sheet. Its hittable parts are the mask, robe, chest, arms
+// and both stained-glass fans (owner decision); the halo orbits, beams, eclipse, curtain, lanes,
+// coronet, seeds, shards, stars and the dive's trailing silk are not. Each sheet frame is the union
+// of those parts over one small bucket of the drawing's continuous inputs, so the fitted hurt
+// rectangles cover every pose the bucket stands for:
+//   glide            hunting/dormant: |bank| bucket x beat-phase bucket (arms at rest included)
+//   molt             intro/molt (the fans unfold; the Regent cannot be hurt then): fold x beat phase
+//   wind, strike     a cast gathering (fold = k^2) / firing (k): |bank| x progress x beat phase
+//   dive, diveWind, diveStrike   the side-on dive: tilt bucket (x beat phase while gliding)
+//   arm0..arm2       the right arm in a cast, by signed bank bucket x arm-angle bucket; the left
+//                    arm is the mirror of the right arm at the opposite bank
+// vesperDraw() reads the inputs exactly as the drawing does (renderVesper uses it), vesperPose()
+// picks the buckets, and vesperBucket() gives the ranges the sheet bakes.
+export const VESPER_FRAME = { w: 160, h: 160, x: 80, y: 80 }; // the boss's (x, y) in a frame
+export const VESPER_PHI = 4;
+export const VESPER_BANK = [0, 0.09, 0.18, 0.27];
+export const VESPER_CAST_BANK = [0, 0.03, 0.09, 0.27]; // a cast holds still: its bank decays fast
+export const VESPER_WIND = [0, 0.16, 0.32, 0.48, 0.64, 0.82, 1];
+export const VESPER_MOLT = [0, 0.25, 0.5, 0.75, 1];
+export const VESPER_STRIKE = [0, 0.125, 0.25, 0.5, 0.75, 1];
+export const VESPER_TILT = [-0.35, -0.175, 0, 0.175, 0.35];
+export const VESPER_ARM_BANK = [-0.27, -0.09, 0.09, 0.27];
+export const VESPER_ARM = { from: -1.6, step: 0.2, n: 16 };
+export const VESPER_STATES = {
+  glide: (VESPER_BANK.length - 1) * VESPER_PHI,
+  molt: (VESPER_MOLT.length - 1) * VESPER_PHI,
+  wind: (VESPER_CAST_BANK.length - 1) * (VESPER_WIND.length - 1) * VESPER_PHI,
+  strike: (VESPER_CAST_BANK.length - 1) * (VESPER_STRIKE.length - 1) * VESPER_PHI,
+  dive: (VESPER_TILT.length - 1) * VESPER_PHI,
+  diveWind: VESPER_TILT.length - 1,
+  diveStrike: VESPER_TILT.length - 1,
+  arm0: VESPER_ARM.n,
+  arm1: VESPER_ARM.n,
+  arm2: VESPER_ARM.n,
+};
+const VESPER_REACH = { tide: -0.65, bloom: 0.3, eclipse: 0.2, shears: 1.45 };
+// How far a cast raises the arm on side d (the fan cast follows the Regent's facing).
+export function vesperReach(move, face, d) {
+  return move === 'fan' ? 0.6 * face * d : VESPER_REACH[move] ?? 1;
+}
+export function vesperDraw(s, opts = ENV_OPTS) {
+  const still = !!opts.reduceMotion, t = still ? 0 : s.time;
+  const wind = s.state === 'wind', strike = s.state === 'strike';
+  const dying = s.state === 'dying', molt = s.state === 'molt' || s.state === 'intro';
+  const k = Math.min(1, s.t / (wind ? s.wind : strike ? s.duration : 1));
+  const bank = still ? 0 : s.bank, face = s.facing;
+  const beat = Math.sin(t * 9 + 0.45 * Math.sin(t * 9));
+  const gather = wind ? k * k : strike ? Math.max(0, 1 - k * 4) : 0;
+  const fold = dying ? 1 : molt ? Math.max(0, 1 - k * 1.5) : gather;
+  const rush = s.move === 'rush' && (strike || k > 0.66);
+  const diving = rush || Math.abs(bank) > 0.27;
+  const turn = Math.min(1, Math.abs(bank) / 0.27);
+  const direction = rush ? Math.sign(s.end - s.from) : Math.sign(bank);
+  const tilt = rush ? (wind ? 0.28 : -0.09) : -0.35 * Math.cos(s.t * 5);
+  return { still, t, wind, strike, dying, molt, k, bank, face, beat, gather, fold, rush, diving, turn, direction, tilt };
+}
+const bucketOf = (edges, v) => {
+  for (let i = 1; i < edges.length - 1; i++) if (v < edges[i]) return i - 1;
+  return edges.length - 2;
+};
+const phiBucket = t => {
+  const tau = Math.PI * 2, phi = ((t * 9) % tau + tau) % tau;
+  return Math.min(VESPER_PHI - 1, Math.floor(phi / (tau / VESPER_PHI)));
+};
+export function vesperArmFrame(angle) {
+  return Math.max(0, Math.min(VESPER_ARM.n - 1, Math.floor((angle - VESPER_ARM.from) / VESPER_ARM.step)));
+}
+export function vesperPose(s, opts = ENV_OPTS) {
+  if (!s) return { visible: false, x: 0, y: 0, arms: [] };
+  const x = Math.round(s.x), y = Math.round(s.y);
+  // Dying, the Regent is dead to hits (its fans fly apart); dead, it is gone.
+  if (s.state === 'dead' || s.state === 'dying') return { visible: false, x, y, arms: [] };
+  const q = vesperDraw(s, opts);
+  const ph = phiBucket(q.t);
+  if (q.diving) {
+    const tb = bucketOf(VESPER_TILT, q.tilt);
+    const state = q.wind ? 'diveWind' : q.strike ? 'diveStrike' : 'dive';
+    return { visible: true, x, y, state, frame: state === 'dive' ? tb * VESPER_PHI + ph : tb, flip: q.direction < 0, arms: [] };
+  }
+  const flip = q.bank < 0;
+  if (q.molt) return { visible: true, x, y, state: 'molt', frame: bucketOf(VESPER_MOLT, q.fold) * VESPER_PHI + ph, flip, arms: [] };
+  if (!q.wind && !q.strike) {
+    return { visible: true, x, y, state: 'glide', frame: bucketOf(VESPER_BANK, Math.abs(q.bank)) * VESPER_PHI + ph, flip, arms: [] };
+  }
+  const state = q.wind ? 'wind' : 'strike';
+  const levels = (q.wind ? VESPER_WIND : VESPER_STRIKE).length - 1;
+  const level = bucketOf(VESPER_CAST_BANK, Math.abs(q.bank)) * levels + (q.wind ? bucketOf(VESPER_WIND, q.fold) : bucketOf(VESPER_STRIKE, q.k));
+  const lift = q.gather + (q.strike ? Math.sin(q.k * Math.PI) : 0);
+  const arms = [-1, 1].map(d => {
+    const angle = 0.42 + 0.19 * Math.sin(q.t * 5 + d) - lift * vesperReach(s.move, q.face, d) * 1.25;
+    // The left arm is the right arm mirrored at the opposite bank.
+    const b = bucketOf(VESPER_ARM_BANK, d > 0 ? q.bank : -q.bank);
+    return { state: `arm${b}`, frame: vesperArmFrame(angle), flip: d < 0 };
+  });
+  return { visible: true, x, y, state, frame: level * VESPER_PHI + ph, flip, arms };
+}
+// The input ranges one sheet frame stands for (what the sheet unions over).
+export function vesperBucket(state, frame) {
+  const tau = Math.PI * 2, w = tau / VESPER_PHI;
+  const ph = i => [(i % VESPER_PHI) * w, (i % VESPER_PHI + 1) * w];
+  const pair = (edges, i) => [edges[i], edges[i + 1]];
+  if (state === 'glide') return { phi: ph(frame), bank: pair(VESPER_BANK, Math.floor(frame / VESPER_PHI)), fold: [0, 0], gather: [0, 0] };
+  if (state === 'molt') return { phi: ph(frame), bank: [0, 0.27], fold: pair(VESPER_MOLT, Math.floor(frame / VESPER_PHI)), gather: [0, 0] };
+  if (state === 'wind' || state === 'strike') {
+    const edges = state === 'wind' ? VESPER_WIND : VESPER_STRIKE, levels = edges.length - 1;
+    const j = Math.floor(frame / VESPER_PHI), bank = pair(VESPER_CAST_BANK, Math.floor(j / levels)), r = pair(edges, j % levels);
+    return state === 'wind' ? { phi: ph(frame), bank, fold: r, gather: r } : { phi: ph(frame), bank, k: r };
+  }
+  if (state === 'dive') return { phi: ph(frame), tilt: pair(VESPER_TILT, Math.floor(frame / VESPER_PHI)) };
+  if (state === 'diveWind' || state === 'diveStrike') return { tilt: pair(VESPER_TILT, frame) };
+  if (/^arm\d$/.test(state)) {
+    const a = VESPER_ARM.from + frame * VESPER_ARM.step;
+    return { bank: pair(VESPER_ARM_BANK, Number(state.slice(3))), angle: [a, a + VESPER_ARM.step] };
+  }
+  return null;
+}
