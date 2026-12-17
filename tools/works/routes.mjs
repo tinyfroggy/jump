@@ -23,6 +23,7 @@ import { makeRandom, SEED } from './replay.mjs';
 import { MOVE } from '../../js/config.js';
 import { SWORD } from '../../js/tuning.js';
 import { shotToGuard } from './guard.mjs';
+import { hurtBoxes } from '../../js/entities/hitboxes.js';
 
 const T = TILE;
 export const MAX_FRAME = 0.1; // js/main.js: a frame longer than this is clamped
@@ -126,6 +127,24 @@ class PadDriver {
 
 // --- the bot ------------------------------------------------------------------------------------------
 const center = p => ({ x: p.x + p.w / 2, y: p.y + p.h / 2 });
+// The aim point on a foe's visible body: the centre of its largest hurt rectangle (the fitted
+// silhouette), falling back to the movement box only when it has no hurt shape. Tall Works foes
+// keep a tiny movement box near their feet; aiming at that stale box centre puts the pistol line
+// at/below the tight hurt rects and sends the sword dash along the floor instead of into the body
+// (NEW-t2-1 / row 156). Exported for the route-bot tests.
+export function foeAimPoint(e, world) {
+  let boxes = null;
+  try { boxes = hurtBoxes(e, world); } catch { boxes = null; }
+  if (boxes && boxes.length) {
+    let best = boxes[0], area = best.w * best.h;
+    for (let i = 1; i < boxes.length; i++) {
+      const b = boxes[i], a = b.w * b.h;
+      if (a > area) { area = a; best = b; }
+    }
+    if (best.w > 0 && best.h > 0) return { x: best.x + best.w / 2, y: best.y + best.h / 2 };
+  }
+  return { x: e.x + e.w / 2, y: e.y + e.h / 2 };
+}
 // The node cell of the body: the tile column of its center and the row of its feet; when standing
 // on the lip of a ledge with the center over air, the column of the tile under the feet instead.
 const cellOf = (p, level) => {
@@ -286,13 +305,21 @@ function* botMain(ctx) {
   };
   function* attackNear() {
     const c = center(p);
+    const pv0 = playerMod.weaponPivot(p);
+    const aimAtPoint = (pt) => drv.aim(pt.x - pv0.x, pt.y - pv0.y);
     const alive = e => !e.dead && (e.hp === undefined || e.hp > 0) && !ignored(e);
-    const near2 = (e, dx, dy) => Math.abs(e.x + e.w / 2 - c.x) < dx && Math.abs(e.y + e.h / 2 - c.y) < dy;
-    const nearest = list => list.reduce((a, e) => (!a || (Math.abs(e.x + e.w / 2 - c.x) + Math.abs(e.y + e.h / 2 - c.y)) < (Math.abs(a.x + a.w / 2 - c.x) + Math.abs(a.y + a.h / 2 - c.y)) ? e : a), null);
+    const body = e => foeAimPoint(e, w);
+    // Reach/selection follows the visible body, not the old movement-box centre/extent.
+    const near2 = (e, dx, dy) => { const b = body(e); return Math.abs(b.x - c.x) < dx && Math.abs(b.y - c.y) < dy; };
+    const nearest = list => list.reduce((a, e) => {
+      if (!a) return e;
+      const be = body(e), ba = body(a);
+      return Math.abs(be.x - c.x) + Math.abs(be.y - c.y) < Math.abs(ba.x - c.x) + Math.abs(ba.y - c.y) ? e : a;
+    }, null);
     const foe = nearest(w.enemies.filter(e => alive(e) && near2(e, 44, 30)));
     if (foe) {
-      const fc = center(foe), hp0 = foe.hp;
-      drv.aim(fc.x - c.x, fc.y - c.y);
+      const fc = body(foe), hp0 = foe.hp;
+      aimAtPoint(fc);
       drv.press('sword');
       yield;
       drv.release('sword');
@@ -306,16 +333,18 @@ function* botMain(ctx) {
     // a heavy foe overhead that cannot be shot (no clear line, or the pistol is reloading):
     // jump and slash/dash at it, like a player dealing with the B1 shaft sentry eye
     const jumpSlash = function* () {
-      const e = nearest(w.enemies.filter(x => alive(x) && Number.isFinite(x.hp) && x.hp > 0 && x.kind !== 'wk_tracker'
-        && Math.abs(x.x + x.w / 2 - c.x) < 80 && (x.y + x.h / 2 - c.y) < -16 && (x.y + x.h / 2 - c.y) > -128));
+      const e = nearest(w.enemies.filter(x => {
+        if (!(alive(x) && Number.isFinite(x.hp) && x.hp > 0 && x.kind !== 'wk_tracker')) return false;
+        const b = body(x);
+        return Math.abs(b.x - c.x) < 80 && (b.y - c.y) < -16 && (b.y - c.y) > -128;
+      }));
       if (!e || !p.grounded) return false;
       const hp0 = e.hp;
-      let fc = center(e);
-      drv.aim(fc.x - c.x, fc.y - c.y);
+      let fc = body(e);
+      aimAtPoint(fc);
       drv.press('jump');
       yield* waitSteps(6);
-      fc = center(e);
-      drv.aim(fc.x - c.x, fc.y - c.y);
+      { const pv = playerMod.weaponPivot(p); fc = body(e); drv.aim(fc.x - pv.x, fc.y - pv.y); }
       drv.press('sword');
       yield;
       drv.release('sword');
@@ -336,7 +365,7 @@ function* botMain(ctx) {
     });
     if (nearDoor) return yield* jumpSlash();
     const clear = (e) => {
-      const pv = playerMod.weaponPivot(p), fc = center(e);
+      const pv = playerMod.weaponPivot(p), fc = body(e);
       const d = Math.hypot(fc.x - pv.x, fc.y - pv.y), n = Math.max(1, Math.floor(d / 8));
       for (let i = 1; i < n; i++) if (w.level.isSolidTile(Math.floor((pv.x + (fc.x - pv.x) * i / n) / T), Math.floor((pv.y + (fc.y - pv.y) * i / n) / T))) return false;
       return true;
@@ -346,13 +375,13 @@ function* botMain(ctx) {
     // slashes would take five passes. The fast-drifting tracker is left to the sword.
     const target = nearest(w.enemies.filter(e => alive(e) && Number.isFinite(e.hp) && e.hp > 1 && e.kind !== 'wk_tracker' && near2(e, 208, 192) && clear(e)));
     if (!target) return yield* jumpSlash();
-    const aimAt = center(target), hp0 = target.hp;
+    const aimAt = body(target), hp0 = target.hp;
     const a = w.arsenal;
     const pistolReady = () => p.charges.pistol > 0 && !(a.cd && a.cd.pistol > 0) && !(a.cooldown > 1e-6);
     if (!pistolReady()) return yield* jumpSlash(); // never stand waiting for a reload: foes walk up and hit
     if (!(yield* preselect({ plan: [[0, 'fire:pistol:0']] }))) return false;
     if (target.dead || !(target.hp > 0) || !(p.charges.pistol > 0)) return false;
-    drv.aim(aimAt.x - c.x, aimAt.y - c.y);
+    aimAtPoint(aimAt);
     drv.press('fire');
     yield;
     drv.release('fire');
