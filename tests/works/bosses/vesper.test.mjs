@@ -171,7 +171,13 @@ function duel(sim, tick) {
   input.release('right');
   if (Math.abs(move) > 5) input.hold(move < 0 ? 'left' : 'right');
   const remaining = s.wind - s.t;
-  if (s.state === 'wind' && ['eclipse', 'rush', 'tide'].includes(s.move) && remaining < 0.23) input.hold('jump');
+  if (casting && s.move === 'eclipse') {
+    sim.aim(0, -1);
+    if (remaining < 0.56) input.hold('jump');
+    if (s.state === 'wind' && remaining < 0.22 && world.sword.cooldown <= 0) input.tap('sword');
+    return;
+  }
+  if (s.state === 'wind' && ['rush', 'tide'].includes(s.move) && remaining < 0.23) input.hold('jump');
   else input.release('jump');
   sim.aim(dx, dy);
   if (tick % 12 === 0) input.tap('fire');
