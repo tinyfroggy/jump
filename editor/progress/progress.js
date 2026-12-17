@@ -2,8 +2,8 @@
 // world map from the game's own data (js/works/world/progress.js holds the rules) and shows
 // which rooms are reachable with a chosen set of items, and whether a walk that picks
 // up everything it can reach can finish the game. It never saves anything.
-import { worldFromGame, finishCheck, analyze, linkNeedText, itemLabel, GUN_LABELS } from '../../js/works/world/progress.js';
-import { MODULE_IDS } from '../../js/works/abilities/modules.js';
+import { worldFromGame, finishCheck, analyze, linkNeedText, itemLabel } from '../../js/works/world/progress.js';
+import { doorItemChoices } from './progress-logic.js'; // only sword + hook can change the answer (BEG-13)
 import { $, h } from '../shared/common.js';
 import { startIcons } from '../shared/icons.js';
 
@@ -19,15 +19,10 @@ const homeOf = item => {
   for (const room of Object.values(world.rooms)) if (room.pickups.some(p => p.item === item)) rooms.push(room.id);
   return rooms.join(', ');
 };
-const itemChoices = [
-  { id: 'sword', label: 'Sword', kind: 'You always start with it', locked: true },
-  ...['hook', ...Object.keys(GUN_LABELS), ...MODULE_IDS]
-    .filter(id => id === 'hook' || homeOf(id))
-    .map(id => ({
-      id, label: itemLabel(id),
-      kind: id === 'hook' ? 'Hook' : GUN_LABELS[id] ? 'Gun' : 'Module',
-    })),
-];
+// Only the sword and the hook open doors in this model, so only they get tick-boxes
+// (progress-logic.js). Guns and modules changed nothing when ticked (BEG-13); they are
+// still listed under "Every item in the world" below.
+const itemChoices = doorItemChoices({ label: itemLabel, homeOf });
 const checked = new Set(itemChoices.map(c => c.id));
 const itemsBox = $('#items');
 for (const c of itemChoices) {
@@ -49,7 +44,6 @@ const setChecked = ids => {
 };
 $('#presetSword').onclick = () => setChecked(['sword']);
 $('#presetHook').onclick = () => setChecked(['sword', 'hook']);
-$('#presetAll').onclick = () => setChecked(itemChoices.map(c => c.id));
 
 // --- modes --------------------------------------------------------------------------------
 let mode = 'reach'; // 'reach': the ticked items, no picking up | 'finish': collect on the way
@@ -351,7 +345,7 @@ function render() {
   renderLists(res);
   readout(hoverRoom || pinnedRoom, res);
   const hint = $('#modeHint');
-  if (mode === 'reach') hint.textContent = `With these items: ${res.rooms.size} of ${roomIds.length} rooms reachable.`;
+  if (mode === 'reach') hint.textContent = `With these items: ${res.rooms.size} of ${roomIds.length} rooms reachable. Guns and modules do not open doors, so they are not part of this check.`;
 }
 renderFinish();
 syncMode();
