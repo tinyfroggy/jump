@@ -4,6 +4,7 @@
 // Drawing only: nothing here reads input or changes the simulation. js/works/view/look.js decides where
 // each part applies.
 import { registerActorPose } from '../../entities/hitboxes.js';
+import { counterweightTendonParts, paintParts } from '../../entities/live-parts.js';
 import { drawSprite } from '../../core/art.js';
 import { flicker } from '../../core/flash.js';
 import { ENV_OPTS } from '../../env/env.js';
@@ -101,18 +102,12 @@ function signals(g, s, t) {
     }
   }
 }
-function tendon(g, x, y, u, v) {
-  cord(g, ink, x - 1, y, u - 1, v, 3);
-  const n = Math.ceil(Math.hypot(u - x, v - y) / 7);
-  for (let i = 0; i < n; i++) box(g, '#ce8e65', x + ((u - x) * i) / n, y + ((v - y) * i) / n, 2, 2);
-}
 function drawBoss(g, world, s, t) {
   const { state, bx, by, wx, wy, home } = s;
   const dead = state === 'dead',
     warn = state.endsWith('_tele');
   if (!dead) {
-    tendon(g, home.x, home.y - 18, bx, by - 10);
-    tendon(g, home.x, home.y - 18, wx, wy - 10);
+    paintParts(g, [...counterweightTendonParts(s, 'body', { ink }), ...counterweightTendonParts(s, 'weight', { ink })]);
   }
   signals(g, s, t);
   const { frame, shake } = counterweightBodyPose(s);

@@ -136,12 +136,25 @@ export function foeAimPoint(e, world) {
   let boxes = null;
   try { boxes = hurtBoxes(e, world); } catch { boxes = null; }
   if (boxes && boxes.length) {
-    let best = boxes[0], area = best.w * best.h;
-    for (let i = 1; i < boxes.length; i++) {
-      const b = boxes[i], a = b.w * b.h;
+    // Prefer a substantial body rect over the long thin live-drawn suspension parts (the 3 px
+    // ceiling chains, cables and threads of Hanged/Carrier/Spindle): their rect area can exceed
+    // the body's, and aiming at a cable midpoint aims far above the foe. Fall back to all rects
+    // when the foe has no compact part (row 189, R-ART-ACTORS-2; same class as NEW-t2-1).
+    let best = null, area = -1;
+    for (const b of boxes) {
+      if (!(b.w > 0 && b.h > 0)) continue;
+      if (b.w < 4 || b.h < 4) continue;
+      const a = b.w * b.h;
       if (a > area) { area = a; best = b; }
     }
-    if (best.w > 0 && best.h > 0) return { x: best.x + best.w / 2, y: best.y + best.h / 2 };
+    if (!best) {
+      best = boxes[0]; area = best.w * best.h;
+      for (let i = 1; i < boxes.length; i++) {
+        const b = boxes[i], a = b.w * b.h;
+        if (a > area) { area = a; best = b; }
+      }
+    }
+    if (best && best.w > 0 && best.h > 0) return { x: best.x + best.w / 2, y: best.y + best.h / 2 };
   }
   return { x: e.x + e.w / 2, y: e.y + e.h / 2 };
 }
@@ -307,7 +320,9 @@ function* botMain(ctx) {
     const c = center(p);
     const pv0 = playerMod.weaponPivot(p);
     const aimAtPoint = (pt) => drv.aim(pt.x - pv0.x, pt.y - pv0.y);
-    const alive = e => !e.dead && (e.hp === undefined || e.hp > 0) && !ignored(e);
+    // The Carrier is a harmless pod: leave it alone instead of popping it (which launches the
+    // bot) when its hanging cable brings its hurt shape near the path.
+    const alive = e => !e.dead && (e.hp === undefined || e.hp > 0) && !ignored(e) && e.kind !== 'wk_carrier';
     const body = e => foeAimPoint(e, w);
     // Reach/selection follows the visible body, not the old movement-box centre/extent.
     const near2 = (e, dx, dy) => { const b = body(e); return Math.abs(b.x - c.x) < dx && Math.abs(b.y - c.y) < dy; };
@@ -475,6 +490,7 @@ function* botMain(ctx) {
     };
     let wasAir = !p.grounded, prevVy = p.vy;
     const sl0 = w.sword && w.sword.slash, hit0 = sl0 ? sl0.hit.size : 0;
+    const hp0 = run().hp;
     const room = run().roomId;
     const want = step.edge;
     for (let i = 0; i < 700; i++) {
@@ -498,6 +514,9 @@ function* botMain(ctx) {
         const sl = w.sword && w.sword.slash;
         if (sl && sl.hit.size > 0 && (sl !== sl0 || sl.hit.size > hit0)) return 'hit';
       }
+      // Taking damage also invalidates a recorded traversal family's timed inputs (hitstop and
+      // knockback, like the slash-hit case in NEW-u1-1): stop, land and re-plan from here.
+      if (hp0 !== undefined && run().hp < hp0) return 'hurt';
       const hs = hookSt();
       if (hs && hs.state === 'latched') latched = true;
       const touched = run().taken.size;
@@ -587,7 +606,6 @@ function* botMain(ctx) {
     const room = run().roomId, cell = cellOf(p, w.level);
     const pen = (e) => banned.get(`${room}|${cell}|${e.tid}|${e.traj}`) || 0;
     const foeNear = (c, r) => {
-      if (!ctx.frameMode || (ctx.maxFrameK || 1) <= 1) return 0;
       const fx = c * T + T / 2, fy = r * T + T / 2;
       let n = 0;
       for (const e of w.enemies) if (!e.dead && e.hp > 0 && Math.hypot(e.x + e.w / 2 - fx, e.y + e.h / 2 - fy) < 42) n++;

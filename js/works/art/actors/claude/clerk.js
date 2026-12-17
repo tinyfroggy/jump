@@ -34,6 +34,7 @@ import { REG, curtainBeams, scanGap, bandOf } from '../../../bosses/registrar.js
 import { ENV_OPTS } from '../../../../env/env.js';
 import { P, paint, paintPad, flashed, put, box, brackets, ink, fire, milk, ice, gold } from '../kit.js';
 import { clerkPose } from '../boss-pose.js';
+import { clerkChainParts, paintParts } from '../../../../entities/live-parts.js';
 
 const W = 100, H = 112, CX = 50, CY = 50; // CY: core (hitbox) centre in the plate
 const BL = CX - 24, BR = CX + 24, BT = CY - 23, BB = CY + 29; // the book's cover
@@ -405,16 +406,7 @@ function drawCore(g, st, t) {
   const q = clerkPose(st, t);
   const { x, y, s, ph, eye, open, landed, qf, flash } = q;
   // the chains, from the crown ring up to the binding stitches of the ceiling
-  if (s !== 'dead' && s !== 'dying') {
-    for (const u of [-1, 1]) {
-      const cx = x + u * 20, top = Math.min(st.ceilY || 0, y - CY + 7), y1 = y - CY + 7;
-      if (y1 > top) {
-        box(g, ink, cx - 1, top, 3, y1 - top);
-        box(g, P.s, cx, top, 1, y1 - top);
-        for (let j = (top & 3); j < y1 - top; j += 4) box(g, P.c, cx, top + j, 1, 1);
-      }
-    }
-  }
+  paintParts(g, clerkChainParts(st, t, { ink, P }));
   if (q.dead) { put(g, R.dead, x, y, false, CX, CY); return; }
   // the writing arm (faster while an attack is written)
   if (q.quill) put(g, R.quill[qf], x, y + (BB - CY) + 2, false, 14, 2);

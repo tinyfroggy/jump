@@ -1,17 +1,9 @@
 // The Carrier (a, wk_carrier): a harmless launcher. Pop it with the sword and the burst throws you.
 import { registerActorPose } from '../../../entities/hitboxes.js';
 import { FOES, onInit, sheet, listSheet, span } from '../actors.js';
-import { paintPad, box, P, poses, show, remains } from '../astra/cast.js';
+import { paintPad, P, poses, show, remains } from '../astra/cast.js';
 
-function cable(g, level, x, y) {
-  let top = y;
-  // Probe by tile, so tall shafts cost one lookup per row.
-  while (top > 0 && !level?.isSolidAt?.(x, top - 1)) top = Math.floor((top - 1) / 16) * 16;
-  box(g, P.x, x - 1, top, 3, y - top);
-  box(g, P.b, x, top, 1, y - top);
-  for (let j = top; j < y - 3; j += 7) box(g, P.s, x - 1, j, 3, 3);
-  box(g, P.b, x - 2, y - 2, 5, 2);
-}
+const cable = (g, level, x, y) => paintParts(g, carrierCableParts(level, x, y, { P }));
 // A ribcage on a hook with a heart still burning inside it: the one thing in the Works that is on
 // your side. It beats (4 swell levels); when you are close enough for the burst to throw you, the
 // ribs spread open and the heart goes milk (gold/milk = touch me). Harmless: no fire anywhere.
@@ -44,6 +36,7 @@ function porter(i) {
 // The sheet state/frame the Carrier draws (shared with the combat hurtbox, hitboxes.js).
 // The pose picker lives in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor imports (R-ART-ACTORS-11).
 import { carrierPose } from '../../../entities/actor-poses.js';
+import { carrierCableParts, paintParts } from '../../../entities/live-parts.js';
 export { carrierPose };
 let frames;
 FOES.wk_carrier = (g, e, world, t, life) => {
