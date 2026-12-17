@@ -3,7 +3,7 @@
 // and writing edits back into params (only your rooms, or rooms you already repainted).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectTexts, searchTexts, spellHints, wrapLines, assessSign, assessDialog, applyEdits, normalizeSign } from '../../editor/texts/texts-core.js';
+import { collectTexts, searchTexts, spellHints, wrapLines, assessSign, assessDialog, applyEdits, normalizeSign, pendingEdits } from '../../editor/texts/texts-core.js';
 import { LORE, NPCS } from '../../js/works/lore.js';
 import { ROOMS } from '../../js/works/rooms.js';
 import { MAPS } from '../../js/works/room-maps.js';
@@ -141,4 +141,14 @@ test('texts: sign params normalize (string, {keys,pad}, {text}, missing)', () =>
   assert.deepEqual(normalizeSign({ keys: 'k', pad: 'p' }), { keys: 'k', pad: 'p', variant: true });
   assert.deepEqual(normalizeSign({ text: 't' }), { keys: 't', pad: 't', variant: false });
   assert.deepEqual(normalizeSign(undefined), { keys: '', pad: '', variant: false });
+});
+
+test('PER-2: edits typed while a Texts save is in flight stay pending, sent edits are done', () => {
+  const sent = new Map([['a', { text: 'first' }], ['b', { text: 'bee', padText: 'pad' }]]);
+  const now = new Map([['a', { text: 'second, typed during the save' }], ['b', { text: 'bee', padText: 'pad' }], ['c', { text: 'new during the save' }]]);
+  const left = pendingEdits(now, sent);
+  assert.deepEqual([...left.keys()].sort(), ['a', 'c'], 'the retyped entry and the brand-new entry are still pending');
+  assert.equal(left.get('a').text, 'second, typed during the save');
+  assert.deepEqual([...pendingEdits(sent, sent).keys()], [], 'nothing retyped: the save cleared everything');
+  assert.deepEqual([...pendingEdits(new Map(), sent).keys()], [], 'an edit undone during the flight stays undone');
 });
