@@ -87,7 +87,7 @@ function killFetchGroup() {
   if (pid == null) return;
   try { process.kill(-pid, 'SIGKILL'); } catch { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }
 }
-function fetchMain() {
+function fetchMain(onAbort = () => {}) {
   return new Promise(resolve => {
     let child;
     try {
@@ -96,7 +96,7 @@ function fetchMain() {
     activeFetchGroup = child.pid ?? null;
     let settled = false;
     let timer;
-    const onSignal = sig => { killFetchGroup(); process.exit(sig === 'SIGINT' ? 130 : 143); };
+    const onSignal = sig => { killFetchGroup(); try { onAbort(); } catch { /* best effort */ } process.exit(sig === 'SIGINT' ? 130 : 143); };
     const finish = result => {
       if (settled) return;
       settled = true;
@@ -210,6 +210,10 @@ async function main() {
     console.log('check: FAILED (check temporary directory)');
     process.exit(1);
   }
+  // R-ART-22: from here on every early exit (PR not open, a signal during the fetch, a broken
+  // output pipe) removes the still-empty temporary directory; the worktree cleanup below
+  // replaces this once the worktree is being created.
+  cleanupWorktree = () => rmSync(dir, { recursive: true, force: true });
   // A syntactically valid PR that gh can positively say does not exist is
   // named here, before the suite (D5-15). Any other gh failure (missing,
   // logged out, offline) falls through: the room-ids step names it later.
@@ -220,6 +224,7 @@ async function main() {
       if (/could not resolve|not found|not open|no pull/i.test(txt)) {
         console.log(`FAIL  check commit - PR #${pr} is not open`);
         console.log('check: FAILED (check commit)');
+        cleanupWorktree();
         process.exit(1);
       }
     }
@@ -227,7 +232,8 @@ async function main() {
   // The optional origin/main fetch is bounded (R-DEVX-13). On timeout or any other failure it
   // warns and continues with the last fetched origin/main (see DEVELOPMENT.md › Test); a missing
   // origin/main is then named by the personal-files step instead of hanging the check.
-  const fetched = await fetchMain();
+  // R-ART-22: a signal during the fetch removes the still-empty temporary directory too.
+  const fetched = await fetchMain(() => cleanupWorktree());
   if (!fetched.ok) console.log(`check: could not fetch main${fetched.timedOut ? ` within ${FETCH_TIMEOUT_MS / 1000} s` : ''}, using the last one fetched`);
   let child = null;
   let cleaned = false;
