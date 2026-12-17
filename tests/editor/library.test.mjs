@@ -123,7 +123,9 @@ test('copy a game drawing: a deep copy, the white hit flash frame dropped', () =
   const still = copyForEditing({ palette: { a: '#123456' }, frames: [['a']] });
   assert.equal(still.flash, false);
   assert.equal(still.sprite.frames.length, 1);
-  assert.equal(still.sprite.fps, 6);
+  // Wave 3 (V1-ARTANIM-2): no fps is invented for a source that names none -- the copy then
+  // plays at the game's speeds until the artist sets a timing in the editor.
+  assert.equal(still.sprite.fps, undefined);
 });
 
 test('library: everything the game ships is in it, with where it is used', () => {

@@ -8,6 +8,7 @@ export const MAX_COLOURS = CHARS.length; // 62, plus '.' transparent
 
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
 import { ANIM_STATES } from '../../js/works/custom/art-anim.js';
+import { AIR_BASES } from '../../js/works/custom/custom.js';
 export { ANIM_STATES };
 import { stripPersonal } from '../shared/share.js';
 import { drawingKeyErrors, PALETTE_CHARS, isHexColour, isWhiteColour } from '../../js/works/custom/drawing-check.js';
@@ -475,10 +476,39 @@ export function overlappingTags(tags) {
   }
   return out;
 }
+// The timing a drawing itself names (V1-ARTANIM-2): an fps the artist set (a valid number on
+// the sprite) and/or frame times that say something. A copied game sprite names neither, so it
+// plays at the game's speeds; a drawing saved from this editor with an fps in its box has one.
+export function ownTiming(sprite) {
+  const f = Number(sprite && sprite.fps);
+  const fps = Number.isFinite(f) && f > 0 ? Math.max(1, Math.min(30, f)) : null;
+  const durations = !!(sprite && Array.isArray(sprite.durations) && sprite.durations.some(d => Number.isFinite(d) && d > 0));
+  return { fps, durations };
+}
+// Which timing plays for this drawing, in plain words for the hero kit / Replace section.
+export function timingNote(sprite) {
+  const { fps, durations } = ownTiming(sprite);
+  if (fps != null && durations) return `Your timing plays: fps ${fps} and your frame times.`;
+  if (fps != null) return `Your fps (${fps}) plays for this drawing.`;
+  if (durations) return 'Your frame times play; frames without one use the game\'s speed.';
+  return 'No timing of its own: the game\'s speeds play (hero idle 2.5 fps, run grows with speed).';
+}
+// The distinct frame times in frames a..b (V1-ARTANIM-4): the whole picked run, interior
+// frames included -- endpoints alone can look uniform while a middle frame differs.
+export function runDurationValues(sprite, a, b) {
+  const out = [], d = sprite && Array.isArray(sprite.durations) ? sprite.durations : [];
+  const lo = Math.max(0, Math.min(a | 0, b | 0)), hi = Math.min(Math.max(a | 0, b | 0), d.length - 1);
+  for (let i = lo; i <= hi; i++) if (d[i] != null && !out.includes(d[i])) out.push(d[i]);
+  return out;
+}
+export const isMixedRun = (sprite, a, b) => runDurationValues(sprite, a, b).length > 1;
 // What the fps box should store (ART-9): clearing it keeps the drawing's current speed ('kept'),
 // a wild number clamps with a 'clamped' note for the editor to say out loud, never a silent 1.
 export function fpsFromInput(value, previous) {
-  const prev = Number.isFinite(previous) && previous > 0 ? previous : 6;
+  // The kept value is a whole fps too (wave 3): clamped into 1..30 even if a caller hands a
+  // fractional or wild previous speed, so the box can never show a speed the game would clamp.
+  const prevN = Number(previous);
+  const prev = Number.isFinite(prevN) && prevN > 0 ? Math.max(1, Math.min(30, Math.trunc(prevN))) : 6;
   const text = String(value ?? '').trim();
   if (!text) return { fps: prev, note: 'kept' };
   const n = Number(text);
@@ -731,6 +761,41 @@ export function drawingDeleteCollateral(data, n) {
   };
 }
 
+// The foe uses of a drawing (ART-6 complete): editor-made foes (by glyph) and game foe kinds it
+// redraws (reskins), each with the base behaviour and air/ground standing the preview needs.
+// RESKIN_FOE_BASE/AIR mirror js/works/foes/roles.js (BASE_OF / AIR_FOES) for the shipped kinds;
+// a test pins the six base kinds against roles so the table cannot drift from the game.
+export const RESKIN_FOE_INFO = {
+  wk_salvager: { base: 'crawler', air: false }, wk_eye: { base: 'sentry', air: true },
+  wk_carrier: { base: 'pod', air: true }, wk_piston: { base: 'charger', air: false },
+  wk_tracker: { base: 'drifter', air: true }, wk_choir: { base: 'bulwark', air: false },
+  wk_hanged: { base: 'pod', air: true }, wk_flayer: { base: 'drifter', air: true },
+  wk_crier: { base: 'crier', air: false }, wk_veil: { base: 'drifter', air: true },
+  wk_hound: { base: 'crawler', air: false }, wk_cantor: { base: 'sentry', air: false },
+  wk_mimic: { base: 'bulwark', air: false }, wk_censer: { base: 'bulwark', air: false },
+  wk_spindle: { base: 'drifter', air: true }, wk_reaver: { base: 'bulwark', air: false },
+  wk_moth: { base: 'drifter', air: true }, wk_kiln: { base: 'bulwark', air: false },
+  wk_lantern: { base: 'drifter', air: true },
+};
+export function drawingFoeUses(data, n) {
+  const out = [];
+  const foes = (data && isObj(data.foes)) ? data.foes : {};
+  for (const gl of Object.keys(foes).sort()) {
+    const f = foes[gl];
+    if (isObj(f) && f.sprite === n) out.push({
+      key: `foe:${gl}`, glyph: gl, foe: f, name: f.name || 'Enemy', base: f.base,
+      air: f.air ?? AIR_BASES.has(f.base), size: Math.max(1, Math.min(4, Math.round(f.size) || 1)),
+    });
+  }
+  const reskins = (data && isObj(data.reskins)) ? data.reskins : {};
+  // Table order (the FOE_KINDS order the Replace list uses), not alphabetical.
+  for (const kind of Object.keys(RESKIN_FOE_INFO)) {
+    const info = RESKIN_FOE_INFO[kind];
+    if (reskins[kind] === n) out.push({ key: `reskin:${kind}`, kind, name: kind, base: info.base, air: info.air, size: 1 });
+  }
+  return out;
+}
+
 // Blocks whose picture is the drawing `n` (E4-10): any block, whatever it is called, whose art
 // is this drawing. (The same-name block is included; the delete guard treats it separately,
 // since deleting the drawing already deletes that block.)
@@ -848,7 +913,10 @@ export function applyDrawingRename(data, oldName, newName) {
 export function copyForEditing(src, { allowGameFlash = false } = {}) {
   const picked = {};
   for (const f of SPRITE_FIELDS) if (src && src[f] !== undefined) picked[f] = src[f];
-  const sprite = JSON.parse(JSON.stringify({ palette: {}, frames: [], fps: 6, ...picked }));
+  // No fps is invented for a source that names none (V1-ARTANIM-2): a copied game sprite then
+  // plays at the game's speeds unless the artist sets a timing in the editor, where the fps
+  // box shows the effective 6 and any change is saved explicitly.
+  const sprite = JSON.parse(JSON.stringify({ palette: {}, frames: [], ...picked }));
   if (!Array.isArray(sprite.frames) || !sprite.frames.length) return { sprite, flash: false };
   const last = sprite.frames[sprite.frames.length - 1];
   // The flash is a white opaque frame: at least one pixel, and every pixel a palette colour that

@@ -22,7 +22,7 @@ import { DOOR_TABLE } from '../rooms.js';
 import { richGrid, gridSignature, gridSnapshot, gridDirtyCells } from '../art/grid.js';
 import { HERO, FOES, BOSSES, PROPS, FRAMES, initActors } from '../art/actors.js';
 import '../art/actors/index.js';
-import { drawLayer, drawSky, paintBlocks, reskinFrames, sceneryOf, heroRedrawn } from '../custom/art.js';
+import { drawLayer, drawSky, paintBlocks, drawAnimatedBlocks, reskinFrames, sceneryOf, heroRedrawn } from '../custom/art.js';
 import { makePlateCache, plateGet, plateSet, plateRemove, worksPlateBudget, PLATE_PER_CACHE_BYTES } from '../art/plate-cache.js';
 
 // Rooms drawn by an art module (B6 is the lab's B3 boss chamber, mirrored).
@@ -222,6 +222,15 @@ export function drawSceneWorld(g, world, cam, scene, frame = null) {
   if (!scene || !scene.world) return;
   const f = frame || frameOf(world, cam);
   scene.world(g, f, stateOf(scene, f));
+}
+// Animated custom blocks live over the baked terrain plate (ART-3 complete): world space, so
+// the caller draws this under the room transform right after the terrain plate. Still blocks
+// stay baked into the plate by paintBlocks; only multi-frame drawings are redrawn here.
+export function drawSceneBlocks(g, world, cam, scene, frame = null) {
+  if (!scene) return;
+  const f = frame || frameOf(world, cam);
+  if (!sceneryOf(f.id)) return;
+  drawAnimatedBlocks(g, f.id, f.grid, f.t, cam);
 }
 export function drawSceneFront(g, world, cam, scene, frame = null) {
   if (!scene) return;

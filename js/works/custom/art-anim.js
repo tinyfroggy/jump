@@ -195,7 +195,10 @@ const KIND_ANIM_WORDS = {
 };
 const BASE_ANIM_WORDS = {
   charger: ['windup', 'charge'], sentry: ['telegraph (fireT)', 'the shot'],
-  crawler: ['—', 'the lunge/chase'], bulwark: ['the guard lifts', '—'], drifter: ['—', 'the hunt'], pod: ['—', '—'],
+  // Words the mapping above really honours (wave 3): a crawler's smart windup/charge, and no
+  // wind-up/attack words for behaviours that only ever map to idle/move (bulwark guard, drifter
+  // hunt, pod sway) -- the caption must not promise an attack run the game never picks.
+  crawler: ['windup', 'charge'], bulwark: ['—', '—'], drifter: ['—', '—'], pod: ['—', '—'],
 };
 export function foeAnimWords(kind, base) {
   const t = KIND_ANIM_WORDS[kind] || BASE_ANIM_WORDS[base || BASE_BY_KIND[kind]];
@@ -281,9 +284,15 @@ export function foeDeathFrame(sprite, e) {
 export function foeDrawFrame(sprite, e) {
   const n = sprite && Array.isArray(sprite.frames) ? sprite.frames.length : 0;
   if (!n || !e) return { i: 0, hide: false };
+  // Death delegates to foeDeathFrame (V1-ARTANIM-5): a finished death run hides here too, so the
+  // alive-path answer and the dead-path answer can never disagree (the custom-hitbox hide
+  // callback reads this same answer).
+  if (foeAnimState(e) === 'death') {
+    const d = foeDeathFrame(sprite, e);
+    return { i: Math.max(0, Math.min(n - 1, d.i | 0)), hide: d.hide };
+  }
   const fr = foeFrame(sprite, e), i = Math.max(0, Math.min(n - 1, fr.i | 0));
-  const noDeath = foeAnimState(e) === 'death' && !tagFrames(sprite, 'death');
-  return { i, hide: noDeath || (!!fr.blink && !blinkOn(e.hurtT || 0, 30)) }; // none when flashes are reduced (ANIM-5)
+  return { i, hide: !!fr.blink && !blinkOn(e.hurtT || 0, 30) }; // none when flashes are reduced (ANIM-5)
 }
 
 // Problems with a drawing's tags and durations, in plain words (tools/works/custom-apply.mjs).

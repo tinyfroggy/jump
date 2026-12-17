@@ -123,16 +123,21 @@ export function frameOf(key, t, fps) {
   // win over the caller's hardcoded speed. Shipped sprites carry neither and are unchanged.
   const timing = frames.timing;
   if (timing) {
+    // Only a timing the artist actually named wins (V1-ARTANIM-2): a valid fps replaces the
+    // caller's; without one, the caller's own speed (the hero run's speed-derived pace, the
+    // idle's tuned 2.5) still paces frames that have no frame time of their own.
     const f = Number(timing.fps);
-    const ownFps = Number.isFinite(f) && f > 0 ? Math.max(1, Math.min(30, f)) : 6;
+    const ownFps = Number.isFinite(f) && f > 0 ? Math.max(1, Math.min(30, f)) : null;
     if (Array.isArray(timing.durations) && timing.durations.some(d => Number.isFinite(d) && d > 0)) {
+      const fallbackFps = ownFps || (Number.isFinite(Number(fps)) && Number(fps) > 0 ? Number(fps) : 6);
       const times = frames.map((_, i) => {
         const d = timing.durations[i];
-        return Number.isFinite(d) && d > 0 ? Math.max(20, Math.min(5000, d)) / 1000 : 1 / ownFps;
+        return Number.isFinite(d) && d > 0 ? Math.max(20, Math.min(5000, d)) / 1000 : 1 / fallbackFps;
       });
       return frames[loopTimedFrame(times, t, frames.length)];
     }
-    return frames[loopFrame(t, ownFps, frames.length)];
+    if (ownFps) return frames[loopFrame(t, ownFps, frames.length)];
+    // Timing object with neither a valid fps nor a valid duration: the caller's speed rules.
   }
   return frames[loopFrame(t, fps, frames.length)];
 }

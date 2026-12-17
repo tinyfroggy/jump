@@ -97,7 +97,7 @@ test('ART-1/ART-6: the hero palette union is one palette, preserves pixels, repo
   const art = srcOf('editor/art/art.js');
   assert.match(art, /function changeColour\(e\)[\s\S]{0,700}snapshot\(others\)/, 'colour change snapshots the other poses it rewrites');
   assert.match(art, /function sharePalette\(\)[\s\S]{0,1100}hist\.begin\(main, names\)/, 'sharePalette is one undoable step across the poses');
-  assert.match(art, /r\.lost\.length && !confirm\(/, 'sharePalette asks before overflowing colours are replaced');
+  assert.match(art, /r\.lost\.length && !await confirmDialog\(/, 'sharePalette asks (in a dialog, wave 3 ART-11) before overflowing colours are replaced');
 });
 
 // --- R-ART-4: 4-digit #rgba colours pass every gate and count as white when opaque ---------
@@ -305,7 +305,7 @@ test('ART-15: pruneSnapshots skips future timestamps as per-day keepers', () => 
 // --- ART-16 / ART-17 / ART-7 / ART-18: editor wiring -------------------------------------------
 test('ART-16: Clear says when it clears every frame and asks first', () => {
   const art = srcOf('editor/art/art.js');
-  assert.match(art, /op === 'clear' && allFrames && n > 1 && !confirm\(/, 'clearing all frames with all-frames ticked asks first');
+  assert.match(art, /op === 'clear' && allFrames && n > 1 && !await confirmDialog\(/, 'clearing all frames with all-frames ticked asks first (in a dialog, wave 3 ART-11)');
   assert.match(art, /Clear all frames/, 'the button label names the all-frames action');
   assert.match(art, /querySelector\('\.lbl'\)/, 'the label updates the icon button\'s text span');
   assert.match(art, /clearLabel\(\);/, 'the label is kept in sync with the checkbox');

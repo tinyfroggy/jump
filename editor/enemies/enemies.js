@@ -509,7 +509,10 @@ function previewLoop(t) {
   if (!pvWorld || !pvEnemy) return;
   pvAcc += dt;
   while (pvAcc >= STEP) {
-    if (pvEnemy.fightPhases) { stepFight(pvWorld, pvEnemy, STEP); updateHostiles(pvWorld, STEP); }
+    // The boss branch steps the fight directly (updateEnemy owns the animT advance, so it must
+    // be replaced here -- V1-ARTANIM-1: without it the spawn window never expires and the
+    // tagged preview freezes on its spawn run, exactly as bosses.js previewStep avoids).
+    if (pvEnemy.fightPhases) { pvEnemy.animT += STEP; stepFight(pvWorld, pvEnemy, STEP); updateHostiles(pvWorld, STEP); }
     else updateEnemy(pvWorld, pvEnemy, STEP);
     const w = pvWorld, p = w.player;
     for (const o of w.hostiles) {
