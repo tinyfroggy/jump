@@ -11,8 +11,8 @@ import { renderVesper, drawSeed } from '../art/actors/vesper.js';
 
 const phases = [
   { name: 'Silk', order: ['fan', 'rush', 'rain', 'bloom'] },
-  { name: 'Glass', order: ['shears', 'eclipse', 'rush', 'tide', 'rain', 'bloom'] },
-  { name: 'Coronation', order: ['eclipse', 'tide', 'fan', 'shears', 'rush', 'rain', 'bloom'] },
+  { name: 'Glass', order: ['shears', 'eclipse', 'rush', 'tide', 'curtain', 'rain', 'bloom'] },
+  { name: 'Coronation', order: ['eclipse', 'tide', 'curtain', 'shears', 'rush', 'rain', 'bloom', 'fan'] },
 ];
 const colors = ['#95c2aa', '#df6657', '#ffe295', '#438587'];
 const health = 120;
@@ -113,6 +113,11 @@ function lock(s, pc) {
       const x = s.target + i * (rain ? 42 : 64);
       if (x > left && x < right) s.lanes.push(x);
     }
+  } else if (s.move === 'curtain') {
+    s.wind = 1.05;
+    const direction = s.target < (left + right) / 2 ? 1 : -1;
+    const gap = clamp(s.target + direction * 136, left + 36, right - 36);
+    s.lanes = [gap - 32, gap + 32];
   } else if (s.move === 'eclipse') {
     s.wind = 1.1;
     s.depth = Math.min(100, (floorY - s.A.ceiling) / 2);
@@ -180,6 +185,9 @@ function strike(world, s) {
     hit = overlaps(p, s.x - 16, floor - 40, 32, 40);
   } else if (s.move === 'shears') {
     hit = s.lanes.some(x => overlaps(p, x - 8, s.A.ceiling, 16, floor - s.A.ceiling));
+  } else if (s.move === 'curtain') {
+    const [lo, hi] = s.lanes;
+    hit = p.x < lo || p.x + p.w > hi;
   } else if (s.move === 'eclipse') {
     hit = overlaps(p, s.A.left, s.lineY, s.A.width, floor - s.lineY);
   }

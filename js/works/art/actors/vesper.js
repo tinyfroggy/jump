@@ -256,6 +256,32 @@ function coronet(g, x, y, t, phase) {
   }
 }
 
+function curtain(g, s, k, hot) {
+  const { left, right, ceiling, floorY } = s.A;
+  const height = floorY - ceiling;
+  for (const d of [-1, 1]) {
+    const edge = s.lanes[d < 0 ? 0 : 1];
+    const width = d < 0 ? edge - left : right - edge;
+    g.save();
+    g.translate(edge, ceiling);
+    g.scale(d, 1);
+    g.globalAlpha = hot ? 0.7 : 0.16 + k * 0.18;
+    box(g, wine, 0, 0, width, height);
+    const reach = hot ? width : width * k;
+    for (let x = width - reach; x < width; x += 16) {
+      box(g, coral, x, 0, 2, height);
+      box(g, brass, x + 4, 0, 1, height);
+    }
+    g.restore();
+    beam(g, edge + d * 4, ceiling, height, true, 4, hot, k);
+    if (!hot) for (let y = ceiling + 20; y < floorY; y += 36) {
+      const x = edge + d * (20 + 12 * (1 - k));
+      for (const sign of [-1, 1]) cord(g, gold, x, y, x + d * 7, y + sign * 6, 2);
+      star(g, edge - d * 5, y, 3, '#88fffa');
+    }
+  }
+}
+
 function lanes(g, s, k) {
   const { floorY: floor, ceiling } = s.A;
   const hot = s.state === 'strike';
@@ -270,6 +296,8 @@ function lanes(g, s, k) {
       }
       if (!hot) orbit(g, x, floor - 2, 10, k, brass, 0.25);
     }
+  } else if (s.move === 'curtain') {
+    curtain(g, s, k, hot);
   } else if (s.move === 'eclipse') {
     eclipse(g, s, k, hot);
   } else if (s.move === 'rush') {

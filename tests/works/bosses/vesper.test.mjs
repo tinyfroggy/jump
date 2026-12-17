@@ -36,7 +36,7 @@ test('Regent banks through a committed arc and keeps the smaller body centered',
   assert.ok(bank > 0.1);
 });
 
-test('Vesper Regent locks each cast, telegraphs all seven moves and keeps its wing clearance', () => {
+test('Vesper Regent locks each cast, telegraphs all eight moves and keeps its wing clearance', () => {
   const { world, st, impl } = arena();
   const seen = new Set();
   world.damagePlayer = () => {};
@@ -69,7 +69,7 @@ test('Vesper Regent locks each cast, telegraphs all seven moves and keeps its wi
       assert.equal(st.hp, hp, 'no skipping phases');
     }
   }
-  assert.deepEqual(seen, new Set(['rain', 'fan', 'bloom', 'tide', 'rush', 'shears', 'eclipse']));
+  assert.deepEqual(seen, new Set(['rain', 'fan', 'bloom', 'tide', 'rush', 'shears', 'eclipse', 'curtain']));
   assert.equal(vesperSprite('head'), vesperSprite('head'));
 });
 
@@ -167,9 +167,17 @@ function duel(sim, tick) {
     const gap = s.move === 'rain' ? 21 : 32;
     move = s.target + (s.target < s.A.kx ? gap : -gap) - p.x - 5;
   }
+  const curtain = casting && s.move === 'curtain';
+  if (curtain) move = (s.lanes[0] + s.lanes[1]) / 2 - p.x - p.w / 2;
   input.release('left');
   input.release('right');
   if (Math.abs(move) > 5) input.hold(move < 0 ? 'left' : 'right');
+  if (casting && s.move === 'shears') return;
+  if (curtain) {
+    sim.aim(Math.sign(move), 0);
+    if (Math.abs(move) > 78 && world.sword.cooldown <= 0) input.tap('sword');
+    return;
+  }
   const remaining = s.wind - s.t;
   if (casting && s.move === 'eclipse') {
     sim.aim(0, -1);
@@ -258,5 +266,28 @@ test('Eclipse requires extra height from the flat floor', () => {
       sim.step();
     }
     assert.equal(st.hit, action === 'jump', action);
+  }
+});
+
+test('Curtain leaves a locked escape lane reachable by dashing from either wall', () => {
+  for (const direction of [-1, 1]) {
+    const { sim, world, st } = arena();
+    Object.assign(st, { phase: 2, step: 4 });
+    const p = world.player;
+    p.x = direction > 0 ? st.A.left : st.A.right - p.w;
+    for (let i = 0; i < 100 && st.state !== 'wind'; i++) sim.step();
+    assert.equal(st.move, 'curtain');
+    const [lo, hi] = st.lanes;
+    assert.ok(p.x + p.w < lo || p.x > hi);
+    sim.aim(direction, 0);
+    for (let i = 0; i < 165; i++) {
+      if (i === 24) sim.input.tap('sword');
+      const key = direction > 0 ? 'right' : 'left';
+      if (i >= 24 && direction * ((lo + hi - p.w) / 2 - p.x) > 5) sim.input.hold(key);
+      else sim.input.release(key);
+      sim.step();
+    }
+    assert.equal(st.hit, false);
+    assert.ok(p.x >= lo && p.x + p.w <= hi);
   }
 });
