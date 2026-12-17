@@ -11,12 +11,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
-import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { startServe } from '../support/serve-kit.mjs';
 import { mergeSections } from '../../editor/shared/save-merge.js';
 import * as L from '../../editor/art/art-logic.js';
 import { artSaver, saveArtEditor, roomSaver, saveRoomsEditor } from '../../editor/shared/save-paths.js';
@@ -186,11 +185,6 @@ test('R-DEVX-26: a stale rename of a reused name is a rename conflict and never 
 
 // --- the real dev server ----------------------------------------------------------------------
 
-const freePort = () => new Promise((res, rej) => {
-  const s = createServer();
-  s.once('error', rej);
-  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
-});
 const HTTP_TIMEOUT_MS = 30000;
 const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = httpRequest({ host: '127.0.0.1', port, path, method, headers }, r => {
@@ -218,7 +212,7 @@ async function openSandbox(seed) {
   cpSync(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
   mkdirSync(join(dir, 'editor/shared'), { recursive: true });
   cpSync(join(ROOT, 'editor/shared/save-merge.js'), join(dir, 'editor/shared/save-merge.js'));
-  const port = await freePort();
+  let port = 0; // set by start(); serve-kit may move to a fresh port on every (re)start
   const native = globalThis.fetch, warn = console.warn;
   globalThis.fetch = (url, init) => native(new URL(String(url), `http://127.0.0.1:${port}`), init);
   console.warn = (...a) => { if (/history snapshot failed/.test(String(a[0]))) return; warn(...a); };
@@ -232,13 +226,11 @@ async function openSandbox(seed) {
   };
   const start = async () => {
     srvErr = '';
-    srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port) }, stdio: 'pipe' });
-    srv.stderr.on('data', d => srvErr += d);
-    let up = false;
-    for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
-      try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
-    }
-    assert.ok(up, `sandbox server starts${srvErr ? `: ${srvErr.slice(0, 300)}` : ''}`);
+    const started = await startServe({ cwd: dir, stdio: 'pipe' });
+    srv = started.srv; port = started.port;
+    srvErr = started.log();
+    if (srv) srv.stderr.on('data', d => srvErr += d);
+    assert.ok(started.up, `sandbox server starts${srvErr ? `: ${srvErr.slice(0, 300)}` : ''}`);
   };
   const fresh = async d => {
     await stop();
