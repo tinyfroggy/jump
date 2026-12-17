@@ -179,12 +179,34 @@ async function loadSaveMerge() {
   if (!saveMergeApi) saveMergeApi = await import(new URL('../editor/shared/save-merge.js', import.meta.url).href);
   return saveMergeApi;
 }
-// R-ROOMDATA-7: renaming a drawing/block must also reach saves from another editor that loaded
-// its copy before the rename. The rename save carries its maps (validated below), and this
-// process remembers successful renames so a later stale Room/Art save follows them too. An
-// alias is only applied when the old name is no longer a current drawing/block and the new one is.
+// R-ROOMDATA-7 / R-GAMEPLAY-10: renaming a drawing/block must also reach saves from another
+// editor that loaded its copy before the rename, including after a dev-server restart. The
+// rename save carries its maps (validated below), and successful renames are kept in a tiny
+// gitignored log next to the editor data (never inside custom-data.js, never committed) so a
+// later stale Room/Art save follows them. An alias is only applied when the old name is no
+// longer a current drawing/block and the target currently exists.
+const RENAME_LOG_FILE = join(ROOT, 'js/works/.custom-data-renames.json');
 const RENAME_ALIASES = { drawings: new Map(), blocks: new Map() };
 const DRAWING_NAME_RE = /^[a-z][a-z0-9_]{0,31}$/;
+try {
+  const saved = JSON.parse(await readFile(RENAME_LOG_FILE, 'utf8'));
+  if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+    for (const label of ['drawings', 'blocks']) {
+      const map = saved[label];
+      if (!map || typeof map !== 'object' || Array.isArray(map)) continue;
+      for (const [from, to] of Object.entries(map)) {
+        if (DRAWING_NAME_RE.test(from) && typeof to === 'string' && DRAWING_NAME_RE.test(to))
+          RENAME_ALIASES[label].set(from, to);
+      }
+    }
+  }
+} catch { /* no rename history yet, or unreadable: start empty */ }
+const sameAliasMap = (a, b) => a.size === b.size && [...a].every(([k, v]) => b.get(k) === v);
+async function saveRenameLog(aliases) {
+  const out = { version: 1, drawings: {}, blocks: {} };
+  for (const label of ['drawings', 'blocks']) for (const [from, to] of aliases[label]) out[label][from] = to;
+  await putFileAtomic(RENAME_LOG_FILE, `${JSON.stringify(out, null, 1)}\n`);
+}
 function renameMapError(label, map) {
   if (map === undefined || map === null) return null;
   if (!map || typeof map !== 'object' || Array.isArray(map)) return `${label} must be an object of old name -> new name`;
@@ -194,47 +216,78 @@ function renameMapError(label, map) {
   }
   return null;
 }
+// Follow old-name links until one lands on a name that exists now. A name that exists now is
+// current (a reused freed name is never rewritten); rename-back cycles stop on the existing
+// original name, so the intermediate stale name resolves to it (R-ART-14).
 function aliasTarget(map, name, existing) {
-  if (!map.has(name)) return null;
+  if (!map.has(name) || Object.hasOwn(existing, name)) return null;
   let cur = name;
   const seen = new Set();
-  while (map.has(cur) && !seen.has(cur)) { seen.add(cur); cur = map.get(cur); }
-  if (cur === name || Object.hasOwn(existing, name) || !Object.hasOwn(existing, cur)) return null;
-  return cur;
+  while (map.has(cur) && !seen.has(cur)) {
+    seen.add(cur);
+    cur = map.get(cur);
+    if (Object.hasOwn(existing, cur)) return cur === name ? null : cur;
+  }
+  return null;
 }
-function applyKnownRenames(full, aliases, applyRenamesToData) {
-  const sprites = full.sprites && typeof full.sprites === 'object' && !Array.isArray(full.sprites) ? full.sprites : {};
-  const blocks = full.blocks && typeof full.blocks === 'object' && !Array.isArray(full.blocks) ? full.blocks : {};
-  const drawMap = {}, blockMap = {};
-  for (const old of aliases.drawings.keys()) { const to = aliasTarget(aliases.drawings, old, sprites); if (to) drawMap[old] = to; }
-  for (const old of aliases.blocks.keys()) { const to = aliasTarget(aliases.blocks, old, blocks); if (to) blockMap[old] = to; }
-  if (!Object.keys(drawMap).length && !Object.keys(blockMap).length) return full;
-  return applyRenamesToData(full, drawMap, blockMap);
+function resolvedAliases(aliasMap, existing) {
+  const out = {};
+  for (const old of aliasMap.keys()) {
+    const to = aliasTarget(aliasMap, old, existing);
+    if (to) out[old] = to;
+  }
+  return out;
+}
+// Combine a remembered alias map with the explicit rename maps of the current save. Aliases
+// whose target the explicit map renames onward follow that chain; an alias whose source the
+// explicit map declares (or whose chain comes back to the same name, as in a rename-back) is
+// dropped in favour of the explicit map.
+function composeRenames(aliasMap, explicitMap) {
+  const exp = explicitMap && typeof explicitMap === 'object' && !Array.isArray(explicitMap) ? explicitMap : {};
+  const follow = val => {
+    let cur = val;
+    const seen = new Set();
+    while (Object.hasOwn(exp, cur) && typeof exp[cur] === 'string' && exp[cur] !== cur) {
+      if (seen.has(cur)) return null;
+      seen.add(cur);
+      cur = exp[cur];
+    }
+    return cur;
+  };
+  const out = {};
+  for (const [old, to] of Object.entries(aliasMap)) {
+    if (Object.hasOwn(exp, old)) continue;
+    const dest = follow(to);
+    if (dest && dest !== old) out[old] = dest;
+  }
+  for (const key of Object.keys(exp)) if (typeof exp[key] === 'string') out[key] = exp[key];
+  return out;
 }
 async function mergeSaved(sections, base, renames, renamedBlocks) {
   const latest = await readFile(CUSTOM_FILE, 'utf8').then(parseData, () => ({}));
   const api = await loadSaveMerge();
-  if (base == null) {
-    const has = (renames && Object.keys(renames).length) || (renamedBlocks && Object.keys(renamedBlocks).length);
-    const out = has
-      ? api.applyRenamesToData(JSON.parse(JSON.stringify(sections || {})), renames || {}, renamedBlocks)
-      : sections;
-    return { sections: out, conflicts: [], latest };
-  }
-  // A rename that already saved in this server process: bring the stale copy this request sent
-  // (and its base, so the same-room comparison sees the renamed saved entry) up to the new
-  // names before the three-way merge. Without a drawing/block present under the old name in
-  // the saved data and the new name present, no alias applies (a reset or later reuse is safe).
+  if (base == null) return { sections, conflicts: [], latest };
+  // Remembered aliases let a stale save follow renames already saved (even after a restart);
+  // explicit maps from the editor doing the rename are applied too, so another editor stale for
+  // an older rename still follows it.
+  const hasExplicit = !!((renames && Object.keys(renames).length) || (renamedBlocks && Object.keys(renamedBlocks).length));
   const sprites = latest.sprites && typeof latest.sprites === 'object' && !Array.isArray(latest.sprites) ? latest.sprites : {};
   const blocks = latest.blocks && typeof latest.blocks === 'object' && !Array.isArray(latest.blocks) ? latest.blocks : {};
-  const drawMap = {}, blockMap = {};
-  for (const old of RENAME_ALIASES.drawings.keys()) { const to = aliasTarget(RENAME_ALIASES.drawings, old, sprites); if (to) drawMap[old] = to; }
-  for (const old of RENAME_ALIASES.blocks.keys()) { const to = aliasTarget(RENAME_ALIASES.blocks, old, blocks); if (to) blockMap[old] = to; }
-  const preRename = obj => {
-    if (!Object.keys(drawMap).length && !Object.keys(blockMap).length) return obj;
-    return api.applyRenamesToData(JSON.parse(JSON.stringify(obj)), drawMap, blockMap);
-  };
-  return { ...api.mergeSections(latest, preRename(sections), preRename(base), { renames, renamedBlocks }), latest };
+  const drawAliases = resolvedAliases(RENAME_ALIASES.drawings, sprites);
+  const blockAliases = resolvedAliases(RENAME_ALIASES.blocks, blocks);
+  const hasAliases = !!(Object.keys(drawAliases).length || Object.keys(blockAliases).length);
+  let optsRenames = renames, optsBlocks = renamedBlocks;
+  if (!hasExplicit && hasAliases) {
+    optsRenames = drawAliases;
+    // An explicit block map (possibly empty) keeps tiles on a block that did not move with
+    // its drawing from following the drawing rename.
+    optsBlocks = blockAliases;
+  } else if (hasExplicit) {
+    optsRenames = composeRenames(drawAliases, renames);
+    if (renamedBlocks === undefined && !Object.keys(blockAliases).length) optsBlocks = undefined;
+    else optsBlocks = composeRenames(blockAliases, renamedBlocks);
+  }
+  return { ...api.mergeSections(latest, sections, base, { renames: optsRenames, renamedBlocks: optsBlocks }), latest };
 }
 async function saveCustom(full, check) {
   const text = dataFile(full);
@@ -567,25 +620,36 @@ async function devApi(req, res) {
   }
   const renameError = renameMapError('renames', body && body.renames) || renameMapError('renamedBlocks', body && body.renamedBlocks);
   if (renameError) return json(res, 400, { ok: false, errors: [renameError] });
-  if ((body && (body.renames !== undefined || body.renamedBlocks !== undefined)) && !mergedReq)
+  if (body && (body.renames !== undefined || body.renamedBlocks !== undefined) && (!mergedReq || body.base === undefined || body.base === null))
     return json(res, 400, { ok: false, errors: ['renames requires sections and base'] });
   const run = busy.then(async () => {
-    let full, merged = null, nextAliases = RENAME_ALIASES;
+    let full, merged = null;
     if (mergedReq) {
-      if ((body.renames && Object.keys(body.renames).length) || (body.renamedBlocks && Object.keys(body.renamedBlocks).length)) {
-        nextAliases = { drawings: new Map(RENAME_ALIASES.drawings), blocks: new Map(RENAME_ALIASES.blocks) };
-        for (const [from, to] of Object.entries(body.renames || {})) nextAliases.drawings.set(from, to);
-        for (const [from, to] of Object.entries(body.renamedBlocks || {})) nextAliases.blocks.set(from, to);
-      }
       merged = await mergeSaved(body.sections, body.base, body.renames, body.renamedBlocks);
       full = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {}, ...merged.latest, ...merged.sections };
-      const api = await loadSaveMerge();
-      applyKnownRenames(full, nextAliases, api.applyRenamesToData);
     } else {
       full = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {}, ...data };
     }
     const r = await saveCustom(full, !!body.check);
-    if (r.ok && !body.check && mergedReq) RENAME_ALIASES.drawings = nextAliases.drawings, RENAME_ALIASES.blocks = nextAliases.blocks;
+    if (r.ok && !body.check && mergedReq) {
+      const next = {
+        drawings: new Map(RENAME_ALIASES.drawings),
+        blocks: new Map(RENAME_ALIASES.blocks),
+      };
+      for (const [from, to] of Object.entries(body.renames || {})) if (from !== to) next.drawings.set(from, to);
+      for (const [from, to] of Object.entries(body.renamedBlocks || {})) if (from !== to) next.blocks.set(from, to);
+      // A name currently present was deliberately recreated or renamed back: drop its old link
+      // so a later stale save naming it again does not follow an obsolete target.
+      const sprites = full.sprites && typeof full.sprites === 'object' && !Array.isArray(full.sprites) ? full.sprites : {};
+      const blocks = full.blocks && typeof full.blocks === 'object' && !Array.isArray(full.blocks) ? full.blocks : {};
+      for (const old of [...next.drawings.keys()]) if (Object.hasOwn(sprites, old)) next.drawings.delete(old);
+      for (const old of [...next.blocks.keys()]) if (Object.hasOwn(blocks, old)) next.blocks.delete(old);
+      if (!sameAliasMap(next.drawings, RENAME_ALIASES.drawings) || !sameAliasMap(next.blocks, RENAME_ALIASES.blocks)) {
+        RENAME_ALIASES.drawings = next.drawings;
+        RENAME_ALIASES.blocks = next.blocks;
+        await saveRenameLog(RENAME_ALIASES).catch(e => console.error(`Could not write rename history: ${e.message}`));
+      }
+    }
     if (r.ok && !body.check && WORK) await keepWork(full).catch(e => console.error(`Could not write ${WORK_FILE}: ${e.message}`));
     return merged ? { ...r, sections: merged.sections, conflicts: merged.conflicts, data: full } : r;
   });

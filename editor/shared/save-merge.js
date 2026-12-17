@@ -94,26 +94,72 @@ function mergeList(latest, ours, base) {
   return out;
 }
 
-// Every section of `ours` over `latest`. A section with no base (this editor never loaded it), or
-// one that is not an object/list of entries, is saved whole, as before.
-// opts.renames / opts.renamedBlocks (R-ROOMDATA-7): an Art editor save carrying drawing/block
-// renames. Merged scenery is taken from `latest` (the saved data now, including another editor's
-// concurrent additions and edits) and follows the renames, so a room added or edited meanwhile
-// keeps its change and still points at the renamed drawings/blocks; every other merged section
-// that references a renamed drawing/block follows too.
-// Returns { sections, conflicts: [{ section, key, kept }] }.
-export function mergeSections(latest, ours, base, opts = {}) {
-  const renames = isObj(opts) && isObj(opts.renames) ? opts.renames : null;
-  const renamedBlocks = isObj(opts) && opts.renamedBlocks !== undefined ? opts.renamedBlocks : undefined;
-  const hasRenames = (isObj(renames) && Object.keys(renames).length > 0)
-    || (isObj(renamedBlocks) && Object.keys(renamedBlocks).length > 0);
+// Flatten a rename map to old -> final new, dropping identity entries (a rename-back leaves
+// `old: old` in the Art editor's pending map). Own-property lookups only: a drawing may be named
+// "constructor" (E6-4).
+function flattenRenameMap(map) {
+  const out = {};
+  if (!isObj(map)) return out;
+  for (const key of Object.keys(map)) {
+    let cur = map[key];
+    if (typeof cur !== 'string' || cur === key) continue;
+    const seen = new Set([key]);
+    let cycle = false;
+    while (Object.hasOwn(map, cur) && typeof map[cur] === 'string' && map[cur] !== cur) {
+      if (seen.has(cur)) { cycle = true; break; }
+      seen.add(cur);
+      cur = map[cur];
+    }
+    if (cycle) continue;
+    if (cur !== key) out[key] = cur;
+  }
+  return out;
+}
+
+const ownEntry = (side, section, key) => isObj(side) && isObj(side[section]) && Object.hasOwn(side[section], key);
+
+// Rename `old` keys to `new` on one side of the merge. A side that already has the new key keeps
+// an old-named entry: that old name was deliberately reused for a new drawing/block (R-ROOMDATA-8,
+// R-DEVX-19). A client side that introduces an old name absent from its base is also creating a
+// new entry, not carrying the stale pre-rename copy.
+function moveRenamedKeys(sectionObj, map, role, baseSection) {
+  if (!isObj(sectionObj)) return;
+  for (const old of Object.keys(map)) {
+    if (!Object.hasOwn(sectionObj, old)) continue;
+    const to = map[old];
+    if (old === to || Object.hasOwn(sectionObj, to)) continue;
+    if (role === 'ours' && !(isObj(baseSection) && Object.hasOwn(baseSection, old))) continue;
+    sectionObj[to] = sectionObj[old];
+    delete sectionObj[old];
+  }
+}
+
+// Apply rename maps to one side of a three-way merge before the entries are compared:
+// - drawing/block keys of `sprites`/`blocks` move old -> new when this side still has the old
+//   pre-rename key and no separate new entry under the old name;
+// - references in scenery/foes/blocks/reskins follow the maps (tiles use the block map).
+// A name recreated in the same save by `ours` is left alone there: new references to that name
+// belong to the new drawing/block, not the renamed one (R-ROOMDATA-8, R-DEVX-19). Concurrent
+// edits to a renamed drawing arrive under the old key and move to the new key, so the edit lands
+// on the renamed drawing instead of becoming a duplicate (R-ROOMDATA-9).
+function renameSide(side, role, base, drawMap, blockMap, recreatedDraw, recreatedBlocks) {
+  if (!isObj(side)) return side;
+  const out = cloneJson(side);
+  moveRenamedKeys(out.sprites, drawMap, role, isObj(base) ? base.sprites : undefined);
+  moveRenamedKeys(out.blocks, blockMap, role, isObj(base) ? base.blocks : undefined);
+  const valueDraw = { ...drawMap }, valueBlock = { ...blockMap };
+  if (role === 'ours') {
+    for (const old of recreatedDraw) delete valueDraw[old];
+    for (const old of recreatedBlocks) delete valueBlock[old];
+  }
+  if (Object.keys(valueDraw).length || Object.keys(valueBlock).length)
+    applyRenamesToData(out, valueDraw, valueBlock);
+  return out;
+}
+
+function mergePrepared(latest, ours, base) {
   const sections = {}, conflicts = [];
   for (const [name, mine] of Object.entries(ours || {})) {
-    if (name === 'scenery' && hasRenames) {
-      const source = isObj(latest) && isObj(latest.scenery) ? latest.scenery : (isObj(mine) ? mine : {});
-      sections.scenery = applyRenamesToScenery(cloneJson(source) || {}, renames, renamedBlocks);
-      continue;
-    }
     if (isObj(base) && Object.hasOwn(base, name) && Array.isArray(mine) && Array.isArray(base[name])) {
       const l = isObj(latest) && Array.isArray(latest[name]) ? latest[name] : [];
       sections[name] = mergeList(l, mine, base[name]);
@@ -124,8 +170,39 @@ export function mergeSections(latest, ours, base, opts = {}) {
     sections[name] = r.value;
     for (const c of r.conflicts) conflicts.push({ section: name, ...c });
   }
-  if (!hasRenames) return { sections, conflicts };
-  return { sections: applyRenamesToData(cloneJson(sections), renames || {}, renamedBlocks), conflicts };
+  return { sections, conflicts };
+}
+
+// Every section of `ours` over `latest`. A section with no base (this editor never loaded it), or
+// one that is not an object/list of entries, is saved whole, as before.
+// opts.renames / opts.renamedBlocks (R-ROOMDATA-7): an Art editor save carrying drawing/block
+// renames, or the server's remembered aliases for a stale save. Each side is brought to the
+// post-rename names before merging: concurrent scenery/foes that reference the old names follow
+// the rename, and a concurrent pixel edit to the old-named drawing merges onto the new name.
+// Returns { sections, conflicts: [{ section, key, kept }] }.
+export function mergeSections(latest, ours, base, opts = {}) {
+  const renames = isObj(opts) && isObj(opts.renames) ? opts.renames : null;
+  const renamedBlocks = isObj(opts) && opts.renamedBlocks !== undefined ? opts.renamedBlocks : undefined;
+  const drawMap = flattenRenameMap(renames);
+  const blockMap = renamedBlocks === undefined ? drawMap : flattenRenameMap(renamedBlocks);
+  if (!Object.keys(drawMap).length && !Object.keys(blockMap).length) return mergePrepared(latest, ours, base);
+  // A name this request deliberately creates again becomes a new drawing/block, not the renamed
+  // one: references to it in the request stay on the new entry.
+  const recreatedDraw = new Set(), recreatedBlocks = new Set();
+  for (const old of Object.keys(drawMap)) {
+    const to = drawMap[old];
+    if (!ownEntry(ours, 'sprites', old)) continue;
+    if (!ownEntry(base, 'sprites', old) || (to !== old && ownEntry(ours, 'sprites', to))) recreatedDraw.add(old);
+  }
+  for (const old of Object.keys(blockMap)) {
+    const to = blockMap[old];
+    if (!ownEntry(ours, 'blocks', old)) continue;
+    if (!ownEntry(base, 'blocks', old) || (to !== old && ownEntry(ours, 'blocks', to))) recreatedBlocks.add(old);
+  }
+  const L = renameSide(latest, 'latest', base, drawMap, blockMap, recreatedDraw, recreatedBlocks);
+  const O = renameSide(ours, 'ours', base, drawMap, blockMap, recreatedDraw, recreatedBlocks);
+  const B = renameSide(base, 'base', base, drawMap, blockMap, recreatedDraw, recreatedBlocks);
+  return mergePrepared(L, O, B);
 }
 
 // After a save: the editor's own copy, brought up to what was saved, without losing what the
