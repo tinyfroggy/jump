@@ -25,6 +25,37 @@ function canon(v) {
 }
 export const sameValue = (a, b) => a === b || JSON.stringify(canon(a)) === JSON.stringify(canon(b));
 const own = (o, k) => isObj(o) && Object.hasOwn(o, k);
+const cloneJson = v => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+
+// R-ROOMDATA-7: a drawing/block rename is a change to names used by other sections (scenery
+// pictures and tiles, foes, blocks, reskins). The Art editor sends its rename maps with the save;
+// mergeSections gets them as opts.renames / opts.renamedBlocks.
+const renameValue = (map, v) => typeof v === 'string' && isObj(map) && Object.hasOwn(map, v) ? map[v] : v;
+
+// Apply a drawing rename map (and block rename map for scenery tiles) to scenery in place.
+export function applyRenamesToScenery(scenery, renames, renamedBlocks) {
+  if (!isObj(scenery)) return scenery;
+  const tileRenames = renamedBlocks === undefined ? renames : renamedBlocks;
+  for (const sc of Object.values(scenery)) {
+    if (!isObj(sc)) continue;
+    if (Array.isArray(sc.items)) for (const it of sc.items) if (isObj(it)) it.art = renameValue(renames, it.art);
+    if (isObj(sc.tiles)) for (const k of Object.keys(sc.tiles)) sc.tiles[k] = renameValue(tileRenames, sc.tiles[k]);
+  }
+  return scenery;
+}
+
+// Apply drawing/block renames to every section that references a drawing or block name, in
+// place: scenery items and tiles, foes (custom enemies), blocks and reskins.
+export function applyRenamesToData(data, renames, renamedBlocks) {
+  if (!isObj(data)) return data;
+  if (isObj(renames)) {
+    if (isObj(data.foes)) for (const f of Object.values(data.foes)) if (isObj(f)) f.sprite = renameValue(renames, f.sprite);
+    if (isObj(data.blocks)) for (const b of Object.values(data.blocks)) if (isObj(b)) b.art = renameValue(renames, b.art);
+    if (isObj(data.reskins)) for (const k of Object.keys(data.reskins)) data.reskins[k] = renameValue(renames, data.reskins[k]);
+  }
+  if (isObj(data.scenery)) applyRenamesToScenery(data.scenery, renames, renamedBlocks);
+  return data;
+}
 
 // One section (an object of entries). Returns { value, conflicts: [{ key, kept }] } where kept is
 // 'ours' or 'theirs'.
@@ -65,10 +96,24 @@ function mergeList(latest, ours, base) {
 
 // Every section of `ours` over `latest`. A section with no base (this editor never loaded it), or
 // one that is not an object/list of entries, is saved whole, as before.
+// opts.renames / opts.renamedBlocks (R-ROOMDATA-7): an Art editor save carrying drawing/block
+// renames. Merged scenery is taken from `latest` (the saved data now, including another editor's
+// concurrent additions and edits) and follows the renames, so a room added or edited meanwhile
+// keeps its change and still points at the renamed drawings/blocks; every other merged section
+// that references a renamed drawing/block follows too.
 // Returns { sections, conflicts: [{ section, key, kept }] }.
-export function mergeSections(latest, ours, base) {
+export function mergeSections(latest, ours, base, opts = {}) {
+  const renames = isObj(opts) && isObj(opts.renames) ? opts.renames : null;
+  const renamedBlocks = isObj(opts) && opts.renamedBlocks !== undefined ? opts.renamedBlocks : undefined;
+  const hasRenames = (isObj(renames) && Object.keys(renames).length > 0)
+    || (isObj(renamedBlocks) && Object.keys(renamedBlocks).length > 0);
   const sections = {}, conflicts = [];
   for (const [name, mine] of Object.entries(ours || {})) {
+    if (name === 'scenery' && hasRenames) {
+      const source = isObj(latest) && isObj(latest.scenery) ? latest.scenery : (isObj(mine) ? mine : {});
+      sections.scenery = applyRenamesToScenery(cloneJson(source) || {}, renames, renamedBlocks);
+      continue;
+    }
     if (isObj(base) && Object.hasOwn(base, name) && Array.isArray(mine) && Array.isArray(base[name])) {
       const l = isObj(latest) && Array.isArray(latest[name]) ? latest[name] : [];
       sections[name] = mergeList(l, mine, base[name]);
@@ -79,7 +124,8 @@ export function mergeSections(latest, ours, base) {
     sections[name] = r.value;
     for (const c of r.conflicts) conflicts.push({ section: name, ...c });
   }
-  return { sections, conflicts };
+  if (!hasRenames) return { sections, conflicts };
+  return { sections: applyRenamesToData(cloneJson(sections), renames || {}, renamedBlocks), conflicts };
 }
 
 // After a save: the editor's own copy, brought up to what was saved, without losing what the

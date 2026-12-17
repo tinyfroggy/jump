@@ -1637,7 +1637,7 @@ async function addWork(d) {
     plan = planWorkAddition(mine, d, { shipped });
     m = plan.merged;
     if (m.conflicts.length) {
-      const take = confirm(`You both changed these rooms: ${m.conflicts.join(', ')}\n\nOK = use your friend's version of them\nCancel = keep yours (the rest of their work is still added)`);
+      const take = confirm(`You both changed these rooms: ${m.conflicts.join(', ')}.\n\nOK = use your friend's version of them\nCancel = keep yours (the rest of their work is still added)`);
       if (take) {
         mine = await loadData();
         shipped = Object.keys(RECTS).filter(id => !mine.rooms[id]);

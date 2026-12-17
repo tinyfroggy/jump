@@ -27,7 +27,13 @@ export async function saveArtEditor(saver, latest, renamed, renamedBlocks) {
   if (renamed && Object.keys(renamed).length) {
     const sc = renameSceneryForSave(latest && latest.scenery, renamed, renamedBlocks);
     extra.scenery = sc.scenery;
-    opts = { extraBase: { scenery: sc.base } };
+    opts = {
+      extraBase: { scenery: sc.base },
+      // R-ROOMDATA-7: the server applies these renames to merged scenery and every other
+      // section (foes, blocks, reskins) that another editor saved meanwhile under the old name.
+      renames: { ...renamed },
+      renamedBlocks: { ...(renamedBlocks || {}) },
+    };
   }
   const r = await saver.save(extra, opts);
   return { r, extra };

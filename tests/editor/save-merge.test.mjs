@@ -112,11 +112,12 @@ test('ART-9: adoptSaved brings in saved entries while keeping edits made during 
 
 test('ART-9: Art, Enemies and Boss editors save through the merged sectionSaver and saveSections accepts a base', () => {
   const common = srcOf('editor/shared/common.js');
-  assert.match(common, /export async function saveSections\(sections, \{ check = false, editor = null, base = null \} = \{\}\)/, 'saveSections takes the base');
+  assert.match(common, /export async function saveSections\(sections, \{ check = false, editor = null, base = null, renames = null, renamedBlocks = null \} = \{\}\)/, 'saveSections takes the base and rename maps');
   assert.match(common, /const payload = base \? \{ sections: clone\(sections\), base: clone\(base\), check \} : \{ sections: clone\(sections\), check \};/, 'saveSections sends sections (+ base) for the server-side atomic merge (R-ART-2)');
+  assert.match(common, /payload\.renames = clone\(renames\)/, 'saveSections sends the drawing rename map (R-ROOMDATA-7)');
   assert.match(common, /return base \? \{ \.\.\.result, sections: result\.sections \?\? clone\(sections\), conflicts: result\.conflicts \|\| \[\] \} : result;/, 'saveSections returns the server merged sections and conflicts');
-  assert.match(srcOf('tools/serve.mjs'), /async function mergeSaved\(sections, base\)[\s\S]{0,500}mergeSections\(latest, sections, base\)/, 'the dev server merges inside its serialised save queue (R-ART-2)');
-  assert.match(srcOf('tools/serve.mjs'), /merged = await mergeSaved\(body\.sections, body\.base\)/, 'the merge runs inside the busy save step');
+  assert.match(srcOf('tools/serve.mjs'), /async function mergeSaved\(sections, base, renames, renamedBlocks\)[\s\S]*?mergeSections\(latest, preRename\(sections\), preRename\(base\), \{ renames, renamedBlocks \}\)/, 'the dev server merges inside its serialised save queue (R-ART-2, R-ROOMDATA-7)');
+  assert.match(srcOf('tools/serve.mjs'), /merged = await mergeSaved\(body\.sections, body\.base, body\.renames, body\.renamedBlocks\)/, 'the merge runs inside the busy save step');
   assert.match(common, /export function sectionSaver\(names, get\)/, 'sectionSaver is shared');
   const paths = srcOf('editor/shared/save-paths.js');
   assert.match(paths, /sectionSaver\(\['sprites', 'foes', 'blocks', 'reskins'\], getData\)/, 'Art editor merges its sections');
