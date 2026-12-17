@@ -214,7 +214,7 @@ function packDev(dir) {
     'cd "$DIR/JUMP-dev" || exit 1',
     'PORT=8080',
     'export PORT',
-    'JUMP_WORK=${JUMP_WORK:-"$HOME/Documents/JUMP-work"}',
+    'if [ -z "${JUMP_WORK:-}" ]; then JUMP_WORK=~/Documents/JUMP-work; fi',
     'export JUMP_WORK',
     'echo "JUMP with the editors: http://127.0.0.1:8080/   (Editor is in the title menu)"',
     'echo "Keep this window open while you play or edit. Close it to stop."',
