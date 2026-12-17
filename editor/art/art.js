@@ -11,7 +11,7 @@ import { rememberRecent } from '../shared/recent.js';
 import { openHistory } from '../shared/history.js';
 import * as L from './art-logic.js';
 import { parseShareFile, stripPersonal } from '../shared/share.js';
-import { ANIM_STATES, ANIM_LABEL, ANIM_TAG_COLORS, pickFrame, tagFrames, stateFrames, frameIn, frameTime, fpsOf, MIN_MS, MAX_MS, previewFrame, thumbFrameIndex, foeAnimWords } from '../../js/works/custom/art-anim.js';
+import { ANIM_STATES, ANIM_LABEL, ANIM_TAG_COLORS, frameIn, fpsOf, MIN_MS, MAX_MS, previewFrame, thumbFrameIndex, foeAnimWords } from '../../js/works/custom/art-anim.js';
 // Tag colours generated from the one ANIM_TAG_COLORS list (ART-13), not hand-listed in index.html.
 document.head.append(h('style', { id: 'animTagColors' }, Object.entries(ANIM_TAG_COLORS).map(([s, c]) => `.t-${s} { --tag: ${c}; }`).join('\n')));
 import { createHistory } from './art-history.js';
