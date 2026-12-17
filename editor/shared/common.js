@@ -6,7 +6,7 @@
 // export / import the same data as JSON.
 
 import { recordSnapshot } from './history-store.js';
-import { adoptSaved, applyInPlace, conflictText } from './save-merge.js';
+import { adoptSavedDetailed, applyInPlace, conflictText } from './save-merge.js';
 
 export const EMPTY = () => ({ version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} });
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -124,6 +124,7 @@ export function sectionSaver(names, get) {
         renames: opts.renames || null, renamedBlocks: opts.renamedBlocks || null, recreated: opts.recreated || null,
         gens,
       });
+      let adoptConflicts = [];
       if (r.ok && r.sections && !opts.check) {
         if (opts.adopt === false) {
           // The Room editor keeps live state tied to its own copy (the open room's grid): its
@@ -132,13 +133,20 @@ export function sectionSaver(names, get) {
           base = clone({ ...sent, ...extra });
         } else {
           const saved = pick(r.sections);
-          applyInPlace(get(), adoptSaved(pick(get()), sent, saved));
+          // Entries changed while this save was in flight keep the person's version (PER-1,
+          // deletions included); where the saved side changed the same entry too, say so
+          // instead of dropping the conflict on the floor.
+          const adopted = adoptSavedDetailed(pick(get()), sent, saved);
+          applyInPlace(get(), adopted.value);
+          adoptConflicts = adopted.conflicts;
           base = clone(saved);
           // The editor now holds what was saved: the server's generations for it.
           gens = r.gens && typeof r.gens === 'object' ? clone(r.gens) : null;
         }
       }
-      return { ...r, conflictText: conflictText(r.conflicts) };
+      const conflicts = [...(r.conflicts || []),
+        ...adoptConflicts.filter(c => !(r.conflicts || []).some(s => s.section === c.section && s.key === c.key))];
+      return { ...r, conflicts, conflictText: conflictText(conflicts) };
     },
   };
 }
