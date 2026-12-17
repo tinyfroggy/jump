@@ -9,6 +9,7 @@ import { worksSim } from '../../support/works-kit.mjs';
 import '../../support/harness.mjs';
 import { ENV_OPTS } from '../../../js/env/env.js';
 import { sheetHurtBoxes, playerHurtBoxes } from '../../../js/entities/hitboxes.js';
+import { MAX_HERO_RECTS } from '../../../tools/works/art/fit-hitboxes.mjs';
 import { heroState } from '../../../js/entities/hero-state.js';
 import { choose } from '../../../js/entities/hero-pose.js';
 
@@ -65,7 +66,7 @@ test('hero hurt shapes cover only opaque pixels, include the sheathed hilt and l
         const m = frameMask(id, state, i);
         const label = `${id}.${state}[${i}]`;
         const raw = sheetHurtBoxes(id, state, i);
-        assert.ok(raw.length >= 1 && raw.length <= 16, `${label}: 1..16 fitted rects (got ${raw.length})`);
+        assert.ok(raw.length >= 1 && raw.length <= MAX_HERO_RECTS, `${label}: 1..${MAX_HERO_RECTS} fitted rects (got ${raw.length})`);
         // Raw fitted rects are opaque-only: no transparent corner cells (R-GAMEPLAY-5).
         for (const r of raw) {
           assert.ok(Number.isInteger(r.x) && Number.isInteger(r.y) && Number.isInteger(r.w) && Number.isInteger(r.h), `${label}: integer fitted rect`);

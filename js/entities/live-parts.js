@@ -1,12 +1,18 @@
 // Live-drawn actor parts: geometry shared by the drawing hooks and the combat hitboxes (row 189,
-// R-ART-ACTORS-2). Several foes and bosses draw substantial attached parts live in world space
-// on top of / around their baked sheet frame (the Flayer's spine tail, the Piston's retracting
-// rod, the Carrier's ceiling cable, the Spindle Weaver's silk rigging, the Oculist's astrolabe
-// ring and lens, the Hanged's ceiling chain, the Counterweight's tendons, the Registrar/Clerk
-// ceiling chains). This module returns exactly the pixels each part draws as a list of plain
-// integer boxes in world space, grouped in draw order:
+// R-ART-ACTORS-2, R-DEVX-25). Several foes and bosses draw substantial parts live in world space
+// on top of / around their baked sheet frame. This module returns exactly the pixels each part
+// draws as a list of plain integer boxes in world space, grouped in draw order:
 //
 //   part = { id, hurt, attack, fx?, ops: [{ x, y, w, h, color }] }
+//
+// Classification (owner decision 2026-12-17):
+//   - attached body parts and weapons ARE body: hurt:true — the Flayer's spine tail, the
+//     Piston's retracting rod (also attack:true while it strikes), and the Oculist's astrolabe
+//     ring and lens;
+//   - long ceiling tethers are NOT body: hurt:false, attack:false — the Carrier's ceiling
+//     cable, the Hanged's ceiling chain, the Spindle Weaver's silk rigging, the Counterweight's
+//     tendons and the Registrar/Clerk ceiling chains are drawn live (their ops stay intact for
+//     the drawing hooks and geometry tests) but never enter a combat shape.
 //
 // `paintParts(g, parts)` replays the boxes with the caller's palette; `liveShapeRects(parts,
 // 'hurt' | 'attack')` turns the boxes of the matching parts into compact opaque-only world
@@ -218,8 +224,8 @@ export function flayerTailParts(e, C) {
 }
 
 // ---- the carrier's ceiling cable ---------------------------------------------------------------
-// The cable that hangs the ribcage from the ceiling: attached suspension body part (hurt only;
-// the Carrier is harmless and never has contact attack shapes).
+// The cable that hangs the ribcage from the ceiling: a ceiling tether, NOT body -> hurt:false
+// (owner decision 2026-12-17). Ops stay for drawing; the Carrier is harmless and has no attack.
 export function carrierCableParts(level, x, y, C) {
   let top = y;
   // Same tile probe as the actor: stop on the first solid row above.
@@ -230,7 +236,7 @@ export function carrierCableParts(level, x, y, C) {
   pushBox(ops, P && P.b, x, top, 1, y - top);
   for (let j = top; j < y - 3; j += 7) pushBox(ops, P && P.s, x - 1, j, 3, 3);
   pushBox(ops, P && P.b, x - 2, y - 2, 5, 2);
-  return [{ id: 'carrier-cable', hurt: true, attack: false, ops }];
+  return [{ id: 'carrier-cable', hurt: false, attack: false, ops }];
 }
 
 // ---- the piston's retracting rod ---------------------------------------------------------------
@@ -255,7 +261,8 @@ export function pistonRodParts(e, C) {
 }
 
 // ---- the hanged's ceiling chain ----------------------------------------------------------------
-// The rail chain that suspends the sack from the ceiling: attached suspension body part (hurt).
+// The rail chain that suspends the sack from the ceiling: a ceiling tether, NOT body -> hurt:false
+// (owner decision 2026-12-17); ops stay for drawing and geometry checks.
 export function hangedChainParts(e, world, C) {
   if (!e) return [];
   const lv = world && world.level;
@@ -274,12 +281,13 @@ export function hangedChainParts(e, world, C) {
   pushBox(ops, P && P.s, x, top, 1, len);
   for (let j = (Math.round(top) & 3); j < len; j += 4) pushBox(ops, P && P.c, x, top + j, 1, 1);
   pushBox(ops, P && P.s, x - 2, top, 5, 2);
-  return [{ id: 'hanged-chain', hurt: true, attack: false, ops }];
+  return [{ id: 'hanged-chain', hurt: false, attack: false, ops }];
 }
 
 // ---- the Spindle Weaver's silk suspension rigging ---------------------------------------------
-// Main braided lifeline + two diagonal guy-lines bolted to the ceiling: attached suspension body
-// part (hurt; the weaver's contact is off, its needles are separate projectiles).
+// Main braided lifeline + two diagonal guy-lines bolted to the ceiling: ceiling tethers, NOT body
+// -> hurt:false (owner decision 2026-12-17); ops stay for drawing and geometry checks (the
+// weaver's contact is off and its needles are separate projectiles).
 function ceilingY(world, x, startY) {
   const lv = world && world.level;
   if (!lv) return Math.max(0, startY - 120);
@@ -346,13 +354,14 @@ export function spindleWebParts(e, world, state, still, C) {
   addBox(ink, topX - 3, topY - 1, 7, 4, true);
   addBox(hot ? P.f : crimson, topX - 2, topY, 5, 2);
   addBox(hot ? P.m : gilt, topX - 1, topY, 3, 1);
-  return [{ id: 'spindle-web', hurt: true, attack: false, ops, shapeOps }];
+  return [{ id: 'spindle-web', hurt: false, attack: false, ops, shapeOps }];
 }
 
 // ---- the Registrar / Clerk ceiling chains ------------------------------------------------------
 // Two chains from the top of the hall down to the crown of the book (drawn live in their
-// drawCore hooks): attached suspension body parts (hurt; the Registrar's beams, presses, scan
-// hazard and the Clerk's curtain beams are separate hazards/telegraphs with their own logic).
+// drawCore hooks): ceiling tethers, NOT body -> hurt:false (owner decision 2026-12-17); ops stay
+// for drawing and geometry checks. The Registrar's beams, presses, scan hazard and the Clerk's
+// curtain beams are separate hazards/telegraphs with their own logic.
 import { registrarPose, clerkPose } from './boss-pose.js';
 
 export function registrarChainParts(st, t, C, onlySide = 0) {
@@ -369,7 +378,7 @@ export function registrarChainParts(st, t, C, onlySide = 0) {
     pushBox(ops, P && P.b, h - 1, st.ceilY, 2, crown - st.ceilY + 6);
     for (let j = crown; j > st.ceilY; j -= 11) pushBox(ops, P && P.o, h - 2, j, 5, 3);
   }
-  return [{ id: 'registrar-chains', hurt: true, attack: false, ops }];
+  return [{ id: 'registrar-chains', hurt: false, attack: false, ops }];
 }
 
 export function clerkChainParts(st, t, C) {
@@ -388,12 +397,13 @@ export function clerkChainParts(st, t, C) {
       for (let j = (top & 3); j < y1 - top; j += 4) pushBox(ops, P && P.c, cx, top + j, 1, 1);
     }
   }
-  return [{ id: 'clerk-chains', hurt: true, attack: false, ops }];
+  return [{ id: 'clerk-chains', hurt: false, attack: false, ops }];
 }
 
 // ---- the Counterweight's tendons ---------------------------------------------------------------
-// Two neck-like cords from the ceiling anchor to the foreman and to the hanging weight: attached
-// suspension body parts (hurt on their own part; the sweep/crush tells and open brackets are FX).
+// Two cords from the ceiling anchor to the foreman and to the hanging weight: ceiling tethers,
+// NOT body -> hurt:false (owner decision 2026-12-17); ops stay for drawing and geometry checks
+// (the sweep/crush tells and open brackets are FX).
 export function counterweightTendonParts(st, which, C) {
   if (!st || !st.home || st.state === 'dead') return [];
   const x = st.home.x, y = st.home.y - 18;
@@ -406,7 +416,7 @@ export function counterweightTendonParts(st, which, C) {
   pushCord(ops, c.ink, x - 1, y, u - 1, v, 3);
   const n = Math.ceil(Math.hypot(u - x, v - y) / 7);
   for (let i = 0; i < n; i++) pushBox(ops, '#ce8e65', x + ((u - x) * i) / n, y + ((v - y) * i) / n, 2, 2);
-  return [{ id: `counterweight-${which}-tendon`, hurt: true, attack: false, ops }];
+  return [{ id: `counterweight-${which}-tendon`, hurt: false, attack: false, ops }];
 }
 
 // ---- the Oculist's live astrolabe ring and lens ------------------------------------------------
