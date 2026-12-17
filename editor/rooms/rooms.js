@@ -13,7 +13,7 @@ import { intakeLights, paintIntakeLight, paintEdgeShadows } from '../../js/works
 import { EFFECTS, effectCanvas } from '../../js/works/art/astra/library.js';
 import { pen } from '../../js/works/art/astra/engraving.js';
 import { roomMid } from '../../js/works/custom/art.js';
-import { roomRects as layerRoomRects, screenRects as layerScreenRects, stampInfo, clampedPos, itemOutsideRoom, normalizeFit, effectiveRepeat, defaultDepthForLayer, MAX_ITEM_STAMPS } from '../../js/works/view/layer-fit.js';
+import { roomRects as layerRoomRects, screenRects as layerScreenRects, stampInfo, clampedPos, itemOutsideRoom, normalizeFit, defaultDepthForLayer, MAX_ITEM_STAMPS } from '../../js/works/view/layer-fit.js';
 import { LIKE } from '../../js/works/custom/custom.js';
 import { isHexColour } from '../../js/works/custom/drawing-check.js';
 import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds, clampScreens, screenSize, thumbHash } from './room-preview.js';
