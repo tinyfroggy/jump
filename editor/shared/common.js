@@ -38,13 +38,15 @@ export async function serverUp() {
 // those sections on the server, leaving every other section from the newest saved file intact.
 // The result has `sections` (exactly what was saved, for the editor to adopt and use as its next
 // base) and `conflicts` (entries changed on both sides).
-export async function saveSections(sections, { check = false, editor = null, base = null, renames = null, renamedBlocks = null } = {}) {
+export async function saveSections(sections, { check = false, editor = null, base = null, renames = null, renamedBlocks = null, recreated = null } = {}) {
   if (!(await serverUp())) return { ok: false, errors: ['The dev server is not running: start it with npm start, or PORT=8080 node tools/serve.mjs (or use Export JSON).'] };
   const payload = base ? { sections: clone(sections), base: clone(base), check } : { sections: clone(sections), check };
   // R-ROOMDATA-7: an Art drawing/block rename carries its rename maps so the dev server can
   // update scenery/foes/blocks that another editor saved meanwhile against the old names.
   if (base && renames && typeof renames === 'object' && !Array.isArray(renames)) payload.renames = clone(renames);
   if (base && renamedBlocks && typeof renamedBlocks === 'object' && !Array.isArray(renamedBlocks)) payload.renamedBlocks = clone(renamedBlocks);
+  // R-ROOMDATA-14: names deleted and drawn again since the last save are new drawings.
+  if (base && Array.isArray(recreated) && recreated.length) payload.recreated = [...recreated];
   try {
     const r = await fetch('/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const result = await r.json();
@@ -82,7 +84,7 @@ export function sectionSaver(names, get) {
       const sentBase = opts.extraBase ? { ...clone(base), ...clone(opts.extraBase) } : base;
       const r = await saveSections({ ...sent, ...extra }, {
         check: !!opts.check, editor: opts.editor || null, base: sentBase,
-        renames: opts.renames || null, renamedBlocks: opts.renamedBlocks || null,
+        renames: opts.renames || null, renamedBlocks: opts.renamedBlocks || null, recreated: opts.recreated || null,
       });
       if (r.ok && r.sections && !opts.check) {
         if (opts.adopt === false) {

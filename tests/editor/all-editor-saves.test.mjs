@@ -424,7 +424,7 @@ test('R-ROOMDATA-3/-4/-5/-6, R-ART-7: every editor save uses its shared real sav
   assert.match(home, /saveWorkAddition\(plan\)/, 'Home add work saves through the shared merged-work path');
   const artSrc = srcOf('editor/art/art.js');
   assert.match(artSrc, /artSaver\(\(\) => data\)/, 'Art editor saves through the shared Art saver');
-  assert.match(artSrc, /saveArtEditor\(saver, latest, renamed, renamedBlocks\)/, 'Art editor saves through the shared real save path');
+  assert.match(artSrc, /saveArtEditor\(saver, latest, renamed, renamedBlocks, recreated\)/, 'Art editor saves through the shared real save path, naming drawings drawn again (R-ROOMDATA-14)');
   assert.match(artSrc, /renameEditorDrawing\(data, name, n, renamed, renamedBlocks, gone\)/, 'Art editor rename uses the shared rename action');
   const enemies = srcOf('editor/enemies/enemies.js');
   assert.match(enemies, /enemiesSaver\(\(\) => data\)/, 'Enemies editor merges foes');
