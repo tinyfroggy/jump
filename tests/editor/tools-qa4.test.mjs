@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { auditRoom, auditAll } from '../../tools/works/door-audit.mjs';
 import { badAddedFile, isPersonalLine, personalInCommit, scrubPersonal } from '../../tools/works/personal.mjs';
+import { needsOnWindows, posixOnly } from '../support/platform.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const run = (script, args = [], opts = {}) => spawnSync(process.execPath, [script, ...args],
@@ -123,7 +124,7 @@ test('tools QA4: pack-windows never shell-executes a ref name (D4-1)', () => {
 
 // D4-5: the delivery packer must scrub/check every text tree it ships, and
 // must not follow symlinks out of the tree.
-test('tools QA4: package.py scrubs and checks source trees and skips symlinks (D4-5)', () => {
+test('tools QA4: package.py scrubs and checks source trees and skips symlinks (D4-5)', { skip: needsOnWindows('python3') }, () => {
   const dir = mkdtempSync(join(tmpdir(), 'jump-qa4-package-'));
   try {
     const repo = join(dir, 'repo');
@@ -228,7 +229,7 @@ test('tools QA4: reach report counts rooms against the real room order (D4-8)', 
 });
 
 // D4-9: the remaining CLI tools report operator errors as one plain line.
-test('tools QA4: room-ids, run-routes and the catalog give plain named errors (D4-9)', () => {
+test('tools QA4: room-ids, run-routes and the catalog give plain named errors (D4-9)', { skip: posixOnly('a shell-script stand-in for gh') }, () => {
   const dir = mkdtempSync(join(tmpdir(), 'jump-qa4-cli-'));
   try {
     const fakeBin = join(dir, 'bin'); mkdirSync(fakeBin, { recursive: true });

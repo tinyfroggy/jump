@@ -7,13 +7,14 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { posixOnly } from '../support/platform.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const worktrees = () => execFileSync('git', ['-C', ROOT, 'worktree', 'list'], { encoding: 'utf8' });
 
 const jumpCheckDirs = () => worktrees().split('\n').filter(l => l.includes('jump-check-')).map(l => l.trim().split(/\s+/)[0]);
 
-test('tools QA2: SIGTERM stops check, kills its suite and removes the temp worktree (D2-10)', async () => {
+test('tools QA2: SIGTERM stops check, kills its suite and removes the temp worktree (D2-10)', { skip: posixOnly('POSIX signals') }, async () => {
   // Baseline first: under `npm run check` this very test runs inside a jump-check worktree,
   // and that outer one is not ours to kill or remove.
   const baseline = new Set(jumpCheckDirs());
@@ -46,7 +47,7 @@ test('tools QA2: SIGTERM stops check, kills its suite and removes the temp workt
   }
 });
 
-test('tools QA3: closing stdout (EPIPE) stops check and removes the temp worktree (D3-12)', async () => {
+test('tools QA3: closing stdout (EPIPE) stops check and removes the temp worktree (D3-12)', { skip: posixOnly('POSIX pipes and process groups') }, async () => {
   const baseline = new Set(jumpCheckDirs());
   const child = spawn(process.execPath, ['tools/check.mjs'], { cwd: ROOT, stdio: 'pipe' });
   child.stdout.on('error', () => {});

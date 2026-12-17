@@ -8,6 +8,7 @@ import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { needsOnWindows } from '../support/platform.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const out = r => `${r.stdout || ''}${r.stderr || ''}`;
@@ -69,7 +70,7 @@ test('tools QA7: same-second tagged JUMP_WORK backups do not overwrite each othe
 });
 
 // --- D7-2: pre-push hook pr-pictures add-only --------------------------------
-test('tools QA7: pre-push refuses rewriting pr-pictures, allows fast-forward and new (D7-2)', () => {
+test('tools QA7: pre-push refuses rewriting pr-pictures, allows fast-forward and new (D7-2)', { skip: needsOnWindows('sh') }, () => {
   const sha = (rev) => {
     const r = spawnSync('git', ['-C', ROOT, 'rev-parse', rev], { encoding: 'utf8' });
     assert.equal(r.status, 0, `git rev-parse ${rev}: ${r.stderr}`);
@@ -268,7 +269,7 @@ test('tools QA7: pack --dev scrubs personal strings in yaml/xml/csv/toml files t
     fx.commit();
     const r = packRun(fx.repo, shellStub(fx.dir), '--dev');
     assert.equal(r.status, 0, `pack succeeds:\n${out(r).slice(0, 400)}`);
-    const devTools = shareFiles(fx.repo).filter(f => f.includes('/JUMP-dev/tools/'));
+    const devTools = shareFiles(fx.repo).filter(f => f.replaceAll('\\', '/').includes('/JUMP-dev/tools/'));
     assert.ok(devTools.length >= 5, `dev tools packed: ${devTools.map(f => dirname(f)).join(', ')}`);
     for (const f of devTools) {
       assert.doesNotMatch(readFileSync(f, 'utf8'), /victimname/, `${f} scrubbed of the home path and email`);

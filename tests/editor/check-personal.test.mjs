@@ -173,9 +173,9 @@ test('tools QA2: pack-windows ships no personal strings in JUMP.html or JUMP-dev
     gitIn(dir, 'add', 'index.html', 'js/probe-personal.js', 'editor/probe-data.txt', 'editor/probe-art.svg', 'tools/pack-windows.mjs', 'tools/works/personal.mjs');
     gitIn(dir, 'commit', '-qm', 'probe: personal strings for pack test');
     const stubDir = mkdtempSync(join(tmpdir(), 'jump-esbuild-stub-'));
-    const stub = join(stubDir, 'esbuild-stub');
-    writeFileSync(stub, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "0.0.0-stub"; exit 0; fi\necho \'const s = "/home/alice/bundle-secret.txt"; const m = "alice@example.com";\'\n');
-    execFileSync('chmod', ['+x', stub]);
+    // A .mjs stand-in: pack-windows runs it through node, so it works on Windows too.
+    const stub = join(stubDir, 'esbuild-stub.mjs');
+    writeFileSync(stub, "if (process.argv[2] === '--version') { console.log('0.0.0-stub'); process.exit(0); }\nconsole.log('const s = \"/home/alice/bundle-secret.txt\"; const m = \"alice@example.com\";');\n");
     try {
       execFileSync(process.execPath, ['tools/pack-windows.mjs', 'probe-pack', '--dev', '--esbuild', stub], { cwd: dir, encoding: 'utf8', stdio: 'pipe' });
     } finally {

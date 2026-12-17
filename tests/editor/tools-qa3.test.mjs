@@ -9,6 +9,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { needsOnWindows, posixOnly } from '../support/platform.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const run = (script, args = [], env = {}) => spawnSync(process.execPath, [script, ...args],
@@ -18,7 +19,7 @@ const noStack = s => assert.doesNotMatch(s, /\n\s+at\s+\S+.*:\d+:\d+/, `no stack
 
 // D3-1: a tool invoked through a symlink (or a path needing URL encoding) must
 // run its main block, not import silently and exit 0.
-test('tools QA3: tools run when invoked via a symlink or an encoded path (D3-1)', () => {
+test('tools QA3: tools run when invoked via a symlink or an encoded path (D3-1)', { skip: posixOnly('symlinks') }, () => {
   const dir = mkdtempSync(join(tmpdir(), 'jump-main-'));
   try {
     const spaced = join(dir, 'space dir #1');
@@ -210,7 +211,7 @@ test('tools QA3: the map author refuses custom data with version != 1 (D3-3 sibl
   }
 });
 
-test('tools QA3: pre-push runs the pushed commit\'s checker, and refuses loudly when it has none (D3-10)', () => {
+test('tools QA3: pre-push runs the pushed commit\'s checker, and refuses loudly when it has none (D3-10)', { skip: needsOnWindows('sh') }, () => {
   const dir = mkdtempSync(join(tmpdir(), 'jump-qa3-hook-'));
   const repo = join(dir, 'repo');
   mkdirSync(join(repo, 'tools'), { recursive: true });

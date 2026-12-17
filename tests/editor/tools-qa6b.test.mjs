@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { auditRoom } from '../../tools/works/door-audit.mjs';
 import { badAddedFile, isPersonalLine, scrubPersonal } from '../../tools/works/personal.mjs';
 import { stripPersonal } from '../../editor/shared/share.js';
+import { needsOnWindows } from '../support/platform.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const out = r => `${r.stdout || ''}${r.stderr || ''}`;
@@ -21,7 +22,7 @@ const noStack = s => assert.doesNotMatch(s, /\n\s+at\s+\S+.*:\d+:\d+/, `no stack
 // (no Unicode prefix fragment left behind). Apostrophe surnames and a spaced
 // surname at the end of a path are removed too, while ordinary prose after a
 // bare home dir is still kept (D3-2).
-test('tools QA6: personal shapes catch unicode/quoted/underscore e-mail and apostrophe/spaced surnames (D6-7)', () => {
+test('tools QA6: personal shapes catch unicode/quoted/underscore e-mail and apostrophe/spaced surnames (D6-7)', { skip: needsOnWindows('python3') }, () => {
   const lines = [
     'contact josé@example.com',
     'contact jose\u0301@example.com',
@@ -70,7 +71,7 @@ test('tools QA6: badAddedFile catches webp/avif/bmp/tiff/audio/log and trailing-
 // D6-9: the pre-push hook refuses deleting the shared pr-pictures branch
 // (AGENTS.md: add files only, never delete), while ordinary picture pushes
 // to it still skip the check.
-test('tools QA6: pre-push refuses deleting pr-pictures but allows picture pushes (D6-9)', () => {
+test('tools QA6: pre-push refuses deleting pr-pictures but allows picture pushes (D6-9)', { skip: needsOnWindows('sh') }, () => {
   const hook = refs => spawnSync('sh', [join(ROOT, '.githooks/pre-push')], { cwd: ROOT, input: refs, encoding: 'utf8', timeout: 30000 });
   const zero = '0'.repeat(40), sha = 'a'.repeat(40);
   const del = hook(`refs/heads/topic ${zero} refs/heads/pr-pictures ${sha}\n`);
