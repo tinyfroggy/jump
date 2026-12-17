@@ -91,15 +91,16 @@ test('repeated machine-gun hits are all counted, damage accumulates, dummy stays
     s.input.release('fire');
     s.step(30);
   } finally { Math.random = realRandom; }
-  // R-ANIM-14 / R-DEVX-17 / R-GAMEPLAY-11 / R-PLAY-9: the fixed seed 0x5eed gives exactly 33
-  // hits at the 0.07 rad baseline spread (2000/2000 seeded runs); a doubled spread (0.14) gives
-  // 30 and fails. Do not widen this to a loose floor — that let the doubled spread pass.
-  assert.equal(d.hits, 33, `seeded MG burst hit ${d.hits} times (doubled spread 0.14 gives 30)`);
-  // Also pin the spread directly from the fired rounds' angles, so a spread regression fails
-  // even if an unrelated RNG consumer shifts which sampled angles miss.
-  assert.ok(angles.length > 0, 'machine-gun launched rounds during the burst');
+  // R-ANIM-14 / R-DEVX-17 / R-GAMEPLAY-11 / R-PLAY-9: the spread is pinned directly from the fired
+  // rounds' angles (seed 0x5eed), so a doubled spread (0.14) fails whatever else draws on
+  // Math.random during the burst. The hit count is a floor (33 at this seed today): an exact count
+  // would break when unrelated code starts consuming random numbers, which is not a gun regression.
+  assert.ok(angles.length >= 40, `machine-gun launched ${angles.length} rounds during the burst`);
   const maxDev = Math.max(...angles.map(a => Math.abs(a)));
-  assert.ok(maxDev <= 0.07 + 1e-9, `MG spread stayed 0.07 rad (max angle offset ${maxDev})`);
+  assert.ok(maxDev <= MACHINEGUN.spread + 1e-9 && MACHINEGUN.spread <= 0.07 + 1e-9,
+    `MG spread stays within 0.07 rad (configured ${MACHINEGUN.spread}, max fired offset ${maxDev})`);
+  assert.ok(maxDev > 0.035, `rounds actually spread (max offset ${maxDev})`);
+  assert.ok(d.hits >= 25, `seeded MG burst hit ${d.hits} times`);
   assert.ok(Math.abs(d.damageTaken - d.hits * MACHINEGUN.damage) < 1e-9);
   assert.equal(s.world.stats.targetDamage, d.damageTaken);
   assert.deepEqual(pos(d), at);
