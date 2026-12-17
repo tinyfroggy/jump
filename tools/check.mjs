@@ -21,10 +21,11 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { personalInCommit } from './works/personal.mjs';
 import { childEnv } from './git-env.mjs';
+import { dropAdminEntries, staleCheckEntries } from './worktree-admin.mjs';
 
 // Steps run without the hook's GIT_DIR & co, so a test's fixture repository never acts on
 // the repository being pushed (tools/git-env.mjs).
@@ -78,6 +79,30 @@ function addWorktree(dir, sha) {
     c.on('close', code => finish(code === 0, `git worktree add exited ${code}`));
   });
 }
+// The PR probe runs as a killable child (R-ART-27): a synchronous probe left a signal waiting
+// until gh returned (up to 30 s), and with no handler yet the default exit left the temp dir.
+let activeGh = null;
+function ghPrView(pr) {
+  return new Promise(done => {
+    let c;
+    try { c = spawn('gh', ['pr', 'view', pr, '--json', 'number'], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] }); }
+    catch { done({ ok: false, text: '' }); return; }
+    activeGh = c;
+    let text = '', settled = false;
+    const finish = ok => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (activeGh === c) activeGh = null;
+      done({ ok, text });
+    };
+    const timer = setTimeout(() => { killProc(c, 'SIGKILL'); finish(false); }, 30000);
+    c.stdout.on('data', d => { text += d; });
+    c.stderr.on('data', d => { text += d; });
+    c.on('error', () => finish(false));
+    c.on('close', code => finish(code === 0));
+  });
+}
 // A bounded origin/main fetch (R-DEVX-13). Run git in its own process group so a timeout kills
 // the network helper too (git remote helpers otherwise survive a kill of their parent).
 let activeFetchGroup = null;
@@ -129,6 +154,7 @@ async function main() {
   const onPipeError = () => {
     if (piping) return;
     piping = true;
+    try { killProc(activeGh, 'SIGKILL'); } catch { /* already gone */ }
     try { killFetchGroup(); } catch { /* already gone */ }
     try { killRunningChild(); } catch { /* already gone */ }
     try { cleanupWorktree(); } catch { /* already gone */ }
@@ -139,6 +165,9 @@ async function main() {
   let root;
   try { root = git('rev-parse', '--show-toplevel'); }
   catch { console.log('FAIL  check repository - not inside a git repository'); console.log('check: FAILED (check repository)'); process.exit(1); }
+  // Where git keeps its worktree records, for the cleanup git itself cannot do (R-ART-26).
+  let worktreeAdmin = null;
+  try { worktreeAdmin = resolve(process.cwd(), git('rev-parse', '--git-common-dir'), 'worktrees'); } catch { /* no cleanup fallback */ }
   // Unknown flags and stray positionals are a named usage error at once —
   // a typo'd --ta used to check HEAD and could report green (D6-3). Kept in
   // check's FAIL style; exit 2 is the usage-error code (tools/pack-windows.mjs).
@@ -203,8 +232,8 @@ async function main() {
   console.log(`check: ${sha.slice(0, 10)}${branch ? ` (${branch})` : ''}${pr ? `, PR #${pr}` : ''}`);
   // Validate the temporary directory (and create the worktree path) before any network call
   // (R-DEVX-13): a bad TMPDIR used to wait through the bounded or unbounded fetch first.
-  let dir;
-  try { dir = mkdtempSync(join(tmpdir(), 'jump-check-')); }
+  let dir, dirReal;
+  try { dir = mkdtempSync(join(tmpdir(), 'jump-check-')); dirReal = realpathSync(dir); }
   catch (e) {
     console.log(`FAIL  check temporary directory - cannot create one in ${tmpdir()} (${String(e.message || e).split('\n')[0]})`);
     console.log('check: FAILED (check temporary directory)');
@@ -214,19 +243,26 @@ async function main() {
   // output pipe) removes the still-empty temporary directory; the worktree cleanup below
   // replaces this once the worktree is being created.
   cleanupWorktree = () => rmSync(dir, { recursive: true, force: true });
+  // R-ART-27: a signal from here until the main handler below (during the PR probe or the fetch)
+  // stops what is running and removes the temporary directory.
+  const onEarlySignal = sig => {
+    try { killProc(activeGh, 'SIGKILL'); } catch { /* already gone */ }
+    try { killFetchGroup(); } catch { /* already gone */ }
+    try { cleanupWorktree(); } catch { /* best effort */ }
+    process.exit(sig === 'SIGINT' ? 130 : 143);
+  };
+  process.on('SIGINT', onEarlySignal);
+  process.on('SIGTERM', onEarlySignal);
   // A syntactically valid PR that gh can positively say does not exist is
   // named here, before the suite (D5-15). Any other gh failure (missing,
   // logged out, offline) falls through: the room-ids step names it later.
   if (pr) {
-    try { execFileSync('gh', ['pr', 'view', pr, '--json', 'number'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 }); }
-    catch (e) {
-      const txt = `${(e && e.stdout) || ''}${(e && e.stderr) || ''}`;
-      if (/could not resolve|not found|not open|no pull/i.test(txt)) {
-        console.log(`FAIL  check commit - PR #${pr} is not open`);
-        console.log('check: FAILED (check commit)');
-        cleanupWorktree();
-        process.exit(1);
-      }
+    const probe = await ghPrView(pr);
+    if (!probe.ok && /could not resolve|not found|not open|no pull/i.test(probe.text)) {
+      console.log(`FAIL  check commit - PR #${pr} is not open`);
+      console.log('check: FAILED (check commit)');
+      cleanupWorktree();
+      process.exit(1);
     }
   }
   // The optional origin/main fetch is bounded (R-DEVX-13). On timeout or any other failure it
@@ -248,6 +284,12 @@ async function main() {
     try { gitWorktree('worktree', 'unlock', dir); } catch { /* already unlocked or gone */ }
     try { remove(); return; } catch { /* fall back to deleting the checkout and pruning */ }
     rmSync(dir, { recursive: true, force: true });
+    // R-ART-26: an add killed while initializing leaves a locked entry with an empty commondir
+    // that remove/unlock/prune cannot clear and that breaks every later worktree command: it is
+    // ours, so delete it directly.
+    if (worktreeAdmin) {
+      try { dropAdminEntries(worktreeAdmin, dir); dropAdminEntries(worktreeAdmin, dirReal); } catch { /* best effort */ }
+    }
     try { gitWorktree('worktree', 'prune', '--expire', 'now'); } catch { /* already gone */ }
   };
   const killChild = () => {
@@ -257,6 +299,12 @@ async function main() {
   };
   cleanupWorktree = cleanup;
   killRunningChild = killChild;
+  // An entry an earlier interrupted check left locked would make `git worktree add` fail too.
+  if (worktreeAdmin) {
+    for (const e of staleCheckEntries(worktreeAdmin)) {
+      try { rmSync(join(worktreeAdmin, e.name), { recursive: true, force: true }); } catch { /* best effort */ }
+    }
+  }
   let signalled = null;
   const onSignal = sig => {
     if (signalled) return;
@@ -267,6 +315,8 @@ async function main() {
   };
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
+  process.removeListener('SIGINT', onEarlySignal);
+  process.removeListener('SIGTERM', onEarlySignal);
 
   // Children run detached (their own process group) and tracked, so a signal can take the
   // whole tree — the test runner's own children included — down with this process.
