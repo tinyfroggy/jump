@@ -670,20 +670,19 @@ function boxesFor(e, world, role) {
 // contact-damage loop calls attackBoxes for every enemy every step). The last geometry and its
 // shapes are cached on the enemy by the geometry-affecting state so repeated queries in one frame
 // (sword, guns, Hook, contact, route bot aim) do not rebuild them.
-const LIVE_KINDS = new Set(['wk_flayer', 'wk_carrier', 'wk_piston', 'wk_hanged', 'wk_spindle', 'wk_oculist', 'cw_body', 'cw_weight', 'reg_core']);
+// Owner decision (2026-12-17): attached body parts and weapons are body (Flayer tail, Piston rod,
+// Oculist ring + lens), but ceiling tethers are not — the Carrier cable, Hanged chain, Spindle silk,
+// Registrar/Clerk ceiling chains and Counterweight tendons are drawn live (live-parts.js) yet stay
+// unhittable, so slashing a thread far above a creature never damages it.
+const LIVE_KINDS = new Set(['wk_flayer', 'wk_piston', 'wk_oculist']);
+export const TETHER_KINDS = Object.freeze(['wk_carrier', 'wk_hanged', 'wk_spindle', 'cw_body', 'cw_weight', 'reg_core']);
 const liveCache = new WeakMap();
 function liveGeomKey(kind, e, world, still, rf) {
   const n = v => (Number.isFinite(v) ? v : 0);
-  const st = e.boss;
   switch (kind) {
     case 'wk_flayer': return `${n(e.x)}|${n(e.y)}|${n(e.w)}|${n(e.h)}|${n(e.vx)}|${n(e.vy)}|${n(e.animT)}`;
-    case 'wk_carrier': return `${n(e.x)}|${n(e.y)}|${n(e.w)}|${n(e.h)}`;
-    case 'wk_hanged': return `${n(e.x)}|${n(e.y)}|${n(e.w)}|${n(e.h)}`;
     case 'wk_piston': return `${n(e.x)}|${n(e.y)}|${n(e.w)}|${n(e.h)}|${n(e.dir)}|${e.sm || ''}|${n(e.smT)}|${n(e.rodLen)}|${e.jet && !e.jet.dead ? 1 : 0}|${e.dead ? 1 : 0}`;
-    case 'wk_spindle': return `${n(e.x)}|${n(e.y)}|${n(e.w)}|${n(e.h)}|${n(e.vx)}|${n(e.animT)}|${spindlePose(e).state}|${still ? 1 : 0}`;
     case 'wk_oculist': return `${n(e.x)}|${n(e.y)}|${n(e.w)}|${n(e.h)}|${e.state || ''}|${e.stunT > 0 ? 1 : 0}|${e.grabbed ? 1 : 0}|${e.hot ? 1 : 0}|${n(e.bank)}|${n(e.stateT)}|${e.hurtT > 0 ? 1 : 0}|${n(world && world.t)}|${still ? 1 : 0}|${rf ? 1 : 0}`;
-    case 'cw_body': case 'cw_weight': return st ? `${st.state || ''}|${n(st.home && st.home.x)}|${n(st.home && st.home.y)}|${n(st.bx)}|${n(st.by)}|${n(st.wx)}|${n(st.wy)}` : '';
-    case 'reg_core': return st ? `${st.name || ''}|${n(st.cx)}|${n(st.cy)}|${n(st.phase)}|${st.state || ''}|${n(st.t)}|${n(world && world.t)}|${st.open ? 1 : 0}|${n(st.windowDmg)}|${n(st.flash)}|${st.active ? 1 : 0}|${n(st.ceilY)}|${n(st.A && st.A.floorY)}|${still ? 1 : 0}|${rf ? 1 : 0}` : '';
   }
   return '';
 }

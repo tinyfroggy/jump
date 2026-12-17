@@ -64,7 +64,8 @@ function assertExactLiveShape(label, parts, role) {
 const LEVEL = { isSolidAt: (x, y) => y <= 20 };
 const worldAt = (t = 0.4, level = LEVEL) => ({ t, level, player: null });
 
-const CASES = [
+const TETHER = new Set(['wk_carrier', 'wk_hanged', 'wk_spindle']);
+const ALL_CASES = [
   {
     id: 'wk_flayer', kind: 'wk_flayer', state: 'lunge',
     make: () => ({ kind: 'wk_flayer', x: 300, y: 300, w: 10, h: 10, dir: 1, state: 'lunge', animT: 0.3, vx: 60, vy: -20, hurtT: 0, stunT: 0 }),
@@ -91,6 +92,42 @@ const CASES = [
     mutate: (e, w) => { e.state = 'recover'; e.stateT = 0.2; w.t = 1.7; },
   },
 ];
+const CASES = ALL_CASES.filter(c => !TETHER.has(c.id));
+
+// A world pixel of a live part, as a 1x1 rect, is inside some rect of the list.
+const pixelHit = (rects, x, y) => rects.some(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+// Every drawn tether pixel above the creature's drawn body (the attachment point overlaps the
+// sheet body) must be outside every hurt rect: owner decision 2026-12-17, tethers are not body. If a
+// tether were a hurt shape, the hurt rects would reach the ceiling and no tether pixel would be left
+// above them, so `checked > 0` fails too.
+function assertTetherUnhittable(label, parts, rects) {
+  assert.ok(rects.length > 0, `${label}: the creature itself stays hittable`);
+  const aboveY = Math.min(...rects.map(r => r.y));
+  let checked = 0;
+  for (const part of parts) for (const op of part.ops) {
+    for (let y = op.y; y < op.y + (op.h || 1); y++) for (let x = op.x; x < op.x + (op.w || 1); x++) {
+      if (y >= aboveY) continue;
+      checked++;
+      assert.ok(!pixelHit(rects, x, y), `${label}: tether pixel ${x},${y} is not hittable`);
+    }
+  }
+  assert.ok(checked > 0, `${label}: checked some tether pixels`);
+}
+
+test('ceiling tethers (Carrier cable, Hanged chain, Spindle silk) are drawn live but never hittable', () => {
+  const saved = { reduceMotion: ENV_OPTS.reduceMotion, reduceFlashes: ENV_OPTS.reduceFlashes };
+  try {
+    ENV_OPTS.reduceMotion = false; ENV_OPTS.reduceFlashes = false;
+    for (const c of ALL_CASES.filter(c => TETHER.has(c.id))) {
+      const e = c.make();
+      const world = worldAt();
+      const parts = livePartsOf(c.kind, e, world, { still: false, reduceFlashes: false });
+      assert.ok(parts && parts.length, `${c.id}: draws a live tether`);
+      assert.deepEqual(liveBoxesFor(e, world, 'hurt'), [], `${c.id}: no live hurt shape`);
+      assertTetherUnhittable(c.id, parts, hurtBoxes(e, world));
+    }
+  } finally { Object.assign(ENV_OPTS, saved); }
+});
 
 test('live-drawn physical parts: exact opaque-only shapes, covering every drawn pixel, and following the live frame', () => {
   const saved = { reduceMotion: ENV_OPTS.reduceMotion, reduceFlashes: ENV_OPTS.reduceFlashes };
@@ -208,7 +245,7 @@ test('the other live physical parts follow their live geometry (direct geometry 
   } finally { ENV_OPTS.reduceMotion = saved; }
 });
 
-test('boss live physical parts: counterweight tendons and Registrar/Clerk chains are hurt shapes that move with the boss', () => {
+test('boss live tethers: counterweight tendons and Registrar/Clerk chains follow the boss but are never hittable', () => {
   const A = { floorY: 160, left: 0, right: 400, width: 400, floorRow: 9, kx: 100, ky: 40 };
   const cw = { state: 'rest', home: { x: 100, y: 60 }, bx: 100, by: 90, wx: 164, wy: 124, phase: 1, t: 0.2, flash: 0, hot: false, open: false };
   const body = counterweightTendonParts(cw, 'body');
@@ -218,11 +255,13 @@ test('boss live physical parts: counterweight tendons and Registrar/Clerk chains
   assert.equal(liveShapeRects(body, 'attack').length, 0);
   assert.notDeepEqual(liveShapeRects(counterweightTendonParts({ ...cw, bx: 130 }, 'body'), 'hurt'), liveShapeRects(body, 'hurt'));
   assert.deepEqual(counterweightTendonParts({ ...cw, state: 'dead' }, 'body'), [], 'no tendon shape when dead/not drawn');
-  // Hitbox plumbing for the two counterweight parts.
+  // Tethers are not body (owner decision 2026-12-17): the hitbox plumbing never includes them.
   const eBody = { kind: 'cw_body', x: 90, y: 90, w: 20, h: 20, boss: cw };
   const eWeight = { kind: 'cw_weight', x: 90, y: 90, w: 20, h: 20, boss: cw };
-  assert.ok(rectSet(hurtBoxes(eBody, worldAt())).has(keyRect(liveShapeRects(body, 'hurt')[0])));
-  assert.ok(rectSet(hurtBoxes(eWeight, worldAt())).has(keyRect(liveShapeRects(weight, 'hurt')[0])));
+  assert.deepEqual(liveBoxesFor(eBody, worldAt(), 'hurt'), []);
+  assert.deepEqual(liveBoxesFor(eWeight, worldAt(), 'hurt'), []);
+  assertTetherUnhittable('cw body tendon', body, hurtBoxes(eBody, worldAt()));
+  assertTetherUnhittable('cw weight tendon', weight, hurtBoxes(eWeight, worldAt()));
 
   // Registrar and Clerk chains follow the pose and ceiling, excluding FX/close-up hazards.
   const regSt = { name: 'registrar', A, cx: 200, cy: 110, ceilY: 24, phase: 1, state: 'rest', active: true, t: 0.2, flash: 0, open: false, levels: [], windowDmg: 0 };
@@ -232,14 +271,16 @@ test('boss live physical parts: counterweight tendons and Registrar/Clerk chains
   assert.notDeepEqual(liveShapeRects(registrarChainParts({ ...regSt, cx: 240 }, 0.3), 'hurt'), liveShapeRects(reg, 'hurt'));
   assert.deepEqual(registrarChainParts({ ...regSt, state: 'dead' }, 0.3), [], 'no chains when fallen');
   const eReg = { kind: 'reg_core', x: 188, y: 98, w: 24, h: 24, boss: regSt };
-  for (const r of liveShapeRects(reg, 'hurt')) assert.ok(rectSet(hurtBoxes(eReg, worldAt(0.3))).has(keyRect(r)));
+  assert.deepEqual(liveBoxesFor(eReg, worldAt(0.3), 'hurt'), []);
+  assertTetherUnhittable('registrar chains', reg, hurtBoxes(eReg, worldAt(0.3)));
   const clkSt = { name: 'clerk', A, cx: 200, cy: 110, ceilY: 24, phase: 1, state: 'rest', active: true, t: 0.2, flash: 0, open: false, windowDmg: 0 };
   const clk = clerkChainParts(clkSt, 0.3);
   assertExactLiveShape('clerk chains', clk, 'hurt');
   assert.notDeepEqual(liveShapeRects(clerkChainParts({ ...clkSt, cx: 260 }, 0.3), 'hurt'), liveShapeRects(clk, 'hurt'));
   assert.deepEqual(clerkChainParts({ ...clkSt, state: 'dead' }, 0.3), [], 'no chains when dead');
   const eClk = { kind: 'reg_core', x: 188, y: 98, w: 24, h: 24, boss: clkSt };
-  for (const r of liveShapeRects(clk, 'hurt')) assert.ok(rectSet(hurtBoxes(eClk, worldAt(0.3))).has(keyRect(r)));
+  assert.deepEqual(liveBoxesFor(eClk, worldAt(0.3), 'hurt'), []);
+  assertTetherUnhittable('clerk chains', clk, hurtBoxes(eClk, worldAt(0.3)));
 });
 
 test('live part ops are painted by the actual drawing hooks at the same world pixels', () => {

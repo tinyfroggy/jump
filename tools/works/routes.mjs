@@ -136,10 +136,9 @@ export function foeAimPoint(e, world) {
   let boxes = null;
   try { boxes = hurtBoxes(e, world); } catch { boxes = null; }
   if (boxes && boxes.length) {
-    // Prefer a substantial body rect over the long thin live-drawn suspension parts (the 3 px
-    // ceiling chains, cables and threads of Hanged/Carrier/Spindle): their rect area can exceed
-    // the body's, and aiming at a cable midpoint aims far above the foe. Fall back to all rects
-    // when the foe has no compact part (row 189, R-ART-ACTORS-2; same class as NEW-t2-1).
+    // Prefer a substantial body rect over long thin parts (a Flayer tail strip, a Piston rod):
+    // their rect area can exceed the body's, and aiming at a thin part's midpoint aims away from
+    // the foe. Fall back to all rects when the foe has no compact part (row 189).
     let best = null, area = -1;
     for (const b of boxes) {
       if (!(b.w > 0 && b.h > 0)) continue;
@@ -320,8 +319,6 @@ function* botMain(ctx) {
     const c = center(p);
     const pv0 = playerMod.weaponPivot(p);
     const aimAtPoint = (pt) => drv.aim(pt.x - pv0.x, pt.y - pv0.y);
-    // The Carrier is a harmless pod: leave it alone instead of popping it (which launches the
-    // bot) when its hanging cable brings its hurt shape near the path.
     const alive = e => !e.dead && (e.hp === undefined || e.hp > 0) && !ignored(e) && e.kind !== 'wk_carrier';
     const body = e => foeAimPoint(e, w);
     // Reach/selection follows the visible body, not the old movement-box centre/extent.
