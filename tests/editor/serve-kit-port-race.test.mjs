@@ -1,0 +1,99 @@
+// R-ART-ACTORS-obs2: the dev-server tests used to pick a free port, release it and only then
+// spawn tools/serve.mjs; another process could take the port in between (EADDRINUSE). This
+// forces that race: the first picked port is held open by another listener, and the shared
+// helper must retry on a fresh port until /__dev/ping answers.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { request as httpRequest } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { freePort, startServe } from '../support/serve-kit.mjs';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const HTTP_TIMEOUT_MS = 30000;
+const get = (port, path) => new Promise((res, rej) => {
+  const q = httpRequest({ host: '127.0.0.1', port, path, method: 'GET' }, r => {
+    let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t }));
+  });
+  q.setTimeout(HTTP_TIMEOUT_MS, () => q.destroy(new Error(`request timed out: ${path}`)));
+  q.on('error', rej);
+  q.end();
+});
+
+test('serve-kit: a port lost between pick and spawn is retried on a fresh port (R-ART-ACTORS-obs2)', { timeout: 120000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-serve-kit-race-'));
+  cpSync(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
+  cpSync(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
+  const heldSockets = new Set();
+  const holder = createServer(sock => {
+    heldSockets.add(sock);
+    sock.on('close', () => heldSockets.delete(sock));
+    sock.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+  });
+  await new Promise((res, rej) => { holder.once('error', rej); holder.listen(0, '127.0.0.1', res); });
+  const heldPort = holder.address().port;
+  try {
+    for (const stdio of ['pipe', 'ignore']) {
+      let picks = 0, srv = null;
+      const portPicker = async () => {
+        picks++;
+        return picks === 1 ? heldPort : await freePort();
+      };
+      try {
+        const started = await startServe({ cwd: dir, stdio, portPicker });
+        srv = started.srv;
+        assert.equal(started.up, true, `${stdio}: helper starts despite the first port being held (${started.log().slice(0, 300)})`);
+        assert.equal(started.attempts, 2, `${stdio}: helper retried once after the EADDRINUSE exit`);
+        assert.equal(picks, 2, `${stdio}: port picker produced a second port`);
+        assert.notEqual(started.port, heldPort, `${stdio}: the server moved to another port`);
+        assert.match(started.log(), /EADDRINUSE|address already in use/, `${stdio}: first attempt logged the listen failure`);
+        const ping = await get(started.port, '/__dev/ping');
+        assert.equal(ping.status, 200, `${stdio}: /__dev/ping answers on the retried port`);
+      } finally {
+        if (srv && srv.exitCode === null && srv.signalCode === null) srv.kill();
+      }
+    }
+  } finally {
+    for (const sock of heldSockets) sock.destroy();
+    await new Promise(r => holder.close(r));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('serve-kit: a foreign server answering /__dev/ping on the lost port is not taken for ours', { timeout: 120000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-serve-kit-foreign-'));
+  cpSync(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
+  cpSync(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
+  // Another test's dev server won the port: it answers the ping with 200 like ours would.
+  const heldSockets = new Set();
+  const foreign = createServer(sock => {
+    heldSockets.add(sock);
+    sock.on('close', () => heldSockets.delete(sock));
+    sock.end('HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\nok');
+  });
+  await new Promise((res, rej) => { foreign.once('error', rej); foreign.listen(0, '127.0.0.1', res); });
+  const heldPort = foreign.address().port;
+  try {
+    for (const stdio of ['pipe', 'ignore']) {
+      let picks = 0, srv = null;
+      const portPicker = async () => (++picks === 1 ? heldPort : await freePort());
+      try {
+        const started = await startServe({ cwd: dir, stdio, portPicker });
+        srv = started.srv;
+        assert.notEqual(started.port, heldPort, `${stdio}: the helper did not settle on the foreign server's port`);
+        assert.equal(started.up, true, `${stdio}: our own server came up on a fresh port (${started.log().slice(0, 300)})`);
+        assert.equal(started.attempts, 2, `${stdio}: retried once after its own EADDRINUSE exit`);
+        assert.equal(srv.exitCode, null, `${stdio}: the returned child is the live server`);
+      } finally {
+        if (srv && srv.exitCode === null && srv.signalCode === null) srv.kill();
+      }
+    }
+  } finally {
+    for (const sock of heldSockets) sock.destroy();
+    await new Promise(r => foreign.close(r));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

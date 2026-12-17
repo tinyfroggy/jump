@@ -7,8 +7,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
-import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { mergeSections } from '../../editor/shared/save-merge.js';
 import * as L from '../../editor/art/art-logic.js';
 import { artSaver, saveArtEditor, roomSaver, saveRoomsEditor } from '../../editor/shared/save-paths.js';
+import { startServe } from '../support/serve-kit.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -26,11 +25,6 @@ const art = c => ({ palette: { '.': null, a: c }, frames: [['aa', 'aa']], fps: 6
 const item = (x, y, name) => ({ art: name, layer: 'back', x, y });
 const RENAME_LOG = 'js/works/.custom-data-renames.json';
 
-const freePort = () => new Promise((res, rej) => {
-  const s = createServer();
-  s.once('error', rej);
-  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
-});
 const HTTP_TIMEOUT_MS = 30000;
 const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = httpRequest({ host: '127.0.0.1', port, path, method, headers }, r => {
@@ -47,7 +41,8 @@ const quietHistoryWarn = () => {
 };
 const routeFetch = port => {
   const native = globalThis.fetch;
-  globalThis.fetch = (url, init) => native(new URL(String(url), `http://127.0.0.1:${port}`), init);
+  const target = typeof port === 'function' ? port : () => port;
+  globalThis.fetch = (url, init) => native(new URL(String(url), `http://127.0.0.1:${target()}`), init);
   return () => { globalThis.fetch = native; };
 };
 
@@ -186,15 +181,11 @@ test('R-DEVX-19: a rename map does not rewrite references to a newly created reu
 // --- real dev server: validation, same-save reuse, concurrent edit, restart, chains -------------
 test('R-ROOMDATA-10: rename maps without a base (or with base null) are refused 400 and write nothing', async () => {
   const seed = seedData();
-  const dir = fullSandbox(seed), port = await freePort();
-  const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port) }, stdio: 'pipe' });
+  const dir = fullSandbox(seed);
+  const { srv, port, up } = await startServe({ cwd: dir });
   const diskText = () => readFileSync(join(dir, 'js/works/custom-data.js'), 'utf8');
   const post = body => httpReq(port, '/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   try {
-    let up = false;
-    for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
-      try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
-    }
     assert.ok(up, 'sandbox server starts');
     const before = diskText();
     const sections = { sprites: clone(seed.sprites) };
@@ -220,8 +211,9 @@ test('R-ROOMDATA-10: rename maps without a base (or with base null) are refused 
 
 test('R-ROOMDATA-8/-9: reused freed names and concurrent edits to a renamed drawing save correctly at the real server', async () => {
   const seed = seedData();
-  const dir = fullSandbox(seed), port = await freePort();
-  const restoreWarn = quietHistoryWarn(), restoreFetch = routeFetch(port);
+  const dir = fullSandbox(seed);
+  let port;
+  const restoreWarn = quietHistoryWarn(), restoreFetch = routeFetch(() => port);
   let srv = null, srvErr = '';
   const readDisk = () => parseData(readFileSync(join(dir, 'js/works/custom-data.js'), 'utf8'));
   const reset = d => {
@@ -235,13 +227,11 @@ test('R-ROOMDATA-8/-9: reused freed names and concurrent edits to a renamed draw
   };
   const start = async () => {
     srvErr = '';
-    srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port) }, stdio: 'pipe' });
-    srv.stderr.on('data', d => srvErr += d);
-    let up = false;
-    for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
-      try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
-    }
-    assert.ok(up, `sandbox server starts${srvErr ? `: ${srvErr.slice(0, 300)}` : ''}`);
+    const started = await startServe({ cwd: dir });
+    srv = started.srv;
+    port = started.port;
+    srvErr = started.log();
+    assert.ok(started.up, `sandbox server starts${srvErr ? `: ${srvErr.slice(0, 300)}` : ''}`);
   };
   const fresh = async d => { await stop(); reset(d); await start(); };
   const errors = r => (r.errors || []).filter(l => !/MODULE_TYPELESS|Reparsing|To eliminate|trace-warnings/.test(l)).join('; ');
@@ -313,8 +303,9 @@ test('R-ROOMDATA-8/-9: reused freed names and concurrent edits to a renamed draw
 
 test('R-GAMEPLAY-10 / R-ART-14: rename knowledge survives a server restart; chains and rename-backs resolve', async () => {
   const seed = seedData();
-  const dir = fullSandbox(seed), port = await freePort();
-  const restoreWarn = quietHistoryWarn(), restoreFetch = routeFetch(port);
+  const dir = fullSandbox(seed);
+  let port;
+  const restoreWarn = quietHistoryWarn(), restoreFetch = routeFetch(() => port);
   let srv = null, srvErr = '';
   const readDisk = () => parseData(readFileSync(join(dir, 'js/works/custom-data.js'), 'utf8'));
   const reset = d => {
@@ -328,13 +319,11 @@ test('R-GAMEPLAY-10 / R-ART-14: rename knowledge survives a server restart; chai
   };
   const start = async () => {
     srvErr = '';
-    srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port) }, stdio: 'pipe' });
-    srv.stderr.on('data', d => srvErr += d);
-    let up = false;
-    for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
-      try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
-    }
-    assert.ok(up, `sandbox server starts${srvErr ? `: ${srvErr.slice(0, 300)}` : ''}`);
+    const started = await startServe({ cwd: dir });
+    srv = started.srv;
+    port = started.port;
+    srvErr = started.log();
+    assert.ok(started.up, `sandbox server starts${srvErr ? `: ${srvErr.slice(0, 300)}` : ''}`);
   };
   const fresh = async d => { await stop(); reset(d); await start(); };
   const restart = async () => { await stop(); await start(); };
@@ -412,8 +401,8 @@ test('R-GAMEPLAY-10 / R-ART-14: rename knowledge survives a server restart; chai
 async function openSandbox(seed) {
   const dirs = [fullSandbox(seed)];
   let dir = dirs[0];
-  const port = await freePort();
-  const restoreWarn = quietHistoryWarn(), restoreFetch = routeFetch(port);
+  let port;
+  const restoreWarn = quietHistoryWarn(), restoreFetch = routeFetch(() => port);
   let srv = null, srvErr = '';
   const readDisk = () => parseData(readFileSync(join(dir, 'js/works/custom-data.js'), 'utf8'));
   const readLog = () => { try { return JSON.parse(readFileSync(join(dir, RENAME_LOG), 'utf8')); } catch { return null; } };
@@ -428,13 +417,11 @@ async function openSandbox(seed) {
   };
   const start = async (extraEnv = {}) => {
     srvErr = '';
-    srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port), ...extraEnv }, stdio: 'pipe' });
-    srv.stderr.on('data', d => srvErr += d);
-    let up = false;
-    for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
-      try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
-    }
-    assert.ok(up, `sandbox server starts${srvErr ? `: ${srvErr.slice(0, 300)}` : ''}`);
+    const started = await startServe({ cwd: dir, env: extraEnv });
+    srv = started.srv;
+    port = started.port;
+    srvErr = started.log();
+    assert.ok(started.up, `sandbox server starts${srvErr ? `: ${srvErr.slice(0, 300)}` : ''}`);
   };
   const fresh = async (d, extraEnv = {}) => { await stop(); reset(d); await start(extraEnv); };
   const useDir = next => { dirs.push(next); dir = next; };
@@ -442,7 +429,7 @@ async function openSandbox(seed) {
   const errors = r => (r.errors || []).filter(l => !/MODULE_TYPELESS|Reparsing|To eliminate|trace-warnings/.test(l)).join('; ');
   await start();
   return {
-    get dir() { return dir; }, port, readDisk, readLog, reset, stop, start, fresh, useDir, post, errors,
+    get dir() { return dir; }, get port() { return port; }, readDisk, readLog, reset, stop, start, fresh, useDir, post, errors,
     cleanup: async () => { await stop(); restoreFetch(); restoreWarn(); for (const d of dirs) rmSync(d, { recursive: true, force: true }); },
   };
 }

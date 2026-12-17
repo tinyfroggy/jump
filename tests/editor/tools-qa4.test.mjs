@@ -2,7 +2,7 @@
 // developer tools. Each test names the finding it pins; plain node:test only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { request } from 'node:http';
@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { auditRoom, auditAll } from '../../tools/works/door-audit.mjs';
+import { startServe } from '../support/serve-kit.mjs';
 import { badAddedFile, isPersonalLine, personalInCommit, scrubPersonal } from '../../tools/works/personal.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -345,11 +346,7 @@ test('tools QA4: dev server error cleaning strips the temp author-copy path (D4-
   const mapsPath = join(dir, 'js/works/room-maps.js');
   rmSync(mapsPath, { force: true });
   mkdirSync(mapsPath);
-  const port = await new Promise((res, rej) => {
-    const s = createServer(); s.once('error', rej);
-    s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
-  });
-  const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port) }, stdio: 'pipe' });
+  const { srv, port, up } = await startServe({ cwd: dir });
   // R-ART-10: finite, load-tolerant dev-server waits (30 s requests, 400 readiness polls).
   const HTTP_TIMEOUT_MS = 30000;
   const req = (path, body, timeoutMs = HTTP_TIMEOUT_MS) => new Promise((res, rej) => {
@@ -359,10 +356,6 @@ test('tools QA4: dev server error cleaning strips the temp author-copy path (D4-
     q.on('error', rej); q.end(body || undefined);
   });
   try {
-    let up = false;
-    for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
-      try { up = (await req('/__dev/ping', null, 1000)).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
-    }
     assert.ok(up, 'server starts');
     const r = await req('/__dev/custom', JSON.stringify({ data: { version: 1 }, check: false }));
     assert.notEqual(r.status, 200, `broken maps file refuses the save:\n${r.body.slice(0, 400)}`);

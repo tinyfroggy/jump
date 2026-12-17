@@ -8,12 +8,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
-import { createServer } from 'node:net';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MAPS } from '../../js/works/room-maps.js';
+import { startServe } from '../support/serve-kit.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const EMPTY = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
@@ -173,11 +173,6 @@ test('tools QA: the spoiler map lists every foe kind from FOE_OF, and no doc pin
 });
 
 // --- the dev server (E1, E5, E6 over HTTP, E13, dot-paths) -------------------
-const freePort = () => new Promise((res, rej) => {
-  const s = createServer();
-  s.once('error', rej);
-  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
-});
 // R-ART-10: finite, load-tolerant dev-server waits (30 s requests, 400 readiness polls).
 const HTTP_TIMEOUT_MS = 30000;
 const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
@@ -190,19 +185,13 @@ const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeou
 });
 
 test('tools QA: dev server survives bad URLs, refuses dot-paths and bad saves, answers 413 (E1, E5, E6, E13)', async () => {
-  const port = await freePort();
   const customFile = join(ROOT, 'js/works/custom-data.js');
   const beforeBytes = readFileSync(customFile);
-  const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: ROOT, env: { ...process.env, PORT: String(port) }, stdio: 'pipe' });
+  const { srv, port, up } = await startServe({ cwd: ROOT });
   const post = (data, extra = {}) => httpReq(port, '/__dev/custom', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data, ...extra }),
   });
   try {
-    // Wait for the server to answer.
-    let up = false;
-    for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
-      try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
-    }
     assert.ok(up, 'server starts');
     // E1: malformed percent-encoding is a 400, and the server stays up.
     const bad = await httpReq(port, '/%E0%A4%A');
@@ -259,16 +248,7 @@ function serveSandbox() {
   return dir;
 }
 async function spawnServe(env = {}, dir = ROOT) {
-  const port = await freePort();
-  const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port), ...env }, stdio: 'pipe' });
-  let log = '';
-  srv.stdout.on('data', d => log += d);
-  srv.stderr.on('data', d => log += d);
-  let up = false;
-  for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
-    try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
-  }
-  return { srv, port, up, log: () => log };
+  return await startServe({ cwd: dir, env });
 }
 const stackLike = s => /\n\s+at\s+\S+.*:\d+:\d+/.test(s) || /^\s*at\s+.+:\d+:\d+/m.test(s);
 

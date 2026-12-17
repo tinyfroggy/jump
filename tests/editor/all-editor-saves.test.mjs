@@ -8,8 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { spawn, spawnSync } from 'node:child_process';
-import { createServer } from 'node:net';
+import { spawnSync } from 'node:child_process';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,6 +19,7 @@ import { ROOMS, ROOM_ORDER } from '../../js/works/rooms.js';
 import { LORE, NPCS } from '../../js/works/lore.js';
 import * as L from '../../editor/art/art-logic.js';
 import { collectTexts } from '../../editor/texts/texts-core.js';
+import { startServe } from '../support/serve-kit.mjs';
 import {
   artSaver, saveArtEditor, enemiesSaver, bossesSaver, saveEnemiesEditor, saveBossesEditor,
   saveCopiedDrawing, roomSaver, saveRoomsEditor, saveCutPiece, planWorkAddition, saveWorkAddition,
@@ -263,11 +263,6 @@ const ACTIONS = {
   },
 };
 
-const freePort = () => new Promise((res, rej) => {
-  const s = createServer();
-  s.once('error', rej);
-  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
-});
 // R-ART-10: tests spawn tools/serve.mjs alongside the whole suite and other jobs; a starved
 // child can take well over 8 s to answer its first ping. Keep finite but load-tolerant limits:
 // 400 readiness polls (40 s+) and a 30 s per-request timeout.
@@ -290,14 +285,10 @@ const routeFetch = port => {
   globalThis.fetch = (url, init) => native(new URL(String(url), `http://127.0.0.1:${port}`), init);
   return () => { globalThis.fetch = native; };
 };
-async function startSandbox(dir, port) {
-  const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port) }, stdio: 'pipe' });
-  let up = false;
-  for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
-    try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
-  }
-  assert.ok(up, 'sandbox server starts');
-  return srv;
+async function startSandbox(dir) {
+  const { srv, port, up, log } = await startServe({ cwd: dir });
+  assert.ok(up, `sandbox server starts${log() ? `: ${log().slice(0, 300)}` : ''}`);
+  return { srv, port };
 }
 
 // A tiny sandbox for the overlap matrix: the real tools/serve.mjs save queue, mergeSaved and
@@ -329,9 +320,9 @@ function resetSandbox(dir, data) {
 }
 
 test('R-ROOMDATA-3/-4/-5/-6, R-ART-7: overlapping saves from every editor pair over many interleavings keep every entry', async () => {
-  const dir = fastSandbox(), port = await freePort();
+  const dir = fastSandbox();
+  const { srv, port } = await startSandbox(dir);
   const restoreWarn = quietHistoryWarn(), restoreFetch = routeFetch(port);
-  const srv = await startSandbox(dir, port);
   const readDisk = () => parseData(readFileSync(join(dir, 'js/works/custom-data.js'), 'utf8'));
   try {
     const kinds = Object.keys(ACTIONS);
@@ -438,9 +429,9 @@ test('R-ROOMDATA-3/-4/-5/-6, R-ART-7: every editor save uses its shared real sav
 });
 
 test('all editor test fixtures drive the real save paths and pass the real map author gate once combined', async () => {
-  const dir = fastSandbox(), port = await freePort();
+  const dir = fastSandbox();
+  const { srv, port } = await startSandbox(dir);
   const restoreWarn = quietHistoryWarn(), restoreFetch = routeFetch(port);
-  const srv = await startSandbox(dir, port);
   const readDisk = () => parseData(readFileSync(join(dir, 'js/works/custom-data.js'), 'utf8'));
   let combined;
   try {

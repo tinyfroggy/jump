@@ -2,15 +2,16 @@
 // developer tools. Each test names the finding it pins; plain node:test only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { createServer, request } from 'node:http';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { auditRoom } from '../../tools/works/door-audit.mjs';
 import { badAddedFile, isPersonalLine, scrubPersonal } from '../../tools/works/personal.mjs';
 import { stripPersonal } from '../../editor/shared/share.js';
+import { startServe } from '../support/serve-kit.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const out = r => `${r.stdout || ''}${r.stderr || ''}`;
@@ -117,11 +118,6 @@ test('tools QA6: perf --no-rooms --no-rates is a usage error, not an empty succe
 });
 
 // --- dev server JUMP_WORK backups (D6-10) -------------------------------------------------------
-const freePort = () => new Promise((res, rej) => {
-  const s = createServer();
-  s.once('error', rej);
-  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
-});
 // R-ART-10: finite, load-tolerant dev-server waits (30 s requests, 400 readiness polls).
 const HTTP_TIMEOUT_MS = 30000;
 const httpReq = (port, path, { timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
@@ -139,16 +135,7 @@ function serveSandbox6() {
   return dir;
 }
 async function spawnServe6(env = {}, dir = ROOT) {
-  const port = await freePort();
-  const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port), ...env }, stdio: 'pipe' });
-  let log = '';
-  srv.stdout.on('data', d => log += d);
-  srv.stderr.on('data', d => log += d);
-  let up = false;
-  for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
-    try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
-  }
-  return { srv, port, up, log: () => log };
+  return await startServe({ cwd: dir, env });
 }
 const backupsIn = dir => existsSync(dir) ? readdirSync(dir).sort() : [];
 

@@ -6,8 +6,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,6 +22,7 @@ import * as L from '../../editor/art/art-logic.js';
 import { buildCatalog, roomsWithParam, roomsWithGlyph, roomsShowingDrawing } from '../../editor/library/catalog.js';
 import { summarizeDiff } from '../../editor/shared/history-logic.js';
 import { collectTexts } from '../../editor/texts/texts-core.js';
+import { startServe } from '../support/serve-kit.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const srcOf = rel => readFileSync(join(ROOT, rel), 'utf8');
@@ -353,11 +352,6 @@ test('E5-9: deleting a room removes other rooms\' entries that pointed at it', (
 
 // --- E5-10 (corrupt my-work.json backups do not accumulate) ------------------------------------
 
-const freePort = () => new Promise((res, rej) => {
-  const s = createServer();
-  s.once('error', rej);
-  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
-});
 // R-ART-10: finite 30 s request timeout, and a short per-poll timeout in the readiness loop.
 const HTTP_TIMEOUT_MS = 30000;
 const httpReq = (port, path, { timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
@@ -369,14 +363,9 @@ const httpReq = (port, path, { timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promis
   q.end();
 });
 async function spawnServeOnce(env, dir) {
-  const port = await freePort();
-  const srv = spawn(process.execPath, ['tools/serve.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port), ...env }, stdio: 'pipe' });
-  let up = false;
   // Under the full parallel suite on a loaded machine node tools/serve.mjs can take longer than
-  // 8 s to answer its first ping; wait up to 40 s so a slow machine is not a flaky failure.
-  for (let i = 0; i < 400 && !up && srv.exitCode === null; i++) {
-    try { up = (await httpReq(port, '/__dev/ping', { timeoutMs: 1000 })).status === 200; } catch { await new Promise(r => setTimeout(r, 100)); }
-  }
+  // 8 s to answer its first ping; the shared helper waits up to 40 s and retries a lost port.
+  const { srv, up } = await startServe({ cwd: dir, env });
   srv.kill();
   return up;
 }
