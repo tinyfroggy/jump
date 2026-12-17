@@ -252,7 +252,17 @@ async function referenceScanChild() {
       else if (/\.m?js$/.test(name)) files.push(full);
     }
   };
-  walk(root);
+  // Only files git tracks: a contributor's untracked notes, editor experiments or scratch copies
+  // are not the repository's code and must not decide this test. Without git (an unpacked share
+  // copy), fall back to walking the folder.
+  const { execFileSync } = await import('node:child_process');
+  let tracked = null;
+  try {
+    tracked = execFileSync('git', ['ls-files', '-z', '--', '*.js', '*.mjs'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+      .split('\0').filter(Boolean).sort().map(rel => join(root, rel));
+  } catch { tracked = null; }
+  if (tracked) files.push(...tracked);
+  else walk(root);
   const blankChar = ch => (ch === '\n' ? '\n' : ' ');
   const problems = [];
   let regexTokens = 0, divisionTokens = 0;
