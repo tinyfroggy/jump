@@ -87,36 +87,16 @@ onInit('flayer', () => {
   };
 });
 
-// The spine tail: vertebrae trailing away from the motion, swaying, a hook at the end.
-function tail(g, e, x, y, t) {
-  const sp = Math.hypot(e.vx, e.vy);
-  let dx = 0, dy = 1;
-  if (sp > 6) { dx = -e.vx / sp; dy = -e.vy / sp; dy = Math.max(dy, 0.2); const n = Math.hypot(dx, dy); dx /= n; dy /= n; }
-  let px = x, py = y + H - CY - 7;
-  const pts = [];
-  for (let i = 0; i < 8; i++) {
-    const sway = Math.sin(t * 5 - i * 0.9) * (0.4 + i * 0.4);
-    px += dx * 2.6 - dy * sway * 0.6;
-    py += dy * 2.6 + dx * sway * 0.6;
-    pts.push([px, py, i < 3 ? 3 : i < 6 ? 2 : 1]);
-  }
-  for (const [px, py, s] of pts) box(g, ink, px - 1 - (s >> 1), py - 1 - (s >> 1), s + 2, s + 2);
-  pts.forEach(([px, py, s], i) => {
-    box(g, i & 1 ? P.a : P.r, px - (s >> 1), py - (s >> 1), s, s);
-    if (s > 1) box(g, P.w, px - (s >> 1), py - (s >> 1), 1, 1);
-  });
-  const [ex, ey] = pts[pts.length - 1];
-  box(g, P.c, ex - 1, ey + 1, 1, 2); box(g, P.l, ex, ey + 3, 2, 1);
-}
 
 // The sheet state/frame the Flayer draws (shared with the combat hurtbox, hitboxes.js).
 // The pose picker lives in ../../../../entities/actor-poses.js so hitboxes.js does not depend on actor imports (R-ART-ACTORS-11).
 import { flayerPose } from '../../../../entities/actor-poses.js';
+import { flayerTailParts, paintParts } from '../../../../entities/live-parts.js';
 export { flayerPose };
 FOES.wk_flayer = (g, e, world) => {
   if (!F) return false;
-  const x = e.x + e.w / 2, y = e.y + e.h / 2, t = e.animT || 0;
-  tail(g, e, x, y, t);
+  const x = e.x + e.w / 2, y = e.y + e.h / 2;
+  paintParts(g, flayerTailParts(e, { ink, P }));
   const pose = flayerPose(e);
   const img = pose.state === 'hurt' ? F.hurt
     : pose.state === 'needles' ? F.needles[pose.frame]

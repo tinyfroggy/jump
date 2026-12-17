@@ -488,6 +488,7 @@ function fillThickLine(g, x0, y0, x1, y1, r, v, m, symmetric) {
 // The pose picker and state normaliser live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor
 // imports (R-ART-ACTORS-11).
 import { oculistPose, normalizeState } from '../../../entities/actor-poses.js';
+import { oculistLive, oculistRingParts, paintParts } from '../../../entities/live-parts.js';
 export { oculistPose };
 
 const POSE_SHIPS = new Map();
@@ -668,53 +669,7 @@ function pxCircle(c, cx, cy, r, col) {
 }
 
 function drawAstrolabeRing(c, cx, cy, angle, tiltY, state, crackT, hot = false, now = 0) {
-  const rx = state === 'pulseWind' ? 25
-    : state === 'warn' ? 27
-    : state === 'dash' ? 29
-    : state === 'pulse' ? 38
-    : state === 'volleyWind' || state === 'volley' ? 36
-    : state === 'recover' ? 35
-    : 33;
-  const ry = Math.round(rx * (tiltY || 0.72));
-  const hotPulse = hot && state !== 'recover' && Math.sin(now * 14) > 0;
-  const colDark = COL.ink;
-  const colMain = state === 'recover' ? COL.brz1 : hot ? COL.brz2 : COL.brz1;
-  const colMid = state === 'recover' ? '#8a5a4e' : hot ? COL.brz3 : COL.brz2;
-  const colLit = state === 'recover' ? '#c49058' : hot ? (hotPulse ? COL.milk : COL.gold) : COL.brz3;
-  const colHi = state === 'recover' ? COL.brz4
-    : hot ? (hotPulse ? COL.milk : COL.gold)
-    : (state === 'warn' || state === 'pulseWind' || state === 'volleyWind' || state === 'pulse' ? COL.gold : COL.brz4);
-  const segs = 28;
-
-  function pt(i, extraR) {
-    const a = (i / segs) * Math.PI * 2 + angle;
-    return [Math.round(cx + Math.cos(a) * (rx + extraR)), Math.round(cy + Math.sin(a) * (ry + extraR * 0.72)), a];
-  }
-
-  for (let i = 0; i < segs; i++) {
-    if (crackT > 0 && (i % 7 === 0 || i % 7 === 1)) continue;
-    const exp = crackT > 0 ? crackT * 18 : 0;
-    const [x0, y0] = pt(i, exp);
-    const [x1, y1] = pt(i + 1, exp);
-    pxLine(c, x0, y0, x1, y1, colDark, 4);
-  }
-  for (let i = 0; i < segs; i++) {
-    if (crackT > 0 && (i % 7 === 0 || i % 7 === 1)) continue;
-    const exp = crackT > 0 ? crackT * 18 : 0;
-    const [x0, y0, a0] = pt(i, exp);
-    const [x1, y1] = pt(i + 1, exp);
-    const col = Math.sin(a0) < -0.2 ? colLit : Math.sin(a0) < 0.4 ? colMid : colMain;
-    pxLine(c, x0, y0, x1, y1, col, 2);
-    if (Math.sin(a0) < (hot && state !== 'recover' ? 0.15 : -0.45)) pxLine(c, x0, y0 - 1, x1, y1 - 1, colHi, 1);
-  }
-  for (let k = 0; k < 4; k++) {
-    const idx = k * (segs / 4);
-    const exp = crackT > 0 ? crackT * 20 : 0;
-    const [mx, my] = pt(idx, exp);
-    pxRect(c, mx - 2, my - 2, 5, 5, colDark);
-    pxRect(c, mx - 1, my - 1, 3, 3, hot && state !== 'recover' ? (hotPulse ? COL.milk : COL.fire) : colLit);
-    pxRect(c, mx, my - 1, 1, 1, hot && state !== 'recover' ? COL.milk : colHi);
-  }
+  paintParts(c, oculistRingParts({ cx, cy, angle, tiltY, state, crackT, hot, now }, COL));
 }
 
 function drawFurnaceVents(c, cx, cy, state, bankOffX, t, hot = false) {
@@ -741,66 +696,6 @@ function drawFurnaceVents(c, cx, cy, state, bankOffX, t, hot = false) {
       const col = f < 0.22 ? coreCol : f < 0.6 ? midCol : tailCol;
       pxRect(c, vx - Math.floor(w / 2), baseY + i, w, 1, col);
     }
-  }
-}
-
-function drawOculistLens(c, cx, cy, state, fNorm, bankOffX, hot = false) {
-  const lx = Math.round(cx + bankOffX);
-  const ly = Math.round(cy - 2);
-
-  if (state === 'recover') {
-    pxCircle(c, lx, ly, 8, COL.ink);
-    pxCircle(c, lx, ly, 6, COL.ice0);
-    pxCircle(c, lx, ly, 4, COL.ice1);
-    const pulse = Math.sin(fNorm * Math.PI * 4) * 0.5 + 0.5;
-    pxCircle(c, lx, ly, pulse > 0.4 ? 3 : 2, COL.ice2);
-    pxRect(c, lx - 1, ly - 1, 2, 2, COL.ice3);
-    pxRect(c, lx - 6, ly - 3, 12, 1, COL.ink);
-    pxRect(c, lx - 6, ly + 3, 12, 1, COL.ink);
-  } else if (state === 'warn' || state === 'pulseWind') {
-    pxCircle(c, lx, ly, 7, COL.ink);
-    pxCircle(c, lx, ly, 5, COL.tissue0);
-    pxCircle(c, lx, ly, 4, COL.fire);
-    pxCircle(c, lx, ly, 2, COL.gold);
-    pxRect(c, lx - 1, ly - 1, 2, 2, COL.milk);
-    const fl = Math.round(4 + fNorm * (state === 'pulseWind' ? 9 : 7));
-    pxLine(c, lx - fl, ly, lx + fl, ly, COL.ink, 3);
-    pxLine(c, lx, ly - fl, lx, ly + fl, COL.ink, 3);
-    pxLine(c, lx - fl, ly, lx + fl, ly, state === 'pulseWind' ? COL.fire : COL.gold, 1);
-    pxLine(c, lx, ly - fl, lx, ly + fl, state === 'pulseWind' ? COL.fire : COL.gold, 1);
-    if (state === 'pulseWind') {
-      const d = Math.round(fl * 0.7);
-      pxLine(c, lx - d, ly - d, lx + d, ly + d, COL.gold, 1);
-      pxLine(c, lx - d, ly + d, lx + d, ly - d, COL.gold, 1);
-    }
-    pxRect(c, lx - 1, ly - 1, 2, 2, COL.milk);
-  } else if (state === 'attack' || state === 'pulse' || state === 'volley') {
-    pxCircle(c, lx, ly, 8, COL.ink);
-    pxCircle(c, lx, ly, 6, COL.fire);
-    pxCircle(c, lx, ly, 4, COL.gold);
-    pxCircle(c, lx, ly, 2, COL.milk);
-  } else if (state === 'volleyWind') {
-    pxCircle(c, lx, ly, 7, COL.ink);
-    pxCircle(c, lx, ly, 5, COL.fire);
-    pxCircle(c, lx, ly, 3, COL.gold);
-    pxRect(c, lx - 1, ly - 1, 2, 2, COL.milk);
-    const fl = Math.round(5 + fNorm * 6);
-    pxLine(c, lx - fl, ly, lx + fl, ly, COL.ink, 3);
-    pxLine(c, lx - fl, ly, lx + fl, ly, COL.gold, 1);
-    pxRect(c, lx - 1, ly - 1, 2, 2, COL.milk);
-  } else if (state === 'dash') {
-    pxCircle(c, lx, ly, 6, COL.ink);
-    pxCircle(c, lx, ly, 4, COL.fire);
-    pxCircle(c, lx, ly, 2, COL.milk);
-    pxLine(c, lx - 7, ly, lx + 7, ly, COL.gold, 1);
-  } else {
-    pxCircle(c, lx, ly, 6, COL.ink);
-    pxCircle(c, lx, ly, 4, hot ? COL.fire : COL.brz1);
-    pxCircle(c, lx, ly, 3, hot ? COL.gold : COL.brz2);
-    const pulse = Math.sin(fNorm * Math.PI * 2) * 0.5 + 0.5;
-    pxRect(c, lx - 1, ly - 2, 2, 4, hot ? COL.milk : COL.gold);
-    if (pulse > 0.35) pxRect(c, lx, ly - 1, 1, 2, COL.milk);
-    pxLine(c, lx - 5, ly - 5, lx + 5, ly - 5, hot ? COL.gold : COL.brz3, 1);
   }
 }
 
@@ -838,14 +733,9 @@ function drawCoolingSteam(c, cx, cy, fNorm) {
 // ---------------------------------------------------------------------------
 FOES.wk_oculist = (g, e, world, t) => {
   const still = !!ENV_OPTS.reduceMotion;
-  const now = still ? 0 : (t || 0);
-  const pose = oculistPose(e);
-  const rawState = pose.rawState, poseState = pose.state, bank = pose.bank, bankIdx = pose.frame;
-  const hot = !!e.hot;
-  const bankOffX = (bankIdx - 3) * 1.2;
-
-  const cx = Math.round(e.x + e.w / 2);
-  const cy = Math.round(e.y + e.h / 2);
+  const live = oculistLive(e, world, { still, reduceFlashes: !!ENV_OPTS.reduceFlashes, now: still ? 0 : (t || 0) }, COL);
+  const { pose, rawState, poseState, bank, bankIdx, hot, bankOffX, cx, cy, hit, fNorm, ringParts, lensParts } = live;
+  const now = live.now;
 
   // Dash afterimage silhouettes behind the construct
   if (!still && e.trails && e.trails.length && (rawState === 'dash' || e.trails[e.trails.length - 1].t > 0.04)) {
@@ -861,47 +751,15 @@ FOES.wk_oculist = (g, e, world, t) => {
     g.restore();
   }
 
-  const baseRingSpeed = rawState === 'dash' ? 4.4
-    : rawState === 'pulseWind' || rawState === 'pulse' ? 4.0
-    : rawState === 'attack' || rawState === 'volley' ? 3.2
-    : rawState === 'volleyWind' ? 2.6
-    : rawState === 'warn' ? 2.1
-    : rawState === 'recover' ? 0.35
-    : 0.95;
-  const ringSpeed = baseRingSpeed * (hot && rawState !== 'recover' ? 1.55 : 1);
-  const tiltY = rawState === 'dash' ? 0.50
-    : rawState === 'warn' || rawState === 'pulseWind' ? 0.58
-    : rawState === 'recover' ? 0.86
-    : 0.72;
-  drawAstrolabeRing(g, cx, cy, now * ringSpeed, tiltY, rawState, 0, hot, now);
+  paintParts(g, ringParts);
 
   if (!still) drawFurnaceVents(g, cx, cy, rawState, bankOffX, now, hot);
 
-  const hit = e.hurtT > 0 && !ENV_OPTS.reduceFlashes;
   const spr = bakeComposite(poseState, bankIdx, hit);
   g.drawImage(spr, Math.round(cx - SCX), Math.round(cy - SCY));
 
-  const stT = e.stateT || 0;
-  const fNorm = rawState === 'warn'
-    ? clamp(stT / (hot ? 0.50 : 0.64), 0, 1)
-    : rawState === 'attack'
-      ? clamp(stT / 0.34, 0, 1)
-      : rawState === 'volleyWind'
-        ? clamp(stT / (hot ? 0.28 : 0.36), 0, 1)
-        : rawState === 'pulseWind'
-          ? clamp(stT / (hot ? 0.26 : 0.32), 0, 1)
-          : rawState === 'pulse'
-            ? clamp(stT / 0.26, 0, 1)
-            : rawState === 'recover'
-              ? (still ? 0.4 : (stT * 0.9) % 1)
-              : (still ? 0.25 : (now * (hot ? 0.9 : 0.5)) % 1);
-
-  if (!hit) {
-    drawOculistLens(g, cx, cy, rawState, fNorm, bankOffX, hot);
-    if (rawState === 'recover') drawCoolingSteam(g, cx + bankOffX, cy - 2, fNorm);
-  } else {
-    pxCircle(g, cx + bankOffX, cy - 2, 5, COL.milk);
-  }
+  paintParts(g, lensParts);
+  if (!hit && rawState === 'recover') drawCoolingSteam(g, cx + bankOffX, cy - 2, fNorm);
   // Reduced-flashes hurt indicator (matches astra/cast.js show()).
   if (e.hurtT > 0 && ENV_OPTS.reduceFlashes) {
     const top = Math.round(e.y) - 3;

@@ -252,75 +252,17 @@ export function spindleSprite(state, i) {
   return cache.get(key);
 }
 
-function ceilingY(world, x, startY) {
-  const lv = world && world.level;
-  if (!lv) return Math.max(0, startY - 120);
-  for (let y = Math.round(startY); y >= 0; y -= 4) {
-    if (lv.isSolidAt(x, y)) return y + 4;
-  }
-  return 0;
-}
-
-// Ceiling silk suspension rigging: main braided lifeline + 2 diagonal stabilizing guy-lines latched to rock above.
-function drawSuspensionWeb(g, e, world, x, y, state) {
-  const still = ENV_OPTS.reduceMotion;
-  const hot = state === 'aim' || state === 'volley';
-  const spent = state === 'spent';
-  const lag = still ? 0 : Math.max(-18, Math.min(18, -(e.vx || 0) * 0.16));
-  const topX = Math.round(x + lag * 0.35);
-  const topY = ceilingY(world, topX, y - 24);
-  const haloY = y - 25;
-
-  // 1. Two diagonal stabilizing silk guy-lines from the Weaver's upper legs up to ceiling anchor knots.
-  for (const d of [-1, 1]) {
-    const lx = x + d * 19;
-    const ly = y - 16;
-    const ax = Math.round(x + d * 46 + lag);
-    const ay = ceilingY(world, ax, ly);
-    cord(g, ink + '99', lx, ly, ax, ay, 2);
-    cord(g, hot ? '#f1b74ebb' : '#6b3d33bb', lx, ly, ax, ay, 1);
-    // Small silk anchor clutch on the ceiling rock.
-    cord(g, ink + 'aa', ax - 5, ay, ax + 5, ay, 2);
-    box(g, ink, ax - 2, ay - 1, 5, 3);
-    box(g, hot ? gold : brass, ax - 1, ay, 3, 1);
-  }
-
-  // 2. Main braided silk suspension cord from the ceiling anchor down to the Weaver's brass halo.
-  const segs = Math.max(3, Math.ceil((haloY - topY) / 14));
-  let px = topX, py = topY;
-  for (let s = 1; s <= segs; s++) {
-    const f = s / segs;
-    const sway = still ? 0 : Math.sin(f * Math.PI) * (spent ? Math.sin(e.animT * 5 + f * 3) * 3.5 : lag * 0.25);
-    const nx = Math.round(topX + (x - topX) * f + sway);
-    const ny = Math.round(topY + (haloY - topY) * f);
-    cord(g, ink + 'cc', px, py, nx, ny, 3);
-    cord(g, hot ? P.f : spent ? umber : brass, px, py, nx, ny, 1);
-    if (s < segs && s % 2 === 1) {
-      box(g, ink, nx - 1, ny - 1, 3, 3);
-      box(g, hot ? P.m : gilt, nx, ny, 1, 1);
-    }
-    px = nx; py = ny;
-  }
-  // Ceiling web clutch where the main lifeline bolts into the rock.
-  for (const d of [-1, 1]) {
-    cord(g, ink + 'cc', topX, topY + 5, topX + d * 8, topY, 3);
-    cord(g, hot ? gold : brass, topX, topY + 5, topX + d * 8, topY, 1);
-  }
-  box(g, ink, topX - 3, topY - 1, 7, 4);
-  box(g, hot ? P.f : crimson, topX - 2, topY, 5, 2);
-  box(g, hot ? P.m : gilt, topX - 1, topY, 3, 1);
-}
-
 // The aim and the volley play once over EXTRA.spindle.aim / .volley from their first frame.
 // The anim spec and pose picker live in ../../../entities/actor-poses.js so hitboxes.js does not depend on actor
 // imports (R-ART-ACTORS-11).
 import { SPINDLE_ANIM, spindlePose } from '../../../entities/actor-poses.js';
+import { spindleWebParts, paintParts } from '../../../entities/live-parts.js';
 export { SPINDLE_ANIM, spindlePose };
 FOES.wk_spindle = (g, e, world) => {
   const { state, frame: i } = spindlePose(e);
   const x = Math.round(e.x + e.w / 2),
     y = Math.round(e.y + e.h / 2);
-  drawSuspensionWeb(g, e, world, x, y, state);
+  paintParts(g, spindleWebParts(e, world, state, !!ENV_OPTS.reduceMotion, { ink, P, gold, brass, crimson, umber, gilt }));
   put(g, spindleSprite(state, i), x, y, false, X, Y);
   if (e.hurtT > 0) {
     for (const d of [-1, 1]) cord(g, P.m, x + d * 8, y - 10, x + d * 3, y - 6, 2);

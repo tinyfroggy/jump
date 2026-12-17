@@ -8,7 +8,7 @@ import { worksSim } from '../../support/works-kit.mjs';
 import '../../support/harness.mjs';
 import { ENV_OPTS } from '../../../js/env/env.js';
 import { EXTRA } from '../../../js/works/foes/extra-tuning.js';
-import { sheetHurtBoxes, sheetAttackBoxes, hurtBoxes, attackBoxes, playerHurtBoxes } from '../../../js/entities/hitboxes.js';
+import { sheetHurtBoxes, sheetAttackBoxes, hurtBoxes, attackBoxes, playerHurtBoxes, liveBoxesFor } from '../../../js/entities/hitboxes.js';
 import { heroState } from '../../../js/entities/hero-state.js';
 import { choose } from '../../../js/entities/hero-pose.js';
 import { salvagerSheetPose } from '../../../js/works/art/actors/salvager.js';
@@ -108,10 +108,10 @@ test('every foe hurtbox and attack box use the exact sheet state/frame its drawi
         const ax = anchor(e)[0] + (e.kind === 'wk_oculist' || e.kind === 'wk_eye' ? 0 : 0), ay = anchor(e)[1];
         const flip = wantFlip(e);
         const gotHurt = keyBoxes(hurtBoxes(e, world));
-        const wantHurt = keyBoxes(placeRects(sheetHurtBoxes(kind, f.state, f.frame), ax, ay, ox, oy, flip));
+        const wantHurt = keyBoxes([...placeRects(sheetHurtBoxes(kind, f.state, f.frame), ax, ay, ox, oy, flip), ...liveBoxesFor(e, world, 'hurt')]);
         assert.equal(gotHurt, wantHurt, `${kind} ${e.state} hurtT=${e.hurtT} rm=${ENV_OPTS.reduceMotion} rf=${ENV_OPTS.reduceFlashes}: pose ${f.state}[${f.frame}] hurtbox mismatch`);
         const gotAtk = keyBoxes(attackBoxes(e, world));
-        const wantAtk = keyBoxes(placeRects(sheetAttackBoxes(kind, f.state, f.frame), ax, ay, ox, oy, flip));
+        const wantAtk = keyBoxes([...placeRects(sheetAttackBoxes(kind, f.state, f.frame), ax, ay, ox, oy, flip), ...liveBoxesFor(e, world, 'attack')]);
         assert.equal(gotAtk, wantAtk, `${kind} ${e.state} attack box mismatch`);
       }
     }

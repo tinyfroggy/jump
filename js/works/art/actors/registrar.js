@@ -8,6 +8,7 @@ import { blinkOn } from '../../../core/flash.js';
 import { wrapIndex } from '../../../core/frames.js';
 import { P, paint, paintPad, flashed, put, box, cord, brackets, ink, fire, milk, ice } from '../astra/cast.js';
 import { registrarPose } from './boss-pose.js';
+import { registrarChainParts, paintParts } from '../../../entities/live-parts.js';
 
 const R = { wings: [], core: {}, faces: null };
 function wing(phase, flex) {
@@ -132,11 +133,7 @@ function drawCore(g, st, t) {
   const { x, y, s, p, fallen, visible, flex, spread } = q;
   for (const side of [-1, 1]) {
     const h = x + side * (21 + spread), crown = y - 33 - (p - 1) * 2;
-    if (!fallen) {
-      box(g, ink, h - 2, st.ceilY, 5, crown - st.ceilY + 6);
-      box(g, P.b, h - 1, st.ceilY, 2, crown - st.ceilY + 6);
-      for (let j = crown; j > st.ceilY; j -= 11) box(g, P.o, h - 2, j, 5, 3);
-    }
+    if (!fallen) paintParts(g, registrarChainParts(st, t, { ink, P }, side));
     if (visible) {
       // Leave the actual planks visible through the non-colliding folios.
       g.save();

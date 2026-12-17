@@ -136,12 +136,24 @@ export function foeAimPoint(e, world) {
   let boxes = null;
   try { boxes = hurtBoxes(e, world); } catch { boxes = null; }
   if (boxes && boxes.length) {
-    let best = boxes[0], area = best.w * best.h;
-    for (let i = 1; i < boxes.length; i++) {
-      const b = boxes[i], a = b.w * b.h;
+    // Prefer a substantial body rect over long thin parts (a Flayer tail strip, a Piston rod):
+    // their rect area can exceed the body's, and aiming at a thin part's midpoint aims away from
+    // the foe. Fall back to all rects when the foe has no compact part (row 189).
+    let best = null, area = -1;
+    for (const b of boxes) {
+      if (!(b.w > 0 && b.h > 0)) continue;
+      if (b.w < 4 || b.h < 4) continue;
+      const a = b.w * b.h;
       if (a > area) { area = a; best = b; }
     }
-    if (best.w > 0 && best.h > 0) return { x: best.x + best.w / 2, y: best.y + best.h / 2 };
+    if (!best) {
+      best = boxes[0]; area = best.w * best.h;
+      for (let i = 1; i < boxes.length; i++) {
+        const b = boxes[i], a = b.w * b.h;
+        if (a > area) { area = a; best = b; }
+      }
+    }
+    if (best && best.w > 0 && best.h > 0) return { x: best.x + best.w / 2, y: best.y + best.h / 2 };
   }
   return { x: e.x + e.w / 2, y: e.y + e.h / 2 };
 }
@@ -307,7 +319,7 @@ function* botMain(ctx) {
     const c = center(p);
     const pv0 = playerMod.weaponPivot(p);
     const aimAtPoint = (pt) => drv.aim(pt.x - pv0.x, pt.y - pv0.y);
-    const alive = e => !e.dead && (e.hp === undefined || e.hp > 0) && !ignored(e);
+    const alive = e => !e.dead && (e.hp === undefined || e.hp > 0) && !ignored(e) && e.kind !== 'wk_carrier';
     const body = e => foeAimPoint(e, w);
     // Reach/selection follows the visible body, not the old movement-box centre/extent.
     const near2 = (e, dx, dy) => { const b = body(e); return Math.abs(b.x - c.x) < dx && Math.abs(b.y - c.y) < dy; };
@@ -375,11 +387,20 @@ function* botMain(ctx) {
     // slashes would take five passes. The fast-drifting tracker is left to the sword.
     const target = nearest(w.enemies.filter(e => alive(e) && Number.isFinite(e.hp) && e.hp > 1 && e.kind !== 'wk_tracker' && near2(e, 208, 192) && clear(e)));
     if (!target) return yield* jumpSlash();
-    const aimAt = body(target), hp0 = target.hp;
+    let aimAt = body(target), hp0 = target.hp;
     const a = w.arsenal;
     const pistolReady = () => p.charges.pistol > 0 && !(a.cd && a.cd.pistol > 0) && !(a.cooldown > 1e-6);
-    if (!pistolReady()) return yield* jumpSlash(); // never stand waiting for a reload: foes walk up and hit
+    if (!pistolReady()) {
+      // A round is chambered and only the short shot cooldown is running: keep the live target
+      // covered (bounded) and fire the next round instead of starting a traversal move into it
+      // while the pistol is not ready (B2's piston caught the bot mid-approach). A true reload
+      // (no rounds left) does not wait: foes walk up and hit.
+      let waited = 0;
+      while (waited < 70 && !pistolReady() && p.charges.pistol > 0 && !target.dead && target.hp > 0 && p.grounded && !run().fade && !run().ui) { yield; waited++; }
+      if (!pistolReady()) return yield* jumpSlash();
+    }
     if (!(yield* preselect({ plan: [[0, 'fire:pistol:0']] }))) return false;
+    aimAt = body(target); hp0 = target.hp;
     if (target.dead || !(target.hp > 0) || !(p.charges.pistol > 0)) return false;
     aimAtPoint(aimAt);
     drv.press('fire');
@@ -587,18 +608,19 @@ function* botMain(ctx) {
     const room = run().roomId, cell = cellOf(p, w.level);
     const pen = (e) => banned.get(`${room}|${cell}|${e.tid}|${e.traj}`) || 0;
     const foeNear = (c, r) => {
-      if (!ctx.frameMode || (ctx.maxFrameK || 1) <= 1) return 0;
       const fx = c * T + T / 2, fy = r * T + T / 2;
       let n = 0;
-      for (const e of w.enemies) if (!e.dead && e.hp > 0 && Math.hypot(e.x + e.w / 2 - fx, e.y + e.h / 2 - fy) < 42) n++;
+      for (const e of w.enemies) if (!e.dead && e.hp > 0 && Math.hypot(e.x + e.w / 2 - fx, e.y + e.h / 2 - fy) < 64) n++;
       return n;
     };
     const cost = (e, k, c0, r0) => {
       let x = defaultCost(e, k, c0, r0);
       if (e.tid >= 0) x += 40 * (banned.get(`${room}|${c0},${r0}|${e.tid}|${e.traj}`) || 0);
-      // Frame-decided input lands up to one frame late; keep off cells next to live foes so an
-      // off-nominal landing is not right inside an enemy (NEW-gameplay-1).
-      if (e.ok === R.O_NODE) x += 6 * foeNear(e.c, e.r);
+      // Keep off node cells near live foes (64 px, weight 12) in every decide mode: a frame's
+      // late input must not land inside an enemy (NEW-gameplay-1), and in step-decided runs the
+      // wider margin routes the bot away from a charging Piston / hanging eye / spike overflow
+      // instead of stepping into them with no health left (row 192).
+      if (e.ok === R.O_NODE) x += 12 * foeNear(e.c, e.r);
       return x;
     };
     void pen;

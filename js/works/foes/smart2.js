@@ -26,12 +26,13 @@ import { fireHostile } from '../../entities/hostile.js';
 import { claimAttackToken, releaseAttackToken, leadTarget } from '../../entities/ai.js';
 import { FOES as RULES } from '../../chapter/enemies.js';
 import { EXTRA } from './extra.js';
+import { pistonRodParts, paintParts, PISTON_JET_LIFE } from '../../entities/live-parts.js';
 import { drawWave, gravityStep } from './smart.js';
 
 export const SMART2 = {
   eye: { range: 230, gaze: 0.75, lock: 0.28, rest: 0.55, cool: 1.5, firstCool: 1.8, turn: 2.6, lance: 430, fanN: 5, fanSpeed: 120, fanSpread: 0.2 },
   piston: {
-    upReach: 26, upMin: 14, upMax: 96, upWind: 0.42, upCool: 2.2, firstCool: 1.8, jetSpeed: 460, jetLife: 0.2, rec: 0.45,
+    upReach: 26, upMin: 14, upMax: 96, upWind: 0.42, upCool: 2.2, firstCool: 1.8, jetSpeed: 460, jetLife: PISTON_JET_LIFE, rec: 0.45,
     brakeAfter: 0.22, rewind: 0.3, waveSpeed: 125, waveLife: 0.45,
   },
   flayer: { near: 96, far: 200, wind: 0.55, n: 4, speed: 190, spread: 0.13, cool: 3.2, firstCool: 1.8, lead: 0.55, again: 72 },
@@ -246,15 +247,7 @@ function pistonFx(g, e) {
     const steamT = flashesReduced() ? 0 : Math.floor(e.smT * 20);
     for (let j = 0; j < 3; j++) g.fillRect(x - 6 + j * 5, y0 - 2 - ((steamT + j * 2) % 6), 2, 2);
   } else if (e.sm === 'upRec') {
-    const len = Math.round(e.jet && !e.jet.dead ? e.rodLen : e.rodLen * Math.max(0, 1 - (e.smT - K.jetLife) / 0.2));
-    if (len > 2) {
-      g.fillStyle = INK; g.fillRect(x - 2, y0 - len, 5, len);
-      g.fillStyle = '#b9c2c4'; g.fillRect(x - 1, y0 - len, 3, len);
-      g.fillStyle = MILK; g.fillRect(x - 1, y0 - len, 1, len);
-      g.fillStyle = INK; g.fillRect(x - 6, y0 - len - 5, 13, 6);
-      g.fillStyle = '#8492a1'; g.fillRect(x - 5, y0 - len - 4, 11, 4);
-      g.fillStyle = '#b9c2c4'; g.fillRect(x - 5, y0 - len - 4, 11, 1);
-    }
+    paintParts(g, pistonRodParts(e, { ink: INK, shaft: '#b9c2c4', milk: MILK, head: '#8492a1' }));
   } else if (e.state === 'windup') {
     // Chevrons on the floor: the line of the charge.
     const fy = Math.round(e.y + e.h - 3), fx = Math.round(e.x + e.w / 2 + e.dir * 22);
