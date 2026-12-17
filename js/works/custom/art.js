@@ -7,7 +7,7 @@
 // mid is the camera position with the view in the middle of the room. So every item sits exactly
 // where the room editor shows it while the camera is in the room's middle; depth 1 moves with the
 // room, 0 stays put on the screen (a moon), in between is far away, above 1 is close foreground.
-import { CUSTOM, spriteCanvas } from './custom.js';
+import { CUSTOM, spriteCanvas, FOE_GLYPH_POOL } from './custom.js';
 import { blinkOn } from '../../core/flash.js';
 import { drawSprite } from '../../core/art.js';
 import { effectCanvas, EFFECTS } from '../art/astra/library.js';
@@ -127,6 +127,56 @@ export function drawSky(g, sc) {
 // `cells` (a Set of "c,r") restricts painting to those tiles: the terrain
 // patch in look.js repaints only the dirty tiles of a plate copy, so blocks on
 // untouched tiles keep the copy's pixels and only dirty-tile blocks repaint.
+// A block drawing's frame index t seconds in, plus a phase offset (seconds) so neighbouring
+// tiles do not pulse in lockstep (ART-3 complete): its idle run when tagged, its own frame
+// times, looping like scenery. Pure, so tests pin it without a canvas.
+export function blockFrameIndex(sprite, t, phase = 0) {
+  const n = sprite && Array.isArray(sprite.frames) ? sprite.frames.length : 0;
+  if (n < 2) return 0;
+  return pickFrame(sprite, 'idle', Math.max(0, t) + Math.max(0, phase)).i;
+}
+// The phase for a tile: a fixed spread over one loop, from its coordinates alone, so the same
+// tile always sits at the same point of its loop and repaints never jump.
+const blockPhase = (c, r, sprite) => {
+  const frames = sprite && Array.isArray(sprite.frames) ? sprite.frames : [];
+  if (frames.length < 2) return 0;
+  // Spread over one loop (frame times when named, else fps) from the tile's coordinates alone.
+  const fps = Number(sprite.fps) > 0 ? Number(sprite.fps) : 6;
+  const total = frames.reduce((a, _, i) => a + (Number.isFinite(sprite.durations && sprite.durations[i]) ? Math.max(20, Math.min(5000, sprite.durations[i])) / 1000 : 1 / fps), 0);
+  return total > 0 ? (((c * 31 + r * 17) % 16) / 16) * total : 0;
+};
+
+// Animated blocks, drawn live over the baked terrain plate (ART-3 complete): paintBlocks bakes
+// frame 1 into the plate (right for still blocks and for the plate the editor/warm paths reuse);
+// a block whose drawing has more than one frame is redrawn here every frame at its current
+// frame, in world space (the caller's transform is the room's), culled to the view rect
+// {x,y} (480x270). The same live-state guards as paintBlocks decide whether a tile shows.
+// reduceMotion freezes every block on its baked frame (nothing drawn live).
+export function drawAnimatedBlocks(g, id, grid, t, view) {
+  const sc = sceneryOf(id);
+  if (!sc || !sc.tiles || !g || typeof g.drawImage !== 'function') return;
+  if (ENV_OPTS.reduceMotion) return;
+  const tt = Math.max(0, Number(t) || 0);
+  const vx = view && Number.isFinite(view.x) ? view.x : 0, vy = view && Number.isFinite(view.y) ? view.y : 0;
+  const c0 = Math.floor(vx / TILE) - 1, c1 = Math.floor((vx + VW) / TILE) + 1;
+  const r0 = Math.floor(vy / TILE) - 1, r1 = Math.floor((vy + VH) / TILE) + 1;
+  g.save();
+  g.imageSmoothingEnabled = false;
+  for (const [at, name] of Object.entries(sc.tiles)) {
+    const b = CUSTOM.blocks && Object.hasOwn(CUSTOM.blocks, name) ? CUSTOM.blocks[name] : null, a = b && artOf(b.art);
+    if (!a || a.frames.length < 2) continue; // still blocks: the baked frame already shows
+    const [c, r] = at.split(',').map(Number);
+    if (!(c >= c0 && c <= c1 && r >= r0 && r <= r1)) continue;
+    const glyph = grid && grid.glyph(c, r);
+    if (grid && (glyph !== b.base || ((b.base === 'X' || b.base === 'Y') && grid.kind(c, r) === 'air') || (b.base === '%' && grid.crumbleDown && grid.crumbleDown(c, r)) || (b.base === 'G' && grid.gateOpen && grid.gateOpen(c, r)))) continue;
+    const img = a.frames[blockFrameIndex(a.sprite, tt, blockPhase(c, r, a.sprite))] || a.frames[0];
+    if (!img) continue;
+    if (b.base !== '.') g.clearRect(c * TILE, r * TILE, TILE, TILE);
+    g.drawImage(img, c * TILE, r * TILE, TILE, TILE);
+  }
+  g.restore();
+}
+
 export function paintBlocks(canvas, id, grid, cells = null) {
   const sc = sceneryOf(id);
   if (!sc || !sc.tiles || !canvas || typeof canvas.getContext !== 'function') return canvas;
@@ -147,19 +197,35 @@ export function paintBlocks(canvas, id, grid, cells = null) {
   return canvas;
 }
 
+// Foe kinds drawn through drawCustomFoe/customFoeDef, never through the generic ART swap:
+// the shipped Works kinds plus every editor-made kind in the glyph pool (digits and the spare
+// letters, V1-ARTANIM-3 -- a `\d` regex missed wk_customC and friends).
+const FOE_RESKIN_KEYS = new Set([
+  'wk_salvager', 'wk_eye', 'wk_carrier', 'wk_piston', 'wk_tracker', 'wk_choir', 'wk_hanged',
+  'wk_flayer', 'wk_crier', 'wk_cantor', 'wk_veil', 'wk_hound', 'wk_mimic', 'wk_censer',
+  'wk_spindle', 'wk_reaver', 'wk_moth', 'wk_kiln', 'wk_lantern',
+  ...FOE_GLYPH_POOL.split('').map(g => `wk_custom${g}`),
+]);
+export const isFoeReskinKey = key => FOE_RESKIN_KEYS.has(key);
+
 // Game sprites the art editor redrew: { ART key: [canvas] } for the Works' frame swap. Every
 // frame of the drawing; a sprite with more frames than the drawing repeats the drawing's last.
-// The drawing's own fps and frame times ride beside the frames (ART-3, js/core/art.js frameOf),
-// so a redrawn hero pose or weapon plays at the speed its drawing says, not a caller's hardcoded
-// one. (Blocks are the one path that still shows frame 1 only: paintBlocks bakes a static plate;
-// the Art editor's Block section says so.)
+// Only a timing the artist actually named rides beside the frames (V1-ARTANIM-2): an explicit
+// fps and/or explicit frame times. A redraw copied from the game names neither, so it plays at
+// the game's speeds (frameOf falls back to its caller) instead of silently retiming to a
+// default 6. Animated blocks no longer freeze either: paintBlocks bakes frame 1 and
+// drawAnimatedBlocks redraws multi-frame blocks live over the plate.
 export function reskinFrames() {
   const out = {};
   for (const [key, name] of Object.entries(CUSTOM.reskins || {})) {
     const a = artOf(name);
-    if (a && !/^wk_(salvager|eye|carrier|piston|tracker|choir|hanged|flayer|crier|custom\d)$/.test(key)) {
+    if (a && !isFoeReskinKey(key)) {
       const fr = a.frames.slice();
-      fr.timing = { fps: a.fps, durations: a.sprite && Array.isArray(a.sprite.durations) ? a.sprite.durations.slice() : undefined };
+      const s = a.sprite || {};
+      const timing = {};
+      if (Number.isFinite(Number(s.fps)) && Number(s.fps) > 0) timing.fps = Number(s.fps);
+      if (Array.isArray(s.durations) && s.durations.some(d => Number.isFinite(d) && d > 0)) timing.durations = s.durations.slice();
+      if (timing.fps != null || timing.durations) fr.timing = timing;
       out[key] = fr;
     }
   }

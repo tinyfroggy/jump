@@ -17,7 +17,7 @@ import { drawHome, homeVisible } from '../ui/home.js';
 import { drawFps } from '../ui/fps.js';
 import { drawWorksWorld, drawWorksFront, drawWorksHud, worksHidePlayer } from '../works/view/render.js';
 import { drawWorksTitle } from '../works/view/title.js';
-import { worksLook, sceneFrame, drawSceneBack, sceneTerrain, drawSceneLight, drawSceneWorld, drawSceneFront, withSceneArt, drawLookHero, drawLookHeroDeath, drawLookTrail, heroOwnsBlade } from '../works/view/look.js';
+import { worksLook, sceneFrame, drawSceneBack, sceneTerrain, drawSceneBlocks, drawSceneLight, drawSceneWorld, drawSceneFront, withSceneArt, drawLookHero, drawLookHeroDeath, drawLookTrail, heroOwnsBlade } from '../works/view/look.js';
 
 const PAD_RETICLE = 40;
 
@@ -100,6 +100,7 @@ export function render(screen, world, input, menu) {
   g.translate(-cam.x, -cam.y);
   if (scene) {
     drawSliced(g, sceneTerrain(world.level, world, cam, scene, sf), 0, 0, cam.x, cam.y);
+    drawSceneBlocks(g, world, cam, scene, sf); // animated custom blocks live over the baked plate
     g.save();
     g.setTransform(1, 0, 0, 1, 0, 0);
     drawSceneLight(g, world, cam, scene, sf);
