@@ -64,7 +64,7 @@ const WIN_RE = new RegExp(String.raw`[A-Za-z]:[/\\]*Users[/\\]+${USER}`, 'iu');
 // separator form above already covers.
 const REL_RE = new RegExp(String.raw`(?<![\p{L}\p{M}\p{N}._~%+\-/\\])(?:home|Users)[/\\]+${USER}`, 'iu');
 
-const OTHER_BAD_RE = /(^|\/)dist\/|custom-data\.shipped\.json$|(^|\/)(BIT-TASKS|JUMP-CURRENT-STATE|MASTER-PLAN|M4)\.md$/i;
+const OTHER_BAD_RE = /(^|\/)dist\/|custom-data\.shipped\.json$|(^|\/)\.custom-data-renames\.json$|(^|\/)(BIT-TASKS|JUMP-CURRENT-STATE|MASTER-PLAN|M4)\.md$/i;
 const MEDIA_RE = /\.(png|gif|jpe?g|webp|avif|bmp|tiff?|mp3|wav|ogg|oga|opus|flac|m4a|log|mp4|webm|mov|avi|mkv)$/i;
 const ARCHIVE_RE = /\.(zip|7z|rar|tar|tgz|tbz2|txz|tar\.gz|tar\.bz2|tar\.xz)$/i;
 export function badAddedFile(file) {

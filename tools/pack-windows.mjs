@@ -135,6 +135,8 @@ function packDev(dir) {
   const into = join(dir, 'JUMP-dev');
   mkdirSync(into, { recursive: true });
   archiveInto(into, DEV_PATHS);
+  // The local rename history is per-copy and never shipped, even if it was force-added.
+  rmSync(join(into, 'js/works/.custom-data-renames.json'), { force: true });
   // lstat (never stat): a symlink in the tree is refused outright instead of
   // being followed — following it read and rewrote files outside the repo,
   // and a broken or looping link died with a mangled path (D5-1).
