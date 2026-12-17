@@ -35,8 +35,49 @@ const opt = name => { const i = process.argv.indexOf(name); return i > 0 ? proce
 // The optional origin/main fetch gets a shorter bound (R-DEVX-13): an unreachable origin must
 // not block the check, it warns and continues with the last fetched origin/main.
 const GIT_TIMEOUT_MS = 30000;
+// `git worktree add` checks out the whole tree; under heavy parallel load that took ~30 s
+// (R-DEVX-24), so it gets a wider finite bound and runs as an interruptible child (below).
+const WORKTREE_TIMEOUT_MS = 180000;
 const FETCH_TIMEOUT_MS = 15000;
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: GIT_TIMEOUT_MS, killSignal: 'SIGKILL' }).trim();
+// Worktree add/remove can be slow under load and operate on a directory we may have to remove
+// right after interrupting them; keep them on their own wider bound.
+const gitWorktree = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: WORKTREE_TIMEOUT_MS, killSignal: 'SIGKILL' }).trim();
+// Run `git worktree add` as an interruptible child (its own process group): a signal or a closed
+// output pipe during the checkout can kill git at once instead of waiting for the synchronous
+// checkout to finish, and a timeout can never leave the checkout running. Cleanup removes the
+// locked "initializing" admin dir a killed add leaves behind.
+let activeWorktreeAdd = null;
+function killProc(p, sig = 'SIGKILL') {
+  if (!p || p.exitCode !== null || p.pid == null) return;
+  try { process.kill(-p.pid, sig); } catch { try { p.kill(sig); } catch { /* already gone */ } }
+}
+function addWorktree(dir, sha) {
+  return new Promise((resolve, reject) => {
+    let c;
+    try {
+      c = spawn('git', ['worktree', 'add', '-q', '--detach', dir, sha], { detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: process.env });
+    } catch (e) { reject(e); return; }
+    activeWorktreeAdd = c;
+    let err = '', settled = false;
+    const finish = (ok, why) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (activeWorktreeAdd === c) activeWorktreeAdd = null;
+      if (ok) resolve();
+      else reject(new Error(why || err.trim().split('\n')[0] || 'git worktree add failed'));
+    };
+    const timer = setTimeout(() => {
+      killProc(c, 'SIGKILL');
+      finish(false, `git worktree add timed out after ${WORKTREE_TIMEOUT_MS / 1000} s`);
+    }, WORKTREE_TIMEOUT_MS);
+    c.stdout.resume();
+    c.stderr.on('data', d => err += d);
+    c.on('error', e => finish(false, e.message));
+    c.on('close', code => finish(code === 0, `git worktree add exited ${code}`));
+  });
+}
 // A bounded origin/main fetch (R-DEVX-13). Run git in its own process group so a timeout kills
 // the network helper too (git remote helpers otherwise survive a kill of their parent).
 let activeFetchGroup = null;
@@ -193,9 +234,18 @@ async function main() {
   const cleanup = () => {
     if (cleaned) return;
     cleaned = true;
-    try { git('worktree', 'remove', '--force', dir); } catch { rmSync(dir, { recursive: true, force: true }); try { git('worktree', 'prune'); } catch { /* already gone */ } }
+    // A worktree interrupted during `git worktree add` is locked ("initializing"); git refuses
+    // it with a single --force and `prune` also skips locked entries. Double --force unlocks and
+    // removes it; if that still fails, unlock, delete the checkout and prune expire-now.
+    const remove = () => gitWorktree('worktree', 'remove', '--force', '--force', dir);
+    try { remove(); return; } catch { /* locked or already gone */ }
+    try { gitWorktree('worktree', 'unlock', dir); } catch { /* already unlocked or gone */ }
+    try { remove(); return; } catch { /* fall back to deleting the checkout and pruning */ }
+    rmSync(dir, { recursive: true, force: true });
+    try { gitWorktree('worktree', 'prune', '--expire', 'now'); } catch { /* already gone */ }
   };
   const killChild = () => {
+    killProc(activeWorktreeAdd, 'SIGKILL');
     if (!child || child.exitCode !== null || child.pid == null) return;
     try { process.kill(-child.pid, 'SIGTERM'); } catch { try { child.kill('SIGTERM'); } catch { /* already gone */ } }
   };
@@ -224,7 +274,7 @@ async function main() {
   });
 
   try {
-    git('worktree', 'add', '-q', '--detach', dir, sha);
+    await addWorktree(dir, sha);
     const major = Number(process.versions.node.split('.')[0]);
     step('Node 22 or newer', major >= 22, `node ${process.versions.node}`);
 
