@@ -1282,10 +1282,10 @@ function renderGuide() {
   $('#levelGuideCount').textContent = `${p.done} of ${p.total}`;
   const nextEl = $('#levelGuideNext');
   if (nextEl) nextEl.textContent = p.next ? `Next: ${p.next.label} — click it below.` : 'All the must-do steps are done. Play it and make it yours!';
-  $('#levelGuide').replaceChildren(...steps.map(s => h('button', { 'data-noicon': '', class: `lg-step${s.done ? ' done' : ''}${s.optional ? ' opt' : ''}${p.next && p.next.id === s.id ? ' next' : ''}`, title: s.done ? `${s.label}: ${s.auto ? 'already fine (done for you)' : 'done'} — ${s.hint}` : s.hint,
+  $('#levelGuide').replaceChildren(...steps.map(s => h('button', { 'data-noicon': '', class: `lg-step${s.done ? ' done' : ''}${s.warn ? ' warn' : ''}${s.optional ? ' opt' : ''}${p.next && p.next.id === s.id ? ' next' : ''}`, title: s.done ? `${s.label}: ${s.auto ? 'already fine (done for you)' : 'done'} — ${s.hint}` : s.hint,
     onclick: () => guideFix(s) },
-    h('span', { class: 'lg-box', 'aria-hidden': 'true' }, s.done ? '✓' : ''),
-    h('span', { class: 'lg-text' }, s.label, s.optional ? h('span', { class: 'lg-opt' }, ' (if you like)') : '', s.auto && s.done ? h('span', { class: 'lg-opt' }, ' (already fine)') : '', !s.done && p.next && p.next.id === s.id ? h('span', { class: 'lg-hint' }, s.hint) : ''))));
+    h('span', { class: 'lg-box', 'aria-hidden': 'true' }, s.done ? '✓' : s.warn ? '⚠' : ''),
+    h('span', { class: 'lg-text' }, s.label, s.optional && !s.warn ? h('span', { class: 'lg-opt' }, ' (if you like)') : '', s.auto && s.done ? h('span', { class: 'lg-opt' }, ' (already fine)') : '', s.warn || (!s.done && p.next && p.next.id === s.id) ? h('span', { class: 'lg-hint' }, s.hint) : ''))));
 }
 const guideSoon = () => { if (!guideT) guideT = setTimeout(renderGuide, 250); };
 function guideFix(s) {

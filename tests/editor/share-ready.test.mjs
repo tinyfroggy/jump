@@ -221,6 +221,8 @@ test('share-ready: a beginner world (separate map + main-map room) passes author
   assert.equal(hasPocket(pitRows.map(l => l.join(''))), true, 'a deep fall with no climb back is a pocket');
   const wayBack = levelChecklist({ map: pitRows.map(l => l.join('')), doors: 1 }).find(s => s.id === 'way-back');
   assert.equal(wayBack.done, false, 'the checklist does not tick a pocket');
+  assert.equal(wayBack.warn, true, 'a pocket is a warning, not a quiet to-do');
+  assert.match(wayBack.label, /^Warning: a pit may have no way back/);
   assert.match(levelChecklist({ map: pitRows.map(l => l.join('')) }).find(s => s.id === 'door').hint, /unreachable/, 'a doorless room says plainly it is unreachable');
 
   const fixture = sandbox(data);
