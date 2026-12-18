@@ -3,7 +3,7 @@
 // tools/works/author-works.mjs: two rooms can have a door when their cell rectangles share a wall.
 
 import { remapRoomRefs } from '../shared/room-refs.js';
-import { normalizeDoor, checkDoor, CELL_W, CELL_H } from './door-drag.js';
+import { normalizeDoor, checkDoor, startAgain, CELL_W, CELL_H } from './door-drag.js';
 import { RECTS } from '../../js/works/world/layout.js';
 
 const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i);
@@ -94,6 +94,12 @@ export function shiftedRects(rects, x, y) {
   return rects.map(([rx, ry, w, h]) => [rx - x0 + x, ry - y0 + y, w, h]);
 }
 
+// The other rooms of `id`'s map that lie on any cell of `rects`.
+export function roomsUnder(data, shipped, id, rects) {
+  const rectsOf = i => (data.rooms[i] ? data.rooms[i].rects : shipped[i]) || [];
+  return sameWorldIds(data, shipped, id).filter(o => o !== id && rectsOf(o).some(r => rects.some(m => overlap(m, r))));
+}
+
 // Can room `id` (one of the editor's new rooms) go with its top-left corner at x, y? The spot may
 // overlap the room's own old place, never another room. Returns null when it can, else why not.
 export function whyNotHere(data, shipped, id, x, y) {
@@ -101,9 +107,7 @@ export function whyNotHere(data, shipped, id, x, y) {
   if (!room) return 'Only your new rooms can be moved: a shipped room keeps its place in the game.';
   const moved = shiftedRects(room.rects, x, y);
   if (moved.some(([rx, ry]) => rx < 0 || ry < 0)) return 'That spot is off the map.';
-  const rectsOf = i => (data.rooms[i] ? data.rooms[i].rects : shipped[i]) || [];
-  const ids = sameWorldIds(data, shipped, id);
-  const hit = ids.find(o => o !== id && rectsOf(o).some(r => moved.some(m => overlap(m, r))));
+  const [hit] = roomsUnder(data, shipped, id, moved);
   return hit ? `That spot overlaps ${hit}.` : null;
 }
 
@@ -205,10 +209,7 @@ export function moveRoom(data, shipped, id, x, y, opts = {}) {
     const wall = wallBetween(rectsOf(d[0]), rectsOf(d[1]));
     if (!wall) { dropped.push(other); return false; }
     if (JSON.stringify(wall) !== before.get(d)) {
-      const o = d[2] || {}, keep = {};
-      if (o.size) keep.size = o.size;
-      if (o.shutter) keep.shutter = o.shutter;
-      d[2] = keep;
+      d[2] = startAgain(d[2], wall.orient);
     }
     kept.push(other);
     return true;

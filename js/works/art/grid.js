@@ -236,7 +236,7 @@ export function richGrid(level, authoredOverride = null) {
     if (out(c, r)) return false;
     const i = r * cols + c;
     if (!(map[r][c] === 'G' || (level.kind && level.kind[i] === GATE_KIND))) return false;
-    if (level.gatesOpen !== undefined) return !!level.gatesOpen;
+    if (level.gatesOpen !== undefined) return !!level.gatesOpen && !(level.solid && level.solid[i] === 1); // a fight may shut only some
     return level.solid ? level.solid[i] !== 1 : false;
   };
   return {

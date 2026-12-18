@@ -92,6 +92,7 @@ function commitDraft() {
 function editFight(fn) {
   const f = foe();
   if (!f) return;
+  if (foeTier(f) !== 'boss') return; // V6-beginner-3: the game runs a fight plan only for a Boss (js/works/foes/roles.js) — never edit one in for a mini-boss or enemy
   if (!draft) draft = clone(workFight());
   fn(draft);
   markDirty();
@@ -158,14 +159,14 @@ function selectBoss(gl) {
   commitDraft();
   selGlyph = gl; selPhase = 0; previewPhase = 0;
   location.hash = gl ? `boss=${encodeURIComponent(gl)}` : '';
-  renderList(); renderSettings(); renderPhases(); renderPhasePick(); resetPreview();
+  renderList(); renderSettings(); renderPhases(); renderPhasePick(); renderPalette(); resetPreview();
 }
 
 // --- boss settings ------------------------------------------------------------------------------
 // Everywhere else that shows the name: the list, and the mini-boss line under Fight phases (V5-beginner-3).
 function showName() {
   renderList();
-  if (foe() && foeTier(foe()) === 'mini') renderPhases();
+  if (foe() && foeTier(foe()) === 'mini') { renderPhases(); renderPalette(); }
 }
 function renderSettings() {
   const box = $('#settings'), f = foe();
@@ -192,9 +193,9 @@ function renderSettings() {
       const saved = foeToSave(f, { ...normalizeFoe(f), tier: t, boss: t !== 'enemy' }); // hp untouched: above-cap health rides as hpDormant (V1-entities-2)
       data.foes[selGlyph] = saved;
       if (t === 'enemy') { draft = null; selGlyph = bossGlyphs()[0] || null; toast('Now a plain enemy: its fight plan is kept but unused (make it a Boss again any time to wake it). Find it in the Enemies editor.'); }
-      else if (t === 'mini') toast('Now a mini-boss: health bar' + (saved.fight ? ', fight plan kept but unused' : '') + '.');
+      else if (t === 'mini') toast('Now a mini-boss: health bar' + (saved.fight ? ', with its saved fight plan kept but unused — it will run if you make it a Boss again' : ', and no fight plan runs for a mini-boss') + '.');
       else toast('Now a boss' + (saved.fight ? ' — its kept fight plan is back.' : '. Add moves below the preview.'));
-      touched(); renderSettings(); renderPhases(); renderPhasePick();
+      touched(); renderSettings(); renderPhases(); renderPhasePick(); renderPalette();
     } },
     [['enemy', 'Enemy (no bar)'], ['mini', 'Mini-boss (bar + reward)'], ['boss', 'Boss (bar + fight)']].map(([v, l]) => h('option', { value: v, selected: tier === v ? '' : false }, l)));
   const rewardSel = tier === 'mini' ? h('select', { 'aria-label': 'Reward', onchange: () => { f.reward = rewardSel.value === 'vessel' ? 'vessel' : undefined; if (!f.reward) delete f.reward; touched(); } },
@@ -387,6 +388,24 @@ function moveIcon(id, w = 48, hh = 36) {
   return drawMoveIcon(cv, id);
 }
 function renderPalette() {
+  const f = foe();
+  const setPalTitle = t => { const el = $('#palTitle'); if (!el) return; const lbl = el.querySelector(':scope > .lbl'); if (lbl) lbl.textContent = t; else el.textContent = t; }; // the heading's icon sits beside its label span (icons.js decorate)
+  if (f && foeTier(f) !== 'boss') {
+    // V6-beginner-3: the game runs a fight plan only for a Boss (js/works/foes/roles.js), so a
+    // mini-boss (or plain enemy) is not offered move cards at all — offering them saved plans the
+    // game silently never ran. A plan already saved on it stays saved, dormant (ENT-2).
+    const kept = !!(f.fight || draft);
+    const what = foeTier(f) === 'mini' ? 'a mini-boss' : 'a plain enemy';
+    $('#palette').replaceChildren(h('div', { class: 'hint', style: 'grid-column:1/-1' },
+      `“${f.name || (foeTier(f) === 'mini' ? 'Mini-boss' : 'Enemy')}” is ${what}, and fight plans are for bosses — the game runs no fight plan for ${what}, so there are no moves to add here.${kept ? ' A fight plan is saved on it and kept unused; nothing is lost, and it will run if you make it a Boss.' : ''} Make it a Boss (Kind, left) to design a fight.`));
+    const palHint = $('#palHint');
+    if (palHint) palHint.textContent = 'Fight plans are for bosses. Make this one a Boss (Kind, left) to add moves here.';
+    setPalTitle('No moves to add — fight plans are for bosses');
+    return;
+  }
+  setPalTitle('Add a move — click one');
+  const palHint = $('#palHint');
+  if (palHint) palHint.textContent = 'Click a move to add it to the phase you have open (right side). Drag moves to put them in order, or use the up and down buttons.';
   $('#palette').replaceChildren(...BOSS_MOVE_IDS.map(id => {
     const spec = BOSS_MOVES[id];
     return h('button', { class: 'move-card', title: `Add “${spec.label}” to Phase ${selPhase + 1}`, onclick: () => addMove(id) },
@@ -395,6 +414,9 @@ function renderPalette() {
 }
 function addMove(id) {
   const f = foe(); if (!f) return toast('Make or pick a boss first.');
+  if (foeTier(f) !== 'boss') return toast(foeTier(f) === 'mini'
+    ? `“${f.name || 'Mini-boss'}” is a mini-boss, and the game runs no fight plan for a mini-boss. Make it a Boss (Kind, left) to use moves.`
+    : 'This is a plain enemy, and the game runs no fight plan for an enemy. Make it a Boss (Kind, left) to use moves.');
   const plan = cleanFight(workFight());
   if ((plan.phases[selPhase].moves || []).length >= BOSS_FIGHT_LIMITS.maxMoves) return toast(`Phase ${selPhase + 1} already has ${BOSS_FIGHT_LIMITS.maxMoves} moves (the most allowed).`);
   editFight(d => { d.phases[selPhase].moves.push(makeMove(id)); });
@@ -406,10 +428,11 @@ function renderPhases() {
   $('#addPhase').disabled = !f || foeTier(f) !== 'boss' || workFight().phases.length >= BOSS_FIGHT_LIMITS.maxPhases;
   if (!f) { box.replaceChildren(h('div', { class: 'hint' }, 'Pick a boss on the left.')); return; }
   if (foeTier(f) !== 'boss') {
+    const kept = !!(f.fight || draft);
     box.replaceChildren(h('div', { class: 'hint' },
       foeTier(f) === 'mini'
-        ? `“${f.name || 'Mini-boss'}” is a mini-boss: it gets the health bar${f.reward === 'vessel' ? ' and keeps a heart piece' : ''}, but no fight plan runs.${f.fight ? ' It has a kept fight plan from when it was a boss — make it a Boss (Kind, left) to use it again.' : ' Make it a Boss to design a fight.'}`
-        : 'This is a plain enemy now; its fight plan is kept but unused. Make it a Boss to design a fight.'));
+        ? `“${f.name || 'Mini-boss'}” is a mini-boss: it gets the health bar${f.reward === 'vessel' ? ' and keeps a heart piece' : ''}, but no fight plan runs for a mini-boss.${kept ? ' A fight plan is saved on it and kept unused — nothing is lost, and it will run if you make it a Boss (Kind, left).' : ' Fight plans are for bosses: make it a Boss (Kind, left) to design a fight.'}`
+        : `This is a plain enemy now, and no fight plan runs for a plain enemy.${kept ? ' A fight plan is saved on it and kept unused — nothing is lost, and it will run if you make it a Boss (Kind, left).' : ' Fight plans are for bosses: make it a Boss (Kind, left) to design a fight.'}`));
     return;
   }
   const plan = workFight();
@@ -477,7 +500,7 @@ function moveRow(plan, pi, j, mv) {
 function renderPhasePick() {
   const f = foe(), plan = f ? sanitizeFight(workFight()) : null;
   const box = $('#phasePick');
-  if (!f || !plan) { box.replaceChildren(); return; }
+  if (!f || !plan || foeTier(f) !== 'boss') { box.replaceChildren(); return; } // V6-beginner-3: no Phase buttons for a mini-boss — it has no running phases
   previewPhase = Math.min(previewPhase, plan.phases.length - 1);
   box.replaceChildren(...plan.phases.map((p, i) =>
     h('button', { class: i === previewPhase ? 'on' : '', onclick: () => { previewPhase = i; selPhase = i; renderPhasePick(); renderPhases(); renderPalette(); resetPreview(); } }, `Phase ${i + 1}`)));
@@ -716,7 +739,7 @@ function help() {
   const rows = [
     ['New boss', 'from a drawing you made in the Art editor (its number shows on the card)'],
     ['Preview', 'the boss runs its fight against a still hero — Phase buttons jump to a phase'],
-    ['Add a move', 'click a move card under the preview; it goes into the open phase'],
+    ['Add a move', 'click a move card under the preview; it goes into the open phase (Bosses only — a mini-boss runs no fight plan)'],
     ['Drag a move', 'reorder it (or use Earlier / Later)'],
     ['Phase %', 'when the boss’s health falls to this, that phase’s moves take over'],
     ['Place it', 'in the Room editor, paint the boss’s number where it should fight'],
@@ -777,6 +800,7 @@ async function boot() {
   $('#restartBtn').onclick = () => resetPreview();
   $('#addPhase').onclick = () => {
     if (!foe()) return toast('Make or pick a boss first.');
+    if (foeTier(foe()) !== 'boss') return toast('Fight plans are for bosses: make this one a Boss (Kind, left) before adding a phase.');
     const plan = workFight();
     if (plan.phases.length >= BOSS_FIGHT_LIMITS.maxPhases) return;
     const last = plan.phases[plan.phases.length - 1].from;
