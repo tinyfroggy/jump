@@ -5,7 +5,7 @@
 // while typing or with a dialog open.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPlayUrl, grantParam, GRANT_CHOICES, isDoubleEsc, shouldHotReload, ESC_WINDOW_MS } from '../../editor/rooms/play-inside.js';
+import { buildPlayUrl, grantParam, GRANT_CHOICES, isDoubleEsc, shouldHotReload, ESC_WINDOW_MS, isPlayingSignal, PLAYING_WAIT_MS } from '../../editor/rooms/play-inside.js';
 
 const paramsOf = url => new URL(url, 'http://127.0.0.1:8080/editor/rooms/').searchParams;
 
@@ -45,6 +45,14 @@ test('play-inside: two quick Esc presses close the panel, one Esc (or a slow sec
   assert.equal(isDoubleEsc(1000, 1000 + ESC_WINDOW_MS), true, 'still inside the window');
   assert.equal(isDoubleEsc(1000, 1000 + ESC_WINDOW_MS + 1), false, 'too slow: just pausing again');
   assert.equal(isDoubleEsc(5000, 1000), false, 'clock went backwards');
+});
+
+test('V2-beginner-1/9: only the game first-frame signal counts as played', () => {
+  assert.equal(isPlayingSignal({ jump: 'playing', room: 'A9' }), true);
+  assert.equal(isPlayingSignal({ jump: 'back-to-editing' }), false);
+  assert.equal(isPlayingSignal(null), false);
+  assert.equal(isPlayingSignal('playing'), false);
+  assert.ok(PLAYING_WAIT_MS >= 10000, 'slow boots get an honest wait before the took-too-long text');
 });
 
 test('play-inside: a hot reload fires only while open, not typing, and no dialog is open', () => {
