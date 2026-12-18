@@ -456,7 +456,7 @@ test('tools QA5: door audit bypass-checks gates beyond 4 tiles from the doorway 
 // NEW-flaky-1: the dev server tests run in parallel with the rest of the suite (and other
 // work on the machine); a starved child server can take well over the old fixed 5 s before it
 // answers a request. Keep finite timeouts, but generous enough for CPU contention.
-const HTTP_TIMEOUT_MS = 30000;
+const HTTP_TIMEOUT_MS = 180000;
 const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = request({ host: '127.0.0.1', port, path, method, headers }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, headers: r.headers, body: t }));

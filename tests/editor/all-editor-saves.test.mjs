@@ -270,8 +270,8 @@ const ACTIONS = {
 
 // R-ART-10: tests spawn tools/serve.mjs alongside the whole suite and other jobs; a starved
 // child can take well over 8 s to answer its first ping. Keep finite but load-tolerant limits:
-// 400 readiness polls (40 s+) and a 30 s per-request timeout.
-const HTTP_TIMEOUT_MS = 30000;
+// 3000 readiness polls (5 min+) and a 180 s per-request timeout.
+const HTTP_TIMEOUT_MS = 180000;
 const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = httpRequest({ host: '127.0.0.1', port, path, method, headers }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t }));
@@ -467,7 +467,7 @@ test('all editor test fixtures drive the real save paths and pass the real map a
     cpSync(join(ROOT, 'js'), join(checkDir, 'js'), { recursive: true });
     cpSync(join(ROOT, 'tools'), join(checkDir, 'tools'), { recursive: true });
     writeFileSync(join(checkDir, 'js/works/custom-data.js'), dataFile(combined));
-    const r = spawnSync(process.execPath, ['tools/works/author-works.mjs', '--check'], { cwd: checkDir, encoding: 'utf8', timeout: 60000 });
+    const r = spawnSync(process.execPath, ['tools/works/author-works.mjs', '--check'], { cwd: checkDir, encoding: 'utf8', timeout: 240000 });
     assert.equal(r.status, 0, `combined fixture passes author-works: ${r.stderr || r.stdout}`);
   } finally {
     rmSync(checkDir, { recursive: true, force: true });

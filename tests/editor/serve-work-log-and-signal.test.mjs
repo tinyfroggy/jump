@@ -17,7 +17,7 @@ import { createGens, gensJson } from '../../tools/works/name-gens.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const LOG = '.custom-data-renames.json';
-const HTTP_TIMEOUT_MS = 60000; // finite and load-tolerant (R-ART-10 guard)
+const HTTP_TIMEOUT_MS = 180000; // finite and load-tolerant (R-ART-10 guard)
 const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = httpRequest({ host: '127.0.0.1', port, path, method, headers }, r => {
     let t = ''; r.on('data', d => { t += d; }); r.on('end', () => res({ status: r.statusCode, body: t }));

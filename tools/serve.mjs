@@ -171,6 +171,21 @@ async function putFileAtomic(file, text) {
 let authorSandboxDir = null;
 let authorSandboxReady = null;
 let authorSandboxStamp = null;
+// An atomic save (ours, or tools/works/merge-editor-data.mjs running beside the server) keeps a
+// short-lived `.tmp` file next to its target until the rename. A tree copy that lists it and then
+// finds it gone fails with ENOENT, so the copy and the change stamp leave `.tmp` files out. The
+// copy is its own walk, not cp's `filter` option: a filter takes cp off its native path and made
+// this copy many times slower, up to seconds on a busy machine.
+const isTmp = name => name.endsWith('.tmp');
+async function copyTree(from, to) {
+  await mkdir(to, { recursive: true });
+  const entries = (await readdir(from, { withFileTypes: true })).filter(e => !isTmp(e.name));
+  await Promise.all(entries.map(e => {
+    const src = join(from, e.name), dst = join(to, e.name);
+    if (e.isDirectory()) return copyTree(src, dst);
+    return e.isFile() ? copyFile(src, dst) : cp(src, dst, { recursive: true });
+  }));
+}
 const STAMP_SKIP = new Set(['js/works/custom-data.js', 'js/works/room-maps.js']);
 async function sourceStamp() {
   const parts = [];
@@ -181,7 +196,7 @@ async function sourceStamp() {
     for (const ent of entries) {
       const r = `${rel}/${ent.name}`;
       if (ent.isDirectory()) { await walk(r); continue; }
-      if (STAMP_SKIP.has(r) || /^js\/works\/\.custom-data/.test(r)) continue;
+      if (STAMP_SKIP.has(r) || /^js\/works\/\.custom-data/.test(r) || isTmp(r)) continue;
       try { const st = await lstat(join(ROOT, r)); parts.push(`${r}\0${st.size}\0${st.mtimeMs}`); } catch { parts.push(`${r}\0gone`); }
     }
   };
@@ -217,8 +232,8 @@ function authorSandbox(stamp) {
       const dir = await mkdtemp(join(tmpdir(), 'jump-custom-'));
       authorSandboxDir = dir;
       try {
-        await cp(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
-        await cp(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
+        await copyTree(join(ROOT, 'js'), join(dir, 'js'));
+        await copyTree(join(ROOT, 'tools'), join(dir, 'tools'));
         return dir;
       } catch (e) {
         rmSync(dir, { recursive: true, force: true });
@@ -231,18 +246,24 @@ function authorSandbox(stamp) {
   }
   return authorSandboxReady;
 }
+// The map builder is only stopped when it hangs: on a busy computer one run can take over a
+// minute. The reason goes to the editor, which otherwise gets a refusal with nothing in it.
+const AUTHOR_TIMEOUT_MS = 150000;
 async function authorInCopy(text, check) {
   const dir = await authorSandbox(await sourceStamp());
   await writeFile(join(dir, 'js/works/custom-data.js'), text);
   const r = await new Promise(done => {
     const c = execFile(process.execPath, ['tools/works/author-works.mjs', ...(check ? ['--check'] : [])],
-      { cwd: dir, timeout: 60000 }, (err, stdout, stderr) => {
+      { cwd: dir, timeout: AUTHOR_TIMEOUT_MS }, (err, stdout, stderr) => {
         authorChildren.delete(c);
+        const errors = cleanLines(stderr);
+        // The time limit ends it with SIGTERM; our own cleanup uses SIGKILL.
+        if (err?.killed && err.signal === 'SIGTERM') errors.push(`The map builder was stopped after ${AUTHOR_TIMEOUT_MS / 1000} s without finishing (is the computer very busy?). Nothing was saved: try again.`);
         // Quality warnings ride stdout as `warning: …` lines (LEAD-2): the build
         // succeeded, and the editors/save response show them — never a refusal.
         const outLines = String(stdout).split('\n');
         const warnings = outLines.filter(l => l.startsWith('warning: ')).map(l => l.slice('warning: '.length));
-        done({ ok: !err, out: outLines.filter(l => !l.startsWith('warning: ')).join('\n'), errors: cleanLines(stderr), ...(warnings.length ? { warnings } : {}) });
+        done({ ok: !err, out: outLines.filter(l => !l.startsWith('warning: ')).join('\n'), errors, ...(warnings.length ? { warnings } : {}) });
       });
     authorChildren.add(c);
   });
@@ -547,6 +568,9 @@ async function repairPairIfNeeded() {
     return;
   }
   for (const w of r.warnings || []) console.error(w);
+  // Data without a stamp (a checkout, a tool) beside maps that already are what it generates
+  // is not a half-finished save: rewriting two tracked files for that would only dirty them.
+  if (!dg && stampPair(r.maps, mg) === mapsText.replace(/\r\n/g, '\n')) return;
   try {
     if (!dg) await putFileAtomic(CUSTOM_FILE, stampPair(dataText, gen));
     await putFileAtomic(MAPS_FILE, stampPair(r.maps, gen));

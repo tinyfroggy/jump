@@ -29,7 +29,7 @@ const borderedMap = () => {
   for (let r = 0; r < 17; r++) { rows[r][0] = '#'; rows[r][29] = '#'; }
   return rows.map(r => r.join(''));
 };
-const HTTP_TIMEOUT_MS = 30000;
+const HTTP_TIMEOUT_MS = 180000;
 const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = httpRequest({ host: '127.0.0.1', port, path, method, headers }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t }));

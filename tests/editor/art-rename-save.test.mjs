@@ -26,8 +26,8 @@ const borderedMap = () => {
   return rows.map(r => r.join(''));
 };
 // R-ART-10: the sandbox server shares the machine with the whole suite; keep finite but
-// load-tolerant limits (400 readiness polls, 30 s per request).
-const HTTP_TIMEOUT_MS = 30000;
+// load-tolerant limits (3000 readiness polls, 180 s per request).
+const HTTP_TIMEOUT_MS = 180000;
 const httpReq = (port, path, { timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = httpRequest({ host: '127.0.0.1', port, path }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t }));

@@ -1,7 +1,8 @@
 // R-ART-10: editor tests start child dev servers (and tools/check.mjs) in parallel with the rest
 // of the suite and other jobs. A fixed ~8 s (80 x 100 ms) readiness loop or a 5 s HTTP timeout
-// flaked once under load, so every such test must keep a finite but load-tolerant budget: at
-// least 400 readiness polls and a 30 s request timeout. This guard catches the old pattern in any
+// flaked once under load, and so did 400 polls with a 30 s request timeout on a machine running
+// several suites. So every such test must keep a finite but load-tolerant budget: at least 3000
+// readiness polls and a 180 s request timeout. This guard catches the old pattern in any
 // test file, including new ones.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,8 +13,9 @@ import { scanJs } from '../support/js-scan.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const SERVE_KIT = join(ROOT, 'tests/support/serve-kit.mjs');
-const MIN_READY_TRIES = 400;
-const MIN_REQUEST_TIMEOUT_MS = 30000;
+const MIN_READY_TRIES = 3000;
+const MIN_REQUEST_TIMEOUT_MS = 180000;
+const MAX_PING_TIMEOUT_MS = 30000;
 // Deliberate listen-failure tests keep their direct spawns: a port held open (EADDRINUSE) and
 // an invalid PORT. Every other test starts the server through tests/support/serve-kit.mjs.
 const DIRECT_SERVE_ALLOWED = new Map([
@@ -114,7 +116,7 @@ test('R-ART-10: every dev-server test has load-tolerant, finite readiness and re
   }
   if (!/\.setTimeout\(/.test(kit)) problems.push('tests/support/serve-kit.mjs: ping requests have no finite timeout');
   const ping = /const PING_TIMEOUT_MS = (\d+);/.exec(kit);
-  if (!ping || !(Number(ping[1]) > 0 && Number(ping[1]) <= MIN_REQUEST_TIMEOUT_MS)) {
+  if (!ping || !(Number(ping[1]) > 0 && Number(ping[1]) <= MAX_PING_TIMEOUT_MS)) {
     problems.push(`tests/support/serve-kit.mjs: PING_TIMEOUT_MS must be a finite limit (got ${ping ? ping[1] : 'none'})`);
   }
   const attempts = /const MAX_ATTEMPTS = (\d+);/.exec(kit);

@@ -17,8 +17,8 @@ const run = (script, args = [], opts = {}) => spawnSync(process.execPath, [scrip
   { cwd: ROOT, encoding: 'utf8', timeout: 30000, ...opts });
 
 // --- D7-1: dev server JUMP_WORK backups -------------------------------------
-// R-ART-10: finite, load-tolerant dev-server waits (30 s requests, 400 readiness polls).
-const HTTP_TIMEOUT_MS = 30000;
+// R-ART-10: finite, load-tolerant dev-server waits (180 s requests, 3000 readiness polls).
+const HTTP_TIMEOUT_MS = 180000;
 const httpReq = (port, timeoutMs = HTTP_TIMEOUT_MS) => new Promise((res, rej) => {
   const q = request({ host: '127.0.0.1', port, path: '/__dev/ping', method: 'GET' }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res(r.statusCode));

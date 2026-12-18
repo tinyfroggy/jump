@@ -14,14 +14,14 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const clone = o => JSON.parse(JSON.stringify(o));
 const parseData = text => JSON.parse(text.slice(text.indexOf('{', text.indexOf('export default')), text.lastIndexOf('}') + 1));
 
-// R-ART-10: finite, load-tolerant dev-server waits (30 s requests, 400 readiness polls).
+// R-ART-10: finite, load-tolerant dev-server waits (180 s requests, 3000 readiness polls).
 // R-ART-obs6 / R-DEVX-24: the server serializes saves in one queue, so a request can wait for
 // every save ahead of it. A fixed per-request wall-clock timer charged that queue wait to the
 // waiting request and timed out under host load even though the server was still answering the
 // earlier saves. The timeout now means "no response from the server for timeoutMs": any
 // completed response is progress for every waiting request. When the event loop itself was
 // starved, the verdict is deferred one poll turn so an already-arrived response wins.
-const HTTP_TIMEOUT_MS = 30000;
+const HTTP_TIMEOUT_MS = 180000;
 let lastActivity = Date.now();
 const noteActivity = () => { lastActivity = Date.now(); };
 const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {

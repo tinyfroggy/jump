@@ -146,8 +146,11 @@ if (args.includes('--dry-run')) {
 const validateInCopy = text => {
   const dir = mkdtempSync(join(tmpdir(), 'jump-merge-'));
   try {
-    cpSync(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
-    cpSync(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
+    // A dev server saving beside this merge keeps a short-lived `.tmp` file in js/works; copying
+    // one that is renamed away mid-copy would fail the merge with ENOENT.
+    const notTmp = path => !path.endsWith('.tmp');
+    cpSync(join(ROOT, 'js'), join(dir, 'js'), { recursive: true, filter: notTmp });
+    cpSync(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true, filter: notTmp });
     writeFileSync(join(dir, 'js/works/custom-data.js'), text);
     // --strict: quality warnings (unsealed gates, boxed foes, over-cap health…) are
     // refusals on this sharing path, with the plain messages on stderr (LEAD-2).
