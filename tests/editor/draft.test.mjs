@@ -175,3 +175,68 @@ test('V4-PER-1: markSavedTo falls back to the sent snapshot when no adopted sect
   store.markSavedTo(null, sent);
   assert.equal(store.savedSnapshot, sent);
 });
+
+// V5-persistence-5: a save lands after the tab is closed. The draft was keyed to the data
+// loaded before that save, so the next boot threw it away with the edit typed after the send.
+const foesNamed = name => ({ foes: { 1: { name } } });
+// One page load: the draft store of an editor, with what it loaded from the game.
+const page = (storage, saved) => {
+  const store = createDraftStore('k', { storage, sections: ['foes'] });
+  store.init(saved);
+  const write = data => store.flush(() => ({ savedSnapshot: store.savedSnapshot, sections: { foes: data.foes } }));
+  return { store, write };
+};
+const reopened = (storage, saved) => page(storage, saved).store.adopt()?.sections.foes[1].name ?? null;
+
+test('V5-persistence-5: an edit typed while a save is on its way survives closing the tab', () => {
+  for (const [landed, how] of [['sent', 'the save landed'], ['loaded', 'the save never arrived']]) {
+    const storage = memStorage();
+    const first = page(storage, foesNamed('loaded'));
+    first.store.beginSave(foesNamed('sent'));
+    first.write(foesNamed('typed after'));
+    assert.equal(reopened(storage, foesNamed(landed)), 'typed after', how);
+  }
+  const storage = memStorage();
+  const first = page(storage, foesNamed('loaded'));
+  first.store.beginSave(foesNamed('sent'));
+  first.write(foesNamed('typed after'));
+  assert.equal(reopened(storage, foesNamed('someone else')), null, 'other saved data still wins');
+});
+
+test('V5-persistence-5: with a second save queued, the draft matches whichever of them landed', () => {
+  for (const landed of ['loaded', 'first', 'second']) {
+    const storage = memStorage();
+    const one = page(storage, foesNamed('loaded'));
+    one.store.beginSave(foesNamed('first'));
+    one.store.beginSave(foesNamed('second'));
+    one.write(foesNamed('third'));
+    assert.equal(reopened(storage, foesNamed(landed)), 'third', landed);
+  }
+});
+
+test('V5-persistence-5: a draft from before the send is not brought back over what was saved', () => {
+  const storage = memStorage();
+  const one = page(storage, foesNamed('loaded'));
+  one.write(foesNamed('older'));
+  one.store.beginSave(foesNamed('sent'));
+  assert.equal(reopened(storage, foesNamed('sent')), null);
+});
+
+test('V5-persistence-5: an answered save is no longer counted as on its way', () => {
+  const storage = memStorage();
+  const one = page(storage, foesNamed('loaded'));
+  const sent = one.store.beginSave(foesNamed('first'));
+  one.store.markSavedTo(foesNamed('first'), sent);
+  one.write(foesNamed('later'));
+  assert.equal(JSON.parse(storage.getItem('k')).sentMarks, undefined);
+});
+
+test('V5-persistence-5: the answer to one of two equal saves does not forget a third still on its way', () => {
+  const storage = memStorage();
+  const one = page(storage, foesNamed('loaded'));
+  const same = [one.store.beginSave(foesNamed('first')), one.store.beginSave(foesNamed('first'))];
+  one.store.beginSave(foesNamed('second'));
+  for (const sent of same) one.store.markSavedTo(foesNamed('first'), sent);
+  one.write(foesNamed('third'));
+  assert.equal(reopened(storage, foesNamed('second')), 'third');
+});

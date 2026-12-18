@@ -8,6 +8,7 @@ import { ROOMS } from '../../js/works/rooms.js';
 import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY, BLOCK_BASES, keepInView, autoSaver, isPlayKey, isTyping, openPlay, rememberRoom, lastRoom } from '../shared/common.js';
 import { roomSaver, saveRoomsEditor, saveCutPiece, planWorkAddition, saveWorkAddition } from '../shared/save-paths.js';
 import { conflictText } from '../shared/save-merge.js';
+import { createSentMarks } from '../shared/draft.js';
 import { worldFromGame, finishCheck } from '../../js/works/world/progress.js';
 import { intakeLights, paintIntakeLight, paintEdgeShadows } from '../../js/works/art/astra/lighting.js';
 import { EFFECTS, effectCanvas } from '../../js/works/art/astra/library.js';
@@ -43,7 +44,7 @@ import { TOOL_KEYS, resolveTilesKey, advertisedBrushKey } from '../shared/shortc
 import { confirmAction, promptAction } from '../shared/confirm-dialog.js'; // shared custom dialogs (V2-coverage-4)
 import { rememberRecent } from '../shared/recent.js';
 import { maybeStartTour, startTour } from './tour.js';
-import { downloadShareFile, parseShareFile, roomReplacementErrors, shareProblems, shareRefusal } from '../shared/share.js';
+import { downloadShareFile, parseShareFile, roomReplacementErrors, shareProblems, shareRefusal, unfinishedNote } from '../shared/share.js';
 import { initPlayData, drawPlayData, togglePlayData, mapTintForRoom, refreshPlayData } from './play-data.js';
 import { levelChecklist, checklistProgress } from './level-checklist.js';
 import { GAME_BOSSES, GAME_BOSS_INFO, bossLabel, bossRoomAdvice, GAME_TRAPS, TRAP_KINDS, trapTemplate, SHIPPED_TRAPS, NEW_ROOM_PIECES, PIECE_CHOICES, PIECE_SETTING, syncPieceParams } from '../shared/game-things.js';
@@ -443,12 +444,13 @@ function setDirty(v) {
 // draft was taken against (draftAdoptable in undo-logic.js); any save drops it.
 const DRAFT_KEY = 'jump-editor:room-draft:rooms';
 let draftT = 0, draftFailNoted = false;
+const roomSaves = createSentMarks(); // saves on their way (V5-persistence-5)
 function writeDraft() {
   draftT = 0;
   if (!dirty || !cur) return;
   try {
     const payload = {
-      v: 1, savedSnapshot, ts: Date.now(), curId: cur.id, mode,
+      v: 1, savedSnapshot, ...roomSaves.marks(), ts: Date.now(), curId: cur.id, mode,
       sections: clonePart({ rooms: data.rooms, overrides: data.overrides, doors: data.doors, scenery: data.scenery }),
       stacks: roomHist.exportStacks(50),
     };
@@ -2175,6 +2177,7 @@ async function save(isAuto) {
   $('#msg').textContent = isAuto ? 'Auto-saving…' : 'Saving…';
   const sections = mine();
   const sentSnapshot = roomSnapshot(); // what this save actually contains; edits during the request stay unsaved
+  const sentMark = roomSaves.sent(sentSnapshot);
   saveCalls++;
   let r;
   try { r = await saveRoomsEditor(saver); } finally { saveCalls--; }
@@ -2186,6 +2189,7 @@ async function save(isAuto) {
   if (r.ok) {
     if (r.conflictText) toast(r.conflictText, 9000);
     savedSnapshot = sentSnapshot;
+    roomSaves.landed(sentMark);
     setDirty(true); // now compares the current content with the snapshot that was just saved
     // While the play panel is open the editor must stay put (undo history, view, the game):
     // no page reload, and the game reloads at the same room instead (hot reload, debounced).
@@ -2242,7 +2246,7 @@ async function importJson() {
   // The shipped rooms are known here, so doors/overrides/art layers naming rooms that are
   // neither shipped nor in the file are refused at this gate — before Replace can swap any
   // in-memory rooms (E3-11).
-  const parsed = parseShareFile(text, { shippedRooms: shippedIds(), knownRooms: allIds(), knownSprites: Object.keys(data.sprites || {}), knownBlocks: Object.keys(data.blocks || {}), knownFoes: Object.keys(data.foes || {}), knownWorldStarts: Object.values(data.rooms || {}).filter(r => r && r.start === true && typeof r.world === 'string' && r.world !== 'main').map(r => r.world) });
+  const parsed = parseShareFile(text, { importing: true, shippedRooms: shippedIds(), knownRooms: allIds(), knownSprites: Object.keys(data.sprites || {}), knownBlocks: Object.keys(data.blocks || {}), knownFoes: Object.keys(data.foes || {}), knownWorldStarts: Object.values(data.rooms || {}).filter(r => r && r.start === true && typeof r.world === 'string' && r.world !== 'main').map(r => r.world) });
   if (!parsed.ok) return toast(parsed.errors.join('\n'), 6000);
   const d = parsed.data;
   const dlg = $('#dlg'), close = () => dlg.close();
@@ -2251,8 +2255,10 @@ async function importJson() {
   // the preview says so now and Replace is not offered, instead of leaving an unsaveable
   // state (or your enemy under their tile) after the swap.
   const replaceErrs = roomReplacementErrors(data, d, { shippedRooms: shippedIds() });
+  const unfinished = unfinishedNote(parsed.warnings);
   dlg.replaceChildren(h('h3', { 'data-icon': 'upload' }, 'Import editor work'),
     h('p', { class: 'hint', style: 'max-width:520px' }, `In the file: ${n('rooms')} new rooms, ${n('overrides')} changed rooms, ${(d.doors || []).length} doors, ${n('sprites')} drawings, ${n('foes')} enemies, ${n('blocks')} blocks, art layers in ${n('scenery')} rooms.`),
+    ...(unfinished ? [h('p', { class: 'msg', style: 'max-width:520px' }, h('span', { class: 'warn' }, unfinished))] : []),
     ...(replaceErrs.length ? [h('p', { class: 'err', style: 'max-width:520px' }, `Replace is not available for this file yet:\n${replaceErrs.join('\n')}`)] : []),
     h('div', { class: 'list' },
       h('button', { class: 'primary', 'data-icon': 'plus', onclick: () => { close(); addWork(d); } }, 'Add it to my work (a friend\'s my-work.json or export): nothing of mine is lost'),

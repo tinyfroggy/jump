@@ -22,7 +22,8 @@ When adding a new enemy `<stem>` with kind `wk_<stem>` and room glyph `<ch>` (pi
    - Add its contact-damage rule to `extraHurts(e)` in `js/works/foes/extra.js`.
 
 3. **Room glyph & editor registration**:
-   - `js/works/foes/roles.js`: add `<ch>: 'wk_<stem>'` to `FOE_OF`, add `'wk_<stem>'` to `EXTRA_KINDS` (and `<ch>` to `AIR_FOES` + `AIR_CENTRED` if aerial).
+   - `js/works/foes/glyphs.js`: add `<ch>: 'wk_<stem>'` to `FOE_OF` (and `<ch>` to `AIR_FOES` + `AIR_CENTRED` if aerial).
+   - `js/works/foes/roles.js`: add `'wk_<stem>'` to `EXTRA_KINDS`.
    - `js/sprites/works.js`: add compact fallback/editor icon `window.SPRITES.wk_<stem>`.
    - `editor/shared/common.js`: add `wk_<stem>: '<Display Name>'` to `FOE_KINDS` and `<ch>: { name, group: 'foe', sprite: 'wk_<stem>', color, air? }` to `GLYPHS`.
    - `tools/works/custom-apply.mjs`: append `<ch>` to `BASE_GLYPHS` and add `<ch>: [w, h]` to `GROUND_BODIES` (or `AIR_BODIES`).
