@@ -621,10 +621,15 @@ function captionFreePieces(region, occupied) {
 // caller's units (default half the base size): a caption that only fits below it — a sliver
 // of visible frame — is omitted (null) instead of drawn unreadably small (V8-BG-2).
 // Candidates (the preferred spot, the frame's other corners at full fit, and the text
-// refitted into each free piece left by the occupied boxes) are ranked by distance from the
-// preferred point, so a blocked ghost label steps just past the label in its way instead
-// of flying to a far canvas corner (V8-BG-1); ties prefer the larger font. The first clear
-// candidate wins; free-piece candidates are clear by construction.
+// refitted into each free piece left by the occupied boxes) are ranked by the distance from
+// the preferred point to the box, so a blocked ghost label steps just past the label in its
+// way instead of flying to a far canvas corner (V8-BG-1); ties prefer the larger font. The first clear
+// candidate wins; free-piece candidates are clear by construction. Since wave 11 (V9-BG-2)
+// the ranked set also holds the text refitted SMALLER — at the readable minimum, the floor
+// kept — at the preferred spot and slid to each occupied box's edges (the nearest readable
+// spot is often the small box tucked against the block, where the full-size box is blocked
+// only at its far edge); the full-size fit slid to those edges is ranked alongside, so a
+// same-spot full-size box still wins its tie.
 export function placeCaption(text, { frame, canvas, baseSize, measure, pad = 0, at = null, corner = 'tl', occupied = [], minSize = null } = {}) {
   const F = captionRect(frame), C = captionRect(canvas);
   if (!F || !C) return null;
@@ -653,13 +658,56 @@ export function placeCaption(text, { frame, canvas, baseSize, measure, pad = 0, 
   const bySpot = new Map();
   const add = box => {
     const key = `${box.x},${box.y},${box.w},${box.h}`;
-    if (!bySpot.has(key)) bySpot.set(key, { box, d2: (box.x - anchor.x) ** 2 + (box.y - anchor.y) ** 2 });
+    if (!bySpot.has(key)) {
+      // Distance from the preferred point to the BOX (0 when the box covers the point),
+      // not to its top-left corner: a wide small-font box tucked against a block can cover
+      // the point while its top-left sits far away, and it is the box's nearness that the
+      // reader sees (V9-BG-2). The squared distance is weighted toward larger type (the
+      // size ratio, capped): a full-size step to the next free spot beats a shrunken
+      // sideways hop at a comparable distance, so stacked labels keep stacking in their
+      // column instead of fanning out at the minimum size, while a clearly nearer small
+      // box still wins. Ties still prefer the larger font.
+      const dx = Math.max(box.x - anchor.x, 0, anchor.x - (box.x + box.w));
+      const dy = Math.max(box.y - anchor.y, 0, anchor.y - (box.y + box.h));
+      const ratio = box.fontSize > 0 ? Math.min(4, Math.max(1, fit.fontSize / box.fontSize)) : 1;
+      bySpot.set(key, { box, d2: (dx * dx + dy * dy) * ratio });
+    }
   };
   add({ ...fit, ...pref });
   for (const c of ['tl', 'tr', 'bl', 'br', 'cc']) add({ ...fit, ...cornerAt(fit, region, c) });
   for (const piece of captionFreePieces(region, occ)) {
     const f2 = fitIn(piece);
     if (f2) add({ ...f2, ...clampInto(f2.w, f2.h, piece, anchor.x, anchor.y) });
+  }
+  // V9-BG-2: the smaller refit at the preferred spot, and both refits slid to the edges of
+  // the occupied boxes. A box there is clamped back inside the region, and the ranking
+  // loop below still rejects any candidate that overlaps an occupied box, so these can only
+  // move a label nearer its spot, never into a block or off the frame.
+  const smallerCap = min > 0 ? min : fit.fontSize / 2;
+  const small = smallerCap > 0 && smallerCap < fit.fontSize
+    ? fitCaptionText(text, region.w, region.h, smallerCap, measure, min)
+    : null;
+  for (const refit of [fit, small].filter(Boolean)) {
+    const atRefit = clampInto(refit.w, refit.h, region, anchor.x, anchor.y);
+    add({ ...refit, ...atRefit });
+    if (!at) add({ ...refit, ...cornerAt(refit, region, corner) });
+    if (occ.length <= 8) {
+      // Every slid pair: an x slid to one box's edge against a y slid to (another) box's
+      // edge — the nearest clear spot can sit in the crook between two blocks. Bounded to
+      // small occupied sets (the editor's stacking is a handful of captions); past that the
+      // per-box slides below keep the cost linear.
+      const xs = new Set([region.x, region.x + region.w - refit.w, atRefit.x]);
+      const ys = new Set([region.y, region.y + region.h - refit.h, atRefit.y]);
+      for (const o of occ) { xs.add(o.x + o.w); xs.add(o.x - refit.w); ys.add(o.y + o.h); ys.add(o.y - refit.h); }
+      for (const wx of xs) for (const wy of ys) add({ ...refit, ...clampInto(refit.w, refit.h, region, wx, wy) });
+    } else {
+      for (const o of occ) {
+        const slideX = [o.x + o.w, o.x - refit.w], slideY = [o.y + o.h, o.y - refit.h];
+        for (const wx of slideX) add({ ...refit, ...clampInto(refit.w, refit.h, region, wx, atRefit.y) });
+        for (const wy of slideY) add({ ...refit, ...clampInto(refit.w, refit.h, region, atRefit.x, wy) });
+        for (const wx of slideX) for (const wy of slideY) add({ ...refit, ...clampInto(refit.w, refit.h, region, wx, wy) });
+      }
+    }
   }
   const ranked = [...bySpot.values()].sort((a, b) => a.d2 - b.d2 || b.box.fontSize - a.box.fontSize);
   for (const { box } of ranked) {

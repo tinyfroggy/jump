@@ -573,3 +573,100 @@ test('V8-TST-2: every art caption call site in rooms.js keeps its frame, anchor 
   for (const [re, what] of pins) assert.match(src, re, what);
   assert.equal((src.match(/drawCaption\(g, (?:caption\(|placeCaption\(|capLayout)/g) || []).length, 8, 'exactly the eight pinned caption sites draw captions');
 });
+
+// --- Wave 11 (V9-backdrops-2): the nearest readable spot, at a smaller refit --------------------
+// The candidate set had the full-size fit at the preferred spot and refits into the guillotine
+// free pieces, but no refit-by-a-smaller-font ruled by the preferred spot, so a label whose
+// full-size box is blocked only at its far edge flew past the block (the verifier's seeded
+// search found 12 such geometries in 3000 synthetic occupied sets). The nearest readable
+// placement in those cases is the minimum-font box slid to the blocking box's edge. The
+// oracle below is the verifier's, ported: fonts sampled from min..base, positions slid to
+// region and occupied edges, nearest by top-left distance; placements are then compared by
+// point-to-box distance, the measure that says how far the label sits from where it belongs.
+const pointToBoxDist = (p, b) => Math.hypot(
+  Math.max(b.x - p.x, 0, p.x - (b.x + b.w)), Math.max(b.y - p.y, 0, p.y - (b.y + b.h)));
+function oracleWrap(text, W, H, font) {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines = []; let line = words[0];
+  for (const wd of words.slice(1)) {
+    const joined = `${line} ${wd}`;
+    if (captionMeasure(joined, font) <= W) line = joined; else { lines.push(line); line = wd; }
+  }
+  lines.push(line);
+  const w = Math.max(...lines.map(l => captionMeasure(l, font))), h = lines.length * font * 1.25;
+  return w <= W && h <= H ? { w, h } : null;
+}
+function oracleNearest(text, region, occ, base, min, at) {
+  let best = null;
+  for (let i = 0; i <= 40; i++) {
+    const font = min + (base - min) * i / 40;
+    const fit = oracleWrap(text, region.w, region.h, font);
+    if (!fit) continue;
+    const xs = new Set([region.x, region.x + region.w - fit.w]);
+    const ys = new Set([region.y, region.y + region.h - fit.h]);
+    for (const o of occ) { xs.add(o.x + o.w); xs.add(o.x - fit.w); ys.add(o.y + o.h); ys.add(o.y - fit.h); }
+    xs.add(Math.min(Math.max(at.x, region.x), region.x + region.w - fit.w));
+    ys.add(Math.min(Math.max(at.y, region.y), region.y + region.h - fit.h));
+    for (const x of xs) for (const y of ys) {
+      if (!insideRect({ x, y, w: fit.w, h: fit.h }, region)) continue;
+      const box = { x, y, w: fit.w, h: fit.h };
+      if (occ.some(o => overlapArea(box, o) > 1e-6)) continue;
+      const d2 = (x - at.x) ** 2 + (y - at.y) ** 2;
+      if (!best || d2 < best.d2) best = { ...box, fontSize: font, d2 };
+    }
+  }
+  return best;
+}
+
+test('V9-BG-2: a blocked label refits smaller beside the block instead of flying past it', () => {
+  // The verifier's example geometries (seeded search, 3000 synthetic occupied sets): in each,
+  // a readable minimum-font box sits at (or slid to the edge of) the preferred point itself,
+  // while the full-size fit is blocked only at its far edge.
+  const cases = [
+    { text: 'only a sliver shows', W: 1262, H: 1109, occ: [{ x: 886, y: 147, w: 335, h: 173 }, { x: 840, y: 589, w: 214, h: 158 }], at: { x: 734, y: 204 }, base: 27, min: 14 },
+    { text: 'outside the room', W: 1842, H: 226, occ: [{ x: 73, y: 91, w: 296, h: 130 }, { x: 296, y: 98, w: 157, h: 33 }], at: { x: 293, y: 111 }, base: 41, min: 21 },
+    { text: 'outside the room', W: 2011, H: 481, occ: [{ x: 621, y: 441, w: 38, h: 43 }, { x: 1632, y: 430, w: 328, h: 187 }, { x: 367, y: 436, w: 335, h: 153 }], at: { x: 568, y: 423 }, base: 27, min: 14 },
+    { text: 'only a sliver shows', W: 2307, H: 205, occ: [{ x: 946, y: 156, w: 139, h: 187 }, { x: 14, y: 73, w: 123, h: 100 }, { x: 1393, y: 11, w: 51, h: 152 }], at: { x: 8, y: 130 }, base: 34, min: 17 },
+  ];
+  for (const c of cases) {
+    const canvas = { x: 0, y: 0, w: c.W, h: c.H };
+    const layout = placeCaption(c.text, { frame: canvas, canvas, baseSize: c.base, measure: captionMeasure, pad: 0, at: c.at, occupied: c.occ, minSize: c.min });
+    assert.ok(layout, `label omitted though a readable spot sits at its point: ${JSON.stringify(c)}`);
+    assert.ok(layout.fontSize >= c.min - 1e-9, `below the readable minimum: ${JSON.stringify(layout)}`);
+    assert.ok(insideRect(layout, canvas), `label escaped the canvas: ${JSON.stringify(layout)}`);
+    for (const o of c.occ) assert.ok(overlapArea(layout, o) <= 1e-6, `label overlaps a placed caption: ${JSON.stringify(layout)}`);
+    const oracle = oracleNearest(c.text, canvas, c.occ, c.base, c.min, c.at);
+    assert.ok(oracle, 'oracle found no placement (test geometry is wrong)');
+    const excess = pointToBoxDist(c.at, layout) - pointToBoxDist(c.at, oracle);
+    assert.ok(excess <= Math.max(60, 2 * layout.h),
+      `label sits ${excess.toFixed(0)} units farther from ${JSON.stringify(c.at)} than the nearest readable spot ${JSON.stringify(oracle)}: ${JSON.stringify(layout)}`);
+  }
+});
+
+test('V9-BG-2: seeded synthetic geometries keep every label near the nearest readable spot', () => {
+  // Port of the verifier's seeded search (same LCG and generation order, fewer trials for the
+  // repo suite): no omissions while a readable placement exists, and no label farther from its
+  // point than the oracle's nearest placement by more than max(60, 2*height).
+  let seed = 12345;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+  const texts = ['never on screen', 'outside the room', 'only a sliver shows', 'the screen, camera in the middle', 'painting the room art…', '480 x 272', 'hatched = the game sky fills this at every camera'];
+  let checked = 0;
+  for (let trial = 0; trial < 800; trial++) {
+    const W = ri(300, 2400), H = ri(200, 1200);
+    const canvas = { x: 0, y: 0, w: W, h: H };
+    const occ = [];
+    for (let i = 0, n = ri(1, 4); i < n; i++) occ.push({ x: ri(0, W - 50), y: ri(0, H - 40), w: ri(30, 400), h: ri(20, 200) });
+    const at = { x: ri(0, W), y: ri(0, H) }, base = ri(10, 44), min = Math.max(2, Math.round(base / 2));
+    const text = texts[ri(0, texts.length - 1)];
+    const layout = placeCaption(text, { frame: canvas, canvas, baseSize: base, measure: captionMeasure, pad: 0, at, occupied: occ, minSize: min });
+    const oracle = oracleNearest(text, canvas, occ, base, min, at);
+    checked++;
+    if (!oracle) continue;
+    assert.ok(layout, `trial ${trial}: omitted though a readable placement exists ${JSON.stringify(oracle)} in ${JSON.stringify({ text, W, H, occ, at, base, min })}`);
+    const excess = pointToBoxDist(at, layout) - pointToBoxDist(at, oracle);
+    assert.ok(excess <= Math.max(60, 2 * layout.h),
+      `trial ${trial}: label ${JSON.stringify(layout)} sits ${excess.toFixed(0)} farther from ${JSON.stringify(at)} than the nearest readable ${JSON.stringify(oracle)} (${JSON.stringify({ text, W, H, occ, base, min })})`);
+  }
+  assert.ok(checked === 800, 'the seeded search really ran');
+});
