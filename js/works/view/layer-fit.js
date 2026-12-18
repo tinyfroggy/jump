@@ -25,9 +25,14 @@
 
 export const VIEW_W = 480, VIEW_H = 270;
 export const FIT_MODES = ['once', 'stretch', 'cover', 'tile'];
-// Defence in depth against a pathological repeat (BGL-7): one item never stamps more than this
-// many copies, in the game or the editor. stampInfo reports when the cap bites.
+// Defence in depth against a pathological repeat (BGL-7): the editor's whole-room view never
+// stamps more than MAX_ITEM_STAMPS copies of one item (stampInfo reports when that cap bites,
+// and the view draws top-left first). On the game screen a *tiled* item is generated only for
+// the visible window, so its stamps are never truncated — the screen cannot be left partly
+// uncovered however small the tile (V1-backdrops-5); a 'once' item repeating on both axes is
+// capped at MAX_SCREEN_STAMPS visible copies, far above any spacing a picture is drawn at.
 export const MAX_ITEM_STAMPS = 8192;
+export const MAX_SCREEN_STAMPS = 32768;
 export const REPEAT_MAX = 4096;
 
 const num = v => (Number.isFinite(+v) && v !== null && v !== undefined && v !== '' ? +v : NaN);
@@ -121,8 +126,8 @@ function axisRange(anchor, step, lo, hi, size) {
 }
 
 // How many copies the whole-room view stamps for this item, without drawing them: { count,
-// capped } where capped means the true count is over MAX_ITEM_STAMPS (the views draw only the
-// first MAX_ITEM_STAMPS copies, top-left first).
+// capped } where capped means the true count is over MAX_ITEM_STAMPS (the room view draws only
+// the first MAX_ITEM_STAMPS copies, top-left first; the game screen draws every visible tile).
 export function stampInfo(it, imgW, imgH, levelW, levelH) {
   const W = dim(levelW) || VIEW_W, H = dim(levelH) || VIEW_H;
   const iw = dim(imgW), ih = dim(imgH);
@@ -161,7 +166,10 @@ export function screenRects(it, imgW, imgH, levelW, levelH, cam = {}, parallax =
     y: Math.round(r.y - cy * d - mid.y * (1 - d)),
     w: r.w, h: r.h,
   });
-  const onScreen = r => r.x + r.w > 0 && r.x < VIEW_W && r.y + r.h > 0 && r.y < VIEW_H;
+  // The game's long-standing cull (drawItem before layer-fit): a rect merely touching the
+  // screen edge is still drawn (it paints nothing, but the call and its position are the
+  // same as they always were — the mid-camera contract P1 pins exactly this edge).
+  const onScreen = r => r.x + r.w >= 0 && r.x <= VIEW_W && r.y + r.h >= 0 && r.y <= VIEW_H;
   if (fit === 'once') {
     const x = Number.isFinite(+it.x) ? +it.x : 0, y = Number.isFinite(+it.y) ? +it.y : 0;
     const base = toScreen({ x, y, w: bw, h: bh });
@@ -173,21 +181,20 @@ export function screenRects(it, imgW, imgH, levelW, levelH, cam = {}, parallax =
     outer: for (const yy of ys) for (const xx of xs) {
       const r = { x: xx, y: yy, w: bw, h: bh };
       if (onScreen(r)) out.push(r);
-      if (out.length >= MAX_ITEM_STAMPS) break outer;
+      if (out.length >= MAX_SCREEN_STAMPS) break outer;
     }
     return out;
   }
   if (fit === 'tile') {
-    // The room window the screen can see, in room pixels (inverse of toScreen).
+    // The room window the screen can see, in room pixels (inverse of toScreen). Generated
+    // only where it can be seen and never truncated: however small the tile, every visible
+    // copy is drawn, so the screen is never left partly uncovered (V1-backdrops-5).
     const x = Number.isFinite(+it.x) ? +it.x : 0, y = Number.isFinite(+it.y) ? +it.y : 0;
     const loX = cx * d + mid.x * (1 - d), loY = cy * d + mid.y * (1 - d);
     const xs = axisStarts(x, bw, Math.max(0, loX), Math.min(W, loX + VIEW_W), bw);
     const ys = axisStarts(y, bh, Math.max(0, loY), Math.min(H, loY + VIEW_H), bh);
     const out = [];
-    outer: for (const yy of ys) for (const xx of xs) {
-      out.push(toScreen({ x: xx, y: yy, w: bw, h: bh }));
-      if (out.length >= MAX_ITEM_STAMPS) break outer;
-    }
+    for (const yy of ys) for (const xx of xs) out.push(toScreen({ x: xx, y: yy, w: bw, h: bh }));
     return out;
   }
   return roomRects(it, iw, ih, W, H).map(toScreen).filter(onScreen);

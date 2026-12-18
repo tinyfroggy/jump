@@ -48,3 +48,63 @@ test('BGL-6: hideSky draws the room sky colours and hideWall skips the backdrop 
     works.leaveWorks(s.world);
   }
 });
+
+test('V1-backdrops-2: hideWall alone on B6 paints the flat sky base, not a black void; hideSky alone still paints (documented no-op pairing)', () => {
+  const s = worksSim('B6');
+  const prev = CUSTOM.scenery.B6;
+  try {
+    const mkG = () => {
+      const fills = [], stops = [];
+      const g = {
+        fillStyle: '', globalAlpha: 1,
+        save() {}, restore() {}, setTransform() {}, translate() {}, scale() {},
+        createLinearGradient() { return { addColorStop: (o, c) => stops.push([o, c]) }; },
+        fillRect(x, y, w, h) { fills.push({ style: g.fillStyle, x, y, w, h }); },
+        drawImage() {},
+      };
+      return { g, fills, stops };
+    };
+    let backCalls = 0;
+    const fakeScene = { back() { backCalls++; } };
+    let { g, fills } = mkG();
+    CUSTOM.scenery.B6 = { hideWall: true, items: [] };
+    drawSceneBack(g, s.world, { x: 0, y: 0 }, fakeScene);
+    assert.equal(backCalls, 0, 'wall hidden: backdrop skipped');
+    assert.ok(fills.some(f => f.style === '#14121f' && f.w === 480 && f.h === 270), `base sky painted instead of a void (fills: ${JSON.stringify(fills)})`);
+
+    backCalls = 0;
+    ({ g, fills } = mkG());
+    const stops = [];
+    g.createLinearGradient = () => ({ addColorStop: (o, c) => stops.push([o, c]) });
+    CUSTOM.scenery.B6 = { hideSky: true, sky: ['#ff0000', '#00ff00'], items: [] };
+    drawSceneBack(g, s.world, { x: 0, y: 0 }, fakeScene);
+    assert.equal(backCalls, 1, 'hideSky alone keeps the painted planes (they are the sky; the editor says so)');
+    assert.deepEqual(stops, [[0, '#ff0000'], [1, '#00ff00']], 'custom sky still drawn underneath, exactly as the editor preview paints it');
+  } finally {
+    if (prev === undefined) delete CUSTOM.scenery.B6; else CUSTOM.scenery.B6 = prev;
+    works.leaveWorks(s.world);
+  }
+});
+
+test('BGL-5: a non-customSky scene (B6) paints a borrowed like wall over its backdrop', () => {
+  const s = worksSim('B6');
+  const prev = CUSTOM.scenery.B6;
+  try {
+    const drawn = [];
+    const g = {
+      fillStyle: '', globalAlpha: 1,
+      save() {}, restore() {}, setTransform() {}, translate() {}, scale() {}, fillRect() {},
+      createLinearGradient() { return { addColorStop() {} }; },
+      drawImage(...a) { drawn.push(a); },
+    };
+    let backCalls = 0;
+    CUSTOM.scenery.B6 = { likeWall: 'A1', likeWallFit: 'stretch', items: [] };
+    drawSceneBack(g, s.world, { x: 0, y: 0 }, { back() { backCalls++; } });
+    assert.equal(backCalls, 1, 'the room backdrop still paints first');
+    const hit = drawn.find(a => a[0] && a[0].width === 480 && a[0].height === 272 && a[3] >= 480 && a[4] >= 270);
+    assert.ok(hit, `A1 wall plate drawn stretched over the screen (drawn: ${drawn.map(a => `${a[0] && a[0].width}x${a[0] && a[0].height}`).join(', ')})`);
+  } finally {
+    if (prev === undefined) delete CUSTOM.scenery.B6; else CUSTOM.scenery.B6 = prev;
+    works.leaveWorks(s.world);
+  }
+});

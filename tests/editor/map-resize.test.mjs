@@ -138,6 +138,41 @@ test('map resize: pictures and block skins in the cut-off part go, the rest stay
   assert.equal(data.scenery.A9.items.length, 1);
 });
 
+test('map resize V1-backdrops-1: fitted and repeatY pictures are never pruned while visible; a cut-off plain picture is not clamped back in', () => {
+  const sizeOf = () => ({ w: 20, h: 10 });
+  const roomWith = (items, sw = 2, sh = 1) => ({
+    ...EMPTY,
+    rooms: { A9: { name: 'Wide', rects: [[0, 20, sw, sh]], map: blank(sw, sh), params: {} } },
+    scenery: { A9: { items } },
+  });
+  // Grow height 1->2: a tile picture anchored past the old bottom corner (its copies fill the
+  // room) and a stretch picture anchored outside both survive; nothing is lost on a grow.
+  let data = roomWith([
+    { art: 'pic', layer: 'back', fit: 'tile', x: 10, y: 284, depth: 1 },
+    { art: 'pic', layer: 'sky', fit: 'stretch', x: 900, y: 900, depth: 0.2 },
+    { art: 'pic', layer: 'back', fit: 'cover', x: 1416, y: 10, depth: 1 },
+  ]);
+  let r = resizeRoom(data, RECTS, 'A9', 2, 2, { sizeOf });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.removedScenery.items, 0, 'growth loses no room-filling picture');
+  assert.equal(data.scenery.A9.items.length, 3);
+  // Shrink width 2->1: fit pictures survive again; a plain picture whose translated rect left
+  // the retained room is pruned (confirm-counted), NOT clamped back into it; a repeatY-only
+  // picture in a retained column survives, one anchored in the cut column goes.
+  data = roomWith([
+    { art: 'pic', layer: 'back', fit: 'tile', x: 900, y: 10, depth: 1 },
+    { art: 'pic', layer: 'back', x: 600, y: 10, depth: 1 },
+    { art: 'pic', layer: 'front', x: 100, y: 900, depth: 1, repeatY: 80 },
+    { art: 'pic', layer: 'front', x: 900, y: 10, depth: 1, repeatY: 80 },
+    { art: 'pic', layer: 'back', x: 100, y: 10, depth: 1 },
+  ]);
+  r = resizeRoom(data, RECTS, 'A9', 1, 1, { sizeOf });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.removedScenery.items, 2, 'only the cut-off plain and cut-column repeatY pictures go');
+  assert.deepEqual(data.scenery.A9.items.map(i => i.fit || i.repeatY || 'once'), ['tile', 80, 'once']);
+  assert.equal(data.scenery.A9.items[1].x, 100, 'the kept repeatY picture stays in its column');
+});
+
 test('map view: fit centres, zoom holds the cursor point, cells follow the view', () => {
   const v = fitView(20, 10, 200, 200);
   assert.equal(v.s, 10);

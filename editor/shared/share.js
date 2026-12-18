@@ -543,6 +543,14 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
     if (!isObj(sc)) { errors.push(`${where} are broken.`); continue; }
     if (sc.sky !== undefined && !(Array.isArray(sc.sky) && sc.sky.length >= 1 && sc.sky.length <= 2 && sc.sky.every(isHexColor)))
       errors.push(`${where} have broken sky colours: the sky should be one or two hex colours.`);
+    if (sc.likeWall !== undefined) {
+      if (typeof sc.likeWall !== 'string' || !sc.likeWall)
+        errors.push(`${where} have a broken borrowed back wall: it should name a room like A2.`);
+      else if (known && !known.has(sc.likeWall))
+        errors.push(`${where} borrow the back wall of ${sc.likeWall}, which is not a known room.`);
+    }
+    if (sc.likeWallFit !== undefined && !FIT_MODES.includes(sc.likeWallFit))
+      errors.push(`${where} have a broken borrowed-wall fit: it should be once, stretch, cover or tile.`);
     if (sc.items !== undefined && (!Array.isArray(sc.items) || sc.items.some(it => !isObj(it))))
       errors.push(`${where} are broken: their pictures should be a list.`);
     if (Array.isArray(sc.items)) for (const it of sc.items) {

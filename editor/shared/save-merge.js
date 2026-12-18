@@ -24,6 +24,25 @@ function canon(v) {
   return v;
 }
 export const sameValue = (a, b) => a === b || JSON.stringify(canon(a)) === JSON.stringify(canon(b));
+
+// The name generations an editor may safely adopt from a save it did not make through its own
+// saver (V1-backdrops-3: the Room editor's cut-piece save): starting from the editor's current
+// generations, a generation from the save only lands for a name whose entry here is exactly
+// what was saved, so a drawing another editor replaced meanwhile (this editor still holds the
+// old pixels) never gains the new generation by the back door. Returns the merged generations
+// object ({ drawings, blocks } name -> gen); inputs untouched.
+export function adoptHeldGens(current, incoming, held, saved) {
+  if (!isObj(incoming)) return current;
+  const out = cloneJson(current) || {};
+  for (const [label, sec] of [['drawings', 'sprites'], ['blocks', 'blocks']]) {
+    const rg = incoming[label], rs = isObj(saved) ? saved[sec] : null, hs = isObj(held) ? held[sec] : null;
+    if (!isObj(rg) || !isObj(rs) || !isObj(hs)) continue;
+    out[label] = out[label] || {};
+    for (const [name, g] of Object.entries(rg))
+      if (Object.hasOwn(hs, name) && Object.hasOwn(rs, name) && sameValue(hs[name], rs[name])) out[label][name] = g;
+  }
+  return out;
+}
 const own = (o, k) => isObj(o) && Object.hasOwn(o, k);
 const cloneJson = v => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 

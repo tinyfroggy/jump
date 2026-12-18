@@ -4,6 +4,7 @@ import { pen, salt, iron, reed } from './engraving.js';
 import { intakeTile, intakeFittings, fittingRects } from './terrain.js';
 import { paintIntakeLight, paintIntakePools, paintEdgeShadows } from './lighting.js';
 import { sceneryOf, drawSky, drawLayer } from '../../custom/art.js';
+import { screenRects, FIT_MODES } from '../../view/layer-fit.js';
 import { gridSignature, gridSnapshot, gridDirtyCells } from '../grid.js';
 import { gold, milk, fire } from '../../../core/palette.js';
 
@@ -23,6 +24,27 @@ function plate(w, h, draw) {
 // here (BGL-10) — the bake slices the wall/span plates by these offsets and back() blits them
 // by the same constants, and the Room editor's preview imports them instead of copying 960/2448.
 export const BRIDGE_X = 960, BRIDGE_Y = 2448;
+
+// A borrowed back wall (BGL-5 wave 4): scenery.likeWall names a shipped room whose painted
+// wall plate this room shows instead of its own, fitted by scenery.likeWallFit (the layer-fit
+// modes; default stretch). The plate itself is baked by view/look.js (it owns SCENES, this
+// module must not import it back) and handed over here through registerLikeWallPainter; with
+// no painter registered — or no wall for that room — the room's own wall draws as before.
+let likeWallPainter = null;
+export function registerLikeWallPainter(fn) { likeWallPainter = fn; }
+// Draws the borrowed wall in screen space (480x270) fitted to the room, depth 1 (it is the
+// room's wall, so it moves with the room). True when a borrowed wall was drawn.
+export function drawLikeWall(g, own, cam, level) {
+  if (!own || typeof own.likeWall !== 'string' || !own.likeWall || own.hideWall || !likeWallPainter) return false;
+  const img = likeWallPainter(own.likeWall);
+  if (!img || !img.width || !img.height) return false;
+  const W = level ? (level.width || level.w || 0) : 0, H = level ? (level.height || level.h || 0) : 0;
+  if (!W || !H) return false;
+  const fit = FIT_MODES.includes(own.likeWallFit) ? own.likeWallFit : 'stretch';
+  for (const r of screenRects({ fit, layer: 'back', x: 0, y: 0, depth: 1, scale: 1 }, img.width, img.height, W, H, cam, 'full'))
+    g.drawImage(img, r.x, r.y, r.w, r.h);
+  return true;
+}
 
 const intakeRooms = new Set(['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B1', 'B2', 'B3', 'B4', 'B5', 'B7', 'B8', 'C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9']);
 // Lighting is fixed by the room id and its grid (the light pools are static per room;
@@ -658,11 +680,13 @@ export function room(draw, animate, sky, bridge, opaqueWall = null) {
       if (own && own.hideSky) drawSky(g, own);
       else drawSliced(g, far, -Math.round(x * k), -Math.round(y * k), 0, 0);
       if (own) drawLayer(g, f.id, 'sky', f.cam, f.level, t, f.opts.parallax);
+      // A borrowed wall (likeWall) takes the wall's place; the veil below still tints it.
+      const likeDrawn = drawLikeWall(g, own, f.cam, f.level);
       g.save();
       g.translate(-x, -y);
       g.fillStyle = '#13132838';
       g.fillRect(x, y, 480, 270);
-      if (!(own && own.hideWall)) {
+      if (!likeDrawn && !(own && own.hideWall)) {
         drawSliced(g, wall, span ? BRIDGE_X : 0, 0, x, y);
         if (span && y + 270 >= BRIDGE_Y) drawSliced(g, span, 0, BRIDGE_Y, x, y);
       }

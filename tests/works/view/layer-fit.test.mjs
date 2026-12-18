@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  VIEW_W, VIEW_H, MAX_ITEM_STAMPS, effectiveRepeat, effectiveDepth, rawDepth,
+  VIEW_W, VIEW_H, MAX_ITEM_STAMPS, MAX_SCREEN_STAMPS, effectiveRepeat, effectiveDepth, rawDepth,
   roomRects, screenRects, stampInfo, itemVisibleInRoom, itemOutsideRoom,
   clampedPos, resizeDelta, translatedForResize, anchoredForRoom,
 } from '../../../js/works/view/layer-fit.js';
@@ -75,7 +75,11 @@ test('layer-fit: repeatY tiles downward as its own spacing, and stamp counts cap
   const info = stampInfo(flood, 20, 10, 5760, 3264);
   assert.ok(info.capped && info.count > MAX_ITEM_STAMPS, `stampInfo flags the flood: ${JSON.stringify(info)}`);
   assert.equal(roomRects(flood, 20, 10, 5760, 3264).length, MAX_ITEM_STAMPS, 'the room view stops at the cap');
-  assert.ok(screenRects(flood, 20, 10, 5760, 3264, { x: 100, y: 100 }).length <= MAX_ITEM_STAMPS);
+  assert.ok(screenRects(flood, 20, 10, 5760, 3264, { x: 100, y: 100 }).length <= MAX_SCREEN_STAMPS, 'the once-repeat screen grid stops at the screen cap');
+  // V1-backdrops-5: a tiny tile is never truncated on screen — every visible copy draws.
+  const tiny = screenRects({ layer: 'back', fit: 'tile', x: 0, y: 0, depth: 1, scale: 0.25 }, 20, 10, 480, 272, { x: 0, y: 0 });
+  const need = Math.ceil(480 / 5) * Math.ceil(270 / 2.5);
+  assert.ok(tiny.length >= need - 4 && tiny.length > MAX_ITEM_STAMPS, `tiny tiles draw every visible copy (${tiny.length} ≥ ${need})`);
 });
 
 test('layer-fit: resize keeps the top-left camera view and round-trips (BGL-1 helper)', () => {
@@ -119,4 +123,14 @@ test('layer-fit: visibility and anchoring judge copies, not origins (BGL-4/BGL-8
   // A shrunk sky picture keeps a copy in the room after anchoring.
   const sky = anchoredForRoom({ layer: 'sky', x: 690, y: 10, depth: 0 }, 20, 10, 960, 272, 480, 272);
   assert.ok(itemVisibleInRoom(sky, 20, 10, 480, 272), `depth-0 marker survived: ${JSON.stringify(sky)}`);
+});
+
+test('V1-backdrops-6: the editor hint states the scoped guarantee (depth<=1), the cover zoom-out and the real cap', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../../../editor/rooms/rooms.js', import.meta.url), 'utf8');
+  assert.ok(src.includes('At depth 1 or slower (0 to 1 in Depth below) it also covers the screen at every camera'), 'fit hint scoped to depth<=1');
+  assert.ok(!src.includes('at any room size and every camera.'), 'the unscoped claim is gone');
+  assert.match(src, /Size is below 1, so the cover is zoomed out/, 'cover below size 1 warns');
+  assert.match(src, /whole-room view draws at most that many/, 'cap hint names the room view only');
+  assert.match(src, /The game draws every copy on screen/, 'cap hint states the game draws visible tiles fully');
 });

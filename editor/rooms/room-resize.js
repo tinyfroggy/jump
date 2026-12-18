@@ -17,7 +17,7 @@
 // repeating item is re-anchored into the new room instead of deleted for its origin.
 import { CW, CH } from '../../js/works/world/layout.js';
 import { TRAP_RULES } from '../../js/works/world/traps.js';
-import { translatedForResize, anchoredForRoom, itemVisibleInRoom, effectiveRepeat, rawDepth } from '../../js/works/view/layer-fit.js';
+import { translatedForResize, itemVisibleInRoom, effectiveRepeat, rawDepth, normalizeFit } from '../../js/works/view/layer-fit.js';
 import { wallBetween, worldOfRoomId } from './room-move.js';
 
 export const TILE = 16; // room pixels per tile (the editor's T)
@@ -37,35 +37,49 @@ export function cutOffContent(map, newCols, newRows) {
 // --- art items: where an item lands after a resize -------------------------------------------
 // The resize maths is single-sourced in js/works/view/layer-fit.js (the backdrops lane's shared
 // geometry): translatedForResize moves an item by (newMid-oldMid)*(1-depth) so it draws at the
-// same screen spot for the same camera (BGL-1), anchoredForRoom folds/clamps it back inside the
-// new room with the same copies (BGL-4, BGL-8), and itemVisibleInRoom judges copies, not origins.
+// same screen spot for the same camera (BGL-1), and itemVisibleInRoom judges the translated
+// item's fitted/tiled copies, not its origin (BGL-4, V1-backdrops-1). A kept repeating item's
+// anchor folds modulo its spacing (same copies); nothing is clamped back in — a plain picture
+// whose translated rect left the new room is gone, counted in the confirm like any cut-off tile.
 // This module only supplies pixel sizes (cols*16) and, when no drawing size is known, the
 // origin fallback the pure tests use.
 export const itemDepth = it => rawDepth(it);
 
 // Where item `it` would sit in a newCols x newRows room, and whether any of it (or any repeat
-// copy) would still be inside: { x, y, visible, moved, reanchored }. Pure; `sizeOf(it)` may
-// give the drawing's natural {w, h} (the editor has the canvases); without it the translation
-// still applies and repeat anchors fold by the shared effective spacing, with visibility by
-// origin (the old fallback for non-repeating items).
+// copy, or its fitted/tiled fill) would still be inside: { x, y, visible, moved, reanchored }.
+// Pure; `sizeOf(it)` may give the drawing's natural {w, h} (the editor has the canvases).
+// Visibility judges the TRANSLATED item with the shared geometry (fit modes always fill the
+// room; repeats tile it), never a clamped-back-in anchor (V1-backdrops-1); a kept repeating
+// item's anchor folds modulo its spacing on the repeating axes only. Without a size the
+// translation still applies, fit items are kept (they cover by construction), and visibility
+// falls back to the translated origin (the old fallback for non-repeating items).
 export function sceneryItemSpot(it, oldCols, oldRows, newCols, newRows, sizeOf = null) {
   const oldW = oldCols * TILE, oldH = oldRows * TILE, newW = newCols * TILE, newH = newRows * TILE;
   const sz = sizeOf ? sizeOf(it) : null;
   const imgW = sz && Number.isFinite(sz.w) && sz.w > 0 ? sz.w : 0;
   const imgH = sz && Number.isFinite(sz.h) && sz.h > 0 ? sz.h : 0;
   const translated = translatedForResize(it, oldW, oldH, newW, newH);
+  const fit = normalizeFit(it);
   let placed, visible;
   if (imgW && imgH) {
-    placed = anchoredForRoom(it, imgW, imgH, oldW, oldH, newW, newH);
-    visible = itemVisibleInRoom(placed, imgW, imgH, newW, newH);
+    visible = itemVisibleInRoom(translated, imgW, imgH, newW, newH);
+    placed = { ...translated };
+    if (fit === 'once') {
+      const rx = effectiveRepeat(it.repeat), ry = effectiveRepeat(it.repeatY);
+      if (rx) placed.x = ((placed.x % rx) + rx) % rx; // same copies, anchor folded into the room's first spacing (BGL-4)
+      if (ry) placed.y = ((placed.y % ry) + ry) % ry;
+    }
+    // tile anchors keep the translated phase (only the pattern phase lives there now);
+    // stretch/cover anchors are unused. Neither is clamped or folded into visibility.
   } else {
     placed = { ...translated };
-    const rx = effectiveRepeat(it.repeat), ry = effectiveRepeat(it.repeatY);
-    if (rx) placed.x = ((placed.x % rx) + rx) % rx; // same copies, anchor folded into the room's first spacing (BGL-4)
-    if (ry) placed.y = ((placed.y % ry) + ry) % ry;
-    visible = rx || ry ? placed.y < newH || placed.x < newW : !(placed.x >= newW || placed.y >= newH);
-    if (rx && !ry) visible = placed.y < newH;
-    if (ry && !rx) visible = placed.x < newW;
+    if (fit !== 'once') visible = true;
+    else {
+      const rx = effectiveRepeat(it.repeat), ry = effectiveRepeat(it.repeatY);
+      if (rx) placed.x = ((placed.x % rx) + rx) % rx;
+      if (ry) placed.y = ((placed.y % ry) + ry) % ry;
+      visible = rx && ry ? true : rx ? placed.y < newH : ry ? placed.x < newW : !(translated.x >= newW || translated.y >= newH);
+    }
   }
   return {
     x: placed.x, y: placed.y, visible,
