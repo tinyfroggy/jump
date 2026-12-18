@@ -11,6 +11,7 @@
 // This module has no DOM or editor state, so tests/editor/door-drag.test.mjs can check it
 // against the real author tool on real rooms.
 import { SOLID_TILE_SET } from '../../js/works/world/layout.js';
+import { tunnels } from '../../js/works/world/door-carve.js';
 
 export const CELL_W = 30; // tiles per screen across (CW in js/works/world/layout.js)
 export const CELL_H = 17; // tiles per screen down (CH in js/works/world/layout.js)
@@ -71,7 +72,7 @@ export function tunnelDepth(at, i) {
   for (let step = 1; ; step++) {
     const ch = at(step, i);
     if (ch === undefined) return { depth, edge: true };
-    if (!ROCK_TILES.has(ch)) return { depth, edge: false };
+    if (!tunnels(ch)) return { depth, edge: false };
     depth = step;
     if (depth > TUNNEL_DEPTH) return { depth, edge: false };
   }
@@ -119,7 +120,7 @@ export function checkDoor(door, wall, { others = [], inward = [] } = {}) {
       for (let step = t.depth + 1; ; step++) {
         if (step > 8192) { capped = true; break; }
         const ch = inward[sIdx](step, i);
-        if (ch === undefined || !ROCK_TILES.has(ch)) break;
+        if (ch === undefined || !tunnels(ch)) break;
         full = step;
       }
       const depthText = capped ? 'more than 8192 tiles' : `${full} tiles`;

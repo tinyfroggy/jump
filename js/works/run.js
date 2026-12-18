@@ -50,7 +50,7 @@ import { makeTraps, updateTraps, trapHazardHit, trapUnsafe, settleTraps } from '
 import { crossedSortingJam } from './art/astra/sorting.js';
 import { makeCanvas } from '../core/art.js';
 import { SCENES as LOOK_SCENES, sceneTerrain, drawSceneBack, registerPlateWarmer, scheduleNeighbourWarm } from './view/look.js';
-import { GUN_IDS, WEAPON_IDS, MODULE_SET, SOLIDS, PERMANENT_FLOOR, parseRoom, liveMap, WorksLevel, entrySpawn, matchingDoor } from './run/run-room.js';
+import { GUN_IDS, WEAPON_IDS, MODULE_SET, SOLIDS, PERMANENT_FLOOR, parseRoom, liveMap, WorksLevel, entrySpawn, matchingDoor, standOnDoorFloor } from './run/run-room.js';
 export { GUN_IDS, parseRoom, liveMap, WorksLevel, entrySpawn, matchingDoor } from './run/run-room.js';
 import { roomCastSheets, warmRoomCastSync, scheduleAllCastWarm, scheduleCastWarm } from './run/run-warm.js';
 import { TRIALS, trialLocked, updateTrial, arenaFoothold } from './run/run-trials.js';
@@ -477,6 +477,7 @@ function enterRoom(world, id, how) {
       } else { p.y = d.wall * TILE + 4 - p.h / 2; p.vy = Math.min(p.vy, -320); }
     }
     else if (d.side === 'T') p.y = (d.wall + 1) * TILE + 2 - p.h / 2;
+    if (d.side === 'L' || d.side === 'R') standOnDoorFloor(level, p);
     run.safe = { x: sp.x, bottom: sp.bottom };
     run.entry = { x: sp.x, bottom: sp.bottom };
   }

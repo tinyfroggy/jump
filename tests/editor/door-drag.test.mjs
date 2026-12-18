@@ -235,7 +235,9 @@ test('door-drag: doors the canvas accepts are carved by the build where it predi
       const span = doorWorldSpan(cand, w);
       assert.equal(entry.a, span.start - 11 * CH, 'top row matches the canvas prediction');
       assert.equal(entry.b, span.end - 11 * CH);
-      for (let k = entry.a; k <= entry.b; k++) assert.equal(MAPS.A9[k][entry.wall], '.', 'opening is open');
+      // The bottom row of a door that stands on the floor (rows 15-16) stays floor (V5-beginner-1);
+      // the door with a wall as thick at its bottom row as above is tunnelled whole.
+      for (let k = entry.a; k <= entry.b; k++) assert.equal(MAPS.A9[k][entry.wall], k >= CH - 2 ? '#' : '.', `opening row ${k}`);
     }
     for (let r2 = 1; r2 <= 3; r2++) assert.equal(MAPS.A9[r2][28], '.', 'the build tunnelled the rock behind the door');
   } finally { s.done(); }

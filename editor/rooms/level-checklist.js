@@ -1,9 +1,13 @@
 // JUMP Room editor: "Make a level", the steps from an empty room to one worth playing, checked
 // against the room as it is painted now. Pure: tests import it (tests/editor/library.test.mjs).
 //
-// levelChecklist({ map, doors, boss, played, saved, foeGlyphs, starter }) -> [step]
-//   map        the room's rows of glyphs
+// levelChecklist({ map, doors, doorways, wayBack, boss, played, saved, foeGlyphs, starter }) -> [step]
+//   map        the room's rows of glyphs, as painted
 //   doors      how many doors the room has
+//   doorways   those doors ({ side, wall, a, b, deep, shutter }): the gates step judges the room
+//              with them cut in, as the build makes it
+//   wayBack    the real-physics way-back check (way-back.js): { pockets, entrances }, 'checking'
+//              while it runs, or nothing when it has not run
 //   boss       the game boss fighting here (rooms[id].boss), or nothing
 //   played     whether it was played since its last change
 //   saved      whether everything is saved
@@ -16,6 +20,7 @@
 // step: { id, label, hint, done, optional, auto?, fix }   fix: { brush } | { panel } | { play } | { save }
 import { GAME_ENEMIES, bossRoomAdvice } from '../shared/game-things.js';
 import { advertisedBrushKey } from '../shared/shortcut-table.js'; // honest paint keys (V4-BEG-3)
+import { carvedLines, CARVE_DEPTH } from '../../js/works/world/door-carve.js'; // judge the room the build makes
 
 const SOLID = new Set(['#', '=', '%', 'X', 'Y']);
 const count = (map, test) => (map || []).reduce((n, row) => n + [...String(row)].filter(test).length, 0);
@@ -61,86 +66,23 @@ export function bossGatesSealed(map) {
   return gates > 0;
 }
 
-// A pocket with no way back out, judged on the painted grid: standable cells
-// (ground with air above) you can reach by entering at a door opening, from which
-// no door opening can be reached again — climbing at most 4 tiles and crossing at
-// most 6 between footholds (the comfortable double jump), dropping any distance,
-// and jumping out through an opening at most 5 tiles above your foothold. Door
-// openings are passed in by the editor (it knows them from the door table; the
-// painted border alone hides top/bottom doors, which the build carves later); when
-// omitted, air gaps in the border stand in. This is a plain-words warning in the
-// editor, not the gate: tools/works/reach.mjs (real physics, every entrance × gear
-// × tier) stays the authority in `npm run check`. A hook-only climb reads as a
-// pocket here, so the hint says to play-test it.
-const POCKET_SOLID = new Set(['#', '=', '%', 'X', 'Y', 'A', 'H']);
-export function hasPocket(map, openingsIn = null) {
-  const rows = (map || []).map(r => String(r));
-  const H = rows.length, W = H ? rows[0].length : 0;
-  if (!H || !W) return false;
-  const at = (c, r) => (c < 0 || r < 0 || c >= W || r >= H ? '#' : rows[r][c]);
-  const standableCell = (c, r) => r >= 1 && POCKET_SOLID.has(at(c, r)) && !POCKET_SOLID.has(at(c, r - 1)) && !'^v<>~'.includes(at(c, r - 1));
-  let openings = openingsIn;
-  if (!openings) {
-    openings = [];
-    for (let c = 0; c < W; c++) for (const r of [0, H - 1]) if (rows[r][c] === '.') openings.push([c, r]);
-    for (let r = 0; r < H; r++) for (const c of [0, W - 1]) if (rows[r][c] === '.') openings.push([c, r]);
-  }
-  if (!openings.length) return false;
-  const cells = [], byRow = new Map();
-  for (let r = 1; r < H; r++) for (let c = 0; c < W; c++) if (standableCell(c, r)) {
-    const cell = { c, r, id: cells.length };
-    cells.push(cell);
-    if (!byRow.has(r)) byRow.set(r, []);
-    byRow.get(r).push(cell);
-  }
-  if (!cells.length) return false;
-  const key = (c, r) => r * W + c;
-  const cellAt = new Map(cells.map(x => [key(x.c, x.r), x]));
-  // Where entering at an opening lands: the first foothold below it, or the first
-  // foothold inside it from the nearer wall.
-  const seeds = new Set();
-  const seedAt = (c, r) => { const x = cellAt.get(key(c, r)); if (x) seeds.add(x.id); };
-  for (const [oc, orr] of openings) {
-    for (let c = oc - 1; c <= oc + 1; c++) for (let r = Math.max(1, orr); r < H; r++) if (standableCell(c, r)) { seedAt(c, r); break; }
-    for (let r = orr - 1; r <= orr + 1; r++) {
-      for (let c = 0; c < W; c++) if (standableCell(c, r)) { seedAt(c, r); break; }
-      for (let c = W - 1; c >= 0; c--) if (standableCell(c, r)) { seedAt(c, r); break; }
-    }
-    for (const x of cells) if (Math.abs(x.c - oc) <= 2 && Math.abs(x.r - orr) <= 2) seeds.add(x.id);
-  }
-  if (!seeds.size) return false;
-  // Footholds that can jump back out through an opening.
-  const exits = new Set(cells.filter(x => openings.some(([oc, orr]) => Math.abs(oc - x.c) <= 6 && orr >= x.r - 5 && orr <= x.r)).map(x => x.id));
-  const canStep = (a, b) => {
-    const dc = b.c - a.c, dr = b.r - a.r;
-    if (Math.abs(dc) > 6 || dr < -4) return false;
-    // No wall through the body row between here and there.
-    const step = Math.sign(dc);
-    for (let c = a.c + step; c !== b.c + step; c += step) if (POCKET_SOLID.has(at(c, a.r - 1)) && !cellAt.has(key(c, a.r))) return false;
-    return true;
-  };
-  const edges = new Map(), reverse = new Map();
-  for (const a of cells) {
-    const outs = [];
-    for (let r = Math.max(1, a.r - 4); r < H; r++) for (const b of byRow.get(r) || []) {
-      if (b === a || Math.abs(b.c - a.c) > 6 || !canStep(a, b)) continue;
-      outs.push(b.id);
-      if (!reverse.has(b.id)) reverse.set(b.id, []);
-      reverse.get(b.id).push(a.id);
-    }
-    edges.set(a.id, outs);
-  }
-  const spread = (from, graph) => {
-    const seen = new Set(from), queue = [...from];
-    for (let i = 0; i < queue.length; i++) for (const n of graph.get(queue[i]) || []) if (!seen.has(n)) { seen.add(n); queue.push(n); }
-    return seen;
-  };
-  const forward = spread(seeds, edges), canReturn = spread(exits, reverse);
-  for (const id of forward) if (!canReturn.has(id)) return true;
-  return false;
+// Whether a Boss gate painted at c,r lies across a floor or ceiling doorway, so it closes
+// sideways and needs its rock left and right. Every other gate closes up and down.
+export function gateAcross(c, r, doorways = []) {
+  return doorways.some(d => (d.side === 'T' || d.side === 'B') && c >= d.a && c <= d.b && Math.abs(r - d.wall) <= CARVE_DEPTH);
 }
 
-export function levelChecklist({ map = [], doors = 0, boss = null, played = false, saved = false, foeGlyphs = [], starter = false, openings = null } = {}) {
+// The way-back step: a pocket is a warning on the room, not a quiet to-do; it never refuses a
+// save or a share here.
+function wayBackStep(wayBack) {
+  const base = { id: 'way-back', optional: true, warn: false, done: false, fix: { brush: '=' } };
+  if (wayBack === 'checking') return { ...base, label: 'Checking the way back to a door…', hint: 'Trying every jump and sword dash from each way into the room.' };
+  if (wayBack?.pockets.length) return { ...base, warn: true, label: 'Warning: a trap with no way back out', hint: `From somewhere in this room, jumps and sword dashes do not get you back to a door${wayBack.goal ? ' or the Goal' : ''}. Add steps or platforms there, then play-test it (P). A trap with no way out is refused by the game’s checks when the room is sent in.` };
+  if (wayBack && !wayBack.entrances) return { ...base, label: 'Check the way back to a door', hint: 'This is checked once the room has a way in: add a door first (in a separate map’s first room, painting the Goal also counts).' };
+  return { ...base, done: !!wayBack?.entrances, label: 'Check the way back to a door', hint: wayBack?.entrances ? 'Checked: from every spot you can reach, jumps and sword dashes get you back out.' : 'From the lowest ground you reach, you should be able to get back to a door with jumps and sword dashes. If a pit has no way back up, add steps or platforms there, and play-test it (P) before sharing.' };
+}
+
+export function levelChecklist({ map = [], doors = 0, doorways = [], wayBack = null, boss = null, played = false, saved = false, foeGlyphs = [], starter = false } = {}) {
   const foes = new Set([...Object.keys(GAME_ENEMIES), ...foeGlyphs]);
   const enemies = count(map, ch => foes.has(ch));
   const advice = bossRoomAdvice(boss, map);
@@ -149,13 +91,14 @@ export function levelChecklist({ map = [], doors = 0, boss = null, played = fals
   const keyOr = (ch, word) => { const k = advertisedBrushKey(ch, { ownFoes: foeGlyphs }); return k && /^[A-Za-z0-9]$/.test(k) ? `${word} (${k})` : word; }; // V4-BEG-3: glyph-char keys (#, =) read as punctuation, not keys
   const groundWords = `${keyOr('#', 'rock')} or ${keyOr('=', 'planks')}`;
   const doorDone = doors > 0, floorDone = standable(map) >= 8;
-  const pocket = hasPocket(map, openings);
+  const painted = count(map, ch => ch === 'G') > 0;
+  // Ticked only when the gate seals as painted (what sharing judges) and with the doors cut in
+  // (what the game's checks judge), so the tick never stands beside either warning.
+  const sealedAsPainted = bossGatesSealed(map), sealed = sealedAsPainted && bossGatesSealed(carvedLines(map, doorways));
   const steps = [
     { id: 'door', label: 'Link it with a door', hint: doorDone && starter ? 'Already fine: when a new room is placed next to another room, a door to it is made for you. Change it any time under Doors.' : !doorDone ? 'No doors yet: this room is unreachable — nobody can get into it. Under Doors: add a door to a room next to this one, or click a wall it shares with a neighbour.' : 'Under Doors: add a door to a room next to this one, or click a wall it shares with a neighbour.', done: doorDone, ...(doorDone && starter ? { auto: true } : {}), fix: { panel: 'doors' } },
     { id: 'floor', label: 'Give it ground to stand on', hint: floorDone && starter ? `Already fine: a new room starts with rock walls and a floor. Paint more ground (${groundWords}) wherever you like.` : `Paint ${groundWords} for the hero to walk and jump on.`, done: floorDone, ...(floorDone && starter ? { auto: true } : {}), fix: { brush: '#' } },
-    // A detected pit is a warning on the room, not a quiet to-do; it never refuses a save
-    // or a share (a hook-only climb reads as a pit here too).
-    { id: 'way-back', label: pocket ? 'Warning: a pit may have no way back to a door' : 'Check the way back to a door', hint: pocket ? 'From somewhere in this room jumps alone do not get you back to a door. Add steps or platforms there, or play-test it (P) to make sure: a room with no way out cannot be added to the game.' : 'From the lowest ground you reached, you should be able to climb back to a door with jumps alone. If a pit has no way back up, add steps or platforms there — and play-test it (P) before sharing.', done: !pocket, optional: true, warn: pocket, fix: { brush: '=' } },
+    wayBackStep(wayBack),
     { id: 'enemy', label: 'Add something to fight', hint: 'Paint an enemy: the game\'s, or one of yours.', done: enemies > 0, fix: { brush: 'c' } },
     { id: 'danger', label: 'Add a danger', hint: 'Spikes (6) or molten slag (7) make the jumps count.', done: count(map, ch => '^v<>~'.includes(ch)) > 0, optional: true, fix: { brush: '^' } },
     { id: 'rest', label: 'Add a rest lamp', hint: 'A checkpoint that heals. Good before a hard part.', done: count(map, ch => ch === 'r') > 0, optional: true, fix: { brush: 'r' } },
@@ -167,10 +110,12 @@ export function levelChecklist({ map = [], doors = 0, boss = null, played = fals
     // first and the sealing rock next is a normal way to build, and the warning stays
     // visible on the room until it seals (saving is never refused for it — this is a
     // warning here, a sharing gate in share validation and the door audit).
-    ...(boss || count(map, ch => ch === 'G') > 0 ? [
-      { id: 'boss-gates', label: 'Close the arena with Boss gates', hint: count(map, ch => ch === 'G') > 0 && !bossGatesSealed(map)
-        ? 'This gate does not seal yet — paint rock directly past both ends of it (above and below, or at both ends for a floor doorway) so nobody can jump over it or stand on it.'
-        : 'Boss gates (G) across the doorways close while the fight runs. Paint rock directly above and below each gate (or at both ends, for a gate across a floor doorway) so nobody can jump over it.', done: bossGatesSealed(map), ...(boss ? {} : { optional: true }), fix: { brush: 'G' } },
+    ...(boss || painted ? [
+      { id: 'boss-gates', label: 'Close the arena with Boss gates', hint: painted && !sealed
+        ? (sealedAsPainted
+          ? 'This gate does not seal once the door is cut: a door clears the rock just inside it. Make the gate as tall as the doorway (as wide, for a floor doorway).'
+          : 'This gate does not seal yet — paint rock directly past both ends of it (above and below, or at both ends for a floor doorway) so nobody can jump over it or stand on it.')
+        : 'Boss gates (G) across the doorways close while the fight runs. Paint rock directly above and below each gate (or at both ends, for a gate across a floor doorway) so nobody can jump over it.', done: sealed, ...(boss ? {} : { optional: true }), fix: { brush: 'G' } },
     ] : []),
     { id: 'save', label: 'Save it into the game', hint: 'Ctrl+S, or leave auto-save on.', done: !!saved, fix: { save: true } },
     { id: 'play', label: 'Play it', hint: 'Play here (P) and try every jump.', done: !!played, fix: { play: true } },

@@ -4,7 +4,8 @@
 // The room editor (rooms.js) owns the tiles and the canvas; this module owns the selection, the
 // clipboard and the saved pieces, and talks to the room through the small api object it is given:
 //   getTool(), setTool(t), roomSize(), grid(), skinAt(c,r), canPaste(c,r), beginHistory(label),
-//   endHistory(), stamp(), commit(), setTile(c,r,ch,skin), paintPiece(g, piece, x, y), draw()
+//   endHistory(), stamp(), commit(), setTile(c,r,ch,skin,opts), isFoe(ch), flies(ch), solid(c,r),
+//   paintPiece(g, piece, x, y), draw()
 // canPaste is the room editor's safety rule: tiles outside the room's cells, door openings and
 // the outer rock ring are never overwritten, so a paste can never break the game's checks.
 import { $, h, toast, download, pickFile } from '../shared/common.js';
@@ -12,7 +13,7 @@ import { confirmAction, promptAction } from '../shared/confirm-dialog.js'; // sh
 import { etrack } from '../shared/track.js';
 import {
   PIECES_KEY, memoryStorage, loadPieces, savePieces, serializePieces, parsePieces,
-  normalizePieces, copyRect, copyRects, cellsOfRects, flipH, flipV, pasteCells, rectFromCorners, rectW, rectH,
+  normalizePieces, copyRect, copyRects, cellsOfRects, flipH, flipV, pasteCells, writePaste, pasteMessage, rectFromCorners, rectW, rectH,
 } from './copy-paste-logic.js';
 
 const T = 16; // layer pixels per tile, as in rooms.js
@@ -163,14 +164,14 @@ export function createCopyPaste(api) {
       return;
     }
     api.beginHistory('paste piece');
-    for (const { c, r, ch, skin } of cells) api.setTile(c, r, ch, skin);
+    const left = writePaste(cells, api);
     api.commit();
     api.endHistory();
     const name = pasting.name;
     etrack('paste_piece', { w: pasting.piece.w, h: pasting.piece.h, cells: cells.length });
     pasting = null; pasteHover = null;
     renderPieces();
-    toast(`Pasted "${name}". Ctrl+Z undoes it in one step.`);
+    toast(pasteMessage(name, left), left.walled || left.refused ? 5500 : undefined);
     api.draw();
   }
 

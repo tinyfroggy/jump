@@ -45,7 +45,8 @@ export class RoomGrid extends Grid {
     return this;
   }
 
-  at(c, r) { return this.g[r][c]; }
+  // undefined off the grid: the door tunnel's depth walk runs until it meets a non-rock tile.
+  at(c, r) { return this.g[r]?.[c]; }
 }
 
 export const room = id => (R[id] = new RoomGrid(id));

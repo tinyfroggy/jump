@@ -21,7 +21,8 @@ import { MAPS } from '../../js/works/room-maps.js';
 import { customRoomIds } from '../../js/works/custom/custom.js';
 import { validateShareData, shareProblems, shareRefusal, unsealedGateErrors } from '../../editor/shared/share.js';
 import { unknownRoomFields } from '../../editor/shared/room-refs.js';
-import { bossGatesSealed, levelChecklist, hasPocket } from '../../editor/rooms/level-checklist.js';
+import { bossGatesSealed, levelChecklist } from '../../editor/rooms/level-checklist.js';
+import { loadWayBackGame, roomWayBack } from '../../editor/rooms/way-back.js';
 import { auditRoom } from '../../tools/works/door-audit.mjs';
 import { startServe } from '../support/serve-kit.mjs';
 import { legacyWork, LEGACY_WARNINGS } from '../support/legacy-work.mjs';
@@ -210,7 +211,10 @@ test('share-ready: a beginner world (separate map + main-map room) passes author
 
   // The way-back warning: the tall room's steps climb back to its door; the same
   // tower with the steps removed is a pocket the checklist flags plainly.
-  assert.equal(hasPocket(data.rooms[sepTall].map, [[13, 0], [14, 0], [15, 0], [16, 0]]), false, 'the tall room climbs back to its top door');
+  const game = await loadWayBackGame();
+  const tall = roomWayBack(game, { map: data.rooms[sepTall].map, doorways: [{ side: 'T', wall: 0, a: 13, b: 16 }] });
+  assert.ok(tall.entrances > 0, 'the tall room was really checked');
+  assert.equal(tall.pockets.length, 0, 'the tall room climbs back to its top door');
   const pitMap = roomMap(CW, 3 * CH, [
     ...Array.from({ length: 6 }, (_, i) => ({ c: 1 + i, r: 5, ch: '=' })),
     { c: 0, r: 5, ch: '.' },
@@ -218,11 +222,12 @@ test('share-ready: a beginner world (separate map + main-map room) passes author
   // A door opening in the left wall at the ledge, then a long fall to the floor.
   const pitRows = pitMap.map(l => l.split(''));
   for (const r of [2, 3, 4, 5]) pitRows[r][0] = '.';
-  assert.equal(hasPocket(pitRows.map(l => l.join(''))), true, 'a deep fall with no climb back is a pocket');
-  const wayBack = levelChecklist({ map: pitRows.map(l => l.join('')), doors: 1 }).find(s => s.id === 'way-back');
+  const pit = roomWayBack(game, { map: pitRows.map(l => l.join('')), doorways: [{ side: 'L', wall: 0, a: 2, b: 5 }] });
+  assert.ok(pit.pockets.length > 0, 'a deep fall with no climb back is a pocket');
+  const wayBack = levelChecklist({ map: pitRows.map(l => l.join('')), doors: 1, wayBack: pit }).find(s => s.id === 'way-back');
   assert.equal(wayBack.done, false, 'the checklist does not tick a pocket');
   assert.equal(wayBack.warn, true, 'a pocket is a warning, not a quiet to-do');
-  assert.match(wayBack.label, /^Warning: a pit may have no way back/);
+  assert.match(wayBack.label, /^Warning: a trap with no way back out/);
   assert.match(levelChecklist({ map: pitRows.map(l => l.join('')) }).find(s => s.id === 'door').hint, /unreachable/, 'a doorless room says plainly it is unreachable');
 
   const fixture = sandbox(data);
@@ -333,8 +338,8 @@ test('share-ready LEAD-2: legacy work with every quality issue boots intact, sav
   const dataText = readFileSync(join(ROOT, 'js/works/custom-data.js'), 'utf8');
   const base = JSON.parse(dataText.slice(dataText.indexOf('{', dataText.indexOf('export default')), dataText.lastIndexOf('}') + 1));
   const { MAPS } = await import('../../js/works/room-maps.js');
-  const [gateId, boxId] = freshIds(2);
-  const legacy = legacyWork(base, MAPS, [gateId, boxId]);
+  const ids = freshIds(4), [gateId, boxId, , lowerId] = ids;
+  const legacy = legacyWork(base, MAPS, ids);
 
   const dir = mkdtempSync(join(tmpdir(), 'jump-legacy-boot-'));
   const work = mkdtempSync(join(tmpdir(), 'jump-legacy-work-'));
@@ -354,7 +359,8 @@ test('share-ready LEAD-2: legacy work with every quality issue boots intact, sav
     const kept = JSON.parse(served.slice(served.indexOf('{', served.indexOf('export default')), served.lastIndexOf('}') + 1));
     for (const [section, value] of Object.entries(legacy)) assert.deepEqual(kept[section], value, `${section}: nothing dropped or changed`);
     const servedMaps = await (await http(started.port, '/js/works/room-maps.js')).text();
-    assert.ok(servedMaps.includes(gateId) && servedMaps.includes(boxId), 'both legacy rooms are built into the served maps');
+    for (const id of ids) assert.ok(servedMaps.includes(id), `legacy room ${id} is built into the served maps`);
+    for (const id of [boxId, lowerId]) assert.match(bootLog, new RegExp(`${id}: rock behind door[^\\n]*tiles thick`), `${id}: the thick wall warns`);
 
     // Saving it from an editor succeeds, with the warnings in the answer.
     const post = body => http(started.port, '/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -388,7 +394,7 @@ test('share-ready LEAD-2: legacy work, and every repeat spacing origin accepted,
   const base = JSON.parse(dataText.slice(dataText.indexOf('{', dataText.indexOf('export default')), dataText.lastIndexOf('}') + 1));
   const { MAPS } = await import('../../js/works/room-maps.js');
   const { parseShareFile } = await import('../../editor/shared/share.js');
-  const legacy = legacyWork(base, MAPS, freshIds(2));
+  const legacy = legacyWork(base, MAPS, freshIds(4));
   const whole = parseShareFile(JSON.stringify(legacy), { importing: true });
   assert.equal(whole.ok, true, (whole.errors || []).join(' | '));
   assert.ok(whole.warnings.length, 'and says what is still to finish');

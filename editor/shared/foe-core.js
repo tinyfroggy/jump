@@ -20,7 +20,7 @@ import { FOE_BASES, AIR_BASES, FOE_GLYPH_POOL, FOE_TIERS, foeTier, foeHpCap, foe
 export { FOE_BASES, AIR_BASES, FOE_GLYPH_POOL, FOE_TIERS, foeTier, foeHpCap, foeReward, BASE_SOUND };
 export const isFoeGlyph = g => typeof g === 'string' && g.length === 1 && FOE_GLYPH_POOL.includes(g);
 export const BASES = FOE_BASES;
-const isAirBase = base => AIR_BASES.has(base);
+export const isAirBase = base => AIR_BASES.has(base);
 const clone = o => JSON.parse(JSON.stringify(o));
 
 // The clamp* ranges are the author gate's ranges, with health capped by tier (ENT-1): an enemy

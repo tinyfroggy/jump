@@ -126,7 +126,9 @@ test('editors: a new room, its door and a new enemy type are built into the maps
     const d = DOOR_TABLE.A9.find(x => x.to === 'A6');
     assert.ok(d && d.side === 'R', 'A9 opens right into A6');
     assert.ok(DOOR_TABLE.A6.some(x => x.to === 'A9' && x.side === 'L'), 'and A6 opens left into A9');
-    for (let k = d.a; k <= d.b; k++) assert.equal(MAPS.A9[k][d.wall], '.', `door tile ${d.wall},${k} is open`);
+    // The default door's bottom row is the floor row: it stays floor (V5-beginner-1).
+    for (let k = d.a; k < d.b; k++) assert.equal(MAPS.A9[k][d.wall], '.', `door tile ${d.wall},${k} is open`);
+    assert.equal(MAPS.A9[d.b][d.wall], '#', `door tile ${d.wall},${d.b} is the floor, as painted`);
     // the shipped rooms other than A6 are unchanged (against the generated shipped
     // baseline, so rooms a copy already holds cannot clash with this test's A9)
     const before = await shippedMaps();

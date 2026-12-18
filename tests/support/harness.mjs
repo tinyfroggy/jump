@@ -1,10 +1,9 @@
-// Headless harness: runs the real game simulation (js/game.js) in Node with
-// tiny DOM stubs, the real sprite data and a scriptable input device.
-import { readFileSync } from 'node:fs';
-import { runInNewContext } from 'node:vm';
-import { fileURLToPath } from 'node:url';
-
-const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+// Headless harness: runs the real game simulation (js/game.js) with tiny DOM
+// stubs, the real sprite data and a scriptable input device. The tests run it in
+// Node; the Room editor's way-back check (editor/rooms/way-back-worker.js) runs
+// it in a browser worker.
+const NODE = typeof process !== 'undefined' && !!process.versions?.node;
+const ROOT = new URL('../..', import.meta.url);
 
 const noopCtx = new Proxy({
   // A real canvas context always answers an ImageData; spriteCanvas (custom enemy
@@ -34,12 +33,18 @@ globalThis.JUMP_STORAGE_NS = '';
 globalThis.window = globalThis;
 
 const sandbox = { window: {} };
-runInNewContext(readFileSync(`${ROOT}js/sprites/base.js`, 'utf8'), sandbox);
-runInNewContext(readFileSync(`${ROOT}js/sprites/chapter.js`, 'utf8'), sandbox);
-runInNewContext(readFileSync(`${ROOT}js/sprites/works.js`, 'utf8'), sandbox);
-// M4.1 hero sets, loaded like index.html does (art.js reads them from window).
-runInNewContext(readFileSync(`${ROOT}js/sprites/hero.js`, 'utf8'), sandbox);
-runInNewContext(readFileSync(`${ROOT}js/sprites/hero-title.js`, 'utf8'), sandbox);
+// base, chapter and works sprites, then the M4.1 hero sets, loaded like index.html does
+// (art.js reads them from window).
+const SCRIPTS = [
+  'js/sprites/base.js', 'js/sprites/chapter.js', 'js/sprites/works.js',
+  'js/sprites/hero.js', 'js/sprites/hero-title.js',
+].map(p => new URL(p, ROOT));
+if (NODE) {
+  const [{ readFileSync }, { runInNewContext }] = await Promise.all([import('node:fs'), import('node:vm')]);
+  for (const url of SCRIPTS) runInNewContext(readFileSync(url, 'utf8'), sandbox);
+} else {
+  for (const url of SCRIPTS) new Function('window', await (await fetch(url)).text())(sandbox.window);
+}
 globalThis.SPRITES_HERO = sandbox.window.SPRITES_HERO;
 globalThis.SPRITES_HERO_TITLE = sandbox.window.SPRITES_HERO_TITLE;
 export const SPRITES = sandbox.window.SPRITES;

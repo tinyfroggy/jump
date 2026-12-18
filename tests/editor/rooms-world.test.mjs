@@ -19,6 +19,11 @@ import { duplicateRoomData, nextRoomId } from '../../editor/rooms/room-duplicate
 import { buildTemplate, preserveTemplateObligations } from '../../editor/rooms/room-templates.js';
 import { ROCK_TILES } from '../../editor/rooms/door-drag.js';
 import { worldFromGame, finishCheck } from '../../js/works/world/progress.js';
+import { auditRoom } from '../../tools/works/door-rules.mjs';
+import { levelChecklist, gateAcross } from '../../editor/rooms/level-checklist.js';
+import { writePaste, pasteMessage } from '../../editor/rooms/copy-paste-logic.js';
+import { unsealedGateErrors } from '../../editor/shared/share.js';
+import { carvedLines } from '../../js/works/world/door-carve.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const EMPTY = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
@@ -286,7 +291,7 @@ test('rooms-world: deleting a whole map leaves no dangling reference (RDA-9)', (
 // --- one solid list (RDA-4) ----------------------------------------------------------------------
 test('rooms-world: editor, author and runtime share the one solid-tile list (RDA-4)', () => {
   assert.deepEqual([...ROCK_TILES].sort(), [...SOLID_TILE_SET].sort());
-  assert.ok(SOLID_TILE_SET.has('Y') && SOLID_TILE_SET.has('H'), 'reinforced rock and shutters are rock a tunnel carves');
+  assert.ok(SOLID_TILE_SET.has('Y') && SOLID_TILE_SET.has('H'), 'reinforced rock and shutters are on the shared rock list');
 });
 
 // --- the author tool agrees (RDA-4/5/6, sandbox runs like tests/editor/custom.test.mjs) ----------
@@ -311,19 +316,86 @@ test('rooms-world: the author carves reinforced rock behind a door like plain ro
     const r = s.author();
     assert.ok(r.ok, r.out);
     const { MAPS } = await s.maps();
-    for (const row of [12, 13, 14, 15]) assert.equal(MAPS.A9[row][CW - 2], '.', `row ${row}: the Y behind the door is carved`);
+    for (const row of [12, 13, 14]) assert.equal(MAPS.A9[row][CW - 2], '.', `row ${row}: the Y behind the door is carved`);
+    assert.equal(MAPS.A9[15][CW - 2], 'Y', 'row 15 is the floor: it stays as painted (V5-beginner-1)');
   } finally { s.done(); }
 });
 
-test('rooms-world: the author refuses a door tunnel thicker than 6 tiles, pocket and all (RDA-5)', () => {
+// A9 with a gate or shutter painted `k` tiles in from its right-hand door (0 = in the doorway),
+// rows 12-15 high, rock above it to the ceiling.
+const gatedA9 = (k, ch, top = 12) => A9(Array.from({ length: 15 }, (_, i) => ({ c: CW - 1 - k, r: i + 1, ch: i + 1 >= top ? ch : '#' })));
+
+test('rooms-world: a door never carves away a boss gate or shutter painted behind it (V5-RM-2)', async () => {
+  for (const [k, ch] of [[0, 'G'], [1, 'G'], [2, 'G'], [3, 'G'], [1, 'H'], [2, 'H'], [3, 'H']]) {
+    const s = sandbox({ ...EMPTY, rooms: { A9: gatedA9(k, ch) }, doors: [['A9', 'A6', {}]] });
+    try {
+      const r = s.author();
+      assert.ok(r.ok, r.out);
+      const { MAPS } = await s.maps();
+      assert.equal([12, 13, 14, 15].map(row => MAPS.A9[row][CW - 1 - k]).join(''), ch.repeat(4), `${ch} painted ${k} tiles in from the door`);
+    } finally { s.done(); }
+  }
+});
+
+test('rooms-world: the checklist says of a doorway gate what the door rules say of the built room (V5-RM-2)', async () => {
+  const door = { side: 'R', wall: CW - 1, a: 12, b: 15 };
+  // A full-height gate, and a shorter one with rock on top that the door's own tunnel clears.
+  for (const k of [0, 1, 2, 3]) for (const top of [12, 13]) {
+    const room = gatedA9(k, 'G', top);
+    const s = sandbox({ ...EMPTY, rooms: { A9: room }, doors: [['A9', 'A6', {}]] });
+    try {
+      const r = s.author();
+      assert.ok(r.ok, r.out);
+      const { MAPS, DOOR_TABLE } = await s.maps();
+      const found = auditRoom('A9', [...MAPS.A9], DOOR_TABLE.A9);
+      const sealed = MAPS.A9.join('').includes('G') && !found.issues.some(i => i.door.includes(' gate ') && i.what.startsWith('a closed door with air'));
+      const step = levelChecklist({ map: room.map, doors: 1, doorways: [{ ...door, deep: true }], boss: 'clerk' }).find(x => x.id === 'boss-gates');
+      assert.equal(step.done, sealed, `gate ${k} in, from row ${top}: the checklist and the built room agree`);
+    } finally { s.done(); }
+  }
+});
+
+test('rooms-world: rock thicker than 6 behind a door warns, and only --strict refuses it (RDA-5, V5-persistence-2)', async () => {
   const extra = [];
   for (let c = CW - 8; c < CW - 1; c++) for (const r of [12, 13, 14, 15]) extra.push({ c, r, ch: '#' });
   const s = sandbox({ ...EMPTY, rooms: { A9: A9(extra) }, doors: [['A9', 'A6', {}]] });
   try {
-    const r = s.author('--check');
-    assert.equal(r.ok, false, 'a 7-deep pocket must not pass');
-    assert.match(r.out, /rock behind door R->A6[^\n]*thick/);
+    const r = s.author();
+    assert.ok(r.ok, `older work with a thick wall still builds:\n${r.out}`);
+    assert.match(r.out, /warning: A9: rock behind door R->A6[^\n]*7 tiles thick/);
+    // Built as before the quality rules: the tunnel goes 6 deep and stops.
+    const { MAPS } = await s.maps();
+    for (const row of [12, 13, 14]) assert.equal(MAPS.A9[row].slice(CW - 8, CW - 1), '#......', `row ${row}`);
+    const strict = s.author('--check', '--strict');
+    assert.equal(strict.ok, false, 'check, share and merge refuse it');
+    assert.match(strict.out, /rock behind door R->A6[^\n]*thick/);
   } finally { s.done(); }
+});
+
+test('rooms-world: a floor-to-ceiling wall under an up/down door builds instead of crashing the author (V5-persistence-1)', async () => {
+  const wall = col => Array.from({ length: CH }, (_, r) => ({ c: col, r, ch: '#' }));
+  const data = overrides => ({
+    ...EMPTY,
+    rooms: { A12: { name: 'Above', rects: [[1, 9, 1, 1]], map: blank(1, 1, wall(15)), params: {} } },
+    doors: [['A1', 'A12', {}]],
+    overrides,
+  });
+  const { MAPS } = await import('../../js/works/room-maps.js');
+  const painted = MAPS.A1.map(row => [...String(row).replaceAll('1', '.')]);
+  for (const r of painted) r[15] = '#';
+  // The new room below the door, and a repainted shipped room above it.
+  for (const [name, d] of [['new room', data({})], ['repainted room', data({ A1: { map: painted.map(r => r.join('')) } })]]) {
+    const s = sandbox(d);
+    try {
+      const r = s.author();
+      assert.ok(r.ok, `${name}: ${r.out.slice(0, 600)}`);
+      const gen = await s.maps();
+      // A12's bottom door (rows CH-1 up): 6 tiles of the wall are carved, the rest stays.
+      for (let k = 1; k <= 6; k++) assert.equal(gen.MAPS.A12[CH - 1 - k][15], '.', `${name}: carved ${k} deep`);
+      assert.equal(gen.MAPS.A12[CH - 8][15], '#', `${name}: the wall beyond the tunnel stays`);
+      assert.match(r.out, /warning: A12: rock behind door[^\n]*tiles thick/, name);
+    } finally { s.done(); }
+  }
 });
 
 test('rooms-world: a tunnelling door into a REPAINTED shipped room is carved by the author, not refused (V4-ROOMS-1)', async () => {
@@ -361,15 +433,17 @@ test('rooms-world: a tunnelling door into a REPAINTED shipped room is carved by 
       }
     } finally { s.done(); }
   }
-  // Depth 7: editor and author refuse together.
+  // Depth 7: the editor refuses to place the door; the build warns (older work must still
+  // load) and refuses it only when strict.
   const overrideMap = withDepth(7);
   const inward7 = (step, i) => overrideMap[step] && overrideMap[step][13 + i];
   assert.equal(checkDoor({ cell: 0, off: 13, size: 4 }, { orient: 'H', cells: [9] }, { inward: [inward7] }).code, 'rock', 'editor refuses depth 7');
   const s7 = sandbox(dataFor(7));
   try {
     const r = s7.author('--check');
-    assert.equal(r.ok, false, 'author refuses depth 7 with an override too');
-    assert.match(r.out, /rock behind door T->A12[^\n]*tiles thick/);
+    assert.ok(r.ok, `author builds depth 7 with an override too:\n${r.out}`);
+    assert.match(r.out, /warning: A1: rock behind door T->A12[^\n]*tiles thick/);
+    assert.equal(s7.author('--check', '--strict').ok, false, 'strict refuses depth 7');
   } finally { s7.done(); }
 });
 
@@ -576,4 +650,99 @@ test('wave5: footer position wording is plain in both modes (no bare "tile" over
   const src = readFileSync(new URL('../../editor/rooms/rooms.js', import.meta.url), 'utf8');
   assert.match(src, /`tile \$\{c\}, \$\{rr\}`/, 'tiles mode says tile');
   assert.match(src, /px`\)/, 'art mode says px');
+});
+
+// A room as rows of characters, and the editor's two refusals, for the paste tests.
+const pasteRoom = rows => {
+  const g = rows.map(r => [...r]);
+  const solid = (c, r) => g[r]?.[c] === undefined || g[r][c] === '#';
+  const setTile = (c, r, ch, skin, { pasted = false } = {}) => {
+    if (ch === 'c' && !pasted && g[r][c] === '#') return false;
+    g[r][c] = ch;
+  };
+  return { g, api: { isFoe: ch => ch === 'c' || ch === 'e', flies: ch => ch === 'e', solid, setTile }, rows: () => g.map(r => r.join('')) };
+};
+const cellsAt = (piece, c0, r0) => piece.flatMap((row, r) => [...row].map((ch, c) => ({ c: c0 + c, r: r0 + r, ch, skin: null })));
+
+test('rooms-world: a pasted enemy is judged against the room the paste leaves, not what it covers (V5-RM-4)', () => {
+  // Enemy and floor cut together, pasted one row lower: the enemy lands where floor was.
+  const room = pasteRoom(['........', '........', '########', '########']);
+  assert.deepEqual(writePaste(cellsAt(['.c.', '###'], 1, 2), room.api), { walled: 0, refused: 0 });
+  assert.deepEqual(room.rows(), ['........', '........', '#.c.####', '########']);
+
+  // Two enemies side by side onto rock: each is room for the other.
+  const two = pasteRoom(['######', '######']);
+  assert.deepEqual(writePaste(cellsAt(['.cc.'], 1, 0), two.api), { walled: 0, refused: 0 });
+  assert.equal(two.rows()[0], '#.cc.#');
+});
+
+test('rooms-world: a pasted enemy walled in by rock is left out and counted (V5-RM-4)', () => {
+  const room = pasteRoom(['########', '########']);
+  const left = writePaste(cellsAt(['c'], 3, 0), room.api);
+  assert.deepEqual(left, { walled: 1, refused: 0 });
+  assert.equal(room.rows()[0], '########', 'the rock stays');
+  assert.match(pasteMessage('Cut piece', left), /1 enemy left out: rock on both sides/);
+  // A flying one needs no floor room: it is taken.
+  assert.deepEqual(writePaste(cellsAt(['e'], 3, 0), room.api), { walled: 0, refused: 0 });
+  assert.equal(pasteMessage('Cut piece'), 'Pasted "Cut piece". Ctrl+Z undoes it in one step.');
+});
+
+test('rooms-world: the gate hint says which way the rock goes (V5-RM-8)', async () => {
+  const doors = [{ side: 'B', wall: 16, a: 13, b: 16 }, { side: 'L', wall: 0, a: 11, b: 14 }];
+  assert.equal(gateAcross(14, 15, doors), true, 'across the floor doorway');
+  assert.equal(gateAcross(1, 12, doors), false, 'in a side doorway');
+  assert.equal(gateAcross(14, 5, doors), false, 'far from the floor door');
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(join(ROOT, 'editor/rooms/rooms.js'), 'utf8');
+  assert.match(src, /toast\(gateAcross\(c, r, doorsOf\(cur\.id\)\)\s+\? '[^']*rock directly left and right of the gate/);
+});
+
+// --- V5-beginner-1: the floor under a side door is the floor the editor shows ---------------------
+// A9's blank room has its floor on rows 15-16, and the default side door is rows 12-15.
+test('rooms-world: a side door on the floor leaves the floor as painted, and a gate beside it seals (V5-beginner-1)', async () => {
+  const gate = Array.from({ length: 14 }, (_, i) => ({ c: CW - 6, r: i + 1, ch: 'G' }));
+  const s = sandbox({ ...EMPTY, rooms: { A9: A9(gate) }, doors: [['A9', 'A6', {}]] });
+  try {
+    const r = s.author('--strict');
+    assert.ok(r.ok, r.out);
+    assert.doesNotMatch(r.out, /does not seal/);
+    const { MAPS, DOOR_TABLE } = await s.maps();
+    assert.deepEqual([DOOR_TABLE.A9[0].a, DOOR_TABLE.A9[0].b], [12, 15], 'the default door');
+    for (const row of [15, 16]) assert.equal(MAPS.A9[row], blank()[row], `row ${row}: built as the editor shows it`);
+    assert.equal([12, 13, 14].map(row => MAPS.A9[row][CW - 1]).join(''), '...', 'the doorway above the floor is open');
+    assert.deepEqual(auditRoom('A9', [...MAPS.A9], DOOR_TABLE.A9).issues, []);
+  } finally { s.done(); }
+});
+
+test('rooms-world: the Boss gates step is never ticked while a gate warning stands (V5-beginner-1)', async () => {
+  const gateTo = (rows, extra = []) => A9([...Array.from({ length: rows }, (_, i) => ({ c: CW - 6, r: i + 1, ch: 'G' })), ...extra]);
+  const hole = { c: CW - 1, r: 12, ch: '.' }; // painted air at the top of a doorway the shutter fills in
+  const cases = [
+    { name: 'gate to the floor', room: gateTo(14), shutter: false },
+    { name: 'gate one tile short', room: gateTo(13), shutter: false },
+    { name: 'gate beside a shutter door', room: A9([...Array.from({ length: 11 }, (_, i) => ({ c: CW - 1, r: i + 1, ch: 'G' })), hole]), shutter: true },
+  ];
+  for (const { name, room, shutter } of cases) {
+    const data = { ...EMPTY, rooms: { A9: room }, doors: [['A9', 'A6', shutter ? { shutter: true } : {}]] };
+    const s = sandbox(data);
+    try {
+      const r = s.author();
+      assert.ok(r.ok, r.out);
+      const warned = /does not seal/.test(r.out) || unsealedGateErrors(data).length > 0;
+      const step = levelChecklist({ map: room.map, doors: 1, doorways: [{ side: 'R', wall: CW - 1, a: 12, b: 15, deep: true, shutter }], boss: 'clerk' }).find(x => x.id === 'boss-gates');
+      assert.equal(step.done, !warned, name);
+    } finally { s.done(); }
+  }
+});
+
+test('rooms-world: a door high in a thick wall is tunnelled whole, but a short ledge under a door stays (V5-beginner-1)', () => {
+  const door = { side: 'R', wall: CW - 1, a: 5, b: 8, deep: true };
+  const behind = (rows, depth) => rows.flatMap(r => Array.from({ length: depth }, (_, i) => ({ c: CW - 2 - i, r, ch: '#' })));
+  const inner = (map, r) => map[r].slice(CW - 7, CW);
+  const wall = carvedLines(blank(1, 1, behind([4, 5, 6, 7, 8, 9], 3)), [door]);
+  for (const r of [5, 6, 7, 8]) assert.equal(inner(wall, r), '.......', `wall row ${r}`);
+  const ledge = blank(1, 1, behind([8], 3));
+  const out = carvedLines(ledge, [door]);
+  assert.equal(out[8], ledge[8], 'the three-tile ledge is as painted');
+  assert.equal(inner(out, 7), '.......');
 });

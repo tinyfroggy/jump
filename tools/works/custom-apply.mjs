@@ -7,6 +7,7 @@ import { VESSELS } from './secrets.mjs';
 import { auditRoom } from './door-rules.mjs';
 import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, FOE_BASES, FOE_GLYPH_POOL, foeHpCap, worldOf, WORLD_RE, MAIN_WORLD, GAME_BOSSES } from '../../js/works/custom/custom.js';
 import { RECTS, validRects, SOLID_TILE_SET } from '../../js/works/world/layout.js';
+import { carveDoor } from '../../js/works/world/door-carve.js';
 import { roomSoundErrors } from '../../js/works/world/room-sound.js';
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
 import { TRAP_RULES } from '../../js/works/world/traps.js';
@@ -248,40 +249,20 @@ export function applyOverrides(R, table, errors, warnings = errors) {
     if (!copyMap(id, g, o.map, errors)) continue;
     for (const t of table[id] || []) {
       const vert = t.side === 'L' || t.side === 'R';
-      const rowsInfo = [];
-      for (let k = t.a; k <= t.b; k++) {
-        const c = vert ? t.wall : k, r = vert ? k : t.wall;
-        g.set(c, r, t.shutter ? 'H' : '.');
-        const dc = t.side === 'L' ? 1 : t.side === 'R' ? -1 : 0, dr = t.side === 'T' ? 1 : t.side === 'B' ? -1 : 0;
-        const ic = c + dc, ir = r + dr;
-        // The override map was just copied over the main pass's carved grid, which wiped any
-        // tunnel an editor (deep) door had carved into this room. Carve it again here, exactly
-        // like the main pass (count ≤6, carve to air, bottom walking-surface lane exempted), so
-        // a door the editor promised (checkDoor allows ≤6) is the door the author builds —
-        // repainting a shipped room must not refuse every save over its border rock
-        // (V4-ROOMS-1). Shipped (non-deep) doors keep the plain behind-door rock check.
-        // The shared solid list (layout.js SOLID_TILE_SET): reinforced Y and shutter H behind
-        // a door block the player exactly like plain rock (RDA-4).
-        if (t.deep) {
-          let depth = 0;
-          while (SOLID_TILE_SET.has(g.at(c + dc * (depth + 1), r + dr * (depth + 1)))) depth++;
-          rowsInfo.push({ k, depth, ic, ir });
-          for (let s = 1; s <= Math.min(depth, 6); s++) g.set(c + dc * s, r + dr * s, '.');
-        } else if (SOLID_TILE_SET.has(g.at(ic, ir))) {
-          // Reinforced rock and shutters can be broken or opened in the game, and a repaint
-          // with one behind a door saved before they counted as rock: warn, never refuse.
-          ('YH'.includes(g.at(ic, ir)) ? warnings : errors).push(`${id}: rock behind door ${t.side}->${t.to} at ${ic},${ir}`);
-        }
-      }
-      // Depth over 6 on some rows only pockets those rows when another row tunnels
-      // through (a warning); when no row gets through, the door leads into rock with
-      // no passage — the room cannot be played through it (hard error).
-      if (t.deep) {
-        const cand = rowsInfo.filter(x => !(vert && x.k === t.b));
-        const through = (cand.length ? cand : rowsInfo).some(x => x.depth <= 6);
-        for (const x of rowsInfo) if (x.depth > 6 && !(vert && x.k === t.b))
-          (through ? warnings : errors).push(`${id}: rock behind door ${t.side}->${t.to} at ${x.ic},${x.ir} is ${x.depth} tiles thick; a door tunnels through at most 6`);
-      }
+      // The override map was just copied over the main pass's carved grid, which wiped any
+      // tunnel an editor (deep) door had carved into this room. Carve it again here, exactly
+      // like the main pass (door-carve.js), so a door the editor promised (checkDoor allows
+      // ≤6) is the door the author builds — repainting a shipped room must not refuse every
+      // save over its border rock (V4-ROOMS-1).
+      const rowsInfo = carveDoor(g, t);
+      // Shipped (non-deep) doors keep the plain behind-door rock check. The shared solid list
+      // (layout.js SOLID_TILE_SET): reinforced Y and shutter H behind a door block the player
+      // exactly like plain rock (RDA-4). Both break or open in the game, and a repaint with
+      // one behind a door saved before they counted as rock: warn, never refuse.
+      if (!t.deep) for (const { ic, ir } of rowsInfo) if (SOLID_TILE_SET.has(g.at(ic, ir))) ('YH'.includes(g.at(ic, ir)) ? warnings : errors).push(`${id}: rock behind door ${t.side}->${t.to} at ${ic},${ir}`);
+      // Rock thicker than the tunnel: a warning (--strict refuses it), like the main pass.
+      if (t.deep) for (const x of rowsInfo) if (x.depth > 6 && !(vert && x.k === t.b))
+        warnings.push(`${id}: rock behind door ${t.side}->${t.to} at ${x.ic},${x.ir} is ${x.depth} tiles thick; a door tunnels through at most 6`);
     }
   }
 }

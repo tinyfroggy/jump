@@ -253,12 +253,16 @@ const PAINTERS = {
     const pitW = clamp(Math.round(cols * 0.2), 5, 10);
     const [p0, p1] = centred(pitW, cols);
     floor([[p0, p1]]);
-    // The middle platform, on two short legs.
+    // The middle platform, on two short legs where there is room for them. In a narrow room
+    // the planks over the pit would reach the legs and close a box under the platform that the
+    // player can jump up into and never leave, so it stands without legs there.
     const [m0, m1] = centred(clamp(Math.round(cols * 0.36), 8, 22), cols);
     const mid = Math.floor(rows / 2);
     fill(m0, mid, m1, mid + 1, '#');
-    fill(m0, mid + 2, m0 + 1, mid + 4, '#');
-    fill(m1 - 1, mid + 2, m1, mid + 4, '#');
+    if (p0 - 2 > m0 + 2) {
+      fill(m0, mid + 2, m0 + 1, mid + 4, '#');
+      fill(m1 - 1, mid + 2, m1, mid + 4, '#');
+    }
     // Planks over the pit and in the corners, so every side is easy to reach.
     for (let c = p0 - 2; c <= p1 + 2; c++) set(c, bottom(c) - 3, '=');
     hline(3, 2, 7, '='); hline(3, cols - 9, cols - 3, '=');
