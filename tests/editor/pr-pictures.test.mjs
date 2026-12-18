@@ -12,7 +12,11 @@ import { decodePng } from '../../tools/works/art/png.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CLI = join(ROOT, 'tools/works/pr-pictures.mjs');
-const clip = name => spawnSync(process.execPath, [CLI, ...name], { cwd: ROOT, encoding: 'utf8', timeout: 120000, env: { ...process.env, PLAYWRIGHT_CORE: process.env.PLAYWRIGHT_CORE || '/nonexistent-prp-pw' } });
+// R-ART-10: finite but load-tolerant (dev-server-readiness.test.mjs pins >= 180 s). The render
+// below spawns two dev servers and headless-Chromium renders; at its old 120 s limit it flaked
+// under full-suite load (alone it takes ~25 s). Finite still: a hung render fails at 180 s.
+const CLI_TIMEOUT_MS = 180000;
+const clip = name => spawnSync(process.execPath, [CLI, ...name], { cwd: ROOT, encoding: 'utf8', timeout: CLI_TIMEOUT_MS, env: { ...process.env, PLAYWRIGHT_CORE: process.env.PLAYWRIGHT_CORE || '/nonexistent-prp-pw' } });
 
 test('pr-pictures: parseArgs validates the target and options', () => {
   const o = parseArgs(['A1']);
@@ -50,7 +54,7 @@ test('pr-pictures: --dry-run prints the plan and writes nothing (DEVX-16)', () =
   } finally { rmSync(join(out, '..'), { recursive: true, force: true }); }
 });
 
-test('pr-pictures: renders a before/after actor pair from a ref worktree and the current tree (DEVX-16)', { timeout: 120000 }, () => {
+test('pr-pictures: renders a before/after actor pair from a ref worktree and the current tree (DEVX-16)', { timeout: CLI_TIMEOUT_MS }, () => {
   const dir = mkdtempSync(join(tmpdir(), 'jump-prp-render-'));
   try {
     const r = clip(['hound', '--ref', 'HEAD', '--topic', 'test/hound', '--out', dir]);

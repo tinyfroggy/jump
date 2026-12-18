@@ -535,11 +535,22 @@ test('share-ready V6-content-3: room copies get the first free copy name', async
     rooms: { A9: { name: 'Hall', rects: [[0, 0, 1, 1]], map: ['....', '####'] } },
     overrides: {}, scenery: {}, doors: [], foes: {}, sprites: {}, blocks: {}, reskins: {},
   };
-  const one = duplicateRoomData(data, 'A9', 'B9', { x: 2, y: 0 });
-  const two = duplicateRoomData(data, 'A9', 'B10', { x: 4, y: 0 });
+  // The copy ids are computed free (V7BEGIN-2): 'B9'/'B10' hard-coded here broke every
+  // beginner whose first District-B rooms took those ids — the editor hands out B9 first.
+  const freeB = () => {
+    for (let n = 9; n <= 99; n++) {
+      const id = `B${n}`;
+      if (!RECTS[id] && !Object.hasOwn(data.rooms, id)) return id;
+    }
+    throw new Error('no free B room id');
+  };
+  const copy1 = freeB();
+  const one = duplicateRoomData(data, 'A9', copy1, { x: 2, y: 0 });
+  const copy2 = freeB();
+  const two = duplicateRoomData(data, 'A9', copy2, { x: 4, y: 0 });
   assert.equal(one.ok && two.ok, true, JSON.stringify([one, two]));
-  assert.equal(data.rooms.B9.name, 'Hall copy');
-  assert.equal(data.rooms.B10.name, 'Hall copy 2', 'the second copy does not reuse the first copy\'s name');
+  assert.equal(data.rooms[copy1].name, 'Hall copy');
+  assert.equal(data.rooms[copy2].name, 'Hall copy 2', 'the second copy does not reuse the first copy\'s name');
   assert.equal(roomCopyName(data, 'Hall'), 'Hall copy 3');
   assert.equal(roomCopyName(data, ' hall '), 'Hall copy 3'.replace('Hall', 'hall'), 'names compare trimmed and case-insensitively');
 });
