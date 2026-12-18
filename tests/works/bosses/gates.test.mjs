@@ -369,6 +369,11 @@ for (const side of ['L', 'R']) {
     walkIn(sim, 1, `${side} door, boss beside the gate`);
     const boss = sim.boss();
     assert.ok(side === 'L' ? boss.x >= 2 * T : boss.x + boss.w <= 28 * T, `the boss stands on its own side of the gate (x ${boss.x})`);
+    sim.input.hold(sim.outKey);
+    for (let i = 0; i < 300; i++) { sim.p.iframeT = 9; sim.step(1); } // the boss there must not kill them
+    sim.input.release(sim.outKey);
+    assert.equal(sim.run.roomId, sim.arena, 'no walking back out through the shut gate');
+    assert.ok(sim.tail() >= 2, `stopped by the gate (${sim.tail().toFixed(2)} tiles in)`);
     damageEnemy(sim.world, boss, 999, 'sword');
     sim.step(2);
     assert.equal(sim.world.level.gatesOpen, true);
