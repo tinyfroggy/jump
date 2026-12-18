@@ -1,0 +1,93 @@
+// Shared reload drafts (V2-coverage-1): the Rooms draft rules generalised for the other
+// editors — kept while dirty in this browser only, adopted only when the saved data is
+// still exactly what the draft was taken against, cleared by any successful save.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { snapshotOf, draftAdoptable, createDraftStore } from '../../editor/shared/draft.js';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+
+const memStorage = () => {
+  const m = new Map();
+  return {
+    getItem: k => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => m.set(k, String(v)),
+    removeItem: k => m.delete(k),
+    dump: () => [...m.entries()],
+  };
+};
+
+test('V2-coverage-1: snapshotOf is key-order independent and only sees the picked sections', () => {
+  const a = { foes: { 1: { name: 'A', hp: 3 } }, sprites: { x: 1 } };
+  const b = { sprites: { x: 2 }, foes: { 1: { hp: 3, name: 'A' } } };
+  assert.equal(snapshotOf(a, ['foes']), snapshotOf(b, ['foes']), 'same foes in any key order snapshot equal (sprites change ignored)');
+  assert.notEqual(snapshotOf(a, ['foes']), snapshotOf({ foes: { 1: { name: 'A', hp: 4 } } }, ['foes']), 'a change inside the picked sections changes the snapshot');
+  assert.equal(snapshotOf({}, ['foes']), snapshotOf({ foes: {} }, ['foes']), 'a missing section snapshots as empty');
+});
+
+test('V2-coverage-1: draftAdoptable needs an exact snapshot match and a sections object', () => {
+  const good = { v: 1, savedSnapshot: 'abc', sections: { foes: {} } };
+  assert.equal(draftAdoptable(good, 'abc'), true);
+  assert.equal(draftAdoptable(good, 'abcd'), false, 'saved data moved on: stale draft loses');
+  assert.equal(draftAdoptable(null, 'abc'), false);
+  assert.equal(draftAdoptable('x', 'abc'), false);
+  assert.equal(draftAdoptable({ savedSnapshot: 'abc' }, 'abc'), false, 'no sections: not adoptable');
+  assert.equal(draftAdoptable({ savedSnapshot: 3, sections: {} }, '3'), false, 'snapshot must be a string');
+});
+
+test('V2-coverage-1: store round-trips, adopts only when fresh, stale drafts are cleared', () => {
+  const storage = memStorage();
+  const store = createDraftStore('jump-editor:draft:enemies', { storage, now: () => 4242 });
+  assert.equal(store.adopt('snap1'), null, 'nothing kept yet');
+  assert.equal(store.write({ savedSnapshot: 'snap1', sections: { foes: { 1: { name: 'Drafty' } } }, extra: { glyph: '1' } }), true);
+  const adopted = store.adopt('snap1');
+  assert.equal(adopted.sections.foes['1'].name, 'Drafty');
+  assert.equal(adopted.extra.glyph, '1');
+  assert.equal(adopted.ts, 4242);
+  assert.equal(store.adopt('snap2'), null, 'saved data moved on since the draft: discarded');
+  assert.equal(storage.getItem('jump-editor:draft:enemies'), null, 'stale draft removed');
+  store.write({ savedSnapshot: 'snap3', sections: { foes: {} } });
+  store.clear();
+  assert.equal(store.read(), null, 'clear (a successful save) drops the draft');
+});
+
+test('V2-coverage-1: schedule debounces to the latest payload; clear cancels a pending write', async () => {
+  const storage = memStorage();
+  const store = createDraftStore('k', { storage, delay: 15 });
+  store.schedule(() => ({ savedSnapshot: 's', sections: { foes: { v: 1 } } }));
+  store.schedule(() => ({ savedSnapshot: 's', sections: { foes: { v: 2 } } }));
+  await new Promise(r => setTimeout(r, 60));
+  assert.equal(store.read().sections.foes.v, 2, 'only the latest payload was written');
+  store.schedule(() => ({ savedSnapshot: 's', sections: { foes: { v: 3 } } }));
+  store.clear();
+  await new Promise(r => setTimeout(r, 60));
+  assert.equal(store.read(), null, 'a save landing inside the debounce window cancels the pending draft write');
+});
+
+test('V2-coverage-1: a failing storage reports once and never throws into the editor', () => {
+  let calls = 0;
+  const bad = { getItem: () => null, setItem: () => { throw new Error('QuotaExceeded'); }, removeItem: () => {} };
+  const store = createDraftStore('k', { storage: bad, onFail: () => { calls++; } });
+  assert.equal(store.write({ savedSnapshot: 's', sections: {} }), false);
+  assert.equal(store.write({ savedSnapshot: 's', sections: {} }), false);
+  assert.equal(calls, 1, 'the one-time plain warning fires once');
+});
+
+test('V2-coverage-1: every editor wires the shared draft store with its own key and clears it on save', () => {
+  const cases = [
+    ['editor/enemies/enemies.js', 'jump-editor:draft:enemies'],
+    ['editor/bosses/bosses.js', 'jump-editor:draft:bosses'],
+    ['editor/texts/texts.js', 'jump-editor:draft:texts'],
+    ['editor/art/art.js', 'jump-editor:draft:art'],
+  ];
+  for (const [rel, key] of cases) {
+    const src = readFileSync(join(ROOT, rel), 'utf8');
+    assert.match(src, new RegExp(`createDraftStore\\('${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'`), `${rel} creates its draft store`);
+    assert.match(src, /draftStore\.adopt\(savedSnapshot\)/, `${rel} adopts only against its saved snapshot`);
+    assert.match(src, /draftStore\.clear\(\)/, `${rel} clears the draft on a successful save`);
+    assert.match(src, /snapshotOf\(data, DRAFT_SECTIONS\)/, `${rel} snapshots its saved sections`);
+  }
+});
