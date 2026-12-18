@@ -60,6 +60,7 @@ import { MAPS } from '../../js/works/room-maps.js';
 import { markBooted } from '../shared/embed.js'; // Studio presses (#new) wait for boot (BEG-1)
 import { humanSpriteName } from '../shared/words.js'; // plain drawing names first (V2-coverage-7)
 import { FOE_GLYPH_POOL, foeTier, foeHpCap, foePlacement, deleteFoeWithErase, duplicateFoe } from '../shared/foe-core.js';
+import { humanSpriteName } from '../shared/words.js';
 
 const CHARS = L.CHARS;
 const MAXPX = 512;
@@ -179,23 +180,41 @@ function snapshot(others = []) { hist.begin(name, others); }
 function render() { renderFrames(); renderPalette(); renderList(); renderAnim(); draw(); }
 // After an edit. Unsaved only when the drawing really changed; with nothing begun (an edit
 // that keeps no undo step) it counts as a change, as before.
+// What a delete removed beyond the drawing itself (its same-name block and redraw links), kept
+// until the next real edit so an immediate Ctrl+Z can put those links back with the drawing
+// (V2-coverage-5). The drawing itself comes back through its own undo step (below).
+let deleteTrash = null;
 function changed() {
   const begun = hist.pending, did = hist.commit();
+  if (did) deleteTrash = null; // a new edit ends the immediate-restore window for collateral links
   if (did || !begun) setDirty(true);
   render();
   return did || !begun;
 }
 function undoRedo(redo) {
-  if (!name) return;
-  dropSel(); // a lifted selection is put down first: it is part of the step to undo
-  // Own entries only: a drawing may be called "constructor".
-  if (!Object.hasOwn(hist.stacks, name)) return;
-  const back = hist.step(name, redo);
-  if (!back) return;
-  if (!hasSprite(name)) return select(Object.keys(data.sprites).sort()[0] || null);
-  frame = Math.min(frame, spr().frames.length - 1);
-  sel = null; frameSel = null;
-  setDirty(true); render(); renderSize();
+  if (name && sel) dropSel(); // a lifted selection is put down first: it is part of the step to undo
+  // The newest step across all drawings (art-history stepLatest): after a delete switches the
+  // open drawing, Ctrl+Z must undo the DELETE -- restoring that drawing -- not an older edit
+  // of whichever drawing is open now (V2-coverage-5).
+  const back = hist.stepLatest(redo);
+  if (!back) { toast(redo ? 'Nothing to redo.' : 'Nothing to undo.'); return; }
+  if (!redo && deleteTrash && back.includes(deleteTrash.name) && hasSprite(deleteTrash.name)) {
+    for (const [k, v] of Object.entries(deleteTrash.blocks)) if (!Object.hasOwn(data.blocks, k)) data.blocks[k] = v;
+    for (const [k, v] of Object.entries(deleteTrash.reskins)) if (!Object.hasOwn(data.reskins, k)) data.reskins[k] = v;
+    // Opening the restored drawing makes the recovery visible at once (it was deleted, which
+    // is why another drawing is open now).
+    select(deleteTrash.name);
+    setDirty(true);
+    return;
+  }
+  if (name && hasSprite(name)) {
+    frame = Math.min(frame, spr().frames.length - 1);
+    sel = null; frameSel = null;
+    setDirty(true); render(); renderSize();
+  } else {
+    select(back.find(n => hasSprite(n)) || Object.keys(data.sprites).sort()[0] || null);
+    setDirty(true);
+  }
   if (back.length > 1) toast(`${redo ? 'Redone' : 'Undone'} in ${back.length} drawings: ${back.join(', ')}.`, 3000);
 }
 
@@ -1274,10 +1293,10 @@ function spritePickerDialog() {
   const search = h('input', { type: 'search', class: 'ae-picker-search', placeholder: 'Search game sprites…', 'aria-label': 'Search game sprites', title: 'Filter the game sprites by name', autocomplete: 'off', spellcheck: 'false' });
   const count = h('span', { class: 'hint' });
   const results = h('div', { class: 'ae-picker-results' });
-  const card = k => h('button', { class: 'ae-sprite-card', type: 'button', title: `${k} · ${sizeOf(k)}`, 'aria-label': `Copy ${k}`, onclick: () => { dlg.close(); copyGameSprite(k); } },
+  const card = k => h('button', { class: 'ae-sprite-card', type: 'button', title: `${humanSpriteName(k)} (${k}) · ${sizeOf(k)}`, 'aria-label': `Copy ${humanSpriteName(k)} (${k})`, onclick: () => { dlg.close(); copyGameSprite(k); } },
     h('span', { class: 'ae-sprite-thumb' }, thumb(GAME[k], 48)),
-    h('span', { class: 'ae-sprite-name' }, k),
-    h('span', { class: 'ae-sprite-size' }, sizeOf(k)));
+    h('span', { class: 'ae-sprite-name' }, humanSpriteName(k)),
+    h('span', { class: 'ae-sprite-size' }, `${k} · ${sizeOf(k)}`));
   function renderResults() {
     const groups = filterGroups(Object.entries(GAME_GROUPS), search.value);
     const total = groups.reduce((n, [, keys]) => n + keys.length, 0);
@@ -1393,10 +1412,26 @@ async function boot() {
     if (collateral.sameNameBlock) bits.push(`its block "${name}"`);
     if (collateral.blocks.length) bits.push(`block${collateral.blocks.length > 1 ? 's' : ''} ${collateral.blocks.join(', ')} (they use this drawing)`);
     if (collateral.reskins.length) bits.push(`redraw${collateral.reskins.length > 1 ? 's' : ''} of ${collateral.reskins.join(', ')} (the game shows its own art there again)`);
-    if (!await confirmDialog('Delete drawing?', `Delete "${name}"?${bits.length ? `\n\nThis also removes ${bits.join(' and ')}.` : '\n\nNothing else uses it.'}`, 'Delete')) return;
-    if (data.blocks[name] && data.blocks[name].art === name) delete data.blocks[name];
-    for (const k of Object.keys(data.reskins)) if (data.reskins[k] === name) delete data.reskins[k];
-    gone.add(name); hist.forget(name); delete data.sprites[name]; setDirty(true); select(Object.keys(data.sprites).sort()[0] || null);
+    const recovery = bits.length
+      ? ` This also removes ${bits.join(' and ')}. Press Ctrl+Z straight away to bring it and those links back.`
+      : ' Nothing else uses it. Press Ctrl+Z to bring it back.';
+    if (!await confirmDialog('Delete drawing?', `Delete "${name}"?${recovery}`, 'Delete')) return;
+    // The delete is one undo step (V2-coverage-5): snapshot before, commit after, so Ctrl+Z
+    // restores this drawing (stepLatest finds it even though another drawing opens next).
+    // Its block/redraw links are stashed for an immediate restore (deleteTrash above).
+    const goneName = name;
+    deleteTrash = {
+      name: goneName,
+      blocks: data.blocks[goneName] && data.blocks[goneName].art === goneName ? { [goneName]: JSON.parse(JSON.stringify(data.blocks[goneName])) } : {},
+      reskins: Object.fromEntries(Object.entries(data.reskins).filter(([, v]) => v === goneName)),
+    };
+    snapshot();
+    if (data.blocks[goneName] && data.blocks[goneName].art === goneName) delete data.blocks[goneName];
+    for (const k of Object.keys(data.reskins)) if (data.reskins[k] === goneName) delete data.reskins[k];
+    gone.add(goneName); delete data.sprites[goneName];
+    hist.commit();
+    setDirty(true); select(Object.keys(data.sprites).sort()[0] || null);
+    toast(`Deleted "${goneName}". Ctrl+Z brings it back.`, 5000);
   };
   $('#undo').onclick = () => undoRedo(false);
   $('#redo').onclick = () => undoRedo(true);

@@ -19,6 +19,15 @@ const sizeOf = rec => Object.values(rec).reduce((a, v) => a + (v ? v.length : 4)
 export function createHistory({ read, write, maxBytes = 24e6 } = {}) {
   const stacks = Object.create(null);
   let pending = null; // { main, before: { name: json } }
+  // Global step order (wave 4, V2-coverage-5): per-drawing stacks alone cannot answer "undo the
+  // last thing that happened" after a delete switches the open drawing -- Ctrl+Z undid an older
+  // edit of the new drawing instead of restoring the deleted one. Every commit (and every
+  // step, which pushes the inverse record) stamps its record with the next sequence number and
+  // appends { main, seq } here; stepLatest walks it back to the newest live record.
+  let seq = 0;
+  const seqOf = new WeakMap();
+  const order = [];
+  const stamp = (main, rec) => { const s = ++seq; seqOf.set(rec, s); order.push({ main, seq: s }); };
   const stack = main => stacks[main] || (stacks[main] = { undo: [], redo: [] });
   // Keep the newest steps while they fit in maxBytes, and always the newest one.
   function trim(list) {
@@ -52,6 +61,7 @@ export function createHistory({ read, write, maxBytes = 24e6 } = {}) {
       for (const n of Object.keys(before)) rec[n] = before[n];
       const st = stack(main);
       st.undo.push(rec); trim(st.undo); st.redo.length = 0;
+      stamp(main, rec);
       return true;
     },
     // Forget an action begun but not wanted (nothing is restored).
@@ -69,8 +79,27 @@ export function createHistory({ read, write, maxBytes = 24e6 } = {}) {
       const rec = from.pop(), names = Object.keys(rec).filter(n => n === main || read(n) !== null), back = {};
       for (const n of names) back[n] = read(n);
       to.push(back);
+      stamp(main, back);
       for (const n of names) write(n, rec[n]);
       return names;
+    },
+    // Undo (redo = false) or redo the newest step across ALL drawings, whichever drawing it
+    // belonged to: after a delete switches the open drawing, Ctrl+Z still undoes the delete
+    // (restoring the deleted drawing, the step's own main) instead of an older edit elsewhere.
+    // Returns the names it put back, or null when neither direction has a step left.
+    stepLatest(redo = false) {
+      api.commit();
+      const key = redo ? 'redo' : 'undo';
+      while (order.length) {
+        const top = order[order.length - 1];
+        const st = stacks[top.main], list = st && st[key];
+        if (list && list.length && seqOf.get(list[list.length - 1]) === top.seq) {
+          order.pop();
+          return api.step(top.main, redo);
+        }
+        order.pop(); // trimmed, forgotten or superseded: not the newest live step any more
+      }
+      return null;
     },
     undo: main => api.step(main, false),
     redo: main => api.step(main, true),
@@ -87,6 +116,7 @@ export function createHistory({ read, write, maxBytes = 24e6 } = {}) {
     rename(from, to) {
       if (from === to) return;
       if (pending) api.commit();
+      for (const o of order) if (o.main === from) o.main = to;
       if (stacks[from]) { stacks[to] = stacks[from]; delete stacks[from]; }
       for (const st of Object.values(stacks)) for (const list of [st.undo, st.redo]) for (const rec of list)
         if (Object.hasOwn(rec, from)) { rec[to] = rec[from]; delete rec[from]; }
