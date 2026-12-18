@@ -81,10 +81,18 @@ async function wayBackStep(page) {
   });
 }
 
-async function waitForWayBack(page, done, what) {
+// Poll for the expected terminal step, but fail fast on the terminal opposite answer: once the
+// worker has answered for this (unedited) room, the step is settled — done for a clean room,
+// warn for a trapped one — so the opposite terminal state will never flip on its own. Waiting out
+// the full 180 s there only delays the diagnosis; the generous wait stays for slow-but-correct
+// answers (still 'checking', or the not-yet-checked default step).
+async function waitForWayBack(page, done, what, wrong) {
   let last = null;
   for (const end = Date.now() + HTTP_TIMEOUT_MS; Date.now() < end; last = await wayBackStep(page)) {
     if (last && done(last)) return last;
+    if (last && wrong && wrong(last)) {
+      assert.fail(`the way-back check reached the wrong terminal answer while waiting for ${what} (last step: ${JSON.stringify(last)})`);
+    }
     await page.waitForTimeout(250);
   }
   assert.fail(`the way-back check never reached ${what} (last step: ${JSON.stringify(last)})`);
@@ -94,7 +102,9 @@ test('V6-tests-4: a room with a trap shows the way-back warning from the worker'
   const page = await openSeededRoom(t, true);
   const step = await waitForWayBack(page,
     s => s.cls.includes('warn') && s.text.includes('Warning: a trap with no way back out'),
-    'the trap warning');
+    'the trap warning',
+    // Terminal wrong answer for a trapped room: checked-done, no warning.
+    s => s.cls.includes('done') || s.title.includes('Checked: from every spot you can reach'));
   assert.match(step.text, /Add steps or platforms there/, 'the warning says how to fix it');
 });
 
@@ -102,7 +112,9 @@ test('V6-tests-4: a room with no trap ticks the way-back step done, with no warn
   const page = await openSeededRoom(t, false);
   const step = await waitForWayBack(page,
     s => s.cls.includes('done') && s.title.includes('Checked: from every spot you can reach'),
-    'the checked-done way-back step');
+    'the checked-done way-back step',
+    // Terminal wrong answer for a clean room: the trap warning.
+    s => s.cls.includes('warn') || s.text.includes('Warning: a trap with no way back out'));
   assert.doesNotMatch(step.text, /Warning: a trap/, 'no trap warning on a room you can leave');
   assert.equal(step.cls.includes('warn'), false, 'not shown as a warning');
 });

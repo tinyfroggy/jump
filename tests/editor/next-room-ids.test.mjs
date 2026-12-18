@@ -85,9 +85,11 @@ test('next room ids: the id-sensitive tests pass with a beginner room in every d
       for (const needle of mustMention) assert.ok(out.includes(needle), `${label}: nested run never reported "${needle}" — it did not run everything:\n${out.slice(-2000)}`);
       assert.doesNotMatch(out, /ℹ fail [1-9]/, `${label}: nested run reports failures`);
     };
+    // mustMention names one needle per pattern alternative: renaming any of those tests drops
+    // its needle from the nested report and fails here, instead of silently losing its coverage.
     nested(['--test-name-pattern', 'duplicate carries foeParams|renaming a room moves every reference|plate drawn only in A1-A8|likeWall reference is sorted|only content is a borrowed wall',
       'tests/editor/foe-core.test.mjs', 'tests/editor/rooms-world.test.mjs', 'tests/works/art/intake-light.test.mjs', 'tests/works/art/like-wall.test.mjs'], 'id-sensitive tests',
-      ['room duplicate carries foeParams', 'renaming a room moves every reference', 'plate drawn only in A1-A8']);
+      ['room duplicate carries foeParams', 'renaming a room moves every reference', 'plate drawn only in A1-A8', 'likeWall reference is sorted', 'only content is a borrowed wall']);
     nested(['tests/works/world/progress.test.mjs'], 'progress file (fast, whole)',
       ['the shipped game can be finished', 'reachable sets for fixed item sets']);
     nested(['--test-name-pattern', 'no shipped room is flagged', 'tests/editor/room-templates-wayback.test.mjs'], 'way-back shipped test',
