@@ -34,7 +34,7 @@ import { startTracking, etrack } from '../shared/track.js';
 import { initJumpGuides, toggleJumpGuides, drawJumpGuides } from './jump-guides-ui.js';
 import { openRoomTemplates } from './room-templates-ui.js';
 import { createCopyPaste } from './copy-paste.js';
-import { normalizeDoor, checkDoor, alongToCell, doorWorldSpan, doorHitRects, drawDoorFrames, drawDoorGhost, maxOff, defaultOff, DEFAULT_SIZE } from './door-drag.js';
+import { normalizeDoor, checkDoor, alongToCell, doorWorldSpan, doorHitRects, drawDoorFrames, drawDoorGhost, maxOff, defaultOff, DEFAULT_SIZE, doorSpotText, doorRefusalText } from './door-drag.js';
 import { createLiveChecks } from './live-checks.js';
 import { createPlayPanel } from './play-inside.js';
 import { markBooted } from '../shared/embed.js'; // Studio presses (#new, #historyBtn) wait for boot (BEG-1)
@@ -780,7 +780,7 @@ function doorAddAt(c, r) {
     if (!co) continue;
     const cand = { cell: co.cell, off: co.off, size: DEFAULT_SIZE };
     const res = checkCandidate(cand, w, other, side, doorsOnWall(w));
-    return { to: other, w, side, wall, cand, ok: res.ok, reason: res.reason || '', a: alongLocal, b: alongLocal + cand.size - 1, label: `+ door to ${other}` };
+    return { to: other, w, side, wall, cand, ok: res.ok, reason: res.ok ? '' : doorRefusalText(res, doorSpotText({ room: cur.id, side, to: other, a: alongLocal, b: alongLocal + cand.size - 1 })), a: alongLocal, b: alongLocal + cand.size - 1, label: `+ door to ${other}` };
   }
   return null;
 }
@@ -812,7 +812,8 @@ function doorDragMove(mx, my) {
     const co = alongToCell(startWorld, dd.w); if (co) cand = { cell: co.cell, off: co.off, size: dd.orig.size };
   }
   const res = cand ? checkCandidate(cand, dd.w, dd.to, dd.side, dd.others)
-    : { ok: false, reason: `That is past the end of the wall this room shares with ${dd.to}.` };
+    : { ok: false, reason: `That is past the end of the wall this room shares with ${dd.to} — drag the door back along the wall.` };
+  if (!res.ok) res.reason = doorRefusalText(res, doorSpotText({ room: cur.id, side: dd.side, to: dd.to, a: Math.min(ghostA, ghostB), b: Math.max(ghostA, ghostB) }));
   if (res.ok) {
     const o = data.doors[dd.k][2] || (data.doors[dd.k][2] = {});
     o.cell = cand.cell; o.off = cand.off; o.size = cand.size;
@@ -1390,12 +1391,15 @@ function renderProps() {
 // pushing an unchecked door the build then carved into a dead-end pocket (RDA-5).
 function addDoorFromPanel(to) {
   const id = cur.id, w = sharedWall(id, to);
-  if (!w) return toast('Those rooms do not share a wall, so no door can go there.');
+  if (!w) return toast(`Those rooms do not share a wall, so no door can go there. Move ${to} next to ${id} on the world map first.`, 5000);
   const vert = w.orient === 'V';
   const side = vert ? (w.aLeft ? 'R' : 'L') : (w.aTop ? 'B' : 'T');
   const cand = normalizeDoor({}, w);
   const res = checkCandidate(cand, w, to, side, doorsOnWall(w));
-  if (!res.ok) return toast(res.reason, 5000);
+  if (!res.ok) {
+    const bx = boxOf(id), span = doorWorldSpan(cand, w), origin = vert ? bx.y * CH : bx.x * CW;
+    return toast(doorRefusalText(res, doorSpotText({ room: id, side, to, a: span.start - origin, b: span.end - origin })), 5000);
+  }
   beginHist('add door');
   data.doors.push([id, to, { cell: cand.cell, off: cand.off, size: cand.size }]);
   commitHist();
