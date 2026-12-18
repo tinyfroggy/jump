@@ -2,7 +2,7 @@
 // developer tools. Each test names the finding it pins; plain node:test only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { request } from 'node:http';
@@ -209,7 +209,14 @@ test('tools QA4: check --at with no value and a bad TMPDIR are named failures (D
 test('tools QA4: check validates TMPDIR first and bounds a black-holed origin fetch (R-DEVX-13)', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'jump-qa4-fetch-'));
   const sockets = new Set();
-  const blackHole = createServer(s => { sockets.add(s); s.on('close', () => sockets.delete(s)); });
+  let fetchStarted = 0, fetchEnded = 0;
+  const blackHole = createServer(s => {
+    sockets.add(s);
+    fetchStarted ||= Date.now();
+    s.on('error', () => {});
+    s.on('close', () => { sockets.delete(s); fetchEnded = Date.now(); });
+    s.resume(); // read and ignore the request, so that the client hanging up is seen
+  });
   await new Promise(res => blackHole.listen(0, '127.0.0.1', res));
   const port = blackHole.address().port;
   try {
@@ -235,14 +242,25 @@ test('tools QA4: check validates TMPDIR first and bounds a black-holed origin fe
     // warns and still passes using the previously fetched origin/main.
     const goodTmp = join(dir, 'tmp-good');
     mkdirSync(goodTmp);
-    const t0 = Date.now();
-    const r = spawnSync(process.execPath, ['tools/check.mjs', '--at', 'HEAD'],
-      { cwd: repo, encoding: 'utf8', timeout: 120000, env: { ...process.env, TMPDIR: goodTmp } });
-    const elapsed = Date.now() - t0;
+    // Not spawnSync: the silent server below has to see when the fetch connects and hangs up.
+    // The time of the whole run says little about the fetch on a busy computer.
+    const r = await new Promise((res, rej) => {
+      const c = spawn(process.execPath, ['tools/check.mjs', '--at', 'HEAD'],
+        { cwd: repo, timeout: 240000, env: { ...process.env, TMPDIR: goodTmp } });
+      let stdout = '', stderr = '';
+      c.stdout.on('data', d => { stdout += d; });
+      c.stderr.on('data', d => { stderr += d; });
+      c.on('error', rej);
+      c.on('close', status => res({ status, stdout, stderr }));
+    });
+    for (let i = 0; i < 100 && sockets.size; i++) await new Promise(res => setTimeout(res, 100));
     const s = out(r);
     assert.equal(r.status, 0, `check proceeds with the last fetched origin/main:\n${s.slice(0, 1200)}`);
     assert.match(s, /check: could not fetch main within 15 s, using the last one fetched/, `bounded fetch message:\n${s.slice(0, 800)}`);
-    assert.ok(elapsed < 45000, `bounded fetch finished in ${elapsed} ms`);
+    assert.ok(fetchStarted, 'the fetch reached the silent server');
+    assert.equal(sockets.size, 0, 'nothing is still waiting on the silent server');
+    const fetchTook = fetchEnded - fetchStarted;
+    assert.ok(fetchTook < 45000, `bounded fetch was given up after ${fetchTook} ms`);
     noStack(s);
 
     // Bad TMPDIR: named failure at once, before touching the black-holed origin.

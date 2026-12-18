@@ -246,12 +246,21 @@ function authorSandbox(stamp) {
   }
   return authorSandboxReady;
 }
+// The map builder is only stopped when it hangs: on a busy computer one run can take over a
+// minute. The reason goes to the editor, which otherwise gets a refusal with nothing in it.
+const AUTHOR_TIMEOUT_MS = 150000;
 async function authorInCopy(text, check) {
   const dir = await authorSandbox(await sourceStamp());
   await writeFile(join(dir, 'js/works/custom-data.js'), text);
   const r = await new Promise(done => {
     const c = execFile(process.execPath, ['tools/works/author-works.mjs', ...(check ? ['--check'] : [])],
-      { cwd: dir, timeout: 60000 }, (err, stdout, stderr) => { authorChildren.delete(c); done({ ok: !err, out: String(stdout), errors: cleanLines(stderr) }); });
+      { cwd: dir, timeout: AUTHOR_TIMEOUT_MS }, (err, stdout, stderr) => {
+        authorChildren.delete(c);
+        const errors = cleanLines(stderr);
+        // The time limit ends it with SIGTERM; our own cleanup uses SIGKILL.
+        if (err?.killed && err.signal === 'SIGTERM') errors.push(`The map builder was stopped after ${AUTHOR_TIMEOUT_MS / 1000} s without finishing (is the computer very busy?). Nothing was saved: try again.`);
+        done({ ok: !err, out: String(stdout), errors });
+      });
     authorChildren.add(c);
   });
   let maps = null;
