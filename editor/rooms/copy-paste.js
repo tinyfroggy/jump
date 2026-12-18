@@ -82,10 +82,16 @@ export function createCopyPaste(api) {
     api.draw();
   }
   function onRoomChanged() {
-    // A selection belongs to the room it was dragged in; the clipboard and a paste in progress
-    // follow you to the next room on purpose.
-    selections = []; selectDrag = null; pasteHover = null; blockedCache = null;
+    // A selection belongs to the room it was dragged in, and so does a paste
+    // ghost: changing rooms ends the paste (V7BEGIN-3 — the ghost following
+    // you into the next room turned the next paint drag into a paste drop).
+    // The clipboard itself carries over on purpose, so Ctrl+V in the new
+    // room pastes the copied piece again; rooms.js also returns the tool to
+    // the last painting tool here (editor/rooms/tool-state.js).
+    const wasPasting = !!pasting, hadSelection = selections.length > 0;
+    selections = []; selectDrag = null; pasting = null; pasteHover = null; blockedCache = null;
     const b = saveBtn(); if (b) b.disabled = true;
+    if (wasPasting || hadSelection) renderPieces(); // no stale Copy/Cut row or pasting highlight from the last room
   }
   // After a drag ends: stamp it (newer than any door click before it), show the action buttons.
   function finishSelectionDrag() {
