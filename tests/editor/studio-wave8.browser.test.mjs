@@ -416,7 +416,7 @@ test('V6-beginner-3: bosses, a mini-boss is not offered moves and no fight plan 
   await page.keyboard.press('Control+A');
   await page.keyboard.type('21');
   await page.keyboard.press('Tab');
-  await s.saving(page, () => page.locator('#save').click());
+  await s.saving(page, () => page.locator('#save').click(), d => d.foes?.[3]?.hp === 21 && !d.foes?.[3]?.fight);
   assert.equal(s.saved().foes[3].hp, 21);
   assert.ok(!s.saved().foes[3].fight, 'no fight plan was saved on the mini-boss');
 });
@@ -439,14 +439,16 @@ test('V6-beginner-3: bosses, a fight plan already saved on a mini-boss is kept, 
   await page.locator('#palette .move-card', { hasText: 'Shoot a fan of orbs' }).first().click();
   await page.waitForTimeout(400);
   assert.match(await s.toast(page), /added to Phase 1/);
-  await s.saving(page, () => page.keyboard.press('Control+s'));
+  await s.saving(page, () => page.keyboard.press('Control+s'),
+    d => d.foes?.[3]?.tier === 'boss' && JSON.stringify(d.foes?.[3]?.fight?.phases?.[0]?.moves?.map(m => m.move)) === JSON.stringify(['shoot', 'charge', 'fan']));
   const asBoss = s.saved().foes[3];
   assert.equal(asBoss.tier, 'boss');
   assert.deepEqual(asBoss.fight.phases[0].moves.map(m => m.move), ['shoot', 'charge', 'fan'], 'the kept moves plus the new one are saved');
   // Back to a mini-boss: the plan is kept dormant, not deleted.
   await kindSelect(page).selectOption('mini');
   assert.equal(await page.locator('#palette .move-card').count(), 0);
-  await s.saving(page, () => page.locator('#save').click());
+  await s.saving(page, () => page.locator('#save').click(),
+    d => d.foes?.[3]?.tier === 'mini' && JSON.stringify(d.foes?.[3]?.fight?.phases?.[0]?.moves?.map(m => m.move)) === JSON.stringify(['shoot', 'charge', 'fan']));
   const asMini = s.saved().foes[3];
   assert.equal(asMini.tier, 'mini');
   assert.deepEqual(asMini.fight.phases[0].moves.map(m => m.move), ['shoot', 'charge', 'fan'], 'the plan survives the trip back to mini-boss');
@@ -460,7 +462,8 @@ test('V6-beginner-3: bosses, a Boss is still offered moves and they save', { ski
   await page.locator('#palette .move-card', { hasText: 'Shoot a ring of orbs' }).first().click();
   await page.waitForTimeout(400);
   assert.match(await s.toast(page), /added to Phase 1/);
-  await s.saving(page, () => page.keyboard.press('Control+s'));
+  await s.saving(page, () => page.keyboard.press('Control+s'),
+    d => JSON.stringify(d.foes?.[2]?.fight?.phases?.[0]?.moves?.map(m => m.move)) === JSON.stringify(['shoot', 'charge', 'ring']));
   assert.deepEqual(s.saved().foes[2].fight.phases[0].moves.map(m => m.move), ['shoot', 'charge', 'ring']);
 });
 
