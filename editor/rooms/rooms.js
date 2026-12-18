@@ -2,7 +2,8 @@
 // items, add new rooms to the world grid with their doors, validate with the game's own map checks,
 // save into the game and play-test. Art layers mode places the art editor's drawings on a room's
 // sky, back and front layers (js/works/custom/art.js draws them in the game). See editor/README.md.
-import { MAPS, DOOR_TABLE } from '../../js/works/room-maps.js';
+import * as BUILT from '../../js/works/room-maps.js';
+import { shippedRoomMaps, builtInDoors } from './built-work.js';
 import { RECTS, CW, CH } from '../../js/works/world/layout.js';
 import { ROOMS } from '../../js/works/rooms.js';
 import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY, BLOCK_BASES, keepInView, autoSaver, isPlayKey, isTyping, openPlay, rememberRoom, lastRoom } from '../shared/common.js';
@@ -50,6 +51,10 @@ import { GAME_BOSSES, GAME_BOSS_INFO, bossLabel, bossRoomAdvice, GAME_TRAPS, TRA
 
 const T = 16; // layer pixels per tile
 let data = EMPTY();
+// MAPS is what the editor paints on (shipped rooms untouched, built-work.js); BUILT.MAPS is what
+// the game shows.
+const { DOOR_TABLE } = BUILT;
+const MAPS = shippedRoomMaps(BUILT);
 let SPR = {};
 let saver = null; // this editor's saves, merged with other editors' (sectionSaver, R-ROOMDATA-4)
 const savedNew = new Set(); // new rooms already in the generated maps (saved)
@@ -139,7 +144,8 @@ const shippedDoors = id => {
   const mine = editorDoors(id);
   // A just-deleted/renamed-away custom room must not linger as a locked "shipped" door
   // (DOOR_TABLE is import-time; deletedCustomIds is the session tombstone, V3-ROOMS-2).
-  return (DOOR_TABLE[id] || []).filter(d => !deletedCustomIds.has(d.to) && !mine.some(e => e.side === d.side && e.wall === d.wall && e.a === d.a && e.b === d.b));
+  // Doors made here come from data.doors only, never from the built table (V5-beginner-2).
+  return builtInDoors(DOOR_TABLE, id).filter(d => !deletedCustomIds.has(d.to) && !mine.some(e => e.side === d.side && e.wall === d.wall && e.a === d.a && e.b === d.b));
 };
 const doorsOf = id => [...shippedDoors(id).map(d => ({ ...d, shipped: true })), ...editorDoors(id)];
 const doorOppSide = side => ({ L: 'R', R: 'L', T: 'B', B: 'T' })[side];
@@ -1780,7 +1786,7 @@ const districtArtCache = new Map();
 function districtArt(district) {
   if (districtArtCache.has(district)) return districtArtCache.get(district);
   const like = LIKE[district] || DISTRICT_INFO[district].like;
-  const gridSrc = MAPS[like] || mapRowsFor(like);
+  const gridSrc = BUILT.MAPS[like] || mapRowsFor(like);
   const grid = gridSrc.map(l => [...l]), cols = Math.max(1, ...grid.map(r => r.length)), rows = Math.max(1, grid.length);
   const promise = (async () => {
     try {
@@ -2448,8 +2454,8 @@ function ensureGameArt() {
 // the game-art pop-in above.
 const likeWallCache = new Map();
 function likeWallCanvas(id) {
-  if (!id || id === 'B6' || !MAPS[id]) return null;
-  const rows = MAPS[id], cols = rows[0].length, rowsN = rows.length;
+  if (!id || id === 'B6' || !BUILT.MAPS[id]) return null;
+  const rows = BUILT.MAPS[id], cols = rows[0].length, rowsN = rows.length;
   const key = `${id}|${cols}x${rowsN}`;
   if (likeWallCache.has(key)) return likeWallCache.get(key);
   if (likeWallCache.size >= 4) likeWallCache.delete(likeWallCache.keys().next().value);
