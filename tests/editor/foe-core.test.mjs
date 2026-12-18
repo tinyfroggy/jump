@@ -561,3 +561,30 @@ test('V3-content-4: merging two identical foes onto one glyph combines their tun
   assert.ok(notes.some(n => /same foe/.test(n)), 'the merge says the tunings were combined');
   assert.deepEqual(validateShareData(data, { knownRooms: ['A1', ...Object.keys(data.rooms)], shippedRooms: ['A1'] }), [], 'merged work passes its own gate');
 });
+
+test('V2-beginner-2/6: fresh-foe adoption, name clashes, and brush/key helpers', async () => {
+  const { adoptFreshFoes, foeNameClash, customFoeBrushGlyphs, foeBrushForKey } = await import('../../editor/shared/foe-core.js');
+  const data = { foes: { '1': { name: 'One', base: 'crawler', hp: 3 } } };
+  const added = adoptFreshFoes(data, { '1': { name: 'Changed', base: 'pod', hp: 9 }, '4': { name: 'Brute', base: 'charger', hp: 120, tier: 'mini', boss: true } });
+  assert.equal(added, 1, 'only the missing glyph is adopted');
+  assert.equal(data.foes['1'].name, 'One', 'local entries win');
+  assert.equal(data.foes['4'].tier, 'mini');
+  assert.equal(foeNameClash(data.foes, ' brute ', '4'), null, 'itself excluded');
+  assert.equal(foeNameClash(data.foes, 'BRUTE', '1'), '4', 'case-insensitive clash found');
+  assert.equal(foeNameClash(data.foes, 'Unique', null), null);
+  assert.deepEqual(customFoeBrushGlyphs(data), ['1', '4'], 'every tier is brushable');
+  assert.equal(foeBrushForKey(data, '4'), '4');
+  assert.equal(foeBrushForKey(data, '9'), null);
+});
+
+test('V2-beginner-4: foe delete paths never use native confirm() (silently refused in Studio frames)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+  for (const rel of ['editor/enemies/enemies.js', 'editor/bosses/bosses.js', 'editor/art/art.js']) {
+    const src = readFileSync(join(ROOT, rel), 'utf8');
+    assert.doesNotMatch(src, /(?<![A-Za-z])confirm\(/, `${rel} uses native confirm() on a foe path — use the shared custom dialog`);
+  }
+  assert.match(readFileSync(join(ROOT, 'editor/enemies/enemies.js'), 'utf8'), /confirmAction\(/, 'Enemies delete confirms via the shared dialog');
+});

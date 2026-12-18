@@ -15,7 +15,7 @@ import '../support/harness.mjs';
 import { EMPTY } from '../../editor/shared/common.js';
 import { buildCatalog } from '../../editor/library/catalog.js';
 import { buildIndex } from '../../editor/studio/search.js';
-import { allFoeDescriptors } from '../../editor/shared/foe-core.js';
+import { allFoeDescriptors, customFoeBrushGlyphs, foeBrushForKey } from '../../editor/shared/foe-core.js';
 import { validateShareData } from '../../editor/shared/share.js';
 import { mergeWork } from '../../editor/shared/merge.js';
 
@@ -71,10 +71,21 @@ test('discovery: the fixture passes the share gate and survives a merge into emp
   assert.equal(merged.reskins.wk_eye, 'pic_enemy', 'merged reskin kept');
 });
 
+test('discovery: every placeable kind is placeable in the Room editor (brush list + digit key, V2-beginner-2)', () => {
+  const data = fixture();
+  const glyphs = customFoeBrushGlyphs(data);
+  for (const g of Object.keys(data.foes)) assert.ok(glyphs.includes(g), `foe ${g} (${data.foes[g].tier || 'enemy'}) has no Room brush`);
+  for (const g of Object.keys(data.foes)) {
+    if (/^[1-9]$/.test(g)) assert.equal(foeBrushForKey(data, g), g, `digit foe ${g} is not picked by its key`);
+  }
+  assert.equal(foeBrushForKey(data, '5'), null, 'a free digit stays a terrain key');
+  assert.equal(foeBrushForKey(data, 'C'), null, 'letter glyphs are click-to-paint, not number keys');
+});
+
 test('discovery: brush groups and art picker derive generically from the data (no per-kind lists)', () => {
   const rooms = readFileSync(join(ROOT, 'editor/rooms/rooms.js'), 'utf8');
   assert.match(rooms, /Object\.keys\(data\.blocks\)\.filter\(n => Object\.hasOwn\(data\.sprites, data\.blocks\[n\]\.art\)\)/, 'Your blocks brush group derives from data.blocks');
-  assert.match(rooms, /grp === 'custom' \? Object\.keys\(data\.foes\)\.sort\(\)/, 'Your enemies brush group derives from data.foes');
+  assert.match(rooms, /customFoeBrushGlyphs\(data\)/, 'Your enemies brush group derives from data.foes via the shared helper');
   const artLayers = readFileSync(join(ROOT, 'editor/rooms/rooms.js'), 'utf8');
   assert.ok(artLayers.includes('Object.keys(data.sprites)'), 'drawing pickers derive from data.sprites');
 });
@@ -111,6 +122,8 @@ const SECTION_PROBES = {
       if (!catIds.has('foe:2')) return 'a foe is not in the Library catalog';
       if (!buildIndex(d, {}).some(e => e.id === '2' && e.kind === 'enemy')) return 'a foe is not in Studio search';
       if (!allFoeDescriptors(d, {}).some(x => x.id === 'custom:2')) return 'a foe has no descriptor';
+      if (!customFoeBrushGlyphs(d).includes('2')) return 'a foe is not placeable in the Room editor (no brush)';
+      if (foeBrushForKey(d, '2') !== '2') return 'a digit foe cannot be picked by its number key';
       return true;
     },
   },

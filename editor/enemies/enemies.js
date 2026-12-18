@@ -23,7 +23,7 @@ import '../../js/chapter/enemies.js'; // registers the six proven behaviours the
 // The one foe contract (ENT-9): normalize, save shape, health cap by tier, glyph pool, delete
 // guard and duplicate live in editor/shared/foe-core.js and are re-exported here for the tests
 // and pages that already import them from this module.
-import { clampSpeed, clampDamage, clampHealth, clampSize, nextFreeGlyph, nextFreeDigit, normalizeFoe, foeToSave, allMaps, roomsUsingGlyph, foePlacement, deleteFoeWithErase, duplicateFoe, foeHpCap, FOE_GLYPH_POOL } from '../shared/foe-core.js';
+import { clampSpeed, clampDamage, clampHealth, clampSize, nextFreeGlyph, nextFreeDigit, normalizeFoe, foeToSave, allMaps, roomsUsingGlyph, foePlacement, deleteFoeWithErase, duplicateFoe, foeHpCap, FOE_GLYPH_POOL, adoptFreshFoes, foeNameClash } from '../shared/foe-core.js';
 export { clampSpeed, clampDamage, clampHealth, clampSize, nextFreeGlyph, nextFreeDigit, normalizeFoe, foeToSave, allMaps, roomsUsingGlyph, FOE_GLYPH_POOL };
 
 // --- the movement cards (pure data, tested in tests/editor/enemy.test.mjs) ---------------------
@@ -155,6 +155,10 @@ function renderSettings() {
   const mv = movementOf(f.base);
   const nameIn = h('input', { id: 'foeName', value: f.name, style: 'width:170px', title: 'Its name (a boss shows it on its health bar)' });
   nameIn.addEventListener('input', () => { commit({ name: nameIn.value }); renderList(); });
+  nameIn.addEventListener('change', () => {
+    const clash = foeNameClash(data.foes, nameIn.value, glyph);
+    if (clash) toast(`Another of your enemies is already called “${nameIn.value.trim()}” (glyph ${clash}) — both will show that name in brushes. Rename one of them.`, 6000);
+  });
   // V2-coverage-10: leaving the name empty used to save silently as "Enemy" (foeToSave's
   // default) with no notice. Say so once, on the change that settles it, and show the name.
   nameIn.addEventListener('change', () => {
@@ -379,7 +383,11 @@ async function refreshDrawings() {
   if (n) toast(`${n} new drawing${n > 1 ? 's' : ''} loaded.`);
   renderSettings(); renderList(); spawnPreview();
 }
-function newEnemy() {
+async function newEnemy() {
+  // V2-beginner-2: never allocate a glyph another editor just saved (e.g. a mini-boss from the
+  // Bosses editor) — adopt the newest saved foes first so the pool we pick from is current.
+  const fresh = await loadData().catch(() => null);
+  if (fresh) adoptFreshFoes(data, fresh.foes);
   const d = nextFreeGlyph(data.foes);
   if (!d) return toast(`All ${FOE_GLYPH_POOL.length} enemy paint keys (${FOE_GLYPH_POOL}) are in use: delete one first.`);
   // A kind-appropriate first drawing (ENT-11/BEG-10): an enemy drawing if there is one, never

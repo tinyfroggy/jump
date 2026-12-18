@@ -24,7 +24,7 @@ import { duplicateRoomData, nextRoomId } from './room-duplicate.js';
 import { setOverrideMap, roomDataSnapshot, roomContentDirty } from './room-edits.js';
 import { COLLAPSED_GROUPS_KEY, brushFootprint, filterBrushGroups, glyphSpriteName, parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel } from './brush-palette.js';
 import { createRoomHistory, restoreDoorsStep, draftAdoptable, scrubRoomRefs, scrubDoors, scrubSceneryRefs } from './undo-logic.js';
-import { syncFoeParams, syncFoeParamsMapped, foeParamOk } from '../shared/foe-core.js';
+import { syncFoeParams, syncFoeParamsMapped, foeParamOk, customFoeBrushGlyphs, foeBrushForKey, adoptFreshFoes } from '../shared/foe-core.js';
 import { resizeRoom, resizeWhy, resizeImpact, outsideScenery } from './room-resize.js';
 import { preserveTemplateObligations } from './room-templates.js';
 import { attachWorldMap } from './world-map.js';
@@ -1076,6 +1076,8 @@ addEventListener('keydown', e => {
   const t = TOOLS.find(x => x[2].toLowerCase() === k);
   if (t) return setTool(t[0]);
   if (k === 'e') return setBrush('.');
+  const foeKey = foeBrushForKey(data, e.key); // your own foe on that number wins over the terrain key (V2-beginner-2/6)
+  if (foeKey) return setBrush(foeKey);
   const b = Object.entries(GLYPHS).find(([, gg]) => gg.key === e.key);
   if (b) return setBrush(b[0]);
   if (k === 'g') { showGrid = !showGrid; $('#grid').checked = showGrid; draw(); }
@@ -1119,7 +1121,7 @@ function buildBrushes() {
         emptyHint: names.length ? null : () => ['None yet. Draw a 16 x 16 block in the ', h('a', { href: '../art/' }, 'Art editor'), ' and choose "Make it a block".'] });
       continue;
     }
-    let list = grp === 'custom' ? Object.keys(data.foes).sort() : Object.keys(GLYPHS).filter(ch => GLYPHS[ch].group === grp);
+    let list = grp === 'custom' ? customFoeBrushGlyphs(data) : Object.keys(GLYPHS).filter(ch => GLYPHS[ch].group === grp); // every own foe, every tier (V2-beginner-2)
     if (grp === 'item' && curWorld() === MAIN) list = list.filter(ch => ch !== 'F'); // the Goal only goes in a separate map's rooms
     // A room of your own takes the game's pieces that need no hand-made links: boss gates and anchor,
     // NPCs, guns, modules, the Hook and lore plates (their settings are under Texts and settings).
@@ -1128,8 +1130,8 @@ function buildBrushes() {
     groups.push({ id: grp, title, gi: GI[grp], items: list.map(ch => {
       const G = GLYPHS[ch] || {}, f = data.foes[ch];
       const name = f ? f.name : G.name;
-      return { ch, glyph: ch, name, label: f ? f.name : shortBrushLabel(G.name), key: G.key || ch,
-        title: f ? `${f.name} · ${f.base} · ${f.hp} hp · ${glyphKeyText(ch, f.name)}` : `${G.name} · press ${G.key || ch} to paint it` };
+      return { ch, glyph: ch, name, label: f ? f.name : shortBrushLabel(G.name), key: f ? (/^[1-9]$/.test(ch) ? ch : '') : (G.key || ch),
+        title: f ? `${f.name} · ${f.base} · ${f.hp} hp · ${/^[1-9]$/.test(ch) ? glyphKeyText(ch, f.name) : `glyph ${ch} — click to paint it`}` : `${G.name} · press ${G.key || ch} to paint it` };
     }),
     emptyHint: grp === 'custom' && !list.length ? () => ['None yet. Draw one in the ', h('a', { href: '../art/' }, 'Art editor'), ' and make it an enemy or boss.'] : null });
   }
@@ -1323,9 +1325,16 @@ function renderProps() {
       h('label', { style: 'min-width:0' }, 'Height'), h('input', { type: 'number', min: 1, max: 6, value: b.h, title: 'Height in screens (1 screen = 17 tiles tall)', onchange: e => applyResize(id, b.w, Math.max(1, Math.min(6, Math.round(+e.target.value) || b.h))) }),
       h('span', { class: 'hint' }, `${b.cols} x ${b.rows} tiles`)));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Boss fight in this room'),
-      h('select', { id: 'roomBoss', title: 'One of the game\'s bosses fights in this room', onchange: e => setRoomBoss(e.target.value) },
+      h('select', { id: 'roomBoss', title: 'One of the game\'s bosses fights in this room. Your own bosses are not chosen here — they fight where you paint their glyph.', onchange: e => setRoomBoss(e.target.value) },
         h('option', { value: '' }, 'none'), ...GAME_BOSSES.map(k => h('option', { value: k, selected: r.boss === k }, `${bossLabel(k)} (from ${GAME_BOSS_INFO[k].room})`))),
       infoTip('The boss fights here as in its own room: the Boss gates (G) close while it runs and it hangs at the Boss anchor (K). Beating it here never counts as beating the original, and the Registrar here does not end the game.')));
+    { // V2-beginner-7: say plainly where YOUR bosses fight, naming any painted here.
+      const ownBosses = [...new Set((cur.grid || []).flatMap(row => [...row].filter(ch => data.foes[ch] && data.foes[ch].tier && data.foes[ch].tier !== 'enemy')))]
+        .map(ch => `“${data.foes[ch].name || ch}” (glyph ${ch})`);
+      const anyOwnBoss = Object.values(data.foes).some(f => f && f.tier && f.tier !== 'enemy');
+      if (ownBosses.length) out.push(h('div', { class: 'hint' }, `${ownBosses.join(', ')} fight${ownBosses.length > 1 ? '' : 's'} here where painted (Room editor › Your enemies) — not chosen from the list above, which is only the game's bosses.`));
+      else if (anyOwnBoss) out.push(h('div', { class: 'hint' }, 'Your own bosses fight where you paint their glyph (Room editor › Your enemies) — they are not in the list above, which is only the game\'s bosses.'));
+    }
     if (r.boss) for (const a of bossRoomAdvice(r.boss, cur.grid.map(l => l.join(''))))
       out.push(h('div', { class: 'msg' }, h('span', { class: 'warn' }, a.text), ' ', h('button', { onclick: () => useBrush(a.brush) }, `Pick ${a.brush}`)));
     out.push(...trapSettings(r, b));
@@ -3116,6 +3125,17 @@ async function boot() {
     el.checked = !!layerLocks[key];
     el.onchange = () => { layerLocks[key] = el.checked; saveLocks(); draw(); };
   }
+  // Brushes follow work saved elsewhere (V2-beginner-2): a foe/block/drawing made in another
+  // editor while this page sat open appears without a reload. Only additive sections refresh —
+  // the open room's grid and this editor's unsaved room work are never touched.
+  addEventListener('focus', async () => {
+    const fresh = await loadData().catch(() => null);
+    if (!fresh) return;
+    let changed = adoptFreshFoes(data, fresh.foes) > 0;
+    for (const [k, v] of Object.entries(fresh.blocks || {})) if (!Object.hasOwn(data.blocks, k)) { data.blocks[k] = v; changed = true; }
+    for (const [k, v] of Object.entries(fresh.sprites || {})) if (!Object.hasOwn(data.sprites, k)) { data.sprites[k] = v; changed = true; }
+    if (changed) buildBrushes();
+  });
   cp.renderPieces(); // saved pieces panel, now that drawings and blocks are loaded
   worldMap = attachWorldMap(mapCv, {
     rooms: () => worldIds().map(id => ({ id, rects: rectsOf(id), isNew: !!data.rooms[id], name: data.rooms[id] ? data.rooms[id].name : ROOMS[id] ? ROOMS[id].name : id })),

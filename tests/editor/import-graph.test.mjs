@@ -4,8 +4,8 @@
 // a bad path that Node tests never import (editor pages are exercised in the browser, where a
 // missing export is a dead page, not a red test). Dynamic template imports are checked for
 // file existence only (their names are runtime values).
-// Skipped by design (other lanes own them this wave): editor/shared/draft.js,
-// editor/art/art-history.js.
+// Every tracked module is checked, including ones other lanes own (draft.js, art-history.js):
+// reading a file to verify its imports changes nothing in it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -14,9 +14,8 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
-const SKIP = new Set(['editor/shared/draft.js', 'editor/art/art-history.js']);
 const files = execFileSync('git', ['ls-files', 'editor', 'js'], { cwd: ROOT, encoding: 'utf8' })
-  .split('\n').filter(f => f.endsWith('.js') && !SKIP.has(f)).sort();
+  .split('\n').filter(f => f.endsWith('.js')).sort();
 
 const srcOf = rel => readFileSync(join(ROOT, rel), 'utf8');
 const namesOf = inner => inner.split(',').map(s => s.trim()).filter(Boolean)

@@ -204,6 +204,36 @@ export function allFoeDescriptors(data, gameEnemies) {
   }
   return out;
 }
+// Adopt foes another editor saved since this one opened (V2-beginner-2): glyph allocation must
+// never hand out a glyph a just-saved foe (e.g. a mini-boss made in the Enemies editor) already
+// owns — the saver merge would then overwrite it. Missing glyphs only; local entries win.
+export function adoptFreshFoes(data, freshFoes) {
+  let added = 0;
+  for (const [g, f] of Object.entries(freshFoes || {})) {
+    if (!Object.hasOwn(data.foes, g)) { data.foes[g] = clone(f); added++; }
+  }
+  return added;
+}
+// Another of your own foes already carrying this name (V2-beginner-6): brush tiles and Library
+// cards are indistinguishable then. Returns the clashing glyph or null (names compare trimmed,
+// case-insensitively; the foe itself excluded).
+export function foeNameClash(foes, name, exceptGlyph = null) {
+  const want = String(name || '').trim().toLowerCase();
+  if (!want) return null;
+  for (const [g, f] of Object.entries(foes || {})) {
+    if (g !== exceptGlyph && f && String(f.name || '').trim().toLowerCase() === want) return g;
+  }
+  return null;
+}
+// The Room editor's "Your enemies" brush glyphs and digit-key selection (V2-beginner-2/-6):
+// every editor foe of every tier is placeable; digit glyphs also paint by their number key.
+export function customFoeBrushGlyphs(data) {
+  return Object.keys((data && data.foes) || {}).sort();
+}
+export function foeBrushForKey(data, key) {
+  const k = String(key || '');
+  return /^[1-9]$/.test(k) && data && data.foes && Object.hasOwn(data.foes, k) ? k : null;
+}
 // Plain tier words for labels and tooltips.
 export const TIER_LABEL = { enemy: 'Enemy', mini: 'Mini-boss', boss: 'Boss' };
 export const tierLabel = f => TIER_LABEL[foeTier(f)] || 'Enemy';
