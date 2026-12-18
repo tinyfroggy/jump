@@ -547,8 +547,8 @@ export function gameCamFrameRect(camX, camY, view, stageW, stageH) {
 // (the canvas's measureText in the editor, a monospace approximation in tests). All rects are
 // {x, y, w, h} in one unit system: room pixels in the whole-room view, CSS pixels in the
 // Game-camera preview. Placement returns {lines, fontSize, x, y, w, h} or null when the
-// frame ∩ canvas intersection (after padding) has no room at all — the caption's frame is
-// simply not on screen then.
+// frame ∩ canvas intersection (after padding) has no room at a readable size — the caption's
+// frame is off screen, covered by earlier captions, or visible only as a sliver then.
 export const CAPTION_LINE_H = 1.25;
 
 // Wrap `text` into lines of at most `innerW`, at the largest font size up to `baseSize`
@@ -556,8 +556,12 @@ export const CAPTION_LINE_H = 1.25;
 // frame gets fewer, shorter lines at a readable size instead of one shrunken block). A
 // single word wider than `innerW` shrinks with the font rather than breaking mid-word.
 // "Fits at this size" is monotone in the size, so a binary search finds the largest fit.
-export function fitCaptionText(text, innerW, innerH, baseSize, measure) {
+// `minSize` (in the caller's units, default 0) is a readable floor: when even the minimum
+// does not fit, the result is null instead of a sub-pixel size nobody can read (V8-BG-2) —
+// the caller then omits the caption, which also frees its slot for later captions.
+export function fitCaptionText(text, innerW, innerH, baseSize, measure, minSize = 0) {
   const W = dim(innerW), H = dim(innerH), base = dim(baseSize);
+  const min = Math.min(dim(minSize), base);
   const words = String(text ?? '').split(/\s+/).filter(Boolean);
   if (!W || !H || !base || !words.length || typeof measure !== 'function') return null;
   const at = font => {
@@ -575,7 +579,8 @@ export function fitCaptionText(text, innerW, innerH, baseSize, measure) {
   };
   const full = at(base);
   if (full) return full;
-  let lo = 0, hi = base;
+  if (min > 0 && !at(min)) return null;
+  let lo = min, hi = base;
   for (let i = 0; i < 28; i++) {
     const mid = (lo + hi) / 2;
     if (at(mid)) lo = mid; else hi = mid;
@@ -612,9 +617,15 @@ function captionFreePieces(region, occupied) {
 // Place one caption: `frame` is the rect it belongs to, `canvas` the visible stage rect,
 // `occupied` the boxes of captions already placed this frame. `corner` ('tl' default, 'tr',
 // 'bl', 'br', 'cc') is where in frame ∩ canvas the block prefers to sit; `at` overrides with a
-// preferred top-left point (clamped into the space). The preferred spot is tried first, then
-// the other corners, then the largest free piece with the text refitted into it.
-export function placeCaption(text, { frame, canvas, baseSize, measure, pad = 0, at = null, corner = 'tl', occupied = [] } = {}) {
+// preferred top-left point (clamped into the space). `minSize` is the readable floor in the
+// caller's units (default half the base size): a caption that only fits below it — a sliver
+// of visible frame — is omitted (null) instead of drawn unreadably small (V8-BG-2).
+// Candidates (the preferred spot, the frame's other corners at full fit, and the text
+// refitted into each free piece left by the occupied boxes) are ranked by distance from the
+// preferred point, so a blocked ghost label steps just past the label in its way instead
+// of flying to a far canvas corner (V8-BG-1); ties prefer the larger font. The first clear
+// candidate wins; free-piece candidates are clear by construction.
+export function placeCaption(text, { frame, canvas, baseSize, measure, pad = 0, at = null, corner = 'tl', occupied = [], minSize = null } = {}) {
   const F = captionRect(frame), C = captionRect(canvas);
   if (!F || !C) return null;
   const p = Math.max(0, +pad || 0);
@@ -622,7 +633,8 @@ export function placeCaption(text, { frame, canvas, baseSize, measure, pad = 0, 
   const region = { x: x0, y: y0, w: Math.min(F.x + F.w, C.x + C.w) - p - x0, h: Math.min(F.y + F.h, C.y + C.h) - p - y0 };
   if (region.w <= 0 || region.h <= 0) return null;
   const occ = (occupied || []).map(captionRect).filter(Boolean);
-  const fitIn = r => fitCaptionText(text, r.w, r.h, baseSize, measure);
+  const min = minSize == null ? dim(baseSize) / 2 : Math.min(Math.max(0, +minSize || 0), dim(baseSize));
+  const fitIn = r => fitCaptionText(text, r.w, r.h, baseSize, measure, min);
   const clampInto = (w, h, r, wx, wy) => ({
     x: Math.min(Math.max(Number.isFinite(wx) ? wx : r.x, r.x), r.x + r.w - w),
     y: Math.min(Math.max(Number.isFinite(wy) ? wy : r.y, r.y), r.y + r.h - h),
@@ -633,24 +645,25 @@ export function placeCaption(text, { frame, canvas, baseSize, measure, pad = 0, 
   });
   const fit = fitIn(region);
   if (!fit) return null;
-  const tried = new Set();
-  const candidates = [];
-  if (at) candidates.push(clampInto(fit.w, fit.h, region, +at.x, +at.y));
-  for (const c of [corner, 'tl', 'tr', 'bl', 'br', 'cc']) {
-    const pos = cornerAt(fit, region, c);
-    if (!tried.has(`${pos.x},${pos.y}`)) candidates.push(pos);
-    tried.add(`${pos.x},${pos.y}`);
-  }
-  for (const pos of candidates) {
-    const box = { ...fit, x: pos.x, y: pos.y };
-    if (!occ.some(o => captionOverlap(box, o))) return box;
-  }
-  const pieces = captionFreePieces(region, occ).sort((a, b) => b.w * b.h - a.w * a.h);
-  for (const piece of pieces) {
+  const pref = at ? clampInto(fit.w, fit.h, region, +at.x, +at.y) : cornerAt(fit, region, corner);
+  const anchor = {
+    x: at && Number.isFinite(+at.x) ? +at.x : pref.x,
+    y: at && Number.isFinite(+at.y) ? +at.y : pref.y,
+  };
+  const bySpot = new Map();
+  const add = box => {
+    const key = `${box.x},${box.y},${box.w},${box.h}`;
+    if (!bySpot.has(key)) bySpot.set(key, { box, d2: (box.x - anchor.x) ** 2 + (box.y - anchor.y) ** 2 });
+  };
+  add({ ...fit, ...pref });
+  for (const c of ['tl', 'tr', 'bl', 'br', 'cc']) add({ ...fit, ...cornerAt(fit, region, c) });
+  for (const piece of captionFreePieces(region, occ)) {
     const f2 = fitIn(piece);
-    if (!f2) continue;
-    const pos = at ? clampInto(f2.w, f2.h, piece, +at.x, +at.y) : cornerAt(f2, piece, corner);
-    return { ...f2, x: pos.x, y: pos.y };
+    if (f2) add({ ...f2, ...clampInto(f2.w, f2.h, piece, anchor.x, anchor.y) });
+  }
+  const ranked = [...bySpot.values()].sort((a, b) => a.d2 - b.d2 || b.box.fontSize - a.box.fontSize);
+  for (const { box } of ranked) {
+    if (!occ.some(o => captionOverlap(box, o))) return box;
   }
   return null;
 }
