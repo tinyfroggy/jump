@@ -149,11 +149,8 @@ const collectIds = (roomIds, w) => {
 // --- run state ---------------------------------------------------------------------------
 const REVIVES = new Set(['wk_carrier']);
 const legacyKillKey = (room, spawn) => `kill:${room}:${Math.floor(spawn.x / TILE)},${Math.floor((spawn.bottom - 1) / TILE)}`;
-// Air-centred foes (AIR_CENTRED glyphs in foes/roles.js: veil, spindle, moth, lantern) spawn
-// centred below their glyph tile, so the tile key lands in the row UNDER the glyph — exactly the
-// key of a foe glyph stacked there, and killing the air foe silently removed the other (W4-3).
-// They key by their exact spawn bottom (one key per glyph); every other foe keeps the tile key,
-// so existing saves keep matching.
+// Air-centred foes key by exact spawn bottom (their tile key lands a row low, colliding with a
+// foe glyph stacked there — W4-3); every other foe keeps the tile key, so saves keep matching.
 const AIR_CENTRED_KINDS = new Set(Object.keys(AIR_CENTRED).map(g => FOE_OF[g]));
 export const killKey = (room, spawn) => (AIR_CENTRED_KINDS.has(spawn.kind)
   ? `kill:${room}:${Math.floor(spawn.x / TILE)},${spawn.bottom}`
@@ -450,7 +447,7 @@ function enterRoom(world, id, how) {
   run.trial = TRIALS[id] && !run.flags.has(`trial:${id}`) ? { id, def: TRIALS[id], active: false, wave: -1, t: 0 } : null;
   run.traps = makeTraps(id, def.traps); // a new room's own traps (editor), else the shipped room's
   settleTraps(world); // gravity is down again in every new room
-  level.setGates(true);
+  level.setGates(true); run._cgc = false; // glyph-boss gates reset per room (V4-BEG-9)
   clearShots(world, !!how.spawn); // a spawn (respawn, continue) refreshes the Hook; a door never does
   if (how.spawn || how.at) {
     const s = how.spawn || how.at;
@@ -1168,6 +1165,7 @@ function afterStep(world, dt) {
     if (st.active && !world.level.gatesOpen && run.arenaChecked !== run.attempt) { run.arenaChecked = run.attempt; arenaFoothold(world); }
     noteBossDefeat(world);
   }
+  if (!run.boss) { const cb = world.enemies.some(e => !e.dead && e.tier === 'boss' && e.fightPhases); if (cb !== !!run._cgc) { run._cgc = cb; world.level.setGates(!cb, [p, ...world.enemies.filter(e => !e.dead)]); } } // V4-BEG-9: G gates close while a glyph boss's fight runs
 }
 
 // Developer room select (debug overlay only; never saved). owned: { guns, hook, modules } grant.

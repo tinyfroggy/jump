@@ -243,6 +243,17 @@ export function foeSelection({ hashGlyph = null, draftGlyph = null, glyphs = [] 
   if (hashGlyph && list.includes(hashGlyph)) return hashGlyph;
   return list[0] || null;
 }
+// Every duplicated own-foe name (V4-BEG-7): [{ name, glyphs }] for names shared by 2+ foes.
+export function duplicateFoeNames(foes) {
+  const byName = new Map();
+  for (const [g, f] of Object.entries(foes || {})) {
+    const key = String((f && f.name) || '').trim().toLowerCase();
+    if (!key) continue;
+    if (!byName.has(key)) byName.set(key, { name: String(f.name).trim(), glyphs: [] });
+    byName.get(key).glyphs.push(g);
+  }
+  return [...byName.values()].filter(x => x.glyphs.length > 1);
+}
 // Plain tier words for labels and tooltips.
 export const TIER_LABEL = { enemy: 'Enemy', mini: 'Mini-boss', boss: 'Boss' };
 export const tierLabel = f => TIER_LABEL[foeTier(f)] || 'Enemy';
