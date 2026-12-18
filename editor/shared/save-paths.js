@@ -4,7 +4,7 @@
 // functions against a real dev server, so the save-pair matrix builds each editor's real payload
 // and base instead of hand-written copies (R-ROOMDATA-6). No DOM here: no editor page state.
 
-import { sectionSaver, saveSections } from './common.js';
+import { sectionSaver, saveSections, toast } from './common.js';
 import { mergeWork } from './merge.js';
 import { renameSceneryForSave } from '../art/art-logic.js';
 import { applyEdits } from '../texts/texts-core.js';
@@ -70,6 +70,14 @@ export async function saveFoeEraseFromRooms(saver, fresh, glyph, shipped) {
   const sent = cloneJson(fresh || {});
   const where = deleteFoeWithErase(sent, glyph, shipped);
   const r = await saver.save({ rooms: sent.rooms || {}, overrides: sent.overrides || {} }, { extraBase: base });
+  // V2-PER-2: if the server erased a meanwhile placement of this glyph while merging,
+  // say so to the deleter here (their editor's own success toast does not carry it).
+  // Delayed a beat so the editor's success toast (shown right after this resolves) does
+  // not overwrite it in the shared #toast element.
+  if (r.ok && r.conflictText && typeof document !== 'undefined') {
+    const text = r.conflictText;
+    setTimeout(() => { try { toast(text, 9000); } catch { /* no toast here (tests) */ } }, 1200);
+  }
   return { r, where };
 }
 // After a good erase save, adopt the server's merged rooms/overrides/foes into the editor's data.

@@ -265,3 +265,146 @@ test('V1-PER-3: merge CLI and live dev server in one copy never clobber each oth
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('V2-PER-1: entries re-created or re-modified while the JUMP_WORK keep fails survive the restart (tombstones are revised, not accumulated)', { timeout: 420000 }, async (t) => {
+  if (typeof process.geteuid === 'function' && process.geteuid() === 0) return t.skip('root ignores folder permissions');
+  const dir = sandbox();
+  const work = join(dir, 'work-outside');
+  mkdirSync(work, { recursive: true });
+  let srv = null, port = null;
+  const postSections = async sections => {
+    const cur = diskOf(dir);
+    const base = {};
+    for (const k of Object.keys(sections)) base[k] = cur[k];
+    const r = await post(port, { sections, base, check: false });
+    assert.equal(r.status, 200, `${JSON.stringify(r.body).slice(0, 200)}`);
+    return r;
+  };
+  try {
+    ({ srv, port } = await start(dir, { JUMP_WORK: work }));
+    await postSections({ sprites: { ...diskOf(dir).sprites, tw_one: art('#111111') } });
+    const shippedFoe1 = clone(diskOf(dir).foes['1']);
+    assert.ok(shippedFoe1, 'baseline shipped-custom foe 1 exists');
+    await postSections({ foes: { ...diskOf(dir).foes, 1: { ...shippedFoe1, name: 'Modified One' } } });
+
+    chmodSync(work, 0o555);
+    try {
+      // Delete then RECREATE tw_one with a new drawing, still locked (both acked).
+      const without = { ...diskOf(dir).sprites }; delete without.tw_one;
+      await postSections({ sprites: without });
+      assert.equal(diskOf(dir).sprites.tw_one, undefined, 'deletion acked while locked');
+      await postSections({ sprites: { ...diskOf(dir).sprites, tw_one: art('#999999') } });
+      assert.equal(diskOf(dir).sprites.tw_one.palette.a, '#999999', 'recreated drawing acked while locked');
+      // Revert shipped foe 1 to shipped, then modify it AGAIN, still locked (both acked).
+      await postSections({ foes: { ...diskOf(dir).foes, 1: shippedFoe1 } });
+      await postSections({ foes: { ...diskOf(dir).foes, 1: { ...shippedFoe1, name: 'Modified Two' } } });
+      assert.equal(diskOf(dir).foes['1'].name, 'Modified Two', 'second modification acked while locked');
+    } finally { chmodSync(work, 0o755); }
+
+    await stop(srv);
+    ({ srv, port } = await start(dir, { JUMP_WORK: work }));
+    const after = diskOf(dir);
+    assert.equal(after.sprites.tw_one && after.sprites.tw_one.palette.a, '#999999', 'recreated entry survives restart with its NEW value (stale tombstone must not delete it)');
+    assert.equal(after.foes['1'].name, 'Modified Two', 'latest modification survives restart (stale tombstone must not reset it to shipped)');
+  } finally {
+    try { chmodSync(work, 0o755); } catch { /* already unlocked */ }
+    await stop(srv);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('V2-PER-1 (CLI): an entry re-added by the merge CLI after a locked deletion survives the next startup', { timeout: 600000 }, async (t) => {
+  if (typeof process.geteuid === 'function' && process.geteuid() === 0) return t.skip('root ignores folder permissions');
+  const dir = sandbox();
+  const work = join(dir, 'work-outside');
+  mkdirSync(work, { recursive: true });
+  let srv = null, port = null;
+  try {
+    ({ srv, port } = await start(dir, { JUMP_WORK: work }));
+    const cur0 = diskOf(dir);
+    let r = await post(port, { sections: { sprites: { ...cur0.sprites, twcli_one: art('#111111') } }, base: { sprites: cur0.sprites }, check: false });
+    assert.equal(r.status, 200, r.body.slice(0, 200));
+    chmodSync(work, 0o555);
+    try {
+      const cur = diskOf(dir);
+      const without = { ...cur.sprites }; delete without.twcli_one;
+      r = await post(port, { sections: { sprites: without }, base: { sprites: cur.sprites }, check: false });
+      assert.equal(r.status, 200, `locked delete acked: ${r.body.slice(0, 200)}`);
+    } finally { chmodSync(work, 0o755); }
+    await stop(srv); srv = null;
+    const goodFile = join(dir, 'cli-readd.json');
+    writeFileSync(goodFile, JSON.stringify({ version: 1, sprites: { twcli_one: art('#777777') } }));
+    const cli = spawnSync(process.execPath, ['tools/works/merge-editor-data.mjs', goodFile], { cwd: dir, encoding: 'utf8', timeout: 240000 });
+    assert.equal(cli.status, 0, `CLI re-add: ${cli.stdout} ${cli.stderr}`);
+    assert.equal(diskOf(dir).sprites.twcli_one.palette.a, '#777777', 'CLI re-added drawing on disk');
+    ({ srv, port } = await start(dir, { JUMP_WORK: work }));
+    const after = diskOf(dir).sprites.twcli_one;
+    assert.ok(after && after.palette.a === '#777777', 'entry re-added by the CLI after a locked deletion survives startup (no server save recomputed the sidecar)');
+  } finally {
+    try { chmodSync(work, 0o755); } catch { /* already unlocked */ }
+    await stop(srv);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('V2-PER-2: erase-and-delete racing a meanwhile placement — pair stays consistent, both sides told in plain words', { timeout: 420000 }, async () => {
+  const dir = sandbox();
+  let srv = null, port = null;
+  const borderedMap = glyphAt => {
+    const rows = Array.from({ length: 17 }, () => '.'.repeat(30).split(''));
+    for (let c = 0; c < 30; c++) { rows[0][c] = '#'; rows[16][c] = '#'; }
+    for (let rr = 0; rr < 17; rr++) { rows[rr][0] = '#'; rows[rr][29] = '#'; }
+    for (const [r, c, ch] of glyphAt) rows[r][c] = ch;
+    return rows.map(r => r.join(''));
+  };
+  try {
+    const shipped = diskOf(dir);
+    const baseline = {
+      version: 1, rooms: {}, overrides: {}, doors: [],
+      foes: { ...(shipped.foes || {}), 2: { name: 'V2 Foe', base: 'crawler', hp: 5, sprite: 'foe2_art', air: false } },
+      sprites: { ...(shipped.sprites || {}), foe2_art: art('#123456') },
+      scenery: {}, blocks: {}, reskins: {},
+    };
+    baseline.rooms.A9 = { name: 'Room A9', rects: [[20, 20, 1, 1]], map: borderedMap([[8, 5, '2']]) };
+    baseline.rooms.B9 = { name: 'Room B9', rects: [[21, 20, 1, 1]], map: borderedMap([]) };
+    writeFileSync(join(dir, 'js/works/custom-data.js'), `export default ${JSON.stringify(baseline, null, 1)};\n`);
+    ({ srv, port } = await start(dir));
+    const fresh = diskOf(dir);
+    // Rooms meanwhile places glyph 2 in untouched B9 and saves (acknowledged).
+    const placedRooms = clone(fresh.rooms);
+    const b9rows = placedRooms.B9.map.map(r => [...r]); b9rows[8][6] = '2';
+    placedRooms.B9 = { ...placedRooms.B9, map: b9rows.map(r => r.join('')) };
+    const placeSave = await post(port, { sections: { rooms: placedRooms }, base: { rooms: fresh.rooms }, check: false });
+    assert.equal(placeSave.status, 200, `meanwhile placement acked: ${placeSave.body.slice(0, 200)}`);
+
+    // Enemies erase-and-delete from its fresh load (predates the B9 placement).
+    const sentRooms = clone(fresh.rooms);
+    const a9rows = sentRooms.A9.map.map(r => [...r]); a9rows[8][5] = '.';
+    sentRooms.A9 = { ...sentRooms.A9, map: a9rows.map(r => r.join('')) };
+    const sentFoes = { ...fresh.foes }; delete sentFoes['2'];
+    const erase = await post(port, { sections: { foes: sentFoes, rooms: sentRooms }, base: { foes: fresh.foes, rooms: fresh.rooms }, check: false });
+    assert.equal(erase.status, 200, `erase accepted as a consistent pair (not a gate refusal): ${erase.body.slice(0, 300)}`);
+    const after = diskOf(dir);
+    assert.equal(after.foes['2'], undefined, 'foe definition deleted');
+    assert.ok(!(after.rooms.B9.map || []).some(row => row.includes('2')), 'meanwhile B9 placement erased too — no dangling glyph');
+    assert.ok((erase.json.conflicts || []).some(c => c.key === 'B9' && c.erased === '2'), `deleter told about the erased meanwhile placement: ${JSON.stringify(erase.json.conflicts)}`);
+
+    // Placer's next save, room untouched since their base: told via an erased conflict.
+    const placerBase = { foes: fresh.foes, rooms: placedRooms };
+    const placerSave = await post(port, { sections: { rooms: clone(placedRooms) }, base: placerBase, check: false });
+    assert.equal(placerSave.status, 200, `placer save: ${placerSave.body.slice(0, 200)}`);
+    assert.ok((placerSave.json.conflicts || []).some(c => c.key === 'B9' && c.erased === '2'), `placer told on next save: ${JSON.stringify(placerSave.json.conflicts)}`);
+
+    // Placer edits the room (keeps the glyph) and saves: refused, but in plain words, no gate jargon.
+    const editedRooms = clone(placedRooms);
+    editedRooms.B9 = { ...editedRooms.B9, params: { ...(editedRooms.B9.params || {}), note: ['hi'] } };
+    const editedSave = await post(port, { sections: { rooms: editedRooms }, base: placerBase, check: false });
+    assert.equal(editedSave.status, 422, `dangling placement refused: ${editedSave.status} ${editedSave.body.slice(0, 200)}`);
+    const errs = (editedSave.json.errors || []).join('\n');
+    assert.doesNotMatch(errs, /unknown tile/, `no gate jargon reaches the user: ${errs}`);
+    assert.match(errs, /enemy 2/i, `plain-words refusal names the enemy: ${errs}`);
+  } finally {
+    await stop(srv);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
