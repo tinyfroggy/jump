@@ -50,10 +50,15 @@ test('V2-beginner-3: every advertised brush key resolves back to that brush, uni
 });
 
 test('V2-beginner-3: own-enemy paint keys advertise only when unclaimed (digits 1-7 go to terrain)', () => {
-  assert.equal(advertisedBrushKey('C'), 'C', 'a free letter key advertises for your own enemy');
+  // V4-CON-1 supersedes the old expectation: with NO own-foe context, 'C' advertised would lie
+  // (the natural unshifted press 'c' selects the game Salvager), so it advertises nothing; the
+  // same glyph WITH an existing own 'C' foe advertises 'C' and the natural press selects it.
+  assert.equal(advertisedBrushKey('C'), null, 'no own-foe context: press C would lie (natural c is the game Salvager)');
+  assert.equal(advertisedBrushKey('C', { ownFoes: ['C'] }), 'C', 'with your C foe present, its key advertises honestly');
   assert.equal(advertisedBrushKey('2'), null, 'digit 2 is Plank terrain: an own enemy on 2 shows no key');
   assert.match(paintKeyText('2', 'Cogling'), /pick its tile in the Room editor/, 'honest words for a taken key');
-  assert.match(paintKeyText('C', 'Cogling'), /press C to paint it/, 'honest words for a free key');
+  assert.match(paintKeyText('C', 'Cogling'), /pick its tile in the Room editor/, 'honest words when the key would lie');
+  assert.match(paintKeyText('C', 'Cogling', { ownFoes: ['C'] }), /press C to paint it/, 'honest words for a free key your foe owns');
   // Pool sanity: every pool glyph either advertises or is claimed by a named higher action.
   for (const g of FOE_GLYPH_POOL) {
     const adv = advertisedBrushKey(g);
@@ -76,4 +81,27 @@ test('V2-beginner-3: editor toggles and play win their keys', () => {
 
 test('V2-beginner-3: GLYPHS keys referenced by tiles still exist', () => {
   for (const ch of Object.keys(GLYPHS)) assert.ok(ch.length >= 1);
+});
+
+test('V4-CON-1: every advertised key resolves under the natural (unshifted) press, for any own-foe set', () => {
+  const natural = k => (/^[A-Z]$/.test(k) ? k.toLowerCase() : k);
+  const sets = [[], [...FOE_GLYPH_POOL], ...[...FOE_GLYPH_POOL].map(g => [g])];
+  for (const ownFoes of sets) {
+    const opts = { ownFoes };
+    const pairs = advertisedBrushKeys(opts);
+    const seen = new Set();
+    for (const [k, ch] of pairs) {
+      assert.ok(!seen.has(k), `key ${k} advertised twice for ownFoes=${ownFoes.join(',')}`);
+      seen.add(k);
+      assert.equal(resolveTilesKey(k, opts)?.ch, ch, `advertised ${k}->${ch} resolves as typed (ownFoes=${ownFoes.join(',')})`);
+      assert.equal(resolveTilesKey(natural(k), opts)?.ch, ch, `advertised press ${k} for ${ch}: the natural unshifted press must select it (ownFoes=${ownFoes.join(',')})`);
+    }
+  }
+  // The verifier's minimal case: game Y advertises nothing (unshifted y is the Mimic).
+  assert.equal(advertisedBrushKey('Y'), null);
+  assert.equal(resolveTilesKey('y').ch, 'y');
+  // An own uppercase foe wins its natural letter key while it exists.
+  assert.equal(resolveTilesKey('c', { ownFoes: ['C'] })?.ch, 'C');
+  assert.equal(advertisedBrushKey('C', { ownFoes: ['C'] }), 'C');
+  assert.equal(advertisedBrushKey('c', { ownFoes: ['C'] }), null, "the game's c tile stops advertising while your C owns the key");
 });

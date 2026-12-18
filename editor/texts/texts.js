@@ -244,7 +244,7 @@ async function save(isAuto = false) {
     $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
     return false;
   }
-  if (draftStore) draftStore.markSaved(sentSnapshot);
+  if (draftStore) draftStore.markSavedTo(saver.base, sentSnapshot);
   edits = pendingEdits(edits, sentEdits);
   setDirty(edits.size > 0);
   if (!edits.size && draftStore) draftStore.clear();

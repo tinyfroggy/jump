@@ -14,8 +14,11 @@
 //   3. tool keys: B pencil, S select, R fill-rect, O box, L line, F bucket, I pick, H pan
 //   4. YOUR OWN foes that exist (ownFoes, data-dependent): pressing an existing own foe's
 //      paint key selects it — it wins over the terrain key on the same digit, and that
-//      terrain tile then advertises no digit (advertisedBrushKey says so). With no ownFoes
-//      context (pure defaults/tests) this rank is empty and terrain keys stand as they were.
+//      terrain tile then advertises no digit (advertisedBrushKey says so). Letters match
+//      case-insensitively here (V4-CON-1): the natural unshifted press of an own 'C' foe is
+//      'c', and it must select YOUR C, not the game's Salvager — and the game 'c' tile then
+//      advertises no key. With no ownFoes context (pure defaults/tests) this rank is empty
+//      and terrain keys stand as they were.
 //   5. explicit brush keys (GLYPHS .key: E air, 1–7 terrain/hazard)
 //   6. your own enemies' pool paint keys (FOE_GLYPH_POOL) when unclaimed
 //   7. glyph-character brushes (game foes/items whose tile shows their glyph letter)
@@ -53,7 +56,11 @@ export function resolveTilesKey(key, { glyphs = GLYPHS, ownPool = FOE_GLYPH_POOL
   const lower = key.toLowerCase();
   if (EDITOR_KEYS[lower]) return { action: 'editor', id: EDITOR_KEYS[lower], via: key };
   if (TOOL_FOR_KEY[lower]) return { action: 'tool', id: TOOL_FOR_KEY[lower], via: key };
-  if (ownFoes && new Set(ownFoes).has(key)) return { action: 'brush', id: key, via: key, ch: key, own: true }; // rank 4: your foe, if it exists
+  if (ownFoes) {
+    const own = new Set(ownFoes);
+    if (own.has(key)) return { action: 'brush', id: key, via: key, ch: key, own: true }; // rank 4: your foe, if it exists
+    if (/^[a-z]$/.test(key) && own.has(key.toUpperCase())) return { action: 'brush', id: key.toUpperCase(), via: key, ch: key.toUpperCase(), own: true }; // natural press of an uppercase own foe (V4-CON-1)
+  }
   const explicit = Object.entries(glyphs).find(([, g]) => g && g.key && (g.key === key || (g.key.length === 1 && g.key.toLowerCase() === lower)));
   if (explicit) return { action: 'brush', id: explicit[0], via: key, ch: explicit[0] };
   if (ownPool.includes(key)) return { action: 'brush', id: key, via: key, ch: key, own: true };
@@ -71,7 +78,12 @@ export function advertisedBrushKey(ch, { glyphs = GLYPHS, ownPool = FOE_GLYPH_PO
   candidates.push(ch);
   for (const k of candidates) {
     const r = resolveTilesKey(k, { glyphs, ownPool, ownFoes });
-    if (r && r.action === 'brush' && r.ch === ch) return k;
+    if (!r || r.action !== 'brush' || r.ch !== ch) continue;
+    // V4-CON-1: the press a beginner actually makes must land here too — digits as typed,
+    // letters unshifted (no Shift). "press C" is only honest if the plain C key selects C.
+    const natural = /^[A-Z]$/.test(k) ? k.toLowerCase() : k;
+    const rn = resolveTilesKey(natural, { glyphs, ownPool, ownFoes });
+    if (rn && rn.action === 'brush' && rn.ch === ch) return k;
   }
   return null;
 }

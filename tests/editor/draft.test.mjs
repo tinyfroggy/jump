@@ -89,7 +89,7 @@ test('V2-coverage-1: every editor wires the shared draft store with its own key 
     assert.match(src, /draftStore\.adopt\(\)/, `${rel} adopts against the store-owned saved marker`);
     assert.match(src, /draftStore\.clear\(\)/, `${rel} clears the draft on a successful save`);
     assert.match(src, /draftStore\.beginSave\(data\)/, `${rel} captures what the save sends before sending it (V3-PER-1)`);
-    assert.match(src, /draftStore\.markSaved\(sentSnapshot\)/, `${rel} advances the marker only to the sent snapshot`);
+    assert.match(src, /draftStore\.markSavedTo\(/, `${rel} advances the marker to the adopted saved sections (V4-PER-1)`);
     assert.doesNotMatch(src, /savedSnapshot = snapshotOf\(data, DRAFT_SECTIONS\)/, `${rel} never recomputes the marker from live data after a save`);
     assert.match(src, /draftStore\.guardUnload\(\(\) => dirty, draftPayload\)/, `${rel} flushes its draft on unload while dirty (V2-beginner-5)`);
     assert.match(src, /function flushDraft\(\)/, `${rel} can write its draft synchronously on creation`);
@@ -149,4 +149,29 @@ test('V2-beginner-5: guardUnload flushes only while dirty, and unregisters clean
   assert.equal(store.read().sections.foes['2'].name, 'Made', 'dirty: unload flushes the draft before the page goes');
   off();
   assert.equal(listeners.beforeunload, undefined, 'unregistered');
+});
+
+test('V4-PER-1: markSavedTo tracks the adopted saved sections, not the sent snapshot or live data', () => {
+  const storage = memStorage();
+  const store = createDraftStore('k', { storage, sections: ['foes'] });
+  store.init({ foes: { 1: { name: 'Alpha' } } });
+  const sent = store.beginSave({ foes: { 1: { name: 'AyMerged' } } });
+  // Ack adopted the merged saved sections (another writer's foe 2 rode along); live data
+  // meanwhile gained a during-flight rename.
+  const adoptedSaved = { foes: { 1: { name: 'AyMerged' }, 2: { name: 'BeeMerged' } } };
+  store.markSavedTo(adoptedSaved, sent);
+  assert.equal(store.savedSnapshot, snapshotOf(adoptedSaved, ['foes']), 'marker = adopted saved snapshot');
+  assert.notEqual(store.savedSnapshot, sent, 'marker is not the sent snapshot once a merge landed');
+  store.write({ savedSnapshot: store.savedSnapshot, sections: { foes: { 1: { name: 'AyAfterMerge' }, 2: { name: 'BeeMerged' } } } });
+  const adopted = store.adopt();
+  assert.equal(adopted.sections.foes['1'].name, 'AyAfterMerge', 'post-merge unsaved edit draft is adoptable at reload');
+});
+
+test('V4-PER-1: markSavedTo falls back to the sent snapshot when no adopted sections are given', () => {
+  const storage = memStorage();
+  const store = createDraftStore('k', { storage, sections: ['foes'] });
+  store.init({ foes: {} });
+  const sent = store.beginSave({ foes: { 1: { name: 'A' } } });
+  store.markSavedTo(null, sent);
+  assert.equal(store.savedSnapshot, sent);
 });

@@ -78,6 +78,20 @@ export function createDraftStore(key, { storage = undefined, delay = 700, onFail
       pendingSent = null;
       return current;
     },
+    // V4-PER-1: advance the marker to the snapshot of the ADOPTED SAVED sections (the
+    // saver's base / the server's merged sections the editor adopted on ack), not merely
+    // to what was sent: when another writer's entries merged in during the flight, sent
+    // and saved differ, and a marker left at sent can never match the next reload's
+    // loaded snapshot — every later draft would be silently discarded. `savedData` is an
+    // object carrying the store's sections as saved (e.g. saver.base); fall back to the
+    // sent snapshot when it is unavailable. Never compute this from live editor data.
+    markSavedTo(savedData, fallbackSent) {
+      if (savedData) current = snapshotOf(savedData, sections);
+      else if (fallbackSent !== undefined && fallbackSent !== null) current = fallbackSent;
+      else if (pendingSent) current = pendingSent;
+      pendingSent = null;
+      return current;
+    },
     write(payload) {
       if (!payload || typeof payload !== 'object') return false;
       try {

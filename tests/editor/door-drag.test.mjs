@@ -153,6 +153,13 @@ test('door-drag: every refusal names the spot and the fix (V3-coverage-3)', () =
   assert.equal(r.code, 'rock');
   assert.equal(r.depth, 9);
   assert.match(say(r), /right edge of C4, rows 12–15.*Rock behind the wall is too thick.*9 tiles.*Clear.*rock.*or pick a thinner/);
+  // Thickness past the old 64-step cap is stated truly, not capped (V4-ROOMS-2).
+  for (const d of [65, 140]) {
+    const deep = checkDoor({ cell: 0, off: 5, size: 3 }, w, { inward: [rock(d)] });
+    assert.equal(deep.code, 'rock');
+    assert.equal(deep.depth, d, `depth ${d} counted in full`);
+    assert.match(deep.reason, new RegExp(`${d} tiles at this height`), `reason states ${d} tiles`);
+  }
   // horizontal wall: rock wording says "at this column"
   const wh = { orient: 'H', cells: [5] };
   r = checkDoor({ cell: 0, off: 13, size: 4 }, wh, { inward: [rock(8)] });

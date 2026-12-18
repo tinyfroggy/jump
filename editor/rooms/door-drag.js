@@ -113,10 +113,17 @@ export function checkDoor(door, wall, { others = [], inward = [] } = {}) {
     const t = tunnelDepth(inward[sIdx], i);
     if (t.edge) return no('edge', `There is no room behind tile ${i + 1} of the opening (the wall ends before the room does) — pick a spot with room behind it, or make the room bigger there.`, { lane: i, sideIndex: sIdx });
     if (t.depth > TUNNEL_DEPTH) {
-      // tunnelDepth stops counting at TUNNEL_DEPTH+1; count the full thickness for the message.
-      let full = t.depth;
-      for (let step = t.depth + 1; step <= 64; step++) { const ch = inward[sIdx](step, i); if (ch === undefined || !ROCK_TILES.has(ch)) break; full = step; }
-      return no('rock', `Rock behind the wall is too thick there (${full} tiles ${wall.orient === 'V' ? 'at this height' : 'at this column'}): a door tunnels through at most ${TUNNEL_DEPTH} tiles. Clear the rock just inside the door to air (within ${TUNNEL_DEPTH} tiles), or pick a thinner part of the wall.`, { depth: full, lane: i, sideIndex: sIdx });
+      // tunnelDepth stops counting at TUNNEL_DEPTH+1; count the full thickness for the message,
+      // honestly past any bound (V4-ROOMS-2: the old 64-step cap understated thicker rock).
+      let full = t.depth, capped = false;
+      for (let step = t.depth + 1; ; step++) {
+        if (step > 8192) { capped = true; break; }
+        const ch = inward[sIdx](step, i);
+        if (ch === undefined || !ROCK_TILES.has(ch)) break;
+        full = step;
+      }
+      const depthText = capped ? 'more than 8192 tiles' : `${full} tiles`;
+      return no('rock', `Rock behind the wall is too thick there (${depthText} ${wall.orient === 'V' ? 'at this height' : 'at this column'}): a door tunnels through at most ${TUNNEL_DEPTH} tiles. Clear the rock just inside the door to air (within ${TUNNEL_DEPTH} tiles), or pick a thinner part of the wall.`, { depth: full, lane: i, sideIndex: sIdx });
     }
   }
   return { ok: true };

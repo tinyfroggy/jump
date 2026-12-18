@@ -302,6 +302,7 @@ function duplicateEnemy(from) {
   if (!r) return toast(`All ${FOE_GLYPH_POOL.length} enemy paint keys are in use: delete one first.`);
   data.foes[r.glyph] = r.foe;
   etrack('duplicate_enemy', { from, digit: r.glyph });
+  glyph = r.glyph;
   setDirty(true);
   flushDraft();
   select(r.glyph);
@@ -354,15 +355,20 @@ async function deleteEnemy() {
           deleteFoeWithErase(data, gone0, MAPS);
           etrack('delete_enemy_erased', { digit: gone0, rooms: where.join(',') });
           const sentSnapshot = draftStore ? draftStore.beginSave(data) : null;
-          const r = fresh && saver ? (await saveFoeEraseFromRooms(saver, fresh, gone0, MAPS)).r : null;
+          const sentFoes = JSON.parse(JSON.stringify(data.foes));
+          const mark = edits;
+          const res = fresh && saver ? await saveFoeEraseFromRooms(saver, fresh, gone0, MAPS, sentFoes) : null;
+          const r = res && res.r;
           if (r && r.ok) {
-            adoptSavedFoeSections(data, r);
-            if (draftStore) draftStore.markSaved(sentSnapshot);
-            if (draftStore) { draftStore.clear(); draftGlyph = null; }
-            setDirty(false);
+            adoptSavedFoeSections(data, r, res.sent);
+            if (draftStore) draftStore.markSavedTo(saver.base, sentSnapshot);
+            if (edits === mark) { if (draftStore) { draftStore.clear(); draftGlyph = null; } setDirty(false); }
+            else { setDirty(true); flushDraft(); }
             const next = Object.keys(data.foes).sort()[0] || null;
             glyph = null; select(next);
-            toast(`Enemy ${gone0} deleted, and erased from ${where.join(', ')}. Saved. History in the Art or Room editor can bring back an earlier saved copy.`, 7000);
+            toast(edits === mark
+              ? `Enemy ${gone0} deleted, and erased from ${where.join(', ')}. Saved. History in the Art or Room editor can bring back an earlier saved copy.`
+              : `Enemy ${gone0} deleted, and erased from ${where.join(', ')}. Saved — but changes made while saving are not in yet; they save next.`, 7000);
           } else {
             if (fresh) { data.foes = fresh.foes; data.rooms = fresh.rooms; data.overrides = fresh.overrides; }
             glyph = gone0; renderList(); renderSettings(); spawnPreview();
@@ -402,6 +408,7 @@ async function newEnemy() {
   const sprite = names.find(n => (data.sprites[n] || {}).kind === 'enemy') || names.find(n => (data.sprites[n] || {}).kind !== 'boss') || names[0] || '';
   data.foes[d] = foeToSave({}, { name: 'New enemy', base: 'crawler', hp: 3, sprite, air: false, size: 1, speed: 1, damage: 1 });
   etrack('new_enemy', { digit: d });
+  glyph = d; // the draft (and its reopen selection) belongs to the NEW foe (V4-PER-2)
   setDirty(true);
   flushDraft(); // a brand-new enemy survives closing the window right now, autosave or not
   select(d);
@@ -430,11 +437,20 @@ async function copyFromGame(gl) {
   if (!sprite) sprite = Object.keys(data.sprites).sort()[0] || '';
   data.foes[d] = foeToSave({}, { name: `My ${g.name}`, base: g.base, hp: g.hp, sprite, air: !!g.air, size: 1, speed: 1, damage: 1 });
   etrack('copy_game_enemy', { from: gl, digit: d });
+  glyph = d;
   setDirty(true);
   if (drawnName) {
+    const sentSnapshot = draftStore ? draftStore.beginSave(data) : null;
+    const mark = edits;
     const r = await (saver ? saveCopiedFoeAndDrawing(saver, latest && latest.sprites, data.sprites) : saveCopiedDrawing(latest || data, drawnName, drawnSprite));
     if (!r.ok) toast('Could not save your copy yet (is the dev server running?): press Save, or it stays only on this page.', 6000);
-    else setDirty(false);
+    else if (saver) {
+      // V4-PER-1(b): this side save changes what is saved on disk, so the draft marker
+      // must advance to the adopted saved state through the store, like any save.
+      if (draftStore) draftStore.markSavedTo(saver.base, sentSnapshot);
+      if (edits === mark) { if (draftStore) { draftStore.clear(); draftGlyph = null; } setDirty(false); }
+      else { setDirty(true); flushDraft(); }
+    } else flushDraft(); // sprites-only fallback: the foe itself is NOT saved yet — keep it dirty and drafted
   }
   select(d);
   toast(`Enemy ${d}: your own ${g.name}${g.own ? ` (it moves like a ${movementOf(g.base).label.toLowerCase()} one: the ${g.name}'s own moves are its alone)` : ''}. Change anything; redraw it in Art.`, 6500);
@@ -595,8 +611,8 @@ async function save(isAuto) {
   etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
   showResult(r, isAuto ? 'Auto-saved into the game.' : 'Saved into the game. Place it in rooms with the Room editor.');
   if (r.ok) {
-    if (draftStore) draftStore.markSaved(sentSnapshot);
-    if (edits === mark && draftStore) draftStore.clear();
+    if (draftStore) draftStore.markSavedTo(saver.base, sentSnapshot);
+    if (edits === mark && draftStore) { draftStore.clear(); draftGlyph = null; }
     setDirty(edits !== mark); renderList(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto) toast('Saved.');
   }
   else { const s = $('#state'); if (s) s.innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>'; }
@@ -657,19 +673,20 @@ async function boot() {
   const first = want && data.foes[want] ? want : Object.keys(data.foes).sort()[0] || null;
   glyph = first;
   const adoptedDraft = draftStore.adopt();
-  let draftGlyph = null;
+  let adoptedGlyph = null; // boot-local only: the module draftGlyph is the capture-once edit tracker below
   if (adoptedDraft) {
     if (adoptedDraft.sections.foes) data.foes = adoptedDraft.sections.foes;
     const dg = adoptedDraft.extra && adoptedDraft.extra.glyph;
-    if (dg && data.foes[dg]) draftGlyph = dg;
-    glyph = foeSelection({ hashGlyph: want, draftGlyph, glyphs: Object.keys(data.foes).sort() }); // V3-coverage-4: resumed draft wins, hash names it below
-    if (draftGlyph && glyph === draftGlyph) { try { history.replaceState(null, '', `#enemy=${encodeURIComponent(draftGlyph)}`); } catch { /* private mode */ } }
+    if (dg && data.foes[dg]) adoptedGlyph = dg;
+    glyph = foeSelection({ hashGlyph: want, draftGlyph: adoptedGlyph, glyphs: Object.keys(data.foes).sort() }); // V3-coverage-4: resumed draft wins, hash names it below
+    if (adoptedGlyph && glyph === adoptedGlyph) { try { history.replaceState(null, '', `#enemy=${encodeURIComponent(adoptedGlyph)}`); } catch { /* private mode */ } }
     // The delete trash survives the reload with the draft (V3-content-6): Ctrl+Z still
     // brings the foe back, so the delete toast's promise stays true. canRestore still
     // refuses honestly if the key was taken meanwhile.
     const dtrash = adoptedDraft.extra && adoptedDraft.extra.trash;
     if (dtrash && typeof dtrash.glyph === 'string' && dtrash.foe && typeof dtrash.foe === 'object') foeTrash.restorePending(dtrash);
     setDirty(true);
+    draftGlyph = null; // the adopted draft's own capture is consumed; the next edit re-captures (V4-PER-2)
     toast('Restored your unsaved enemy work from before the reload (it was kept only in this browser). Save to keep it in the game.', 8000);
   }
   renderList(); renderSettings(); spawnPreview();

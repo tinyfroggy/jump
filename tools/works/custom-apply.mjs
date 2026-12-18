@@ -177,10 +177,22 @@ export function applyOverrides(R, table, errors) {
       const vert = t.side === 'L' || t.side === 'R';
       const c = vert ? t.wall : k, r = vert ? k : t.wall;
       g.set(c, r, t.shutter ? 'H' : '.');
-      const ic = c + (t.side === 'L' ? 1 : t.side === 'R' ? -1 : 0), ir = r + (t.side === 'T' ? 1 : t.side === 'B' ? -1 : 0);
+      const dc = t.side === 'L' ? 1 : t.side === 'R' ? -1 : 0, dr = t.side === 'T' ? 1 : t.side === 'B' ? -1 : 0;
+      const ic = c + dc, ir = r + dr;
+      // The override map was just copied over the main pass's carved grid, which wiped any
+      // tunnel an editor (deep) door had carved into this room. Carve it again here, exactly
+      // like the main pass (count ≤6, carve to air, bottom walking-surface lane exempted), so
+      // a door the editor promised (checkDoor allows ≤6) is the door the author builds —
+      // repainting a shipped room must not refuse every save over its border rock
+      // (V4-ROOMS-1). Shipped (non-deep) doors keep the plain behind-door rock check.
       // The shared solid list (layout.js SOLID_TILE_SET): reinforced Y and shutter H behind
       // a door block the player exactly like plain rock (RDA-4).
-      if (SOLID_TILE_SET.has(g.at(ic, ir))) errors.push(`${id}: rock behind door ${t.side}->${t.to} at ${ic},${ir}`);
+      if (t.deep) {
+        let depth = 0;
+        while (SOLID_TILE_SET.has(g.at(c + dc * (depth + 1), r + dr * (depth + 1)))) depth++;
+        if (depth > 6 && !(vert && k === t.b)) errors.push(`${id}: rock behind door ${t.side}->${t.to} at ${ic},${ir} is ${depth} tiles thick; a door tunnels through at most 6`);
+        for (let s = 1; s <= Math.min(depth, 6); s++) g.set(c + dc * s, r + dr * s, '.');
+      } else if (SOLID_TILE_SET.has(g.at(ic, ir))) errors.push(`${id}: rock behind door ${t.side}->${t.to} at ${ic},${ir}`);
     }
   }
 }
