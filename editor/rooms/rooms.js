@@ -132,7 +132,9 @@ function editorDoors(id) {
 // would wrongly hide a shipped door next to your second one.
 const shippedDoors = id => {
   const mine = editorDoors(id);
-  return (DOOR_TABLE[id] || []).filter(d => !mine.some(e => e.side === d.side && e.wall === d.wall && e.a === d.a && e.b === d.b));
+  // A just-deleted/renamed-away custom room must not linger as a locked "shipped" door
+  // (DOOR_TABLE is import-time; deletedCustomIds is the session tombstone, V3-ROOMS-2).
+  return (DOOR_TABLE[id] || []).filter(d => !deletedCustomIds.has(d.to) && !mine.some(e => e.side === d.side && e.wall === d.wall && e.a === d.a && e.b === d.b));
 };
 const doorsOf = id => [...shippedDoors(id).map(d => ({ ...d, shipped: true })), ...editorDoors(id)];
 const doorOppSide = side => ({ L: 'R', R: 'L', T: 'B', B: 'T' })[side];
@@ -509,7 +511,12 @@ function applyRoomParts(id, parts, changed, fromParts) {
     const rows = (parts.map || []).map(l => [...l]);
     const entry = id === (cur && cur.id) ? cur : open[id];
     if (entry) { entry.grid = rows; entry.w = rows[0] ? rows[0].length : entry.w; entry.h = rows.length; entry.cells = cellsOf(id); }
-    else if (data.rooms[id]) data.rooms[id].map = (parts.map || []).slice();
+    // Install the restored map in the record too (V3-ROOMS-1): undoRoom's commit() after
+    // the step remaps foe tunings from the record's map to the grid; if the record still
+    // held the pre-undo map, that remap re-indexed the already-restored tuning list
+    // against the wrong map and silently dropped/shifted tunings.
+    if (data.rooms[id]) data.rooms[id].map = (parts.map || []).slice();
+    else setOverrideMap(data.overrides, id, (parts.map || []).slice(), MAPS[id] || []);
   }
   if (has('doors')) {
     data.doors = fromParts && fromParts.doors !== undefined
@@ -631,9 +638,10 @@ function flood(c, r, ch, block = null) {
 // --- view ------------------------------------------------------------------------------------
 const cv = $('#view'), g = cv.getContext('2d');
 function resize() { const r = $('#stage').getBoundingClientRect(); cv.width = r.width * devicePixelRatio; cv.height = r.height * devicePixelRatio; draw(); }
+const MIN_FIT_ZOOM = 0.75; // Centre never shrinks tiles below ~12px: a wide room overflows and pans instead (V2-beginner-10)
 function fit() {
   const r = $('#stage').getBoundingClientRect();
-  view.zoom = Math.max(0.25, Math.min(4, Math.min((r.width - 40) / (cur.w * T), (r.height - 40) / (cur.h * T))));
+  view.zoom = Math.max(MIN_FIT_ZOOM, Math.min(4, Math.min((r.width - 40) / (cur.w * T), (r.height - 40) / (cur.h * T))));
   view.x = (r.width - cur.w * T * view.zoom) / 2; view.y = (r.height - cur.h * T * view.zoom) / 2;
 }
 const toTile = (mx, my) => [Math.floor((mx - view.x) / (T * view.zoom)), Math.floor((my - view.y) / (T * view.zoom))];
@@ -1103,7 +1111,7 @@ addEventListener('keyup', e => {
   if (e.key.startsWith('Arrow')) { clearTimeout(nudgeT); nudgeT = 0; commitHist(); }
 });
 addEventListener('resize', resize);
-addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+addEventListener('beforeunload', e => { if (dirty) { writeDraft(); e.preventDefault(); e.returnValue = ''; } }); // V2-beginner-5: flush the draft on the way out too
 
 // --- panels ----------------------------------------------------------------------------------
 function buildTools() {
@@ -1598,7 +1606,7 @@ async function applyResize(id, newW, newH) {
   const b = boxOf(id);
   if (newW === b.w && newH === b.h) { toast(`${id} is already ${newW} x ${newH} screens.`); return { ok: true, unchanged: true }; }
   const why = resizeWhy(data, RECTS, id, newW, newH);
-  if (why) { toast(why); return { ok: false, why }; }
+  if (why) { toast(why); refreshUi(); return { ok: false, why }; } // inputs snap back to the real size (V3-ROOMS-3)
   const cols = newW * CW, rows = newH * CH;
   // The confirm counts EVERYTHING the shrink would cut or drop (RDA-1/BGL-1/BGL-4): tiles,
   // sign texts and other settings, arrival spots, trap machines, pictures and block skins —
@@ -1615,7 +1623,7 @@ async function applyResize(id, newW, newH) {
     impact && impact.droppedEntries.length ? `${impact.droppedEntries.length} arrival spot${impact.droppedEntries.length === 1 ? '' : 's'} (from ${impact.droppedEntries.join(', ')})` : '',
     impact && impact.droppedTraps ? `${impact.droppedTraps} trap machine${impact.droppedTraps === 1 ? '' : 's'}` : ''].filter(Boolean);
   const movedNote = scOut.moved ? `\n\n${scOut.moved} sky picture${scOut.moved === 1 ? '' : 's'} will move with the room's centre, so they stay where you see them on screen.` : '';
-  if (lost.length && !(await confirmAction({ title: `Make ${id} ${newW} x ${newH} screens?`, message: `This cuts off ${lost.join(', ')}, which ${lost.length === 1 ? 'is' : 'are'} not just rock or air.${movedNote}\n\nCtrl+Z brings it all back.`, confirmLabel: 'Resize room', cancelLabel: 'Keep size' }))) return { ok: false, cancelled: true };
+  if (lost.length && !(await confirmAction({ title: `Make ${id} ${newW} x ${newH} screens?`, message: `This cuts off ${lost.join(', ')}, which ${lost.length === 1 ? 'is' : 'are'} not just rock or air.${movedNote}\n\nCtrl+Z brings it all back.`, confirmLabel: 'Resize room', cancelLabel: 'Keep size' }))) { refreshUi(); return { ok: false, cancelled: true }; }
   beginMapSnapshot(id, 'resize room');
   const r = resizeRoom(data, RECTS, id, newW, newH, { sizeOf: sizeOfItem });
   // Sync the open room's grid BEFORE committing the step (V1-ROOMS-UNDO-2): the commit
@@ -1624,7 +1632,7 @@ async function applyResize(id, newW, newH) {
   const entry = open[id];
   if (entry) { entry.grid = room.map.map(l => [...l]); entry.w = cols; entry.h = rows; entry.cells = cellsOf(id); }
   commitMapSnapshot(id);
-  if (!r.ok) { toast(r.why); return r; }
+  if (!r.ok) { toast(r.why); refreshUi(); return r; }
   if (cur && id === cur.id && entry) {
     layer.width = cur.w * T; layer.height = cur.h * T;
     for (let rr = 0; rr < cur.h; rr++) for (let cc = 0; cc < cur.w; cc++) paintTile(lg, cur.grid[rr][cc], cc * T, rr * T, cc, rr);
@@ -1915,6 +1923,7 @@ function createRoom({ district, name, w, h: hh, x, y, likeWall, likeWallFit }) {
     : near.length ? `${id} created next to ${near.join(', ')}, but rock behind those walls is too thick for a door tunnel there`
     : `${id} created: it has no neighbour yet, so no door`) + (likeWall ? ` Its back wall is borrowed from ${likeWall}, stretched to fit — change it under Art layers › Room look.` : ''));
   if (bossForNewRoom) { const k = bossForNewRoom; bossForNewRoom = null; setRoomBoss(k); }
+  writeDraft(); // creation is durable NOW, not at the debounce (V2-beginner-5)
 }
 // A separate map: one start room (P on its floor, the default ground) at the top left of its own
 // grid. Everything else is up to the designer; the player starts there with the sword only.

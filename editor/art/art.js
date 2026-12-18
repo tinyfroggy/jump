@@ -174,16 +174,19 @@ let auto = null, edits = 0;
 // sections are still exactly what the draft was taken against, cleared by any saved save.
 const DRAFT_SECTIONS = ['sprites', 'foes', 'blocks', 'reskins', 'scenery'];
 let draftStore = null; // owns the saved marker (draft.js): advanced only to what a save SENT (V3-PER-1)
-function scheduleDraft() {
-  if (!draftStore) return;
-  draftStore.schedule(() => {
-    const stacks = {};
-    for (const [k, st] of Object.entries(hist.stacks)) {
-      if (st && Array.isArray(st.undo) && Array.isArray(st.redo)) stacks[k] = { undo: st.undo.slice(-50), redo: st.redo.slice(-50) };
-    }
-    return { savedSnapshot: draftStore.savedSnapshot, sections: { sprites: data.sprites, foes: data.foes, blocks: data.blocks, reskins: data.reskins, scenery: data.scenery }, extra: { name, stacks } };
-  });
+function draftPayload() {
+  const stacks = {};
+  for (const [k, st] of Object.entries(hist.stacks)) {
+    if (st && Array.isArray(st.undo) && Array.isArray(st.redo)) stacks[k] = { undo: st.undo.slice(-50), redo: st.redo.slice(-50) };
+  }
+  // The saved marker is the store's (V3-PER-1: advanced only to what a save SENT), and
+  // deleteTrash rides along (wave 5, V3-content-3/6): the delete step itself is in the
+  // stacks (its records carry __seq stamps, so adoption rebuilds the global order), and
+  // its block/redraw links must survive the same reload or the Ctrl+Z promise breaks.
+  return { savedSnapshot: draftStore.savedSnapshot, sections: { sprites: data.sprites, foes: data.foes, blocks: data.blocks, reskins: data.reskins, scenery: data.scenery }, extra: { name, stacks, deleteTrash } };
 }
+function scheduleDraft() { if (draftStore) draftStore.schedule(draftPayload); }
+function flushDraft() { if (draftStore) draftStore.flush(draftPayload); } // creation is durable NOW (V2-beginner-5)
 function setDirty(v) {
   dirty = v; if (v) edits++;
   $('#state').innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>';
@@ -920,7 +923,7 @@ function uniqueName(base) {
   // has it, and suffixes stay inside the 32-char limit (NAME_RE).
   return L.uniqueSpriteName(data.sprites, base);
 }
-function addSprite(n, s) { data.sprites[n] = s; setDirty(true); select(n); }
+function addSprite(n, s) { data.sprites[n] = s; setDirty(true); select(n); flushDraft(); }
 function resizeSprite() {
   const w = Math.max(1, Math.min(MAXPX, +$('#w').value | 0)), hh = Math.max(1, Math.min(MAXPX, +$('#h').value | 0));
   if (w === W() && hh === H()) return;
@@ -1351,6 +1354,7 @@ async function boot() {
   saver = artSaver(() => data);
   draftStore = createDraftStore('jump-editor:draft:art', { sections: DRAFT_SECTIONS, onFail: () => toast('Unsaved work could not be kept in this browser (storage full or blocked): with auto-save off, a reload would lose it.', 7000) });
   draftStore.init(data);
+  draftStore.guardUnload(() => dirty, draftPayload);
   // Simple first (BEG-9): pencil, eraser and bucket open the editor; the rest wait behind More tools.
   $('#tools').replaceChildren(...TOOLS.map(([t, nm, key]) => h('button', { class: `tool ic${['pencil', 'erase', 'fill'].includes(t) ? '' : ' adv'}`, 'data-t': t, 'data-icon': TOOL_ICON[t], title: `${nm} (${key})`, onclick: () => setTool(t) }, nm)));
   // The preview state list is generated from ANIM_STATES (ART-13), one source with the game.
@@ -1509,10 +1513,14 @@ async function boot() {
   if (adoptedDraft) {
     for (const s of DRAFT_SECTIONS) if (adoptedDraft.sections[s]) data[s] = adoptedDraft.sections[s];
     const dst = adoptedDraft.extra && adoptedDraft.extra.stacks;
-    if (dst && typeof dst === 'object' && !Array.isArray(dst)) {
-      for (const [k, st] of Object.entries(dst)) {
-        if (st && Array.isArray(st.undo) && Array.isArray(st.redo)) hist.stacks[k] = { undo: st.undo, redo: st.redo };
-      }
+    // adoptStacks rebuilds the global step order from the records' __seq stamps, so the
+    // restored history is fully undoable/redoable through stepLatest (V3-content-3) --
+    // assigning stacks directly would leave stepLatest with an empty order and Ctrl+Z
+    // answering "Nothing to undo" while the toast below promises otherwise.
+    if (dst && typeof dst === 'object' && !Array.isArray(dst) && typeof hist.adoptStacks === 'function') hist.adoptStacks(dst);
+    const dtrash = adoptedDraft.extra && adoptedDraft.extra.deleteTrash;
+    if (dtrash && typeof dtrash.name === 'string' && dtrash.blocks && typeof dtrash.blocks === 'object' && dtrash.reskins && typeof dtrash.reskins === 'object') {
+      deleteTrash = { name: dtrash.name, blocks: JSON.parse(JSON.stringify(dtrash.blocks)), reskins: JSON.parse(JSON.stringify(dtrash.reskins)) };
     }
     setDirty(true);
     toast('Restored your unsaved drawing work from before the reload (it was kept only in this browser). Save to keep it in the game; Ctrl+Z still undoes your last steps.', 8000);
