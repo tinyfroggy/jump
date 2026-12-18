@@ -350,5 +350,5 @@ export function sizeFit(mine, base, baseName) {
   const ratio = Math.max(mine[0] / base[0], mine[1] / base[1]);
   if (ratio <= 1.5 && ratio >= 0.66) return { odd: false, text: `Drawing ${mine[0]} × ${mine[1]} — about the same size as the body it fights with.` };
   const times = Math.round((ratio > 1 ? ratio : 1 / ratio) * 10) / 10;
-  return { odd: true, text: `Yours is ${mine[0]} × ${mine[1]}; the ${baseName}'s is ${base[0]} × ${base[1]} — yours will look about ${times}× ${ratio > 1 ? 'bigger' : 'smaller'} than its body. The white outline in the preview is its body.` };
+  return { odd: true, text: `Yours is ${mine[0]} × ${mine[1]}; the ${baseName}'s is ${base[0]} × ${base[1]} — yours will look about ${times}× ${ratio > 1 ? 'bigger' : 'smaller'} than its body. The pale-blue outline in the preview is its body.` };
 }

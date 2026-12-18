@@ -66,7 +66,7 @@ export function gateAcross(c, r, doorways = []) {
 // save or a share here.
 function wayBackStep(wayBack) {
   const base = { id: 'way-back', optional: true, warn: false, done: false, fix: { brush: '=' } };
-  if (wayBack === 'checking') return { ...base, label: 'Checking the way back to a door…', hint: 'Trying every jump and sword dash from each way into the room.' };
+  if (wayBack === 'checking') return { ...base, label: 'Checking the way back to a door…', hint: 'Trying every jump and sword dash from each way into the room. On a big room this can take a while — please wait.' };
   if (wayBack?.pockets.length) return { ...base, warn: true, label: 'Warning: a trap with no way back out', hint: `From somewhere in this room, jumps and sword dashes do not get you back to a door${wayBack.goal ? ' or the Goal' : ''}. Add steps or platforms there, then play-test it (P). A trap with no way out is refused by the game’s checks when the room is sent in.` };
   if (wayBack && !wayBack.entrances) return { ...base, label: 'Check the way back to a door', hint: 'This is checked once the room has a way in: add a door first (in a separate map’s first room, painting the Goal also counts).' };
   return { ...base, done: !!wayBack?.entrances, label: 'Check the way back to a door', hint: wayBack?.entrances ? 'Checked: from every spot you can reach, jumps and sword dashes get you back out.' : 'From the lowest ground you reach, you should be able to get back to a door with jumps and sword dashes. If a pit has no way back up, add steps or platforms there, and play-test it (P) before sharing.' };

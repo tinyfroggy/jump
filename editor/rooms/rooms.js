@@ -48,7 +48,7 @@ import { TOOL_KEYS, resolveTilesKey, advertisedBrushKey } from '../shared/shortc
 import { confirmAction, promptAction } from '../shared/confirm-dialog.js'; // shared custom dialogs (V2-coverage-4)
 import { rememberRecent } from '../shared/recent.js';
 import { maybeStartTour, startTour } from './tour.js';
-import { downloadShareFile, parseShareFile, roomReplacementErrors, shareProblems, shareRefusal, unfinishedNote } from '../shared/share.js';
+import { downloadShareFile, parseShareFile, roomReplacementErrors, shareFlow, unfinishedNote } from '../shared/share.js';
 import { initPlayData, drawPlayData, togglePlayData, mapTintForRoom, refreshPlayData } from './play-data.js';
 import { levelChecklist, checklistProgress, gateAcross } from './level-checklist.js';
 import { createWayBack } from './way-back.js';
@@ -2271,7 +2271,8 @@ function bringIn(i) {
   draw();
 }
 async function validate() {
-  $('#msg').textContent = 'Checking…';
+  // V7BEGIN-5: say what the wait is and that a big room can take a while.
+  $('#msg').textContent = 'Checking the room with the game\'s own rules… on a big room this can take a while — please wait.';
   const sections = mine();
   saveCalls++;
   let r;
@@ -2289,7 +2290,11 @@ async function validate() {
 // Save; a manual save reloads the page so the maps and doors come back from the build. An
 // auto-save keeps working in place (the editor works from its own data, so nothing goes stale).
 async function save(isAuto) {
-  $('#msg').textContent = isAuto ? 'Auto-saving…' : 'Saving…';
+  // V7BEGIN-5: a save runs the same server check; on a big map it can take a
+  // while, and the words must say so instead of a bare "Saving…".
+  $('#msg').textContent = isAuto
+    ? 'Auto-saving… checking with the game\'s own rules — on a big map this can take a while, please wait.'
+    : 'Saving… checking with the game\'s own rules — on a big map this can take a while, please wait.';
   const sections = mine();
   const sentSnapshot = roomSnapshot(); // what this save actually contains; edits during the request stay unsaved
   const sentMark = roomSaves.sent(sentSnapshot);
@@ -3464,13 +3469,18 @@ async function boot() {
   initJumpGuides(draw); // Jump guide button (J) and legend; drawing happens in drawNow
   $('#play').onclick = playHere;
   $('#export').onclick = exportJson;
-  $('#share').onclick = async () => {
-    const full = { ...(await loadData()), ...mine() };
-    const problems = await shareProblems(full);
-    if (problems.length) { toast(shareRefusal(problems), 9000); return; }
-    const f = await downloadShareFile(full, { download });
-    if (f) toast('Saved one file. Send it to a friend to add to their work.');
-  };
+  // shareFlow owns the busy button and the unchecked refusal (V7-coverage-1/2):
+  // a slow check shows on the button and cannot be started twice, and a map
+  // whose play checks could not run is refused, never downloaded as checked.
+  $('#share').onclick = () => shareFlow($('#share'), {
+    getData: async () => ({ ...(await loadData()), ...mine() }),
+    proceed: async full => {
+      const f = await downloadShareFile(full, { download });
+      if (f) toast('Saved one file. Send it to a friend to add to their work.');
+      return f;
+    },
+    notify: (text, ms) => toast(text, ms),
+  });
   $('#import').onclick = importJson;
   $('#historyBtn').onclick = () => openHistory('Room editor', { getData: async () => ({ ...(await loadData()), ...mine() }) });
   $('#help').onclick = help;
