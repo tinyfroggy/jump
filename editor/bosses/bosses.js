@@ -5,12 +5,12 @@
 // Art editor; a boss with no fight keeps its borrowed base behaviour in the game.
 import { $, h, toast, download, loadData, serverUp, loadGameSprites, frameCanvas, BEHAVIOURS, EMPTY, autoSaver, makeDeleteTrash } from '../shared/common.js';
 import { bossesSaver, saveBossesEditor, saveFoeEraseFromRooms, adoptSavedFoeSections } from '../shared/save-paths.js';
-import { snapshotOf, createDraftStore } from '../shared/draft.js'; // reload draft (V2-coverage-1)
+import { createDraftStore } from '../shared/draft.js'; // reload draft (V2-coverage-1)
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { GAME_BOSSES, GAME_BOSS_INFO } from '../shared/game-things.js';
 import { openView, markBooted } from '../shared/embed.js'; // markBooted: Studio presses (#new) wait for boot (BEG-1)
-import { glyphKeyText } from '../shared/words.js'; // plain paint-key words (BEG-6)
+import { paintKeyText } from '../shared/shortcut-table.js'; // honest press-this-key claims (V2-beginner-3)
 import { confirmAction } from '../shared/confirm-dialog.js'; // shared custom dialogs (V2-coverage-4)
 import { BOSS_MOVES, BOSS_MOVE_IDS, BOSS_FIGHT_LIMITS, makeMove, starterFight } from '../../js/works/bosses/moves.js';
 import { sanitizeFight, createFightState, stepFight, fightNow } from '../../js/works/bosses/fight.js';
@@ -47,9 +47,9 @@ const workFight = () => draft || (foe() && foe().fight) || starterFight();
 // draft kept in this browser only while dirty, adopted only if the saved foes are still
 // exactly what the draft was taken against, cleared by any successful save.
 const DRAFT_SECTIONS = ['foes'];
-let savedSnapshot = '', draftStore = null;
+let draftStore = null; // owns the saved marker (draft.js): advanced only to what a save SENT (V3-PER-1)
 function scheduleDraft() {
-  if (draftStore) draftStore.schedule(() => ({ savedSnapshot, sections: { foes: data.foes }, extra: { glyph: selGlyph, fightDraft: draft ? JSON.parse(JSON.stringify(draft)) : null } }));
+  if (draftStore) draftStore.schedule(() => ({ savedSnapshot: draftStore.savedSnapshot, sections: { foes: data.foes }, extra: { glyph: selGlyph, fightDraft: draft ? JSON.parse(JSON.stringify(draft)) : null } }));
 }
 function markDirty() {
   dirty = true; changeCount++;
@@ -128,7 +128,7 @@ function renderList() {
     const card = h('button', { class: 'boss-card item' + (gl === selGlyph ? ' on' : ''), 'data-icon': 'skull', title: `${f.name || 'Boss'} — open this boss`, onclick: () => selectBoss(gl) },
       thumbCanvas(f),
       h('span', {}, h('span', { class: 'nm' }, f.name || 'Boss'), h('br'),
-        h('span', { class: 'sub' }, `${foeTier(f) === 'mini' ? 'Mini-boss' : 'Boss'} · ${glyphKeyText(gl)} · ${f.hp} health · ${f.size || 1}× big${foeTier(f) === 'boss' ? (nph ? ` · ${nph} phase${nph > 1 ? 's' : ''}` : ' · no fight yet') : ''}`)));
+        h('span', { class: 'sub' }, `${foeTier(f) === 'mini' ? 'Mini-boss' : 'Boss'} · ${paintKeyText(gl, '', { ownFoes: Object.keys(data.foes) })} · ${f.hp} health · ${f.size || 1}× big${foeTier(f) === 'boss' ? (nph ? ` · ${nph} phase${nph > 1 ? 's' : ''}` : ' · no fight yet') : ''}`)));
     return card;
   }));
 }
@@ -161,7 +161,7 @@ function renderSettings() {
   const box = $('#settings'), f = foe();
   if (!f) { box.replaceChildren(h('div', { class: 'hint' }, 'Pick New boss above (or make a boss in the Art editor first).')); return; }
   const touched = () => { markDirty(); renderList(); resetPreview(); };
-  const nm = h('input', { value: f.name || '', style: 'width:118px', onchange: () => { const empty = !nm.value.trim(); f.name = nm.value.trim() || 'Boss'; if (empty) { nm.value = 'Boss'; toast('No name typed — called it Boss for now. You can rename it any time.', 4500); } touched(); const clash = foeNameClash(data.foes, f.name, selGlyph); if (clash) toast(`Another of your enemies is already called “${f.name}” (glyph ${clash}) — both will show that name. Rename one of them.`, 6000); } }); // ENT-5: a rename is an edit; V2-coverage-10: an empty name says so; V2-beginner-6: duplicate names warn
+  const nm = h('input', { value: f.name || '', style: 'width:118px', 'aria-label': 'Boss name', onchange: () => { const empty = !nm.value.trim(); f.name = nm.value.trim() || 'Boss'; if (empty) { nm.value = 'Boss'; toast('No name typed — called it Boss for now. You can rename it any time.', 4500); } touched(); const clash = foeNameClash(data.foes, f.name, selGlyph); if (clash) toast(`Another of your enemies is already called “${f.name}” (glyph ${clash}) — both will show that name. Rename one of them.`, 6000); } }); // ENT-5: a rename is an edit; V2-coverage-10: an empty name says so; V2-beginner-6: duplicate names warn
   const sprNames = Object.keys(data.sprites || {}).sort();
   const sprSel = h('select', { onchange: () => { f.sprite = sprSel.value; touched(); } },
     sprNames.length ? '' : h('option', { value: '' }, '(no drawings yet)'),
@@ -199,7 +199,7 @@ function renderSettings() {
   const placed = foePlacement(data, selGlyph, MAPS);
   const placedLine = placed.length
     ? h('div', { class: 'row' }, h('label', {}, 'Placed in'), ...placed.slice(0, 6).map(id => h('a', { class: 'chip', href: `../rooms/#room=${id}`, title: `Open ${id} in the Room editor` }, id)), placed.length > 6 ? h('span', { class: 'hint' }, `+${placed.length - 6} more`) : '')
-    : h('div', { class: 'hint' }, `Not placed in any room yet: ${glyphKeyText(selGlyph)} in the Room editor.`);
+    : h('div', { class: 'hint' }, `Not placed in any room yet: ${paintKeyText(selGlyph, '', { ownFoes: Object.keys(data.foes) })} in the Room editor.`);
   const fightRow = f.fight
     ? h('div', { class: 'row' }, h('button', { class: 'danger', 'data-icon': 'trash', title: 'Remove the fight plan (Ctrl+Z brings it back)', onclick: async () => {
         if (!(await confirmAction({ title: 'Remove its fight plan?', message: 'The boss keeps its body style, as before. Press Ctrl+Z straight away to bring the plan back.', confirmLabel: 'Remove plan', cancelLabel: 'Keep it', danger: true }))) return;
@@ -218,7 +218,7 @@ function renderSettings() {
     h('div', { class: 'row' }, h('label', {}, 'Kind'), tierSel, infoTip('Enemy: no bar. Mini-boss: bar, optional reward. Boss: bar and a fight plan. Switching kind never loses a fight plan, health over the cap, or a reward — they wait dormant.')),
     rewardSel ? h('div', { class: 'row' }, h('label', {}, 'Reward'), rewardSel, infoTip('a heart piece appears where this mini-boss falls')) : '',
     h('div', { class: 'row' }, h('label', {}, 'Number'), numSel, infoTip('the key that paints it in rooms (a number or a letter); changing it is refused while rooms use the old key')),
-    h('div', { class: 'hint' }, `This is the key that paints it in the Room editor — ${glyphKeyText(selGlyph)}. You can have up to ${FOE_GLYPH_POOL.length} of your own (numbers and letters).`),
+    h('div', { class: 'hint' }, `This is the key that paints it in the Room editor — ${paintKeyText(selGlyph, '', { ownFoes: Object.keys(data.foes) })}. You can have up to ${FOE_GLYPH_POOL.length} of your own (numbers and letters).`),
     placedLine,
     h('div', { class: 'row' }, h('label', {}, 'Drawing'), sprSel, infoTip('boss drawings are about 48 × 40 (Art editor, New → Boss)')),
     h('div', { class: 'row' }, h('label', {}, 'Health'), hp, infoTip(`a sword hit does 1; a boss is usually 40 to 150 (up to ${cap} as a ${tier})`)),
@@ -290,10 +290,11 @@ function confirmDelete() {
         const fresh = await loadData().catch(() => null);
         deleteFoeWithErase(data, gone0, MAPS);
         draft = null;
+        const sentSnapshot = draftStore ? draftStore.beginSave(data) : null;
         const r = fresh && saver ? (await saveFoeEraseFromRooms(saver, fresh, gone0, MAPS)).r : null;
         if (r && r.ok) {
           adoptSavedFoeSections(data, r);
-          savedSnapshot = snapshotOf(data, DRAFT_SECTIONS);
+          if (draftStore) draftStore.markSaved(sentSnapshot);
           if (draftStore) draftStore.clear();
           selGlyph = bossGlyphs()[0] || null; selPhase = 0; previewPhase = 0;
           etrack('delete_boss', { glyph: gone0, erased: where.join(',') });
@@ -647,6 +648,7 @@ async function save(isAuto) {
   commitDraft();
   $('#msg').textContent = isAuto ? 'Auto-saving…' : 'Saving…';
   // Merged boss by boss with what other editors saved since (ART-9).
+  const sentSnapshot = draftStore ? draftStore.beginSave(data) : null; // what this save sends; edits during the flight stay unsaved (V3-PER-1)
   const r = await saveBossesEditor(saver);
   saving = false;
   etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
@@ -656,8 +658,9 @@ async function save(isAuto) {
   showMsg(r, changedDuring ? 'Saved — but changes made while saving are not in yet; they save next.'
     : isAuto ? 'Auto-saved into the game.' : 'Saved into the game. Place the boss by its number in the Room editor.');
   if (r.ok) {
-    savedSnapshot = snapshotOf(data, DRAFT_SECTIONS);
+    if (draftStore) draftStore.markSaved(sentSnapshot);
     if (!changedDuring) { setSaved(); if (draftStore) draftStore.clear(); }
+    else scheduleDraft(); // re-write with the NEW marker, or the during-flight draft can never be adopted (V3-PER-1)
     if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto && !changedDuring) toast('Saved.');
   }
   else $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
@@ -689,10 +692,10 @@ async function boot() {
   [data, GAME] = await Promise.all([loadData(), loadGameSprites().catch(() => ({}))]);
   GAME = GAME || {};
   saver = bossesSaver(() => data);
-  savedSnapshot = snapshotOf(data, DRAFT_SECTIONS);
-  draftStore = createDraftStore('jump-editor:draft:bosses', { onFail: () => toast('Unsaved work could not be kept in this browser (storage full or blocked): with auto-save off, a reload would lose it.', 7000) });
+  draftStore = createDraftStore('jump-editor:draft:bosses', { sections: DRAFT_SECTIONS, onFail: () => toast('Unsaved work could not be kept in this browser (storage full or blocked): with auto-save off, a reload would lose it.', 7000) });
+  draftStore.init(data);
   auto = autoSaver(() => save(true));
-  const adoptedDraft = draftStore.adopt(savedSnapshot);
+  const adoptedDraft = draftStore.adopt();
   if (adoptedDraft) {
     if (adoptedDraft.sections.foes) data.foes = adoptedDraft.sections.foes;
     const dg = adoptedDraft.extra && adoptedDraft.extra.glyph;

@@ -5,12 +5,13 @@
 // js/entities/enemy.js) on a little floor, so how it moves here is how it moves in the game.
 import { $, h, toast, loadData, serverUp, loadGameSprites, frameCanvas, EMPTY, autoSaver, makeDeleteTrash } from '../shared/common.js';
 import { enemiesSaver, saveEnemiesEditor, saveCopiedDrawing, saveCopiedFoeAndDrawing, saveFoeEraseFromRooms, adoptSavedFoeSections } from '../shared/save-paths.js';
-import { snapshotOf, createDraftStore } from '../shared/draft.js'; // reload draft (V2-coverage-1)
+import { createDraftStore } from '../shared/draft.js'; // reload draft (V2-coverage-1)
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { GAME_ENEMIES } from '../shared/game-things.js';
 import { markBooted } from '../shared/embed.js'; // Studio presses (#new) wait for boot (BEG-1)
-import { glyphKeyText, humanSpriteName } from '../shared/words.js'; // plain paint-key/drawing words (BEG-6, V2-coverage-7)
+import { humanSpriteName } from '../shared/words.js'; // plain drawing words (BEG-6, V2-coverage-7)
+import { paintKeyText } from '../shared/shortcut-table.js'; // honest press-this-key claims (V2-beginner-3)
 import { confirmAction } from '../shared/confirm-dialog.js'; // shared custom dialogs (V2-coverage-4)
 import { copyForEditing } from '../art/art-logic.js';
 import { foeDrawFrame } from '../../js/works/custom/art-anim.js';
@@ -101,8 +102,8 @@ function frameOf(sprite, i) {
 // while dirty, adopted at boot only if the saved foes are still exactly what the draft was
 // taken against, cleared by any successful save.
 const DRAFT_SECTIONS = ['foes'];
-let savedSnapshot = '', draftStore = null;
-function scheduleDraft() { if (draftStore) draftStore.schedule(() => ({ savedSnapshot, sections: { foes: data.foes }, extra: { glyph } })); }
+let draftStore = null; // owns the saved marker (draft.js): advanced only to what a save SENT (V3-PER-1)
+function scheduleDraft() { if (draftStore) draftStore.schedule(() => ({ savedSnapshot: draftStore.savedSnapshot, sections: { foes: data.foes }, extra: { glyph } })); }
 function setDirty(v) {
   dirty = v; if (v) edits++;
   const el = $('#state'); if (el) el.innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>';
@@ -153,7 +154,7 @@ function renderSettings() {
   const f = cur();
   if (!f) { box.replaceChildren(h('div', { class: 'hint' }, 'Pick an enemy on the left, or make a new one.')); spawnPreview(); return; }
   const mv = movementOf(f.base);
-  const nameIn = h('input', { id: 'foeName', value: f.name, style: 'width:170px', title: 'Its name (a boss shows it on its health bar)' });
+  const nameIn = h('input', { id: 'foeName', value: f.name, style: 'width:170px', title: 'Its name (a boss shows it on its health bar)', 'aria-label': 'Enemy name' });
   nameIn.addEventListener('input', () => { commit({ name: nameIn.value }); renderList(); });
   nameIn.addEventListener('change', () => {
     const clash = foeNameClash(data.foes, nameIn.value, glyph);
@@ -170,7 +171,7 @@ function renderSettings() {
     }
     nameIn.value = data.foes[glyph].name;
   });
-  const digitSel = h('select', { id: 'foeDigit', title: 'The key that paints this enemy in a room (digits 1-9 first, then spare letters)' },
+  const digitSel = h('select', { id: 'foeDigit', 'aria-label': 'Paint key (a number or a letter)', title: 'The key that paints this enemy in a room (digits 1-9 first, then spare letters)' },
     [...FOE_GLYPH_POOL].filter(d => d === glyph || !data.foes[d]).map(d => h('option', { value: d, selected: d === glyph }, d)));
   digitSel.addEventListener('change', () => moveDigit(digitSel.value));
   // Drawing picker: thumbnails of the user's drawings, each badged with its pixel size (ENT-11).
@@ -200,7 +201,7 @@ function renderSettings() {
       pic.firstChild, h('span', { class: 'mvLabel' }, m.label), h('span', { class: 'mvBlurb' }, m.blurb));
   }));
   const cap = foeHpCap(f);
-  const hpIn = h('input', { type: 'number', id: 'foeHp', min: 1, max: cap, value: f.hp, title: `How many hits to beat it (a sword hit does 1). As a ${f.tier === 'enemy' ? 'plain enemy' : f.tier} it can have 1 to ${cap} health.` });
+  const hpIn = h('input', { type: 'number', id: 'foeHp', min: 1, max: cap, value: f.hp, 'aria-label': 'Health', title: `How many hits to beat it (a sword hit does 1). As a ${f.tier === 'enemy' ? 'plain enemy' : f.tier} it can have 1 to ${cap} health.` });
   hpIn.addEventListener('change', () => {
     const want = Math.round(Number(hpIn.value));
     commit({ hp: hpIn.value });
@@ -231,7 +232,7 @@ function renderSettings() {
   const fightNote = f.fight && f.tier !== 'boss'
     ? h('div', { class: 'hint', style: 'color:var(--gold)' }, `It has a fight plan (${f.fight.phases ? f.fight.phases.length : 0} phase${f.fight.phases && f.fight.phases.length > 1 ? 's' : ''}), kept but unused while it is a ${f.tier}. Make it a Boss to use it again — nothing is lost.`)
     : null;
-  const sizeSel = h('select', { id: 'foeSize', title: 'How big it is drawn and its body is' },
+  const sizeSel = h('select', { id: 'foeSize', 'aria-label': 'Size', title: 'How big it is drawn and its body is' },
     [1, 2, 3, 4].map(n => h('option', { value: n, selected: n === f.size }, n === 1 ? '1× (as drawn)' : `${n}× bigger`)));
   sizeSel.addEventListener('change', () => { commit({ size: +sizeSel.value }); renderList(); spawnPreview(); });
   const airIn = h('input', { type: 'checkbox', id: 'foeAir', title: 'Drawn in the middle of its square, floating, instead of standing on the floor' });
@@ -239,7 +240,7 @@ function renderSettings() {
   airIn.addEventListener('change', () => { commit({ air: airIn.checked }); spawnPreview(); });
   // Speed.
   const speedVal = h('span', {}, `${f.speed}×`);
-  const speedIn = h('input', { type: 'range', id: 'foeSpeed', min: 0.5, max: 2, step: 0.1, value: f.speed, title: 'How fast it moves (for a shooter: how fast it shoots)' });
+  const speedIn = h('input', { type: 'range', id: 'foeSpeed', min: 0.5, max: 2, step: 0.1, value: f.speed, 'aria-label': 'Speed', title: 'How fast it moves (for a shooter: how fast it shoots)' });
   speedIn.addEventListener('input', () => { speedVal.textContent = `${clampSpeed(speedIn.value)}×`; if (pvEnemy) pvEnemy.speedMul = clampSpeed(speedIn.value); });
   speedIn.addEventListener('change', () => { commit({ speed: speedIn.value }); renderList(); spawnPreview(); });
   // Damage.
@@ -256,7 +257,7 @@ function renderSettings() {
   box.replaceChildren(
     h('div', { class: 'row' }, h('label', {}, 'Name'), nameIn, infoTip('A boss shows it on its health bar.')),
     h('div', { class: 'row' }, h('label', {}, 'Number'), digitSel, infoTip('The key that paints it in rooms (1-9 are keys; later letters are clicked brushes). It cannot change while rooms use the old key.')),
-    h('div', { class: 'hint' }, `This is the key that paints it in the Room editor — ${glyphKeyText(glyph, f.name)}. You can have up to ${FOE_GLYPH_POOL.length} of your own (numbers and letters).`),
+    h('div', { class: 'hint' }, `This is the key that paints it in the Room editor — ${paintKeyText(glyph, f.name, { ownFoes: Object.keys(data.foes) })}. You can have up to ${FOE_GLYPH_POOL.length} of your own (numbers and letters).`),
     placedLine,
     h('h2', { 'data-icon': 'crown' }, 'Enemy, mini-boss or boss'),
     tierBox,
@@ -291,7 +292,7 @@ function moveDigit(next) {
   }
   data.foes[next] = data.foes[glyph]; delete data.foes[glyph];
   glyph = next; setDirty(true); location.hash = `enemy=${glyph}`;
-  renderList(); renderSettings(); toast(`Its paint key is now ${glyph}. ${glyphKeyText(glyph)}.`);
+  renderList(); renderSettings(); toast(`Its paint key is now ${glyph}. ${paintKeyText(glyph, '', { ownFoes: Object.keys(data.foes) })}.`);
 }
 function duplicateEnemy(from) {
   const r = duplicateFoe(data.foes, from);
@@ -348,10 +349,11 @@ async function deleteEnemy() {
           const fresh = await loadData().catch(() => null);
           deleteFoeWithErase(data, gone0, MAPS);
           etrack('delete_enemy_erased', { digit: gone0, rooms: where.join(',') });
+          const sentSnapshot = draftStore ? draftStore.beginSave(data) : null;
           const r = fresh && saver ? (await saveFoeEraseFromRooms(saver, fresh, gone0, MAPS)).r : null;
           if (r && r.ok) {
             adoptSavedFoeSections(data, r);
-            savedSnapshot = snapshotOf(data, DRAFT_SECTIONS);
+            if (draftStore) draftStore.markSaved(sentSnapshot);
             if (draftStore) draftStore.clear();
             setDirty(false);
             const next = Object.keys(data.foes).sort()[0] || null;
@@ -398,7 +400,7 @@ async function newEnemy() {
   etrack('new_enemy', { digit: d });
   setDirty(true);
   select(d);
-  toast(`Enemy ${d} made. Pick its drawing and how it moves, then watch it move in the middle. Paint it in rooms — ${glyphKeyText(d)}.`);
+  toast(`Enemy ${d} made. Pick its drawing and how it moves, then watch it move in the middle. Paint it in rooms — ${paintKeyText(d, '', { ownFoes: Object.keys(data.foes) })}.`);
 }
 // Your own enemy from one of the game's: a copy of its drawing, its behaviour's base, its health
 // and whether it floats. Drawing and foe save together in one save (ENT-16): the old split saved
@@ -583,11 +585,12 @@ async function save(isAuto) {
   const mark = edits;
   const el = $('#msg'); if (el) el.textContent = isAuto ? 'Auto-saving…' : 'Saving…';
   // Merged enemy by enemy with what other editors saved since (ART-9).
+  const sentSnapshot = draftStore ? draftStore.beginSave(data) : null; // what this save sends; edits during the flight stay unsaved (V3-PER-1)
   const r = await saveEnemiesEditor(saver);
   etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
   showResult(r, isAuto ? 'Auto-saved into the game.' : 'Saved into the game. Place it in rooms with the Room editor.');
   if (r.ok) {
-    savedSnapshot = snapshotOf(data, DRAFT_SECTIONS);
+    if (draftStore) draftStore.markSaved(sentSnapshot);
     if (edits === mark && draftStore) draftStore.clear();
     setDirty(edits !== mark); renderList(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto) toast('Saved.');
   }
@@ -611,8 +614,8 @@ async function boot() {
   [data, GAME] = await Promise.all([loadData(), loadGameSprites()]);
   GAME = { ...GAME };
   saver = enemiesSaver(() => data);
-  savedSnapshot = snapshotOf(data, DRAFT_SECTIONS);
-  draftStore = createDraftStore('jump-editor:draft:enemies', { onFail: () => toast('Unsaved work could not be kept in this browser (storage full or blocked): with auto-save off, a reload would lose it.', 7000) });
+  draftStore = createDraftStore('jump-editor:draft:enemies', { sections: DRAFT_SECTIONS, onFail: () => toast('Unsaved work could not be kept in this browser (storage full or blocked): with auto-save off, a reload would lose it.', 7000) });
+  draftStore.init(data);
   pvCtx = $('#preview').getContext('2d');
   // Move the preview hero (ENT-12): click the preview to step there, or use ←/→. A shooter,
   // drifter or charger only shows its interesting behaviour against a hero who moves.
@@ -647,7 +650,7 @@ async function boot() {
   const want = wantGlyph();
   const first = want && data.foes[want] ? want : Object.keys(data.foes).sort()[0] || null;
   glyph = first;
-  const adoptedDraft = draftStore.adopt(savedSnapshot);
+  const adoptedDraft = draftStore.adopt();
   if (adoptedDraft) {
     if (adoptedDraft.sections.foes) data.foes = adoptedDraft.sections.foes;
     const dg = adoptedDraft.extra && adoptedDraft.extra.glyph;

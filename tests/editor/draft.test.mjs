@@ -86,8 +86,34 @@ test('V2-coverage-1: every editor wires the shared draft store with its own key 
   for (const [rel, key] of cases) {
     const src = readFileSync(join(ROOT, rel), 'utf8');
     assert.match(src, new RegExp(`createDraftStore\\('${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'`), `${rel} creates its draft store`);
-    assert.match(src, /draftStore\.adopt\(savedSnapshot\)/, `${rel} adopts only against its saved snapshot`);
+    assert.match(src, /draftStore\.adopt\(\)/, `${rel} adopts against the store-owned saved marker`);
     assert.match(src, /draftStore\.clear\(\)/, `${rel} clears the draft on a successful save`);
-    assert.match(src, /snapshotOf\(data, DRAFT_SECTIONS\)/, `${rel} snapshots its saved sections`);
+    assert.match(src, /draftStore\.beginSave\(data\)/, `${rel} captures what the save sends before sending it (V3-PER-1)`);
+    assert.match(src, /draftStore\.markSaved\(sentSnapshot\)/, `${rel} advances the marker only to the sent snapshot`);
+    assert.doesNotMatch(src, /savedSnapshot = snapshotOf\(data, DRAFT_SECTIONS\)/, `${rel} never recomputes the marker from live data after a save`);
   }
+});
+
+test('V3-PER-1: the saved marker advances to what was SENT, not to live data with during-flight edits', () => {
+  const storage = memStorage();
+  const store = createDraftStore('jump-editor:draft:enemies', { storage, sections: ['foes'] });
+  store.init({ foes: { 1: { name: 'Alpha' } } });
+  assert.equal(store.savedSnapshot, snapshotOf({ foes: { 1: { name: 'Alpha' } } }, ['foes']));
+  // Save flight: snapshot captured at send time; the user edits during the flight.
+  const sent = store.beginSave({ foes: { 1: { name: 'Alpha' } } });
+  const live = { foes: { 1: { name: 'Beta' } } };
+  store.markSaved(sent);
+  assert.equal(store.savedSnapshot, sent, 'marker is the sent snapshot, not the live (Beta) data');
+  assert.notEqual(store.savedSnapshot, snapshotOf(live, ['foes']));
+  // The draft written after the ack therefore stays adoptable against the server's saved
+  // data (Alpha): reload adopts Beta instead of discarding the draft as stale.
+  store.write({ savedSnapshot: store.savedSnapshot, sections: { foes: { 1: { name: 'Beta' } } } });
+  const adopted = store.adopt();
+  assert.equal(adopted.sections.foes['1'].name, 'Beta', 'during-flight edit adopted after reload');
+  // A clean save (no during-flight edits) advances the marker to the new saved state and
+  // the next draft is keyed to it.
+  const sent2 = store.beginSave(live);
+  store.markSaved(sent2);
+  assert.equal(store.savedSnapshot, snapshotOf(live, ['foes']));
+  assert.equal(store.adopt(), null, 'after a clean save and clear-on-save flow no adoptable draft remains once cleared');
 });

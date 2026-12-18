@@ -12,9 +12,9 @@ import { worldFromGame, finishCheck } from '../../js/works/world/progress.js';
 import { intakeLights, paintIntakeLight, paintEdgeShadows } from '../../js/works/art/astra/lighting.js';
 import { EFFECTS, effectCanvas } from '../../js/works/art/astra/library.js';
 import { pen } from '../../js/works/art/astra/engraving.js';
-import { roomMid, sceneryFrameIndex } from '../../js/works/custom/art.js';
+import { roomMid, sceneryFrameIndex, drawPatternGrid } from '../../js/works/custom/art.js';
 import { thumbFrameIndex } from '../../js/works/custom/art-anim.js';
-import { roomRects as layerRoomRects, screenRects as layerScreenRects, stampInfo, clampedPos, itemOutsideRoom, normalizeFit, defaultDepthForLayer, MAX_ITEM_STAMPS, FIT_MODES, sceneryEntryEmpty } from '../../js/works/view/layer-fit.js';
+import { roomRects as layerRoomRects, screenRects as layerScreenRects, stampInfo, clampedPos, itemOutsideRoom, itemContainsPoint, normalizeFit, defaultDepthForLayer, MAX_ITEM_STAMPS, FIT_MODES, sceneryEntryEmpty } from '../../js/works/view/layer-fit.js';
 import { LIKE, foeSpeed, foeDamage, foeHpCap } from '../../js/works/custom/custom.js';
 import { isHexColour } from '../../js/works/custom/drawing-check.js';
 import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds, clampScreens, screenSize, thumbHash } from './room-preview.js';
@@ -24,7 +24,7 @@ import { duplicateRoomData, nextRoomId } from './room-duplicate.js';
 import { setOverrideMap, roomDataSnapshot, roomContentDirty } from './room-edits.js';
 import { COLLAPSED_GROUPS_KEY, brushFootprint, filterBrushGroups, glyphSpriteName, parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel } from './brush-palette.js';
 import { createRoomHistory, restoreDoorsStep, draftAdoptable, scrubRoomRefs, scrubDoors, scrubSceneryRefs } from './undo-logic.js';
-import { syncFoeParams, syncFoeParamsMapped, foeParamOk, customFoeBrushGlyphs, foeBrushForKey, adoptFreshFoes } from '../shared/foe-core.js';
+import { syncFoeParams, syncFoeParamsMapped, foeParamOk, customFoeBrushGlyphs, adoptFreshFoes } from '../shared/foe-core.js';
 import { resizeRoom, resizeWhy, resizeImpact, outsideScenery } from './room-resize.js';
 import { preserveTemplateObligations } from './room-templates.js';
 import { attachWorldMap } from './world-map.js';
@@ -38,7 +38,8 @@ import { normalizeDoor, checkDoor, alongToCell, doorWorldSpan, doorHitRects, dra
 import { createLiveChecks } from './live-checks.js';
 import { createPlayPanel } from './play-inside.js';
 import { markBooted } from '../shared/embed.js'; // Studio presses (#new, #historyBtn) wait for boot (BEG-1)
-import { DEPTH_CHOICES, depthName, glyphKeyText, sideName } from '../shared/words.js'; // plain depth/brush/door words (BEG-6)
+import { DEPTH_CHOICES, depthName, sideName } from '../shared/words.js'; // plain depth/brush/door words (BEG-6)
+import { TOOL_KEYS, resolveTilesKey, advertisedBrushKey } from '../shared/shortcut-table.js'; // single-sourced keys (V2-beginner-3)
 import { confirmAction, promptAction } from '../shared/confirm-dialog.js'; // shared custom dialogs (V2-coverage-4)
 import { rememberRecent } from '../shared/recent.js';
 import { maybeStartTour, startTour } from './tour.js';
@@ -637,6 +638,10 @@ function fit() {
 }
 const toTile = (mx, my) => [Math.floor((mx - view.x) / (T * view.zoom)), Math.floor((my - view.y) / (T * view.zoom))];
 let raf = 0;
+// Label writes on the mousemove path only when the text actually changes (perf-editor-made):
+// writing the same textContent still invalidates layout, and the next getBoundingClientRect
+// (the other pointermove listeners, the next draw) then pays a forced reflow.
+function setText(el, v) { if (el && el.textContent !== v) el.textContent = v; }
 function draw() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; drawNow(); }); }
 function drawNow() {
   if (!cur) return;
@@ -649,7 +654,7 @@ function drawNow() {
   if (mode === 'art') {
     (gameCam ? drawArtGameCam : drawArt)(g);
     g.setTransform(1, 0, 0, 1, view.x * d, view.y * d); drawPlayData(g, s); g.setTransform(1, 0, 0, 1, 0, 0);
-    $('#zoomv').textContent = `${Math.round(view.zoom * 100)}%`;
+    setText($('#zoomv'), `${Math.round(view.zoom * 100)}%`);
     // Animated scenery previews itself (ART-14): keep redrawing while a multi-frame
     // drawing is placed, throttled well below the frame rate.
     if (artAnimated()) { const now = performance.now(); if (now - artAnimT > 90) { artAnimT = now; draw(); } }
@@ -877,8 +882,8 @@ cv.addEventListener('pointermove', e => {
   if (mode === 'art') { artMove(e, mx, my); return; }
   const [c, rr] = hover;
   const ch = cur.grid[rr] && cur.grid[rr][c];
-  $('#at').textContent = ch === undefined ? '-' : `${c}, ${rr}`;
-  $('#what').textContent = ch === undefined ? '-' : `${ch === '.' ? 'Air' : (data.foes[ch] ? `${data.foes[ch].name} (new enemy)` : (GLYPHS[ch] || {}).name || ch)}${skinAt(c, rr) ? ` · block ${skinAt(c, rr)}` : ''}${isDoorTile(c, rr) ? ' · door' : ''}${inCells(c, rr) ? '' : ' · locked (outside the room)'}`;
+  setText($('#at'), ch === undefined ? '-' : `${c}, ${rr}`);
+  setText($('#what'), ch === undefined ? '-' : `${ch === '.' ? 'Air' : (data.foes[ch] ? `${data.foes[ch].name} (new enemy)` : (GLYPHS[ch] || {}).name || ch)}${skinAt(c, rr) ? ` · block ${skinAt(c, rr)}` : ''}${isDoorTile(c, rr) ? ' · door' : ''}${inCells(c, rr) ? '' : ' · locked (outside the room)'}`);
   if (!drag && !doorDrag && mode === 'tiles') { const ez = edgeZoneAt(mx, my); if (ez) cv.style.cursor = ez === 'r' ? 'ew-resize' : ez === 'b' ? 'ns-resize' : 'nwse-resize'; }
   if (doorDrag) { doorDragMove(mx, my); return; }
   if (!drag) {
@@ -953,7 +958,7 @@ cv.addEventListener('wheel', e => {
   zoomBy(Math.exp(-dy * 0.0012), e.clientX - r.left, e.clientY - r.top);
 }, { passive: false });
 
-const TOOLS = [['pencil', 'Pencil', 'B'], ['select', 'Select', 'S'], ['rect', 'Fill rect', 'R'], ['box', 'Box', 'O'], ['line', 'Line', 'L'], ['fill', 'Bucket', 'F'], ['pick', 'Pick a tile', 'I'], ['pan', 'Move the view', 'H']];
+const TOOLS = TOOL_KEYS; // tool ids, labels and keys: single-sourced in shared/shortcut-table.js
 const TOOL_ICON = { pencil: 'pencil', select: 'copy', rect: 'frect', box: 'box', line: 'line', fill: 'bucket', pick: 'pick', pan: 'pan' };
 function setTool(t) { tool = t; if (t !== 'select') cp.cancelSelectionDrag(); for (const b of document.querySelectorAll('.tool')) b.classList.toggle('on', b.dataset.t === t); }
 function setBrush(ch) {
@@ -1073,18 +1078,24 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape' && doorFirst) { doorSel = -1; doorGhostAdd = null; renderDoors(); draw(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (cp.handleKey(e, k)) return; // Esc, Delete, and H / V flips while pasting
-  const t = TOOLS.find(x => x[2].toLowerCase() === k);
-  if (t) return setTool(t[0]);
-  if (k === 'e') return setBrush('.');
-  const foeKey = foeBrushForKey(data, e.key); // your own foe on that number wins over the terrain key (V2-beginner-2/6)
-  if (foeKey) return setBrush(foeKey);
-  const b = Object.entries(GLYPHS).find(([, gg]) => gg.key === e.key);
-  if (b) return setBrush(b[0]);
-  if (k === 'g') { showGrid = !showGrid; $('#grid').checked = showGrid; draw(); }
-  if (k === 'j') { toggleJumpGuides(); return; }
-  if (k === '0') { fit(); draw(); }
-  if (k === '+' || k === '=') zoomBy(1.25);
-  if (k === '-') zoomBy(1 / 1.25);
+  // One resolution for every plain key (shared/shortcut-table.js, V2-beginner-3): tools and
+  // editor toggles before brushes, brushes only claim keys nobody higher owns — so a tile
+  // that says "press r" is never lying, and no key does two things in this context. Your own
+  // foes that exist outrank terrain explicit keys on their digit (data-dependent rank 4 in
+  // the table; terrain then advertises no digit) — V2-beginner-2/6 reconciled with the table.
+  const resolved = resolveTilesKey(e.key, { ownFoes: Object.keys(data.foes) });
+  if (resolved) {
+    if (resolved.action === 'tool') return setTool(resolved.id);
+    if (resolved.action === 'brush') return setBrush(resolved.ch);
+    if (resolved.action === 'editor') {
+      if (resolved.id === 'grid') { showGrid = !showGrid; $('#grid').checked = showGrid; draw(); return; }
+      if (resolved.id === 'jumpguide') return toggleJumpGuides();
+      if (resolved.id === 'fit') { fit(); draw(); return; }
+      if (resolved.id === 'zoomin') return zoomBy(1.25);
+      if (resolved.id === 'zoomout') return zoomBy(1 / 1.25);
+      return; // play (P) and playdata (D) are handled above, before this block
+    }
+  }
 });
 let nudgeT = 0; // a held arrow key is one undo step, committed when the burst ends (RUX-5)
 addEventListener('keyup', e => {
@@ -1130,8 +1141,9 @@ function buildBrushes() {
     groups.push({ id: grp, title, gi: GI[grp], items: list.map(ch => {
       const G = GLYPHS[ch] || {}, f = data.foes[ch];
       const name = f ? f.name : G.name;
-      return { ch, glyph: ch, name, label: f ? f.name : shortBrushLabel(G.name), key: f ? (/^[1-9]$/.test(ch) ? ch : '') : (G.key || ch),
-        title: f ? `${f.name} · ${f.base} · ${f.hp} hp · ${/^[1-9]$/.test(ch) ? glyphKeyText(ch, f.name) : `glyph ${ch} — click to paint it`}` : `${G.name} · press ${G.key || ch} to paint it` };
+      const advKey = advertisedBrushKey(ch, { ownFoes: Object.keys(data.foes) }); // honest key only: null when a tool/editor/own-foe key owns it (V2-beginner-3 + rank-4 own foes)
+      return { ch, glyph: ch, name, label: f ? f.name : shortBrushLabel(G.name), key: advKey || '',
+        title: f ? `${f.name} · ${f.base} · ${f.hp} hp${advKey ? ` · press ${advKey} to paint it` : ''}` : `${G.name}${advKey ? ` · press ${advKey} to paint it` : ''}` };
     }),
     emptyHint: grp === 'custom' && !list.length ? () => ['None yet. Draw one in the ', h('a', { href: '../art/' }, 'Art editor'), ' and make it an enemy or boss.'] : null });
   }
@@ -1746,8 +1758,8 @@ function newRoomDialog() {
   const dlg = $('#dlg');
   dlg.className = '';
   let district = 'A';
-  const name = h('input', { value: 'New Room', style: 'width:220px' });
-  const w = h('input', { type: 'number', min: 1, max: 6, value: 1 }), hh = h('input', { type: 'number', min: 1, max: 6, value: 1 });
+  const name = h('input', { value: 'New Room', style: 'width:220px', 'aria-label': 'New room name' });
+  const w = h('input', { type: 'number', min: 1, max: 6, value: 1, 'aria-label': 'Width in screens' }), hh = h('input', { type: 'number', min: 1, max: 6, value: 1, 'aria-label': 'Height in screens' });
   const sizeBoxes = h('div', { class: 'size-boxes' }), sizeText = h('span', {}, '');
   // BGL-5 (wave 4): start with the pictured room's painted back wall borrowed by reference,
   // fitted to the new room — the dialog's promise made true. Untick for a blank wall.
@@ -1915,9 +1927,9 @@ function mapIdFor(name) {
 }
 function newMapDialog() {
   const dlg = $('#dlg');
-  const name = h('input', { value: 'My Map', style: 'width:220px' });
-  const pick = h('select', {}, h('option', { value: 'A' }, 'A · The Intake (cold iron, daylight)'), h('option', { value: 'B' }, 'B · The Vertebrae (furnace, bone)'), h('option', { value: 'C' }, 'C · The Registry (paper, membrane)'));
-  const w = h('input', { type: 'number', min: 1, max: 6, value: 1 }), hh = h('input', { type: 'number', min: 1, max: 6, value: 1 });
+  const name = h('input', { value: 'My Map', style: 'width:220px', 'aria-label': 'Map name' });
+  const pick = h('select', { 'aria-label': 'Start room look' }, h('option', { value: 'A' }, 'A · The Intake (cold iron, daylight)'), h('option', { value: 'B' }, 'B · The Vertebrae (furnace, bone)'), h('option', { value: 'C' }, 'C · The Registry (paper, membrane)'));
+  const w = h('input', { type: 'number', min: 1, max: 6, value: 1, 'aria-label': 'Width in screens' }), hh = h('input', { type: 'number', min: 1, max: 6, value: 1, 'aria-label': 'Height in screens' });
   const go = () => { dlg.close(); createMap({ name: name.value.trim() || 'My Map', district: pick.value, w: Math.max(1, Math.min(6, +w.value | 0)), h: Math.max(1, Math.min(6, +hh.value | 0)) }); };
   dlg.replaceChildren(h('h3', {}, 'New map'),
     h('p', { class: 'hint', style: 'max-width:440px' }, 'A map of your own, apart from the game\'s. It starts as one room: the player wakes there with the sword only. Then add rooms, doors, enemies and items as you like. It shows on the title screen under Your maps.'),
@@ -2132,19 +2144,31 @@ const playPanel = createPlayPanel({
   isDirty: () => dirty,
   saveNow: () => save(true),
   returnFocus: () => { try { $('#play').focus(); } catch { /* gone */ } },
+  // V2-beginner-9: "Play it" ticks only when the game really rendered its first frame in
+  // this room (the game's { jump: 'playing' } signal), never merely because the panel opened.
+  onPlaying: room => { if (room) { markPlayed(room); guideSoon(); } },
 });
 async function playHere() {
   etrack('playtest', { from: $('#from').value, inside: true });
-  if (cur) { markPlayed(cur.id); guideSoon(); }
   await playPanel.open();
 }
-// Shift+P: the old new-tab play-test (the tab opens at once, then waits for the save).
+// Shift+P: the old new-tab play-test (the tab opens at once, then waits for the save). The
+// tab posts the same first-frame signal to its opener (js/main.js), which is what ticks
+// "Play it" for the tab path too — an opened-but-black tab no longer counts as played.
 async function playtestTab() {
   const from = $('#from').value;
+  const room = cur && cur.id;
   etrack('playtest', { from, tab: true });
-  if (cur) { markPlayed(cur.id); guideSoon(); }
   const ok = await openPlay(playPanel.tabUrl(), dirty ? () => save() : null);
-  if (!ok) toast('Fix the problems first (see Checks).');
+  if (!ok) { toast('Fix the problems first (see Checks).'); return; }
+  if (!room) return;
+  const onMsg = e => {
+    if (e.origin !== location.origin || !e.data || e.data.jump !== 'playing' || e.data.room !== room) return;
+    cleanup(); markPlayed(room); guideSoon();
+  };
+  const cleanup = () => { removeEventListener('message', onMsg); clearTimeout(timer); };
+  const timer = setTimeout(cleanup, 90000);
+  addEventListener('message', onMsg);
 }
 async function exportJson() {
   download('jump-editor-data.json', JSON.stringify({ ...(await loadData()), ...mine() }, null, 1));
@@ -2412,9 +2436,14 @@ function drawItemOnScreen(g, it, cam) {
   const { w: RW, h: RH } = roomPx();
   g.save();
   g.globalAlpha = Number.isFinite(it.alpha) ? it.alpha : 1;
-  for (const r of layerScreenRects(it, img.width, img.height, RW, RH, cam)) {
-    if (it.flip) { g.save(); g.translate(r.x + r.w, r.y); g.scale(-1, 1); g.drawImage(img, 0, 0, r.w, r.h); g.restore(); }
-    else g.drawImage(img, r.x, r.y, r.w, r.h);
+  const rects = layerScreenRects(it, img.width, img.height, RW, RH, cam);
+  // Offscreen identity canvas: the runtime's pattern fill applies here exactly (alpha 1 only).
+  const opaque = !Number.isFinite(it.alpha) || it.alpha === 1;
+  if (!(opaque && drawPatternGrid(g, img, rects, !!it.flip))) {
+    for (const r of rects) {
+      if (it.flip) { g.save(); g.translate(r.x + r.w, r.y); g.scale(-1, 1); g.drawImage(img, 0, 0, r.w, r.h); g.restore(); }
+      else g.drawImage(img, r.x, r.y, r.w, r.h);
+    }
   }
   g.restore();
 }
@@ -2513,8 +2542,11 @@ function drawArt(g) {
     if (!img) continue;
     const rects = layerRoomRects(it, img.width, img.height, w, hh);
     if (!rects.length) continue;
-    const bx = Math.max(0, Math.min(...rects.map(r => r.x))), by = Math.max(0, Math.min(...rects.map(r => r.y)));
-    const bx2 = Math.min(w, Math.max(...rects.map(r => r.x + r.w))), by2 = Math.min(hh, Math.max(...rects.map(r => r.y + r.h)));
+    // Bounds by a scalar loop (no mapped arrays, no 8192-argument spread) — same box.
+    let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+    for (const r of rects) { if (r.x < bx0) bx0 = r.x; if (r.y < by0) by0 = r.y; if (r.x + r.w > bx1) bx1 = r.x + r.w; if (r.y + r.h > by1) by1 = r.y + r.h; }
+    const bx = Math.max(0, bx0), by = Math.max(0, by0);
+    const bx2 = Math.min(w, bx1), by2 = Math.min(hh, by1);
     g.strokeStyle = '#f2c46d'; g.lineWidth = (idx === sel ? 2 : 1) * px;
     g.strokeRect(bx, by, Math.max(0, bx2 - bx), Math.max(0, by2 - by));
   }
@@ -2585,7 +2617,9 @@ function hitItem(x, y) {
     for (let i = list.length - 1; i >= 0; i--) {
       const it = list[i], img = it.layer === layer && itemImage(it);
       if (!img) continue;
-      if (layerRoomRects(it, img.width, img.height, RW, RH).some(r => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h)) return i;
+      // Arithmetic hit test (itemContainsPoint): the same stamps, caps included, without
+      // materialising up to 8192 rects for a tiled/repeating picture on every mousemove.
+      if (itemContainsPoint(it, img.width, img.height, RW, RH, x, y)) return i;
     }
   }
   return -1;
@@ -2646,11 +2680,11 @@ function artMove(e, mx, my) {
   previewPoint = [mx, my];
   if ((effectPick || gameCam) && !drag) draw();
   const [x, y] = roomXY(mx, my);
-  $('#at').textContent = `${Math.floor(x)}, ${Math.floor(y)} px`;
+  setText($('#at'), `${Math.floor(x)}, ${Math.floor(y)} px`);
   const hit = hitItem(x, y);
-  $('#what').textContent = hit >= 0 ? `${itemLabel(items()[hit])} · ${LAYER_NAME[items()[hit].layer]}` : effectPick ? `click to place ${EFFECTS[effectPick].label}` : artPick ? `click to place ${artPick}` : '-';
+  setText($('#what'), hit >= 0 ? `${itemLabel(items()[hit])} · ${LAYER_NAME[items()[hit].layer]}` : effectPick ? `click to place ${EFFECTS[effectPick].label}` : artPick ? `click to place ${artPick}` : '-');
   if (drag && drag.pan) { view.x = drag.vx + mx - drag.mx; view.y = drag.vy + my - drag.my; draw(); return; }
-  if (drag && drag.cut) { drag.x1 = x; drag.y1 = y; const b = cutBox(drag); $('#what').textContent = `cut ${b.w} x ${b.h}${b.big ? ' (512 at most)' : ''}`; draw(); return; }
+  if (drag && drag.cut) { drag.x1 = x; drag.y1 = y; const b = cutBox(drag); setText($('#what'), `cut ${b.w} x ${b.h}${b.big ? ' (512 at most)' : ''}`); draw(); return; }
   if (cutting) $('#what').textContent = 'drag a box to cut out';
   if (drag && drag.art && items()[sel]) {
     const snap = e.shiftKey ? 8 : 1;

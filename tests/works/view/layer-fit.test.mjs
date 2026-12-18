@@ -6,6 +6,7 @@ import {
   VIEW_W, VIEW_H, MAX_ITEM_STAMPS, MAX_SCREEN_STAMPS, effectiveRepeat, effectiveDepth, rawDepth,
   roomRects, screenRects, stampInfo, itemVisibleInRoom, itemOutsideRoom,
   clampedPos, resizeDelta, translatedForResize, anchoredForRoom,
+  itemContainsPoint, stampGridPlan,
 } from '../../../js/works/view/layer-fit.js';
 
 const covers = (rects, W, H) => {
@@ -151,4 +152,75 @@ test('V2-BG-3: clampedPos never strands a repeating picture when spacing exceeds
   // Small spacings still fold phase-preservingly (the BGL-8/Q4 contract unchanged):
   const folded = clampedPos({ layer: 'back', x: 900, y: 10, repeat: 80 }, 20, 10, 480, 272);
   assert.equal(((900 - folded.x) % 80 + 80) % 80, 0, 'ordinary fold keeps the copy phase');
+});
+
+// --- perf-editor-made: arithmetic hit/visibility must equal the rect-materialising forms ---
+
+// Deterministic pseudo-random source (no Math.random: the equivalence fuzz must replay).
+const fuzzOf = seed => { let s = seed >>> 0; return () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32; };
+const oldVisible = (it, iw, ih, W, H) => roomRects(it, iw, ih, W, H).some(r => r.x + r.w > 0 && r.x < W && r.y + r.h > 0 && r.y < H);
+const oldHit = (it, iw, ih, W, H, px, py) => roomRects(it, iw, ih, W, H).some(r => px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h);
+
+test('perf: itemContainsPoint and itemVisibleInRoom match the roomRects forms (fuzz, caps included)', () => {
+  const rnd = fuzzOf(20261218);
+  const fits = [undefined, 'once', 'stretch', 'cover', 'tile'];
+  for (let trial = 0; trial < 400; trial++) {
+    const iw = 2 + Math.floor(rnd() * 60), ih = 2 + Math.floor(rnd() * 60);
+    const W = [480, 960, 2880, 5760][Math.floor(rnd() * 4)], H = [272, 544, 1904][Math.floor(rnd() * 3)];
+    const it = {
+      layer: rnd() < 0.3 ? 'sky' : 'back',
+      fit: fits[Math.floor(rnd() * fits.length)],
+      x: Math.floor(rnd() * (W + 400)) - 200 + (rnd() < 0.3 ? 0.5 : 0),
+      y: Math.floor(rnd() * (H + 400)) - 200 + (rnd() < 0.3 ? 0.5 : 0),
+    };
+    if (rnd() < 0.5) it.repeat = [0, 1, 3, 7, 24, 33][Math.floor(rnd() * 6)];
+    if (rnd() < 0.5) it.repeatY = [0, 1, 5, 19, 40][Math.floor(rnd() * 5)];
+    if (rnd() < 0.4) it.scale = [0.25, 0.5, 1.5, 3][Math.floor(rnd() * 4)];
+    if (rnd() < 0.3) it.depth = [0, 0.2, 1.3][Math.floor(rnd() * 3)];
+    assert.equal(itemVisibleInRoom(it, iw, ih, W, H), oldVisible(it, iw, ih, W, H), `visible trial ${trial}: ${JSON.stringify({ it, iw, ih, W, H })}`);
+    for (let p = 0; p < 6; p++) {
+      const px = rnd() * (W + 200) - 100, py = rnd() * (H + 200) - 100;
+      assert.equal(itemContainsPoint(it, iw, ih, W, H, px, py), oldHit(it, iw, ih, W, H, px, py),
+        `hit trial ${trial} point ${px.toFixed(1)},${py.toFixed(1)}: ${JSON.stringify({ it, iw, ih, W, H })}`);
+    }
+  }
+  // The stamp cap, explicitly: a 1px tile over a huge room — the bottom-right is beyond the
+  // first 8192 stamps (top-left first), so the old hit test misses there and so must this.
+  const dense = { layer: 'back', fit: 'tile', x: 0, y: 0 };
+  assert.equal(itemContainsPoint(dense, 3, 3, 5760, 3264, 1, 1), true, 'first stamps hit');
+  assert.equal(itemContainsPoint(dense, 3, 3, 5760, 3264, 5000, 3000), false, 'past the cap, the old test misses');
+  assert.equal(itemContainsPoint(dense, 3, 3, 5760, 3264, 5000, 3000), oldHit(dense, 3, 3, 5760, 3264, 5000, 3000));
+});
+
+test('perf: stampGridPlan accepts exact integer grids, refuses overlap/fractional/incomplete ones', () => {
+  const grid = (w, h, sx, sy, cols, rows, ox = 0, oy = 0) => {
+    const out = [];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) out.push({ x: ox + c * sx, y: oy + r * sy, w, h });
+    return out;
+  };
+  assert.deepEqual(stampGridPlan(grid(28, 19, 28, 19, 18, 15, -13, 7)),
+    { x: -13, y: 7, w: 17 * 28 + 28, h: 14 * 19 + 19, stepX: 28, stepY: 19, bw: 28, bh: 19, cols: 18, rows: 15 });
+  // Repeats with gaps on one or both axes (pattern cell is the spacing, not the picture).
+  assert.equal(stampGridPlan(grid(24, 12, 48, 36, 10, 8)).stepX, 48);
+  assert.equal(stampGridPlan(grid(24, 12, 32, 12, 15, 1)).rows, 1, 'a single row of stamps');
+  assert.equal(stampGridPlan(grid(24, 12, 24, 24, 1, 20)).cols, 1, 'a single column of stamps');
+  // Refusals: each returns the caller to the stamp loop.
+  assert.equal(stampGridPlan(grid(28, 19, 28, 19, 3, 3)), null, 'too few stamps to be worth a pattern');
+  assert.equal(stampGridPlan(grid(28, 19, 14, 19, 18, 15)), null, 'overlapping columns paint in order');
+  assert.equal(stampGridPlan(grid(28, 19, 28, 10, 18, 15)), null, 'overlapping rows paint in order');
+  assert.equal(stampGridPlan(grid(28.5, 19, 29, 19, 18, 15)), null, 'fractional stamp size');
+  assert.equal(stampGridPlan(grid(28, 19, 28, 19, 18, 15, 0.5, 0)), null, 'fractional anchor');
+  const holed = grid(28, 19, 28, 19, 18, 15); holed.splice(40, 1);
+  assert.equal(stampGridPlan(holed), null, 'a hole in the grid would be painted over by a pattern');
+  const ragged = grid(28, 19, 28, 19, 18, 15); ragged[20] = { ...ragged[20], x: ragged[20].x + 3 };
+  assert.equal(stampGridPlan(ragged), null, 'an irregular step is not a pattern');
+  assert.equal(stampGridPlan([]), null);
+  assert.equal(stampGridPlan(null), null);
+  // The real producers: screen tile and both-axis repeats plan; overlap repeats do not.
+  const tiled = screenRects({ layer: 'back', fit: 'tile', x: 10, y: 7, depth: 1 }, 28, 19, 2880, 272, { x: 1200, y: 1 });
+  assert.ok(stampGridPlan(tiled), `screen tile stamps plan (${tiled.length} stamps)`);
+  const repeated = screenRects({ layer: 'front', x: 8, y: 30, depth: 1.3, repeat: 48, repeatY: 36 }, 24, 12, 2880, 272, { x: 1200, y: 1 });
+  assert.ok(stampGridPlan(repeated), `gapped repeats plan (${repeated.length} stamps)`);
+  const overlap = screenRects({ layer: 'back', x: 0, y: 0, repeat: 10, repeatY: 10 }, 24, 12, 480, 272, { x: 0, y: 0 });
+  assert.equal(stampGridPlan(overlap), null, 'repeat tighter than the picture overlaps: stamps stay');
 });
