@@ -22,6 +22,7 @@
 import { GAME_ENEMIES, bossRoomAdvice } from '../shared/game-things.js';
 import { advertisedBrushKey } from '../shared/shortcut-table.js'; // honest paint keys (V4-BEG-3)
 import { carvedLines, CARVE_DEPTH } from '../../js/works/world/door-carve.js'; // judge the room the build makes
+import { gateComponents } from '../../js/works/world/gate-seal.js'; // the one gate-seal rule (V6-content-2)
 
 const SOLID = new Set(['#', '=', '%', 'X', 'Y']);
 const count = (map, test) => (map || []).reduce((n, row) => n + [...String(row)].filter(test).length, 0);
@@ -36,35 +37,16 @@ export function standable(map) {
   return n;
 }
 
-// Every boss gate (G) flush wall to wall, as tools/works/door-audit.mjs judges it: each
-// maximal run of G tiles (vertical or horizontal) has solid rock (or the room's edge)
-// directly past both ends, so a shut gate cannot be jumped over or stood on. A beginner
-// who paints a single G tile gets this warning in plain words instead of a fence that
-// quietly fails to close the arena (V2-BEG-12).
-const GATE_SOLID = new Set(['#', '%', 'X', 'Y', 'A', 'H']);
+// Every boss gate (G) flush wall to wall, by the one block rule in
+// js/works/world/gate-seal.js (the same rule Share, the author warning and the door
+// audit use): rock (or the room's edge) closes each gate block at both ends in its
+// sealing direction, so a shut gate cannot be jumped over or stood on — including a
+// gate painted two tiles thick (V6-content-2). A beginner who paints a single G tile
+// gets this warning in plain words instead of a fence that quietly fails to close the
+// arena (V2-BEG-12).
 export function bossGatesSealed(map) {
-  const rows = (map || []).map(r => String(r));
-  const H = rows.length, W = H ? rows[0].length : 0;
-  const at = (c, r) => (c < 0 || r < 0 || c >= W || r >= H ? '#' : rows[r][c]);
-  let gates = 0;
-  for (let c = 0; c < W; c++) for (let r = 0; r < H; r++) {
-    if (rows[r][c] !== 'G' || (r > 0 && rows[r - 1][c] === 'G')) continue;
-    let r1 = r; while (r1 + 1 < H && rows[r1 + 1][c] === 'G') r1++;
-    // A lone tile inside a longer horizontal run is that run, not a vertical gate.
-    if (r1 === r && (at(c - 1, r) === 'G' || at(c + 1, r) === 'G')) continue;
-    gates++;
-    // A single tile is a gate in whichever direction rock closes it on both ends.
-    const lone = r1 === r && GATE_SOLID.has(at(c - 1, r)) && GATE_SOLID.has(at(c + 1, r));
-    if (!lone && (!GATE_SOLID.has(at(c, r - 1)) || !GATE_SOLID.has(at(c, r1 + 1)))) return false;
-  }
-  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
-    if (rows[r][c] !== 'G' || (c > 0 && rows[r][c - 1] === 'G')) continue;
-    let c1 = c; while (c1 + 1 < W && rows[r][c1 + 1] === 'G') c1++;
-    if (c1 === c) continue; // part of a vertical run, or a single tile: judged above
-    gates++;
-    if (!GATE_SOLID.has(at(c - 1, r)) || !GATE_SOLID.has(at(c1 + 1, r))) return false;
-  }
-  return gates > 0;
+  const blocks = gateComponents((map || []).map(r => String(r)), 'G');
+  return blocks.length > 0 && blocks.every(g => g.sealed);
 }
 
 // Whether a Boss gate painted at c,r lies across a floor or ceiling doorway, so it closes

@@ -1,6 +1,8 @@
 // The door audit's rules for one room, as a pure module: the audit tool (door-audit.mjs,
 // part of npm run check) and the map author's editor warnings read the same ones, so the
 // check never refuses a door the editors said nothing about.
+import { gateComponents, componentRuns } from '../../js/works/world/gate-seal.js';
+
 const SOLID = new Set(['#', '%', 'X', 'Y', 'A', 'H']);
 
 // Connected air (4-neighbour, tile cells) of a map; `shut` makes 'G' solid. Over-approximates the
@@ -35,27 +37,16 @@ const openingCells = (d, rows, cols) => {
 };
 // Closer runs (boss gates G, shutters H), vertical or horizontal:
 // vertical { ch, vert:true, c, r0, r1 }, horizontal { ch, vert:false, r, c0, c1 }.
-function closerRuns(map) {
-  const runs = [];
-  for (const ch of 'GH') {
-    for (let c = 0; c < map[0].length; c++) for (let r = 0; r < map.length; r++) {
-      if (map[r][c] !== ch || (r > 0 && map[r - 1][c] === ch)) continue;
-      let r1 = r; while (r1 + 1 < map.length && map[r1 + 1][c] === ch) r1++;
-      runs.push({ ch, vert: true, c, r0: r, r1 });
-    }
-    for (let r = 0; r < map.length; r++) for (let c = 0; c < map[0].length; c++) {
-      if (map[r][c] !== ch || (c > 0 && map[r][c - 1] === ch)) continue;
-      let c1 = c; while (c1 + 1 < map[0].length && map[r][c1 + 1] === ch) c1++;
-      runs.push({ ch, vert: false, r, c0: c, c1 });
-    }
-  }
-  // A 1-tile-thick closer is one run, in its long direction: drop a length-1
-  // vertical run inside a longer horizontal run (and the mirror), so a
-  // horizontal shutter is not also reported as per-column vertical gates.
-  const inRun = (list, c, r) => list.some(g => g.vert ? (g.c === c && r >= g.r0 && r <= g.r1) : (g.r === r && c >= g.c0 && c <= g.c1));
-  return runs.filter(g => g.vert
-    ? !(g.r0 === g.r1 && runs.some(h => !h.vert && h.ch === g.ch && (h.c1 - h.c0) > 0 && inRun([h], g.c, g.r0)))
-    : !((g.c1 - g.c0) === 0 && runs.some(v => v.vert && v.ch === g.ch && (v.r1 - v.r0) > 0 && inRun([v], g.c0, g.r))));
+// One connected block is one closer, in its sealing direction (js/works/world/
+// gate-seal.js, the rule the checklist, Share and the author warning share): a gate
+// painted two tiles thick is judged upright only, not also as a floor gate across
+// its own thickness (V6-content-2). A block sealed every way offers both directions'
+// runs, so either kind of door can claim it as its guard below.
+function closerBlocks(map) {
+  return gateComponents(map, 'GH');
+}
+function closerRunsOf(blocks) {
+  return blocks.flatMap(componentRuns);
 }
 // Which closer guards which door: a run on the interior side of an opening,
 // overlapping its span (rows for L/R doors, columns for T/B doors) (D4-3).
@@ -101,7 +92,8 @@ export function auditRoom(id, rawMap, doors) {
   if (main < 0) main = shut.sizes.indexOf(Math.max(...shut.sizes));
   // The same space once the closers open (opening them only joins more air to it).
   const mainOpen = main < 0 ? -1 : open.comp[shut.comp.indexOf(main)];
-  const runs = closerRuns(map);
+  const blocks = closerBlocks(map);
+  const runs = closerRunsOf(blocks);
   const guards = assignGuards(doors, runs);
   for (const [di, d] of doors.entries()) {
     const cells = openingCells(d, map.length, map[0].length);
@@ -124,28 +116,28 @@ export function auditRoom(id, rawMap, doors) {
     }
   }
   // A closed door fills its opening wall to wall: solid directly past both ends
-  // of the run (above/below for a vertical run, left/right for a horizontal one).
-  // A single tile is one closer, sealed when rock closes it in either direction.
-  const at = (c, r) => (r < 0 || c < 0 || r >= map.length || c >= map[0].length ? '#' : map[r][c]);
-  const single = g => (g.vert ? g.r0 === g.r1 : g.c0 === g.c1);
-  for (const g of runs) {
-    if (single(g)) {
-      const c = g.vert ? g.c : g.c0, r = g.vert ? g.r0 : g.r;
-      const tall = SOLID.has(at(c, r - 1)) && SOLID.has(at(c, r + 1)), wide = SOLID.has(at(c - 1, r)) && SOLID.has(at(c + 1, r));
-      if (g.vert ? wide && !tall : tall && !wide) continue; // closed the other way
-      if (!g.vert && !tall && !wide) continue; // reported once, on the vertical run
-    }
-    const kind = g.ch === 'G' ? 'gate' : 'shutter';
-    if (g.vert) {
-      const above = g.r0 > 0 ? map[g.r0 - 1][g.c] : '#', below = g.r1 + 1 < map.length ? map[g.r1 + 1][g.c] : '#';
-      const flush = SOLID.has(above) && SOLID.has(below);
-      checks.push(`${id} ${kind} col ${g.c} rows ${g.r0}-${g.r1}: ${flush ? 'flush wall to wall' : `open ${SOLID.has(above) ? 'below' : 'above'}`}`);
-      if (!flush) issues.push({ door: `${id} ${kind} col ${g.c}`, what: 'a closed door with air above or below: a fence to jump over or stand on, not a door', cell: [g.c, SOLID.has(above) ? g.r1 + 1 : g.r0 - 1] });
-    } else {
-      const left = g.c0 > 0 ? map[g.r][g.c0 - 1] : '#', right = g.c1 + 1 < map[0].length ? map[g.r][g.c1 + 1] : '#';
-      const flush = SOLID.has(left) && SOLID.has(right);
-      checks.push(`${id} ${kind} row ${g.r} cols ${g.c0}-${g.c1}: ${flush ? 'flush wall to wall' : `open ${SOLID.has(left) ? 'right' : 'left'}`}`);
-      if (!flush) issues.push({ door: `${id} ${kind} row ${g.r}`, what: 'a closed door with air left or right: a fence to jump over or stand on, not a door', cell: [SOLID.has(left) ? g.c1 + 1 : g.c0 - 1, g.r] });
+  // of its block in the block's sealing direction (above/below for an upright
+  // block, left/right for a flat one; a block sealed every way is reported in the
+  // direction the game treats it as). One connected block is one closer however
+  // thick it is painted, so a thick gate is reported once per column/row run in
+  // that direction, never again across its own thickness (V6-content-2).
+  for (const block of blocks) {
+    const report = block.orientation === 'both'
+      ? (block.gameWay === 'v' ? block.vertRuns : block.horizRuns)
+      : (block.orientation === 'v' ? block.vertRuns : block.horizRuns);
+    for (const g of report) {
+      const kind = g.ch === 'G' ? 'gate' : 'shutter';
+      if (g.vert) {
+        const above = g.r0 > 0 ? map[g.r0 - 1][g.c] : '#', below = g.r1 + 1 < map.length ? map[g.r1 + 1][g.c] : '#';
+        const flush = SOLID.has(above) && SOLID.has(below);
+        checks.push(`${id} ${kind} col ${g.c} rows ${g.r0}-${g.r1}: ${flush ? 'flush wall to wall' : `open ${SOLID.has(above) ? 'below' : 'above'}`}`);
+        if (!flush) issues.push({ door: `${id} ${kind} col ${g.c}`, what: 'a closed door with air above or below: a fence to jump over or stand on, not a door', cell: [g.c, SOLID.has(above) ? g.r1 + 1 : g.r0 - 1] });
+      } else {
+        const left = g.c0 > 0 ? map[g.r][g.c0 - 1] : '#', right = g.c1 + 1 < map[0].length ? map[g.r][g.c1 + 1] : '#';
+        const flush = SOLID.has(left) && SOLID.has(right);
+        checks.push(`${id} ${kind} row ${g.r} cols ${g.c0}-${g.c1}: ${flush ? 'flush wall to wall' : `open ${SOLID.has(left) ? 'right' : 'left'}`}`);
+        if (!flush) issues.push({ door: `${id} ${kind} row ${g.r}`, what: 'a closed door with air left or right: a fence to jump over or stand on, not a door', cell: [SOLID.has(left) ? g.c1 + 1 : g.c0 - 1, g.r] });
+      }
     }
   }
   return { id, checks, issues };

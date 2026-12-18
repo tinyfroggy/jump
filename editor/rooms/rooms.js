@@ -24,7 +24,7 @@ import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds,
 import { AIR_FOES } from '../../js/works/foes/roles.js';
 import { startIcons, infoTip, icon as uiIcon } from '../shared/icons.js';
 import { wallBetween, moveRoom, whyNotHere, shiftedRects, deleteRoomData, deleteRoomsData, renameRoomData, doorsForRect } from './room-move.js';
-import { duplicateRoomData, nextRoomId } from './room-duplicate.js';
+import { duplicateRoomData, nextRoomId, roomCopyName } from './room-duplicate.js';
 import { setOverrideMap, roomDataSnapshot, roomContentDirty, isEdgeTile } from './room-edits.js';
 import { COLLAPSED_GROUPS_KEY, brushFootprint, filterBrushGroups, glyphSpriteName, parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel } from './brush-palette.js';
 import { createRoomHistory, restoreDoorsStep, draftAdoptable, scrubRoomRefs, scrubDoors, scrubSceneryRefs } from './undo-logic.js';
@@ -2136,9 +2136,9 @@ function duplicateRoomDialog(id) {
   const src = data.rooms[id];
   if (!src) return;
   const b = boxOf(id);
-  const name = h('input', { value: `${src.name || id} copy`, style: 'width:220px', 'aria-label': 'Name for the copy' });
+  const name = h('input', { value: roomCopyName(data, src.name || id), style: 'width:220px', 'aria-label': 'Name for the copy' });
   const go = () => {
-    placing = { duplicateFrom: id, name: name.value.trim() || `${src.name || id} copy`, w: b.w, h: b.h };
+    placing = { duplicateFrom: id, name: name.value.trim() || roomCopyName(data, src.name || id), w: b.w, h: b.h };
     $('#maphint').innerHTML = `<b style="color:var(--gold)">Click a free spot for the copy of ${id} on the world map</b> (Esc to cancel). It starts with no doors.`;
     dlg.close(); drawMap();
   };

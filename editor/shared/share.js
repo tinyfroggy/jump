@@ -13,6 +13,8 @@
 // a file the whole of which then fails to save (E4-4).
 import { FOE_BASES, BLOCK_BASES, FOE_GLYPH_POOL, foeHpCap, foeTier, GAME_BOSSES, WORLD_RE } from '../../js/works/custom/custom.js';
 import { foeParamOk } from './foe-core.js';
+import { GAME_ENEMIES } from './game-things.js';
+import { unsealedGateComponents } from '../../js/works/world/gate-seal.js';
 import { animErrors } from '../../js/works/custom/art-anim.js';
 import { drawingKeyErrors, isHexColour } from '../../js/works/custom/drawing-check.js';
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
@@ -626,31 +628,21 @@ const healthError = (f, g) => `Enemy ${g} is broken: its health should be 1 to $
 // This is a sharing rule, not a save rule: work-in-progress gates save freely in the
 // editor (the checklist warns there), but a file carrying an unsealed gate is refused
 // on import/merge here with the fix named, and the door audit in `npm run check`
-// gates every map the same way. Flush rule as tools/works/door-audit.mjs: each
-// maximal G run has solid rock (or the room's edge) directly past both ends; a run
-// inside a longer perpendicular run is that run.
+// gates every map the same way. The flush rule itself is the one shared block rule in
+// js/works/world/gate-seal.js (a thick gate is one gate, judged in its sealing
+// direction only), so this refusal, the checklist, the author warning and the audit
+// always agree — including for a gate painted two tiles thick (V6-content-2).
 export function unsealedGateErrors(data) {
   const errors = [];
   if (!isObj(data)) return errors;
-  const SEAL = new Set(['#', '%', 'X', 'Y', 'A', 'H']);
   const judge = (id, rows) => {
     if (!Array.isArray(rows) || !rows.length || rows.some(r => typeof r !== 'string')) return;
-    const H = rows.length, W = rows[0].length;
-    const at = (c, r) => (c < 0 || r < 0 || c >= W || r >= H ? '#' : rows[r][c]);
-    const unsealed = (c, r) => errors.push(`Room ${id}: a boss gate at ${c},${r} does not seal — paint rock directly past both ends of the gate so nobody can jump over it or stand on it.`);
-    for (let c = 0; c < W; c++) for (let r = 0; r < H; r++) {
-      if (rows[r][c] !== 'G' || (r > 0 && rows[r - 1][c] === 'G')) continue;
-      let r1 = r; while (r1 + 1 < H && rows[r1 + 1][c] === 'G') r1++;
-      if (r1 === r && (at(c - 1, r) === 'G' || at(c + 1, r) === 'G')) continue;
-      // A single tile is a gate in whichever direction rock closes it on both ends.
-      const lone = r1 === r && SEAL.has(at(c - 1, r)) && SEAL.has(at(c + 1, r));
-      if (!lone && (!SEAL.has(at(c, r - 1)) || !SEAL.has(at(c, r1 + 1)))) unsealed(c, r);
-    }
-    for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
-      if (rows[r][c] !== 'G' || (c > 0 && rows[r][c - 1] === 'G')) continue;
-      let c1 = c; while (c1 + 1 < W && rows[r][c1 + 1] === 'G') c1++;
-      if (c1 === c) continue; // part of a vertical run, or a single tile judged above
-      if (!SEAL.has(at(c - 1, r)) || !SEAL.has(at(c1 + 1, r))) unsealed(c, r);
+    for (const g of unsealedGateComponents(rows, 'G')) {
+      const runs = g.orientation === 'v' ? g.vertRuns : g.horizRuns;
+      for (const run of runs) {
+        const [c, r] = run.vert ? [run.c, run.r0] : [run.c0, run.r];
+        errors.push(`Room ${id}: a boss gate at ${c},${r} does not seal — paint rock directly past both ends of the gate so nobody can jump over it or stand on it.`);
+      }
     }
   };
   if (isObj(data.rooms)) for (const [id, room] of Object.entries(data.rooms)) if (isObj(room)) judge(id, room.map);
@@ -675,8 +667,13 @@ export function foeSpotErrors(data) {
       const ch = rows[r][c];
       const grounded = GROUNDED_SHIPPED.has(ch) || (isObj(data.foes) && isObj(data.foes[ch]) && data.foes[ch].air !== true);
       if (!grounded) continue;
-      if (solid(c - 1, r) && solid(c + 1, r))
-        errors.push(`Room ${id}: enemy '${ch}' at ${c},${r} is boxed in by solid rock on both sides (it can never move) — paint it on open air with the floor under it.`);
+      if (solid(c - 1, r) && solid(c + 1, r)) {
+        // Named as the editors name it (its own name, or the shipped foe's), never by
+        // raw paint glyph (V5-coverage-6); an unnamed foe keeps its glyph, quoted.
+        const own = isObj(data.foes) && isObj(data.foes[ch]) ? String(data.foes[ch].name || '').trim() : '';
+        const label = own || GAME_ENEMIES[ch]?.name || `'${ch}'`;
+        errors.push(`Room ${id}: ${label} at ${c},${r} is boxed in by solid rock on both sides (it can never move) — paint it on open air with the floor under it.`);
+      }
     }
   };
   if (isObj(data.rooms)) for (const [id, room] of Object.entries(data.rooms)) if (isObj(room)) judge(id, room.map);
@@ -686,15 +683,21 @@ export function foeSpotErrors(data) {
 
 // Every quality rule share validation refuses on import/export (LEAD-2): unsealed
 // boss gates and boxed-in foes. The author gate warns about the same content while
-// building; sharing is where it is refused in plain words.
+// building; sharing is where it is refused in plain words. The two playability
+// rules `npm run check` also refuses on — a trap pocket with no way back and an
+// unfair arrival hurt standing still (V5-coverage-3) — need the real simulation,
+// so they run in Node: the author's --check/--strict pass (tools/works/
+// share-rules.mjs), which the merge tool runs always and the dev server runs for
+// shareProblems below. This synchronous list is their offline fallback only.
 export function qualityWarnings(data) {
   return [...unsealedGateErrors(data), ...foeSpotErrors(data)];
 }
 
 // What stops `data` being shared: everything the map author only warns about while you build
-// (gates, boxed foes, health over the limit, pictures outside their room…), in its own words.
-// The dev server runs the author over exactly this data and writes nothing (check: true);
-// without the server, the two rules above are what can be checked here.
+// (gates, boxed foes, trap pockets, unfair arrivals, health over the limit, pictures
+// outside their room…), in its own words. The dev server runs the author over exactly
+// this data and writes nothing (check: true), playability rules included; without the
+// server, only the grid rules above can be checked here (merge always runs the rest).
 export async function shareProblems(data, { fetcher = globalThis.fetch } = {}) {
   try {
     const r = await fetcher('/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data, check: true }) });
