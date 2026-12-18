@@ -60,7 +60,7 @@ import { createHistory } from './art-history.js';
 import { MAPS } from '../../js/works/room-maps.js';
 import { markBooted } from '../shared/embed.js'; // Studio presses (#new) wait for boot (BEG-1)
 import { humanSpriteName } from '../shared/words.js'; // plain drawing names first (V2-coverage-7)
-import { FOE_GLYPH_POOL, foeTier, foeHpCap, foePlacement, deleteFoeWithErase, duplicateFoe } from '../shared/foe-core.js';
+import { FOE_GLYPH_POOL, foeTier, foeHpCap, foePlacement, deleteFoeWithErase, duplicateFoe, foeNameClash } from '../shared/foe-core.js';
 
 const CHARS = L.CHARS;
 const MAXPX = 512;
@@ -757,6 +757,8 @@ function editFoe(gl, fresh) {
       // non-boss is kept dormant (ENT-2), never silently destroyed by this dialog.
       data.foes[slot.value] = L.buildArtFoe(keep, { name: nm.value.trim() || 'Enemy', base: base.value, hp: Math.max(1, Math.min(top, Math.round(+hp.value) || 3)), sprite: look.value, air: air.checked, size: +size.value, tier: tierSel.value, boss: tierSel.value !== 'enemy' });
       if (+hp.value > top) toast(`Health capped at ${top} (make it a Mini-boss or Boss for up to 999).`, 4000);
+      const clash = foeNameClash(data.foes, nm.value, slot.value);
+      if (clash) toast(`Another of your enemies is already called “${nm.value.trim()}” (glyph ${clash}) — both will show that name in brushes. Rename one of them.`, 6000);
       setDirty(true); dlg.close(); renderUse(); renderList();
       toast(`Enemy ${slot.value} ready: Save, then place it in the Room editor.`);
     } }, 'OK'), h('button', { onclick: () => dlg.close() }, 'Cancel')));

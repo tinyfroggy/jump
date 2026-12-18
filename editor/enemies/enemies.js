@@ -24,7 +24,7 @@ import '../../js/chapter/enemies.js'; // registers the six proven behaviours the
 // The one foe contract (ENT-9): normalize, save shape, health cap by tier, glyph pool, delete
 // guard and duplicate live in editor/shared/foe-core.js and are re-exported here for the tests
 // and pages that already import them from this module.
-import { clampSpeed, clampDamage, clampHealth, clampSize, nextFreeGlyph, nextFreeDigit, normalizeFoe, foeToSave, allMaps, roomsUsingGlyph, foePlacement, deleteFoeWithErase, duplicateFoe, foeHpCap, FOE_GLYPH_POOL } from '../shared/foe-core.js';
+import { clampSpeed, clampDamage, clampHealth, clampSize, nextFreeGlyph, nextFreeDigit, normalizeFoe, foeToSave, allMaps, roomsUsingGlyph, foePlacement, deleteFoeWithErase, duplicateFoe, foeHpCap, FOE_GLYPH_POOL, adoptFreshFoes, foeNameClash } from '../shared/foe-core.js';
 export { clampSpeed, clampDamage, clampHealth, clampSize, nextFreeGlyph, nextFreeDigit, normalizeFoe, foeToSave, allMaps, roomsUsingGlyph, FOE_GLYPH_POOL };
 
 // --- the movement cards (pure data, tested in tests/editor/enemy.test.mjs) ---------------------
@@ -158,6 +158,10 @@ function renderSettings() {
   const mv = movementOf(f.base);
   const nameIn = h('input', { id: 'foeName', value: f.name, style: 'width:170px', title: 'Its name (a boss shows it on its health bar)', 'aria-label': 'Enemy name' });
   nameIn.addEventListener('input', () => { commit({ name: nameIn.value }); renderList(); });
+  nameIn.addEventListener('change', () => {
+    const clash = foeNameClash(data.foes, nameIn.value, glyph);
+    if (clash) toast(`Another of your enemies is already called “${nameIn.value.trim()}” (glyph ${clash}) — both will show that name in brushes. Rename one of them.`, 6000);
+  });
   // V2-coverage-10: leaving the name empty used to save silently as "Enemy" (foeToSave's
   // default) with no notice. Say so once, on the change that settles it, and show the name.
   nameIn.addEventListener('change', () => {
@@ -255,7 +259,7 @@ function renderSettings() {
   box.replaceChildren(
     h('div', { class: 'row' }, h('label', {}, 'Name'), nameIn, infoTip('A boss shows it on its health bar.')),
     h('div', { class: 'row' }, h('label', {}, 'Number'), digitSel, infoTip('The key that paints it in rooms (1-9 are keys; later letters are clicked brushes). It cannot change while rooms use the old key.')),
-    h('div', { class: 'hint' }, `This is the key that paints it in the Room editor — ${paintKeyText(glyph, f.name)}. You can have up to ${FOE_GLYPH_POOL.length} of your own (numbers and letters).`),
+    h('div', { class: 'hint' }, `This is the key that paints it in the Room editor — ${paintKeyText(glyph, f.name, { ownFoes: Object.keys(data.foes) })}. You can have up to ${FOE_GLYPH_POOL.length} of your own (numbers and letters).`),
     placedLine,
     h('h2', { 'data-icon': 'crown' }, 'Enemy, mini-boss or boss'),
     tierBox,
@@ -290,7 +294,7 @@ function moveDigit(next) {
   }
   data.foes[next] = data.foes[glyph]; delete data.foes[glyph];
   glyph = next; setDirty(true); location.hash = `enemy=${glyph}`;
-  renderList(); renderSettings(); toast(`Its paint key is now ${glyph}. ${paintKeyText(glyph)}.`);
+  renderList(); renderSettings(); toast(`Its paint key is now ${glyph}. ${paintKeyText(glyph, '', { ownFoes: Object.keys(data.foes) })}.`);
 }
 function duplicateEnemy(from) {
   const r = duplicateFoe(data.foes, from);
@@ -384,7 +388,11 @@ async function refreshDrawings() {
   if (n) toast(`${n} new drawing${n > 1 ? 's' : ''} loaded.`);
   renderSettings(); renderList(); spawnPreview();
 }
-function newEnemy() {
+async function newEnemy() {
+  // V2-beginner-2: never allocate a glyph another editor just saved (e.g. a mini-boss from the
+  // Bosses editor) — adopt the newest saved foes first so the pool we pick from is current.
+  const fresh = await loadData().catch(() => null);
+  if (fresh) adoptFreshFoes(data, fresh.foes);
   const d = nextFreeGlyph(data.foes);
   if (!d) return toast(`All ${FOE_GLYPH_POOL.length} enemy paint keys (${FOE_GLYPH_POOL}) are in use: delete one first.`);
   // A kind-appropriate first drawing (ENT-11/BEG-10): an enemy drawing if there is one, never
@@ -396,7 +404,7 @@ function newEnemy() {
   setDirty(true);
   flushDraft(); // a brand-new enemy survives closing the window right now, autosave or not
   select(d);
-  toast(`Enemy ${d} made. Pick its drawing and how it moves, then watch it move in the middle. Paint it in rooms — ${paintKeyText(d)}.`);
+  toast(`Enemy ${d} made. Pick its drawing and how it moves, then watch it move in the middle. Paint it in rooms — ${paintKeyText(d, '', { ownFoes: Object.keys(data.foes) })}.`);
 }
 // Your own enemy from one of the game's: a copy of its drawing, its behaviour's base, its health
 // and whether it floats. Drawing and foe save together in one save (ENT-16): the old split saved

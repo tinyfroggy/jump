@@ -18,7 +18,7 @@ import { RoomLevel } from '../../js/chapter/room-level.js';
 import { enemyKindDef } from '../../js/entities/enemy.js';
 import { foeDrawFrame } from '../../js/works/custom/art-anim.js';
 import { MAPS } from '../../js/works/room-maps.js';
-import { foeTier, foeHpCap, nextFreeGlyph, FOE_GLYPH_POOL, normalizeFoe, foeToSave, foePlacement, deleteFoeWithErase, duplicateFoe } from '../shared/foe-core.js';
+import { foeTier, foeHpCap, nextFreeGlyph, FOE_GLYPH_POOL, normalizeFoe, foeToSave, foePlacement, deleteFoeWithErase, duplicateFoe, adoptFreshFoes, foeNameClash } from '../shared/foe-core.js';
 import { updateHostiles } from '../../js/entities/hostile.js';
 import '../../js/chapter/enemies.js'; // registers the base kinds, for their sizes in the preview
 
@@ -128,7 +128,7 @@ function renderList() {
     const card = h('button', { class: 'boss-card item' + (gl === selGlyph ? ' on' : ''), 'data-icon': 'skull', title: `${f.name || 'Boss'} — open this boss`, onclick: () => selectBoss(gl) },
       thumbCanvas(f),
       h('span', {}, h('span', { class: 'nm' }, f.name || 'Boss'), h('br'),
-        h('span', { class: 'sub' }, `${foeTier(f) === 'mini' ? 'Mini-boss' : 'Boss'} · ${paintKeyText(gl)} · ${f.hp} health · ${f.size || 1}× big${foeTier(f) === 'boss' ? (nph ? ` · ${nph} phase${nph > 1 ? 's' : ''}` : ' · no fight yet') : ''}`)));
+        h('span', { class: 'sub' }, `${foeTier(f) === 'mini' ? 'Mini-boss' : 'Boss'} · ${paintKeyText(gl, '', { ownFoes: Object.keys(data.foes) })} · ${f.hp} health · ${f.size || 1}× big${foeTier(f) === 'boss' ? (nph ? ` · ${nph} phase${nph > 1 ? 's' : ''}` : ' · no fight yet') : ''}`)));
     return card;
   }));
 }
@@ -161,7 +161,7 @@ function renderSettings() {
   const box = $('#settings'), f = foe();
   if (!f) { box.replaceChildren(h('div', { class: 'hint' }, 'Pick New boss above (or make a boss in the Art editor first).')); return; }
   const touched = () => { markDirty(); renderList(); resetPreview(); };
-  const nm = h('input', { value: f.name || '', style: 'width:118px', 'aria-label': 'Boss name', onchange: () => { const empty = !nm.value.trim(); f.name = nm.value.trim() || 'Boss'; if (empty) { nm.value = 'Boss'; toast('No name typed — called it Boss for now. You can rename it any time.', 4500); } touched(); } }); // ENT-5: a rename is an edit; V2-coverage-10: an empty name says so
+  const nm = h('input', { value: f.name || '', style: 'width:118px', 'aria-label': 'Boss name', onchange: () => { const empty = !nm.value.trim(); f.name = nm.value.trim() || 'Boss'; if (empty) { nm.value = 'Boss'; toast('No name typed — called it Boss for now. You can rename it any time.', 4500); } touched(); const clash = foeNameClash(data.foes, f.name, selGlyph); if (clash) toast(`Another of your enemies is already called “${f.name}” (glyph ${clash}) — both will show that name. Rename one of them.`, 6000); } }); // ENT-5: a rename is an edit; V2-coverage-10: an empty name says so; V2-beginner-6: duplicate names warn
   const sprNames = Object.keys(data.sprites || {}).sort();
   const sprSel = h('select', { onchange: () => { f.sprite = sprSel.value; touched(); } },
     sprNames.length ? '' : h('option', { value: '' }, '(no drawings yet)'),
@@ -199,7 +199,7 @@ function renderSettings() {
   const placed = foePlacement(data, selGlyph, MAPS);
   const placedLine = placed.length
     ? h('div', { class: 'row' }, h('label', {}, 'Placed in'), ...placed.slice(0, 6).map(id => h('a', { class: 'chip', href: `../rooms/#room=${id}`, title: `Open ${id} in the Room editor` }, id)), placed.length > 6 ? h('span', { class: 'hint' }, `+${placed.length - 6} more`) : '')
-    : h('div', { class: 'hint' }, `Not placed in any room yet: ${paintKeyText(selGlyph)} in the Room editor.`);
+    : h('div', { class: 'hint' }, `Not placed in any room yet: ${paintKeyText(selGlyph, '', { ownFoes: Object.keys(data.foes) })} in the Room editor.`);
   const fightRow = f.fight
     ? h('div', { class: 'row' }, h('button', { class: 'danger', 'data-icon': 'trash', title: 'Remove the fight plan (Ctrl+Z brings it back)', onclick: async () => {
         if (!(await confirmAction({ title: 'Remove its fight plan?', message: 'The boss keeps its body style, as before. Press Ctrl+Z straight away to bring the plan back.', confirmLabel: 'Remove plan', cancelLabel: 'Keep it', danger: true }))) return;
@@ -218,7 +218,7 @@ function renderSettings() {
     h('div', { class: 'row' }, h('label', {}, 'Kind'), tierSel, infoTip('Enemy: no bar. Mini-boss: bar, optional reward. Boss: bar and a fight plan. Switching kind never loses a fight plan, health over the cap, or a reward — they wait dormant.')),
     rewardSel ? h('div', { class: 'row' }, h('label', {}, 'Reward'), rewardSel, infoTip('a heart piece appears where this mini-boss falls')) : '',
     h('div', { class: 'row' }, h('label', {}, 'Number'), numSel, infoTip('the key that paints it in rooms (a number or a letter); changing it is refused while rooms use the old key')),
-    h('div', { class: 'hint' }, `This is the key that paints it in the Room editor — ${paintKeyText(selGlyph)}. You can have up to ${FOE_GLYPH_POOL.length} of your own (numbers and letters).`),
+    h('div', { class: 'hint' }, `This is the key that paints it in the Room editor — ${paintKeyText(selGlyph, '', { ownFoes: Object.keys(data.foes) })}. You can have up to ${FOE_GLYPH_POOL.length} of your own (numbers and letters).`),
     placedLine,
     h('div', { class: 'row' }, h('label', {}, 'Drawing'), sprSel, infoTip('boss drawings are about 48 × 40 (Art editor, New → Boss)')),
     h('div', { class: 'row' }, h('label', {}, 'Health'), hp, infoTip(`a sword hit does 1; a boss is usually 40 to 150 (up to ${cap} as a ${tier})`)),
@@ -311,7 +311,9 @@ function confirmDelete() {
       h('button', { onclick: () => dlg.close() }, 'Keep it')));
   dlg.showModal();
 }
-function newBoss() {
+async function newBoss() {
+  const fresh = await loadData().catch(() => null);
+  if (fresh) adoptFreshFoes(data, fresh.foes); // V2-beginner-2: don't hand out a just-saved foe's glyph
   const gl = nextFreeGlyph(data.foes || {});
   if (!gl) return toast(`All ${FOE_GLYPH_POOL.length} boss/enemy paint keys (${FOE_GLYPH_POOL}) are in use: delete one first.`);
   const sprNames = Object.keys(data.sprites || {}).sort();

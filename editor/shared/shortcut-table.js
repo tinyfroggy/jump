@@ -12,9 +12,15 @@
 //   1. play (P, via isPlayKey in rooms.js — listed here so collisions are visible)
 //   2. editor toggles: D play data, G grid, J jump guide, 0 fit, + / − zoom
 //   3. tool keys: B pencil, S select, R fill-rect, O box, L line, F bucket, I pick, H pan
-//   4. explicit brush keys (GLYPHS .key: E air, 1–7 terrain/hazard)
-//   5. your own enemies' paint keys (FOE_GLYPH_POOL digits and letters) when unclaimed
-//   6. glyph-character brushes (game foes/items whose tile shows their glyph letter)
+//   4. YOUR OWN foes that exist (ownFoes, data-dependent): pressing an existing own foe's
+//      paint key selects it — it wins over the terrain key on the same digit, and that
+//      terrain tile then advertises no digit (advertisedBrushKey says so). With no ownFoes
+//      context (pure defaults/tests) this rank is empty and terrain keys stand as they were.
+//   5. explicit brush keys (GLYPHS .key: E air, 1–7 terrain/hazard)
+//   6. your own enemies' pool paint keys (FOE_GLYPH_POOL) when unclaimed
+//   7. glyph-character brushes (game foes/items whose tile shows their glyph letter)
+// One key still does exactly one thing in a context; whose thing it is depends on the data,
+// and every advertisement is re-derived from this table with that same data.
 // Typing in a field, an open dialog, or a focused select never reaches here (rooms.js
 // keeps its existing guards), and paste-mode H/V flips still win over the pan tool there.
 //
@@ -42,11 +48,12 @@ export const EDITOR_KEYS = { p: 'play', d: 'playdata', g: 'grid', j: 'jumpguide'
 
 // The one action a plain key press performs in Tiles mode. `key` is KeyboardEvent.key as
 // typed (case matters for explicit brush keys and uppercase paint keys).
-export function resolveTilesKey(key, { glyphs = GLYPHS, ownPool = FOE_GLYPH_POOL } = {}) {
+export function resolveTilesKey(key, { glyphs = GLYPHS, ownPool = FOE_GLYPH_POOL, ownFoes = null } = {}) {
   if (!key) return null;
   const lower = key.toLowerCase();
   if (EDITOR_KEYS[lower]) return { action: 'editor', id: EDITOR_KEYS[lower], via: key };
   if (TOOL_FOR_KEY[lower]) return { action: 'tool', id: TOOL_FOR_KEY[lower], via: key };
+  if (ownFoes && new Set(ownFoes).has(key)) return { action: 'brush', id: key, via: key, ch: key, own: true }; // rank 4: your foe, if it exists
   const explicit = Object.entries(glyphs).find(([, g]) => g && g.key && (g.key === key || (g.key.length === 1 && g.key.toLowerCase() === lower)));
   if (explicit) return { action: 'brush', id: explicit[0], via: key, ch: explicit[0] };
   if (ownPool.includes(key)) return { action: 'brush', id: key, via: key, ch: key, own: true };
@@ -57,13 +64,13 @@ export function resolveTilesKey(key, { glyphs = GLYPHS, ownPool = FOE_GLYPH_POOL
 // The key a brush tile may advertise for glyph `ch` (a game glyph char or your own enemy's
 // paint key): its explicit .key if it has one, else the glyph char itself — but only when
 // pressing that key really selects this brush. Null means "show no key on the tile".
-export function advertisedBrushKey(ch, { glyphs = GLYPHS, ownPool = FOE_GLYPH_POOL } = {}) {
+export function advertisedBrushKey(ch, { glyphs = GLYPHS, ownPool = FOE_GLYPH_POOL, ownFoes = null } = {}) {
   const candidates = [];
   const g = glyphs[ch];
   if (g && g.key) candidates.push(g.key);
   candidates.push(ch);
   for (const k of candidates) {
-    const r = resolveTilesKey(k, { glyphs, ownPool });
+    const r = resolveTilesKey(k, { glyphs, ownPool, ownFoes });
     if (r && r.action === 'brush' && r.ch === ch) return k;
   }
   return null;
@@ -71,14 +78,14 @@ export function advertisedBrushKey(ch, { glyphs = GLYPHS, ownPool = FOE_GLYPH_PO
 
 // Every advertised brush key in Tiles mode, as [key, ch] pairs (own enemies included when
 // their paint key is unclaimed). Tests assert the keys are unique: one key, one action.
-export function advertisedBrushKeys({ glyphs = GLYPHS, ownPool = FOE_GLYPH_POOL } = {}) {
+export function advertisedBrushKeys({ glyphs = GLYPHS, ownPool = FOE_GLYPH_POOL, ownFoes = null } = {}) {
   const out = [];
   for (const ch of Object.keys(glyphs)) {
-    const k = advertisedBrushKey(ch, { glyphs, ownPool });
+    const k = advertisedBrushKey(ch, { glyphs, ownPool, ownFoes });
     if (k !== null) out.push([k, ch]);
   }
   for (const ch of ownPool) {
-    const k = advertisedBrushKey(ch, { glyphs, ownPool });
+    const k = advertisedBrushKey(ch, { glyphs, ownPool, ownFoes });
     if (k !== null) out.push([k, ch]);
   }
   return out;
@@ -87,7 +94,7 @@ export function advertisedBrushKeys({ glyphs = GLYPHS, ownPool = FOE_GLYPH_POOL 
 // Honest "how to paint it" words for catalogs and explainers: the press-this-key sentence
 // when the key really selects the brush, otherwise the click-the-tile instruction (never a
 // false "press X").
-export function paintKeyText(ch, name = '') {
-  if (advertisedBrushKey(ch) !== null) return glyphKeyText(ch, name);
+export function paintKeyText(ch, name = '', opts = {}) {
+  if (advertisedBrushKey(ch, opts) !== null) return glyphKeyText(ch, name);
   return name ? `${name} — pick its tile in the Room editor to paint it` : 'pick its tile in the Room editor to paint it';
 }
