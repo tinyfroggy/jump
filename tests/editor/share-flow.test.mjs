@@ -14,7 +14,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { SHARE_BUSY_TEXT, SHARE_STILL_BUSY_TEXT, SHARE_UNCHECKED_TEXT, shareCheck, shareProblems, shareFlow, runShareBusy } from '../../editor/shared/share.js';
+import { SHARE_BUSY_TEXT, SHARE_DOWNLOAD_FAILED_TEXT, SHARE_STILL_BUSY_TEXT, SHARE_UNCHECKED_TEXT, SHARE_UNREADABLE_TEXT, shareCheck, shareProblems, shareFlow, runShareBusy } from '../../editor/shared/share.js';
 import { sizeFit } from '../../editor/shared/foe-core.js';
 import { levelChecklist } from '../../editor/rooms/level-checklist.js';
 
@@ -173,17 +173,57 @@ test('V7-coverage-1/2: shareFlow refuses with the check words, proceeds only whe
   assert.equal(proceeds, 1);
 });
 
-test('V7-coverage-1: shareFlow says so plainly and restores the button when the work cannot be read', async () => {
+test('V8-beginner-1: shareFlow says so plainly and restores the button when the work cannot be read', async () => {
   const btn = fakeButton();
   const said = [];
-  const result = await shareFlow(btn, {
-    getData: async () => { throw new Error('no work file'); },
-    proceed: async () => assert.fail('nothing downloads'),
-    notify: text => said.push(text),
-    fetcher: okFetcher,
-  });
+  // The real server-down failure: reading the saved work is a dynamic module
+  // import, and Chromium names the local address it could not fetch. None of
+  // that jargon may reach the toast (it goes to the console only).
+  const jargon = new Error('Failed to fetch dynamically imported module: http://127.0.0.1:8359/js/works/custom-data.js?t=1797610964554');
+  const logged = [];
+  const realError = console.error;
+  console.error = (...args) => logged.push(args);
+  let result;
+  try {
+    result = await shareFlow(btn, {
+      getData: async () => { throw jargon; },
+      proceed: async () => assert.fail('nothing downloads'),
+      notify: text => said.push(text),
+      fetcher: okFetcher,
+    });
+  } finally { console.error = realError; }
+  assert.ok(logged.flat().includes(jargon), 'the technical error went to the console, not the toast');
   assert.equal(result.shared, false);
-  assert.match(said[0], /Could not read your work, so nothing was downloaded: no work file/);
+  assert.equal(result.error, jargon, 'the technical error is kept for the console/caller');
+  assert.equal(said.length, 1);
+  assert.equal(said[0], SHARE_UNREADABLE_TEXT);
+  assert.match(said[0], /could not reach the game’s helper/);
+  assert.match(said[0], /Nothing was downloaded/);
+  assert.doesNotMatch(said[0], /https?:\/\/|127\.0\.0\.1|module|custom-data|Failed to fetch|\?t=/, 'no URL or module jargon in the toast');
+  assert.equal(btn.disabled, false);
+  assert.equal(btn.innerHTML, 'Share my work');
+});
+
+test('V8-beginner-1: shareFlow keeps technical detail out of the toast when making the file fails too', async () => {
+  const btn = fakeButton();
+  const said = [];
+  const logged = [];
+  const realError = console.error;
+  console.error = (...args) => logged.push(args);
+  let result;
+  try {
+    result = await shareFlow(btn, {
+      getData: async () => EMPTY,
+      proceed: async () => { throw new Error('Failed to fetch dynamically imported module: http://127.0.0.1:8359/js/works/custom-data.js?t=1797610964554'); },
+      notify: text => said.push(text),
+      fetcher: okFetcher,
+    });
+  } finally { console.error = realError; }
+  assert.match(String(logged.flat().map(String)), /Failed to fetch dynamically imported module/, 'the technical error went to the console, not the toast');
+  assert.equal(result.shared, false);
+  assert.equal(said.length, 1);
+  assert.equal(said[0], SHARE_DOWNLOAD_FAILED_TEXT);
+  assert.doesNotMatch(said[0], /https?:\/\/|127\.0\.0\.1|module|custom-data|Failed to fetch|\?t=/, 'no URL or module jargon in the toast');
   assert.equal(btn.disabled, false);
   assert.equal(btn.innerHTML, 'Share my work');
 });

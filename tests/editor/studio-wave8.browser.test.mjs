@@ -10,6 +10,7 @@ import { readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { startServe, gameSandbox } from '../support/serve-kit.mjs';
 import { BOSS_MOVE_IDS } from '../../js/works/bosses/moves.js';
+import { SHARE_UNREADABLE_TEXT } from '../../editor/shared/share.js';
 
 // Finite, load-tolerant limits (the dev-server readiness scanner pins this shape).
 const HTTP_TIMEOUT_MS = 180000; // R-ART-10
@@ -566,4 +567,139 @@ test('V7-coverage-2: home, when the check cannot run share refuses unchecked and
   const after = await shareBtn(page);
   assert.equal(after.disabled, false, 'the button is back after the refusal');
   assert.match(after.text, /Share my work/);
+});
+
+// --- round 8 beginner finding V8-beginner-1 -------------------------------------------------------
+// With the server down, reading the saved work for Share fails (it is a dynamic
+// import of custom-data.js) and the browser's error names the local address.
+// The refusal behaved rightly (nothing downloaded, button back) but showed that
+// raw error in the toast. Aborting the import route is the same failure; the
+// toast must now be plain words with no URL or "module" jargon.
+test('V8-beginner-1: home, when the saved work cannot be read share refuses in plain words and downloads nothing', { skip }, async t => {
+  const s = await studio(t, ['home', '#shareWork'], { seed: SHARE_SEED });
+  const { page } = s;
+  await waitShareBound(page);
+  const downloads = [];
+  page.on('download', d => downloads.push(d.suggestedFilename()));
+  await page.route(/custom-data\.js/, r => r.abort());
+  await page.locator('#shareWork').click();
+  await page.waitForFunction(() => /could not reach/.test(document.querySelector('#toast')?.textContent || ''), null, { timeout: 30000 });
+  const said = await s.toast(page);
+  assert.equal(said, SHARE_UNREADABLE_TEXT);
+  assert.match(said, /could not reach the game’s helper/);
+  assert.match(said, /Nothing was downloaded/);
+  assert.doesNotMatch(said, /https?:\/\/|127\.0\.0\.1|module|custom-data|Failed to fetch/i, `no URL or module jargon in the toast: ${said}`);
+  assert.equal(await page.locator('.share-dlg').count(), 0, 'no download dialog');
+  assert.deepEqual(downloads, [], 'nothing was downloaded');
+  const after = await shareBtn(page);
+  assert.equal(after.disabled, false, 'the button is back after the refusal');
+  assert.match(after.text, /Share my work/);
+});
+
+// --- round 8 content finding V8-CON-1 -------------------------------------------------------------
+// The mini-boss Reward select in Enemies had only a title and an unassociated
+// neighbouring label, so no screen reader or label-based automation could name
+// it. This scan walks every content editor and the reachable Rooms panels and
+// fails on any visible form control without an accessible name (aria-label,
+// aria-labelledby, an associated <label>, or — for buttons — its own text; a
+// title alone does not count, which is exactly how #foeReward slipped through).
+const scanFields = page => page.evaluate(() => {
+  const nameOf = el => {
+    const labelledby = el.getAttribute('aria-labelledby');
+    if (labelledby) {
+      const t = labelledby.split(/\s+/).map(id => document.getElementById(id)?.textContent || '').join(' ').trim();
+      if (t) return t;
+    }
+    const aria = el.getAttribute('aria-label');
+    if (aria && aria.trim()) return aria.trim();
+    if (el.labels && el.labels.length) {
+      const t = [...el.labels].map(l => l.textContent).join(' ').trim();
+      if (t) return t;
+    }
+    if (el.tagName === 'BUTTON') return el.textContent.trim();
+    if (el.tagName === 'INPUT' && ['button', 'submit', 'reset'].includes(el.type)) return el.value.trim();
+    return '';
+  };
+  const visible = el => el.type !== 'hidden' && el.getClientRects().length > 0
+    && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden';
+  const controls = [...document.querySelectorAll('input,select,textarea,button')].filter(visible);
+  return {
+    total: controls.length,
+    bad: controls.filter(el => !nameOf(el)).map(el =>
+      `${el.tagName.toLowerCase()}#${el.id || '?'}${el.type ? ` type=${el.type}` : ''} ${el.outerHTML.slice(0, 110)}`),
+  };
+});
+
+test('V8-CON-1: every field in Enemies, Bosses, Art, Texts, Progress and the Rooms panels has an accessible name', { skip }, async t => {
+  const s = await studio(t, ['enemies', 'text=Seed Mini'], { seed: RICH });
+  const bad = [];
+  const check = async (label, page) => {
+    const r = await scanFields(page);
+    assert.ok(r.total > 0, `${label}: the scan saw form controls (not an empty page)`);
+    for (const b of r.bad) bad.push(`${label}: ${b}`);
+  };
+
+  // Enemies: a mini-boss selected, so the Reward select exists at all.
+  let page = s.page;
+  await pick(page, 'Seed Mini');
+  await page.locator('#foeReward').waitFor();
+  assert.equal(await page.getByRole('combobox', { name: 'Reward', exact: true }).count(), 1, 'the mini-boss Reward select is named “Reward”');
+  await check('enemies (mini-boss)', page);
+  await pick(page, 'Seed Foe');
+  await page.waitForTimeout(500);
+  await check('enemies (plain foe)', page);
+
+  // Bosses: boss and mini-boss forms.
+  page = await s.open('bosses', 'text=Seed Boss');
+  await pick(page, 'Seed Boss');
+  await page.waitForTimeout(600);
+  await check('bosses (boss)', page);
+  await pick(page, 'Seed Mini');
+  await page.waitForTimeout(600);
+  await check('bosses (mini-boss)', page);
+
+  // Art: a drawing selected (RICH's w8_seed is used by three foes, so the
+  // Preview-as select is built).
+  page = await s.open('art', '.ae-drawing[title^="w8_seed"]');
+  await page.locator('.ae-drawing[title^="w8_seed"]').first().click();
+  await page.locator('#animFoe').waitFor();
+  assert.equal(await page.getByRole('combobox', { name: 'Preview as', exact: true }).count(), 1, 'the Preview-as select has a name');
+  await check('art (drawing selected)', page);
+
+  // Texts: a shipped sign selected.
+  page = await s.open('texts', '#list .txtItem');
+  await page.locator('#list .txtItem', { hasText: 'Sign' }).filter({ hasText: 'shipped with the game' }).first().click();
+  await page.waitForTimeout(600);
+  await check('texts (sign selected)', page);
+
+  // Progress: item tick-boxes rendered.
+  page = await s.open('progress', '#worldPick');
+  await page.locator('#items input').first().waitFor();
+  await check('progress', page);
+
+  // Rooms: tiles panel, then the art-layers panel and its Room look fields,
+  // then the new-room dialog. #share is static HTML, so wait for boot's word.
+  page = await s.open('rooms', '#share');
+  await page.waitForFunction(() => /dev server/.test(document.querySelector('#server')?.textContent || ''), null, { timeout: HTTP_TIMEOUT_MS });
+  await page.waitForTimeout(800);
+  await check('rooms (tiles panel)', page);
+  await page.locator('#mArt').click();
+  await page.waitForTimeout(800);
+  await check('rooms (art layers panel)', page);
+  // Borrow a wall: its fit select appears beside the wall select.
+  await page.locator('#look select').first().selectOption({ index: 1 });
+  await page.locator('#look select').nth(1).waitFor();
+  await check('rooms (art layers, borrowed wall)', page);
+  // Own sky colours: the two colour fields appear.
+  await page.locator('#look label', { hasText: 'my own sky colours' }).click();
+  await page.locator('#look input[type=color]').first().waitFor();
+  await check('rooms (art layers, own sky colours)', page);
+  // The new-room dialog's fields.
+  await page.locator('#new').click();
+  await page.locator('#dlg[open]').waitFor();
+  await check('rooms (new room dialog)', page);
+  await page.locator('#dlg button', { hasText: 'Cancel' }).click();
+  await page.waitForTimeout(400);
+
+  assert.deepEqual(bad, [], `form controls without an accessible name:\n${bad.join('\n')}`);
 });

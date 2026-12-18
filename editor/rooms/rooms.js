@@ -3283,7 +3283,7 @@ function renderArt() {
   const okSky = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
   const skyIn = Array.isArray(sc.sky) ? sc.sky : [];
   const sky = [okSky(skyIn[0]) ? skyIn[0] : '#0b0d1e', okSky(skyIn[1]) ? skyIn[1] : '#2a2140'];
-  const col = i => h('input', { type: 'color', value: sky[i], onchange: e => { const v = sky.slice(); v[i] = e.target.value; setLook('sky', v); } });
+  const col = i => h('input', { type: 'color', 'aria-label': i === 0 ? 'Top sky colour' : 'Bottom sky colour', value: sky[i], onchange: e => { const v = sky.slice(); v[i] = e.target.value; setLook('sky', v); } });
   // BGL-5 (wave 4): shipped rooms whose painted wall can be borrowed (B6's backdrop is painted
   // screens, not a wall plate). A likeWall kept from imported/older data stays listed.
   const likeChoices = shippedIds().filter(id => id !== 'B6').sort();
@@ -3300,12 +3300,12 @@ function renderArt() {
       infoTip('The tiles (rock, planks) always stay; this only changes the pictures behind them.')),
     h('div', { class: 'row', title: 'Show another shipped room’s painted back wall here, fitted to this room’s size. It is only a reference: that room’s own painting never changes, and removing this puts your own wall back.' },
       h('label', {}, 'Back wall painting'),
-      h('select', { onchange: e => setLook('likeWall', e.target.value || undefined) },
+      h('select', { 'aria-label': 'Back wall painting', onchange: e => setLook('likeWall', e.target.value || undefined) },
         h('option', { value: '', selected: !sc.likeWall }, 'This room’s own wall'),
         likeChoices.map(id => h('option', { value: id, selected: sc.likeWall === id }, `${id} — ${ROOMS[id] ? ROOMS[id].name : id} wall`)))),
     sc.likeWall ? h('div', { class: 'row', title: 'How the borrowed wall fills this room. Stretch, Cover and Tile keep filling it after a resize; As drawn keeps the wall’s own size.' },
       h('label', {}, 'Wall fit'),
-      h('select', { onchange: e => setLook('likeWallFit', e.target.value) },
+      h('select', { 'aria-label': 'Wall fit', onchange: e => setLook('likeWallFit', e.target.value) },
         [['stretch', 'Stretch to fill the room'], ['cover', 'Cover the room (crop)'], ['tile', 'Tile across the room'], ['once', 'As drawn (native size)']].map(([v, label]) => h('option', { value: v, selected: likeWallFitOf(sc) === v }, label)))) : '',
     sc.likeWall ? h('div', { class: 'hint' }, `Borrowing ${sc.likeWall}’s painted wall. Change or remove it here any time — one undo step (Ctrl+Z) takes it back.`) : '');
   // the list of pictures: tick several to move, delete or duplicate them together (RUX-12);
