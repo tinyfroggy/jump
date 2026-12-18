@@ -99,13 +99,13 @@
         <label class="tog" data-icon="pencil" title="Pixel-perfect: freehand lines stay one pixel thin, with no L-shaped corners"><input type="checkbox" id="perfect" checked>pixel-perfect</label>
         <label class="tog" data-icon="silhouette" title="Silhouette: the shape alone, dark on light. Is it readable? (H)"><input type="checkbox" id="silhouette">silhouette</label>
         <label class="tog" data-icon="frames" title="All frames: flip, shift, outline, clear and Shift+bucket work on every frame"><input type="checkbox" id="allFrames">all frames</label>
-        <span><label class="ic" data-icon="dot" title="Brush size for pencil, eraser and shade ([ and ])" style="min-width:0;color:var(--dim)">brush</label><input type="number" id="brush" min="1" max="16" value="1" title="Brush size in pixels ([ and ])" style="width:48px"></span>
+        <span><label class="ic" data-icon="dot" for="brush" title="Brush size for pencil, eraser and shade ([ and ])" style="min-width:0;color:var(--dim)">brush</label><input type="number" id="brush" min="1" max="16" value="1" title="Brush size in pixels ([ and ])" style="width:48px"></span>
       </div>
       <div class="row adv"><button id="outline" data-icon="outline" title="Ink outline (#171931) round the drawing, outside it. Shift+click: round corners too">Outline</button><button id="flipH" class="ic" data-icon="flipH" title="Flip left-right">Flip left-right</button><button id="flipV" class="ic" data-icon="flipV" title="Flip up-down">Flip up-down</button><button id="clear" class="danger ic" data-icon="clear" title='Clear the frame (with "all frames" ticked, every frame)'>Clear frame</button></div>
       <h2 data-icon="resize" class="adv">Size</h2>
-      <div class="row adv"><label>Width</label><input type="number" id="w" min="1" max="512"></div>
-      <div class="row adv"><label>Height</label><input type="number" id="h" min="1" max="512"></div>
-      <div class="row adv"><select id="anchor"><option value="bottom">keep the feet (bottom)</option><option value="center">keep the centre</option><option value="topleft">keep the top left</option></select><button id="resize" data-icon="resize">Resize</button></div>
+      <div class="row adv"><label for="w">Width</label><input type="number" id="w" min="1" max="512"></div>
+      <div class="row adv"><label for="h">Height</label><input type="number" id="h" min="1" max="512"></div>
+      <div class="row adv"><select id="anchor" aria-label="When resizing, keep"><option value="bottom">keep the feet (bottom)</option><option value="center">keep the centre</option><option value="topleft">keep the top left</option></select><button id="resize" data-icon="resize">Resize</button></div>
       <div class="hint adv" data-fold>For scale: the hero is 12 x 16, a Salvager 14 x 10, a Choir 16 x 18. A tile is 16 x 16 and the screen 480 x 270. Up to 512 x 512.</div>
     </aside>
     <div class="stage" id="stage"><canvas id="view"></canvas>
@@ -114,7 +114,7 @@
     <aside class="right">
       <h2 data-icon="palette">Colours</h2>
       <div class="pal" id="pal"></div>
-      <div class="row"><input type="color" id="col"><span id="colourNameSel" class="hint" aria-live="polite" title="The colour you are painting with, in words (its palette key after the dot)">-</span><button id="addcol" data-icon="plus" title="Add the colour in the box to the palette">Add</button><button id="ramp" class="adv" data-icon="ramp" title="Add a ramp: five shades of the colour in the box, dark to light (shadows lean blue, lights warm)">Ramp</button><button id="b3" class="ic adv" data-icon="sparkle" title="Add the game's colours: ink, milk, gold, fire, ice">Game colours</button><button id="prune" class="ic adv" data-icon="broom" title="Tidy: remove colours no frame uses">Tidy</button></div>
+      <div class="row"><input type="color" id="col" aria-label="Colour you are painting with"><span id="colourNameSel" class="hint" aria-live="polite" title="The colour you are painting with, in words (its palette key after the dot)">-</span><button id="addcol" data-icon="plus" title="Add the colour in the box to the palette">Add</button><button id="ramp" class="adv" data-icon="ramp" title="Add a ramp: five shades of the colour in the box, dark to light (shadows lean blue, lights warm)">Ramp</button><button id="b3" class="ic adv" data-icon="sparkle" title="Add the game's colours: ink, milk, gold, fire, ice">Game colours</button><button id="prune" class="ic adv" data-icon="broom" title="Tidy: remove colours no frame uses">Tidy</button></div>
       <div class="hint adv" data-fold>Click a colour to paint with it; change it with the colour box (it changes every pixel that uses it). Right-click paints transparent. The Shade tool (D) steps a pixel along its ramp: darker, or lighter with right-click.</div>
       <h2 data-icon="film">Frames</h2>
       <div class="frames" id="frames"></div>
@@ -122,8 +122,8 @@
       <h2 data-icon="play">Animation</h2>
       <canvas id="anim" width="256" height="132" title="Your drawing in the game: beside the hero, at the same scale"></canvas>
       <div class="anim-opts">
-        <select id="animState" title="What to play: all frames, or one named run"><option value="all">All frames</option><option value="idle">Idle</option><option value="move">Move</option><option value="windup">Wind-up</option><option value="attack">Attack</option><option value="hurt">Hurt</option></select>
-        <select id="animBg" title="Background"><option value="night">Night</option><option value="sky">Sky</option><option value="works">The Works</option><option value="light">Light</option></select>
+        <select id="animState" title="What to play: all frames, or one named run" aria-label="Animation run to play"><option value="all">All frames</option><option value="idle">Idle</option><option value="move">Move</option><option value="windup">Wind-up</option><option value="attack">Attack</option><option value="hurt">Hurt</option></select>
+        <select id="animBg" title="Background" aria-label="Preview background"><option value="night">Night</option><option value="sky">Sky</option><option value="works">The Works</option><option value="light">Light</option></select>
         <label class="tog" data-icon="hero" title="The hero beside it, at the same scale"><input type="checkbox" id="animHero" checked>hero</label>
         <label class="tog" data-icon="box" title="The enemy's body (what hits and gets hit), for a drawing that is an enemy"><input type="checkbox" id="animBody" checked>body</label>
         <button id="animReplay" title="Replay this run from its first frame. One-shot runs (wind-up, attack, hurt, death) hold their last frame in the game, so the preview holds them too">↻ Replay run</button>
@@ -131,8 +131,8 @@
       </div>
       <div class="hint" id="animNote"></div>
       <div class="tag-box" id="tagBox"></div>
-      <div class="row adv"><label style="min-width:0" title="Frames a second">fps</label><input type="number" id="fps" min="1" max="30" title="Frames a second" style="width:52px">
-        <label style="min-width:0" title="How long the frame shown stays, in milliseconds (empty: as fps says). With frames picked, all of them.">frame ms</label><input type="number" id="dur" min="20" max="5000" step="10" title="This frame's own time in ms; empty = fps" style="width:70px">
+      <div class="row adv"><label style="min-width:0" for="fps" title="Frames a second">fps</label><input type="number" id="fps" min="1" max="30" title="Frames a second" style="width:52px">
+        <label style="min-width:0" for="dur" title="How long the frame shown stays, in milliseconds (empty: as fps says). With frames picked, all of them.">frame ms</label><input type="number" id="dur" min="20" max="5000" step="10" title="This frame's own time in ms; empty = fps" style="width:70px">
         <label class="tog" data-icon="faceLeft" title="Tick if you drew it facing left: the game turns it the right way"><input type="checkbox" id="faces">faces left</label></div>
       <h2 data-icon="sparkle" class="adv">Use it in the game</h2>
       <div id="foe" class="adv"></div>

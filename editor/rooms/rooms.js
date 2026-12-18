@@ -38,7 +38,8 @@ import { normalizeDoor, checkDoor, alongToCell, doorWorldSpan, doorHitRects, dra
 import { createLiveChecks } from './live-checks.js';
 import { createPlayPanel } from './play-inside.js';
 import { markBooted } from '../shared/embed.js'; // Studio presses (#new, #historyBtn) wait for boot (BEG-1)
-import { DEPTH_CHOICES, depthName, glyphKeyText, sideName } from '../shared/words.js'; // plain depth/brush/door words (BEG-6)
+import { DEPTH_CHOICES, depthName, sideName } from '../shared/words.js'; // plain depth/brush/door words (BEG-6)
+import { TOOL_KEYS, resolveTilesKey, advertisedBrushKey } from '../shared/shortcut-table.js'; // single-sourced keys (V2-beginner-3)
 import { confirmAction, promptAction } from '../shared/confirm-dialog.js'; // shared custom dialogs (V2-coverage-4)
 import { rememberRecent } from '../shared/recent.js';
 import { maybeStartTour, startTour } from './tour.js';
@@ -957,7 +958,7 @@ cv.addEventListener('wheel', e => {
   zoomBy(Math.exp(-dy * 0.0012), e.clientX - r.left, e.clientY - r.top);
 }, { passive: false });
 
-const TOOLS = [['pencil', 'Pencil', 'B'], ['select', 'Select', 'S'], ['rect', 'Fill rect', 'R'], ['box', 'Box', 'O'], ['line', 'Line', 'L'], ['fill', 'Bucket', 'F'], ['pick', 'Pick a tile', 'I'], ['pan', 'Move the view', 'H']];
+const TOOLS = TOOL_KEYS; // tool ids, labels and keys: single-sourced in shared/shortcut-table.js
 const TOOL_ICON = { pencil: 'pencil', select: 'copy', rect: 'frect', box: 'box', line: 'line', fill: 'bucket', pick: 'pick', pan: 'pan' };
 function setTool(t) { tool = t; if (t !== 'select') cp.cancelSelectionDrag(); for (const b of document.querySelectorAll('.tool')) b.classList.toggle('on', b.dataset.t === t); }
 function setBrush(ch) {
@@ -1077,16 +1078,22 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape' && doorFirst) { doorSel = -1; doorGhostAdd = null; renderDoors(); draw(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (cp.handleKey(e, k)) return; // Esc, Delete, and H / V flips while pasting
-  const t = TOOLS.find(x => x[2].toLowerCase() === k);
-  if (t) return setTool(t[0]);
-  if (k === 'e') return setBrush('.');
-  const b = Object.entries(GLYPHS).find(([, gg]) => gg.key === e.key);
-  if (b) return setBrush(b[0]);
-  if (k === 'g') { showGrid = !showGrid; $('#grid').checked = showGrid; draw(); }
-  if (k === 'j') { toggleJumpGuides(); return; }
-  if (k === '0') { fit(); draw(); }
-  if (k === '+' || k === '=') zoomBy(1.25);
-  if (k === '-') zoomBy(1 / 1.25);
+  // One resolution for every plain key (shared/shortcut-table.js, V2-beginner-3): tools and
+  // editor toggles before brushes, brushes only claim keys nobody higher owns — so a tile
+  // that says "press r" is never lying, and no key does two things in this context.
+  const resolved = resolveTilesKey(e.key);
+  if (resolved) {
+    if (resolved.action === 'tool') return setTool(resolved.id);
+    if (resolved.action === 'brush') return setBrush(resolved.ch);
+    if (resolved.action === 'editor') {
+      if (resolved.id === 'grid') { showGrid = !showGrid; $('#grid').checked = showGrid; draw(); return; }
+      if (resolved.id === 'jumpguide') return toggleJumpGuides();
+      if (resolved.id === 'fit') { fit(); draw(); return; }
+      if (resolved.id === 'zoomin') return zoomBy(1.25);
+      if (resolved.id === 'zoomout') return zoomBy(1 / 1.25);
+      return; // play (P) and playdata (D) are handled above, before this block
+    }
+  }
 });
 let nudgeT = 0; // a held arrow key is one undo step, committed when the burst ends (RUX-5)
 addEventListener('keyup', e => {
@@ -1132,8 +1139,9 @@ function buildBrushes() {
     groups.push({ id: grp, title, gi: GI[grp], items: list.map(ch => {
       const G = GLYPHS[ch] || {}, f = data.foes[ch];
       const name = f ? f.name : G.name;
-      return { ch, glyph: ch, name, label: f ? f.name : shortBrushLabel(G.name), key: G.key || ch,
-        title: f ? `${f.name} · ${f.base} · ${f.hp} hp · ${glyphKeyText(ch, f.name)}` : `${G.name} · press ${G.key || ch} to paint it` };
+      const advKey = advertisedBrushKey(ch); // honest key only: null when a tool/editor key owns it (V2-beginner-3)
+      return { ch, glyph: ch, name, label: f ? f.name : shortBrushLabel(G.name), key: advKey || '',
+        title: f ? `${f.name} · ${f.base} · ${f.hp} hp${advKey ? ` · press ${advKey} to paint it` : ''}` : `${G.name}${advKey ? ` · press ${advKey} to paint it` : ''}` };
     }),
     emptyHint: grp === 'custom' && !list.length ? () => ['None yet. Draw one in the ', h('a', { href: '../art/' }, 'Art editor'), ' and make it an enemy or boss.'] : null });
   }
@@ -1741,8 +1749,8 @@ function newRoomDialog() {
   const dlg = $('#dlg');
   dlg.className = '';
   let district = 'A';
-  const name = h('input', { value: 'New Room', style: 'width:220px' });
-  const w = h('input', { type: 'number', min: 1, max: 6, value: 1 }), hh = h('input', { type: 'number', min: 1, max: 6, value: 1 });
+  const name = h('input', { value: 'New Room', style: 'width:220px', 'aria-label': 'New room name' });
+  const w = h('input', { type: 'number', min: 1, max: 6, value: 1, 'aria-label': 'Width in screens' }), hh = h('input', { type: 'number', min: 1, max: 6, value: 1, 'aria-label': 'Height in screens' });
   const sizeBoxes = h('div', { class: 'size-boxes' }), sizeText = h('span', {}, '');
   // BGL-5 (wave 4): start with the pictured room's painted back wall borrowed by reference,
   // fitted to the new room — the dialog's promise made true. Untick for a blank wall.
@@ -1910,9 +1918,9 @@ function mapIdFor(name) {
 }
 function newMapDialog() {
   const dlg = $('#dlg');
-  const name = h('input', { value: 'My Map', style: 'width:220px' });
-  const pick = h('select', {}, h('option', { value: 'A' }, 'A · The Intake (cold iron, daylight)'), h('option', { value: 'B' }, 'B · The Vertebrae (furnace, bone)'), h('option', { value: 'C' }, 'C · The Registry (paper, membrane)'));
-  const w = h('input', { type: 'number', min: 1, max: 6, value: 1 }), hh = h('input', { type: 'number', min: 1, max: 6, value: 1 });
+  const name = h('input', { value: 'My Map', style: 'width:220px', 'aria-label': 'Map name' });
+  const pick = h('select', { 'aria-label': 'Start room look' }, h('option', { value: 'A' }, 'A · The Intake (cold iron, daylight)'), h('option', { value: 'B' }, 'B · The Vertebrae (furnace, bone)'), h('option', { value: 'C' }, 'C · The Registry (paper, membrane)'));
+  const w = h('input', { type: 'number', min: 1, max: 6, value: 1, 'aria-label': 'Width in screens' }), hh = h('input', { type: 'number', min: 1, max: 6, value: 1, 'aria-label': 'Height in screens' });
   const go = () => { dlg.close(); createMap({ name: name.value.trim() || 'My Map', district: pick.value, w: Math.max(1, Math.min(6, +w.value | 0)), h: Math.max(1, Math.min(6, +hh.value | 0)) }); };
   dlg.replaceChildren(h('h3', {}, 'New map'),
     h('p', { class: 'hint', style: 'max-width:440px' }, 'A map of your own, apart from the game\'s. It starts as one room: the player wakes there with the sword only. Then add rooms, doors, enemies and items as you like. It shows on the title screen under Your maps.'),
@@ -2127,19 +2135,31 @@ const playPanel = createPlayPanel({
   isDirty: () => dirty,
   saveNow: () => save(true),
   returnFocus: () => { try { $('#play').focus(); } catch { /* gone */ } },
+  // V2-beginner-9: "Play it" ticks only when the game really rendered its first frame in
+  // this room (the game's { jump: 'playing' } signal), never merely because the panel opened.
+  onPlaying: room => { if (room) { markPlayed(room); guideSoon(); } },
 });
 async function playHere() {
   etrack('playtest', { from: $('#from').value, inside: true });
-  if (cur) { markPlayed(cur.id); guideSoon(); }
   await playPanel.open();
 }
-// Shift+P: the old new-tab play-test (the tab opens at once, then waits for the save).
+// Shift+P: the old new-tab play-test (the tab opens at once, then waits for the save). The
+// tab posts the same first-frame signal to its opener (js/main.js), which is what ticks
+// "Play it" for the tab path too — an opened-but-black tab no longer counts as played.
 async function playtestTab() {
   const from = $('#from').value;
+  const room = cur && cur.id;
   etrack('playtest', { from, tab: true });
-  if (cur) { markPlayed(cur.id); guideSoon(); }
   const ok = await openPlay(playPanel.tabUrl(), dirty ? () => save() : null);
-  if (!ok) toast('Fix the problems first (see Checks).');
+  if (!ok) { toast('Fix the problems first (see Checks).'); return; }
+  if (!room) return;
+  const onMsg = e => {
+    if (e.origin !== location.origin || !e.data || e.data.jump !== 'playing' || e.data.room !== room) return;
+    cleanup(); markPlayed(room); guideSoon();
+  };
+  const cleanup = () => { removeEventListener('message', onMsg); clearTimeout(timer); };
+  const timer = setTimeout(cleanup, 90000);
+  addEventListener('message', onMsg);
 }
 async function exportJson() {
   download('jump-editor-data.json', JSON.stringify({ ...(await loadData()), ...mine() }, null, 1));

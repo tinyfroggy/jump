@@ -11,7 +11,8 @@
 import { GLYPHS, BLOCK_BASES } from '../shared/common.js';
 import { paramList } from '../texts/texts-core.js';
 import { GAME_ENEMIES, GAME_BOSS_INFO, GAME_BOSSES, GAME_TRAPS, TRAP_KINDS, GAME_NPCS, GAME_GUNS, GAME_MODULES, GAME_LORE, NEW_ROOM_PIECES, HERO_INFO } from '../shared/game-things.js';
-import { glyphKeyText, floatsText, humanSpriteName } from '../shared/words.js'; // plain words first (BEG-6, V1-studio-2)
+import { floatsText, humanSpriteName } from '../shared/words.js'; // plain words first (BEG-6, V1-studio-2)
+import { paintKeyText } from '../shared/shortcut-table.js'; // honest press-this-key claims (V2-beginner-3)
 import { foeTier, tunedPlacements } from '../shared/foe-core.js';
 
 export const CATEGORIES = [
@@ -118,7 +119,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
   // Enemies: the game's thirteen, then yours.
   for (const [ch, g] of Object.entries(GAME_ENEMIES)) {
     cover(g.sprite);
-    push({ id: `enemy:${ch}`, cat: 'enemies', label: g.name, sub: `${g.hp} health · ${glyphKeyText(ch)}`, blurb: g.blurb, art: art(redrawnAs(g.sprite) || g.sprite, redrawnAs(g.sprite) ? 'mine' : 'game'),
+    push({ id: `enemy:${ch}`, cat: 'enemies', label: g.name, sub: `${g.hp} health · ${paintKeyText(ch)}`, blurb: g.blurb, art: art(redrawnAs(g.sprite) || g.sprite, redrawnAs(g.sprite) ? 'mine' : 'game'),
       stats: [['Health', g.hp], ['Paint key', ch], ['Moves', floatsText(g.air)], ...(size(g.sprite) ? [['Picture size', size(g.sprite)]] : []), ...redrawnStat(g.sprite)],
       usedIn: roomsWithGlyph(M, ch),
       actions: [place(ch, 'it'), act('copy', 'Make my own', 'plus', 'enemies', `copy=${ch}`, g.own
@@ -130,7 +131,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
     if (!f) continue;
     const tier = foeTier(f), boss = tier !== 'enemy', nph = f.fight && f.fight.phases ? f.fight.phases.length : 0;
     const tierWord = tier === 'mini' ? 'mini-boss' : tier;
-    push({ id: `foe:${gl}`, cat: boss ? 'bosses' : 'enemies', mine: true, label: f.name || (boss ? 'Boss' : 'Enemy'), sub: `Yours · ${tierWord} · ${f.hp || '?'} health · ${glyphKeyText(gl)}`,
+    push({ id: `foe:${gl}`, cat: boss ? 'bosses' : 'enemies', mine: true, label: f.name || (boss ? 'Boss' : 'Enemy'), sub: `Yours · ${tierWord} · ${f.hp || '?'} health · ${paintKeyText(gl)}`,
       blurb: `Your ${tierWord}: it moves like a ${f.base || 'crawler'}${tier === 'boss' ? (nph ? `, with a ${nph}-phase fight` : ', with no fight planned yet') : tier === 'mini' ? `, with a health bar${f.reward === 'vessel' ? ' and a heart piece where it falls' : ''}` : ''}${f.fight && tier !== 'boss' ? ' (a fight plan is kept but unused until it is a boss)' : ''}.`,
       art: art(f.sprite && Object.hasOwn(D.sprites, f.sprite) ? f.sprite : null, 'mine'),
       stats: [['Kind', tier === 'mini' ? 'Mini-boss' : tier === 'boss' ? 'Boss' : 'Enemy'], ['Health', f.hp || '?'], ['Painted with key', gl], ['Moves like', f.base || 'crawler'], ...(tunedPlacements(META, gl) ? [['Tuned placements', tunedPlacements(META, gl)]] : []), ...(f.size > 1 ? [['Size', `${f.size}x`]] : []), ...(f.speed && f.speed !== 1 ? [['Speed', `${f.speed}x`]] : []), ...(f.damage > 1 ? [['Damage', f.damage]] : [])],
@@ -167,7 +168,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
   for (const ch of ['^', 'v', '<', '>', '~', '%']) {
     const g = GLYPHS[ch], k = GLYPH_ART[ch];
     cover(k);
-    push({ id: `trap-tile:${ch}`, cat: 'traps', label: g.name, sub: `Hazard tile · ${glyphKeyText(ch)}`, blurb: BLURBS[ch] || '', art: art(has(k) ? k : null),
+    push({ id: `trap-tile:${ch}`, cat: 'traps', label: g.name, sub: `Hazard tile · ${paintKeyText(ch)}`, blurb: BLURBS[ch] || '', art: art(has(k) ? k : null),
       stats: [['Glyph', ch]], usedIn: roomsWithGlyph(M, ch),
       actions: [place(ch, 'it')], words: `${g.name} trap hazard ${ch} spikes slag crumbling` });
   }
@@ -211,7 +212,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
     if (ch === '.') continue;
     const k = GLYPH_ART[ch];
     cover(k);
-    push({ id: `tile:${ch}`, cat: 'blocks', label: g.name, sub: `${g.group === 'hazard' ? 'Hazard' : 'Terrain'} · ${glyphKeyText(g.key || ch)}`, blurb: BLURBS[ch] || '', art: art(has(k) ? k : null),
+    push({ id: `tile:${ch}`, cat: 'blocks', label: g.name, sub: `${g.group === 'hazard' ? 'Hazard' : 'Terrain'} · ${paintKeyText(g.key || ch)}`, blurb: BLURBS[ch] || '', art: art(has(k) ? k : null),
       stats: [['Glyph', ch], ...(g.key ? [['Key', g.key]] : [])], usedIn: roomsWithGlyph(M, ch),
       actions: [place(ch, 'it'), ...(has(k) ? [copyArt(k)] : [])], words: `${g.name} ${g.group} block tile terrain ${ch}` });
   }
@@ -227,7 +228,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
   for (const ch of ['o', 'r', 'S', 'k', 'F', 'i']) {
     const g = GLYPHS[ch], k = GLYPH_ART[ch];
     cover(k);
-    push({ id: `item:${ch}`, cat: 'items', label: g.name, sub: `Item · ${glyphKeyText(ch)}`, blurb: BLURBS[ch], art: art(has(k) ? redrawnAs(k) || k : null, redrawnAs(k) ? 'mine' : 'game'),
+    push({ id: `item:${ch}`, cat: 'items', label: g.name, sub: `Item · ${paintKeyText(ch)}`, blurb: BLURBS[ch], art: art(has(k) ? redrawnAs(k) || k : null, redrawnAs(k) ? 'mine' : 'game'),
       stats: [['Glyph', ch], ...(ch === 'F' ? [['Goes in', 'your own maps']] : []), ...(has(k) ? redrawnStat(k) : [])], usedIn: roomsWithGlyph(M, ch),
       actions: [place(ch, 'it'), ...(has(k) ? [redraw(k)] : []), ...(ch === 'S' || ch === 'i' ? [act('texts', 'Their words', 'text', 'texts', '', 'Every sign and lore plate in the Text editor.')] : [])],
       words: `${g.name} item pickup ${ch}` });
@@ -254,7 +255,7 @@ export function buildCatalog({ data = {}, maps = {}, rooms = {}, game = {} } = {
     const k = GLYPH_ART[ch];
     cover(k);
     const inNew = NEW_ROOM_PIECES.includes(ch);
-    push({ id: `piece:${ch}`, cat: 'pieces', label: g.name, sub: `Room piece · ${glyphKeyText(ch)}${inNew ? '' : ' · game rooms only'}`, blurb: BLURBS[ch] || '', art: art(has(k) ? k : null),
+    push({ id: `piece:${ch}`, cat: 'pieces', label: g.name, sub: `Room piece · ${paintKeyText(ch)}${inNew ? '' : ' · game rooms only'}`, blurb: BLURBS[ch] || '', art: art(has(k) ? k : null),
       stats: [['Glyph', ch], ['In your rooms', inNew ? 'yes' : 'no: it needs links set up by hand']], usedIn: roomsWithGlyph(M, ch),
       actions: [place(ch, 'it')], words: `${g.name} piece special ${ch}` });
   }
