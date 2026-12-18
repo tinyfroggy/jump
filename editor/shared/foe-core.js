@@ -237,6 +237,39 @@ export function syncFoeParams(foeParams, map, glyphs) {
   for (const ch of Object.keys(out)) if (!counts[ch]) { delete out[ch]; changed = true; }
   return { foeParams: out, changed };
 }
+// Positional remap (V2-ROOMS-4/5): rebuild each glyph's tuning list from the placements that
+// survive an edit, position by position — a survivor keeps ITS OWN tuning even when an earlier
+// placement (reading order) was painted/erased/cut, and a new placement starts untuned.
+// This is the identity rule for foeParams: tuning belongs to (glyph, position), never to a
+// reading-order slot. resize (room-resize.js) and every Room-editor commit use it.
+export function remapFoeParams(oldMap, newMap, foeParams) {
+  const out = { ...(foeParams || {}) }, dropped = {};
+  if (!foeParams || typeof foeParams !== 'object' || Array.isArray(foeParams)) return { foeParams: out, dropped };
+  const positions = (map, ch) => { const m = new Map(); let i = 0; (map || []).forEach((row, r) => { for (let c = 0; c < String(row).length; c++) if (row[c] === ch) m.set(`${c},${r}`, i++); }); return m; };
+  for (const ch of Object.keys(foeParams)) {
+    if (ch.length !== 1) continue;
+    const list = Array.isArray(foeParams[ch]) ? foeParams[ch] : [];
+    const before = positions(oldMap, ch), after = positions(newMap, ch);
+    let lost = 0;
+    for (const pos of before.keys()) if (!after.has(pos)) lost++;
+    if (lost) dropped[ch] = lost;
+    if (!after.size) { delete out[ch]; continue; }
+    out[ch] = [...after.keys()].map(pos => { const i = before.get(pos); return i === undefined ? {} : (list[i] ?? {}); });
+  }
+  return { foeParams: out, dropped };
+}
+// The commit-time sync: positional remap from the map as it was to the map as it now is,
+// pruning glyphs that are no longer editor foes. (syncFoeParams above stays for callers that
+// only have the current map — safe there because commit/resize maintain identity upstream.)
+export function syncFoeParamsMapped(oldMap, newMap, foeParams, glyphs) {
+  const { foeParams: remappedKeyed, dropped } = remapFoeParams(oldMap, newMap, foeParams || {});
+  // Remap alone never creates a slot for a newly painted glyph; the list sync fills those with
+  // {} (its first-N trim is a no-op here: remapped lists already match the new placements).
+  const remapped = {};
+  for (const [g, list] of Object.entries(remappedKeyed)) if ((glyphs || []).includes(g) && list.length) remapped[g] = list;
+  const out = syncFoeParams(remapped, newMap, glyphs).foeParams;
+  return { foeParams: out, dropped, changed: JSON.stringify(out) !== JSON.stringify(foeParams || {}) };
+}
 // How many placements of `glyph` across these room metas carry any tuning (Library/enemy chips).
 export function tunedPlacements(meta, glyph) {
   let n = 0;
