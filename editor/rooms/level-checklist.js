@@ -92,7 +92,9 @@ export function levelChecklist({ map = [], doors = 0, doorways = [], wayBack = n
   const groundWords = `${keyOr('#', 'rock')} or ${keyOr('=', 'planks')}`;
   const doorDone = doors > 0, floorDone = standable(map) >= 8;
   const painted = count(map, ch => ch === 'G') > 0;
-  const sealed = bossGatesSealed(carvedLines(map, doorways));
+  // Ticked only when the gate seals as painted (what sharing judges) and with the doors cut in
+  // (what the game's checks judge), so the tick never stands beside either warning.
+  const sealedAsPainted = bossGatesSealed(map), sealed = sealedAsPainted && bossGatesSealed(carvedLines(map, doorways));
   const steps = [
     { id: 'door', label: 'Link it with a door', hint: doorDone && starter ? 'Already fine: when a new room is placed next to another room, a door to it is made for you. Change it any time under Doors.' : !doorDone ? 'No doors yet: this room is unreachable — nobody can get into it. Under Doors: add a door to a room next to this one, or click a wall it shares with a neighbour.' : 'Under Doors: add a door to a room next to this one, or click a wall it shares with a neighbour.', done: doorDone, ...(doorDone && starter ? { auto: true } : {}), fix: { panel: 'doors' } },
     { id: 'floor', label: 'Give it ground to stand on', hint: floorDone && starter ? `Already fine: a new room starts with rock walls and a floor. Paint more ground (${groundWords}) wherever you like.` : `Paint ${groundWords} for the hero to walk and jump on.`, done: floorDone, ...(floorDone && starter ? { auto: true } : {}), fix: { brush: '#' } },
@@ -110,7 +112,7 @@ export function levelChecklist({ map = [], doors = 0, doorways = [], wayBack = n
     // warning here, a sharing gate in share validation and the door audit).
     ...(boss || painted ? [
       { id: 'boss-gates', label: 'Close the arena with Boss gates', hint: painted && !sealed
-        ? (bossGatesSealed(map)
+        ? (sealedAsPainted
           ? 'This gate does not seal once the door is cut: a door clears the rock just inside it. Make the gate as tall as the doorway (as wide, for a floor doorway).'
           : 'This gate does not seal yet — paint rock directly past both ends of it (above and below, or at both ends for a floor doorway) so nobody can jump over it or stand on it.')
         : 'Boss gates (G) across the doorways close while the fight runs. Paint rock directly above and below each gate (or at both ends, for a gate across a floor doorway) so nobody can jump over it.', done: sealed, ...(boss ? {} : { optional: true }), fix: { brush: 'G' } },

@@ -109,6 +109,14 @@ export function matchingDoor(dst, src, srcDoor) {
   return found || (dst.links && dst.links[src.id]) || null;
 }
 
+// A side door's floor can be a tile higher in this room than in the one left behind: the
+// arriving player, kept at the same height, is stood on it instead of left inside it.
+export function standOnDoorFloor(level, p) {
+  if (!level.rectHitsSolid(p.x, p.y, p.w, p.h)) return;
+  const up = Math.floor((p.y + p.h - 0.01) / TILE) * TILE - p.h;
+  if (!level.rectHitsSolid(p.x, up, p.w, p.h)) { p.y = up; p.vy = Math.min(p.vy, 0); }
+}
+
 // Where a player who came through the door from room `from` stands safely: explicit
 // def.entries[from] = [col, row] (the feet cell), else the first floor just inside the opening.
 // `door` is the destination-side door actually crossed (matchingDoor); without it, the links

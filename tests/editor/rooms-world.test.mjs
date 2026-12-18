@@ -22,6 +22,8 @@ import { worldFromGame, finishCheck } from '../../js/works/world/progress.js';
 import { auditRoom } from '../../tools/works/door-rules.mjs';
 import { levelChecklist, gateAcross } from '../../editor/rooms/level-checklist.js';
 import { writePaste, pasteMessage } from '../../editor/rooms/copy-paste-logic.js';
+import { unsealedGateErrors } from '../../editor/shared/share.js';
+import { carvedLines } from '../../js/works/world/door-carve.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const EMPTY = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
@@ -314,7 +316,8 @@ test('rooms-world: the author carves reinforced rock behind a door like plain ro
     const r = s.author();
     assert.ok(r.ok, r.out);
     const { MAPS } = await s.maps();
-    for (const row of [12, 13, 14, 15]) assert.equal(MAPS.A9[row][CW - 2], '.', `row ${row}: the Y behind the door is carved`);
+    for (const row of [12, 13, 14]) assert.equal(MAPS.A9[row][CW - 2], '.', `row ${row}: the Y behind the door is carved`);
+    assert.equal(MAPS.A9[15][CW - 2], 'Y', 'row 15 is the floor: it stays as painted (V5-beginner-1)');
   } finally { s.done(); }
 });
 
@@ -692,4 +695,54 @@ test('rooms-world: the gate hint says which way the rock goes (V5-RM-8)', async 
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(join(ROOT, 'editor/rooms/rooms.js'), 'utf8');
   assert.match(src, /toast\(gateAcross\(c, r, doorsOf\(cur\.id\)\)\s+\? '[^']*rock directly left and right of the gate/);
+});
+
+// --- V5-beginner-1: the floor under a side door is the floor the editor shows ---------------------
+// A9's blank room has its floor on rows 15-16, and the default side door is rows 12-15.
+test('rooms-world: a side door on the floor leaves the floor as painted, and a gate beside it seals (V5-beginner-1)', async () => {
+  const gate = Array.from({ length: 14 }, (_, i) => ({ c: CW - 6, r: i + 1, ch: 'G' }));
+  const s = sandbox({ ...EMPTY, rooms: { A9: A9(gate) }, doors: [['A9', 'A6', {}]] });
+  try {
+    const r = s.author('--strict');
+    assert.ok(r.ok, r.out);
+    assert.doesNotMatch(r.out, /does not seal/);
+    const { MAPS, DOOR_TABLE } = await s.maps();
+    assert.deepEqual([DOOR_TABLE.A9[0].a, DOOR_TABLE.A9[0].b], [12, 15], 'the default door');
+    for (const row of [15, 16]) assert.equal(MAPS.A9[row], blank()[row], `row ${row}: built as the editor shows it`);
+    assert.equal([12, 13, 14].map(row => MAPS.A9[row][CW - 1]).join(''), '...', 'the doorway above the floor is open');
+    assert.deepEqual(auditRoom('A9', [...MAPS.A9], DOOR_TABLE.A9).issues, []);
+  } finally { s.done(); }
+});
+
+test('rooms-world: the Boss gates step is never ticked while a gate warning stands (V5-beginner-1)', async () => {
+  const gateTo = (rows, extra = []) => A9([...Array.from({ length: rows }, (_, i) => ({ c: CW - 6, r: i + 1, ch: 'G' })), ...extra]);
+  const hole = { c: CW - 1, r: 12, ch: '.' }; // painted air at the top of a doorway the shutter fills in
+  const cases = [
+    { name: 'gate to the floor', room: gateTo(14), shutter: false },
+    { name: 'gate one tile short', room: gateTo(13), shutter: false },
+    { name: 'gate beside a shutter door', room: A9([...Array.from({ length: 11 }, (_, i) => ({ c: CW - 1, r: i + 1, ch: 'G' })), hole]), shutter: true },
+  ];
+  for (const { name, room, shutter } of cases) {
+    const data = { ...EMPTY, rooms: { A9: room }, doors: [['A9', 'A6', shutter ? { shutter: true } : {}]] };
+    const s = sandbox(data);
+    try {
+      const r = s.author();
+      assert.ok(r.ok, r.out);
+      const warned = /does not seal/.test(r.out) || unsealedGateErrors(data).length > 0;
+      const step = levelChecklist({ map: room.map, doors: 1, doorways: [{ side: 'R', wall: CW - 1, a: 12, b: 15, deep: true, shutter }], boss: 'clerk' }).find(x => x.id === 'boss-gates');
+      assert.equal(step.done, !warned, name);
+    } finally { s.done(); }
+  }
+});
+
+test('rooms-world: a door high in a thick wall is tunnelled whole, but a short ledge under a door stays (V5-beginner-1)', () => {
+  const door = { side: 'R', wall: CW - 1, a: 5, b: 8, deep: true };
+  const behind = (rows, depth) => rows.flatMap(r => Array.from({ length: depth }, (_, i) => ({ c: CW - 2 - i, r, ch: '#' })));
+  const inner = (map, r) => map[r].slice(CW - 7, CW);
+  const wall = carvedLines(blank(1, 1, behind([4, 5, 6, 7, 8, 9], 3)), [door]);
+  for (const r of [5, 6, 7, 8]) assert.equal(inner(wall, r), '.......', `wall row ${r}`);
+  const ledge = blank(1, 1, behind([8], 3));
+  const out = carvedLines(ledge, [door]);
+  assert.equal(out[8], ledge[8], 'the three-tile ledge is as painted');
+  assert.equal(inner(out, 7), '.......');
 });
