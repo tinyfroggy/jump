@@ -181,7 +181,10 @@ function scheduleDraft() {
     for (const [k, st] of Object.entries(hist.stacks)) {
       if (st && Array.isArray(st.undo) && Array.isArray(st.redo)) stacks[k] = { undo: st.undo.slice(-50), redo: st.redo.slice(-50) };
     }
-    return { savedSnapshot, sections: { sprites: data.sprites, foes: data.foes, blocks: data.blocks, reskins: data.reskins, scenery: data.scenery }, extra: { name, stacks } };
+    // deleteTrash rides along (wave 5, V3-content-3/6): the delete step itself is in the
+    // stacks (its records carry __seq stamps, so adoption rebuilds the global order), and
+    // its block/redraw links must survive the same reload or the Ctrl+Z promise breaks.
+    return { savedSnapshot, sections: { sprites: data.sprites, foes: data.foes, blocks: data.blocks, reskins: data.reskins, scenery: data.scenery }, extra: { name, stacks, deleteTrash } };
   });
 }
 function setDirty(v) {
@@ -1505,10 +1508,14 @@ async function boot() {
   if (adoptedDraft) {
     for (const s of DRAFT_SECTIONS) if (adoptedDraft.sections[s]) data[s] = adoptedDraft.sections[s];
     const dst = adoptedDraft.extra && adoptedDraft.extra.stacks;
-    if (dst && typeof dst === 'object' && !Array.isArray(dst)) {
-      for (const [k, st] of Object.entries(dst)) {
-        if (st && Array.isArray(st.undo) && Array.isArray(st.redo)) hist.stacks[k] = { undo: st.undo, redo: st.redo };
-      }
+    // adoptStacks rebuilds the global step order from the records' __seq stamps, so the
+    // restored history is fully undoable/redoable through stepLatest (V3-content-3) --
+    // assigning stacks directly would leave stepLatest with an empty order and Ctrl+Z
+    // answering "Nothing to undo" while the toast below promises otherwise.
+    if (dst && typeof dst === 'object' && !Array.isArray(dst) && typeof hist.adoptStacks === 'function') hist.adoptStacks(dst);
+    const dtrash = adoptedDraft.extra && adoptedDraft.extra.deleteTrash;
+    if (dtrash && typeof dtrash.name === 'string' && dtrash.blocks && typeof dtrash.blocks === 'object' && dtrash.reskins && typeof dtrash.reskins === 'object') {
+      deleteTrash = { name: dtrash.name, blocks: JSON.parse(JSON.stringify(dtrash.blocks)), reskins: JSON.parse(JSON.stringify(dtrash.reskins)) };
     }
     setDirty(true);
     toast('Restored your unsaved drawing work from before the reload (it was kept only in this browser). Save to keep it in the game; Ctrl+Z still undoes your last steps.', 8000);

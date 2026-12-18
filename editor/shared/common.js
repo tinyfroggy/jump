@@ -353,6 +353,10 @@ export function makeDeleteTrash({ label, restore, canRestore = null, notify = nu
       say(`${labelOf(entry)} deleted. Press Ctrl+Z to bring it back.`, 7000);
     },
     clear() { pending = null; },
+    // Re-stash an entry restored from a reload draft (wave 5, V3-content-6): the delete's
+    // Ctrl+Z promise must survive the reload that adopted the draft, silently -- the draft
+    // toast already told the user their work is back, and canRestore still gates the press.
+    restorePending(entry) { if (entry && typeof entry === 'object') pending = entry; },
     // True when the keypress was a recovery (caller preventDefaults). Restores at most once.
     key(e) {
       if (!pending || !e || !(e.ctrlKey || e.metaKey) || e.shiftKey || String(e.key || '').toLowerCase() !== 'z') return false;

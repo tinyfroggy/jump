@@ -90,6 +90,15 @@ test('V2-5 wiring: Enemies and Bosses stash deletes and bind Ctrl+Z; confirms na
   assert.doesNotMatch(enemiesJs, /if \(!confirm\(`Delete enemy/, 'no native confirm for the unplaced enemy delete');
 });
 
+test('V3-content-3/6: draft adoption rebuilds global order and restores the delete trash', () => {
+  assert.match(artJs, /hist\.adoptStacks/, 'Art draft adoption rebuilds the global order (Ctrl+Z promise kept)');
+  assert.match(artJs, /deleteTrash \} \}/, 'Art draft persists the delete collateral');
+  assert.match(enemiesJs, /trash: foeTrash\.pending/, 'Enemies draft persists its delete trash');
+  assert.match(bossesJs, /trash: bossTrash\.pending/, 'Bosses draft persists its delete trash');
+  assert.match(enemiesJs, /foeTrash\.restorePending/, 'Enemies adoption restores the trash');
+  assert.match(bossesJs, /bossTrash\.restorePending/, 'Bosses adoption restores the trash');
+});
+
 test('V2-6: Art copy-a-sprite picker names sprites in human words, key as subtext', () => {
   assert.match(artJs, /humanSpriteName/, 'the picker uses words.js humanSpriteName');
   assert.match(artJs, /ae-sprite-name' \}, humanSpriteName\(k\)/, 'primary label is the human name');

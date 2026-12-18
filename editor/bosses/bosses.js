@@ -49,7 +49,7 @@ const workFight = () => draft || (foe() && foe().fight) || starterFight();
 const DRAFT_SECTIONS = ['foes'];
 let savedSnapshot = '', draftStore = null;
 function scheduleDraft() {
-  if (draftStore) draftStore.schedule(() => ({ savedSnapshot, sections: { foes: data.foes }, extra: { glyph: selGlyph, fightDraft: draft ? JSON.parse(JSON.stringify(draft)) : null } }));
+  if (draftStore) draftStore.schedule(() => ({ savedSnapshot, sections: { foes: data.foes }, extra: { glyph: selGlyph, fightDraft: draft ? JSON.parse(JSON.stringify(draft)) : null, trash: bossTrash.pending ? JSON.parse(JSON.stringify(bossTrash.pending)) : null } }));
 }
 function markDirty() {
   dirty = true; changeCount++;
@@ -697,6 +697,9 @@ async function boot() {
     if (dg && data.foes[dg]) selGlyph = dg;
     const fd = adoptedDraft.extra && adoptedDraft.extra.fightDraft;
     if (fd && typeof fd === 'object' && Array.isArray(fd.phases)) draft = fd;
+    // Delete trash survives with the draft (V3-content-6), boss or fight plan alike.
+    const dtrash = adoptedDraft.extra && adoptedDraft.extra.trash;
+    if (dtrash && typeof dtrash.glyph === 'string' && (dtrash.kind === 'fight' || dtrash.kind === 'boss')) bossTrash.restorePending(dtrash);
     markDirty();
     toast('Restored your unsaved boss work from before the reload (it was kept only in this browser). Save to keep it in the game.', 8000);
   }

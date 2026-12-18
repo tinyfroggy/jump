@@ -102,7 +102,7 @@ function frameOf(sprite, i) {
 // taken against, cleared by any successful save.
 const DRAFT_SECTIONS = ['foes'];
 let savedSnapshot = '', draftStore = null;
-function scheduleDraft() { if (draftStore) draftStore.schedule(() => ({ savedSnapshot, sections: { foes: data.foes }, extra: { glyph } })); }
+function scheduleDraft() { if (draftStore) draftStore.schedule(() => ({ savedSnapshot, sections: { foes: data.foes }, extra: { glyph, trash: foeTrash.pending ? JSON.parse(JSON.stringify(foeTrash.pending)) : null } })); }
 function setDirty(v) {
   dirty = v; if (v) edits++;
   const el = $('#state'); if (el) el.innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>';
@@ -644,6 +644,11 @@ async function boot() {
     if (adoptedDraft.sections.foes) data.foes = adoptedDraft.sections.foes;
     const dg = adoptedDraft.extra && adoptedDraft.extra.glyph;
     if (!(want && data.foes[want]) && dg && data.foes[dg]) glyph = dg;
+    // The delete trash survives the reload with the draft (V3-content-6): Ctrl+Z still
+    // brings the foe back, so the delete toast's promise stays true. canRestore still
+    // refuses honestly if the key was taken meanwhile.
+    const dtrash = adoptedDraft.extra && adoptedDraft.extra.trash;
+    if (dtrash && typeof dtrash.glyph === 'string' && dtrash.foe && typeof dtrash.foe === 'object') foeTrash.restorePending(dtrash);
     setDirty(true);
     toast('Restored your unsaved enemy work from before the reload (it was kept only in this browser). Save to keep it in the game.', 8000);
   }
