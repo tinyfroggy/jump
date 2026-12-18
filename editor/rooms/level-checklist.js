@@ -27,7 +27,8 @@
 // step: { id, label, hint, done, optional, auto?, fix }   fix: { brush } | { panel } | { play } | { save }
 import { GAME_ENEMIES, bossRoomAdvice } from '../shared/game-things.js';
 import { advertisedBrushKey } from '../shared/shortcut-table.js'; // honest paint keys (V4-BEG-3)
-import { carvedLines, carveDoor, doorLanding, tunnels, CARVE_DEPTH } from '../../js/works/world/door-carve.js'; // judge the room the build makes
+import { carvedLines, doorLanding, buriedDoor, CARVE_DEPTH } from '../../js/works/world/door-carve.js'; // judge the room the build makes
+export { buriedDoor }; // the one buried-door rule lives in door-carve.js (V8-RM-3); re-exported for existing callers
 import { gateComponents } from '../../js/works/world/gate-seal.js'; // the one gate-seal rule (V6-content-2)
 import { doorSpotText } from './door-drag.js'; // plain words for where a door is (V3-coverage-3)
 
@@ -58,20 +59,10 @@ export function bossGatesSealed(map) {
   return blocks.length > 0 && blocks.every(g => g.sealed);
 }
 
-// A door whose whole opening the build keeps as floor (door-carve's floor band fills it
-// when the painted floor rises to the door's top row): the doorway tiles stay rock, so a
-// hero arriving through it lands inside the rock, is stood on top of the floor, and cannot
-// walk back through. The game's checks refuse such a room under --strict (share-rules
-// finds no arrival spot), so the door step must not tick it either (V7-rooms-3). Judged
-// with the same carve the build uses, on the painted tiles: every row of the opening kept
-// as floor, and the doorway tiles themselves still rock after the carve.
-export function buriedDoor(map, door) {
-  if (!door || (door.side !== 'L' && door.side !== 'R')) return false;
-  const rows = (map || []).map(r => [...String(r)]);
-  const g = { at: (c, r) => rows[r]?.[c], set: (c, r, ch) => { if (rows[r]?.[c] !== undefined) rows[r][c] = ch; } };
-  const info = carveDoor(g, door);
-  return info.length > 0 && info.every(x => x.floor) && info.every(x => tunnels(g.at(door.wall, x.ir)));
-}
+// buriedDoor (imported above from door-carve.js): a door whose whole opening the build
+// keeps as floor — the doorway tiles stay rock, the hero lands inside the rock and cannot
+// walk back through, and --strict refuses the room (share-rules finds no arrival spot), so
+// the door step must not tick it either (V7-rooms-3).
 
 // Whether a Boss gate painted at c,r lies across a floor or ceiling doorway, so it closes
 // sideways and needs its rock left and right. Every other gate closes up and down.

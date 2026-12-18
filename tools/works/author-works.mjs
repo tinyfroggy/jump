@@ -248,7 +248,18 @@ if (CHECK || STRICT) {
       // on its way out with it, never running on alone (V7-persistence-5). The runner
       // also watches for this builder vanishing and stops itself (share-rules-run.mjs).
       const out = execFileSync(process.execPath, ['--no-warnings', runner], { input: JSON.stringify({ rooms }), encoding: 'utf8', timeout: SHARE_CHECK_TIMEOUT_MS, maxBuffer: 32 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
-      warnings.push(...JSON.parse(out));
+      // One fault, once (V8-RM-3): checkDoorLandings already reported a buried or
+      // over-a-drop door by name above; the playability child's "no spot/arrival" line
+      // for that same door (room + neighbour) is the same fault, so it is not repeated.
+      // (The child already dedupes its own reach/fairness pair; this covers the third
+      // report, and the shipped side of a new door keeps its single line.)
+      const doorFaults = new Set();
+      for (const w of warnings) { const m = /^(.+?): the door to (\S+) \((?:L|R)\) (?:is covered by the floor|opens over a drop)/.exec(w); if (m) doorFaults.add(`${m[1]}|${m[2]}`); }
+      for (const w of JSON.parse(out)) {
+        const m = /^(.+?): no (?:spot to arrive on|arrival spot) from the door from (\S+)/.exec(w);
+        if (m && doorFaults.has(`${m[1]}|${m[2]}`)) continue;
+        warnings.push(w);
+      }
     } catch (e) {
       const detail = String((e && e.stderr) || (e && e.message) || e).split('\n').map(l => l.trim()).find(l => l && !l.startsWith('(node:') && !/Reparsing|eliminate|trace-warnings|MODULE_TYPELESS/.test(l));
       const clean = (detail || 'could not run').replace(/file:\/\/[^\s)]+/g, '').replace(/ZSR[\w-]*/g, 'the room beyond the door').replace(/\s{2,}/g, ' ').trim().slice(0, 200);
