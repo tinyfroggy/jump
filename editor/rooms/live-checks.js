@@ -261,7 +261,8 @@ export function createLiveChecks(opts = {}) {
 
   canvas.addEventListener('pointerleave', () => { tip.hidden = true; });
   canvas.addEventListener('pointermove', e => {
-    if (held || !opts.toTile || (opts.marksVisible && !opts.marksVisible())) { tip.hidden = true; return; }
+    // No problems: nothing to show, and no rect read (a layout flush) on every mousemove.
+    if (held || !problems.length || !opts.toTile || (opts.marksVisible && !opts.marksVisible())) { tip.hidden = true; return; }
     const r = canvas.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
     const tile = opts.toTile(mx, my);
     const mark = tile && tileMarks(problems, getRoomId()).find(m => m.col === tile[0] && m.row === tile[1]);

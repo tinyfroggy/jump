@@ -5,7 +5,7 @@
 // Art editor; a boss with no fight keeps its borrowed base behaviour in the game.
 import { $, h, toast, download, loadData, serverUp, loadGameSprites, frameCanvas, BEHAVIOURS, EMPTY, autoSaver, makeDeleteTrash } from '../shared/common.js';
 import { bossesSaver, saveBossesEditor, saveFoeEraseFromRooms, adoptSavedFoeSections } from '../shared/save-paths.js';
-import { snapshotOf, createDraftStore } from '../shared/draft.js'; // reload draft (V2-coverage-1)
+import { createDraftStore } from '../shared/draft.js'; // reload draft (V2-coverage-1)
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { GAME_BOSSES, GAME_BOSS_INFO } from '../shared/game-things.js';
@@ -47,9 +47,9 @@ const workFight = () => draft || (foe() && foe().fight) || starterFight();
 // draft kept in this browser only while dirty, adopted only if the saved foes are still
 // exactly what the draft was taken against, cleared by any successful save.
 const DRAFT_SECTIONS = ['foes'];
-let savedSnapshot = '', draftStore = null;
+let draftStore = null; // owns the saved marker (draft.js): advanced only to what a save SENT (V3-PER-1)
 function scheduleDraft() {
-  if (draftStore) draftStore.schedule(() => ({ savedSnapshot, sections: { foes: data.foes }, extra: { glyph: selGlyph, fightDraft: draft ? JSON.parse(JSON.stringify(draft)) : null, trash: bossTrash.pending ? JSON.parse(JSON.stringify(bossTrash.pending)) : null } }));
+  if (draftStore) draftStore.schedule(() => ({ savedSnapshot: draftStore.savedSnapshot, sections: { foes: data.foes }, extra: { glyph: selGlyph, fightDraft: draft ? JSON.parse(JSON.stringify(draft)) : null, trash: bossTrash.pending ? JSON.parse(JSON.stringify(bossTrash.pending)) : null } }));
 }
 function markDirty() {
   dirty = true; changeCount++;
@@ -290,10 +290,11 @@ function confirmDelete() {
         const fresh = await loadData().catch(() => null);
         deleteFoeWithErase(data, gone0, MAPS);
         draft = null;
+        const sentSnapshot = draftStore ? draftStore.beginSave(data) : null;
         const r = fresh && saver ? (await saveFoeEraseFromRooms(saver, fresh, gone0, MAPS)).r : null;
         if (r && r.ok) {
           adoptSavedFoeSections(data, r);
-          savedSnapshot = snapshotOf(data, DRAFT_SECTIONS);
+          if (draftStore) draftStore.markSaved(sentSnapshot);
           if (draftStore) draftStore.clear();
           selGlyph = bossGlyphs()[0] || null; selPhase = 0; previewPhase = 0;
           etrack('delete_boss', { glyph: gone0, erased: where.join(',') });
@@ -645,6 +646,7 @@ async function save(isAuto) {
   commitDraft();
   $('#msg').textContent = isAuto ? 'Auto-saving…' : 'Saving…';
   // Merged boss by boss with what other editors saved since (ART-9).
+  const sentSnapshot = draftStore ? draftStore.beginSave(data) : null; // what this save sends; edits during the flight stay unsaved (V3-PER-1)
   const r = await saveBossesEditor(saver);
   saving = false;
   etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
@@ -654,8 +656,9 @@ async function save(isAuto) {
   showMsg(r, changedDuring ? 'Saved — but changes made while saving are not in yet; they save next.'
     : isAuto ? 'Auto-saved into the game.' : 'Saved into the game. Place the boss by its number in the Room editor.');
   if (r.ok) {
-    savedSnapshot = snapshotOf(data, DRAFT_SECTIONS);
+    if (draftStore) draftStore.markSaved(sentSnapshot);
     if (!changedDuring) { setSaved(); if (draftStore) draftStore.clear(); }
+    else scheduleDraft(); // re-write with the NEW marker, or the during-flight draft can never be adopted (V3-PER-1)
     if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto && !changedDuring) toast('Saved.');
   }
   else $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
@@ -687,10 +690,10 @@ async function boot() {
   [data, GAME] = await Promise.all([loadData(), loadGameSprites().catch(() => ({}))]);
   GAME = GAME || {};
   saver = bossesSaver(() => data);
-  savedSnapshot = snapshotOf(data, DRAFT_SECTIONS);
-  draftStore = createDraftStore('jump-editor:draft:bosses', { onFail: () => toast('Unsaved work could not be kept in this browser (storage full or blocked): with auto-save off, a reload would lose it.', 7000) });
+  draftStore = createDraftStore('jump-editor:draft:bosses', { sections: DRAFT_SECTIONS, onFail: () => toast('Unsaved work could not be kept in this browser (storage full or blocked): with auto-save off, a reload would lose it.', 7000) });
+  draftStore.init(data);
   auto = autoSaver(() => save(true));
-  const adoptedDraft = draftStore.adopt(savedSnapshot);
+  const adoptedDraft = draftStore.adopt();
   if (adoptedDraft) {
     if (adoptedDraft.sections.foes) data.foes = adoptedDraft.sections.foes;
     const dg = adoptedDraft.extra && adoptedDraft.extra.glyph;
