@@ -16,7 +16,7 @@ import { ADDED } from './foes-added.mjs';
 import { stampVessels } from './secrets.mjs';
 import { worldOf, MAIN_WORLD, customRoomIds } from '../../js/works/custom/custom.js';
 import { editorCarves, uncarve, differingRooms } from './shipped-maps.mjs';
-import { buildCustomRooms, customDoors, applyOverrides, checkArt, checkAirBodies, checkGroundBodies, checkFoeSpots, checkHearts, checkClosers } from './custom-apply.mjs';
+import { buildCustomRooms, customDoors, applyOverrides, checkArt, checkAirBodies, checkGroundBodies, checkFoeSpots, checkSigns, checkHearts, checkClosers } from './custom-apply.mjs';
 
 const CHECK = process.argv.includes('--check'); // validate only: do not write the module
 // --strict promotes quality warnings (unsealed gates, boxed foes, over-cap health,
@@ -151,7 +151,7 @@ for (const d of doors) {
     const rowsInfo = carveDoor(g, { side, wall, a, b, shutter: d.shutter, deep: d.deep });
     // Reinforced rock and shutters break or open in the game, so they only warn (LEAD-2).
     if (!d.deep) for (const { ic, ir } of rowsInfo) if (ROCKY.has(g.at(ic, ir))) ('YH'.includes(g.at(ic, ir)) ? warnings : errors).push(`${id}: rock behind door ${side}->${other} at ${ic},${ir}`);
-    if (d.deep) for (const x of rowsInfo) if (x.depth > 6 && !(vert && x.k === b))
+    if (d.deep) for (const x of rowsInfo) if (x.depth > 6 && !x.floor && !(vert && x.k === b))
       warnings.push(`${id}: rock behind door ${side}->${other} at ${x.ic},${x.ir} is ${x.depth} tiles thick; a door tunnels through at most 6`);
     (TABLE[id] || (TABLE[id] = [])).push({ to: other, side, wall, a, b, shutter: d.shutter, deep: d.deep });
   }
@@ -201,6 +201,8 @@ checkAirBodies(R, errors);
 checkGroundBodies(R, errors);
 // Grounded foes in rooms of your own must not be boxed into solid rock (painted into a floor row).
 checkFoeSpots(R, errors, warnings);
+// Signs with no words in rooms of your own (the game leaves them out; V6-beginner-4).
+checkSigns(R, errors, warnings);
 checkHearts(R, TABLE, warnings);
 checkClosers(R, TABLE, warnings);
 // Every non-rock tile on a cell rectangle's outer ring (not shared with another of the room's own

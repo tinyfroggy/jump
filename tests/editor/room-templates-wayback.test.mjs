@@ -10,6 +10,7 @@ import { levelChecklist } from '../../editor/rooms/level-checklist.js';
 import { MAPS } from '../../js/works/room-maps.js';
 import '../support/harness.mjs';
 import { DOOR_TABLE, ROOMS } from '../../js/works/rooms.js';
+import { customRoomIds } from '../../js/works/custom/custom.js';
 
 const CW = 30, CH = 17, SIZES = [1, 2, 3, 4, 5, 6]; // New room offers 1 to 6 screens each way
 
@@ -60,7 +61,11 @@ for (const [kind, sizes] of [['LR', SIZES], ['TB', [1, 2]]]) {
 }
 
 test('way back: no shipped room is flagged', async () => {
-  const ids = Object.keys(MAPS);
+  // Shipped rooms only, as the name says: a beginner's own new room (no doors yet, or a trap
+  // of their own) is theirs to fix in the checklist — it must not red this shipped-room test
+  // (V6-beginner-1 family; the templates above still pin every editor-made shape).
+  const own = new Set(customRoomIds());
+  const ids = Object.keys(MAPS).filter(id => !own.has(id));
   const results = await judge(ids.map(id => ({ map: MAPS[id], doorways: DOOR_TABLE[id], def: { boss: ROOMS[id].boss, cond: ROOMS[id].cond, params: ROOMS[id].params } })));
   assert.deepEqual(ids.filter((_, i) => !results[i].entrances), [], 'every room was judged');
   assert.deepEqual(traps(ids, results), []);

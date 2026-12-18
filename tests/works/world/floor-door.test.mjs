@@ -26,8 +26,22 @@ function join(leftFloor, rightFloor, a = 12) {
 }
 test.after(() => { for (const id of made) { delete ROOMS[id]; delete DOOR_TABLE[id]; delete RECTS[id]; } });
 
+// V6-beginner-2: a floor two or more rows thick inside the opening is just as much the floor as a
+// one-row floor: every row of it survives the carve, for any door size, side and thickness. A
+// floor only a tile thick (levels with the door's bottom row) is the V5-beginner-1 case.
+test('floor door: a thick floor survives any door size and side (V6-beginner-2)', () => {
+  for (const size of [2, 3, 4, 6, 9]) for (const a of [3, 6, 9, 12]) for (const up of [0, 1, 2, 3]) for (const side of ['L', 'R']) {
+    const floor = a + size - 1 - up;
+    if (floor < 2 || floor >= CH || a + size - 1 >= CH) continue; // the door stays inside the room
+    const door = { side, wall: side === 'L' ? 0 : CW - 1, a, b: a + size - 1, shutter: false, deep: true };
+    const built = carvedLines(painted(floor), [door]);
+    for (let r = floor; r < CH; r++) for (let c = 1; c < CW - 1; c++)
+      assert.equal(built[r][c], '#', `${side} door rows ${a}-${a + size - 1}, floor from ${floor}: ${c},${r} kept`);
+  }
+});
+
 test('floor door: walking through lands on the neighbour’s floor, whether it is level, higher or lower', () => {
-  for (const [from, to] of [[15, 15], [16, 15], [15, 16]]) for (const dir of ['right', 'left']) {
+  for (const [from, to] of [[15, 15], [16, 15], [15, 16], [15, 14], [14, 15], [14, 14]]) for (const dir of ['right', 'left']) {
     const ids = dir === 'right' ? join(from, to) : join(to, from);
     const [src, dst] = dir === 'right' ? ids : ids.reverse();
     const tag = `${dir}, floor row ${from} to ${to}`;

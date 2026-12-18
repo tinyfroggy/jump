@@ -57,7 +57,7 @@ export function parseRoom(id) {
     else if (ch === 'u') { const to = (param('u') || {}).to; if (to) ents.push({ type: 'hatch', to, x, bottom }); }
     else if (ch === 'i') { const v = param('i'); if (v !== undefined) ents.push({ type: 'lore', lore: v, x, bottom }); }
     else if (ch === 'F') ents.push({ type: 'goal', x, bottom }); // the finish of a separate map (never in the Works)
-    else if (ch === 'S') { const s = param('S'); const text = s && (s.text || s); if (text) ents.push({ type: 'sign', text, x, bottom }); }
+    else if (ch === 'S') { const s = param('S'); const text = s && (s.text || s); if (text && String(text).trim()) ents.push({ type: 'sign', text, x, bottom }); }
     else if (ch === 'K') ents.push({ type: 'boss', x, y: cy });
   }
   const doors = (DOOR_TABLE[id] || []).map(d => ({ ...d }));

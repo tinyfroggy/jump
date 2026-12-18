@@ -19,6 +19,7 @@ import '../../support/harness.mjs';
 import { room } from '../../../js/works/art/astra/world.js';
 import { richGrid } from '../../../js/works/art/grid.js';
 import { CUSTOM } from '../../../js/works/custom/custom.js';
+import { ROOMS } from '../../../js/works/rooms.js';
 
 const DUST_A = '#bdc9bb70', MARK = '#marker-animate';
 
@@ -100,9 +101,19 @@ test('intake light: plate drawn only in A1-A8 + B1/B2/B3/B4/B5/B7/B8 + C1-C9, af
   // renderer in the drawn game; here the generic room() painter, which is
   // what intakeRooms gates). A synthetic unlit id must still use an A/B/C
   // district letter: bake() looks up districts[f.id[0]] (world.js), so e.g.
-  // 'Z1'/'Z2' throw before rendering anything. 'A9'/'B9' are district-valid
-  // synth ids outside intakeRooms and pin the same extras === 0 promise.
-  for (const id of ['B6', 'A9', 'B9']) {
+  // 'Z1'/'Z2' throw before rendering anything. The synthetic ids are computed
+  // free (no such room in ROOMS, no scenery of its own): A9/B9 are the first
+  // ids the editor hands out, so a beginner's first A/B room — scenery and
+  // all — would otherwise be the "synthetic" room here and its own sky
+  // picture would count as an extra plate (V6-beginner-1).
+  const freeUnlitId = letter => {
+    for (let n = 9; n < 100; n++) {
+      const id = `${letter}${n}`;
+      if (!ROOMS[id] && !(CUSTOM.scenery && CUSTOM.scenery[id])) return id;
+    }
+    throw new Error(`no free unlit ${letter} room id`);
+  };
+  for (const id of ['B6', freeUnlitId('A'), freeUnlitId('B')]) {
     const level = synthLevel(id), scene = room(() => {}), st = scene.bake(frame(id, level)), r = render(scene, st, frame(id, level));
     assert.equal(r.extras.length, 0, `${id}: no intake plate outside the lit rooms`);
     assert.ok(r.draws.some(d => d.img === st.wall), `${id}: wall still drawn`);

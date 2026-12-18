@@ -96,6 +96,34 @@ export function checkFoeSpots(R, errors, warnings = errors) {
   }
 }
 
+// A sign painted with no words (or only spaces) never reaches the game: parseRoom drops a sign
+// whose text is empty, so the editor's drawn sign simply is not there in play (V6-beginner-4).
+// Warn with the fix named, like checkFoeSpots: saving is never refused for it, but --strict
+// (check/share/merge) refuses it, and the room editor's live checks show the warning about a
+// second after the sign is painted. Scoped to rooms the editors author (new rooms and
+// repainted shipped rooms), whose sign texts live in params.S in reading order.
+export function checkSigns(R, errors, warnings = errors) {
+  const ids = [...customRoomIds(), ...Object.keys(isObj(CUSTOM.overrides) ? CUSTOM.overrides : {}).filter(id => R[id] && !customRoomIds().includes(id))];
+  for (const id of ids) {
+    const g = R[id];
+    if (!g) continue;
+    const own = CUSTOM.rooms && CUSTOM.rooms[id];
+    const def = own || (isObj(CUSTOM.overrides) && CUSTOM.overrides[id]) || {};
+    // A repainted shipped room with no params of its own keeps the shipped room's sign texts
+    // (js/works/rooms.js META), so there is nothing to warn about there.
+    if (!own && def.params == null) continue;
+    const texts = isObj(def.params) && Array.isArray(def.params.S) ? def.params.S : [];
+    let n = 0;
+    for (let r = 0; r < g.h; r++) for (let c = 0; c < g.w; c++) {
+      if (g.at(c, r) !== 'S') continue;
+      const entry = texts[n++];
+      const text = entry && typeof entry === 'object' ? entry.text : entry;
+      if (!(typeof text === 'string' && text.trim()))
+        warnings.push(`${id}: the sign at ${c},${r} has no words, so the game leaves it out — type its words in the room's Sign text (or erase the sign)`);
+    }
+  }
+}
+
 function copyMap(id, g, map, errors) {
   if (!Array.isArray(map) || map.length !== g.h || map.some(l => typeof l !== 'string' || l.length !== g.w)) {
     errors.push(`${id}: the map must be ${g.w} x ${g.h} tiles (${g.w / 30} x ${g.h / 17} cells)`);
@@ -261,7 +289,7 @@ export function applyOverrides(R, table, errors, warnings = errors) {
       // one behind a door saved before they counted as rock: warn, never refuse.
       if (!t.deep) for (const { ic, ir } of rowsInfo) if (SOLID_TILE_SET.has(g.at(ic, ir))) ('YH'.includes(g.at(ic, ir)) ? warnings : errors).push(`${id}: rock behind door ${t.side}->${t.to} at ${ic},${ir}`);
       // Rock thicker than the tunnel: a warning (--strict refuses it), like the main pass.
-      if (t.deep) for (const x of rowsInfo) if (x.depth > 6 && !(vert && x.k === t.b))
+      if (t.deep) for (const x of rowsInfo) if (x.depth > 6 && !x.floor && !(vert && x.k === t.b))
         warnings.push(`${id}: rock behind door ${t.side}->${t.to} at ${x.ic},${x.ir} is ${x.depth} tiles thick; a door tunnels through at most 6`);
     }
   }
