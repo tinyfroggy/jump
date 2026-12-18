@@ -183,7 +183,9 @@ function draftPayload() {
   // deleteTrash rides along (wave 5, V3-content-3/6): the delete step itself is in the
   // stacks (its records carry __seq stamps, so adoption rebuilds the global order), and
   // its block/redraw links must survive the same reload or the Ctrl+Z promise breaks.
-  return { savedSnapshot: draftStore.savedSnapshot, sections: { sprites: data.sprites, foes: data.foes, blocks: data.blocks, reskins: data.reskins, scenery: data.scenery }, extra: { name, stacks, deleteTrash } };
+  // What was deleted or renamed here rides along too, or after a reload the save would not
+  // know it: a deleted or renamed drawing would come back from the newest saved data.
+  return { savedSnapshot: draftStore.savedSnapshot, sections: { sprites: data.sprites, foes: data.foes, blocks: data.blocks, reskins: data.reskins, scenery: data.scenery }, extra: { name, stacks, renamed, renamedBlocks, gone: [...gone], deleteTrash } };
 }
 function scheduleDraft() { if (draftStore) draftStore.schedule(draftPayload); }
 function flushDraft() { if (draftStore) draftStore.flush(draftPayload); } // creation is durable NOW (V2-beginner-5)
@@ -1522,6 +1524,9 @@ async function boot() {
   const adoptedDraft = draftStore.adopt();
   if (adoptedDraft) {
     for (const s of DRAFT_SECTIONS) if (adoptedDraft.sections[s]) data[s] = adoptedDraft.sections[s];
+    const x = adoptedDraft.extra || {};
+    for (const k of Array.isArray(x.gone) ? x.gone : []) gone.add(k);
+    Object.assign(renamed, x.renamed); Object.assign(renamedBlocks, x.renamedBlocks);
     const dst = adoptedDraft.extra && adoptedDraft.extra.stacks;
     // adoptStacks rebuilds the global step order from the records' __seq stamps, so the
     // restored history is fully undoable/redoable through stepLatest (V3-content-3) --

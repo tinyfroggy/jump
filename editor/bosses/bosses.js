@@ -12,6 +12,7 @@ import { GAME_BOSSES, GAME_BOSS_INFO } from '../shared/game-things.js';
 import { openView, markBooted } from '../shared/embed.js'; // markBooted: Studio presses (#new) wait for boot (BEG-1)
 import { paintKeyText } from '../shared/shortcut-table.js'; // honest press-this-key claims (V2-beginner-3)
 import { confirmAction } from '../shared/confirm-dialog.js'; // shared custom dialogs (V2-coverage-4)
+import { fillEmptyName } from '../shared/name-box.js'; // every save path settles an empty name (V5-content-4)
 import { BOSS_MOVES, BOSS_MOVE_IDS, BOSS_FIGHT_LIMITS, makeMove, starterFight } from '../../js/works/bosses/moves.js';
 import { sanitizeFight, createFightState, stepFight, fightNow } from '../../js/works/bosses/fight.js';
 import { RoomLevel } from '../../js/chapter/room-level.js';
@@ -37,6 +38,7 @@ let selGlyph = null, draft = null; // draft: the fight being edited, or null (us
 let selPhase = 0, previewPhase = 0, playing = true, dirty = false, saving = false;
 let changeCount = 0; // every markDirty: a save only clears dirty if nothing changed while it flew (PER-9)
 let auto = null, preview = null, dragMove = null, lastNow = '';
+let emptyNameAt = 0; // when an empty name was last filled in: its notice must survive "Saved."
 
 const bossGlyphs = () => Object.keys(data.foes || {}).filter(g => data.foes[g] && foeTier(data.foes[g]) !== 'enemy').sort();
 const foe = () => (selGlyph && data.foes[selGlyph]) || null;
@@ -151,6 +153,7 @@ function renderGameBosses() {
   }));
 }
 function selectBoss(gl) {
+  if (gl !== selGlyph) emptyNameAt = 0;
   commitDraft();
   selGlyph = gl; selPhase = 0; previewPhase = 0;
   location.hash = gl ? `boss=${encodeURIComponent(gl)}` : '';
@@ -162,7 +165,9 @@ function renderSettings() {
   const box = $('#settings'), f = foe();
   if (!f) { box.replaceChildren(h('div', { class: 'hint' }, 'Pick New boss above (or make a boss in the Art editor first).')); return; }
   const touched = () => { markDirty(); renderList(); resetPreview(); };
-  const nm = h('input', { value: f.name || '', style: 'width:118px', 'aria-label': 'Boss name', oninput: () => { if (nm.value.trim()) f.name = nm.value.trim(); refreshClash(); }, onchange: () => { const empty = !nm.value.trim(); f.name = nm.value.trim() || 'Boss'; if (empty) { nm.value = 'Boss'; toast('A name can’t be empty, so this boss is called “Boss” — type a new name.', 4500); } touched(); const clash = foeNameClash(data.foes, f.name, selGlyph); if (clash) toast(`Another of your enemies is already called “${f.name}” (glyph ${clash}) — both will show that name. Rename one of them.`, 6000); } }); // ENT-5: a rename is an edit; V2-coverage-10: an empty name says so; V2-beginner-6: duplicate names warn
+  // oninput keeps exactly what the box says, empty included, so a save while typing never
+  // stores an earlier partial name (V5-content-4); save() fills an empty one in.
+  const nm = h('input', { id: 'bossName', value: f.name || '', style: 'width:118px', 'aria-label': 'Boss name', oninput: () => { emptyNameAt = 0; f.name = nm.value.trim(); markDirty(); renderList(); refreshClash(); }, onchange: () => { const empty = !nm.value.trim(); f.name = nm.value.trim() || 'Boss'; if (empty) { nm.value = 'Boss'; emptyNameAt = Date.now(); toast('A name can’t be empty, so this boss is called “Boss” — type a new name.', 4500); } touched(); const clash = foeNameClash(data.foes, f.name, selGlyph); if (clash) toast(`Another of your enemies is already called “${f.name}” (glyph ${clash}) — both will show that name. Rename one of them.`, 6000); } }); // ENT-5: a rename is an edit; V2-coverage-10: an empty name says so; V2-beginner-6: duplicate names warn
   const clashHint = h('div', { class: 'hint' });
   const refreshClash = () => { const c = foeNameClash(data.foes, f.name, selGlyph); clashHint.textContent = c ? `Another of your enemies is already called “${f.name}” (glyph ${c}) — both will show that name. Rename one of them.` : ''; if (c) clashHint.style.color = 'var(--gold)'; };
   refreshClash();
@@ -654,7 +659,19 @@ function loop(ts) {
 function showMsg(r, okText) {
   $('#msg').replaceChildren(...(r.ok ? [h('span', { class: 'ok' }, okText)] : (r.errors || ['failed']).slice(0, 30).map(e => h('div', { class: 'err' }, e))));
 }
+// Ctrl+S and auto-save run before the name box blurs (V5-content-4): every boss with no
+// name, and the box of the one on show, say "Boss" before anything is sent.
+function settleNames() {
+  let filled = !!foe() && fillEmptyName($('#bossName'), 'Boss');
+  if (filled) foe().name = 'Boss';
+  for (const gl of bossGlyphs()) if (!String(data.foes[gl].name || '').trim()) { data.foes[gl].name = 'Boss'; filled = true; }
+  if (!filled) return;
+  emptyNameAt = Date.now();
+  markDirty(); renderList();
+  toast('A name can’t be empty, so this boss is called “Boss” — type a new name.', 4500);
+}
 async function save(isAuto) {
+  settleNames();
   const dups = duplicateFoeNames(data.foes);
   if (dups.length) toast(`Heads up: ${dups.map(d => `“${d.name}” (glyphs ${d.glyphs.join(', ')})`).join('; ')} share one name — brushes will show that name more than once.`, 7000);
   if (saving) return false;
@@ -677,6 +694,9 @@ async function save(isAuto) {
     if (!changedDuring) { setSaved(); if (draftStore) { draftStore.clear(); draftGlyph = null; } }
     else scheduleDraft(); // re-write with the NEW marker, or the during-flight draft can never be adopted (V3-PER-1)
     if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto && !changedDuring) toast('Saved.');
+    // The empty-name notice must not be replaced by the generic "Saved." (the Save button
+    // blurs the box first, so both land together).
+    if (emptyNameAt && Date.now() - emptyNameAt < 8000) toast('A name can’t be empty, so this boss is called “Boss” — type a new name.', 4500);
   }
   else $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
   renderList();
