@@ -115,3 +115,13 @@ test('V1-PER-2: the server-down local backup merges over the last loaded data, a
   assert.deepEqual(backupData(sections, null), sections, 'no loaded data (server dead at boot): the attempted sections alone are kept, not thrown away');
   assert.deepEqual(backupData(sections, undefined), sections);
 });
+
+test('V5-coverage-5: unchanged save warnings are toasted once, not on every auto-save', async () => {
+  const { freshWarnings } = await import('../../editor/shared/common.js');
+  assert.equal(freshWarnings(['room warning']), 'room warning', 'first time: toast it');
+  assert.equal(freshWarnings(['room warning']), '', 'unchanged: still showing, do not re-toast over the action');
+  assert.equal(freshWarnings(['room warning', 'other warning']), 'room warning\nother warning', 'changed warnings toast again');
+  assert.equal(freshWarnings([]), '', 'a clean save says nothing');
+  assert.equal(freshWarnings(['room warning']), 'room warning', 'after a clean save the same warning is news again');
+  assert.equal(freshWarnings(undefined), '');
+});

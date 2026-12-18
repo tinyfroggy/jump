@@ -136,6 +136,27 @@ for (const e of EDITORS) {
 }
 
 for (const e of EDITORS) {
+  // V5-coverage-5: the duplicate-name Heads up raised by a save must not be replaced by that
+  // save's "Saved." — the warning and the saved confirmation arrive together.
+  test(`V5-coverage-5: ${e.editor}, a duplicate name warned at save is still there with the Saved`, { skip }, async t => {
+    const s = await studio(t, [e.editor, e.ready]);
+    const { page } = s;
+    const other = e.editor === 'enemies' ? 'Seed Boss' : 'Seed Foe';
+    await page.getByText(e.ready.slice(5)).first().click();
+    const name = page.getByRole('textbox', { name: e.label });
+    await name.click();
+    await s.saving(page, async () => {
+      await page.keyboard.press('Control+A');
+      await page.keyboard.type(other);
+      await page.keyboard.press('Control+s');
+    }, d => d.foes?.[e.key]?.name === other);
+    const said = await s.toast(page);
+    assert.match(said, /Saved/, `the save confirms: ${said}`);
+    assert.match(said, /share one name/, `and the duplicate warning survives it: ${said}`);
+  });
+}
+
+for (const e of EDITORS) {
   test(`V5-content-4/5: ${e.editor}, the empty-name notice outlasts a save slower than eight seconds`, { skip }, async t => {
     const s = await studio(t, [e.editor, e.ready]);
     const { page } = s;

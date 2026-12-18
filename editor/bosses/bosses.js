@@ -41,6 +41,7 @@ let changeCount = 0; // every markDirty: a save only clears dirty if nothing cha
 let auto = null, preview = null, dragMove = null, lastNow = '';
 let emptyNameAt = 0; // when an empty name was last filled in: its notice must survive "Saved."
 let settlingName = false; // true while settleNames() marks dirty for the save in hand (V6-content-1)
+let dupToastShown = ''; // V5-coverage-5: the duplicate-name Heads up last toasted, so unchanged duplicates are not re-toasted by every auto-save
 
 const bossGlyphs = () => Object.keys(data.foes || {}).filter(g => data.foes[g] && foeTier(data.foes[g]) !== 'enemy').sort();
 const foe = () => (selGlyph && data.foes[selGlyph]) || null;
@@ -688,7 +689,9 @@ function settleNames() {
 async function save(isAuto) {
   settleNames();
   const dups = duplicateFoeNames(data.foes);
-  if (dups.length) toast(`Heads up: ${dups.map(d => `“${d.name}” (glyphs ${d.glyphs.join(', ')})`).join('; ')} share one name — brushes will show that name more than once.`, 7000);
+  const dupText = dups.length ? `Heads up: ${dups.map(d => `“${d.name}” (glyphs ${d.glyphs.join(', ')})`).join('; ')} share one name — brushes will show that name more than once.` : '';
+  if (!dupText) dupToastShown = '';
+  else if (dupText !== dupToastShown) { toast(dupText, 7000); dupToastShown = dupText; }
   if (saving) return false;
   saving = true;
   const mark = changeCount, startedAt = Date.now();
@@ -708,7 +711,8 @@ async function save(isAuto) {
     if (draftStore) draftStore.markSavedTo(saver.base, sentSnapshot);
     if (!changedDuring) { setSaved(); if (draftStore) { draftStore.clear(); draftGlyph = null; } }
     else scheduleDraft(); // re-write with the NEW marker, or the during-flight draft can never be adopted (V3-PER-1)
-    if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto && !changedDuring) toast('Saved.');
+    // V5-coverage-5: "Saved." must not replace the duplicate-name Heads up this save raised.
+    if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto && !changedDuring) toast(dupText ? `Saved. ${dupText}` : 'Saved.', 7000);
     // The empty-name notice must not be replaced by the generic "Saved." (the Save button
     // blurs the box first, so both land together). Its age counts to when the save started,
     // so a slow reply cannot lose it.
