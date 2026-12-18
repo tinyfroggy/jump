@@ -86,7 +86,11 @@ you made; **Open a shared map** lets you look inside a friend's file and add it 
    boxes in the list) to select several at once, then drag, arrow-nudge, `Delete`, or
    `Ctrl+D` to duplicate them together.
 7. **Save** (or auto-save) puts the room into the game — the same checks run, and any
-   problem is listed under Checks.
+   problem is listed under Checks. Door checks walk the hero through each door the way
+   the game does, so a warning names the real problem: a door that opens over a drop, a
+   door covered by the floor, or spikes or slag right where the hero lands. Each warning
+   says what to paint and where. Warnings that come back from a save are shown in the
+   save message itself, so you can read them before anything else replaces it.
 
 The first visit shows a short tour; **Help › Tour** plays it again. Its bubble sits beside
 what it describes instead of covering it, and it hides itself while a dialog (like the
@@ -167,7 +171,10 @@ new browser tab instead. Your saved game is never touched by a play-test.
   until the kind needs them again.
 - **Characters › Bosses**: phases and moves for a boss's fight. A boss fights in a room
   via **Boss fight in this room** in the Room panel (with a Boss anchor and Boss gates to
-  paint).
+  paint). Paint the boss **past** its gate, on the far side from the door the hero comes
+  in by: the gates shut once the hero and the boss are both past them. A boss painted
+  between the door and its gate gets a plain warning when you save, and Share refuses it
+  until it is moved. The editor will not paint an enemy onto a gate tile.
 
 Each of Art, Hero, Enemies and the Library shows a short welcome card the first time you
 open it; **Got it** dismisses it for good.
