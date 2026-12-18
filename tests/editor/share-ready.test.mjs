@@ -457,3 +457,24 @@ test('share-ready: a sealed heart piece, or a shipped hidden one painted away, w
     } finally { s.done(); }
   }
 });
+
+// A data/maps pair whose generation stamps disagree is "repaired" at every start, which
+// rewrites both files: a contributor who only opened the editors then has changes to send.
+test('share-ready: starting the editors on the committed data and maps changes neither file', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-pair-boot-'));
+  let srv = null;
+  try {
+    for (const d of ['js', 'editor', 'tools']) cpSync(join(ROOT, d), join(dir, d), { recursive: true });
+    cpSync(join(ROOT, 'index.html'), join(dir, 'index.html'));
+    const files = ['js/works/custom-data.js', 'js/works/room-maps.js'];
+    const read = () => files.map(f => readFileSync(join(dir, f), 'utf8'));
+    const before = read();
+    const started = await startServe({ cwd: dir, env: { JUMP_WORK: '' } });
+    srv = started.srv;
+    assert.ok(started.up, 'server starts');
+    assert.deepEqual(read(), before, 'the server left both files as committed');
+  } finally {
+    if (srv) srv.kill();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
