@@ -246,8 +246,10 @@ if (CHECK || STRICT) {
       // The child's cap sits BELOW the dev server's 150 s builder cap (tools/serve.mjs):
       // when the server stops this builder, the simulation child must already be gone or
       // on its way out with it, never running on alone (V7-persistence-5). The runner
-      // also watches for this builder vanishing and stops itself (share-rules-run.mjs).
-      const out = execFileSync(process.execPath, ['--no-warnings', runner], { input: JSON.stringify({ rooms }), encoding: 'utf8', timeout: SHARE_CHECK_TIMEOUT_MS, maxBuffer: 32 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
+      // also watches for this builder vanishing and stops itself (share-rules-run.mjs);
+      // it is handed this pid as argv[2] at spawn, so a builder stopped while the child
+      // is still loading modules cannot strand it watching the reaper's pid (V8-PER-3).
+      const out = execFileSync(process.execPath, ['--no-warnings', runner, String(process.pid)], { input: JSON.stringify({ rooms }), encoding: 'utf8', timeout: SHARE_CHECK_TIMEOUT_MS, maxBuffer: 32 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
       // One fault, once (V8-RM-3): checkDoorLandings already reported a buried or
       // over-a-drop door by name above; the playability child's "no spot/arrival" line
       // for that same door (room + neighbour) is the same fault, so it is not repeated.

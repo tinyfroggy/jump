@@ -6,11 +6,11 @@
 // its parent vanishes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, openSync, closeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { MAPS } from '../../js/works/room-maps.js';
 import { DOOR_TABLE } from '../../js/works/rooms.js';
 
@@ -29,6 +29,65 @@ test('V7-persistence-5: the share-check child cap sits below the dev server buil
   const runner = readFileSync(join(ROOT, 'tools/works/share-rules-run.mjs'), 'utf8');
   assert.match(runner, /process\.ppid !== PARENT_PID/, 'the runner stops itself when its parent vanishes');
   assert.equal(Number(/const CAP_MS = (\d+);/.exec(runner)?.[1]), childCap, 'the runner cap matches the author child cap');
+});
+
+test('V8-PER-3: the runner is handed its parent pid at spawn and arms its watch before the slow import', () => {
+  const author = readFileSync(join(ROOT, 'tools/works/author-works.mjs'), 'utf8');
+  assert.match(author, /'--no-warnings', runner, String\(process\.pid\)/, 'the author hands the child its own pid at spawn (argv), so the child never has to read a ppid that load time may have replaced');
+  const runner = readFileSync(join(ROOT, 'tools/works/share-rules-run.mjs'), 'utf8');
+  assert.match(runner, /process\.argv\[2\]/, 'the runner takes the parent pid from argv');
+  assert.match(runner, /await import\(/, 'the heavy rules module loads by dynamic import, after the watch is armed');
+  const watchAt = runner.indexOf('setInterval(gone');
+  const importAt = runner.indexOf('await import(');
+  assert.ok(watchAt > 0 && importAt > watchAt, 'the vanishing watch is armed before the slow import starts loading');
+});
+
+test('V8-PER-3: a builder killed during the child load window still stops the child promptly', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-share-runner-load-'));
+  const fifo = join(dir, 'stdin.fifo');
+  try { execFileSync('mkfifo', [fifo]); } catch { t.skip('needs mkfifo (POSIX)'); return; }
+  const runner = join(ROOT, 'tools/works/share-rules-run.mjs');
+  // A preload that spins the child for ~8 s before the runner module even starts: the
+  // load window is widened deterministically, on any machine load. The old runner read
+  // its ppid after its imports, so a parent killed inside this window left it watching
+  // the reaper's pid forever (perf probe: still judging 43 s after its ppid changed).
+  const slowPreload = join(dir, 'slow-preload.mjs');
+  writeFileSync(slowPreload, 'const until = Date.now() + 8000;\nwhile (Date.now() < until) {}\n');
+  const pidFile = join(dir, 'runner.pid');
+  const stdoutFile = join(dir, 'runner.out');
+  const wrapper = join(dir, 'wrapper.mjs');
+  writeFileSync(wrapper, `
+import { spawn } from 'node:child_process';
+import { openSync, writeFileSync } from 'node:fs';
+// The child is handed THIS wrapper's pid as argv[2], exactly as the author hands its
+// own. Its stdin is a FIFO the test holds open for writing: the child can neither
+// finish (no input ever arrives) nor crash on EOF (EOF never comes) — the only ways
+// out are the vanishing watch or the 120 s cap.
+const child = spawn(process.execPath, ['--no-warnings', '--import=${pathToFileURL(slowPreload).href}', ${JSON.stringify(runner)}, String(process.pid)], { stdio: [openSync(${JSON.stringify(fifo)}, 'r+'), openSync(${JSON.stringify(stdoutFile)}, 'w'), 'inherit'] });
+writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));
+setInterval(() => {}, 1000);
+`);
+  const parent = spawn(process.execPath, [wrapper], { stdio: 'ignore' });
+  let childPid = null, writeFd = null;
+  t.after(async () => {
+    try { parent.kill('SIGKILL'); } catch { /* already gone */ }
+    if (childPid && alive(childPid)) { try { process.kill(childPid, 'SIGKILL'); } catch { /* already gone */ } }
+    if (writeFd !== null) { try { closeSync(writeFd); } catch { /* already closed */ } }
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const WAIT_MS = 180000;
+  const end = Date.now() + WAIT_MS;
+  while (!existsSync(pidFile) && Date.now() < end) await sleep(100);
+  assert.ok(existsSync(pidFile), 'the wrapper reported the simulation child pid');
+  childPid = Number(readFileSync(pidFile, 'utf8')) || null;
+  assert.ok(childPid && alive(childPid), 'the simulation child is running (still inside its slowed load window)');
+  writeFd = openSync(fifo, 'w'); // hold the child's stdin open for writing: no EOF, no data, ever
+  parent.kill('SIGKILL'); // the builder dies while the child is still loading — the exact orphan window
+  const STOP_WAIT_MS = 90000; // below the child's own 120 s cap, so cap expiry cannot pass for a watched stop
+  const deadline = Date.now() + STOP_WAIT_MS;
+  while (alive(childPid) && Date.now() < deadline) await sleep(200);
+  assert.equal(alive(childPid), false, 'the child stopped itself even though its parent died during its load window (it watched the reaper pid instead of the handed-down builder pid)');
+  assert.equal(readFileSync(stdoutFile, 'utf8').trim(), '', 'the child stopped itself instead of judging rooms nobody asked for');
 });
 
 test('V7-persistence-5: the simulation child stops itself when the builder vanishes', async t => {
