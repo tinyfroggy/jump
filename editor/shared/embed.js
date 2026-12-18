@@ -109,8 +109,8 @@ if (studio) {
   });
 }
 
-// Press-on-ready queue (press-ready.js): queued presses wait for markBooted(), for the target
-// to carry its onclick handler, or for the generous best-effort wait to expire.
+// Press-on-ready queue (press-ready.js): queued presses wait for markBooted() or for the
+// target to carry its onclick handler — however long the boot takes (no expiry click).
 const pressQueue = createPressQueue({
   find: selector => (typeof document === 'undefined' ? null : document.querySelector(selector)),
   onBooted: () => {
