@@ -224,3 +224,27 @@ test('perf: stampGridPlan accepts exact integer grids, refuses overlap/fractiona
   const overlap = screenRects({ layer: 'back', x: 0, y: 0, repeat: 10, repeatY: 10 }, 24, 12, 480, 272, { x: 0, y: 0 });
   assert.equal(stampGridPlan(overlap), null, 'repeat tighter than the picture overlaps: stamps stay');
 });
+
+test('V3-BG-1: clampedPos is idempotent (re-clamping a clamped item never moves its anchor)', () => {
+  const cases = [
+    // The verifier minimal case: repeatY wider than the room, fractional picture height.
+    [{ layer: 'front', x: 0, y: -10, repeatY: 286 }, 19, 480, 272, { scale: 0.5 }],
+    [{ layer: 'front', x: -20, y: 0, repeat: 2000 }, 20, 480, 272, {}],
+    [{ layer: 'front', x: 0, y: 9999, repeatY: 286 }, 20, 480, 272, {}],
+    [{ layer: 'front', x: 5000, y: 5000, repeat: 4096, repeatY: 4096 }, 20, 960, 544, {}],
+    [{ layer: 'back', x: 900, y: -500, repeat: 80 }, 20, 480, 272, {}],
+    [{ layer: 'back', x: -9999, y: 9999 }, 20, 480, 272, {}],
+    [{ layer: 'sky', x: 100, y: 100, fit: 'stretch' }, 480, 480, 272, {}],
+    [{ layer: 'back', x: 100, y: 100, fit: 'tile' }, 20, 480, 272, {}],
+  ];
+  for (const [it, ih, W, H, extra] of cases) {
+    const item = { ...extra, ...it };
+    const once = clampedPos(item, 20, ih, W, H);
+    const twiceInput = { ...item, ...once };
+    const twice = clampedPos(twiceInput, 20, ih, W, H);
+    assert.deepEqual(twice, once, `re-clamp moved the anchor for ${JSON.stringify(item)}: ${JSON.stringify(once)} -> ${JSON.stringify(twice)}`);
+    assert.ok(itemVisibleInRoom(twiceInput, 20, ih, W, H), `clamped item still outside ${W}x${H}: ${JSON.stringify(twiceInput)}`);
+  }
+  // The verifier minimal case lands at y=0 now (was -8.5, then teleporting to 277.5).
+  assert.equal(clampedPos({ layer: 'front', x: 0, y: -10, repeatY: 286, scale: 0.5 }, 20, 19, 480, 272).y, 0);
+});
