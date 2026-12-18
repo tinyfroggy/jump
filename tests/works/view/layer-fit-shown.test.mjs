@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CUSTOM } from '../../../js/works/custom/custom.js';
-import { screenRects, itemShownInGame, itemVisibleInRoom, itemLost, itemShownPx, broughtIn, clampedPos, gameCamFrameRect, placeCaption, seenRect, roomMid, MIN_SHOWN_PX, VIEW_W, VIEW_H } from '../../../js/works/view/layer-fit.js';
+import { screenRects, itemShownInGame, itemVisibleInRoom, itemLost, itemShownPx, broughtIn, clampedPos, gameCamFrameRect, placeCaption, fitCaptionText, seenRect, roomMid, MIN_SHOWN_PX, VIEW_W, VIEW_H } from '../../../js/works/view/layer-fit.js';
 import { checkArt } from '../../../tools/works/custom-apply.mjs';
 import { parseProblem, friendlyMessage, tileMarks, bannerProblems } from '../../../editor/rooms/live-checks-core.js';
 import { resizeImpact } from '../../../editor/rooms/room-resize.js';
@@ -311,7 +311,7 @@ test('V6-backdrops-4: the depth caption sits at its frame\'s bottom right, clear
   const src = readFileSync(new URL('../../../editor/rooms/rooms.js', import.meta.url), 'utf8');
   // Wave 9 (V7-backdrops-1): the placement now goes through placeCaption, which guarantees the
   // box is inside frame ∩ canvas and clear of the hatched caption placed before it.
-  assert.match(src, /caption\(cap, \{ frame: s, baseSize: 11 \* px, pad: 4 \* px, corner: 'br' \}\)/, 'depth caption prefers its frame\'s bottom right');
+  assert.match(src, /caption\(cap, \{ frame: s, baseSize: 11 \* px, pad: 4 \* px, corner: 'br', minSize: 6 \* px \}\)/, 'depth caption prefers its frame\'s bottom right');
   assert.ok(src.includes("caption('hatched = the game sky fills this at every camera'"), 'hatched caption is placed by the same rule, at the bottom line\'s left end');
   assert.ok(!src.includes("g.fillText('on screen at this depth', s.x + 4 * px, s.y + s.h - 6 * px)"), 'the colliding left-aligned bottom placement is gone');
   assert.ok(!src.includes('const capR'), 'the hand-rolled right-align maths is gone');
@@ -339,25 +339,25 @@ function artCaptions({ W, H, stageW, stageH, zoom, view, depth = 0.2 }) {
   const placed = [], out = [];
   const put = (name, text, opts) => {
     const layout = placeCaption(text, { canvas, measure: captionMeasure, occupied: placed, ...opts });
-    out.push({ name, text, frame: opts.frame, pad: opts.pad || 0, layout });
+    out.push({ name, text, frame: opts.frame, pad: opts.pad || 0, baseSize: opts.baseSize, minSize: opts.minSize ?? opts.baseSize / 2, layout });
     if (layout) placed.push(layout);
     return layout;
   };
   if (W > 480 || H > 272) {
     const m = roomMid(W, H);
-    put('middle', 'the screen, camera in the middle', { frame: { x: m.x, y: m.y, w: 480, h: 270 }, baseSize: 12 * px, pad: 4 * px, corner: 'tl' });
+    put('middle', 'the screen, camera in the middle', { frame: { x: m.x, y: m.y, w: 480, h: 270 }, baseSize: 12 * px, pad: 4 * px, corner: 'tl', minSize: 6 * px });
   }
-  put('hatched', 'hatched = the game sky fills this at every camera', { frame: { x: 0, y: 0, w: W, h: H }, baseSize: 11 * px, pad: 6 * px, corner: 'bl' });
+  put('hatched', 'hatched = the game sky fills this at every camera', { frame: { x: 0, y: 0, w: W, h: H }, baseSize: 11 * px, pad: 6 * px, corner: 'bl', minSize: 6 * px });
   const ghostBounds = [
     { x: -40, y: 24, w: 140, h: 90 }, { x: 120, y: 120, w: 70, h: 70 },
     { x: W - 30, y: H - 50, w: 130, h: 90 }, { x: 120, y: 120, w: 70, h: 70 },
     { x: W / 2 - 35, y: -30, w: 70, h: 70 },
   ];
   ghostBounds.forEach((b, i) => put(`ghost${i}`, GHOST_LABELS[i % GHOST_LABELS.length],
-    { frame: canvas, baseSize: 11 * px, pad: 4 * px, at: { x: b.x0 ?? b.x, y: b.y - 4 * px - 11 * px * 1.25 } }));
-  if (depth < 1) put('depth', 'on screen at this depth', { frame: seenRect({ depth }, W, H), baseSize: 11 * px, pad: 4 * px, corner: 'br' });
-  put('cut', '480 x 272', { frame: { x: W * 0.4, y: H * 0.4, w: 120, h: 80 }, baseSize: 12 * px, pad: 3 * px, corner: 'tl' });
-  put('baking', 'painting the room art…', { frame: canvas, baseSize: 14 * px, pad: 8 * px, at: { x: visL + 8 * px, y: visT + 8 * px } });
+    { frame: canvas, baseSize: 11 * px, pad: 4 * px, at: { x: b.x0 ?? b.x, y: b.y - 4 * px - 11 * px * 1.25 }, minSize: 6 * px }));
+  if (depth < 1) put('depth', 'on screen at this depth', { frame: seenRect({ depth }, W, H), baseSize: 11 * px, pad: 4 * px, corner: 'br', minSize: 6 * px });
+  put('cut', '480 x 272', { frame: { x: W * 0.4, y: H * 0.4, w: 120, h: 80 }, baseSize: 12 * px, pad: 3 * px, corner: 'tl', minSize: 6 * px });
+  put('baking', 'painting the room art…', { frame: canvas, baseSize: 14 * px, pad: 8 * px, at: { x: visL + 8 * px, y: visT + 8 * px }, minSize: 7 * px });
   return { canvas, out };
 }
 
@@ -374,10 +374,12 @@ function viewsFor(W, H, stageW, stageH, zoom) {
   };
 }
 
-// Area of `region` not covered by any occupied box (guillotine subtraction, as an oracle):
-// a caption may be omitted only when its frame ∩ canvas holds no free room at all — either
-// the intersection is empty, or captions placed earlier cover it completely.
-function freeArea(region, occupied) {
+// The pieces of `region` not covered by any occupied box (guillotine subtraction, as an
+// oracle): a caption may be omitted only when no free piece can hold its words at the
+// readable minimum size (V8-BG-2) — either the frame ∩ canvas intersection is empty,
+// captions placed earlier cover it completely, or what is left is a sliver too small to
+// read in. (Before wave 10 any positive area counted, and slivers got sub-pixel text.)
+function freePieces(region, occupied) {
   let pieces = [region];
   for (const o of occupied) {
     const next = [];
@@ -392,7 +394,7 @@ function freeArea(region, occupied) {
     }
     pieces = next;
   }
-  return pieces.reduce((sum, p) => sum + p.w * p.h, 0);
+  return pieces.filter(p => p.w > 0 && p.h > 0);
 }
 
 function assertCaptionsHold(caps, canvas, where) {
@@ -402,8 +404,10 @@ function assertCaptionsHold(caps, canvas, where) {
     if (!c.layout) {
       const r = intersectRect(c.frame, canvas);
       const region = { x: r.x + c.pad, y: r.y + c.pad, w: r.w - 2 * c.pad, h: r.h - 2 * c.pad };
-      assert.ok(region.w <= 0 || region.h <= 0 || freeArea(region, occupiedBefore) <= region.w * region.h * 1e-7 + 1e-9,
-        `${where}: ${c.name} omitted though its frame ∩ canvas still has free room`);
+      const roomForIt = region.w > 0 && region.h > 0 &&
+        freePieces(region, occupiedBefore).some(p => fitCaptionText(c.text, p.w, p.h, c.baseSize, captionMeasure, c.minSize));
+      assert.ok(!roomForIt,
+        `${where}: ${c.name} omitted though a free piece of its frame ∩ canvas can hold it at readable size`);
       continue;
     }
     occupiedBefore.push(c.layout);
@@ -411,7 +415,7 @@ function assertCaptionsHold(caps, canvas, where) {
     assert.ok(insideRect(c.layout, c.frame), `${where}: ${c.name} spills out of its frame: ${JSON.stringify({ ...c.layout, text: c.text })}`);
     assert.ok(insideRect(c.layout, canvas), `${where}: ${c.name} spills off the canvas`);
     assert.equal(c.layout.lines.join(' '), c.text, `${where}: ${c.name} changed its words`);
-    assert.ok(c.layout.fontSize > 0, `${where}: ${c.name} has no font size`);
+    assert.ok(c.layout.fontSize >= c.minSize - 1e-9, `${where}: ${c.name} shrunk below readable size (${c.layout.fontSize} < ${c.minSize})`);
   }
   for (let i = 0; i < caps.length; i++) for (let j = i + 1; j < caps.length; j++) {
     const a = caps[i].layout, b = caps[j].layout;
@@ -459,7 +463,7 @@ test('V7-backdrops-1: at the fitted zoom the captions stay readable inside their
   // The Game-camera caption at the same fitted zoom: full size, wrapped inside the frame.
   const fr = gameCamFrameRect(0, 0, view, stageW, stageH);
   const stage = { x: 0, y: 0, w: stageW, h: stageH };
-  const game = placeCaption('the game screen here — move the mouse', { frame: fr, canvas: stage, baseSize: 12, measure: captionMeasure, pad: 8, corner: 'tl' });
+  const game = placeCaption('the game screen here — move the mouse', { frame: fr, canvas: stage, baseSize: 12, measure: captionMeasure, pad: 8, corner: 'tl', minSize: 6 });
   assert.ok(game, 'game-camera caption drawn');
   assert.ok(insideRect(game, fr) && insideRect(game, stage), 'game-camera caption inside frame and canvas');
   assert.equal(game.fontSize, 12, 'game-camera caption at full size');
@@ -475,12 +479,13 @@ test('V7-backdrops-1: the Game-camera caption fits its frame on the canvas at ev
           for (const cam of [{ x: 0, y: 0 }, { x: Math.max(0, W - 480), y: Math.max(0, H - 270) }, { x: Math.max(0, W - 480) / 2, y: Math.max(0, H - 270) / 2 }]) {
             const fr = gameCamFrameRect(cam.x, cam.y, view, stageW, stageH);
             const stage = { x: 0, y: 0, w: stageW, h: stageH };
-            const game = placeCaption('the game screen here — move the mouse', { frame: fr, canvas: stage, baseSize: 12, measure: captionMeasure, pad: 8, corner: 'tl' });
+            const game = placeCaption('the game screen here — move the mouse', { frame: fr, canvas: stage, baseSize: 12, measure: captionMeasure, pad: 8, corner: 'tl', minSize: 6 });
             assert.ok(game, `caption omitted at zoom ${zoom} cam ${cam.x},${cam.y} stage ${stageW}x${stageH}`);
+            assert.ok(game.fontSize >= 6 - 1e-9, `game-camera caption below readable size at zoom ${zoom}: ${game.fontSize}`);
             assert.ok(insideRect(game, fr), `spills past the frame at zoom ${zoom} cam ${cam.x},${cam.y}: ${JSON.stringify(game)} vs ${JSON.stringify(fr)}`);
             assert.ok(insideRect(game, stage), 'spills off the canvas');
-            const baking = placeCaption('painting the room art…', { frame: stage, canvas: stage, baseSize: 14, measure: captionMeasure, pad: 8, at: { x: 8, y: 8 }, occupied: [game] });
-            assert.ok(baking && insideRect(baking, stage) && overlapArea(baking, game) <= 1e-6, 'baking caption clear of the game-camera caption');
+            const baking = placeCaption('painting the room art…', { frame: stage, canvas: stage, baseSize: 14, measure: captionMeasure, pad: 8, at: { x: 8, y: 8 }, minSize: 7, occupied: [game] });
+            assert.ok(baking && baking.fontSize >= 7 - 1e-9 && insideRect(baking, stage) && overlapArea(baking, game) <= 1e-6, 'baking caption clear of the game-camera caption');
             checked++;
           }
         }
@@ -488,4 +493,83 @@ test('V7-backdrops-1: the Game-camera caption fits its frame on the canvas at ev
     }
   }
   assert.ok(checked > 800, `the sweep really ran (${checked} cases)`);
+});
+
+// --- Wave 10 (V8-backdrops-1/2, ported from the auditor's tear C4/C3) --------------------------
+// C4: a ghost label whose preferred spot is covered by the label before it must sit just
+// past that label, not fly to a far canvas corner. C3: a caption whose frame is visible
+// only as a sliver must be omitted, not shrunk to a sub-pixel/readability-losing size.
+
+test('V8-BG-1: a blocked ghost label stays near its preferred spot, below the label in the way', () => {
+  const canvas = { x: 0, y: 0, w: 2880, h: 272 };
+  for (const [occW, occH] of [[100, 20], [300, 40], [900, 80], [150, 60]]) {
+    const occupied = [{ x: 0, y: 0, w: occW, h: occH }];
+    const layout = placeCaption('never on screen', {
+      frame: canvas, canvas, baseSize: 40, measure: captionMeasure, pad: 8, at: { x: 8, y: 8 }, occupied,
+    });
+    assert.ok(layout, `label omitted though the room below the occupied box is free (${occW}x${occH})`);
+    assert.ok(layout.y - 8 <= occH + layout.h + 1,
+      `label flew to y=${layout.y} though free room starts at y=${occH}: ${JSON.stringify(layout)}`);
+    assert.ok(layout.x <= occW, `label flew sideways to x=${layout.x}: ${JSON.stringify(layout)}`);
+    assert.ok(insideRect(layout, canvas) && overlapArea(layout, occupied[0]) <= 1e-6, 'label on canvas and clear');
+    assert.ok(Math.hypot(layout.x - 8, layout.y - 8) < canvas.w / 4, 'label is near its picture, not at a far corner');
+  }
+  // And with no blockage the preferred spot itself is still used exactly.
+  const free = placeCaption('never on screen', { frame: canvas, canvas, baseSize: 40, measure: captionMeasure, pad: 8, at: { x: 8, y: 8 } });
+  assert.equal(free.x, 8); assert.equal(free.y, 8);
+});
+
+test('V8-BG-2: a caption in a sliver of visible frame is omitted instead of shrinking to unreadable', () => {
+  const zoom = 0.27, px = 1 / zoom;
+  // Height sliver (the auditor's C3 minimal case: a 9 stage px strip gave a 0.80px font).
+  for (const stripStage of [8, 9, 12, 20, 40, 60]) {
+    const stripRoom = stripStage / zoom;
+    const layout = placeCaption('the screen, camera in the middle', {
+      frame: { x: 0, y: 0, w: 480, h: 270 }, canvas: { x: 0, y: 270 - stripRoom, w: 4000, h: stripRoom + 200 },
+      baseSize: 12 * px, measure: captionMeasure, pad: 4 * px, corner: 'tl', minSize: 6 * px,
+    });
+    assert.ok(!layout || layout.fontSize * zoom >= 6 - 1e-9,
+      `strip ${stripStage} stage px gave font ${(layout?.fontSize ?? 0) * zoom}px: ${JSON.stringify(layout)}`);
+  }
+  const nine = placeCaption('the screen, camera in the middle', {
+    frame: { x: 0, y: 0, w: 480, h: 270 }, canvas: { x: 0, y: 270 - 9 / zoom, w: 4000, h: 9 / zoom + 200 },
+    baseSize: 12 * px, measure: captionMeasure, pad: 4 * px, corner: 'tl', minSize: 6 * px,
+  });
+  assert.equal(nine, null, 'the 9px sliver caption is omitted, not drawn at 0.8px');
+  // Width sliver, same rule.
+  const narrow = placeCaption('the screen, camera in the middle', {
+    frame: { x: 0, y: 0, w: 480, h: 270 }, canvas: { x: 470, y: 0, w: 9 / zoom + 200, h: 4000 },
+    baseSize: 12 * px, measure: captionMeasure, pad: 4 * px, corner: 'tl', minSize: 6 * px,
+  });
+  assert.ok(!narrow || narrow.fontSize * zoom >= 6 - 1e-9, 'width sliver caption readable or omitted');
+  // fitCaptionText itself: below the minimum it returns null; at/above it keeps the size.
+  assert.equal(fitCaptionText('the screen, camera in the middle', 300, 4, 40, captionMeasure, 20), null);
+  const fits = fitCaptionText('the screen, camera in the middle', 400, 60, 40, captionMeasure, 20);
+  assert.ok(fits && fits.fontSize >= 20, `caption at the readable minimum fits whole: ${JSON.stringify(fits)}`);
+  // A caller that passes no minimum still gets the half-base floor from placeCaption.
+  const floored = placeCaption('the screen, camera in the middle', {
+    frame: { x: 0, y: 0, w: 480, h: 270 }, canvas: { x: 0, y: 270 - 9 / zoom, w: 4000, h: 9 / zoom + 200 },
+    baseSize: 12 * px, measure: captionMeasure, pad: 4 * px, corner: 'tl',
+  });
+  assert.equal(floored, null, 'the default minimum (half the base size) also omits the sliver');
+});
+
+test('V8-TST-2: every art caption call site in rooms.js keeps its frame, anchor and readable minimum', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../../../editor/rooms/rooms.js', import.meta.url), 'utf8');
+  // The sweep above copies these eight call sites; pin each one in the real editor so a
+  // wrong frame/corner/pad/minimum there (e.g. the Game-camera caption framed by the whole
+  // stage) fails here instead of passing silently. Argument order is the editor's own.
+  const pins = [
+    [/caption\('the screen, camera in the middle', \{ frame: \{ x: m\.x, y: m\.y, w: 480, h: 270 \}, baseSize: 12 \* px, pad: 4 \* px, corner: 'tl', minSize: 6 \* px \}\)/, 'middle-screen caption: its 480x270 frame at the room middle'],
+    [/caption\('hatched = the game sky fills this at every camera', \{ frame: \{ x: 0, y: 0, w, h: hh \}, baseSize: 11 \* px, pad: 6 \* px, corner: 'bl', minSize: 6 \* px \}\)/, 'hatched caption: the whole room, bottom left'],
+    [/caption\(label, \{ frame: canvasRect, baseSize: 11 \* px, pad: 4 \* px, at: \{ x: b\.x0, y: b\.y0 - 4 \* px - 11 \* px \* 1\.25 \}, minSize: 6 \* px \}\)/, 'ghost labels: the canvas, above their picture'],
+    [/caption\(cap, \{ frame: s, baseSize: 11 \* px, pad: 4 \* px, corner: 'br', minSize: 6 \* px \}\)/, 'depth caption: its seen-rect, bottom right'],
+    [/caption\(`\$\{b\.w\} x \$\{b\.h\}`, \{ frame: b, baseSize: 12 \* px, pad: 3 \* px, corner: 'tl', minSize: 6 \* px \}\)/, 'cut size: inside the cut box'],
+    [/caption\('painting the room art…', \{ frame: canvasRect, baseSize: 14 \* px, pad: 8 \* px, at: \{ x: visL \+ 8 \* px, y: visT \+ 8 \* px \}, minSize: 7 \* px \}\)/, 'baking caption (whole room): the canvas top-left'],
+    [/placeCaption\('the game screen here — move the mouse', \{ frame: fr, canvas: stageRect, baseSize: 12, measure: cssMeasure, pad: 8, corner: 'tl', minSize: 6 \}\)/, 'Game-camera caption: inside the game frame fr, not the whole stage'],
+    [/placeCaption\('painting the room art…', \{ frame: stageRect, canvas: stageRect, baseSize: 14, measure: cssMeasure, pad: 8, at: \{ x: 8, y: 8 \}, occupied: capLayout \? \[capLayout\] : \[\], minSize: 7 \}\)/, 'baking caption (Game camera): the stage, clear of the caption above'],
+  ];
+  for (const [re, what] of pins) assert.match(src, re, what);
+  assert.equal((src.match(/drawCaption\(g, (?:caption\(|placeCaption\(|capLayout)/g) || []).length, 8, 'exactly the eight pinned caption sites draw captions');
 });

@@ -2793,11 +2793,11 @@ function drawArt(g) {
     const m = roomMid(w, hh);
     g.strokeStyle = '#7fb8e8a0'; g.lineWidth = 2 * px; g.strokeRect(m.x, m.y, 480, 270);
     g.fillStyle = '#7fb8e8';
-    drawCaption(g, caption('the screen, camera in the middle', { frame: { x: m.x, y: m.y, w: 480, h: 270 }, baseSize: 12 * px, pad: 4 * px, corner: 'tl' }));
+    drawCaption(g, caption('the screen, camera in the middle', { frame: { x: m.x, y: m.y, w: 480, h: 270 }, baseSize: 12 * px, pad: 4 * px, corner: 'tl', minSize: 6 * px }));
   }
   if (ga && ga.far) {
     g.fillStyle = '#7fb8e8';
-    drawCaption(g, caption('hatched = the game sky fills this at every camera', { frame: { x: 0, y: 0, w, h: hh }, baseSize: 11 * px, pad: 6 * px, corner: 'bl' }));
+    drawCaption(g, caption('hatched = the game sky fills this at every camera', { frame: { x: 0, y: 0, w, h: hh }, baseSize: 11 * px, pad: 6 * px, corner: 'bl', minSize: 6 * px }));
   }
   g.setLineDash([]);
   // Ghosts: pictures the game never shows (red), or shows only in passing from outside the room.
@@ -2812,7 +2812,7 @@ function drawArt(g) {
     g.strokeStyle = g.fillStyle = lost ? '#ff6b52' : '#f2c46d'; g.lineWidth = 2 * px; g.setLineDash([4 * px, 3 * px]);
     g.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); g.setLineDash([]);
     const label = lost && itemShownPx(it, img.width, img.height, w, hh) > 0 ? 'only a sliver shows' : lost === 'unseen' ? 'never on screen' : lost ? 'outside the room' : 'outside: seen in passing';
-    drawCaption(g, caption(label, { frame: canvasRect, baseSize: 11 * px, pad: 4 * px, at: { x: b.x0, y: b.y0 - 4 * px - 11 * px * 1.25 } }));
+    drawCaption(g, caption(label, { frame: canvasRect, baseSize: 11 * px, pad: 4 * px, at: { x: b.x0, y: b.y0 - 4 * px - 11 * px * 1.25 }, minSize: 6 * px }));
   }
   // Where the screen passes at the selected picture's depth (slower than the room: not the ends).
   // Its caption sits at the frame's bottom right: at that line's left end it
@@ -2824,7 +2824,7 @@ function drawArt(g) {
     g.strokeStyle = g.fillStyle = '#88fffa'; g.lineWidth = px; g.setLineDash([2 * px, 4 * px]);
     g.strokeRect(s.x, s.y, s.w, s.h); g.setLineDash([]);
     const cap = 'on screen at this depth';
-    drawCaption(g, caption(cap, { frame: s, baseSize: 11 * px, pad: 4 * px, corner: 'br' }));
+    drawCaption(g, caption(cap, { frame: s, baseSize: 11 * px, pad: 4 * px, corner: 'br', minSize: 6 * px }));
   }
   for (const idx of selList()) {
     const it = list[idx], img = it && itemImage(it);
@@ -2841,9 +2841,9 @@ function drawArt(g) {
     g.fillStyle = '#7fe8a420'; g.fillRect(b.x, b.y, b.w, b.h);
     g.strokeStyle = '#7fe8a4'; g.lineWidth = 2 * px; g.setLineDash([5 * px, 3 * px]); g.strokeRect(b.x, b.y, b.w, b.h); g.setLineDash([]);
     g.fillStyle = '#7fe8a4';
-    drawCaption(g, caption(`${b.w} x ${b.h}`, { frame: b, baseSize: 12 * px, pad: 3 * px, corner: 'tl' }));
+    drawCaption(g, caption(`${b.w} x ${b.h}`, { frame: b, baseSize: 12 * px, pad: 3 * px, corner: 'tl', minSize: 6 * px }));
   }
-  if (!ga && show('vGame') && baking) { g.fillStyle = '#f2c46d'; drawCaption(g, caption('painting the room art…', { frame: canvasRect, baseSize: 14 * px, pad: 8 * px, at: { x: visL + 8 * px, y: visT + 8 * px } })); }
+  if (!ga && show('vGame') && baking) { g.fillStyle = '#f2c46d'; drawCaption(g, caption('painting the room art…', { frame: canvasRect, baseSize: 14 * px, pad: 8 * px, at: { x: visL + 8 * px, y: visT + 8 * px }, minSize: 7 * px })); }
 }
 
 // BGL-3: the truthful preview. The whole-room view above is for arranging; this shows the
@@ -2899,9 +2899,9 @@ function drawArtGameCam(g) {
   g.fillStyle = '#f2c46d';
   const stageRect = { x: 0, y: 0, w: cv.width / dpr, h: cv.height / dpr };
   const cssMeasure = (t, s) => { g.font = `${s}px monospace`; return g.measureText(t).width; };
-  const capLayout = placeCaption('the game screen here — move the mouse', { frame: fr, canvas: stageRect, baseSize: 12, measure: cssMeasure, pad: 8, corner: 'tl' });
+  const capLayout = placeCaption('the game screen here — move the mouse', { frame: fr, canvas: stageRect, baseSize: 12, measure: cssMeasure, pad: 8, corner: 'tl', minSize: 6 });
   drawCaption(g, capLayout);
-  if (!ga && show('vGame') && baking) drawCaption(g, placeCaption('painting the room art…', { frame: stageRect, canvas: stageRect, baseSize: 14, measure: cssMeasure, pad: 8, at: { x: 8, y: 8 }, occupied: capLayout ? [capLayout] : [] }));
+  if (!ga && show('vGame') && baking) drawCaption(g, placeCaption('painting the room art…', { frame: stageRect, canvas: stageRect, baseSize: 14, measure: cssMeasure, pad: 8, at: { x: 8, y: 8 }, occupied: capLayout ? [capLayout] : [], minSize: 7 }));
   g.restore();
 }
 
