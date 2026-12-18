@@ -5,6 +5,7 @@
 // js/entities/enemy.js) on a little floor, so how it moves here is how it moves in the game.
 import { $, h, toast, loadData, serverUp, loadGameSprites, frameCanvas, EMPTY, autoSaver, makeDeleteTrash } from '../shared/common.js';
 import { enemiesSaver, saveEnemiesEditor, saveCopiedDrawing, saveCopiedFoeAndDrawing, saveFoeEraseFromRooms, adoptSavedFoeSections } from '../shared/save-paths.js';
+import { snapshotOf, createDraftStore } from '../shared/draft.js'; // reload draft (V2-coverage-1)
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { GAME_ENEMIES } from '../shared/game-things.js';
@@ -96,10 +97,17 @@ function frameOf(sprite, i) {
   if (!frameCache.has(key)) frameCache.set(key, frameCanvas(sprite, i));
   return frameCache.get(key);
 }
+// Reload draft (shared/draft.js, the Rooms rules): unsaved foes kept in this browser only
+// while dirty, adopted at boot only if the saved foes are still exactly what the draft was
+// taken against, cleared by any successful save.
+const DRAFT_SECTIONS = ['foes'];
+let savedSnapshot = '', draftStore = null;
+function scheduleDraft() { if (draftStore) draftStore.schedule(() => ({ savedSnapshot, sections: { foes: data.foes }, extra: { glyph } })); }
 function setDirty(v) {
   dirty = v; if (v) edits++;
   const el = $('#state'); if (el) el.innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>';
   if (v && auto) auto.poke();
+  if (v) scheduleDraft();
 }
 function commit(patch) {
   if (!glyph || !data.foes[glyph]) return;
@@ -339,6 +347,8 @@ async function deleteEnemy() {
           const r = fresh && saver ? (await saveFoeEraseFromRooms(saver, fresh, gone0, MAPS)).r : null;
           if (r && r.ok) {
             adoptSavedFoeSections(data, r);
+            savedSnapshot = snapshotOf(data, DRAFT_SECTIONS);
+            if (draftStore) draftStore.clear();
             setDirty(false);
             const next = Object.keys(data.foes).sort()[0] || null;
             glyph = null; select(next);
@@ -568,7 +578,11 @@ async function save(isAuto) {
   const r = await saveEnemiesEditor(saver);
   etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
   showResult(r, isAuto ? 'Auto-saved into the game.' : 'Saved into the game. Place it in rooms with the Room editor.');
-  if (r.ok) { setDirty(edits !== mark); renderList(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto) toast('Saved.'); }
+  if (r.ok) {
+    savedSnapshot = snapshotOf(data, DRAFT_SECTIONS);
+    if (edits === mark && draftStore) draftStore.clear();
+    setDirty(edits !== mark); renderList(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto) toast('Saved.');
+  }
   else { const s = $('#state'); if (s) s.innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>'; }
   return r.ok;
 }
@@ -589,6 +603,8 @@ async function boot() {
   [data, GAME] = await Promise.all([loadData(), loadGameSprites()]);
   GAME = { ...GAME };
   saver = enemiesSaver(() => data);
+  savedSnapshot = snapshotOf(data, DRAFT_SECTIONS);
+  draftStore = createDraftStore('jump-editor:draft:enemies', { onFail: () => toast('Unsaved work could not be kept in this browser (storage full or blocked): with auto-save off, a reload would lose it.', 7000) });
   pvCtx = $('#preview').getContext('2d');
   // Move the preview hero (ENT-12): click the preview to step there, or use ←/→. A shooter,
   // drifter or charger only shows its interesting behaviour against a hero who moves.
@@ -623,6 +639,14 @@ async function boot() {
   const want = wantGlyph();
   const first = want && data.foes[want] ? want : Object.keys(data.foes).sort()[0] || null;
   glyph = first;
+  const adoptedDraft = draftStore.adopt(savedSnapshot);
+  if (adoptedDraft) {
+    if (adoptedDraft.sections.foes) data.foes = adoptedDraft.sections.foes;
+    const dg = adoptedDraft.extra && adoptedDraft.extra.glyph;
+    if (!(want && data.foes[want]) && dg && data.foes[dg]) glyph = dg;
+    setDirty(true);
+    toast('Restored your unsaved enemy work from before the reload (it was kept only in this browser). Save to keep it in the game.', 8000);
+  }
   renderList(); renderSettings(); spawnPreview();
   askedFor(location.hash);
   markBooted(); // #new is bound above: a queued Studio press may land now (BEG-1)

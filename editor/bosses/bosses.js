@@ -5,6 +5,7 @@
 // Art editor; a boss with no fight keeps its borrowed base behaviour in the game.
 import { $, h, toast, download, loadData, serverUp, loadGameSprites, frameCanvas, BEHAVIOURS, EMPTY, autoSaver, makeDeleteTrash } from '../shared/common.js';
 import { bossesSaver, saveBossesEditor, saveFoeEraseFromRooms, adoptSavedFoeSections } from '../shared/save-paths.js';
+import { snapshotOf, createDraftStore } from '../shared/draft.js'; // reload draft (V2-coverage-1)
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { GAME_BOSSES, GAME_BOSS_INFO } from '../shared/game-things.js';
@@ -42,10 +43,19 @@ const foe = () => (selGlyph && data.foes[selGlyph]) || null;
 const airOf = f => !!(f.air ?? AIR_BASES.has(f.base));
 const workFight = () => draft || (foe() && foe().fight) || starterFight();
 
+// Reload draft (shared/draft.js, the Rooms rules): unsaved foes + the uncommitted fight
+// draft kept in this browser only while dirty, adopted only if the saved foes are still
+// exactly what the draft was taken against, cleared by any successful save.
+const DRAFT_SECTIONS = ['foes'];
+let savedSnapshot = '', draftStore = null;
+function scheduleDraft() {
+  if (draftStore) draftStore.schedule(() => ({ savedSnapshot, sections: { foes: data.foes }, extra: { glyph: selGlyph, fightDraft: draft ? JSON.parse(JSON.stringify(draft)) : null } }));
+}
 function markDirty() {
   dirty = true; changeCount++;
   $('#state').innerHTML = '<span style="color:var(--gold)">● unsaved changes</span>';
   if (auto) auto.poke();
+  scheduleDraft();
 }
 function setSaved() {
   dirty = false;
@@ -283,6 +293,8 @@ function confirmDelete() {
         const r = fresh && saver ? (await saveFoeEraseFromRooms(saver, fresh, gone0, MAPS)).r : null;
         if (r && r.ok) {
           adoptSavedFoeSections(data, r);
+          savedSnapshot = snapshotOf(data, DRAFT_SECTIONS);
+          if (draftStore) draftStore.clear();
           selGlyph = bossGlyphs()[0] || null; selPhase = 0; previewPhase = 0;
           etrack('delete_boss', { glyph: gone0, erased: where.join(',') });
           setSaved(); renderList(); renderSettings(); renderPhases(); renderPhasePick(); resetPreview();
@@ -641,7 +653,11 @@ async function save(isAuto) {
   const changedDuring = changeCount !== mark;
   showMsg(r, changedDuring ? 'Saved — but changes made while saving are not in yet; they save next.'
     : isAuto ? 'Auto-saved into the game.' : 'Saved into the game. Place the boss by its number in the Room editor.');
-  if (r.ok) { if (!changedDuring) setSaved(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto && !changedDuring) toast('Saved.'); }
+  if (r.ok) {
+    savedSnapshot = snapshotOf(data, DRAFT_SECTIONS);
+    if (!changedDuring) { setSaved(); if (draftStore) draftStore.clear(); }
+    if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto && !changedDuring) toast('Saved.');
+  }
   else $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
   renderList();
   return r.ok;
@@ -671,7 +687,19 @@ async function boot() {
   [data, GAME] = await Promise.all([loadData(), loadGameSprites().catch(() => ({}))]);
   GAME = GAME || {};
   saver = bossesSaver(() => data);
+  savedSnapshot = snapshotOf(data, DRAFT_SECTIONS);
+  draftStore = createDraftStore('jump-editor:draft:bosses', { onFail: () => toast('Unsaved work could not be kept in this browser (storage full or blocked): with auto-save off, a reload would lose it.', 7000) });
   auto = autoSaver(() => save(true));
+  const adoptedDraft = draftStore.adopt(savedSnapshot);
+  if (adoptedDraft) {
+    if (adoptedDraft.sections.foes) data.foes = adoptedDraft.sections.foes;
+    const dg = adoptedDraft.extra && adoptedDraft.extra.glyph;
+    if (dg && data.foes[dg]) selGlyph = dg;
+    const fd = adoptedDraft.extra && adoptedDraft.extra.fightDraft;
+    if (fd && typeof fd === 'object' && Array.isArray(fd.phases)) draft = fd;
+    markDirty();
+    toast('Restored your unsaved boss work from before the reload (it was kept only in this browser). Save to keep it in the game.', 8000);
+  }
   $('#new').onclick = newBoss;
   $('#save').onclick = () => save(false);
   $('#export').onclick = () => download('jump-editor-data.json', JSON.stringify(data, null, 2));
@@ -707,7 +735,7 @@ async function boot() {
       : '<span style="color:var(--red)">No dev server: start it with npm start, or PORT=8080 node tools/serve.mjs</span>';
   });
   const wantBoss = () => { const w = /boss=([^&]+)/.exec(location.hash); let gl = null; try { gl = w && decodeURIComponent(w[1]); } catch { gl = w && w[1]; } return gl && bossGlyphs().includes(gl) ? gl : null; };
-  selGlyph = wantBoss() || bossGlyphs()[0] || null;
+  selGlyph = wantBoss() || selGlyph || bossGlyphs()[0] || null;
   // The Studio (or a link) asks for another boss: #boss=7.
   addEventListener('hashchange', () => { const gl = wantBoss(); if (gl && gl !== selGlyph) selectBoss(gl); });
   renderList(); renderGameBosses(); renderSettings(); renderPalette(); renderPhases(); renderPhasePick(); resetPreview();

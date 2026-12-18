@@ -3,6 +3,7 @@
 // (your rooms, or shipped rooms you already repainted) through saveSections like the other editors.
 import { $, h, toast, loadData, serverUp, autoSaver, loadGameSprites, EMPTY } from '../shared/common.js';
 import { textsSaver, textsSavePlan } from '../shared/save-paths.js';
+import { snapshotOf, createDraftStore } from '../shared/draft.js'; // reload draft (V2-coverage-1)
 import { startIcons } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { collectTexts, searchTexts, spellHints, assessText, copyRoomOverride, pendingEdits, KIND_LABEL, FONT_SIZE, SIGN_BOX } from './texts-core.js';
@@ -41,10 +42,19 @@ function recollect() {
   if (!entryByKey(selectedKey)) selectedKey = (entries[0] || {}).key || null;
 }
 
+// Reload draft (shared/draft.js, the Rooms rules): pending word edits are NOT in `data`
+// until a save applies them, so the draft carries the edits map itself (+ the selection),
+// keyed to the snapshot of the saved rooms/overrides it was taken against.
+const DRAFT_SECTIONS = ['rooms', 'overrides'];
+let savedSnapshot = '', draftStore = null;
+function scheduleDraft() {
+  if (draftStore) draftStore.schedule(() => ({ savedSnapshot, sections: { rooms: data.rooms, overrides: data.overrides }, extra: { edits: [...edits.entries()], selectedKey } }));
+}
 function setDirty(v) {
   dirty = v;
   $('#state').innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>';
   if (v && auto) auto.poke();
+  if (v) scheduleDraft();
 }
 function showMsg(text, ok = true) {
   $('#msg').replaceChildren(h('span', { class: ok ? 'ok' : 'err' }, text));
@@ -217,8 +227,10 @@ async function save(isAuto = false) {
     $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
     return false;
   }
+  savedSnapshot = snapshotOf(data, DRAFT_SECTIONS);
   edits = pendingEdits(edits, sentEdits);
   setDirty(edits.size > 0);
+  if (!edits.size && draftStore) draftStore.clear();
   recollect();
   if (res.conflictText) toast(res.conflictText, 9000);
   if (edits.size) showMsg('Saved — but words changed while saving are not in yet; they save next. Still here, not lost.');
@@ -241,6 +253,14 @@ try {
 
 data = { ...EMPTY(), ...(await loadData()) };
 saver = textsSaver(() => data);
+savedSnapshot = snapshotOf(data, DRAFT_SECTIONS);
+draftStore = createDraftStore('jump-editor:draft:texts', { onFail: () => toast('Unsaved work could not be kept in this browser (storage full or blocked): with auto-save off, a reload would lose it.', 7000) });
+const adoptedDraft = draftStore.adopt(savedSnapshot);
+if (adoptedDraft) {
+  const pairs = adoptedDraft.extra && Array.isArray(adoptedDraft.extra.edits) ? adoptedDraft.extra.edits : [];
+  edits = new Map(pairs.filter(p => Array.isArray(p) && typeof p[0] === 'string' && p[1] && typeof p[1] === 'object').map(p => [p[0], p[1]]));
+  if (adoptedDraft.extra && typeof adoptedDraft.extra.selectedKey === 'string') selectedKey = adoptedDraft.extra.selectedKey;
+}
 recollect();
 renderList(); renderEditor(); drawPreview();
 
@@ -255,4 +275,5 @@ $('#save').disabled = !up;
 // PER-4/BEG-7: autosave exists even when the server is down at boot — it retries until the
 // server answers (common.js watchServerUp re-enables Save when it comes back).
 auto = autoSaver(() => save(true));
-setDirty(false);
+setDirty(edits.size > 0);
+if (edits.size) toast('Restored your unsaved writing from before the reload (it was kept only in this browser). Save to keep it in the game.', 8000);
