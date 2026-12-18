@@ -215,7 +215,10 @@ test('ART-8: PNG import cancels, refuses impossible counts, reports cut columns 
   const art = srcOf('editor/art/art.js');
   // Wave 2 (ART-11): the count and name are asked in one dialog now, not native prompts, so
   // Cancel resolves null and importPng returns without importing -- same promise, new surface.
-  assert.match(art, /finish\(null\)/, 'Cancel in the PNG dialog imports nothing');
+  // Pinned to the PNG dialog's own site (the "Import a picture" dialog), not any
+  // finish(null) in the file: another dialog also cancels with finish(null).
+  const pngDialog = art.slice(art.indexOf("'Import a picture'"), art.indexOf("'Import a picture'") + 1600);
+  assert.match(pngDialog, /finish\(null\)/, 'Cancel in the PNG dialog imports nothing');
   assert.match(art, /if \(!got\) return;/, 'a cancelled PNG dialog imports nothing');
 });
 

@@ -216,6 +216,30 @@ export function checkArt(R, errors) {
   const reskins = section('reskins', CUSTOM.reskins);
   const foes = section('foes', CUSTOM.foes);
   const sprite = (where, name) => { if (!art[name]) errors.push(`${where}: no drawing called '${name}'`); };
+  // A boss gate (G) that does not seal is a fence a player can jump over or stand on,
+  // in shipped rooms and editor-made rooms alike: refuse it here, at the gate every
+  // editor save and live check runs, with the fix named (the door audit's flush rule,
+  // tools/works/door-audit.mjs; a run inside a longer perpendicular run is that run).
+  {
+    const SEAL = new Set(['#', '%', 'X', 'Y', 'A', 'H']);
+    for (const [id, g] of Object.entries(R)) {
+      const rows = g.lines(), H = rows.length, W = H ? rows[0].length : 0;
+      const at = (c, r) => (c < 0 || r < 0 || c >= W || r >= H ? '#' : rows[r][c]);
+      const unsealed = (c, r) => errors.push(`${id}: a boss gate at ${c},${r} does not seal — paint rock directly past both ends of the gate so nobody can jump over it or stand on it`);
+      for (let c = 0; c < W; c++) for (let r = 0; r < H; r++) {
+        if (rows[r][c] !== 'G' || (r > 0 && rows[r - 1][c] === 'G')) continue;
+        let r1 = r; while (r1 + 1 < H && rows[r1 + 1][c] === 'G') r1++;
+        if (r1 === r && (at(c - 1, r) === 'G' || at(c + 1, r) === 'G')) continue;
+        if (!SEAL.has(at(c, r - 1)) || !SEAL.has(at(c, r1 + 1))) unsealed(c, r);
+      }
+      for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+        if (rows[r][c] !== 'G' || (c > 0 && rows[r][c - 1] === 'G')) continue;
+        let c1 = c; while (c1 + 1 < W && rows[r][c1 + 1] === 'G') c1++;
+        if (c1 === c && (at(c, r - 1) === 'G' || at(c, r + 1) === 'G')) continue;
+        if (!SEAL.has(at(c - 1, r)) || !SEAL.has(at(c1 + 1, r))) unsealed(c, r);
+      }
+    }
+  }
   // Animation tags and frame times (editor/art/, js/works/custom/art-anim.js).
   for (const [name, s] of Object.entries(art)) {
     if (!DRAWING_NAME_RE.test(name)) errors.push(`drawing ${name}: name must be lower-case letters, digits and _ (starting with a letter, at most 32 characters)`);

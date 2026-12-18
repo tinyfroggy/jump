@@ -59,14 +59,94 @@ export function bossGatesSealed(map) {
   return gates > 0;
 }
 
-export function levelChecklist({ map = [], doors = 0, boss = null, played = false, saved = false, foeGlyphs = [], starter = false } = {}) {
+// A pocket with no way back out, judged on the painted grid: standable cells
+// (ground with air above) you can reach by entering at a door opening, from which
+// no door opening can be reached again — climbing at most 4 tiles and crossing at
+// most 6 between footholds (the comfortable double jump), dropping any distance,
+// and jumping out through an opening at most 5 tiles above your foothold. Door
+// openings are passed in by the editor (it knows them from the door table; the
+// painted border alone hides top/bottom doors, which the build carves later); when
+// omitted, air gaps in the border stand in. This is a plain-words warning in the
+// editor, not the gate: tools/works/reach.mjs (real physics, every entrance × gear
+// × tier) stays the authority in `npm run check`. A hook-only climb reads as a
+// pocket here, so the hint says to play-test it.
+const POCKET_SOLID = new Set(['#', '=', '%', 'X', 'Y', 'A', 'H']);
+export function hasPocket(map, openingsIn = null) {
+  const rows = (map || []).map(r => String(r));
+  const H = rows.length, W = H ? rows[0].length : 0;
+  if (!H || !W) return false;
+  const at = (c, r) => (c < 0 || r < 0 || c >= W || r >= H ? '#' : rows[r][c]);
+  const standableCell = (c, r) => r >= 1 && POCKET_SOLID.has(at(c, r)) && !POCKET_SOLID.has(at(c, r - 1)) && !'^v<>~'.includes(at(c, r - 1));
+  let openings = openingsIn;
+  if (!openings) {
+    openings = [];
+    for (let c = 0; c < W; c++) for (const r of [0, H - 1]) if (rows[r][c] === '.') openings.push([c, r]);
+    for (let r = 0; r < H; r++) for (const c of [0, W - 1]) if (rows[r][c] === '.') openings.push([c, r]);
+  }
+  if (!openings.length) return false;
+  const cells = [], byRow = new Map();
+  for (let r = 1; r < H; r++) for (let c = 0; c < W; c++) if (standableCell(c, r)) {
+    const cell = { c, r, id: cells.length };
+    cells.push(cell);
+    if (!byRow.has(r)) byRow.set(r, []);
+    byRow.get(r).push(cell);
+  }
+  if (!cells.length) return false;
+  const key = (c, r) => r * W + c;
+  const cellAt = new Map(cells.map(x => [key(x.c, x.r), x]));
+  // Where entering at an opening lands: the first foothold below it, or the first
+  // foothold inside it from the nearer wall.
+  const seeds = new Set();
+  const seedAt = (c, r) => { const x = cellAt.get(key(c, r)); if (x) seeds.add(x.id); };
+  for (const [oc, orr] of openings) {
+    for (let c = oc - 1; c <= oc + 1; c++) for (let r = Math.max(1, orr); r < H; r++) if (standableCell(c, r)) { seedAt(c, r); break; }
+    for (let r = orr - 1; r <= orr + 1; r++) {
+      for (let c = 0; c < W; c++) if (standableCell(c, r)) { seedAt(c, r); break; }
+      for (let c = W - 1; c >= 0; c--) if (standableCell(c, r)) { seedAt(c, r); break; }
+    }
+    for (const x of cells) if (Math.abs(x.c - oc) <= 2 && Math.abs(x.r - orr) <= 2) seeds.add(x.id);
+  }
+  if (!seeds.size) return false;
+  // Footholds that can jump back out through an opening.
+  const exits = new Set(cells.filter(x => openings.some(([oc, orr]) => Math.abs(oc - x.c) <= 6 && orr >= x.r - 5 && orr <= x.r)).map(x => x.id));
+  const canStep = (a, b) => {
+    const dc = b.c - a.c, dr = b.r - a.r;
+    if (Math.abs(dc) > 6 || dr < -4) return false;
+    // No wall through the body row between here and there.
+    const step = Math.sign(dc);
+    for (let c = a.c + step; c !== b.c + step; c += step) if (POCKET_SOLID.has(at(c, a.r - 1)) && !cellAt.has(key(c, a.r))) return false;
+    return true;
+  };
+  const edges = new Map(), reverse = new Map();
+  for (const a of cells) {
+    const outs = [];
+    for (let r = Math.max(1, a.r - 4); r < H; r++) for (const b of byRow.get(r) || []) {
+      if (b === a || Math.abs(b.c - a.c) > 6 || !canStep(a, b)) continue;
+      outs.push(b.id);
+      if (!reverse.has(b.id)) reverse.set(b.id, []);
+      reverse.get(b.id).push(a.id);
+    }
+    edges.set(a.id, outs);
+  }
+  const spread = (from, graph) => {
+    const seen = new Set(from), queue = [...from];
+    for (let i = 0; i < queue.length; i++) for (const n of graph.get(queue[i]) || []) if (!seen.has(n)) { seen.add(n); queue.push(n); }
+    return seen;
+  };
+  const forward = spread(seeds, edges), canReturn = spread(exits, reverse);
+  for (const id of forward) if (!canReturn.has(id)) return true;
+  return false;
+}
+
+export function levelChecklist({ map = [], doors = 0, boss = null, played = false, saved = false, foeGlyphs = [], starter = false, openings = null } = {}) {
   const foes = new Set([...Object.keys(GAME_ENEMIES), ...foeGlyphs]);
   const enemies = count(map, ch => foes.has(ch));
   const advice = bossRoomAdvice(boss, map);
   const doorDone = doors > 0, floorDone = standable(map) >= 8;
   const steps = [
-    { id: 'door', label: 'Link it with a door', hint: doorDone && starter ? 'Already fine: when a new room is placed next to another room, a door to it is made for you. Change it any time under Doors.' : 'Under Doors: add a door to a room next to this one, or click a wall it shares with a neighbour.', done: doorDone, ...(doorDone && starter ? { auto: true } : {}), fix: { panel: 'doors' } },
+    { id: 'door', label: 'Link it with a door', hint: doorDone && starter ? 'Already fine: when a new room is placed next to another room, a door to it is made for you. Change it any time under Doors.' : !doorDone ? 'No doors yet: this room is unreachable — nobody can get into it. Under Doors: add a door to a room next to this one, or click a wall it shares with a neighbour.' : 'Under Doors: add a door to a room next to this one, or click a wall it shares with a neighbour.', done: doorDone, ...(doorDone && starter ? { auto: true } : {}), fix: { panel: 'doors' } },
     { id: 'floor', label: 'Give it ground to stand on', hint: floorDone && starter ? 'Already fine: a new room starts with rock walls and a floor. Paint more ground (rock 1, planks 2) wherever you like.' : 'Paint rock (1) or planks (2) for the hero to walk and jump on.', done: floorDone, ...(floorDone && starter ? { auto: true } : {}), fix: { brush: '#' } },
+    { id: 'way-back', label: 'Check the way back to a door', hint: 'From the lowest ground you reached, you should be able to climb back to a door with jumps alone. If a pit has no way back up, add steps or platforms there — and play-test it (P) before sharing.', done: !hasPocket(map, openings), optional: true, fix: { brush: '=' } },
     { id: 'enemy', label: 'Add something to fight', hint: 'Paint an enemy: the game\'s, or one of yours.', done: enemies > 0, fix: { brush: 'c' } },
     { id: 'danger', label: 'Add a danger', hint: 'Spikes (6) or molten slag (7) make the jumps count.', done: count(map, ch => '^v<>~'.includes(ch)) > 0, optional: true, fix: { brush: '^' } },
     { id: 'rest', label: 'Add a rest lamp', hint: 'A checkpoint that heals. Good before a hard part.', done: count(map, ch => ch === 'r') > 0, optional: true, fix: { brush: 'r' } },

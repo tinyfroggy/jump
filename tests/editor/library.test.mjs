@@ -7,7 +7,7 @@ import { SPRITES } from '../support/harness.mjs';
 import { CATEGORIES, buildCatalog, filterCatalog, countByCategory, roomsWithGlyph, roomsWithParam, roomsWithBoss, currentMaps } from '../../editor/library/catalog.js';
 import { GAME_ENEMIES, GAME_BOSSES, GAME_BOSS_INFO, GAME_TRAPS, TRAP_KINDS, trapTemplate, GAME_GUNS, NEW_ROOM_PIECES, PIECE_CHOICES, glyphPlaces, syncPieceParams, bossRoomAdvice } from '../../editor/shared/game-things.js';
 import { trapErrors } from '../../tools/works/custom-apply.mjs';
-import { levelChecklist, checklistProgress, standable } from '../../editor/rooms/level-checklist.js';
+import { levelChecklist, checklistProgress, standable, hasPocket } from '../../editor/rooms/level-checklist.js';
 import { copyForEditing } from '../../editor/art/art-logic.js';
 import { friendlyMessage, parseProblem } from '../../editor/rooms/live-checks-core.js';
 import { WORKSPACES } from '../../editor/studio/workspaces.js';
@@ -89,7 +89,8 @@ test('game bosses in your rooms: the advice says what the room still needs', () 
 test('make a level: steps tick off as the room grows', () => {
   const empty = Array(10).fill('.'.repeat(20));
   let steps = levelChecklist({ map: empty });
-  assert.deepEqual(steps.map(s => s.id), ['door', 'floor', 'enemy', 'danger', 'rest', 'reward', 'save', 'play']);
+  assert.deepEqual(steps.map(s => s.id), ['door', 'floor', 'way-back', 'enemy', 'danger', 'rest', 'reward', 'save', 'play']);
+  assert.match(steps[0].hint, /unreachable/, 'a doorless room says plainly that nobody can reach it');
   let p = checklistProgress(steps);
   assert.deepEqual([p.done, p.total, p.next.id], [0, 5, 'door']);
 
@@ -107,6 +108,22 @@ test('make a level: steps tick off as the room grows', () => {
   const boss = levelChecklist({ map: room, doors: 1, boss: 'counterweight', saved: true, played: true });
   assert.deepEqual(boss.filter(s => !s.done).map(s => s.id), ['boss-anchor', 'boss-gates']);
   assert.equal(checklistProgress(boss).next.fix.brush, 'K');
+
+  // The way-back step: a pit fallen into from the door with no climb back is flagged;
+  // the same pit with steps every few rows is not. (Door opening in the left wall.)
+  const pit = (stairs) => {
+    const W = 20, H = 20, g = Array.from({ length: H }, () => Array(H).fill('.'));
+    for (let c = 0; c < W; c++) { g[0][c] = '#'; g[H - 1][c] = '#'; g[H - 2][c] = '#'; }
+    for (let r = 0; r < H; r++) { g[r][0] = r >= 8 && r <= 11 && stairs === 'door' ? '.' : '#'; g[r][W - 1] = '#'; }
+    g[8][0] = g[9][0] = g[10][0] = g[11][0] = '.';
+    for (let c = 1; c <= 6; c++) g[12][c] = '='; // the ledge just inside the door
+    if (stairs) for (let r = 15; r >= 5; r -= 3) for (let c = 2; c <= 17; c++) g[r][c] = '=';
+    return g.map(l => l.join(''));
+  };
+  assert.equal(hasPocket(pit(false)), true, 'a deep pit under the door is a pocket');
+  assert.equal(hasPocket(pit(true)), false, 'steps back up remove the pocket');
+  assert.equal(levelChecklist({ map: pit(false), doors: 1 }).find(s => s.id === 'way-back').done, false);
+  assert.equal(levelChecklist({ map: pit(true), doors: 1 }).find(s => s.id === 'way-back').done, true);
 });
 
 test('copy a game drawing: a deep copy, the white hit flash frame dropped', () => {

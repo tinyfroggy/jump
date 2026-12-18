@@ -18,16 +18,17 @@ import { DOOR_TABLE } from '../../../js/works/room-maps.js';
 import { ROOMS } from '../../../js/works/rooms.js';
 
 const SHUTTER_FLAGS = ['shutter:B1', 'shutter:C2'];
-// The shipped rooms: this guarantee is about The Unending Works. Your own rooms are
-// checked in the editor as you build them (and may still be works in progress with no
-// arrival at all), so they are not arrivals here.
+// Every room's arrivals are checked — shipped rooms, editor rooms on the main map and
+// rooms of separate maps alike: an idle arrival hurt within 2.0 s is unfair wherever
+// it happens (DEC-1 reversed in wave 2). A doorless room simply has no arrivals to
+// enumerate; the shipped-room presence assert below stays shipped-only.
 const SHIPPED_ROOMS = REAL_ROOMS.filter(id => !ROOMS[id].custom);
 const STEPS = 240; // 2.0 s at STEP = 1/120 (js/config.js)
 
 // Every way into every shipped room: { room, how, from, pt: {x, bottom} | null }.
 function arrivals() {
   const out = [];
-  for (const room of SHIPPED_ROOMS) {
+  for (const room of REAL_ROOMS) {
     const info = works.parseRoom(room);
     for (const d of DOOR_TABLE[room] || [])
       out.push({ room, how: `door ${d.side} from ${d.to}`, from: d.to, pt: works.entrySpawn(info, d.to), grace: true });

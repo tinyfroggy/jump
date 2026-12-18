@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { saveKey, SAVE_KEY } from '../../../js/works/save.js';
 import { WORLDS, ROOM_ORDER, ROOMS } from '../../../js/works/rooms.js';
+import { worldOf, MAIN_WORLD } from '../../../js/works/custom/custom.js';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const EMPTY = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
@@ -69,7 +70,11 @@ async function shippedMaps() {
 test('maps: the shipped game is one map, The Unending Works, starting in A1', () => {
   assert.ok(WORLDS.main, 'the shipped game map exists');
   assert.equal(WORLDS.main.start, 'A1');
-  assert.deepEqual(WORLDS.main.rooms, shippedRooms(), 'every shipped room is in the one map');
+  // Every shipped room is in the main map, and the main map holds exactly the
+  // main-world rooms: shipped ones plus any editor rooms added to this map (a sound
+  // main-map annex belongs here and must not false-fail — V4-tests-1).
+  assert.deepEqual(WORLDS.main.rooms, ROOM_ORDER.filter(id => worldOf(id) === MAIN_WORLD), 'the main map lists every main-world room (shipped and editor-made)');
+  for (const id of shippedRooms()) assert.ok(WORLDS.main.rooms.includes(id), `${id}: a shipped room is in the main map`);
   for (const [id, w] of Object.entries(WORLDS)) {
     if (id === 'main') continue;
     for (const room of w.rooms) assert.ok(!shippedRooms().includes(room), `${room}: a shipped room stays in the main map, not ${id}`);

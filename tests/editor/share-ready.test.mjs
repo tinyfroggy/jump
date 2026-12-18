@@ -19,7 +19,7 @@ import { RECTS, CW, CH } from '../../js/works/world/layout.js';
 import { customRoomIds } from '../../js/works/custom/custom.js';
 import { validateShareData } from '../../editor/shared/share.js';
 import { unknownRoomFields } from '../../editor/shared/room-refs.js';
-import { bossGatesSealed, levelChecklist } from '../../editor/rooms/level-checklist.js';
+import { bossGatesSealed, levelChecklist, hasPocket } from '../../editor/rooms/level-checklist.js';
 import { auditRoom } from '../../tools/works/door-audit.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -129,11 +129,13 @@ test('share-ready: a beginner world (separate map + main-map room) passes author
       },
       [sepTall]: {
         name: 'Tall Tower', rects: [[2, 2, 1, 3]], world: W,
-        map: roomMap(CW, 3 * CH, [
-          ...Array.from({ length: 13 }, (_, i) => ({ c: 2 + i, r: 44, ch: '=' })),
-          ...Array.from({ length: 13 }, (_, i) => ({ c: 15 + i, r: 38, ch: '=' })),
-          ...Array.from({ length: 13 }, (_, i) => ({ c: 2 + i, r: 32, ch: '=' })),
-        ]),
+        // Platforms every 3 rows, alternating sides: climbable back to the top door
+        // with jumps alone (the v2 beginner's 8-row gaps were a pocket — see the
+        // way-back asserts below).
+        map: roomMap(CW, 3 * CH, Array.from({ length: 15 }, (_, k) => {
+          const r = 5 + 3 * k, c0 = k % 2 ? 15 : 2;
+          return Array.from({ length: 13 }, (_, i) => ({ c: c0 + i, r, ch: '=' }));
+        }).flat()),
         params: {},
       },
       [sepBoss]: {
@@ -188,6 +190,21 @@ test('share-ready: a beginner world (separate map + main-map room) passes author
   assert.equal(bossStep.done, false, 'the checklist does not tick an unsealed gate');
   assert.match(bossStep.hint, /rock directly above and below/, 'the hint says how to seal it');
 
+  // The way-back warning: the tall room's steps climb back to its door; the same
+  // tower with the steps removed is a pocket the checklist flags plainly.
+  assert.equal(hasPocket(data.rooms[sepTall].map, [[13, 0], [14, 0], [15, 0], [16, 0]]), false, 'the tall room climbs back to its top door');
+  const pitMap = roomMap(CW, 3 * CH, [
+    ...Array.from({ length: 6 }, (_, i) => ({ c: 1 + i, r: 5, ch: '=' })),
+    { c: 0, r: 5, ch: '.' },
+  ]);
+  // A door opening in the left wall at the ledge, then a long fall to the floor.
+  const pitRows = pitMap.map(l => l.split(''));
+  for (const r of [2, 3, 4, 5]) pitRows[r][0] = '.';
+  assert.equal(hasPocket(pitRows.map(l => l.join(''))), true, 'a deep fall with no climb back is a pocket');
+  const wayBack = levelChecklist({ map: pitRows.map(l => l.join('')), doors: 1 }).find(s => s.id === 'way-back');
+  assert.equal(wayBack.done, false, 'the checklist does not tick a pocket');
+  assert.match(levelChecklist({ map: pitRows.map(l => l.join('')) }).find(s => s.id === 'door').hint, /unreachable/, 'a doorless room says plainly it is unreachable');
+
   const fixture = sandbox(data);
   try {
     const check = fixture.exec(['tools/works/author-works.mjs', '--check']);
@@ -217,9 +234,16 @@ test('share-ready: a beginner world (separate map + main-map room) passes author
       }
     } finally { emptySandbox.done(); }
 
-    // The boss gate seals under the door audit (asked directly: this room is on a
-    // separate map, so the shipped-world audit does not gate it, but the audit itself
-    // still judges it sound), and the checklist agrees on the generated map.
+    // The maps derived from this world: every shipped room is in the main map, the
+    // annex is too (a sound main-map room belongs there — V4-tests-1), and the
+    // beginner rooms are in their own map.
+    const { WORLDS: fixtureWorlds } = await import(`${pathToFileURL(join(fixture.dir, 'js/works/rooms.js')).href}?t=${Math.random()}`);
+    for (const id of shipped) assert.ok(fixtureWorlds.main.rooms.includes(id), `${id}: shipped room in the main map`);
+    assert.ok(fixtureWorlds.main.rooms.includes(mainRoom), 'the main-map annex is in the main map');
+    for (const id of [sepStart, sepWide, sepTall, sepBoss, sepCopy]) assert.ok(fixtureWorlds[W].rooms.includes(id), `${id}: in the beginner map`);
+
+    // The boss gate seals under the door audit (the audit gates every map now), and
+    // the checklist agrees on the generated map.
     const audit = auditRoom(sepBoss, MAPS[sepBoss], DOOR_TABLE[sepBoss] || []);
     assert.ok(audit, 'the boss room has a closable door to audit');
     assert.deepEqual(audit.issues, [], `sealed gate, no bypass: ${JSON.stringify(audit.issues)}`);
@@ -237,4 +261,27 @@ test('share-ready: a beginner world (separate map + main-map room) passes author
     }
     assert.match(planText, /A3:/, 'the shipped plan is still planned');
   } finally { fixture.done(); }
+});
+
+test('share-ready: the author gate refuses an unsealed boss gate before saving, in plain words', () => {
+  // The editor's save and live checks run this same gate: a lone G tile (the v2
+  // beginner's boss-room gate) is refused with the fix named, on any map.
+  const [roomId] = freshIds(1);
+  const bad = {
+    ...EMPTY,
+    rooms: {
+      [roomId]: {
+        name: 'Gate Room', rects: [[30, 30, 1, 1]],
+        map: roomMap(CW, CH, [{ c: 5, r: 14, ch: 'G' }, { c: 6, r: 4, ch: 'K' }]),
+        params: {},
+      },
+    },
+  };
+  const s = sandbox(bad);
+  try {
+    const r = s.exec(['tools/works/author-works.mjs', '--check']);
+    assert.equal(r.ok, false, `unsealed gate refused:\n${r.out}`);
+    assert.match(r.out, new RegExp(`${roomId}: a boss gate at 5,14 does not seal`), 'the refusal names the room and tile');
+    assert.match(r.out, /paint rock directly past both ends of the gate/, 'the refusal says how to seal it');
+  } finally { s.done(); }
 });

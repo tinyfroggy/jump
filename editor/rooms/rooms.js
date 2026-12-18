@@ -1236,7 +1236,8 @@ function renderGuide() {
   if (!box) return;
   box.hidden = !r;
   if (!r) return;
-  const steps = levelChecklist({ map: cur.grid.map(l => l.join('')), doors: doorsOf(cur.id).length, boss: r.boss, played: playedNow(cur.id), saved: !dirty, foeGlyphs: Object.keys(data.foes), starter: isStarterMap() });
+  const openings = doorsOf(cur.id).flatMap(d => Array.from({ length: d.b - d.a + 1 }, (_, i) => d.side === 'L' || d.side === 'R' ? [d.wall, d.a + i] : [d.a + i, d.wall]));
+  const steps = levelChecklist({ map: cur.grid.map(l => l.join('')), doors: doorsOf(cur.id).length, boss: r.boss, played: playedNow(cur.id), saved: !dirty, foeGlyphs: Object.keys(data.foes), starter: isStarterMap(), openings });
   const p = checklistProgress(steps);
   $('#levelGuideCount').textContent = `${p.done} of ${p.total}`;
   const nextEl = $('#levelGuideNext');

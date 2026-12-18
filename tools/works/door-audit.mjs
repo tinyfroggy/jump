@@ -8,7 +8,6 @@ import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { MAPS, DOOR_TABLE } from '../../js/works/room-maps.js';
 import { ROOMS } from '../../js/works/rooms.js';
-import { worldOf, MAIN_WORLD } from '../../js/works/custom/custom.js';
 import { guardCli } from './cli.mjs';
 
 const SOLID = new Set(['#', '%', 'X', 'Y', 'A', 'H']);
@@ -146,12 +145,12 @@ export function auditRoom(id, rawMap, doors) {
   return { id, checks, issues };
 }
 
-// The gate this check guards is The Unending Works (the main map: shipped rooms and any
-// editor rooms added to that map). Rooms of a separate map are audited with auditRoom by
-// whoever wants them (the editor's own checklist warns about an unsealed gate there), but
-// they are a person's own game, not the shipped world's integrity — a beginner must be
-// able to share a separate map whose boss gate is still a work in progress (V2-BEG-12).
-export function auditAll(ids = Object.keys(MAPS).filter(id => worldOf(id) === MAIN_WORLD)) {
+// Every room in the game is audited, shipped or editor-made, on the main map or on a
+// separate map of your own: a boss gate that does not seal is the same defect in any
+// of them, so it cannot reach `npm run check` green (DEC-1 reversed in wave 2; the
+// editor flags the same rule before saving — the author gate refuses an unsealed
+// gate and the room checklist ticks it only when sealed).
+export function auditAll(ids = Object.keys(MAPS)) {
   const rooms = [];
   for (const id of ids) {
     const def = ROOMS[id] || {};

@@ -418,16 +418,19 @@ test('custom hitboxes: exact cover for any drawing has 0% transparent area, no o
   assert.ok(bell, 'the shipped Bell-Flayed drawing exists');
   const b0 = visibleRows(bell)[0];
   {
+    // The dense case always runs (V4-tests-4): as many detail pixels as the drawing
+    // has transparent cells for, up to 100 — never silently absent. The precondition
+    // is asserted either way: the shipped drawing has transparent cells to detail.
     const transparent = b0.join('').split('').filter(ch => ch === '.').length;
-    if (transparent >= 100) {
-      const grid = b0.map(r => [...r]);
-      let added = 0;
-      for (let y = 0; y < grid.length && added < 100; y++) for (let x = 0; x < grid[0].length && added < 100; x++) {
-        if (grid[y][x] === '.') { grid[y][x] = 'a'; added++; }
-      }
-      assert.equal(added, 100, 'added 100 detail pixels to Bell-Flayed');
-      checkExact('bell_plus_100', grid.map(r => r.join('')), 1);
+    assert.ok(transparent > 0, 'Bell-Flayed has transparent cells for the dense detail case (precondition)');
+    const grid = b0.map(r => [...r]);
+    const want = Math.min(100, transparent);
+    let added = 0;
+    for (let y = 0; y < grid.length && added < want; y++) for (let x = 0; x < grid[0].length && added < want; x++) {
+      if (grid[y][x] === '.') { grid[y][x] = 'a'; added++; }
     }
+    assert.equal(added, want, `added ${want} detail pixels to Bell-Flayed`);
+    checkExact('bell_plus_detail', grid.map(r => r.join('')), 1);
   }
   // Random drawings: every rectangle is opaque, coverage is exact and overlap-free.
   let seed = 424242;
