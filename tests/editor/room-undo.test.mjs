@@ -279,6 +279,17 @@ test('V3-ROOMS-2/3 wiring + beginner-10 fit floor', () => {
   assert.match(src, /Math\.max\(MIN_FIT_ZOOM, Math\.min\(4,/, 'fit() applies the floor');
 });
 
+test('V4-ROOMS-3 wiring: every geometry check consults the tombstone-filtered liveRects view', () => {
+  const src = roomsSrc();
+  assert.match(src, /const liveRects = \(\) => Object\.fromEntries\(Object\.entries\(RECTS\)\.filter\(\(\[id\]\) => !deletedCustomIds\.has\(id\)\)\)/, 'one shared liveRects helper');
+  for (const call of [/whyNotHere\(data, liveRects\(\), id, x, y\)/, /moveRoom\(data, liveRects\(\), id, x, y/, /resizeWhy\(data, liveRects\(\), id, newW, newH\)/,
+    /resizeImpact\(data, liveRects\(\), id, newW, newH/, /resizeRoom\(data, liveRects\(\), id, newW, newH/, /doorsForRect\(data, liveRects\(\), curWorld\(\)/]) {
+    assert.match(src, call, `${call} uses liveRects()`);
+  }
+  assert.doesNotMatch(src, /whyNotHere\(data, RECTS/, 'no unfiltered RECTS geometry call left');
+  assert.doesNotMatch(src, /resizeRoom\(data, RECTS/, 'no unfiltered RECTS resize left');
+});
+
 test('wave5 wiring: resize syncs the open grid before committing; footer refreshes on begin; delete/rename forget references', () => {
   const src = roomsSrc();
   const resizeBody = src.slice(src.indexOf("beginMapSnapshot(id, 'resize room')"), src.indexOf('function placeFromMap'));
