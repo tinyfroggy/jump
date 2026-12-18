@@ -17,7 +17,7 @@
 // repeating item is re-anchored into the new room instead of deleted for its origin.
 import { CW, CH } from '../../js/works/world/layout.js';
 import { TRAP_RULES } from '../../js/works/world/traps.js';
-import { translatedForResize, itemVisibleInRoom, effectiveRepeat, rawDepth, normalizeFit } from '../../js/works/view/layer-fit.js';
+import { translatedForResize, itemVisibleInRoom, itemShownInGame, effectiveRepeat, itemScale, rawDepth, normalizeFit } from '../../js/works/view/layer-fit.js';
 import { wallBetween, worldOfRoomId } from './room-move.js';
 import { remapFoeParams } from '../shared/foe-core.js'; // V2-ROOMS-4: foe tunings remap by placement identity
 
@@ -47,7 +47,10 @@ export function cutOffContent(map, newCols, newRows) {
 export const itemDepth = it => rawDepth(it);
 
 // Where item `it` would sit in a newCols x newRows room, and whether any of it (or any repeat
-// copy, or its fitted/tiled fill) would still be inside: { x, y, visible, moved, reanchored }.
+// copy, or its fitted/tiled fill) would still be inside — or still pass the screen, as a close
+// picture can from just outside: { x, y, visible, moved, shifted, reanchored }. moved: the stored
+// position changes; shifted: it moved with the room's centre (folding a repeat onto the same
+// copies is no move anyone would notice).
 // Pure; `sizeOf(it)` may give the drawing's natural {w, h} (the editor has the canvases).
 // Visibility judges the TRANSLATED item with the shared geometry (fit modes always fill the
 // room; repeats tile it), never a clamped-back-in anchor (V1-backdrops-1); a kept repeating
@@ -63,7 +66,7 @@ export function sceneryItemSpot(it, oldCols, oldRows, newCols, newRows, sizeOf =
   const fit = normalizeFit(it);
   let placed, visible;
   if (imgW && imgH) {
-    visible = itemVisibleInRoom(translated, imgW, imgH, newW, newH);
+    visible = itemVisibleInRoom(translated, imgW, imgH, newW, newH) || itemShownInGame(translated, imgW, imgH, newW, newH, 1);
     placed = { ...translated };
     if (fit === 'once') {
       const rx = effectiveRepeat(it.repeat), ry = effectiveRepeat(it.repeatY);
@@ -82,15 +85,23 @@ export function sceneryItemSpot(it, oldCols, oldRows, newCols, newRows, sizeOf =
       visible = rx && ry ? true : rx ? placed.y < newH : ry ? placed.x < newW : !(translated.x >= newW || translated.y >= newH);
     }
   }
+  // A shift by whole repeat spacings (or whole tiles) puts the same copies in the same places.
+  const shift = (axis, step) => {
+    const d = translated[axis] - (Number.isFinite(+it[axis]) ? +it[axis] : 0);
+    return step ? d % step !== 0 : d !== 0;
+  };
+  const stepX = fit === 'tile' ? imgW * itemScale(it) : effectiveRepeat(it.repeat);
+  const stepY = fit === 'tile' ? imgH * itemScale(it) : effectiveRepeat(it.repeatY);
   return {
     x: placed.x, y: placed.y, visible,
     moved: placed.x !== it.x || placed.y !== it.y,
+    shifted: fit !== 'stretch' && fit !== 'cover' && (shift('x', stepX) || shift('y', stepY)),
     reanchored: placed.x !== translated.x || placed.y !== translated.y,
   };
 }
 
 // What a resize would do to one room's art layers, without changing anything:
-// { tiles, items } lost, plus how many items would move or be re-anchored.
+// { tiles, items } lost, plus how many items would visibly move or be re-anchored.
 export function sceneryResizePlan(sc, oldCols, oldRows, newCols, newRows, sizeOf = null) {
   const out = { tiles: 0, items: 0, moved: 0, reanchored: 0 };
   if (!sc) return out;
@@ -98,7 +109,7 @@ export function sceneryResizePlan(sc, oldCols, oldRows, newCols, newRows, sizeOf
   for (const it of sc.items || []) {
     const spot = sceneryItemSpot(it, oldCols, oldRows, newCols, newRows, sizeOf);
     if (!spot.visible) out.items++;
-    else { if (spot.moved) out.moved++; if (spot.reanchored) out.reanchored++; }
+    else { if (spot.shifted) out.moved++; if (spot.reanchored) out.reanchored++; }
   }
   return out;
 }
@@ -119,7 +130,8 @@ function pruneScenery(sc, oldCols, oldRows, newCols, newRows, sizeOf = null) {
   for (const it of sc.items || []) {
     const spot = sceneryItemSpot(it, oldCols, oldRows, newCols, newRows, sizeOf);
     if (!spot.visible) { out.items++; continue; }
-    if (spot.moved) { it.x = spot.x; it.y = spot.y; out.moved++; }
+    if (spot.moved) { it.x = spot.x; it.y = spot.y; }
+    if (spot.shifted) out.moved++;
     if (spot.reanchored) out.reanchored++;
     kept.push(it);
   }

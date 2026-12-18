@@ -8,6 +8,9 @@
 //     adopted at boot ONLY when the freshly loaded saved data still snapshots exactly
 //     the same (a save landing meanwhile wins; the stale draft is discarded);
 //   - any successful save clears the draft;
+//   - a draft written while a save is on its way also records a short mark of what was
+//     sent: if that save lands after the page is gone, the draft still matches the saved
+//     data and the edits typed after the send are not lost (V5-persistence-5);
 //   - storage failures warn once in plain words and never break the editor.
 //
 // Pure snapshot/adopt rules plus a tiny storage wrapper (injectable for tests). Editors
@@ -29,11 +32,48 @@ export function snapshotOf(data, sections) {
   return JSON.stringify(canon(picked));
 }
 
+// A short mark of a snapshot (its length and two FNV-1a hashes): enough to recognise the
+// data a save sent without storing a second copy of it in the draft.
+export function snapshotMark(snapshot) {
+  let a = 0x811c9dc5, b = 0x01000193;
+  for (let i = 0; i < snapshot.length; i++) {
+    const c = snapshot.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = Math.imul(b ^ c, 0x85ebca6b);
+  }
+  return `${snapshot.length}:${(a >>> 0).toString(16)}:${(b >>> 0).toString(16)}`;
+}
+// The saves on their way while a draft is written: an editor calls sent() as it sends,
+// landed(mark) when that save is answered with success, and adds marks() to each draft.
+export function createSentMarks(max = 4) {
+  let list = [];
+  return {
+    sent(snapshot) {
+      const mark = snapshotMark(snapshot);
+      list = [...list, mark].slice(-max);
+      return mark;
+    },
+    // The server applies saves in the order sent, so this answer covers the ones before it.
+    // A mark already gone (two saves of the same data) says nothing about the later ones.
+    landed(mark) { const i = list.indexOf(mark); if (i >= 0) list = list.slice(i + 1); },
+    clear() { list = []; },
+    marks: () => (list.length ? { sentMarks: [...list] } : {}),
+  };
+}
+
+// The saved data a draft was written against: the data loaded then, or the data of a save
+// that was still on its way.
+export function draftMatches(draft, currentSnapshot) {
+  if (typeof draft.savedSnapshot !== 'string') return false;
+  return draft.savedSnapshot === currentSnapshot
+    || (Array.isArray(draft.sentMarks) && typeof currentSnapshot === 'string' && draft.sentMarks.includes(snapshotMark(currentSnapshot)));
+}
+
 // A draft may be adopted only when it was taken against exactly the saved data now
 // loaded (the Rooms draftAdoptable rule, editor/rooms/undo-logic.js).
 export function draftAdoptable(draft, currentSnapshot) {
   return !!draft && typeof draft === 'object' && !Array.isArray(draft)
-    && typeof draft.savedSnapshot === 'string' && draft.savedSnapshot === currentSnapshot
+    && draftMatches(draft, currentSnapshot)
     && !!draft.sections && typeof draft.sections === 'object' && !Array.isArray(draft.sections);
 }
 
@@ -58,6 +98,8 @@ export function createDraftStore(key, { storage = undefined, delay = 700, onFail
   const store = storage === undefined ? defaultStorage() : storage;
   let timer = 0, failNoted = false;
   let current = null, pendingSent = null;
+  const inFlight = createSentMarks();
+  const answered = () => { if (pendingSent !== null) inFlight.landed(snapshotMark(pendingSent)); pendingSent = null; };
   const noteFail = () => {
     if (failNoted) return;
     failNoted = true;
@@ -67,14 +109,15 @@ export function createDraftStore(key, { storage = undefined, delay = 700, onFail
     key,
     get savedSnapshot() { return current; },
     // Boot/load: the marker is the snapshot of the data just loaded.
-    init(data) { current = snapshotOf(data, sections); pendingSent = null; return current; },
+    init(data) { current = snapshotOf(data, sections); pendingSent = null; inFlight.clear(); return current; },
     // At send time (just before the saver clones its sections): capture what this save
     // will contain. Returns the sent snapshot for markSaved.
-    beginSave(data) { pendingSent = snapshotOf(data, sections); return pendingSent; },
+    beginSave(data) { pendingSent = snapshotOf(data, sections); inFlight.sent(pendingSent); return pendingSent; },
     // After a successful save: advance the marker to the SENT snapshot (or the pending
     // one from beginSave) — never to a recomputation over live data.
     markSaved(sent) {
       current = sent !== undefined ? sent : pendingSent;
+      if (typeof current === 'string') inFlight.landed(snapshotMark(current));
       pendingSent = null;
       return current;
     },
@@ -89,6 +132,8 @@ export function createDraftStore(key, { storage = undefined, delay = 700, onFail
       if (savedData) current = snapshotOf(savedData, sections);
       else if (fallbackSent !== undefined && fallbackSent !== null) current = fallbackSent;
       else if (pendingSent) current = pendingSent;
+      if (typeof fallbackSent === 'string') inFlight.landed(snapshotMark(fallbackSent));
+      else answered();
       pendingSent = null;
       return current;
     },
@@ -96,7 +141,7 @@ export function createDraftStore(key, { storage = undefined, delay = 700, onFail
       if (!payload || typeof payload !== 'object') return false;
       try {
         if (!store) throw new Error('localStorage unavailable');
-        store.setItem(key, JSON.stringify({ v: 1, ts: now(), ...payload }));
+        store.setItem(key, JSON.stringify({ v: 1, ts: now(), ...payload, ...inFlight.marks() }));
         return true;
       } catch { noteFail(); return false; }
     },

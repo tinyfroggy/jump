@@ -13,8 +13,8 @@ import { TRAP_RULES } from '../../js/works/world/traps.js';
 import { EFFECTS } from '../../js/works/art/astra/library.js';
 import { animErrors } from '../../js/works/custom/art-anim.js';
 import { drawingKeyErrors, isHexColour } from '../../js/works/custom/drawing-check.js';
-import { FIT_MODES, REPEAT_MAX, itemOutsideRoom } from '../../js/works/view/layer-fit.js';
-import { FOE_OF, AIR_FOES } from '../../js/works/foes/roles.js';
+import { FIT_MODES, REPEAT_MAX, itemLost } from '../../js/works/view/layer-fit.js';
+import { FOE_OF, AIR_FOES } from '../../js/works/foes/glyphs.js';
 
 // Malformed editor data (a section of the wrong type, a room that is not an object) is a
 // named error here, never a stack trace: every consumer below guards its section first.
@@ -25,7 +25,7 @@ const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwzdbyxsRMBLKPF';
 export const allowedGlyphs = () => new Set([...BASE_GLYPHS, ...customFoes().map(f => f.glyph)]);
 
 // Aerial foes with a body bigger than one tile: glyph -> [width, height] in pixels. Such a body is
-// centred on its tile's middle (AIR_CENTRED in js/works/foes/roles.js, which run.js parseRoom uses: the foe's
+// centred on its tile's middle (AIR_CENTRED in js/works/foes/glyphs.js, which run.js parseRoom uses: the foe's
 // bottom is the tile's middle plus half the height), so the whole box must be open air: every tile it
 // touches must exist and not be solid.
 export const AIR_BODIES = { z: [22, 32], s: [24, 32], M: [26, 26], L: [26, 34] }; // z: wk_veil; s: wk_spindle; M: wk_moth (Ink Nautilus); L: wk_lantern (Spine Lantern)
@@ -414,15 +414,16 @@ export function checkArt(R, errors, warnings = errors) {
         if (v != null && Number.isFinite(v) && (v < 0 || (v > 0 && v < 1) || v > REPEAT_MAX))
           warnings.push(`${where}: ${k} must be 0 (only once) or between 1 and ${REPEAT_MAX}`);
       }
-      // A picture that lies entirely outside the room can never be seen or found again in the
-      // editor (BGL-8): judged by its copies (roomRects), so overhang, repeats and room-fitting
-      // pictures stay legal. Only when the picture's size is known (a drawing or effect).
+      // A picture the game never shows is as good as lost (BGL-8): outside the room, or in it but
+      // never on screen at its depth (itemLost: the same rule the editor uses, so overhang,
+      // repeats and room-fitting pictures stay legal). Only when the size is known.
       if (Number.isFinite(it.x) && Number.isFinite(it.y) && R[id]) {
         let iw = 0, ih = 0;
         if (typeof it.effect === 'string' && Object.hasOwn(EFFECTS, it.effect)) { iw = EFFECTS[it.effect].w; ih = EFFECTS[it.effect].h; }
         else if (typeof it.art === 'string' && art[it.art] && !framesBad(art[it.art].frames)) { iw = art[it.art].frames[0][0].length; ih = art[it.art].frames[0].length; }
-        if (iw && ih && itemOutsideRoom(it, iw, ih, R[id].w * TILE, R[id].h * TILE))
-          warnings.push(`${where}: the picture at ${it.x},${it.y} is outside the room — bring it inside or remove it`);
+        const lost = itemLost(it, iw, ih, R[id].w * TILE, R[id].h * TILE);
+        if (lost === 'outside') warnings.push(`${where}: the picture at ${it.x},${it.y} is outside the room — bring it inside or remove it`);
+        if (lost === 'unseen') warnings.push(`${where}: the picture at ${it.x},${it.y} never shows on screen at its depth — bring it in, or set its Depth to "Moves with the room"`);
       }
     });
     // All three look flags are booleans at both gates (E7-7: the preview gate already refused

@@ -7,6 +7,7 @@
 //   piston   (p)  charging worker       telegraphed charge, stuns       <- charger
 //   tracker  (t)  hovering tracker      slow pursuit                    <- drifter
 //   choir    (q)  guarded choir unit    frontal guard, go over/behind   <- bulwark
+// The glyph tables are in ./glyphs.js (the map builder reads them without the rest of this module).
 // Extras (one module per foe under ./foes/, own behaviours on the same parts): hanged (h), flayer (f), crier (w), cantor (b), veil (z), hound (d), mimic (y), censer (x), spindle (s), reaver (R), moth (M), kiln (B), lantern (L).
 import { FOES as CHAPTER_FOES } from '../../chapter/enemies.js';
 import { TILE } from '../../config.js';
@@ -17,6 +18,7 @@ import { drawLookFoe, drawLookFoeDead } from '../view/look.js';
 import { extraHurts } from './extra.js';
 import { CUSTOM, customFoes, customKind, foeSpeed, foeDamage, foeTier, foeHpCap, foeReward, spriteCanvas, AIR_BASES } from '../custom/custom.js';
 import { drawCustomFoe, drawCustomFoeDead } from '../custom/art.js';
+import { FOE_OF, AIR_FOES, AIR_CENTRED } from './glyphs.js';
 import { EXTRA } from './extra-tuning.js';
 import { sanitizeFight, createFightState, stepFight } from '../bosses/fight.js';
 import { foeDrawFrame } from '../custom/art-anim.js';
@@ -28,19 +30,14 @@ import './crucible.js';
 import { trackFoe, ANIM_TIMING, foeDeathFrame } from '../custom/art-anim.js';
 import { onSimStep } from '../../core/step-hooks.js';
 import { defineCustomFoeShapes } from '../../entities/hitboxes.js';
+export { FOE_OF, AIR_FOES, AIR_CENTRED };
 ANIM_TIMING.sentryTelegraph = SENTRY.telegraph;
 ANIM_TIMING.crierTelegraph = EXTRA.crier.telegraph; // the Crier's own warning time (art-anim.js ART-1)
 // Editor drawings with animation tags: the moment each foe's state began is stamped on the sim step
 // (ANIM-3), so the frame shown never depends on the render rate.
 onSimStep(world => { for (const e of world.enemies || []) trackFoe(e); });
 
-export const FOE_OF = { c: 'wk_salvager', e: 'wk_eye', a: 'wk_carrier', p: 'wk_piston', t: 'wk_tracker', q: 'wk_choir', h: 'wk_hanged', f: 'wk_flayer', w: 'wk_crier', b: 'wk_cantor', z: 'wk_veil', d: 'wk_hound', y: 'wk_mimic', x: 'wk_censer', s: 'wk_spindle', R: 'wk_reaver', M: 'wk_moth', B: 'wk_kiln', L: 'wk_lantern' };
-export const AIR_FOES = new Set(['e', 'a', 't', 'h', 'f', 'z', 's', 'M', 'L']);
-// Tall air foes are centred on their glyph's tile centre instead of hanging 5 px below it: the half height.
-export const AIR_CENTRED = { z: 16, s: 16, M: 13, L: 17 };
 const EXTRA_KINDS = new Set(['wk_hanged', 'wk_flayer', 'wk_crier', 'wk_cantor', 'wk_veil', 'wk_hound', 'wk_mimic', 'wk_censer', 'wk_spindle', 'wk_reaver', 'wk_moth', 'wk_kiln', 'wk_lantern']);
-// New enemy types from the editors (./custom.js): a digit glyph, a proven behaviour, own hp and sprite.
-for (const f of customFoes()) { FOE_OF[f.glyph] = f.kind; if (f.air) AIR_FOES.add(f.glyph); }
 const BASE = { wk_salvager: 'crawler', wk_eye: 'sentry', wk_carrier: 'pod', wk_piston: 'charger', wk_tracker: 'drifter', wk_choir: 'bulwark' };
 export const BASE_OF = BASE;
 // The Works' foes are tougher than the chapter's (MV-04 play-test: "no challenge"): one more hit each (the salvager stays the 2-hit fodder).
