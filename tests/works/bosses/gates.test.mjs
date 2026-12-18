@@ -14,7 +14,7 @@ import { richGrid } from '../../../js/works/art/grid.js';
 const T = 16;
 const FIGHT = { phases: [{ from: 1, moves: [{ move: 'wait', wait: 2 }] }] };
 const BOSS = { name: 'Gate Boss', base: 'charger', hp: 80, size: 2, boss: true, tier: 'boss', air: false };
-for (const [glyph, foe] of [['6', { ...BOSS, fight: FIGHT }], ['5', { ...BOSS, name: 'Plain Boss' }]]) {
+for (const [glyph, foe] of [['6', { ...BOSS, fight: FIGHT }], ['5', { ...BOSS, name: 'Plain Boss' }], ['9', { name: 'Big Pod', base: 'pod', hp: 20, size: 2, boss: false, tier: 'enemy', air: true }]]) {
   FOE_OF[glyph] = `wk_custom${glyph}`;
   registerCustomFoe(glyph, foe);
 }
@@ -52,7 +52,7 @@ function pair(hall, arena, side, a, b, boss) {
 }
 
 // A side doorway (rows 11-14) with the gate `gateCol` tiles in; rock above it unless `unsealed`.
-function sideArena(side, gateCol, { boss = '6', unsealed = false } = {}) {
+function sideArena(side, gateCol, { boss = '6', unsealed = false, extra = null } = {}) {
   const at = c => (side === 'L' ? c : 29 - c);
   const hall = blank(), arena = blank();
   const out = side === 'L' ? 'R' : 'L';
@@ -61,6 +61,7 @@ function sideArena(side, gateCol, { boss = '6', unsealed = false } = {}) {
   arena[14][at(20)] = boss;
   fill(arena, at(gateCol), at(gateCol), 11, 14, 'G');
   if (!unsealed) fill(arena, at(gateCol), at(gateCol), 1, 10, '#');
+  if (extra) extra(arena, at); // after the gate fill, so a case can paint onto the gate itself
   const sim = pair(hall, arena, side, 11, 14, boss);
   sim.place(col(out === 'L' ? 4 : 24), 15 * T);
   sim.step(5);
@@ -379,3 +380,92 @@ for (const side of ['L', 'R']) {
     assert.equal(sim.world.level.gatesOpen, true);
   });
 }
+
+// Like walkIn, but keeps walking until the gates actually shut (a gate blocked for the 1 s
+// linger shuts later than walkIn's fixed budget).
+function walkInUntilShut(sim, gateCol, what) {
+  sim.input.hold(sim.inKey);
+  let shut = false;
+  for (let i = 0; i < 900 && !shut; i++) {
+    sim.step(1);
+    if (sim.run.roomId !== sim.arena) continue;
+    if (!sim.world.level.gatesOpen) {
+      assert.ok(sim.tail() >= gateCol + 1, `${what}: the gates shut with the hero ${sim.tail().toFixed(2)} tiles in, not past them`);
+      shut = true;
+    }
+  }
+  sim.input.release(sim.inKey);
+  sim.step(20);
+  assert.ok(sim.boss(), `${what}: walked into the arena`);
+  assert.ok(sim.tail() >= gateCol + 1, `${what}: the hero got past the gate (${sim.tail().toFixed(2)} tiles in)`);
+  assert.equal(sim.world.level.gatesOpen, false, `${what}: the gates shut behind the hero`);
+  assert.equal(sim.gateSolid(), true, `${what}: the shut gate is solid`);
+}
+
+// V7-content-2: a plain stationary foe painted beside the gate, its body overlapping the gate
+// tile, used to hold the gate open for the whole fight (the hero simply walked back out). Like
+// the boss case, it is stepped clear (its spawn anchor with it, or it would snap back), and the
+// gate shuts behind the hero.
+for (const side of ['L', 'R']) {
+  test(`boss gates: a pod painted beside the ${side} door's gate is stepped clear and the gate shuts`, () => {
+    const sim = sideArena(side, 3, { extra: (g, at) => { g[14][at(4)] = '9'; } });
+    walkInUntilShut(sim, 3, `${side} door, pod beside the gate`);
+    const pod = sim.world.enemies.find(e => e.kind === 'wk_custom9');
+    assert.ok(pod, 'the pod is in the arena');
+    assert.ok(side === 'L' ? pod.x >= 4 * T : pod.x + pod.w <= 26 * T, `the pod stands clear of the gate (x ${pod.x})`);
+    assert.ok(Math.abs(pod.x - pod.spawnX) < 1, 'the pod spawn anchor moved with it, so it stays clear');
+    sim.input.hold(sim.outKey);
+    for (let i = 0; i < 300; i++) { sim.p.iframeT = 9; sim.step(1); }
+    sim.input.release(sim.outKey);
+    assert.equal(sim.run.roomId, sim.arena, 'no walking back out through the shut gate');
+    assert.ok(sim.tail() >= 4, `stopped by the gate (${sim.tail().toFixed(2)} tiles in)`);
+    damageEnemy(sim.world, sim.boss(), 999, 'sword');
+    sim.step(2);
+    assert.equal(sim.world.level.gatesOpen, true, 'gates open when the boss dies');
+  });
+}
+
+// V7-rooms-2: a boss painted with its centre inside the gate block (reachable by pasting a boss
+// piece onto a gate tile, or from an imported file) skipped the step-out forever (side 0). It is
+// stepped to the hero's side, the side it is shut in with, and the gate shuts.
+for (const side of ['L', 'R']) {
+  test(`boss gates: a boss spawned with its centre in the ${side} door's gate is stepped into the arena and the gate shuts`, () => {
+    const sim = sideArena(side, 1, { extra: (g, at) => { g[14][at(20)] = '.'; g[12][at(1)] = '6'; } }); // on a middle gate tile: a floor-row glyph would leave a hole in the gate itself
+    walkInUntilShut(sim, 1, `${side} door, boss centre in the gate`);
+    const boss = sim.boss();
+    assert.ok(side === 'L' ? boss.x >= 2 * T : boss.x + boss.w <= 28 * T, `the boss stands on the hero's side of the gate (x ${boss.x})`);
+    sim.input.hold(sim.outKey);
+    for (let i = 0; i < 300; i++) { sim.p.iframeT = 9; sim.step(1); }
+    sim.input.release(sim.outKey);
+    assert.equal(sim.run.roomId, sim.arena, 'no walking back out through the shut gate');
+    assert.ok(sim.tail() >= 2, `stopped by the gate (${sim.tail().toFixed(2)} tiles in)`);
+    damageEnemy(sim.world, boss, 999, 'sword');
+    sim.step(2);
+    assert.equal(sim.world.level.gatesOpen, true, 'gates open when the boss dies');
+  });
+}
+
+// A foe that keeps coming back into the gate (a patroller crossing it, or an anchored kind
+// pinned to a spawn inside it) is stepped clear a few times, then the gate shuts without it:
+// the hero inside is shut in either way, never crushed into the gate tile.
+test('boss gates: a foe that keeps returning to the gate is shut out anyway, hero inside', () => {
+  const sim = sideArena('L', 3, { extra: g => { g[14][4] = '9'; } });
+  sim.input.hold('right');
+  sim.until(s => s.run.roomId === sim.arena, 600);
+  sim.until(() => sim.tail() >= 5, 600);
+  sim.input.release('right');
+  const pod = sim.world.enemies.find(e => e.kind === 'wk_custom9');
+  const homeX = pod.spawnX, homeY = pod.spawnY;
+  let shut = false;
+  for (let i = 0; i < 600 && !shut; i++) {
+    pod.x = homeX; pod.y = homeY; pod.spawnX = homeX; pod.spawnY = homeY; // back in the gate, as a patroller would
+    sim.p.iframeT = 9;
+    sim.step(1);
+    if (!sim.world.level.gatesOpen) {
+      assert.ok(sim.tail() >= 4, `shut only with the hero past the gate (${sim.tail().toFixed(2)} tiles in)`);
+      shut = true;
+    }
+  }
+  assert.ok(shut, 'the gate shut despite the foe returning to it');
+  assert.equal(sim.world.level.isSolidAt(3 * T + 8, 13 * T + 8), true, 'the gate tile is solid');
+});

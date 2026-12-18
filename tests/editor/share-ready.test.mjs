@@ -653,6 +653,27 @@ test('share-ready V5-coverage-6: a boxed foe is named, not glyph-numbered', () =
   assert.ok(!errs.some(e => /enemy '[0-9c]'/.test(e)), 'no raw-glyph enemy label remains');
 });
 
+// V7-content-2: a big foe painted beside a boss gate, its body overlapping the gate tile, is
+// named in the same plain words by the share gate (and a foe clear of the gate is not flagged).
+test('share-ready: a foe whose body stands in a boss gate is named (V7-content-2)', () => {
+  const rows = []; for (let r = 0; r < 17; r++) rows.push((r === 0 || r >= 16 ? '#'.repeat(30) : '#' + '.'.repeat(28) + '#').split(''));
+  for (let r = 1; r <= 10; r++) rows[r][3] = '#';
+  for (let r = 11; r <= 14; r++) rows[r][3] = 'G';
+  rows[14][4] = '9'; // size-2 pod: its 24px body spans into the gate column
+  rows[14][5] = '2'; // size-1 crawler beside the pod: its body stays in its own tile
+  const data = {
+    ...EMPTY,
+    rooms: { A9: { name: 'Gate Pod', rects: [[30, 30, 1, 1]], map: rows.map(r => r.join('')), params: {} } },
+    foes: {
+      '9': { name: 'Big Pod', base: 'pod', hp: 20, size: 2, air: true },
+      '2': { name: 'Small Crawler', base: 'crawler', hp: 3, size: 1 },
+    },
+  };
+  const errs = foeSpotErrors(data);
+  assert.ok(errs.some(e => e.includes('Big Pod at 4,14 is standing in a boss gate')), `the pod is named: ${errs.join(' | ')}`);
+  assert.ok(!errs.some(e => e.includes('Small Crawler')), `a foe whose body clears the gate is not flagged: ${errs.join(' | ')}`);
+});
+
 // A heart piece a person painted may lie in the open, but not sealed where nobody can ever
 // pick it up, and a repainted shipped room keeps its own hidden one. Both only warn while
 // editing; the strict author (npm run check, the merge tool) refuses them.
