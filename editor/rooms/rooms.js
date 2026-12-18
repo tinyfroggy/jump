@@ -1314,11 +1314,11 @@ function renderGuide() {
   if (!r) return;
   const map = cur.grid.map(l => l.join(''));
   // Your doors are always dug in (deep), as the build does them; shipped ones are as recorded.
-  const doorways = doorsOf(cur.id).map(d => ({ side: d.side, wall: d.wall, a: d.a, b: d.b, deep: d.shipped ? !!d.deep : true, shutter: !!d.shutter }));
+  const doorways = doorsOf(cur.id).map(d => ({ side: d.side, wall: d.wall, a: d.a, b: d.b, deep: d.shipped ? !!d.deep : true, shutter: !!d.shutter, to: d.to }));
   // The game starts a player at P in a separate map's first room, once there is somewhere to go.
   const wakes = r.start === true && curWorld() !== MAIN && (worldIds().length > 1 || map.some(l => l.includes('F')));
   const back = wayBack.ask({ map, doorways, def: { boss: r.boss, cond: r.cond, params: r.params }, wakes });
-  const steps = levelChecklist({ map, doors: doorways.length, doorways, wayBack: back, boss: r.boss, played: playedNow(cur.id), saved: !dirty, foeGlyphs: Object.keys(data.foes), bossGlyphs: Object.keys(data.foes).filter(g => foeTier(data.foes[g]) === 'boss'), rewardFoes: Object.keys(data.foes || {}).filter(g => foeReward(data.foes[g])), signTexts: r.params && Array.isArray(r.params.S) ? r.params.S : [], starter: isStarterMap() });
+  const steps = levelChecklist({ map, doors: doorways.length, doorways, wayBack: back, boss: r.boss, played: playedNow(cur.id), saved: !dirty, foeGlyphs: Object.keys(data.foes), bossGlyphs: Object.keys(data.foes).filter(g => foeTier(data.foes[g]) === 'boss'), rewardFoes: Object.keys(data.foes || {}).filter(g => foeReward(data.foes[g])), signTexts: r.params && Array.isArray(r.params.S) ? r.params.S : [], starter: isStarterMap(), room: cur.id });
   const p = checklistProgress(steps);
   $('#levelGuideCount').textContent = `${p.done} of ${p.total}`;
   const nextEl = $('#levelGuideNext');
@@ -2287,8 +2287,10 @@ async function validate() {
   $('#msg').scrollIntoView({ block: 'nearest', inline: 'nearest' });
   return r.ok;
 }
-// Save; a manual save reloads the page so the maps and doors come back from the build. An
-// auto-save keeps working in place (the editor works from its own data, so nothing goes stale).
+// Save, manual or auto, in place: the editor works from its own data, so nothing goes stale
+// (the play panel hot-reloads the game instead). A manual save used to reload the page "so
+// the maps and doors come back from the build", which silently threw away the undo history
+// (V7-rooms-1) — exactly like auto-save already was, it now keeps working in place.
 async function save(isAuto) {
   // V7BEGIN-5: a save runs the same server check; on a big map it can take a
   // while, and the words must say so instead of a bare "Saving…".
@@ -2313,8 +2315,9 @@ async function save(isAuto) {
     setDirty(true); // now compares the current content with the snapshot that was just saved
     // While the play panel is open the editor must stay put (undo history, view, the game):
     // no page reload, and the game reloads at the same room instead (hot reload, debounced).
+    // A manual save stays put too (V7-rooms-1): reloading dropped every room's undo/redo
+    // history, while the auto-save path above never reloaded and nothing went stale.
     if (playPanel.isOpen()) playPanel.notifySaved();
-    else if (!isAuto) { toast('Saved. Reloading the maps…'); setTimeout(() => location.reload(), 500); }
   } else $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
   return r.ok;
 }

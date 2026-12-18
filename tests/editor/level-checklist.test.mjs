@@ -4,7 +4,7 @@
 // is what the checklist points at. Pure logic in editor/rooms/level-checklist.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { levelChecklist, checklistProgress } from '../../editor/rooms/level-checklist.js';
+import { levelChecklist, checklistProgress, buriedDoor } from '../../editor/rooms/level-checklist.js';
 
 // A starter room exactly as createRoom draws it: rock border + two floor rows, air inside.
 const starterMap = () => Array.from({ length: 17 }, (_, r) =>
@@ -91,4 +91,104 @@ test('V6-rooms-3: the Room editor tells the checklist which of your enemies are 
   const { readFile } = await import('node:fs/promises');
   const src = await readFile(new URL('../../editor/rooms/rooms.js', import.meta.url), 'utf8');
   assert.match(src, /bossGlyphs: Object\.keys\(data\.foes\)\.filter\(g => foeTier\(data\.foes\[g\]\) === 'boss'\)/);
+});
+
+// V7-rooms-3: a door whose whole opening the build keeps as floor (the painted floor rises
+// to the door's top row) is buried — the hero lands inside the rock and cannot walk back,
+// and the game's strict checks refuse the room (share-rules finds no arrival spot). The
+// checklist must not tick it; it warns once, naming the spot and the cause.
+test('V7-rooms-3: a door buried under a raised floor is not ticked, and the warning names the spot and the cause', () => {
+  const blank = floorTop => Array.from({ length: 17 }, (_, r) =>
+    Array.from({ length: 30 }, (_, c) => (r === 0 || c === 0 || c === 29 || r >= floorTop ? '#' : '.')).join(''));
+  const door = { side: 'L', wall: 0, a: 11, b: 14, deep: true, to: 'A9' };
+  const stepOf = (map, doorways = [door]) => levelChecklist({ map, doors: doorways.length, doorways, room: 'A10' }).find(s => s.id === 'door');
+
+  for (const floorTop of [11, 10]) { // at the door's top row, and above the whole door
+    const map = blank(floorTop);
+    assert.equal(buriedDoor(map, door), true, `floor from row ${floorTop} buries the door`);
+    const s = stepOf(map);
+    assert.equal(s.done, false, 'a buried door is not linked');
+    assert.equal(s.warn, true, 'shown as a warning, once');
+    assert.match(s.hint, /the floor covers this door/);
+    assert.match(s.hint, /the left edge of A10, rows 11–14 \(door to A9\)/, 'names the room, the edge, the rows and the neighbour');
+    assert.match(s.hint, /clear the tiles in front of it or move the door/);
+  }
+  // The normal raised-floor door (floor surface one row below the door's top row, wave 6)
+  // and the tunnelled rock stripe still link the room and walk both ways in the game.
+  assert.equal(buriedDoor(blank(12), door), false, 'floor below the door top row is a floor the door stands on');
+  assert.equal(stepOf(blank(12)).done, true);
+  const stripe = blank(15).map((row, r) => r >= 1 ? row.slice(0, 1) + '###' + row.slice(4) : row);
+  assert.equal(buriedDoor(stripe, door), false, 'a stripe just inside the wall is tunnelled, not kept');
+  assert.equal(stepOf(stripe).done, true);
+  // Only a deep side door can be buried this way: a shipped (non-deep) door is carved open
+  // and a top/bottom doorway is never a floor band.
+  assert.equal(buriedDoor(blank(11), { ...door, deep: false }), false);
+  assert.equal(buriedDoor(blank(11), { side: 'T', wall: 0, a: 11, b: 14, deep: true }), false);
+  // Old callers (doors counted, no doorways listed) keep the old tick.
+  assert.equal(levelChecklist({ map: blank(11), doors: 1 }).find(s => s.id === 'door').done, true);
+});
+
+// V7BEGIN-1: a tall room's top side door (rows 12-15) with its first plank at row 19 has
+// no landing inside: doors.test.mjs places the hero just inside at the opening's bottom
+// row and holds toward the door, and with nothing at that row the hero falls past the
+// opening and never crosses — while the way-back check (which may jump from the lower
+// plank) ticked fine. The checklist must warn once, naming the door and the ledge to add.
+test('V7BEGIN-1: a side door opening over a drop warns once, naming the door and the ledge to add', () => {
+  const shaft = plankRow => {
+    const g = Array.from({ length: 68 }, (_, r) =>
+      Array.from({ length: 30 }, (_, c) => (r === 0 || c === 0 || c === 29 || r >= 66 ? '#' : '.')));
+    if (plankRow != null) for (let c = 1; c <= 3; c++) g[plankRow][c] = '=';
+    return g.map(r => r.join(''));
+  };
+  const door = { side: 'L', wall: 0, a: 12, b: 15, deep: true, to: 'A10' };
+  const stepOf = map => levelChecklist({ map, doors: 1, doorways: [door], room: 'B9' }).find(s => s.id === 'door');
+
+  const drop = stepOf(shaft(19)); // the beginner's shaft: first plank well below the door
+  assert.equal(drop.done, false, 'a door over a drop does not link the room');
+  assert.equal(drop.warn, true, 'shown as a warning, once');
+  assert.match(drop.hint, /opens over a drop/);
+  assert.match(drop.hint, /the left edge of B9, rows 12–15 \(door to A10\)/, 'names the room, the edge, the rows and the neighbour');
+  assert.match(drop.hint, /Add a ledge under this door/);
+  assert.match(drop.hint, /at row 16/, 'names the tile row the ledge belongs on (the hero’s feet row)');
+  assert.match(drop.hint, /or move the door down/);
+
+  assert.equal(stepOf(shaft(16)).done, true, 'a plank at the feet row is the landing');
+  assert.equal(stepOf(shaft(17)).done, false, 'one row too low and the hero falls past');
+  const bare = shaft(16); // plank from the second tile in: the inside tile itself is bare
+  const bareMap = bare.map((row, r) => r === 16 ? row.replace('=', '.') : row);
+  assert.equal(stepOf(bareMap).done, false, 'a ledge that misses the inside tile does not count');
+  // A new tall room (starter floor at the shaft bottom, door made for you) warns at once
+  // instead of showing the door already fine.
+  const starter = levelChecklist({ map: shaft(null), doors: 1, doorways: [door], room: 'B9', starter: true }).find(s => s.id === 'door');
+  assert.equal(starter.done, false);
+  assert.equal(starter.auto, undefined, 'a drop door is never "already fine"');
+  assert.match(starter.hint, /opens over a drop/);
+  // Buried still wins over the drop warning when both fit (one warning per room).
+  const buriedShaft = Array.from({ length: 68 }, (_, r) =>
+    Array.from({ length: 30 }, (_, c) => (r === 0 || c === 0 || c === 29 || r >= 11 ? '#' : '.')).join(''));
+  const both = stepOf(buriedShaft);
+  assert.match(both.hint, /the floor covers this door/, 'the buried-door warning takes precedence');
+  assert.doesNotMatch(both.hint, /opens over a drop/);
+});
+
+test('V7BEGIN-1: every shipped side door has a landing (the rule never warns on the game’s own doors)', async () => {
+  const { MAPS, DOOR_TABLE } = await import('../../js/works/room-maps.js');
+  const { carvedLines, doorLanding } = await import('../../js/works/world/door-carve.js');
+  let sideDoors = 0;
+  for (const [room, doors] of Object.entries(DOOR_TABLE)) {
+    for (const d of doors) {
+      if (d.side !== 'L' && d.side !== 'R') continue;
+      sideDoors++;
+      const carved = carvedLines(MAPS[room], [d]);
+      assert.equal(doorLanding(carved, d), true, `${room} -> ${d.to} (${d.side} rows ${d.a}-${d.b}) has a landing`);
+    }
+  }
+  assert.ok(sideDoors > 20, `the guard covers the shipped side doors (${sideDoors})`);
+});
+
+test('V7-rooms-3: the Room editor passes each doorway’s neighbour and its own id to the checklist', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const src = await readFile(new URL('../../editor/rooms/rooms.js', import.meta.url), 'utf8');
+  assert.match(src, /shutter: !!d\.shutter, to: d\.to \}/);
+  assert.match(src, /starter: isStarterMap\(\), room: cur\.id \}/);
 });

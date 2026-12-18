@@ -420,6 +420,19 @@ test('RUX-7: exportStacks trims to the newest steps; draftAdoptable guards stale
   assert.equal(draftAdoptable({ savedSnapshot: 'x' }, 'x'), false, 'no sections, nothing to restore');
 });
 
+test('V7-rooms-1: a manual save saves in place like auto-save; only the play panel decides reloading', () => {
+  const src = roomsSrc();
+  // The manual-save branch used to reload the page ("Saved. Reloading the maps…"), which
+  // silently dropped every room's undo/redo history. The save must not reload at all; the
+  // play panel hot-reloads the game instead, for manual and auto saves alike.
+  assert.doesNotMatch(src, /Saved\. Reloading the maps/, 'no reload after a manual save');
+  const saveStart = src.indexOf('async function save(isAuto)');
+  assert.ok(saveStart > 0, 'save() found');
+  const saveBody = src.slice(saveStart, src.indexOf('\n}\n', saveStart));
+  assert.doesNotMatch(saveBody, /location\.reload/, 'save() never reloads the page');
+  assert.match(saveBody, /if \(playPanel\.isOpen\(\)\) playPanel\.notifySaved\(\);/, 'the play panel still hot-reloads the game');
+});
+
 test('RUX-7: rooms.js keeps a reload draft of unsaved work and adopts it on boot', () => {
   const src = roomsSrc();
   assert.match(src, /jump-editor:room-draft/);

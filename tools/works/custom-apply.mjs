@@ -7,7 +7,7 @@ import { VESSELS } from './secrets.mjs';
 import { auditRoom } from './door-rules.mjs';
 import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, FOE_BASES, FOE_GLYPH_POOL, foeHpCap, worldOf, WORLD_RE, MAIN_WORLD, GAME_BOSSES } from '../../js/works/custom/custom.js';
 import { RECTS, validRects, SOLID_TILE_SET } from '../../js/works/world/layout.js';
-import { carveDoor } from '../../js/works/world/door-carve.js';
+import { carveDoor, doorLanding } from '../../js/works/world/door-carve.js';
 import { unsealedGateComponents } from '../../js/works/world/gate-seal.js';
 import { roomSoundErrors } from '../../js/works/world/room-sound.js';
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
@@ -158,6 +158,30 @@ export function checkSigns(R, errors, warnings = errors) {
       const text = entry && typeof entry === 'object' ? entry.text : entry;
       if (!(typeof text === 'string' && text.trim()))
         warnings.push(`${id}: the sign at ${c},${r} has no words, so the game leaves it out — type its words in the room's Sign text (or erase the sign)`);
+    }
+  }
+}
+
+// A side door with nothing to land on just inside it (V7BEGIN-1: a tall room's top door
+// over the shaft, first plank several rows below): arriving, the hero falls in fine, but
+// placed just inside the opening — how doors.test.mjs crosses every door, no jump — the
+// hero falls past the opening and can never walk back through, so `npm run check` fails
+// the room while the editor used to say "No problems". Warn with the fix named, like
+// checkSigns: saving is never refused, --strict (check/share/merge) refuses it, and the
+// room editor's live checks show it. Judged on the built (carved) grids by the one rule
+// in door-carve.js, scoped to editor-authored rooms (new + repainted), like the checks
+// above: shipped rooms cross by construction. TABLE doors carry the destination room.
+export function checkDoorLandings(R, TABLE, errors, warnings = errors) {
+  const ids = [...customRoomIds(), ...Object.keys(isObj(CUSTOM.overrides) ? CUSTOM.overrides : {}).filter(id => R[id] && !customRoomIds().includes(id))];
+  for (const id of ids) {
+    const g = R[id];
+    if (!g) continue;
+    const lines = g.lines();
+    for (const d of TABLE[id] || []) {
+      if (d.side !== 'L' && d.side !== 'R') continue;
+      if (doorLanding(lines, d)) continue;
+      const ic = d.wall + (d.side === 'L' ? 1 : -1);
+      warnings.push(`${id}: the door to ${d.to} (${d.side}) opens over a drop — add a ledge under this door (paint rock or a plank at ${ic},${d.b + 1}), or move the door down`);
     }
   }
 }

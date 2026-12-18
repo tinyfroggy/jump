@@ -28,6 +28,40 @@ test('rock behind a door keeps the tile inside the door', () => {
   assert.match(friendlyMessage(p), /behind a door/);
 });
 
+// V7-rooms-3: reach and entry fairness report the same buried door in near-identical words.
+// The Checks panel shows ONE plain warning naming the door and the cause (the floor covers it).
+test('a buried door is one warning in plain words, not two near-identical ones', () => {
+  const reach = 'A10: no spot to arrive on from the door from A9 — clear the doorway so the hero lands inside the room';
+  const fairness = 'A10: no arrival spot from the door from A9 — clear the doorway so the hero lands inside the room';
+  const problems = parseProblems([reach, fairness]);
+  assert.equal(problems.length, 1, 'the two reports of one buried door dedupe to one problem');
+  assert.equal(problems[0].kind, 'door-buried');
+  assert.equal(problems[0].room, 'A10');
+  const text = friendlyMessage(problems[0]);
+  assert.match(text, /The floor covers the door from A9/);
+  assert.match(text, /inside A10/);
+  assert.match(text, /Clear the tiles in front of the door, or move the door/);
+  // Two different buried doors (different neighbours) stay two warnings.
+  const two = parseProblems([reach, 'A10: no arrival spot from the door from A1 — clear the doorway so the hero lands inside the room']);
+  assert.equal(two.length, 2);
+  // Rooms are counted once each for the chip.
+  assert.deepEqual(countByRoom(problems), { A10: 1 });
+});
+
+// V7BEGIN-1: a side door with no landing just inside (the author warns "opens over a
+// drop") reads in plain words, naming the ledge fix — never the build's shorthand.
+test('a door over a drop is one plain warning naming the ledge', () => {
+  const p = parseProblem('B9: the door to A10 (R) opens over a drop — add a ledge under this door (paint rock or a plank at 28,16), or move the door down');
+  assert.equal(p.room, 'B9');
+  assert.equal(p.kind, 'door-drop');
+  const text = friendlyMessage(p);
+  assert.match(text, /opens over a drop/);
+  assert.match(text, /Add a ledge under the door/);
+  assert.match(text, /or move the door down/);
+  // The ledge tile the author names (28,16) is where the mark lands.
+  assert.deepEqual(tileMarks([p], 'B9').map(m => [m.col, m.row]), [[28, 16]]);
+});
+
 test('a problem with no tile has no coordinates and goes to the banner', () => {
   const p = parseProblem('A9: the map must be 60 x 34 tiles (2 x 2 cells)');
   assert.equal(p.room, 'A9');
