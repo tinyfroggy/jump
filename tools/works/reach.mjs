@@ -36,14 +36,16 @@
 // crosses the opening's middle, 4 px earlier); pickups are touched when the hurt box enters their
 // tile; foes are ignored except as advanced pogo platforms; crumbling blocks count as solid; the
 // machine gun's ground effect is not modelled; the Hook is captured against isolated blocks.
-import { writeFileSync, mkdirSync, realpathSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { captureAll, B, ITEM_BITS } from './reach-capture.mjs';
 import { ROOM_ORDER, START_ROOM, bossFlag } from '../../js/works/rooms.js';
 import { parseRoom, liveMap, entrySpawn } from '../../js/works/run.js';
 import { guardCli } from './cli.mjs';
 
-const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+// The CLI is Node's; the Room editor's way-back worker imports the analyzer in the browser.
+const node = typeof process !== 'undefined' && !!process.versions?.node;
+const { writeFileSync, mkdirSync, realpathSync } = node ? await import('node:fs') : {};
+const { fileURLToPath } = node ? await import('node:url') : {};
+const ROOT = node ? fileURLToPath(new URL('../..', import.meta.url)) : '';
 const TILE = 16, PW = 8, PH = 14;
 const CONSUME = B.DJ | B.DASH | B.PISTOL | B.RPG | B.SNIPER | B.MG | B.HOOK;
 const TECH = B.DASH | B.PISTOL | B.RPG | B.SNIPER | B.MG;
@@ -167,10 +169,13 @@ class Trie {
 
 // Start kinds: ground (standing), run (standing with a run-up), walkoff (leaving a ledge),
 // wall (clinging), pogo (just bounced), drop (airborne at rest after a ceiling bump).
-let TRIES = null, TRAJ_COUNT = 0;
+let TRIES = null, TRAJ_COUNT = 0, SWORD_ONLY = false;
 export const TRAJS = [], TRIE_META = [];
-function buildTries(log) {
-  const trajs = captureAll({ log });
+function buildTries(log, swordOnly) {
+  const trajs = captureAll({ log, swordOnly });
+  SWORD_ONLY = swordOnly;
+  TRIE_META.length = 0;
+  VARIANTS.clear();
   TRAJ_COUNT = trajs.length;
   TRAJS.length = 0; TRAJS.push(...trajs);
   const t0 = Date.now();
@@ -772,7 +777,11 @@ export function tableD() {
 }
 
 // --- main ---------------------------------------------------------------------------------------------
-export function init(log = () => {}) { if (!TRIES) buildTries(log); }
+// swordOnly: build from the moves that need no gear alone (much faster; answers only for an
+// empty gear set, as the Room editor's way-back check asks).
+export function init(log = () => {}, { swordOnly = false } = {}) { if (!TRIES || (SWORD_ONLY && !swordOnly)) buildTries(log, swordOnly); }
+// Drop a room's cached grids (the editor checks a fresh room after every change).
+export function forgetRoom(id) { for (const key of VARIANTS.keys()) if (key.startsWith(`${id}|`)) VARIANTS.delete(key); }
 
 export function analyze({ log = () => {}, rooms = ROOM_ORDER, parts = ['a', 'b', 'c', 'd'] } = {}) {
   const t0 = Date.now();
@@ -829,7 +838,7 @@ export function printReport(R, quiet) {
 }
 
 // Real paths on both sides: a symlink or an encoded path must still run (D3-1).
-const isMain = (() => {
+const isMain = node && (() => {
   try { return !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); }
   catch { return false; }
 })();

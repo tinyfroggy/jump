@@ -9,14 +9,16 @@
 // The capture level is empty except for the few tiles a family needs (the floor tile it starts
 // on, the wall tile it kicks off, a hook target, a rocket's floor). Those tiles are recorded as
 // requirements, so a trajectory is only used in a room where the same tiles are solid.
-import { createHash } from 'node:crypto';
-import { readFileSync, existsSync, mkdirSync, writeFileSync, renameSync, readdirSync, statSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { makeSim, defineLevel, arsenal as ARS, playerMod } from '../../tests/support/harness.mjs';
 import { MOVE } from '../../js/config.js';
 import { SWORD } from '../../js/tuning.js';
 
-const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+// The disk cache is Node's; the Room editor's way-back worker captures in the browser.
+const node = typeof process !== 'undefined' && !!process.versions?.node;
+const { createHash } = node ? await import('node:crypto') : {};
+const { readFileSync, existsSync, mkdirSync, writeFileSync, renameSync, readdirSync, statSync } = node ? await import('node:fs') : {};
+const { fileURLToPath } = node ? await import('node:url') : {};
+const ROOT = node ? fileURLToPath(new URL('../..', import.meta.url)) : '';
 export const T = 16;
 export const MAX_STEPS = 600;          // 5 s: covers a fall through the tallest room (119 rows)
 const SC = 100, SR = 150;               // capture start: node cell (SC, SR-1), feet on row SR's top
@@ -398,7 +400,10 @@ export function sourceHash() {
   return h.digest('hex').slice(0, 16);
 }
 
-export function captureAll({ cacheDir = ROOT + 'dist/works', log = () => {} } = {}) {
+// swordOnly: just the moves that need no gear (no disk cache; the editor's way-back check).
+export function captureAll({ cacheDir = ROOT + 'dist/works', log = () => {}, swordOnly = false } = {}) {
+  const typed = list => list.map(t => ({ ...t, xs: Float32Array.from(t.xs), ys: Float32Array.from(t.ys) }));
+  if (swordOnly) return typed(capture(FAMILIES.filter(f => !f.items), log));
   const hash = sourceHash();
   const file = `${cacheDir}/reach-trajectories.json`;
   if (existsSync(file)) {
@@ -406,10 +411,20 @@ export function captureAll({ cacheDir = ROOT + 'dist/works', log = () => {} } = 
       const j = JSON.parse(readFileSync(file, 'utf8'));
       if (j.hash === hash) {
         log(`trajectories: cache hit (${j.trajs.length}, ${hash})`);
-        return j.trajs.map(t => ({ ...t, xs: Float32Array.from(t.xs), ys: Float32Array.from(t.ys) }));
+        return typed(j.trajs);
       }
     } catch { /* recapture */ }
   }
+  const stored = capture(FAMILIES, log);
+  mkdirSync(cacheDir, { recursive: true });
+  // Write then rename: test files run in parallel processes, and a reader must never see half a file.
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify({ hash, trajs: stored }));
+  renameSync(tmp, file);
+  return typed(stored);
+}
+
+function capture(families, log) {
   const t0 = Date.now(), out = [];
   let dropped = 0;
   // Capture draws from its own fixed random stream and hands the caller's back untouched: a
@@ -417,7 +432,7 @@ export function captureAll({ cacheDir = ROOT + 'dist/works', log = () => {} } = 
   const callerRandom = Math.random;
   Math.random = captureRandom(0x5eed);
   try {
-    for (const f of FAMILIES) {
+    for (const f of families) {
       const r = captureOne(f);
       if (r) out.push(r); else dropped++;
     }
@@ -426,13 +441,7 @@ export function captureAll({ cacheDir = ROOT + 'dist/works', log = () => {} } = 
   // Round once, and use the rounded copy both for the cache and for this caller: a cold cache
   // (fresh capture) and a warm one must give the planner exactly the same trajectories.
   const round = a => Array.from(a, v => Math.round(v * 100) / 100);
-  const stored = out.map(t => ({ ...t, xs: round(t.xs), ys: round(t.ys), ev: t.ev.map(([i, b, rq]) => [i, b, rq.map(([k, x, y]) => [k, Math.round(x * 100) / 100, Math.round(y * 100) / 100])]) }));
-  mkdirSync(cacheDir, { recursive: true });
-  // Write then rename: test files run in parallel processes, and a reader must never see half a file.
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify({ hash, trajs: stored }));
-  renameSync(tmp, file);
-  return stored.map(t => ({ ...t, xs: Float32Array.from(t.xs), ys: Float32Array.from(t.ys) }));
+  return out.map(t => ({ ...t, xs: round(t.xs), ys: round(t.ys), ev: t.ev.map(([i, b, rq]) => [i, b, rq.map(([k, x, y]) => [k, Math.round(x * 100) / 100, Math.round(y * 100) / 100])]) }));
 }
 
 // mulberry32, as tools/works/replay.mjs makeRandom (not imported: replay.mjs starts the Works on load)

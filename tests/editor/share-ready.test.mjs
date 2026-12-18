@@ -21,7 +21,8 @@ import { MAPS } from '../../js/works/room-maps.js';
 import { customRoomIds } from '../../js/works/custom/custom.js';
 import { validateShareData, shareProblems, shareRefusal, unsealedGateErrors } from '../../editor/shared/share.js';
 import { unknownRoomFields } from '../../editor/shared/room-refs.js';
-import { bossGatesSealed, levelChecklist, hasPocket } from '../../editor/rooms/level-checklist.js';
+import { bossGatesSealed, levelChecklist } from '../../editor/rooms/level-checklist.js';
+import { loadWayBackGame, roomWayBack } from '../../editor/rooms/way-back.js';
 import { auditRoom } from '../../tools/works/door-audit.mjs';
 import { startServe } from '../support/serve-kit.mjs';
 import { legacyWork, LEGACY_WARNINGS } from '../support/legacy-work.mjs';
@@ -210,7 +211,10 @@ test('share-ready: a beginner world (separate map + main-map room) passes author
 
   // The way-back warning: the tall room's steps climb back to its door; the same
   // tower with the steps removed is a pocket the checklist flags plainly.
-  assert.equal(hasPocket(data.rooms[sepTall].map, [[13, 0], [14, 0], [15, 0], [16, 0]]), false, 'the tall room climbs back to its top door');
+  const game = await loadWayBackGame();
+  const tall = roomWayBack(game, { map: data.rooms[sepTall].map, doorways: [{ side: 'T', wall: 0, a: 13, b: 16 }] });
+  assert.ok(tall.entrances > 0, 'the tall room was really checked');
+  assert.equal(tall.pockets.length, 0, 'the tall room climbs back to its top door');
   const pitMap = roomMap(CW, 3 * CH, [
     ...Array.from({ length: 6 }, (_, i) => ({ c: 1 + i, r: 5, ch: '=' })),
     { c: 0, r: 5, ch: '.' },
@@ -218,8 +222,9 @@ test('share-ready: a beginner world (separate map + main-map room) passes author
   // A door opening in the left wall at the ledge, then a long fall to the floor.
   const pitRows = pitMap.map(l => l.split(''));
   for (const r of [2, 3, 4, 5]) pitRows[r][0] = '.';
-  assert.equal(hasPocket(pitRows.map(l => l.join(''))), true, 'a deep fall with no climb back is a pocket');
-  const wayBack = levelChecklist({ map: pitRows.map(l => l.join('')), doors: 1 }).find(s => s.id === 'way-back');
+  const pit = roomWayBack(game, { map: pitRows.map(l => l.join('')), doorways: [{ side: 'L', wall: 0, a: 2, b: 5 }] });
+  assert.ok(pit.pockets.length > 0, 'a deep fall with no climb back is a pocket');
+  const wayBack = levelChecklist({ map: pitRows.map(l => l.join('')), doors: 1, wayBack: pit }).find(s => s.id === 'way-back');
   assert.equal(wayBack.done, false, 'the checklist does not tick a pocket');
   assert.equal(wayBack.warn, true, 'a pocket is a warning, not a quiet to-do');
   assert.match(wayBack.label, /^Warning: a pit may have no way back/);
