@@ -1,0 +1,250 @@
+// Boss gates (G) around a boss made in the editors, entered the way a player enters: through the
+// room's door (V5-RM-1 / V5-content-1: they used to shut in front of the hero, or never). The
+// gates must shut behind the hero, with them on the boss's side. Also V5-RM-7: a boss with no
+// fight plan shuts them too.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { worksSim, col } from '../../support/works-kit.mjs';
+import { damageEnemy } from '../../../js/entities/enemy.js';
+import { registerCustomFoe, FOE_OF } from '../../../js/works/foes/roles.js';
+import { ROOMS, DOOR_TABLE } from '../../../js/works/rooms.js';
+import { RECTS } from '../../../js/works/world/layout.js';
+
+const T = 16;
+const FIGHT = { phases: [{ from: 1, moves: [{ move: 'wait', wait: 2 }] }] };
+const BOSS = { name: 'Gate Boss', base: 'charger', hp: 80, size: 2, boss: true, tier: 'boss', air: false };
+for (const [glyph, foe] of [['6', { ...BOSS, fight: FIGHT }], ['5', { ...BOSS, name: 'Plain Boss' }]]) {
+  FOE_OF[glyph] = `wk_custom${glyph}`;
+  registerCustomFoe(glyph, foe);
+}
+
+// A 30 x 17 room: a rock ring, two rows of floor at the bottom.
+function blank() {
+  const g = [];
+  for (let r = 0; r < 17; r++) g.push((r === 0 || r >= 15 ? '#'.repeat(30) : `#${'.'.repeat(28)}#`).split(''));
+  return g;
+}
+const fill = (g, c0, c1, r0, r1, ch) => { for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) g[r][c] = ch; };
+
+let cell = 3000, n = 0;
+// Two rooms joined by one door; returns a sim standing in the first ("hall") room.
+function pair(hall, arena, side, a, b, boss) {
+  const A = `ZGH${n}`, B = `ZGA${n}`;
+  n++;
+  const back = { L: 'R', R: 'L', T: 'B', B: 'T' }[side]; // `side` is the arena wall the door is in
+  const wall = s => ({ L: 0, R: 29, T: 0, B: 16 })[s];
+  for (const [id, g] of [[A, hall], [B, arena]]) {
+    ROOMS[id] = { name: id, district: 'A', zone: 'Test', zoneId: 'wk_intake', map: g.map(r => r.join('')) };
+  }
+  DOOR_TABLE[A] = [{ to: B, side: back, wall: wall(back), a, b }];
+  DOOR_TABLE[B] = [{ to: A, side, wall: wall(side), a, b }];
+  const [dx, dy] = { L: [-1, 0], R: [1, 0], T: [0, -1], B: [0, 1] }[side]; // where the hall lies
+  RECTS[B] = [[cell, 40, 1, 1]];
+  RECTS[A] = [[cell + dx, 40 + dy, 1, 1]];
+  cell += 4;
+  const sim = worksSim(A);
+  sim.world.damagePlayer = () => {};
+  sim.idle();
+  sim.arena = B;
+  sim.boss = () => (sim.run.roomId === B ? sim.world.enemies.find(e => e.kind === `wk_custom${boss}`) : null);
+  return sim;
+}
+
+// A side doorway (rows 11-14) with the gate `gateCol` tiles in; rock above it unless `unsealed`.
+function sideArena(side, gateCol, { boss = '6', unsealed = false } = {}) {
+  const at = c => (side === 'L' ? c : 29 - c);
+  const hall = blank(), arena = blank();
+  const out = side === 'L' ? 'R' : 'L';
+  for (let r = 11; r <= 14; r++) { hall[r][out === 'L' ? 0 : 29] = '.'; arena[r][at(0)] = '.'; }
+  hall[14][out === 'L' ? 24 : 5] = 'P';
+  arena[14][at(20)] = boss;
+  fill(arena, at(gateCol), at(gateCol), 11, 14, 'G');
+  if (!unsealed) fill(arena, at(gateCol), at(gateCol), 1, 10, '#');
+  const sim = pair(hall, arena, side, 11, 14, boss);
+  sim.place(col(out === 'L' ? 4 : 24), 15 * T);
+  sim.step(5);
+  // Tiles the hero is in from the arena's door: the far edge of the body, and the near one.
+  sim.lead = () => (side === 'L' ? (sim.p.x + sim.p.w) / T : 30 - sim.p.x / T);
+  sim.tail = () => (side === 'L' ? sim.p.x / T : 30 - (sim.p.x + sim.p.w) / T);
+  sim.gateSolid = () => sim.world.level.isSolidAt(at(gateCol) * T + 8, 13 * T + 8);
+  sim.inKey = side === 'L' ? 'right' : 'left';
+  sim.outKey = side === 'L' ? 'left' : 'right';
+  return sim;
+}
+
+// Walks in through the door and on; fails if the gates are ever shut with the hero not past them.
+function walkIn(sim, gateCol, what) {
+  sim.input.hold(sim.inKey);
+  let inside = 0;
+  for (let i = 0; i < 900 && inside < 150; i++) {
+    sim.step(1);
+    if (sim.run.roomId !== sim.arena) continue;
+    inside++;
+    if (!sim.world.level.gatesOpen) assert.ok(sim.tail() >= gateCol + 1, `${what}: the gates shut with the hero ${sim.tail().toFixed(2)} tiles in, not past them`);
+  }
+  sim.input.release(sim.inKey);
+  sim.step(20);
+  assert.ok(sim.boss(), `${what}: walked into the arena`);
+  assert.ok(sim.tail() >= gateCol + 1, `${what}: the hero got past the gate (${sim.tail().toFixed(2)} tiles in)`);
+  assert.equal(sim.world.level.gatesOpen, false, `${what}: the gates shut behind the hero`);
+  assert.equal(sim.gateSolid(), true, `${what}: the shut gate is solid`);
+}
+
+for (const side of ['L', 'R']) {
+  for (const gateCol of [0, 1, 2, 3, 6]) {
+    test(`boss gates: in by the ${side} door with the gate ${gateCol} tiles in, they shut behind the hero and keep them in`, () => {
+      const sim = sideArena(side, gateCol);
+      walkIn(sim, gateCol, `${side} door, gate ${gateCol}`);
+      sim.input.hold(sim.outKey);
+      sim.step(300);
+      sim.input.release(sim.outKey);
+      assert.equal(sim.run.roomId, sim.arena, 'no walking back out during the fight');
+      assert.ok(sim.tail() >= gateCol + 1, 'stopped by the shut gate');
+      assert.ok(side === 'L' ? sim.run.safe.x > (gateCol + 1) * T : sim.run.safe.x < (29 - gateCol) * T, 'a hazard return lands inside the arena');
+      damageEnemy(sim.world, sim.boss(), 999, 'sword');
+      sim.step(2);
+      assert.equal(sim.world.level.gatesOpen, true, 'gates open when the boss dies');
+    });
+  }
+}
+
+test('boss gates: standing between the door and the gate, the hero is never shut out', () => {
+  const sim = sideArena('L', 6);
+  sim.input.hold('right');
+  sim.until(s => s.run.roomId === sim.arena, 600);
+  sim.until(() => sim.p.x + sim.p.w / 2 >= 3 * T, 600);
+  sim.input.release('right');
+  sim.step(240);
+  assert.ok(sim.boss(), 'the hero is in the boss room');
+  assert.ok(sim.lead() < 6, 'and still in front of the gate');
+  assert.equal(sim.world.level.gatesOpen, true, 'the gates wait');
+  walkIn(sim, 6, 'after waiting');
+});
+
+test('boss gates: a boss with no fight plan shuts them too', () => {
+  const sim = sideArena('L', 2, { boss: '5' });
+  walkIn(sim, 2, 'no fight plan');
+  assert.equal(sim.boss().fightPhases, undefined);
+  damageEnemy(sim.world, sim.boss(), 999, 'sword');
+  sim.step(2);
+  assert.equal(sim.world.level.gatesOpen, true, 'and open them when it dies');
+});
+
+test('boss gates: a gate with no rock above it still shuts only once the hero is past it', () => {
+  for (const side of ['L', 'R']) walkIn(sideArena(side, 3, { unsealed: true }), 3, `${side} door, open above`);
+});
+
+test('boss gates: gates that come open again under a live boss are shut again', () => {
+  const sim = sideArena('L', 2);
+  walkIn(sim, 2, 'first');
+  sim.world.level.setGates(true); // what a level rebuild can leave when a body is in the way
+  sim.step(2);
+  assert.equal(sim.world.level.gatesOpen, false);
+});
+
+// A charger can run out through the open gate while the hero is still at the door. The gates must
+// not then shut around the corridor, with the arena behind them.
+test('boss gates: a boss that ran out to the door does not shut the hero out of the arena', () => {
+  for (const unsealed of [false, true]) {
+    const sim = sideArena('L', 6, { unsealed });
+    sim.input.hold('right');
+    sim.until(s => s.run.roomId === sim.arena, 600);
+    sim.input.release('right');
+    const boss = sim.boss();
+    boss.x = 3 * T; // out in front of the gate, beside the hero
+    sim.step(2);
+    assert.equal(sim.world.level.gatesOpen, true, `the gates wait (${unsealed ? 'open above' : 'sealed'})`);
+  }
+});
+
+// setGates refuses while a body stands in a gate tile; the shut must not count until it works.
+test('boss gates: a body in the gate delays the shut, and it shuts once the body is out', () => {
+  const sim = sideArena('L', 3);
+  sim.input.hold('right');
+  sim.until(s => s.run.roomId === sim.arena, 600);
+  const boss = sim.boss(), home = boss.x;
+  for (let i = 0; i < 240 && sim.tail() < 7; i++) {
+    boss.x = 3 * T;
+    sim.p.iframeT = 9;
+    sim.step(1);
+    assert.equal(sim.world.level.gatesOpen, true, 'not shut on a body');
+  }
+  sim.input.release('right');
+  assert.ok(sim.tail() >= 7, `the hero walked past the gate (${sim.tail().toFixed(2)} tiles in)`);
+  boss.x = home;
+  sim.step(2);
+  assert.equal(sim.world.level.gatesOpen, false, 'shut as soon as the gate is clear');
+});
+
+test('boss gates: a hero still partly over an open-topped gate is not past it', () => {
+  const sim = sideArena('L', 3, { unsealed: true });
+  sim.input.hold('right');
+  sim.until(s => s.run.roomId === sim.arena, 600);
+  sim.input.release('right');
+  const above = x => { sim.p.x = x; sim.p.y = 6 * T; sim.p.vx = sim.p.vy = 0; sim.step(1); };
+  above(4 * T - 3); // the gate is column 3: the middle of the body is past it, its back edge is not
+  assert.equal(sim.world.level.gatesOpen, true, 'the gate waits');
+  above(4 * T);
+  assert.equal(sim.world.level.gatesOpen, false, 'and shuts once the whole body is past');
+});
+
+// A floor doorway: the gate lies flat across a hole (cols 12-17) with rock at both ends.
+for (const row of [1, 3]) {
+  test(`boss gates: dropping in through a ceiling door, a flat gate ${row} tiles down shuts above the hero`, () => {
+    const hall = blank(), arena = blank();
+    fill(hall, 12, 17, 15, 16, '.');
+    hall[14][4] = 'P';
+    fill(arena, 12, 17, 0, 0, '.');
+    fill(arena, 11, 11, 1, row, '#');
+    fill(arena, 18, 18, 1, row, '#');
+    fill(arena, 12, 17, row, row, 'G');
+    arena[14][24] = '6';
+    const sim = pair(hall, arena, 'T', 12, 17, '6');
+    sim.place(col(14), 15 * T);
+    for (let i = 0; i < 600; i++) {
+      sim.step(1);
+      if (sim.run.roomId === sim.arena && !sim.world.level.gatesOpen) assert.ok(sim.p.y >= (row + 1) * T - 0.01, `shut with the hero's head at ${sim.p.y}, above the gate`);
+    }
+    assert.ok(sim.boss(), 'fell into the arena');
+    assert.equal(sim.world.level.gatesOpen, false, 'the gate shut above the hero');
+    assert.equal(sim.world.level.isSolidAt(14 * T, row * T + 8), true);
+  });
+}
+
+// A floor door: the hero climbs up through the hole and lands beside it.
+function floorDoorArena(gates, bossCol = 27) {
+  const hall = blank(), arena = blank();
+  fill(hall, 12, 17, 0, 0, '.');
+  fill(hall, 12, 17, 4, 4, '='); // a ledge under the hole to jump from
+  hall[14][4] = 'P';
+  fill(arena, 12, 17, 15, 16, '.');
+  gates(arena);
+  arena[14][bossCol] = '6';
+  const sim = pair(hall, arena, 'B', 12, 17, '6');
+  sim.place(col(16), 4 * T);
+  sim.step(5);
+  sim.p.vy = -500;
+  sim.p.grounded = false;
+  sim.until(s => s.run.roomId === sim.arena, 240);
+  assert.equal(sim.run.roomId, sim.arena, 'came up through the floor');
+  sim.step(60);
+  return sim;
+}
+
+test('boss gates: climbing in through a floor door, a flat gate across the hole shuts under the hero', () => {
+  const sim = floorDoorArena(g => fill(g, 12, 17, 15, 15, 'G'));
+  assert.ok(sim.p.y + sim.p.h <= 15 * T + 0.01, 'the hero is above the gate');
+  assert.equal(sim.world.level.gatesOpen, false, 'the gate shut under the hero');
+  assert.equal(sim.world.level.isSolidAt(14 * T, 15 * T + 8), true);
+});
+
+test('boss gates: climbing in through a floor door, an upright gate further on waits for the hero', () => {
+  const sim = floorDoorArena(g => { fill(g, 6, 6, 11, 14, 'G'); fill(g, 6, 6, 1, 10, '#'); }, 2); // left of the landing
+  assert.ok(sim.p.x > 7 * T, 'the hero landed in front of the gate');
+  assert.equal(sim.world.level.gatesOpen, true, 'the gate waits');
+  sim.input.hold('left');
+  sim.step(200);
+  sim.input.release('left');
+  assert.ok(sim.p.x + sim.p.w < 6 * T, `the hero got past the gate (at ${(sim.p.x / T).toFixed(2)})`);
+  assert.equal(sim.world.level.gatesOpen, false, 'and it shut behind them');
+});

@@ -148,7 +148,7 @@ export function createLiveChecks(opts = {}) {
       btn.type = 'button';
       btn.title = p.raw;
       btn.append(el('span', 'live-friendly', friendlyMessage(p)));
-      const meta = [p.room ? `Room ${p.room}` : 'Whole game', ...(p.col != null ? [`tile ${p.col},${p.row}`] : [])].join(' · ');
+      const meta = [p.room ? `Room ${p.room}` : 'Whole game', ...(p.col != null ? [`tile ${p.col},${p.row}`] : []), ...(p.picture ? [`picture ${p.picture.index + 1}`] : [])].join(' · ');
       btn.append(el('span', 'live-meta', meta));
       btn.append(el('span', 'live-raw', p.raw));
       btn.addEventListener('click', () => jump(p));

@@ -15,7 +15,7 @@ import { EFFECTS, effectCanvas } from '../../js/works/art/astra/library.js';
 import { pen } from '../../js/works/art/astra/engraving.js';
 import { roomMid, sceneryFrameIndex, drawPatternGrid } from '../../js/works/custom/art.js';
 import { thumbFrameIndex } from '../../js/works/custom/art-anim.js';
-import { roomRects as layerRoomRects, screenRects as layerScreenRects, stampInfo, clampedPos, itemOutsideRoom, itemContainsPoint, normalizeFit, defaultDepthForLayer, MAX_ITEM_STAMPS, FIT_MODES, sceneryEntryEmpty } from '../../js/works/view/layer-fit.js';
+import { roomRects as layerRoomRects, screenRects as layerScreenRects, stampInfo, clampedPos, itemVisibleInRoom, itemLost, broughtIn, seenRect, itemScale, rawDepth, itemContainsPoint, normalizeFit, defaultDepthForLayer, MAX_ITEM_STAMPS, FIT_MODES, sceneryEntryEmpty } from '../../js/works/view/layer-fit.js';
 import { LIKE, foeSpeed, foeDamage, foeHpCap } from '../../js/works/custom/custom.js';
 import { isHexColour } from '../../js/works/custom/drawing-check.js';
 import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds, clampScreens, screenSize, thumbHash } from './room-preview.js';
@@ -26,7 +26,7 @@ import { setOverrideMap, roomDataSnapshot, roomContentDirty, isEdgeTile } from '
 import { COLLAPSED_GROUPS_KEY, brushFootprint, filterBrushGroups, glyphSpriteName, parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel } from './brush-palette.js';
 import { createRoomHistory, restoreDoorsStep, draftAdoptable, scrubRoomRefs, scrubDoors, scrubSceneryRefs } from './undo-logic.js';
 import { syncFoeParams, syncFoeParamsMapped, foeParamOk, customFoeBrushGlyphs, adoptFreshFoes } from '../shared/foe-core.js';
-import { resizeRoom, resizeWhy, resizeImpact, outsideScenery } from './room-resize.js';
+import { resizeRoom, resizeWhy, resizeImpact, outsideScenery, sceneryItemSpot } from './room-resize.js';
 import { preserveTemplateObligations } from './room-templates.js';
 import { attachWorldMap } from './world-map.js';
 import { openHistory } from '../shared/history.js';
@@ -47,6 +47,7 @@ import { maybeStartTour, startTour } from './tour.js';
 import { downloadShareFile, parseShareFile, roomReplacementErrors, shareProblems, shareRefusal, unfinishedNote } from '../shared/share.js';
 import { initPlayData, drawPlayData, togglePlayData, mapTintForRoom, refreshPlayData } from './play-data.js';
 import { levelChecklist, checklistProgress } from './level-checklist.js';
+import { parseProblem } from './live-checks-core.js';
 import { GAME_BOSSES, GAME_BOSS_INFO, bossLabel, bossRoomAdvice, GAME_TRAPS, TRAP_KINDS, trapTemplate, SHIPPED_TRAPS, NEW_ROOM_PIECES, PIECE_CHOICES, PIECE_SETTING, syncPieceParams } from '../shared/game-things.js';
 
 const T = 16; // layer pixels per tile
@@ -1662,15 +1663,26 @@ async function applyResize(id, newW, newH) {
   const scOut = impact && impact.scenery ? impact.scenery : outsideScenery(data.scenery[id], cols, rows);
   const paramLost = impact ? Object.entries(impact.droppedParams || {}).filter(([, n]) => n > 0) : [];
   const foeLost = impact ? Object.entries(impact.droppedFoeTunings || {}).filter(([, n]) => n > 0) : [];
-  const lost = [impact && impact.cutOff.length ? `${impact.cutOff.length} tile${impact.cutOff.length === 1 ? '' : 's'}` : '',
-    scOut.tiles ? `${scOut.tiles} block tile${scOut.tiles === 1 ? '' : 's'}` : '',
-    scOut.items ? `${scOut.items} picture${scOut.items === 1 ? '' : 's'}` : '',
+  // Pictures that were lost already are still listed, and said to be so.
+  const wasLost = !scOut.items ? 0 : (data.scenery[id]?.items || []).filter(it => {
+    const sz = sizeOfItem(it);
+    return sz && itemLost(it, sz.w, sz.h, room.map[0].length * T, room.map.length * T) && !sceneryItemSpot(it, room.map[0].length, room.map.length, cols, rows, sizeOfItem).visible;
+  }).length;
+  const tilesCut = (impact ? impact.cutOff.length : 0) + (scOut.tiles || 0);
+  const cut = [impact && impact.cutOff.length ? `${impact.cutOff.length} tile${impact.cutOff.length === 1 ? '' : 's'}` : '',
+    scOut.tiles ? `${scOut.tiles} block tile${scOut.tiles === 1 ? '' : 's'}` : ''].filter(Boolean);
+  const gone = [scOut.items ? `${scOut.items} picture${scOut.items === 1 ? '' : 's'}${wasLost ? ` (${wasLost === scOut.items ? 'the game was not showing ' + (wasLost === 1 ? 'it' : 'them') : `${wasLost} of them never showed in the game`})` : ''}` : '',
     ...paramLost.map(([ch, n]) => `${n} ${ch === 'S' ? 'sign text' : glName(ch)} setting${n === 1 ? '' : 's'}`),
     ...foeLost.map(([ch, n]) => `${n} tuned ${glName(ch)} cop${n === 1 ? 'y' : 'ies'}`),
     impact && impact.droppedEntries.length ? `${impact.droppedEntries.length} arrival spot${impact.droppedEntries.length === 1 ? '' : 's'} (from ${impact.droppedEntries.join(', ')})` : '',
     impact && impact.droppedTraps ? `${impact.droppedTraps} trap machine${impact.droppedTraps === 1 ? '' : 's'}` : ''].filter(Boolean);
-  const movedNote = scOut.moved ? `\n\n${scOut.moved} sky picture${scOut.moved === 1 ? '' : 's'} will move with the room's centre, so they stay where you see them on screen.` : '';
-  if (lost.length && !(await confirmAction({ title: `Make ${id} ${newW} x ${newH} screens?`, message: `This cuts off ${lost.join(', ')}, which ${lost.length === 1 ? 'is' : 'are'} not just rock or air.${movedNote}\n\nCtrl+Z brings it all back.`, confirmLabel: 'Resize room', cancelLabel: 'Keep size' }))) { refreshUi(); return { ok: false, cancelled: true }; }
+  const one = scOut.moved === 1;
+  const message = [
+    cut.length ? `This cuts off ${cut.join(', ')}, which ${tilesCut === 1 ? 'is' : 'are'} not just rock or air.` : '',
+    gone.length ? `${cut.length ? 'It also removes' : 'This removes'} ${gone.join(', ')}.` : '',
+    scOut.moved ? `${scOut.moved} far or close-up picture${one ? '' : 's'} will move with the room's centre, so ${one ? 'it looks' : 'they look'} the same from the room's top-left corner.` : '',
+    'Ctrl+Z brings it all back.'].filter(Boolean).join('\n\n');
+  if ((cut.length || gone.length) && !(await confirmAction({ title: `Make ${id} ${newW} x ${newH} screens?`, message, confirmLabel: 'Resize room', cancelLabel: 'Keep size' }))) { refreshUi(); return { ok: false, cancelled: true }; }
   beginMapSnapshot(id, 'resize room');
   const r = resizeRoom(data, liveRects(), id, newW, newH, { sizeOf: sizeOfItem });
   // Sync the open room's grid BEFORE committing the step (V1-ROOMS-UNDO-2): the commit
@@ -1690,7 +1702,7 @@ async function applyResize(id, newW, newH) {
   const notes = [r.kept.length ? `doors kept: ${r.kept.join(', ')}` : '', r.dropped.length ? `doors removed: ${r.dropped.join(', ')} (that wall is gone)` : '',
     r.droppedEntries && r.droppedEntries.length ? `arrival spots from ${r.droppedEntries.join(', ')} removed (outside the smaller room)` : '',
     r.droppedTraps ? `${r.droppedTraps} trap machine${r.droppedTraps === 1 ? '' : 's'} removed (outside the smaller room)` : '',
-    r.movedItems ? `${r.movedItems} sky picture${r.movedItems === 1 ? '' : 's'} moved with the centre` : ''].filter(Boolean);
+    r.movedItems ? `${r.movedItems} far or close-up picture${r.movedItems === 1 ? '' : 's'} moved with the centre` : ''].filter(Boolean);
   toast(`${id} is now ${newW} x ${newH} screens${notes.length ? ` — ${notes.join('; ')}` : ''}. Save to keep it; Ctrl+Z undoes it.`, 4500);
   return r;
 }
@@ -2139,8 +2151,9 @@ const mine = () => { tidyScenery(); return { rooms: data.rooms, overrides: data.
 function showResult(r, okText) {
   const box = $('#msg');
   const row = (cls, text, line) => {
-    const m = /^([ABC]\d{1,2}):.* at (\d+),(\d+)/.exec(line);
-    return h('div', { class: cls, title: m ? 'Show it' : '', onclick: () => { if (!m) return; openRoom(m[1]); focusTile(+m[2], +m[3]); } }, text);
+    const p = parseProblem(line);
+    const go = p && p.room && (p.picture || p.col != null);
+    return h('div', { class: cls, title: go ? 'Show it' : '', onclick: () => { if (go) gotoProblem(p); } }, text);
   };
   // Warnings never refuse a save, but sharing refuses them: list them under a good result too.
   const warnings = (r.warnings || []).slice(0, 40).map(line => row('warn', `Warning: ${line}`, line));
@@ -2154,6 +2167,64 @@ function focusTile(c, r) {
   view.zoom = Math.max(view.zoom, 2);
   view.x = rr.width / 2 - (c + .5) * T * view.zoom; view.y = rr.height / 2 - (r + .5) * T * view.zoom;
   flash = { c, r, until: performance.now() + 2500 }; draw();
+}
+// A problem clicked in the live panel or the Checks list: open its room and show the thing. A
+// picture's position is in room pixels, so it is selected and framed, never read as a tile.
+function gotoProblem(p) {
+  if (p.room && p.room !== cur.id && roomExists(p.room)) openRoom(p.room);
+  if (!p.room || p.room !== cur.id) return;
+  if (p.picture) showPicture(p.picture);
+  else if (p.col != null) focusTile(p.col, p.row);
+}
+function showPicture({ index, x, y }) {
+  const list = items();
+  // The warning can be a second old: go by where the picture was said to be, then by number.
+  const at = it => !!it && it.x === x && it.y === y;
+  const i = x === null || at(list[index]) ? index : list.findIndex(at);
+  if (!list[i]) return toast('That picture has moved or is gone. The checks run again in a moment.');
+  if (mode !== 'art') setMode('art');
+  const layerBox = $(`#v${String(list[i].layer)[0]?.toUpperCase()}${String(list[i].layer).slice(1)}`);
+  if (layerBox) layerBox.checked = true;
+  setSel(i); renderArt(); frameItem(list[i]);
+}
+// Where the whole-room view puts a picture: its copies in the room, or (none there) its own spot.
+function itemBoxes(it, img) {
+  const { w: RW, h: RH } = roomPx();
+  const rects = layerRoomRects(it, img.width, img.height, RW, RH);
+  return rects.length ? rects : [{ x: +it.x || 0, y: +it.y || 0, w: img.width * itemScale(it), h: img.height * itemScale(it) }];
+}
+// Bounds by a scalar loop (no mapped arrays, no 8192-argument spread).
+function boundsOf(rects) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const r of rects) { if (r.x < x0) x0 = r.x; if (r.y < y0) y0 = r.y; if (r.x + r.w > x1) x1 = r.x + r.w; if (r.y + r.h > y1) y1 = r.y + r.h; }
+  return { x0, y0, x1, y1 };
+}
+// Frame one picture with at least a screen around it. One outside the room is framed together
+// with the whole room, so the view never lands on empty space.
+function frameItem(it) {
+  const img = itemImage(it);
+  if (!img) return;
+  const { w: RW, h: RH } = roomPx();
+  let { x0, y0, x1, y1 } = boundsOf(itemBoxes(it, img));
+  const away = !itemVisibleInRoom(it, img.width, img.height, RW, RH);
+  if (away) { x0 = Math.min(x0, 0); y0 = Math.min(y0, 0); x1 = Math.max(x1, RW); y1 = Math.max(y1, RH); }
+  const rr = $('#stage').getBoundingClientRect(), side = away ? 340 : 40; // room for a far picture's label
+  view.zoom = Math.max(0.005, Math.min(3, (rr.width - side) / Math.max(480, x1 - x0 + 64), (rr.height - 100) / Math.max(270, y1 - y0 + 64)));
+  view.x = rr.width / 2 - (x0 + x1) / 2 * view.zoom; view.y = rr.height / 2 - (y0 + y1) / 2 * view.zoom;
+  draw();
+}
+// "Bring in": the nearest spot where the game shows the whole picture (layer-fit broughtIn).
+function bringIn(i) {
+  const it = items()[i], img = it && itemImage(it);
+  if (!img) return;
+  const { w: RW, h: RH } = roomPx();
+  beginHist('bring picture in');
+  Object.assign(it, broughtIn(it, img.width, img.height, RW, RH));
+  commitHist();
+  setSel(i); setDirty(true); renderArt();
+  const b = boundsOf(itemBoxes(it, img)), rr = $('#stage').getBoundingClientRect();
+  if (view.x + b.x0 * view.zoom < 0 || view.y + b.y0 * view.zoom < 0 || view.x + b.x1 * view.zoom > rr.width || view.y + b.y1 * view.zoom > rr.height) frameItem(it);
+  draw();
 }
 async function validate() {
   $('#msg').textContent = 'Checking…';
@@ -2574,10 +2645,19 @@ function drawArt(g) {
   }
   else { g.fillStyle = '#14121f'; g.fillRect(0, 0, w, hh); }
   const list = items();
-  if (show('vSky')) list.forEach(it => it.layer === 'sky' && drawItemAt(g, it, layerLocks.sky));
+  // Pictures the game does not show where this view would put them are drawn apart, below.
+  const ghost = new Map();
+  for (const it of list) {
+    const img = itemImage(it);
+    if (!img) continue;
+    const lost = itemLost(it, img.width, img.height, w, hh);
+    if (lost || !itemVisibleInRoom(it, img.width, img.height, w, hh)) ghost.set(it, { img, lost });
+  }
+  const drawLayer = layer => list.forEach(it => it.layer === layer && !ghost.has(it) && drawItemAt(g, it, layerLocks[layer]));
+  if (show('vSky')) drawLayer('sky');
   if (!(ga && drawLikeWallRoom(g, sc, w, hh)) && ga && ga.wall && !sc.hideWall) g.drawImage(ga.wall, 0, 0);
   if (ga && (intakeLights[cur.id] ? !sc.hideWall && !sc.hideSky : sc.edgeShadows)) g.drawImage(gameLightPlate(ga, w, hh), 0, 0);
-  if (show('vBack')) list.forEach(it => it.layer === 'back' && drawItemAt(g, it, layerLocks.back));
+  if (show('vBack')) drawLayer('back');
   // BGL-9: the placement ghost follows the layer select (lights used to preview/land on Back
   // whatever layer was picked).
   if (effectPick && hover && previewPoint && !drag && show(`v${$('#newLayer').value[0].toUpperCase()}${$('#newLayer').value.slice(1)}`)) {
@@ -2589,7 +2669,7 @@ function drawArt(g) {
   // drawn blocks (the game paints them over its terrain)
   if (ga) for (const [k, n] of Object.entries(sc.tiles || {})) { const b = data.blocks[n], img = b && artCanvas(b.art), [c, r] = k.split(',').map(Number); if (img && cur.grid[r] && cur.grid[r][c] === b.base) g.drawImage(img, c * T, r * T, T, T); }
   if (!ga || show('vTiles')) { g.globalAlpha = ga ? .5 : .55; g.drawImage(layer, 0, 0); g.globalAlpha = 1; }
-  if (show('vFront')) list.forEach(it => it.layer === 'front' && drawItemAt(g, it, layerLocks.front));
+  if (show('vFront')) drawLayer('front');
   g.restore();
   // locked cells, screens, the middle view, the selection
   g.fillStyle = '#000000a0';
@@ -2603,16 +2683,33 @@ function drawArt(g) {
   if (w > 480 || hh > 272) { const m = roomMid(w, hh); g.strokeStyle = '#7fb8e8a0'; g.lineWidth = 2 * px; g.strokeRect(m.x, m.y, 480, 270); g.fillStyle = '#7fb8e8'; g.font = `${12 * px}px monospace`; g.fillText('the screen, camera in the middle', m.x + 4 * px, m.y + 14 * px); }
   if (ga && ga.far) { g.fillStyle = '#7fb8e8'; g.font = `${11 * px}px monospace`; g.fillText('hatched = the game sky fills this at every camera', 6 * px, hh - 6 * px); }
   g.setLineDash([]);
+  // Ghosts: pictures the game never shows (red), or shows only in passing from outside the room.
+  for (const [it, { img, lost }] of ghost) {
+    if (!show(`v${it.layer === 'sky' ? 'Sky' : it.layer === 'front' ? 'Front' : 'Back'}`)) continue;
+    const rects = itemBoxes(it, img), b = boundsOf(rects);
+    g.save(); g.globalAlpha = .4;
+    for (const r of rects) g.drawImage(img, r.x, r.y, r.w, r.h);
+    g.restore();
+    g.strokeStyle = g.fillStyle = lost ? '#ff6b52' : '#f2c46d'; g.lineWidth = 2 * px; g.setLineDash([4 * px, 3 * px]);
+    g.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); g.setLineDash([]);
+    g.font = `${11 * px}px monospace`;
+    g.fillText(lost === 'unseen' ? 'never on screen' : lost ? 'outside the room' : 'outside: seen in passing', b.x0, b.y0 - 4 * px);
+  }
+  // Where the screen passes at the selected picture's depth (slower than the room: not the ends).
+  const picked = list[sel], pickedImg = picked && itemImage(picked);
+  if (pickedImg && rawDepth(picked) < 1 && (w > 480 || hh > 272) && !['stretch', 'cover', 'tile'].includes(normalizeFit(picked))) {
+    const s = seenRect(picked, w, hh);
+    g.strokeStyle = g.fillStyle = '#88fffa'; g.lineWidth = px; g.setLineDash([2 * px, 4 * px]);
+    g.strokeRect(s.x, s.y, s.w, s.h); g.setLineDash([]);
+    g.font = `${11 * px}px monospace`; g.fillText('on screen at this depth', s.x + 4 * px, s.y + s.h - 6 * px);
+  }
   for (const idx of selList()) {
     const it = list[idx], img = it && itemImage(it);
     if (!img) continue;
-    const rects = layerRoomRects(it, img.width, img.height, w, hh);
-    if (!rects.length) continue;
-    // Bounds by a scalar loop (no mapped arrays, no 8192-argument spread) — same box.
-    let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
-    for (const r of rects) { if (r.x < bx0) bx0 = r.x; if (r.y < by0) by0 = r.y; if (r.x + r.w > bx1) bx1 = r.x + r.w; if (r.y + r.h > by1) by1 = r.y + r.h; }
-    const bx = Math.max(0, bx0), by = Math.max(0, by0);
-    const bx2 = Math.min(w, bx1), by2 = Math.min(hh, by1);
+    const b = boundsOf(itemBoxes(it, img));
+    const clip = !ghost.has(it); // a ghost is outlined where it is, in or out of the room
+    const bx = clip ? Math.max(0, b.x0) : b.x0, by = clip ? Math.max(0, b.y0) : b.y0;
+    const bx2 = clip ? Math.min(w, b.x1) : b.x1, by2 = clip ? Math.min(hh, b.y1) : b.y1;
     g.strokeStyle = '#f2c46d'; g.lineWidth = (idx === sel ? 2 : 1) * px;
     g.strokeRect(bx, by, Math.max(0, bx2 - bx), Math.max(0, by2 - by));
   }
@@ -3025,6 +3122,10 @@ function effectControls(it, spec, change) {
   ].flat().filter(Boolean);
 }
 
+const LOST_WHY = {
+  outside: 'This picture is outside the room, so the game never shows it.',
+  unseen: 'The game never shows this picture: at this depth no camera position brings it on screen.',
+};
 function renderArt() {
   if (!cur) return;
   renderLibrary();
@@ -3067,15 +3168,16 @@ function renderArt() {
         [['stretch', 'Stretch to fill the room'], ['cover', 'Cover the room (crop)'], ['tile', 'Tile across the room'], ['once', 'As drawn (native size)']].map(([v, label]) => h('option', { value: v, selected: likeWallFitOf(sc) === v }, label)))) : '',
     sc.likeWall ? h('div', { class: 'hint' }, `Borrowing ${sc.likeWall}’s painted wall. Change or remove it here any time — one undo step (Ctrl+Z) takes it back.`) : '');
   // the list of pictures: tick several to move, delete or duplicate them together (RUX-12);
-  // one dragged/typed/pasted outside the room says so and offers the way back in (BGL-8)
+  // one the game never shows (outside the room, or off screen at its depth) says so and offers
+  // the way back (BGL-8)
   $('#items').replaceChildren(...(items().length ? items().map((it, i) => {
     const img = itemImage(it), { w: RW, h: RH } = roomPx();
-    const outside = img && itemOutsideRoom(it, img.width, img.height, RW, RH);
+    const lost = img && itemLost(it, img.width, img.height, RW, RH);
     return h('div', { class: 'brush' + (selSet.has(i) ? ' on' : ''), onclick: e => { setSel(i, { additive: e.shiftKey }); renderArt(); draw(); } },
       h('input', { type: 'checkbox', checked: selSet.has(i) || undefined, title: 'Select this picture with the others', 'aria-label': `Select ${itemLabel(it)}`, onclick: e => { e.stopPropagation(); setSel(i, { additive: true }); renderArt(); draw(); } }),
       h('span', {}, `${i + 1}. ${itemLabel(it)}`),
-      outside ? h('span', { class: 'k', title: 'This picture lies outside the room, so it cannot be seen or clicked there.' }, 'outside the room ',
-        h('button', { title: 'Bring it back inside the room', onclick: e => { e.stopPropagation(); beginHist('bring picture in'); clampItem(it); commitHist(); setDirty(true); renderArt(); draw(); } }, 'Bring in')) :
+      lost ? h('span', { class: 'k', title: LOST_WHY[lost] }, lost === 'unseen' ? 'never on screen ' : 'outside the room ',
+        h('button', { title: 'Move it where the game shows all of it', onclick: e => { e.stopPropagation(); bringIn(i); } }, 'Bring in')) :
         h('span', { class: 'k' }, `${LAYER_NAME[it.layer] || it.layer}${it.depth !== undefined && it.depth !== 1 ? ` \u00b7 ${depthName(it.depth)}` : ''}`));
   }) : [h('div', { class: 'hint' }, 'None yet.')]));
   renderItemProps();
@@ -3165,7 +3267,9 @@ function renderItemProps() {
     commitHist();
     setDirty(true); renderArt(); draw();
   };
+  const lost = img && itemLost(it, img.width, img.height, RW, RH);
   box.replaceChildren(...[
+    lost && h('div', { class: 'row' }, h('div', { class: 'hint', style: 'color:#ff9a86' }, LOST_WHY[lost]), h('button', { onclick: () => bringIn(sel), title: 'Move it where the game shows all of it' }, 'Bring in')),
     spec ? effectControls(it, spec, change) : h('div', { class: 'row' }, h('label', {}, 'Drawing'), h('select', { onchange: e => change('art', e.target.value) }, Object.keys(data.sprites).sort().map(n => h('option', { value: n, selected: n === it.art }, n)))),
     h('div', { class: 'row' }, h('label', {}, 'Layer'), h('select', { onchange: e => changeLayer(e.target.value) }, LAYERS.map(l => h('option', { value: l, selected: l === it.layer }, LAYER_NAME[l])))),
     !spec && h('div', { class: 'row', title: 'How the picture fills the room. Stretch and Cover (and Tile) keep filling it after any resize; As drawn keeps the size you place it at.' }, h('label', {}, 'Fit'), h('select', { onchange: e => change('fit', e.target.value === 'once' ? undefined : e.target.value) },
@@ -3302,10 +3406,7 @@ async function boot() {
     toTile: (x, y) => toTile(x, y),
     marksVisible: () => mode === 'tiles',
     onProblemsChange: () => { draw(); drawMap(); },
-    onProblemClick: p => {
-      if (p.room && p.room !== cur.id && roomExists(p.room)) openRoom(p.room);
-      if (p.col != null && p.room && p.room === cur.id) focusTile(p.col, p.row);
-    },
+    onProblemClick: gotoProblem,
   });
   liveChecks.start();
   resize();

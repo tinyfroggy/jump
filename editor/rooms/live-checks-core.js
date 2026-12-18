@@ -4,12 +4,14 @@
 //   "A9: opening at 29,5 is not a door"
 //   "A9: rock behind door R->A1 at 3,4"
 // This module turns those lines into problems { raw, room, col, row, kind, detail }
-// (col/row are null when the line names no tile), rewrites the common ones into
+// (col/row are null when the line names no tile). A line about one picture
+// ("scenery A9 #2: ...") also carries picture { index, x, y }: its place in the
+// room's list and, when the line has them, its PIXEL position. Rewrites the common ones into
 // short plain English, and groups them for the canvas marks, the world map and
 // the status chip. The editor that draws them is editor/rooms/live-checks.js.
 
 const ROOM_AT_START = /^([ABC]\d{1,2}):\s*(.+)$/;
-const SCENERY_AT_START = /^scenery\s+([ABC]\d{1,2})\b(?:\s+#\d+)?:\s*(.+)$/;
+const SCENERY_AT_START = /^scenery\s+([ABC]\d{1,2})\b(?:\s+#(\d+))?:\s*(.+)$/;
 const DOOR_AT_START = /^door\s+([ABC]\d{1,2})-([ABC]\d{1,2}):\s*(.+)$/;
 const COORD = /\bat\s+'?(-?\d+),(-?\d+)'?/;
 
@@ -30,6 +32,8 @@ const RULES = [
   { id: 'block-outside', match: /outside the room at/, text: () => 'This block is outside the room. Move it inside the room, or remove it.' },
   { id: 'picture-layer', match: /layer must be sky, back or front/, text: () => 'A picture is on a broken layer. Put it on sky, back or front.' },
   { id: 'picture-position', match: /needs a position/, text: () => 'A picture has no place in the room. Move it inside the room.' },
+  { id: 'picture-outside', match: /the picture at .* is outside the room/, text: () => 'A picture is outside the room, so nobody will see it. Click to find it, then Bring in or delete it.' },
+  { id: 'picture-unseen', match: /never shows on screen/, text: () => 'A picture never comes on screen at its depth. Click to find it, then Bring in or change its Depth.' },
   { id: 'unknown-room', match: /unknown room/, text: () => 'Something points to a room that does not exist. Remove it, or add that room.' },
   { id: 'id-taken', match: /a shipped room already has this id/, text: () => 'A shipped room already uses this id. Pick a different id for the new room.' },
   { id: 'bad-override', match: /an override needs a shipped room/, text: () => 'This change is for a room that is not in the game. Remove it, or turn it into a new room.' },
@@ -57,11 +61,16 @@ export function parseProblem(line) {
   if (typeof line !== 'string') return null;
   const raw = line.trim();
   if (!raw) return null;
-  let room = null, detail = raw, m;
+  let room = null, detail = raw, picture = null, m;
   if ((m = ROOM_AT_START.exec(raw))) { room = m[1]; detail = m[2]; }
-  else if ((m = SCENERY_AT_START.exec(raw))) { room = m[1]; detail = m[2]; }
+  else if ((m = SCENERY_AT_START.exec(raw))) { room = m[1]; detail = m[3]; if (m[2]) picture = { index: +m[2] - 1, x: null, y: null }; }
   else if ((m = DOOR_AT_START.exec(raw))) { room = m[1]; detail = `door ${m[1]}-${m[2]}: ${m[3]}`; }
-  const at = COORD.exec(raw);
+  // A picture's "at x,y" is in room pixels, never a tile to mark or centre on.
+  if (picture) {
+    const px = /\bat\s+(-?[\d.]+),(-?[\d.]+)/.exec(detail);
+    if (px) { picture.x = +px[1]; picture.y = +px[2]; }
+  }
+  const at = picture ? null : COORD.exec(raw);
   const found = ruleFor(detail) || ruleFor(raw);
   return {
     raw,
@@ -70,6 +79,7 @@ export function parseProblem(line) {
     row: at ? +at[2] : null,
     kind: found ? found.rule.id : 'other',
     detail,
+    ...(picture ? { picture } : {}),
   };
 }
 
@@ -98,9 +108,11 @@ export function friendlyMessage(problem) {
 export const problemsForRoom = (problems, roomId) => (problems || []).filter(p => p.room === roomId);
 
 // Problems to show as a banner on the room canvas: the current room's problems
-// that name no tile, plus room-less problems (they are about the whole game).
+// that name no tile, plus room-less problems (they are about the whole game). A
+// picture with a position is marked on the canvas itself (its dashed ghost), so
+// it needs no banner over the toolbar.
 export function bannerProblems(problems, roomId) {
-  return (problems || []).filter(p => p.col == null && (p.room === roomId || p.room == null));
+  return (problems || []).filter(p => p.col == null && (p.picture?.x ?? null) === null && (p.room === roomId || p.room == null));
 }
 
 // Tiles to mark on the room canvas: one entry per tile named by a problem in

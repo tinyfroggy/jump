@@ -10,7 +10,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TILE } from '../support/harness.mjs';
 import { worksSim, col } from '../support/works-kit.mjs';
-import { auditAll } from '../../tools/works/door-audit.mjs';
+import { auditAll, auditRoom } from '../../tools/works/door-audit.mjs';
+import { MAPS, DOOR_TABLE } from '../../js/works/room-maps.js';
 import { counterweightBot, playToWin } from '../../tools/works/boss-bots.mjs';
 
 test('door audit: every boss gate and shutter is sealed while shut, flush wall to wall, and traversable open', () => {
@@ -20,6 +21,36 @@ test('door audit: every boss gate and shutter is sealed while shut, flush wall t
   for (const id of ['B6', 'C8', 'B1', 'B8', 'C2', 'C7']) assert.ok(byId[id], `${id} audited`);
   assert.ok(byId.B6.checks.includes('B6->B4 (boss gate col 56): sealed while shut'));
   assert.ok(byId.C8.checks.includes('C8->C7 (boss gate col 2): sealed while shut'));
+});
+
+// A closer standing just inside a side door: its column, or -1.
+function gateColumn(map, d) {
+  const step = d.side === 'L' ? 1 : -1;
+  for (let k = 0; k < 8; k++) {
+    const c = d.wall + step * k;
+    if ('GH'.includes(map[d.a]?.[c]) && 'GH'.includes(map[d.b]?.[c])) return c;
+  }
+  return -1;
+}
+
+test('door audit: a gate that opens into a dead-end niche is refused, whichever row the niche is on', () => {
+  let gates = 0;
+  for (const [id, doors] of Object.entries(DOOR_TABLE)) for (const d of doors) {
+    const gc = d.side === 'L' || d.side === 'R' ? gateColumn(MAPS[id], d) : -1;
+    if (gc < 0) continue;
+    gates++;
+    const step = d.side === 'L' ? 1 : -1;
+    for (let open = d.a; open <= d.b; open++) {
+      // Rock behind the gate everywhere but one cell, and rock behind that cell too.
+      const g = MAPS[id].map(row => [...row]);
+      for (let r = 0; r < g.length; r++) if (r !== open) g[r][gc + step] = '#';
+      g[open][gc + 2 * step] = '#';
+      const issues = auditRoom(id, g.map(row => row.join('')), doors).issues;
+      assert.ok(issues.some(i => i.door === `${id}->${d.to}` && i.what === 'opened door is not traversable'),
+        `${id}->${d.to}, niche on row ${open}: ${JSON.stringify(issues)}`);
+    }
+  }
+  assert.ok(gates >= 8, `walled ${gates} shipped gated doorways`);
 });
 
 // Wake the Counterweight: grounded well inside the arena until the gates shut.
