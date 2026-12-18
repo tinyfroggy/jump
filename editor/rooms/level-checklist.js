@@ -1,7 +1,7 @@
 // JUMP Room editor: "Make a level", the steps from an empty room to one worth playing, checked
 // against the room as it is painted now. Pure: tests import it (tests/editor/library.test.mjs).
 //
-// levelChecklist({ map, doors, doorways, wayBack, boss, played, saved, foeGlyphs, starter }) -> [step]
+// levelChecklist({ map, doors, doorways, wayBack, boss, played, saved, foeGlyphs, bossGlyphs, starter }) -> [step]
 //   map        the room's rows of glyphs, as painted
 //   doors      how many doors the room has
 //   doorways   those doors ({ side, wall, a, b, deep, shutter }): the gates step judges the room
@@ -12,6 +12,7 @@
 //   played     whether it was played since its last change
 //   saved      whether everything is saved
 //   foeGlyphs  the glyphs of your own enemies ('1'…'9')
+//   bossGlyphs those of them that are a Boss (not a Mini-boss): only these shut Boss gates
 //   starter    true when the room is still exactly as a new room starts (rock border and
 //              floor, air inside — rooms.js isStarterMap). A new room also gets a door to
 //              its nearest neighbour when placed, so on a starter room the door and floor
@@ -82,7 +83,7 @@ function wayBackStep(wayBack) {
   return { ...base, done: !!wayBack?.entrances, label: 'Check the way back to a door', hint: wayBack?.entrances ? 'Checked: from every spot you can reach, jumps and sword dashes get you back out.' : 'From the lowest ground you reach, you should be able to get back to a door with jumps and sword dashes. If a pit has no way back up, add steps or platforms there, and play-test it (P) before sharing.' };
 }
 
-export function levelChecklist({ map = [], doors = 0, doorways = [], wayBack = null, boss = null, played = false, saved = false, foeGlyphs = [], starter = false } = {}) {
+export function levelChecklist({ map = [], doors = 0, doorways = [], wayBack = null, boss = null, played = false, saved = false, foeGlyphs = [], bossGlyphs = [], starter = false } = {}) {
   const foes = new Set([...Object.keys(GAME_ENEMIES), ...foeGlyphs]);
   const enemies = count(map, ch => foes.has(ch));
   const advice = bossRoomAdvice(boss, map);
@@ -95,6 +96,9 @@ export function levelChecklist({ map = [], doors = 0, doorways = [], wayBack = n
   // Ticked only when the gate seals as painted (what sharing judges) and with the doors cut in
   // (what the game's checks judge), so the tick never stands beside either warning.
   const sealedAsPainted = bossGatesSealed(map), sealed = sealedAsPainted && bossGatesSealed(carvedLines(map, doorways));
+  // What shuts the gates: the room's game boss, or an enemy of yours that is a Boss. A
+  // Mini-boss has no fight, so beside it they stay open (V6-rooms-3).
+  const fight = !!boss || count(map, ch => bossGlyphs.includes(ch)) > 0;
   const steps = [
     { id: 'door', label: 'Link it with a door', hint: doorDone && starter ? 'Already fine: when a new room is placed next to another room, a door to it is made for you. Change it any time under Doors.' : !doorDone ? 'No doors yet: this room is unreachable — nobody can get into it. Under Doors: add a door to a room next to this one, or click a wall it shares with a neighbour.' : 'Under Doors: add a door to a room next to this one, or click a wall it shares with a neighbour.', done: doorDone, ...(doorDone && starter ? { auto: true } : {}), fix: { panel: 'doors' } },
     { id: 'floor', label: 'Give it ground to stand on', hint: floorDone && starter ? `Already fine: a new room starts with rock walls and a floor. Paint more ground (${groundWords}) wherever you like.` : `Paint ${groundWords} for the hero to walk and jump on.`, done: floorDone, ...(floorDone && starter ? { auto: true } : {}), fix: { brush: '#' } },
@@ -115,7 +119,9 @@ export function levelChecklist({ map = [], doors = 0, doorways = [], wayBack = n
         ? (sealedAsPainted
           ? 'This gate does not seal once the door is cut: a door clears the rock just inside it. Make the gate as tall as the doorway (as wide, for a floor doorway).'
           : 'This gate does not seal yet — paint rock directly past both ends of it (above and below, or at both ends for a floor doorway) so nobody can jump over it or stand on it.')
-        : 'Boss gates (G) across the doorways close while the fight runs. Paint rock directly above and below each gate (or at both ends, for a gate across a floor doorway) so nobody can jump over it.', done: sealed, ...(boss ? {} : { optional: true }), fix: { brush: 'G' } },
+        : fight
+          ? 'Boss gates (G) across the doorways close while the fight runs. Paint rock directly above and below each gate (or at both ends, for a gate across a floor doorway) so nobody can jump over it.'
+          : 'These gates stay open for now: they only close for a Boss. Add one of your enemies whose Kind is Boss (a Mini-boss does not count), or a game boss under Room › Boss.', done: sealed, ...(boss ? {} : { optional: true }), fix: { brush: 'G' } },
     ] : []),
     { id: 'save', label: 'Save it into the game', hint: 'Ctrl+S, or leave auto-save on.', done: !!saved, fix: { save: true } },
     { id: 'play', label: 'Play it', hint: 'Play here (P) and try every jump.', done: !!played, fix: { play: true } },

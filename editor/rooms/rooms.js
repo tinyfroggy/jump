@@ -18,7 +18,7 @@ import { pen } from '../../js/works/art/astra/engraving.js';
 import { roomMid, sceneryFrameIndex, drawPatternGrid } from '../../js/works/custom/art.js';
 import { thumbFrameIndex } from '../../js/works/custom/art-anim.js';
 import { roomRects as layerRoomRects, screenRects as layerScreenRects, stampInfo, clampedPos, itemVisibleInRoom, itemLost, broughtIn, seenRect, itemScale, rawDepth, itemContainsPoint, normalizeFit, defaultDepthForLayer, MAX_ITEM_STAMPS, FIT_MODES, sceneryEntryEmpty } from '../../js/works/view/layer-fit.js';
-import { LIKE, foeSpeed, foeDamage, foeHpCap } from '../../js/works/custom/custom.js';
+import { LIKE, foeSpeed, foeDamage, foeHpCap, foeTier } from '../../js/works/custom/custom.js';
 import { isHexColour } from '../../js/works/custom/drawing-check.js';
 import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds, clampScreens, screenSize, thumbHash } from './room-preview.js';
 import { AIR_FOES } from '../../js/works/foes/roles.js';
@@ -28,6 +28,7 @@ import { duplicateRoomData, nextRoomId } from './room-duplicate.js';
 import { setOverrideMap, roomDataSnapshot, roomContentDirty, isEdgeTile } from './room-edits.js';
 import { COLLAPSED_GROUPS_KEY, brushFootprint, filterBrushGroups, glyphSpriteName, parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel } from './brush-palette.js';
 import { createRoomHistory, restoreDoorsStep, draftAdoptable, scrubRoomRefs, scrubDoors, scrubSceneryRefs } from './undo-logic.js';
+import { undoBlocked, brokenDoors, fitDoors, doorFitText } from './undo-world.js';
 import { syncFoeParams, syncFoeParamsMapped, foeParamOk, customFoeBrushGlyphs, adoptFreshFoes, isAirBase } from '../shared/foe-core.js';
 import { resizeRoom, resizeWhy, resizeImpact, outsideScenery, sceneryItemSpot } from './room-resize.js';
 import { preserveTemplateObligations } from './room-templates.js';
@@ -512,8 +513,11 @@ function captureRoomParts(id) {
     doors: (data.doors || []).filter(([a, b]) => a === id || b === id).map(clonePart),
   };
 }
+let doorFit = null; // the doors the last undo/redo had to adjust, for its toast
 function applyRoomParts(id, parts, changed, fromParts) {
   const has = k => changed.includes(k);
+  // The doors that were already broken before this step are not its to fix (V6-rooms-1).
+  const broken = has('room') || has('doors') ? brokenDoors(data, liveRects(), id) : null;
   if (has('room')) {
     if (data.rooms[id]) {
       if (parts.room) data.rooms[id] = { ...clonePart(parts.room), map: data.rooms[id].map };
@@ -550,9 +554,14 @@ function applyRoomParts(id, parts, changed, fromParts) {
   if (has('doors')) data.doors = scrubDoors(data.doors, existsRoom);
   if (has('room')) { const rec = data.rooms[id] || data.overrides[id]; if (rec) scrubRoomRefs(rec, existsRoom); }
   if (has('sc')) { const sc = data.scenery[id]; if (sc) scrubSceneryRefs(sc, existsRoom); }
+  if (!broken) return false;
+  const fit = fitDoors(data, liveRects(), id, broken);
+  doorFit = fit.left.length || fit.reset.length ? fit : null;
+  return !!doorFit;
 }
 const roomHist = createRoomHistory({
   capture: captureRoomParts, apply: applyRoomParts, cap: UNDO_CAP,
+  check: (id, parts, changed, redo) => undoBlocked(data, liveRects(), id, parts, changed, redo),
   onDrop: id => {
     if (capNotified.has(id)) return;
     capNotified.add(id);
@@ -588,8 +597,10 @@ function refreshUndoUi() {
 // One Ctrl+Z / Ctrl+Y: the newest step of the open room, every part it changed.
 function undoRoom(asRedo = false) {
   if (!cur) return;
+  doorFit = null;
   const label = asRedo ? roomHist.redo(cur.id) : roomHist.undo(cur.id);
   if (!label) { toast(asRedo ? 'Nothing to redo.' : 'Nothing to undo.'); refreshUndoUi(); return; }
+  if (label.refused) { toast(label.refused, 7000); refreshUndoUi(); return; }
   if (doorSel >= (data.doors || []).length) doorSel = -1;
   doorDrag = null; doorGhostAdd = null;
   pruneSel();
@@ -597,6 +608,7 @@ function undoRoom(asRedo = false) {
   repaintLayer();
   commit(); // syncs the restored grid into the room/override and the params to its signs
   refreshUi(); // panels, world map, progress chip and the selected-room line all follow the restored room
+  if (doorFit) toast(doorFitText(doorFit, asRedo), 7000);
 }
 // Esc mid-drag (RUX-9): put the tiles/drag back as they were at pointerdown, keep no step.
 function cancelCanvasDrag() {
@@ -1303,7 +1315,7 @@ function renderGuide() {
   // The game starts a player at P in a separate map's first room, once there is somewhere to go.
   const wakes = r.start === true && curWorld() !== MAIN && (worldIds().length > 1 || map.some(l => l.includes('F')));
   const back = wayBack.ask({ map, doorways, def: { boss: r.boss, cond: r.cond, params: r.params }, wakes });
-  const steps = levelChecklist({ map, doors: doorways.length, doorways, wayBack: back, boss: r.boss, played: playedNow(cur.id), saved: !dirty, foeGlyphs: Object.keys(data.foes), starter: isStarterMap() });
+  const steps = levelChecklist({ map, doors: doorways.length, doorways, wayBack: back, boss: r.boss, played: playedNow(cur.id), saved: !dirty, foeGlyphs: Object.keys(data.foes), bossGlyphs: Object.keys(data.foes).filter(g => foeTier(data.foes[g]) === 'boss'), starter: isStarterMap() });
   const p = checklistProgress(steps);
   $('#levelGuideCount').textContent = `${p.done} of ${p.total}`;
   const nextEl = $('#levelGuideNext');

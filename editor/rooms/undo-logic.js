@@ -17,6 +17,12 @@
 // another room gained in the meantime, and undoing a door drag never repaints tiles (RUX-1/2).
 // When a step does restore doors, restoreDoorsStep re-resolves them by identity.
 //
+// Because other rooms move on in between, a step can stop making sense. `check(roomId, parts,
+// changed, redo)` may refuse it with a plain reason: nothing is changed, the step stays, and
+// undo/redo returns { refused: reason }. `apply` returns true when it had to adjust what it
+// wrote (a door that no longer fits); the opposite step then records what really changed, so it
+// puts exactly that back (V6-rooms-1).
+//
 // Held keys and sliders: begin() while a gesture on the same room is already pending keeps the
 // earliest capture, so a burst of arrow-key repeats (RUX-5) or a slider drag is one step;
 // commit() ends the burst. abort() puts the pending capture back (Esc mid-drag, RUX-9).
@@ -139,7 +145,7 @@ export function draftAdoptable(draft, currentSnapshot) {
     && !!draft.sections && typeof draft.sections === 'object' && !Array.isArray(draft.sections);
 }
 
-export function createRoomHistory({ capture, apply, cap = 400, onDrop = null } = {}) {
+export function createRoomHistory({ capture, apply, check = null, cap = 400, onDrop = null } = {}) {
   const stacks = new Map(); // roomId -> { undo: [], redo: [] }
   let pending = null;       // { id, label, before: { part: encoded } }
   const stackOf = id => {
@@ -192,25 +198,33 @@ export function createRoomHistory({ capture, apply, cap = 400, onDrop = null } =
       if (apply) apply(p.id, parts, changed, fromParts);
       return true;
     },
-    // Undo (redo = false) or redo the newest step of `id`. Returns the step's label, or null
-    // when there was nothing to undo or redo.
+    // Undo (redo = false) or redo the newest step of `id`. Returns the step's label, null when
+    // there was nothing to undo or redo, or { refused } when `check` said no.
     step(id, redo = false) {
       api.commit();
       const st = stacks.get(id);
       if (!st) return null;
       const from = redo ? st.redo : st.undo, to = redo ? st.undo : st.redo;
       if (!from.length) return null;
-      const entry = from.pop();
+      const entry = from[from.length - 1];
       const now = encodeParts(capture(id));
-      const back = {};
-      for (const k of entry.changed) back[k] = now[k];
-      to.push({ label: entry.label, parts: back, fromParts: entry.parts, changed: entry.changed });
-      const parts = {}, fromParts = {};
+      const parts = {}, fromParts = {}, back = {};
       for (const k of entry.changed) {
         parts[k] = decodePart(entry.parts[k]);
         fromParts[k] = entry.fromParts ? decodePart(entry.fromParts[k]) : decodePart(now[k]);
+        back[k] = now[k];
       }
-      if (apply) apply(id, parts, entry.changed, fromParts);
+      const why = check && check(id, parts, entry.changed, redo);
+      if (why) return { refused: why };
+      from.pop();
+      let other = { label: entry.label, parts: back, fromParts: entry.parts, changed: entry.changed };
+      if (apply && apply(id, parts, entry.changed, fromParts) === true) {
+        const after = encodeParts(capture(id));
+        const changed = Object.keys(after).filter(k => after[k] !== now[k]);
+        const pick = from => Object.fromEntries(changed.map(k => [k, from[k]]));
+        other = changed.length ? { label: entry.label, parts: pick(now), fromParts: pick(after), changed } : null;
+      }
+      if (other) to.push(other);
       return entry.label;
     },
     undo: id => api.step(id, false),

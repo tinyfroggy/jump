@@ -9,6 +9,7 @@ import { damageEnemy } from '../../../js/entities/enemy.js';
 import { registerCustomFoe, FOE_OF } from '../../../js/works/foes/roles.js';
 import { ROOMS, DOOR_TABLE } from '../../../js/works/rooms.js';
 import { RECTS } from '../../../js/works/world/layout.js';
+import { richGrid } from '../../../js/works/art/grid.js';
 
 const T = 16;
 const FIGHT = { phases: [{ from: 1, moves: [{ move: 'wait', wait: 2 }] }] };
@@ -248,3 +249,133 @@ test('boss gates: climbing in through a floor door, an upright gate further on w
   assert.ok(sim.p.x + sim.p.w < 6 * T, `the hero got past the gate (at ${(sim.p.x / T).toFixed(2)})`);
   assert.equal(sim.world.level.gatesOpen, false, 'and it shut behind them');
 });
+
+// V6-rooms-2: the gates used to stay shut until every boss in the room was dead, so killing the
+// first of two left the hero shut in with nothing to fight and the second out of reach.
+// Two chambers, each behind its own gate: the door, a gate 2 in, boss A, a gate 19 in, boss B.
+function twoChambers(side) {
+  const sim = sideArena(side, 2);
+  const at = c => (side === 'L' ? c : 29 - c);
+  const map = ROOMS[sim.arena].map.map(r => [...r]);
+  fill(map, at(19), at(19), 11, 14, 'G');
+  fill(map, at(19), at(19), 1, 10, '#');
+  map[14][at(20)] = '.';
+  map[14][at(14)] = '6';
+  map[14][at(24)] = '6';
+  ROOMS[sim.arena].map = map.map(r => r.join(''));
+  sim.bosses = () => sim.world.enemies.filter(e => e.tier === 'boss' && !e.dead);
+  return sim;
+}
+
+for (const side of ['L', 'R']) {
+  test(`boss gates: two bosses behind gates of their own, in by the ${side} door: each fight shuts and opens its way`, () => {
+    const sim = twoChambers(side);
+    walkIn(sim, 2, 'first chamber');
+    assert.equal(sim.bosses().length, 2);
+    const inFirst = sim.bosses().find(b => Math.abs(b.x - sim.p.x) < 14 * T);
+    damageEnemy(sim.world, inFirst, 999, 'sword');
+    sim.step(3);
+    assert.equal(sim.world.level.gatesOpen, true, 'the first fight is over: its gates open');
+    sim.input.hold(sim.inKey);
+    sim.until(() => !sim.world.level.gatesOpen, 900);
+    sim.step(30);
+    sim.input.release(sim.inKey);
+    assert.ok(sim.tail() >= 20, `the gates shut behind the hero in the second chamber (${sim.tail().toFixed(2)} tiles in)`);
+    sim.input.hold(sim.outKey);
+    sim.step(300);
+    sim.input.release(sim.outKey);
+    assert.ok(sim.tail() >= 20, 'no walking out of the second fight');
+    damageEnemy(sim.world, sim.bosses()[0], 999, 'sword');
+    sim.step(3);
+    assert.equal(sim.world.level.gatesOpen, true, 'and they open when the second boss dies');
+  });
+}
+
+test('boss gates: a second boss that got into the arena keeps the gates shut until it dies too', () => {
+  const sim = twoChambers('L');
+  walkIn(sim, 2, 'first chamber');
+  const [first, second] = sim.bosses().sort((a, b) => a.x - b.x);
+  second.x = first.x + 48; // it broke through into this chamber
+  damageEnemy(sim.world, first, 999, 'sword');
+  sim.step(1);
+  assert.equal(sim.world.level.gatesOpen, false);
+  damageEnemy(sim.world, second, 999, 'sword');
+  sim.step(3);
+  assert.equal(sim.world.level.gatesOpen, true);
+});
+
+// V5-coverage-9: setGates shuts all or nothing, so one boss standing in one gate kept every gate
+// open. The clear ones shut now, and the blocked one is retried.
+test('boss gates: a boss standing in one gate does not keep the other gates open', () => {
+  const sim = sideArena('L', 2);
+  const map = ROOMS[sim.arena].map.map(r => [...r]);
+  fill(map, 25, 25, 11, 14, 'G');
+  fill(map, 25, 25, 1, 10, '#');
+  ROOMS[sim.arena].map = map.map(r => r.join(''));
+  sim.input.hold('right');
+  sim.until(s => s.run.roomId === sim.arena, 600);
+  const boss = sim.boss(), home = boss.x, level = () => sim.world.level;
+  const pin = () => { boss.x = 24 * T + 8; sim.p.iframeT = 9; };
+  for (let i = 0; i < 300 && sim.tail() < 6; i++) { pin(); sim.step(1); }
+  sim.input.release('right');
+  assert.ok(sim.tail() >= 6, `the hero walked past the first gate (${sim.tail().toFixed(2)} tiles in)`);
+  pin();
+  sim.step(1);
+  const solid = c => level().isSolidAt(c * T + 8, 13 * T + 8);
+  assert.equal(solid(2), true, 'the gate with nobody in it shut');
+  assert.equal(solid(25), false, 'not shut on the boss');
+  assert.equal(level().gatesOpen, true, 'not all shut yet');
+  // What is drawn follows each gate.
+  const grid = richGrid(level());
+  for (const [c, open] of [[2, false], [25, true]]) {
+    assert.equal(level().gateOpenAt(c, 13), open, `gate at column ${c}`);
+    assert.equal(grid.gateOpen(c, 13), open, `art grid at column ${c}`);
+  }
+  boss.x = home;
+  sim.step(2);
+  assert.equal(solid(25), true, 'the other shut once it was clear');
+  assert.equal(level().gatesOpen, false);
+  damageEnemy(sim.world, boss, 999, 'sword');
+  sim.step(2);
+  assert.equal(solid(2) || solid(25), false, 'all open when the boss dies');
+});
+
+test('boss gates: a fight that ends with only some gates shut opens them', () => {
+  const sim = sideArena('L', 2);
+  const map = ROOMS[sim.arena].map.map(r => [...r]);
+  fill(map, 25, 25, 11, 14, 'G');
+  fill(map, 25, 25, 1, 10, '#');
+  ROOMS[sim.arena].map = map.map(r => r.join(''));
+  sim.input.hold('right');
+  sim.until(s => s.run.roomId === sim.arena, 600);
+  const boss = sim.boss();
+  for (let i = 0; i < 300 && sim.tail() < 6; i++) { boss.x = 24 * T + 8; sim.p.iframeT = 9; sim.step(1); }
+  sim.input.release('right');
+  assert.equal(sim.world.level.isSolidAt(2 * T + 8, 13 * T + 8), true);
+  damageEnemy(sim.world, boss, 999, 'sword');
+  sim.step(2);
+  assert.equal(sim.world.level.isSolidAt(2 * T + 8, 13 * T + 8), false);
+});
+
+// The probe's case: a boss with a wait-only plan painted beside the gate, overlapping it, for good.
+for (const side of ['L', 'R']) {
+  test(`boss gates: a boss that never leaves the ${side} door's gate is stepped clear and it shuts`, () => {
+    const sim = sideArena(side, 1);
+    const at = c => (side === 'L' ? c : 29 - c);
+    const map = ROOMS[sim.arena].map.map(r => [...r]);
+    map[14][at(20)] = '.';
+    map[14][at(2)] = '6';
+    ROOMS[sim.arena].map = map.map(r => r.join(''));
+    walkIn(sim, 1, `${side} door, boss beside the gate`);
+    const boss = sim.boss();
+    assert.ok(side === 'L' ? boss.x >= 2 * T : boss.x + boss.w <= 28 * T, `the boss stands on its own side of the gate (x ${boss.x})`);
+    sim.input.hold(sim.outKey);
+    for (let i = 0; i < 300; i++) { sim.p.iframeT = 9; sim.step(1); } // the boss there must not kill them
+    sim.input.release(sim.outKey);
+    assert.equal(sim.run.roomId, sim.arena, 'no walking back out through the shut gate');
+    assert.ok(sim.tail() >= 2, `stopped by the gate (${sim.tail().toFixed(2)} tiles in)`);
+    damageEnemy(sim.world, boss, 999, 'sword');
+    sim.step(2);
+    assert.equal(sim.world.level.gatesOpen, true);
+  });
+}

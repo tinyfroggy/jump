@@ -20,7 +20,7 @@
 //
 // The view maths is pure (editor/rooms/map-view.js). A plain click still opens a room: a drag only
 // counts once the cursor moves a few pixels.
-import { fitView, zoomView, panView, toWorld, toScreen, cellAt, clampScale, MIN_CELL, MAX_CELL } from './map-view.js';
+import { fitView, zoomView, panView, toWorld, toScreen, cellAt, clampScale, gripUnder, MIN_CELL, MAX_CELL } from './map-view.js';
 import { toast } from '../shared/common.js';
 
 const DRAG_PX = 5; // pixels the cursor must move before a press becomes a drag (not a click)
@@ -60,16 +60,14 @@ export function attachWorldMap(canvas, env) {
   const roomAt = cell => cell && env.rooms().find(r => r.rects.some(([x, y, w, h]) => cell[0] >= x && cell[0] < x + w && cell[1] >= y && cell[1] < y + h)) || null;
   const byId = id => env.rooms().find(r => r.id === id) || null;
 
-  // Which handle of `room` is under pixel (px, py): 'r', 'b', 'rb' (the corner) or null.
-  function edgeOf(room, px, py) {
-    if (!room.isNew) return null;
-    const b = box(room), tol = Math.max(7, view.s * 0.45);
-    const [x0, y0] = toScreen(view, b.x, b.y), [x1, y1] = toScreen(view, b.x + b.w, b.y + b.h);
-    const onR = Math.abs(px - x1) <= tol && py >= y0 - tol * 0.5 && py <= y1 + tol * 0.5;
-    const onB = Math.abs(py - y1) <= tol && px >= x0 - tol * 0.5 && px <= x1 + tol * 0.5;
-    return onR && onB ? 'rb' : onR ? 'r' : onB ? 'b' : null;
+  // The resize grip under pixel (px, py), if any (editor/rooms/map-view.js).
+  const edgeRoomAt = (px, py) => gripUnder(view, env.rooms(), px, py);
+  // The room and grip under the pointer: what hovering shows is what pressing does.
+  function point(px, py) {
+    const grip = edgeRoomAt(px, py);
+    hoverRoom = grip ? grip.room : roomAt(hoverCell);
+    hoverEdge = grip ? grip.edge : null;
   }
-  const edgeRoomAt = (px, py) => { for (const room of env.rooms()) { const e = edgeOf(room, px, py); if (e) return { room, edge: e }; } return null; };
   const resizeHit = (id, w, h) => env.rooms().find(o => o.id !== id && o.rects.some(r => overlap([box(byId(id)).x, box(byId(id)).y, w, h], r))) || null;
   // What placing at (x, y) would do, in one line for the ghost label and the tooltip.
   function placeLabel(x, y) {
@@ -231,9 +229,7 @@ export function attachWorldMap(canvas, env) {
     const [px, py] = pos(e);
     lastClient = [e.clientX, e.clientY];
     hoverCell = cellAt(view, px, py);
-    hoverRoom = roomAt(hoverCell);
-    hoverEdge = hoverRoom ? edgeOf(hoverRoom, px, py) : null;
-    if (!hoverEdge && !drag) { const er = edgeRoomAt(px, py); if (er) { hoverRoom = er.room; hoverEdge = er.edge; } }
+    point(px, py);
     if (drag) {
       const dist = Math.hypot(px - drag.startPx[0], py - drag.startPx[1]);
       if (dist > DRAG_PX) drag.moved = true;
@@ -255,8 +251,7 @@ export function attachWorldMap(canvas, env) {
     else if (d.kind === 'resize') { if (d.moved) env.onResize(d.id, d.newW, d.newH); else env.onOpen(d.id); }
     else if (d.kind === 'shipped') { if (!d.moved) env.onOpen(d.id); }
     // Re-read the room under the cursor after the drop: a resize just changed its size.
-    hoverRoom = roomAt(hoverCell); hoverEdge = hoverRoom ? edgeOf(hoverRoom, px, py) : null;
-    if (!hoverRoom) { const er = edgeRoomAt(px, py); if (er) { hoverRoom = er.room; hoverEdge = er.edge; } }
+    point(px, py);
     cursor(); showTip(tipText()); draw();
   });
 
@@ -269,7 +264,7 @@ export function attachWorldMap(canvas, env) {
     const dy = Math.max(-120, Math.min(120, e.deltaMode ? e.deltaY * 40 : e.deltaY));
     view = zoomView(view, Math.exp(-dy * 0.0012), px, py);
     // Keep the label-size clamp in draw(): nothing else to do at the zoom limits but stay put.
-    if (view.s >= MIN_CELL && view.s <= MAX_CELL) { hoverCell = cellAt(view, px, py); hoverRoom = roomAt(hoverCell); hoverEdge = hoverRoom ? edgeOf(hoverRoom, px, py) : null; }
+    if (view.s >= MIN_CELL && view.s <= MAX_CELL) { hoverCell = cellAt(view, px, py); point(px, py); }
     cursor(); showTip(tipText()); draw();
   }, { passive: false });
 
