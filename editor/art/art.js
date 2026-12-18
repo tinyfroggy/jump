@@ -4,7 +4,7 @@
 // on a room's art layers (placed with the room editor), or the new look of a game sprite or enemy.
 import { $, h, toast, download, downloadUrl, pickFile, loadData, serverUp, loadGameSprites, frameCanvas, rowsCanvas, BEHAVIOURS, EMPTY, KINDS, BLOCK_BASES, FOE_KINDS, keepInView, autoSaver, isPlayKey, openPlay, lastRoom } from '../shared/common.js';
 import { artSaver, saveArtEditor, saveFoeEraseFromRooms, adoptSavedFoeSections } from '../shared/save-paths.js';
-import { snapshotOf, createDraftStore } from '../shared/draft.js'; // reload draft (V2-coverage-1)
+import { createDraftStore } from '../shared/draft.js'; // reload draft (V2-coverage-1)
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { filterNames, filterGroups, KIND_EXAMPLES } from './art-search.js';
@@ -173,7 +173,7 @@ let auto = null, edits = 0;
 // steps per drawing) kept in this browser only while dirty, adopted only if the saved
 // sections are still exactly what the draft was taken against, cleared by any saved save.
 const DRAFT_SECTIONS = ['sprites', 'foes', 'blocks', 'reskins', 'scenery'];
-let savedSnapshot = '', draftStore = null;
+let draftStore = null; // owns the saved marker (draft.js): advanced only to what a save SENT (V3-PER-1)
 function scheduleDraft() {
   if (!draftStore) return;
   draftStore.schedule(() => {
@@ -181,7 +181,7 @@ function scheduleDraft() {
     for (const [k, st] of Object.entries(hist.stacks)) {
       if (st && Array.isArray(st.undo) && Array.isArray(st.redo)) stacks[k] = { undo: st.undo.slice(-50), redo: st.redo.slice(-50) };
     }
-    return { savedSnapshot, sections: { sprites: data.sprites, foes: data.foes, blocks: data.blocks, reskins: data.reskins, scenery: data.scenery }, extra: { name, stacks } };
+    return { savedSnapshot: draftStore.savedSnapshot, sections: { sprites: data.sprites, foes: data.foes, blocks: data.blocks, reskins: data.reskins, scenery: data.scenery }, extra: { name, stacks } };
   });
 }
 function setDirty(v) {
@@ -705,8 +705,9 @@ async function removeFoe(gl, f) {
         // rooms section), over the newest saved data — both land or neither does.
         const fresh = await loadData().catch(() => null);
         deleteFoeWithErase(data, gl, MAPS);
+        const sentSnapshot = draftStore ? draftStore.beginSave(data) : null;
         const r = fresh && saver ? (await saveFoeEraseFromRooms(saver, fresh, gl, MAPS)).r : null;
-        if (r && r.ok) { adoptSavedFoeSections(data, r); savedSnapshot = snapshotOf(data, DRAFT_SECTIONS); if (draftStore) draftStore.clear(); setDirty(false); renderUse(); renderList(); toast(`Removed, and erased from ${where.join(', ')}. Saved.`); }
+        if (r && r.ok) { adoptSavedFoeSections(data, r); if (draftStore) draftStore.markSaved(sentSnapshot); if (draftStore) draftStore.clear(); setDirty(false); renderUse(); renderList(); toast(`Removed, and erased from ${where.join(', ')}. Saved.`); }
         else {
           if (fresh) { data.foes = fresh.foes; data.rooms = fresh.rooms; data.overrides = fresh.overrides; }
           renderUse(); renderList();
@@ -1249,13 +1250,14 @@ async function save(isAuto) {
   // Renamed drawings' room art layers follow from the newest saved data (E4-9, R-ROOMDATA-5).
   // Names deleted or renamed away here and drawn again since the last save (R-ROOMDATA-14).
   const recreated = [...gone].filter(k => Object.hasOwn(data.sprites, k));
+  const sentSnapshot = draftStore ? draftStore.beginSave(data) : null; // what this save sends; edits during the flight stay unsaved (V3-PER-1)
   const { r, extra } = await saveArtEditor(saver, latest, renamed, renamedBlocks, recreated);
   etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
   showResult(r, isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. In the Room editor, ↻ Newest gets new drawings.` : 'Saved into the game. Reload the Room editor to use new enemies, blocks and drawings there.');
   if (got) renderList();
   if (r.ok) {
     setDirty(edits !== mark); gone.clear(); for (const k of Object.keys(renamed)) delete renamed[k]; for (const k of Object.keys(renamedBlocks)) delete renamedBlocks[k]; data.scenery = (r.sections && r.sections.scenery) || extra.scenery || data.scenery;
-    savedSnapshot = snapshotOf(data, DRAFT_SECTIONS);
+    if (draftStore) draftStore.markSaved(sentSnapshot);
     if (edits === mark && draftStore) draftStore.clear();
     renderList(); renderUse(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto) toast('Saved.');
   }
@@ -1345,8 +1347,8 @@ async function boot() {
   [data, GAME] = await Promise.all([loadData(), loadGameSprites()]);
   GAME = { ...GAME };
   saver = artSaver(() => data);
-  savedSnapshot = snapshotOf(data, DRAFT_SECTIONS);
-  draftStore = createDraftStore('jump-editor:draft:art', { onFail: () => toast('Unsaved work could not be kept in this browser (storage full or blocked): with auto-save off, a reload would lose it.', 7000) });
+  draftStore = createDraftStore('jump-editor:draft:art', { sections: DRAFT_SECTIONS, onFail: () => toast('Unsaved work could not be kept in this browser (storage full or blocked): with auto-save off, a reload would lose it.', 7000) });
+  draftStore.init(data);
   // Simple first (BEG-9): pencil, eraser and bucket open the editor; the rest wait behind More tools.
   $('#tools').replaceChildren(...TOOLS.map(([t, nm, key]) => h('button', { class: `tool ic${['pencil', 'erase', 'fill'].includes(t) ? '' : ' adv'}`, 'data-t': t, 'data-icon': TOOL_ICON[t], title: `${nm} (${key})`, onclick: () => setTool(t) }, nm)));
   // The preview state list is generated from ANIM_STATES (ART-13), one source with the game.
@@ -1501,7 +1503,7 @@ async function boot() {
   resize();
   $('#brush').onchange = e => { brush = Math.max(1, Math.min(16, +e.target.value | 0)); draw(); };
   const first = location.hash, want = hashSprite(first);
-  const adoptedDraft = draftStore.adopt(savedSnapshot);
+  const adoptedDraft = draftStore.adopt();
   if (adoptedDraft) {
     for (const s of DRAFT_SECTIONS) if (adoptedDraft.sections[s]) data[s] = adoptedDraft.sections[s];
     const dst = adoptedDraft.extra && adoptedDraft.extra.stacks;

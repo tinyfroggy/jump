@@ -3,7 +3,7 @@
 // (your rooms, or shipped rooms you already repainted) through saveSections like the other editors.
 import { $, h, toast, loadData, serverUp, autoSaver, loadGameSprites, EMPTY } from '../shared/common.js';
 import { textsSaver, textsSavePlan } from '../shared/save-paths.js';
-import { snapshotOf, createDraftStore } from '../shared/draft.js'; // reload draft (V2-coverage-1)
+import { createDraftStore } from '../shared/draft.js'; // reload draft (V2-coverage-1)
 import { startIcons } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { collectTexts, searchTexts, spellHints, assessText, copyRoomOverride, pendingEdits, KIND_LABEL, FONT_SIZE, SIGN_BOX } from './texts-core.js';
@@ -46,9 +46,9 @@ function recollect() {
 // until a save applies them, so the draft carries the edits map itself (+ the selection),
 // keyed to the snapshot of the saved rooms/overrides it was taken against.
 const DRAFT_SECTIONS = ['rooms', 'overrides'];
-let savedSnapshot = '', draftStore = null;
+let draftStore = null; // owns the saved marker (draft.js): advanced only to what a save SENT (V3-PER-1)
 function scheduleDraft() {
-  if (draftStore) draftStore.schedule(() => ({ savedSnapshot, sections: { rooms: data.rooms, overrides: data.overrides }, extra: { edits: [...edits.entries()], selectedKey } }));
+  if (draftStore) draftStore.schedule(() => ({ savedSnapshot: draftStore.savedSnapshot, sections: { rooms: data.rooms, overrides: data.overrides }, extra: { edits: [...edits.entries()], selectedKey } }));
 }
 function setDirty(v) {
   dirty = v;
@@ -219,6 +219,7 @@ async function save(isAuto = false) {
   const sentEdits = new Map([...edits].map(([k, v]) => [k, { ...v }]));
   const before = data;
   data = plan.data; // the save path sends the edited rooms/overrides over the loaded snapshot
+  const sentSnapshot = draftStore ? draftStore.beginSave(data) : null; // what this save sends (V3-PER-1)
   const res = await saver.save();
   etrack('save', { auto: !!isAuto, ok: !!res.ok, texts: plan.count, errors: (res.errors || []).length });
   if (!res.ok) {
@@ -227,7 +228,7 @@ async function save(isAuto = false) {
     $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
     return false;
   }
-  savedSnapshot = snapshotOf(data, DRAFT_SECTIONS);
+  if (draftStore) draftStore.markSaved(sentSnapshot);
   edits = pendingEdits(edits, sentEdits);
   setDirty(edits.size > 0);
   if (!edits.size && draftStore) draftStore.clear();
@@ -253,9 +254,9 @@ try {
 
 data = { ...EMPTY(), ...(await loadData()) };
 saver = textsSaver(() => data);
-savedSnapshot = snapshotOf(data, DRAFT_SECTIONS);
-draftStore = createDraftStore('jump-editor:draft:texts', { onFail: () => toast('Unsaved work could not be kept in this browser (storage full or blocked): with auto-save off, a reload would lose it.', 7000) });
-const adoptedDraft = draftStore.adopt(savedSnapshot);
+draftStore = createDraftStore('jump-editor:draft:texts', { sections: DRAFT_SECTIONS, onFail: () => toast('Unsaved work could not be kept in this browser (storage full or blocked): with auto-save off, a reload would lose it.', 7000) });
+draftStore.init(data);
+const adoptedDraft = draftStore.adopt();
 if (adoptedDraft) {
   const pairs = adoptedDraft.extra && Array.isArray(adoptedDraft.extra.edits) ? adoptedDraft.extra.edits : [];
   edits = new Map(pairs.filter(p => Array.isArray(p) && typeof p[0] === 'string' && p[1] && typeof p[1] === 'object').map(p => [p[0], p[1]]));

@@ -43,11 +43,21 @@ const defaultStorage = () => {
 
 // One editor's draft slot. `schedule(makePayload)` debounces (700 ms like Rooms):
 // makePayload runs at write time, so it always captures the newest work; returning
-// null/undefined writes nothing. `adopt(currentSnapshot)` returns the draft when it is
-// still adoptable and clears it when it is stale or malformed.
-export function createDraftStore(key, { storage = undefined, delay = 700, onFail = null, now = () => Date.now() } = {}) {
+// null/undefined writes nothing. `adopt(currentSnapshot?)` returns the draft when it is
+// still adoptable and clears it when it is stale or malformed (no argument = the store's
+// own saved marker, below).
+//
+// The saved marker (V3-PER-1): the store owns `savedSnapshot` — the snapshot of the saved
+// sections as last known saved. It is set by init(data) at boot, captured at send time by
+// beginSave(data), and advanced ONLY by markSaved(sent) to that sent snapshot (the Rooms
+// `sentSnapshot` pattern). It must never be recomputed from live data after a save
+// resolves: live data may already hold edits made during the flight, and keying the next
+// draft to them makes that draft unadoptable at the next reload (its anchor can never
+// match the freshly loaded saved data) — the edit then vanishes silently.
+export function createDraftStore(key, { storage = undefined, delay = 700, onFail = null, now = () => Date.now(), sections = [] } = {}) {
   const store = storage === undefined ? defaultStorage() : storage;
   let timer = 0, failNoted = false;
+  let current = null, pendingSent = null;
   const noteFail = () => {
     if (failNoted) return;
     failNoted = true;
@@ -55,6 +65,19 @@ export function createDraftStore(key, { storage = undefined, delay = 700, onFail
   };
   const api = {
     key,
+    get savedSnapshot() { return current; },
+    // Boot/load: the marker is the snapshot of the data just loaded.
+    init(data) { current = snapshotOf(data, sections); pendingSent = null; return current; },
+    // At send time (just before the saver clones its sections): capture what this save
+    // will contain. Returns the sent snapshot for markSaved.
+    beginSave(data) { pendingSent = snapshotOf(data, sections); return pendingSent; },
+    // After a successful save: advance the marker to the SENT snapshot (or the pending
+    // one from beginSave) — never to a recomputation over live data.
+    markSaved(sent) {
+      current = sent !== undefined ? sent : pendingSent;
+      pendingSent = null;
+      return current;
+    },
     write(payload) {
       if (!payload || typeof payload !== 'object') return false;
       try {
@@ -86,7 +109,7 @@ export function createDraftStore(key, { storage = undefined, delay = 700, onFail
     adopt(currentSnapshot) {
       const draft = api.read();
       if (!draft) return null;
-      if (!draftAdoptable(draft, currentSnapshot)) { api.clear(); return null; }
+      if (!draftAdoptable(draft, currentSnapshot !== undefined ? currentSnapshot : current)) { api.clear(); return null; }
       return draft;
     },
   };
