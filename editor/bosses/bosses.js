@@ -40,6 +40,7 @@ let selPhase = 0, previewPhase = 0, playing = true, dirty = false, saving = fals
 let changeCount = 0; // every markDirty: a save only clears dirty if nothing changed while it flew (PER-9)
 let auto = null, preview = null, dragMove = null, lastNow = '';
 let emptyNameAt = 0; // when an empty name was last filled in: its notice must survive "Saved."
+let settlingName = false; // true while settleNames() marks dirty for the save in hand (V6-content-1)
 
 const bossGlyphs = () => Object.keys(data.foes || {}).filter(g => data.foes[g] && foeTier(data.foes[g]) !== 'enemy').sort();
 const foe = () => (selGlyph && data.foes[selGlyph]) || null;
@@ -58,7 +59,7 @@ function flushDraft() { if (!draftGlyph) draftGlyph = selGlyph; if (draftStore) 
 function markDirty() {
   dirty = true; changeCount++;
   $('#state').innerHTML = '<span style="color:var(--gold)">● unsaved changes</span>';
-  if (auto) auto.poke();
+  if (auto && !settlingName) auto.poke();
   scheduleDraft();
 }
 function setSaved() {
@@ -676,7 +677,12 @@ function settleNames() {
   for (const gl of bossGlyphs()) if (!String(data.foes[gl].name || '').trim()) { data.foes[gl].name = 'Boss'; filled = true; }
   if (!filled) return;
   emptyNameAt = Date.now();
-  markDirty(); showName();
+  // V6-content-1: the save starting now already carries the filled name, so this markDirty
+  // must not queue another auto-save that repeats it seconds later. While a save is in
+  // flight this call returns without sending, so there the queue stays.
+  settlingName = !saving;
+  markDirty(); settlingName = false;
+  showName();
   toast('A name can’t be empty, so this boss is called “Boss” — type a new name.', 4500);
 }
 async function save(isAuto) {

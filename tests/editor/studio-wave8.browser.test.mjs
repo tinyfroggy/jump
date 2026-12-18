@@ -111,6 +111,31 @@ for (const e of EDITORS) {
 }
 
 for (const e of EDITORS) {
+  // V6-content-1: settling the empty name inside save() must not queue a second identical
+  // auto-save for a change the current save already carries (it landed after typing resumed
+  // and made saving() return on the wrong save under load).
+  test(`V6-content-1: ${e.editor}, an empty name settled by auto-save is sent once, not twice the same`, { skip }, async t => {
+    const s = await studio(t, [e.editor, e.ready], { auto: true });
+    const { page } = s;
+    const posts = [];
+    page.on('request', r => { if (r.method() === 'POST' && r.url().includes('/__dev/custom')) posts.push(r.postData() || ''); });
+    await page.getByText(e.ready.slice(5)).first().click();
+    const name = page.getByRole('textbox', { name: e.label });
+    await name.click();
+    await s.saving(page, async () => {
+      await page.keyboard.press('Control+A');
+      await page.keyboard.type('Ta');
+      await page.keyboard.press('Backspace');
+      await page.keyboard.press('Backspace');
+    }, d => d.foes?.[e.key]?.name === e.stand);
+    await page.waitForTimeout(4500); // a queued duplicate auto-save fires within this window
+    const same = posts.filter(p => p.includes(`"name":"${e.stand}"`));
+    assert.equal(same.length, 1, `the settled name was posted ${same.length} times, expected once`);
+    assert.equal(s.saved().foes[e.key].name, e.stand);
+  });
+}
+
+for (const e of EDITORS) {
   test(`V5-content-4/5: ${e.editor}, the empty-name notice outlasts a save slower than eight seconds`, { skip }, async t => {
     const s = await studio(t, [e.editor, e.ready]);
     const { page } = s;

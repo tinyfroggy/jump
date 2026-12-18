@@ -55,6 +55,11 @@ test('Wave 8 wiring: both foe editors fill the name box on save, and Texts and A
   assert.match(enemies, /fillEmptyName\(\$\('#foeName'\), 'Enemy'\)[\s\S]*?const mark = edits;/, 'Enemies names the foe before it marks what it sends');
   const bosses = srcOf('editor/bosses/bosses.js');
   assert.match(bosses, /async function save\([^)]*\) \{\s*settleNames\(\);/, 'every Bosses save settles the names first');
+  // V6-content-1: settling inside save() must not queue a second identical auto-save.
+  assert.match(bosses, /if \(auto && !settlingName\) auto\.poke\(\);/, 'Bosses: settling does not poke auto-save');
+  assert.match(bosses, /settlingName = !saving;\s*markDirty\(\); settlingName = false;/, 'Bosses: settleNames suppresses the poke only for the save that carries it');
+  assert.match(enemies, /if \(v && auto && !settlingName\) auto\.poke\(\);/, 'Enemies: settling does not poke auto-save');
+  assert.match(enemies, /settlingName = true; commit\(\{ name: 'Enemy' \}\); settlingName = false;/, 'Enemies: the filled name is committed without poking');
   assert.match(srcOf('editor/texts/texts.js'), /for \(const s of DRAFT_SECTIONS\) if \(adoptedDraft\.sections\[s\]\) data\[s\] = adoptedDraft\.sections\[s\];/, 'Texts restores the drafted rooms and copies');
   const art = srcOf('editor/art/art.js');
   assert.match(art, /gone: \[\.\.\.gone\]/, 'the Art draft keeps what was deleted');

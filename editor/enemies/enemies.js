@@ -78,6 +78,7 @@ const BASE_GAME_SPRITE = { crawler: 'wk_salvager', sentry: 'wk_eye', pod: 'wk_ca
 
 // --- page state -----------------------------------------------------------------------------------
 let data = EMPTY(), GAME = {}, glyph = null, dirty = false, edits = 0, auto = null;
+let settlingName = false; // true while save() commits the filled empty name for the save in hand (V6-content-1)
 let emptyNameAt = 0; // V2-COV-10: when the empty-name default last fired (its notice must survive the generic "Saved.")
 let saver = null; // this editor's saves, merged with other editors' (sectionSaver, ART-9)
 const frameCache = new Map();
@@ -117,7 +118,7 @@ function flushDraft() { if (!draftGlyph) draftGlyph = glyph; if (draftStore) dra
 function setDirty(v) {
   dirty = v; if (v) edits++;
   const el = $('#state'); if (el) el.innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>';
-  if (v && auto) auto.poke();
+  if (v && auto && !settlingName) auto.poke();
   if (v) scheduleDraft();
 }
 function commit(patch) {
@@ -643,7 +644,9 @@ async function save(isAuto) {
   // V2-COV-10, V5-content-5: Ctrl+S and auto-save run before the name box blurs, and the
   // data already says "Enemy" (foeToSave's default), so the box is what shows it is empty.
   if (glyph && data.foes[glyph] && fillEmptyName($('#foeName'), 'Enemy')) {
-    commit({ name: 'Enemy' });
+    // V6-content-1: this save already carries the filled name, so the commit must not queue
+    // another auto-save that repeats it seconds later.
+    settlingName = true; commit({ name: 'Enemy' }); settlingName = false;
     showName();
     emptyNameAt = Date.now();
     toast('A name can’t be empty, so this enemy is called “Enemy” — type a new name.', 4500);
