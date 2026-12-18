@@ -2733,9 +2733,9 @@ function drawArt(g) {
     g.fillText(label, lx, ly);
   }
   // Where the screen passes at the selected picture's depth (slower than the room: not the ends).
-  // Its caption sits at the frame's top right, right-aligned: at the bottom it landed on the
-  // same line as the hatched caption (and in 1-screen-tall rooms on the middle-screen caption
-  // too), so neither could be read (V6-backdrops-4).
+  // Its caption sits at the frame's bottom right, right-aligned: left-aligned on that line it
+  // landed on the hatched caption (V6-backdrops-4), and at the top it would land on the
+  // middle-screen caption instead. The far ends of the bottom line never meet.
   const picked = list[sel], pickedImg = picked && itemImage(picked);
   if (pickedImg && rawDepth(picked) < 1 && (w > 480 || hh > 272) && !['stretch', 'cover', 'tile'].includes(normalizeFit(picked))) {
     const s = seenRect(picked, w, hh);
@@ -2745,7 +2745,7 @@ function drawArt(g) {
     const cap = 'on screen at this depth', capW = g.measureText(cap).width;
     const capR = Math.max(visL + capW + 4 * px, Math.min(s.x + s.w - 4 * px, visR - 4 * px));
     const prevAlign = g.textAlign; g.textAlign = 'right';
-    g.fillText(cap, capR, Math.max(visT + 12 * px, s.y + 14 * px));
+    g.fillText(cap, capR, Math.max(visT + 12 * px, s.y + s.h - 6 * px));
     g.textAlign = prevAlign;
   }
   for (const idx of selList()) {

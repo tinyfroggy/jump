@@ -306,10 +306,10 @@ test('V6-backdrops-2: the game-camera frame is slid and scaled to stay wholly on
   }
 });
 
-test('V6-backdrops-4: the depth caption sits at its frame\'s top right, never on the hatched line', async () => {
+test('V6-backdrops-4: the depth caption sits at its frame\'s bottom right, clear of the hatched line\'s left end', async () => {
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('../../../editor/rooms/rooms.js', import.meta.url), 'utf8');
-  assert.match(src, /textAlign = 'right';\s*\n\s*g\.fillText\(cap, capR, Math\.max\(visT \+ 12 \* px, s\.y \+ 14 \* px\)\)/, 'depth caption is right-aligned at the frame top');
-  assert.ok(src.includes("g.fillText('hatched = the game sky fills this at every camera', 6 * px, hh - 6 * px)"), 'hatched caption stays on its own bottom line');
-  assert.ok(!src.includes("g.fillText('on screen at this depth', s.x + 4 * px, s.y + s.h - 6 * px)"), 'the colliding bottom placement is gone');
+  assert.match(src, /textAlign = 'right';\s*\n\s*g\.fillText\(cap, capR, Math\.max\(visT \+ 12 \* px, s\.y \+ s\.h - 6 \* px\)\)/, 'depth caption is right-aligned at the frame bottom');
+  assert.ok(src.includes("g.fillText('hatched = the game sky fills this at every camera', 6 * px, hh - 6 * px)"), 'hatched caption stays at the bottom line\'s left end');
+  assert.ok(!src.includes("g.fillText('on screen at this depth', s.x + 4 * px, s.y + s.h - 6 * px)"), 'the colliding left-aligned bottom placement is gone');
 });
