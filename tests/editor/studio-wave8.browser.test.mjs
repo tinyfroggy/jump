@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { startServe, gameSandbox } from '../support/serve-kit.mjs';
+import { BOSS_MOVE_IDS } from '../../js/works/bosses/moves.js';
 
 // Finite, load-tolerant limits (the dev-server readiness scanner pins this shape).
 const HTTP_TIMEOUT_MS = 180000; // R-ART-10
@@ -477,7 +478,10 @@ test('V6-beginner-3: bosses, a Boss is still offered moves and they save', { ski
   const s = await studio(t, ['bosses', 'text=Seed Boss'], { seed: RICH });
   const { page } = s;
   await pick(page, 'Seed Boss');
-  assert.equal(await page.locator('#palette .move-card').count(), 8);
+  // Every move the game defines is offered — compared with the catalogue, not a pinned total,
+  // so adding a ninth boss move later does not break this tier test, while the palette dropping
+  // (or inventing) a card still fails it.
+  assert.equal(await page.locator('#palette .move-card').count(), BOSS_MOVE_IDS.length, 'a Boss is offered every move in the catalogue');
   await page.locator('#palette .move-card', { hasText: 'Shoot a ring of orbs' }).first().click();
   await page.waitForTimeout(400);
   assert.match(await s.toast(page), /added to Phase 1/);

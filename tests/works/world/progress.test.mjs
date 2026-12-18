@@ -14,6 +14,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { worldFromGame, analyze, finishCheck } from '../../../js/works/world/progress.js';
+import { ROOMS, ROOM_ORDER } from '../../../js/works/rooms.js';
 import { customRoomIds } from '../../../js/works/custom/custom.js';
 
 // The shipped world only, as these tests say: a beginner's own rooms join the main-map model
@@ -28,7 +29,16 @@ const shipped = (() => {
   for (const room of Object.values(world.rooms)) room.links = (room.links || []).filter(l => !own.has(l.to));
   return world;
 })();
-const ALL_ROOMS = Object.keys(shipped.rooms);
+// The expected shipped universe, derived independently of the model under test (from the
+// game's own room tables, not from worldFromGame or the filter above): if the filter (or
+// worldFromGame) ever drops a shipped room, the sizes and reachable sets below are measured
+// against this list and go red, instead of agreeing with the model about the smaller world.
+const EXPECTED_SHIPPED = ROOM_ORDER.filter(id => !ROOMS[id].custom);
+const ALL_ROOMS = EXPECTED_SHIPPED;
+
+test('progress: the shipped model holds exactly the shipped rooms', () => {
+  assert.deepEqual(Object.keys(shipped.rooms).sort(), [...EXPECTED_SHIPPED].sort());
+});
 
 test('progress: the shipped game can be finished, collecting everything', () => {
   const r = finishCheck(shipped);
