@@ -67,7 +67,7 @@ async function openEditor(t, { seed, path, ready, auto = false, slowAuthor = 0 }
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 } });
   await ctx.addInitScript(on => { localStorage.setItem('jump-editor-autosave', on ? 'on' : 'off'); }, auto);
   const page = await ctx.newPage();
-  page.setDefaultTimeout(60000);
+  page.setDefaultTimeout(HTTP_TIMEOUT_MS);
   page.on('dialog', d => d.accept());
   const url = `http://127.0.0.1:${started.port}${path}`;
   await Promise.race([
