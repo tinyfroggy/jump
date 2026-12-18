@@ -3,7 +3,7 @@
 // Saved into js/works/custom-data.js (the `foes` section) through the dev server, like the
 // Art editor. The preview runs the game's real enemy update code (js/chapter/enemies.js via
 // js/entities/enemy.js) on a little floor, so how it moves here is how it moves in the game.
-import { $, h, toast, loadData, serverUp, loadGameSprites, frameCanvas, EMPTY, autoSaver } from '../shared/common.js';
+import { $, h, toast, loadData, serverUp, loadGameSprites, frameCanvas, EMPTY, autoSaver, makeDeleteTrash } from '../shared/common.js';
 import { enemiesSaver, saveEnemiesEditor, saveCopiedDrawing, saveCopiedFoeAndDrawing, saveFoeEraseFromRooms, adoptSavedFoeSections } from '../shared/save-paths.js';
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
@@ -279,6 +279,22 @@ function duplicateEnemy(from) {
   select(r.glyph);
   toast(`“${r.foe.name}” made with paint key ${r.glyph} — same drawing${r.foe.fight ? ' and fight plan' : ''}, ready to change.`);
 }
+// Delete recovery (V2-coverage-5): an unplaced delete stashes the foe so the next Ctrl+Z
+// brings it back (shared makeDeleteTrash, as in Bosses); a placed erase-delete has already
+// saved to the server, so its toast names History as the way back instead.
+const cloneFoe = o => JSON.parse(JSON.stringify(o));
+const foeTrash = makeDeleteTrash({
+  label: e => `Enemy ${e.glyph} ("${e.foe.name || 'Enemy'}")`,
+  canRestore: e => !data.foes[e.glyph],
+  restore: e => {
+    data.foes[e.glyph] = cloneFoe(e.foe);
+    glyph = e.glyph;
+    setDirty(true);
+    select(e.glyph);
+    toast(`Enemy ${e.glyph} ("${e.foe.name || 'Enemy'}") is back.`, 4000);
+  },
+});
+
 // Deleting (ENT-3): a placed foe's glyph must never be left painted in a room with no definition
 // (every save then fails). The only destructive path erases it from those rooms first, in the
 // same edit, and says so before it happens.
@@ -293,7 +309,7 @@ function deleteEnemy() {
     glyph = null;
     setDirty(true);
     select(next);
-    toast(`Enemy ${gone} deleted${where.length ? `, and erased from ${where.join(', ')}` : ''}.`);
+    // No toast here: the unplaced path's trash.stash already named the way back.
   };
   if (where.length) {
     const dlg = $('#dlg');
@@ -315,7 +331,7 @@ function deleteEnemy() {
             setDirty(false);
             const next = Object.keys(data.foes).sort()[0] || null;
             glyph = null; select(next);
-            toast(`Enemy ${gone0} deleted, and erased from ${where.join(', ')}. Saved.`);
+            toast(`Enemy ${gone0} deleted, and erased from ${where.join(', ')}. Saved. History in the Art or Room editor can bring back an earlier saved copy.`, 7000);
           } else {
             if (fresh) { data.foes = fresh.foes; data.rooms = fresh.rooms; data.overrides = fresh.overrides; }
             glyph = gone0; renderList(); renderSettings(); spawnPreview();
@@ -327,8 +343,17 @@ function deleteEnemy() {
     dlg.showModal();
     return;
   }
-  if (!confirm(`Delete enemy ${gone0} (${nm})?`)) return;
-  finishDelete();
+  const dlg = $('#dlg');
+  dlg.replaceChildren(h('h3', {}, `Delete “${nm}”?`),
+    h('p', {}, `Enemy ${gone0} (“${nm}”) is not placed in any room. Delete it? Press Ctrl+Z straight away to bring it back.`),
+    h('div', { class: 'row' },
+      h('button', { class: 'danger', onclick: () => {
+        dlg.close();
+        foeTrash.stash({ glyph: gone0, foe: cloneFoe(data.foes[gone0]) });
+        finishDelete();
+      } }, 'Delete enemy'),
+      h('button', { onclick: () => dlg.close() }, 'Keep it')));
+  dlg.showModal();
 }
 function showErr(text) {
   const el = $('#msg'); if (el) el.replaceChildren(h('div', { class: 'err' }, text));
@@ -582,7 +607,7 @@ async function boot() {
   $('#save').onclick = () => save();
   $('#help').onclick = help;
   addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } });
-  const up = await serverUp();
+  addEventListener('keydown', e => { if (foeTrash.key(e)) e.preventDefault(); }); // Ctrl+Z brings back a just-deleted enemy
   const srv = $('#server');
   if (srv) srv.innerHTML = up ? '<span style="color:var(--green)">dev server: saving on</span>' : '<span style="color:var(--red)">dev server not found: Export only</span>';
   $('#save').disabled = !up;

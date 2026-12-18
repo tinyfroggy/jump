@@ -337,6 +337,38 @@ export function isTyping(target) {
 }
 export const isPlayKey = e => !e.ctrlKey && !e.metaKey && !e.altKey && String(e.key || '').toLowerCase() === 'p' && !isTyping(e.target);
 
+// One-step delete recovery for editors without an undo stack (Enemies, Bosses; wave 4,
+// V2-coverage-5): stash what a delete removed, name the way back in the toast, and let the
+// next Ctrl/Cmd+Z bring it back -- once, and only while its place is still free. The Art and
+// Room editors recover through their real undo stacks; this is the same promise in editors
+// whose edits otherwise apply directly. Typing in a text box keeps its own Ctrl+Z (isTyping).
+export function makeDeleteTrash({ label, restore, canRestore = null, notify = null }) {
+  let pending = null;
+  const say = notify || ((t, ms) => toast(t, ms));
+  const labelOf = entry => typeof label === 'function' ? label(entry) : label;
+  return {
+    get pending() { return pending; },
+    stash(entry) {
+      pending = entry;
+      say(`${labelOf(entry)} deleted. Press Ctrl+Z to bring it back.`, 7000);
+    },
+    clear() { pending = null; },
+    // True when the keypress was a recovery (caller preventDefaults). Restores at most once.
+    key(e) {
+      if (!pending || !e || !(e.ctrlKey || e.metaKey) || e.shiftKey || String(e.key || '').toLowerCase() !== 'z') return false;
+      if (isTyping(e.target)) return false;
+      const entry = pending;
+      pending = null;
+      if (canRestore && !canRestore(entry)) {
+        say(`${labelOf(entry)} was not brought back: its place was taken by something new. History (Art/Room editors) may hold an earlier saved copy.`, 7000);
+        return true;
+      }
+      restore(entry);
+      return true;
+    },
+  };
+}
+
 // The last room opened in the Room editor: the Art editor's play key starts there.
 const LAST_ROOM = 'jump-editor:last-room';
 export function rememberRoom(id) { try { localStorage.setItem(LAST_ROOM, id); } catch { /* private mode */ } }

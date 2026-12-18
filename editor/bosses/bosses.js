@@ -3,7 +3,7 @@
 // which runs the game's real fight runner (js/works/bosses/fight.js) with the hero standing still.
 // Saved as `fight` on the boss foe (js/works/custom/custom.js) through saveSections({ foes }), like the
 // Art editor; a boss with no fight keeps its borrowed base behaviour in the game.
-import { $, h, toast, download, loadData, serverUp, loadGameSprites, frameCanvas, BEHAVIOURS, EMPTY, autoSaver } from '../shared/common.js';
+import { $, h, toast, download, loadData, serverUp, loadGameSprites, frameCanvas, BEHAVIOURS, EMPTY, autoSaver, makeDeleteTrash } from '../shared/common.js';
 import { bossesSaver, saveBossesEditor, saveFoeEraseFromRooms, adoptSavedFoeSections } from '../shared/save-paths.js';
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
@@ -190,7 +190,19 @@ function renderSettings() {
     ? h('div', { class: 'row' }, h('label', {}, 'Placed in'), ...placed.slice(0, 6).map(id => h('a', { class: 'chip', href: `../rooms/#room=${id}`, title: `Open ${id} in the Room editor` }, id)), placed.length > 6 ? h('span', { class: 'hint' }, `+${placed.length - 6} more`) : '')
     : h('div', { class: 'hint' }, `Not placed in any room yet: ${glyphKeyText(selGlyph)} in the Room editor.`);
   const fightRow = f.fight
-    ? h('div', { class: 'row' }, h('button', { class: 'danger', 'data-icon': 'trash', title: 'Remove the fight plan for good (this is the only way a fight plan is deleted)', onclick: () => { if (confirm('Remove its fight plan for good? The boss keeps its body style, as before. This cannot be undone.')) { delete f.fight; draft = null; touched(); renderSettings(); renderPhases(); } } }, 'Remove fight plan'))
+    ? h('div', { class: 'row' }, h('button', { class: 'danger', 'data-icon': 'trash', title: 'Remove the fight plan (Ctrl+Z brings it back)', onclick: () => {
+        const dlg = $('#dlg');
+        dlg.replaceChildren(h('h3', {}, 'Remove fight plan?'),
+          h('p', {}, 'Remove its fight plan? The boss keeps its body style, as before. Press Ctrl+Z straight away to bring the plan back.'),
+          h('div', { class: 'row' },
+            h('button', { class: 'danger', onclick: () => {
+              dlg.close();
+              bossTrash.stash({ kind: 'fight', glyph: selGlyph, name: f.name, fight: clone(workFight()) });
+              delete f.fight; draft = null; touched(); renderSettings(); renderPhases();
+            } }, 'Remove plan'),
+            h('button', { onclick: () => dlg.close() }, 'Keep it')));
+        dlg.showModal();
+      } }, 'Remove fight plan'))
     : '';
   const size = h('select', { onchange: () => { f.size = +size.value; touched(); } },
     [1, 2, 3, 4].map(n => h('option', { value: n, selected: (f.size || 1) === n ? '' : false }, n === 1 ? '1 — small' : n === 4 ? '4 — huge' : `${n}`)));
@@ -222,6 +234,32 @@ function renderSettings() {
       h('button', { class: 'danger', 'data-icon': 'trash', title: 'Delete this boss', onclick: confirmDelete }, 'Delete boss')),
   );
 }
+// Delete recovery (V2-coverage-5): an unplaced boss delete and a fight-plan removal stash
+// what went, so the next Ctrl+Z brings it back (shared makeDeleteTrash, as in Enemies). A
+// placed erase-delete has already saved to the server, so its toast names History instead.
+const bossTrash = makeDeleteTrash({
+  label: e => e.kind === 'fight' ? `Fight plan for "${e.name || 'Boss'}"` : `Boss "${e.name || 'Boss'}"`,
+  canRestore: e => e.kind === 'fight'
+    ? !!(data.foes[e.glyph] && !data.foes[e.glyph].fight)
+    : !data.foes[e.glyph],
+  restore: e => {
+    if (e.kind === 'fight') {
+      const f = data.foes[e.glyph];
+      if (!f) return;
+      f.fight = clone(e.fight);
+      draft = null;
+      markDirty(); renderSettings(); renderPhases(); renderPhasePick(); resetPreview();
+      toast(`Fight plan for "${e.name || 'Boss'}" is back.`, 4000);
+      return;
+    }
+    data.foes[e.glyph] = clone(e.foe);
+    draft = null;
+    selGlyph = e.glyph; selPhase = 0; previewPhase = 0;
+    markDirty(); renderList(); renderSettings(); renderPhases(); renderPhasePick(); resetPreview();
+    toast(`Boss "${e.name || 'Boss'}" is back.`, 4000);
+  },
+});
+
 // Deleting (ENT-3): the shared guard (editor/shared/foe-core.js). A placed boss's glyph left
 // painted in a room with no definition blocks EVERY save, so the only destructive path erases
 // it from those rooms in the same step — and says exactly that first.
@@ -231,18 +269,18 @@ function confirmDelete() {
   const kidRows = where.length
     ? [h('p', {}, `“${f.name || 'Boss'}” (glyph ${gone0}) is placed in: ${where.join(', ')}. Deleting it alone would break those rooms — every save would fail until the glyph is hunted down.`),
        h('p', { class: 'hint' }, 'Erase it from those rooms and delete it in one step (the rooms keep everything else), or erase it there yourself in the Room editor first.')]
-    : [h('p', {}, `“${f.name || 'Boss'}” (glyph ${gone0}) is not placed in any room. It will be gone. This cannot be undone.`)];
+    : [h('p', {}, `“${f.name || 'Boss'}” (paint key ${gone0}) is not placed in any room. Delete it? Press Ctrl+Z straight away to bring it back.`)];
   dlg.replaceChildren(h('h3', {}, 'Delete this boss?'), ...kidRows,
     h('div', { class: 'row' },
       h('button', { class: 'danger', onclick: async () => {
         dlg.close();
         if (!where.length) {
+          bossTrash.stash({ kind: 'boss', glyph: gone0, name: f.name, foe: clone(data.foes[gone0]) });
           delete data.foes[gone0];
           draft = null;
           selGlyph = bossGlyphs()[0] || null; selPhase = 0; previewPhase = 0;
           etrack('delete_boss', { glyph: gone0 });
           markDirty(); renderList(); renderSettings(); renderPhases(); renderPhasePick(); resetPreview();
-          toast('Boss deleted.');
           return;
         }
         // V1-entities-1: erased rooms + deletion in ONE save (the foes saver alone would be refused).
@@ -255,7 +293,7 @@ function confirmDelete() {
           selGlyph = bossGlyphs()[0] || null; selPhase = 0; previewPhase = 0;
           etrack('delete_boss', { glyph: gone0, erased: where.join(',') });
           setSaved(); renderList(); renderSettings(); renderPhases(); renderPhasePick(); resetPreview();
-          toast(`Boss deleted, and erased from ${where.join(', ')}. Saved.`);
+          toast(`Boss deleted, and erased from ${where.join(', ')}. Saved. History in the Art or Room editor can bring back an earlier saved copy.`, 7000);
         } else {
           if (fresh) { data.foes = fresh.foes; data.rooms = fresh.rooms; data.overrides = fresh.overrides; }
           selGlyph = gone0;
@@ -670,6 +708,7 @@ async function boot() {
     renderPhases(); renderPhasePick(); renderPalette(); resetPreview();
   };
   addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(false); } });
+  addEventListener('keydown', e => { if (bossTrash.key(e)) e.preventDefault(); }); // Ctrl+Z brings back a just-deleted boss / fight plan
   serverUp().then(up => {
     $('#server').innerHTML = up ? '<span style="color:var(--green)">Dev server found: saving is on.</span>'
       : '<span style="color:var(--red)">No dev server: start it with npm start, or PORT=8080 node tools/serve.mjs</span>';
