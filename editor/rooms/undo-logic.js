@@ -72,15 +72,21 @@ export function restoreDoorsStep(currentDoors, beforeDoors, afterDoors, roomId) 
     if (aiPair >= 0) { afterUsed[aiPair] = true; continue; } // added by the gesture, changed since: it goes
     out.push(d); // added by another room since: keep it
   }
-  // Doors the gesture removed (in `before`, not accounted for above) come back — counted by
-  // exact value, since two doors between the same pair are told apart only by their options.
-  const beforeCount = new Map(), resultCount = new Map();
+  // Doors the gesture itself removed come back — counted by exact value, since two doors
+  // between the same pair are told apart only by their options. A door the gesture KEPT
+  // (present in `after` just as in `before`) is never re-added here: if it is gone now,
+  // another room's later undo removed it, and resurrecting it would break the cooperative
+  // undo-all invariant (V1-ROOMS-UNDO-3). Only a net removal by this gesture (more copies
+  // in `before` than in `after`) is restored.
+  const beforeCount = new Map(), afterCount = new Map(), resultCount = new Map();
   for (const b of before) if (touching(b)) beforeCount.set(encodePart(b), (beforeCount.get(encodePart(b)) || 0) + 1);
+  for (const a of after) if (touching(a)) afterCount.set(encodePart(a), (afterCount.get(encodePart(a)) || 0) + 1);
   for (const d of out) if (touching(d)) resultCount.set(encodePart(d), (resultCount.get(encodePart(d)) || 0) + 1);
   before.forEach((b, i) => {
     if (beforeUsed[i] || !touching(b)) return;
     const k = encodePart(b);
-    if ((resultCount.get(k) || 0) < (beforeCount.get(k) || 0)) {
+    const netRemoved = (beforeCount.get(k) || 0) > (afterCount.get(k) || 0);
+    if (netRemoved && (resultCount.get(k) || 0) < (beforeCount.get(k) || 0)) {
       resultCount.set(k, (resultCount.get(k) || 0) + 1);
       out.push(doorClone(b));
     }
@@ -89,9 +95,26 @@ export function restoreDoorsStep(currentDoors, beforeDoors, afterDoors, roomId) 
 }
 
 // Restoring a door snapshot with no gesture context (after = before): additions since the
-// snapshot are kept, deletions come back, drags revert. Used only as a fallback.
+// snapshot are kept and drags revert, but a door deleted since the snapshot is NOT brought
+// back — with no gesture to say who removed it, resurrecting it could undo another room's
+// later work (V1-ROOMS-UNDO-3). Used only as a fallback; real steps always carry fromParts.
 export const scopedDoorRestore = (currentDoors, snapshotDoors, roomId) =>
   restoreDoorsStep(currentDoors, snapshotDoors, snapshotDoors, roomId);
+
+// Drop references to rooms that no longer exist from a restored record/door list
+// (defence in depth for V1-ROOMS-UNDO-1): arrival spots keyed by a gone room and a `like`
+// naming one are removed; doors naming one are dropped. `exists(id)` decides.
+export function scrubRoomRefs(rec, exists) {
+  if (!rec || typeof rec !== 'object') return rec;
+  if (rec.entries && typeof rec.entries === 'object' && !Array.isArray(rec.entries)) {
+    for (const k of Object.keys(rec.entries)) if (!exists(k)) delete rec.entries[k];
+  }
+  if (typeof rec.like === 'string' && !exists(rec.like)) delete rec.like;
+  return rec;
+}
+export function scrubDoors(doors, exists) {
+  return (doors || []).filter(d => Array.isArray(d) && exists(d[0]) && exists(d[1]));
+}
 
 const cloneEntries = (list, limit) => list.slice(-Math.max(0, limit)).map(e => ({
   label: e.label,
@@ -237,6 +260,24 @@ export function createRoomHistory({ capture, apply, cap = 400, onDrop = null } =
       if (from === to) return;
       if (pending) api.commit();
       if (stacks.has(from)) { stacks.set(to, stacks.get(from)); stacks.delete(from); }
+    },
+    // Drop every other room's history whose encoded steps reference `id` (in their room or
+    // door parts): after `id` is deleted or renamed away, undoing one of those steps would
+    // resurrect a reference to a room that no longer exists under that name and block every
+    // save (V1-ROOMS-UNDO-1). Returns the room ids cleared, for a plain toast.
+    forgetReferencing(id, except = null) {
+      const needle = `"${id}"`;
+      const cleared = [];
+      for (const [roomId, st] of [...stacks]) {
+        if (roomId === except) continue;
+        const hit = [st.undo, st.redo].some(list => list.some(e => ['room', 'doors'].some(k => typeof e.parts?.[k] === 'string' && e.parts[k].includes(needle))));
+        if (hit) {
+          if (pending && pending.id === roomId) pending = null;
+          stacks.delete(roomId);
+          cleared.push(roomId);
+        }
+      }
+      return cleared;
     },
     clear() { pending = null; stacks.clear(); },
   };

@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createRoomHistory, scopedDoorRestore, restoreDoorsStep, diffParts, encodePart, draftAdoptable } from '../../editor/rooms/undo-logic.js';
+import { createRoomHistory, scopedDoorRestore, restoreDoorsStep, diffParts, encodePart, draftAdoptable, scrubRoomRefs, scrubDoors } from '../../editor/rooms/undo-logic.js';
 
 const roomsSrc = () => readFileSync(new URL('../../editor/rooms/rooms.js', import.meta.url), 'utf8');
 
@@ -189,16 +189,60 @@ test('RUX-6: the cap drops the oldest step and reports it; empty undo is a label
   assert.ok(w.dropped.every(id => id === 'A'));
 });
 
-test('scopedDoorRestore: other rooms keep place, additions kept, deletions return, drags revert', () => {
+test('scopedDoorRestore: other rooms keep place, additions kept, drags revert; deletions stay gone (fallback)', () => {
   const cur = [['B', 'C', { off: 1 }], ['A', 'B', { off: 9 }], ['A', 'D', {}]];
   const snap = [['A', 'B', { off: 2 }], ['A', 'E', { cell: 1 }]];
-  // A-B dragged since (reverts to off 2), A-D added since (kept), A-E deleted since (returns)
+  // A-B dragged since (reverts to off 2), A-D added since (kept). A-E is NOT resurrected by
+  // the fallback: with no gesture context it cannot tell its own removal from a later undo
+  // elsewhere (V1-ROOMS-UNDO-3). Real steps always carry fromParts and use the gesture rule.
   assert.deepEqual(scopedDoorRestore(cur, snap, 'A'), [
-    ['B', 'C', { off: 1 }], ['A', 'B', { off: 2 }], ['A', 'D', {}], ['A', 'E', { cell: 1 }],
+    ['B', 'C', { off: 1 }], ['A', 'B', { off: 2 }], ['A', 'D', {}],
   ]);
-  // restoring for B must not touch the A-D or A-E entries at all
+  // restoring for B must not touch the A-D entry at all
   const forB = scopedDoorRestore(cur, [['A', 'B', { off: 2 }]], 'B');
   assert.deepEqual(forB, [['B', 'C', { off: 1 }], ['A', 'B', { off: 2 }], ['A', 'D', {}]]);
+});
+
+test('V1-ROOMS-UNDO-3: interleaved undo-all does not resurrect a door the other undo removed', () => {
+  const undoA = restoreDoorsStep([['A', 'B', { off: 2 }], ['A', 'B', { off: 8 }]], [['A', 'B', {}]], [['A', 'B', {}], ['A', 'B', { off: 8 }]], 'A');
+  assert.deepEqual(undoA, [['A', 'B', {}]]);
+  const undoB = restoreDoorsStep(undoA, [['A', 'B', {}], ['A', 'B', { off: 8 }]], [['A', 'B', { off: 2 }], ['A', 'B', { off: 8 }]], 'B');
+  assert.deepEqual(undoB, [['A', 'B', {}]], 'exact start state, no resurrected off:8 door');
+});
+
+test('restoreDoorsStep: a door the gesture itself removed still comes back on undo', () => {
+  const out = restoreDoorsStep([['A', 'C', {}]], [['A', 'B', {}], ['A', 'C', {}]], [['A', 'C', {}]], 'A');
+  assert.deepEqual(out, [['A', 'C', {}], ['A', 'B', {}]]);
+});
+
+test('V1-ROOMS-UNDO-1: forgetReferencing clears partner histories naming a gone room', () => {
+  const w = makeWorld();
+  // B drags the shared A-B door: its step's door part names A.
+  w.hist.begin('B', 'move door'); w.data.doors[0][2] = { off: 4 }; assert.equal(w.hist.commit(), true);
+  w.hist.begin('A', 'rename'); w.data.rooms.A.name = 'Alpha2'; assert.equal(w.hist.commit(), true);
+  const cleared = w.hist.forgetReferencing('A');
+  assert.deepEqual(cleared, ['B'], 'only the partner whose steps name A is cleared');
+  assert.equal(w.hist.depth('A').undo, 1, 'the renamed/deleted room itself is untouched here');
+  assert.equal(w.hist.undo('B'), null, 'no undo in B can resurrect A references');
+});
+
+test('V1-ROOMS-UNDO-1: scrubRoomRefs/scrubDoors drop references to rooms that no longer exist', () => {
+  const exists = id => ['A', 'B'].includes(id);
+  const rec = { entries: { A: [1, 2], GONE: [3, 4] }, like: 'GONE2', name: 'x' };
+  scrubRoomRefs(rec, exists);
+  assert.deepEqual(rec, { entries: { A: [1, 2] }, name: 'x' });
+  assert.deepEqual(scrubDoors([['A', 'B', {}], ['A', 'GONE', {}], ['GONE', 'B', {}]], exists), [['A', 'B', {}]]);
+});
+
+test('wave5 wiring: resize syncs the open grid before committing; footer refreshes on begin; delete/rename forget references', () => {
+  const src = roomsSrc();
+  const resizeBody = src.slice(src.indexOf("beginMapSnapshot(id, 'resize room')"), src.indexOf('function placeFromMap'));
+  assert.ok(resizeBody.indexOf('entry.grid = room.map') < resizeBody.indexOf('commitMapSnapshot(id)'),
+    'applyResize syncs entry.grid before commitMapSnapshot (V1-ROOMS-UNDO-2)');
+  assert.match(src, /forgetReferencing\(id\)/, 'deleteRoom clears referencing histories');
+  assert.match(src, /forgetReferencing\(id, target\)/, 'rename clears referencing histories except the moved one');
+  assert.match(src, /function beginHist\(label\) \{\s+if \(!cur\) return;\s+roomHist\.begin\(cur\.id, label\);\s+refreshUndoUi\(\);/, 'beginHist refreshes the footer after a possible internal commit');
+  assert.match(src, /scrubDoors\(data\.doors, existsRoom\)/, 'restore scrubs doors naming gone rooms');
 });
 
 test('diffParts names exactly the parts that changed', () => {
