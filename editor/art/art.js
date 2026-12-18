@@ -865,7 +865,7 @@ function renderAnim() {
   const foeWrap = $('#animFoeWrap');
   if (foeWrap) {
     if (uses.length > 1) {
-      const selEl = h('select', { id: 'animFoe', title: 'Preview this drawing as this foe: its size, body, air and behaviour words change', onchange: e => { animFoeKey = e.target.value; animStart = performance.now(); renderAnim(); } },
+      const selEl = h('select', { id: 'animFoe', 'aria-label': 'Preview as', title: 'Preview this drawing as this foe: its size, body, air and behaviour words change', onchange: e => { animFoeKey = e.target.value; animStart = performance.now(); renderAnim(); } },
         uses.map(u => h('option', { value: u.key, selected: u.key === (animFoeKey || uses[0].key) },
           u.kind ? `Preview as: ${FOE_KINDS[u.kind] || u.kind} redraw · ${u.base}`
             : `Preview as: enemy ${u.glyph} · ${u.name || 'enemy'} · ${u.base}${foeTier(u.foe) === 'mini' ? ' · mini-boss' : foeTier(u.foe) === 'boss' ? ' · boss' : ''}`)));

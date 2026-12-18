@@ -732,6 +732,14 @@ export const SHARE_STILL_AFTER_MS = 15000;
 // refused rather than downloading a map nobody checked — clearer for a beginner
 // than a file that looks fine and is refused when their friend opens it.
 export const SHARE_UNCHECKED_TEXT = 'Start the editor (the JUMP launcher) to check your map before sharing. The play checks could not run, so nothing was downloaded — this map has not been fully checked.';
+// Shown when the work itself could not be read at all (V8-beginner-1): with the
+// dev server down, reading the saved work fails with a raw module-fetch error
+// naming a local address. The toast says it in plain words instead; the
+// technical error goes to the console only.
+export const SHARE_UNREADABLE_TEXT = 'Share could not reach the game’s helper — is the JUMP window still running? Nothing was downloaded.';
+// Shown when making/downloading the shared file itself fails: plain words in
+// the toast, the technical error in the console only (same rule as above).
+export const SHARE_DOWNLOAD_FAILED_TEXT = 'Share could not finish, so nothing was downloaded.';
 // The author's own child-process cap is 300 s (tools/works/author-works.mjs);
 // the browser waits at least that long, then refuses as unchecked (below)
 // instead of sitting silent forever.
@@ -848,13 +856,21 @@ export async function shareFlow(button, { getData, proceed, notify, fetcher, tim
         const d = await getData();
         return { data: d, checkedResult: await shareCheck(d, { fetcher, timeoutMs }) };
       }, { stillAfterMs }));
-    } catch (e) { notify?.(`Could not read your work, so nothing was downloaded: ${e?.message || e}`, 9000); return { shared: false, error: e }; }
+    } catch (e) {
+      try { console.error('Share could not read your work:', e); } catch { /* no console: the plain toast below is what matters */ }
+      notify?.(SHARE_UNREADABLE_TEXT, 12000);
+      return { shared: false, error: e };
+    }
     const { problems, checked } = checkedResult;
     if (problems.length) { notify?.(shareRefusal(problems), 9000); return { shared: false, problems, checked }; }
     if (!checked) { notify?.(SHARE_UNCHECKED_TEXT, 12000); return { shared: false, unchecked: true, problems }; }
     let file = null;
     try { file = await proceed(data); }
-    catch (e) { notify?.(`Could not download your shared file: ${e?.message || e}`, 9000); return { shared: false, error: e }; }
+    catch (e) {
+      try { console.error('Share could not finish making the shared file:', e); } catch { /* no console: the plain toast below is what matters */ }
+      notify?.(SHARE_DOWNLOAD_FAILED_TEXT, 12000);
+      return { shared: false, error: e };
+    }
     return { shared: !!file, file };
   } finally { if (button) shareBusyButtons.delete(button); }
 }

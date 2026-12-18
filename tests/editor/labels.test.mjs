@@ -40,6 +40,16 @@ test('V2-beginner-11: dialog and panel fields a beginner meets first are labeled
   assert.match(read('editor/enemies/enemies.js'), /'aria-label': 'Enemy name'/, 'enemy name field');
   assert.match(read('editor/enemies/enemies.js'), /'aria-label': 'Paint key \(a number or a letter\)'/, 'enemy paint-key select');
   assert.match(read('editor/enemies/enemies.js'), /id: 'foeHp'[^}]*'aria-label': 'Health'/, 'enemy health field');
+  // V8-CON-1: the mini-boss Reward select (built only for the mini tier, so the
+  // static scan above can never see it) carries its label like foeSize does.
+  assert.match(read('editor/enemies/enemies.js'), /id: 'foeReward', 'aria-label': 'Reward'/, 'mini-boss reward select');
+  // Same pattern found by the V8-CON-1 browser scan: Art's preview-as select
+  // and the Rooms look panel's wall/sky fields sit beside unassociated labels.
+  assert.match(read('editor/art/art.js'), /id: 'animFoe', 'aria-label': 'Preview as'/, 'art preview-as select');
+  const roomsLook = read('editor/rooms/rooms.js');
+  assert.match(roomsLook, /'aria-label': 'Back wall painting'/, 'rooms borrowed-wall select');
+  assert.match(roomsLook, /'aria-label': 'Wall fit'/, 'rooms wall-fit select');
+  assert.match(roomsLook, /'aria-label': i === 0 \? 'Top sky colour' : 'Bottom sky colour'/, 'rooms sky colour fields');
   assert.match(read('editor/bosses/bosses.js'), /'aria-label': 'Boss name'/, 'boss name field');
   const texts = read('editor/texts/texts.js');
   for (const label of ['Words (keyboard)', 'Gamepad words'])

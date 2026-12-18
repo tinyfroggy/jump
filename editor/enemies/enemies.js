@@ -248,7 +248,7 @@ function renderSettings() {
     onclick: () => { commit({ tier: t.tier, boss: t.tier !== 'enemy' }); renderSettings(); renderList(); spawnPreview(); },
   }, h('span', { class: 'mvLabel' }, t.label), h('span', { class: 'mvBlurb' }, t.blurb)));
   const tierBox = h('div', { class: 'moveGrid' }, ...tierBtns);
-  const rewardSel = f.tier === 'mini' ? h('select', { id: 'foeReward', title: 'What it leaves behind when beaten', onchange: () => { commit({ reward: rewardSel.value === 'vessel' ? 'vessel' : undefined }); } },
+  const rewardSel = f.tier === 'mini' ? h('select', { id: 'foeReward', 'aria-label': 'Reward', title: 'What it leaves behind when beaten', onchange: () => { commit({ reward: rewardSel.value === 'vessel' ? 'vessel' : undefined }); } },
     h('option', { value: '', selected: !f.reward }, 'No reward'),
     h('option', { value: 'vessel', selected: f.reward === 'vessel' }, 'A heart piece where it falls')) : null;
   const dormantNote = [
