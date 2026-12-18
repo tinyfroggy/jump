@@ -17,7 +17,7 @@ import { EFFECTS, effectCanvas } from '../../js/works/art/astra/library.js';
 import { pen } from '../../js/works/art/astra/engraving.js';
 import { roomMid, sceneryFrameIndex, drawPatternGrid } from '../../js/works/custom/art.js';
 import { thumbFrameIndex } from '../../js/works/custom/art-anim.js';
-import { roomRects as layerRoomRects, screenRects as layerScreenRects, stampInfo, clampedPos, itemVisibleInRoom, itemLost, itemShownPx, broughtIn, seenRect, itemScale, rawDepth, itemContainsPoint, normalizeFit, defaultDepthForLayer, MAX_ITEM_STAMPS, FIT_MODES, sceneryEntryEmpty, gameCamFrameRect } from '../../js/works/view/layer-fit.js';
+import { roomRects as layerRoomRects, screenRects as layerScreenRects, stampInfo, clampedPos, itemVisibleInRoom, itemLost, itemShownPx, broughtIn, seenRect, itemScale, rawDepth, itemContainsPoint, normalizeFit, defaultDepthForLayer, MAX_ITEM_STAMPS, FIT_MODES, sceneryEntryEmpty, gameCamFrameRect, placeCaption } from '../../js/works/view/layer-fit.js';
 import { LIKE, foeSpeed, foeDamage, foeHpCap, foeTier, foeReward } from '../../js/works/custom/custom.js';
 import { isHexColour } from '../../js/works/custom/drawing-check.js';
 import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds, clampScreens, screenSize, thumbHash } from './room-preview.js';
@@ -2647,6 +2647,13 @@ function artAnimated() {
 }
 let artAnimT = 0;
 function itemLabel(it) { return it.effect ? EFFECTS[it.effect]?.label || it.effect : it.art; }
+// Draw one placed caption (placeCaption in layer-fit.js): wrapped lines inside the layout box,
+// whose top-left is the layout's x/y and whose size is the largest that fits its frame.
+function drawCaption(g, layout) {
+  if (!layout) return;
+  g.font = `${layout.fontSize}px monospace`; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  layout.lines.forEach((line, i) => g.fillText(line, layout.x, layout.y + layout.fontSize * (1 + i * 1.25)));
+}
 let previewPoint;
 function drawArt(g) {
   const { w, h: hh } = roomPx(), sc = data.scenery[cur.id] || {}, show = id => $(`#${id}`).checked;
@@ -2721,14 +2728,30 @@ function drawArt(g) {
   for (let c = 0; c <= cur.w; c += CW) { g.moveTo(c * T, 0); g.lineTo(c * T, hh); }
   for (let r = 0; r <= cur.h; r += CH) { g.moveTo(0, r * T); g.lineTo(w, r * T); }
   g.stroke();
-  if (w > 480 || hh > 272) { const m = roomMid(w, hh); g.strokeStyle = '#7fb8e8a0'; g.lineWidth = 2 * px; g.strokeRect(m.x, m.y, 480, 270); g.fillStyle = '#7fb8e8'; g.font = `${12 * px}px monospace`; g.fillText('the screen, camera in the middle', m.x + 4 * px, m.y + 14 * px); }
-  if (ga && ga.far) { g.fillStyle = '#7fb8e8'; g.font = `${11 * px}px monospace`; g.fillText('hatched = the game sky fills this at every camera', 6 * px, hh - 6 * px); }
+  // Captions (V7-backdrops-1): every one is placed by placeCaption, so its box lies inside its
+  // frame and inside the visible canvas and never on top of a caption placed before it. At a
+  // fitted zoom the fixed-size words used to spill past the right-hand border (the middle
+  // screen's frame is ~130 stage px wide there, the words ~245px); now they wrap inside.
+  const visL = -view.x / view.zoom, visT = -view.y / view.zoom;
+  const visR = visL + cv.width / (devicePixelRatio * view.zoom), visB = visT + cv.height / (devicePixelRatio * view.zoom);
+  const canvasRect = { x: visL, y: visT, w: visR - visL, h: visB - visT };
+  const placed = [];
+  const captionMeasure = (t, s) => { g.font = `${s}px monospace`; return g.measureText(t).width; };
+  const caption = (text, opts) => { const l = placeCaption(text, { canvas: canvasRect, measure: captionMeasure, occupied: placed, ...opts }); if (l) placed.push(l); return l; };
+  if (w > 480 || hh > 272) {
+    const m = roomMid(w, hh);
+    g.strokeStyle = '#7fb8e8a0'; g.lineWidth = 2 * px; g.strokeRect(m.x, m.y, 480, 270);
+    g.fillStyle = '#7fb8e8';
+    drawCaption(g, caption('the screen, camera in the middle', { frame: { x: m.x, y: m.y, w: 480, h: 270 }, baseSize: 12 * px, pad: 4 * px, corner: 'tl' }));
+  }
+  if (ga && ga.far) {
+    g.fillStyle = '#7fb8e8';
+    drawCaption(g, caption('hatched = the game sky fills this at every camera', { frame: { x: 0, y: 0, w, h: hh }, baseSize: 11 * px, pad: 6 * px, corner: 'bl' }));
+  }
   g.setLineDash([]);
   // Ghosts: pictures the game never shows (red), or shows only in passing from outside the room.
   // A sliver that still reaches the screen says so, and every label is kept on the canvas: a
   // picture parked outside the room (its label with it) used to be labelled off the left edge.
-  const visL = -view.x / view.zoom, visT = -view.y / view.zoom;
-  const visR = visL + cv.width / (devicePixelRatio * view.zoom);
   for (const [it, { img, lost }] of ghost) {
     if (!show(`v${it.layer === 'sky' ? 'Sky' : it.layer === 'front' ? 'Front' : 'Back'}`)) continue;
     const rects = itemBoxes(it, img), b = boundsOf(rects);
@@ -2737,15 +2760,11 @@ function drawArt(g) {
     g.restore();
     g.strokeStyle = g.fillStyle = lost ? '#ff6b52' : '#f2c46d'; g.lineWidth = 2 * px; g.setLineDash([4 * px, 3 * px]);
     g.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); g.setLineDash([]);
-    g.font = `${11 * px}px monospace`;
     const label = lost && itemShownPx(it, img.width, img.height, w, hh) > 0 ? 'only a sliver shows' : lost === 'unseen' ? 'never on screen' : lost ? 'outside the room' : 'outside: seen in passing';
-    const tw = g.measureText(label).width;
-    const lx = Math.max(visL + 4 * px, Math.min(b.x0, visR - 4 * px - tw));
-    const ly = Math.max(visT + 12 * px, b.y0 - 4 * px);
-    g.fillText(label, lx, ly);
+    drawCaption(g, caption(label, { frame: canvasRect, baseSize: 11 * px, pad: 4 * px, at: { x: b.x0, y: b.y0 - 4 * px - 11 * px * 1.25 } }));
   }
   // Where the screen passes at the selected picture's depth (slower than the room: not the ends).
-  // Its caption sits at the frame's bottom right, right-aligned: left-aligned on that line it
+  // Its caption sits at the frame's bottom right: at that line's left end it
   // landed on the hatched caption (V6-backdrops-4), and at the top it would land on the
   // middle-screen caption instead. The far ends of the bottom line never meet.
   const picked = list[sel], pickedImg = picked && itemImage(picked);
@@ -2753,12 +2772,8 @@ function drawArt(g) {
     const s = seenRect(picked, w, hh);
     g.strokeStyle = g.fillStyle = '#88fffa'; g.lineWidth = px; g.setLineDash([2 * px, 4 * px]);
     g.strokeRect(s.x, s.y, s.w, s.h); g.setLineDash([]);
-    g.font = `${11 * px}px monospace`;
-    const cap = 'on screen at this depth', capW = g.measureText(cap).width;
-    const capR = Math.max(visL + capW + 4 * px, Math.min(s.x + s.w - 4 * px, visR - 4 * px));
-    const prevAlign = g.textAlign; g.textAlign = 'right';
-    g.fillText(cap, capR, Math.max(visT + 12 * px, s.y + s.h - 6 * px));
-    g.textAlign = prevAlign;
+    const cap = 'on screen at this depth';
+    drawCaption(g, caption(cap, { frame: s, baseSize: 11 * px, pad: 4 * px, corner: 'br' }));
   }
   for (const idx of selList()) {
     const it = list[idx], img = it && itemImage(it);
@@ -2774,9 +2789,10 @@ function drawArt(g) {
     const b = cutBox(drag);
     g.fillStyle = '#7fe8a420'; g.fillRect(b.x, b.y, b.w, b.h);
     g.strokeStyle = '#7fe8a4'; g.lineWidth = 2 * px; g.setLineDash([5 * px, 3 * px]); g.strokeRect(b.x, b.y, b.w, b.h); g.setLineDash([]);
-    g.fillStyle = '#7fe8a4'; g.font = `${12 * px}px monospace`; g.fillText(`${b.w} x ${b.h}`, b.x + 3 * px, b.y - 4 * px);
+    g.fillStyle = '#7fe8a4';
+    drawCaption(g, caption(`${b.w} x ${b.h}`, { frame: b, baseSize: 12 * px, pad: 3 * px, corner: 'tl' }));
   }
-  if (!ga && show('vGame') && baking) { g.fillStyle = '#f2c46d'; g.font = `${14 * px}px monospace`; g.fillText('painting the room art…', 8 * px, 20 * px); }
+  if (!ga && show('vGame') && baking) { g.fillStyle = '#f2c46d'; drawCaption(g, caption('painting the room art…', { frame: canvasRect, baseSize: 14 * px, pad: 8 * px, at: { x: visL + 8 * px, y: visT + 8 * px } })); }
 }
 
 // BGL-3: the truthful preview. The whole-room view above is for arranging; this shows the
@@ -2829,9 +2845,12 @@ function drawArtGameCam(g) {
   g.save(); g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.drawImage(off, fr.x, fr.y, fr.w, fr.h);
   g.strokeStyle = '#f2c46d'; g.lineWidth = 2; g.strokeRect(fr.x, fr.y, fr.w, fr.h);
-  g.fillStyle = '#f2c46d'; g.font = '12px monospace';
-  g.fillText('the game screen here — move the mouse', fr.x + 8, fr.y + 16);
-  if (!ga && show('vGame') && baking) { g.font = '14px monospace'; g.fillText('painting the room art…', 8, 20); }
+  g.fillStyle = '#f2c46d';
+  const stageRect = { x: 0, y: 0, w: cv.width / dpr, h: cv.height / dpr };
+  const cssMeasure = (t, s) => { g.font = `${s}px monospace`; return g.measureText(t).width; };
+  const capLayout = placeCaption('the game screen here — move the mouse', { frame: fr, canvas: stageRect, baseSize: 12, measure: cssMeasure, pad: 8, corner: 'tl' });
+  drawCaption(g, capLayout);
+  if (!ga && show('vGame') && baking) drawCaption(g, placeCaption('painting the room art…', { frame: stageRect, canvas: stageRect, baseSize: 14, measure: cssMeasure, pad: 8, at: { x: 8, y: 8 }, occupied: capLayout ? [capLayout] : [] }));
   g.restore();
 }
 

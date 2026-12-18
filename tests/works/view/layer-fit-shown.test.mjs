@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CUSTOM } from '../../../js/works/custom/custom.js';
-import { screenRects, itemShownInGame, itemVisibleInRoom, itemLost, itemShownPx, broughtIn, clampedPos, gameCamFrameRect, MIN_SHOWN_PX, VIEW_W, VIEW_H } from '../../../js/works/view/layer-fit.js';
+import { screenRects, itemShownInGame, itemVisibleInRoom, itemLost, itemShownPx, broughtIn, clampedPos, gameCamFrameRect, placeCaption, seenRect, roomMid, MIN_SHOWN_PX, VIEW_W, VIEW_H } from '../../../js/works/view/layer-fit.js';
 import { checkArt } from '../../../tools/works/custom-apply.mjs';
 import { parseProblem, friendlyMessage, tileMarks, bannerProblems } from '../../../editor/rooms/live-checks-core.js';
 import { resizeImpact } from '../../../editor/rooms/room-resize.js';
@@ -309,7 +309,183 @@ test('V6-backdrops-2: the game-camera frame is slid and scaled to stay wholly on
 test('V6-backdrops-4: the depth caption sits at its frame\'s bottom right, clear of the hatched line\'s left end', async () => {
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('../../../editor/rooms/rooms.js', import.meta.url), 'utf8');
-  assert.match(src, /textAlign = 'right';\s*\n\s*g\.fillText\(cap, capR, Math\.max\(visT \+ 12 \* px, s\.y \+ s\.h - 6 \* px\)\)/, 'depth caption is right-aligned at the frame bottom');
-  assert.ok(src.includes("g.fillText('hatched = the game sky fills this at every camera', 6 * px, hh - 6 * px)"), 'hatched caption stays at the bottom line\'s left end');
+  // Wave 9 (V7-backdrops-1): the placement now goes through placeCaption, which guarantees the
+  // box is inside frame ∩ canvas and clear of the hatched caption placed before it.
+  assert.match(src, /caption\(cap, \{ frame: s, baseSize: 11 \* px, pad: 4 \* px, corner: 'br' \}\)/, 'depth caption prefers its frame\'s bottom right');
+  assert.ok(src.includes("caption('hatched = the game sky fills this at every camera'"), 'hatched caption is placed by the same rule, at the bottom line\'s left end');
   assert.ok(!src.includes("g.fillText('on screen at this depth', s.x + 4 * px, s.y + s.h - 6 * px)"), 'the colliding left-aligned bottom placement is gone');
+  assert.ok(!src.includes('const capR'), 'the hand-rolled right-align maths is gone');
+});
+
+// --- V7-backdrops-1: no caption spills out of its frame, off the canvas, or onto another -------
+// The simulation below copies drawArt's caption calls (same frames, pads, anchors and order)
+// with a monospace measurer, over every room size the editor allows, zooms from the wheel's
+// minimum to a close-up, several stage sizes, and views from centred to panned to a 48px strip
+// (keepInView's limit). The old layout (fixed-size single line from the frame's top-left)
+// fails this everywhere the frame is narrower than the words.
+const captionMeasure = (t, s) => t.length * s * 0.6;
+const insideRect = (b, r) => b.x >= r.x - 1e-6 && b.y >= r.y - 1e-6 && b.x + b.w <= r.x + r.w + 1e-6 && b.y + b.h <= r.y + r.h + 1e-6;
+const overlapArea = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+const intersectRect = (a, b) => {
+  const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y);
+  return { x, y, w: Math.min(a.x + a.w, b.x + b.w) - x, h: Math.min(a.y + a.h, b.y + b.h) - y };
+};
+const GHOST_LABELS = ['only a sliver shows', 'never on screen', 'outside the room', 'outside: seen in passing'];
+
+function artCaptions({ W, H, stageW, stageH, zoom, view, depth = 0.2 }) {
+  const px = 1 / zoom; // devicePixelRatio 1 in the harness
+  const visL = -view.x / zoom, visT = -view.y / zoom;
+  const canvas = { x: visL, y: visT, w: stageW / zoom, h: stageH / zoom };
+  const placed = [], out = [];
+  const put = (name, text, opts) => {
+    const layout = placeCaption(text, { canvas, measure: captionMeasure, occupied: placed, ...opts });
+    out.push({ name, text, frame: opts.frame, pad: opts.pad || 0, layout });
+    if (layout) placed.push(layout);
+    return layout;
+  };
+  if (W > 480 || H > 272) {
+    const m = roomMid(W, H);
+    put('middle', 'the screen, camera in the middle', { frame: { x: m.x, y: m.y, w: 480, h: 270 }, baseSize: 12 * px, pad: 4 * px, corner: 'tl' });
+  }
+  put('hatched', 'hatched = the game sky fills this at every camera', { frame: { x: 0, y: 0, w: W, h: H }, baseSize: 11 * px, pad: 6 * px, corner: 'bl' });
+  const ghostBounds = [
+    { x: -40, y: 24, w: 140, h: 90 }, { x: 120, y: 120, w: 70, h: 70 },
+    { x: W - 30, y: H - 50, w: 130, h: 90 }, { x: 120, y: 120, w: 70, h: 70 },
+    { x: W / 2 - 35, y: -30, w: 70, h: 70 },
+  ];
+  ghostBounds.forEach((b, i) => put(`ghost${i}`, GHOST_LABELS[i % GHOST_LABELS.length],
+    { frame: canvas, baseSize: 11 * px, pad: 4 * px, at: { x: b.x0 ?? b.x, y: b.y - 4 * px - 11 * px * 1.25 } }));
+  if (depth < 1) put('depth', 'on screen at this depth', { frame: seenRect({ depth }, W, H), baseSize: 11 * px, pad: 4 * px, corner: 'br' });
+  put('cut', '480 x 272', { frame: { x: W * 0.4, y: H * 0.4, w: 120, h: 80 }, baseSize: 12 * px, pad: 3 * px, corner: 'tl' });
+  put('baking', 'painting the room art…', { frame: canvas, baseSize: 14 * px, pad: 8 * px, at: { x: visL + 8 * px, y: visT + 8 * px } });
+  return { canvas, out };
+}
+
+function viewsFor(W, H, stageW, stageH, zoom) {
+  const rw = W * zoom, rh = H * zoom;
+  const centred = [(stageW - rw) / 2, (stageH - rh) / 2];
+  return {
+    centred: { x: centred[0], y: centred[1], zoom },
+    origin: { x: 0, y: 0, zoom },
+    rightStrip: { x: stageW - 48, y: centred[1], zoom },
+    bottomStrip: { x: centred[0], y: stageH - 48, zoom },
+    cornerStrip: { x: stageW - 48, y: stageH - 48, zoom },
+    farCorner: { x: 48 - rw, y: 48 - rh, zoom },
+  };
+}
+
+// Area of `region` not covered by any occupied box (guillotine subtraction, as an oracle):
+// a caption may be omitted only when its frame ∩ canvas holds no free room at all — either
+// the intersection is empty, or captions placed earlier cover it completely.
+function freeArea(region, occupied) {
+  let pieces = [region];
+  for (const o of occupied) {
+    const next = [];
+    for (const p of pieces) {
+      if (overlapArea(p, o) <= 0) { next.push(p); continue; }
+      const x0 = Math.max(p.x, o.x), x1 = Math.min(p.x + p.w, o.x + o.w);
+      const y0 = Math.max(p.y, o.y), y1 = Math.min(p.y + p.h, o.y + o.h);
+      if (x0 > p.x) next.push({ x: p.x, y: p.y, w: x0 - p.x, h: p.h });
+      if (x1 < p.x + p.w) next.push({ x: x1, y: p.y, w: p.x + p.w - x1, h: p.h });
+      if (y0 > p.y) next.push({ x: x0, y: p.y, w: x1 - x0, h: y0 - p.y });
+      if (y1 < p.y + p.h) next.push({ x: x0, y: y1, w: x1 - x0, h: p.y + p.h - y1 });
+    }
+    pieces = next;
+  }
+  return pieces.reduce((sum, p) => sum + p.w * p.h, 0);
+}
+
+function assertCaptionsHold(caps, canvas, where) {
+  let drawn = 0;
+  const occupiedBefore = [];
+  for (const c of caps) {
+    if (!c.layout) {
+      const r = intersectRect(c.frame, canvas);
+      const region = { x: r.x + c.pad, y: r.y + c.pad, w: r.w - 2 * c.pad, h: r.h - 2 * c.pad };
+      assert.ok(region.w <= 0 || region.h <= 0 || freeArea(region, occupiedBefore) <= region.w * region.h * 1e-7 + 1e-9,
+        `${where}: ${c.name} omitted though its frame ∩ canvas still has free room`);
+      continue;
+    }
+    occupiedBefore.push(c.layout);
+    drawn++;
+    assert.ok(insideRect(c.layout, c.frame), `${where}: ${c.name} spills out of its frame: ${JSON.stringify({ ...c.layout, text: c.text })}`);
+    assert.ok(insideRect(c.layout, canvas), `${where}: ${c.name} spills off the canvas`);
+    assert.equal(c.layout.lines.join(' '), c.text, `${where}: ${c.name} changed its words`);
+    assert.ok(c.layout.fontSize > 0, `${where}: ${c.name} has no font size`);
+  }
+  for (let i = 0; i < caps.length; i++) for (let j = i + 1; j < caps.length; j++) {
+    const a = caps[i].layout, b = caps[j].layout;
+    if (a && b) assert.ok(overlapArea(a, b) <= 1e-6, `${where}: ${caps[i].name} overlaps ${caps[j].name}`);
+  }
+  return drawn;
+}
+
+test('V7-backdrops-1: every art caption fits its frame and the canvas, and captions never overlap', () => {
+  let drawn = 0, combos = 0;
+  for (const [wc, hc] of [[1, 1], [2, 1], [6, 1], [1, 2], [1, 6], [3, 3], [6, 6]]) {
+    const W = wc * 480, H = hc * 272;
+    for (const [stageW, stageH] of [[1400, 900], [900, 600], [640, 480]]) {
+      for (const zoom of [0.15, 0.27, 0.53, 0.75, 1, 2, 4]) {
+        for (const [mode, view] of Object.entries(viewsFor(W, H, stageW, stageH, zoom))) {
+          const { canvas, out } = artCaptions({ W, H, stageW, stageH, zoom, view });
+          drawn += assertCaptionsHold(out, canvas, `${wc}x${hc} stage ${stageW}x${stageH} zoom ${zoom} ${mode}`);
+          combos++;
+        }
+      }
+    }
+  }
+  assert.ok(combos > 800 && drawn > combos * 4, `the sweep really ran (${combos} combos, ${drawn} captions)`);
+  // Every far depth gets its caption checked too, in a wide and a tall room.
+  for (const depth of [0, 0.1, 0.35, 0.5, 0.8, 0.95]) {
+    for (const [W, H] of [[2880, 272], [480, 1632], [1440, 816]]) {
+      for (const zoom of [0.27, 0.75, 2]) {
+        const view = viewsFor(W, H, 1100, 700, zoom).centred;
+        const { canvas, out } = artCaptions({ W, H, stageW: 1100, stageH: 700, zoom, view, depth });
+        assertCaptionsHold(out, canvas, `depth ${depth} ${W}x${H} zoom ${zoom}`);
+      }
+    }
+  }
+});
+
+test('V7-backdrops-1: at the fitted zoom the captions stay readable inside their frames', () => {
+  // A22 (6x1) whole room fitted: the middle frame is 480x270 room px ≈ 130x73 stage px.
+  const W = 2880, H = 272, zoom = 0.27, stageW = 1100, stageH = 700;
+  const view = viewsFor(W, H, stageW, stageH, zoom).centred;
+  const { out } = artCaptions({ W, H, stageW, stageH, zoom, view, depth: 0.5 });
+  const byName = Object.fromEntries(out.map(c => [c.name, c]));
+  assert.ok(byName.middle.layout, 'middle caption drawn');
+  assert.ok(byName.middle.layout.fontSize * zoom >= 11, `middle caption readable (stage font ${byName.middle.layout.fontSize * zoom})`);
+  assert.ok(byName.hatched.layout && byName.depth.layout, 'hatched and depth captions drawn');
+  // The Game-camera caption at the same fitted zoom: full size, wrapped inside the frame.
+  const fr = gameCamFrameRect(0, 0, view, stageW, stageH);
+  const stage = { x: 0, y: 0, w: stageW, h: stageH };
+  const game = placeCaption('the game screen here — move the mouse', { frame: fr, canvas: stage, baseSize: 12, measure: captionMeasure, pad: 8, corner: 'tl' });
+  assert.ok(game, 'game-camera caption drawn');
+  assert.ok(insideRect(game, fr) && insideRect(game, stage), 'game-camera caption inside frame and canvas');
+  assert.equal(game.fontSize, 12, 'game-camera caption at full size');
+  assert.ok(game.lines.length > 1, 'game-camera caption wrapped instead of spilling');
+});
+
+test('V7-backdrops-1: the Game-camera caption fits its frame on the canvas at every zoom, camera and stage', () => {
+  let checked = 0;
+  for (const [stageW, stageH] of [[1400, 900], [900, 600], [640, 480]]) {
+    for (const zoom of [0.15, 0.27, 0.53, 0.75, 1, 2, 4, 8]) {
+      for (const view of [{ x: -1200, y: -300, zoom }, { x: 0, y: 0, zoom }, { x: 300, y: -900, zoom }]) {
+        for (const [W, H] of [[480, 272], [2880, 272], [480, 1632], [2880, 1632]]) {
+          for (const cam of [{ x: 0, y: 0 }, { x: Math.max(0, W - 480), y: Math.max(0, H - 270) }, { x: Math.max(0, W - 480) / 2, y: Math.max(0, H - 270) / 2 }]) {
+            const fr = gameCamFrameRect(cam.x, cam.y, view, stageW, stageH);
+            const stage = { x: 0, y: 0, w: stageW, h: stageH };
+            const game = placeCaption('the game screen here — move the mouse', { frame: fr, canvas: stage, baseSize: 12, measure: captionMeasure, pad: 8, corner: 'tl' });
+            assert.ok(game, `caption omitted at zoom ${zoom} cam ${cam.x},${cam.y} stage ${stageW}x${stageH}`);
+            assert.ok(insideRect(game, fr), `spills past the frame at zoom ${zoom} cam ${cam.x},${cam.y}: ${JSON.stringify(game)} vs ${JSON.stringify(fr)}`);
+            assert.ok(insideRect(game, stage), 'spills off the canvas');
+            const baking = placeCaption('painting the room art…', { frame: stage, canvas: stage, baseSize: 14, measure: captionMeasure, pad: 8, at: { x: 8, y: 8 }, occupied: [game] });
+            assert.ok(baking && insideRect(baking, stage) && overlapArea(baking, game) <= 1e-6, 'baking caption clear of the game-camera caption');
+            checked++;
+          }
+        }
+      }
+    }
+  }
+  assert.ok(checked > 800, `the sweep really ran (${checked} cases)`);
 });

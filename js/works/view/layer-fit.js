@@ -537,6 +537,124 @@ export function gameCamFrameRect(camX, camY, view, stageW, stageH) {
   };
 }
 
+// --- captions on the art canvas (V7-backdrops-1) ---------------------------------------------
+// One placement rule for every caption the Room editor draws in the art views: the text box
+// must lie inside its frame and inside the canvas, and must not overlap a caption already
+// placed. Text is wrapped to the room it is given and scaled down only when wrapping alone
+// does not fit, so at a fitted zoom (where the 480px middle-screen frame is ~130 stage px
+// wide) the words stay at full size on a few lines instead of spilling over the frame's
+// border. `measure(text, size)` returns the width of `text` at `size` in the caller's units
+// (the canvas's measureText in the editor, a monospace approximation in tests). All rects are
+// {x, y, w, h} in one unit system: room pixels in the whole-room view, CSS pixels in the
+// Game-camera preview. Placement returns {lines, fontSize, x, y, w, h} or null when the
+// frame ∩ canvas intersection (after padding) has no room at all — the caption's frame is
+// simply not on screen then.
+export const CAPTION_LINE_H = 1.25;
+
+// Wrap `text` into lines of at most `innerW`, at the largest font size up to `baseSize`
+// whose wrapped block also fits `innerH` (rewrapping at each smaller size, so a narrow
+// frame gets fewer, shorter lines at a readable size instead of one shrunken block). A
+// single word wider than `innerW` shrinks with the font rather than breaking mid-word.
+// "Fits at this size" is monotone in the size, so a binary search finds the largest fit.
+export function fitCaptionText(text, innerW, innerH, baseSize, measure) {
+  const W = dim(innerW), H = dim(innerH), base = dim(baseSize);
+  const words = String(text ?? '').split(/\s+/).filter(Boolean);
+  if (!W || !H || !base || !words.length || typeof measure !== 'function') return null;
+  const at = font => {
+    const lines = [];
+    let line = words[0];
+    for (const word of words.slice(1)) {
+      const joined = `${line} ${word}`;
+      if (measure(joined, font) <= W) line = joined;
+      else { lines.push(line); line = word; }
+    }
+    lines.push(line);
+    const w = Math.max(...lines.map(l => measure(l, font)));
+    const h = lines.length * font * CAPTION_LINE_H;
+    return w <= W && h <= H ? { lines, fontSize: font, w, h } : null;
+  };
+  const full = at(base);
+  if (full) return full;
+  let lo = 0, hi = base;
+  for (let i = 0; i < 28; i++) {
+    const mid = (lo + hi) / 2;
+    if (at(mid)) lo = mid; else hi = mid;
+  }
+  return lo > 0 ? at(lo) : null;
+}
+
+const captionRect = r => {
+  if (!r || !Number.isFinite(+r.x) || !Number.isFinite(+r.y) || !Number.isFinite(+r.w) || !Number.isFinite(+r.h)) return null;
+  const rect = { x: +r.x, y: +r.y, w: +r.w, h: +r.h };
+  return rect.w > 0 && rect.h > 0 ? rect : null;
+};
+const captionOverlap = (a, b) => a.x < b.x + b.w - 1e-9 && b.x < a.x + a.w - 1e-9 && a.y < b.y + b.h - 1e-9 && b.y < a.y + a.h - 1e-9;
+// The pieces of `region` left after removing every occupied box (guillotine cuts), so a
+// caption placed in one piece is inside the region and clear of everything already placed.
+function captionFreePieces(region, occupied) {
+  let pieces = [region];
+  for (const o of occupied) {
+    const next = [];
+    for (const p of pieces) {
+      if (!captionOverlap(p, o)) { next.push(p); continue; }
+      const x0 = Math.max(p.x, o.x), x1 = Math.min(p.x + p.w, o.x + o.w);
+      const y0 = Math.max(p.y, o.y), y1 = Math.min(p.y + p.h, o.y + o.h);
+      if (x0 > p.x) next.push({ x: p.x, y: p.y, w: x0 - p.x, h: p.h });
+      if (x1 < p.x + p.w) next.push({ x: x1, y: p.y, w: p.x + p.w - x1, h: p.h });
+      if (y0 > p.y) next.push({ x: x0, y: p.y, w: x1 - x0, h: y0 - p.y });
+      if (y1 < p.y + p.h) next.push({ x: x0, y: y1, w: x1 - x0, h: p.y + p.h - y1 });
+    }
+    pieces = next;
+  }
+  return pieces.filter(p => p.w > 0 && p.h > 0);
+}
+
+// Place one caption: `frame` is the rect it belongs to, `canvas` the visible stage rect,
+// `occupied` the boxes of captions already placed this frame. `corner` ('tl' default, 'tr',
+// 'bl', 'br', 'cc') is where in frame ∩ canvas the block prefers to sit; `at` overrides with a
+// preferred top-left point (clamped into the space). The preferred spot is tried first, then
+// the other corners, then the largest free piece with the text refitted into it.
+export function placeCaption(text, { frame, canvas, baseSize, measure, pad = 0, at = null, corner = 'tl', occupied = [] } = {}) {
+  const F = captionRect(frame), C = captionRect(canvas);
+  if (!F || !C) return null;
+  const p = Math.max(0, +pad || 0);
+  const x0 = Math.max(F.x, C.x) + p, y0 = Math.max(F.y, C.y) + p;
+  const region = { x: x0, y: y0, w: Math.min(F.x + F.w, C.x + C.w) - p - x0, h: Math.min(F.y + F.h, C.y + C.h) - p - y0 };
+  if (region.w <= 0 || region.h <= 0) return null;
+  const occ = (occupied || []).map(captionRect).filter(Boolean);
+  const fitIn = r => fitCaptionText(text, r.w, r.h, baseSize, measure);
+  const clampInto = (w, h, r, wx, wy) => ({
+    x: Math.min(Math.max(Number.isFinite(wx) ? wx : r.x, r.x), r.x + r.w - w),
+    y: Math.min(Math.max(Number.isFinite(wy) ? wy : r.y, r.y), r.y + r.h - h),
+  });
+  const cornerAt = (fit, r, c) => ({
+    x: c[1] === 'r' ? r.x + r.w - fit.w : c[1] === 'c' ? r.x + (r.w - fit.w) / 2 : r.x,
+    y: c[0] === 'b' ? r.y + r.h - fit.h : c[0] === 'c' ? r.y + (r.h - fit.h) / 2 : r.y,
+  });
+  const fit = fitIn(region);
+  if (!fit) return null;
+  const tried = new Set();
+  const candidates = [];
+  if (at) candidates.push(clampInto(fit.w, fit.h, region, +at.x, +at.y));
+  for (const c of [corner, 'tl', 'tr', 'bl', 'br', 'cc']) {
+    const pos = cornerAt(fit, region, c);
+    if (!tried.has(`${pos.x},${pos.y}`)) candidates.push(pos);
+    tried.add(`${pos.x},${pos.y}`);
+  }
+  for (const pos of candidates) {
+    const box = { ...fit, x: pos.x, y: pos.y };
+    if (!occ.some(o => captionOverlap(box, o))) return box;
+  }
+  const pieces = captionFreePieces(region, occ).sort((a, b) => b.w * b.h - a.w * a.h);
+  for (const piece of pieces) {
+    const f2 = fitIn(piece);
+    if (!f2) continue;
+    const pos = at ? clampInto(f2.w, f2.h, piece, +at.x, +at.y) : cornerAt(f2, piece, corner);
+    return { ...f2, x: pos.x, y: pos.y };
+  }
+  return null;
+}
+
 // How far a resize from oldW x oldH to newW x newH moves this item (see the header: the
 // screen position at the room's top-left camera is preserved). Whole pixels, like stored x/y.
 export function resizeDelta(it, oldW, oldH, newW, newH) {
