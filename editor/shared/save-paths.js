@@ -40,12 +40,13 @@ export async function saveArtEditor(saver, latest, renamed, renamedBlocks, recre
     };
   }
   if (recreated && recreated.length) opts = { ...opts, recreated: [...recreated] };
+  opts.deferWarnings = true; // the Art editor folds fresh server warnings into its Saved toast (V7-persistence-2)
   const r = await saver.save(extra, opts);
   return { r, extra };
 }
 
 // --- Enemies and Bosses editors ---------------------------------------------------------------
-export function saveEnemiesEditor(saver) { return saver.save(); }
+export function saveEnemiesEditor(saver) { return saver.save({}, { deferWarnings: true }); }
 // An Enemies save while some copies of game drawings are not saved yet (the copy's own save
 // failed): they ride over the newest saved sprites, or the server would refuse their enemy for
 // ever. A name saved meanwhile keeps the saved drawing.
@@ -54,7 +55,7 @@ export function saveEnemiesWithCopies(saver, drawings, latestSprites) {
   if (!mine.length) return saveEnemiesEditor(saver);
   return saveCopiedFoeAndDrawing(saver, latestSprites, { ...(latestSprites || {}), ...Object.fromEntries(mine) });
 }
-export function saveBossesEditor(saver) { return saver.save(); }
+export function saveBossesEditor(saver) { return saver.save({}, { deferWarnings: true }); }
 // The Enemies editor copying one of the game's enemies: its copied drawing is saved straight
 // away over the newest saved sprites, so the new enemy can use it.
 export function saveCopiedDrawing(latest, name, sprite) {
@@ -64,7 +65,7 @@ export function saveCopiedDrawing(latest, name, sprite) {
 // save through its foes saver (the drawing rides as an extra section over the newest sprites as
 // base), so the pair can never split — drawing saved, foe lost on a quick tab close.
 export function saveCopiedFoeAndDrawing(saver, latestSprites, sprites) {
-  return saver.save({ sprites }, { extraBase: { sprites: latestSprites || {} } });
+  return saver.save({ sprites }, { extraBase: { sprites: latestSprites || {} }, deferWarnings: true });
 }
 
 // Erase a foe from the rooms that place it AND delete it, in ONE save (V1-entities-1): the foe

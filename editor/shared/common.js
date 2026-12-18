@@ -171,13 +171,35 @@ async function keepLocalBackup(sections, editor) {
 // header chip / Checks already show room warnings. Toast each distinct warning set once; a
 // clean save (or a different set) makes the next occurrence news again.
 let warningsToasted = '';
+const warningTextOf = warnings => typeof warnings === 'string' ? warnings : (Array.isArray(warnings) ? warnings.join('\n') : '');
+// The fresh warning text ('' when this exact set was already shown), WITHOUT spending it:
+// an editor that will fold the warnings into its own "Saved." toast peeks here, and only
+// marks them shown once that combined toast is actually on screen (V7-persistence-2: a
+// manual "Saved." used to replace the warnings toast in the same tick, marker spent, so a
+// manual-first page never showed the warnings at all).
+export function freshWarningText(warnings) {
+  const text = warningTextOf(warnings);
+  return text === warningsToasted ? '' : text;
+}
+export function markWarningsShown(warnings) { warningsToasted = warningTextOf(warnings); }
 export function freshWarnings(warnings) {
-  const text = Array.isArray(warnings) ? warnings.join('\n') : '';
-  if (text === warningsToasted) return '';
-  warningsToasted = text;
+  const text = freshWarningText(warnings);
+  markWarningsShown(warnings);
   return text;
 }
-export async function saveSections(sections, { check = false, editor = null, base = null, renames = null, renamedBlocks = null, recreated = null, gens = null } = {}) {
+// Toast `mainText` together with a deferred save's fresh server warnings (the result's
+// `freshWarnings`, set by saveSections when the caller passed deferWarnings), marking the
+// warnings shown only when the toast really happens. With no main text this toasts the
+// warnings alone; with neither it says nothing (and spends nothing).
+export function toastSaveText(result, mainText, ms = 9000) {
+  const warn = result && typeof result.freshWarnings === 'string' ? result.freshWarnings : '';
+  const text = [mainText, warn].filter(Boolean).join('\n');
+  if (!text) return false;
+  toast(text, ms);
+  if (warn) markWarningsShown(warn);
+  return true;
+}
+export async function saveSections(sections, { check = false, editor = null, base = null, renames = null, renamedBlocks = null, recreated = null, gens = null, deferWarnings = false } = {}) {
   if (!(await serverUp())) {
     if (!check) await keepLocalBackup(sections, editor);
     return { ok: false, serverDown: true, errors: [SERVER_DOWN_HINT] };
@@ -205,11 +227,19 @@ export async function saveSections(sections, { check = false, editor = null, bas
     // person, in every editor, not ride invisibly on the response. PER-7: an oversize save
     // says how big and what to do instead of a bare refusal.
     // A check (the live one runs after every edit) shows its warnings in Checks, not as a toast.
+    // deferWarnings (V7-persistence-2): the caller folds the fresh set into its own success
+    // toast via toastSaveText, so it is neither toasted here nor marked shown here — it
+    // comes back on the result as `freshWarnings` and is spent only when actually shown.
+    let freshText = '';
     if (!check && Array.isArray(result.warnings) && result.warnings.length) {
       console.warn('save warnings', result.warnings);
-      const fresh = freshWarnings(result.warnings); // unchanged warnings were already toasted (V5-coverage-5)
-      if (fresh && typeof document !== 'undefined') { try { toast(fresh, 9000); } catch { /* no toast here */ } }
+      freshText = freshWarningText(result.warnings); // unchanged warnings were already toasted (V5-coverage-5)
+      if (!deferWarnings) {
+        if (freshText && typeof document !== 'undefined') { try { toast(freshText, 9000); } catch { /* no toast here */ } }
+        markWarningsShown(result.warnings);
+      }
     } else if (!check) freshWarnings([]); // a clean save: the next warning is news again
+    result.freshWarnings = freshText;
     if (result.code === 'too-large' && typeof document !== 'undefined') {
       try { toast((result.errors || ['Your work is too large to save.'])[0], 9000); } catch { /* no toast here */ }
     }
@@ -261,7 +291,7 @@ export function sectionSaver(names, get) {
       const r = await saveSections({ ...sent, ...extra }, {
         check: !!opts.check, editor: opts.editor || null, base: sentBase,
         renames: opts.renames || null, renamedBlocks: opts.renamedBlocks || null, recreated: opts.recreated || null,
-        gens,
+        gens, deferWarnings: !!opts.deferWarnings,
       });
       let adoptConflicts = [];
       if (r.ok && r.sections && !opts.check) {
@@ -598,6 +628,19 @@ export function keepInView(view, cw, ch, sw, sh, keep = 48) {
   view.y = Math.max(ky - ch, Math.min(sh - ky, view.y));
 }
 
+// One save at a time (V7-persistence-4): manual and auto saves share one queue, so a Ctrl+S
+// during an auto-save flight (or the reverse) waits its turn instead of running beside it —
+// two overlapping saves of the same editor could otherwise be misread by the merge as another
+// editor's work. A failed save never wedges the queue. (The Texts editor's own chain, made shared.)
+export function saveQueue() {
+  let tail = Promise.resolve();
+  return fn => {
+    const run = tail.then(fn);
+    tail = run.then(() => {}, () => {});
+    return run;
+  };
+}
+
 // Auto-save: `save()` runs a few seconds after the last change (never while a mouse button is
 // held), and at least once a minute while changes keep coming. A failed save (a check fails) waits
 // for the next change. The footer toggle (#autosave) is remembered in this browser.
@@ -631,5 +674,13 @@ export function autoSaver(save, { delay = 2500, every = 60000 } = {}) {
     clearTimeout(t);
     t = setTimeout(run, now - first > every ? 0 : delay);
   }
-  return { poke, get on() { return on; } };
+  // A save that just landed everything (manual, or auto) absorbs the pending auto-save it
+  // makes pointless (V7-content-4: Ctrl+S inside the debounce used to fire the same save
+  // again seconds later). Changes made during that save poke again afterwards, so they
+  // still save next; an auto-save already queued behind it skips itself as clean.
+  function absorb() {
+    pending = false; again = false; first = 0;
+    clearTimeout(t); t = 0;
+  }
+  return { poke, absorb, get on() { return on; }, get pending() { return pending; } };
 }

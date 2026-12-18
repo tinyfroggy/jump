@@ -3,7 +3,7 @@
 // Saved into js/works/custom-data.js (the `foes` section) through the dev server, like the
 // Art editor. The preview runs the game's real enemy update code (js/chapter/enemies.js via
 // js/entities/enemy.js) on a little floor, so how it moves here is how it moves in the game.
-import { $, h, toast, loadData, serverUp, loadGameSprites, frameCanvas, EMPTY, autoSaver, makeDeleteTrash } from '../shared/common.js';
+import { $, h, toast, loadData, serverUp, loadGameSprites, frameCanvas, EMPTY, autoSaver, makeDeleteTrash, saveQueue, toastSaveText } from '../shared/common.js';
 import { enemiesSaver, saveEnemiesEditor, saveEnemiesWithCopies, saveCopiedDrawing, saveCopiedFoeAndDrawing, saveFoeEraseFromRooms, adoptSavedFoeSections } from '../shared/save-paths.js';
 import { createDraftStore } from '../shared/draft.js'; // reload draft (V2-coverage-1)
 import { startIcons, infoTip } from '../shared/icons.js';
@@ -82,6 +82,7 @@ let settlingName = false; // true while save() commits the filled empty name for
 let emptyNameAt = 0; // V2-COV-10: when the empty-name default last fired (its notice must survive the generic "Saved.")
 let dupToastShown = ''; // V5-coverage-5: the duplicate-name Heads up last toasted, so unchanged duplicates are not re-toasted by every auto-save
 let saver = null; // this editor's saves, merged with other editors' (sectionSaver, ART-9)
+const queueSave = saveQueue(); // manual + auto saves never overlap (V7-persistence-4)
 const frameCache = new Map();
 // Copies of game drawings no save has taken yet (name -> drawing): sent with every save and
 // kept in the reload draft until one of them succeeds.
@@ -464,7 +465,7 @@ async function makeCopy(gl) {
   }
   if (!sprite) sprite = Object.keys(data.sprites).sort()[0] || '';
   if (drawnName) unsavedDrawings[drawnName] = drawnSprite;
-  let notSaved = false;
+  let notSaved = false, copyResult = null;
   data.foes[d] = foeToSave({}, { name: `My ${g.name}`, base: g.base, hp: g.hp, sprite, air: !!g.air, size: 1, speed: 1, damage: 1 });
   etrack('copy_game_enemy', { from: gl, digit: d });
   glyph = d;
@@ -476,7 +477,7 @@ async function makeCopy(gl) {
     // copy not saved yet), or this save writes old drawings over newer ones from the Art editor.
     data.sprites = { ...latest.sprites, ...drawingsInUse() };
     frameCache.clear();
-    const r = await (saver ? saveCopiedFoeAndDrawing(saver, latest && latest.sprites, data.sprites) : saveCopiedDrawing(latest || data, drawnName, drawnSprite));
+    const r = copyResult = await (saver ? saveCopiedFoeAndDrawing(saver, latest && latest.sprites, data.sprites) : saveCopiedDrawing(latest || data, drawnName, drawnSprite));
     if (r.ok) delete unsavedDrawings[drawnName];
     if (!r.ok) { notSaved = true; flushDraft(); }
     else if (saver) {
@@ -489,7 +490,7 @@ async function makeCopy(gl) {
   }
   select(d);
   if (notSaved) return toast(`Enemy ${d} is made but not saved yet (is the dev server running?): press Save to keep it in the game.`, 7000);
-  toast(`Enemy ${d}: your own ${g.name}${g.own ? ` (it moves like a ${movementOf(g.base).label.toLowerCase()} one: the ${g.name}'s own moves are its alone)` : ''}. Change anything; redraw it in Art.`, 6500);
+  toastSaveText(copyResult, `Enemy ${d}: your own ${g.name}${g.own ? ` (it moves like a ${movementOf(g.base).label.toLowerCase()} one: the ${g.name}'s own moves are its alone)` : ''}. Change anything; redraw it in Art.`, 6500); // fresh server warnings ride along (V7-persistence-2)
 }
 // The Library (or a link) asks: #copy=c makes your own copy of that game enemy, once.
 async function askedFor(hash) {
@@ -639,11 +640,7 @@ function showResult(r, okText) {
   const el = $('#msg'); if (!el) return;
   el.replaceChildren(...(r.ok ? [h('span', { class: 'ok' }, okText)] : (r.errors || ['failed']).slice(0, 30).map(e => h('div', { class: 'err' }, e))));
 }
-async function save(isAuto) {
-  const dups = duplicateFoeNames(data.foes);
-  const dupText = dups.length ? `Heads up: ${dups.map(d => `“${d.name}” (glyphs ${d.glyphs.join(', ')})`).join('; ')} share one name — brushes will show that name more than once.` : '';
-  if (!dupText) dupToastShown = '';
-  else if (dupText !== dupToastShown) { toast(dupText, 7000); dupToastShown = dupText; }
+async function saveNow(isAuto) {
   // V2-COV-10, V5-content-5: Ctrl+S and auto-save run before the name box blurs, and the
   // data already says "Enemy" (foeToSave's default), so the box is what shows it is empty.
   if (glyph && data.foes[glyph] && fillEmptyName($('#foeName'), 'Enemy')) {
@@ -655,6 +652,14 @@ async function save(isAuto) {
     toast('A name can’t be empty, so this enemy is called “Enemy” — type a new name.', 4500);
     renderList();
   }
+  // An auto-save queued behind a save that just landed everything has nothing to send
+  // (V7-persistence-4): the settle above still dirties it when it filled a name.
+  if (isAuto && !dirty) return true;
+  const dups = duplicateFoeNames(data.foes);
+  const dupText = dups.length ? `Heads up: ${dups.map(d => `“${d.name}” (glyphs ${d.glyphs.join(', ')})`).join('; ')} share one name — brushes will show that name more than once.` : '';
+  const dupShownNow = !!dupText && dupText !== dupToastShown;
+  if (!dupText) dupToastShown = '';
+  else if (dupShownNow) { toast(dupText, 7000); dupToastShown = dupText; }
   const mark = edits;
   const startedAt = Date.now();
   const el = $('#msg'); if (el) el.textContent = isAuto ? 'Auto-saving…' : 'Saving…';
@@ -671,15 +676,23 @@ async function save(isAuto) {
     if (edits === mark && draftStore) { draftStore.clear(); draftGlyph = null; }
     // V5-coverage-5: "Saved." must not replace the duplicate-name Heads up this save raised;
     // the two arrive together (the warning gets its full showing, with the confirmation).
-    setDirty(edits !== mark); renderList(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto) toast(dupText ? `Saved. ${dupText}` : 'Saved.', 7000);
-    // V2-COV-10: the specific empty-name notice must not be overwritten by the generic
-    // "Saved." when blur-defaulting and saving land in the same moment — re-assert it.
-    // Its age counts to when the save started, so a slow reply cannot lose it.
-    if (emptyNameAt && startedAt - emptyNameAt < 8000) toast('A name can’t be empty, so this enemy is called “Enemy” — type a new name.', 4500);
+    // V2-COV-10: the empty-name notice rides in the same toast (its age counts to when the
+    // save started, so a slow reply cannot lose it). V7-persistence-2: fresh server warnings
+    // ride along too, marked shown only when this toast actually shows. V7-content-4: a clean
+    // landing absorbs the pending auto-save it makes pointless.
+    setDirty(edits !== mark); renderList();
+    if (edits === mark && auto) auto.absorb();
+    const emptyText = emptyNameAt && startedAt - emptyNameAt < 8000 ? 'A name can’t be empty, so this enemy is called “Enemy” — type a new name.' : '';
+    const main = r.conflictText ? r.conflictText
+      : !isAuto ? [`Saved.${dupText ? ` ${dupText}` : ''}`, emptyText].filter(Boolean).join('\n')
+      : [dupShownNow ? dupText : '', emptyText].filter(Boolean).join('\n');
+    if (main || r.freshWarnings) toastSaveText(r, main, r.conflictText ? 9000 : 7000);
   }
   else { const s = $('#state'); if (s) s.innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>'; }
   return r.ok;
 }
+// Manual and auto saves share one queue (V7-persistence-4): never two flights at once.
+function save(isAuto) { return queueSave(() => saveNow(isAuto)); }
 function help() {
   const rows = [['Ctrl+S', 'save into the game'], ['New enemy', 'make one (paint keys 1-9, then spare letters)'], ['Paint key', 'the number or letter that paints it in the Room editor'], ['Click / ← → in preview', 'move the hero, to feel how it behaves']];
   const dlg = $('#dlg');

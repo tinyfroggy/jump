@@ -116,6 +116,98 @@ test('V1-PER-2: the server-down local backup merges over the last loaded data, a
   assert.deepEqual(backupData(sections, undefined), sections);
 });
 
+test('V7-persistence-2: deferred save warnings are spent only when the combined toast actually shows', async () => {
+  const { saveSections, freshWarnings, freshWarningText, markWarningsShown, toastSaveText } = await import('../../editor/shared/common.js');
+  freshWarnings([]); // known marker for this test: nothing shown yet
+  assert.equal(freshWarningText(['w']), 'w');
+  assert.equal(freshWarningText(['w']), 'w', 'peeking does not spend the warning');
+  markWarningsShown(['w']);
+  assert.equal(freshWarningText(['w']), '', 'marked shown: no longer fresh');
+  freshWarnings([]);
+
+  const nativeFetch = globalThis.fetch;
+  const el = { textContent: '', showPopover: undefined, classList: { add() {}, remove() {} } };
+  globalThis.document = { getElementById: () => el, createElement: () => el, body: { append() {} }, querySelector: () => null };
+  globalThis.fetch = async url => String(url).includes('/__dev/ping')
+    ? { ok: true, json: async () => ({ ok: true }) }
+    : { ok: true, json: async () => ({ ok: true, saved: false, warnings: ['server warning one', 'server warning two'], sections: { foes: {} }, data: { version: 1, foes: {} } }) };
+  try {
+    const base = { foes: {} };
+    const r1 = await saveSections({ foes: {} }, { base, deferWarnings: true });
+    assert.equal(r1.ok, true);
+    assert.equal(r1.freshWarnings, 'server warning one\nserver warning two');
+    assert.equal(el.textContent, '', 'deferred: saveSections toasted nothing itself');
+    const r2 = await saveSections({ foes: {} }, { base, deferWarnings: true });
+    assert.equal(r2.freshWarnings, 'server warning one\nserver warning two', 'still fresh: nothing has been shown yet');
+    assert.equal(toastSaveText(r2, 'Saved.', 9000), true);
+    assert.equal(el.textContent, 'Saved.\nserver warning one\nserver warning two', 'the combined toast carries Saved and the warnings together');
+    const r3 = await saveSections({ foes: {} }, { base, deferWarnings: true });
+    assert.equal(r3.freshWarnings, '', 'shown now: the set is spent and will not toast again');
+    freshWarnings([]);
+    const r4 = await saveSections({ foes: {} }, { base }); // the non-deferred path (other editors) is unchanged
+    assert.equal(el.textContent, 'server warning one\nserver warning two', 'non-deferred saves still toast the warnings themselves');
+    const r5 = await saveSections({ foes: {} }, { base });
+    assert.equal(r5.freshWarnings, '', 'and not again while the set is unchanged');
+    assert.equal(toastSaveText({}, '', 9000), false, 'nothing to say: no toast, nothing spent');
+  } finally {
+    globalThis.fetch = nativeFetch;
+    delete globalThis.document;
+    freshWarnings([]);
+  }
+});
+
+test('V7-persistence-4/V7-content-4: saveQueue runs one at a time in order; autoSaver absorb drops the pending save', async () => {
+  const { saveQueue, autoSaver } = await import('../../editor/shared/common.js');
+  const queue = saveQueue();
+  const order = [];
+  let active = 0, maxActive = 0;
+  const task = (name, ms, fail = false) => async () => {
+    active++; maxActive = Math.max(maxActive, active);
+    await new Promise(r => setTimeout(r, ms));
+    active--; order.push(name);
+    if (fail) throw new Error(name);
+    return name;
+  };
+  const p1 = queue(task('a', 40)), p2 = queue(task('b', 5)), p3 = queue(task('boom', 5, true)), p4 = queue(task('c', 5));
+  const boom = assert.rejects(p3, /boom/);
+  assert.deepEqual(await Promise.all([p1, p2, p4]), ['a', 'b', 'c']);
+  await boom;
+  assert.deepEqual(order, ['a', 'b', 'boom', 'c'], 'strict call order; a failure does not wedge the queue');
+  assert.equal(maxActive, 1, 'never two saves in flight together');
+
+  const nativeDoc = globalThis.document, nativeLs = globalThis.localStorage, nativeAdd = globalThis.addEventListener;
+  globalThis.document = { getElementById: () => null, querySelector: () => null };
+  globalThis.localStorage = { getItem: () => null, setItem() {} };
+  globalThis.addEventListener = () => {};
+  try {
+    let calls = 0;
+    const auto = autoSaver(async () => { calls++; return true; }, { delay: 25, every: 60000 });
+    auto.poke(); auto.absorb();
+    await new Promise(r => setTimeout(r, 90));
+    assert.equal(calls, 0, 'an absorbed pending auto-save never fires (the manual save already sent it)');
+    auto.poke();
+    await new Promise(r => setTimeout(r, 140));
+    assert.equal(calls, 1, 'an unabsorbed poke still saves');
+  } finally {
+    if (nativeDoc === undefined) delete globalThis.document; else globalThis.document = nativeDoc;
+    if (nativeLs === undefined) delete globalThis.localStorage; else globalThis.localStorage = nativeLs;
+    if (nativeAdd === undefined) delete globalThis.addEventListener; else globalThis.addEventListener = nativeAdd;
+  }
+});
+
+test('V7-persistence-2/4 + V7-content-4: Enemies, Bosses and Art queue their saves, absorb on a clean landing, and fold warnings into Saved', () => {
+  for (const rel of ['editor/enemies/enemies.js', 'editor/bosses/bosses.js', 'editor/art/art.js']) {
+    const src = srcOf(rel);
+    assert.match(src, /function save\(isAuto\) \{ return queueSave\(\(\) => saveNow\(isAuto\)\); \}/, `${rel}: manual and auto saves share one queue`);
+    assert.match(src, /auto\.absorb\(\)/, `${rel}: a clean manual landing absorbs the pending auto-save`);
+    assert.match(src, /toastSaveText\(r,/, `${rel}: fresh server warnings ride in the save toast`);
+  }
+  for (const rel of ['editor/enemies/enemies.js', 'editor/bosses/bosses.js']) {
+    assert.match(srcOf(rel), /if \(isAuto && !dirty\) return true;/, `${rel}: a queued auto-save behind a clean landing sends nothing`);
+  }
+  assert.match(srcOf('editor/shared/save-paths.js'), /deferWarnings: true/, 'the foe editors\' save paths defer warnings to their combined toast');
+});
+
 test('V5-coverage-5: unchanged save warnings are toasted once, not on every auto-save', async () => {
   const { freshWarnings } = await import('../../editor/shared/common.js');
   assert.equal(freshWarnings(['room warning']), 'room warning', 'first time: toast it');

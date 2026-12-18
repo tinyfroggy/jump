@@ -8,7 +8,7 @@ import { basename, dirname, extname, isAbsolute, join, normalize, relative, reso
 import { fileURLToPath } from 'node:url';
 import { DRAWING_NAME_RE, RENAME_LOG_NAME, aliasLogJson, composeRenames, continuedNames, nextAliasHistory, parseAliasLog, resolvedAliases, sameAliasHistory } from './works/rename-log.mjs';
 import { checkSave, createGens, currentGens, gensAfterSave, gensJson, parseGens, syncGens } from './works/name-gens.mjs';
-import { WORK_SECTIONS, advanceRecovered, authorUnfinished, changedEntries, entryName, setAsideClashes, unseenChanges } from './works/work-keeping.mjs';
+import { WORK_SECTIONS, advanceRecovered, authorUnfinished, changedEntries, entryName, setAsideClashes, unseenChanges, unseenRemedy } from './works/work-keeping.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 // An invalid PORT is one plain line and an exit, never a stack trace (and never a silent
@@ -249,6 +249,9 @@ function authorSandbox(stamp) {
 }
 // The map builder is only stopped when it hangs: on a busy computer one run can take over a
 // minute. The reason goes to the editor, which otherwise gets a refusal with nothing in it.
+// The builder's own playability child caps at 120 s and stops itself when the builder
+// vanishes (tools/works/share-rules-run.mjs), so this stop never orphans a simulation
+// (V7-persistence-5).
 const AUTHOR_TIMEOUT_MS = 150000;
 async function authorInCopy(text, check) {
   const dir = await authorSandbox(await sourceStamp());
@@ -1118,7 +1121,7 @@ async function devApi(req, res) {
       // read fails, keep the as-recovered values (refuse rather than lose unseen work).
       try { recovered = advanceRecovered(recovered, parseData(await readFile(CUSTOM_FILE, 'utf8'))); } catch { /* keep as recovered */ }
       const unseen = unseenChanges(recovered, mergedReq ? body.sections : data, mergedReq ? body.base : null, { whole: !mergedReq });
-      if (unseen.length) return { ok: false, saved: false, errors: [`Your earlier work has just been loaded, and this save would replace part of it that this page has not seen (${unseen.slice(0, 5).map(entryName).join(', ')}). Nothing was saved. Reload the editor, then make your change again.`] };
+      if (unseen.length) return { ok: false, saved: false, errors: [`Your earlier work has just been loaded, and this save would replace part of it that this page has not seen (${unseen.slice(0, 5).map(entryName).join(', ')}). Nothing was saved. ${unseenRemedy(mergedReq, body.base != null)}`] };
     }
     if (mergedReq) {
       // V1-PER-3: merge, check, and rename against the exact text read inside this queue;

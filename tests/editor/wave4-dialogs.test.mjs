@@ -69,9 +69,10 @@ test('V2-coverage-10: clearing an enemy or boss name says plainly what it will b
   const enemies = src('editor/enemies/enemies.js');
   assert.ok(enemies.includes('A name can’t be empty, so this enemy is called “Enemy” — type a new name.'), 'enemies wording says it plainly (blur path)');
   assert.match(enemies, /nameIn\.value = 'Enemy'/, 'and shows the name it will save');
-  // Save-before-blur path too: save() itself names it, so clicking Save with an empty field
+  // Save-before-blur path too: the save itself names it, so clicking Save with an empty field
   // cannot persist the silent default with only the generic saved message (V2-COV-10 redo).
-  const saveBody = /async function save\(isAuto\) \{([\s\S]*?)\n  const el = / .exec(enemies)?.[1] || '';
+  // (The save body is saveNow since wave 11: save() is the queue wrapper around it.)
+  const saveBody = /async function saveNow\(isAuto\) \{([\s\S]*?)\n  const el = / .exec(enemies)?.[1] || '';
   assert.match(saveBody, /called “Enemy”/, 'save() repeats the plain notice before sending');
   const bosses = src('editor/bosses/bosses.js');
   assert.ok(bosses.includes('A name can’t be empty, so this boss is called “Boss” — type a new name.'), 'bosses wording matches');

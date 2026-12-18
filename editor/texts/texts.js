@@ -1,7 +1,7 @@
 // JUMP developer tool: the Text editor. Every sign, lore plate and NPC line in the game, grouped
 // by room, with a live preview drawn by the game's own text functions. Editing writes params
 // (your rooms, or shipped rooms you already repainted) through saveSections like the other editors.
-import { $, h, toast, loadData, serverUp, autoSaver, loadGameSprites, EMPTY } from '../shared/common.js';
+import { $, h, toast, loadData, serverUp, autoSaver, loadGameSprites, EMPTY, toastSaveText } from '../shared/common.js';
 import { textsSaver, textsSavePlan } from '../shared/save-paths.js';
 import { createDraftStore } from '../shared/draft.js'; // reload draft (V2-coverage-1)
 import { startIcons } from '../shared/icons.js';
@@ -249,7 +249,7 @@ async function saveNow(isAuto) {
   unsent = data;
   data = plan.data; // the save path sends the edited rooms/overrides over the loaded snapshot
   const sentSnapshot = draftStore ? draftStore.beginSave(data) : null; // what this save sends (V3-PER-1)
-  const res = await saver.save();
+  const res = await saver.save({}, { deferWarnings: true }); // warnings fold into the toast below (V7-persistence-2)
   const before = unsent || data;
   unsent = null;
   etrack('save', { auto: !!isAuto, ok: !!res.ok, texts: plan.count, errors: (res.errors || []).length });
@@ -264,7 +264,7 @@ async function saveNow(isAuto) {
   setDirty(edits.size > 0);
   if (!edits.size && draftStore) draftStore.clear();
   recollect();
-  if (res.conflictText) toast(res.conflictText, 9000);
+  if (res.conflictText || res.freshWarnings) toastSaveText(res, res.conflictText || '', 9000); // conflicts and fresh warnings together, spent only when shown
   if (edits.size) showMsg('Saved — but words changed while saving are not in yet; they save next. Still here, not lost.');
   else showMsg(isAuto ? `Auto-saved into the game at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : 'Saved into the game.');
   renderList(); renderEditor(); drawPreview();

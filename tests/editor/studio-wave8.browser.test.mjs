@@ -189,6 +189,11 @@ test('NEW-studio-4: the empty-name notice does not come back after a real name i
   await page.keyboard.press('Control+A');
   await page.keyboard.type('Ogre');
   await s.saving(page, () => page.keyboard.press('Control+s'), d => d.foes?.['1']?.name === 'Ogre');
+  // V7-persistence-6: saving() waits for the file, which the server writes before the
+  // editor processes the answer and toasts "Saved." — under full-suite load the stale
+  // empty-name notice can still be the visible toast at that point. Wait (bounded) for
+  // the save's own toast, then make the same assertion.
+  for (let i = 0; i < SAVE_TRIES && (await s.toast(page)) !== 'Saved.'; i++) await page.waitForTimeout(100);
   assert.doesNotMatch(await s.toast(page), /is called “Enemy”/);
 });
 

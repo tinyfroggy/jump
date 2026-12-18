@@ -98,6 +98,18 @@ export function setAsideClashes(current, aside, shipped) {
   return clashes;
 }
 
+// What to do next after unseenChanges refuses a save (V7-persistence-3). A save carrying its
+// base (every editor's Save) is fixed by reloading: the reloaded page's base has seen the work.
+// A save with NO base can never be fixed that way — that protocol never sends a starting copy,
+// so reloading changes nothing and the refusal would repeat forever. Say so plainly, and name
+// the two things that do help: saving through a freshly loaded editor (which sends its base),
+// or restarting the dev server (the work then loads cleanly at start, nothing is recovered).
+export function unseenRemedy(mergedReq, hasBase) {
+  if (mergedReq && hasBase) return 'Reload the editor, then make your change again.';
+  if (mergedReq) return 'This save did not say which saved copy it started from, so reloading cannot help it: save again through an editor that has just been loaded (its Save sends the copy it started from), or restart the dev server and try again.';
+  return 'This whole-data save did not say which saved copy it started from, so reloading cannot help it: save through an editor that has just been loaded (its Save sends the copy it started from), or restart the dev server (npm start) and try again.';
+}
+
 const LABELS = { rooms: 'room', overrides: 'room', foes: 'enemy', sprites: 'drawing', scenery: 'decorations of room', blocks: 'block', reskins: 'new look for', doors: 'door' };
 // An entry in plain words: its own name where it has one.
 export function entryName({ section, key, value }) {

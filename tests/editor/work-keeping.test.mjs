@@ -9,7 +9,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gameSandbox, startServe } from '../support/serve-kit.mjs';
-import { advanceRecovered, authorUnfinished, changedEntries, entryName, setAsideClashes, unseenChanges } from '../../tools/works/work-keeping.mjs';
+import { advanceRecovered, authorUnfinished, changedEntries, entryName, setAsideClashes, unseenChanges, unseenRemedy } from '../../tools/works/work-keeping.mjs';
 
 test('a stopped, killed or starved map builder is unfinished; a refusal of the work is not', () => {
   assert.equal(authorUnfinished(null), false);
@@ -64,6 +64,20 @@ test('V6-persistence-1: advancing recovered entries to what is saved now keeps r
   assert.deepEqual(advanceRecovered(recovered, {
     foes: { 2: foe('Mine') }, sprites: { mine_draw: { v: 1 } }, doors: [['A1', 'A9']],
   }), recovered);
+});
+
+test('V7-persistence-3: the remedy told after a refused unseen save is true for its save shape', () => {
+  // With a base (every editor Save): reloading works — the reloaded page has seen the work.
+  assert.equal(unseenRemedy(true, true), 'Reload the editor, then make your change again.');
+  // Without a base the reload advice can NEVER help: that protocol sends no starting copy,
+  // so the same refusal would repeat forever. The true remedies are saving through a freshly
+  // loaded editor (which sends its base) or restarting the dev server.
+  for (const mergedReq of [true, false]) {
+    const remedy = unseenRemedy(mergedReq, false);
+    assert.doesNotMatch(remedy, /Reload the editor/, 'no-base saves must not be told to reload');
+    assert.match(remedy, /restart the dev server/, 'the server-restart remedy is named');
+    assert.match(remedy, /editor/, 'the editor-save remedy is named');
+  }
 });
 
 test('set-aside work goes back in only when nothing made since would be replaced', () => {
@@ -246,5 +260,33 @@ test('set-aside work that fits again comes back, and moves to backups', async ()
     assert.deepEqual(game.names(), ['Mine']);
     assert.ok(!readdirSync(game.work).includes('my-work-set-aside.json'));
     assert.ok(readdirSync(join(game.work, 'backups')).some(n => n.includes('-brought-back-')));
+  } finally { await game.done(); }
+});
+
+test('V7-persistence-3: a whole-data save is refused with a remedy that works (restart), never reload advice', async () => {
+  const game = busyGame(MINE);
+  try {
+    game.busy(true);
+    await game.start();
+    const loaded = await game.data(); // a page that never saw the recovered foe
+    game.busy(false);
+    const first = await game.saveFoe(3, 'New', loaded); // loads the held work (and recovers foe 2)
+    assert.equal(first.saved, true, (first.errors || []).join(' | '));
+    // A whole-data save (no base, ever) editing the recovered foe: refused — correctly,
+    // because the server cannot tell a seen edit from a blind overwrite in this shape.
+    const whole = await game.data();
+    whole.foes[2] = foe('WholeEdit');
+    const refused = await game.post({ data: whole, check: false });
+    assert.equal(refused.saved, false);
+    assert.match(refused.errors[0], /Nothing was saved\./);
+    assert.doesNotMatch(refused.errors[0], /Reload the editor/, 'reloading cannot help a protocol that never sends a base');
+    assert.match(refused.errors[0], /restart the dev server/, 'the true remedy is named');
+    assert.deepEqual(game.names(), ['Mine', 'New'], 'the recovered foe is untouched');
+    // And the remedy is true: after a restart the work loads cleanly at start (nothing is
+    // recovered then), so the very same whole-data save is accepted.
+    await game.start();
+    const accepted = await game.post({ data: whole, check: false });
+    assert.equal(accepted.saved, true, (accepted.errors || []).join(' | '));
+    assert.deepEqual(game.names(), ['New', 'WholeEdit']);
   } finally { await game.done(); }
 });
