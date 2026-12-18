@@ -592,6 +592,7 @@ function cancelCanvasDrag() {
   $('#what').textContent = 'Drag cancelled.';
   draw();
 }
+let gateHintShown = false; // one boss-gate hint per stroke (V4-BEG-8)
 function setTile(c, r, ch, block = null) {
   if (c < 0 || r < 0 || c >= cur.w || r >= cur.h || !inCells(c, r)) return;
   // The wake spawn moves: painting a P anywhere in a start room clears the old one, so there
@@ -604,6 +605,12 @@ function setTile(c, r, ch, block = null) {
   const had = skinAt(c, r);
   if (cur.grid[r][c] === ch && had === block) return;
   cur.grid[r][c] = ch;
+  // Boss gates only seal the doorway if nothing can jump over them (V4-BEG-8): say so the
+  // moment one is painted, once per stroke.
+  if (ch === 'G' && !gateHintShown) {
+    gateHintShown = true;
+    toast('Boss gate painted. Paint rock directly above and below the gate so nobody can jump over it.', 5500);
+  }
   if (had !== block) {
     if (block) scOf(cur.id, true).tiles[`${c},${r}`] = block; else delete data.scenery[cur.id].tiles[`${c},${r}`];
     setDirty(true);
@@ -644,10 +651,22 @@ function flood(c, r, ch, block = null) {
 const cv = $('#view'), g = cv.getContext('2d');
 function resize() { const r = $('#stage').getBoundingClientRect(); cv.width = r.width * devicePixelRatio; cv.height = r.height * devicePixelRatio; draw(); }
 const MIN_FIT_ZOOM = 0.75; // Centre never shrinks tiles below ~12px: a wide room overflows and pans instead (V2-beginner-10)
+let fitWasClampedFor = ''; // the room size key last left clamped by fit(), so a second Centre shows the whole room (V4-BEG-4)
 function fit() {
   const r = $('#stage').getBoundingClientRect();
-  view.zoom = Math.max(MIN_FIT_ZOOM, Math.min(4, Math.min((r.width - 40) / (cur.w * T), (r.height - 40) / (cur.h * T))));
+  const trueZoom = Math.min(4, Math.min((r.width - 40) / (cur.w * T), (r.height - 40) / (cur.h * T)));
+  const key = `${cur.id}:${cur.w}x${cur.h}`;
+  const showWhole = fitWasClampedFor === key && trueZoom < MIN_FIT_ZOOM;
+  const clamped = !showWhole && trueZoom < MIN_FIT_ZOOM;
+  view.zoom = clamped ? MIN_FIT_ZOOM : Math.max(0.15, trueZoom);
   view.x = (r.width - cur.w * T * view.zoom) / 2; view.y = (r.height - cur.h * T * view.zoom) / 2;
+  if (clamped && fitWasClampedFor !== key) {
+    fitWasClampedFor = key;
+    toast('This room is bigger than the screen, so it stays at a paintable size — drag with the middle mouse button or Space held to move around, or press Centre again to show the whole room.', 7000);
+  } else if (showWhole) {
+    fitWasClampedFor = '';
+    toast('Whole room shown (tiles are small). Press Centre again for a paintable size.', 5000);
+  } else if (!clamped) fitWasClampedFor = '';
 }
 const toTile = (mx, my) => [Math.floor((mx - view.x) / (T * view.zoom)), Math.floor((my - view.y) / (T * view.zoom))];
 let raf = 0;
@@ -928,6 +947,7 @@ cv.addEventListener('pointermove', e => {
   draw();
 });
 cv.addEventListener('pointerup', () => {
+  gateHintShown = false;
   if (!cur) return; // before boot / during the save reload: no room is open yet (V2-ROOMS-7)
   if (drag && drag.edgeResize) {
     const ez = drag.edgeResize; drag = null; cv.style.cursor = '';
