@@ -7,9 +7,10 @@ import { carvedLines } from '../../js/works/world/door-carve.js';
 let seq = 0;
 
 // game  { reach, ROOMS, DOOR_TABLE, RECTS }, reach already init()-ed
-// room  { map: painted rows, doorways: [{ side, wall, a, b, shutter, deep }], def: { boss, cond, params } }
-// -> { pockets: [[c, r]], entrances: how many ways in were judged }
-export function roomWayBack({ reach, ROOMS, DOOR_TABLE, RECTS }, { map, doorways = [], def = {} }) {
+// room  { map: painted rows, doorways: [{ side, wall, a, b, shutter, deep }], def: { boss, cond, params },
+//         wakes: false when the game would not start a player at this room's P }
+// -> { pockets: [[c, r]], entrances: how many ways in were judged, goal: a Goal counted as a way out }
+export function roomWayBack({ reach, ROOMS, DOOR_TABLE, RECTS }, { map, doorways = [], def = {}, wakes = true }) {
   if (!map?.length) return { pockets: [], entrances: 0 };
   const id = `ZWB${++seq}`;
   const doors = doorways.map((d, i) => ({ side: d.side, wall: d.wall, a: d.a, b: d.b, shutter: !!d.shutter, deep: !!d.deep, to: `ZWB-door-${i}` }));
@@ -18,9 +19,10 @@ export function roomWayBack({ reach, ROOMS, DOOR_TABLE, RECTS }, { map, doorways
   DOOR_TABLE[id] = doors;
   RECTS[id] = [[0, 0, Math.ceil(lines[0].length / 30), Math.ceil(lines.length / 17)]];
   try {
-    // Ways in: every door, a start room's wake spot, and lift or hatch arrivals.
-    const glyphs = lines.join('');
-    const froms = [...doors.map(d => d.to), ...(glyphs.includes('P') ? ['P'] : []), ...(glyphs.includes('j') ? ['lift'] : []), ...(glyphs.includes('u') ? ['hatch'] : [])];
+    // Ways in, the same the game's check judges: every door, the wake spot P when a player wakes
+    // there, and lift or hatch arrivals. Only a player waking at P can leave by the Goal.
+    const glyphs = lines.join(''), atP = wakes && glyphs.includes('P');
+    const froms = [...doors.map(d => d.to), ...(atP ? ['P'] : []), ...(glyphs.includes('j') ? ['lift'] : []), ...(glyphs.includes('u') ? ['hatch'] : [])];
     const pockets = new Map();
     let entrances = 0;
     for (const from of froms) {
@@ -29,7 +31,7 @@ export function roomWayBack({ reach, ROOMS, DOOR_TABLE, RECTS }, { map, doorways
       entrances++;
       for (const p of r.pockets) pockets.set(`${p}`, p);
     }
-    return { pockets: [...pockets.values()], entrances };
+    return { pockets: [...pockets.values()], entrances, goal: atP && glyphs.includes('F') };
   } finally {
     delete ROOMS[id]; delete DOOR_TABLE[id]; delete RECTS[id];
     reach.forgetRoom(id);

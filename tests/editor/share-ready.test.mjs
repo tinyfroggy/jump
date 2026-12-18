@@ -227,7 +227,7 @@ test('share-ready: a beginner world (separate map + main-map room) passes author
   const wayBack = levelChecklist({ map: pitRows.map(l => l.join('')), doors: 1, wayBack: pit }).find(s => s.id === 'way-back');
   assert.equal(wayBack.done, false, 'the checklist does not tick a pocket');
   assert.equal(wayBack.warn, true, 'a pocket is a warning, not a quiet to-do');
-  assert.match(wayBack.label, /^Warning: a pit may have no way back/);
+  assert.match(wayBack.label, /^Warning: a trap with no way back out/);
   assert.match(levelChecklist({ map: pitRows.map(l => l.join('')) }).find(s => s.id === 'door').hint, /unreachable/, 'a doorless room says plainly it is unreachable');
 
   const fixture = sandbox(data);
@@ -394,7 +394,7 @@ test('share-ready LEAD-2: legacy work, and every repeat spacing origin accepted,
   const base = JSON.parse(dataText.slice(dataText.indexOf('{', dataText.indexOf('export default')), dataText.lastIndexOf('}') + 1));
   const { MAPS } = await import('../../js/works/room-maps.js');
   const { parseShareFile } = await import('../../editor/shared/share.js');
-  const legacy = legacyWork(base, MAPS, freshIds(2));
+  const legacy = legacyWork(base, MAPS, freshIds(4));
   const whole = parseShareFile(JSON.stringify(legacy), { importing: true });
   assert.equal(whole.ok, true, (whole.errors || []).join(' | '));
   assert.ok(whole.warnings.length, 'and says what is still to finish');

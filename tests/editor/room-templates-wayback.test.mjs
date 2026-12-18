@@ -83,3 +83,21 @@ test('way back: a trap under a platform is found and the checklist warns (V5-RM-
   assert.equal(step({ pockets: [], entrances: 0 }).done, false, 'not ticked for a room with no way in');
   assert.match(step({ pockets: [], entrances: 0 }).hint, /add a door first/);
 });
+
+test('way back: a map’s start room counts its Goal as a way out, and a walled-off Goal is a certain trap (V5-TST-2)', async () => {
+  // One room, no door: P on the floor, the Goal across it, optionally behind a full-height wall.
+  const level = wall => Array.from({ length: CH }, (_, r) => Array.from({ length: CW }, (_, c) =>
+    (r === 0 || r >= CH - 2 || c === 0 || c === CW - 1 || (wall && c === 15) ? '#' : r === CH - 3 && c === 3 ? 'P' : r === CH - 3 && c === 24 ? 'F' : '.')).join(''));
+  const [open, walled, idle] = await judge([{ map: level(false), wakes: true }, { map: level(true), wakes: true }, { map: level(true), wakes: false }]);
+  assert.deepEqual([open.entrances, open.pockets.length, open.goal], [1, 0, true], 'walking to the Goal is a way out');
+  assert.ok(walled.pockets.length > 0, 'the wall leaves no way out from P');
+  assert.equal(idle.entrances, 0, 'where the game starts nobody at P, P is not judged');
+  const step = (map, wayBack) => levelChecklist({ map, wayBack }).find(s => s.id === 'way-back');
+  assert.equal(step(level(false), open).done, true);
+  const trap = step(level(true), walled);
+  assert.equal(trap.warn, true);
+  assert.match(trap.hint, /do not get you back to a door or the Goal\./);
+  assert.match(trap.hint, /refused by the game’s checks when the room is sent in/);
+  assert.doesNotMatch(`${trap.label} ${trap.hint}`, /\bmay\b/);
+  assert.match(step(level(true), { pockets: [[1, 14]], entrances: 1, goal: false }).hint, /back to a door\. Add steps/, 'no Goal is promised where it does not count');
+});

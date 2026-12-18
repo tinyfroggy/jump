@@ -1300,7 +1300,9 @@ function renderGuide() {
   const map = cur.grid.map(l => l.join(''));
   // Your doors are always dug in (deep), as the build does them; shipped ones are as recorded.
   const doorways = doorsOf(cur.id).map(d => ({ side: d.side, wall: d.wall, a: d.a, b: d.b, deep: d.shipped ? !!d.deep : true, shutter: !!d.shutter }));
-  const back = wayBack.ask({ map, doorways, def: { boss: r.boss, cond: r.cond, params: r.params } });
+  // The game starts a player at P in a separate map's first room, once there is somewhere to go.
+  const wakes = r.start === true && curWorld() !== MAIN && (worldIds().length > 1 || map.some(l => l.includes('F')));
+  const back = wayBack.ask({ map, doorways, def: { boss: r.boss, cond: r.cond, params: r.params }, wakes });
   const steps = levelChecklist({ map, doors: doorways.length, doorways, wayBack: back, boss: r.boss, played: playedNow(cur.id), saved: !dirty, foeGlyphs: Object.keys(data.foes), starter: isStarterMap() });
   const p = checklistProgress(steps);
   $('#levelGuideCount').textContent = `${p.done} of ${p.total}`;
