@@ -1,8 +1,11 @@
-// Dev-server cache headers (perf wave 2): a play-test re-loads ~250 modules, so repeat Play
+// Dev-server cache headers (perf waves 2+3): a play-test re-loads ~250 modules, so repeat Play
 // clicks must not re-download them all — but the editor's data files (rewritten in place by
 // every save) must always be fresh. Game code under /js/ gets a short max-age + ETag
 // revalidation; data files and HTML stay no-cache (ETag-revalidated, so an unchanged file
-// still answers 304 while any save is seen immediately).
+// still answers 304 while any save is seen immediately). Wave 3 (V4-BG-perf-1): a 304 must
+// carry the SAME Cache-Control as the 200 for that path — per RFC 9111 §4.3.4 the cache
+// replaces its stored headers with the 304's, so a hard-coded no-cache on 304 silently
+// demoted /js/ code to revalidate-always after the first post-expiry revalidation.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
@@ -33,6 +36,10 @@ test('serve: /js code is briefly cacheable with ETag revalidation; editor data f
     const code304 = await get(port, '/js/main.js', { 'if-none-match': code.headers.etag });
     assert.equal(code304.status, 304, 'unchanged code revalidates to 304');
     assert.equal(code304.body.length, 0);
+    // V4-BG-perf-1: the 304 renews the cache entry — its headers must match the 200's exactly,
+    // or the stored max-age window is replaced by no-cache after the first revalidation.
+    assert.equal(code304.headers['cache-control'], code.headers['cache-control'], '304 carries the 200 Cache-Control (max-age renews)');
+    assert.equal(code304.headers.etag, code.headers.etag, '304 carries the same ETag');
 
     for (const p of ['/js/works/custom-data.js', '/js/works/room-maps.js', '/index.html']) {
       const r = await get(port, p);
@@ -41,6 +48,8 @@ test('serve: /js code is briefly cacheable with ETag revalidation; editor data f
       assert.ok(r.headers.etag, `${p}: ETag revalidation`);
       const r304 = await get(port, p, { 'if-none-match': r.headers.etag });
       assert.equal(r304.status, 304, `${p}: unchanged answers 304`);
+      assert.equal(r304.headers['cache-control'], r.headers['cache-control'], `${p}: 304 Cache-Control matches its 200 (still never cached)`);
+      assert.equal(r304.headers.etag, r.headers.etag, `${p}: 304 carries the same ETag`);
     }
 
     const missing = await get(port, '/js/no-such-file.js');
