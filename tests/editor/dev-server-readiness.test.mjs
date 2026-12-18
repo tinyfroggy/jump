@@ -135,6 +135,13 @@ test('R-ART-10: every dev-server test has load-tolerant, finite readiness and re
   for (const m of signal.matchAll(/res\('timeout'\)[^\n]*\}, (\d+)\)/g)) {
     if (Number(m[1]) < 60000) problems.push(`tests/editor/check-signal.test.mjs: signal exit timeout ${m[1]} ms (need >= 60000)`);
   }
+  // The pr-pictures render spawns dev servers and a browser; its spawn/test limit follows the
+  // same >= 180 s convention (it flaked at 120 s under full-suite load, DEVX-16).
+  const prp = readFileSync(join(ROOT, 'tests/editor/pr-pictures.test.mjs'), 'utf8');
+  const cliTimeout = /const CLI_TIMEOUT_MS = (\d+);/.exec(prp);
+  if (!cliTimeout || Number(cliTimeout[1]) < MIN_REQUEST_TIMEOUT_MS) {
+    problems.push(`tests/editor/pr-pictures.test.mjs: CLI_TIMEOUT_MS must be a finite limit >= ${MIN_REQUEST_TIMEOUT_MS} ms (got ${cliTimeout ? cliTimeout[1] : 'none'})`);
+  }
   assert.deepEqual(problems, []);
 });
 
