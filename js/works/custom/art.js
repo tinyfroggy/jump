@@ -9,12 +9,12 @@
 // room, 0 stays put on the screen (a moon), in between is far away, above 1 is close foreground.
 import { CUSTOM, spriteCanvas, FOE_GLYPH_POOL } from './custom.js';
 import { blinkOn } from '../../core/flash.js';
-import { drawSprite } from '../../core/art.js';
+import { drawSprite, makeCanvas } from '../../core/art.js';
 import { effectCanvas, EFFECTS } from '../art/astra/library.js';
 import { ENV_OPTS } from '../../env/env.js';
 import { pickFrame, foeFrame, foeDeathFrame } from './art-anim.js';
 import { isHexColour } from './drawing-check.js';
-import { screenRects, roomMid } from '../view/layer-fit.js';
+import { screenRects, roomMid, stampGridPlan } from '../view/layer-fit.js';
 
 export { roomMid };
 
@@ -60,6 +60,62 @@ const frameAt = (a, t, fps) => {
 export const sceneryOf = id => (CUSTOM.scenery && CUSTOM.scenery[id]) || null;
 export const hasCustomArt = () => Object.keys(CUSTOM.sprites || {}).length > 0;
 
+// One pattern fill for a whole stamp grid (perf-editor-made): a tiled or repeating picture
+// stamps the same image hundreds of times per frame (270 for a 28x19 tile over one screen),
+// and each drawImage pays call, clip and transform setup in software rendering. When the
+// stamps form an exact integer grid (stampGridPlan) and the item is fully opaque, one
+// CanvasPattern fill over the union rect paints the identical pixels — verified by pixel
+// diffs at identity transform (the game screen and the editor's game-camera canvas); alpha
+// below 1 is excluded because pattern compositing rounds 1-unit differently from stamped
+// drawImages, and overlapping/fractional grids keep the stamp loop. The pattern cell is the
+// stamp step: the image itself at native size, else a cached tile canvas holding one scaled
+// (and for flipped items, mirrored) copy. Returns false (caller stamps) when no pattern is
+// available — a context without createPattern, or no document to build a tile canvas.
+const patternTiles = new WeakMap(); // img -> Map key -> tile canvas
+const patternOf = new WeakMap(); // tile canvas -> WeakMap ctx -> CanvasPattern
+function patternFor(g, img, plan, flip) {
+  const { bw, bh, stepX, stepY } = plan;
+  let byKey = patternTiles.get(img);
+  if (!byKey) { byKey = new Map(); patternTiles.set(img, byKey); }
+  const key = `${bw}x${bh}@${stepX}x${stepY}${flip ? 'f' : ''}`;
+  let tile = byKey.get(key);
+  if (!tile) {
+    if (!flip && bw === img.width && bh === img.height && stepX === bw && stepY === bh) tile = img;
+    else {
+      if (typeof document === 'undefined' || typeof makeCanvas !== 'function') return null;
+      try {
+        tile = makeCanvas(stepX, stepY);
+        const tg = tile.getContext('2d');
+        tg.imageSmoothingEnabled = false;
+        if (flip) { tg.translate(bw, 0); tg.scale(-1, 1); }
+        tg.drawImage(img, 0, 0, bw, bh);
+      } catch { return null; }
+    }
+    byKey.set(key, tile);
+  }
+  let byCtx = patternOf.get(tile);
+  if (!byCtx) { byCtx = new WeakMap(); patternOf.set(tile, byCtx); }
+  let pat = byCtx.get(g);
+  if (!pat) {
+    try { pat = g.createPattern(tile, 'repeat'); } catch { pat = null; }
+    if (pat) byCtx.set(g, pat);
+  }
+  return pat || null;
+}
+export function drawPatternGrid(g, img, rects, flip = false) {
+  if (!g || !img || typeof g.createPattern !== 'function') return false;
+  const plan = stampGridPlan(rects);
+  if (!plan) return false;
+  const pat = patternFor(g, img, plan, flip);
+  if (!pat) return false;
+  g.save();
+  g.translate(plan.x, plan.y);
+  g.fillStyle = pat;
+  g.fillRect(0, 0, plan.w, plan.h);
+  g.restore();
+  return true;
+}
+
 // One item in screen space. g has the identity transform (screen pixels of the 480 x 270 view).
 // All placement maths (depth, fit modes, repeat spacing and its floor, the stamp cap) lives in
 // js/works/view/layer-fit.js, shared with the editor. `level` (the room's {width, height}) is
@@ -81,9 +137,13 @@ export function drawItem(g, it, cam, mid, t, parallax = 'full', level = null) {
   g.save();
   g.globalAlpha *= alpha;
   g.imageSmoothingEnabled = false;
-  for (const r of rects) {
-    if (it.flip) { g.save(); g.translate(r.x + r.w, r.y); g.scale(-1, 1); g.drawImage(img, 0, 0, r.w, r.h); g.restore(); }
-    else g.drawImage(img, r.x, r.y, r.w, r.h);
+  // A tiled/repeating grid at full opacity fills as one pattern (identical pixels, far fewer
+  // draw calls); everything else keeps the stamp loop above exactly as before.
+  if (!(alpha === 1 && drawPatternGrid(g, img, rects, !!it.flip))) {
+    for (const r of rects) {
+      if (it.flip) { g.save(); g.translate(r.x + r.w, r.y); g.scale(-1, 1); g.drawImage(img, 0, 0, r.w, r.h); g.restore(); }
+      else g.drawImage(img, r.x, r.y, r.w, r.h);
+    }
   }
   g.restore();
 }
