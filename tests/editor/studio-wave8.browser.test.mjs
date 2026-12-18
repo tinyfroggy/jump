@@ -495,3 +495,66 @@ test('V5-beginner-12: bosses, a second “Boss” does not push the empty-name n
   assert.match(await page.locator('#toast').innerText(), /this boss is called “Boss”/);
   assert.match(await settingsText(page), /already called “Boss”/, 'the clash still shows, under the name');
 });
+
+// --- round 7 coverage findings V7-coverage-1/2 (Home Share; Rooms runs the same shareFlow) ---
+const SHARE_SEED = {
+  version: 1, rooms: {}, overrides: {}, doors: [], scenery: {}, blocks: {}, reskins: {},
+  foes: { 1: { base: 'bulwark', hp: 3, sprite: 'w8_seed', air: false, size: 1, name: 'Seed Foe' } },
+  sprites: { w8_seed: DRAWING },
+};
+const shareBtn = page => page.evaluate(() => {
+  const b = document.querySelector('#shareWork');
+  return b ? { disabled: b.disabled, text: b.textContent.trim(), busy: b.getAttribute('aria-busy') } : null;
+});
+const waitShareBound = page => page.waitForFunction(() => !!document.querySelector('#shareWork')?.onclick);
+
+test('V7-coverage-1: home, a slow share check shows busy, a second press runs no second check, and the button comes back', { skip }, async t => {
+  const s = await studio(t, ['home', '#shareWork'], { seed: SHARE_SEED });
+  const { page } = s;
+  await waitShareBound(page);
+  let posts = 0;
+  await page.route('**/__dev/custom', async r => {
+    if ((r.request().postData() || '').includes('"check":true')) {
+      posts++;
+      await new Promise(done => globalThis.setTimeout(done, 4000));
+    }
+    await r.continue();
+  });
+  await page.locator('#shareWork').click();
+  await page.waitForTimeout(900);
+  const during = await shareBtn(page);
+  assert.equal(during.disabled, true, 'the button is disabled while the check runs');
+  assert.match(during.text, /Checking your map can be played… on a big map this can take a while/, 'the button says what is happening and that big maps take a while (V7BEGIN-5)');
+  assert.equal(during.busy, 'true');
+  await page.evaluate(() => document.querySelector('#shareWork').click());
+  await page.waitForTimeout(300);
+  await page.locator('.share-dlg').waitFor({ timeout: 30000 });
+  assert.equal(posts, 1, 'the second press started no second check');
+  const atDialog = await shareBtn(page);
+  assert.equal(atDialog.disabled, false, 'the busy face ends with the check');
+  assert.match(atDialog.text, /Share my work/);
+  await page.locator('.share-dlg button', { hasText: 'Cancel' }).click();
+  await page.waitForTimeout(400);
+  const after = await shareBtn(page);
+  assert.equal(after.disabled, false, 'the button is back after the press settles');
+  assert.match(after.text, /Share my work/);
+  assert.equal(after.busy, null);
+});
+
+test('V7-coverage-2: home, when the check cannot run share refuses unchecked and downloads nothing', { skip }, async t => {
+  const s = await studio(t, ['home', '#shareWork'], { seed: SHARE_SEED });
+  const { page } = s;
+  await waitShareBound(page);
+  const downloads = [];
+  page.on('download', d => downloads.push(d.suggestedFilename()));
+  await page.route('**/__dev/custom', r => r.abort());
+  await page.locator('#shareWork').click();
+  await page.waitForFunction(() => /Start the editor/.test(document.querySelector('#toast')?.textContent || ''), null, { timeout: 30000 });
+  assert.match(await s.toast(page), /Start the editor \(the JUMP launcher\) to check your map before sharing/);
+  assert.match(await s.toast(page), /play checks could not run/, 'the refusal says the play checks did not run');
+  assert.equal(await page.locator('.share-dlg').count(), 0, 'no download dialog for an unchecked map');
+  assert.deepEqual(downloads, [], 'nothing was downloaded');
+  const after = await shareBtn(page);
+  assert.equal(after.disabled, false, 'the button is back after the refusal');
+  assert.match(after.text, /Share my work/);
+});

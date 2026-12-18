@@ -5,7 +5,7 @@ import { $, h, toast, download, pickFile, loadData, serverUp, frameCanvas, lastR
 import { startIcons, icon } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { readRecent } from '../shared/recent.js';
-import { parseShareFile, downloadShareFile, shareProblems, shareRefusal, unfinishedNote } from '../shared/share.js';
+import { parseShareFile, downloadShareFile, shareFlow, unfinishedNote } from '../shared/share.js';
 import { planWorkAddition, saveWorkAddition } from '../shared/save-paths.js';
 import { conflictText } from '../shared/save-merge.js';
 import { openView, markBooted } from '../shared/embed.js'; // markBooted: Find presses (#shareWork…) wait for boot (BEG-1)
@@ -119,11 +119,20 @@ function renderPlaces() {
 
 async function shareMyWork() {
   // Sharing gate, not a save gate: quality problems (an unsealed boss gate, a foe
-  // boxed in rock) save freely while being painted, but are not shared.
-  const problems = await shareProblems(await loadData());
-  if (problems.length) { toast(shareRefusal(problems), 9000); return; }
-  const file = await downloadShareFile(null, { loadData, download });
-  if (file) { etrack('share', { rooms: file.header.roomCount }); toast('Saved one file. Send it to a friend to add to their work.'); }
+  // boxed in rock) save freely while being painted, but are not shared. shareFlow
+  // owns the busy button and the unchecked refusal (V7-coverage-1/2): a slow
+  // check shows on the button and cannot be started twice, and a map whose play
+  // checks could not run is refused, never downloaded as if checked. What was
+  // checked is what is downloaded.
+  await shareFlow($('#shareWork'), {
+    getData: () => loadData(),
+    proceed: async full => {
+      const file = await downloadShareFile(full, { download });
+      if (file) { etrack('share', { rooms: file.header.roomCount }); toast('Saved one file. Send it to a friend to add to their work.'); }
+      return file;
+    },
+    notify: (text, ms) => toast(text, ms),
+  });
 }
 
 function previewDialog(parsed) {

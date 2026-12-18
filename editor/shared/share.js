@@ -693,21 +693,143 @@ export function qualityWarnings(data) {
   return [...unsealedGateErrors(data), ...foeSpotErrors(data)];
 }
 
+// The Share button's busy words (V7-coverage-1): the playability check takes a
+// few seconds a room, so the button says so, stays disabled, and cannot start a
+// second check while one is already running.
+export const SHARE_BUSY_TEXT = 'Checking your map can be played… on a big map this can take a while, please wait';
+// If the check is still running after this long, the busy words change so the
+// wait never reads as a hang (V7BEGIN-5): a big world really can take this long.
+export const SHARE_STILL_BUSY_TEXT = 'Still checking your map can be played… big maps take a while — please wait, it has not hung';
+export const SHARE_STILL_AFTER_MS = 15000;
+// Shown when the server check could not run at all (V7-coverage-2): sharing is
+// refused rather than downloading a map nobody checked — clearer for a beginner
+// than a file that looks fine and is refused when their friend opens it.
+export const SHARE_UNCHECKED_TEXT = 'Start the editor (the JUMP launcher) to check your map before sharing. The play checks could not run, so nothing was downloaded — this map has not been fully checked.';
+// The author's own child-process cap is 300 s (tools/works/author-works.mjs);
+// the browser waits at least that long, then refuses as unchecked (below)
+// instead of sitting silent forever.
+export const SHARE_CHECK_TIMEOUT_MS = 300000;
+
 // What stops `data` being shared: everything the map author only warns about while you build
 // (gates, boxed foes, trap pockets, unfair arrivals, health over the limit, pictures
 // outside their room…), in its own words. The dev server runs the author over exactly
 // this data and writes nothing (check: true), playability rules included; without the
 // server, only the grid rules above can be checked here (merge always runs the rest).
-export async function shareProblems(data, { fetcher = globalThis.fetch } = {}) {
-  try {
-    const r = await fetcher('/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data, check: true }) });
+// `checked` says whether the server's full judgement ran: false means only the
+// grid rules above could be judged in this browser, and the Share flow below
+// refuses to download on that basis (an unchecked map must never look checked).
+export async function shareCheck(data, { fetcher = globalThis.fetch, timeoutMs = SHARE_CHECK_TIMEOUT_MS } = {}) {
+  const gridOnly = () => ({ problems: qualityWarnings(data), checked: false });
+  let controller = null;
+  try { controller = new AbortController(); } catch { controller = null; }
+  const attempt = (async () => {
+    const init = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data, check: true }) };
+    if (controller) init.signal = controller.signal;
+    const r = await fetcher('/__dev/custom', init);
     if (r.status === 200 || r.status === 422) {
       const result = await r.json();
       const found = [...(result.ok ? [] : result.errors || []), ...(result.warnings || [])];
-      if (found.length) return found;
+      // The server's full judgement ran (even when it found nothing); the grid
+      // list is only the fallback for a response that names nothing at all.
+      return { problems: found.length ? found : qualityWarnings(data), checked: true };
     }
-  } catch { /* no dev server (or it stopped): the rules below still apply */ }
-  return qualityWarnings(data);
+    return gridOnly();
+  })();
+  attempt.catch(() => {}); // a timed-out attempt may still reject later; never unhandled
+  const waitable = Number.isFinite(timeoutMs) && timeoutMs > 0;
+  if (!waitable) {
+    try { return await attempt; } catch { return gridOnly(); }
+  }
+  let timer = null;
+  const timedOut = new Promise(done => {
+    timer = setTimeout(() => { try { controller?.abort(); } catch { /* already settled */ } done(gridOnly()); }, timeoutMs);
+    if (timer && typeof timer.unref === 'function') timer.unref();
+  });
+  try { return await Promise.race([attempt, timedOut]); }
+  catch { return gridOnly(); }
+  finally { if (timer) clearTimeout(timer); }
+}
+
+// Back-compatible list-only form: the server's problems, or the grid rules alone
+// when no server answered (callers that only list problems, and older tests).
+export async function shareProblems(data, opts = {}) {
+  return (await shareCheck(data, opts)).problems;
+}
+
+const shareBusyButtons = new WeakSet();
+// The busy face of a Share button while `fn` runs: disabled, labelled with the
+// busy words, aria-busy set — and always restored exactly as it was, success,
+// refusal, error or timeout alike (the timeout refusal comes from shareCheck).
+async function withBusyButton(button, fn, { stillAfterMs = SHARE_STILL_AFTER_MS } = {}) {
+  const el = button || null;
+  if (!el) return fn();
+  const hadHtml = 'innerHTML' in el;
+  const savedHtml = hadHtml ? el.innerHTML : '';
+  const savedText = el.textContent;
+  const savedDisabled = !!el.disabled;
+  let savedBusy = null;
+  try { savedBusy = el.getAttribute?.('aria-busy') ?? null; } catch { savedBusy = null; }
+  const paint = text => { if (hadHtml) el.innerHTML = text; else el.textContent = text; };
+  el.disabled = true;
+  paint(SHARE_BUSY_TEXT);
+  try { el.setAttribute?.('aria-busy', 'true'); } catch { /* a button-shaped stub */ }
+  let stillTimer = null;
+  if (Number.isFinite(stillAfterMs) && stillAfterMs > 0) {
+    stillTimer = setTimeout(() => paint(SHARE_STILL_BUSY_TEXT), stillAfterMs);
+    if (stillTimer && typeof stillTimer.unref === 'function') stillTimer.unref();
+  }
+  try { return await fn(); }
+  finally {
+    if (stillTimer) clearTimeout(stillTimer);
+    el.disabled = savedDisabled;
+    paint(hadHtml ? savedHtml : savedText);
+    try {
+      if (savedBusy == null) el.removeAttribute?.('aria-busy');
+      else el.setAttribute?.('aria-busy', savedBusy);
+    } catch { /* a button-shaped stub */ }
+  }
+}
+
+// Run `run()` behind a busy Share button, ignoring a second press while it
+// runs (the WeakSet also guards a programmatic click that bypasses `disabled`).
+export async function runShareBusy(button, run, opts = {}) {
+  if (button) {
+    if (shareBusyButtons.has(button)) return undefined;
+    shareBusyButtons.add(button);
+  }
+  try { return await withBusyButton(button, run, opts); }
+  finally { if (button) shareBusyButtons.delete(button); }
+}
+
+// The whole Share press, as both Share buttons run it (V7-coverage-1/2):
+// busy button -> full server check -> refuse in plain words when the check
+// names problems, refuse unchecked when the check could not run at all, and
+// only then `proceed(data)` (the name dialog + download). The busy face covers
+// the check only, not the name dialog behind it, but the one-at-a-time guard
+// covers the whole press, so no second check or dialog can start meanwhile.
+// `notify(text, ms)` is the page's toast; `getData`/`proceed`/`fetcher` are
+// injectable for tests.
+export async function shareFlow(button, { getData, proceed, notify, fetcher, timeoutMs, stillAfterMs } = {}) {
+  if (button) {
+    if (shareBusyButtons.has(button)) return undefined;
+    shareBusyButtons.add(button);
+  }
+  try {
+    let data, checkedResult;
+    try {
+      ({ data, checkedResult } = await withBusyButton(button, async () => {
+        const d = await getData();
+        return { data: d, checkedResult: await shareCheck(d, { fetcher, timeoutMs }) };
+      }, { stillAfterMs }));
+    } catch (e) { notify?.(`Could not read your work, so nothing was downloaded: ${e?.message || e}`, 9000); return { shared: false, error: e }; }
+    const { problems, checked } = checkedResult;
+    if (problems.length) { notify?.(shareRefusal(problems), 9000); return { shared: false, problems, checked }; }
+    if (!checked) { notify?.(SHARE_UNCHECKED_TEXT, 12000); return { shared: false, unchecked: true, problems }; }
+    let file = null;
+    try { file = await proceed(data); }
+    catch (e) { notify?.(`Could not download your shared file: ${e?.message || e}`, 9000); return { shared: false, error: e }; }
+    return { shared: !!file, file };
+  } finally { if (button) shareBusyButtons.delete(button); }
 }
 
 export function shareRefusal(problems) {
