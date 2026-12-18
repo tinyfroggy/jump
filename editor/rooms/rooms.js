@@ -39,6 +39,7 @@ import { startTracking, etrack } from '../shared/track.js';
 import { initJumpGuides, toggleJumpGuides, drawJumpGuides } from './jump-guides-ui.js';
 import { openRoomTemplates } from './room-templates-ui.js';
 import { createCopyPaste } from './copy-paste.js';
+import { isPaintTool, toolOnRoomChange, doorPressGrabsDoor } from './tool-state.js'; // V7BEGIN-3/4 tool-state decisions
 import { normalizeDoor, checkDoor, alongToCell, doorWorldSpan, doorHitRects, drawDoorFrames, drawDoorGhost, maxOff, defaultOff, DEFAULT_SIZE, doorSpotText, doorRefusalText } from './door-drag.js';
 import { createLiveChecks } from './live-checks.js';
 import { createPlayPanel } from './play-inside.js';
@@ -70,6 +71,7 @@ const open = {};            // per-room editing state, kept while switching room
 let dirty = false;
 let savedSnapshot = ''; // roomDataSnapshot() at the last load or save; dirty = content differs
 let brush = '#', brushBlock = null, tool = 'pencil', brushSize = 1, showGrid = true;
+let lastPaintTool = 'pencil'; // the last tool that painted, restored when a room switch ends Select/a paste (V7BEGIN-3)
 let brushQuery = ''; // the brush search box's text (filterBrushGroups in brush-palette.js)
 const collapsedGroups = (() => { try { return parseCollapsedGroups(localStorage.getItem(COLLAPSED_GROUPS_KEY)); } catch { return new Set(); } })();
 let mode = 'tiles';         // 'tiles' | 'art'
@@ -386,7 +388,20 @@ function openRoom(id) {
     open[id] = { id, grid, w: b.cols, h: b.rows, view: null };
   }
   cur = open[id];
-  if (cp) cp.onRoomChanged(); // a selection belongs to its room; clipboard and paste carry over
+  // Changing rooms ends a paste and the Select tool (V7BEGIN-3): the clipboard
+  // carries over (Ctrl+V pastes again), but paint drags in the new room must
+  // paint, not select or drop a ghost from the last room. Back to the tool
+  // the user last painted with, said out loud so the toolbar change is seen.
+  const wasPasting = !!(cp && cp.pasting);
+  if (cp) cp.onRoomChanged(); // selection and paste ghost belong to their room; the clipboard carries over
+  const restoredTool = toolOnRoomChange({ tool, pasting: wasPasting, lastPaintTool });
+  if (restoredTool !== tool) {
+    setTool(restoredTool);
+    const cap = restoredTool.charAt(0).toUpperCase() + restoredTool.slice(1);
+    toast(wasPasting
+      ? `Paste ended when you changed rooms. Back to painting with the ${cap} in ${id} — Ctrl+V pastes the copied piece again.`
+      : `Back to painting with the ${cap} in ${id}.`, 4000);
+  }
   rememberRecent({ type: 'room', id });
   cur.isNew = !!data.rooms[id];
   cur.cells = cellsOf(id);
@@ -825,10 +840,23 @@ function doorHitAt(mx, my) {
   if (layerLocks.doors) return null;
   for (let i = doorHits.length - 1; i >= 0; i--) {
     const ht = doorHits[i];
-    if (inRect(mx, my, ht.x)) return { ...ht, type: 'x' };
-    if (inRect(mx, my, ht.a)) return { ...ht, type: 'a' };
-    if (inRect(mx, my, ht.b)) return { ...ht, type: 'b' };
-    if (inRect(mx, my, ht.body)) return { ...ht, type: 'body' };
+    const onMarker = inRect(mx, my, ht.marker);
+    if (inRect(mx, my, ht.x)) return { ...ht, type: 'x', onMarker };
+    if (inRect(mx, my, ht.a)) return { ...ht, type: 'a', onMarker };
+    if (inRect(mx, my, ht.b)) return { ...ht, type: 'b', onMarker };
+    // The frame's body: with a paint tool, only the wall tile (the marker)
+    // grabs the door; the tile just inside the frame paints (V7BEGIN-4).
+    if (inRect(mx, my, ht.body) && doorPressGrabsDoor({ type: 'body', onMarker, tool })) return { ...ht, type: 'body', onMarker };
+  }
+  return null;
+}
+// The inside tile of a door frame (in the frame, off the wall tile and off
+// its handles/x): with a paint tool a press there paints, so the hover says
+// so instead of promising a door drag (V7BEGIN-4).
+function doorInnerAt(mx, my) {
+  for (let i = doorHits.length - 1; i >= 0; i--) {
+    const ht = doorHits[i];
+    if (inRect(mx, my, ht.body) && !inRect(mx, my, ht.marker) && !inRect(mx, my, ht.x) && !inRect(mx, my, ht.a) && !inRect(mx, my, ht.b)) return ht;
   }
   return null;
 }
@@ -968,10 +996,17 @@ cv.addEventListener('pointermove', e => {
   if (doorDrag) { doorDragMove(mx, my); return; }
   if (!drag) {
     const hit = doorHitAt(mx, my);
+    const inner = !hit && isPaintTool(tool) ? doorInnerAt(mx, my) : null;
     if (hit) {
       doorGhostAdd = null;
       cv.style.cursor = hit.type === 'x' ? 'pointer' : hit.shipped ? 'default' : hit.type === 'body' ? 'grab' : (hit.door.w.orient === 'V' ? 'ns-resize' : 'ew-resize');
       $('#what').textContent = hit.shipped ? `door to ${hit.to} (built into the game: it cannot be moved)` : `door to ${hit.to}: drag to move, drag its ends to resize, × or Delete removes it`;
+      // On the wall tile with a paint tool, say where painting happens too (V7BEGIN-4).
+      if (hit.type === 'body' && hit.onMarker && isPaintTool(tool)) $('#what').textContent += ' · with a paint tool, the tile just inside this door paints';
+    } else if (inner) {
+      // Just inside a door frame with a paint tool: painting here paints (V7BEGIN-4).
+      doorGhostAdd = null; cv.style.cursor = '';
+      $('#what').textContent = `${$('#what').textContent} · inside the door to ${inner.to}: painting here paints — grab the door's gold wall tile to move it`;
     } else {
       doorGhostAdd = doorAddAt(c, rr);
       if (doorGhostAdd) {
@@ -1041,12 +1076,17 @@ cv.addEventListener('wheel', e => {
 
 const TOOLS = TOOL_KEYS; // tool ids, labels and keys: single-sourced in shared/shortcut-table.js
 const TOOL_ICON = { pencil: 'pencil', select: 'copy', rect: 'frect', box: 'box', line: 'line', fill: 'bucket', pick: 'pick', pan: 'pan' };
-function setTool(t) { tool = t; if (t !== 'select') cp.cancelSelectionDrag(); for (const b of document.querySelectorAll('.tool')) b.classList.toggle('on', b.dataset.t === t); }
+function setTool(t) { tool = t; if (isPaintTool(t)) lastPaintTool = t; if (t !== 'select') cp.cancelSelectionDrag(); for (const b of document.querySelectorAll('.tool')) b.classList.toggle('on', b.dataset.t === t); }
 function setBrush(ch) {
   const blk = ch.startsWith('blk:') && data.blocks[ch.slice(4)];
   brush = blk ? blk.base : ch; brushBlock = blk ? ch.slice(4) : null;
   for (const b of document.querySelectorAll('#brushes .brush')) { const on = b.dataset.ch === ch; b.classList.toggle('on', on); if (b.hasAttribute('aria-pressed')) b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
   if (tool === 'pick' || tool === 'pan') setTool('pencil');
+  // Picking a brush means painting next: leave Select for the last painting
+  // tool, so the next drag paints instead of silently selecting (V7BEGIN-3's
+  // same trap in the same room). A paste in progress keeps its tool until it
+  // lands or is cancelled.
+  else if (tool === 'select' && !(cp && cp.pasting)) setTool(lastPaintTool);
 }
 // Pick a brush from outside the panel (the Library, a hint's button, #brush=c): open its group,
 // clear the search, show it, and switch to painting tiles. False if there is no such brush here.
@@ -2432,7 +2472,7 @@ function help() {
   const rows = [['Left drag', 'paint with the brush'], ['Right drag', 'erase (air)'], ['Alt + click', 'pick the tile under the cursor'], ['Wheel', 'zoom'], ['Space + drag, middle drag', 'pan'],
     ['B S R O L F I H', 'pencil, select, filled rect, box, line, bucket, pick, pan'], ['1-7, E', 'rock, plank, crumble, cracked, anchor, spikes, slag; E = air (a number one of your enemies has picks your enemy)'], ['G, 0, + -', 'grid, fit, zoom'], ['J', 'jump guide on/off: hover a floor tile to see the jumps from there'],
     ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['Ctrl+O', 'browse rooms as pictures'], ['P', 'play this room here in the editor (saves first; also works after using a dropdown)'], ['Shift+P', 'play this room in a new tab'], ['Esc Esc', 'in the game: back to editing (or use the panel button)'], ['D', 'play data on/off'], ['Tab', 'Tiles / Art layers'],
-    ['Doors: drag a gold door', 'move it along its wall (snaps to tiles)'], ['Doors: drag its ends', 'make it wider or narrower'], ['Doors: click a shared wall', 'add a door to the room on the other side'], ['Delete (door selected)', 'remove the selected door (or click its ×)'],
+    ['Doors: drag a gold door', 'move it along its wall (snaps to tiles) — with a paint tool, drag its gold wall tile; painting the tile just inside the door paints that tile'], ['Doors: drag its ends', 'make it wider or narrower'], ['Doors: click a shared wall', 'add a door to the room on the other side'], ['Delete (door selected)', 'remove the selected door (or click its ×)'],
     ['World map', 'drag a new room to move it; drag its right or bottom edge to resize (1-6 screens); drag empty space to pan, wheel to zoom, Fit map resets'],
     ['S drag', 'select a rectangle of tiles (gold marching ants)'], ['Shift + drag', 'add another selected area; Copy/Cut/Delete then act on all of them'], ['Ctrl+C / Ctrl+X', 'copy / cut the selection'], ['Ctrl+V', 'paste: the piece follows the mouse, click to drop it'], ['H / V while pasting', 'flip the piece sideways / up and down'], ['Delete', 'clear the selection to air (or remove a selected door)'], ['Esc', 'drop the selection, cancel a paste, or cancel a drag in progress'], ['Pieces panel', 'Save as piece… keeps a favourite rectangle; click a piece to paste it (saved in this browser; Export / Import pieces share them as a file)'],
     ['Art: Ctrl+C / Ctrl+V', 'copy lights or pictures between rooms'], ['Art: click', 'select a picture, or place the picked drawing on top of what is there'], ['Art: Shift+click / tick boxes', 'select several pictures; drag, arrows, Delete and Ctrl+D then act on them all'], ['Lock sky/back/front', 'a locked layer\u2019s pictures cannot be dragged on the canvas (the list below still selects them)'], ['Lock doors', 'gold doors cannot be dragged or added while this is on (Tiles mode)'], ['Art: drag', 'move (Shift: in steps of 8)'], ['Art: arrows', 'nudge 1 pixel (Shift: 8)'], ['Art: Delete, Ctrl+D', 'remove, duplicate'], ['Art: [ ]', 'send back / bring forward']];

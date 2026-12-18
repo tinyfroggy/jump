@@ -168,6 +168,16 @@ export function doorFrameRect(d) {
   if (vert) { const x0 = d.side === 'R' ? d.wall - 1 : d.wall; return { vert, x0, y0: d.a, x1: x0 + 2, y1: d.b + 1 }; }
   const y0 = d.side === 'B' ? d.wall - 1 : d.wall; return { vert, x0: d.a, y0, x1: d.b + 1, y1: y0 + 2 };
 }
+// The door's own tile: the wall tile of the opening (not the tile just
+// inside the room that the frame also covers). With a paint tool active this
+// marker is the part that grabs the door; the inside tile paints like any
+// other tile (V7BEGIN-4, see editor/rooms/tool-state.js).
+export function doorMarkerRect(d) {
+  const vert = d.side === 'L' || d.side === 'R';
+  return vert
+    ? { vert, x0: d.wall, y0: d.a, x1: d.wall + 1, y1: d.b + 1 }
+    : { vert, x0: d.a, y0: d.wall, x1: d.b + 1, y1: d.wall + 1 };
+}
 const rectAround = (cx, cy, half) => ({ x0: cx - half, y0: cy - half, x1: cx + half, y1: cy + half });
 export function doorHandleRect(d, end, half) {
   const f = doorFrameRect(d), along = (end === 'b' ? d.b : d.a) + 0.5;
@@ -195,6 +205,7 @@ export function doorHitRects(d, view, tilePx, halfHandle, halfX) {
   return {
     door: d, k: d.k ?? -1, to: d.to, shipped: !!d.shipped,
     body: cssRect(doorFrameRect(d), view, tilePx),
+    marker: cssRect(doorMarkerRect(d), view, tilePx),
     a: cssRect(doorHandleRect(d, 'a', halfHandle), view, tilePx),
     b: cssRect(doorHandleRect(d, 'b', halfHandle), view, tilePx),
     x: d.shipped ? null : cssRect(doorXRect(d, halfX), view, tilePx),
