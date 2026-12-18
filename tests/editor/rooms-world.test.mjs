@@ -718,6 +718,32 @@ test('wave10: a buried door is warned once, with the floor remedy, in check and 
   } finally { box.done(); }
 });
 
+// --- wave 11 (V9-PER-1): a slag floor just inside a door is named, never "add a ledge" ---
+test('wave11: the author names slag at a door landing, not a drop, and strict refuses it once', () => {
+  const westId = freeRoomId(EMPTY, 'A');
+  const eastId = freeRoomId({ rooms: { [westId]: {} } }, 'A');
+  // Slag painted over the top floor row (row 15) just inside the west room's right door
+  // (rows 12-15): every step in returns the hero to his foothold, so the crossing fails —
+  // but the tile below the opening (28,16) is border rock already, so the drop remedy
+  // would change nothing and never mention the slag.
+  const slag = [26, 27, 28].map(c => ({ c, r: 15, ch: '~' }));
+  const west = { name: 'Slag West', rects: [[40, 40, 1, 1]], map: blank(1, 1, slag), params: {} };
+  const east = { name: 'East Room', rects: [[41, 40, 1, 1]], map: blank(1, 1), params: {} };
+  const doorSpec = [[westId, eastId, { cell: 0, off: 12, size: 4, deep: true }]];
+  const box = sandbox({ ...EMPTY, rooms: { [westId]: west, [eastId]: east }, doors: doorSpec });
+  try {
+    const r = box.author('--check');
+    assert.ok(r.ok, `a slag landing saves with a warning, never a refusal:\n${r.out}`);
+    assert.match(r.out, new RegExp(`warning: ${westId}: the door to ${eastId} \\(R\\) lands on slag at 28,15 — paint rock or air over the slag just inside the door, or move the door`));
+    assert.doesNotMatch(r.out, /opens over a drop/, 'the slag fault must not get the drop remedy (a ledge at 28,16, already border rock)');
+    const strict = box.author('--check', '--strict');
+    assert.equal(strict.ok, false, 'strict mode refuses a slag landing');
+    const faultLines = strict.out.split('\n').filter(l => /lands on slag|opens over a drop|no spot to arrive on|no arrival spot/.test(l));
+    assert.equal(faultLines.length, 1, `one slag fault, reported once:\n${strict.out}`);
+    assert.match(faultLines[0], /lands on slag at 28,15/);
+  } finally { box.done(); }
+});
+
 test('wave5: isEdgeTile marks the room border ring only', async () => {
   const { isEdgeTile } = await import('../../editor/rooms/room-edits.js');
   const cells = [{ c0: 0, r0: 0, c1: 29, r1: 16 }];
