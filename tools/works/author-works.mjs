@@ -14,15 +14,23 @@ import './rooms-c.mjs';
 import { ADDED } from './foes-added.mjs';
 import { stampVessels } from './secrets.mjs';
 import { worldOf, MAIN_WORLD } from '../../js/works/custom/custom.js';
-import { buildCustomRooms, customDoors, applyOverrides, checkArt, checkAirBodies, checkGroundBodies, checkFoeSpots } from './custom-apply.mjs';
+import { buildCustomRooms, customDoors, applyOverrides, checkArt, checkAirBodies, checkGroundBodies, checkFoeSpots, checkHearts, checkClosers } from './custom-apply.mjs';
 
 const CHECK = process.argv.includes('--check'); // validate only: do not write the module
+// --strict promotes quality warnings (unsealed gates, boxed foes, over-cap health,
+// deep-door pockets…) to errors: used by `npm run check`'s author step and the merge
+// tool's validation copy. Everywhere else (editor saves, live checks, server-start
+// work reload) warnings print and the build proceeds — a design-quality rule must
+// never refuse a save or make editors open on shipped data instead of the person's
+// work (LEAD-2). Hard rules (the game cannot be built or played correctly without
+// them) stay errors in every mode.
+const STRICT = process.argv.includes('--strict');
 // Unknown flags are a usage error before anything is built or written — a
 // typo beside --check used to run the check (or, without it, write the maps)
 // and exit 0 (D6-3). Positional room names are validated below.
 for (const a of process.argv.slice(2)) {
-  if (a === '--check' || !a.startsWith('-')) continue;
-  console.error(`author-works: unknown option "${a}" (usage: author-works [--check] [room ...])`);
+  if (a === '--check' || a === '--strict' || !a.startsWith('-')) continue;
+  console.error(`author-works: unknown option "${a}" (usage: author-works [--check] [--strict] [room ...])`);
   process.exit(2);
 }
 
@@ -117,6 +125,7 @@ const TABLE = {};
 // stayed solid in the game).
 const ROCKY = SOLID_TILE_SET;
 const errors = [];
+const warnings = [];
 function wallOf(id, side, line) {
   const bx = R[id].box;
   if (side === 'R') return line - bx.ox - 1;
@@ -129,6 +138,7 @@ for (const d of doors) {
     const g = R[id], bx = g.box, wall = wallOf(id, side, d.line);
     const vert = side === 'L' || side === 'R';
     const a = d.from - (vert ? bx.oy : bx.ox), b = d.to - (vert ? bx.oy : bx.ox);
+    const rowsInfo = [];
     for (let k = a; k <= b; k++) {
       const c = vert ? wall : k, r = vert ? k : wall;
       g.set(c, r, d.shutter ? 'H' : '.');
@@ -143,9 +153,19 @@ for (const d of doors) {
       // The bottom lane of a side door is the walking surface (the editor's checkDoor exempts
       // it too): the floor row under the whole room is not tunnel rock, or no floor-level
       // door — not even the default placement — could ever pass.
-      if (d.deep && depth > 6 && !(vert && k === b)) errors.push(`${id}: rock behind door ${side}->${other} at ${ic},${ir} is ${depth} tiles thick; a door tunnels through at most 6`);
+      if (d.deep) rowsInfo.push({ k, depth, ic, ir });
       if (d.deep) for (let s = 1; s <= Math.min(depth, 6); s++) g.set(c + dc * s, r + dr * s, '.');
-      if (!d.deep && ROCKY.has(g.at(ic, ir))) errors.push(`${id}: rock behind door ${side}->${other} at ${ic},${ir}`);
+      // Reinforced rock and shutters break or open in the game, so they only warn (LEAD-2).
+      if (!d.deep && ROCKY.has(g.at(ic, ir))) ('YH'.includes(g.at(ic, ir)) ? warnings : errors).push(`${id}: rock behind door ${side}->${other} at ${ic},${ir}`);
+    }
+    // Depth over 6 on some rows only pockets those rows when another row tunnels
+    // through (a warning); when no row gets through, the door leads into rock with
+    // no passage — the room cannot be played through it (hard error).
+    if (d.deep) {
+      const cand = rowsInfo.filter(x => !(vert && x.k === b));
+      const through = (cand.length ? cand : rowsInfo).some(x => x.depth <= 6);
+      for (const x of rowsInfo) if (x.depth > 6 && !(vert && x.k === b))
+        (through ? warnings : errors).push(`${id}: rock behind door ${side}->${other} at ${x.ic},${x.ir} is ${x.depth} tiles thick; a door tunnels through at most 6`);
     }
     (TABLE[id] || (TABLE[id] = [])).push({ to: other, side, wall, a, b, shutter: d.shutter, deep: d.deep });
   }
@@ -185,14 +205,16 @@ for (const [id, list] of Object.entries(AUTHORED)) for (const [c, r, ch] of list
 // Secrets: the Vessels' pockets and cracked closets (tools/works/secrets.mjs).
 stampVessels(R, errors);
 // Shipped rooms repainted in the room editor replace the generated grid (doors carved again).
-applyOverrides(R, TABLE, errors);
-checkArt(R, errors);
+applyOverrides(R, TABLE, errors, warnings);
+checkArt(R, errors, warnings);
 // Aerial foes with big bodies (the Veil Saint) must have their whole body in open air.
 checkAirBodies(R, errors);
 // Grounded foes with big bodies (the Bell Hound) need open air above their floor and a floor to stand on.
 checkGroundBodies(R, errors);
 // Grounded foes in rooms of your own must not be boxed into solid rock (painted into a floor row).
-checkFoeSpots(R, errors);
+checkFoeSpots(R, errors, warnings);
+checkHearts(R, TABLE, warnings);
+checkClosers(R, TABLE, warnings);
 // Every non-rock tile on a cell rectangle's outer ring (not shared with another of the room's own
 // cells) must be part of a door: no accidental openings into rock or another room. Hazards seal the
 // edge like rock: slag and spikes fail the player on touch (back to the last foothold), and beyond
@@ -227,6 +249,11 @@ for (const [id, g] of Object.entries(R)) {
     if (!inside && L[r][c] !== '#') { errors.push(`${id}: non-rock outside its cells at ${c},${r}`); r = g.h; break; }
   }
 }
+// Quality warnings always print (stdout `warning:` lines — the dev server parses
+// them into the save/boot/live-check warnings the editors show); under --strict
+// they become errors instead (npm run check's author step, the merge tool).
+if (!STRICT) for (const w of warnings) console.log(`warning: ${w}`);
+if (STRICT) errors.push(...warnings);
 if (errors.length) { console.error(errors.slice(0, 60).join('\n')); console.error(`${errors.length} errors`); process.exit(1); }
 const DOORS = doors.map(d => [d.a, d.b]);
 
@@ -242,7 +269,7 @@ out.push(`export const DOOR_TABLE = ${JSON.stringify(TABLE)};`);
 out.push(`export const DOOR_GEOM = ${JSON.stringify(doors.map(d => ({ a: d.a, b: d.b, orient: d.orient, line: d.line, from: d.from, to: d.to, shutter: d.shutter })))};`, '');
 // A positional that is not a room was silently skipped after writing (D6-3): name it first.
 for (const id of process.argv.slice(2)) {
-  if (id === '--check') continue;
+  if (id === '--check' || id === '--strict') continue;
   if (!R[id]) { console.error(`author-works: unknown room "${id}" (usage: author-works [--check] [room ...])`); process.exit(2); }
 }
 if (CHECK) { console.log(`check ok: ${Object.keys(R).length} rooms, ${DOORS.length} doors`); process.exit(0); }

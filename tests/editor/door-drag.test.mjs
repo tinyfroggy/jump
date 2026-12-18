@@ -132,7 +132,7 @@ test('door-drag: every refusal names the spot and the fix (V3-coverage-3)', () =
   // cell: says which screen was asked for and how many the wall has
   r = checkDoor({ cell: 5, off: 5, size: 4 }, w, { inward: [air] });
   assert.equal(r.code, 'cell');
-  assert.match(say(r), /screen 6.*2 screens.*rooms touch|touch/);
+  assert.match(say(r), /Screen 6 has no shared wall for a door \(the rooms touch along 2 screens\)/, 'the cell refusal names the screen asked for and how many the wall has');
   // off (too close to the near edge / past the far edge): names the edge, screen and move needed
   r = checkDoor({ cell: 1, off: 0, size: 4 }, w, { inward: [air] });
   assert.equal(r.code, 'off');
@@ -143,7 +143,7 @@ test('door-drag: every refusal names the spot and the fix (V3-coverage-3)', () =
   // overlap: says another door is there and how to free the spot
   r = checkDoor({ cell: 0, off: 5, size: 4 }, w, { others: [{ cell: 0, off: 8, size: 4 }], inward: [air] });
   assert.equal(r.code, 'overlap');
-  assert.match(say(r), /Another door is already there.*drag that door|pick a clear/);
+  assert.match(say(r), /Another door is already there, overlapping this spot — drag that door aside/, 'the overlap refusal names the spot and the fix');
   // edge: no room behind the opening, and the remedy
   r = checkDoor({ cell: 0, off: 5, size: 3 }, w, { inward: [() => undefined] });
   assert.equal(r.code, 'edge');

@@ -4,27 +4,51 @@
 // handler, and the click vanished (button-existence unit tests in studio.test.mjs cannot see
 // that race).
 //
-// Browser tests do not run in the plain suite (no server, no Chromium there): this file skips
-// unless both are provided. Run it with, e.g.:
-//   PORT=8317 node tools/serve.mjs &
-//   PLAYWRIGHT_CORE=/path/to/node_modules/playwright-core JUMP_URL=http://127.0.0.1:8317/ \
-//     node --test tests/editor/studio-press.browser.test.mjs
+// Browser tests run wherever a browser exists: with PLAYWRIGHT_CORE set this file
+// starts its own dev server (or uses JUMP_URL when one is already running) and
+// launches Chromium itself — no manual server needed. Without PLAYWRIGHT_CORE there
+// is no browser to run against, and the tests say so as a skip (the plain suite on a
+// machine with no browser still gates the wiring itself through the non-browser
+// studio tests in tests/editor/studio.test.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { startServe } from '../support/serve-kit.mjs';
 
-const url = process.env.JUMP_URL;
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+// Finite, load-tolerant limit for the browser navigation (the dev-server readiness
+// scanner pins this shape in every serve-kit test).
+const HTTP_TIMEOUT_MS = 30000;
 const pw = process.env.PLAYWRIGHT_CORE;
-const run = !!url && !!pw;
+const run = !!pw;
 
 async function freshHome(t) {
   const { join } = await import('node:path');
   const { chromium } = await import(pw.startsWith('/') ? join(pw, 'index.mjs') : pw);
+  let url = process.env.JUMP_URL;
+  if (!url) {
+    // The dev server in a throwaway copy: clicking through the real editor saves
+    // (a new enemy, a new room), and those saves must land in the copy, never in
+    // this tree's own js/works/custom-data.js.
+    const { cpSync, mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const dir = mkdtempSync(join(tmpdir(), 'jump-studio-press-'));
+    for (const d of ['js', 'editor', 'tools']) cpSync(join(ROOT, d), join(dir, d), { recursive: true });
+    cpSync(join(ROOT, 'index.html'), join(dir, 'index.html'));
+    const started = await startServe({ cwd: dir });
+    assert.ok(started.up, `dev server starts for the browser test${started.log && started.log() ? `: ${started.log().slice(0, 300)}` : ''}`);
+    t.after(() => { started.srv.kill(); rmSync(dir, { recursive: true, force: true }); });
+    url = `http://127.0.0.1:${started.port}/`;
+  }
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome-stable', args: ['--no-sandbox'] });
   t.after(() => browser.close());
   const ctx = await browser.newContext();
   t.after(() => ctx.close());
   const page = await ctx.newPage();
-  await page.goto(`${url.replace(/\/$/, '')}/editor/`, { waitUntil: 'domcontentloaded' });
+  await Promise.race([
+    page.goto(`${url.replace(/\/$/, '')}/editor/`, { waitUntil: 'domcontentloaded' }),
+    new Promise((_, rej) => globalThis.setTimeout(() => rej(new Error(`editor page load exceeded ${HTTP_TIMEOUT_MS} ms`)), HTTP_TIMEOUT_MS)),
+  ]);
   await page.waitForFunction(() => [...document.querySelectorAll('iframe')].some(f => f.src.includes('/editor/home')));
   return page;
 }
@@ -53,7 +77,7 @@ async function visibleFrameState(page, selector) {
   }, selector);
 }
 
-test('BEG-1: Home "Make a level" opens the new-room dialog on a fresh frame', { skip: !run && 'needs JUMP_URL + PLAYWRIGHT_CORE (see header)' }, async t => {
+test('BEG-1: Home "Make a level" opens the new-room dialog on a fresh frame', { skip: !run && 'needs PLAYWRIGHT_CORE pointing at a playwright-core install (no browser available here; the test starts its own dev server when JUMP_URL is unset)' }, async t => {
   const page = await freshHome(t);
   assert.equal(await clickHomeCard(page, 'Make a level'), true, 'the Make a level card is there');
   await page.waitForTimeout(5000);
@@ -61,7 +85,7 @@ test('BEG-1: Home "Make a level" opens the new-room dialog on a fresh frame', { 
   assert.deepEqual(dlg.open, true, `the new-room dialog opened (hash ${await page.evaluate(() => location.hash)}, dlg=${JSON.stringify(dlg)})`);
 });
 
-test('BEG-1: Home "New enemy" starts a new enemy on a fresh frame', { skip: !run && 'needs JUMP_URL + PLAYWRIGHT_CORE (see header)' }, async t => {
+test('BEG-1: Home "New enemy" starts a new enemy on a fresh frame', { skip: !run && 'needs PLAYWRIGHT_CORE pointing at a playwright-core install (no browser available here; the test starts its own dev server when JUMP_URL is unset)' }, async t => {
   const page = await freshHome(t);
   assert.equal(await clickHomeCard(page, 'New enemy'), true, 'the New enemy card is there');
   await page.waitForTimeout(5000);

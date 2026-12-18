@@ -12,19 +12,37 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { RECTS, CW, CH } from '../../js/works/world/layout.js';
+import { MAPS } from '../../js/works/room-maps.js';
 import { customRoomIds } from '../../js/works/custom/custom.js';
-import { validateShareData } from '../../editor/shared/share.js';
+import { validateShareData, shareProblems, shareRefusal, unsealedGateErrors } from '../../editor/shared/share.js';
 import { unknownRoomFields } from '../../editor/shared/room-refs.js';
-import { bossGatesSealed, levelChecklist } from '../../editor/rooms/level-checklist.js';
+import { bossGatesSealed, levelChecklist, hasPocket } from '../../editor/rooms/level-checklist.js';
 import { auditRoom } from '../../tools/works/door-audit.mjs';
+import { startServe } from '../support/serve-kit.mjs';
+import { legacyWork, LEGACY_WARNINGS } from '../support/legacy-work.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const EMPTY = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
 const REAL_ID = /^[ABC][0-9]{1,2}$/;
+const HTTP_TIMEOUT_MS = 60000;
+
+// A fetch-shaped loopback request with a finite limit (R-ART-10).
+const http = (port, path, { method = 'GET', headers = {}, body } = {}) => new Promise((res, rej) => {
+  const q = request({ host: '127.0.0.1', port, path, method, headers }, r => {
+    let text = '';
+    r.setEncoding('utf8');
+    r.on('data', d => { text += d; });
+    r.on('end', () => res({ status: r.statusCode, ok: r.statusCode < 300, text: async () => text, json: async () => JSON.parse(text) }));
+  });
+  q.setTimeout(HTTP_TIMEOUT_MS, () => q.destroy(new Error(`request timed out: ${path}`)));
+  q.on('error', rej);
+  q.end(body);
+});
 const shippedIds = () => Object.keys(RECTS).filter(id => REAL_ID.test(id) && !customRoomIds().includes(id));
 
 // A bordered room of w x h cells (rock shell, two-row floor) with the given tiles.
@@ -129,11 +147,13 @@ test('share-ready: a beginner world (separate map + main-map room) passes author
       },
       [sepTall]: {
         name: 'Tall Tower', rects: [[2, 2, 1, 3]], world: W,
-        map: roomMap(CW, 3 * CH, [
-          ...Array.from({ length: 13 }, (_, i) => ({ c: 2 + i, r: 44, ch: '=' })),
-          ...Array.from({ length: 13 }, (_, i) => ({ c: 15 + i, r: 38, ch: '=' })),
-          ...Array.from({ length: 13 }, (_, i) => ({ c: 2 + i, r: 32, ch: '=' })),
-        ]),
+        // Platforms every 3 rows, alternating sides: climbable back to the top door
+        // with jumps alone (the v2 beginner's 8-row gaps were a pocket — see the
+        // way-back asserts below).
+        map: roomMap(CW, 3 * CH, Array.from({ length: 15 }, (_, k) => {
+          const r = 5 + 3 * k, c0 = k % 2 ? 15 : 2;
+          return Array.from({ length: 13 }, (_, i) => ({ c: c0 + i, r, ch: '=' }));
+        }).flat()),
         params: {},
       },
       [sepBoss]: {
@@ -186,7 +206,24 @@ test('share-ready: a beginner world (separate map + main-map room) passes author
   assert.equal(bossGatesSealed(unsealed), false, 'a lone gate tile is not sealed');
   const bossStep = levelChecklist({ map: unsealed, boss: 'clerk' }).find(s => s.id === 'boss-gates');
   assert.equal(bossStep.done, false, 'the checklist does not tick an unsealed gate');
-  assert.match(bossStep.hint, /rock directly above and below/, 'the hint says how to seal it');
+  assert.match(bossStep.hint, /does not seal yet — paint rock directly past both ends/, 'the hint says the gate does not seal yet and how to seal it');
+
+  // The way-back warning: the tall room's steps climb back to its door; the same
+  // tower with the steps removed is a pocket the checklist flags plainly.
+  assert.equal(hasPocket(data.rooms[sepTall].map, [[13, 0], [14, 0], [15, 0], [16, 0]]), false, 'the tall room climbs back to its top door');
+  const pitMap = roomMap(CW, 3 * CH, [
+    ...Array.from({ length: 6 }, (_, i) => ({ c: 1 + i, r: 5, ch: '=' })),
+    { c: 0, r: 5, ch: '.' },
+  ]);
+  // A door opening in the left wall at the ledge, then a long fall to the floor.
+  const pitRows = pitMap.map(l => l.split(''));
+  for (const r of [2, 3, 4, 5]) pitRows[r][0] = '.';
+  assert.equal(hasPocket(pitRows.map(l => l.join(''))), true, 'a deep fall with no climb back is a pocket');
+  const wayBack = levelChecklist({ map: pitRows.map(l => l.join('')), doors: 1 }).find(s => s.id === 'way-back');
+  assert.equal(wayBack.done, false, 'the checklist does not tick a pocket');
+  assert.equal(wayBack.warn, true, 'a pocket is a warning, not a quiet to-do');
+  assert.match(wayBack.label, /^Warning: a pit may have no way back/);
+  assert.match(levelChecklist({ map: pitRows.map(l => l.join('')) }).find(s => s.id === 'door').hint, /unreachable/, 'a doorless room says plainly it is unreachable');
 
   const fixture = sandbox(data);
   try {
@@ -217,9 +254,16 @@ test('share-ready: a beginner world (separate map + main-map room) passes author
       }
     } finally { emptySandbox.done(); }
 
-    // The boss gate seals under the door audit (asked directly: this room is on a
-    // separate map, so the shipped-world audit does not gate it, but the audit itself
-    // still judges it sound), and the checklist agrees on the generated map.
+    // The maps derived from this world: every shipped room is in the main map, the
+    // annex is too (a sound main-map room belongs there — V4-tests-1), and the
+    // beginner rooms are in their own map.
+    const { WORLDS: fixtureWorlds } = await import(`${pathToFileURL(join(fixture.dir, 'js/works/rooms.js')).href}?t=${Math.random()}`);
+    for (const id of shipped) assert.ok(fixtureWorlds.main.rooms.includes(id), `${id}: shipped room in the main map`);
+    assert.ok(fixtureWorlds.main.rooms.includes(mainRoom), 'the main-map annex is in the main map');
+    for (const id of [sepStart, sepWide, sepTall, sepBoss, sepCopy]) assert.ok(fixtureWorlds[W].rooms.includes(id), `${id}: in the beginner map`);
+
+    // The boss gate seals under the door audit (the audit gates every map now), and
+    // the checklist agrees on the generated map.
     const audit = auditRoom(sepBoss, MAPS[sepBoss], DOOR_TABLE[sepBoss] || []);
     assert.ok(audit, 'the boss room has a closable door to audit');
     assert.deepEqual(audit.issues, [], `sealed gate, no bypass: ${JSON.stringify(audit.issues)}`);
@@ -237,4 +281,233 @@ test('share-ready: a beginner world (separate map + main-map room) passes author
     }
     assert.match(planText, /A3:/, 'the shipped plan is still planned');
   } finally { fixture.done(); }
+});
+
+test('share-ready wave 3: an unsealed gate saves freely (work in progress) but sharing refuses it in plain words', () => {
+  // Saving/loading is never refused for a design-quality rule: a lone G tile (the v2
+  // beginner's boss-room gate) passes the author gate every editor save runs, and a
+  // legacy work file containing it boots fine. Sharing is the gate: share validation
+  // (browser import + the merge tool) refuses it with the fix named, and the door
+  // audit in `npm run check` gates every map.
+  const [roomId] = freshIds(1);
+  const bad = {
+    ...EMPTY,
+    rooms: {
+      [roomId]: {
+        name: 'Gate Room', rects: [[30, 30, 1, 1]],
+        map: roomMap(CW, CH, [{ c: 5, r: 14, ch: 'G' }, { c: 6, r: 4, ch: 'K' }]),
+        params: {},
+      },
+    },
+  };
+  const s = sandbox(bad);
+  try {
+    const built = s.exec(['tools/works/author-works.mjs']);
+    assert.ok(built.ok, `author builds (saves) a work-in-progress unsealed gate:\n${built.out}`);
+    assert.match(built.out, /warning: .*does not seal/, 'the build warns in plain words while succeeding');
+    const strict = s.exec(['tools/works/author-works.mjs', '--check', '--strict']);
+    assert.equal(strict.ok, false, 'strict mode (check/share/merge) refuses the same gate');
+    assert.match(strict.out, /does not seal/, 'strict refusal names the fix');
+  } finally { s.done(); }
+  const errs = validateShareData(bad, { shippedRooms: shippedIds(), knownRooms: [...shippedIds(), roomId] });
+  assert.ok(errs.some(e => e.includes(`Room ${roomId}: a boss gate at 5,14 does not seal`)), `share validation refuses it plainly: ${errs.join(' | ')}`);
+  assert.ok(errs.some(e => /paint rock directly past both ends of the gate/.test(e)), 'the refusal says how to seal it');
+  // The merge tool (the non-browser sharing path) refuses the same file, writing nothing.
+  const dir = mkdtempSync(join(tmpdir(), 'jump-gate-merge-'));
+  try {
+    const file = join(dir, 'gate-work.json');
+    writeFileSync(file, JSON.stringify(bad));
+    const before = readFileSync(join(ROOT, 'js/works/custom-data.js'), 'utf8');
+    const r = spawnSync(process.execPath, ['tools/works/merge-editor-data.mjs', file, '--dry-run'], { cwd: ROOT, encoding: 'utf8', timeout: 120000 });
+    assert.notEqual(r.status, 0, `merge refuses an unsealed gate:\n${r.stdout}${r.stderr}`);
+    assert.match(`${r.stdout}${r.stderr}`, /does not seal/, 'the merge refusal names the gate');
+    assert.equal(readFileSync(join(ROOT, 'js/works/custom-data.js'), 'utf8'), before, 'nothing was written');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// LEAD-2 legacy compatibility: a work file the game accepted before the editor's quality rules
+// existed (tests/support/legacy-work.mjs, checked against origin/main's author) still loads at
+// server start with every entry intact. The problems print as warnings, never "does not fit".
+// The same data saves in the editors, and is refused for sharing and by the strict author.
+test('share-ready LEAD-2: legacy work with every quality issue boots intact, saves with warnings, is not shared', async () => {
+  const dataText = readFileSync(join(ROOT, 'js/works/custom-data.js'), 'utf8');
+  const base = JSON.parse(dataText.slice(dataText.indexOf('{', dataText.indexOf('export default')), dataText.lastIndexOf('}') + 1));
+  const { MAPS } = await import('../../js/works/room-maps.js');
+  const [gateId, boxId] = freshIds(2);
+  const legacy = legacyWork(base, MAPS, [gateId, boxId]);
+
+  const dir = mkdtempSync(join(tmpdir(), 'jump-legacy-boot-'));
+  const work = mkdtempSync(join(tmpdir(), 'jump-legacy-work-'));
+  let srv = null;
+  try {
+    for (const d of ['js', 'editor', 'tools']) cpSync(join(ROOT, d), join(dir, d), { recursive: true });
+    cpSync(join(ROOT, 'index.html'), join(dir, 'index.html'));
+    writeFileSync(join(work, 'my-work.json'), JSON.stringify(legacy));
+    const started = await startServe({ cwd: dir, env: { JUMP_WORK: work } });
+    srv = started.srv;
+    assert.ok(started.up, `server starts${started.log && started.log() ? `: ${started.log().slice(0, 300)}` : ''}`);
+    const bootLog = started.log({ lines: 500 }) || '';
+    assert.match(bootLog, /Your editor work is back in/, `legacy work loads at boot: ${bootLog}`);
+    assert.doesNotMatch(bootLog, /does not fit/, 'no does-not-fit rejection for quality issues');
+    for (const want of LEGACY_WARNINGS) assert.match(bootLog, want, `boot prints the warning: ${want}`);
+    const served = await (await http(started.port, '/js/works/custom-data.js')).text();
+    const kept = JSON.parse(served.slice(served.indexOf('{', served.indexOf('export default')), served.lastIndexOf('}') + 1));
+    for (const [section, value] of Object.entries(legacy)) assert.deepEqual(kept[section], value, `${section}: nothing dropped or changed`);
+    const servedMaps = await (await http(started.port, '/js/works/room-maps.js')).text();
+    assert.ok(servedMaps.includes(gateId) && servedMaps.includes(boxId), 'both legacy rooms are built into the served maps');
+
+    // Saving it from an editor succeeds, with the warnings in the answer.
+    const post = body => http(started.port, '/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const saved = await (await post({ data: kept, check: false })).json();
+    assert.equal(saved.saved, true, `the save is accepted: ${(saved.errors || []).join(' | ')}`);
+    for (const want of LEGACY_WARNINGS) assert.ok(saved.warnings.some(w => want.test(w)), `the save answer carries: ${want}`);
+
+    // Sharing it is refused in the author's words, every rule, not only gates and boxed foes.
+    const fetcher = (path, init) => http(started.port, path, init);
+    const problems = await shareProblems(kept, { fetcher });
+    for (const want of LEGACY_WARNINGS) assert.ok(problems.some(w => want.test(w)), `sharing is refused for: ${want}`);
+    assert.match(shareRefusal(problems), /^Cannot share yet: .+\. \(and \d+ more: see Checks in the Room editor\) Fix that, then share again\.$/);
+  } finally {
+    if (srv) srv.kill();
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(work, { recursive: true, force: true });
+  }
+  // `npm run check`'s author step and the merge tool refuse the same file.
+  const s = sandbox(legacy);
+  try {
+    const strict = s.exec(['tools/works/author-works.mjs', '--check', '--strict']);
+    assert.equal(strict.ok, false, 'strict mode refuses it');
+    for (const want of LEGACY_WARNINGS) assert.match(strict.out, want, `strict names: ${want}`);
+  } finally { s.done(); }
+});
+
+test('share-ready LEAD-2: without the dev server, sharing still refuses gates and boxed foes', async () => {
+  const [roomId] = freshIds(1);
+  const data = { ...EMPTY, rooms: { [roomId]: { name: 'Gate Room', rects: [[30, 30, 1, 1]], map: roomMap(CW, CH, [{ c: 5, r: 14, ch: 'G' }]), params: {} } } };
+  const down = async () => { throw new TypeError('fetch failed'); };
+  const problems = await shareProblems(data, { fetcher: down });
+  assert.equal(problems.length, 1, `one lone gate is one problem: ${problems.join(' | ')}`);
+  assert.match(problems[0], /does not seal/);
+  assert.deepEqual(await shareProblems(EMPTY, { fetcher: down }), [], 'nothing to refuse');
+});
+
+// A fight plan the game cannot run as written falls back to the boss's own behaviour: a warning
+// in the editor, refused by the strict author.
+test('share-ready LEAD-2: a broken boss fight plan warns in the editor and is refused when strict', () => {
+  const s = sandbox({ ...EMPTY, sprites: { cogling2: coglingSprite() }, foes: { 3: { name: 'Bad Boss', base: 'charger', hp: 20, sprite: 'cogling2', boss: true, fight: { phases: [{ from: 0.5, moves: [{ move: 'bogus' }] }] } } } });
+  try {
+    const built = s.exec(['tools/works/author-works.mjs', '--check']);
+    assert.ok(built.ok, built.out);
+    assert.match(built.out, /warning: enemy 3: boss fight/);
+    const strict = s.exec(['tools/works/author-works.mjs', '--check', '--strict']);
+    assert.equal(strict.ok, false);
+    assert.match(strict.out, /enemy 3: boss fight/);
+  } finally { s.done(); }
+});
+
+// The task a beginner meets: one Boss gate tile painted by itself. It saves with a warning;
+// rock directly past two opposite ends (above and below, or left and right) clears it in the
+// editor's checklist, the author, sharing and the door audit alike.
+test('share-ready: a single boss gate tile warns until rock closes it on both ends, either way', () => {
+  const [roomId] = freshIds(1);
+  const at = { c: 8, r: 8 };
+  const around = sides => [{ ...at, ch: 'G' }, ...sides.map(([dc, dr]) => ({ c: at.c + dc, r: at.r + dr, ch: '#' }))];
+  const up = [0, -1], down = [0, 1], left = [-1, 0], right = [1, 0];
+  const cases = [['open', [], false], ['rock above only', [up], false], ['rock left only', [left], false], ['above and left', [up, left], false],
+    ['above and below', [up, down], true], ['left and right', [left, right], true], ['all round', [up, down, left, right], true]];
+  for (const [what, sides, sealed] of cases) {
+    const map = roomMap(CW, CH, around(sides));
+    const data = { ...EMPTY, rooms: { [roomId]: { name: 'Gate', rects: [[30, 30, 1, 1]], map, params: {} } } };
+    assert.equal(bossGatesSealed(map), sealed, `${what}: checklist`);
+    assert.equal(unsealedGateErrors(data).length, sealed ? 0 : 1, `${what}: share rule`);
+    const audit = auditRoom(roomId, map, []);
+    assert.equal(audit.issues.length, sealed ? 0 : 1, `${what}: door audit ${JSON.stringify(audit.issues)}`);
+    const s = sandbox(data);
+    try {
+      const built = s.exec(['tools/works/author-works.mjs', '--check']);
+      assert.ok(built.ok, `${what}: saves:\n${built.out}`);
+      assert.equal((built.out.match(/does not seal/g) || []).length, sealed ? 0 : 1, `${what}: author warning\n${built.out}`);
+    } finally { s.done(); }
+  }
+});
+
+// A heart piece a person painted may lie in the open, but not sealed where nobody can ever
+// pick it up, and a repainted shipped room keeps its own hidden one. Both only warn while
+// editing; the strict author (npm run check, the merge tool) refuses them.
+test('share-ready: a sealed heart piece, or a shipped hidden one painted away, warns and is refused when strict', () => {
+  const [roomId] = freshIds(1);
+  const open = [{ c: 8, r: CH - 3, ch: 'o' }, { c: 3, r: CH - 3, ch: 'P' }];
+  const box = [...open, { c: 7, r: CH - 3, ch: '#' }, { c: 9, r: CH - 3, ch: '#' }, { c: 7, r: CH - 4, ch: '#' }, { c: 8, r: CH - 4, ch: '#' }, { c: 9, r: CH - 4, ch: '#' }];
+  const repainted = MAPS.A8.map(row => String(row).replace(/[0-9]/g, '.').replaceAll('o', '.'));
+  // A map of its own: its start room is where the player wakes.
+  const own = map => ({ rooms: { [roomId]: { name: 'Hearts', rects: [[1, 1, 1, 1]], world: 'hearts', worldName: 'Hearts', start: true, map, params: {} } } });
+  const cases = [
+    ['a sealed heart piece', own(roomMap(CW, CH, box)), new RegExp(`${roomId}: the heart piece at 8,${CH - 3} is sealed in stone`)],
+    ['an open heart piece', own(roomMap(CW, CH, open)), null],
+    ['a hidden heart painted away', { overrides: { A8: { map: repainted } } }, /A8: this room's hidden heart piece is gone or uncovered/],
+  ];
+  for (const [what, part, warning] of cases) {
+    const s = sandbox({ ...EMPTY, ...part });
+    try {
+      const built = s.exec(['tools/works/author-works.mjs', '--check']);
+      assert.ok(built.ok, `${what}: ${built.out}`);
+      const strict = s.exec(['tools/works/author-works.mjs', '--check', '--strict']);
+      if (!warning) { assert.doesNotMatch(built.out, /heart piece/, what); assert.ok(strict.ok, `${what}: ${strict.out}`); continue; }
+      assert.match(built.out, warning, what);
+      assert.equal(strict.ok, false, what);
+      assert.match(strict.out, warning, what);
+    } finally { s.done(); }
+  }
+});
+
+// A data/maps pair whose generation stamps disagree is "repaired" at every start, which
+// rewrites both files: a contributor who only opened the editors then has changes to send.
+test('share-ready: starting the editors on the committed data and maps changes neither file', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-pair-boot-'));
+  let srv = null;
+  try {
+    for (const d of ['js', 'editor', 'tools']) cpSync(join(ROOT, d), join(dir, d), { recursive: true });
+    cpSync(join(ROOT, 'index.html'), join(dir, 'index.html'));
+    const files = ['js/works/custom-data.js', 'js/works/room-maps.js'];
+    const read = () => files.map(f => readFileSync(join(dir, f), 'utf8'));
+    const before = read();
+    const started = await startServe({ cwd: dir, env: { JUMP_WORK: '' } });
+    srv = started.srv;
+    assert.ok(started.up, 'server starts');
+    assert.deepEqual(read(), before, 'the server left both files as committed');
+  } finally {
+    if (srv) srv.kill();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// npm run check audits every closable door, so the editors must say what that audit would:
+// otherwise a gate the editor accepted is refused later, with nothing on screen to fix.
+test('share-ready: what the door audit refuses in an editor room, the editor warns about first', async () => {
+  const [startId, bossId] = freshIds(2);
+  const wall = (c, r0, r1, ch = '#') => Array.from({ length: r1 - r0 + 1 }, (_, i) => ({ c, r: r0 + i, ch }));
+  // The boss room's door is on its left wall; its floor is one step above the doorway's.
+  const world = bossTiles => ({ ...EMPTY, doors: [[startId, bossId, {}]], rooms: {
+    [startId]: { name: 'Start', rects: [[1, 1, 1, 1]], world: 'gates', worldName: 'Gates', start: true, map: roomMap(CW, CH, [{ c: 8, r: CH - 3, ch: 'P' }]), params: {} },
+    [bossId]: { name: 'Boss', rects: [[2, 1, 1, 1]], world: 'gates', map: roomMap(CW, CH, bossTiles), params: {} },
+  } });
+  const fullGate = [...wall(8, 1, 11), ...wall(8, 12, 14, 'G')];
+  const cases = [
+    ['a full-height gate past the doorway', fullGate, null],
+    ['a short gate you can walk around', [...wall(8, 12, 12), ...wall(8, 13, 14, 'G')], /does not close off the door/],
+    ['rock right behind the gate', [...fullGate, ...wall(9, 1, 14)], /stays blocked even with its gate open/],
+  ];
+  for (const [what, tiles, warning] of cases) {
+    const s = sandbox(world(tiles));
+    try {
+      const built = s.exec(['tools/works/author-works.mjs']);
+      assert.ok(built.ok, `${what}: ${built.out}`);
+      const { MAPS: maps, DOOR_TABLE } = await s.maps();
+      const audit = auditRoom(bossId, maps[bossId], DOOR_TABLE[bossId]);
+      const strict = s.exec(['tools/works/author-works.mjs', '--check', '--strict']);
+      assert.equal(audit.issues.length === 0, !warning, `${what}: door audit ${JSON.stringify(audit.issues)}`);
+      assert.equal(strict.ok, !warning, `${what}: strict author ${strict.out}`);
+      if (warning) assert.match(built.out, warning, what);
+    } finally { s.done(); }
+  }
 });

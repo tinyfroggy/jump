@@ -261,6 +261,8 @@ dialog.rooms-dlg { width: min(940px, 94vw); }
 .lg-step:hover { background: var(--panel2); border-color: var(--line); }
 .lg-step.next { border-color: var(--gold); background: var(--sel); }
 .lg-box { flex: none; width: 16px; height: 16px; border: 1.5px solid var(--line2); border-radius: 4px; display: grid; place-items: center; font-size: 11px; line-height: 1; margin-top: 1px; }
+.lg-step.warn { border-color: var(--gold); }
+.lg-step.warn .lg-box { border-color: var(--gold); color: var(--gold); font-weight: 700; }
 .lg-step.done .lg-box { background: var(--green); border-color: var(--green); color: #0c0b14; font-weight: 700; }
 .lg-step.done .lg-text { color: var(--dim); text-decoration: line-through; text-decoration-color: #ffffff30; }
 .lg-text { display: flex; flex-direction: column; line-height: 1.3; }

@@ -81,16 +81,25 @@ async function shippedMaps() {
 }
 const shippedIds = () => Object.keys(RECTS).filter(id => /^[ABC][0-9]{1,2}$/.test(id) && !Object.hasOwn(CUSTOM.rooms || {}, id));
 
-test('editors: with empty data the author tool reproduces the shipped room maps byte for byte', async () => {
-  const shipped = await shippedMaps();
-  const s = sandbox(EMPTY);
+test('editors: the author tool reproduces the live room maps byte for byte from the live editor data', async () => {
+  // The consistency every committed copy must keep (V4-tests-3): room-maps.js is
+  // exactly what the author tool stamps from the live custom-data.js — every room,
+  // shipped and editor-made, main map and separate maps. A hand-edited or stale
+  // generated file fails here by name of the differing room (the byte compare);
+  // a sound editor room (door into a shipped room included) passes, because the
+  // comparison is against the maps derived from this copy's own data, not against
+  // the shipped-only baseline. The dev server's generation stamp line is not part
+  // of either file's meaning and is stripped from both sides.
+  const stripStamp = t => t.replace(/\/\/ jump-generation:.*\n?/g, '');
+  const liveMaps = stripStamp(readFileSync(join(ROOT, 'js/works/room-maps.js'), 'utf8'));
+  const dataText = readFileSync(join(ROOT, 'js/works/custom-data.js'), 'utf8');
+  const liveData = JSON.parse(dataText.slice(dataText.indexOf('{', dataText.indexOf('export default')), dataText.lastIndexOf('}') + 1));
+  const s = sandbox(liveData);
   try {
     const r = s.author();
     assert.ok(r.ok, r.out);
-    assert.equal(readFileSync(join(s.dir, 'js/works/room-maps.js'), 'utf8'), shipped.text, 'empty data regenerates the shipped maps deterministically');
-    const { MAPS: generated } = await s.maps();
-    for (const id of shippedIds()) assert.deepEqual(generated[id], MAPS[id], `${id}: the shipped rooms in this copy match the generated shipped maps`);
-    assert.deepEqual(Object.keys(generated).sort(), shippedIds().sort(), 'empty data builds no room of your own');
+    assert.equal(stripStamp(readFileSync(join(s.dir, 'js/works/room-maps.js'), 'utf8')), liveMaps,
+      'live room-maps.js is byte-for-byte what the author produces from live custom-data.js (regenerate with tools/works/author-works.mjs)');
   } finally { s.done(); }
 });
 
@@ -199,21 +208,26 @@ test('editors: lava or spikes can replace a new room\'s default ground right to 
   } finally { holes.done(); }
 });
 
-test('editors: a new room placed in the wrong spot can be moved, and its doors follow', () => {
+test('editors: a new room placed in the wrong spot can be moved, and its doors follow', async () => {
+  // Fixtures read the generated shipped baseline (rects and maps), never the live
+  // ones: a copy's own editor rooms sit in the live RECTS/MAPS and must not become
+  // this fixture's neighbours (V4-tests-1).
+  const shipped = await shippedMaps();
+  const shippedRects = Object.fromEntries(Object.entries(RECTS).filter(([id]) => shippedIds().includes(id)));
   // A9 was placed left of A6 with a door to it; it belongs left of A8, one row down.
   const data = { ...EMPTY, rooms: { A9: A9([{ c: 10, r: 14, ch: 'c' }]) }, doors: [['A9', 'A6', {}]] };
   data.scenery = { A9: { items: [{ art: 'pic', layer: 'back', x: 40, y: 30 }] } };
   data.sprites = ART;
   const map = data.rooms.A9.map.slice();
   // Not onto another room, not off the map, and never a shipped room.
-  assert.deepEqual(moveRoom(data, RECTS, 'A9', 1, 10), { ok: false, why: 'That spot overlaps A1.' });
-  assert.equal(moveRoom(data, RECTS, 'A9', -1, 11).ok, false);
-  assert.match(moveRoom(data, RECTS, 'A2', 0, 20).why, /Only your new rooms/);
+  assert.deepEqual(moveRoom(data, shippedRects, 'A9', 1, 10), { ok: false, why: 'That spot overlaps A1.' });
+  assert.equal(moveRoom(data, shippedRects, 'A9', -1, 11).ok, false);
+  assert.match(moveRoom(data, shippedRects, 'A2', 0, 20).why, /Only your new rooms/);
   assert.deepEqual(data.rooms.A9.rects, [[1, 11, 1, 1]], 'a refused move changes nothing');
   // With both rooms' tiles known, the auto-door to A8 is refused: A8 has 8 tiles of rock
   // behind that wall, deeper than any door tunnel (the one door rule, RDA-5/6) — the old
   // behaviour added it anyway and the build carved a dead-end pocket.
-  const r = moveRoom(data, RECTS, 'A9', 1, 12, { gridOf: id => MAPS[id] || data.rooms[id]?.map });
+  const r = moveRoom(data, shippedRects, 'A9', 1, 12, { gridOf: id => shipped.MAPS[id] || data.rooms[id]?.map });
   assert.deepEqual(r, { ok: true, dropped: ['A6'], kept: [], added: null, addedAll: [], refused: ['A8'] });
   assert.deepEqual(data.rooms.A9.rects, [[1, 12, 1, 1]]);
   assert.deepEqual(data.doors, []);
@@ -225,10 +239,10 @@ test('editors: a new room placed in the wrong spot can be moved, and its doors f
 
   // A door that stays but lands on another wall starts again at the default place; its size is kept.
   const two = { ...EMPTY, rooms: { A9: { ...A9(), rects: [[0, 20, 1, 1]] }, A10: { ...A9(), rects: [[1, 20, 1, 1]] } }, doors: [['A9', 'A10', { off: 3, size: 3 }]] };
-  assert.deepEqual(moveRoom(two, RECTS, 'A9', 1, 21), { ok: true, dropped: [], kept: ['A10'], added: null, addedAll: [], refused: [] });
+  assert.deepEqual(moveRoom(two, shippedRects, 'A9', 1, 21), { ok: true, dropped: [], kept: ['A10'], added: null, addedAll: [], refused: [] });
   assert.deepEqual(two.doors, [['A9', 'A10', { size: 3 }]]);
   // Moving off by itself (no neighbour) leaves it without doors until it gets one.
-  assert.deepEqual(moveRoom(two, RECTS, 'A9', 5, 25), { ok: true, dropped: ['A10'], kept: [], added: null, addedAll: [], refused: [] });
+  assert.deepEqual(moveRoom(two, shippedRects, 'A9', 5, 25), { ok: true, dropped: ['A10'], kept: [], added: null, addedAll: [], refused: [] });
   assert.deepEqual(two.doors, []);
 });
 
@@ -257,8 +271,10 @@ test('editors: an art layer item lands where the editor shows it with the camera
 });
 
 test('editors: a repainted shipped room keeps its doors open even if painted shut', async () => {
-  const { MAPS, DOOR_TABLE } = await import('../../js/works/room-maps.js');
-  const sealed = MAPS.A1.map(l => [...l]);
+  // The fixture map is the generated shipped A1, not the live one: a live A1 may
+  // carry an editor annex door whose opening is not a door of the shipped game.
+  const { MAPS: shippedMapLib, DOOR_TABLE } = await shippedMaps();
+  const sealed = shippedMapLib.A1.map(l => [...l]);
   const d = DOOR_TABLE.A1.find(x => x.to === 'A2');
   for (let k = d.a; k <= d.b; k++) sealed[k][d.wall] = '#'; // paint the door shut
   const s = sandbox({ ...EMPTY, overrides: { A1: { map: sealed.map(l => l.join('')) } } });

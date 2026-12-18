@@ -607,7 +607,99 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
     else if (v === '') errors.push(`Redrawn game art “${k}” is broken: it needs the name of a drawing.`);
     else if (!drawingThere(v)) errors.push(`Redrawn game art “${k}” is broken: no drawing called '${v}'.`);
   }
+  errors.push(...qualityWarnings(data));
   return errors;
+}
+
+// A boss gate (G) that does not seal is a fence a player can jump over or stand on.
+// This is a sharing rule, not a save rule: work-in-progress gates save freely in the
+// editor (the checklist warns there), but a file carrying an unsealed gate is refused
+// on import/merge here with the fix named, and the door audit in `npm run check`
+// gates every map the same way. Flush rule as tools/works/door-audit.mjs: each
+// maximal G run has solid rock (or the room's edge) directly past both ends; a run
+// inside a longer perpendicular run is that run.
+export function unsealedGateErrors(data) {
+  const errors = [];
+  if (!isObj(data)) return errors;
+  const SEAL = new Set(['#', '%', 'X', 'Y', 'A', 'H']);
+  const judge = (id, rows) => {
+    if (!Array.isArray(rows) || !rows.length || rows.some(r => typeof r !== 'string')) return;
+    const H = rows.length, W = rows[0].length;
+    const at = (c, r) => (c < 0 || r < 0 || c >= W || r >= H ? '#' : rows[r][c]);
+    const unsealed = (c, r) => errors.push(`Room ${id}: a boss gate at ${c},${r} does not seal — paint rock directly past both ends of the gate so nobody can jump over it or stand on it.`);
+    for (let c = 0; c < W; c++) for (let r = 0; r < H; r++) {
+      if (rows[r][c] !== 'G' || (r > 0 && rows[r - 1][c] === 'G')) continue;
+      let r1 = r; while (r1 + 1 < H && rows[r1 + 1][c] === 'G') r1++;
+      if (r1 === r && (at(c - 1, r) === 'G' || at(c + 1, r) === 'G')) continue;
+      // A single tile is a gate in whichever direction rock closes it on both ends.
+      const lone = r1 === r && SEAL.has(at(c - 1, r)) && SEAL.has(at(c + 1, r));
+      if (!lone && (!SEAL.has(at(c, r - 1)) || !SEAL.has(at(c, r1 + 1)))) unsealed(c, r);
+    }
+    for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+      if (rows[r][c] !== 'G' || (c > 0 && rows[r][c - 1] === 'G')) continue;
+      let c1 = c; while (c1 + 1 < W && rows[r][c1 + 1] === 'G') c1++;
+      if (c1 === c) continue; // part of a vertical run, or a single tile judged above
+      if (!SEAL.has(at(c - 1, r)) || !SEAL.has(at(c1 + 1, r))) unsealed(c, r);
+    }
+  };
+  if (isObj(data.rooms)) for (const [id, room] of Object.entries(data.rooms)) if (isObj(room)) judge(id, room.map);
+  if (isObj(data.overrides)) for (const [id, room] of Object.entries(data.overrides)) if (isObj(room)) judge(id, room.map);
+  return errors;
+}
+
+// A grounded foe painted into solid rock (both neighbours solid) can never move —
+// the same grid-local quality rule the author warns about (checkFoeSpots). Grounded
+// shipped glyphs are FOE_OF minus AIR_FOES in js/works/foes/roles.js (pinned by a
+// test there); a file's own foes are grounded unless their def says air.
+const GROUNDED_SHIPPED = new Set(['c', 'p', 'q', 'w', 'b', 'd', 'y', 'x', 'R', 'B']);
+export function foeSpotErrors(data) {
+  const errors = [];
+  if (!isObj(data)) return errors;
+  const SOLID = new Set(['#', '%', 'X', 'Y', 'A', 'H', 'G']);
+  const judge = (id, rows) => {
+    if (!Array.isArray(rows) || !rows.length || rows.some(r => typeof r !== 'string')) return;
+    const H = rows.length, W = rows[0].length;
+    const solid = (c, r) => c >= 0 && r >= 0 && c < W && r < H && SOLID.has(rows[r][c]);
+    for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+      const ch = rows[r][c];
+      const grounded = GROUNDED_SHIPPED.has(ch) || (isObj(data.foes) && isObj(data.foes[ch]) && data.foes[ch].air !== true);
+      if (!grounded) continue;
+      if (solid(c - 1, r) && solid(c + 1, r))
+        errors.push(`Room ${id}: enemy '${ch}' at ${c},${r} is boxed in by solid rock on both sides (it can never move) — paint it on open air with the floor under it.`);
+    }
+  };
+  if (isObj(data.rooms)) for (const [id, room] of Object.entries(data.rooms)) if (isObj(room)) judge(id, room.map);
+  if (isObj(data.overrides)) for (const [id, room] of Object.entries(data.overrides)) if (isObj(room)) judge(id, room.map);
+  return errors;
+}
+
+// Every quality rule share validation refuses on import/export (LEAD-2): unsealed
+// boss gates and boxed-in foes. The author gate warns about the same content while
+// building; sharing is where it is refused in plain words.
+export function qualityWarnings(data) {
+  return [...unsealedGateErrors(data), ...foeSpotErrors(data)];
+}
+
+// What stops `data` being shared: everything the map author only warns about while you build
+// (gates, boxed foes, health over the limit, pictures outside their room…), in its own words.
+// The dev server runs the author over exactly this data and writes nothing (check: true);
+// without the server, the two rules above are what can be checked here.
+export async function shareProblems(data, { fetcher = globalThis.fetch } = {}) {
+  try {
+    const r = await fetcher('/__dev/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data, check: true }) });
+    if (r.status === 200 || r.status === 422) {
+      const result = await r.json();
+      const found = [...(result.ok ? [] : result.errors || []), ...(result.warnings || [])];
+      if (found.length) return found;
+    }
+  } catch { /* no dev server (or it stopped): the rules below still apply */ }
+  return qualityWarnings(data);
+}
+
+export function shareRefusal(problems) {
+  const first = String(problems[0]).replace(/\.?$/, '.');
+  const more = problems.length > 1 ? ` (and ${problems.length - 1} more: see Checks in the Room editor)` : '';
+  return `Cannot share yet: ${first}${more} Fix that, then share again.`;
 }
 
 // The Room editor's Replace takes only rooms/overrides/doors/scenery from a file (E7-6):

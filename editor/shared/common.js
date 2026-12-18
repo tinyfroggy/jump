@@ -182,7 +182,8 @@ export async function saveSections(sections, { check = false, editor = null, bas
     // PER-11: server warnings (rename history / outside-work copy trouble) must reach the
     // person, in every editor, not ride invisibly on the response. PER-7: an oversize save
     // says how big and what to do instead of a bare refusal.
-    if (Array.isArray(result.warnings) && result.warnings.length) {
+    // A check (the live one runs after every edit) shows its warnings in Checks, not as a toast.
+    if (!check && Array.isArray(result.warnings) && result.warnings.length) {
       console.warn('save warnings', result.warnings);
       if (typeof document !== 'undefined') { try { toast(result.warnings.join('\n'), 9000); } catch { /* no toast here */ } }
     }

@@ -14,9 +14,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../../support/harness.mjs';
-import { ROOMS, ROOM_ORDER, DOOR_TABLE } from '../../../js/works/rooms.js';
+import { ROOMS, DOOR_TABLE } from '../../../js/works/rooms.js';
 import { RECTS } from '../../../js/works/world/layout.js';
-import { worldOf, MAIN_WORLD } from '../../../js/works/custom/custom.js';
 
 // Synthetic rooms (ids 'Z…', never in ROOM_ORDER): a ledge by a door, then a 20-wide pit 16 rows
 // deep (ZR: no way back up for a normal player) or the same pit with a plank staircase (ZS).
@@ -64,12 +63,12 @@ test('reach: C6 exits depend on the entrance (sword: back out only; hook: all)',
 });
 
 test('(b) every entrance x gear x tier: the player can leave, and nothing reachable is a dead end', { timeout: 240000 }, () => {
-  // The softlock guarantee guards The Unending Works: shipped rooms and editor rooms
-  // added to that map (their gear progression is the shipped one). A separate map is a
-  // person's own game with its own start and gear; a pocket there is a design flaw to
-  // find in play-testing, not a reason their work cannot be shared (V2-BEG-12).
-  const mainRooms = ROOM_ORDER.filter(id => worldOf(id) === MAIN_WORLD);
-  const rows = reach.tableB(mainRooms);
+  // Every entrance of every room — shipped, main-map editor rooms and separate-map
+  // rooms alike, each judged from its own entrances (tableB enumerates them): a pocket
+  // with no way back out is a softlock wherever the room lives, so it cannot reach
+  // `npm run check` green (DEC-1 reversed in wave 2). The editor flags the same trap
+  // before sharing (the room checklist's way-back step).
+  const rows = reach.tableB();
   const fails = [];
   for (const x of rows) {
     const where = `${x.room} entered from ${x.from} (entry cell ${x.entry}), gear ${x.gear}, ${x.tier}`;
