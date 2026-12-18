@@ -109,6 +109,34 @@ test('V9-RM-1: a P room side door lands by the door scan, not by P (spans 2 and 
   }
 });
 
+// V9-COV-1: with TWO wake-spawn P tiles, the game's spawn is the LAST P in reading
+// order (parseRoom overwrites on every P) — the judge's scan-null fallback must keep
+// the same one (one shared wakeSpawn helper). Here the spike strip at the opening's
+// top row inside the door blocks every scan column (entrySpawn finds no spot), so the
+// fallback P decides: slag at the placement tile returns the hero there — to the high
+// first P he bounces across (judge's old answer), to the low last P he is stuck below
+// the span (the real crossing). Verifier trial-44 geometry (2P + # + ~) with the scan
+// nulled by the spike strip, under doors.test's devEnterRoom-with-key harness.
+test('V9-COV-1: a two-P room falls back to the LAST P, like parseRoom', () => {
+  const painted = [
+    '############',
+    '#..........#',
+    '#..........#',
+    '#..........#',
+    '#.......P..#',
+    '#.....^^^^^#',
+    '#.....P....#',
+    '#........#.#',
+    '#.........~#',
+    '#..........#',
+    '############',
+  ];
+  const door = { side: 'R', wall: 11, a: 5, b: 8, deep: true, shutter: false };
+  const { predicted, crossed: didCross } = judge(painted, door);
+  assert.equal(didCross, false, 'the real hero returns to the LAST P and stays below the span');
+  assert.equal(predicted, false, 'doorLanding agrees: last P, not first');
+});
+
 test('V9-PER-1: landingHazard names slag/spikes at the landing tile, nothing for a bare drop', () => {
   const door = { side: 'R', wall: 29, a: 12, b: 15, deep: true };
   const roomWith = paint => {
@@ -140,6 +168,11 @@ test('V8-RM-1: doorLanding agrees with the real crossing on 300 seeded door-insi
     // V9-RM-1: half the rooms are wake rooms with a P tile (repainted A1 / a separate
     // map's start room), so the differential covers the scan-before-P return spot too.
     if (rnd() < 0.5) grid[1][1] = 'P';
+    // V9-COV-1: some wake rooms carry a SECOND P (bottom-right, later in reading order):
+    // the game's spawn — and the judge's scan-null fallback — is the last P, not the
+    // first. (Editor paint and the author gate refuse 2-P saves; the judge still
+    // matches parseRoom on hand-crafted/legacy maps.)
+    if (rnd() < 0.35) grid[ROWS - 2][COLS - 2] = 'P';
     const painted = grid.map(r => r.join(''));
     const door = { side, wall, a, b, deep, shutter: false };
     const { carved, predicted, crossed: didCross } = judge(painted, door);

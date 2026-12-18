@@ -1,7 +1,7 @@
 // How a door is cut into a room's tiles. The build (tools/works/author-works.mjs and
 // custom-apply.mjs) and the Room editor's checklist both use it, so the editor judges the same
 // room the game gets.
-import { SOLID_TILE_SET } from './layout.js';
+import { SOLID_TILE_SET, wakeSpawn } from './layout.js';
 
 export const CARVE_DEPTH = 6; // tiles of rock a deep door tunnels through
 
@@ -233,6 +233,9 @@ export function doorLanding(lines, door) {
   // away — preferring P refused such doors outright (V9-RM-1). Saved arrival entries
   // (def.entries, entrySpawn's first choice in the game) are not carried by this judge's
   // (lines, door) inputs, as before; the scan below is entrySpawn's door scan verbatim.
+  // The P fallback is wakeSpawn (layout.js) — the same helper parseRoom uses, so with
+  // two or more P tiles the LAST one in reading order is the spot, exactly as in the
+  // game (V9-COV-1; keeping the first P flipped verdicts in scan-null 2-P rooms).
   const entrySpot = () => {
     const scanSolid = (c, r) => r < 0 || c < 0 || r >= rows || c >= cols || (SOLID_TILE_SET.has(glyph(c, r)) && glyph(c, r) !== 'G') || '^v<>~'.includes(glyph(c, r) || '');
     const floorBelow = (c, r0) => {
@@ -245,7 +248,7 @@ export function doorLanding(lines, door) {
     };
     const dirC = side === 'L' ? 1 : -1;
     for (let k = 1; k <= 5; k++) { const r = floorBelow(wall + dirC * k, a); if (r !== null) return { x: (wall + dirC * k) * TILE + TILE / 2, bottom: (r + 1) * TILE }; }
-    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (glyph(c, r) === 'P') return { x: c * TILE + TILE / 2, bottom: (r + 1) * TILE };
+    const p = wakeSpawn(lines); if (p) return p;
     return { x: cols * TILE / 2, bottom: (rows - 1) * TILE };
   };
   const rest = entrySpot();

@@ -2,7 +2,7 @@
 import { TILE } from '../../config.js';
 import { RoomLevel } from '../../chapter/room-level.js';
 import { ROOMS, DOOR_TABLE } from '../rooms.js';
-import { roomBox, SOLID_TILE_SET } from '../world/layout.js';
+import { roomBox, SOLID_TILE_SET, wakeSpawn } from '../world/layout.js';
 import { FOE_OF, AIR_FOES, AIR_CENTRED } from '../foes/roles.js';
 import { MODULE_IDS } from '../abilities/modules.js';
 
@@ -34,14 +34,13 @@ export function parseRoom(id) {
   const nth = ch => { counters[ch] = (counters[ch] || 0) + 1; return counters[ch] - 1; };
   const foeNth = ch => { const k = 'foe:' + ch; counters[k] = (counters[k] || 0) + 1; return counters[k] - 1; }; // ENT-7 per-placement index
   const param = ch => { const list = def.params && def.params[ch]; return list ? list[nth(ch)] : undefined; };
-  let spawn = null;
+  const spawn = wakeSpawn(map); // the last P in reading order — the one helper the door judge shares (V9-COV-1)
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     const ch = map[r][c], x = c * TILE + TILE / 2, bottom = (r + 1) * TILE, cy = r * TILE + TILE / 2, at = `${id}:${c},${r}`;
-    if (ch === 'P') spawn = { x, bottom };
     // The Hanged (h) is centred on its glyph tile (bottom = cy + 8, half its 16 px body), so its
     // box top is flush under the ceiling tile above the glyph instead of 3 px inside it. Its
     // chain art probes up to that ceiling (art/actors/claude/hanged.js), so it still reaches.
-    else if (FOE_OF[ch]) { const fp = def.foeParams && def.foeParams[ch]; const spawn = { kind: FOE_OF[ch], x, bottom: AIR_CENTRED[ch] ? cy + AIR_CENTRED[ch] : ch === 'h' ? cy + 8 : AIR_FOES.has(ch) ? cy + 5 : bottom }; if (fp) { const prm = fp[foeNth(ch)]; if (prm && typeof prm === 'object') spawn.foeParam = prm; } ents.push({ type: 'enemy', spawn }); } // ENT-7
+    if (FOE_OF[ch]) { const fp = def.foeParams && def.foeParams[ch]; const spawn = { kind: FOE_OF[ch], x, bottom: AIR_CENTRED[ch] ? cy + AIR_CENTRED[ch] : ch === 'h' ? cy + 8 : AIR_FOES.has(ch) ? cy + 5 : bottom }; if (fp) { const prm = fp[foeNth(ch)]; if (prm && typeof prm === 'object') spawn.foeParam = prm; } ents.push({ type: 'enemy', spawn }); } // ENT-7
     else if (ch === 'r') ents.push({ type: 'rest', id: `rest:${id}`, x, bottom });
     // A glyph whose params entry is missing (or, for guns/modules, names nothing real)
     // produces no entity at all: kept, a gun/module would be a silent dud that collect()
