@@ -16,6 +16,9 @@ import { fileURLToPath } from 'node:url';
 import { startServe } from '../support/serve-kit.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+// Finite, load-tolerant limit for the browser navigation (the dev-server readiness
+// scanner pins this shape in every serve-kit test).
+const HTTP_TIMEOUT_MS = 30000;
 const pw = process.env.PLAYWRIGHT_CORE;
 const run = !!pw;
 
@@ -42,7 +45,10 @@ async function freshHome(t) {
   const ctx = await browser.newContext();
   t.after(() => ctx.close());
   const page = await ctx.newPage();
-  await page.goto(`${url.replace(/\/$/, '')}/editor/`, { waitUntil: 'domcontentloaded' });
+  await Promise.race([
+    page.goto(`${url.replace(/\/$/, '')}/editor/`, { waitUntil: 'domcontentloaded' }),
+    new Promise((_, rej) => globalThis.setTimeout(() => rej(new Error(`editor page load exceeded ${HTTP_TIMEOUT_MS} ms`)), HTTP_TIMEOUT_MS)),
+  ]);
   await page.waitForFunction(() => [...document.querySelectorAll('iframe')].some(f => f.src.includes('/editor/home')));
   return page;
 }

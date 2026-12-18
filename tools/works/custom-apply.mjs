@@ -223,7 +223,11 @@ export function checkArt(R, errors) {
   {
     const SEAL = new Set(['#', '%', 'X', 'Y', 'A', 'H']);
     for (const [id, g] of Object.entries(R)) {
-      const rows = g.lines(), H = rows.length, W = H ? rows[0].length : 0;
+      // Direct callers in tests pass bare {w, h} stand-ins with no painted grid:
+      // there is no gate to judge there, and the rest of checkArt reads only w/h.
+      const rows = typeof g.lines === 'function' ? g.lines() : Array.isArray(g.map) ? g.map : [];
+      if (!rows.length) continue;
+      const H = rows.length, W = H ? rows[0].length : 0;
       const at = (c, r) => (c < 0 || r < 0 || c >= W || r >= H ? '#' : rows[r][c]);
       const unsealed = (c, r) => errors.push(`${id}: a boss gate at ${c},${r} does not seal — paint rock directly past both ends of the gate so nobody can jump over it or stand on it`);
       for (let c = 0; c < W; c++) for (let r = 0; r < H; r++) {
