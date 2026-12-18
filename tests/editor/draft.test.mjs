@@ -91,6 +91,8 @@ test('V2-coverage-1: every editor wires the shared draft store with its own key 
     assert.match(src, /draftStore\.beginSave\(data\)/, `${rel} captures what the save sends before sending it (V3-PER-1)`);
     assert.match(src, /draftStore\.markSaved\(sentSnapshot\)/, `${rel} advances the marker only to the sent snapshot`);
     assert.doesNotMatch(src, /savedSnapshot = snapshotOf\(data, DRAFT_SECTIONS\)/, `${rel} never recomputes the marker from live data after a save`);
+    assert.match(src, /draftStore\.guardUnload\(\(\) => dirty, draftPayload\)/, `${rel} flushes its draft on unload while dirty (V2-beginner-5)`);
+    assert.match(src, /function flushDraft\(\)/, `${rel} can write its draft synchronously on creation`);
   }
 });
 
@@ -116,4 +118,35 @@ test('V3-PER-1: the saved marker advances to what was SENT, not to live data wit
   store.markSaved(sent2);
   assert.equal(store.savedSnapshot, snapshotOf(live, ['foes']));
   assert.equal(store.adopt(), null, 'after a clean save and clear-on-save flow no adoptable draft remains once cleared');
+});
+
+test('V2-beginner-5: flush writes the draft NOW (no debounce wait) — a crash right after creation still restores', () => {
+  const storage = memStorage();
+  const store = createDraftStore('k', { storage, sections: ['foes'], delay: 60000 });
+  store.init({ foes: {} });
+  store.schedule(() => ({ savedSnapshot: store.savedSnapshot, sections: { foes: { 2: { name: 'New enemy' } } } }));
+  assert.equal(store.read(), null, 'debounced write has not happened yet');
+  store.flush(() => ({ savedSnapshot: store.savedSnapshot, sections: { foes: { 2: { name: 'New enemy' } } } }));
+  assert.equal(store.read().sections.foes['2'].name, 'New enemy', 'flush wrote synchronously');
+  assert.equal(store.adopt().sections.foes['2'].name, 'New enemy', 'adoptable against the saved marker');
+});
+
+test('V2-beginner-5: guardUnload flushes only while dirty, and unregisters cleanly', () => {
+  const storage = memStorage();
+  const store = createDraftStore('k', { storage, sections: ['foes'] });
+  store.init({ foes: {} });
+  const listeners = {};
+  const target = {
+    addEventListener: (n, fn) => { listeners[n] = fn; },
+    removeEventListener: (n) => { delete listeners[n]; },
+  };
+  let dirty = false;
+  const off = store.guardUnload(() => dirty, () => ({ savedSnapshot: store.savedSnapshot, sections: { foes: { 2: { name: 'Made' } } } }), target);
+  listeners.beforeunload();
+  assert.equal(store.read(), null, 'clean: unload writes nothing');
+  dirty = true;
+  listeners.beforeunload();
+  assert.equal(store.read().sections.foes['2'].name, 'Made', 'dirty: unload flushes the draft before the page goes');
+  off();
+  assert.equal(listeners.beforeunload, undefined, 'unregistered');
 });

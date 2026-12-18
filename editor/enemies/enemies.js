@@ -102,7 +102,9 @@ function frameOf(sprite, i) {
 // taken against, cleared by any successful save.
 const DRAFT_SECTIONS = ['foes'];
 let draftStore = null; // owns the saved marker (draft.js): advanced only to what a save SENT (V3-PER-1)
-function scheduleDraft() { if (draftStore) draftStore.schedule(() => ({ savedSnapshot: draftStore.savedSnapshot, sections: { foes: data.foes }, extra: { glyph } })); }
+function draftPayload() { return { savedSnapshot: draftStore.savedSnapshot, sections: { foes: data.foes }, extra: { glyph } }; }
+function scheduleDraft() { if (draftStore) draftStore.schedule(draftPayload); }
+function flushDraft() { if (draftStore) draftStore.flush(draftPayload); } // creation is durable NOW (V2-beginner-5)
 function setDirty(v) {
   dirty = v; if (v) edits++;
   const el = $('#state'); if (el) el.innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>';
@@ -295,6 +297,7 @@ function duplicateEnemy(from) {
   data.foes[r.glyph] = r.foe;
   etrack('duplicate_enemy', { from, digit: r.glyph });
   setDirty(true);
+  flushDraft();
   select(r.glyph);
   toast(`“${r.foe.name}” made with paint key ${r.glyph} — same drawing${r.foe.fight ? ' and fight plan' : ''}, ready to change.`);
 }
@@ -390,6 +393,7 @@ function newEnemy() {
   data.foes[d] = foeToSave({}, { name: 'New enemy', base: 'crawler', hp: 3, sprite, air: false, size: 1, speed: 1, damage: 1 });
   etrack('new_enemy', { digit: d });
   setDirty(true);
+  flushDraft(); // a brand-new enemy survives closing the window right now, autosave or not
   select(d);
   toast(`Enemy ${d} made. Pick its drawing and how it moves, then watch it move in the middle. Paint it in rooms — ${glyphKeyText(d)}.`);
 }
@@ -607,6 +611,7 @@ async function boot() {
   saver = enemiesSaver(() => data);
   draftStore = createDraftStore('jump-editor:draft:enemies', { sections: DRAFT_SECTIONS, onFail: () => toast('Unsaved work could not be kept in this browser (storage full or blocked): with auto-save off, a reload would lose it.', 7000) });
   draftStore.init(data);
+  draftStore.guardUnload(() => dirty, draftPayload);
   pvCtx = $('#preview').getContext('2d');
   // Move the preview hero (ENT-12): click the preview to step there, or use ←/→. A shooter,
   // drifter or charger only shows its interesting behaviour against a hero who moves.
