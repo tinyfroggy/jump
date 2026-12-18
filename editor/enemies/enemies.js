@@ -78,7 +78,9 @@ const BASE_GAME_SPRITE = { crawler: 'wk_salvager', sentry: 'wk_eye', pod: 'wk_ca
 
 // --- page state -----------------------------------------------------------------------------------
 let data = EMPTY(), GAME = {}, glyph = null, dirty = false, edits = 0, auto = null;
+let settlingName = false; // true while save() commits the filled empty name for the save in hand (V6-content-1)
 let emptyNameAt = 0; // V2-COV-10: when the empty-name default last fired (its notice must survive the generic "Saved.")
+let dupToastShown = ''; // V5-coverage-5: the duplicate-name Heads up last toasted, so unchanged duplicates are not re-toasted by every auto-save
 let saver = null; // this editor's saves, merged with other editors' (sectionSaver, ART-9)
 const frameCache = new Map();
 // Copies of game drawings no save has taken yet (name -> drawing): sent with every save and
@@ -117,7 +119,7 @@ function flushDraft() { if (!draftGlyph) draftGlyph = glyph; if (draftStore) dra
 function setDirty(v) {
   dirty = v; if (v) edits++;
   const el = $('#state'); if (el) el.innerHTML = v ? '<span style="color:var(--gold)">● unsaved changes</span>' : '<span style="color:var(--green)">saved</span>';
-  if (v && auto) auto.poke();
+  if (v && auto && !settlingName) auto.poke();
   if (v) scheduleDraft();
 }
 function commit(patch) {
@@ -639,11 +641,15 @@ function showResult(r, okText) {
 }
 async function save(isAuto) {
   const dups = duplicateFoeNames(data.foes);
-  if (dups.length) toast(`Heads up: ${dups.map(d => `“${d.name}” (glyphs ${d.glyphs.join(', ')})`).join('; ')} share one name — brushes will show that name more than once.`, 7000);
+  const dupText = dups.length ? `Heads up: ${dups.map(d => `“${d.name}” (glyphs ${d.glyphs.join(', ')})`).join('; ')} share one name — brushes will show that name more than once.` : '';
+  if (!dupText) dupToastShown = '';
+  else if (dupText !== dupToastShown) { toast(dupText, 7000); dupToastShown = dupText; }
   // V2-COV-10, V5-content-5: Ctrl+S and auto-save run before the name box blurs, and the
   // data already says "Enemy" (foeToSave's default), so the box is what shows it is empty.
   if (glyph && data.foes[glyph] && fillEmptyName($('#foeName'), 'Enemy')) {
-    commit({ name: 'Enemy' });
+    // V6-content-1: this save already carries the filled name, so the commit must not queue
+    // another auto-save that repeats it seconds later.
+    settlingName = true; commit({ name: 'Enemy' }); settlingName = false;
     showName();
     emptyNameAt = Date.now();
     toast('A name can’t be empty, so this enemy is called “Enemy” — type a new name.', 4500);
@@ -663,7 +669,9 @@ async function save(isAuto) {
     if (latest) for (const n of Object.keys(drawings)) delete unsavedDrawings[n];
     if (draftStore) draftStore.markSavedTo(saver.base, sentSnapshot);
     if (edits === mark && draftStore) { draftStore.clear(); draftGlyph = null; }
-    setDirty(edits !== mark); renderList(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto) toast('Saved.');
+    // V5-coverage-5: "Saved." must not replace the duplicate-name Heads up this save raised;
+    // the two arrive together (the warning gets its full showing, with the confirmation).
+    setDirty(edits !== mark); renderList(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto) toast(dupText ? `Saved. ${dupText}` : 'Saved.', 7000);
     // V2-COV-10: the specific empty-name notice must not be overwritten by the generic
     // "Saved." when blur-defaulting and saving land in the same moment — re-assert it.
     // Its age counts to when the save started, so a slow reply cannot lose it.

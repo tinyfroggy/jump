@@ -165,6 +165,18 @@ async function keepLocalBackup(sections, editor) {
     }
   }
 }
+// V5-coverage-5: the warnings a save answers with ride on every save until the thing behind
+// them is fixed (room quality warnings, the outside copy that cannot be written). Toasting the
+// same text on every auto-save kept a 9 s warning over whatever the person just did, while the
+// header chip / Checks already show room warnings. Toast each distinct warning set once; a
+// clean save (or a different set) makes the next occurrence news again.
+let warningsToasted = '';
+export function freshWarnings(warnings) {
+  const text = Array.isArray(warnings) ? warnings.join('\n') : '';
+  if (text === warningsToasted) return '';
+  warningsToasted = text;
+  return text;
+}
 export async function saveSections(sections, { check = false, editor = null, base = null, renames = null, renamedBlocks = null, recreated = null, gens = null } = {}) {
   if (!(await serverUp())) {
     if (!check) await keepLocalBackup(sections, editor);
@@ -195,8 +207,9 @@ export async function saveSections(sections, { check = false, editor = null, bas
     // A check (the live one runs after every edit) shows its warnings in Checks, not as a toast.
     if (!check && Array.isArray(result.warnings) && result.warnings.length) {
       console.warn('save warnings', result.warnings);
-      if (typeof document !== 'undefined') { try { toast(result.warnings.join('\n'), 9000); } catch { /* no toast here */ } }
-    }
+      const fresh = freshWarnings(result.warnings); // unchanged warnings were already toasted (V5-coverage-5)
+      if (fresh && typeof document !== 'undefined') { try { toast(fresh, 9000); } catch { /* no toast here */ } }
+    } else if (!check) freshWarnings([]); // a clean save: the next warning is news again
     if (result.code === 'too-large' && typeof document !== 'undefined') {
       try { toast((result.errors || ['Your work is too large to save.'])[0], 9000); } catch { /* no toast here */ }
     }
