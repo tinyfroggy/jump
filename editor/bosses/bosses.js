@@ -325,9 +325,11 @@ function confirmDelete() {
           selGlyph = bossGlyphs()[0] || null; selPhase = 0; previewPhase = 0;
           etrack('delete_boss', { glyph: gone0, erased: where.join(',') });
           if (!changedDuring) setSaved(); renderList(); renderSettings(); renderPhases(); renderPhasePick(); resetPreview();
-          toast(changedDuring
+          const deletedText = changedDuring
             ? `Boss deleted, and erased from ${where.join(', ')}. Saved — but changes made while saving are not in yet; they save next.`
-            : `Boss deleted, and erased from ${where.join(', ')}. Saved. History in the Art or Room editor can bring back an earlier saved copy.`, 7000);
+            : `Boss deleted, and erased from ${where.join(', ')}. Saved. History in the Art or Room editor can bring back an earlier saved copy.`;
+          // V8-persistence-1: fresh server warnings (and any erased-placement conflict) ride in this toast.
+          toastSaveText(r, [deletedText, r.conflictText].filter(Boolean).join('\n'), r.conflictText ? 9000 : 7000);
         } else {
           if (fresh) { data.foes = fresh.foes; data.rooms = fresh.rooms; data.overrides = fresh.overrides; }
           selGlyph = gone0;

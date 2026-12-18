@@ -4,7 +4,7 @@
 // functions against a real dev server, so the save-pair matrix builds each editor's real payload
 // and base instead of hand-written copies (R-ROOMDATA-6). No DOM here: no editor page state.
 
-import { sectionSaver, saveSections, toast } from './common.js';
+import { sectionSaver, saveSections } from './common.js';
 import { adoptSavedDetailed, applyInPlace } from './save-merge.js';
 import { mergeWork } from './merge.js';
 import { renameSceneryForSave } from '../art/art-logic.js';
@@ -79,15 +79,13 @@ export async function saveFoeEraseFromRooms(saver, fresh, glyph, shipped, sentFo
   const base = { rooms: cloneJson(fresh && fresh.rooms), overrides: cloneJson(fresh && fresh.overrides) };
   const sent = cloneJson(fresh || {});
   const where = deleteFoeWithErase(sent, glyph, shipped);
-  const r = await saver.save({ rooms: sent.rooms || {}, overrides: sent.overrides || {} }, { extraBase: base });
-  // V2-PER-2: if the server erased a meanwhile placement of this glyph while merging,
-  // say so to the deleter here (their editor's own success toast does not carry it).
-  // Delayed a beat so the editor's success toast (shown right after this resolves) does
-  // not overwrite it in the shared #toast element.
-  if (r.ok && r.conflictText && typeof document !== 'undefined') {
-    const text = r.conflictText;
-    setTimeout(() => { try { toast(text, 9000); } catch { /* no toast here (tests) */ } }, 1200);
-  }
+  // V8-persistence-1: fresh server warnings are deferred, so the caller's "erased…
+  // Saved." toast folds them in with toastSaveText and spends them only when that toast
+  // really shows — a plain success toast used to cover the warnings toast in the same
+  // tick while the once-per-page marker was already spent, hiding them for the page.
+  // The V2-PER-2 erased-placement conflict rides in that same toast (r.conflictText),
+  // so no delayed second toast covers it either.
+  const r = await saver.save({ rooms: sent.rooms || {}, overrides: sent.overrides || {} }, { extraBase: base, deferWarnings: true });
   // The exact sections the saver sent (foes as the caller deleted them locally, rooms/
   // overrides as erased here), so the ack can be adopted entry by entry (below) without
   // destroying edits made during the flight (V4-PER-3).
@@ -119,7 +117,7 @@ export function saveRoomsEditor(saver) { return saver.save({}, { adopt: false })
 // prompt: drawings the Art editor saved meanwhile stay, and the merged sprites come back.
 export async function saveCutPiece(fresh, name, sprite) {
   const sprites = { ...fresh.sprites, [name]: sprite };
-  const r = await saveSections({ sprites }, { base: { sprites: fresh.sprites } });
+  const r = await saveSections({ sprites }, { base: { sprites: fresh.sprites }, deferWarnings: true }); // V8-persistence-1: the caller folds fresh warnings into its ready toast
   return { r, sprites };
 }
 

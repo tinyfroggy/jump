@@ -426,10 +426,10 @@ test('V7-rooms-1: a manual save saves in place like auto-save; only the play pan
   // silently dropped every room's undo/redo history. The save must not reload at all; the
   // play panel hot-reloads the game instead, for manual and auto saves alike.
   assert.doesNotMatch(src, /Saved\. Reloading the maps/, 'no reload after a manual save');
-  const saveStart = src.indexOf('async function save(isAuto)');
-  assert.ok(saveStart > 0, 'save() found');
+  const saveStart = src.indexOf('async function saveNow(isAuto)'); // save() is the queue wrapper since wave 12 (V8-persistence-2)
+  assert.ok(saveStart > 0, 'the save body found');
   const saveBody = src.slice(saveStart, src.indexOf('\n}\n', saveStart));
-  assert.doesNotMatch(saveBody, /location\.reload/, 'save() never reloads the page');
+  assert.doesNotMatch(saveBody, /location\.reload/, 'the save body never reloads the page');
   assert.match(saveBody, /if \(playPanel\.isOpen\(\)\) playPanel\.notifySaved\(\);/, 'the play panel still hot-reloads the game');
 });
 

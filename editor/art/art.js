@@ -722,7 +722,9 @@ async function removeFoe(gl, f) {
           if (edits === mark) { if (draftStore) draftStore.clear(); setDirty(false); }
           else setDirty(true);
           renderUse(); renderList();
-          toast(edits === mark ? `Removed, and erased from ${where.join(', ')}. Saved.` : `Removed, and erased from ${where.join(', ')}. Saved — but changes made while saving are not in yet; they save next.`);
+          const deletedText = edits === mark ? `Removed, and erased from ${where.join(', ')}. Saved.` : `Removed, and erased from ${where.join(', ')}. Saved — but changes made while saving are not in yet; they save next.`;
+          // V8-persistence-1: fresh server warnings (and any erased-placement conflict) ride in this toast.
+          toastSaveText(r, [deletedText, r.conflictText].filter(Boolean).join('\n'), r.conflictText ? 9000 : 7000);
         }
         else {
           if (fresh) { data.foes = fresh.foes; data.rooms = fresh.rooms; data.overrides = fresh.overrides; }

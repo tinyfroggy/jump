@@ -391,9 +391,11 @@ async function deleteEnemy() {
             else { setDirty(true); flushDraft(); }
             const next = Object.keys(data.foes).sort()[0] || null;
             glyph = null; select(next);
-            toast(edits === mark
+            const deletedText = edits === mark
               ? `Enemy ${gone0} deleted, and erased from ${where.join(', ')}. Saved. History in the Art or Room editor can bring back an earlier saved copy.`
-              : `Enemy ${gone0} deleted, and erased from ${where.join(', ')}. Saved — but changes made while saving are not in yet; they save next.`, 7000);
+              : `Enemy ${gone0} deleted, and erased from ${where.join(', ')}. Saved — but changes made while saving are not in yet; they save next.`;
+            // V8-persistence-1: fresh server warnings (and any erased-placement conflict) ride in this toast.
+            toastSaveText(r, [deletedText, r.conflictText].filter(Boolean).join('\n'), r.conflictText ? 9000 : 7000);
           } else {
             if (fresh) { data.foes = fresh.foes; data.rooms = fresh.rooms; data.overrides = fresh.overrides; }
             glyph = gone0; renderList(); renderSettings(); spawnPreview();
