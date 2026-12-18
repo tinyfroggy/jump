@@ -2,7 +2,9 @@
 // items, add new rooms to the world grid with their doors, validate with the game's own map checks,
 // save into the game and play-test. Art layers mode places the art editor's drawings on a room's
 // sky, back and front layers (js/works/custom/art.js draws them in the game). See editor/README.md.
-import { MAPS, DOOR_TABLE } from '../../js/works/room-maps.js';
+import * as BUILT from '../../js/works/room-maps.js';
+import { shippedRoomMaps, builtInDoors } from './built-work.js';
+import { topInset, wholeZoom, centredAt } from './fit-area.js';
 import { RECTS, CW, CH } from '../../js/works/world/layout.js';
 import { ROOMS } from '../../js/works/rooms.js';
 import { $, h, toast, download, pickFile, loadData, saveSections, serverUp, loadGameSprites, frameCanvas, GLYPHS, PARAM_GLYPHS, EMPTY, BLOCK_BASES, keepInView, autoSaver, isPlayKey, isTyping, openPlay, rememberRoom, lastRoom } from '../shared/common.js';
@@ -51,6 +53,10 @@ import { parseProblem } from './live-checks-core.js';
 import { GAME_BOSSES, GAME_BOSS_INFO, bossLabel, bossRoomAdvice, GAME_TRAPS, TRAP_KINDS, trapTemplate, SHIPPED_TRAPS, NEW_ROOM_PIECES, PIECE_CHOICES, PIECE_SETTING, syncPieceParams } from '../shared/game-things.js';
 
 const T = 16; // layer pixels per tile
+// MAPS is what the editor paints on (shipped rooms untouched, built-work.js); BUILT.MAPS is what
+// the game shows.
+const { DOOR_TABLE } = BUILT;
+const MAPS = shippedRoomMaps(BUILT);
 let data = EMPTY();
 let SPR = {};
 let saver = null; // this editor's saves, merged with other editors' (sectionSaver, R-ROOMDATA-4)
@@ -141,7 +147,8 @@ const shippedDoors = id => {
   const mine = editorDoors(id);
   // A just-deleted/renamed-away custom room must not linger as a locked "shipped" door
   // (DOOR_TABLE is import-time; deletedCustomIds is the session tombstone, V3-ROOMS-2).
-  return (DOOR_TABLE[id] || []).filter(d => !deletedCustomIds.has(d.to) && !mine.some(e => e.side === d.side && e.wall === d.wall && e.a === d.a && e.b === d.b));
+  // Doors made here come from data.doors only, never from the built table (V5-beginner-2).
+  return builtInDoors(DOOR_TABLE, id).filter(d => !deletedCustomIds.has(d.to) && !mine.some(e => e.side === d.side && e.wall === d.wall && e.a === d.a && e.b === d.b));
 };
 const doorsOf = id => [...shippedDoors(id).map(d => ({ ...d, shipped: true })), ...editorDoors(id)];
 const doorOppSide = side => ({ L: 'R', R: 'L', T: 'B', B: 'T' })[side];
@@ -672,12 +679,13 @@ const MIN_FIT_ZOOM = 0.75; // Centre never shrinks tiles below ~12px: a wide roo
 let fitWasClampedFor = ''; // the room size key last left clamped by fit(), so a second Centre shows the whole room (V4-BEG-4)
 function fit() {
   const r = $('#stage').getBoundingClientRect();
-  const trueZoom = Math.min(4, Math.min((r.width - 40) / (cur.w * T), (r.height - 40) / (cur.h * T)));
+  const top = topInset(r.top, $('.viewbar').getBoundingClientRect().bottom);
+  const trueZoom = Math.min(4, wholeZoom(r.width, r.height, top, cur.w * T, cur.h * T));
   const key = `${cur.id}:${cur.w}x${cur.h}`;
   const showWhole = fitWasClampedFor === key && trueZoom < MIN_FIT_ZOOM;
   const clamped = !showWhole && trueZoom < MIN_FIT_ZOOM;
   view.zoom = clamped ? MIN_FIT_ZOOM : Math.max(0.15, trueZoom);
-  view.x = (r.width - cur.w * T * view.zoom) / 2; view.y = (r.height - cur.h * T * view.zoom) / 2;
+  ({ x: view.x, y: view.y } = centredAt(r.width, r.height, top, cur.w * T * view.zoom, cur.h * T * view.zoom));
   if (clamped && fitWasClampedFor !== key) {
     fitWasClampedFor = key;
     toast('This room is bigger than the screen, so it stays at a paintable size — drag with the middle mouse button or Space held to move around, or press Centre again to show the whole room.', 7000);
@@ -934,7 +942,7 @@ cv.addEventListener('pointermove', e => {
   const [c, rr] = hover;
   const ch = cur.grid[rr] && cur.grid[rr][c];
   setText($('#at'), ch === undefined ? '-' : `tile ${c}, ${rr}`);
-  setText($('#what'), ch === undefined ? '-' : `${ch === '.' ? 'Air' : (data.foes[ch] ? `${data.foes[ch].name} (new enemy)` : (GLYPHS[ch] || {}).name || ch)}${skinAt(c, rr) ? ` · block ${skinAt(c, rr)}` : ''}${isDoorTile(c, rr) ? ' · door' : ''}${inCells(c, rr) ? '' : ' · locked (outside the room)'}`);
+  setText($('#what'), ch === undefined ? '-' : `${ch === '.' ? 'Air' : (data.foes[ch] ? `${data.foes[ch].name} (your enemy)` : (GLYPHS[ch] || {}).name || ch)}${skinAt(c, rr) ? ` · block ${skinAt(c, rr)}` : ''}${isDoorTile(c, rr) ? ' · door' : ''}${inCells(c, rr) ? '' : ' · locked (outside the room)'}`);
   if (!drag && !doorDrag && mode === 'tiles') { const ez = edgeZoneAt(mx, my); if (ez) cv.style.cursor = ez === 'r' ? 'ew-resize' : ez === 'b' ? 'ns-resize' : 'nwse-resize'; }
   if (doorDrag) { doorDragMove(mx, my); return; }
   if (!drag) {
@@ -1794,7 +1802,7 @@ const districtArtCache = new Map();
 function districtArt(district) {
   if (districtArtCache.has(district)) return districtArtCache.get(district);
   const like = LIKE[district] || DISTRICT_INFO[district].like;
-  const gridSrc = MAPS[like] || mapRowsFor(like);
+  const gridSrc = BUILT.MAPS[like] || mapRowsFor(like);
   const grid = gridSrc.map(l => [...l]), cols = Math.max(1, ...grid.map(r => r.length)), rows = Math.max(1, grid.length);
   const promise = (async () => {
     try {
@@ -2389,7 +2397,7 @@ async function replaceWork(d) {
 }
 function help() {
   const rows = [['Left drag', 'paint with the brush'], ['Right drag', 'erase (air)'], ['Alt + click', 'pick the tile under the cursor'], ['Wheel', 'zoom'], ['Space + drag, middle drag', 'pan'],
-    ['B S R O L F I H', 'pencil, select, filled rect, box, line, bucket, pick, pan'], ['1-7, E', 'rock, plank, crumble, cracked, anchor, spikes, slag; E = air'], ['G, 0, + -', 'grid, fit, zoom'], ['J', 'jump guide on/off: hover a floor tile to see the jumps from there'],
+    ['B S R O L F I H', 'pencil, select, filled rect, box, line, bucket, pick, pan'], ['1-7, E', 'rock, plank, crumble, cracked, anchor, spikes, slag; E = air (a number one of your enemies has picks your enemy)'], ['G, 0, + -', 'grid, fit, zoom'], ['J', 'jump guide on/off: hover a floor tile to see the jumps from there'],
     ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+S', 'save'], ['Ctrl+O', 'browse rooms as pictures'], ['P', 'play this room here in the editor (saves first; also works after using a dropdown)'], ['Shift+P', 'play this room in a new tab'], ['Esc Esc', 'in the game: back to editing (or use the panel button)'], ['D', 'play data on/off'], ['Tab', 'Tiles / Art layers'],
     ['Doors: drag a gold door', 'move it along its wall (snaps to tiles)'], ['Doors: drag its ends', 'make it wider or narrower'], ['Doors: click a shared wall', 'add a door to the room on the other side'], ['Delete (door selected)', 'remove the selected door (or click its ×)'],
     ['World map', 'drag a new room to move it; drag its right or bottom edge to resize (1-6 screens); drag empty space to pan, wheel to zoom, Fit map resets'],
@@ -2525,8 +2533,8 @@ function ensureGameArt() {
 // the game-art pop-in above.
 const likeWallCache = new Map();
 function likeWallCanvas(id) {
-  if (!id || id === 'B6' || !MAPS[id]) return null;
-  const rows = MAPS[id], cols = rows[0].length, rowsN = rows.length;
+  if (!id || id === 'B6' || !BUILT.MAPS[id]) return null;
+  const rows = BUILT.MAPS[id], cols = rows[0].length, rowsN = rows.length;
   const key = `${id}|${cols}x${rowsN}`;
   if (likeWallCache.has(key)) return likeWallCache.get(key);
   if (likeWallCache.size >= 4) likeWallCache.delete(likeWallCache.keys().next().value);

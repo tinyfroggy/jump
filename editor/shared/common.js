@@ -325,11 +325,25 @@ export function pickFile(accept, as = 'text') {
   });
 }
 
+// A modal dialog is drawn in the browser's top layer, above every z-index, and dims the page
+// below it. The toast joins that layer, above any dialog open now (V5-beginner-10).
+function raiseToast(el) {
+  if (!el.showPopover) return;
+  el.popover = 'manual';
+  if (el.matches(':popover-open')) {
+    if (!document.querySelector('dialog:modal')) return;
+    el.hidePopover(); // to come back on top of the dialog
+  }
+  el.showPopover();
+  void el.offsetWidth; // so it still fades in
+}
+
 let toastT = 0;
 export function toast(text, ms = 2200) {
   let el = document.getElementById('toast');
   if (!el) { el = document.createElement('div'); el.id = 'toast'; document.body.append(el); }
   el.textContent = text;
+  raiseToast(el);
   el.classList.add('show');
   clearTimeout(toastT);
   toastT = setTimeout(() => el.classList.remove('show'), ms);
@@ -549,7 +563,7 @@ export const GLYPHS = {
   u: { name: 'Arch hatch', group: 'special', param: 'u', color: '#6b5f74' },
   i: { name: 'Lore plate', group: 'special', param: 'i', color: '#e8dcc0' },
   K: { name: 'Boss anchor', group: 'special', color: '#ff5fa0' },
-  P: { name: 'Wake spawn (A1 only)', group: 'special', color: '#5fb0ff' },
+  P: { name: 'Wake spawn (start room)', group: 'special', color: '#5fb0ff' },
 };
 export const PARAM_GLYPHS = Object.entries(GLYPHS).filter(([, g]) => g.param).map(([ch]) => ch);
 
