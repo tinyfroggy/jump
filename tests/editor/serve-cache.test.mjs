@@ -8,8 +8,9 @@
 // demoted /js/ code to revalidate-always after the first post-expiry revalidation.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rmSync } from 'node:fs';
+import { rmSync, symlinkSync } from 'node:fs';
 import { request } from 'node:http';
+import { join } from 'node:path';
 import { gameSandbox, startServe } from '../support/serve-kit.mjs';
 
 const HTTP_TIMEOUT_MS = 180000;
@@ -56,6 +57,37 @@ test('serve: /js code is briefly cacheable with ETag revalidation; editor data f
 
     const missing = await get(port, '/js/no-such-file.js');
     assert.equal(missing.status, 404, 'missing files still 404 under the new headers');
+  } finally {
+    srv.kill();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// V9-BG-1: the cache policy must follow the file actually served, not the spelling in the URL.
+// A symlink inside the tree that aliases an editor data file (e.g. /js/works/alias-data.js ->
+// custom-data.js) must still answer no-cache — never the /js/ code window — on its 200 and its
+// 304, because saves rewrite the real file in place and a play-test must see them at once. A
+// symlink aliasing ordinary code keeps the code policy (DEC-2 unchanged).
+test('serve: a symlink alias of editor data is no-cache whatever its name (V9-BG-1)', async () => {
+  const dir = gameSandbox();
+  symlinkSync('custom-data.js', join(dir, 'js/works/alias-data.js'));
+  symlinkSync('room-maps.js', join(dir, 'js/works/alias-maps.js'));
+  symlinkSync('main.js', join(dir, 'js/alias-main.js'));
+  const { srv, port, up } = await startServe({ cwd: dir });
+  try {
+    assert.ok(up, 'dev server started');
+    for (const p of ['/js/works/alias-data.js', '/js/works/alias-maps.js']) {
+      const r = await get(port, p);
+      assert.equal(r.status, 200, `${p} served through its alias`);
+      assert.equal(r.headers['cache-control'], 'no-cache', `${p}: an alias of editor data is never max-age`);
+      assert.ok(r.headers.etag, `${p}: ETag revalidation`);
+      const r304 = await get(port, p, { 'if-none-match': r.headers.etag });
+      assert.equal(r304.status, 304, `${p}: unchanged answers 304`);
+      assert.equal(r304.headers['cache-control'], 'no-cache', `${p}: the 304 must not renew a cache window`);
+    }
+    const codeAlias = await get(port, '/js/alias-main.js');
+    assert.equal(codeAlias.status, 200, 'code alias served');
+    assert.match(codeAlias.headers['cache-control'] || '', /max-age=60/, 'a code alias keeps the DEC-2 code window');
   } finally {
     srv.kill();
     rmSync(dir, { recursive: true, force: true });

@@ -1305,9 +1305,17 @@ const server = createServer(async (req, res) => {
       // and a play-test must always see the newest saved maps — they stay no-cache,
       // revalidated by ETag on every load (the play panel's ?v= cache-buster is on the
       // document URL only, so this does not fight it).
-      const clean = requestPath.replace(/\\/g, '/');
-      const dataFile = clean.endsWith('/custom-data.js') || clean.endsWith('/room-maps.js');
-      const cacheControl = clean.startsWith('/js/') && !dataFile ? 'max-age=60' : 'no-cache';
+      //
+      // The policy is decided from the RESOLVED file (`real`, the servedFile result), never
+      // from the requested spelling (V9-BG-1): a symlink alias of a data file inside the
+      // tree (e.g. /js/works/alias-data.js -> custom-data.js) resolves to the data file and
+      // must stay no-cache whatever name or spelling reached it, and a code file keeps its
+      // /js/ window however it was reached. The lexical `file` fallback (a missing file,
+      // which answers 404 below) is classified against ROOT for the same reason.
+      const servedRel = [ROOT_REAL, ROOT].map(base => relative(base, real).split(sep).join('/'))
+        .find(r => r && r !== '..' && !r.startsWith('../') && !isAbsolute(r)) || '';
+      const dataFile = servedRel === 'js/works/custom-data.js' || servedRel === 'js/works/room-maps.js';
+      const cacheControl = !dataFile && servedRel.startsWith('js/') ? 'max-age=60' : 'no-cache';
       const st = await stat(real).catch(() => null);
       const etag = st && st.isFile() ? `W/"${st.size}-${Math.floor(st.mtimeMs)}-${Math.floor(st.ctimeMs)}"` : null;
       if (etag && req.headers['if-none-match'] === etag) {
