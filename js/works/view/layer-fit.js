@@ -340,8 +340,10 @@ const isObjShallow = v => !!v && typeof v === 'object' && !Array.isArray(v);
 // legal), a repeating picture's anchor is folded modulo its spacing into the room (the same
 // copies, starting inside), and a room-fitting picture's position is left alone. When the
 // spacing is wider than the room, a folded phase can still strand every copy outside (no
-// representative intersects the room): that axis then falls back to plain clamping, accepting
-// the phase shift only in that stranded case (V2-BG-3).
+// representative intersects the room): that axis then falls back to clamping into
+// [0, span-1] — not the overhang range — accepting the phase shift only in that stranded
+// case, and making the clamp idempotent: a rescued anchor in [0, span) folds to itself
+// (stranded implies spacing > span), so re-clamping never teleports it (V3-BG-1).
 export function clampedPos(it, imgW, imgH, levelW, levelH) {
   const W = dim(levelW) || VIEW_W, H = dim(levelH) || VIEW_H;
   const iw = dim(imgW), ih = dim(imgH);
@@ -353,7 +355,7 @@ export function clampedPos(it, imgW, imgH, levelW, levelH) {
     if (!step) return clamp1(v, span, size);
     const f = ((v % step) + step) % step;
     if (f < span || f - step + size > 0) return f; // a copy still intersects the room
-    return clamp1(v, span, size);
+    return Math.max(0, Math.min(span - 1, v)); // stranded phase: fold-stable rescue (V3-BG-1)
   };
   return {
     x: place(x, effectiveRepeat(it.repeat), W, bw),
