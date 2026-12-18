@@ -14,7 +14,7 @@ import { richGrid } from '../../../js/works/art/grid.js';
 const T = 16;
 const FIGHT = { phases: [{ from: 1, moves: [{ move: 'wait', wait: 2 }] }] };
 const BOSS = { name: 'Gate Boss', base: 'charger', hp: 80, size: 2, boss: true, tier: 'boss', air: false };
-for (const [glyph, foe] of [['6', { ...BOSS, fight: FIGHT }], ['5', { ...BOSS, name: 'Plain Boss' }], ['9', { name: 'Big Pod', base: 'pod', hp: 20, size: 2, boss: false, tier: 'enemy', air: true }]]) {
+for (const [glyph, foe] of [['6', { ...BOSS, fight: FIGHT }], ['5', { ...BOSS, name: 'Plain Boss' }], ['8', { name: 'Hover Boss', base: 'pod', hp: 80, size: 2, boss: true, tier: 'boss', air: true }], ['9', { name: 'Big Pod', base: 'pod', hp: 20, size: 2, boss: false, tier: 'enemy', air: true }]]) {
   FOE_OF[glyph] = `wk_custom${glyph}`;
   registerCustomFoe(glyph, foe);
 }
@@ -481,6 +481,128 @@ for (const side of ['L', 'R']) {
     });
   }
 }
+
+// V9-content-1: a planless boss spawned with its centre inside the gate block (only reachable
+// through imported/legacy data) must still get its gates shut once the hero and boss are on the
+// same side, for every entry geometry. The arena side used to be derived as "away from the
+// nearest door", which flips when that door is itself in the arena (a ceiling door beside an
+// upright gate, a side door below a flat gate): the gates then never shut at all. The hero is
+// placed in the arena and left idle, boss damage held off (the tear oracle's shape).
+function centreInGateArena(label, build, doorsB, gate, heroAt, glyph = '5') {
+  test(`boss gates: planless centre-in-gate boss, ${label}: gates shut with hero and boss together`, () => {
+    const arena = blank(), hall = blank();
+    build(arena);
+    for (const d of doorsB) for (let i = d.a; i <= d.b; i++) {
+      const across = d.side === 'L' || d.side === 'R';
+      arena[across ? i : d.wall][across ? d.wall : i] = '.';
+    }
+    const A = `ZGC${n}`, B = `ZGD${n}`; n++;
+    for (const [id, g] of [[A, hall], [B, arena]]) {
+      ROOMS[id] = { name: id, district: 'A', zone: 'Test', zoneId: 'wk_intake', map: g.map(r => r.join('')) };
+    }
+    DOOR_TABLE[A] = [{ to: B, side: 'R', wall: 29, a: 11, b: 14 }];
+    DOOR_TABLE[B] = doorsB.map(d => ({ ...d, to: A }));
+    RECTS[B] = [[cell, 40, 1, 1]]; RECTS[A] = [[cell - 1, 40, 1, 1]]; cell += 4;
+    const sim = worksSim(B);
+    sim.world.damagePlayer = () => {};
+    sim.idle();
+    sim.place(col(heroAt[0]), heroAt[1]);
+    sim.step(2);
+    const boss = () => sim.world.enemies.find(e => e.kind === `wk_custom${glyph}` && !e.dead);
+    assert.ok(boss(), `${label}: boss spawned centre-in-gate`);
+    const whollySide = box => {
+      const from = box[gate.axis], size = gate.axis === 'x' ? box.w : box.h;
+      return from + size <= gate.lo ? -1 : from >= gate.hi ? 1 : 0;
+    };
+    let shut = false;
+    for (let i = 0; i < 1800 && !shut; i++) {
+      sim.p.iframeT = 9;
+      sim.step(1);
+      if (!sim.world.level.gatesOpen) {
+        const b = boss();
+        assert.ok(b, `${label}: a boss is shut in with the hero`);
+        assert.equal(whollySide(b), whollySide(sim.p), `${label}: boss and hero wholly on the same side at the shut (boss ${whollySide(b)}, hero ${whollySide(sim.p)})`);
+        assert.notEqual(whollySide(b), 0, `${label}: boss not straddling the gate at the shut`);
+        shut = true;
+      }
+    }
+    assert.ok(shut, `${label}: gates shut within 1800 steps with the hero in the arena`);
+    damageEnemy(sim.world, boss(), 999, 'sword');
+    sim.step(3);
+    assert.equal(sim.world.level.gatesOpen, true, `${label}: gates reopen when the boss dies`);
+  });
+}
+
+const uprightCentre = gateCol => g => { fill(g, gateCol, gateCol, 11, 14, 'G'); fill(g, gateCol, gateCol, 1, 10, '#'); g[12][gateCol] = '5'; };
+const flatCentre = g => { fill(g, 13, 16, 2, 2, 'G'); fill(g, 12, 12, 1, 2, '#'); fill(g, 17, 17, 1, 2, '#'); g[2][14] = '5'; };
+
+centreInGateArena('upright gate by the left wall, ceiling entry in the arena',
+  uprightCentre(3), [{ side: 'T', wall: 0, a: 13, b: 16 }], { axis: 'x', lo: 3 * T, hi: 4 * T }, [20, 15 * T]);
+centreInGateArena('upright gate by the right wall, ceiling entry in the arena',
+  uprightCentre(26), [{ side: 'T', wall: 0, a: 13, b: 16 }], { axis: 'x', lo: 26 * T, hi: 27 * T }, [5, 15 * T]);
+centreInGateArena('upright gate by the left wall, floor entry in the arena',
+  uprightCentre(3), [{ side: 'B', wall: 16, a: 13, b: 16 }], { axis: 'x', lo: 3 * T, hi: 4 * T }, [20, 15 * T]);
+centreInGateArena('upright gate by the right wall, floor entry in the arena',
+  uprightCentre(26), [{ side: 'B', wall: 16, a: 13, b: 16 }], { axis: 'x', lo: 26 * T, hi: 27 * T }, [5, 15 * T]);
+centreInGateArena('flat gate, ceiling entry above it',
+  flatCentre, [{ side: 'T', wall: 0, a: 13, b: 16 }], { axis: 'y', lo: 2 * T, hi: 3 * T }, [20, 15 * T]);
+centreInGateArena('flat gate, side entry below from the left',
+  flatCentre, [{ side: 'L', wall: 0, a: 11, b: 14 }], { axis: 'y', lo: 2 * T, hi: 3 * T }, [20, 15 * T]);
+centreInGateArena('flat gate, side entry below from the right',
+  flatCentre, [{ side: 'R', wall: 29, a: 11, b: 14 }], { axis: 'y', lo: 2 * T, hi: 3 * T }, [5, 15 * T]);
+// The hatch case uses an anchored air boss: a walking boss spawned centre-in a floor hatch
+// falls straight through the door hole beneath it (out of the room), so it can never linger
+// in the gate for the step-out the way the other geometries' bosses do.
+centreInGateArena('flat floor hatch, floor entry below it',
+  g => { fill(g, 12, 17, 15, 15, 'G'); g[15][14] = '8'; },
+  [{ side: 'B', wall: 16, a: 12, b: 17 }], { axis: 'y', lo: 15 * T, hi: 16 * T }, [24, 14 * T], '8');
+
+// The other half of V8-rooms-2/V9-content-1: while the hero is still in front of the gate (the
+// vestibule side, door behind them), the gates must wait even if the boss comes to stand there
+// with them — no fight shut in the vestibule. Pinned positions make this deterministic (the
+// walk-in tests cross too fast for the linger to fire in the vestibule either way).
+test('boss gates: planless centre-in-gate boss waits while hero and boss are both in front of the upright gate', () => {
+  const sim = sideArena('L', 3, { boss: '5', extra: (g, at) => { g[14][at(20)] = '.'; g[12][at(3)] = '5'; } });
+  sim.input.hold('right');
+  sim.until(s => s.run.roomId === sim.arena, 600);
+  sim.input.release('right');
+  const boss = sim.boss();
+  sim.place(col(1), 15 * T);
+  for (let i = 0; i < 300; i++) {
+    boss.x = 1 * T; boss.vx = 0;
+    sim.p.iframeT = 9;
+    sim.step(1);
+    assert.equal(sim.world.level.gatesOpen, true, 'the gates wait in the vestibule');
+  }
+});
+
+test('boss gates: planless centre-in-gate boss waits while hero and boss are both above the flat gate', () => {
+  const arena = blank(), hall = blank();
+  flatCentre(arena);
+  for (let i = 13; i <= 16; i++) arena[0][i] = '.';
+  const A = `ZGE${n}`, B = `ZGF${n}`; n++;
+  for (const [id, g] of [[A, hall], [B, arena]]) {
+    ROOMS[id] = { name: id, district: 'A', zone: 'Test', zoneId: 'wk_intake', map: g.map(r => r.join('')) };
+  }
+  DOOR_TABLE[A] = [{ to: B, side: 'R', wall: 29, a: 11, b: 14 }];
+  DOOR_TABLE[B] = [{ to: A, side: 'T', wall: 0, a: 13, b: 16 }];
+  RECTS[B] = [[cell, 40, 1, 1]]; RECTS[A] = [[cell - 1, 40, 1, 1]]; cell += 4;
+  const sim = worksSim(B);
+  sim.world.damagePlayer = () => {};
+  sim.idle();
+  const boss = () => sim.world.enemies.find(e => e.kind === 'wk_custom5' && !e.dead);
+  assert.ok(boss(), 'boss spawned centre-in-gate');
+  // The pocket above the flat gate has no floor (the open gate is it), so both bodies are held
+  // in it by hand for the check.
+  for (let i = 0; i < 300; i++) {
+    const b = boss();
+    b.x = 13.5 * T; b.y = 1 * T; b.vx = 0; b.vy = 0;
+    sim.p.x = 15 * T; sim.p.y = 1 * T; sim.p.vx = 0; sim.p.vy = 0;
+    sim.p.iframeT = 9;
+    sim.step(1);
+    assert.equal(sim.world.level.gatesOpen, true, 'the gates wait above the flat gate');
+  }
+});
 
 // A foe that keeps coming back into the gate (a patroller crossing it, or an anchored kind
 // pinned to a spawn inside it) is stepped clear a few times, then the gate shuts without it:
