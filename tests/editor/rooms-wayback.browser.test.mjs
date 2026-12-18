@@ -61,7 +61,11 @@ async function openSeededRoom(t, trap) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 } });
   await ctx.addInitScript(() => { localStorage.setItem('jump-editor-autosave', 'off'); });
   const page = await ctx.newPage();
-  page.setDefaultTimeout(60000);
+  // One shared load-tolerant bound (R-ART-10) for every page/navigation wait: a smaller
+  // Playwright default silently wins over the 180 s race around goto below and flaked at
+  // load ~25 (V8-TST-3).
+  page.setDefaultTimeout(HTTP_TIMEOUT_MS);
+  page.setDefaultNavigationTimeout(HTTP_TIMEOUT_MS);
   page.on('dialog', d => d.accept());
   await Promise.race([
     page.goto(`http://127.0.0.1:${started.port}/editor/rooms/?solo#room=A9`, { waitUntil: 'load' }),

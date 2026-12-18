@@ -91,6 +91,12 @@ test('R-ART-10: every dev-server test has load-tolerant, finite readiness and re
     for (const m of src.matchAll(/for \(let i = 0; i < (\d+) && !up/g)) {
       if (Number(m[1]) < MIN_READY_TRIES) problems.push(`${rel}: readiness loop uses ${m[1]} tries (need >= ${MIN_READY_TRIES})`);
     }
+    // V8-TST-3: a literal page timeout below the shared bound silently wins over the
+    // harness's own 180 s race around goto and flakes under load. Non-literal uses are
+    // covered where their constant is pinned (HTTP_TIMEOUT_MS above for server tests).
+    for (const m of src.matchAll(/setDefault(?:Navigation)?Timeout\((\d+)\)/g)) {
+      if (Number(m[1]) < MIN_REQUEST_TIMEOUT_MS) problems.push(`${rel}: setDefaultTimeout(${m[1]}) undercuts the ${MIN_REQUEST_TIMEOUT_MS} ms load-tolerant bound (use the file's shared HTTP_TIMEOUT_MS)`);
+    }
     if (spawnsServe && !DIRECT_SERVE_ALLOWED.has(rel)) {
       problems.push(`${rel}: spawns tools/serve.mjs directly with a pre-picked port (${direct.join('; ')}); use tests/support/serve-kit.mjs`);
     }
@@ -127,7 +133,9 @@ test('R-ART-10: every dev-server test has load-tolerant, finite readiness and re
     if (Number(m[1]) < MIN_READY_TRIES) problems.push(`tests/support/serve-kit.mjs: readiness loop uses ${m[1]} tries (need >= ${MIN_READY_TRIES})`);
   }
   // The nested tools/check.mjs child in check-signal.test.mjs also needs a generous finite window
-  // to register its temp worktree and to exit on a signal under CPU load.
+  // to register its temp worktree and to exit on a signal under CPU load. Its waits share one
+  // named bound (V8-FLAKE-1: 180 s, the product's own worktree-add bound — the old literal
+  // 120 s sat below it and expired while the nested check behaved correctly).
   const signal = readFileSync(join(ROOT, 'tests/editor/check-signal.test.mjs'), 'utf8');
   for (const m of signal.matchAll(/Date\.now\(\) \+ (\d+)/g)) {
     if (Number(m[1]) < 120000) problems.push(`tests/editor/check-signal.test.mjs: check worktree deadline ${m[1]} ms (need >= 120000)`);
@@ -135,12 +143,25 @@ test('R-ART-10: every dev-server test has load-tolerant, finite readiness and re
   for (const m of signal.matchAll(/res\('timeout'\)[^\n]*\}, (\d+)\)/g)) {
     if (Number(m[1]) < 60000) problems.push(`tests/editor/check-signal.test.mjs: signal exit timeout ${m[1]} ms (need >= 60000)`);
   }
+  const signalBound = /const CHECK_DEADLINE_MS = (\d+);/.exec(signal);
+  if (!signalBound || Number(signalBound[1]) < MIN_REQUEST_TIMEOUT_MS) {
+    problems.push(`tests/editor/check-signal.test.mjs: CHECK_DEADLINE_MS must be a finite limit >= ${MIN_REQUEST_TIMEOUT_MS} ms (got ${signalBound ? signalBound[1] : 'none'})`);
+  }
+  const signalUses = (signal.match(/CHECK_DEADLINE_MS/g) || []).length - 1;
+  if (signalUses < 4) problems.push(`tests/editor/check-signal.test.mjs: CHECK_DEADLINE_MS is used ${signalUses} times (the registration, output-flow and exit waits must all share it)`);
   // The pr-pictures render spawns dev servers and a browser; its spawn/test limit follows the
   // same >= 180 s convention (it flaked at 120 s under full-suite load, DEVX-16).
   const prp = readFileSync(join(ROOT, 'tests/editor/pr-pictures.test.mjs'), 'utf8');
   const cliTimeout = /const CLI_TIMEOUT_MS = (\d+);/.exec(prp);
   if (!cliTimeout || Number(cliTimeout[1]) < MIN_REQUEST_TIMEOUT_MS) {
     problems.push(`tests/editor/pr-pictures.test.mjs: CLI_TIMEOUT_MS must be a finite limit >= ${MIN_REQUEST_TIMEOUT_MS} ms (got ${cliTimeout ? cliTimeout[1] : 'none'})`);
+  }
+  // The packed-boot steps in pack-share.test.mjs follow the same convention (V8-FLAKE-1:
+  // its old 120 s total sat below the sum of its own clone/pack/boot steps).
+  const packShare = readFileSync(join(ROOT, 'tests/editor/pack-share.test.mjs'), 'utf8');
+  const bootTimeout = /const BOOT_TIMEOUT_MS = (\d+);/.exec(packShare);
+  if (!bootTimeout || Number(bootTimeout[1]) < MIN_REQUEST_TIMEOUT_MS) {
+    problems.push(`tests/editor/pack-share.test.mjs: BOOT_TIMEOUT_MS must be a finite limit >= ${MIN_REQUEST_TIMEOUT_MS} ms (got ${bootTimeout ? bootTimeout[1] : 'none'})`);
   }
   assert.deepEqual(problems, []);
 });

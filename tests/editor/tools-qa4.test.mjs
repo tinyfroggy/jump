@@ -106,9 +106,12 @@ test('tools QA4: pack-windows never shell-executes a ref name (D4-1)', () => {
   const dir = mkdtempSync(join(tmpdir(), 'jump-qa4-pack-'));
   try {
     const repo = join(dir, 'repo');
-    // V5-FLAKE-2: finite but load-tolerant like the R-ART-10 limits (180 s) — a full clone of
-    // this repo passed 120 s once at load ~80 in a parallel full run; a real hang still fails.
-    const cloned = spawnSync('git', ['clone', '-q', '--no-local', ROOT, repo], { encoding: 'utf8', timeout: 180000 });
+    // V5-FLAKE-2 / V8-FLAKE-1: finite but load-tolerant like the R-ART-10 limits (180 s) — a
+    // --no-local (transport) clone passed 120 s once at load ~80 and was killed at 180 s at
+    // load ~130, because pack-objects is pure CPU. This test needs a committed copy to tag
+    // and pack, not transport semantics, so it clones locally (hardlinked objects, measured
+    // ~6x faster wall under load); a real hang still fails at 180 s.
+    const cloned = spawnSync('git', ['clone', '-q', ROOT, repo], { encoding: 'utf8', timeout: 180000 });
     assert.equal(cloned.status, 0, `clone: ${cloned.stderr}`);
     const git = (...a) => spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
     git('config', 'user.email', 'qa4@example.invalid'); git('config', 'user.name', 'QA4');

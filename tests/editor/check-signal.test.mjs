@@ -12,6 +12,12 @@ import { fileURLToPath } from 'node:url';
 import { listOwnWorktrees, removeOwnWorktrees, removeWorktree } from '../support/check-worktrees.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+// Finite, load-tolerant bound for every nested-check wait below (V8-FLAKE-1): 180 s matches
+// the product's own worktree-add bound (WORKTREE_TIMEOUT_MS in tools/check.mjs). The old
+// 120 s sat *below* that bound, so a nested check still legitimately adding its worktree
+// (or still cleaning up in synchronous git calls) under full-suite load outlived the test's
+// patience even though it went on to behave exactly right.
+const CHECK_DEADLINE_MS = 180000;
 // Worktree registrations are shared by every checkout. A second check can start
 // after our baseline: never signal success or remove a tree on its account.
 // Only worktrees directly under our private TMPDIR are ours.
@@ -21,10 +27,13 @@ function nestedCheck(t) {
   t.after(() => removeOwnWorktrees(dir, ROOT));
   const env = { ...process.env, TMPDIR: dir, TEMP: dir, TMP: dir };
   const child = spawn(process.execPath, ['tools/check.mjs'], { cwd: ROOT, stdio: 'pipe', env });
-  // Drain the child's output so a slow/large nested suite can never block on a full pipe.
-  child.stdout.resume();
-  child.stderr.resume();
-  return { child, dirs };
+  // Drain the child's output so a slow/large nested suite can never block on a full pipe,
+  // and keep it: the EPIPE test waits until suite output is actually flowing before it
+  // closes the pipe (a closed pipe is only noticed on the next write).
+  const chunks = [];
+  child.stdout.on('data', d => chunks.push(String(d)));
+  child.stderr.on('data', d => chunks.push(String(d)));
+  return { child, dirs, out: () => chunks.join('') };
 }
 async function stopChild(child) {
   if (child.exitCode !== null || child.signalCode !== null) return;
@@ -34,21 +43,21 @@ async function stopChild(child) {
 }
 
 test('tools QA2: SIGTERM stops check, kills its suite and removes the temp worktree (D2-10)', async t => {
-  const { child, dirs } = nestedCheck(t);
+  const { child, dirs, out } = nestedCheck(t);
   let tempDir = null;
   try {
     // Wait until the nested check's temporary worktree is registered. It is registered while
     // `git worktree add` is still initializing (or once the suite runs under load); either way
     // the signal must stop the checkout/suite and remove the worktree.
-    const deadline = Date.now() + 120000;
+    const deadline = Date.now() + CHECK_DEADLINE_MS;
     while (!tempDir && Date.now() < deadline && child.exitCode === null) {
       tempDir = dirs()[0];
       if (!tempDir) await new Promise(r => setTimeout(r, 25));
     }
-    assert.ok(tempDir, 'check registered its temp worktree');
+    assert.ok(tempDir, `check registered its temp worktree (exit ${child.exitCode}):\n${out().slice(-500)}`);
     child.kill('SIGTERM');
     const code = await new Promise(res => {
-      const timer = setTimeout(() => { child.kill('SIGKILL'); res('timeout'); }, 120000);
+      const timer = setTimeout(() => { child.kill('SIGKILL'); res('timeout'); }, CHECK_DEADLINE_MS);
       child.on('exit', c => { clearTimeout(timer); res(c); });
     });
     assert.notEqual(code, 'timeout', 'check exits promptly after SIGTERM');
@@ -61,22 +70,34 @@ test('tools QA2: SIGTERM stops check, kills its suite and removes the temp workt
 });
 
 test('tools QA3: closing stdout (EPIPE) stops check and removes the temp worktree (D3-12)', async t => {
-  const { child, dirs } = nestedCheck(t);
+  const { child, dirs, out } = nestedCheck(t);
   child.stdout.on('error', () => {});
   child.stderr.on('error', () => {});
   let tempDir = null;
   try {
-    const deadline = Date.now() + 120000;
+    const deadline = Date.now() + CHECK_DEADLINE_MS;
     while (!tempDir && Date.now() < deadline && child.exitCode === null) {
       tempDir = dirs()[0];
       if (!tempDir) await new Promise(r => setTimeout(r, 25));
     }
-    assert.ok(tempDir, 'check registered its temp worktree');
-    // Simulate `| head`: the reader goes away while the suite is printing.
+    assert.ok(tempDir, `check registered its temp worktree (exit ${child.exitCode}):\n${out().slice(-500)}`);
+    // Simulate `| head`: the reader goes away while the suite is printing. Wait until the
+    // Node step line appears first — it is printed right after the worktree add completes,
+    // so its arrival proves both that the (write-less) add is over and that output is
+    // flowing to us. Destroying the pipe during the add left the EPIPE noticeability to
+    // whenever the add and the suite's first output happened to land — past the old 120 s
+    // exit wait under load (V8-FLAKE-1). The nested suite itself stays scoped out by the
+    // runner markers in env, as before: these tests exercise check's signal/pipe/cleanup
+    // path, and nesting a second whole suite here is the load this file exists to survive.
+    const flowing = Date.now() + CHECK_DEADLINE_MS;
+    while (!/Node 22 or newer/.test(out()) && Date.now() < flowing && child.exitCode === null) {
+      await new Promise(r => setTimeout(r, 100));
+    }
+    assert.ok(/Node 22 or newer/.test(out()), `nested check reached its first post-add step before the pipe closes:\n${out().slice(-500)}`);
     child.stdout.destroy();
     child.stderr.destroy();
     const code = await new Promise(res => {
-      const timer = setTimeout(() => { child.kill('SIGKILL'); res('timeout'); }, 120000);
+      const timer = setTimeout(() => { child.kill('SIGKILL'); res('timeout'); }, CHECK_DEADLINE_MS);
       child.on('exit', c => { clearTimeout(timer); res(c); });
     });
     assert.notEqual(code, 'timeout', 'check exits promptly after its pipe closes');
@@ -166,7 +187,8 @@ exec "$REAL_GIT" "$@"
       '--test', '--test-reporter=tap', '--test-name-pattern', 'tools QA2',
       'tests/editor/check-signal.test.mjs',
     ], {
-      cwd: ROOT, encoding: 'utf8', timeout: 120000,
+      // Outer bound above the nested QA2 test's own two CHECK_DEADLINE_MS waits (V8-FLAKE-1).
+      cwd: ROOT, encoding: 'utf8', timeout: 600000,
       env: {
         ...childEnv, PATH: `${bin}:${process.env.PATH}`, REAL_GIT: realGit,
         TMPDIR: childTmp, TEMP: childTmp, TMP: childTmp,
@@ -255,7 +277,7 @@ exec "$REAL_GIT" "$@"
     child.stdout.on('data', d => { out += d; });
     child.stderr.on('data', d => { out += d; });
     const exited = new Promise(r => child.once('exit', (code, sig) => r({ code, sig })));
-    const deadline = Date.now() + 120000;
+    const deadline = Date.now() + CHECK_DEADLINE_MS;
     while (!existsSync(marker) && child.exitCode === null && Date.now() < deadline) await new Promise(r => setTimeout(r, 50));
     assert.ok(existsSync(marker), `the check reached git worktree add:\n${out}`);
     assert.equal(existsSync(`${marker}.stale`), false, 'the earlier leftover was repaired before the add');

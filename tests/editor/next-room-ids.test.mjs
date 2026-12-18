@@ -39,15 +39,18 @@ function nextEditorId(letter) {
 const blankRoom = () => Array.from({ length: 17 }, (_, r) =>
   Array.from({ length: 30 }, (_, c) => (r === 0 || c === 0 || c === 29 || r >= 15) ? '#' : '.').join(''));
 
-// Layer 1 (V7BEGIN-2): scan every test file for a literal new-room id. duplicateRoomData and
-// renameRoomData both refuse an id already in the live rects (RECTS, which includes a
-// beginner's own rooms), so a literal target like 'B9' breaks the moment a beginner's first
-// District-B room takes that id — share-ready's copy-name test did exactly this. A literal is
-// only a problem when the call is expected to succeed: shipped ids are always taken (refusal
-// tests on them are fine), and a call asserted refused within a few lines (`.ok, false`) is a
-// refusal test on a synthetic taken id, also fine. Anything else must compute its id free
-// (nextRoomId/freeRoomId/a loop like rooms-world's), at any number — a beginner can reach
-// B10, B11, … just as surely as B9.
+// Layer 1 (V7BEGIN-2, hardened V8-TST-1): scan every test file for a literal new-room id.
+// duplicateRoomData and renameRoomData both refuse an id already in the live rects (RECTS,
+// which includes a beginner's own rooms), so a literal target like 'B9' breaks the moment a
+// beginner's first District-B room takes that id — share-ready's copy-name test did exactly
+// this. A literal is only a problem when the call is expected to succeed: shipped ids are
+// always taken (refusal tests on them are fine), and a call asserted refused within a few
+// lines (`.ok, false`) is a refusal test on a synthetic taken id, also fine. Anything else
+// must compute its id free (nextRoomId/freeRoomId/a loop like rooms-world's), at any number
+// — a beginner can reach B10, B11, … just as surely as B9. The scan recognises every quote
+// style (single, double, backtick without interpolation), a nextRoomId comparison wrapped
+// over several lines, and a one-step variable holding the literal (`const id = 'B9'`), so
+// ordinary formatting cannot slip a hard-coded id past it (V8-TST-1 plants).
 function callArgs(text, openIdx) {
   const args = [];
   let depth = 0, cur = '', quote = null, esc = false;
@@ -74,6 +77,69 @@ function callArgs(text, openIdx) {
   return { args, end: text.length };
 }
 
+// A whole-argument string literal holding exactly a room id, in any quote style. A backtick
+// literal with interpolation (`` `B${n}` ``) does not match — its content is not a bare id.
+const ID_LITERAL = /^(['"`])([ABC][0-9]{1,2})\1$/;
+const literalIdOf = text => {
+  const m = ID_LITERAL.exec((text || '').trim());
+  return m ? m[2] : null;
+};
+// One-step variables: `<name> = '<literal id>'` in any quote style, anywhere in the file.
+// Only consulted where the identifier is used as a new-id target or a nextRoomId expected
+// value, so an id held for seeding sandbox data is not flagged.
+function literalIdVars(text) {
+  const vars = new Map();
+  for (const m of text.matchAll(/\b([A-Za-z_$][\w$]*)\s*=\s*(['"`])([ABC][0-9]{1,2})\2(?=\s*[,;)\]]|\s*$)/gm)) vars.set(m[1], m[3]);
+  return vars;
+}
+// The id an argument expression denotes literally: a bare literal, or a variable holding one.
+const denotedId = (expr, vars) => literalIdOf(expr) || vars.get((expr || '').trim()) || null;
+
+// Scan one test file's text for hard-coded new-room ids (see the layer-1 comment above).
+// Returns { hits, calls } — hits are human-readable lines, calls counts API uses seen (the
+// anti-vacuity floor in the test below, and the fixture test, both rely on it).
+function scanForLiteralIds(text, rel, shipped) {
+  const hits = [];
+  let calls = 0;
+  const lines = text.split('\n');
+  const vars = literalIdVars(text);
+  for (const m of text.matchAll(/\b(duplicateRoomData|renameRoomData)\s*\(/g)) {
+    calls++;
+    const { args } = callArgs(text, text.indexOf('(', m.index));
+    const id = denotedId(args[2], vars);
+    if (!id || shipped.has(id)) continue;
+    const lineNo = text.slice(0, m.index).split('\n').length;
+    const window = lines.slice(lineNo - 1, lineNo + 4).join('\n');
+    if (/\.ok\s*,\s*false|\.ok\s*===\s*false|\.ok\s*==\s*false/.test(window)) continue;
+    hits.push(`${rel}:${lineNo} ${m[1]} target '${id}' — compute the new id free (nextRoomId/freeRoomId)`);
+  }
+  for (const m of text.matchAll(/\bnextRoomId\s*\(/g)) {
+    calls++;
+    const lineNo = text.slice(0, m.index).split('\n').length;
+    const line = lines[lineNo - 1] || '';
+    if (line.trimStart().startsWith('//')) continue;
+    // Only a comparison position counts: a literal elsewhere (a duplicate's source id, say)
+    // is not an expected-next-id pin. After the call: `, 'B9'` (assert argument) or
+    // `=== 'B9'`; before it: `'B9' ===` / `'B9',` (assert argument). The search runs on the
+    // whole text around the call, not its own line, so a comparison wrapped onto the next
+    // line (`assert.equal(nextRoomId('B', {}),\n 'B9')`) is caught too (V8-TST-1), and the
+    // expected value may be a variable holding the literal.
+    const { end } = callArgs(text, text.indexOf('(', m.index));
+    const after = /^\s*\)?\s*(?:,|===?|!==?)\s*(?:(['"`])([ABC][0-9]{1,2})\1|([A-Za-z_$][\w$]*)(?=[\s,);=\]]|$))/.exec(text.slice(end));
+    let id = after ? (after[2] || vars.get(after[3] || '') || null) : null;
+    if (!id) {
+      const start = Math.max(text.lastIndexOf(';', m.index) + 1, m.index - 500);
+      const before = text.slice(start, m.index);
+      if (/assert\.\w+\s*\(/.test(before)) {
+        const cand = /(?:(['"`])([ABC][0-9]{1,2})\1|([A-Za-z_$][\w$]*))\s*(?:===?|!==?|,)\s*$/.exec(before.replace(/\s*$/, ''));
+        if (cand) id = cand[2] || vars.get(cand[3] || '') || null;
+      }
+    }
+    if (id && !shipped.has(id)) hits.push(`${rel}:${lineNo} nextRoomId compared with literal '${id}' — compute the expected id free`);
+  }
+  return { hits, calls };
+}
+
 test('next room ids: no test hard-codes a literal new room id (V7BEGIN-2 scan)', () => {
   const shipped = new Set(Object.keys(RECTS).filter(id => /^[ABC][0-9]{1,2}$/.test(id) && !customRoomIds().includes(id)));
   const files = [];
@@ -88,40 +154,41 @@ test('next room ids: no test hard-codes a literal new room id (V7BEGIN-2 scan)',
   const hits = [];
   let calls = 0;
   for (const file of files) {
-    const rel = file.slice(ROOT.length);
-    const text = readFileSync(file, 'utf8');
-    const lines = text.split('\n');
-    for (const m of text.matchAll(/\b(duplicateRoomData|renameRoomData)\s*\(/g)) {
-      calls++;
-      const { args } = callArgs(text, text.indexOf('(', m.index));
-      const target = (args[2] || '').trim();
-      const lit = /^'([ABC][0-9]{1,2})'$/.exec(target) || /^"([ABC][0-9]{1,2})"$/.exec(target);
-      if (!lit || shipped.has(lit[1])) continue;
-      const lineNo = text.slice(0, m.index).split('\n').length;
-      const window = lines.slice(lineNo - 1, lineNo + 4).join('\n');
-      if (/\.ok\s*,\s*false|\.ok\s*===\s*false|\.ok\s*==\s*false/.test(window)) continue;
-      hits.push(`${rel}:${lineNo} ${m[1]} target '${lit[1]}' — compute the new id free (nextRoomId/freeRoomId)`);
-    }
-    for (const m of text.matchAll(/\bnextRoomId\s*\(/g)) {
-      calls++;
-      const lineNo = text.slice(0, m.index).split('\n').length;
-      const line = lines[lineNo - 1] || '';
-      if (line.trimStart().startsWith('//')) continue;
-      // Only a comparison position counts: a literal elsewhere on the line (a duplicate's
-      // source id, say) is not an expected-next-id pin. After the call: `, 'B9'` (assert
-      // argument) or `=== 'B9'`; before it: `'B9' ===` / `'B9',` (assert argument).
-      const { end } = callArgs(text, text.indexOf('(', m.index));
-      const lineStart = text.lastIndexOf('\n', m.index) + 1;
-      const after = line.slice(end - lineStart);
-      const before = line.slice(0, m.index - lineStart);
-      const cand = /^\s*(?:\)|,|===?|!==?)\s*'([ABC][0-9]{1,2})'/.exec(after)
-        || (/assert\.\w+\(/.test(before) ? /'([ABC][0-9]{1,2})'\s*(?:===?|!==?|,)\s*$/.exec(before.replace(/\s*$/, '')) : null);
-      if (cand && !shipped.has(cand[1])) hits.push(`${rel}:${lineNo} nextRoomId compared with literal '${cand[1]}' — compute the expected id free`);
-    }
+    const { hits: found, calls: seen } = scanForLiteralIds(readFileSync(file, 'utf8'), file.slice(ROOT.length), shipped);
+    hits.push(...found);
+    calls += seen;
   }
   assert.ok(files.length >= 100, `the scan really walked the tests tree (${files.length} files)`);
   assert.ok(calls >= 10, `the scan really found the id APIs (${calls} calls)`);
   assert.deepEqual(hits, [], 'literal new-room ids in tests (a beginner room taking that id breaks these):');
+});
+
+// V8-TST-1: the scan must catch the shapes plain formatting slips past a line-based check —
+// a backtick literal, a comparison wrapped over lines, and an id held in a variable — while
+// leaving shipped ids, refusal tests and computed ids alone. Fixtures are scanned directly;
+// this file itself is excluded from the tree scan above, so the literals here are safe.
+test('next room ids scan: backtick, multiline and variable-held ids are caught (V8-TST-1)', () => {
+  const shipped = new Set(['A1', 'A2', 'B1', 'C1']);
+  const caught = (src, id) => {
+    const { hits } = scanForLiteralIds(src, 'fixture.test.mjs', shipped);
+    assert.ok(hits.some(h => h.includes(`'${id}'`)), `catches '${id}' in:\n${src}\n(got ${JSON.stringify(hits)})`);
+  };
+  const clean = (src, why) => {
+    const { hits } = scanForLiteralIds(src, 'fixture.test.mjs', shipped);
+    assert.deepEqual(hits, [], `${why} is not flagged:\n${src}`);
+  };
+  caught(`duplicateRoomData(data, 'A1', \`B9\`, {});`, 'B9');
+  caught(`renameRoomData(data, 'A1', "C10", {});`, 'C10');
+  caught(`assert.equal(nextRoomId('B', {}),\n  'B9');`, 'B9');
+  caught(`assert.equal(\n  'B9',\n  nextRoomId('B', {}));`, 'B9');
+  caught(`const copyId = 'B9';\nduplicateRoomData(data, 'A1', copyId, {});`, 'B9');
+  caught('const want = "C10";\nassert.equal(nextRoomId(\'C\', {}), want);', 'C10');
+  caught('const want = \`A12\`;\nassert.strictEqual(want === nextRoomId(\'A\', {}), true);', 'A12');
+  clean(`duplicateRoomData(data, 'B1', 'A1', {});`, 'a shipped target id');
+  clean(`duplicateRoomData(data, 'A1', nextRoomId('B', data), {});`, 'a computed target id');
+  clean('duplicateRoomData(data, \'A1\', `B${n}`, {});', 'an interpolated backtick id');
+  clean(`const r = duplicateRoomData(data, 'A1', 'B9', {});\nassert.equal(r.ok, false);`, 'a target asserted refused');
+  clean(`assert.equal(nextRoomId('B', {}), nextRoomId('B', {}));`, 'a computed expected id');
 });
 
 test('next room ids: the id-sensitive tests pass with a beginner room in every district (V6-beginner-1)', () => {

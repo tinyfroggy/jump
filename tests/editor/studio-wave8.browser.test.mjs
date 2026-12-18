@@ -45,7 +45,11 @@ async function studio(t, path, { auto = false, seed = SEED } = {}) {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 } });
     await ctx.addInitScript(on => { localStorage.setItem('jump-editor-autosave', on ? 'on' : 'off'); }, auto);
     const page = await ctx.newPage();
-    page.setDefaultTimeout(60000);
+    // One shared load-tolerant bound (R-ART-10) for every page/navigation wait: a smaller
+    // Playwright default silently wins over the 180 s race around goto below and flaked at
+    // load ~25 (V8-TST-3).
+    page.setDefaultTimeout(HTTP_TIMEOUT_MS);
+    page.setDefaultNavigationTimeout(HTTP_TIMEOUT_MS);
     page.on('dialog', d => d.accept());
     const url = `http://127.0.0.1:${started.port}/editor/${editor}/?solo`;
     await Promise.race([
@@ -538,7 +542,7 @@ test('V7-coverage-1: home, a slow share check shows busy, a second press runs no
   assert.equal(during.busy, 'true');
   await page.evaluate(() => document.querySelector('#shareWork').click());
   await page.waitForTimeout(300);
-  await page.locator('.share-dlg').waitFor({ timeout: 30000 });
+  await page.locator('.share-dlg').waitFor({ timeout: HTTP_TIMEOUT_MS });
   assert.equal(posts, 1, 'the second press started no second check');
   const atDialog = await shareBtn(page);
   assert.equal(atDialog.disabled, false, 'the busy face ends with the check');
@@ -559,7 +563,7 @@ test('V7-coverage-2: home, when the check cannot run share refuses unchecked and
   page.on('download', d => downloads.push(d.suggestedFilename()));
   await page.route('**/__dev/custom', r => r.abort());
   await page.locator('#shareWork').click();
-  await page.waitForFunction(() => /Start the editor/.test(document.querySelector('#toast')?.textContent || ''), null, { timeout: 30000 });
+  await page.waitForFunction(() => /Start the editor/.test(document.querySelector('#toast')?.textContent || ''), null, { timeout: HTTP_TIMEOUT_MS });
   assert.match(await s.toast(page), /Start the editor \(the JUMP launcher\) to check your map before sharing/);
   assert.match(await s.toast(page), /play checks could not run/, 'the refusal says the play checks did not run');
   assert.equal(await page.locator('.share-dlg').count(), 0, 'no download dialog for an unchecked map');

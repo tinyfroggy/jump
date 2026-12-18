@@ -91,7 +91,11 @@ async function openSeededRoom(t, floorTop) {
   const ctx = await browser.newContext({ viewport: { width: 1500, height: 1000 } });
   await ctx.addInitScript(() => { localStorage.setItem('jump-editor-autosave', 'off'); });
   const page = await ctx.newPage();
-  page.setDefaultTimeout(60000);
+  // One shared load-tolerant bound (R-ART-10) for every page/navigation wait: a smaller
+  // Playwright default silently wins over the 180 s race around goto below and flaked at
+  // load ~25 (V8-TST-3).
+  page.setDefaultTimeout(HTTP_TIMEOUT_MS);
+  page.setDefaultNavigationTimeout(HTTP_TIMEOUT_MS);
   const pageErrors = [];
   page.on('pageerror', e => pageErrors.push(e.message));
   page.on('dialog', d => d.accept().catch(() => {}));
@@ -163,17 +167,17 @@ test('V7-rooms-1: Ctrl+S keeps undo history, and the saved file stays correct', 
   const { page, dir, pageErrors } = await openSeededRoom(t, 15);
   await brush(page, '#');
   await paint(page, 12, 10, 12, 10);
-  await page.waitForFunction(() => document.querySelector('#undoDepth')?.textContent.includes('undo 1'), null, { timeout: 30000 });
+  await page.waitForFunction(() => document.querySelector('#undoDepth')?.textContent.includes('undo 1'), null, { timeout: HTTP_TIMEOUT_MS });
   await page.waitForFunction(() => {
     const d = JSON.parse(localStorage.getItem('jump-editor:room-draft:rooms') || 'null');
     const g = d && ((d.sections.rooms.A9 || {}).map || null);
     return g && String(g[10]).charAt(12) === '#';
-  }, null, { timeout: 30000 });
+  }, null, { timeout: HTTP_TIMEOUT_MS });
   assert.equal(await draftTile(page, 12, 10), '#', 'the paint is in the editor');
 
   await page.keyboard.press('Control+s');
   // Exactly 'saved' (the unsaved label "● unsaved changes" contains "saved" as a substring).
-  await page.waitForFunction(() => document.querySelector('#state')?.textContent.trim() === 'saved', null, { timeout: 60000 });
+  await page.waitForFunction(() => document.querySelector('#state')?.textContent.trim() === 'saved', null, { timeout: HTTP_TIMEOUT_MS });
   await page.waitForTimeout(2500); // the old reload fired 500 ms after the save landed
   assert.match(await undoDepth(page), /undo 1/, 'undo history survives a manual save (no reload)');
   assert.match(await page.locator('#undo').getAttribute('title'), /Undo: paint/, 'the same undo step is still there');
@@ -188,7 +192,7 @@ test('V7-rooms-1: Ctrl+S keeps undo history, and the saved file stays correct', 
       return Array.isArray(row) ? row[12] : row.charAt(12);
     } catch { return null; }
   };
-  const deadline = Date.now() + 60000;
+  const deadline = Date.now() + HTTP_TIMEOUT_MS;
   while ((await savedTile()) !== '#' && Date.now() < deadline) await page.waitForTimeout(500);
   assert.equal(await savedTile(), '#', 'the saved room has the painted tile');
 
@@ -199,7 +203,7 @@ test('V7-rooms-1: Ctrl+S keeps undo history, and the saved file stays correct', 
     const d = JSON.parse(localStorage.getItem('jump-editor:room-draft:rooms') || 'null');
     const g = d && ((d.sections.rooms.A9 || {}).map || null);
     return g && String(g[10]).charAt(12) === '.';
-  }, null, { timeout: 30000 });
+  }, null, { timeout: HTTP_TIMEOUT_MS });
   assert.match(await undoDepth(page), /redo 1/, 'the undone step is redoable');
   assert.deepEqual(pageErrors, [], 'no page errors');
 });
@@ -214,7 +218,7 @@ test('V7-rooms-3: a buried door is not ticked; clearing the tiles in front of it
   await page.waitForFunction(() => {
     const steps = [...document.querySelectorAll('#levelGuide .lg-step')];
     return steps.some(s => /Link it with a door/.test(s.textContent || ''));
-  }, null, { timeout: 60000 });
+  }, null, { timeout: HTTP_TIMEOUT_MS });
   await page.waitForTimeout(800);
   let s = await doorStep();
   assert.match(s.cls, /warn/, 'the door step warns instead of ticking');
@@ -230,7 +234,7 @@ test('V7-rooms-3: a buried door is not ticked; clearing the tiles in front of it
     const steps = [...document.querySelectorAll('#levelGuide .lg-step')];
     const el = steps.find(x => /Link it with a door/.test(x.textContent || ''));
     return el && /✓/.test(el.textContent || '');
-  }, null, { timeout: 60000 });
+  }, null, { timeout: HTTP_TIMEOUT_MS });
   s = await doorStep();
   assert.doesNotMatch(s.cls, /warn/, 'the warning clears when the doorway is clear');
   assert.deepEqual(pageErrors, [], 'no page errors');
@@ -250,7 +254,7 @@ test('V7BEGIN-1: a tall room door over a drop warns to add a ledge; painting the
   await page.waitForFunction(() => {
     const steps = [...document.querySelectorAll('#levelGuide .lg-step')];
     return steps.some(s => /Link it with a door/.test(s.textContent || ''));
-  }, null, { timeout: 60000 });
+  }, null, { timeout: HTTP_TIMEOUT_MS });
   await page.waitForTimeout(800);
   let s = await doorStep();
   assert.match(s.cls, /warn/, 'the door step warns instead of ticking');
@@ -268,7 +272,7 @@ test('V7BEGIN-1: a tall room door over a drop warns to add a ledge; painting the
     const steps = [...document.querySelectorAll('#levelGuide .lg-step')];
     const el = steps.find(x => /Link it with a door/.test(x.textContent || ''));
     return el && /✓/.test(el.textContent || '');
-  }, null, { timeout: 60000 });
+  }, null, { timeout: HTTP_TIMEOUT_MS });
   s = await doorStep();
   assert.doesNotMatch(s.cls, /warn/, 'the warning clears when the ledge is painted');
   assert.deepEqual(pageErrors, [], 'no page errors');
@@ -289,7 +293,7 @@ test('V7-BEG-1b: a thin slab inside the door warns like the crossing check; clea
   await page.waitForFunction(() => {
     const steps = [...document.querySelectorAll('#levelGuide .lg-step')];
     return steps.some(s => /Link it with a door/.test(s.textContent || ''));
-  }, null, { timeout: 60000 });
+  }, null, { timeout: HTTP_TIMEOUT_MS });
   await page.waitForTimeout(800);
   let s = await doorStep();
   assert.match(s.cls, /warn/, 'the door step warns instead of ticking');
@@ -304,7 +308,7 @@ test('V7-BEG-1b: a thin slab inside the door warns like the crossing check; clea
     const steps = [...document.querySelectorAll('#levelGuide .lg-step')];
     const el = steps.find(x => /Link it with a door/.test(x.textContent || ''));
     return el && /✓/.test(el.textContent || '');
-  }, null, { timeout: 60000 });
+  }, null, { timeout: HTTP_TIMEOUT_MS });
   s = await doorStep();
   assert.doesNotMatch(s.cls, /warn/, 'the warning clears when the slab top is cleared');
   assert.deepEqual(pageErrors, [], 'no page errors');

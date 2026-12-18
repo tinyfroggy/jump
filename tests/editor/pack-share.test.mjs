@@ -15,6 +15,13 @@ import { scrubPersonal, isPersonalLine } from '../../tools/works/personal.mjs';
 import { stripPersonal } from '../../editor/shared/share.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+// One shared finite, load-tolerant bound (R-ART-10) for every clone/pack/browser step here.
+// The boot test used to allow 120 s in total while its own steps (clone, pack, two browser
+// boots waited on at 15 s each) each needed only healthy-but-slow seconds alone — under
+// full-suite load the total expired even though every step was merely slow (V8-FLAKE-1).
+// The test's own timeout is a wider outer bound (600 s): a genuinely hung step still fails
+// first at its own 180 s bound below.
+const BOOT_TIMEOUT_MS = 180000;
 
 const walk = d => readdirSync(d).flatMap(n => {
   const f = join(d, n);
@@ -78,7 +85,10 @@ function findEsbuild() {
 function cloneHead() {
   const dir = mkdtempSync(join(tmpdir(), 'jump-pack-share-'));
   const repo = join(dir, 'repo');
-  execFileSync('git', ['clone', '-q', '--no-local', ROOT, repo], { encoding: 'utf8' });
+  // A local clone (hardlinked objects): this test needs a committed copy, not transport
+  // semantics, and --no-local's pack-objects pass is the CPU-expensive part that blew the
+  // old bounds under load (V8-FLAKE-1 clone kill, measured ~6x wall under load).
+  execFileSync('git', ['clone', '-q', ROOT, repo], { encoding: 'utf8', timeout: BOOT_TIMEOUT_MS });
   // Pack with this working tree's packer/personal module, not a stale committed copy.
   cpSync(join(ROOT, 'tools/pack-windows.mjs'), join(repo, 'tools/pack-windows.mjs'));
   cpSync(join(ROOT, 'tools/works/personal.mjs'), join(repo, 'tools/works/personal.mjs'));
@@ -87,7 +97,7 @@ function cloneHead() {
 
 function pack(repo, esbuild) {
   execFileSync(process.execPath, ['tools/pack-windows.mjs', 'HEAD', '--esbuild', esbuild], {
-    cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000,
+    cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: BOOT_TIMEOUT_MS,
   });
   const share = join(repo, 'dist/share');
   const built = readdirSync(share).find(n => n.startsWith('JUMP-') && existsSync(join(share, n, 'JUMP.html')));
@@ -126,7 +136,7 @@ async function sampleCanvas(page) {
   });
 }
 
-test('R-PLAY-4: the packed JUMP.html boots to the title and into A2 in Chromium', { timeout: 120000 }, async t => {
+test('R-PLAY-4: the packed JUMP.html boots to the title and into A2 in Chromium', { timeout: 600000 }, async t => {
   if (!process.env.PLAYWRIGHT_CORE) { t.skip('PLAYWRIGHT_CORE not set'); return; }
   const esbuild = findEsbuild();
   if (!esbuild) { t.skip('esbuild not found (set JUMP_ESBUILD or install esbuild)'); return; }
@@ -142,14 +152,16 @@ test('R-PLAY-4: the packed JUMP.html boots to the title and into A2 in Chromium'
     const errors = [];
     const open = async url => {
       const page = await browser.newPage({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });
+      page.setDefaultTimeout(BOOT_TIMEOUT_MS);
+      page.setDefaultNavigationTimeout(BOOT_TIMEOUT_MS);
       page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
       page.on('console', m => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
-      await page.goto(url);
+      await page.goto(url, { timeout: BOOT_TIMEOUT_MS });
       return page;
     };
     // Title screen (no URL query).
     const titlePage = await open(fileUrl);
-    await titlePage.waitForFunction(() => window.JUMP && window.JUMP.world && window.JUMP.menu, null, { timeout: 15000 });
+    await titlePage.waitForFunction(() => window.JUMP && window.JUMP.world && window.JUMP.menu, null, { timeout: BOOT_TIMEOUT_MS });
     await titlePage.waitForTimeout(500);
     const title = await titlePage.evaluate(() => ({
       hasJump: !!window.JUMP,
@@ -178,7 +190,7 @@ test('R-PLAY-4: the packed JUMP.html boots to the title and into A2 in Chromium'
       for (let i = 0; i < d.length; i += 4 * 97) sum += d[i] + d[i + 1] + d[i + 2];
       if (sum <= 1000) return null;
       return { room: run.roomId, foes: w.enemies.length, drawn: sum, lastError: localStorage.getItem('jump-mv:lastError') };
-    }, null, { timeout: 15000 });
+    }, null, { timeout: BOOT_TIMEOUT_MS });
     const state = await entered.jsonValue();
     await roomPage.waitForTimeout(800);
     const after = await roomPage.evaluate(() => ({
