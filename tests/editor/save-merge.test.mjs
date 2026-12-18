@@ -135,7 +135,7 @@ test('PER-1: adoptSaved keeps an in-flight deletion (and reports it), instead of
 
 test('ART-9: Art, Enemies and Boss editors save through the merged sectionSaver and saveSections accepts a base', () => {
   const common = srcOf('editor/shared/common.js');
-  assert.match(common, /export async function saveSections\(sections, \{ check = false, editor = null, base = null, renames = null, renamedBlocks = null, recreated = null, gens = null \} = \{\}\)/, 'saveSections takes the base, rename maps, drawings drawn again and the loaded generations');
+  assert.match(common, /export async function saveSections\(sections, \{ check = false, editor = null, base = null, renames = null, renamedBlocks = null, recreated = null, gens = null, deferWarnings = false \} = \{\}\)/, 'saveSections takes the base, rename maps, drawings drawn again, the loaded generations and the deferred-warnings flag (V7-persistence-2)');
   assert.match(common, /const payload = base \? \{ sections: clone\(sections\), base: clone\(base\), check \} : \{ sections: clone\(sections\), check \};/, 'saveSections sends sections (+ base) for the server-side atomic merge (R-ART-2)');
   assert.match(common, /payload\.renames = clone\(renames\)/, 'saveSections sends the drawing rename map (R-ROOMDATA-7)');
   assert.match(common, /return base \? \{ \.\.\.result, sections: result\.sections \?\? clone\(sections\), conflicts: result\.conflicts \|\| \[\] \} : result;/, 'saveSections returns the server merged sections and conflicts');

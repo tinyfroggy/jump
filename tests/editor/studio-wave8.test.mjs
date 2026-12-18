@@ -39,22 +39,22 @@ test('NEW-studio-1: a copied drawing no save has taken rides over the newest sav
   await saveEnemiesWithCopies(saver, { my_copy: { n: 1 } }, { theirs: { n: 2 } });
   assert.deepEqual(saver.calls, [{
     extra: { sprites: { theirs: { n: 2 }, my_copy: { n: 1 } } },
-    opts: { extraBase: { sprites: { theirs: { n: 2 } } } },
-  }]);
+    opts: { extraBase: { sprites: { theirs: { n: 2 } } }, deferWarnings: true },
+  }], 'the copy rides over the newest drawings, deferring warnings to the combined toast (wave 11)');
 });
 
 test('NEW-studio-1: a name saved meanwhile keeps the saved drawing, and no drawings means a plain save', async () => {
   const saver = fakeSaver();
   await saveEnemiesWithCopies(saver, { taken: { n: 1 } }, { taken: { n: 2 } });
   await saveEnemiesWithCopies(saver);
-  assert.deepEqual(saver.calls, [{ extra: undefined, opts: undefined }, { extra: undefined, opts: undefined }]);
+  assert.deepEqual(saver.calls, [{ extra: {}, opts: { deferWarnings: true } }, { extra: {}, opts: { deferWarnings: true } }], 'both take the plain save path (no copied drawing rides along), deferring warnings to the combined toast (wave 11)');
 });
 
 test('Wave 8 wiring: both foe editors fill the name box on save, and Texts and Art restore their drafts', () => {
   const enemies = srcOf('editor/enemies/enemies.js');
   assert.match(enemies, /fillEmptyName\(\$\('#foeName'\), 'Enemy'\)[\s\S]*?const mark = edits;/, 'Enemies names the foe before it marks what it sends');
   const bosses = srcOf('editor/bosses/bosses.js');
-  assert.match(bosses, /async function save\([^)]*\) \{\s*settleNames\(\);/, 'every Bosses save settles the names first');
+  assert.match(bosses, /async function saveNow\([^)]*\) \{\s*settleNames\(\);/, 'every Bosses save settles the names first (saveNow is the queued save body, wave 11)');
   // V6-content-1: settling inside save() must not queue a second identical auto-save.
   assert.match(bosses, /if \(auto && !settlingName\) auto\.poke\(\);/, 'Bosses: settling does not poke auto-save');
   assert.match(bosses, /settlingName = !saving;\s*markDirty\(\); settlingName = false;/, 'Bosses: settleNames suppresses the poke only for the save that carries it');
