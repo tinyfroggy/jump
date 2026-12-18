@@ -19,6 +19,7 @@ import { CW, CH } from '../../js/works/world/layout.js';
 import { TRAP_RULES } from '../../js/works/world/traps.js';
 import { translatedForResize, itemVisibleInRoom, effectiveRepeat, rawDepth, normalizeFit } from '../../js/works/view/layer-fit.js';
 import { wallBetween, worldOfRoomId } from './room-move.js';
+import { remapFoeParams } from '../shared/foe-core.js'; // V2-ROOMS-4: foe tunings remap by placement identity
 
 export const TILE = 16; // room pixels per tile (the editor's T)
 export const MIN_SCREENS = 1, MAX_SCREENS = 6;
@@ -153,27 +154,7 @@ export function remapParams(oldMap, newMap, params) {
   return { params: out, dropped };
 }
 
-// Per-placement foe tunings (foeParams[glyph], reading order like params): a resize rebuilds
-// each list from the placements that survive, position by position, so a survivor keeps its own
-// tuning and a cut placement's tuning goes with it (V2-content-1) — never a stale slot for a
-// glyph the smaller room no longer places. New placements from growing start untuned ({}).
-export function remapFoeParams(oldMap, newMap, foeParams) {
-  const out = { ...(foeParams || {}) }, dropped = {};
-  if (!foeParams || typeof foeParams !== 'object' || Array.isArray(foeParams)) return { foeParams: out, dropped };
-  const positions = (map, ch) => { const m = new Map(); let i = 0; (map || []).forEach((row, r) => { for (let c = 0; c < String(row).length; c++) if (row[c] === ch) m.set(`${c},${r}`, i++); }); return m; };
-  for (const ch of Object.keys(foeParams)) {
-    if (ch.length !== 1) continue;
-    const list = Array.isArray(foeParams[ch]) ? foeParams[ch] : [];
-    const before = positions(oldMap, ch), after = positions(newMap, ch);
-    let lost = 0;
-    for (const pos of before.keys()) if (!after.has(pos)) lost++;
-    if (lost) dropped[ch] = lost;
-    if (!after.size) { delete out[ch]; continue; }
-    out[ch] = [...after.keys()].map(pos => { const i = before.get(pos); return i === undefined ? {} : (list[i] ?? {}); });
-  }
-  if (!Object.keys(out).length) return { foeParams: {}, dropped };
-  return { foeParams: out, dropped };
-}
+export { remapFoeParams };
 
 // Arrival spots (entries[from] = [col, row]) outside the new room go, and are reported: an
 // outside spot made the author gate refuse every save, with no editor UI to fix it (RDA-1).

@@ -437,3 +437,105 @@ test('V2-content-1 property: after any sequence of placement edits, foeParams is
     if (rnd() < 0.06 && data.foes[g]) { del(data, g, {}); invariant(step, 'eraseDelete'); }
   }
 });
+
+test('V2-ROOMS-5: painting a foe before a tuned foe does not move the tuning (identity, not slot)', async () => {
+  const { syncFoeParamsMapped } = await import('../../editor/shared/foe-core.js');
+  const oldMap = Array.from({ length: 10 }, () => '.'.repeat(10));
+  oldMap[8] = '.....2....'; // tuned foe at (5,8)
+  const foeParams = { '2': [{}, { hp: 9 }] }; // wait: only one placement in oldMap — art below fixes the scene
+  const scene = Array.from({ length: 10 }, () => '.'.repeat(10));
+  scene[8] = '.....2....';
+  const before = { '2': [{ hp: 9 }] };
+  void foeParams;
+  const newMap = scene.slice(); newMap[2] = '..2.......'; // paint another copy at (2,2), earlier in reading order
+  const out = syncFoeParamsMapped(scene, newMap, before, ['2']).foeParams;
+  assert.deepEqual(out, { '2': [{}, { hp: 9 }] }, 'the new copy is untuned; the tuned copy at (5,8) keeps hp 9');
+  void oldMap;
+});
+
+test('V2-ROOMS-4/5 property: each tuned placement keeps exactly its own tuning through any edit sequence', async () => {
+  const { syncFoeParamsMapped, deleteFoeWithErase: del } = await import('../../editor/shared/foe-core.js');
+  const { remapFoeParams } = await import('../../editor/rooms/room-resize.js');
+  // Identity model: a placement is (glyph, position). Its tuning survives an edit iff the same
+  // glyph is still at the same position afterwards; overwritten/moved/new placements are untuned.
+  let seed = 987654321;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const glyphs = ['1', '2', 'C'];
+  const W = 12, H = 9;
+  const data = { rooms: { A9: { name: 'R', map: Array.from({ length: H }, () => '.'.repeat(W)) } }, overrides: {}, foes: {} };
+  for (const g of glyphs) data.foes[g] = { name: g, base: 'crawler', hp: 3 };
+  const expected = new Map(); // `${g}@${c},${r}` -> hp (absent = untuned)
+  const placements = map => {
+    const out = [];
+    map.forEach((row, r) => { for (let c = 0; c < row.length; c++) if (glyphs.includes(row[c])) out.push([row[c], c, r]); });
+    return out;
+  };
+  const applyNewMap = (newMap, viaResize = false) => {
+    const oldMap = data.rooms.A9.map;
+    const nextExpected = new Map();
+    for (const [g, c, r] of placements(newMap)) {
+      const was = oldMap[r]?.[c] === g ? expected.get(`${g}@${c},${r}`) : undefined;
+      if (was) nextExpected.set(`${g}@${c},${r}`, was);
+    }
+    expected.clear(); for (const [k, v] of nextExpected) expected.set(k, v);
+    const fp = viaResize
+      ? remapFoeParams(oldMap, newMap, data.rooms.A9.foeParams || {}).foeParams
+      : syncFoeParamsMapped(oldMap, newMap, data.rooms.A9.foeParams, Object.keys(data.foes)).foeParams;
+    if (Object.keys(fp).length) data.rooms.A9.foeParams = fp; else delete data.rooms.A9.foeParams;
+    data.rooms.A9.map = newMap;
+  };
+  const check = (step, op) => {
+    const byGlyph = {};
+    for (const [g, c, r] of placements(data.rooms.A9.map)) (byGlyph[g] ||= []).push(expected.get(`${g}@${c},${r}`) ? { hp: expected.get(`${g}@${c},${r}`) } : {});
+    assert.deepEqual(data.rooms.A9.foeParams || {}, byGlyph, `step ${step} after ${op}: every placement carries exactly its own tuning`);
+  };
+  const setTile = (map, r, c, ch) => map.map((row, i) => i === r ? row.slice(0, c) + ch + row.slice(c + 1) : row);
+  for (let step = 0; step < 180; step++) {
+    const g = glyphs[Math.floor(rnd() * glyphs.length)];
+    const r = Math.floor(rnd() * H), c = Math.floor(rnd() * W), op = Math.floor(rnd() * 6);
+    if (!data.foes[g] && op !== 5) continue;
+    if (op === 0) applyNewMap(setTile(data.rooms.A9.map, r, c, g)); // paint (maybe before a tuned foe)
+    else if (op === 1) applyNewMap(setTile(data.rooms.A9.map, r, c, '.')); // erase one
+    else if (op === 2) { // cut a rect
+      let m = data.rooms.A9.map;
+      for (let y = r; y < Math.min(H, r + 2); y++) for (let x = c; x < Math.min(W, c + 3); x++) m = setTile(m, y, x, '.');
+      applyNewMap(m);
+    } else if (op === 3) { // paste a copied 2x3 region over another spot (snapshot first)
+      const src = data.rooms.A9.map.map(row => row.slice(c, c + 3));
+      let m = data.rooms.A9.map;
+      const dr = Math.floor(rnd() * (H - 2)), dc = Math.floor(rnd() * (W - 3));
+      src.slice(0, 3).forEach((rowStr, i) => { for (let x = 0; x < rowStr.length; x++) m = setTile(m, dr + i, dc + x, rowStr[x]); });
+      applyNewMap(m);
+    } else if (op === 4) { // tune a random placement with a unique hp
+      const pls = placements(data.rooms.A9.map).filter(([gg]) => gg === g);
+      if (!pls.length) continue;
+      const [, pc, pr] = pls[Math.floor(rnd() * pls.length)];
+      const hp = 100 + step;
+      expected.set(`${g}@${pc},${pr}`, hp);
+      const list = (data.rooms.A9.foeParams ||= {})[g] ||= [];
+      const idx = pls.findIndex(([, cc, rr]) => cc === pc && rr === pr);
+      while (list.length <= idx) list.push({});
+      list[idx] = { hp };
+      check(step, 'tune');
+      continue;
+    } else { // resize-crop to 8 cols via the resize remap, then pad back with air
+      const oldMap = data.rooms.A9.map;
+      const cropped = oldMap.map(row => row.slice(0, 8));
+      const remapped = remapFoeParams(oldMap, cropped, data.rooms.A9.foeParams || {}).foeParams;
+      const padded = cropped.map(row => row.padEnd(W, '.'));
+      const keep = new Map();
+      for (const [gg, cc, rr] of placements(padded)) { const was = oldMap[rr]?.[cc] === gg ? expected.get(`${gg}@${cc},${rr}`) : undefined; if (was) keep.set(`${gg}@${cc},${rr}`, was); }
+      expected.clear(); for (const [k, v] of keep) expected.set(k, v);
+      data.rooms.A9.map = padded;
+      if (Object.keys(remapped).length) data.rooms.A9.foeParams = remapped; else delete data.rooms.A9.foeParams;
+      check(step, 'resize');
+      continue;
+    }
+    check(step, `op${op}`);
+    if (rnd() < 0.05 && data.foes[g]) {
+      del(data, g, {});
+      for (const k of [...expected.keys()]) if (k.startsWith(`${g}@`)) expected.delete(k);
+      check(step, 'eraseDelete');
+    }
+  }
+});

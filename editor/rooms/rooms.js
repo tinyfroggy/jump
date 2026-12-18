@@ -24,7 +24,7 @@ import { duplicateRoomData, nextRoomId } from './room-duplicate.js';
 import { setOverrideMap, roomDataSnapshot, roomContentDirty } from './room-edits.js';
 import { COLLAPSED_GROUPS_KEY, brushFootprint, filterBrushGroups, glyphSpriteName, parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel } from './brush-palette.js';
 import { createRoomHistory, restoreDoorsStep, draftAdoptable, scrubRoomRefs, scrubDoors } from './undo-logic.js';
-import { syncFoeParams, foeParamOk } from '../shared/foe-core.js';
+import { syncFoeParams, syncFoeParamsMapped, foeParamOk } from '../shared/foe-core.js';
 import { resizeRoom, resizeWhy, resizeImpact, outsideScenery } from './room-resize.js';
 import { preserveTemplateObligations } from './room-templates.js';
 import { attachWorldMap } from './world-map.js';
@@ -385,18 +385,21 @@ function commit() {
   const map = cur.grid.map(l => l.join(''));
   if (cur.isNew) {
     const r = data.rooms[cur.id];
+    const oldMap = r.map; // before this edit: tunings follow their placement, not their slot (V2-ROOMS-5)
     r.map = map;
     r.params = syncPieceParams(r.params, map).params; // one setting per NPC, gun, module and lore plate
-    { const fp = syncFoeParams(r.foeParams, map, Object.keys(data.foes)).foeParams; // one tuning slot per placed foe (ENT-7)
+    { const fp = syncFoeParamsMapped(oldMap, map, r.foeParams, Object.keys(data.foes)).foeParams; // one tuning slot per placed foe (ENT-7)
       if (Object.keys(fp).length) r.foeParams = fp; else delete r.foeParams; } // never a slot with no placement (V2-content-1)
   } else {
     // A shipped room back at the shipped map has no change to store: drop the map claim (keeping
     // any params-only override), so undo leaves no redundant override behind (ROOMDATA-2).
+    const oldOvMap = (data.overrides[cur.id] && data.overrides[cur.id].map) || MAPS[cur.id] || [];
     setOverrideMap(data.overrides, cur.id, map, MAPS[cur.id] || []);
     // The same per-placement tuning rides on the override (ENT-7), kept only while it tunes
-    // something the shipped map does not already say.
+    // something the shipped map does not already say. Positional remap from the pre-edit map
+    // (override map if any, else the shipped map) so a survivor keeps its own tuning (V2-ROOMS-5).
     const ov = data.overrides[cur.id];
-    const fp = syncFoeParams(ov && ov.foeParams, map, Object.keys(data.foes)).foeParams;
+    const fp = syncFoeParamsMapped(oldOvMap, map, ov && ov.foeParams, Object.keys(data.foes)).foeParams;
     const anyTuned = Object.values(fp).some(l => (l || []).some(p => p.hp != null || p.speed != null || p.damage != null));
     if (Object.keys(fp).length && (anyTuned || (ov && ov.foeParams))) data.overrides[cur.id] = { ...(ov || {}), foeParams: fp };
     else if (ov && Object.hasOwn(ov, 'foeParams')) {
@@ -1572,10 +1575,12 @@ function applyResize(id, newW, newH) {
   const impact = resizeImpact(data, RECTS, id, newW, newH, sizeOfItem);
   const scOut = impact && impact.scenery ? impact.scenery : outsideScenery(data.scenery[id], cols, rows);
   const paramLost = impact ? Object.entries(impact.droppedParams || {}).filter(([, n]) => n > 0) : [];
+  const foeLost = impact ? Object.entries(impact.droppedFoeTunings || {}).filter(([, n]) => n > 0) : [];
   const lost = [impact && impact.cutOff.length ? `${impact.cutOff.length} tile${impact.cutOff.length === 1 ? '' : 's'}` : '',
     scOut.tiles ? `${scOut.tiles} block tile${scOut.tiles === 1 ? '' : 's'}` : '',
     scOut.items ? `${scOut.items} picture${scOut.items === 1 ? '' : 's'}` : '',
     ...paramLost.map(([ch, n]) => `${n} ${ch === 'S' ? 'sign text' : glName(ch)} setting${n === 1 ? '' : 's'}`),
+    ...foeLost.map(([ch, n]) => `${n} tuned ${glName(ch)} cop${n === 1 ? 'y' : 'ies'}`),
     impact && impact.droppedEntries.length ? `${impact.droppedEntries.length} arrival spot${impact.droppedEntries.length === 1 ? '' : 's'} (from ${impact.droppedEntries.join(', ')})` : '',
     impact && impact.droppedTraps ? `${impact.droppedTraps} trap machine${impact.droppedTraps === 1 ? '' : 's'}` : ''].filter(Boolean);
   const movedNote = scOut.moved ? `\n\n${scOut.moved} sky picture${scOut.moved === 1 ? '' : 's'} will move with the room's centre, so they stay where you see them on screen.` : '';

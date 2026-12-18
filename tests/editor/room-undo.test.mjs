@@ -302,7 +302,7 @@ test('sessions: undo/redo across two rooms restores each room exactly, the other
 
 test('ENT-7: rooms.js syncs foeParams in commit() and validates tuning in the params panel', () => {
   const src = roomsSrc();
-  assert.match(src, /syncFoeParams\(r\.foeParams, map, Object\.keys\(data\.foes\)\)/, 'commit() syncs per-placement foe tuning for new rooms');
+  assert.match(src, /syncFoeParamsMapped\(oldMap, map, r\.foeParams, Object\.keys\(data\.foes\)\)/, 'commit() remaps per-placement foe tuning by placement identity for new rooms (V2-ROOMS-5)');
   assert.match(src, /foeParamOk\(/, 'the tuning inputs validate with foeParamOk before saving');
   assert.match(src, /tune placed enemy|reset to the enemy/, 'per-placement rows offer tuning and a reset to the enemy defaults');
 });
