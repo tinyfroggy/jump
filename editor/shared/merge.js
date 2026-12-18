@@ -286,20 +286,41 @@ export function mergeWork(mineIn, theirsIn, { shipped = [], takeTheirs = false }
     for (const [g, f] of Object.entries(th.foes)) if (glyphTo.get(g) !== null) foes[glyphTo.has(g) ? glyphTo.get(g) : g] = f;
     th.foes = foes;
     const remap = rows => (Array.isArray(rows) ? rows : []).map(r => typeof r === 'string' ? [...r].map(c => (glyphTo.has(c) ? (glyphTo.get(c) || '.') : c)).join('') : r);
+    // ENT-7/V3-content-4: per-placement tunings follow their PLACEMENTS through the glyph
+    // remap. When two of their glyphs land on one target (identical foes, pool exhausted),
+    // a per-key copy would overwrite one list with the other and leave the merged room with
+    // fewer settings than placements — work its own gate refuses. So rebuild each touched
+    // def's lists positionally: walk the NEW map, each placement takes the tuning its
+    // source placement (same cell, old glyph) carried.
+    const rebuildFoeParams = (def, oldMap) => {
+      if (!isObj(def) || !isObj(def.foeParams) || !Array.isArray(oldMap) || !Array.isArray(def.map)) return;
+      const oldIndex = new Map();
+      const seen = {};
+      oldMap.forEach((row, r) => { for (let c = 0; c < String(row).length; c++) { const ch = row[c]; oldIndex.set(`${ch}@${c},${r}`, seen[ch] || 0); seen[ch] = (seen[ch] || 0) + 1; } });
+      const out = {}, sources = {};
+      def.map.forEach((row, r) => {
+        for (let c = 0; c < String(row).length; c++) {
+          const to = row[c];
+          const from = String(oldMap[r] || '')[c];
+          if (from === undefined) continue;
+          const target = glyphTo.has(from) ? glyphTo.get(from) : from;
+          if (!target || target !== to || !Object.hasOwn(foes, to)) continue; // only defined foe glyphs carry tunings
+          (sources[to] ||= new Set()).add(from);
+          const list = Array.isArray(def.foeParams[from]) ? def.foeParams[from] : [];
+          (out[to] ||= []).push(list[oldIndex.get(`${from}@${c},${r}`)] ?? {});
+        }
+      });
+      for (const [to, froms] of Object.entries(sources)) {
+        if (froms.size > 1) notes.push(`enemies ${[...froms].sort().join(' and ')} are the same foe, so both are now enemy ${to} here — their per-copy tunings were combined placement by placement`);
+      }
+      if (Object.keys(out).length) def.foeParams = out; else delete def.foeParams;
+    };
+    const mapsBefore = new Map();
+    for (const r of Object.values(th.rooms)) if (isObj(r) && Array.isArray(r.map)) mapsBefore.set(r, r.map);
+    for (const o of Object.values(th.overrides)) if (isObj(o) && Array.isArray(o.map)) mapsBefore.set(o, o.map);
     for (const r of Object.values(th.rooms)) if (isObj(r)) r.map = remap(r.map);
     for (const o of Object.values(th.overrides)) if (isObj(o)) o.map = remap(o.map);
-    // ENT-7: per-placement tunings are keyed by glyph — they follow the same remap as the maps.
-    const remapFoeParams = def => {
-      if (!isObj(def) || !isObj(def.foeParams)) return;
-      const out = {};
-      for (const [g, list] of Object.entries(def.foeParams)) {
-        const to = glyphTo.has(g) ? glyphTo.get(g) : g;
-        if (to) out[to] = list;
-      }
-      def.foeParams = out;
-    };
-    for (const r of Object.values(th.rooms)) remapFoeParams(r);
-    for (const o of Object.values(th.overrides)) remapFoeParams(o);
+    for (const [def, oldMap] of mapsBefore) rebuildFoeParams(def, oldMap);
   }
 
   // 3. new rooms: the same id in a different place is a different room -> the next free number.

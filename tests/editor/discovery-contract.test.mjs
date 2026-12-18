@@ -79,22 +79,84 @@ test('discovery: brush groups and art picker derive generically from the data (n
   assert.ok(artLayers.includes('Object.keys(data.sprites)'), 'drawing pickers derive from data.sprites');
 });
 
-// The section registry: every section of the editor-data shape must name its discovery
-// surfaces here. Adding a section to EMPTY() (common.js) without a row fails this test —
-// that is what would have caught blocks-missing-from-search and unsorted room fields.
-const SURFACE_ROWS = {
-  version: 'the file version every gate reads (share.js SECTIONS check + custom.js CUSTOM.version)',
-  rooms: 'Studio search kind room; catalog used-in maps; merge rooms',
-  overrides: 'Studio search (changed room); catalog maps; merge overrides',
-  doors: 'merge doors; author gate door specs',
-  foes: 'catalog foe:; search enemy/boss; descriptors custom:; room brushes custom group',
-  sprites: 'catalog drawing:; search drawing; art layers picker; foe/block art references',
-  scenery: 'catalog rooms-showing; room art layers',
-  blocks: 'catalog block:; search block; room brushes blocks group',
-  reskins: 'catalog redrawn marks (art.from mine); runtime reskin lookups',
+// The section registry (V3-content-5): every section of the editor-data shape names the
+// surfaces it must appear on, and each row is a PROBE that really runs those builders on a
+// sentinel fixture containing one entry of that section. A row that merely claims a surface
+// in words (the planted-'gadgets' experiment: a lying row passed 4/4) fails here, because
+// the sentinel entry is in no catalog/search/descriptor/gate/merge output. Adding a section
+// to EMPTY() without a working probe fails too.
+const SECTION_PROBES = {
+  version: {
+    sentinel: d => { d.version = 99; },
+    // The author gate reads CUSTOM.version from the data file (checkArt), so the wiring pin is
+    // its version check; the share preview gate deliberately does not re-check version.
+    check: () => /CUSTOM\.version !== 1/.test(readFileSync(join(ROOT, 'tools/works/custom-apply.mjs'), 'utf8')) || 'the author gate does not refuse a non-1 data version',
+  },
+  rooms: {
+    sentinel: d => { d.rooms.A9 = { name: 'Probe Room', rects: [[0, 0, 1, 1]], map: ['.#'] }; },
+    check: d => buildIndex(d, {}).some(e => e.kind === 'room' && e.id === 'A9') || 'a new room is not in Studio search',
+  },
+  overrides: {
+    sentinel: d => { d.overrides.A1 = { map: ['.#'] }; },
+    check: d => buildIndex(d, { A1: 'Wake' }).some(e => e.kind === 'room' && e.id === 'A1' && /Changed by you/.test(e.sub)) || 'a repainted room is not in Studio search as changed',
+  },
+  doors: {
+    sentinel: d => { d.rooms.A9 = { name: 'Probe Room', rects: [[0, 0, 1, 1]], map: ['.#'] }; d.doors = [['A9', 'A1', {}]]; },
+    check: d => mergeWork(emptyWork(), structuredClone(d), { shipped: ['A1'] }).data.doors.length === 1 || 'a door is lost in a work merge',
+  },
+  foes: {
+    sentinel: d => { d.sprites.pic_probe = spr('enemy'); d.foes['2'] = { name: 'Probe Foe', base: 'crawler', hp: 3, sprite: 'pic_probe', size: 1 }; },
+    check: d => {
+      const catIds = new Set(buildCatalog({ data: d, maps: {}, rooms: {}, game: {} }).map(e => e.id));
+      if (!catIds.has('foe:2')) return 'a foe is not in the Library catalog';
+      if (!buildIndex(d, {}).some(e => e.id === '2' && e.kind === 'enemy')) return 'a foe is not in Studio search';
+      if (!allFoeDescriptors(d, {}).some(x => x.id === 'custom:2')) return 'a foe has no descriptor';
+      return true;
+    },
+  },
+  sprites: {
+    sentinel: d => { d.sprites.pic_probe = spr('enemy'); },
+    check: d => {
+      const catIds = new Set(buildCatalog({ data: d, maps: {}, rooms: {}, game: {} }).map(e => e.id));
+      if (!catIds.has('drawing:pic_probe')) return 'a drawing is not in the Library catalog';
+      if (!buildIndex(d, {}).some(e => e.kind === 'drawing' && e.id === 'pic_probe')) return 'a drawing is not in Studio search';
+      return true;
+    },
+  },
+  scenery: {
+    sentinel: d => {
+      d.sprites.pic_probe = spr('enemy');
+      d.rooms.A9 = { name: 'Probe Room', rects: [[0, 0, 1, 1]], map: ['.#'] };
+      d.scenery.A9 = { items: [{ art: 'pic_probe', layer: 'back', x: 1, y: 1 }] };
+    },
+    check: d => {
+      const entry = buildCatalog({ data: d, maps: {}, rooms: {}, game: {} }).find(e => e.id === 'drawing:pic_probe');
+      return (entry && entry.usedIn.includes('A9')) || 'scenery using a drawing does not surface in the Library (used-in rooms)';
+    },
+  },
+  blocks: {
+    sentinel: d => { d.sprites.pic_probe = spr('block'); d.blocks.probeblk = { art: 'pic_probe', base: '#' }; },
+    check: d => {
+      const catIds = new Set(buildCatalog({ data: d, maps: {}, rooms: {}, game: {} }).map(e => e.id));
+      if (!catIds.has('block:probeblk')) return 'a block is not in the Library catalog';
+      if (!buildIndex(d, {}).some(e => e.kind === 'block' && e.id === 'probeblk')) return 'a block is not in Studio search';
+      return true;
+    },
+  },
+  reskins: {
+    sentinel: d => { d.sprites.pic_probe = spr('enemy'); d.reskins = { wk_eye: 'pic_probe' }; },
+    check: d => {
+      const eye = buildCatalog({ data: d, maps: {}, rooms: {}, game: {} }).find(e => e.id === 'enemy:e');
+      return (eye && eye.art && eye.art.from === 'mine' && eye.art.key === 'pic_probe') || 'a reskin does not surface on the shipped enemy card';
+    },
+  },
 };
-test('discovery: every data section has a named discovery surface row', () => {
+test('discovery: every data section has a sentinel probe that really runs its surfaces', () => {
   for (const section of Object.keys(EMPTY())) {
-    assert.ok(Object.hasOwn(SURFACE_ROWS, section), `data section '${section}' has no discovery-surface row in tests/editor/discovery-contract.test.mjs — give it one (catalog/search/brushes/descriptors/gate) or remove the section`);
+    const probe = SECTION_PROBES[section];
+    assert.ok(probe, `data section '${section}' has no discovery probe in tests/editor/discovery-contract.test.mjs — add one that RUNS the real catalog/search/descriptor/gate/merge builders on a sentinel entry (a words-only row does not count, V3-content-5)`);
+    const data = { ...emptyWork(), rooms: {}, overrides: {} };
+    probe.sentinel(data);
+    assert.equal(probe.check(data), true, `section '${section}': ${probe.check(data)}`);
   }
 });

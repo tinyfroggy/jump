@@ -539,3 +539,25 @@ test('V2-ROOMS-4/5 property: each tuned placement keeps exactly its own tuning t
     }
   }
 });
+
+test('V3-content-4: merging two identical foes onto one glyph combines their tunings placement by placement', async () => {
+  const { mergeWork } = await import('../../editor/shared/merge.js');
+  const foe = { name: 'Twin', base: 'pod', hp: 4, sprite: 'aa', size: 1 };
+  const spr = { palette: { '.': null, a: '#ff0000' }, frames: [['aa']] };
+  const mine = { version: 1, rooms: {}, overrides: {}, doors: [], foes: { '2': structuredClone(foe) }, sprites: { aa: spr }, scenery: {}, blocks: {}, reskins: {} };
+  for (const ch of '123456789CDEIJNOQTUVWZ') if (ch !== '2') mine.foes[ch] = { name: `Filler ${ch}`, base: 'crawler', hp: 1, sprite: 'aa', size: 1 };
+  const bigMap = Array.from({ length: 17 }, (_, r) => r === 1 ? '2.3' + '.'.repeat(27) : '.'.repeat(30));
+  const theirs = {
+    version: 1, doors: [],
+    rooms: { A9: { name: 'Twin room', rects: [[0, 0, 1, 1]], map: bigMap, foeParams: { '2': [{ hp: 11 }], '3': [{ hp: 22 }] } } },
+    overrides: {},
+    foes: { '2': structuredClone(foe), '3': structuredClone(foe) },
+    sprites: { aa: spr }, scenery: {}, blocks: {}, reskins: {},
+  };
+  const { data, notes } = mergeWork(mine, theirs, { shipped: ['A1'] });
+  const room = Object.values(data.rooms).find(r => r.name === 'Twin room');
+  assert.equal(room.map[1].slice(0, 3), '2.2', 'both placements paint the shared glyph');
+  assert.deepEqual(room.foeParams?.['2'], [{ hp: 11 }, { hp: 22 }], 'tunings follow their placements onto the shared glyph (not overwritten)');
+  assert.ok(notes.some(n => /same foe/.test(n)), 'the merge says the tunings were combined');
+  assert.deepEqual(validateShareData(data, { knownRooms: ['A1', ...Object.keys(data.rooms)], shippedRooms: ['A1'] }), [], 'merged work passes its own gate');
+});
