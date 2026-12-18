@@ -1146,9 +1146,33 @@ const server = createServer(async (req, res) => {
       return;
     }
     try {
+      // Revalidatable caching (perf wave 2): a play-test re-loads ~250 modules; with no-store
+      // every Play click re-downloads and re-parses all of them (seconds under load). Serve
+      // no-cache + a strong ETag (size+mtime+ctime): the browser revalidates each request,
+      // an unchanged file answers 304 with no body, and any edit changes the ETag so the new
+      // body is served at once. Game code under /js/ additionally gets a short max-age below
+      // so repeat Play clicks in one sitting skip the fetch queue entirely. The editor's own
+      // save endpoints and the JSON API above stay no-store.
+      const st = await stat(real).catch(() => null);
+      const etag = st && st.isFile() ? `W/"${st.size}-${Math.floor(st.mtimeMs)}-${Math.floor(st.ctimeMs)}"` : null;
+      if (etag && req.headers['if-none-match'] === etag) {
+        res.writeHead(304, { 'Cache-Control': 'no-cache', ETag: etag }).end();
+        return;
+      }
       const body = await readFile(real);
       // Extensions are keyed case-insensitively: UPPER.JS is JavaScript, not octet-stream (D6-6).
-      res.writeHead(200, { 'Content-Type': TYPES[extname(real).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+      // Game code files under /js/ may be served from the browser cache for a short window:
+      // a play-test loads ~250 modules, and repeat Play clicks in one sitting then skip both
+      // the fetch queue and the re-parse. The window is short (60 s) so a developer's code
+      // edit is picked up again within a minute. The editor's data files (custom-data.js,
+      // and room-maps.js which author-works regenerates on every save) are excluded: saves
+      // rewrite them in place and a play-test must always see the newest saved maps — they
+      // stay no-cache above, revalidated by ETag on every load (the play panel's ?v=
+      // cache-buster is on the document URL only, so this does not fight it).
+      const clean = requestPath.replace(/\\/g, '/');
+      const dataFile = clean.endsWith('/custom-data.js') || clean.endsWith('/room-maps.js');
+      const cacheControl = clean.startsWith('/js/') && !dataFile ? 'max-age=60' : 'no-cache';
+      res.writeHead(200, { 'Content-Type': TYPES[extname(real).toLowerCase()] || 'application/octet-stream', 'Cache-Control': cacheControl, ...(etag ? { ETag: etag } : {}) });
       res.end(body);
     } catch (e) {
       // A folder without its trailing slash (/editor): send the browser to /editor/ so relative links work.
