@@ -264,8 +264,11 @@ function trapShareErrors(id, traps, size) {
 // { shippedRooms, knownRooms }: door endpoints, overrides and art-layer rooms are then
 // checked against them (E3-11); without them only the room-id pattern is checked, since a
 // door to a shipped room (A3) is legitimate in a file that does not carry that room.
-export function validateShareData(data, { shippedRooms, knownRooms, knownSprites, knownBlocks, knownFoes, knownWorldStarts } = {}) {
+// Quality rules (what saving only warns about: work still being built) are problems too, unless
+// the caller passes a `quality` list to collect them in, as an import into your own work does.
+export function validateShareData(data, { shippedRooms, knownRooms, knownSprites, knownBlocks, knownFoes, knownWorldStarts, quality } = {}) {
   const errors = [];
+  const unfinished = quality || errors;
   if (!isObj(data)) return ['That file does not hold editor work.'];
   // A "__proto__" key anywhere (a hand-made file) must be refused, never stored.
   let deepReported = false;
@@ -418,7 +421,7 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
     errors.push(...roomSoundErrors(id, r));
     const size = tileSize(r.rects) || (Array.isArray(r.map) && r.map.length && r.map.every(row => typeof row === 'string') ? { cols: r.map[0].length, rows: r.map.length } : null);
     if (r.traps != null) errors.push(...trapShareErrors(id, r.traps, size));
-    if (r.entries !== undefined && !isObj(r.entries)) errors.push(`New room ${id} is broken: its entries should be a list of named things.`);
+    if (r.entries != null && !isObj(r.entries)) errors.push(`New room ${id} is broken: its entries should be a list of named things.`);
     else if (isObj(r.entries)) for (const [from, ex] of Object.entries(r.entries)) {
       const where = `New room ${id} entry from ${from}`;
       const fromRoom = isObj(data.rooms) ? data.rooms[from] : null;
@@ -432,8 +435,8 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
       else if (size && (ex[0] < 0 || ex[1] < 0 || ex[0] >= size.cols || ex[1] >= size.rows))
         errors.push(`${where} is broken: [${ex[0]}, ${ex[1]}] is outside the room.`);
     }
-    errors.push(...foeParamShareErrors(id, r));
-    if (r.params !== undefined && !isObj(r.params)) errors.push(`New room ${id} is broken: its settings (params) should be named values.`);
+    unfinished.push(...foeParamShareErrors(id, r));
+    if (r.params != null && !isObj(r.params)) errors.push(`New room ${id} is broken: its settings (params) should be named values.`);
     else if (isObj(r.params)) for (const [k, v] of Object.entries(r.params))
       if (k.length === 1 && v !== undefined && !Array.isArray(v)) errors.push(`New room ${id} is broken: its settings (params.${k}) should be a list.`);
   }
@@ -479,8 +482,8 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
   if (isObj(data.overrides)) for (const [id, r] of Object.entries(data.overrides)) {
     checkMap(r, `Changed room ${id}`);
     if (isObj(data.rooms) && Object.hasOwn(data.rooms, id)) errors.push(`Changed room ${id} is not a shipped room: only the game's own rooms can be repainted.`);
-    if (isObj(r)) errors.push(...foeParamShareErrors(id, r));
-    if (isObj(r) && r.params !== undefined && !isObj(r.params)) errors.push(`Changed room ${id} is broken: its settings (params) should be named values.`);
+    if (isObj(r)) unfinished.push(...foeParamShareErrors(id, r));
+    if (isObj(r) && r.params != null && !isObj(r.params)) errors.push(`Changed room ${id} is broken: its settings (params) should be named values.`);
     else if (isObj(r) && isObj(r.params)) for (const [k, v] of Object.entries(r.params))
       if (k.length === 1 && v !== undefined && !Array.isArray(v)) errors.push(`Changed room ${id} is broken: its settings (params.${k}) should be a list.`);
     if (isObj(r) && Array.isArray(r.map) && r.map.every(row => typeof row === 'string') && RECTS[id]) {
@@ -499,18 +502,22 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
   if (isObj(data.foes)) for (const [g, f] of Object.entries(data.foes)) {
     if (!FOE_GLYPH_POOL.includes(g) || g.length !== 1) errors.push(`Enemy ${g} is broken: enemy glyphs are 1 to 9, then spare letters (${FOE_GLYPH_POOL}).`);
     else if (!isObj(f)) errors.push(`Enemy ${g} is broken.`);
-    else if (f.sprite !== undefined && typeof f.sprite !== 'string') errors.push(`Enemy ${g} is broken: its drawing should be a name.`);
-    else if (f.name !== undefined && typeof f.name !== 'string') errors.push(`Enemy ${g} is broken: its name should be text.`);
+    else if (f.sprite != null && typeof f.sprite !== 'string') errors.push(`Enemy ${g} is broken: its drawing should be a name.`);
+    else if (f.name != null && typeof f.name !== 'string') errors.push(`Enemy ${g} is broken: its name should be text.`);
     else if (f.sprite && !drawingThere(f.sprite)) errors.push(`Enemy ${g} is broken: no drawing called '${f.sprite}'.`);
     else if (!FOE_BASES.includes(f.base)) errors.push(`Enemy ${g} is broken: unknown behaviour '${f.base}'.`);
     else if (f.size != null && !(Number.isInteger(f.size) && f.size >= 1 && f.size <= 4)) errors.push(`Enemy ${g} is broken: its size should be 1 to 4.`);
-    else if (f.hp != null && !(Number.isFinite(f.hp) && f.hp >= 1 && f.hp <= foeHpCap(f))) errors.push(`Enemy ${g} is broken: its health should be 1 to ${foeHpCap(f)}${foeTier(f) === 'enemy' ? ' for an enemy (mini-boss/boss: up to 999)' : ''}.`);
-    else if (f.tier != null && !['enemy', 'mini', 'boss'].includes(f.tier)) errors.push(`Enemy ${g} is broken: its kind should be enemy, mini-boss or boss.`);
-    else if (f.reward != null && f.reward !== 'vessel') errors.push(`Enemy ${g} is broken: its reward should be a heart piece.`);
-    else if (f.hpDormant != null && !(Number.isInteger(f.hpDormant) && f.hpDormant >= 1 && f.hpDormant <= 999)) errors.push(`Enemy ${g} is broken: its dormant health should be 1 to 999.`);
+    // Past the 999 ceiling the save refuses too; a plain enemy's lower cap only warns there.
+    else if (badHealth(f) && foeHpCap(f) === 999) errors.push(healthError(f, g));
     else if (f.speed != null && !(Number.isFinite(f.speed) && f.speed >= 0.5 && f.speed <= 2)) errors.push(`Enemy ${g} is broken: its speed should be 0.5 to 2.`);
     else if (f.damage != null && !(Number.isInteger(f.damage) && f.damage >= 1 && f.damage <= 3)) errors.push(`Enemy ${g} is broken: its damage should be 1 to 3.`);
-    else if (f.fight != null) errors.push(...fightErrors(f, g));
+    else {
+      if (badHealth(f)) unfinished.push(healthError(f, g));
+      if (f.tier != null && !['enemy', 'mini', 'boss'].includes(f.tier)) unfinished.push(`Enemy ${g} is broken: its kind should be enemy, mini-boss or boss.`);
+      if (f.reward != null && f.reward !== 'vessel') unfinished.push(`Enemy ${g} is broken: its reward should be a heart piece.`);
+      if (f.hpDormant != null && !(Number.isInteger(f.hpDormant) && f.hpDormant >= 1 && f.hpDormant <= 999)) unfinished.push(`Enemy ${g} is broken: its dormant health should be 1 to 999.`);
+      if (f.fight != null) unfinished.push(...fightErrors(f, g));
+    }
   }
   if (isObj(data.sprites)) for (const [n, s] of Object.entries(data.sprites)) {
     if (n === '__proto__') continue; // already reported by the scan above
@@ -522,7 +529,7 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
       errors.push(`Drawing “${n}” is too big: pictures can be at most ${MAX_DRAWING_PX} x ${MAX_DRAWING_PX}.`);
     else if (framesBroken(s.frames))
       errors.push(`Drawing “${n}” has broken pictures.`);
-    if (s.fps !== undefined && !(Number.isFinite(s.fps) && s.fps > 0))
+    if (s.fps != null && !(Number.isFinite(s.fps) && s.fps > 0))
       errors.push(`Drawing “${n}” has a broken speed (fps): it should be a number.`);
     errors.push(...animErrors(n, s));
     // One-character palette keys, a see-through '.', no pixel without a colour (ART-2).
@@ -541,16 +548,16 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
     if (BAD_ROOM_IDS.has(id)) continue;
     const where = `Art layers in room ${id}`;
     if (!isObj(sc)) { errors.push(`${where} are broken.`); continue; }
-    if (sc.sky !== undefined && !(Array.isArray(sc.sky) && sc.sky.length >= 1 && sc.sky.length <= 2 && sc.sky.every(isHexColor)))
+    if (sc.sky != null && !(Array.isArray(sc.sky) && sc.sky.length >= 1 && sc.sky.length <= 2 && sc.sky.every(isHexColor)))
       errors.push(`${where} have broken sky colours: the sky should be one or two hex colours.`);
-    if (sc.likeWall !== undefined) {
+    if (sc.likeWall != null) {
       if (typeof sc.likeWall !== 'string' || !sc.likeWall)
-        errors.push(`${where} have a broken borrowed back wall: it should name a room like A2.`);
+        unfinished.push(`${where} have a broken borrowed back wall: it should name a room like A2.`);
       else if (known && !known.has(sc.likeWall))
-        errors.push(`${where} borrow the back wall of ${sc.likeWall}, which is not a known room.`);
+        unfinished.push(`${where} borrow the back wall of ${sc.likeWall}, which is not a known room.`);
     }
-    if (sc.likeWallFit !== undefined && !FIT_MODES.includes(sc.likeWallFit))
-      errors.push(`${where} have a broken borrowed-wall fit: it should be once, stretch, cover or tile.`);
+    if (sc.likeWallFit != null && !FIT_MODES.includes(sc.likeWallFit))
+      unfinished.push(`${where} have a broken borrowed-wall fit: it should be once, stretch, cover or tile.`);
     if (sc.items !== undefined && (!Array.isArray(sc.items) || sc.items.some(it => !isObj(it))))
       errors.push(`${where} are broken: their pictures should be a list.`);
     if (Array.isArray(sc.items)) for (const it of sc.items) {
@@ -561,14 +568,15 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
         if (!Number.isFinite(it[k]))
           errors.push(`${where} are broken: a picture needs a position (x and y numbers).`);
       for (const k of ['fps', 'scale', 'alpha', 'depth', 'repeat', 'repeatY'])
-        if (it[k] !== undefined && !Number.isFinite(it[k]))
-          errors.push(`${where} are broken: a picture's ${k} should be a number.`);
-      if (it.fit !== undefined && !FIT_MODES.includes(it.fit))
-        errors.push(`${where} are broken: a picture's fit should be once, stretch, cover or tile.`);
+        // null reads as unset, as in the save check; only the downward spacing warns on it there.
+        if (it[k] !== undefined && !Number.isFinite(it[k]) && (it[k] !== null || k === 'repeatY'))
+          (k === 'repeatY' ? unfinished : errors).push(`${where} are broken: a picture's ${k} should be a number.`);
+      if (it.fit != null && !FIT_MODES.includes(it.fit))
+        unfinished.push(`${where} are broken: a picture's fit should be once, stretch, cover or tile.`);
       for (const k of ['repeat', 'repeatY']) {
         const v = it[k];
         if (v !== undefined && Number.isFinite(v) && (v < 0 || (v > 0 && v < 1) || v > REPEAT_MAX))
-          errors.push(`${where} are broken: a picture's ${k} should be 0 (only once) or between 1 and ${REPEAT_MAX}.`);
+          unfinished.push(`${where} are broken: a picture's ${k} should be 0 (only once) or between 1 and ${REPEAT_MAX}.`);
       }
       if (it.effect != null) {
         if (typeof it.effect !== 'string' || !Object.hasOwn(EFFECTS, it.effect))
@@ -607,9 +615,12 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
     else if (v === '') errors.push(`Redrawn game art “${k}” is broken: it needs the name of a drawing.`);
     else if (!drawingThere(v)) errors.push(`Redrawn game art “${k}” is broken: no drawing called '${v}'.`);
   }
-  errors.push(...qualityWarnings(data));
+  unfinished.push(...qualityWarnings(data));
   return errors;
 }
+
+const badHealth = f => f.hp != null && !(Number.isFinite(f.hp) && f.hp >= 1 && f.hp <= foeHpCap(f));
+const healthError = (f, g) => `Enemy ${g} is broken: its health should be 1 to ${foeHpCap(f)}${foeTier(f) === 'enemy' ? ' for an enemy (mini-boss/boss: up to 999)' : ''}.`;
 
 // A boss gate (G) that does not seal is a fence a player can jump over or stand on.
 // This is a sharing rule, not a save rule: work-in-progress gates save freely in the
@@ -649,7 +660,7 @@ export function unsealedGateErrors(data) {
 
 // A grounded foe painted into solid rock (both neighbours solid) can never move —
 // the same grid-local quality rule the author warns about (checkFoeSpots). Grounded
-// shipped glyphs are FOE_OF minus AIR_FOES in js/works/foes/roles.js (pinned by a
+// shipped glyphs are FOE_OF minus AIR_FOES in js/works/foes/glyphs.js (pinned by a
 // test there); a file's own foes are grounded unless their def says air.
 const GROUNDED_SHIPPED = new Set(['c', 'p', 'q', 'w', 'b', 'd', 'y', 'x', 'R', 'B']);
 export function foeSpotErrors(data) {
@@ -711,6 +722,7 @@ export function roomReplacementErrors(mine, file, { shippedRooms } = {}) {
   const cur = isObj(mine) ? mine : {}, inc = isObj(file) ? file : {};
   const candidate = { ...cur, rooms: inc.rooms || {}, overrides: inc.overrides || {}, doors: inc.doors || [], scenery: inc.scenery || {} };
   const errors = validateShareData(candidate, {
+    quality: [], // unfinished parts do not stop a Replace: the save that follows only warns
     shippedRooms,
     knownSprites: Object.keys(cur.sprites || {}),
     knownBlocks: Object.keys(cur.blocks || {}),
@@ -765,7 +777,9 @@ function cleanHeader(header, data) {
 }
 
 // Read a shared-map file (or a plain editor export). Never throws:
-// { ok: true, data, header, summary } or { ok: false, errors: [plain message] }.
+// { ok: true, data, header, summary, warnings } or { ok: false, errors: [plain message] }.
+// `importing: true` is a file coming into your own work: unfinished parts (the quality rules)
+// are listed in `warnings` and do not refuse it. Without it they are errors (sharing, merging).
 export function parseShareFile(text, opts = {}) {
   const fail = errors => ({ ok: false, errors: Array.isArray(errors) ? errors : [errors] });
   // Files saved by Windows Notepad often start with a byte-order mark.
@@ -801,7 +815,8 @@ export function parseShareFile(text, opts = {}) {
   // Never throws (the contract above): validation and cleaning walk the file, so any
   // surprise deep in a hand-made file becomes a plain refusal its callers can show (E7-3).
   try {
-    const errors = validateShareData(rawData, opts);
+    const quality = opts.importing ? [] : undefined;
+    const errors = validateShareData(rawData, { ...opts, quality });
     if (errors.length) return fail([`That shared map is broken, so nothing was added:`, ...errors.slice(0, 8)]);
     // A file holding nothing at all must not preview as a successful "0 rooms" import
     // (and, in the Room editor, must never be able to Replace your rooms with empty ones).
@@ -810,10 +825,17 @@ export function parseShareFile(text, opts = {}) {
     if (!count) return fail('That file holds no editor work (no rooms, drawings, enemies or blocks), so nothing was added.');
     const data = stripPersonal(normalizeData(rawData));
     const clean = cleanHeader(header, data);
-    return { ok: true, data, header: clean, summary: summarizeData(data) };
+    return { ok: true, data, header: clean, summary: summarizeData(data), warnings: (quality || []).map(w => w.replace(/ (?:is|are) broken:/, ':')) };
   } catch {
     return fail('That shared map is broken, so nothing was added: its contents could not be read.');
   }
+}
+
+// What an import preview says about unfinished parts ('' when there are none).
+export function unfinishedNote(warnings) {
+  if (!warnings || !warnings.length) return '';
+  const more = warnings.length > 5 ? `\n…and ${warnings.length - 5} more (see Checks in the Room editor).` : '';
+  return `It can be added. Still to finish before you can share it:\n${warnings.slice(0, 5).join('\n')}${more}`;
 }
 
 // What is in a piece of editor data, for the preview: counts, names and room maps.

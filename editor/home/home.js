@@ -5,7 +5,7 @@ import { $, h, toast, download, pickFile, loadData, serverUp, frameCanvas, lastR
 import { startIcons, icon } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { readRecent } from '../shared/recent.js';
-import { parseShareFile, downloadShareFile, shareProblems, shareRefusal } from '../shared/share.js';
+import { parseShareFile, downloadShareFile, shareProblems, shareRefusal, unfinishedNote } from '../shared/share.js';
 import { planWorkAddition, saveWorkAddition } from '../shared/save-paths.js';
 import { conflictText } from '../shared/save-merge.js';
 import { openView, markBooted } from '../shared/embed.js'; // markBooted: Find presses (#shareWork…) wait for boot (BEG-1)
@@ -157,6 +157,8 @@ function previewDialog(parsed) {
   const addBtn = h('button', { class: 'primary' }, 'Add it to my work');
   const cancelBtn = h('button', {}, 'Cancel');
   const row = h('div', { class: 'row', style: 'margin-top:10px' }, addBtn, cancelBtn);
+  const unfinished = unfinishedNote(parsed.warnings);
+  if (unfinished) head.append(h('p', { class: 'msg' }, h('span', { class: 'warn' }, unfinished)));
   dlg.append(h('h3', {}, 'Open a shared map'), head, roomList, msg, row);
   document.body.append(dlg);
   cancelBtn.onclick = () => dlg.close();
@@ -212,6 +214,7 @@ async function openSharedMap() {
   try { mine = await loadData(); } catch { /* preview still works with the game's own rooms */ }
   try { shippedRooms = Object.keys((await import('../../js/works/world/layout.js')).RECTS).filter(id => !(mine && mine.rooms && mine.rooms[id])); } catch { shippedRooms = null; }
   const parsed = parseShareFile(text, {
+    importing: true,
     shippedRooms: shippedRooms || undefined,
     knownRooms: [...(shippedRooms || []), ...Object.keys((mine && mine.rooms) || {})],
     knownSprites: Object.keys((mine && mine.sprites) || {}),

@@ -55,13 +55,23 @@ let up = null, upCheckedAt = 0, upProbe = null;
 const UP_CACHE_MS = 30000;
 export const SERVER_DOWN_HINT = 'The dev server is not running: the game server stopped, but your work is still here in this editor and has not been lost. Restart the server (npm start, or PORT=8080 node tools/serve.mjs), keep this page open, and press Save again — saving retries on its own when the server is back. (Export JSON also keeps a copy.)';
 export function noteServerDown() { up = false; upCheckedAt = 0; }
+// The server's news about the person's work (it could not be loaded, or part of it is set aside):
+// said once per page, not on every re-ping.
+let noticeSaid = null;
+function tellNotice(notice) {
+  if (!notice || notice === noticeSaid || typeof document === 'undefined') return;
+  noticeSaid = notice;
+  try { toast(notice, 15000); } catch { noticeSaid = null; /* page not ready: say it on the next ping */ }
+}
 export async function serverUp(force = false) {
   if (upProbe) return upProbe;
   if (!force && up === true && Date.now() - upCheckedAt < UP_CACHE_MS) return true;
   upProbe = (async () => {
     try {
       const r = await fetch('/__dev/ping', { cache: 'no-store' });
-      up = r.ok && (await r.json()).ok === true;
+      const answer = r.ok ? await r.json() : null;
+      up = !!answer && answer.ok === true;
+      tellNotice(answer && answer.notice);
       upCheckedAt = up ? Date.now() : 0;
     } catch { up = false; upCheckedAt = 0; }
     return up;

@@ -41,6 +41,7 @@ const actorImportLine = lineOf(actorIndex, "import './");
 const foesFiles = walk('js/works/foes').filter(f => f.endsWith('.js'));
 const foesSource = new Map(foesFiles.map(f => [f, read(f)]));
 const rolesSource = read('js/works/foes/roles.js');
+const glyphsSource = read('js/works/foes/glyphs.js'); // FOE_OF and AIR_FOES live here (roles.js re-exports them)
 const extraTuningSource = read('js/chapter/extra-tuning.js');
 const commonSource = read('editor/shared/common.js');
 const customApplySource = read('tools/works/custom-apply.mjs');
@@ -107,9 +108,9 @@ for (const kind of [...kinds].sort()) {
 
   checkActorWiring(kind, problems);
   if (entries.length === 0) {
-    problems.push(`${kind}: roles: add \`<letter>: '${kind}'\` to FOE_OF in js/works/foes/roles.js:${lineOf(rolesSource, 'export const FOE_OF')} (plus EXTRA_KINDS for an extra foe, or BASE for a base foe)`);
+    problems.push(`${kind}: roles: add \`<letter>: '${kind}'\` to FOE_OF in js/works/foes/glyphs.js:${lineOf(glyphsSource, 'export const FOE_OF')} (plus EXTRA_KINDS for an extra foe, or BASE for a base foe)`);
   } else if (entries.length > 1) {
-    problems.push(`${kind}: roles: FOE_OF has more than one glyph (${entries.map(([ch]) => ch).join(', ')}) in js/works/foes/roles.js:${lineOf(rolesSource, 'export const FOE_OF')}`);
+    problems.push(`${kind}: roles: FOE_OF has more than one glyph (${entries.map(([ch]) => ch).join(', ')}) in js/works/foes/glyphs.js:${lineOf(glyphsSource, 'export const FOE_OF')}`);
   }
 
   const extra = !has(BASE_OF, kind);
@@ -138,7 +139,7 @@ for (const kind of [...kinds].sort()) {
       problems.push(`${kind}: editor glyph: GLYPHS['${glyph}'].sprite is '${g.sprite}', should be '${kind}' in editor/shared/common.js:${glyphLine}`);
     }
     if (!!g.air !== AIR_FOES.has(glyph)) {
-      problems.push(`${kind}: roles air set: ${g.air ? "add" : "remove"} '${glyph}' ${g.air ? 'to' : 'from'} AIR_FOES in js/works/foes/roles.js:${lineOf(rolesSource, 'export const AIR_FOES')} (matches GLYPHS['${glyph}'].air)`);
+      problems.push(`${kind}: roles air set: ${g.air ? "add" : "remove"} '${glyph}' ${g.air ? 'to' : 'from'} AIR_FOES in js/works/foes/glyphs.js:${lineOf(glyphsSource, 'export const AIR_FOES')} (matches GLYPHS['${glyph}'].air)`);
     }
   }
 

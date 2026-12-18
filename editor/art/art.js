@@ -11,7 +11,7 @@ import { filterNames, filterGroups, KIND_EXAMPLES } from './art-search.js';
 import { rememberRecent } from '../shared/recent.js';
 import { openHistory } from '../shared/history.js';
 import * as L from './art-logic.js';
-import { parseShareFile, stripPersonal } from '../shared/share.js';
+import { parseShareFile, stripPersonal, unfinishedNote } from '../shared/share.js';
 import { ANIM_STATES, ANIM_LABEL, ANIM_TAG_COLORS, frameIn, fpsOf, MIN_MS, MAX_MS, previewFrame, thumbFrameIndex, foeAnimWords } from '../../js/works/custom/art-anim.js';
 // Tag colours generated from the one ANIM_TAG_COLORS list (ART-13), not hand-listed in index.html.
 document.head.append(h('style', { id: 'animTagColors' }, Object.entries(ANIM_TAG_COLORS).map(([s, c]) => `.t-${s} { --tag: ${c}; }`).join('\n')));
@@ -1147,7 +1147,7 @@ async function importJson(spriteFile = false) {
   // broken or unrelated file is refused with a plain message and imports nothing. A single
   // drawing file (one palette + frames) still imports as before.
   let d;
-  const parsed = parseShareFile(text, { knownSprites: Object.keys(data.sprites || {}), knownBlocks: Object.keys(data.blocks || {}), knownFoes: Object.keys(data.foes || {}), knownWorldStarts: Object.values(data.rooms || {}).filter(r => r && r.start === true && typeof r.world === 'string' && r.world !== 'main').map(r => r.world) });
+  const parsed = parseShareFile(text, { importing: true, knownSprites: Object.keys(data.sprites || {}), knownBlocks: Object.keys(data.blocks || {}), knownFoes: Object.keys(data.foes || {}), knownWorldStarts: Object.values(data.rooms || {}).filter(r => r && r.start === true && typeof r.world === 'string' && r.world !== 'main').map(r => r.world) });
   if (fromJs) d = { sprites: fromJs };
   else if (parsed.ok) d = parsed.data;
   else {
@@ -1169,7 +1169,9 @@ async function importJson(spriteFile = false) {
   if (!r.imported && !addedSections.length) return toast(['No drawings found in that file.', ...r.notes].join('\n'), 6000);
   data.sprites = r.sprites; data.foes = r.foes; data.blocks = r.blocks; data.reskins = r.reskins;
   setDirty(true); select(Object.keys(data.sprites).sort().pop());
-  toast([r.imported ? `Imported ${r.imported} drawing${r.imported > 1 ? 's' : ''}.` : 'Imported enemies and blocks.', ...r.notes].join('\n'), r.notes.length ? 8000 : 3000);
+  // Art import takes drawings, enemies and blocks, so only unfinished enemies are its business.
+  const notes = [...r.notes, unfinishedNote((parsed.ok && !fromJs ? parsed.warnings : []).filter(w => w.startsWith('Enemy ')))].filter(Boolean);
+  toast([r.imported ? `Imported ${r.imported} drawing${r.imported > 1 ? 's' : ''}.` : 'Imported enemies and blocks.', ...notes].join('\n'), notes.length ? 8000 : 3000);
 }
 // Asking about a PNG import in a dialog, not a native prompt box (ART-11): the frame count (with
 // pngFramePlan's plain words live as it is typed, cut columns and all) and the drawing's name in

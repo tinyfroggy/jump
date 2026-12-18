@@ -14,7 +14,7 @@ import { EFFECTS } from '../../js/works/art/astra/library.js';
 import { animErrors } from '../../js/works/custom/art-anim.js';
 import { drawingKeyErrors, isHexColour } from '../../js/works/custom/drawing-check.js';
 import { FIT_MODES, REPEAT_MAX, itemLost } from '../../js/works/view/layer-fit.js';
-import { FOE_OF, AIR_FOES } from '../../js/works/foes/roles.js';
+import { FOE_OF, AIR_FOES } from '../../js/works/foes/glyphs.js';
 
 // Malformed editor data (a section of the wrong type, a room that is not an object) is a
 // named error here, never a stack trace: every consumer below guards its section first.
@@ -25,7 +25,7 @@ const BASE_GLYPHS = '#.%X=^v<>~AGHY:rnoSlgmkjuicpeatqhfwzdbyxsRMBLKPF';
 export const allowedGlyphs = () => new Set([...BASE_GLYPHS, ...customFoes().map(f => f.glyph)]);
 
 // Aerial foes with a body bigger than one tile: glyph -> [width, height] in pixels. Such a body is
-// centred on its tile's middle (AIR_CENTRED in js/works/foes/roles.js, which run.js parseRoom uses: the foe's
+// centred on its tile's middle (AIR_CENTRED in js/works/foes/glyphs.js, which run.js parseRoom uses: the foe's
 // bottom is the tile's middle plus half the height), so the whole box must be open air: every tile it
 // touches must exist and not be solid.
 export const AIR_BODIES = { z: [22, 32], s: [24, 32], M: [26, 26], L: [26, 34] }; // z: wk_veil; s: wk_spindle; M: wk_moth (Ink Nautilus); L: wk_lantern (Spine Lantern)
