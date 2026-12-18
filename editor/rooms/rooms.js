@@ -72,6 +72,11 @@ let editSeq = 0, doorSelStamp = 0; // whose selection came last: a door click or
 const isNewId = id => !!data.rooms[id];
 const shippedIds = () => Object.keys(RECTS).filter(id => !data.rooms[id] && !savedNew.has(id) && !deletedCustomIds.has(id));
 const allIds = () => [...shippedIds(), ...Object.keys(data.rooms)];
+// The one rects view every geometry check consults (move/grow/place/door): import-time
+// RECTS minus this session's tombstoned custom ids, so all of them agree on which cells
+// are occupied even after a saved room is deleted in this session (V4-ROOMS-3).
+const liveRects = () => Object.fromEntries(Object.entries(RECTS).filter(([id]) => !deletedCustomIds.has(id)));
+const roomExists = id => !!id && (!!data.rooms[id] || savedNew.has(id) || (!!RECTS[id] && !deletedCustomIds.has(id)));
 // Maps: the game's own (The Unending Works, 'main') and the separate maps made here. A room of a
 // separate map has rooms[id].world; its start room (start: true) holds the map's name and the P
 // the player wakes at. Each map has its own grid, so its rooms may sit on cells the others use.
@@ -526,7 +531,7 @@ function applyRoomParts(id, parts, changed, fromParts) {
   // Defence in depth (V1-ROOMS-UNDO-1): a restore must never re-create a reference to a
   // room that no longer exists under that name (deleted or renamed since the step) — such
   // a door/arrival is invisible in the panel yet blocks every save.
-  const existsRoom = rid => !!rid && (!!data.rooms[rid] || savedNew.has(rid) || (!!RECTS[rid] && !deletedCustomIds.has(rid)));
+  const existsRoom = roomExists;
   if (has('doors')) data.doors = scrubDoors(data.doors, existsRoom);
   if (has('room')) { const rec = data.rooms[id] || data.overrides[id]; if (rec) scrubRoomRefs(rec, existsRoom); }
   if (has('sc')) { const sc = data.scenery[id]; if (sc) scrubSceneryRefs(sc, existsRoom); }
@@ -1586,10 +1591,10 @@ function commitMapSnapshot(id) {
 // world (worldOfRoomId), so a separate map's rooms move and resize on their own grid (RDA-2).
 function applyMove(id, x, y) {
   if (JSON.stringify(shiftedRects(rectsOf(id), x, y)) === JSON.stringify(rectsOf(id))) return { ok: true, unchanged: true };
-  const why = whyNotHere(data, RECTS, id, x, y);
+  const why = whyNotHere(data, liveRects(), id, x, y);
   if (why) { toast(why); return { ok: false, why }; }
   beginMapSnapshot(id, 'move room on the map');
-  const r = moveRoom(data, RECTS, id, x, y, { gridOf: rid => gridLinesOf(rid) });
+  const r = moveRoom(data, liveRects(), id, x, y, { gridOf: rid => gridLinesOf(rid) });
   commitMapSnapshot(id);
   if (!r.ok) return r;
   if (placing && placing.move === id) { placing = null; $('#maphint').textContent = MAP_HINT; }
@@ -1609,13 +1614,13 @@ async function applyResize(id, newW, newH) {
   newW = Math.max(1, Math.min(6, Math.round(newW) || 1)); newH = Math.max(1, Math.min(6, Math.round(newH) || 1));
   const b = boxOf(id);
   if (newW === b.w && newH === b.h) { toast(`${id} is already ${newW} x ${newH} screens.`); return { ok: true, unchanged: true }; }
-  const why = resizeWhy(data, RECTS, id, newW, newH);
+  const why = resizeWhy(data, liveRects(), id, newW, newH);
   if (why) { toast(why); refreshUi(); return { ok: false, why }; } // inputs snap back to the real size (V3-ROOMS-3)
   const cols = newW * CW, rows = newH * CH;
   // The confirm counts EVERYTHING the shrink would cut or drop (RDA-1/BGL-1/BGL-4): tiles,
   // sign texts and other settings, arrival spots, trap machines, pictures and block skins —
   // and says plainly that sky pictures will move with the room's centre to stay put on screen.
-  const impact = resizeImpact(data, RECTS, id, newW, newH, sizeOfItem);
+  const impact = resizeImpact(data, liveRects(), id, newW, newH, sizeOfItem);
   const scOut = impact && impact.scenery ? impact.scenery : outsideScenery(data.scenery[id], cols, rows);
   const paramLost = impact ? Object.entries(impact.droppedParams || {}).filter(([, n]) => n > 0) : [];
   const foeLost = impact ? Object.entries(impact.droppedFoeTunings || {}).filter(([, n]) => n > 0) : [];
@@ -1629,7 +1634,7 @@ async function applyResize(id, newW, newH) {
   const movedNote = scOut.moved ? `\n\n${scOut.moved} sky picture${scOut.moved === 1 ? '' : 's'} will move with the room's centre, so they stay where you see them on screen.` : '';
   if (lost.length && !(await confirmAction({ title: `Make ${id} ${newW} x ${newH} screens?`, message: `This cuts off ${lost.join(', ')}, which ${lost.length === 1 ? 'is' : 'are'} not just rock or air.${movedNote}\n\nCtrl+Z brings it all back.`, confirmLabel: 'Resize room', cancelLabel: 'Keep size' }))) { refreshUi(); return { ok: false, cancelled: true }; }
   beginMapSnapshot(id, 'resize room');
-  const r = resizeRoom(data, RECTS, id, newW, newH, { sizeOf: sizeOfItem });
+  const r = resizeRoom(data, liveRects(), id, newW, newH, { sizeOf: sizeOfItem });
   // Sync the open room's grid BEFORE committing the step (V1-ROOMS-UNDO-2): the commit
   // capture reads the open grid, so committing first recorded no map change and undo
   // restored the rects but not the tiles, leaving the room the wrong size and unsavable.
@@ -2220,14 +2225,14 @@ async function addWork(d) {
   let mine, m, plan;
   try {
     mine = await loadData();
-    let shipped = Object.keys(RECTS).filter(id => !mine.rooms[id]);
+    let shipped = Object.keys(liveRects()).filter(id => !mine.rooms[id]);
     plan = planWorkAddition(mine, d, { shipped });
     m = plan.merged;
     if (m.conflicts.length) {
       const take = await confirmAction({ title: 'You both changed these rooms', message: `Rooms changed in both files: ${m.conflicts.join(', ')}.\n\nUse your friend's version of those rooms, or keep yours? The rest of their work is still added either way.`, confirmLabel: "Use your friend's version", cancelLabel: 'Keep mine' });
       if (take) {
         mine = await loadData();
-        shipped = Object.keys(RECTS).filter(id => !mine.rooms[id]);
+        shipped = Object.keys(liveRects()).filter(id => !mine.rooms[id]);
         plan = planWorkAddition(mine, d, { shipped, takeTheirs: true });
         m = plan.merged;
       }
@@ -2260,7 +2265,7 @@ async function replaceWork(d) {
   roomHist.clear();
   setDirty(true);
   writeDraft(); // the replaced work is the draft now, not the pre-replace one
-  openRoom(cur.id in RECTS || data.rooms[cur.id] ? cur.id : shippedIds()[0]);
+  openRoom(roomExists(cur.id) ? cur.id : shippedIds()[0]);
   toast('Imported. Validate, then Save.');
 }
 function help() {
@@ -3190,8 +3195,8 @@ async function boot() {
     placing: () => placing,
     canPlace: (x, y, w, h) => canPlace(x, y, w, h),
     neighboursAt: (x, y, w, h) => neighboursAt(x, y, w, h),
-    placeDoors: (x, y, w, h) => doorsForRect(data, RECTS, curWorld(), [x, y, w, h], rid => gridLinesOf(rid)),
-    whyNotHere: (id, x, y) => whyNotHere(data, RECTS, id, x, y),
+    placeDoors: (x, y, w, h) => doorsForRect(data, liveRects(), curWorld(), [x, y, w, h], rid => gridLinesOf(rid)),
+    whyNotHere: (id, x, y) => whyNotHere(data, liveRects(), id, x, y),
     shiftedRects: (rects, x, y) => shiftedRects(rects, x, y),
     onOpen: id => openRoom(id),
     onPlace: (x, y) => placeFromMap(x, y),
@@ -3244,13 +3249,13 @@ async function boot() {
     marksVisible: () => mode === 'tiles',
     onProblemsChange: () => { draw(); drawMap(); },
     onProblemClick: p => {
-      if (p.room && p.room !== cur.id && (RECTS[p.room] || data.rooms[p.room])) openRoom(p.room);
+      if (p.room && p.room !== cur.id && roomExists(p.room)) openRoom(p.room);
       if (p.col != null && p.room && p.room === cur.id) focusTile(p.col, p.row);
     },
   });
   liveChecks.start();
   resize();
-  const known = id => !!id && !!(RECTS[id] || data.rooms[id]);
+  const known = id => roomExists(id);
   openRoom(adoptedDraft && known(adoptedDraft.curId) ? adoptedDraft.curId : want && known(want[1]) ? want[1] : known(lastRoom()) ? lastRoom() : 'A1');
   maybeStartTour();
   updateProgressChip();
@@ -3262,7 +3267,7 @@ async function boot() {
   // The Studio (or a link) asks for another place: #room=A4&mode=art&tile=3,5.
   addEventListener('hashchange', () => {
     const room = /room=([ABC]\d{1,2})/.exec(location.hash), tile = /tile=(\d+),(\d+)/.exec(location.hash);
-    if (room && room[1] !== cur.id && (RECTS[room[1]] || data.rooms[room[1]])) openRoom(room[1]);
+    if (room && room[1] !== cur.id && roomExists(room[1])) openRoom(room[1]);
     const m = /mode=art/.test(location.hash) ? 'art' : 'tiles';
     if (room && m !== mode) setMode(m);
     if (tile) focusTile(+tile[1], +tile[2]);
