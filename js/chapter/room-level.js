@@ -214,6 +214,11 @@ export class RoomLevel extends Level {
     return true;
   }
 
+  // Whether the gate tile at (c, r) is open to see: a boss fight may have shut only some gates.
+  gateOpenAt(c, r) {
+    return this.gatesOpen && !this.solid[r * this.cols + c];
+  }
+
   // Safe ground for hazard recovery: both feet on plain stone (not crumble / plank / gate).
   firmUnder(b) {
     const r = Math.round((b.y + b.h) / TILE);

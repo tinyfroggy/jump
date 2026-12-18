@@ -115,9 +115,10 @@ export function drawChapterWorld(g, world) {
     g.drawImage(ART.ch_crumble[f], cr.c * TILE + shake, cr.r * TILE);
   }
   for (const gt of level.gates) {
-    if (prop && prop('gate', g, world, gt, t, { open: level.gatesOpen })) continue;
+    const open = level.gateOpenAt(gt.c, gt.r);
+    if (prop && prop('gate', g, world, gt, t, { open })) continue;
     const x = gt.c * TILE, y = gt.r * TILE;
-    if (level.gatesOpen) {
+    if (open) {
       g.fillStyle = '#3b2d37';
       g.fillRect(x + 2, y, 3, 3);
       g.fillRect(x + 11, y, 3, 3);

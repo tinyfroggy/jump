@@ -1167,7 +1167,7 @@ function afterStep(world, dt) {
     if (st.active && !world.level.gatesOpen && run.arenaChecked !== run.attempt) { run.arenaChecked = run.attempt; arenaFoothold(world); }
     noteBossDefeat(world);
   }
-  if (!run.boss) tickFoeGates(world); // G gates for a boss of your own (V4-BEG-9, V5-RM-1)
+  if (!run.boss) tickFoeGates(world, dt); // G gates for a boss of your own (V4-BEG-9, V5-RM-1)
 }
 
 // Developer room select (debug overlay only; never saved). owned: { guns, hook, modules } grant.
