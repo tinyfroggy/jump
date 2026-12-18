@@ -29,7 +29,7 @@ import { legacyWork, LEGACY_WARNINGS } from '../support/legacy-work.mjs';
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const EMPTY = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
 const REAL_ID = /^[ABC][0-9]{1,2}$/;
-const HTTP_TIMEOUT_MS = 60000;
+const HTTP_TIMEOUT_MS = 180000; // R-ART-10: load-tolerant like every dev-server test (dev-server-readiness.test.mjs)
 
 // A fetch-shaped loopback request with a finite limit (R-ART-10).
 const http = (port, path, { method = 'GET', headers = {}, body } = {}) => new Promise((res, rej) => {

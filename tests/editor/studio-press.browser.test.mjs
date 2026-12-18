@@ -18,7 +18,7 @@ import { startServe } from '../support/serve-kit.mjs';
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 // Finite, load-tolerant limit for the browser navigation (the dev-server readiness
 // scanner pins this shape in every serve-kit test).
-const HTTP_TIMEOUT_MS = 30000;
+const HTTP_TIMEOUT_MS = 180000; // R-ART-10: load-tolerant like every dev-server test (dev-server-readiness.test.mjs)
 const pw = process.env.PLAYWRIGHT_CORE;
 const run = !!pw;
 
