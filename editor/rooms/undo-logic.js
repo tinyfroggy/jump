@@ -115,6 +115,11 @@ export function scrubRoomRefs(rec, exists) {
 export function scrubDoors(doors, exists) {
   return (doors || []).filter(d => Array.isArray(d) && exists(d[0]) && exists(d[1]));
 }
+// A scenery record borrowed from a room by id (likeWall): gone room, gone borrowing.
+export function scrubSceneryRefs(sc, exists) {
+  if (sc && typeof sc === 'object' && typeof sc.likeWall === 'string' && !exists(sc.likeWall)) delete sc.likeWall;
+  return sc;
+}
 
 const cloneEntries = (list, limit) => list.slice(-Math.max(0, limit)).map(e => ({
   label: e.label,
@@ -270,7 +275,7 @@ export function createRoomHistory({ capture, apply, cap = 400, onDrop = null } =
       const cleared = [];
       for (const [roomId, st] of [...stacks]) {
         if (roomId === except) continue;
-        const hit = [st.undo, st.redo].some(list => list.some(e => ['room', 'doors'].some(k => typeof e.parts?.[k] === 'string' && e.parts[k].includes(needle))));
+        const hit = [st.undo, st.redo].some(list => list.some(e => ['room', 'doors', 'sc'].some(k => typeof e.parts?.[k] === 'string' && e.parts[k].includes(needle))));
         if (hit) {
           if (pending && pending.id === roomId) pending = null;
           stacks.delete(roomId);
