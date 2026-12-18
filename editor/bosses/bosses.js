@@ -3,7 +3,7 @@
 // which runs the game's real fight runner (js/works/bosses/fight.js) with the hero standing still.
 // Saved as `fight` on the boss foe (js/works/custom/custom.js) through saveSections({ foes }), like the
 // Art editor; a boss with no fight keeps its borrowed base behaviour in the game.
-import { $, h, toast, download, loadData, serverUp, loadGameSprites, frameCanvas, BEHAVIOURS, EMPTY, autoSaver, makeDeleteTrash } from '../shared/common.js';
+import { $, h, toast, download, loadData, serverUp, loadGameSprites, frameCanvas, BEHAVIOURS, EMPTY, autoSaver, makeDeleteTrash, saveQueue, toastSaveText } from '../shared/common.js';
 import { bossesSaver, saveBossesEditor, saveFoeEraseFromRooms, adoptSavedFoeSections } from '../shared/save-paths.js';
 import { createDraftStore } from '../shared/draft.js'; // reload draft (V2-coverage-1)
 import { startIcons, infoTip } from '../shared/icons.js';
@@ -35,6 +35,7 @@ const round2 = n => Math.round(n * 100) / 100;
 
 let data = EMPTY(), GAME = {};
 let saver = null; // this editor's saves, merged with other editors' (sectionSaver, ART-9)
+const queueSave = saveQueue(); // manual + auto saves never overlap (V7-persistence-4)
 let selGlyph = null, draft = null; // draft: the fight being edited, or null (use the saved one)
 let selPhase = 0, previewPhase = 0, playing = true, dirty = false, saving = false;
 let changeCount = 0; // every markDirty: a save only clears dirty if nothing changed while it flew (PER-9)
@@ -702,20 +703,24 @@ function settleNames() {
   if (!filled) return;
   emptyNameAt = Date.now();
   // V6-content-1: the save starting now already carries the filled name, so this markDirty
-  // must not queue another auto-save that repeats it seconds later. While a save is in
-  // flight this call returns without sending, so there the queue stays.
+  // must not queue another auto-save that repeats it seconds later. Saves run one at a
+  // time through the queue (V7-persistence-4), so none is in flight here; the clean
+  // landing absorbs any earlier pending auto-save (V7-content-4).
   settlingName = !saving;
   markDirty(); settlingName = false;
   showName();
   toast('A name can’t be empty, so this boss is called “Boss” — type a new name.', 4500);
 }
-async function save(isAuto) {
+async function saveNow(isAuto) {
   settleNames();
+  // An auto-save queued behind a save that just landed everything has nothing to send
+  // (V7-persistence-4): settling above still dirties it when it filled a name.
+  if (isAuto && !dirty) return true;
   const dups = duplicateFoeNames(data.foes);
   const dupText = dups.length ? `Heads up: ${dups.map(d => `“${d.name}” (glyphs ${d.glyphs.join(', ')})`).join('; ')} share one name — brushes will show that name more than once.` : '';
+  const dupShownNow = !!dupText && dupText !== dupToastShown;
   if (!dupText) dupToastShown = '';
-  else if (dupText !== dupToastShown) { toast(dupText, 7000); dupToastShown = dupText; }
-  if (saving) return false;
+  else if (dupShownNow) { toast(dupText, 7000); dupToastShown = dupText; }
   saving = true;
   const mark = changeCount, startedAt = Date.now();
   commitDraft();
@@ -732,19 +737,24 @@ async function save(isAuto) {
     : isAuto ? 'Auto-saved into the game.' : 'Saved into the game. Place the boss by its number in the Room editor.');
   if (r.ok) {
     if (draftStore) draftStore.markSavedTo(saver.base, sentSnapshot);
-    if (!changedDuring) { setSaved(); if (draftStore) { draftStore.clear(); draftGlyph = null; } }
+    if (!changedDuring) { setSaved(); if (draftStore) { draftStore.clear(); draftGlyph = null; } if (auto) auto.absorb(); } // V7-content-4: a clean landing absorbs the pending auto-save
     else scheduleDraft(); // re-write with the NEW marker, or the during-flight draft can never be adopted (V3-PER-1)
     // V5-coverage-5: "Saved." must not replace the duplicate-name Heads up this save raised.
-    if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto && !changedDuring) toast(dupText ? `Saved. ${dupText}` : 'Saved.', 7000);
-    // The empty-name notice must not be replaced by the generic "Saved." (the Save button
-    // blurs the box first, so both land together). Its age counts to when the save started,
-    // so a slow reply cannot lose it.
-    if (emptyNameAt && startedAt - emptyNameAt < 8000) toast('A name can’t be empty, so this boss is called “Boss” — type a new name.', 4500);
+    // V7-persistence-2: fresh server warnings ride in the same toast (marked shown only when
+    // it shows), and the empty-name notice joins it instead of replacing it (V2-COV-10; its
+    // age counts to when the save started, so a slow reply cannot lose it).
+    const emptyText = emptyNameAt && startedAt - emptyNameAt < 8000 ? 'A name can’t be empty, so this boss is called “Boss” — type a new name.' : '';
+    const main = r.conflictText ? r.conflictText
+      : !isAuto && !changedDuring ? [`Saved.${dupText ? ` ${dupText}` : ''}`, emptyText].filter(Boolean).join('\n')
+      : [dupShownNow ? dupText : '', emptyText].filter(Boolean).join('\n');
+    if (main || r.freshWarnings) toastSaveText(r, main, r.conflictText ? 9000 : 7000);
   }
   else $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
   renderList();
   return r.ok;
 }
+// Manual and auto saves share one queue (V7-persistence-4): never two flights at once.
+function save(isAuto) { return queueSave(() => saveNow(isAuto)); }
 function help() {
   const rows = [
     ['New boss', 'from a drawing you made in the Art editor (its number shows on the card)'],

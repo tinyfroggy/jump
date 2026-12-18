@@ -30,6 +30,9 @@ const CHECK = process.argv.includes('--check'); // validate only: do not write t
 // work (LEAD-2). Hard rules (the game cannot be built or played correctly without
 // them) stay errors in every mode.
 const STRICT = process.argv.includes('--strict');
+// Time budget for the playability simulation child (below, --check/--strict only): under the
+// dev server's 150 s builder cap, so a stopped builder never leaves it running (V7-persistence-5).
+const SHARE_CHECK_TIMEOUT_MS = 120000;
 // Unknown flags are a usage error before anything is built or written — a
 // typo beside --check used to run the check (or, without it, write the maps)
 // and exit 0 (D6-3). Positional room names are validated below.
@@ -226,7 +229,11 @@ if (CHECK || STRICT) {
     const runner = join(dirname(fileURLToPath(import.meta.url)), 'share-rules-run.mjs');
     const rooms = editorIds.map(id => ({ id, lines: R[id].lines(), doors: TABLE[id] || [] }));
     try {
-      const out = execFileSync(process.execPath, ['--no-warnings', runner], { input: JSON.stringify({ rooms }), encoding: 'utf8', timeout: 300000, maxBuffer: 32 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
+      // The child's cap sits BELOW the dev server's 150 s builder cap (tools/serve.mjs):
+      // when the server stops this builder, the simulation child must already be gone or
+      // on its way out with it, never running on alone (V7-persistence-5). The runner
+      // also watches for this builder vanishing and stops itself (share-rules-run.mjs).
+      const out = execFileSync(process.execPath, ['--no-warnings', runner], { input: JSON.stringify({ rooms }), encoding: 'utf8', timeout: SHARE_CHECK_TIMEOUT_MS, maxBuffer: 32 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
       warnings.push(...JSON.parse(out));
     } catch (e) {
       const detail = String((e && e.stderr) || (e && e.message) || e).split('\n').map(l => l.trim()).find(l => l && !l.startsWith('(node:') && !/Reparsing|eliminate|trace-warnings|MODULE_TYPELESS/.test(l));

@@ -2,7 +2,7 @@
 // sprite format (js/sprites*.js), saved into js/works/custom-data.js. Any drawing can become a new
 // enemy or boss (a digit glyph 1-9 placed with the room editor), a block painted in rooms, a picture
 // on a room's art layers (placed with the room editor), or the new look of a game sprite or enemy.
-import { $, h, toast, download, downloadUrl, pickFile, loadData, serverUp, loadGameSprites, frameCanvas, rowsCanvas, BEHAVIOURS, EMPTY, KINDS, BLOCK_BASES, FOE_KINDS, keepInView, autoSaver, isPlayKey, openPlay, lastRoom } from '../shared/common.js';
+import { $, h, toast, download, downloadUrl, pickFile, loadData, serverUp, loadGameSprites, frameCanvas, rowsCanvas, BEHAVIOURS, EMPTY, KINDS, BLOCK_BASES, FOE_KINDS, keepInView, autoSaver, isPlayKey, openPlay, lastRoom, saveQueue, toastSaveText } from '../shared/common.js';
 import { artSaver, saveArtEditor, saveFoeEraseFromRooms, adoptSavedFoeSections } from '../shared/save-paths.js';
 import { createDraftStore } from '../shared/draft.js'; // reload draft (V2-coverage-1)
 import { startIcons, infoTip } from '../shared/icons.js';
@@ -169,6 +169,7 @@ function newDialog() {
   dlg.showModal();
 }
 let auto = null, edits = 0;
+const queueSave = saveQueue(); // manual + auto saves never overlap (V7-persistence-4)
 // Reload draft (shared/draft.js, the Rooms rules): unsaved drawings (and the newest undo
 // steps per drawing) kept in this browser only while dirty, adopted only if the saved
 // sections are still exactly what the draft was taken against, cleared by any saved save.
@@ -1260,7 +1261,8 @@ async function importPng() {
 function showResult(r, okText) {
   $('#msg').replaceChildren(...(r.ok ? [h('span', { class: 'ok' }, okText)] : (r.errors || ['failed']).slice(0, 30).map(e => h('div', { class: 'err' }, e))));
 }
-async function save(isAuto) {
+async function saveNow(isAuto) {
+  if (isAuto && !dirty) return true; // queued behind a save that just landed everything (V7-persistence-4)
   const mark = edits;
   $('#msg').textContent = isAuto ? 'Auto-saving…' : 'Saving…';
   const latest = await loadData(), got = adoptNew(latest);
@@ -1278,11 +1280,17 @@ async function save(isAuto) {
     setDirty(edits !== mark); gone.clear(); for (const k of Object.keys(renamed)) delete renamed[k]; for (const k of Object.keys(renamedBlocks)) delete renamedBlocks[k]; data.scenery = (r.sections && r.sections.scenery) || extra.scenery || data.scenery;
     if (draftStore) draftStore.markSavedTo({ ...saver.base, scenery: data.scenery }, sentSnapshot);
     if (edits === mark && draftStore) draftStore.clear();
-    renderList(); renderUse(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto) toast('Saved.');
+    renderList(); renderUse();
+    if (edits === mark && auto) auto.absorb(); // V7-content-4: a clean landing absorbs the pending auto-save
+    // Fresh server warnings ride in the same toast, marked shown only when it shows (V7-persistence-2).
+    const main = r.conflictText || (!isAuto ? 'Saved.' : '');
+    if (main || r.freshWarnings) toastSaveText(r, main, r.conflictText ? 9000 : 7000);
   }
   else $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
   return r.ok;
 }
+// Manual and auto saves share one queue (V7-persistence-4): never two flights at once.
+function save(isAuto) { return queueSave(() => saveNow(isAuto)); }
 function help() {
   const rows = [['Left drag', 'paint'], ['Right drag', 'erase (transparent)'], ['Alt + click', 'pick a colour'], ['Wheel', 'zoom'], ['Space + drag, middle drag', 'pan'],
     ['B E F L O R C V I', 'pencil, eraser, bucket, line, box, filled rect, circle, filled circle, pick'], ['S', 'select: drag an area, drag it to move it'], ['Ctrl+C / Ctrl+X / Ctrl+V', 'copy, cut, paste: also into another frame or drawing'], ['Ctrl+A', 'select all'], ['Delete, Enter, Esc', 'clear the selection, put it down'],
