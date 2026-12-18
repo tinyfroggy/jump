@@ -352,6 +352,64 @@ export function itemShownInGame(it, imgW, imgH, levelW, levelH, minPx = MIN_SHOW
     && axisShown(y, effectiveRepeat(it.repeatY), ih * s, H, VIEW_H, d, minPx);
 }
 
+// The exact whole-pixel range of one axis position the shown rule accepts (no repeat):
+// axisShown there, nowhere outside it. The formula ignores the game's screen rounding, so the
+// ends are walked to the exact pixels the rule itself accepts (off by at most the padding).
+function axisShownRange(size, span, view, d, minPx) {
+  const maxCam = Math.max(0, span - view), mid = maxCam / 2;
+  const c1 = mid * (1 - d), c2 = maxCam * d + mid * (1 - d);
+  const need = Math.min(minPx, size, view);
+  let lo = Math.ceil(need - size + Math.min(c1, c2)) - 2;
+  let hi = Math.floor(view - need + Math.max(c1, c2)) + 2;
+  while (lo <= hi && !axisShown(lo, 0, size, span, view, d, minPx)) lo++;
+  while (hi >= lo && !axisShown(hi, 0, size, span, view, d, minPx)) hi--;
+  while (axisShown(lo - 1, 0, size, span, view, d, minPx)) lo--;
+  while (axisShown(hi + 1, 0, size, span, view, d, minPx)) hi++;
+  return [lo, hi];
+}
+
+// The most of the picture reaching the screen on one axis, over every camera (and, with a
+// repeat spacing, every copy): the screen position travels one interval, and the overlap is
+// trapezoidal, peaking where the picture covers the screen's width (or is covered by it).
+// The game rounds the screen position, so the travel is judged between the rounded ends
+// (every whole position between them included: an upper bound when depth > 1 steps past some).
+function axisMaxOverlap(p, step, size, span, view, d) {
+  const maxCam = Math.max(0, span - view), mid = maxCam / 2;
+  const c1 = mid * (1 - d), c2 = maxCam * d + mid * (1 - d);
+  const sLo = p - Math.max(c1, c2), sHi = p - Math.min(c1, c2);
+  const peak = Math.min(size, view);
+  const pLo = Math.min(0, view - size), pHi = Math.max(0, view - size);
+  const cover = s => Math.max(0, Math.min(view, s + size) - Math.max(0, s));
+  const bestFor = (a, b) => (a <= pHi && b >= pLo ? peak : b < pLo ? cover(b) : cover(a));
+  const bestAt = off => bestFor(Math.round(sLo + off), Math.round(sHi + off));
+  if (!step) return bestAt(0);
+  if (sHi - sLo >= step) return peak; // the copies' travel overlaps itself: every spot is reached
+  let best = 0;
+  const k0 = Math.floor((-size - sHi) / step), k1 = Math.ceil((view - sLo) / step);
+  for (let k = k0; k <= k1 && best < peak; k++) best = Math.max(best, bestAt(k * step));
+  return best;
+}
+
+// How much of a lost picture the game does show, in whole pixels on its thinnest axis: the
+// largest share reaching the screen at any camera (copies included), rounded up so "at most
+// N px" is always true. 0 when no camera shows any of it; a small positive number (under
+// MIN_SHOWN_PX) for a sliver the old words called "never shown" (V6-backdrops-3). Shown
+// pictures are not asked this; room-fitting ones cover the screen, so they report their
+// full thinnest side.
+export function itemShownPx(it, imgW, imgH, levelW, levelH) {
+  const W = dim(levelW) || VIEW_W, H = dim(levelH) || VIEW_H;
+  const iw = dim(imgW), ih = dim(imgH);
+  if (!it || !iw || !ih) return 0;
+  const s = itemScale(it), bw = iw * s, bh = ih * s;
+  if (fitsToRoom(normalizeFit(it))) return Math.ceil(Math.min(bw, bh, VIEW_W, VIEW_H) - 1e-9);
+  const x = Number.isFinite(+it.x) ? +it.x : 0, y = Number.isFinite(+it.y) ? +it.y : 0;
+  const d = rawDepth(it);
+  const px = Math.min(
+    axisMaxOverlap(x, effectiveRepeat(it.repeat), bw, W, VIEW_W, d),
+    axisMaxOverlap(y, effectiveRepeat(it.repeatY), bh, H, VIEW_H, d));
+  return px <= 0 ? 0 : Math.ceil(px - 1e-9);
+}
+
 // Why a picture is as good as lost, or '' when the game shows it (or its size is unknown):
 // 'outside' (it is not in the room) or 'unseen' (in the room, but never on screen at its depth).
 export function itemLost(it, imgW, imgH, levelW, levelH) {
@@ -418,22 +476,64 @@ const isObjShallow = v => !!v && typeof v === 'object' && !Array.isArray(v);
 // the room — not the overhang range — accepting the phase shift only in that stranded
 // case, and making the clamp idempotent: a rescued anchor in [0, span) folds to itself
 // (stranded implies spacing > span), so re-clamping never teleports it (V3-BG-1).
+//
+// The clamp must agree with the shown-on-screen rule (V6-backdrops-1): a picture closer than
+// the room (depth > 1) can sit outside the room and still pass the screen, and growing a room
+// legitimately parks it there (x = -360 in a 6-screen room). The old clamp ignored depth and
+// snapped it to the room's edge on any touch — a 1px nudge moved it 320px. So per axis the
+// allowed range is the UNION of the room-overhang range and the shown range: at depth <= 1
+// the shown range lies inside the room range, so the clamp is exactly the old one; above 1
+// the shown range reaches past the room, and the clamp stops at its edge instead. A position
+// the game shows is therefore never moved (a nudge moves by exactly the nudge), the nearest
+// allowed spot wins, and the bounds are fixed points, so the clamp stays idempotent. A
+// repeating axis keeps its phase-preserving fold (the same copies; at depth <= 1 a shown
+// picture's fold is never stranded, since its on-screen copy lies in the room); only when a
+// folded phase would strand every copy outside the room while the picture still shows on
+// screen from outside (depth > 1) does the shown copy win over the stranded-phase rescue.
 export function clampedPos(it, imgW, imgH, levelW, levelH) {
   const W = dim(levelW) || VIEW_W, H = dim(levelH) || VIEW_H;
   const iw = dim(imgW), ih = dim(imgH);
   const x = Number.isFinite(+it?.x) ? +it.x : 0, y = Number.isFinite(+it?.y) ? +it.y : 0;
   if (!iw || !ih || fitsToRoom(normalizeFit(it))) return { x, y };
   const s = itemScale(it), bw = iw * s, bh = ih * s;
-  const place = (v, step, span, size) => {
+  const d = rawDepth(it);
+  const place = (v, step, span, size, view) => {
     const need = Math.min(MIN_SHOWN_PX, size), last = Math.floor(span - need);
-    if (!step) return Math.max(Math.ceil(need - size), Math.min(last, v));
+    if (!step) {
+      const [sLo, sHi] = axisShownRange(size, span, view, d, MIN_SHOWN_PX);
+      const lo = Math.min(Math.ceil(need - size), sLo), hi = Math.max(last, sHi);
+      return Math.max(lo, Math.min(hi, v));
+    }
     const f = ((v % step) + step) % step;
-    if (f <= last || f - step + size >= need) return f; // a copy still shows in the room
+    const shown = q => axisShown(q, step, size, span, view, d, MIN_SHOWN_PX);
+    if (f <= last || f - step + size >= need) // a copy still shows in the room
+      return shown(v) && !shown(f) ? v : f; // folding keeps the copies; never lose a shown picture to rounding
+    if (shown(v)) return shown(f) ? f : v; // stranded in the room, but on screen from outside: keep the phase
     return Math.max(0, Math.min(last, v)); // stranded phase: fold-stable rescue (V3-BG-1)
   };
   return {
-    x: place(x, effectiveRepeat(it.repeat), W, bw),
-    y: place(y, effectiveRepeat(it.repeatY), H, bh),
+    x: place(x, effectiveRepeat(it.repeat), W, bw, VIEW_W),
+    y: place(y, effectiveRepeat(it.repeatY), H, bh, VIEW_H),
+  };
+}
+
+// Where the Room editor's Game-camera preview frame (480x270 at the view zoom) must be drawn
+// on the stage canvas so it is always wholly on screen (V6-backdrops-2): at its natural place
+// (the room spot the camera is over) when that fits, slid into view when it would spill past
+// an edge, and scaled down when the frame itself is bigger than the stage. Pure CSS pixels;
+// `view` is {x, y, zoom} like the editor's. The returned rect is {x, y, w, h, scale}.
+export function gameCamFrameRect(camX, camY, view, stageW, stageH) {
+  const zoom = view && Number.isFinite(+view.zoom) && +view.zoom > 0 ? +view.zoom : 1;
+  const vx = view && Number.isFinite(+view.x) ? +view.x : 0, vy = view && Number.isFinite(+view.y) ? +view.y : 0;
+  const W = dim(stageW) || VIEW_W, H = dim(stageH) || VIEW_H;
+  const fw = VIEW_W * zoom, fh = VIEW_H * zoom;
+  const scale = Math.max(0, Math.min(1, (W - 16) / fw, (H - 16) / fh)) || 1;
+  const w = fw * scale, h = fh * scale;
+  const slide = (want, size, stage) => (size >= stage - 16 ? (stage - size) / 2 : Math.max(8, Math.min(stage - 8 - size, want)));
+  return {
+    x: slide(vx + camX * zoom, w, W),
+    y: slide(vy + camY * zoom, h, H),
+    w, h, scale,
   };
 }
 

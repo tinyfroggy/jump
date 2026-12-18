@@ -74,6 +74,16 @@ test('V5-beginner-7: sizeFit says one of bigger or smaller, counted from the bod
   assert.deepEqual(sizeFit([16, 12], [16, 16], 'Husk'), { odd: false, text: 'Drawing 16 × 12 — about the same size as the body it fights with.' });
 });
 
+test('V6-beginner-3 wiring: move cards and addMove are Boss-only, with no false “was a boss” history', () => {
+  const bosses = srcOf('editor/bosses/bosses.js');
+  const addMove = bosses.slice(bosses.indexOf('function addMove'), bosses.indexOf('function renderPhases'));
+  assert.match(addMove, /foeTier\(f\) !== 'boss'/, 'addMove checks the tier');
+  assert.ok(addMove.indexOf("!== 'boss'") < addMove.indexOf('editFight'), 'the check comes before any fight edit');
+  const palette = bosses.slice(bosses.indexOf('function renderPalette'), bosses.indexOf('function addMove'));
+  assert.match(palette, /foeTier/, 'the palette itself is tier-aware, not only the click handler');
+  assert.doesNotMatch(bosses, /from when it was a boss/, 'a saved plan on a mini-boss is not claimed to be a leftover from boss days');
+});
+
 test('V5-beginner-11: whileLocked locks its parts until the work is done, and turns away a second press', async () => {
   const { whileLocked } = await import('../../editor/shared/form-lock.js');
   const parts = [{ inert: false, style: { opacity: '' } }, { inert: false, style: { opacity: '' } }];

@@ -32,6 +32,7 @@ const RULES = [
   { id: 'block-outside', match: /outside the room at/, text: () => 'This block is outside the room. Move it inside the room, or remove it.' },
   { id: 'picture-layer', match: /layer must be sky, back or front/, text: () => 'A picture is on a broken layer. Put it on sky, back or front.' },
   { id: 'picture-position', match: /needs a position/, text: () => 'A picture has no place in the room. Move it inside the room.' },
+  { id: 'picture-sliver', match: /shows at most \d+ px/, text: () => 'A picture shows only a sliver on screen, so it is as good as lost. Click to find it, then Bring in to show it properly.' },
   { id: 'picture-outside', match: /the picture at .* is outside the room/, text: () => 'A picture is outside the room, so nobody will see it. Click to find it, then Bring in or delete it.' },
   { id: 'picture-unseen', match: /never shows on screen/, text: () => 'A picture never comes on screen at its depth. Click to find it, then Bring in or change its Depth.' },
   { id: 'unknown-room', match: /unknown room/, text: () => 'Something points to a room that does not exist. Remove it, or add that room.' },

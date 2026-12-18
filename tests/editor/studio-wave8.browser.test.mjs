@@ -392,6 +392,78 @@ for (const c of [
   });
 }
 
+// --- round 6 beginner finding V6-beginner-3 ---------------------------------------------------------
+// The game runs a fight plan only for a Boss (js/works/foes/roles.js: tier === 'boss'); a plan saved
+// on a mini-boss is dormant data. The editor must not offer moves for a mini-boss or claim they were
+// added, and a plan already saved on one is kept (and runs again if it becomes a Boss), never lost.
+const kindSelect = page => page.locator('#settings select[aria-label="Kind"]');
+
+test('V6-beginner-3: bosses, a mini-boss is not offered moves and no fight plan is saved for it', { skip }, async t => {
+  const s = await studio(t, ['bosses', 'text=Seed Mini'], { seed: RICH });
+  const { page } = s;
+  await pick(page, 'Seed Mini');
+  assert.equal(await page.locator('#palette .move-card').count(), 0, 'no move cards for a mini-boss');
+  assert.match(await page.locator('#palette').innerText(), /mini-boss/);
+  assert.match(await page.locator('#palette').innerText(), /make it a Boss/i);
+  assert.match(await page.locator('#phases').innerText(), /mini-boss/);
+  assert.doesNotMatch(await page.locator('#phases').innerText(), /from when it was a boss/, 'no false history for a mini-boss that never was one');
+  assert.equal(await page.locator('#phasePick button').count(), 0, 'no phase buttons for a mini-boss');
+  assert.equal(await page.locator('#addPhase').isDisabled(), true, 'Add a phase stays off');
+  assert.doesNotMatch(await s.toast(page), /added to Phase/);
+  // A truthful edit still saves, and it saves no fight plan.
+  const hp = page.getByRole('spinbutton', { name: 'Health' });
+  await hp.click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('21');
+  await page.keyboard.press('Tab');
+  await s.saving(page, () => page.locator('#save').click());
+  assert.equal(s.saved().foes[3].hp, 21);
+  assert.ok(!s.saved().foes[3].fight, 'no fight plan was saved on the mini-boss');
+});
+
+test('V6-beginner-3: bosses, a fight plan already saved on a mini-boss is kept, explained, and runs again as a Boss', { skip }, async t => {
+  const seed = { ...RICH, foes: { ...RICH.foes, 3: { ...RICH.foes[3], fight: PLAN } } };
+  const s = await studio(t, ['bosses', 'text=Seed Mini'], { seed });
+  const { page } = s;
+  await pick(page, 'Seed Mini');
+  const explained = await page.locator('#phases').innerText();
+  assert.match(explained, /mini-boss/);
+  assert.doesNotMatch(explained, /from when it was a boss/);
+  assert.match(explained, /kept|saved on it/i, 'the saved plan is explained, not hidden');
+  assert.equal(await page.locator('#palette .move-card').count(), 0, 'still no move cards while it is a mini-boss');
+  // Making it a Boss brings the kept plan back, and moves can be added for real.
+  await kindSelect(page).selectOption('boss');
+  await page.locator('#phases .move-row').first().waitFor();
+  assert.equal(await page.locator('#phases .move-row').count(), 3, 'the kept plan shows its moves');
+  assert.ok((await page.locator('#palette .move-card').count()) > 0, 'move cards are back for a Boss');
+  await page.locator('#palette .move-card', { hasText: 'Shoot a fan of orbs' }).first().click();
+  await page.waitForTimeout(400);
+  assert.match(await s.toast(page), /added to Phase 1/);
+  await s.saving(page, () => page.keyboard.press('Control+s'));
+  const asBoss = s.saved().foes[3];
+  assert.equal(asBoss.tier, 'boss');
+  assert.deepEqual(asBoss.fight.phases[0].moves.map(m => m.move), ['shoot', 'charge', 'fan'], 'the kept moves plus the new one are saved');
+  // Back to a mini-boss: the plan is kept dormant, not deleted.
+  await kindSelect(page).selectOption('mini');
+  assert.equal(await page.locator('#palette .move-card').count(), 0);
+  await s.saving(page, () => page.locator('#save').click());
+  const asMini = s.saved().foes[3];
+  assert.equal(asMini.tier, 'mini');
+  assert.deepEqual(asMini.fight.phases[0].moves.map(m => m.move), ['shoot', 'charge', 'fan'], 'the plan survives the trip back to mini-boss');
+});
+
+test('V6-beginner-3: bosses, a Boss is still offered moves and they save', { skip }, async t => {
+  const s = await studio(t, ['bosses', 'text=Seed Boss'], { seed: RICH });
+  const { page } = s;
+  await pick(page, 'Seed Boss');
+  assert.equal(await page.locator('#palette .move-card').count(), 8);
+  await page.locator('#palette .move-card', { hasText: 'Shoot a ring of orbs' }).first().click();
+  await page.waitForTimeout(400);
+  assert.match(await s.toast(page), /added to Phase 1/);
+  await s.saving(page, () => page.keyboard.press('Control+s'));
+  assert.deepEqual(s.saved().foes[2].fight.phases[0].moves.map(m => m.move), ['shoot', 'charge', 'ring']);
+});
+
 test('V5-beginner-12: bosses, a second “Boss” does not push the empty-name notice off the screen', { skip }, async t => {
   const seed = { ...RICH, foes: { ...RICH.foes, 4: { ...SEED.foes[2], name: 'Boss' } } };
   const { page } = await studio(t, ['bosses', 'text=Seed Boss'], { seed });

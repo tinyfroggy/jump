@@ -17,7 +17,7 @@ import { EFFECTS, effectCanvas } from '../../js/works/art/astra/library.js';
 import { pen } from '../../js/works/art/astra/engraving.js';
 import { roomMid, sceneryFrameIndex, drawPatternGrid } from '../../js/works/custom/art.js';
 import { thumbFrameIndex } from '../../js/works/custom/art-anim.js';
-import { roomRects as layerRoomRects, screenRects as layerScreenRects, stampInfo, clampedPos, itemVisibleInRoom, itemLost, broughtIn, seenRect, itemScale, rawDepth, itemContainsPoint, normalizeFit, defaultDepthForLayer, MAX_ITEM_STAMPS, FIT_MODES, sceneryEntryEmpty } from '../../js/works/view/layer-fit.js';
+import { roomRects as layerRoomRects, screenRects as layerScreenRects, stampInfo, clampedPos, itemVisibleInRoom, itemLost, itemShownPx, broughtIn, seenRect, itemScale, rawDepth, itemContainsPoint, normalizeFit, defaultDepthForLayer, MAX_ITEM_STAMPS, FIT_MODES, sceneryEntryEmpty, gameCamFrameRect } from '../../js/works/view/layer-fit.js';
 import { LIKE, foeSpeed, foeDamage, foeHpCap, foeTier } from '../../js/works/custom/custom.js';
 import { isHexColour } from '../../js/works/custom/drawing-check.js';
 import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds, clampScreens, screenSize, thumbHash } from './room-preview.js';
@@ -1698,15 +1698,21 @@ async function applyResize(id, newW, newH) {
   const scOut = impact && impact.scenery ? impact.scenery : outsideScenery(data.scenery[id], cols, rows);
   const paramLost = impact ? Object.entries(impact.droppedParams || {}).filter(([, n]) => n > 0) : [];
   const foeLost = impact ? Object.entries(impact.droppedFoeTunings || {}).filter(([, n]) => n > 0) : [];
-  // Pictures that were lost already are still listed, and said to be so.
-  const wasLost = !scOut.items ? 0 : (data.scenery[id]?.items || []).filter(it => {
+  // Pictures that were lost already are still listed, and said to be so. A sliver the game
+  // does show (a few pixels) is not called "never showed" (V6-backdrops-3).
+  const wasGone = !scOut.items ? [] : (data.scenery[id]?.items || []).filter(it => {
     const sz = sizeOfItem(it);
     return sz && itemLost(it, sz.w, sz.h, room.map[0].length * T, room.map.length * T) && !sceneryItemSpot(it, room.map[0].length, room.map.length, cols, rows, sizeOfItem).visible;
-  }).length;
+  });
+  const wasLost = wasGone.filter(it => { const sz = sizeOfItem(it); return !itemShownPx(it, sz.w, sz.h, room.map[0].length * T, room.map.length * T); }).length;
+  const wasSliver = wasGone.length - wasLost;
+  const wasNote = !wasGone.length ? '' : wasLost === scOut.items
+    ? `the game was not showing ${wasLost === 1 ? 'it' : 'them'}`
+    : [wasLost ? `${wasLost} of them never showed in the game` : '', wasSliver ? `${wasSliver} of them showed only a sliver` : ''].filter(Boolean).join(' and ');
   const tilesCut = (impact ? impact.cutOff.length : 0) + (scOut.tiles || 0);
   const cut = [impact && impact.cutOff.length ? `${impact.cutOff.length} tile${impact.cutOff.length === 1 ? '' : 's'}` : '',
     scOut.tiles ? `${scOut.tiles} block tile${scOut.tiles === 1 ? '' : 's'}` : ''].filter(Boolean);
-  const gone = [scOut.items ? `${scOut.items} picture${scOut.items === 1 ? '' : 's'}${wasLost ? ` (${wasLost === scOut.items ? 'the game was not showing ' + (wasLost === 1 ? 'it' : 'them') : `${wasLost} of them never showed in the game`})` : ''}` : '',
+  const gone = [scOut.items ? `${scOut.items} picture${scOut.items === 1 ? '' : 's'}${wasNote ? ` (${wasNote})` : ''}` : '',
     ...paramLost.map(([ch, n]) => `${n} ${ch === 'S' ? 'sign text' : glName(ch)} setting${n === 1 ? '' : 's'}`),
     ...foeLost.map(([ch, n]) => `${n} tuned ${glName(ch)} cop${n === 1 ? 'y' : 'ies'}`),
     impact && impact.droppedEntries.length ? `${impact.droppedEntries.length} arrival spot${impact.droppedEntries.length === 1 ? '' : 's'} (from ${impact.droppedEntries.join(', ')})` : '',
@@ -2719,6 +2725,10 @@ function drawArt(g) {
   if (ga && ga.far) { g.fillStyle = '#7fb8e8'; g.font = `${11 * px}px monospace`; g.fillText('hatched = the game sky fills this at every camera', 6 * px, hh - 6 * px); }
   g.setLineDash([]);
   // Ghosts: pictures the game never shows (red), or shows only in passing from outside the room.
+  // A sliver that still reaches the screen says so, and every label is kept on the canvas: a
+  // picture parked outside the room (its label with it) used to be labelled off the left edge.
+  const visL = -view.x / view.zoom, visT = -view.y / view.zoom;
+  const visR = visL + cv.width / (devicePixelRatio * view.zoom);
   for (const [it, { img, lost }] of ghost) {
     if (!show(`v${it.layer === 'sky' ? 'Sky' : it.layer === 'front' ? 'Front' : 'Back'}`)) continue;
     const rects = itemBoxes(it, img), b = boundsOf(rects);
@@ -2728,15 +2738,27 @@ function drawArt(g) {
     g.strokeStyle = g.fillStyle = lost ? '#ff6b52' : '#f2c46d'; g.lineWidth = 2 * px; g.setLineDash([4 * px, 3 * px]);
     g.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); g.setLineDash([]);
     g.font = `${11 * px}px monospace`;
-    g.fillText(lost === 'unseen' ? 'never on screen' : lost ? 'outside the room' : 'outside: seen in passing', b.x0, b.y0 - 4 * px);
+    const label = lost && itemShownPx(it, img.width, img.height, w, hh) > 0 ? 'only a sliver shows' : lost === 'unseen' ? 'never on screen' : lost ? 'outside the room' : 'outside: seen in passing';
+    const tw = g.measureText(label).width;
+    const lx = Math.max(visL + 4 * px, Math.min(b.x0, visR - 4 * px - tw));
+    const ly = Math.max(visT + 12 * px, b.y0 - 4 * px);
+    g.fillText(label, lx, ly);
   }
   // Where the screen passes at the selected picture's depth (slower than the room: not the ends).
+  // Its caption sits at the frame's bottom right, right-aligned: left-aligned on that line it
+  // landed on the hatched caption (V6-backdrops-4), and at the top it would land on the
+  // middle-screen caption instead. The far ends of the bottom line never meet.
   const picked = list[sel], pickedImg = picked && itemImage(picked);
   if (pickedImg && rawDepth(picked) < 1 && (w > 480 || hh > 272) && !['stretch', 'cover', 'tile'].includes(normalizeFit(picked))) {
     const s = seenRect(picked, w, hh);
     g.strokeStyle = g.fillStyle = '#88fffa'; g.lineWidth = px; g.setLineDash([2 * px, 4 * px]);
     g.strokeRect(s.x, s.y, s.w, s.h); g.setLineDash([]);
-    g.font = `${11 * px}px monospace`; g.fillText('on screen at this depth', s.x + 4 * px, s.y + s.h - 6 * px);
+    g.font = `${11 * px}px monospace`;
+    const cap = 'on screen at this depth', capW = g.measureText(cap).width;
+    const capR = Math.max(visL + capW + 4 * px, Math.min(s.x + s.w - 4 * px, visR - 4 * px));
+    const prevAlign = g.textAlign; g.textAlign = 'right';
+    g.fillText(cap, capR, Math.max(visT + 12 * px, s.y + s.h - 6 * px));
+    g.textAlign = prevAlign;
   }
   for (const idx of selList()) {
     const it = list[idx], img = it && itemImage(it);
@@ -2795,15 +2817,22 @@ function drawArtGameCam(g) {
     if (r) { cg.strokeStyle = '#f2c46d'; cg.lineWidth = 2; cg.strokeRect(r.x, r.y, r.w, r.h); }
   }
   cg.restore();
-  const z = view.zoom * devicePixelRatio, px2 = 1 / z;
   g.save(); g.beginPath(); g.rect(0, 0, w, hh); g.clip();
   g.fillStyle = 'rgba(3,4,10,0.78)'; g.fillRect(0, 0, w, hh);
-  g.drawImage(off, cam.x, cam.y);
-  g.strokeStyle = '#f2c46d'; g.lineWidth = 2 * px2; g.strokeRect(cam.x, cam.y, 480, 270);
-  g.fillStyle = '#f2c46d'; g.font = `${12 * px2}px monospace`;
-  g.fillText('the game screen here — move the mouse', cam.x + 4 * px2, cam.y + 14 * px2);
   g.restore();
-  if (!ga && show('vGame') && baking) { g.fillStyle = '#f2c46d'; g.font = `${14 * px2}px monospace`; g.fillText('painting the room art…', 8 * px2, 20 * px2); }
+  // The frame is drawn in stage pixels, slid/scaled by gameCamFrameRect so it stays wholly on
+  // the canvas: drawn at room coordinates it spilled off the left/top edge whenever the mouse
+  // sat at a wide or big room's edge (V6-backdrops-2). Drawing only — the camera still follows
+  // the mouse exactly as before, and clicks keep whole-room coordinates.
+  const dpr = devicePixelRatio;
+  const fr = gameCamFrameRect(cam.x, cam.y, view, cv.width / dpr, cv.height / dpr);
+  g.save(); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.drawImage(off, fr.x, fr.y, fr.w, fr.h);
+  g.strokeStyle = '#f2c46d'; g.lineWidth = 2; g.strokeRect(fr.x, fr.y, fr.w, fr.h);
+  g.fillStyle = '#f2c46d'; g.font = '12px monospace';
+  g.fillText('the game screen here — move the mouse', fr.x + 8, fr.y + 16);
+  if (!ga && show('vGame') && baking) { g.font = '14px monospace'; g.fillText('painting the room art…', 8, 20); }
+  g.restore();
 }
 
 const roomXY = (mx, my) => [(mx - view.x) / view.zoom, (my - view.y) / view.zoom];
@@ -3157,10 +3186,17 @@ function effectControls(it, spec, change) {
   ].flat().filter(Boolean);
 }
 
-const LOST_WHY = {
-  outside: 'This picture is outside the room, so the game never shows it.',
-  unseen: 'The game never shows this picture: at this depth no camera position brings it on screen.',
-};
+// Why a picture is as good as lost, in words that stay true for a sliver: a picture showing
+// under MIN_SHOWN_PX still reaches the screen, so only a picture nothing of which reaches the
+// screen is "never shown" (V6-backdrops-3; the save gate in custom-apply.mjs says the same).
+function lostWhy(it, img, RW, RH, lost) {
+  if (!lost) return '';
+  const px = img ? itemShownPx(it, img.width, img.height, RW, RH) : 0;
+  if (px > 0) return `The game shows at most ${px} px of this picture, so it is as good as lost. Bring in moves it where the game shows it all.`;
+  return lost === 'unseen'
+    ? 'The game never shows this picture: at this depth no camera position brings it on screen.'
+    : 'This picture is outside the room, so the game never shows it.';
+}
 function renderArt() {
   if (!cur) return;
   renderLibrary();
@@ -3211,7 +3247,7 @@ function renderArt() {
     return h('div', { class: 'brush' + (selSet.has(i) ? ' on' : ''), onclick: e => { setSel(i, { additive: e.shiftKey }); renderArt(); draw(); } },
       h('input', { type: 'checkbox', checked: selSet.has(i) || undefined, title: 'Select this picture with the others', 'aria-label': `Select ${itemLabel(it)}`, onclick: e => { e.stopPropagation(); setSel(i, { additive: true }); renderArt(); draw(); } }),
       h('span', {}, `${i + 1}. ${itemLabel(it)}`),
-      lost ? h('span', { class: 'k', title: LOST_WHY[lost] }, lost === 'unseen' ? 'never on screen ' : 'outside the room ',
+      lost ? h('span', { class: 'k', title: lostWhy(it, img, RW, RH, lost) }, img && itemShownPx(it, img.width, img.height, RW, RH) > 0 ? 'barely shows ' : lost === 'unseen' ? 'never on screen ' : 'outside the room ',
         h('button', { title: 'Move it where the game shows all of it', onclick: e => { e.stopPropagation(); bringIn(i); } }, 'Bring in')) :
         h('span', { class: 'k' }, `${LAYER_NAME[it.layer] || it.layer}${it.depth !== undefined && it.depth !== 1 ? ` \u00b7 ${depthName(it.depth)}` : ''}`));
   }) : [h('div', { class: 'hint' }, 'None yet.')]));
@@ -3304,7 +3340,7 @@ function renderItemProps() {
   };
   const lost = img && itemLost(it, img.width, img.height, RW, RH);
   box.replaceChildren(...[
-    lost && h('div', { class: 'row' }, h('div', { class: 'hint', style: 'color:#ff9a86' }, LOST_WHY[lost]), h('button', { onclick: () => bringIn(sel), title: 'Move it where the game shows all of it' }, 'Bring in')),
+    lost && h('div', { class: 'row' }, h('div', { class: 'hint', style: 'color:#ff9a86' }, lostWhy(it, img, RW, RH, lost)), h('button', { onclick: () => bringIn(sel), title: 'Move it where the game shows all of it' }, 'Bring in')),
     spec ? effectControls(it, spec, change) : h('div', { class: 'row' }, h('label', {}, 'Drawing'), h('select', { onchange: e => change('art', e.target.value) }, Object.keys(data.sprites).sort().map(n => h('option', { value: n, selected: n === it.art }, n)))),
     h('div', { class: 'row' }, h('label', {}, 'Layer'), h('select', { onchange: e => changeLayer(e.target.value) }, LAYERS.map(l => h('option', { value: l, selected: l === it.layer }, LAYER_NAME[l])))),
     !spec && h('div', { class: 'row', title: 'How the picture fills the room. Stretch and Cover (and Tile) keep filling it after any resize; As drawn keeps the size you place it at.' }, h('label', {}, 'Fit'), h('select', { onchange: e => change('fit', e.target.value === 'once' ? undefined : e.target.value) },
