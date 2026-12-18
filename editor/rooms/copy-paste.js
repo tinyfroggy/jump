@@ -8,6 +8,7 @@
 // canPaste is the room editor's safety rule: tiles outside the room's cells, door openings and
 // the outer rock ring are never overwritten, so a paste can never break the game's checks.
 import { $, h, toast, download, pickFile } from '../shared/common.js';
+import { confirmAction, promptAction } from '../shared/confirm-dialog.js'; // shared custom dialogs (V2-coverage-4)
 import { etrack } from '../shared/track.js';
 import {
   PIECES_KEY, memoryStorage, loadPieces, savePieces, serializePieces, parsePieces,
@@ -189,10 +190,10 @@ export function createCopyPaste(api) {
     return cv2;
   }
 
-  function saveAsPiece() {
+  async function saveAsPiece() {
     const piece = copyOfSelection('New piece');
     if (!piece) return toast('Drag a rectangle with the Select tool first, then save it as a piece. Shift+drag adds another area.');
-    const name = prompt(`Name for this saved piece (${piece.w} x ${piece.h}):`, `Piece ${pieces.length + 1}`);
+    const name = await promptAction({ title: 'Name for this saved piece', message: `${piece.w} x ${piece.h} tiles.`, initial: `Piece ${pieces.length + 1}`, confirmLabel: 'Save piece' });
     if (name === null) return;
     if (!name.trim()) return toast('Give the piece a name, or press Cancel.');
     piece.name = name.trim();
@@ -203,16 +204,16 @@ export function createCopyPaste(api) {
     etrack('save_piece', { w: piece.w, h: piece.h });
     toast(`Saved "${piece.name}". Click it any time you want to paste it into a room.`);
   }
-  function renamePiece(piece) {
-    const name = prompt('New name for this piece:', piece.name);
+  async function renamePiece(piece) {
+    const name = await promptAction({ title: 'New name for this piece', initial: piece.name, confirmLabel: 'Rename piece' });
     if (name === null) return;
     if (!name.trim()) return toast('Give the piece a name, or press Cancel.');
     piece.name = name.trim();
     persist();
     renderPieces();
   }
-  function deletePiece(piece) {
-    if (!confirm(`Delete the saved piece "${piece.name}"?`)) return;
+  async function deletePiece(piece) {
+    if (!(await confirmAction({ title: `Delete the saved piece "${piece.name}"?`, message: 'Saved pieces live only in this panel (and in piece exports). Deleting it here cannot be undone.', confirmLabel: 'Delete piece', cancelLabel: 'Keep it', danger: true }))) return;
     pieces = pieces.filter(p => p.id !== piece.id);
     persist();
     renderPieces();

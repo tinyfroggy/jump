@@ -39,6 +39,7 @@ import { createLiveChecks } from './live-checks.js';
 import { createPlayPanel } from './play-inside.js';
 import { markBooted } from '../shared/embed.js'; // Studio presses (#new, #historyBtn) wait for boot (BEG-1)
 import { DEPTH_CHOICES, depthName, glyphKeyText, sideName } from '../shared/words.js'; // plain depth/brush/door words (BEG-6)
+import { confirmAction, promptAction } from '../shared/confirm-dialog.js'; // shared custom dialogs (V2-coverage-4)
 import { rememberRecent } from '../shared/recent.js';
 import { maybeStartTour, startTour } from './tour.js';
 import { downloadShareFile, parseShareFile, roomReplacementErrors } from '../shared/share.js';
@@ -1557,7 +1558,7 @@ function applyMove(id, x, y) {
   toast(`${id} moved${notes.length ? `: ${notes.join('; ')}` : ''}. Save to keep it; Ctrl+Z undoes it.`, 4500);
   return r;
 }
-function applyResize(id, newW, newH) {
+async function applyResize(id, newW, newH) {
   const room = data.rooms[id];
   if (!room) { toast('Only your new rooms can be resized.'); return { ok: false }; }
   newW = Math.max(1, Math.min(6, Math.round(newW) || 1)); newH = Math.max(1, Math.min(6, Math.round(newH) || 1));
@@ -1579,7 +1580,7 @@ function applyResize(id, newW, newH) {
     impact && impact.droppedEntries.length ? `${impact.droppedEntries.length} arrival spot${impact.droppedEntries.length === 1 ? '' : 's'} (from ${impact.droppedEntries.join(', ')})` : '',
     impact && impact.droppedTraps ? `${impact.droppedTraps} trap machine${impact.droppedTraps === 1 ? '' : 's'}` : ''].filter(Boolean);
   const movedNote = scOut.moved ? `\n\n${scOut.moved} sky picture${scOut.moved === 1 ? '' : 's'} will move with the room's centre, so they stay where you see them on screen.` : '';
-  if (lost.length && !confirm(`Make ${id} ${newW} x ${newH} screens?\n\nThis cuts off ${lost.join(', ')}, which ${lost.length === 1 ? 'is' : 'are'} not just rock or air.${movedNote}\n\nCtrl+Z brings it all back.`)) return { ok: false, cancelled: true };
+  if (lost.length && !(await confirmAction({ title: `Make ${id} ${newW} x ${newH} screens?`, message: `This cuts off ${lost.join(', ')}, which ${lost.length === 1 ? 'is' : 'are'} not just rock or air.${movedNote}\n\nCtrl+Z brings it all back.`, confirmLabel: 'Resize room', cancelLabel: 'Keep size' }))) return { ok: false, cancelled: true };
   beginMapSnapshot(id, 'resize room');
   const r = resizeRoom(data, RECTS, id, newW, newH, { sizeOf: sizeOfItem });
   // Sync the open room's grid BEFORE committing the step (V1-ROOMS-UNDO-2): the commit
@@ -1918,10 +1919,10 @@ function createMap({ name, district, w, h: hh }) {
   if (worldMap) { worldMap.fit(); drawMap(); }
   toast(`Map "${name}" created. ${id} is its start room: the player wakes at P with the sword.`, 5000);
 }
-function deleteMap(world) {
+async function deleteMap(world) {
   const ids = worldIds(world);
   const doorN = (data.doors || []).filter(([a, b]) => ids.includes(a) || ids.includes(b)).length;
-  if (!confirm(`Delete the map "${mapName(world)}" and all its rooms (${ids.join(', ')})?\n\nIts ${doorN} door${doorN === 1 ? '' : 's'}, pictures and arrival spots go too, and references from other maps are removed. This cannot be undone with Ctrl+Z — the History button (per-save copies, in this browser) is the way back.`)) return;
+  if (!(await confirmAction({ title: `Delete the map "${mapName(world)}" and all its rooms (${ids.join(', ')})?`, message: `Its ${doorN} door${doorN === 1 ? '' : 's'}, pictures and arrival spots go too, and references from other maps are removed. This cannot be undone with Ctrl+Z — the History button (per-save copies, in this browser) is the way back.`, confirmLabel: 'Delete map', cancelLabel: 'Keep it', danger: true }))) return;
   // The one deletion path (deleteRoomData per room), so entries, likes and lifts naming
   // these rooms are cleaned up too instead of failing every later save (RDA-9).
   deleteRoomsData(data, ids);
@@ -2004,7 +2005,7 @@ function duplicateRoomDialog(id) {
   dlg.showModal();
   name.select();
 }
-function deleteRoom(id) {
+async function deleteRoom(id) {
   const room = data.rooms[id];
   if (!room) return;
   // Say plainly what goes (lane requirement: a clear confirm, since per-room undo ends here).
@@ -2017,7 +2018,7 @@ function deleteRoom(id) {
   const pics = ((data.scenery[id] && data.scenery[id].items) || []).length;
   if (pics) bits.push(`${pics} picture${pics === 1 ? '' : 's'}`);
   if (room.boss) bits.push(`its boss fight (${bossLabel(room.boss)})`);
-  if (!confirm(`Delete ${id} (${room.name})${bits.length ? ` — ${bits.join(', ')} go too` : ''}?\n\nThis cannot be undone with Ctrl+Z. The History button (per-save copies, in this browser) is the way back.`)) return;
+  if (!(await confirmAction({ title: `Delete ${id} (${room.name})?`, message: `${bits.length ? `${bits.join(', ')} go too.\n\n` : ''}This cannot be undone with Ctrl+Z. The History button (per-save copies, in this browser) is the way back.`, confirmLabel: 'Delete room', cancelLabel: 'Keep it', danger: true }))) return;
   const w = worldOfId(id);
   deleteRoomData(data, id); // the room, its art layers and doors together (E4-11)
   delete open[id];
@@ -2030,8 +2031,8 @@ function deleteRoom(id) {
   openRoom(m ? m.start : shippedIds()[0]);
   toast(`${id} deleted. The History button can bring back an earlier saved copy.${clearedRefs.length ? ` Undo history was also cleared in ${clearedRefs.join(', ')} so ${id} cannot come back through it.` : ''}`, 6500);
 }
-function revert(id) {
-  if (!confirm(`Throw away your changes to ${id}? It goes back to the shipped map when you save.`)) return;
+async function revert(id) {
+  if (!(await confirmAction({ title: `Throw away your changes to ${id}?`, message: 'It goes back to the shipped map when you save.', confirmLabel: 'Throw away changes', cancelLabel: 'Keep my changes', danger: true }))) return;
   delete data.overrides[id]; delete open[id];
   roomHist.forget(id);
   openRoom(id);
@@ -2125,7 +2126,7 @@ async function exportJson() {
 }
 async function importJson() {
   const text = await pickFile('.json,application/json');
-  if (!text) return;
+  if (!text) return toast('No file picked — nothing changed.', 3500);
   // Shared-map wrappers are unwrapped and every shape is validated (editor/shared/share.js):
   // a file that is not editor work — or holds nothing at all — is refused here with a plain
   // message, so "Replace" can never autosave your rooms away on the word of a miscounted file.
@@ -2161,7 +2162,7 @@ async function addWork(d) {
     plan = planWorkAddition(mine, d, { shipped });
     m = plan.merged;
     if (m.conflicts.length) {
-      const take = confirm(`You both changed these rooms: ${m.conflicts.join(', ')}.\n\nOK = use your friend's version of them\nCancel = keep yours (the rest of their work is still added)`);
+      const take = await confirmAction({ title: 'You both changed these rooms', message: `Rooms changed in both files: ${m.conflicts.join(', ')}.\n\nUse your friend's version of those rooms, or keep yours? The rest of their work is still added either way.`, confirmLabel: "Use your friend's version", cancelLabel: 'Keep mine' });
       if (take) {
         mine = await loadData();
         shipped = Object.keys(RECTS).filter(id => !mine.rooms[id]);
@@ -2182,14 +2183,14 @@ async function addWork(d) {
   toast('Added. Reloading…');
   setTimeout(() => location.reload(), 1800);
 }
-function replaceWork(d) {
+async function replaceWork(d) {
   // Re-checked here as well as at the preview (E7-6): never swap in rooms that need the
   // file's own drawings/enemies/blocks, which Replace does not import.
   const errs = roomReplacementErrors(data, d, { shippedRooms: shippedIds() });
   if (errs.length) return toast(`Replace is not available for this file yet:\n${errs.join('\n')}`, 6000);
   // Say plainly what goes: anything of yours in these sections that the file does not have is removed.
   const n = k => Object.keys(d[k] || {}).length;
-  if (!confirm(`Replace your rooms, room edits, doors and art layers with the file's?\n\nThe file has ${n('rooms')} new rooms, ${n('overrides')} changed rooms, ${(d.doors || []).length} doors and art layers in ${n('scenery')} rooms. Anything of yours in those sections that is not in the file will be removed (the autosave then saves this). Drawings, enemies and blocks are imported in the Art editor.`)) return;
+  if (!(await confirmAction({ title: 'Replace your rooms, room edits, doors and art layers with the file\'s?', message: `The file has ${n('rooms')} new rooms, ${n('overrides')} changed rooms, ${(d.doors || []).length} doors and art layers in ${n('scenery')} rooms. Anything of yours in those sections that is not in the file will be removed (the autosave then saves this). Drawings, enemies and blocks are imported in the Art editor.`, confirmLabel: 'Replace my work', cancelLabel: 'Keep mine', danger: true }))) return;
   etrack('import', { how: 'replace' });
   data.rooms = d.rooms || {}; data.overrides = d.overrides || {}; data.doors = d.doors || []; data.scenery = d.scenery || {};
   for (const k of Object.keys(open)) delete open[k];
@@ -2794,10 +2795,10 @@ async function cutPiece(d) {
   const fresh = await loadData();
   const base = `${cur.id.toLowerCase()}_piece`;
   let def = base, n = 1; while (Object.hasOwn(fresh.sprites, def)) def = `${base}${++n}`;
-  let nm = prompt(`Name for the new drawing (${b.w} x ${b.h})`, def);
+  let nm = await promptAction({ title: 'Name for the new drawing', message: `${b.w} x ${b.h} pixels. Letters, numbers and underscores; it starts lower-case.`, initial: def, confirmLabel: 'Save drawing' });
   if (nm === null) return;
   nm = nm.trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^[^a-z]+/, '').slice(0, 32) || def;
-  if (Object.hasOwn(fresh.sprites, nm) && !confirm(`There is already a drawing called ${nm}. Replace it?`)) return;
+  if (Object.hasOwn(fresh.sprites, nm) && !(await confirmAction({ title: `A drawing called ${nm} already exists`, message: 'Replace it with the piece you just cut?', confirmLabel: 'Replace drawing', cancelLabel: 'Keep existing', danger: true }))) return;
   const colours = sprite.colours; delete sprite.colours;
   // The snapshot loaded before the name prompt is the base: drawings the Art editor saved
   // meanwhile are kept by the server merge, and the merged section comes back to this editor.

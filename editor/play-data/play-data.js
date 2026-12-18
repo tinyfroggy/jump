@@ -5,6 +5,7 @@ import { MAPS } from '../../js/works/room-maps.js';
 import { $, h, toast } from '../shared/common.js';
 import { startIcons } from '../shared/icons.js';
 import { logKind, mergeGameLogs, splitSessions } from '../shared/play-data-logic.js';
+import { humanSpriteName } from '../shared/words.js'; // plain drawing names in the counts (V2-coverage-7)
 import { sampleGameLog, SAMPLE_NAME } from './sample-log.js'; // made-up example log (BEG-14)
 
 startIcons();
@@ -145,6 +146,9 @@ function showGame(G, out) {
   const pauses = ev.filter(e => e.type === 'resume').reduce((a, e) => a + (e.dur || 0), 0);
   out.append(
     h('h2', { 'data-icon': 'play' }, 'The game'),
+    // V2-coverage-11: name the source files under the section heading, so a sample still on
+    // screen next to this browser's own editor log can never read as the same source.
+    h('div', { class: 'hint' }, `From: ${files.filter(f => f.kind === 'game').map(f => f.name).join(', ') || 'game log'}`),
     h('div', { class: 'tiles' },
       tile('sessions', ss.length), tile('time in rooms', fmtDur(playTime)), tile('rooms seen', `${visited.size}/${Object.keys(MAPS).length}`),
       tile('deaths', deaths.length), tile('enemies killed', kills.length), tile('bosses beaten', ev.filter(e => e.type === 'boss_defeat').length),
@@ -240,6 +244,7 @@ function showEditor(out) {
   const days = {}; for (const [k, v] of Object.entries(minutes)) { const [day, page] = k.split(' '); if (day === '__proto__') continue; (Object.hasOwn(days, day) ? days[day] : (days[day] = {}))[page] = v; }
   out.append(
     h('h2', { 'data-icon': 'tiles' }, 'The editors'),
+    h('div', { class: 'hint' }, `From: ${ed.map(f => f.name).join(', ') || 'editor log'}`),
     h('div', { class: 'tiles' },
       tile('active time', fmtDur(sum(minutes) * 60)), tile('days used', Object.keys(days).length), tile('saves', saves.length), tile('saves that failed a check', failed.length),
       tile('new rooms', of('new_room').length), tile('new drawings', of('new_drawing').length), tile('play-tests', of('playtest').length), tile('cuts from game art', of('cut').length)),
@@ -247,7 +252,7 @@ function showEditor(out) {
       box('active minutes per day', table([{ key: 'day', label: 'day' }, { key: 'rooms', label: 'Room editor', num: true }, { key: 'sprites', label: 'Art editor', num: true }],
         Object.entries(days).sort().reverse().map(([day, p]) => ({ day, rooms: p.rooms || 0, sprites: p.sprites || 0 })))),
       box('rooms worked on (clicks)', chips(top(count(ev.filter(e => e.page === 'rooms'), 'room'), 30))),
-      box('drawings worked on (clicks)', chips(top(count(ev.filter(e => e.page === 'sprites'), 'art'), 30))),
+      box('drawings worked on (clicks)', chips(top(count(ev.filter(e => e.page === 'sprites'), 'art'), 30).map(([k, v]) => [humanSpriteName(k), v]))),
       box('most used buttons', chips(top(count(of('click'), e => e.text || e.id), 30))),
       box('art tools used', chips(top(count(ev.filter(e => e.page === 'sprites' && e.type === 'click'), 'tool')))),
       box('shortcuts', chips(top(count(of('key'), 'key'), 25))),

@@ -10,6 +10,7 @@ import { planWorkAddition, saveWorkAddition } from '../shared/save-paths.js';
 import { conflictText } from '../shared/save-merge.js';
 import { openView, markBooted } from '../shared/embed.js'; // markBooted: Find presses (#shareWork…) wait for boot (BEG-1)
 import { roomLabel, enemySlotText, humanSpriteName } from '../shared/words.js'; // plain words first (BEG-6)
+import { confirmAction } from '../shared/confirm-dialog.js'; // shared custom dialogs (V2-coverage-4)
 import { FOE_GLYPH_POOL, foeTier } from '../shared/foe-core.js'; // the real paint-key pool + tiers (entities ADR-1)
 import { WORKSPACES } from '../studio/workspaces.js';
 
@@ -168,7 +169,7 @@ function previewDialog(parsed) {
       plan = planWorkAddition(mine, parsed.data, { shipped });
       merged = plan.merged;
       if (merged.conflicts.length) {
-        const take = confirm(`You both changed these rooms: ${merged.conflicts.join(', ')}.\n\nOK = use the shared file's version of them\nCancel = keep yours (the rest is still added)`);
+        const take = await confirmAction({ title: 'You both changed these rooms', message: `Rooms changed in both files: ${merged.conflicts.join(', ')}.\n\nUse the shared file's version of those rooms, or keep yours? The rest of the shared file is added either way.`, confirmLabel: "Use the shared file's version", cancelLabel: 'Keep mine' });
         if (take) { plan = planWorkAddition(mine, parsed.data, { shipped, takeTheirs: true }); merged = plan.merged; tookTheirs = true; }
       }
     } catch (e) {
@@ -200,7 +201,7 @@ function previewDialog(parsed) {
 
 async function openSharedMap() {
   const text = await pickFile('.jump-map.json,.json,application/json');
-  if (!text) return;
+  if (!text) return toast('No file picked — nothing changed.', 3500);
   // With this copy's own rooms, drawings and blocks known, the preview refuses what the
   // save checks would refuse (E4-4), instead of showing a fine preview for a broken file.
   let mine = null, shippedRooms = null;
