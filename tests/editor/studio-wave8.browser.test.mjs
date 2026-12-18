@@ -103,6 +103,25 @@ for (const e of EDITORS) {
   }
 }
 
+for (const e of EDITORS) {
+  test(`V5-content-4/5: ${e.editor}, the empty-name notice outlasts a save slower than eight seconds`, { skip }, async t => {
+    const s = await studio(t, [e.editor, e.ready]);
+    const { page } = s;
+    await page.route('**/*', async r => { // a busy machine: the save answers late
+      if (r.request().method() === 'POST') await new Promise(done => globalThis.setTimeout(done, 9000));
+      await r.continue();
+    });
+    await page.getByText(e.ready.slice(5)).first().click();
+    const name = page.getByRole('textbox', { name: e.label });
+    await name.click();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.press('Backspace');
+    await s.saving(page, () => page.locator('#save').click());
+    assert.equal(s.saved().foes[e.key].name, e.stand);
+    assert.match(await s.toast(page), new RegExp(`this ${e.noun} is called “${e.stand}”`));
+  });
+}
+
 test('NEW-studio-4: the empty-name notice does not come back after a real name is typed', { skip }, async t => {
   const s = await studio(t, ['enemies', 'text=Seed Foe']);
   const { page } = s;

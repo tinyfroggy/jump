@@ -676,7 +676,7 @@ async function save(isAuto) {
   if (dups.length) toast(`Heads up: ${dups.map(d => `“${d.name}” (glyphs ${d.glyphs.join(', ')})`).join('; ')} share one name — brushes will show that name more than once.`, 7000);
   if (saving) return false;
   saving = true;
-  const mark = changeCount;
+  const mark = changeCount, startedAt = Date.now();
   commitDraft();
   $('#msg').textContent = isAuto ? 'Auto-saving…' : 'Saving…';
   // Merged boss by boss with what other editors saved since (ART-9).
@@ -695,8 +695,9 @@ async function save(isAuto) {
     else scheduleDraft(); // re-write with the NEW marker, or the during-flight draft can never be adopted (V3-PER-1)
     if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto && !changedDuring) toast('Saved.');
     // The empty-name notice must not be replaced by the generic "Saved." (the Save button
-    // blurs the box first, so both land together).
-    if (emptyNameAt && Date.now() - emptyNameAt < 8000) toast('A name can’t be empty, so this boss is called “Boss” — type a new name.', 4500);
+    // blurs the box first, so both land together). Its age counts to when the save started,
+    // so a slow reply cannot lose it.
+    if (emptyNameAt && startedAt - emptyNameAt < 8000) toast('A name can’t be empty, so this boss is called “Boss” — type a new name.', 4500);
   }
   else $('#state').innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>';
   renderList();

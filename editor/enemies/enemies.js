@@ -636,6 +636,7 @@ async function save(isAuto) {
     renderList();
   }
   const mark = edits;
+  const startedAt = Date.now();
   const el = $('#msg'); if (el) el.textContent = isAuto ? 'Auto-saving…' : 'Saving…';
   // Merged enemy by enemy with what other editors saved since (ART-9).
   const drawings = drawingsInUse();
@@ -651,7 +652,8 @@ async function save(isAuto) {
     setDirty(edits !== mark); renderList(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto) toast('Saved.');
     // V2-COV-10: the specific empty-name notice must not be overwritten by the generic
     // "Saved." when blur-defaulting and saving land in the same moment — re-assert it.
-    if (emptyNameAt && Date.now() - emptyNameAt < 8000) toast('A name can’t be empty, so this enemy is called “Enemy” — type a new name.', 4500);
+    // Its age counts to when the save started, so a slow reply cannot lose it.
+    if (emptyNameAt && startedAt - emptyNameAt < 8000) toast('A name can’t be empty, so this enemy is called “Enemy” — type a new name.', 4500);
   }
   else { const s = $('#state'); if (s) s.innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>'; }
   return r.ok;
