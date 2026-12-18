@@ -378,6 +378,7 @@ const cp = createCopyPaste({
   solid: (c, r) => solidAt(c, r),
   paintPiece: (g2, piece, x, y) => paintPieceTo(g2, piece, x, y),
   draw: () => draw(),
+  refreshHint: () => refreshFooterHint(),
 });
 
 // --- room state ------------------------------------------------------------------------------
@@ -994,7 +995,7 @@ cv.addEventListener('pointermove', e => {
   const [c, rr] = hover;
   const ch = cur.grid[rr] && cur.grid[rr][c];
   setText($('#at'), ch === undefined ? '-' : `tile ${c}, ${rr}`);
-  setText($('#what'), ch === undefined ? '-' : `${ch === '.' ? 'Air' : (data.foes[ch] ? `${data.foes[ch].name} (your enemy)` : (GLYPHS[ch] || {}).name || ch)}${skinAt(c, rr) ? ` · block ${skinAt(c, rr)}` : ''}${isDoorTile(c, rr) ? ' · door' : ''}${inCells(c, rr) ? '' : ' · locked (outside the room)'}`);
+  setText($('#what'), tileHintText(c, rr));
   if (!drag && !doorDrag && mode === 'tiles') { const ez = edgeZoneAt(mx, my); if (ez) cv.style.cursor = ez === 'r' ? 'ew-resize' : ez === 'b' ? 'ns-resize' : 'nwse-resize'; }
   if (doorDrag) { doorDragMove(mx, my); return; }
   if (!drag) {
@@ -1079,7 +1080,29 @@ cv.addEventListener('wheel', e => {
 
 const TOOLS = TOOL_KEYS; // tool ids, labels and keys: single-sourced in shared/shortcut-table.js
 const TOOL_ICON = { pencil: 'pencil', select: 'copy', rect: 'frect', box: 'box', line: 'line', fill: 'bucket', pick: 'pick', pan: 'pan' };
-function setTool(t) { tool = t; if (isPaintTool(t)) lastPaintTool = t; if (t !== 'select') cp.cancelSelectionDrag(); for (const b of document.querySelectorAll('.tool')) b.classList.toggle('on', b.dataset.t === t); }
+// The footer's tile words (#what), shared by the pointer-move readout and the
+// refresh below so both say the same thing (V9-BEG-2).
+function tileHintText(c, rr) {
+  const ch = cur.grid[rr] && cur.grid[rr][c];
+  if (ch === undefined) return '-';
+  return `${ch === '.' ? 'Air' : (data.foes[ch] ? `${data.foes[ch].name} (your enemy)` : (GLYPHS[ch] || {}).name || ch)}${skinAt(c, rr) ? ` · block ${skinAt(c, rr)}` : ''}${isDoorTile(c, rr) ? ' · door' : ''}${cur.cells && !inCells(c, rr) ? ' · locked (outside the room)' : ''}`;
+}
+// Recompute the footer for the tool now active, without waiting for the next
+// pointer move. A room switch ends a paste and restores the painting tool
+// (setTool, called from openRoom); the footer used to keep promising "click to
+// paste" for a paste that no longer existed until the pointer happened to
+// move (V9-BEG-2). Mid-drag hints (a door drag, a stroke) are left alone.
+function refreshFooterHint() {
+  if (!cur || mode !== 'tiles' || drag || doorDrag) return;
+  const what = $('#what');
+  if (!what) return;
+  if (!hover) { setText(what, '-'); setText($('#at'), '-'); return; }
+  const [c, rr] = hover;
+  setText($('#at'), `tile ${c}, ${rr}`);
+  setText(what, tileHintText(c, rr));
+  if (cp && cp.pasting) what.textContent += ' · click to paste (H / V flip, Esc cancel)';
+}
+function setTool(t) { tool = t; if (isPaintTool(t)) lastPaintTool = t; if (t !== 'select') cp.cancelSelectionDrag(); for (const b of document.querySelectorAll('.tool')) b.classList.toggle('on', b.dataset.t === t); refreshFooterHint(); }
 function setBrush(ch) {
   const blk = ch.startsWith('blk:') && data.blocks[ch.slice(4)];
   brush = blk ? blk.base : ch; brushBlock = blk ? ch.slice(4) : null;
@@ -1427,7 +1450,7 @@ function trapSettings(r, b) {
     if (t.kind === 'metronome') {
       out.push(h('div', { class: 'row' }, num('Spike row', t.row, v => { if (Number.isFinite(v)) t.row = v; }),
         h('label', {}, 'Bands (tiles, like 8-12, 15-19)'),
-        h('input', { value: (t.bands || []).map(([a, c]) => `${a}-${c}`).join(', '), style: 'width:150px', onchange: e => {
+        h('input', { value: (t.bands || []).map(([a, c]) => `${a}-${c}`).join(', '), style: 'width:150px', 'aria-label': 'Bands (tiles, like 8-12, 15-19)', onchange: e => {
           const bands = [...String(e.target.value).matchAll(/(\d+)\s*-\s*(\d+)/g)].map(m => [+m[1], +m[2]]).filter(([a, c]) => c > a);
           if (!bands.length) { toast('Bands look like 8-12, 15-19: columns where the spikes rise.', 4000); renderProps(); return; }
           beginHist('trap setting'); t.bands = bands; commitHist(); setDirty(true); renderProps(); draw();
@@ -1456,19 +1479,19 @@ function renderProps() {
       h('button', { title: 'Give this room a new id (its doors, signs and art layers follow)', onclick: () => renameRoomDialog(id) }, 'Rename…'),
       h('button', { title: 'Copy this whole room (tiles, texts, traps and pictures) to a new spot on the map', onclick: () => duplicateRoomDialog(id) }, 'Duplicate…')));
     let nameTyping = false; // one undo step per typing burst in Name (RUX-2)
-    out.push(h('div', { class: 'row' }, h('label', {}, 'Name'), h('input', { value: r.name || '',
+    out.push(h('div', { class: 'row' }, h('label', {}, 'Name'), h('input', { value: r.name || '', 'aria-label': 'Room name',
       oninput: e => { if (!nameTyping) { beginHist('room name'); nameTyping = true; } r.name = e.target.value; setDirty(true); },
       onchange: () => { nameTyping = false; commitHist(); refreshUi(); } })));
-    out.push(h('div', { class: 'row' }, h('label', {}, 'Sounds'), h('select', { onchange: e => { beginHist('room sounds'); r.like = e.target.value || undefined; commitHist(); setDirty(true); refreshUi(); } },
+    out.push(h('div', { class: 'row' }, h('label', {}, 'Sounds'), h('select', { 'aria-label': 'Sounds', onchange: e => { beginHist('room sounds'); r.like = e.target.value || undefined; commitHist(); setDirty(true); refreshUi(); } },
       h('option', { value: '' }, 'district default'), ...shippedIds().map(s => h('option', { value: s, selected: r.like === s }, `like ${s} ${ROOMS[s] ? ROOMS[s].name : ''}`)))));
     out.push(buildSoundSection({ roomId: id, def: r, onBeforeChange: () => beginHist('room sound'), onChange: () => { commitHist(); setDirty(true); } }));
     // Resize by numbers (BEG-3): the same routine the world-map edge drag ends in.
     out.push(h('div', { class: 'row' }, h('label', {}, 'Size'),
-      h('label', { style: 'min-width:0' }, 'Width'), h('input', { type: 'number', min: 1, max: 6, value: b.w, title: 'Width in screens (1 screen = 30 tiles wide)', onchange: e => applyResize(id, Math.max(1, Math.min(6, Math.round(+e.target.value) || b.w)), b.h) }),
-      h('label', { style: 'min-width:0' }, 'Height'), h('input', { type: 'number', min: 1, max: 6, value: b.h, title: 'Height in screens (1 screen = 17 tiles tall)', onchange: e => applyResize(id, b.w, Math.max(1, Math.min(6, Math.round(+e.target.value) || b.h))) }),
+      h('label', { style: 'min-width:0' }, 'Width'), h('input', { type: 'number', min: 1, max: 6, value: b.w, title: 'Width in screens (1 screen = 30 tiles wide)', 'aria-label': 'Width in screens', onchange: e => applyResize(id, Math.max(1, Math.min(6, Math.round(+e.target.value) || b.w)), b.h) }),
+      h('label', { style: 'min-width:0' }, 'Height'), h('input', { type: 'number', min: 1, max: 6, value: b.h, title: 'Height in screens (1 screen = 17 tiles tall)', 'aria-label': 'Height in screens', onchange: e => applyResize(id, b.w, Math.max(1, Math.min(6, Math.round(+e.target.value) || b.h))) }),
       h('span', { class: 'hint' }, `${b.cols} x ${b.rows} tiles`)));
     out.push(h('div', { class: 'row' }, h('label', {}, 'Boss fight in this room'),
-      h('select', { id: 'roomBoss', title: 'One of the game\'s bosses fights in this room. Your own bosses are not chosen here — they fight where you paint their glyph.', onchange: e => setRoomBoss(e.target.value) },
+      h('select', { id: 'roomBoss', 'aria-label': 'Boss fight in this room', title: 'One of the game\'s bosses fights in this room. Your own bosses are not chosen here — they fight where you paint their glyph.', onchange: e => setRoomBoss(e.target.value) },
         h('option', { value: '' }, 'none'), ...GAME_BOSSES.map(k => h('option', { value: k, selected: r.boss === k }, `${bossLabel(k)} (from ${GAME_BOSS_INFO[k].room})`))),
       infoTip('The boss fights here as in its own room: the Boss gates (G) close while it runs and it hangs at the Boss anchor (K). Beating it here never counts as beating the original, and the Registrar here does not end the game.')));
     { // V2-beginner-7: say plainly where YOUR bosses fight, naming any painted here.
@@ -1484,7 +1507,7 @@ function renderProps() {
     out.push(h('div', { class: 'row' }, h('button', { onclick: () => openRoomTemplates({ dlg: $('#dlg'), roomId: id, cols: b.cols, rows: b.rows, cells: cellsOf(id), doors: doorsOf(id), isEmpty: isStarterMap(), paintPreview: paintTemplatePreview, apply: applyRoomTemplate }) }, 'Start from a template…')));
     if (r.start) {
       let mapTyping = false;
-      out.push(h('div', { class: 'row' }, h('label', {}, 'Map'), h('input', { value: r.worldName || '', title: 'The map\'s name, shown on the title screen under Your maps',
+      out.push(h('div', { class: 'row' }, h('label', {}, 'Map'), h('input', { value: r.worldName || '', 'aria-label': 'Map name', title: 'The map\'s name, shown on the title screen under Your maps',
         oninput: e => { if (!mapTyping) { beginHist('map name'); mapTyping = true; } r.worldName = e.target.value; setDirty(true); },
         onchange: () => { mapTyping = false; commitHist(); refreshUi(); } }), h('span', { class: 'badge' }, 'start')));
       out.push(h('div', { class: 'hint' }, 'The player wakes here at P with the sword only. Add rooms with New room: they join this map.'));
@@ -1539,14 +1562,14 @@ function renderDoors() {
     out.push(h('div', { class: 'item' + (d.k === doorSel ? ' doorsel' : '') },
       h('div', { class: 'row' }, h('b', { class: 'doorname' }, `→ ${d.to}`), h('span', { class: 'hint' }, sideName(d.side)), h('span', { class: 'grow' }),
         h('button', { class: 'danger', title: 'Delete', onclick: () => removeDoorAt(d.k) }, 'Remove')),
-      d.w.cells.length > 1 ? h('div', { class: 'row' }, h('label', {}, 'Screen'), h('select', { onchange: e => { beginHist('door position'); o.cell = +e.target.value; commitHist(); setDirty(true); refreshUi(); } },
+      d.w.cells.length > 1 ? h('div', { class: 'row' }, h('label', {}, 'Screen'), h('select', { 'aria-label': 'Door screen', onchange: e => { beginHist('door position'); o.cell = +e.target.value; commitHist(); setDirty(true); refreshUi(); } },
         d.w.cells.map((_, i) => h('option', { value: i, selected: (o.cell ?? (vert ? d.w.cells.length - 1 : 0)) === i }, `${i + 1} of ${d.w.cells.length}`)))) : '',
-      h('div', { class: 'row' }, h('label', {}, vert ? 'From top' : 'From left'), h('input', { type: 'number', min: 1, max, value: o.off ?? def, onchange: e => { beginHist('door position'); o.off = Math.max(1, Math.min(max, +e.target.value)); commitHist(); setDirty(true); refreshUi(); } }),
-        h('label', { style: 'min-width:0' }, 'Size'), h('input', { type: 'number', min: 2, max: 8, value: o.size || 4, onchange: e => { beginHist('door size'); o.size = Math.max(2, Math.min(8, +e.target.value)); o.off = Math.max(1, Math.min(maxOff(d.w.orient, o.size), o.off ?? def)); commitHist(); setDirty(true); refreshUi(); } }))));
+      h('div', { class: 'row' }, h('label', {}, vert ? 'From top' : 'From left'), h('input', { type: 'number', min: 1, max, value: o.off ?? def, 'aria-label': vert ? 'Door from top' : 'Door from left', onchange: e => { beginHist('door position'); o.off = Math.max(1, Math.min(max, +e.target.value)); commitHist(); setDirty(true); refreshUi(); } }),
+        h('label', { style: 'min-width:0' }, 'Size'), h('input', { type: 'number', min: 2, max: 8, value: o.size || 4, 'aria-label': 'Door size', onchange: e => { beginHist('door size'); o.size = Math.max(2, Math.min(8, +e.target.value)); o.off = Math.max(1, Math.min(maxOff(d.w.orient, o.size), o.off ?? def)); commitHist(); setDirty(true); refreshUi(); } }))));
   }
   const linked = new Set(doorsOf(id).map(d => d.to));
   const can = neighbours(id).filter(n => !linked.has(n) && (data.rooms[id] || data.rooms[n]));
-  if (can.length) out.push(h('div', { class: 'row' }, h('select', { id: 'addto' }, can.map(n => h('option', { value: n }, `${n} ${data.rooms[n] ? data.rooms[n].name : ROOMS[n] ? ROOMS[n].name : ''}`))),
+  if (can.length) out.push(h('div', { class: 'row' }, h('select', { id: 'addto', 'aria-label': 'New door to this room' }, can.map(n => h('option', { value: n }, `${n} ${data.rooms[n] ? data.rooms[n].name : ROOMS[n] ? ROOMS[n].name : ''}`))),
     h('button', { onclick: () => addDoorFromPanel($('#addto').value) }, '+ Add door')));
   else if (data.rooms[id]) out.push(h('div', { class: 'hint' }, 'No free neighbour. A door needs a room next to this one on the world map.'));
   out.push(h('div', { class: 'hint', 'data-fold': '' }, 'Drag a gold door on the room to move it; drag its ends to resize it. Click a wall shared with a neighbour to add a door there. A new door also tunnels through up to 6 tiles of rock behind it on both sides.'));
@@ -1628,7 +1651,7 @@ function renderParams() {
     signs.forEach(([c, rr], i) => {
       let typing = false; // one undo step per typing burst; Ctrl+Z then restores the words, not the sign (RUX-2)
       out.push(h('div', { class: 'item' }, h('div', { class: 'hint' }, `Sign ${i + 1} at ${c}, ${rr}`),
-        h('textarea', { rows: 2,
+        h('textarea', { rows: 2, 'aria-label': `Sign ${i + 1} words`,
           oninput: e => { if (!typing) { beginHist('type sign text'); typing = true; } r.params.S[i] = e.target.value; setDirty(true); },
           onchange: () => { typing = false; commitHist(); } }, r.params.S[i])));
     });
@@ -1637,7 +1660,7 @@ function renderParams() {
     if (synced.changed) Object.assign(r, { params: synced.params });
     for (const ch of Object.keys(PIECE_CHOICES)) readingOrder(ch).forEach(([c, rr], i) => out.push(h('div', { class: 'row' },
       h('label', { title: `${GLYPHS[ch].name} at ${c}, ${rr}` }, `${shortBrushLabel(GLYPHS[ch].name)} ${i + 1}`),
-      h('select', { title: `${PIECE_SETTING[ch]} (the ${GLYPHS[ch].name.toLowerCase()} at ${c}, ${rr})`, onchange: e => { beginHist('text setting'); r.params[ch][i] = e.target.value; commitHist(); setDirty(true); } },
+      h('select', { title: `${PIECE_SETTING[ch]} (the ${GLYPHS[ch].name.toLowerCase()} at ${c}, ${rr})`, 'aria-label': `${GLYPHS[ch].name} ${i + 1}: ${PIECE_SETTING[ch]}`, onchange: e => { beginHist('text setting'); r.params[ch][i] = e.target.value; commitHist(); setDirty(true); } },
         PIECE_CHOICES[ch].map(o => h('option', { value: o.id, selected: o.id === r.params[ch][i] }, o.label))),
       h('button', { class: 'ghost', title: 'Show it on the map', onclick: () => focusTile(c, rr) }, 'Show'))));
     if (['g', 'm', 'k'].some(ch => readingOrder(ch).length)) out.push(h('div', { class: 'hint' }, 'A gun, a module or the Hook is picked up once per save: a player who already has it finds nothing there.'));
@@ -3369,7 +3392,7 @@ function renderItemProps() {
     box.replaceChildren(
       h('div', { class: 'row' }, h('b', {}, `${idxs.length} pictures selected`)),
       h('div', { class: 'hint' }, idxs.map(i => `${itemLabel(items()[i])} \u00b7 ${LAYER_NAME[items()[i].layer] || items()[i].layer}`).join(', ')),
-      h('div', { class: 'row' }, h('label', {}, 'Layer'), h('select', { onchange: e => {
+      h('div', { class: 'row' }, h('label', {}, 'Layer'), h('select', { 'aria-label': 'Layer', onchange: e => {
         beginHist('picture layer');
         for (const i of idxs) {
           const t = items()[i], oldDef = defaultDepth(t.layer);
@@ -3385,7 +3408,7 @@ function renderItemProps() {
   }
   const img = itemImage(it), { w: RW, h: RH } = roomPx();
   const num = (key, label, step, def, min, max, hint) => h('div', { class: 'row', title: hint }, h('label', {}, label),
-    h('input', { type: 'number', step, min, max, value: it[key] ?? def, onchange: e => {
+    h('input', { type: 'number', step, min, max, value: it[key] ?? def, 'aria-label': label, onchange: e => {
       beginHist('picture setting'); const v = +e.target.value;
       if (Number.isFinite(v)) {
         let val = Math.max(min ?? -1e6, Math.min(max ?? 1e6, v));
@@ -3417,14 +3440,14 @@ function renderItemProps() {
   const lost = img && itemLost(it, img.width, img.height, RW, RH);
   box.replaceChildren(...[
     lost && h('div', { class: 'row' }, h('div', { class: 'hint', style: 'color:#ff9a86' }, lostWhy(it, img, RW, RH, lost)), h('button', { onclick: () => bringIn(sel), title: 'Move it where the game shows all of it' }, 'Bring in')),
-    spec ? effectControls(it, spec, change) : h('div', { class: 'row' }, h('label', {}, 'Drawing'), h('select', { onchange: e => change('art', e.target.value) }, Object.keys(data.sprites).sort().map(n => h('option', { value: n, selected: n === it.art }, n)))),
-    h('div', { class: 'row' }, h('label', {}, 'Layer'), h('select', { onchange: e => changeLayer(e.target.value) }, LAYERS.map(l => h('option', { value: l, selected: l === it.layer }, LAYER_NAME[l])))),
-    !spec && h('div', { class: 'row', title: 'How the picture fills the room. Stretch and Cover (and Tile) keep filling it after any resize; As drawn keeps the size you place it at.' }, h('label', {}, 'Fit'), h('select', { onchange: e => change('fit', e.target.value === 'once' ? undefined : e.target.value) },
+    spec ? effectControls(it, spec, change) : h('div', { class: 'row' }, h('label', {}, 'Drawing'), h('select', { 'aria-label': 'Drawing', onchange: e => change('art', e.target.value) }, Object.keys(data.sprites).sort().map(n => h('option', { value: n, selected: n === it.art }, n)))),
+    h('div', { class: 'row' }, h('label', {}, 'Layer'), h('select', { 'aria-label': 'Layer', onchange: e => changeLayer(e.target.value) }, LAYERS.map(l => h('option', { value: l, selected: l === it.layer }, LAYER_NAME[l])))),
+    !spec && h('div', { class: 'row', title: 'How the picture fills the room. Stretch and Cover (and Tile) keep filling it after any resize; As drawn keeps the size you place it at.' }, h('label', {}, 'Fit'), h('select', { 'aria-label': 'Fit', onchange: e => change('fit', e.target.value === 'once' ? undefined : e.target.value) },
       FIT_LABELS.map(([v, label]) => h('option', { value: v, selected: v === fit }, label)))),
     fitsRoom ? h('div', { class: 'hint' }, 'Fills the whole room at any size. At depth 1 or slower (0 to 1 in Depth below) it also covers the screen at every camera; closer-than-room pictures (above 1) can leave an edge showing at the entry camera.') : num('x', fit === 'tile' ? 'tile from x' : 'x', 1, 0),
     !fitsRoom && num('y', fit === 'tile' ? 'tile from y' : 'y', 1, 0),
     !spec && fit !== 'stretch' && num('scale', fit === 'cover' ? 'Size (zoom)' : 'Size', 0.5, 1, 0.25, 16, 'How many times bigger: 1 = as drawn, 2 = twice as big'),
-    h('div', { class: 'row', title: 'How the picture moves when the camera moves: 0 stays put on the screen, 1 moves with the room' }, h('label', {}, 'Depth'), h('select', { onchange: e => change('depth', +e.target.value) },
+    h('div', { class: 'row', title: 'How the picture moves when the camera moves: 0 stays put on the screen, 1 moves with the room' }, h('label', {}, 'Depth'), h('select', { 'aria-label': 'Depth', onchange: e => change('depth', +e.target.value) },
       ...(DEPTHS.some(([d]) => d === depth) ? [] : [h('option', { value: depth, selected: true }, `${depth}`)]),
       DEPTHS.map(([d, label]) => h('option', { value: d, selected: d === depth }, `${label} (${d})`)))),
     h('div', { class: 'row', title: 'Depth, as a picture: how far the picture drifts while the camera walks past' }, depthPicture()),

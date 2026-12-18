@@ -11,6 +11,9 @@ import { join } from 'node:path';
 import { startServe, gameSandbox } from '../support/serve-kit.mjs';
 import { BOSS_MOVE_IDS } from '../../js/works/bosses/moves.js';
 import { SHARE_UNREADABLE_TEXT } from '../../editor/shared/share.js';
+import { buildTemplate } from '../../editor/rooms/room-templates.js';
+import { trapTemplate } from '../../editor/shared/game-things.js';
+import { topInset, wholeZoom, centredAt } from '../../editor/rooms/fit-area.js';
 
 // Finite, load-tolerant limits (the dev-server readiness scanner pins this shape).
 const HTTP_TIMEOUT_MS = 180000; // R-ART-10
@@ -301,6 +304,63 @@ const RICH = {
     3: { ...FOE, name: 'Seed Mini', tier: 'mini', boss: true, hp: 20 },
   },
 };
+// V9-CON-2/V9-TST-3 scan seed: a custom room with every panel a beginner reaches —
+// A9 west of shipped A1 (Name/Sounds/Music/Ambience/Width/Height/Boss, a sign, a
+// placed own foe, a gun, a metronome trap, and drawing/light/effect pictures), and
+// A10 two screens wide above shipped A2 (its door spans two screens and A3 next
+// door is a free neighbour, so the Screen select and #addto exist).
+const withTiles = (map, tiles) => map.map((row, r) => [...row].map((ch, c) => tiles[`${c},${r}`] || ch).join(''));
+const SCAN = {
+  ...RICH,
+  rooms: {
+    A9: {
+      name: 'Scan Annex', rects: [[0, 10, 1, 1]],
+      map: withTiles(buildTemplate('hub', { w: 1, h: 1, doors: [{ side: 'R', wall: 29, a: 12, b: 15, deep: true }] }), { '5,5': 'S', '7,5': '1', '9,5': 'g' }),
+      params: {}, traps: [trapTemplate('metronome', 30, 17)],
+    },
+    A10: {
+      name: 'Scan Wide', rects: [[2, 9, 2, 1]],
+      map: buildTemplate('hub', { w: 2, h: 1, doors: [{ side: 'B', wall: 16, a: 44, b: 47, deep: true }] }),
+      params: {},
+    },
+  },
+  doors: [['A1', 'A9', {}], ['A2', 'A10', {}]],
+  scenery: {
+    A9: {
+      items: [
+        { art: 'w8_seed', layer: 'back', x: 40, y: 40 },
+        { effect: 'candle', layer: 'front', x: 120, y: 80 },
+        { effect: 'stoker', layer: 'back', x: 200, y: 120 },
+      ],
+      tiles: {},
+    },
+  },
+};
+// Client point at the centre of tile (c, r) of the open room, corrected against
+// the footer's tile readout (the rooms-tools.browser.test.mjs approach).
+async function tilePoint(page, c, r) {
+  const meas = await page.evaluate(() => {
+    const cv = document.querySelector('#view').getBoundingClientRect();
+    const st = document.querySelector('#stage').getBoundingClientRect();
+    const bar = document.querySelector('.viewbar')?.getBoundingClientRect();
+    const m = /(\d+) × (\d+) tiles/.exec(document.querySelector('#mapSel')?.textContent || '');
+    return { cv: { x: cv.x, y: cv.y }, st: { w: st.width, h: st.height, top: st.top, bottom: bar?.bottom }, cols: m ? +m[1] : 30, rows: m ? +m[2] : 17 };
+  });
+  const top = topInset(meas.st.top, meas.st.bottom);
+  const zoom = Math.max(0.75, Math.min(4, wholeZoom(meas.st.w, meas.st.h, top, meas.cols * 16, meas.rows * 16)));
+  const org = centredAt(meas.st.w, meas.st.h, top, meas.cols * 16 * zoom, meas.rows * 16 * zoom);
+  const px = 16 * zoom;
+  let x = meas.cv.x + org.x + (c + 0.5) * px, y = meas.cv.y + org.y + (r + 0.5) * px;
+  for (let i = 0; i < 4; i++) {
+    await page.mouse.move(x, y);
+    const m = /tile (\d+), (\d+)/.exec(await page.locator('#at').textContent() || '');
+    if (!m) break;
+    const dc = c - +m[1], dr = r - +m[2];
+    if (!dc && !dr) break;
+    x += dc * px; y += dr * px;
+  }
+  return { x, y };
+}
 const settingsText = page => page.locator('#settings').innerText();
 const pick = async (page, name) => { await page.getByText(name).first().click(); };
 const rename = async (page, label, to) => {
@@ -634,8 +694,8 @@ const scanFields = page => page.evaluate(() => {
   };
 });
 
-test('V8-CON-1: every field in Enemies, Bosses, Art, Texts, Progress and the Rooms panels has an accessible name', { skip }, async t => {
-  const s = await studio(t, ['enemies', 'text=Seed Mini'], { seed: RICH });
+test('V8-CON-1/V9-CON-2/V9-TST-3: every field in Enemies, Bosses, Art, Texts, Progress and every Rooms panel state (custom room, selected door, light/effect/drawing inspectors) has an accessible name', { skip }, async t => {
+  const s = await studio(t, ['enemies', 'text=Seed Mini'], { seed: SCAN });
   const bad = [];
   const check = async (label, page) => {
     const r = await scanFields(page);
@@ -698,6 +758,68 @@ test('V8-CON-1: every field in Enemies, Bosses, Art, Texts, Progress and the Roo
   await page.locator('#look label', { hasText: 'my own sky colours' }).click();
   await page.locator('#look input[type=color]').first().waitFor();
   await check('rooms (art layers, own sky colours)', page);
+
+  // V9-CON-2: a custom room selected — the panel a beginner actually edits (room
+  // Name, Sounds, Music/Ambience, Width/Height, Boss fight, trap Bands, sign and
+  // piece settings, its door's From/Size). The shipped room above never builds
+  // these fields, which is how nine unnamed controls hid here.
+  await page.locator('#mTiles').click();
+  await page.selectOption('#room', 'A9');
+  await page.locator('#roomBoss').waitFor();
+  await page.waitForTimeout(600);
+  for (const [role, name] of [
+    ['textbox', 'Room name'], ['combobox', 'Sounds'], ['combobox', 'Music'], ['combobox', 'Ambience'],
+    ['spinbutton', 'Width in screens'], ['spinbutton', 'Height in screens'],
+    ['combobox', 'Boss fight in this room'], ['spinbutton', 'Door from top'], ['spinbutton', 'Door size'],
+  ]) assert.equal(await page.getByRole(role, { name, exact: true }).count(), 1, `custom room A9: one control named “${name}”`);
+  await check('rooms (custom room A9)', page);
+
+  // The door selected: press on its wall tile (A9's east door, tile 29,14) and
+  // hold — the door row is marked selected while the drag is live.
+  const doorPt = await tilePoint(page, 29, 14);
+  await page.mouse.move(doorPt.x, doorPt.y);
+  await page.mouse.down();
+  await page.locator('#doors .item.doorsel').waitFor();
+  await check('rooms (custom room A9, door selected)', page);
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+
+  // V9-TST-3, the wide room: A10's door to A2 spans two screens (Screen select)
+  // and A3 beside it is a free neighbour (#addto select).
+  await page.selectOption('#room', 'A10');
+  await page.locator('#addto').waitFor();
+  await page.waitForTimeout(600);
+  assert.equal(await page.getByRole('combobox', { name: 'Door screen', exact: true }).count(), 1, 'the spanning-screen door has a Screen select');
+  assert.equal(await page.getByRole('combobox', { name: 'New door to this room', exact: true }).count(), 1, 'the free-neighbour add-door select is named');
+  assert.equal(await page.getByRole('spinbutton', { name: 'Door from left', exact: true }).count(), 1, 'the wide room door position is named');
+  await check('rooms (custom room A10, spanning door + free neighbour)', page);
+
+  // V9-TST-3, the inspectors: back in A9's art layers, select each placed picture
+  // in turn — a drawing, a light (Candle), a prop effect (Stoker) — and both at
+  // once. Their inspector fields only exist while selected.
+  await page.selectOption('#room', 'A9');
+  await page.locator('#mArt').click();
+  await page.locator('#items .brush').first().waitFor();
+  const pickItem = async (text, modifiers) => {
+    await page.locator('#items .brush', { hasText: text }).locator('span').first().click({ modifiers });
+    await page.waitForTimeout(500);
+  };
+  await pickItem('w8_seed');
+  assert.equal(await page.getByRole('combobox', { name: 'Drawing', exact: true }).count(), 1, 'the drawing inspector names its Drawing select');
+  await check('rooms (drawing picture selected)', page);
+  await pickItem('Candle');
+  await page.locator('#effectAlpha').waitFor();
+  assert.equal(await page.getByRole('slider', { name: 'Intensity', exact: true }).count(), 1, 'the selected light names its Intensity slider');
+  await check('rooms (light selected)', page);
+  await pickItem('Stoker');
+  await page.locator('#effectAlpha').waitFor();
+  await page.waitForTimeout(300);
+  assert.equal(await page.getByRole('slider', { name: 'Opacity', exact: true }).count(), 1, 'the selected effect names its Opacity slider');
+  await check('rooms (effect selected)', page);
+  await pickItem('Candle', ['Shift']);
+  await page.waitForFunction(() => /2 pictures selected/.test(document.querySelector('#itemProps')?.textContent || ''), null, { timeout: HTTP_TIMEOUT_MS });
+  await check('rooms (two pictures selected)', page);
+
   // The new-room dialog's fields.
   await page.locator('#new').click();
   await page.locator('#dlg[open]').waitFor();

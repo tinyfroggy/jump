@@ -103,6 +103,7 @@ export function createCopyPaste(api) {
   function cancelPaste() {
     if (!pasting) return;
     pasting = null; pasteHover = null;
+    if (api.refreshHint) api.refreshHint(); // the footer stops promising a paste at once (V9-BEG-2)
     renderPieces();
     api.draw();
   }
@@ -176,6 +177,7 @@ export function createCopyPaste(api) {
     const name = pasting.name;
     etrack('paste_piece', { w: pasting.piece.w, h: pasting.piece.h, cells: cells.length });
     pasting = null; pasteHover = null;
+    if (api.refreshHint) api.refreshHint(); // dropped: the footer stops promising a paste at once (V9-BEG-2)
     renderPieces();
     toast(pasteMessage(name, left), left.walled || left.refused || left.gated ? 5500 : undefined);
     api.draw();
