@@ -1141,7 +1141,7 @@ function buildBrushes() {
       const name = f ? f.name : G.name;
       const advKey = advertisedBrushKey(ch); // honest key only: null when a tool/editor key owns it (V2-beginner-3)
       return { ch, glyph: ch, name, label: f ? f.name : shortBrushLabel(G.name), key: advKey || '',
-        title: f ? `${f.name} · ${f.base} · ${f.hp} hp${advKey ? ` · press ${advKey} to paint it` : ''}` : `${G.name}${advKey ? ` · press ${advKey} to paint it` : ''}` };
+        title: f ? `${f.name} · ${f.base} · ${f.hp} hp${advKey ? ` · press ${advKey} to paint it` : ''}` : `${G.name}${G.tip ? ` — ${G.tip}` : ''}${advKey ? ` · press ${advKey} to paint it` : ''}` };
     }),
     emptyHint: grp === 'custom' && !list.length ? () => ['None yet. Draw one in the ', h('a', { href: '../art/' }, 'Art editor'), ' and make it an enemy or boss.'] : null });
   }

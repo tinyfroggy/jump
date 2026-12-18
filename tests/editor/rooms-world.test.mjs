@@ -454,3 +454,17 @@ test('wave3: resize item spots come from the shared layer-fit anchoring', () => 
   assert.equal(spot.y, anchored.y);
   assert.ok(spot.visible);
 });
+
+// --- V2-beginner-8: spike brush tooltip says the shipped rule plainly ------------------------------
+test('wave4: spike brushes carry the plain-words tip (same rule shipped and painted)', async () => {
+  const { GLYPHS } = await import('../../editor/shared/common.js');
+  const { shortBrushLabel } = await import('../../editor/rooms/brush-palette.js');
+  for (const ch of ['^', 'v', '<', '>']) {
+    assert.ok(GLYPHS[ch].tip && GLYPHS[ch].tip.includes('touch the tips'), `${ch} tip explains touching the tips`);
+  }
+  assert.match(GLYPHS['^'].tip, /standing under a raised spike strip is safe/);
+  assert.match(GLYPHS['^'].tip, /spikes on a floor bite/);
+  // The short tile labels stay distinct (the tip must not eat the arrow).
+  const labels = ['^', 'v', '<', '>'].map(ch => shortBrushLabel(GLYPHS[ch].name));
+  assert.equal(new Set(labels).size, 4, `spike labels stay apart: ${labels.join(', ')}`);
+});
