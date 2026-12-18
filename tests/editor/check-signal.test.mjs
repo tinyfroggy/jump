@@ -18,6 +18,13 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 // (or still cleaning up in synchronous git calls) under full-suite load outlived the test's
 // patience even though it went on to behave exactly right.
 const CHECK_DEADLINE_MS = 180000;
+// QA3's output-flowing wait gets its own bound (V9-tests-5): it starts when the nested
+// check's worktree registration appears and needs the add to COMPLETE, and a progressing
+// add may legitimately take the product's whole 600 s cap — plus a 120 s stall and retry
+// cycle — under load (the R-DEVX-34 slow test proves a progressing add past 180 s goes
+// green). 900 s covers cap + stall + slack; the readiness guard pins it against the
+// product defaults in tools/check.mjs.
+const FLOWING_DEADLINE_MS = 900000;
 // Worktree registrations are shared by every checkout. A second check can start
 // after our baseline: never signal success or remove a tree on its account.
 // Only worktrees directly under our private TMPDIR are ours.
@@ -89,7 +96,7 @@ test('tools QA3: closing stdout (EPIPE) stops check and removes the temp worktre
     // exit wait under load (V8-FLAKE-1). The nested suite itself stays scoped out by the
     // runner markers in env, as before: these tests exercise check's signal/pipe/cleanup
     // path, and nesting a second whole suite here is the load this file exists to survive.
-    const flowing = Date.now() + CHECK_DEADLINE_MS;
+    const flowing = Date.now() + FLOWING_DEADLINE_MS;
     while (!/Node 22 or newer/.test(out()) && Date.now() < flowing && child.exitCode === null) {
       await new Promise(r => setTimeout(r, 100));
     }
@@ -313,6 +320,13 @@ function tinyCheckRepo(base) {
   assert.equal(git('update-ref', 'refs/remotes/origin/main', 'HEAD').status, 0);
   return { repo, git };
 }
+// Scaled bounds for the R-DEVX-34 shims (V9-tests-4), injected into the child check only
+// (tools/check.mjs envBound): the product defaults (600 s cap / 120 s stall) scaled 10x
+// down. The contracts are scale-free — progress resets the stall bound, a stall is killed
+// and retried once, a progressing copy is never stall-killed — so proving them at
+// 60 s/12 s proves the same thing in ~50 s instead of ~436 s of sleeps on every run.
+const TINY_CHECK_TIMEOUT_MS = 60000;
+const TINY_CHECK_STALL_MS = 12000;
 async function runTinyCheck({ base, shimBody }) {
   const { repo } = tinyCheckRepo(base);
   const bin = join(base, 'bin'); mkdirSync(bin);
@@ -321,13 +335,16 @@ async function runTinyCheck({ base, shimBody }) {
   const tmp = join(base, 'tmp'); mkdirSync(tmp);
   const child = spawn(process.execPath, [join(ROOT, 'tools/check.mjs')], {
     cwd: repo, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, REAL_GIT: realGit, TMPDIR: tmp, TEMP: tmp, TMP: tmp, GIT_TERMINAL_PROMPT: '0' },
+    env: {
+      ...process.env, PATH: `${bin}:${process.env.PATH}`, REAL_GIT: realGit, TMPDIR: tmp, TEMP: tmp, TMP: tmp, GIT_TERMINAL_PROMPT: '0',
+      JUMP_CHECK_WORKTREE_TIMEOUT_MS: String(TINY_CHECK_TIMEOUT_MS), JUMP_CHECK_WORKTREE_STALL_MS: String(TINY_CHECK_STALL_MS),
+    },
   });
   let out = '';
   child.stdout.on('data', d => { out += d; });
   child.stderr.on('data', d => { out += d; });
   const code = await new Promise(res => {
-    const timer = setTimeout(() => { child.kill('SIGKILL'); res('timeout'); }, 900000);
+    const timer = setTimeout(() => { child.kill('SIGKILL'); res('timeout'); }, 240000);
     child.on('exit', c => { clearTimeout(timer); res(c); });
   });
   return { code, out: () => out, tmp };
@@ -336,9 +353,10 @@ async function runTinyCheck({ base, shimBody }) {
 // V8-FLAKE-1: at load ~90 the clean-copy checkout took longer than the old 180 s total
 // bound three times in setup while a manual add took 15 s — slow, not wedged. The add now
 // waits on progress (files appearing) under a 600 s cap: this shim writes a progress file
-// every ~6 s for ~190 s (past the old bound) and only then runs the real add, and the
-// check must still go green. On the old bound the shim is killed at 180 s mid-write.
-test('R-DEVX-34: a slow-but-progressing clean-copy checkout is not timed out (V8-FLAKE-1)', { timeout: 900000 }, async () => {
+// every 2 s for ~26 s (past the scaled old bound of 18 s, within the scaled 60 s cap, each
+// write resetting the scaled 12 s stall bound) and only then runs the real add, and the
+// check must still go green. Removing the progress reset kills it as stalled (plant-proven).
+test('R-DEVX-34: a slow-but-progressing clean-copy checkout is not timed out (V8-FLAKE-1)', { timeout: 300000 }, async () => {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'jump-r34-slow-')));
   try {
     const marker = join(base, 'launched');
@@ -346,7 +364,7 @@ test('R-DEVX-34: a slow-but-progressing clean-copy checkout is not timed out (V8
 if [ "$1" = "worktree" ] && [ "$2" = "add" ]; then
   for a in "$@"; do case "$a" in */jump-check-*) wt="$a";; esac; done
   i=1
-  while [ $i -le 32 ]; do : > "$wt/progress-$i"; sleep 6; i=$((i + 1)); done
+  while [ $i -le 13 ]; do : > "$wt/progress-$i"; sleep 2; i=$((i + 1)); done
   rm -f "$wt"/progress-*
   echo launched >> '${marker}'
 fi
@@ -360,10 +378,11 @@ exec "$REAL_GIT" "$@"`;
 });
 
 // V8-FLAKE-1: a checkout that stops making progress is wedged, not slow: after the stall
-// bound (120 s) it is killed, retried once, and then named plainly — a FAIL step saying
-// nothing was judged, exit 1, no stack trace, temp copy removed. On the old code the
-// timeout rejection escaped main() as an unhandled stack with no summary at all.
-test('R-DEVX-34: a stalled clean-copy checkout fails plainly after one retry (V8-FLAKE-1)', { timeout: 900000 }, async () => {
+// bound (scaled 12 s here; 120 s in the product) it is killed, retried once, and then named
+// plainly — a FAIL step saying nothing was judged, exit 1, no stack trace, temp copy
+// removed. On the old code the timeout rejection escaped main() as an unhandled stack with
+// no summary at all.
+test('R-DEVX-34: a stalled clean-copy checkout fails plainly after one retry (V8-FLAKE-1)', { timeout: 300000 }, async () => {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'jump-r34-stall-')));
   try {
     const marker = join(base, 'launched');

@@ -76,6 +76,31 @@ function tallSlabWork() {
   };
 }
 
+// Poll a page predicate from Node every 250 ms until it holds or the shared 180 s bound
+// expires — then fail with the page state that says WHICH phase never arrived (booted?
+// guide steps? server line?) instead of a bare waitForFunction timeout (V9-FLAKE-1).
+// Node-side polling does not depend on the page's requestAnimationFrame cadence, which
+// the editor's own continuous draw loop and a starved host can both distort.
+async function pollFor(page, fn, label) {
+  const deadline = Date.now() + HTTP_TIMEOUT_MS;
+  for (;;) {
+    const v = await page.evaluate(fn).catch(() => null);
+    if (v) return v;
+    if (Date.now() >= deadline) {
+      const state = await page.evaluate(() => ({
+        booted: document.documentElement.dataset.booted || '',
+        readyState: document.readyState,
+        guideSteps: document.querySelectorAll('#levelGuide .lg-step').length,
+        guideFirst: [...document.querySelectorAll('#levelGuide .lg-step')].slice(0, 2).map(e => (e.textContent || '').slice(0, 50)),
+        server: document.querySelector('#server')?.textContent || '',
+        hash: location.hash,
+      })).catch(() => null);
+      throw new Error(`${label} not seen within ${HTTP_TIMEOUT_MS / 1000} s (page state: ${JSON.stringify(state)})`);
+    }
+    await page.waitForTimeout(250);
+  }
+}
+
 async function openSeededRoom(t, floorTop) {
   const { chromium } = await import(pw.startsWith('/') ? join(pw, 'index.mjs') : pw);
   const dir = gameSandbox('jump-save-buried-');
@@ -103,8 +128,14 @@ async function openSeededRoom(t, floorTop) {
     page.goto(`http://127.0.0.1:${started.port}/editor/rooms/?solo#room=A9`, { waitUntil: 'load' }),
     new Promise((_, rej) => globalThis.setTimeout(() => rej(new Error('editor page load timed out')), HTTP_TIMEOUT_MS).unref()),
   ]);
-  await page.locator('#view').waitFor();
-  await page.waitForTimeout(2500);
+  // Wait for the editor's own boot signal (V9-FLAKE-1): markBooted() fires at the end of
+  // boot(), after openRoom()->renderGuide(), so the guide steps already exist when this
+  // returns. Before, this helper returned on the static #view canvas + a fixed 2.5 s
+  // settle, and each test's first guide wait carried the whole module-graph/boot time
+  // inside one rAF-polled waitForFunction — at full-suite load that single 180 s expired
+  // (V7-rooms-3) while the page was merely still booting. Boot now has its own 180 s
+  // phase, polled from Node (see pollFor), starting as early as possible.
+  await pollFor(page, () => document.documentElement.dataset.booted === '1', 'editor boot (markBooted)');
   const skipBtn = page.getByRole('button', { name: 'Skip' }).first();
   if (await skipBtn.count()) await skipBtn.click().catch(() => {});
   await page.waitForTimeout(400);
@@ -167,17 +198,17 @@ test('V7-rooms-1: Ctrl+S keeps undo history, and the saved file stays correct', 
   const { page, dir, pageErrors } = await openSeededRoom(t, 15);
   await brush(page, '#');
   await paint(page, 12, 10, 12, 10);
-  await page.waitForFunction(() => document.querySelector('#undoDepth')?.textContent.includes('undo 1'), null, { timeout: HTTP_TIMEOUT_MS });
-  await page.waitForFunction(() => {
+  await pollFor(page, () => document.querySelector('#undoDepth')?.textContent.includes('undo 1'), 'undo depth 1');
+  await pollFor(page, () => {
     const d = JSON.parse(localStorage.getItem('jump-editor:room-draft:rooms') || 'null');
     const g = d && ((d.sections.rooms.A9 || {}).map || null);
     return g && String(g[10]).charAt(12) === '#';
-  }, null, { timeout: HTTP_TIMEOUT_MS });
+  }, 'paint in reload draft');
   assert.equal(await draftTile(page, 12, 10), '#', 'the paint is in the editor');
 
   await page.keyboard.press('Control+s');
   // Exactly 'saved' (the unsaved label "● unsaved changes" contains "saved" as a substring).
-  await page.waitForFunction(() => document.querySelector('#state')?.textContent.trim() === 'saved', null, { timeout: HTTP_TIMEOUT_MS });
+  await pollFor(page, () => document.querySelector('#state')?.textContent.trim() === 'saved', 'saved state');
   await page.waitForTimeout(2500); // the old reload fired 500 ms after the save landed
   assert.match(await undoDepth(page), /undo 1/, 'undo history survives a manual save (no reload)');
   assert.match(await page.locator('#undo').getAttribute('title'), /Undo: paint/, 'the same undo step is still there');
@@ -199,11 +230,11 @@ test('V7-rooms-1: Ctrl+S keeps undo history, and the saved file stays correct', 
   // Undo after the save restores the pre-edit tile in the editor, and writes nothing:
   // the file still holds the saved paint until the next save.
   await page.keyboard.press('Control+z');
-  await page.waitForFunction(() => {
+  await pollFor(page, () => {
     const d = JSON.parse(localStorage.getItem('jump-editor:room-draft:rooms') || 'null');
     const g = d && ((d.sections.rooms.A9 || {}).map || null);
     return g && String(g[10]).charAt(12) === '.';
-  }, null, { timeout: HTTP_TIMEOUT_MS });
+  }, 'undo in reload draft');
   assert.match(await undoDepth(page), /redo 1/, 'the undone step is redoable');
   assert.deepEqual(pageErrors, [], 'no page errors');
 });
@@ -215,10 +246,7 @@ test('V7-rooms-3: a buried door is not ticked; clearing the tiles in front of it
     const el = steps.find(s => /Link it with a door/.test(s.textContent || ''));
     return el ? { text: el.textContent || '', cls: el.className || '', title: el.title || '' } : null;
   });
-  await page.waitForFunction(() => {
-    const steps = [...document.querySelectorAll('#levelGuide .lg-step')];
-    return steps.some(s => /Link it with a door/.test(s.textContent || ''));
-  }, null, { timeout: HTTP_TIMEOUT_MS });
+  await pollFor(page, () => [...document.querySelectorAll('#levelGuide .lg-step')].some(s => /Link it with a door/.test(s.textContent || '')), 'door guide step');
   await page.waitForTimeout(800);
   let s = await doorStep();
   assert.match(s.cls, /warn/, 'the door step warns instead of ticking');
@@ -230,11 +258,11 @@ test('V7-rooms-3: a buried door is not ticked; clearing the tiles in front of it
   // the doorway can be walked through again, so the tick comes back.
   await brush(page, '.');
   await paint(page, 27, 11, 28, 15);
-  await page.waitForFunction(() => {
+  await pollFor(page, () => {
     const steps = [...document.querySelectorAll('#levelGuide .lg-step')];
     const el = steps.find(x => /Link it with a door/.test(x.textContent || ''));
     return el && /✓/.test(el.textContent || '');
-  }, null, { timeout: HTTP_TIMEOUT_MS });
+  }, 'door step ticked');
   s = await doorStep();
   assert.doesNotMatch(s.cls, /warn/, 'the warning clears when the doorway is clear');
   assert.deepEqual(pageErrors, [], 'no page errors');
@@ -251,10 +279,7 @@ test('V7BEGIN-1: a tall room door over a drop warns to add a ledge; painting the
     const el = steps.find(s => /Link it with a door/.test(s.textContent || ''));
     return el ? { text: el.textContent || '', cls: el.className || '', title: el.title || '' } : null;
   });
-  await page.waitForFunction(() => {
-    const steps = [...document.querySelectorAll('#levelGuide .lg-step')];
-    return steps.some(s => /Link it with a door/.test(s.textContent || ''));
-  }, null, { timeout: HTTP_TIMEOUT_MS });
+  await pollFor(page, () => [...document.querySelectorAll('#levelGuide .lg-step')].some(s => /Link it with a door/.test(s.textContent || '')), 'door guide step');
   await page.waitForTimeout(800);
   let s = await doorStep();
   assert.match(s.cls, /warn/, 'the door step warns instead of ticking');
@@ -268,11 +293,11 @@ test('V7BEGIN-1: a tall room door over a drop warns to add a ledge; painting the
   // is 28). Dragging in from inside the room paints into the door frame's inner column.
   await brush(page, '=');
   await paint(page, 26, 16, 28, 16);
-  await page.waitForFunction(() => {
+  await pollFor(page, () => {
     const steps = [...document.querySelectorAll('#levelGuide .lg-step')];
     const el = steps.find(x => /Link it with a door/.test(x.textContent || ''));
     return el && /✓/.test(el.textContent || '');
-  }, null, { timeout: HTTP_TIMEOUT_MS });
+  }, 'door step ticked');
   s = await doorStep();
   assert.doesNotMatch(s.cls, /warn/, 'the warning clears when the ledge is painted');
   assert.deepEqual(pageErrors, [], 'no page errors');
@@ -290,10 +315,7 @@ test('V7-BEG-1b: a thin slab inside the door warns like the crossing check; clea
     const el = steps.find(s => /Link it with a door/.test(s.textContent || ''));
     return el ? { text: el.textContent || '', cls: el.className || '', title: el.title || '' } : null;
   });
-  await page.waitForFunction(() => {
-    const steps = [...document.querySelectorAll('#levelGuide .lg-step')];
-    return steps.some(s => /Link it with a door/.test(s.textContent || ''));
-  }, null, { timeout: HTTP_TIMEOUT_MS });
+  await pollFor(page, () => [...document.querySelectorAll('#levelGuide .lg-step')].some(s => /Link it with a door/.test(s.textContent || '')), 'door guide step');
   await page.waitForTimeout(800);
   let s = await doorStep();
   assert.match(s.cls, /warn/, 'the door step warns instead of ticking');
@@ -304,11 +326,11 @@ test('V7-BEG-1b: a thin slab inside the door warns like the crossing check; clea
   // Clear the slab's top tile (28,15) — drag into the door frame's inner column from inside.
   await brush(page, '.');
   await paint(page, 27, 15, 28, 15);
-  await page.waitForFunction(() => {
+  await pollFor(page, () => {
     const steps = [...document.querySelectorAll('#levelGuide .lg-step')];
     const el = steps.find(x => /Link it with a door/.test(x.textContent || ''));
     return el && /✓/.test(el.textContent || '');
-  }, null, { timeout: HTTP_TIMEOUT_MS });
+  }, 'door step ticked');
   s = await doorStep();
   assert.doesNotMatch(s.cls, /warn/, 'the warning clears when the slab top is cleared');
   assert.deepEqual(pageErrors, [], 'no page errors');

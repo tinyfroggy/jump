@@ -49,11 +49,15 @@ function baseline() {
   const shipped = parseData(readFileSync(join(ROOT, 'js/works/custom-data.js'), 'utf8'));
   // Only the shipped drawing and enemy: a copy may already hold editor-made foes in the
   // glyph slots these fixtures use (2, 3, 4, 5, 7, 8), and the matrix must start from
-  // the same free slots on every copy.
+  // the same free slots on every copy. The shipped pair is a fixture, not live content
+  // (V9-BEG-1 sweep): a beginner may have renamed/deleted the shipped drawing or enemy in
+  // their copy, so guarantee bell_flayed + foe 1 (drawing foe 1 with it) here.
+  const bellFlayed = shipped.sprites?.bell_flayed ? clone(shipped.sprites.bell_flayed) : art('#110a17');
+  const foe1 = shipped.foes?.['1'] ? { ...clone(shipped.foes['1']), sprite: 'bell_flayed' } : { name: 'The Bell-Flayed', base: 'bulwark', hp: 12, sprite: 'bell_flayed', air: false, size: 1 };
   const d = {
     version: 1, rooms: {}, overrides: {}, doors: [],
-    foes: shipped.foes && shipped.foes['1'] ? { 1: clone(shipped.foes['1']) } : {},
-    sprites: shipped.sprites && shipped.sprites.bell_flayed ? { bell_flayed: clone(shipped.sprites.bell_flayed) } : {},
+    foes: { 1: foe1 },
+    sprites: { bell_flayed: bellFlayed },
     scenery: {}, blocks: {}, reskins: {},
   };
   d.sprites.ren_a = art('#aabbcc');
