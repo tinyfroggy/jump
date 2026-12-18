@@ -64,25 +64,130 @@ export function carveDoor(g, door) {
 }
 
 // Whether a side door (L/R) has a landing inside it, on the room as built (doors already
-// cut in): a standable tile (rock or plank) in the first tile inside the wall at the row
-// the hero's feet rest on when placed just inside the opening (row b+1). That is the
-// judgement tests/works/world/doors.test.mjs makes with real physics — it places the hero
-// there and holds toward the door, no jump — so a door whose inside drops away (a tall
-// room's top door over the shaft, V7BEGIN-1) fails there however well the hero could
-// jump back in from lower down, and fails in the editor too (the checklist door step and
-// the author's door-landing warning both use this). Measured against that crossing
-// simulation, every ordinary geometry agrees: a surface at the feet row crosses at any
-// width, one row lower never does, and a surface only from the second tile in never does.
-// The one divergence the sweep found: a rock slab 1-2 tiles wide whose top is one or two
-// rows above the feet row embeds the placed hero and resolves sideways in the physics
-// (it fails the crossing) while this rule calls it a landing. Top/bottom doors are not
-// judged here (the hero drops or jumps through them by construction). Lines may be
-// strings or char arrays; they must already have this door cut in (carvedLines).
+// cut in), judged the way tests/works/world/doors.test.mjs judges it with real physics:
+// the hero (8x14 px, js/entities/player.js) is placed just inside the opening, centred in
+// the first tile in, feet on the opening's bottom row boundary (b+1), and held toward the
+// door — no jump. This mirrors that placement, the physics push-out for a body that starts
+// embedded in rock (ejectFromSolid in js/world/physics.js: the smallest Manhattan exit
+// that leaves the box free, in bounds first, diagonals only when nearer than the best
+// pure-axis exit), and the held walk/fall to the wall at tile granularity (the box always
+// sits inside one tile after the eject, so the walk is exact). A door whose inside drops
+// away (a tall room's top door over the shaft, V7BEGIN-1) fails here however well the hero
+// could jump back in from lower down, and so does a thin rock slab at the opening's bottom
+// rows: the placed hero embeds in it and the push-out throws him sideways off the ledge
+// (V7-BEG-1b). Full-solid tiles are the shared SOLID_TILE_SET minus 'G' (gates stand open
+// outside a fight; 'H' shutters are rock until their flag, liveMap in run-room.js), planks
+// '=' are standable one-ways. Top/bottom doors are not judged here (the hero drops or jumps
+// through them by construction). Lines may be strings or char arrays; they must already
+// have this door cut in (carvedLines).
 export function doorLanding(lines, door) {
   if (!door || (door.side !== 'L' && door.side !== 'R')) return true;
-  const ic = door.wall + (door.side === 'L' ? 1 : -1);
-  const ch = lines?.[door.b + 1]?.[ic];
-  return ch === '=' || tunnels(ch);
+  const rows = lines?.length || 0, cols = lines[0]?.length || 0;
+  if (!rows || !cols) return false;
+  const TILE = 16, HW = 8, HH = 14;
+  const { wall, a, b, side } = door;
+  const glyph = (c, r) => lines[r]?.[c];
+  const fullSolidCh = ch => SOLID_TILE_SET.has(ch) && ch !== 'G';
+  const standableCh = ch => fullSolidCh(ch) || ch === '=';
+  // Level solidity (RoomLevel.isSolidTile): below the room is open, beyond the door's own
+  // edge the opening span is open, everything else outside the grid is solid.
+  const solidTile = (c, r) => {
+    if (r >= rows) return false;
+    if (r < 0) return true;
+    if (c < 0) return !(side === 'L' && wall === 0 && r >= a && r <= b);
+    if (c >= cols) return !(side === 'R' && wall === cols - 1 && r >= a && r <= b);
+    return fullSolidCh(glyph(c, r));
+  };
+  const hitsSolid = (x, y) => {
+    const c0 = Math.floor(x / TILE), c1 = Math.floor((x + HW - 0.001) / TILE);
+    const r0 = Math.floor(y / TILE), r1 = Math.floor((y + HH - 0.001) / TILE);
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) if (solidTile(c, r)) return true;
+    return false;
+  };
+  const ic = wall + (side === 'L' ? 1 : -1);
+  if (ic < 0 || ic >= cols) return false;
+  let x = ic * TILE + (TILE - HW) / 2, y = (b + 1) * TILE - HH;
+  // The push-out (ejectFromSolid, js/world/physics.js), same candidate order: pure-axis
+  // exits extended tile by tile, nearest first; a diagonal only when strictly nearer than
+  // the best in-bounds pure exit; out-of-bounds exits only as a last resort. (Diagonals
+  // are generated to a 96px cap instead of the engine's lazy heap walk; placement boxes
+  // overlap at most the one tile at (ic, b), so the nearest exits are always within it.)
+  if (hitsSolid(x, y)) {
+    const c0 = Math.floor(x / TILE), c1 = Math.floor((x + HW - 0.001) / TILE);
+    const r0 = Math.floor(y / TILE), r1 = Math.floor((y + HH - 0.001) / TILE);
+    let minC = Infinity, maxC = -Infinity, minR = Infinity, maxR = -Infinity;
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) if (solidTile(c, r)) {
+      if (c < minC) minC = c; if (c > maxC) maxC = c;
+      if (r < minR) minR = r; if (r > maxR) maxR = r;
+    }
+    if (minC !== Infinity) {
+      const inBounds = (dx, dy) => x + dx >= 0 && y + dy >= 0 && x + dx + HW <= cols * TILE && y + dy + HH <= rows * TILE;
+      const free = (dx, dy, inside) => (!inside || inBounds(dx, dy)) && !hitsSolid(x + dx, y + dy);
+      const reach = Math.max(32, cols + rows + 2);
+      const pure = [];
+      for (let k = 0; k <= reach; k++) for (const [bx, by] of [
+        [minC * TILE - (x + HW), 0], [(maxC + 1) * TILE - x, 0],
+        [0, minR * TILE - (y + HH)], [0, (maxR + 1) * TILE - y],
+      ]) {
+        const dx = bx !== 0 ? bx + Math.sign(bx) * k * TILE : 0;
+        const dy = by !== 0 ? by + Math.sign(by) * k * TILE : 0;
+        pure.push({ dx, dy, d: Math.abs(dx) + Math.abs(dy) });
+      }
+      pure.sort((p, q) => p.d - q.d); // stable: generation order (k, then L/R/U/D) breaks ties, as the engine
+      const pureBest = pure.find(e => free(e.dx, e.dy, true)) || null;
+      const pureAny = pure.find(e => free(e.dx, e.dy, false)) || null;
+      const axisOpts = bases => {
+        const opts = [], seen = new Set();
+        for (let k = 0; k <= reach; k++) for (let s = 0; s < 2; s++) {
+          const v0 = bases[s], v = v0 !== 0 ? v0 + Math.sign(v0) * k * TILE : 0;
+          if (v === 0 || seen.has(v)) continue;
+          seen.add(v); opts.push({ v, d: Math.abs(v), k, s });
+        }
+        opts.sort((p, q) => p.d - q.d || p.k - q.k || p.s - q.s);
+        return opts;
+      };
+      const dxOpts = axisOpts([maxC * TILE - (x + HW), (minC + 1) * TILE - x]);
+      const dyOpts = axisOpts([maxR * TILE - (y + HH), (minR + 1) * TILE - y]);
+      const pairGen = (xo, yo) => ((xo.k * 2 + xo.s) * (reach + 1) + yo.k) * 2 + yo.s;
+      const diagFirst = (inside, maxDist) => {
+        const pairs = [];
+        for (const xo of dxOpts) { if (xo.d >= maxDist) continue; for (const yo of dyOpts) { const d = xo.d + yo.d; if (d < maxDist) pairs.push({ dx: xo.v, dy: yo.v, d, g: pairGen(xo, yo) }); } }
+        pairs.sort((p, q) => p.d - q.d || p.g - q.g);
+        for (const p of pairs.slice(0, 2048)) if (free(p.dx, p.dy, inside)) return p;
+        return null;
+      };
+      const applied = diagFirst(true, pureBest ? pureBest.d : (pureAny ? pureAny.d : 96)) || pureBest || pureAny || diagFirst(false, 96);
+      if (applied) { x += applied.dx; y += applied.dy; }
+    }
+  }
+  // The held walk/fall at tile granularity: after the eject the box sits inside exactly
+  // one tile (x offset 4 or 8 mod 16, y offset 0 or 2), so this walk is the physics walk.
+  let c = Math.floor(x / TILE), r = Math.floor(y / TILE);
+  const standableTile = (cc, rr) => cc >= 0 && cc < cols && rr >= 0 && rr < rows && standableCh(glyph(cc, rr));
+  const surfaceBelow = (cc, from) => { for (let s = Math.max(from, 0); s < rows; s++) if (standableTile(cc, s)) return s; return null; };
+  for (let guard = 0; guard < 4 * (cols + rows + 4); guard++) {
+    if (c < 0 || c >= cols) return r >= a && r <= b; // pushed out through the room's edge: crossed iff within the span
+    if (fullSolidCh(glyph(c, r)) && !(c === wall && glyph(c, r) === 'H' && door.shutter)) return false; // still embedded after the eject: wedged, never crosses (a shutter door's own H at the wall opens for its flag, as doors.test grants)
+    const grounded = standableTile(c, r + 1);
+    if (c === wall) {
+      if (r >= a && r <= b) return true; // in the doorway span: crossing
+      if (grounded) return false; // standing in the wall column outside the span: outward is solid edge
+      const s = surfaceBelow(c, r + 1);
+      if (s == null) return false;
+      if (s - 1 >= a && r + 1 <= b) return true; // falls through the opening span
+      r = s - 1; continue;
+    }
+    if (!grounded) {
+      const s = surfaceBelow(c, r + 1);
+      if (s == null || s - 1 > b) return false; // falls below the opening's bottom row: misses the crossing
+      r = s - 1; continue; // lands (pushed sideways onto a ledge) and walks on
+    }
+    const nc = c + Math.sign(wall - c);
+    const blockedCh = glyph(nc, r);
+    if (fullSolidCh(blockedCh) && !(blockedCh === 'H' && door.shutter)) return false; // rock at body row blocks the walk (a shutter door's own H opens for its flag, as doors.test grants)
+    c = nc;
+  }
+  return false;
 }
 
 // A room's painted rows with its doors cut in, as the build makes them.
