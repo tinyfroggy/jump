@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { saveKey, SAVE_KEY } from '../../../js/works/save.js';
-import { WORLDS, ROOM_ORDER } from '../../../js/works/rooms.js';
+import { WORLDS, ROOM_ORDER, ROOMS } from '../../../js/works/rooms.js';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const EMPTY = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
@@ -47,10 +47,33 @@ const MY_MAP = () => ({
   doors: [['A9', 'A10', {}]],
 });
 
+// The shipped rooms (rooms.js META without the editor's additions): every shipped room
+// plays in The Unending Works, whatever separate maps a copy may also hold.
+const shippedRooms = () => ROOM_ORDER.filter(id => !ROOMS[id].custom);
+
+// The maps the author tool produces from empty editor data: the shipped game, generated
+// the same way in a sandbox, so comparisons never depend on what a copy already holds.
+let shippedMapsCache = null;
+async function shippedMaps() {
+  if (!shippedMapsCache) {
+    const s = sandbox(EMPTY);
+    try {
+      const r = s.author();
+      assert.ok(r.ok, r.out);
+      shippedMapsCache = await s.maps();
+    } finally { s.done(); }
+  }
+  return shippedMapsCache;
+}
+
 test('maps: the shipped game is one map, The Unending Works, starting in A1', () => {
-  assert.deepEqual(Object.keys(WORLDS), ['main']);
+  assert.ok(WORLDS.main, 'the shipped game map exists');
   assert.equal(WORLDS.main.start, 'A1');
-  assert.deepEqual(WORLDS.main.rooms, ROOM_ORDER, 'every shipped room is in the one map');
+  assert.deepEqual(WORLDS.main.rooms, shippedRooms(), 'every shipped room is in the one map');
+  for (const [id, w] of Object.entries(WORLDS)) {
+    if (id === 'main') continue;
+    for (const room of w.rooms) assert.ok(!shippedRooms().includes(room), `${room}: a shipped room stays in the main map, not ${id}`);
+  }
   assert.equal(saveKey(), SAVE_KEY, 'the main save key is unchanged (old saves still load)');
   assert.equal(saveKey('main'), SAVE_KEY);
   assert.equal(saveKey('my-map'), `${SAVE_KEY}@my-map`);
@@ -65,8 +88,8 @@ test('maps: a separate map builds next to the shipped game and leaves its rooms 
     assert.ok(DOOR_TABLE.A9.some(d => d.to === 'A10' && d.side === 'R'), 'A9 opens right into A10');
     assert.ok(!(DOOR_TABLE.A1 || []).some(d => d.to === 'A9' || d.to === 'A10'), 'no door from the shipped A1 into the other map');
     assert.equal(MAPS.A9.filter(l => l.includes('P')).length, 1, 'the start room keeps its P');
-    const before = await import(`../../../js/works/room-maps.js?t=${Math.random()}`);
-    for (const id of Object.keys(before.MAPS)) assert.deepEqual(MAPS[id], before.MAPS[id], id);
+    const before = await shippedMaps();
+    for (const id of Object.keys(before.MAPS)) assert.deepEqual(MAPS[id], before.MAPS[id], `${id} (shipped room untouched by the separate map)`);
   } finally { s.done(); }
 });
 

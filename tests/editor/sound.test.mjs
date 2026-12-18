@@ -28,12 +28,16 @@ test('room sound: the music list is every looping cue in the game, by a friendly
 });
 
 test('room sound: the ambience list is every shipped room sound, named after its room', () => {
-  assert.deepEqual(AMBIENCE_BEDS.map(b => b.id).sort(), Object.keys(AMB_ROOMS).sort());
+  // The beds are the shipped rooms' sounds a room may borrow. AMB_ROOMS also lists your
+  // own rooms (they borrow a shipped bed by fallback), so the list is pinned to the
+  // shipped rooms, and every shipped room must still have its bed.
+  const shippedBeds = Object.keys(AMB_ROOMS).filter(id => !ROOM_META[id].custom).sort();
+  assert.deepEqual(AMBIENCE_BEDS.map(b => b.id).sort(), shippedBeds);
   for (const b of AMBIENCE_BEDS) {
     assert.ok(isAmbienceBed(b.id), b.id);
     assert.equal(b.name, ROOM_META[b.id].name, b.id);
   }
-  assert.equal(isAmbienceBed('A9'), false);
+  assert.equal(isAmbienceBed('Z9'), false, 'a room with no shipped bed is not a bed to borrow');
   assert.equal(isAmbienceBed('hum'), false);
   assert.equal(isAmbienceBed(''), false);
   // The district defaults here are the defaults custom.js `like` falls back to.

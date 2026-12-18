@@ -22,9 +22,13 @@ test('every parameterised glyph has exactly one param and the reverse', () => {
 });
 
 test('brief placements: rests, guns, modules, hook, NPCs, bosses, start', () => {
-  assert.deepEqual([...REST_ROOMS].sort(), ['A4', 'B4', 'C2', 'C7']);
+  // The brief's fixed placements are the shipped game's. Your own rooms may hold rests,
+  // a wake spawn (a separate map's start room) and the like, so every list here is read
+  // over the shipped rooms only.
+  const shipped = ROOM_ORDER.filter(id => !ROOMS[id].custom);
+  assert.deepEqual(REST_ROOMS.filter(id => shipped.includes(id)).sort(), ['A4', 'B4', 'C2', 'C7']);
   const where = {};
-  for (const id of ROOM_ORDER) for (const e of parseRoom(id).ents) {
+  for (const id of shipped) for (const e of parseRoom(id).ents) {
     if (e.type === 'pickup') where[e.id] = id;
     if (e.type === 'npc') where[`npc:${e.npc}`] = id;
   }
@@ -37,7 +41,7 @@ test('brief placements: rests, guns, modules, hook, NPCs, bosses, start', () => 
   assert.equal(ROOMS.B6.boss, 'counterweight');
   assert.equal(ROOMS.C8.boss, 'registrar');
   assert.ok(parseRoom('A1').spawn, 'A1 has the wake spawn');
-  for (const id of ROOM_ORDER) if (id !== 'A1') assert.equal(parseRoom(id).spawn, null, `${id} has no stray P`);
+  for (const id of shipped) if (id !== 'A1') assert.equal(parseRoom(id).spawn, null, `${id} has no stray P`);
 });
 
 test('lore and NPC data are complete', () => {

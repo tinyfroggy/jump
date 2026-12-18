@@ -6,7 +6,12 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
-const noopCtx = new Proxy({}, {
+const noopCtx = new Proxy({
+  // A real canvas context always answers an ImageData; spriteCanvas (custom enemy
+  // drawings) reads .data from it, so the stub must too, or drawing a room with an
+  // editor-made foe throws where a browser draws it (V2-BEG-12).
+  createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(Math.max(0, w) * Math.max(0, h) * 4) }),
+}, {
   get: (t, k) => (k in t ? t[k] : () => {}),
   set: (t, k, v) => { t[k] = v; return true; },
 });

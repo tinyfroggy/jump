@@ -29,6 +29,16 @@ const blank = (w = 1, h = 1, extra = []) => {
   return g.map(l => l.join(''));
 };
 const countCh = (map, ch) => map.join('').split(ch).length - 1;
+// A room id no copy holds yet: not a shipped room, not a room in `data`, not in the live
+// rects (a copy's own editor-made rooms live there too, so a hard-coded "new" id like
+// A11 may already be taken by a beginner's work).
+const freeRoomId = (data, letter = 'A') => {
+  for (let n = 9; n <= 99; n++) {
+    const id = `${letter}${n}`;
+    if (!RECTS[id] && !Object.hasOwn((data && data.rooms) || {}, id) && !Object.hasOwn((data && data.scenery) || {}, id)) return id;
+  }
+  throw new Error(`no free ${letter} room id`);
+};
 // roomMid from js/works/custom/art.js, restated for the screen-position arithmetic below.
 const roomMid = (w, h) => ({ x: Math.max(0, (w - 480) / 2), y: Math.max(0, (h - 270) / 2) });
 const screenAt = (it, cols, rows, cam) => {
@@ -232,9 +242,10 @@ test('rooms-world: duplicating a room deep-copies its content with no doors, sta
   };
   const id = nextRoomId(data, 'A');
   assert.equal(id, 'A1' === id ? id : id); // A1..A8 are shipped in RECTS, but data-only helper: taken means in data
-  const dup = duplicateRoomData(data, 'A9', 'A11', { x: 1, y: 8, world: 'other-map', name: 'Arena copy' });
+  const dupId = freeRoomId(data, 'A');
+  const dup = duplicateRoomData(data, 'A9', dupId, { x: 1, y: 8, world: 'other-map', name: 'Arena copy' });
   assert.ok(dup.ok, dup.why);
-  const room = data.rooms.A11;
+  const room = data.rooms[dupId];
   assert.equal(room.name, 'Arena copy');
   assert.deepEqual(room.rects, [[1, 8, 2, 1]]);
   assert.equal(room.world, 'other-map');
@@ -246,8 +257,8 @@ test('rooms-world: duplicating a room deep-copies its content with no doors, sta
   assert.notEqual(room.traps, data.rooms.A9.traps, 'a deep copy, not a shared list');
   assert.equal(room.boss, 'clerk');
   assert.deepEqual(data.doors, [['A9', 'A10', {}]], 'no door is copied');
-  assert.deepEqual(data.scenery.A11.items, data.scenery.A9.items);
-  assert.notEqual(data.scenery.A11.items, data.scenery.A9.items);
+  assert.deepEqual(data.scenery[dupId].items, data.scenery.A9.items);
+  assert.notEqual(data.scenery[dupId].items, data.scenery.A9.items);
   assert.equal(duplicateRoomData(data, 'A9', 'A10', { x: 0, y: 0 }).ok, false);
 });
 
@@ -388,15 +399,17 @@ test('wave3: duplicating a start room strips P (and F into the main map); shape 
     },
     doors: [], scenery: {}, overrides: {},
   };
-  const same = duplicateRoomData(data, 'A9', 'A11', { x: 5, y: 5, world: 'my-map' });
+  const sameId = freeRoomId(data, 'A');
+  const same = duplicateRoomData(data, 'A9', sameId, { x: 5, y: 5, world: 'my-map' });
   assert.ok(same.ok, same.why);
-  assert.equal([...data.rooms.A11.map.join('')].filter(c => c === 'P').length, 0, 'no P in the copy');
-  assert.equal([...data.rooms.A11.map.join('')].filter(c => c === 'F').length, 1, 'F is legal on a separate map and stays');
-  assert.deepEqual(data.rooms.A11.rects, [[5, 5, 2, 1], [5, 6, 1, 1]], 'the L shape is kept, shifted whole');
-  const main = duplicateRoomData(data, 'A9', 'A12', { x: 30, y: 30, world: 'main' });
+  assert.equal([...data.rooms[sameId].map.join('')].filter(c => c === 'P').length, 0, 'no P in the copy');
+  assert.equal([...data.rooms[sameId].map.join('')].filter(c => c === 'F').length, 1, 'F is legal on a separate map and stays');
+  assert.deepEqual(data.rooms[sameId].rects, [[5, 5, 2, 1], [5, 6, 1, 1]], 'the L shape is kept, shifted whole');
+  const mainId = freeRoomId(data, 'A');
+  const main = duplicateRoomData(data, 'A9', mainId, { x: 30, y: 30, world: 'main' });
   assert.ok(main.ok, main.why);
-  assert.equal([...data.rooms.A12.map.join('')].filter(c => c === 'F').length, 0, 'no F in a main-map copy');
-  assert.equal(data.rooms.A12.world, undefined);
+  assert.equal([...data.rooms[mainId].map.join('')].filter(c => c === 'F').length, 0, 'no F in a main-map copy');
+  assert.equal(data.rooms[mainId].world, undefined);
 });
 
 test('wave3: moving a room that keeps a door still doors newly-touched neighbours (V1-3)', () => {

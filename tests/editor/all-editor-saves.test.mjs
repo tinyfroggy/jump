@@ -47,9 +47,14 @@ const item = (x = 0, y = 0, name = 'bell_flayed') => ({ art: name, layer: 'back'
 // and two drawings placed in room art layers for the Art editor rename path.
 function baseline() {
   const shipped = parseData(readFileSync(join(ROOT, 'js/works/custom-data.js'), 'utf8'));
+  // Only the shipped drawing and enemy: a copy may already hold editor-made foes in the
+  // glyph slots these fixtures use (2, 3, 4, 5, 7, 8), and the matrix must start from
+  // the same free slots on every copy.
   const d = {
-    version: 1, rooms: {}, overrides: {}, doors: [], foes: clone(shipped.foes || {}),
-    sprites: clone(shipped.sprites || {}), scenery: {}, blocks: {}, reskins: {},
+    version: 1, rooms: {}, overrides: {}, doors: [],
+    foes: shipped.foes && shipped.foes['1'] ? { 1: clone(shipped.foes['1']) } : {},
+    sprites: shipped.sprites && shipped.sprites.bell_flayed ? { bell_flayed: clone(shipped.sprites.bell_flayed) } : {},
+    scenery: {}, blocks: {}, reskins: {},
   };
   d.sprites.ren_a = art('#aabbcc');
   d.sprites.ren_b = art('#ccbbaa');

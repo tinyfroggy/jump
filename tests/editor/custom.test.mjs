@@ -64,12 +64,33 @@ test('editors: the repository editor data is well-formed (every foe and sprite v
   }
 });
 
-test('editors: with empty data the author tool reproduces the shipped room maps byte for byte', () => {
+// The shipped maps: what the author tool produces from empty editor data, generated in
+// a sandbox. A copy may legitimately hold editor-made rooms on top of the shipped game,
+// so "the shipped maps" below always means this generated baseline, never the live file.
+let shippedCache = null;
+async function shippedMaps() {
+  if (!shippedCache) {
+    const s = sandbox(EMPTY);
+    try {
+      const r = s.author();
+      assert.ok(r.ok, r.out);
+      shippedCache = { text: readFileSync(join(s.dir, 'js/works/room-maps.js'), 'utf8'), ...(await s.maps()) };
+    } finally { s.done(); }
+  }
+  return shippedCache;
+}
+const shippedIds = () => Object.keys(RECTS).filter(id => /^[ABC][0-9]{1,2}$/.test(id) && !Object.hasOwn(CUSTOM.rooms || {}, id));
+
+test('editors: with empty data the author tool reproduces the shipped room maps byte for byte', async () => {
+  const shipped = await shippedMaps();
   const s = sandbox(EMPTY);
   try {
     const r = s.author();
     assert.ok(r.ok, r.out);
-    assert.equal(readFileSync(join(s.dir, 'js/works/room-maps.js'), 'utf8'), readFileSync(join(ROOT, 'js/works/room-maps.js'), 'utf8'));
+    assert.equal(readFileSync(join(s.dir, 'js/works/room-maps.js'), 'utf8'), shipped.text, 'empty data regenerates the shipped maps deterministically');
+    const { MAPS: generated } = await s.maps();
+    for (const id of shippedIds()) assert.deepEqual(generated[id], MAPS[id], `${id}: the shipped rooms in this copy match the generated shipped maps`);
+    assert.deepEqual(Object.keys(generated).sort(), shippedIds().sort(), 'empty data builds no room of your own');
   } finally { s.done(); }
 });
 
@@ -97,8 +118,9 @@ test('editors: a new room, its door and a new enemy type are built into the maps
     assert.ok(d && d.side === 'R', 'A9 opens right into A6');
     assert.ok(DOOR_TABLE.A6.some(x => x.to === 'A9' && x.side === 'L'), 'and A6 opens left into A9');
     for (let k = d.a; k <= d.b; k++) assert.equal(MAPS.A9[k][d.wall], '.', `door tile ${d.wall},${k} is open`);
-    // the shipped rooms other than A6 are unchanged
-    const before = await import(`../../js/works/room-maps.js?t=${Math.random()}`);
+    // the shipped rooms other than A6 are unchanged (against the generated shipped
+    // baseline, so rooms a copy already holds cannot clash with this test's A9)
+    const before = await shippedMaps();
     for (const id of Object.keys(before.MAPS)) if (id !== 'A6') assert.deepEqual(MAPS[id], before.MAPS[id], id);
   } finally { s.done(); }
 });
@@ -210,7 +232,8 @@ test('editors: a new room placed in the wrong spot can be moved, and its doors f
   assert.deepEqual(two.doors, []);
 });
 
-test('editors: art layers, drawn blocks, reskins and a big boss pass and leave the maps untouched', () => {
+test('editors: art layers, drawn blocks, reskins and a big boss pass and leave the maps untouched', async () => {
+  const shipped = await shippedMaps();
   const s = sandbox({
     ...EMPTY, sprites: ART,
     scenery: { A2: { hideSky: true, sky: ['#000000', '#223344'], items: [{ art: 'pic', layer: 'sky', x: 40, y: 20, depth: 0 }, { art: 'pic', layer: 'front', x: 0, y: 200, repeat: 32 }], tiles: { '3,15': 'brick' } } },
@@ -221,7 +244,7 @@ test('editors: art layers, drawn blocks, reskins and a big boss pass and leave t
   try {
     const r = s.author();
     assert.ok(r.ok, r.out);
-    assert.equal(readFileSync(join(s.dir, 'js/works/room-maps.js'), 'utf8'), readFileSync(join(ROOT, 'js/works/room-maps.js'), 'utf8'));
+    assert.equal(readFileSync(join(s.dir, 'js/works/room-maps.js'), 'utf8'), shipped.text, 'no shipped room tile changes');
   } finally { s.done(); }
 });
 

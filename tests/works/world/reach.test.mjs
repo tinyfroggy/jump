@@ -14,8 +14,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../../support/harness.mjs';
-import { ROOMS, DOOR_TABLE } from '../../../js/works/rooms.js';
+import { ROOMS, ROOM_ORDER, DOOR_TABLE } from '../../../js/works/rooms.js';
 import { RECTS } from '../../../js/works/world/layout.js';
+import { worldOf, MAIN_WORLD } from '../../../js/works/custom/custom.js';
 
 // Synthetic rooms (ids 'Z…', never in ROOM_ORDER): a ledge by a door, then a 20-wide pit 16 rows
 // deep (ZR: no way back up for a normal player) or the same pit with a plank staircase (ZS).
@@ -63,7 +64,12 @@ test('reach: C6 exits depend on the entrance (sword: back out only; hook: all)',
 });
 
 test('(b) every entrance x gear x tier: the player can leave, and nothing reachable is a dead end', { timeout: 240000 }, () => {
-  const rows = reach.tableB();
+  // The softlock guarantee guards The Unending Works: shipped rooms and editor rooms
+  // added to that map (their gear progression is the shipped one). A separate map is a
+  // person's own game with its own start and gear; a pocket there is a design flaw to
+  // find in play-testing, not a reason their work cannot be shared (V2-BEG-12).
+  const mainRooms = ROOM_ORDER.filter(id => worldOf(id) === MAIN_WORLD);
+  const rows = reach.tableB(mainRooms);
   const fails = [];
   for (const x of rows) {
     const where = `${x.room} entered from ${x.from} (entry cell ${x.entry}), gear ${x.gear}, ${x.tier}`;

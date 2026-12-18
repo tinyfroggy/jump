@@ -1,0 +1,240 @@
+// Share-ready (V2-BEG-12): a beginner's whole world, built only through the editor's
+// data shape — a separate map (start room, a wide room, a tall room, a boss room with a
+// sealed gate and a two-phase fight plan, a doorless duplicate copy), a room added to
+// the main map, a drawn enemy with animation frames, a placed copy tuned per room, a
+// borrowed wall, art layers, lights' scenery, a rest lamp, a goal — must pass every
+// gate a shared copy runs: the map author, share validation, sorted room fields, the
+// door audit, the foes plan, and the editor's own boss-gate checklist. Before this
+// lane, committing that content broke 26 tests that pinned the shipped world, so a
+// person with no code could not share their work (AGENTS.md: editor work is shared by
+// committing custom-data.js + room-maps.js behind a green `npm run check`).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { RECTS, CW, CH } from '../../js/works/world/layout.js';
+import { customRoomIds } from '../../js/works/custom/custom.js';
+import { validateShareData } from '../../editor/shared/share.js';
+import { unknownRoomFields } from '../../editor/shared/room-refs.js';
+import { bossGatesSealed, levelChecklist } from '../../editor/rooms/level-checklist.js';
+import { auditRoom } from '../../tools/works/door-audit.mjs';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const EMPTY = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
+const REAL_ID = /^[ABC][0-9]{1,2}$/;
+const shippedIds = () => Object.keys(RECTS).filter(id => REAL_ID.test(id) && !customRoomIds().includes(id));
+
+// A bordered room of w x h cells (rock shell, two-row floor) with the given tiles.
+function roomMap(w, h, tiles = []) {
+  const g = Array.from({ length: h }, (_, r) => Array.from({ length: w }, (_, c) =>
+    (r === 0 || c === 0 || c === w - 1 || r >= h - 2 ? '#' : '.')));
+  for (const { c, r, ch } of tiles) g[r][c] = ch;
+  return g.map(l => l.join(''));
+}
+
+// A 14x12 drawing with four frames (idle/move/attack/death), the Art editor's shape.
+function coglingSprite() {
+  const frame = variant => Array.from({ length: 12 }, (_, r) =>
+    Array.from({ length: 14 }, (_, c) => {
+      if (variant === 3) return (r >= 8 && r <= 9 && c >= 3 && c <= 10) || (r === 9 && (c === 4 || c === 9)) ? 'a' : '.';
+      const body = r >= 2 && r <= 9 && c >= 3 && c <= 10;
+      if (!body) return '.';
+      if (r === 4 && (c === 5 || c === 8)) return 'b';
+      if (variant === 2 && r === 6 && c >= 11 && c <= 12) return 'b';
+      return 'a';
+    }).join(''));
+  return {
+    palette: { '.': null, a: '#ffca42', b: '#171931' },
+    frames: [0, 1, 2, 3].map(frame),
+    fps: 6, kind: 'enemy',
+    tags: { idle: [0, 0], move: [1, 1], attack: [2, 2], death: [3, 3] },
+  };
+}
+
+function sandbox(data) {
+  const dir = mkdtempSync(join(tmpdir(), 'jump-share-ready-'));
+  cpSync(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
+  cpSync(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
+  writeFileSync(join(dir, 'js/works/custom-data.js'), `export default ${JSON.stringify(data)};\n`);
+  const exec = args => {
+    const r = spawnSync(process.execPath, args, { cwd: dir, encoding: 'utf8', timeout: 120000 });
+    return { ok: r.status === 0, status: r.status, out: `${r.stdout || ''}${r.stderr || ''}` };
+  };
+  const maps = () => import(`${pathToFileURL(join(dir, 'js/works/room-maps.js')).href}?t=${Math.random()}`);
+  return { dir, exec, maps, done: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+// Six fresh room ids (none a shipped room, none already held by this copy).
+function freshIds(n) {
+  const taken = new Set([...Object.keys(RECTS), ...customRoomIds()]);
+  const out = [];
+  for (let i = 9; out.length < n && i <= 99; i++) if (!taken.has(`A${i}`)) out.push(`A${i}`);
+  assert.equal(out.length, n, 'enough free room ids');
+  return out;
+}
+
+// A free main-map cell touching a shipped room, with that room's id.
+function mainNeighbour() {
+  const cells = Object.values(RECTS).flat();
+  const overlaps = ([x, y, w, h]) => cells.some(([a, b, aw, bh]) => x < a + aw && a < x + w && y < b + bh && b < y + h);
+  for (const id of shippedIds()) for (const [x, y, w, h] of RECTS[id]) {
+    for (const cand of [[x + w, y, 1, 1], [x, y + h, 1, 1], [x - 1, y, 1, 1], [x, y - 1, 1, 1]]) {
+      if (cand[0] >= 0 && cand[1] >= 0 && !overlaps(cand)) return { id, rect: cand };
+    }
+  }
+  throw new Error('no free cell next to a shipped room');
+}
+
+test('share-ready: a beginner world (separate map + main-map room) passes author, share, audit and foes-plan gates', async () => {
+  const [sepStart, sepWide, sepTall, sepBoss, sepCopy, mainRoom] = freshIds(6);
+  const neighbour = mainNeighbour();
+  const W = 'beginner-map';
+  // The boss gate: a shut column of G from the slab above to the floor, flush both ends.
+  // It stands clear of the door tunnel the author carves at the opening's floor row
+  // (six tiles in from the wall), which would otherwise cut the gate's bottom tile.
+  const gateTiles = [];
+  for (let r = 0; r <= 10; r++) gateTiles.push({ c: 20, r, ch: '#' });
+  for (let r = 11; r <= 14; r++) gateTiles.push({ c: 20, r, ch: 'G' });
+  const data = {
+    ...EMPTY,
+    sprites: { cogling2: coglingSprite() },
+    foes: {
+      2: { name: 'Cogling', base: 'crawler', hp: 3, sprite: 'cogling2', air: false, size: 1 },
+      3: {
+        name: 'The Cogking', base: 'charger', hp: 20, sprite: 'cogling2', air: false, size: 1,
+        boss: true, tier: 'boss',
+        fight: { phases: [
+          { from: 1, moves: [{ move: 'shoot', n: 3, wait: 0.6 }, { move: 'charge', wait: 0.8 }, { move: 'wait', n: 1, wait: 0.4 }] },
+          { from: 0.7, moves: [{ move: 'shoot', n: 3, wait: 0.6 }, { move: 'fan', n: 3, wait: 0.6 }] },
+        ] },
+      },
+    },
+    blocks: { brick: { art: 'cogling2', base: '#' } },
+    rooms: {
+      [sepStart]: {
+        name: 'Start', rects: [[1, 1, 1, 1]], world: W, worldName: 'Beginner Map', start: true,
+        map: roomMap(CW, CH, [{ c: 3, r: 14, ch: 'P' }, { c: 12, r: 14, ch: 'r' }, { c: 20, r: 14, ch: 'S' }]),
+        params: { S: ['hello'] },
+      },
+      [sepWide]: {
+        name: 'Wide Hall', rects: [[2, 1, 4, 1]], world: W,
+        map: roomMap(4 * CW, CH, [
+          ...Array.from({ length: 21 }, (_, i) => ({ c: 20 + i, r: 10, ch: '=' })),
+          { c: 70, r: 14, ch: '2' },
+        ]),
+        params: {}, foeParams: { 2: [{ hp: 9 }] },
+      },
+      [sepTall]: {
+        name: 'Tall Tower', rects: [[2, 2, 1, 3]], world: W,
+        map: roomMap(CW, 3 * CH, [
+          ...Array.from({ length: 13 }, (_, i) => ({ c: 2 + i, r: 44, ch: '=' })),
+          ...Array.from({ length: 13 }, (_, i) => ({ c: 15 + i, r: 38, ch: '=' })),
+          ...Array.from({ length: 13 }, (_, i) => ({ c: 2 + i, r: 32, ch: '=' })),
+        ]),
+        params: {},
+      },
+      [sepBoss]: {
+        name: 'Boss Room', rects: [[0, 1, 1, 1]], world: W,
+        map: roomMap(CW, CH, [
+          ...gateTiles,
+          { c: 15, r: 4, ch: 'K' }, { c: 10, r: 14, ch: '3' }, { c: 18, r: 14, ch: 'F' },
+        ]),
+        params: {}, foeParams: { 3: [{}] },
+      },
+      // A duplicated room waiting to be placed and connected: no doors, by design.
+      [sepCopy]: {
+        name: 'Wide Hall copy', rects: [[3, 2, 2, 1]], world: W,
+        map: roomMap(2 * CW, CH, [{ c: 10, r: 14, ch: '2' }]),
+        params: {}, foeParams: { 2: [{ hp: 9 }] },
+      },
+      [mainRoom]: {
+        name: 'Main Annex', rects: [neighbour.rect],
+        map: roomMap(CW, CH, [{ c: 10, r: 14, ch: '2' }, { c: 5, r: 14, ch: 'S' }]),
+        params: { S: ['annex'] },
+      },
+    },
+    doors: [
+      [sepStart, sepWide, {}],
+      [sepWide, sepTall, {}],
+      [sepBoss, sepStart, { off: 11, size: 4 }],
+      [mainRoom, neighbour.id, {}],
+    ],
+    scenery: {
+      [sepWide]: {
+        likeWall: 'A2',
+        items: [
+          { art: 'cogling2', layer: 'front', x: 100, y: 40 },
+          { art: 'cogling2', layer: 'back', x: 10, y: 10, depth: 0.5 },
+        ],
+        tiles: { '20,10': 'brick' },
+      },
+    },
+  };
+
+  // The data shape itself: every field sorted, share validation clean.
+  assert.deepEqual(unknownRoomFields(data), [], 'no unsorted room fields');
+  const shipped = shippedIds();
+  assert.deepEqual(
+    validateShareData(data, { shippedRooms: shipped, knownRooms: [...shipped, ...Object.keys(data.rooms)] }),
+    [], 'share validation accepts the beginner world');
+
+  // The editor warns about an unsealed gate in plain words (checklist), and accepts a sealed one.
+  const unsealed = roomMap(CW, CH, [{ c: 5, r: 14, ch: 'G' }, { c: 6, r: 4, ch: 'K' }]);
+  assert.equal(bossGatesSealed(unsealed), false, 'a lone gate tile is not sealed');
+  const bossStep = levelChecklist({ map: unsealed, boss: 'clerk' }).find(s => s.id === 'boss-gates');
+  assert.equal(bossStep.done, false, 'the checklist does not tick an unsealed gate');
+  assert.match(bossStep.hint, /rock directly above and below/, 'the hint says how to seal it');
+
+  const fixture = sandbox(data);
+  try {
+    const check = fixture.exec(['tools/works/author-works.mjs', '--check']);
+    assert.ok(check.ok, `author --check accepts the beginner world:\n${check.out}`);
+    const built = fixture.exec(['tools/works/author-works.mjs']);
+    assert.ok(built.ok, `author builds the beginner world:\n${built.out}`);
+    const { MAPS, DOOR_TABLE } = await fixture.maps();
+
+    for (const id of Object.keys(data.rooms)) assert.ok(MAPS[id], `${id} built into the maps`);
+    for (const [a, b] of data.doors) {
+      assert.ok((DOOR_TABLE[a] || []).some(d => d.to === b), `${a} -> ${b} door built`);
+      assert.ok((DOOR_TABLE[b] || []).some(d => d.to === a), `${b} -> ${a} door built back`);
+    }
+    assert.equal(DOOR_TABLE[sepCopy], undefined, 'the doorless copy has no door table entry');
+    assert.equal(MAPS[sepStart].join('').split('P').length - 1, 1, 'the start room keeps its one P');
+    assert.ok(MAPS[sepBoss].join('').includes('F'), 'the goal is in the boss room');
+    assert.ok(MAPS[sepWide].join('').includes('2'), 'the placed Cogling is in the wide room');
+
+    // The shipped rooms are untouched by the beginner world.
+    const emptySandbox = sandbox(EMPTY);
+    try {
+      assert.ok(emptySandbox.exec(['tools/works/author-works.mjs']).ok);
+      const shippedMaps = (await emptySandbox.maps()).MAPS;
+      for (const id of Object.keys(shippedMaps)) {
+        if (id === neighbour.id) continue; // the annex door carves its wall
+        assert.deepEqual(MAPS[id], shippedMaps[id], `${id}: shipped room unchanged`);
+      }
+    } finally { emptySandbox.done(); }
+
+    // The boss gate seals under the door audit (asked directly: this room is on a
+    // separate map, so the shipped-world audit does not gate it, but the audit itself
+    // still judges it sound), and the checklist agrees on the generated map.
+    const audit = auditRoom(sepBoss, MAPS[sepBoss], DOOR_TABLE[sepBoss] || []);
+    assert.ok(audit, 'the boss room has a closable door to audit');
+    assert.deepEqual(audit.issues, [], `sealed gate, no bypass: ${JSON.stringify(audit.issues)}`);
+    assert.equal(bossGatesSealed(MAPS[sepBoss]), true, 'the generated gate is flush wall to wall');
+
+    // The committed foes plan stays reproducible with the beginner rooms present, and
+    // the planner still plans only the shipped rooms.
+    const foesCheck = fixture.exec(['tools/works/foes-plan.mjs', '--check']);
+    assert.ok(foesCheck.ok, `foes plan --check passes:\n${foesCheck.out}`);
+    const planned = fixture.exec(['tools/works/foes-plan.mjs']);
+    assert.ok(planned.ok, `foes-plan runs:\n${planned.out}`);
+    const planText = readFileSync(join(fixture.dir, 'tools/works/foes-added.mjs'), 'utf8');
+    for (const id of Object.keys(data.rooms)) {
+      assert.doesNotMatch(planText, new RegExp(`^  ${id}:`, 'm'), `no planned foes stamped into ${id}`);
+    }
+    assert.match(planText, /A3:/, 'the shipped plan is still planned');
+  } finally { fixture.done(); }
+});

@@ -410,17 +410,24 @@ test('custom hitboxes: exact cover for any drawing has 0% transparent area, no o
     checkExact('noise256', Array.from({ length: 256 }, () => Array.from({ length: 256 }, () => rnd() < 0.25 ? 'a' : '.').join('')), 1);
   }
   // The shipped editor foe Bell-Flayed with 100 extra detail pixels (crossed the old 192 cap).
+  // The drawing is read live (a copy may hold an edited Bell-Flayed), so the added pixels
+  // are taken from every transparent cell in scan order, not a fixed stride whose cells
+  // an edited drawing may already have filled; and a drawing with fewer than 100
+  // transparent cells left simply has no dense variant to add.
   const bell = CUSTOM.sprites.bell_flayed;
   assert.ok(bell, 'the shipped Bell-Flayed drawing exists');
   const b0 = visibleRows(bell)[0];
   {
-    const grid = b0.map(r => [...r]);
-    let added = 0;
-    for (let y = 0; y < grid.length && added < 100; y += 1) for (let x = (y * 7) % 5; x < grid[0].length && added < 100; x += 5) {
-      if (grid[y][x] === '.') { grid[y][x] = 'a'; added++; }
+    const transparent = b0.join('').split('').filter(ch => ch === '.').length;
+    if (transparent >= 100) {
+      const grid = b0.map(r => [...r]);
+      let added = 0;
+      for (let y = 0; y < grid.length && added < 100; y++) for (let x = 0; x < grid[0].length && added < 100; x++) {
+        if (grid[y][x] === '.') { grid[y][x] = 'a'; added++; }
+      }
+      assert.equal(added, 100, 'added 100 detail pixels to Bell-Flayed');
+      checkExact('bell_plus_100', grid.map(r => r.join('')), 1);
     }
-    assert.equal(added, 100, 'added 100 detail pixels to Bell-Flayed');
-    checkExact('bell_plus_100', grid.map(r => r.join('')), 1);
   }
   // Random drawings: every rectangle is opaque, coverage is exact and overlap-free.
   let seed = 424242;

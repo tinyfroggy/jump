@@ -163,7 +163,9 @@ export function spriteCanvas(sprite, frame = 0, scale = 1) {
   if (!rows || !rows.length || typeof rows[0] !== 'string' || !rows[0].length) return null;
   const c = document.createElement('canvas');
   const w = c.width = rows[0].length, h = c.height = rows.length;
-  const g = c.getContext('2d'), img = g.createImageData(w, h), px = img.data, lut = {};
+  const g = c.getContext('2d'), img = g.createImageData(w, h);
+  if (!img || !img.data) return null; // a context with no ImageData (a stub): no picture, never a crash while drawing
+  const px = img.data, lut = {};
   for (const [ch, col] of Object.entries(sprite.palette || {})) lut[ch] = rgba(col);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const v = lut[rows[y][x]];
