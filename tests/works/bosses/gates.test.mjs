@@ -248,3 +248,57 @@ test('boss gates: climbing in through a floor door, an upright gate further on w
   assert.ok(sim.p.x + sim.p.w < 6 * T, `the hero got past the gate (at ${(sim.p.x / T).toFixed(2)})`);
   assert.equal(sim.world.level.gatesOpen, false, 'and it shut behind them');
 });
+
+// V6-rooms-2: the gates used to stay shut until every boss in the room was dead, so killing the
+// first of two left the hero shut in with nothing to fight and the second out of reach.
+// Two chambers, each behind its own gate: the door, a gate 2 in, boss A, a gate 19 in, boss B.
+function twoChambers(side) {
+  const sim = sideArena(side, 2);
+  const at = c => (side === 'L' ? c : 29 - c);
+  const map = ROOMS[sim.arena].map.map(r => [...r]);
+  fill(map, at(19), at(19), 11, 14, 'G');
+  fill(map, at(19), at(19), 1, 10, '#');
+  map[14][at(20)] = '.';
+  map[14][at(14)] = '6';
+  map[14][at(24)] = '6';
+  ROOMS[sim.arena].map = map.map(r => r.join(''));
+  sim.bosses = () => sim.world.enemies.filter(e => e.tier === 'boss' && !e.dead);
+  return sim;
+}
+
+for (const side of ['L', 'R']) {
+  test(`boss gates: two bosses behind gates of their own, in by the ${side} door: each fight shuts and opens its way`, () => {
+    const sim = twoChambers(side);
+    walkIn(sim, 2, 'first chamber');
+    assert.equal(sim.bosses().length, 2);
+    const inFirst = sim.bosses().find(b => Math.abs(b.x - sim.p.x) < 14 * T);
+    damageEnemy(sim.world, inFirst, 999, 'sword');
+    sim.step(3);
+    assert.equal(sim.world.level.gatesOpen, true, 'the first fight is over: its gates open');
+    sim.input.hold(sim.inKey);
+    sim.until(() => !sim.world.level.gatesOpen, 900);
+    sim.step(30);
+    sim.input.release(sim.inKey);
+    assert.ok(sim.tail() >= 20, `the gates shut behind the hero in the second chamber (${sim.tail().toFixed(2)} tiles in)`);
+    sim.input.hold(sim.outKey);
+    sim.step(300);
+    sim.input.release(sim.outKey);
+    assert.ok(sim.tail() >= 20, 'no walking out of the second fight');
+    damageEnemy(sim.world, sim.bosses()[0], 999, 'sword');
+    sim.step(3);
+    assert.equal(sim.world.level.gatesOpen, true, 'and they open when the second boss dies');
+  });
+}
+
+test('boss gates: a second boss that got into the arena keeps the gates shut until it dies too', () => {
+  const sim = twoChambers('L');
+  walkIn(sim, 2, 'first chamber');
+  const [first, second] = sim.bosses().sort((a, b) => a.x - b.x);
+  second.x = first.x + 48; // it broke through into this chamber
+  damageEnemy(sim.world, first, 999, 'sword');
+  sim.step(1);
+  assert.equal(sim.world.level.gatesOpen, false);
+  damageEnemy(sim.world, second, 999, 'sword');
+  sim.step(3);
+  assert.equal(sim.world.level.gatesOpen, true);
+});
