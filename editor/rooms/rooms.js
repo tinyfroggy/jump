@@ -23,7 +23,7 @@ import { wallBetween, moveRoom, whyNotHere, shiftedRects, deleteRoomData, delete
 import { duplicateRoomData, nextRoomId } from './room-duplicate.js';
 import { setOverrideMap, roomDataSnapshot, roomContentDirty } from './room-edits.js';
 import { COLLAPSED_GROUPS_KEY, brushFootprint, filterBrushGroups, glyphSpriteName, parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel } from './brush-palette.js';
-import { createRoomHistory, restoreDoorsStep, draftAdoptable } from './undo-logic.js';
+import { createRoomHistory, restoreDoorsStep, draftAdoptable, scrubRoomRefs, scrubDoors } from './undo-logic.js';
 import { syncFoeParams, foeParamOk } from '../shared/foe-core.js';
 import { resizeRoom, resizeWhy, resizeImpact, outsideScenery } from './room-resize.js';
 import { preserveTemplateObligations } from './room-templates.js';
@@ -508,6 +508,12 @@ function applyRoomParts(id, parts, changed, fromParts) {
       ? restoreDoorsStep(data.doors || [], parts.doors || [], fromParts.doors || [], id)
       : restoreDoorsStep(data.doors || [], parts.doors || [], parts.doors || [], id);
   }
+  // Defence in depth (V1-ROOMS-UNDO-1): a restore must never re-create a reference to a
+  // room that no longer exists under that name (deleted or renamed since the step) — such
+  // a door/arrival is invisible in the panel yet blocks every save.
+  const existsRoom = rid => !!rid && (!!RECTS[rid] || !!data.rooms[rid] || savedNew.has(rid));
+  if (has('doors')) data.doors = scrubDoors(data.doors, existsRoom);
+  if (has('room')) { const rec = data.rooms[id] || data.overrides[id]; if (rec) scrubRoomRefs(rec, existsRoom); }
 }
 const roomHist = createRoomHistory({
   capture: captureRoomParts, apply: applyRoomParts, cap: UNDO_CAP,
@@ -517,7 +523,11 @@ const roomHist = createRoomHistory({
     toast(`Undo history is full (${UNDO_CAP} steps for ${id}): the oldest steps were let go. Ctrl+Z still undoes the recent ones.`, 6000);
   },
 });
-function beginHist(label) { if (cur) roomHist.begin(cur.id, label); }
+function beginHist(label) {
+  if (!cur) return;
+  roomHist.begin(cur.id, label);
+  refreshUndoUi(); // a begin can commit a pending burst internally; the footer must not lag (V1 footer)
+}
 function commitHist(label) {
   const did = roomHist.commit(label);
   if (did) refreshUndoUi();
@@ -1572,10 +1582,13 @@ function applyResize(id, newW, newH) {
   if (lost.length && !confirm(`Make ${id} ${newW} x ${newH} screens?\n\nThis cuts off ${lost.join(', ')}, which ${lost.length === 1 ? 'is' : 'are'} not just rock or air.${movedNote}\n\nCtrl+Z brings it all back.`)) return { ok: false, cancelled: true };
   beginMapSnapshot(id, 'resize room');
   const r = resizeRoom(data, RECTS, id, newW, newH, { sizeOf: sizeOfItem });
-  commitMapSnapshot(id);
-  if (!r.ok) { toast(r.why); return r; }
+  // Sync the open room's grid BEFORE committing the step (V1-ROOMS-UNDO-2): the commit
+  // capture reads the open grid, so committing first recorded no map change and undo
+  // restored the rects but not the tiles, leaving the room the wrong size and unsavable.
   const entry = open[id];
   if (entry) { entry.grid = room.map.map(l => [...l]); entry.w = cols; entry.h = rows; entry.cells = cellsOf(id); }
+  commitMapSnapshot(id);
+  if (!r.ok) { toast(r.why); return r; }
   if (cur && id === cur.id && entry) {
     layer.width = cur.w * T; layer.height = cur.h * T;
     for (let rr = 0; rr < cur.h; rr++) for (let cc = 0; cc < cur.w; cc++) paintTile(lg, cur.grid[rr][cc], cc * T, rr * T, cc, rr);
@@ -1913,7 +1926,9 @@ function deleteMap(world) {
   // these rooms are cleaned up too instead of failing every later save (RDA-9).
   deleteRoomsData(data, ids);
   for (const id of ids) { delete open[id]; savedNew.delete(id); roomHist.forget(id); capNotified.delete(id); }
+  const clearedRefs = [...new Set(ids.flatMap(id => roomHist.forgetReferencing(id)))];
   setDirty(true);
+  if (clearedRefs.length) toast(`Undo history was also cleared in ${clearedRefs.join(', ')} so the deleted rooms cannot come back through it.`, 6500);
   openRoom('A1');
   if (worldMap) { worldMap.fit(); drawMap(); }
 }
@@ -1936,24 +1951,16 @@ function renameRoomDialog(id) {
   const why = h('div', { class: 'msg' }, h('span', { class: 'warn' }, ''));
   const go = () => {
     const target = newId.value.trim().toUpperCase();
-    // Rooms whose saved undo steps name this id (door partners, arrival spots, likes, lift
-    // settings): their steps would restore references to the old id, so they are cleared
-    // below. This room's own history moves to the new id (see undo-logic.js rename).
-    const affected = new Set();
-    for (const [a, b] of data.doors || []) { if (a === id && b !== id) affected.add(b); if (b === id && a !== id) affected.add(a); }
-    const needle = `"${id}"`;
-    for (const o of allIds()) {
-      if (o === id) continue;
-      const rec = data.rooms[o], ov = data.overrides[o];
-      if ((rec && JSON.stringify(rec).includes(needle)) || (ov && JSON.stringify(ov).includes(needle))) affected.add(o);
-    }
     const r = renameRoomData(data, id, target);
     if (!r.ok) { why.firstChild.textContent = r.why; return; }
     if (name.value.trim()) data.rooms[target].name = name.value.trim();
+    // This room's own history moves to the new id; every OTHER room whose saved steps name
+    // the old id (door partners — including ones whose door was removed before the rename —
+    // arrival spots, likes) has its history cleared, so no undo can resurrect the old id
+    // (V1-ROOMS-UNDO-1). The restore-time scrub in applyRoomParts is the second guard.
     roomHist.rename(id, target);
     capNotified.delete(id);
-    const cleared = [...affected].filter(o => { const d = roomHist.depth(o); return d.undo || d.redo; });
-    for (const o of affected) roomHist.forget(o);
+    const cleared = roomHist.forgetReferencing(id, target);
     // Rekey this room's open editing state (grid, undo history) under the new id.
     if (open[id]) { open[target] = open[id]; open[target].id = target; delete open[id]; }
     savedNew.delete(id);
@@ -2017,10 +2024,11 @@ function deleteRoom(id) {
   roomHist.forget(id);
   capNotified.delete(id);
   savedNew.delete(id);
+  const clearedRefs = roomHist.forgetReferencing(id);
   setDirty(true);
   const m = editorMaps().find(x => x.id === w);
   openRoom(m ? m.start : shippedIds()[0]);
-  toast(`${id} deleted. The History button can bring back an earlier saved copy.`, 5000);
+  toast(`${id} deleted. The History button can bring back an earlier saved copy.${clearedRefs.length ? ` Undo history was also cleared in ${clearedRefs.join(', ')} so ${id} cannot come back through it.` : ''}`, 6500);
 }
 function revert(id) {
   if (!confirm(`Throw away your changes to ${id}? It goes back to the shipped map when you save.`)) return;
