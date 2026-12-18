@@ -320,11 +320,16 @@ async function main() {
 
   // Children run detached (their own process group) and tracked, so a signal can take the
   // whole tree — the test runner's own children included — down with this process.
-  const run = (args, quiet, cwd = dir) => new Promise(done => {
+  // tee: capture the output like quiet, but also forward it live, so a closed output pipe
+  // (EPIPE) is noticed at once, exactly as with the inherited stream (D3-12).
+  const run = (args, quiet, cwd = dir, tee = false) => new Promise(done => {
     const c = spawn(process.execPath, args, { cwd, detached: true, stdio: quiet ? 'pipe' : 'inherit', env: CHILD_ENV });
     child = c;
     let stdout = '', stderr = '';
-    if (quiet) { c.stdout.on('data', d => stdout += d); c.stderr.on('data', d => stderr += d); }
+    if (quiet) {
+      c.stdout.on('data', d => { stdout += d; if (tee) process.stdout.write(d); });
+      c.stderr.on('data', d => { stderr += d; if (tee) process.stderr.write(d); });
+    }
     c.on('error', () => { if (child === c) child = null; done({ status: 1, stdout, stderr }); });
     c.on('close', code => { if (child === c) child = null; done({ status: code ?? 1, stdout, stderr }); });
   });
@@ -337,8 +342,18 @@ async function main() {
     const t0 = Date.now();
     // Custom reporter (tools/test-reporter.mjs): same quiet stream, plus the slowest per-file
     // durations and failure details, so a slowdown is visible in the one gate everyone runs.
-    const tests = await run(['--test', '--test-reporter=' + join(dir, 'tools/test-reporter.mjs'), 'tests/**/*.test.mjs'], false);
-    step('test suite', tests.status === 0, `${Math.round((Date.now() - t0) / 1000)} s`);
+    // Its output is teed live and kept, so the skipped count it prints (V6-tests-2) can go on
+    // this step too: a pass that skipped the browser tests must say so, not hide behind "all
+    // passed". Skipping never fails the step — whether a browser is required is the owner's call.
+    const tests = await run(['--test', '--test-reporter=' + join(dir, 'tools/test-reporter.mjs'), 'tests/**/*.test.mjs'], true, dir, true);
+    let skipDetail = '';
+    const skipBrowser = /^skipped tests: (\d+) need a browser \(set PLAYWRIGHT_CORE to run them\)(?:; (\d+) skipped for other reasons)?$/m.exec(tests.stdout);
+    const skipOther = /^skipped tests: (\d+) skipped for other reasons$/m.exec(tests.stdout);
+    if (skipBrowser) {
+      skipDetail += ` - ${skipBrowser[1]} skipped: no browser (set PLAYWRIGHT_CORE to run them)`;
+      if (skipBrowser[2]) skipDetail += ` - ${skipBrowser[2]} skipped for other reasons`;
+    } else if (skipOther) skipDetail += ` - ${skipOther[1]} skipped for other reasons`;
+    step('test suite', tests.status === 0, `${Math.round((Date.now() - t0) / 1000)} s${skipDetail}`);
 
     const door = await run(['tools/works/door-audit.mjs'], true);
     if (door.status !== 0) process.stdout.write(door.stdout + door.stderr);

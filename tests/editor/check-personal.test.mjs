@@ -90,6 +90,12 @@ function cloneJump() {
   execFileSync('git', ['clone', '-q', '--no-local', ROOT, dir], { encoding: 'utf8' });
   execFileSync('git', ['-C', dir, 'config', 'user.email', 'ci@example.invalid']);
   execFileSync('git', ['-C', dir, 'config', 'user.name', 'Probe']);
+  // The clone's origin/main comes from the source's branches: a source with no local
+  // main (a topic-branch clone) yields none, and every personalInCommit case then fails
+  // with "origin/main not found" (V6-tests-5). Point it at the cloned HEAD — the base
+  // these probes commit on top of — so the fixture never depends on the source's refs.
+  const head = execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  execFileSync('git', ['-C', dir, 'update-ref', 'refs/remotes/origin/main', head]);
   return dir;
 }
 const gitIn = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' }).trim();
