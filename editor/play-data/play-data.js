@@ -35,6 +35,10 @@ $('#open').onclick = () => {
   i.click();
 };
 $('#mine').onclick = () => {
+  // V2-COV-11: switching to your own logs drops the made-up sample everywhere (chips and
+  // sections must show only what is actually on screen now — the sample's Nov 2023 sessions
+  // must not merge into your own game section).
+  files = files.filter(f => f.name !== SAMPLE_NAME);
   let n = 0;
   for (const [key, name] of [[GAME_KEY, 'this browser: game'], [EDITOR_KEY, 'this browser: editors']]) {
     const t = localStorage.getItem(key);

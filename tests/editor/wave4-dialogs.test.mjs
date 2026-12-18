@@ -65,16 +65,22 @@ test('V2-coverage-9: a cancelled file chooser says nothing changed, in Home and 
   assert.match(src('editor/rooms/rooms.js'), /No file picked — nothing changed/, 'Rooms feedback uses the same words');
 });
 
-test('V2-coverage-10: clearing an enemy or boss name says it will be called Enemy/Boss', () => {
+test('V2-coverage-10: clearing an enemy or boss name says plainly what it will be called', () => {
   const enemies = src('editor/enemies/enemies.js');
-  assert.match(enemies, /No name typed — called it Enemy for now/, 'enemies name field explains the default');
+  assert.ok(enemies.includes('A name can’t be empty, so this enemy is called “Enemy” — type a new name.'), 'enemies wording says it plainly (blur path)');
   assert.match(enemies, /nameIn\.value = 'Enemy'/, 'and shows the name it will save');
+  // Save-before-blur path too: save() itself names it, so clicking Save with an empty field
+  // cannot persist the silent default with only the generic saved message (V2-COV-10 redo).
+  const saveBody = /async function save\(isAuto\) \{([\s\S]*?)\n  const el = / .exec(enemies)?.[1] || '';
+  assert.match(saveBody, /called “Enemy”/, 'save() repeats the plain notice before sending');
   const bosses = src('editor/bosses/bosses.js');
-  assert.match(bosses, /No name typed — called it Boss for now/, 'bosses name field explains the default');
+  assert.ok(bosses.includes('A name can’t be empty, so this boss is called “Boss” — type a new name.'), 'bosses wording matches');
 });
 
 test('V2-coverage-11: Play-data sections head the files they came from', () => {
   const pd = src('editor/play-data/play-data.js');
   assert.match(pd, /From: \$\{files\.filter\(f => f\.kind === 'game'\)/, 'game section heads its source files');
   assert.match(pd, /From: \$\{ed\.map\(f => f\.name\)/, 'editor section heads its source files');
+  // V2-COV-11 redo: switching to own logs drops the sample everywhere (chips = shown data).
+  assert.match(pd, /files = files\.filter\(f => f\.name !== SAMPLE_NAME\)/, 'own-logs switch drops the sample first');
 });

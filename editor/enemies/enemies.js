@@ -76,6 +76,7 @@ const BASE_GAME_SPRITE = { crawler: 'wk_salvager', sentry: 'wk_eye', pod: 'wk_ca
 
 // --- page state -----------------------------------------------------------------------------------
 let data = EMPTY(), GAME = {}, glyph = null, dirty = false, edits = 0, auto = null;
+let emptyNameAt = 0; // V2-COV-10: when the empty-name default last fired (its notice must survive the generic "Saved.")
 let saver = null; // this editor's saves, merged with other editors' (sectionSaver, ART-9)
 const frameCache = new Map();
 const cur = () => (glyph && data.foes[glyph] ? normalizeFoe(data.foes[glyph]) : null);
@@ -164,12 +165,14 @@ function renderSettings() {
     if (clash) toast(`Another of your enemies is already called “${nameIn.value.trim()}” (glyph ${clash}) — both will show that name in brushes. Rename one of them.`, 6000);
   });
   // V2-coverage-10: leaving the name empty used to save silently as "Enemy" (foeToSave's
-  // default) with no notice. Say so once, on the change that settles it, and show the name.
+  // default) with no notice. Say plainly what happened, on the change that settles it, and
+  // show the name. save() below repeats the guard for Save-before-blur.
   nameIn.addEventListener('change', () => {
     if (!nameIn.value.trim()) {
       commit({ name: 'Enemy' });
       nameIn.value = 'Enemy';
-      toast('No name typed — called it Enemy for now. You can rename it any time.', 4500);
+      emptyNameAt = Date.now();
+      toast('A name can’t be empty, so this enemy is called “Enemy” — type a new name.', 4500);
       return;
     }
     nameIn.value = data.foes[glyph].name;
@@ -604,6 +607,14 @@ function showResult(r, okText) {
 }
 async function save(isAuto) {
   const mark = edits;
+  // V2-COV-10: Save (or auto-save) clicked before the name field blurred would otherwise
+  // persist the silent "Enemy" default with only the generic saved message. Name it plainly.
+  if (glyph && data.foes[glyph] && !String(data.foes[glyph].name || '').trim()) {
+    commit({ name: 'Enemy' });
+    emptyNameAt = Date.now();
+    toast('A name can’t be empty, so this enemy is called “Enemy” — type a new name.', 4500);
+    renderList(); renderSettings();
+  }
   const el = $('#msg'); if (el) el.textContent = isAuto ? 'Auto-saving…' : 'Saving…';
   // Merged enemy by enemy with what other editors saved since (ART-9).
   const sentSnapshot = draftStore ? draftStore.beginSave(data) : null; // what this save sends; edits during the flight stay unsaved (V3-PER-1)
@@ -614,6 +625,9 @@ async function save(isAuto) {
     if (draftStore) draftStore.markSavedTo(saver.base, sentSnapshot);
     if (edits === mark && draftStore) { draftStore.clear(); draftGlyph = null; }
     setDirty(edits !== mark); renderList(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto) toast('Saved.');
+    // V2-COV-10: the specific empty-name notice must not be overwritten by the generic
+    // "Saved." when blur-defaulting and saving land in the same moment — re-assert it.
+    if (emptyNameAt && Date.now() - emptyNameAt < 8000) toast('A name can’t be empty, so this enemy is called “Enemy” — type a new name.', 4500);
   }
   else { const s = $('#state'); if (s) s.innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>'; }
   return r.ok;

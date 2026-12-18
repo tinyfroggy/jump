@@ -79,6 +79,27 @@ test('V2-beginner-3: editor toggles and play win their keys', () => {
   assert.equal(resolveTilesKey('E').ch, '.');
 });
 
+test('V4-coverage-1: paintKeyText claims the advertised key, never an editor-owned glyph char', () => {
+  assert.equal(resolveTilesKey('=').action, 'editor', '= zooms in');
+  assert.equal(advertisedBrushKey('='), '2', 'Plank advertises its explicit key 2');
+  assert.equal(paintKeyText('=', 'Plank'), 'Plank — press 2 to paint it', 'never "press = to paint it"');
+  assert.equal(paintKeyText('=', ''), 'press 2 to paint it');
+  // A taken digit flips honestly both ways: with an own foe on 2, Plank advertises nothing
+  // and the foe claims the digit press.
+  assert.equal(advertisedBrushKey('=', { ownFoes: ['2'] }), null);
+  assert.equal(paintKeyText('2', 'Cogling', { ownFoes: ['2'] }), 'Cogling — press 2 to paint it');
+  assert.equal(resolveTilesKey('2', { ownFoes: ['2'] }).own, true);
+  // No glyph ever claims a press that resolves elsewhere (the verifier enumeration):
+  for (const ch of [...Object.keys(GLYPHS), ...'123456789CDEIJNOQTUVWZ']) {
+    const text = paintKeyText(ch, 'Thing', { ownFoes: ['2', 'C'] });
+    const m = /press (\S+) to paint it/.exec(text);
+    if (m) {
+      const r = resolveTilesKey(m[1], { ownFoes: ['2', 'C'] });
+      assert.ok(r && r.action === 'brush' && r.ch === ch, `${ch}: claims press ${m[1]} but resolves ${JSON.stringify(r)}`);
+    }
+  }
+});
+
 test('V2-beginner-3: GLYPHS keys referenced by tiles still exist', () => {
   for (const ch of Object.keys(GLYPHS)) assert.ok(ch.length >= 1);
 });
