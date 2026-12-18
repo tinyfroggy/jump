@@ -14,6 +14,7 @@ import { humanSpriteName } from '../shared/words.js'; // plain drawing words (BE
 import { paintKeyText } from '../shared/shortcut-table.js'; // honest press-this-key claims (V2-beginner-3)
 import { confirmAction } from '../shared/confirm-dialog.js'; // shared custom dialogs (V2-coverage-4)
 import { fillEmptyName } from '../shared/name-box.js'; // every save path settles an empty name (V5-content-5)
+import { whileLocked } from '../shared/form-lock.js';
 import { copyForEditing } from '../art/art-logic.js';
 import { foeDrawFrame } from '../../js/works/custom/art-anim.js';
 import { MAPS } from '../../js/works/room-maps.js';
@@ -25,7 +26,7 @@ import '../../js/chapter/enemies.js'; // registers the six proven behaviours the
 // The one foe contract (ENT-9): normalize, save shape, health cap by tier, glyph pool, delete
 // guard and duplicate live in editor/shared/foe-core.js and are re-exported here for the tests
 // and pages that already import them from this module.
-import { clampSpeed, clampDamage, clampHealth, clampSize, nextFreeGlyph, nextFreeDigit, normalizeFoe, foeToSave, allMaps, roomsUsingGlyph, foePlacement, deleteFoeWithErase, duplicateFoe, foeHpCap, FOE_GLYPH_POOL, adoptFreshFoes, foeNameClash, duplicateFoeNames, foeSelection } from '../shared/foe-core.js';
+import { clampSpeed, clampDamage, clampHealth, clampSize, nextFreeGlyph, nextFreeDigit, normalizeFoe, foeToSave, allMaps, roomsUsingGlyph, foePlacement, deleteFoeWithErase, duplicateFoe, foeHpCap, FOE_GLYPH_POOL, adoptFreshFoes, foeNameClash, duplicateFoeNames, foeSelection, sizeFit } from '../shared/foe-core.js';
 export { clampSpeed, clampDamage, clampHealth, clampSize, nextFreeGlyph, nextFreeDigit, normalizeFoe, foeToSave, allMaps, roomsUsingGlyph, FOE_GLYPH_POOL };
 
 // --- the movement cards (pure data, tested in tests/editor/enemy.test.mjs) ---------------------
@@ -158,6 +159,14 @@ function renderList() {
 }
 
 // --- settings -----------------------------------------------------------------------------------------
+// The lines besides the name box that repeat the name; showName keeps them current (V5-beginner-3).
+const paintHint = name => `This is the key that paints it in the Room editor — ${paintKeyText(glyph, name, { ownFoes: Object.keys(data.foes) })}. You can have up to ${FOE_GLYPH_POOL.length} of your own (numbers and letters).`;
+const previewLine = (f, mv) => `${f.name} · ${mv.label}. ${mv.blurb} (moving with the game's own movement code)`;
+function showName() {
+  const f = cur(); if (!f) return;
+  const key = $('#paintHint'); if (key) key.textContent = paintHint(f.name);
+  const pv = $('#previewHint'); if (pv && pvEnemy) pv.textContent = previewLine(f, movementOf(f.base));
+}
 function renderSettings() {
   const box = $('#settings'); if (!box) return;
   const f = cur();
@@ -166,7 +175,7 @@ function renderSettings() {
   const nameIn = h('input', { id: 'foeName', value: f.name, style: 'width:170px', title: 'Its name (a boss shows it on its health bar)', 'aria-label': 'Enemy name' });
   const clashHint = h('div', { class: 'hint' });
   const refreshClash = () => { const c = foeNameClash(data.foes, nameIn.value, glyph); clashHint.textContent = c ? `Another of your enemies is already called “${nameIn.value.trim()}” (glyph ${c}) — both will show that name in brushes. Rename one of them.` : ''; clashHint.style.color = c ? 'var(--gold)' : ''; };
-  nameIn.addEventListener('input', () => { emptyNameAt = 0; commit({ name: nameIn.value }); renderList(); refreshClash(); });
+  nameIn.addEventListener('input', () => { emptyNameAt = 0; commit({ name: nameIn.value }); renderList(); refreshClash(); showName(); });
   refreshClash();
   nameIn.addEventListener('change', () => {
     const clash = foeNameClash(data.foes, nameIn.value, glyph);
@@ -180,6 +189,7 @@ function renderSettings() {
     if (!nameIn.value.trim()) {
       commit({ name: 'Enemy' });
       nameIn.value = 'Enemy';
+      showName();
       emptyNameAt = Date.now();
       toast('A name can’t be empty, so this enemy is called “Enemy” — type a new name.', 4500);
       return;
@@ -201,10 +211,9 @@ function renderSettings() {
   const fitLine = (() => {
     const mine = dimsOf(spriteFrames(f.sprite)), baseSpr = GAME[BASE_GAME_SPRITE[f.base]], base = dimsOf(baseSpr);
     if (!mine || !base) return null;
-    const ratio = Math.max(mine[0] / base[0], mine[1] / base[1]);
-    if (ratio <= 1.5 && ratio >= 0.66) return h('div', { class: 'hint' }, `Drawing ${mine[0]} × ${mine[1]} — about the size of the ${movementOf(f.base).label.toLowerCase()} one's body.`);
     const baseName = (Object.values(GAME_ENEMIES).find(g => g.sprite === BASE_GAME_SPRITE[f.base]) || {}).name || 'game';
-    return h('div', { class: 'hint', style: 'color:var(--gold)' }, `Yours is ${mine[0]} × ${mine[1]}; the ${baseName}'s is ${base[0]} × ${base[1]} — yours will look about ${Math.round(ratio * 10) / 10}× bigger/smaller than its body. The white outline in the preview is its body.`);
+    const fit = sizeFit(mine, base, baseName);
+    return h('div', { class: 'hint', style: fit.odd ? 'color:var(--gold)' : '' }, fit.text);
   })();
   const drawBox = h('div', {}, h('div', { class: 'drawGrid' }, ...drawKids), fitLine || '',
     h('div', { class: 'row' }, h('a', { href: '../art/', 'data-icon': 'image', title: 'Open the Art editor in another tab' }, 'Draw a new one in the Art editor'),
@@ -273,7 +282,7 @@ function renderSettings() {
     h('div', { class: 'row' }, h('label', {}, 'Name'), nameIn, infoTip('A boss shows it on its health bar.')),
     clashHint,
     h('div', { class: 'row' }, h('label', {}, 'Number'), digitSel, infoTip('The key that paints it in rooms (1-9 are keys; later letters are clicked brushes). It cannot change while rooms use the old key.')),
-    h('div', { class: 'hint' }, `This is the key that paints it in the Room editor — ${paintKeyText(glyph, f.name, { ownFoes: Object.keys(data.foes) })}. You can have up to ${FOE_GLYPH_POOL.length} of your own (numbers and letters).`),
+    h('div', { class: 'hint', id: 'paintHint' }, paintHint(f.name)),
     placedLine,
     h('h2', { 'data-icon': 'crown' }, 'Enemy, mini-boss or boss'),
     tierBox,
@@ -408,7 +417,11 @@ async function refreshDrawings() {
   if (n) toast(`${n} new drawing${n > 1 ? 's' : ''} loaded.`);
   renderSettings(); renderList(); spawnPreview();
 }
-async function newEnemy() {
+// V5-beginner-11: see whileLocked.
+const locked = (saying, make) => whileLocked([$('main'), $('#new')], () => { toast(saying, 8000); return make(); });
+function newEnemy() { return locked('Making a new enemy…', makeEnemy); }
+function copyFromGame(gl) { return locked('Making your copy…', () => makeCopy(gl)); }
+async function makeEnemy() {
   // V2-beginner-2: never allocate a glyph another editor just saved (e.g. a mini-boss from the
   // Bosses editor) — adopt the newest saved foes first so the pool we pick from is current.
   const fresh = await loadData().catch(() => null);
@@ -431,7 +444,7 @@ async function newEnemy() {
 // and whether it floats. Drawing and foe save together in one save (ENT-16): the old split saved
 // the drawing at once but left the foe to auto-save seconds later, so closing the tab in between
 // orphaned the drawing and lost the foe.
-async function copyFromGame(gl) {
+async function makeCopy(gl) {
   const g = GAME_ENEMIES[gl];
   if (!g) return toast('That is not one of the game\'s enemies.');
   const d = nextFreeGlyph(data.foes);
@@ -525,7 +538,7 @@ function spawnPreview() {
   };
   pvEnemy = e; pvAge = 0; pvAcc = 0;
   const mv = movementOf(f.base);
-  if (hint) hint.textContent = `${f.name} · ${mv.label}. ${mv.blurb} (moving with the game's own movement code)`;
+  if (hint) hint.textContent = previewLine(f, mv);
 }
 function drawSpriteFit(img, cx, feetY, flip, wantH) {
   const g = pvCtx, k = Math.max(1, Math.round(wantH / Math.max(1, img.height)));
@@ -631,6 +644,7 @@ async function save(isAuto) {
   // data already says "Enemy" (foeToSave's default), so the box is what shows it is empty.
   if (glyph && data.foes[glyph] && fillEmptyName($('#foeName'), 'Enemy')) {
     commit({ name: 'Enemy' });
+    showName();
     emptyNameAt = Date.now();
     toast('A name can’t be empty, so this enemy is called “Enemy” — type a new name.', 4500);
     renderList();

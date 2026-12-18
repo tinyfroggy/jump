@@ -13,6 +13,7 @@ import { openView, markBooted } from '../shared/embed.js'; // markBooted: Studio
 import { paintKeyText } from '../shared/shortcut-table.js'; // honest press-this-key claims (V2-beginner-3)
 import { confirmAction } from '../shared/confirm-dialog.js'; // shared custom dialogs (V2-coverage-4)
 import { fillEmptyName } from '../shared/name-box.js'; // every save path settles an empty name (V5-content-4)
+import { whileLocked } from '../shared/form-lock.js';
 import { BOSS_MOVES, BOSS_MOVE_IDS, BOSS_FIGHT_LIMITS, makeMove, starterFight } from '../../js/works/bosses/moves.js';
 import { sanitizeFight, createFightState, stepFight, fightNow } from '../../js/works/bosses/fight.js';
 import { RoomLevel } from '../../js/chapter/room-level.js';
@@ -161,26 +162,31 @@ function selectBoss(gl) {
 }
 
 // --- boss settings ------------------------------------------------------------------------------
+// Everywhere else that shows the name: the list, and the mini-boss line under Fight phases (V5-beginner-3).
+function showName() {
+  renderList();
+  if (foe() && foeTier(foe()) === 'mini') renderPhases();
+}
 function renderSettings() {
   const box = $('#settings'), f = foe();
   if (!f) { box.replaceChildren(h('div', { class: 'hint' }, 'Pick New boss above (or make a boss in the Art editor first).')); return; }
   const touched = () => { markDirty(); renderList(); resetPreview(); };
   // oninput keeps exactly what the box says, empty included, so a save while typing never
   // stores an earlier partial name (V5-content-4); save() fills an empty one in.
-  const nm = h('input', { id: 'bossName', value: f.name || '', style: 'width:118px', 'aria-label': 'Boss name', oninput: () => { emptyNameAt = 0; f.name = nm.value.trim(); markDirty(); renderList(); refreshClash(); }, onchange: () => { const empty = !nm.value.trim(); f.name = nm.value.trim() || 'Boss'; if (empty) { nm.value = 'Boss'; emptyNameAt = Date.now(); toast('A name can’t be empty, so this boss is called “Boss” — type a new name.', 4500); } touched(); const clash = foeNameClash(data.foes, f.name, selGlyph); if (clash) toast(`Another of your enemies is already called “${f.name}” (glyph ${clash}) — both will show that name. Rename one of them.`, 6000); } }); // ENT-5: a rename is an edit; V2-coverage-10: an empty name says so; V2-beginner-6: duplicate names warn
+  const nm = h('input', { id: 'bossName', value: f.name || '', style: 'width:118px', 'aria-label': 'Boss name', oninput: () => { emptyNameAt = 0; f.name = nm.value.trim(); markDirty(); showName(); refreshClash(); }, onchange: () => { const empty = !nm.value.trim(); f.name = nm.value.trim() || 'Boss'; if (empty) { nm.value = 'Boss'; emptyNameAt = Date.now(); toast('A name can’t be empty, so this boss is called “Boss” — type a new name.', 4500); } touched(); showName(); refreshClash(); const clash = !empty && foeNameClash(data.foes, f.name, selGlyph); if (clash) toast(`Another of your enemies is already called “${f.name}” (glyph ${clash}) — both will show that name. Rename one of them.`, 6000); } }); // ENT-5: a rename is an edit; V2-coverage-10: an empty name says so; V2-beginner-6: duplicate names warn
   const clashHint = h('div', { class: 'hint' });
   const refreshClash = () => { const c = foeNameClash(data.foes, f.name, selGlyph); clashHint.textContent = c ? `Another of your enemies is already called “${f.name}” (glyph ${c}) — both will show that name. Rename one of them.` : ''; if (c) clashHint.style.color = 'var(--gold)'; };
   refreshClash();
   const sprNames = Object.keys(data.sprites || {}).sort();
-  const sprSel = h('select', { onchange: () => { f.sprite = sprSel.value; touched(); } },
+  const sprSel = h('select', { 'aria-label': 'Drawing', onchange: () => { f.sprite = sprSel.value; touched(); } },
     sprNames.length ? '' : h('option', { value: '' }, '(no drawings yet)'),
     ...sprNames.map(n => h('option', { value: n, selected: f.sprite === n ? '' : false, title: n }, n)));
   if (!sprNames.includes(f.sprite)) sprSel.value = f.sprite || '';
   const tier = foeTier(f), cap = foeHpCap(f);
-  const hp = h('input', { type: 'number', min: 1, max: cap, value: f.hp || 60, onchange: () => { f.hp = Math.max(1, Math.min(cap, Math.round(+hp.value) || 60)); hp.value = f.hp; touched(); } });
+  const hp = h('input', { type: 'number', 'aria-label': 'Health', min: 1, max: cap, value: f.hp || 60, onchange: () => { f.hp = Math.max(1, Math.min(cap, Math.round(+hp.value) || 60)); hp.value = f.hp; touched(); } });
   // Tier (ENT-8): Enemy / Mini-boss / Boss. Switching never destroys the fight plan (ENT-2) —
   // it stays dormant until the tier is Boss again. A mini-boss may keep a heart-piece reward.
-  const tierSel = h('select', { onchange: () => {
+  const tierSel = h('select', { 'aria-label': 'Kind', onchange: () => {
       if (nm.value.trim()) f.name = nm.value.trim(); // an unblurred name edit survives the re-render (V4-BEG-5)
       const t = tierSel.value;
       const saved = foeToSave(f, { ...normalizeFoe(f), tier: t, boss: t !== 'enemy' }); // hp untouched: above-cap health rides as hpDormant (V1-entities-2)
@@ -191,11 +197,11 @@ function renderSettings() {
       touched(); renderSettings(); renderPhases(); renderPhasePick();
     } },
     [['enemy', 'Enemy (no bar)'], ['mini', 'Mini-boss (bar + reward)'], ['boss', 'Boss (bar + fight)']].map(([v, l]) => h('option', { value: v, selected: tier === v ? '' : false }, l)));
-  const rewardSel = tier === 'mini' ? h('select', { onchange: () => { f.reward = rewardSel.value === 'vessel' ? 'vessel' : undefined; if (!f.reward) delete f.reward; touched(); } },
+  const rewardSel = tier === 'mini' ? h('select', { 'aria-label': 'Reward', onchange: () => { f.reward = rewardSel.value === 'vessel' ? 'vessel' : undefined; if (!f.reward) delete f.reward; touched(); } },
     h('option', { value: '', selected: !f.reward ? '' : false }, 'No reward'),
     h('option', { value: 'vessel', selected: f.reward === 'vessel' ? '' : false }, 'Heart piece where it falls')) : null;
   // Number (renumber, ENT-14): refused while rooms place the old glyph, exactly as in Enemies.
-  const numSel = h('select', { onchange: () => {
+  const numSel = h('select', { 'aria-label': 'Number (paint key)', onchange: () => {
       const next = numSel.value;
       if (!next || next === selGlyph) return;
       const where = foePlacement(data, selGlyph, MAPS);
@@ -217,9 +223,9 @@ function renderSettings() {
         delete f.fight; draft = null; touched(); renderSettings(); renderPhases();
       } }, 'Remove fight plan'))
     : '';
-  const size = h('select', { onchange: () => { f.size = +size.value; touched(); } },
+  const size = h('select', { 'aria-label': 'Size', onchange: () => { f.size = +size.value; touched(); } },
     [1, 2, 3, 4].map(n => h('option', { value: n, selected: (f.size || 1) === n ? '' : false }, n === 1 ? '1 — small' : n === 4 ? '4 — huge' : `${n}`)));
-  const body = h('select', { onchange: () => { f.base = body.value; f.air = AIR_BASES.has(f.base); touched(); renderSettings(); } },
+  const body = h('select', { 'aria-label': 'Body', onchange: () => { f.base = body.value; f.air = AIR_BASES.has(f.base); touched(); renderSettings(); } },
     Object.keys(BEHAVIOURS).map(b => h('option', { value: b, selected: f.base === b ? '' : false }, BODY_LABELS[b] || b)));
   const fly = h('input', { type: 'checkbox', onchange: () => { f.air = fly.checked; touched(); renderSettings(); } });
   fly.checked = airOf(f);
@@ -329,7 +335,10 @@ function confirmDelete() {
       h('button', { onclick: () => dlg.close() }, 'Keep it')));
   dlg.showModal();
 }
-async function newBoss() {
+function newBoss() { // V5-beginner-11: see whileLocked
+  return whileLocked([$('main'), $('#new')], () => { toast('Making a new boss…', 8000); return makeBoss(); });
+}
+async function makeBoss() {
   const fresh = await loadData().catch(() => null);
   if (fresh) adoptFreshFoes(data, fresh.foes); // V2-beginner-2: don't hand out a just-saved foe's glyph
   const gl = nextFreeGlyph(data.foes || {});
@@ -409,7 +418,7 @@ function renderPhases() {
     const headKids = [h('span', {}, `Phase ${i + 1}`)];
     if (i === 0) headKids.push(h('span', { class: 'hint' }, '— from full health'));
     else {
-      const pct = h('input', { type: 'number', min: 5, max: 95, step: 5, value: Math.round(ph.from * 100), style: 'width:52px', title: 'Health % where this phase starts',
+      const pct = h('input', { type: 'number', 'aria-label': `Phase ${i + 1} starts at this % of health`, min: 5, max: 95, step: 5, value: Math.round(ph.from * 100), style: 'width:52px', title: 'Health % where this phase starts',
         onchange: () => {
           const prevFrom = plan.phases[i - 1].from, nextFrom = plan.phases[i + 1] ? plan.phases[i + 1].from : 0;
           let v = Math.max(5, Math.min(95, Math.round(+pct.value) || 50)) / 100;
@@ -421,7 +430,7 @@ function renderPhases() {
     if (plan.phases.length > 1) headKids.push(h('button', { class: 'danger ic', 'data-icon': 'trash', title: 'Remove this phase', style: 'margin-left:auto', onclick: ev => { ev.stopPropagation(); editFight(d => d.phases.splice(i, 1)); } }, 'Remove phase'));
     const rows = (ph.moves || []).map((mv, j) => moveRow(plan, i, j, mv));
     const card = h('div', { class: 'phase' + (i === selPhase ? ' on' : '') },
-      h('h3', { onclick: () => { selPhase = i; previewPhase = i; renderPhases(); renderPhasePick(); renderPalette(); resetPreview(); } }, ...headKids),
+      h('h3', { onclick: ev => { if (ev.target.closest('input')) return; selPhase = i; previewPhase = i; renderPhases(); renderPhasePick(); renderPalette(); resetPreview(); } }, ...headKids),
       ...rows,
       !(ph.moves || []).length ? h('div', { class: 'hint' }, 'No moves yet — click one under the preview.') : '');
     return card;
@@ -452,13 +461,13 @@ function moveRow(plan, pi, j, mv) {
     h('button', { class: 'ic', 'data-icon': 'up', title: 'Move earlier', onclick: () => { if (j > 0) editFight(d => { const ms = d.phases[pi].moves; [ms[j - 1], ms[j]] = [ms[j], ms[j - 1]]; }); } }, 'Earlier'),
     h('button', { class: 'ic', 'data-icon': 'down', title: 'Move later', onclick: () => { const ms = workFight().phases[pi].moves; if (j < ms.length - 1) editFight(d => { const m2 = d.phases[pi].moves; [m2[j + 1], m2[j]] = [m2[j], m2[j + 1]]; }); } }, 'Later'),
     h('button', { class: 'danger ic', 'data-icon': 'trash', title: 'Remove this move', onclick: () => editFight(d => d.phases[pi].moves.splice(j, 1)) }, 'Remove')];
-  const nums = [];
+  const nums = [], which = `Phase ${pi + 1} move ${j + 1} (${spec.label})`;
   if (spec.nLabel) {
-    const n = h('input', { type: 'number', min: spec.min, max: spec.max, step: spec.step, value: mv.n ?? spec.def, title: `${spec.nLabel} for this move`,
+    const n = h('input', { type: 'number', 'aria-label': `${which}: ${spec.nLabel}`, min: spec.min, max: spec.max, step: spec.step, value: mv.n ?? spec.def, title: `${spec.nLabel} for this move`,
       onchange: () => editFight(d => { d.phases[pi].moves[j].n = +n.value; }) });
     nums.push(h('label', {}, spec.nLabel), n);
   }
-  const wait = h('input', { type: 'number', min: 0, max: BOSS_FIGHT_LIMITS.maxPause, step: 0.1, value: mv.wait ?? spec.pause, title: 'Pause after this move (seconds)',
+  const wait = h('input', { type: 'number', 'aria-label': `${which}: pause after it, in seconds`, min: 0, max: BOSS_FIGHT_LIMITS.maxPause, step: 0.1, value: mv.wait ?? spec.pause, title: 'Pause after this move (seconds)',
     onchange: () => editFight(d => { d.phases[pi].moves[j].wait = +wait.value; }) });
   nums.push(h('label', {}, 'pause'), wait, h('span', { class: 'hint' }, 'sec'));
   kids.push(h('span', { class: 'nums' }, ...nums));
@@ -667,7 +676,7 @@ function settleNames() {
   for (const gl of bossGlyphs()) if (!String(data.foes[gl].name || '').trim()) { data.foes[gl].name = 'Boss'; filled = true; }
   if (!filled) return;
   emptyNameAt = Date.now();
-  markDirty(); renderList();
+  markDirty(); showName();
   toast('A name can’t be empty, so this boss is called “Boss” — type a new name.', 4500);
 }
 async function save(isAuto) {

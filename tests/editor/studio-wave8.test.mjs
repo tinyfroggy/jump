@@ -60,3 +60,26 @@ test('Wave 8 wiring: both foe editors fill the name box on save, and Texts and A
   assert.match(art, /gone: \[\.\.\.gone\]/, 'the Art draft keeps what was deleted');
   assert.match(art, /Object\.assign\(renamed, x\.renamed\)/, 'the Art draft keeps what was renamed');
 });
+
+test('V5-beginner-7: sizeFit says one of bigger or smaller, counted from the body', async () => {
+  const { sizeFit } = await import('../../editor/shared/foe-core.js');
+  assert.match(sizeFit([64, 64], [16, 16], 'Husk').text, /the Husk's is 16 × 16 — yours will look about 4× bigger than its body\./);
+  assert.match(sizeFit([4, 4], [16, 8], 'Husk').text, /about 2× smaller than its body\./, 'the nearer side decides, as before');
+  assert.equal(sizeFit([4, 4], [16, 16], 'Husk').odd, true);
+  assert.deepEqual(sizeFit([16, 12], [16, 16], 'Husk'), { odd: false, text: 'Drawing 16 × 12 — about the same size as the body it fights with.' });
+});
+
+test('V5-beginner-11: whileLocked locks its parts until the work is done, and turns away a second press', async () => {
+  const { whileLocked } = await import('../../editor/shared/form-lock.js');
+  const parts = [{ inert: false, style: { opacity: '' } }, { inert: false, style: { opacity: '' } }];
+  let finish, runs = 0;
+  const first = whileLocked(parts, () => { runs++; return new Promise(done => { finish = done; }); });
+  assert.deepEqual(parts.map(p => p.inert), [true, true]);
+  await whileLocked(parts, async () => { runs++; });
+  assert.equal(runs, 1);
+  finish('made');
+  assert.equal(await first, 'made');
+  assert.deepEqual(parts.map(p => [p.inert, p.style.opacity]), [[false, ''], [false, '']]);
+  await assert.rejects(whileLocked(parts, async () => { throw new Error('no'); }));
+  assert.deepEqual(parts.map(p => p.inert), [false, false], 'a failure unlocks too');
+});

@@ -1,5 +1,6 @@
 // Wave 8, with real keys in a real browser: empty names on every save path (button, Ctrl+S,
 // auto-save), and reload drafts in Texts, Art and Enemies that can still be finished and saved.
+// Then the round 5 beginner findings in Enemies and Bosses (V5-beginner-3, 4, 7, 11, 12).
 //
 // Runs wherever a browser exists (PLAYWRIGHT_CORE set, as in studio-press.browser.test.mjs).
 // Each test gets its own dev server on a throwaway copy of the game with its own editor data.
@@ -26,11 +27,11 @@ const SEED = {
   sprites: { w8_seed: DRAWING },
 };
 
-async function studio(t, path, { auto = false } = {}) {
+async function studio(t, path, { auto = false, seed = SEED } = {}) {
   const { chromium } = await import(pw.startsWith('/') ? join(pw, 'index.mjs') : pw);
   const dir = gameSandbox('jump-wave8-');
   const file = join(dir, 'js/works/custom-data.js');
-  writeFileSync(file, `export default ${JSON.stringify(SEED)};\n`);
+  writeFileSync(file, `export default ${JSON.stringify(seed)};\n`);
   const started = await startServe({ cwd: dir });
   t.after(() => { started.srv?.kill(); rmSync(dir, { recursive: true, force: true }); });
   assert.ok(started.up, 'dev server starts');
@@ -215,4 +216,128 @@ test('NEW-studio-6: copying a game enemy keeps a drawing change another editor s
   await s.saving(page, () => page.locator('#enemyList .item.game').first().click());
   assert.equal(Object.keys(s.saved().sprites).length, 2, 'the copy has its drawing');
   assert.equal(s.saved().sprites.w8_seed.fps, 9, 'the other drawing change is still there');
+});
+
+// --- round 5 beginner findings ----------------------------------------------------------------------
+const block = n => ({ ...DRAWING, frames: [Array.from({ length: n }, () => 'a'.repeat(n))] });
+const PLAN = { phases: [{ from: 1, moves: [{ move: 'shoot' }, { move: 'charge' }] }, { from: 0.5, moves: [{ move: 'fan' }] }] };
+const RICH = {
+  ...SEED,
+  sprites: { ...SEED.sprites, w8_tiny: block(4), w8_huge: block(64) },
+  foes: {
+    ...SEED.foes,
+    2: { ...SEED.foes[2], fight: PLAN },
+    3: { ...FOE, name: 'Seed Mini', tier: 'mini', boss: true, hp: 20 },
+  },
+};
+const settingsText = page => page.locator('#settings').innerText();
+const pick = async (page, name) => { await page.getByText(name).first().click(); };
+const rename = async (page, label, to) => {
+  await page.getByRole('textbox', { name: label }).click();
+  await page.keyboard.press('Control+A');
+  if (to) await page.keyboard.type(to); else await page.keyboard.press('Backspace');
+};
+
+test('V5-beginner-3: enemies, the lines that repeat the name follow it as it is typed', { skip }, async t => {
+  const { page } = await studio(t, ['enemies', 'text=Seed Foe'], { seed: RICH });
+  await pick(page, 'Seed Foe');
+  await rename(page, 'Enemy name', 'Ash Warden');
+  assert.match(await settingsText(page), /paints it in the Room editor — .*Ash Warden/);
+  assert.match(await page.locator('#previewHint').innerText(), /^Ash Warden ·/);
+  await rename(page, 'Enemy name', '');
+  await page.keyboard.press('Tab');
+  assert.match(await settingsText(page), /paints it in the Room editor — Enemy — press 1/);
+  assert.match(await page.locator('#previewHint').innerText(), /^Enemy ·/);
+});
+
+test('V5-beginner-3: bosses, the mini-boss line under Fight phases follows the name', { skip }, async t => {
+  const { page } = await studio(t, ['bosses', 'text=Seed Mini'], { seed: RICH });
+  await pick(page, 'Seed Mini');
+  await rename(page, 'Boss name', 'Ash Warden');
+  assert.match(await page.locator('#phases').innerText(), /“Ash Warden” is a mini-boss/);
+  await rename(page, 'Boss name', '');
+  await page.keyboard.press('Tab');
+  assert.match(await page.locator('#phases').innerText(), /“Boss” is a mini-boss/);
+});
+
+test('V5-beginner-4: every box and list in the Bosses form and timeline has a name of its own', { skip }, async t => {
+  const { page } = await studio(t, ['bosses', 'text=Seed Boss'], { seed: RICH });
+  await pick(page, 'Seed Boss');
+  const unnamed = await page.evaluate(() => [...document.querySelectorAll('#settings input:not([type=checkbox]), #settings select, #phases input')]
+    .filter(el => !el.getAttribute('aria-label') && !el.labels.length).map(el => el.outerHTML.slice(0, 120)));
+  assert.deepEqual(unnamed, []);
+  const numbers = await page.evaluate(() => [...document.querySelectorAll('input[type=number]')].map(el => el.getAttribute('aria-label')));
+  assert.equal(new Set(numbers).size, numbers.length, `two boxes share a name: ${numbers}`);
+  for (const name of ['Health', 'Phase 2 starts at this % of health', 'Phase 1 move 1 (Shoot orbs at you): Orbs', 'Phase 1 move 2 (Charge across the room): pause after it, in seconds']) {
+    assert.equal(await page.getByRole('spinbutton', { name, exact: true }).count(), 1, name);
+  }
+});
+
+test('V5-beginner-4: the phase % box can be clicked and typed into', { skip }, async t => {
+  const { page } = await studio(t, ['bosses', 'text=Seed Boss'], { seed: RICH });
+  await pick(page, 'Seed Boss');
+  const pct = page.locator('#phases .phase h3 input[type=number]').first();
+  await pct.click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('30');
+  await page.keyboard.press('Tab');
+  assert.equal(await pct.inputValue(), '30');
+});
+
+test('V5-beginner-7: the size hint says bigger or smaller, not both, and reads as a sentence', { skip }, async t => {
+  const { page } = await studio(t, ['enemies', 'text=Seed Foe'], { seed: RICH });
+  await pick(page, 'Seed Foe');
+  const hint = async drawing => { await page.locator(`.drawPick[title^="${drawing}"]`).click(); return settingsText(page); };
+  const small = await hint('w8_tiny');
+  assert.match(small, /will look about \d+(\.\d)?× smaller than its body/);
+  assert.doesNotMatch(small, /bigger\/smaller/);
+  assert.match(await hint('w8_huge'), /will look about \d+(\.\d)?× bigger than its body/);
+  assert.doesNotMatch(await settingsText(page), /walks back and forth one/i);
+});
+
+// Hold every re-read of the saved work until the test lets it go: a busy machine.
+async function holdLoads(page) {
+  let release;
+  const gate = new Promise(done => { release = done; });
+  globalThis.setTimeout(release, 20000).unref(); // a failed test must not leave the browser waiting
+  await page.route(/custom-data\.js/, async r => { await gate; await r.continue(); });
+  return release;
+}
+for (const c of [
+  { editor: 'enemies', old: 'Seed Foe', label: 'Enemy name', press: page => page.locator('#new').click(), made: 'New enemy', what: 'New enemy' },
+  { editor: 'enemies', old: 'Seed Foe', label: 'Enemy name', press: page => page.locator('#enemyList .item.game').first().click(), made: /^My /, what: 'a copy of a game enemy' },
+  { editor: 'bosses', old: 'Seed Boss', label: 'Boss name', press: page => page.locator('#new').click(), made: 'New boss', what: 'New boss' },
+]) {
+  test(`V5-beginner-11: ${c.editor}, typing while ${c.what} loads cannot rename the old one`, { skip }, async t => {
+    const s = await studio(t, [c.editor, `text=${c.old}`], { seed: RICH });
+    const { page } = s;
+    await pick(page, c.old);
+    const name = page.getByRole('textbox', { name: c.label });
+    const box = await name.boundingBox();
+    const release = await holdLoads(page);
+    await c.press(page);
+    await page.waitForTimeout(200);
+    const said = await s.toast(page);
+    await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2);
+    await page.keyboard.type('XYZ');
+    release();
+    const list = page.locator(c.editor === 'bosses' ? '#list' : '#enemyList');
+    await list.locator('.item.on', { hasText: c.made }).waitFor();
+    assert.equal(await list.getByText('XYZ').count(), 0, 'nothing was renamed');
+    assert.equal(await list.getByText(c.old, { exact: true }).count(), 1);
+    assert.match(said, /^Making /, 'the press shows at once');
+    // And it is unlocked again: the new one can be named.
+    await rename(page, c.label, 'Ogre');
+    assert.equal(await name.inputValue(), 'Ogre');
+  });
+}
+
+test('V5-beginner-12: bosses, a second “Boss” does not push the empty-name notice off the screen', { skip }, async t => {
+  const seed = { ...RICH, foes: { ...RICH.foes, 4: { ...SEED.foes[2], name: 'Boss' } } };
+  const { page } = await studio(t, ['bosses', 'text=Seed Boss'], { seed });
+  await pick(page, 'Seed Boss');
+  await rename(page, 'Boss name', '');
+  await page.keyboard.press('Tab');
+  assert.match(await page.locator('#toast').innerText(), /this boss is called “Boss”/);
+  assert.match(await settingsText(page), /already called “Boss”/, 'the clash still shows, under the name');
 });
