@@ -494,10 +494,14 @@ export const GLYPHS = {
   X: { name: 'Cracked wall (secret)', group: 'terrain', key: '4' },
   Y: { name: 'Reinforced wall', group: 'terrain' },
   A: { name: 'Hook anchor ring', group: 'terrain', key: '5' },
-  '^': { name: 'Spikes (up)', group: 'hazard', key: '6' },
-  v: { name: 'Spikes (down)', group: 'hazard' },
-  '<': { name: 'Spikes (left)', group: 'hazard' },
-  '>': { name: 'Spikes (right)', group: 'hazard' },
+  // Spike tips hurt only where the player's body actually reaches them (the danger box is
+  // the pointed half of the tile): spikes painted on the floor bite walkers who stand in
+  // them, while standing UNDER a raised spike strip is safe — the same rule as the shipped
+  // rooms' spikes (V2-beginner-8). Said plainly in the brush tooltip.
+  '^': { name: 'Spikes (up)', group: 'hazard', key: '6', tip: 'hurts when you touch the tips: spikes on a floor bite anyone standing or landing in them, but standing under a raised spike strip is safe' },
+  v: { name: 'Spikes (down)', group: 'hazard', tip: 'hurts when you touch the tips: spikes hanging into your path bite jumpers, but walking under a raised strip is safe' },
+  '<': { name: 'Spikes (left)', group: 'hazard', tip: 'hurts when you touch the tips: put them where the player\'s body will reach — on a floor, a wall edge or a landing spot' },
+  '>': { name: 'Spikes (right)', group: 'hazard', tip: 'hurts when you touch the tips: put them where the player\'s body will reach — on a floor, a wall edge or a landing spot' },
   '~': { name: 'Molten slag', group: 'hazard', key: '7' },
   c: { name: 'Salvager (crawls)', group: 'foe', sprite: 'wk_salvager' },
   e: { name: 'Eye (shoots)', group: 'foe', sprite: 'wk_eye', air: true },
