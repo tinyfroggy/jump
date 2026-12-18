@@ -77,11 +77,16 @@ function serveSandbox() {
   cpSync(join(ROOT, 'editor/shared/save-merge.js'), join(dir, 'editor/shared/save-merge.js'));
   // Start from the shipped drawing and enemy only: this copy may already hold
   // editor-made foes in glyph slots 2-5, which are the slots the race below fills.
+  // The shipped pair is a fixture, not live content (V9-BEG-1 sweep): a beginner may have
+  // renamed/deleted the shipped drawing or enemy in their copy, so guarantee bell_flayed +
+  // foe 1 (drawing foe 1 with it) instead of assuming the live keys still exist.
   const shipped = parseData(readFileSync(join(ROOT, 'js/works/custom-data.js'), 'utf8'));
+  const bellFlayed = shipped.sprites?.bell_flayed ? clone(shipped.sprites.bell_flayed) : { palette: { '.': null, a: '#445566' }, frames: [['aa']], fps: 6 };
+  const foe1 = shipped.foes?.['1'] ? { ...clone(shipped.foes['1']), sprite: 'bell_flayed' } : { name: 'The Bell-Flayed', base: 'bulwark', hp: 12, sprite: 'bell_flayed', air: false, size: 1 };
   const base = {
     version: 1, rooms: {}, overrides: {}, doors: [],
-    foes: shipped.foes && shipped.foes['1'] ? { 1: clone(shipped.foes['1']) } : {},
-    sprites: shipped.sprites && shipped.sprites.bell_flayed ? { bell_flayed: clone(shipped.sprites.bell_flayed) } : {},
+    foes: { 1: foe1 },
+    sprites: { bell_flayed: bellFlayed },
     scenery: {}, blocks: {}, reskins: {},
   };
   writeFileSync(join(dir, 'js/works/custom-data.js'), `export default ${JSON.stringify(base)};\n`);

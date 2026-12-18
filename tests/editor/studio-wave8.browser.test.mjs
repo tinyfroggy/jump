@@ -647,7 +647,7 @@ test('V8-beginner-1: home, when the saved work cannot be read share refuses in p
   page.on('download', d => downloads.push(d.suggestedFilename()));
   await page.route(/custom-data\.js/, r => r.abort());
   await page.locator('#shareWork').click();
-  await page.waitForFunction(() => /could not reach/.test(document.querySelector('#toast')?.textContent || ''), null, { timeout: 30000 });
+  await page.waitForFunction(() => /could not reach/.test(document.querySelector('#toast')?.textContent || ''), null, { timeout: HTTP_TIMEOUT_MS });
   const said = await s.toast(page);
   assert.equal(said, SHARE_UNREADABLE_TEXT);
   assert.match(said, /could not reach the game’s helper/);

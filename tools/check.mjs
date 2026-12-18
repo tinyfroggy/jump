@@ -43,8 +43,16 @@ const GIT_TIMEOUT_MS = 30000;
 // wide absolute cap plus a stall bound: no new files in the copy and no output for the
 // stall bound means wedged, however long a merely slow copy takes in total. Interrupted
 // by a signal it still dies at once (the handler kills the active add either way).
-const WORKTREE_TIMEOUT_MS = 600000; // absolute cap for one `git worktree add`
-const WORKTREE_STALL_MS = 120000; // no-progress bound for the same add
+// Test-only scaling (V9-tests-4): tests/editor/check-signal.test.mjs's R-DEVX-34 shims
+// prove the slow/stalled contracts at second scale by injecting these bounds into the
+// child check's environment — sleeping out the real 600 s/120 s bounds took ~436 s of
+// every suite run. Unset or invalid values fall back to the defaults below, unchanged.
+const envBound = (name, fallback) => {
+  const v = Number(process.env[name]);
+  return Number.isFinite(v) && v > 0 ? v : fallback;
+};
+const WORKTREE_TIMEOUT_MS = envBound('JUMP_CHECK_WORKTREE_TIMEOUT_MS', 600000); // absolute cap for one `git worktree add`
+const WORKTREE_STALL_MS = envBound('JUMP_CHECK_WORKTREE_STALL_MS', 120000); // no-progress bound for the same add
 const WORKTREE_SYNC_TIMEOUT_MS = 180000; // synchronous worktree remove/unlock/prune in cleanup
 const FETCH_TIMEOUT_MS = 15000;
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: GIT_TIMEOUT_MS, killSignal: 'SIGKILL' }).trim();

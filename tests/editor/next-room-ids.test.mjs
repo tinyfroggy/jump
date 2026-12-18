@@ -9,11 +9,20 @@
 //      shipped id (always taken) or the call is asserted refused within a few lines.
 //   2. This file's runtime fixture adds one editor room per district — with the ids computed
 //      here, at free map cells, with a sky picture of its own like a beginner's room — to a
-//      scratch copy, regenerates its maps, and runs the known id-sensitive tests against
-//      that copy (scoped by name: running the whole tree nested would double the suite —
-//      measured 367–696 s here — and re-run every sandbox author build and browser test in
-//      parallel with the outer suite, which flaked wave-7 check runs). If a hard-coded next
-//      id creeps back into one of them, this test fails with the nested output.
+//      scratch copy, regenerates its maps, and runs the id-sensitive tests against that copy.
+//      The selection is behavioural and cannot be evaded by spelling (V9-tests-1): every test
+//      file that mentions the id APIs (duplicateRoomData/renameRoomData/nextRoomId — an alias,
+//      a helper, an array slot or a stored result still mentions the API it calls) is run
+//      WHOLE in the guard world, where the next ids are already taken, so a hard-coded 'B9'
+//      fails however it is written. One measured exception: share-ready.test.mjs runs whole
+//      in ~395 s nested (its tests spawn a dev server per case) for the sake of its single
+//      duplicateRoomData test, so that one file keeps its named copy-name run below —
+//      needle-guarded, so renaming/removing that test fails here and forces a revisit.
+//      (Running the whole tree nested would double the suite — measured 367–696 s here —
+//      and re-run every sandbox author build and browser test in parallel with the outer
+//      suite, which flaked wave-7 check runs; the RECTS-sensitive files that never call
+//      those APIs keep their named runs below.) If a hard-coded next id creeps back into
+//      one of them, this test fails with the nested output.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -196,6 +205,8 @@ test('next room ids: the id-sensitive tests pass with a beginner room in every d
   try {
     for (const part of ['js', 'editor', 'tests', 'tools']) cpSync(join(ROOT, part), join(dir, part), { recursive: true });
     cpSync(join(ROOT, 'package.json'), join(dir, 'package.json'));
+    // Whole-file runs (below) include tests that copy the tree root file by file.
+    cpSync(join(ROOT, 'index.html'), join(dir, 'index.html'));
 
     // One editor room per district, at the ids the editor hands out next, on free main-map
     // cells, each with a sky picture of its own (the intake-light failure needed scenery).
@@ -226,7 +237,7 @@ test('next room ids: the id-sensitive tests pass with a beginner room in every d
     const childEnv = { ...process.env };
     delete childEnv.NODE_TEST_CONTEXT;
     delete childEnv.NODE_TEST_WORKER_ID;
-    const run = (args, opts = {}) => execFileSync(process.execPath, args, { cwd: dir, encoding: 'utf8', timeout: 600_000, env: childEnv, ...opts });
+    const run = (args, opts = {}) => execFileSync(process.execPath, args, { cwd: dir, encoding: 'utf8', timeout: 900_000, env: childEnv, ...opts });
     let authorOut = '';
     try { authorOut = run(['tools/works/author-works.mjs']); }
     catch (e) { assert.fail(`the author refused the guard rooms (${guardIds.join(', ')}):\n${e.stdout || ''}${e.stderr || e.message}`); }
@@ -242,16 +253,47 @@ test('next room ids: the id-sensitive tests pass with a beginner room in every d
       // vacuously): its report has to name them and show no failures.
       for (const needle of mustMention) assert.ok(out.includes(needle), `${label}: nested run never reported "${needle}" — it did not run everything:\n${out.slice(-2000)}`);
       assert.doesNotMatch(out, /ℹ fail [1-9]/, `${label}: nested run reports failures`);
+      return out;
     };
+    // Behavioural selection (V9-tests-1): every test file mentioning the id APIs runs WHOLE
+    // in the guard world. Discovery is by API name anywhere in the file (import, alias
+    // source, helper definition, stored-result call), so the five spelling shapes that
+    // evade the layer-1 scan — stored nextRoomId result, array index, concatenation, helper
+    // return, aliased import — still land their file in this run, and the hard-coded id
+    // then fails behaviourally (the guard room already owns it) however it was written.
+    const apiFiles = [];
+    const walkTests = dir => {
+      for (const name of readdirSync(dir).sort()) {
+        const full = join(dir, name);
+        if (statSync(full).isDirectory()) walkTests(full);
+        else if (name.endsWith('.test.mjs') && full !== fileURLToPath(import.meta.url)
+          && /\b(duplicateRoomData|renameRoomData|nextRoomId)\b/.test(readFileSync(full, 'utf8'))) apiFiles.push(full.slice(ROOT.length));
+      }
+    };
+    walkTests(join(ROOT, 'tests'));
+    assert.ok(apiFiles.length >= 3, `the behavioural run really found the id-API test files (${apiFiles.length}: ${apiFiles.join(', ')})`);
+    // The one heavy exception (see header): share-ready's many server-spawning tests make
+    // its whole file cost ~395 s nested for one duplicateRoomData test. That test keeps its
+    // named run; its needle below fails if the test is renamed or removed.
+    const namedOnly = new Map([
+      ['tests/editor/share-ready.test.mjs', { pattern: 'room copies get the first free copy name', needles: ['room copies get the first free copy name'] }],
+    ]);
+    const wholeFiles = apiFiles.filter(f => !namedOnly.has(f));
+    assert.ok(wholeFiles.length >= 2, `whole-file behavioural run covers the pure id-API files (${wholeFiles.join(', ')})`);
     // mustMention names one needle per pattern alternative: renaming any of those tests drops
     // its needle from the nested report and fails here, instead of silently losing its coverage.
-    nested(['--test-name-pattern', 'duplicate carries foeParams|renaming a room moves every reference|plate drawn only in A1-A8|likeWall reference is sorted|only content is a borrowed wall',
-      'tests/editor/foe-core.test.mjs', 'tests/editor/rooms-world.test.mjs', 'tests/works/art/intake-light.test.mjs', 'tests/works/art/like-wall.test.mjs'], 'id-sensitive tests',
-      ['room duplicate carries foeParams', 'renaming a room moves every reference', 'plate drawn only in A1-A8', 'likeWall reference is sorted', 'only content is a borrowed wall']);
+    const apiOut = nested(wholeFiles, 'id-API test files, whole (behavioural guard, V9-tests-1)',
+      ['room duplicate carries foeParams', 'renaming a room moves every reference', 'likeWall reference is sorted', 'only content is a borrowed wall']);
+    for (const [file, { pattern, needles }] of namedOnly) {
+      if (!apiFiles.includes(file)) continue;
+      nested(['--test-name-pattern', pattern, file], `${file} id-API test by name (heavy file, see header)`, needles);
+    }
+    const apiTests = /ℹ tests (\d+)/.exec(apiOut);
+    assert.ok(apiTests && Number(apiTests[1]) >= 40, `the behavioural run really ran the whole files (${apiTests ? apiTests[1] : 'no count'} tests)`);
+    nested(['--test-name-pattern', 'plate drawn only in A1-A8', 'tests/works/art/intake-light.test.mjs'], 'intake-light plate test',
+      ['plate drawn only in A1-A8']);
     nested(['tests/works/world/progress.test.mjs'], 'progress file (fast, whole)',
       ['the shipped game can be finished', 'reachable sets for fixed item sets']);
-    nested(['--test-name-pattern', 'room copies get the first free copy name', 'tests/editor/share-ready.test.mjs'], 'share-ready copy-name test (V7BEGIN-2)',
-      ['room copies get the first free copy name']);
     nested(['--test-name-pattern', 'no shipped room is flagged', 'tests/editor/room-templates-wayback.test.mjs'], 'way-back shipped test',
       ['no shipped room is flagged']);
     assert.match(authorOut, /wrote/, 'the scratch maps were regenerated');
