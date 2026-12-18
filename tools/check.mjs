@@ -350,6 +350,13 @@ async function main() {
     if (foes.status !== 0) process.stdout.write(foes.stdout + foes.stderr);
     step('foes plan up to date', foes.status === 0);
 
+    // The author gate in strict mode: quality warnings (unsealed boss gates, boxed
+    // foes, over-cap health, deep-door pockets…) fail here in plain words, for
+    // shipped, main-map and separate-map rooms alike. Saves and boot only warn.
+    const authorStrict = await run(['tools/works/author-works.mjs', '--check', '--strict'], true);
+    if (authorStrict.status !== 0) process.stdout.write(authorStrict.stdout + authorStrict.stderr);
+    step('author gate (strict)', authorStrict.status === 0);
+
     // Room ids run from the real repository (they fetch open PRs into it), but the
     // script itself is the tested commit's copy: an uncommitted weakening of the
     // working-tree room-ids.mjs must not green-light a push (D4-2).

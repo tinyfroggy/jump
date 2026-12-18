@@ -73,11 +73,12 @@ export function checkGroundBodies(R, errors) {
 // A grounded foe painted into solid rock (the classic beginner click: the enemy brush on
 // the top floor row) spawns inside the rock in a one-tile pocket between solid neighbours —
 // it can never move, patrol or be reached, and the room saves fine, silently losing the
-// encounter (V4-BEG-2: the Wide Hall Cogling painted at 60,15 inside the floor row). Refuse
-// it here with the fix named; the editor also refuses the paint itself. Scoped to rooms the
+// encounter (V4-BEG-2: the Wide Hall Cogling painted at 60,15 inside the floor row). Warn
+// here with the fix named (the editor also refuses the paint itself); saving is never
+// refused for it — `check.mjs`/share/merge refuse it in strict mode. Scoped to rooms the
 // editors author (new rooms and repainted shipped rooms): shipped rooms place their foes
 // on air by construction, and some shipped bosses straddle floor by design.
-export function checkFoeSpots(R, errors) {
+export function checkFoeSpots(R, errors, warnings = errors) {
   const ids = [...customRoomIds(), ...Object.keys(isObj(CUSTOM.overrides) ? CUSTOM.overrides : {}).filter(id => R[id] && !customRoomIds().includes(id))];
   for (const id of ids) {
     const g = R[id];
@@ -87,7 +88,7 @@ export function checkFoeSpots(R, errors) {
       if (!FOE_OF[ch] || AIR_FOES.has(ch)) continue;
       const solid = (x, y) => x >= 0 && y >= 0 && x < g.w && y < g.h && SOLID_TILE_SET.has(g.at(x, y));
       if (solid(c - 1, r) && solid(c + 1, r))
-        errors.push(`${id}: enemy '${ch}' at ${c},${r} is boxed in by solid rock on both sides (it can never move) — paint it on open air with the floor under it`);
+        warnings.push(`${id}: enemy '${ch}' at ${c},${r} is boxed in by solid rock on both sides (it can never move) — paint it on open air with the floor under it`);
     }
   }
 }
@@ -189,33 +190,45 @@ export function customDoors(R, errors) {
 }
 
 // Repainted shipped rooms. Call after the density pass and stampVessels, before validation.
-export function applyOverrides(R, table, errors) {
+export function applyOverrides(R, table, errors, warnings = errors) {
   if (!isObj(CUSTOM.overrides)) { errors.push('overrides: must be an object of repainted rooms'); return; }
   for (const [id, o] of Object.entries(CUSTOM.overrides)) {
     if (!isObj(o)) { errors.push(`${id}: not a repainted room`); continue; }
     if (!R[id] || customRoomIds().includes(id)) { errors.push(`${id}: an override needs a shipped room`); continue; }
     const g = R[id];
     if (!copyMap(id, g, o.map, errors)) continue;
-    for (const t of table[id] || []) for (let k = t.a; k <= t.b; k++) {
+    for (const t of table[id] || []) {
       const vert = t.side === 'L' || t.side === 'R';
-      const c = vert ? t.wall : k, r = vert ? k : t.wall;
-      g.set(c, r, t.shutter ? 'H' : '.');
-      const dc = t.side === 'L' ? 1 : t.side === 'R' ? -1 : 0, dr = t.side === 'T' ? 1 : t.side === 'B' ? -1 : 0;
-      const ic = c + dc, ir = r + dr;
-      // The override map was just copied over the main pass's carved grid, which wiped any
-      // tunnel an editor (deep) door had carved into this room. Carve it again here, exactly
-      // like the main pass (count ≤6, carve to air, bottom walking-surface lane exempted), so
-      // a door the editor promised (checkDoor allows ≤6) is the door the author builds —
-      // repainting a shipped room must not refuse every save over its border rock
-      // (V4-ROOMS-1). Shipped (non-deep) doors keep the plain behind-door rock check.
-      // The shared solid list (layout.js SOLID_TILE_SET): reinforced Y and shutter H behind
-      // a door block the player exactly like plain rock (RDA-4).
+      const rowsInfo = [];
+      for (let k = t.a; k <= t.b; k++) {
+        const c = vert ? t.wall : k, r = vert ? k : t.wall;
+        g.set(c, r, t.shutter ? 'H' : '.');
+        const dc = t.side === 'L' ? 1 : t.side === 'R' ? -1 : 0, dr = t.side === 'T' ? 1 : t.side === 'B' ? -1 : 0;
+        const ic = c + dc, ir = r + dr;
+        // The override map was just copied over the main pass's carved grid, which wiped any
+        // tunnel an editor (deep) door had carved into this room. Carve it again here, exactly
+        // like the main pass (count ≤6, carve to air, bottom walking-surface lane exempted), so
+        // a door the editor promised (checkDoor allows ≤6) is the door the author builds —
+        // repainting a shipped room must not refuse every save over its border rock
+        // (V4-ROOMS-1). Shipped (non-deep) doors keep the plain behind-door rock check.
+        // The shared solid list (layout.js SOLID_TILE_SET): reinforced Y and shutter H behind
+        // a door block the player exactly like plain rock (RDA-4).
+        if (t.deep) {
+          let depth = 0;
+          while (SOLID_TILE_SET.has(g.at(c + dc * (depth + 1), r + dr * (depth + 1)))) depth++;
+          rowsInfo.push({ k, depth, ic, ir });
+          for (let s = 1; s <= Math.min(depth, 6); s++) g.set(c + dc * s, r + dr * s, '.');
+        } else if (SOLID_TILE_SET.has(g.at(ic, ir))) errors.push(`${id}: rock behind door ${t.side}->${t.to} at ${ic},${ir}`);
+      }
+      // Depth over 6 on some rows only pockets those rows when another row tunnels
+      // through (a warning); when no row gets through, the door leads into rock with
+      // no passage — the room cannot be played through it (hard error).
       if (t.deep) {
-        let depth = 0;
-        while (SOLID_TILE_SET.has(g.at(c + dc * (depth + 1), r + dr * (depth + 1)))) depth++;
-        if (depth > 6 && !(vert && k === t.b)) errors.push(`${id}: rock behind door ${t.side}->${t.to} at ${ic},${ir} is ${depth} tiles thick; a door tunnels through at most 6`);
-        for (let s = 1; s <= Math.min(depth, 6); s++) g.set(c + dc * s, r + dr * s, '.');
-      } else if (SOLID_TILE_SET.has(g.at(ic, ir))) errors.push(`${id}: rock behind door ${t.side}->${t.to} at ${ic},${ir}`);
+        const cand = rowsInfo.filter(x => !(vert && x.k === t.b));
+        const through = (cand.length ? cand : rowsInfo).some(x => x.depth <= 6);
+        for (const x of rowsInfo) if (x.depth > 6 && !(vert && x.k === t.b))
+          (through ? warnings : errors).push(`${id}: rock behind door ${t.side}->${t.to} at ${x.ic},${x.ir} is ${x.depth} tiles thick; a door tunnels through at most 6`);
+      }
     }
   }
 }
@@ -238,7 +251,7 @@ const MAX_DRAWING_PX = 512;
 const framesTooBig = frames => Array.isArray(frames) && frames.length > 0
   && frames.every(f => Array.isArray(f) && f.length > 0 && typeof f[0] === 'string' && f[0].length > 0)
   && frames.some(f => f.length > MAX_DRAWING_PX || f[0].length > MAX_DRAWING_PX);
-export function checkArt(R, errors) {
+export function checkArt(R, errors, warnings = errors) {
   // Version 1 is the only custom-data file version this copy understands; anything else is
   // a named error here too, so a hand-edited version can never be stamped into the maps (D3-3).
   if (CUSTOM.version !== 1) errors.push(`version: this copy understands version 1 (got ${JSON.stringify(CUSTOM.version)})`);
@@ -251,13 +264,38 @@ export function checkArt(R, errors) {
   const reskins = section('reskins', CUSTOM.reskins);
   const foes = section('foes', CUSTOM.foes);
   const sprite = (where, name) => { if (!art[name]) errors.push(`${where}: no drawing called '${name}'`); };
-  // NOTE (wave 3): an unsealed boss gate is deliberately NOT refused here. This gate
-  // runs on every editor save, live check and server-start work reload, and refusing
-  // a design-quality rule there would strand work-in-progress in the draft and make
-  // editors open on shipped data for legacy work files that contain one. The seal
-  // rule lives where sharing happens instead: share validation on import/merge
-  // (editor/shared/share.js unsealedGateErrors), the export warning, the Room editor
-  // checklist, and the door audit in `npm run check` over every map.
+  // A boss gate (G) that does not seal is a fence a player can jump over or stand on.
+  // It is a warning here, never a refusal: this gate runs on every editor save, live
+  // check and server-start work reload, and refusing a design-quality rule there
+  // would strand work-in-progress in the draft and make editors open on shipped data
+  // for legacy work files that contain one. Sharing refuses it instead (share
+  // validation, the export gate, the merge tool and `npm run check`'s strict author
+  // step, which promotes warnings to errors). Flush rule as
+  // tools/works/door-audit.mjs; a run inside a longer perpendicular run is that run.
+  {
+    const SEAL = new Set(['#', '%', 'X', 'Y', 'A', 'H']);
+    for (const [id, g] of Object.entries(R)) {
+      // Direct callers in tests pass bare {w, h} stand-ins with no painted grid:
+      // there is no gate to judge there, and the rest of checkArt reads only w/h.
+      const rows = typeof g.lines === 'function' ? g.lines() : Array.isArray(g.map) ? g.map : [];
+      if (!rows.length) continue;
+      const H = rows.length, W = H ? rows[0].length : 0;
+      const at = (c, r) => (c < 0 || r < 0 || c >= W || r >= H ? '#' : rows[r][c]);
+      const unsealed = (c, r) => warnings.push(`${id}: a boss gate at ${c},${r} does not seal — paint rock directly past both ends of the gate so nobody can jump over it or stand on it`);
+      for (let c = 0; c < W; c++) for (let r = 0; r < H; r++) {
+        if (rows[r][c] !== 'G' || (r > 0 && rows[r - 1][c] === 'G')) continue;
+        let r1 = r; while (r1 + 1 < H && rows[r1 + 1][c] === 'G') r1++;
+        if (r1 === r && (at(c - 1, r) === 'G' || at(c + 1, r) === 'G')) continue;
+        if (!SEAL.has(at(c, r - 1)) || !SEAL.has(at(c, r1 + 1))) unsealed(c, r);
+      }
+      for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+        if (rows[r][c] !== 'G' || (c > 0 && rows[r][c - 1] === 'G')) continue;
+        let c1 = c; while (c1 + 1 < W && rows[r][c1 + 1] === 'G') c1++;
+        if (c1 === c && (at(c, r - 1) === 'G' || at(c, r + 1) === 'G')) continue;
+        if (!SEAL.has(at(c - 1, r)) || !SEAL.has(at(c1 + 1, r))) unsealed(c, r);
+      }
+    }
+  }
   // Animation tags and frame times (editor/art/, js/works/custom/art-anim.js).
   for (const [name, s] of Object.entries(art)) {
     if (!DRAWING_NAME_RE.test(name)) errors.push(`drawing ${name}: name must be lower-case letters, digits and _ (starting with a letter, at most 32 characters)`);
@@ -288,10 +326,10 @@ export function checkArt(R, errors) {
     // A borrowed back wall (likeWall, BGL-5 wave 4) names another room by reference: it must
     // be a room id that exists, or the game would silently draw this room's own bare wall.
     if (s.likeWall != null) {
-      if (typeof s.likeWall !== 'string' || !s.likeWall) errors.push(`scenery ${id}: likeWall must be a room id like 'A2'`);
-      else if (!R[s.likeWall]) errors.push(`scenery ${id}: likeWall '${s.likeWall}' is not a room`);
+      if (typeof s.likeWall !== 'string' || !s.likeWall) warnings.push(`scenery ${id}: likeWall must be a room id like 'A2'`);
+      else if (!R[s.likeWall]) warnings.push(`scenery ${id}: likeWall '${s.likeWall}' is not a room`);
     }
-    if (s.likeWallFit != null && !FIT_MODES.includes(s.likeWallFit)) errors.push(`scenery ${id}: likeWallFit must be once, stretch, cover or tile`);
+    if (s.likeWallFit != null && !FIT_MODES.includes(s.likeWallFit)) warnings.push(`scenery ${id}: likeWallFit must be once, stretch, cover or tile`);
     // A non-list items/tiles section used to read as empty here while the preview gate
     // refused it, so art layers vanished at save with no error (E6-7).
     if (s.items !== undefined && !Array.isArray(s.items)) errors.push(`scenery ${id}: items must be a list of pictures`);
@@ -312,11 +350,11 @@ export function checkArt(R, errors) {
       // Repeat spacing has one floor everywhere (BGL-7: 0 = only once, otherwise 1..4096 px);
       // below 1 the editor and the game stamped at different spacings and tiny values flooded
       // the frame. The fit mode is an enum for the same reason (BGL-2).
-      if (it.fit != null && !FIT_MODES.includes(it.fit)) errors.push(`${where}: fit must be once, stretch, cover or tile`);
+      if (it.fit != null && !FIT_MODES.includes(it.fit)) warnings.push(`${where}: fit must be once, stretch, cover or tile`);
       for (const k of ['repeat', 'repeatY']) {
         const v = it[k];
         if (v != null && Number.isFinite(v) && (v < 0 || (v > 0 && v < 1) || v > REPEAT_MAX))
-          errors.push(`${where}: ${k} must be 0 (only once) or between 1 and ${REPEAT_MAX}`);
+          warnings.push(`${where}: ${k} must be 0 (only once) or between 1 and ${REPEAT_MAX}`);
       }
       // A picture that lies entirely outside the room can never be seen or found again in the
       // editor (BGL-8): judged by its copies (roomRects), so overhang, repeats and room-fitting
@@ -326,7 +364,7 @@ export function checkArt(R, errors) {
         if (typeof it.effect === 'string' && Object.hasOwn(EFFECTS, it.effect)) { iw = EFFECTS[it.effect].w; ih = EFFECTS[it.effect].h; }
         else if (typeof it.art === 'string' && art[it.art] && !framesBad(art[it.art].frames)) { iw = art[it.art].frames[0][0].length; ih = art[it.art].frames[0].length; }
         if (iw && ih && itemOutsideRoom(it, iw, ih, R[id].w * TILE, R[id].h * TILE))
-          errors.push(`${where}: the picture at ${it.x},${it.y} is outside the room — bring it inside or remove it`);
+          warnings.push(`${where}: the picture at ${it.x},${it.y} is outside the room — bring it inside or remove it`);
       }
     });
     // All three look flags are booleans at both gates (E7-7: the preview gate already refused
@@ -361,14 +399,14 @@ export function checkArt(R, errors) {
     if (f.size != null && !(Number.isInteger(f.size) && f.size >= 1 && f.size <= 4)) errors.push(`enemy ${f.glyph}: size must be 1 to 4`);
     // Health by tier (ENT-1): the same cap the editors offer and the game plays.
     const cap = foeHpCap(f);
-    if (f.hp != null && !(Number.isFinite(f.hp) && f.hp >= 1 && f.hp <= cap)) errors.push(`enemy ${f.glyph}: health must be 1 to ${cap}${cap === 99 ? ' for an enemy (a mini-boss or boss can have 1 to 999)' : ''}`);
-    if (f.tier != null && !['enemy', 'mini', 'boss'].includes(f.tier)) errors.push(`enemy ${f.glyph}: kind must be enemy, mini or boss`);
-    if (f.reward != null && f.reward !== 'vessel') errors.push(`enemy ${f.glyph}: reward must be a heart piece (vessel)`);
+    if (f.hp != null && !(Number.isFinite(f.hp) && f.hp >= 1 && f.hp <= cap)) (cap === 999 ? errors : warnings).push(`enemy ${f.glyph}: health must be 1 to ${cap}${cap === 99 ? ' for an enemy (a mini-boss or boss can have 1 to 999)' : ''}`);
+    if (f.tier != null && !['enemy', 'mini', 'boss'].includes(f.tier)) warnings.push(`enemy ${f.glyph}: kind must be enemy, mini or boss`);
+    if (f.reward != null && f.reward !== 'vessel') warnings.push(`enemy ${f.glyph}: reward must be a heart piece (vessel)`);
     // A vessel reward on a non-mini is dormant data (V1-entities-2): kept, unused until mini.
-    if (f.hpDormant != null && !(Number.isInteger(f.hpDormant) && f.hpDormant >= 1 && f.hpDormant <= 999)) errors.push(`enemy ${f.glyph}: dormant health must be 1 to 999`);
+    if (f.hpDormant != null && !(Number.isInteger(f.hpDormant) && f.hpDormant >= 1 && f.hpDormant <= 999)) warnings.push(`enemy ${f.glyph}: dormant health must be 1 to 999`);
     if (f.speed != null && !(Number.isFinite(f.speed) && f.speed >= 0.5 && f.speed <= 2)) errors.push(`enemy ${f.glyph}: speed must be 0.5 to 2`);
     if (f.damage != null && !(Number.isInteger(f.damage) && f.damage >= 1 && f.damage <= 3)) errors.push(`enemy ${f.glyph}: damage must be 1 to 3`);
-    if (f.fight != null) checkFight(f, errors);
+    if (f.fight != null) checkFight(f, errors, warnings);
   }
   // A new room's own music and ambience (the editor's Sound section): known game tracks and
   // room sounds only, so a typo can never reach the game as a silent or wrong room.
@@ -378,12 +416,12 @@ export function checkArt(R, errors) {
     if (def && def.boss != null && !GAME_BOSSES.includes(def.boss)) errors.push(`${id}: unknown boss '${def.boss}'`);
     if (def && def.traps != null) errors.push(...trapErrors(id, def.traps, R[id]));
     if (def && def.entries != null) errors.push(...entryErrors(id, def, R));
-    if (def && def.foeParams != null) errors.push(...foeParamErrors(id, def, R[id]));
+    if (def && def.foeParams != null) warnings.push(...foeParamErrors(id, def, R[id]));
     if (def) errors.push(...paramErrors(id, def), ...travelErrors(id, def, R));
   }
   for (const [id, def] of Object.entries(isObj(CUSTOM.overrides) ? CUSTOM.overrides : {})) {
     if (def) errors.push(...paramErrors(id, def), ...travelErrors(id, def, R));
-    if (def && def.foeParams != null) errors.push(...foeParamErrors(id, def, R[id]));
+    if (def && def.foeParams != null) warnings.push(...foeParamErrors(id, def, R[id]));
   }
 }
 
@@ -472,41 +510,41 @@ export function trapErrors(id, traps, rect) {
 // (1, then falling), each with 1-12 moves from the catalogue in js/works/bosses/moves.js, with
 // sane counts and pauses. A plan on an enemy/mini-boss is dormant (ENT-2): kept in the data,
 // unused by the game until the kind is boss again — its shape is still checked here.
-export function checkFight(f, errors) {
+export function checkFight(f, errors, warnings = errors) {
   const where = `enemy ${f.glyph}: boss fight`;
   const fight = f.fight;
   if (!fight || typeof fight !== 'object' || Array.isArray(fight) || !Array.isArray(fight.phases)) {
-    errors.push(`${where}: needs phases, a list of 1 to ${BOSS_FIGHT_LIMITS.maxPhases}`); return;
+    warnings.push(`${where}: needs phases, a list of 1 to ${BOSS_FIGHT_LIMITS.maxPhases}`); return;
   }
   if (fight.phases.length < 1 || fight.phases.length > BOSS_FIGHT_LIMITS.maxPhases) {
-    errors.push(`${where}: phase count must be 1 to ${BOSS_FIGHT_LIMITS.maxPhases}`); return;
+    warnings.push(`${where}: phase count must be 1 to ${BOSS_FIGHT_LIMITS.maxPhases}`); return;
   }
   let prev = Infinity;
   fight.phases.forEach((p, i) => {
     const at = `${where}, phase ${i + 1}`;
-    if (!p || typeof p !== 'object' || Array.isArray(p)) { errors.push(`${at}: not a phase`); return; }
-    if (!Number.isFinite(p.from)) errors.push(`${at}: needs a start health fraction (from)`);
+    if (!p || typeof p !== 'object' || Array.isArray(p)) { warnings.push(`${at}: not a phase`); return; }
+    if (!Number.isFinite(p.from)) warnings.push(`${at}: needs a start health fraction (from)`);
     else {
-      if (i === 0 && p.from !== 1) errors.push(`${at}: the first phase starts at full health (from 1)`);
-      if (i > 0 && !(p.from >= BOSS_FIGHT_LIMITS.minFrom && p.from <= BOSS_FIGHT_LIMITS.maxFrom)) errors.push(`${at}: start health must be ${BOSS_FIGHT_LIMITS.minFrom} to ${BOSS_FIGHT_LIMITS.maxFrom}`);
-      if (!(p.from < prev)) errors.push(`${at}: phases must start at lower health each time`);
+      if (i === 0 && p.from !== 1) warnings.push(`${at}: the first phase starts at full health (from 1)`);
+      if (i > 0 && !(p.from >= BOSS_FIGHT_LIMITS.minFrom && p.from <= BOSS_FIGHT_LIMITS.maxFrom)) warnings.push(`${at}: start health must be ${BOSS_FIGHT_LIMITS.minFrom} to ${BOSS_FIGHT_LIMITS.maxFrom}`);
+      if (!(p.from < prev)) warnings.push(`${at}: phases must start at lower health each time`);
       prev = p.from;
     }
-    if (!Array.isArray(p.moves) || !p.moves.length) { errors.push(`${at}: needs moves`); return; }
-    if (p.moves.length > BOSS_FIGHT_LIMITS.maxMoves) errors.push(`${at}: at most ${BOSS_FIGHT_LIMITS.maxMoves} moves per phase`);
+    if (!Array.isArray(p.moves) || !p.moves.length) { warnings.push(`${at}: needs moves`); return; }
+    if (p.moves.length > BOSS_FIGHT_LIMITS.maxMoves) warnings.push(`${at}: at most ${BOSS_FIGHT_LIMITS.maxMoves} moves per phase`);
     p.moves.forEach((mv, j) => {
       const mat = `${at}, move ${j + 1}`;
-      if (!mv || typeof mv !== 'object' || Array.isArray(mv)) { errors.push(`${mat}: not a move`); return; }
+      if (!mv || typeof mv !== 'object' || Array.isArray(mv)) { warnings.push(`${mat}: not a move`); return; }
       const spec = BOSS_MOVES[mv.move];
-      if (!spec) { errors.push(`${mat}: unknown move '${mv.move}'`); return; }
+      if (!spec) { warnings.push(`${mat}: unknown move '${mv.move}'`); return; }
       if (spec.nLabel) {
         if (mv.n != null) {
           const okN = spec.integer ? Number.isInteger(mv.n) : Number.isFinite(mv.n);
-          if (!okN || mv.n < spec.min || mv.n > spec.max) errors.push(`${mat}: ${spec.nLabel.toLowerCase()} must be ${spec.min} to ${spec.max}`);
+          if (!okN || mv.n < spec.min || mv.n > spec.max) warnings.push(`${mat}: ${spec.nLabel.toLowerCase()} must be ${spec.min} to ${spec.max}`);
         }
-      } else if (mv.n != null) errors.push(`${mat}: '${spec.label}' takes no count`);
+      } else if (mv.n != null) warnings.push(`${mat}: '${spec.label}' takes no count`);
       if (mv.wait != null && !(Number.isFinite(mv.wait) && mv.wait >= 0 && mv.wait <= BOSS_FIGHT_LIMITS.maxPause)) {
-        errors.push(`${mat}: pause after must be 0 to ${BOSS_FIGHT_LIMITS.maxPause} seconds`);
+        warnings.push(`${mat}: pause after must be 0 to ${BOSS_FIGHT_LIMITS.maxPause} seconds`);
       }
     });
   });

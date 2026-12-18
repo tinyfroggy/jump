@@ -21,6 +21,7 @@ import { validateShareData } from '../../editor/shared/share.js';
 import { unknownRoomFields } from '../../editor/shared/room-refs.js';
 import { bossGatesSealed, levelChecklist, hasPocket } from '../../editor/rooms/level-checklist.js';
 import { auditRoom } from '../../tools/works/door-audit.mjs';
+import { startServe } from '../support/serve-kit.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const EMPTY = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
@@ -284,6 +285,10 @@ test('share-ready wave 3: an unsealed gate saves freely (work in progress) but s
   try {
     const built = s.exec(['tools/works/author-works.mjs']);
     assert.ok(built.ok, `author builds (saves) a work-in-progress unsealed gate:\n${built.out}`);
+    assert.match(built.out, /warning: .*does not seal/, 'the build warns in plain words while succeeding');
+    const strict = s.exec(['tools/works/author-works.mjs', '--check', '--strict']);
+    assert.equal(strict.ok, false, 'strict mode (check/share/merge) refuses the same gate');
+    assert.match(strict.out, /does not seal/, 'strict refusal names the fix');
   } finally { s.done(); }
   const errs = validateShareData(bad, { shippedRooms: shippedIds(), knownRooms: [...shippedIds(), roomId] });
   assert.ok(errs.some(e => e.includes(`Room ${roomId}: a boss gate at 5,14 does not seal`)), `share validation refuses it plainly: ${errs.join(' | ')}`);
@@ -299,4 +304,83 @@ test('share-ready wave 3: an unsealed gate saves freely (work in progress) but s
     assert.match(`${r.stdout}${r.stderr}`, /does not seal/, 'the merge refusal names the gate');
     assert.equal(readFileSync(join(ROOT, 'js/works/custom-data.js'), 'utf8'), before, 'nothing was written');
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// LEAD-2 legacy compatibility: a work file that loaded at origin/main (8011e21) —
+// before the campaign added its quality rules — still loads at server start with
+// every entry intact; the quality problems print as warnings, never "does not fit".
+test('share-ready LEAD-2: legacy work with every quality issue boots intact with warnings', async () => {
+  const dataText = readFileSync(join(ROOT, 'js/works/custom-data.js'), 'utf8');
+  const legacy = JSON.parse(dataText.slice(dataText.indexOf('{', dataText.indexOf('export default')), dataText.lastIndexOf('}') + 1));
+  // Two adjacent free cells for the legacy rooms (never shipped, never held).
+  const cells = Object.values(RECTS).flat();
+  const overlaps = ([x, y, w, h]) => cells.some(([a, b, aw, bh]) => x < a + aw && a < x + w && y < b + bh && b < y + h);
+  let pair = null;
+  for (let y = 30; y < 60 && !pair; y++) for (let x = 30; x < 70; x++) {
+    if (!overlaps([x, y, 1, 1]) && !overlaps([x + 1, y, 1, 1])) { pair = [[x, y], [x + 1, y]]; break; }
+  }
+  assert.ok(pair, 'two adjacent free cells for the legacy rooms');
+  const [gateId, boxId] = freshIds(2);
+  const rockFill = [];
+  for (let r = 12; r <= 13; r++) for (let c = 1; c <= 9; c++) rockFill.push({ c, r, ch: '#' });
+  legacy.rooms = {
+    [gateId]: {
+      name: 'Gate Room', rects: [pair[0].concat(1, 1)],
+      map: roomMap(CW, CH, [{ c: 5, r: 14, ch: 'G' }]), params: {},
+    },
+    [boxId]: {
+      name: 'Box Room', rects: [pair[1].concat(1, 1)],
+      // The boxed foe sits clear of the door tunnel (which carves the floor row's
+      // first tiles inward from the wall).
+      map: roomMap(CW, CH, [{ c: 15, r: 15, ch: '2' }, ...rockFill]),
+      params: {}, foeParams: { 2: [{ hp: 9 }, { hp: 9 }] },
+    },
+  };
+  legacy.doors = [[boxId, gateId, {}]];
+  legacy.foes = {
+    ...(legacy.foes || {}),
+    2: { name: 'Big', base: 'crawler', hp: 500, sprite: 'bell_flayed' },
+    3: {
+      name: 'Bad Boss', base: 'charger', hp: 20, sprite: 'bell_flayed', boss: true,
+      fight: { phases: [{ from: 0.5, moves: [{ move: 'bogus' }] }] },
+    },
+  };
+  legacy.scenery = {
+    [boxId]: {
+      likeWall: 'Z9',
+      items: [
+        { art: 'bell_flayed', layer: 'back', x: 10, y: 10, fit: 'wallpaper', repeat: 0.5 },
+        { art: 'bell_flayed', layer: 'back', x: 99999, y: 10 },
+      ],
+      tiles: {},
+    },
+  };
+
+  const dir = mkdtempSync(join(tmpdir(), 'jump-legacy-boot-'));
+  const work = mkdtempSync(join(tmpdir(), 'jump-legacy-work-'));
+  let srv = null;
+  try {
+    for (const d of ['js', 'editor', 'tools']) cpSync(join(ROOT, d), join(dir, d), { recursive: true });
+    cpSync(join(ROOT, 'index.html'), join(dir, 'index.html'));
+    writeFileSync(join(work, 'my-work.json'), JSON.stringify(legacy));
+    const started = await startServe({ cwd: dir, env: { JUMP_WORK: work } });
+    srv = started.srv;
+    assert.ok(started.up, `server starts${started.log && started.log() ? `: ${started.log().slice(0, 300)}` : ''}`);
+    const bootLog = started.log({ lines: 500 }) || '';
+    assert.match(bootLog, /Your editor work is back in/, 'legacy work loads at boot');
+    assert.doesNotMatch(bootLog, /does not fit/, 'no does-not-fit rejection for quality issues');
+    for (const want of [/does not seal/, /boxed in by solid rock/, /health must be 1 to 99/, /tiles thick/, /likeWall 'Z9'/, /fit must be/, /outside the room/, /boss fight/, /foeParams/]) {
+      assert.match(bootLog, want, `boot prints the warning: ${want}`);
+    }
+    const servedData = await (await fetch(`http://127.0.0.1:${started.port}/js/works/custom-data.js`)).text();
+    assert.ok(servedData.includes('Gate Room') && servedData.includes('Box Room'), 'both legacy rooms survive boot');
+    assert.ok(/"hp":\s*500/.test(servedData), 'the over-cap enemy is kept as authored');
+    assert.ok(servedData.includes('Z9'), 'the unknown borrowed wall is kept as authored');
+    const servedMaps = await (await fetch(`http://127.0.0.1:${started.port}/js/works/room-maps.js`)).text();
+    assert.ok(servedMaps.includes(gateId) && servedMaps.includes(boxId), 'both legacy rooms are built into the served maps');
+  } finally {
+    if (srv) srv.kill();
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(work, { recursive: true, force: true });
+  }
 });

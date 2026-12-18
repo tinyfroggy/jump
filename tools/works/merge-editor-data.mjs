@@ -149,7 +149,9 @@ const validateInCopy = text => {
     cpSync(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
     cpSync(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
     writeFileSync(join(dir, 'js/works/custom-data.js'), text);
-    execFileSync(process.execPath, [join(dir, 'tools/works/author-works.mjs')], { cwd: dir, stdio: ['ignore', 'ignore', 'pipe'] });
+    // --strict: quality warnings (unsealed gates, boxed foes, over-cap health…) are
+    // refusals on this sharing path, with the plain messages on stderr (LEAD-2).
+    execFileSync(process.execPath, [join(dir, 'tools/works/author-works.mjs'), '--strict'], { cwd: dir, stdio: ['ignore', 'ignore', 'pipe'] });
     return readFileSync(join(dir, 'js/works/room-maps.js'), 'utf8');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 };

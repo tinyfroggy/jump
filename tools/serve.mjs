@@ -236,7 +236,14 @@ async function authorInCopy(text, check) {
   await writeFile(join(dir, 'js/works/custom-data.js'), text);
   const r = await new Promise(done => {
     const c = execFile(process.execPath, ['tools/works/author-works.mjs', ...(check ? ['--check'] : [])],
-      { cwd: dir, timeout: 60000 }, (err, stdout, stderr) => { authorChildren.delete(c); done({ ok: !err, out: String(stdout), errors: cleanLines(stderr) }); });
+      { cwd: dir, timeout: 60000 }, (err, stdout, stderr) => {
+        authorChildren.delete(c);
+        // Quality warnings ride stdout as `warning: …` lines (LEAD-2): the build
+        // succeeded, and the editors/save response show them — never a refusal.
+        const outLines = String(stdout).split('\n');
+        const warnings = outLines.filter(l => l.startsWith('warning: ')).map(l => l.slice('warning: '.length));
+        done({ ok: !err, out: outLines.filter(l => !l.startsWith('warning: ')).join('\n'), errors: cleanLines(stderr), warnings });
+      });
     authorChildren.add(c);
   });
   let maps = null;
@@ -539,6 +546,7 @@ async function repairPairIfNeeded() {
     console.error(`Your room maps did not match your editor data and could not be rebuilt (${(r.errors || []).join('\n') || 'the map author produced no room maps'}). Saving in an editor will show the problem; nothing else was changed.`);
     return;
   }
+  for (const w of r.warnings || []) console.error(w);
   try {
     if (!dg) await putFileAtomic(CUSTOM_FILE, stampPair(dataText, gen));
     await putFileAtomic(MAPS_FILE, stampPair(r.maps, gen));
@@ -759,6 +767,7 @@ async function loadWork() {
     // Refresh the outside copy from the recomposed data (records the tombstoned deletions
     // by absence and clears the sidecar). Still locked? The sidecar stays for next time.
     if (tombstoneCount(tomb)) await keepWork(merged).catch(e => console.error(`Your editor work is back in, but the copy kept outside the game could not be refreshed yet (${publicError(e)}).`));
+    for (const w of r.warnings || []) console.error(w);
     return console.log(`Your editor work is back in (from ${WORK_FILE}).`);
   }
   // It does not fit this version (a room now overlaps, say): keep it safe and start from this copy's data.

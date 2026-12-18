@@ -607,7 +607,7 @@ export function validateShareData(data, { shippedRooms, knownRooms, knownSprites
     else if (v === '') errors.push(`Redrawn game art “${k}” is broken: it needs the name of a drawing.`);
     else if (!drawingThere(v)) errors.push(`Redrawn game art “${k}” is broken: no drawing called '${v}'.`);
   }
-  errors.push(...unsealedGateErrors(data));
+  errors.push(...qualityWarnings(data));
   return errors;
 }
 
@@ -643,6 +643,39 @@ export function unsealedGateErrors(data) {
   if (isObj(data.rooms)) for (const [id, room] of Object.entries(data.rooms)) if (isObj(room)) judge(id, room.map);
   if (isObj(data.overrides)) for (const [id, room] of Object.entries(data.overrides)) if (isObj(room)) judge(id, room.map);
   return errors;
+}
+
+// A grounded foe painted into solid rock (both neighbours solid) can never move —
+// the same grid-local quality rule the author warns about (checkFoeSpots). Grounded
+// shipped glyphs are FOE_OF minus AIR_FOES in js/works/foes/roles.js (pinned by a
+// test there); a file's own foes are grounded unless their def says air.
+const GROUNDED_SHIPPED = new Set(['c', 'p', 'q', 'w', 'b', 'd', 'y', 'x', 'R', 'B']);
+export function foeSpotErrors(data) {
+  const errors = [];
+  if (!isObj(data)) return errors;
+  const SOLID = new Set(['#', '%', 'X', 'Y', 'A', 'H', 'G']);
+  const judge = (id, rows) => {
+    if (!Array.isArray(rows) || !rows.length || rows.some(r => typeof r !== 'string')) return;
+    const H = rows.length, W = rows[0].length;
+    const solid = (c, r) => c >= 0 && r >= 0 && c < W && r < H && SOLID.has(rows[r][c]);
+    for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+      const ch = rows[r][c];
+      const grounded = GROUNDED_SHIPPED.has(ch) || (isObj(data.foes) && isObj(data.foes[ch]) && data.foes[ch].air !== true);
+      if (!grounded) continue;
+      if (solid(c - 1, r) && solid(c + 1, r))
+        errors.push(`Room ${id}: enemy '${ch}' at ${c},${r} is boxed in by solid rock on both sides (it can never move) — paint it on open air with the floor under it.`);
+    }
+  };
+  if (isObj(data.rooms)) for (const [id, room] of Object.entries(data.rooms)) if (isObj(room)) judge(id, room.map);
+  if (isObj(data.overrides)) for (const [id, room] of Object.entries(data.overrides)) if (isObj(room)) judge(id, room.map);
+  return errors;
+}
+
+// Every quality rule share validation refuses on import/export (LEAD-2): unsealed
+// boss gates and boxed-in foes. The author gate warns about the same content while
+// building; sharing is where it is refused in plain words.
+export function qualityWarnings(data) {
+  return [...unsealedGateErrors(data), ...foeSpotErrors(data)];
 }
 
 // The Room editor's Replace takes only rooms/overrides/doors/scenery from a file (E7-6):

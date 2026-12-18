@@ -175,10 +175,18 @@ export function createLiveChecks(opts = {}) {
   // (nothing was learned), anything else replaces them.
   function applyParsed(result, fp) {
     if (result && !result.ok && isServerProblem(result.errors)) { status = 'offline'; renderAll(); return false; }
-    problems = parseProblems(result && result.errors);
+    // Quality warnings (unsealed gates, boxed foes…) ride along beside errors: they
+    // never refuse the save, but they show here like problems so they are not missed.
+    const warns = parseProblems(result && result.warnings).map(p => ({ ...p, warning: true }));
     if (!result || !result.ok) {
-      if (!problems.length) problems = parseProblems(['The check failed for an unknown reason.']);
-    } else problems = [];
+      problems = parseProblems(result && result.errors);
+      if (!problems.length && !warns.length) problems = parseProblems(['The check failed for an unknown reason.']);
+      problems = [...problems, ...warns];
+    } else {
+      // A passing check's stderr is only runtime noise (node module-type notices):
+      // the warnings are the problems, never the noise.
+      problems = warns;
+    }
     lastFp = fp;
     status = settledStatus();
     renderAll();

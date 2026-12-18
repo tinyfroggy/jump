@@ -534,11 +534,16 @@ test('wave5: author refuses a grounded foe boxed into solid rock (painted into a
   // The beginner painted the Cogling (crawler glyph 'c') INTO the top floor row: the glyph
   // replaces one rock tile, its neighbours stay rock, and the foe spawns in a 1-tile pocket
   // it can never leave (worksSim probe: 60 s, movement 800->804px in a 60-tile room).
+  // LEAD-2: a plain save/live check warns and succeeds (never refuse work-in-progress);
+  // the strict author (check/share/merge) refuses it in plain words.
   const trapped = sandbox({ ...EMPTY, rooms: { A9: { name: 'Hall', rects: [[1, 11, 1, 1]], map: blank(1, 1, [{ c: 10, r: 15, ch: 'c' }]), params: {} } }, doors: [] });
   try {
     const r = trapped.author('--check');
-    assert.equal(r.ok, false, 'a foe boxed in by rock must be refused');
-    assert.match(r.out, /A9: enemy 'c' at 10,15 is boxed in/);
+    assert.ok(r.ok, `a boxed foe saves with a warning, never a refusal:\n${r.out}`);
+    assert.match(r.out, /warning: A9: enemy 'c' at 10,15 is boxed in/);
+    const strict = trapped.author('--check', '--strict');
+    assert.equal(strict.ok, false, 'strict mode refuses a foe boxed in by rock');
+    assert.match(strict.out, /A9: enemy 'c' at 10,15 is boxed in/);
   } finally { trapped.done(); }
   // Control: the same crawler painted on the air tile above the floor stands and patrols.
   const fine = sandbox({ ...EMPTY, rooms: { A9: { name: 'Hall', rects: [[1, 11, 1, 1]], map: blank(1, 1, [{ c: 10, r: 14, ch: 'c' }]), params: {} } }, doors: [] });
