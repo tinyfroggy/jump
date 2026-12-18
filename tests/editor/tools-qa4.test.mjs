@@ -223,6 +223,7 @@ test('tools QA4: check validates TMPDIR first and bounds a black-holed origin fe
     writeFileSync(join(repo, 'tools/works/room-ids.mjs'), 'process.exit(0);\n');
     writeFileSync(join(repo, 'tools/works/door-audit.mjs'), '');
     writeFileSync(join(repo, 'tools/works/foes-plan.mjs'), 'process.exit(0);\n');
+    writeFileSync(join(repo, 'tools/works/author-works.mjs'), 'process.exit(0);\n');
     writeFileSync(join(repo, 'tests/tiny.test.mjs'), 'import {test} from "node:test"; import assert from "node:assert"; test("tiny",()=>assert.equal(1,1));\n');
     const git = (...a) => spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
     git('init', '-q', '-b', 'work'); git('config', 'user.email', 'qa4@example.invalid'); git('config', 'user.name', 'QA4');
