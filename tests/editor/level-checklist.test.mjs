@@ -186,6 +186,45 @@ test('V7BEGIN-1: every shipped side door has a landing (the rule never warns on 
   assert.ok(sideDoors > 20, `the guard covers the shipped side doors (${sideDoors})`);
 });
 
+// V7-BEG-1b: the thin-slab residual of V7BEGIN-1. A rock slab 1-3 tiles wide standing at
+// the opening's bottom rows embeds the hero placed just inside (feet row 16): the physics
+// push-out throws him sideways off the slab and he falls past the opening, so doors.test
+// refuses the crossing — the one-tile feet-row rule called these landings. doorLanding now
+// models the hero's real 8x14 box, the push-out and the held walk, so editor and check agree.
+test('V7-BEG-1b: thin rock slabs at the opening warn like the crossing check refuses them', () => {
+  const door = { side: 'L', wall: 0, a: 12, b: 15, deep: true, to: 'A10' };
+  const shaftWith = paint => {
+    const g = Array.from({ length: 68 }, (_, r) =>
+      Array.from({ length: 30 }, (_, c) => (r === 0 || c === 0 || c === 29 || r >= 66 ? '#' : '.')));
+    paint(g);
+    return g.map(r => r.join(''));
+  };
+  const slab = (cols, top) => shaftWith(g => { for (let r = top; r < 66; r++) for (const c of cols) g[r][c] = '#'; });
+  const stepOf = map => levelChecklist({ map, doors: 1, doorways: [door], room: 'B9' }).find(s => s.id === 'door');
+  // Slabs the real crossing refuses (hero thrown sideways off the ledge): all warn.
+  for (const [name, map] of [
+    ['one-wide slab from row 15', slab([1], 15)],
+    ['one-wide slab from row 14', slab([1], 14)],
+    ['two-wide slab from row 14', slab([1, 2], 14)],
+    ['three-wide slab from row 13', slab([1, 2, 3], 13)],
+  ]) {
+    const s = stepOf(map);
+    assert.equal(s.done, false, `${name}: not linked`);
+    assert.equal(s.warn, true, `${name}: warns`);
+    assert.match(s.hint, /opens over a drop/, `${name}: names the drop`);
+  }
+  // The neighbouring shapes the crossing allows still tick.
+  assert.equal(stepOf(slab([1, 2], 15)).done, true, 'two-wide slab from row 15: pushed into the doorway, crosses');
+  assert.equal(stepOf(slab([1, 2, 3], 15)).done, true, 'three-wide slab from row 15 crosses');
+  const fullFloor = shaftWith(g => { for (let r = 13; r < 66; r++) for (let c = 1; c < 29; c++) g[r][c] = '#'; });
+  assert.equal(stepOf(fullFloor).done, true, 'a full floor raised to row 13 crosses (pushed up out of it)');
+  // One rock tile at the feet-up row with the floor starting a tile in: thrown right, falls.
+  const sideFloor = shaftWith(g => { g[15][1] = '#'; for (let c = 2; c < 29; c++) g[16][c] = '#'; });
+  const sf = stepOf(sideFloor);
+  assert.equal(sf.done, false, 'single tile with floor starting one tile in: thrown right and falls');
+  assert.match(sf.hint, /opens over a drop/);
+});
+
 test('V7-rooms-3: the Room editor passes each doorway’s neighbour and its own id to the checklist', async () => {
   const { readFile } = await import('node:fs/promises');
   const src = await readFile(new URL('../../editor/rooms/rooms.js', import.meta.url), 'utf8');

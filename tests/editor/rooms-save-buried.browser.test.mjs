@@ -59,6 +59,23 @@ function tallSeededWork() {
   };
 }
 
+// V7-BEG-1b's slab shape: the same tall pair, but the west room has a one-tile-wide rock
+// slab standing just inside its top door (column 28, rows 15-65). The placed hero embeds
+// in that tile and the physics push-out throws him away from the door; he falls past the
+// opening. A one-tile feet-row check calls this a landing — the box model must not.
+function tallSlabWork() {
+  const blankTall = slab => Array.from({ length: 68 }, (_, r) =>
+    Array.from({ length: 30 }, (_, c) => (r === 0 || c === 0 || c === 29 || r >= 66 || (slab && c === 28 && r >= 15) ? '#' : '.')).join(''));
+  return {
+    version: 1,
+    rooms: {
+      A9: { name: 'Deep Shaft', rects: [[40, 40, 1, 4]], map: blankTall(true), params: {} },
+      A10: { name: 'East Shaft', rects: [[41, 40, 1, 4]], map: blankTall(false), params: {} },
+    },
+    overrides: {}, doors: [['A9', 'A10', { cell: 0, off: 12, size: 4, deep: true }]], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {},
+  };
+}
+
 async function openSeededRoom(t, floorTop) {
   const { chromium } = await import(pw.startsWith('/') ? join(pw, 'index.mjs') : pw);
   const dir = gameSandbox('jump-save-buried-');
@@ -254,5 +271,41 @@ test('V7BEGIN-1: a tall room door over a drop warns to add a ledge; painting the
   }, null, { timeout: 60000 });
   s = await doorStep();
   assert.doesNotMatch(s.cls, /warn/, 'the warning clears when the ledge is painted');
+  assert.deepEqual(pageErrors, [], 'no page errors');
+});
+
+// V7-BEG-1b: a one-tile-wide rock slab standing just inside the door (its top tile is the
+// opening's bottom row) embeds the hero placed there; the physics push-out throws him
+// away from the door and he falls past the opening (doors.test refuses the crossing).
+// The feet tile below the slab is rock, so a one-tile check called this a landing.
+// Clearing the slab's top tile lets the hero walk through: the tick comes back.
+test('V7-BEG-1b: a thin slab inside the door warns like the crossing check; clearing its top tile ticks it', { skip }, async t => {
+  const { page, pageErrors } = await openSeededRoom(t, tallSlabWork());
+  const doorStep = () => page.evaluate(() => {
+    const steps = [...document.querySelectorAll('#levelGuide .lg-step')];
+    const el = steps.find(s => /Link it with a door/.test(s.textContent || ''));
+    return el ? { text: el.textContent || '', cls: el.className || '', title: el.title || '' } : null;
+  });
+  await page.waitForFunction(() => {
+    const steps = [...document.querySelectorAll('#levelGuide .lg-step')];
+    return steps.some(s => /Link it with a door/.test(s.textContent || ''));
+  }, null, { timeout: 60000 });
+  await page.waitForTimeout(800);
+  let s = await doorStep();
+  assert.match(s.cls, /warn/, 'the door step warns instead of ticking');
+  assert.doesNotMatch(s.text, /✓/, 'a slabbed door is not ticked as linked');
+  assert.match(s.text, /opens over a drop/);
+  assert.match(s.text, /right edge of A9, rows 12–15 \(door to A10\)/);
+
+  // Clear the slab's top tile (28,15) — drag into the door frame's inner column from inside.
+  await brush(page, '.');
+  await paint(page, 27, 15, 28, 15);
+  await page.waitForFunction(() => {
+    const steps = [...document.querySelectorAll('#levelGuide .lg-step')];
+    const el = steps.find(x => /Link it with a door/.test(x.textContent || ''));
+    return el && /✓/.test(el.textContent || '');
+  }, null, { timeout: 60000 });
+  s = await doorStep();
+  assert.doesNotMatch(s.cls, /warn/, 'the warning clears when the slab top is cleared');
   assert.deepEqual(pageErrors, [], 'no page errors');
 });
