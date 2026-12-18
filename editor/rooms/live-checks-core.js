@@ -30,6 +30,10 @@ const RULES = [
   // Reach and entry fairness both report a door buried under a raised floor (V7-rooms-3),
   // in near-identical words; both lines land here, and parseProblems keeps only the first.
   { id: 'door-buried', match: /no (?:spot to arrive on|arrival spot) from the door from (\S+)/, text: (m, p) => `The floor covers the door from ${m[1]}, so the hero has nowhere to land inside ${p.room || 'the room'}. Clear the tiles in front of the door, or move the door.` },
+  // A door landing on slag/spikes just inside (V9-PER-1): not a drop — the floor tile is
+  // a hazard that throws the hero back, so the remedy is painting over the hazard tile
+  // the author names, never adding a ledge below the opening (already border rock there).
+  { id: 'door-hazard', match: /lands on (slag|spikes)/, text: (m, p) => `This door lands on ${m[1]} just inside it${p.col != null ? ` at ${p.col},${p.row}` : ''}, so there is nowhere safe to land there and the hero cannot walk back through. Paint rock or air over the ${m[1]} there, or move the door.` },
   // A side door with no landing just inside (V7BEGIN-1): the hero falls past the opening
   // and cannot walk back through, which the game's door-crossing check refuses.
   { id: 'door-drop', match: /opens over a drop/, text: () => 'This door opens over a drop: there is nothing to land on just inside it, so the hero falls past and cannot walk back through. Add a ledge under the door (rock or a plank just inside it), or move the door down.' },
@@ -98,19 +102,45 @@ export function parseProblem(line) {
 // Error lines (as printed by the author tool) -> problems, in order.
 export function parseProblems(lines) {
   const out = [];
-  const buriedSeen = new Set(); // room + door-from labels already reported buried
+  const seenFaults = new Set(); // precise fault keys (room|neighbour|side|kind|tile), plus generic buried keys
+  const preciseNeighbours = new Set(); // room|neighbour with a precise (author) door fault kept
+  const genericKept = new Map(); // room|neighbour|buried -> the kept generic problem in `out`
   for (const line of lines || []) {
     const p = parseProblem(line);
     if (!p) continue;
-    if (p.kind === 'door-buried' || p.kind === 'door-floor' || p.kind === 'door-drop') {
-      // The reach check, the entry-fairness check and the author's door-landing judge can
-      // all report the same door ("no spot to arrive on…", "no arrival spot…", "covered by
-      // the floor…"): one fault on one door, one warning — the first line's wording wins
-      // (the author's, which names the remedy for the fault it found, V8-RM-3).
+    if (p.kind === 'door-buried' || p.kind === 'door-floor' || p.kind === 'door-drop' || p.kind === 'door-hazard') {
+      // Dedup on the fault, not the room pair (V9-RM-2): the reach check, the entry-
+      // fairness check and the author's door-landing judge can all report the SAME door
+      // ("no spot to arrive on…", "no arrival spot…", "covered by the floor…") — one
+      // fault, one warning, the author's wording (V8-RM-3). But two different doors to
+      // the same neighbour are two faults (buried on one side, a drop or slag landing on
+      // the other), and the author lists both, so the editor must too: a precise line
+      // keys on its door side, its fault kind and its remedy tile when it names one.
+      // The reach/fairness lines name no side: they are generic reporters, kept once per
+      // neighbour, and dropped when a precise fault for that neighbour already stands
+      // (the author lines precede the child lines that report them again) — or removed
+      // again if a precise line for that neighbour arrives after them.
+      const family = p.kind === 'door-drop' ? 'drop' : p.kind === 'door-hazard' ? 'hazard' : 'buried';
       const m = /door (?:to|from) (\S+)/.exec(p.detail);
-      const key = `${p.room}|${m ? m[1] : ''}`;
-      if (buriedSeen.has(key)) continue;
-      buriedSeen.add(key);
+      const roomNb = `${p.room}|${m ? m[1] : ''}`;
+      const side = /\((L|R)\)/.exec(p.detail)?.[1];
+      if (side) {
+        const key = `${roomNb}|${side}|${family}|${p.col != null ? `${p.col},${p.row}` : ''}`;
+        if (seenFaults.has(key)) continue;
+        seenFaults.add(key);
+        const gk = `${roomNb}|buried`;
+        if (genericKept.has(gk)) {
+          const i = out.indexOf(genericKept.get(gk));
+          if (i >= 0) out.splice(i, 1);
+          genericKept.delete(gk);
+        }
+        preciseNeighbours.add(roomNb);
+      } else {
+        const gk = `${roomNb}|${family}`;
+        if (seenFaults.has(gk) || preciseNeighbours.has(roomNb)) { seenFaults.add(gk); continue; }
+        seenFaults.add(gk);
+        genericKept.set(gk, p);
+      }
     }
     out.push(p);
   }

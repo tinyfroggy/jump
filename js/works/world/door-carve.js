@@ -79,6 +79,27 @@ export function buriedDoor(map, door) {
   return info.length > 0 && info.every(x => x.floor) && info.every(x => tunnels(g.at(door.wall, x.ir)));
 }
 
+// The hazard a side door (L/R) lands the hero on, when there is one: slag ('~') or spikes
+// ('^v<>') in the tile the placed hero stands in — the opening's bottom row at the first
+// tile inside, where his feet row sits — or in the tile just below his feet, which he
+// falls onto. Callers consult this only when doorLanding has already refused the door
+// (a spike below can bounce the hero across, and then there is no fault to name): a slag
+// floor is not a drop, so "add a ledge" — whose tile below the opening is often plain
+// border rock — is a remedy that changes nothing; the fault is the hazard at the landing
+// tile, and the fix is to paint rock or air over it (V9-PER-1). One rule, shared by the
+// author (tools/works/custom-apply.mjs) and the Room editor's checklist, on the carved
+// room either way. Returns { col, row, ch, kind: 'slag' | 'spikes' } or null.
+export function landingHazard(lines, door) {
+  if (!door || (door.side !== 'L' && door.side !== 'R')) return null;
+  const ic = door.wall + (door.side === 'L' ? 1 : -1);
+  for (const r of [door.b, door.b + 1]) {
+    const ch = lines?.[r]?.[ic];
+    if (ch === '~') return { col: ic, row: r, ch, kind: 'slag' };
+    if (ch && '^v<>'.includes(ch)) return { col: ic, row: r, ch, kind: 'spikes' };
+  }
+  return null;
+}
+
 // Whether a side door (L/R) has a landing inside it, on the room as built (doors already
 // cut in), judged exactly the way tests/works/world/doors.test.mjs judges it with real
 // physics: the hero (8x14 px, js/entities/player.js) is placed just inside the opening,
@@ -204,11 +225,15 @@ export function doorLanding(lines, door) {
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) if (glyph(c, r) === '~' && by + bh > r * TILE + 4) return { cause: 'slag', ch: '~', cx: c * TILE + TILE / 2, cy: r * TILE + TILE / 2 };
     return null;
   };
-  // Where a hazard return or a death respawn puts the hero (devEnterRoom's spawn spot in
-  // doors.test's placement: the room's P if it has one, else this door's arrival scan —
-  // entrySpawn in run-room.js — else the room's centre floor).
+  // Where a hazard return or a death respawn puts the hero, in the game's own order
+  // (devEnterRoom in run.js, which doors.test's placement uses: entrySpawn for the door
+  // crossed first, then the room's P, then the room's centre floor). The scan-before-P
+  // order matters in wake rooms (a repainted A1, a separate map's start room): a working
+  // door there returns the hero to the scan spot inside its own opening, not to P far
+  // away — preferring P refused such doors outright (V9-RM-1). Saved arrival entries
+  // (def.entries, entrySpawn's first choice in the game) are not carried by this judge's
+  // (lines, door) inputs, as before; the scan below is entrySpawn's door scan verbatim.
   const entrySpot = () => {
-    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (glyph(c, r) === 'P') return { x: c * TILE + TILE / 2, bottom: (r + 1) * TILE };
     const scanSolid = (c, r) => r < 0 || c < 0 || r >= rows || c >= cols || (SOLID_TILE_SET.has(glyph(c, r)) && glyph(c, r) !== 'G') || '^v<>~'.includes(glyph(c, r) || '');
     const floorBelow = (c, r0) => {
       for (let r = Math.max(0, r0); r < rows - 1; r++) {
@@ -220,6 +245,7 @@ export function doorLanding(lines, door) {
     };
     const dirC = side === 'L' ? 1 : -1;
     for (let k = 1; k <= 5; k++) { const r = floorBelow(wall + dirC * k, a); if (r !== null) return { x: (wall + dirC * k) * TILE + TILE / 2, bottom: (r + 1) * TILE }; }
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (glyph(c, r) === 'P') return { x: c * TILE + TILE / 2, bottom: (r + 1) * TILE };
     return { x: cols * TILE / 2, bottom: (rows - 1) * TILE };
   };
   const rest = entrySpot();

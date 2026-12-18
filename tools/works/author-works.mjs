@@ -250,13 +250,13 @@ if (CHECK || STRICT) {
       // it is handed this pid as argv[2] at spawn, so a builder stopped while the child
       // is still loading modules cannot strand it watching the reaper's pid (V8-PER-3).
       const out = execFileSync(process.execPath, ['--no-warnings', runner, String(process.pid)], { input: JSON.stringify({ rooms }), encoding: 'utf8', timeout: SHARE_CHECK_TIMEOUT_MS, maxBuffer: 32 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
-      // One fault, once (V8-RM-3): checkDoorLandings already reported a buried or
-      // over-a-drop door by name above; the playability child's "no spot/arrival" line
+      // One fault, once (V8-RM-3): checkDoorLandings already reported a buried, dropped
+      // or hazard-landing door by name above; the playability child's "no spot/arrival" line
       // for that same door (room + neighbour) is the same fault, so it is not repeated.
       // (The child already dedupes its own reach/fairness pair; this covers the third
       // report, and the shipped side of a new door keeps its single line.)
       const doorFaults = new Set();
-      for (const w of warnings) { const m = /^(.+?): the door to (\S+) \((?:L|R)\) (?:is covered by the floor|opens over a drop)/.exec(w); if (m) doorFaults.add(`${m[1]}|${m[2]}`); }
+      for (const w of warnings) { const m = /^(.+?): the door to (\S+) \((?:L|R)\) (?:is covered by the floor|opens over a drop|lands on (?:slag|spikes))/.exec(w); if (m) doorFaults.add(`${m[1]}|${m[2]}`); }
       for (const w of JSON.parse(out)) {
         const m = /^(.+?): no (?:spot to arrive on|arrival spot) from the door from (\S+)/.exec(w);
         if (m && doorFaults.has(`${m[1]}|${m[2]}`)) continue;

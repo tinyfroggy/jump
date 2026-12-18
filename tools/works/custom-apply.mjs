@@ -7,7 +7,7 @@ import { VESSELS } from './secrets.mjs';
 import { auditRoom } from './door-rules.mjs';
 import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, FOE_BASES, FOE_GLYPH_POOL, foeHpCap, worldOf, WORLD_RE, MAIN_WORLD, GAME_BOSSES } from '../../js/works/custom/custom.js';
 import { RECTS, validRects, SOLID_TILE_SET } from '../../js/works/world/layout.js';
-import { carveDoor, doorLanding, buriedDoor } from '../../js/works/world/door-carve.js';
+import { carveDoor, doorLanding, buriedDoor, landingHazard } from '../../js/works/world/door-carve.js';
 import { unsealedGateComponents } from '../../js/works/world/gate-seal.js';
 import { roomSoundErrors } from '../../js/works/world/room-sound.js';
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
@@ -191,6 +191,16 @@ export function checkDoorLandings(R, TABLE, errors, warnings = errors) {
         continue;
       }
       if (doorLanding(lines, d)) continue;
+      // A landing refused because the hero meets slag/spikes at the landing tile is a hazard
+      // fault, not a drop: name the hazard and its tile (painting rock at the ledge tile
+      // below the opening changes nothing when that tile is already border rock and the
+      // slag floor above it throws the hero back — V9-PER-1). One rule (landingHazard in
+      // door-carve.js), the same wording the editor's checklist and live Checks use.
+      const hz = landingHazard(lines, d);
+      if (hz) {
+        warnings.push(`${id}: the door to ${d.to} (${d.side}) lands on ${hz.kind} at ${hz.col},${hz.row} — paint rock or air over the ${hz.kind} just inside the door, or move the door`);
+        continue;
+      }
       const ic = d.wall + (d.side === 'L' ? 1 : -1);
       warnings.push(`${id}: the door to ${d.to} (${d.side}) opens over a drop — add a ledge under this door (paint rock or a plank at ${ic},${d.b + 1}), or move the door down`);
     }

@@ -171,6 +171,31 @@ test('V7BEGIN-1: a side door opening over a drop warns once, naming the door and
   assert.doesNotMatch(both.hint, /opens over a drop/);
 });
 
+// V9-PER-1: slag painted as the floor row just inside a side door. The hero is returned
+// to his foothold every time he steps in, so the door is not linked — but there is no
+// drop, and the ledge remedy ("paint rock at row 16") points at border rock that is
+// already there. The checklist must name the slag and its tile instead.
+test('V9-PER-1: a door landing on slag warns about the slag, not a drop', () => {
+  const slagMap = () => {
+    const g = Array.from({ length: 17 }, (_, r) =>
+      Array.from({ length: 30 }, (_, c) => (r === 0 || c === 0 || c === 29 || r >= 15) ? '#' : '.'));
+    for (let c = 26; c <= 28; c++) g[15][c] = '~';
+    return g.map(r => r.join(''));
+  };
+  const door = { side: 'R', wall: 29, a: 12, b: 15, deep: true, to: 'A91' };
+  const stepOf = map => levelChecklist({ map, doors: 1, doorways: [door], room: 'A90' }).find(s => s.id === 'door');
+  const s = stepOf(slagMap());
+  assert.equal(s.done, false, 'a slag landing does not link the room');
+  assert.equal(s.warn, true, 'shown as a warning, once');
+  assert.match(s.hint, /lands on slag/);
+  assert.match(s.hint, /28,15/);
+  assert.match(s.hint, /Paint rock or air over the slag/);
+  assert.doesNotMatch(s.hint, /opens over a drop/);
+  assert.doesNotMatch(s.hint, /Add a ledge/);
+  // The same room with plain rock where the slag is links fine.
+  assert.equal(stepOf(slagMap().map(r => r.replaceAll('~', '#'))).done, true);
+});
+
 test('V7BEGIN-1: every shipped side door has a landing (the rule never warns on the game’s own doors)', async () => {
   const { MAPS, DOOR_TABLE } = await import('../../js/works/room-maps.js');
   const { carvedLines, doorLanding } = await import('../../js/works/world/door-carve.js');
