@@ -264,6 +264,21 @@ test('V2-ROOMS-6/7 wiring: deleted customs are tombstoned out of shippedIds; can
   assert.ok(guards.length >= 5, `pointer handlers guard !cur (found ${guards.length})`);
 });
 
+test('V3-ROOMS-1 wiring: restore installs the record map before commit() remaps tunings', () => {
+  const src = roomsSrc();
+  const applyBody = src.slice(src.indexOf('function applyRoomParts'), src.indexOf('const roomHist'));
+  assert.match(applyBody, /data\.rooms\[id\]\.map = \(parts\.map \|\| \[\]\)\.slice\(\)/, 'new-room record map installed on restore');
+  assert.match(applyBody, /setOverrideMap\(data\.overrides, id, \(parts\.map \|\| \[\]\)\.slice\(\)/, 'shipped override map installed on restore');
+});
+
+test('V3-ROOMS-2/3 wiring + beginner-10 fit floor', () => {
+  const src = roomsSrc();
+  assert.match(src, /!deletedCustomIds\.has\(d\.to\)/, 'shipped doors skip tombstoned rooms');
+  assert.match(src, /refreshUi\(\); return \{ ok: false, cancelled: true \}/, 'cancelled resize refreshes the inputs');
+  assert.match(src, /MIN_FIT_ZOOM = 0\.75/, 'Centre fit never zooms below 75%');
+  assert.match(src, /Math\.max\(MIN_FIT_ZOOM, Math\.min\(4,/, 'fit() applies the floor');
+});
+
 test('wave5 wiring: resize syncs the open grid before committing; footer refreshes on begin; delete/rename forget references', () => {
   const src = roomsSrc();
   const resizeBody = src.slice(src.indexOf("beginMapSnapshot(id, 'resize room')"), src.indexOf('function placeFromMap'));
