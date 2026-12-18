@@ -18,7 +18,7 @@ import { RoomLevel } from '../../js/chapter/room-level.js';
 import { enemyKindDef } from '../../js/entities/enemy.js';
 import { foeDrawFrame } from '../../js/works/custom/art-anim.js';
 import { MAPS } from '../../js/works/room-maps.js';
-import { foeTier, foeHpCap, nextFreeGlyph, FOE_GLYPH_POOL, normalizeFoe, foeToSave, foePlacement, deleteFoeWithErase, duplicateFoe, adoptFreshFoes, foeNameClash, foeSelection } from '../shared/foe-core.js';
+import { foeTier, foeHpCap, nextFreeGlyph, FOE_GLYPH_POOL, normalizeFoe, foeToSave, foePlacement, deleteFoeWithErase, duplicateFoe, adoptFreshFoes, foeNameClash, duplicateFoeNames, foeSelection } from '../shared/foe-core.js';
 import { updateHostiles } from '../../js/entities/hostile.js';
 import '../../js/chapter/enemies.js'; // registers the base kinds, for their sizes in the preview
 
@@ -162,7 +162,10 @@ function renderSettings() {
   const box = $('#settings'), f = foe();
   if (!f) { box.replaceChildren(h('div', { class: 'hint' }, 'Pick New boss above (or make a boss in the Art editor first).')); return; }
   const touched = () => { markDirty(); renderList(); resetPreview(); };
-  const nm = h('input', { value: f.name || '', style: 'width:118px', 'aria-label': 'Boss name', onchange: () => { const empty = !nm.value.trim(); f.name = nm.value.trim() || 'Boss'; if (empty) { nm.value = 'Boss'; toast('No name typed — called it Boss for now. You can rename it any time.', 4500); } touched(); const clash = foeNameClash(data.foes, f.name, selGlyph); if (clash) toast(`Another of your enemies is already called “${f.name}” (glyph ${clash}) — both will show that name. Rename one of them.`, 6000); } }); // ENT-5: a rename is an edit; V2-coverage-10: an empty name says so; V2-beginner-6: duplicate names warn
+  const nm = h('input', { value: f.name || '', style: 'width:118px', 'aria-label': 'Boss name', oninput: () => { if (nm.value.trim()) f.name = nm.value.trim(); refreshClash(); }, onchange: () => { const empty = !nm.value.trim(); f.name = nm.value.trim() || 'Boss'; if (empty) { nm.value = 'Boss'; toast('A name can’t be empty, so this boss is called “Boss” — type a new name.', 4500); } touched(); const clash = foeNameClash(data.foes, f.name, selGlyph); if (clash) toast(`Another of your enemies is already called “${f.name}” (glyph ${clash}) — both will show that name. Rename one of them.`, 6000); } }); // ENT-5: a rename is an edit; V2-coverage-10: an empty name says so; V2-beginner-6: duplicate names warn
+  const clashHint = h('div', { class: 'hint' });
+  const refreshClash = () => { const c = foeNameClash(data.foes, f.name, selGlyph); clashHint.textContent = c ? `Another of your enemies is already called “${f.name}” (glyph ${c}) — both will show that name. Rename one of them.` : ''; if (c) clashHint.style.color = 'var(--gold)'; };
+  refreshClash();
   const sprNames = Object.keys(data.sprites || {}).sort();
   const sprSel = h('select', { onchange: () => { f.sprite = sprSel.value; touched(); } },
     sprNames.length ? '' : h('option', { value: '' }, '(no drawings yet)'),
@@ -173,6 +176,7 @@ function renderSettings() {
   // Tier (ENT-8): Enemy / Mini-boss / Boss. Switching never destroys the fight plan (ENT-2) —
   // it stays dormant until the tier is Boss again. A mini-boss may keep a heart-piece reward.
   const tierSel = h('select', { onchange: () => {
+      if (nm.value.trim()) f.name = nm.value.trim(); // an unblurred name edit survives the re-render (V4-BEG-5)
       const t = tierSel.value;
       const saved = foeToSave(f, { ...normalizeFoe(f), tier: t, boss: t !== 'enemy' }); // hp untouched: above-cap health rides as hpDormant (V1-entities-2)
       data.foes[selGlyph] = saved;
@@ -216,6 +220,7 @@ function renderSettings() {
   fly.checked = airOf(f);
   box.replaceChildren(
     h('div', { class: 'row' }, h('label', {}, 'Name'), nm, infoTip('shows on the boss health bar')),
+    clashHint,
     h('div', { class: 'row' }, h('label', {}, 'Kind'), tierSel, infoTip('Enemy: no bar. Mini-boss: bar, optional reward. Boss: bar and a fight plan. Switching kind never loses a fight plan, health over the cap, or a reward — they wait dormant.')),
     rewardSel ? h('div', { class: 'row' }, h('label', {}, 'Reward'), rewardSel, infoTip('a heart piece appears where this mini-boss falls')) : '',
     h('div', { class: 'row' }, h('label', {}, 'Number'), numSel, infoTip('the key that paints it in rooms (a number or a letter); changing it is refused while rooms use the old key')),
@@ -650,6 +655,8 @@ function showMsg(r, okText) {
   $('#msg').replaceChildren(...(r.ok ? [h('span', { class: 'ok' }, okText)] : (r.errors || ['failed']).slice(0, 30).map(e => h('div', { class: 'err' }, e))));
 }
 async function save(isAuto) {
+  const dups = duplicateFoeNames(data.foes);
+  if (dups.length) toast(`Heads up: ${dups.map(d => `“${d.name}” (glyphs ${d.glyphs.join(', ')})`).join('; ')} share one name — brushes will show that name more than once.`, 7000);
   if (saving) return false;
   saving = true;
   const mark = changeCount;

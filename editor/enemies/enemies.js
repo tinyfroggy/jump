@@ -24,7 +24,7 @@ import '../../js/chapter/enemies.js'; // registers the six proven behaviours the
 // The one foe contract (ENT-9): normalize, save shape, health cap by tier, glyph pool, delete
 // guard and duplicate live in editor/shared/foe-core.js and are re-exported here for the tests
 // and pages that already import them from this module.
-import { clampSpeed, clampDamage, clampHealth, clampSize, nextFreeGlyph, nextFreeDigit, normalizeFoe, foeToSave, allMaps, roomsUsingGlyph, foePlacement, deleteFoeWithErase, duplicateFoe, foeHpCap, FOE_GLYPH_POOL, adoptFreshFoes, foeNameClash, foeSelection } from '../shared/foe-core.js';
+import { clampSpeed, clampDamage, clampHealth, clampSize, nextFreeGlyph, nextFreeDigit, normalizeFoe, foeToSave, allMaps, roomsUsingGlyph, foePlacement, deleteFoeWithErase, duplicateFoe, foeHpCap, FOE_GLYPH_POOL, adoptFreshFoes, foeNameClash, duplicateFoeNames, foeSelection } from '../shared/foe-core.js';
 export { clampSpeed, clampDamage, clampHealth, clampSize, nextFreeGlyph, nextFreeDigit, normalizeFoe, foeToSave, allMaps, roomsUsingGlyph, FOE_GLYPH_POOL };
 
 // --- the movement cards (pure data, tested in tests/editor/enemy.test.mjs) ---------------------
@@ -76,6 +76,7 @@ const BASE_GAME_SPRITE = { crawler: 'wk_salvager', sentry: 'wk_eye', pod: 'wk_ca
 
 // --- page state -----------------------------------------------------------------------------------
 let data = EMPTY(), GAME = {}, glyph = null, dirty = false, edits = 0, auto = null;
+let emptyNameAt = 0; // V2-COV-10: when the empty-name default last fired (its notice must survive the generic "Saved.")
 let saver = null; // this editor's saves, merged with other editors' (sectionSaver, ART-9)
 const frameCache = new Map();
 const cur = () => (glyph && data.foes[glyph] ? normalizeFoe(data.foes[glyph]) : null);
@@ -158,18 +159,23 @@ function renderSettings() {
   if (!f) { box.replaceChildren(h('div', { class: 'hint' }, 'Pick an enemy on the left, or make a new one.')); spawnPreview(); return; }
   const mv = movementOf(f.base);
   const nameIn = h('input', { id: 'foeName', value: f.name, style: 'width:170px', title: 'Its name (a boss shows it on its health bar)', 'aria-label': 'Enemy name' });
-  nameIn.addEventListener('input', () => { commit({ name: nameIn.value }); renderList(); });
+  const clashHint = h('div', { class: 'hint' });
+  const refreshClash = () => { const c = foeNameClash(data.foes, nameIn.value, glyph); clashHint.textContent = c ? `Another of your enemies is already called “${nameIn.value.trim()}” (glyph ${c}) — both will show that name in brushes. Rename one of them.` : ''; clashHint.style.color = c ? 'var(--gold)' : ''; };
+  nameIn.addEventListener('input', () => { commit({ name: nameIn.value }); renderList(); refreshClash(); });
+  refreshClash();
   nameIn.addEventListener('change', () => {
     const clash = foeNameClash(data.foes, nameIn.value, glyph);
     if (clash) toast(`Another of your enemies is already called “${nameIn.value.trim()}” (glyph ${clash}) — both will show that name in brushes. Rename one of them.`, 6000);
   });
   // V2-coverage-10: leaving the name empty used to save silently as "Enemy" (foeToSave's
-  // default) with no notice. Say so once, on the change that settles it, and show the name.
+  // default) with no notice. Say plainly what happened, on the change that settles it, and
+  // show the name. save() below repeats the guard for Save-before-blur.
   nameIn.addEventListener('change', () => {
     if (!nameIn.value.trim()) {
       commit({ name: 'Enemy' });
       nameIn.value = 'Enemy';
-      toast('No name typed — called it Enemy for now. You can rename it any time.', 4500);
+      emptyNameAt = Date.now();
+      toast('A name can’t be empty, so this enemy is called “Enemy” — type a new name.', 4500);
       return;
     }
     nameIn.value = data.foes[glyph].name;
@@ -259,6 +265,7 @@ function renderSettings() {
     : h('div', { class: 'hint' }, 'Not placed in any room yet: paint it with the Room editor › Your enemies.');
   box.replaceChildren(
     h('div', { class: 'row' }, h('label', {}, 'Name'), nameIn, infoTip('A boss shows it on its health bar.')),
+    clashHint,
     h('div', { class: 'row' }, h('label', {}, 'Number'), digitSel, infoTip('The key that paints it in rooms (1-9 are keys; later letters are clicked brushes). It cannot change while rooms use the old key.')),
     h('div', { class: 'hint' }, `This is the key that paints it in the Room editor — ${paintKeyText(glyph, f.name, { ownFoes: Object.keys(data.foes) })}. You can have up to ${FOE_GLYPH_POOL.length} of your own (numbers and letters).`),
     placedLine,
@@ -603,7 +610,17 @@ function showResult(r, okText) {
   el.replaceChildren(...(r.ok ? [h('span', { class: 'ok' }, okText)] : (r.errors || ['failed']).slice(0, 30).map(e => h('div', { class: 'err' }, e))));
 }
 async function save(isAuto) {
+  const dups = duplicateFoeNames(data.foes);
+  if (dups.length) toast(`Heads up: ${dups.map(d => `“${d.name}” (glyphs ${d.glyphs.join(', ')})`).join('; ')} share one name — brushes will show that name more than once.`, 7000);
   const mark = edits;
+  // V2-COV-10: Save (or auto-save) clicked before the name field blurred would otherwise
+  // persist the silent "Enemy" default with only the generic saved message. Name it plainly.
+  if (glyph && data.foes[glyph] && !String(data.foes[glyph].name || '').trim()) {
+    commit({ name: 'Enemy' });
+    emptyNameAt = Date.now();
+    toast('A name can’t be empty, so this enemy is called “Enemy” — type a new name.', 4500);
+    renderList(); renderSettings();
+  }
   const el = $('#msg'); if (el) el.textContent = isAuto ? 'Auto-saving…' : 'Saving…';
   // Merged enemy by enemy with what other editors saved since (ART-9).
   const sentSnapshot = draftStore ? draftStore.beginSave(data) : null; // what this save sends; edits during the flight stay unsaved (V3-PER-1)
@@ -614,6 +631,9 @@ async function save(isAuto) {
     if (draftStore) draftStore.markSavedTo(saver.base, sentSnapshot);
     if (edits === mark && draftStore) { draftStore.clear(); draftGlyph = null; }
     setDirty(edits !== mark); renderList(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto) toast('Saved.');
+    // V2-COV-10: the specific empty-name notice must not be overwritten by the generic
+    // "Saved." when blur-defaulting and saving land in the same moment — re-assert it.
+    if (emptyNameAt && Date.now() - emptyNameAt < 8000) toast('A name can’t be empty, so this enemy is called “Enemy” — type a new name.', 4500);
   }
   else { const s = $('#state'); if (s) s.innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>'; }
   return r.ok;

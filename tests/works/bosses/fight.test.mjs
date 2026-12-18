@@ -4,8 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { worksSim, col, FEET } from '../../support/works-kit.mjs';
-import { createEnemy, registerEnemyKind, enemyKindDef } from '../../../js/entities/enemy.js';
-import { customFoeDef, registerCustomFoe } from '../../../js/works/foes/roles.js';
+import { createEnemy, damageEnemy, registerEnemyKind, enemyKindDef } from '../../../js/entities/enemy.js';
+import { customFoeDef, registerCustomFoe, FOE_OF } from '../../../js/works/foes/roles.js';
 import { CUSTOM } from '../../../js/works/custom/custom.js';
 import { sanitizeFight, fightNow } from '../../../js/works/bosses/fight.js';
 import { BOSS_FIGHT_LIMITS, makeMove } from '../../../js/works/bosses/moves.js';
@@ -269,4 +269,45 @@ test('boss fight: a drawn pod-bodied custom boss hurts on charge, slam and hunt 
   } finally {
     if (prev === undefined) delete CUSTOM.sprites.test_pod_boss; else CUSTOM.sprites.test_pod_boss = prev;
   }
+});
+
+// --- V4-BEG-9: a glyph boss's fight closes the room's G gates and stays in the room -------------
+{
+  const rows = [];
+  for (let r = 0; r < 17; r++) rows.push((r === 0 || r === 16 ? '#'.repeat(60) : `#${'.'.repeat(58)}#`).split(''));
+  rows[15][4] = 'P';
+  rows[15][20] = '6'; // the glyph boss
+  rows[13][2] = 'G'; rows[14][2] = 'G'; // boss gates inside the left doorway
+  for (let r = 12; r <= 15; r++) rows[r][0] = '.', rows[r][1] = '.';
+  ROOMS.ZBOSS = { name: 'Test ZBOSS', district: 'A', zone: 'Test', zoneId: 'wk_intake', map: rows.map(r => r.join('')) };
+  RECTS.ZBOSS = [[3100, 40, 2, 1]];
+}
+FOE_OF['6'] = 'wk_custom6';
+registerCustomFoe('6', { name: 'Gate Boss', base: 'charger', hp: 20, size: 2, boss: true, tier: 'boss', air: false, fight: FIGHT });
+
+test('V4-BEG-9: a glyph boss with a fight plan closes G gates while it lives, opens them on death, and cannot charge out of the room', () => {
+  const sim = worksSim('ZBOSS');
+  sim.idle();
+  const boss = sim.world.enemies.find(e => e.kind === 'wk_custom6');
+  assert.ok(boss && boss.fightPhases, 'the glyph boss spawned with its fight plan');
+  sim.world.damagePlayer = () => {};
+  // Scripted hits land and drop the bar (pistol damage through the common damage path, aimed at the body).
+  const hp0 = boss.hp;
+  damageEnemy(sim.world, boss, 3, 'pistol');
+  assert.equal(boss.hp, hp0 - 3, 'a pistol hit drops the boss bar');
+  // Gates close while the fight runs.
+  sim.step(2);
+  assert.equal(sim.world.level.gatesOpen, false, 'G gates close while the glyph boss fight runs');
+  assert.equal(sim.world.level.isSolidAt(2 * 16 + 8, 13 * 16 + 8), true, 'closed gate tiles are solid');
+  // Charge toward a hero standing in the doorway: the boss is clamped inside the room.
+  sim.place(col(1));
+  let minX = Infinity;
+  for (let i = 0; i < 1200; i++) { sim.step(1); minX = Math.min(minX, boss.x); }
+  assert.ok(minX >= 0, `boss stayed inside the room (minX ${minX})`);
+  assert.equal(sim.world.level.gatesOpen, false, 'gates still closed during the fight');
+  // Kill: gates open again.
+  damageEnemy(sim.world, boss, 999, 'sword');
+  sim.step(2);
+  assert.equal(boss.dead, true);
+  assert.equal(sim.world.level.gatesOpen, true, 'gates open when the glyph boss dies');
 });

@@ -21,7 +21,7 @@ import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds,
 import { startIcons, infoTip, icon as uiIcon } from '../shared/icons.js';
 import { wallBetween, moveRoom, whyNotHere, shiftedRects, deleteRoomData, deleteRoomsData, renameRoomData, doorsForRect } from './room-move.js';
 import { duplicateRoomData, nextRoomId } from './room-duplicate.js';
-import { setOverrideMap, roomDataSnapshot, roomContentDirty } from './room-edits.js';
+import { setOverrideMap, roomDataSnapshot, roomContentDirty, isEdgeTile } from './room-edits.js';
 import { COLLAPSED_GROUPS_KEY, brushFootprint, filterBrushGroups, glyphSpriteName, parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel } from './brush-palette.js';
 import { createRoomHistory, restoreDoorsStep, draftAdoptable, scrubRoomRefs, scrubDoors, scrubSceneryRefs } from './undo-logic.js';
 import { syncFoeParams, syncFoeParamsMapped, foeParamOk, customFoeBrushGlyphs, adoptFreshFoes } from '../shared/foe-core.js';
@@ -592,8 +592,24 @@ function cancelCanvasDrag() {
   $('#what').textContent = 'Drag cancelled.';
   draw();
 }
+let gateHintShown = false; // one boss-gate hint per stroke (V4-BEG-8)
 function setTile(c, r, ch, block = null) {
   if (c < 0 || r < 0 || c >= cur.w || r >= cur.h || !inCells(c, r)) return;
+  // Paint refusals with the fix named (V4-BEG-2/6): an enemy painted into solid rock spawns
+  // boxed in and can never move, and an entity painted on the border ring replaces the
+  // sealing edge (a failed save). Refuse both here, where the beginner can still aim one
+  // tile in. Terrain and hazard brushes paint anywhere in the cells, as before.
+  const glyphDef = GLYPHS[ch];
+  const isFoePaint = !!data.foes[ch] || (glyphDef && glyphDef.group === 'foe');
+  const isEntityPaint = isFoePaint || (glyphDef && glyphDef.group !== 'terrain' && glyphDef.group !== 'hazard');
+  if (isFoePaint && ROCK.has(cur.grid[r][c])) {
+    toast('That tile is solid rock — paint the enemy on the open air tile just above the floor instead, so it has somewhere to stand.', 4500);
+    return;
+  }
+  if (isEntityPaint && isEdgeTile(cur.cells, c, r)) {
+    toast('That\'s the room\'s edge row — it has to stay rock so the room is sealed. Paint it one tile in from the edge instead.', 4500);
+    return;
+  }
   // The wake spawn moves: painting a P anywhere in a start room clears the old one, so there
   // is always exactly one (RDA-3 — P painted in two places fails every save with no fix).
   if (ch === 'P') {
@@ -604,6 +620,12 @@ function setTile(c, r, ch, block = null) {
   const had = skinAt(c, r);
   if (cur.grid[r][c] === ch && had === block) return;
   cur.grid[r][c] = ch;
+  // Boss gates only seal the doorway if nothing can jump over them (V4-BEG-8): say so the
+  // moment one is painted, once per stroke.
+  if (ch === 'G' && !gateHintShown) {
+    gateHintShown = true;
+    toast('Boss gate painted. Paint rock directly above and below the gate so nobody can jump over it.', 5500);
+  }
   if (had !== block) {
     if (block) scOf(cur.id, true).tiles[`${c},${r}`] = block; else delete data.scenery[cur.id].tiles[`${c},${r}`];
     setDirty(true);
@@ -644,10 +666,22 @@ function flood(c, r, ch, block = null) {
 const cv = $('#view'), g = cv.getContext('2d');
 function resize() { const r = $('#stage').getBoundingClientRect(); cv.width = r.width * devicePixelRatio; cv.height = r.height * devicePixelRatio; draw(); }
 const MIN_FIT_ZOOM = 0.75; // Centre never shrinks tiles below ~12px: a wide room overflows and pans instead (V2-beginner-10)
+let fitWasClampedFor = ''; // the room size key last left clamped by fit(), so a second Centre shows the whole room (V4-BEG-4)
 function fit() {
   const r = $('#stage').getBoundingClientRect();
-  view.zoom = Math.max(MIN_FIT_ZOOM, Math.min(4, Math.min((r.width - 40) / (cur.w * T), (r.height - 40) / (cur.h * T))));
+  const trueZoom = Math.min(4, Math.min((r.width - 40) / (cur.w * T), (r.height - 40) / (cur.h * T)));
+  const key = `${cur.id}:${cur.w}x${cur.h}`;
+  const showWhole = fitWasClampedFor === key && trueZoom < MIN_FIT_ZOOM;
+  const clamped = !showWhole && trueZoom < MIN_FIT_ZOOM;
+  view.zoom = clamped ? MIN_FIT_ZOOM : Math.max(0.15, trueZoom);
   view.x = (r.width - cur.w * T * view.zoom) / 2; view.y = (r.height - cur.h * T * view.zoom) / 2;
+  if (clamped && fitWasClampedFor !== key) {
+    fitWasClampedFor = key;
+    toast('This room is bigger than the screen, so it stays at a paintable size — drag with the middle mouse button or Space held to move around, or press Centre again to show the whole room.', 7000);
+  } else if (showWhole) {
+    fitWasClampedFor = '';
+    toast('Whole room shown (tiles are small). Press Centre again for a paintable size.', 5000);
+  } else if (!clamped) fitWasClampedFor = '';
 }
 const toTile = (mx, my) => [Math.floor((mx - view.x) / (T * view.zoom)), Math.floor((my - view.y) / (T * view.zoom))];
 let raf = 0;
@@ -896,7 +930,7 @@ cv.addEventListener('pointermove', e => {
   if (mode === 'art') { artMove(e, mx, my); return; }
   const [c, rr] = hover;
   const ch = cur.grid[rr] && cur.grid[rr][c];
-  setText($('#at'), ch === undefined ? '-' : `${c}, ${rr}`);
+  setText($('#at'), ch === undefined ? '-' : `tile ${c}, ${rr}`);
   setText($('#what'), ch === undefined ? '-' : `${ch === '.' ? 'Air' : (data.foes[ch] ? `${data.foes[ch].name} (new enemy)` : (GLYPHS[ch] || {}).name || ch)}${skinAt(c, rr) ? ` · block ${skinAt(c, rr)}` : ''}${isDoorTile(c, rr) ? ' · door' : ''}${inCells(c, rr) ? '' : ' · locked (outside the room)'}`);
   if (!drag && !doorDrag && mode === 'tiles') { const ez = edgeZoneAt(mx, my); if (ez) cv.style.cursor = ez === 'r' ? 'ew-resize' : ez === 'b' ? 'ns-resize' : 'nwse-resize'; }
   if (doorDrag) { doorDragMove(mx, my); return; }
@@ -928,6 +962,7 @@ cv.addEventListener('pointermove', e => {
   draw();
 });
 cv.addEventListener('pointerup', () => {
+  gateHintShown = false;
   if (!cur) return; // before boot / during the save reload: no room is open yet (V2-ROOMS-7)
   if (drag && drag.edgeResize) {
     const ez = drag.edgeResize; drag = null; cv.style.cursor = '';

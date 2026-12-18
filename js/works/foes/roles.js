@@ -9,6 +9,7 @@
 //   choir    (q)  guarded choir unit    frontal guard, go over/behind   <- bulwark
 // Extras (one module per foe under ./foes/, own behaviours on the same parts): hanged (h), flayer (f), crier (w), cantor (b), veil (z), hound (d), mimic (y), censer (x), spindle (s), reaver (R), moth (M), kiln (B), lantern (L).
 import { FOES as CHAPTER_FOES } from '../../chapter/enemies.js';
+import { TILE } from '../../config.js';
 const SENTRY = CHAPTER_FOES.sentry;
 import { registerEnemyKind, enemyKindDef } from '../../entities/enemy.js';
 import { ART, drawSprite } from '../../core/art.js';
@@ -154,7 +155,14 @@ export function customFoeDef(f) {
     }
     applyFoeParam(e, s);
   };
-  if (fight) out.update = (world, e, dt) => { stepFight(world, e, dt); };
+  if (fight) out.update = (world, e, dt) => { // V4-BEG-9: a glyph boss stays in its room — charges stop at the room bounds, never through a doorway
+    stepFight(world, e, dt);
+    const lv = world && world.level;
+    if (lv && Number.isFinite(lv.cols) && Number.isFinite(lv.rows)) {
+      e.x = Math.max(0, Math.min(lv.cols * TILE - e.w, e.x));
+      e.y = Math.max(0, Math.min(lv.rows * TILE - e.h, e.y));
+    }
+  };
   return out;
 }
 

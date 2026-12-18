@@ -12,6 +12,7 @@ import { EFFECTS } from '../../js/works/art/astra/library.js';
 import { animErrors } from '../../js/works/custom/art-anim.js';
 import { drawingKeyErrors, isHexColour } from '../../js/works/custom/drawing-check.js';
 import { FIT_MODES, REPEAT_MAX, itemOutsideRoom } from '../../js/works/view/layer-fit.js';
+import { FOE_OF, AIR_FOES } from '../../js/works/foes/roles.js';
 
 // Malformed editor data (a section of the wrong type, a room that is not an object) is a
 // named error here, never a stack trace: every consumer below guards its section first.
@@ -66,6 +67,28 @@ export function checkGroundBodies(R, errors) {
     if (blocked.length) { errors.push(`${id}: ${glyph} at ${c},${r} needs ${bw} x ${bh} px of open air; ${blocked[0]}`); continue; }
     const under = r + 1 < g.h ? g.at(c, r + 1) : undefined;
     if (!FLOOR_UNDER.has(under)) errors.push(`${id}: ${glyph} at ${c},${r} needs floor under it; ${c},${r + 1} is ${under === undefined ? 'outside the room' : `'${under}'`}`);
+  }
+}
+
+// A grounded foe painted into solid rock (the classic beginner click: the enemy brush on
+// the top floor row) spawns inside the rock in a one-tile pocket between solid neighbours —
+// it can never move, patrol or be reached, and the room saves fine, silently losing the
+// encounter (V4-BEG-2: the Wide Hall Cogling painted at 60,15 inside the floor row). Refuse
+// it here with the fix named; the editor also refuses the paint itself. Scoped to rooms the
+// editors author (new rooms and repainted shipped rooms): shipped rooms place their foes
+// on air by construction, and some shipped bosses straddle floor by design.
+export function checkFoeSpots(R, errors) {
+  const ids = [...customRoomIds(), ...Object.keys(isObj(CUSTOM.overrides) ? CUSTOM.overrides : {}).filter(id => R[id] && !customRoomIds().includes(id))];
+  for (const id of ids) {
+    const g = R[id];
+    if (!g) continue;
+    for (let r = 0; r < g.h; r++) for (let c = 0; c < g.w; c++) {
+      const ch = g.at(c, r);
+      if (!FOE_OF[ch] || AIR_FOES.has(ch)) continue;
+      const solid = (x, y) => x >= 0 && y >= 0 && x < g.w && y < g.h && SOLID_TILE_SET.has(g.at(x, y));
+      if (solid(c - 1, r) && solid(c + 1, r))
+        errors.push(`${id}: enemy '${ch}' at ${c},${r} is boxed in by solid rock on both sides (it can never move) — paint it on open air with the floor under it`);
+    }
   }
 }
 

@@ -796,6 +796,22 @@ export function drawingFoeUses(data, n) {
   return out;
 }
 
+// Enemy names for a list of paint keys, shortened sensibly (V4-coverage-2): one name, two
+// names joined with "and", or the first two "and N more" -- so a guard toast reads
+// "Salvager, Cogling and 5 more" instead of a raw glyph list ("1, 2, E, D, I"). An unnamed
+// foe falls back to its paint key (the only name it has); missing data degrades the same way.
+export function foeNamesText(data, glyphs) {
+  const names = (glyphs || []).map(g => {
+    const f = data && isObj(data.foes) ? data.foes[g] : null;
+    const n = f && typeof f.name === 'string' ? f.name.trim() : '';
+    return n || g;
+  });
+  if (!names.length) return '';
+  if (names.length === 1) return names[0];
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names[0]}, ${names[1]} and ${names.length - 2} more`;
+}
+
 // Blocks whose picture is the drawing `n` (E4-10): any block, whatever it is called, whose art
 // is this drawing. (The same-name block is included; the delete guard treats it separately,
 // since deleting the drawing already deletes that block.)

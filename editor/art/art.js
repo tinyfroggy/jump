@@ -1441,7 +1441,7 @@ async function boot() {
   $('#del').onclick = async () => {
     if (!name) return;
     const used = Object.entries(data.foes).filter(([, f]) => f.sprite === name);
-    if (used.length) return toast(`Enemy ${used.map(u => u[0]).join(', ')} uses it: remove the enemy first.`);
+    if (used.length) return toast(`${used.length > 1 ? 'Enemies' : 'Enemy'} ${L.foeNamesText(data, used.map(u => u[0]))} use${used.length > 1 ? '' : 's'} it: remove the enem${used.length > 1 ? 'ies' : 'y'} first.`);
     const where = uses(name).filter(u => u.startsWith('in '));
     if (where.length) return toast(`Rooms show it (${where.join(', ')}): remove it there with the Room editor › Art layers first.`, 5000);
     const otherBlocks = L.blocksUsingArt(data, name).filter(b => b !== name);
