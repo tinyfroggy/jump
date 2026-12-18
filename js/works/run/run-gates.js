@@ -1,25 +1,66 @@
 // Boss gates (G) for a boss of your own: any living boss-tier foe made in the editors, with a
 // fight plan or without one. The game's own bosses drive their gates themselves (run.js).
 //
+// Shut gates belong to the fight that shut them: they open when the bosses the hero was shut in
+// with are dead, even while another boss waits behind gates of its own (V6-rooms-2). run._cgc
+// holds those bosses.
+//
 // The gates shut behind the hero, never in front (V5-RM-1 / V5-content-1): they wait until the
-// hero is inside the arena with a boss they can get to, and count as shut only when setGates really shut them (it
-// refuses while a body stands in a gate tile), so a refused shut is tried again next step.
+// hero is inside the arena with a boss they can get to. setGates refuses while a body stands in a
+// gate tile; then every gate with nobody in it shuts and the others are tried again each step
+// (V5-coverage-9). A boss of this fight that stays in a gate is stepped back onto its own side, so
+// one that never moves cannot hold its gate open for good.
 import { TILE } from '../../config.js';
 import { T } from '../../chapter/room-level.js';
 import { arenaFoothold, trialLocked } from './run-trials.js';
 
-export function tickFoeGates(world) {
+const LINGER = 1; // seconds a boss may stand in a gate before it is stepped out of it
+
+export function tickFoeGates(world, dt) {
   const run = world.works, level = world.level;
   if (run.trial && run.trial.active && trialLocked(run)) return; // a running trial owns the gates
   const bosses = world.enemies.filter(e => !e.dead && e.tier === 'boss');
-  if (!bosses.length) {
-    if (run._cgc) { run._cgc = false; level.setGates(true); }
-    return;
+  if (run._cgc && !run._cgc.some(b => bosses.includes(b))) {
+    const next = arenaBosses(world, bosses); // one that is in here too keeps them shut
+    run._cgc = next.length ? next : false;
+    if (!run._cgc) level.setGates(true);
   }
-  if (!level.gatesOpen || !level.gates.length || !heroInArena(world, bosses)) return;
-  if (!level.setGates(false, [world.player, ...world.enemies.filter(e => !e.dead)])) return;
-  run._cgc = true; // these shut gates are ours to open again
+  if (!bosses.length || !level.gatesOpen || !level.gates.length) return;
+  const here = arenaBosses(world, bosses);
+  if (!here.length) { run._gateWait = 0; return; }
+  const bodies = [world.player, ...world.enemies.filter(e => !e.dead)];
+  const before = shutTiles(level);
+  if (level.setGates(false, bodies)) run._gateWait = 0;
+  else {
+    shutClearGates(level, bodies);
+    run._gateWait = (run._gateWait || 0) + dt;
+    if (run._gateWait >= LINGER) here.forEach(boss => stepOutOfGates(level, boss));
+    if (shutTiles(level) === before) return;
+  }
+  run._cgc = here; // these shut gates are ours to open again
   arenaFoothold(world); // a hazard return must never put the hero back outside them
+}
+
+const shutTiles = level => level.gates.filter(g => level.solid[g.r * level.cols + g.c]).length;
+
+// Shuts each whole gate that has nobody in it. level.gatesOpen stays true until all of them are.
+function shutClearGates(level, bodies) {
+  for (const g of gateBlocks(level)) {
+    if (!bodies.some(b => cellsOf(level, b).some(i => g.cells.includes(i)))) g.cells.forEach(i => { level.solid[i] = 1; });
+  }
+}
+
+// Moves a boss out of the gate it stands in, to the side it was placed on, if there is room there.
+function stepOutOfGates(level, boss) {
+  const home = { x: boss.spawnX, y: boss.spawnY, w: boss.w, h: boss.h };
+  for (const g of gateBlocks(level)) {
+    const side = sideOf(g, home);
+    if (!side || !cellsOf(level, boss).some(i => g.cells.includes(i))) continue;
+    const to = { x: boss.x, y: boss.y, w: boss.w, h: boss.h, [g.axis]: side > 0 ? g.hi : g.lo - boss[g.size] };
+    if (cellsOf(level, to).some(i => level.solid[i] || level.kind[i] === T.GATE)) continue;
+    boss.x = to.x;
+    boss.y = to.y;
+  }
 }
 
 // The tiles of the level a box covers, as indices.
@@ -49,20 +90,22 @@ function walkFrom(level, start) {
   return seen;
 }
 
-function heroInArena(world, bosses) {
+// The bosses the hero is shut in with, or would be if the gates shut now; none while the hero
+// is outside their arena.
+function arenaBosses(world, bosses) {
   const level = world.level, p = world.player;
   const hero = cellsOf(level, p);
-  if (hero.some(i => level.kind[i] === T.GATE)) return false; // standing in a gate
+  if (hero.some(i => level.kind[i] === T.GATE)) return []; // standing in a gate
   const seen = walkFrom(level, hero);
   const here = bosses.filter(b => cellsOf(level, b).some(i => seen[i]));
-  if (!here.length) return false;
+  if (!here.length) return here;
   // The walk still reaches a way in when a gap leads past a gate (no rock above it, say), or when
   // the hero is in front of the gates with a boss that ran out. Then the hero must also be on the
   // arena's side (where the boss was placed) of every gate between that way in and the arena.
   const ways = (world.works.info.doors || []).map(d => doorway(level, d)).filter(w => w.cells.some(i => seen[i]));
-  if (!ways.length) return true;
+  if (!ways.length) return here;
   const gates = gateBlocks(level);
-  return here.some(boss => {
+  return here.filter(boss => {
     const home = { x: boss.spawnX, y: boss.spawnY, w: boss.w, h: boss.h };
     return gates.every(g => ways.every(w => {
       const arena = sideOf(g, home);
@@ -90,17 +133,17 @@ function gateBlocks(level) {
   for (const g of level.gates) {
     if (!left.delete(g.r * cols + g.c)) continue;
     let c0 = g.c, c1 = g.c, r0 = g.r, r1 = g.r;
-    const stack = [[g.c, g.r]];
+    const stack = [[g.c, g.r]], cells = [g.r * cols + g.c];
     while (stack.length) {
       const [c, r] = stack.pop();
       c0 = Math.min(c0, c); c1 = Math.max(c1, c); r0 = Math.min(r0, r); r1 = Math.max(r1, r);
       for (const [nc, nr] of [[c + 1, r], [c - 1, r], [c, r + 1], [c, r - 1]]) {
-        if (nc >= 0 && nc < cols && left.delete(nr * cols + nc)) stack.push([nc, nr]);
+        if (nc >= 0 && nc < cols && left.delete(nr * cols + nc)) { stack.push([nc, nr]); cells.push(nr * cols + nc); }
       }
     }
     const tall = r1 - r0, wide = c1 - c0;
     const upright = tall > wide || (tall === wide && !(level.isSolidTile(c0 - 1, r0) && level.isSolidTile(c1 + 1, r0)));
-    blocks.push(upright ? { axis: 'x', size: 'w', lo: c0 * TILE, hi: (c1 + 1) * TILE } : { axis: 'y', size: 'h', lo: r0 * TILE, hi: (r1 + 1) * TILE });
+    blocks.push(upright ? { cells, axis: 'x', size: 'w', lo: c0 * TILE, hi: (c1 + 1) * TILE } : { cells, axis: 'y', size: 'h', lo: r0 * TILE, hi: (r1 + 1) * TILE });
   }
   return blocks;
 }

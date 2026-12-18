@@ -188,3 +188,35 @@ test('map view: fit centres, zoom holds the cursor point, cells follow the view'
   const inn = zoomView(v, 1000, 100, 100);
   assert.ok(inn.s <= 96, 'zooming in stops too');
 });
+
+// V6-rooms-4: a new one-screen room was mostly resize grip, so dragging it often resized it.
+test('V6-rooms-4: the middle of a new room is never a resize grip, at any zoom, and its edges still are', async () => {
+  const { gripUnder } = await import('../../editor/rooms/map-view.js');
+  for (const s of [4, 7, 12, 19.5, 40, 96]) {
+    const view = { s, x: 30, y: 30 };
+    const small = { rects: [[5, 5, 1, 1]], isNew: true };
+    const left = { rects: [[3, 5, 2, 1]], isNew: true }; // its right grip reaches over `small`
+    for (const rooms of [[small], [left, small], [small, left]]) {
+      for (const fx of [0.3, 0.5, 0.7]) {
+        for (const fy of [0.3, 0.5, 0.7]) {
+          assert.equal(gripUnder(view, rooms, 30 + (5 + fx) * s, 30 + (5 + fy) * s), null, `middle (${fx}, ${fy}) at cell size ${s}`);
+        }
+      }
+    }
+    const at = (wx, wy, dx = 0, dy = 0) => gripUnder(view, [small], 30 + wx * s + dx, 30 + wy * s + dy)?.edge ?? null;
+    assert.equal(at(6, 5.5), 'r', `right edge at ${s}`);
+    assert.equal(at(5.5, 6), 'b', `bottom edge at ${s}`);
+    assert.equal(at(6, 6), 'rb', `corner at ${s}`);
+    assert.equal(at(6, 5.5, 6), 'r', `just outside the right edge at ${s}`);
+    assert.equal(at(6, 5.5, Math.max(7, s * 0.45) + 1), null, `well outside at ${s}`);
+  }
+  // Only your new rooms have grips.
+  assert.equal(gripUnder({ s: 20, x: 0, y: 0 }, [{ rects: [[0, 0, 2, 2]], isNew: false }], 40, 20), null);
+});
+
+test('V6-rooms-4: the world map presses and hovers by the same grip rule', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const src = await readFile(new URL('../../editor/rooms/world-map.js', import.meta.url), 'utf8');
+  assert.match(src, /gripUnder\(view, env\.rooms\(\), px, py\)/);
+  assert.doesNotMatch(src, /edgeOf/);
+});

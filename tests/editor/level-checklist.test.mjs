@@ -45,3 +45,29 @@ test('BEG-8: auto steps still count as done (they are fine, just labelled)', () 
   const p = checklistProgress(steps);
   assert.ok(p.done >= 3, `door+floor+saved counted (${p.done} of ${p.total})`);
 });
+
+// V6-rooms-3: only a Boss shuts Boss gates (js/works/run/run-gates.js, or the room's game boss).
+// A Mini-boss has no fight, so the step must not promise that its gates close.
+test('V6-rooms-3: the gates step says they close only when a Boss fights in the room', () => {
+  // A gate with rock past both ends (sealed), and your own enemy '1' in the room.
+  const map = starterMap().map((row, r) => r === 11 ? row.slice(0, 5) + '#' + row.slice(6)
+    : r === 12 || r === 13 ? row.slice(0, 5) + 'G' + row.slice(6)
+      : r === 14 ? row.slice(0, 5) + 'G' + row.slice(6, 20) + '1' + row.slice(21) : row);
+  const gates = extra => levelChecklist({ map, doors: 1, foeGlyphs: ['1'], ...extra }).find(s => s.id === 'boss-gates');
+
+  const mini = gates({ bossGlyphs: [] }); // '1' is a Mini-boss: a foe, but not a boss
+  assert.equal(mini.done, true, 'the gate itself is built well');
+  assert.doesNotMatch(mini.hint, /close while the fight runs/);
+  assert.match(mini.hint, /stay open/);
+  assert.match(mini.hint, /Mini-boss does not count/);
+
+  assert.match(gates({ bossGlyphs: ['1'] }).hint, /close while the fight runs/, 'your own Boss');
+  assert.match(gates({ boss: 'clerk' }).hint, /close while the fight runs/, 'a game boss');
+  assert.match(gates({ bossGlyphs: ['2'] }).hint, /stay open/, 'a Boss of yours that is not in this room');
+});
+
+test('V6-rooms-3: the Room editor tells the checklist which of your enemies are a Boss', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const src = await readFile(new URL('../../editor/rooms/rooms.js', import.meta.url), 'utf8');
+  assert.match(src, /bossGlyphs: Object\.keys\(data\.foes\)\.filter\(g => foeTier\(data\.foes\[g\]\) === 'boss'\)/);
+});

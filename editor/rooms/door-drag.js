@@ -44,6 +44,18 @@ export function normalizeDoor(raw, wall) {
   return { cell, off, size };
 }
 
+// The options of a door that starts again at the usual place (a move or resize changed its
+// wall), keeping its width and shutter. The usual place on a side wall only holds 4 tiles, so
+// a wider door is given the lowest place that holds it; otherwise nothing could be saved.
+export function startAgain(o, orient) {
+  const keep = {};
+  if (o?.size) keep.size = o.size;
+  if (o?.shutter) keep.shutter = o.shutter;
+  const lowest = maxOff(orient, o?.size || DEFAULT_SIZE);
+  if (defaultOff(orient) > lowest) keep.off = lowest;
+  return keep;
+}
+
 // World tile along the wall (row for a vertical wall, column for a horizontal one) of a
 // door's opening: { start, end } inclusive. `i` picks a tile inside the opening.
 export function doorWorldSpan(door, wall, i = 0) {
