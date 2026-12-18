@@ -153,12 +153,27 @@ function renderWarn(e) {
 }
 
 // --- editor panel ------------------------------------------------------------------------------------
+function undoChangeButton(e) {
+  return h('button', { 'data-undo-change': '', onclick: () => { edits.delete(e.key); setDirty(edits.size > 0); renderList(); renderEditor(); drawPreview(); } }, 'Undo my change');
+}
+// V3-coverage-2: typing must reveal "Undo my change" at once, not only after some later
+// re-render — but re-rendering the whole panel per keystroke would steal the caret from the
+// textarea being typed in. So setEdit only syncs this one button in the links row: the
+// textarea element (focus, caret, selection) is never touched.
+function syncUndoButton(e) {
+  const row = document.getElementById('editorLinks');
+  if (!row || entryByKey(selectedKey) !== e) return;
+  const btn = row.querySelector('[data-undo-change]');
+  if (edits.has(e.key) && !btn) row.append(undoChangeButton(e));
+  else if (!edits.has(e.key) && btn) btn.remove();
+}
 function setEdit(e, patch) {
   const cur = edits.get(e.key) || {};
   edits.set(e.key, { ...cur, ...patch });
   setDirty(true);
   drawPreview();
   renderList();
+  syncUndoButton(e);
 }
 function renderEditor() {
   const box = $('#editor'), e = entryByKey(selectedKey);
@@ -197,8 +212,8 @@ function renderEditor() {
     }
   }
   const links = [h('a', { href: `../rooms/#room=${e.room}&tile=${e.col},${e.row}`, target: '_blank', 'data-icon': 'room', title: 'Open this room in the Room editor, centred on this tile' }, 'Go to the room')];
-  if (edits.has(e.key)) links.push(h('button', { onclick: () => { edits.delete(e.key); setDirty(edits.size > 0); renderList(); renderEditor(); drawPreview(); } }, 'Undo my change'));
-  out.push(h('div', { class: 'row' }, ...links));
+  if (edits.has(e.key)) links.push(undoChangeButton(e));
+  out.push(h('div', { class: 'row', id: 'editorLinks' }, ...links));
   box.replaceChildren(...out);
 }
 function selectEntry(key) {
