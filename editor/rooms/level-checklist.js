@@ -1,7 +1,7 @@
 // JUMP Room editor: "Make a level", the steps from an empty room to one worth playing, checked
 // against the room as it is painted now. Pure: tests import it (tests/editor/library.test.mjs).
 //
-// levelChecklist({ map, doors, doorways, wayBack, boss, played, saved, foeGlyphs, bossGlyphs, starter }) -> [step]
+// levelChecklist({ map, doors, doorways, wayBack, boss, played, saved, foeGlyphs, bossGlyphs, rewardFoes, signTexts, starter }) -> [step]
 //   map        the room's rows of glyphs, as painted
 //   doors      how many doors the room has
 //   doorways   those doors ({ side, wall, a, b, deep, shutter }): the gates step judges the room
@@ -13,6 +13,11 @@
 //   saved      whether everything is saved
 //   foeGlyphs  the glyphs of your own enemies ('1'…'9')
 //   bossGlyphs those of them that are a Boss (not a Mini-boss): only these shut Boss gates
+//   rewardFoes glyphs of your own foes that drop a heart piece where they fall (a mini-boss
+//              whose reward is set in the Bosses/Enemies editor; foeReward in custom.js)
+//   signTexts  the room's sign texts in reading order; a sign counts as a reward only when it
+//              has words, because the game leaves out a sign with none (V6-beginner-4). Null
+//              (the old callers) counts any painted sign.
 //   starter    true when the room is still exactly as a new room starts (rock border and
 //              floor, air inside — rooms.js isStarterMap). A new room also gets a door to
 //              its nearest neighbour when placed, so on a starter room the door and floor
@@ -65,7 +70,7 @@ function wayBackStep(wayBack) {
   return { ...base, done: !!wayBack?.entrances, label: 'Check the way back to a door', hint: wayBack?.entrances ? 'Checked: from every spot you can reach, jumps and sword dashes get you back out.' : 'From the lowest ground you reach, you should be able to get back to a door with jumps and sword dashes. If a pit has no way back up, add steps or platforms there, and play-test it (P) before sharing.' };
 }
 
-export function levelChecklist({ map = [], doors = 0, doorways = [], wayBack = null, boss = null, played = false, saved = false, foeGlyphs = [], bossGlyphs = [], starter = false } = {}) {
+export function levelChecklist({ map = [], doors = 0, doorways = [], wayBack = null, boss = null, played = false, saved = false, foeGlyphs = [], bossGlyphs = [], rewardFoes = [], signTexts = null, starter = false } = {}) {
   const foes = new Set([...Object.keys(GAME_ENEMIES), ...foeGlyphs]);
   const enemies = count(map, ch => foes.has(ch));
   const advice = bossRoomAdvice(boss, map);
@@ -74,6 +79,17 @@ export function levelChecklist({ map = [], doors = 0, doorways = [], wayBack = n
   const keyOr = (ch, word) => { const k = advertisedBrushKey(ch, { ownFoes: foeGlyphs }); return k && /^[A-Za-z0-9]$/.test(k) ? `${word} (${k})` : word; }; // V4-BEG-3: glyph-char keys (#, =) read as punctuation, not keys
   const groundWords = `${keyOr('#', 'rock')} or ${keyOr('=', 'planks')}`;
   const doorDone = doors > 0, floorDone = standable(map) >= 8;
+  // Every reward the game actually gives (V6-beginner-5): the heart/gun/module/Hook tiles, a
+  // sign with words in it (an empty sign is left out by the game, V6-beginner-4), and a placed
+  // mini-boss foe whose heart-piece reward is set in the Bosses editor. A shipped boss set for
+  // the room gives no reward of its own — its room's heart/gun tile is the reward, counted above.
+  const signHasWords = t => {
+    const v = typeof t === 'string' ? t : t && (t.text || t.keys);
+    return typeof v === 'string' && !!v.trim();
+  };
+  const rewardDone = count(map, ch => 'ogmk'.includes(ch)) > 0
+    || (signTexts ? signTexts.some(signHasWords) : count(map, ch => ch === 'S') > 0)
+    || count(map, ch => rewardFoes.includes(ch)) > 0;
   const painted = count(map, ch => ch === 'G') > 0;
   // Ticked only when the gate seals as painted (what sharing judges) and with the doors cut in
   // (what the game's checks judge), so the tick never stands beside either warning.
@@ -88,7 +104,7 @@ export function levelChecklist({ map = [], doors = 0, doorways = [], wayBack = n
     { id: 'enemy', label: 'Add something to fight', hint: 'Paint an enemy: the game\'s, or one of yours.', done: enemies > 0, fix: { brush: 'c' } },
     { id: 'danger', label: 'Add a danger', hint: 'Spikes (6) or molten slag (7) make the jumps count.', done: count(map, ch => '^v<>~'.includes(ch)) > 0, optional: true, fix: { brush: '^' } },
     { id: 'rest', label: 'Add a rest lamp', hint: 'A checkpoint that heals. Good before a hard part.', done: count(map, ch => ch === 'r') > 0, optional: true, fix: { brush: 'r' } },
-    { id: 'reward', label: 'Leave a reward', hint: 'A heart piece (3 make a heart), a gun, a module, the Hook or a sign at the end.', done: count(map, ch => 'ogmkS'.includes(ch)) > 0, optional: true, fix: { brush: 'o' } },
+    { id: 'reward', label: 'Leave a reward', hint: 'A heart piece (3 make a heart), a gun, a module, the Hook, a sign with words, or a mini-boss whose heart piece drops where it falls.', done: rewardDone, optional: true, fix: { brush: 'o' } },
     ...(boss ? [
       { id: 'boss-anchor', label: 'Place the Boss anchor', hint: (advice.find(a => a.brush === 'K') || {}).text || 'The boss hangs at the Boss anchor (K).', done: count(map, ch => ch === 'K') === 1, fix: { brush: 'K' } },
     ] : []),

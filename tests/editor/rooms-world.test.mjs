@@ -214,20 +214,23 @@ test('rooms-world: renaming a room moves every reference and refuses a taken id'
   assert.equal(renameRoomData(data, 'A9', 'A10').ok, false, 'a taken id is refused');
   assert.ok(data.rooms.A9, 'and nothing changed');
   assert.equal(renameRoomData(data, 'A9', 'x9').ok, false, 'a malformed id is refused');
-  const r = renameRoomData(data, 'A9', 'B9');
+  // The new id is computed free (freeRoomId): B9 is the first B id the editor hands out, so a
+  // beginner's first District B room would already own a hard-coded B9 here (V6-beginner-1).
+  const newId = freeRoomId(data, 'B');
+  const r = renameRoomData(data, 'A9', newId);
   assert.ok(r.ok, r.why);
-  assert.ok(data.rooms.B9 && !data.rooms.A9);
-  assert.deepEqual(data.doors, [['B9', 'A10', {}]]);
-  assert.deepEqual(data.rooms.B9.entries, { A10: [3, 10] });
-  assert.equal(data.rooms.B9.like, 'A10');
-  assert.deepEqual(data.rooms.B9.params.j, [{ to: 'A10' }]);
-  assert.deepEqual(data.rooms.B9.params.l, ['shutter:B9'], 'a flag minted for the room follows it');
-  assert.ok(data.scenery.B9 && !data.scenery.A9, 'art layers follow');
+  assert.ok(data.rooms[newId] && !data.rooms.A9);
+  assert.deepEqual(data.doors, [[newId, 'A10', {}]]);
+  assert.deepEqual(data.rooms[newId].entries, { A10: [3, 10] });
+  assert.equal(data.rooms[newId].like, 'A10');
+  assert.deepEqual(data.rooms[newId].params.j, [{ to: 'A10' }]);
+  assert.deepEqual(data.rooms[newId].params.l, [`shutter:${newId}`], 'a flag minted for the room follows it');
+  assert.ok(data.scenery[newId] && !data.scenery.A9, 'art layers follow');
   // remapRoomRefs itself refuses a rename onto a key that stays (A6).
   const clash = structuredClone(data);
-  const res = remapRoomRefs(clash, new Map([['B9', 'A10']]));
+  const res = remapRoomRefs(clash, new Map([[newId, 'A10']]));
   assert.ok(res.errors && res.errors.length, 'the collision is named, not silently overwritten');
-  assert.ok(clash.rooms.B9, 'and the data is untouched');
+  assert.ok(clash.rooms[newId], 'and the data is untouched');
 });
 
 test('rooms-world: duplicating a room deep-copies its content with no doors, start or arrival spots (M1)', () => {
@@ -624,6 +627,26 @@ test('wave5: author refuses a grounded foe boxed into solid rock (painted into a
   try {
     const r = fine.author('--check');
     assert.ok(r.ok, `a foe on open air above the floor passes:\n${r.out}`);
+  } finally { fine.done(); }
+});
+
+// --- wave 7 (V6-beginner-4): a sign with no words is warned about by name ------------------------
+test('wave7: the author warns by name about a sign with no words, and strict refuses it', () => {
+  const signRoom = text => ({ name: 'Hall', rects: [[1, 11, 1, 1]], map: blank(1, 1, [{ c: 5, r: 14, ch: 'S' }]), params: { S: [text] } });
+  const empty = sandbox({ ...EMPTY, rooms: { A9: signRoom('') }, doors: [] });
+  try {
+    const r = empty.author('--check');
+    assert.ok(r.ok, `an empty sign saves with a warning, never a refusal:\n${r.out}`);
+    assert.match(r.out, /warning: A9: the sign at 5,14 has no words, so the game leaves it out/);
+    const strict = empty.author('--check', '--strict');
+    assert.equal(strict.ok, false, 'strict mode refuses a sign with no words');
+    assert.match(strict.out, /A9: the sign at 5,14 has no words/);
+  } finally { empty.done(); }
+  const fine = sandbox({ ...EMPTY, rooms: { A9: signRoom('hello') }, doors: [] });
+  try {
+    const r = fine.author('--check');
+    assert.ok(r.ok, `a sign with words passes:\n${r.out}`);
+    assert.doesNotMatch(r.out, /sign at 5,14 has no words/);
   } finally { fine.done(); }
 });
 

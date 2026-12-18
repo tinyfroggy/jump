@@ -40,6 +40,27 @@ test('BEG-8: a starter room whose floor was erased is not "already fine" anywher
   assert.equal(checklistProgress(steps).next.id, 'door');
 });
 
+// V6-beginner-4/5: "Leave a reward" counts every reward the game actually gives — a placed
+// mini-boss whose heart-piece reward is set in the Bosses editor counts, and a sign counts only
+// when it has words (the game leaves out a sign with none).
+test('reward step counts a mini-boss heart piece and a sign with words, not an empty sign (V6-beginner-4/5)', () => {
+  const place = ch => {
+    const rows = starterMap().map(r => [...r]);
+    rows[14][5] = ch;
+    return rows.map(r => r.join(''));
+  };
+  // A mini-boss glyph whose reward is set (rewardFoes from foeReward) counts with no o/g/m/k/S tile.
+  assert.equal(levelChecklist({ map: place('1'), doors: 1, rewardFoes: ['1'] }).find(s => s.id === 'reward').done, true);
+  // The same glyph with no reward set does not count.
+  assert.equal(levelChecklist({ map: place('1'), doors: 1, rewardFoes: [] }).find(s => s.id === 'reward').done, false);
+  // A sign with words counts; an empty (or spaces-only) sign does not — the game leaves it out.
+  assert.equal(levelChecklist({ map: place('S'), doors: 1, signTexts: ['hello'] }).find(s => s.id === 'reward').done, true);
+  assert.equal(levelChecklist({ map: place('S'), doors: 1, signTexts: [''] }).find(s => s.id === 'reward').done, false);
+  assert.equal(levelChecklist({ map: place('S'), doors: 1, signTexts: ['   '] }).find(s => s.id === 'reward').done, false);
+  // The tiles still count as before.
+  assert.equal(levelChecklist({ map: place('o'), doors: 1, signTexts: [] }).find(s => s.id === 'reward').done, true);
+});
+
 test('BEG-8: auto steps still count as done (they are fine, just labelled)', () => {
   const steps = levelChecklist({ map: starterMap(), doors: 2, starter: true, saved: true });
   const p = checklistProgress(steps);

@@ -394,20 +394,24 @@ test('V2-content-1: resize remaps foeParams positionally (survivors keep theirs,
 });
 
 test('V2-content-1: room duplicate carries foeParams validly; room delete removes them with the room', async () => {
-  const { duplicateRoomData } = await import('../../editor/rooms/room-duplicate.js');
+  const { duplicateRoomData, nextRoomId } = await import('../../editor/rooms/room-duplicate.js');
   const { deleteRoomData } = await import('../../editor/rooms/room-move.js');
   const { syncFoeParams: syncFP } = await import('../../editor/shared/foe-core.js');
   const data = {
     rooms: { A9: { name: 'R', rects: [[0, 0, 1, 1]], map: ['.2..', '####'], foeParams: { '2': [{ hp: 9 }] } } },
     overrides: {}, scenery: {}, doors: [], foes: { '2': { name: 'T', base: 'crawler', hp: 3 } }, sprites: {},
   };
-  const dup = duplicateRoomData(data, 'A9', 'B9', { x: 3, y: 3 });
+  // The copy's id is computed, never hard-coded: B9 is the first B id the editor hands out, so a
+  // beginner's first District B room already owns it (V6-beginner-1).
+  const copyId = nextRoomId(data, 'B');
+  assert.ok(copyId && copyId !== 'A9', 'a free B id exists for the copy');
+  const dup = duplicateRoomData(data, 'A9', copyId, { x: 3, y: 3 });
   assert.equal(dup.ok, true, JSON.stringify(dup));
-  assert.deepEqual(data.rooms.B9.foeParams, { '2': [{ hp: 9 }] }, 'copy carries the tunings with its identical map');
-  assert.deepEqual(syncFP(data.rooms.B9.foeParams, data.rooms.B9.map, ['2']).foeParams, data.rooms.B9.foeParams);
+  assert.deepEqual(data.rooms[copyId].foeParams, { '2': [{ hp: 9 }] }, 'copy carries the tunings with its identical map');
+  assert.deepEqual(syncFP(data.rooms[copyId].foeParams, data.rooms[copyId].map, ['2']).foeParams, data.rooms[copyId].foeParams);
   deleteRoomData(data, 'A9');
   assert.equal(data.rooms.A9, undefined, 'deleted room (and its foeParams) gone');
-  assert.deepEqual(syncFP(data.rooms.B9.foeParams, data.rooms.B9.map, ['2']).foeParams, data.rooms.B9.foeParams, 'surviving copy still in sync');
+  assert.deepEqual(syncFP(data.rooms[copyId].foeParams, data.rooms[copyId].map, ['2']).foeParams, data.rooms[copyId].foeParams, 'surviving copy still in sync');
 });
 
 test('V2-content-1 property: after any sequence of placement edits, foeParams is the sync fixed point', async () => {

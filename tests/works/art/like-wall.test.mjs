@@ -14,7 +14,7 @@ import { richGrid } from '../../../js/works/art/grid.js';
 import { checkArt } from '../../../tools/works/custom-apply.mjs';
 import { validateShareData } from '../../../editor/shared/share.js';
 import { remapRoomRefs, unknownRoomFields } from '../../../editor/shared/room-refs.js';
-import { duplicateRoomData } from '../../../editor/rooms/room-duplicate.js';
+import { duplicateRoomData, nextRoomId } from '../../../editor/rooms/room-duplicate.js';
 import { resizeRoom } from '../../../editor/rooms/room-resize.js';
 
 function levelOf(id, colsF = null, rowsF = null) {
@@ -134,11 +134,14 @@ test('BGL-5: the likeWall reference is sorted for rename and survives duplicate 
   remapRoomRefs(dropped, new Map([['A2', null]]));
   assert.equal(dropped.scenery.A9.likeWall, undefined, 'dropping the like room removes the reference, not the room');
 
+  // The copy id is computed free: any hard-coded "far" id (A99 included) is one a busy
+  // beginner's editor will eventually hand out itself (V6-beginner-1).
+  const copyId = nextRoomId(data, 'A');
   const dup = structuredClone(data);
-  const r = duplicateRoomData(dup, 'A9', 'A99', { x: 40, y: 0 });
+  const r = duplicateRoomData(dup, 'A9', copyId, { x: 40, y: 0 });
   assert.equal(r.ok, true, JSON.stringify(r));
-  assert.equal(dup.scenery.A99.likeWall, 'A2', 'duplicate carries the wall reference');
-  assert.equal(dup.scenery.A99.likeWallFit, 'cover');
+  assert.equal(dup.scenery[copyId].likeWall, 'A2', 'duplicate carries the wall reference');
+  assert.equal(dup.scenery[copyId].likeWallFit, 'cover');
 
   const grown = structuredClone(data);
   const rr = resizeRoom(grown, RECTS, 'A9', 2, 1);
@@ -173,7 +176,7 @@ test('V2-BG-1: a scenery entry whose only content is a borrowed wall survives me
   assert.equal(merged.data.scenery.A9?.likeWallFit, 'tile');
 
   const data = { rooms: { A9: structuredClone(roomDef) }, scenery: { A9: { likeWall: 'A2' } }, doors: [] };
-  const dup = duplicateRoomData(structuredClone(data), 'A9', 'A99', { x: 40, y: 0 });
+  const dup = duplicateRoomData(structuredClone(data), 'A9', nextRoomId(data, 'A'), { x: 40, y: 0 });
   assert.equal(dup.ok, true, JSON.stringify(dup));
   assert.equal(dup.scenery.likeWall, 'A2', 'duplicate carries a likeWall-only entry');
   const grown = structuredClone(data);
