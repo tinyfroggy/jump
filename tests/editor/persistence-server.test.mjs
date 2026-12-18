@@ -395,14 +395,19 @@ test('V2-PER-2: erase-and-delete racing a meanwhile placement — pair stays con
     assert.equal(placerSave.status, 200, `placer save: ${placerSave.body.slice(0, 200)}`);
     assert.ok((placerSave.json.conflicts || []).some(c => c.key === 'B9' && c.erased === '2'), `placer told on next save: ${JSON.stringify(placerSave.json.conflicts)}`);
 
-    // Placer edits the room (keeps the glyph) and saves: refused, but in plain words, no gate jargon.
+    // Placer edits the room (keeps the glyph) and saves: the merge re-applies the erase
+    // to their room, their other edits land, and the loss is reported — no retry needed,
+    // no gate jargon. (A save the re-apply cannot reach still gets the plain-words
+    // translation of the gate refusal in devApi.)
     const editedRooms = clone(placedRooms);
     editedRooms.B9 = { ...editedRooms.B9, params: { ...(editedRooms.B9.params || {}), note: ['hi'] } };
     const editedSave = await post(port, { sections: { rooms: editedRooms }, base: placerBase, check: false });
-    assert.equal(editedSave.status, 422, `dangling placement refused: ${editedSave.status} ${editedSave.body.slice(0, 200)}`);
-    const errs = (editedSave.json.errors || []).join('\n');
-    assert.doesNotMatch(errs, /unknown tile/, `no gate jargon reaches the user: ${errs}`);
-    assert.match(errs, /enemy 2/i, `plain-words refusal names the enemy: ${errs}`);
+    assert.equal(editedSave.status, 200, `edited placer save lands with the glyph erased: ${editedSave.status} ${editedSave.body.slice(0, 200)}`);
+    const afterEdited = diskOf(dir);
+    assert.ok(!(afterEdited.rooms.B9.map || []).some(row => row.includes('2')), 'glyph erased from the edited room too — pair consistent');
+    assert.deepEqual(afterEdited.rooms.B9.params && afterEdited.rooms.B9.params.note, ['hi'], 'the placer’s other edit to the room survives');
+    assert.ok((editedSave.json.conflicts || []).some(c => c.key === 'B9' && c.erased === '2'), `placer told on the edited save too: ${JSON.stringify(editedSave.json.conflicts)}`);
+    assert.doesNotMatch((editedSave.json.errors || []).join('\n'), /unknown tile/, 'no gate jargon reaches the user');
   } finally {
     await stop(srv);
     rmSync(dir, { recursive: true, force: true });
