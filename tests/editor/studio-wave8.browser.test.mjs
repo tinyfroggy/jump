@@ -373,13 +373,32 @@ for (const c of [
     const { page } = s;
     await pick(page, c.old);
     const name = page.getByRole('textbox', { name: c.label });
-    const box = await name.boundingBox();
+    // The name box can sit far below the fold (Bosses: y≈2607 in an 820 px viewport). A raw
+    // coordinate click there hit nothing, so this passed even with the form lock removed
+    // (V6-tests-1). Scroll it into view first and prove the click point lands on the box —
+    // checked before the press, because an inert (locked) box is skipped by elementFromPoint.
+    await name.scrollIntoViewIfNeeded();
+    const clickPoint = async () => {
+      const box = await name.boundingBox();
+      assert.ok(box, 'the name box is on the page');
+      const x = box.x + box.width - 4, y = box.y + box.height / 2;
+      const viewport = page.viewportSize();
+      assert.ok(x >= 0 && y >= 0 && x < viewport.width && y < viewport.height,
+        `the click point (${x}, ${y}) is inside the ${viewport.width}x${viewport.height} viewport`);
+      return [x, y];
+    };
+    const [preX, preY] = await clickPoint();
+    assert.equal(await name.evaluate((el, [px, py]) => document.elementFromPoint(px, py) === el, [preX, preY]), true,
+      'before the press, the click point is on the name box, not empty page');
     const release = await holdLoads(page);
     await c.press(page);
     await page.waitForTimeout(200);
     const said = await s.toast(page);
-    await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2);
+    await name.scrollIntoViewIfNeeded();
+    const [clickX, clickY] = await clickPoint();
+    await page.mouse.click(clickX, clickY);
     await page.keyboard.type('XYZ');
+    assert.equal(await name.inputValue(), c.old, 'typing while the new one loads did not reach the old name box');
     release();
     const list = page.locator(c.editor === 'bosses' ? '#list' : '#enemyList');
     await list.locator('.item.on', { hasText: c.made }).waitFor();
