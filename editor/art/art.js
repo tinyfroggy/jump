@@ -648,7 +648,7 @@ function renderUse() {
   sec('skull', 'Enemy or boss', 'Placed in rooms with its paint key (Room editor › Your enemies). It moves and attacks like one of the game\'s enemies; you pick its name, health and size. Kind: Enemy (no bar), Mini-boss (bar), Boss (bar + fight plan).',
     ...mine.map(([gl, f]) => h('div', { class: 'row' }, h('span', {}, `${gl} · ${f.name}`), h('span', { class: 'hint' }, `${f.base}, ${f.hp} hp${f.size > 1 ? `, ${f.size}x big` : ''}${foeTier(f) === 'boss' ? ', boss' : foeTier(f) === 'mini' ? ', mini-boss' : ''}`), h('span', { class: 'grow' }),
       h('button', { onclick: () => editFoe(gl) }, 'Edit'),
-      h('button', { onclick: () => { const r = duplicateFoe(data.foes, gl); if (!r) return toast('All enemy paint keys are in use.'); data.foes[r.glyph] = r.foe; setDirty(true); renderUse(); renderList(); toast(`Copied with paint key ${r.glyph}.`); } }, 'Duplicate'),
+      h('button', { onclick: () => { const r = duplicateFoe(data.foes, gl); if (!r) return toast('All enemy paint keys are in use.'); data.foes[r.glyph] = r.foe; setDirty(true); flushDraft(); renderUse(); renderList(); toast(`Copied with paint key ${r.glyph}.`); } }, 'Duplicate'),
       h('button', { class: 'danger', onclick: () => removeFoe(gl, f) }, 'Remove'))),
     mine.length ? '' : free.length ? h('button', { class: 'primary', onclick: () => editFoe(free[0], true) }, 'Make it an enemy or boss') : h('div', { class: 'hint' }, `All ${FOE_GLYPH_POOL.length} enemy paint keys are in use.`));
   // Block
@@ -709,8 +709,18 @@ async function removeFoe(gl, f) {
         const fresh = await loadData().catch(() => null);
         deleteFoeWithErase(data, gl, MAPS);
         const sentSnapshot = draftStore ? draftStore.beginSave(data) : null;
-        const r = fresh && saver ? (await saveFoeEraseFromRooms(saver, fresh, gl, MAPS)).r : null;
-        if (r && r.ok) { adoptSavedFoeSections(data, r); if (draftStore) draftStore.markSaved(sentSnapshot); if (draftStore) draftStore.clear(); setDirty(false); renderUse(); renderList(); toast(`Removed, and erased from ${where.join(', ')}. Saved.`); }
+        const sentFoes = JSON.parse(JSON.stringify(data.foes));
+        const mark = edits;
+        const res = fresh && saver ? await saveFoeEraseFromRooms(saver, fresh, gl, MAPS, sentFoes) : null;
+        const r = res && res.r;
+        if (r && r.ok) {
+          adoptSavedFoeSections(data, r, res.sent);
+          if (draftStore) draftStore.markSavedTo({ ...saver.base, scenery: data.scenery }, sentSnapshot);
+          if (edits === mark) { if (draftStore) draftStore.clear(); setDirty(false); }
+          else setDirty(true);
+          renderUse(); renderList();
+          toast(edits === mark ? `Removed, and erased from ${where.join(', ')}. Saved.` : `Removed, and erased from ${where.join(', ')}. Saved — but changes made while saving are not in yet; they save next.`);
+        }
         else {
           if (fresh) { data.foes = fresh.foes; data.rooms = fresh.rooms; data.overrides = fresh.overrides; }
           renderUse(); renderList();
@@ -1262,7 +1272,7 @@ async function save(isAuto) {
   if (got) renderList();
   if (r.ok) {
     setDirty(edits !== mark); gone.clear(); for (const k of Object.keys(renamed)) delete renamed[k]; for (const k of Object.keys(renamedBlocks)) delete renamedBlocks[k]; data.scenery = (r.sections && r.sections.scenery) || extra.scenery || data.scenery;
-    if (draftStore) draftStore.markSaved(sentSnapshot);
+    if (draftStore) draftStore.markSavedTo({ ...saver.base, scenery: data.scenery }, sentSnapshot);
     if (edits === mark && draftStore) draftStore.clear();
     renderList(); renderUse(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto) toast('Saved.');
   }

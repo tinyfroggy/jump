@@ -5,6 +5,7 @@
 // and base instead of hand-written copies (R-ROOMDATA-6). No DOM here: no editor page state.
 
 import { sectionSaver, saveSections, toast } from './common.js';
+import { adoptSavedDetailed, applyInPlace } from './save-merge.js';
 import { mergeWork } from './merge.js';
 import { renameSceneryForSave } from '../art/art-logic.js';
 import { applyEdits } from '../texts/texts-core.js';
@@ -65,7 +66,7 @@ export function saveCopiedFoeAndDrawing(saver, latestSprites, sprites) {
 // instead of being overwritten by this editor's stale copy. The caller has already deleted the
 // foe in its own data (the saver sends that); on failure the caller restores from `fresh`.
 const cloneJson = o => JSON.parse(JSON.stringify(o ?? {}));
-export async function saveFoeEraseFromRooms(saver, fresh, glyph, shipped) {
+export async function saveFoeEraseFromRooms(saver, fresh, glyph, shipped, sentFoes = null) {
   const base = { rooms: cloneJson(fresh && fresh.rooms), overrides: cloneJson(fresh && fresh.overrides) };
   const sent = cloneJson(fresh || {});
   const where = deleteFoeWithErase(sent, glyph, shipped);
@@ -78,11 +79,26 @@ export async function saveFoeEraseFromRooms(saver, fresh, glyph, shipped) {
     const text = r.conflictText;
     setTimeout(() => { try { toast(text, 9000); } catch { /* no toast here (tests) */ } }, 1200);
   }
-  return { r, where };
+  // The exact sections the saver sent (foes as the caller deleted them locally, rooms/
+  // overrides as erased here), so the ack can be adopted entry by entry (below) without
+  // destroying edits made during the flight (V4-PER-3).
+  return { r, where, sent: { foes: sentFoes || sent.foes || {}, rooms: sent.rooms || {}, overrides: sent.overrides || {} } };
 }
-// After a good erase save, adopt the server's merged rooms/overrides/foes into the editor's data.
-export function adoptSavedFoeSections(data, r) {
+// After a good erase save, adopt the server's merged rooms/overrides/foes into the editor's
+// data. With `sent` (what the save sent), adoption is per-entry (adoptSavedDetailed +
+// applyInPlace, the section saver's own merge): entries changed locally since the send —
+// edits made during the flight — keep the person's version instead of being wholesale
+// replaced by the saved sections (V4-PER-3). Without `sent`, the legacy whole-section
+// assignment stands for any other caller.
+export function adoptSavedFoeSections(data, r, sent) {
   if (!r || !r.ok || !r.sections) return;
+  if (sent) {
+    const secs = ['foes', 'rooms', 'overrides'];
+    const pick = o => Object.fromEntries(secs.map(s => [s, (o && o[s]) || {}]));
+    const adopted = adoptSavedDetailed(pick(data), pick(sent), pick(r.sections));
+    applyInPlace(data, adopted.value);
+    return;
+  }
   if (r.sections.rooms) data.rooms = r.sections.rooms;
   if (r.sections.overrides) data.overrides = r.sections.overrides;
   if (r.sections.foes) data.foes = r.sections.foes;
