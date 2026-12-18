@@ -4,7 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CUSTOM } from '../../../js/works/custom/custom.js';
-import { drawItem, forgetArt, roomMid } from '../../../js/works/custom/art.js';
+import { drawItem, drawPatternGrid, forgetArt, roomMid } from '../../../js/works/custom/art.js';
+import { screenRects } from '../../../js/works/view/layer-fit.js';
 import { ENV_OPTS } from '../../../js/env/env.js';
 import { checkArt } from '../../../tools/works/custom-apply.mjs';
 
@@ -79,6 +80,66 @@ test('BGL-7: repeat spacing floors at 1px in the game, repeatY tiles down, stamp
     assert.ok(ys.length > 3 && ys.every((y, i) => i === 0 || y - ys[i - 1] === 25), `repeatY stamps every 25px down: ${ys.slice(0, 5)}`);
     const flood = drawnRects({ x: 0, y: 0, repeat: 1, repeatY: 1 }, 5760, 3264, { x: 100, y: 100 });
     assert.ok(flood.length <= 32768, `one repeating item never stamps more than the screen cap (got ${flood.length})`);
+  } finally {
+    if (prevDoc === undefined) delete globalThis.document; else globalThis.document = prevDoc;
+    CUSTOM.sprites = oldSprites; forgetArt(); Object.assign(ENV_OPTS, oldOpts);
+  }
+});
+
+test('perf: a tiled picture fills as one pattern at full opacity; alpha, overlap and fractional grids keep stamping', () => {
+  const prevDoc = globalThis.document, oldSprites = CUSTOM.sprites, oldOpts = { ...ENV_OPTS };
+  canvasDocument();
+  try {
+    CUSTOM.sprites = { pic: drawing };
+    forgetArt();
+    ENV_OPTS.highContrast = false; ENV_OPTS.detail = 'high';
+    const recorder = () => {
+      const calls = { drawImage: 0, fillRect: [], translate: [], patterns: [] };
+      const g = {
+        globalAlpha: 1, fillStyle: null,
+        save() {}, restore() {}, scale() {}, beginPath() {}, fill() {},
+        translate(x, y) { calls.translate.push([x, y]); },
+        drawImage() { calls.drawImage++; },
+        fillRect(x, y, w, h) { calls.fillRect.push([x, y, w, h]); },
+        createPattern(tile, rep) { calls.patterns.push([tile, rep]); return { tile, rep }; },
+      };
+      return { g, calls };
+    };
+    const run = (it, W = 480, H = 272, cam = { x: 0, y: 0 }) => {
+      const { g, calls } = recorder();
+      drawItem(g, { art: 'pic', layer: 'back', depth: 1, ...it }, cam, roomMid(W, H), 0, 'full', { width: W, height: H });
+      return calls;
+    };
+    // Tile fit, native size: hundreds of stamps become one pattern fill over the union rect.
+    const tileIt = { fit: 'tile', x: 30, y: 20 };
+    const c1 = run(tileIt);
+    const rects1 = screenRects({ ...tileIt, art: 'pic', layer: 'back', depth: 1 }, 20, 10, 480, 272, { x: 0, y: 0 });
+    assert.ok(rects1.length >= 12, `tile stamps (${rects1.length})`);
+    assert.equal(c1.drawImage, 0, 'no per-stamp drawImage');
+    assert.equal(c1.patterns.length, 1);
+    assert.equal(c1.patterns[0][1], 'repeat');
+    assert.equal(c1.patterns[0][0].width, 20, 'native-size tile needs no rescaled canvas');
+    assert.deepEqual(c1.translate, [[Math.min(...rects1.map(r => r.x)), Math.min(...rects1.map(r => r.y))]]);
+    assert.deepEqual(c1.fillRect, [[0, 0, Math.max(...rects1.map(r => r.x + r.w)) - Math.min(...rects1.map(r => r.x)), Math.max(...rects1.map(r => r.y + r.h)) - Math.min(...rects1.map(r => r.y))]], 'one fill over the stamp union');
+    // Semi-transparent: pattern compositing rounds differently (measured ±1), so stamps stay.
+    const c2 = run({ ...tileIt, alpha: 0.8 });
+    assert.ok(c2.drawImage > 12 && !c2.patterns.length, `alpha stamps (${c2.drawImage})`);
+    // Overlapping repeats (spacing < picture): later copies paint over earlier ones; stamps stay.
+    const c3 = run({ x: 0, y: 0, repeat: 10, repeatY: 10 });
+    assert.ok(c3.drawImage > 12 && !c3.patterns.length, `overlap stamps (${c3.drawImage})`);
+    // Fractional drawn size: stamps stay.
+    const c4 = run({ fit: 'tile', x: 30, y: 20, scale: 0.33 });
+    assert.ok(c4.drawImage > 12 && !c4.patterns.length, `fractional stamps (${c4.drawImage})`);
+    // Flipped tile: the pattern cell is a mirrored copy, still one fill.
+    const c5 = run({ ...tileIt, flip: true });
+    assert.equal(c5.drawImage, 0, 'flipped tile fills as a pattern');
+    assert.equal(c5.patterns.length, 1);
+    assert.notEqual(c5.patterns[0][0].width, undefined, 'a flipped tile canvas was built');
+    // A context without createPattern (the older stubs) keeps the stamp loop untouched.
+    const { g: g2, calls: c6calls } = recorder(); delete g2.createPattern;
+    drawItem(g2, { art: 'pic', layer: 'back', depth: 1, ...tileIt }, { x: 0, y: 0 }, roomMid(480, 272), 0, 'full', { width: 480, height: 272 });
+    assert.equal(c6calls.drawImage, rects1.length, 'no createPattern: every stamp drawn');
+    assert.equal(drawPatternGrid(g2, { width: 20, height: 10 }, rects1), false);
   } finally {
     if (prevDoc === undefined) delete globalThis.document; else globalThis.document = prevDoc;
     CUSTOM.sprites = oldSprites; forgetArt(); Object.assign(ENV_OPTS, oldOpts);

@@ -201,10 +201,124 @@ export function screenRects(it, imgW, imgH, levelW, levelH, cam = {}, parallax =
 }
 // Is any copy of the item inside the room rect? (Seen by the editor's whole-room view; the
 // shrink-prune in room-resize judges by this, so a repeating item whose origin fell outside
-// but whose copies tile the retained room is kept — BGL-4.)
+// but whose copies tile the retained room is kept — BGL-4.) Arithmetic form of the roomRects
+// test (perf-editor-made): axisStarts only ever yields starts whose rect intersects the room
+// on that axis, the Cartesian product therefore intersects on both axes whenever both axis
+// lists are non-empty (the first stamp already does, so the stamp cap cannot hide it), and a
+// single 'once' rect is a plain interval test — exactly the roomRects().some() result, with
+// no rects materialised (the editor's item list calls this per item per render).
 export function itemVisibleInRoom(it, imgW, imgH, levelW, levelH) {
   const W = dim(levelW) || VIEW_W, H = dim(levelH) || VIEW_H;
-  return roomRects(it, imgW, imgH, W, H).some(r => r.x + r.w > 0 && r.x < W && r.y + r.h > 0 && r.y < H);
+  const iw = dim(imgW), ih = dim(imgH);
+  if (!it || !iw || !ih) return false;
+  const fit = normalizeFit(it), s = itemScale(it);
+  if (fit === 'stretch') return true;
+  if (fit === 'cover') return true; // centred with positive size: always overlaps the room
+  const bw = iw * s, bh = ih * s;
+  const x = Number.isFinite(+it.x) ? +it.x : 0, y = Number.isFinite(+it.y) ? +it.y : 0;
+  const rangeCount = (anchor, step, size, span) => { const [a, b] = axisRange(anchor, step, 0, span, size); return Math.max(0, b - a + 1); };
+  let xVis, yVis;
+  if (fit === 'tile') {
+    xVis = rangeCount(x, bw, bw, W) > 0;
+    yVis = rangeCount(y, bh, bh, H) > 0;
+  } else {
+    const rx = effectiveRepeat(it.repeat), ry = effectiveRepeat(it.repeatY);
+    xVis = rx ? rangeCount(x, rx, bw, W) > 0 : (x + bw > 0 && x < W);
+    yVis = ry ? rangeCount(y, ry, bh, H) > 0 : (y + bh > 0 && y < H);
+  }
+  return xVis && yVis;
+}
+
+// Does any stamp of the item (roomRects, caps included) contain the room point (px, py)?
+// The editor's hit test, without materialising up to MAX_ITEM_STAMPS rects per item per
+// mousemove (perf-editor-made). The result is exactly roomRects(...).some(r => px >= r.x &&
+// px < r.x + r.w && py >= r.y && py < r.y + r.h): per-axis stamp lists are axisStarts capped
+// at MAX_ITEM_STAMPS entries, stamps are enumerated row-major (y outer, x inner) and the
+// total is capped, so a containing stamp counts only when its row-major index is below the
+// cap — dense tiny tiles over a huge room keep the old top-left-first reach.
+export function itemContainsPoint(it, imgW, imgH, levelW, levelH, px, py) {
+  const W = dim(levelW) || VIEW_W, H = dim(levelH) || VIEW_H;
+  const iw = dim(imgW), ih = dim(imgH);
+  if (!it || !iw || !ih || !Number.isFinite(px) || !Number.isFinite(py)) return false;
+  const fit = normalizeFit(it), s = itemScale(it);
+  if (fit === 'stretch') return px >= 0 && px < W && py >= 0 && py < H;
+  if (fit === 'cover') {
+    const cs = Math.max(W / iw, H / ih) * s, w = iw * cs, h = ih * cs;
+    const x = (W - w) / 2, y = (H - h) / 2;
+    return px >= x && px < x + w && py >= y && py < y + h;
+  }
+  const bw = iw * s, bh = ih * s;
+  const x = Number.isFinite(+it.x) ? +it.x : 0, y = Number.isFinite(+it.y) ? +it.y : 0;
+  // The smallest stamp index on one axis whose rect contains p, as { rel, count } within the
+  // capped axisStarts list (rel = index in that list), or null when no listed stamp contains p.
+  const axisHit = (anchor, step, size, span, p) => {
+    if (!step) return (p >= anchor && p < anchor + size) ? { rel: 0, count: 1 } : null;
+    const [k0, k1] = axisRange(anchor, step, 0, span, size);
+    const count = Math.min(Math.max(0, k1 - k0 + 1), MAX_ITEM_STAMPS);
+    if (!count) return null;
+    const kFloor = Math.floor((p - anchor) / step);
+    const kLo = Math.floor((p - size - anchor) / step);
+    let best = null;
+    for (const k of [kLo - 1, kLo, kLo + 1, k0, kFloor - 1, kFloor, kFloor + 1]) {
+      const start = anchor + k * step;
+      if (p >= start && p < start + size) {
+        const rel = k - k0;
+        if (rel >= 0 && rel < count && (best === null || rel < best)) best = rel;
+      }
+    }
+    return best === null ? null : { rel: best, count };
+  };
+  const rx = fit === 'tile' ? bw : effectiveRepeat(it.repeat);
+  const ry = fit === 'tile' ? bh : effectiveRepeat(it.repeatY);
+  const ax = axisHit(x, rx, bw, W, px), ay = axisHit(y, ry, bh, H, py);
+  if (!ax || !ay) return false;
+  return ay.rel * ax.count + ax.rel < MAX_ITEM_STAMPS;
+}
+
+// A complete, regular, non-overlapping stamp grid, as a pattern-fill plan — or null when the
+// stamps are not one (perf-editor-made). The renderers (js/works/custom/art.js drawItem, the
+// Room editor's game-camera preview) replace hundreds of drawImage stamps of a tiled or
+// repeating picture with one pattern fill; that is pixel-identical only for an exact grid:
+// every stamp the same integer size, starts on an integer lattice (row-major, as roomRects
+// and screenRects emit) with step at least the stamp size on both axes (no overlap —
+// overlapping copies paint over each other in stamp order, which a pattern cannot say).
+// { x, y, w, h } is the union rect; a fill translated to (x, y) tiles the (stepX, stepY)
+// pattern cell over exactly the stamp rects. Null (the stamp loop) for everything else:
+// fractional sizes or anchors, gappy rows, different rect sizes, few stamps.
+export const PATTERN_MIN_STAMPS = 12;
+export function stampGridPlan(rects) {
+  if (!Array.isArray(rects) || rects.length < PATTERN_MIN_STAMPS) return null;
+  const bw = rects[0].w, bh = rects[0].h;
+  if (!Number.isInteger(bw) || !Number.isInteger(bh) || bw <= 0 || bh <= 0) return null;
+  let stepX = null, stepY = null, cols = null, rows = 0;
+  let rowY = rects[0].y, rowStartX = null, rowCount = 0, prevX = null;
+  for (const r of rects) {
+    if (!r || r.w !== bw || r.h !== bh || !Number.isInteger(r.x) || !Number.isInteger(r.y)) return null;
+    if (r.y !== rowY) {
+      if (cols === null) cols = rowCount;
+      else if (rowCount !== cols) return null;
+      const dy = r.y - rowY;
+      if (stepY === null) stepY = dy;
+      else if (dy !== stepY) return null;
+      rows++; rowY = r.y; rowCount = 0; prevX = null;
+    }
+    if (rowCount === 0) {
+      if (rowStartX === null) rowStartX = r.x;
+      else if (r.x !== rowStartX) return null;
+    } else {
+      const dx = r.x - prevX;
+      if (stepX === null) stepX = dx;
+      else if (dx !== stepX) return null;
+    }
+    prevX = r.x; rowCount++;
+  }
+  if (cols === null) cols = rowCount;
+  else if (rowCount !== cols) return null;
+  rows++;
+  if (stepX === null) stepX = bw;
+  if (stepY === null) stepY = bh;
+  if (!(stepX >= bw) || !(stepY >= bh)) return null;
+  return { x: rowStartX, y: rects[0].y, w: (cols - 1) * stepX + bw, h: (rows - 1) * stepY + bh, stepX, stepY, bw, bh, cols, rows };
 }
 // The item would vanish from the room entirely (its only rect, or every copy, is outside).
 export const itemOutsideRoom = (it, imgW, imgH, levelW, levelH) => !itemVisibleInRoom(it, imgW, imgH, levelW, levelH);

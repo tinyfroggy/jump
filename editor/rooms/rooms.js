@@ -12,9 +12,9 @@ import { worldFromGame, finishCheck } from '../../js/works/world/progress.js';
 import { intakeLights, paintIntakeLight, paintEdgeShadows } from '../../js/works/art/astra/lighting.js';
 import { EFFECTS, effectCanvas } from '../../js/works/art/astra/library.js';
 import { pen } from '../../js/works/art/astra/engraving.js';
-import { roomMid, sceneryFrameIndex } from '../../js/works/custom/art.js';
+import { roomMid, sceneryFrameIndex, drawPatternGrid } from '../../js/works/custom/art.js';
 import { thumbFrameIndex } from '../../js/works/custom/art-anim.js';
-import { roomRects as layerRoomRects, screenRects as layerScreenRects, stampInfo, clampedPos, itemOutsideRoom, normalizeFit, defaultDepthForLayer, MAX_ITEM_STAMPS, FIT_MODES } from '../../js/works/view/layer-fit.js';
+import { roomRects as layerRoomRects, screenRects as layerScreenRects, stampInfo, clampedPos, itemOutsideRoom, itemContainsPoint, normalizeFit, defaultDepthForLayer, MAX_ITEM_STAMPS, FIT_MODES } from '../../js/works/view/layer-fit.js';
 import { LIKE, foeSpeed, foeDamage, foeHpCap } from '../../js/works/custom/custom.js';
 import { isHexColour } from '../../js/works/custom/drawing-check.js';
 import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds, clampScreens, screenSize, thumbHash } from './room-preview.js';
@@ -634,6 +634,10 @@ function fit() {
 }
 const toTile = (mx, my) => [Math.floor((mx - view.x) / (T * view.zoom)), Math.floor((my - view.y) / (T * view.zoom))];
 let raf = 0;
+// Label writes on the mousemove path only when the text actually changes (perf-editor-made):
+// writing the same textContent still invalidates layout, and the next getBoundingClientRect
+// (the other pointermove listeners, the next draw) then pays a forced reflow.
+function setText(el, v) { if (el && el.textContent !== v) el.textContent = v; }
 function draw() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; drawNow(); }); }
 function drawNow() {
   if (!cur) return;
@@ -646,7 +650,7 @@ function drawNow() {
   if (mode === 'art') {
     (gameCam ? drawArtGameCam : drawArt)(g);
     g.setTransform(1, 0, 0, 1, view.x * d, view.y * d); drawPlayData(g, s); g.setTransform(1, 0, 0, 1, 0, 0);
-    $('#zoomv').textContent = `${Math.round(view.zoom * 100)}%`;
+    setText($('#zoomv'), `${Math.round(view.zoom * 100)}%`);
     // Animated scenery previews itself (ART-14): keep redrawing while a multi-frame
     // drawing is placed, throttled well below the frame rate.
     if (artAnimated()) { const now = performance.now(); if (now - artAnimT > 90) { artAnimT = now; draw(); } }
@@ -874,8 +878,8 @@ cv.addEventListener('pointermove', e => {
   if (mode === 'art') { artMove(e, mx, my); return; }
   const [c, rr] = hover;
   const ch = cur.grid[rr] && cur.grid[rr][c];
-  $('#at').textContent = ch === undefined ? '-' : `${c}, ${rr}`;
-  $('#what').textContent = ch === undefined ? '-' : `${ch === '.' ? 'Air' : (data.foes[ch] ? `${data.foes[ch].name} (new enemy)` : (GLYPHS[ch] || {}).name || ch)}${skinAt(c, rr) ? ` · block ${skinAt(c, rr)}` : ''}${isDoorTile(c, rr) ? ' · door' : ''}${inCells(c, rr) ? '' : ' · locked (outside the room)'}`;
+  setText($('#at'), ch === undefined ? '-' : `${c}, ${rr}`);
+  setText($('#what'), ch === undefined ? '-' : `${ch === '.' ? 'Air' : (data.foes[ch] ? `${data.foes[ch].name} (new enemy)` : (GLYPHS[ch] || {}).name || ch)}${skinAt(c, rr) ? ` · block ${skinAt(c, rr)}` : ''}${isDoorTile(c, rr) ? ' · door' : ''}${inCells(c, rr) ? '' : ' · locked (outside the room)'}`);
   if (!drag && !doorDrag && mode === 'tiles') { const ez = edgeZoneAt(mx, my); if (ez) cv.style.cursor = ez === 'r' ? 'ew-resize' : ez === 'b' ? 'ns-resize' : 'nwse-resize'; }
   if (doorDrag) { doorDragMove(mx, my); return; }
   if (!drag) {
@@ -2400,9 +2404,14 @@ function drawItemOnScreen(g, it, cam) {
   const { w: RW, h: RH } = roomPx();
   g.save();
   g.globalAlpha = Number.isFinite(it.alpha) ? it.alpha : 1;
-  for (const r of layerScreenRects(it, img.width, img.height, RW, RH, cam)) {
-    if (it.flip) { g.save(); g.translate(r.x + r.w, r.y); g.scale(-1, 1); g.drawImage(img, 0, 0, r.w, r.h); g.restore(); }
-    else g.drawImage(img, r.x, r.y, r.w, r.h);
+  const rects = layerScreenRects(it, img.width, img.height, RW, RH, cam);
+  // Offscreen identity canvas: the runtime's pattern fill applies here exactly (alpha 1 only).
+  const opaque = !Number.isFinite(it.alpha) || it.alpha === 1;
+  if (!(opaque && drawPatternGrid(g, img, rects, !!it.flip))) {
+    for (const r of rects) {
+      if (it.flip) { g.save(); g.translate(r.x + r.w, r.y); g.scale(-1, 1); g.drawImage(img, 0, 0, r.w, r.h); g.restore(); }
+      else g.drawImage(img, r.x, r.y, r.w, r.h);
+    }
   }
   g.restore();
 }
@@ -2501,8 +2510,11 @@ function drawArt(g) {
     if (!img) continue;
     const rects = layerRoomRects(it, img.width, img.height, w, hh);
     if (!rects.length) continue;
-    const bx = Math.max(0, Math.min(...rects.map(r => r.x))), by = Math.max(0, Math.min(...rects.map(r => r.y)));
-    const bx2 = Math.min(w, Math.max(...rects.map(r => r.x + r.w))), by2 = Math.min(hh, Math.max(...rects.map(r => r.y + r.h)));
+    // Bounds by a scalar loop (no mapped arrays, no 8192-argument spread) — same box.
+    let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+    for (const r of rects) { if (r.x < bx0) bx0 = r.x; if (r.y < by0) by0 = r.y; if (r.x + r.w > bx1) bx1 = r.x + r.w; if (r.y + r.h > by1) by1 = r.y + r.h; }
+    const bx = Math.max(0, bx0), by = Math.max(0, by0);
+    const bx2 = Math.min(w, bx1), by2 = Math.min(hh, by1);
     g.strokeStyle = '#f2c46d'; g.lineWidth = (idx === sel ? 2 : 1) * px;
     g.strokeRect(bx, by, Math.max(0, bx2 - bx), Math.max(0, by2 - by));
   }
@@ -2573,7 +2585,9 @@ function hitItem(x, y) {
     for (let i = list.length - 1; i >= 0; i--) {
       const it = list[i], img = it.layer === layer && itemImage(it);
       if (!img) continue;
-      if (layerRoomRects(it, img.width, img.height, RW, RH).some(r => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h)) return i;
+      // Arithmetic hit test (itemContainsPoint): the same stamps, caps included, without
+      // materialising up to 8192 rects for a tiled/repeating picture on every mousemove.
+      if (itemContainsPoint(it, img.width, img.height, RW, RH, x, y)) return i;
     }
   }
   return -1;
@@ -2634,11 +2648,11 @@ function artMove(e, mx, my) {
   previewPoint = [mx, my];
   if ((effectPick || gameCam) && !drag) draw();
   const [x, y] = roomXY(mx, my);
-  $('#at').textContent = `${Math.floor(x)}, ${Math.floor(y)} px`;
+  setText($('#at'), `${Math.floor(x)}, ${Math.floor(y)} px`);
   const hit = hitItem(x, y);
-  $('#what').textContent = hit >= 0 ? `${itemLabel(items()[hit])} · ${LAYER_NAME[items()[hit].layer]}` : effectPick ? `click to place ${EFFECTS[effectPick].label}` : artPick ? `click to place ${artPick}` : '-';
+  setText($('#what'), hit >= 0 ? `${itemLabel(items()[hit])} · ${LAYER_NAME[items()[hit].layer]}` : effectPick ? `click to place ${EFFECTS[effectPick].label}` : artPick ? `click to place ${artPick}` : '-');
   if (drag && drag.pan) { view.x = drag.vx + mx - drag.mx; view.y = drag.vy + my - drag.my; draw(); return; }
-  if (drag && drag.cut) { drag.x1 = x; drag.y1 = y; const b = cutBox(drag); $('#what').textContent = `cut ${b.w} x ${b.h}${b.big ? ' (512 at most)' : ''}`; draw(); return; }
+  if (drag && drag.cut) { drag.x1 = x; drag.y1 = y; const b = cutBox(drag); setText($('#what'), `cut ${b.w} x ${b.h}${b.big ? ' (512 at most)' : ''}`); draw(); return; }
   if (cutting) $('#what').textContent = 'drag a box to cut out';
   if (drag && drag.art && items()[sel]) {
     const snap = e.shiftKey ? 8 : 1;
