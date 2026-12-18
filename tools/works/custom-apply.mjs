@@ -8,6 +8,7 @@ import { auditRoom } from './door-rules.mjs';
 import { CUSTOM, customRoomIds, customFoes, BLOCK_BASES, FOE_BASES, FOE_GLYPH_POOL, foeHpCap, worldOf, WORLD_RE, MAIN_WORLD, GAME_BOSSES } from '../../js/works/custom/custom.js';
 import { RECTS, validRects, SOLID_TILE_SET } from '../../js/works/world/layout.js';
 import { carveDoor } from '../../js/works/world/door-carve.js';
+import { unsealedGateComponents } from '../../js/works/world/gate-seal.js';
 import { roomSoundErrors } from '../../js/works/world/room-sound.js';
 import { BOSS_MOVES, BOSS_FIGHT_LIMITS } from '../../js/works/bosses/moves.js';
 import { TRAP_RULES } from '../../js/works/world/traps.js';
@@ -304,31 +305,20 @@ export function checkArt(R, errors, warnings = errors) {
   // would strand work-in-progress in the draft and make editors open on shipped data
   // for legacy work files that contain one. Sharing refuses it instead (share
   // validation, the export gate, the merge tool and `npm run check`'s strict author
-  // step, which promotes warnings to errors). Flush rule as
-  // tools/works/door-audit.mjs; a run inside a longer perpendicular run is that run.
-  {
-    const SEAL = new Set(['#', '%', 'X', 'Y', 'A', 'H']);
-    for (const [id, g] of Object.entries(R)) {
-      // Direct callers in tests pass bare {w, h} stand-ins with no painted grid:
-      // there is no gate to judge there, and the rest of checkArt reads only w/h.
-      const rows = typeof g.lines === 'function' ? g.lines() : Array.isArray(g.map) ? g.map : [];
-      if (!rows.length) continue;
-      const H = rows.length, W = H ? rows[0].length : 0;
-      const at = (c, r) => (c < 0 || r < 0 || c >= W || r >= H ? '#' : rows[r][c]);
-      const unsealed = (c, r) => warnings.push(`${id}: a boss gate at ${c},${r} does not seal — paint rock directly past both ends of the gate so nobody can jump over it or stand on it`);
-      for (let c = 0; c < W; c++) for (let r = 0; r < H; r++) {
-        if (rows[r][c] !== 'G' || (r > 0 && rows[r - 1][c] === 'G')) continue;
-        let r1 = r; while (r1 + 1 < H && rows[r1 + 1][c] === 'G') r1++;
-        if (r1 === r && (at(c - 1, r) === 'G' || at(c + 1, r) === 'G')) continue;
-        // A single tile is a gate in whichever direction rock closes it on both ends.
-        const lone = r1 === r && SEAL.has(at(c - 1, r)) && SEAL.has(at(c + 1, r));
-        if (!lone && (!SEAL.has(at(c, r - 1)) || !SEAL.has(at(c, r1 + 1)))) unsealed(c, r);
-      }
-      for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
-        if (rows[r][c] !== 'G' || (c > 0 && rows[r][c - 1] === 'G')) continue;
-        let c1 = c; while (c1 + 1 < W && rows[r][c1 + 1] === 'G') c1++;
-        if (c1 === c) continue; // part of a vertical run, or a single tile judged above
-        if (!SEAL.has(at(c - 1, r)) || !SEAL.has(at(c1 + 1, r))) unsealed(c, r);
+  // step, which promotes warnings to errors). The flush rule is the one shared block
+  // rule in js/works/world/gate-seal.js — the same rule the checklist shows and the
+  // door audit gates on — so a gate painted two tiles thick warns in none of them
+  // (V6-content-2).
+  for (const [id, g] of Object.entries(R)) {
+    // Direct callers in tests pass bare {w, h} stand-ins with no painted grid:
+    // there is no gate to judge there, and the rest of checkArt reads only w/h.
+    const rows = typeof g.lines === 'function' ? g.lines() : Array.isArray(g.map) ? g.map : [];
+    if (!rows.length) continue;
+    for (const block of unsealedGateComponents(rows, 'G')) {
+      const runs = block.orientation === 'v' ? block.vertRuns : block.horizRuns;
+      for (const run of runs) {
+        const [c, r] = run.vert ? [run.c, run.r0] : [run.c0, run.r];
+        warnings.push(`${id}: a boss gate at ${c},${r} does not seal — paint rock directly past both ends of the gate so nobody can jump over it or stand on it`);
       }
     }
   }

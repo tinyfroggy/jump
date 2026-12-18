@@ -462,6 +462,84 @@ test('share-ready: a single boss gate tile warns until rock closes it on both en
   }
 });
 
+// V6-content-2: a gate painted two or three tiles thick seals the way the game plays it: the
+// thick direction's runs are the gate, and the short runs across it are not a second gate
+// needing rock at their own ends. All three judges (checklist, share, door audit, and the
+// author warning behind them) agree, sealed or not.
+test('share-ready V6-content-2: a boss gate painted thick seals in every judge, unsealed thick gates refuse in every judge', () => {
+  const [roomId] = freshIds(1);
+  // A vertical gate `t` tiles thick across a side doorway (rows 13-14), rock above every
+  // column; `unsealed` leaves the top of the first column open.
+  const vertical = (t, unsealed = false) => {
+    const tiles = [{ c: 0, r: 13, ch: '.' }, { c: 0, r: 14, ch: '.' }];
+    for (let c = 3; c < 3 + t; c++) {
+      tiles.push({ c, r: 13, ch: 'G' }, { c, r: 14, ch: 'G' });
+      if (!(unsealed && c === 3)) for (let r = 1; r <= 12; r++) tiles.push({ c, r, ch: '#' });
+    }
+    return tiles;
+  };
+  // A horizontal gate `t` tiles thick across a floor doorway (cols 13-14), rock past both
+  // ends of every row; `unsealed` leaves the left end of the first row open.
+  const horizontal = (t, unsealed = false) => {
+    const tiles = [{ c: 13, r: 0, ch: '.' }, { c: 14, r: 0, ch: '.' }];
+    for (let r = 3; r < 3 + t; r++) {
+      tiles.push({ c: 13, r, ch: 'G' }, { c: 14, r, ch: 'G' });
+      if (!(unsealed && r === 3)) for (let c = 1; c <= 12; c++) tiles.push({ c, r, ch: '#' });
+      for (let c = 15; c <= 28; c++) tiles.push({ c, r, ch: '#' });
+    }
+    return tiles;
+  };
+  const doorsFor = tiles => tiles.some(t => t.c === 0)
+    ? [{ side: 'L', wall: 0, a: 13, b: 14, to: 'A1' }]
+    : [{ side: 'T', wall: 0, a: 13, b: 14, to: 'A1' }];
+  const cases = [];
+  for (const t of [1, 2, 3]) {
+    cases.push([`vertical thick ${t}`, vertical(t), true]);
+    cases.push([`vertical thick ${t} open at the top`, vertical(t, true), false]);
+    cases.push([`horizontal thick ${t}`, horizontal(t), true]);
+    cases.push([`horizontal thick ${t} open at the left`, horizontal(t, true), false]);
+  }
+  for (const [what, tiles, sealed] of cases) {
+    const map = roomMap(CW, CH, tiles);
+    const data = { ...EMPTY, rooms: { [roomId]: { name: 'Gate', rects: [[30, 30, 1, 1]], map, params: {} } } };
+    assert.equal(bossGatesSealed(map), sealed, `${what}: checklist`);
+    assert.equal(unsealedGateErrors(data).length === 0, sealed, `${what}: share rule (${unsealedGateErrors(data).join(' | ')})`);
+    const audit = auditRoom(roomId, map, doorsFor(tiles));
+    const sealIssues = audit.issues.filter(i => i.what.startsWith('a closed door with air'));
+    assert.equal(sealIssues.length === 0, sealed, `${what}: door audit seal (${JSON.stringify(sealIssues)})`);
+    if (sealed) assert.deepEqual(audit.issues, [], `${what}: door audit has no other objection (${JSON.stringify(audit.issues)})`);
+  }
+  // The author gate behind saving/sharing says the same for a thick sealed gate.
+  // (No doorway opening in the edge here: the author refuses an opening with no door.)
+  const goodMap = roomMap(CW, CH, vertical(2).filter(t => t.c !== 0));
+  const good = { ...EMPTY, rooms: { [roomId]: { name: 'Gate', rects: [[30, 30, 1, 1]], map: goodMap, params: {} } } };
+  const s = sandbox(good);
+  try {
+    const built = s.exec(['tools/works/author-works.mjs', '--check']);
+    assert.ok(built.ok, `thick sealed gate saves:\n${built.out}`);
+    assert.doesNotMatch(built.out, /does not seal/, 'no author warning on a thick sealed gate');
+    const strict = s.exec(['tools/works/author-works.mjs', '--check', '--strict']);
+    assert.ok(strict.ok, `thick sealed gate passes strict:\n${strict.out}`);
+  } finally { s.done(); }
+});
+
+// V6-content-3 (rooms): duplicating a room twice from the original must not leave two rooms
+// with the same display name by default.
+test('share-ready V6-content-3: room copies get the first free copy name', async () => {
+  const { duplicateRoomData, roomCopyName } = await import('../../editor/rooms/room-duplicate.js');
+  const data = {
+    rooms: { A9: { name: 'Hall', rects: [[0, 0, 1, 1]], map: ['....', '####'] } },
+    overrides: {}, scenery: {}, doors: [], foes: {}, sprites: {}, blocks: {}, reskins: {},
+  };
+  const one = duplicateRoomData(data, 'A9', 'B9', { x: 2, y: 0 });
+  const two = duplicateRoomData(data, 'A9', 'B10', { x: 4, y: 0 });
+  assert.equal(one.ok && two.ok, true, JSON.stringify([one, two]));
+  assert.equal(data.rooms.B9.name, 'Hall copy');
+  assert.equal(data.rooms.B10.name, 'Hall copy 2', 'the second copy does not reuse the first copy\'s name');
+  assert.equal(roomCopyName(data, 'Hall'), 'Hall copy 3');
+  assert.equal(roomCopyName(data, ' hall '), 'Hall copy 3'.replace('Hall', 'hall'), 'names compare trimmed and case-insensitively');
+});
+
 // A heart piece a person painted may lie in the open, but not sealed where nobody can ever
 // pick it up, and a repainted shipped room keeps its own hidden one. Both only warn while
 // editing; the strict author (npm run check, the merge tool) refuses them.

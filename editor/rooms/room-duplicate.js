@@ -5,6 +5,15 @@
 // Pure data, no page needed, so the tests run it in node like room-move.js / room-resize.js.
 import { worldOfRoomId, shiftedRects } from './room-move.js';
 import { RECTS } from '../../js/works/world/layout.js';
+import { freeCopyName } from '../shared/foe-core.js'; // the one first-free copy-name rule (V6-content-3)
+
+// The first free display name for a copy of a room called `base`: "Base copy",
+// "Base copy 2", … (the shared foe rule), so duplicating the same room twice never
+// leaves two rooms sharing one name by default (V6-content-3).
+export function roomCopyName(data, base) {
+  const taken = Object.values((data && data.rooms) || {}).map(r => r && r.name);
+  return freeCopyName(base, taken);
+}
 
 const clone = v => (typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v)));
 const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
@@ -48,7 +57,7 @@ export function duplicateRoomData(data, srcId, newId, { x = 0, y = 0, world = nu
   if (Array.isArray(room.map)) room.map = room.map.map(l => (typeof l === 'string' ? l.replaceAll('P', '.') : l));
   if (targetWorld === 'main' && Array.isArray(room.map)) room.map = room.map.map(l => (typeof l === 'string' ? l.replaceAll('F', '.') : l));
   if (name != null) room.name = name;
-  else if (room.name) room.name = `${room.name} copy`;
+  else if (room.name) room.name = roomCopyName(data, room.name);
   delete room.start;
   delete room.worldName; // the copy never carries the map's start-room name
   delete room.entries; // arrival spots belong to the rooms around the original

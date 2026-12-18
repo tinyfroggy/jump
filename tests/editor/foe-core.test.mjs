@@ -13,7 +13,7 @@ import { ROOMS } from '../../js/works/rooms.js';
 import { RECTS } from '../../js/works/world/layout.js';
 import {
   normalizeFoe, foeToSave, clampHealth, nextFreeGlyph, freeGlyphs, isFoeGlyph,
-  duplicateFoe, foePlacement, canDeleteFoe, deleteFoeWithErase, allFoeDescriptors,
+  duplicateFoe, duplicateFoeNames, foePlacement, canDeleteFoe, deleteFoeWithErase, allFoeDescriptors,
 } from '../../editor/shared/foe-core.js';
 import { GAME_ENEMIES, HERO_INFO } from '../../editor/shared/game-things.js';
 import { HEALTH } from '../../js/works/run.js';
@@ -86,6 +86,24 @@ test('ENT-8: duplicate deep-clones the fight and takes a fresh glyph past 9 when
   assert.equal(freeGlyphs(full).length, 0);
   assert.ok(isFoeGlyph('C') && isFoeGlyph('9') && !isFoeGlyph('x') && !isFoeGlyph('0') && !isFoeGlyph('c'),
     'pool glyphs only: shipped glyphs (x, c) and 0 are never allocated');
+});
+
+test('V6-content-3: duplicating a foe twice gives the first free copy names, never two of one name', () => {
+  const foes = { '1': { name: 'Gnat', base: 'crawler', hp: 3 } };
+  const first = duplicateFoe(foes, '1');
+  foes[first.glyph] = first.foe;
+  const second = duplicateFoe(foes, '1');
+  assert.equal(first.foe.name, 'Gnat copy');
+  assert.equal(second.foe.name, 'Gnat copy 2', 'the second copy of the original does not reuse the first copy\'s name');
+  foes[second.glyph] = second.foe;
+  assert.deepEqual(duplicateFoeNames(foes), [], 'no shared name, so no duplicate-name toast on later saves');
+  // A case-insensitive clash still counts, and a freed name is reused first.
+  const mixed = { '1': { name: 'Gnat', base: 'crawler', hp: 3 }, '2': { name: ' gnat COPY ', base: 'crawler', hp: 3 } };
+  assert.equal(duplicateFoe(mixed, '1').foe.name, 'Gnat copy 2');
+  const gap = { '1': { name: 'Gnat', base: 'crawler', hp: 3 }, '2': { name: 'Gnat copy 2', base: 'crawler', hp: 3 } };
+  assert.equal(duplicateFoe(gap, '1').foe.name, 'Gnat copy', 'the first free name wins, gaps included');
+  const ofCopy = duplicateFoe(foes, first.glyph);
+  assert.equal(ofCopy.foe.name, 'Gnat copy copy', 'duplicating a copy copies the copy\'s name');
 });
 
 test('ENT-3: the delete guard names placed rooms; erase-and-delete leaves nothing dangling', () => {

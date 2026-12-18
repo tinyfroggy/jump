@@ -103,6 +103,20 @@ export function foeToSave(old, f) {
 export function buildArtFoe(keep, fields) {
   return foeToSave(keep || {}, { ...(keep || {}), ...(fields || {}) });
 }
+// The first free copy name for `base`: "Base copy", "Base copy 2", … — the rule every
+// Duplicate button follows (foes here; rooms in room-duplicate.js; drawings use their
+// _2/_3 key form in uniqueSpriteName). Names compare trimmed and case-insensitively,
+// exactly as duplicateFoeNames groups them, so a second copy of the original never
+// reuses the first copy's name and earns the shared-name toast on every later save
+// (V6-content-3). `taken` is any iterable of names already in use.
+export function freeCopyName(base, taken) {
+  const stem = String(base || '').trim() || 'Enemy';
+  const used = new Set([...(taken || [])].map(n => String(n || '').trim().toLowerCase()));
+  for (let i = 1; ; i++) {
+    const candidate = i === 1 ? `${stem} copy` : `${stem} copy ${i}`;
+    if (!used.has(candidate.toLowerCase())) return candidate;
+  }
+}
 // A deep copy of an existing foe under a fresh glyph (ENT-8 "Duplicate"): same drawing, fight
 // plan deep-cloned, name marked as the copy. Returns { glyph, foe } or null when no glyph is free.
 export function duplicateFoe(foes, glyph) {
@@ -111,7 +125,8 @@ export function duplicateFoe(foes, glyph) {
   const to = nextFreeGlyph(foes);
   if (!to) return null;
   const n = normalizeFoe(src);
-  const foe = foeToSave(src, { ...n, name: `${src.name || n.name} copy` }); // old=src: dormant hp/reward ride along
+  const taken = Object.values(foes || {}).map(f => f && f.name);
+  const foe = foeToSave(src, { ...n, name: freeCopyName(src.name || n.name, taken) }); // old=src: dormant hp/reward ride along
   return { glyph: to, foe };
 }
 
