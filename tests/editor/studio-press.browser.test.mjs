@@ -85,26 +85,26 @@ test('BEG-1: Home "Make a level" opens the new-room dialog on a fresh frame', { 
 
 test('BEG-1: Home "New enemy" starts a new enemy on a fresh frame', { skip: !run && 'needs PLAYWRIGHT_CORE pointing at a playwright-core install (no browser available here; the test starts its own dev server when JUMP_URL is unset)' }, async t => {
   const page = await freshHome(t);
+  // The enemies already there, by paint key: the press must add one that is none of these,
+  // however many the game ships.
+  const before = await page.evaluate(async () => Object.keys((await import(`/js/works/custom-data.js?before=${Date.now()}`)).default.foes || {}));
   await clickHomeCard(page, 'New enemy');
-  await page.waitForFunction(() => [...document.querySelectorAll('iframe.page.on')].some(f => {
-    const doc = f.contentDocument;
-    return /Enemy 2/.test(`${doc?.querySelector('#name')?.value} ${doc?.querySelector('#enemyList')?.textContent}`);
-  }), null, { timeout: HTTP_TIMEOUT_MS }).catch(() => {}); // the asserts below report
+  // The Enemies view as it stands: the paint keys under Yours, the selected one and its name box.
+  const readEnemies = () => page.evaluate(() => {
+    const keyOf = item => /^Enemy (\S+) ·/.exec(item?.querySelector('.sub')?.textContent || '')?.[1] || null;
+    for (const f of document.querySelectorAll('iframe.page.on')) {
+      const doc = f.contentDocument, list = doc?.querySelector('#enemyList');
+      if (list) return { yours: [...list.querySelectorAll('.item:not(.game)')].map(keyOf), selected: keyOf(list.querySelector('.item.on')), name: doc.querySelector('#foeName')?.value ?? null };
+    }
+    return { yours: [], selected: null, name: null };
+  });
+  const isNew = m => !!m.selected && !before.includes(m.selected);
+  let made = await readEnemies();
+  for (const end = Date.now() + HTTP_TIMEOUT_MS; !isNew(made) && Date.now() < end; made = await readEnemies()) await page.waitForTimeout(100);
   const hash = await page.evaluate(() => location.hash);
   assert.match(hash, /#enemies/, `the Enemies view opened (hash ${hash})`);
-  const made = await page.evaluate(() => {
-    for (const f of document.querySelectorAll('iframe.page.on')) {
-      try {
-        const doc = f.contentDocument;
-        const name = doc && doc.querySelector('#name');
-        const list = doc && doc.querySelector('#enemyList');
-        return { name: name ? name.value : null, listText: list ? list.textContent.slice(0, 200) : '' };
-      } catch { /* next frame */ }
-    }
-    return {};
-  });
-  // A new enemy starts selected, named "Enemy 2" on a fresh copy (the shipped custom foe is
-  // number 1): the form the card press started, not the enemy that was already there.
-  assert.ok(/Enemy 2/.test(made.name || '') || /Enemy 2/.test(made.listText || ''),
-    `a new enemy form started (name=${JSON.stringify(made.name)}, list=${JSON.stringify(made.listText)})`);
+  // The form the card press started, not an enemy that was already there.
+  assert.ok(isNew(made), `a new enemy is selected (before=${JSON.stringify(before)}, view=${JSON.stringify(made)})`);
+  assert.deepEqual([...made.yours].sort(), [...before, made.selected].sort(), 'the list gained exactly that one');
+  assert.equal(made.name, 'New enemy', 'its form is open');
 });
