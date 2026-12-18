@@ -9,7 +9,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { freePort, startServe } from '../support/serve-kit.mjs';
+import { freePort, gameSandbox, startServe } from '../support/serve-kit.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const run = (script, args = [], env = {}) => spawnSync(process.execPath, [script, ...args],
@@ -83,14 +83,13 @@ function serveSandbox() {
   cpSync(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
   return dir;
 }
-async function spawnServe(env = {}, dir = ROOT) {
+async function spawnServe(env, dir) {
   return await startServe({ cwd: dir, env });
 }
 
 test('tools QA3: dev server refuses version != 1 (D3-3), deep JSON is a JSON 400 (D3-4), // is not a 500 (D3-5), static methods are 405 (D3-6), foreign Host is 403 (D3-7)', async () => {
-  const { srv, port, up } = await spawnServe();
-  const customFile = join(ROOT, 'js/works/custom-data.js');
-  const beforeBytes = readFileSync(customFile);
+  const dir = gameSandbox();
+  const { srv, port, up } = await spawnServe({}, dir);
   const post = (body, headers = {}) => httpReq(port, '/__dev/custom', {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body),
   });
@@ -148,7 +147,7 @@ test('tools QA3: dev server refuses version != 1 (D3-3), deep JSON is a JSON 400
     assert.equal((await httpReq(port, '/__dev/ping', { headers: { Host: `localhost:${port}` } })).status, 200, 'localhost Host still works');
   } finally {
     srv.kill();
-    if (!readFileSync(customFile).equals(beforeBytes)) writeFileSync(customFile, beforeBytes);
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -312,9 +311,10 @@ test('tools QA3: a dev server that cannot listen says so in one plain line, no s
   const port = await freePort();
   const holder = createServer();
   await new Promise(res => holder.listen(port, '127.0.0.1', res));
+  const dir = gameSandbox(); // startup work runs before the listen, so never on the checkout
   try {
     const r = spawnSync(process.execPath, ['tools/serve.mjs'], {
-      cwd: ROOT, encoding: 'utf8', timeout: 30000, env: { ...process.env, PORT: String(port) },
+      cwd: dir, encoding: 'utf8', timeout: 30000, env: { ...process.env, PORT: String(port) },
     });
     const s = out(r);
     assert.notEqual(r.status, 0, `second server exits non-zero:\n${s}`);
@@ -322,6 +322,7 @@ test('tools QA3: a dev server that cannot listen says so in one plain line, no s
     assert.doesNotMatch(s, /\n\s+at\s/, `no stack trace:\n${s}`);
   } finally {
     await new Promise(res => holder.close(res));
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

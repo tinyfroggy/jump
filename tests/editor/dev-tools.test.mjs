@@ -2,8 +2,8 @@
 // (tools/serve.mjs) and the map author tool (tools/works/author-works.mjs +
 // custom-apply.mjs) must refuse malformed data with named errors, never crash, never
 // leak absolute paths, and never write broken door tables. The author tool runs in a
-// throwaway copy (pattern of custom.test.mjs); the server runs on a free loopback port
-// and is only sent check-mode / refused requests, with custom-data.js restored after.
+// throwaway copy (pattern of custom.test.mjs); the server runs on a free loopback port,
+// in a throwaway copy too (serve-kit gameSandbox), never on the checkout under test.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MAPS } from '../../js/works/room-maps.js';
-import { startServe } from '../support/serve-kit.mjs';
+import { gameSandbox, startServe } from '../support/serve-kit.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const EMPTY = { version: 1, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
@@ -185,9 +185,13 @@ const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeou
 });
 
 test('tools QA: dev server survives bad URLs, refuses dot-paths and bad saves, answers 413 (E1, E5, E6, E13)', async () => {
-  const customFile = join(ROOT, 'js/works/custom-data.js');
-  const beforeBytes = readFileSync(customFile);
-  const { srv, port, up } = await startServe({ cwd: ROOT });
+  const dir = gameSandbox();
+  // Real dot-files in the served tree, so the refusals below refuse something that exists.
+  for (const [file, text] of [['.gitignore', 'dist/\n'], ['.git/config', '[core]\n'], ['.agents/skills/x', 'x\n']]) {
+    mkdirSync(join(dir, file, '..'), { recursive: true });
+    writeFileSync(join(dir, file), text);
+  }
+  const { srv, port, up } = await startServe({ cwd: dir });
   const post = (data, extra = {}) => httpReq(port, '/__dev/custom', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data, ...extra }),
   });
@@ -223,7 +227,7 @@ test('tools QA: dev server survives bad URLs, refuses dot-paths and bad saves, a
     assert.equal(r6.status, 422, r6.body);
     assert.match(r6.body, /A9: not a room/);
     noStack(r6.body);
-    assert.doesNotMatch(r6.body, new RegExp(ROOT.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'no absolute checkout path in the reply');
+    assert.ok(!r6.body.includes(dir) && !r6.body.includes(ROOT), 'no absolute checkout path in the reply');
     // E13: an oversized save is a 413 JSON answer, not a reset connection. (PER-7 raised
     // the editor-data limit to 64 MiB, so the oversize probe is now over that limit.)
     const bigBody = JSON.stringify({ data: { sprites: { x: 'A'.repeat((64 << 20) + (1 << 20)) } }, check: true });
@@ -233,7 +237,7 @@ test('tools QA: dev server survives bad URLs, refuses dot-paths and bad saves, a
     assert.equal((await httpReq(port, '/__dev/ping')).status, 200, 'server survives an oversized save');
   } finally {
     srv.kill();
-    if (!readFileSync(customFile).equals(beforeBytes)) writeFileSync(customFile, beforeBytes);
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -248,14 +252,15 @@ function serveSandbox() {
   cpSync(join(ROOT, 'tools'), join(dir, 'tools'), { recursive: true });
   return dir;
 }
-async function spawnServe(env = {}, dir = ROOT) {
+async function spawnServe(env, dir) {
   return await startServe({ cwd: dir, env });
 }
 const stackLike = s => /\n\s+at\s+\S+.*:\d+:\d+/.test(s) || /^\s*at\s+.+:\d+:\d+/m.test(s);
 
 test('tools QA2: dev API routes ignore the query string, content type is exact, IPv6 loopback origin saves (D2-2, D2-3, D2-4)', async () => {
-  const { srv, port, up } = await spawnServe();
-  const customFile = join(ROOT, 'js/works/custom-data.js');
+  const dir = gameSandbox();
+  const { srv, port, up } = await spawnServe({}, dir);
+  const customFile = join(dir, 'js/works/custom-data.js');
   const beforeBytes = readFileSync(customFile);
   try {
     assert.ok(up, 'server starts');
@@ -275,13 +280,14 @@ test('tools QA2: dev API routes ignore the query string, content type is exact, 
     assert.equal(v6.status, 200, `IPv6 loopback origin -> ${v6.status} ${v6.body}`);
   } finally {
     srv.kill();
-    if (!readFileSync(customFile).equals(beforeBytes)) writeFileSync(customFile, beforeBytes);
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test('tools QA2/E3-5/E3-6: __proto__ keys are refused with 400; constructor/prototype drawing names save', async () => {
-  const { srv, port, up } = await spawnServe();
-  const customFile = join(ROOT, 'js/works/custom-data.js');
+  const dir = gameSandbox();
+  const { srv, port, up } = await spawnServe({}, dir);
+  const customFile = join(dir, 'js/works/custom-data.js');
   const beforeBytes = readFileSync(customFile);
   const post = (path, data) => httpReq(port, path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data, check: true }) });
   try {
@@ -307,13 +313,14 @@ test('tools QA2/E3-5/E3-6: __proto__ keys are refused with 400; constructor/prot
     assert.equal((await post('/__dev/custom', {})).status, 200, 'ordinary data still checks ok');
   } finally {
     srv.kill();
-    if (!readFileSync(customFile).equals(beforeBytes)) writeFileSync(customFile, beforeBytes);
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test('tools QA2: an unvalidated candidate is never served during a check save (D2-1)', async () => {
-  const { srv, port, up } = await spawnServe();
-  const customFile = join(ROOT, 'js/works/custom-data.js');
+  const dir = gameSandbox();
+  const { srv, port, up } = await spawnServe({}, dir);
+  const customFile = join(dir, 'js/works/custom-data.js');
   const beforeBytes = readFileSync(customFile);
   try {
     assert.ok(up, 'server starts');
@@ -335,7 +342,7 @@ test('tools QA2: an unvalidated candidate is never served during a check save (D
     assert.ok(readFileSync(customFile).equals(beforeBytes), 'custom-data.js unchanged after a failed check');
   } finally {
     srv.kill();
-    if (!readFileSync(customFile).equals(beforeBytes)) writeFileSync(customFile, beforeBytes);
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -392,10 +399,11 @@ test('tools QA2: concurrent analytics posts all save (D2-6)', async () => {
 test('tools QA2: symlinks inside the game folder cannot escape the served root (D2-7)', async (t) => {
   const secretDir = mkdtempSync(join(tmpdir(), 'jump-secret-'));
   writeFileSync(join(secretDir, 'secret.txt'), 'outside-the-root\n');
-  const linkDir = join(ROOT, 'probe-linkdir-qa2');
-  const linkFile = join(ROOT, 'probe-linkfile-qa2.txt');
-  const linkGit = join(ROOT, 'probe-gitlink-qa2');
-  const { srv, port, up } = await spawnServe();
+  const dir = gameSandbox();
+  const linkDir = join(dir, 'probe-linkdir-qa2');
+  const linkFile = join(dir, 'probe-linkfile-qa2.txt');
+  const linkGit = join(dir, 'probe-gitlink-qa2');
+  const { srv, port, up } = await spawnServe({}, dir);
   try {
     assert.ok(up, 'server starts');
     try {
@@ -415,6 +423,7 @@ test('tools QA2: symlinks inside the game folder cannot escape the served root (
     srv.kill();
     for (const p of [linkDir, linkFile, linkGit]) rmSync(p, { recursive: true, force: true });
     rmSync(secretDir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

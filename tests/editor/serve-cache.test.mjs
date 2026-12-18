@@ -8,8 +8,9 @@
 // demoted /js/ code to revalidate-always after the first post-expiry revalidation.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { rmSync } from 'node:fs';
 import { request } from 'node:http';
-import { startServe } from '../support/serve-kit.mjs';
+import { gameSandbox, startServe } from '../support/serve-kit.mjs';
 
 const HTTP_TIMEOUT_MS = 30000;
 const get = (port, path, headers = {}) => new Promise((res, rej) => {
@@ -24,9 +25,10 @@ const get = (port, path, headers = {}) => new Promise((res, rej) => {
 });
 
 test('serve: /js code is briefly cacheable with ETag revalidation; editor data files and HTML are not', async () => {
-  const { srv, port, up } = await startServe({});
-  assert.ok(up, 'dev server started');
+  const dir = gameSandbox();
+  const { srv, port, up } = await startServe({ cwd: dir });
   try {
+    assert.ok(up, 'dev server started');
     const code = await get(port, '/js/main.js');
     assert.equal(code.status, 200);
     assert.match(code.headers['cache-control'] || '', /max-age=60/, 'game code gets the short repeat-play window');
@@ -56,5 +58,6 @@ test('serve: /js code is briefly cacheable with ETag revalidation; editor data f
     assert.equal(missing.status, 404, 'missing files still 404 under the new headers');
   } finally {
     srv.kill();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

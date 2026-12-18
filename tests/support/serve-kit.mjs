@@ -5,14 +5,48 @@
 // failure with a new port until /__dev/ping answers, up to a finite number of attempts. When it
 // gives up (up: false) no child it started is left running.
 import { spawn } from 'node:child_process';
+import { cpSync, mkdtempSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { request as httpRequest } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const MAX_ATTEMPTS = 8;
 export const READY_TRIES = 400;
 const READY_DELAY_MS = 100;
 const PING_TIMEOUT_MS = 1000;
 const PING_PATH = '/__dev/ping';
+
+const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
+
+// A dev server writes into its own tree (saves, and repairs at startup), so a test server must
+// never run on the checkout under test: its writes race the tests that copy that tree and leave
+// the developer's editor data files modified. Use this throwaway copy of the game instead; the
+// caller removes it.
+export function gameSandbox(prefix = 'jump-game-') {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  for (const name of ['index.html', 'editor', 'js', 'tools']) {
+    cpSync(join(REPO_ROOT, name), join(dir, name), { recursive: true, filter: src => !src.endsWith('.tmp') });
+  }
+  return dir;
+}
+
+// Real paths, so a sandbox whose js/ or tools/ is only a link back to the checkout counts too.
+const realOrNull = file => { try { return realpathSync(file); } catch { return null; } };
+const usesCheckout = cwd => ['tools/serve.mjs', 'js/works/custom-data.js'].some(file => {
+  const theirs = realOrNull(join(cwd, file));
+  return theirs !== null && theirs === realOrNull(join(REPO_ROOT, file));
+});
+
+// A server that ends without its test stopping it was stopped from outside (another process's
+// `pkill -f serve.mjs`, the OS) or crashed: every request after that fails with "socket hang up"
+// or ECONNREFUSED, so say what really happened next to those failures.
+const reportUnexpectedExit = (srv, log) => srv.once('exit', (code, signal) => {
+  if (srv.killed) return;
+  process.stderr.write(`serve-kit: the test's dev server (pid ${srv.pid}) ended without the test stopping it: ` +
+    `code ${code}, signal ${signal}. Its last output:\n${log().slice(-600)}\n`);
+});
 
 // R-ART-10: finite, load-tolerant defaults; tests keep their own request timeouts too.
 export const freePort = () => new Promise((res, rej) => {
@@ -54,6 +88,9 @@ export async function startServe({
   if (stdio !== 'pipe' && stdio !== 'ignore') {
     throw new TypeError(`startServe: stdio must be 'pipe' or 'ignore' (got ${JSON.stringify(stdio)})`);
   }
+  if (usesCheckout(cwd)) {
+    throw new Error('startServe: the server would run on the checkout under test and can rewrite its editor data files; pass cwd: gameSandbox()');
+  }
   let allLog = '';
   for (let attempt = 1; attempt <= attempts; attempt++) {
     const port = await portPicker();
@@ -73,7 +110,10 @@ export async function startServe({
       up = answered && LISTENING.test(log);
       if (!up) await new Promise(r => setTimeout(r, READY_DELAY_MS));
     }
-    if (up) return { srv, port, up, attempts: attempt, log: () => allLog };
+    if (up) {
+      reportUnexpectedExit(srv, () => log);
+      return { srv, port, up, attempts: attempt, log: () => allLog };
+    }
     const alive = srv.exitCode === null && srv.signalCode === null;
     if (!alive) {
       await closed;

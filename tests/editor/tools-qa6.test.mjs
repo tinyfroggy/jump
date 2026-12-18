@@ -8,7 +8,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startServe } from '../support/serve-kit.mjs';
+import { gameSandbox, startServe } from '../support/serve-kit.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const run = (script, args = [], opts = {}) => spawnSync(process.execPath, [script, ...args],
@@ -220,14 +220,14 @@ test('tools QA6: foes-plan --chek writes nothing, merge-editor-data refuses a se
 // throws. Needs a real browser (skipped without PLAYWRIGHT_CORE, like QA3).
 test('tools QA6: gallery menus capture reaches pause and map (D6-1)', async t => {
   if (!process.env.PLAYWRIGHT_CORE) { t.skip('PLAYWRIGHT_CORE not set'); return; }
-  const shotsPath = join(ROOT, 'dist/works/gallery/shots.json');
-  const hadShots = existsSync(shotsPath);
-  const beforeShots = hadShots ? readFileSync(shotsPath) : null;
-  const { srv, port, up } = await spawnServe({}, ROOT);
+  const dir = gameSandbox();
+  cpSync(join(ROOT, 'tests'), join(dir, 'tests'), { recursive: true }); // the gallery tool replays routes kept there
+  const shotsPath = join(dir, 'dist/works/gallery/shots.json');
+  const { srv, port, up } = await spawnServe({}, dir);
   try {
     assert.ok(up, 'server starts');
     const r = run('tools/works/gallery.mjs', ['--only', 'menus'], {
-      timeout: 900000, env: { ...process.env, JUMP_URL: `http://127.0.0.1:${port}/` },
+      cwd: dir, timeout: 900000, env: { ...process.env, JUMP_URL: `http://127.0.0.1:${port}/` },
     });
     const s = out(r);
     // Lead with the child's status and last output lines so a failure reason (stderr is
@@ -242,7 +242,7 @@ test('tools QA6: gallery menus capture reaches pause and map (D6-1)', async t =>
     noStack(s);
   } finally {
     srv.kill();
-    if (hadShots) writeFileSync(shotsPath, beforeShots); else rmSync(shotsPath, { force: true });
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
