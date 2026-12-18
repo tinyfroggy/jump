@@ -452,9 +452,23 @@ let last = performance.now(), acc = 0, frameErrors = 0;
 // MV-04 safety: the next frame is asked for first, and an error in one frame is logged (console and
 // localStorage 'jump-mv:lastError') instead of stopping the loop for good. The Works audio fades to
 // silence by itself when its frame() is not reached (engine.js watchdog).
+let playingPosted = false;
 function frame(now) {
   requestAnimationFrame(frame);
-  try { frameBody(now); } catch (err) {
+  try {
+    frameBody(now);
+    // V2-beginner-1/9: tell the editor the game really rendered its first frame. Until now
+    // the in-editor play-test hid its loading text on frame load and showed a black canvas
+    // while a wide room was still booting, and the checklist ticked "Play it" for a game
+    // that had shown nothing. Posted to the embedding parent, or to the opener for a tab.
+    if (!playingPosted && PLAYTEST !== null) {
+      playingPosted = true;
+      try {
+        if (EMBED && window.parent !== window) window.parent.postMessage({ jump: 'playing', room: PLAYTEST }, location.origin);
+        else if (window.opener && !window.opener.closed) window.opener.postMessage({ jump: 'playing', room: PLAYTEST }, location.origin);
+      } catch { /* no editor listening: harmless */ }
+    }
+  } catch (err) {
     frameErrors++;
     acc = 0; // no catch-up burst after a failing frame
     if (frameErrors > 3 && frameErrors % 600) return;

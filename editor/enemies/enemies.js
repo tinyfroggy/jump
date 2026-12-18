@@ -10,7 +10,8 @@ import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
 import { GAME_ENEMIES } from '../shared/game-things.js';
 import { markBooted } from '../shared/embed.js'; // Studio presses (#new) wait for boot (BEG-1)
-import { glyphKeyText, humanSpriteName } from '../shared/words.js'; // plain paint-key/drawing words (BEG-6, V2-coverage-7)
+import { humanSpriteName } from '../shared/words.js'; // plain drawing words (BEG-6, V2-coverage-7)
+import { paintKeyText } from '../shared/shortcut-table.js'; // honest press-this-key claims (V2-beginner-3)
 import { confirmAction } from '../shared/confirm-dialog.js'; // shared custom dialogs (V2-coverage-4)
 import { copyForEditing } from '../art/art-logic.js';
 import { foeDrawFrame } from '../../js/works/custom/art-anim.js';
@@ -153,7 +154,7 @@ function renderSettings() {
   const f = cur();
   if (!f) { box.replaceChildren(h('div', { class: 'hint' }, 'Pick an enemy on the left, or make a new one.')); spawnPreview(); return; }
   const mv = movementOf(f.base);
-  const nameIn = h('input', { id: 'foeName', value: f.name, style: 'width:170px', title: 'Its name (a boss shows it on its health bar)' });
+  const nameIn = h('input', { id: 'foeName', value: f.name, style: 'width:170px', title: 'Its name (a boss shows it on its health bar)', 'aria-label': 'Enemy name' });
   nameIn.addEventListener('input', () => { commit({ name: nameIn.value }); renderList(); });
   // V2-coverage-10: leaving the name empty used to save silently as "Enemy" (foeToSave's
   // default) with no notice. Say so once, on the change that settles it, and show the name.
@@ -166,7 +167,7 @@ function renderSettings() {
     }
     nameIn.value = data.foes[glyph].name;
   });
-  const digitSel = h('select', { id: 'foeDigit', title: 'The key that paints this enemy in a room (digits 1-9 first, then spare letters)' },
+  const digitSel = h('select', { id: 'foeDigit', 'aria-label': 'Paint key (a number or a letter)', title: 'The key that paints this enemy in a room (digits 1-9 first, then spare letters)' },
     [...FOE_GLYPH_POOL].filter(d => d === glyph || !data.foes[d]).map(d => h('option', { value: d, selected: d === glyph }, d)));
   digitSel.addEventListener('change', () => moveDigit(digitSel.value));
   // Drawing picker: thumbnails of the user's drawings, each badged with its pixel size (ENT-11).
@@ -196,7 +197,7 @@ function renderSettings() {
       pic.firstChild, h('span', { class: 'mvLabel' }, m.label), h('span', { class: 'mvBlurb' }, m.blurb));
   }));
   const cap = foeHpCap(f);
-  const hpIn = h('input', { type: 'number', id: 'foeHp', min: 1, max: cap, value: f.hp, title: `How many hits to beat it (a sword hit does 1). As a ${f.tier === 'enemy' ? 'plain enemy' : f.tier} it can have 1 to ${cap} health.` });
+  const hpIn = h('input', { type: 'number', id: 'foeHp', min: 1, max: cap, value: f.hp, 'aria-label': 'Health', title: `How many hits to beat it (a sword hit does 1). As a ${f.tier === 'enemy' ? 'plain enemy' : f.tier} it can have 1 to ${cap} health.` });
   hpIn.addEventListener('change', () => {
     const want = Math.round(Number(hpIn.value));
     commit({ hp: hpIn.value });
@@ -227,7 +228,7 @@ function renderSettings() {
   const fightNote = f.fight && f.tier !== 'boss'
     ? h('div', { class: 'hint', style: 'color:var(--gold)' }, `It has a fight plan (${f.fight.phases ? f.fight.phases.length : 0} phase${f.fight.phases && f.fight.phases.length > 1 ? 's' : ''}), kept but unused while it is a ${f.tier}. Make it a Boss to use it again — nothing is lost.`)
     : null;
-  const sizeSel = h('select', { id: 'foeSize', title: 'How big it is drawn and its body is' },
+  const sizeSel = h('select', { id: 'foeSize', 'aria-label': 'Size', title: 'How big it is drawn and its body is' },
     [1, 2, 3, 4].map(n => h('option', { value: n, selected: n === f.size }, n === 1 ? '1× (as drawn)' : `${n}× bigger`)));
   sizeSel.addEventListener('change', () => { commit({ size: +sizeSel.value }); renderList(); spawnPreview(); });
   const airIn = h('input', { type: 'checkbox', id: 'foeAir', title: 'Drawn in the middle of its square, floating, instead of standing on the floor' });
@@ -235,7 +236,7 @@ function renderSettings() {
   airIn.addEventListener('change', () => { commit({ air: airIn.checked }); spawnPreview(); });
   // Speed.
   const speedVal = h('span', {}, `${f.speed}×`);
-  const speedIn = h('input', { type: 'range', id: 'foeSpeed', min: 0.5, max: 2, step: 0.1, value: f.speed, title: 'How fast it moves (for a shooter: how fast it shoots)' });
+  const speedIn = h('input', { type: 'range', id: 'foeSpeed', min: 0.5, max: 2, step: 0.1, value: f.speed, 'aria-label': 'Speed', title: 'How fast it moves (for a shooter: how fast it shoots)' });
   speedIn.addEventListener('input', () => { speedVal.textContent = `${clampSpeed(speedIn.value)}×`; if (pvEnemy) pvEnemy.speedMul = clampSpeed(speedIn.value); });
   speedIn.addEventListener('change', () => { commit({ speed: speedIn.value }); renderList(); spawnPreview(); });
   // Damage.
@@ -252,7 +253,7 @@ function renderSettings() {
   box.replaceChildren(
     h('div', { class: 'row' }, h('label', {}, 'Name'), nameIn, infoTip('A boss shows it on its health bar.')),
     h('div', { class: 'row' }, h('label', {}, 'Number'), digitSel, infoTip('The key that paints it in rooms (1-9 are keys; later letters are clicked brushes). It cannot change while rooms use the old key.')),
-    h('div', { class: 'hint' }, `This is the key that paints it in the Room editor — ${glyphKeyText(glyph, f.name)}. You can have up to ${FOE_GLYPH_POOL.length} of your own (numbers and letters).`),
+    h('div', { class: 'hint' }, `This is the key that paints it in the Room editor — ${paintKeyText(glyph, f.name)}. You can have up to ${FOE_GLYPH_POOL.length} of your own (numbers and letters).`),
     placedLine,
     h('h2', { 'data-icon': 'crown' }, 'Enemy, mini-boss or boss'),
     tierBox,
@@ -287,7 +288,7 @@ function moveDigit(next) {
   }
   data.foes[next] = data.foes[glyph]; delete data.foes[glyph];
   glyph = next; setDirty(true); location.hash = `enemy=${glyph}`;
-  renderList(); renderSettings(); toast(`Its paint key is now ${glyph}. ${glyphKeyText(glyph)}.`);
+  renderList(); renderSettings(); toast(`Its paint key is now ${glyph}. ${paintKeyText(glyph)}.`);
 }
 function duplicateEnemy(from) {
   const r = duplicateFoe(data.foes, from);
@@ -390,7 +391,7 @@ function newEnemy() {
   etrack('new_enemy', { digit: d });
   setDirty(true);
   select(d);
-  toast(`Enemy ${d} made. Pick its drawing and how it moves, then watch it move in the middle. Paint it in rooms — ${glyphKeyText(d)}.`);
+  toast(`Enemy ${d} made. Pick its drawing and how it moves, then watch it move in the middle. Paint it in rooms — ${paintKeyText(d)}.`);
 }
 // Your own enemy from one of the game's: a copy of its drawing, its behaviour's base, its health
 // and whether it floats. Drawing and foe save together in one save (ENT-16): the old split saved

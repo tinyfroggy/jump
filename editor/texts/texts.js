@@ -169,13 +169,13 @@ function renderEditor() {
   if (e.kind === 'lore' && e.loreId) out.push(h('div', { class: 'hint' }, `Shipped plate “${e.loreId}”. Changing the words here keeps your version for this plate only.`));
   if (e.kind === 'sign' && (e.hasPadVariant || curPad(e) !== curText(e))) {
     out.push(h('label', { class: 'hint' }, 'Words (keyboard)'));
-    out.push(h('textarea', { rows: 4, readonly: e.editable ? undefined : '', oninput: ev => setEdit(e, { text: ev.target.value }) }, curText(e)));
+    out.push(h('textarea', { rows: 4, readonly: e.editable ? undefined : '', 'aria-label': 'Words (keyboard)', oninput: ev => setEdit(e, { text: ev.target.value }) }, curText(e)));
     out.push(h('label', { class: 'hint' }, 'Gamepad words (shown instead on a gamepad)'));
-    out.push(h('textarea', { rows: 4, readonly: e.editable ? undefined : '', oninput: ev => setEdit(e, { padText: ev.target.value }) }, curPad(e)));
+    out.push(h('textarea', { rows: 4, readonly: e.editable ? undefined : '', 'aria-label': 'Gamepad words', oninput: ev => setEdit(e, { padText: ev.target.value }) }, curPad(e)));
   } else if (e.editable) {
-    out.push(h('textarea', { rows: 5, oninput: ev => setEdit(e, { text: ev.target.value }) }, curText(e)));
+    out.push(h('textarea', { rows: 5, 'aria-label': 'Text', oninput: ev => setEdit(e, { text: ev.target.value }) }, curText(e)));
   } else {
-    out.push(h('textarea', { rows: 5, readonly: '' }, e.text));
+    out.push(h('textarea', { rows: 5, readonly: '', 'aria-label': 'Text' }, e.text));
   }
   if (!e.editable) {
     if (e.kind === 'npc') {
