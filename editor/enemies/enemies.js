@@ -4,7 +4,7 @@
 // Art editor. The preview runs the game's real enemy update code (js/chapter/enemies.js via
 // js/entities/enemy.js) on a little floor, so how it moves here is how it moves in the game.
 import { $, h, toast, loadData, serverUp, loadGameSprites, frameCanvas, EMPTY, autoSaver, makeDeleteTrash } from '../shared/common.js';
-import { enemiesSaver, saveEnemiesEditor, saveCopiedDrawing, saveCopiedFoeAndDrawing, saveFoeEraseFromRooms, adoptSavedFoeSections } from '../shared/save-paths.js';
+import { enemiesSaver, saveEnemiesEditor, saveEnemiesWithCopies, saveCopiedDrawing, saveCopiedFoeAndDrawing, saveFoeEraseFromRooms, adoptSavedFoeSections } from '../shared/save-paths.js';
 import { createDraftStore } from '../shared/draft.js'; // reload draft (V2-coverage-1)
 import { startIcons, infoTip } from '../shared/icons.js';
 import { startTracking, etrack } from '../shared/track.js';
@@ -13,6 +13,8 @@ import { markBooted } from '../shared/embed.js'; // Studio presses (#new) wait f
 import { humanSpriteName } from '../shared/words.js'; // plain drawing words (BEG-6, V2-coverage-7)
 import { paintKeyText } from '../shared/shortcut-table.js'; // honest press-this-key claims (V2-beginner-3)
 import { confirmAction } from '../shared/confirm-dialog.js'; // shared custom dialogs (V2-coverage-4)
+import { fillEmptyName } from '../shared/name-box.js'; // every save path settles an empty name (V5-content-5)
+import { whileLocked } from '../shared/form-lock.js';
 import { copyForEditing } from '../art/art-logic.js';
 import { foeDrawFrame } from '../../js/works/custom/art-anim.js';
 import { MAPS } from '../../js/works/room-maps.js';
@@ -24,7 +26,7 @@ import '../../js/chapter/enemies.js'; // registers the six proven behaviours the
 // The one foe contract (ENT-9): normalize, save shape, health cap by tier, glyph pool, delete
 // guard and duplicate live in editor/shared/foe-core.js and are re-exported here for the tests
 // and pages that already import them from this module.
-import { clampSpeed, clampDamage, clampHealth, clampSize, nextFreeGlyph, nextFreeDigit, normalizeFoe, foeToSave, allMaps, roomsUsingGlyph, foePlacement, deleteFoeWithErase, duplicateFoe, foeHpCap, FOE_GLYPH_POOL, adoptFreshFoes, foeNameClash, duplicateFoeNames, foeSelection } from '../shared/foe-core.js';
+import { clampSpeed, clampDamage, clampHealth, clampSize, nextFreeGlyph, nextFreeDigit, normalizeFoe, foeToSave, allMaps, roomsUsingGlyph, foePlacement, deleteFoeWithErase, duplicateFoe, foeHpCap, FOE_GLYPH_POOL, adoptFreshFoes, foeNameClash, duplicateFoeNames, foeSelection, sizeFit } from '../shared/foe-core.js';
 export { clampSpeed, clampDamage, clampHealth, clampSize, nextFreeGlyph, nextFreeDigit, normalizeFoe, foeToSave, allMaps, roomsUsingGlyph, FOE_GLYPH_POOL };
 
 // --- the movement cards (pure data, tested in tests/editor/enemy.test.mjs) ---------------------
@@ -79,6 +81,10 @@ let data = EMPTY(), GAME = {}, glyph = null, dirty = false, edits = 0, auto = nu
 let emptyNameAt = 0; // V2-COV-10: when the empty-name default last fired (its notice must survive the generic "Saved.")
 let saver = null; // this editor's saves, merged with other editors' (sectionSaver, ART-9)
 const frameCache = new Map();
+// Copies of game drawings no save has taken yet (name -> drawing): sent with every save and
+// kept in the reload draft until one of them succeeds.
+const unsavedDrawings = {};
+const drawingsInUse = () => Object.fromEntries(Object.entries(unsavedDrawings).filter(([n]) => Object.values(data.foes).some(f => f.sprite === n)));
 const cur = () => (glyph && data.foes[glyph] ? normalizeFoe(data.foes[glyph]) : null);
 const mapsNow = () => allMaps(data, MAPS);
 function thumb(canvas, px = 40) {
@@ -104,7 +110,7 @@ function frameOf(sprite, i) {
 // taken against, cleared by any successful save.
 const DRAFT_SECTIONS = ['foes'];
 let draftStore = null; // owns the saved marker (draft.js): advanced only to what a save SENT (V3-PER-1)
-function draftPayload() { return { savedSnapshot: draftStore.savedSnapshot, sections: { foes: data.foes }, extra: { glyph: draftGlyph || glyph, trash: foeTrash.pending ? JSON.parse(JSON.stringify(foeTrash.pending)) : null } }; } // glyph = the foe being EDITED when the draft began (V3-coverage-4)
+function draftPayload() { return { savedSnapshot: draftStore.savedSnapshot, sections: { foes: data.foes }, extra: { glyph: draftGlyph || glyph, drawings: unsavedDrawings, trash: foeTrash.pending ? JSON.parse(JSON.stringify(foeTrash.pending)) : null } }; } // glyph = the foe being EDITED when the draft began (V3-coverage-4)
 let draftGlyph = null; // the foe the current draft's edits belong to; captured at first dirtying change
 function scheduleDraft() { if (!draftGlyph) draftGlyph = glyph; if (draftStore) draftStore.schedule(draftPayload); }
 function flushDraft() { if (!draftGlyph) draftGlyph = glyph; if (draftStore) draftStore.flush(draftPayload); } // creation is durable NOW (V2-beginner-5)
@@ -153,6 +159,14 @@ function renderList() {
 }
 
 // --- settings -----------------------------------------------------------------------------------------
+// The lines besides the name box that repeat the name; showName keeps them current (V5-beginner-3).
+const paintHint = name => `This is the key that paints it in the Room editor — ${paintKeyText(glyph, name, { ownFoes: Object.keys(data.foes) })}. You can have up to ${FOE_GLYPH_POOL.length} of your own (numbers and letters).`;
+const previewLine = (f, mv) => `${f.name} · ${mv.label}. ${mv.blurb} (moving with the game's own movement code)`;
+function showName() {
+  const f = cur(); if (!f) return;
+  const key = $('#paintHint'); if (key) key.textContent = paintHint(f.name);
+  const pv = $('#previewHint'); if (pv && pvEnemy) pv.textContent = previewLine(f, movementOf(f.base));
+}
 function renderSettings() {
   const box = $('#settings'); if (!box) return;
   const f = cur();
@@ -161,7 +175,7 @@ function renderSettings() {
   const nameIn = h('input', { id: 'foeName', value: f.name, style: 'width:170px', title: 'Its name (a boss shows it on its health bar)', 'aria-label': 'Enemy name' });
   const clashHint = h('div', { class: 'hint' });
   const refreshClash = () => { const c = foeNameClash(data.foes, nameIn.value, glyph); clashHint.textContent = c ? `Another of your enemies is already called “${nameIn.value.trim()}” (glyph ${c}) — both will show that name in brushes. Rename one of them.` : ''; clashHint.style.color = c ? 'var(--gold)' : ''; };
-  nameIn.addEventListener('input', () => { commit({ name: nameIn.value }); renderList(); refreshClash(); });
+  nameIn.addEventListener('input', () => { emptyNameAt = 0; commit({ name: nameIn.value }); renderList(); refreshClash(); showName(); });
   refreshClash();
   nameIn.addEventListener('change', () => {
     const clash = foeNameClash(data.foes, nameIn.value, glyph);
@@ -169,11 +183,13 @@ function renderSettings() {
   });
   // V2-coverage-10: leaving the name empty used to save silently as "Enemy" (foeToSave's
   // default) with no notice. Say plainly what happened, on the change that settles it, and
-  // show the name. save() below repeats the guard for Save-before-blur.
+  // show the name. save() below repeats the guard for Ctrl+S and auto-save, which save
+  // while the box still has the focus.
   nameIn.addEventListener('change', () => {
     if (!nameIn.value.trim()) {
       commit({ name: 'Enemy' });
       nameIn.value = 'Enemy';
+      showName();
       emptyNameAt = Date.now();
       toast('A name can’t be empty, so this enemy is called “Enemy” — type a new name.', 4500);
       return;
@@ -195,10 +211,9 @@ function renderSettings() {
   const fitLine = (() => {
     const mine = dimsOf(spriteFrames(f.sprite)), baseSpr = GAME[BASE_GAME_SPRITE[f.base]], base = dimsOf(baseSpr);
     if (!mine || !base) return null;
-    const ratio = Math.max(mine[0] / base[0], mine[1] / base[1]);
-    if (ratio <= 1.5 && ratio >= 0.66) return h('div', { class: 'hint' }, `Drawing ${mine[0]} × ${mine[1]} — about the size of the ${movementOf(f.base).label.toLowerCase()} one's body.`);
     const baseName = (Object.values(GAME_ENEMIES).find(g => g.sprite === BASE_GAME_SPRITE[f.base]) || {}).name || 'game';
-    return h('div', { class: 'hint', style: 'color:var(--gold)' }, `Yours is ${mine[0]} × ${mine[1]}; the ${baseName}'s is ${base[0]} × ${base[1]} — yours will look about ${Math.round(ratio * 10) / 10}× bigger/smaller than its body. The white outline in the preview is its body.`);
+    const fit = sizeFit(mine, base, baseName);
+    return h('div', { class: 'hint', style: fit.odd ? 'color:var(--gold)' : '' }, fit.text);
   })();
   const drawBox = h('div', {}, h('div', { class: 'drawGrid' }, ...drawKids), fitLine || '',
     h('div', { class: 'row' }, h('a', { href: '../art/', 'data-icon': 'image', title: 'Open the Art editor in another tab' }, 'Draw a new one in the Art editor'),
@@ -267,7 +282,7 @@ function renderSettings() {
     h('div', { class: 'row' }, h('label', {}, 'Name'), nameIn, infoTip('A boss shows it on its health bar.')),
     clashHint,
     h('div', { class: 'row' }, h('label', {}, 'Number'), digitSel, infoTip('The key that paints it in rooms (1-9 are keys; later letters are clicked brushes). It cannot change while rooms use the old key.')),
-    h('div', { class: 'hint' }, `This is the key that paints it in the Room editor — ${paintKeyText(glyph, f.name, { ownFoes: Object.keys(data.foes) })}. You can have up to ${FOE_GLYPH_POOL.length} of your own (numbers and letters).`),
+    h('div', { class: 'hint', id: 'paintHint' }, paintHint(f.name)),
     placedLine,
     h('h2', { 'data-icon': 'crown' }, 'Enemy, mini-boss or boss'),
     tierBox,
@@ -402,7 +417,11 @@ async function refreshDrawings() {
   if (n) toast(`${n} new drawing${n > 1 ? 's' : ''} loaded.`);
   renderSettings(); renderList(); spawnPreview();
 }
-async function newEnemy() {
+// V5-beginner-11: see whileLocked.
+const locked = (saying, make) => whileLocked([$('main'), $('#new')], () => { toast(saying, 8000); return make(); });
+function newEnemy() { return locked('Making a new enemy…', makeEnemy); }
+function copyFromGame(gl) { return locked('Making your copy…', () => makeCopy(gl)); }
+async function makeEnemy() {
   // V2-beginner-2: never allocate a glyph another editor just saved (e.g. a mini-boss from the
   // Bosses editor) — adopt the newest saved foes first so the pool we pick from is current.
   const fresh = await loadData().catch(() => null);
@@ -425,7 +444,7 @@ async function newEnemy() {
 // and whether it floats. Drawing and foe save together in one save (ENT-16): the old split saved
 // the drawing at once but left the foe to auto-save seconds later, so closing the tab in between
 // orphaned the drawing and lost the foe.
-async function copyFromGame(gl) {
+async function makeCopy(gl) {
   const g = GAME_ENEMIES[gl];
   if (!g) return toast('That is not one of the game\'s enemies.');
   const d = nextFreeGlyph(data.foes);
@@ -442,6 +461,8 @@ async function copyFromGame(gl) {
     data.sprites[n] = copy;
   }
   if (!sprite) sprite = Object.keys(data.sprites).sort()[0] || '';
+  if (drawnName) unsavedDrawings[drawnName] = drawnSprite;
+  let notSaved = false;
   data.foes[d] = foeToSave({}, { name: `My ${g.name}`, base: g.base, hp: g.hp, sprite, air: !!g.air, size: 1, speed: 1, damage: 1 });
   etrack('copy_game_enemy', { from: gl, digit: d });
   glyph = d;
@@ -449,8 +470,13 @@ async function copyFromGame(gl) {
   if (drawnName) {
     const sentSnapshot = draftStore ? draftStore.beginSave(data) : null;
     const mark = edits;
+    // This page's drawing list is as old as its load: take the newest saved one first (plus any
+    // copy not saved yet), or this save writes old drawings over newer ones from the Art editor.
+    data.sprites = { ...latest.sprites, ...drawingsInUse() };
+    frameCache.clear();
     const r = await (saver ? saveCopiedFoeAndDrawing(saver, latest && latest.sprites, data.sprites) : saveCopiedDrawing(latest || data, drawnName, drawnSprite));
-    if (!r.ok) toast('Could not save your copy yet (is the dev server running?): press Save, or it stays only on this page.', 6000);
+    if (r.ok) delete unsavedDrawings[drawnName];
+    if (!r.ok) { notSaved = true; flushDraft(); }
     else if (saver) {
       // V4-PER-1(b): this side save changes what is saved on disk, so the draft marker
       // must advance to the adopted saved state through the store, like any save.
@@ -460,6 +486,7 @@ async function copyFromGame(gl) {
     } else flushDraft(); // sprites-only fallback: the foe itself is NOT saved yet — keep it dirty and drafted
   }
   select(d);
+  if (notSaved) return toast(`Enemy ${d} is made but not saved yet (is the dev server running?): press Save to keep it in the game.`, 7000);
   toast(`Enemy ${d}: your own ${g.name}${g.own ? ` (it moves like a ${movementOf(g.base).label.toLowerCase()} one: the ${g.name}'s own moves are its alone)` : ''}. Change anything; redraw it in Art.`, 6500);
 }
 // The Library (or a link) asks: #copy=c makes your own copy of that game enemy, once.
@@ -471,6 +498,7 @@ async function askedFor(hash) {
   return true;
 }
 function select(d) {
+  if (d !== glyph) emptyNameAt = 0; // the empty-name notice belongs to the enemy it named
   glyph = d;
   location.hash = d ? `enemy=${d}` : '';
   renderList(); renderSettings(); spawnPreview();
@@ -510,7 +538,7 @@ function spawnPreview() {
   };
   pvEnemy = e; pvAge = 0; pvAcc = 0;
   const mv = movementOf(f.base);
-  if (hint) hint.textContent = `${f.name} · ${mv.label}. ${mv.blurb} (moving with the game's own movement code)`;
+  if (hint) hint.textContent = previewLine(f, mv);
 }
 function drawSpriteFit(img, cx, feetY, flip, wantH) {
   const g = pvCtx, k = Math.max(1, Math.round(wantH / Math.max(1, img.height)));
@@ -612,28 +640,34 @@ function showResult(r, okText) {
 async function save(isAuto) {
   const dups = duplicateFoeNames(data.foes);
   if (dups.length) toast(`Heads up: ${dups.map(d => `“${d.name}” (glyphs ${d.glyphs.join(', ')})`).join('; ')} share one name — brushes will show that name more than once.`, 7000);
-  const mark = edits;
-  // V2-COV-10: Save (or auto-save) clicked before the name field blurred would otherwise
-  // persist the silent "Enemy" default with only the generic saved message. Name it plainly.
-  if (glyph && data.foes[glyph] && !String(data.foes[glyph].name || '').trim()) {
+  // V2-COV-10, V5-content-5: Ctrl+S and auto-save run before the name box blurs, and the
+  // data already says "Enemy" (foeToSave's default), so the box is what shows it is empty.
+  if (glyph && data.foes[glyph] && fillEmptyName($('#foeName'), 'Enemy')) {
     commit({ name: 'Enemy' });
+    showName();
     emptyNameAt = Date.now();
     toast('A name can’t be empty, so this enemy is called “Enemy” — type a new name.', 4500);
-    renderList(); renderSettings();
+    renderList();
   }
+  const mark = edits;
+  const startedAt = Date.now();
   const el = $('#msg'); if (el) el.textContent = isAuto ? 'Auto-saving…' : 'Saving…';
   // Merged enemy by enemy with what other editors saved since (ART-9).
+  const drawings = drawingsInUse();
+  const latest = Object.keys(drawings).length ? await loadData().catch(() => null) : null;
   const sentSnapshot = draftStore ? draftStore.beginSave(data) : null; // what this save sends; edits during the flight stay unsaved (V3-PER-1)
-  const r = await saveEnemiesEditor(saver);
+  const r = latest ? await saveEnemiesWithCopies(saver, drawings, latest.sprites) : await saveEnemiesEditor(saver);
   etrack('save', { auto: !!isAuto, ok: !!r.ok, errors: (r.errors || []).length, first: r.ok ? undefined : String((r.errors || [])[0] || '').slice(0, 120) });
   showResult(r, isAuto ? 'Auto-saved into the game.' : 'Saved into the game. Place it in rooms with the Room editor.');
   if (r.ok) {
+    if (latest) for (const n of Object.keys(drawings)) delete unsavedDrawings[n];
     if (draftStore) draftStore.markSavedTo(saver.base, sentSnapshot);
     if (edits === mark && draftStore) { draftStore.clear(); draftGlyph = null; }
     setDirty(edits !== mark); renderList(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto) toast('Saved.');
     // V2-COV-10: the specific empty-name notice must not be overwritten by the generic
     // "Saved." when blur-defaulting and saving land in the same moment — re-assert it.
-    if (emptyNameAt && Date.now() - emptyNameAt < 8000) toast('A name can’t be empty, so this enemy is called “Enemy” — type a new name.', 4500);
+    // Its age counts to when the save started, so a slow reply cannot lose it.
+    if (emptyNameAt && startedAt - emptyNameAt < 8000) toast('A name can’t be empty, so this enemy is called “Enemy” — type a new name.', 4500);
   }
   else { const s = $('#state'); if (s) s.innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>'; }
   return r.ok;
@@ -696,6 +730,9 @@ async function boot() {
   let adoptedGlyph = null; // boot-local only: the module draftGlyph is the capture-once edit tracker below
   if (adoptedDraft) {
     if (adoptedDraft.sections.foes) data.foes = adoptedDraft.sections.foes;
+    for (const [n, s] of Object.entries((adoptedDraft.extra && adoptedDraft.extra.drawings) || {})) {
+      if (!Object.hasOwn(data.sprites, n)) data.sprites[n] = unsavedDrawings[n] = s;
+    }
     const dg = adoptedDraft.extra && adoptedDraft.extra.glyph;
     if (dg && data.foes[dg]) adoptedGlyph = dg;
     glyph = foeSelection({ hashGlyph: want, draftGlyph: adoptedGlyph, glyphs: Object.keys(data.foes).sort() }); // V3-coverage-4: resumed draft wins, hash names it below

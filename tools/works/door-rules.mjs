@@ -99,6 +99,8 @@ export function auditRoom(id, rawMap, doors) {
   let main = -1;
   for (let r = 0; r < map.length && main < 0; r++) { const c = map[r].indexOf('K'); if (c >= 0) main = shut.at(c, r); }
   if (main < 0) main = shut.sizes.indexOf(Math.max(...shut.sizes));
+  // The same space once the closers open (opening them only joins more air to it).
+  const mainOpen = main < 0 ? -1 : open.comp[shut.comp.indexOf(main)];
   const runs = closerRuns(map);
   const guards = assignGuards(doors, runs);
   for (const [di, d] of doors.entries()) {
@@ -110,13 +112,14 @@ export function auditRoom(id, rawMap, doors) {
     if (guarded && reach.length) issues.push({ door: `${id}->${d.to}`, what: 'closed door can be bypassed: the opening is reachable from the room with the closer shut', cells: reach });
     if (guarded) checks.push(`${id}->${d.to} (${guard.ch === 'G' ? 'boss gate' : 'shutter'} ${guardName}): ${reach.length ? 'BYPASS while shut' : 'sealed while shut'}`);
     else if (d.shutter) issues.push({ door: `${id}->${d.to}`, what: 'a shutter door with no closer in its opening' });
-    // Opened, the door is traversable: the opening joins open air just inside the closer,
-    // anywhere across the door's span (a room's floor may sit a step above the door's).
+    // Opened, the door leads into the room: open air just inside the closer, anywhere across the
+    // door's span (a room's floor may sit a step above the door's), joins both the opening and the
+    // main space. Air that only reaches the opening is a dead end behind the gate (V5-tests-1).
     if (guarded) {
       const inside = [];
       for (let k = d.a; k <= d.b; k++) inside.push(guard.vert ? [guard.c + (d.side === 'L' ? 1 : -1), k] : [k, guard.r + (d.side === 'T' ? 1 : -1)]);
-      const joined = inside.some(([inC, inR]) => inC >= 0 && inR >= 0 && inC < open.cols && inR < open.rows && open.at(inC, inR) >= 0
-        && cells.some(([c, r]) => open.at(c, r) === open.at(inC, inR)));
+      const joined = mainOpen >= 0 && cells.some(([c, r]) => open.at(c, r) === mainOpen)
+        && inside.some(([inC, inR]) => inC >= 0 && inR >= 0 && inC < open.cols && inR < open.rows && open.at(inC, inR) === mainOpen);
       if (!joined) issues.push({ door: `${id}->${d.to}`, what: 'opened door is not traversable' });
     }
   }

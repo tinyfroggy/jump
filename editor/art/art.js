@@ -11,7 +11,7 @@ import { filterNames, filterGroups, KIND_EXAMPLES } from './art-search.js';
 import { rememberRecent } from '../shared/recent.js';
 import { openHistory } from '../shared/history.js';
 import * as L from './art-logic.js';
-import { parseShareFile, stripPersonal } from '../shared/share.js';
+import { parseShareFile, stripPersonal, unfinishedNote } from '../shared/share.js';
 import { ANIM_STATES, ANIM_LABEL, ANIM_TAG_COLORS, frameIn, fpsOf, MIN_MS, MAX_MS, previewFrame, thumbFrameIndex, foeAnimWords } from '../../js/works/custom/art-anim.js';
 // Tag colours generated from the one ANIM_TAG_COLORS list (ART-13), not hand-listed in index.html.
 document.head.append(h('style', { id: 'animTagColors' }, Object.entries(ANIM_TAG_COLORS).map(([s, c]) => `.t-${s} { --tag: ${c}; }`).join('\n')));
@@ -183,7 +183,9 @@ function draftPayload() {
   // deleteTrash rides along (wave 5, V3-content-3/6): the delete step itself is in the
   // stacks (its records carry __seq stamps, so adoption rebuilds the global order), and
   // its block/redraw links must survive the same reload or the Ctrl+Z promise breaks.
-  return { savedSnapshot: draftStore.savedSnapshot, sections: { sprites: data.sprites, foes: data.foes, blocks: data.blocks, reskins: data.reskins, scenery: data.scenery }, extra: { name, stacks, deleteTrash } };
+  // What was deleted or renamed here rides along too, or after a reload the save would not
+  // know it: a deleted or renamed drawing would come back from the newest saved data.
+  return { savedSnapshot: draftStore.savedSnapshot, sections: { sprites: data.sprites, foes: data.foes, blocks: data.blocks, reskins: data.reskins, scenery: data.scenery }, extra: { name, stacks, renamed, renamedBlocks, gone: [...gone], deleteTrash } };
 }
 function scheduleDraft() { if (draftStore) draftStore.schedule(draftPayload); }
 function flushDraft() { if (draftStore) draftStore.flush(draftPayload); } // creation is durable NOW (V2-beginner-5)
@@ -1147,7 +1149,7 @@ async function importJson(spriteFile = false) {
   // broken or unrelated file is refused with a plain message and imports nothing. A single
   // drawing file (one palette + frames) still imports as before.
   let d;
-  const parsed = parseShareFile(text, { knownSprites: Object.keys(data.sprites || {}), knownBlocks: Object.keys(data.blocks || {}), knownFoes: Object.keys(data.foes || {}), knownWorldStarts: Object.values(data.rooms || {}).filter(r => r && r.start === true && typeof r.world === 'string' && r.world !== 'main').map(r => r.world) });
+  const parsed = parseShareFile(text, { importing: true, knownSprites: Object.keys(data.sprites || {}), knownBlocks: Object.keys(data.blocks || {}), knownFoes: Object.keys(data.foes || {}), knownWorldStarts: Object.values(data.rooms || {}).filter(r => r && r.start === true && typeof r.world === 'string' && r.world !== 'main').map(r => r.world) });
   if (fromJs) d = { sprites: fromJs };
   else if (parsed.ok) d = parsed.data;
   else {
@@ -1169,7 +1171,9 @@ async function importJson(spriteFile = false) {
   if (!r.imported && !addedSections.length) return toast(['No drawings found in that file.', ...r.notes].join('\n'), 6000);
   data.sprites = r.sprites; data.foes = r.foes; data.blocks = r.blocks; data.reskins = r.reskins;
   setDirty(true); select(Object.keys(data.sprites).sort().pop());
-  toast([r.imported ? `Imported ${r.imported} drawing${r.imported > 1 ? 's' : ''}.` : 'Imported enemies and blocks.', ...r.notes].join('\n'), r.notes.length ? 8000 : 3000);
+  // Art import takes drawings, enemies and blocks, so only unfinished enemies are its business.
+  const notes = [...r.notes, unfinishedNote((parsed.ok && !fromJs ? parsed.warnings : []).filter(w => w.startsWith('Enemy ')))].filter(Boolean);
+  toast([r.imported ? `Imported ${r.imported} drawing${r.imported > 1 ? 's' : ''}.` : 'Imported enemies and blocks.', ...notes].join('\n'), notes.length ? 8000 : 3000);
 }
 // Asking about a PNG import in a dialog, not a native prompt box (ART-11): the frame count (with
 // pngFramePlan's plain words live as it is typed, cut columns and all) and the drawing's name in
@@ -1522,6 +1526,9 @@ async function boot() {
   const adoptedDraft = draftStore.adopt();
   if (adoptedDraft) {
     for (const s of DRAFT_SECTIONS) if (adoptedDraft.sections[s]) data[s] = adoptedDraft.sections[s];
+    const x = adoptedDraft.extra || {};
+    for (const k of Array.isArray(x.gone) ? x.gone : []) gone.add(k);
+    Object.assign(renamed, x.renamed); Object.assign(renamedBlocks, x.renamedBlocks);
     const dst = adoptedDraft.extra && adoptedDraft.extra.stacks;
     // adoptStacks rebuilds the global step order from the records' __seq stamps, so the
     // restored history is fully undoable/redoable through stepLatest (V3-content-3) --

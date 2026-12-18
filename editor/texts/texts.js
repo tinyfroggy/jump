@@ -44,10 +44,14 @@ function recollect() {
 
 // Reload draft (shared/draft.js, the Rooms rules): pending word edits are NOT in `data`
 // until a save applies them, so the draft carries the edits map itself (+ the selection),
-// keyed to the snapshot of the saved rooms/overrides it was taken against.
+// keyed to the snapshot of the saved rooms/overrides it was taken against. The sections
+// carry the other unsaved work, "my own copy" of a shipped room's words (V5-content-3);
+// while a save is on its way `data` already has the words applied, so they come from
+// `unsent`, the data as it was before that save.
 const DRAFT_SECTIONS = ['rooms', 'overrides'];
 let draftStore = null; // owns the saved marker (draft.js): advanced only to what a save SENT (V3-PER-1)
-function draftPayload() { return { savedSnapshot: draftStore.savedSnapshot, sections: { rooms: data.rooms, overrides: data.overrides }, extra: { edits: [...edits.entries()], selectedKey } }; }
+let unsent = null;
+function draftPayload() { const d = unsent || data; return { savedSnapshot: draftStore.savedSnapshot, sections: { rooms: d.rooms, overrides: d.overrides }, extra: { edits: [...edits.entries()], selectedKey } }; }
 function scheduleDraft() { if (draftStore) draftStore.schedule(draftPayload); }
 function flushDraft() { if (draftStore) draftStore.flush(draftPayload); } // a made copy is durable NOW (V2-beginner-5)
 function setDirty(v) {
@@ -204,6 +208,7 @@ function renderEditor() {
         const r = copyRoomOverride(data, e.room, { shippedMaps: MAPS, shippedMeta });
         if (!r.created) { toast('This room already has your own copy.'); return; }
         data = r.data;
+        if (unsent) unsent = copyRoomOverride(unsent, e.room, { shippedMaps: MAPS, shippedMeta }).data;
         recollect();
         flushDraft();
         renderList(); renderEditor(); drawPreview();
@@ -224,7 +229,15 @@ function selectEntry(key) {
 }
 
 // --- save ------------------------------------------------------------------------------------------------
-async function save(isAuto = false) {
+// One save at a time: a Ctrl+S during an auto-save waits its turn, so `unsent` is only ever
+// the data from before the one save in flight.
+let saving = Promise.resolve();
+function save(isAuto = false) {
+  const run = saving.then(() => saveNow(isAuto));
+  saving = run.catch(() => {});
+  return run;
+}
+async function saveNow(isAuto) {
   if (!edits.size) { if (!isAuto) showMsg('No changes to save.'); return true; }
   const plan = textsSavePlan(data, entries, edits, { shippedMeta, lore: LORE });
   if (!Object.keys(plan.sections).length) { showMsg('Those texts cannot be changed here (see the note by the text).', false); return false; }
@@ -233,10 +246,12 @@ async function save(isAuto = false) {
   // are not in it, so afterwards only the sent edits are dropped — the rest stay pending
   // (and unsaved, honestly) for the next save.
   const sentEdits = new Map([...edits].map(([k, v]) => [k, { ...v }]));
-  const before = data;
+  unsent = data;
   data = plan.data; // the save path sends the edited rooms/overrides over the loaded snapshot
   const sentSnapshot = draftStore ? draftStore.beginSave(data) : null; // what this save sends (V3-PER-1)
   const res = await saver.save();
+  const before = unsent || data;
+  unsent = null;
   etrack('save', { auto: !!isAuto, ok: !!res.ok, texts: plan.count, errors: (res.errors || []).length });
   if (!res.ok) {
     data = before;
@@ -275,6 +290,7 @@ draftStore.init(data);
 draftStore.guardUnload(() => dirty, draftPayload);
 const adoptedDraft = draftStore.adopt();
 if (adoptedDraft) {
+  for (const s of DRAFT_SECTIONS) if (adoptedDraft.sections[s]) data[s] = adoptedDraft.sections[s];
   const pairs = adoptedDraft.extra && Array.isArray(adoptedDraft.extra.edits) ? adoptedDraft.extra.edits : [];
   edits = new Map(pairs.filter(p => Array.isArray(p) && typeof p[0] === 'string' && p[1] && typeof p[1] === 'object').map(p => [p[0], p[1]]));
   if (adoptedDraft.extra && typeof adoptedDraft.extra.selectedKey === 'string') selectedKey = adoptedDraft.extra.selectedKey;

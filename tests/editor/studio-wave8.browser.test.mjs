@@ -1,0 +1,343 @@
+// Wave 8, with real keys in a real browser: empty names on every save path (button, Ctrl+S,
+// auto-save), and reload drafts in Texts, Art and Enemies that can still be finished and saved.
+// Then the round 5 beginner findings in Enemies and Bosses (V5-beginner-3, 4, 7, 11, 12).
+//
+// Runs wherever a browser exists (PLAYWRIGHT_CORE set, as in studio-press.browser.test.mjs).
+// Each test gets its own dev server on a throwaway copy of the game with its own editor data.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { startServe, gameSandbox } from '../support/serve-kit.mjs';
+
+// Finite, load-tolerant limits (the dev-server readiness scanner pins this shape).
+const HTTP_TIMEOUT_MS = 180000; // R-ART-10
+const SAVE_TRIES = 600; // x100 ms
+const pw = process.env.PLAYWRIGHT_CORE;
+const skip = !pw && 'needs PLAYWRIGHT_CORE pointing at a playwright-core install';
+
+const DRAWING = {
+  palette: { '.': null, a: '#171931', b: '#ffca42' }, kind: 'enemy', fps: 6,
+  frames: [['aaaa', 'abba', 'abba', 'aaaa']],
+};
+const FOE = { base: 'bulwark', hp: 3, sprite: 'w8_seed', air: false, size: 1 };
+const SEED = {
+  version: 1, rooms: {}, overrides: {}, doors: [],
+  foes: { 1: { ...FOE, name: 'Seed Foe' }, 2: { ...FOE, name: 'Seed Boss', tier: 'boss', boss: true, hp: 30 } },
+  sprites: { w8_seed: DRAWING },
+};
+
+async function studio(t, path, { auto = false, seed = SEED } = {}) {
+  const { chromium } = await import(pw.startsWith('/') ? join(pw, 'index.mjs') : pw);
+  const dir = gameSandbox('jump-wave8-');
+  const file = join(dir, 'js/works/custom-data.js');
+  writeFileSync(file, `export default ${JSON.stringify(seed)};\n`);
+  const started = await startServe({ cwd: dir });
+  t.after(() => { started.srv?.kill(); rmSync(dir, { recursive: true, force: true }); });
+  assert.ok(started.up, 'dev server starts');
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome-stable', args: ['--no-sandbox'] });
+  t.after(() => browser.close());
+  const read = () => readFileSync(file, 'utf8');
+  const saved = () => { const t = read(); return JSON.parse(t.slice(t.indexOf('{', t.search(/^export default/m)), t.lastIndexOf('}') + 1)); };
+  const open = async (editor, ready) => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 } });
+    await ctx.addInitScript(on => { localStorage.setItem('jump-editor-autosave', on ? 'on' : 'off'); }, auto);
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(60000);
+    page.on('dialog', d => d.accept());
+    const url = `http://127.0.0.1:${started.port}/editor/${editor}/?solo`;
+    await Promise.race([
+      page.goto(url, { waitUntil: 'load' }),
+      new Promise((_, rej) => globalThis.setTimeout(() => rej(new Error('editor page load timed out')), HTTP_TIMEOUT_MS).unref()),
+    ]);
+    await page.locator(ready).first().waitFor();
+    await page.waitForTimeout(500);
+    return page;
+  };
+  const reload = async (page, ready) => {
+    await page.waitForTimeout(1200); // the draft is written shortly after the last edit
+    await page.reload({ waitUntil: 'load' });
+    await page.locator(ready).first().waitFor();
+    await page.waitForTimeout(500);
+  };
+  // Run `act`, then wait for the saved file to change and the editor's answer to arrive.
+  const saving = async (page, act) => {
+    const before = read();
+    await act();
+    for (let i = 0; i < SAVE_TRIES && read() === before; i++) await page.waitForTimeout(100);
+    assert.notEqual(read(), before, 'the save reached the file');
+    await page.waitForTimeout(1500);
+  };
+  const toast = page => page.evaluate(() => document.querySelector('#toast')?.textContent || '');
+  return { page: await open(path[0], path[1]), open, reload, saving, saved, toast };
+}
+
+const EDITORS = [
+  { editor: 'bosses', key: '2', label: 'Boss name', stand: 'Boss', ready: 'text=Seed Boss', noun: 'boss' },
+  { editor: 'enemies', key: '1', label: 'Enemy name', stand: 'Enemy', ready: 'text=Seed Foe', noun: 'enemy' },
+];
+for (const e of EDITORS) {
+  for (const how of ['Ctrl+S', 'the Save button', 'auto-save']) {
+    test(`V5-content-4/5: ${e.editor}, empty name saved by ${how}: the box and file say “${e.stand}”, with the notice`, { skip }, async t => {
+      const s = await studio(t, [e.editor, e.ready], { auto: how === 'auto-save' });
+      const { page } = s;
+      await page.getByText(e.ready.slice(5)).first().click();
+      const name = page.getByRole('textbox', { name: e.label });
+      await name.click();
+      await s.saving(page, async () => {
+        await page.keyboard.press('Control+A');
+        await page.keyboard.type('Ta'); // a partial name must not be what gets saved
+        await page.keyboard.press('Backspace');
+        await page.keyboard.press('Backspace');
+        if (how === 'Ctrl+S') await page.keyboard.press('Control+s');
+        else if (how === 'the Save button') await page.locator('#save').click();
+      });
+      assert.equal(s.saved().foes[e.key].name, e.stand);
+      assert.equal(await name.inputValue(), e.stand);
+      assert.match(await s.toast(page), new RegExp(`this ${e.noun} is called “${e.stand}”`));
+      if (how === 'auto-save') { // the box keeps the focus: typing on replaces the stand-in
+        await s.saving(page, () => page.keyboard.type('Ogre'));
+        assert.equal(await name.inputValue(), 'Ogre');
+        assert.equal(s.saved().foes[e.key].name, 'Ogre');
+      }
+    });
+  }
+}
+
+for (const e of EDITORS) {
+  test(`V5-content-4/5: ${e.editor}, the empty-name notice outlasts a save slower than eight seconds`, { skip }, async t => {
+    const s = await studio(t, [e.editor, e.ready]);
+    const { page } = s;
+    await page.route('**/*', async r => { // a busy machine: the save answers late
+      if (r.request().method() === 'POST') await new Promise(done => globalThis.setTimeout(done, 9000));
+      await r.continue();
+    });
+    await page.getByText(e.ready.slice(5)).first().click();
+    const name = page.getByRole('textbox', { name: e.label });
+    await name.click();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.press('Backspace');
+    await s.saving(page, () => page.locator('#save').click());
+    assert.equal(s.saved().foes[e.key].name, e.stand);
+    assert.match(await s.toast(page), new RegExp(`this ${e.noun} is called “${e.stand}”`));
+  });
+}
+
+test('NEW-studio-4: the empty-name notice does not come back after a real name is typed', { skip }, async t => {
+  const s = await studio(t, ['enemies', 'text=Seed Foe']);
+  const { page } = s;
+  await page.getByText('Seed Foe').first().click();
+  const name = page.getByRole('textbox', { name: 'Enemy name' });
+  await name.click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Tab');
+  await name.click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Ogre');
+  await s.saving(page, () => page.keyboard.press('Control+s'));
+  assert.doesNotMatch(await s.toast(page), /is called “Enemy”/);
+});
+
+test('V5-content-3: Texts, a reload keeps your own copy of shipped words editable and savable', { skip }, async t => {
+  const s = await studio(t, ['texts', '#list .txtItem']);
+  const { page } = s;
+  await page.locator('#list .txtItem', { hasText: 'Sign' }).filter({ hasText: 'shipped with the game' }).first().click();
+  await page.getByRole('button', { name: 'Make my own copy of these words' }).click();
+  const words = page.getByRole('textbox', { name: /^(Text|Words \(keyboard\))$/ });
+  await words.click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Wave eight words');
+  await s.reload(page, '#list .txtItem');
+  assert.equal(await words.inputValue(), 'Wave eight words');
+  assert.equal(await words.getAttribute('readonly'), null);
+  await s.saving(page, () => page.keyboard.press('Control+s'));
+  assert.ok(JSON.stringify(s.saved().overrides).includes('Wave eight words'), 'the copy and its words are saved');
+});
+
+const DRAWN = '.ae-drawing[title^="w8_seed"]';
+test('NEW-studio-2: Art, a drawing deleted before a reload stays deleted', { skip }, async t => {
+  const s = await studio(t, ['art', DRAWN]);
+  const { page } = s;
+  await page.locator('#dup').click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('w8_spare');
+  await page.keyboard.press('Enter');
+  await s.saving(page, () => page.keyboard.press('Control+s'));
+  assert.ok(s.saved().sprites.w8_spare);
+  await page.locator('#del').click();
+  await page.locator('dialog[open] button', { hasText: 'Delete' }).click();
+  await s.reload(page, DRAWN);
+  await s.saving(page, () => page.keyboard.press('Control+s'));
+  assert.deepEqual(Object.keys(s.saved().sprites), ['w8_seed']);
+});
+
+test('NEW-studio-3: Art, a drawing renamed before a reload is not saved twice', { skip }, async t => {
+  const s = await studio(t, ['art', DRAWN]);
+  const { page } = s;
+  await page.locator('#rename').click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('w8_renamed');
+  await page.keyboard.press('Enter');
+  await s.reload(page, '.ae-drawing[title^="w8_renamed"]');
+  await s.saving(page, () => page.keyboard.press('Control+s'));
+  assert.deepEqual(Object.keys(s.saved().sprites), ['w8_renamed']);
+  assert.deepEqual(Object.values(s.saved().foes).map(f => f.sprite), ['w8_renamed', 'w8_renamed']);
+});
+
+test('NEW-studio-1: Enemies, a copy whose save failed says so, and saves with its drawing after a reload', { skip }, async t => {
+  const s = await studio(t, ['enemies', '#enemyList .item.game']);
+  const { page } = s;
+  await page.route('**/*', r => (r.request().method() === 'POST' ? r.abort() : r.continue()));
+  await page.locator('#enemyList .item.game').first().click();
+  await page.getByText(/is made but not saved yet/).waitFor();
+  await s.reload(page, '#enemyList .item.game');
+  await page.unroute('**/*');
+  await s.saving(page, () => page.keyboard.press('Control+s'));
+  const data = s.saved();
+  const copy = Object.values(data.foes).find(f => !['Seed Foe', 'Seed Boss'].includes(f.name));
+  assert.ok(copy, 'the copied enemy is saved');
+  assert.ok(data.sprites[copy.sprite], `its drawing ${copy.sprite} is saved with it`);
+});
+
+test('NEW-studio-6: copying a game enemy keeps a drawing change another editor saved meanwhile', { skip }, async t => {
+  const s = await studio(t, ['enemies', '#enemyList .item.game']);
+  const { page } = s;
+  const other = await s.open('enemies', '#enemyList .item.game');
+  await s.saving(other, () => other.evaluate(async () => {
+    const common = await import('/editor/shared/common.js');
+    const data = await common.loadData();
+    const sprites = structuredClone(data.sprites);
+    sprites.w8_seed.fps = 9;
+    await common.saveSections({ sprites }, { base: { sprites: data.sprites } });
+  }));
+  assert.equal(s.saved().sprites.w8_seed.fps, 9);
+  await page.bringToFront();
+  await s.saving(page, () => page.locator('#enemyList .item.game').first().click());
+  assert.equal(Object.keys(s.saved().sprites).length, 2, 'the copy has its drawing');
+  assert.equal(s.saved().sprites.w8_seed.fps, 9, 'the other drawing change is still there');
+});
+
+// --- round 5 beginner findings ----------------------------------------------------------------------
+const block = n => ({ ...DRAWING, frames: [Array.from({ length: n }, () => 'a'.repeat(n))] });
+const PLAN = { phases: [{ from: 1, moves: [{ move: 'shoot' }, { move: 'charge' }] }, { from: 0.5, moves: [{ move: 'fan' }] }] };
+const RICH = {
+  ...SEED,
+  sprites: { ...SEED.sprites, w8_tiny: block(4), w8_huge: block(64) },
+  foes: {
+    ...SEED.foes,
+    2: { ...SEED.foes[2], fight: PLAN },
+    3: { ...FOE, name: 'Seed Mini', tier: 'mini', boss: true, hp: 20 },
+  },
+};
+const settingsText = page => page.locator('#settings').innerText();
+const pick = async (page, name) => { await page.getByText(name).first().click(); };
+const rename = async (page, label, to) => {
+  await page.getByRole('textbox', { name: label }).click();
+  await page.keyboard.press('Control+A');
+  if (to) await page.keyboard.type(to); else await page.keyboard.press('Backspace');
+};
+
+test('V5-beginner-3: enemies, the lines that repeat the name follow it as it is typed', { skip }, async t => {
+  const { page } = await studio(t, ['enemies', 'text=Seed Foe'], { seed: RICH });
+  await pick(page, 'Seed Foe');
+  await rename(page, 'Enemy name', 'Ash Warden');
+  assert.match(await settingsText(page), /paints it in the Room editor — .*Ash Warden/);
+  assert.match(await page.locator('#previewHint').innerText(), /^Ash Warden ·/);
+  await rename(page, 'Enemy name', '');
+  await page.keyboard.press('Tab');
+  assert.match(await settingsText(page), /paints it in the Room editor — Enemy — press 1/);
+  assert.match(await page.locator('#previewHint').innerText(), /^Enemy ·/);
+});
+
+test('V5-beginner-3: bosses, the mini-boss line under Fight phases follows the name', { skip }, async t => {
+  const { page } = await studio(t, ['bosses', 'text=Seed Mini'], { seed: RICH });
+  await pick(page, 'Seed Mini');
+  await rename(page, 'Boss name', 'Ash Warden');
+  assert.match(await page.locator('#phases').innerText(), /“Ash Warden” is a mini-boss/);
+  await rename(page, 'Boss name', '');
+  await page.keyboard.press('Tab');
+  assert.match(await page.locator('#phases').innerText(), /“Boss” is a mini-boss/);
+});
+
+test('V5-beginner-4: every box and list in the Bosses form and timeline has a name of its own', { skip }, async t => {
+  const { page } = await studio(t, ['bosses', 'text=Seed Boss'], { seed: RICH });
+  await pick(page, 'Seed Boss');
+  const unnamed = await page.evaluate(() => [...document.querySelectorAll('#settings input:not([type=checkbox]), #settings select, #phases input')]
+    .filter(el => !el.getAttribute('aria-label') && !el.labels.length).map(el => el.outerHTML.slice(0, 120)));
+  assert.deepEqual(unnamed, []);
+  const numbers = await page.evaluate(() => [...document.querySelectorAll('input[type=number]')].map(el => el.getAttribute('aria-label')));
+  assert.equal(new Set(numbers).size, numbers.length, `two boxes share a name: ${numbers}`);
+  for (const name of ['Health', 'Phase 2 starts at this % of health', 'Phase 1 move 1 (Shoot orbs at you): Orbs', 'Phase 1 move 2 (Charge across the room): pause after it, in seconds']) {
+    assert.equal(await page.getByRole('spinbutton', { name, exact: true }).count(), 1, name);
+  }
+});
+
+test('V5-beginner-4: the phase % box can be clicked and typed into', { skip }, async t => {
+  const { page } = await studio(t, ['bosses', 'text=Seed Boss'], { seed: RICH });
+  await pick(page, 'Seed Boss');
+  const pct = page.locator('#phases .phase h3 input[type=number]').first();
+  await pct.click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('30');
+  await page.keyboard.press('Tab');
+  assert.equal(await pct.inputValue(), '30');
+});
+
+test('V5-beginner-7: the size hint says bigger or smaller, not both, and reads as a sentence', { skip }, async t => {
+  const { page } = await studio(t, ['enemies', 'text=Seed Foe'], { seed: RICH });
+  await pick(page, 'Seed Foe');
+  const hint = async drawing => { await page.locator(`.drawPick[title^="${drawing}"]`).click(); return settingsText(page); };
+  const small = await hint('w8_tiny');
+  assert.match(small, /will look about \d+(\.\d)?× smaller than its body/);
+  assert.doesNotMatch(small, /bigger\/smaller/);
+  assert.match(await hint('w8_huge'), /will look about \d+(\.\d)?× bigger than its body/);
+  assert.doesNotMatch(await settingsText(page), /walks back and forth one/i);
+});
+
+// Hold every re-read of the saved work until the test lets it go: a busy machine.
+async function holdLoads(page) {
+  let release;
+  const gate = new Promise(done => { release = done; });
+  globalThis.setTimeout(release, 20000).unref(); // a failed test must not leave the browser waiting
+  await page.route(/custom-data\.js/, async r => { await gate; await r.continue(); });
+  return release;
+}
+for (const c of [
+  { editor: 'enemies', old: 'Seed Foe', label: 'Enemy name', press: page => page.locator('#new').click(), made: 'New enemy', what: 'New enemy' },
+  { editor: 'enemies', old: 'Seed Foe', label: 'Enemy name', press: page => page.locator('#enemyList .item.game').first().click(), made: /^My /, what: 'a copy of a game enemy' },
+  { editor: 'bosses', old: 'Seed Boss', label: 'Boss name', press: page => page.locator('#new').click(), made: 'New boss', what: 'New boss' },
+]) {
+  test(`V5-beginner-11: ${c.editor}, typing while ${c.what} loads cannot rename the old one`, { skip }, async t => {
+    const s = await studio(t, [c.editor, `text=${c.old}`], { seed: RICH });
+    const { page } = s;
+    await pick(page, c.old);
+    const name = page.getByRole('textbox', { name: c.label });
+    const box = await name.boundingBox();
+    const release = await holdLoads(page);
+    await c.press(page);
+    await page.waitForTimeout(200);
+    const said = await s.toast(page);
+    await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2);
+    await page.keyboard.type('XYZ');
+    release();
+    const list = page.locator(c.editor === 'bosses' ? '#list' : '#enemyList');
+    await list.locator('.item.on', { hasText: c.made }).waitFor();
+    assert.equal(await list.getByText('XYZ').count(), 0, 'nothing was renamed');
+    assert.equal(await list.getByText(c.old, { exact: true }).count(), 1);
+    assert.match(said, /^Making /, 'the press shows at once');
+    // And it is unlocked again: the new one can be named.
+    await rename(page, c.label, 'Ogre');
+    assert.equal(await name.inputValue(), 'Ogre');
+  });
+}
+
+test('V5-beginner-12: bosses, a second “Boss” does not push the empty-name notice off the screen', { skip }, async t => {
+  const seed = { ...RICH, foes: { ...RICH.foes, 4: { ...SEED.foes[2], name: 'Boss' } } };
+  const { page } = await studio(t, ['bosses', 'text=Seed Boss'], { seed });
+  await pick(page, 'Seed Boss');
+  await rename(page, 'Boss name', '');
+  await page.keyboard.press('Tab');
+  assert.match(await page.locator('#toast').innerText(), /this boss is called “Boss”/);
+  assert.match(await settingsText(page), /already called “Boss”/, 'the clash still shows, under the name');
+});

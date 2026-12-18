@@ -8,7 +8,7 @@ export const TOUR_KEY = 'jump-editor:tour';
 export const TOUR_STEPS = [
   // Step 1 highlights the Rock brush itself (data-ch="#"), not the first brush in the list
   // (Air): the text talks about painting rock, so the outline must sit on rock (BEG-15).
-  { selector: '#brushes .brush[data-ch="#"]', title: 'Pick a brush', text: 'Choose what to paint: rock (highlighted here), planks, spikes, enemies, items, or your own drawings. Number keys 1 to 7 pick the first ones.' },
+  { selector: '#brushes .brush[data-ch="#"]', title: 'Pick a brush', text: 'Choose what to paint: rock (highlighted here), planks, spikes, enemies, items, or your own drawings. A brush with a key shows it in its corner: press it to pick that brush.' },
   { selector: '#view', title: 'Paint on the room', text: 'Click and drag on the room to paint. Right-drag erases. Alt-click picks up the tile under your mouse.' },
   { selector: '#map', title: 'The world map', text: 'This is the whole world. Click a room here to open it. New rooms are placed here too.' },
   { selector: '#new', title: 'New room', text: 'Make a brand new room here, then click a free spot next to a room on the world map.' },

@@ -387,6 +387,31 @@ test('share-ready LEAD-2: legacy work with every quality issue boots intact, sav
   } finally { s.done(); }
 });
 
+// The same work arriving as a shared file: Import into your own work warns and adds it
+// (V5-backdrops-4: a repeat spacing of 0.5, which origin/main's editor could write, was refused).
+test('share-ready LEAD-2: legacy work, and every repeat spacing origin accepted, imports into your own work with warnings', async () => {
+  const dataText = readFileSync(join(ROOT, 'js/works/custom-data.js'), 'utf8');
+  const base = JSON.parse(dataText.slice(dataText.indexOf('{', dataText.indexOf('export default')), dataText.lastIndexOf('}') + 1));
+  const { MAPS } = await import('../../js/works/room-maps.js');
+  const { parseShareFile } = await import('../../editor/shared/share.js');
+  const legacy = legacyWork(base, MAPS, freshIds(2));
+  const whole = parseShareFile(JSON.stringify(legacy), { importing: true });
+  assert.equal(whole.ok, true, (whole.errors || []).join(' | '));
+  assert.ok(whole.warnings.length, 'and says what is still to finish');
+
+  const art = repeat => ({
+    sprites: { dot: { palette: { a: '#ffffff', '.': null }, frames: [['aa', 'aa']] } },
+    scenery: { A1: { items: [{ art: 'dot', layer: 'back', x: 40, y: 40, repeat }] } },
+  });
+  for (const repeat of [0.5, 5000, -16]) {
+    const parsed = parseShareFile(JSON.stringify(art(repeat)), { importing: true });
+    assert.equal(parsed.ok, true, `repeat ${repeat}: ${(parsed.errors || []).join(' | ')}`);
+    assert.match(parsed.warnings.join(' '), /repeat should be 0/, `repeat ${repeat} warns`);
+    assert.equal(parsed.data.scenery.A1.items[0].repeat, repeat, 'nothing is dropped or rewritten');
+    assert.equal(parseShareFile(JSON.stringify(art(repeat))).ok, false, `repeat ${repeat} is still not shared`);
+  }
+});
+
 test('share-ready LEAD-2: without the dev server, sharing still refuses gates and boxed foes', async () => {
   const [roomId] = freshIds(1);
   const data = { ...EMPTY, rooms: { [roomId]: { name: 'Gate Room', rects: [[30, 30, 1, 1]], map: roomMap(CW, CH, [{ c: 5, r: 14, ch: 'G' }]), params: {} } } };
@@ -502,6 +527,7 @@ test('share-ready: what the door audit refuses in an editor room, the editor war
     ['a full-height gate past the doorway', fullGate, null],
     ['a short gate you can walk around', [...wall(8, 12, 12), ...wall(8, 13, 14, 'G')], /does not close off the door/],
     ['rock right behind the gate', [...fullGate, ...wall(9, 1, 14)], /stays blocked even with its gate open/],
+    ['a one-cell dead end behind the gate', [...fullGate, ...wall(9, 1, 11), ...wall(9, 13, 14), { c: 10, r: 12, ch: '#' }], /stays blocked even with its gate open/],
   ];
   for (const [what, tiles, warning] of cases) {
     const s = sandbox(world(tiles));

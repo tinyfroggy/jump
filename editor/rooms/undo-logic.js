@@ -21,6 +21,8 @@
 // earliest capture, so a burst of arrow-key repeats (RUX-5) or a slider drag is one step;
 // commit() ends the burst. abort() puts the pending capture back (Esc mid-drag, RUX-9).
 
+import { draftMatches } from '../shared/draft.js';
+
 const canonical = v => (Array.isArray(v)
   ? v.map(canonical)
   : v && typeof v === 'object'
@@ -133,7 +135,7 @@ const cloneEntries = (list, limit) => list.slice(-Math.max(0, limit)).map(e => (
 // stale and the newest saved data wins.
 export function draftAdoptable(draft, currentSnapshot) {
   return !!draft && typeof draft === 'object' && !Array.isArray(draft)
-    && typeof draft.savedSnapshot === 'string' && draft.savedSnapshot === currentSnapshot
+    && draftMatches(draft, currentSnapshot)
     && !!draft.sections && typeof draft.sections === 'object' && !Array.isArray(draft.sections);
 }
 

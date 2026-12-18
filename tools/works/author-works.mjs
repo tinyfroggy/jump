@@ -14,7 +14,8 @@ import './rooms-b.mjs';
 import './rooms-c.mjs';
 import { ADDED } from './foes-added.mjs';
 import { stampVessels } from './secrets.mjs';
-import { worldOf, MAIN_WORLD } from '../../js/works/custom/custom.js';
+import { worldOf, MAIN_WORLD, customRoomIds } from '../../js/works/custom/custom.js';
+import { editorCarves, uncarve, differingRooms } from './shipped-maps.mjs';
 import { buildCustomRooms, customDoors, applyOverrides, checkArt, checkAirBodies, checkGroundBodies, checkFoeSpots, checkHearts, checkClosers } from './custom-apply.mjs';
 
 const CHECK = process.argv.includes('--check'); // validate only: do not write the module
@@ -120,6 +121,10 @@ if (doorErrors.length) { console.error(doorErrors.join('\n')); console.error(`${
 const missing = Object.keys(RECTS).filter(id => !R[id]);
 if (missing.length) { console.error(`rooms not authored: ${missing.join(' ')}`); process.exit(1); }
 const TABLE = {};
+// The shipped rooms before any door, for SHIPPED_MAPS (shipped-maps.mjs).
+const shippedIds = Object.keys(R).filter(id => !customRoomIds().includes(id));
+const linesOf = id => R[id].lines();
+const beforeDoors = Object.fromEntries(shippedIds.map(id => [id, linesOf(id)]));
 // The one shared solid-tile list (js/works/world/layout.js), for what is rock behind a door.
 // What a deep door tunnels through (all of it but G and H) is js/works/world/door-carve.js.
 const ROCKY = SOLID_TILE_SET;
@@ -151,6 +156,7 @@ for (const d of doors) {
     (TABLE[id] || (TABLE[id] = [])).push({ to: other, side, wall, a, b, shutter: d.shutter, deep: d.deep });
   }
 }
+const carves = editorCarves(beforeDoors, linesOf, TABLE);
 // The density pass's extra foes (tools/works/foes-plan.mjs): each must land on open air.
 for (const [id, list] of Object.entries(ADDED)) for (const [c, r, ch] of list) {
   if (!R[id] || R[id].at(c, r) !== '.') errors.push(`${id}: added foe ${ch} at ${c},${r} is not on air`);
@@ -185,6 +191,7 @@ for (const [id, list] of Object.entries(AUTHORED)) for (const [c, r, ch] of list
 }
 // Secrets: the Vessels' pockets and cracked closets (tools/works/secrets.mjs).
 stampVessels(R, errors);
+const shippedRows = Object.fromEntries(shippedIds.map(id => [id, uncarve(linesOf(id), carves[id])]));
 // Shipped rooms repainted in the room editor replace the generated grid (doors carved again).
 applyOverrides(R, TABLE, errors, warnings);
 checkArt(R, errors, warnings);
@@ -248,6 +255,8 @@ out.push('};');
 out.push(`export const DOORS = ${JSON.stringify(DOORS)};`);
 out.push(`export const DOOR_TABLE = ${JSON.stringify(TABLE)};`);
 out.push(`export const DOOR_GEOM = ${JSON.stringify(doors.map(d => ({ a: d.a, b: d.b, orient: d.orient, line: d.line, from: d.from, to: d.to, shutter: d.shutter })))};`, '');
+const untouched = differingRooms(shippedRows, linesOf);
+if (Object.keys(untouched).length) out.splice(out.length - 1, 0, `export const SHIPPED_MAPS = ${JSON.stringify(untouched)};`);
 // A positional that is not a room was silently skipped after writing (D6-3): name it first.
 for (const id of process.argv.slice(2)) {
   if (id === '--check' || id === '--strict') continue;

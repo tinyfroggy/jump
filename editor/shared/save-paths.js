@@ -46,6 +46,14 @@ export async function saveArtEditor(saver, latest, renamed, renamedBlocks, recre
 
 // --- Enemies and Bosses editors ---------------------------------------------------------------
 export function saveEnemiesEditor(saver) { return saver.save(); }
+// An Enemies save while some copies of game drawings are not saved yet (the copy's own save
+// failed): they ride over the newest saved sprites, or the server would refuse their enemy for
+// ever. A name saved meanwhile keeps the saved drawing.
+export function saveEnemiesWithCopies(saver, drawings, latestSprites) {
+  const mine = Object.entries(drawings || {}).filter(([n]) => !Object.hasOwn(latestSprites || {}, n));
+  if (!mine.length) return saveEnemiesEditor(saver);
+  return saveCopiedFoeAndDrawing(saver, latestSprites, { ...(latestSprites || {}), ...Object.fromEntries(mine) });
+}
 export function saveBossesEditor(saver) { return saver.save(); }
 // The Enemies editor copying one of the game's enemies: its copied drawing is saved straight
 // away over the newest saved sprites, so the new enemy can use it.

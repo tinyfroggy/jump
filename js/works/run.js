@@ -55,6 +55,7 @@ export { GUN_IDS, parseRoom, liveMap, WorksLevel, entrySpawn, matchingDoor } fro
 import { roomCastSheets, warmRoomCastSync, scheduleAllCastWarm, scheduleCastWarm } from './run/run-warm.js';
 import { TRIALS, trialLocked, updateTrial, arenaFoothold } from './run/run-trials.js';
 export { TRIALS, trialLocked } from './run/run-trials.js';
+import { tickFoeGates } from './run/run-gates.js';
 import { objectives, nextBanner } from './run/run-objectives.js';
 export { objectives } from './run/run-objectives.js';
 import { PIECES_PER_HEART, PIECE_FX_TIME, heartPieces } from './run/run-pieces.js';
@@ -447,7 +448,7 @@ function enterRoom(world, id, how) {
   run.trial = TRIALS[id] && !run.flags.has(`trial:${id}`) ? { id, def: TRIALS[id], active: false, wave: -1, t: 0 } : null;
   run.traps = makeTraps(id, def.traps); // a new room's own traps (editor), else the shipped room's
   settleTraps(world); // gravity is down again in every new room
-  level.setGates(true); run._cgc = false; // glyph-boss gates reset per room (V4-BEG-9)
+  level.setGates(true); run._cgc = false; // your own boss's gates reset per room (V4-BEG-9)
   clearShots(world, !!how.spawn); // a spawn (respawn, continue) refreshes the Hook; a door never does
   if (how.spawn || how.at) {
     const s = how.spawn || how.at;
@@ -1165,7 +1166,7 @@ function afterStep(world, dt) {
     if (st.active && !world.level.gatesOpen && run.arenaChecked !== run.attempt) { run.arenaChecked = run.attempt; arenaFoothold(world); }
     noteBossDefeat(world);
   }
-  if (!run.boss) { const cb = world.enemies.some(e => !e.dead && e.tier === 'boss' && e.fightPhases); if (cb !== !!run._cgc) { run._cgc = cb; world.level.setGates(!cb, [p, ...world.enemies.filter(e => !e.dead)]); } } // V4-BEG-9: G gates close while a glyph boss's fight runs
+  if (!run.boss) tickFoeGates(world); // G gates for a boss of your own (V4-BEG-9, V5-RM-1)
 }
 
 // Developer room select (debug overlay only; never saved). owned: { guns, hook, modules } grant.
