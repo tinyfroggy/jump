@@ -16,7 +16,7 @@ import { EFFECTS } from '../../js/works/art/astra/library.js';
 import { animErrors } from '../../js/works/custom/art-anim.js';
 import { drawingKeyErrors, isHexColour } from '../../js/works/custom/drawing-check.js';
 import { FIT_MODES, REPEAT_MAX, itemLost } from '../../js/works/view/layer-fit.js';
-import { FOE_OF, AIR_FOES } from '../../js/works/foes/glyphs.js';
+import { FOE_OF, AIR_FOES, FOE_NAMES } from '../../js/works/foes/glyphs.js';
 
 // Malformed editor data (a section of the wrong type, a room that is not an object) is a
 // named error here, never a stack trace: every consumer below guards its section first.
@@ -91,8 +91,13 @@ export function checkFoeSpots(R, errors, warnings = errors) {
       const ch = g.at(c, r);
       if (!FOE_OF[ch] || AIR_FOES.has(ch)) continue;
       const solid = (x, y) => x >= 0 && y >= 0 && x < g.w && y < g.h && SOLID_TILE_SET.has(g.at(x, y));
-      if (solid(c - 1, r) && solid(c + 1, r))
-        warnings.push(`${id}: enemy '${ch}' at ${c},${r} is boxed in by solid rock on both sides (it can never move) — paint it on open air with the floor under it`);
+      if (solid(c - 1, r) && solid(c + 1, r)) {
+        // Named as the editors name it, never by raw paint glyph (V5-coverage-6);
+        // an unnamed foe keeps its glyph, quoted.
+        const own = CUSTOM.foes && isObj(CUSTOM.foes[ch]) ? String(CUSTOM.foes[ch].name || '').trim() : '';
+        const label = own || FOE_NAMES[ch] || `'${ch}'`;
+        warnings.push(`${id}: ${label} at ${c},${r} is boxed in by solid rock on both sides (it can never move) — paint it on open air with the floor under it`);
+      }
     }
   }
 }

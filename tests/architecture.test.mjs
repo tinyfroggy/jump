@@ -57,9 +57,10 @@ test('every sprite script in js/sprites/ is loaded by index.html', () => {
   assert.deepEqual(notLoaded, [], 'add a <script> tag for it in index.html, in dependency order');
 });
 
-// tests/support/harness.mjs is the Node simulation's copy of the classic sprite script list.
-// index.html scripts it does not load must be named here with a reason, so adding a sprite script
-// to one list (or removing one) fails until the other list is updated on purpose.
+// tools/works/headless.mjs (re-exported by tests/support/harness.mjs) is the Node
+// simulation's copy of the classic sprite script list. index.html scripts it does
+// not load must be named here with a reason, so adding a sprite script to one list
+// (or removing one) fails until the other list is updated on purpose.
 const HARNESS_SKIPPED_SPRITES = new Map([
   ['env-terrain.js', 'environment room art: the Node simulation does not draw rooms or environments'],
   ['env-layers.js', 'environment room art: the Node simulation does not draw rooms or environments'],
@@ -71,21 +72,21 @@ const HARNESS_SKIPPED_SPRITES = new Map([
 test('harness sprite list matches index.html beyond the documented allow-list', () => {
   const html = read('index.html');
   const indexScripts = [...html.matchAll(/<script[^>]*\bsrc="js\/sprites\/([\w-]+\.js)"/g)].map(m => m[1]);
-  const harness = read('tests/support/harness.mjs');
+  const harness = read('tools/works/headless.mjs');
   const harnessScripts = [...harness.matchAll(/js\/sprites\/([\w-]+\.js)/g)].map(m => m[1]);
   const index = new Set(indexScripts), loaded = new Set(harnessScripts);
   const problems = [];
   for (const [file, reason] of HARNESS_SKIPPED_SPRITES) {
     if (!index.has(file)) problems.push(`allow-list names js/sprites/${file} (${reason}), but index.html does not load it`);
-    if (loaded.has(file)) problems.push(`tests/support/harness.mjs now loads js/sprites/${file}; remove it from HARNESS_SKIPPED_SPRITES`);
+    if (loaded.has(file)) problems.push(`tools/works/headless.mjs now loads js/sprites/${file}; remove it from HARNESS_SKIPPED_SPRITES`);
   }
   for (const file of indexScripts) {
     if (!loaded.has(file) && !HARNESS_SKIPPED_SPRITES.has(file)) {
-      problems.push(`index.html loads js/sprites/${file} but tests/support/harness.mjs does not: load it there (in order) or add it to HARNESS_SKIPPED_SPRITES with a reason`);
+      problems.push(`index.html loads js/sprites/${file} but tools/works/headless.mjs does not: load it there (in order) or add it to HARNESS_SKIPPED_SPRITES with a reason`);
     }
   }
   for (const file of harnessScripts) {
-    if (!index.has(file)) problems.push(`tests/support/harness.mjs loads js/sprites/${file}, but index.html does not: add the <script> tag to index.html in dependency order`);
+    if (!index.has(file)) problems.push(`tools/works/headless.mjs loads js/sprites/${file}, but index.html does not: add the <script> tag to index.html in dependency order`);
   }
   assert.deepEqual(problems, []);
 });

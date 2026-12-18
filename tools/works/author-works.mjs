@@ -6,6 +6,9 @@
 //   node tools/works/author-works.mjs A3 B5      also print those rooms with row/column numbers
 //   node tools/works/author-works.mjs --check    validate only (the editors' Validate button)
 import { writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { R, CW, CH } from './world.mjs';
 import { RECTS, SOLID_TILE_SET } from '../../js/works/world/layout.js';
 import { carveDoor } from '../../js/works/world/door-carve.js';
@@ -14,13 +17,13 @@ import './rooms-b.mjs';
 import './rooms-c.mjs';
 import { ADDED } from './foes-added.mjs';
 import { stampVessels } from './secrets.mjs';
-import { worldOf, MAIN_WORLD, customRoomIds } from '../../js/works/custom/custom.js';
+import { CUSTOM, worldOf, MAIN_WORLD, customRoomIds } from '../../js/works/custom/custom.js';
 import { editorCarves, uncarve, differingRooms } from './shipped-maps.mjs';
 import { buildCustomRooms, customDoors, applyOverrides, checkArt, checkAirBodies, checkGroundBodies, checkFoeSpots, checkHearts, checkClosers } from './custom-apply.mjs';
 
 const CHECK = process.argv.includes('--check'); // validate only: do not write the module
 // --strict promotes quality warnings (unsealed gates, boxed foes, over-cap health,
-// deep-door pockets…) to errors: used by `npm run check`'s author step and the merge
+// deep-door pockets, trap pockets and unfair arrivals…) to errors: used by `npm run check`'s author step and the merge
 // tool's validation copy. Everywhere else (editor saves, live checks, server-start
 // work reload) warnings print and the build proceeds — a design-quality rule must
 // never refuse a save or make editors open on shipped data instead of the person's
@@ -203,6 +206,33 @@ checkGroundBodies(R, errors);
 checkFoeSpots(R, errors, warnings);
 checkHearts(R, TABLE, warnings);
 checkClosers(R, TABLE, warnings);
+// Playability (V5-coverage-3): a trap pocket with no way back, or an arrival hurt
+// standing still — the rules reach.test/entry-fairness.test refuse in `npm run
+// check`, judged here with the same code (tools/works/share-rules.mjs) on the
+// built editor rooms. Only under --check/--strict: the headless capture costs
+// seconds, and a plain save (which maps these warnings into the editors via the
+// live --check) must stay fast and never refused (LEAD-2). --strict promotes
+// them, so merge and the server's share check refuse exactly what check refuses.
+// Run as a child process: the simulation imports js/works/rooms.js (and with it
+// room-maps.js, the file this builder writes), which must never enter the
+// builder's own import graph, or a broken maps file could not be rebuilt here.
+// Skipped when the build already has errors: the refusal is already decided.
+if (CHECK || STRICT) {
+  const overrides = CUSTOM.overrides && typeof CUSTOM.overrides === 'object' && !Array.isArray(CUSTOM.overrides) ? CUSTOM.overrides : {};
+  const editorIds = [...customRoomIds(), ...Object.keys(overrides).filter(id => R[id] && !customRoomIds().includes(id))];
+  if (editorIds.length && !errors.length) {
+    const runner = join(dirname(fileURLToPath(import.meta.url)), 'share-rules-run.mjs');
+    const rooms = editorIds.map(id => ({ id, lines: R[id].lines(), doors: TABLE[id] || [] }));
+    try {
+      const out = execFileSync(process.execPath, ['--no-warnings', runner], { input: JSON.stringify({ rooms }), encoding: 'utf8', timeout: 300000, maxBuffer: 32 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
+      warnings.push(...JSON.parse(out));
+    } catch (e) {
+      const detail = String((e && e.stderr) || (e && e.message) || e).split('\n').map(l => l.trim()).find(l => l && !l.startsWith('(node:') && !/Reparsing|eliminate|trace-warnings|MODULE_TYPELESS/.test(l));
+      const clean = (detail || 'could not run').replace(/file:\/\/[^\s)]+/g, '').replace(/\s{2,}/g, ' ').trim().slice(0, 200);
+      warnings.push(`the trap and unfair-arrival check could not run here (${clean}) — the Room editor checklist still warns about pockets`);
+    }
+  }
+}
 // Every non-rock tile on a cell rectangle's outer ring (not shared with another of the room's own
 // cells) must be part of a door: no accidental openings into rock or another room. Hazards seal the
 // edge like rock: slag and spikes fail the player on touch (back to the last foothold), and beyond

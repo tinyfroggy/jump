@@ -1,7 +1,7 @@
 // Trajectory capture for the reachability analyzer (tools/works/reach.mjs).
 //
 // Every movement family is played ONCE with the real simulation (js/game.js stepGame through
-// tests/support/harness.mjs, ScriptInput only: hold / release / tap actions and an aim vector) in an
+// ./headless.mjs, ScriptInput only: hold / release / tap actions and an aim vector) in an
 // open test level, and the player's box is recorded per fixed step. The analyzer then sweeps
 // those recorded boxes through each room's tiles. Nothing here is a model of the physics: the
 // numbers are what the game produced.
@@ -9,7 +9,7 @@
 // The capture level is empty except for the few tiles a family needs (the floor tile it starts
 // on, the wall tile it kicks off, a hook target, a rocket's floor). Those tiles are recorded as
 // requirements, so a trajectory is only used in a room where the same tiles are solid.
-import { makeSim, defineLevel, arsenal as ARS, playerMod } from '../../tests/support/harness.mjs';
+import { makeSim, defineLevel, arsenal as ARS, playerMod } from './headless.mjs';
 import { MOVE } from '../../js/config.js';
 import { SWORD } from '../../js/tuning.js';
 

@@ -614,10 +614,10 @@ test('wave5: author refuses a grounded foe boxed into solid rock (painted into a
   try {
     const r = trapped.author('--check');
     assert.ok(r.ok, `a boxed foe saves with a warning, never a refusal:\n${r.out}`);
-    assert.match(r.out, /warning: A9: enemy 'c' at 10,15 is boxed in/);
+    assert.match(r.out, /warning: A9: Salvager at 10,15 is boxed in/);
     const strict = trapped.author('--check', '--strict');
     assert.equal(strict.ok, false, 'strict mode refuses a foe boxed in by rock');
-    assert.match(strict.out, /A9: enemy 'c' at 10,15 is boxed in/);
+    assert.match(strict.out, /A9: Salvager at 10,15 is boxed in/);
   } finally { trapped.done(); }
   // Control: the same crawler painted on the air tile above the floor stands and patrols.
   const fine = sandbox({ ...EMPTY, rooms: { A9: { name: 'Hall', rects: [[1, 11, 1, 1]], map: blank(1, 1, [{ c: 10, r: 14, ch: 'c' }]), params: {} } }, doors: [] });
