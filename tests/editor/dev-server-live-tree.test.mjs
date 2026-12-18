@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { freePort, gameSandbox, startServe } from '../support/serve-kit.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
-const HTTP_TIMEOUT_MS = 30000;
+const HTTP_TIMEOUT_MS = 180000;
 const DATA = 'js/works/custom-data.js';
 const MAPS = 'js/works/room-maps.js';
 const GEN = /\/\/ jump-generation: ([0-9a-f-]{36})/;

@@ -118,8 +118,8 @@ test('tools QA6: perf --no-rooms --no-rates is a usage error, not an empty succe
 });
 
 // --- dev server JUMP_WORK backups (D6-10) -------------------------------------------------------
-// R-ART-10: finite, load-tolerant dev-server waits (30 s requests, 400 readiness polls).
-const HTTP_TIMEOUT_MS = 30000;
+// R-ART-10: finite, load-tolerant dev-server waits (180 s requests, 3000 readiness polls).
+const HTTP_TIMEOUT_MS = 180000;
 const httpReq = (port, path, { timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = request({ host: '127.0.0.1', port, path, method: 'GET' }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t }));

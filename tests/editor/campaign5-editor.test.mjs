@@ -357,8 +357,8 @@ test('E5-9: deleting a room removes other rooms\' entries that pointed at it', (
 
 // --- E5-10 (corrupt my-work.json backups do not accumulate) ------------------------------------
 
-// R-ART-10: finite 30 s request timeout, and a short per-poll timeout in the readiness loop.
-const HTTP_TIMEOUT_MS = 30000;
+// R-ART-10: finite 180 s request timeout, and a short per-poll timeout in the readiness loop.
+const HTTP_TIMEOUT_MS = 180000;
 const httpReq = (port, path, { timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = request({ host: '127.0.0.1', port, path }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t }));

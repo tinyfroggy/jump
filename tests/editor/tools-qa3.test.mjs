@@ -55,8 +55,8 @@ test('tools QA3: tools run when invoked via a symlink or an encoded path (D3-1)'
 });
 
 // --- dev server (D3-3..D3-7, D3-9, and the serve.mjs part of D3-11) -------------
-// R-ART-10: finite, load-tolerant dev-server waits (30 s requests, 400 readiness polls).
-const HTTP_TIMEOUT_MS = 30000;
+// R-ART-10: finite, load-tolerant dev-server waits (180 s requests, 3000 readiness polls).
+const HTTP_TIMEOUT_MS = 180000;
 const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = request({ host: '127.0.0.1', port, path, method, headers }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, headers: r.headers, body: t }));
@@ -190,7 +190,7 @@ test('tools QA3: the map author refuses custom data with version != 1 (D3-3 sibl
   try {
     const empty = { version: 999, rooms: {}, overrides: {}, doors: [], foes: {}, sprites: {}, scenery: {}, blocks: {}, reskins: {} };
     writeFileSync(join(dir, 'js/works/custom-data.js'), `export default ${JSON.stringify(empty)};\n`);
-    const r = spawnSync(process.execPath, ['tools/works/author-works.mjs', '--check'], { cwd: dir, encoding: 'utf8', timeout: 60000 });
+    const r = spawnSync(process.execPath, ['tools/works/author-works.mjs', '--check'], { cwd: dir, encoding: 'utf8', timeout: 240000 });
     const s = out(r);
     assert.notEqual(r.status, 0, `version 999 refused:\n${s}`);
     assert.match(s, /version/, `message names the version:\n${s}`);

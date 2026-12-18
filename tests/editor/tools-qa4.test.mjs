@@ -349,8 +349,8 @@ test('tools QA4: dev server error cleaning strips the temp author-copy path (D4-
   rmSync(mapsPath, { force: true });
   mkdirSync(mapsPath);
   const { srv, port, up } = await startServe({ cwd: dir });
-  // R-ART-10: finite, load-tolerant dev-server waits (30 s requests, 400 readiness polls).
-  const HTTP_TIMEOUT_MS = 30000;
+  // R-ART-10: finite, load-tolerant dev-server waits (180 s requests, 3000 readiness polls).
+  const HTTP_TIMEOUT_MS = 180000;
   const req = (path, body, timeoutMs = HTTP_TIMEOUT_MS) => new Promise((res, rej) => {
     const q = request({ host: '127.0.0.1', port, path, method: body ? 'POST' : 'GET', headers: body ? { 'Content-Type': 'application/json' } : {} },
       r => { let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t })); });

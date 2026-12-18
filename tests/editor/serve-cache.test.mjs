@@ -12,7 +12,7 @@ import { rmSync } from 'node:fs';
 import { request } from 'node:http';
 import { gameSandbox, startServe } from '../support/serve-kit.mjs';
 
-const HTTP_TIMEOUT_MS = 30000;
+const HTTP_TIMEOUT_MS = 180000;
 const get = (port, path, headers = {}) => new Promise((res, rej) => {
   const q = request({ host: '127.0.0.1', port, path, headers, timeout: HTTP_TIMEOUT_MS }, r => {
     const chunks = [];

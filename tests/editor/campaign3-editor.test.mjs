@@ -309,8 +309,8 @@ test('E3-2/E3-3/E3-4/E3-12: the author tool refuses bad sky, zero-width frames, 
 // --- dev server (E3-5, E3-6) ---------------------------------------------------
 
 // R-ART-10: a starved child tools/serve.mjs can take well over the old ~8 s to start under the
-// full suite. Keep finite, load-tolerant limits: 400 readiness polls and a 30 s request timeout.
-const HTTP_TIMEOUT_MS = 30000;
+// full suite. Keep finite, load-tolerant limits: 3000 readiness polls and a 180 s request timeout.
+const HTTP_TIMEOUT_MS = 180000;
 const httpReq = (port, path, { method = 'GET', body = null, headers = {}, timeoutMs = HTTP_TIMEOUT_MS } = {}) => new Promise((res, rej) => {
   const q = httpRequest({ host: '127.0.0.1', port, path, method, headers }, r => {
     let t = ''; r.on('data', d => t += d); r.on('end', () => res({ status: r.statusCode, body: t }));

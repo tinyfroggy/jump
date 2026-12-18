@@ -13,7 +13,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const MAX_ATTEMPTS = 8;
-export const READY_TRIES = 400;
+// The limits only catch a hang. Before it listens, the server rebuilds maps that do not match the
+// data (several tests write such a pair), which took longer than 40 s on a loaded machine.
+export const READY_TRIES = 3000;
 const READY_DELAY_MS = 100;
 const PING_TIMEOUT_MS = 1000;
 const PING_PATH = '/__dev/ping';
