@@ -63,6 +63,28 @@ export function carveDoor(g, door) {
   return rows;
 }
 
+// Whether a side door (L/R) has a landing inside it, on the room as built (doors already
+// cut in): a standable tile (rock or plank) in the first tile inside the wall at the row
+// the hero's feet rest on when placed just inside the opening (row b+1). That is the
+// judgement tests/works/world/doors.test.mjs makes with real physics — it places the hero
+// there and holds toward the door, no jump — so a door whose inside drops away (a tall
+// room's top door over the shaft, V7BEGIN-1) fails there however well the hero could
+// jump back in from lower down, and fails in the editor too (the checklist door step and
+// the author's door-landing warning both use this). Measured against that crossing
+// simulation, every ordinary geometry agrees: a surface at the feet row crosses at any
+// width, one row lower never does, and a surface only from the second tile in never does.
+// The one divergence the sweep found: a rock slab 1-2 tiles wide whose top is one or two
+// rows above the feet row embeds the placed hero and resolves sideways in the physics
+// (it fails the crossing) while this rule calls it a landing. Top/bottom doors are not
+// judged here (the hero drops or jumps through them by construction). Lines may be
+// strings or char arrays; they must already have this door cut in (carvedLines).
+export function doorLanding(lines, door) {
+  if (!door || (door.side !== 'L' && door.side !== 'R')) return true;
+  const ic = door.wall + (door.side === 'L' ? 1 : -1);
+  const ch = lines?.[door.b + 1]?.[ic];
+  return ch === '=' || tunnels(ch);
+}
+
 // A room's painted rows with its doors cut in, as the build makes them.
 export function carvedLines(lines, doors) {
   const rows = (lines || []).map(l => [...String(l)]);

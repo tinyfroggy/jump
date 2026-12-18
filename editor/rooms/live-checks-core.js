@@ -22,6 +22,12 @@ const COORD = /\bat\s+'?(-?\d+),(-?\d+)'?/;
 const RULES = [
   { id: 'opening-not-door', match: /opening at .* is not a door/, text: () => 'There is a gap in the wall here, but it is not a door. Fill it with rock, or add a door here.' },
   { id: 'rock-behind-door', match: /rock behind door/, text: () => 'Rock is right behind a door. Clear the space just inside the door so the player can step through.' },
+  // Reach and entry fairness both report a door buried under a raised floor (V7-rooms-3),
+  // in near-identical words; both lines land here, and parseProblems keeps only the first.
+  { id: 'door-buried', match: /no (?:spot to arrive on|arrival spot) from the door from (\S+)/, text: (m, p) => `The floor covers the door from ${m[1]}, so the hero has nowhere to land inside ${p.room || 'the room'}. Clear the tiles in front of the door, or move the door.` },
+  // A side door with no landing just inside (V7BEGIN-1): the hero falls past the opening
+  // and cannot walk back through, which the game's door-crossing check refuses.
+  { id: 'door-drop', match: /opens over a drop/, text: () => 'This door opens over a drop: there is nothing to land on just inside it, so the hero falls past and cannot walk back through. Add a ledge under the door (rock or a plank just inside it), or move the door down.' },
   { id: 'outside-cells', match: /non-rock outside its cells/, text: () => 'This tile is outside the room\'s shape. Paint it rock.' },
   { id: 'unknown-tile', match: /unknown tile '(.?)'/, text: m => `Tile '${m[1]}' cannot be used in a room. Paint something else here.` },
   { id: 'foe-not-on-air', match: /is not on air/, text: () => 'An enemy is sitting on a solid tile. Enemies need an air tile.' },
@@ -87,9 +93,19 @@ export function parseProblem(line) {
 // Error lines (as printed by the author tool) -> problems, in order.
 export function parseProblems(lines) {
   const out = [];
+  const buriedSeen = new Set(); // room + door-from labels already reported buried
   for (const line of lines || []) {
     const p = parseProblem(line);
-    if (p) out.push(p);
+    if (!p) continue;
+    if (p.kind === 'door-buried') {
+      // The reach check and the entry-fairness check report the same buried door twice
+      // ("no spot to arrive on…" and "no arrival spot…"): one fault, one warning.
+      const m = /from the door from (\S+)/.exec(p.detail);
+      const key = `${p.room}|${m ? m[1] : ''}`;
+      if (buriedSeen.has(key)) continue;
+      buriedSeen.add(key);
+    }
+    out.push(p);
   }
   return out;
 }

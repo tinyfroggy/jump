@@ -650,6 +650,49 @@ test('wave7: the author warns by name about a sign with no words, and strict ref
   } finally { fine.done(); }
 });
 
+// --- wave 8 (V7BEGIN-1): a side door over a drop is warned about by name -------------------------
+test('wave8: the author warns by name about a door opening over a drop, and strict refuses it', () => {
+  // A beginner's tall shaft (1x4) next to a matching tall room, doors in the top screen
+  // (rows 12-15, the editor default), first plank at row 19: arriving drops in fine, but
+  // nobody can walk back through (doors.test.mjs crossing, no jump). The editor used to
+  // say "No problems" for this room.
+  const shaftId = freeRoomId(EMPTY, 'A');
+  const eastId = freeRoomId({ rooms: { [shaftId]: {} } }, 'A');
+  const shaft = (ledgeTiles) => ({
+    name: 'Deep Shaft', rects: [[40, 40, 1, 4]],
+    map: blank(1, 4, [{ c: 1, r: 19, ch: '=' }, { c: 2, r: 19, ch: '=' }, { c: 3, r: 19, ch: '=' }, ...ledgeTiles]),
+    params: {},
+  });
+  const east = (ledgeTiles) => ({
+    name: 'East Shaft', rects: [[41, 40, 1, 4]],
+    map: blank(1, 4, ledgeTiles),
+    params: {},
+  });
+  const doorSpec = [[shaftId, eastId, { cell: 0, off: 12, size: 4, deep: true }]];
+  const ledge = (cols) => cols.map(c => ({ c, r: 16, ch: '=' }));
+  const drop = sandbox({ ...EMPTY, rooms: { [shaftId]: shaft([]), [eastId]: east([]) }, doors: doorSpec });
+  try {
+    const r = drop.author('--check');
+    assert.ok(r.ok, `a door over a drop saves with a warning, never a refusal:\n${r.out}`);
+    assert.match(r.out, new RegExp(`warning: ${shaftId}: the door to ${eastId} \\(R\\) opens over a drop — add a ledge under this door \\(paint rock or a plank at 28,16\\)`));
+    assert.match(r.out, /or move the door down/);
+    const strict = drop.author('--check', '--strict');
+    assert.equal(strict.ok, false, 'strict mode refuses a door over a drop');
+    assert.match(strict.out, /opens over a drop/);
+  } finally { drop.done(); }
+  // Control: ledges at the feet row (16) just inside both doors — no drop warning.
+  const fine = sandbox({
+    ...EMPTY,
+    rooms: { [shaftId]: shaft(ledge([26, 27, 28])), [eastId]: east(ledge([1, 2, 3])) },
+    doors: doorSpec,
+  });
+  try {
+    const r = fine.author('--check');
+    assert.ok(r.ok, `ledges at the feet row pass:\n${r.out}`);
+    assert.doesNotMatch(r.out, /opens over a drop/);
+  } finally { fine.done(); }
+});
+
 test('wave5: isEdgeTile marks the room border ring only', async () => {
   const { isEdgeTile } = await import('../../editor/rooms/room-edits.js');
   const cells = [{ c0: 0, r0: 0, c1: 29, r1: 16 }];

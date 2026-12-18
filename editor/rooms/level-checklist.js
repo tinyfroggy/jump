@@ -1,11 +1,12 @@
 // JUMP Room editor: "Make a level", the steps from an empty room to one worth playing, checked
 // against the room as it is painted now. Pure: tests import it (tests/editor/library.test.mjs).
 //
-// levelChecklist({ map, doors, doorways, wayBack, boss, played, saved, foeGlyphs, bossGlyphs, rewardFoes, signTexts, starter }) -> [step]
+// levelChecklist({ map, doors, doorways, wayBack, boss, played, saved, foeGlyphs, bossGlyphs, rewardFoes, signTexts, starter, room }) -> [step]
 //   map        the room's rows of glyphs, as painted
 //   doors      how many doors the room has
-//   doorways   those doors ({ side, wall, a, b, deep, shutter }): the gates step judges the room
-//              with them cut in, as the build makes it
+//   doorways   those doors ({ side, wall, a, b, deep, shutter, to }): the gates step judges the room
+//              with them cut in, as the build makes it, and the door step names a buried one
+//   room       the room's own id, for naming a buried door's spot (V7-rooms-3)
 //   wayBack    the real-physics way-back check (way-back.js): { pockets, entrances }, 'checking'
 //              while it runs, or nothing when it has not run
 //   boss       the game boss fighting here (rooms[id].boss), or nothing
@@ -26,8 +27,9 @@
 // step: { id, label, hint, done, optional, auto?, fix }   fix: { brush } | { panel } | { play } | { save }
 import { GAME_ENEMIES, bossRoomAdvice } from '../shared/game-things.js';
 import { advertisedBrushKey } from '../shared/shortcut-table.js'; // honest paint keys (V4-BEG-3)
-import { carvedLines, CARVE_DEPTH } from '../../js/works/world/door-carve.js'; // judge the room the build makes
+import { carvedLines, carveDoor, doorLanding, tunnels, CARVE_DEPTH } from '../../js/works/world/door-carve.js'; // judge the room the build makes
 import { gateComponents } from '../../js/works/world/gate-seal.js'; // the one gate-seal rule (V6-content-2)
+import { doorSpotText } from './door-drag.js'; // plain words for where a door is (V3-coverage-3)
 
 const SOLID = new Set(['#', '=', '%', 'X', 'Y']);
 const count = (map, test) => (map || []).reduce((n, row) => n + [...String(row)].filter(test).length, 0);
@@ -54,6 +56,21 @@ export function bossGatesSealed(map) {
   return blocks.length > 0 && blocks.every(g => g.sealed);
 }
 
+// A door whose whole opening the build keeps as floor (door-carve's floor band fills it
+// when the painted floor rises to the door's top row): the doorway tiles stay rock, so a
+// hero arriving through it lands inside the rock, is stood on top of the floor, and cannot
+// walk back through. The game's checks refuse such a room under --strict (share-rules
+// finds no arrival spot), so the door step must not tick it either (V7-rooms-3). Judged
+// with the same carve the build uses, on the painted tiles: every row of the opening kept
+// as floor, and the doorway tiles themselves still rock after the carve.
+export function buriedDoor(map, door) {
+  if (!door || (door.side !== 'L' && door.side !== 'R')) return false;
+  const rows = (map || []).map(r => [...String(r)]);
+  const g = { at: (c, r) => rows[r]?.[c], set: (c, r, ch) => { if (rows[r]?.[c] !== undefined) rows[r][c] = ch; } };
+  const info = carveDoor(g, door);
+  return info.length > 0 && info.every(x => x.floor) && info.every(x => tunnels(g.at(door.wall, x.ir)));
+}
+
 // Whether a Boss gate painted at c,r lies across a floor or ceiling doorway, so it closes
 // sideways and needs its rock left and right. Every other gate closes up and down.
 export function gateAcross(c, r, doorways = []) {
@@ -70,7 +87,7 @@ function wayBackStep(wayBack) {
   return { ...base, done: !!wayBack?.entrances, label: 'Check the way back to a door', hint: wayBack?.entrances ? 'Checked: from every spot you can reach, jumps and sword dashes get you back out.' : 'From the lowest ground you reach, you should be able to get back to a door with jumps and sword dashes. If a pit has no way back up, add steps or platforms there, and play-test it (P) before sharing.' };
 }
 
-export function levelChecklist({ map = [], doors = 0, doorways = [], wayBack = null, boss = null, played = false, saved = false, foeGlyphs = [], bossGlyphs = [], rewardFoes = [], signTexts = null, starter = false } = {}) {
+export function levelChecklist({ map = [], doors = 0, doorways = [], wayBack = null, boss = null, played = false, saved = false, foeGlyphs = [], bossGlyphs = [], rewardFoes = [], signTexts = null, starter = false, room = null } = {}) {
   const foes = new Set([...Object.keys(GAME_ENEMIES), ...foeGlyphs]);
   const enemies = count(map, ch => foes.has(ch));
   const advice = bossRoomAdvice(boss, map);
@@ -78,7 +95,19 @@ export function levelChecklist({ map = [], doors = 0, doorways = [], wayBack = n
   // an own foe owns is never advertised for terrain.
   const keyOr = (ch, word) => { const k = advertisedBrushKey(ch, { ownFoes: foeGlyphs }); return k && /^[A-Za-z0-9]$/.test(k) ? `${word} (${k})` : word; }; // V4-BEG-3: glyph-char keys (#, =) read as punctuation, not keys
   const groundWords = `${keyOr('#', 'rock')} or ${keyOr('=', 'planks')}`;
-  const doorDone = doors > 0, floorDone = standable(map) >= 8;
+  const carved = carvedLines(map, doorways); // the room as the build makes it (gates + landings judge this)
+  // A door buried under a raised floor does not link the room (V7-rooms-3): the door step
+  // warns once, naming the spot and the cause, instead of ticking — the same verdict the
+  // game's strict checks reach when they find no arrival spot from that door.
+  const buried = doorways.filter(d => buriedDoor(map, d));
+  const buriedSpot = buried.length ? doorSpotText({ room, side: buried[0].side, to: buried[0].to, a: buried[0].a, b: buried[0].b }) : '';
+  // A side door with no landing just inside (the hero falls past the opening and cannot
+  // walk back through — the crossing doors.test.mjs refuses, V7BEGIN-1) is not linked
+  // either: one warning, naming the door and the ledge to add. Buried wins when both fit
+  // (a floor over the whole opening is the louder fault), so the room shows one warning.
+  const noLanding = buried.length ? [] : doorways.filter(d => !doorLanding(carved, d));
+  const dropSpot = noLanding.length ? doorSpotText({ room, side: noLanding[0].side, to: noLanding[0].to, a: noLanding[0].a, b: noLanding[0].b }) : '';
+  const doorDone = doors > 0 && !buried.length && !noLanding.length, floorDone = standable(map) >= 8;
   // Every reward the game actually gives (V6-beginner-5): the heart/gun/module/Hook tiles, a
   // sign with words in it (an empty sign is left out by the game, V6-beginner-4), and a placed
   // mini-boss foe whose heart-piece reward is set in the Bosses editor. A shipped boss set for
@@ -93,12 +122,12 @@ export function levelChecklist({ map = [], doors = 0, doorways = [], wayBack = n
   const painted = count(map, ch => ch === 'G') > 0;
   // Ticked only when the gate seals as painted (what sharing judges) and with the doors cut in
   // (what the game's checks judge), so the tick never stands beside either warning.
-  const sealedAsPainted = bossGatesSealed(map), sealed = sealedAsPainted && bossGatesSealed(carvedLines(map, doorways));
+  const sealedAsPainted = bossGatesSealed(map), sealed = sealedAsPainted && bossGatesSealed(carved);
   // What shuts the gates: the room's game boss, or an enemy of yours that is a Boss. A
   // Mini-boss has no fight, so beside it they stay open (V6-rooms-3).
   const fight = !!boss || count(map, ch => bossGlyphs.includes(ch)) > 0;
   const steps = [
-    { id: 'door', label: 'Link it with a door', hint: doorDone && starter ? 'Already fine: when a new room is placed next to another room, a door to it is made for you. Change it any time under Doors.' : !doorDone ? 'No doors yet: this room is unreachable — nobody can get into it. Under Doors: add a door to a room next to this one, or click a wall it shares with a neighbour.' : 'Under Doors: add a door to a room next to this one, or click a wall it shares with a neighbour.', done: doorDone, ...(doorDone && starter ? { auto: true } : {}), fix: { panel: 'doors' } },
+    { id: 'door', label: 'Link it with a door', hint: buried.length ? `Warning: the floor covers this door (${buriedSpot})${buried.length > 1 ? ` — and ${buried.length - 1} more door${buried.length === 2 ? '' : 's'} like it` : ''} — clear the tiles in front of it or move the door. The hero lands inside the rock there and cannot get back, and the game's checks refuse this room when it is sent in.` : noLanding.length ? `Warning: this door (${dropSpot}) opens over a drop${noLanding.length > 1 ? ` — and ${noLanding.length - 1} more door${noLanding.length === 2 ? '' : 's'} like it` : ''}: there is nothing to land on just inside it, so the hero falls past the opening and cannot walk back through. Add a ledge under this door — paint rock or a plank just inside it at row ${noLanding[0].b + 1} — or move the door down to where there is ground.` : doorDone && starter ? 'Already fine: when a new room is placed next to another room, a door to it is made for you. Change it any time under Doors.' : !doors ? 'No doors yet: this room is unreachable — nobody can get into it. Under Doors: add a door to a room next to this one, or click a wall it shares with a neighbour.' : 'Under Doors: add a door to a room next to this one, or click a wall it shares with a neighbour.', done: doorDone, ...(buried.length || noLanding.length ? { warn: true } : doorDone && starter ? { auto: true } : {}), fix: { panel: 'doors' } },
     { id: 'floor', label: 'Give it ground to stand on', hint: floorDone && starter ? `Already fine: a new room starts with rock walls and a floor. Paint more ground (${groundWords}) wherever you like.` : `Paint ${groundWords} for the hero to walk and jump on.`, done: floorDone, ...(floorDone && starter ? { auto: true } : {}), fix: { brush: '#' } },
     wayBackStep(wayBack),
     { id: 'enemy', label: 'Add something to fight', hint: 'Paint an enemy: the game\'s, or one of yours.', done: enemies > 0, fix: { brush: 'c' } },

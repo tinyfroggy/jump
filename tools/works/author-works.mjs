@@ -19,7 +19,7 @@ import { ADDED } from './foes-added.mjs';
 import { stampVessels } from './secrets.mjs';
 import { CUSTOM, worldOf, MAIN_WORLD, customRoomIds } from '../../js/works/custom/custom.js';
 import { editorCarves, uncarve, differingRooms } from './shipped-maps.mjs';
-import { buildCustomRooms, customDoors, applyOverrides, checkArt, checkAirBodies, checkGroundBodies, checkFoeSpots, checkSigns, checkHearts, checkClosers } from './custom-apply.mjs';
+import { buildCustomRooms, customDoors, applyOverrides, checkArt, checkAirBodies, checkGroundBodies, checkFoeSpots, checkSigns, checkDoorLandings, checkHearts, checkClosers } from './custom-apply.mjs';
 
 const CHECK = process.argv.includes('--check'); // validate only: do not write the module
 // --strict promotes quality warnings (unsealed gates, boxed foes, over-cap health,
@@ -206,6 +206,9 @@ checkGroundBodies(R, errors);
 checkFoeSpots(R, errors, warnings);
 // Signs with no words in rooms of your own (the game leaves them out; V6-beginner-4).
 checkSigns(R, errors, warnings);
+// Side doors with no landing just inside (the hero falls past and cannot walk back
+// through; V7BEGIN-1 — the editor's checklist warns the same way).
+checkDoorLandings(R, TABLE, errors, warnings);
 checkHearts(R, TABLE, warnings);
 checkClosers(R, TABLE, warnings);
 // Playability (V5-coverage-3): a trap pocket with no way back, or an arrival hurt
