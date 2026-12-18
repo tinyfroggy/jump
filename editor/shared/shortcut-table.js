@@ -107,6 +107,14 @@ export function advertisedBrushKeys({ glyphs = GLYPHS, ownPool = FOE_GLYPH_POOL,
 // when the key really selects the brush, otherwise the click-the-tile instruction (never a
 // false "press X").
 export function paintKeyText(ch, name = '', opts = {}) {
-  if (advertisedBrushKey(ch, opts) !== null) return glyphKeyText(ch, name);
+  // V4-coverage-1: claim the ADVERTISED key, never the glyph char. Plank's advertised key
+  // is 2 ("press 2 to paint it" is true), while "=" itself zooms in — glyphKeyText(ch)
+  // would have printed the false "press = to paint it". The advertised key is only
+  // returned when it resolves back to this brush, so no editor-owned key is ever claimed.
+  const adv = advertisedBrushKey(ch, opts);
+  if (adv !== null) {
+    const r = resolveTilesKey(adv, opts);
+    if (r && r.action === 'brush' && r.ch === ch) return glyphKeyText(adv, name);
+  }
   return name ? `${name} — pick its tile in the Room editor to paint it` : 'pick its tile in the Room editor to paint it';
 }
