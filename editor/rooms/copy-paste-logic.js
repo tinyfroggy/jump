@@ -193,6 +193,33 @@ export function pasteCells(piece, originC, originR, canPaste = () => true, room 
   return out;
 }
 
+// Writes pasted cells into a room: the ground first, then the enemies, each judged against the
+// room as the paste leaves it, not against what it overwrites. A grounded enemy that would end
+// up walled in on both sides stays out, as the author would call it boxed in.
+//   isFoe(ch), flies(ch), solid(c, r), setTile(c, r, ch, skin, opts) -> false where it refuses
+// -> { walled, refused }: enemies left out, and other tiles the room would not take
+export function writePaste(cells, { isFoe, flies, solid, setTile }) {
+  const foes = cells.filter(x => isFoe(x.ch));
+  const spots = new Set(foes.map(x => `${x.c},${x.r}`));
+  const wall = (c, r) => !spots.has(`${c},${r}`) && solid(c, r);
+  let refused = 0, walled = 0;
+  for (const x of cells) if (!isFoe(x.ch) && setTile(x.c, x.r, x.ch, x.skin) === false) refused++;
+  for (const x of foes) {
+    if (!flies(x.ch) && wall(x.c - 1, x.r) && wall(x.c + 1, x.r)) walled++;
+    else if (setTile(x.c, x.r, x.ch, x.skin, { pasted: true }) === false) refused++;
+  }
+  return { walled, refused };
+}
+
+// The paste message: what was dropped, and what could not come along.
+export function pasteMessage(name, { walled = 0, refused = 0 } = {}) {
+  const left = [
+    walled ? `${walled} enem${walled === 1 ? 'y' : 'ies'} left out: rock on both sides would wall ${walled === 1 ? 'it' : 'them'} in` : '',
+    refused ? `${refused} enem${refused === 1 ? 'y or item' : 'ies or items'} left out: the room's edge row has to stay rock` : '',
+  ].filter(Boolean);
+  return `Pasted "${name}"${left.length ? ` — ${left.join('; ')}` : ''}. Ctrl+Z undoes it in one step.`;
+}
+
 // --- storage: localStorage (any getItem/setItem store) and the export/import file ----------------
 
 export function memoryStorage() {

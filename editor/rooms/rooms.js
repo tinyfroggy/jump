@@ -18,13 +18,14 @@ import { roomRects as layerRoomRects, screenRects as layerScreenRects, stampInfo
 import { LIKE, foeSpeed, foeDamage, foeHpCap } from '../../js/works/custom/custom.js';
 import { isHexColour } from '../../js/works/custom/drawing-check.js';
 import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds, clampScreens, screenSize, thumbHash } from './room-preview.js';
+import { AIR_FOES } from '../../js/works/foes/roles.js';
 import { startIcons, infoTip, icon as uiIcon } from '../shared/icons.js';
 import { wallBetween, moveRoom, whyNotHere, shiftedRects, deleteRoomData, deleteRoomsData, renameRoomData, doorsForRect } from './room-move.js';
 import { duplicateRoomData, nextRoomId } from './room-duplicate.js';
 import { setOverrideMap, roomDataSnapshot, roomContentDirty, isEdgeTile } from './room-edits.js';
 import { COLLAPSED_GROUPS_KEY, brushFootprint, filterBrushGroups, glyphSpriteName, parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel } from './brush-palette.js';
 import { createRoomHistory, restoreDoorsStep, draftAdoptable, scrubRoomRefs, scrubDoors, scrubSceneryRefs } from './undo-logic.js';
-import { syncFoeParams, syncFoeParamsMapped, foeParamOk, customFoeBrushGlyphs, adoptFreshFoes } from '../shared/foe-core.js';
+import { syncFoeParams, syncFoeParamsMapped, foeParamOk, customFoeBrushGlyphs, adoptFreshFoes, isAirBase } from '../shared/foe-core.js';
 import { resizeRoom, resizeWhy, resizeImpact, outsideScenery } from './room-resize.js';
 import { preserveTemplateObligations } from './room-templates.js';
 import { attachWorldMap } from './world-map.js';
@@ -45,7 +46,8 @@ import { rememberRecent } from '../shared/recent.js';
 import { maybeStartTour, startTour } from './tour.js';
 import { downloadShareFile, parseShareFile, roomReplacementErrors, shareProblems, shareRefusal } from '../shared/share.js';
 import { initPlayData, drawPlayData, togglePlayData, mapTintForRoom, refreshPlayData } from './play-data.js';
-import { levelChecklist, checklistProgress } from './level-checklist.js';
+import { levelChecklist, checklistProgress, gateAcross } from './level-checklist.js';
+import { createWayBack } from './way-back.js';
 import { GAME_BOSSES, GAME_BOSS_INFO, bossLabel, bossRoomAdvice, GAME_TRAPS, TRAP_KINDS, trapTemplate, SHIPPED_TRAPS, NEW_ROOM_PIECES, PIECE_CHOICES, PIECE_SETTING, syncPieceParams } from '../shared/game-things.js';
 
 const T = 16; // layer pixels per tile
@@ -358,6 +360,9 @@ const cp = createCopyPaste({
   beginHistory: label => beginHist(label), endHistory: () => commitHist(),
   stamp: () => ++editSeq,
   commit, setTile,
+  isFoe: ch => !!data.foes[ch] || GLYPHS[ch]?.group === 'foe',
+  flies: ch => (data.foes[ch] ? data.foes[ch].air ?? isAirBase(data.foes[ch].base) : AIR_FOES.has(ch)),
+  solid: (c, r) => solidAt(c, r),
   paintPiece: (g2, piece, x, y) => paintPieceTo(g2, piece, x, y),
   draw: () => draw(),
 });
@@ -593,7 +598,9 @@ function cancelCanvasDrag() {
   draw();
 }
 let gateHintShown = false; // one boss-gate hint per stroke (V4-BEG-8)
-function setTile(c, r, ch, block = null) {
+// false: the tile was refused. pasted: an enemy from a pasted piece, whose tile the piece itself
+// replaces, so what lies there now says nothing (writePaste judges its neighbours).
+function setTile(c, r, ch, block = null, { pasted = false } = {}) {
   if (c < 0 || r < 0 || c >= cur.w || r >= cur.h || !inCells(c, r)) return;
   // Paint refusals with the fix named (V4-BEG-2/6): an enemy painted into solid rock spawns
   // boxed in and can never move, and an entity painted on the border ring replaces the
@@ -602,13 +609,13 @@ function setTile(c, r, ch, block = null) {
   const glyphDef = GLYPHS[ch];
   const isFoePaint = !!data.foes[ch] || (glyphDef && glyphDef.group === 'foe');
   const isEntityPaint = isFoePaint || (glyphDef && glyphDef.group !== 'terrain' && glyphDef.group !== 'hazard');
-  if (isFoePaint && ROCK.has(cur.grid[r][c])) {
+  if (isFoePaint && !pasted && ROCK.has(cur.grid[r][c])) {
     toast('That tile is solid rock — paint the enemy on the open air tile just above the floor instead, so it has somewhere to stand.', 4500);
-    return;
+    return false;
   }
   if (isEntityPaint && isEdgeTile(cur.cells, c, r)) {
     toast('That\'s the room\'s edge row — it has to stay rock so the room is sealed. Paint it one tile in from the edge instead.', 4500);
-    return;
+    return false;
   }
   // The wake spawn moves: painting a P anywhere in a start room clears the old one, so there
   // is always exactly one (RDA-3 — P painted in two places fails every save with no fix).
@@ -624,7 +631,9 @@ function setTile(c, r, ch, block = null) {
   // moment one is painted, once per stroke.
   if (ch === 'G' && !gateHintShown) {
     gateHintShown = true;
-    toast('Boss gate painted. Paint rock directly above and below the gate so nobody can jump over it.', 5500);
+    toast(gateAcross(c, r, doorsOf(cur.id))
+      ? 'Boss gate painted. Paint rock directly left and right of the gate so nobody can jump over it.'
+      : 'Boss gate painted. Paint rock directly above and below the gate so nobody can jump over it.', 5500);
   }
   if (had !== block) {
     if (block) scOf(cur.id, true).tiles[`${c},${r}`] = block; else delete data.scenery[cur.id].tiles[`${c},${r}`];
@@ -1270,14 +1279,18 @@ function markPlayed(id) {
   try { const all = JSON.parse(localStorage.getItem(PLAYED_KEY) || '{}'); all[id] = mapSig(cur.grid.map(l => l.join(''))); localStorage.setItem(PLAYED_KEY, JSON.stringify(all)); } catch { /* private window */ }
 }
 let guideT = 0;
+const wayBack = createWayBack(() => guideSoon());
 function renderGuide() {
   clearTimeout(guideT); guideT = 0;
   const box = $('#levelGuideBox'), r = cur && data.rooms[cur.id];
   if (!box) return;
   box.hidden = !r;
   if (!r) return;
-  const openings = doorsOf(cur.id).flatMap(d => Array.from({ length: d.b - d.a + 1 }, (_, i) => d.side === 'L' || d.side === 'R' ? [d.wall, d.a + i] : [d.a + i, d.wall]));
-  const steps = levelChecklist({ map: cur.grid.map(l => l.join('')), doors: doorsOf(cur.id).length, boss: r.boss, played: playedNow(cur.id), saved: !dirty, foeGlyphs: Object.keys(data.foes), starter: isStarterMap(), openings });
+  const map = cur.grid.map(l => l.join(''));
+  // Your doors are always dug in (deep), as the build does them; shipped ones are as recorded.
+  const doorways = doorsOf(cur.id).map(d => ({ side: d.side, wall: d.wall, a: d.a, b: d.b, deep: d.shipped ? !!d.deep : true, shutter: !!d.shutter }));
+  const back = wayBack.ask({ map, doorways, def: { boss: r.boss, cond: r.cond, params: r.params } });
+  const steps = levelChecklist({ map, doors: doorways.length, doorways, wayBack: back, boss: r.boss, played: playedNow(cur.id), saved: !dirty, foeGlyphs: Object.keys(data.foes), starter: isStarterMap() });
   const p = checklistProgress(steps);
   $('#levelGuideCount').textContent = `${p.done} of ${p.total}`;
   const nextEl = $('#levelGuideNext');
@@ -1966,7 +1979,7 @@ function createRoom({ district, name, w, h: hh, x, y, likeWall, likeWallFit }) {
   const near = neighbours(id);
   toast((linked.length ? `${id} created with door${linked.length === 1 ? '' : 's'} to ${linked.join(', ')}${refused.length ? ` (no door to ${refused.join(', ')}: rock behind that wall is too thick)` : ''}`
     : near.length ? `${id} created next to ${near.join(', ')}, but rock behind those walls is too thick for a door tunnel there`
-    : `${id} created: it has no neighbour yet, so no door`) + (likeWall ? ` Its back wall is borrowed from ${likeWall}, stretched to fit — change it under Art layers › Room look.` : ''));
+    : `${id} created: it has no neighbour yet, so no door`) + '.' + (likeWall ? ` Its back wall is borrowed from ${likeWall}, stretched to fit — change it under Art layers › Room look.` : ''));
   if (bossForNewRoom) { const k = bossForNewRoom; bossForNewRoom = null; setRoomBoss(k); }
   writeDraft(); // creation is durable NOW, not at the debounce (V2-beginner-5)
 }

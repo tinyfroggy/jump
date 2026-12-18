@@ -8,6 +8,7 @@
 import { writeFileSync } from 'node:fs';
 import { R, CW, CH } from './world.mjs';
 import { RECTS, SOLID_TILE_SET } from '../../js/works/world/layout.js';
+import { carveDoor } from '../../js/works/world/door-carve.js';
 import './rooms-a.mjs';
 import './rooms-b.mjs';
 import './rooms-c.mjs';
@@ -119,10 +120,8 @@ if (doorErrors.length) { console.error(doorErrors.join('\n')); console.error(`${
 const missing = Object.keys(RECTS).filter(id => !R[id]);
 if (missing.length) { console.error(`rooms not authored: ${missing.join(' ')}`); process.exit(1); }
 const TABLE = {};
-// The one shared solid-tile list (js/works/world/layout.js): reinforced Y and shutter H are
-// rock a deep door carves through, exactly as the editor's tunnel check counts them (RDA-4 —
-// the author's old list omitted Y/H, so a door onto reinforced rock passed both gates and
-// stayed solid in the game).
+// The one shared solid-tile list (js/works/world/layout.js), for what is rock behind a door.
+// What a deep door tunnels through (all of it but G and H) is js/works/world/door-carve.js.
 const ROCKY = SOLID_TILE_SET;
 const errors = [];
 const warnings = [];
@@ -138,26 +137,16 @@ for (const d of doors) {
     const g = R[id], bx = g.box, wall = wallOf(id, side, d.line);
     const vert = side === 'L' || side === 'R';
     const a = d.from - (vert ? bx.oy : bx.ox), b = d.to - (vert ? bx.oy : bx.ox);
-    const rowsInfo = [];
-    for (let k = a; k <= b; k++) {
-      const c = vert ? wall : k, r = vert ? k : wall;
-      g.set(c, r, d.shutter ? 'H' : '.');
-      const dc = side === 'L' ? 1 : side === 'R' ? -1 : 0, dr = side === 'T' ? 1 : side === 'B' ? -1 : 0;
-      const ic = c + dc, ir = r + dr;
-      // An editor door (deep) tunnels in up to 6 tiles until it meets air; a shipped one must not need to.
-      // The tunnel's depth is counted first, mirroring the editor's checkDoor: rock thicker
-      // than the tunnel leaves a dead-end pocket behind the opening, which used to pass the
-      // author while the editor's canvas path refused it (RDA-5).
-      let depth = 0;
-      while (ROCKY.has(g.at(c + dc * (depth + 1), r + dr * (depth + 1)))) depth++;
-      // The bottom lane of a side door is the walking surface (the editor's checkDoor exempts
-      // it too): the floor row under the whole room is not tunnel rock, or no floor-level
-      // door — not even the default placement — could ever pass.
-      if (d.deep) rowsInfo.push({ k, depth, ic, ir });
-      if (d.deep) for (let s = 1; s <= Math.min(depth, 6); s++) g.set(c + dc * s, r + dr * s, '.');
-      // Reinforced rock and shutters break or open in the game, so they only warn (LEAD-2).
-      if (!d.deep && ROCKY.has(g.at(ic, ir))) ('YH'.includes(g.at(ic, ir)) ? warnings : errors).push(`${id}: rock behind door ${side}->${other} at ${ic},${ir}`);
-    }
+    // An editor door (deep) tunnels in up to 6 tiles until it meets air; a shipped one must
+    // not need to. The tunnel's depth is counted as the editor's checkDoor counts it: rock
+    // thicker than the tunnel leaves a dead-end pocket behind the opening, which used to pass
+    // the author while the editor's canvas path refused it (RDA-5). The bottom lane of a side
+    // door is the walking surface (checkDoor exempts it too): the floor row under the whole
+    // room is not tunnel rock, or no floor-level door — not even the default placement — could
+    // ever pass.
+    const rowsInfo = carveDoor(g, { side, wall, a, b, shutter: d.shutter, deep: d.deep });
+    // Reinforced rock and shutters break or open in the game, so they only warn (LEAD-2).
+    if (!d.deep) for (const { ic, ir } of rowsInfo) if (ROCKY.has(g.at(ic, ir))) ('YH'.includes(g.at(ic, ir)) ? warnings : errors).push(`${id}: rock behind door ${side}->${other} at ${ic},${ir}`);
     // Depth over 6 on some rows only pockets those rows when another row tunnels
     // through (a warning); when no row gets through, the door leads into rock with
     // no passage — the room cannot be played through it (hard error).
