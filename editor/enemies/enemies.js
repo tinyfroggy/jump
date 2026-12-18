@@ -76,6 +76,7 @@ const BASE_GAME_SPRITE = { crawler: 'wk_salvager', sentry: 'wk_eye', pod: 'wk_ca
 
 // --- page state -----------------------------------------------------------------------------------
 let data = EMPTY(), GAME = {}, glyph = null, dirty = false, edits = 0, auto = null;
+let emptyNameAt = 0; // V2-COV-10: when the empty-name default last fired (its notice must survive the generic "Saved.")
 let saver = null; // this editor's saves, merged with other editors' (sectionSaver, ART-9)
 const frameCache = new Map();
 const cur = () => (glyph && data.foes[glyph] ? normalizeFoe(data.foes[glyph]) : null);
@@ -170,6 +171,7 @@ function renderSettings() {
     if (!nameIn.value.trim()) {
       commit({ name: 'Enemy' });
       nameIn.value = 'Enemy';
+      emptyNameAt = Date.now();
       toast('A name can’t be empty, so this enemy is called “Enemy” — type a new name.', 4500);
       return;
     }
@@ -609,6 +611,7 @@ async function save(isAuto) {
   // persist the silent "Enemy" default with only the generic saved message. Name it plainly.
   if (glyph && data.foes[glyph] && !String(data.foes[glyph].name || '').trim()) {
     commit({ name: 'Enemy' });
+    emptyNameAt = Date.now();
     toast('A name can’t be empty, so this enemy is called “Enemy” — type a new name.', 4500);
     renderList(); renderSettings();
   }
@@ -622,6 +625,9 @@ async function save(isAuto) {
     if (draftStore) draftStore.markSavedTo(saver.base, sentSnapshot);
     if (edits === mark && draftStore) { draftStore.clear(); draftGlyph = null; }
     setDirty(edits !== mark); renderList(); if (r.conflictText) toast(r.conflictText, 9000); else if (!isAuto) toast('Saved.');
+    // V2-COV-10: the specific empty-name notice must not be overwritten by the generic
+    // "Saved." when blur-defaulting and saving land in the same moment — re-assert it.
+    if (emptyNameAt && Date.now() - emptyNameAt < 8000) toast('A name can’t be empty, so this enemy is called “Enemy” — type a new name.', 4500);
   }
   else { const s = $('#state'); if (s) s.innerHTML = '<span style="color:var(--red)">● not saved: see Checks</span>'; }
   return r.ok;
