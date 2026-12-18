@@ -41,6 +41,17 @@ export function setOverrideMap(overrides, id, map, shippedMap) {
   }
 }
 
+// Whether tile (c, r) is on the room's border ring: inside some cell, with a neighbouring
+// tile outside every cell. The build seals the ring with rock (the leak rule in
+// tools/works/author-works.mjs), so entities painted there have nowhere to stand — the
+// editor refuses those paints with a plain explanation (V4-BEG-6). `cells` are in the
+// { c0, r0, c1, r1 } tile form rooms.js cellsOf produces.
+export function isEdgeTile(cells, c, r) {
+  const inAny = (x, y) => (cells || []).some(k => x >= k.c0 && x <= k.c1 && y >= k.r0 && y <= k.r1);
+  if (!inAny(c, r)) return false;
+  return [[c - 1, r], [c + 1, r], [c, r - 1], [c, r + 1]].some(([x, y]) => !inAny(x, y));
+}
+
 // Whether the editor's room sections (including what is painted in the open room, not yet
 // committed on pointer-up) differ from the snapshot taken at the last load or save.
 export function roomContentDirty(saved, data, current, shippedMaps = {}) {

@@ -14,7 +14,7 @@ import './rooms-c.mjs';
 import { ADDED } from './foes-added.mjs';
 import { stampVessels } from './secrets.mjs';
 import { worldOf, MAIN_WORLD } from '../../js/works/custom/custom.js';
-import { buildCustomRooms, customDoors, applyOverrides, checkArt, checkAirBodies, checkGroundBodies } from './custom-apply.mjs';
+import { buildCustomRooms, customDoors, applyOverrides, checkArt, checkAirBodies, checkGroundBodies, checkFoeSpots } from './custom-apply.mjs';
 
 const CHECK = process.argv.includes('--check'); // validate only: do not write the module
 // Unknown flags are a usage error before anything is built or written — a
@@ -191,6 +191,8 @@ checkArt(R, errors);
 checkAirBodies(R, errors);
 // Grounded foes with big bodies (the Bell Hound) need open air above their floor and a floor to stand on.
 checkGroundBodies(R, errors);
+// Grounded foes in rooms of your own must not be boxed into solid rock (painted into a floor row).
+checkFoeSpots(R, errors);
 // Every non-rock tile on a cell rectangle's outer ring (not shared with another of the room's own
 // cells) must be part of a door: no accidental openings into rock or another room. Hazards seal the
 // edge like rock: slag and spikes fail the player on touch (back to the last foothold), and beyond
