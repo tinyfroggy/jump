@@ -276,7 +276,7 @@ test('V3-ROOMS-2/3 wiring + beginner-10 fit floor', () => {
   assert.match(src, /!deletedCustomIds\.has\(d\.to\)/, 'shipped doors skip tombstoned rooms');
   assert.match(src, /refreshUi\(\); return \{ ok: false, cancelled: true \}/, 'cancelled resize refreshes the inputs');
   assert.match(src, /MIN_FIT_ZOOM = 0\.75/, 'Centre fit never zooms below 75%');
-  assert.match(src, /Math\.max\(MIN_FIT_ZOOM, Math\.min\(4,/, 'fit() applies the floor');
+  assert.match(src, /clamped \? MIN_FIT_ZOOM/, 'fit() applies the floor when the room overflows');
 });
 
 test('V4-ROOMS-3 wiring: every geometry check consults the tombstone-filtered liveRects view', () => {
@@ -288,6 +288,23 @@ test('V4-ROOMS-3 wiring: every geometry check consults the tombstone-filtered li
   }
   assert.doesNotMatch(src, /whyNotHere\(data, RECTS/, 'no unfiltered RECTS geometry call left');
   assert.doesNotMatch(src, /resizeRoom\(data, RECTS/, 'no unfiltered RECTS resize left');
+});
+
+test('V4-BEG-4 wiring: Centre says when the room overflows, and a second press shows the whole room', () => {
+  const src = roomsSrc();
+  assert.match(src, /This room is bigger than the screen/, 'clamped fit says so in plain words');
+  assert.match(src, /fitWasClampedFor/, 'second Centre press goes below the floor on request');
+  assert.match(src, /press Centre again to show the whole room/i, 'the hint names the way to see the grips');
+});
+
+test('V4-BEG-8 wiring: boss-gate hint on painting, plain restore confirm in History', () => {
+  const src = roomsSrc();
+  assert.match(src, /Boss gate painted/, 'painting a boss gate gives in-the-moment guidance');
+  assert.match(src, /rock directly above and below the gate/, 'the hint says which tiles the gate needs');
+  const hist = readFileSync(new URL('../../editor/shared/history.js', import.meta.url), 'utf8');
+  const ask = hist.slice(hist.indexOf('function askRestore'), hist.indexOf('let snaps'));
+  assert.match(ask, /snap\.summary/, 'the restore confirm names what the copy contains, not just when');
+  assert.match(ask, /undo this restore/, 'the confirm says the restore can be undone');
 });
 
 test('wave5 wiring: resize syncs the open grid before committing; footer refreshes on begin; delete/rename forget references', () => {

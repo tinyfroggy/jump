@@ -172,8 +172,8 @@ export async function openHistory(editor = 'Room editor', { getData = null } = {
     errorEl.textContent = ''; msgEl.textContent = '';
     confirmEl.replaceChildren(h('div', { class: 'hist-row' },
       h('div', { class: 'hist-what' },
-        `Put back the copy from ${whenText(snap.time)}? `,
-        h('div', { class: 'hist-from' }, 'Your current work is saved first as “Before restore”, so you can come back to it here. Unsaved changes in this editor that have not been saved yet are kept in that copy too.')),
+        `Put back the copy from ${whenText(snap.time)} (${snap.summary || 'Saved copy'})? `,
+        h('div', { class: 'hist-from' }, 'This replaces your saved work with that copy: rooms, drawings and settings go back to how they were then, and anything added since will be gone. Your work as it is now is saved first as “Before restore”, so you can undo this restore any time by choosing that copy here. Unsaved changes in this editor that have not been saved yet are kept in that copy too.')),
       h('div', { class: 'hist-actions' },
         h('button', { class: 'primary', 'data-icon': 'check', onclick: () => restoreSnap(snap) }, 'Yes, put it back'),
         h('button', { 'data-icon': 'x', onclick: () => confirmEl.replaceChildren() }, 'Cancel'))));
