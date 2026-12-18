@@ -528,3 +528,47 @@ test('wave4: spike brushes carry the plain-words tip (same rule shipped and pain
   const labels = ['^', 'v', '<', '>'].map(ch => shortBrushLabel(GLYPHS[ch].name));
   assert.equal(new Set(labels).size, 4, `spike labels stay apart: ${labels.join(', ')}`);
 });
+
+// --- wave 5 (V4-BEG-2/6): foe placement traps and border painting --------------------------------
+test('wave5: author refuses a grounded foe boxed into solid rock (painted into a floor row)', () => {
+  // The beginner painted the Cogling (crawler glyph 'c') INTO the top floor row: the glyph
+  // replaces one rock tile, its neighbours stay rock, and the foe spawns in a 1-tile pocket
+  // it can never leave (worksSim probe: 60 s, movement 800->804px in a 60-tile room).
+  const trapped = sandbox({ ...EMPTY, rooms: { A9: { name: 'Hall', rects: [[1, 11, 1, 1]], map: blank(1, 1, [{ c: 10, r: 15, ch: 'c' }]), params: {} } }, doors: [] });
+  try {
+    const r = trapped.author('--check');
+    assert.equal(r.ok, false, 'a foe boxed in by rock must be refused');
+    assert.match(r.out, /A9: enemy 'c' at 10,15 is boxed in/);
+  } finally { trapped.done(); }
+  // Control: the same crawler painted on the air tile above the floor stands and patrols.
+  const fine = sandbox({ ...EMPTY, rooms: { A9: { name: 'Hall', rects: [[1, 11, 1, 1]], map: blank(1, 1, [{ c: 10, r: 14, ch: 'c' }]), params: {} } }, doors: [] });
+  try {
+    const r = fine.author('--check');
+    assert.ok(r.ok, `a foe on open air above the floor passes:\n${r.out}`);
+  } finally { fine.done(); }
+});
+
+test('wave5: isEdgeTile marks the room border ring only', async () => {
+  const { isEdgeTile } = await import('../../editor/rooms/room-edits.js');
+  const cells = [{ c0: 0, r0: 0, c1: 29, r1: 16 }];
+  assert.equal(isEdgeTile(cells, 10, 16), true, 'bottom border row');
+  assert.equal(isEdgeTile(cells, 10, 0), true, 'top border row');
+  assert.equal(isEdgeTile(cells, 0, 8), true, 'left border column');
+  assert.equal(isEdgeTile(cells, 29, 8), true, 'right border column');
+  assert.equal(isEdgeTile(cells, 10, 15), false, 'one tile in from the bottom edge is interior');
+  assert.equal(isEdgeTile(cells, 10, 8), false, 'middle of the room');
+  // An L-shaped room's inner notch edge is border too; a tile between two cells is not.
+  const lshape = [{ c0: 0, r0: 0, c1: 59, r1: 16 }, { c0: 0, r0: 17, c1: 29, r1: 33 }];
+  assert.equal(isEdgeTile(lshape, 45, 16), true, 'bottom edge of the wide part beyond the notch');
+  assert.equal(isEdgeTile(lshape, 28, 17), false, 'just inside the join between cells is interior');
+  assert.equal(isEdgeTile(lshape, 29, 17), true, 'the notch corner tile itself is on the edge');
+});
+
+test('wave5: footer position wording is plain in both modes (no bare "tile" over pixels)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('../../editor/rooms/index.html', import.meta.url), 'utf8');
+  assert.ok(!html.includes('>tile <b id="at">'), 'the static label no longer says tile over pixel coordinates');
+  const src = readFileSync(new URL('../../editor/rooms/rooms.js', import.meta.url), 'utf8');
+  assert.match(src, /`tile \$\{c\}, \$\{rr\}`/, 'tiles mode says tile');
+  assert.match(src, /px`\)/, 'art mode says px');
+});

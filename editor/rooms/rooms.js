@@ -21,7 +21,7 @@ import { DISTRICT_INFO, DISTRICT_PREVIEWS, thumbColor, filterRooms, sortRoomIds,
 import { startIcons, infoTip, icon as uiIcon } from '../shared/icons.js';
 import { wallBetween, moveRoom, whyNotHere, shiftedRects, deleteRoomData, deleteRoomsData, renameRoomData, doorsForRect } from './room-move.js';
 import { duplicateRoomData, nextRoomId } from './room-duplicate.js';
-import { setOverrideMap, roomDataSnapshot, roomContentDirty } from './room-edits.js';
+import { setOverrideMap, roomDataSnapshot, roomContentDirty, isEdgeTile } from './room-edits.js';
 import { COLLAPSED_GROUPS_KEY, brushFootprint, filterBrushGroups, glyphSpriteName, parseCollapsedGroups, serializeCollapsedGroups, shortBrushLabel } from './brush-palette.js';
 import { createRoomHistory, restoreDoorsStep, draftAdoptable, scrubRoomRefs, scrubDoors, scrubSceneryRefs } from './undo-logic.js';
 import { syncFoeParams, syncFoeParamsMapped, foeParamOk, customFoeBrushGlyphs, adoptFreshFoes } from '../shared/foe-core.js';
@@ -595,6 +595,21 @@ function cancelCanvasDrag() {
 let gateHintShown = false; // one boss-gate hint per stroke (V4-BEG-8)
 function setTile(c, r, ch, block = null) {
   if (c < 0 || r < 0 || c >= cur.w || r >= cur.h || !inCells(c, r)) return;
+  // Paint refusals with the fix named (V4-BEG-2/6): an enemy painted into solid rock spawns
+  // boxed in and can never move, and an entity painted on the border ring replaces the
+  // sealing edge (a failed save). Refuse both here, where the beginner can still aim one
+  // tile in. Terrain and hazard brushes paint anywhere in the cells, as before.
+  const glyphDef = GLYPHS[ch];
+  const isFoePaint = !!data.foes[ch] || (glyphDef && glyphDef.group === 'foe');
+  const isEntityPaint = isFoePaint || (glyphDef && glyphDef.group !== 'terrain' && glyphDef.group !== 'hazard');
+  if (isFoePaint && ROCK.has(cur.grid[r][c])) {
+    toast('That tile is solid rock — paint the enemy on the open air tile just above the floor instead, so it has somewhere to stand.', 4500);
+    return;
+  }
+  if (isEntityPaint && isEdgeTile(cur.cells, c, r)) {
+    toast('That\'s the room\'s edge row — it has to stay rock so the room is sealed. Paint it one tile in from the edge instead.', 4500);
+    return;
+  }
   // The wake spawn moves: painting a P anywhere in a start room clears the old one, so there
   // is always exactly one (RDA-3 — P painted in two places fails every save with no fix).
   if (ch === 'P') {
@@ -915,7 +930,7 @@ cv.addEventListener('pointermove', e => {
   if (mode === 'art') { artMove(e, mx, my); return; }
   const [c, rr] = hover;
   const ch = cur.grid[rr] && cur.grid[rr][c];
-  setText($('#at'), ch === undefined ? '-' : `${c}, ${rr}`);
+  setText($('#at'), ch === undefined ? '-' : `tile ${c}, ${rr}`);
   setText($('#what'), ch === undefined ? '-' : `${ch === '.' ? 'Air' : (data.foes[ch] ? `${data.foes[ch].name} (new enemy)` : (GLYPHS[ch] || {}).name || ch)}${skinAt(c, rr) ? ` · block ${skinAt(c, rr)}` : ''}${isDoorTile(c, rr) ? ' · door' : ''}${inCells(c, rr) ? '' : ' · locked (outside the room)'}`);
   if (!drag && !doorDrag && mode === 'tiles') { const ez = edgeZoneAt(mx, my); if (ez) cv.style.cursor = ez === 'r' ? 'ew-resize' : ez === 'b' ? 'ns-resize' : 'nwse-resize'; }
   if (doorDrag) { doorDragMove(mx, my); return; }
